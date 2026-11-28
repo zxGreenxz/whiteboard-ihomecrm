@@ -3,8 +3,9 @@
 // (capabilities ⇒ khoá Action + phạm vi toà), cổng prepare/finalize của bound-user-operation.
 // Chịu được thiếu SQL: hermes_action_capabilities_v1 chưa áp (PGRST202) ⇒ không thêm khoá nào ⇒ họ thao tác ẩn. Chỉ khoá mà
 // danh mục của connector biết mới được gộp: SQL có thể khai thao tác (vd probe) mà bản connector này không đăng ký.
+import { applyVoucherPhoto } from './voucher-photo.mjs';
 import { createHash } from 'node:crypto';
-import { BrokerError } from './broker.mjs';
+import { BrokerError, actionRejected } from './broker.mjs';
 import { domainExact, domainId } from './domain-contract.mjs';
 import { createBoundUserRpcTransport } from './bound-user-rpc.mjs';
 import { createBoundUserOperationService } from './bound-user-operation.mjs';
@@ -31,7 +32,7 @@ export function actionRequest(catalog, operation, request) {
   return request;
 }
 
-export function createActionReads({ catalog, ...options } = {}) {
+export function createActionReads({ catalog, voucherPhotos, ...options } = {}) {
   if (!catalog || !Array.isArray(catalog.rpcs)) throw new TypeError('invalid_action_reads');
   const rpc = createBoundUserRpcTransport({ ...options, allowedNames: [...ACTION_RPCS, ...catalog.rpcs] });
   return Object.freeze({
@@ -46,10 +47,23 @@ export function createActionReads({ catalog, ...options } = {}) {
           !(value.binding.expectedPolicyVersion === 0 || positive(value.binding.expectedPolicyVersion))) fail('invalid_request');
       let input; try { input = actionRequest(catalog, operation, value.input); } catch { fail('invalid_request'); }
       if (operation === 'status') return rpc('hermes_action_status_v1', value.accessToken, { p_binding: value.binding, p_request_id: input.requestId }, callOptions, { action: true });
-      // preview chỉ đọc; auto/apply có thể ghi ⇒ mất ACK là bất định (không bao giờ tự gọi lại).
-      return rpc(catalog.get(input.action).rpc, value.accessToken, { p_binding: value.binding, p_action: input.action, p_phase: input.phase,
-        p_request_id: input.requestId, p_params: input.params, p_resolved: input.resolved ?? null, p_expected_basis: input.basis ?? null },
-      callOptions, { write: input.phase !== 'preview', action: true });
+      const args = { p_binding: value.binding, p_action: input.action, p_phase: input.phase,
+        p_request_id: input.requestId, p_params: input.params, p_resolved: input.resolved ?? null, p_expected_basis: input.basis ?? null };
+      const name = catalog.get(input.action).rpc;
+      if (input.action === 'expense.add_photo') {
+        if (!voucherPhotos) throw actionRejected('action_disabled');
+        const photo = voucherPhotos.resolve(value.binding, input.params);
+        if (input.phase === 'apply') {
+          return options.dependencyScope.track(() => applyVoucherPhoto({ ...options, photo, requestId: input.requestId,
+            accessToken: value.accessToken, signal: callOptions.signal }, (uploadId, dispatchUpload, rejectUpload) =>
+            rpc(name, value.accessToken, { ...args, p_upload_id: uploadId }, {
+              ...callOptions, onDispatch() { dispatchUpload(); callOptions.onDispatch(); },
+              onRejected() { rejectUpload(); callOptions.onRejected(); },
+            }, { write: true, action: true })));
+        }
+        if (input.phase !== 'preview') fail('invalid_request');
+      }
+      return rpc(name, value.accessToken, args, callOptions, { write: input.phase !== 'preview', action: true });
     },
   });
 }
@@ -112,8 +126,8 @@ export function createActionAuth({ baseAuth, reads, catalog, live, borrowedKeys 
 }
 
 /** Cổng prepareAction/finalizeAction cho action-runtime.mjs (createActionRuntime({ service })). */
-export function createActionService({ authority, connectionStore, crypto, auth, supabase, dependencyScope, fetch, clock = Date.now, catalog } = {}) {
-  const reads = createActionReads({ ...supabase, dependencyScope, fetch, catalog });
+export function createActionService({ authority, connectionStore, crypto, auth, supabase, dependencyScope, fetch, clock = Date.now, catalog, voucherPhotos } = {}) {
+  const reads = createActionReads({ ...supabase, dependencyScope, fetch, catalog, voucherPhotos });
   const service = createBoundUserOperationService({ authority, connectionStore, crypto, auth, reads, clock,
     mayUse: (effective, operation) => ['run', 'status'].includes(operation) && catalog.any(effective),
     validateInput: (operation, request) => actionRequest(catalog, operation, request),

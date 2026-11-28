@@ -59,6 +59,11 @@ for(const spec of [
   sourcePath:'supabase/migrations/20261022044123_hermes_expense_scope_v1.sql',
   statementSha256:'321484f76fedd6f3d96f094ce5f4bf1201e336bc9b50263b2b9ef60faaa0d774',
  },
+ {
+  name:'public.hermes_expense_photo_write_v1',
+  sourcePath:'supabase/migrations/20261128165901_hermes_expense_photo_write_v1.sql',
+  statementSha256:'98b71adef8391385e4d934c30277cd6598d30d617ce5dda3f15262ae98d254fd',
+ },
  // Đợt 2b Công việc (CV-M1): vỏ INVOKER gắn OID guard / lõi giải tên / người quản lý toà / ba tầng chuẩn bị-ghi-chốt lúc tạo.
  {
   name:'public.hermes_task_action_v1',

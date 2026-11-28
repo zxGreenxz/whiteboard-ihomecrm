@@ -49,6 +49,13 @@ KHÔNG chặn:
   cho nhà cung cấp; "phòng X ck <tiền>" = khách trả ⇒ `ihome-crm-hoa-don`.
 - Đọc nguyên văn từng khoản: `willBe` ("vào sổ ngay" / "chờ duyệt: …"), trần / cam kết của kỳ, `warnings`.
 
+## Gắn ảnh chứng từ từ Zalo
+
+- Khi người dùng yêu cầu gắn ảnh đã gửi, tìm đúng mã `zimg_` của ảnh trong cuộc chat. Nếu có nhiều ảnh phù hợp, hỏi chọn ảnh theo nội dung hoặc giờ gửi.
+- Nếu đang lập phiếu, báo rõ sẽ gắn ảnh sau khi có mã phiếu. Chờ kết quả lập phiếu và dùng chính mã đã ghi thành công. Với phiếu có sẵn, dùng mã người dùng chỉ định, kèm toà khi mã trùng.
+- Kiểm tra `crm_action_list` trang Thu chi có `expense.add_photo`. Dùng `zalo_stage_voucher_photo` cho ảnh đã chọn, lấy đúng bốn trường trả về cùng mã phiếu để xem trước. Nêu phiếu và ảnh trước khi xin xác nhận. Chỉ báo “đã gắn” khi thao tác trả về `applied`.
+- Ảnh thiếu mã hoặc đã hết hạn thì báo lý do. Khi kết nối chưa hỗ trợ gắn ảnh, hướng dẫn đính qua trang Thu chi. Với phiếu đang chờ xác nhận, tránh tạo thêm phiếu cho cùng một đơn hàng.
+
 ## Ghi chú, sửa, huỷ, duyệt
 
 - `expense.note` {`voucherCode`, `note`, `buildingName` khi mã trùng giữa các toà}: phiếu chi hoặc phiếu thu; ghi thẳng.

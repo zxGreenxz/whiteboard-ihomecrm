@@ -237,7 +237,7 @@ async function withMediaFixture(run, proxyOptions) {
     }
     const journal = () => Object.values(JSON.parse(fs.readFileSync(
       path.join(journalRoot, fs.readdirSync(journalRoot)[0]), 'utf8')).inbound).map(record => [record.messageId, record.status]);
-    await run({ probe, session, photo, message, journal, proxy, sent });
+    await run({ probe, session, photo, message, journal, proxy, sent, profile });
   } finally {
     await bridge.close(); proxy?.server.close();
     fs.rmSync(root, { recursive: true, force: true });
@@ -259,6 +259,38 @@ test('real upstream adapter declares photos and turns them into PHOTO events wit
     const stripped = createHash('sha256').update(stripImageMetadata(PHOTO)).digest('hex');
     assert.deepEqual(result, { photo: true, albumWithError: true, notice: true, zimgLine: true, cached: [stripped, stripped] });
     assert.deepEqual(journal(), [['p1', 'accepted'], ['a1', 'accepted'], ['a2', 'accepted'], ['f1', 'accepted'], ['f2', 'accepted']]);
+  });
+});
+
+test('a later paired DM stages only the selected original voucher image under its current CRM binding', upstreamRequired, async () => {
+  await withMediaFixture(async ({ probe, session, photo, message, profile }) => {
+    const bearer = 'Bearer hc_' + 'x'.repeat(43);
+    const stripped = stripImageMetadata(PHOTO);
+    const uploads = [];
+    const server = http.createServer(async (req, res) => {
+      const parts = [];
+      for await (const chunk of req) parts.push(chunk);
+      uploads.push({ path: req.url, bearer: req.headers.authorization, data: Buffer.concat(parts) });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ photoRef: req.headers['x-photo-ref'], mime: req.headers['content-type'],
+        bytes: stripped.length, sha256: createHash('sha256').update(stripped).digest('hex') }));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      fs.writeFileSync(path.join(profile, 'config.yaml'), JSON.stringify({ mcp_servers: { ihomecrm: {
+        url: `http://127.0.0.1:${server.address().port}/mcp`, headers: { Authorization: bearer } } } }));
+      const result = await probe('media-voucher', async line => {
+        if (line === 'READY') await session.capture(photo('bill-1', 'bill', 'đơn mẫu'));
+        if (line === 'GOT 1') {
+          assert.equal(uploads.length, 0);
+          await session.capture(message('ask-2', 'webchat', 'Gắn ảnh đầu tiên vào phiếu mẫu'));
+        }
+      });
+      assert.deepEqual(result, { staged: true, foreignDenied: true, modifiedDenied: true, expiredDenied: true });
+      assert.deepEqual(uploads, [{ path: '/mcp/voucher-photo', bearer, data: stripped }]);
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
   });
 });
 

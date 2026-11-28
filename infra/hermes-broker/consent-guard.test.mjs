@@ -68,7 +68,7 @@ test('thao tác bị áp rào = lớp irreversible + thao tác reversible khai c
   const catalog = createActionCatalog([...EXPENSE_ACTIONS, ...TASK_ACTIONS, ...INVOICE_ACTIONS, ...CONTRACT_ACTIONS]);
   // PS-K03 (lô ps08 10/11): khoá tạm phòng lùi được nhưng có sàn xác nhận trong mã ⇒ lượt xác nhận cũng đòi lời đồng ý rõ.
   assert.deepEqual(catalog.ids.filter(id => consentRequired(catalog.get(id))).sort(),
-    ['contract.renew', 'contract.renew_batch', 'contract.return', 'contract.room_lock', 'expense.cancel', 'invoice.adjustment_check', 'task.cancel']);
+    ['contract.renew', 'contract.renew_batch', 'contract.return', 'contract.room_lock', 'expense.add_photo', 'expense.cancel', 'invoice.adjustment_check', 'task.cancel']);
   // Huỷ hoá đơn (money) khôi phục được bằng invoice.restore ⇒ không thuộc rào; bỏ khoá tạm (reversible, không sàn) cũng không.
   assert.equal(consentRequired(catalog.get('invoice.cancel')), false);
   assert.equal(consentRequired(catalog.get('contract.room_unlock')), false);

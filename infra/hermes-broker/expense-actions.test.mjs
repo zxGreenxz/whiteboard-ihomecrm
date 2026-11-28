@@ -44,14 +44,15 @@ const RESOLVED = { items: [{ buildingId: id('f'), roomId: id('1'), typeId: id('2
 const preview = (confirm = 'required') => ({ kind: 'preview', preview: { summary: 'Ghi 1 phiếu chi, tổng 350.000đ.' }, basis: 'b'.repeat(32),
   resolved: RESOLVED, confirm, warnings: ['Khoản 1: tiền không tròn nghìn'] });
 
-test('danh mục Thu chi: năm thao tác, một RPC, khoá trong hợp đồng; lô 1–5 khoản với khuôn từng trường', () => {
+test('danh mục Thu chi: thao tác thu chi và RPC gắn ảnh, khoá trong hợp đồng; lô 1–5 khoản với khuôn từng trường', () => {
   assert.deepEqual(EXPENSE_ACTIONS.map(action => [action.id, action.key, action.class, action.rpc]),
     [['expense.create', 'income_expenses.create', 'money', EXPENSE_RPC], ['expense.note', 'income_expenses.create', 'reversible', EXPENSE_RPC],
       ['expense.edit', 'income_expenses.edit', 'money', EXPENSE_RPC], ['expense.cancel', 'income_expenses.cancel', 'irreversible', EXPENSE_RPC],
-      ['expense.approve', 'income_expenses.approve_vouchers', 'money', EXPENSE_RPC]]);
+      ['expense.approve', 'income_expenses.approve_vouchers', 'money', EXPENSE_RPC],
+      ['expense.add_photo', 'income_expenses.add_photo', 'reversible', 'hermes_expense_photo_write_v1']]);
   for (const action of EXPENSE_ACTIONS) assert.ok(HERMES_ACTION_CAPABILITIES.includes(action.key), action.key);
   const catalog = expenseCatalog();
-  assert.deepEqual([...catalog.keys], ['income_expenses.approve_vouchers', 'income_expenses.cancel', EXPENSE_CREATE_KEY, 'income_expenses.edit']);
+  assert.deepEqual([...catalog.keys], ['income_expenses.add_photo', 'income_expenses.approve_vouchers', 'income_expenses.cancel', EXPENSE_CREATE_KEY, 'income_expenses.edit']);
   const [create, note] = catalog.listing({ action: [EXPENSE_CREATE_KEY] });
   assert.deepEqual([create.confirm, note.confirm], ['always', 'if_required']);
   assert.deepEqual(Object.keys(create.params.items.item.fields), ['buildingName', 'roomName', 'amount', 'content', 'category', 'payee', 'voucherDate', 'voucherDatePhrase', 'period', 'cashbook']);
@@ -291,4 +292,11 @@ test('kết nối không giữ income_expenses.create (khoá đang TẮT ở pro
   assert.deepEqual((await env.broker.listTools(TOKEN)).tools, []);
   await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', params: { items: [ITEM] } }), error => error.code === 'tool_not_available');
   assert.deepEqual(env.requests, []);
+});
+
+test('photo staging requires the photo action grant on the current connection', async t => {
+  const allowed = setup(t, { action: ['income_expenses.add_photo'] });
+  assert.deepEqual(await allowed.broker.authorizeVoucherPhoto(TOKEN), { id: id('a'), userId: id('c'), epoch: 1 });
+  const denied = setup(t, { action: [EXPENSE_CREATE_KEY] });
+  await assert.rejects(denied.broker.authorizeVoucherPhoto(TOKEN), { code: 'forbidden' });
 });

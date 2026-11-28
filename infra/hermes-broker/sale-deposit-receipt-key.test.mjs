@@ -285,8 +285,10 @@ test('SQL (thân production + file mới): income_expenses.create bật mà thi�
 
   await t.test('thiếu MỘT lớp của khoá riêng ⇒ vẫn chặn: registry tắt (legacy còn giữ), kết nối loại trừ, chính sách công ty thiếu', async () => {
     // registry tắt nhưng kết nối legacy_allowlist vẫn giữ khoá + chính sách công ty có khoá: chỉ registry chặn.
-    await set({ registry: false, legacy: [...TC_ON.filter(key => !['sale_phong.edit', 'income_expenses.edit', 'income_expenses.cancel',
-      'income_expenses.approve_vouchers'].includes(key)), 'income_expenses.approve', KEY] });
+    const grant = connectionsBefore[0].action_capabilities.filter(key => policyBefore[0].action_capabilities.includes(key));
+    assert.ok(grant.includes('deposits.create') && grant.includes('income_expenses.create'));
+    await set({ registry: false, legacy: [...grant, KEY] });
+    assert.ok((await projected()).includes(KEY), 'kết nối legacy vẫn giữ khoá báo cọc');
     await deniedBoth('registry tắt');
     // registry bật, chính sách có, kết nối inherit_crm loại trừ khoá riêng.
     await set({ exclude: [KEY] });

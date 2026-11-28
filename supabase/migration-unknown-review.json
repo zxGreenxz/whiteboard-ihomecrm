@@ -986,6 +986,25 @@
           "trich_doan": "console.log('PASS: manager collaboration transaction rolled back; production untouched.');"
         }
       ]
+    },
+    "supabase/migrations/20261128165901_hermes_expense_photo_write_v1.sql": {
+      "sha256": "e5cd20e0f2e998f23122925cbfca3590c9a2fb29355eac6be37e36506222d00e",
+      "missingObjects": [
+        "function:app_private.hermes_expense_photo_step_v1",
+        "function:public.hermes_expense_photo_write_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hai hàm mới phục vụ đính ảnh Zalo vào phiếu theo quyền cập nhật trên web. Migration đang chờ phát hành qua forward lane. Fixture đã chạy trên PostgreSQL 17 và PGlite với hai tòa trùng mã phiếu, đối chiếu ảnh trước ghi, giao dịch lặp và thu hồi quyền.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261128165901_hermes_expense_photo_write_v1.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_expense_photo_write_v1("
+        },
+        {
+          "duong_dan": "infra/hermes-broker/expense-photo-sql.test.mjs",
+          "trich_doan": "expense.add_photo binds the confirmed image to one visible voucher and the uploader organization"
+        }
+      ]
     }
   }
 }

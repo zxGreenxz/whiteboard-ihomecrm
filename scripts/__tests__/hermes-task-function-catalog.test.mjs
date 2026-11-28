@@ -121,6 +121,17 @@ test('external SQL-standard source is accepted only through its exact migration 
  assert.throws(()=>extractHermesFunctionDefinitions(source.replace('public.hermes_customer_create_action_v1','public.hermes_unreviewed_customer_action_v1'),customerPath),/task_sql_standard_source_mismatch/);
 });
 
+test('voucher photo wrapper binds both the resolver and the upload attempt to its reviewed migration',()=>{
+ const path='supabase/migrations/20261128165901_hermes_expense_photo_write_v1.sql';
+ const source=readFileSync(path,'utf8');
+ const wrapper=extractHermesFunctionDefinitions(source,path).find(fn=>fn.qualifiedName==='public.hermes_expense_photo_write_v1');
+ assert.equal(wrapper?.bodyKind,'sql-standard');
+ assert.throws(()=>extractHermesFunctionDefinitions(source,'unreviewed.sql'),/task_sql_standard_source_mismatch/);
+ const withoutUpload=source.replace('p_expected_basis,r.resolution,p_upload_id) FROM r','p_expected_basis,r.resolution,NULL) FROM r');
+ assert.notEqual(withoutUpload,source);
+ assert.throws(()=>extractHermesFunctionDefinitions(withoutUpload,path),/task_sql_standard_source_mismatch/);
+});
+
 test('reviewed fast-read SQL-standard sources remain path and byte bound',()=>{
  for(const spec of HERMES_READ_STANDARD_FUNCTIONS){
   const source=readFileSync(spec.sourcePath,'utf8');

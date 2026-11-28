@@ -486,6 +486,8 @@ const WRITE_FOUNDATION_CALLER = ['public.hermes_name_fold_v1(text)', 'public.her
   // dạng chỉ bước ghi gọi (owner-only).
   'app_private.hermes_expense_resolve_core_v1(uuid,uuid[],text,jsonb)', 'app_private.hermes_expense_write_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb)',
   'public.hermes_expense_write_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
+  'app_private.hermes_expense_photo_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb,uuid)',
+  'public.hermes_expense_photo_write_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid)',
   // Thu chi Mốc 3: name resolution _v2 (virtual buildings; wrapper binds the core OID) and the expense scope step the wrapper binds
   // (guard ∩ the web writer's own authorize_income_expense_on_building, 20261022044120 / 20261022044123).
   'app_private.hermes_write_name_resolve_core_v2(uuid,uuid[],jsonb,uuid[],boolean,boolean)', 'public.hermes_write_name_resolve_v2(uuid,uuid[],jsonb,boolean)',
@@ -1113,9 +1115,10 @@ test('all reviewed forward migrations and their latest definitions remain covere
   // Kết nối tự hồi (13/11): hàm gia hạn của kho dựng lại ở 20261113131751 (bỏ trần created_at + 30 ngày, dời mốc created_at của token; +1
   // file, +1 tên mới: hàm hồi token hết hạn chưa quá 7 ngày, chỉ vai kho chạy được; thân gia hạn 20261019034754 thành ghim superseded).
   // Tìm khách theo tên: thêm một migration thay thân lõi danh sách khách hàng.
-  assert.equal(paths.length, 75);
-  assert.equal(FORWARD_FUNCTIONS.length, 151);
-  assert.equal(FORWARD_BY_NAME.size, 151, 'one live definition per reviewed name');
+  // Chứng từ thu chi: một migration mới cho wrapper INVOKER và bước ghi ảnh đã xác nhận.
+  assert.equal(paths.length, 76);
+  assert.equal(FORWARD_FUNCTIONS.length, 153);
+  assert.equal(FORWARD_BY_NAME.size, 153, 'one live definition per reviewed name');
   const version = path => path.slice('supabase/migrations/'.length, 'supabase/migrations/'.length + 14);
   for (const item of FORWARD_SUPERSEDED) {
     const live = FORWARD_BY_NAME.get(item.name);

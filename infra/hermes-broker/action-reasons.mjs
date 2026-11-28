@@ -65,6 +65,9 @@ function expenseReasons() {
   return {
     system_voucher: reason('rejected', 'never', 'Phiếu thuộc luồng hệ thống (thu tiền hoá đơn, cọc, thanh lý, hoa hồng, bàn giao, lương); sửa/huỷ/duyệt ở màn gốc trên web.'),
     evidence_required: reason('rejected', 'never', 'Phiếu chưa có chứng từ nên chưa chi được; thêm ảnh trên web hoặc chỉ duyệt.'),
+    photo_unavailable: reason('rejected', 'fix', 'Ảnh đã hết hạn hoặc thông tin ảnh đã đổi. Chuẩn bị lại đúng ảnh Zalo rồi xem trước.'),
+    photo_cleanup_failed: reason('rejected', 'later', 'Chưa gắn ảnh vào phiếu. Việc dọn tệp đã gửi tới kho chứng từ cũng chưa được xác minh.'),
+    photo_upload_failed: reason('rejected', 'later', 'Chưa tải được ảnh vào kho chứng từ. Kiểm tra trạng thái phiếu trước khi thử lại.'),
   };
 }
 function contractReasons() {
