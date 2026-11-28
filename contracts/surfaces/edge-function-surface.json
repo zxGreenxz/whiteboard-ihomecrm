@@ -1,10 +1,10 @@
 {
   "$comment": "BỀ MẶT EDGE FUNCTION. Thư mục trong repo KHÔNG có nghĩa là hàm đang chạy — deploy là thao tác riêng, không gắn với git push. Sinh từ BA nguồn: thư mục supabase/functions/*, Management API (trạng thái đang chạy), và call site functions.invoke(). Sinh bởi scripts/generate-edge-surface.mjs; kiểm bởi scripts/check-edge-surface.mjs.",
   "counts": {
-    "source": 16,
-    "deployed": 15,
+    "source": 17,
+    "deployed": 16,
     "invoked": 4,
-    "publiclyCallable": 6
+    "publiclyCallable": 7
   },
   "sourceWithoutDeployment": [
     "network-watchdog"
@@ -16,7 +16,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 33,
+      "version": 35,
       "verifyJwt": true,
       "callers": []
     },
@@ -24,7 +24,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 2,
+      "version": 4,
       "verifyJwt": true,
       "callers": []
     },
@@ -32,7 +32,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 2,
+      "version": 6,
       "verifyJwt": true,
       "callers": [
         "src/hooks/useAiRouting.ts"
@@ -42,7 +42,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 8,
+      "version": 10,
       "verifyJwt": true,
       "callers": [
         "src/lib/bank-events/service.ts"
@@ -52,7 +52,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 9,
+      "version": 11,
       "verifyJwt": false,
       "callers": []
     },
@@ -60,7 +60,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 29,
+      "version": 31,
       "verifyJwt": false,
       "callers": []
     },
@@ -68,7 +68,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 5,
+      "version": 7,
       "verifyJwt": true,
       "callers": []
     },
@@ -76,7 +76,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 3,
+      "version": 5,
       "verifyJwt": false,
       "callers": []
     },
@@ -84,7 +84,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 11,
+      "version": 13,
       "verifyJwt": true,
       "callers": []
     },
@@ -92,7 +92,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 43,
+      "version": 46,
       "verifyJwt": true,
       "callers": []
     },
@@ -100,7 +100,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 3,
+      "version": 5,
       "verifyJwt": false,
       "callers": [
         "src/lib/meter-capture/service.ts"
@@ -110,7 +110,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 20,
+      "version": 22,
       "verifyJwt": false,
       "callers": []
     },
@@ -126,7 +126,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 13,
+      "version": 17,
       "verifyJwt": true,
       "callers": []
     },
@@ -134,7 +134,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 34,
+      "version": 36,
       "verifyJwt": false,
       "callers": []
     },
@@ -142,12 +142,20 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 35,
+      "version": 37,
       "verifyJwt": true,
       "callers": [
         "src/lib/push.ts",
         "src/lib/salaryBonusNotify.ts"
       ]
+    },
+    "zalo-owner-voice": {
+      "hasSource": true,
+      "deployed": true,
+      "status": "ACTIVE",
+      "version": 2,
+      "verifyJwt": false,
+      "callers": []
     }
   }
 }
