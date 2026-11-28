@@ -76,7 +76,8 @@ từng trang: `ihome-crm-cong-viec`, `ihome-crm-hop-dong`, `ihome-crm-hoa-don`, 
      tham số thừa) theo khuôn trong `detail`; cụm người dùng nói về chính giá trị đó ⇒ dùng / ghép nguyên văn rồi gọi lại (không
      tự thêm câu yêu cầu, tên thao tác, từ đệm). Máy chủ báo giá trị người dùng nói còn ngắn / sai khuôn (vd lý do chỉ "đổi ý", giữ phòng 8 giờ), hoặc
      họ chưa nói ⇒ hỏi lại, không tự đổi, không bịa. `huongDan` bảo hỏi lại người dùng (vd ghi chú thu tiền nói khoản CHƯA trả) ⇒
-     hỏi, không tự sửa params rồi gọi lại. Lý do khác ⇒ hỏi đúng một câu theo `detail` / `candidates`.
+     hỏi, không tự sửa params rồi gọi lại. Khi `detail` yêu cầu tra danh mục hạng mục, tra theo skill Thu chi trước.
+     Nếu vẫn thiếu thông tin, hỏi đúng một câu theo `detail` / `candidates`.
    - `applied` = đã ghi ⇒ báo ngắn kết quả (mã, người, hạn, số tiền…).
    - Lỗi `action_rejected` ⇒ báo đúng `detail`; chỉ khi `detail` bảo xem trước lại (vd `state_changed`) mới gọi lại không kèm
      `confirmToken`, còn lại không tự thử lại. `forbidden` ⇒ chưa có quyền; `action_disabled` ⇒ thao tác chưa bật cho kết nối.

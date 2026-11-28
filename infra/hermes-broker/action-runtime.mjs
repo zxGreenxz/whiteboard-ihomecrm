@@ -114,7 +114,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     const action = catalog.get(plan.action);
     const listParam = action === null || action.class === 'reversible' ? undefined : Object.entries(action.params)
       .find(([, spec]) => spec.kind === 'list' && spec.item.kind === 'name' && spec.item.of === outcome.field)?.[0];
-    return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
+    return needsInput({ action: plan.action, reason: 'name_unresolved', candidates, field: outcome.field,
       detail: mark(nameUnresolvedDetail({ field: outcome.field, wanted: outcome.wanted, why: outcome.why, candidates, more: outcome.more === true, listParam })) });
   }
 
