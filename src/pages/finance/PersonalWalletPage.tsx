@@ -740,7 +740,8 @@ export default function PersonalWalletPage() {
                     embedded
                     footerAddon={manualDestination}
                     keepDraftRef={keepManualDraft}
-                    onKeepDraft={values => !!controller.feed.addManual("personal", values)}
+                    onKeepDraft={(values, id) => !!controller.feed.addManual("personal", values, id)}
+                    onDiscardDraft={controller.feed.discardCard}
                     onClose={closeSheet}
                   />
                 ) : (

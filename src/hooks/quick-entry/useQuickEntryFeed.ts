@@ -325,11 +325,24 @@ export function useQuickEntryFeed(opts: {
       for(const [id,c] of Object.entries(cards)){
         if(c.state.draft.mode!=='personal'||!editable(c))continue;
         const request=pendingPersonal.find(p=>p.ownerId===userId&&p.requestKey===(c.state.draft.personalRequestKey??id));
+        // The manual editor has already registered this exact operation for replay.
+        // If a reload interrupted removal of its draft, only the pending request should remain.
+        if (request?.payload.action === "transaction.create") {
+          delete cards[id];
+          changed = true;
+          continue;
+        }
         const rows=request?.payload.action==='transaction.batch'?request.payload.rows:undefined;
         if(!rows?.length)continue;
         changed=true;cards[id]={...c,status:{kind:'unknown',message:'Yêu cầu đang chờ xác nhận. Chỉ gửi lại nguyên nội dung đã gửi.'},state:{...c.state,draft:{...c.state.draft,personalProtocol:1,personalRequestKey:request!.requestKey,date:rows[0].txn_date,personalWalletId:rows[0].wallet_id,transactionType:rows[0].type,lines:rows.map(row=>({description:row.description??'',amount:row.amount,transactionType:row.type,personalCategoryId:row.category_id,personalCategory:null,categoryId:null,periodStart:null,periodEnd:null}))}}};
       }
-      return changed?{...f,cards}:f;
+      if (!changed) return f;
+      const messages = f.messages.flatMap(m => {
+        if (m.cardIds.every(id => cards[id])) return [m];
+        const cardIds = m.cardIds.filter(id => cards[id]);
+        return cardIds.length ? [{ ...m, cardIds }] : [];
+      });
+      return { ...f, cards, messages };
     });
   },[scope,userId,pendingPersonal]);
 
@@ -370,7 +383,7 @@ export function useQuickEntryFeed(opts: {
   }, [scope]);
 
   /** An empty company form uses the same permission guard, persistence and writer as reviewed drafts. */
-  const addManual = (mode: DraftMode, personalValues?: ManualPersonalValues): string | null => {
+  const addManual = (mode: DraftMode, personalValues?: ManualPersonalValues, id: string = crypto.randomUUID()): string | null => {
     if (
       !userId ||
       scopeRef.current !== scope ||
@@ -379,7 +392,6 @@ export function useQuickEntryFeed(opts: {
         : !refs.canPersonal || !refs.personalReady)
     )
       return null;
-    const id = crypto.randomUUID();
     const state: DraftState = {
       draft: {
         id,
@@ -401,7 +413,7 @@ export function useQuickEntryFeed(opts: {
                 refs.personalWallets[0]?.id ??
                 null,
               personalProtocol: 1 as const,
-              personalRequestKey: crypto.randomUUID(),
+              personalRequestKey: id,
             }
           : {}),
         lines: [
@@ -428,29 +440,20 @@ export function useQuickEntryFeed(opts: {
       Object.assign(state.draft.lines[0], { description: v.description, amount: v.amount, transactionType: v.type, personalCategoryId: v.categoryId || null });
       state.touched = ["personalWalletId", "transactionType", "lines.0.personalCategoryId"];
     }
-    addEntry(
-      {
-        id: crypto.randomUUID(),
-        kind: "restored",
-        text: null,
-        previewUrl: null,
-        cardIds: [id],
-        reading: false,
-        note: null,
-        aiRetry: false,
-      },
-      [
-        {
-          id,
-          state,
-          status: { kind: "draft" },
-          aiModel: null,
-          photo: null,
-          previewUrl: null,
-          personalDone: 0,
-        },
-      ],
-    );
+    const message: FeedMessage = {
+      id, kind: "restored", text: null, previewUrl: null, cardIds: [id],
+      reading: false, note: null, aiRetry: false,
+    };
+    const card: FeedCard = {
+      id, state, status: { kind: "draft" }, aiModel: null, photo: null, previewUrl: null, personalDone: 0,
+    };
+    setFeed(f => {
+      if (f.scope !== scope) return f;
+      const previous = f.cards[id];
+      if (previous && !editable(previous)) return f;
+      const next = previous ? { ...card, state: { ...state, draft: { ...state.draft, createdAt: previous.state.draft.createdAt } } } : card;
+      return { ...f, messages: previous ? f.messages : [message, ...f.messages], cards: { ...f.cards, [id]: next } };
+    });
     return id;
   };
 

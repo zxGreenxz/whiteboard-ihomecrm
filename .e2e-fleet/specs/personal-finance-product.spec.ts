@@ -880,7 +880,7 @@ for (const width of [390, 1280]) test(`review deferred manual entries after relo
   const dialog = await manual(page);
   await dialog.getByLabel("Số tiền", { exact: true }).fill("45000");
   await dialog.getByLabel("Ghi chú").fill("Gửi xe");
-  await close(page);
+  if (width === 390) await close(page);
   await page.reload();
   await nav(page, "Ghi thu chi");
   await dialog.getByRole("button", { name: "Xem lại phiếu chưa lưu (1)" }).click();
@@ -897,6 +897,12 @@ for (const width of [390, 1280]) test(`review deferred manual entries after relo
   await dialog.getByRole("button", { name: "Xóa toàn bộ" }).click();
   await dialog.getByRole("button", { name: "Xác nhận xóa" }).click();
   await expect(dialog.getByText("Không có phiếu chưa lưu.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Nhập tay", exact: true }).click();
+  await dialog.getByLabel("Số tiền", { exact: true }).fill("15000");
+  await expect(dialog.getByRole("button", { name: "Xem lại phiếu chưa lưu (1)" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Hủy", exact: true }).click();
+  await nav(page, "Ghi thu chi");
+  await expect(dialog.getByRole("button", { name: "Xem lại phiếu chưa lưu (0)" })).toBeVisible();
   expect(o.writes).toEqual([]); expect(o.errors).toEqual([]); expect(o.blocked).toEqual([]);
 });
 
@@ -925,6 +931,25 @@ test("draft survives closing sheet; hidden wallet is selectable in shared quick 
   expect(o.errors).toEqual([]);
   expect(o.blocked).toEqual([]);
 });
+test("a definitively rejected manual retry restores one editable draft after reload", async ({ page }) => {
+  const o = await open(page);
+  const dialog = await manual(page);
+  await dialog.getByLabel("Số tiền", { exact: true }).fill("36000");
+  await dialog.getByLabel("Ghi chú").fill("Bản nháp bị từ chối");
+  await page.route("**/__rpc/personal_finance_mutate", route =>
+    route.fulfill({ json: { data: null, error: { code: "", message: "network timeout" } } }), { times: 1 });
+  await dialog.getByRole("button", { name: "Lưu giao dịch", exact: true }).click();
+  o.state.conflict = true;
+  await dialog.getByRole("button", { name: "Gửi lại y nguyên" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Dữ liệu đã thay đổi");
+  await page.reload();
+  await nav(page, "Ghi thu chi");
+  await dialog.getByRole("button", { name: "Xem lại phiếu chưa lưu (1)" }).click();
+  await dialog.getByRole("button", { name: /Bản nháp bị từ chối/ }).click();
+  await expect(dialog.getByLabel("Mô tả dòng 1")).toHaveValue("Bản nháp bị từ chối");
+  expect(o.errors).toEqual([]); expect(o.blocked).toEqual([]);
+});
+
 test("pending receipt survives reload; readonly cannot replay a formerly authorized request", async ({
   page,
 }) => {
@@ -949,6 +974,9 @@ test("pending receipt survives reload; readonly cannot replay a formerly authori
   await expect(page.getByText("Yêu cầu chưa xác nhận: giao dịch")).toHaveCount(
     0,
   );
+  await nav(page, "Ghi thu chi");
+  await expect(page.getByRole("button", { name: "Xem lại phiếu chưa lưu (0)" })).toBeVisible();
+  await close(page);
   expect(o.writes).toHaveLength(2);
   expect(o.writes[1]).toEqual(first);
   expect(o.errors).toEqual([]);
