@@ -3,8 +3,8 @@
 //
 // Thẻ đáng giữ: còn sửa được, hoặc chưa rõ kết quả lưu (phải gửi lại Y NGUYÊN — cùng id thẻ ⇒ cùng
 // khoá chống trùng). Thẻ ảnh công ty chưa tải ảnh thì KHÔNG giữ: File không lưu được, giữ lại sẽ thành
-// phiếu thiếu chứng từ mà người dùng không hay. Khoá theo người + công ty; khoá của người khác trên
-// cùng máy được dọn mỗi lần mở trang.
+// phiếu thiếu chứng từ mà người dùng không hay. Riêng màn Ví giữ ảnh gốc trong IndexedDB và đánh dấu
+// needsPhoto để chỉ gửi khi có chứng từ. Khoá theo người + công ty.
 
 import type { DraftState } from "./compose";
 import type { CardStatus, CardStatusKind } from "./cardStatus";
@@ -18,6 +18,8 @@ const UNKNOWN_AFTER_RELOAD_PERSONAL =
   "Trang đã tải lại khi đang lưu. Gửi lại y nguyên với cùng mã yêu cầu để xác nhận trong Ví cá nhân.";
 
 export interface StoredCard {
+  /** Original company bill stored in IndexedDB for the wallet review queue. */
+  needsPhoto?: boolean;
   state: DraftState;
   status: CardStatus;
   /** Số khoản ví cá nhân đã chắc chắn ghi — gửi lại thì bỏ qua chừng đó. */
@@ -37,7 +39,7 @@ export const draftsKey = (userId: string, orgId: string): string => `${DRAFTS_PR
 function keepable(c: StoredCard): boolean {
   if (!KEEP.has(c.status.kind)) return false;
   const d = c.state.draft;
-  return c.state.source === "text" || d.mode === "personal" || d.attachmentUrls.length > 0;
+  return c.state.source === "text" || d.mode === "personal" || d.attachmentUrls.length > 0 || c.needsPhoto === true;
 }
 
 function onReload(c: StoredCard): CardStatus {
@@ -93,7 +95,17 @@ export function deserializeCards(raw: string | null, now: number): StoredCard[] 
     // mọi thẻ đã gửi máy chủ đều có khoá chống trùng riêng, mất nháp không sinh phiếu sai.
   }
   if (!parsed || parsed.v !== 1 || typeof parsed.savedAt !== "number" || !Array.isArray(parsed.cards)) return [];
-  return parsed.cards.filter(isStoredCard).filter(c=>now-parsed.savedAt!<=DRAFT_TTL_MS||['unknown','maybe_saved','saving'].includes(c.status.kind)).map(c=>({...c,status:onReload(c),state:{...c.state,draft:{...c.state.draft,transactionType:c.state.draft.transactionType??'EXPENSE',...(c.state.draft.mode==='personal'&&c.personalDone===0&&['draft','rejected'].includes(c.status.kind)?{personalProtocol:1 as const}:{})}}})).sort((a,b)=>(b.state.draft.createdAt??0)-(a.state.draft.createdAt??0));
+  const expired = now - parsed.savedAt > DRAFT_TTL_MS;
+  return parsed.cards.filter(isStoredCard)
+    .filter(c => !expired || c.state.draft.entrySource === 'personal_wallet' || ['unknown', 'maybe_saved', 'saving'].includes(c.status.kind))
+    .map(c => {
+      const draft = c.state.draft;
+      const personalDraft = draft.mode === 'personal' && c.personalDone === 0 && ['draft', 'rejected'].includes(c.status.kind);
+      return { ...c, status: onReload(c), state: { ...c.state, draft: {
+        ...draft, transactionType: draft.transactionType ?? 'EXPENSE', ...(personalDraft ? { personalProtocol: 1 as const } : {}),
+      } } };
+    })
+    .sort((a, b) => (b.state.draft.createdAt ?? 0) - (a.state.draft.createdAt ?? 0));
 }
 
 /** Khoá nháp của người dùng KHÁC trên cùng máy — dọn khi mở trang. */

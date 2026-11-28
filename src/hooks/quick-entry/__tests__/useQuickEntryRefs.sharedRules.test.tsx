@@ -16,7 +16,10 @@ vi.mock("@/hooks/useMyPermissions", () => ({ useMyPermissions: () => ({ data: {}
 vi.mock("@/lib/permissionPages", () => ({ canUse: (_p: unknown, _r: string, action: string) => action === "create" || (action === "restricted_create" && h.restricted) }));
 vi.mock("@/hooks/personal-finance/usePersonalFinance", () => ({ usePersonalFinance: () => ({ data: { wallets: [], categories: [] }, isLoading: false, error: null }) }));
 vi.mock("@/hooks/personal-finance/usePersonalFinancePermissions", () => ({ usePersonalFinancePermissions: () => ({ data: { create: false }, isPending: false, error: null }) }));
-vi.mock("@/hooks/company-wallet/useCompanyWallets", () => ({ useCompanyWallets: () => ({ data: { wallets: [] }, isLoading: false, error: null }) }));
+vi.mock("@/hooks/company-wallet/useCompanyWallets", () => ({ useCompanyWallets: () => ({ data: { wallets: [
+  { account_id: "s1", name: "Ví ngân hàng", hidden: false, can_use: true },
+  { account_id: "s2", name: "Ví ẩn", hidden: true, can_use: false },
+] }, isLoading: false, error: null }) }));
 vi.mock("@/hooks/useIncomeExpenseFormScope", () => ({
   useIncomeExpenseFormBuildings: () => ({ data: [{ id: "b1", name: "Toà 1", code: "T1" }, { id: "b2", name: "Toà 2", code: "T2" }], isLoading: false, error: null }),
   useIncomeExpenseFormRooms: () => ({ data: [] }),
@@ -74,6 +77,7 @@ it("ví công ty (personal_wallet) không chọn sẵn sổ và không gọi hà
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.defaultAccountFor("b1")).toBeNull();
   expect(callsOf("ie_default_cashbook_v1")).toEqual([]);
+  expect(result.current.cashbooks).toEqual([{ id: "s1", label: "Ví ngân hàng · Quỹ 1" }]);
 });
 
 it("gợi ý hạng mục: một lời gọi ie_category_suggest_v1 mỗi chiều thu/chi, ≤ 100 câu mỗi lời gọi, đúng quyền hạng mục hạn chế", async () => {

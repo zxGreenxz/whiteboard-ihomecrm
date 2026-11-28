@@ -49,6 +49,14 @@ describe("feedStorage — giữ thẻ qua lần tải lại trang", () => {
     expect(deserializeCards(raw, NOW + DRAFT_TTL_MS + 1)).toEqual([]);
   });
 
+  it("keeps a wallet bill awaiting review, with its original-photo requirement, beyond 48 hours", () => {
+    const bill = card({ source: "photo" });
+    bill.state.draft.entrySource = "personal_wallet";
+    bill.needsPhoto = true;
+    const raw = serializeCards([bill], NOW);
+    expect(deserializeCards(raw, NOW + 7 * 86400000)).toEqual([bill]);
+  });
+
   it("đang lưu lúc tải lại ⇒ thành 'chưa rõ' (khoá, chỉ gửi lại y nguyên); bị từ chối ⇒ về nháp", () => {
     const saving = card({ status: { kind: "saving" } });
     const rejected = card({ status: { kind: "rejected", message: "Sổ khoá" } });

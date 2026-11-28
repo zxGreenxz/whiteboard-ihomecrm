@@ -95,12 +95,16 @@ export function useQuickEntryRefs(options?: {entrySource?:'personal_wallet'}) {
   const rooms = useMemo(() => (canCompany ? roomsQ.data ?? [] : []), [canCompany, roomsQ.data]);
   // Chỉ sổ của CÔNG TY đang chọn (RPC trả sổ của mọi công ty người dùng thuộc về), bỏ sổ ảo.
   const cashbooks = useMemo<PickerOption[]>(
-    () =>
-      canCompany
-        ? expenseCashbooksForOrg(cashbooksQ.data ?? [], accountsQ.data, orgId)
-            .filter(c => !walletScoped || companyWallets.some(w => w.account_id === c.id && !w.hidden && w.can_use))
-            .map((c) => ({ id: c.id, label: walletScoped ? companyWallets.find(w => w.account_id === c.id)?.name ?? c.name : c.name }))
-        : [],
+    () => {
+      if (!canCompany) return [];
+      const options: PickerOption[] = [];
+      for (const book of expenseCashbooksForOrg(cashbooksQ.data ?? [], accountsQ.data, orgId)) {
+        const wallet = walletScoped && companyWallets.find(w => w.account_id === book.id && !w.hidden && w.can_use);
+        if (walletScoped && !wallet) continue;
+        options.push({ id: book.id, label: wallet && wallet.name !== book.name ? `${wallet.name} · ${book.name}` : book.name });
+      }
+      return options;
+    },
     [canCompany, cashbooksQ.data, accountsQ.data, orgId, walletScoped, companyWallets],
   );
 

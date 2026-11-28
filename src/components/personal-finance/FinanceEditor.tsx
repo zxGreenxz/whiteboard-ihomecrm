@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useImperativeHandle, useState, type ReactNode, type Ref } from "react";
+import type { ManualPersonalValues } from "@/hooks/quick-entry/useQuickEntryFeed";
 import { FinanceSheet } from "./FinanceViews";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
@@ -92,6 +93,8 @@ export function FinanceEditor({
   onSaved,
   embedded = false,
   footerAddon,
+  keepDraftRef,
+  onKeepDraft,
 }: {
   editor: Editor;
   snapshot: Snapshot;
@@ -100,6 +103,8 @@ export function FinanceEditor({
   onSaved?: (r: Receipt) => void;
   embedded?: boolean;
   footerAddon?: ReactNode;
+  keepDraftRef?: Ref<() => boolean>;
+  onKeepDraft?: (values: ManualPersonalValues) => boolean;
 }) {
   const [removing, setRemoving] = useState(false);
   const editor = {
@@ -136,6 +141,20 @@ export function FinanceEditor({
       : null;
   const busy = writer.isPending;
   const locked = busy || !!held;
+  // Closing/reviewing an unfinished manual entry places it in the same queue as quick entries.
+  // Explicit Hủy and a confirmed save use onClose directly.
+  useImperativeHandle(keepDraftRef, () => () => {
+    if (!onKeepDraft || locked || !allowed) return true;
+    const values = form.getValues();
+    if (fields.transaction.every(key => values[key] === defaults[key])) return true;
+    const kept = onKeepDraft({
+      amount: Number(values.amount) || 0, date: String(values.txn_date), type: values.type === "INCOME" ? "INCOME" : "EXPENSE",
+      walletId: String(values.wallet_id), categoryId: String(values.category_id), description: String(values.description),
+    });
+    if (kept) form.reset(defaults);
+    else setError("Chưa thể giữ phiếu nháp. Kiểm tra dữ liệu ví rồi thử lại.");
+    return kept;
+  });
   async function submit(values: Values) {
     if (!allowed || blocked) return;
     setError(null);

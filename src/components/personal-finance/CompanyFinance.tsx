@@ -67,7 +67,7 @@ function CompanyWalletSettings({ snapshot, canWrite, canCreateCashbook, onCreate
   const custodians = useCustodianCashbooksV2(canWrite);
   const allowed = expenseCashbooksForOrg(custodians.data ?? [], accounts.data, snapshot.organization_id);
   const available = allowed.filter(account => !snapshot.wallets.some(w => w.account_id === account.id && (editing === "new" || w.id !== editing?.id)));
-  if (editing) return <CompanyWalletEditor key={editing === "new" ? "new" : editing.id} wallet={editing === "new" ? null : editing} organizationId={snapshot.organization_id} accounts={available} accountsLoading={accounts.isLoading || custodians.isLoading} accountsError={accounts.error ?? custodians.error} canWrite={canWrite} onRetryAccounts={() => { void accounts.refetch(); void custodians.refetch(); }} onClose={() => setEditing(null)} />;
+  if (editing) return <CompanyWalletEditor key={editing === "new" ? "new" : editing.id} wallet={editing === "new" ? null : editing} hasHistory={editing !== "new" && snapshot.transactions.some(row => row.wallet_id === editing.id)} organizationId={snapshot.organization_id} accounts={available} accountsLoading={accounts.isLoading || custodians.isLoading} accountsError={accounts.error ?? custodians.error} canWrite={canWrite} onRetryAccounts={() => { void accounts.refetch(); void custodians.refetch(); }} onClose={() => setEditing(null)} />;
   return <div className="pf-stack">
     <p className="pf-muted">Mỗi ví gắn một sổ quỹ công ty. Số dư lấy từ sổ quỹ đã liên kết.</p>
     {!snapshot.wallets.length && <p className="pf-empty">Chưa cài đặt ví chi cho công ty. Thêm ví để chọn khi ghi phiếu.</p>}
@@ -80,14 +80,16 @@ function CompanyWalletSettings({ snapshot, canWrite, canCreateCashbook, onCreate
   </div>;
 }
 
-function CompanyWalletEditor({ wallet, organizationId, accounts, accountsLoading, accountsError, canWrite, onRetryAccounts, onClose }: {
+function CompanyWalletEditor({ wallet, hasHistory, organizationId, accounts, accountsLoading, accountsError, canWrite, onRetryAccounts, onClose }: {
+  hasHistory: boolean;
   wallet: Wallet | null; organizationId: string; accounts: Array<{ id: string; name: string }>; accountsLoading: boolean; accountsError: unknown; canWrite: boolean; onRetryAccounts: () => void; onClose: () => void;
 }) {
   const writer = useCompanyWalletMutation(organizationId);
   const [name, setName] = useState(wallet?.name ?? "");
   const [kind, setKind] = useState<Wallet["kind"]>(wallet?.kind ?? "bank");
   const [icon, setIcon] = useState(wallet?.icon ?? "🏦");
-  const [accountId, setAccountId] = useState(wallet?.account_id ?? "");
+  const [selectedAccountId, setAccountId] = useState(wallet?.account_id ?? "");
+  const accountId = hasHistory && wallet ? wallet.account_id : selectedAccountId;
   const [preferred, setPreferred] = useState(wallet?.is_preferred ?? false);
   const [hidden, setHidden] = useState(wallet?.hidden ?? false);
   const [held, setHeld] = useState<Request | null>(null);
@@ -95,8 +97,10 @@ function CompanyWalletEditor({ wallet, organizationId, accounts, accountsLoading
   const [remove, setRemove] = useState(false);
   const locked = writer.isPending || !!held || !canWrite;
   const unavailableCurrent = wallet && !accounts.some(account => account.id === wallet.account_id);
+  const canLink = !!accountId && (accountId === wallet?.account_id ||
+    (!accountsLoading && !accountsError && accounts.some(account => account.id === accountId)));
   async function submit() {
-    if (!canWrite || writer.isPending) return;
+    if (!canWrite || writer.isPending || (!held && !remove && !canLink)) return;
     setError(null);
     const request: Request = held ?? {
       requestKey: crypto.randomUUID(), action: remove ? "delete" : wallet ? "update" : "create",
@@ -118,7 +122,8 @@ function CompanyWalletEditor({ wallet, organizationId, accounts, accountsLoading
       <label className="pf-field">Tên ví công ty<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
       <label className="pf-field">Loại ví công ty<select aria-label="Loại ví công ty" value={kind} onChange={e => setKind(e.target.value as Wallet["kind"])}>{kinds.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
       <div className="pf-field"><span>Chọn biểu tượng</span><div className="pf-emoji-options" role="group" aria-label="Biểu tượng ví công ty">{[...new Set([icon, "🏦", "👛", "💳", "💵", "🏢", "🪙", "📱"])].map(value => <button type="button" key={value} aria-label={`Biểu tượng ${value}`} aria-pressed={icon === value} onClick={() => setIcon(value)}>{value}</button>)}</div></div>
-      <label className="pf-field">Sổ quỹ liên kết<select aria-label="Sổ quỹ liên kết" required value={accountId} disabled={accountsLoading || !!accountsError || !!wallet} onChange={e => setAccountId(e.target.value)}><option value="">Chọn sổ quỹ công ty</option>{unavailableCurrent && <option value={wallet.account_id}>{wallet.account_name ?? "Sổ quỹ hiện tại"}</option>}{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
+      <label className="pf-field">Sổ quỹ liên kết<select aria-label="Sổ quỹ liên kết" required value={accountId} disabled={accountsLoading || !!accountsError || hasHistory} onChange={e => setAccountId(e.target.value)}><option value="">Chọn sổ quỹ bạn đang nắm giữ</option>{unavailableCurrent && <option value={wallet.account_id} disabled>{wallet.account_name ?? "Sổ quỹ hiện tại"}</option>}{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
+      {hasHistory && <p className="pf-muted">Ví đã có phiếu nên phải giữ sổ quỹ đã liên kết.</p>}
       {accountsLoading && <p role="status">Đang tải sổ quỹ…</p>}
       {accountsError ? <p role="alert">Chưa tải được sổ quỹ. <button type="button" onClick={onRetryAccounts}>Thử lại</button></p> : !accountsLoading && !accounts.length && !wallet && <p>Chưa có sổ quỹ khả dụng chưa liên kết. Tạo sổ quỹ hoặc nhờ người quản lý giao quyền giữ sổ.</p>}
       <label className="pf-check"><input type="checkbox" checked={preferred} onChange={e => setPreferred(e.target.checked)} /> Ưu tiên ví này khi nhận diện cùng loại thanh toán</label>
@@ -127,7 +132,7 @@ function CompanyWalletEditor({ wallet, organizationId, accounts, accountsLoading
     {error && <p role="alert">{error}</p>}
     <div className="pf-form-actions">
       <Button type="button" variant="outline" disabled={writer.isPending || !!held} onClick={remove ? () => setRemove(false) : onClose}>Quay lại</Button>
-      <Button type="submit" disabled={writer.isPending || !canWrite || (!held && !remove && (!name.trim() || !accountId || (!wallet && (accountsLoading || !!accountsError))))}>{writer.isPending ? "Đang lưu…" : held ? "Gửi lại y nguyên" : remove ? "Xác nhận xóa" : "Lưu ví công ty"}</Button>
+      <Button type="submit" disabled={writer.isPending || !canWrite || (!held && !remove && (!name.trim() || !canLink))}>{writer.isPending ? "Đang lưu…" : held ? "Gửi lại y nguyên" : remove ? "Xác nhận xóa" : "Lưu ví công ty"}</Button>
       {wallet && !remove && <Button type="button" variant="outline" disabled={locked} onClick={() => setRemove(true)}>Xóa ví công ty</Button>}
     </div>
   </form>;

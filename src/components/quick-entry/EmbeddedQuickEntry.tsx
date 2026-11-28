@@ -11,6 +11,21 @@ import { usePersonalFinanceMutation } from "@/hooks/personal-finance/usePersonal
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { QuickEntryOrganizationPicker } from "./QuickEntryOrganizationPicker";
+import type { FeedCard } from "@/hooks/quick-entry/useQuickEntryFeed";
+
+export function QuickEntryCard({ controller: c, card, inDialog }: {
+  controller: QuickEntryController; card: FeedCard; inDialog?: boolean;
+}) {
+  return <DraftCard
+    inDialog={inDialog} state={card.state} status={card.status} today={c.today}
+    buildings={c.refs.buildings} rooms={c.refs.rooms} categories={c.refs.categories}
+    cashbooks={c.refs.cashbooks} personalCategories={c.refs.personalCategories}
+    personalWallets={c.refs.personalWallets} companyWallets={c.refs.companyWallets}
+    defaultAccountFor={c.refs.defaultAccountFor} aiModel={card.aiModel} photoUrl={card.previewUrl ?? card.state.draft.attachmentUrls[0]}
+    onChange={state => c.feed.changeCard(card.id, state)}
+    onSave={() => void c.feed.saveCard(card.id)} onDiscard={() => c.feed.discardCard(card.id)}
+  />;
+}
 
 export function QuickEntryInput({
   controller: c,
@@ -65,14 +80,17 @@ export function QuickEntryDraftFeed({
   controller: c,
   inDialog,
   onlyCardId,
+  previousMessages,
 }: {
   controller: QuickEntryController;
   inDialog?: boolean;
   onlyCardId?: string;
+  previousMessages?: ReadonlySet<string>;
 }) {
   return (
     <div className="min-w-0 space-y-3" data-testid="quick-entry-feed">
       {c.feed.messages
+        .filter(m => !previousMessages || (m.kind !== "restored" && !previousMessages.has(m.id)))
         .filter((m) => !onlyCardId || m.cardIds.includes(onlyCardId))
         .map((m) => (
           <section className="space-y-2" key={m.id}>
@@ -100,26 +118,7 @@ export function QuickEntryDraftFeed({
               .map((id) => {
                 const card = c.feed.cards[id];
                 return card ? (
-                  <DraftCard
-                    inDialog={inDialog}
-                    key={id}
-                    state={card.state}
-                    status={card.status}
-                    today={c.today}
-                    buildings={c.refs.buildings}
-                    rooms={c.refs.rooms}
-                    categories={c.refs.categories}
-                    cashbooks={c.refs.cashbooks}
-                    personalCategories={c.refs.personalCategories}
-                    personalWallets={c.refs.personalWallets}
-                    companyWallets={c.refs.companyWallets}
-                    defaultAccountFor={c.refs.defaultAccountFor}
-                    aiModel={card.aiModel}
-                    photoUrl={card.previewUrl}
-                    onChange={(state) => c.feed.changeCard(id, state)}
-                    onSave={() => void c.feed.saveCard(id)}
-                    onDiscard={() => c.feed.discardCard(id)}
-                  />
+                  <QuickEntryCard key={id} controller={c} card={card} inDialog={inDialog} />
                 ) : null;
               })}
           </section>

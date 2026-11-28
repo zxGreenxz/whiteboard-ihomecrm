@@ -616,6 +616,7 @@ for (const width of [390, 1280]) test(`company wallets separate balances, ledger
   await page.getByRole('button',{name:'Cài đặt ví công ty',exact:true}).click();
   await page.getByRole('button',{name:'Sửa ví công ty Ví ngân hàng Công ty'}).click();
   await expect(page.getByLabel('Loại ví công ty')).toHaveText(/Ngân hàng.*Thẻ SP.*Thẻ tín dụng.*Tiền mặt/);
+  await expect(page.getByLabel('Sổ quỹ liên kết')).toBeDisabled();
   await page.screenshot({path:info.outputPath(`company-settings-${width}.png`)});
   await close(page);
   await page.getByRole('group',{name:'Nhóm ví',exact:true}).getByRole('button',{name:'Cá nhân',exact:true}).click();
@@ -873,6 +874,32 @@ for (const mode of ["readonly", "create-only", "edit-only", "delete-only"])
     expect(o.blocked).toEqual([]);
   });
 
+for (const width of [390, 1280]) test(`review deferred manual entries after reload, expand and discard drafts ${width}`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 844 });
+  const o = await open(page);
+  const dialog = await manual(page);
+  await dialog.getByLabel("Số tiền", { exact: true }).fill("45000");
+  await dialog.getByLabel("Ghi chú").fill("Gửi xe");
+  await close(page);
+  await page.reload();
+  await nav(page, "Ghi thu chi");
+  await dialog.getByRole("button", { name: "Xem lại phiếu chưa lưu (1)" }).click();
+  const row = dialog.getByRole("button", { name: /Gửi xe/ });
+  await expect(row).toHaveAttribute("aria-expanded", "false");
+  await expect(dialog.getByRole("button", { name: "Lưu toàn bộ" })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath(`review-${width}.png`) });
+  await row.click();
+  await expect(dialog.getByLabel("Mô tả dòng 1")).toHaveValue("Gửi xe");
+  await expect(dialog.getByRole("button", { name: "Lưu vào ví" })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Xóa toàn bộ" }).click();
+  await dialog.getByRole("button", { name: "Quay lại", exact: true }).click();
+  await expect(row).toBeVisible();
+  await dialog.getByRole("button", { name: "Xóa toàn bộ" }).click();
+  await dialog.getByRole("button", { name: "Xác nhận xóa" }).click();
+  await expect(dialog.getByText("Không có phiếu chưa lưu.")).toBeVisible();
+  expect(o.writes).toEqual([]); expect(o.errors).toEqual([]); expect(o.blocked).toEqual([]);
+});
+
 test("draft survives closing sheet; hidden wallet is selectable in shared quick entry", async ({
   page,
 }) => {
@@ -889,6 +916,8 @@ test("draft survives closing sheet; hidden wallet is selectable in shared quick 
   ).toContainText("Tiết kiệm");
   await close(page);
   await nav(page, "Ghi thu chi");
+  await sheet.getByRole("button", { name: "Xem lại phiếu chưa lưu (1)" }).click();
+  await sheet.getByRole("button", { expanded: false, name: /cà phê/i }).click();
   await expect(
     page.getByRole("combobox", { name: "Ví cá nhân" }),
   ).toContainText("Tiết kiệm");
