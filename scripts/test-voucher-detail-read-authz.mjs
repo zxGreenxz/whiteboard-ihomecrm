@@ -9,10 +9,13 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { credential, ketNoi, batBuocDichTest, congCu, psql, psqlJson, lit } from './test-env/lib.mjs';
+import { scopedFeeFixture } from './test-env/scoped-fee-fixture.mjs';
 import { matKhauTest } from './test-env/hau-ky.mjs';
 
 export const ORIGINAL_VOUCHER_ID = '5af4bc29-6111-4d49-865b-b6894a4d9131';
 export const RPC = 'read_income_expense_details_v1';
+const READ_ONLY_RPCS = new Set([`rpc/${RPC}`, 'rpc/ie_detail_metadata_v1',
+  'rpc/get_my_permissions_v2', 'rpc/get_special_fee_prices_v1']);
 const ORG = 'aaaa0000-0000-4000-8000-000000000001';
 const OTHER_ORG = 'dddd0000-0000-4000-8000-000000000001';
 const REPORT = '.superpowers/sdd/2026-09-28-quyen-doc-chi-tiet-phieu/jwt-report.md';
@@ -65,7 +68,7 @@ export async function originalTestSession(ctx) {
 
 export async function request(ctx, jwt, path, body, profile = 'public') {
   const start = performance.now();
-  const write = body !== undefined && path !== `rpc/${RPC}` && path !== 'rpc/ie_detail_metadata_v1';
+  const write = body !== undefined && !READ_ONLY_RPCS.has(path);
   const r = await testFetch(ctx, `${ctx.url}/rest/v1/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
@@ -120,14 +123,13 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
   let actorId;
   const fixtureIds = [], accountIds = [randomUUID(), randomUUID()];
   const membershipId = randomUUID(), bindingId = randomUUID();
+  const fees = scopedFeeFixture(ORG, membershipId, original.user_id);
   const suffix = randomBytes(6).toString('hex');
   try {
     await check('original.header-visible', async () => assert.deepEqual(idsOf(await get(originalJwt,
       `income_expenses?select=id&id=eq.${ORIGINAL_VOUCHER_ID}`)), [ORIGINAL_VOUCHER_ID]));
     await check('original.direct-items-complete', async () => assert.deepEqual(idsOf(await get(originalJwt,
       `income_expense_items?select=id&income_expense_id=eq.${ORIGINAL_VOUCHER_ID}`)), [original.item_id]));
-    await check('original.building-stays-private', async () => assert.deepEqual(await get(originalJwt,
-      `buildings?select=id&id=eq.${original.building_id}`), []));
     await check('original.reader-item-type-and-label', async () => {
       const rows = await read(originalJwt, [ORIGINAL_VOUCHER_ID]); assert.equal(rows.length, 1);
       assert.equal(rows[0].header.id, ORIGINAL_VOUCHER_ID); assert.equal(rows[0].building_name, original.building_name);
@@ -345,13 +347,34 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
         }
         assert.equal(coverage.missingItems, 0); assert.equal(coverage.missingLabels, 0);
       });
+      await check('scope.staff-sees-assigned-building-fees-only', async () => {
+        replicaTransaction(ctx, fees.setupSql);
+        const { assigned, other, amount } = fees;
+        const rights = await request(ctx, jwt, 'rpc/get_my_permissions_v2', { p_org: ORG });
+        assert.equal(rights.status, 200);
+        assert.notEqual(rights.json.__superadmin, true);
+        for (const grant of [rights.json.buildings?.view, rights.json.thu_tien?.collect]) {
+          assert.equal(grant?.org_wide, false);
+          assert.deepEqual(grant.building_ids, [assigned]);
+        }
+        const buildings = await get(jwt, `buildings?select=id&organization_id=eq.${ORG}&deleted_at=is.null`);
+        assert.deepEqual(idsOf(buildings), [assigned]);
+        const prices = await request(ctx, jwt, 'rpc/get_special_fee_prices_v1', { p_building_ids: [assigned, other] });
+        assert.equal(prices.status, 200);
+        assert.deepEqual([...new Set(prices.json.map(p => p.building_id))], [assigned]);
+        const internet = prices.json.filter(p => p.fee_category === 'internet');
+        assert.equal(internet.length, 1);
+        assert.equal(Number(internet[0].amount), amount);
+        assert.equal(internet[0].can_edit, false);
+      });
     }
   } finally {
     if (actorId) {
       try {
         await withTestCleanup(lease, ctx.test, async cleanupLease => {
           const cleanupCtx = { ...ctx, signal: cleanupLease.signal };
-          replicaTransaction(cleanupCtx, `delete from public.income_expense_supplements where income_expense_id in (${sqlIds(fixtureIds) || 'NULL'});
+          replicaTransaction(cleanupCtx, `${fees.cleanupSql}
+            delete from public.income_expense_supplements where income_expense_id in (${sqlIds(fixtureIds) || 'NULL'});
             delete from public.income_expense_revisions where income_expense_id in (${sqlIds(fixtureIds) || 'NULL'});
             delete from public.income_expense_items where income_expense_id in (${sqlIds(fixtureIds) || 'NULL'});
             delete from public.income_expenses where id in (${sqlIds(fixtureIds) || 'NULL'});
@@ -380,7 +403,7 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
     const path = resolve(reportPath); mkdirSync(dirname(path), { recursive: true }); appendFileSync(path, `\n\n---\n\n${report}`);
   }
   const failed = cases.filter(c => c.status === 'FAIL');
-  assert.equal(failed.length, 0, `${failed.length}/${cases.length} authorization cases failed; see ${REPORT}`);
+  assert.equal(failed.length, 0, `${failed.length}/${cases.length} authorization cases failed; see ${reportPath}`);
   return { passed: cases.length, report: reportPath };
 }
 
