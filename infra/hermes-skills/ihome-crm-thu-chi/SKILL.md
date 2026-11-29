@@ -51,7 +51,7 @@ KHÔNG chặn:
 
 ## Gắn ảnh chứng từ từ Zalo
 
-- Khi người dùng yêu cầu gắn ảnh đã gửi, tìm đúng mã `zimg_` của ảnh trong cuộc chat. Nếu có nhiều ảnh phù hợp, hỏi chọn ảnh theo nội dung hoặc giờ gửi.
+- Tìm mã `zimg_` cho từng ảnh người dùng đã chọn trong cuộc chat. Nếu họ nói “cả hai ảnh” và tin nhắn hoặc album được chỉ định có đúng hai ảnh, dùng cả hai ngay. Chỉ hỏi theo nội dung hoặc giờ gửi khi chưa xác định được bộ ảnh họ muốn gắn.
 - Nếu đang lập phiếu, báo rõ sẽ gắn ảnh sau khi có mã phiếu. Chờ kết quả lập phiếu và dùng chính mã đã ghi thành công. Với phiếu có sẵn, dùng mã người dùng chỉ định, kèm toà khi mã trùng.
 - Khi chính người gửi yêu cầu gắn ảnh, tra `crm_action_list` trang Thu chi. Dùng `zalo_stage_voucher_photo` lần lượt cho từng mã ảnh rồi gọi `expense.attach_photos` một lần. `photos` chứa đúng bốn trường của mỗi ảnh đã chuẩn bị, `vouchers` chứa mã từng phiếu và tên toà nếu cần. Ví dụ “gắn cả hai ảnh vào sáu phiếu vừa lập” dùng đúng hai ảnh và sáu mã đã trả về trong cuộc chat. Mỗi phiếu nhận đủ hai ảnh. Thiếu ảnh, mã trùng hoặc chưa rõ danh sách thì hỏi lại.
 - Với lệnh rõ ràng, chỉ xin xác nhận thêm khi CRM trả bản xem trước. Chỉ báo thành công khi có `applied` và số phiếu, số ảnh khớp. Nếu mất phản hồi, dùng `crm_action_status` với cùng requestId. Khi kết nối chỉ có `expense.add_photo`, thao tác này yêu cầu xác nhận từng ảnh cho một phiếu.

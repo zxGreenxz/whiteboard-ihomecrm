@@ -978,7 +978,8 @@ export function createBroker({
     // được dùng quyền CRM đã nhớ (cachedContext). Mọi tools/call vẫn dựng authority thật.
     async authorizeVoucherPhoto(presentedToken) {
       return invoke(presentedToken, 'private/voucher-photo', identity => {
-        if (!actions?.knows('expense.add_photo') || !identity.effective.action.includes('income_expenses.add_photo')) fail('forbidden');
+        const photoActionLive = actions?.knows('expense.attach_photos') || actions?.knows('expense.add_photo');
+        if (!photoActionLive || !identity.effective.action.includes('income_expenses.add_photo')) fail('forbidden');
         return { id: identity.row.id, userId: identity.row.userId, epoch: identity.row.epoch };
       });
     },

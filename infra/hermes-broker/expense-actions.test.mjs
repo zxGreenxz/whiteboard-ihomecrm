@@ -18,7 +18,7 @@ const TOKEN = `hc_${'A'.repeat(43)}`;
 const START = Date.parse('2026-10-22T05:00:00.000Z');
 const ITEM = { buildingName: '1392QT', roomName: '201', amount: 350_000, content: 'mua vòi nước', payee: 'anh thợ' };
 
-function setup(t, { action = [EXPENSE_CREATE_KEY], respond } = {}) {
+function setup(t, { action = [EXPENSE_CREATE_KEY], live, respond } = {}) {
   const scope = createDependencyScope(); t.after(() => scope.close());
   const requests = [];
   const identity = { row: { id: id('a'), assistantId: id('b'), userId: id('c'), organizationId: id('d'), expiresAt: START + 86_400_000,
@@ -30,7 +30,7 @@ function setup(t, { action = [EXPENSE_CREATE_KEY], respond } = {}) {
     async prepareAction(_token, request) { requests.push(structuredClone(request)); return Object.freeze({}); },
     async finalizeAction(_token, _receipt, hooks) { return respond(requests.at(-1), hooks); },
   };
-  const runtime = createActionRuntime({ catalog: expenseCatalog(), service, clock: () => START, mintRequestId: () => id(String(++next)) });
+  const runtime = createActionRuntime({ catalog: expenseCatalog(), live, service, clock: () => START, mintRequestId: () => id(String(++next)) });
   const broker = createBroker({ authority: { identifyConnection: async () => ({ connectionId: id('a') }), resolve: async () => identity, checkUnchanged: async () => {} },
     dependencyScope: scope, audit: async () => {}, clock: () => START, actions: runtime });
   const call = async (args, name = 'crm_action_run') => {
@@ -310,4 +310,17 @@ test('photo staging requires the photo action grant on the current connection', 
   assert.deepEqual(await allowed.broker.authorizeVoucherPhoto(TOKEN), { id: id('a'), userId: id('c'), epoch: 1 });
   const denied = setup(t, { action: [EXPENSE_CREATE_KEY] });
   await assert.rejects(denied.broker.authorizeVoucherPhoto(TOKEN), { code: 'forbidden' });
+});
+
+test('photo staging accepts either live photo action and requires the effective photo grant', async t => {
+  const action = ['income_expenses.add_photo'];
+  for (const actionId of ['expense.attach_photos', 'expense.add_photo']) {
+    const live = new Set([actionId]);
+    const allowed = setup(t, { action, live });
+    assert.deepEqual(await allowed.broker.authorizeVoucherPhoto(TOKEN), { id: id('a'), userId: id('c'), epoch: 1 });
+    const denied = setup(t, { action: [EXPENSE_CREATE_KEY], live });
+    await assert.rejects(denied.broker.authorizeVoucherPhoto(TOKEN), { code: 'forbidden' });
+  }
+  const disabled = setup(t, { action, live: new Set(['expense.create']) });
+  await assert.rejects(disabled.broker.authorizeVoucherPhoto(TOKEN), { code: 'forbidden' });
 });
