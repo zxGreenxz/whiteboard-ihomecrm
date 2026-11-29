@@ -315,9 +315,10 @@ async def media_probe(mode):
             from gateway.session_context import set_session_vars, clear_session_vars
             from tools.registry import registry
             first, later = events
-            match = re.search(r'\[Ảnh (zimg_[0-9a-f]{32}) · ', first.text)
-            assert match, first.text
-            ref = match.group(1)
+            refs = re.findall(r'zimg_[0-9a-f]{32}', first.text)
+            assert len(refs) == len(set(refs)) == len(first.media_urls) == 2
+            assert later.text == 'Gắn hai ảnh vừa gửi vào sáu phiếu PCFIX1 đến PCFIX6'
+            ref = refs[0]
             tool = registry.get_entry('zalo_stage_voucher_photo', scope=manager.scope_key)
             source = later.source
             scope = dict(platform=source.platform.value, chat_id=source.chat_id, chat_type=source.chat_type,
@@ -342,7 +343,10 @@ async def media_probe(mode):
             cached = Path(first.media_urls[0])
             original = cached.read_bytes()
             digest = hashlib.sha256(original).hexdigest()
-            assert stage() == {'photoRef': ref, 'sha256': digest, 'bytes': len(original), 'mime': 'image/jpeg'}
+            for image_ref, path in zip(refs, first.media_urls):
+                data = Path(path).read_bytes()
+                assert stage(image_ref) == {'photoRef': image_ref, 'sha256': hashlib.sha256(data).hexdigest(),
+                                            'bytes': len(data), 'mime': 'image/jpeg'}
             stamp = cached.stat().st_mtime_ns
             cached.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
             os.utime(cached, ns=(stamp, stamp))

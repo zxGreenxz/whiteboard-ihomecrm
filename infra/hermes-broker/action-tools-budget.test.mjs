@@ -75,14 +75,14 @@ test('danh mục Thu chi (production): khoá income_expenses.create ⇒ ba tool 
 const MAIN_ACTION_TOOLS = Object.freeze({ sha256: 'b3378f1de25ed849c733499569b77fc0aa288d10f1b209470e3ae3e4930b4c58', bytes: 2001 });
 const MAIN_CONTRACT_CATALOG = Object.freeze({
   ids: ['contract.draft', 'contract.notice_cancel', 'contract.notice_set', 'contract.occupant_add', 'contract.occupant_remove', 'contract.renew',
-    'contract.renew_batch', 'contract.return', 'contract.room_lock', 'contract.room_unlock', 'expense.add_photo', 'expense.approve', 'expense.cancel', 'expense.create',
+    'contract.renew_batch', 'contract.return', 'contract.room_lock', 'contract.room_unlock', 'expense.add_photo', 'expense.approve', 'expense.attach_photos', 'expense.cancel', 'expense.create',
     'expense.edit', 'expense.note', 'invoice.adjust', 'invoice.adjustment_check', 'invoice.cancel', 'invoice.collect', 'invoice.meter_record',
     'invoice.restore', 'task.cancel', 'task.create', 'task.create_batch', 'task.recurring_create', 'task.recurring_delete', 'task.recurring_pause',
     'task.recurring_update', 'task.update'],
   keys: ['contracts.create', 'contracts.edit', 'contracts.renew', 'contracts.terminate', 'income_expenses.add_photo', 'income_expenses.approve_vouchers', 'income_expenses.cancel',
     'income_expenses.create', 'income_expenses.edit', 'invoices.approve', 'invoices.cancel', 'invoices.edit', 'meter_readings.create', 'sale_phong.lock_room',
     'tasks.create', 'tasks.delete', 'tasks.edit', 'thu_tien.collect_transfer'],
-  rpcs: ['hermes_contract_action_v1', 'hermes_expense_photo_write_v1', 'hermes_expense_write_v1', 'hermes_invoice_action_v1', 'hermes_task_action_v1'],
+  rpcs: ['hermes_contract_action_v1', 'hermes_expense_photo_write_v1', 'hermes_expense_write_v1', 'hermes_invoice_action_v1', 'hermes_task_action_v1', 'hermes_voucher_photo_batch_v1'],
   pages: ['expense', 'task', 'invoice', 'contract'],
 });
 const sha = value => createHash('sha256').update(value).digest('hex');

@@ -101,4 +101,73 @@ test('expense.add_photo binds the confirmed image to one visible voucher and the
     assert.deepEqual(await attachCount(), ['existing']);
     assert.equal((await run('preview', rid(407), chosen)).reason, 'not_allowed');
   }));
+
+  await db.exec(file('hermes_voucher_photo_batch_v1'));
+  await db.exec(file('hermes_voucher_photo_batch_v1'));
+  // The web RPC owns per-voucher permission and supplement history. The fixture keeps its
+  // output and denies one target so that a failure on the sixth write must roll back all six.
+  await db.exec(`CREATE TABLE public.fixture_photo_batch(voucher uuid, urls jsonb);
+    CREATE OR REPLACE FUNCTION public.append_income_expense_supplement_v1(p_voucher uuid,p_note text DEFAULT NULL,
+      p_attachments jsonb DEFAULT '[]',p_idempotency_key text DEFAULT NULL)
+    RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    BEGIN
+      IF NOT EXISTS(SELECT 1 FROM public.income_expenses WHERE id=p_voucher AND user_id=auth.uid()) THEN
+        RAISE EXCEPTION 'Không có quyền bổ sung phiếu' USING ERRCODE='42501'; END IF;
+      INSERT INTO public.fixture_photo_batch VALUES(p_voucher,p_attachments);
+      RETURN jsonb_build_object('income_expense_id',p_voucher,'id',gen_random_uuid());
+    END $$;`);
+  const vouchers = Array.from({length:6}, (_,index) => ({voucherCode:'PCFIX' + (index+1)}));
+  const photos = [params, {...params, photoRef:'zimg_'+'e'.repeat(32), sha256:'e'.repeat(64)}]
+    .map(({photoRef, sha256, mime, bytes}) => ({photoRef, sha256, mime, bytes}));
+  const batch = { vouchers, photos };
+  for (const [i, {voucherCode}] of vouchers.entries()) {
+    await db.query(`INSERT INTO public.income_expenses(id,organization_id,user_id,code,type,name,building_id,voucher_date)
+      VALUES($1,$2,$3,$4,'EXPENSE','fixture',$5,current_date)`, [uid(480+i), ORG, USER, voucherCode, BUILDING]);
+  }
+  const batchRun = (request, input=batch, uploadId=firstUpload) => call(
+    "SELECT public.hermes_voucher_photo_batch_v1($1,'expense.attach_photos','auto',$2,$3,NULL,NULL,$4) result",
+    [binding,request,input,uploadId]);
+  async function batchUpload(request) {
+    for (const image of photos) {
+      const path = USER+'/hermes-'+request+'-'+firstUpload+'-'+image.sha256+'.jpg';
+      await db.query('INSERT INTO storage.objects(bucket_id,name,owner_id,metadata,user_metadata) VALUES($1,$2,$3,$4,$5)',
+        [bucket,path,USER,{size:image.bytes,mimetype:image.mime},{sha256:image.sha256}]);
+    }
+  }
+  await t.test('one request attaches two images to all six vouchers and replay preserves six supplements', () => rollbackCase(async () => {
+    const request=rid(490);
+    await batchUpload(request);
+    const applied=await batchRun(request);
+    assert.equal(applied.kind,'applied',JSON.stringify(applied));
+    assert.deepEqual(applied.result.voucherCodes,vouchers.map(v=>v.voucherCode));
+    assert.equal(applied.result.voucherCount,6);
+    assert.equal(applied.result.photoCount,2);
+    assert.deepEqual(await batchRun(request,batch,retryUpload),applied);
+    const rows=(await db.query('SELECT voucher,urls FROM public.fixture_photo_batch ORDER BY voucher')).rows;
+    assert.deepEqual(rows.map(row=>row.voucher),vouchers.map((_,i)=>uid(480+i)));
+    for (const row of rows) assert.deepEqual(row.urls,photos.map(image=>
+      'https://example.supabase.co/storage/v1/object/public/'+bucket+'/'+USER+'/hermes-'+request+'-'+firstUpload+'-'+image.sha256+'.jpg'));
+    assert.equal((await batchRun(request,{vouchers:vouchers.slice(1),photos})).reason,'request_conflict');
+  }));
+  await t.test('the explicitly named building must contain each voucher even when its code is unique', () => rollbackCase(async () => {
+    const request=rid(492);
+    await db.query("INSERT INTO public.authorization_scopes(id,organization_id,scope_type) VALUES($1,$2,'ORGANIZATION')", [orgScope, ORG]);
+    for (const table of ['hermes_org_policies','hermes_connections']) {
+      await db.query('UPDATE app_private.' + table + ' SET scope_ids=array_append(scope_ids,$1)', [orgScope]);
+    }
+    await batchUpload(request);
+    const wrongBuilding={vouchers:[...vouchers.slice(0,5),{...vouchers[5],buildingName:'Toà B'}],photos};
+    assert.notEqual((await batchRun(request,wrongBuilding)).kind,'applied');
+    assert.equal((await db.query('SELECT count(*)::int n FROM public.fixture_photo_batch')).rows[0].n,0);
+    assert.equal((await batchRun(request,{vouchers:vouchers.map(v=>({...v,buildingName:'Toà A'})),photos})).kind,'applied');
+  }));
+  await t.test('denied sixth voucher rolls back all writes and missing image creates no supplements', () => rollbackCase(async () => {
+    const request=rid(491);
+    assert.equal((await batchRun(request)).reason,'evidence_required');
+    await batchUpload(request);
+    await db.query('UPDATE public.income_expenses SET user_id=$1 WHERE id=$2',[uid(78),uid(485)]);
+    const denied=await batchRun(request);
+    assert.equal(denied.reason,'not_allowed',JSON.stringify(denied));
+    assert.equal((await db.query('SELECT count(*)::int n FROM public.fixture_photo_batch')).rows[0].n,0);
+  }));
 });

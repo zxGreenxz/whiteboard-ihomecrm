@@ -91,39 +91,45 @@ export function createVoucherPhotos({ clock = Date.now } = {}) {
 
 // Each application attempt owns exactly one Storage object. This makes it safe to clean up a
 // rejected attempt even when another confirmation for the same request is running concurrently.
-export async function applyVoucherPhoto({ photo, requestId, accessToken, signal, url, publishableKey, fetch: request = globalThis.fetch }, apply) {
+export async function applyVoucherPhoto({ photo, photos = [photo], requestId, accessToken, signal, url, publishableKey, fetch: request = globalThis.fetch }, apply) {
   const uploadId = randomUUID();
-  const { sha256, mime } = photo.meta;
   const bucket = 'income-expense-attachments';
-  const path = photo.uid + '/hermes-' + requestId + '-' + uploadId + '-' + sha256 + '.' + EXT.get(mime);
   const headers = { authorization: 'Bearer ' + accessToken, apikey: publishableKey };
+  const paths = [];
   const remove = async () => {
+    if (!paths.length) return true;
     try {
       const result = await request(new URL('/storage/v1/object/' + bucket, url).href, {
         method: 'DELETE', redirect: 'error', signal: AbortSignal.timeout(4_000),
-        headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: [path] }),
+        headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: paths }),
       });
       if (!result.ok) { await result.body?.cancel(); return false; }
       const deleted = await result.json();
-      return Array.isArray(deleted) && deleted.some(object => object?.name === path);
+      return Array.isArray(deleted) && paths.every(path => deleted.some(object => object?.name === path));
     } catch { return false; }
   };
 
-  let response;
-  try {
-    response = await request(new URL('/storage/v1/object/' + bucket + '/' + path, url).href, {
-      method: 'POST', redirect: 'error', signal, body: photo.data, headers: { ...headers, 'content-type': mime,
-        'x-upsert': 'false', 'x-metadata': Buffer.from(JSON.stringify({ sha256 })).toString('base64') },
-    });
-    await response.body?.cancel();
-  } catch {
-    if (!await remove()) throw actionRejected('photo_cleanup_failed');
-    throw actionRejected('photo_upload_failed');
-  }
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 403) throw new BrokerError('forbidden');
-    if (response.status >= 500 && !await remove()) throw actionRejected('photo_cleanup_failed');
-    throw actionRejected('photo_upload_failed');
+  for (const image of photos) {
+    const { sha256, mime } = image.meta;
+    const path = image.uid + '/hermes-' + requestId + '-' + uploadId + '-' + sha256 + '.' + EXT.get(mime);
+    let response;
+    paths.push(path);
+    try {
+      response = await request(new URL('/storage/v1/object/' + bucket + '/' + path, url).href, {
+        method: 'POST', redirect: 'error', signal, body: image.data, headers: { ...headers, 'content-type': mime,
+          'x-upsert': 'false', 'x-metadata': Buffer.from(JSON.stringify({ sha256 })).toString('base64') },
+      });
+      await response.body?.cancel();
+    } catch {
+      if (!await remove()) throw actionRejected('photo_cleanup_failed');
+      throw actionRejected('photo_upload_failed');
+    }
+    if (!response.ok) {
+      if (response.status < 500) paths.pop();
+      if (!await remove()) throw actionRejected('photo_cleanup_failed');
+      if (response.status === 401 || response.status === 403) throw new BrokerError('forbidden');
+      throw actionRejected('photo_upload_failed');
+    }
   }
 
   let dispatched = false, definitiveRejection = false;
@@ -145,6 +151,6 @@ export async function applyVoucherPhoto({ photo, requestId, accessToken, signal,
     if (used !== uploadId && !await remove()) result.cleanupPending = true;
     return { ...outcome, result };
   }
-  if (['rejected', 'needs_input'].includes(outcome?.kind) && !await remove()) throw actionRejected('photo_cleanup_failed');
+  if (['rejected', 'needs_input', 'preview'].includes(outcome?.kind) && !await remove()) throw actionRejected('photo_cleanup_failed');
   return outcome;
 }

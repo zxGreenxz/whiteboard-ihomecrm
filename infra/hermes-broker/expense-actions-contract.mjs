@@ -67,7 +67,17 @@ export const EXPENSE_ADD_PHOTO = defineAction({ id: 'expense.add_photo', page: '
     bytes: param.int(1, 5 * 1024 * 1024) },
   reasons: ['not_found', 'not_allowed', 'state_changed', 'photo_unavailable', 'photo_upload_failed', 'photo_cleanup_failed'] });
 
-export const EXPENSE_ACTIONS = Object.freeze([EXPENSE_CREATE, EXPENSE_NOTE, EXPENSE_EDIT, EXPENSE_CANCEL, EXPENSE_APPROVE, EXPENSE_ADD_PHOTO]);
+export const EXPENSE_ATTACH_PHOTOS = defineAction({ id: 'expense.attach_photos', page: 'expense', key: 'income_expenses.add_photo',
+  class: 'reversible', rpc: 'hermes_voucher_photo_batch_v1',
+  title: 'Bổ sung cùng các ảnh Zalo đã chọn cho từng phiếu trong một yêu cầu',
+  params: {
+    vouchers: param.list(param.record({ voucherCode: param.name('voucher'), buildingName: param.name('building', { optional: true }) }), { max: 10 }),
+    photos: param.list(param.record({ photoRef: param.text(37, 37), sha256: param.text(64, 64),
+      mime: param.text(9, 10), bytes: param.int(1, 5 * 1024 * 1024) }), { max: 6 }),
+  },
+  reasons: EXPENSE_ADD_PHOTO.reasons });
+
+export const EXPENSE_ACTIONS = Object.freeze([EXPENSE_CREATE, EXPENSE_NOTE, EXPENSE_EDIT, EXPENSE_CANCEL, EXPENSE_APPROVE, EXPENSE_ADD_PHOTO, EXPENSE_ATTACH_PHOTOS]);
 // Họ tool phiếu chi cũ đã gỡ khỏi connector (TC1): tên cũ → thao tác thay trên khung chung (…_status ⇒ crm_action_status, còn lại
 // ⇒ crm_action_run). Không quảng bá, gọi thẳng bị từ chối (action-tools-budget.test.mjs); catalog-names.mjs liệt kê thành tên nghỉ hưu.
 export const EXPENSE_RETIRED_TOOLS = Object.freeze({ crm_expense_input_options: EXPENSE_CREATE.id, crm_expense_create: EXPENSE_CREATE.id,

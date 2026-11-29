@@ -168,6 +168,9 @@ const PHOTO = Buffer.concat([Buffer.from([0xff, 0xd8]), segment(0xe0, Buffer.fro
   segment(0xc0, Buffer.from([8, 1, 224, 2, 128, 1, 1, 0x11, 0])), segment(0xc4, Buffer.alloc(20, 2)),
   segment(0xda, Buffer.from([1, 1, 0, 0, 63, 0])), Buffer.from([0x12, 0x34]), Buffer.from([0xff, 0xd9])]);
 
+const SECOND_PHOTO = Buffer.from(PHOTO);
+SECOND_PHOTO[SECOND_PHOTO.length - 3] = 0x35;
+
 // Optional proxy in front of the bridge: an older worker that rejects `accept`,
 // or a transport that corrupts photo bytes while keeping the announced headers.
 function bridgeProxy(target, { rejectAccept = false, tamperMedia = false } = {}) {
@@ -200,7 +203,7 @@ async function withMediaFixture(run, proxyOptions) {
   const journalRoot = path.join(root, 'journal');
   const bridge = createNativeBridge({ config: { stateRoot: journalRoot, channels: [channel] }, media: { settleMs: 20, waitMs: 150 },
     fetchMedia: async url => url.includes('gone') ? new Response(null, { status: 404 })
-      : new Response(PHOTO, { headers: { 'content-type': 'image/jpeg' } }) });
+      : new Response(url.includes('second-bill') ? SECOND_PHOTO : PHOTO, { headers: { 'content-type': 'image/jpeg' } }) });
   const sent = [];
   const session = bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => true,
     api: { async sendMessage(...args) { sent.push(args); return { message: { msgId: 987654 }, attachment: [] }; } } });
@@ -262,7 +265,7 @@ test('real upstream adapter declares photos and turns them into PHOTO events wit
   });
 });
 
-test('a later paired DM stages only the selected original voucher image under its current CRM binding', upstreamRequired, async () => {
+test('one paired DM stages both original images from an album for six vouchers', upstreamRequired, async () => {
   await withMediaFixture(async ({ probe, session, photo, message, profile }) => {
     const bearer = 'Bearer hc_' + 'x'.repeat(43);
     const stripped = stripImageMetadata(PHOTO);
@@ -273,21 +276,24 @@ test('a later paired DM stages only the selected original voucher image under it
       uploads.push({ path: req.url, bearer: req.headers.authorization, data: Buffer.concat(parts) });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ photoRef: req.headers['x-photo-ref'], mime: req.headers['content-type'],
-        bytes: stripped.length, sha256: createHash('sha256').update(stripped).digest('hex') }));
+        bytes: uploads.at(-1).data.length, sha256: createHash('sha256').update(uploads.at(-1).data).digest('hex') }));
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     try {
       fs.writeFileSync(path.join(profile, 'config.yaml'), JSON.stringify({ mcp_servers: { ihomecrm: {
         url: `http://127.0.0.1:${server.address().port}/mcp`, headers: { Authorization: bearer } } } }));
       const result = await probe('media-voucher', async line => {
-        if (line === 'READY') await session.capture(photo('bill-1', 'bill', 'đơn mẫu'));
+        if (line === 'READY') {
+          await session.capture(photo('bill-1', 'bill', '', 'voucher-album'));
+          await session.capture(photo('bill-2', 'second-bill', '', 'voucher-album'));
+        }
         if (line === 'GOT 1') {
           assert.equal(uploads.length, 0);
-          await session.capture(message('ask-2', 'webchat', 'Gắn ảnh đầu tiên vào phiếu mẫu'));
+          await session.capture(message('ask-2', 'webchat', 'Gắn hai ảnh vừa gửi vào sáu phiếu PCFIX1 đến PCFIX6'));
         }
       });
       assert.deepEqual(result, { staged: true, foreignDenied: true, modifiedDenied: true, expiredDenied: true });
-      assert.deepEqual(uploads, [{ path: '/mcp/voucher-photo', bearer, data: stripped }]);
+      assert.deepEqual(uploads, [stripped, stripImageMetadata(SECOND_PHOTO)].map(data => ({ path: '/mcp/voucher-photo', bearer, data })));
     } finally {
       await new Promise(resolve => server.close(resolve));
     }

@@ -112,6 +112,12 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     // Thu chi lượt 20 (G02): tên thuộc một tham số DANH SÁCH (vd voucherCodes của expense.approve) của thao tác LUÔN xem trước (money /
     // irreversible) ⇒ câu riêng (gọi lại "MÃ dd/mm/yyyy", chọn theo bộ lọc vừa đọc); thao tác ghi thẳng (reversible) không bao giờ nhận câu đó.
     const action = catalog.get(plan.action);
+    if (plan.action === 'expense.attach_photos' && outcome.field === 'voucher' && candidates.length &&
+        (outcome.why === undefined || outcome.why === 'ambiguous')) {
+      return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
+        detail: mark('Mã phiếu trùng. Giữ mã gốc trong voucherCode và điền tòa người gửi chọn vào buildingName. ' +
+          'Nếu cùng tòa vẫn trùng mã, tra báo cáo expense_vouchers và dùng voucherId của đúng dòng làm voucherCode.') });
+    }
     const listParam = action === null || action.class === 'reversible' ? undefined : Object.entries(action.params)
       .find(([, spec]) => spec.kind === 'list' && spec.item.kind === 'name' && spec.item.of === outcome.field)?.[0];
     return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,

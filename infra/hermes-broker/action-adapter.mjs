@@ -50,11 +50,14 @@ export function createActionReads({ catalog, voucherPhotos, ...options } = {}) {
       const args = { p_binding: value.binding, p_action: input.action, p_phase: input.phase,
         p_request_id: input.requestId, p_params: input.params, p_resolved: input.resolved ?? null, p_expected_basis: input.basis ?? null };
       const name = catalog.get(input.action).rpc;
-      if (input.action === 'expense.add_photo') {
+      const batch = input.action === 'expense.attach_photos';
+      if (batch || input.action === 'expense.add_photo') {
         if (!voucherPhotos) throw actionRejected('action_disabled');
-        const photo = voucherPhotos.resolve(value.binding, input.params);
-        if (input.phase === 'apply') {
-          return options.dependencyScope.track(() => applyVoucherPhoto({ ...options, photo, requestId: input.requestId,
+        const images = batch ? input.params.photos : [input.params];
+        const photos = images.map(image => voucherPhotos.resolve(value.binding, image));
+        if (new Set(photos.map(photo => photo.meta.sha256)).size !== photos.length) fail('invalid_request');
+        if (input.phase === 'apply' || (batch && input.phase === 'auto')) {
+          return options.dependencyScope.track(() => applyVoucherPhoto({ ...options, photos, requestId: input.requestId,
             accessToken: value.accessToken, signal: callOptions.signal }, (uploadId, dispatchUpload, rejectUpload) =>
             rpc(name, value.accessToken, { ...args, p_upload_id: uploadId }, {
               ...callOptions, onDispatch() { dispatchUpload(); callOptions.onDispatch(); },

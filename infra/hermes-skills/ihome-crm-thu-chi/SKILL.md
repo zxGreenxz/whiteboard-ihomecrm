@@ -53,7 +53,8 @@ KHÔNG chặn:
 
 - Khi người dùng yêu cầu gắn ảnh đã gửi, tìm đúng mã `zimg_` của ảnh trong cuộc chat. Nếu có nhiều ảnh phù hợp, hỏi chọn ảnh theo nội dung hoặc giờ gửi.
 - Nếu đang lập phiếu, báo rõ sẽ gắn ảnh sau khi có mã phiếu. Chờ kết quả lập phiếu và dùng chính mã đã ghi thành công. Với phiếu có sẵn, dùng mã người dùng chỉ định, kèm toà khi mã trùng.
-- Kiểm tra `crm_action_list` trang Thu chi có `expense.add_photo`. Dùng `zalo_stage_voucher_photo` cho ảnh đã chọn, lấy đúng bốn trường trả về cùng mã phiếu để xem trước. Nêu phiếu và ảnh trước khi xin xác nhận. Chỉ báo “đã gắn” khi thao tác trả về `applied`.
+- Khi chính người gửi yêu cầu gắn ảnh, tra `crm_action_list` trang Thu chi. Dùng `zalo_stage_voucher_photo` lần lượt cho từng mã ảnh rồi gọi `expense.attach_photos` một lần. `photos` chứa đúng bốn trường của mỗi ảnh đã chuẩn bị, `vouchers` chứa mã từng phiếu và tên toà nếu cần. Ví dụ “gắn cả hai ảnh vào sáu phiếu vừa lập” dùng đúng hai ảnh và sáu mã đã trả về trong cuộc chat. Mỗi phiếu nhận đủ hai ảnh. Thiếu ảnh, mã trùng hoặc chưa rõ danh sách thì hỏi lại.
+- Với lệnh rõ ràng, chỉ xin xác nhận thêm khi CRM trả bản xem trước. Chỉ báo thành công khi có `applied` và số phiếu, số ảnh khớp. Nếu mất phản hồi, dùng `crm_action_status` với cùng requestId. Khi kết nối chỉ có `expense.add_photo`, thao tác này yêu cầu xác nhận từng ảnh cho một phiếu.
 - Ảnh thiếu mã hoặc đã hết hạn thì báo lý do. Khi kết nối chưa hỗ trợ gắn ảnh, hướng dẫn đính qua trang Thu chi. Với phiếu đang chờ xác nhận, tránh tạo thêm phiếu cho cùng một đơn hàng.
 
 ## Ghi chú, sửa, huỷ, duyệt

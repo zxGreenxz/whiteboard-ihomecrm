@@ -49,7 +49,8 @@ test('danh mục Thu chi: thao tác thu chi và RPC gắn ảnh, khoá trong h�
     [['expense.create', 'income_expenses.create', 'money', EXPENSE_RPC], ['expense.note', 'income_expenses.create', 'reversible', EXPENSE_RPC],
       ['expense.edit', 'income_expenses.edit', 'money', EXPENSE_RPC], ['expense.cancel', 'income_expenses.cancel', 'irreversible', EXPENSE_RPC],
       ['expense.approve', 'income_expenses.approve_vouchers', 'money', EXPENSE_RPC],
-      ['expense.add_photo', 'income_expenses.add_photo', 'reversible', 'hermes_expense_photo_write_v1']]);
+      ['expense.add_photo', 'income_expenses.add_photo', 'reversible', 'hermes_expense_photo_write_v1'],
+      ['expense.attach_photos', 'income_expenses.add_photo', 'reversible', 'hermes_voucher_photo_batch_v1']]);
   for (const action of EXPENSE_ACTIONS) assert.ok(HERMES_ACTION_CAPABILITIES.includes(action.key), action.key);
   const catalog = expenseCatalog();
   assert.deepEqual([...catalog.keys], ['income_expenses.add_photo', 'income_expenses.approve_vouchers', 'income_expenses.cancel', EXPENSE_CREATE_KEY, 'income_expenses.edit']);
@@ -292,6 +293,16 @@ test('kết nối không giữ income_expenses.create (khoá đang TẮT ở pro
   assert.deepEqual((await env.broker.listTools(TOKEN)).tools, []);
   await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', params: { items: [ITEM] } }), error => error.code === 'tool_not_available');
   assert.deepEqual(env.requests, []);
+});
+
+test('ambiguous photo batch refers the user to the building field or the exact voucher ID', async t => {
+  const candidates = [{ name:'PC1234 · fixture A' }, { name:'PC1234 · fixture B' }];
+  const env = setup(t,{action:['income_expenses.add_photo'],respond:()=>({kind:'needs_input',reason:'name_unresolved',
+    field:'voucher',item:2,wanted:'PC1234',why:'ambiguous',candidates})});
+  const out = await env.call({action:'expense.attach_photos',params:{vouchers:[{voucherCode:'PC4567'},{voucherCode:'PC1234'}],
+    photos:[{photoRef:'zimg_'+'c'.repeat(32),sha256:'a'.repeat(64),mime:'image/png',bytes:100}]}});
+  assert.deepEqual(out.candidates,candidates);
+  assert.match(out.detail,/Mục #2.*buildingName.*voucherId/);
 });
 
 test('photo staging requires the photo action grant on the current connection', async t => {

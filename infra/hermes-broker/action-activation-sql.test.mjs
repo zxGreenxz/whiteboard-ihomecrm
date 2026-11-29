@@ -50,7 +50,7 @@ const PAGES = Object.freeze({
   contract: { slug: 'hermes_contract_actions_activation_v1', prefix: 'contract.', actions: CONTRACT_ACTIONS },
   // 20261030065028 activates the original expense actions. A later migration owns voucher photo attachment.
   expense: { slug: 'hermes_expense_actions_activation_v1', prefix: 'expense.',
-    actions: EXPENSE_ACTIONS.filter(action => action !== EXPENSE_ADD_PHOTO) },
+    actions: EXPENSE_ACTIONS.filter(action => action.key !== EXPENSE_ADD_PHOTO.key) },
   invoice:{ slug: 'hermes_invoice_actions_activation_v1', prefix: 'invoice.', actions: INVOICE_ACTIONS },
   // inserted: tiền tố các dòng chính sách mà CHÍNH file bật chèn (file lùi xoá lại); trang khác chỉ bật khoá.
   task: { slug: 'hermes_task_actions_activation_v1', prefix: 'task.', actions: TASK_ACTIONS, inserted: 'task.recurring_' },
@@ -258,9 +258,11 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
       const photo = migration('hermes_expense_photo_write_v1');
       for (const table of ['hermes_capabilities', 'hermes_action_policies'])
         await db.exec(statement(photo, `INSERT INTO app_private.${table}(`, ';'));
+      await db.exec(statement(migration('hermes_voucher_photo_batch_v1'), 'INSERT INTO app_private.hermes_action_policies(', ';'));
       const rows = (await policies()).filter(row => row[0].startsWith('expense.'));
       assert.deepEqual(rows.map(row => row[0]), EXPENSE_ACTIONS.map(action => action.id).sort());
       assert.deepEqual(rows.find(row => row[0] === id), [id, key, 'income_expenses.view', kind, 'always', true]);
+      assert.deepEqual(rows.find(row => row[0] === 'expense.attach_photos'), ['expense.attach_photos', key, 'income_expenses.view', kind, 'never', true]);
       assert.ok(HERMES_ACTION_CAPABILITIES.includes(key));
       assert.equal((await registry())[key], true);
     });

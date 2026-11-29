@@ -113,3 +113,40 @@ test('a lost upload receipt triggers cleanup; an empty delete receipt is reporte
     assert.deepEqual(methods,['POST','DELETE']);
   }
 });
+
+test('batch uses one RPC with the caller JWT after uploading both distinct photos; a failed second upload cleans the first', async () => {
+  const second = { ...photo, data: Buffer.from('another fixture'), meta: { ...metadata,
+    photoRef: 'zimg_'+'e'.repeat(32), sha256: hash(Buffer.from('another fixture')) } };
+  const vouchers = Array.from({length:6}, (_,i) => ({voucherCode:'PCFIX'+(i+1)}));
+  const params = { vouchers, photos: [photo.meta, second.meta] };
+  const request = {op:'run',action:'expense.attach_photos',requestId:id,phase:'auto',params};
+  const hooks = {signal:AbortSignal.timeout(2000),onDispatch(){},onRejected(){}};
+  for (const denied of [false,true]) {
+    const calls=[];
+    const reads=createActionReads({...storageConfig,catalog:expenseCatalog(),dependencyScope:{track:fn=>fn()},
+      voucherPhotos:{resolve:(owner,p)=>{
+        assert.deepEqual(owner,binding);
+        return [photo,second].find(image=>image.meta.photoRef===p.photoRef);
+      }},
+      fetch:async (url,options)=>{
+        calls.push({url,options});
+        assert.equal(options.headers.authorization,'Bearer '+accessToken);
+        if (options.method==='DELETE') return Response.json(JSON.parse(options.body).prefixes.map(name=>({name})));
+        if (!url.includes('/rpc/')) return new Response(null,{status:denied && calls.length===2 ? 403 : 200});
+        const args=JSON.parse(options.body);
+        assert.deepEqual(args.p_params,params);
+        assert.equal(args.p_phase,'auto');
+        return Response.json({kind:'applied',result:{voucherCount:6,photoCount:2,uploadId:args.p_upload_id}});
+      }});
+    const operation=reads.execute('run',{accessToken,binding,input:request},hooks);
+    if (denied) {
+      await assert.rejects(operation,{code:'forbidden'});
+      assert.equal(calls[2].options.method,'DELETE');
+      assert.deepEqual(JSON.parse(calls[2].options.body).prefixes,[calls[0].url.split('income-expense-attachments/')[1]]);
+    } else {
+      assert.deepEqual(await operation,{kind:'applied',result:{voucherCount:6,photoCount:2}});
+      assert.ok(calls[2].url.endsWith('/rpc/hermes_voucher_photo_batch_v1'));
+    }
+    assert.equal(calls.length,3);
+  }
+});

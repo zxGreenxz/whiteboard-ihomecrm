@@ -488,6 +488,8 @@ const WRITE_FOUNDATION_CALLER = ['public.hermes_name_fold_v1(text)', 'public.her
   'public.hermes_expense_write_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
   'app_private.hermes_expense_photo_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb,uuid)',
   'public.hermes_expense_photo_write_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid)',
+  'app_private.hermes_voucher_photo_batch_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,jsonb)',
+  'public.hermes_voucher_photo_batch_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid)',
   // Thu chi Mốc 3: name resolution _v2 (virtual buildings; wrapper binds the core OID) and the expense scope step the wrapper binds
   // (guard ∩ the web writer's own authorize_income_expense_on_building, 20261022044120 / 20261022044123).
   'app_private.hermes_write_name_resolve_core_v2(uuid,uuid[],jsonb,uuid[],boolean,boolean)', 'public.hermes_write_name_resolve_v2(uuid,uuid[],jsonb,boolean)',
@@ -1116,9 +1118,9 @@ test('all reviewed forward migrations and their latest definitions remain covere
   // file, +1 tên mới: hàm hồi token hết hạn chưa quá 7 ngày, chỉ vai kho chạy được; thân gia hạn 20261019034754 thành ghim superseded).
   // Tìm khách theo tên: thêm một migration thay thân lõi danh sách khách hàng.
   // Chứng từ thu chi: một migration mới cho wrapper INVOKER và bước ghi ảnh đã xác nhận.
-  assert.equal(paths.length, 76);
-  assert.equal(FORWARD_FUNCTIONS.length, 153);
-  assert.equal(FORWARD_BY_NAME.size, 153, 'one live definition per reviewed name');
+  assert.equal(paths.length, 77);
+  assert.equal(FORWARD_FUNCTIONS.length, 155);
+  assert.equal(FORWARD_BY_NAME.size, 155, 'one live definition per reviewed name');
   const version = path => path.slice('supabase/migrations/'.length, 'supabase/migrations/'.length + 14);
   for (const item of FORWARD_SUPERSEDED) {
     const live = FORWARD_BY_NAME.get(item.name);
