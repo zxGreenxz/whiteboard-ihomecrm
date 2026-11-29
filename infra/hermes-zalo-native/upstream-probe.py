@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import time
+import uuid
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.environ['PROBE_UPSTREAM'])
@@ -289,8 +290,11 @@ async def media_probe(mode):
     import hashlib
     from gateway.platforms.event import MessageType
     adapter_module = sys.modules[spec.name + '.adapter']
-    expected = 1 if mode == 'media-tamper' else 3
+    expected = {'media-tamper': 1, 'media-voucher': 2}.get(mode, 3)
     adapter = entry.adapter_factory(PlatformConfig(enabled=True))
+    if mode == 'media-voucher':
+        settings = adapter_module.load_config_readonly()
+        assert adapter_module.connector_target(settings), list(settings.get('mcp_servers', {}))
     events, done = [], asyncio.Event()
 
     async def handler(event):
@@ -306,6 +310,56 @@ async def media_probe(mode):
         print('READY', flush=True)
         await asyncio.wait_for(done.wait(), 20)
         await asyncio.sleep(0.5)  # Let the last ack reach the bridge before disconnect.
+        if mode == 'media-voucher':
+            import re
+            from gateway.session_context import set_session_vars, clear_session_vars
+            from tools.registry import registry
+            first, later = events
+            refs = re.findall(r'zimg_[0-9a-f]{32}', first.text)
+            assert len(refs) == len(set(refs)) == len(first.media_urls) == 2
+            assert later.text == 'Gắn hai ảnh vừa gửi vào sáu phiếu PCFIX1 đến PCFIX6'
+            ref = refs[0]
+            tool = registry.get_entry('zalo_stage_voucher_photo', scope=manager.scope_key)
+            source = later.source
+            scope = dict(platform=source.platform.value, chat_id=source.chat_id, chat_type=source.chat_type,
+                         profile=source.profile, user_id=source.user_id, scope_id=source.scope_id, message_id=source.message_id)
+            def stage(photo_ref=ref, **changes):
+                tokens = set_session_vars(**{**scope, **changes})
+                try:
+                    return json.loads(tool.handler({'photoRef': photo_ref}))
+                finally:
+                    clear_session_vars(tokens)
+            for key in ('platform', 'chat_id', 'chat_type', 'profile', 'user_id', 'scope_id'):
+                assert 'error' in stage(**{key: 'another'}), key
+            assert 'error' in stage(cron_session='1') and 'error' in stage('../cache')
+            wrong_scope = adapter_module._cache_for_dm(adapter._token, adapter._profile, adapter._paired_uid,
+                                                       str(uuid.uuid4()), source.scope_id,
+                                                       adapter_module.connector_target(adapter_module.load_config_readonly()))
+            try:
+                wrong_scope.resolve(ref)
+                raise AssertionError('foreign generation accepted')
+            except ValueError:
+                pass
+            cached = Path(first.media_urls[0])
+            original = cached.read_bytes()
+            digest = hashlib.sha256(original).hexdigest()
+            for image_ref, path in zip(refs, first.media_urls):
+                data = Path(path).read_bytes()
+                assert stage(image_ref) == {'photoRef': image_ref, 'sha256': hashlib.sha256(data).hexdigest(),
+                                            'bytes': len(data), 'mime': 'image/jpeg'}
+            stamp = cached.stat().st_mtime_ns
+            cached.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+            os.utime(cached, ns=(stamp, stamp))
+            assert stage() == {'error': 'photo_unavailable'}
+            cached.write_bytes(original)
+            old = time.time() - (25 * 3600)
+            os.utime(cached, (old, old))
+            photos = adapter_module._cache_for_dm(adapter._token, adapter._profile, adapter._paired_uid, adapter._generation,
+                                                  source.scope_id, adapter_module.connector_target(adapter_module.load_config_readonly()))
+            expired = photos.issue(cached, 'image/jpeg', len(original), digest)
+            assert stage(expired) == {'error': 'photo_unavailable'}
+            print(json.dumps({'staged': True, 'foreignDenied': True, 'modifiedDenied': True, 'expiredDenied': True}))
+            return
         crm_off = '[Ảnh: kết nối CRM chưa bật thao tác có ảnh]'
         if mode == 'media-tamper':
             [tampered] = events
@@ -324,10 +378,10 @@ async def media_probe(mode):
         cached = [Path(path) for path in photo.media_urls + album.media_urls]
         assert all(path.is_file() and path.read_bytes()[:3] == b'\xff\xd8\xff' for path in cached)
         received = datetime(2026, 10, 22, 3, 2, tzinfo=timezone.utc)
-        refs = ['zimg_ab23cd45', 'zimg_cd34ef56', 'zimg_ef56gh7a']
-        assert adapter_module._photo_line(1, refs[:1], None, received) == '[Ảnh zimg_ab23cd45 · 10:02]'
-        assert adapter_module._photo_line(3, refs, None, received) == '[3 ảnh: zimg_ab23cd45, zimg_cd34ef56, zimg_ef56gh7a · 10:02]'
-        assert adapter_module._photo_line(2, ['zimg_ab23cd45', 'ZIMG_bad'], 'lý do', received) == '[2 ảnh: lý do]'
+        refs = ['zimg_' + char * 32 for char in 'abc']
+        assert adapter_module._photo_line(1, refs[:1], None, received) == f'[Ảnh {refs[0]} · 10:02]'
+        assert adapter_module._photo_line(3, refs, None, received) == f'[3 ảnh: {", ".join(refs)} · 10:02]'
+        assert adapter_module._photo_line(2, [refs[0], 'ZIMG_bad'], 'lý do', received) == '[2 ảnh: lý do]'
         print(json.dumps({'photo': True, 'albumWithError': True, 'notice': True, 'zimgLine': True,
                           'cached': [hashlib.sha256(path.read_bytes()).hexdigest() for path in cached]}))
     finally:

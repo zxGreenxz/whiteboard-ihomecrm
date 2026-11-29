@@ -30,8 +30,8 @@ test('danh sách đóng: 22 mã chung + khối riêng từng trang, mỗi mã m�
   assert.deepEqual(ACTION_PAGE_REASON_BLOCKS.contract.filter(code => ACTION_REASONS[code].form === 'rejected'),
     ['already_returned', 'renew_price_change_web_only', 'no_notice', 'room_not_lockable', 'room_already_locked', 'no_open_lock', 'cannot_remove_representative',
       'room_has_new_contract']);
-  // Thu chi (THU-CHI-THAO-TAC-GHI.md mục 2.3): 2 mã, đều là lỗi thật (dạng rejected).
-  assert.deepEqual([...ACTION_PAGE_REASON_BLOCKS.expense], ['system_voucher', 'evidence_required']);
+  // Thu chi (THU-CHI-THAO-TAC-GHI.md mục 2.3): gồm các lỗi thật (dạng rejected).
+  assert.deepEqual([...ACTION_PAGE_REASON_BLOCKS.expense], ['system_voucher', 'evidence_required', 'photo_unavailable', 'photo_cleanup_failed', 'photo_upload_failed']);
   assert.ok(ACTION_PAGE_REASON_BLOCKS.expense.every(code => ACTION_REJECT_REASONS.includes(code)), 'mã trang Thu chi là lỗi thật (dạng rejected)');
   // Công việc (CONG-VIEC-THAO-TAC-GHI.md mục 2.4, 19, 21): 2 mã hạn mức + 2 mã Mốc 3 (cancel_blocked, task_not_open) là lỗi thật;
   // batch_too_large (Mốc 4, lô quá 20 việc) dạng needs_input — hỏi chia lô; Mốc 5 (việc định kỳ): recurrence_quota là lỗi thật (trần
@@ -59,12 +59,12 @@ test('danh sách đóng: 22 mã chung + khối riêng từng trang, mỗi mã m�
   assert.equal(ACTION_REASONS.learning_not_pending.form, 'needs_input');
   assert.deepEqual([ACTION_REASONS.learning_digest_outside_window.form, ACTION_REASONS.learning_digest_outside_window.retry], ['rejected', 'never']);
   assert.match(ACTION_REASONS.learning_digest_outside_window.text, /Không gọi lại, không tự soạn tin.*\[SILENT\].*21:00/);
-  // Đúng sáu khối theo thứ tự gộp (Thu chi, Hợp đồng, Công việc, Hoá đơn, Sale, Bài học); tổng = 22 chung + 2 Thu chi + 15 Hợp đồng
+  // Đúng sáu khối theo thứ tự gộp (Thu chi, Hợp đồng, Công việc, Hoá đơn, Sale, Bài học); tổng = 22 chung + 5 Thu chi + 15 Hợp đồng
   // + 7 Công việc + 28 Hoá đơn + 7 Sale + 2 Bài học.
   assert.deepEqual(Object.keys(ACTION_PAGE_REASON_BLOCKS), ['expense', 'contract', 'task', 'invoice', 'sale', 'learning']);
-  assert.equal(ACTION_REASON_CODES.length, 22 + 2 + 15 + 7 + 28 + 7 + 2);
+  assert.equal(ACTION_REASON_CODES.length, 22 + 5 + 15 + 7 + 28 + 7 + 2);
   assert.equal(ACTION_INPUT_REASONS.length, 8 + 7 + 2 + 9 + 1);
-  assert.equal(ACTION_REJECT_REASONS.length, 14 + 2 + 8 + 5 + 19 + 7 + 1);
+  assert.equal(ACTION_REJECT_REASONS.length, 14 + 5 + 8 + 5 + 19 + 7 + 1);
   assert.deepEqual([...ACTION_INPUT_REASONS, ...ACTION_REJECT_REASONS].sort(), [...ACTION_REASON_CODES].sort(), 'mỗi mã đúng một dạng');
   const texts = new Set();
   for (const code of ACTION_REASON_CODES) {

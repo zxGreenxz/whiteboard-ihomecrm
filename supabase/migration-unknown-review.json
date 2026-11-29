@@ -986,6 +986,38 @@
           "trich_doan": "console.log('PASS: manager collaboration transaction rolled back; production untouched.');"
         }
       ]
+    },
+    "supabase/migrations/20261129101324_hermes_voucher_photo_batch_v1.sql": {
+      "sha256": "9b0a958eb5e7e2ca598116497b4f46d478a9ecd65a8be2e0b159872137d6c074",
+      "missingObjects": [
+        "function:app_private.hermes_voucher_photo_batch_step_v1",
+        "function:public.hermes_voucher_photo_batch_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Bổ sung ảnh vào nhiều phiếu qua cùng hàm ghi chứng từ trên web. Hai hàm đang chờ phát hành. Dry-run qua forward lane ở TEST đã rollback. Fixture kiểm hai ảnh trên sáu phiếu, gửi lại và quyền bị từ chối ở phiếu cuối.",
+      "bangChung": [
+        {"duong_dan": "supabase/migrations/20261129101324_hermes_voucher_photo_batch_v1.sql", "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_voucher_photo_batch_v1("},
+        {"duong_dan": "infra/hermes-broker/expense-photo-sql.test.mjs", "trich_doan": "denied sixth voucher rolls back all writes"}
+      ]
+    },
+    "supabase/migrations/20261128165901_hermes_expense_photo_write_v1.sql": {
+      "sha256": "e5cd20e0f2e998f23122925cbfca3590c9a2fb29355eac6be37e36506222d00e",
+      "missingObjects": [
+        "function:app_private.hermes_expense_photo_step_v1",
+        "function:public.hermes_expense_photo_write_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hai hàm mới phục vụ đính ảnh Zalo vào phiếu theo quyền cập nhật trên web. Migration đang chờ phát hành qua forward lane. Fixture đã chạy trên PostgreSQL 17 và PGlite với hai tòa trùng mã phiếu, đối chiếu ảnh trước ghi, giao dịch lặp và thu hồi quyền.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261128165901_hermes_expense_photo_write_v1.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_expense_photo_write_v1("
+        },
+        {
+          "duong_dan": "infra/hermes-broker/expense-photo-sql.test.mjs",
+          "trich_doan": "expense.add_photo binds the confirmed image to one visible voucher and the uploader organization"
+        }
+      ]
     }
   }
 }

@@ -47,6 +47,7 @@ import { createDependencyScope } from './dependency-scope.mjs';
 import { createConnectorHealth } from './connector-health.mjs';
 import { createActionCatalog } from './action-catalog.mjs';
 import { createActionRuntime } from './action-runtime.mjs';
+import { createVoucherPhotos, VOUCHER_PHOTO_ROUTE } from './voucher-photo.mjs';
 import { createActionAuth, createActionLiveCatalog, createActionReads, createActionService } from './action-adapter.mjs';
 import { PROBE_CONFIRM, PROBE_NOTE } from './action-probe-contract.mjs';
 import { TASK_ACTION } from './task-contract.mjs';
@@ -259,9 +260,10 @@ export function createHermesBackend(configuration = {}) {
     // applyBudgetMs: lượt đồng ý chỉ gửi lệnh ghi khi trần cả lời gọi còn đủ (action-runtime.mjs APPLY_MIN_REMAINING_SHARE).
     // presenters (đợt 3 học có kiểm duyệt): host bật actionPages ["learning"] ⇒ kết quả learning.digest kèm message tất định (link theo
     // publicWebOrigin; origin tin tối không nhận ⇒ không khởi động). Không bật trang ⇒ không bộ dựng nào, kết quả như cũ.
+    const voucherPhotos = createVoucherPhotos({ clock });
     const actions = createActionRuntime({ catalog: actionCatalog, clock, live: actionLive, permissionGaps, applyBudgetMs: limits.callTimeoutMs,
       presenters: actionCatalog.get(LEARNING_DIGEST.id) === null ? {} : learningPresenters({ webOrigin: configuration.publicWebOrigin ?? null }),
-      service: createActionService({ auth, authority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request, catalog: actionCatalog }) });
+      service: createActionService({ auth, authority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request, catalog: actionCatalog, voucherPhotos }) });
     // 64 KiB caps tools/call data (and every other response); the static tools/list catalogue has its own 192 KiB cap.
     const saleActions = createSaleActionService({ authority, connectionStore, crypto, auth, supabase, fetch: request, dependencyScope, clock });
     const salePolicies = createSalePolicyService({ authority, connectionStore, crypto, auth, supabase, fetch: request, dependencyScope, clock });
@@ -365,7 +367,7 @@ export function createHermesBackend(configuration = {}) {
       }
       if (req.headers['content-encoding'] !== undefined) { reply(res, 415, 'unsupported_content_encoding'); return; }
       if (pending.size >= 16) { reply(res, 429, 'busy'); return; }
-      const externalKey = configuration.connectorOnly && req.url === '/mcp'
+      const externalKey = configuration.connectorOnly && (req.url === '/mcp' || req.url === VOUCHER_PHOTO_ROUTE)
         ? tokenKey(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1]) : null;
       const parked = externalKey ? externalCalls.get(externalKey) : undefined;
       if (parked?.parked) {
@@ -386,6 +388,7 @@ export function createHermesBackend(configuration = {}) {
       const entry = externalKey ? externalEntry(externalKey) : undefined;
       const requestWork = dependencyScope.begin(async () => {
         if (req.url === '/mcp') await mcp(req, res);
+        else if (req.url === VOUCHER_PHOTO_ROUTE) await voucherPhotos.receive(req, res, token => broker.authorizeVoucherPhoto(token));
         else if (!await connections(req, res) && !await zalo(req, res)) reply(res, 404, 'not_found');
       });
       const work = (async () => {
@@ -446,6 +449,7 @@ export function createHermesBackend(configuration = {}) {
         await refreshStopped;
         await bindingsStopped;
         await dependencyScope.close();
+        voucherPhotos.close();
         crypto.destroy();
       })();
       return closePromise;

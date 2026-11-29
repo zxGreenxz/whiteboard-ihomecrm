@@ -8,7 +8,7 @@ const AUDIT = 'broker-audit.jsonl';
 const MAX_AUDIT_BYTES = 16 * 1024 * 1024;
 const MAX_PENDING = 32;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const OPERATIONS = new Set(['authenticate', 'tools/list', 'tools/call', 'private/group-room-preview', 'private/group-directory', 'private/group-room-send', 'private/group-send-status']);
+const OPERATIONS = new Set(['authenticate', 'tools/list', 'tools/call', 'private/voucher-photo', 'private/group-room-preview', 'private/group-directory', 'private/group-room-send', 'private/group-send-status']);
 const CODES = new Set(['unauthorized', 'forbidden', 'context_changed', 'invalid_request', 'group_recipient_limit', 'group_room_limit',
   'tool_not_available', 'rate_limited', 'busy', 'timeout', 'backend_unavailable', 'response_too_large', 'send_outcome_unknown',
   // Báo cáo vượt trần trang của PostgREST (PT413, bound-user-rpc.mjs): mô hình cần thu hẹp bộ lọc, không phải thử lại.
@@ -31,7 +31,7 @@ export const AUDIT_CODES = Object.freeze([...CODES]);
 // audit chỉ nhận trường reason khi code = action_rejected và reason thuộc tập này; audit-codes.test.mjs khoá tập bằng
 // ACTION_REJECT_REASONS cả hai chiều (thiếu mã ⇒ audit đỏ ⇒ broker đóng an toàn thành backend_unavailable — đúng lớp
 // sự cố 21/10). Lý do dạng needs_input là kết quả thường, không bao giờ tới sổ audit như lỗi.
-const REASONS = new Set(['action_disabled', 'forbidden', 'not_allowed', 'private_chat_only', 'state_changed', 'request_conflict', 'period_locked',
+const REASONS = new Set(['photo_unavailable', 'photo_upload_failed', 'photo_cleanup_failed', 'action_disabled', 'forbidden', 'not_allowed', 'private_chat_only', 'state_changed', 'request_conflict', 'period_locked',
   'cashbook_not_held', 'not_pending', 'quota_exceeded', 'strict_mode', 'web_only', 'duplicate_request', 'crm_refused',
   // Thu chi (Đợt 2).
   'system_voucher', 'evidence_required',

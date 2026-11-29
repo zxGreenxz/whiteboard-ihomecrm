@@ -367,7 +367,8 @@ test('đăng ký kiểm học tập hỏng giữa hai lần ghi: thêm thì làm
 test('bản phát hành có đủ file plugin ở đúng chỗ công cụ đọc, dưới trần kích thước', async () => {
   const { realSystem } = await import('./fleet-host.mjs');
   const sys = realSystem({ log() {} }), files = Object.entries(PLUGIN_FILES).flatMap(([plugin, names]) => names.map(name => path.join(SCRIPTS.release, 'infra', PLUGIN_SOURCES[plugin], name)));
-  assert.equal(files.length, 7);
+  assert.equal(files.length, 8);
+  assert.ok(PLUGIN_FILES['ihome-zalo-native'].includes('voucher_photo.py'));
   for (const file of files) { const text = sys.read(file, PLUGIN_FILE_MAX_BYTES); assert(typeof text === 'string' && text.length > 0, file); }
 });
 

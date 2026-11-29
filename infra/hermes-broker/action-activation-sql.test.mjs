@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { createActionCatalog } from './action-catalog.mjs';
 import { HERMES_ACTION_CAPABILITIES } from './capability-contract.mjs';
 import { CONTRACT_ACTIONS } from './contract-action-contract.mjs';
-import { EXPENSE_ACTIONS } from './expense-actions-contract.mjs';
+import { EXPENSE_ACTIONS, EXPENSE_ADD_PHOTO } from './expense-actions-contract.mjs';
 import { INVOICE_ACTIONS } from './invoice-actions-contract.mjs';
 import { LEARNING_ACTIONS } from './learning-action-contract.mjs';
 import { SALE_ACTIONS } from './sale-action-contract.mjs';
@@ -48,7 +48,9 @@ const fnStatement = (sql, name) => {
 
 const PAGES = Object.freeze({
   contract: { slug: 'hermes_contract_actions_activation_v1', prefix: 'contract.', actions: CONTRACT_ACTIONS },
-  expense: { slug: 'hermes_expense_actions_activation_v1', prefix: 'expense.', actions: EXPENSE_ACTIONS },
+  // 20261030065028 activates the original expense actions. A later migration owns voucher photo attachment.
+  expense: { slug: 'hermes_expense_actions_activation_v1', prefix: 'expense.',
+    actions: EXPENSE_ACTIONS.filter(action => action.key !== EXPENSE_ADD_PHOTO.key) },
   invoice:{ slug: 'hermes_invoice_actions_activation_v1', prefix: 'invoice.', actions: INVOICE_ACTIONS },
   // inserted: tiền tố các dòng chính sách mà CHÍNH file bật chèn (file lùi xoá lại); trang khác chỉ bật khoá.
   task: { slug: 'hermes_task_actions_activation_v1', prefix: 'task.', actions: TASK_ACTIONS, inserted: 'task.recurring_' },
@@ -246,6 +248,24 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
       for (const key of pageKeys(page)) assert.ok(HERMES_ACTION_CAPABILITIES.includes(key), key);
     }
     assert.deepEqual(createActionCatalog([...CONTRACT_ACTIONS]).keys.filter(key => SALE_ACTIONS.includes(key)), ['sale_phong.lock_room']);
+  });
+
+  await t.test('bật Thu chi và bổ sung đính ảnh theo hai migration khớp toàn bộ danh mục đang dùng', async () => {
+    await inCase(async () => {
+      await db.exec(plain(FORWARD.expense));
+      const { id, key, class: kind } = EXPENSE_ADD_PHOTO;
+      assert.equal((await registry())[key], undefined);
+      const photo = migration('hermes_expense_photo_write_v1');
+      for (const table of ['hermes_capabilities', 'hermes_action_policies'])
+        await db.exec(statement(photo, `INSERT INTO app_private.${table}(`, ';'));
+      await db.exec(statement(migration('hermes_voucher_photo_batch_v1'), 'INSERT INTO app_private.hermes_action_policies(', ';'));
+      const rows = (await policies()).filter(row => row[0].startsWith('expense.'));
+      assert.deepEqual(rows.map(row => row[0]), EXPENSE_ACTIONS.map(action => action.id).sort());
+      assert.deepEqual(rows.find(row => row[0] === id), [id, key, 'income_expenses.view', kind, 'always', true]);
+      assert.deepEqual(rows.find(row => row[0] === 'expense.attach_photos'), ['expense.attach_photos', key, 'income_expenses.view', kind, 'never', true]);
+      assert.ok(HERMES_ACTION_CAPABILITIES.includes(key));
+      assert.equal((await registry())[key], true);
+    });
   });
 
   await t.test('khối kiểm phụ thuộc hỏi bước ghi chính của trang + khung chung; mọi tên hàm có định nghĩa trong repo', () => {
