@@ -26127,6 +26127,19 @@ export type Database = {
         }
         Returns: Json
       }
+      hermes_expense_photo_write_v1: {
+        Args: {
+          p_action: string
+          p_binding: Json
+          p_expected_basis?: string
+          p_params: Json
+          p_phase: string
+          p_request_id: string
+          p_resolved?: Json
+          p_upload_id?: string
+        }
+        Returns: Json
+      }
       hermes_expense_system_flow_v1: {
         Args: { p_rule_key?: string; p_text: string }
         Returns: Json
@@ -26391,6 +26404,19 @@ export type Database = {
         Returns: Json
       }
       hermes_user_display_name_v1: { Args: never; Returns: Json }
+      hermes_voucher_photo_batch_v1: {
+        Args: {
+          p_action: string
+          p_binding: Json
+          p_expected_basis?: string
+          p_params: Json
+          p_phase: string
+          p_request_id: string
+          p_resolved?: Json
+          p_upload_id?: string
+        }
+        Returns: Json
+      }
       hermes_w2_read_v1: {
         Args: { p_binding: Json; p_domain: string; p_input: Json }
         Returns: Json
