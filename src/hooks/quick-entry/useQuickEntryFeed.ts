@@ -34,6 +34,8 @@ import { composeWithSuggestions, noSuggestion } from "@/lib/quickEntry/sharedRul
 import { validateDraft, type DraftMode } from "@/lib/quickEntry/draft";
 import { classifyAiError, type AiErrorView } from "@/lib/quickEntry/errors";
 import { deserializeCards, draftsKey, otherUsersKeys, serializeCards } from "@/lib/quickEntry/feedStorage";
+import { loadDraftPhoto, removeDraftPhoto, storeDraftPhoto } from "@/lib/quickEntry/draftPhotos";
+import { DEPOSIT_ROOM_REQUIRED_MESSAGE, depositTypeIdSet, needsDepositRoom } from "@/lib/depositRoomRule";
 import {
   buildCategoryOnlyMessages,
   buildQuickEntryMessages,
@@ -89,6 +91,7 @@ export interface FeedMessage {
 }
 
 export interface FeedCard {
+  needsPhoto?: boolean;
   id: string;
   state: DraftState;
   status: CardStatus;
@@ -143,6 +146,15 @@ export function onlyCategoriesMissing(s: DraftState): boolean {
 }
 
 const editable = (c: FeedCard) => c.status.kind === "draft" || c.status.kind === "rejected";
+
+export interface ManualPersonalValues {
+  amount: number;
+  date: string;
+  type: 'INCOME' | 'EXPENSE';
+  walletId: string;
+  categoryId: string;
+  description: string;
+}
 
 function statusOf(out: SaveOutcome): CardStatus {
   if (out.kind === "saved") return { kind: "saved", code: out.code, approvalStatus: out.approvalStatus, message: out.message };
@@ -203,6 +215,13 @@ export function useQuickEntryFeed(opts: {
   const failures = useRef({ read: 0, voice: 0 });
   const inflight = useRef(new Set<string>());
   const urls = useRef(new Set<string>());
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const batchScope = useRef<string | null>(null);
+  const [savingBatch, setSavingBatch] = useState<string | null>(null);
+  useEffect(() => {
+    scopeRef.current = scope;
+    return () => { scopeRef.current = null; };
+  }, [scope]);
 
   // Mở trang / đổi công ty: dọn nháp của người khác trên máy, nạp nháp của chính mình.
   useEffect(() => {
@@ -210,10 +229,14 @@ export function useQuickEntryFeed(opts: {
     setAiOff(null);
     setVoiceOff(null);
     failures.current = { read: 0, voice: 0 };
+    setStorageError(null);
     if (!scope || !userId) {setFeed({scope:null,messages:[],cards:{}});return;}
     let restored: ReturnType<typeof deserializeCards> = [];
     try {
-      for (const k of otherUsersKeys(Object.keys(localStorage), userId)) localStorage.removeItem(k);
+      for (const k of otherUsersKeys(Object.keys(localStorage), userId)) {
+        localStorage.removeItem(k);
+        if (k.endsWith(':wallet')) void removeDraftPhoto(k);
+      }
       restored = deserializeCards(localStorage.getItem(scope), Date.now());
     } catch {
       // trình duyệt chặn lưu trữ ⇒ bắt đầu trống
@@ -221,6 +244,7 @@ export function useQuickEntryFeed(opts: {
     const cards: Record<string, FeedCard> = {};
     for (const c of restored) {
       cards[c.state.draft.id] = {
+        needsPhoto: c.needsPhoto,
         id: c.state.draft.id,
         state: c.state,
         status: c.status,
@@ -245,6 +269,18 @@ export function useQuickEntryFeed(opts: {
         ]
       : [];
     setFeed({ scope, messages, cards });
+    let active = true;
+    for (const card of Object.values(cards)) {
+      if (!card.needsPhoto || card.state.draft.attachmentUrls.length) continue;
+      void loadDraftPhoto(scope, card.id).then(file => {
+        if (!active || !file) return;
+        const previewUrl = objectUrl(file);
+        if (previewUrl) urls.current.add(previewUrl);
+        setFeed(f => f.scope === scope && f.cards[card.id]
+          ? { ...f, cards: { ...f.cards, [card.id]: { ...f.cards[card.id], photo: file, previewUrl } } } : f);
+      }).catch(() => { /* saveCard retries the read before submitting. */ });
+    }
+    return () => { active = false; };
   }, [scope, userId]);
 
   useEffect(()=>{
@@ -289,11 +325,24 @@ export function useQuickEntryFeed(opts: {
       for(const [id,c] of Object.entries(cards)){
         if(c.state.draft.mode!=='personal'||!editable(c))continue;
         const request=pendingPersonal.find(p=>p.ownerId===userId&&p.requestKey===(c.state.draft.personalRequestKey??id));
+        // The manual editor has already registered this exact operation for replay.
+        // If a reload interrupted removal of its draft, only the pending request should remain.
+        if (request?.payload.action === "transaction.create") {
+          delete cards[id];
+          changed = true;
+          continue;
+        }
         const rows=request?.payload.action==='transaction.batch'?request.payload.rows:undefined;
         if(!rows?.length)continue;
         changed=true;cards[id]={...c,status:{kind:'unknown',message:'Yêu cầu đang chờ xác nhận. Chỉ gửi lại nguyên nội dung đã gửi.'},state:{...c.state,draft:{...c.state.draft,personalProtocol:1,personalRequestKey:request!.requestKey,date:rows[0].txn_date,personalWalletId:rows[0].wallet_id,transactionType:rows[0].type,lines:rows.map(row=>({description:row.description??'',amount:row.amount,transactionType:row.type,personalCategoryId:row.category_id,personalCategory:null,categoryId:null,periodStart:null,periodEnd:null}))}}};
       }
-      return changed?{...f,cards}:f;
+      if (!changed) return f;
+      const messages = f.messages.flatMap(m => {
+        if (m.cardIds.every(id => cards[id])) return [m];
+        const cardIds = m.cardIds.filter(id => cards[id]);
+        return cardIds.length ? [{ ...m, cardIds }] : [];
+      });
+      return { ...f, cards, messages };
     });
   },[scope,userId,pendingPersonal]);
 
@@ -301,13 +350,14 @@ export function useQuickEntryFeed(opts: {
   useEffect(() => {
     if (!feed.scope || feed.scope !== scope) return;
     const list = feed.messages.flatMap(m => m.cardIds).map(id => feed.cards[id]).filter((c): c is FeedCard => !!c)
-      .map((c) => ({ state: c.state, status: c.status, personalDone: c.personalDone }));
+      .map((c) => ({ state: c.state, status: c.status, personalDone: c.personalDone, needsPhoto: c.needsPhoto }));
     try {
       const raw = serializeCards(list, Date.now());
       if (raw) localStorage.setItem(feed.scope, raw);
       else localStorage.removeItem(feed.scope);
+      setStorageError(null);
     } catch {
-      // đầy bộ nhớ / bị chặn ⇒ bỏ qua, trang vẫn chạy
+      setStorageError("Chưa giữ được nháp trên thiết bị. Giữ trang mở đến khi lưu xong.");
     }
   }, [feed, scope]);
 
@@ -333,7 +383,7 @@ export function useQuickEntryFeed(opts: {
   }, [scope]);
 
   /** An empty company form uses the same permission guard, persistence and writer as reviewed drafts. */
-  const addManual = (mode: DraftMode): string | null => {
+  const addManual = (mode: DraftMode, personalValues?: ManualPersonalValues, id: string = crypto.randomUUID()): string | null => {
     if (
       !userId ||
       scopeRef.current !== scope ||
@@ -342,7 +392,6 @@ export function useQuickEntryFeed(opts: {
         : !refs.canPersonal || !refs.personalReady)
     )
       return null;
-    const id = crypto.randomUUID();
     const state: DraftState = {
       draft: {
         id,
@@ -364,7 +413,7 @@ export function useQuickEntryFeed(opts: {
                 refs.personalWallets[0]?.id ??
                 null,
               personalProtocol: 1 as const,
-              personalRequestKey: crypto.randomUUID(),
+              personalRequestKey: id,
             }
           : {}),
         lines: [
@@ -385,29 +434,26 @@ export function useQuickEntryFeed(opts: {
       source: "text",
       sourceText: "",
     };
-    addEntry(
-      {
-        id: crypto.randomUUID(),
-        kind: "restored",
-        text: null,
-        previewUrl: null,
-        cardIds: [id],
-        reading: false,
-        note: null,
-        aiRetry: false,
-      },
-      [
-        {
-          id,
-          state,
-          status: { kind: "draft" },
-          aiModel: null,
-          photo: null,
-          previewUrl: null,
-          personalDone: 0,
-        },
-      ],
-    );
+    if (mode === "personal" && personalValues) {
+      const v = personalValues;
+      Object.assign(state.draft, { date: v.date, name: v.description, transactionType: v.type, personalWalletId: v.walletId || null });
+      Object.assign(state.draft.lines[0], { description: v.description, amount: v.amount, transactionType: v.type, personalCategoryId: v.categoryId || null });
+      state.touched = ["personalWalletId", "transactionType", "lines.0.personalCategoryId"];
+    }
+    const message: FeedMessage = {
+      id, kind: "restored", text: null, previewUrl: null, cardIds: [id],
+      reading: false, note: null, aiRetry: false,
+    };
+    const card: FeedCard = {
+      id, state, status: { kind: "draft" }, aiModel: null, photo: null, previewUrl: null, personalDone: 0,
+    };
+    setFeed(f => {
+      if (f.scope !== scope) return f;
+      const previous = f.cards[id];
+      if (previous && !editable(previous)) return f;
+      const next = previous ? { ...card, state: { ...state, draft: { ...state.draft, createdAt: previous.state.draft.createdAt } } } : card;
+      return { ...f, messages: previous ? f.messages : [message, ...f.messages], cards: { ...f.cards, [id]: next } };
+    });
     return id;
   };
 
@@ -668,6 +714,17 @@ export function useQuickEntryFeed(opts: {
       previewUrl,
       personalDone: 0,
     }));
+    if (scope && scopeRef.current === scope && opts.entrySource === "personal_wallet" && mode === "company") {
+      for (const card of newCards) {
+        card.needsPhoto = true;
+        try { await storeDraftPhoto(scope, card.id, file); }
+        catch { note = "Chưa giữ được ảnh trên thiết bị. Hãy lưu phiếu trước khi đóng trang."; }
+      }
+      if (scopeRef.current !== scope) {
+        for (const card of newCards) void removeDraftPhoto(scope, card.id);
+        return;
+      }
+    }
     setFeed((f) => f.scope!==scope?f:({
       ...f,
       cards: { ...f.cards, ...Object.fromEntries(newCards.map(c=>[c.id,c])) },
@@ -675,11 +732,12 @@ export function useQuickEntryFeed(opts: {
     }));
   };
 
-  const saveCard = async (id: string): Promise<void> => {
+  const saveCard = async (id: string, draftOnly = false) => {
     if(scopeRef.current!==scope||feedRef.current.scope!==scope)return;
     if (inflight.current.has(id)) return;
     const card = feedRef.current.cards[id];
     if (!card) return;
+    if (draftOnly && (!editable(card) || feedRef.current.messages.some(m => m.reading && m.cardIds.includes(id)))) return;
     const personal=card.state.draft.mode==='personal';
     if(personal&&!refs.canPersonal||!personal&&!refs.canCompany)return;
     const draftScope = card.state.draft;
@@ -695,14 +753,25 @@ export function useQuickEntryFeed(opts: {
     }
     const kind = card.status.kind;
     if (kind !== "draft" && kind !== "rejected" && kind !== "unknown") return;
-    if (kind !== "unknown" && !validateDraft(card.state.draft).ok) return;
+    if (kind !== "unknown") {
+      const validation = validateDraft(draftScope);
+      const issue = "issues" in validation ? Object.values(validation.issues)[0]
+        : !personal && needsDepositRoom(draftScope.lines.map(l => l.categoryId), draftScope.roomId, depositTypeIdSet(refs.categories)) ? DEPOSIT_ROOM_REQUIRED_MESSAGE : null;
+      if (issue) {
+        if (draftOnly) patchCard(id, c => ({ ...c, status: { kind: 'rejected', message: issue } }));
+        return;
+      }
+    }
     inflight.current.add(id);
     try {
       patchCard(id, (c) => ({ ...c, status: { kind: "saving" } }));
       let draft = card.state.draft;
-      if (draft.mode === "company" && card.photo && draft.attachmentUrls.length === 0) {
+      if (draft.mode === "company" && (card.photo || card.needsPhoto) && draft.attachmentUrls.length === 0) {
         try {
-          const url = await save.uploadPhoto(card.photo, draft.id);
+          const photo = card.photo ?? (scope && await loadDraftPhoto(scope, id));
+          if (!photo) throw new Error("Thiếu ảnh chứng từ gốc trên thiết bị. Hãy nhập lại phiếu với ảnh gốc.");
+          if (scopeRef.current !== scope) return;
+          const url = await save.uploadPhoto(photo, draft.id);
           draft = { ...draft, attachmentUrls: [url] };
           const uploaded = draft;
           patchCard(id, (c) => ({ ...c, state: { ...c.state, draft: uploaded } }));
@@ -711,12 +780,18 @@ export function useQuickEntryFeed(opts: {
           return;
         }
       }
+      if (scopeRef.current !== scope) return;
       // Atomic personal batch: progress is published only after the complete receipt is confirmed.
       const progress = (done: number) => patchCard(id, (c) => ({ ...c, personalDone: done }));
       const out =
         draft.mode === "company" ? await save.saveCompany(draft) : await save.savePersonal(draft, card.personalDone, progress);
       patchCard(id, (c) => ({ ...c, status: statusOf(out), personalDone: draft.mode === "personal" ? out.done : c.personalDone }));
       if (out.kind === "saved" && draft.mode === "company") rememberAccount(orgId, draft.accountId);
+      if (out.kind === "saved" && card.needsPhoto && scope) void removeDraftPhoto(scope, id);
+      return out.kind === "saved";
+    } catch {
+      patchCard(id, c => ({ ...c, status: { kind: "unknown", message: "Chưa xác nhận kết quả lưu. Kiểm tra phiếu trước khi gửi lại." } }));
+      return false;
     } finally {
       inflight.current.delete(id);
     }
@@ -729,17 +804,44 @@ export function useQuickEntryFeed(opts: {
     [patchCard],
   );
 
-  const discardCard = useCallback((id: string) => {
+  const discardCards = (ids: readonly string[], draftOnly: boolean) => {
+    if (!scope || scopeRef.current !== scope || feedRef.current.scope !== scope) return;
+    const removable = new Set(ids.filter(id => {
+      const card = feedRef.current.cards[id];
+      return card && !inflight.current.has(id) && (!draftOnly || editable(card));
+    }));
+    for (const id of removable) {
+      if (feedRef.current.cards[id].needsPhoto) void removeDraftPhoto(scope, id);
+    }
     setFeed((f) => {
-      if (!f.cards[id]) return f;
+      if (f.scope !== scope || !removable.size) return f;
       const cards = { ...f.cards };
-      delete cards[id];
+      for (const id of removable) if (cards[id] && (!draftOnly || editable(cards[id]))) delete cards[id];
       const messages = f.messages
-        .map((m) => (m.cardIds.includes(id) ? { ...m, cardIds: m.cardIds.filter((x) => x !== id) } : m))
+        .map((m) => ({ ...m, cardIds: m.cardIds.filter(id => !!cards[id]) }))
         .filter((m) => m.cardIds.length > 0 || m.reading || (m.kind === "text" && m.note === NOTHING_FOUND));
       return { ...f, cards, messages };
     });
-  }, []);
+  };
+
+  const latestSave = useRef(saveCard);
+  latestSave.current = saveCard;
+  const saveDrafts = async (ids: readonly string[]) => {
+    if (!scope || batchScope.current) return 0;
+    batchScope.current = scope;
+    setSavingBatch(scope);
+    let saved = 0;
+    try {
+      for (const id of new Set(ids)) {
+        if (scopeRef.current !== scope) break;
+        if (await latestSave.current(id, true)) saved++;
+      }
+      return saved;
+    } finally {
+      batchScope.current = null;
+      setSavingBatch(null);
+    }
+  };
 
   const transcribe = async (audio: RecordedAudio): Promise<TranscribeResult> => {
     const r = await transcribeAudio({ audio, fetchImpl, signal: timeout(STT_TIMEOUT_MS), model: modelsRef.current?.stt });
@@ -757,9 +859,13 @@ export function useQuickEntryFeed(opts: {
     submitText,
     addManual,
     submitPhoto,
-    saveCard,
+    saveCard: async (id: string) => { await saveCard(id); },
     changeCard,
-    discardCard,
+    discardCard: (id: string) => discardCards([id], false),
+    discardDrafts: (ids: readonly string[]) => discardCards(ids, true),
+    saveDrafts,
+    savingDrafts: !!savingBatch && savingBatch === scope,
+    storageError,
     retryAi,
     /** null ⇒ CHÉP GIỌNG (OpenRouter) đã tắt cho phiên — mic gợi ý dùng mic trên bàn phím. */
     transcribe: voiceOff ? null : transcribe,

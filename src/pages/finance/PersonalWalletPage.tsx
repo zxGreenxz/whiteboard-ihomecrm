@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { usePersonalFinancePermissions } from "@/hooks/personal-finance/usePersonalFinancePermissions";
 import { usePersonalFinance } from "@/hooks/personal-finance/usePersonalFinance";
 import { useQuickEntryController } from "@/hooks/quick-entry/useQuickEntryController";
+import { UnsavedDrafts } from "@/components/quick-entry/UnsavedDrafts";
 import {
   QuickEntryInput,
   QuickEntryDraftFeed,
@@ -195,6 +196,9 @@ export default function PersonalWalletPage() {
   }>();
   const [manualCompanyId, setManualCompanyId] = useState<string | null>(null);
   const [entryMode, setEntryMode] = useState("quick");
+  const keepManualDraft = useRef<() => boolean>(null);
+  const [previousMessages, setPreviousMessages] = useState<ReadonlySet<string>>(() => new Set());
+  const pendingCount = Object.values(controller.feed?.cards ?? {}).filter(c => c.status.kind !== "saved").length;
   const [editor, setEditor] = useState<Editor | null>(null);
   const [filters, setFilters] = useState(emptyFilters);
   const [budgetTab, setBudgetTab] = useState("budget");
@@ -262,6 +266,15 @@ export default function PersonalWalletPage() {
   const closeSheet = () => {
     setSheet(null);
     setDashboardShown(true);
+  };
+  const keepEntryDrafts = () => {
+    if (keepManualDraft.current?.() === false) return false;
+    const manual = manualCompanyId && controller.feed.cards[manualCompanyId];
+    if (manual && manual.status.kind === "draft" && manual.state?.touched.length === 0)
+      controller.feed.discardCard(manual.id);
+    setManualCompanyId(null);
+    setPreviousMessages(new Set(controller.feed.messages?.map(message => message.id)));
+    return true;
   };
   // Điện thoại thường giữ app chạy nền: quay lại app Ví sau một lúc cũng là "bật lên" ⇒ mở khung nhập nếu đang rảnh tay.
   useEffect(() => {
@@ -646,13 +659,13 @@ export default function PersonalWalletPage() {
         <FinanceSheet
           open={sheet === "entry"}
           title="Ghi thu chi"
-          onClose={closeSheet}
+          onClose={() => { if (keepEntryDrafts()) closeSheet(); }}
           initialFocus={
             !entryFocus
               ? undefined
               : entryMode === "quick"
                 ? COMPOSER_BOX
-                : controller.mode === "personal"
+                : entryMode === "manual" && controller.mode === "personal"
                   ? MANUAL_AMOUNT
                   : undefined
           }
@@ -684,7 +697,15 @@ export default function PersonalWalletPage() {
             >
               Nhập tay
             </button>
+            <button type="button" className={entryMode === "review" ? "active" : ""} aria-pressed={entryMode === "review"}
+              onClick={() => {
+                if (keepEntryDrafts()) setEntryMode("review");
+              }}>
+              Xem lại phiếu chưa lưu ({pendingCount})
+            </button>
           </div>
+          {controller.feed?.storageError && <p role="alert">{controller.feed.storageError}</p>}
+          {sheet === "entry" && entryMode === "review" && <UnsavedDrafts key={`${controller.userId}:${controller.refs.orgId}`} controller={controller} />}
           <div hidden={entryMode !== "quick"}>
             <p className="pf-muted pf-entry-hint">
               Nhập nội dung, thêm ảnh hoặc ghi âm.
@@ -694,7 +715,7 @@ export default function PersonalWalletPage() {
               appearance="personal"
               launchAction={launchAction}
             />
-            <QuickEntryDraftFeed controller={controller} inDialog />
+            {sheet === "entry" && entryMode === "quick" && <QuickEntryDraftFeed controller={controller} inDialog previousMessages={previousMessages} />}
           </div>
           <div hidden={entryMode !== "manual"}>
             <div hidden={controller.mode !== "company"}>
@@ -712,11 +733,15 @@ export default function PersonalWalletPage() {
               {sheet === "entry" &&
                 (s && !moneyError ? (
                   <FinanceEditor
+                    key={`${controller.userId}:${controller.refs?.orgId ?? ""}`}
                     editor={{ entity: "transaction" }}
                     snapshot={s}
                     permissions={permissions}
                     embedded
                     footerAddon={manualDestination}
+                    keepDraftRef={keepManualDraft}
+                    onKeepDraft={(values, id) => !!controller.feed.addManual("personal", values, id)}
+                    onDiscardDraft={controller.feed.discardCard}
                     onClose={closeSheet}
                   />
                 ) : (

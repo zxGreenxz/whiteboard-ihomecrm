@@ -15,12 +15,13 @@ const state = vi.hoisted(() => ({
     { id: "available", name: "Ngân hàng công ty", organization_id: "org", is_virtual: false },
     { id: "other-org", name: "Quỹ công ty khác", organization_id: "elsewhere", is_virtual: false },
     { id: "virtual", name: "Quỹ kỹ thuật", organization_id: "org", is_virtual: true },
+    { id: "view-only", name: "Sổ chỉ được xem", organization_id: "org", is_virtual: false },
   ],
 }));
 vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => ({ selectedOrganizationId: "org", organization: { name: "Công ty mẫu" } }) }));
 vi.mock("@/hooks/useMyPermissions", () => ({ useMyPermissions: () => ({ data: state.permissions, refetch: state.refetch }) }));
 vi.mock("@/hooks/useAccounts", () => ({ useAccounts: () => ({ data: state.accounts, error: state.accountsError, refetch: state.refetch }) }));
-vi.mock("@/hooks/income-expenses/financeV2Mutations", () => ({ useCustodianCashbooksV2: () => ({ data: state.accounts, refetch: state.refetch }) }));
+vi.mock("@/hooks/income-expenses/financeV2Mutations", () => ({ useCustodianCashbooksV2: () => ({ data: state.accounts.filter(a => a.id !== "view-only"), refetch: state.refetch }) }));
 vi.mock("@/hooks/company-wallet/useCompanyWallets", () => ({
   useCompanyWallets: () => ({ data: state.snapshot, error: state.error, refetch: state.refetch }),
   useCompanyWalletMutation: () => ({ mutateAsync: state.mutateAsync, isPending: false }),
@@ -110,6 +111,23 @@ it("creates a preferred SP wallet using only an unlinked real cashbook from this
   fireEvent.click(screen.getByRole("button", { name: "Lưu ví công ty" }));
   await waitFor(() => expect(state.mutateAsync).toHaveBeenCalledTimes(1));
   expect(state.mutateAsync.mock.calls[0][0]).toMatchObject({ action: "create", data: { name: "Thẻ SP công ty", kind: "sp_card", icon: "💳", account_id: "available", is_preferred: true } });
+});
+
+it("relinks an unused wallet to a held cashbook and preserves the link once a voucher exists", async () => {
+  const view = render(<CompanyFinance {...props} view="settings" />);
+  fireEvent.click(screen.getByRole("button", { name: "Sửa ví công ty Ví công ty" }));
+  const select = screen.getByLabelText<HTMLSelectElement>("Sổ quỹ liên kết");
+  expect(select.disabled).toBe(false);
+  expect(Array.from(select.options, option => option.value)).toEqual(["", "cashbook", "available"]);
+  fireEvent.change(select, { target: { value: "available" } });
+  fireEvent.click(screen.getByRole("button", { name: "Lưu ví công ty" }));
+  await waitFor(() => expect(state.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+    id: "wallet", expectedVersion: 1, action: "update", data: expect.objectContaining({ account_id: "available" }),
+  })));
+  state.snapshot.transactions = [transaction("old", { approval_status: "CANCELLED" })];
+  view.rerender(<CompanyFinance {...props} view="settings" />);
+  fireEvent.click(screen.getByRole("button", { name: "Sửa ví công ty Ví công ty" }));
+  expect(screen.getByLabelText("Sổ quỹ liên kết")).toHaveProperty("disabled", true);
 });
 
 it("locks an uncertain settings mutation and replays exactly the same request", async () => {
