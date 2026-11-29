@@ -82,13 +82,15 @@ export function StaffRouteCard({ items }: { items: readonly StaffRouteItem[] }) 
         Còn phải ghé hôm nay · {remaining.length}/{visited.length + remaining.length}
       </CardTitle>
       {remaining.map((item) => (
-        <div key={item.building_id} className="flex flex-wrap items-center gap-2 rounded-[10px] border px-2.5 py-2">
-          <span className="min-w-0 flex-1 truncate font-semibold">{item.building_name}</span>
-          <span className="text-xs text-muted-foreground">
+        <div key={item.building_id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-2.5 py-2">
+          <div className="min-w-24">
+            <div className="break-words font-semibold">{item.building_name}</div>
+            <div className="text-xs text-muted-foreground">
             {item.priority_bucket === 0
               ? (item.days_since_full == null ? "chưa FULL lần nào" : `${item.days_since_full} ngày chưa FULL`)
               : (item.days_since_touch == null ? "chưa ghé lần nào" : `ghé ${item.days_since_touch} ngày trước`)}
-          </span>
+            </div>
+          </div>
           {item.priority_label === "mandatory_full" ? <FullInspectionBadge age={item.days_since_full} interval={item.full_interval_days} /> :
             <StatusPill tone={item.priority_bucket === 0 ? "warning" : "info"}>{item.priority_bucket === 0 ? "đến nhịp" : "nên ghé"}</StatusPill>}
         </div>

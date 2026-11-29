@@ -130,9 +130,11 @@ export default function TeamDayPage() {
               </CardTitle>
               <div className="flex flex-col gap-1.5">
                 {overdue.map((item) => (
-                  <div key={item.building_id} className="flex flex-wrap items-center gap-2 rounded-[10px] border px-2.5 py-2">
-                    <span className="min-w-0 flex-1 truncate font-semibold">{item.building_name}</span>
-                    <span className="max-w-[35%] truncate text-xs text-muted-foreground">{item.managers.join(", ")}</span>
+                  <div key={item.building_id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-2.5 py-2">
+                    <div className="min-w-24">
+                      <div className="break-words font-semibold">{item.building_name}</div>
+                      <div className="text-xs text-muted-foreground">{item.managers.join(", ")}</div>
+                    </div>
                     {item.mandatory_interval ? <FullInspectionBadge age={item.days} interval={item.mandatory_interval} /> : <StatusPill tone={item.kind === "touch" ? "danger" : "warning"}>
                       {item.days == null ? (item.kind === "touch" ? "chưa ghé lần nào" : "chưa FULL lần nào") : `${item.kind === "full" ? "FULL " : ""}${item.days} ngày`}
                     </StatusPill>}
