@@ -29,6 +29,7 @@ vi.mock("../useQuickEntrySave", () => ({
 import { needsAi, onlyCategoriesMissing, useQuickEntryFeed } from "../useQuickEntryFeed";
 import type { QuickEntryRefs } from "../useQuickEntryRefs";
 import { draftsKey } from "@/lib/quickEntry/feedStorage";
+import * as draftPhotos from "@/lib/quickEntry/draftPhotos";
 import { stubLoadSuggestions } from "@/lib/quickEntry/__tests__/sqlSuggestStub";
 
 const ORG = "org-1";
@@ -536,6 +537,35 @@ describe("useQuickEntryFeed — tin chữ", () => {
 describe("useQuickEntryFeed — ảnh bill", () => {
   const bill = ai({ items: [{ desc: "Bóng LED", amount_vnd: 90_000, category: "c1", confidence: 0.9 }], total_vnd: 90_000, vendor: "Minh Phát", building_mention: "102LVT" });
 
+  it("restores the original company bill before a deferred save and never submits without it", async () => {
+    const r = refs();
+    r.companyWallets = [{ id: "company-wallet", user_id: USER, organization_id: ORG, account_id: "acc1", name: "Ví ngân hàng", icon: "🏦", kind: "bank", is_preferred: false, hidden: false, version: 1, account_name: "Quỹ 102", balance: 0, balance_visible: true, can_use: true }];
+    const scope = draftsKey(USER, ORG + ":wallet");
+    const file = new File(["img"], "bill.jpg", { type: "image/jpeg" });
+    const store = vi.spyOn(draftPhotos, "storeDraftPhoto").mockResolvedValue("stored");
+    const load = vi.spyOn(draftPhotos, "loadDraftPhoto").mockResolvedValue(undefined);
+    const remove = vi.spyOn(draftPhotos, "removeDraftPhoto").mockResolvedValue();
+    try {
+      h.readWithAi.mockResolvedValue(ok({ ...bill, payment_method: "bank_transfer" }));
+      const first = mount(r, "personal_wallet");
+      await act(async () => first.result.current.submitPhoto(file, "company"));
+      const id = cardsOf(first.result)[0].id;
+      expect(store).toHaveBeenCalledWith(scope, id, file);
+      first.unmount();
+      const restored = mount(r, "personal_wallet");
+      await act(async () => { expect(await restored.result.current.saveDrafts([id])).toBe(0); });
+      expect(restored.result.current.cards[id].status.message).toContain("Thiếu ảnh");
+      expect(h.saveCompany).not.toHaveBeenCalled();
+      load.mockResolvedValue(file);
+      h.uploadPhoto.mockResolvedValue("https://cdn.test/bill.jpg");
+      h.saveCompany.mockResolvedValue({ kind: "saved", ids: ["v1"], done: 1 });
+      await act(async () => { expect(await restored.result.current.saveDrafts([id])).toBe(1); });
+      expect(h.uploadPhoto).toHaveBeenCalledWith(file, id);
+      expect(h.saveCompany).toHaveBeenCalledWith(expect.objectContaining({ id, accountId: "acc1", attachmentUrls: ["https://cdn.test/bill.jpg"] }));
+      expect(remove).toHaveBeenCalledWith(scope, id);
+    } finally { store.mockRestore(); load.mockRestore(); remove.mockRestore(); }
+  });
+
   it("công ty: AI đọc ảnh ⇒ một thẻ, GIỮ ảnh để tải lên làm chứng từ khi lưu", async () => {
     h.readWithAi.mockResolvedValue(ok(bill));
     const file = new File(["img"], "bill.jpg", { type: "image/jpeg" });
@@ -697,6 +727,24 @@ describe("useQuickEntryFeed — lưu", () => {
 });
 
 describe("useQuickEntryFeed — giữ thẻ qua lần tải lại", () => {
+  it("batch saves the valid drafts once and bulk removal preserves an unconfirmed receipt", async () => {
+    const r = refs();
+    const { result } = mount(r, "personal_wallet");
+    const input = { amount: 50000, date: "2026-10-01", type: "EXPENSE" as const, description: "Ăn trưa", walletId: r.personalWallets[0].id, categoryId: r.personalCategories[0].id };
+    const ids: string[] = [];
+    act(() => {
+      for (const amount of [0, 50000, 70000]) ids.push(result.current.addManual("personal", { ...input, amount })!);
+    });
+    h.savePersonal.mockResolvedValueOnce({ kind: "unknown", message: "Mất kết nối", done: 0 })
+      .mockResolvedValue({ kind: "saved", message: "Đã lưu", done: 1 });
+    await act(async () => { expect(await result.current.saveDrafts(ids)).toBe(1); });
+    expect(ids.map(id => result.current.cards[id].status.kind)).toEqual(["rejected", "unknown", "saved"]);
+    await act(async () => { expect(await result.current.saveDrafts(ids)).toBe(0); });
+    expect(h.savePersonal).toHaveBeenCalledTimes(2);
+    act(() => result.current.discardDrafts(ids));
+    expect(Object.keys(result.current.cards)).toEqual(ids.slice(1));
+    expect(localStorage.getItem(draftsKey(USER, ORG + ":wallet"))).toContain(ids[1]);
+  });
   it("thẻ chưa lưu được ghi lại và hiện lại khi mở trang; khoá của người khác bị dọn", async () => {
     localStorage.setItem(draftsKey("nguoi-khac", ORG), "x");
     h.readWithAi.mockResolvedValue(ok(ai({ items: [{ desc: "sơn", amount_vnd: 300_000, category: "c1", confidence: 0.9 }] })));

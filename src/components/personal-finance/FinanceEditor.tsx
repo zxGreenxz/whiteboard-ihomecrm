@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import type { ManualPersonalValues } from "@/hooks/quick-entry/useQuickEntryFeed";
 import { FinanceSheet } from "./FinanceViews";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
@@ -92,6 +93,9 @@ export function FinanceEditor({
   onSaved,
   embedded = false,
   footerAddon,
+  keepDraftRef,
+  onKeepDraft,
+  onDiscardDraft,
 }: {
   editor: Editor;
   snapshot: Snapshot;
@@ -100,6 +104,9 @@ export function FinanceEditor({
   onSaved?: (r: Receipt) => void;
   embedded?: boolean;
   footerAddon?: ReactNode;
+  keepDraftRef?: Ref<() => boolean>;
+  onKeepDraft?: (values: ManualPersonalValues, id: string) => boolean;
+  onDiscardDraft?: (id: string) => void;
 }) {
   const [removing, setRemoving] = useState(false);
   const editor = {
@@ -136,6 +143,40 @@ export function FinanceEditor({
       : null;
   const busy = writer.isPending;
   const locked = busy || !!held;
+  const draftId = useRef<string | null>(null);
+  function discardWorkingDraft() {
+    if (draftId.current) onDiscardDraft?.(draftId.current);
+    draftId.current = null;
+  }
+  function keepFormValues() {
+    if (!onKeepDraft || !allowed) return true;
+    const values = form.getValues();
+    if (fields.transaction.every(key => values[key] === defaults[key])) {
+      discardWorkingDraft();
+      return true;
+    }
+    draftId.current ??= crypto.randomUUID();
+    const kept = onKeepDraft({
+      amount: Number(values.amount) || 0, date: String(values.txn_date), type: values.type === "INCOME" ? "INCOME" : "EXPENSE",
+      walletId: String(values.wallet_id), categoryId: String(values.category_id), description: String(values.description),
+    }, draftId.current);
+    if (!kept) setError("Chưa thể giữ phiếu nháp. Kiểm tra dữ liệu ví rồi thử lại.");
+    return kept;
+  }
+  const syncDraft = useRef<() => boolean>(() => true);
+  syncDraft.current = () => locked || keepFormValues();
+  const trackDraft = !!onKeepDraft;
+  useEffect(() => {
+    if (!trackDraft) return;
+    const subscription = form.watch((_, change) => { if (change.name) syncDraft.current(); });
+    return () => subscription.unsubscribe();
+  }, [form, trackDraft]);
+  useImperativeHandle(keepDraftRef, () => () => {
+    if (!syncDraft.current()) return false;
+    draftId.current = null;
+    if (!locked) form.reset(defaults);
+    return true;
+  });
   async function submit(values: Values) {
     if (!allowed || blocked) return;
     setError(null);
@@ -190,8 +231,10 @@ export function FinanceEditor({
           );
           return;
         }
-        request = writer.prepare(parsed.data);
+        request = draftId.current ? writer.prepare(parsed.data, draftId.current) : writer.prepare(parsed.data);
       }
+      // prepare persists the exact request before the editable draft is removed.
+      discardWorkingDraft();
       const receipt = await writer.mutateAsync(request);
       setHeld(null);
       onSaved?.(receipt);
@@ -199,7 +242,13 @@ export function FinanceEditor({
     } catch (e) {
       if (e instanceof PersonalFinanceError && e.outcomeUnknown && request)
         setHeld(request);
-      else setHeld(null);
+      else {
+        setHeld(null);
+        if (request && onKeepDraft) {
+          draftId.current = request.requestKey;
+          keepFormValues();
+        }
+      }
       setError(
         e instanceof Error ? e.message : "Không thể lưu. Vui lòng thử lại.",
       );
@@ -483,7 +532,7 @@ export function FinanceEditor({
           type="button"
           variant="outline"
           disabled={busy}
-          onClick={onClose}
+          onClick={() => { discardWorkingDraft(); onClose(); }}
         >
           Hủy
         </Button>
