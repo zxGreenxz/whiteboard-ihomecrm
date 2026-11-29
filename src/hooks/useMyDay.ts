@@ -118,6 +118,7 @@ export function useMyMissions() {
       return data as Mission[];
     },
     staleTime: 60_000,
+    refetchInterval: 60_000,
   });
 }
 
@@ -434,6 +435,7 @@ export function useCompleteInspection() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["v5-my-day-summary"] });
       qc.invalidateQueries({ queryKey: ["v5-my-missions"] });
+      qc.invalidateQueries({ queryKey: ["staff-day"] });
       qc.invalidateQueries({ queryKey: ["notifications"] });
     },
   });

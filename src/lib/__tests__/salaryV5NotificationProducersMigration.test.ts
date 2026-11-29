@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -15,7 +16,6 @@ import { apHaiLuot, docMigration, md5Than, trichHam } from './fixtures/notificat
  *     tác vẫn thành công (trước đây autofill_org_strict ném 23502 và rollback cả kháng nghị).
  */
 const FILE = 'supabase/migrations/20261021171252_sua_producer_v5_thong_bao_v1.sql';
-const ROUTE_FILE = 'supabase/migrations/20260721140000_v5_route_planning_phase12.sql';
 const DIGEST_FILE = 'supabase/migrations/20260905082200_v5_digest_notification_organization_id_v1.sql';
 const ANCHOR = 'v_cfg JSONB := public.get_salary_v5_config();';
 
@@ -145,9 +145,15 @@ describe('get_salary_v5_config — nhánh máy chủ', () => {
 });
 
 describe('v5_route_candidates — digest dưới service_role', () => {
-  it('neo vá có đúng một lần ở bản nguồn (thân production khớp byte với file này)', () => {
-    const src = readFileSync(ROUTE_FILE, 'utf8');
-    expect(src.split(ANCHOR)).toHaveLength(2);
+  it('định nghĩa tuyến hiện hành lấy bộ luật theo công ty của người được xếp tuyến', () => {
+    const dir = join(process.cwd(), 'supabase', 'migrations');
+    const file = readdirSync(dir).filter(name => name.endsWith('.sql')).sort().reverse().find(name =>
+      /CREATE OR REPLACE FUNCTION public\.v5_route_candidates\s*\(/i.test(readFileSync(join(dir, name), 'utf8')));
+    expect(file).toBeDefined();
+    const route = trichHam(join(dir, file!), 'public.v5_route_candidates');
+    expect(route).toContain('v_org uuid := app_private.v5_salary_org_of_user_v1(p_user)');
+    expect(route).toContain('public.get_salary_v5_config(v_org)');
+    expect(route).not.toContain(ANCHOR);
   });
 
   it('đã vá đúng một lần (hai lượt migration), truyền công ty của p_user', async () => {

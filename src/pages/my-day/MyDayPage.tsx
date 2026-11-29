@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import RoutePlannerSheet from "@/components/my-day/RoutePlannerSheet";
+import { FullInspectionBadge } from "@/components/my-day/FullInspectionBadge";
 import { PersonPicker } from "@/components/staff-day/PersonPicker";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
 import { useGpsMyStatus } from "@/hooks/gps-checkin/useGpsCheckin";
@@ -92,11 +93,18 @@ export default function MyDayPage() {
   );
   const missionGroups = useMemo(() => [
     {
+      key: "mandatory",
+      label: "Bắt buộc kiểm tra FULL",
+      hint: "Hoàn tất khi phiên FULL đạt",
+      className: "bg-amber-50 text-amber-800",
+      missions: activeMissions.filter((m) => m.priority_label === "mandatory_full"),
+    },
+    {
       key: "full",
       label: "Đến nhịp kiểm tra FULL",
       hint: "Ưu tiên ghé trước",
       className: "bg-amber-50 text-amber-800",
-      missions: activeMissions.filter((m) => normalizePriorityBucket(m.priority_bucket) === 0),
+      missions: activeMissions.filter((m) => normalizePriorityBucket(m.priority_bucket) === 0 && m.priority_label !== "mandatory_full"),
     },
     {
       key: "touch",
@@ -120,6 +128,7 @@ export default function MyDayPage() {
       missions: completedToday,
     },
   ].filter((group) => group.missions.length > 0), [activeMissions, completedToday]);
+  const hasMandatoryFull = missionGroups.some((group) => group.key === "mandatory");
 
   // time_range "all": việc ĐANG MỞ giao cho mình phải thấy hết kể cả tạo >90
   // ngày trước (cửa sổ mặc định của useJobs chỉ dành cho trang danh sách).
@@ -323,9 +332,9 @@ export default function MyDayPage() {
         <div className="mb-3 rounded-2xl bg-white p-4 shadow-sm">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold">
-              <Building2 className="h-4 w-4 text-sky-600" /> Hôm nay nên ghé
+              <Building2 className="h-4 w-4 text-sky-600" /> {hasMandatoryFull ? "Kiểm tra tòa hôm nay" : "Hôm nay nên ghé"}
             </div>
-            {(!isRestDay || showRouteOnRest) && missions.length > 0 && !!s?.today.date && (
+            {(!isRestDay || showRouteOnRest || hasMandatoryFull) && missions.length > 0 && !!s?.today.date && (
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-100"
@@ -342,7 +351,7 @@ export default function MyDayPage() {
               Chưa tải được tuyến hôm nay.
               <button className="ml-1 font-medium text-sky-700" onClick={() => missionsQ.refetch()}>Thử lại</button>
             </div>
-          ) : isRestDay && !showRouteOnRest ? (
+          ) : isRestDay && !showRouteOnRest && !hasMandatoryFull ? (
             <div className="text-sm text-slate-500">
               <p>Hôm nay là ngày nghỉ — danh sách gợi ý tạm thu gọn để bạn thảnh thơi.</p>
               <button
@@ -378,13 +387,13 @@ export default function MyDayPage() {
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="font-medium">{m.building_name}</span>
-                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                {m.priority_label === "mandatory_full" ? <FullInspectionBadge age={m.days_since_full} interval={m.full_interval_days} /> : <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                   completed ? "bg-emerald-100 text-emerald-700" : bucket === 0
                                     ? "bg-amber-100 text-amber-700"
                                     : "bg-sky-100 text-sky-700"
                                 }`}>
                                   {completed ? "đã ghé hôm nay" : age == null ? "chưa có lần đầu" : `${age} ngày`}
-                                </span>
+                                </span>}
                               </div>
                               <p className="mt-1 text-xs leading-relaxed text-slate-500">{m.reason}</p>
                               <p className="mt-1 text-[11px] text-slate-400">
@@ -403,7 +412,7 @@ export default function MyDayPage() {
                                 <CheckCircle2 className="h-3.5 w-3.5" /> Đã xong
                               </span>
                             ) : (
-                              <Button size="sm" className="shrink-0" onClick={() => openRunner(m, "FULL")}>Bắt đầu</Button>
+                              <Button size="sm" className="shrink-0" onClick={() => openRunner(m, "FULL")}>{m.priority_label === "mandatory_full" ? "Kiểm FULL" : "Bắt đầu"}</Button>
                             )}
                           </div>
                         </div>

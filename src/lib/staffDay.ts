@@ -135,7 +135,7 @@ export const teamSchema = z.object({
   })),
   overdue_buildings: z.array(z.object({
     building_id: z.string(), building_name: z.string(), kind: z.enum(["touch", "full"]),
-    days: z.number().int().nullable(), managers: z.array(z.string()),
+    days: z.number().int().nullable(), managers: z.array(z.string()), mandatory_interval: z.number().int().positive().nullish(),
   })),
 });
 export type StaffTeam = z.infer<typeof teamSchema>;

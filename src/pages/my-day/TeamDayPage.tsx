@@ -4,6 +4,7 @@ import { AlertTriangle, BarChart3, ChevronRight, Clock, MapPin, Settings2 } from
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { Card, CardTitle, PersonAvatar, StaffHeader, StaffShell, StatTile, StatusPill } from "@/components/staff-day/StaffShell";
 import { PersonPicker } from "@/components/staff-day/PersonPicker";
+import { FullInspectionBadge } from "@/components/my-day/FullInspectionBadge";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
 import { useStaffDayTeam } from "@/hooks/staff-day/useStaffDay";
 import {
@@ -123,21 +124,20 @@ export default function TeamDayPage() {
           {data?.members.map((member) => <MemberCard key={member.user.id} member={member} todayKey={todayKey} />)}
 
           {overdue.length > 0 ? (
-            <Card label="Toà quá hạn ghé hôm nay">
+            <Card label="Tòa đến hạn hoặc quá hạn">
               <CardTitle icon={<AlertTriangle className="h-[18px] w-[18px] text-red-700" aria-hidden="true" />} right="chỉ chủ thấy">
-                Toà quá hạn ghé · {overdue.length}
+                Tòa đến hạn hoặc quá hạn · {overdue.length}
               </CardTitle>
               <div className="flex flex-col gap-1.5">
-                {overdue.slice(0, 8).map((item) => (
-                  <div key={item.building_id} className="flex items-center gap-2.5 rounded-[10px] border px-2.5 py-2">
+                {overdue.map((item) => (
+                  <div key={item.building_id} className="flex flex-wrap items-center gap-2 rounded-[10px] border px-2.5 py-2">
                     <span className="min-w-0 flex-1 truncate font-semibold">{item.building_name}</span>
                     <span className="max-w-[35%] truncate text-xs text-muted-foreground">{item.managers.join(", ")}</span>
-                    <StatusPill tone={item.kind === "touch" ? "danger" : "warning"}>
+                    {item.mandatory_interval ? <FullInspectionBadge age={item.days} interval={item.mandatory_interval} /> : <StatusPill tone={item.kind === "touch" ? "danger" : "warning"}>
                       {item.days == null ? (item.kind === "touch" ? "chưa ghé lần nào" : "chưa FULL lần nào") : `${item.kind === "full" ? "FULL " : ""}${item.days} ngày`}
-                    </StatusPill>
+                    </StatusPill>}
                   </div>
                 ))}
-                {overdue.length > 8 ? <p className="text-center text-xs text-muted-foreground">và {overdue.length - 8} toà khác — xem ở báo cáo</p> : null}
               </div>
             </Card>
           ) : null}

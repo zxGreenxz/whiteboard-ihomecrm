@@ -1,3 +1,4 @@
+import { FullInspectionBadge } from "@/components/my-day/FullInspectionBadge";
 import { actionErrorMessage } from '@/lib/actionFeedback';
 import { hasUnconfirmedResponse } from '@/lib/operationOutcome';
 import { QueryRegion } from '@/components/errors/QueryRegion';
@@ -186,9 +187,9 @@ function SortableMission({
               {index + 1}
             </span>
             <h3 className="min-w-0 truncate text-sm font-semibold text-slate-900">{mission.building_name}</h3>
-            <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", bucket.className)}>
+            {mission.priority_label === "mandatory_full" ? <FullInspectionBadge age={mission.days_since_full} interval={mission.full_interval_days} /> : <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", bucket.className)}>
               {bucket.label}
-            </span>
+            </span>}
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-600">{mission.reason}</p>
           <p className="mt-1 text-[11px] text-slate-400">{missionTiming(mission)}</p>
