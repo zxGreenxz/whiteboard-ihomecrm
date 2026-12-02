@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { test, expect, type Page, type BrowserContext, type Locator } from '@playwright/test';
 import { login } from './auth';
 import { queryTestFixture } from '../support/test-project-sql';
 import {
@@ -49,16 +49,31 @@ async function addOwnedPendingExpense(marker: string, fixture: ReservationLiveFi
   return voucher;
 }
 
-function strictErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+function strictErrors(page: Page, expectedQr: () => string | undefined) {
+  const issues = { errors: [] as string[], qrFailures: 0 };
+  page.on('pageerror', error => issues.errors.push(error.message));
   page.on('console', message => {
     if (message.type() !== 'error') return;
-    // Only the optional remote QR image may fail independently of the app.
-    if (/^Failed to load resource/.test(message.text()) && /^https:\/\/img\.vietqr\.io\//.test(message.location().url)) return;
-    errors.push(message.text());
+    const text = message.text().trim(), expected = expectedQr();
+    const blocked = /^Loading the image '([^']+)' violates the following Content Security Policy directive: "img-src [^"]+"\. The action has been blocked\.$/.exec(text);
+    if (expected && (blocked?.[1] === expected || /^Failed to load resource/.test(text) && message.location().url === expected)) {
+      issues.qrFailures++;
+      return;
+    }
+    issues.errors.push(text);
   });
-  return errors;
+  return issues;
+}
+
+async function expectVoucherQr(dialog: Locator, expected: string, failures: number) {
+  if (failures) {
+    await expect(dialog.getByText(/^Không tải được ảnh QR\./)).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'Thử lại ảnh QR',exact:true})).toBeVisible();
+  } else {
+    const image = dialog.getByRole('img',{name:/^VietQR chuyển khoản/});
+    await expect(image).toHaveAttribute('src',expected);
+    await expect.poll(()=>image.evaluate((element: HTMLImageElement)=>element.complete && element.naturalWidth>0)).toBe(true);
+  }
 }
 
 async function openOwnedModal(page: Page, marker: string) {
@@ -87,11 +102,14 @@ test('DEMO modal: request → done → request giữ đúng UUID, ba khóa và l
   const marker = `[E2E-RESERVATION:${randomUUID()}]`, roomId = randomUUID();
   const notes = [`Kiểm chứng yêu cầu một ${roomId}`, `Đã đối chiếu lần một ${roomId}`, `Kiểm chứng yêu cầu hai ${roomId}`];
   const expectedNotes = [`[CẦN BỔ SUNG] ${notes[0]}`, `[ĐÃ BỔ SUNG] ${notes[1]}`, `[CẦN BỔ SUNG] ${notes[2]}`];
-  const errors = strictErrors(page);
+  let qrUrl: string | undefined;
+  const actor = strictErrors(page,()=>qrUrl), errors = actor.errors;
   let observerContext: BrowserContext | undefined;
   try {
     const fixture = await createReservationLiveFixture(marker, roomId);
     const voucher = await addOwnedPendingExpense(marker, fixture);
+    const qrParameters = new URLSearchParams({amount:'123000',addInfo:voucher.code.toLowerCase(),accountName:marker.slice(1,-1).toLowerCase().replace(':',' ')});
+    qrUrl = 'https://img.vietqr.io/image/970436-0123456789-compact2.png?'+qrParameters;
     const before = await snapshotReservationFinancialRows(marker, roomId);
     await login(page, 'chunha');
     const dialog = await openOwnedModal(page, marker);
@@ -99,7 +117,7 @@ test('DEMO modal: request → done → request giữ đúng UUID, ba khóa và l
     await expect(dialog.locator('.cs-log')).toHaveCount(0);
     observerContext = await browser.newContext({ baseURL: base.origin, viewport: { width: 1440, height: 1000 } });
     const observer = await observerContext.newPage();
-    const observerErrors = strictErrors(observer);
+    const observed = strictErrors(observer,()=>qrUrl), observerErrors = observed.errors;
     // Separate session of the owner shares this fixture's building scope;
     // the accountant demo role intentionally cannot read every DEMO building.
     await login(observer, 'chunha');
@@ -148,6 +166,8 @@ test('DEMO modal: request → done → request giữ đúng UUID, ba khóa và l
     expect(history.map(s => s.note)).toEqual(expectedNotes);
     expect(history.every(s => s.income_expense_id === voucher.id)).toBe(true);
     expect(await snapshotReservationFinancialRows(marker, roomId)).toEqual(before);
+    await expectVoucherQr(dialog,qrUrl,actor.qrFailures);
+    await expectVoucherQr(observedDialog,qrUrl,observed.qrFailures);
     expect(errors, 'actor console/page errors').toEqual([]);
     expect(observerErrors, 'observer console/page errors').toEqual([]);
     await info.attach('supplement-observation.json', { body: JSON.stringify({ voucherId: voucher.id, commands, savedRows: history.length, realtimeObserver: 'chunha-independent-session' }), contentType: 'application/json' });
