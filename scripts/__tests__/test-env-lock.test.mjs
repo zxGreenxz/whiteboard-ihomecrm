@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -210,6 +211,19 @@ describe('TEST durable run ownership', () => {
         membershipId:fixture.membershipId,bindingId:fixture.bindingId,feeScopeId:fixture.fees.scope,
         feeBuildingIds:[fixture.fees.assigned,fixture.fees.other],feeOverrideIds:fixture.fees.permissionIds});
       expect(JSON.stringify(record)).not.toContain(existingOwner);
+    } finally { await rm(directory,{recursive:true,force:true}); }
+  });
+
+  it('keeps only the identifiers needed to recover a disposable finance tenant', async () => {
+    const directory=await mkdtemp(join(tmpdir(),'finance-fixture-recovery-'));
+    const descriptor={kind:'contract-finance-org',project:'hzulujxgonszuleqticb',organizationId:randomUUID(),
+      buildingId:randomUUID(),cashbookId:randomUUID(),ownerId:randomUUID(),makerId:randomUUID()};
+    try {
+      await expect(saveIncompleteBrowserFixture({...descriptor,project:'other-project'},directory)).rejects.toThrow('Unknown TEST fixture');
+      await expect(saveIncompleteBrowserFixture({...descriptor,makerId:'invalid'},directory)).rejects.toThrow('Invalid TEST fixture identifier');
+      await saveIncompleteBrowserFixture({...descriptor,password:'discard',access_token:'discard'},directory);
+      const [file]=await readdir(directory);
+      expect(JSON.parse(await readFile(join(directory,file),'utf8'))).toEqual({schemaVersion:1,...descriptor});
     } finally { await rm(directory,{recursive:true,force:true}); }
   });
 

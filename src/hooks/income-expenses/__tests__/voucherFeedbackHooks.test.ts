@@ -49,6 +49,17 @@ it('gán QL trả sai phiếu không được thành công',async()=>{
   await expect(assignCommissionManager({voucherId,managerId,reason:'Đối chiếu quản lý hưởng'})).rejects.toBeInstanceOf(TypeError);
 });
 
+it('báo kết quả sửa ngay khi RPC thành công dù danh sách còn tải', async () => {
+  let finishRefresh!: () => void;
+  const pendingRefresh = new Promise<void>(resolve => { finishRefresh = resolve; });
+  h.invalidate.mockReturnValueOnce(pendingRefresh);
+  const mutation = useReviseIncomeExpense() as unknown as Mutation;
+  const done = mutation.onSuccess({changed:true, revision_no:1}, {});
+  expect(h.success).toHaveBeenCalledWith('Đã lưu thay đổi phiếu (lần sửa 1). Phiếu vẫn Chờ duyệt.');
+  finishRefresh();
+  await done;
+});
+
 describe('C01/C02/C09 — một thông báo đúng kết quả', () => {
   it('tạo chờ duyệt báo đúng trạng thái, transport exception do onError báo một lần', async () => {
     const mutation = useCreateIncomeExpense() as unknown as Mutation;
