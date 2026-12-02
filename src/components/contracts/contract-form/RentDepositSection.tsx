@@ -63,6 +63,7 @@ type RentDepositSectionProps = Pick<
   | "depositRows"
   | "depositPaidTotal"
   | "orphanDepositVouchers"
+  | "depositAccountsPending"
   | "accounts"
   | "authUser"
   | "addDepositRow"
@@ -92,6 +93,7 @@ export function RentDepositSection({
   depositPaidTotal,
   orphanDepositVouchers,
   accounts,
+  depositAccountsPending,
   authUser,
   addDepositRow,
   updateDepositRow,
@@ -296,9 +298,11 @@ export function RentDepositSection({
               type="button"
               variant="outline"
               size="sm"
+              disabled={depositAccountsPending}
               onClick={() => addDepositRow()}
             >
-              <Plus className="h-4 w-4 mr-1" /> Thêm lần cọc
+              <Plus className="h-4 w-4 mr-1" />
+              {depositAccountsPending ? "Đang tải sổ quỹ…" : "Thêm lần cọc"}
             </Button>
           </div>
 

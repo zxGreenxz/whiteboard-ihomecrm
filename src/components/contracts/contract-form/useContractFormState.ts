@@ -984,6 +984,7 @@ export function useContractFormState({
     rooms,
     filteredRooms,
     accounts,
+    depositAccountsPending: accountsQuery.isPending,
     sourceIssues,
     authUser,
     buildingActiveServices,
