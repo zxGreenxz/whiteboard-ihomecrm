@@ -9,9 +9,10 @@ export const TEST_REF = 'hzulujxgonszuleqticb';
 export const TEST_ORIGIN = `https://${TEST_REF}.supabase.co`;
 export const browserAudits = new WeakMap<Page, Record<string, unknown>>();
 export const browserAuditPending = new WeakMap<Page, Promise<void>[]>();
-const navigationSnapshots = new WeakMap<Page, () => void>();
+const beforeNavigation = new WeakMap<Page, () => Promise<void>>();
 export async function navigateTest(page: Page, path: string) {
-  await page.waitForLoadState('networkidle'); navigationSnapshots.get(page)?.(); await page.goto(path);
+  await beforeNavigation.get(page)!();
+  await page.goto(path);
 }
 type Actor = { id: string; email: string; password_env: string };
 export type Subject = { contract_id: string; contract_number: string; room_name: string };
@@ -92,16 +93,29 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
   const headerCompleteNotificationReads: { method: string; path: string; responseStatus: number; failure: string }[] = [];
   const networkJobs: Promise<void>[] = []; browserAuditPending.set(page, networkJobs);
   const pendingRequests = new Set<Request>();
+  let lastRequestActivity = performance.now();
+  const waitForCurrentRequests = async () => {
+    // A document may already have fired networkidle before a later mutation
+    // starts loading its readers and lazy modules. Wait for that work too.
+    await expect.poll(() => pendingRequests.size === 0 && performance.now() - lastRequestActivity >= 500,
+      { message: 'Wait for the current browser requests to finish' }).toBe(true);
+    await Promise.all(networkJobs);
+  };
   const navigation = createNavigationReadGuard({ appOrigin: f.app_url, testOrigin: TEST_ORIGIN });
   const pendingSupportReads = new Set<Request>(), reloadSupportReads = new Set<Request>();
   const navigationCancelledReads: unknown[] = [];
   const isSupportRead = (request: Request) => new URL(request.url()).origin === TEST_ORIGIN && request.method() === 'POST'
     && ['/rest/v1/rpc/read_contract_rent_support_v1', '/rest/v1/rpc/quote_contract_rent_support_v1'].includes(new URL(request.url()).pathname);
   const snapshot = () => { navigation.snapshot('harness-navigation'); for (const request of pendingSupportReads) reloadSupportReads.add(request); };
-  navigationSnapshots.set(page, snapshot);
+  const prepareNavigation = async () => {
+    await waitForCurrentRequests();
+    snapshot();
+  };
+  beforeNavigation.set(page, prepareNavigation);
   const subjectReads: { name: string; contract_ids: string[] }[] = [];
   browserAudits.set(page, { errors, blocked, networkFailures, writes, networkConsole, rpcFailures, writerFailures, headerCompleteNotificationReads, subjectReads, navigationCancelledReads });
   page.on('request', request => {
+    lastRequestActivity = performance.now();
     pendingRequests.add(request);
     navigation.started(request); if (isSupportRead(request)) pendingSupportReads.add(request);
     const name = new URL(request.url()).pathname.match(/^\/rest\/v1\/rpc\/([^/]+)$/)?.[1];
@@ -111,6 +125,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     if (ids.length) subjectReads.push({ name, contract_ids: ids });
   });
   page.on('requestfinished', request => {
+    lastRequestActivity = performance.now();
     pendingRequests.delete(request);
     navigation.finished(request);
     pendingSupportReads.delete(request);
@@ -146,6 +161,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     } else errors.push(message.text());
   } });
   page.on('requestfailed', request => { networkJobs.push((async () => {
+    lastRequestActivity = performance.now();
     pendingRequests.delete(request);
     const url = new URL(request.url()), failure = request.failure()?.errorText ?? '';
     const responseStatus = (await request.response())?.status();
@@ -275,10 +291,9 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
   await page.goto(path);
   return { get, rpc, writes, allowedContracts, subjectReads,
     loseNextExecuteResponse: () => new Promise<unknown>(resolve => { expect(loseResponse).toBeUndefined(); loseResponse = resolve; }),
-    reload: async () => { await page.waitForLoadState('networkidle'); snapshot(); await page.reload(); },
+    reload: async () => { await prepareNavigation(); await page.reload(); },
     verify: async (info: TestInfo, evidence: Record<string, unknown>) => {
-      await expect.poll(() => pendingRequests.size, { message: 'Wait for the audited browser requests to finish' }).toBe(0);
-      await Promise.all(networkJobs);
+      await waitForCurrentRequests();
       const path = info.outputPath('rent-support-proof.json');
       writeFileSync(path, JSON.stringify({ project: TEST_REF, source_sha: f.source_sha, organization_id: f.organization_id, ...evidence, writes, blocked, errors, networkFailures, networkConsole, expectedLostResponseConsole, navigationCancelledReads }, null, 2));
       await info.attach('rent-support-proof.json', { path, contentType: 'application/json' });
