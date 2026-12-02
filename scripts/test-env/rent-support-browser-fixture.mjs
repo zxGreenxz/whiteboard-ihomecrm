@@ -18,6 +18,27 @@ const ownerBuildingPermissions=['thu_tien.collect','thu_tien.view','excess_amoun
 const id=()=>randomUUID();
 const sqlJson=value=>lit(JSON.stringify(value))+'::jsonb';
 
+export async function retireRentSupportLogin({userId, matches, creationPending, retire, readAccess}) {
+  assert.ok(matches.length<=1,'Ambiguous TEST fixture identity');
+  if(matches.length && userId)assert.equal(matches[0].id,userId);
+  const ownedId=userId ?? matches[0]?.id;
+  if(!ownedId) {
+    assert.ok(!creationPending,'Unconfirmed TEST signup; retain the fixture for recovery');
+    return;
+  }
+  let responseError;
+  if(matches.length) {
+    try { await retire(ownedId); }
+    catch(error) { responseError=error; }
+  }
+  // A gateway timeout can arrive after GoTrue commits. Verify the original login
+  // and all sessions, including when the email was already anonymized.
+  const state=await readAccess(ownedId);
+  if(state.login!==false || state.sessions!==false || state.membership!==false) {
+    throw new Error('Rent support TEST identity retirement is unconfirmed',{cause:responseError});
+  }
+}
+
 function supportPlan(party,policy='COMMISSION_ONLY') {
   return {version:2,start_billing_month:'2026-09',payer:'SALE',sale_party_id:party,deduction_policy:policy,collection_mode:'UPFRONT_COMMITTED',
     segments:[{month_count:3,monthly_amount:'300000'},{month_count:9,monthly_amount:'100000'}]};
@@ -115,7 +136,7 @@ export async function withRentSupportBrowserFixture({context,lease,directory,env
   const writeRecovery=()=>writeFile(recoveryFile,JSON.stringify({
     project:TEST,organization_id:org,marker,users:Object.fromEntries(identities),templatePath:templatePath||null,
   }));
-  let templatePath,ownerJwt;
+  let templatePath,ownerJwt,pendingCreationEmail;
   const http=async(path,method,body,headers=adminHeaders,accepted=[200])=>{
     const result=await fetch(url+path,{method,headers,redirect:'error',body,signal:AbortSignal.timeout(45_000)});
     assert(accepted.includes(result.status),'TEST '+method+' '+path.split('/').slice(0,4).join('/')+' HTTP '+result.status);
@@ -136,8 +157,10 @@ export async function withRentSupportBrowserFixture({context,lease,directory,env
       const passwordEnv='RENT_SUPPORT_TEST_PASS_'+role.toUpperCase();
       await assertTestLease(lease,test);
       identities.set(email,null); await writeRecovery();
+      pendingCreationEmail=email;
       const actor=await (await http('/auth/v1/admin/users','POST',JSON.stringify({email,password,email_confirm:true}))).json();
-      assert.equal(actor.email,email); assert.match(actor.id,/^[a-f0-9-]{36}$/); identities.set(email,actor.id); await writeRecovery();
+      assert.equal(actor.email,email); assert.match(actor.id,/^[a-f0-9-]{36}$/); identities.set(email,actor.id);
+      pendingCreationEmail=undefined; await writeRecovery();
       actors[role]={id:actor.id,membership:id()}; f.actors[role]={id:actor.id,email,password_env:passwordEnv};
       variables[passwordEnv]=password;
     }
@@ -227,10 +250,13 @@ export async function withRentSupportBrowserFixture({context,lease,directory,env
       for(const [email,userId] of identities) {
         await assertTestLease(cleanupLease,test);
         const matches=psqlJson(test,'SELECT id FROM auth.users WHERE email='+lit(email));
-        if(!matches.length)continue;
-        assert.equal(matches.length,1);
-        if(userId)assert.equal(matches[0].id,userId);
-        await http('/auth/v1/admin/users/'+matches[0].id,'DELETE');
+        await retireRentSupportLogin({userId,matches,creationPending:pendingCreationEmail===email,
+          retire:ownedId=>http('/auth/v1/admin/users/'+ownedId,'DELETE',JSON.stringify({should_soft_delete:true})),
+          readAccess:ownedId=>psqlJson(test,`SELECT
+            EXISTS(SELECT FROM auth.users WHERE (id=${lit(ownedId)} AND deleted_at IS NULL) OR email=${lit(email)}) AS login,
+            EXISTS(SELECT FROM auth.sessions WHERE user_id=${lit(ownedId)}) AS sessions,
+            EXISTS(SELECT FROM public.organization_memberships WHERE user_id=${lit(ownedId)} AND status='ACTIVE') AS membership`)[0],
+        });
       }
       assert.equal(psqlJson(test,`SELECT count(*) n FROM auth.users WHERE email IN (${[...identities.keys()].map(lit).join(',')||'NULL'})`)[0].n,0);
     },ownership);
