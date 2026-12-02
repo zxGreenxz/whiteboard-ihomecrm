@@ -62,7 +62,7 @@ export function fixtures(): BrowserFixture {
 const READERS = readRpcAllowlist('dashboard', 'contracts', 'invoices', 'incomeExpense', 'rentSupport', 'salary');
 const WRITERS = new Set(['save_contract_draft', 'register_contract_draft_document', 'sign_and_checkin_contract_draft_v1',
   'prepare_contract_payouts_with_support_v1', 'execute_contract_payout_operation_v1', 'create_invoice_v1', 'create_invoice_with_credit_v1', 'mark_overdue_invoices_v1', 'verify_rent_support_deposit_payee_v1']);
-export async function openTest(page: Page, f: BrowserFixture, role: keyof BrowserFixture['actors'], path = '/contracts') {
+export async function openTest(page: Page, f: BrowserFixture, role: keyof BrowserFixture['actors'], path = '/contracts', viewport = { width: 1440, height: 1000 }) {
   const actor = f.actors[role], password = process.env[actor.password_env], key = process.env.TEST_SUPABASE_PUBLISHABLE_KEY;
   expect(password, `synthetic password env for ${role}`).toBeTruthy();
   expect(key, 'TEST publishable key in env').toBeTruthy();
@@ -91,6 +91,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
   const writerFailures: { name: string; status: number; error: unknown; request: Record<string, unknown> }[] = [];
   const headerCompleteNotificationReads: { method: string; path: string; responseStatus: number; failure: string }[] = [];
   const networkJobs: Promise<void>[] = []; browserAuditPending.set(page, networkJobs);
+  const pendingRequests = new Set<Request>();
   const navigation = createNavigationReadGuard({ appOrigin: f.app_url, testOrigin: TEST_ORIGIN });
   const pendingSupportReads = new Set<Request>(), reloadSupportReads = new Set<Request>();
   const navigationCancelledReads: unknown[] = [];
@@ -101,6 +102,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
   const subjectReads: { name: string; contract_ids: string[] }[] = [];
   browserAudits.set(page, { errors, blocked, networkFailures, writes, networkConsole, rpcFailures, writerFailures, headerCompleteNotificationReads, subjectReads, navigationCancelledReads });
   page.on('request', request => {
+    pendingRequests.add(request);
     navigation.started(request); if (isSupportRead(request)) pendingSupportReads.add(request);
     const name = new URL(request.url()).pathname.match(/^\/rest\/v1\/rpc\/([^/]+)$/)?.[1];
     if (!name || !READERS.has(name) || request.method() !== 'POST') return;
@@ -108,7 +110,11 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     const ids = body.p_contract_ids ?? (body.p_contract_id ? [body.p_contract_id] : []);
     if (ids.length) subjectReads.push({ name, contract_ids: ids });
   });
-  page.on('requestfinished', request => { navigation.finished(request); pendingSupportReads.delete(request); });
+  page.on('requestfinished', request => {
+    pendingRequests.delete(request);
+    navigation.finished(request);
+    pendingSupportReads.delete(request);
+  });
   const operations = new Set<string>(), allowedContracts = new Set(Object.values(f.subjects).map(subject => subject.contract_id));
   if (f.deposit_v3) allowedContracts.add(f.deposit_v3.contract_id);
   const readerContracts = new Set(allowedContracts);
@@ -140,6 +146,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     } else errors.push(message.text());
   } });
   page.on('requestfailed', request => { networkJobs.push((async () => {
+    pendingRequests.delete(request);
     const url = new URL(request.url()), failure = request.failure()?.errorText ?? '';
     const responseStatus = (await request.response())?.status();
     const cancelled = navigation.cancelled(request, failure, responseStatus);
@@ -264,11 +271,13 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     localStorage.setItem(`sb-${ref}-auth-token`, JSON.stringify({ ...session, expires_at: Math.floor(Date.now() / 1000) + session.expires_in }));
     localStorage.setItem('ihomecrm.selectedOrganizationId', organization);
   }, { session, organization: f.organization_id, ref: TEST_REF });
-  await page.setViewportSize({ width: 1440, height: 1000 }); await page.goto(path);
+  await page.setViewportSize(viewport);
+  await page.goto(path);
   return { get, rpc, writes, allowedContracts, subjectReads,
     loseNextExecuteResponse: () => new Promise<unknown>(resolve => { expect(loseResponse).toBeUndefined(); loseResponse = resolve; }),
     reload: async () => { await page.waitForLoadState('networkidle'); snapshot(); await page.reload(); },
     verify: async (info: TestInfo, evidence: Record<string, unknown>) => {
+      await expect.poll(() => pendingRequests.size, { message: 'Wait for the audited browser requests to finish' }).toBe(0);
       await Promise.all(networkJobs);
       const path = info.outputPath('rent-support-proof.json');
       writeFileSync(path, JSON.stringify({ project: TEST_REF, source_sha: f.source_sha, organization_id: f.organization_id, ...evidence, writes, blocked, errors, networkFailures, networkConsole, expectedLostResponseConsole, navigationCancelledReads }, null, 2));

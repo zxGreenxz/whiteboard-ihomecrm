@@ -79,7 +79,7 @@ export function classifyTarget(baseUrl) {
  * Lưu ý: `test.describe.configure({ retries })` thắng `--retries=0`, và Playwright vẫn
  * thoát 0 khi có test flaky/skip — nên trạng thái từng test mới là căn cứ.
  */
-export function summarizePlaywrightReport(report) {
+export function summarizePlaywrightReport(report, onFailedCase) {
   const byFile = new Map();
   const visit = (suite) => {
     for (const spec of suite.specs ?? []) {
@@ -91,7 +91,10 @@ export function summarizePlaywrightReport(report) {
         if (test.status === 'skipped' || results.some((r) => r.status === 'skipped')) row.skipped++;
         else if (test.status === 'flaky') row.flaky++;
         else if (test.status === 'expected' && results.length > 0 && results.every((r) => r.status === 'passed')) row.passed++;
-        else row.failed++;
+        else {
+          row.failed++;
+          onFailedCase?.({ file, ordinal: row.tests, line: Number.isSafeInteger(spec.line) && spec.line > 0 ? spec.line : null });
+        }
       }
       byFile.set(file, row);
     }

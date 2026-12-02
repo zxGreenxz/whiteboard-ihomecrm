@@ -130,7 +130,10 @@ try {
         publicTestEnv,lease.signal);
       const reportJson = JSON.parse(await readFile(report,'utf8'));
       assert.equal(reportJson.errors?.length ?? 0,0,'Playwright setup failed');
-      const actual = summarizePlaywrightReport(reportJson);
+      const actual = summarizePlaywrightReport(reportJson, ({file: failedFile, ordinal, line}) => {
+        // The repository is public. Print only planned paths and numeric case coordinates.
+        if (selected.includes(failedFile)) console.log(`${failedFile}${line ? ':' + line : ''} case ${ordinal} failed`);
+      });
       assert.deepEqual(actual.map(item => item.file).sort(),[...selected].sort(),'Playwright did not run the exact planned files');
       for (const item of actual) {
         console.log(item.file + ' ' + item.passed + '/' + item.tests + ' passed, ' + item.skipped + ' skipped, ' + item.flaky + ' flaky');

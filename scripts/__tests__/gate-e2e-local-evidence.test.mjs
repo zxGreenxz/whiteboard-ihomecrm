@@ -192,8 +192,10 @@ describe("runner helpers", () => {
     const test = (status, results) => ({ status, results: results.map((s) => ({ status: s, error: { message: "secret" } })) });
     const report = { suites: [{ file: "fixture-room-a.spec.ts", specs: [
       { file: "fixture-room-a.spec.ts", title: "secret title", tests: [test("expected", ["passed"]), test("skipped", ["skipped"])] },
-    ], suites: [{ file: "fixture-room-a.spec.ts", specs: [{ file: "fixture-room-a.spec.ts", tests: [test("flaky", ["failed", "passed"]), test("unexpected", ["failed"]), test("expected", ["failed"])] }] }] }] };
-    const rows = summarizePlaywrightReport(report);
+    ], suites: [{ file: "fixture-room-a.spec.ts", specs: [{ file: "fixture-room-a.spec.ts", line: 42, tests: [test("flaky", ["failed", "passed"]), test("unexpected", ["failed"]), test("expected", ["failed"])] }] }] }] };
+    const failed = [];
+    const rows = summarizePlaywrightReport(report, info => failed.push(info));
+    expect(failed).toEqual([{ file: SPEC_A, ordinal: 4, line: 42 }, { file: SPEC_A, ordinal: 5, line: 42 }]);
     expect(rows).toEqual([{ file: SPEC_A, tests: 5, passed: 1, failed: 2, skipped: 1, flaky: 1 }]);
     expect(JSON.stringify(rows)).not.toContain("secret");
   });
