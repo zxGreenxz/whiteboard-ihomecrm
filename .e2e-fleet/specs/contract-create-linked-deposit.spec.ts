@@ -1,3 +1,4 @@
+import { ciFixtureId, ciRoomQuery, contractFinanceOrg } from '../support/financial-browser-room';
 import { queryTestFixture } from '../support/test-project-sql';
 import { test, expect, Page } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
@@ -16,7 +17,7 @@ import { login, trackConsoleErrors } from './auth';
  * FIX: migration 20260805120000_ie_guard_link_contract_scope.sql (đã apply prod).
  *
  * Bài này chứng minh END-TO-END qua HTTP thật (PostgREST, JWT của user DEMO):
- *   1. Seed phiếu THU CỌC đi ĐÚNG đường writer canonical create_income_expense_v1
+ *   1. Seed phiếu THU CỌC qua writer Thu chi create_deposit_income_v1
  *      (hạng mục is_deposit ⇒ item.accounting_class = 'DEPOSIT', contract_id NULL).
  *   2. BẮT BUỘC assert phiếu FLOW-OWNED (app_private.is_income_expense_flow_owned
  *      = true, đọc qua Management API). Không flow-owned = không đi qua nhánh
@@ -34,7 +35,7 @@ import { login, trackConsoleErrors } from './auth';
  *     npx playwright test specs/contract-create-linked-deposit.spec.ts
  */
 
-const DEMO_ORG = 'dddd0000-0000-4000-8000-000000000001';
+const DEMO_ORG = contractFinanceOrg();
 const DEPOSIT_AMOUNT = 3_000_000;
 const RENT_PRICE = 5_000_000;
 
@@ -147,7 +148,7 @@ test('contract-create-linked-deposit: ký HĐ trên phòng đã cọc (canonical
     const rooms = (await sbGet(
       auth,
       `rooms?select=id,name,status,building_id&building_id=in.(${buildingIds.join(',')})` +
-        `&status=eq.AVAILABLE&deleted_at=is.null`,
+        `&status=eq.AVAILABLE&deleted_at=is.null${ciRoomQuery()}`,
     )) as { id: string; name: string; status: string; building_id: string }[];
     const activeContracts = (await sbGet(
       auth,
@@ -182,27 +183,36 @@ test('contract-create-linked-deposit: ký HĐ trên phòng đã cọc (canonical
     )) as { id: string; full_name: string }[];
     expect(customer, 'org DEMO phải có khách hàng').toBeTruthy();
 
-    // ── 3. Seed phiếu THU CỌC canonical (đường writer create_income_expense_v1)
-    // Đúng đường màn "Tạo phiếu cọc giữ chỗ" (CreateDepositDialog): type INCOME,
-    // room_id gắn phòng, contract_id NULL, item hạng mục cọc ⇒ trigger
-    // set_ie_item_accounting_class gán accounting_class='DEPOSIT', trigger
-    // recompute_room_reservation đẩy phòng sang RESERVED ("Đã cọc").
+    // Lập phiếu thu cọc theo luồng Thu chi đang dùng. Kiểm tra quyền, trạng thái
+    // giữ chỗ và flow ownership trên chính phiếu mà giao diện sẽ dùng khi ký.
     const today = iso(new Date());
-    const seed = await sbRpc(auth, 'create_income_expense_v1', {
-      p_type: 'INCOME',
-      p_name: `[E2E-LINK] Cọc giữ chỗ ${room.name} ${rnd()}`,
-      p_building_id: room.building_id,
-      p_room_id: room.id,
-      p_tenant_id: null,
-      p_contract_id: null,
-      p_payer_name: customer.full_name,
-      p_receive_bank_account: null,
-      p_receive_bank_name: null,
-      p_account_id: null, // phi tiền mặt → không sinh bút toán, dọn fixture gọn
-      p_attachments: [],
-      p_business_result_accounting: null,
-      p_notes: null,
-      p_voucher_date: today,
+    let makerAuth = auth;
+    if (process.env.TEST_ENV_ONLY === '1') {
+      expect(auth.base).toBe('https://hzulujxgonszuleqticb.supabase.co');
+      const signIn = await fetch(auth.base + '/auth/v1/token?grant_type=password', {
+        method: 'POST', redirect: 'error', headers: {apikey:auth.apikey, 'Content-Type':'application/json'},
+        body: JSON.stringify({email:process.env.FLEET_EMAIL_DEPOSIT_MAKER, password:process.env.FLEET_PASS_DEPOSIT_MAKER}),
+      });
+      expect(signIn.status).toBe(200);
+      const session = await signIn.json();
+      expect(session.user.id).toBe(process.env.FLEET_USER_ID_DEPOSIT_MAKER);
+      makerAuth = {...auth, auth: 'Bearer ' + session.access_token, userId: session.user.id};
+    }
+    const cashbook = process.env.TEST_ENV_ONLY === '1' ? ciFixtureId('FLEET_CI_FINANCE_CASHBOOK') : undefined;
+    const seed = await sbRpc(makerAuth, 'create_deposit_income_v1', {
+      p_organization_id: DEMO_ORG,
+      p_request_key: `e2e-link-seed-${rnd()}`,
+      p_terms: { channel: 'finance', expected_hold: null },
+      p_row: {
+        type: 'INCOME',
+        name: `[E2E-LINK] Cọc giữ chỗ ${room.name} ${rnd()}`,
+        building_id: room.building_id,
+        room_id: room.id,
+        account_id: cashbook,
+        payer_name: customer.full_name,
+        voucher_date: today,
+        attachments: [],
+      },
       p_items: [
         {
           income_expense_type_id: depositType.id,
@@ -213,20 +223,39 @@ test('contract-create-linked-deposit: ký HĐ trên phòng đã cọc (canonical
           end_date: today,
         },
       ],
-      p_idempotency_key: `e2e-link-seed-${rnd()}`,
     });
-    expect(seed.ok, `seed create_income_expense_v1 → ${seed.status} ${seed.text}`).toBeTruthy();
+    expect(seed.ok, `seed create_deposit_income_v1 → ${seed.status} ${seed.text}`).toBeTruthy();
     voucherId = (seed.json?.id ?? seed.json?.[0]?.id) as string;
     expect(voucherId, `writer phải trả phiếu: ${seed.text}`).toBeTruthy();
 
     const [voucher0] = (await sbGet(
       auth,
-      `income_expenses?select=id,type,approval_status,contract_id,room_id,total_amount&id=eq.${voucherId}`,
-    )) as { approval_status: string; contract_id: string | null; room_id: string; total_amount: string }[];
+      `income_expenses?select=id,type,approval_status,contract_id,room_id,total_amount,account_id,posting_status,posting_version,approval_version&id=eq.${voucherId}`,
+    )) as { approval_status: string; contract_id: string | null; room_id: string; total_amount: string; account_id: string | null; posting_status: string; posting_version: number; approval_version: number }[];
     expect(voucher0.approval_status, 'phiếu thu cọc phải APPROVED').toBe('APPROVED');
     expect(voucher0.contract_id, 'phiếu cọc phải đang mồ côi (contract_id NULL)').toBeNull();
     expect(voucher0.room_id).toBe(room.id);
     expect(Number(voucher0.total_amount)).toBe(DEPOSIT_AMOUNT);
+
+    if (cashbook) {
+      expect(voucher0.account_id).toBe(cashbook);
+      if (voucher0.posting_status !== 'POSTED') {
+        const intent = await sbRpcOk(auth, 'create_finance_evidence_upload_intent_v2', { p_organization_id: DEMO_ORG });
+        const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
+        const upload = await fetch(auth.base + '/storage/v1/object/' + intent.bucket_id + '/' + intent.object_name, {
+          method: 'POST', redirect: 'error', headers: { apikey: auth.apikey, Authorization: auth.auth, 'Content-Type': 'image/png' }, body: image,
+        });
+        expect(upload.ok, 'Tải ảnh chứng từ TEST lên Storage').toBe(true);
+        await sbRpcOk(auth, 'finalize_finance_evidence_v2', { p_evidence_id: intent.evidence_id });
+        await sbRpcOk(auth, 'post_approved_income_expense_v2', { input: {
+          subjectKind: 'VOUCHER', subjectId: voucherId, cashbookId: cashbook, postedOn: today,
+          evidenceIds: [intent.evidence_id], expectedApprovalVersion: voucher0.approval_version,
+          expectedPostingVersion: voucher0.posting_version, idempotencyKey: 'e2e-post-' + voucherId,
+        } });
+      }
+      const [posted] = await sbGet(auth, `income_expenses?select=account_id,posting_status&id=eq.${voucherId}`);
+      expect(posted).toMatchObject({ account_id: cashbook, posting_status: 'POSTED' });
+    }
 
     const items = (await sbGet(
       auth,
@@ -259,6 +288,14 @@ test('contract-create-linked-deposit: ký HĐ trên phòng đã cọc (canonical
     ).toBe('RESERVED');
 
     // ── 5. create_contract_v2 với existing_deposit_voucher_ids ──────────────
+    const holdRead = await sbRpc(auth, 'get_deposit_income_hold_v1', {
+      p_organization_id: DEMO_ORG, p_room_id: room.id,
+    });
+    expect(holdRead.ok).toBe(true);
+    const hold = holdRead.json?.hold;
+    expect(hold?.id).toBeTruthy();
+    expect(hold.id).toBe(seed.json.reservation_id);
+    expect(hold.revision).toBeGreaterThan(0);
     const startDate = today;
     const endDate = addDays(today, 365);
     const endBilling = addDays(today, 29);
@@ -286,6 +323,9 @@ test('contract-create-linked-deposit: ký HĐ trên phòng đã cọc (canonical
         customers: [{ customer_id: customer.id, is_representative: true, notes: null }],
         services: [],
         deposit_receipts: [],
+        expected_room_deposit_amount: DEPOSIT_AMOUNT,
+        reservation_id: hold.id,
+        reservation_revision: hold.revision,
         existing_deposit_voucher_ids: [voucherId],
       },
       p_idempotency_key: idemKey,
@@ -343,6 +383,15 @@ test('contract-create-linked-deposit: ký HĐ trên phòng đã cọc (canonical
     // ── 8. Không có lỗi console app-level ───────────────────────────────────
     expect(errs, `console errors: ${errs.join(' | ')}`).toEqual([]);
   } finally {
+    try {
+      // CI releases its synthetic room through the parent while it holds the TEST lease.
+      if (process.env.TEST_ENV_ONLY !== '1') await cleanLocalFixtures();
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  async function cleanLocalFixtures() {
     // ── Dọn fixture: huỷ phiếu cọc, soft-delete HĐ, trả phòng trạng thái cũ ──
     if (auth && voucherId) {
       await sbRpc(auth, 'ie_compat_cancel_v2', {
@@ -381,13 +430,10 @@ test('contract-create-linked-deposit: ký HĐ trên phòng đã cọc (canonical
     if (roomId && roomStatus0) {
       sql.push(`update public.rooms set status = '${roomStatus0}' where id = '${roomId}';`);
     }
+    const cleanupErrors: unknown[] = [];
     for (const stmt of sql) {
-      try {
-        await mgmtQuery(stmt);
-      } catch (e) {
-        console.error('[cleanup] bỏ qua lỗi:', (e as Error).message.slice(0, 300));
-      }
+      try { await mgmtQuery(stmt); } catch (error) { cleanupErrors.push(error); }
     }
-    await ctx.close();
+    if (cleanupErrors.length) throw new AggregateError(cleanupErrors, 'Không dọn được fixture hợp đồng');
   }
 });

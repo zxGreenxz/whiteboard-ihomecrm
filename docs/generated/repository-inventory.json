@@ -3,8 +3,8 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2059,
   "soFileDocBangFs": 523,
-  "tongLoiGoi": 1432,
-  "khongPhanLoaiDuoc": 627,
+  "tongLoiGoi": 1433,
+  "khongPhanLoaiDuoc": 628,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -1166,6 +1166,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "scripts/__tests__/test-env-lock.test.mjs",
+      "soGoi": 3,
+      "loai": {},
+      "khongPhanLoaiDuoc": 3
+    },
+    {
       "file": "src/components/income-expenses/__tests__/IncomeExpenseFormShareholderAdvance.test.tsx",
       "soGoi": 3,
       "loai": {
@@ -1814,12 +1820,6 @@
         "sql": 2
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "scripts/__tests__/test-env-lock.test.mjs",
-      "soGoi": 2,
-      "loai": {},
-      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "scripts/__tests__/thu-public-execute-sql.test.mjs",

@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { lit, psql, psqlJson } from './lib.mjs';
+import { withDemoBrowserActors } from './ci-browser-actors.mjs';
+import { assertTestLease, markTestCleanupRequired, withTestCleanup } from './lock.mjs';
+import { METER_TEST_REF } from './meter-capture-fixture.mjs';
+
+// Historical canonical deposits require a maker assigned to the building by an owner.
+// Give the two disposable users only this new TEST tenant. Keep signed accounting evidence
+// in the closed tenant after the run, and retire the credentials and their memberships.
+export async function withContractFinanceOrganization({context,lease},run) {
+  assert.equal(context.cred.testRef,METER_TEST_REF);
+  assert.equal(context.url,'https://'+METER_TEST_REF+'.supabase.co');
+  const org=randomUUID(), building=randomUUID(), cashbook=randomUUID();
+  const marker='ci-finance-'+org, sqlOrg=lit(org), tag=lit(marker);
+  return withDemoBrowserActors(context,lease,async actors=>{
+    const owner=actors.FLEET_USER_ID_CHUNHA, maker=actors.FLEET_USER_ID_DEPOSIT_MAKER;
+    const member=randomUUID(), makerMember=randomUUID(), role=randomUUID();
+    const {test}=context;
+    const buildingScope=`(SELECT id FROM public.authorization_scopes WHERE organization_id=${sqlOrg}
+      AND scope_type='BUILDING' AND building_id=${lit(building)})`;
+    const bookScope=lit(randomUUID()), organizationScope=lit(randomUUID());
+    const actorAccess=[
+      [member,['buildings.view','rooms.view','categories.view','customers.view','contracts.view','contracts.create','contracts.edit',
+        'contracts.terminate','deposits.view','deposits.create','income_expenses.view','income_expenses.create',
+        'income_expenses.cancel','income_expenses.approve','invoices.view','invoices.create','invoices.edit',
+        'cashbooks.view','thu_tien.collect']],
+      [makerMember,['buildings.view','rooms.view','categories.view','income_expenses.view','income_expenses.create','cashbooks.view']],
+    ];
+    const permissions=actorAccess.flatMap(([membership,keys])=>keys.map(key=>{
+      const grant=lit(randomUUID());
+      const orgOnly=key==='categories.view';
+      const scopes=orgOnly?[organizationScope]:key==='cashbooks.view'?[bookScope]:key==='thu_tien.collect'?[buildingScope,bookScope]:[buildingScope];
+      return `INSERT INTO public.member_permission_overrides(id,organization_id,membership_id,permission_key,effect,reason,scope_mode)
+        VALUES(${grant},${sqlOrg},${lit(membership)},${lit(key)},'ALLOW',${tag},${lit(orgOnly?'ORGANIZATION':'SCOPED')});
+        INSERT INTO public.member_override_scopes(organization_id,override_id,scope_id) VALUES
+        ${scopes.map(scope=>'('+sqlOrg+','+grant+','+scope+')').join(',')};`;
+    })).join('\n');
+    const record=Symbol(marker);
+    await assertTestLease(lease,test);
+    markTestCleanupRequired(lease,test,record,()=>({
+      kind:'contract-finance-org',project:METER_TEST_REF,organizationId:org,buildingId:building,
+      cashbookId:cashbook,ownerId:owner,makerId:maker,
+    }));
+    try {
+      psql(test,`BEGIN;
+        DO $users$ BEGIN
+          IF (SELECT count(*) FROM auth.users WHERE (id=${lit(owner)} AND email=${lit(actors.FLEET_EMAIL_CHUNHA)})
+              OR (id=${lit(maker)} AND email=${lit(actors.FLEET_EMAIL_DEPOSIT_MAKER)}))<>2
+            OR EXISTS(SELECT FROM public.organization_memberships WHERE user_id IN(${lit(owner)},${lit(maker)}))
+          THEN RAISE EXCEPTION 'Expected two new unassigned TEST identities'; END IF;
+        END $users$;
+        INSERT INTO public.organizations(id,slug,name,is_demo,created_by) VALUES(${sqlOrg},${tag},${tag},true,${lit(owner)});
+        INSERT INTO public.organization_memberships(id,organization_id,user_id,member_type,status,valid_from)
+          VALUES(${lit(member)},${sqlOrg},${lit(owner)},'OWNER','ACTIVE',now()),
+                (${lit(makerMember)},${sqlOrg},${lit(maker)},'STAFF','ACTIVE',now());
+        INSERT INTO public.buildings(id,organization_id,user_id,name,code,province,district,ward,description)
+          VALUES(${lit(building)},${sqlOrg},${lit(owner)},${tag},${tag},'TEST','TEST','TEST',${tag});
+        INSERT INTO public.roles(id,organization_id,user_id,name,description,permissions)
+          VALUES(${lit(role)},${sqlOrg},${lit(owner)},${tag},${tag},'{"income_expenses":{"create":true}}');
+        INSERT INTO public.staff_assignments(organization_id,user_id,staff_id,building_id,role_id)
+          VALUES(${sqlOrg},${lit(owner)},${lit(maker)},${lit(building)},${lit(role)});
+        INSERT INTO public.accounts(id,organization_id,user_id,name,code,description,initial_amount,is_virtual,is_default,initial_date)
+          VALUES(${lit(cashbook)},${sqlOrg},${lit(owner)},${tag},${tag},${tag},0,false,false,current_date);
+        INSERT INTO public.authorization_scopes(id,organization_id,scope_type,cashbook_id) VALUES(${bookScope},${sqlOrg},'CASHBOOK',${lit(cashbook)});
+        INSERT INTO public.authorization_scopes(id,organization_id,scope_type) VALUES(${organizationScope},${sqlOrg},'ORGANIZATION');
+        ${permissions}
+        INSERT INTO public.cashbook_possession_bindings(organization_id,membership_id,cashbook_id,possession_kind,reason)
+          VALUES(${sqlOrg},${lit(member)},${lit(cashbook)},'CUSTODIAN',${tag}),
+                (${sqlOrg},${lit(makerMember)},${lit(cashbook)},'KNOWER',${tag});
+        INSERT INTO public.customers(id,organization_id,user_id,full_name,phone,notes)
+          VALUES(${lit(randomUUID())},${sqlOrg},${lit(owner)},${tag},'0000000000',${tag});
+        INSERT INTO public.income_expense_types(id,organization_id,user_id,name,type,is_deposit)
+          VALUES(${lit(randomUUID())},${sqlOrg},${lit(owner)},${tag},'income',true);
+        COMMIT;`);
+      await run({...actors,FLEET_CI_FINANCE_ORG_ID:org,FLEET_CI_FINANCE_CASHBOOK:cashbook});
+    } finally {
+      await withTestCleanup(lease,test,async cleanup=>{
+        await assertTestLease(cleanup,test);
+        const existing=psqlJson(test,`SELECT slug,is_demo,created_by FROM public.organizations WHERE id=${sqlOrg}`);
+        if (!existing.length) return;
+        assert.deepEqual(existing,[{slug:marker,is_demo:true,created_by:owner}]);
+        psql(test,`BEGIN;
+          DELETE FROM public.staff_assignments WHERE organization_id=${sqlOrg} AND building_id=${lit(building)} AND staff_id=${lit(maker)} AND role_id=${lit(role)};
+          UPDATE public.organizations SET status='CLOSED' WHERE id=${sqlOrg} AND is_demo AND slug=${tag} AND created_by=${lit(owner)};
+          COMMIT;`);
+        assert.deepEqual(psqlJson(test,`SELECT status FROM public.organizations WHERE id=${sqlOrg}`),[{status:'CLOSED'}]);
+      },record);
+    }
+  },{contractOrganization:org});
+}

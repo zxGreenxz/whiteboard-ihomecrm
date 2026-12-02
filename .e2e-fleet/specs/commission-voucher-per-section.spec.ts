@@ -1,3 +1,4 @@
+import { ciRoomQuery } from '../support/financial-browser-room';
 import { queryTestFixture } from '../support/test-project-sql';
 import { test, expect, Page } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
@@ -90,6 +91,25 @@ async function mgmtQuery(sql: string): Promise<any[]> {
   return r.json();
 }
 
+async function createSectionVoucher(auth: SbAuth, intent: {
+  contract_id: string; kind: 'broker' | 'sale'; amount: number; voucher_date: string; account_id: string;
+  payer_name: string; recipient_name: string; recipient_bank: string | null; recipient_account: string | null;
+  item_description: string; attachments: string[];
+}) {
+  const requestId = crypto.randomUUID();
+  const prepared = await sbRpc(auth, 'prepare_commission_requests_v1', {
+    p_organization_id: DEMO_ORG,
+    p_intents: [{ ...intent, request_id: requestId, manager_id: null, commission_reason: 'Kiểm thử bộ ảnh và sổ quỹ theo từng phiếu' }],
+  });
+  expect(prepared.ok, 'prepare commission').toBe(true);
+  expect(prepared.json).toEqual([expect.objectContaining({ request_id: requestId, contract_id: intent.contract_id, kind: intent.kind })]);
+  const result = await sbRpc(auth, 'execute_commission_request_v1', {
+    p_organization_id: DEMO_ORG, p_contract_id: intent.contract_id, p_kind: intent.kind, p_request_id: requestId,
+  });
+  expect(result.json).toMatchObject({ status: 'COMPLETED', id: expect.any(String) });
+  return result;
+}
+
 const rnd = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (base: string, days: number) => {
@@ -130,7 +150,7 @@ test('commission-voucher-per-section: sổ quỹ riêng cho Sale + attachments r
     const rooms = (await sbGet(
       auth,
       `rooms?select=id,name,status,building_id&building_id=in.(${buildingIds.join(',')})` +
-        `&status=eq.AVAILABLE&deleted_at=is.null`,
+        `&status=eq.AVAILABLE&deleted_at=is.null${ciRoomQuery()}`,
     )) as { id: string; name: string; status: string; building_id: string }[];
     const activeContracts = (await sbGet(
       auth,
@@ -196,18 +216,18 @@ test('commission-voucher-per-section: sổ quỹ riêng cho Sale + attachments r
       `https://example.test/storage/v1/object/public/income-expense-attachments/e2e/broker-${rnd()}.png`,
       `https://example.test/storage/v1/object/public/income-expense-attachments/e2e/broker-${rnd()}.pdf`,
     ];
-    const broker = await sbRpc(auth, 'create_commission_voucher', {
-      p_contract_id: contractId,
-      p_kind: 'broker',
-      p_amount: BROKER_AMOUNT,
-      p_voucher_date: today,
-      p_account_id: brokerAccount.id,
-      p_payer_name: 'E2E Đơn vị MG',
-      p_recipient_name: 'E2E Người nhận MG',
-      p_recipient_bank: null,
-      p_recipient_account: null,
-      p_item_description: '[E2E] hoa hồng MG per-section',
-      p_attachments: brokerImgs,
+    const broker = await createSectionVoucher(auth, {
+      contract_id: contractId,
+      kind: 'broker',
+      amount: BROKER_AMOUNT,
+      voucher_date: today,
+      account_id: brokerAccount.id,
+      payer_name: 'E2E Đơn vị MG',
+      recipient_name: 'E2E Người nhận MG',
+      recipient_bank: null,
+      recipient_account: null,
+      item_description: '[E2E] hoa hồng MG per-section',
+      attachments: brokerImgs,
     });
     expect(broker.ok, `create_commission_voucher broker → ${broker.status} ${broker.text}`).toBeTruthy();
     brokerVoucherId = broker.json?.id as string;
@@ -217,18 +237,18 @@ test('commission-voucher-per-section: sổ quỹ riêng cho Sale + attachments r
     const saleImgs = [
       `https://example.test/storage/v1/object/public/income-expense-attachments/e2e/sale-${rnd()}.jpg`,
     ];
-    const sale = await sbRpc(auth, 'create_commission_voucher', {
-      p_contract_id: contractId,
-      p_kind: 'sale',
-      p_amount: SALE_AMOUNT,
-      p_voucher_date: today,
-      p_account_id: saleAccount.id,
-      p_payer_name: 'E2E Sale',
-      p_recipient_name: 'E2E Người nhận Sale',
-      p_recipient_bank: null,
-      p_recipient_account: null,
-      p_item_description: '[E2E] thưởng nóng Sale per-section',
-      p_attachments: saleImgs,
+    const sale = await createSectionVoucher(auth, {
+      contract_id: contractId,
+      kind: 'sale',
+      amount: SALE_AMOUNT,
+      voucher_date: today,
+      account_id: saleAccount.id,
+      payer_name: 'E2E Sale',
+      recipient_name: 'E2E Người nhận Sale',
+      recipient_bank: null,
+      recipient_account: null,
+      item_description: '[E2E] thưởng nóng Sale per-section',
+      attachments: saleImgs,
     });
     expect(sale.ok, `create_commission_voucher sale → ${sale.status} ${sale.text}`).toBeTruthy();
     saleVoucherId = sale.json?.id as string;
@@ -293,6 +313,15 @@ test('commission-voucher-per-section: sổ quỹ riêng cho Sale + attachments r
     // ── 8. Không có lỗi console app-level ───────────────────────────────────
     expect(errs, `console errors: ${errs.join(' | ')}`).toEqual([]);
   } finally {
+    try {
+      // CI releases its synthetic room through the parent while it holds the TEST lease.
+      if (process.env.TEST_ENV_ONLY !== '1') await cleanLocalFixtures();
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  async function cleanLocalFixtures() {
     // ── Dọn fixture: huỷ 2 phiếu HH (UNAPPROVED), soft-delete HĐ, trả phòng ──
     const sql: string[] = [];
     for (const vid of [brokerVoucherId, saleVoucherId]) {
@@ -321,13 +350,10 @@ test('commission-voucher-per-section: sổ quỹ riêng cho Sale + attachments r
     if (roomId && roomStatus0) {
       sql.push(`update public.rooms set status = '${roomStatus0}' where id = '${roomId}';`);
     }
+    const cleanupErrors: unknown[] = [];
     for (const stmt of sql) {
-      try {
-        await mgmtQuery(stmt);
-      } catch (e) {
-        console.error('[cleanup] bỏ qua lỗi:', (e as Error).message.slice(0, 300));
-      }
+      try { await mgmtQuery(stmt); } catch (error) { cleanupErrors.push(error); }
     }
-    await ctx.close();
+    if (cleanupErrors.length) throw new AggregateError(cleanupErrors, 'Không dọn được fixture hợp đồng');
   }
 });

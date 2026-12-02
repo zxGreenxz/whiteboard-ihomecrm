@@ -48,8 +48,16 @@ function attachMembership(test, sourceEmail, id, email) {
     COMMIT;`);
 }
 
-export async function withDemoBrowserActors(context,lease,run,{profitOwner=false}={}) {
+export async function withDemoBrowserActors(context,lease,run,{profitOwner=false,contractOrganization}={}) {
   const {cred,test,url} = context;
+  const organization = contractOrganization ?? demo;
+  if (contractOrganization) {
+    assert.equal(cred.testRef,'hzulujxgonszuleqticb');
+    assert.equal(url,'https://' + cred.testRef + '.supabase.co');
+    assert.match(contractOrganization,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.notEqual(contractOrganization,demo);
+    assert.equal(psqlJson(test,'SELECT id FROM public.organizations WHERE id='+lit(contractOrganization)).length,0);
+  }
   assert.ok(cred.testSecretKey,'TEST auth administrator key is required to provision disposable browser roles');
   const headers = {apikey:cred.testSecretKey,Authorization:'Bearer '+cred.testSecretKey,'Content-Type':'application/json'};
   const actorCleanup = Symbol('DEMO actor cleanup');
@@ -60,9 +68,9 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
   try {
     await assertTestLease(lease,test);
     markTestCleanupRequired(lease,test,actorCleanup,()=>({
-      kind:'demo-actors',project:cred.testRef,organizationId:demo,users:[...created],
+      kind:'demo-actors',project:cred.testRef,organizationId:organization,users:[...created],
     }));
-    const roles = profitOwner ? [...defaultRoles,'profit_owner'] : defaultRoles;
+    const roles = contractOrganization ? ['chunha','deposit_maker'] : profitOwner ? [...defaultRoles,'profit_owner'] : defaultRoles;
     for (const role of roles) {
       await assertTestLease(lease,test);
       const email = prefix+role+'@example.invalid';
@@ -77,7 +85,7 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
       assert.match(id,/^[a-f0-9-]{36}$/);
       created.set(email,id);
       const sourceRole = role==='profit_owner' ? 'chunha' : role;
-      attachMembership(test,'demo.'+sourceRole+'@username.ihomecrm.local',id,email);
+      if (!contractOrganization) attachMembership(test,'demo.'+sourceRole+'@username.ihomecrm.local',id,email);
       const key = role.toUpperCase();
       env['FLEET_EMAIL_'+key]=email;
       env['FLEET_PASS_'+key]=password;
@@ -93,11 +101,11 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
         assert.equal(users.length,1);
         if (id) assert.equal(users[0].id,id);
         const owned = lit(users[0].id);
-        psql(test,'BEGIN; DELETE FROM public.staff_assignments WHERE organization_id='+lit(demo)+' AND staff_id='+owned+'; '+
-          'DELETE FROM public.user_roles WHERE organization_id='+lit(demo)+' AND user_id='+owned+'; '+
-          "UPDATE public.cashbook_possession_bindings SET valid_to=clock_timestamp() WHERE (valid_to IS NULL OR valid_to>clock_timestamp()) AND organization_id="+lit(demo)+
-          ' AND membership_id IN (SELECT id FROM public.organization_memberships WHERE organization_id='+lit(demo)+' AND user_id='+owned+'); '+
-          "UPDATE public.organization_memberships SET status='REVOKED',revoked_at=clock_timestamp(),version=version+1 WHERE organization_id="+lit(demo)+' AND user_id='+owned+'; COMMIT;');
+        psql(test,'BEGIN; DELETE FROM public.staff_assignments WHERE organization_id='+lit(organization)+' AND staff_id='+owned+'; '+
+          'DELETE FROM public.user_roles WHERE organization_id='+lit(organization)+' AND user_id='+owned+'; '+
+          "UPDATE public.cashbook_possession_bindings SET valid_to=clock_timestamp() WHERE (valid_to IS NULL OR valid_to>clock_timestamp()) AND organization_id="+lit(organization)+
+          ' AND membership_id IN (SELECT id FROM public.organization_memberships WHERE organization_id='+lit(organization)+' AND user_id='+owned+'); '+
+          "UPDATE public.organization_memberships SET status='REVOKED',revoked_at=clock_timestamp(),version=version+1 WHERE organization_id="+lit(organization)+' AND user_id='+owned+'; COMMIT;');
         // Keep the actor UUID of immutable meter evidence and accounting documents. GoTrue removes sign-in credentials.
         const response=await fetch(url+'/auth/v1/admin/users/'+users[0].id,{method:'DELETE',headers,redirect:'error',signal:AbortSignal.timeout(45_000),
           body:JSON.stringify({should_soft_delete:true})});

@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { request, signInTest } from '../test-voucher-detail-read-authz.mjs';
+import { lit, psql, psqlJson } from './lib.mjs';
+import { assertTestLease, markTestCleanupRequired, withTestCleanup } from './lock.mjs';
+import { METER_DEMO_ORG, METER_TEST_REF as testRef } from './meter-capture-fixture.mjs';
+
+import { withContractFinanceOrganization } from './financial-contract-organization.mjs';
+
+const revisionSpec = 'sua-phieu-dot-1.spec.ts';
+export const financialRoomSpecs = new Set([
+  revisionSpec, 'commission-voucher-per-section.spec.ts',
+  'contract-create-linked-deposit.spec.ts', 'contract-create-then-commission.spec.ts',
+]);
+
+export async function withFinancialBrowserRoom(options, spec, run) {
+  if (spec === 'contract-create-linked-deposit.spec.ts' || spec === 'contract-create-then-commission.spec.ts') {
+    return withContractFinanceOrganization(options, variables => runRoom(
+      {...options, env: {...options.env,...variables}}, spec, ids => run({...variables,...ids})
+    ));
+  }
+  return runRoom(options, spec, run);
+}
+
+async function runRoom({ context, lease, env }, spec, run) {
+  const privateTenant = Boolean(env.FLEET_CI_FINANCE_ORG_ID);
+  const demo = env.FLEET_CI_FINANCE_ORG_ID ?? METER_DEMO_ORG;
+  assert.ok(financialRoomSpecs.has(spec));
+  assert.equal(context.cred.testRef, testRef);
+  assert.equal(context.url, 'https://' + testRef + '.supabase.co');
+  const { test } = context;
+  await assertTestLease(lease, test);
+  const session = await signInTest(context, env.FLEET_EMAIL_CHUNHA, env.FLEET_PASS_CHUNHA);
+  const actor = session.user.id;
+  assert.equal(actor, env.FLEET_USER_ID_CHUNHA);
+  const [scope] = psqlJson(test, `SELECT b.id, public.org_today_v1(b.organization_id)::text AS today
+    FROM public.buildings b JOIN public.organizations o ON o.id=b.organization_id AND o.is_demo
+    JOIN public.organization_memberships m ON m.organization_id=o.id
+    WHERE o.id=${lit(demo)} AND m.user_id=${lit(actor)} AND m.member_type='OWNER' AND m.status='ACTIVE'
+      AND b.deleted_at IS NULL AND NOT coalesce(b.is_virtual,false) ORDER BY b.id LIMIT 1`);
+  assert.ok(scope, 'The disposable owner needs a DEMO building on TEST');
+  const room = randomUUID(), voucher = randomUUID(), marker = 'E2E-fin-' + room;
+  const owner = Symbol(marker), writeState = { uncertain: false };
+  const sqlRoom = lit(room), sqlOrg = lit(demo);
+  const rpc = async (signal, name, args, signer = session) => {
+    const result = await request({ ...context, signal, writeState }, signer.access_token, 'rpc/' + name, args);
+    assert.ok(result.ok, name + ' returned HTTP ' + result.status);
+    return result.json;
+  };
+  markTestCleanupRequired(lease, test, owner, () => ({
+    kind: 'browser-finance', project: testRef, organizationId: demo, roomId: room, voucherId: voucher, ownerId: actor,
+  }));
+  try {
+    psql(test, `INSERT INTO public.rooms(id,organization_id,building_id,name,description,rent_price,deposit_amount,status)
+        VALUES(${sqlRoom},${sqlOrg},${lit(scope.id)},${lit(marker)},${lit(marker)},1000000,0,'AVAILABLE');`);
+    if (spec === revisionSpec) {
+      const [category] = psqlJson(test, `SELECT id FROM public.income_expense_types
+        WHERE organization_id=${sqlOrg} AND type='expense'
+          AND NOT coalesce(is_restricted,false) AND NOT coalesce(system_only,false) AND NOT coalesce(is_deposit,false)
+        ORDER BY id LIMIT 1`);
+      assert.ok(category, 'An ordinary DEMO expense type is required');
+      await rpc(lease.signal, 'ie_compat_insert_v2', {
+        p_row: { id: voucher, user_id: actor, name: marker, type: 'EXPENSE', building_id: scope.id, room_id: room,
+          account_id: null, voucher_date: scope.today, repeat_cycle: 'NONE', attachments: [] },
+        p_items: [{ income_expense_type_id: category.id, accounting_class: 'PNL',
+          description: marker, quantity: 1, unit_price: 1000, start_date: scope.today, end_date: scope.today }],
+      });
+      const [created] = psqlJson(test, `SELECT id FROM public.income_expenses WHERE id=${lit(voucher)}
+        AND organization_id=${sqlOrg} AND room_id=${sqlRoom} AND user_id=${lit(actor)}
+        AND name=${lit(marker)} AND type='EXPENSE' AND approval_status='UNAPPROVED' AND deleted_at IS NULL`);
+      assert.equal(created?.id, voucher, 'Expected the exact newly-created pending TEST voucher');
+    }
+    await run({ FLEET_CI_ROOM_ID: room, FLEET_CI_VOUCHER_ID: voucher });
+  } finally {
+    await withTestCleanup(lease, test, async cleanup => {
+      await assertTestLease(cleanup, test);
+      const rooms = psqlJson(test, `SELECT organization_id,description FROM public.rooms WHERE id=${sqlRoom}`);
+      if (rooms.length) {
+        assert.deepEqual(rooms, [{ organization_id: demo, description: marker }]);
+        const contracts = psqlJson(test, `SELECT id,organization_id,user_id,status,updated_at,
+          (created_at >= (SELECT created_at FROM public.rooms WHERE id=${sqlRoom})) AS made_for_room,
+          greatest(start_date,public.org_today_v1(organization_id))::text AS move_out
+          FROM public.contracts WHERE room_id=${sqlRoom} AND deleted_at IS NULL`);
+        assert.ok((spec !== revisionSpec || contracts.length === 0) && contracts.length <= 1 && contracts.every(c => c.organization_id === demo && c.made_for_room),
+          'Unexpected contract in the disposable room');
+        if (privateTenant) {
+          const [tenant] = psqlJson(test, `SELECT slug,is_demo,created_by FROM public.organizations WHERE id=${sqlOrg}`);
+          assert.deepEqual(tenant, { slug: 'ci-finance-' + demo, is_demo: true, created_by: actor });
+          assert.ok(contracts.every(contract => contract.user_id === actor), 'Only the private TEST owner may sign the fixture');
+        }
+        for (const contract of (privateTenant ? [] : contracts)) {
+          if (!['ACTIVE','EXTENDED'].includes(contract.status)) continue;
+          const [invoice] = psqlJson(test, `SELECT coalesce(sum(greatest(0,coalesce(total_amount,0)-coalesce(paid_amount,0))),0)::text AS debt
+            FROM public.invoices WHERE contract_id=${lit(contract.id)} AND organization_id=${sqlOrg}
+              AND deleted_at IS NULL AND status IN ('APPROVED','PARTIAL_PAID','OVERDUE')`);
+          const closed = await rpc(cleanup.signal, 'confirm_contract_return_v2', {
+            p_organization_id: demo, p_contract_id: contract.id, p_expected_contract_updated_at: contract.updated_at,
+            p_idempotency_key: marker, p_actual_move_out_on: contract.move_out, p_initial_kind: 'EARLY_RETURN',
+            p_settlement_mode: 'IMMEDIATE', p_return_note: marker, p_early_terms: { early_reason: 'LANDLORD_AGREEMENT' },
+            p_meter_boundary: { state: 'MISSING', reason: 'Không có đồng hồ trong phòng kiểm thử', readings: [] },
+            p_settlement: { deposit_refund: 0, outstanding_debt: Number(invoice.debt), penalty_fee: 0, excess_rent: 0,
+              shortfall_mode: 'DEBT', refund_items: [], extra_charges: [], notes: marker },
+          });
+          assert.equal(closed?.state, 'FINALIZED', 'The TEST contract settlement must be final');
+        }
+        const owned = psqlJson(test, `SELECT id,type,organization_id,user_id,approval_status FROM public.income_expenses
+          WHERE (room_id=${sqlRoom} OR contract_id IN (SELECT id FROM public.contracts WHERE room_id=${sqlRoom}))
+          AND deleted_at IS NULL AND (approval_status='UNAPPROVED' OR
+            (approval_status='APPROVED' AND (${privateTenant ? 'true' : 'contract_id IS NULL'})))`);
+        assert.ok(owned.every(v => v.organization_id === demo && (v.user_id === actor || (env.FLEET_USER_ID_DEPOSIT_MAKER && v.user_id === env.FLEET_USER_ID_DEPOSIT_MAKER))), 'Unexpected TEST voucher owner');
+        const makerIncome = owned.some(v => v.type === 'INCOME' && v.user_id !== actor);
+        const maker = makerIncome ? await signInTest(context, env.FLEET_EMAIL_DEPOSIT_MAKER, env.FLEET_PASS_DEPOSIT_MAKER) : null;
+        if (maker) assert.equal(maker.user.id, env.FLEET_USER_ID_DEPOSIT_MAKER);
+        for (const voucher of owned.filter(v => v.type === 'INCOME')) {
+          const receipt = await rpc(cleanup.signal, 'cancel_income_voucher_v1', { p_voucher: voucher.id, p_reason: marker }, voucher.user_id === actor ? session : maker);
+          assert.equal(receipt?.id, voucher.id);
+          assert.equal(typeof receipt.changed, 'boolean');
+        }
+        const expenses = owned.filter(v => v.type === 'EXPENSE');
+        assert.equal(expenses.length + owned.filter(v => v.type === 'INCOME').length, owned.length);
+        if (expenses.length) await rpc(cleanup.signal, 'ie_compat_cancel_v2', { p_ids: expenses.map(v=>v.id), p_reason: marker });
+        if (privateTenant && contracts.length) {
+          const contractId = lit(contracts[0].id);
+          // Retain the signed TEST contract and its reversal audit, as meter-capture fixtures do.
+          // Unpaid invoices may be retired only after checking every payment and cashbook in this synthetic tenant.
+          psql(test, `DO $retire$ BEGIN
+            IF NOT EXISTS(SELECT FROM public.organizations WHERE id=${sqlOrg} AND is_demo AND slug=${lit('ci-finance-' + demo)} AND created_by=${lit(actor)})
+              OR (SELECT count(*) FROM public.contracts WHERE organization_id=${sqlOrg}) <> 1
+              OR NOT EXISTS(SELECT FROM public.contracts WHERE id=${contractId} AND organization_id=${sqlOrg} AND room_id=${sqlRoom} AND user_id=${lit(actor)} AND coalesce(deposit_paid,0)=0)
+              OR EXISTS(SELECT FROM public.income_expense_posting_lines WHERE organization_id=${sqlOrg} GROUP BY account_id HAVING sum(signed_amount)<>0)
+              OR EXISTS(SELECT FROM public.income_expenses WHERE organization_id=${sqlOrg} AND deleted_at IS NULL AND approval_status IS DISTINCT FROM 'CANCELLED')
+              OR EXISTS(SELECT FROM public.invoices WHERE contract_id=${contractId} AND (organization_id IS DISTINCT FROM ${sqlOrg} OR room_id IS DISTINCT FROM ${sqlRoom} OR coalesce(paid_amount,0)<>0))
+              OR EXISTS(SELECT FROM public.payments p JOIN public.invoices i ON i.id=p.invoice_id WHERE i.contract_id=${contractId})
+              OR EXISTS(SELECT FROM public.contract_exit_cases WHERE contract_id=${contractId})
+            THEN RAISE EXCEPTION 'Private TEST contract still has financial obligations'; END IF;
+            UPDATE public.invoices SET deleted_at=coalesce(deleted_at,now()) WHERE contract_id=${contractId} AND organization_id=${sqlOrg} AND room_id=${sqlRoom};
+            UPDATE public.contracts SET status='TERMINATED',actual_end_date=coalesce(actual_end_date,public.org_today_v1(organization_id))
+              WHERE id=${contractId} AND organization_id=${sqlOrg} AND room_id=${sqlRoom} AND user_id=${lit(actor)} AND status IN ('ACTIVE','EXTENDED');
+          END $retire$;`);
+        }
+        psql(test, `DO $cleanup$ BEGIN
+          IF EXISTS(SELECT FROM public.contracts WHERE room_id=${sqlRoom} AND deleted_at IS NULL AND status IN ('ACTIVE','EXTENDED'))
+            OR EXISTS(SELECT FROM public.income_expenses WHERE (room_id=${sqlRoom}
+              OR contract_id IN (SELECT id FROM public.contracts WHERE room_id=${sqlRoom}))
+              AND deleted_at IS NULL AND (approval_status='UNAPPROVED' OR (approval_status='APPROVED' AND contract_id IS NULL)))
+            OR EXISTS(SELECT FROM public.income_expenses WHERE id=${lit(voucher)} AND
+              (organization_id IS DISTINCT FROM ${sqlOrg} OR room_id IS DISTINCT FROM ${sqlRoom}
+               OR (approval_status IS DISTINCT FROM 'CANCELLED' AND deleted_at IS NULL)))
+            OR EXISTS(SELECT FROM public.room_reservations WHERE room_id=${sqlRoom} AND status='HOLD')
+            OR EXISTS(SELECT FROM public.room_next_claims WHERE room_id=${sqlRoom} AND status='LIVE')
+          THEN RAISE EXCEPTION 'TEST room, reservation or voucher still active'; END IF;
+          UPDATE public.rooms SET deleted_at=coalesce(deleted_at,now()) WHERE id=${sqlRoom}
+            AND description=${lit(marker)} AND organization_id=${sqlOrg};
+          IF NOT FOUND THEN RAISE EXCEPTION 'TEST room ownership changed'; END IF;
+        END $cleanup$;`);
+      }
+      assert.ok(!writeState.uncertain, 'Keep the TEST lease for an uncertain financial write');
+    }, owner);
+  }
+}
