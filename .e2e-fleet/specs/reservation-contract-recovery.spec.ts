@@ -66,12 +66,15 @@ test('DEMO: an already-open contract form preserves input and recovers after ano
     await expect(form.getByRole('button', { name: 'Lưu', exact: true })).toBeEnabled();
     const createResponse = contractPage.waitForResponse((r) => r.url().endsWith('/rpc/create_contract_v2'));
     await form.getByRole('button', { name: 'Lưu', exact: true }).click();
-    expect((await createResponse).status()).toBeGreaterThanOrEqual(400);
+    await contractPage.getByRole('dialog', { name: 'Bạn muốn lưu hợp đồng thế nào?' })
+      .getByRole('button', { name: 'Xác nhận ký', exact: true }).click();
+    const rejected = await createResponse;
+    expect(rejected.status()).toBeGreaterThanOrEqual(400);
+    expect(await rejected.json()).toMatchObject({ code: '55000', message: expect.stringContaining('Phiếu cọc') });
     await expect(contractPage.getByText('Danh sách cọc giữ chỗ đã thay đổi', { exact: true })).toBeVisible();
     await expect(contractPage.getByText(/Đã tải lại cọc của phòng/)).toBeVisible();
     await expect(form.getByLabel('Ghi chú')).toHaveValue(`${marker} bản nháp vẫn giữ`);
     await expect(form).not.toContainText(fixture.voucher_code);
-    expect(contractErrors.some((message) => message.includes('code: 55000') && message.includes('Phiếu cọc'))).toBe(true);
     expect(contractErrors.filter((message) => !message.includes('code: 55000') || !message.includes('Phiếu cọc'))).toEqual([]);
     expect(settlementErrors).toEqual([]);
   } finally {

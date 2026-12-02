@@ -9,7 +9,6 @@ import {
 } from './reservation-settlement-admin';
 
 test.use({ serviceWorkers: 'block' });
-const OWNER = 'de6f33f3-349f-4bec-bd3d-106192f6715e';
 const literal = (s: string) => `'${s.replaceAll("'", "''")}'`;
 const uuid = (s: string) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(s)) throw new Error('Invalid fixture UUID');
@@ -20,14 +19,14 @@ function checkedMarker(marker: string) {
   return literal(marker);
 }
 async function sql<T>(query: string, readOnly = false): Promise<T[]> {
-  if (process.env.FLEET_CONTRACT_SETTLEMENT_LIVE !== '1') throw new Error('FLEET_CONTRACT_SETTLEMENT_LIVE=1 required');
+  if (process.env.FLEET_RESERVATION_LIVE !== '1') throw new Error('FLEET_RESERVATION_LIVE=1 required');
   return queryTestFixture<T>(query, readOnly);
 }
 
 async function addOwnedPendingExpense(marker: string, fixture: ReservationLiveFixture) {
   const room = uuid(fixture.room_id), owned = checkedMarker(marker);
   await sql(`BEGIN; SET LOCAL statement_timeout='30s';
-    SELECT set_config('request.jwt.claim.sub','${OWNER}',true);
+    SELECT set_config('request.jwt.claim.sub',${literal(fixture.owner_id)},true);
     DO $seed$ DECLARE t uuid; v uuid; BEGIN
       IF NOT EXISTS(SELECT 1 FROM public.rooms WHERE id=${room} AND organization_id='${RESERVATION_DEMO_ORG}' AND description=${owned})
         THEN RAISE EXCEPTION 'Room is not this owned DEMO fixture'; END IF;

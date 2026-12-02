@@ -1,7 +1,8 @@
-import { queryTestFixture } from '../support/test-project-sql';
+import type { APIRequestContext, Request } from '@playwright/test';
+import { queryTestFixture, testPublicApi } from '../support/test-project-sql';
+import { USERS } from './auth';
 
 export const RESERVATION_DEMO_ORG = 'dddd0000-0000-4000-8000-000000000001';
-const OWNER = 'de6f33f3-349f-4bec-bd3d-106192f6715e';
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 function checked(marker: string, roomId: string) {
   if (!/^\[E2E-RESERVATION:[0-9a-f-]{36}\]$/.test(marker) ||
@@ -15,17 +16,73 @@ async function sql<T>(query: string, readOnly = false): Promise<T[]> {
   return queryTestFixture<T>(query, readOnly);
 }
 export interface ReservationLiveFixture {
-  voucher_id: string; room_id: string; room_name: string; account_id: string;
+  owner_id: string; voucher_id: string; room_id: string; room_name: string; account_id: string;
   building_id: string; voucher_code: string; today: string;
+}
+
+async function reservationFixtureOwner() {
+  if (process.env.CI === 'true' && process.env.FLEET_ATTESTED_TEST_SHA &&
+      (!process.env.FLEET_USER_ID_CHUNHA || !process.env.FLEET_EMAIL_CHUNHA)) {
+    throw new Error('Attested CI requires a provisioned TEST browser owner');
+  }
+  const owners = await sql<{ id: string }>(`SELECT m.user_id AS id FROM public.organization_memberships m
+    JOIN auth.users u ON u.id=m.user_id AND u.deleted_at IS NULL
+    JOIN public.organizations o ON o.id=m.organization_id AND o.is_demo
+    WHERE o.id='${RESERVATION_DEMO_ORG}' AND m.member_type='OWNER' AND m.status='ACTIVE'
+      AND m.revoked_at IS NULL AND u.email=${literal(USERS.chunha)}`, true);
+  const owner = owners[0]?.id;
+  if (owners.length !== 1 || !owner || (process.env.FLEET_USER_ID_CHUNHA && owner !== process.env.FLEET_USER_ID_CHUNHA)) {
+    throw new Error('Reservation fixture owner must match the authenticated TEST DEMO account');
+  }
+  return owner;
+}
+
+const proofPattern = (owner: string, roomId: string) => `^${owner}/[0-9]+-e2e-reservation-proof-${roomId}(-supp)?[.]png$`;
+
+export async function removeReservationProofUploads(request: APIRequestContext, marker: string, roomId: string,
+  uploads: readonly Request[]) {
+  checked(marker, roomId);
+  if (!uploads.length) return;
+  const owner = await reservationFixtureOwner(), origin = testPublicApi().url;
+  const bucketPath = '/storage/v1/object/income-expense-attachments';
+  const pattern = new RegExp(proofPattern(owner, roomId));
+  const files = uploads.map(upload => {
+    const url = new URL(upload.url());
+    if (upload.method() !== 'POST' || url.origin !== origin || !url.pathname.startsWith(bucketPath+'/')) throw new Error('Unexpected reservation proof destination');
+    const path = decodeURIComponent(url.pathname.slice(bucketPath.length + 1));
+    if (!pattern.test(path)) throw new Error('Reservation proof does not belong to its DEMO actor and room');
+    return { path, upload };
+  });
+  // An assertion can interrupt a test while its upload is still in flight.
+  // Keep the fixture intact until every captured write has a terminal response.
+  const receipts = await Promise.all(files.map(async ({ path, upload }) => {
+    const response = await upload.response();
+    if (!response || await response.finished()) throw new Error('Reservation proof upload outcome is unconfirmed');
+    const { authorization, apikey } = await upload.allHeaders();
+    return { path, authorization, apikey };
+  }));
+  for (const { path, authorization, apikey } of receipts) {
+    const result = await request.delete(origin+bucketPath, {
+      headers: { authorization, apikey }, data: { prefixes: [path] }, maxRedirects: 0,
+    });
+    if (!result.ok()) throw new Error(`Reservation proof cleanup HTTP ${result.status()}`);
+  }
 }
 
 /** Complete owned-fixture snapshot: supplementation must leave this byte-equivalent. */
 export async function snapshotReservationFinancialRows(marker: string, roomId: string) {
   const q = checked(marker, roomId);
-  const [snapshot] = await sql<{ snapshot: unknown }>(`WITH owned AS (
+  const owner = await reservationFixtureOwner();
+  const [snapshot] = await sql<{ snapshot: { headers: unknown[] | null } }>(`WITH owned AS (
     SELECT v.id FROM public.income_expenses v JOIN public.rooms r ON r.id=v.room_id
     WHERE r.id=${q.room} AND r.organization_id='${RESERVATION_DEMO_ORG}' AND r.description=${q.marker}
       AND v.organization_id='${RESERVATION_DEMO_ORG}'
+      AND (v.notes=${q.marker} AND v.user_id=${literal(owner)} OR EXISTS(
+        SELECT 1 FROM public.reservation_settlement_vouchers sv
+        JOIN public.reservation_deposit_settlements st ON st.id=sv.settlement_id
+        JOIN public.income_expenses source ON source.id=st.source_voucher_id
+        WHERE sv.voucher_id=v.id AND source.organization_id=v.organization_id
+          AND source.room_id=r.id AND source.notes=${q.marker} AND source.user_id=${literal(owner)}))
   ), postings AS (SELECT p.id FROM public.income_expense_postings p JOIN owned v ON v.id=p.voucher_id)
   SELECT jsonb_build_object(
     'headers',(SELECT jsonb_agg(to_jsonb(v) ORDER BY v.id) FROM public.income_expenses v JOIN owned o ON o.id=v.id),
@@ -33,22 +90,31 @@ export async function snapshotReservationFinancialRows(marker: string, roomId: s
     'postings',(SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM public.income_expense_postings p JOIN postings o ON o.id=p.id),
     'lines',(SELECT jsonb_agg(to_jsonb(l) ORDER BY l.id) FROM public.income_expense_posting_lines l JOIN postings p ON p.id=l.posting_id)
   ) AS snapshot`, true);
-  if (!snapshot) throw new Error('Missing owned voucher snapshot');
+  if (!snapshot?.snapshot?.headers?.length) throw new Error('Missing owned voucher snapshot');
   return snapshot.snapshot;
 }
 
 /** Test-only cleanup for immutable additions on this exact owned DEMO room. */
 export async function cleanupReservationSupplementFixture(marker: string, roomId: string) {
   const q = checked(marker, roomId);
+  const owner = await reservationFixtureOwner();
   await sql(`BEGIN; SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='30s';
     CREATE TEMP TABLE _owned_supplements ON COMMIT DROP AS
-    SELECT s.id FROM public.income_expense_supplements s JOIN public.income_expenses v ON v.id=s.income_expense_id
+    SELECT s.id, v.id AS voucher_id FROM public.income_expense_supplements s JOIN public.income_expenses v ON v.id=s.income_expense_id
       JOIN public.rooms r ON r.id=v.room_id
     WHERE r.id=${q.room} AND r.description=${q.marker} AND r.organization_id='${RESERVATION_DEMO_ORG}'
       AND v.organization_id='${RESERVATION_DEMO_ORG}' AND s.organization_id='${RESERVATION_DEMO_ORG}';
     DO $guard$ BEGIN
       IF EXISTS(SELECT 1 FROM public.income_expense_supplements s JOIN _owned_supplements o ON o.id=s.id
-        WHERE s.actor_id IS DISTINCT FROM '${OWNER}'::uuid) THEN RAISE EXCEPTION 'Unrelated supplement actor; refuse cleanup'; END IF;
+        WHERE s.actor_id IS DISTINCT FROM ${literal(owner)}::uuid) THEN RAISE EXCEPTION 'Unrelated supplement actor; refuse cleanup'; END IF;
+      IF EXISTS(SELECT 1 FROM _owned_supplements s JOIN public.income_expenses v ON v.id=s.voucher_id
+        WHERE NOT (v.notes IS NOT DISTINCT FROM ${q.marker} AND v.user_id IS NOT DISTINCT FROM ${literal(owner)}::uuid)
+          AND NOT EXISTS(SELECT 1 FROM public.reservation_settlement_vouchers sv
+            JOIN public.reservation_deposit_settlements st ON st.id=sv.settlement_id
+            JOIN public.income_expenses source ON source.id=st.source_voucher_id
+            WHERE sv.voucher_id=v.id AND source.room_id=${q.room} AND source.notes=${q.marker}
+              AND source.organization_id='${RESERVATION_DEMO_ORG}' AND source.user_id=${literal(owner)}::uuid))
+        THEN RAISE EXCEPTION 'Unrelated supplement voucher; refuse cleanup'; END IF;
       IF (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND
         (tgrelid='public.income_expense_supplements'::regclass AND tgname='ie_supplement_immutable'
          OR tgrelid='app_private.ie_supplement_objects'::regclass AND tgname='ie_supplement_objects_immutable'
@@ -67,34 +133,27 @@ export async function cleanupReservationSupplementFixture(marker: string, roomId
     COMMIT;`);
 }
 
-export async function cleanupReservationSupplementOrphanLinks(marker: string, roomId: string) {
-  checked(marker, roomId);
-  await sql(`DELETE FROM app_private.storage_object_links l
-    WHERE l.bucket_id='income-expense-attachments' AND l.owner_user_id='${OWNER}'
-      AND (l.organization_id='${RESERVATION_DEMO_ORG}' OR l.organization_id IS NULL)
-      AND l.object_name ~ ${literal(`^${OWNER}/[0-9]+-e2e-reservation-proof-${roomId}-supp[.]png$`)}
-      AND NOT EXISTS(SELECT 1 FROM storage.objects o WHERE o.bucket_id=l.bucket_id AND o.name=l.object_name);`);
-}
-
 // A fresh DEMO room and an actual receipt through the application's writer for
 // undated items. No posting/provenance is fabricated or permission changed.
 export async function createReservationLiveFixture(marker: string, roomId: string, receiptDaysAgo: 0 | 2 | 'PREVIOUS_MONTH' = 0): Promise<ReservationLiveFixture> {
   const q = checked(marker, roomId);
   if (![0, 2, 'PREVIOUS_MONTH'].includes(receiptDaysAgo)) throw new Error('Invalid fixture receipt day');
+  const owner = await reservationFixtureOwner();
   const receiptDate = receiptDaysAgo === 'PREVIOUS_MONTH'
     ? `(date_trunc('month',public.org_today_v1('${RESERVATION_DEMO_ORG}'))::date-1)`
     : `public.org_today_v1('${RESERVATION_DEMO_ORG}')-${receiptDaysAgo}`;
   await sql(`BEGIN;
 SET LOCAL statement_timeout='30s';
-SELECT set_config('request.jwt.claim.sub','${OWNER}',true);
+SELECT set_config('request.jwt.claim.sub',${literal(owner)},true);
 DO $seed$
 DECLARE b uuid; a uuid; t uuid; v uuid;
 BEGIN
   IF EXISTS(SELECT 1 FROM public.rooms WHERE id=${q.room}) THEN RAISE EXCEPTION 'Fixture room already exists'; END IF;
   SELECT building.id, account.id INTO STRICT b,a
   FROM public.buildings building
-  JOIN public.organization_memberships m ON m.organization_id=building.organization_id AND m.user_id='${OWNER}'
-  JOIN public.cashbook_possession_bindings p ON p.membership_id=m.id AND p.possession_kind='CUSTODIAN'
+  JOIN public.organization_memberships m ON m.organization_id=building.organization_id AND m.user_id=${literal(owner)} AND m.status='ACTIVE' AND m.revoked_at IS NULL
+  JOIN public.cashbook_possession_bindings p ON p.membership_id=m.id AND p.organization_id=m.organization_id
+    AND p.possession_kind='CUSTODIAN' AND p.valid_from<=now() AND (p.valid_to IS NULL OR p.valid_to>now())
   JOIN public.accounts account ON account.id=p.cashbook_id AND account.organization_id=building.organization_id
   WHERE building.organization_id='${RESERVATION_DEMO_ORG}' AND building.deleted_at IS NULL AND NOT building.is_virtual
     AND account.deleted_at IS NULL AND NOT account.is_virtual LIMIT 1;
@@ -111,10 +170,11 @@ BEGIN
   IF v IS NULL THEN RAISE EXCEPTION 'Receipt was not created'; END IF;
 END $seed$;
 COMMIT;`);
-  const [row] = await sql<ReservationLiveFixture>(`SELECT v.id AS voucher_id,r.id AS room_id,r.name AS room_name,
+  const [row] = await sql<ReservationLiveFixture>(`SELECT v.user_id AS owner_id,v.id AS voucher_id,r.id AS room_id,r.name AS room_name,
 v.account_id,v.building_id,v.code AS voucher_code,(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text AS today
 FROM public.income_expenses v JOIN public.rooms r ON r.id=v.room_id
-WHERE v.organization_id='${RESERVATION_DEMO_ORG}' AND r.id=${q.room} AND r.description=${q.marker} AND v.notes=${q.marker};`, true);
+WHERE v.organization_id='${RESERVATION_DEMO_ORG}' AND r.organization_id=v.organization_id AND v.user_id=${literal(owner)}
+  AND r.id=${q.room} AND r.description=${q.marker} AND v.notes=${q.marker};`, true);
   if (!row) throw new Error('Missing committed DEMO receipt');
   return row;
 }
@@ -125,7 +185,7 @@ export async function inspectReservationReports(fixture: ReservationLiveFixture,
   // Report authorization locks its organization witness; allow that lock and
   // always roll back this inspection transaction.
   const [result] = await sql<{report: {voucher: {revenue: number; expense: number}; accrual: {revenue: number; expense: number}; cash: {income: number; expense: number}}}>(`BEGIN;
-SELECT set_config('request.jwt.claim.sub','${OWNER}',true);
+SELECT set_config('request.jwt.claim.sub',${literal(fixture.owner_id)},true);
 SET LOCAL ROLE authenticated;
 SELECT jsonb_build_object(
   'voucher',(SELECT jsonb_build_object('revenue',COALESCE(sum(revenue),0),'expense',COALESCE(sum(expense),0)) FROM public.business_performance_pnl_v1(p_organization_id=>'${RESERVATION_DEMO_ORG}',p_basis=>'VOUCHER_DATE',p_start_date=>${day},p_end_date=>${day},p_building_ids=>ARRAY[${building}])),
@@ -164,6 +224,8 @@ EXISTS(SELECT 1 FROM source WHERE id NOT IN(SELECT source_voucher_id FROM settle
 // commit. Retain append-only canonical/audit events as other fleet helpers do.
 export async function cleanupReservationLiveFixture(marker: string, roomId: string, dryRun = false) {
   const q = checked(marker, roomId);
+  const owner = await reservationFixtureOwner();
+  const proof = literal(proofPattern(owner,roomId));
   await sql(`BEGIN;
 SET LOCAL statement_timeout='30s';
 SET LOCAL lock_timeout='5s';
@@ -177,6 +239,10 @@ UNION SELECT voucher_id FROM public.reservation_settlement_vouchers WHERE settle
 CREATE TEMP TABLE _reservation_fixture_postings ON COMMIT DROP AS SELECT id FROM public.income_expense_postings WHERE voucher_id IN(SELECT id FROM _reservation_fixture_vouchers);
 DO $guard$ BEGIN
 IF EXISTS(SELECT 1 FROM public.income_expenses WHERE id IN(SELECT id FROM _reservation_fixture_vouchers) AND (organization_id IS DISTINCT FROM '${RESERVATION_DEMO_ORG}'::uuid OR contract_id IS NOT NULL OR invoice_id IS NOT NULL))
+ OR EXISTS(SELECT 1 FROM public.income_expenses WHERE room_id IN(SELECT id FROM _reservation_fixture_rooms)
+   AND notes=${q.marker} AND user_id IS DISTINCT FROM ${literal(owner)}::uuid)
+ OR EXISTS(SELECT 1 FROM public.reservation_deposit_settlements WHERE id IN(SELECT id FROM _reservation_fixture_settlements)
+   AND (organization_id IS DISTINCT FROM '${RESERVATION_DEMO_ORG}'::uuid OR created_by IS DISTINCT FROM ${literal(owner)}::uuid))
  OR EXISTS(SELECT 1 FROM public.income_expenses WHERE room_id IN(SELECT id FROM _reservation_fixture_rooms) AND id NOT IN(SELECT id FROM _reservation_fixture_vouchers))
  OR EXISTS(SELECT 1 FROM public.contracts WHERE room_id IN(SELECT id FROM _reservation_fixture_rooms)) THEN RAISE EXCEPTION 'Fixture acquired unrelated data; refuse cleanup'; END IF;
 IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app_private.income_expense_flow_ownership'::regclass AND tgname='a00_flow_ownership_immutable' AND tgenabled='O') THEN RAISE EXCEPTION 'Ownership trigger mode changed'; END IF;
@@ -202,11 +268,14 @@ SET LOCAL session_replication_role=origin;
 -- Storage HTTP deletion removes the file; its private organization link is
 -- retained separately. Remove only this fixture's deleted DEMO upload link.
 DELETE FROM app_private.storage_object_links l
-WHERE l.bucket_id='income-expense-attachments' AND l.owner_user_id='${OWNER}'
+WHERE l.bucket_id='income-expense-attachments' AND l.owner_user_id=${literal(owner)}
   AND (l.organization_id='${RESERVATION_DEMO_ORG}' OR l.organization_id IS NULL)
-  AND l.object_name ~ ${literal(`^${OWNER}/[0-9]+-e2e-reservation-proof-${roomId}[.]png$`)}
+  AND l.object_name ~ ${proof}
   AND NOT EXISTS(SELECT 1 FROM storage.objects o WHERE o.bucket_id=l.bucket_id AND o.name=l.object_name);
 DO $verify$ DECLARE k record; leftover boolean; BEGIN
+  IF EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='income-expense-attachments' AND name ~ ${proof})
+    OR EXISTS(SELECT 1 FROM app_private.storage_object_links WHERE bucket_id='income-expense-attachments' AND object_name ~ ${proof})
+    THEN RAISE EXCEPTION 'Reservation proof object or ownership link remains'; END IF;
   -- Every incoming FK to a removed identity must be clear, even when a future
   -- writer adds another child table unknown to the explicit deletion list.
   FOR k IN SELECT n.nspname,c.relname,a.attname,parent.relname AS parent_name

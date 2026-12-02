@@ -1,8 +1,8 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { test, expect, type Page, type BrowserContext, type Request } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
 import { createReservationLiveFixture, cleanupReservationLiveFixture, snapshotReservationFinancialRows,
-  cleanupReservationSupplementFixture, cleanupReservationSupplementOrphanLinks } from './reservation-settlement-admin';
+  cleanupReservationSupplementFixture, removeReservationProofUploads } from './reservation-settlement-admin';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -26,14 +26,13 @@ for (const mobile of [false, true]) test(`DEMO append-only voucher evidence (${m
   await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 });
   const marker = `[E2E-RESERVATION:${randomUUID()}]`, room = randomUUID();
   const note = `Bổ sung DEMO ${room}\nKhách đã nhận hoàn trả.`;
-  const uploads: { url: string; authorization: string; apikey: string }[] = [];
+  const uploads: Request[] = [];
   const errors = trackConsoleErrors(page);
   let observerContext: BrowserContext | undefined;
   let observer: Page | undefined;
-  page.on('request', async request => {
+  page.on('request', request => {
     if (request.method() === 'POST' && request.url().includes('/storage/v1/object/income-expense-attachments/') && request.url().includes(room)) {
-      const headers = await request.allHeaders();
-      uploads.push({ url: request.url(), authorization: headers.authorization, apikey: headers.apikey });
+      uploads.push(request);
     }
   });
   try {
@@ -107,9 +106,10 @@ for (const mobile of [false, true]) test(`DEMO append-only voucher evidence (${m
     await expect(sourceProof.getByRole('button', { name: /Xem chứng từ hoàn tiền/ })).toHaveCount(2);
     await expect.poll(() => sourceProof.locator('img').evaluateAll((imgs: HTMLImageElement[]) => imgs.every(img => img.complete && img.naturalWidth > 0))).toBe(true);
 
-    const newFile = uploads.find(x => x.url.includes('-supp.png'))!; expect(newFile).toBeTruthy();
-    const url = new URL(newFile.url), path = url.pathname.split('/income-expense-attachments/')[1];
-    const headers = { authorization: newFile.authorization, apikey: newFile.apikey };
+    const newFile = uploads.find(x => x.url().includes('-supp.png'))!; expect(newFile).toBeTruthy();
+    const url = new URL(newFile.url()), path = url.pathname.split('/income-expense-attachments/')[1];
+    const { authorization, apikey } = await newFile.allHeaders();
+    const headers = { authorization, apikey };
     async function download() {
       const signed = await page.request.post(`${url.origin}/storage/v1/object/sign/income-expense-attachments/${path}`, { headers, data: { expiresIn: 120 } });
       expect(signed.ok()).toBe(true);
@@ -133,18 +133,7 @@ for (const mobile of [false, true]) test(`DEMO append-only voucher evidence (${m
   } finally {
     await observerContext?.close();
     await cleanupReservationSupplementFixture(marker, room);
-    try {
-      for (const upload of uploads) {
-        const url = new URL(upload.url), path = url.pathname.split('/income-expense-attachments/')[1];
-        expect(path, 'Unexpected cleanup path').toContain(room);
-        const removed = await page.request.delete(`${url.origin}/storage/v1/object/income-expense-attachments`, {
-          headers: { authorization: upload.authorization, apikey: upload.apikey }, data: { prefixes: [decodeURIComponent(path)] },
-        });
-        expect(removed.ok()).toBe(true);
-      }
-    } finally {
-      await cleanupReservationLiveFixture(marker, room);
-      await cleanupReservationSupplementOrphanLinks(marker, room);
-    }
+    await removeReservationProofUploads(page.request, marker, room, uploads);
+    await cleanupReservationLiveFixture(marker, room);
   }
 });
