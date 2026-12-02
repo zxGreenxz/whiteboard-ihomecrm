@@ -2,18 +2,40 @@ import { expect, test, type BrowserContext, type Page, type Route } from '@playw
 
 import { credentials, login, trackConsoleErrors } from './auth';
 
+const TEST_SUPABASE_REF = 'hzulujxgonszuleqticb';
+
+const attestedFleet = process.env.TEST_ENV_ONLY === '1' && Boolean(process.env.FLEET_ATTESTED_TEST_SHA);
+
+async function expectCompiledTestPreview(page: Page, origin: string) {
+  const sha = process.env.FLEET_ATTESTED_TEST_SHA;
+  expect(sha).toMatch(/^[a-f0-9]{40}$/);
+  expect(sha).toBe(process.env.EXPECTED_SOURCE_SHA);
+  expect(process.env.TEST_SUPABASE_REF).toBe(TEST_SUPABASE_REF);
+  expect(process.env.SUPABASE_URL).toBe(`https://${TEST_SUPABASE_REF}.supabase.co`);
+  const index = await page.request.get(origin, { maxRedirects: 0 });
+  expect(index.status()).toBe(200);
+  const embedded = await page.evaluate(html => new DOMParser().parseFromString(html, 'text/html')
+    .querySelector('meta[name="build-sha"]')?.getAttribute('content'), await index.text());
+  expect(embedded).toBe(sha);
+}
+
 test.describe('Network Center deterministic frontend', () => {
   // The full receipt runs both repositories. The DEMO server uses the same TEST
   // backend for authentication and accessible buildings, with local mutations.
   test.use({ baseURL: process.env.FLEET_NETWORK_DEMO_URL });
   test.beforeEach(async ({ page, baseURL }) => {
-    expect(process.env.FLEET_NETWORK_DEMO_URL, 'Start a separate loopback DEMO server against Supabase TEST').toBeTruthy();
+    expect(baseURL, 'Start a separate loopback DEMO server against Supabase TEST').toBeTruthy();
     expect(baseURL).toBe(process.env.FLEET_NETWORK_DEMO_URL);
+    expect(baseURL).not.toBe(process.env.FLEET_BASE_URL);
     expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+    if (attestedFleet) {
+      await expectCompiledTestPreview(page, baseURL!);
+      return;
+    }
     const response = await page.request.get(new URL('/src/integrations/supabase/client.ts', baseURL).href);
     expect(response.ok()).toBe(true);
     const publicConfig = await response.text();
-    expect(publicConfig).toContain('hzulujxgonszuleqticb.supabase.co');
+    expect(publicConfig).toContain(`${TEST_SUPABASE_REF}.supabase.co`);
     expect(publicConfig).not.toContain('tryymsxyyckgbrmmvozx.supabase.co');
   });
 
@@ -940,37 +962,55 @@ async function openBuildingTab(
   return buildingId;
 }
 
-if (process.env.NETWORK_CAMERA_LOCAL_SMOKE === '1') test.describe('Network Center camera local smoke', () => {
-  test.use({ viewport: { width: 1440, height: 1080 }, storageState: { cookies: [], origins: [] } });
+if (attestedFleet || process.env.NETWORK_CAMERA_LOCAL_SMOKE === '1') test.describe('Network Center camera local smoke', () => {
+  test.use({ viewport: { width: 1440, height: 1080 }, storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
   test('camera-local: displays recorder channels and event history without live services', async ({ page, baseURL }, testInfo) => {
     expect(new URL(baseURL ?? '').hostname).toBe('127.0.0.1');
+    const simulatedApi = new URL(attestedFleet ? `https://${TEST_SUPABASE_REF}.supabase.co` : 'https://camera-demo.supabase.co');
+    if (attestedFleet) await expectCompiledTestPreview(page, baseURL!);
     const buildingId = 'dddd2222-0000-4000-8000-000000000901';
     const recorderId = 'dddd2222-0000-4000-8000-000000000902';
     const errors = trackConsoleErrors(page);
     page.on('pageerror', (error) => errors.push(error.message));
     const escaped: string[] = [];
+    const appOrigin = new URL(baseURL!).origin;
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
-      if (url.hostname === '127.0.0.1') { await route.continue(); return; }
+      if (url.origin === appOrigin) { await route.continue(); return; }
       if (url.hostname === 'fonts.googleapis.com') { await route.fulfill({ contentType: 'text/css', body: '' }); return; }
-      if (url.hostname !== 'camera-demo.supabase.co') { escaped.push(url.origin); await route.abort(); return; }
+      if (url.origin !== simulatedApi.origin) { escaped.push(url.origin); await route.abort(); return; }
       if (url.pathname.includes('/profiles')) {
         await fulfillJson(route, { id: FIXTURE_ACTOR_ID, full_name: 'Người kiểm thử DEMO', ui_preferences: { selectedOrganizationId: DEMO_ORGANIZATION_ID } });
       } else if (url.pathname.endsWith('/list_my_copilot_organizations_v1')) {
         await fulfillJson(route, { organizations: [{ id: DEMO_ORGANIZATION_ID, name: 'Công ty DEMO', member_type: 'member' }] });
       } else if (url.pathname.endsWith('/set_my_ui_preference')) {
         await fulfillJson(route, { selectedOrganizationId: DEMO_ORGANIZATION_ID });
+      } else if (url.pathname.endsWith('/camera_shares_v1')) {
+        await fulfillJson(route, { shares: [] });
       } else if (url.pathname.includes('/network_center_list_')) {
         await fulfillJson(route, { items: [], nextCursor: null });
       } else { await fulfillJson(route, []); }
     });
     await page.routeWebSocket('**/realtime/**', (socket) => { socket.onMessage(() => undefined); });
-    await page.addInitScript(({ actorId, orgId }) => {
+    await page.addInitScript(({ actorId, orgId, storageKey }) => {
       const exp = Math.floor(Date.now() / 1000) + 3600;
       const token = `${btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${btoa(JSON.stringify({ sub: actorId, role: 'authenticated', exp }))}.local-fixture`;
-      localStorage.setItem('sb-camera-demo-auth-token', JSON.stringify({ access_token: token, refresh_token: 'local-fixture', token_type: 'bearer', expires_in: 3600, expires_at: exp, user: { id: actorId, aud: 'authenticated', role: 'authenticated', email: 'camera@example.test', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } }));
+      localStorage.setItem(storageKey, JSON.stringify({ access_token: token, refresh_token: 'local-fixture', token_type: 'bearer', expires_in: 3600, expires_at: exp, user: { id: actorId, aud: 'authenticated', role: 'authenticated', email: 'camera@example.test', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } }));
       localStorage.setItem(`ihomecrm.selectedOrganizationId:${actorId}`, JSON.stringify({ id: orgId, pending: false }));
-    }, { actorId: FIXTURE_ACTOR_ID, orgId: DEMO_ORGANIZATION_ID });
+    }, { actorId: FIXTURE_ACTOR_ID, orgId: DEMO_ORGANIZATION_ID, storageKey: `sb-${simulatedApi.hostname.split('.')[0]}-auth-token` });
+    // The TEST preview CSP prevents contacting the video broker. Return the broker's
+    // unconfigured-recorder response before fetch for this synthetic recorder only.
+    await page.addInitScript(({ capabilitiesUrl }) => {
+      const original = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+        if (url === capabilitiesUrl && method === 'GET') {
+          return Promise.resolve(Response.json({ code: 'CAMERA_NOT_CONFIGURED' }, { status: 404 }));
+        }
+        return original(input, init);
+      };
+    }, { capabilitiesUrl: `https://crm-hermes.chillhome.io.vn/camera-live/v1/recorders/${recorderId}` });
     let state = 'ONLINE';
     let old = false;
     const makeEvent = (id: string, at: string) => ({ id, recorder_id: recorderId, organization_id: DEMO_ORGANIZATION_ID, building_id: buildingId, event_key: id, kind: 'RECORDER', channel: null, slot: null, previous_state: 'OFFLINE', state: 'ONLINE', code: null, action: null, observed_at: at, received_at: at });
@@ -978,6 +1018,8 @@ if (process.env.NETWORK_CAMERA_LOCAL_SMOKE === '1') test.describe('Network Cente
     const fixture = await installNetworkCenterFixture(page, {
       localBuilding: { id: buildingId, name: 'Tòa camera DEMO' }, permissions: PERMISSIONS_VIEW_ONLY,
       handlers: {
+        camera_building_channel_mutes_v1: (route) => fulfillJson(route, { items: [], canEdit: false }),
+        camera_building_incidents_v1: (route) => fulfillJson(route, { items: [] }),
         camera_building_snapshot_v1: async (route) => fulfillJson(route, { recorders: [{
           id: recorderId, organization_id: DEMO_ORGANIZATION_ID, building_id: buildingId,
           display_name: 'Đầu ghi DEMO 16 kênh', vendor: 'KBVISION', model: 'Mô phỏng', channel_count: 16, enabled: true, stale_after_seconds: 120,
@@ -993,7 +1035,8 @@ if (process.env.NETWORK_CAMERA_LOCAL_SMOKE === '1') test.describe('Network Cente
       await expect(page.getByText('Đầu ghi kết nối', { exact: true })).toBeVisible();
       await expect(page.getByText('Có kết nối', { exact: true })).toHaveCount(15);
       await expect(page.getByText('Kênh chưa gắn camera', { exact: true })).toHaveCount(1);
-      await expect(page.getByText('Xem trực tiếp chưa được cấu hình.', { exact: true })).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: 'Đầu ghi chưa được cấu hình xem trực tiếp.' })).toBeVisible();
+      await expect(page.getByText(/Dữ liệu (cảnh báo|chia sẻ) camera chưa hợp lệ/)).toHaveCount(0);
       await expect(page.locator('video,iframe')).toHaveCount(0);
       await page.getByRole('button', { name: 'Xem sự kiện cũ hơn' }).click();
       await expect(page.getByRole('button', { name: 'Xem sự kiện cũ hơn' })).toHaveCount(0);
@@ -1575,17 +1618,10 @@ test.describe('Network Center production hardening', () => {
         page.locator('.nc-building-kpis .nc-kpi').filter({ hasText: 'CPU / RAM' }).locator('strong'),
       ).toHaveText(`${FIXTURE_CPU_PERCENT}/50%`);
 
-      // Kênh phải đăng ký đủ 5 bảng NETWORK_CENTER_REALTIME_TABLES.
       const joinedTables = await realtime.joinedTables();
-      for (const table of [
-        'network_device_current',
-        'network_interface_current',
-        'network_incidents',
-        'network_command_events',
-        'network_worker_building_status',
-      ]) {
-        expect(joinedTables, `kênh Realtime phải lắng nghe ${table}`).toContain(table);
-      }
+      expect([...joinedTables].sort()).toEqual([
+        'network_command_events', 'network_device_current', 'network_incidents', 'network_interface_current',
+      ]);
 
       const before = fixture.callsOf('network_center_get_building_v1').length;
       expect(before).toBeGreaterThan(0);

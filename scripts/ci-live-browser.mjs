@@ -41,7 +41,7 @@ assert.equal(connection.cred.testRef,TEST_SUPABASE_REF);
 const testOrigin = validateChromeTarget(connection.cred,sha);
 const temp = await mkdtemp(join(tmpdir(),'ihome-live-browser-'));
 const out = join(temp, 'dist');
-const viteEnv = chromeBuildEnv(connection.cred,sha);
+const viteEnv = { ...chromeBuildEnv(connection.cred,sha), VITE_NETWORK_CENTER_MODE: 'production' };
 const passed = new Set();
 
 function browserPasswords(seed) {
@@ -68,27 +68,44 @@ function runPlaywright(args, env, signal) {
   });
 }
 
-let server;
+async function buildAttestedPreview(directory,env,port) {
+  await exec(process.execPath,['node_modules/vite/bin/vite.js','build','--outDir',directory],{env,timeout:360_000,maxBuffer:8*1024*1024});
+  const preview = await serveChromeBuild(directory,testOrigin,port);
+  try {
+    const probe = await probeTarget({origin:preview.origin,fetchText:async url=>{
+      const response = await fetch(url,{redirect:'error'});
+      assert.equal(response.ok,true);
+      return response.text();
+    }});
+    assert.equal(probe.buildSha,sha);
+    const target = verifyTestTarget(probe);
+    assert.ok(target.ok,target.problem);
+    assert.equal(target.ref,TEST_SUPABASE_REF);
+    return preview;
+  } catch(error) {
+    await preview.close();
+    throw error;
+  }
+}
+
+let server, networkDemo;
 try {
   for (const file of ['scripts/qr/build-wechat-wasm.mjs','scripts/ocr/build-assets.mjs']) {
     await exec(process.execPath,[file],{env:viteEnv,timeout:240_000,maxBuffer:8*1024*1024});
   }
-  await exec(process.execPath,['node_modules/vite/bin/vite.js','build','--outDir',out],{env:viteEnv,timeout:360_000,maxBuffer:8*1024*1024});
-  server = await serveChromeBuild(out,testOrigin,5197);
+  server = await buildAttestedPreview(out,viteEnv,5197);
+  if (files.includes('.e2e-fleet/specs/network-center.spec.ts')) {
+    networkDemo = await buildAttestedPreview(join(temp,'network-demo'),{
+      ...viteEnv, NODE_ENV:'development', VITE_NETWORK_CENTER_MODE:'demo',
+    });
+  }
   const base = server.origin;
-  const probe = await probeTarget({origin:base,fetchText:async url => {
-    const response = await fetch(url,{redirect:'error'});
-    assert.equal(response.ok,true); return response.text();
-  }});
-  assert.equal(probe.buildSha,sha);
-  const target = verifyTestTarget(probe);
-  assert.ok(target.ok,target.problem);
-  assert.equal(target.ref,TEST_SUPABASE_REF);
   const runGroup = (groupFiles,meterWorker) => withTestLock(connection,async lease => {
     await verifyCandidateSchema({plan,git,test:connection.test});
     const browserEnv = {...process.env, ...browserPasswords(connection.cred.passwordSeed), FLEET_BASE_URL:base,
+      ...(networkDemo ? {FLEET_NETWORK_DEMO_URL:networkDemo.origin} : {}),
       FLEET_TARGET_ENV:'TEST', FLEET_WORKERS:'1', EXPECTED_SOURCE_SHA:sha, FLEET_EXPECT_BUILD_SHA:sha, FLEET_EXPECT_SHA:sha,
-      FLEET_ATTESTED_TEST_SHA:sha, NODE_OPTIONS:'--import='+pathToFileURL(resolve('scripts/lib/ci-live-browser-network.mjs')).href, SUPABASE_PROJECT_REF:target.ref, SUPABASE_URL:testOrigin,
+      FLEET_ATTESTED_TEST_SHA:sha, NODE_OPTIONS:'--import='+pathToFileURL(resolve('scripts/lib/ci-live-browser-network.mjs')).href, SUPABASE_PROJECT_REF:TEST_SUPABASE_REF, SUPABASE_URL:testOrigin,
       SUPABASE_ANON_KEY:connection.cred.testPublishableKey };
     if (meterWorker) {
       browserEnv.METER_LIVE_WORKER_LAUNCHER=meterWorker;
@@ -139,6 +156,6 @@ try {
   else await runFleetBrowserGroups(files,runGroup,()=>prepareMeterWorker(sha,process.env));
   assert.deepEqual([...passed].sort(),[...files].sort(),'Incomplete browser fixture execution');
 } finally {
-  await server?.close();
+  await Promise.all([server?.close(),networkDemo?.close()]);
   await rm(temp,{recursive:true,force:true});
 }
