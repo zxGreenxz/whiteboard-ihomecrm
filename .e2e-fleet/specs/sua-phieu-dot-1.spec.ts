@@ -108,12 +108,22 @@ test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, ch�
   const soHienCo = Number((await tien.inputValue()).replace(/\D/g, '')) || 0;
   await tien.fill(String(soHienCo + 1000));
   const nutLuu = page.getByTestId('ie-form-save');
-  await expect(page.getByTestId('revision-reason')).toBeVisible();
-  await expect(nutLuu).toBeDisabled();
-  await page.getByTestId('revision-reason').fill('Thợ báo giá lại (E2E)');
+  const lyDo = page.getByTestId('revision-reason');
+  await expect(lyDo).toBeVisible();
+  let soLanGui = 0;
+  page.on('request', req => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/rest/v1/rpc/revise_pending_income_expense_v1') soLanGui++;
+  });
+  await nutLuu.click();
+  await expect(lyDo).toBeFocused();
+  await expect(lyDo).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('alert').filter({hasText: 'Nhập lý do có ít nhất 8 ký tự.'})).toBeVisible();
+  expect(soLanGui).toBe(0);
+  await lyDo.fill('Thợ báo giá lại (E2E)');
   const lan2 = page.waitForResponse((r) => /rpc\/revise_pending_income_expense_v1/.test(r.url()), { timeout: 60_000 });
   await nutLuu.click();
   expect((await lan2).status()).toBe(200);
+  expect(soLanGui).toBe(1);
 
   const lichSu = (await sbGet(
     a,
