@@ -1,3 +1,4 @@
+import { ciFixtureId } from '../support/financial-browser-room';
 import { test, expect, type Page } from '@playwright/test';
 import { laWebTest, login, trackConsoleErrors } from './auth';
 
@@ -10,13 +11,7 @@ import { laWebTest, login, trackConsoleErrors } from './auth';
  *   3. Sửa chồng bằng phiên bản cũ ⇒ PT409 (HTTP 409) ngay, không ghi, không treo.
  *   4. Đổi Chi → Thu ⇒ cấp mã mới tiền tố PT (sự cố PC2609124).
  *
- * Tài khoản `testchu` (chủ công ty thật, không phải super admin — phiếu lập ra Chờ duyệt). Phiếu tạo ra mang
- * tên "[E2E sửa phiếu]" — chỉ nằm trên project TEST.
- *
- * Chạy:
- *   cd .e2e-fleet && FLEET_BASE_URL=https://ihomecrm-git-test-env-zxgreenxzs-projects.vercel.app \
- *     VERCEL_AUTOMATION_BYPASS_SECRET=… FLEET_PASS_TEST_CHU=… FLEET_WORKERS=1 \
- *     npx playwright test specs/sua-phieu-dot-1.spec.ts
+ * Runner cấp một phòng DEMO và một phiếu chi riêng cho mỗi lượt trên Supabase TEST.
  */
 
 test.skip(!laWebTest(), 'chỉ chạy khi FLEET_BASE_URL là web TEST (nhánh test-env)');
@@ -53,44 +48,21 @@ const homNay = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(
 
 test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, chặn sửa chồng, đổi loại cấp mã mới', async ({ page }) => {
   test.setTimeout(240_000);
+  const fixtureId = ciFixtureId('FLEET_CI_VOUCHER_ID');
+  const roomId = ciFixtureId('FLEET_CI_ROOM_ID');
+  const orgId = 'dddd0000-0000-4000-8000-000000000001';
   const errs = trackConsoleErrors(page);
-  // Nhật ký mọi lệnh sửa trình duyệt gửi đi — soi khi bấm Lưu mà treo.
-  const t0 = Date.now();
-  const nhatKy: string[] = [];
-  page.on('request', (r) => {
-    if (/rpc\/revise_pending_income_expense_v1/.test(r.url())) nhatKy.push(`${Date.now() - t0}ms GUI ${r.postData()?.slice(0, 160)}`);
-  });
-  page.on('response', async (r) => {
-    if (/rpc\/revise_pending_income_expense_v1/.test(r.url())) nhatKy.push(`${Date.now() - t0}ms VE ${r.status()}`);
-    if (/\/rest\/v1\/income_expenses\?/.test(r.url()) && r.request().method() === 'GET') {
-      const timing = r.request().timing();
-      const than = await r.text().catch(() => '');
-      const m = /"approval_version":(\d+)/.exec(than.slice(Math.max(0, than.indexOf('51c7f7a0') - 5)));
-      nhatKy.push(`${Date.now() - t0}ms DS ${r.status()} ${Math.round(timing.responseEnd)}ms v=${m?.[1] ?? '-'} ${decodeURIComponent(r.url()).slice(0, 140)}`);
-    }
-  });
-  page.on('requestfailed', (r) => {
-    if (/rpc\/revise_pending_income_expense_v1/.test(r.url())) nhatKy.push(`${Date.now() - t0}ms HONG ${r.failure()?.errorText}`);
-  });
-  test.info().annotations.push({ type: 'nhat-ky', description: '' });
-  page.on('close', () => console.log('NHAT KY SUA:\n' + nhatKy.join('\n')));
   const authPromise = batAuth(page);
-  await login(page, 'testchu');
+  await login(page, 'chunha');
   await page.goto('/income-expense');
   const a = await authPromise;
+  expect(a.base).toBe('https://hzulujxgonszuleqticb.supabase.co');
 
-  // ── Chuẩn bị: một phiếu chi LẬP TAY đang Chờ duyệt trong tháng này (bản sao dữ liệu
-  // thật trên TEST). Chủ công ty không lập phiếu thẳng qua API ở toà này được, và
-  // super admin lập phiếu thì được tự duyệt — nên dùng phiếu có sẵn.
-  const thangNay = `${homNay().slice(0, 8)}01`;
-  const [p0] = (await sbGet(
-    a,
-    'income_expenses?select=id,code,name,organization_id,approval_status,approval_version' +
-      '&approval_status=eq.UNAPPROVED&type=eq.EXPENSE&system_source=is.null&invoice_id=is.null' +
-      `&shareholder_id=is.null&deleted_at=is.null&has_restricted_item=is.false&voucher_date=gte.${thangNay}` +
-      '&order=created_at.desc&limit=1',
+  const [p0] = (await sbGet(a,
+    `income_expenses?select=id,code,name,organization_id,approval_status,approval_version&id=eq.${fixtureId}` +
+    `&organization_id=eq.${orgId}&room_id=eq.${roomId}&approval_status=eq.UNAPPROVED&type=eq.EXPENSE&deleted_at=is.null`,
   )) as { id: string; code: string; name: string; organization_id: string; approval_status: string; approval_version: number }[];
-  expect(p0, 'TEST phải có phiếu chi lập tay Chờ duyệt trong tháng này').toBeTruthy();
+  expect(p0).toMatchObject({ id: fixtureId, organization_id: orgId, name: 'E2E-fin-' + roomId });
   const id = p0.id;
   const ten = p0.name;
   const ngay = homNay();
@@ -111,7 +83,8 @@ test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, ch�
   const timKiem = page.getByPlaceholder('Tìm mã phòng, tên/mã phiếu hoặc số tiền (±5.000đ)...');
   await timKiem.fill(p0.code);
   // Ô tìm kiếm đã lọc còn đúng phiếu này (dòng không in mã phiếu).
-  const dong = page.getByRole('row').filter({ has: page.getByTitle('Sửa phiếu chờ duyệt') }).first();
+  const dong = page.getByRole('row').filter({ hasText: 'E2E-fin-' + roomId }).filter({ has: page.getByTitle('Sửa phiếu chờ duyệt') });
+  await expect(dong).toHaveCount(1);
   await expect(dong).toBeVisible({ timeout: 60_000 });
   await dong.getByTitle('Sửa phiếu chờ duyệt').click();
   await expect(page.getByRole('heading', { name: 'SỬA PHIẾU CHỜ DUYỆT' })).toBeVisible();
@@ -135,12 +108,22 @@ test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, ch�
   const soHienCo = Number((await tien.inputValue()).replace(/\D/g, '')) || 0;
   await tien.fill(String(soHienCo + 1000));
   const nutLuu = page.getByTestId('ie-form-save');
-  await expect(page.getByTestId('revision-reason')).toBeVisible();
-  await expect(nutLuu).toBeDisabled();
-  await page.getByTestId('revision-reason').fill('Thợ báo giá lại (E2E)');
+  const lyDo = page.getByTestId('revision-reason');
+  await expect(lyDo).toBeVisible();
+  let soLanGui = 0;
+  page.on('request', req => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/rest/v1/rpc/revise_pending_income_expense_v1') soLanGui++;
+  });
+  await nutLuu.click();
+  await expect(lyDo).toBeFocused();
+  await expect(lyDo).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('alert').filter({hasText: 'Nhập lý do có ít nhất 8 ký tự.'})).toBeVisible();
+  expect(soLanGui).toBe(0);
+  await lyDo.fill('Thợ báo giá lại (E2E)');
   const lan2 = page.waitForResponse((r) => /rpc\/revise_pending_income_expense_v1/.test(r.url()), { timeout: 60_000 });
   await nutLuu.click();
   expect((await lan2).status()).toBe(200);
+  expect(soLanGui).toBe(1);
 
   const lichSu = (await sbGet(
     a,

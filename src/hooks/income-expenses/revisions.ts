@@ -159,10 +159,11 @@ export function useReviseIncomeExpense() {
   return useMutation({
     mutationFn: reviseIncomeExpense,
     onSuccess: async (result, input) => {
+      if (!input.silent) {
+        if (result.changed) toast.success(`Đã lưu thay đổi phiếu (lần sửa ${result.revision_no ?? ""}). Phiếu vẫn Chờ duyệt.`);
+        else toast.info("Nội dung phiếu không có thay đổi mới.");
+      }
       await Promise.all(VOUCHER_QUERY_KEYS.map((key) => client.invalidateQueries({ queryKey: key })));
-      if (input.silent) return;
-      if (!result.changed) toast.info("Nội dung phiếu không có thay đổi mới.");
-      else toast.success(`Đã lưu thay đổi phiếu (lần sửa ${result.revision_no ?? ""}). Phiếu vẫn Chờ duyệt.`);
     },
     onError: (error) => {
       // Phiếu vừa bị người khác sửa/duyệt: kéo bản mới về cho mọi màn đang mở.

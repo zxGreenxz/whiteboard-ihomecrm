@@ -50,7 +50,11 @@ function view() {
   render(<QueryClientProvider client={client}><PaymentsSummaryDialog open onOpenChange={() => {}} invoice={invoice} /></QueryClientProvider>);
 }
 beforeEach(() => { vi.clearAllMocks(); h.firstError = false; h.tenderError = false; h.read.mockResolvedValue({ data: [receipt], error: null }); });
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  // Radix returns focus on the next timer while this file still owns the DOM.
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+});
 
 it.each([null, [{ ...receipt, collected_amount: null }], [{ ...receipt, applied_amount: 'invalid' }], [{ ...receipt, credit_amount: '' }]])(
   'biên nhận thiếu hoặc tiền lỗi không thành empty/zero: %s', async data => {

@@ -7,6 +7,8 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const idFields = {
   'rent-support': ['templateId'],
   'demo-actors': [],
+  'browser-finance': ['roomId','voucherId','ownerId'],
+  'contract-finance-org': ['buildingId','cashbookId','ownerId','makerId'],
   'personal-finance': [],
   'draft-delete': ['overrideId'],
   'draft-sign': ['draftId','roomId','customerId','templateId','ownerId','buildingId'],
@@ -18,7 +20,7 @@ const idFields = {
 };
 const syntheticEmails = {
   'rent-support': /^task8-([0-9a-f-]{36})-(?:owner|manager|contracts_only)@example\.invalid$/,
-  'demo-actors': /^ci-fleet-([0-9a-f-]{36})-(?:chunha|ketoan|quanly|quanly2|profit_owner)@example\.invalid$/,
+  'demo-actors': /^ci-fleet-([0-9a-f-]{36})-(?:chunha|ketoan|quanly|quanly2|profit_owner|deposit_maker)@example\.invalid$/,
   'personal-finance': /^personal-browser-(?:writer|viewer)-[a-f0-9]{16}@example\.invalid$/,
   'voucher-read': /^voucher-read-[a-f0-9]{12}@example\.invalid$/,
 };
