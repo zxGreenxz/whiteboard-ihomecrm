@@ -1,12 +1,58 @@
-import { test, expect } from 'vitest';
+import { beforeAll, test, expect } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { claimFixtureSql } from '../test-env/ci-meter-worker.mjs';
 import { METER_DEMO_ORG, METER_TEST_REF } from '../test-env/meter-capture-fixture.mjs';
+import { runFleetBrowserGroups } from '../ci-live-browser-fixtures.mjs';
+
+const meter = '.e2e-fleet/specs/meter-capture-live.spec.ts';
+const contract = '.e2e-fleet/specs/contract-return-note.spec.ts';
+const deposit = '.e2e-fleet/specs/reservation-deposit-settlement.spec.ts';
+
+test.each([
+  {name:'one independent spec',files:[contract],expected:[{files:[contract]}]},
+  {name:'mixed plan',files:[deposit,meter,contract],expected:[
+    {files:[deposit,contract]},'prepare meter',{files:[meter],launcher:'worker'},
+  ]},
+  {name:'only the meter spec',files:[meter],expected:['prepare meter',{files:[meter],launcher:'worker'}]},
+])('executes the exact browser selection for $name',async ({files,expected})=>{
+  const events=[];
+  await runFleetBrowserGroups(Object.freeze(files),
+    async (selected,launcher)=>{
+      await Promise.resolve();
+      events.push(launcher ? {files:selected,launcher} : {files:selected});
+    },
+    async ()=>{ events.push('prepare meter'); return 'worker'; });
+  expect(events).toEqual(expected);
+});
+
+test('a missing meter credential fails after independent specs finish',async ()=>{
+  const events=[];
+  const missingCredential=new Error('Missing TEST meter credential');
+  await expect(runFleetBrowserGroups([meter,contract],
+    async files=>{ events.push(files); },
+    async ()=>{ events.push('prepare meter'); throw missingCredential; })).rejects.toBe(missingCredential);
+  expect(events).toEqual([[contract],'prepare meter']);
+});
+
+test('a failed independent fixture or cleanup stops before meter preparation',async ()=>{
+  const events=[];
+  const cleanupFailure=new Error('Incomplete TEST cleanup');
+  await expect(runFleetBrowserGroups([contract,meter],
+    async files=>{ events.push(files); throw cleanupFailure; },
+    async ()=>{ events.push('prepare meter'); return 'worker'; })).rejects.toBe(cleanupFailure);
+  expect(events).toEqual([[contract]]);
+});
+
+// Starting the PostgreSQL WASM runtime can exceed a test timeout on a shared runner.
+let db;
+beforeAll(async () => {
+  db = await PGlite.create();
+  return () => db.close();
+}, 30_000);
 
 test('TEST worker claims only the owned capture under the current lease, including when the public writer retires other expired jobs', async () => {
-  const db = new PGlite();
   const sha = '3'.repeat(40);
   const [actor,lease,captureId,other,meterId,contractId]=Array.from({length:6},()=>randomUUID());
   const migration=await readFile(new URL('../../supabase/migrations/20261022144130_meter_capture_evidence_v1.sql',import.meta.url),'utf8');
@@ -16,42 +62,38 @@ test('TEST worker claims only the owned capture under the current lease, includi
   expect(end).toBeGreaterThan(start);
   const claim=(expectedActor=actor,commit=sha,token=lease)=>db.exec(
     claimFixtureSql(commit,expectedActor,captureId,token).replace(/^\s*\\pset[^\n]*/gm,''));
-  try {
-    await db.exec(`CREATE SCHEMA test_env; CREATE SCHEMA app_private;
-      CREATE TABLE test_env.danh_dau(ref text);
-      CREATE TABLE test_env.active_run(singleton boolean,token uuid);
-      CREATE TABLE test_env.meter_capture_fixtures(manifest jsonb,state text);
-      CREATE TABLE app_private.meter_captures(id uuid,actor_id uuid,organization_id uuid,meter_id uuid,contract_id uuid,status text,media_received boolean,issues jsonb DEFAULT '[]',version integer DEFAULT 1);
-      CREATE TABLE app_private.meter_capture_jobs(id uuid DEFAULT gen_random_uuid(),capture_id uuid,state text,created_at timestamptz DEFAULT clock_timestamp(),lease_token uuid,lease_until timestamptz,attempts integer DEFAULT 0,worker_id text);
-      CREATE FUNCTION app_private.meter_capture_job_json_v1(uuid) RETURNS jsonb LANGUAGE sql AS $func$
-        SELECT jsonb_build_object('jobId',j.id,'captureId',c.id,'organizationId',c.organization_id,'leaseToken',j.lease_token)
-        FROM app_private.meter_capture_jobs j JOIN app_private.meter_captures c ON j.capture_id=c.id WHERE j.id=$1 $func$;
-      `+migration.slice(start,end));
-    await db.query('INSERT INTO test_env.danh_dau VALUES($1)',[METER_TEST_REF]);
-    await db.query('INSERT INTO test_env.active_run VALUES(true,$1)',[lease]);
-    await db.query("INSERT INTO test_env.meter_capture_fixtures VALUES($1,'ACTIVE')",[
-      JSON.stringify({actorId:actor,organizationId:METER_DEMO_ORG,meterId,contractId,expectedBuildSha:sha,projectRef:METER_TEST_REF})]);
-    await db.query("INSERT INTO app_private.meter_captures(id,actor_id,organization_id,meter_id,contract_id,status,media_received) VALUES($1,$2,$3,$4,$5,'QUEUED',true)",[captureId,actor,METER_DEMO_ORG,meterId,contractId]);
-    await db.query("INSERT INTO app_private.meter_capture_jobs(capture_id,state) VALUES($1,'QUEUED')",[captureId]);
-    const state=async id=>(await db.query('SELECT state FROM app_private.meter_capture_jobs WHERE capture_id=$1',[id])).rows[0]?.state;
-    async function rejectsWithoutClaim(actorId,revision,token) {
-      await expect(claim(actorId,revision,token)).rejects.toThrow('exclusive, owned TEST meter job');
-      await db.exec('ROLLBACK');
-      expect(await state(captureId)).toBe('QUEUED');
-    }
-    await rejectsWithoutClaim(randomUUID(),sha,lease);
-    await rejectsWithoutClaim(actor,'4'.repeat(40),lease);
-    await rejectsWithoutClaim(actor,sha,randomUUID());
-    await db.query("INSERT INTO app_private.meter_capture_jobs(capture_id,state,attempts,lease_until) VALUES($1,'RUNNING',3,now()-interval '1 hour')",[other]);
-    await rejectsWithoutClaim(actor,sha,lease);
-    expect(await state(other)).toBe('RUNNING');
-    await db.query("UPDATE app_private.meter_capture_jobs SET state='DONE' WHERE capture_id=$1",[other]);
-    await claim();
-    expect(await state(captureId)).toBe('RUNNING');
-    expect(await state(other)).toBe('DONE');
-    const receipt=await db.query('SELECT worker_id,attempts FROM app_private.meter_capture_jobs WHERE capture_id=$1',[captureId]);
-    expect(receipt.rows).toEqual([{worker_id:'ci-meter-'+captureId,attempts:1}]);
-  } finally {
-    await db.close();
+  await db.exec(`CREATE SCHEMA test_env; CREATE SCHEMA app_private;
+    CREATE TABLE test_env.danh_dau(ref text);
+    CREATE TABLE test_env.active_run(singleton boolean,token uuid);
+    CREATE TABLE test_env.meter_capture_fixtures(manifest jsonb,state text);
+    CREATE TABLE app_private.meter_captures(id uuid,actor_id uuid,organization_id uuid,meter_id uuid,contract_id uuid,status text,media_received boolean,issues jsonb DEFAULT '[]',version integer DEFAULT 1);
+    CREATE TABLE app_private.meter_capture_jobs(id uuid DEFAULT gen_random_uuid(),capture_id uuid,state text,created_at timestamptz DEFAULT clock_timestamp(),lease_token uuid,lease_until timestamptz,attempts integer DEFAULT 0,worker_id text);
+    CREATE FUNCTION app_private.meter_capture_job_json_v1(uuid) RETURNS jsonb LANGUAGE sql AS $func$
+      SELECT jsonb_build_object('jobId',j.id,'captureId',c.id,'organizationId',c.organization_id,'leaseToken',j.lease_token)
+      FROM app_private.meter_capture_jobs j JOIN app_private.meter_captures c ON j.capture_id=c.id WHERE j.id=$1 $func$;
+    `+migration.slice(start,end));
+  await db.query('INSERT INTO test_env.danh_dau VALUES($1)',[METER_TEST_REF]);
+  await db.query('INSERT INTO test_env.active_run VALUES(true,$1)',[lease]);
+  await db.query("INSERT INTO test_env.meter_capture_fixtures VALUES($1,'ACTIVE')",[
+    JSON.stringify({actorId:actor,organizationId:METER_DEMO_ORG,meterId,contractId,expectedBuildSha:sha,projectRef:METER_TEST_REF})]);
+  await db.query("INSERT INTO app_private.meter_captures(id,actor_id,organization_id,meter_id,contract_id,status,media_received) VALUES($1,$2,$3,$4,$5,'QUEUED',true)",[captureId,actor,METER_DEMO_ORG,meterId,contractId]);
+  await db.query("INSERT INTO app_private.meter_capture_jobs(capture_id,state) VALUES($1,'QUEUED')",[captureId]);
+  const state=async id=>(await db.query('SELECT state FROM app_private.meter_capture_jobs WHERE capture_id=$1',[id])).rows[0]?.state;
+  async function rejectsWithoutClaim(actorId,revision,token) {
+    await expect(claim(actorId,revision,token)).rejects.toThrow('exclusive, owned TEST meter job');
+    await db.exec('ROLLBACK');
+    expect(await state(captureId)).toBe('QUEUED');
   }
+  await rejectsWithoutClaim(randomUUID(),sha,lease);
+  await rejectsWithoutClaim(actor,'4'.repeat(40),lease);
+  await rejectsWithoutClaim(actor,sha,randomUUID());
+  await db.query("INSERT INTO app_private.meter_capture_jobs(capture_id,state,attempts,lease_until) VALUES($1,'RUNNING',3,now()-interval '1 hour')",[other]);
+  await rejectsWithoutClaim(actor,sha,lease);
+  expect(await state(other)).toBe('RUNNING');
+  await db.query("UPDATE app_private.meter_capture_jobs SET state='DONE' WHERE capture_id=$1",[other]);
+  await claim();
+  expect(await state(captureId)).toBe('RUNNING');
+  expect(await state(other)).toBe('DONE');
+  const receipt=await db.query('SELECT worker_id,attempts FROM app_private.meter_capture_jobs WHERE capture_id=$1',[captureId]);
+  expect(receipt.rows).toEqual([{worker_id:'ci-meter-'+captureId,attempts:1}]);
 });

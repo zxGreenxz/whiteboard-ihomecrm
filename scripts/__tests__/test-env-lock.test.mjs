@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { saveIncompleteBrowserFixture } from '../lib/ci-live-browser-recovery.mjs';
 import { newVoucherReadFixture } from '../test-voucher-detail-read-authz.mjs';
+import { withLiveBrowserFixtures } from '../ci-live-browser-fixtures.mjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // PostgreSQL is the external boundary. This double preserves session-level
@@ -202,6 +203,30 @@ describe('TEST durable run ownership', () => {
     },{saveIncompleteFixture})).rejects.toThrow('assertion failed');
     expect(saveIncompleteFixture).not.toHaveBeenCalled();
     expect(db.marker).toBeNull();
+  });
+
+  it('keeps reservation recovery IDs and the durable TEST marker when the browser exits before cleanup', async () => {
+    const directory=await mkdtemp(join(tmpdir(),'reservation-lock-'));
+    const project='hzulujxgonszuleqticb', organizationId='dddd0000-0000-4000-8000-000000000001';
+    const roomId='de9843a7-5944-4352-a81a-38fe916bad53', markerId='e1c31175-5bbc-4628-9b15-bc3cf31121ea';
+    const ownerId='3e11543f-037f-42be-ae1a-de90dfbc746e', target={...context,cred:{testRef:project}};
+    const recovery=join(directory,'recover');
+    try {
+      await expect(withTestLock(target,lease=>withLiveBrowserFixtures({context:target,lease,directory,
+        files:['.e2e-fleet/specs/reservation-contract-recovery.spec.ts'],
+        env:{FLEET_TARGET_ENV:'TEST',FLEET_USER_ID_CHUNHA:ownerId}},async (_files,env)=>{
+        expect(env.FLEET_RESERVATION_OWNER_ID).toBe(ownerId);
+        await writeFile(join(env.FLEET_RESERVATION_JOURNAL,roomId+'.'+markerId),ownerId);
+        throw new Error('interrupted browser');
+      }),{saveIncompleteFixture:entry=>saveIncompleteBrowserFixture(entry,recovery)})).rejects.toThrow('Chưa xác minh dọn TEST');
+      expect(db.marker).not.toBeNull();
+      const [file]=await readdir(recovery);
+      const record=JSON.parse(await readFile(join(recovery,file),'utf8'));
+      expect(record).toEqual({schemaVersion:1,project,organizationId,kind:'reservation-settlement',ownerId,rooms:[{roomId,markerId}]});
+      await expect(saveIncompleteBrowserFixture({...record,rooms:[{roomId:'unsafe',markerId}]},recovery)).rejects.toThrow();
+      await expect(saveIncompleteBrowserFixture({...record,organizationId:roomId},recovery)).rejects.toThrow();
+      expect(await readdir(recovery)).toEqual([file]);
+    } finally {await rm(directory,{recursive:true,force:true});}
   });
 
   it('preallocates voucher ownership before auth returns and keeps existing voucher data out of the recovery file', async () => {

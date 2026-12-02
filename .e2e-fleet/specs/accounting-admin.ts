@@ -321,61 +321,121 @@ RETURNING id::text AS id;`);
   return rows.length ? 'da-dat' : 'khong-phai-fixture';
 }
 
-/**
- * Dọn fixture hoa hồng quản lý (migration 20260927155251): gỡ liên kết ô QL + dấu
- * kỳ lương, huỷ phiếu (đúng đường vòng đời như commission-voucher-per-section),
- * xoá mềm HĐ + hoá đơn, trả trạng thái phòng. CHỈ phiếu org DEMO mang mô tả hạng
- * mục có marker `[E2E]` — phiếu thật không thể lọt vào. Sổ ảo "Hoa hồng QL chờ trả
- * lương" của DEMO được giữ (dùng chung cả công ty, lần sau tái dùng).
- */
-export async function cleanupDemoCommissionManagerFixture(input: {
-  voucherIds: string[];
-  contractId: string | null;
-  room: { id: string; status: string } | null;
-}): Promise<string[]> {
-  const org = `${sqlLiteral(DEMO_ORG_ID)}::uuid`;
-  const ids = input.voucherIds.filter((v) => /^[0-9a-f-]{36}$/i.test(v));
-  const log: string[] = [];
-  if (ids.length) {
-    const list = ids.map((v) => `${sqlLiteral(v)}::uuid`).join(',');
-    const own = await runSql<{ id: string }>(`
-SELECT ie.id::text AS id FROM public.income_expenses ie
-WHERE ie.id IN (${list}) AND ie.organization_id = ${org}
-  AND EXISTS (SELECT 1 FROM public.income_expense_items i WHERE i.income_expense_id = ie.id AND i.description LIKE '[E2E]%');`);
-    const ok = own.map((r) => r.id);
-    if (ok.length !== ids.length) throw new Error(`Từ chối dọn: ${ids.length - ok.length} phiếu không thuộc fixture DEMO [E2E].`);
-    const safe = ok.map((v) => `${sqlLiteral(v)}::uuid`).join(',');
-    const co = await runSql<{ ok: boolean }>(`SELECT to_regclass('app_private.commission_manager_links') IS NOT NULL AS ok;`);
-    if (co[0]?.ok) {
-      await runSql(`DELETE FROM app_private.salary_commission_inclusions WHERE voucher_id IN (${safe}) AND organization_id = ${org};
-DELETE FROM app_private.commission_manager_links WHERE voucher_id IN (${safe}) AND organization_id = ${org};`);
-      log.push('liên kết + dấu kỳ');
-    }
-    for (const v of ok) {
-      await runSql(`DO $cleanup$ BEGIN
-  INSERT INTO app_private.ie_transition_authorization (income_expense_id, xid, purpose)
-  VALUES (${sqlLiteral(v)}::uuid, pg_current_xact_id(), 'FINANCE_V2_LIFECYCLE')
-  ON CONFLICT (income_expense_id) DO UPDATE SET xid = excluded.xid, purpose = excluded.purpose, granted_at = now();
-  UPDATE public.income_expenses
-     SET approval_status = 'CANCELLED', review_state = 'RESOLVED',
-         cancellation_kind = coalesce(cancellation_kind, 'COMPAT_BATCH_CANCEL'), deleted_at = now()
-   WHERE id = ${sqlLiteral(v)}::uuid AND organization_id = ${org} AND deleted_at IS NULL;
-END $cleanup$;`);
-    }
-    log.push(`huỷ ${ok.length} phiếu`);
+export interface SalaryCommissionFixtureIds {
+  actorId: string;
+  roomId: string;
+  customerId: string;
+}
+
+function salaryFixtureSql(ids: SalaryCommissionFixtureIds) {
+  if (process.env.TEST_ENV_ONLY !== '1') throw new Error('Salary commission fixture requires TEST_ENV_ONLY=1');
+  if (process.env.FLEET_USER_ID_CHUNHA && ids.actorId !== process.env.FLEET_USER_ID_CHUNHA) {
+    throw new Error('Salary commission fixture owner differs from the browser actor');
   }
-  if (input.contractId && /^[0-9a-f-]{36}$/i.test(input.contractId)) {
-    const c = `${sqlLiteral(input.contractId)}::uuid`;
-    await runSql(`UPDATE public.invoices SET deleted_at = now() WHERE contract_id = ${c} AND organization_id = ${org};
-UPDATE public.contracts SET deleted_at = now(), status = 'TERMINATED' WHERE id = ${c} AND organization_id = ${org};`);
-    log.push('HĐ');
-  }
-  if (input.room && /^[0-9a-f-]{36}$/i.test(input.room.id)) {
-    await runSql(`UPDATE public.rooms r SET status = ${sqlLiteral(input.room.status)}
-FROM public.buildings b WHERE r.id = ${sqlLiteral(input.room.id)}::uuid AND b.id = r.building_id AND b.organization_id = ${org};`);
-    log.push('phòng');
-  }
-  return log;
+  return {
+    actor: uuidLiteral(ids.actorId), room: uuidLiteral(ids.roomId), customer: uuidLiteral(ids.customerId),
+    org: uuidLiteral(DEMO_ORG_ID), marker: sqlLiteral('e2e-hhql-' + ids.roomId),
+  };
+}
+
+export async function createDemoCommissionManagerFixture(ids: SalaryCommissionFixtureIds) {
+  const { actor, room, customer, org, marker } = salaryFixtureSql(ids);
+  const [scope] = await queryTestFixture<{ account_id: string; today: string; month_end: string }>(`BEGIN;
+    DO $setup$ DECLARE building uuid; BEGIN
+      SELECT b.id INTO STRICT building FROM public.buildings b
+        JOIN public.organization_memberships m ON m.organization_id=b.organization_id AND m.user_id=${actor}
+        JOIN auth.users u ON u.id=m.user_id AND u.email=${sqlLiteral(DEMO_OWNER_EMAIL)} AND u.deleted_at IS NULL
+        JOIN public.organizations o ON o.id=m.organization_id AND o.is_demo
+        WHERE m.status='ACTIVE' AND m.revoked_at IS NULL AND m.member_type='OWNER'
+          AND b.organization_id=${org} AND b.deleted_at IS NULL AND NOT b.is_virtual
+          AND (SELECT allowed FROM app_private.authorize_tenant_action_v3(${actor},${org},'contracts.create',b.id,NULL))
+        ORDER BY b.id LIMIT 1;
+      INSERT INTO public.rooms(id,organization_id,building_id,name,description,rent_price,deposit_amount,status)
+        VALUES(${room},${org},building,${marker},${marker},5000000,0,'AVAILABLE');
+      INSERT INTO public.customers(id,organization_id,user_id,full_name,phone,notes)
+        VALUES(${customer},${org},${actor},${marker},
+          '09'||lpad((('x'||substr(${customer}::text,1,8))::bit(32)::bigint%100000000)::text,8,'0'),${marker});
+    END $setup$;
+    SELECT a.id AS account_id,public.org_today_v1(${org})::text AS today,
+      (date_trunc('month',public.org_today_v1(${org}))+interval '1 month - 1 day')::date::text AS month_end
+      FROM public.accounts a JOIN public.cashbook_possession_bindings p ON p.cashbook_id=a.id AND p.organization_id=a.organization_id
+      JOIN public.organization_memberships m ON m.id=p.membership_id AND m.organization_id=a.organization_id
+      WHERE a.organization_id=${org} AND a.deleted_at IS NULL AND NOT a.is_virtual
+        AND m.user_id=${actor} AND m.status='ACTIVE' AND m.revoked_at IS NULL
+        AND p.possession_kind='CUSTODIAN' AND p.valid_from<=now() AND (p.valid_to IS NULL OR p.valid_to>now())
+      ORDER BY a.id LIMIT 1;
+    COMMIT;`);
+  if (!scope) throw new Error('Missing real TEST DEMO cashbook in the owner’s scope');
+  return scope;
+}
+
+/** Cancel the fixture voucher and finalize its contract through the business writers, retaining signed history. */
+export async function cleanupDemoCommissionManagerFixture(ids: SalaryCommissionFixtureIds, staffId: string) {
+  const { actor, room, customer, org, marker } = salaryFixtureSql(ids);
+  const staff = uuidLiteral(staffId);
+  await queryTestFixture(`BEGIN;
+    SET LOCAL lock_timeout='10s';
+    SELECT set_config('request.jwt.claim.sub', ${actor}::text, true);
+    DO $cleanup$
+    DECLARE r public.rooms%ROWTYPE; c public.contracts%ROWTYPE; v public.income_expenses%ROWTYPE; receipt jsonb; debt numeric;
+    BEGIN
+      SELECT * INTO r FROM public.rooms WHERE id=${room} FOR UPDATE;
+      IF NOT FOUND THEN
+        IF EXISTS(SELECT FROM public.customers WHERE id=${customer}) THEN RAISE EXCEPTION 'Salary fixture customer has no owned room'; END IF;
+        RETURN;
+      END IF;
+      IF r.organization_id IS DISTINCT FROM ${org} OR r.description IS DISTINCT FROM ${marker}
+        OR NOT EXISTS(SELECT FROM public.customers WHERE id=${customer} AND user_id=${actor} AND organization_id=${org} AND notes=${marker})
+        THEN RAISE EXCEPTION 'Salary room or customer does not match its TEST fixture'; END IF;
+      IF (SELECT count(*) FROM public.contracts WHERE room_id=r.id)>1 THEN RAISE EXCEPTION 'Unexpected additional salary fixture contract'; END IF;
+      SELECT * INTO c FROM public.contracts WHERE room_id=r.id FOR UPDATE;
+      IF c.id IS NOT NULL AND (c.organization_id IS DISTINCT FROM ${org} OR c.notes IS DISTINCT FROM ${marker}
+        OR NOT EXISTS(SELECT FROM app_private.canonical_write_operations op WHERE op.subject_id=c.id AND op.actor_id=${actor}
+          AND op.organization_id=${org} AND op.operation='contract.create.v2' AND op.idempotency_key=${marker} AND op.completed_at IS NOT NULL)
+        OR (SELECT count(*) FROM public.contract_customers WHERE contract_id=c.id)<>1
+        OR NOT EXISTS(SELECT FROM public.contract_customers WHERE contract_id=c.id AND customer_id=${customer}))
+        THEN RAISE EXCEPTION 'Salary fixture contract ownership mismatch'; END IF;
+      IF EXISTS(SELECT FROM public.contract_customers WHERE customer_id=${customer} AND contract_id IS DISTINCT FROM c.id)
+        OR EXISTS(SELECT FROM public.invoices WHERE (room_id=r.id OR contract_id=c.id)
+          AND (contract_id IS DISTINCT FROM c.id OR organization_id IS DISTINCT FROM ${org} OR room_id IS DISTINCT FROM r.id OR coalesce(paid_amount,0)<>0))
+        OR EXISTS(SELECT FROM public.room_reservations WHERE room_id=r.id AND status='HOLD')
+        OR EXISTS(SELECT FROM public.room_next_claims WHERE room_id=r.id AND status='LIVE')
+        THEN RAISE EXCEPTION 'Unrelated salary fixture customer, invoice or room claim'; END IF;
+      FOR v IN SELECT * FROM public.income_expenses WHERE room_id=r.id OR contract_id=c.id FOR UPDATE LOOP
+        IF c.id IS NULL OR v.organization_id IS DISTINCT FROM ${org} OR v.contract_id IS DISTINCT FROM c.id OR v.user_id IS DISTINCT FROM ${actor}
+          OR v.type IS DISTINCT FROM 'EXPENSE' OR v.commission_kind IS DISTINCT FROM 'sale' OR v.invoice_id IS NOT NULL
+          OR v.approval_status NOT IN ('UNAPPROVED','CANCELLED')
+          OR NOT EXISTS(SELECT FROM public.income_expense_items WHERE income_expense_id=v.id AND organization_id=${org} AND description=${marker})
+          OR EXISTS(SELECT FROM public.income_expense_postings WHERE voucher_id=v.id)
+          OR EXISTS(SELECT FROM app_private.salary_commission_inclusions WHERE voucher_id=v.id)
+          OR EXISTS(SELECT FROM app_private.commission_manager_links WHERE voucher_id=v.id AND
+            (organization_id IS DISTINCT FROM ${org} OR manager_id IS DISTINCT FROM ${staff} OR created_by IS DISTINCT FROM ${actor} OR updated_by IS DISTINCT FROM ${actor}))
+          THEN RAISE EXCEPTION 'Unrelated salary commission; refusing fixture teardown'; END IF;
+        IF v.approval_status='UNAPPROVED' THEN PERFORM public.ie_compat_cancel_v2(ARRAY[v.id],${marker}); END IF;
+      END LOOP;
+      IF c.status IN ('ACTIVE','EXTENDED') THEN
+        SELECT coalesce(sum(greatest(0,total_amount-coalesce(paid_amount,0))),0) INTO debt FROM public.invoices
+          WHERE organization_id=${org} AND contract_id=c.id AND deleted_at IS NULL AND status IN ('APPROVED','PARTIAL_PAID','OVERDUE');
+        receipt := public.confirm_contract_return_v2(${org},c.id,c.updated_at,${marker},greatest(public.org_today_v1(${org}),c.start_date),
+          'EARLY_RETURN','IMMEDIATE',jsonb_build_object('deposit_refund',0,'outstanding_debt',debt,'penalty_fee',0,'excess_rent',0,
+            'shortfall_mode','DEBT','refund_items','[]'::jsonb,'extra_charges','[]'::jsonb,'notes',${marker}),
+          jsonb_build_object('state','MISSING','reason','Phòng TEST không có đồng hồ','readings','[]'::jsonb),${marker},
+          jsonb_build_object('early_reason','LANDLORD_AGREEMENT'));
+        IF receipt->>'state' IS DISTINCT FROM 'FINALIZED' THEN RAISE EXCEPTION 'Salary fixture exit did not finalize'; END IF;
+      END IF;
+      IF c.id IS NOT NULL AND NOT EXISTS(SELECT FROM public.contracts final JOIN public.contract_exit_cases e ON e.contract_id=final.id
+        WHERE final.id=c.id AND final.status='TERMINATED' AND final.organization_id=${org} AND e.organization_id=${org}
+          AND e.room_at_handover_id=r.id AND e.physical_actor=${actor} AND e.physical_idempotency_key=${marker} AND e.state='FINALIZED')
+        THEN RAISE EXCEPTION 'Salary fixture has no finalized, owned contract return'; END IF;
+      IF EXISTS(SELECT FROM public.income_expenses WHERE (contract_id=c.id OR room_id=r.id) AND commission_kind='sale' AND approval_status IS DISTINCT FROM 'CANCELLED')
+        THEN RAISE EXCEPTION 'Salary fixture commission is still active'; END IF;
+      UPDATE public.rooms SET deleted_at=coalesce(deleted_at,now()) WHERE id=r.id AND organization_id=${org} AND description=${marker};
+      UPDATE public.customers SET deleted_at=coalesce(deleted_at,now()) WHERE id=${customer} AND organization_id=${org} AND notes=${marker};
+      IF EXISTS(SELECT FROM public.rooms WHERE id=r.id AND deleted_at IS NULL)
+        OR EXISTS(SELECT FROM public.customers WHERE id=${customer} AND deleted_at IS NULL)
+        THEN RAISE EXCEPTION 'Salary fixture room or customer remains visible'; END IF;
+    END $cleanup$;
+    COMMIT;`);
 }
 
 /**
@@ -819,11 +879,44 @@ WHERE collection.id = ${uuidLiteral(collectionId)}
   };
 }
 
+const fixtureDeleteGuards = {
+  'app_private.income_expense_flow_ownership': ['a00_flow_ownership_immutable', 'income_expense_id IN (SELECT id FROM _e2e_vouchers)'],
+  'public.income_expense_posting_lines': ['a00_income_expense_posting_lines_immutable', 'posting_id IN (SELECT id FROM _e2e_postings)'],
+  'public.income_expense_postings': ['a00_income_expense_postings_immutable', 'id IN (SELECT id FROM _e2e_postings)'],
+  'public.finance_invoice_component_allocations': ['finance_invoice_component_allocations_immutable_guard',
+    'collection_id IN (SELECT id FROM _e2e_collections) OR invoice_id IN (SELECT id FROM _e2e_invoices)'],
+  'public.finance_invoice_components': ['finance_invoice_components_immutable_guard', 'invoice_id IN (SELECT id FROM _e2e_invoices)'],
+  'public.finance_invoice_component_manifests': ['finance_invoice_component_manifests_immutable_guard', 'invoice_id IN (SELECT id FROM _e2e_invoices)'],
+} as const;
+
+/** Suspend just the immutable guard for this fixture's rows and restore its original firing mode. */
+export function deleteAccountingFixtureRows(table: keyof typeof fixtureDeleteGuards): string {
+  const [trigger, predicate] = fixtureDeleteGuards[table];
+  return `DO $fixture_delete$
+  DECLARE original_mode "char";
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM ${table} WHERE ${predicate}) THEN RETURN; END IF;
+    LOCK TABLE ${table} IN SHARE ROW EXCLUSIVE MODE;
+    SELECT tgenabled INTO STRICT original_mode FROM pg_catalog.pg_trigger
+      WHERE tgrelid = '${table}'::regclass AND tgname = '${trigger}' AND NOT tgisinternal;
+    IF current_setting('session_replication_role') <> 'origin' OR original_mode NOT IN ('O','A','R','D') THEN
+      RAISE EXCEPTION 'Unexpected accounting trigger execution mode for %.%', '${table}', '${trigger}';
+    END IF;
+    IF original_mode IN ('O','A') THEN ALTER TABLE ${table} DISABLE TRIGGER ${trigger}; END IF;
+    DELETE FROM ${table} WHERE ${predicate};
+    IF original_mode = 'A' THEN ALTER TABLE ${table} ENABLE ALWAYS TRIGGER ${trigger};
+    ELSIF original_mode = 'O' THEN ALTER TABLE ${table} ENABLE TRIGGER ${trigger}; END IF;
+    IF (SELECT tgenabled FROM pg_catalog.pg_trigger WHERE tgrelid = '${table}'::regclass AND tgname = '${trigger}')
+      IS DISTINCT FROM original_mode THEN RAISE EXCEPTION 'Accounting fixture trigger mode changed'; END IF;
+  END $fixture_delete$;`;
+}
+
 export async function cleanupAccountingFixture(
   marker: string,
   contractId: string | null,
+  scope: { actorId: string; roomId: string },
 ): Promise<void> {
-  if (!marker.startsWith('[E2E-ACCOUNTING:')) {
+  if (!/^\[E2E-ACCOUNTING:[a-zA-Z0-9-]+\]$/.test(marker)) {
     throw new Error('Từ chối cleanup accounting khi marker không thuộc fixture E2E.');
   }
   const contractIdLiteral = contractId ? uuidLiteral(contractId) : 'NULL::uuid';
@@ -831,6 +924,14 @@ export async function cleanupAccountingFixture(
   await runSql(`
 BEGIN;
 SET LOCAL statement_timeout = '2min';
+SET LOCAL lock_timeout = '10s';
+SELECT id FROM public.rooms
+WHERE id = ${uuidLiteral(scope.roomId)} AND organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
+FOR UPDATE;
+SELECT id FROM public.contracts
+WHERE room_id = ${uuidLiteral(scope.roomId)} AND organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
+  AND notes LIKE ${sqlLiteral(marker)} || '%'
+FOR UPDATE;
 
 CREATE TEMP TABLE _e2e_cleanup_input ON COMMIT DROP AS
 SELECT ${contractIdLiteral} AS contract_id;
@@ -854,6 +955,12 @@ ALTER TABLE _e2e_contracts ADD PRIMARY KEY (id);
 
 DO $guard$
 BEGIN
+  IF EXISTS (SELECT 1 FROM _e2e_contracts c WHERE c.room_id IS DISTINCT FROM ${uuidLiteral(scope.roomId)}
+    OR NOT EXISTS (SELECT 1 FROM app_private.canonical_write_operations op
+      WHERE op.organization_id=${sqlLiteral(DEMO_ORG_ID)}::uuid AND op.operation='contract.create.v2'
+        AND op.subject_id=c.id AND op.actor_id=${uuidLiteral(scope.actorId)} AND op.completed_at IS NOT NULL)) THEN
+    RAISE EXCEPTION 'Accounting fixture room or canonical actor does not match';
+  END IF;
   IF (SELECT contract_id FROM _e2e_cleanup_input) IS NULL THEN
     IF (SELECT count(*) FROM _e2e_contracts) > 1 THEN
       RAISE EXCEPTION 'Accounting E2E cleanup marker matched multiple DEMO contracts';
@@ -972,6 +1079,29 @@ ALTER TABLE _e2e_credit_lots ADD PRIMARY KEY (id);
 DO $credit_boundary$
 BEGIN
   IF EXISTS (
+    SELECT 1 FROM public.invoices invoice JOIN _e2e_invoices fixture USING (id)
+    WHERE invoice.organization_id IS DISTINCT FROM ${sqlLiteral(DEMO_ORG_ID)}::uuid
+      OR invoice.room_id IS DISTINCT FROM ${uuidLiteral(scope.roomId)}
+  ) OR EXISTS (
+    SELECT 1 FROM public.invoice_payment_collections collection JOIN _e2e_collections fixture USING (id)
+    WHERE collection.organization_id IS DISTINCT FROM ${sqlLiteral(DEMO_ORG_ID)}::uuid
+      OR collection.actor_id IS DISTINCT FROM ${uuidLiteral(scope.actorId)}
+      OR (collection.reversed_by IS NOT NULL AND collection.reversed_by <> ${uuidLiteral(scope.actorId)})
+  ) OR EXISTS (
+    SELECT 1 FROM public.income_expenses voucher JOIN _e2e_vouchers fixture USING (id)
+    WHERE voucher.organization_id IS DISTINCT FROM ${sqlLiteral(DEMO_ORG_ID)}::uuid
+      OR voucher.room_id IS DISTINCT FROM ${uuidLiteral(scope.roomId)}
+      OR NOT EXISTS (SELECT 1 FROM _e2e_contracts contract WHERE contract.id = voucher.contract_id)
+      OR coalesce(voucher.approved_by, voucher.user_id) IS DISTINCT FROM ${uuidLiteral(scope.actorId)}
+  ) OR EXISTS (
+    SELECT 1 FROM public.income_expense_postings posting JOIN _e2e_postings fixture USING (id)
+    WHERE posting.organization_id IS DISTINCT FROM ${sqlLiteral(DEMO_ORG_ID)}::uuid
+      OR posting.posted_by_user_id IS DISTINCT FROM ${uuidLiteral(scope.actorId)}
+  ) THEN
+    RAISE EXCEPTION 'Accounting E2E financial row outside fixture ownership';
+  END IF;
+
+  IF EXISTS (
     SELECT 1 FROM public.customer_credit_applications application
     WHERE (
       application.invoice_id IN (SELECT id FROM _e2e_invoices)
@@ -1036,10 +1166,7 @@ SELECT app_private.begin_accounting_chain_write_v1();
 -- Ownership là audit append-only; cleanup admin của fixture DEMO phải tạm tắt
 -- trigger trên riêng bảng này trong cùng transaction rồi bật lại ngay. ALTER là
 -- transactional nên bất kỳ lỗi nào phía sau cũng khôi phục trigger tự động.
-ALTER TABLE app_private.income_expense_flow_ownership DISABLE TRIGGER USER;
-DELETE FROM app_private.income_expense_flow_ownership ownership
-WHERE ownership.income_expense_id IN (SELECT id FROM _e2e_vouchers);
-ALTER TABLE app_private.income_expense_flow_ownership ENABLE TRIGGER USER;
+${deleteAccountingFixtureRows('app_private.income_expense_flow_ownership')}
 
 UPDATE public.payments
 SET collection_id = NULL, tender_id = NULL, reversed_by_collection_id = NULL
@@ -1079,29 +1206,13 @@ WHERE source.evidence_id IN (SELECT id FROM _e2e_evidence)
    OR source.collection_id IN (SELECT id FROM _e2e_collections)
    OR source.tender_id IN (SELECT id FROM _e2e_tenders)
    OR source.payment_id IN (SELECT id FROM _e2e_payments);
-ALTER TABLE public.income_expense_posting_lines DISABLE TRIGGER USER;
-DELETE FROM public.income_expense_posting_lines line
-WHERE line.posting_id IN (SELECT id FROM _e2e_postings);
-ALTER TABLE public.income_expense_posting_lines ENABLE TRIGGER USER;
-ALTER TABLE public.income_expense_postings DISABLE TRIGGER USER;
-DELETE FROM public.income_expense_postings posting
-WHERE posting.id IN (SELECT id FROM _e2e_postings);
-ALTER TABLE public.income_expense_postings ENABLE TRIGGER USER;
+${deleteAccountingFixtureRows('public.income_expense_posting_lines')}
+${deleteAccountingFixtureRows('public.income_expense_postings')}
 DELETE FROM public.finance_evidence_objects evidence
 WHERE evidence.id IN (SELECT id FROM _e2e_evidence);
-ALTER TABLE public.finance_invoice_component_allocations DISABLE TRIGGER USER;
-DELETE FROM public.finance_invoice_component_allocations allocation
-WHERE allocation.collection_id IN (SELECT id FROM _e2e_collections)
-   OR allocation.invoice_id IN (SELECT id FROM _e2e_invoices);
-ALTER TABLE public.finance_invoice_component_allocations ENABLE TRIGGER USER;
-ALTER TABLE public.finance_invoice_components DISABLE TRIGGER USER;
-DELETE FROM public.finance_invoice_components component
-WHERE component.invoice_id IN (SELECT id FROM _e2e_invoices);
-ALTER TABLE public.finance_invoice_components ENABLE TRIGGER USER;
-ALTER TABLE public.finance_invoice_component_manifests DISABLE TRIGGER USER;
-DELETE FROM public.finance_invoice_component_manifests manifest
-WHERE manifest.invoice_id IN (SELECT id FROM _e2e_invoices);
-ALTER TABLE public.finance_invoice_component_manifests ENABLE TRIGGER USER;
+${deleteAccountingFixtureRows('public.finance_invoice_component_allocations')}
+${deleteAccountingFixtureRows('public.finance_invoice_components')}
+${deleteAccountingFixtureRows('public.finance_invoice_component_manifests')}
 DELETE FROM public.customer_credit_lots lot
 WHERE lot.id IN (SELECT id FROM _e2e_credit_lots);
 DELETE FROM public.excess_amounts excess
@@ -1143,15 +1254,19 @@ WHERE contract.id IN (SELECT id FROM _e2e_contracts);
 UPDATE public.rooms room
 SET status = 'AVAILABLE'
 WHERE room.id IN (SELECT room_id FROM _e2e_contracts)
-  AND NOT EXISTS (
-    SELECT 1 FROM public.contracts contract
-    WHERE contract.room_id = room.id
-      AND contract.deleted_at IS NULL
-      AND contract.status = 'ACTIVE'
-  );
+  AND room.status IN ('AVAILABLE','OCCUPIED')
+  AND (app_private.reservation_room_availability_blockers_v1(room.id,NULL) - 'ROOM_UNAVAILABLE') = '[]'::jsonb;
 
 DO $verify$
 BEGIN
+  IF EXISTS (SELECT 1 FROM public.rooms r JOIN _e2e_contracts c ON c.room_id=r.id WHERE r.status IS DISTINCT FROM 'AVAILABLE')
+    THEN RAISE EXCEPTION 'Accounting fixture room has an independent claim or changed status'; END IF;
+  IF EXISTS (SELECT 1 FROM public.invoices WHERE id IN (SELECT id FROM _e2e_invoices))
+    OR EXISTS (SELECT 1 FROM public.income_expenses WHERE id IN (SELECT id FROM _e2e_vouchers))
+    OR EXISTS (SELECT 1 FROM public.income_expense_postings WHERE id IN (SELECT id FROM _e2e_postings))
+    OR EXISTS (SELECT 1 FROM public.invoice_payment_collections WHERE id IN (SELECT id FROM _e2e_collections))
+    OR EXISTS (SELECT 1 FROM public.customer_credit_lots WHERE id IN (SELECT id FROM _e2e_credit_lots))
+    THEN RAISE EXCEPTION 'Accounting fixture cleanup left financial records'; END IF;
   IF EXISTS (
     SELECT 1 FROM public.contracts contract
     WHERE contract.id = (SELECT contract_id FROM _e2e_cleanup_input)

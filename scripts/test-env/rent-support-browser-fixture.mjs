@@ -14,6 +14,7 @@ const mime='application/vnd.openxmlformats-officedocument.wordprocessingml.docum
 const contractPermissions=['contracts.view','contracts.edit','buildings.view','rooms.view'];
 const financialPermissions=[...contractPermissions,'contracts.create','contracts.print','customers.view','income_expenses.view','income_expenses.create','income_expenses.edit','income_expenses.approve','income_expenses.post','invoices.view','invoices.create','invoices.edit'];
 const orgPermissions=['salary.view','templates.view'];
+const ownerBuildingPermissions=['thu_tien.collect','thu_tien.view','excess_amounts.view','meter_readings.view','income_expenses.cancel'];
 const id=()=>randomUUID();
 const sqlJson=value=>lit(JSON.stringify(value))+'::jsonb';
 
@@ -37,10 +38,11 @@ function seedOrganization(test,f,actors) {
   const permissions=roles.map(role=>{
     const member=lit(actors[role].membership);
     const grants=(role==='contracts_only'?contractPermissions:financialPermissions).map(permission=>[permission,'SCOPED']);
+    if(role==='owner') grants.push(...ownerBuildingPermissions.map(permission=>[permission,'SCOPED']),['salary.manage_salary','ORGANIZATION'],['categories.view','ORGANIZATION']);
     if(role!=='contracts_only') grants.push(...orgPermissions.map(permission=>[permission,'ORGANIZATION']));
     return `INSERT INTO public.organization_memberships(id,organization_id,user_id,member_type,status,valid_from)
       VALUES(${member},${org},${lit(actors[role].id)},'STAFF','ACTIVE',now()-interval '1 day');\n`+grants.map(([permission,mode])=>{
-      const grant=lit(id()); const targetScopes=mode==='ORGANIZATION'?[orgScope]:[scope,virtualScope];
+      const grant=lit(id()); const targetScopes=mode==='ORGANIZATION'?[orgScope]:ownerBuildingPermissions.includes(permission)?[scope]:[scope,virtualScope];
       return `INSERT INTO public.member_permission_overrides(id,organization_id,membership_id,permission_key,effect,reason,scope_mode)
         VALUES(${grant},${org},${member},${lit(permission)},'ALLOW',${marker},${lit(mode)});
         INSERT INTO public.member_override_scopes(organization_id,override_id,scope_id) VALUES ${targetScopes.map(s=>'('+org+','+grant+','+s+')').join(',')};`;
@@ -55,7 +57,7 @@ function seedOrganization(test,f,actors) {
     INSERT INTO public.authorization_scopes(id,organization_id,scope_type,building_id) VALUES
       (${scope},${org},'BUILDING',${building}),(${virtualScope},${org},'BUILDING',${virtual}),(${orgScope},${org},'ORGANIZATION',NULL);
     INSERT INTO public.accounts(id,user_id,organization_id,name,code,initial_amount,initial_date) VALUES(${account},${user},${org},${marker},${account},0,'2026-09-01');
-    INSERT INTO public.manager_salary_config(user_id,staff_id,organization_id,is_active) VALUES(${user},${user},${org},true);
+    INSERT INTO public.manager_salary_config(user_id,staff_id,organization_id,is_active,effective_from) VALUES(${user},${user},${org},true,'2026-09-01');
     INSERT INTO public.organization_invoice_settings(organization_id,auto_approve_invoice,updated_by) VALUES(${org},false,${user});
     ${permissions}
     INSERT INTO public.cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind,granted_by,reason)
@@ -73,7 +75,7 @@ function seedOrganization(test,f,actors) {
 
 function newRoom(test,f,user,key,contract=false) {
   const room=id(), customer=id(), contractId=id();
-  const number=id().replaceAll('-','').slice(0,10), name=f.marker+' '+key, identity=String(BigInt('0x'+number)).padStart(12,'0');
+  const number=id().replaceAll('-','').slice(0,10), name=f.marker+' '+key, identity=String(BigInt('0x'+number)).padStart(12,'0').slice(-12);
   const phone='09'+String(BigInt('0x'+number)).padStart(8,'0').slice(-8);
   const org=lit(f.organization_id);
   psql(test,`BEGIN; SET LOCAL session_replication_role=replica;
@@ -81,8 +83,8 @@ function newRoom(test,f,user,key,contract=false) {
       VALUES(${lit(room)},${org},${lit(f.building_id)},${lit(name)},${lit(f.marker)},5000000,0,${lit(contract?'OCCUPIED':'AVAILABLE')});
     INSERT INTO public.customers(id,organization_id,user_id,full_name,phone,id_number,notes)
       VALUES(${lit(customer)},${org},${lit(user)},${lit(name)},${lit(phone)},${lit(identity)},${lit(f.marker)});
-    ${contract?`INSERT INTO public.contracts(id,organization_id,user_id,room_id,status,signed_date,start_date,end_date,rent_price,total_deposit,public_code,contract_number,notes,payment_cycle,start_billing_date,end_billing_date)
-      VALUES(${lit(contractId)},${org},${lit(user)},${lit(room)},'ACTIVE','2026-09-01','2026-09-01','2027-09-01',5000000,0,${lit('task8-'+contractId)},${lit('RS-'+number)},${lit(f.marker)},'MONTHLY','2026-09-01','2026-09-30');
+    ${contract?`INSERT INTO public.contracts(id,organization_id,user_id,room_id,status,signed_date,start_date,end_date,rent_price,total_deposit,public_code,contract_number,notes,payment_cycle,start_billing_date,end_billing_date,discounts)
+      VALUES(${lit(contractId)},${org},${lit(user)},${lit(room)},'ACTIVE','2026-09-01','2026-09-01','2027-09-01',5000000,0,${lit('task8-'+contractId)},${lit('RS-'+number)},${lit(f.marker)},'MONTHLY','2026-09-01','2026-09-30','{"version":2,"kind":"RENT_SUPPORT_SCHEDULE"}'::jsonb);
       INSERT INTO public.contract_customers(id,organization_id,contract_id,customer_id,is_representative)
         VALUES(${lit(id())},${org},${lit(contractId)},${lit(customer)},true);`:''}
     COMMIT;`);
@@ -182,7 +184,7 @@ export async function withRentSupportBrowserFixture({context,lease,directory,env
       const saved=await rpc('save_contract_draft',{p_organization_id:org,p_building_id:f.building_id,p_room_id:room,p_payload:payload,
         p_template_id:template,p_draft_id:draft,p_expected_revision:null,p_request_id:id()});
       assert.equal(saved.id,draft); assert.equal(saved.revision,1);
-      f[key]={id:draft,customer_name:name,...(key==='draft'?{template_name:templateName}:{})};
+      f[key]={id:draft,room_id:room,customer_name:name,...(key==='draft'?{template_name:templateName}:{})};
     }
     for (const key of kinds) {
       const {subject}=newRoom(test,f,owner,key,true);

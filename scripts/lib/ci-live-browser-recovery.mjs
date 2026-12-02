@@ -16,6 +16,7 @@ const idFields = {
   'profit-ledger': ['workflowId','buildingId','virtualBuildingId','monthId','allocationId','shareholderId','otherShareholderId','advanceAccountId','payoutAccountId'],
   'meter-capture': ['fixtureId'],
   'voucher-read': ['membershipId','bindingId','feeScopeId'],
+  'reservation-settlement': ['ownerId'],
 };
 const syntheticEmails = {
   'rent-support': /^task8-([0-9a-f-]{36})-(?:owner|manager|contracts_only)@example\.invalid$/,
@@ -34,6 +35,12 @@ export async function saveIncompleteBrowserFixture(record, directory) {
   if (record.project !== project || typeof record.kind!=='string' || !Object.hasOwn(idFields,record.kind)) throw new Error('Unknown TEST fixture');
   const clean = {schemaVersion:1, project, kind:record.kind, organizationId:requireUuid(record.organizationId)};
   for (const key of idFields[record.kind]) clean[key] = requireUuid(record[key]);
+  if (record.kind==='reservation-settlement') {
+    if (clean.organizationId!=='dddd0000-0000-4000-8000-000000000001' || !Array.isArray(record.rooms)) {
+      throw new Error('Invalid reservation recovery scope');
+    }
+    clean.rooms = record.rooms.map(room=>({roomId:requireUuid(room.roomId),markerId:requireUuid(room.markerId)}));
+  }
   if (record.kind==='voucher-read') {
     for (const [key,length] of Object.entries({voucherIds:10,accountIds:2,feeBuildingIds:2,feeOverrideIds:2})) {
       const ids=record[key];

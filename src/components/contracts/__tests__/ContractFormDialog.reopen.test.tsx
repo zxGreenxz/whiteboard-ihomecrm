@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { emptyContractDraftPayload, type ContractDraft } from '@/lib/contractDrafts';
 import type { ContractFormState } from '../contract-form/useContractFormState';
 import { ContractFormDialog } from '../ContractFormDialog';
 
-const fixtures = vi.hoisted(() => ({ rows: [], save: vi.fn(), submit: vi.fn() }));
+const fixtures = vi.hoisted(() => ({ rows: [], save: vi.fn(), submit: vi.fn(), contractsOnly: false }));
 vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({ useContractExitEarlyTerms: () => ({ data: [], isError: false, error: null, refetch: () => undefined }) }));
 vi.mock('@/hooks/useContracts', () => ({ useCreateContract: () => ({ isPending: false }),
   useUpdateContract: () => ({ isPending: false }), useSyncContractCustomers: () => ({ isPending: false }),
@@ -16,7 +16,9 @@ vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ da
 vi.mock('@/hooks/useDeposits', () => ({ useContractRoomDeposits: () => ({ data: {hold:null,vouchers:fixtures.rows} }) }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: fixtures.rows }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'actor' } }) }));
-vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: { __superadmin: true } }) }));
+vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: fixtures.contractsOnly
+  ? { contracts: { view: true, edit: true } } : { __superadmin: true } }) }));
+vi.mock('@/hooks/useContractRentSupport', () => ({ useContractRentSupport: () => ({ data: undefined, isError: false }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: '11111111-1111-4111-8111-111111111111' }) }));
 vi.mock('@/hooks/useDocumentTemplates', () => ({ useDocumentTemplatesByType: () => ({ data: fixtures.rows }) }));
 vi.mock('@/hooks/useContractDrafts', () => ({ useSaveContractDraft: () => ({ mutateAsync: fixtures.save, isPending: false }) }));
@@ -28,10 +30,8 @@ vi.mock('../contract-form/GeneralSection', () => ({ GeneralSection: (state: Cont
   <button type="button" onClick={() => state.setCommissionContractId('signed-contract')}>Mở phiếu sau ký</button>
 </> }));
 vi.mock('../contract-form/CustomersSection', () => ({ CustomersSection: () => null }));
-vi.mock('../contract-form/RentDepositSection', () => ({ RentDepositSection: () => null }));
 vi.mock('../contract-form/ServicesSection', () => ({ ServicesSection: () => null }));
 vi.mock('../contract-form/FirstInvoicePreview', () => ({ FirstInvoicePreview: () => null }));
-vi.mock('../contract-form/ContractFormFooter', () => ({ ContractFormFooter: ({ onSaveDraft }: { onSaveDraft?: () => void }) => <button type="button" onClick={onSaveDraft}>Lưu nháp</button> }));
 vi.mock('../CustomerSelectionDialog', () => ({ CustomerSelectionDialog: () => null }));
 vi.mock('../ServiceSelectionDialog', () => ({ ServiceSelectionDialog: () => null }));
 vi.mock('../CommissionVoucherModal', () => ({ CommissionVoucherModal: ({ open, contractId }: { open: boolean; contractId: string | null }) => open ? <p>Phiếu sau ký {contractId}</p> : null }));
@@ -53,7 +53,36 @@ const onOpenChange = vi.fn();
 const notesInput = () => screen.getByRole('textbox', { name: 'Nội dung đang soạn' }) as HTMLInputElement;
 const shownSupport = () => JSON.parse(screen.getByTestId('support').textContent ?? 'null');
 afterEach(cleanup);
-beforeEach(() => { fixtures.save.mockReset(); fixtures.submit.mockReset(); });
+beforeEach(() => { fixtures.save.mockReset(); fixtures.submit.mockReset(); fixtures.contractsOnly = false; });
+
+it('opens and closes all 12 customer benefit months without unlocking a redacted draft', async () => {
+  fixtures.contractsOnly = true;
+  const saved = draft(2, 'Lịch khách hưởng');
+  saved.payload.form.end_date = '2027-08-31';
+  saved.payload.rent_support = { version: 2, start_billing_month: schedule.start_billing_month, segments: schedule.segments };
+  render(<ContractFormDialog open draft={saved} onOpenChange={onOpenChange} />);
+  await waitFor(() => expect(notesInput().matches(':disabled')).toBe(true));
+  const section = screen.getByRole('region', { name: 'Lịch hỗ trợ tiền thuê' });
+  const header = within(section).getByRole('button', { name: /Lịch hỗ trợ tiền thuê/ });
+  expect(header.matches(':disabled')).toBe(false);
+  expect(fireEvent.keyDown(header, { key: 'Enter' })).toBe(true);
+  fireEvent.click(header);
+  expect(header.getAttribute('aria-expanded')).toBe('true');
+  const rows = within(within(section).getByRole('table')).getAllByRole('row').slice(1);
+  expect(rows).toHaveLength(12);
+  expect(rows[0].textContent).toContain('09/2026');
+  expect(rows[11].textContent).toContain('08/2027');
+  expect(within(section).getByText(/Tổng hỗ trợ khách: 1.800.000/)).toBeTruthy();
+  expect(within(section).getByLabelText('Tháng bắt đầu hỗ trợ').matches(':disabled')).toBe(true);
+  expect(screen.getByLabelText('Tiền thuê').matches(':disabled')).toBe(true);
+  expect(within(section).queryByLabelText('Người chịu hỗ trợ')).toBeNull();
+  expect(within(section).queryByLabelText('Nguồn khấu trừ')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Lưu nháp' })).toBeNull();
+  fireEvent.click(header);
+  expect(header.getAttribute('aria-expanded')).toBe('false');
+  expect(fixtures.save).not.toHaveBeenCalled();
+  expect(fixtures.submit).not.toHaveBeenCalled();
+});
 
 it('reopens the same draft with the latest SALE schedule before the hydration guard locks its identity', async () => {
   const old = draft(1, 'Nháp cũ');

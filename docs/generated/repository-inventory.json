@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2060,
-  "soFileDocBangFs": 523,
-  "tongLoiGoi": 1433,
-  "khongPhanLoaiDuoc": 628,
+  "tongSoFileTest": 2061,
+  "soFileDocBangFs": 524,
+  "tongLoiGoi": 1435,
+  "khongPhanLoaiDuoc": 630,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -876,6 +876,12 @@
       "khongPhanLoaiDuoc": 3
     },
     {
+      "file": "scripts/__tests__/test-env-lock.test.mjs",
+      "soGoi": 4,
+      "loai": {},
+      "khongPhanLoaiDuoc": 4
+    },
+    {
       "file": "src/copilot/__tests__/pageAgentCompatibility.test.ts",
       "soGoi": 4,
       "loai": {
@@ -1164,12 +1170,6 @@
         "manifest": 3
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "scripts/__tests__/test-env-lock.test.mjs",
-      "soGoi": 3,
-      "loai": {},
-      "khongPhanLoaiDuoc": 3
     },
     {
       "file": "src/components/income-expenses/__tests__/IncomeExpenseFormShareholderAdvance.test.tsx",
@@ -2859,6 +2859,12 @@
     },
     {
       "file": "scripts/__tests__/provenance-bien-nhan.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/reservation-settlement-fixture-owner.test.ts",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1

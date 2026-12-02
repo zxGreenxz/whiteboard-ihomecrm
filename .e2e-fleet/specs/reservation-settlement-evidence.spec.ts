@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Request } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
-import { createReservationLiveFixture, cleanupReservationLiveFixture, inspectReservationLiveFixture } from './reservation-settlement-admin';
+import { createReservationLiveFixture, cleanupReservationLiveFixture, inspectReservationLiveFixture, removeReservationProofUploads } from './reservation-settlement-admin';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -21,15 +21,13 @@ for (const mobile of [false, true]) test(`DEMO: refund proof and direct receipt 
   const marker = `[E2E-RESERVATION:${randomUUID()}]`, roomId = randomUUID();
   const consoleErrors = trackConsoleErrors(page);
   const fileName = `e2e-reservation-proof-${roomId}.png`;
-  let uploadUrl = '', authorization = '', apiKey = '';
+  let upload: Request | undefined;
   let releaseUpload = () => {};
   const paused = new Promise<void>((resolve) => { releaseUpload = resolve; });
   let uploadStarted = false;
   await page.route('**/storage/v1/object/income-expense-attachments/**', async (route) => {
     if (route.request().method() !== 'POST' || !route.request().url().includes(`e2e-reservation-proof-${roomId}`)) return route.continue();
-    uploadUrl = route.request().url();
-    const headers = await route.request().allHeaders();
-    authorization = headers.authorization; apiKey = headers.apikey;
+    upload = route.request();
     uploadStarted = true;
     await paused;
     await route.continue();
@@ -48,7 +46,7 @@ for (const mobile of [false, true]) test(`DEMO: refund proof and direct receipt 
     await expect(dialog.getByLabel('Cách hoàn', { exact: true })).toBeDisabled();
     await expect(dialog.getByLabel('Hoàn lại khách', { exact: true })).toBeDisabled();
     await expect(dialog.getByRole('button', { name: 'Xác nhận xử lý', exact: true })).toBeDisabled();
-    const uploaded = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === uploadUrl);
+    const uploaded = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === upload?.url());
     releaseUpload();
     expect((await uploaded).ok()).toBe(true);
     await expect(dialog.getByRole('button', { name: 'Xác nhận xử lý', exact: true })).toBeEnabled();
@@ -101,14 +99,7 @@ for (const mobile of [false, true]) test(`DEMO: refund proof and direct receipt 
   } finally {
     releaseUpload();
     // Only this test's randomly named DEMO upload is eligible for deletion.
-    try {
-      if (uploadUrl && authorization && uploadUrl.includes(`e2e-reservation-proof-${roomId}`)) {
-        const url = new URL(uploadUrl), prefix = url.pathname.split('/income-expense-attachments/')[1];
-        const removed = await page.request.delete(`${url.origin}/storage/v1/object/income-expense-attachments`, { headers: { authorization, apikey: apiKey }, data: { prefixes: [decodeURIComponent(prefix)] } });
-        expect(removed.ok()).toBe(true);
-      }
-    } finally {
-      await cleanupReservationLiveFixture(marker, roomId);
-    }
+    if (upload) await removeReservationProofUploads(page.request, marker, roomId, [upload]);
+    await cleanupReservationLiveFixture(marker, roomId);
   }
 });

@@ -235,9 +235,13 @@ async function createContractThroughUi(
 
   const rentInput = dialog.locator('input[name="rent_price"]');
   const depositInput = dialog.locator('input[name="total_deposit"]');
+  await dialog.getByRole('button', { name: 'Sửa tiền thuê', exact: true }).click();
+  await expect(rentInput).toBeEditable();
   await rentInput.fill(String(RENT_AMOUNT));
   await rentInput.press('Tab');
-  await expect(depositInput).toHaveValue('113.000');
+  await expect(depositInput).toHaveValue(/^113\.000( đ)?$/);
+  await dialog.getByRole('button', { name: 'Sửa tiền cọc', exact: true }).click();
+  await expect(depositInput).toBeEditable();
   await depositInput.fill(String(DEPOSIT_AMOUNT));
   await depositInput.press('Tab');
   await dialog.locator('textarea[name="notes"]').fill(marker);
@@ -253,6 +257,8 @@ async function createContractThroughUi(
     { timeout: 45_000 },
   );
   await dialog.getByRole('button', { name: /^Lưu$/ }).click();
+  const choice = page.getByRole('dialog', { name: 'Bạn muốn lưu hợp đồng thế nào?' });
+  await choice.getByRole('button', { name: 'Xác nhận ký', exact: true }).click();
   const response = await responsePromise;
   const body = await rpcBody<ContractRpcBody>(response, 'create_contract_v2');
   const contractId = requiredUuid(body?.contract?.id, 'contract.id');
@@ -469,7 +475,7 @@ test('V5 UI: contract -> first invoice -> multi-tender collection -> reversal', 
     });
     expect(consoleErrors, `console cuối chuỗi: ${consoleErrors.join(' | ')}`).toEqual([]);
   } finally {
-    await cleanupAccountingFixture(marker, committedContractId);
+    await cleanupAccountingFixture(marker, committedContractId, { actorId: preflight.actorId, roomId: fixture.roomId });
   }
 });
 
@@ -513,6 +519,6 @@ test('V5 UI: TT overpay is forced into customer credit for the next period', asy
     });
     expect(consoleErrors, `console sau thu dư TT: ${consoleErrors.join(' | ')}`).toEqual([]);
   } finally {
-    await cleanupAccountingFixture(marker, committedContractId);
+    await cleanupAccountingFixture(marker, committedContractId, { actorId: preflight.actorId, roomId: fixture.roomId });
   }
 });
