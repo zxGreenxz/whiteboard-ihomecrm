@@ -149,6 +149,20 @@ describe('CollectDrawer — thu trùng', () => {
     expect(document.body.textContent).not.toContain('SQL');
     expect(mocks.collect).not.toHaveBeenCalled();
   });
+  it('hiển thị bước tải ảnh và chỉ gửi khoản thu khi nhận được URL', async () => {
+    mocks.file = new File(['image'], 'bien-lai.jpg', { type: 'image/jpeg' });
+    let finishUpload!: (url: string) => void;
+    mocks.upload.mockReturnValue(new Promise<string>(resolve => { finishUpload = resolve; }));
+    render(<CollectDrawer {...props} />);
+    fireEvent.click(await nutThu());
+    const uploading = await screen.findByRole('button', { name: 'Đang tải chứng từ…' });
+    expect((uploading as HTMLButtonElement).disabled).toBe(true);
+    expect(mocks.collect).not.toHaveBeenCalled();
+    finishUpload('https://storage.test/receipt.webp');
+    await waitFor(() => expect(mocks.collect).toHaveBeenCalledOnce());
+    expect(mocks.collect.mock.lastCall?.[0].receiptImageUrl).toBe('https://storage.test/receipt.webp');
+  });
+
   it('upload chứng từ lỗi không được gọi thu tiền không ảnh',async()=>{
     mocks.file=new File(['image'],'chung-tu.png',{type:'image/png'});
     mocks.upload.mockRejectedValue({code:'42501',message:'RLS storage bucket'});

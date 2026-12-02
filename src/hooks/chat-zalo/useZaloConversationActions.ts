@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { QK } from '@/hooks/useZaloChat';
+import outboundPresence from '../../../worker/lib/outbound-presence.json';
 import type { ZaloConversation } from '@/components/chat-zalo/types';
 
 export function useSetConversationFlags() {
@@ -102,6 +103,7 @@ export function useThreadPresence() {
   const lastTyping = useRef<Record<string, number>>({});
 
   const sendSeen = useCallback((conversationId: string) => {
+    if (outboundPresence.enabled !== true) return;
     const now = Date.now();
     if (now - (lastSeen.current[conversationId] || 0) < 5000) return;
     lastSeen.current[conversationId] = now;
@@ -110,6 +112,7 @@ export function useThreadPresence() {
   }, []);
 
   const sendTyping = useCallback((conversationId: string) => {
+    if (outboundPresence.enabled !== true) return;
     const now = Date.now();
     if (now - (lastTyping.current[conversationId] || 0) < 5000) return;
     lastTyping.current[conversationId] = now;

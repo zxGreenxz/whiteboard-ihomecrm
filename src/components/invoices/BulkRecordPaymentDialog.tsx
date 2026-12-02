@@ -60,7 +60,8 @@ import { changeAccountOptions, ownChangeAccountName } from '@/lib/changeAccounts
 import { collectionClock, findRecentDuplicateCollection } from '@/lib/duplicateCollection';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
-import { getSessionUser } from "@/lib/authSession";
+import { uploadReceiptToStorage } from '@/lib/receiptUpload';
+import { startCollectionTiming } from '@/lib/collectionTiming';
 import {
   useBulkRecordPayment,
   type BulkPaymentItem,
@@ -572,27 +573,6 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
     return true;
   };
 
-  const uploadReceipt = async (file: File): Promise<string | null> => {
-    const user = await getSessionUser();
-    if (!user) return null;
-    const fileExt = file.name.split('.').pop();
-    const fileName = `${user.id}/${Date.now()}_${Math.random().toString(36).slice(2)}_receipt.${fileExt}`;
-
-    const { error } = await supabase.storage
-      .from('payment-receipts')
-      .upload(fileName, file, { cacheControl: '3600', upsert: false });
-    if (error) {
-      // KHÔNG fallback: bucket 'documents' không tồn tại trên production
-      // (audit 02/09/2026) — nhánh fallback cũ chỉ che mờ lỗi thật.
-      console.error('Upload error:', error);
-      throw error;
-    }
-    const { data: urlData } = supabase.storage
-      .from('payment-receipts')
-      .getPublicUrl(fileName);
-    return urlData.publicUrl;
-  };
-
   /** Vân tay nội dung một dòng — cùng vân tay ⇒ gọi lại dùng đúng idempotency key cũ. */
   const rowFingerprint = (r: RowData) => {
     const fileSignature = r.receipt_image
@@ -645,6 +625,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
   };
 
   const handleSubmit = async () => {
+    const timing = startCollectionTiming('bulk');
     if (!validateBeforeSubmit()) return;
     const selected = rows.filter(
       (r) =>
@@ -673,6 +654,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
       }
 
       // Giữ cả URL ảnh và idempotency key ổn định cho retry cùng payload.
+      let uploadedReceipt = false;
       const preparedAttempts = await Promise.all(
         selected.map(async (r) => {
           const fingerprint = rowFingerprint(r);
@@ -683,8 +665,9 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
 
           let receiptUrl: string | null = null;
           if (r.receipt_image) {
-            receiptUrl = await uploadReceipt(r.receipt_image);
+            receiptUrl = await uploadReceiptToStorage(r.receipt_image);
             if (!receiptUrl) throw new Error('Không tải được chứng từ');
+            uploadedReceipt = true;
           }
           const prepared = {
             fingerprint,
@@ -696,6 +679,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
         }),
       );
       const attemptMap = new Map(preparedAttempts.map((attempt) => [attempt.invoice_id, attempt]));
+      if (uploadedReceipt) timing.receiptReady();
 
       const items: BulkPaymentItem[] = selected.map((r) => {
         // Làm tròn tự động: residual sau payment > 0 và < 10K → đính rounding
@@ -743,6 +727,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
       result.failures.filter(f=>f.outcomeUnknown).forEach(f=>unknownInvoicesRef.current.add(f.invoice_id));
       if (result.failures.length === 0) {
         handleClose();
+        timing.feedbackShown();
       } else {
         // Giữ dialog mở, hiển thị lỗi từng dòng + bỏ chọn các row đã ok
         const okSet = new Set(result.ok);

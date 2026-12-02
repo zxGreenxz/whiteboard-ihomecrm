@@ -1,5 +1,6 @@
 import type { Database, Json } from "@/integrations/supabase/types";
 import { collectionSettlement } from './collectionSettlement';
+import { measureCollectionRpc } from './collectionTiming';
 
 export type PaymentMethod = Database["public"]["Enums"]["payment_method"];
 
@@ -177,9 +178,14 @@ export async function recordInvoiceCollectionV5(
 ): Promise<unknown> {
   const normalizedKey = normalizeIdempotencyKey(idempotencyKey);
   const args = buildRecordInvoiceCollectionRpcArgs(input, normalizedKey);
-  const canonical = await rpc("record_invoice_collection_v5", args);
-  if (canonical.error) throw canonical.error;
-  return canonical.data;
+  const start = performance.now();
+  try {
+    const canonical = await rpc("record_invoice_collection_v5", args);
+    if (canonical.error) throw canonical.error;
+    return canonical.data;
+  } finally {
+    measureCollectionRpc(start);
+  }
 }
 
 export interface InvoiceCollectionPlanningInput extends RecordInvoiceCollectionInput {
