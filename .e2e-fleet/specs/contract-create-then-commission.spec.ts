@@ -290,7 +290,11 @@ test('tạo HĐ qua UI → modal hoa hồng giữ nguyên thứ người dùng �
     // ── 3. Lưu → modal hoa hồng phải tự mở ───────────────────────────────────
     await form.getByRole('button', { name: 'Lưu', exact: true }).click();
     const saveChoice = page.getByRole('dialog', { name: 'Bạn muốn lưu hợp đồng thế nào?' });
+    const signingReceipt = page.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/rest/v1/rpc/create_contract_v2');
     await saveChoice.getByRole('button', { name: 'Xác nhận ký', exact: true }).click();
+    const signed = await signingReceipt;
+    expect(signed.status(), 'Máy chủ phải xác nhận ký hợp đồng').toBe(200);
 
     const modal = page.getByRole('dialog').filter({
       has: page.getByRole('heading', { name: 'Tạo phiếu chi hoa hồng' }),

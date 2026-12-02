@@ -205,7 +205,7 @@ test('commission-voucher-per-section: sổ quỹ riêng cho Sale + attachments r
         deposit_receipts: [],
         existing_deposit_voucher_ids: [],
       },
-      p_idempotency_key: `e2e-comm-section-${rnd()}`,
+      p_idempotency_key: `e2e-comm-section-${process.env.TEST_ENV_ONLY === '1' ? room.id : rnd()}`,
     });
     expect(created.ok, `create_contract_v2 → ${created.status} ${created.text}`).toBeTruthy();
     contractId = created.json?.contract?.id as string;

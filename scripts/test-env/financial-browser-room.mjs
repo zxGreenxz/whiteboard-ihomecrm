@@ -13,6 +13,17 @@ export const financialRoomSpecs = new Set([
   'contract-create-linked-deposit.spec.ts', 'contract-create-then-commission.spec.ts',
 ]);
 
+export function commissionNeedsReconciliation(roomId, organizationId) {
+  const sqlRoom = lit(roomId), sqlOrg = lit(organizationId);
+  const commissionInRoom = `(v.room_id=${sqlRoom} OR v.contract_id IN (SELECT id FROM public.contracts WHERE room_id=${sqlRoom}))
+    AND (v.commission_kind IN ('broker','sale') OR v.system_source='contract.commission')`;
+  return `EXISTS(SELECT FROM public.income_expenses v WHERE ${commissionInRoom}
+    AND (v.organization_id IS DISTINCT FROM ${sqlOrg} OR (v.deleted_at IS NULL AND v.approval_status='APPROVED')))
+    OR EXISTS(SELECT FROM public.income_expenses v JOIN public.income_expense_postings p ON p.voucher_id=v.id
+      JOIN public.income_expense_posting_lines l ON l.posting_id=p.id WHERE ${commissionInRoom}
+      GROUP BY v.id,l.account_id HAVING sum(l.signed_amount)<>0)`;
+}
+
 export async function withFinancialBrowserRoom(options, spec, run) {
   if (spec === 'contract-create-linked-deposit.spec.ts' || spec === 'contract-create-then-commission.spec.ts') {
     return withContractFinanceOrganization(options, variables => runRoom(
@@ -88,7 +99,17 @@ async function runRoom({ context, lease, env }, spec, run) {
           assert.deepEqual(tenant, { slug: 'ci-finance-' + demo, is_demo: true, created_by: actor });
           assert.ok(contracts.every(contract => contract.user_id === actor), 'Only the private TEST owner may sign the fixture');
         }
+        const unsafeCommission = commissionNeedsReconciliation(room, demo);
+        const [commission] = psqlJson(test, `SELECT (${unsafeCommission}) AS needs_review`);
+        assert.equal(commission.needs_review, false, 'Keep TEST lease: approved or posted commission needs reconciliation');
         for (const contract of (privateTenant ? [] : contracts)) {
+          const evidence = psqlJson(test, `SELECT op.subject_id FROM app_private.canonical_write_operations op
+            JOIN public.contracts c ON c.id=op.subject_id AND c.organization_id=op.organization_id
+            WHERE op.organization_id=${sqlOrg} AND c.room_id=${sqlRoom} AND op.operation='contract.create.v2'
+              AND op.subject_id=${lit(contract.id)} AND op.actor_id=${lit(actor)} AND op.completed_at IS NOT NULL
+              AND op.subject_scope=c.room_id::text || '|' || c.start_date::text
+              AND op.idempotency_key=${lit('e2e-comm-section-' + room)}`);
+          assert.deepEqual(evidence, [{subject_id:contract.id}], 'Keep TEST lease: contract was not created by this fixture');
           if (!['ACTIVE','EXTENDED'].includes(contract.status)) continue;
           const [invoice] = psqlJson(test, `SELECT coalesce(sum(greatest(0,coalesce(total_amount,0)-coalesce(paid_amount,0))),0)::text AS debt
             FROM public.invoices WHERE contract_id=${lit(contract.id)} AND organization_id=${sqlOrg}
@@ -139,7 +160,7 @@ async function runRoom({ context, lease, env }, spec, run) {
           END $retire$;`);
         }
         psql(test, `DO $cleanup$ BEGIN
-          IF EXISTS(SELECT FROM public.contracts WHERE room_id=${sqlRoom} AND deleted_at IS NULL AND status IN ('ACTIVE','EXTENDED'))
+          IF (${unsafeCommission}) OR EXISTS(SELECT FROM public.contracts WHERE room_id=${sqlRoom} AND deleted_at IS NULL AND status IN ('ACTIVE','EXTENDED'))
             OR EXISTS(SELECT FROM public.income_expenses WHERE (room_id=${sqlRoom}
               OR contract_id IN (SELECT id FROM public.contracts WHERE room_id=${sqlRoom}))
               AND deleted_at IS NULL AND (approval_status='UNAPPROVED' OR (approval_status='APPROVED' AND contract_id IS NULL)))
