@@ -173,6 +173,21 @@ test('chủ công ty: phiếu HH của quản lý ở sổ thật → chuyển s
     const drawer = page.getByRole('dialog', { name: v0.name });
     await expect(drawer.getByText('Chưa gán QL', { exact: true })).toBeVisible();
     await drawer.getByRole('button', { name: /^Chuyển sang trả qua lương/ }).click();
+    const assignDialog = page.getByRole('dialog', { name: 'Gán hoa hồng vào lương', exact: true });
+    const assignButton = assignDialog.getByRole('button', { name: 'Gán quản lý', exact: true });
+    await expect(assignButton).toBeDisabled();
+    const reason = 'Trả khoản hoa hồng của phòng kiểm thử qua lương ' + marker;
+    await assignDialog.getByRole('textbox', { name: /Lý do thay đổi hoa hồng/ }).fill(reason);
+    const [assignment] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'POST'
+        && response.url() === auth.base + '/rest/v1/rpc/intervene_commission_v1'),
+      assignButton.click(),
+    ]);
+    expect(assignment.request().postDataJSON()).toMatchObject({
+      p_voucher_id: voucherId, p_stage: 'ASSIGN_MANAGER', p_reason: reason, p_payload: { manager_id: staffId },
+    });
+    expect(assignment.status(), await assignment.text()).toBe(200);
+    expect(await assignment.json()).toMatchObject({ voucher_id: voucherId, manager_id: staffId, moved: true });
     await expect(page.getByText(/Đã gán quản lý/)).toBeVisible({ timeout: 30_000 });
     // Trước khi gán, dòng mô tả cũng có chữ "trả qua lương" ("…bấm để chuyển sang trả
     // qua lương") — nên phải đo đúng câu của trạng thái mới VÀ câu cũ đã biến mất.
