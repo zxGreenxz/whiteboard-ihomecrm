@@ -1,6 +1,6 @@
 import type { APIRequestContext, Request } from '@playwright/test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createReservationLiveFixture, removeReservationProofUploads, snapshotReservationFinancialRows } from '../../.e2e-fleet/specs/reservation-settlement-admin';
+import { createReservationLiveFixture, removeReservationProofUploads, reservationProofLocation, reservationProofSignedUrl, snapshotReservationFinancialRows } from '../../.e2e-fleet/specs/reservation-settlement-admin';
 
 const owner = '11111111-2222-4333-8444-555555555555';
 const room = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -77,4 +77,16 @@ it('keeps all proof files when an in-flight upload finishes with an uncertain ou
   finish(new Error('synthetic network interruption'));
   await expect(removal).rejects.toThrow('outcome is unconfirmed');
   expect(del).not.toHaveBeenCalled();
+});
+
+it('derives every Storage request from the same TEST proof and checks the signed download path', () => {
+  const path = `${owner}/123-e2e-reservation-proof-${room}-supp.png`;
+  const proof = reservationProofLocation(upload(`${origin}${bucket}/${path}`),owner,room);
+  const relative = '/object/sign/income-expense-attachments/'+path;
+  expect(proof).toEqual({path, bucketUrl:origin+bucket, objectUrl:origin+bucket+'/'+path, signUrl:origin+'/storage/v1'+relative});
+  expect(reservationProofSignedUrl(proof.signUrl,relative+'?token=synthetic')).toBe(proof.signUrl+'?token=synthetic');
+  for (const returned of ['https://foreign.example'+relative+'?token=synthetic',relative.replace(room,owner)+'?token=synthetic',relative]) {
+    expect(() => reservationProofSignedUrl(proof.signUrl,returned)).toThrow();
+  }
+  expect(() => reservationProofSignedUrl(proof.signUrl.replace(origin,'https://foreign.example'),relative+'?token=synthetic')).toThrow();
 });

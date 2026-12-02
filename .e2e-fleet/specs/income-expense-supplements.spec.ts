@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { test, expect, type Page, type BrowserContext, type Request } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
 import { createReservationLiveFixture, cleanupReservationLiveFixture, snapshotReservationFinancialRows,
-  cleanupReservationSupplementFixture, removeReservationProofUploads } from './reservation-settlement-admin';
+  cleanupReservationSupplementFixture, removeReservationProofUploads, reservationProofLocation, reservationProofSignedUrl } from './reservation-settlement-admin';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -107,22 +107,22 @@ for (const mobile of [false, true]) test(`DEMO append-only voucher evidence (${m
     await expect.poll(() => sourceProof.locator('img').evaluateAll((imgs: HTMLImageElement[]) => imgs.every(img => img.complete && img.naturalWidth > 0))).toBe(true);
 
     const newFile = uploads.find(x => x.url().includes('-supp.png'))!; expect(newFile).toBeTruthy();
-    const url = new URL(newFile.url()), path = url.pathname.split('/income-expense-attachments/')[1];
+    const proof = reservationProofLocation(newFile,fixture.owner_id,room);
     const { authorization, apikey } = await newFile.allHeaders();
     const headers = { authorization, apikey };
     async function download() {
-      const signed = await page.request.post(`${url.origin}/storage/v1/object/sign/income-expense-attachments/${path}`, { headers, data: { expiresIn: 120 } });
+      const signed = await page.request.post(proof.signUrl, { headers, data: { expiresIn: 120 }, maxRedirects: 0 });
       expect(signed.ok()).toBe(true);
       const body = await signed.json();
-      const signedUrl = new URL(`/storage/v1${body.signedURL}`, url.origin).href;
-      const bytes = await page.request.get(signedUrl); expect(bytes.ok()).toBe(true); return bytes.body();
+      const signedUrl = reservationProofSignedUrl(proof.signUrl,body.signedURL);
+      const bytes = await page.request.get(signedUrl, { maxRedirects: 0 }); expect(bytes.ok()).toBe(true); return bytes.body();
     }
     const hash = sha(await download());
-    const overwrite = await page.request.put(newFile.url, { headers: { ...headers, 'content-type': 'image/png' }, data: png });
+    const overwrite = await page.request.put(proof.objectUrl, { headers: { ...headers, 'content-type': 'image/png' }, data: png, maxRedirects: 0 });
     expect(overwrite.ok()).toBe(false);
-    const upsert = await page.request.post(newFile.url, { headers: { ...headers, 'content-type': 'image/png', 'x-upsert': 'true' }, data: png });
+    const upsert = await page.request.post(proof.objectUrl, { headers: { ...headers, 'content-type': 'image/png', 'x-upsert': 'true' }, data: png, maxRedirects: 0 });
     expect(upsert.ok()).toBe(false);
-    await page.request.delete(`${url.origin}/storage/v1/object/income-expense-attachments`, { headers, data: { prefixes: [decodeURIComponent(path)] } });
+    await page.request.delete(proof.bucketUrl, { headers, data: { prefixes: [proof.path] }, maxRedirects: 0 });
     expect(sha(await download())).toBe(hash);
     if (observer) {
       await expect(observer.getByTestId('voucher-supplement-note')).toHaveCount(2);

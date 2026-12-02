@@ -39,30 +39,45 @@ async function reservationFixtureOwner() {
 
 const proofPattern = (owner: string, roomId: string) => `^${owner}/[0-9]+-e2e-reservation-proof-${roomId}(-supp)?[.]png$`;
 
+export function reservationProofLocation(upload: Pick<Request,'method'|'url'>, owner: string, roomId: string) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  if (!uuid.test(owner) || !uuid.test(roomId)) throw new Error('Invalid reservation proof actor or room');
+  const origin = testPublicApi().url;
+  const bucketPath = '/storage/v1/object/income-expense-attachments';
+  const url = new URL(upload.url());
+  if (upload.method() !== 'POST' || url.origin !== origin || !url.pathname.startsWith(bucketPath+'/')) {
+    throw new Error('Unexpected reservation proof destination');
+  }
+  const path = decodeURIComponent(url.pathname.slice(bucketPath.length + 1));
+  if (!new RegExp(proofPattern(owner,roomId)).test(path)) throw new Error('Reservation proof does not belong to its DEMO actor and room');
+  return { path, bucketUrl: origin+bucketPath, objectUrl: origin+bucketPath+'/'+path,
+    signUrl: origin+'/storage/v1/object/sign/income-expense-attachments/'+path };
+}
+
+export function reservationProofSignedUrl(signUrl: string, returned: unknown) {
+  if (typeof returned !== 'string' || !returned.startsWith('/object/sign/')) throw new Error('Unexpected signed proof URL');
+  const expected = new URL(signUrl), signed = new URL('/storage/v1'+returned,expected.origin);
+  if (expected.origin !== testPublicApi().url || signed.pathname !== expected.pathname ||
+      !signed.searchParams.get('token') || signed.hash) throw new Error('Signed proof does not match the requested object');
+  return signed.href;
+}
+
 export async function removeReservationProofUploads(request: APIRequestContext, marker: string, roomId: string,
   uploads: readonly Request[]) {
   checked(marker, roomId);
   if (!uploads.length) return;
-  const owner = await reservationFixtureOwner(), origin = testPublicApi().url;
-  const bucketPath = '/storage/v1/object/income-expense-attachments';
-  const pattern = new RegExp(proofPattern(owner, roomId));
-  const files = uploads.map(upload => {
-    const url = new URL(upload.url());
-    if (upload.method() !== 'POST' || url.origin !== origin || !url.pathname.startsWith(bucketPath+'/')) throw new Error('Unexpected reservation proof destination');
-    const path = decodeURIComponent(url.pathname.slice(bucketPath.length + 1));
-    if (!pattern.test(path)) throw new Error('Reservation proof does not belong to its DEMO actor and room');
-    return { path, upload };
-  });
+  const owner = await reservationFixtureOwner();
+  const files = uploads.map(upload => ({ ...reservationProofLocation(upload,owner,roomId), upload }));
   // An assertion can interrupt a test while its upload is still in flight.
   // Keep the fixture intact until every captured write has a terminal response.
-  const receipts = await Promise.all(files.map(async ({ path, upload }) => {
+  const receipts = await Promise.all(files.map(async ({ path, bucketUrl, upload }) => {
     const response = await upload.response();
     if (!response || await response.finished()) throw new Error('Reservation proof upload outcome is unconfirmed');
     const { authorization, apikey } = await upload.allHeaders();
-    return { path, authorization, apikey };
+    return { path, bucketUrl, authorization, apikey };
   }));
-  for (const { path, authorization, apikey } of receipts) {
-    const result = await request.delete(origin+bucketPath, {
+  for (const { path, bucketUrl, authorization, apikey } of receipts) {
+    const result = await request.delete(bucketUrl, {
       headers: { authorization, apikey }, data: { prefixes: [path] }, maxRedirects: 0,
     });
     if (!result.ok()) throw new Error(`Reservation proof cleanup HTTP ${result.status()}`);
