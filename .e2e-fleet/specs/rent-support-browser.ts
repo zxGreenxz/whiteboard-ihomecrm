@@ -19,8 +19,8 @@ export interface BrowserFixture {
   project: string; source_sha: string; app_url: string; organization_id: string; marker: string;
   building_id: string; building_name: string; party_id: string; account_id: string;
   actors: { owner: Actor; manager: Actor; contracts_only: Actor };
-  draft: { id: string; customer_name: string; template_name: string };
-  role_draft: { id: string; customer_name: string };
+  draft: { id: string; room_id: string; customer_name: string; template_name: string };
+  role_draft: { id: string; room_id: string; customer_name: string };
   subjects: { commission_only: Subject; bonus_first: Subject; net_zero: Subject; shortage: Subject; invoice: Subject; excel: Subject };
   reader_contract_ids?: string[];
   deposit_v3?: Subject & { deposit_claim_id: string; deposit_voucher_id: string; bonus_voucher_id: string; bonus_gross: string };
@@ -163,9 +163,50 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     if (url.origin !== TEST_ORIGIN) return block();
     if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return route.continue();
     if (url.pathname === '/auth/v1/token') return route.continue();
+    if (url.pathname === '/functions/v1/meter-capture-worker') {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      const period = body.payload as { contractId?: string; month?: string; readingDate?: string; purpose?: string } | undefined;
+      if (method !== 'POST' || request.headers().authorization !== headers.Authorization || body.action !== 'rpc' ||
+          body.rpcAction !== 'resolveBilling' || body.organizationId !== f.organization_id || period?.purpose !== 'MONTHLY' ||
+          !period.contractId || !/^[0-9a-f-]{36}$/i.test(period.contractId) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period.month ?? '') ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(period.readingDate ?? '')) return block();
+      if (!allowedContracts.has(period.contractId)) {
+        const rows = await get<{ id: string }[]>(`contracts?select=id&id=eq.${period.contractId}&organization_id=eq.${f.organization_id}&room_id=eq.${f.draft.room_id}`);
+        if (rows.length !== 1 || rows[0].id !== period.contractId) return block();
+      }
+      return route.continue();
+    }
     const name = url.pathname.match(/^\/rest\/v1\/rpc\/([^/]+)$/)?.[1];
     if (name) {
       const body = request.postDataJSON() as Record<string, unknown>;
+      if (name === 'set_my_ui_preference') {
+        if (method !== 'POST' || request.headers().authorization !== headers.Authorization ||
+            Object.keys(body).length !== 2 || body.p_key !== 'selectedOrganizationId' || body.p_value !== f.organization_id) return block();
+        return route.continue();
+      }
+      if (name === 'salary_profit_inputs_v1') {
+        const staff = body.p_staff_ids;
+        if (method !== 'POST' || !Array.isArray(staff) || staff.length !== 1 || staff[0] !== f.actors.owner.id ||
+            !/^\d{4}-(0[1-9]|1[0-2])-01$/.test(String(body.p_period_month))) return block();
+        return route.continue();
+      }
+      if (name === 'read_commission_interventions_v1') {
+        const voucher = String(body.p_voucher_id);
+        if (method !== 'POST' || Object.keys(body).length !== 1 || !/^[a-f0-9-]{36}$/i.test(voucher)) return block();
+        const rows = await get<{ id: string }[]>(`income_expenses?select=id&id=eq.${voucher}&organization_id=eq.${f.organization_id}`);
+        if (rows.length !== 1 || rows[0].id !== voucher) return block();
+        return route.continue();
+      }
+      if (name === 'get_contract_room_deposits_v1') {
+        if (method !== 'POST' || body.p_organization_id !== f.organization_id ||
+            ![f.draft.room_id,f.role_draft.room_id].includes(String(body.p_room_id))) return block();
+        return route.continue();
+      }
+      if (name === 'room_transfer_invoice_rents_v1') {
+        if (method !== 'POST' || body.p_building_id !== f.building_id ||
+            !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(body.p_billing_month))) return block();
+        return route.continue();
+      }
       if (body.p_organization_id && body.p_organization_id !== f.organization_id) return block();
       if (body.p_contract_id && !(READERS.has(name) ? readerContracts : allowedContracts).has(String(body.p_contract_id))) return block();
       if (body.p_draft_id && ![f.draft.id, f.role_draft.id].includes(String(body.p_draft_id))) return block();
@@ -197,7 +238,10 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
       if (response.ok()) {
         const result = await response.json() as { operation_id?: string; contract_id?: string };
         if (name === 'prepare_contract_payouts_with_support_v1' && result.operation_id) operations.add(result.operation_id);
-        if (name === 'sign_and_checkin_contract_draft_v1' && result.contract_id) allowedContracts.add(result.contract_id);
+        if (name === 'sign_and_checkin_contract_draft_v1' && result.contract_id) {
+          allowedContracts.add(result.contract_id);
+          readerContracts.add(result.contract_id);
+        }
         if (name === 'execute_contract_payout_operation_v1' && loseResponse) {
           expect(response.status()).toBe(200); expect(result.operation_id).toBe(body.p_operation_id);
           const resolveLost = loseResponse; loseResponse = undefined; expectedTransportFailures.add(request);

@@ -269,11 +269,16 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
   await single.getByRole('button', { name: 'Tạo hoá đơn', exact: true }).click();
   const createdResponse = await singlePromise; expect(createdResponse.status()).toBe(200);
   const created = await createdResponse.json() as { invoice_id: string };
-  // These canonical fixture rooms have no electric meter. The existing partial
-  // success UI retains a receipt instead of closing or permitting another write.
-  await expect(single.getByRole('alert')).toContainText('phòng chưa gắn công tơ điện');
-  await expect(single.getByRole('link', { name: 'Mở hoá đơn đã lưu', exact: true })).toHaveAttribute('href', `/invoices/${created.invoice_id}`);
-  await single.getByRole('button', { name: 'Hủy', exact: true }).click();
+  await expect(single).toHaveCount(0);
+  const saved = await audit.get<{ id: string; invoice_number: string; contract_id: string; billing_month: string; invoice_support_amount: number; manual_discount_amount: number; credit_discount_amount: number }[]>(
+    `invoices?select=id,invoice_number,contract_id,billing_month,invoice_support_amount,manual_discount_amount,credit_discount_amount&id=eq.${created.invoice_id}&organization_id=eq.${f.organization_id}&deleted_at=is.null`);
+  expect(saved).toEqual([expect.objectContaining({ id: created.invoice_id, contract_id: f.subjects.invoice.contract_id, billing_month: '2026-12',
+    invoice_support_amount: 100000, manual_discount_amount: 20000, credit_discount_amount: 0 })]);
+  await navigateTest(page, `/invoices/${created.invoice_id}`);
+  await expect(page.getByText(`Hoá đơn ${saved[0].invoice_number}`, { exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Giảm trừ.*120\.000/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Tổng cộng.*5\.130\.000/ })).toBeVisible();
+  await navigateTest(page, '/invoices');
   }
   const existingExcel = await audit.get<{ id: string; invoice_number: string }[]>(`invoices?select=id,invoice_number&organization_id=eq.${f.organization_id}&contract_id=eq.${f.subjects.excel.contract_id}&billing_month=eq.2026-12&deleted_at=is.null`);
   expect(existingExcel.length).toBeLessThanOrEqual(1);
@@ -396,6 +401,7 @@ test('TEST owner: v3 deposit payee verification → explicit adoption → bonus 
     bonus_voucher_id: subject.bonus_voucher_id, deposit_voucher_id: subject.deposit_voucher_id, deposit_claim_id: subject.deposit_claim_id, gross_amount: '500000', party_id: f.party_id });
   expect(payload.intents.find((intent: { kind: string }) => intent.kind === 'COMMISSION')).toMatchObject({ route: payrollRoute ? 'MANAGER_PAYROLL' : 'CASHBOOK', manager_id: payrollRoute ? f.actors.owner.id : null });
   const executed = await executedPromise; expect(executed.status()).toBe(200); const receipt = await executed.json() as Receipt;
+  expect(receipt.status, 'V3 payout writer receipt: '+JSON.stringify(receipt)).toBe('COMPLETED');
   expect(receipt.sources.find(source => source.kind === 'sale')).toMatchObject({ gross: '500000', withheld: '500000', net: '0', status: 'SETTLED_BY_SUPPORT', voucher_id: null });
   const commission = receipt.sources.find(source => source.kind === 'broker')!;
   expect(commission).toMatchObject({ gross: '3000000', withheld: '1300000', net: '1700000', status: 'COMPLETED' });

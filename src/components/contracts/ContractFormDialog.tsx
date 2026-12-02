@@ -154,13 +154,12 @@ export function ContractFormDialog({
                 event.preventDefault(); setChoiceOpen(true);
               }}
               onKeyDown={(e) => {
-                // Chặn Enter submit ngoài ý muốn — chỉ cho Enter trong
-                // <textarea> (để xuống dòng) và button submit (click thật sự).
+                // Preserve native button activation and textarea newlines.
+                // Enter in other fields must not submit the whole form.
                 if (e.key !== 'Enter') return;
                 const target = e.target as HTMLElement;
                 const tag = target.tagName;
-                if (tag === 'TEXTAREA') return;
-                if (tag === 'BUTTON' && (target as HTMLButtonElement).type === 'submit') return;
+                if (tag === 'TEXTAREA' || tag === 'BUTTON') return;
                 e.preventDefault();
               }}
               className="space-y-6"
@@ -171,15 +170,18 @@ export function ContractFormDialog({
                 <div className="mt-2 flex flex-wrap gap-2">{state.sourceIssues.map(issue => <Button key={issue.key} type="button" variant="outline" size="sm" onClick={issue.retry}>Tải lại {issue.label}</Button>)}</div>
               </AlertDescription></Alert>}
               {state.partialSyncIssue && <Alert variant="destructive" role="alert"><AlertDescription>{state.partialSyncIssue}</AlertDescription></Alert>}
-              <fieldset disabled={pending || !!signing || !!printBeforeSigning || !!state.readonlySupportSchedule} className="space-y-6">
+              <fieldset disabled={pending || !!signing || !!printBeforeSigning} className="space-y-6">
+              <fieldset disabled={!!state.readonlySupportSchedule} className="space-y-6">
               {/* ===== Section 1: Thông tin chung ===== */}
               <GeneralSection {...state} buildingDisabled={isEditMode || !!editor.current} roomDisabled={isEditMode} exitHoldNotice={!isEditMode} />
 
               {/* ===== Section 2: Khách hàng ===== */}
               <CustomersSection {...state} />
+              </fieldset>
 
               {/* ===== Section 3: Tiền thuê & Tiền cọc ===== */}
               <RentDepositSection {...state} />
+              <fieldset disabled={!!state.readonlySupportSchedule} className="space-y-6">
               {isEditMode && contract && hasCommissionBasisChange(contract, {
                 room_id: form.watch('room_id'), rent_price: form.watch('rent_price'),
                 start_date: form.watch('start_date'), end_date: form.watch('end_date'),
@@ -191,6 +193,7 @@ export function ContractFormDialog({
 
               {/* ===== Section 5: Xem trước hoá đơn cọc + tháng đầu ===== */}
               {!isEditMode && <FirstInvoicePreview {...state} />}
+              </fieldset>
               </fieldset>
 
               {/* ===== Footer buttons ===== */}
