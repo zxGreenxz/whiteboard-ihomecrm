@@ -38,7 +38,7 @@ function seedOrganization(test,f,actors) {
   const permissions=roles.map(role=>{
     const member=lit(actors[role].membership);
     const grants=(role==='contracts_only'?contractPermissions:financialPermissions).map(permission=>[permission,'SCOPED']);
-    if(role==='owner') grants.push(...ownerBuildingPermissions.map(permission=>[permission,'SCOPED']),['salary.manage_salary','ORGANIZATION']);
+    if(role==='owner') grants.push(...ownerBuildingPermissions.map(permission=>[permission,'SCOPED']),['salary.manage_salary','ORGANIZATION'],['categories.view','ORGANIZATION']);
     if(role!=='contracts_only') grants.push(...orgPermissions.map(permission=>[permission,'ORGANIZATION']));
     return `INSERT INTO public.organization_memberships(id,organization_id,user_id,member_type,status,valid_from)
       VALUES(${member},${org},${lit(actors[role].id)},'STAFF','ACTIVE',now()-interval '1 day');\n`+grants.map(([permission,mode])=>{

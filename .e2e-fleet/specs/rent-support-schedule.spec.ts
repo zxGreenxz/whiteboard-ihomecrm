@@ -426,6 +426,12 @@ test('TEST owner: completed v3 payroll source is visible in November salary with
   expect(f.deposit_v3).toBeTruthy();
   const vouchers = await audit.get<{ id: string; name: string; total_amount: number; approval_status: string }[]>(`income_expenses?select=id,name,total_amount,approval_status&organization_id=eq.${f.organization_id}&contract_id=eq.${f.deposit_v3!.contract_id}&commission_kind=eq.broker&deleted_at=is.null`);
   expect(vouchers).toHaveLength(1); expect(vouchers[0]).toMatchObject({ total_amount: 1700000, approval_status: 'UNAPPROVED' });
+  const items = await audit.get<{ income_expense_type_id: string; start_date: string; amount: number }[]>(
+    `income_expense_items?select=income_expense_type_id,start_date,amount&income_expense_id=eq.${vouchers[0].id}&organization_id=eq.${f.organization_id}`);
+  expect(items).toEqual([expect.objectContaining({ start_date: '2026-11-30', amount: 1700000 })]);
+  const types = await audit.get<{ id: string; name: string }[]>(
+    `income_expense_types?select=id,name&id=eq.${items[0].income_expense_type_id}&organization_id=eq.${f.organization_id}`);
+  expect(types).toEqual([expect.objectContaining({ id: items[0].income_expense_type_id, name: 'Hoa hồng môi giới' })]);
   const parts = await audit.rpc<{ state: string; voucher_id: string; part: { gross: string; withheld: string; net: string; period_month: string } }[]>('read_rent_support_salary_parts_v1', { p_voucher_ids: [vouchers[0].id], p_period_month: '2026-11-01' });
   expect(parts).toMatchObject([{ state: 'READY', voucher_id: vouchers[0].id, part: { gross: '3000000', withheld: '1300000', net: '1700000', period_month: '2026-11-01' } }]);
   await page.evaluate(() => { sessionStorage.setItem('flt:salary-manager:period', JSON.stringify('2026-11-01')); sessionStorage.setItem('flt:salary-manager:tab', JSON.stringify('people')); });
