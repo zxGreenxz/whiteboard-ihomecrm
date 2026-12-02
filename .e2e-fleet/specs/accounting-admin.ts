@@ -235,6 +235,8 @@ WITH del AS (
   DELETE FROM public.manager_salary_config
   WHERE note = ${sqlLiteral(FLEET_SALARY_FIXTURE_NOTE)}
     AND staff_id = (SELECT id FROM auth.users WHERE email = ${sqlLiteral(DEMO_STAFF_EMAIL)})
+    AND user_id = (SELECT id FROM auth.users WHERE email = ${sqlLiteral(DEMO_OWNER_EMAIL)})
+    AND organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
   RETURNING id
 )
 SELECT count(*)::int AS deleted FROM del;
@@ -313,15 +315,16 @@ SELECT (SELECT count(*)::int FROM adj) AS adjustments, (SELECT count(*)::int FRO
  * nên không có biệt danh thì khớp tên không bao giờ xảy ra. Cấu hình thật không bị đụng:
  * trả 'khong-phai-fixture' để spec báo rõ thay vì đổi dữ liệu thật.
  */
-export async function setDemoSalaryFixtureAlias(alias: string): Promise<'da-dat' | 'khong-phai-fixture'> {
+export async function setDemoSalaryFixtureAlias(alias: string, roleTitle: string): Promise<'da-dat' | 'khong-phai-fixture'> {
   const rows = await runSql<{ id: string }>(`
 UPDATE public.manager_salary_config
-   SET alias = ${sqlLiteral(alias)}
+   SET alias = ${sqlLiteral(alias)}, role_title = ${sqlLiteral(roleTitle)}
  WHERE note = ${sqlLiteral(FLEET_SALARY_FIXTURE_NOTE)}
    AND staff_id = ${DEMO_SALARY_STAFF}
+   AND user_id = (SELECT id FROM auth.users WHERE email = ${sqlLiteral(DEMO_OWNER_EMAIL)})
    AND organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
 RETURNING id::text AS id;`);
-  return rows.length ? 'da-dat' : 'khong-phai-fixture';
+  return rows.length === 1 ? 'da-dat' : 'khong-phai-fixture';
 }
 
 export interface SalaryCommissionFixtureIds {
