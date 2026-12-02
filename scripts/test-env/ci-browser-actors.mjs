@@ -97,7 +97,15 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
       for (const [email,id] of created) {
         await assertTestLease(cleanupLease,test);
         const users = psqlJson(test,'SELECT id FROM auth.users WHERE email='+lit(email));
-        if (!users.length) continue;
+        if (!users.length) {
+          if (id) {
+            const [state]=psqlJson(test,`SELECT EXISTS(SELECT FROM auth.users WHERE id=${lit(id)} AND deleted_at IS NULL)
+              OR EXISTS(SELECT FROM auth.sessions WHERE user_id=${lit(id)})
+              OR EXISTS(SELECT FROM public.organization_memberships WHERE user_id=${lit(id)} AND status='ACTIVE') AS active`);
+            assert.equal(state.active,false,'Temporary actor changed email before retirement was confirmed');
+          }
+          continue;
+        }
         assert.equal(users.length,1);
         if (id) assert.equal(users[0].id,id);
         const owned = lit(users[0].id);

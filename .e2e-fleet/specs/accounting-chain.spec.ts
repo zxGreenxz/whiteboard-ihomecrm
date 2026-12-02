@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
 import { credentials, login, trackConsoleErrors } from './auth';
+import { showReportRoomNames } from '../support/profit-report-columns';
 import {
   cleanupAccountingFixture,
   getAccountingPreflight,
@@ -122,7 +123,6 @@ function accountingDates(now = new Date()) {
     contractEnd: isoDate(contractEnd),
     billingStart: isoDate(first),
     billingEnd: isoDate(last),
-    monthSelect: `${String(month + 1).padStart(2, '0')}-${year}`,
     monthLabel: `${String(month + 1).padStart(2, '0')}/${year}`,
   };
 }
@@ -180,22 +180,10 @@ function paymentCard(dialog: Locator, index: number): Locator {
 
 function reportRevenueRow(page: Page, roomName: string): Locator {
   return page
-    .locator('tbody tr')
+    .locator('.ph-panel--income .ph-panel__scroll > .ph-row')
     .filter({ hasText: roomName })
-    .filter({ has: page.locator('td:last-child button') })
+    .filter({ has: page.locator('.ph-row__amt button') })
     .first();
-}
-
-async function reversalRowsTotal(page: Page, roomName: string): Promise<number> {
-  const rows = page
-    .locator('tbody tr')
-    .filter({ hasText: roomName })
-    .filter({ hasText: /Hoàn tác thu tiền/i });
-  let total = 0;
-  for (let index = 0; index < (await rows.count()); index += 1) {
-    total += parseVnd(await rows.nth(index).locator('td').last().textContent());
-  }
-  return total;
 }
 
 async function expectHealthyVerification(page: Page, monthLabel: string) {
@@ -233,6 +221,9 @@ function assertReversedState(state: AccountingState) {
   expect(state.activeReceiptCount).toBe(0);
   expect(state.reversedPaymentCount).toBe(2);
   expect(state.reversalPnl).toBe(state.pnlAllocated);
+  expect(state.reversedCash).toBe(state.invoiceTotal);
+  expect(state.unbalancedReversalBooks).toBe(0);
+  expect(state.auditedPaymentReversals).toBe(2);
   expect(state.reversalDeposit).toBe(state.depositAllocated);
   expect(state.invalidReversalCount).toBe(0);
 }
@@ -330,7 +321,7 @@ async function createContractThroughUi(
     has: page.getByRole('heading', { name: /TẠO PHIẾU CHI HOA HỒNG/i }),
   });
   await expect(commissionDialog).toBeVisible();
-  await commissionDialog.getByRole('button', { name: 'Bỏ qua' }).click();
+  await commissionDialog.getByRole('button', { name: 'Để xử lý sau', exact: true }).click();
   await expect(commissionDialog).toBeHidden();
 
   return {
@@ -375,6 +366,7 @@ async function collectInvoiceThroughUi(
       .click();
   }
 
+  await expect(dialog.getByTitle('Tiền mặt luôn vào sổ tiền mặt riêng của người thu')).toBeVisible();
   await dialog.getByRole('button', { name: 'Thêm dòng thanh toán' }).click();
   const first = paymentCard(dialog, 1);
   const second = paymentCard(dialog, 2);
@@ -459,16 +451,14 @@ test('contract -> first invoice -> multi-tender collection -> profit -> reversal
       }
     });
     await page.goto('/reports/finance/profit-distribution');
-    await expect(page.getByRole('heading', { name: 'Báo cáo Lợi Nhuận' })).toBeVisible();
     await page.getByRole('tab', { name: 'BC Doanh Thu Chi Phí' }).click();
+    await expect(page.getByRole('tabpanel', { name: 'BC Doanh Thu Chi Phí' })).toBeVisible();
 
-    const monthCombobox = page
-      .locator('button[role="combobox"]')
-      .filter({ hasText: /^\d{2}-\d{4}$/ })
-      .first();
+    const monthCombobox = page.getByRole('combobox', { name: 'Chọn tháng', exact: true });
+    const monthOption = `Tháng ${dates.monthLabel}`;
     await expect(monthCombobox).toBeVisible();
-    if ((await monthCombobox.textContent())?.trim() !== dates.monthSelect) {
-      await selectOption(page, monthCombobox, dates.monthSelect);
+    if ((await monthCombobox.textContent())?.trim() !== monthOption) {
+      await selectOption(page, monthCombobox, monthOption);
     }
     await selectOption(
       page,
@@ -476,18 +466,19 @@ test('contract -> first invoice -> multi-tender collection -> profit -> reversal
       fixture.buildingName,
     );
 
+    await showReportRoomNames(page);
     const revenueRow = reportRevenueRow(page, fixture.roomName);
     await expect(revenueRow).toBeVisible({ timeout: 30_000 });
-    await expect(revenueRow).toContainText('Tiền Phòng + Dịch Vụ:');
+    await expect(revenueRow).toContainText('Tiền Phòng + DV:');
     await expect(revenueRow).toContainText('Cọc:');
     const reportPnl = parseVnd(
-      await revenueRow.locator('td').last().getByRole('button').textContent(),
+      await revenueRow.locator('.ph-row__amt').getByRole('button').textContent(),
     );
     expect(reportPnl).toBe(collected.pnlAllocated);
     expect(created.invoiceTotal - reportPnl).toBe(DEPOSIT_AMOUNT);
     await expectHealthyVerification(page, dates.monthLabel);
 
-    await revenueRow.locator('td').last().getByRole('button').click();
+    await revenueRow.locator('.ph-row__amt').getByRole('button').click();
     const paymentsDialog = page.getByRole('dialog').filter({
       has: page.getByRole('heading', { name: 'Các lần thanh toán' }),
     });
@@ -531,12 +522,16 @@ test('contract -> first invoice -> multi-tender collection -> profit -> reversal
       contentType: 'application/json',
     });
 
-    await page.keyboard.press('Escape');
+    await paymentsDialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(paymentsDialog).toBeHidden();
-    await expect
-      .poll(() => reversalRowsTotal(page, fixture.roomName), { timeout: 30_000 })
-      .toBe(reversed.reversalPnl);
     await expectHealthyVerification(page, dates.monthLabel);
+    await expect.poll(async () => {
+      const amounts = await revenueRow.locator('.ph-row__amt button').allTextContents();
+      return amounts.reduce((sum, amount) => sum + parseVnd(amount), 0);
+    }, { timeout: 30_000 }).toBe(0);
+    const offsetExpenses = page.locator('.ph-panel__scroll > .ph-row')
+      .filter({ hasText: fixture.roomName }).filter({ hasText: /Hoàn tác thu tiền/i });
+    await expect(offsetExpenses).toHaveCount(0);
     expect(consoleErrors, `console cuối chuỗi: ${consoleErrors.join(' | ')}`).toEqual([]);
   } finally {
     await cleanupAccountingFixture(marker, committedContractId, { actorId: preflight.actorId, roomId: fixture.roomId });

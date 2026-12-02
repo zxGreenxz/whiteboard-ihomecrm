@@ -134,10 +134,11 @@ try {
       assert.deepEqual(actual.map(item => item.file).sort(),[...selected].sort(),'Playwright did not run the exact planned files');
       for (const item of actual) {
         console.log(item.file + ' ' + item.passed + '/' + item.tests + ' passed, ' + item.skipped + ' skipped, ' + item.flaky + ' flaky');
-        assert.ok(item.tests>0 && item.passed === item.tests,'Missing, skipped, flaky or failed cases: '+item.file);
-        passed.add(item.file);
       }
+      const incomplete = actual.filter(item => item.tests === 0 || item.passed !== item.tests);
+      assert.deepEqual(incomplete.map(item => item.file), [], 'Missing, skipped, flaky or failed cases');
       assert.equal(code,0,'Playwright process failed');
+      for (const item of actual) passed.add(item.file);
       await assertTestLease(lease,connection.test);
     }
     if (suite === 'voucher-detail-read-test') {

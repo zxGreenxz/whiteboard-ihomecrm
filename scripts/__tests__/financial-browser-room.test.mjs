@@ -1,43 +1,19 @@
 import { PGlite } from '@electric-sql/pglite';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { commissionNeedsReconciliation } from '../test-env/financial-browser-room.mjs';
-import { deleteAccountingFixtureRows } from '../../.e2e-fleet/specs/accounting-admin';
+import { getAccountingPreflight } from '../../.e2e-fleet/specs/accounting-admin';
 
-it('restores each accounting ownership trigger mode and respects other guards when deleting a fixture', async () => {
-  const db = new PGlite();
-  const table = 'app_private.income_expense_flow_ownership';
-  const trigger = 'a00_flow_ownership_immutable';
-  const modes = { O: 'ENABLE', A: 'ENABLE ALWAYS', R: 'ENABLE REPLICA', D: 'DISABLE' };
-  const cleanup = deleteAccountingFixtureRows(table);
-  const actualMode = async () => (await db.query(
-    'SELECT tgenabled FROM pg_trigger WHERE tgrelid=$1::regclass AND tgname=$2', [table, trigger]
-  )).rows[0]?.tgenabled;
+it('rejects financial browser runs outside a private TEST organization before reading or writing fixtures', async () => {
+  vi.stubEnv('TEST_ENV_ONLY', '1');
+  vi.stubEnv('TEST_SUPABASE_REF', 'hzulujxgonszuleqticb');
   try {
-    await db.exec(`
-      CREATE SCHEMA app_private;
-      CREATE TABLE app_private.income_expense_flow_ownership(income_expense_id integer PRIMARY KEY);
-      CREATE TEMP TABLE _e2e_vouchers(id integer PRIMARY KEY);
-      INSERT INTO _e2e_vouchers VALUES (1);
-      CREATE FUNCTION reject_change() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'blocked by guard'; END$$;
-      CREATE TRIGGER a00_flow_ownership_immutable BEFORE DELETE ON app_private.income_expense_flow_ownership
-        FOR EACH ROW EXECUTE FUNCTION reject_change();
-      CREATE TRIGGER a01_other_guard BEFORE DELETE ON app_private.income_expense_flow_ownership
-        FOR EACH ROW WHEN (OLD.income_expense_id=1 AND current_setting('fixture.fail',true)='yes') EXECUTE FUNCTION reject_change();
-      INSERT INTO app_private.income_expense_flow_ownership VALUES (2);
-    `);
-    for (const [mode, option] of Object.entries(modes)) {
-      await db.exec(`ALTER TABLE ${table} ${option} TRIGGER ${trigger}; INSERT INTO ${table} VALUES (1);`);
-      await db.exec("BEGIN; SET LOCAL fixture.fail='yes';");
-      await expect(db.exec(cleanup)).rejects.toThrow('blocked by guard');
-      await db.exec('ROLLBACK');
-      expect(await actualMode()).toBe(mode);
-      expect((await db.query(`SELECT count(*)::int AS count FROM ${table}`)).rows[0].count).toBe(2);
-      await db.exec(cleanup);
-      expect(await actualMode()).toBe(mode);
-      expect((await db.query(`SELECT income_expense_id FROM ${table}`)).rows).toEqual([{income_expense_id: 2}]);
+    for (const org of ['', 'dddd0000-0000-4000-8000-000000000001']) {
+      vi.stubEnv('FLEET_CI_ACCOUNTING_ORG', org);
+      vi.stubEnv('FLEET_CI_FINANCE_ORG_ID', org);
+      await expect(getAccountingPreflight(1, 1)).rejects.toThrow('tổ chức riêng trên TEST');
     }
   } finally {
-    await db.close();
+    vi.unstubAllEnvs();
   }
 });
 

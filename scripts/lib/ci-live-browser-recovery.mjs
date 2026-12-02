@@ -8,6 +8,7 @@ const idFields = {
   'rent-support': ['templateId'],
   'demo-actors': [],
   'browser-finance': ['roomId','voucherId','ownerId'],
+  'accounting-browser': ['roomId','customerId','ownerId','cashbookId'],
   'contract-finance-org': ['buildingId','cashbookId','ownerId','makerId'],
   'personal-finance': [],
   'draft-delete': ['overrideId'],
