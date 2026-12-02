@@ -4,7 +4,7 @@ import { withContractFinanceOrganization } from './financial-contract-organizati
 import { assertTestLease } from './lock.mjs';
 import { lit, psql } from './lib.mjs';
 
-export async function withAccountingBrowserFixture(options, run, verifyBeforeClose) {
+export async function withAccountingBrowserFixture(options, run, closingSql) {
   return withContractFinanceOrganization(options, async actors => {
     const { context, lease } = options;
     await assertTestLease(lease, context.test);
@@ -28,5 +28,5 @@ export async function withAccountingBrowserFixture(options, run, verifyBeforeClo
       ${fixtures.join('\n')}
     END $setup$;`);
     await run({ ...actors, FLEET_CI_ACCOUNTING_ORG: org });
-  }, { collection: true, verifyBeforeClose });
+  }, { collection: true, closingSql });
 }

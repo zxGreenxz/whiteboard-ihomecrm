@@ -8,7 +8,7 @@ import { METER_TEST_REF } from './meter-capture-fixture.mjs';
 // Historical canonical deposits require a maker assigned to the building by an owner.
 // Give the two disposable users only this new TEST tenant. Keep signed accounting evidence
 // in the closed tenant after the run, and retire the credentials and their memberships.
-export async function withContractFinanceOrganization({context,lease},run,{collection=false,reverseVoucher=false,verifyBeforeClose}={}) {
+export async function withContractFinanceOrganization({context,lease},run,{collection=false,reverseVoucher=false,closingSql}={}) {
   assert.equal(context.cred.testRef,METER_TEST_REF);
   assert.equal(context.url,'https://'+METER_TEST_REF+'.supabase.co');
   const org=randomUUID(), building=randomUUID(), cashbook=randomUUID();
@@ -119,8 +119,8 @@ export async function withContractFinanceOrganization({context,lease},run,{colle
           assert.ok(state.receipts<=1 && state.closed && state.balanced,
             'Unreconciled TEST voucher; retain the organization and recovery record');
         }
-        await verifyBeforeClose?.(org);
         psql(test,`BEGIN;
+          ${closingSql?.(org) ?? ''}
           DELETE FROM public.staff_assignments WHERE organization_id=${sqlOrg} AND building_id=${lit(building)} AND staff_id=${lit(maker)} AND role_id=${lit(role)};
           UPDATE public.organizations SET status='CLOSED' WHERE id=${sqlOrg} AND is_demo AND slug=${tag} AND created_by=${lit(owner)};
           COMMIT;`);
