@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
-import { cleanupReservationLiveFixture, createReservationLiveFixture, type ReservationLiveFixture } from './reservation-settlement-admin';
+import { queryTestFixture } from '../support/test-project-sql';
+import { cleanupReservationLiveFixture, createReservationLiveFixture, RESERVATION_DEMO_ORG, type ReservationLiveFixture } from './reservation-settlement-admin';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
@@ -22,7 +23,9 @@ async function settleFully(page: Page, fixture: ReservationLiveFixture, marker: 
   const dialog = page.getByRole('dialog', { name: 'Xử lý bỏ cọc', exact: true });
   const response = page.waitForResponse((r) => r.url().endsWith('/rpc/settle_reservation_deposit_v1'));
   await dialog.getByRole('button', { name: 'Xác nhận xử lý', exact: true }).click();
-  expect((await response).status()).toBe(200);
+  const receipt = await response;
+  expect(receipt.status()).toBe(200);
+  expect(await receipt.json()).toMatchObject({ sourceVoucherId: fixture.voucher_id, refundAmount: 0 });
   await expect(dialog).not.toBeVisible();
 }
 const displayDate = (iso: string) => iso.split('-').reverse().join('');
@@ -76,6 +79,18 @@ test('DEMO: an already-open contract form preserves input and recovers after ano
     await expect(form.getByLabel('Ghi chú')).toHaveValue(`${marker} bản nháp vẫn giữ`);
     await expect(form).not.toContainText(fixture.voucher_code);
     expect(contractErrors.filter((message) => !message.includes('code: 55000') || !message.includes('Phiếu cọc'))).toEqual([]);
+    const [saved] = await queryTestFixture<{
+      contract_count: number; link_count: number; settlements: number; source_contract: string | null;
+    }>(`SELECT
+        (SELECT count(*)::int FROM public.contracts c WHERE c.organization_id=r.organization_id AND c.room_id=r.id) AS contract_count,
+        (SELECT count(*)::int FROM public.contract_deposit_links l WHERE l.organization_id=r.organization_id AND l.income_expense_id=v.id) AS link_count,
+        (SELECT count(*)::int FROM public.reservation_deposit_settlements s WHERE s.organization_id=r.organization_id
+          AND s.room_id=r.id AND s.source_voucher_id=v.id AND s.created_by=v.user_id) AS settlements,
+        v.contract_id AS source_contract
+      FROM public.rooms r JOIN public.income_expenses v ON v.room_id=r.id AND v.organization_id=r.organization_id
+      WHERE r.organization_id='${RESERVATION_DEMO_ORG}' AND r.id='${roomId}' AND r.description='${marker}'
+        AND v.id='${fixture.voucher_id}' AND v.user_id='${fixture.owner_id}' AND v.notes='${marker}'`, true);
+    expect(saved).toEqual({ contract_count: 0, link_count: 0, settlements: 1, source_contract: null });
     expect(settlementErrors).toEqual([]);
   } finally {
     await Promise.all([contractContext.close(), settlementContext.close()]);
@@ -87,7 +102,7 @@ test('DEMO: authenticated accounting user without settlement permission sees no 
   test.setTimeout(90_000);
   const marker = `[E2E-RESERVATION:${randomUUID()}]`, roomId = randomUUID();
   try {
-    const fixture = await createReservationLiveFixture(marker, roomId);
+    await createReservationLiveFixture(marker, roomId);
     await login(page, 'ketoan');
     const row = await reservationRow(page, marker);
     await expect(row.getByRole('button', { name: 'Xử lý bỏ cọc', exact: true })).toHaveCount(0);
