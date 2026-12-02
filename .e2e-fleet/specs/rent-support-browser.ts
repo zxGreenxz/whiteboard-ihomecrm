@@ -91,6 +91,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
   const writerFailures: { name: string; status: number; error: unknown; request: Record<string, unknown> }[] = [];
   const headerCompleteNotificationReads: { method: string; path: string; responseStatus: number; failure: string }[] = [];
   const networkJobs: Promise<void>[] = []; browserAuditPending.set(page, networkJobs);
+  const pendingRequests = new Set<Request>();
   const navigation = createNavigationReadGuard({ appOrigin: f.app_url, testOrigin: TEST_ORIGIN });
   const pendingSupportReads = new Set<Request>(), reloadSupportReads = new Set<Request>();
   const navigationCancelledReads: unknown[] = [];
@@ -101,6 +102,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
   const subjectReads: { name: string; contract_ids: string[] }[] = [];
   browserAudits.set(page, { errors, blocked, networkFailures, writes, networkConsole, rpcFailures, writerFailures, headerCompleteNotificationReads, subjectReads, navigationCancelledReads });
   page.on('request', request => {
+    pendingRequests.add(request);
     navigation.started(request); if (isSupportRead(request)) pendingSupportReads.add(request);
     const name = new URL(request.url()).pathname.match(/^\/rest\/v1\/rpc\/([^/]+)$/)?.[1];
     if (!name || !READERS.has(name) || request.method() !== 'POST') return;
@@ -108,7 +110,11 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     const ids = body.p_contract_ids ?? (body.p_contract_id ? [body.p_contract_id] : []);
     if (ids.length) subjectReads.push({ name, contract_ids: ids });
   });
-  page.on('requestfinished', request => { navigation.finished(request); pendingSupportReads.delete(request); });
+  page.on('requestfinished', request => {
+    pendingRequests.delete(request);
+    navigation.finished(request);
+    pendingSupportReads.delete(request);
+  });
   const operations = new Set<string>(), allowedContracts = new Set(Object.values(f.subjects).map(subject => subject.contract_id));
   if (f.deposit_v3) allowedContracts.add(f.deposit_v3.contract_id);
   const readerContracts = new Set(allowedContracts);
@@ -140,6 +146,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     } else errors.push(message.text());
   } });
   page.on('requestfailed', request => { networkJobs.push((async () => {
+    pendingRequests.delete(request);
     const url = new URL(request.url()), failure = request.failure()?.errorText ?? '';
     const responseStatus = (await request.response())?.status();
     const cancelled = navigation.cancelled(request, failure, responseStatus);
@@ -270,6 +277,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     loseNextExecuteResponse: () => new Promise<unknown>(resolve => { expect(loseResponse).toBeUndefined(); loseResponse = resolve; }),
     reload: async () => { await page.waitForLoadState('networkidle'); snapshot(); await page.reload(); },
     verify: async (info: TestInfo, evidence: Record<string, unknown>) => {
+      await expect.poll(() => pendingRequests.size, { message: 'Wait for the audited browser requests to finish' }).toBe(0);
       await Promise.all(networkJobs);
       const path = info.outputPath('rent-support-proof.json');
       writeFileSync(path, JSON.stringify({ project: TEST_REF, source_sha: f.source_sha, organization_id: f.organization_id, ...evidence, writes, blocked, errors, networkFailures, networkConsole, expectedLostResponseConsole, navigationCancelledReads }, null, 2));

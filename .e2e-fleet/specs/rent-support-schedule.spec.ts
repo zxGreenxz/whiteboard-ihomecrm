@@ -362,9 +362,8 @@ for (const [role, width] of [['manager', 1440], ['contracts_only', 1440], ['cont
     } else await expect(editor.getByLabel('Người chịu hỗ trợ', { exact: true })).toHaveValue('SALE');
     await editor.getByRole('button', { name: 'Hủy', exact: true }).click();
     await expect(editor).toBeHidden();
-    await page.waitForLoadState('networkidle');
-    expect(audit.writes).toEqual([]);
     await audit.verify(info, { role, draft_id: f.role_draft.id, customer_only: role === 'contracts_only', viewport_widths: [width] });
+    expect(audit.writes).toEqual([]);
   });
 }
 
