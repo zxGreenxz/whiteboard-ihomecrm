@@ -1,5 +1,5 @@
 import type { APIRequestContext, Request } from '@playwright/test';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
@@ -49,9 +49,22 @@ it('records the exact TEST room and marker before writing, and clears the record
   const directory = await mkdtemp(join(tmpdir(),'reservation-journal-'));
   vi.stubEnv('FLEET_RESERVATION_JOURNAL',directory);
   try {
+    vi.stubEnv('FLEET_RESERVATION_OWNER_ID',room);
+    query.mockResolvedValueOnce([{id:owner}]);
+    await expect(createReservationLiveFixture(marker,room)).rejects.toThrow('TEST lease owner');
+    expect(await readdir(directory)).toEqual([]);
+    vi.stubEnv('FLEET_RESERVATION_OWNER_ID',owner);
     query.mockResolvedValueOnce([{id:owner}]).mockRejectedValueOnce(new Error('unconfirmed write'));
     await expect(createReservationLiveFixture(marker,room)).rejects.toThrow('unconfirmed write');
     expect(await readdir(directory)).toEqual([room+'.'+room]);
+    expect(await readFile(join(directory,room+'.'+room),'utf8')).toBe(owner);
+    vi.stubEnv('FLEET_RESERVATION_OWNER_ID',room);
+    vi.stubEnv('FLEET_USER_ID_CHUNHA',room);
+    query.mockResolvedValueOnce([{id:room}]);
+    await expect(cleanupReservationLiveFixture(marker,room)).rejects.toThrow('TEST recovery journal');
+    expect(await readdir(directory)).toEqual([room+'.'+room]);
+    vi.stubEnv('FLEET_USER_ID_CHUNHA',owner);
+    vi.stubEnv('FLEET_RESERVATION_OWNER_ID',owner);
     query.mockResolvedValueOnce([{id:owner}]).mockResolvedValueOnce([]);
     await cleanupReservationLiveFixture(marker,room,true);
     expect(await readdir(directory)).toEqual([room+'.'+room]);

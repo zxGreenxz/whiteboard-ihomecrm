@@ -177,7 +177,8 @@ describe('TEST durable run ownership', () => {
       await expect(withTestLock(target,lease=>withLiveBrowserFixtures({context:target,lease,directory,
         files:['.e2e-fleet/specs/reservation-contract-recovery.spec.ts'],
         env:{FLEET_TARGET_ENV:'TEST',FLEET_USER_ID_CHUNHA:ownerId}},async (_files,env)=>{
-        await writeFile(join(env.FLEET_RESERVATION_JOURNAL,roomId+'.'+markerId),'');
+        expect(env.FLEET_RESERVATION_OWNER_ID).toBe(ownerId);
+        await writeFile(join(env.FLEET_RESERVATION_JOURNAL,roomId+'.'+markerId),ownerId);
         throw new Error('interrupted browser');
       }),{saveIncompleteFixture:entry=>saveIncompleteBrowserFixture(entry,recovery)})).rejects.toThrow('Chưa xác minh dọn TEST');
       expect(db.marker).not.toBeNull();

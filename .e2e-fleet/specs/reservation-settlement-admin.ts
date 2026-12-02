@@ -1,5 +1,5 @@
 import type { APIRequestContext, Request } from '@playwright/test';
-import { rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { queryTestFixture, testPublicApi } from '../support/test-project-sql';
 import { USERS } from './auth';
@@ -38,6 +38,9 @@ async function reservationFixtureOwner() {
   const owner = owners[0]?.id;
   if (owners.length !== 1 || !owner || (process.env.FLEET_USER_ID_CHUNHA && owner !== process.env.FLEET_USER_ID_CHUNHA)) {
     throw new Error('Reservation fixture owner must match the authenticated TEST DEMO account');
+  }
+  if (process.env.FLEET_RESERVATION_JOURNAL && process.env.FLEET_RESERVATION_OWNER_ID!==owner) {
+    throw new Error('Reservation actor differs from the TEST lease owner');
   }
   return owner;
 }
@@ -160,7 +163,7 @@ export async function createReservationLiveFixture(marker: string, roomId: strin
   if (![0, 2, 'PREVIOUS_MONTH'].includes(receiptDaysAgo)) throw new Error('Invalid fixture receipt day');
   const owner = await reservationFixtureOwner();
   if (process.env.FLEET_ATTESTED_TEST_SHA && !q.journal) throw new Error('Attested reservation fixture lacks its recovery journal');
-  if (q.journal) await writeFile(q.journal,'',{flag:'wx',mode:0o600});
+  if (q.journal) await writeFile(q.journal,owner,{flag:'wx',mode:0o600});
   const receiptDate = receiptDaysAgo === 'PREVIOUS_MONTH'
     ? `(date_trunc('month',public.org_today_v1('${RESERVATION_DEMO_ORG}'))::date-1)`
     : `public.org_today_v1('${RESERVATION_DEMO_ORG}')-${receiptDaysAgo}`;
@@ -247,6 +250,14 @@ EXISTS(SELECT 1 FROM source WHERE id NOT IN(SELECT source_voucher_id FROM settle
 export async function cleanupReservationLiveFixture(marker: string, roomId: string, dryRun = false) {
   const q = checked(marker, roomId);
   const owner = await reservationFixtureOwner();
+  if (q.journal) {
+    const registered = await readFile(q.journal,'utf8').catch(error => {
+      if ((error as NodeJS.ErrnoException).code==='ENOENT') return null;
+      throw error;
+    });
+    if (registered===null) return;
+    if (registered!==owner) throw new Error('Reservation actor differs from its TEST recovery journal');
+  }
   const proof = literal(proofPattern(owner,roomId));
   await sql(`BEGIN;
 SET LOCAL statement_timeout='30s';

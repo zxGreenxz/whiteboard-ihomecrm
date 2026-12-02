@@ -75,7 +75,7 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
     ownerId:env.FLEET_USER_ID_CHUNHA,rooms:pending(),
   }));
   try {
-    await run(ordinary,{FLEET_RESERVATION_LIVE:'1',FLEET_RESERVATION_JOURNAL:journal});
+    await run(ordinary,{FLEET_RESERVATION_LIVE:'1',FLEET_RESERVATION_JOURNAL:journal,FLEET_RESERVATION_OWNER_ID:env.FLEET_USER_ID_CHUNHA});
   } finally {
     await withTestCleanup(lease,context.test,async cleanupLease=>{
       await assertTestLease(cleanupLease,context.test);
