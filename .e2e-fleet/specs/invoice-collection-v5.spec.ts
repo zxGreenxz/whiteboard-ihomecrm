@@ -270,7 +270,7 @@ async function createContractThroughUi(
     has: page.getByRole('heading', { name: /TẠO PHIẾU CHI HOA HỒNG/i }),
   });
   await expect(commissionDialog).toBeVisible();
-  await commissionDialog.getByRole('button', { name: 'Bỏ qua' }).click();
+  await commissionDialog.getByRole('button', { name: 'Để xử lý sau', exact: true }).click();
   await expect(commissionDialog).toBeHidden();
 
   return {
@@ -306,6 +306,7 @@ async function collectInvoiceThroughUi(
       .click();
   }
 
+  await expect(dialog.getByTitle('Tiền mặt luôn vào sổ tiền mặt riêng của người thu')).toBeVisible();
   await dialog.getByRole('button', { name: 'Thêm dòng thanh toán' }).click();
   const first = paymentCard(dialog, 1);
   const second = paymentCard(dialog, 2);

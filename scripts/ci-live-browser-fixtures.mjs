@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { readdirSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { financialRoomSpecs, withFinancialBrowserRoom } from './test-env/financial-browser-room.mjs';
+import { withAccountingBrowserFixture } from './test-env/accounting-browser-fixture.mjs';
 import { withDeferredReturnFixture } from './test-env/deferred-return-fixture.mjs';
 import { withPersonalFinanceBrowserFixtures } from './test-personal-finance-browser.mjs';
 import { METER_DEMO_ORG } from './test-env/meter-capture-fixture.mjs';
@@ -37,6 +38,8 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
     const spec=basename(file);
     if (financialRoomSpecs.has(spec)) {
       await withFinancialBrowserRoom(base,spec,variables=>run([file],variables));
+    } else if (spec==='accounting-chain.spec.ts' || spec==='invoice-collection-v5.spec.ts') {
+      await withAccountingBrowserFixture(base,variables=>run([file],variables));
     } else if (spec==='contract-moveout-deferred.spec.ts') {
       await withDeferredReturnFixture(base,variables=>run([file],variables));
     } else if (spec==='contract-draft-delete.spec.ts') {

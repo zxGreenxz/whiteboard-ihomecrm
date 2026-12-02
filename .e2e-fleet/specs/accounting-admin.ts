@@ -501,6 +501,11 @@ export async function getAccountingPreflight(
   plannedDeposit: number,
 ): Promise<AccountingPreflight> {
   const adminConfig = loadAdminConfig();
+  const roomId = process.env.FLEET_CI_ACCOUNTING_ROOM;
+  const customerId = process.env.FLEET_CI_ACCOUNTING_CUSTOMER;
+  if ((process.env.FLEET_ATTESTED_TEST_SHA || roomId || customerId) && !(roomId && customerId)) {
+    throw new Error('Cần đủ phòng và khách riêng cho bài kiểm thu tiền trên TEST.');
+  }
   const rows = await runSql<RawPreflightRow>(`
 WITH params AS (
   SELECT
@@ -584,6 +589,7 @@ eligible_room AS (
     ON room.building_id = building.id
    AND room.deleted_at IS NULL
    AND room.status = 'AVAILABLE'
+   ${roomId ? 'AND room.id = ' + uuidLiteral(roomId) : ''}
   JOIN public.accounts account
     ON account.id = building.default_account_id_tt
    AND account.organization_id = params.organization_id
@@ -649,6 +655,7 @@ customer AS (
   JOIN public.customers customer
     ON customer.organization_id = params.organization_id
    AND customer.deleted_at IS NULL
+   ${customerId ? 'AND customer.id = ' + uuidLiteral(customerId) + ' AND customer.user_id = params.actor_id' : ''}
   ORDER BY customer.full_name, customer.id
   LIMIT 1
 )
