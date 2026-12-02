@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
+const presence = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../lib/outbound-presence.json', () => ({ default: presence }));
 const state = vi.hoisted(() => ({
   sessions: new Map(), writes: [], calls: [], status: 'connected', persistError: null,
   claimAllowed: true, fenceAllowed: true, autoAllowed: true, automationResults: [],
@@ -75,6 +77,7 @@ const connect = () => {
   return api;
 };
 beforeEach(() => {
+  presence.enabled = false;
   state.priorJobs = [];
   state.automationResults = [];
   state.sessions.clear(); state.writes.length = 0; state.calls.length = 0;
@@ -86,6 +89,39 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('queue admission and delivery outcomes', () => {
+  it.each(['seen', 'typing'])('bỏ qua %s do trình duyệt cũ tạo dù tài khoản đang kết nối', async action => {
+    const api = connect();
+    api.sendSeenEvent = vi.fn();
+    api.sendTypingEvent = vi.fn();
+    const job = { ...makeJob({ action }), message_id: null, created_at: new Date().toISOString() };
+    await processJob(job);
+    expect(state.writes).toHaveLength(1);
+    expect(state.writes[0].patch).toMatchObject({ status: 'failed', result: { outcome: 'skipped', reason: 'PRESENCE_DISABLED' } });
+    expect(state.calls).toEqual([]);
+    expect(api.sendTypingEvent).not.toHaveBeenCalled();
+    expect(api.sendSeenEvent).not.toHaveBeenCalled();
+  });
+  it('không gửi typing nếu hết hạn trong lúc chờ database cho phép gửi', async () => {
+    presence.enabled = true;
+    vi.useFakeTimers();
+    const start = Date.now();
+    const api = connect();
+    api.sendTypingEvent = vi.fn();
+    state.beforeAdmissionReturns = async () => { vi.setSystemTime(start + 300); };
+    const job = { ...makeJob({ action: 'typing' }), message_id: null, created_at: new Date(start - 9900).toISOString() };
+    await processJob(job);
+    expect(state.calls.some(call => call.name === 'zalo_worker_begin_provider_v1')).toBe(true);
+    expect(api.sendTypingEvent).not.toHaveBeenCalled();
+    expect(state.writes[0].patch).toMatchObject({ status: 'failed', last_error: 'PRESENCE_EXPIRED' });
+  });
+  it.each(['typing', 'seen'])('kết thúc %s cũ trước khi đánh thức hoặc gọi nhà cung cấp', async action => {
+    presence.enabled = true;
+    const job = { ...makeJob({ action }), message_id: null, created_at: new Date(Date.now() - 86400000).toISOString() };
+    await processJob(job);
+    expect(state.writes).toHaveLength(1);
+    expect(state.writes[0].patch).toMatchObject({ last_error: 'PRESENCE_EXPIRED', result: { outcome: 'skipped' } });
+    expect(state.calls).toEqual([]);
+  });
   it.each([false,true])('dừng cả đợt khi danh sách đổi, cả sau khi chiếm tin (%s)', async claimed => {
     const api = connect();
     state.automationResults = [...(claimed ? [{ ok: true }] : []), { ok: false, restartBatch: true, reason: 'STALE_SALE_CONTENT' }];

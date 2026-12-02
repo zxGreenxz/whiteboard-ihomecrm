@@ -15,6 +15,7 @@ import QRCode from 'qrcode';
 import { sb, log, sessions, loggingIn, reloginState, uaFor } from './ctx.js';
 import { saveSession, loadSession } from './session-store.js';
 import { attachSession } from './inbound.js';
+import { wakeSessionJobs } from './queue-session.js';
 import { isCurrentLogin, stopAccountSession } from './session-lifecycle.js';
 import { isLeaseActive } from './lease.js';
 
@@ -135,6 +136,13 @@ async function afterLogin(account, api, { viaQR = false } = {}) {
     loginRequestedAt: account.login_requested_at || null,
   });
   resetReloginState(id);
+  // A queue outage must not turn a successful provider login into a login error.
+  try {
+    if (isLeaseActive() && sessions.get(id)?.api === api) {
+      const { error } = await wakeSessionJobs(sb, id, account.organization_id);
+      if (error) log('wake queue', id, error.message);
+    }
+  } catch (error) { log('wake queue', id, error.message); }
   return api;
 }
 

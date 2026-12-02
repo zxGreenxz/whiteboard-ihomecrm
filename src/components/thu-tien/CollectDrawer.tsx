@@ -45,6 +45,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { uploadReceiptToStorage } from '@/lib/receiptUpload';
+import { startCollectionTiming } from '@/lib/collectionTiming';
 import { InvoiceDetailCard } from './InvoiceDetailCard';
 import { CollectKeypad } from './CollectKeypad';
 import { CollectPayForm, type PayFormState, type PayFormSubmit } from './CollectPayForm';
@@ -204,8 +205,9 @@ export function CollectDrawer({
    * LỰC cùng tổng tiền trong 30 phút ⇒ hỏi lại, nêu giờ thu + người thu. Không đọc
    * được lịch sử thu thì dừng và yêu cầu tải lại để tránh ghi nhận trùng.
    */
-  const guardDuplicate = async (grossAmount: number, run: () => Promise<void>) => {
+  const guardDuplicate = async (grossAmount: number, run: (timing: ReturnType<typeof startCollectionTiming>) => Promise<void>) => {
     if (checkingRef.current || writingRef.current || blocked) return;
+    const timing = startCollectionTiming('drawer');
     checkingRef.current = true;
     setFailure('');
     setCheckingDup(true);
@@ -223,13 +225,13 @@ export function CollectDrawer({
       setCheckingDup(false);
     }
     if (question) {
-      setDupAsk({ question, run });
+      setDupAsk({ question, run: () => run(startCollectionTiming('drawer')) });
       return;
     }
-    await run();
+    await run(timing);
   };
 
-  const collectKeypad = async () => {
+  const collectKeypad = async (timing: ReturnType<typeof startCollectionTiming>) => {
     if (writingRef.current || blocked) return;
     writingRef.current = true; setWriting(true);
     try {
@@ -244,7 +246,10 @@ export function CollectDrawer({
               notes: noteDraft,
             })
           : await collect({ invoice, amount: enteredVal, notes: noteDraft, allowRounding });
-      if (readOutcome(res)) onClose();
+      if (readOutcome(res)) {
+        onClose();
+        timing.feedbackShown();
+      }
     } catch (e) {
       reportFailure(e);
     } finally {writingRef.current=false;setWriting(false);}
@@ -316,10 +321,10 @@ export function CollectDrawer({
   // Chứng từ đã chọn phải tải thành công trước khi ghi nhận khoản thu.
   const submitPayForm = (payload: PayFormSubmit) => {
     const gross = payload.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
-    return guardDuplicate(gross, () => runPayForm(payload));
+    return guardDuplicate(gross, timing => runPayForm(payload, timing));
   };
 
-  const runPayForm = async ({ lines, keepAsCredit, changeAmount, paymentDate, receiptFile }: PayFormSubmit) => {
+  const runPayForm = async ({ lines, keepAsCredit, changeAmount, paymentDate, receiptFile }: PayFormSubmit, timing: ReturnType<typeof startCollectionTiming>) => {
     if (writingRef.current || blocked) return;
     writingRef.current=true;setWriting(true);setReceiptError('');
     try {
@@ -330,6 +335,7 @@ export function CollectDrawer({
           url = await uploadReceiptToStorage(receiptFile);
           if (!url) throw new TypeError('Missing receipt upload result');
           uploadedFiles.current.set(receiptFile,url);
+          timing.receiptReady();
         } catch (error) {
           console.error('Collection receipt upload failed',error);
           setReceiptError(`Chưa tải được chứng từ ${receiptFile.name}. Khoản thu chưa được gửi. Giữ ảnh và thử tải lại.`);
@@ -355,7 +361,7 @@ export function CollectDrawer({
             .map((line) => [line.method, line.accountId as string]),
         ),
       });
-      readOutcome(result);
+      if (readOutcome(result)) timing.feedbackShown();
       // Thu xong → invoice cập nhật (remaining 0) → form tự ẩn, hiện "Đã thu đủ".
     } catch (e) {
       reportFailure(e);
@@ -585,7 +591,7 @@ export function CollectDrawer({
               disabled={!canRecordPayment || isCollecting || uploading || checkingDup || writing || blocked || loadingItems || itemsError || !!receivingStatus}
               onClick={() => { if (payState?.payload) void submitPayForm(payState.payload); else setValidationAttempt(value => value + 1); }}
             >
-              {uploading || isCollecting ? 'Đang ghi…' : checkingDup ? 'Đang kiểm…' : `Thu ${fmtShort(payState?.total ?? remaining)}`}
+              {uploading ? 'Đang tải chứng từ…' : isCollecting || writing ? 'Đang ghi…' : checkingDup ? 'Đang kiểm…' : `Thu ${fmtShort(payState?.total ?? remaining)}`}
               {payState && payState.overpay > 0 && (
                 <small>
                   {payState.keepAsCredit ? 'nợ khách ' : 'thối '}

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import {cleanup,render,screen,fireEvent,waitFor} from '@testing-library/react';
+const receiptUpload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/receiptUpload', () => ({ uploadReceiptToStorage: receiptUpload }));
 const h=vi.hoisted(()=>({record:vi.fn(),recent:vi.fn(),close:vi.fn(),accounts:[{id:'book',name:'Sổ thu',is_virtual:false,organization_id:'org'}],books:{collectorUserId:'u1',personalCashBook:{id:'book',name:'Sổ thu'},TK:[],TT:[]}}));
 vi.mock('@/hooks/useInvoicePayments',()=>({useRecordPaymentRPC:()=>({mutateAsync:h.record,isPending:false})}));
 vi.mock('@/hooks/useAccounts',()=>({useAccounts:()=>({data:h.accounts})}));
@@ -14,6 +16,22 @@ const invoice={id:'invoice',organization_id:'org',building_id:'b1',invoice_numbe
 beforeEach(()=>{vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}});vi.clearAllMocks();h.record.mockReset();h.recent.mockResolvedValue([]);HTMLElement.prototype.scrollIntoView=vi.fn();});
 afterEach(cleanup);
 const show=()=>render(<RecordPaymentDialog open onOpenChange={h.close} invoice={invoice as never}/>);
+it('giữ ảnh khi tải lỗi, chỉ ghi tiền một lần sau khi tải lại thành công', async () => {
+  URL.createObjectURL = vi.fn(() => 'blob:receipt');
+  const file = new File(['image'], 'bien-lai.jpg', { type: 'image/jpeg' });
+  receiptUpload.mockRejectedValueOnce(new Error('Upload failed')).mockResolvedValueOnce('https://storage.test/receipt.webp');
+  show();
+  const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+  fireEvent.change(input, { target: { files: [file] } });
+  const submit = screen.getByRole('button', { name: 'Ghi nhận thanh toán' });
+  fireEvent.click(submit);
+  expect(await screen.findByText(/Chưa gửi lệnh thu tiền/)).toBeTruthy();
+  expect(h.record).not.toHaveBeenCalled();
+  expect(screen.getByText(file.name)).toBeTruthy();
+  fireEvent.click(submit);
+  await waitFor(() => expect(h.record).toHaveBeenCalledOnce());
+  expect(h.record.mock.lastCall?.[0].receipt_image_url).toBe('https://storage.test/receipt.webp');
+});
 it('D06 tiền không hợp lệ focus đúng ô và aria-invalid, không gửi',async()=>{
  show();const amount=screen.getByLabelText('Tiền khách đưa *');
  fireEvent.change(amount,{target:{value:'0'}});fireEvent.click(screen.getByRole('button',{name:'Ghi nhận thanh toán'}));

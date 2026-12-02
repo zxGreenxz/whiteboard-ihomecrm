@@ -27,6 +27,7 @@ import { validateAutomationDelivery } from './automation-delivery.js';
 import { LOCK_NOTICE_GAP_MS, lockNoticeKey } from './room-lock-notice.js';
 import { finalizeSend, sendReceipt } from './send-finalization.js';
 import { deliverSaleAdvice } from './sale-advice-channel.js';
+import { finishObsoletePresence, nextSessionWait, presenceDeadline, wakeSessionJobs } from './queue-session.js';
 
 async function jobDone(jobId, extra = {}) {
   const { data, error } = await sb.from('zalo_send_queue')
@@ -101,6 +102,8 @@ function fencedSession(session, job, delivery) {
             ingress.organizationId !== job.organization_id || ingress.instanceId !== INSTANCE_ID)) {
           throw new Error('HERMES_DELIVERY_CHANGED: nội dung hoặc phiên gửi không khớp');
         }
+        const expiresAt = presenceDeadline(job);
+        if (expiresAt !== null && Date.now() >= expiresAt) throw new Error('PRESENCE_EXPIRED');
         const { data, error } = await sb.rpc(job.hermes_group_dispatch_id ?
           'zalo_worker_begin_hermes_group_provider_v1' : 'zalo_worker_begin_provider_v1', {
           p_job_id: job.id, p_instance_id: INSTANCE_ID,
@@ -110,6 +113,9 @@ function fencedSession(session, job, delivery) {
           } } : {}),
         });
         if (error || data !== true) throw new Error(`PROVIDER_NOT_ADMITTED: ${error?.message || 'lease, tài khoản hoặc job đã thay đổi'}`);
+        // The admission round trip can outlast a typing/seen signal. No provider
+        // method has been invoked for this signal yet.
+        if (expiresAt !== null && Date.now() >= expiresAt) throw new Error('PRESENCE_EXPIRED');
         delivery.started = true;
         // Admission awaited database/network work. A stop/relogin may have
         // replaced the RAM session while it was in flight. Keep the admitted
@@ -290,6 +296,7 @@ export async function processJob(job) {
   let claimed = false;
   const delivery = { started: false, receiptIds: [] };
   try {
+    const initialSession = sessions.get(job.account_id);
     const scope = await validateZaloCommandScope(job);
     if (!scope.ok) {
       logScopeRejection(job, scope);
@@ -301,9 +308,24 @@ export async function processJob(job) {
       await jobFail(job, 'ACCOUNT_DISCONNECTED: người dùng đã ngắt kết nối', { claimed: false });
       return;
     }
+    try {
+      if (await finishObsoletePresence(sb, job)) return;
+    } catch (error) {
+      log('presence queue', job.id, error.message);
+      await deferJob(job, 'WAITING_DATABASE: chưa kiểm tra được tín hiệu hội thoại');
+      return;
+    }
     const session = sessions.get(job.account_id);
     if (!session || scope.account.status !== 'connected') {
-      await deferJob(job, 'WAITING_SESSION: đang chờ tài khoản kết nối');
+      const { error } = await sb.from('zalo_send_queue').update(nextSessionWait(job))
+        .eq('id', job.id).eq('status', 'queued').is('provider_started_at', null);
+      if (error) { log('wait for session', job.id, error.message); return; }
+      // Login can finish while the defer write is in flight.
+      const current = sessions.get(job.account_id);
+      if (current && current !== initialSession) {
+        const wake = await wakeSessionJobs(sb, job.account_id, job.organization_id);
+        if (wake.error) log('wake queue', job.account_id, wake.error.message);
+      }
       return;
     }
     const automation = await validateAutomationDelivery(job);

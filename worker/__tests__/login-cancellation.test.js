@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   latest: null, sessions: new Map(), loggingIn: new Set(), relogin: new Map(),
-  login: vi.fn(), saved: vi.fn(), attached: vi.fn(), active: true,
+  login: vi.fn(), saved: vi.fn(), attached: vi.fn(), wake: vi.fn(), active: true,
 }));
 vi.mock('zca-js', () => ({ Zalo: class { loginQR(...args) { return state.login(...args); } } }));
 vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:qr' } }));
 vi.mock('../lib/lease.js', () => ({ isLeaseActive: () => state.active }));
 vi.mock('../lib/session-store.js', () => ({ saveSession: state.saved, loadSession: () => null }));
 vi.mock('../lib/inbound.js', () => ({ attachSession: state.attached }));
+vi.mock('../lib/queue-session.js', () => ({ wakeSessionJobs: state.wake }));
 vi.mock('../lib/ctx.js', () => ({
   sessions: state.sessions, loggingIn: state.loggingIn, reloginState: state.relogin, log: () => {}, uaFor: () => 'fixture-agent',
   sb: { from: () => {
@@ -36,6 +37,8 @@ beforeEach(() => {
   state.latest = { ...account }; state.active = true;
   state.sessions.clear(); state.loggingIn.clear(); state.relogin.clear();
   state.login.mockReset(); state.saved.mockClear(); state.attached.mockClear();
+  state.attached.mockImplementation(async (id, _owner, api) => { state.sessions.set(id, { api }); });
+  state.wake.mockReset().mockResolvedValue({ error: null });
 });
 describe('late QR callbacks respect cancellation', () => {
   it('cannot restore waiting_scan or attach after user disconnects', async () => {
@@ -50,6 +53,7 @@ describe('late QR callbacks respect cancellation', () => {
     expect(state.saved).not.toHaveBeenCalled();
     expect(state.attached).not.toHaveBeenCalled();
     expect(loggedIn.listener.stop).toHaveBeenCalledOnce();
+    expect(state.wake).not.toHaveBeenCalled();
   });
   it('cannot attach a stale QR response to a newer connection request', async () => {
     const loggedIn = api();
@@ -68,6 +72,15 @@ describe('late QR callbacks respect cancellation', () => {
     expect(state.latest.status).toBe('connected');
     expect(state.saved).toHaveBeenCalledOnce();
     expect(state.attached).toHaveBeenCalledOnce();
+    expect(state.wake).toHaveBeenCalledWith(expect.anything(), account.id, account.organization_id);
+  });
+  it('giữ phiên đã gắn khi đánh thức hàng đợi lỗi', async () => {
+    const loggedIn = api();
+    state.login.mockResolvedValue(loggedIn);
+    state.wake.mockRejectedValue(new Error('database unavailable'));
+    await startLoginQR(account);
+    expect(state.latest.status).toBe('connected');
+    expect(state.sessions.get(account.id)?.api).toBe(loggedIn);
   });
   it('does not start provider login after worker lease has stopped', async () => {
     state.active = false;

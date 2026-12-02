@@ -54,8 +54,8 @@ import { duplicateCollectionQuestion, findRecentDuplicateCollection } from '@/li
 import { useAuth } from '@/hooks/useAuth';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import { DollarSign, CheckCircle, Upload, X, Image, Loader2, Plus, Minus } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
-import { getSessionUser } from "@/lib/authSession";
+import { uploadReceiptToStorage } from '@/lib/receiptUpload';
+import { startCollectionTiming } from '@/lib/collectionTiming';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
 import { toast } from 'sonner';
@@ -93,17 +93,6 @@ const parseVN = (s: string): number => {
   return digits ? parseInt(digits, 10) : 0;
 };
 
-// Storage trả 409 (hoặc message "already exists"/"duplicate") khi object đã tồn
-// tại. Với uploadKey ổn định, đây chính là dấu hiệu retry an toàn: lần trước đã
-// tải ảnh lên nhưng response timeout → coi như thành công, tái dùng URL cũ.
-const isExistingStorageObjectError = (error: unknown): boolean => {
-  const storageError = error as { statusCode?: string | number; message?: string } | null;
-  const message = storageError?.message?.toLowerCase() ?? '';
-  return String(storageError?.statusCode ?? '') === '409'
-    || message.includes('already exists')
-    || message.includes('duplicate');
-};
-
 type PaymentMethod = 'TM' | 'TT' | 'TK';
 
 const METHOD_NAME: Record<PaymentMethod, string> = { TM: 'Tiền mặt', TK: 'Chuyển khoản', TT: 'Thanh toán' };
@@ -131,8 +120,6 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   const collectionAttemptRef = useRef<{
     fingerprint: string;
     request: RecordPaymentRPCData | null;
-    // uploadKey ổn định để retry sau timeout tái dùng đúng object Storage.
-    uploadKey: string;
     // started = đã gọi RPC ghi tiền ít nhất 1 lần cho attempt này.
     started: boolean;
   } | null>(null);
@@ -435,42 +422,12 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     }
   };
 
-  const uploadReceiptImage = async (uploadKey: string): Promise<string | null> => {
-    if (!receiptImage) return null;
-
-    const user = await getSessionUser();
-    if (!user) throw new Error('Not authenticated');
-
-    const fileExt = receiptImage.name.split('.').pop();
-    // Đường dẫn ổn định (uploadKey) để retry sau timeout an toàn: nếu lần trước
-    // đã tới Storage nhưng response mất, lần sau gặp 409 → coi như thành công.
-    const fileName = `${user.id}/${uploadKey}_receipt.${fileExt}`;
-
-    const { error } = await supabase.storage
-      .from('payment-receipts')
-      .upload(fileName, receiptImage, {
-        cacheControl: '3600',
-        upsert: false,
-      });
-
-    if (error && !isExistingStorageObjectError(error)) {
-      // KHÔNG fallback: bucket 'documents' không tồn tại trên production
-      // (audit 02/09/2026) — nhánh fallback cũ chỉ che mờ lỗi thật.
-      console.error('Upload error:', error);
-      return null;
-    }
-
-    const { data: urlData } = supabase.storage
-      .from('payment-receipts')
-      .getPublicUrl(fileName);
-    return urlData.publicUrl;
-  };
-
   const rejectField=(name:`payment_lines.${number}.account_id`|'change_account_id',message:string)=>{
     setError(name,{type:'manual',message});void focusFirstError({[name]:message},{root:formRef.current});
   };
   const onSubmit = async (data: PaymentFormData) => {
     if (!invoice) return;
+    const timing = startCollectionTiming('invoice');
 
     try {
       setIsUploading(true);
@@ -612,14 +569,13 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
         collectionAttemptRef.current = {
           fingerprint,
           request: null,
-          uploadKey: `collect-receipt-${crypto.randomUUID()}`,
           started: false,
         };
       }
       const attempt = collectionAttemptRef.current!;
       if (!attempt.request) {
-        let receiptImageUrl: string | null = null;
-        if (receiptImage) receiptImageUrl = await uploadReceiptImage(attempt.uploadKey);
+        const receiptImageUrl = receiptImage ? await uploadReceiptToStorage(receiptImage) : null;
+        if (receiptImage) timing.receiptReady();
         const lastLineIndex = data.payment_lines.length - 1;
         attempt.request = {
           invoice_id: invoice.id,
@@ -664,6 +620,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       await recordMutation.mutateAsync(request);
       collectionAttemptRef.current = null;
       handleClose();
+      timing.feedbackShown();
     } catch (error) {
       console.error('Payment error:', error);
       const started=!!collectionAttemptRef.current?.started;

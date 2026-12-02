@@ -27,6 +27,10 @@ tự re-login từ cookie; **dùng tài khoản phụ riêng cho worker**.
 
 ## Chạy bằng Docker trên VPS (giữ 24/7)
 
+CRM và worker dùng chung [cấu hình tín hiệu hội thoại](lib/outbound-presence.json).
+Đặt `enabled` thành `false` để tắt gửi “đã xem” và “đang nhập” sang Zalo.
+Để bật lại, đổi thành `true` và phát hành cả worker lẫn web. Các tín hiệu worker đã bỏ qua khi tắt sẽ không được gửi lại.
+
 Worker chạy trên VPS iHomeCRM (alias SSH `ihome-vps`), container `ihome-zalo-worker`, dựng từ đúng một SHA
 trên `main` bằng [`deploy/zalo-worker.sh`](deploy/zalo-worker.sh).
 
