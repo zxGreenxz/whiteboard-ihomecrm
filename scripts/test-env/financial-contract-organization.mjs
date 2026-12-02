@@ -8,7 +8,7 @@ import { METER_TEST_REF } from './meter-capture-fixture.mjs';
 // Historical canonical deposits require a maker assigned to the building by an owner.
 // Give the two disposable users only this new TEST tenant. Keep signed accounting evidence
 // in the closed tenant after the run, and retire the credentials and their memberships.
-export async function withContractFinanceOrganization({context,lease},run,{collection=false}={}) {
+export async function withContractFinanceOrganization({context,lease},run,{collection=false,reverseVoucher=false}={}) {
   assert.equal(context.cred.testRef,METER_TEST_REF);
   assert.equal(context.url,'https://'+METER_TEST_REF+'.supabase.co');
   const org=randomUUID(), building=randomUUID(), cashbook=randomUUID();
@@ -26,7 +26,8 @@ export async function withContractFinanceOrganization({context,lease},run,{colle
       [member,['buildings.view','rooms.view','categories.view','customers.view','contracts.view','contracts.create','contracts.edit',
         'contracts.terminate','deposits.view','deposits.create','income_expenses.view','income_expenses.create',
         'income_expenses.cancel','income_expenses.approve','invoices.view','invoices.create','invoices.edit',
-        'cashbooks.view','thu_tien.collect',...(collection?['invoices.record_payment','thu_tien.undo','thu_tien.view',...reporting]:[])]],
+        'cashbooks.view','thu_tien.collect',...(reverseVoucher?['income_expenses.reverse']:[]),
+        ...(collection?['invoices.record_payment','thu_tien.undo','thu_tien.view',...reporting]:[])]],
       [makerMember,['buildings.view','rooms.view','categories.view','income_expenses.view','income_expenses.create','cashbooks.view']],
     ];
     const permissions=actorAccess.flatMap(([membership,keys])=>keys.map(key=>{
@@ -88,6 +89,15 @@ export async function withContractFinanceOrganization({context,lease},run,{colle
         INSERT INTO public.income_expense_types(id,organization_id,user_id,name,type,is_deposit)
           VALUES(${lit(randomUUID())},${sqlOrg},${lit(owner)},${tag},'income',true);
         COMMIT;`);
+      if (reverseVoucher) {
+        psql(test,`BEGIN; DO $preflight$ BEGIN
+          IF (SELECT allowed FROM app_private.authorize_tenant_action_v3(
+            ${lit(owner)},${sqlOrg},'income_expenses.reverse',${lit(building)},NULL)) IS DISTINCT FROM TRUE
+            OR NOT EXISTS(SELECT FROM public.cashbook_possession_bindings WHERE organization_id=${sqlOrg}
+              AND membership_id=${lit(member)} AND cashbook_id=${lit(cashbook)} AND possession_kind='CUSTODIAN')
+          THEN RAISE EXCEPTION 'The TEST receipt must be reversible before it is created'; END IF;
+          END $preflight$; ROLLBACK;`);
+      }
       await run({...actors,FLEET_CI_FINANCE_ORG_ID:org,FLEET_CI_FINANCE_CASHBOOK:cashbook,
         ...(collection?{FLEET_CI_ACCOUNTING_BUILDING:building}:{})});
     } finally {
