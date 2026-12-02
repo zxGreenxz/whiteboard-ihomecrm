@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { batBuocDichTest, lit, PhienPsql, testEnvSignal } from './lib.mjs';
 
 // The advisory session may die while an independent HTTP write is still running.
@@ -85,7 +86,8 @@ export async function withTestCleanup(lease, test, cleanup, owner = defaultClean
   }
 }
 
-export async function withTestLock({ cred, test }, work, { saveIncompleteFixture } = {}) {
+export async function withTestLock({ cred, test }, work, { saveIncompleteFixture, waitForLockMs = 0 } = {}) {
+  if (!Number.isSafeInteger(waitForLockMs) || waitForLockMs < 0) throw new TypeError('Invalid TEST lock wait');
   const shutdown = testEnvSignal();
   shutdown.throwIfAborted();
   await batBuocDichTest(cred, test);
@@ -97,8 +99,14 @@ export async function withTestLock({ cred, test }, work, { saveIncompleteFixture
   attachSession(entry);
   let claimed = false, result, failure;
   try {
-    const acquired = (await query(entry, "SELECT pg_try_advisory_lock(hashtext('test-env-sync'));")).trim();
-    if (acquired !== 't') throw new Error('TEST đang được đồng bộ/kiểm thử bởi lượt khác; dừng trước khi ghi.');
+    const deadline = performance.now() + waitForLockMs;
+    // Only repeat advisory acquisition. Work, cleanup and the durable marker are never retried here.
+    while ((await query(entry, "SELECT pg_try_advisory_lock(hashtext('test-env-sync'));")).trim() !== 't') {
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) throw new Error('TEST đang được đồng bộ/kiểm thử bởi lượt khác; dừng trước khi ghi.');
+      await delay(Math.min(5000, remaining), undefined, { signal: lease.signal });
+    }
+    lease.signal.throwIfAborted();
     await query(entry, `CREATE TABLE IF NOT EXISTS test_env.active_run (
       singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
       token uuid NOT NULL, started_at timestamptz NOT NULL DEFAULT now(), process_id integer NOT NULL

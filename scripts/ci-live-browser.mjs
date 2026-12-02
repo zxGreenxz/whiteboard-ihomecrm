@@ -136,7 +136,10 @@ try {
       },{profitOwner:files.includes('.e2e-fleet/specs/profit-ledger.spec.ts')});
     }
     assert.deepEqual([...passed].sort(),[...files].sort(),'Incomplete browser fixture execution');
-  },{saveIncompleteFixture:record=>saveIncompleteBrowserFixture(record,resolve('.gate-evidence/live-browser-tests/recovery'))});
+  },{
+    waitForLockMs: 20 * 60_000,
+    saveIncompleteFixture:record=>saveIncompleteBrowserFixture(record,resolve('.gate-evidence/live-browser-tests/recovery')),
+  });
 } finally {
   await server?.close();
   await rm(temp,{recursive:true,force:true});
