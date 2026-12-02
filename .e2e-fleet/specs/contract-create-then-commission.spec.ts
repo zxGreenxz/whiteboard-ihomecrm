@@ -1,3 +1,4 @@
+import { ciRoomQuery, contractFinanceOrg } from '../support/financial-browser-room';
 import { queryTestFixture } from '../support/test-project-sql';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -55,7 +56,7 @@ import { login, trackConsoleErrors } from './auth';
  *     npx playwright test specs/contract-create-then-commission.spec.ts
  */
 
-const DEMO_ORG = 'dddd0000-0000-4000-8000-000000000001';
+const DEMO_ORG = contractFinanceOrg();
 
 /** Trần debounce của hub realtime là 2,4 s — chờ vượt qua nó rồi mới đo. */
 const QUA_TRAN_DEBOUNCE_MS = 4_000;
@@ -183,7 +184,7 @@ test('tạo HĐ qua UI → modal hoa hồng giữ nguyên thứ người dùng �
       auth,
       `rooms?select=id,name,status,building_id&building_id=in.(${buildings
         .map((b) => b.id)
-        .join(',')})&status=eq.AVAILABLE&deleted_at=is.null`,
+        .join(',')})&status=eq.AVAILABLE&deleted_at=is.null${ciRoomQuery()}`,
     )) as { id: string; name: string; status: string; building_id: string }[];
     const activeContracts = (await sbGet(
       auth,
@@ -281,8 +282,19 @@ test('tạo HĐ qua UI → modal hoa hồng giữ nguyên thứ người dùng �
       .first()
       .fill(tienThue.replace(/\D/g, ''));
 
+    if (process.env.TEST_ENV_ONLY === '1') {
+      const book = form.getByLabel('Lần cọc 1: sổ quỹ');
+      await book.click();
+      await page.getByRole('option', { name: 'ci-finance-' + DEMO_ORG, exact: true }).click();
+    }
     // ── 3. Lưu → modal hoa hồng phải tự mở ───────────────────────────────────
     await form.getByRole('button', { name: 'Lưu', exact: true }).click();
+    const saveChoice = page.getByRole('dialog', { name: 'Bạn muốn lưu hợp đồng thế nào?' });
+    const signingReceipt = page.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/rest/v1/rpc/create_contract_v2');
+    await saveChoice.getByRole('button', { name: 'Xác nhận ký', exact: true }).click();
+    const signed = await signingReceipt;
+    expect(signed.status(), 'Máy chủ phải xác nhận ký hợp đồng').toBe(200);
 
     const modal = page.getByRole('dialog').filter({
       has: page.getByRole('heading', { name: 'Tạo phiếu chi hoa hồng' }),
@@ -385,11 +397,20 @@ test('tạo HĐ qua UI → modal hoa hồng giữ nguyên thứ người dùng �
     await expect(modal.getByRole('button', { name: 'Tạo phiếu chi' })).toBeEnabled();
 
     // ── 6. Bỏ qua — bài này KHÔNG tạo phiếu hoa hồng ─────────────────────────
-    await modal.getByRole('button', { name: 'Bỏ qua' }).click();
+    await modal.getByRole('button', { name: 'Để xử lý sau', exact: true }).click();
     await expect(modal).toBeHidden();
 
     expect(errs, `console errors: ${errs.join(' | ')}`).toEqual([]);
   } finally {
+    try {
+      // CI releases its synthetic room through the parent while it holds the TEST lease.
+      if (process.env.TEST_ENV_ONLY !== '1') await cleanLocalFixtures();
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  async function cleanLocalFixtures() {
     // Phiếu "bắn realtime": huỷ qua đúng đường nghiệp vụ trước, SQL chỉ là lưới
     // an toàn nếu RPC không chạy được.
     if (auth && depositVoucherIds.length > 0) {
@@ -426,13 +447,10 @@ test('tạo HĐ qua UI → modal hoa hồng giữ nguyên thứ người dùng �
     if (roomId && roomStatus0) {
       sql.push(`update public.rooms set status = '${roomStatus0}' where id = '${roomId}';`);
     }
+    const cleanupErrors: unknown[] = [];
     for (const stmt of sql) {
-      try {
-        await mgmtQuery(stmt);
-      } catch (e) {
-        console.error('[cleanup] bỏ qua lỗi:', (e as Error).message.slice(0, 300));
-      }
+      try { await mgmtQuery(stmt); } catch (error) { cleanupErrors.push(error); }
     }
-    await ctx.close();
+    if (cleanupErrors.length) throw new AggregateError(cleanupErrors, 'Không dọn được fixture hợp đồng');
   }
 });

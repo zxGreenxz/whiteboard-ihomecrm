@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2059,
+  "tongSoFileTest": 2060,
   "soFileDocBangFs": 523,
-  "tongLoiGoi": 1432,
-  "khongPhanLoaiDuoc": 627,
+  "tongLoiGoi": 1433,
+  "khongPhanLoaiDuoc": 628,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -1166,6 +1166,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "scripts/__tests__/test-env-lock.test.mjs",
+      "soGoi": 3,
+      "loai": {},
+      "khongPhanLoaiDuoc": 3
+    },
+    {
       "file": "src/components/income-expenses/__tests__/IncomeExpenseFormShareholderAdvance.test.tsx",
       "soGoi": 3,
       "loai": {
@@ -1814,12 +1820,6 @@
         "sql": 2
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "scripts/__tests__/test-env-lock.test.mjs",
-      "soGoi": 2,
-      "loai": {},
-      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "scripts/__tests__/thu-public-execute-sql.test.mjs",

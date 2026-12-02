@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { basename } from 'node:path';
+import { financialRoomSpecs, withFinancialBrowserRoom } from './test-env/financial-browser-room.mjs';
 import { withDeferredReturnFixture } from './test-env/deferred-return-fixture.mjs';
 import { withPersonalFinanceBrowserFixtures } from './test-personal-finance-browser.mjs';
 import { METER_DEMO_ORG } from './test-env/meter-capture-fixture.mjs';
@@ -18,7 +19,9 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
   const ordinary=[];
   for (const file of files) {
     const spec=basename(file);
-    if (spec==='contract-moveout-deferred.spec.ts') {
+    if (financialRoomSpecs.has(spec)) {
+      await withFinancialBrowserRoom(base,spec,variables=>run([file],variables));
+    } else if (spec==='contract-moveout-deferred.spec.ts') {
       await withDeferredReturnFixture(base,variables=>run([file],variables));
     } else if (spec==='contract-draft-delete.spec.ts') {
       await withDraftDeleteFixture(base,variables=>run([file],variables));
