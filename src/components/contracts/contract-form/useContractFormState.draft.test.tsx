@@ -7,16 +7,19 @@ import { emptyContractDraftPayload, emptyDraftOwner, type ContractDraft } from '
 import { buildContractDraftPayload } from '@/lib/contractDraftEditor';
 import { useContractFormState } from './useContractFormState';
 
-const defaults = vi.hoisted(() => ({ rows: [] as unknown[], exitRows: [] as unknown[], buildingError: false, roomError: false, serviceError: false, accountError: false, orphanError: false }));
+const defaults = vi.hoisted(() => ({ rows: [] as unknown[], exitRows: [] as unknown[], buildingError: false, roomError: false, serviceError: false, accountError: false, orphanError: false, canSign: true, queriedDepositRooms: [] as (string | undefined)[] }));
 vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({ useContractExitEarlyTerms: () => ({ data: defaults.exitRows, isError: false, error: null, refetch: () => undefined }) }));
-vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: { __superadmin: true } }) }));
+vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: defaults.canSign ? { __superadmin: true } : { contracts: { view: true, edit: true } } }) }));
 vi.mock('@/hooks/useContracts', () => ({ useCreateContract: () => ({ isPending: false }),
   useUpdateContract: () => ({ isPending: false }), useSyncContractCustomers: () => ({ isPending: false }),
   useSyncContractServices: () => ({ isPending: false }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: defaults.buildingError ? undefined : [], isError: defaults.buildingError, refetch: vi.fn() }) }));
 vi.mock('@/hooks/useRooms', () => ({ useRooms: () => ({ data: defaults.roomError ? undefined : [{ id: '11111111-1111-4111-8111-111111111111', rent_price: 9000000 }], isError: defaults.roomError, refetch: vi.fn() }) }));
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: defaults.serviceError ? undefined : defaults.rows, isError: defaults.serviceError, refetch: vi.fn() }) }));
-vi.mock('@/hooks/useDeposits', () => ({ useContractRoomDeposits: () => ({ data: defaults.orphanError ? undefined : {hold:null,vouchers:[]}, isError: defaults.orphanError, refetch: vi.fn() }) }));
+vi.mock('@/hooks/useDeposits', () => ({ useContractRoomDeposits: (roomId?: string) => {
+  defaults.queriedDepositRooms.push(roomId);
+  return { data: defaults.orphanError ? undefined : {hold:null,vouchers:[]}, isError: defaults.orphanError, refetch: vi.fn() };
+} }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: defaults.accountError ? undefined : [], isError: defaults.accountError, refetch: vi.fn() }) }));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: '99999999-9999-4999-8999-999999999999' } }) }));
@@ -35,7 +38,7 @@ const makeDraft = (notes: string): ContractDraft => ({ id: '33333333-3333-4333-8
   organization_id: '44444444-4444-4444-8444-444444444444', building_id: building, room_id: room,
   template_id: null, revision: 1, payload: { ...payload, form: { ...payload.form, notes } },
   created_by: '55555555-5555-4555-8555-555555555555', created_at: '2026-09-29', updated_at: '2026-09-29', documents: [] });
-afterEach(cleanup);
+afterEach(() => { cleanup(); defaults.canSign = true; defaults.orphanError = false; defaults.queriedDepositRooms.length = 0; });
 it.each(['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null])('hydrates private v2 funding (%s) and retains it on draft save', async saleParty => {
   const draft = makeDraft('Hỗ trợ'); draft.payload.form = { ...draft.payload.form, start_billing_date: '2026-09-20', end_billing_date: '2026-10-05' };
   draft.payload.rent_support = { version: 2, start_billing_month: '2026-09', payer: 'SALE', sale_party_id: saleParty, deduction_policy: 'BONUS_THEN_COMMISSION', collection_mode: 'UPFRONT_COMMITTED', segments: [{ month_count: 1, monthly_amount: '300000' }, { month_count: 1, monthly_amount: '100000' }] };
@@ -54,6 +57,18 @@ it('keeps redacted customer schedule readonly without inventing funding identity
   expect(result.current.readonlySupportSchedule).toEqual(schedule);
   expect(result.current.form.getValues('rent_support')).toBeUndefined();
   expect(result.current.getDraftPayload().rent_support).toEqual(schedule);
+});
+
+it.each([false, true])('only reads protected room deposits for a signer opening a redacted support schedule (can sign: %s)', async canSign => {
+  defaults.canSign = canSign;
+  defaults.orphanError = true;
+  const draft = makeDraft('Lịch khách hưởng');
+  draft.payload.rent_support = { version: 2, start_billing_month: '2026-09', segments: [{ month_count: 3, monthly_amount: '300000' }] };
+  const { result } = renderHook(() => useContractFormState({ open: true, draft }));
+  await waitFor(() => expect(result.current.selectedRoomId).toBe(room));
+  expect(defaults.queriedDepositRooms.includes(room)).toBe(canSign);
+  expect(result.current.sourceIssues.some(issue => issue.key === 'orphanDeposits')).toBe(canSign);
+  expect(result.current.readonlySupportSchedule).toEqual(draft.payload.rent_support);
 });
 
 it('giữ nháp và chặn lưu khi nguồn phòng, dịch vụ tòa hoặc sổ quỹ lỗi', async () => {

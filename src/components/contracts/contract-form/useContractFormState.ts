@@ -99,6 +99,8 @@ export function useContractFormState({
 }: UseContractFormStateParams) {
   const isEditMode = !!contract;
   const isDraftMode = !!draft && !contract;
+  const draftSupport = draft?.payload.rent_support;
+  const redactedDraftSupport = !!draftSupport && !('payer' in draftSupport);
   // List rows omit service details and member notes; only the detail query can
   // establish the opening snapshot used by the edit workflow.
   const isEditDetailReady = !contract || (
@@ -281,13 +283,13 @@ export function useContractFormState({
   //  - chỉ tính phiếu ĐÃ DUYỆT vào "đã đặt cọc" (recompute chỉ cộng APPROVED);
   //  - KHÔNG tạo lại phiếu cho các dòng này (tránh double-count deposit_paid).
   const startDateWatch = form.watch("start_date");
-  const orphanDepositsQuery = useContractRoomDeposits(
-    !isEditMode && open ? selectedRoomId || undefined : undefined,
-    startDateWatch || undefined,
-  );
+  const { data: myPermissions } = useMyPermissions();
+  const roomForDepositSources = open && !isEditMode && (!redactedDraftSupport || canUse(myPermissions, 'contracts', 'create', draft?.building_id))
+    ? selectedRoomId || undefined : undefined;
+  const orphanDepositsQuery = useContractRoomDeposits(roomForDepositSources, startDateWatch || undefined);
   const orphanDepositVouchers = orphanDepositsQuery.data?.vouchers ?? [];
   const refetchOrphanDepositVouchers = orphanDepositsQuery.refetch;
-  if (open && !isEditMode && selectedRoomId && (orphanDepositsQuery.isError || orphanDepositsQuery.data === undefined)) {
+  if (roomForDepositSources && (orphanDepositsQuery.isError || orphanDepositsQuery.data === undefined)) {
     sourceIssues.push({ key: 'orphanDeposits', label: 'phiếu cọc đã thu trước của phòng', retry: () => void orphanDepositsQuery.refetch() });
   }
   const approvedOrphanTotal = useMemo(
@@ -305,7 +307,6 @@ export function useContractFormState({
   const exitTermsQuery = useContractExitEarlyTerms(selectedRoomId ? { roomId: selectedRoomId } : null,
     open && !isEditMode && !!selectedRoomId);
   const exitHold = !isEditMode ? pendingExitHold(exitTermsQuery.data) : undefined;
-  const { data: myPermissions } = useMyPermissions();
   const exitSupportPermitted = !!exitHold && canUse(myPermissions, 'contracts', 'terminate', exitHold.building_id);
   const exitSupportLinks = !!exitHold && exitHoldLinksStart(exitHold, startDateWatch);
   const [supportEntry, setSupportEntry] = useState<{ amount: number; source: TransferSupportSource } | null>(null);
@@ -412,9 +413,8 @@ export function useContractFormState({
       hydratedDraftId.current = draft.id;
       draftInvoiceBaseline.current = { draftId: draft.id, signature: null };
       draftInvoiceEditRevision.current = 0;
-      const redacted = draft.payload.rent_support && !('payer' in draft.payload.rent_support);
-      setReadonlySupportSchedule(redacted ? supportCustomerScheduleSchema.parse(draft.payload.rent_support) : undefined);
-      const restored = restoreContractDraftEditorState(redacted ? { ...draft, payload: { ...draft.payload, rent_support: undefined } } : draft);
+      setReadonlySupportSchedule(redactedDraftSupport ? supportCustomerScheduleSchema.parse(draft.payload.rent_support) : undefined);
+      const restored = restoreContractDraftEditorState(redactedDraftSupport ? { ...draft, payload: { ...draft.payload, rent_support: undefined } } : draft);
       setSelectedBuildingId(draft.building_id);
       setSelectedRoomId(draft.room_id ?? '');
       setSelectedCustomers(restored.selectedCustomers);
@@ -537,7 +537,7 @@ export function useContractFormState({
         deposit_topup_due_date: "",
       });
     }
-  }, [open, contract, form, prefill, draft, isDraftMode, isEditDetailReady]);
+  }, [open, contract, form, prefill, draft, isDraftMode, isEditDetailReady, redactedDraftSupport]);
 
   // Hai effect "bám mặc định" phải khai báo SAU effect reset ở trên: React chạy
   // effect theo thứ tự khai báo, nên nếu đặt trước thì trong cùng một commit

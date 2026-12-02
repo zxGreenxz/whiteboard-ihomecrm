@@ -31,11 +31,12 @@ async function assertSchedule(dialog: Locator) {
   const section = dialog.getByRole('region', { name: 'Lịch hỗ trợ tiền thuê', exact: true });
   await expect(section.getByRole('row')).toHaveCount(13);
   await expect(section.getByText(/Tổng hỗ trợ khách: 1.800.000/)).toBeVisible();
-  await expect(section.getByRole('row').nth(1)).toContainText('09/2026');
-  await expect(section.getByRole('row').nth(1)).toContainText('300.000');
-  await expect(section.getByRole('row').nth(4)).toContainText('12/2026');
-  await expect(section.getByRole('row').nth(4)).toContainText('100.000');
-  await expect(section.getByRole('row').nth(12)).toContainText('08/2027');
+  const months = ['09/2026', '10/2026', '11/2026', '12/2026', '01/2027', '02/2027', '03/2027', '04/2027', '05/2027', '06/2027', '07/2027', '08/2027'];
+  for (const [index, month] of months.entries()) {
+    const cells = section.getByRole('row').nth(index + 1).getByRole('cell');
+    await expect(cells.nth(0)).toHaveText(month);
+    await expect(cells.nth(1)).toContainText(index < 3 ? '300.000' : '100.000');
+  }
 }
 async function fillSource(dialog: Locator, f: BrowserFixture, commission: string, bonus = '0') {
   for (const [label, amount] of [['hoa hồng', commission], ['thưởng', bonus]]) {
@@ -341,17 +342,33 @@ test('TEST owner: existing commission settlement lifecycle and review controls a
 
 for (const role of ['manager', 'contracts_only'] as const) {
   test(`TEST ${role}: persisted12-month draft reopens with correct financial visibility`, async ({ page }, info) => {
-    const f = fixtures(), audit = await openTest(page, f, role), row = await draftRow(page, f.role_draft.customer_name);
-    await row.getByRole('button', { name: 'Sửa nháp', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: /Tạo hợp đồng mới/ }); await assertSchedule(editor);
-    if (role === 'contracts_only') {
-      await expect(editor.getByText('Chỉ xem lịch khách hưởng. Cấu hình tài chính cần quyền riêng.', { exact: true })).toBeVisible();
-      await expect(editor.getByLabel('Người chịu hỗ trợ', { exact: true })).toHaveCount(0);
-      await expect(editor.getByLabel('Sale chịu hỗ trợ', { exact: true })).toHaveCount(0);
-      await expect(editor.getByLabel('Tháng bắt đầu hỗ trợ', { exact: true })).toBeDisabled();
-    } else await expect(editor.getByLabel('Người chịu hỗ trợ', { exact: true })).toHaveValue('SALE');
+    const f = fixtures(), audit = await openTest(page, f, role);
+    const widths = role === 'contracts_only' ? [1440, 390] : [1440];
+    for (const width of widths) {
+      if (width === 390) {
+        await page.waitForLoadState('networkidle');
+        await page.setViewportSize({ width, height: 844 });
+        await audit.reload();
+        await page.getByRole('button', { name: /^Hợp đồng nháp/ }).click();
+      }
+      const row = width === 390
+        ? page.getByRole('region', { name: 'Hợp đồng nháp', exact: true }).locator('.cm-qdraft').filter({ hasText: f.role_draft.customer_name })
+        : await draftRow(page, f.role_draft.customer_name);
+      await expect(row).toHaveCount(1);
+      await row.getByRole('button', { name: 'Sửa nháp', exact: true }).click();
+      const editor = page.getByRole('dialog', { name: /Tạo hợp đồng mới/ });
+      await assertSchedule(editor);
+      if (role === 'contracts_only') {
+        await expect(editor.getByText('Chỉ xem lịch khách hưởng. Cấu hình tài chính cần quyền riêng.', { exact: true })).toBeVisible();
+        for (const label of ['Người chịu hỗ trợ', 'Sale chịu hỗ trợ', 'Nguồn khấu trừ']) await expect(editor.getByLabel(label, { exact: true })).toHaveCount(0);
+        await expect(editor.getByLabel('Tháng bắt đầu hỗ trợ', { exact: true })).toBeDisabled();
+        await expect(editor.getByText(/chưa tải đủ nguồn hợp đồng/i)).toHaveCount(0);
+        await info.attach(`contracts-only-${width}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      } else await expect(editor.getByLabel('Người chịu hỗ trợ', { exact: true })).toHaveValue('SALE');
+      await editor.getByRole('button', { name: 'Hủy', exact: true }).click();
+    }
     expect(audit.writes).toEqual([]);
-    await audit.verify(info, { role, draft_id: f.role_draft.id, customer_only: role === 'contracts_only' });
+    await audit.verify(info, { role, draft_id: f.role_draft.id, customer_only: role === 'contracts_only', viewport_widths: widths });
   });
 }
 

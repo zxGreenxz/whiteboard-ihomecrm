@@ -112,6 +112,15 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
   const operations = new Set<string>(), allowedContracts = new Set(Object.values(f.subjects).map(subject => subject.contract_id));
   if (f.deposit_v3) allowedContracts.add(f.deposit_v3.contract_id);
   const readerContracts = new Set(allowedContracts);
+  if (path === '/invoices') {
+    const { signing } = await rpc<{ signing: { contract_id: string; organization_id: string; building_id: string; room_id: string; draft_id: string } | null }>(
+      'read_contract_draft_signing_v1', { p_organization_id: f.organization_id, p_draft_id: f.draft.id });
+    if (signing) {
+      expect(signing).toMatchObject({ organization_id: f.organization_id, building_id: f.building_id, room_id: f.draft.room_id, draft_id: f.draft.id });
+      uuid(signing.contract_id);
+      readerContracts.add(signing.contract_id);
+    }
+  }
   if (f.reader_contract_ids?.length) {
     const rows = await get<{ id: string; organization_id: string; room: { building_id: string } }[]>(
       `contracts?select=id,organization_id,room:rooms!contracts_room_id_fkey(building_id)&id=in.(${f.reader_contract_ids.join(',')})&organization_id=eq.${f.organization_id}`);
@@ -170,10 +179,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
           body.rpcAction !== 'resolveBilling' || body.organizationId !== f.organization_id || period?.purpose !== 'MONTHLY' ||
           !period.contractId || !/^[0-9a-f-]{36}$/i.test(period.contractId) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period.month ?? '') ||
           !/^\d{4}-\d{2}-\d{2}$/.test(period.readingDate ?? '')) return block();
-      if (!allowedContracts.has(period.contractId)) {
-        const rows = await get<{ id: string }[]>(`contracts?select=id&id=eq.${period.contractId}&organization_id=eq.${f.organization_id}&room_id=eq.${f.draft.room_id}`);
-        if (rows.length !== 1 || rows[0].id !== period.contractId) return block();
-      }
+      if (!readerContracts.has(period.contractId)) return block();
       return route.continue();
     }
     const name = url.pathname.match(/^\/rest\/v1\/rpc\/([^/]+)$/)?.[1];
@@ -198,7 +204,7 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
         return route.continue();
       }
       if (name === 'get_contract_room_deposits_v1') {
-        if (method !== 'POST' || body.p_organization_id !== f.organization_id ||
+        if (role === 'contracts_only' || method !== 'POST' || body.p_organization_id !== f.organization_id ||
             ![f.draft.room_id,f.role_draft.room_id].includes(String(body.p_room_id))) return block();
         return route.continue();
       }
