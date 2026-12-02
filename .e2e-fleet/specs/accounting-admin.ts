@@ -879,6 +879,38 @@ WHERE collection.id = ${uuidLiteral(collectionId)}
   };
 }
 
+const fixtureDeleteGuards = {
+  'app_private.income_expense_flow_ownership': ['a00_flow_ownership_immutable', 'income_expense_id IN (SELECT id FROM _e2e_vouchers)'],
+  'public.income_expense_posting_lines': ['a00_income_expense_posting_lines_immutable', 'posting_id IN (SELECT id FROM _e2e_postings)'],
+  'public.income_expense_postings': ['a00_income_expense_postings_immutable', 'id IN (SELECT id FROM _e2e_postings)'],
+  'public.finance_invoice_component_allocations': ['finance_invoice_component_allocations_immutable_guard',
+    'collection_id IN (SELECT id FROM _e2e_collections) OR invoice_id IN (SELECT id FROM _e2e_invoices)'],
+  'public.finance_invoice_components': ['finance_invoice_components_immutable_guard', 'invoice_id IN (SELECT id FROM _e2e_invoices)'],
+  'public.finance_invoice_component_manifests': ['finance_invoice_component_manifests_immutable_guard', 'invoice_id IN (SELECT id FROM _e2e_invoices)'],
+} as const;
+
+/** Suspend just the immutable guard for this fixture's rows and restore its original firing mode. */
+export function deleteAccountingFixtureRows(table: keyof typeof fixtureDeleteGuards): string {
+  const [trigger, predicate] = fixtureDeleteGuards[table];
+  return `DO $fixture_delete$
+  DECLARE original_mode "char";
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM ${table} WHERE ${predicate}) THEN RETURN; END IF;
+    LOCK TABLE ${table} IN SHARE ROW EXCLUSIVE MODE;
+    SELECT tgenabled INTO STRICT original_mode FROM pg_catalog.pg_trigger
+      WHERE tgrelid = '${table}'::regclass AND tgname = '${trigger}' AND NOT tgisinternal;
+    IF current_setting('session_replication_role') <> 'origin' OR original_mode NOT IN ('O','A','R','D') THEN
+      RAISE EXCEPTION 'Unexpected accounting trigger execution mode for %.%', '${table}', '${trigger}';
+    END IF;
+    IF original_mode IN ('O','A') THEN ALTER TABLE ${table} DISABLE TRIGGER ${trigger}; END IF;
+    DELETE FROM ${table} WHERE ${predicate};
+    IF original_mode = 'A' THEN ALTER TABLE ${table} ENABLE ALWAYS TRIGGER ${trigger};
+    ELSIF original_mode = 'O' THEN ALTER TABLE ${table} ENABLE TRIGGER ${trigger}; END IF;
+    IF (SELECT tgenabled FROM pg_catalog.pg_trigger WHERE tgrelid = '${table}'::regclass AND tgname = '${trigger}')
+      IS DISTINCT FROM original_mode THEN RAISE EXCEPTION 'Accounting fixture trigger mode changed'; END IF;
+  END $fixture_delete$;`;
+}
+
 export async function cleanupAccountingFixture(
   marker: string,
   contractId: string | null,
@@ -1134,10 +1166,7 @@ SELECT app_private.begin_accounting_chain_write_v1();
 -- Ownership là audit append-only; cleanup admin của fixture DEMO phải tạm tắt
 -- trigger trên riêng bảng này trong cùng transaction rồi bật lại ngay. ALTER là
 -- transactional nên bất kỳ lỗi nào phía sau cũng khôi phục trigger tự động.
-ALTER TABLE app_private.income_expense_flow_ownership DISABLE TRIGGER USER;
-DELETE FROM app_private.income_expense_flow_ownership ownership
-WHERE ownership.income_expense_id IN (SELECT id FROM _e2e_vouchers);
-ALTER TABLE app_private.income_expense_flow_ownership ENABLE TRIGGER USER;
+${deleteAccountingFixtureRows('app_private.income_expense_flow_ownership')}
 
 UPDATE public.payments
 SET collection_id = NULL, tender_id = NULL, reversed_by_collection_id = NULL
@@ -1177,29 +1206,13 @@ WHERE source.evidence_id IN (SELECT id FROM _e2e_evidence)
    OR source.collection_id IN (SELECT id FROM _e2e_collections)
    OR source.tender_id IN (SELECT id FROM _e2e_tenders)
    OR source.payment_id IN (SELECT id FROM _e2e_payments);
-ALTER TABLE public.income_expense_posting_lines DISABLE TRIGGER USER;
-DELETE FROM public.income_expense_posting_lines line
-WHERE line.posting_id IN (SELECT id FROM _e2e_postings);
-ALTER TABLE public.income_expense_posting_lines ENABLE TRIGGER USER;
-ALTER TABLE public.income_expense_postings DISABLE TRIGGER USER;
-DELETE FROM public.income_expense_postings posting
-WHERE posting.id IN (SELECT id FROM _e2e_postings);
-ALTER TABLE public.income_expense_postings ENABLE TRIGGER USER;
+${deleteAccountingFixtureRows('public.income_expense_posting_lines')}
+${deleteAccountingFixtureRows('public.income_expense_postings')}
 DELETE FROM public.finance_evidence_objects evidence
 WHERE evidence.id IN (SELECT id FROM _e2e_evidence);
-ALTER TABLE public.finance_invoice_component_allocations DISABLE TRIGGER USER;
-DELETE FROM public.finance_invoice_component_allocations allocation
-WHERE allocation.collection_id IN (SELECT id FROM _e2e_collections)
-   OR allocation.invoice_id IN (SELECT id FROM _e2e_invoices);
-ALTER TABLE public.finance_invoice_component_allocations ENABLE TRIGGER USER;
-ALTER TABLE public.finance_invoice_components DISABLE TRIGGER USER;
-DELETE FROM public.finance_invoice_components component
-WHERE component.invoice_id IN (SELECT id FROM _e2e_invoices);
-ALTER TABLE public.finance_invoice_components ENABLE TRIGGER USER;
-ALTER TABLE public.finance_invoice_component_manifests DISABLE TRIGGER USER;
-DELETE FROM public.finance_invoice_component_manifests manifest
-WHERE manifest.invoice_id IN (SELECT id FROM _e2e_invoices);
-ALTER TABLE public.finance_invoice_component_manifests ENABLE TRIGGER USER;
+${deleteAccountingFixtureRows('public.finance_invoice_component_allocations')}
+${deleteAccountingFixtureRows('public.finance_invoice_components')}
+${deleteAccountingFixtureRows('public.finance_invoice_component_manifests')}
 DELETE FROM public.customer_credit_lots lot
 WHERE lot.id IN (SELECT id FROM _e2e_credit_lots);
 DELETE FROM public.excess_amounts excess

@@ -22,7 +22,7 @@ async function sql<T>(query: string, readOnly = false): Promise<T[]> {
 }
 export interface ReservationLiveFixture {
   owner_id: string; voucher_id: string; room_id: string; room_name: string; account_id: string;
-  building_id: string; voucher_code: string; today: string;
+  building_id: string; voucher_code: string; today: string; hold_id?: string; hold_revision?: number;
 }
 
 async function reservationFixtureOwner() {
@@ -158,7 +158,8 @@ export async function cleanupReservationSupplementFixture(marker: string, roomId
 
 // A fresh DEMO room and an actual receipt through the application's writer for
 // undated items. No posting/provenance is fabricated or permission changed.
-export async function createReservationLiveFixture(marker: string, roomId: string, receiptDaysAgo: 0 | 2 | 'PREVIOUS_MONTH' = 0): Promise<ReservationLiveFixture> {
+export async function createReservationLiveFixture(marker: string, roomId: string, receiptDaysAgo: 0 | 2 | 'PREVIOUS_MONTH' = 0,
+  options: { contractHold?: boolean } = {}): Promise<ReservationLiveFixture> {
   const q = checked(marker, roomId);
   if (![0, 2, 'PREVIOUS_MONTH'].includes(receiptDaysAgo)) throw new Error('Invalid fixture receipt day');
   const owner = await reservationFixtureOwner();
@@ -167,6 +168,15 @@ export async function createReservationLiveFixture(marker: string, roomId: strin
   const receiptDate = receiptDaysAgo === 'PREVIOUS_MONTH'
     ? `(date_trunc('month',public.org_today_v1('${RESERVATION_DEMO_ORG}'))::date-1)`
     : `public.org_today_v1('${RESERVATION_DEMO_ORG}')-${receiptDaysAgo}`;
+  const requestKey = literal('reservation-contract-'+roomId);
+  const row = `jsonb_build_object('type','INCOME','name',${q.marker},'building_id',b,'room_id',${q.room},'payer_name',${q.marker},
+    'account_id',a,'amount',3000000,'business_result_accounting',false,'notes',${q.marker},'voucher_date',${receiptDate})`;
+  const items = `jsonb_build_array(jsonb_build_object('income_expense_type_id',t,'description',${q.marker},'quantity',1,'unit_price',3000000,'accounting_class','DEPOSIT'))`;
+  const writer = options.contractHold
+    ? `public.create_deposit_income_v1('${RESERVATION_DEMO_ORG}',${requestKey},${row},'[]'::jsonb,'{"channel":"finance","expected_hold":null}'::jsonb)`
+    : `public.ie_compat_insert_v2(${row}-'amount',${items})`;
+  const customer = options.contractHold ? `INSERT INTO public.customers(id,organization_id,user_id,full_name,phone)
+    VALUES(${q.room},'${RESERVATION_DEMO_ORG}',${literal(owner)},${q.marker},${literal('000'+roomId.replace(/[^0-9]/g,'').slice(0,7).padEnd(7,'0'))});` : '';
   await sql(`BEGIN;
 SET LOCAL statement_timeout='30s';
 SELECT set_config('request.jwt.claim.sub',${literal(owner)},true);
@@ -187,21 +197,23 @@ BEGIN
     AND NOT COALESCE(system_only,false) LIMIT 1;
   INSERT INTO public.rooms(id,organization_id,building_id,name,description,rent_price,deposit_amount,status)
   VALUES(${q.room},'${RESERVATION_DEMO_ORG}',b,${literal('E2E-R-'+roomId.slice(0,8))},${q.marker},3000000,3000000,'AVAILABLE');
-  SELECT (public.ie_compat_insert_v2(
-    jsonb_build_object('type','INCOME','name',${q.marker},'building_id',b,'room_id',${q.room},'payer_name',${q.marker},
-      'account_id',a,'business_result_accounting',false,'notes',${q.marker},'voucher_date',${receiptDate}),
-    jsonb_build_array(jsonb_build_object('income_expense_type_id',t,'description',${q.marker},'quantity',1,'unit_price',3000000,'accounting_class','DEPOSIT'))
-  )->>'id')::uuid INTO v;
+  ${customer}
+  SELECT (${writer}->>'id')::uuid INTO v;
   IF v IS NULL THEN RAISE EXCEPTION 'Receipt was not created'; END IF;
 END $seed$;
 COMMIT;`);
-  const [row] = await sql<ReservationLiveFixture>(`SELECT v.user_id AS owner_id,v.id AS voucher_id,r.id AS room_id,r.name AS room_name,
+  const hold = options.contractHold ? `JOIN app_private.deposit_income_requests req ON req.organization_id=v.organization_id
+    AND req.actor_id=v.user_id AND req.voucher_id=v.id AND req.request_key=${requestKey}
+    JOIN public.room_reservations h ON h.id=req.reservation_id AND h.room_id=r.id AND h.created_by=v.user_id
+    AND h.status='HOLD' AND EXISTS(SELECT FROM public.reservation_receipts rr WHERE rr.reservation_id=h.id AND rr.source_voucher_id=v.id)` : '';
+  const [fixture] = await sql<ReservationLiveFixture>(`SELECT ${options.contractHold ? 'h.id AS hold_id,h.revision::int AS hold_revision,' : ''}
+v.user_id AS owner_id,v.id AS voucher_id,r.id AS room_id,r.name AS room_name,
 v.account_id,v.building_id,v.code AS voucher_code,(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text AS today
-FROM public.income_expenses v JOIN public.rooms r ON r.id=v.room_id
+FROM public.income_expenses v JOIN public.rooms r ON r.id=v.room_id ${hold}
 WHERE v.organization_id='${RESERVATION_DEMO_ORG}' AND r.organization_id=v.organization_id AND v.user_id=${literal(owner)}
   AND r.id=${q.room} AND r.description=${q.marker} AND v.notes=${q.marker};`, true);
-  if (!row) throw new Error('Missing committed DEMO receipt');
-  return row;
+  if (!fixture) throw new Error('Missing committed DEMO receipt');
+  return fixture;
 }
 
 export async function inspectReservationReports(fixture: ReservationLiveFixture, date: string) {
@@ -247,7 +259,7 @@ EXISTS(SELECT 1 FROM source WHERE id NOT IN(SELECT source_voucher_id FROM settle
 // Explicitly scoped DEMO teardown. The ownership trigger is restored to its
 // original production mode inside the same transaction; schema is unchanged at
 // commit. Retain append-only canonical/audit events as other fleet helpers do.
-export async function cleanupReservationLiveFixture(marker: string, roomId: string, dryRun = false) {
+export async function cleanupReservationLiveFixture(marker: string, roomId: string, dryRun = false, options: { contractHold?: boolean } = {}) {
   const q = checked(marker, roomId);
   const owner = await reservationFixtureOwner();
   if (q.journal) {
@@ -259,6 +271,41 @@ export async function cleanupReservationLiveFixture(marker: string, roomId: stri
     if (registered!==owner) throw new Error('Reservation actor differs from its TEST recovery journal');
   }
   const proof = literal(proofPattern(owner,roomId));
+  const contractHold = options.contractHold ? `DO $hold$ DECLARE h uuid; v uuid; BEGIN
+    IF NOT EXISTS(SELECT FROM _reservation_fixture_rooms) THEN
+      IF EXISTS(SELECT FROM public.customers WHERE id=${q.room}) THEN RAISE EXCEPTION 'Room missing for fixture customer'; END IF;
+      RETURN;
+    END IF;
+    SELECT h0.id,v0.id INTO STRICT h,v FROM app_private.deposit_income_requests req
+      JOIN public.room_reservations h0 ON h0.id=req.reservation_id AND h0.organization_id=req.organization_id
+      JOIN public.income_expenses v0 ON v0.id=req.voucher_id AND v0.room_id=h0.room_id AND v0.organization_id=h0.organization_id
+      JOIN public.customers c ON c.id=h0.room_id AND c.organization_id=h0.organization_id AND c.user_id=req.actor_id AND c.full_name=${q.marker}
+      WHERE h0.room_id=${q.room} AND h0.created_by=req.actor_id AND h0.converted_contract_id IS NULL AND v0.notes=${q.marker}
+        AND req.organization_id='${RESERVATION_DEMO_ORG}' AND req.actor_id=${literal(owner)} AND v0.user_id=req.actor_id
+        AND req.request_key=${literal('reservation-contract-'+roomId)};
+    IF EXISTS(SELECT FROM public.room_reservations WHERE room_id=${q.room} AND id<>h)
+      OR EXISTS(SELECT FROM public.room_next_claims WHERE reservation_id=h AND (room_id<>${q.room} OR organization_id<>'${RESERVATION_DEMO_ORG}' OR consumed_contract_id IS NOT NULL))
+      OR EXISTS(SELECT FROM public.reservation_receipts rr WHERE rr.reservation_id=h AND
+        (rr.source_voucher_id<>v OR rr.organization_id<>'${RESERVATION_DEMO_ORG}' OR rr.created_by<>${literal(owner)}
+         OR NOT EXISTS(SELECT FROM public.income_expense_items i WHERE i.id=rr.source_item_id AND i.income_expense_id=v)))
+      OR EXISTS(SELECT FROM app_private.room_reservation_history WHERE reservation_id=h AND actor_id<>${literal(owner)})
+      THEN RAISE EXCEPTION 'Unrelated contract reservation data'; END IF;
+    IF (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND NOT tgisinternal AND
+      (tgrelid='public.reservation_receipts'::regclass AND tgname='reservation_receipts_immutable'
+       OR tgrelid='app_private.room_reservation_history'::regclass AND tgname='room_reservation_history_immutable'))<>2
+      THEN RAISE EXCEPTION 'Unexpected contract reservation trigger mode'; END IF;
+    SET LOCAL session_replication_role=replica;
+    DELETE FROM app_private.room_reservation_history WHERE reservation_id=h AND actor_id=${literal(owner)};
+    DELETE FROM public.reservation_receipts WHERE reservation_id=h AND source_voucher_id=v AND created_by=${literal(owner)};
+    SET LOCAL session_replication_role=origin;
+    DELETE FROM app_private.deposit_income_requests WHERE request_key=${literal('reservation-contract-'+roomId)}
+      AND actor_id=${literal(owner)} AND organization_id='${RESERVATION_DEMO_ORG}' AND voucher_id=v AND reservation_id=h;
+    DELETE FROM public.room_next_claims WHERE reservation_id=h AND room_id=${q.room} AND organization_id='${RESERVATION_DEMO_ORG}';
+    DELETE FROM public.room_reservations WHERE id=h AND room_id=${q.room} AND created_by=${literal(owner)} AND organization_id='${RESERVATION_DEMO_ORG}';
+    DELETE FROM public.customers WHERE id=${q.room} AND organization_id='${RESERVATION_DEMO_ORG}' AND user_id=${literal(owner)} AND full_name=${q.marker};
+    IF EXISTS(SELECT FROM public.customers WHERE id=${q.room}) OR EXISTS(SELECT FROM public.room_reservations WHERE id=h)
+      THEN RAISE EXCEPTION 'Contract reservation fixture remains'; END IF;
+  END $hold$;` : '';
   await sql(`BEGIN;
 SET LOCAL statement_timeout='30s';
 SET LOCAL lock_timeout='5s';
@@ -279,6 +326,7 @@ IF EXISTS(SELECT 1 FROM public.income_expenses WHERE id IN(SELECT id FROM _reser
  OR EXISTS(SELECT 1 FROM public.income_expenses WHERE room_id IN(SELECT id FROM _reservation_fixture_rooms) AND id NOT IN(SELECT id FROM _reservation_fixture_vouchers))
  OR EXISTS(SELECT 1 FROM public.contracts WHERE room_id IN(SELECT id FROM _reservation_fixture_rooms)) THEN RAISE EXCEPTION 'Fixture acquired unrelated data; refuse cleanup'; END IF;
 END $guard$;
+${contractHold}
 SET LOCAL session_replication_role=replica;
 DO $ownership$ DECLARE original_mode "char"; BEGIN
   SELECT tgenabled INTO STRICT original_mode FROM pg_catalog.pg_trigger

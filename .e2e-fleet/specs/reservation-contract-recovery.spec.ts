@@ -36,7 +36,7 @@ test('DEMO: an already-open contract form preserves input and recovers after ano
   const contractContext = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
   const settlementContext = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
   try {
-    const fixture = await createReservationLiveFixture(marker, roomId);
+    const fixture = await createReservationLiveFixture(marker, roomId, 0, {contractHold:true});
     const contractPage = await contractContext.newPage(), settlementPage = await settlementContext.newPage();
     const contractErrors = trackConsoleErrors(contractPage), settlementErrors = trackConsoleErrors(settlementPage);
     // Keep the form's initial orphan-deposit snapshot so this exercises the
@@ -61,7 +61,10 @@ test('DEMO: an already-open contract form preserves input and recovers after ano
     await form.locator('input[name="end_billing_date"]').blur();
     await form.getByRole('button', { name: 'Thêm khách hàng', exact: true }).click();
     const customers = contractPage.getByRole('dialog', { name: 'Chọn khách hàng' });
-    await customers.getByRole('checkbox').first().click();
+    await customers.getByPlaceholder('Tìm theo tên, SĐT, CCCD...').fill(marker);
+    await expect(customers.getByRole('checkbox')).toHaveCount(1);
+    await expect(customers.getByText(marker,{exact:true})).toBeVisible();
+    await customers.getByRole('checkbox').click();
     await customers.getByRole('button', { name: /^Xác nhận \(1\)$/ }).click();
     await expect(form.getByRole('button', { name: 'Lưu', exact: true })).toBeEnabled();
 
@@ -72,13 +75,19 @@ test('DEMO: an already-open contract form preserves input and recovers after ano
     await contractPage.getByRole('dialog', { name: 'Bạn muốn lưu hợp đồng thế nào?' })
       .getByRole('button', { name: 'Xác nhận ký', exact: true }).click();
     const rejected = await createResponse;
-    expect(rejected.status()).toBeGreaterThanOrEqual(400);
-    expect(await rejected.json()).toMatchObject({ code: '55000', message: expect.stringContaining('Phiếu cọc') });
+    expect(rejected.request().postDataJSON().p_payload).toMatchObject({
+      reservation_id:fixture.hold_id, reservation_revision:fixture.hold_revision,
+      existing_deposit_voucher_ids:[fixture.voucher_id], expected_room_deposit_amount:3000000,
+      customers:[{customer_id:roomId,is_representative:true}],
+    });
+    expect(rejected.status()).toBe(409);
+    const staleMessage = 'Hồ sơ giữ chỗ đã thay đổi. Tải lại cọc của phòng.';
+    expect(await rejected.json()).toMatchObject({ code: 'PT409', message: staleMessage });
     await expect(contractPage.getByText('Danh sách cọc giữ chỗ đã thay đổi', { exact: true })).toBeVisible();
     await expect(contractPage.getByText(/Đã tải lại cọc của phòng/)).toBeVisible();
     await expect(form.getByLabel('Ghi chú')).toHaveValue(`${marker} bản nháp vẫn giữ`);
     await expect(form).not.toContainText(fixture.voucher_code);
-    expect(contractErrors.filter((message) => !message.includes('code: 55000') || !message.includes('Phiếu cọc'))).toEqual([]);
+    expect(contractErrors.filter((message) => !message.includes('PT409') || !message.includes(staleMessage))).toEqual([]);
     const [saved] = await queryTestFixture<{
       contract_count: number; link_count: number; settlements: number; source_contract: string | null;
     }>(`SELECT
@@ -94,7 +103,7 @@ test('DEMO: an already-open contract form preserves input and recovers after ano
     expect(settlementErrors).toEqual([]);
   } finally {
     await Promise.all([contractContext.close(), settlementContext.close()]);
-    await cleanupReservationLiveFixture(marker, roomId);
+    await cleanupReservationLiveFixture(marker, roomId, false, {contractHold:true});
   }
 });
 

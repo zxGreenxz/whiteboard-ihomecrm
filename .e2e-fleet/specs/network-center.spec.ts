@@ -7,6 +7,9 @@ const TEST_SUPABASE_REF = 'hzulujxgonszuleqticb';
 const attestedFleet = process.env.TEST_ENV_ONLY === '1' && Boolean(process.env.FLEET_ATTESTED_TEST_SHA);
 
 async function expectCompiledTestPreview(page: Page, origin: string) {
+  const target = new URL(origin);
+  expect(target.protocol).toBe('http:');
+  expect(target.hostname).toBe('127.0.0.1');
   const sha = process.env.FLEET_ATTESTED_TEST_SHA;
   expect(sha).toMatch(/^[a-f0-9]{40}$/);
   expect(sha).toBe(process.env.EXPECTED_SOURCE_SHA);
@@ -1817,14 +1820,15 @@ test.describe('Network Center production hardening', () => {
         // credentials() ném lỗi rõ ràng khi thiếu env FLEET_PASS_*; mật khẩu
         // KHÔNG bao giờ được đọc ra ở đây.
         const account = credentials(who);
-        expect(
-          account.email.endsWith('@username.ihomecrm.local'),
-          `vai ${who} phải dùng tài khoản DEMO`,
-        ).toBe(true);
+        const ciActor = account.email.match(/^ci-fleet-([0-9a-f-]{36})-(chunha|ketoan|quanly)@example\.invalid$/);
+        const isScopedCiActor = attestedFleet && ciActor?.[2] === who && UUID_PATTERN.test(ciActor[1]);
+        expect(account.email === `demo.${who}@username.ihomecrm.local` || isScopedCiActor,
+          `vai ${who} phải dùng đúng danh tính DEMO`).toBe(true);
 
         const context = await browser.newContext({ baseURL });
         contexts.push(context);
         const page = await context.newPage();
+        if (attestedFleet) await expectCompiledTestPreview(page, baseURL!);
         const consoleErrors = trackConsoleErrors(page);
         const failures = trackNetworkFailures(page);
         const captured: { permissions: Json | null; rpcName: string | null; organizationId: unknown } = { permissions: null, rpcName: null, organizationId: null };
