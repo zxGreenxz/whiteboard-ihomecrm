@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { supportPlanInputSchema, type SupportPlanInput } from './rentSupport';
 import type { Json } from "@/integrations/supabase/types";
 import type { Contract, PaymentCycle } from "@/types/contract";
@@ -69,6 +70,22 @@ export interface ContractCreateFirstInvoiceInput {
   notes?: string | null;
 }
 
+const transferSupportSourceSchema = z.object({
+  exit_case_id: z.string().guid(),
+  version: z.number().int().positive().safe(),
+}).strict();
+export type TransferSupportSource = z.infer<typeof transferSupportSourceSchema>;
+
+export function transferSupportFields(amount?: number, source?: TransferSupportSource | null) {
+  if (amount === undefined || amount === 0) return {};
+  if (!Number.isFinite(amount) || amount < 0 || Math.abs(Math.round(amount * 100) - amount * 100) > 1e-6) {
+    throw new Error("transfer_support_amount must be a non-negative amount with at most 2 decimals");
+  }
+  const parsed = transferSupportSourceSchema.safeParse(source);
+  if (!parsed.success) throw new Error("Tải lại hồ sơ trả phòng rồi xác nhận số tiền khách cũ hỗ trợ.");
+  return { transfer_support_amount: amount, transfer_support_source: parsed.data };
+}
+
 export interface ContractCreatePayload {
   contract: ContractCreateContractInput;
   customers: ContractCreateCustomerInput[];
@@ -80,6 +97,7 @@ export interface ContractCreatePayload {
   existing_deposit_voucher_ids?: string[];
   /** Khách cũ hỗ trợ khách mới khi sang nhượng phòng: máy chủ ghi cặp phiếu chuyển cọc từ hợp đồng cũ. */
   transfer_support_amount?: number;
+  transfer_support_source?: TransferSupportSource;
   first_invoice?: ContractCreateFirstInvoiceInput | null;
 }
 
@@ -246,13 +264,7 @@ export function buildCreateContractRpcArgs(
     existing_deposit_voucher_ids: [...(payload.existing_deposit_voucher_ids ?? [])],
   };
 
-  if (payload.transfer_support_amount !== undefined && payload.transfer_support_amount !== 0) {
-    const amount = payload.transfer_support_amount;
-    if (!Number.isFinite(amount) || amount < 0 || Math.abs(Math.round(amount * 100) - amount * 100) > 1e-6) {
-      throw new Error("transfer_support_amount must be a non-negative amount with at most 2 decimals");
-    }
-    rpcPayload.transfer_support_amount = amount;
-  }
+  Object.assign(rpcPayload, transferSupportFields(payload.transfer_support_amount, payload.transfer_support_source));
 
   if (payload.first_invoice) {
     rpcPayload.first_invoice = {

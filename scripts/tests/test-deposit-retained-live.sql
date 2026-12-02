@@ -115,7 +115,8 @@ BEGIN
           'rent_price', 3000000, 'total_deposit', dep, 'payment_cycle', 'MONTHLY', 'deposit_debt_mode', 'DEBT',
           'deposit_debt_reason', 'QA nộp sau', 'deposit_topup_due_date', today+7),
         'customers', jsonb_build_array(jsonb_build_object('customer_id', new_customer, 'is_representative', true)),
-        'services', '[]'::jsonb, 'transfer_support_amount', 500000), 'qa-retain-new-' || room::text);
+        'services', '[]'::jsonb, 'transfer_support_source', jsonb_build_object('exit_case_id', exit_case,
+          'version', (public.read_contract_exit_early_terms_v1(org, NULL, exit_case)->0->>'version')::bigint), 'transfer_support_amount', 500000), 'qa-retain-new-' || room::text);
       new_contract := (response->'contract'->>'id')::uuid;
       BEGIN
         PERFORM public.finalize_contract_exit_case_v1(org, exit_case, exit_version, 'qa-retain-self-low-' || exit_case::text, 'EARLY_RETURN', NULL,

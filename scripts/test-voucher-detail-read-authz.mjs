@@ -61,6 +61,16 @@ export async function signInTest(ctx, email, password) {
   return session;
 }
 
+export function readOriginalVoucherFixture(ctx) {
+  const truth = psqlJson(ctx.test, `select v.id,v.code,v.name voucher_name,v.approval_status,v.user_id,v.building_id,v.account_id,b.name building_name,
+      i.id item_id,i.income_expense_type_id,i.accounting_class,i.amount::text amount,t.name type_name
+    from public.income_expenses v join public.buildings b on b.id=v.building_id
+    join public.income_expense_items i on i.income_expense_id=v.id
+    join public.income_expense_types t on t.id=i.income_expense_type_id where v.id=${lit(ORIGINAL_VOUCHER_ID)}`);
+  assert.equal(truth.length, 1, 'clone must contain the one-item original regression; no empty-fixture pass');
+  return truth[0];
+}
+
 export async function originalTestSession(ctx) {
   const email = 'nathan@username.ihomecrm.local';
   return signInTest(ctx, email, process.env.TEST_PASS || matKhauTest(ctx.cred.passwordSeed, email));
@@ -111,13 +121,7 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
     assert.equal(r.status, 200, `reader HTTP ${r.status}, code=${r.json?.code ?? '?'}, ids=${ids.length}, first=${ids[0] ?? 'empty'}, ms=${Math.round(r.ms)}`);
     assert(Array.isArray(r.json.rows), 'reader must return rows array'); measures.push(r.ms); return r.json.rows;
   };
-  const truth = psqlJson(ctx.test, `select v.id,v.user_id,v.building_id,v.account_id,b.name building_name,
-      i.id item_id,i.income_expense_type_id,i.accounting_class,i.amount::text amount,t.name type_name
-    from public.income_expenses v join public.buildings b on b.id=v.building_id
-    join public.income_expense_items i on i.income_expense_id=v.id
-    join public.income_expense_types t on t.id=i.income_expense_type_id where v.id=${lit(ORIGINAL_VOUCHER_ID)}`);
-  assert.equal(truth.length, 1, 'clone must contain the one-item original regression; no empty-fixture pass');
-  const original = truth[0];
+  const original = readOriginalVoucherFixture(ctx);
   const originalSession = await originalTestSession(ctx);
   const originalJwt = originalSession.access_token;
   let actorId;

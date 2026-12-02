@@ -1,10 +1,11 @@
 import { test, expect, type Page, type Request } from '@playwright/test';
-import { ORIGINAL_VOUCHER_ID, RPC, testConnection, originalTestSession } from '../../scripts/test-voucher-detail-read-authz.mjs';
+import { ORIGINAL_VOUCHER_ID, RPC, testConnection, originalTestSession, readOriginalVoucherFixture } from '../../scripts/test-voucher-detail-read-authz.mjs';
 
 // Read-only browser checks against the TEST clone. Missing target/fixture is an
 // error, never a skipped authorization test. No token/password enters artifacts.
 let connection: Awaited<ReturnType<typeof testConnection>>;
 let session: Awaited<ReturnType<typeof originalTestSession>>;
+let original: ReturnType<typeof readOriginalVoucherFixture>;
 const detailPath = `/income-expense/voucher/${ORIGINAL_VOUCHER_ID}`;
 const printPath = `/income-expense/print/${ORIGINAL_VOUCHER_ID}`;
 
@@ -14,6 +15,12 @@ test.beforeAll(async () => {
     /^https?:\/\/(?:localhost(?::\d+)?|127\.0\.0\.1(?::\d+)?|ihomecrm-git-test-env-[a-z0-9-]+\.vercel\.app)\/?$/,
   );
   connection = await testConnection();
+  original = readOriginalVoucherFixture(connection);
+  expect(original.code).toBe('PC2609103');
+  expect(original.building_name).toBe('950NK');
+  expect(Number(original.amount)).toBe(941_040);
+  expect(original.type_name.trim().length).toBeGreaterThan(0);
+  expect(original.voucher_name.trim().length).toBeGreaterThan(0);
   session = await originalTestSession(connection);
 });
 
@@ -78,7 +85,7 @@ async function prepare(page: Page) {
 
 async function assertComplete(page: Page) {
   await expect(page.getByText('PC2609103', { exact: false }).first()).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText('Thu chi khác', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText(original.type_name, { exact: false }).first()).toBeVisible();
   await expect(page.getByText('950NK', { exact: false }).first()).toBeVisible();
   await expect(page.getByText(/941[.,]040\s*đ/).first()).toBeVisible();
   await expect(page.getByText('Chi tiết phiếu chưa đầy đủ. Vui lòng tải lại trước khi thao tác')).toHaveCount(0);
@@ -96,6 +103,7 @@ for (const viewport of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 
     expect(row, 'same UUID must return one complete item').toBeTruthy();
     expect(row.items_complete).toBe(true); expect(row.expected_item_count).toBe(1);
     expect(row.items).toHaveLength(1);
+    expect(row.items[0]).toMatchObject({id:original.item_id,income_expense_type_id:original.income_expense_type_id,type_name:original.type_name});
     await assertComplete(page);
     expect(state.wrongTargets).toEqual([]); expect(state.errors).toEqual([]);
   });
@@ -104,11 +112,13 @@ for (const viewport of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 
 test('desktop list: search original voucher and open complete detail popup', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const state = await prepare(page);
-  // Another APPROVED voucher has the same code. The regression UUID is pending;
-  // selecting CASH would test a different voucher despite matching its code.
-  await page.goto('/income-expense?layer=PENDING&approval_status=UNAPPROVED');
+  // Both approved vouchers can share this code after the TEST clone is refreshed.
+  // Resolve the original UUID's actual status and row name from the independent database fixture.
+  await page.goto('/income-expense?approval_status='+encodeURIComponent(original.approval_status));
   await page.getByPlaceholder('Tìm mã phòng, tên/mã phiếu hoặc số tiền (±5.000đ)...').fill('PC2609103');
-  const view = page.getByTitle('Xem chi tiết', { exact: true });
+  const row = page.getByRole('row').filter({has:page.getByText(original.voucher_name,{exact:true})});
+  await expect(row).toHaveCount(1,{timeout:60_000});
+  const view = row.getByTitle('Xem chi tiết', { exact: true });
   await expect(view).toHaveCount(1, { timeout: 60_000 });
   const detailResponse = page.waitForResponse(response => response.url().includes(`/rpc/${RPC}`)
     && response.request().postDataJSON()?.p_voucher_ids?.length === 1
@@ -118,7 +128,7 @@ test('desktop list: search original voucher and open complete detail popup', asy
   expect(payload.rows.map((row: { header: { id: string } }) => row.header.id)).toEqual([ORIGINAL_VOUCHER_ID]);
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('Thu chi khác', { exact: false }).first()).toBeVisible();
+  await expect(dialog.getByText(original.type_name, { exact: false }).first()).toBeVisible();
   await expect(dialog.getByText('950NK', { exact: false }).first()).toBeVisible();
   await expect(dialog.getByText(/941[.,]040\s*đ/).first()).toBeVisible();
   await expect(dialog.getByText(/Không tải được đầy đủ chi tiết phiếu/)).toHaveCount(0);

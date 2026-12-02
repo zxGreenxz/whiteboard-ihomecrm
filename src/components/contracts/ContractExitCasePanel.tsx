@@ -15,6 +15,7 @@ import { earlyTermsStatus } from './ExitEarlyTermsPanel';
 import { ExitSupportSummary } from './ExitSupportPanel';
 import { useContractExitEarlyTerms } from '@/hooks/contracts/useContractExitEarlyTerms';
 import { EARLY_REASON_LABELS, needsExitCommission } from '@/lib/contractExitEarlyTerms';
+import { forfeitCreditReceiptText } from '@/lib/contractExitCases';
 
 const vnd = (value: number) => new Intl.NumberFormat('vi-VN').format(value);
 
@@ -38,6 +39,7 @@ export function ContractExitCasePanel({ contract }: { contract: ContractWithRela
   if (query.isError) return <p role="alert" className="p-3 text-sm">Không tải được hồ sơ trả phòng. <Button variant="link" onClick={() => void query.refetch()}>Thử lại</Button></p>;
   const exitCase = query.data?.items[0];
   if (!exitCase) return null;
+  const creditReceipt = forfeitCreditReceiptText(exitCase);
   return <section className="m-3 space-y-3 rounded-lg border bg-background p-4" aria-label="Hồ sơ trả phòng">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="font-semibold">{exitCase.state === 'PENDING' ? 'Đã trả phòng · Chờ quyết toán' : 'Đã chốt quyết toán'}</h2>
@@ -78,6 +80,7 @@ export function ContractExitCasePanel({ contract }: { contract: ContractWithRela
         <p>Lý do: {change.reason}</p><p className="text-xs text-muted-foreground">{change.actor_name || change.changed_by} · {new Date(change.changed_at).toLocaleString('vi-VN')}</p>
       </li>)}</ol>
     </details>}
+    {creditReceipt && <p className="text-sm">{creditReceipt}</p>}
     {exitCase.state === 'FINALIZED' && <p className="text-xs text-muted-foreground">Theo dõi tiền khách trả và tiền hoàn trên các chứng từ hiện có của hợp đồng.</p>}
     <ContractMeterBoundaryPanel key={contract.id} contractId={contract.id} roomId={exitCase.room_at_handover_id}
       canEdit={canUse(permissions, 'contracts', 'edit')} exit={exitCase} />

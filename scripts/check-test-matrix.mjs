@@ -187,7 +187,8 @@ export function validateRegistrySuite({ suite, doc, files, resolveGate = getGate
   const correctRunner = suite.runner === 'node --test' ? gate?.command === 'node' && args.includes('--test')
     : suite.runner.startsWith('vitest') ? gate?.command === 'node' && (boundedVitest || args[0]?.endsWith('/vitest.mjs'))
       : suite.runner.startsWith('deno') ? gate?.command === 'deno'
-        : suite.runner.startsWith('playwright') ? args[0]?.includes('playwright') : false;
+        : suite.runner.startsWith('playwright') ? (args[0]?.includes('playwright') ||
+          (gate?.job === 'live-browser-tests' && args.slice(0,3).join(' ') === 'scripts/ci-live-browser.mjs --suite ' + suite.id)) : false;
   if (!correctRunner) problems.push(`${suite.id}: registry uses a different runner`);
   if (boundedVitest) {
     const expected = ['scripts/run-selected-vitest.mjs', '--plan', '.gate-evidence/plan.json', '--selection-digest', selectionDigest(files)];

@@ -5,6 +5,7 @@ import { batBuocDichTest, lit, PhienPsql, testEnvSignal } from './lib.mjs';
 // Keep an owner token in TEST's durable schema until work and cleanup have settled.
 // A leftover token is NEVER expired or deleted by another run.
 const leases = new WeakMap();
+const defaultCleanup = Symbol('fixture cleanup');
 const recovery = 'Giữ test_env.active_run; phải kiểm tra tiến trình/lệnh ghi đã dừng và dọn fixture thủ công trước khi xoá đúng token. Không tự khôi phục theo tuổi marker.';
 
 function entryFor(lease, test, { allowAbort = false } = {}) {
@@ -43,20 +44,21 @@ export async function assertTestLease(lease, test) {
   if (entry.lost) throw new Error('Không còn giữ khoá TEST cho database này.');
   await query(entry, 'SELECT 1;');
   lease.signal.throwIfAborted();
+  return entry.token;
 }
 
 /** Call before the first fixture write, including an HTTP request with uncertain outcome. */
-export function markTestCleanupRequired(lease, test) {
+export function markTestCleanupRequired(lease, test, owner = defaultCleanup) {
   const entry = entryFor(lease, test);
   if (entry.lost) throw new Error('Không còn giữ khoá TEST cho database này.');
-  entry.pendingCleanup = true;
+  entry.pendingCleanup.add(owner);
 }
 
 /** Work must await in-flight writes before entering cleanup; never retry those writes here. */
-export async function withTestCleanup(lease, test, cleanup) {
+export async function withTestCleanup(lease, test, cleanup, owner = defaultCleanup) {
   const entry = entryFor(lease, test, { allowAbort: true });
   if (entry.cleanupController) throw new Error('Một lượt dọn TEST khác đang chạy.');
-  entry.pendingCleanup = true;
+  entry.pendingCleanup.add(owner);
   entry.cleanupController = new AbortController();
   const cleanupLease = Object.freeze({ signal: entry.cleanupController.signal });
   leases.set(cleanupLease, { entry });
@@ -75,7 +77,7 @@ export async function withTestCleanup(lease, test, cleanup) {
     await assertTestLease(cleanupLease, test);
     const result = await cleanup(cleanupLease);
     await assertTestLease(cleanupLease, test);
-    entry.pendingCleanup = false;
+    entry.pendingCleanup.delete(owner);
     return result;
   } finally {
     leases.delete(cleanupLease);
@@ -88,7 +90,7 @@ export async function withTestLock({ cred, test }, work) {
   shutdown.throwIfAborted();
   await batBuocDichTest(cred, test);
   shutdown.throwIfAborted();
-  const entry = { test, token: randomUUID(), controller: new AbortController(), lost: false, pendingCleanup: false };
+  const entry = { test, token: randomUUID(), controller: new AbortController(), lost: false, pendingCleanup: new Set() };
   const interrupted = () => entry.controller.abort(shutdown.reason);
   shutdown.addEventListener('abort', interrupted, { once: true });
   const lease = Object.freeze({ signal: entry.controller.signal });
@@ -118,7 +120,7 @@ export async function withTestLock({ cred, test }, work) {
   } finally {
     try {
       if (claimed) {
-        if (entry.lost || entry.pendingCleanup) {
+        if (entry.lost || entry.pendingCleanup.size) {
           const message = `${failure ? `${failure.message} ` : ''}Chưa xác minh dọn TEST. ${recovery}`;
           failure = new Error(message, { cause: failure });
         } else {

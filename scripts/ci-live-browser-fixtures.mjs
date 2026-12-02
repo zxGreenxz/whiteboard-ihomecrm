@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { basename } from 'node:path';
+import { withDeferredReturnFixture } from './test-env/deferred-return-fixture.mjs';
+import { withPersonalFinanceBrowserFixtures } from './test-personal-finance-browser.mjs';
+import { METER_DEMO_ORG } from './test-env/meter-capture-fixture.mjs';
+import { withMeterCaptureBrowserFixture } from './test-env/meter-capture-live.mjs';
+import { withContractDraftSigningFixture, withDraftDeleteFixture } from './test-env/contract-draft-sign-fixture.mjs';
+import { withProfitLedgerBrowserFixture } from './test-env/profit-ledger-browser-fixture.mjs';
+import { withRentSupportBrowserFixture } from './test-env/rent-support-browser-fixture.mjs';
+import { assertTestLease } from './test-env/lock.mjs';
+
+/** One attested preview and lease. Keep every disposable fixture alive only for its own spec. */
+export async function withLiveBrowserFixtures({files,context,lease,directory,env},run) {
+  assert.equal(context.cred.testRef,'hzulujxgonszuleqticb');
+  assert.equal(env.FLEET_TARGET_ENV,'TEST');
+  await assertTestLease(lease,context.test);
+  const base={context,lease,directory,env};
+  const ordinary=[];
+  for (const file of files) {
+    const spec=basename(file);
+    if (spec==='contract-moveout-deferred.spec.ts') {
+      await withDeferredReturnFixture(base,variables=>run([file],variables));
+    } else if (spec==='contract-draft-delete.spec.ts') {
+      await withDraftDeleteFixture(base,variables=>run([file],variables));
+    } else if (spec==='personal-finance-real.spec.ts') {
+      await withPersonalFinanceBrowserFixtures(base,variables=>run([file],variables));
+    } else if (spec==='contract-draft-sign-storage.spec.ts') {
+      await withContractDraftSigningFixture(base,variables=>run([file],variables));
+    } else if (spec==='meter-capture-live.spec.ts') {
+      const options={...base,organizationId:METER_DEMO_ORG,env:{...env,
+        METER_TEST_ACTOR_EMAIL:env.FLEET_EMAIL_CHUNHA,
+        METER_FIXTURE_ACTOR_PASSWORD:env.FLEET_PASS_CHUNHA,
+      }};
+      await withMeterCaptureBrowserFixture(options,variables=>run([file],Object.fromEntries(
+        ['FLEET_METER_LIVE','FLEET_METER_FFMPEG','FLEET_PASS_TEST_CHU','FLEET_METER_FIXTURE_MANIFEST',
+          'METER_FIXTURE_LIFECYCLE_URL','METER_FIXTURE_LIFECYCLE_TOKEN'].map(key=>[key,variables[key]]))));
+    } else if(spec==='profit-ledger.spec.ts') {
+      await withProfitLedgerBrowserFixture(base,variables=>run([file],variables));
+    } else if (spec==='rent-support-schedule.spec.ts') {
+      await withRentSupportBrowserFixture(base,variables=>run([file],variables));
+    } else {
+      ordinary.push(file);
+    }
+  }
+  if(ordinary.length)await run(ordinary,{FLEET_RESERVATION_LIVE:'1'});
+}

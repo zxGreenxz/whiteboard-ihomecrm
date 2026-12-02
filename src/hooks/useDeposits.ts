@@ -9,7 +9,7 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { withOrg } from '@/lib/orgPayload';
 import { fetchAllRows } from '@/lib/supabaseFetchAll';
 import type { Database } from '@/integrations/supabase/types';
-import { invokeReservationSettlementRpc, reservationSettlementListArgs, reservationSettlementListSchema, reservationSettlementSchema, type ReservationSettlementRpcInvoker } from '@/lib/reservationSettlementRpc';
+import { invokeReservationSettlementRpc, reservationSettlementListArgs, reservationSettlementListSchema, reservationSettlementSchema, type ReservationSettlementCursor, type ReservationSettlementRpcInvoker } from '@/lib/reservationSettlementRpc';
 
 const settlementRpc = (supabase.rpc as unknown as ReservationSettlementRpcInvoker).bind(supabase);
 export const RESERVATION_SETTLED_EMBED = 'settled:reservation_deposit_settlements!reservation_deposit_settlements_source_voucher_id_fkey ( id )';
@@ -139,10 +139,14 @@ export const useReservationDeposits = (buildingIds?: string[]) => {
       const neededSettlementSources = new Set((data ?? [])
         .filter((voucher: { id: string; settled?: unknown }) => voucher.settled)
         .map((voucher: { id: string }) => voucher.id));
+      const settlementBuildings = [...new Set<string>(data
+        .filter(voucher => neededSettlementSources.has(voucher.id))
+        .map(voucher => voucher.building_id))];
       const settlementBySource = new Map<string, NonNullable<ReservationDepositRow['settlement']>>();
-      let settlementCursor = null;
+      let settlementCursor: ReservationSettlementCursor | null = null;
       while (neededSettlementSources.size > settlementBySource.size) {
-        const result = reservationSettlementListSchema.parse(await invokeReservationSettlementRpc(settlementRpc, 'get_reservation_settlements_v1', reservationSettlementListArgs({ buildingIds, cursor: settlementCursor }), reservationSettlementListSchema));
+        const result: ReturnType<typeof reservationSettlementListSchema.parse> = await invokeReservationSettlementRpc(settlementRpc, 'get_reservation_settlements_v1',
+          { ...reservationSettlementListArgs({ cursor: settlementCursor }), p_building_ids: settlementBuildings }, reservationSettlementListSchema);
         for (const row of result.rows) {
           if (neededSettlementSources.has(row.sourceVoucherId)) {
             const settlement = reservationSettlementSchema.parse(row);
@@ -212,13 +216,35 @@ export interface ReservationDepositSummary {
 
 /** Tổng cọc giữ chỗ — RPC SQL aggregate (miễn nhiễm cap-1000). */
 export const useReservationDepositSummary = (buildingIds?: string[]) => {
+  const { selectedOrganizationId } = useOrganization();
   return useQuery({
-    queryKey: ['reservation-deposits', 'summary', buildingIds ?? []],
+    enabled: !!selectedOrganizationId,
+    queryKey: ['reservation-deposits', 'summary', selectedOrganizationId, buildingIds ?? []],
     meta:{errorDisplay:'inline',label:'tổng cọc giữ chỗ'},
     queryFn: async (): Promise<ReservationDepositSummary> => {
       // hermes-parity:begin deposit-reservation-vouchers
+      if (!selectedOrganizationId) throw new Error('Chưa chọn tổ chức để đọc tổng cọc giữ chỗ.');
+      // Một thủ quỹ có thể thấy phiếu qua RLS của sổ ở toà mình không được đọc. Lấy phạm vi từ chính
+      // phiếu của công ty đang chọn. RPC tổng cũ chỉ nhận toà, [] là phạm vi rỗng.
+      const scopedBuildings = new Set<string>();
+      let lastBuilding: string | undefined;
+      for (;;) {
+        let query = supabase.from('income_expenses').select('building_id')
+          .eq('organization_id',selectedOrganizationId).eq('type','INCOME')
+          .is('contract_id',null).is('deleted_at',null).order('building_id').limit(1000);
+        if (buildingIds?.length) query = query.in('building_id',buildingIds);
+        if (lastBuilding) query = query.gt('building_id',lastBuilding);
+        const { data: receipts, error } = await query;
+        if (error) throw error;
+        const page = financialReadRows(receipts);
+        const lastReceipt = page.at(-1);
+        if (!lastReceipt) break;
+        for (const row of page) scopedBuildings.add(row.building_id);
+        // Chỉ cần mã toà. Bỏ qua các phiếu tiếp theo của cùng toà, kể cả khi toà có hơn 1.000 phiếu.
+        lastBuilding = lastReceipt.building_id;
+      }
       const { data, error } = await supabase.rpc('get_reservation_deposit_summary', {
-        p_building_ids: buildingIds && buildingIds.length ? buildingIds : undefined,
+        p_building_ids: [...scopedBuildings],
       });
       // hermes-parity:end deposit-reservation-vouchers
       if (error) throw error;

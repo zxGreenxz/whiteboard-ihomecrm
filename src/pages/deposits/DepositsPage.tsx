@@ -117,7 +117,7 @@ const ShortfallRow = memo(function ShortfallRow({
       </TableCell>
       <TableCell>
         {r.state === "FIRST_INVOICE" ? (
-          <Badge className="bg-blue-100 text-blue-700">Thu ở HĐ đầu</Badge>
+          <Badge className="bg-blue-100 text-blue-700">Đã chọn hóa đơn đầu khi ký</Badge>
         ) : (
           <Badge className="bg-orange-100 text-orange-700">Nợ cọc</Badge>
         )}

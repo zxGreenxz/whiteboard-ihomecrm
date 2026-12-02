@@ -8,7 +8,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import type { Json } from '@/integrations/supabase/types';
 import { useAuth } from '@/hooks/useAuth';
 import { requireAccountWriteReceipt } from '@/lib/accountSettingsWriteReceipt';
 import { withOrg } from '@/lib/orgPayload';
@@ -99,9 +98,10 @@ export function useBuildingFilterState(organizationId: string, shareholderId: st
     scope: { id: `settings:${settingKey}` },
     mutationFn: async ({ next }: { next: BuildingFilterState; version: number; key: string; owner: string }) => {
       if (!userId) throw new Error('Chưa đăng nhập');
+      const value = { ...next, presets: next.presets.map(preset => ({ ...preset })) };
       const { data, error } = await supabase
         .from('settings')
-        .upsert(withOrg({ user_id: userId, key: settingKey, value: next as unknown as Json }, organizationId), { onConflict: 'user_id,key' })
+        .upsert(withOrg({ user_id: userId, key: settingKey, value }, organizationId), { onConflict: 'user_id,key' })
         .select()
         .single();
       if (error) throw error;

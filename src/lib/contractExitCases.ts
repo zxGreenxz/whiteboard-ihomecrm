@@ -62,6 +62,23 @@ const responseSchema = z.object({
   kind_history:z.array(z.object({before_kind:kindSchema,after_kind:kindSchema,reason:z.string(),version:z.number().int().positive(),changed_at:z.string(),changed_by:z.string().guid(),actor_name:z.string().nullable().optional()})),
 });
 export type ContractExitCase = z.infer<typeof responseSchema>;
+
+const forfeitReceiptSchema = z.object({credit:z.object({
+  contract_id:z.string().guid(), application_kind:z.literal('FORFEIT'),
+  applied_amount:moneySchema, remaining_amount:moneySchema, deferred:z.boolean().optional(),
+})});
+
+export function forfeitCreditReceiptText(exit: ContractExitCase): string | null {
+  if (exit.current_kind !== 'FORFEIT' || exit.state !== 'FINALIZED' || !exit.settlement_result) return null;
+  const receipt = forfeitReceiptSchema.safeParse(exit.settlement_result);
+  if (!receipt.success || receipt.data.credit.contract_id !== exit.contract_id) {
+    return 'Chưa xác nhận được số tiền trả dư đã xử lý. Vui lòng đối chiếu trên sổ công nợ.';
+  }
+  const {applied_amount,remaining_amount,deferred} = receipt.data.credit;
+  const format = new Intl.NumberFormat('vi-VN');
+  const amounts = `Tiền khách trả dư đã xử lý ${format.format(applied_amount)} đ, còn lại ${format.format(remaining_amount)} đ.`;
+  return deferred ? `${amounts} Khoản còn lại chờ xử lý trên sổ công nợ.` : amounts;
+}
 export interface ContractExitCasePage {items:ContractExitCase[];total:number;limit:number;offset:number;server_today?:string;server_now?:string}
 export type ContractExitRpcName = 'confirm_contract_return_v2'|'confirm_contract_return_v1'|'finalize_contract_exit_case_v1'|'update_contract_exit_case_kind_v1'|'list_contract_exit_cases_v1'|'get_contract_exit_case_v1';
 export interface ContractExitRpcError {code?:string;message?:string;details?:string;hint?:string}

@@ -12,6 +12,17 @@ vi.mock('sonner',()=>({toast:{error:vi.fn()}}));
 const row={id:'hold1',building_id:'building',room_id:'room',customer_name:'Khách A',customer_phone:'0900',room_name:'101',building_name:'A',revision:3,hold_until:'2026-09-25',overdue:true,status:'HOLD',claim_status:'LIVE',received_amount:0,receipts:[],notes:null,history:[]};
 beforeEach(()=>{vi.clearAllMocks();m.perms={__superadmin:true};m.query.isError=false;m.query.data.reservations=[row];m.mutate.mockResolvedValue(row);m.assign.mockResolvedValue(row);});afterEach(cleanup);
 describe('reservation queue follows live claims',()=>{
+ it('keeps cancelled and forfeited vouchers distinct from receipts transferred to the signed contract',()=>{
+  m.query.data.reservations=[{...row,status:'CONVERTED',claim_status:'CONSUMED',receipts:[
+   {source_voucher_id:'cancelled',code:'PT-CANCELLED',released:true,received:false,amount:40000,approval_status:'CANCELLED'},
+   {source_voucher_id:'settled',code:'PT-SETTLED',released:true,received:false,amount:20000,approval_status:'APPROVED'},
+   {source_voucher_id:'linked',code:'PT-LINKED',released:false,received:false,amount:60000,approval_status:'APPROVED'},
+  ]}];
+  render(<RoomReservationPanel roomId="room"/>);
+  expect(screen.getByText('PT-CANCELLED').parentElement?.textContent).toContain('Đã xử lý/hủy');
+  expect(screen.getByText('PT-SETTLED').parentElement?.textContent).toContain('Đã xử lý/hủy');
+  expect(screen.getByText('PT-LINKED').parentElement?.textContent).toContain('Đã chuyển hợp đồng');
+ });
  it('shows overdue as still held and cancel sends exact CAS; no auto action occurs',async()=>{
   render(<RoomReservationPanel roomId="room"/>);expect(screen.getByText(/Quá hạn.*vẫn giữ chỗ/)).not.toBeNull();expect(m.mutate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'Hủy giữ chỗ'}));await waitFor(()=>expect(m.mutate).toHaveBeenCalledOnce());expect(m.mutate.mock.calls[0][0]).toMatchObject({reservationId:'hold1',expectedRevision:3,action:'CANCEL'});expect(m.mutate.mock.calls[0][0]).not.toHaveProperty('receipt');

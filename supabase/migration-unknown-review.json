@@ -1018,6 +1018,88 @@
           "trich_doan": "expense.add_photo binds the confirmed image to one visible voucher and the uploader organization"
         }
       ]
+    },
+    "supabase/migrations/20261201225831_gop_phi_moi_gioi_ho_so_nhuong.sql": {
+      "sha256": "dffec5a0ae316f4a048cf00c5fb00e00b0b2fad5e1c964c9bd9a1f7431dfcc80",
+      "missingObjects": [
+        "function:app_private.assert_exit_transfer_fees_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hàm mới kiểm dòng phí trên hồ sơ nhượng cũ và hồ sơ trả sớm trước khi quyết toán. Bộ thử ghi một phí rồi gọi lại qua cả hai đường lập hoa hồng. Migration đang chờ forward lane trên production.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261201225831_gop_phi_moi_gioi_ho_so_nhuong.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.assert_exit_transfer_fees_v1("
+        },
+        {
+          "duong_dan": "src/lib/__tests__/contractExitEarlyTermsMigration.test.ts",
+          "trich_doan": "một phí qua %s, gọi lặp và lập hoa hồng từ cả hai writer vẫn một phiếu"
+        }
+      ]
+    },
+    "supabase/migrations/20261201225839_ly_do_con_giu_phong_sau_bo_coc.sql": {
+      "sha256": "bf7806a9ce141755e70cd7f0c3085620a9ecbe16bc086c899c10d53838aa4fad",
+      "missingObjects": [
+        "function:app_private.reservation_room_availability_blockers_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hàm mới tìm lý do phòng vẫn bị giữ sau khi khách bỏ cọc. Bộ thử đối chiếu giữ chỗ độc lập, nhượng phòng, khóa bán và hợp đồng đang hiệu lực giữa dữ liệu xem trước và kết quả. Migration đang chờ forward lane trên production.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261201225839_ly_do_con_giu_phong_sau_bo_coc.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.reservation_room_availability_blockers_v1("
+        },
+        {
+          "duong_dan": "src/lib/__tests__/reservationSettlementAvailability.test.ts",
+          "trich_doan": "keeps an independent claim, transfer or sale lock visible without counting the receipt’s own claim"
+        }
+      ]
+    },
+    "supabase/migrations/20261201230332_doi_soat_coc_hoa_don_dau_khi_dao_ho_tro.sql": {
+      "sha256": "f7d47dd317fedcb5e20649446c812e6ad5ef994b4026bc3becf892d75a2762f3",
+      "missingObjects": [
+        "function:app_private.reconcile_first_invoice_after_exit_support_v1",
+        "function:app_private.read_reversed_deposit_coverage_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hai hàm mới đối chiếu phần cọc đã lập hóa đơn với phần còn phải thu khi đảo hỗ trợ, đồng thời tính phần còn thiếu khi đọc hồ sơ lịch sử. Bộ thử đối chiếu khoản đã trả và chưa lập hóa đơn. Migration đang chờ forward lane trên production.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261201230332_doi_soat_coc_hoa_don_dau_khi_dao_ho_tro.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.reconcile_first_invoice_after_exit_support_v1("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261201230332_doi_soat_coc_hoa_don_dau_khi_dao_ho_tro.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.read_reversed_deposit_coverage_v1("
+        },
+        {
+          "duong_dan": "src/lib/__tests__/contractExitSupportMigration.test.ts",
+          "trich_doan": "const parts={state:'READY',invoiced:kind==='paid' ? 0 : 1_500_000,unbilled:1_500_000};"
+        }
+      ]
+    },
+    "supabase/migrations/20261201230528_chan_xoa_hop_dong_dang_hieu_luc_va_chung_tu.sql": {
+      "sha256": "b75d873fff89251fed182ff6c11c0f5fdcfb9571e158e38c7c6925bb09926f6d",
+      "missingObjects": [
+        "function:app_private.guard_contract_soft_delete_v1",
+        "trigger:public.contracts.guard_contract_soft_delete"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hàm và trigger mới chặn xóa mềm hợp đồng khi còn hiệu lực hoặc còn dữ liệu cần đối soát. Fixture SQL kiểm đường ghi có điều kiện phiên bản, trường hợp bị chặn và trường hợp được xóa. Migration đang chờ forward lane trên production.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261201230528_chan_xoa_hop_dong_dang_hieu_luc_va_chung_tu.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.guard_contract_soft_delete_v1("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261201230528_chan_xoa_hop_dong_dang_hieu_luc_va_chung_tu.sql",
+          "trich_doan": "CREATE TRIGGER guard_contract_soft_delete BEFORE UPDATE OF deleted_at ON public.contracts"
+        },
+        {
+          "duong_dan": "scripts/tests/test-contract-edit-delete-guard.sql",
+          "trich_doan": "RAISE EXCEPTION 'Unexpected delete on %',scenario;"
+        }
+      ]
     }
   }
 }

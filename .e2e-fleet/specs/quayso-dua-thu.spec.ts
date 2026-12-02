@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { trackConsoleErrors } from './auth';
+import { queryTestFixture as sql } from '../support/test-project-sql';
 
 /**
  * Trò ĐUA THÚ trên /quayso (`lucky_events.game = 'race'`).
  *
  * Cùng khuôn với `quayso-lucky-draw.spec.ts`: tự seed vào org DEMO qua Supabase
- * Management API rồi tự dọn. KHÔNG đụng org thật.
+ * pooler TEST rồi tự dọn đúng sự kiện của worker.
  *
  * Điều bài này canh, và cũng là điều dễ vỡ nhất khi thêm trò chơi:
  *   - Trò do CHỦ GIẢI chọn, không phải client tự đoán: `game='race'` thì ra
@@ -14,30 +15,11 @@ import { trackConsoleErrors } from './auth';
  *   - Cán đích là CÔNG BỐ NGAY, không chờ đàn còn lại về.
  *   - Trước lúc về đích, tên đội trúng KHÔNG được lộ ra HTML.
  *
- * Cần env: SUPABASE_PAT (lấy từ CLAUDE.local.md).
- * Chạy trên bản local khi tính năng chưa lên production:
- *   FLEET_BASE_URL=http://localhost:8080 npx playwright test specs/quayso-dua-thu.spec.ts
+ * Chạy qua runner web TEST với tài khoản pooler riêng cho TEST.
  */
 
-const PROJECT_REF = 'tryymsxyyckgbrmmvozx';
 const DEMO_ORG = 'dddd0000-0000-4000-8000-000000000001';
 const TAG = 'E2E-DUATHU';
-
-function pat(): string {
-  const v = process.env.SUPABASE_PAT;
-  if (!v) throw new Error('Thiếu env SUPABASE_PAT (lấy từ CLAUDE.local.md).');
-  return v;
-}
-
-async function sql<T = Record<string, unknown>>(query: string): Promise<T[]> {
-  const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${pat()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query }),
-  });
-  if (!res.ok) throw new Error(`Management API ${res.status}: ${await res.text()}`);
-  return (await res.json()) as T[];
-}
 
 interface SeedRow {
   eventId: string;
@@ -49,7 +31,7 @@ const created: string[] = [];
 
 test.afterAll(async () => {
   if (!created.length) return;
-  await sql(`delete from public.lucky_events where id in (${created.map((i) => `'${i}'`).join(',')});`);
+  await sql(`delete from public.lucky_events where organization_id='${DEMO_ORG}' and title like '${TAG}-%' and id in (${created.map((i) => `'${i}'`).join(',')});`);
 });
 
 /** Sự kiện `game=<game>` với `n` đội trên đường đua, giờ mở thưởng đã trôi qua. */

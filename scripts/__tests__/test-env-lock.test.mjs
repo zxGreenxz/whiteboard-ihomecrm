@@ -113,6 +113,17 @@ describe('TEST durable run ownership', () => {
     expect(entered).toBe(false);
   });
 
+  it('retiring CI actors preserves the durable lock when another fixture still needs cleanup', async () => {
+    const actors = Symbol('CI actors');
+    await expect(withTestLock(context, async lease => {
+      markTestCleanupRequired(lease, context.test, actors);
+      markTestCleanupRequired(lease, context.test);
+      await expect(withTestCleanup(lease, context.test, async () => { throw new Error('fixture remains'); })).rejects.toThrow('fixture remains');
+      await withTestCleanup(lease, context.test, async () => {}, actors);
+    })).rejects.toThrow(/dọn/);
+    expect(db.marker).not.toBeNull();
+  });
+
   it('never cleans or deletes another owner token after session loss', async () => {
     let cleaned = false;
     await expect(withTestLock(context, async lease => {

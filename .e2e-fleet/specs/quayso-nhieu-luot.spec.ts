@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { trackConsoleErrors } from './auth';
+import { queryTestFixture as sql, testPublicApi } from '../support/test-project-sql';
 
 /**
  * SỰ KIỆN CHIA NHIỀU LƯỢT — mỗi lượt vài suất, đua xong lượt này mới sang lượt
@@ -24,35 +25,18 @@ import { trackConsoleErrors } from './auth';
  *  4. CỘNG SỔ THEO SALE: một sale ôm nhiều vé thì gộp thành một dòng, và tổng
  *     phải khớp đúng tiền đã khai.
  *
- * Cần env: SUPABASE_PAT (lấy từ CLAUDE.local.md).
+ * Chạy qua runner web TEST với tài khoản pooler riêng cho TEST.
  */
 
-const PROJECT_REF = 'tryymsxyyckgbrmmvozx';
 const DEMO_ORG = 'dddd0000-0000-4000-8000-000000000001';
 const TAG = 'E2E-NHIEULUOT';
-
-function pat(): string {
-  const v = process.env.SUPABASE_PAT;
-  if (!v) throw new Error('Thiếu env SUPABASE_PAT (lấy từ CLAUDE.local.md).');
-  return v;
-}
-
-async function sql<T = Record<string, unknown>>(query: string): Promise<T[]> {
-  const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${pat()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query }),
-  });
-  if (!res.ok) throw new Error(`Management API ${res.status}: ${await res.text()}`);
-  return (await res.json()) as T[];
-}
 
 /**
  * Gọi RPC VỚI TƯ CÁCH QUẢN TRỊ — mô phỏng đúng việc chủ giải bấm ở
  * `/quayso/admin`.
  *
  * Từ 23/08/2026 `lucky_draw_round_v1` đòi quyền quản trị, nên gọi trần qua
- * Management API không còn ăn: role ở đó không có `auth.uid()` nên
+ * kết nối quản trị không còn ăn: role ở đó không có `auth.uid()` nên
  * `lucky_is_event_admin_v1` trả false và hàm đáp `forbidden`. Muốn giả lập một
  * quản trị thật thì phải nạp claim JWT của một thành viên ACTIVE trong org, y
  * như PostgREST làm khi người ta đăng nhập.
@@ -62,6 +46,7 @@ async function rpcAdmin(fn: string, args: Record<string, unknown>) {
     .map((v) => (typeof v === 'number' ? String(v) : `'${String(v)}'`))
     .join(',');
   const [{ out }] = await sql<{ out: unknown }>(`
+    begin;
     select set_config(
       'request.jwt.claims',
       json_build_object(
@@ -69,26 +54,26 @@ async function rpcAdmin(fn: string, args: Record<string, unknown>) {
                  where organization_id = '${DEMO_ORG}' and status = 'ACTIVE'
                    and member_type in ('OWNER','STAFF') limit 1),
         'role', 'authenticated')::text,
-      false);
-    select public.${fn}(${doiSo}) as out;`);
+      true);
+    set local role authenticated;
+    select public.${fn}(${doiSo}) as out;
+    commit;`);
   return out as { ok: boolean; reason?: string };
 }
 
 /**
  * Gọi RPC bằng ĐÚNG khoá `anon` mà trình duyệt người lạ cầm — không phải qua
- * Management API (service role bỏ qua mọi GRANT, nên không kiểm được quyền).
+ * kết nối quản trị (service role bỏ qua mọi GRANT, nên không kiểm được quyền).
  */
 async function rpcAnon(fn: string, body: Record<string, unknown>) {
-  const url = process.env.SUPABASE_URL ?? 'https://tryymsxyyckgbrmmvozx.supabase.co';
-  const key = process.env.SUPABASE_ANON_KEY;
-  if (!key) throw new Error('Thiếu env SUPABASE_ANON_KEY (lấy từ .env: VITE_SUPABASE_PUBLISHABLE_KEY).');
+  const { url, key } = testPublicApi();
   const r = await fetch(`${url}/rest/v1/rpc/${fn}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'Content-Profile': 'public',
       apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...(key.startsWith('sb_publishable_') ? {} : { Authorization: `Bearer ${key}` }),
     },
     body: JSON.stringify(body),
   });
@@ -98,7 +83,7 @@ async function rpcAnon(fn: string, body: Record<string, unknown>) {
 const created: string[] = [];
 test.afterAll(async () => {
   if (!created.length) return;
-  await sql(`delete from public.lucky_events where id in (${created.map((i) => `'${i}'`).join(',')});`);
+  await sql(`delete from public.lucky_events where organization_id='${DEMO_ORG}' and title like '${TAG}-%' and id in (${created.map((i) => `'${i}'`).join(',')});`);
 });
 
 /** 9 vé (2 vé cùng sale 1392QT) + thể lệ 3 lượt như đêm tổng kết. */

@@ -33,11 +33,20 @@ export function DeleteContractDialog({
   const [readAttempt, setReadAttempt] = useState(0);
   const [checking, setChecking] = useState(false);
   const [hasFinancialRecords, setHasFinancialRecords] = useState(false);
+  const activeContract = contract.status === 'ACTIVE' || contract.status === 'EXTENDED';
+  const blockedReason = activeContract
+    ? 'Hợp đồng đang hiệu lực. Hãy dùng luồng trả phòng hoặc thanh lý.'
+    : contract.deposit_paid != null && Number(contract.deposit_paid) !== 0
+      ? 'Hợp đồng còn tiền cọc. Cần giữ hợp đồng để đối chiếu.'
+      : contract.contract_file_url?.trim() ? 'Hợp đồng có tài liệu đã ký. Cần giữ hợp đồng để đối chiếu.' : null;
 
   // Check for invoices/termination records when dialog opens
   useEffect(() => {
-    if (!open) {
+    if (!open || blockedReason) {
       setHasFinancialRecords(false);
+      setChecking(false);
+      setReadError(null);
+      setSaveError(null);
       return;
     }
 
@@ -88,7 +97,7 @@ export function DeleteContractDialog({
 
     void checkRecords();
     return () => { active = false; };
-  }, [open, contract.id, readAttempt]);
+  }, [open, contract.id, blockedReason, readAttempt]);
 
   const handleDelete = async (event: React.MouseEvent) => {
     event.preventDefault();
@@ -103,7 +112,7 @@ export function DeleteContractDialog({
   };
 
   const contractNumber = contract.contract_number || contract.id.slice(0, 8);
-  const canDelete = !checking && !readError && !hasFinancialRecords;
+  const canDelete = !blockedReason && !checking && !readError && !hasFinancialRecords;
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -112,7 +121,7 @@ export function DeleteContractDialog({
           <AlertDialogTitle>Xác nhận xóa hợp đồng</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-3">
-              {readError ? <div role="alert" className="text-destructive"><p>Chưa kiểm tra được hóa đơn và hồ sơ thanh lý của hợp đồng này.</p><p>{readError}</p><button type="button" onClick={()=>setReadAttempt(n=>n+1)}>Tải lại</button></div> : checking ? (
+              {blockedReason ? <p role="alert">{blockedReason}</p> : readError ? <div role="alert" className="text-destructive"><p>Chưa kiểm tra được hóa đơn và hồ sơ thanh lý của hợp đồng này.</p><p>{readError}</p><button type="button" onClick={()=>setReadAttempt(n=>n+1)}>Tải lại</button></div> : checking ? (
                 // Chờ đọc hoá đơn/thanh lý liên quan: khối xám đúng chỗ câu xác nhận; nút Xoá
                 // vẫn khoá tới khi đọc xong (canDelete) — chủ chốt 02/10/2026.
                 <LoadingState label="dữ liệu liên quan" rows={2} />
@@ -125,8 +134,7 @@ export function DeleteContractDialog({
                     </p>
                     <p className="text-sm text-yellow-700">
                       Hợp đồng <span className="font-semibold">{contractNumber}</span> đã
-                      có hoá đơn hoặc bản ghi thanh lý. Vui lòng xóa các bản ghi liên
-                      quan trước.
+                      có hoá đơn hoặc bản ghi thanh lý. Cần giữ hợp đồng để đối chiếu.
                     </p>
                   </div>
                 </div>

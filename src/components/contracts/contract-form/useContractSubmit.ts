@@ -15,6 +15,7 @@ import {
   type ContractCreateRequest,
 } from "@/lib/contractCreateRpc";
 import { applyDepositAdjustmentNote } from "@/lib/contractPriceAdjustment";
+import { isStaleExitSupportError, STALE_EXIT_SUPPORT_MESSAGE } from '@/lib/contractExitSupport';
 import { contractCreateFeedback,isContractTemplateSettingError } from '@/lib/contractFeedback';
 import {validateContractDepositRows,validateContractServiceRows} from '@/lib/contractRowFeedback';
 import { validateFirstInvoiceRows } from '@/lib/contractInvoiceFeedback';
@@ -171,6 +172,10 @@ export function useContractSubmit({
     );
 
     if (isEditMode && contract) {
+      if (!recoveringEdit && data.room_id !== contract.room_id) {
+        form.setError('room_id', {type:'validation',message:'Dùng Chuyển phòng để đổi phòng của hợp đồng đã ký.'});
+        return;
+      }
       const basisChanged = hasCommissionBasisChange(contract, data);
       if (!recoveringEdit && basisChanged && !isCommissionReasonValid(commissionChangeReason)) {
         form.setError('root.server', {type:'validation',message:COMMISSION_REASON_MESSAGE});
@@ -183,7 +188,6 @@ export function useContractSubmit({
       }
       // Edit mode: update contract fields
       const updates = {
-        room_id: data.room_id,
         signed_date: data.signed_date,
         start_date: data.start_date,
         end_date: data.end_date,
@@ -209,7 +213,7 @@ export function useContractSubmit({
       };
 
       state.setEditSubmitting?.(true);
-      void runContractEdit({contractId:contract.id,expectedCustomers:state.editCustomerBaselineRef?.current??undefined,updates,fieldsFingerprint:JSON.stringify(data),customers,services,commissionChangeReason:basisChanged?commissionChangeReason?.trim():undefined},{
+      void runContractEdit({contractId:contract.id,expectedUpdatedAt:state.editUpdatedAtRef?.current??undefined,expectedCustomers:state.editCustomerBaselineRef?.current??undefined,updates,fieldsFingerprint:JSON.stringify(data),customers,services,commissionChangeReason:basisChanged?commissionChangeReason?.trim():undefined},{
         read:readContractEditSnapshot,
         update:input=>updateContract.mutateAsync(input),
         customers:input=>syncCustomers.mutateAsync(input),
@@ -217,6 +221,7 @@ export function useContractSubmit({
         onJob:job=>{partialSyncRef.current=job;setPartialSyncIssue?.(job?`Hợp đồng ${job.contractId} có yêu cầu cập nhật cần đối chiếu. Bấm “Kiểm tra và hoàn tất đồng bộ” để đọc dữ liệu hiện có trước khi tiếp tục.`:null);},
       }).then(saved=>{
         if(state.editCustomerBaselineRef)state.editCustomerBaselineRef.current=saved.confirmedCustomers;
+        if(state.editUpdatedAtRef)state.editUpdatedAtRef.current=saved.confirmedUpdatedAt;
         setPartialSyncIssue?.(null);form.clearErrors?.('root.server');
         if(saved.fieldsFingerprint===JSON.stringify(data)&&saved.customersFingerprint===JSON.stringify(customers)&&saved.servicesFingerprint===JSON.stringify(services)){
           toast.success('Đã cập nhật hợp đồng và đồng bộ khách hàng, dịch vụ');onOpenChange(false);
@@ -253,7 +258,7 @@ export function useContractSubmit({
 
       // Khách cũ hỗ trợ khách mới (sang nhượng phòng): tính như cọc đã nộp; máy chủ ghi cặp phiếu chuyển cọc và kiểm lại trần.
       const exitSupportAmount = state.exitSupport?.applied ?? 0;
-      if (exitSupportAmount > 0 && state.exitSupport?.issue) {
+      if (state.exitSupport?.issue) {
         form.setError('transfer_support_amount' as never, { type: 'manual', message: state.exitSupport.issue });
         focusField('transfer_support_amount');
         toast.error('Không thể lưu hợp đồng', { description: state.exitSupport.issue });
@@ -421,7 +426,7 @@ export function useContractSubmit({
         existing_deposit_voucher_ids: orphanDepositVouchers
           .filter((voucher) => voucher.received && !voucher.outsideWindow)
           .map((voucher) => voucher.id),
-        ...(exitSupportAmount > 0 ? { transfer_support_amount: exitSupportAmount } : {}),
+        ...(exitSupportAmount > 0 ? { transfer_support_amount: exitSupportAmount, transfer_support_source: state.exitSupport.source } : {}),
         first_invoice:
           firstInvoiceItems.length > 0
             ? {
@@ -460,6 +465,12 @@ export function useContractSubmit({
             }
           },
           onError: async (error) => {
+            if (isStaleExitSupportError(error)) {
+              state.exitSupport?.retry();
+              form.setError('root.server', { type: 'server', message: STALE_EXIT_SUPPORT_MESSAGE });
+              toast.error(STALE_EXIT_SUPPORT_MESSAGE);
+              return;
+            }
             const feedback = contractCreateFeedback(error, data);
             const refreshState = await refreshStaleOrphanDeposits(error, refetchOrphanDepositVouchers);
             if (Object.keys(feedback.fieldErrors ?? {}).length > 0) {

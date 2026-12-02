@@ -35,6 +35,11 @@ DECLARE
   signing_options jsonb;
   response jsonb;
   version_before_commission bigint;
+  link_version bigint;
+  current_terms jsonb;
+  current_fee jsonb;
+  legacy_fee jsonb;
+  current_voucher uuid;
   matches integer;
 BEGIN
   IF to_regclass('test_env.danh_dau') IS NULL OR NOT EXISTS (
@@ -60,6 +65,9 @@ BEGIN
     ('broker_debt',  'BROKER',     'NEW_PAYMENT',        'KEEP_OLD_END_DATE', 1000000, false),
     ('offset',       'SELF_FOUND', 'OLD_DEPOSIT_OFFSET', 'KEEP_OLD_END_DATE', 1000000, true),
     ('self_found',   'SELF_FOUND', 'NEW_PAYMENT',        'NEW_TERM',          1000000, true),
+    ('signed_legacy_fee', 'BROKER','NEW_PAYMENT',        'KEEP_OLD_END_DATE', 1000000, true),
+    ('signed_current_fee','BROKER','NEW_PAYMENT',        'KEEP_OLD_END_DATE', 1000000, true),
+    ('signed_self','SELF_FOUND',   'NEW_PAYMENT',        'NEW_TERM',          1000000, true),
     ('zero_fee',     'BROKER',     'NEW_PAYMENT',        'KEEP_OLD_END_DATE',       0, true)
   ) AS cases(label, mode, deposit_mode, term_mode, old_deposit, paid)
   LOOP
@@ -141,8 +149,38 @@ BEGIN
       'extra_charges', CASE WHEN scenario.mode = 'BROKER' THEN jsonb_build_array(jsonb_build_object(
         'kind', 'CUSTOM', 'description', 'TRANSFER_BROKER_FEE:' || link, 'amount', scenario.old_deposit / 2))
         ELSE '[]'::jsonb END);
-    PERFORM public.finalize_contract_transfer_exit_v1(org, exit_case, 1, settlement_key, 'EARLY_RETURN', NULL, settlement, link, 1);
-    PERFORM public.finalize_contract_transfer_exit_v1(org, exit_case, 1, settlement_key, 'EARLY_RETURN', NULL, settlement, link, 1);
+    link_version := 1;
+    IF scenario.label IN ('signed_legacy_fee','signed_current_fee','signed_self') THEN
+      PERFORM public.set_contract_exit_early_terms_v1(org, exit_case, 0, gen_random_uuid(),
+        CASE WHEN scenario.mode='BROKER' THEN 'SALE_ASSISTED' ELSE 'SELF_FOUND' END,
+        CASE WHEN scenario.mode='BROKER' THEN 'Môi giới QA' END, 'QA phân loại trước khi ký khách nhận');
+      response := public.sign_and_checkin_contract_draft_v1(org,draft,1,document,repeat('a',64),signing_request,today,true,true,boundary,signing_options);
+      new_contract := (response->>'contract_id')::uuid;
+      response := public.read_contract_transfer_links_v1(org,new_contract,NULL,NULL);
+      link_version := (response->0->>'version')::bigint;
+      current_terms := public.read_contract_exit_early_terms_v1(org,NULL,exit_case,NULL)->0;
+      IF current_terms->>'new_contract_id' IS DISTINCT FROM new_contract::text THEN RAISE EXCEPTION '%: receiving contracts differ',scenario.label; END IF;
+      IF scenario.mode='BROKER' THEN
+        legacy_fee := settlement->'extra_charges'->0;
+        current_fee := jsonb_build_object('kind','BROKER_FEE','description','Phí môi giới (50% cọc cũ)','amount',scenario.old_deposit/2);
+        BEGIN
+          PERFORM public.finalize_contract_exit_case_v1(org,exit_case,1,gen_random_uuid()::text,'EARLY_RETURN',NULL,
+            settlement||jsonb_build_object('extra_charges',jsonb_build_array(legacy_fee,current_fee)));
+          RAISE EXCEPTION 'Duplicate broker fee reached engine';
+        EXCEPTION WHEN invalid_parameter_value THEN
+          IF SQLERRM NOT LIKE '%một dòng phí%' THEN RAISE; END IF;
+        END;
+        IF scenario.label='signed_current_fee' THEN
+          settlement:=settlement||jsonb_build_object('extra_charges',jsonb_build_array(current_fee));
+        END IF;
+      END IF;
+    END IF;
+    IF scenario.label='signed_current_fee' THEN
+      PERFORM public.finalize_contract_exit_case_v1(org,exit_case,1,settlement_key,'EARLY_RETURN',NULL,settlement);
+    ELSE
+      PERFORM public.finalize_contract_transfer_exit_v1(org,exit_case,1,settlement_key,'EARLY_RETURN',NULL,settlement,link,link_version);
+    END IF;
+    PERFORM public.finalize_contract_transfer_exit_v1(org,exit_case,1,settlement_key,'EARLY_RETURN',NULL,settlement,link,link_version);
     response := public.sign_and_checkin_contract_draft_v1(org, draft, 1, document, repeat('a',64),
       signing_request, today, true, true, boundary, signing_options);
     new_contract := (response->>'contract_id')::uuid;
@@ -159,6 +197,11 @@ BEGIN
     IF matches <> 1 THEN RAISE EXCEPTION '%: expected one completed transfer in report, got %', scenario.label, matches; END IF;
 
     IF scenario.mode = 'BROKER' THEN
+      IF scenario.label='signed_current_fee' THEN
+        current_terms:=public.read_contract_exit_early_terms_v1(org,NULL,exit_case,NULL)->0;
+        response:=public.create_contract_exit_commission_v1(org,exit_case,(current_terms->>'version')::bigint,gen_random_uuid(),account);
+        current_voucher:=(response->>'commission_voucher_id')::uuid;
+      END IF;
       response := public.create_contract_transfer_commission_v1(org, link, version_before_commission, commission_request, account);
       commission_voucher := (response->>'commission_voucher_id')::uuid;
       IF scenario.old_deposit = 0 THEN
@@ -171,6 +214,13 @@ BEGIN
         IF commission_voucher IS NULL OR commission_voucher IS DISTINCT FROM (response->>'commission_voucher_id')::uuid THEN
           RAISE EXCEPTION 'Duplicate or missing commission after retry';
         END IF;
+        IF scenario.label='signed_legacy_fee' THEN
+          current_terms:=public.read_contract_exit_early_terms_v1(org,NULL,exit_case,NULL)->0;
+          response:=public.create_contract_exit_commission_v1(org,exit_case,(current_terms->>'version')::bigint,gen_random_uuid(),account);
+          current_voucher:=(response->>'commission_voucher_id')::uuid;
+        END IF;
+        IF scenario.label IN ('signed_legacy_fee','signed_current_fee') AND current_voucher IS DISTINCT FROM commission_voucher THEN
+          RAISE EXCEPTION 'Legacy and current commission writers linked different vouchers'; END IF;
       END IF;
     END IF;
     RESET ROLE;
@@ -189,6 +239,17 @@ BEGIN
       OR (scenario.old_deposit > 0 AND NOT EXISTS (SELECT 1 FROM public.income_expenses WHERE id=commission_voucher
         AND total_amount=scenario.old_deposit / 2 AND type='EXPENSE'))
     ) THEN RAISE EXCEPTION '%: wrong refund or commission', scenario.label; END IF;
+    IF scenario.label IN ('signed_legacy_fee','signed_current_fee') AND
+      ((SELECT count(*) FROM public.invoice_items ii JOIN public.invoices iv ON iv.id=ii.invoice_id
+        WHERE iv.contract_id=old_contract AND iv.kind='SETTLEMENT'
+          AND ii.description IN ('TRANSFER_BROKER_FEE:'||link,'Phí môi giới (50% cọc cũ)'))<>1 OR
+       (SELECT coalesce(sum(ie.total_amount),0) FROM public.income_expenses ie WHERE ie.contract_id=old_contract
+          AND ie.system_source='termination.refund' AND ie.approval_status='UNAPPROVED' AND ie.deleted_at IS NULL)<>scenario.old_deposit/2)
+      THEN RAISE EXCEPTION 'Wrong fee items or refund voucher for %',scenario.label; END IF;
+    IF scenario.label='signed_self' AND
+      (NOT EXISTS(SELECT 1 FROM public.contract_terminations ct WHERE ct.contract_id=old_contract AND ct.refund_amount=scenario.old_deposit)
+       OR EXISTS(SELECT 1 FROM public.income_expenses ie WHERE ie.contract_id=new_contract AND ie.commission_kind IN ('broker','sale') AND ie.deleted_at IS NULL))
+      THEN RAISE EXCEPTION 'Self-found lost deposit or created a commission'; END IF;
     RAISE NOTICE 'PASS %: signed once, linked, reported once; settlement and commission reconciled', scenario.label;
   END LOOP;
 END

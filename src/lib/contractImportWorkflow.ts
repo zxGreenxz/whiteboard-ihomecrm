@@ -29,7 +29,7 @@ const SETTLED_UNFINISHED:readonly Stage[]=['rejected','not-sent','ready','existi
 export interface ContractImportScope {userId:string;organizationId:string;buildingId:string}
 export interface ContractImportReport {buildingId:string;success:number;failed:number;errors:{row:number;message:string}[];createdIds:{row:number;id:string}[];customerIds:{row:number;id:string}[];pending:boolean;canCorrect:boolean;message?:string}
 /** Hợp đồng hiệu lực đang có của phòng ghi ở dòng Excel. `matches`: ngày và tiền khớp đúng dòng đó. */
-export interface ActiveRoomContract {id:string;roomId:string;tenantId:string|null;matches:boolean}
+export interface ActiveRoomContract {id:string;roomId:string;representativeCustomerId:string|null;matches:boolean}
 export interface ContractImportSteps {
  customer:(row:ContractImportRow,priorId?:string)=>Promise<{id:string;created:boolean}>;
  contract:(row:ContractImportRow,customerId:string)=>Promise<{id:string;roomId:string}>;
@@ -59,6 +59,15 @@ export function readContractImportPending(scope:Pick<ContractImportScope,'userId
 async function fingerprint(row:ContractImportRow){
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([row.room_name,row.customer_name,row.customer_phone,row.customer_id_number??null,row.signed_date,row.start_date,row.end_date,row.rent_price,row.payment_cycle,row.deposit,row.notes??null])));
  return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+/** Mã ổn định để xác nhận lần ghi sau khi mất phản hồi trước bước liên kết khách. */
+export async function contractImportRecordId(orgId:string,roomId:string,customerId:string,row:ContractImportRow) {
+ const rowHash=await fingerprint(row);
+ const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([namespace,orgId,roomId,customerId,rowHash])))).slice(0,16);
+ bytes[6]=(bytes[6]&15)|128;
+ bytes[8]=(bytes[8]&63)|128;
+ const hex=Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
+ return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
 const isUniqueViolation=(error:unknown)=>!!error&&typeof error==='object'&&String((error as {code?:unknown}).code??'')==='23505';
 const roomTakenMessage=(sourceRow:number,contractId:string)=>`Phòng của dòng ${sourceRow} đã có hợp đồng hiệu lực (mã ${contractId}), có thể là của lần nhập trước. Mở hợp đồng đó để kiểm tra; dòng này không nhập lại.`;
@@ -103,7 +112,7 @@ export async function importContractBatch(rows:ContractImportRow[],scope:Contrac
     continue;
    }
    if(!found){entry.stage='ready';entry.message=undefined;continue;}
-   if(entry.customerId&&found.tenantId===entry.customerId&&found.matches){
+   if(entry.customerId&&found.representativeCustomerId===entry.customerId&&found.matches){
     entry.contractId=found.id;entry.roomId=found.roomId;entry.stage='partial';continue;
    }
    entry.stage='existing';entry.message=roomTakenMessage(entry.sourceRow,found.id);
@@ -141,7 +150,7 @@ export async function importContractBatch(rows:ContractImportRow[],scope:Contrac
       try{found=await steps.findActiveContract(input);}
       catch{/* Không tra được: giữ lời từ chối 23505 của máy chủ làm kết quả của dòng. */}
       if(!found)throw error;
-      if(found.tenantId!==customer.id||!found.matches)throw new RoomTakenError(roomTakenMessage(entry.sourceRow,found.id));
+      if(found.representativeCustomerId!==customer.id||!found.matches)throw new RoomTakenError(roomTakenMessage(entry.sourceRow,found.id));
       contract={id:found.id,roomId:found.roomId};
      }
      entry.contractId=confirmedRecordId(contract,'tạo hợp đồng nhập');entry.roomId=contract.roomId;

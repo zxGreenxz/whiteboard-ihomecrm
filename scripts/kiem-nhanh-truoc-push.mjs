@@ -182,7 +182,7 @@ const laLive = (gate) => gate?.evidenceClass === 'live';
 
 /** `--live` thêm gate cần credential mà plan chọn; `--live --full` thêm mọi gate live đang hoạt động. */
 export function selectLocalGates(plan, { full = false, live = false } = {}) {
-  const tatCaLive = live && full ? Object.keys(GATE_REGISTRY).filter((id) => laLive(GATE_REGISTRY[id]) && !isDeferredGate(id)) : [];
+  const tatCaLive = live && full ? Object.keys(GATE_REGISTRY).filter((id) => laLive(GATE_REGISTRY[id]) && GATE_REGISTRY[id].job !== 'live-browser-tests' && !isDeferredGate(id)) : [];
   return [...new Set([...plan.gateIds, ...tatCaLive])].map((id) => getGate(id, plan))
     .filter((gate) => gate.local || (full && gate.id.startsWith('suite:') && gate.evidenceClass === 'static') || (live && laLive(gate)));
 }

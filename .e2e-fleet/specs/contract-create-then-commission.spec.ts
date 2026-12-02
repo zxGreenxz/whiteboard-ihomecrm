@@ -1,3 +1,4 @@
+import { queryTestFixture } from '../support/test-project-sql';
 import { expect, test, type Page } from '@playwright/test';
 
 import { login, trackConsoleErrors } from './auth';
@@ -100,6 +101,7 @@ async function sbRpc(a: SbAuth, name: string, body: unknown) {
 
 /** SQL qua Management API — CHỈ để dọn fixture. Không dùng để lách writer. */
 async function mgmtQuery(sql: string): Promise<unknown[]> {
+  if (process.env.TEST_ENV_ONLY === '1') return queryTestFixture(sql);
   const pat = process.env.SUPABASE_MGMT_PAT;
   const ref = process.env.SUPABASE_PROJECT_REF || 'tryymsxyyckgbrmmvozx';
   if (!pat) {

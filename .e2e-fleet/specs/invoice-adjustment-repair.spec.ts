@@ -1,20 +1,17 @@
-import { readFileSync } from 'node:fs';
+import { collectionFixtureAdmin } from '../support/collection-fixture-admin';
 import { expect, test, type Page } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
 import { isInvoiceListRead, listReadRows } from '../support/read-rpc-allowlist';
-import { loadSupabaseAdminConfig } from '../../scripts/apply-accounting-rollout.mjs';
-import { DEMO_ORG_ID, DEMO_OWNER_EMAIL, runQuery, fixtureInvoiceSql,
+import { DEMO_ORG_ID, DEMO_OWNER_EMAIL, fixtureInvoiceSql,
   committedAdjustmentFixtureTeardownSql, fixtureMarker, newRunId, sqlLiteral, uuidLiteral,
 } from '../../scripts/lib/v5-collection-harness.mjs';
 
 test('issued adjustment, collection, review, mobile history and edit after reversal', async ({ page, browser, baseURL }) => {
   test.setTimeout(300_000);
-  const config = loadSupabaseAdminConfig({ readFile: (path: string | URL, encoding: BufferEncoding) =>
-    readFileSync(String(path).includes('CLAUDE.local.md') && process.env.IHOMECRM_SECRET_FILE
-      ? process.env.IHOMECRM_SECRET_FILE : path, encoding) });
-  const query = <Row extends object = Record<string, unknown>>(sql: string) => runQuery<Row>(sql, config);
+  const { query, projectRef } = collectionFixtureAdmin();
+  const ownerEmail = process.env.FLEET_EMAIL_CHUNHA || DEMO_OWNER_EMAIL;
   const marker = fixtureMarker(`adjustment-ui-${newRunId()}`), month = '2098-10';
-  const actor = (await query<{ id: string }>(`SELECT id FROM auth.users WHERE email=${sqlLiteral(DEMO_OWNER_EMAIL)}`))[0].id;
+  const actor = (await query<{ id: string }>(`SELECT id FROM auth.users WHERE email=${sqlLiteral(ownerEmail)}`))[0].id;
   expect((await query(`SELECT to_regprocedure('public.adjust_invoice_v2(uuid,jsonb,numeric,text,text,text,bigint,numeric,timestamptz,text)') IS NOT NULL AS ready`))[0].ready,
     'Reviewed adjustment schema must be deployed before creating fixture').toBe(true);
   let invoiceId: string | undefined;
@@ -27,15 +24,15 @@ test('issued adjustment, collection, review, mobile history and edit after rever
     const request = route.request(), url = new URL(request.url());
     if (request.method() !== 'POST' || !/\/(record_invoice_collection_v\d+|adjust_invoice_v\d+|review_invoice_adjustment_v\d+)$/.test(url.pathname)) return route.continue();
     const payload = request.postDataJSON();
-    const allowed = url.origin === `https://${config.projectRef}.supabase.co` && invoiceId &&
+    const allowed = url.origin === `https://${projectRef}.supabase.co` && invoiceId &&
       (url.pathname.endsWith('/review_invoice_adjustment_v2') ? adjustmentIds.has(payload.p_adjustment_id)
         : /\/(record_invoice_collection_v5|adjust_invoice_v2)$/.test(url.pathname) && payload.p_invoice_id === invoiceId);
     if (!allowed) { errors.push('Blocked invoice writer outside exact fixture scope'); return route.abort('blockedbyclient'); }
     await route.continue();
   });
   const state = async () => (await query<{ items: { id: string }[]; [key: string]: unknown }>(`SELECT i.*,
-    i.paid_amount::bigint AS paid_amount,i.remaining_amount::bigint AS remaining_amount,i.total_amount::bigint AS total_amount,
-    (SELECT count(*) FROM public.invoice_payment_collections c WHERE c.invoice_id=i.id AND c.status='ACTIVE') AS active,
+    i.adjustment_revision::integer AS adjustment_revision,i.paid_amount::integer AS paid_amount,i.remaining_amount::integer AS remaining_amount,i.total_amount::integer AS total_amount,
+    (SELECT count(*)::integer FROM public.invoice_payment_collections c WHERE c.invoice_id=i.id AND c.status='ACTIVE') AS active,
     (SELECT jsonb_agg(to_jsonb(line) ORDER BY line.sort_order,line.id) FROM public.invoice_items line WHERE line.invoice_id=i.id) AS items
     FROM public.invoices i WHERE i.id=${uuidLiteral(invoiceId!)} AND i.organization_id='${DEMO_ORG_ID}'`))[0];
   const waitRpc = (name: string, currentPage: Page = page) => currentPage.waitForResponse(response =>
@@ -64,9 +61,9 @@ test('issued adjustment, collection, review, mobile history and edit after rever
   const accountantContext = await browser.newContext({ baseURL });
   try {
     await login(page, 'chunha');
-    expect([...refs]).toEqual([config.projectRef]);
+    expect([...refs]).toEqual([projectRef]);
     const rows = await query<{ invoice_id?: string; building_id: string; room_name: string }>(`BEGIN; SET LOCAL lock_timeout='10s'; SET LOCAL statement_timeout='60s';
-      ${fixtureInvoiceSql({ marker, billingMonth: month, rent: 5239000, deposit: 0 })}
+      ${fixtureInvoiceSql({ ownerEmail, marker, billingMonth: month, rent: 5239000, deposit: 0 })}
       WITH fixture_account AS (
         INSERT INTO public.accounts(organization_id,user_id,name,code,description)
         VALUES ('${DEMO_ORG_ID}',${uuidLiteral(actor)},${sqlLiteral(`${marker} Thu`)},${sqlLiteral(marker)},${sqlLiteral(marker)}) RETURNING id

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { deferMainOnlyGates, executeGateJob, MAIN_ONLY_CREDENTIALS, PENDING_MAIN_STATUS, selectEventSnapshot, trustedReuseRun } from '../lib/ci-gate-execution.mjs';
 import { GATE_REGISTRY } from '../lib/gate-registry.mjs';
 
@@ -91,10 +92,19 @@ test('pull_request defers only main-only credential gates; main and other gates 
   assert.equal(deferMainOnlyGates(quiet, { eventName: 'pull_request', registry }), quiet);
 });
 
-test('every credentialed registry gate needs only secrets the workflow maps to main', () => {
+test('credentialed gates use protected main secrets and explicitly mapped public variables', () => {
   const live = Object.values(GATE_REGISTRY).filter((gate) => gate.requires?.length);
+  const workflow = readFileSync(new URL('../../.github/workflows/ci-gates.yml', import.meta.url), 'utf8');
+  const publishableKey = 'TEST_SUPABASE_PUBLISHABLE_KEY';
+  assert.ok(workflow.includes(publishableKey + ': ${{ vars.' + publishableKey + ' }}'));
+  assert.ok(!MAIN_ONLY_CREDENTIALS.includes(publishableKey));
   assert.ok(live.length >= 15, 'anti-vacuous: registry still declares credentialed gates');
-  for (const gate of live) assert.ok(gate.requires.every((name) => MAIN_ONLY_CREDENTIALS.includes(name)), `${gate.id}: ${gate.requires}`);
+  for (const gate of live) {
+    assert.ok(gate.requires.some(name => MAIN_ONLY_CREDENTIALS.includes(name)), gate.id);
+    for (const name of gate.requires) {
+      assert.ok(MAIN_ONLY_CREDENTIALS.includes(name) || (gate.job === 'live-browser-tests' && name === publishableKey), `${gate.id}: ${name}`);
+    }
+  }
 });
 
 test('unselected job and unresolved registry entry cannot report green', () => {

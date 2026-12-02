@@ -23,14 +23,20 @@ test('TEST owner records actual return without entering settlement money',async(
   const submit=dialog.getByRole('button',{name:'Trả phòng, quyết toán sau'});
   await expect(submit).toBeDisabled();
   await dialog.getByLabel('Trả phòng trước hạn',{exact:true}).check();
-  await expect(dialog.getByLabel(/Chưa đủ chỉ số, bổ sung sau/)).toBeChecked();
+  await expect(submit).toBeDisabled();
+  await dialog.getByRole('radio',{name:'Tự tìm khách sang phòng'}).check();
+  const note='Khách tự tìm người nhận phòng, hẹn quyết toán cọc sau.';
+  await dialog.getByRole('textbox',{name:/Nội dung thanh lý/}).fill(note);
   await expect(submit).toBeEnabled();
-  const responsePromise=page.waitForResponse(response=>response.url().endsWith('/rpc/confirm_contract_return_v1')&&response.request().method()==='POST');
+  const responsePromise=page.waitForResponse(response=>response.url().endsWith('/rpc/confirm_contract_return_v2')&&response.request().method()==='POST');
   await submit.click();
   const response=await responsePromise;
   expect(response.status()).toBe(200);
   const request=response.request().postDataJSON() as Record<string,unknown>;
   expect(request.p_initial_kind).toBe('EARLY_RETURN');
+  expect(request.p_early_terms).toEqual({early_reason:'SELF_FOUND'});
+  expect(request.p_meter_boundary).toMatchObject({state:'MISSING'});
+  expect(request.p_return_note).toBe(note);
   expect(request.p_settlement_mode).toBe('DEFERRED');
   expect(request.p_settlement==null).toBe(true);
   const returned=await response.json() as {state:string;initial_kind:string};
@@ -39,7 +45,9 @@ test('TEST owner records actual return without entering settlement money',async(
   await expect(page.getByRole('heading',{name:'Đã trả phòng · Chờ quyết toán',exact:true})).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading',{name:'Đã trả phòng · Chờ quyết toán',exact:true})).toBeVisible();
-  await expect(page.getByText('Chỉ số lúc trả phòng · Chờ bổ sung',{exact:true})).toBeVisible();
+  await expect(page.getByRole('region',{name:'Hồ sơ trả phòng'}).getByText(note,{exact:true})).toBeVisible();
+  await expect(page.getByText('Tự tìm khách sang phòng',{exact:true}).first()).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Chỉ số lúc trả phòng · Chờ bổ sung',exact:true})).toBeVisible();
   expect(errors).toEqual([]);
   } finally {
     await info.attach('workflow-errors.json',{body:JSON.stringify({errors,networkFailures}),contentType:'application/json'});

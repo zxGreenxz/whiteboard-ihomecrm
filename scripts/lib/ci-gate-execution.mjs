@@ -28,7 +28,7 @@ export function selectEventSnapshot({ eventName, event = {}, checkoutSha, ref, p
 }
 
 // ci-gates.yml passes these only to push/workflow_dispatch on main, never to PRs.
-export const MAIN_ONLY_CREDENTIALS = Object.freeze(['SUPABASE_PAT', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_TEST_EMAIL', 'SUPABASE_TEST_PASSWORD']);
+export const MAIN_ONLY_CREDENTIALS = Object.freeze(['SUPABASE_PAT', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_TEST_EMAIL', 'SUPABASE_TEST_PASSWORD', 'TEST_SUPABASE_REF', 'TEST_SUPABASE_POOLER_HOST', 'TEST_SUPABASE_DB_PASSWORD', 'TEST_SUPABASE_SECRET_KEY', 'TEST_ENV_PASSWORD_SEED', 'TEST_METER_CAPTURE_WORKER_TOKEN', 'TEST_METER_CAPTURE_AI_KEY']);
 export const PENDING_MAIN_STATUS = 'CHƯA KIỂM — chờ main';
 
 /**
@@ -60,7 +60,7 @@ export function trustedReuseRun(run, { repository, sha, now = Date.now() }) {
 
 export function executeGateJob({ plan, jobId, shard = 1, getGate, runId, env = process.env, root = process.cwd(),
   reusableReceipts = [], trustedRunIds = [], now = Date.now, runtime = { node: process.version },
-  execute = (gate) => spawnSync(gate.command, gate.args, { cwd: root, env, stdio: 'inherit', timeout: 25 * 60 * 1000 }),
+  execute = (gate) => spawnSync(gate.command, gate.args, { cwd: root, env, stdio: 'inherit', timeout: (gate.timeoutMinutes ?? 25) * 60 * 1000 }),
 }) {
   const selected = plan.gateIds.map((id) => {
     const gate = getGate(id, plan);

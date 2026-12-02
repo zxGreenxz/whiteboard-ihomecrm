@@ -53,7 +53,7 @@ type ContractImportInsert=Database['public']['Tables']['contracts']['Insert'];
 import { getSessionUser } from "@/lib/authSession";
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { withOrg } from '@/lib/orgPayload';
-import { importContractBatch, readContractImportPending, type ContractImportReport, type ContractImportProgressRow } from '@/lib/contractImportWorkflow';
+import { contractImportRecordId, importContractBatch, readContractImportPending, type ContractImportReport, type ContractImportProgressRow } from '@/lib/contractImportWorkflow';
 import { matchesContractMoneyReceipt } from '@/lib/contractMoneyReceipt';
 import { confirmedRecordId } from '@/lib/recordWriteOutcome';
 import { friendlyError } from '@/lib/friendlyError';
@@ -146,7 +146,7 @@ export function ContractImportExportDialog({
       const user=await getSessionUser();if(!user)throw {code:'PGRST301',message:'Not authenticated'};
       const [{data:rooms,error:roomsError},{data:existingCustomers,error:customersError}]=await Promise.all([
         supabase.from('rooms').select('id, name, code').eq('building_id',selectedBuildingId).is('deleted_at',null),
-        supabase.from('customers').select('id, full_name, phone, id_number').is('deleted_at',null),
+        supabase.from('customers').select('id, full_name, phone, id_number').eq('organization_id',selectedOrganizationId).is('deleted_at',null),
       ]);
       if(roomsError)throw roomsError;if(customersError)throw customersError;
       if(!rooms||!existingCustomers)throw new TypeError('Không tải được phòng hoặc khách hàng.');
@@ -176,7 +176,8 @@ export function ContractImportExportDialog({
         },
         contract:async(row,customerId)=>{
           const room=findRoom(row);if(!room)throw {code:'22023',message:'Không tìm thấy phòng trong tòa đang nhập'};
-          const imported={user_id:user.id,tenant_id:customerId,room_id:room.id,signed_date:row.signed_date,start_date:row.start_date,end_date:row.end_date,rent_price:row.rent_price,payment_cycle:(row.payment_cycle||'MONTHLY') as NonNullable<ContractImportInsert['payment_cycle']>,total_deposit:row.deposit||0,deposit_paid:0,notes:row.notes||null,status:'ACTIVE'} satisfies Omit<ContractImportInsert,'public_code'>;
+          const id=await contractImportRecordId(selectedOrganizationId,room.id,customerId,row);
+          const imported={id,user_id:user.id,room_id:room.id,signed_date:row.signed_date,start_date:row.start_date,end_date:row.end_date,rent_price:row.rent_price,payment_cycle:(row.payment_cycle||'MONTHLY') as NonNullable<ContractImportInsert['payment_cycle']>,total_deposit:row.deposit||0,deposit_paid:0,notes:row.notes||null,status:'ACTIVE'} satisfies Omit<ContractImportInsert,'public_code'>;
           // Parser accepts only MONTHLY/QUARTERLY/SEMI_ANNUAL/ANNUAL.
           // 20260530000003 trigger fills omitted public_code; generated Insert marks it required. Keep the existing payload.
           const {data,error}=await supabase.from('contracts').insert(withOrg(imported,selectedOrganizationId) as ContractImportInsert).select().single();if(error)throw error;
@@ -187,10 +188,13 @@ export function ContractImportExportDialog({
         // Đợt 7: dòng chưa rõ kết quả tra hợp đồng hiệu lực của phòng (mỗi phòng một hợp đồng hiệu lực, chỉ mục duy nhất trên production).
         findActiveContract:async row=>{
           const room=findRoom(row);if(!room)throw {code:'22023',message:'Không tìm thấy phòng trong tòa đang nhập'};
-          const {data,error}=await supabase.from('contracts').select('id, organization_id, room_id, tenant_id, signed_date, start_date, end_date, rent_price, total_deposit, status').eq('room_id',room.id).eq('status','ACTIVE').is('deleted_at',null).maybeSingle();
+          const {data,error}=await supabase.from('contracts').select('id, organization_id, room_id, contract_customers(customer_id,is_representative), signed_date, start_date, end_date, rent_price, total_deposit, status').eq('room_id',room.id).eq('status','ACTIVE').is('deleted_at',null).maybeSingle();
           if(error)throw error;if(!data)return null;
           if(data.room_id!==room.id||data.organization_id!==selectedOrganizationId)throw new TypeError('Chưa đọc đúng hợp đồng của phòng.');
-          return {id:data.id,roomId:data.room_id,tenantId:data.tenant_id,matches:data.signed_date===row.signed_date&&data.start_date===row.start_date&&data.end_date===row.end_date&&matchesContractMoneyReceipt(data.rent_price,row.rent_price)&&matchesContractMoneyReceipt(data.total_deposit,row.deposit||0)};
+          const customer=customersList.find(person=>person.phone===row.customer_phone);
+          const linked=data.contract_customers?.find(link=>link.is_representative)?.customer_id ?? null;
+          const sameImport=customer && data.id === await contractImportRecordId(selectedOrganizationId,room.id,customer.id,row);
+          return {id:data.id,roomId:data.room_id,representativeCustomerId:linked ?? (sameImport ? customer.id : null),matches:data.signed_date===row.signed_date&&data.start_date===row.start_date&&data.end_date===row.end_date&&matchesContractMoneyReceipt(data.rent_price,row.rent_price)&&matchesContractMoneyReceipt(data.total_deposit,row.deposit||0)};
         },
       },report=>{setImportResult(report);});
       if(result.failed>0){toast.error(`Đã nhập ${result.success} hợp đồng; ${result.failed} dòng cần kiểm tra. Giữ các ID đã tạo và đối chiếu trước khi nhập lại.`);}

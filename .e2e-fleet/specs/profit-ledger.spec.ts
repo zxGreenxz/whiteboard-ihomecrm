@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { USERS, trackConsoleErrors } from './auth';
+import { queryTestFixture } from '../support/test-project-sql';
 
 /**
  * SỔ TỔNG LỢI NHUẬN CỔ ĐÔNG — tạm ứng cộng dồn + chủ chốt chi lợi nhuận theo tháng (migration 20261118041911).
@@ -51,12 +52,13 @@ const APP_ORIGIN = 'http://127.0.0.1:5197';
 const TEST_REF = 'hzulujxgonszuleqticb';
 const TEST_HOST = `${TEST_REF}.supabase.co`;
 const TEST_ORIGIN = `https://${TEST_HOST}`;
-const ORGANIZATION_ID = 'aaaa0000-0000-4000-8000-000000000001';
+const ciDemo = process.env.FLEET_PROFIT_DEMO === '1';
+const ORGANIZATION_ID = ciDemo ? 'dddd0000-0000-4000-8000-000000000001' : 'aaaa0000-0000-4000-8000-000000000001';
 const FEATURE_KEY = 'shareholder_profit.ledger_payout.v1';
 /** Số tiền của phiếu TẠM ỨNG thử. Lần chốt không có số nhập tay: máy chủ tính. */
 const AMOUNT = 1_000;
 const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
-const RUN_TAG = randomUUID().slice(0, 8);
+const RUN_TAG = ciDemo ? requiredEnvironment('FLEET_PROFIT_RUN_TAG') : randomUUID().slice(0, 8);
 const ADVANCE_NOTE = `[E2E sổ tổng ${RUN_TAG}] tạm ứng thử trên TEST — sẽ huỷ`;
 const SETTLE_NOTE = `[E2E sổ tổng ${RUN_TAG}] chốt chi thử trên TEST — sẽ huỷ`;
 /** Ảnh chứng từ GIẢ: PNG 1×1 (cùng fixture với chung-tu-la-anh-dinh-kem.spec.ts) — không dữ liệu thật. */
@@ -76,7 +78,9 @@ function requiredEnvironment(name: string): string {
 
 // ---------------------------------------------------------------- công tắc (fixture SQL trên TEST)
 
-function runTestSql(label: string, sql: string) {
+async function runTestSql(label: string, sql: string) {
+  // Lượt CI đã giữ khoá TEST từ lúc mở preview đến sau khi dọn các phiếu.
+  if(ciDemo){await queryTestFixture(sql);return;}
   const script = join(process.cwd(), 'scripts', 'test-env', 'thu-sql.mjs');
   if (!existsSync(script)) throw new Error(`Không thấy ${script} — chạy spec từ gốc repo.`);
   const dir = mkdtempSync(join(tmpdir(), 'e2e-profit-ledger-'));
@@ -279,6 +283,7 @@ async function openSession(browser: Browser, email: string, password: string): P
     socket.close();
   });
   const page = await context.newPage();
+  if(ciDemo)await page.addInitScript(org=>localStorage.setItem('ihomecrm.selectedOrganizationId',org),ORGANIZATION_ID);
   const consoleErrors = trackConsoleErrors(page);
   await page.goto('/login');
   await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(email);
@@ -320,7 +325,8 @@ function amountText(amount: number): RegExp {
 /** Chọn dòng đầu của ô chọn sổ quỹ (danh sách thả cũng mang role=dialog ⇒ chọn theo chữ gợi ý của ô). */
 async function pickFirstCashbook(page: Page, dialog: Locator) {
   await dialog.getByRole('combobox').filter({ hasText: 'Chọn sổ quỹ' }).click();
-  await page.getByRole('option').first().click();
+  if(ciDemo)await page.getByRole('option',{name:requiredEnvironment('FLEET_PROFIT_ADVANCE_BOOK'),exact:true}).click();
+  else await page.getByRole('option').first().click();
 }
 
 /**
@@ -335,7 +341,7 @@ async function pickCustodianCashbook(page: Page, dialog: Locator, jwt: string): 
   const offered = (await page.getByRole('option').allInnerTexts()).map((text) => text.trim());
   const book = (Array.isArray(held.data) ? held.data : [])
     .map((row) => ({ id: String(row.id ?? ''), name: String(row.name ?? '').trim() }))
-    .find((row) => row.id && offered.filter((text) => text === row.name).length === 1);
+    .find((row) => row.id && (!ciDemo || row.id===requiredEnvironment('FLEET_PROFIT_PAYOUT_BOOK_ID')) && offered.filter((text) => text === row.name).length === 1);
   expect(book, 'chủ thứ hai phải đang GIỮ ít nhất một sổ quỹ tiền thật của công ty thử trên TEST').toBeTruthy();
   await page.getByRole('option', { name: book!.name, exact: true }).click();
   return book!;
@@ -435,7 +441,7 @@ test.afterAll(async () => {
     }
   }
   if (routeTouched) {
-    try { runTestSql('route-off', routeOffSql()); } catch (error) { problems.push(String((error as Error).message)); }
+    try { await runTestSql('route-off', routeOffSql()); } catch (error) { problems.push(String((error as Error).message)); }
     if (ownerJwtForCleanup) {
       const ledger = await ownerLedgerRoute(ownerJwtForCleanup);
       if (ledger.route !== 'LEGACY') problems.push(`sổ tổng chưa về LEGACY (đang ${ledger.route})`);
@@ -447,13 +453,15 @@ test.afterAll(async () => {
 test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → chủ chốt chi theo tháng (khấu trừ tạm ứng) rồi Duyệt và Chi ngay → cổ đông tự xem → huỷ có lý do', async ({ browser }) => {
   test.setTimeout(1_200_000);
   expect(requiredEnvironment('FLEET_BASE_URL'), 'chỉ chạy tại dev server loopback trỏ TEST').toBe(APP_ORIGIN);
-  const ownerPassword = requiredEnvironment('FLEET_PASS_TEST_CHU');
-  const makerPassword = requiredEnvironment('FLEET_PASS_TEST_HETHONG');
+  const ownerEmail = ciDemo ? requiredEnvironment('FLEET_EMAIL_CHUNHA') : USERS.testchu;
+  const makerEmail = ciDemo ? requiredEnvironment('FLEET_PROFIT_MAKER_EMAIL') : USERS.testhethong;
+  const ownerPassword = requiredEnvironment(ciDemo ? 'FLEET_PASS_CHUNHA' : 'FLEET_PASS_TEST_CHU');
+  const makerPassword = requiredEnvironment(ciDemo ? 'FLEET_PROFIT_MAKER_PASSWORD' : 'FLEET_PASS_TEST_HETHONG');
   const shareholderEmail = requiredEnvironment('FLEET_TEST_SHAREHOLDER_EMAIL');
   const shareholderPassword = requiredEnvironment('FLEET_PASS_TEST_SHAREHOLDER');
-  expect(new Set([USERS.testchu, USERS.testhethong, shareholderEmail]).size, 'ba vai phải là ba tài khoản khác nhau').toBe(3);
+  expect(new Set([ownerEmail, makerEmail, shareholderEmail]).size, 'ba vai phải là ba tài khoản khác nhau').toBe(3);
 
-  const ownerJwt = await passwordGrant(USERS.testchu, ownerPassword);
+  const ownerJwt = await passwordGrant(ownerEmail, ownerPassword);
   ownerJwtForCleanup = ownerJwt;
   const shareholderJwt = await passwordGrant(shareholderEmail, shareholderPassword);
   const mine = await readRpc<{ shareholder?: { id?: string; name?: string } }>(shareholderJwt, 'shareholder_profit_my_ledger_v1', { p_organization_id: ORGANIZATION_ID });
@@ -469,7 +477,7 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
   let maker: Session | null = null;
   let holder: Session | null = null;
   try {
-    owner = await openSession(browser, USERS.testchu, ownerPassword);
+    owner = await openSession(browser, ownerEmail, ownerPassword);
     if (before.route === 'LEGACY') {
       await test.step('LEGACY: sổ tổng chỉ xem thử, chưa chốt chi được', async () => {
         await openOwnerOverview(owner!.page);
@@ -477,8 +485,8 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
         await expect(owner!.page.getByRole('button', { name: '＋ Chi lợi nhuận' })).toBeDisabled();
         await expect(owner!.page.getByTestId(`ledger-row-${shareholderId}`).getByRole('button', { name: 'Chi', exact: true })).toBeDisabled();
       });
-      runTestSql('route-on', routeOnSql());
       routeTouched = true;
+      await runTestSql('route-on', routeOnSql());
     }
     expect((await ownerLedgerRoute(ownerJwt)).route, 'sổ tổng sẵn sàng thử luồng chi').toBe('CANONICAL');
 
@@ -562,9 +570,9 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
     const recognized = preview1.recognized ?? 0;
     const offset = preview1.offset ?? 0;
     const cash = preview1.cash ?? 0;
-    const makerJwt = await passwordGrant(USERS.testhethong, makerPassword);
+    const makerJwt = await passwordGrant(makerEmail, makerPassword);
     makerJwtForCleanup = makerJwt;
-    maker = await openSession(browser, USERS.testhethong, makerPassword);
+    maker = await openSession(browser, makerEmail, makerPassword);
     let settlementId = '';
     let cashVoucherId = '';
     let cashCode = '';

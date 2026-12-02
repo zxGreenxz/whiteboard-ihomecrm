@@ -56,6 +56,16 @@ export { docVault, duongDanVault };
 const tuVault = (re) => timTrongVault(re);
 
 export function credential() {
+  if (process.env.TEST_ENV_ONLY === '1') {
+    const names = ['TEST_SUPABASE_REF','TEST_SUPABASE_POOLER_HOST','TEST_SUPABASE_DB_PASSWORD','TEST_SUPABASE_PUBLISHABLE_KEY','TEST_ENV_PASSWORD_SEED'];
+    for (const name of names) if (!process.env[name]?.trim()) throw new Error(`Missing TEST configuration: ${name}`);
+    return {
+      testOnly: true, testRef: process.env.TEST_SUPABASE_REF, testPoolerHost: process.env.TEST_SUPABASE_POOLER_HOST,
+      testDbPassword: process.env.TEST_SUPABASE_DB_PASSWORD, testPublishableKey: process.env.TEST_SUPABASE_PUBLISHABLE_KEY,
+      testSecretKey: process.env.TEST_SUPABASE_SECRET_KEY || null, testPat: process.env.TEST_SUPABASE_PAT || null,
+      passwordSeed: process.env.TEST_ENV_PASSWORD_SEED,
+    };
+  }
   const pat = layPat({ bien: ["SUPABASE_PAT"] });
   const prodDbPassword = layMatKhauDb();
   const testRef = process.env.TEST_SUPABASE_REF || tuVault(/^TEST_SUPABASE_REF=([a-z0-9]{20})\s*$/m);
@@ -153,6 +163,7 @@ export async function batBuocDichTest(cred, test) {
     if (r?.ref !== ref) throw new Error(`Dấu TEST trong database là "${r?.ref}", không khớp ${ref} — từ chối ghi.`);
     return;
   }
+  if (cred.testOnly) throw new Error('Existing TEST marker required before fleet writes');
   if (Number(dau.bang_public) > 0 || dau.co_app_private) {
     throw new Error("Database đích CÓ dữ liệu nhưng KHÔNG có dấu TEST — có thể đang trỏ nhầm production. Từ chối ghi.");
   }
@@ -250,6 +261,13 @@ export function uri(host, ref) {
 
 /** Dựng hai đích prod/test + nạp mật khẩu. */
 export async function ketNoi(cred) {
+  if (cred.testOnly) {
+    if (cred.testRef !== 'hzulujxgonszuleqticb' || !/^[a-z0-9-]+[.]pooler[.]supabase[.]com$/.test(cred.testPoolerHost)) {
+      throw new Error('Expected the dedicated TEST project and its session pooler');
+    }
+    dangKyMatKhau([{host:cred.testPoolerHost, user:`postgres.${cred.testRef}`, password:cred.testDbPassword}]);
+    return { test:uri(cred.testPoolerHost, cred.testRef) };
+  }
   const [prodHost, testHost] = await Promise.all([
     poolerHost(cred.pat, PROD_REF),
     cred.testPoolerHost ?? poolerHost(cred.testPat ?? cred.pat, cred.testRef),

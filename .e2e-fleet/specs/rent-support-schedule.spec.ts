@@ -44,6 +44,8 @@ async function fillSource(dialog: Locator, f: BrowserFixture, commission: string
       await dialog.getByLabel(`Người hưởng ${label}`, { exact: true }).selectOption(f.party_id);
       await dialog.getByLabel(`Luồng chi ${label}`, { exact: true }).selectOption('CASHBOOK');
       await dialog.getByRole('combobox', { name: `Sổ quỹ ${label}`, exact: true }).selectOption(f.account_id);
+      const reason = dialog.getByLabel(label === 'hoa hồng' ? /^Lý do điều chỉnh hoa hồng/ : /^Lý do điều chỉnh thưởng Sale/);
+      if (await reason.count()) await reason.fill('Đối chiếu quyền lợi theo thỏa thuận hỗ trợ của hợp đồng TEST.');
     }
   }
 }
@@ -80,7 +82,8 @@ test('TEST owner: preview3+9 → real saved draft → DOCX bytes → reopen → 
   await editor.getByLabel('Hỗ trợ mỗi tháng giai đoạn 2', { exact: true }).fill('100000');
   await editor.getByLabel('Người chịu hỗ trợ', { exact: true }).selectOption('SALE');
   await editor.getByLabel('Nguồn khấu trừ', { exact: true }).selectOption('COMMISSION_ONLY');
-  await editor.getByLabel('Sale chịu hỗ trợ', { exact: true }).selectOption(f.party_id);
+  await expect(editor.getByLabel('Sale chịu hỗ trợ', { exact: true })).toHaveCount(0);
+  await expect(editor.getByText(/Thông tin người nhận nhập trên phiếu/)).toBeVisible();
   await assertSchedule(editor);
   await editor.locator('input[name="start_billing_date"]').fill('28/09/2026'); await editor.locator('input[name="start_billing_date"]').blur();
   await editor.locator('input[name="end_billing_date"]').fill('31/10/2026'); await editor.locator('input[name="end_billing_date"]').blur();
@@ -92,6 +95,7 @@ test('TEST owner: preview3+9 → real saved draft → DOCX bytes → reopen → 
   await editor.getByRole('button', { name: 'Lưu', exact: true }).click();
   await page.getByRole('dialog', { name: 'Bạn muốn lưu hợp đồng thế nào?' }).getByRole('button', { name: 'Lưu nháp', exact: true }).click();
   const savedResponse = await savedPromise; expect(savedResponse.status()).toBe(200);
+  expect(savedResponse.request().postDataJSON().p_payload.rent_support).toMatchObject({payer:'SALE',sale_party_id:null,deduction_policy:'COMMISSION_ONLY'});
   const saved = await savedResponse.json() as { id: string; revision: number };
   expect(saved.id).toBe(f.draft.id);
   await editor.getByRole('button', { name: 'Hủy', exact: true }).click();
@@ -159,6 +163,10 @@ test('TEST owner: commission-only gross3m/withheld1.8m/net1.2m and lost response
   await audit.reload(); await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
   await receiptTruth(audit, f, subject, committed!);
   await audit.verify(info, { exact_receipt: committed, response_lost_after_commit: true });
+  if (process.env.RENT_SUPPORT_CURRENT_COMMISSION_PROOF) {
+    writeFileSync(process.env.RENT_SUPPORT_CURRENT_COMMISSION_PROOF, JSON.stringify({project:f.project,
+      source_sha:f.source_sha,organization_id:f.organization_id,exact_receipt:committed,response_lost_after_commit:true}));
+  }
 });
 
 test('TEST owner: bonus-first policy and net0 persist SETTLED_BY_SUPPORT with no zero voucher', async ({ page }, info) => {
@@ -303,27 +311,12 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
     excel_prior_attempt_overall: existingExcel.length ? 'FAIL_EXACT_READER_ALLOWLIST_AFTER_BUSINESS_COMMIT' : undefined });
 });
 
-test('TEST owner: completed v3 payroll source is visible in November salary without payment or lock writes', async ({ page }, info) => {
-  const f = fixtures(), audit = await openTest(page, f, 'owner');
-  expect(f.deposit_v3).toBeTruthy();
-  const vouchers = await audit.get<{ id: string; name: string; total_amount: number; approval_status: string }[]>(`income_expenses?select=id,name,total_amount,approval_status&organization_id=eq.${f.organization_id}&contract_id=eq.${f.deposit_v3!.contract_id}&commission_kind=eq.broker&deleted_at=is.null`);
-  expect(vouchers).toHaveLength(1); expect(vouchers[0]).toMatchObject({ total_amount: 1700000, approval_status: 'UNAPPROVED' });
-  const parts = await audit.rpc<{ state: string; voucher_id: string; part: { gross: string; withheld: string; net: string; period_month: string } }[]>('read_rent_support_salary_parts_v1', { p_voucher_ids: [vouchers[0].id], p_period_month: '2026-11-01' });
-  expect(parts).toMatchObject([{ state: 'READY', voucher_id: vouchers[0].id, part: { gross: '3000000', withheld: '1300000', net: '1700000', period_month: '2026-11-01' } }]);
-  await page.evaluate(() => { sessionStorage.setItem('flt:salary-manager:period', JSON.stringify('2026-11-01')); sessionStorage.setItem('flt:salary-manager:tab', JSON.stringify('people')); });
-  await navigateTest(page, '/finance/salary');
-  await expect(page.getByRole('button', { name: /Thu nhập & thanh toán/ })).toBeVisible();
-  const item = page.getByRole('button').filter({ hasText: vouchers[0].name }).first();
-  await expect(item).toBeVisible(); await item.click();
-  const trace = page.getByRole('dialog', { name: vouchers[0].name, exact: true });
-  await expect(trace).toBeVisible(); await expect(trace).toContainText(/1\.700\.000/);
-  await expect(trace).toContainText('Hoa hồng QL chờ trả lương');
-  expect(audit.writes).toEqual([]); await audit.verify(info, { salary_period: '2026-11-01', exact_vouchers: vouchers, exact_parts: parts, readonly_salary_trace: true });
-});
-
 test('TEST owner: existing commission settlement lifecycle and review controls are read only', async ({ page }, info) => {
   const f = fixtures(), audit = await openTest(page, f, 'owner');
-  const previous = JSON.parse(readFileSync(process.env.RENT_SUPPORT_COMPLETED_COMMISSION_PROOF!, 'utf8'));
+  const proof = process.env.RENT_SUPPORT_CURRENT_COMMISSION_PROOF ?? process.env.RENT_SUPPORT_COMPLETED_COMMISSION_PROOF;
+  expect(proof, 'Actual completed commission receipt is required').toBeTruthy();
+  const previous = JSON.parse(readFileSync(proof!, 'utf8'));
+  expect(previous.organization_id).toBe(f.organization_id); expect(previous.project).toBe(f.project);
   const receipt = previous.exact_receipt as Receipt;
   await receiptTruth(audit, f, f.subjects.commission_only, receipt);
   await page.evaluate(() => { sessionStorage.setItem('flt:thu-tien:month', JSON.stringify('2026-09')); sessionStorage.setItem('flt:thu-tien:fee-cat', JSON.stringify('hop_dong')); });
@@ -420,4 +413,22 @@ test('TEST owner: v3 deposit payee verification → explicit adoption → bonus 
   }
   expect(audit.writes).toEqual(['verify_rent_support_deposit_payee_v1', 'prepare_contract_payouts_with_support_v1', 'execute_contract_payout_operation_v1']);
   await audit.verify(info, { exact_receipt: receipt, preserved_canceled_bonus_alias: aliases, exact_adoption_payload: payload, payroll_route: payrollRoute, payroll_quote: payrollQuote, salary_parts: salaryParts });
+});
+
+test('TEST owner: completed v3 payroll source is visible in November salary without payment or lock writes', async ({ page }, info) => {
+  const f = fixtures(), audit = await openTest(page, f, 'owner');
+  expect(f.deposit_v3).toBeTruthy();
+  const vouchers = await audit.get<{ id: string; name: string; total_amount: number; approval_status: string }[]>(`income_expenses?select=id,name,total_amount,approval_status&organization_id=eq.${f.organization_id}&contract_id=eq.${f.deposit_v3!.contract_id}&commission_kind=eq.broker&deleted_at=is.null`);
+  expect(vouchers).toHaveLength(1); expect(vouchers[0]).toMatchObject({ total_amount: 1700000, approval_status: 'UNAPPROVED' });
+  const parts = await audit.rpc<{ state: string; voucher_id: string; part: { gross: string; withheld: string; net: string; period_month: string } }[]>('read_rent_support_salary_parts_v1', { p_voucher_ids: [vouchers[0].id], p_period_month: '2026-11-01' });
+  expect(parts).toMatchObject([{ state: 'READY', voucher_id: vouchers[0].id, part: { gross: '3000000', withheld: '1300000', net: '1700000', period_month: '2026-11-01' } }]);
+  await page.evaluate(() => { sessionStorage.setItem('flt:salary-manager:period', JSON.stringify('2026-11-01')); sessionStorage.setItem('flt:salary-manager:tab', JSON.stringify('people')); });
+  await navigateTest(page, '/finance/salary');
+  await expect(page.getByRole('button', { name: /Thu nhập & thanh toán/ })).toBeVisible();
+  const item = page.getByRole('button').filter({ hasText: vouchers[0].name }).first();
+  await expect(item).toBeVisible(); await item.click();
+  const trace = page.getByRole('dialog', { name: vouchers[0].name, exact: true });
+  await expect(trace).toBeVisible(); await expect(trace).toContainText(/1\.700\.000/);
+  await expect(trace).toContainText('Hoa hồng QL chờ trả lương');
+  expect(audit.writes).toEqual([]); await audit.verify(info, { salary_period: '2026-11-01', exact_vouchers: vouchers, exact_parts: parts, readonly_salary_trace: true });
 });

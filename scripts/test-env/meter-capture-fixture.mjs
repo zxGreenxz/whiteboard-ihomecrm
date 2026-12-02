@@ -5,23 +5,24 @@ import { assertTestLease, markTestCleanupRequired } from './lock.mjs';
 
 export const METER_TEST_REF='hzulujxgonszuleqticb';
 export const METER_TEST_ORG='aaaa0000-0000-4000-8000-000000000001';
+export const METER_DEMO_ORG='dddd0000-0000-4000-8000-000000000001';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export function validateFixture(f){
  assert.equal(f.projectRef,METER_TEST_REF);assert.equal(f.environment,'TEST');assert.equal(f.disposable,true);
  const ownedIds=['fixtureId','buildingId','roomId','meterId','contractId','serviceId','customerId','internalAccountId','operatingAccountId'];
  for(const key of ownedIds)assert.match(f[key],UUID,key);
  assert.equal(new Set(ownedIds.map(key=>f[key])).size,ownedIds.length,'Synthetic subject IDs must be distinct');
- assert.equal(f.organizationId,METER_TEST_ORG);assert.match(f.actorId,/^[0-9a-f-]{36}$/);
+ assert([METER_TEST_ORG,METER_DEMO_ORG].includes(f.organizationId));assert.match(f.actorId,/^[0-9a-f-]{36}$/);
  assert.equal(typeof f.actorEmail,'string');assert.match(f.actorEmail,/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
  assert.equal(f.marker,`E2E-METER-${f.fixtureId}`);assert.equal(f.meterCode,f.marker);assert.equal(f.serial,f.marker);
  assert.match(f.expectedBuildSha,/^[a-f0-9]{40}$/);assert.match(f.readingDate,/^\d{4}-\d{2}-\d{2}$/);
  assert.equal(f.previousValue,'100.00');assert.equal(f.currentValue,'120.25');
  return f;
 }
-export function newFixture(actorId,expectedBuildSha,actorEmail,date=new Date().toISOString().slice(0,10)){
+export function newFixture(actorId,expectedBuildSha,actorEmail,date=new Date().toISOString().slice(0,10),organizationId=METER_TEST_ORG){
  const fixtureId=randomUUID();
  if(date.endsWith('-01'))throw new Error('Use an explicit in-month fixture date after day 1.');
- return validateFixture({version:1,projectRef:METER_TEST_REF,environment:'TEST',disposable:true,fixtureId,organizationId:METER_TEST_ORG,
+ return validateFixture({version:1,projectRef:METER_TEST_REF,environment:'TEST',disposable:true,fixtureId,organizationId,
   actorId,actorEmail,buildingId:randomUUID(),roomId:randomUUID(),meterId:randomUUID(),contractId:randomUUID(),serviceId:randomUUID(),customerId:randomUUID(),internalAccountId:randomUUID(),operatingAccountId:randomUUID(),
   marker:`E2E-METER-${fixtureId}`,meterCode:`E2E-METER-${fixtureId}`,serial:`E2E-METER-${fixtureId}`,registerCode:'1.8.0',previousValue:'100.00',currentValue:'120.25',readingDate:date,expectedBuildSha});
 }
@@ -58,7 +59,8 @@ export function inspectFixture(test,input){
  const f=validateFixture(input),q=lit;
  if(!psqlJson(test,"SELECT to_regclass('test_env.meter_capture_fixtures') IS NOT NULL present")[0].present)return null;
  const [row]=psqlJson(test,`SELECT l.state,l.manifest,
-  (b.id IS NOT NULL AND b.organization_id=${q(f.organizationId)} AND b.description=${q(f.marker)} AND b.user_id=${q(f.actorId)}) building_owned,
+  (b.id IS NOT NULL AND b.organization_id=${q(f.organizationId)} AND b.description=${q(f.marker)}
+   AND (b.user_id=${q(f.actorId)} OR b.user_id=app_private.org_building_owner_v1(b.organization_id))) building_owned,
   (r.id IS NOT NULL AND r.organization_id=${q(f.organizationId)} AND r.building_id=b.id AND r.description=${q(f.marker)}) room_owned,
   (c.id IS NOT NULL AND c.organization_id=${q(f.organizationId)} AND c.user_id=${q(f.actorId)} AND c.room_id=r.id AND c.contract_number=${q(f.marker)} AND split_part(c.notes,E'\\n',1)=${q(f.marker)} AND c.initial_electricity_reading=100) contract_owned,
   (m.id IS NOT NULL AND m.organization_id=${q(f.organizationId)} AND m.room_id=r.id AND m.building_id=b.id AND m.service_id=${q(f.serviceId)} AND m.notes=${q(f.marker)} AND m.code=${q(f.meterCode)}) meter_owned,
@@ -67,7 +69,7 @@ export function inspectFixture(test,input){
   (ai.id IS NOT NULL AND ai.organization_id=${q(f.organizationId)} AND ai.user_id=${q(f.actorId)} AND ai.description=${q(f.marker)} AND ai.name='Cấn trừ thanh lý (nội bộ)' AND ai.is_virtual AND ai.initial_amount=0) internal_owned,
   (ao.id IS NOT NULL AND ao.organization_id=${q(f.organizationId)} AND ao.user_id=${q(f.actorId)} AND ao.description=${q(f.marker)} AND NOT ao.is_virtual AND ao.initial_amount=0 AND b.default_account_id_tt=ao.id AND b.default_account_id_tk=ao.id) operating_owned,
   (c.status='ACTIVE' AND c.deleted_at IS NULL AND b.deleted_at IS NULL AND r.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status='ACTIVE') active,
-  (c.deleted_at IS NOT NULL AND b.deleted_at IS NOT NULL AND b.status='INACTIVE' AND r.deleted_at IS NOT NULL AND m.deleted_at IS NOT NULL AND m.status='INACTIVE' AND s.deleted_at IS NOT NULL AND customer.deleted_at IS NOT NULL AND ai.deleted_at IS NOT NULL AND ao.deleted_at IS NOT NULL) retired,
+  ((c.deleted_at IS NOT NULL OR c.status='TERMINATED') AND b.deleted_at IS NOT NULL AND b.status='INACTIVE' AND r.deleted_at IS NOT NULL AND m.deleted_at IS NOT NULL AND m.status='INACTIVE' AND s.deleted_at IS NOT NULL AND customer.deleted_at IS NOT NULL AND ai.deleted_at IS NOT NULL AND ao.deleted_at IS NOT NULL) retired,
   (SELECT count(*)::int FROM app_private.meter_captures cap WHERE cap.meter_id=m.id OR cap.contract_id=c.id) captures,
   (SELECT count(*)::int FROM public.meter_readings x WHERE x.meter_id=m.id OR x.contract_id=c.id) readings,
   (SELECT count(*)::int FROM public.invoices x WHERE x.contract_id=c.id) invoices,
@@ -109,7 +111,7 @@ export async function retireFixture(lease,test,f,created={clientIds:[],captureId
  // exclusive synthetic business entities are retired; there is no trigger bypass.
  psql(test,`BEGIN;SET LOCAL statement_timeout='30s';DO $guard$ BEGIN ${guard(f)} END $guard$;
  UPDATE app_private.meter_capture_jobs j SET state='FAILED' FROM app_private.meter_captures c WHERE c.id=j.capture_id AND c.organization_id=${q(f.organizationId)} AND c.meter_id=${q(f.meterId)} AND c.contract_id=${q(f.contractId)} AND c.actor_id=${q(f.actorId)} AND j.state='QUEUED';
- UPDATE public.contracts SET deleted_at=clock_timestamp() WHERE id=${q(f.contractId)} AND organization_id=${q(f.organizationId)} AND user_id=${q(f.actorId)} AND contract_number=${q(f.marker)} AND split_part(notes,E'\\n',1)=${q(f.marker)};
+ UPDATE public.contracts SET status='TERMINATED',actual_end_date=coalesce(actual_end_date,CURRENT_DATE) WHERE id=${q(f.contractId)} AND organization_id=${q(f.organizationId)} AND user_id=${q(f.actorId)} AND contract_number=${q(f.marker)} AND split_part(notes,E'\\n',1)=${q(f.marker)};
  UPDATE public.meters SET status='INACTIVE',deleted_at=clock_timestamp() WHERE id=${q(f.meterId)} AND organization_id=${q(f.organizationId)} AND notes=${q(f.marker)};
  UPDATE public.rooms SET deleted_at=clock_timestamp() WHERE id=${q(f.roomId)} AND organization_id=${q(f.organizationId)} AND description=${q(f.marker)};
  UPDATE public.buildings SET status='INACTIVE',deleted_at=clock_timestamp() WHERE id=${q(f.buildingId)} AND organization_id=${q(f.organizationId)} AND description=${q(f.marker)};

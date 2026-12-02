@@ -4,7 +4,7 @@
 import {beforeEach,afterEach,describe,expect,it,vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'user-1'})}));
-import {importContractBatch,readContractImportPending,type ContractImportSteps} from '../contractImportWorkflow';
+import {contractImportRecordId,importContractBatch,readContractImportPending,type ContractImportSteps} from '../contractImportWorkflow';
 import type {ContractImportRow} from '../contractExcelHelpers';
 const scope={userId:'user-1',organizationId:'org-1',buildingId:'building-1'};
 const row=(source_row:number,price=5000000):ContractImportRow=>({source_row,room_name:`P${source_row}`,customer_name:'Khách bí mật',customer_phone:'0900000000',signed_date:'2026-09-01',start_date:'2026-10-01',end_date:'2027-10-01',rent_price:price,payment_cycle:'MONTHLY',deposit:5000000,notes:'Ghi chú bí mật'});
@@ -23,7 +23,7 @@ function server(){
   occupy:vi.fn(async()=>undefined),
   verify:vi.fn(async()=>true),
   verifyCustomer:vi.fn(async()=>true),
-  findActiveContract:vi.fn(async(input:ContractImportRow)=>{const found=contracts.find(item=>item.room===input.room_name);return found?{id:found.id,roomId:`room-${found.room}`,tenantId:found.tenant,matches:found.price===input.rent_price}:null;}),
+  findActiveContract:vi.fn(async(input:ContractImportRow)=>{const found=contracts.find(item=>item.room===input.room_name);return found?{id:found.id,roomId:`room-${found.room}`,representativeCustomerId:found.tenant,matches:found.price===input.rent_price}:null;}),
  } satisfies ContractImportSteps;
  return {steps,contracts,links};
 }
@@ -32,6 +32,14 @@ const fp=async(input:ContractImportRow)=>Array.from(new Uint8Array(await webcryp
 const pendingKeys=()=>Object.keys(localStorage).filter(key=>key.startsWith('ihome:financial-pending:v1:'));
 beforeEach(()=>{vi.stubGlobal('crypto',webcrypto);localStorage.clear();localStorage.setItem('ihomecrm.selectedOrganizationId',scope.organizationId);});afterEach(()=>vi.unstubAllGlobals());
 
+it('nhận lại đúng ID hợp đồng nhập trước khi có liên kết khách',async()=>{
+ const args=['org','room','customer'] as const;
+ const id=await contractImportRecordId(...args,row(9));
+ expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+ expect(await contractImportRecordId(...args,row(12))).not.toBe(id);
+ expect(await contractImportRecordId(...args,row(9))).toBe(id);
+ expect(await contractImportRecordId('org','room','other',row(9))).not.toBe(id);
+});
 describe('dòng chưa rõ kết quả: tra hợp đồng hiệu lực của phòng (cách D)',()=>{
  it('lệnh không tới máy chủ: không có hợp đồng của phòng ⇒ chạy lại đúng dòng đó; dòng sau không bị dừng; một hợp đồng mỗi phòng',async()=>{
   const fake=server();const create=fake.steps.contract;fake.steps.contract=vi.fn().mockRejectedValueOnce(NETWORK()).mockImplementation(create);

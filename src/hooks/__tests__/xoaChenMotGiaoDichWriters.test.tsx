@@ -711,12 +711,13 @@ describe('dịch vụ của hợp đồng khi sửa (replace_contract_services_v
 
   describe('trong luồng sửa hợp đồng (runContractEdit)', () => {
     const NOW = new Date('2026-11-26T08:00:00.000Z');
+    const openedAt = NOW.toISOString();
     const customers = [{ customer_id: 'k1', is_representative: true, notes: null }];
-    const request: ContractEditRequest = { contractId: 'c1', expectedCustomers: customers, updates: { rent_price: 200 }, fieldsFingerprint: 'form', customers, services: sent };
+    const request: ContractEditRequest = { contractId: 'c1', expectedUpdatedAt: openedAt, expectedCustomers: customers, updates: { rent_price: 200 }, fieldsFingerprint: 'form', customers, services: sent };
     const deps = () => ({ now: () => NOW, valve: { report: vi.fn() } });
     const ports = (): ContractEditPorts => ({
       read: async () => ({
-        contract: { id: 'c1', organization_id: 'org-c', rent_price: 200 },
+        contract: { id: 'c1', organization_id: 'org-c', rent_price: 200, updated_at: openedAt },
         customers: structuredClone(customers),
         services: rowsOf('contract_services').filter(row => row.contract_id === 'c1').map(row => ({ service_id: String(row.service_id), unit_price: Number(row.unit_price), initial_reading: row.initial_reading === null ? null : Number(row.initial_reading) })),
       }),

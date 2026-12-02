@@ -17,6 +17,14 @@ type ExitSupportFieldProps = Pick<ContractFormState, 'exitSupport'> & { onAmount
  */
 export function ExitSupportField({ exitSupport, onAmountChange }: ExitSupportFieldProps) {
   const id = useId();
+  if (exitSupport.sourceChanged) {
+    return <div role="alert" className="text-sm text-destructive" data-field-name="transfer_support_amount">
+      {exitSupport.issue}{' '}
+      <Button type="button" variant="link" onClick={() => { exitSupport.setAmount(0); onAmountChange?.(); }}>
+        Xóa số hỗ trợ đã nhập
+      </Button>
+    </div>;
+  }
   if (exitSupport.readError) {
     return <p role="status" className="text-xs text-muted-foreground">
       Chưa kiểm được phòng có đang chờ khách sang nhượng không, nên chưa ghi được số khách cũ hỗ trợ.{' '}

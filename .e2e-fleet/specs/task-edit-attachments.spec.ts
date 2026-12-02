@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import type { JobWithRelations } from '../../src/types/jobs';
-import { login, trackConsoleErrors } from './auth';
+import { USERS, login, trackConsoleErrors } from './auth';
 
 /**
  * Chạy với FLEET_BASE_URL của bản cần kiểm và FLEET_PASS_CHUNHA từ vault.
@@ -149,7 +149,7 @@ test('DEMO live: upload thật khi sửa phiếu rồi đọc lại ảnh đã l
     access_token: string;
     user: { id: string; email: string };
   };
-  expect(auth.user.email).toBe('demo.chunha@username.ihomecrm.local');
+  expect(auth.user.email).toBe(USERS.chunha);
   const base = new URL(authResponse.url()).origin;
   const headers = {
     apikey: authResponse.request().headers().apikey!,

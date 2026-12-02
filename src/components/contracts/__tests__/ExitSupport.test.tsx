@@ -21,7 +21,7 @@ function supportState(overrides: Partial<ExitSupportState> = {}): ExitSupportSta
   const hold = exitTermsRow();
   const caps = exitSupportCaps(hold, 4_000_000, 1_000_000);
   const amount = overrides.amount ?? 0;
-  return { hold, readError: false, retry: vi.fn(), permitted: true, links: true, amount, setAmount: vi.fn(), applied: amount,
+  return { hold, sourceChanged: false, source: undefined, readError: false, retry: vi.fn(), permitted: true, links: true, amount, setAmount: vi.fn(), applied: amount,
     caps, issue: amount ? exitSupportError(amount, caps) : null, ...overrides };
 }
 
@@ -60,6 +60,16 @@ describe('ô "Khách cũ hỗ trợ khách mới" ở form tạo hợp đồng',
     expect(screen.getByText(/Cần quyền thanh lý hợp đồng/)).toBeTruthy();
   });
 
+  it('cho phép bỏ số đã nhập dù hồ sơ cũ đã rời danh sách', () => {
+    const state = supportState({amount:300_000, sourceChanged:true, hold:null, issue:'Hồ sơ khách cũ đã thay đổi.'});
+    const onAmountChange = vi.fn();
+    render(<ExitSupportField exitSupport={state} onAmountChange={onAmountChange}/>);
+    expect(screen.getByRole('alert').textContent).toContain('Hồ sơ khách cũ đã thay đổi');
+    fireEvent.click(screen.getByRole('button', {name:'Xóa số hỗ trợ đã nhập'}));
+    expect(state.setAmount).toHaveBeenCalledWith(0);
+    expect(onAmountChange).toHaveBeenCalledOnce();
+  });
+
   it('lỗi đọc hồ sơ trả phòng: một dòng kèm Thử lại', () => {
     const state = supportState({ readError: true });
     render(<ExitSupportField exitSupport={state} />);
@@ -74,6 +84,17 @@ describe('dòng số hỗ trợ ở hồ sơ trả phòng và nút đảo', () =
   it('không có số hỗ trợ thì không vẽ', () => {
     const { container } = render(<ExitSupportSummary terms={linkedExitTermsRow()} />);
     expect(container.innerHTML).toBe('');
+  });
+
+  it('sau khi đảo hiển thị khoản còn trong hoá đơn và số thu riêng theo dữ liệu hiện tại', () => {
+    const { rerender } = render(<ExitSupportSummary terms={linkedExitTermsRow({
+      receiving_deposit_due: { state: 'READY', invoiced: 500_000, unbilled: 300_000 },
+    })} />);
+    const panel = screen.getByTestId('exit-support-reversed');
+    expect(panel.textContent).toContain('500.000 đ');
+    expect(panel.textContent).toContain('300.000 đ');
+    rerender(<ExitSupportSummary terms={linkedExitTermsRow({ receiving_deposit_due: { state: 'REVIEW' } })} />);
+    expect(screen.getByRole('status').textContent).toContain('đối chiếu trước khi thu thêm');
   });
 
   it('hiện số, hợp đồng nhận và mã hai phiếu; đảo cần lý do và gửi đúng phiên bản hồ sơ', async () => {

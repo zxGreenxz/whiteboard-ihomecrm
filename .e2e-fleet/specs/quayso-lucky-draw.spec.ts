@@ -1,34 +1,18 @@
 import { test, expect } from '@playwright/test';
 import { trackConsoleErrors } from './auth';
+import { queryTestFixture as sql } from '../support/test-project-sql';
 
 /**
  * Sự kiện quay số may mắn — trang CÔNG KHAI /quayso (sale không đăng nhập).
  *
- * Dữ liệu do bài tự seed qua Supabase Management API vào org DEMO
+ * Dữ liệu do bài tự seed qua pooler TEST vào org DEMO
  * (dddd0000-…-0001) và tự dọn ở cuối. KHÔNG đụng org thật.
  *
- * Cần env: SUPABASE_PAT (lấy từ CLAUDE.local.md).
+ * Chạy qua runner web TEST với tài khoản pooler riêng cho TEST.
  */
 
-const PROJECT_REF = 'tryymsxyyckgbrmmvozx';
 const DEMO_ORG = 'dddd0000-0000-4000-8000-000000000001';
 const TAG = 'E2E-QUAYSO';
-
-function pat(): string {
-  const v = process.env.SUPABASE_PAT;
-  if (!v) throw new Error('Thiếu env SUPABASE_PAT (lấy từ CLAUDE.local.md).');
-  return v;
-}
-
-async function sql<T = Record<string, unknown>>(query: string): Promise<T[]> {
-  const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${pat()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query }),
-  });
-  if (!res.ok) throw new Error(`Management API ${res.status}: ${await res.text()}`);
-  return (await res.json()) as T[];
-}
 
 interface SeedRow {
   event_id: string;
@@ -46,7 +30,7 @@ const createdEvents: string[] = [];
 test.afterAll(async () => {
   if (!createdEvents.length) return;
   const ids = createdEvents.map((id) => `'${id}'`).join(',');
-  await sql(`delete from public.lucky_events where id in (${ids});`);
+  await sql(`delete from public.lucky_events where organization_id='${DEMO_ORG}' and title like '${TAG}-%' and id in (${ids});`);
 });
 
 /** Tạo sự kiện: 2 đội TOP + n đội quay, hẹn giờ sau `secondsFromNow` (âm = đã qua).

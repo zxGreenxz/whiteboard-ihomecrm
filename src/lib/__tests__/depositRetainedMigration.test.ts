@@ -194,6 +194,35 @@ beforeEach(async () => {
 });
 afterEach(async () => { for (const pg of [db, before]) await pg.exec('ROLLBACK'); });
 
+describe('công nợ tại thời điểm quyết toán', () => {
+  beforeEach(async () => {
+    const migration = readFileSync('supabase/migrations/20261201225843_doi_chieu_cong_no_khi_quyet_toan.sql', 'utf8');
+    await db.exec(migration);
+    expect(await md5Of(db, IMPL)).toBe('efe738b069153b409c101cc41d42694d');
+    await db.exec(migration);
+  });
+
+  it.each([
+    { status: 'APPROVED', paid: 0, shown: 0, debt: 400_000 },
+    { status: 'PAID', paid: 400_000, shown: 400_000, debt: 0 },
+    { status: 'PARTIAL_PAID', paid: 250_000, shown: 400_000, debt: 150_000 },
+    { status: 'OVERDUE', paid: 0, shown: 0, debt: 400_000 },
+  ])('từ chối số cũ rồi chốt theo số đã xác nhận khi hoá đơn $status', async ({ status, paid, shown, debt }) => {
+    const contract = await seedContract(db, { paid: 1_000_000, total: 1_000_000 });
+    await db.query(`INSERT INTO public.invoices(contract_id,status,total_amount,paid_amount,billing_month)
+      VALUES($1,$2,400000,$3,'2026-09'),($1,'DRAFT',300000,0,'2026-08'),($1,'CANCELLED',100000,0,'2026-07')`,
+      [contract, status, paid]);
+    await rejects(db, () => settle(db, contract, 1_000_000, [], shown), 'PT409', /Công nợ đã thay đổi/);
+    expect((await db.query('SELECT id FROM public.contract_terminations WHERE contract_id=$1', [contract])).rows).toEqual([]);
+    const result = await settle(db, contract, 1_000_000, [cleaning(50_000)], debt);
+    expect(Number(result.refund_deposit)).toBe(950_000 - debt);
+    const payments = await db.query<{ kind: string, amount: number }>(`SELECT coalesce(i.kind,i.status::text) kind, p.amount::float8 amount
+      FROM public.payments p JOIN public.invoices i ON i.id=p.invoice_id WHERE i.contract_id=$1`, [contract]);
+    expect(payments.rows.map(p => p.amount).sort((a,b) => a-b)).toEqual(debt ? [50_000,debt] : [50_000]);
+    expect(payments.rows.some(p => ['DRAFT','CANCELLED'].includes(p.kind))).toBe(false);
+  });
+});
+
 describe('migration', () => {
   it('thân hàm production đúng md5 trước vá; chạy hai lượt không đổi gì thêm; md5 sau vá đúng bản đã ghim', () => {
     expect(md5Before).toEqual(PROD_MD5);

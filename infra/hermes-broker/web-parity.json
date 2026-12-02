@@ -2222,7 +2222,7 @@
         {
           "path": "src/hooks/useDeposits.ts",
           "region": "deposit-reservation-vouchers",
-          "sha256": "0b8bb35d25a0764f42cb20ef9e7de41f32309f6ead795266ad26dd25a8c182c1"
+          "sha256": "e3e8a0d2dd2f41b10aa08c5d4df2c53f7b6a5bdf558703439331f828a2a4a2e3"
         },
         {
           "path": "src/hooks/useReservationHoldDeadlines.ts",

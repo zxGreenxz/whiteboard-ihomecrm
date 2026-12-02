@@ -697,3 +697,112 @@ describe('nhắc hết hạn giữ (cron, không JWT)', () => {
     expect(ev).toEqual([{ event: 'HOLD_EXPIRED_NOTIFIED', actor_id: null }]);
   });
 });
+
+
+// Hai writer công khai dùng guard thật; kiểm thêm bút toán trên TEST bằng test-contract-transfer-signing-live.sql.
+describe('phí môi giới qua liên kết nhượng cũ và hồ sơ trả phòng', () => {
+  const migration = readFileSync('supabase/migrations/20261201225831_gop_phi_moi_gioi_ho_so_nhuong.sql', 'utf8');
+  const linkId = id(970);
+  const legacyCommission = 'SELECT public.create_contract_transfer_commission_v1($1,$2,$3,$4) r';
+  const currentCommission = 'SELECT public.create_contract_exit_commission_v1($1,$2,$3,$4) r';
+  const oldFee = (amount: number) => ({ kind: 'CUSTOM', description: 'TRANSFER_BROKER_FEE:' + linkId, amount });
+
+  beforeEach(async () => {
+    await db.exec(`
+      CREATE TABLE public.contract_transfer_links(id uuid PRIMARY KEY,old_exit_case_id uuid,old_contract_id uuid,new_contract_id uuid,
+        organization_id uuid,building_id uuid,room_id uuid,state text,mode text,broker_fee numeric,deposit_base numeric,
+        broker_name text,reason text,fee_state text,version bigint,commission_voucher_id uuid,updated_at timestamptz);
+      CREATE TABLE app_private.contract_transfer_events(link_id uuid,organization_id uuid,event text,version bigint,actor_id uuid,
+        reason text,request_id uuid UNIQUE,intent_hash text);
+      CREATE FUNCTION app_private.contract_transfer_response_v1(p_link uuid) RETURNS jsonb LANGUAGE sql AS $$
+        SELECT to_jsonb(l) FROM public.contract_transfer_links l WHERE l.id=p_link $$;
+    `);
+    await db.exec(liveDefinitionOf('app_private.assert_contract_transfer_exit_terms_v1'));
+    await db.exec(liveDefinitionOf('public.finalize_contract_transfer_exit_v1'));
+    await db.exec(liveDefinitionOf('public.create_contract_transfer_commission_v1'));
+    // Nạp hai điểm vá đã triển khai lên writer legacy (lý do và ca phí 0).
+    await db.exec(sliceStatement('20261011074456_commission_reason_audit_flow.sql','DO $transfer$ DECLARE','END $transfer$;'));
+    const fn = await db.query<{ d: string }>("SELECT pg_get_functiondef('public.create_contract_transfer_commission_v1(uuid,uuid,bigint,uuid,uuid,text,text)'::regprocedure) d");
+    const anchor = 'IF l.commission_voucher_id IS NOT NULL THEN RETURN app_private.contract_transfer_response_v1(l.id); END IF;';
+    await db.exec(fn.rows[0].d.replace(anchor, anchor + '\n  IF l.broker_fee=0 THEN RETURN app_private.contract_transfer_response_v1(l.id); END IF;'));
+    await db.exec(migration);
+    await db.exec(migration);
+  });
+
+  async function addOldLink(i: number, receiving: string | null, amount: number) {
+    await db.query(`INSERT INTO public.contract_transfer_links(id,old_exit_case_id,old_contract_id,new_contract_id,organization_id,building_id,
+      room_id,state,mode,broker_fee,deposit_base,broker_name,reason,fee_state,version)
+      VALUES($1,$2,$3,$4,$5,$6,$7,'LINKED','BROKER',$8,4000000,'Sale Minh','Nhượng qua môi giới','PENDING',1)`,
+      [linkId,(await caseOf(i)).id,olds[i],receiving,org,building,rooms[i],amount]);
+  }
+
+  it.each(['legacy','current'])('một phí qua %s, gọi lặp và lập hoa hồng từ cả hai writer vẫn một phiếu', async (entry) => {
+    await confirm(0, { early_reason: 'SALE_ASSISTED', sale_name: 'Sale Minh' });
+    await addOldLink(0,await newContract(0),2_000_000);
+    const e = await caseOf(0);
+    await rejects(FINALIZE,await finalizeArgs(0,[oldFee(2_000_000),fee(2_000_000)]),'22023',/một dòng/);
+    await rejects(FINALIZE,await finalizeArgs(0,[]),'22023');
+    await rejects(FINALIZE,await finalizeArgs(0,[oldFee(1_999_999)]),'22023');
+    const charges = [entry === 'legacy' ? oldFee(2_000_000) : fee(2_000_000)];
+    const completed = await finalizeArgs(0,charges);
+    await db.query(FINALIZE,completed);
+    await db.query(FINALIZE,completed);
+    const calls = (await db.query<{ payload: Row }>('SELECT payload FROM engine_calls')).rows;
+    expect(calls).toHaveLength(1);
+    expect(calls[0].payload.extra_charges).toEqual(charges);
+    const old = [org,linkId,2,id(971)];
+    const fresh = [org,e.id,3,id(972)];
+    if (entry === 'legacy') {
+      const result = (await db.query<{r:Row}>(legacyCommission,old)).rows[0].r;
+      expect((await db.query<{r:Row}>(legacyCommission,old)).rows[0].r).toEqual(result);
+      fresh[2] = 4;
+      expect((await db.query<{r:Row}>(currentCommission,fresh)).rows[0].r.commission_voucher_id).toBe(result.commission_voucher_id);
+    } else {
+      const result = (await db.query<{r:Row}>(currentCommission,fresh)).rows[0].r;
+      expect((await db.query<{r:Row}>(currentCommission,fresh)).rows[0].r).toEqual(result);
+      expect((await db.query<{r:Row}>(legacyCommission,old)).rows[0].r.commission_voucher_id).toBe(result.commission_voucher_id);
+    }
+    expect((await db.query<Row>("SELECT amount::float8 amount,recipient FROM commission_calls WHERE kind='broker'")).rows)
+      .toEqual([{amount:2_000_000,recipient:'Sale Minh'}]);
+  });
+
+  it('ca chỉ có liên kết cũ, chưa ký, vẫn quyết toán bằng metadata đã chốt', async () => {
+    const updated=(await db.query<{u:string}>('SELECT updated_at::text u FROM public.contracts WHERE id=$1',[olds[0]])).rows[0].u;
+    await db.query("SELECT public.confirm_contract_return_v1($1,$2,$3,'legacy-return-0001',$4,'EARLY_RETURN','DEFERRED',null,null,$5)",
+      [org,olds[0],updated,MOVE_OUT,NOTE]);
+    await addOldLink(0,null,2_000_000);
+    const args = [...await finalizeArgs(0,[oldFee(2_000_000)]),linkId,1];
+    await db.query('SELECT public.finalize_contract_transfer_exit_v1($1,$2,$3,$4,$5,$6,$7,$8,$9)',args);
+    expect((await caseOf(0)).state).toBe('FINALIZED');
+    expect((await db.query('SELECT 1 FROM engine_calls')).rows).toHaveLength(1);
+  });
+
+  it.each([true,false])('ca phí bằng 0, dòng legacy có mặt = %s, không sinh phiếu', async (withLegacyLine) => {
+    await confirm(0, { early_reason: 'SALE_ASSISTED', sale_name: 'Sale Minh' });
+    await db.query('SELECT public.update_contract_exit_broker_fee_v1($1,$2,1,$3,0,$4)',[org,(await caseOf(0)).id,id(975),'Miễn phí môi giới']);
+    await addOldLink(0,await newContract(0),0);
+    await db.query(FINALIZE,await finalizeArgs(0,withLegacyLine ? [oldFee(0)] : []));
+    await db.query(legacyCommission,[org,linkId,2,id(976)]);
+    expect((await db.query('SELECT 1 FROM commission_calls')).rows).toHaveLength(0);
+  });
+
+  it('phân loại muộn tự tìm có thưởng đã lập phải dừng, không ghi dở hồ sơ', async () => {
+    const updated=(await db.query<{u:string}>('SELECT updated_at::text u FROM public.contracts WHERE id=$1',[olds[0]])).rows[0].u;
+    await db.query("SELECT public.confirm_contract_return_v1($1,$2,$3,'late-return-0001',$4,'EARLY_RETURN','DEFERRED',null,null,$5)",
+      [org,olds[0],updated,MOVE_OUT,NOTE]);
+    const e = await caseOf(0), contract = await newContract(0);
+    await db.query("SELECT public.create_commission_voucher($1,'sale',300000,'2026-11-24')",[contract]);
+    await rejects(SET,[org,e.id,0,id(978),'SELF_FOUND',null,'Phân loại sau'],'55000',/đã có phiếu/);
+    expect(await terms(0)).toBeUndefined();
+  });
+  it('hết hạn giữ thì khách bán mới không tự nối và không bị tắt thưởng', async () => {
+    await confirm(1, { early_reason: 'SELF_FOUND' });
+    await db.query("UPDATE public.contract_exit_early_terms SET hold_until=now()-interval '1 day' WHERE contract_id=$1",[olds[1]]);
+    const response=(await db.query<{r:Row[]}>('SELECT public.read_contract_exit_early_terms_v1($1,$2,null,null) r',[org,olds[1]])).rows[0].r[0];
+    expect(response.pending_link).toBe(false);
+    const next=await newContract(1);
+    expect((await terms(1)).new_contract_id).toBeNull();
+    await db.query("SELECT public.create_commission_voucher($1,'sale',300000,'2026-11-24')",[next]);
+    expect((await db.query('SELECT 1 FROM commission_calls')).rows).toHaveLength(1);
+  });
+});

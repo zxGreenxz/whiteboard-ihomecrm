@@ -30,6 +30,7 @@ type GeneralSectionProps = Pick<
   | "handleRoomChange"
 > & {
   buildingDisabled?: boolean;
+  roomDisabled?: boolean;
   /** Hợp đồng mới (không phải sửa hợp đồng đã ký): báo phòng đang chờ khách sang nhượng. */
   exitHoldNotice?: boolean;
 };
@@ -49,6 +50,7 @@ export function GeneralSection({
   handleBuildingChange,
   handleRoomChange,
   buildingDisabled = false,
+  roomDisabled = false,
   exitHoldNotice = false,
 }: GeneralSectionProps) {
   return (
@@ -97,11 +99,11 @@ export function GeneralSection({
               <Select
                 value={field.value}
                 onValueChange={(val) => {
-                  if (!val) return;
+                  if (roomDisabled || !val) return;
                   handleRoomChange(val);
                   field.onChange(val);
                 }}
-                disabled={!selectedBuildingId}
+                disabled={roomDisabled || !selectedBuildingId}
               >
                 <FormControl>
                   <SelectTrigger ref={field.ref} onBlur={field.onBlur}>

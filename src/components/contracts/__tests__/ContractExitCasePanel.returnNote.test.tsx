@@ -5,10 +5,11 @@ import type { ContractWithRelations } from '@/types/contract';
 import { ContractExitCasePanel } from '../ContractExitCasePanel';
 import { linkedExitTermsRow } from './exitEarlyTermsFixture';
 
-const state = vi.hoisted(() => ({ note: null as string | null, status: 'PENDING', loading: false, error: false }));
+const state = vi.hoisted(() => ({ note: null as string | null, status: 'PENDING', kind:'EARLY_RETURN', result:null as unknown, loading: false, error: false }));
+const contractId = '00000000-0000-4000-8000-000000000002';
 vi.mock('@/hooks/useContractExitCases', () => ({ useContractExitCases: () => ({
   data: { items: [{ id: 'exit', state: state.status, actual_move_out_on: '2026-09-29',
-    initial_kind: 'EARLY_RETURN', current_kind: 'EARLY_RETURN', kind_history: [], return_note: state.note }] },
+    contract_id:contractId, initial_kind: state.kind, current_kind: state.kind, settlement_result:state.result, kind_history: [], return_note: state.note }] },
   isLoading: state.loading, isError: state.error,
 }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
@@ -22,11 +23,25 @@ vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({
 vi.mock('../ExitCommissionForm', () => ({ ExitCommissionDialog: () => null }));
 vi.mock('../ContractMeterBoundaryPanel', () => ({ ContractMeterBoundaryPanel: () => null }));
 
-beforeEach(() => { early.data = []; state.note = null; state.status = 'PENDING'; state.loading = false; state.error = false; });
+beforeEach(() => { early.data = []; state.note = null; state.status = 'PENDING'; state.kind='EARLY_RETURN';state.result=null;state.loading = false; state.error = false; });
 afterEach(cleanup);
 const show = () => render(<ContractExitCasePanel contract={{ id: 'contract' } as ContractWithRelations} />);
 
 describe('nội dung thanh lý trong chi tiết hợp đồng', () => {
+  it.each([
+    [{credit:{contract_id:contractId,application_kind:'FORFEIT',applied_amount:125000,remaining_amount:0}},/đã xử lý 125.000 đ, còn lại 0 đ/],
+    [{credit:{contract_id:contractId,application_kind:'FORFEIT',applied_amount:0,remaining_amount:125000,deferred:true}},/còn lại 125.000 đ. Khoản còn lại chờ xử lý/],
+    [{credit:{contract_id:contractId,application_kind:'FORFEIT',applied_amount:null,remaining_amount:0}},/Chưa xác nhận được/],
+  ] as const)('mở lại hồ sơ bỏ cọc và đọc kết quả tiền trả dư từ chứng từ %j',(result,expected)=>{
+    state.status='FINALIZED';state.kind='FORFEIT';state.result=result;
+    show();
+    expect(screen.getByText(expected)).toBeTruthy();
+  });
+  it('hồ sơ bỏ cọc bị ẩn kết quả theo quyền không hiển thị số tiền',()=>{
+    state.status='FINALIZED';state.kind='FORFEIT';
+    show();
+    expect(screen.queryByText(/Tiền khách trả dư đã xử lý/)).toBeNull();
+  });
   it.each(['PENDING', 'FINALIZED'])('hiện nội dung đã lưu với xuống dòng khi hồ sơ %s', status => {
     state.status = status;
     state.note = 'Khách trả phòng sớm vì chuyển công tác.\nĐã bàn giao đủ chìa khóa.';

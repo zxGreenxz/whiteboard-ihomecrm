@@ -12,6 +12,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ContractMeterBoundaryFields } from '@/components/contracts/ContractMeterBoundaryFields';
 import { useContractDraftSigning, useContractSigning, useSignedContractDocument } from '@/hooks/contracts/useContractSigning';
 import { useContractRoomDeposits } from '@/hooks/useDeposits';
+import { isStaleExitSupportError } from '@/lib/contractExitSupport';
 import { buildSigningCreationOptions, signingErrorMessage, validateSigningConfirmation, type ContractSigning, type PreparedSigningCreation } from '@/lib/contractSigning';
 import { compatibleDraftDocument, type ContractDraft } from '@/lib/contractDrafts';
 import type { MeterBoundaryInput } from '@/lib/contractMeterBoundaries';
@@ -23,9 +24,10 @@ export interface ConfirmContractSigningDialogProps {
   canSign?: boolean;
   canPrint?: boolean;
   onSigned?: (signing: ContractSigning) => void;
+  onSupportSourceChanged?: () => void;
   preparedCreation?: PreparedSigningCreation;
 }
-export function ConfirmContractSigningDialog({ open, onOpenChange, draft, canSign = true, canPrint = false, onSigned, preparedCreation }: ConfirmContractSigningDialogProps) {
+export function ConfirmContractSigningDialog({ open, onOpenChange, draft, canSign = true, canPrint = false, onSigned, onSupportSourceChanged, preparedCreation }: ConfirmContractSigningDialogProps) {
   const snapshot = useContractDraftSigning(draft.id, open);
   const signingMutation = useContractSigning(draft.organization_id,draft.id);
   const documentMutation = useSignedContractDocument(draft.organization_id);
@@ -100,6 +102,10 @@ export function ConfirmContractSigningDialog({ open, onOpenChange, draft, canSig
       const result = await signingMutation.mutateAsync({ ...value, requestId: intent.current.requestId });
       if(result.request_id)intent.current={key,requestId:result.request_id};setLocalSigning(result);setUnconfirmed(false);setErrors([]);
     } catch (error) {
+      if (isStaleExitSupportError(error) && onSupportSourceChanged) {
+        onSupportSourceChanged();
+        return;
+      }
       if(!isConfirmedFinancialRejection(error))setUnconfirmed(true);
       setErrors([signingErrorMessage(error)]);
       // A lost HTTP response can follow a successful commit. Refresh source truth before allowing another click.

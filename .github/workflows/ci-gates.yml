@@ -474,9 +474,64 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
+  live-browser-tests:
+    runs-on: ubuntu-24.04
+    needs: preflight
+    if: >-
+      !cancelled() && github.ref != 'refs/heads/production' &&
+      needs.preflight.result == 'success' &&
+      contains(fromJSON(needs.preflight.outputs.required_jobs || '[]'), 'live-browser-tests')
+    timeout-minutes: 240
+    concurrency:
+      group: test-env-sync
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.18.0'
+          cache: npm
+      - name: Download exact-run plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-download-plan.mjs
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Install TEST fixture media tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          printf 'FLEET_METER_FFMPEG=%s\n' "$(command -v ffmpeg)" >> "$GITHUB_ENV"
+          psql --version
+      - name: Execute live gates against the TEST checkout and write receipts
+        env:
+          TEST_ENV_ONLY: '1'
+          TEST_SUPABASE_SECRET_KEY: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.TEST_SUPABASE_SECRET_KEY || '' }}
+          TEST_METER_CAPTURE_WORKER_TOKEN: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.TEST_METER_CAPTURE_WORKER_TOKEN || '' }}
+          TEST_METER_CAPTURE_AI_KEY: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.TEST_METER_CAPTURE_AI_KEY || '' }}
+          TEST_METER_CAPTURE_AI_BASE_URL: ${{ vars.TEST_METER_CAPTURE_AI_BASE_URL }}
+          TEST_METER_CAPTURE_AI_MODEL: ${{ vars.TEST_METER_CAPTURE_AI_MODEL }}
+          TEST_SUPABASE_REF: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.TEST_SUPABASE_REF || '' }}
+          TEST_SUPABASE_POOLER_HOST: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.TEST_SUPABASE_POOLER_HOST || '' }}
+          TEST_SUPABASE_DB_PASSWORD: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.TEST_SUPABASE_DB_PASSWORD || '' }}
+          TEST_SUPABASE_PUBLISHABLE_KEY: ${{ vars.TEST_SUPABASE_PUBLISHABLE_KEY }}
+          TEST_ENV_PASSWORD_SEED: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && secrets.TEST_ENV_PASSWORD_SEED || '' }}
+        run: node scripts/ci-run-gates.mjs --job live-browser-tests
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: gate-receipts-live-browser-tests-attempt-${{ github.run_attempt }}
+          path: .gate-evidence/live-browser-tests/receipts.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 2
+
   gate-aggregate:
     if: always() && github.ref != 'refs/heads/production'
-    needs: [preflight, quality-gates, node-native-tests, vitest-tests, strict-islands-gate, timezone-gate, security-gates, generated-types-drift, reconcile-money, cross-tenant-isolation, secret-scan, realtime-gates]
+    needs: [preflight, quality-gates, node-native-tests, vitest-tests, strict-islands-gate, timezone-gate, security-gates, generated-types-drift, reconcile-money, cross-tenant-isolation, secret-scan, realtime-gates, live-browser-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

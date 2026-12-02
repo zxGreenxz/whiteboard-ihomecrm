@@ -114,24 +114,24 @@ describe("useContractSubmit", () => {
     expect(createContract.mutate).not.toHaveBeenCalled();
   });
   it("reads persisted core/relations before retrying only confirmed missing insert, then saves later edits", async () => {
-    const actual={contract:{id:'33333333-3333-4333-8333-333333333333',organization_id:'o1'} as Record<string,unknown>,customers:[] as ContractRelationSnapshot['customers'],services:[] as ContractRelationSnapshot['services']};
+    const actual={contract:{id:'33333333-3333-4333-8333-333333333333',room_id:'11111111-1111-4111-8111-111111111111',updated_at:'2026-12-02T00:00:00Z',organization_id:'o1'} as Record<string,unknown>,customers:[] as ContractRelationSnapshot['customers'],services:[] as ContractRelationSnapshot['services']};
     vi.mocked(readContractEditSnapshot).mockImplementation(async()=>structuredClone(actual) as never);
     const updateContract = {mutateAsync:vi.fn(async ({updates})=>{Object.assign(actual.contract,updates);return actual.contract;})};
     const syncCustomers={mutateAsync:vi.fn(async input=>{input.onPhase('deleting');actual.customers=[];input.onPhase('deleted');input.onPhase('inserting');actual.customers=input.customers;input.onPhase('done');})};
     const syncServices={mutateAsync:vi.fn().mockImplementationOnce(async input=>{input.onPhase('deleting');actual.services=[];input.onPhase('deleted');input.onPhase('inserting');throw {code:'23514',message:'bad service'};}).mockImplementation(async input=>{expect(input.skipDelete).toBe(true);actual.services=input.services;input.onPhase('done');})};
-    const partialSyncRef={current:null};const state={isEditMode:true,editCustomerBaselineRef:{current:[]},form:{setError:vi.fn()},partialSyncRef,
+    const partialSyncRef={current:null};const state={isEditMode:true,editUpdatedAtRef:{current:'2026-12-02T00:00:00Z'},editCustomerBaselineRef:{current:[]},form:{setError:vi.fn()},partialSyncRef,
       selectedCustomers:[{id:'22222222-2222-4222-8222-222222222222',is_representative:true}],
       selectedServices:[{id:'44444444-4444-4444-8444-444444444444',name:'Điện',unit_price:10000,initial_reading:0,quantity:1}],useCustomServices:true,updateContract,syncCustomers,syncServices} as unknown as ContractFormState;
-    const contract={id:actual.contract.id} as NonNullable<Parameters<typeof useContractSubmit>[0]['contract']>;const close=vi.fn();const submit=useContractSubmit({state,contract,onOpenChange:close,commissionChangeReason:'Cập nhật hợp đồng theo thỏa thuận'});
+    const contract={id:actual.contract.id,room_id:actual.contract.room_id} as NonNullable<Parameters<typeof useContractSubmit>[0]['contract']>;const close=vi.fn();const submit=useContractSubmit({state,contract,onOpenChange:close,commissionChangeReason:'Cập nhật hợp đồng theo thỏa thuận'});
     const data={room_id:'11111111-1111-4111-8111-111111111111',signed_date:'2026-09-01',start_date:'2026-09-01',end_date:'2027-08-31',rent_price:4000000,total_deposit:4000000,payment_cycle:'MONTHLY'} as ContractFormData;
     submit(data);await vi.waitFor(()=>expect(syncServices.mutateAsync).toHaveBeenCalledOnce());expect(close).not.toHaveBeenCalled();expect(partialSyncRef.current).not.toBeNull();
     const revised={...data,notes:'Ghi chú sửa sau lỗi'};submit(revised);await vi.waitFor(()=>expect(partialSyncRef.current).toBeNull());expect(readContractEditSnapshot).toHaveBeenCalledWith(contract.id);expect(close).not.toHaveBeenCalled();expect(updateContract.mutateAsync).toHaveBeenCalledOnce();expect(syncCustomers.mutateAsync).toHaveBeenCalledOnce();
     submit(revised);await vi.waitFor(()=>expect(close).toHaveBeenCalledWith(false));expect(updateContract.mutateAsync).toHaveBeenCalledTimes(2);
   });
   it('blocks recovery on authoritative read failure and retains contract ID/draft after reload', async () => {
-    const snapshot={contract:{id:'contract-1',organization_id:'o1',rent_price:100},customers:[],services:[]};
+    const snapshot={contract:{id:'contract-1',updated_at:'2026-12-02T00:00:00Z',organization_id:'o1',rent_price:100},customers:[],services:[]};
     const read=vi.fn().mockResolvedValueOnce(snapshot);const update=vi.fn().mockResolvedValue(null);
-    await expect(runContractEdit({contractId:'contract-1',expectedCustomers:[],updates:{rent_price:200},fieldsFingerprint:'{}',customers:[],services:[]},{read,update,customers:vi.fn(),services:vi.fn()})).rejects.toThrow();
+    await expect(runContractEdit({contractId:'contract-1',expectedUpdatedAt:'2026-12-02T00:00:00Z',expectedCustomers:[],updates:{rent_price:200},fieldsFingerprint:'{}',customers:[],services:[]},{read,update,customers:vi.fn(),services:vi.fn()})).rejects.toThrow();
     vi.mocked(readContractEditSnapshot).mockRejectedValueOnce(new Error('offline'));
     const syncCustomers={mutateAsync:vi.fn()},syncServices={mutateAsync:vi.fn()},setPartialSyncIssue=vi.fn(),setError=vi.fn();
     const state={isEditMode:true,form:{setError},setPartialSyncIssue,partialSyncRef:{current:null},selectedCustomers:[{id:'customer-1',is_representative:true}],selectedServices:[],useCustomServices:false,syncCustomers,syncServices,updateContract:{mutateAsync:vi.fn()}} as unknown as ContractFormState;
@@ -140,12 +140,12 @@ describe("useContractSubmit", () => {
   });
   it('preserves a signed v2 marker during unrelated legacy contract updates', async () => {
     const id = '11111111-1111-4111-8111-111111111111', customer = '22222222-2222-4222-8222-222222222222';
-    const actual = { contract: { id, organization_id: 'o1', discounts: { version: 2 } } as Record<string, unknown>,
+    const actual = { contract: { id, updated_at:'2026-12-02T00:00:00Z', organization_id: 'o1', discounts: { version: 2 } } as Record<string, unknown>,
       customers: [{ customer_id: customer, is_representative: true, notes: undefined }], services: [] };
     vi.mocked(readContractEditSnapshot).mockImplementation(async () => structuredClone(actual) as never);
     const update = vi.fn(async ({ updates }: { updates: Record<string, unknown> }) => { Object.assign(actual.contract, updates); return actual.contract; });
     const close = vi.fn();
-    const state = { isEditMode: true, editCustomerBaselineRef:{current:structuredClone(actual.customers)},hasPersistedRentSupport: true, form: { setError: vi.fn() }, partialSyncRef: { current: null },
+    const state = { isEditMode: true, editUpdatedAtRef:{current:'2026-12-02T00:00:00Z'},editCustomerBaselineRef:{current:structuredClone(actual.customers)},hasPersistedRentSupport: true, form: { setError: vi.fn() }, partialSyncRef: { current: null },
       selectedCustomers: [{ id: customer, is_representative: true }], selectedServices: [], useCustomServices: false,
       updateContract: { mutateAsync: update }, syncCustomers: { mutateAsync: vi.fn() }, syncServices: { mutateAsync: vi.fn() } } as unknown as ContractFormState;
     useContractSubmit({ state, contract: { id, room_id: '33333333-3333-4333-8333-333333333333',start_date:'2026-09-01',end_date:'2027-08-31',rent_price:4000000 } as never, onOpenChange: close })({ room_id: '33333333-3333-4333-8333-333333333333',
@@ -177,10 +177,12 @@ describe("useContractSubmit", () => {
     expect(mutate).not.toHaveBeenCalled();
     expect(setError).toHaveBeenCalledWith('transfer_support_amount', expect.objectContaining({ message: expect.stringContaining('tối đa 2.000.000') }));
     // Đủ cọc nhờ số hỗ trợ: không còn thiếu cọc nên không gửi chế độ nợ cọc.
-    const full = { ...base, exitSupport: { applied: 2_000_000, issue: null } } as unknown as ContractFormState;
+    const source = { exit_case_id: '11111111-1111-4111-8111-111111111111', version: 7 };
+    const full = { ...base, exitSupport: { applied: 2_000_000, source, issue: null } } as unknown as ContractFormState;
     useContractSubmit({ state: full, onOpenChange: vi.fn() })(values);
     const request: ContractCreateRequest = mutate.mock.calls[0][0];
     expect(request.payload.transfer_support_amount).toBe(2_000_000);
+    expect(request.payload.transfer_support_source).toEqual(source);
     expect(request.payload.contract.deposit_debt_mode).toBeNull();
     // Không có hồ sơ sang nhượng: không gửi khoá.
     mutate.mockClear();

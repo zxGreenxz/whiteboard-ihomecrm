@@ -62,12 +62,12 @@ describe('sign exact persisted draft, without automatic money',()=>{
   it('carries the old tenant support amount (sang nhượng phòng) into the draft signing creation options',()=>{
     const request:ContractCreateRequest={idempotencyKey:'contract-create-support',payload:{
       contract:{room_id:id,signed_date:'2026-09-28',start_date:'2026-09-28',end_date:'2027-09-28',rent_price:3000000,total_deposit:3000000,payment_cycle:'MONTHLY'},
-      customers:[],services:[],transfer_support_amount:1200000}};
+      customers:[],services:[],transfer_support_amount:1200000,transfer_support_source:{exit_case_id:id,version:3}}};
     const prepared=buildPreparedSigningCreation(request,1200000);
-    expect(prepared.options).toEqual({transfer_support_amount:1200000});
+    expect(prepared.options).toEqual({transfer_support_amount:1200000,transfer_support_source:{exit_case_id:id,version:3}});
     const args=buildContractSigningArgs(id,{source:{draftId:id,revision:3,documentId:id,documentSha256:'a'.repeat(64)},
       requestId:id,receivedOn:'2026-09-28',roomReady:true,termsConfirmed:true,boundary:{state:'VERIFIED',readings:[]},creationOptions:prepared.options});
-    expect(args.p_creation_options).toEqual({transfer_support_amount:1200000});
+    expect(args.p_creation_options).toEqual({transfer_support_amount:1200000,transfer_support_source:{exit_case_id:id,version:3}});
     expect(buildPreparedSigningCreation({...request,payload:{...request.payload,transfer_support_amount:0}},0).options).toEqual({});
   });
   it('binds selected reservation revision and exact source IDs, rejects duplicated sources',()=>{
@@ -86,6 +86,8 @@ describe('sign exact persisted draft, without automatic money',()=>{
     expect(()=>buildContractSigningArgs(id,{...input,boundary:{state:'VERIFIED',readings:[{...input.boundary.readings[0],reading:Infinity}]}})).toThrow();
   });
   it('classifies stale/hold/permission failures without hiding signing status',()=>{
+    const staleSource = 'Hồ sơ khách cũ đã thay đổi. Tải lại hồ sơ rồi xác nhận số tiền hỗ trợ.';
+    expect(signingErrorMessage({code:'PT409',message:staleSource})).toBe(staleSource);
     expect(signingErrorMessage({code:'PT409'})).toMatch(/phiên bản/i);
     expect(signingErrorMessage({code:'40001'})).toMatch(/phiên bản/i);
     expect(signingErrorMessage({code:'42501'})).toMatch(/quyền/);

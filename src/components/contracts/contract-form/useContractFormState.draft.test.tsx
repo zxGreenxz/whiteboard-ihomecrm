@@ -7,8 +7,8 @@ import { emptyContractDraftPayload, emptyDraftOwner, type ContractDraft } from '
 import { buildContractDraftPayload } from '@/lib/contractDraftEditor';
 import { useContractFormState } from './useContractFormState';
 
-const defaults = vi.hoisted(() => ({ rows: [] as unknown[], buildingError: false, roomError: false, serviceError: false, accountError: false, orphanError: false }));
-vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({ useContractExitEarlyTerms: () => ({ data: [], isError: false, error: null, refetch: () => undefined }) }));
+const defaults = vi.hoisted(() => ({ rows: [] as unknown[], exitRows: [] as unknown[], buildingError: false, roomError: false, serviceError: false, accountError: false, orphanError: false }));
+vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({ useContractExitEarlyTerms: () => ({ data: defaults.exitRows, isError: false, error: null, refetch: () => undefined }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: { __superadmin: true } }) }));
 vi.mock('@/hooks/useContracts', () => ({ useCreateContract: () => ({ isPending: false }),
   useUpdateContract: () => ({ isPending: false }), useSyncContractCustomers: () => ({ isPending: false }),
@@ -178,8 +178,8 @@ it('keeps manual invoice row edits after generation when only notes or the same-
 });
 
 it('B15 tải lại form khôi phục issue/contract ID từ storage, đổi selector không mất pending',async()=>{
- localStorage.clear();const saved={contract:{id:'edit-c1',organization_id:'actual-a',rent_price:100},customers:[],services:[]};
- await expect(runContractEdit({contractId:'edit-c1',expectedCustomers:[],updates:{rent_price:200},fieldsFingerprint:'intent',customers:[{customer_id:'customer1',is_representative:true}],services:[]},{read:async()=>saved,update:async()=>null,customers:vi.fn(),services:vi.fn()})).rejects.toThrow();
+ localStorage.clear();const saved={contract:{id:'edit-c1',updated_at:'2026-12-02T00:00:00Z',organization_id:'actual-a',rent_price:100},customers:[],services:[]};
+ await expect(runContractEdit({contractId:'edit-c1',expectedUpdatedAt:'2026-12-02T00:00:00Z',expectedCustomers:[],updates:{rent_price:200},fieldsFingerprint:'intent',customers:[{customer_id:'customer1',is_representative:true}],services:[]},{read:async()=>saved,update:async()=>null,customers:vi.fn(),services:vi.fn()})).rejects.toThrow();
  localStorage.setItem('ihomecrm.selectedOrganizationId','selected-b');
  const contract={id:'edit-c1',room_id:room,room:{building_id:building},signed_date:'2026-09-01',start_date:'2026-09-01',end_date:'2027-09-01',rent_price:100,total_deposit:0,contract_customers:[],contract_services:[]} as never;
  const first=renderHook(()=>useContractFormState({open:true,contract}));await waitFor(()=>expect(first.result.current.partialSyncIssue).toContain('edit-c1'));expect(first.result.current.partialSyncRef.current).toMatchObject({corePhase:'sending',organizationId:'actual-a'});first.unmount();
@@ -187,14 +187,16 @@ it('B15 tải lại form khôi phục issue/contract ID từ storage, đổi sel
 });
 it('keeps the opening membership baseline through background refresh and refreshes it only after reopening',async()=>{
  localStorage.clear();
- const original={id:'baseline-contract',room_id:room,room:{building_id:building},signed_date:'2026-09-01',start_date:'2026-09-01',end_date:'2027-09-01',rent_price:100,total_deposit:0,contract_customers:[{customer_id:'member-a',is_representative:true,notes:null}],contract_services:[]} as unknown as ContractWithRelations;
- const refreshed={...original,contract_customers:[{customer_id:'member-a',is_representative:true,notes:null},{customer_id:'member-b',is_representative:false,notes:null}]} as never;
+ const original={id:'baseline-contract',updated_at:'2026-12-02T00:00:00Z',room_id:room,room:{building_id:building},signed_date:'2026-09-01',start_date:'2026-09-01',end_date:'2027-09-01',rent_price:100,total_deposit:0,contract_customers:[{customer_id:'member-a',is_representative:true,notes:null}],contract_services:[]} as unknown as ContractWithRelations;
+ const refreshed={...original,updated_at:'2026-12-02T01:00:00Z',contract_customers:[{customer_id:'member-a',is_representative:true,notes:null},{customer_id:'member-b',is_representative:false,notes:null}]} as never;
  const {result,rerender}=renderHook(({open,contract})=>useContractFormState({open,contract}),{initialProps:{open:true,contract:original}});
  await waitFor(()=>expect(result.current.editCustomerBaselineRef.current).toEqual([{customer_id:'member-a',is_representative:true,notes:null}]));
  rerender({open:true,contract:refreshed});
+ expect(result.current.editUpdatedAtRef.current).toBe(original.updated_at);
  expect(result.current.selectedCustomers.map(c=>c.id)).toEqual(['member-a']);
  expect(result.current.editCustomerBaselineRef.current).toHaveLength(1);
  rerender({open:false,contract:refreshed});rerender({open:true,contract:refreshed});
+ expect(result.current.editUpdatedAtRef.current).toBe('2026-12-02T01:00:00Z');
  await waitFor(()=>expect(result.current.editCustomerBaselineRef.current).toHaveLength(2));
 });
 
@@ -212,4 +214,26 @@ it('waits for full edit detail before freezing notes, services and membership', 
   rerender({ contract: { ...full, notes: 'Background note', contract_services: [] } });
   expect(result.current.form.getValues('notes')).toBe('My edit');
   expect(result.current.selectedServices).toHaveLength(1);
+});
+
+it('keeps the confirmed donor identity when a refresh changes the case or revision', async () => {
+  const donor = { exit_case_id: room, version: 1, pending_link: true, early_reason: 'SELF_FOUND',
+    building_id: building, actual_move_out_on: '2026-09-01', created_at: '2026-09-01', old_contract_deposit_paid: 2_000_000 };
+  defaults.exitRows = [donor];
+  try {
+    const { result, rerender } = renderHook(() => useContractFormState({ open: true, draft: makeDraft('Hỗ trợ') }));
+    await waitFor(() => expect(result.current.selectedRoomId).toBe(room));
+    act(() => result.current.exitSupport.setAmount(100_000));
+    const expected = { exit_case_id: room, version: 1 };
+    expect(result.current.exitSupport.source).toEqual(expected);
+    for (const change of [[{ ...donor, version: 2 }], [{ ...donor, exit_case_id: building }], []]) {
+      defaults.exitRows = change;
+      rerender();
+      expect(result.current.exitSupport.source).toEqual(expected);
+      expect(result.current.exitSupport.sourceChanged).toBe(true);
+      expect(result.current.exitSupport.issue).toContain('nhập lại');
+    }
+    act(() => result.current.exitSupport.setAmount(0));
+    expect(result.current.exitSupport.issue).toBeNull();
+  } finally { defaults.exitRows = []; }
 });

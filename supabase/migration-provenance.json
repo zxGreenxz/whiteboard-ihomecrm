@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-11-29T11:02:18.271Z",
+  "generatedAt": "2026-12-01T23:42:20.312Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1011,
-    "unknown": 80,
+    "unknown": 86,
     "catalog-proven": 208,
     "superseded": 15
   },
@@ -15022,6 +15022,80 @@
       "state": "catalog-proven",
       "evidence": [
         "catalog:function:public.zalo_broadcast"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261201225829_khoa_ho_so_chuyen_coc_khi_ky.sql",
+      "version": "20261201225829",
+      "name": "khoa_ho_so_chuyen_coc_khi_ky",
+      "scheme": "timestamp14",
+      "sha256": "010b137cce39ec916f5cf30575ca6eb0fcaabfd325a24445d33f7cab15832da3",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261201225831_gop_phi_moi_gioi_ho_so_nhuong.sql",
+      "version": "20261201225831",
+      "name": "gop_phi_moi_gioi_ho_so_nhuong",
+      "scheme": "timestamp14",
+      "sha256": "dffec5a0ae316f4a048cf00c5fb00e00b0b2fad5e1c964c9bd9a1f7431dfcc80",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.assert_exit_transfer_fees_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261201225839_ly_do_con_giu_phong_sau_bo_coc.sql",
+      "version": "20261201225839",
+      "name": "ly_do_con_giu_phong_sau_bo_coc",
+      "scheme": "timestamp14",
+      "sha256": "bf7806a9ce141755e70cd7f0c3085620a9ecbe16bc086c899c10d53838aa4fad",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.reservation_room_availability_blockers_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261201225843_doi_chieu_cong_no_khi_quyet_toan.sql",
+      "version": "20261201225843",
+      "name": "doi_chieu_cong_no_khi_quyet_toan",
+      "scheme": "timestamp14",
+      "sha256": "38c1a8897888dd2ffe3c7d0d2c33df3fcc81e77c642ef86b47e018f6bf50620b",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261201230332_doi_soat_coc_hoa_don_dau_khi_dao_ho_tro.sql",
+      "version": "20261201230332",
+      "name": "doi_soat_coc_hoa_don_dau_khi_dao_ho_tro",
+      "scheme": "timestamp14",
+      "sha256": "f7d47dd317fedcb5e20649446c812e6ad5ef994b4026bc3becf892d75a2762f3",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.reconcile_first_invoice_after_exit_support_v1",
+        "function:app_private.read_reversed_deposit_coverage_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261201230528_chan_xoa_hop_dong_dang_hieu_luc_va_chung_tu.sql",
+      "version": "20261201230528",
+      "name": "chan_xoa_hop_dong_dang_hieu_luc_va_chung_tu",
+      "scheme": "timestamp14",
+      "sha256": "b75d873fff89251fed182ff6c11c0f5fdcfb9571e158e38c7c6925bb09926f6d",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.guard_contract_soft_delete_v1",
+        "trigger:public.contracts.guard_contract_soft_delete"
       ]
     },
     {
