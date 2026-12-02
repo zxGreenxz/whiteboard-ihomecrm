@@ -103,9 +103,11 @@ test.describe('Network Center deterministic frontend', () => {
     await expect(page.locator('.nc-maintenance-banner').getByText('Kiểm tra kết nối định kỳ', { exact: true })).toBeVisible();
 
     await tabList.getByRole('tab', { name: 'Sao lưu & so sánh', exact: true }).click();
-    const revisionRowsBefore = await page.locator('tbody tr').count();
+    const revisions = page.getByRole('table', { name: 'Các bản cấu hình đã làm sạch' }).locator('tbody tr');
+    await expect(revisions).toHaveCount(2);
     await page.getByRole('button', { name: 'Chụp cấu hình' }).click();
-    await expect.poll(() => page.locator('tbody tr').count()).toBe(revisionRowsBefore + 1);
+    await expect(revisions).toHaveCount(3);
+    await expect(revisions.getByRole('rowheader', { name: 'Ảnh chụp thủ công' })).toHaveCount(1);
     await page.getByRole('button', { name: 'So sánh hai bản' }).click();
     const diffDialog = page.getByRole('dialog', { name: 'So sánh cấu hình đã làm sạch' });
     await expect(diffDialog).toBeVisible();
@@ -204,7 +206,9 @@ test.describe('Network Center deterministic frontend', () => {
     await page.locator('.nc-card-link').first().click();
     const tabList = page.getByRole('tablist', { name: 'Khu chức năng toà nhà' });
     await tabList.getByRole('tab', { name: 'Cài đặt', exact: true }).click();
-    const switchMetrics = await page.getByRole('switch').evaluateAll((switches) => switches.map((element) => {
+    const settingSwitches = page.getByRole('tabpanel', { name: 'Cài đặt' }).getByRole('switch');
+    await expect(settingSwitches).toHaveCount(2);
+    const switchMetrics = await settingSwitches.evaluateAll((switches) => switches.map((element) => {
       const box = element.getBoundingClientRect();
       const thumb = element.querySelector(':scope > span');
       const thumbStyle = thumb ? getComputedStyle(thumb) : null;
@@ -215,7 +219,7 @@ test.describe('Network Center deterministic frontend', () => {
         thumbBoxShadow: thumbStyle?.boxShadow ?? null,
       };
     }));
-    expect(switchMetrics.length).toBeGreaterThan(0);
+    expect(switchMetrics).toHaveLength(2);
     for (const metric of switchMetrics) {
       expect(metric.width).toBeGreaterThanOrEqual(44);
       expect(metric.height).toBeGreaterThanOrEqual(44);
