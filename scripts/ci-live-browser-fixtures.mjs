@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
+import { readdirSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
 import { withDeferredReturnFixture } from './test-env/deferred-return-fixture.mjs';
 import { withPersonalFinanceBrowserFixtures } from './test-personal-finance-browser.mjs';
 import { METER_DEMO_ORG } from './test-env/meter-capture-fixture.mjs';
@@ -7,9 +9,11 @@ import { withMeterCaptureBrowserFixture } from './test-env/meter-capture-live.mj
 import { withContractDraftSigningFixture, withDraftDeleteFixture } from './test-env/contract-draft-sign-fixture.mjs';
 import { withProfitLedgerBrowserFixture } from './test-env/profit-ledger-browser-fixture.mjs';
 import { withRentSupportBrowserFixture } from './test-env/rent-support-browser-fixture.mjs';
-import { assertTestLease } from './test-env/lock.mjs';
+import { assertTestLease, markTestCleanupRequired, withTestCleanup } from './test-env/lock.mjs';
 
 const meterSpec = '.e2e-fleet/specs/meter-capture-live.spec.ts';
+const reservationSpecs = new Set(['contract-settlement-supplements.spec.ts','income-expense-supplements.spec.ts',
+  'reservation-deposit-settlement.spec.ts','reservation-contract-recovery.spec.ts','reservation-settlement-evidence.spec.ts']);
 
 export async function runFleetBrowserGroups(files, runGroup, prepareMeter) {
   const independentFiles = files.filter(file => file !== meterSpec);
@@ -54,5 +58,28 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
       ordinary.push(file);
     }
   }
-  if(ordinary.length)await run(ordinary,{FLEET_RESERVATION_LIVE:'1'});
+  if (!ordinary.length) return;
+  if (!ordinary.some(file=>reservationSpecs.has(basename(file)))) {
+    await run(ordinary,{FLEET_RESERVATION_LIVE:'1'});
+    return;
+  }
+  const journal = await mkdtemp(join(directory,'reservation-journal-'));
+  const owner = Symbol('reservation settlement');
+  const pending = () => readdirSync(journal).map(entry => {
+    const parts = entry.split('.');
+    assert.equal(parts.length,2,'Unexpected reservation journal entry');
+    return {roomId:parts[0],markerId:parts[1]};
+  });
+  markTestCleanupRequired(lease,context.test,owner,()=>({
+    kind:'reservation-settlement',project:context.cred.testRef,organizationId:METER_DEMO_ORG,
+    ownerId:env.FLEET_USER_ID_CHUNHA,rooms:pending(),
+  }));
+  try {
+    await run(ordinary,{FLEET_RESERVATION_LIVE:'1',FLEET_RESERVATION_JOURNAL:journal});
+  } finally {
+    await withTestCleanup(lease,context.test,async cleanupLease=>{
+      await assertTestLease(cleanupLease,context.test);
+      assert.equal(pending().length,0,'Unverified reservation fixture cleanup; retain TEST lease and recovery IDs');
+    },owner);
+  }
 }

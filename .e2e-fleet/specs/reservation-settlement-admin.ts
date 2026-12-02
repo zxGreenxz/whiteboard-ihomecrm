@@ -1,15 +1,20 @@
 import type { APIRequestContext, Request } from '@playwright/test';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { queryTestFixture, testPublicApi } from '../support/test-project-sql';
 import { USERS } from './auth';
 
 export const RESERVATION_DEMO_ORG = 'dddd0000-0000-4000-8000-000000000001';
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 function checked(marker: string, roomId: string) {
-  if (!/^\[E2E-RESERVATION:[0-9a-f-]{36}\]$/.test(marker) ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(roomId)) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const markerId = /^\[E2E-RESERVATION:([^\]]+)\]$/.exec(marker)?.[1];
+  if (!markerId || !uuid.test(markerId) || !uuid.test(roomId)) {
     throw new Error('Invalid reservation DEMO fixture identity');
   }
-  return { marker: literal(marker), room: `${literal(roomId)}::uuid` };
+  const directory = process.env.FLEET_RESERVATION_JOURNAL;
+  return { marker: literal(marker), room: `${literal(roomId)}::uuid`,
+    journal: directory ? join(directory,roomId+'.'+markerId) : null };
 }
 async function sql<T>(query: string, readOnly = false): Promise<T[]> {
   if (process.env.FLEET_RESERVATION_LIVE !== '1') throw new Error('FLEET_RESERVATION_LIVE=1 is required');
@@ -37,7 +42,7 @@ async function reservationFixtureOwner() {
   return owner;
 }
 
-const proofPattern = (owner: string, roomId: string) => `^${owner}/[0-9]+-e2e-reservation-proof-${roomId}(-supp)?[.]png$`;
+const proofPattern = (owner: string, roomId: string) => `^${owner}/[0-9]+-[a-z0-9]{6}-e2e-reservation-proof-${roomId}(-supp)?[.]png$`;
 
 export function reservationProofLocation(upload: Pick<Request,'method'|'url'>, owner: string, roomId: string) {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -154,6 +159,8 @@ export async function createReservationLiveFixture(marker: string, roomId: strin
   const q = checked(marker, roomId);
   if (![0, 2, 'PREVIOUS_MONTH'].includes(receiptDaysAgo)) throw new Error('Invalid fixture receipt day');
   const owner = await reservationFixtureOwner();
+  if (process.env.FLEET_ATTESTED_TEST_SHA && !q.journal) throw new Error('Attested reservation fixture lacks its recovery journal');
+  if (q.journal) await writeFile(q.journal,'',{flag:'wx',mode:0o600});
   const receiptDate = receiptDaysAgo === 'PREVIOUS_MONTH'
     ? `(date_trunc('month',public.org_today_v1('${RESERVATION_DEMO_ORG}'))::date-1)`
     : `public.org_today_v1('${RESERVATION_DEMO_ORG}')-${receiptDaysAgo}`;
@@ -260,12 +267,22 @@ IF EXISTS(SELECT 1 FROM public.income_expenses WHERE id IN(SELECT id FROM _reser
    AND (organization_id IS DISTINCT FROM '${RESERVATION_DEMO_ORG}'::uuid OR created_by IS DISTINCT FROM ${literal(owner)}::uuid))
  OR EXISTS(SELECT 1 FROM public.income_expenses WHERE room_id IN(SELECT id FROM _reservation_fixture_rooms) AND id NOT IN(SELECT id FROM _reservation_fixture_vouchers))
  OR EXISTS(SELECT 1 FROM public.contracts WHERE room_id IN(SELECT id FROM _reservation_fixture_rooms)) THEN RAISE EXCEPTION 'Fixture acquired unrelated data; refuse cleanup'; END IF;
-IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app_private.income_expense_flow_ownership'::regclass AND tgname='a00_flow_ownership_immutable' AND tgenabled='O') THEN RAISE EXCEPTION 'Ownership trigger mode changed'; END IF;
 END $guard$;
 SET LOCAL session_replication_role=replica;
-ALTER TABLE app_private.income_expense_flow_ownership DISABLE TRIGGER a00_flow_ownership_immutable;
-DELETE FROM app_private.income_expense_flow_ownership WHERE income_expense_id IN(SELECT id FROM _reservation_fixture_vouchers) AND organization_id='${RESERVATION_DEMO_ORG}';
-ALTER TABLE app_private.income_expense_flow_ownership ENABLE TRIGGER a00_flow_ownership_immutable;
+DO $ownership$ DECLARE original_mode "char"; BEGIN
+  SELECT tgenabled INTO STRICT original_mode FROM pg_catalog.pg_trigger
+    WHERE tgrelid='app_private.income_expense_flow_ownership'::regclass AND tgname='a00_flow_ownership_immutable' AND NOT tgisinternal;
+  IF original_mode NOT IN ('O','A') THEN RAISE EXCEPTION 'Unexpected ownership trigger mode'; END IF;
+  IF EXISTS(SELECT 1 FROM app_private.income_expense_flow_ownership
+    WHERE income_expense_id IN(SELECT id FROM _reservation_fixture_vouchers) AND organization_id='${RESERVATION_DEMO_ORG}') THEN
+    IF original_mode='A' THEN ALTER TABLE app_private.income_expense_flow_ownership DISABLE TRIGGER a00_flow_ownership_immutable; END IF;
+    DELETE FROM app_private.income_expense_flow_ownership WHERE income_expense_id IN(SELECT id FROM _reservation_fixture_vouchers)
+      AND organization_id='${RESERVATION_DEMO_ORG}';
+    IF original_mode='A' THEN ALTER TABLE app_private.income_expense_flow_ownership ENABLE ALWAYS TRIGGER a00_flow_ownership_immutable; END IF;
+  END IF;
+  IF (SELECT tgenabled FROM pg_catalog.pg_trigger WHERE tgrelid='app_private.income_expense_flow_ownership'::regclass
+      AND tgname='a00_flow_ownership_immutable') IS DISTINCT FROM original_mode THEN RAISE EXCEPTION 'Ownership trigger was not restored'; END IF;
+END $ownership$;
 DELETE FROM app_private.reservation_refund_operations WHERE settlement_id IN(SELECT id FROM _reservation_fixture_settlements);
 DELETE FROM app_private.reservation_settlement_write_tokens WHERE settlement_id IN(SELECT id FROM _reservation_fixture_settlements);
 DELETE FROM public.reservation_settlement_vouchers WHERE settlement_id IN(SELECT id FROM _reservation_fixture_settlements);
@@ -308,4 +325,5 @@ DO $verify$ DECLARE k record; leftover boolean; BEGIN
   IF EXISTS(SELECT 1 FROM public.rooms WHERE id=${q.room}) OR EXISTS(SELECT 1 FROM public.income_expenses WHERE notes=${q.marker}) THEN RAISE EXCEPTION 'Fixture remains'; END IF;
 END $verify$;
 ${dryRun ? 'ROLLBACK' : 'COMMIT'};`);
+  if (!dryRun && q.journal) await rm(q.journal,{force:true});
 }
