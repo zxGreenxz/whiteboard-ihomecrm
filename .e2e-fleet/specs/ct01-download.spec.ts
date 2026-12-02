@@ -68,12 +68,29 @@ test.afterAll(async () => { await server?.close(); });
 const building = { id: 'ct01-demo-building', name: 'Tòa kiểm thử', street_address: '123 Đường Kiểm Thử', ward: 'Phường Bình Thạnh', district: '', province: 'Thành phố Hồ Chí Minh', deleted_at: null };
 const owner = { full_name: 'Trần Thị Chủ Quyền', birth_year: 1970, id_number: '001234567890', id_issue_date: '2020-02-03', id_issue_place: 'Cục Cảnh Sát', permanent_address: '45 Đường Chủ Quyền' };
 const link = (value: Omit<typeof building, 'deleted_at'> & { deleted_at: string | null } = building, roomName = 'A101') => ({ contract: { id: `contract-${value.id}-${roomName}`, status: 'ACTIVE', deleted_at: null, room: { id: `room-${value.id}-${roomName}`, name: roomName, deleted_at: null, building: value } } });
+function downloadButton(page: Page) {
+  return page.getByRole('button', { name: 'Tải CT01+HĐT', exact: true });
+}
+
 const consoleErrors = new Map<Page, string[]>();
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   consoleErrors.set(page, errors);
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== base || url.pathname.startsWith('/rest/v1/')) {
+      errors.push(`Unexpected fixture request: ${route.request().method()} ${url.pathname}`);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  await page.route('**/rest/v1/residence_registrations?*', route => {
+    expect(route.request().method()).toBe('GET');
+    expect(new URL(route.request().url()).searchParams.get('customer_id')).toBe('eq.ct01-demo-customer');
+    return route.fulfill({ json: [] });
+  });
   await page.route('**/rest/v1/building_legal_owners?*', route => {
     expect(route.request().method()).toBe('GET');
     return route.fulfill({ json: owner });
@@ -94,6 +111,7 @@ test('bấm trong modal tải Word đúng dữ liệu, khóa bấm lặp, không
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
   page.on('console', message => { if (message.type() === 'error') { errors.push(message.text()); console.error(message.text()); } });
   let requests = 0;
+  let printing = false;
   let releaseRequest: () => void = () => {};
   const pendingRequest = new Promise<void>(resolve => { releaseRequest = resolve; });
   await page.route('**/rest/v1/contract_customers?*', async route => {
@@ -103,20 +121,28 @@ test('bấm trong modal tải Word đúng dữ liệu, khóa bấm lặp, không
     expect(url.searchParams.get('contract.status')).toBe('in.(ACTIVE)');
     expect(url.searchParams.get('contract.deleted_at')).toBe('is.null');
     expect(route.request().method()).toBe('GET');
-    await pendingRequest;
+    expect(url.searchParams.get('contract.room.deleted_at')).toBe('is.null');
+    expect(url.searchParams.get('contract.room.building.deleted_at')).toBe('is.null');
+    // The dossier loads its active room before the download action becomes available.
+    if (printing) await pendingRequest;
     await route.fulfill({ json: [link(), link()] });
   });
   await page.clock.setFixedTime(new Date('2026-09-14T16:59:59Z'));
   await page.goto(`${base}/__ct01.html`);
-  const button = page.getByRole('button', { name: /Bản khai nhân khẩu/ });
+  const button = downloadButton(page);
   await expect(button).toBeVisible();
   await expect(page.getByLabel('Thời hạn tạm trú')).toHaveValue('24');
   const event = page.waitForEvent('download');
   // Khối "Hồ sơ tạm trú" đã tải hợp đồng đang ở lúc mở modal; chỉ đếm request do nút CT01 tạo ra.
   const requestsBeforeClick = requests;
+  expect(requestsBeforeClick).toBeGreaterThan(0);
+  printing = true;
   await button.evaluate(element => { (element as HTMLButtonElement).click(); (element as HTMLButtonElement).click(); });
-  await expect(page.getByRole('button', { name: 'Đang tạo tờ khai CT01…' })).toBeDisabled();
-  await expect(page.getByLabel('Thời hạn tạm trú')).toBeDisabled();
+  const busyButton = page.getByRole('button', { name: 'Đang tạo…', exact: true });
+  await expect(busyButton).toBeDisabled();
+  await expect(busyButton).toHaveAttribute('aria-busy', 'true');
+  // The shared term selector stays editable; this export must keep its original 24 months.
+  await page.getByLabel('Thời hạn tạm trú').selectOption('12');
   // A slow request crossing midnight keeps the day the user requested the file.
   await page.clock.setFixedTime(new Date('2026-09-14T17:01:00Z'));
   releaseRequest();
@@ -149,7 +175,7 @@ test('Word dùng detailed_address của bên B khi permanent_address khác nhau'
   await page.route('**/rest/v1/contract_customers?*', route => route.fulfill({ json: [link()] }));
   await page.goto(`${base}/__ct01.html#conflicting-address`);
   const event = page.waitForEvent('download');
-  await page.getByRole('button', { name: /Bản khai nhân khẩu/ }).click();
+  await downloadButton(page).click();
   const download = await event;
   const xml = new PizZip(await readFile((await download.path())!)).file('word/document.xml')!.asText();
   const leaseText = xml.replace(/<[^>]+>/g, '').split('BÊN THUÊ, MƯỢN, Ở NHỜ')[1];
@@ -166,7 +192,7 @@ test('Word chỉ lấy địa chỉ chi tiết tòa, không nối các ô phư�
   await page.route('**/rest/v1/contract_customers?*', route => route.fulfill({ json: [link(fullAddressBuilding)] }));
   await page.goto(`${base}/__ct01.html`);
   const event = page.waitForEvent('download');
-  await page.getByRole('button', { name: /Bản khai nhân khẩu/ }).click();
+  await downloadButton(page).click();
   const download = await event;
   const xml = new PizZip(await readFile((await download.path())!)).file('word/document.xml')!.asText();
   const paragraphs = xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g)!.map(paragraph => paragraph.replace(/<[^>]+>/g, '').trim());
@@ -190,7 +216,7 @@ test('nhiều tòa cho chọn, loại hợp đồng cũ và tòa đã xóa', asy
   await page.route('**/rest/v1/contract_customers?*', route => route.fulfill({ json: [link(), link(second), { contract: { ...link().contract, status: 'TERMINATED' } }, link({ ...building, id: 'deleted', name: 'Đã xóa', deleted_at: '2026-01-01' })] }));
   await page.goto(`${base}/__ct01.html`);
   await page.getByLabel('Thời hạn tạm trú').selectOption('12');
-  await page.getByRole('button', { name: /Bản khai nhân khẩu/ }).click();
+  await downloadButton(page).click();
   await expect(page.getByRole('dialog', { name: 'Chọn phòng kê khai' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Đã xóa/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Tòa thứ hai/ }).getByText(second.street_address, { exact: true })).toBeVisible();
@@ -207,7 +233,7 @@ test('nhiều tòa cho chọn, loại hợp đồng cũ và tòa đã xóa', asy
 test('nhiều phòng cùng tòa vẫn cho chọn phòng tải nhưng hợp đồng không in số phòng', async ({ page }) => {
   await page.route('**/rest/v1/contract_customers?*', route => route.fulfill({ json: [link(), link(building, 'B202')] }));
   await page.goto(`${base}/__ct01.html`);
-  await page.getByRole('button', { name: /Bản khai nhân khẩu/ }).click();
+  await downloadButton(page).click();
   await expect(page.getByRole('dialog', { name: 'Chọn phòng kê khai' })).toBeVisible();
   const event = page.waitForEvent('download');
   await page.getByRole('button', { name: /B202/ }).click();
@@ -221,7 +247,7 @@ test('chưa nhập chủ quyền thì báo cần bổ sung và cho thử lại',
   await page.route('**/rest/v1/contract_customers?*', route => route.fulfill({ json: [link()] }));
   await page.route('**/rest/v1/building_legal_owners?*', route => route.fulfill({ json: null }));
   await page.goto(`${base}/__ct01.html`);
-  const button = page.getByRole('button', { name: /Bản khai nhân khẩu/ });
+  const button = downloadButton(page);
   await button.click();
   await expect(page.getByText(/Tòa nhà chưa.*chủ quyền/)).toBeVisible();
   await expect(button).toBeEnabled();
@@ -231,7 +257,14 @@ test('không có tòa hoặc thiếu phường báo rõ và thử lại được
   let rows: unknown[] = [];
   await page.route('**/rest/v1/contract_customers?*', route => route.fulfill({ json: rows }));
   await page.goto(`${base}/__ct01.html`);
-  const button = page.getByRole('button', { name: /Bản khai nhân khẩu/ });
+  const button = downloadButton(page);
+  await expect(page.getByText('Khách chưa có hợp đồng đang ở, chưa thể lập hồ sơ tạm trú.')).toBeVisible();
+  await expect(button).toHaveCount(0);
+  rows = [link()];
+  await page.reload();
+  await expect(button).toBeVisible();
+  // A tenancy can end while the modal is open. The export rechecks at click time.
+  rows = [];
   await button.click();
   await expect(page.getByText(/Khách chưa có tòa nhà từ hợp đồng/)).toBeVisible();
   rows = [link({ ...building, ward: '' })];
@@ -243,7 +276,7 @@ test('không có tòa hoặc thiếu phường báo rõ và thử lại được
 test('quyền không cho in thì không có nút tải', async ({ page }) => {
   await page.goto(`${base}/__ct01.html#denied`);
   await expect(page.getByRole('dialog', { name: 'Chi tiết khách hàng' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Bản khai nhân khẩu/ })).toHaveCount(0);
+  await expect(downloadButton(page)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Hồ sơ tạm trú' })).toHaveCount(0);
 });
 
@@ -256,7 +289,7 @@ test('khối Hồ sơ tạm trú: hai hàng ảnh, cảnh báo thiếu chủ quy
   await expect(section.getByRole('button', { name: 'Chụp ảnh' })).toHaveCount(2);
   await expect(section.getByLabel('Chụp ảnh Tờ khai CT01 đã ký')).toHaveAttribute('capture', 'environment');
   await expect(section.getByText(/chưa có ảnh giấy tờ chỗ ở hợp pháp/)).toBeVisible();
-  await expect(section.getByLabel('Hạn tạm trú trên DVC')).toHaveValue('24');
+  await expect(section.getByLabel('Thời hạn tạm trú')).toHaveValue('24');
   await section.getByRole('button', { name: 'Đăng ký tạm trú trên DVC' }).click();
   await expect(page.getByRole('dialog', { name: 'Cài extension iHome Tạm trú' })).toBeVisible();
   await expect(page.getByText('extensions/tam-tru')).toBeVisible();

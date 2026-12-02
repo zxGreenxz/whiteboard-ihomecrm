@@ -115,6 +115,7 @@ export async function withContractDraftSigningFixture({context,lease,directory,e
     AND deleted_at IS NULL AND NOT coalesce(is_virtual,false) ${deleteBuilding ? 'AND id='+lit(deleteBuilding) : ''} ORDER BY id LIMIT 1`);
   assert(building,'TEST DEMO building missing');
   const draft=randomUUID(),room=randomUUID(),customer=randomUUID(),template=randomUUID();
+  const customerIdNumber=String(parseInt(customer.slice(0,8),16)).padStart(12,'0');
   const marker='E2E-sign-'+draft,customerName='Khách QA '+draft.slice(0,12),templateName='Owned signing DOCX '+draft.slice(0,12);
   const sourcePath=`${owner.id}/${marker}.docx`,bucket='document-templates';
   const origin=`https://${ref}.supabase.co`;
@@ -146,19 +147,22 @@ export async function withContractDraftSigningFixture({context,lease,directory,e
           ${lit(origin+'/storage/v1/object/public/'+bucket+'/'+sourcePath)},${docx.length},'docx',false,true,${lit(marker)});
       INSERT INTO public.rooms(id,organization_id,building_id,name,description,rent_price,deposit_amount,status)
         VALUES(${lit(room)},${lit(org)},${lit(building.id)},${lit(marker)},${lit(marker)},1000000,0,'AVAILABLE');
-      INSERT INTO public.customers(id,organization_id,user_id,full_name,phone,notes)
-        VALUES(${lit(customer)},${lit(org)},${lit(owner.id)},${lit(customerName)},'09'||lpad(floor(random()*100000000)::text,8,'0'),${lit(marker)});
+      INSERT INTO public.customers(id,organization_id,user_id,full_name,phone,id_number,notes)
+        VALUES(${lit(customer)},${lit(org)},${lit(owner.id)},${lit(customerName)},'09'||lpad(floor(random()*100000000)::text,8,'0'),${lit(customerIdNumber)},${lit(marker)});
       SELECT set_config('request.jwt.claim.sub',${lit(owner.id)},true);
       SET LOCAL ROLE authenticated;
       SELECT public.save_contract_draft(${lit(org)},${lit(building.id)},${lit(room)},jsonb_build_object(
         'form',jsonb_build_object('room_id',${lit(room)}::text,'signed_date',d.day,'start_date',d.day,'end_date',d.day+90,
-          'rent_price',1000000,'total_deposit',0,'payment_cycle','MONTHLY','start_billing_date',d.day,'end_billing_date',d.day+4,
+          'rent_price',1000000,'total_deposit',0,'payment_cycle','MONTHLY','start_billing_date',d.day,
+          'end_billing_date',(date_trunc('month',d.day::timestamp)+interval '1 month - 1 day')::date,
           'discount_months',0,'discount_amount_per_month',0,'notes',${lit(marker)}),
-        'customers',jsonb_build_array(jsonb_build_object('id',c.id,'full_name',c.full_name,'phone',c.phone,'is_representative',true,'notes',NULL,'id_number',NULL)),
+        'customers',jsonb_build_array(jsonb_build_object('id',c.id,'full_name',c.full_name,'phone',c.phone,'is_representative',true,'notes',NULL,'id_number',c.id_number)),
         'services','[]'::jsonb,'use_custom_services',false),NULL,${lit(draft)},NULL,gen_random_uuid())
         FROM public.customers c CROSS JOIN (SELECT public.org_today_v1(${lit(org)}) AS day) d WHERE c.id=${lit(customer)};
       COMMIT;`);
-    assert.equal(psqlJson(test,`SELECT id FROM public.contract_drafts WHERE id=${lit(draft)} AND room_id=${lit(room)} AND created_by=${lit(owner.id)}`).length,1);
+    assert.equal(psqlJson(test,`SELECT id FROM public.contract_drafts WHERE id=${lit(draft)} AND room_id=${lit(room)}
+      AND created_by=${lit(owner.id)} AND payload#>>'{customers,0,id_number}'=${lit(customerIdNumber)}`).length,1,
+      'DEMO signing draft must include the synthetic representative identity used to export the document');
     await run({LIFECYCLE_FIXTURE_FILE:fixtureFile});
   }finally{
     await withTestCleanup(lease,test,async cleanupLease=>{
