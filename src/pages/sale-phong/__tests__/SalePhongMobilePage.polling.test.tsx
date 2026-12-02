@@ -22,7 +22,7 @@ vi.mock('@/pages/phong-trong/PhongTrongPage', () => ({ default: () => <div>Danh 
 vi.mock('@/components/sale-phong/SaleRoomWorkspace', () => ({ default: () => <div>Bảng cập nhật phòng</div> }));
 
 let client: QueryClient;
-const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}><MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>{children}</MemoryRouter></QueryClientProvider>;
+const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}><MemoryRouter>{children}</MemoryRouter></QueryClientProvider>;
 const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 const myReads = () => rpc.mock.calls.filter(([name]) => name === 'get_my_available_rooms').length;
 const pick = (name: string) => fireEvent.click(screen.getByRole('button', { name }));

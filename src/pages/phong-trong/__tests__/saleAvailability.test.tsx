@@ -53,16 +53,16 @@ describe('actual sale room presentation', () => {
   it('updates an already open detail after notice changes and removes it when a hold blocks the room', async () => {
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 0; });
     const initial = mapPayloadToBuildings({ ...payload, rooms: [{ ...payload.rooms[0], status_public: 'soon', sale_state: 'NOTICE', avail_date: '2026-10-01' }] });
-    const view = render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><PhongTrongPage embedded buildings={initial} /></MemoryRouter>);
+    const view = render(<MemoryRouter><PhongTrongPage embedded buildings={initial} /></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: /Toà thật/ }));
     fireEvent.click(screen.getByText('101'));
     expect(screen.getAllByText('Sắp trống · 01/10/2026').length).toBeGreaterThan(2);
     const updated = mapPayloadToBuildings({ ...payload, rooms: [{ ...payload.rooms[0], status_public: 'soon', sale_state: 'NOTICE', avail_date: '2026-10-03' }] });
-    view.rerender(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><PhongTrongPage embedded buildings={updated} /></MemoryRouter>);
+    view.rerender(<MemoryRouter><PhongTrongPage embedded buildings={updated} /></MemoryRouter>);
     expect(screen.queryByText('Sắp trống · 01/10/2026')).toBeNull();
     expect(screen.getAllByText('Sắp trống · 03/10/2026').length).toBeGreaterThan(2);
     const blocked = mapPayloadToBuildings({ ...payload, rooms: [{ ...payload.rooms[0], status_public: 'rented', sale_state: 'RENTED' }] });
-    view.rerender(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><PhongTrongPage embedded buildings={blocked} /></MemoryRouter>);
+    view.rerender(<MemoryRouter><PhongTrongPage embedded buildings={blocked} /></MemoryRouter>);
     expect(screen.queryByText('Sắp trống · 03/10/2026')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Chia sẻ' })).toBeNull();
   });

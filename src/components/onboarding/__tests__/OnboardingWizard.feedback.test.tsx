@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 async function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  render(<QueryClientProvider client={client}><MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><OnboardingWizard /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><MemoryRouter><OnboardingWizard /></MemoryRouter></QueryClientProvider>);
   await waitFor(() => expect(client.getQueryData(['onboarding-completed-flag', 'actor-a'])).toBe(false));
   return client;
 }

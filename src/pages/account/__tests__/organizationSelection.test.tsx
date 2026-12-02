@@ -35,7 +35,7 @@ function mountAccount() {
   clients.push(client);
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <OrganizationProvider><AccountOrganizationCard variant={fixture.phone ? 'mobile' : 'desktop'} /><ScopeConsumer /></OrganizationProvider>
       </MemoryRouter>
     </QueryClientProvider>,

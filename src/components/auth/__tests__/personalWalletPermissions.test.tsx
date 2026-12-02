@@ -23,7 +23,7 @@ function OrganizationStatus() {
 function mount(props?: { action: ActionKey; fallbackPath?: string; buildingId?: string }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(['auth', 'user'], { id: 'actor-a' });
-  render(<QueryClientProvider client={client}><OrganizationProvider><MemoryRouter initialEntries={[props ? '/permission-test' : '/finance/personal-wallet']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><OrganizationStatus /><Routes>{salaryProfitRoutes}<Route path="/permission-test" element={<RequirePermission module="personal_finance" {...props}><h1>Personal action</h1></RequirePermission>} /><Route path="/denied" element={<h1>Custom denial</h1>} /><Route path="/" element={<h1>Trang chủ</h1>} /></Routes></MemoryRouter></OrganizationProvider></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><OrganizationProvider><MemoryRouter initialEntries={[props ? '/permission-test' : '/finance/personal-wallet']}><OrganizationStatus /><Routes>{salaryProfitRoutes}<Route path="/permission-test" element={<RequirePermission module="personal_finance" {...props}><h1>Personal action</h1></RequirePermission>} /><Route path="/denied" element={<h1>Custom denial</h1>} /><Route path="/" element={<h1>Trang chủ</h1>} /></Routes></MemoryRouter></OrganizationProvider></QueryClientProvider>);
   return client;
 }
 

@@ -2354,7 +2354,7 @@
       "ciExecutor": "gate-registry",
       "runner": "playwright",
       "ciJob": "quality-gates",
-      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/personal-finance-demo.spec.ts --workers=1 --reporter=list",
+      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/personal-finance-demo.spec.ts --workers=1 --reporter=list --output .e2e-fleet/test-results/e2e-personal-finance-demo",
       "includes": [
         ".e2e-fleet/specs/personal-finance-demo.spec.ts"
       ],
@@ -2375,7 +2375,7 @@
       "ciExecutor": "gate-registry",
       "runner": "playwright",
       "ciJob": "quality-gates",
-      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/personal-finance-product.spec.ts --workers=1 --reporter=list",
+      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/personal-finance-product.spec.ts --workers=1 --reporter=list --output .e2e-fleet/test-results/e2e-personal-finance-product",
       "includes": [
         ".e2e-fleet/specs/personal-finance-product.spec.ts"
       ],
@@ -2653,7 +2653,7 @@
       "ciExecutor": "gate-registry",
       "runner": "playwright",
       "ciJob": "quality-gates",
-      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/bank-events.spec.ts --workers=1 --reporter=list",
+      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/bank-events.spec.ts --workers=1 --reporter=list --output .e2e-fleet/test-results/e2e-bank-events",
       "includes": [
         ".e2e-fleet/specs/bank-events.spec.ts"
       ],

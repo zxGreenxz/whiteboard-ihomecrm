@@ -17,7 +17,7 @@ vi.mock('@/components/notifications/NotificationDeliveryHealthCard',()=>stub('S�
 import NotificationSettingsPage from '../NotificationSettingsPage';
 beforeEach(()=>{m.cards=[];m.phone=false;m.perms={};m.org={selectedOrganizationId:'org-a',organization:{id:'org-a',name:'Công ty A'},isLoading:false,isError:false,isMultiOrg:false,refetchOrganizations:vi.fn()};});
 afterEach(cleanup);
-const renderPage=()=>render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><NotificationSettingsPage/></MemoryRouter>);
+const renderPage=()=>render(<MemoryRouter><NotificationSettingsPage/></MemoryRouter>);
 
 it('mọi thành viên thấy mục thiết bị, loại thông báo, giờ yên và nhắc cục bộ; không có settings.view thì không thấy mục công ty',()=>{
  renderPage();
@@ -42,7 +42,7 @@ it('điện thoại dùng vỏ app toàn màn hình, nội dung giữ nguyên',(
 });
 describe('nút quay lại trên điện thoại (SETTINGS-6)',()=>{
  function ViTri(){const l=useLocation();return <output data-testid="loc">{l.pathname}</output>;}
- const dungMobile=()=>render(<MemoryRouter initialEntries={['/notifications','/account/notifications']} initialIndex={1} future={{v7_startTransition:true,v7_relativeSplatPath:true}}>
+ const dungMobile=()=>render(<MemoryRouter initialEntries={['/notifications','/account/notifications']} initialIndex={1}>
   <Routes><Route path="/account/notifications" element={<NotificationSettingsPage/>}/><Route path="*" element={<ViTri/>}/></Routes></MemoryRouter>);
  afterEach(()=>window.history.replaceState(null,''));
  it('có lịch sử trong app (history.state.idx > 0) ⇒ quay lại trang trước (vd /notifications)',()=>{

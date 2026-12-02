@@ -3,6 +3,7 @@
  * cd .e2e-fleet && npx playwright test specs/quick-entry-composer.spec.ts --workers=1
  */
 import { expect, test, type Page } from '@playwright/test';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer, transformWithEsbuild, type ViteDevServer } from 'vite';
@@ -11,18 +12,30 @@ import autoprefixer from 'autoprefixer';
 import loadTailwindConfig from 'tailwindcss/loadConfig.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
+const cacheDir = path.join(root, '.e2e-fleet/test-results', `quick-entry-vite-${process.pid}`);
+const organizationId = 'dddd0000-0000-4000-8000-000000000001';
 const fixture = `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {MemoryRouter} from 'react-router-dom';
+import {OrganizationContext} from '@/contexts/OrganizationContext';
 import QuickEntryPage from '@/pages/quick-entry/QuickEntryPage';
 import '@/index.css';
+const organization = { id: '${organizationId}', name: 'Công ty kiểm thử', slug: null, memberType: 'OWNER' };
+const orgState = {
+  organization, organizations: [organization], selectedOrganizationId: organization.id,
+  isMultiOrg: false, isLoading: false, isError: false, isOrphan: false, canChonToChuc: false,
+  selectOrganization: id => { if (id !== organization.id) throw Error('Unknown fixture organization'); },
+  refetchOrganizations: async () => {},
+};
 createRoot(document.getElementById('root')).render(
-  <MemoryRouter initialEntries={['/chi-tieu']} future={{v7_startTransition:true,v7_relativeSplatPath:true}}><QuickEntryPage/></MemoryRouter>
+  <OrganizationContext.Provider value={orgState}>
+    <MemoryRouter initialEntries={['/chi-tieu']}><QuickEntryPage/></MemoryRouter>
+  </OrganizationContext.Provider>
 );
 `;
 const refs = {
-  orgId: 'dddd0000-0000-4000-8000-000000000001', loading: false, canCompany: true, canPersonal: true,
+  orgId: organizationId, loading: false, canCompany: true, canPersonal: true,
   permissionsLoading:false,permissionsError:null,personalLoading:false,personalError:null,personalReady:true,
   companyLoading:false,companyError:null,companyReady:true,
   personalWallets:[{id:'11111111-1111-4111-8111-111111111111',user_id:'u1',name:'Tiền mặt',version:1,kind:'cash',icon:'wallet',is_default:true,hidden:false,opening_balance:0,balance:0}],
@@ -53,10 +66,10 @@ test.beforeAll(async () => {
     ['virtual:qe-transport', "export const QUICK_ENTRY_BASE='/__ai'; export const makeCopilotFetch=()=>fetch; export const newTaskId=()=> 'qe-browser';"],
   ]);
   server = await createServer({
-    configFile: false, root, cacheDir: path.join(root, '.e2e-fleet/test-results/quick-entry-vite'),
+    configFile: false, root, cacheDir,
     css: { postcss: { plugins: [tailwindcss({ ...loadTailwindConfig(path.join(root, 'tailwind.config.ts')), content: [path.join(root, 'src/**/*.{ts,tsx}').replaceAll('\\', '/')] }), autoprefixer()] } },
     esbuild: { jsx: 'automatic' },
-    optimizeDeps: { noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', 'react-router-dom', 'lucide-react', 'zod', '@radix-ui/react-slot'] },
+    optimizeDeps: { entries: [], holdUntilCrawlEnd: true, include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', 'react-router-dom', 'lucide-react', 'zod', '@radix-ui/react-slot'] },
     resolve: { alias: [
       { find: '@/hooks/useAuth', replacement: 'virtual:qe-auth' },
       { find: '@/hooks/use-mobile', replacement: 'virtual:qe-mobile' },
@@ -83,14 +96,19 @@ test.beforeAll(async () => {
         });
       },
     }],
-    server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false },
+    server: { host: '127.0.0.1', watch: null, hmr: false },
   });
   await server.listen();
+  await server.warmupRequest('/__quick_entry.tsx');
+  await server.waitForRequestsIdle();
   const address = server.httpServer?.address();
   if (!address || typeof address === 'string') throw new Error('Missing fixture address');
   base = `http://127.0.0.1:${address.port}`;
 });
-test.afterAll(async () => { await server?.close(); });
+test.afterAll(async () => {
+  try { await server?.close(); }
+  finally { await rm(cacheDir, { recursive: true, force: true, maxRetries: 3 }); }
+});
 
 async function open(page: Page, personal = false) {
   const errors: string[] = [];
@@ -113,8 +131,7 @@ async function open(page: Page, personal = false) {
   return { errors, reads };
 }
 
-async function record(page: Page) {
-  await page.getByRole('button', { name: 'Nói', exact: true }).click();
+async function finishRecording(page: Page) {
   await expect(page.getByText(/Đang nghe… 0:01/)).toBeVisible();
   await page.getByRole('button', { name: 'Xong', exact: true }).click();
 }
@@ -129,6 +146,8 @@ for (const width of [375, 1280]) {
     await attachment.click();
     await (await chooser).setFiles(photo);
     await expect(page.getByAltText('Ảnh chờ gửi')).toBeVisible();
+    await page.getByRole('button', { name: 'Huỷ ghi âm' }).click();
+    await expect(page.getByAltText('Ảnh chờ gửi')).toBeVisible();
     await page.getByLabel('Nội dung khoản chi').fill('102LVT sửa điện');
     await expect(page.getByRole('button', { name: 'Nói', exact: true })).toBeVisible();
     expect(reads).toHaveLength(0);
@@ -140,9 +159,9 @@ for (const width of [375, 1280]) {
     expect(reads).toHaveLength(1);
     const parts = reads[0].messages.find(m => m.role === 'user')!.content;
     expect(parts).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'image_url' }), expect.objectContaining({ type: 'text', text: expect.stringContaining('102LVT sửa điện') })]));
-    await page.getByLabel('Chọn ảnh kèm nội dung', { exact: true }).setInputFiles(photo);
     await page.getByLabel('Nội dung khoản chi').fill('102LVT');
-    await record(page);
+    await page.getByLabel('Chọn ảnh kèm nội dung', { exact: true }).setInputFiles(photo);
+    await finishRecording(page);
     await expect(page.getByText('102LVT sửa điện ba trăm nghìn', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Lưu phiếu chi', exact: true })).toHaveCount(2);
     expect(reads).toHaveLength(2);
@@ -157,13 +176,13 @@ test('chỉ quyền cá nhân: voice tự gửi; huỷ ghi âm giữ ảnh/chữ
   await page.setViewportSize({ width: 320, height: 800 });
   const { errors, reads } = await open(page, true);
   await expect(page.getByRole('group', { name: 'Ghi vào' })).toHaveCount(0);
-  await record(page);
+  await page.getByRole('button', { name: 'Nói', exact: true }).click();
+  await finishRecording(page);
   await expect(page.getByText('sửa điện ba trăm nghìn', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Lưu vào ví', exact: true })).toBeVisible();
   expect(reads).toHaveLength(1);
-  await page.getByLabel('Chọn ảnh kèm nội dung', { exact: true }).setInputFiles(photo);
   await page.getByLabel('Nội dung khoản chi').fill('ghi chú');
-  await page.getByRole('button', { name: 'Nói', exact: true }).click();
+  await page.getByLabel('Chọn ảnh kèm nội dung', { exact: true }).setInputFiles(photo);
   await expect(page.getByText(/Đang nghe… 0:01/)).toBeVisible();
   await page.getByRole('button', { name: 'Huỷ ghi âm' }).click();
   await expect(page.getByLabel('Nội dung khoản chi')).toHaveValue('ghi chú');

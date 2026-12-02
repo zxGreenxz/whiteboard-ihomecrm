@@ -35,7 +35,7 @@ let client: QueryClient;
 function Where() { const location = useLocation(); return <output data-testid="path">{location.pathname}</output>; }
 const open = (path = `/xem-camera/${CODE}`) => render(
   <QueryClientProvider client={client}>
-    <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes><Route path="/xem-camera/:code?" element={<><CameraSharePage /><Where /></>} /></Routes>
     </MemoryRouter>
   </QueryClientProvider>,

@@ -9,7 +9,7 @@ vi.mock('@/components/personal-tasks/ReminderSheet',()=>({ReminderSheet:()=><div
 import PersonalTasksPage from '../PersonalTasksPage';
 afterEach(cleanup);
 function Search(){return <p data-testid="search">{useLocation().search}</p>;}
-const renderAt=(url:string)=>render(<MemoryRouter initialEntries={[url]} future={{v7_startTransition:true,v7_relativeSplatPath:true}}><Routes><Route path="/viec-cua-toi" element={<><PersonalTasksPage/><Search/></>}/></Routes></MemoryRouter>);
+const renderAt=(url:string)=>render(<MemoryRouter initialEntries={[url]}><Routes><Route path="/viec-cua-toi" element={<><PersonalTasksPage/><Search/></>}/></Routes></MemoryRouter>);
 
 it('liên kết từ Cài đặt thông báo mở thẳng ô Nhắc hẹn rồi gỡ tham số khỏi địa chỉ',()=>{
  renderAt('/viec-cua-toi?mo=nhac-hen');

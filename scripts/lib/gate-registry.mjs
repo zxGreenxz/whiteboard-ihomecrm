@@ -165,7 +165,10 @@ export function getGate(id, plan) {
       gate.args.push(...files);
     }
     if (gate.command === 'deno') gate.args.push('--allow-env');
-    if (suiteId.startsWith('e2e-')) gate.args.push('--workers=1', '--reporter=list');
+    if (suiteId.startsWith('e2e-')) {
+      // Playwright clears its output directory on startup. Concurrent gates keep their own evidence.
+      gate.args.push('--workers=1', '--reporter=list', '--output', `.e2e-fleet/test-results/${suiteId}`);
+    }
     // Broad CI owns the full app suite; targeted local feedback remains available.
     if (suiteId === 'app-unit' && selection.mode === 'all') gate.local = false;
   }

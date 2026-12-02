@@ -177,7 +177,7 @@ describe('hộp thoại Mở bán lại / Giữ tiếp', () => {
 });
 
 describe('trang Phòng trống trong app', () => {
-  const view = (buildings: Building[]) => render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  const view = (buildings: Building[]) => render(<MemoryRouter>
     <PhongTrongPage embedded buildings={buildings} /></MemoryRouter>);
 
   it('nhân viên thấy phòng đang giữ, mở thẻ rồi Mở bán lại gửi đúng hồ sơ và phiên bản', async () => {

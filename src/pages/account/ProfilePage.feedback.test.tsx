@@ -10,7 +10,7 @@ const change=vi.hoisted(()=>vi.fn());
 vi.mock('@/hooks/useProfile',()=>({useProfile:()=>({data:{full_name:'Test',email:'test@example.com'},isLoading:false,isError:false,status:'success',fetchStatus:'idle',refetch:vi.fn()}),useUpdateProfile:()=>({mutate:vi.fn()}),useUploadAvatar:()=>({mutate:vi.fn()}),useChangePassword:()=>({mutate:change})}));
 import ProfilePage from './ProfilePage';
 afterEach(cleanup);
-const renderPage=()=>render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><ProfilePage/></MemoryRouter>);
+const renderPage=()=>render(<MemoryRouter><ProfilePage/></MemoryRouter>);
 it('đổi mật khẩu trống giữ form, đỏ cả hai ô và focus ô đầu',async()=>{
  renderPage();fireEvent.click(screen.getByRole('button',{name:'Đổi mật khẩu'}));
  await waitFor(()=>expect(document.activeElement?.getAttribute('name')).toBe('newPassword'));

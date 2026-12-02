@@ -21,7 +21,7 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{}}));
 vi.mock('sonner',()=>({toast:{success:vi.fn(),error:vi.fn()}}));
 import GeneralSettingsPage from '../GeneralSettingsPage';
 beforeEach(()=>vi.clearAllMocks());afterEach(cleanup);
-const renderTab=(tab:string)=>render(<MemoryRouter initialEntries={[`/settings/general?tab=${tab}`]} future={{v7_startTransition:true,v7_relativeSplatPath:true}}><GeneralSettingsPage/></MemoryRouter>);
+const renderTab=(tab:string)=>render(<MemoryRouter initialEntries={[`/settings/general?tab=${tab}`]}><GeneralSettingsPage/></MemoryRouter>);
 
 it('tab Thông báo không còn công tắc giả, chỉ dẫn sang trang Cài đặt thông báo',()=>{
  renderTab('notification');

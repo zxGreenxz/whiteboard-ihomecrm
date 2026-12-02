@@ -254,6 +254,7 @@ describe("scope is a conservative proof, never a filename shortcut", () => {
     const fixture = '.e2e-fleet/specs/bank-events.spec.ts';
     const browser = plan([changed(fixture, 'before', 'after')], { testFiles: [fixture] });
     expect(browser.gateIds).toContain('suite:e2e-bank-events');
+    expect(getGate('suite:e2e-bank-events', browser).args.slice(-2)).toEqual(['--output', '.e2e-fleet/test-results/e2e-bank-events']);
     expect(isOfflineBrowserSelection('e2e-bank-events', [fixture])).toBe(true);
     expect(isOfflineBrowserSelection('e2e-bank-events', [fixture, '.e2e-fleet/specs/real-bank.spec.ts'])).toBe(false);
     expect(isOfflineBrowserSelection('e2e-fleet', [fixture])).toBe(false);
@@ -265,6 +266,7 @@ describe("scope is a conservative proof, never a filename shortcut", () => {
     expect(p.gateIds).toEqual(expect.arrayContaining(['suite:e2e-personal-finance-product', 'reconcile-money', 'reconcile-money-v2']));
     expect(p.browserRequirements).toContainEqual(expect.objectContaining({ status: 'required', paths: ['src/components/personal-finance/CompanyFinance.tsx'] }));
     const gate = getGate('suite:e2e-personal-finance-product', p);
+    expect(gate.args.slice(-2)).toEqual(['--output', '.e2e-fleet/test-results/e2e-personal-finance-product']);
     expect(gate.args).toContain(file);
     expect(gate.args).not.toContain('--grep');
     const real = '.e2e-fleet/specs/personal-finance-real.spec.ts';

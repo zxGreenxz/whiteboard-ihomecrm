@@ -1,6 +1,7 @@
 /** Synthetic browser coverage of the real page, guard, hooks and validated API service.
  * Auth/transport and surrounding layout are isolated; no live data or network writes. */
 import { expect, test, type Page } from '@playwright/test';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer, transformWithEsbuild, type ViteDevServer } from 'vite';
@@ -9,8 +10,9 @@ import autoprefixer from 'autoprefixer';
 import loadTailwindConfig from 'tailwindcss/loadConfig.js';
 import { fixtureActor, fixtureEvent, fixtureSource, fixtureStatus } from '../../src/lib/bank-events/__tests__/fixtures';
 const root = fileURLToPath(new URL('../..', import.meta.url));
+const cacheDir = path.join(root, '.e2e-fleet/test-results', `bank-events-vite-${process.pid}`);
 let server: ViteDevServer, base: string;
-const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter,Route,Routes} from 'react-router-dom';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';import {RequireSuperAdmin} from '@/components/auth/RequireSuperAdmin';import Page from '@/pages/bank-events/BankEventsPage';import '@/index.css';createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter initialEntries={['/bien-dong-so-du']} future={{v7_startTransition:true,v7_relativeSplatPath:true}}><Routes><Route path='/bien-dong-so-du' element={<RequireSuperAdmin><Page/></RequireSuperAdmin>}/><Route path='/' element={<p>Không có quyền truy cập trang tổng</p>}/></Routes></MemoryRouter></QueryClientProvider>);`;
+const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter,Route,Routes} from 'react-router-dom';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';import {RequireSuperAdmin} from '@/components/auth/RequireSuperAdmin';import Page from '@/pages/bank-events/BankEventsPage';import '@/index.css';createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter initialEntries={['/bien-dong-so-du']}><Routes><Route path='/bien-dong-so-du' element={<RequireSuperAdmin><Page/></RequireSuperAdmin>}/><Route path='/' element={<p>Không có quyền truy cập trang tổng</p>}/></Routes></MemoryRouter></QueryClientProvider>);`;
 test.describe.configure({ mode: 'default' });
 test.use({ storageState: { cookies: [], origins: [] } });
 test.beforeAll(async () => {
@@ -19,16 +21,22 @@ test.beforeAll(async () => {
     ['virtual:bank-layout', 'export default function Layout({children}){return children}'],
     ['virtual:bank-client', `export const supabase={auth:{getSession:async()=>({data:{session:{access_token:'fixture-jwt',user:{id:'${fixtureActor}'}}},error:null})},rpc:async(name)=>({data:!location.search.includes('denied'),error:null}),functions:{invoke:async(name,options)=>{const response=await fetch('/__bank-api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(options.body)});return {data:await response.json(),error:null}}}};`],
   ]);
-  server = await createServer({ configFile: false, root, cacheDir: path.join(root, '.e2e-fleet/test-results/bank-events-vite'), esbuild: { jsx: 'automatic' },
+  server = await createServer({ configFile: false, root, cacheDir, esbuild: { jsx: 'automatic' },
     css: { postcss: { plugins: [tailwindcss({ ...loadTailwindConfig(path.join(root, 'tailwind.config.ts')), content: [path.join(root, 'src/**/*.{ts,tsx}').replaceAll('\\', '/')] }), autoprefixer()] } },
-    optimizeDeps: { noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', 'react-router-dom', '@tanstack/react-query', 'lucide-react', 'zod', '@radix-ui/react-dialog', '@radix-ui/react-tabs', '@radix-ui/react-slot', '@radix-ui/react-label'] },
+    optimizeDeps: { entries: [], holdUntilCrawlEnd: true, include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', 'react-router-dom', '@tanstack/react-query', 'lucide-react', 'zod', '@radix-ui/react-dialog', '@radix-ui/react-tabs', '@radix-ui/react-slot', '@radix-ui/react-label'] },
     resolve: { alias: [{ find: '@/hooks/useAuth', replacement: 'virtual:bank-auth' }, { find: '@/components/layout/MainLayout', replacement: 'virtual:bank-layout' }, { find: '@/integrations/supabase/client', replacement: 'virtual:bank-client' }, { find: '@', replacement: path.join(root, 'src') }] },
     plugins: [{ name: 'bank-events-fixture', resolveId(id) { if (id === '/__bank.tsx' || virtual.has(id)) return '\0' + id; }, async load(id) { if (id === '\0/__bank.tsx') return (await transformWithEsbuild(entry, 'fixture.tsx', { loader: 'tsx', jsx: 'automatic' })).code; return virtual.get(id.slice(1)); }, configureServer(vite) { vite.middlewares.use(async (req, res, next) => { if (!req.url?.startsWith('/__bank.html')) return next(); res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(await vite.transformIndexHtml('/__bank.html', '<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"></head><body><div id="root"></div><script type="module" src="/__bank.tsx"></script></body></html>')); }); } }],
-    server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false },
+    server: { host: '127.0.0.1', watch: null, hmr: false },
   });
-  await server.listen(); const address = server.httpServer?.address(); if (!address || typeof address === 'string') throw Error('No fixture port'); base = `http://127.0.0.1:${address.port}`;
+  await server.listen();
+  await server.warmupRequest('/__bank.tsx');
+  await server.waitForRequestsIdle();
+  const address = server.httpServer?.address(); if (!address || typeof address === 'string') throw Error('No fixture port'); base = `http://127.0.0.1:${address.port}`;
 });
-test.afterAll(async () => { await server?.close(); });
+test.afterAll(async () => {
+  try { await server?.close(); }
+  finally { await rm(cacheDir, { recursive: true, force: true, maxRetries: 3 }); }
+});
 
 // Tóm tắt giả lập (không phải tin thật) để kiểm tổng hôm nay, lọc chiều tiền và bảng nhóm theo ngày.
 const summary = { balance: null, account: null, description: null, bank: null, transactedAt: null };

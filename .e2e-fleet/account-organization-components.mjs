@@ -37,7 +37,7 @@ import '@/index.css';
 function Scope() { const {selectedOrganizationId} = useOrganization(); return <output data-testid="scope" hidden>{selectedOrganizationId}</output>; }
 createRoot(document.getElementById('root')).render(
   <QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>
-    <MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><OrganizationProvider><ProfilePage/><Scope/></OrganizationProvider></MemoryRouter>
+    <MemoryRouter><OrganizationProvider><ProfilePage/><Scope/></OrganizationProvider></MemoryRouter>
   </QueryClientProvider>
 );`;
 const server = await createServer({

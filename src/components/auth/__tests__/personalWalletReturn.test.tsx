@@ -23,7 +23,7 @@ function mount(entry: string | { pathname: string; search?: string; state?: unkn
   client.setQueryData(['auth', 'user'], signedIn ? user : null);
   const rendered = render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[entry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter initialEntries={[entry]}>
         <Location />
         <Routes>
           <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
