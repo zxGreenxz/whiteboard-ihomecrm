@@ -1,7 +1,9 @@
+import { queryTestFixture } from '../support/test-project-sql';
 import { readFileSync } from 'node:fs';
 
 const DEMO_ORG_ID = 'dddd0000-0000-4000-8000-000000000001';
-const DEMO_OWNER_EMAIL = 'demo.chunha@username.ihomecrm.local';
+const DEMO_OWNER_EMAIL = process.env.FLEET_EMAIL_CHUNHA || 'demo.chunha@username.ihomecrm.local';
+const DEMO_STAFF_EMAIL = process.env.FLEET_EMAIL_QUANLY || 'demo.quanly@username.ihomecrm.local';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 interface AdminConfig {
@@ -103,6 +105,7 @@ function readOptional(url: URL): string | null {
 }
 
 function loadAdminConfig(): AdminConfig {
+  if (process.env.TEST_ENV_ONLY === '1') return { pat: '', projectRef: 'hzulujxgonszuleqticb' };
   const localConfig = readOptional(new URL('../../CLAUDE.local.md', import.meta.url));
   const pat =
     process.env.SUPABASE_PAT?.trim() ||
@@ -140,6 +143,7 @@ function redact(value: string, secret: string): string {
 }
 
 async function runSql<T>(query: string, config = loadAdminConfig()): Promise<T[]> {
+  if (process.env.TEST_ENV_ONLY === '1') return queryTestFixture<T>(query);
   const { pat, projectRef } = config;
   const response = await fetch(
     `https://api.supabase.com/v1/projects/${projectRef}/database/query`,
@@ -196,9 +200,9 @@ const FLEET_SALARY_FIXTURE_NOTE = 'FLEET_FIXTURE salary-mobile-period';
 export async function ensureDemoSalaryConfig(): Promise<'existing' | 'created'> {
   const rows = await runSql<{ existing: number; created: number }>(`
 WITH staff AS (
-  SELECT id FROM auth.users WHERE email = 'demo.quanly@username.ihomecrm.local'
+  SELECT id FROM auth.users WHERE email = ${sqlLiteral(DEMO_STAFF_EMAIL)}
 ), owner AS (
-  SELECT id FROM auth.users WHERE email = 'demo.chunha@username.ihomecrm.local'
+  SELECT id FROM auth.users WHERE email = ${sqlLiteral(DEMO_OWNER_EMAIL)}
 ), existing AS (
   SELECT count(*)::int AS n FROM public.manager_salary_config c, staff
   WHERE c.staff_id = staff.id AND c.is_active = true
@@ -227,7 +231,7 @@ export async function cleanupDemoSalaryConfig(): Promise<number> {
 WITH del AS (
   DELETE FROM public.manager_salary_config
   WHERE note = ${sqlLiteral(FLEET_SALARY_FIXTURE_NOTE)}
-    AND staff_id = (SELECT id FROM auth.users WHERE email = 'demo.quanly@username.ihomecrm.local')
+    AND staff_id = (SELECT id FROM auth.users WHERE email = ${sqlLiteral(DEMO_STAFF_EMAIL)})
   RETURNING id
 )
 SELECT count(*)::int AS deleted FROM del;
@@ -235,7 +239,7 @@ SELECT count(*)::int AS deleted FROM del;
   return number(rows[0]?.deleted);
 }
 
-const DEMO_SALARY_STAFF = `(SELECT id FROM auth.users WHERE email = 'demo.quanly@username.ihomecrm.local')`;
+const DEMO_SALARY_STAFF = `(SELECT id FROM auth.users WHERE email = ${sqlLiteral(DEMO_STAFF_EMAIL)})`;
 
 /** id các dòng salary_monthly của DEMO quanly — chụp TRƯỚC spec để chỉ dọn dòng spec tạo. */
 export async function demoSalaryMonthlyIds(): Promise<string[]> {

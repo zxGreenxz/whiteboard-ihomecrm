@@ -119,8 +119,15 @@ BEGIN
     IF scenario IN ('replaced-abandon','unrelated-zero','moved-source') THEN
       FOREACH source IN ARRAY inputs LOOP
         snap:=public.preview_reservation_settlement_v1(source);
-        PERFORM public.settle_reservation_deposit_v1(jsonb_build_object('voucherId',source,'refundAmount',(snap->>'depositAmount')::numeric,
+        IF scenario='unrelated-zero' AND NOT (snap->'roomBlockers' ? 'UNRELATED_HOLD') THEN
+          RAISE EXCEPTION 'Preview omitted an independent zero-money hold';
+        END IF;
+        result:=public.settle_reservation_deposit_v1(jsonb_build_object('voucherId',source,'refundAmount',(snap->>'depositAmount')::numeric,
           'refundMode','LATER','settlementDate',day,'reasonCode','NO_SHOW','reasonText','','basisFingerprint',snap->>'fingerprint','idempotencyKey',gen_random_uuid()::text));
+        IF scenario='unrelated-zero' AND (result->>'roomReleased' IS DISTINCT FROM 'false'
+          OR NOT (result->'roomBlockers' ? 'UNRELATED_HOLD')) THEN
+          RAISE EXCEPTION 'Settlement ignored another live claim';
+        END IF;
         RESET ROLE;
         IF EXISTS(SELECT 1 FROM public.room_next_claims WHERE room_id=room AND status='LIVE') IS DISTINCT FROM
           (source=inputs[1] OR scenario IN ('unrelated-zero','moved-source')) THEN

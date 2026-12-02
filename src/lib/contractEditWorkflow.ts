@@ -26,7 +26,7 @@ import type {UpdateContractPayload} from '@/hooks/useContracts';
 
 type RelationPhase='reconciling'|'not-started'|'deleting'|'deleted'|'inserting'|'done'|'rejected';
 type CorePhase='not-started'|'sending'|'done'|'rejected';
-export interface ContractEditRequest extends ContractRelationSnapshot {contractId:string;updates:UpdateContractPayload;fieldsFingerprint:string;expectedCustomers?:ContractRelationSnapshot['customers'];commissionChangeReason?:string}
+export interface ContractEditRequest extends ContractRelationSnapshot {contractId:string;updates:UpdateContractPayload;fieldsFingerprint:string;expectedUpdatedAt?:string;expectedCustomers?:ContractRelationSnapshot['customers'];commissionChangeReason?:string}
 export interface ContractEditJob extends ContractEditRequest {
  version:1;actorId:string;attemptId:string;organizationId:string;corePhase:CorePhase;customersPhase:RelationPhase;servicesPhase:RelationPhase;
  baseline:ContractRelationSnapshot;startedAt:string;
@@ -39,7 +39,7 @@ export interface ContractEditSnapshot extends ContractRelationSnapshot {contract
 export interface ContractRelationWriteProgress {skipDelete?:boolean;organizationId?:string;expectedCustomers?:ContractRelationSnapshot['customers'];onPhase?:(phase:'reconciling'|'deleting'|'deleted'|'inserting'|'done')=>void}
 export interface ContractEditPorts {
  read:(contractId:string)=>Promise<ContractEditSnapshot>;
- update:(input:{id:string;updates:UpdateContractPayload;suppressSuccessToast:true;commissionChangeReason?:string})=>Promise<unknown>;
+ update:(input:{id:string;updates:UpdateContractPayload;expectedUpdatedAt:string;suppressSuccessToast:true;commissionChangeReason?:string})=>Promise<unknown>;
  customers:(input:{contractId:string;customers:ContractRelationSnapshot['customers']}&ContractRelationWriteProgress)=>Promise<unknown>;
  services:(input:{contractId:string;services:ContractRelationSnapshot['services']}&ContractRelationWriteProgress)=>Promise<unknown>;
  onJob?:(job:ContractEditJob|null)=>void;
@@ -52,7 +52,7 @@ const relations=z.object({customers:z.array(customer),services:z.array(service)}
 const updatesSchema=z.object({room_id:z.string().optional(),signed_date:z.string().optional(),start_date:z.string().optional(),end_date:z.string().optional(),rent_price:z.number().finite().nonnegative().optional(),total_deposit:z.number().finite().nonnegative().optional(),payment_cycle:z.enum(['MONTHLY','QUARTERLY','SEMI_ANNUAL','ANNUAL']).optional(),start_billing_date:z.string().nullable().optional(),end_billing_date:z.string().nullable().optional(),contract_template_id:z.string().nullable().optional(),invoice_template_id:z.string().nullable().optional(),notes:z.string().nullable().optional(),discounts:z.object({months:z.number().finite(),amount_per_month:z.number().finite()}).nullable().optional()}).strict();
 const phase=z.enum(['reconciling','not-started','deleting','deleted','inserting','done','rejected']);
 const isoTime=z.string().refine(value=>Number.isFinite(Date.parse(value)));
-const jobSchema=relations.extend({version:z.literal(1),actorId:z.string().min(1),attemptId:z.string().min(1),contractId:z.string().min(1),organizationId:z.string().min(1),fieldsFingerprint:z.string(),updates:updatesSchema,commissionChangeReason:z.string().trim().min(8).max(2000).optional(),corePhase:z.enum(['not-started','sending','done','rejected']),customersPhase:phase,servicesPhase:phase,baseline:relations,startedAt:isoTime,activeAt:isoTime.optional(),before:z.record(z.string(),z.unknown()).optional()});
+const jobSchema=relations.extend({version:z.literal(1),actorId:z.string().min(1),attemptId:z.string().min(1),contractId:z.string().min(1),organizationId:z.string().min(1),fieldsFingerprint:z.string(),updates:updatesSchema,expectedUpdatedAt:isoTime.optional(),commissionChangeReason:z.string().trim().min(8).max(2000).optional(),corePhase:z.enum(['not-started','sending','done','rejected']),customersPhase:phase,servicesPhase:phase,baseline:relations,startedAt:isoTime,activeAt:isoTime.optional(),before:z.record(z.string(),z.unknown()).optional()});
 const key=(actorId:string,id:string)=>`ihome:contract-edit-pending:v1:${encodeURIComponent(actorId)}:${encodeURIComponent(id)}`;
 const active=new Set<string>();
 function readJob(actorId:string,id:string):ContractEditJob|null {
@@ -92,7 +92,7 @@ export function sameContractFields(actual:Record<string,unknown>,expected:Update
  });
 }
 export async function readContractEditSnapshot(contractId:string):Promise<ContractEditSnapshot>{
- const [core,relationRows]=await Promise.all([supabase.from('contracts').select('*').eq('id',contractId).single(),readContractRelationSnapshot(contractId)]);
+ const [core,relationRows]=await Promise.all([supabase.from('contracts').select('*').eq('id',contractId).is('deleted_at',null).single(),readContractRelationSnapshot(contractId)]);
  if(core.error)throw core.error;if(!core.data||core.data.id!==contractId)throw new TypeError('Chưa đọc được đúng hợp đồng để đối chiếu.');
  return {...relationRows,contract:core.data as unknown as ContractEditSnapshot['contract']};
 }
@@ -101,7 +101,7 @@ const issue=(job:ContractEditJob,part:string,cause?:unknown)=>new FinancialWorkf
 class ContractEditWaitError extends FinancialWorkflowError {}
 
 /** UI gọi lại thao tác này để hoàn tất lần sửa đang dở; mọi bước đều đọc lại máy chủ trước khi ghi. */
-export async function runContractEdit(request:ContractEditRequest,ports:ContractEditPorts,deps:ContractEditDeps={}):Promise<{contractId:string;fieldsFingerprint:string;customersFingerprint:string;servicesFingerprint:string;confirmedCustomers:ContractRelationSnapshot['customers']}>{
+export async function runContractEdit(request:ContractEditRequest,ports:ContractEditPorts,deps:ContractEditDeps={}):Promise<{contractId:string;fieldsFingerprint:string;customersFingerprint:string;servicesFingerprint:string;confirmedCustomers:ContractRelationSnapshot['customers'];confirmedUpdatedAt:string}>{
  const now=deps.now??(()=>new Date());
  const actor=await getSessionUser();if(!actor)throw {code:'PGRST301'};const scope=key(actor.id,request.contractId);
  if(active.has(scope))throw new FinancialWorkflowError('Yêu cầu cập nhật hợp đồng đang được xử lý. Chờ kết quả trước khi tiếp tục.','unknown',[]);
@@ -112,10 +112,13 @@ export async function runContractEdit(request:ContractEditRequest,ports:Contract
   if(job)stopTracking=trackRunningAttempt(job.attemptId);
   try{actual=await ports.read(request.contractId);}catch(error){if(job)throw issue(job,'đọc dữ liệu hợp đồng/khách hàng/dịch vụ',error);throw error;}
   if(!actual.contract||actual.contract.id!==request.contractId)throw new TypeError('Chưa đọc được đúng hợp đồng.');
+  const version=actual.contract.updated_at;
+  if(typeof version!=='string'||!isoTime.safeParse(version).success)throw new TypeError('Chưa đọc được phiên bản hợp đồng. Đóng và mở lại để cập nhật.');
   if(!job){
    if(!request.expectedCustomers)throw new FinancialWorkflowError('Chưa đọc được danh sách khách hàng lúc mở form. Đóng và mở lại hợp đồng trước khi lưu.','failure',[]);
    const expectedCustomers=z.array(customer).parse(request.expectedCustomers);
    if(!sameContractCustomers(actual.customers,expectedCustomers as ContractRelationSnapshot['customers']))throw new FinancialWorkflowError('Danh sách khách hàng đã thay đổi từ lúc mở form. Đóng và mở lại hợp đồng để đối chiếu.','failure',[]);
+   if(request.expectedUpdatedAt!==version)throw new FinancialWorkflowError('Hợp đồng đã thay đổi từ lúc mở form. Đóng và mở lại để đối chiếu trước khi lưu.','failure',[]);
    const parsed=updatesSchema.parse(request.updates) as UpdateContractPayload;const selected=relations.parse(request) as ContractRelationSnapshot;
    if(typeof actual.contract.organization_id!=='string'||!actual.contract.organization_id)throw new FinancialWorkflowError('Chưa đọc được tổ chức của hợp đồng. Tải lại hợp đồng trước khi cập nhật.','failure',[]);
    const before=Object.fromEntries(Object.entries(parsed).filter(([,value])=>value!==undefined).map(([field])=>[field,actual.contract[field]??null]));
@@ -123,6 +126,7 @@ export async function runContractEdit(request:ContractEditRequest,ports:Contract
   } else if(actual.contract.organization_id!==job.organizationId)throw issue(job,'tổ chức đã thay đổi');
   ports.onJob?.(job);
   const current=job;
+  if(current.updates.room_id!==undefined && current.updates.room_id!==actual.contract.room_id)throw issue(current,'phòng đã thay đổi. Dùng Chuyển phòng để đổi phòng của hợp đồng đã ký');
   if(!stopTracking)stopTracking=trackRunningAttempt(current.attemptId);
   /** Lưu pha mà không đổi đồng hồ: đọc lại thấy đã xong không phải là một lệnh ghi mới. */
   const persist=()=>{saveJob(current);ports.onJob?.(current);};
@@ -134,10 +138,15 @@ export async function runContractEdit(request:ContractEditRequest,ports:Contract
   // Lần bấm sau mà các trường không còn như lúc tạo dấu: người khác đã sửa (hoặc dấu bản trước không biết lúc đó ra sao).
   // Không ghi đè; giữ dấu và báo hộp cảnh báo.
   else if(recovering&&!(current.before&&sameContractFields(actual.contract,current.before as UpdateContractPayload)))throw issue(current,'thông tin hợp đồng đã được thay đổi ở nơi khác');
+  else if(current.expectedUpdatedAt!==undefined && current.expectedUpdatedAt!==version)throw issue(current,'phiên bản hợp đồng đã thay đổi ở nơi khác');
   else {
    // Cách A: chưa khớp giá trị đích (lần trước chưa ghi, hoặc chưa gửi) ⇒ gửi (lại) đúng giá trị đã lưu trong dấu.
+   // Legacy jobs may adopt the version just read only if their recorded pre-write values matched above.
+   current.expectedUpdatedAt??=version;
+   const editableFields={...current.updates};
+   delete editableFields.room_id;
    current.corePhase='sending';touch();
-   try{const receipt=await ports.update({id:current.contractId,updates:current.updates,suppressSuccessToast:true,...(current.commissionChangeReason?{commissionChangeReason:current.commissionChangeReason}:{})});
+   try{const receipt=await ports.update({id:current.contractId,updates:editableFields,expectedUpdatedAt:current.expectedUpdatedAt,suppressSuccessToast:true,...(current.commissionChangeReason?{commissionChangeReason:current.commissionChangeReason}:{})});
     if(!receipt||typeof receipt!=='object'||(receipt as {id?:unknown}).id!==current.contractId||!sameContractFields(receipt as Record<string,unknown>,current.updates))throw new TypeError('Chưa xác nhận được thông tin hợp đồng vừa cập nhật.');
     current.corePhase='done';persist();
    }catch(error){if(isConfirmedFinancialRejection(error)){
@@ -182,8 +191,9 @@ export async function runContractEdit(request:ContractEditRequest,ports:Contract
   }
   const final=await ports.read(current.contractId);
   if(!sameContractFields(final.contract,current.updates)||!sameContractCustomers(final.customers,current.customers)||!sameContractServices(final.services,current.services))throw issue(current,'đối chiếu cuối');
+  if(typeof final.contract.updated_at!=='string')throw issue(current,'phiên bản hợp đồng sau khi lưu');
   removeJob(actor.id,current.contractId);ports.onJob?.(null);job=null;
-  return {contractId:current.contractId,fieldsFingerprint:current.fieldsFingerprint,customersFingerprint:JSON.stringify(current.customers),servicesFingerprint:JSON.stringify(current.services),confirmedCustomers:current.customers};
+  return {contractId:current.contractId,fieldsFingerprint:current.fieldsFingerprint,customersFingerprint:JSON.stringify(current.customers),servicesFingerprint:JSON.stringify(current.services),confirmedCustomers:current.customers,confirmedUpdatedAt:final.contract.updated_at};
  }catch(error){
   const feedback=job&&!(error instanceof FinancialWorkflowError)?issue(job,'đọc/ghi dữ liệu liên quan',error):error;
   // Lần bấm để hoàn tất một lần sửa đang dở mà vẫn chưa kết luận được: báo hộp cảnh báo chung (sau 2 phút người dùng tự

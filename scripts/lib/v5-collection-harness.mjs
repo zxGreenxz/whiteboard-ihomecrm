@@ -180,7 +180,7 @@ $prelude_check$;
  *
  * @param billingMonth 'YYYY-MM' unique far-future month to avoid collisions.
  */
-export function fixtureInvoiceSql({ marker, billingMonth, rent, deposit }) {
+export function fixtureInvoiceSql({ marker, billingMonth, rent, deposit, ownerEmail = DEMO_OWNER_EMAIL }) {
   const org = uuidLiteral(DEMO_ORG_ID);
   const total = rent + deposit;
   return `
@@ -198,9 +198,9 @@ DECLARE
   v_cross_org_account uuid;
   v_invoice uuid;
 BEGIN
-  SELECT id INTO v_actor FROM auth.users WHERE email = ${sqlLiteral(DEMO_OWNER_EMAIL)};
+  SELECT id INTO v_actor FROM auth.users WHERE email = ${sqlLiteral(ownerEmail)};
   IF v_actor IS NULL THEN
-    RAISE EXCEPTION 'Không tìm thấy DEMO owner % để chạy harness', ${sqlLiteral(DEMO_OWNER_EMAIL)};
+    RAISE EXCEPTION 'Không tìm thấy DEMO owner % để chạy harness', ${sqlLiteral(ownerEmail)};
   END IF;
 
   SELECT contract_row.id, contract_row.user_id, room_row.building_id, contract_row.room_id

@@ -290,7 +290,7 @@ async function rejects(sql: string, args: unknown[], code: string, message?: Reg
   const error = await db.query(sql, args).then(() => null, (e: { code?: string; message?: string }) => e);
   await db.exec('ROLLBACK TO SAVEPOINT failure');
   expect(error, `${sql} phải lỗi ${code}`).not.toBeNull();
-  expect(error?.code).toBe(code);
+  expect(error?.code, error?.message).toBe(code);
   if (message) expect(error?.message).toMatch(message);
 }
 const CONFIRM = 'SELECT public.confirm_contract_return_v2($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11::jsonb) AS r';
@@ -582,5 +582,139 @@ describe('đảo số hỗ trợ', () => {
       JSON.stringify({ deposit_refund: 3_500_000, extra_charges: [] })]);
     await rejects(REVERSE, [org, e.id, Number((await terms(0)).version), id(970), 'Muộn'], '55000', /đã quyết toán/);
     expect(await paid(olds[0])).toBe(3_500_000);
+  });
+});
+
+describe('nguồn cọc của khách cũ khi ký hợp đồng', () => {
+  const sourceMigration = readFileSync('supabase/migrations/20261201225829_khoa_ho_so_chuyen_coc_khi_ky.sql', 'utf8');
+
+  it('rejects a missing or changed donor, rolls back the new contract and posts exactly once for the confirmed donor', async () => {
+    await db.exec(sourceMigration);
+    await db.exec(sourceMigration);
+    const first = await confirm(0, { early_reason: 'SELF_FOUND' });
+    const prior = await terms(0);
+    const stale = { exit_case_id: first.id, version: prior.version };
+    await db.query('SELECT public.reopen_contract_exit_hold_v1($1,$2,$3,$4,$5)', [org, first.id, prior.version, id(90), 'Mở bán lại']);
+    await db.query('UPDATE public.contracts SET room_id=$1 WHERE id=$2', [rooms[0], olds[1]]);
+    const second = await confirm(1, { early_reason: 'SELF_FOUND' });
+    const current = await terms(1);
+    for (const invalid of ['abc','Infinity','NaN',1.005,-5]) {
+      await rejects(CREATE,[JSON.stringify(contractPayload(0,{support:invalid})),'invalid-amount'],'22023',/không hợp lệ/);
+    }
+    const payload = contractPayload(0, { support: 1_000_000 });
+    const key = 'create-with-confirmed-donor';
+    for (const source of [undefined, stale, {exit_case_id: second.id, version: Number(current.version) + 1}]) {
+      await rejects(CREATE, [JSON.stringify({...payload, transfer_support_source:source}), key], 'PT409', /Hồ sơ khách cũ/);
+      expect(await supportVouchers()).toHaveLength(0);
+      expect((await db.query('SELECT 1 FROM public.contracts WHERE room_id=$1 AND id NOT IN ($2,$3)', [rooms[0],olds[0],olds[1]])).rows).toHaveLength(0);
+    }
+    const args = [JSON.stringify({...payload, transfer_support_source:{exit_case_id:second.id,version:current.version}}), key];
+    const result = (await db.query<{r:Row}>(CREATE, args)).rows[0].r;
+    expect((await db.query<{r:Row}>(CREATE, args)).rows[0].r).toEqual(result);
+    expect(await supportVouchers()).toHaveLength(2);
+    expect(await paid(olds[0])).toBe(4_000_000);
+    expect(await paid(olds[1])).toBe(3_000_000);
+    expect(Number(result.deposit_paid)).toBe(1_000_000);
+  });
+
+  it('signs a printed draft with the confirmed source and writes one pair across replay', async () => {
+    await db.exec(sourceMigration);
+    // Extend this fixture with the fields read by the actual signed-document RPC.
+    await db.exec(`
+      ALTER TABLE public.contract_drafts ADD COLUMN organization_id uuid, ADD COLUMN building_id uuid, ADD COLUMN room_id uuid,
+        ADD COLUMN revision int, ADD COLUMN customer_revision int, ADD COLUMN template_id uuid, ADD COLUMN payload jsonb,
+        ADD COLUMN status text, ADD COLUMN converted_contract_id uuid;
+      CREATE TABLE public.contract_draft_versions(draft_id uuid,revision int,payload jsonb);
+      ALTER TABLE public.contract_draft_documents ADD COLUMN draft_id uuid, ADD COLUMN revision int, ADD COLUMN organization_id uuid,
+        ADD COLUMN building_id uuid, ADD COLUMN document_sha256 text, ADD COLUMN template_sha256 text,
+        ADD COLUMN template_path text, ADD COLUMN template_snapshot jsonb, ADD COLUMN document_data jsonb;
+      ALTER TABLE public.contract_draft_signings ADD COLUMN organization_id uuid, ADD COLUMN building_id uuid, ADD COLUMN room_id uuid,
+        ADD COLUMN draft_id uuid, ADD COLUMN revision int, ADD COLUMN document_id uuid, ADD COLUMN document_sha256 text,
+        ADD COLUMN template_sha256 text, ADD COLUMN template_path text, ADD COLUMN template_snapshot jsonb, ADD COLUMN document_data jsonb,
+        ADD COLUMN terms jsonb, ADD COLUMN party_snapshot jsonb, ADD COLUMN creation_options jsonb, ADD COLUMN reservation_id uuid,
+        ADD COLUMN reservation_revision bigint, ADD COLUMN source_voucher_ids uuid[], ADD COLUMN received_on date,
+        ADD COLUMN contract_id uuid, ADD COLUMN contract_number text, ADD COLUMN request_id uuid, ADD COLUMN intent_hash text,
+        ADD COLUMN signed_by uuid, ADD COLUMN official_document_path text;
+      ALTER TABLE public.customers ADD COLUMN phone text, ADD COLUMN id_number text;
+      CREATE TABLE public.meters(id uuid,organization_id uuid,room_id uuid,building_id uuid,service_id uuid,status text,deleted_at timestamptz);
+      CREATE TABLE IF NOT EXISTS public.document_templates(id uuid,organization_id uuid,category text,is_active boolean,deleted_at timestamptz);
+      CREATE FUNCTION app_private.rent_support_draft_payload_v1(uuid,uuid,int,jsonb,boolean) RETURNS jsonb LANGUAGE sql AS $$ SELECT $4 $$;
+      CREATE FUNCTION app_private.validate_meter_boundary_payload_v1(uuid,uuid,uuid,jsonb) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+      CREATE FUNCTION app_private.assert_contract_transfer_draft_v1(uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+      CREATE FUNCTION app_private.assert_contract_move_in_boundaries_v1(uuid,uuid,text) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+      CREATE FUNCTION app_private.complete_contract_transfer_signing_v1(uuid,uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+    `);
+    const donor = await confirm(0, {early_reason:'SELF_FOUND'});
+    const source = {exit_case_id:donor.id, version:(await terms(0)).version};
+    const draft = id(950), document = id(951), template = id(952), request = id(953);
+    const original = contractPayload(0,{total:100_000});
+    const termsJson = JSON.stringify({form:original.contract, customers:[{id:newCustomers[0], full_name:'Khách nhận 1', phone:'', is_representative:true}], services:[]});
+    const sha = 'a'.repeat(64);
+    await db.query("INSERT INTO public.document_templates(id,organization_id,category,is_active) VALUES($1,$2,'CONTRACT_NEW',true)", [template,org]);
+    await db.query("INSERT INTO public.contract_drafts(id,organization_id,building_id,room_id,revision,template_id,payload,status) VALUES($1,$2,$3,$4,1,$5,$6,'EDITABLE')", [draft,org,building,rooms[0],template,termsJson]);
+    await db.query("INSERT INTO public.contract_draft_versions VALUES($1,1,$2)", [draft,termsJson]);
+    await db.query("INSERT INTO public.contract_draft_documents(id,draft_id,revision,organization_id,building_id,document_sha256,template_sha256,template_snapshot,document_data) VALUES($1,$2,1,$3,$4,$5,$5,$6,'{}')", [document,draft,org,building,sha,JSON.stringify({id:template})]);
+    const signSql = "SELECT public.sign_and_checkin_contract_draft_v1($1,$2,1,$3,$4,$5,$6,true,true,$7,$8) r";
+    const signArgs = (expected: unknown) => [org,draft,document,sha,request,START,JSON.stringify({state:'VERIFIED',readings:[]}),
+      JSON.stringify({transfer_support_amount:100_000,transfer_support_source:expected})];
+    await rejects(signSql,signArgs({...source,version:Number(source.version)+1}),'PT409',/Hồ sơ khách cũ/);
+    expect((await db.query<{status:string}>('SELECT status FROM public.contract_drafts WHERE id=$1',[draft])).rows[0].status).toBe('EDITABLE');
+    expect(await supportVouchers()).toHaveLength(0);
+    const args = signArgs(source);
+    const result = (await db.query<{r:Row}>(signSql,args)).rows[0].r;
+    expect((await db.query<{r:Row}>(signSql,args)).rows[0].r).toEqual(result);
+    expect(result.creation_options).toMatchObject({transfer_support_source:source});
+    expect(await paid(String(result.contract_id))).toBe(100_000);
+    expect(await paid(olds[0])).toBe(3_900_000);
+    expect(await supportVouchers()).toHaveLength(2);
+  });
+
+  it('replays an older completed amount-only request without posting again', async () => {
+    await confirm(0, {early_reason:'SELF_FOUND'});
+    const args = [JSON.stringify(contractPayload(0,{support:100_000})), 'old-completed-request'];
+    const before = (await db.query<{r:Row}>(CREATE,args)).rows[0].r;
+    await db.exec(sourceMigration);
+    expect((await db.query<{r:Row}>(CREATE,args)).rows[0].r).toEqual(before);
+    expect(await supportVouchers()).toHaveLength(2);
+  });
+});
+
+
+describe('đối chiếu cọc hóa đơn đầu sau khi đảo số hỗ trợ', () => {
+  const correction = readFileSync('supabase/migrations/20261201230332_doi_soat_coc_hoa_don_dau_khi_dao_ho_tro.sql', 'utf8');
+  async function installCoverageSchema() {
+    await db.exec(`ALTER TABLE public.invoices ADD COLUMN deleted_at timestamptz, ADD COLUMN previous_debt_sources jsonb DEFAULT '[]';
+      ALTER TABLE public.income_expenses ADD COLUMN payment_collection_id uuid, ADD COLUMN payment_id uuid;
+      CREATE TABLE public.invoice_payment_collections(id uuid PRIMARY KEY,status text);
+      CREATE TABLE public.payments(id uuid PRIMARY KEY,reversed_at timestamptz);`);
+    await db.exec(liveDefinitionOf('app_private.quote_room_transfer_deposit_v1'));
+  }
+
+  it.each(['unpaid','paid','historical'])('%s: tính lại số trên hóa đơn và khoản phải thu riêng', async (kind) => {
+    await installCoverageSchema();
+    if (kind !== 'historical') { await db.exec(correction); await db.exec(correction); }
+    await confirm(0,{early_reason:'SALE_ASSISTED',sale_name:'Sale Minh'});
+    const r=await createContract(0,{receipt:1_000_000,support:1_500_000,firstInvoice:1_500_000});
+    const receiving=(r.contract as Row).id, invoice=(r.invoice as Row).id, t=await terms(0);
+    if (kind==='paid') {
+      // Phiếu thu đã phân bổ cọc trong fixture. Bộ SQL TEST chạy cả writer thu hoá đơn.
+      await db.query("UPDATE public.invoices SET status='PAID',paid_amount=total_amount WHERE id=$1",[invoice]);
+      const voucher=(await db.query<{id:string}>(`INSERT INTO public.income_expenses(user_id,organization_id,contract_id,room_id,building_id,account_id,invoice_id,
+        type,total_amount,approval_status) VALUES($1,$2,$3,$4,$5,$6,$7,'INCOME',1500000,'APPROVED') RETURNING id`,[owner,org,receiving,rooms[0],building,cashAccount,invoice])).rows[0].id;
+      await db.query(`INSERT INTO public.income_expense_items(income_expense_id,income_expense_type_id,organization_id,description,quantity,unit_price,amount,accounting_class)
+        SELECT $1,id,$2,'Cọc đã thu trên hóa đơn',1,1500000,1500000,'DEPOSIT' FROM public.income_expense_types WHERE name='Tiền cọc' LIMIT 1`,[voucher,org]);
+      await db.query('SELECT public.recompute_contract_deposit_paid($1)',[receiving]);
+    }
+    const args=[org,t.exit_case_id,t.version,id(980),'Khách đổi phần hỗ trợ'];
+    const first=(await db.query<{r:Row}>(REVERSE,args)).rows[0].r;
+    expect((await db.query<{r:Row}>(REVERSE,args)).rows[0].r).toEqual(first);
+    if (kind==='historical') { await db.exec(correction); await db.exec(correction); }
+    const termsNow=(await db.query<{r:Row[]}>('SELECT public.read_contract_exit_early_terms_v1($1,NULL,$2,NULL) r',[org,t.exit_case_id])).rows[0].r[0];
+    const parts={state:'READY',invoiced:kind==='paid' ? 0 : 1_500_000,unbilled:1_500_000};
+    expect(termsNow.receiving_deposit_due).toEqual(parts);
+    const contract=(await db.query<Row>('SELECT deposit_debt_mode,deposit_paid::float8 paid FROM public.contracts WHERE id=$1',[receiving])).rows[0];
+    expect(contract).toEqual({deposit_debt_mode:kind==='historical'?'FIRST_INVOICE':'DEBT',paid:kind==='paid'?2_500_000:1_000_000});
+    expect((await db.query<Row>("SELECT amount::float8 amount FROM public.invoice_items WHERE invoice_id=$1 AND accounting_class='DEPOSIT'",[invoice])).rows)
+      .toEqual([{amount:1_500_000}]);
   });
 });

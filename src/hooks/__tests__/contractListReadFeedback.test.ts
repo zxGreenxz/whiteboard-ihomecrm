@@ -2,7 +2,23 @@ import {beforeEach,expect,it,vi} from 'vitest';
 const h=vi.hoisted(()=>({data:[] as unknown,count:0 as unknown,error:null as unknown,receipt:null as unknown,dependency:[] as unknown}));
 vi.mock('@tanstack/react-query',()=>({useQuery:(o:unknown)=>o,useMutation:(o:unknown)=>o,useQueryClient:()=>({invalidateQueries:vi.fn()})}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'actor'})}));
-vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:async()=>({data:h.data,error:h.error}),from:(table:string)=>{let writer=false;const b:Record<string,unknown>={};for(const name of ['select','is','eq','in','order','range','gte','lte','limit','maybeSingle'])b[name]=()=>b;b.update=()=>{writer=true;return b;};b.then=(resolve:(response:{data:unknown;count:unknown;error:unknown})=>unknown)=>Promise.resolve({data:writer?h.receipt:table==='contract_terminations'?h.dependency:h.data,count:h.count,error:h.error}).then(resolve);return b;}}}));
+vi.mock('@/integrations/supabase/client',()=>({supabase:{
+  rpc:async()=>({data:h.data,error:h.error}),
+  from:(table:string)=>{
+    let writer=false;
+    let from=0,to=999;
+    const b:Record<string,unknown>={};
+    for(const name of ['select','is','eq','in','order','gte','lte','limit','maybeSingle']) b[name]=()=>b;
+    b.range=(first:number,last:number)=>{from=first;to=Math.min(last,first+999);return b;};
+    b.update=()=>{writer=true;return b;};
+    b.then=(resolve:(response:{data:unknown;count:unknown;error:unknown})=>unknown)=>{
+      const data=writer?h.receipt:table==='contract_terminations'?h.dependency:h.data;
+      const page=table==='invoices'&&Array.isArray(data)?data.slice(from,to+1):data;
+      return Promise.resolve({data:page,count:h.count,error:h.error}).then(resolve);
+    };
+    return b;
+  },
+}}));
 import {contractsPagedQuery,useUnpaidInvoices,contractStatsQuery,useContractDashboardCounts,useDeleteContract} from '../useContracts';
 beforeEach(()=>{h.data=[];h.count=0;h.error=null;});
 it.each([null,undefined,{},[]])('does not call missing paged contracts an empty list %j',async data=>{h.data=data;await expect(contractsPagedQuery().queryFn()).rejects.toThrow();});
@@ -11,6 +27,12 @@ it('keeps a confirmed zero and empty contracts as valid',async()=>{h.data={total
 const useUnpaidRead=()=>(useUnpaidInvoices('contract') as unknown as {queryFn:()=>Promise<unknown>}).queryFn();
 it.each([null,[{id:'invoice',total_amount:'bad',paid_amount:0,remaining_amount:1}]])('does not authorize settlement from an incomplete unpaid source %j',async data=>{h.data=data;await expect(useUnpaidRead()).rejects.toThrow();});
 it('keeps confirmed unpaid amounts numeric without assuming a missing amount is zero',async()=>{h.data=[{id:'invoice',total_amount:'100',paid_amount:'0',remaining_amount:'100'}];await expect(useUnpaidRead()).resolves.toMatchObject([{total_amount:100,paid_amount:0,remaining_amount:100}]);});
+it('includes debt on invoice 1001 when the API caps each response at 1000 rows',async()=>{
+  h.data=Array.from({length:1001},(_,i)=>({id:String(i),total_amount:i===1000?'300000':'1',paid_amount:'0',remaining_amount:i===1000?'300000':'1'}));
+  const rows=await useUnpaidRead() as {total_amount:number;paid_amount:number}[];
+  expect(rows).toHaveLength(1001);
+  expect(rows.reduce((amount,row)=>amount+row.total_amount-row.paid_amount,0)).toBe(301000);
+});
 
 const queryRead=(hook:unknown)=>(hook as {queryFn:()=>Promise<unknown>}).queryFn();
 it.each([null,{}, {total:0,expiring:null,expired:0,terminated:0}])('missing contract stats never become zero %j',async data=>{h.data=data;await expect(contractStatsQuery().queryFn()).rejects.toThrow();});

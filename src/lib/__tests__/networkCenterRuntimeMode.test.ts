@@ -7,8 +7,7 @@ import {
 } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Route } from "react-router-dom";
-import { StaticRouter } from "react-router-dom/server";
+import { Route, StaticRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import type { PermissionsMap } from "@/hooks/useMyPermissions";

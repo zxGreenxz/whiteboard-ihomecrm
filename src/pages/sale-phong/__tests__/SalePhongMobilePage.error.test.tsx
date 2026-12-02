@@ -15,7 +15,7 @@ vi.mock('@/hooks/usePassListings', () => ({ usePassListings: () => passQuery }))
 vi.mock('@/pages/phong-trong/PhongTrongPage', () => ({ default: () => <div>Danh sách đã cache</div> }));
 vi.mock('@/components/sale-phong/QuickRoomBoard', () => ({ default: () => <div>Bảng cập nhật phòng</div> }));
 afterEach(() => { cleanup();Object.assign(query, { data: [{}], isLoading: false, isError: false });query.refetch.mockClear();Object.assign(tokenQuery,{data:[],status:'success',isError:false,error:null});tokenQuery.refetch.mockClear();Object.assign(passQuery,{data:[],status:'success',isError:false,error:null});passQuery.refetch.mockClear(); });
-const open = () => render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SalePhongMobilePage /></MemoryRouter>);
+const open = () => render(<MemoryRouter><SalePhongMobilePage /></MemoryRouter>);
 
 describe('authenticated sale error state', () => {
   it('does not advertise cached rooms after a refresh failure and provides retry', () => {

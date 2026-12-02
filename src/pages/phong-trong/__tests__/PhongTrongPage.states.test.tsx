@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 const open = (props: Parameters<typeof PhongTrongPage>[0] = { token: 'test-link' }) =>
-  render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><PhongTrongPage {...props} /></MemoryRouter>);
+  render(<MemoryRouter><PhongTrongPage {...props} /></MemoryRouter>);
 
 describe('public room data states', () => {
   it('an empty live result stays empty instead of displaying invented rooms', () => {

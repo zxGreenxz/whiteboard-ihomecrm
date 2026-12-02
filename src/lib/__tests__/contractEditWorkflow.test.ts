@@ -2,9 +2,10 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 import {runContractEdit,loadContractEditJob,contractEditValveStore,CONTRACT_EDIT_NAMESPACE,type ContractEditRequest,type ContractEditSnapshot,type ContractEditPorts} from '../contractEditWorkflow';
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
-const request:ContractEditRequest={contractId:'c1',expectedCustomers:[{customer_id:'old',is_representative:true,notes:null}],updates:{rent_price:200},fieldsFingerprint:'new-form',customers:[{customer_id:'customer1',is_representative:true,notes:null}],services:[{service_id:'s1',unit_price:50,initial_reading:null}]};
+const openedAt='2026-12-02T00:00:00Z';
+const request:ContractEditRequest={contractId:'c1',expectedUpdatedAt:openedAt,expectedCustomers:[{customer_id:'old',is_representative:true,notes:null}],updates:{rent_price:200},fieldsFingerprint:'new-form',customers:[{customer_id:'customer1',is_representative:true,notes:null}],services:[{service_id:'s1',unit_price:50,initial_reading:null}]};
 let actual:ContractEditSnapshot;let ports:ContractEditPorts;
-beforeEach(()=>{localStorage.clear();actual={contract:{id:'c1',organization_id:'o1',rent_price:100},customers:[{customer_id:'old',is_representative:true,notes:null}],services:[]};ports={read:vi.fn(async()=>structuredClone(actual)),update:vi.fn(async input=>{Object.assign(actual.contract,input.updates);return actual.contract;}),customers:vi.fn(async(input)=>{input.onPhase?.('deleting');actual.customers=[];input.onPhase?.('deleted');input.onPhase?.('inserting');actual.customers=input.customers;input.onPhase?.('done');}),services:vi.fn(async(input)=>{input.onPhase?.('deleting');actual.services=[];input.onPhase?.('deleted');input.onPhase?.('inserting');actual.services=input.services;input.onPhase?.('done');})};});
+beforeEach(()=>{localStorage.clear();actual={contract:{id:'c1',organization_id:'o1',room_id:'r1',updated_at:openedAt,rent_price:100},customers:[{customer_id:'old',is_representative:true,notes:null}],services:[]};ports={read:vi.fn(async()=>structuredClone(actual)),update:vi.fn(async input=>{Object.assign(actual.contract,input.updates);return actual.contract;}),customers:vi.fn(async(input)=>{input.onPhase?.('deleting');actual.customers=[];input.onPhase?.('deleted');input.onPhase?.('inserting');actual.customers=input.customers;input.onPhase?.('done');}),services:vi.fn(async(input)=>{input.onPhase?.('deleting');actual.services=[];input.onPhase?.('deleted');input.onPhase?.('inserting');actual.services=input.services;input.onPhase?.('done');})};});
 it('lưu marker trước writer, exact core và relations xong mới xóa snapshot',async()=>{const update=ports.update;ports.update=vi.fn(async input=>{expect(await loadContractEditJob('c1')).toMatchObject({contractId:'c1',corePhase:'sending'});return update(input);});await expect(runContractEdit(request,ports)).resolves.toMatchObject({contractId:'c1'});expect(await loadContractEditJob('c1')).toBeNull();expect(ports.customers).toHaveBeenCalledWith(expect.objectContaining({organizationId:'o1'}));});
 // Đợt 7 (cách A): đọc lại chưa khớp giá trị đích thì gửi lại ĐÚNG giá trị đã lưu trong dấu, không phải nội dung form mới.
 it('core receipt null không bắt đầu quan hệ; lần sau đọc chưa khớp thì gửi lại đúng giá trị đã lưu trong dấu, không dùng nội dung form mới',async()=>{ports.update=vi.fn(async()=>null);await expect(runContractEdit(request,ports)).rejects.toThrow(/đối chiếu/);expect(ports.customers).not.toHaveBeenCalled();expect(await loadContractEditJob('c1')).toMatchObject({corePhase:'sending'});await expect(runContractEdit({...request,updates:{rent_price:999}},ports)).rejects.toThrow(/đối chiếu/);expect(ports.update).toHaveBeenCalledTimes(2);expect(ports.update).toHaveBeenLastCalledWith(expect.objectContaining({updates:{rent_price:200}}));expect(ports.customers).not.toHaveBeenCalled();});
@@ -28,11 +29,30 @@ it('atomic membership receives original baseline and safely recovers an unknown 
 it('unknown atomic write with unchanged baseline retries CAS, concurrent members are never adopted',async()=>{ports.customers=vi.fn(async input=>{input.onPhase?.('reconciling');throw new TypeError('Failed to fetch');});await expect(runContractEdit(request,ports)).rejects.toThrow();actual.customers=[{customer_id:'concurrent',is_representative:true}];await expect(runContractEdit(request,ports)).rejects.toThrow();expect(ports.customers).toHaveBeenCalledOnce();});
 it('stale form membership is rejected before any writer even when the save-time read includes the concurrent member',async()=>{const expectedCustomers=structuredClone(actual.customers);actual.customers.push({customer_id:'concurrent',is_representative:false,notes:null});await expect(runContractEdit({...request,expectedCustomers},ports)).rejects.toThrow(/khách hàng.*thay đổi|thay đổi.*khách hàng/i);expect(ports.update).not.toHaveBeenCalled();expect(ports.customers).not.toHaveBeenCalled();expect(await loadContractEditJob('c1')).toBeNull();});
 
+it('từ chối form cũ trước khi ghi dù giá thuê vẫn trùng giá ban đầu',async()=>{
+ actual.contract.updated_at='2026-12-02T01:00:00Z';
+ actual.contract.notes='Ghi chú của người khác';
+ await expect(runContractEdit(request,ports)).rejects.toThrow(/từ lúc mở form/);
+ expect(ports.update).not.toHaveBeenCalled();
+ expect(await loadContractEditJob('c1')).toBeNull();
+});
+
 // ── Đợt 7 (plan sửa khoá vĩnh viễn): kho dấu riêng của sửa hợp đồng, cách A + hộp cảnh báo chung ─────────────────────
 describe('đợt 7: sửa hợp đồng không còn khoá vĩnh viễn',()=>{
  const key='ihome:contract-edit-pending:v1:u1:c1';
  const seed=(over:Record<string,unknown>={})=>localStorage.setItem(key,JSON.stringify({version:1,actorId:'u1',attemptId:'legacy-attempt',contractId:'c1',organizationId:'o1',fieldsFingerprint:'old-form',updates:{rent_price:200},before:{rent_price:100},corePhase:'sending',customersPhase:'not-started',servicesPhase:'not-started',customers:request.customers,services:request.services,baseline:{customers:[{customer_id:'old',is_representative:true,notes:null}],services:[]},startedAt:new Date(Date.now()-10*60_000).toISOString(),...over}));
  const valve=()=>({report:vi.fn()});
+ it('intent cũ chứa phòng hiện tại tiếp tục an toàn với CAS và loại room_id khỏi PATCH',async()=>{
+  seed({updates:{room_id:'r1',rent_price:200},before:{room_id:'r1',rent_price:100}});
+  await runContractEdit(request,ports);
+  expect(ports.update).toHaveBeenCalledWith(expect.objectContaining({expectedUpdatedAt:openedAt,updates:{rent_price:200}}));
+ });
+ it('intent cũ trỏ phòng khác giữ dấu để đối chiếu và dừng trước writer',async()=>{
+  seed({updates:{room_id:'r2',rent_price:200},before:{room_id:'r1',rent_price:100}});
+  await expect(runContractEdit(request,ports)).rejects.toThrow(/phòng đã thay đổi/);
+  expect(ports.update).not.toHaveBeenCalled();
+  expect(await loadContractEditJob('c1')).not.toBeNull();
+ });
  it('lệnh không tới máy chủ: lần sau đọc chưa khớp ⇒ gửi lại đúng giá trị trong dấu, hoàn tất, gỡ dấu',async()=>{
   const update=ports.update;ports.update=vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockImplementation(update);
   await expect(runContractEdit(request,ports)).rejects.toThrow(/đối chiếu/);

@@ -26,7 +26,7 @@ const invoke: ExitEarlyTermsInvoker = (name, args) => {
 export const EXIT_EARLY_TERMS_KEY = 'contract-exit-early-terms';
 /** Mọi màn đọc trạng thái phòng, hồ sơ trả phòng và hoa hồng đổi theo trường hợp trả phòng trước hạn. */
 const AFFECTED_KEYS = [EXIT_EARLY_TERMS_KEY, 'contract-exit-cases', 'contract-exit-case', 'sale-room-inventory', 'my-available-rooms',
-  'phong-trong', 'room-sale-locks', 'rooms', 'contracts', 'contract', 'income-expenses', 'contract-commission-followups', 'deposits'];
+  'phong-trong', 'room-sale-locks', 'rooms', 'contracts', 'contract', 'income-expenses', 'contract-commission-followups', 'deposits', 'deposit-dashboard'];
 
 function filterKey(filter: EarlyTermsFilter | null) {
   if (!filter) return null;

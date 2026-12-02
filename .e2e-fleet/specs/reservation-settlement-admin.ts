@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { queryTestFixture } from '../support/test-project-sql';
 
 export const RESERVATION_DEMO_ORG = 'dddd0000-0000-4000-8000-000000000001';
 const OWNER = 'de6f33f3-349f-4bec-bd3d-106192f6715e';
-const PROJECT = 'tryymsxyyckgbrmmvozx';
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 function checked(marker: string, roomId: string) {
   if (!/^\[E2E-RESERVATION:[0-9a-f-]{36}\]$/.test(marker) ||
@@ -13,22 +12,7 @@ function checked(marker: string, roomId: string) {
 }
 async function sql<T>(query: string, readOnly = false): Promise<T[]> {
   if (process.env.FLEET_RESERVATION_LIVE !== '1') throw new Error('FLEET_RESERVATION_LIVE=1 is required');
-  // Worktrees intentionally do not receive a copied vault. Prefer the
-  // process-scoped credential loaded by the caller; keep the local-vault path
-  // only as a fallback for runs from the primary checkout.
-  let pat = process.env.SUPABASE_PAT;
-  if (!pat) {
-    const vault = readFileSync(new URL('../../CLAUDE.local.md', import.meta.url), 'utf8');
-    pat = vault.match(/\bsbp_[A-Za-z0-9_-]+\b/)?.[0];
-  }
-  if (!pat) throw new Error('Missing SUPABASE_PAT for DEMO fixture');
-  const response = await fetch(`https://api.supabase.com/v1/projects/${PROJECT}/database/query`, {
-    method: 'POST', headers: { Authorization: `Bearer ${pat}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, read_only: readOnly }),
-  });
-  const body = await response.text();
-  if (!response.ok) throw new Error(`DEMO fixture SQL ${response.status}: ${body.replaceAll(pat, '[REDACTED]').slice(0, 1800)}`);
-  return JSON.parse(body) as T[];
+  return queryTestFixture<T>(query, readOnly);
 }
 export interface ReservationLiveFixture {
   voucher_id: string; room_id: string; room_name: string; account_id: string;

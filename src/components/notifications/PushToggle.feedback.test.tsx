@@ -66,7 +66,7 @@ it('already-disabled is neutral information instead of another success',async()=
 });
 function Where(){return <p data-testid="where">{useLocation().pathname}</p>;}
 it('Tài khoản mobile không còn công tắc push tự dựng; một mục dẫn sang Cài đặt thông báo',()=>{
- render(<MemoryRouter initialEntries={['/account/profile']} future={{v7_startTransition:true,v7_relativeSplatPath:true}}><Routes><Route path="/account/profile" element={<AccountMobilePage/>}/><Route path="*" element={<Where/>}/></Routes></MemoryRouter>);
+ render(<MemoryRouter initialEntries={['/account/profile']}><Routes><Route path="/account/profile" element={<AccountMobilePage/>}/><Route path="*" element={<Where/>}/></Routes></MemoryRouter>);
  expect(screen.queryByRole('button',{name:'Thông báo đẩy'})).toBeNull();
  expect(io.subscribed).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:/Cài đặt thông báo/}));

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { login } from './auth';
+import { USERS, login } from './auth';
 import { isContractListRead, listReadRows, readRpcAllowlist, uiPreferenceFakeBody } from '../support/read-rpc-allowlist';
 
 const TEST_HOST = 'hzulujxgonszuleqticb.supabase.co';
@@ -28,7 +28,7 @@ test('TEST DEMO: returned contract mobile status loads from existing readers wit
       if (url.pathname === '/auth/v1/token' && method === 'POST') {
         const grant = url.searchParams.get('grant_type');
         const body = request.postDataJSON();
-        if (grant === 'refresh_token' || (grant === 'password' && body.email === 'demo.chunha@username.ihomecrm.local')) {
+        if (grant === 'refresh_token' || (grant === 'password' && body.email === USERS.chunha)) {
           return route.continue();
         }
       }

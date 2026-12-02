@@ -1,4 +1,9 @@
 import { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { saveIncompleteBrowserFixture } from '../lib/ci-live-browser-recovery.mjs';
+import { newVoucherReadFixture } from '../test-voucher-detail-read-authz.mjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // PostgreSQL is the external boundary. This double preserves session-level
@@ -111,6 +116,87 @@ describe('TEST durable run ownership', () => {
     let entered = false;
     await expect(withTestLock(context, async () => { entered = true; })).rejects.toThrow();
     expect(entered).toBe(false);
+  });
+
+  it('keeps only whitelisted ownership of unfinished fixtures and retains their TEST lock', async () => {
+    const output = await mkdtemp(join(tmpdir(),'test-lock-recovery-'));
+    const organizationId = '04ee6c99-7395-484b-b72f-3ef0f574dd15';
+    const templateId = 'e24ff303-c1a4-4e54-9cbc-66ed09ebdfde';
+    const ownerId = 'e9043207-d170-4fea-b3ef-dca3b719bdda';
+    const email = 'task8-'+organizationId+'-owner@example.invalid';
+    const manager = 'task8-'+organizationId+'-manager@example.invalid';
+    const marker = 'task8-'+organizationId;
+    const templatePath = ownerId+'/'+marker+'/'+templateId+'.docx';
+    const descriptor = () => ({kind:'rent-support',project:'hzulujxgonszuleqticb',organizationId,templateId,
+      users:[[email,ownerId],[manager,null]],password:'fake-password',authorization:'fake-token',templatePath});
+    const saveIncompleteFixture = vi.fn(record=>saveIncompleteBrowserFixture(record,output));
+    try {
+      await expect(withTestLock(context, async lease => {
+        const completed=Symbol('completed'), unfinished=Symbol('unfinished');
+        markTestCleanupRequired(lease,context.test,completed,()=>{throw new Error('completed owner reported');});
+        markTestCleanupRequired(lease,context.test,unfinished,descriptor);
+        await withTestCleanup(lease,context.test,async()=>{},completed);
+        await withTestCleanup(lease,context.test,async()=>{throw new Error('cleanup interrupted');},unfinished);
+      },{saveIncompleteFixture})).rejects.toThrow('Chưa xác minh dọn TEST');
+      expect(saveIncompleteFixture).toHaveBeenCalledTimes(1);
+      const files=await readdir(output);
+      expect(files).toHaveLength(1);
+      const record=JSON.parse(await readFile(join(output,files[0]),'utf8'));
+      expect(record).toEqual({schemaVersion:1,kind:'rent-support',project:'hzulujxgonszuleqticb',
+        organizationId,templateId,marker,templatePath,users:[{email,userId:ownerId},{email:manager,userId:null}]});
+      expect(db.marker).not.toBeNull();
+      await expect(saveIncompleteBrowserFixture({...descriptor(),users:[['shared@company.test',null]]},output))
+        .rejects.toThrow('Unexpected synthetic fixture identity');
+      await expect(saveIncompleteBrowserFixture({...descriptor(),templateId:'fake-token'},output))
+        .rejects.toThrow('Invalid TEST fixture identifier');
+      await expect(saveIncompleteBrowserFixture({...descriptor(),templatePath:'secret/path'},output))
+        .rejects.toThrow('Invalid TEST fixture storage path');
+      expect(await readdir(output)).toEqual(files);
+    } finally { await rm(output,{recursive:true,force:true}); }
+  });
+
+  it('emits no recovery record when the test fails after verified cleanup', async () => {
+    const saveIncompleteFixture=vi.fn();
+    await expect(withTestLock(context,async lease=>{
+      markTestCleanupRequired(lease,context.test,undefined,()=>({kind:'rent-support'}));
+      await withTestCleanup(lease,context.test,async()=>{});
+      throw new Error('assertion failed');
+    },{saveIncompleteFixture})).rejects.toThrow('assertion failed');
+    expect(saveIncompleteFixture).not.toHaveBeenCalled();
+    expect(db.marker).toBeNull();
+  });
+
+  it('preallocates voucher ownership before auth returns and keeps existing voucher data out of the recovery file', async () => {
+    const directory=await mkdtemp(join(tmpdir(),'voucher-read-recovery-'));
+    const project='hzulujxgonszuleqticb', org='04ee6c99-7395-484b-b72f-3ef0f574dd15';
+    const existingOwner='8bf4a4c3-a4e5-4ea7-bc5f-2d357f93f861', actualActor='dbf59c4d-689c-4798-9e6b-23de148dbefe';
+    try {
+      const fixture=newVoucherReadFixture(project,org,existingOwner);
+      expect(fixture.fixtureIds).toHaveLength(10);
+      expect(new Set(fixture.fixtureIds).size).toBe(10);
+      expect(fixture.describe(undefined).users).toEqual([[fixture.email,null]]);
+      expect(fixture.describe(actualActor).users).toEqual([[fixture.email,actualActor]]);
+      await saveIncompleteBrowserFixture({...fixture.describe(undefined),
+        originalVoucher:{id:existingOwner,name:'historic detail'},authorization:'fake-jwt',setupSql:fixture.fees.setupSql},directory);
+      const [file]=await readdir(directory);
+      const record=JSON.parse(await readFile(join(directory,file),'utf8'));
+      expect(record).toEqual({schemaVersion:1,kind:'voucher-read',project,organizationId:org,
+        users:[{email:fixture.email,userId:null}],voucherIds:Object.values(fixture.fixtures),accountIds:fixture.accountIds,
+        membershipId:fixture.membershipId,bindingId:fixture.bindingId,feeScopeId:fixture.fees.scope,
+        feeBuildingIds:[fixture.fees.assigned,fixture.fees.other],feeOverrideIds:fixture.fees.permissionIds});
+      expect(JSON.stringify(record)).not.toContain(existingOwner);
+    } finally { await rm(directory,{recursive:true,force:true}); }
+  });
+
+  it('retiring CI actors preserves the durable lock when another fixture still needs cleanup', async () => {
+    const actors = Symbol('CI actors');
+    await expect(withTestLock(context, async lease => {
+      markTestCleanupRequired(lease, context.test, actors);
+      markTestCleanupRequired(lease, context.test);
+      await expect(withTestCleanup(lease, context.test, async () => { throw new Error('fixture remains'); })).rejects.toThrow('fixture remains');
+      await withTestCleanup(lease, context.test, async () => {}, actors);
+    })).rejects.toThrow(/dọn/);
+    expect(db.marker).not.toBeNull();
   });
 
   it('never cleans or deletes another owner token after session loss', async () => {

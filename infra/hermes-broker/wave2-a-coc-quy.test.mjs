@@ -58,9 +58,12 @@ const webIds = env => env.call(`SELECT COALESCE(jsonb_agg(ie.id ORDER BY ie.vouc
     AND NOT EXISTS(SELECT 1 FROM public.deposit_management_exclusions ex WHERE ex.voucher_id=ie.id)
     AND EXISTS(SELECT 1 FROM public.income_expense_items it JOIN public.income_expense_types t ON t.id=it.income_expense_type_id AND t.is_deposit
       WHERE it.income_expense_id=ie.id)`, [ORG]);
-// Tổng web: RPC get_reservation_deposit_summary như useReservationDepositSummary (không lọc toà = toàn phạm vi RLS).
-const webSummary = async (env, buildings = null) => {
-  const raw = await env.call('SELECT public.get_reservation_deposit_summary($1::uuid[]) result', [buildings]);
+// useReservationDepositSummary lấy toà từ phiếu thấy qua RLS của tổ chức, rồi gọi đúng RPC KPI cũ.
+const webSummary = async (env, buildings = null, org = ORG) => {
+  const raw = await env.call(`SELECT public.get_reservation_deposit_summary(ARRAY(
+    SELECT DISTINCT building_id FROM public.income_expenses WHERE organization_id=$1 AND type='INCOME'
+      AND contract_id IS NULL AND deleted_at IS NULL AND ($2::uuid[] IS NULL OR building_id=ANY($2))
+  )) result`, [org,buildings]);
   return { holdingAmount: String(Number(raw.holding_amount)), approvedCount: raw.approved_count, unapprovedCount: raw.unapproved_count,
     cancelledCount: raw.cancelled_count };
 };
@@ -119,6 +122,21 @@ test('ctx chỉ toà A (kết nối thu hẹp): không trả phiếu ở B dù w
   assert.ok(value.rows.every(row => row.buildingId === BUILDING));
   assert.deepEqual(norm(value.summary), await webSummary(env, [BUILDING]));
   assert.deepEqual(norm(value.summary), { holdingAmount: '2000000', approvedCount: 1, unapprovedCount: 1, cancelledCount: 1 });
+}));
+
+test('người thấy phiếu của hai công ty: tổng cọc của công ty đang chọn bằng Hermes; lọc toà công ty kia trả zero', () => inCase(async env => {
+  const foreignBook = u(312);
+  await env.db.exec(`INSERT INTO public.accounts VALUES('${foreignBook}','${FOREIGN}','${USER}','Sổ thử công ty thứ hai',null,false,null);
+    INSERT INTO public.income_expenses(id,organization_id,user_id,code,type,name,building_id,account_id,voucher_date,total_amount,approval_status)
+      VALUES('${RV_FOREIGN}','${FOREIGN}','${USER}','PT-F','INCOME','Cọc thử công ty thứ hai','${OTHER_ORG_BUILDING}','${foreignBook}','2026-10-15',80000,'APPROVED');
+    INSERT INTO public.income_expense_items(income_expense_id,income_expense_type_id,amount,unit_price,quantity)
+      VALUES('${RV_FOREIGN}','${DEPOSIT_TYPE}',80000,80000,1);`);
+  const second = await webSummary(env,null,FOREIGN);
+  assert.deepEqual(second,{holdingAmount:'80000',approvedCount:1,unapprovedCount:0,cancelledCount:0});
+  const first = await webSummary(env);
+  assert.deepEqual(first,norm((await direct(env)).summary));
+  assert.equal(first.holdingAmount,'2600000');
+  assert.deepEqual(await webSummary(env,[OTHER_ORG_BUILDING]),{holdingAmount:'0',approvedCount:0,unapprovedCount:0,cancelledCount:0});
 }));
 
 const identity = (read, buildings) => ({ row: { organizationId: ORG }, effective: { read, action: [] },

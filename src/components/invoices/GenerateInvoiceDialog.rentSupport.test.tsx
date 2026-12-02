@@ -34,6 +34,7 @@ beforeEach(() => {
 function open() {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={query}><GenerateInvoiceDialog open onOpenChange={() => {}} /></QueryClientProvider>);
+  fireEvent.change(screen.getByLabelText('Tháng'), { target: { value: '2026-11' } });
   fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
   fireEvent.keyDown(screen.getByRole('option', { name: 'c1 - Room' }), { key: 'Enter' });
   return query;

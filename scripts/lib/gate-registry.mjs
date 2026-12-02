@@ -76,7 +76,8 @@ for (const [id, job, command, args] of [
   ['edge-deno-door-access', 'quality-gates', 'deno', ['test', '--config', 'supabase/functions/door-access/deno.json']],
   ['edge-deno-meter-capture', 'quality-gates', 'deno', ['test', '--config', 'supabase/functions/meter-capture-worker/deno.json']],
   ['meter-capture-python', 'quality-gates', 'node', ['--test']],
-  ['e2e-fleet', 'quality-gates', 'node', ['node_modules/@playwright/test/cli.js', 'test', '--config', '.e2e-fleet/playwright.config.ts']],
+  ['e2e-fleet', 'live-browser-tests', 'node', ['scripts/ci-live-browser.mjs','--suite','e2e-fleet']],
+  ['voucher-detail-read-test', 'live-browser-tests', 'node', ['scripts/ci-live-browser.mjs','--suite','voucher-detail-read-test']],
   ['e2e-personal-finance-demo', 'quality-gates', 'node', ['node_modules/@playwright/test/cli.js', 'test', '--config', '.e2e-fleet/playwright.config.ts']],
   ['e2e-personal-finance-product', 'quality-gates', 'node', ['node_modules/@playwright/test/cli.js', 'test', '--config', '.e2e-fleet/playwright.config.ts']],
   ['e2e-bank-events', 'quality-gates', 'node', ['node_modules/@playwright/test/cli.js', 'test', '--config', '.e2e-fleet/playwright.config.ts']],
@@ -84,6 +85,10 @@ for (const [id, job, command, args] of [
   gates[`suite:${id}`] = { id: `suite:${id}`, command, args, job, local: command !== 'deno', evidenceClass: 'static', inputs: broadInputs, requires: [] };
 }
 
+export const isCiTestBrowserSuite = id => id === 'e2e-fleet' || id === 'voucher-detail-read-test';
+for (const id of ['e2e-fleet','voucher-detail-read-test']) {
+  Object.assign(gates[`suite:${id}`], { local: false, evidenceClass: 'live', timeoutMinutes: 230, requires: ['TEST_SUPABASE_REF', 'TEST_SUPABASE_POOLER_HOST', 'TEST_SUPABASE_DB_PASSWORD', 'TEST_SUPABASE_SECRET_KEY', 'TEST_ENV_PASSWORD_SEED', 'TEST_SUPABASE_PUBLISHABLE_KEY'], inputs: [...broadInputs, '.e2e-fleet/**'] });
+}
 gates['suite:edge-deno-llm-proxy'].inputs = [...broadInputs, 'deno.lock'];
 gates['suite:meter-capture-python'].inputs = [...broadInputs, 'infra/meter-capture-worker/**', '.github/workflows/ci-gates.yml'];
 
@@ -135,6 +140,13 @@ export function getGate(id, plan) {
     const selection = plan?.suiteSelections?.find((s) => s.id === suiteId);
     if (!selection || !selection.files?.length) throw new Error(`Missing selected tests: ${suiteId}`);
     if (selection.files.some(isDeferredTest)) throw new Error(`DEFERRED test selected: ${suiteId}`);
+    if (isCiTestBrowserSuite(suiteId)) {
+      if (plan.environment !== 'ci') throw new Error('Only approved offline suites run locally through the default browser gate');
+      if (selection.files.some(file => !/^\.e2e-fleet\/specs\/[a-zA-Z0-9/_-]+\.spec\.ts$/.test(file))) throw new Error('Invalid browser spec path');
+      if (suiteId === 'voucher-detail-read-test' && (selection.files.length !== 1 || selection.files[0] !== '.e2e-fleet/specs/voucher-detail-read-scope.spec.ts')) throw new Error('Invalid voucher spec selection');
+      gate.args.push(...selection.files);
+      return gate;
+    }
     if (suiteId.startsWith('e2e-') && !isOfflineBrowserSelection(suiteId, selection.files)) {
       throw new Error('Only explicitly approved offline browser suites may run through the default browser gate');
     }
@@ -153,7 +165,10 @@ export function getGate(id, plan) {
       gate.args.push(...files);
     }
     if (gate.command === 'deno') gate.args.push('--allow-env');
-    if (suiteId.startsWith('e2e-')) gate.args.push('--workers=1', '--reporter=list');
+    if (suiteId.startsWith('e2e-')) {
+      // Playwright clears its output directory on startup. Concurrent gates keep their own evidence.
+      gate.args.push('--workers=1', '--reporter=list', '--output', `.e2e-fleet/test-results/${suiteId}`);
+    }
     // Broad CI owns the full app suite; targeted local feedback remains available.
     if (suiteId === 'app-unit' && selection.mode === 'all') gate.local = false;
   }

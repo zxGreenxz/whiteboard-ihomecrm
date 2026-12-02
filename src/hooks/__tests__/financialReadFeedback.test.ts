@@ -3,7 +3,7 @@ import {renderHook,cleanup} from "@testing-library/react";
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 const io=vi.hoisted(()=>({rpc:vi.fn()}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'org-a'})}));
-vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{const q={select:()=>q,eq:()=>q,order:()=>q,range:async()=>({data:[],error:null})};return q;},rpc:io.rpc}}));
+vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{const q={select:()=>q,eq:()=>q,is:()=>q,order:()=>q,limit:async()=>({data:[],error:null}),range:async()=>({data:[],error:null})};return q;},rpc:io.rpc}}));
 vi.mock('@tanstack/react-query',()=>({useQuery:(options:unknown)=>options,useMutation:(options:unknown)=>options,useQueryClient:()=>({invalidateQueries:vi.fn()}),keepPreviousData:(value:unknown)=>value}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
 import {useMyCashbookAccessV2,useCashbookVisibilityV2,useCustodianCashbooksV2} from '../income-expenses/financeV2Mutations';
@@ -27,7 +27,12 @@ describe('báo cáo không dùng zero khi thiếu số liệu',()=>{
  it.each([null,undefined,'',NaN,Infinity,true])('từ chối số bắt buộc %s',value=>{expect(()=>financialReadNumber(value)).toThrow();});
 });
 
-it.each([null,{}])('tổng cọc thiếu dữ liệu không thành zero %s',async data=>{io.rpc.mockResolvedValue({data,error:null});const query=useReservationDepositSummary() as unknown as {queryFn:()=>Promise<unknown>};await expect(query.queryFn()).rejects.toThrow();});
+it.each([null,{}])('tổng cọc thiếu dữ liệu không thành zero %s',async data=>{
+  io.rpc.mockResolvedValue({data,error:null});
+  const query=useReservationDepositSummary() as unknown as {queryFn:()=>Promise<unknown>};
+  await expect(query.queryFn()).rejects.toThrow('Chưa đọc');
+  expect(io.rpc).toHaveBeenCalledWith('get_reservation_deposit_summary',{p_building_ids:[]});
+});
 it('trạng thái phí không biến tiền đã đóng lỗi thành chưa đóng',async()=>{io.rpc.mockResolvedValue({data:[{building_id:'b1',category_key:'wifi',paid_amount:'invalid',draft_amount:0}],error:null});const {result}=renderHook(()=>usePeriodFeeStatus('2026-09',['wifi'],['b1']));await expect((result.current as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();});
 
 it.each([null,{}, {contractId:'c1',alreadyPaid:null}, {contractId:'c1',alreadyPaid:true}])('thưởng Sale chưa xác minh không thành chưa trả %s',async data=>{io.rpc.mockResolvedValue({data,error:null});const query=useSaleBonusStatus('c1') as unknown as {queryFn:()=>Promise<unknown>};await expect(query.queryFn()).rejects.toThrow();});

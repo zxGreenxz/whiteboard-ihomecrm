@@ -4,6 +4,16 @@
 // nhập; máy chủ kiểm lại đúng hai trần này.
 import { isTransferReason, type ContractExitEarlyTerms } from '@/lib/contractExitEarlyTerms';
 
+import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
+
+export const STALE_EXIT_SUPPORT_MESSAGE = 'Hồ sơ khách cũ đã thay đổi. Tải lại hồ sơ rồi xác nhận số tiền hỗ trợ.';
+
+export function isStaleExitSupportError(error: unknown): boolean {
+  const detail = error instanceof FinancialWorkflowError && error.outcome === 'failure' ? error.cause : error;
+  return !!detail && typeof detail === 'object' && 'code' in detail && detail.code === 'PT409'
+    && 'message' in detail && detail.message === STALE_EXIT_SUPPORT_MESSAGE;
+}
+
 type PendingRow = Pick<ContractExitEarlyTerms, 'pending_link' | 'early_reason' | 'created_at' | 'exit_case_id'>;
 
 /** Hồ sơ còn chờ nối mà máy chủ sẽ nối trước: cũ nhất trước, cùng thứ tự trigger tự nối. */

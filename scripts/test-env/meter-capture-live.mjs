@@ -15,7 +15,7 @@ import { matKhauTest } from './hau-ky.mjs';
 import { chromeBuildEnv } from './chrome.mjs';
 import { probeTarget, verifyTestTarget } from '../lib/e2e-fleet-runner.mjs';
 import { assertTestLease, withTestCleanup, withTestLock } from './lock.mjs';
-import { inspectFixture, METER_TEST_REF, newFixture, provisionFixture, retireFixture, verifyFixture } from './meter-capture-fixture.mjs';
+import { inspectFixture, METER_TEST_ORG, METER_TEST_REF, newFixture, provisionFixture, retireFixture, verifyFixture } from './meter-capture-fixture.mjs';
 import { MeterTestHttpError, withMeterReadRetry } from './meter-capture-readiness.mjs';
 
 const exec = promisify(execFile), TEST_ORIGIN=`https://${METER_TEST_REF}.supabase.co`;
@@ -82,25 +82,19 @@ async function startTestPreview(cred,sha,base){
  }catch(error){await stopOwned(run);throw error;}
 }
 
-async function main(){
- assert.deepEqual(process.argv.slice(2),['--run'],'Usage: node scripts/test-env/meter-capture-live.mjs --run');
- assert.equal(git('status','--porcelain'),'', 'Commit reviewed source first; official receipt requires a clean worktree.');
- const sha=git('rev-parse','HEAD');
- if(process.env.EXPECTED_SOURCE_SHA)assert.equal(process.env.EXPECTED_SOURCE_SHA,sha);
- const ffmpeg=process.env.FLEET_METER_FFMPEG,launcher=process.env.METER_LIVE_WORKER_LAUNCHER;
+export async function withMeterCaptureBrowserFixture({context,lease,directory:parentDirectory,env,organizationId},run){
+ const {test,cred}=context,sha=env.EXPECTED_SOURCE_SHA,base=env.FLEET_BASE_URL;
+ assert.equal(cred.testRef,METER_TEST_REF);
+ const ffmpeg=env.FLEET_METER_FFMPEG,launcher=env.METER_LIVE_WORKER_LAUNCHER,actorEmail=env.METER_TEST_ACTOR_EMAIL;
  assert(ffmpeg&&isAbsolute(ffmpeg),'Pinned absolute FLEET_METER_FFMPEG required');
  assert(launcher&&isAbsolute(launcher),'Reviewed absolute METER_LIVE_WORKER_LAUNCHER required');
+ assert(actorEmail,'TEST fixture actor email missing');
  await realpath(ffmpeg);await realpath(launcher);
- const cred=credential();assert.equal(cred.testRef,METER_TEST_REF);assert(cred.testPat&&cred.testPublishableKey,'TEST PAT and publishable key required');
- const actorEmail=process.env.METER_TEST_ACTOR_EMAIL;assert(actorEmail,'TEST actor email must be supplied privately through env');
- const base=process.env.FLEET_BASE_URL??'http://127.0.0.1:5199';assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/,'This provisioner launches only its own TEST loopback preview');
- const preview=await startTestPreview(cred,sha,base);
- try{
- assert.equal(git('rev-parse','HEAD'),sha);assert.equal(git('status','--porcelain'),'','Source changed during TEST build');
- const {test}=await ketNoi(cred);
- await withTestLock({cred,test},async lease=>{
+ await assertTestLease(lease,test);
   const [actor]=psqlJson(test,`SELECT id FROM auth.users WHERE email=${lit(actorEmail)}`);assert(actor&&uuid.test(actor.id),'TEST actor missing');
-  const fixture=newFixture(actor.id,sha,actorEmail),directory=resolve(repoRoot,'.cache',`meter-live-${fixture.fixtureId}`);
+  const [{reading_date}]=psqlJson(test,`SELECT (CASE WHEN extract(day FROM day)=1 THEN day-1 ELSE day END)::text AS reading_date
+    FROM (SELECT public.org_today_v1(${lit(organizationId??METER_TEST_ORG)}) AS day) d`);
+  const fixture=newFixture(actor.id,sha,actorEmail,reading_date,organizationId),directory=resolve(parentDirectory,`meter-live-${fixture.fixtureId}`);
   await mkdir(directory,{recursive:true});
   let retired=false,server,activeWorker,inflight=Promise.resolve();
   const created={clientIds:[],captureIds:[]};
@@ -111,7 +105,7 @@ async function main(){
   };
   try{
    await provisionFixture(lease,test,fixture);
-   const password=matKhauTest(cred.passwordSeed,actorEmail);
+   const password=(env.METER_FIXTURE_ACTOR_PASSWORD || matKhauTest(cred.passwordSeed,actorEmail));
    const session=await json(`${TEST_ORIGIN}/auth/v1/token?grant_type=password`,{method:'POST',headers:{apikey:cred.testPublishableKey,'content-type':'application/json'},body:JSON.stringify({email:actorEmail,password})});
    assert.equal(session.user?.id,fixture.actorId);assert.equal(typeof session.access_token,'string');
    const headers={apikey:cred.testPublishableKey,authorization:`Bearer ${session.access_token}`};
@@ -161,7 +155,7 @@ async function main(){
       const [capture]=psqlJson(test,`SELECT id,client_id FROM app_private.meter_captures WHERE id=${lit(id)} AND organization_id=${lit(fixture.organizationId)} AND meter_id=${lit(fixture.meterId)} AND contract_id=${lit(fixture.contractId)} AND actor_id=${lit(fixture.actorId)} AND status='QUEUED' AND media_received`);assert.equal(capture?.id,id,'Worker capture scope mismatch');
       if(!created.captureIds.includes(id))created.captureIds.push(id);if(!created.clientIds.includes(capture.client_id))created.clientIds.push(capture.client_id);
       // Only this exact capture is passed to the reviewed one-job launcher.
-      activeWorker=child(process.execPath,[launcher,'--capture',id],process.env);
+      activeWorker=child(process.execPath,[launcher,'--capture',id],env);
       assert.equal(await activeWorker.done,0,'TEST worker did not commit and invalidate its temporary token');activeWorker=null;
       await assertTestLease(lease,test);return {captureId:id,completed:true};
      };
@@ -173,12 +167,11 @@ async function main(){
    const address=server.address();assert(address&&typeof address==='object');
    // A later cache reload must not turn browser startup into a false schema diagnosis.
    await catalogReady();
-   const fleetEnv={...process.env,FLEET_BASE_URL:base,FLEET_TARGET_ENV:'TEST',FLEET_AGENT:'codex',FLEET_WORKERS:'1',FLEET_METER_LIVE:'1',EXPECTED_SOURCE_SHA:sha,
+   const fleetEnv={...env,FLEET_BASE_URL:base,FLEET_TARGET_ENV:'TEST',FLEET_AGENT:'codex',FLEET_WORKERS:'1',FLEET_METER_LIVE:'1',EXPECTED_SOURCE_SHA:sha,
     TEST_SUPABASE_PUBLISHABLE_KEY:cred.testPublishableKey,FLEET_PASS_TEST_CHU:password,FLEET_METER_FIXTURE_MANIFEST:manifest,
     METER_FIXTURE_LIFECYCLE_URL:`http://127.0.0.1:${address.port}`,METER_FIXTURE_LIFECYCLE_TOKEN:token};
    console.log(JSON.stringify({event:'meter_fixture_ready',project:METER_TEST_REF,fixtureId:fixture.fixtureId,sourceSha:sha,base}));
-   const runner=child(process.execPath,[resolve(repoRoot,'scripts/e2e-fleet-bien-nhan.mjs'),'--base',process.env.FLEET_RECEIPT_BASE??'origin/main','--spec','.e2e-fleet/specs/meter-capture-live.spec.ts'],fleetEnv);
-   const code=await runner.done;assert.equal(code,0,'Official fleet receipt runner failed; retain its red receipt');
+   await run(fleetEnv);
   }finally{
    // Wait for worker completion/rotation before cleanup. Losing lease or a still
    // RUNNING job fails closed and leaves active_run for explicit recovery.
@@ -186,6 +179,30 @@ async function main(){
    await inflight;
    try{await clean();}finally{if(server)await new Promise(yes=>server.close(yes));}
   }
+}
+
+async function main(){
+ assert.deepEqual(process.argv.slice(2),['--run'],'Usage: node scripts/test-env/meter-capture-live.mjs --run');
+ assert.equal(git('status','--porcelain'),'', 'Commit reviewed source first; official receipt requires a clean worktree.');
+ const sha=git('rev-parse','HEAD');
+ if(process.env.EXPECTED_SOURCE_SHA)assert.equal(process.env.EXPECTED_SOURCE_SHA,sha);
+ const ffmpeg=process.env.FLEET_METER_FFMPEG,launcher=process.env.METER_LIVE_WORKER_LAUNCHER;
+ assert(ffmpeg&&isAbsolute(ffmpeg),'Pinned absolute FLEET_METER_FFMPEG required');
+ assert(launcher&&isAbsolute(launcher),'Reviewed absolute METER_LIVE_WORKER_LAUNCHER required');
+ await realpath(ffmpeg);await realpath(launcher);
+ const cred=credential();assert.equal(cred.testRef,METER_TEST_REF);assert(cred.testPat&&cred.testPublishableKey,'TEST PAT and publishable key required');
+ const actorEmail=process.env.METER_TEST_ACTOR_EMAIL;assert(actorEmail,'TEST actor email must be supplied privately through env');
+ const base=process.env.FLEET_BASE_URL??'http://127.0.0.1:5199';assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/,'This provisioner launches only its own TEST loopback preview');
+ const preview=await startTestPreview(cred,sha,base);
+ try{
+ assert.equal(git('rev-parse','HEAD'),sha);assert.equal(git('status','--porcelain'),'','Source changed during TEST build');
+ const {test}=await ketNoi(cred);
+ await withTestLock({cred,test},async lease=>{
+  const env={...process.env,EXPECTED_SOURCE_SHA:sha,FLEET_BASE_URL:base};
+  await withMeterCaptureBrowserFixture({context:{cred,test},lease,directory:resolve(repoRoot,'.cache'),env},async fleetEnv=>{
+   const receipt=child(process.execPath,[resolve(repoRoot,'scripts/e2e-fleet-bien-nhan.mjs'),'--base',process.env.FLEET_RECEIPT_BASE??'origin/main','--spec','.e2e-fleet/specs/meter-capture-live.spec.ts'],fleetEnv);
+   const code=await receipt.done;assert.equal(code,0,'Official fleet receipt runner failed; retain its red receipt');
+  });
  });
  }finally{await stopOwned(preview);}
 }

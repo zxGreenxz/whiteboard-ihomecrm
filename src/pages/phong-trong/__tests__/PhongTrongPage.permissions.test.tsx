@@ -23,7 +23,7 @@ const buildings:Building[]=['building-a','building-b'].map(id=>({
   id,code:id,name:id,area:'',district:'Q1',address:'',manager:'',phone:'',lift:false,policy:'',
   floors:[],rooms:[room(`room-${id}`,id)],freeCount:1,total:1,
 }));
-const view=()=>render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}>
+const view=()=>render(<MemoryRouter>
   <PhongTrongPage embedded buildings={buildings}/></MemoryRouter>);
 beforeEach(()=>{h.signedIn=true;h.perms={};localStorage.clear();sessionStorage.clear();});
 afterEach(cleanup);

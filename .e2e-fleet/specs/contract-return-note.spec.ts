@@ -108,7 +108,7 @@ test.beforeAll(async () => {
           res.end(await vite.transformIndexHtml('/__return_note.html', '<html><head><meta charset="UTF-8"><link rel="stylesheet" href="/__return_note.css"></head><body><div id="root"></div><script type="module" src="/__return_note_fixture.tsx"></script></body></html>'));
         });
       },
-    }], server: { host: '127.0.0.1', port: 0 },
+    }], server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
   });
   await server.listen();
   const address = server.httpServer!.address();
@@ -142,7 +142,8 @@ test.beforeEach(async ({ page }) => {
       expect(request.method()).toBe('POST');
       const body = request.postDataJSON() as Record<string, unknown>;
       expect(body.p_organization_id).toBe(ORG_ID);
-      if (rpc === 'confirm_contract_return_v1') {
+      if (rpc === 'confirm_contract_return_v2') {
+        if (body.p_initial_kind === 'EARLY_RETURN') expect(body.p_early_terms).toEqual({ early_reason: 'LANDLORD_AGREEMENT' });
         audit.writes.push(body);
         saved = {
           id: CASE_ID, organization_id: ORG_ID, building_id: BUILDING_ID,
@@ -160,6 +161,19 @@ test.beforeEach(async ({ page }) => {
         expect(body.p_contract_id).toBe(CONTRACT_ID);
         audit.reads++;
         return route.fulfill({ json: { items: saved ? [saved] : [], total: saved ? 1 : 0, limit: 1, offset: 0 } });
+      }
+      if (rpc === 'read_contract_exit_early_terms_v1') {
+        if (saved?.current_kind !== 'EARLY_RETURN') return route.fulfill({ json: [] });
+        return route.fulfill({ json: [{ exit_case_id: CASE_ID, contract_id: CONTRACT_ID, organization_id: ORG_ID,
+          building_id: BUILDING_ID, room_id: ROOM_ID, early_reason: 'LANDLORD_AGREEMENT', sale_name: null,
+          deposit_base: 4000000, broker_fee: 0, fee_applied_at: null, hold_until: null, reopened_at: null,
+          reopened_by: null, reopened_by_name: null, expiry_notified_at: null, new_contract_id: null, new_contract_number: null,
+          linked_at: null, new_contract_deposit_paid: null, new_contract_total_deposit: null, new_contract_start_date: null,
+          new_contract_billing_start: null, support_amount: 0, commission_voucher_id: null, commission_code: null,
+          commission_approval_status: null, version: 1, created_by: STAFF_ID, created_by_name: null, created_at: UPDATED_AT,
+          updated_at: UPDATED_AT, old_contract_number: null, old_customer_name: null, building_name: null, room_name: null,
+          actual_move_out_on: saved.actual_move_out_on, exit_state: saved.state, exit_version: 1, current_kind: saved.current_kind,
+          old_contract_deposit_paid: 4000000, pending_link: false, hold_open: false, history: [] }] });
       }
       if (rpc === 'read_contract_transfer_links_v1') return route.fulfill({ json: [] });
       if (rpc === 'list_contract_exit_settlement_drafts_v1') {
@@ -266,6 +280,7 @@ test('quyết toán sau gửi p_return_note và đọc lại nội dung trong h�
   const dialog = await openReturn(page);
   const note = 'Khách bàn giao chìa khóa.\nHẹn bổ sung chỉ số nước ngày mai.';
   await dialog.getByRole('radio', { name: 'Trả phòng trước hạn', exact: true }).check();
+  await dialog.getByRole('radio', { name: 'Chủ nhà hỗ trợ thanh lý sớm' }).check();
   await dialog.getByRole('textbox', { name: /Nội dung thanh lý/ }).fill(`  ${note}  `);
   await dialog.getByRole('button', { name: 'Trả phòng, quyết toán sau', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -293,6 +308,7 @@ test('mobile 390px: nhập và dùng mẫu không tràn ngang, cuộn tới hai 
   const dialog = await openReturn(page);
   const note = dialog.getByRole('textbox', { name: /Nội dung thanh lý/ });
   await dialog.getByRole('radio', { name: 'Trả phòng trước hạn', exact: true }).check();
+  await dialog.getByRole('radio', { name: 'Chủ nhà hỗ trợ thanh lý sớm' }).check();
   await dialog.getByRole('button', { name: 'Dùng nội dung mẫu', exact: true }).click();
   await expect(note).toHaveValue(KINDS[1].sample);
   await note.fill('Khách giao đủ chìa khóa.\nHẹn đối chiếu điện nước sau khi nhận hóa đơn.');
@@ -310,6 +326,7 @@ test('mobile 390px: nhập và dùng mẫu không tràn ngang, cuộn tới hai 
 test('lưu nháp ở bước quyết toán: hồ sơ vẫn chờ, "Mở bản nháp" điền lại đúng số, không quyết toán', async ({ page }) => {
   const dialog = await openReturn(page);
   await dialog.getByRole('radio', { name: 'Trả phòng trước hạn', exact: true }).check();
+  await dialog.getByRole('radio', { name: 'Chủ nhà hỗ trợ thanh lý sớm' }).check();
   await dialog.getByRole('textbox', { name: /Nội dung thanh lý/ }).fill('Khách trả sớm, hẹn đối chiếu sau.');
   await dialog.getByRole('button', { name: 'Trả phòng, quyết toán sau', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -350,6 +367,7 @@ for (const kind of KINDS) {
     const dialog = await openReturn(page);
     const note = `Nội dung riêng cho ${kind.label}: đã kiểm tra bàn giao.`;
     await dialog.getByRole('radio', { name: kind.label, exact: true }).check();
+    if (kind.value === 'EARLY_RETURN') await dialog.getByRole('radio', { name: 'Chủ nhà hỗ trợ thanh lý sớm' }).check();
     await dialog.getByRole('textbox', { name: /Nội dung thanh lý/ }).fill(note);
     await dialog.getByRole('button', { name: 'Tiếp tục quyết toán ngay', exact: true }).click();
     const settlement = page.getByRole('dialog', { name: /Quyết toán — Khách/ });

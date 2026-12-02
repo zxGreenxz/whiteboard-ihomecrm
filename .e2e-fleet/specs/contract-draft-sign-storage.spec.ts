@@ -28,7 +28,7 @@ test('TEST owner exports saved draft bytes then signs once and prints official D
  test.setTimeout(150_000);
  expect(process.env.FLEET_BASE_URL).toBe('http://127.0.0.1:5197');
  expect(process.env.LIFECYCLE_FIXTURE_FILE).toBeTruthy();
- const fixture=JSON.parse(readFileSync(process.env.LIFECYCLE_FIXTURE_FILE!,'utf8')) as {target:string;draft:string;customerName:string;artifactDirectory:string};
+ const fixture=JSON.parse(readFileSync(process.env.LIFECYCLE_FIXTURE_FILE!,'utf8')) as {target:string;draft:string;customerName:string;templateName?:string;artifactDirectory:string};
  expect(fixture.target).toBe('hzulujxgonszuleqticb');
  const errors:string[]=[];const failedNetwork:{path:string;status?:number;error?:string}[]=[];
  const checks:string[]=[];let registerCalls=0;let prodRequests=0;
@@ -67,7 +67,7 @@ test('TEST owner exports saved draft bytes then signs once and prints official D
   await row.getByRole('button',{name:'In',exact:true}).click();
   let print=page.getByRole('dialog',{name:'In hợp đồng'});await expect(print).toBeVisible();
   await expect(print.getByText('Chọn mẫu hợp đồng',{exact:true})).toBeVisible();
-  await print.getByText('Owned actual signing DOCX',{exact:true}).click();
+  await print.getByText(fixture.templateName??'Owned actual signing DOCX',{exact:true}).click();
   const registeredPromise=page.waitForResponse(response=>response.url().endsWith('/rpc/register_contract_draft_document'));
   const draftDownloadPromise=page.waitForEvent('download');await print.getByRole('button',{name:'Tải xuống .docx',exact:true}).click();
   const[registered,draftDownload]=await Promise.all([registeredPromise,draftDownloadPromise]);expect(registered.status()).toBe(200);const document=await registered.json() as {draft_id:string;revision:number;document_sha256:string};expect(document.draft_id).toBe(fixture.draft);
@@ -95,10 +95,10 @@ test('TEST owner exports saved draft bytes then signs once and prints official D
   await expect(row.getByText(`Đã ký từ nháp · ${fixture.customerName}`,{exact:true})).toBeVisible();await expect(row.getByRole('button',{name:'Sửa nháp',exact:true})).toHaveCount(0);
   await expect(row.getByRole('button',{name:'Xem hợp đồng đã ký',exact:true})).toHaveCount(0);
   await row.getByRole('button',{name:'In',exact:true}).click();print=page.getByRole('dialog',{name:'In hợp đồng'});
-  await expect(print.getByText(signed.contract_number,{exact:true})).toBeVisible();await print.getByText('Owned actual signing DOCX',{exact:true}).click();
+  await expect(print.getByText(signed.contract_number,{exact:true})).toBeVisible();await print.getByText(fixture.templateName??'Owned actual signing DOCX',{exact:true}).click();
   const officialDownloadPromise=page.waitForEvent('download');await print.getByRole('button',{name:'Tải xuống .docx',exact:true}).click();const official=await documentBytes(await officialDownloadPromise,'actual-official');expect(official.xml).toContain(signed.contract_number);expect(official.xml).toContain(fixture.customerName);expect(official.xml).not.toContain('BẢN NHÁP');checks.push('signed row In renders real official DOCX with the one created contract number and customer');
   await page.reload();await page.getByRole('tablist',{name:'Các mục hợp đồng'}).getByRole('tab',{name:/Hợp đồng nháp/}).click();await row.getByRole('button',{name:'In',exact:true}).click();print=page.getByRole('dialog',{name:'In hợp đồng'});
-  await print.getByText('Owned actual signing DOCX',{exact:true}).click();const againPromise=page.waitForEvent('download');await print.getByRole('button',{name:'Tải xuống .docx',exact:true}).click();const again=await documentBytes(await againPromise,'reloaded-official');expect(again.xml).toContain(signed.contract_number);expect(again.xml).toContain(fixture.customerName);checks.push('reload shows SIGNED source and prints the official contract again from the same template');
+  await print.getByText(fixture.templateName??'Owned actual signing DOCX',{exact:true}).click();const againPromise=page.waitForEvent('download');await print.getByRole('button',{name:'Tải xuống .docx',exact:true}).click();const again=await documentBytes(await againPromise,'reloaded-official');expect(again.xml).toContain(signed.contract_number);expect(again.xml).toContain(fixture.customerName);checks.push('reload shows SIGNED source and prints the official contract again from the same template');
   expect(prodRequests).toBe(0);expect(errors).toEqual([]);
   writeFileSync(`${fixture.artifactDirectory}/draft-sign-ui.json`,JSON.stringify({status:'PASS',checks,draftSha256:draftBytes.hash,officialSha256:official.hash,contractId:signed.contract_id,contractNumber:signed.contract_number,registerCalls,prodRequests,errors,failedNetwork},null,2));
  }finally{const dialogs=await page.getByRole('dialog').allTextContents().catch(()=>[]);writeFileSync(`${fixture.artifactDirectory}/draft-sign-debug.json`,JSON.stringify({checks,errors,failedNetwork,prodRequests,dialogs},null,2));await info.attach('draft-sign-errors.json',{body:JSON.stringify({checks,errors,failedNetwork,prodRequests}),contentType:'application/json'});}

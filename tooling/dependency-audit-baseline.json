@@ -1,25 +1,4 @@
 {
   "$comment": "Xem đầu scripts/check-dependency-audit.mjs",
-  "chapNhan": [
-    {
-      "vanTay": "co-the-vao-bundle|@remix-run/router|high",
-      "lyDo": "XSS qua open redirect. Bản vá nằm ở react-router 7 — ĐỔI MAJOR, mà 134 file trong src/ import react-router-dom. Không phải việc gộp vào một lát vá bảo mật. Giảm nhẹ: ứng dụng không nhận URL chuyển hướng từ tham số ngoài; mọi navigate đều tới đường dẫn nội bộ tĩnh.",
-      "hetHan": "2026-11-30"
-    },
-    {
-      "vanTay": "co-the-vao-bundle|lodash|high",
-      "lyDo": "Code injection qua `_.template`. Tới đây qua recharts 2.15.4; bản vá là recharts 3 — đổi major. src/ không gọi lodash trực tiếp (0 import), và không đường nào đưa chuỗi do người dùng nhập vào `_.template`.",
-      "hetHan": "2026-11-30"
-    },
-    {
-      "vanTay": "co-the-vao-bundle|react-router-dom|high",
-      "lyDo": "Cùng advisory với @remix-run/router — cùng một bản vá major. Xem mục trên.",
-      "hetHan": "2026-11-30"
-    },
-    {
-      "vanTay": "co-the-vao-bundle|react-router|high",
-      "lyDo": "Cùng advisory với @remix-run/router — cùng một bản vá major. Xem mục trên.",
-      "hetHan": "2026-11-30"
-    }
-  ]
+  "chapNhan": []
 }

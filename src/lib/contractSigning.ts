@@ -1,11 +1,12 @@
 import {FinancialWorkflowError,workflowErrorMessage} from './financialWorkflow';
 import {friendlyError} from './friendlyError';
 import { z } from 'zod';
+import { isStaleExitSupportError, STALE_EXIT_SUPPORT_MESSAGE } from './contractExitSupport';
 import type { Json } from '@/integrations/supabase/types';
 import type { ContractDraft, ContractDraftDocument, ContractDraftPayload, ContractDraftSigningSource } from '@/lib/contractDrafts';
 import { buildMeterBoundaryPayload, type MeterBoundaryInput } from '@/lib/contractMeterBoundaries';
 import { buildFirstInvoiceItems, buildFirstInvoiceDiscount, normalizeFirstBillingPeriod, validateFirstBillingPeriod } from '@/lib/firstInvoiceBuilder';
-import type { ContractCreateDepositReceiptInput, ContractCreateFirstInvoiceInput, ContractCreateRequest } from '@/lib/contractCreateRpc';
+import { transferSupportFields, type TransferSupportSource, type ContractCreateDepositReceiptInput, type ContractCreateFirstInvoiceInput, type ContractCreateRequest } from '@/lib/contractCreateRpc';
 
 const uuid = z.string().guid();
 const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
@@ -24,6 +25,7 @@ export interface SigningCreationOptions {
   invoice_template_id?: string | null;
   /** Khách cũ hỗ trợ khách mới (sang nhượng phòng); sign_and_checkin_contract_draft_v1 chuyển nguyên vào create_contract_v2. */
   transfer_support_amount?: number;
+  transfer_support_source?: TransferSupportSource;
 }
 export interface PreparedSigningCreation { options: SigningCreationOptions; depositPaid: number; roomHold?: {id: string; revision: number}; roomDepositTotal?: number }
 /** Carry the already validated official form request into signing unchanged; no invoice rebuild. */
@@ -41,7 +43,7 @@ export function buildPreparedSigningCreation(request: ContractCreateRequest, dep
       ...(receipt.attachments ? { attachments: [...receipt.attachments] } : {}) })) } : {}),
     ...(existing_deposit_voucher_ids ? { existing_deposit_voucher_ids: [...existing_deposit_voucher_ids] } : {}),
     ...(first_invoice ? { first_invoice: { ...first_invoice, items: first_invoice.items.map(item => ({ ...item })) } } : {}),
-    ...(transfer_support_amount ? { transfer_support_amount: z.number().finite().positive().parse(transfer_support_amount) } : {}),
+    ...transferSupportFields(transfer_support_amount, request.payload.transfer_support_source),
   } };
 }
 export interface SigningCreationChoice {
@@ -131,7 +133,7 @@ export function buildContractSigningArgs(organizationId: string, input: Contract
     ...(options.expected_room_deposit_amount !== undefined ? {expected_room_deposit_amount:options.expected_room_deposit_amount} : {}),
     ...(options.existing_deposit_voucher_ids ? { existing_deposit_voucher_ids: [...options.existing_deposit_voucher_ids] } : {}),
     ...(options.invoice_template_id !== undefined ? { invoice_template_id: options.invoice_template_id } : {}),
-    ...(options.transfer_support_amount ? { transfer_support_amount: options.transfer_support_amount } : {}) };
+    ...transferSupportFields(options.transfer_support_amount, options.transfer_support_source) };
   return { p_organization_id: organizationId, p_draft_id: input.source.draftId, p_expected_revision: input.source.revision,
     p_document_id: input.source.documentId, p_document_sha256: input.source.documentSha256, p_request_id: input.requestId,
     p_received_on: input.receivedOn, p_room_ready: input.roomReady, p_terms_confirmed: input.termsConfirmed,
@@ -155,6 +157,7 @@ export const contractSigningSnapshotSchema = z.object({ server_today: dateOnly, 
 export type ContractSigningSnapshot = z.infer<typeof contractSigningSnapshotSchema>;
 
 export function signingErrorMessage(error: unknown): string {
+  if (isStaleExitSupportError(error)) return STALE_EXIT_SUPPORT_MESSAGE;
   if(error instanceof FinancialWorkflowError)return workflowErrorMessage(error,'ghi nhận ký hợp đồng');
   const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
   const message = typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : '';

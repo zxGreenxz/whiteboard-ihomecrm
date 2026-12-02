@@ -14,7 +14,7 @@ vi.mock('@tanstack/react-query',()=>({useQuery:(options:unknown)=>options,useMut
 const id='00000000-0000-4000-8000-000000000002';
 const row={id,organization_id:'00000000-0000-4000-8000-000000000001',building_id:id,contract_id:id,room_at_handover_id:id,actual_move_out_on:'2026-09-28',initial_kind:'EARLY_RETURN',current_kind:'EARLY_RETURN',settlement_mode:'DEFERRED',state:'PENDING',version:1,created_at:'2026-09-28T00:00:00Z',updated_at:'2026-09-28T00:00:00Z',settlement_result:null,kind_history:[]};
 interface QueryOptions {enabled:boolean;retry:boolean;queryFn:()=>Promise<unknown>}
-interface MutationOptions<T> {retry:boolean;mutationFn:(input:T)=>Promise<unknown>;onError:(error:unknown)=>unknown;onSuccess:(result:typeof row)=>Promise<void>}
+interface MutationOptions<T> {retry:boolean;mutationFn:(input:T)=>Promise<unknown>;onError:(error:unknown)=>unknown;onSuccess:(result:unknown)=>Promise<void>}
 beforeEach(()=>{vi.clearAllMocks();mocks.org=row.organization_id;mocks.rpc.mockResolvedValue({data:row,error:null});});
 describe('selected organization at the exit-case hook boundary',()=>{
   it('injects selected org into reads and disables absent case/organization without retries',async()=>{
@@ -39,6 +39,24 @@ describe('selected organization at the exit-case hook boundary',()=>{
     await kind.mutationFn({caseId:id,expectedVersion:1,idempotencyKey:'kind-key-0001',kind:'FORFEIT',reason:'Facts'});
     expect(mocks.rpc).toHaveBeenLastCalledWith('update_contract_exit_case_kind_v1',expect.objectContaining({p_organization_id:row.organization_id,p_reason:'Facts'}));
     expect(finalize.retry).toBe(false);
+  });
+  it.each([
+    {immediate:true,credit:{applied_amount:130000,remaining_amount:0},expected:'Tiền khách trả dư đã xử lý 130.000 đ, còn lại 0 đ.'},
+    {immediate:false,credit:{applied_amount:0,remaining_amount:130000,deferred:true},expected:'Tiền khách trả dư đã xử lý 0 đ, còn lại 130.000 đ. Khoản còn lại chờ xử lý trên sổ công nợ.'},
+  ])('bỏ cọc đọc tiền trả dư từ phản hồi quyết toán, chốt ngay = $immediate',async ({immediate,credit,expected})=>{
+    const result={...row,state:'FINALIZED',current_kind:'FORFEIT',initial_kind:'FORFEIT',
+      settlement_result:{credit:{contract_id:id,application_kind:'FORFEIT',...credit}}};
+    mocks.rpc.mockResolvedValueOnce({data:result,error:null});
+    const confirm=useConfirmContractReturn() as unknown as MutationOptions<ConfirmContractReturnInput>;
+    const finalize=useFinalizeContractExitCase() as unknown as MutationOptions<FinalizeContractExitCaseInput>;
+    const response=immediate ? await confirm.mutationFn({contractId:id,expectedContractUpdatedAt:row.updated_at,
+      actualMoveOutOn:row.actual_move_out_on,idempotencyKey:'credit-forfeit-immediate',initialKind:'FORFEIT',
+      returnNote:'Khách đã trả phòng.',settlementMode:'IMMEDIATE',settlement:{}}) :
+      await finalize.mutationFn({caseId:id,expectedVersion:1,idempotencyKey:'credit-forfeit-finalize',currentKind:'FORFEIT',settlement:{}});
+    expect(mocks.rpc).toHaveBeenCalledWith(immediate?'confirm_contract_return_v2':'finalize_contract_exit_case_v1',
+      expect.objectContaining({p_settlement:{extra_charges:[]}}));
+    await (immediate?confirm:finalize).onSuccess(response);
+    expect(mocks.success).toHaveBeenCalledWith('Đã quyết toán',{description:expected});
   });
   it('trả phòng trước hạn + quyết toán ngay kèm ảnh đồng hồ đi qua writer v2 (giữ trường hợp), không còn bị chặn ở trình duyệt',async()=>{
     mocks.meter.mockResolvedValue({...row,state:'FINALIZED'});

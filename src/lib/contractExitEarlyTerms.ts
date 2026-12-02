@@ -59,6 +59,10 @@ export const earlyTermsSchema = z.object({
   exit_state: z.enum(['PENDING', 'FINALIZED']), exit_version: z.number().int().positive(),
   current_kind: z.enum(['NATURAL_EXPIRY', 'EARLY_RETURN', 'FORFEIT']), old_contract_deposit_paid: money.nullable(),
   pending_link: z.boolean(), hold_open: z.boolean(),
+  receiving_deposit_due: z.discriminatedUnion('state', [
+    z.object({ state: z.literal('READY'), invoiced: money, unbilled: money }),
+    z.object({ state: z.literal('REVIEW') }),
+  ]).nullable().optional(),
   history: z.array(z.object({
     event: z.string(), version: z.number().int().positive(), reason: z.string(), actor_id: uuid.nullable(),
     actor_name: z.string().nullable(), payload: z.unknown(), created_at: z.string(),

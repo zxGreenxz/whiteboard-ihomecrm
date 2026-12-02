@@ -50,8 +50,10 @@ export function fixtures(): BrowserFixture {
     expect(extension.project).toBe(f.project); expect(extension.source_sha).toBe(f.source_sha);
     expect(extension.organization_id).toBe(f.organization_id); expect(extension.marker).toBe(f.marker);
     f.deposit_v3 = extension.deposit_v3;
-    for (const id of [f.deposit_v3!.contract_id, f.deposit_v3!.deposit_claim_id, f.deposit_v3!.deposit_voucher_id, f.deposit_v3!.bonus_voucher_id]) uuid(id);
-    expect(ids.includes(f.deposit_v3!.contract_id)).toBe(false); expect(f.deposit_v3!.bonus_gross).toBe('500000');
+  }
+  if (f.deposit_v3) {
+    for (const id of [f.deposit_v3.contract_id, f.deposit_v3.deposit_claim_id, f.deposit_v3.deposit_voucher_id, f.deposit_v3.bonus_voucher_id]) uuid(id);
+    expect(ids.includes(f.deposit_v3.contract_id)).toBe(false); expect(f.deposit_v3.bonus_gross).toBe('500000');
   }
   return f;
 }

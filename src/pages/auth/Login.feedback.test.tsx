@@ -8,7 +8,7 @@ import Login from './Login';
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 afterEach(cleanup);
 it('đăng nhập thiếu tài khoản focus ô đầu sai và giữ lỗi truy cập được', async () => {
-  render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Login /></MemoryRouter>);
+  render(<MemoryRouter><Login /></MemoryRouter>);
   fireEvent.submit(screen.getByLabelText('Tài Khoản').closest('form')!);
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Tài Khoản')));
   expect(screen.getByLabelText('Tài Khoản').getAttribute('aria-invalid')).toBe('true');

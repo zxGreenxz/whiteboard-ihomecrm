@@ -2,6 +2,7 @@
  * Only auth/background reads are replaced. Recognized finance RPCs are served in memory;
  * every other network write is blocked. Real TEST/database coverage lives in the sibling real spec. */
 import { test, expect, type Page } from "@playwright/test";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, transformWithEsbuild, type ViteDevServer } from "vite";
@@ -14,6 +15,7 @@ import type {
   Mutation,
 } from "../../src/lib/personalFinance/contract";
 const root = fileURLToPath(new URL("../..", import.meta.url));
+const cacheDir = path.join(root, ".e2e-fleet/test-results", `personal-product-vite-${process.pid}`);
 const owner = "11111111-1111-4111-8111-111111111111";
 const wallet = "22222222-2222-4222-8222-222222222222";
 const category = "33333333-3333-4333-8333-333333333333";
@@ -23,7 +25,7 @@ const companyOrg = "66666666-6666-4666-8666-666666666666";
 const companyAccount = "77777777-7777-4777-8777-777777777777";
 const companyWallet = "88888888-8888-4888-8888-888888888888";
 let server: ViteDevServer, base: string;
-const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter} from 'react-router-dom';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';import Page from '@/pages/finance/PersonalWalletPage';import '@/index.css';createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}})}><MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><Page/></MemoryRouter></QueryClientProvider>);`;
+const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter} from 'react-router-dom';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';import Page from '@/pages/finance/PersonalWalletPage';import '@/index.css';createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}})}><MemoryRouter><Page/></MemoryRouter></QueryClientProvider>);`;
 test.describe.configure({ mode: "default" });
 test.use({ storageState: { cookies: [], origins: [] }, launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } });
 test.beforeAll(async () => {
@@ -78,7 +80,7 @@ test.beforeAll(async () => {
   server = await createServer({
     configFile: false,
     root,
-    cacheDir: path.join(root, ".e2e-fleet/test-results/personal-product-vite"),
+    cacheDir,
     esbuild: { jsx: "automatic" },
     css: {
       postcss: {
@@ -94,7 +96,9 @@ test.beforeAll(async () => {
       },
     },
     optimizeDeps: {
-      noDiscovery: true,
+      // The entry is served from middleware. Finish its import crawl before a file picker can open.
+      entries: [],
+      holdUntilCrawlEnd: true,
       include: [
         "react",
         "react/jsx-runtime",
@@ -176,15 +180,18 @@ test.beforeAll(async () => {
         },
       },
     ],
-    server: { host: "127.0.0.1", port: 0, strictPort: true, hmr: false },
+    server: { host: "127.0.0.1", watch: null, hmr: false },
   });
   await server.listen();
+  await server.warmupRequest('/__personal.tsx');
+  await server.waitForRequestsIdle();
   const address = server.httpServer?.address();
   if (!address || typeof address === "string") throw Error("No fixture port");
   base = `http://127.0.0.1:${address.port}`;
 });
 test.afterAll(async () => {
-  await server?.close();
+  try { await server?.close(); }
+  finally { await rm(cacheDir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 test.describe("attachment voice", () => {

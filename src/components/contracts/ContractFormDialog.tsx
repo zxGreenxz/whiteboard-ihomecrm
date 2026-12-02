@@ -24,6 +24,7 @@ import { ServiceSelectionDialog } from "./ServiceSelectionDialog";
 import { CommissionVoucherModal } from "./CommissionVoucherModal";
 import type { ContractPrefill } from "./contract-form/types";
 import { useContractFormState } from "./contract-form/useContractFormState";
+import { STALE_EXIT_SUPPORT_MESSAGE } from "@/lib/contractExitSupport";
 import { useContractSubmit } from "./contract-form/useContractSubmit";
 import { GeneralSection } from "./contract-form/GeneralSection";
 import { CustomersSection } from "./contract-form/CustomersSection";
@@ -172,7 +173,7 @@ export function ContractFormDialog({
               {state.partialSyncIssue && <Alert variant="destructive" role="alert"><AlertDescription>{state.partialSyncIssue}</AlertDescription></Alert>}
               <fieldset disabled={pending || !!signing || !!printBeforeSigning || !!state.readonlySupportSchedule} className="space-y-6">
               {/* ===== Section 1: Thông tin chung ===== */}
-              <GeneralSection {...state} buildingDisabled={!!editor.current} exitHoldNotice={!isEditMode} />
+              <GeneralSection {...state} buildingDisabled={isEditMode || !!editor.current} roomDisabled={isEditMode} exitHoldNotice={!isEditMode} />
 
               {/* ===== Section 2: Khách hàng ===== */}
               <CustomersSection {...state} />
@@ -247,6 +248,11 @@ export function ContractFormDialog({
     </Suspense>}
     {signing && <Suspense fallback={<p role="status">Đang mở xác nhận ký…</p>}>
       <SigningDialog open draft={signing.draft} preparedCreation={signing.prepared} canSign={canSign} canPrint={canExport}
+        onSupportSourceChanged={() => {
+          state.exitSupport.retry();
+          setSigning(undefined);
+          toast.error(STALE_EXIT_SUPPORT_MESSAGE);
+        }}
         onOpenChange={value => { if (!value) setSigning(undefined); }} onSigned={result => {
           setSigning(undefined); onOpenChange(false); onCreated?.(result.contract_id);
           void openCommissionUnlessExitLinked({ contractId: result.contract_id, organizationId: selectedOrganizationId, openCommission: state.setCommissionContractId });

@@ -1,25 +1,25 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2054,
-  "soFileDocBangFs": 521,
-  "tongLoiGoi": 1425,
-  "khongPhanLoaiDuoc": 625,
+  "tongSoFileTest": 2057,
+  "soFileDocBangFs": 523,
+  "tongLoiGoi": 1432,
+  "khongPhanLoaiDuoc": 627,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
-      "soFile": 75,
+      "soFile": 76,
       "moTa": "Đọc manifest/cấu hình. Hợp lệ: đây đúng là dữ liệu, và lệch manifest là thứ cần canh."
     },
     "tai-lieu": {
-      "soFile": 19,
+      "soFile": 17,
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 228,
+      "soFile": 230,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -360,6 +360,14 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "src/lib/__tests__/contractExitSupportMigration.test.ts",
+      "soGoi": 8,
+      "loai": {
+        "sql": 6
+      },
+      "khongPhanLoaiDuoc": 2
+    },
+    {
       "file": "src/lib/__tests__/selfApproveOverThresholdMigration.test.ts",
       "soGoi": 8,
       "loai": {
@@ -503,14 +511,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/lib/__tests__/contractExitSupportMigration.test.ts",
-      "soGoi": 6,
-      "loai": {
-        "sql": 4
-      },
-      "khongPhanLoaiDuoc": 2
-    },
-    {
       "file": "src/lib/__tests__/roomSaleMigration.test.ts",
       "soGoi": 6,
       "loai": {
@@ -627,6 +627,14 @@
       "soGoi": 5,
       "loai": {},
       "khongPhanLoaiDuoc": 5
+    },
+    {
+      "file": "src/lib/__tests__/contractExitEarlyTermsMigration.test.ts",
+      "soGoi": 5,
+      "loai": {
+        "sql": 3
+      },
+      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "src/lib/__tests__/customerListMigration.test.ts",
@@ -895,14 +903,6 @@
     },
     {
       "file": "src/lib/__tests__/boSinhDinhKyChongTrungMigration.test.ts",
-      "soGoi": 4,
-      "loai": {
-        "sql": 2
-      },
-      "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "src/lib/__tests__/contractExitEarlyTermsMigration.test.ts",
       "soGoi": 4,
       "loai": {
         "sql": 2
@@ -1257,6 +1257,14 @@
       "soGoi": 3,
       "loai": {},
       "khongPhanLoaiDuoc": 3
+    },
+    {
+      "file": "src/lib/__tests__/depositRetainedMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 3
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/donHamMoCoiMigration.test.ts",
@@ -1808,6 +1816,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "scripts/__tests__/test-env-lock.test.mjs",
+      "soGoi": 2,
+      "loai": {},
+      "khongPhanLoaiDuoc": 2
+    },
+    {
       "file": "scripts/__tests__/thu-public-execute-sql.test.mjs",
       "soGoi": 2,
       "loai": {
@@ -1959,14 +1973,6 @@
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "src/lib/__tests__/depositRetainedMigration.test.ts",
-      "soGoi": 2,
-      "loai": {
-        "sql": 2
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/depositRoomRule.test.ts",
@@ -2214,26 +2220,10 @@
       "khongPhanLoaiDuoc": 1
     },
     {
-      "file": ".e2e-fleet/specs/invoice-adjustment-repair.spec.ts",
-      "soGoi": 1,
-      "loai": {
-        "tai-lieu": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
       "file": ".e2e-fleet/specs/meter-capture-live.spec.ts",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": ".e2e-fleet/specs/payment-collection-regression.spec.ts",
-      "soGoi": 1,
-      "loai": {
-        "tai-lieu": 1
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": ".e2e-fleet/specs/personal-finance-demo.spec.ts",
@@ -2710,6 +2700,22 @@
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/ci-gate-execution.test.mjs",
+      "soGoi": 1,
+      "loai": {
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/ci-meter-worker.test.mjs",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "scripts/__tests__/contract-room-transfer-finance-rpc.test.mjs",
@@ -3788,6 +3794,14 @@
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/reservationSettlementAvailability.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/reverseCollectionOrgToday.test.ts",

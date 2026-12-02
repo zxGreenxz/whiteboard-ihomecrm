@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { login } from './auth';
+import { queryTestFixture } from '../support/test-project-sql';
 import {
   RESERVATION_DEMO_ORG, createReservationLiveFixture, cleanupReservationLiveFixture,
   cleanupReservationSupplementFixture, snapshotReservationFinancialRows,
@@ -9,7 +10,6 @@ import {
 
 test.use({ serviceWorkers: 'block' });
 const OWNER = 'de6f33f3-349f-4bec-bd3d-106192f6715e';
-const PROJECT = 'tryymsxyyckgbrmmvozx';
 const literal = (s: string) => `'${s.replaceAll("'", "''")}'`;
 const uuid = (s: string) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(s)) throw new Error('Invalid fixture UUID');
@@ -21,15 +21,7 @@ function checkedMarker(marker: string) {
 }
 async function sql<T>(query: string, readOnly = false): Promise<T[]> {
   if (process.env.FLEET_CONTRACT_SETTLEMENT_LIVE !== '1') throw new Error('FLEET_CONTRACT_SETTLEMENT_LIVE=1 required');
-  const pat = process.env.SUPABASE_PAT;
-  if (!pat) throw new Error('SUPABASE_PAT required for owned DEMO fixture');
-  const response = await fetch(`https://api.supabase.com/v1/projects/${PROJECT}/database/query`, {
-    method: 'POST', headers: { Authorization: `Bearer ${pat}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, read_only: readOnly }),
-  });
-  const body = await response.text();
-  if (!response.ok) throw new Error(`DEMO fixture SQL ${response.status}: ${body.replaceAll(pat, '[REDACTED]').slice(0, 1400)}`);
-  return JSON.parse(body) as T[];
+  return queryTestFixture<T>(query, readOnly);
 }
 
 async function addOwnedPendingExpense(marker: string, fixture: ReservationLiveFixture) {

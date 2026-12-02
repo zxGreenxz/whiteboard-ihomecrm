@@ -15,7 +15,7 @@ vi.mock("@/hooks/staff-day/useStaffViewer", () => ({ useStaffViewer: () => viewe
 import { StaffDayViewerRoute } from "../StaffDayViewerRoute";
 
 const show = () => render(
-  <MemoryRouter initialEntries={["/my-day/team"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  <MemoryRouter initialEntries={["/my-day/team"]}>
     <Routes>
       <Route path="/my-day/team" element={<StaffDayViewerRoute><p>Việc của quản lý</p></StaffDayViewerRoute>} />
       <Route path="/my-day" element={<p>Ngày của tôi</p>} />

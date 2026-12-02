@@ -1,3 +1,4 @@
+import { queryTestFixture } from '../support/test-project-sql';
 import { test, expect, Page } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
 
@@ -293,6 +294,7 @@ async function readAccessAdmin(a: SbAuth, cashbookId: string): Promise<AccessAdm
 
 /** Chạy SQL qua Supabase Management API (PAT) — chỉ để seed/hoàn nguyên state test. */
 async function mgmtQuery(sql: string): Promise<any[]> {
+  if (process.env.TEST_ENV_ONLY === '1') return queryTestFixture(sql);
   const pat = process.env.SUPABASE_MGMT_PAT;
   const ref = process.env.SUPABASE_PROJECT_REF || 'tryymsxyyckgbrmmvozx';
   if (!pat) {

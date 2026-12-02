@@ -235,7 +235,7 @@ async function inspectChromeBundle(outDir, html) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm' };
 
-export async function serveChromeBuild(directory, testOrigin) {
+export async function serveChromeBuild(directory, testOrigin, port = 0) {
   const root = await realpath(directory);
   const csp = `default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' ${testOrigin} ${testOrigin.replace('https:', 'wss:')}; img-src 'self' data: blob: https://tile.openstreetmap.org https://tile.openstreetmap.de https://*.tile.openstreetmap.fr ${testOrigin}; media-src 'self' blob: ${testOrigin}; worker-src 'self' blob:; frame-src 'none'; base-uri 'self'; form-action 'self'`;
   const server = createServer(async (request, response) => {
@@ -261,7 +261,7 @@ export async function serveChromeBuild(directory, testOrigin) {
       response.end(request.method === 'HEAD' ? undefined : bytes);
     } catch { response.writeHead(500).end(); }
   });
-  await new Promise((ok, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', ok); });
+  await new Promise((ok, fail) => { server.once('error', fail); server.listen(port, '127.0.0.1', ok); });
   return { origin: `http://127.0.0.1:${server.address().port}`,
     close: async () => { server.closeAllConnections(); await new Promise((ok, fail) => server.close((error) => error ? fail(error) : ok())); } };
 }

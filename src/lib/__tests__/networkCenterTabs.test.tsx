@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { StaticRouter } from "react-router-dom/server";
+import { StaticRouter } from "react-router-dom";
 
 import { FleetFilters } from "@/components/network-center/FleetFilters";
 import { FleetOverview } from "@/components/network-center/FleetOverview";

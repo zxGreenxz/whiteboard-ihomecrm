@@ -58,8 +58,14 @@ export function ExitSupportReverseDialog({ terms, open, onOpenChange }: {
 
 /** Dòng số hỗ trợ ở khối hồ sơ trả phòng / bước trường hợp; nút đảo cho người có quyền thanh lý ở toà. */
 export function ExitSupportSummary({ terms, disabled }: { terms: ContractExitEarlyTerms; disabled?: boolean }) {
-  if (!(terms.support_amount > 0)) return null;
-  return <ExitSupportSummaryRow terms={terms} disabled={disabled} />;
+  if (terms.support_amount > 0) return <ExitSupportSummaryRow terms={terms} disabled={disabled} />;
+  const due = terms.receiving_deposit_due;
+  if (!due) return null;
+  if (due.state === 'REVIEW') return <p role="status">Dòng cọc trên hóa đơn vượt phần còn thiếu của {contractNumberLabel(terms.new_contract_number)}. Cần đối chiếu trước khi thu thêm.</p>;
+  return <div data-testid="exit-support-reversed">
+    <p>Cọc còn thiếu của {contractNumberLabel(terms.new_contract_number)} sau khi đảo hỗ trợ</p>
+    <p>Thu qua hóa đơn hiện có <strong>{vnd(due.invoiced)} đ</strong> · Thu bằng phiếu cọc riêng <strong>{vnd(due.unbilled)} đ</strong></p>
+  </div>;
 }
 function ExitSupportSummaryRow({ terms, disabled }: { terms: ContractExitEarlyTerms; disabled?: boolean }) {
   const { data: permissions } = useMyPermissions();

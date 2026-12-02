@@ -636,15 +636,19 @@ export const useUpdateContract = () => {
       id,
       updates,
       commissionChangeReason,
+      expectedUpdatedAt,
     }: {
       id: string;
       updates: UpdateContractPayload;
       commissionChangeReason?: string;
+      expectedUpdatedAt: string;
       suppressSuccessToast?: boolean;
     }) => {
       const user = await getSessionUser();
       // Đợt 7: hết phiên là từ chối rõ (chưa gửi gì), để lần sửa hợp đồng không giữ pha «đang gửi» rồi khoá.
       if (!user) throw { code: "PGRST301", message: "Not authenticated" };
+      if (!expectedUpdatedAt) throw new Error("Chưa đọc được phiên bản hợp đồng lúc mở form.");
+      if (updates.room_id !== undefined) throw new Error("Dùng Chuyển phòng để đổi phòng của hợp đồng đã ký.");
 
       const patch: ContractUpdate = { ...updates };
       if (commissionChangeReason) patch.commission_change_reason = commissionChangeReason.trim();
@@ -652,9 +656,12 @@ export const useUpdateContract = () => {
         .from("contracts")
         .update(patch)
         .eq("id", id)
+        .eq("updated_at", expectedUpdatedAt)
+        .is("deleted_at", null)
         .select()
         .single();
 
+      if (error?.code === "PGRST116") throw { code: "PT409", message: "Hợp đồng đã thay đổi hoặc không còn hiển thị. Đóng và mở lại trước khi lưu." };
       if (error) throw error;
       if(!data||data.id!==id||!sameContractFields(data as unknown as Record<string,unknown>,updates))throw new TypeError('Chưa xác nhận được đúng hợp đồng và thông tin vừa cập nhật.');
       return data as unknown as Contract;
@@ -813,6 +820,7 @@ export const useDeleteContract = () => {
         .from("contracts")
         .update({ deleted_at: new Date().toISOString() } as any)
         .eq("id", contractId)
+        .is("deleted_at", null)
         .select("id, contract_number, deleted_at")
         .maybeSingle();
 
@@ -1031,14 +1039,14 @@ export const useUnpaidInvoices = (contractId?: string) => {
       const user = await getSessionUser();
       if (!user) throw new Error("Not authenticated");
 
-      const { data, error } = await supabase
+      const data = await fetchAllRows((from, to) => supabase
         .from("invoices")
         .select("*")
         .eq("contract_id", contractId)
-        .in("status", ["APPROVED", "OVERDUE", "PARTIAL_PAID"] as any)
-        .is("deleted_at", null);
-
-      if (error) throw error;
+        .in("status", ["APPROVED", "OVERDUE", "PARTIAL_PAID"])
+        .is("deleted_at", null)
+        .order("id", { ascending: true })
+        .range(from, to), { label: "contracts.unpaid-invoices" });
       return financialReadRows(data).map(invoice=>({...invoice,
         total_amount:financialReadNumber(invoice.total_amount),paid_amount:financialReadNumber(invoice.paid_amount),remaining_amount:financialReadNumber(invoice.remaining_amount),
       }));

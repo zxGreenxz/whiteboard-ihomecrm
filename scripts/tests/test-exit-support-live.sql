@@ -23,6 +23,7 @@ DECLARE
   new_contract uuid;
   exit_case uuid;
   exit_version bigint;
+  donor_source jsonb;
   term_version bigint;
   old_updated_at timestamptz;
   response jsonb;
@@ -43,6 +44,8 @@ DECLARE
   real_before integer;
   collect_method text;
   collect_account uuid;
+  topup_voucher uuid;
+  coverage jsonb;
 BEGIN
   IF to_regclass('test_env.danh_dau') IS NULL OR NOT EXISTS (
     SELECT 1 FROM public.organizations WHERE id = org AND is_demo
@@ -87,6 +90,8 @@ BEGIN
 
   FOR scenario IN SELECT * FROM (VALUES
     ('sale',    'SALE_ASSISTED'),
+    ('reverse_invoice_open','SALE_ASSISTED'),
+    ('reverse_invoice_paid','SALE_ASSISTED'),
     ('self',    'SELF_FOUND'),
     ('cap',     'SALE_ASSISTED'),
     ('reverse', 'SELF_FOUND')
@@ -114,10 +119,12 @@ BEGIN
         'sale_name', CASE WHEN scenario.early_reason = 'SALE_ASSISTED' THEN 'Sale QA' END)));
     exit_case := (response->>'id')::uuid;
     exit_version := (response->>'version')::bigint;
+    donor_source := jsonb_build_object('exit_case_id', exit_case, 'version',
+      (public.read_contract_exit_early_terms_v1(org, NULL, exit_case)->0->>'version')::bigint);
     SELECT count(*) INTO real_before FROM public.income_expenses v JOIN public.accounts a ON a.id = v.account_id
       WHERE v.room_id = room AND NOT a.is_virtual AND v.deleted_at IS NULL;
 
-    IF scenario.label = 'sale' THEN
+    IF scenario.label IN ('sale','reverse_invoice_open','reverse_invoice_paid') THEN
       -- Nhờ sale, đường tạo thẳng, hoá đơn đầu: cọc mới 1.000.000 = nộp 200.000 + hỗ trợ 300.000 + dòng cọc 500.000.
       amount := 300000;
       create_key := 'qa-support-sale-' || room::text;
@@ -126,7 +133,7 @@ BEGIN
           'rent_price', 2100000, 'total_deposit', 1000000, 'payment_cycle', 'MONTHLY', 'deposit_debt_mode', 'FIRST_INVOICE'),
         'customers', jsonb_build_array(jsonb_build_object('customer_id', new_customer, 'is_representative', true)),
         'services', '[]'::jsonb, 'deposit_receipts', jsonb_build_array(deposit_receipt || '{"amount":200000}'::jsonb),
-        'transfer_support_amount', amount,
+        'transfer_support_source', donor_source, 'transfer_support_amount', amount,
         'first_invoice', jsonb_build_object('items', jsonb_build_array(
           jsonb_build_object('type', 'RENT', 'accounting_class', 'REVENUE', 'description', 'Tiền phòng', 'unit_price', 2100000, 'quantity', 1),
           jsonb_build_object('type', 'OTHER', 'accounting_class', 'DEPOSIT', 'description', 'Tiền cọc', 'unit_price', 500000, 'quantity', 1))));
@@ -140,33 +147,29 @@ BEGIN
         RAISE EXCEPTION 'sale: cọc hợp đồng mới sai %', response - 'contract' - 'invoice'; END IF;
     ELSIF scenario.label = 'self' THEN
       -- Tự tìm, đường Cọc: khách nhận cọc giữ chỗ 400.000 (phiếu thu cọc của phòng, giữ chỗ bằng create_room_reservation_v1),
-      -- hợp đồng nhận phiếu đó + hỗ trợ 600.000. Phiếu cọc ghi thẳng vì chủ DEMO không có phân công lập phiếu ở toà
-      -- (create_income_expense_v1 đọc staff_assignments); giữ chỗ và hợp đồng đi writer thật.
+      -- Hợp đồng nhận phiếu cọc 400.000 và số hỗ trợ 600.000.
       amount := 600000;
-      RESET ROLE;
-      INSERT INTO public.income_expenses(user_id, organization_id, type, name, building_id, room_id, account_id, voucher_date,
-        total_amount, approval_status, approved_by, approved_at, notes)
-      VALUES (actor, org, 'INCOME', 'QA cọc giữ chỗ khách nhận', building, room, account, today, 400000, 'APPROVED', actor, clock_timestamp(),
-        'QA đường Cọc') RETURNING id INTO reservation_voucher;
-      INSERT INTO public.income_expense_items(income_expense_id, organization_id, income_expense_type_id, description, quantity, unit_price,
-        amount, start_date, end_date, accounting_class)
-      SELECT reservation_voucher, org, t.id, 'Tiền cọc', 1, 400000, 400000, today, today, 'DEPOSIT'
-      FROM public.income_expense_types t WHERE t.organization_id = org AND lower(t.type) = 'income' AND t.is_deposit
-      ORDER BY CASE WHEN lower(btrim(t.name)) = 'tiền cọc' THEN 0 ELSE 1 END, t.created_at LIMIT 1;
-      SET LOCAL ROLE authenticated;
-      reservation := public.create_room_reservation_v1(org, 'qa-support-resv-' || room::text, jsonb_build_object(
-        'room_id', room, 'customer_id', new_customer, 'hold_until', today+3, 'topup_due_on', today+3, 'deposit_target', 1000000,
-        'existing_voucher_ids', jsonb_build_array(reservation_voucher)));
-      IF reservation->>'status' IS DISTINCT FROM 'HOLD' OR NOT (reservation->'source_voucher_ids') ? reservation_voucher::text THEN
-        RAISE EXCEPTION 'self: giữ chỗ không nhận phiếu cọc %', reservation; END IF;
+      -- Phiếu đi qua luồng thu cọc giữ chỗ dùng trên giao diện.
+      response := public.create_deposit_income_v1(org, 'audit-support-receipt-' || room::text,
+        jsonb_build_object('type','INCOME','name','QA cọc khách nhận','room_id',room,'account_id',collect_account,
+          'payer_name','Khách nhận QA','voucher_date',today,'amount',400000),'[]',
+        jsonb_build_object('channel','reservation','expected_hold',NULL,'hold_until',today+3));
+      reservation_voucher := (response->>'id')::uuid;
+      IF (SELECT approval_status FROM public.income_expenses WHERE id=reservation_voucher)='UNAPPROVED' THEN
+        PERFORM public.approve_income_expense_v1(reservation_voucher);
+      END IF;
+      reservation := public.get_contract_room_deposits_v1(org,room)->'hold';
+      IF (reservation->>'id')::uuid IS DISTINCT FROM (response->>'reservation_id')::uuid THEN
+        RAISE EXCEPTION 'Unexpected hold after unified receipt';
+      END IF;
       response := public.create_contract_v2(jsonb_build_object(
         'contract', jsonb_build_object('room_id', room, 'signed_date', today, 'start_date', today, 'end_date', today+90,
           'rent_price', 2100000, 'total_deposit', 1000000, 'payment_cycle', 'MONTHLY'),
         'customers', jsonb_build_array(jsonb_build_object('customer_id', new_customer, 'is_representative', true)),
         'services', '[]'::jsonb, 'deposit_receipts', '[]'::jsonb,
         'existing_deposit_voucher_ids', jsonb_build_array(reservation_voucher),
-        'reservation_id', reservation->>'id', 'reservation_revision', (reservation->>'revision')::bigint,
-        'transfer_support_amount', amount), 'qa-support-self-' || room::text);
+        'expected_room_deposit_amount', 400000, 'reservation_id', reservation->>'id', 'reservation_revision', (reservation->>'revision')::bigint,
+        'transfer_support_source', donor_source, 'transfer_support_amount', amount), 'qa-support-self-' || room::text);
       new_contract := (response->'contract'->>'id')::uuid;
       IF (response->>'deposit_paid')::numeric <> 1000000 OR (response->>'deposit_shortfall')::numeric <> 0 THEN
         RAISE EXCEPTION 'self: cọc hợp đồng mới sai %', response - 'contract' - 'invoice'; END IF;
@@ -178,7 +181,7 @@ BEGIN
             'rent_price', 2100000, 'total_deposit', 1000000, 'payment_cycle', 'MONTHLY', 'deposit_debt_mode', 'DEBT',
             'deposit_debt_reason', 'QA nộp sau', 'deposit_topup_due_date', today+7),
           'customers', jsonb_build_array(jsonb_build_object('customer_id', new_customer, 'is_representative', true)),
-          'services', '[]'::jsonb, 'transfer_support_amount', 500001), 'qa-support-cap1-' || room::text);
+          'services', '[]'::jsonb, 'transfer_support_source', donor_source, 'transfer_support_amount', 500001), 'qa-support-cap1-' || room::text);
         RAISE EXCEPTION 'cap: vượt trần cọc cũ không bị chặn' USING ERRCODE = 'P0001';
       EXCEPTION WHEN invalid_parameter_value THEN
         IF SQLERRM NOT LIKE '%vượt cọc cũ đã thu sau khi trừ phí môi giới%' THEN RAISE; END IF;
@@ -188,7 +191,7 @@ BEGIN
           'contract', jsonb_build_object('room_id', room, 'signed_date', today, 'start_date', today, 'end_date', today+90,
             'rent_price', 2100000, 'total_deposit', 400000, 'payment_cycle', 'MONTHLY'),
           'customers', jsonb_build_array(jsonb_build_object('customer_id', new_customer, 'is_representative', true)),
-          'services', '[]'::jsonb, 'transfer_support_amount', 500000), 'qa-support-cap2-' || room::text);
+          'services', '[]'::jsonb, 'transfer_support_source', donor_source, 'transfer_support_amount', 500000), 'qa-support-cap2-' || room::text);
         RAISE EXCEPTION 'cap: vượt phần cọc còn thiếu của hợp đồng mới không bị chặn' USING ERRCODE = 'P0001';
       EXCEPTION WHEN invalid_parameter_value THEN
         IF SQLERRM NOT LIKE '%vượt phần cọc còn thiếu của hợp đồng mới%' THEN RAISE; END IF;
@@ -201,7 +204,7 @@ BEGIN
         'contract', jsonb_build_object('room_id', room, 'signed_date', today, 'start_date', today, 'end_date', today+90,
           'rent_price', 2100000, 'total_deposit', 400000, 'payment_cycle', 'MONTHLY'),
         'customers', jsonb_build_array(jsonb_build_object('customer_id', new_customer, 'is_representative', true)),
-        'services', '[]'::jsonb, 'transfer_support_amount', amount), 'qa-support-cap3-' || room::text);
+        'services', '[]'::jsonb, 'transfer_support_source', donor_source, 'transfer_support_amount', amount), 'qa-support-cap3-' || room::text);
       new_contract := (response->'contract'->>'id')::uuid;
     ELSE
       amount := 250000;
@@ -211,7 +214,7 @@ BEGIN
           'deposit_debt_reason', 'QA nộp sau', 'deposit_topup_due_date', today+7),
         'customers', jsonb_build_array(jsonb_build_object('customer_id', new_customer, 'is_representative', true)),
         'services', '[]'::jsonb, 'deposit_receipts', jsonb_build_array(deposit_receipt || '{"amount":300000}'::jsonb),
-        'transfer_support_amount', amount), 'qa-support-reverse-' || room::text);
+        'transfer_support_source', donor_source, 'transfer_support_amount', amount), 'qa-support-reverse-' || room::text);
       new_contract := (response->'contract'->>'id')::uuid;
     END IF;
 
@@ -267,6 +270,44 @@ BEGIN
     EXCEPTION WHEN object_not_in_prerequisite_state THEN
       IF SQLERRM NOT LIKE '%tiền hỗ trợ%' THEN RAISE; END IF;
     END;
+    IF scenario.label IN ('reverse_invoice_open','reverse_invoice_paid') THEN
+      IF scenario.label='reverse_invoice_paid' THEN
+        PERFORM public.record_invoice_collection_v5(invoice,today,jsonb_build_array(jsonb_build_object(
+          'payment_method',collect_method,'gross_amount',invoice_total,'account_id',collect_account)),
+          'REJECT',false,'QA thu hóa đơn trước đảo',NULL,0,'qa-paid-before-reverse-'||room::text);
+      END IF;
+      response:=public.reverse_contract_exit_support_v1(org,exit_case,term_version,md5('qa-invoice-reverse-'||room::text)::uuid,'QA đảo cọc hỗ trợ');
+      IF public.reverse_contract_exit_support_v1(org,exit_case,term_version,md5('qa-invoice-reverse-'||room::text)::uuid,'QA đảo cọc hỗ trợ') IS DISTINCT FROM response THEN
+        RAISE EXCEPTION 'Đảo lặp không cùng kết quả';
+      END IF;
+      coverage:=response->'receiving_deposit_due';
+      IF coverage IS DISTINCT FROM jsonb_build_object('state','READY','invoiced',CASE WHEN scenario.label='reverse_invoice_paid' THEN 0 ELSE 500000 END,'unbilled',300000)
+        OR (SELECT c.deposit_debt_mode FROM public.contracts c WHERE c.id=new_contract) IS DISTINCT FROM 'DEBT'
+        OR (SELECT sum(ii.amount) FROM public.invoice_items ii WHERE ii.invoice_id=invoice AND ii.accounting_class='DEPOSIT') IS DISTINCT FROM 500000::numeric THEN
+        RAISE EXCEPTION '%: cách xử lý cọc sau đảo chưa khớp %',scenario.label,coverage;
+      END IF;
+      IF scenario.label='reverse_invoice_open' THEN
+        PERFORM public.record_invoice_collection_v5(invoice,today,jsonb_build_array(jsonb_build_object(
+          'payment_method',collect_method,'gross_amount',invoice_total,'account_id',collect_account)),
+          'REJECT',false,'QA thu hóa đơn sau đảo',NULL,0,'qa-paid-after-reverse-'||room::text);
+      END IF;
+      coverage:=(public.read_contract_exit_early_terms_v1(org,NULL,exit_case,NULL)->0)->'receiving_deposit_due';
+      IF coverage IS DISTINCT FROM '{"state":"READY","invoiced":0,"unbilled":300000}'::jsonb THEN
+        RAISE EXCEPTION '%: reader sau thu hóa đơn sai %',scenario.label,coverage; END IF;
+      response:=public.create_deposit_income_v1(org,'qa-topup-after-reverse-'||room::text,
+        jsonb_build_object('type','INCOME','name','QA thu cọc bổ sung','room_id',room,'contract_id',new_contract,
+          'payer_name','Khách nhận QA','account_id',collect_account,'voucher_date',today,'amount',300000),
+        '[]'::jsonb,jsonb_build_object('channel','finance'));
+      topup_voucher:=(response->>'id')::uuid;
+      IF (SELECT ie.approval_status FROM public.income_expenses ie WHERE ie.id=topup_voucher)='UNAPPROVED' THEN
+        PERFORM public.approve_income_expense_v1(topup_voucher);
+      END IF;
+      IF (SELECT c.deposit_paid FROM public.contracts c WHERE c.id=new_contract) IS DISTINCT FROM 1000000::numeric THEN
+        RAISE EXCEPTION '%: thu cọc qua hoá đơn và phiếu riêng chưa đủ cọc',scenario.label; END IF;
+      RAISE NOTICE 'PASS %: đúng một lần đảo, 300000 thu riêng, 500000 qua hóa đơn, cọc nhận đủ',scenario.label;
+      RESET ROLE;
+      CONTINUE;
+    END IF;
     IF scenario.label = 'sale' THEN
       -- Phiếu thu chuyển cọc không phải tiền khách nộp: sổ claim thưởng Sale theo phiếu cọc không nhận nó làm nguồn.
       -- (RPC thưởng nóng hôm nay dừng sớm ở rào lý do hoa hồng với phiếu đã gắn hợp đồng; trigger giữ chặn ở sổ claim.)

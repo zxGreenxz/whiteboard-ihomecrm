@@ -212,7 +212,10 @@ describe("buildCreateContractRpcArgs", () => {
 
 describe("transfer_support_amount (khách cũ hỗ trợ khách mới)", () => {
   it("sends a positive amount at the top level, omits zero, rejects invalid amounts", () => {
-    const withSupport = buildCreateContractRpcArgs(prepareContractCreateRequest({ ...PAYLOAD, transfer_support_amount: 1_500_000 }, KEY));
+    const source = { exit_case_id: '11111111-1111-4111-8111-111111111111', version: 2 };
+    const withSupport = buildCreateContractRpcArgs(prepareContractCreateRequest({ ...PAYLOAD, transfer_support_amount: 1_500_000, transfer_support_source: source }, KEY));
+    expect((withSupport.p_payload as Record<string, unknown>).transfer_support_source).toEqual(source);
+    expect(() => buildCreateContractRpcArgs(prepareContractCreateRequest({ ...PAYLOAD, transfer_support_amount: 1_500_000 }, KEY))).toThrow(/hồ sơ/);
     expect((withSupport.p_payload as Record<string, unknown>).transfer_support_amount).toBe(1_500_000);
     expect((withSupport.p_payload as { contract: Record<string, unknown> }).contract).not.toHaveProperty("transfer_support_amount");
     const zero = buildCreateContractRpcArgs(prepareContractCreateRequest({ ...PAYLOAD, transfer_support_amount: 0 }, KEY));

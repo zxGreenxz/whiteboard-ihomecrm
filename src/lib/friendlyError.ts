@@ -62,7 +62,10 @@ export function isSelfApproveOverThreshold(error: unknown): boolean {
 }
 const LEGACY_REASONS: Record<string, readonly string[]> = {
   '42501': ['Sổ quỹ cọc không thuộc tổ chức', 'Không có quyền tạo hợp đồng', 'Không có quyền ghi tiền cọc vào sổ đã chọn', 'Khách hàng không thuộc tổ chức'],
-  '55000': ['Phiếu cọc được chọn không hợp lệ hoặc đã được dùng', 'Số tiền cọc phải lớn hơn 0', 'Phòng đang có hợp đồng hiệu lực'],
+  '55000': ['Phiếu cọc được chọn không hợp lệ hoặc đã được dùng', 'Số tiền cọc phải lớn hơn 0', 'Phòng đang có hợp đồng hiệu lực',
+    'Hợp đồng đang hiệu lực. Hãy xử lý qua luồng trả phòng hoặc thanh lý.',
+    'Hợp đồng có tiền cọc, chứng từ hoặc hồ sơ nghiệp vụ liên quan. Cần giữ hợp đồng để đối chiếu.'],
+  'PT409': ['Hợp đồng đã thay đổi hoặc không còn hiển thị. Đóng và mở lại trước khi lưu.'],
 };
 export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hiện được thao tác', options: FeedbackOptions = {}): FriendlyError {
   const record = details(error);

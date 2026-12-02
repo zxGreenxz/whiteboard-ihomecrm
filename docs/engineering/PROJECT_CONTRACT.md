@@ -21,7 +21,7 @@ Trước thao tác dữ liệu/quyền, tra [môi trường, JWT/RLS và phạm 
 - Nếu `crossReview` bật hoặc thay đổi tiền, quyền, lịch sử migration hay bộ kiểm (workflow, gate, promote, risk-map), push nhánh làm việc và mở draft PR. Review độc lập một lần trên diff cuối và receipts, ghi base/head/kết luận vào PR. Sau sửa chỉ review phần đổi.
 - Các thay đổi được phép lên thẳng `main` dùng `git push origin HEAD:main` sau khi kiểm `origin/main` là ancestor của `HEAD`. Không force-push né conflict.
 - `main` là Preview. Phát hành qua `npm run promote:production -- --sha <sha>`. Khi đủ bằng chứng, `--apply` cập nhật `production` và chờ Vercel. Kiểm bằng `npm run release:verify`. Không push trực tiếp vào `production`.
-- Đổi phát hành phải kiểm `npm run check:external-controls`. Gate đỏ/skip/thiếu bằng chứng không phải đạt; rollback app bằng deployment đã xác minh, không tự rollback schema phá huỷ. Biên nhận E2E chỉ do `npm run e2e:fleet:bien-nhan` sinh, cấm viết tay; promote in biên nhận đã nhận.
+- Đổi phát hành phải kiểm `npm run check:external-controls`. Chỉ phát hành khi các gate bắt buộc đạt trên đúng SHA. Rollback app bằng deployment đã xác minh, không tự rollback schema phá huỷ. Job `live-browser-tests` chạy các suite CI trên TEST và gửi biên nhận vào `gate-aggregate`. Biên nhận E2E local do `npm run e2e:fleet:bien-nhan` sinh và promote in lại. Cấm viết tay biên nhận.
 
 ## 4. Ghi schema production và backup
 

@@ -4,6 +4,89 @@
   "deferredModules": "tooling/deferred-modules.json",
   "sourceSelectionRules": [
     {
+      "id": "contract-exit-transfer-candidate",
+      "sourcePaths": [
+        "supabase/migrations/*_khoa_ho_so_chuyen_coc_khi_ky.sql",
+        "supabase/migrations/*_gop_phi_moi_gioi_ho_so_nhuong.sql",
+        "supabase/migrations/*_doi_soat_coc_hoa_don_dau_khi_dao_ho_tro.sql"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "src/lib/__tests__/contractExitSupportMigration.test.ts",
+        "src/lib/__tests__/contractExitEarlyTermsMigration.test.ts"
+      ]
+    },
+    {
+      "id": "contract-exit-debt-snapshot",
+      "sourcePaths": [
+        "supabase/migrations/*_doi_chieu_cong_no_khi_quyet_toan.sql",
+        "scripts/tests/test-exit-settlement-debt-live.sql"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "src/lib/__tests__/depositRetainedMigration.test.ts"
+      ]
+    },
+    {
+      "id": "reservation-exit-room-hold",
+      "sourcePaths": [
+        "supabase/migrations/*_ly_do_con_giu_phong_sau_bo_coc.sql",
+        "scripts/tests/test-reservation-settlement-room-holds.sql"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "src/lib/__tests__/reservationSettlementAvailability.test.ts",
+        "src/hooks/__tests__/reservationSettlementScope.test.ts"
+      ]
+    },
+    {
+      "id": "contract-edit-and-delete",
+      "sourcePaths": [
+        "supabase/migrations/*_chan_xoa_hop_dong_dang_hieu_luc_va_chung_tu.sql",
+        "scripts/tests/test-contract-edit-delete-guard.sql"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "src/lib/__tests__/contractEditWorkflow.test.ts",
+        "src/hooks/__tests__/contractEditWriters.test.ts"
+      ]
+    },
+    {
+      "id": "contract-exit-flow-browser",
+      "sourcePaths": [
+        "src/components/contracts/TerminateDialog.tsx",
+        "src/components/contracts/ContractReturnStep.tsx",
+        "src/lib/contractExitCases.ts",
+        "src/hooks/useContractExitCases.ts"
+      ],
+      "suiteId": "e2e-fleet",
+      "testPatterns": [
+        ".e2e-fleet/specs/contract-return-note.spec.ts",
+        ".e2e-fleet/specs/contract-moveout-deferred.spec.ts"
+      ],
+      "viewports": [
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "id": "voucher-detail-live-browser",
+      "sourcePaths": [
+        "src/lib/voucherDetailRead*.ts",
+        "scripts/test-voucher-detail-read-authz.mjs",
+        "supabase/migrations/*_voucher_detail_read*.sql",
+        ".e2e-fleet/specs/voucher-detail-read-scope.spec.ts"
+      ],
+      "suiteId": "voucher-detail-read-test",
+      "testPatterns": [
+        ".e2e-fleet/specs/voucher-detail-read-scope.spec.ts"
+      ],
+      "viewports": [
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
       "id": "ts-baseline-checker",
       "sourcePaths": [
         "scripts/check-ts-baseline.mjs",
@@ -2248,20 +2331,22 @@
     {
       "id": "voucher-detail-read-test",
       "runner": "playwright",
-      "ciJob": "(local — project TEST riêng)",
-      "command": "npm run test:voucher-detail-read && cd .e2e-fleet && npx playwright test specs/voucher-detail-read-scope.spec.ts --workers=1",
+      "ciJob": "live-browser-tests",
+      "command": "node scripts/ci-live-browser.mjs --suite voucher-detail-read-test <selected-specs>",
       "risk": "authorization",
       "includes": [
         ".e2e-fleet/specs/voucher-detail-read-scope.spec.ts"
       ],
-      "ciJobs": [],
-      "environment": "local",
-      "note": "JWT harness scripts/test-voucher-detail-read-authz.mjs kiểm read/write/org và dọn fixture trên TEST. Browser cần FLEET_BASE_URL của app dùng đúng TEST schema. PGlite/loader/component regressions chạy trong app-unit trên CI.",
-      "blockedFromCi": {
-        "reason": "Cần điều phối schema TEST và app của đúng commit, tránh dùng project fixture chung đồng thời với đồng bộ TEST.",
-        "expiry": "2026-11-30",
-        "exitCondition": "Có orchestrator TEST cô lập schema, fixture và app theo commit trước khi thêm job tự động."
-      }
+      "ciJobs": [
+        {
+          "workflow": ".github/workflows/ci-gates.yml",
+          "job": "live-browser-tests"
+        }
+      ],
+      "environment": "ci",
+      "note": "CI chạy phép kiểm JWT, sau đó kiểm chi tiết phiếu trên trình duyệt với ứng dụng của đúng commit và Supabase TEST.",
+      "workflowOwner": ".github/workflows/ci-gates.yml",
+      "ciExecutor": "gate-registry"
     },
     {
       "id": "e2e-personal-finance-demo",
@@ -2269,7 +2354,7 @@
       "ciExecutor": "gate-registry",
       "runner": "playwright",
       "ciJob": "quality-gates",
-      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/personal-finance-demo.spec.ts --workers=1 --reporter=list",
+      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/personal-finance-demo.spec.ts --workers=1 --reporter=list --output .e2e-fleet/test-results/e2e-personal-finance-demo",
       "includes": [
         ".e2e-fleet/specs/personal-finance-demo.spec.ts"
       ],
@@ -2290,7 +2375,7 @@
       "ciExecutor": "gate-registry",
       "runner": "playwright",
       "ciJob": "quality-gates",
-      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/personal-finance-product.spec.ts --workers=1 --reporter=list",
+      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/personal-finance-product.spec.ts --workers=1 --reporter=list --output .e2e-fleet/test-results/e2e-personal-finance-product",
       "includes": [
         ".e2e-fleet/specs/personal-finance-product.spec.ts"
       ],
@@ -2308,8 +2393,8 @@
     {
       "id": "e2e-fleet",
       "runner": "playwright",
-      "ciJob": "(local — phần fleet còn lại chưa có job CI)",
-      "command": "cd .e2e-fleet && FLEET_WORKERS=8 npx playwright test specs/<file>.spec.ts",
+      "ciJob": "live-browser-tests",
+      "command": "node scripts/ci-live-browser.mjs --suite e2e-fleet <selected-specs>",
       "risk": "normal",
       "includes": [
         ".e2e-fleet/specs/**/*.spec.ts"
@@ -2324,14 +2409,16 @@
         ".e2e-fleet/specs/copilot-room-pass-consent.spec.ts",
         ".e2e-fleet/specs/bank-events.spec.ts"
       ],
-      "note": "Phần fleet hoạt động chưa lên CI: bằng chứng LOCAL là biên nhận do `npm run e2e:fleet:bien-nhan` ghi vào docs/generated/e2e-fleet-evidence/ (cây sạch, đích xác minh là Supabase TEST, gắn commit + tree .e2e-fleet, mọi spec đạt; ghi cả biên nhận đỏ); gate-plan chỉ coi nghĩa vụ live-browser của suite này là thoả khi biên nhận khớp (scripts/lib/gate-e2e-local-evidence.mjs). Chỉ ghi vào org DEMO hoặc TEST. Test riêng Copilot/Zalo được loại qua deferredModules; metadata suite Copilot giữ lại để khôi phục.",
-      "ciJobs": [],
-      "environment": "local",
-      "blockedFromCi": {
-        "reason": "Phần fleet hoạt động chưa có job CI gọi tới; các spec ghi dữ liệu cần FLEET_BASE_URL trỏ preview đúng commit và fixture DEMO/TEST được điều phối. Workflow Copilot hiện tạm hoãn, không cung cấp bằng chứng cho phần fleet này.",
-        "expiry": "2026-11-30",
-        "exitCondition": "Dựng preview theo commit và workflow fleet riêng cho các spec đang hoạt động; chuyển chúng sang suite có ciJobs và xoá mục này. Không tự bật lại module được tạm hoãn."
-      }
+      "note": "CI chạy các spec được chọn trên ứng dụng của đúng commit và Supabase TEST. Phần tạm hoãn được quản lý trong deferredModules.",
+      "ciJobs": [
+        {
+          "workflow": ".github/workflows/ci-gates.yml",
+          "job": "live-browser-tests"
+        }
+      ],
+      "environment": "ci",
+      "workflowOwner": ".github/workflows/ci-gates.yml",
+      "ciExecutor": "gate-registry"
     },
     {
       "id": "network-center-worker",
@@ -2566,7 +2653,7 @@
       "ciExecutor": "gate-registry",
       "runner": "playwright",
       "ciJob": "quality-gates",
-      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/bank-events.spec.ts --workers=1 --reporter=list",
+      "command": "node node_modules/@playwright/test/cli.js test --config .e2e-fleet/playwright.config.ts .e2e-fleet/specs/bank-events.spec.ts --workers=1 --reporter=list --output .e2e-fleet/test-results/e2e-bank-events",
       "includes": [
         ".e2e-fleet/specs/bank-events.spec.ts"
       ],

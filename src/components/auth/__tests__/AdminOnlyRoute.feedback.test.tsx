@@ -22,7 +22,7 @@ beforeEach(()=>{
 afterEach(async()=>{cleanup();io.release();await vi.dynamicImportSettled();vi.doUnmock('@/components/errors/QueryRegion');});
 
 type AdminGuard=typeof import('../AdminOnlyRoute')['AdminOnlyRoute'];
-const renderGuard=(Guard:AdminGuard,fallbackPath?:string)=>render(<MemoryRouter initialEntries={['/admin']} future={{v7_startTransition:true,v7_relativeSplatPath:true}}><Routes>
+const renderGuard=(Guard:AdminGuard,fallbackPath?:string)=>render(<MemoryRouter initialEntries={['/admin']}><Routes>
  <Route path="/admin" element={<Guard fallbackPath={fallbackPath}><p>Nội dung quản trị</p></Guard>}/>
  <Route path="/" element={<p>Trang chủ fallback</p>}/><Route path="/custom" element={<p>Fallback tùy chọn</p>}/>
 </Routes></MemoryRouter>);

@@ -61,6 +61,16 @@ export async function signInTest(ctx, email, password) {
   return session;
 }
 
+export function readOriginalVoucherFixture(ctx) {
+  const truth = psqlJson(ctx.test, `select v.id,v.code,v.name voucher_name,v.approval_status,v.user_id,v.building_id,v.account_id,b.name building_name,
+      i.id item_id,i.income_expense_type_id,i.accounting_class,i.amount::text amount,t.name type_name
+    from public.income_expenses v join public.buildings b on b.id=v.building_id
+    join public.income_expense_items i on i.income_expense_id=v.id
+    join public.income_expense_types t on t.id=i.income_expense_type_id where v.id=${lit(ORIGINAL_VOUCHER_ID)}`);
+  assert.equal(truth.length, 1, 'clone must contain the one-item original regression; no empty-fixture pass');
+  return truth[0];
+}
+
 export async function originalTestSession(ctx) {
   const email = 'nathan@username.ihomecrm.local';
   return signInTest(ctx, email, process.env.TEST_PASS || matKhauTest(ctx.cred.passwordSeed, email));
@@ -88,6 +98,22 @@ const replicaTransaction = (ctx, sql) => {
   return psql(ctx.test, `BEGIN; SET LOCAL session_replication_role=replica; ${sql} COMMIT;`);
 };
 
+export function newVoucherReadFixture(project,organizationId,feeOwnerId) {
+  const suffix = randomBytes(6).toString('hex');
+  const email = 'voucher-read-'+suffix+'@example.invalid';
+  const scenarios = ['owner','possession','none','restricted','cross','zero','large','change','rounding','recipient'];
+  const fixtures = Object.fromEntries(scenarios.map(name=>[name,randomUUID()]));
+  const fixtureIds = Object.values(fixtures), accountIds = [randomUUID(),randomUUID()];
+  const membershipId = randomUUID(), bindingId = randomUUID();
+  const fees = scopedFeeFixture(organizationId,membershipId,feeOwnerId);
+  const describe = actorId => ({
+    kind:'voucher-read',project,organizationId,users:[[email,actorId ?? null]],membershipId,bindingId,
+    voucherIds:fixtureIds,accountIds,feeBuildingIds:[fees.assigned,fees.other],feeScopeId:fees.scope,
+    feeOverrideIds:fees.permissionIds,
+  });
+  return {suffix,email,fixtures,fixtureIds,accountIds,membershipId,bindingId,fees,describe};
+}
+
 export async function runHarness({ baseline = false, context, lease, reportPath = REPORT } = {}) {
   const connection = context ?? await testConnection();
   if (!lease) return withTestLock(connection, held => runHarness({ baseline, context: connection, lease: held, reportPath }));
@@ -111,20 +137,12 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
     assert.equal(r.status, 200, `reader HTTP ${r.status}, code=${r.json?.code ?? '?'}, ids=${ids.length}, first=${ids[0] ?? 'empty'}, ms=${Math.round(r.ms)}`);
     assert(Array.isArray(r.json.rows), 'reader must return rows array'); measures.push(r.ms); return r.json.rows;
   };
-  const truth = psqlJson(ctx.test, `select v.id,v.user_id,v.building_id,v.account_id,b.name building_name,
-      i.id item_id,i.income_expense_type_id,i.accounting_class,i.amount::text amount,t.name type_name
-    from public.income_expenses v join public.buildings b on b.id=v.building_id
-    join public.income_expense_items i on i.income_expense_id=v.id
-    join public.income_expense_types t on t.id=i.income_expense_type_id where v.id=${lit(ORIGINAL_VOUCHER_ID)}`);
-  assert.equal(truth.length, 1, 'clone must contain the one-item original regression; no empty-fixture pass');
-  const original = truth[0];
+  const original = readOriginalVoucherFixture(ctx);
   const originalSession = await originalTestSession(ctx);
   const originalJwt = originalSession.access_token;
   let actorId;
-  const fixtureIds = [], accountIds = [randomUUID(), randomUUID()];
-  const membershipId = randomUUID(), bindingId = randomUUID();
-  const fees = scopedFeeFixture(ORG, membershipId, original.user_id);
-  const suffix = randomBytes(6).toString('hex');
+  const {suffix,email,fixtures,fixtureIds,accountIds,membershipId,bindingId,fees,describe} =
+    newVoucherReadFixture(ctx.cred.testRef,ORG,original.user_id);
   try {
     await check('original.header-visible', async () => assert.deepEqual(idsOf(await get(originalJwt,
       `income_expenses?select=id&id=eq.${ORIGINAL_VOUCHER_ID}`)), [ORIGINAL_VOUCHER_ID]));
@@ -140,9 +158,8 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
     });
     if (!baseline) {
       const password = `Tt!${randomBytes(20).toString('base64url')}`;
-      const email = `voucher-read-${suffix}@example.invalid`;
       await assertTestLease(lease, ctx.test);
-      markTestCleanupRequired(lease, ctx.test);
+      markTestCleanupRequired(lease, ctx.test,undefined,()=>describe(actorId));
       const created = await testFetch(ctx, `${ctx.url}/auth/v1/admin/users`, {
         method: 'POST', headers: { apikey: ctx.cred.testSecretKey, Authorization: `Bearer ${ctx.cred.testSecretKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password, email_confirm: true }),
@@ -151,8 +168,6 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
       actorId = (await testJson(ctx, created, true)).id; assert(actorId, 'actor id required');
       const otherBuilding = psqlJson(ctx.test, `select id from public.buildings where organization_id=${lit(OTHER_ORG)} and deleted_at is null order by id limit 1`)[0]?.id;
       assert(otherBuilding, 'cross-org fixture must have a real building');
-      const fixtures = Object.fromEntries(['owner', 'possession', 'none', 'restricted', 'cross', 'zero', 'large', 'change', 'rounding', 'recipient'].map(name => [name, randomUUID()]));
-      fixtureIds.push(...Object.values(fixtures));
       replicaTransaction(ctx, `
         insert into public.organization_memberships(id,organization_id,user_id,member_type,status,valid_from)
           values(${lit(membershipId)},${lit(ORG)},${lit(actorId)},'STAFF','ACTIVE',now()-interval '2 days');

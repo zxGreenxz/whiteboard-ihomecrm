@@ -254,6 +254,7 @@ describe("scope is a conservative proof, never a filename shortcut", () => {
     const fixture = '.e2e-fleet/specs/bank-events.spec.ts';
     const browser = plan([changed(fixture, 'before', 'after')], { testFiles: [fixture] });
     expect(browser.gateIds).toContain('suite:e2e-bank-events');
+    expect(getGate('suite:e2e-bank-events', browser).args.slice(-2)).toEqual(['--output', '.e2e-fleet/test-results/e2e-bank-events']);
     expect(isOfflineBrowserSelection('e2e-bank-events', [fixture])).toBe(true);
     expect(isOfflineBrowserSelection('e2e-bank-events', [fixture, '.e2e-fleet/specs/real-bank.spec.ts'])).toBe(false);
     expect(isOfflineBrowserSelection('e2e-fleet', [fixture])).toBe(false);
@@ -265,9 +266,15 @@ describe("scope is a conservative proof, never a filename shortcut", () => {
     expect(p.gateIds).toEqual(expect.arrayContaining(['suite:e2e-personal-finance-product', 'reconcile-money', 'reconcile-money-v2']));
     expect(p.browserRequirements).toContainEqual(expect.objectContaining({ status: 'required', paths: ['src/components/personal-finance/CompanyFinance.tsx'] }));
     const gate = getGate('suite:e2e-personal-finance-product', p);
+    expect(gate.args.slice(-2)).toEqual(['--output', '.e2e-fleet/test-results/e2e-personal-finance-product']);
     expect(gate.args).toContain(file);
     expect(gate.args).not.toContain('--grep');
     const real = '.e2e-fleet/specs/personal-finance-real.spec.ts';
+    const localFeedback = plan([changed(real, 'old test', 'new test')], { testFiles: [real], localFeedback: true });
+    expect(localFeedback.browserRequirements).toContainEqual(expect.objectContaining({ status:'pending-ci', job:'live-browser-tests', files:[real] }));
+    expect(localFeedback.unavailable).toEqual([]);
+    const ci = plan([changed(real, 'old test', 'new test')], { testFiles: [real], environment:'ci' });
+    expect(ci.gateIds).toContain('suite:e2e-fleet');
     expect(plan([changed(real, 'old test', 'new test')], { testFiles: [real] }).unavailable).toContainEqual(expect.objectContaining({ suiteId: 'e2e-fleet' }));
     for (const [id, files] of [['e2e-fleet', [file]], ['e2e-personal-finance-product', [real]], ['e2e-personal-finance-product', [file, real]], ['e2e-personal-finance-product', []]]) {
       expect(isOfflineBrowserSelection(id, files)).toBe(false);
@@ -284,7 +291,9 @@ describe("scope is a conservative proof, never a filename shortcut", () => {
     expect(p.gateIds).toEqual(expect.arrayContaining(["check-new-modules-strict", "check-strict-islands"]));
   });
   it("live guards remain reachable from schema or money obligations", () => {
-    const p = plan([changed("supabase/migrations/20261006000001_test.sql", "", "alter table public.rooms add column example text;"), changed("src/hooks/useInvoices.ts", "savePayment(1)", "savePayment(2)")]);
+    const testFiles = ['.e2e-fleet/specs/contract-return-note.spec.ts', '.e2e-fleet/specs/voucher-detail-read-scope.spec.ts'];
+    const p = plan([changed("supabase/migrations/20261006000001_test.sql", "", "alter table public.rooms add column example text;"), changed("src/hooks/useInvoices.ts", "savePayment(1)", "savePayment(2)")], { environment: 'ci', full: true, testFiles });
+    for (const file of testFiles) expect(p.suiteSelections.some(s => s.files.includes(file))).toBe(true);
     for (const gate of Object.values(GATE_REGISTRY).filter((g) => g.evidenceClass === "live")) expect(p.gateIds, gate.id).toContain(gate.id);
   });
   it("prepares generated sources before views and checks which consume them", () => {

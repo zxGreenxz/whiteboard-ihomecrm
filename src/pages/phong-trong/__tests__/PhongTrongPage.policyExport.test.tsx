@@ -17,7 +17,7 @@ const buildings:Building[]=[{id:'b',code:'b',name:'Tòa A',area:'',district:'Q1'
 const fresh:Building[]=[{...buildings[0]!,rooms:[{...room,saleNote:'Ghi chú nền'}]}];
 beforeEach(()=>{vi.clearAllMocks();h.query.data=buildings;h.query.readFresh.mockResolvedValue(fresh);h.download.mockResolvedValue(1);localStorage.clear();sessionStorage.clear();});
 afterEach(cleanup);
-const open=(props:Parameters<typeof PhongTrongPage>[0])=>render(<MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><PhongTrongPage {...props}/></MemoryRouter>);
+const open=(props:Parameters<typeof PhongTrongPage>[0])=>render(<MemoryRouter><PhongTrongPage {...props}/></MemoryRouter>);
 it('C10 public image export reads fresh policy state before drawing',async()=>{
  open({token:'local'});fireEvent.click(screen.getByTitle('Tải ảnh danh sách phòng trống'));
  await waitFor(()=>expect(h.download).toHaveBeenCalledWith(fresh));expect(h.query.readFresh).toHaveBeenCalledTimes(1);

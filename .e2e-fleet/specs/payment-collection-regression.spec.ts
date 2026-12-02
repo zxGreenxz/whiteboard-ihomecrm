@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { collectionFixtureAdmin } from '../support/collection-fixture-admin';
 import { expect, test, type Page } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
-import { loadSupabaseAdminConfig } from '../../scripts/apply-accounting-rollout.mjs';
 import {
-  DEMO_ORG_ID, DEMO_OWNER_EMAIL, runQuery, fixtureInvoiceSql,
+  DEMO_ORG_ID, DEMO_OWNER_EMAIL, fixtureInvoiceSql,
   committedFixtureTeardownSql, fixtureMarker, newRunId, sqlLiteral, uuidLiteral,
 } from '../../scripts/lib/v5-collection-harness.mjs';
 
@@ -11,21 +10,19 @@ import {
 // All money goes through the production UI; teardown reverses before deleting.
 test('invoice partial collection -> Thu tiền keypad completes the same invoice', async ({ page }) => {
   test.setTimeout(240_000);
-  const config = loadSupabaseAdminConfig({ readFile: (path: string | URL, encoding: BufferEncoding) =>
-    readFileSync(String(path).includes('CLAUDE.local.md') && process.env.IHOMECRM_SECRET_FILE
-      ? process.env.IHOMECRM_SECRET_FILE : path, encoding) });
-  const query = <Row extends object = Record<string, unknown>>(sql: string) => runQuery<Row>(sql, config);
+  const { query, projectRef } = collectionFixtureAdmin();
+  const ownerEmail = process.env.FLEET_EMAIL_CHUNHA || DEMO_OWNER_EMAIL;
   const marker = fixtureMarker(`payment-ui-${newRunId()}`);
   const month = '2096-10';
   let fixtureInvoiceId: string | undefined;
   const voucherIds: string[] = [];
-  const actor = (await query<{ id: string }>(`SELECT id FROM auth.users WHERE email=${sqlLiteral(DEMO_OWNER_EMAIL)}`))[0].id;
+  const actor = (await query<{ id: string }>(`SELECT id FROM auth.users WHERE email=${sqlLiteral(ownerEmail)}`))[0].id;
   const errors = trackConsoleErrors(page);
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/rest/v1/rpc/record_invoice_collection_v5', async route => {
     if (route.request().method() !== 'POST') return route.continue();
     const request = route.request();
-    if (new URL(request.url()).origin !== `https://${config.projectRef}.supabase.co` || !fixtureInvoiceId || request.postDataJSON().p_invoice_id !== fixtureInvoiceId) {
+    if (new URL(request.url()).origin !== `https://${projectRef}.supabase.co` || !fixtureInvoiceId || request.postDataJSON().p_invoice_id !== fixtureInvoiceId) {
       errors.push('Blocked collection outside exact fixture scope');
       return route.abort('blockedbyclient');
     }
@@ -36,8 +33,8 @@ test('invoice partial collection -> Thu tiền keypad completes the same invoice
     const match = /^https:\/\/([a-z0-9]+)\.supabase\.co\//.exec(request.url());
     if (match) observedRefs.add(match[1]);
   });
-  const state = async (id: string) => (await query(`SELECT i.paid_amount::bigint AS paid_amount, i.remaining_amount::bigint AS remaining_amount, i.status,
-    (SELECT count(*) FROM public.invoice_payment_collections c WHERE c.invoice_id=i.id AND c.status='ACTIVE') AS active
+  const state = async (id: string) => (await query(`SELECT i.paid_amount::integer AS paid_amount, i.remaining_amount::integer AS remaining_amount, i.status,
+    (SELECT count(*)::integer FROM public.invoice_payment_collections c WHERE c.invoice_id=i.id AND c.status='ACTIVE') AS active
     FROM public.invoices i WHERE i.id=${uuidLiteral(id)} AND i.organization_id='${DEMO_ORG_ID}'`))[0];
   const collectResponse = (currentPage: Page) => currentPage.waitForResponse(response =>
     response.request().method() === 'POST' && /\/rpc\/record_invoice_collection_v5\b/.test(response.url()),
@@ -52,9 +49,9 @@ test('invoice partial collection -> Thu tiền keypad completes the same invoice
   };
   try {
     await login(page, 'chunha');
-    expect([...observedRefs]).toEqual([config.projectRef]);
+    expect([...observedRefs]).toEqual([projectRef]);
     const rows = await query<{ invoice_id?: string; building_id: string; room_name: string; account_name: string }>(`BEGIN; SET LOCAL lock_timeout='10s'; SET LOCAL statement_timeout='60s';
-      ${fixtureInvoiceSql({ marker, billingMonth: month, rent: 5239000, deposit: 0 })}
+      ${fixtureInvoiceSql({ ownerEmail, marker, billingMonth: month, rent: 5239000, deposit: 0 })}
       -- DEMO has no personal "...Thu" account required by the keypad resolver.
       -- Create a dedicated zero-balance fixture account instead of changing an existing cashbook.
       WITH fixture_account AS (

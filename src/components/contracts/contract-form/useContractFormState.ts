@@ -34,6 +34,7 @@ import { useContractRoomDeposits } from "@/hooks/useDeposits";
 import { useContractExitEarlyTerms } from '@/hooks/contracts/useContractExitEarlyTerms';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
+import type { TransferSupportSource } from '@/lib/contractCreateRpc';
 import { exitHoldLinksStart, exitSupportCaps, exitSupportError, pendingExitHold } from '@/lib/contractExitSupport';
 import { useAccounts, type Account } from "@/hooks/useAccounts";
 import { useAuth } from "@/hooks/useAuth";
@@ -109,6 +110,7 @@ export function useContractFormState({
   const [readonlySupportSchedule, setReadonlySupportSchedule] = useState<SupportCustomerSchedule | undefined>();
   const hydratedDraftId = useRef<string | null>(null);
   const hydratedContractId = useRef<string | null>(null);
+  const editUpdatedAtRef = useRef<string | null>(null);
   const editCustomerBaselineRef = useRef<ContractRelationSnapshot['customers'] | null>(null);
   const draftInvoiceBaseline = useRef<{ draftId: string; signature: string | null } | null>(null);
   const draftInvoiceEditRevision = useRef(0);
@@ -306,13 +308,20 @@ export function useContractFormState({
   const { data: myPermissions } = useMyPermissions();
   const exitSupportPermitted = !!exitHold && canUse(myPermissions, 'contracts', 'terminate', exitHold.building_id);
   const exitSupportLinks = !!exitHold && exitHoldLinksStart(exitHold, startDateWatch);
-  const [transferSupportAmount, setTransferSupportAmount] = useState(0);
-  useEffect(() => { setTransferSupportAmount(0); }, [selectedRoomId, open]);
+  const [supportEntry, setSupportEntry] = useState<{ amount: number; source: TransferSupportSource } | null>(null);
+  useEffect(() => { setSupportEntry(null); }, [selectedRoomId, open]);
+  const transferSupportAmount = supportEntry?.amount ?? 0;
+  const sourceChanged = !!supportEntry && (exitHold?.exit_case_id !== supportEntry.source.exit_case_id
+    || exitHold.version !== supportEntry.source.version);
+  const setTransferSupportAmount = (amount: number) => {
+    setSupportEntry(amount && exitHold ? { amount, source: { exit_case_id: exitHold.exit_case_id, version: exitHold.version } } : null);
+  };
   const exitSupportApplied = exitSupportLinks && exitSupportPermitted ? transferSupportAmount : 0;
   const paidBeforeExitSupport = typedDepositTotal + approvedOrphanTotal;
   const exitSupportCapsValue = exitHold ? exitSupportCaps(exitHold, totalDeposit, paidBeforeExitSupport) : null;
-  const exitSupportIssue = exitSupportApplied > 0 && exitSupportCapsValue
-    ? exitSupportError(exitSupportApplied, exitSupportCapsValue) : null;
+  const exitSupportIssue = sourceChanged
+    ? 'Hồ sơ khách cũ đã thay đổi. Kiểm tra hồ sơ hiện tại và nhập lại số tiền hỗ trợ.'
+    : exitSupportApplied > 0 && exitSupportCapsValue ? exitSupportError(exitSupportApplied, exitSupportCapsValue) : null;
   const exitSupport = {
     hold: exitHold ?? null,
     readError: exitTermsQuery.isError && (exitTermsQuery.error as { code?: string } | null)?.code !== '42501',
@@ -321,6 +330,8 @@ export function useContractFormState({
     links: exitSupportLinks,
     amount: transferSupportAmount,
     setAmount: setTransferSupportAmount,
+    source: supportEntry?.source,
+    sourceChanged,
     applied: exitSupportApplied,
     caps: exitSupportCapsValue,
     issue: exitSupportIssue,
@@ -393,7 +404,7 @@ export function useContractFormState({
 
   // ---- Reset form when dialog opens ----
   useEffect(() => {
-    if (!open) { hydratedContractId.current=null;editCustomerBaselineRef.current=null;hydratedDraftId.current = null; draftInvoiceBaseline.current = null; draftInvoiceEditRevision.current = 0; return; }
+    if (!open) { hydratedContractId.current=null;editUpdatedAtRef.current=null;editCustomerBaselineRef.current=null;hydratedDraftId.current = null; draftInvoiceBaseline.current = null; draftInvoiceEditRevision.current = 0; return; }
 
     if (isDraftMode && draft) {
       // Background list refresh must not replace edits in an already-open draft.
@@ -425,6 +436,7 @@ export function useContractFormState({
     if (contract) {
       if (!isEditDetailReady || hydratedContractId.current === contract.id) return;
       hydratedContractId.current=contract.id;
+      editUpdatedAtRef.current=contract.updated_at;
       editCustomerBaselineRef.current=contract.contract_customers?.map(cc=>({customer_id:cc.customer_id,is_representative:cc.is_representative,notes:cc.notes??null}))??null;
       // Edit mode: pre-populate
       const buildingId = contract.room?.building_id ?? "";
@@ -796,6 +808,7 @@ export function useContractFormState({
 
   // ---- Cascading handlers ----
   const handleBuildingChange = (buildingId: string) => {
+    if (isEditMode) return;
     setSelectedBuildingId(buildingId);
     setSelectedRoomId("");
     form.setValue("room_id", "");
@@ -807,6 +820,7 @@ export function useContractFormState({
   };
 
   const handleRoomChange = (roomId: string) => {
+    if (isEditMode) return;
     if (isDraftMode && roomId !== selectedRoomId) {
       const nextRent = Number(rooms.find((room) => room.id === roomId)?.rent_price ?? 0);
       if (!rentUnlocked) form.setValue('rent_price', nextRent, { shouldDirty: true });
@@ -985,6 +999,7 @@ export function useContractFormState({
     selectedRoomId,
     selectedCustomers,
     editCustomerBaselineRef,
+    editUpdatedAtRef,
     isEditDetailReady,
     setSelectedCustomers,
     selectedServices,

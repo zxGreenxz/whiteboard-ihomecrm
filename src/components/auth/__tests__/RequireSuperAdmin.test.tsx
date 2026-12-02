@@ -11,7 +11,7 @@ const query = vi.hoisted(() => ({ data: undefined as unknown, isLoading: false, 
 vi.mock('@/hooks/useIsAdmin', () => ({ useIsSuperAdmin: () => query }));
 beforeEach(() => { Object.assign(query, { data: undefined, isLoading: false, isPending: false, isError: false }); query.refetch.mockReset(); });
 afterEach(cleanup);
-const mount = () => render(<MemoryRouter initialEntries={['/bien-dong-so-du']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Routes><Route path="/bien-dong-so-du" element={<RequireSuperAdmin><p>Nội dung nguyên văn</p></RequireSuperAdmin>} /><Route path="/" element={<p>Trang chủ</p>} /></Routes></MemoryRouter>);
+const mount = () => render(<MemoryRouter initialEntries={['/bien-dong-so-du']}><Routes><Route path="/bien-dong-so-du" element={<RequireSuperAdmin><p>Nội dung nguyên văn</p></RequireSuperAdmin>} /><Route path="/" element={<p>Trang chủ</p>} /></Routes></MemoryRouter>);
 describe('super admin route and entry points', () => {
   it.each([false, undefined, null, 1, 'true', { __superadmin: true }])('denies every non-true tier response: %j', value => { query.data = value; mount(); expect(screen.queryByText('Nội dung nguyên văn')).toBeNull(); expect(screen.getByText('Trang chủ')).toBeTruthy(); });
   it('renders only confirmed boolean true', () => { query.data = true; mount(); expect(screen.getByText('Nội dung nguyên văn')).toBeTruthy(); });

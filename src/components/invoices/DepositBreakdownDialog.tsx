@@ -152,7 +152,7 @@ const DepositBreakdownDialog = ({ open, onOpenChange, filters }: Props) => {
                           {st.kind === 'short' && (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">
                               <AlertTriangle className="h-3 w-3" />
-                              {st.firstInvoice ? 'Trừ vào HĐ đầu' : 'Còn thiếu'} {fmtVND(st.remaining)}
+                              Còn thiếu {fmtVND(st.remaining)}{st.firstInvoice && ' (đã chọn hóa đơn đầu khi ký)'}
                             </span>
                           )}
                           {st.kind === 'reservation' && (

@@ -331,6 +331,8 @@ export function TerminateDialog({
         {earlyTerms.reopened_at
           ? <p>Chưa có hợp đồng của khách nhận phòng. Phòng đã mở bán lại nên hợp đồng mới không tự nối với hồ sơ này;
             đổi sang trường hợp 3 để quyết toán.</p>
+          : earlyTerms.hold_until && !earlyTerms.hold_open
+            ? <p>Đã hết hạn giữ phòng. Nếu khách nhận vẫn sang nhượng, chọn Giữ tiếp ở Sale Phòng trước khi ký hợp đồng mới.</p>
           : <p>Chưa có hợp đồng của khách nhận phòng. Tạo hợp đồng cho khách mới (hợp đồng sẽ tự nối với hồ sơ này) rồi mới quyết toán.
             Khách nhận đã huỷ thì đổi sang trường hợp 3.</p>}
         <Button type="button" size="sm" variant="outline" disabled={isPending}
@@ -693,7 +695,7 @@ function StepForfeit({
         {forfeitInfo && (
           <div className="rounded-md border border-orange-200 bg-orange-50 p-3 text-sm text-orange-800">
             Hợp đồng đang có {formatVND(creditBalance)} đ tiền nợ khách (credit).
-            Khi bỏ cọc, toàn bộ credit sẽ bị xoá.
+            Đối chiếu khoản nợ khách này trên sổ công nợ sau khi bỏ cọc.
           </div>
         )}
 
@@ -941,7 +943,7 @@ function StepMoveOut({
     return unpaidInvoices.reduce((sum: number, inv: any) => {
       const total = Number(inv.total_amount) || 0;
       const paid = Number(inv.paid_amount) || 0;
-      return sum + (total - paid);
+      return sum + Math.max(total - paid, 0);
     }, 0);
   }, [unpaidInvoices]);
 

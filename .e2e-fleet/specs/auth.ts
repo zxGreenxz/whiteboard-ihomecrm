@@ -11,14 +11,14 @@ import { Page } from '@playwright/test';
  * Hoặc export sẵn trong shell để khỏi gõ lại mỗi lần.
  */
 const EMAILS = {
-  chunha: 'demo.chunha@username.ihomecrm.local',
-  ketoan: 'demo.ketoan@username.ihomecrm.local',
-  quanly: 'demo.quanly@username.ihomecrm.local',
+  chunha: process.env.FLEET_EMAIL_CHUNHA || 'demo.chunha@username.ihomecrm.local',
+  ketoan: process.env.FLEET_EMAIL_KETOAN || 'demo.ketoan@username.ihomecrm.local',
+  quanly: process.env.FLEET_EMAIL_QUANLY || 'demo.quanly@username.ihomecrm.local',
   // Quản lý THỨ HAI của org DEMO. Secret `FLEET_PASS_QUANLY2` đã có trong
   // .github/workflows/copilot-e2e.yml từ 02/09/2026 nhưng khoá này thì chưa —
   // ma trận hành động Copilot cần một danh tính DEMO thứ hai để chứng minh
   // "nonce của người này người kia không dùng được".
-  quanly2: 'demo.quanly2@username.ihomecrm.local',
+  quanly2: process.env.FLEET_EMAIL_QUANLY2 || 'demo.quanly2@username.ihomecrm.local',
   // Tài khoản HỆ THỐNG (super admin). Dùng cho việc mà không vai nào khác làm
   // được: lật cờ rollout bằng `set_copilot_feature_flag_v2` (RPC đó đòi
   // `is_super_admin()`) và xoay PIN step-up.
@@ -67,7 +67,11 @@ const CHI_TREN_WEB_TEST: ReadonlySet<UserKey> = new Set(['testchu', 'testquanly'
 
 /** FLEET_BASE_URL đang trỏ web TEST — spec riêng của môi trường TEST dùng để `test.skip`. */
 export function laWebTest(): boolean {
-  return WEB_TEST.test(process.env.FLEET_BASE_URL ?? '');
+  return WEB_TEST.test(process.env.FLEET_BASE_URL ?? '') ||
+    (process.env.FLEET_BASE_URL === 'http://127.0.0.1:5197' &&
+     process.env.FLEET_ATTESTED_TEST_SHA === process.env.EXPECTED_SOURCE_SHA &&
+     /^[a-f0-9]{40}$/.test(process.env.EXPECTED_SOURCE_SHA ?? '') &&
+     process.env.TEST_SUPABASE_REF === 'hzulujxgonszuleqticb');
 }
 
 /** Lấy credential từ env; báo lỗi rõ ràng thay vì fail mơ hồ ở bước điền form. */
