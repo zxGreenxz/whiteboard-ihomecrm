@@ -77,6 +77,9 @@ export interface AccountingState {
   sourcePnl: number;
   sourceDeposit: number;
   reversalPnl: number;
+  reversedCash: number;
+  unbalancedReversalBooks: number;
+  auditedPaymentReversals: number;
   reversalDeposit: number;
   activeReceiptCount: number;
   reversedPaymentCount: number;
@@ -496,20 +499,25 @@ WHERE organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
 `);
 }
 
+function accountingOrganization(): string {
+  const org = process.env.FLEET_CI_ACCOUNTING_ORG;
+  if (!org || !UUID_RE.test(org) || org === DEMO_ORG_ID || org !== process.env.FLEET_CI_FINANCE_ORG_ID ||
+      process.env.TEST_ENV_ONLY !== '1' || process.env.TEST_SUPABASE_REF !== 'hzulujxgonszuleqticb') {
+    throw new Error('Bài kiểm thu tiền cần tổ chức riêng trên TEST.');
+  }
+  return org;
+}
+
 export async function getAccountingPreflight(
   plannedRent: number,
   plannedDeposit: number,
 ): Promise<AccountingPreflight> {
   const adminConfig = loadAdminConfig();
-  const roomId = process.env.FLEET_CI_ACCOUNTING_ROOM;
-  const customerId = process.env.FLEET_CI_ACCOUNTING_CUSTOMER;
-  if ((process.env.FLEET_ATTESTED_TEST_SHA || roomId || customerId) && !(roomId && customerId)) {
-    throw new Error('Cần đủ phòng và khách riêng cho bài kiểm thu tiền trên TEST.');
-  }
+  const org = accountingOrganization();
   const rows = await runSql<RawPreflightRow>(`
 WITH params AS (
   SELECT
-    ${sqlLiteral(DEMO_ORG_ID)}::uuid AS organization_id,
+    ${uuidLiteral(org)} AS organization_id,
     (SELECT id FROM auth.users WHERE email = ${sqlLiteral(DEMO_OWNER_EMAIL)}) AS actor_id
 ),
 schema_state AS (
@@ -589,7 +597,7 @@ eligible_room AS (
     ON room.building_id = building.id
    AND room.deleted_at IS NULL
    AND room.status = 'AVAILABLE'
-   ${roomId ? 'AND room.id = ' + uuidLiteral(roomId) : ''}
+   AND room.description = 'E2E-accounting-' || room.id
   JOIN public.accounts account
     ON account.id = building.default_account_id_tt
    AND account.organization_id = params.organization_id
@@ -655,7 +663,7 @@ customer AS (
   JOIN public.customers customer
     ON customer.organization_id = params.organization_id
    AND customer.deleted_at IS NULL
-   ${customerId ? 'AND customer.id = ' + uuidLiteral(customerId) + ' AND customer.user_id = params.actor_id' : ''}
+   AND customer.user_id = params.actor_id AND customer.notes = (SELECT 'E2E-accounting-' || room_id FROM eligible_room)
   ORDER BY customer.full_name, customer.id
   LIMIT 1
 )
@@ -776,9 +784,17 @@ WITH target_payments AS (
   SELECT item.accounting_class, item.amount
   FROM public.income_expense_items item
   JOIN public.income_expenses voucher ON voucher.id = item.income_expense_id
+  JOIN app_private.income_expense_cancellations cancellation
+    ON cancellation.income_expense_id = voucher.id AND cancellation.organization_id = voucher.organization_id
   WHERE voucher.payment_collection_id = ${uuidLiteral(collectionId)}
-    AND voucher.type = 'EXPENSE'
-    AND voucher.system_source = 'invoice.collection.reverse.v5'
+    AND voucher.type = 'INCOME' AND voucher.approval_status = 'CANCELLED'
+), ledger AS (
+  SELECT v.id, line.account_id, sum(line.signed_amount) AS balance,
+    coalesce(-sum(line.signed_amount) FILTER (WHERE line.line_kind='REVERSAL'),0) AS reversed
+  FROM public.income_expenses v JOIN public.income_expense_postings posting ON posting.voucher_id=v.id
+  JOIN public.income_expense_posting_lines line ON line.posting_id=posting.id
+  WHERE v.payment_collection_id=${uuidLiteral(collectionId)} AND v.type='INCOME'
+  GROUP BY v.id,line.account_id
 )
 SELECT
   invoice.total_amount AS invoice_total,
@@ -799,6 +815,14 @@ SELECT
   COALESCE((SELECT sum(amount) FROM source_items WHERE accounting_class = 'PNL'), 0) AS source_pnl,
   COALESCE((SELECT sum(amount) FROM source_items WHERE accounting_class = 'DEPOSIT'), 0) AS source_deposit,
   COALESCE((SELECT sum(amount) FROM reversal_items WHERE accounting_class = 'PNL'), 0) AS reversal_pnl,
+  COALESCE((SELECT sum(reversed) FROM ledger),0) AS reversed_cash,
+  (SELECT count(*) FROM ledger WHERE balance<>0) AS unbalanced_reversal_books,
+  (SELECT count(DISTINCT audit.original_payment_id) FROM app_private.payment_reversals audit
+     JOIN public.invoice_payment_tenders tender ON tender.payment_id=audit.original_payment_id
+       AND tender.voucher_id=audit.reversal_voucher_id
+     JOIN target_payments payment ON payment.id=tender.payment_id AND payment.reversed_at IS NOT NULL
+     WHERE tender.collection_id=collection.id AND audit.organization_id=invoice.organization_id
+       AND audit.reversal_kind='IN_PLACE_CANCEL') AS audited_payment_reversals,
   COALESCE((SELECT sum(amount) FROM reversal_items WHERE accounting_class = 'DEPOSIT'), 0) AS reversal_deposit,
   (SELECT count(*) FROM public.active_payment_receipts receipt WHERE receipt.invoice_id = invoice.id) AS active_receipt_count,
   (SELECT count(*) FROM target_payments WHERE reversed_at IS NOT NULL) AS reversed_payment_count,
@@ -811,7 +835,7 @@ JOIN public.invoice_payment_collections collection
   ON collection.id = ${uuidLiteral(collectionId)}
  AND collection.invoice_id = invoice.id
 WHERE invoice.id = ${uuidLiteral(invoiceId)}
-  AND invoice.organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid;
+  AND invoice.organization_id = ${uuidLiteral(accountingOrganization())};
 `);
   const row = rows[0];
   if (!row) throw new Error('Không tìm thấy invoice/collection E2E trong org DEMO.');
@@ -828,6 +852,9 @@ WHERE invoice.id = ${uuidLiteral(invoiceId)}
     sourcePnl: number(row.source_pnl as string),
     sourceDeposit: number(row.source_deposit as string),
     reversalPnl: number(row.reversal_pnl as string),
+    reversedCash: number(row.reversed_cash as string),
+    unbalancedReversalBooks: number(row.unbalanced_reversal_books as string),
+    auditedPaymentReversals: number(row.audited_payment_reversals as string),
     reversalDeposit: number(row.reversal_deposit as string),
     activeReceiptCount: number(row.active_receipt_count as string),
     reversedPaymentCount: number(row.reversed_payment_count as string),
@@ -868,7 +895,7 @@ JOIN public.invoices invoice ON invoice.id = collection.invoice_id
 JOIN public.customer_credit_lots lot ON lot.source_collection_id = collection.id
 WHERE collection.id = ${uuidLiteral(collectionId)}
   AND invoice.id = ${uuidLiteral(invoiceId)}
-  AND invoice.organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid;
+  AND invoice.organization_id = ${uuidLiteral(accountingOrganization())};
 `);
   const row = rows[0];
   if (!row) throw new Error('Không tìm thấy customer credit E2E trong org DEMO.');
@@ -886,38 +913,6 @@ WHERE collection.id = ${uuidLiteral(collectionId)}
   };
 }
 
-const fixtureDeleteGuards = {
-  'app_private.income_expense_flow_ownership': ['a00_flow_ownership_immutable', 'income_expense_id IN (SELECT id FROM _e2e_vouchers)'],
-  'public.income_expense_posting_lines': ['a00_income_expense_posting_lines_immutable', 'posting_id IN (SELECT id FROM _e2e_postings)'],
-  'public.income_expense_postings': ['a00_income_expense_postings_immutable', 'id IN (SELECT id FROM _e2e_postings)'],
-  'public.finance_invoice_component_allocations': ['finance_invoice_component_allocations_immutable_guard',
-    'collection_id IN (SELECT id FROM _e2e_collections) OR invoice_id IN (SELECT id FROM _e2e_invoices)'],
-  'public.finance_invoice_components': ['finance_invoice_components_immutable_guard', 'invoice_id IN (SELECT id FROM _e2e_invoices)'],
-  'public.finance_invoice_component_manifests': ['finance_invoice_component_manifests_immutable_guard', 'invoice_id IN (SELECT id FROM _e2e_invoices)'],
-} as const;
-
-/** Suspend just the immutable guard for this fixture's rows and restore its original firing mode. */
-export function deleteAccountingFixtureRows(table: keyof typeof fixtureDeleteGuards): string {
-  const [trigger, predicate] = fixtureDeleteGuards[table];
-  return `DO $fixture_delete$
-  DECLARE original_mode "char";
-  BEGIN
-    IF NOT EXISTS (SELECT 1 FROM ${table} WHERE ${predicate}) THEN RETURN; END IF;
-    LOCK TABLE ${table} IN SHARE ROW EXCLUSIVE MODE;
-    SELECT tgenabled INTO STRICT original_mode FROM pg_catalog.pg_trigger
-      WHERE tgrelid = '${table}'::regclass AND tgname = '${trigger}' AND NOT tgisinternal;
-    IF current_setting('session_replication_role') <> 'origin' OR original_mode NOT IN ('O','A','R','D') THEN
-      RAISE EXCEPTION 'Unexpected accounting trigger execution mode for %.%', '${table}', '${trigger}';
-    END IF;
-    IF original_mode IN ('O','A') THEN ALTER TABLE ${table} DISABLE TRIGGER ${trigger}; END IF;
-    DELETE FROM ${table} WHERE ${predicate};
-    IF original_mode = 'A' THEN ALTER TABLE ${table} ENABLE ALWAYS TRIGGER ${trigger};
-    ELSIF original_mode = 'O' THEN ALTER TABLE ${table} ENABLE TRIGGER ${trigger}; END IF;
-    IF (SELECT tgenabled FROM pg_catalog.pg_trigger WHERE tgrelid = '${table}'::regclass AND tgname = '${trigger}')
-      IS DISTINCT FROM original_mode THEN RAISE EXCEPTION 'Accounting fixture trigger mode changed'; END IF;
-  END $fixture_delete$;`;
-}
-
 export async function cleanupAccountingFixture(
   marker: string,
   contractId: string | null,
@@ -926,372 +921,13 @@ export async function cleanupAccountingFixture(
   if (!/^\[E2E-ACCOUNTING:[a-zA-Z0-9-]+\]$/.test(marker)) {
     throw new Error('Từ chối cleanup accounting khi marker không thuộc fixture E2E.');
   }
-  const contractIdLiteral = contractId ? uuidLiteral(contractId) : 'NULL::uuid';
-
-  await runSql(`
-BEGIN;
-SET LOCAL statement_timeout = '2min';
-SET LOCAL lock_timeout = '10s';
-SELECT id FROM public.rooms
-WHERE id = ${uuidLiteral(scope.roomId)} AND organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
-FOR UPDATE;
-SELECT id FROM public.contracts
-WHERE room_id = ${uuidLiteral(scope.roomId)} AND organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
-  AND notes LIKE ${sqlLiteral(marker)} || '%'
-FOR UPDATE;
-
-CREATE TEMP TABLE _e2e_cleanup_input ON COMMIT DROP AS
-SELECT ${contractIdLiteral} AS contract_id;
-
-CREATE TEMP TABLE _e2e_contracts ON COMMIT DROP AS
-SELECT contract.id, contract.room_id
-FROM public.contracts contract
-WHERE contract.organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
-  -- SO THEO TIỀN TỐ, không so bằng. Ứng dụng NỐI THÊM dòng vào ghi chú hợp
-  -- đồng sau khi tạo: applyDepositAdjustmentNote chèn "[Điều chỉnh cọc] …"
-  -- khi cọc lệch tiền thuê, nên phép so BẰNG không còn khớp và bước dọn
-  -- ngã ở "could not find the exact committed contract", để fixture lại trên
-  -- DEMO. Dấu hiệu luôn đứng ĐẦU ghi chú nên tiền tố là phép so đúng.
-  -- (Đo 17/09/2026; án lệ đã ghi từ 13–14/09.)
-  AND contract.notes LIKE ${sqlLiteral(marker)} || '%'
-  AND (
-    (SELECT contract_id FROM _e2e_cleanup_input) IS NULL
-    OR contract.id = (SELECT contract_id FROM _e2e_cleanup_input)
-  );
-ALTER TABLE _e2e_contracts ADD PRIMARY KEY (id);
-
-DO $guard$
-BEGIN
-  IF EXISTS (SELECT 1 FROM _e2e_contracts c WHERE c.room_id IS DISTINCT FROM ${uuidLiteral(scope.roomId)}
-    OR NOT EXISTS (SELECT 1 FROM app_private.canonical_write_operations op
-      WHERE op.organization_id=${sqlLiteral(DEMO_ORG_ID)}::uuid AND op.operation='contract.create.v2'
-        AND op.subject_id=c.id AND op.actor_id=${uuidLiteral(scope.actorId)} AND op.completed_at IS NOT NULL)) THEN
-    RAISE EXCEPTION 'Accounting fixture room or canonical actor does not match';
-  END IF;
-  IF (SELECT contract_id FROM _e2e_cleanup_input) IS NULL THEN
-    IF (SELECT count(*) FROM _e2e_contracts) > 1 THEN
-      RAISE EXCEPTION 'Accounting E2E cleanup marker matched multiple DEMO contracts';
-    END IF;
-  ELSE
-    IF (SELECT count(*) FROM _e2e_contracts) <> 1 THEN
-      RAISE EXCEPTION 'Accounting E2E cleanup could not find the exact committed contract';
-    END IF;
-
-    IF (
-      SELECT count(*)
-      FROM public.contracts contract
-      WHERE contract.organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
-        AND contract.notes LIKE ${sqlLiteral(marker)} || '%'
-    ) <> 1 THEN
-      RAISE EXCEPTION 'Accounting E2E cleanup marker is not unique inside the DEMO org';
-    END IF;
-  END IF;
-END
-$guard$;
-
-CREATE TEMP TABLE _e2e_invoices ON COMMIT DROP AS
-SELECT invoice.id
-FROM public.invoices invoice
-WHERE invoice.contract_id IN (SELECT id FROM _e2e_contracts);
-ALTER TABLE _e2e_invoices ADD PRIMARY KEY (id);
-
-CREATE TEMP TABLE _e2e_collections ON COMMIT DROP AS
-SELECT collection.id
-FROM public.invoice_payment_collections collection
-WHERE collection.invoice_id IN (SELECT id FROM _e2e_invoices)
-   OR collection.contract_id IN (SELECT id FROM _e2e_contracts);
-ALTER TABLE _e2e_collections ADD PRIMARY KEY (id);
-
-CREATE TEMP TABLE _e2e_tenders ON COMMIT DROP AS
-SELECT tender.id
-FROM public.invoice_payment_tenders tender
-WHERE tender.collection_id IN (SELECT id FROM _e2e_collections);
-ALTER TABLE _e2e_tenders ADD PRIMARY KEY (id);
-
-CREATE TEMP TABLE _e2e_payments ON COMMIT DROP AS
-SELECT payment.id
-FROM public.payments payment
-WHERE payment.invoice_id IN (SELECT id FROM _e2e_invoices)
-   OR payment.collection_id IN (SELECT id FROM _e2e_collections)
-   OR payment.tender_id IN (SELECT id FROM _e2e_tenders);
-ALTER TABLE _e2e_payments ADD PRIMARY KEY (id);
-
-INSERT INTO _e2e_payments (id)
-SELECT tender.payment_id
-FROM public.invoice_payment_tenders tender
-WHERE tender.id IN (SELECT id FROM _e2e_tenders)
-  AND tender.payment_id IS NOT NULL
-ON CONFLICT (id) DO NOTHING;
-
-CREATE TEMP TABLE _e2e_vouchers ON COMMIT DROP AS
-WITH RECURSIVE fixture_voucher AS (
-  SELECT voucher.id
-  FROM public.income_expenses voucher
-  WHERE voucher.contract_id IN (SELECT id FROM _e2e_contracts)
-     OR voucher.invoice_id IN (SELECT id FROM _e2e_invoices)
-     OR voucher.payment_id IN (SELECT id FROM _e2e_payments)
-     OR voucher.payment_collection_id IN (SELECT id FROM _e2e_collections)
-     OR voucher.id IN (
-       SELECT tender.voucher_id FROM public.invoice_payment_tenders tender
-       WHERE tender.id IN (SELECT id FROM _e2e_tenders)
-         AND tender.voucher_id IS NOT NULL
-     )
-  UNION
-  SELECT child.id
-  FROM public.income_expenses child
-  JOIN fixture_voucher parent ON child.reversal_of_income_expense_id = parent.id
-)
-SELECT id FROM fixture_voucher;
-ALTER TABLE _e2e_vouchers ADD PRIMARY KEY (id);
-
-CREATE TEMP TABLE _e2e_postings ON COMMIT DROP AS
-SELECT posting.id
-FROM public.income_expense_postings posting
-WHERE posting.voucher_id IN (SELECT id FROM _e2e_vouchers)
-   OR posting.external_source_id IN (SELECT id FROM _e2e_collections)
-   OR posting.external_source_line_id IN (SELECT id FROM _e2e_tenders);
-ALTER TABLE _e2e_postings ADD PRIMARY KEY (id);
-
-CREATE TEMP TABLE _e2e_evidence ON COMMIT DROP AS
-SELECT DISTINCT evidence.id
-FROM public.finance_evidence_objects evidence
-LEFT JOIN public.finance_evidence_system_sources source
-  ON source.evidence_id = evidence.id
-LEFT JOIN public.income_expense_posting_evidence link
-  ON link.evidence_id = evidence.id
-WHERE source.collection_id IN (SELECT id FROM _e2e_collections)
-   OR source.tender_id IN (SELECT id FROM _e2e_tenders)
-   OR source.payment_id IN (SELECT id FROM _e2e_payments)
-   OR link.posting_id IN (SELECT id FROM _e2e_postings);
-ALTER TABLE _e2e_evidence ADD PRIMARY KEY (id);
-
-CREATE TEMP TABLE _e2e_excess ON COMMIT DROP AS
-SELECT excess.id
-FROM public.excess_amounts excess
-WHERE excess.contract_id IN (SELECT id FROM _e2e_contracts)
-   OR excess.source_invoice_id IN (SELECT id FROM _e2e_invoices)
-   OR excess.source_payment_id IN (SELECT id FROM _e2e_payments);
-ALTER TABLE _e2e_excess ADD PRIMARY KEY (id);
-
-CREATE TEMP TABLE _e2e_credit_lots ON COMMIT DROP AS
-SELECT lot.id
-FROM public.customer_credit_lots lot
-WHERE lot.contract_id IN (SELECT id FROM _e2e_contracts)
-   OR lot.source_collection_id IN (SELECT id FROM _e2e_collections)
-   OR lot.source_tender_id IN (SELECT id FROM _e2e_tenders)
-   OR lot.source_payment_id IN (SELECT id FROM _e2e_payments)
-   OR lot.source_excess_amount_id IN (SELECT id FROM _e2e_excess);
-ALTER TABLE _e2e_credit_lots ADD PRIMARY KEY (id);
-
-DO $credit_boundary$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM public.invoices invoice JOIN _e2e_invoices fixture USING (id)
-    WHERE invoice.organization_id IS DISTINCT FROM ${sqlLiteral(DEMO_ORG_ID)}::uuid
-      OR invoice.room_id IS DISTINCT FROM ${uuidLiteral(scope.roomId)}
-  ) OR EXISTS (
-    SELECT 1 FROM public.invoice_payment_collections collection JOIN _e2e_collections fixture USING (id)
-    WHERE collection.organization_id IS DISTINCT FROM ${sqlLiteral(DEMO_ORG_ID)}::uuid
-      OR collection.actor_id IS DISTINCT FROM ${uuidLiteral(scope.actorId)}
-      OR (collection.reversed_by IS NOT NULL AND collection.reversed_by <> ${uuidLiteral(scope.actorId)})
-  ) OR EXISTS (
-    SELECT 1 FROM public.income_expenses voucher JOIN _e2e_vouchers fixture USING (id)
-    WHERE voucher.organization_id IS DISTINCT FROM ${sqlLiteral(DEMO_ORG_ID)}::uuid
-      OR voucher.room_id IS DISTINCT FROM ${uuidLiteral(scope.roomId)}
-      OR NOT EXISTS (SELECT 1 FROM _e2e_contracts contract WHERE contract.id = voucher.contract_id)
-      OR coalesce(voucher.approved_by, voucher.user_id) IS DISTINCT FROM ${uuidLiteral(scope.actorId)}
-  ) OR EXISTS (
-    SELECT 1 FROM public.income_expense_postings posting JOIN _e2e_postings fixture USING (id)
-    WHERE posting.organization_id IS DISTINCT FROM ${sqlLiteral(DEMO_ORG_ID)}::uuid
-      OR posting.posted_by_user_id IS DISTINCT FROM ${uuidLiteral(scope.actorId)}
-  ) THEN
-    RAISE EXCEPTION 'Accounting E2E financial row outside fixture ownership';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM public.customer_credit_applications application
-    WHERE (
-      application.invoice_id IN (SELECT id FROM _e2e_invoices)
-      OR application.excess_amount_id IN (SELECT id FROM _e2e_excess)
-      OR application.reversal_excess_amount_id IN (SELECT id FROM _e2e_excess)
-    )
-      AND application.credit_lot_id NOT IN (SELECT id FROM _e2e_credit_lots)
-  ) THEN
-    RAISE EXCEPTION 'Accounting E2E cleanup crossed into a non-fixture credit lot';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM public.customer_credit_applications application
-    WHERE application.credit_lot_id IN (SELECT id FROM _e2e_credit_lots)
-      AND (
-        (application.invoice_id IS NOT NULL AND application.invoice_id NOT IN (SELECT id FROM _e2e_invoices))
-        OR (application.excess_amount_id IS NOT NULL AND application.excess_amount_id NOT IN (SELECT id FROM _e2e_excess))
-        OR (application.reversal_excess_amount_id IS NOT NULL AND application.reversal_excess_amount_id NOT IN (SELECT id FROM _e2e_excess))
-      )
-  ) THEN
-    RAISE EXCEPTION 'Accounting E2E credit was consumed outside the fixture';
-  END IF;
-END
-$credit_boundary$;
-
-CREATE TEMP TABLE _e2e_canonical ON COMMIT DROP AS
-SELECT operation.organization_id, operation.operation, operation.subject_scope,
-       operation.actor_id, operation.idempotency_key
-FROM app_private.canonical_write_operations operation
-WHERE operation.organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
-  AND (
-    (
-      operation.operation = 'contract.create.v2'
-      AND operation.subject_id IN (SELECT id FROM _e2e_contracts)
-    )
-    OR (
-      operation.operation = 'invoice.collection.v5'
-      AND operation.subject_id IN (SELECT id FROM _e2e_collections)
-      AND operation.subject_scope IN (SELECT id::text FROM _e2e_invoices)
-    )
-    OR (
-      operation.operation = 'invoice.collection.reverse.v5'
-      AND operation.subject_id IN (SELECT id FROM _e2e_collections)
-      AND operation.subject_scope IN (SELECT id::text FROM _e2e_collections)
-    )
-  );
-
-DELETE FROM app_private.server_feature_flag_operations feature_operation
-USING _e2e_canonical operation
-WHERE operation.operation IN ('contract.create.v2', 'invoice.collection.v5')
-  AND feature_operation.feature_key = operation.operation
-  AND feature_operation.organization_id = operation.organization_id
-  AND feature_operation.operation_key = md5(concat_ws(
-    '|', operation.operation, operation.organization_id::text,
-    operation.subject_scope, operation.actor_id::text, operation.idempotency_key
-  ));
-
-SELECT app_private.begin_accounting_chain_write_v1();
-
--- Gỡ ownership của đúng fixture trước khi tháo các FK payload. Guard canonical
--- từ chối mọi UPDATE/DELETE payload khi ownership còn tồn tại, kể cả core xid.
--- Ownership là audit append-only; cleanup admin của fixture DEMO phải tạm tắt
--- trigger trên riêng bảng này trong cùng transaction rồi bật lại ngay. ALTER là
--- transactional nên bất kỳ lỗi nào phía sau cũng khôi phục trigger tự động.
-${deleteAccountingFixtureRows('app_private.income_expense_flow_ownership')}
-
-UPDATE public.payments
-SET collection_id = NULL, tender_id = NULL, reversed_by_collection_id = NULL
-WHERE id IN (SELECT id FROM _e2e_payments);
-
-UPDATE public.income_expenses
-SET payment_collection_id = NULL,
-    reversal_of_income_expense_id = NULL,
-    posting_id = NULL,
-    active_posting_id_v2 = NULL
-WHERE id IN (SELECT id FROM _e2e_vouchers);
-
-UPDATE public.excess_amounts
-SET credit_lot_id = NULL
-WHERE id IN (SELECT id FROM _e2e_excess);
-
-DELETE FROM public.customer_credit_applications application
-WHERE application.credit_lot_id IN (SELECT id FROM _e2e_credit_lots)
-   OR application.invoice_id IN (SELECT id FROM _e2e_invoices)
-   OR application.excess_amount_id IN (SELECT id FROM _e2e_excess)
-   OR application.reversal_excess_amount_id IN (SELECT id FROM _e2e_excess);
-DELETE FROM public.invoice_payment_allocations allocation
-WHERE allocation.collection_id IN (SELECT id FROM _e2e_collections)
-   OR allocation.tender_id IN (SELECT id FROM _e2e_tenders)
-   OR allocation.voucher_id IN (SELECT id FROM _e2e_vouchers);
-DELETE FROM public.contract_deposit_links link
-WHERE link.contract_id IN (SELECT id FROM _e2e_contracts)
-   OR link.income_expense_id IN (SELECT id FROM _e2e_vouchers);
-DELETE FROM app_private.payment_reversals reversal
-WHERE reversal.original_payment_id IN (SELECT id FROM _e2e_payments)
-   OR reversal.reversal_voucher_id IN (SELECT id FROM _e2e_vouchers);
-DELETE FROM public.income_expense_posting_evidence link
-WHERE link.posting_id IN (SELECT id FROM _e2e_postings)
-   OR link.evidence_id IN (SELECT id FROM _e2e_evidence);
-DELETE FROM public.finance_evidence_system_sources source
-WHERE source.evidence_id IN (SELECT id FROM _e2e_evidence)
-   OR source.collection_id IN (SELECT id FROM _e2e_collections)
-   OR source.tender_id IN (SELECT id FROM _e2e_tenders)
-   OR source.payment_id IN (SELECT id FROM _e2e_payments);
-${deleteAccountingFixtureRows('public.income_expense_posting_lines')}
-${deleteAccountingFixtureRows('public.income_expense_postings')}
-DELETE FROM public.finance_evidence_objects evidence
-WHERE evidence.id IN (SELECT id FROM _e2e_evidence);
-${deleteAccountingFixtureRows('public.finance_invoice_component_allocations')}
-${deleteAccountingFixtureRows('public.finance_invoice_components')}
-DELETE FROM public.customer_credit_lots lot
-WHERE lot.id IN (SELECT id FROM _e2e_credit_lots);
-DELETE FROM public.excess_amounts excess
-WHERE excess.id IN (SELECT id FROM _e2e_excess);
-DELETE FROM public.invoice_payment_tenders tender
-WHERE tender.id IN (SELECT id FROM _e2e_tenders);
-DELETE FROM public.income_expense_items item
-WHERE item.income_expense_id IN (SELECT id FROM _e2e_vouchers);
-DELETE FROM public.income_expenses voucher
-WHERE voucher.id IN (SELECT id FROM _e2e_vouchers);
-DELETE FROM public.payments payment
-WHERE payment.id IN (SELECT id FROM _e2e_payments);
-DELETE FROM public.invoice_payment_collections collection
-WHERE collection.id IN (SELECT id FROM _e2e_collections);
-${deleteAccountingFixtureRows('public.finance_invoice_component_manifests')}
-
--- Finance V2 (24/07): canonical_write_operations là ledger APPEND-ONLY —
--- guard_canonical_write_operation() chặn DELETE (55000) kể cả replica role.
--- Dòng audit ledger của fixture là vô hại (không FK treo, không đụng balance)
--- nên KHÔNG xoá nữa; xoá sẽ làm cleanup nổ và bỏ lại toàn bộ rác phía trên.
-
-SELECT app_private.end_accounting_chain_write_v1();
-
-DELETE FROM public.notifications notification
-WHERE notification.invoice_id IN (SELECT id FROM _e2e_invoices)
-   OR notification.contract_id IN (SELECT id FROM _e2e_contracts);
--- invoice_audit_log (26/07): trigger a00_audit_append_only chặn DELETE (55000)
--- — cùng án lệ canonical_write_operations phía trên. Bảng KHÔNG có FK tới
--- invoices nên dòng audit mồ côi của fixture vô hại; xoá sẽ làm cleanup nổ
--- và rollback toàn bộ (bỏ lại contract/invoice/collection rác trong org DEMO).
-DELETE FROM public.invoice_items item
-WHERE item.invoice_id IN (SELECT id FROM _e2e_invoices);
-DELETE FROM public.invoices invoice
-WHERE invoice.id IN (SELECT id FROM _e2e_invoices);
-UPDATE public.room_reservation_holds hold
-SET contract_id = NULL, status = 'EXPIRED'
-WHERE hold.contract_id IN (SELECT id FROM _e2e_contracts);
-DELETE FROM public.contracts contract
-WHERE contract.id IN (SELECT id FROM _e2e_contracts);
-UPDATE public.rooms room
-SET status = 'AVAILABLE'
-WHERE room.id IN (SELECT room_id FROM _e2e_contracts)
-  AND room.status IN ('AVAILABLE','OCCUPIED')
-  AND (app_private.reservation_room_availability_blockers_v1(room.id,NULL) - 'ROOM_UNAVAILABLE') = '[]'::jsonb;
-
-DO $verify$
-BEGIN
-  IF EXISTS (SELECT 1 FROM public.rooms r JOIN _e2e_contracts c ON c.room_id=r.id WHERE r.status IS DISTINCT FROM 'AVAILABLE')
-    THEN RAISE EXCEPTION 'Accounting fixture room has an independent claim or changed status'; END IF;
-  IF EXISTS (SELECT 1 FROM public.invoices WHERE id IN (SELECT id FROM _e2e_invoices))
-    OR EXISTS (SELECT 1 FROM public.income_expenses WHERE id IN (SELECT id FROM _e2e_vouchers))
-    OR EXISTS (SELECT 1 FROM public.income_expense_postings WHERE id IN (SELECT id FROM _e2e_postings))
-    OR EXISTS (SELECT 1 FROM public.invoice_payment_collections WHERE id IN (SELECT id FROM _e2e_collections))
-    OR EXISTS (SELECT 1 FROM public.customer_credit_lots WHERE id IN (SELECT id FROM _e2e_credit_lots))
-    THEN RAISE EXCEPTION 'Accounting fixture cleanup left financial records'; END IF;
-  IF EXISTS (
-    SELECT 1 FROM public.contracts contract
-    WHERE contract.id = (SELECT contract_id FROM _e2e_cleanup_input)
-      AND contract.organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
-  ) THEN
-    RAISE EXCEPTION 'Accounting E2E cleanup failed to remove the committed contract';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM public.contracts contract
-    WHERE contract.organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
-      AND contract.notes LIKE ${sqlLiteral(marker)} || '%'
-  ) THEN
-    RAISE EXCEPTION 'Accounting E2E cleanup left the fixture marker behind';
-  END IF;
-END
-$verify$;
-
-COMMIT;
-`);
+  const org = accountingOrganization();
+  // The fixture closes the private organization after the browser exits. Signed records stay attached to it.
+  const [state] = await runSql<{ owned: boolean; signed: boolean }>(`SELECT EXISTS(SELECT FROM public.organizations o
+    JOIN public.rooms r ON r.organization_id=o.id WHERE o.id=${uuidLiteral(org)} AND o.is_demo
+      AND o.created_by=${uuidLiteral(scope.actorId)} AND o.slug=${sqlLiteral('ci-finance-'+org)}
+      AND r.id=${uuidLiteral(scope.roomId)} AND r.description='E2E-accounting-'||r.id) AS owned,
+    EXISTS(SELECT FROM public.contracts c WHERE c.organization_id=${uuidLiteral(org)} AND c.room_id=${uuidLiteral(scope.roomId)}
+      AND c.id=${contractId ? uuidLiteral(contractId) : 'NULL::uuid'} AND c.notes LIKE ${sqlLiteral(marker)}||'%') AS signed`);
+  if (!state?.owned || (contractId && !state.signed)) throw new Error('Chưa xác minh được chứng từ của tổ chức TEST riêng.');
 }

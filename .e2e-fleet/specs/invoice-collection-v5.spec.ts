@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
 import { credentials, login, trackConsoleErrors } from './auth';
+import { showReportRoomNames } from '../support/profit-report-columns';
 import {
   cleanupAccountingFixture,
   getAccountingPreflight,
@@ -186,6 +187,9 @@ function assertReversedState(state: AccountingState) {
   expect(state.activeReceiptCount).toBe(0);
   expect(state.reversedPaymentCount).toBe(2);
   expect(state.reversalPnl).toBe(state.pnlAllocated);
+  expect(state.reversedCash).toBe(state.invoiceTotal);
+  expect(state.unbalancedReversalBooks).toBe(0);
+  expect(state.auditedPaymentReversals).toBe(2);
   expect(state.reversalDeposit).toBe(state.depositAllocated);
   expect(state.invalidReversalCount).toBe(0);
 }
@@ -389,9 +393,10 @@ async function collectNonCashOverpayThroughUi(
 
 async function reverseCollectionThroughUi(page: Page, fixture: AccountingFixture, collectionId: string) {
   await page.goto('/reports/finance/profit-distribution');
-  await expect(page.getByRole('button', { name: 'Báo cáo Lợi Nhuận' })).toBeVisible();
   await page.getByRole('tab', { name: 'BC Doanh Thu Chi Phí' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'BC Doanh Thu Chi Phí' })).toBeVisible();
   await selectOption(page, page.getByRole('combobox', { name: 'Chọn toà nhà' }), fixture.buildingName);
+  await showReportRoomNames(page);
 
   const revenueRow = page
     .locator('.ph-panel--income .ph-panel__scroll > .ph-row')

@@ -8,7 +8,7 @@ import { METER_TEST_REF } from './meter-capture-fixture.mjs';
 // Historical canonical deposits require a maker assigned to the building by an owner.
 // Give the two disposable users only this new TEST tenant. Keep signed accounting evidence
 // in the closed tenant after the run, and retire the credentials and their memberships.
-export async function withContractFinanceOrganization({context,lease},run) {
+export async function withContractFinanceOrganization({context,lease},run,{collection=false}={}) {
   assert.equal(context.cred.testRef,METER_TEST_REF);
   assert.equal(context.url,'https://'+METER_TEST_REF+'.supabase.co');
   const org=randomUUID(), building=randomUUID(), cashbook=randomUUID();
@@ -20,17 +20,20 @@ export async function withContractFinanceOrganization({context,lease},run) {
     const buildingScope=`(SELECT id FROM public.authorization_scopes WHERE organization_id=${sqlOrg}
       AND scope_type='BUILDING' AND building_id=${lit(building)})`;
     const bookScope=lit(randomUUID()), organizationScope=lit(randomUUID());
+    const personalBook=lit(randomUUID()), personalScope=lit(randomUUID());
+    const reporting=['reports_finance.profit_distribution','shareholder_profit.view_building_totals'];
     const actorAccess=[
       [member,['buildings.view','rooms.view','categories.view','customers.view','contracts.view','contracts.create','contracts.edit',
         'contracts.terminate','deposits.view','deposits.create','income_expenses.view','income_expenses.create',
         'income_expenses.cancel','income_expenses.approve','invoices.view','invoices.create','invoices.edit',
-        'cashbooks.view','thu_tien.collect']],
+        'cashbooks.view','thu_tien.collect',...(collection?['invoices.record_payment','thu_tien.undo','thu_tien.view',...reporting]:[])]],
       [makerMember,['buildings.view','rooms.view','categories.view','income_expenses.view','income_expenses.create','cashbooks.view']],
     ];
     const permissions=actorAccess.flatMap(([membership,keys])=>keys.map(key=>{
       const grant=lit(randomUUID());
-      const orgOnly=key==='categories.view';
-      const scopes=orgOnly?[organizationScope]:key==='cashbooks.view'?[bookScope]:key==='thu_tien.collect'?[buildingScope,bookScope]:[buildingScope];
+      const orgOnly=key==='categories.view'||reporting.includes(key);
+      const books=collection && membership===member?[bookScope,personalScope]:[bookScope];
+      const scopes=orgOnly?[organizationScope]:key==='cashbooks.view'?books:['thu_tien.collect','thu_tien.undo'].includes(key)?[buildingScope,...books]:[buildingScope];
       return `INSERT INTO public.member_permission_overrides(id,organization_id,membership_id,permission_key,effect,reason,scope_mode)
         VALUES(${grant},${sqlOrg},${lit(membership)},${lit(key)},'ALLOW',${tag},${lit(orgOnly?'ORGANIZATION':'SCOPED')});
         INSERT INTO public.member_override_scopes(organization_id,override_id,scope_id) VALUES
@@ -64,6 +67,18 @@ export async function withContractFinanceOrganization({context,lease},run) {
           VALUES(${lit(cashbook)},${sqlOrg},${lit(owner)},${tag},${tag},${tag},0,false,false,current_date);
         INSERT INTO public.authorization_scopes(id,organization_id,scope_type,cashbook_id) VALUES(${bookScope},${sqlOrg},'CASHBOOK',${lit(cashbook)});
         INSERT INTO public.authorization_scopes(id,organization_id,scope_type) VALUES(${organizationScope},${sqlOrg},'ORGANIZATION');
+        ${collection ? `INSERT INTO public.accounts(id,organization_id,user_id,name,code,description,initial_amount,is_virtual,is_default,initial_date)
+          VALUES(${personalBook},${sqlOrg},${lit(owner)},'TM '||${tag},'TM-'||${tag},${tag},0,false,false,current_date);
+          INSERT INTO public.authorization_scopes(id,organization_id,scope_type,cashbook_id)
+            VALUES(${personalScope},${sqlOrg},'CASHBOOK',${personalBook});
+          INSERT INTO public.cashbook_possession_bindings(organization_id,membership_id,cashbook_id,possession_kind,reason)
+            VALUES(${sqlOrg},${lit(member)},${personalBook},'CUSTODIAN',${tag});
+          INSERT INTO app_private.personal_cash_books(organization_id,membership_id,account_id,created_by)
+            VALUES(${sqlOrg},${lit(member)},${personalBook},${lit(owner)});
+          INSERT INTO public.income_expense_types(organization_id,user_id,name,type,is_deposit,is_default)
+            VALUES(${sqlOrg},${lit(owner)},'Thu tiền hóa đơn','income',false,true),
+              (${sqlOrg},${lit(owner)},'Tiền khách trả thừa','income',false,false);
+          UPDATE public.buildings SET default_account_id_tt=${lit(cashbook)} WHERE id=${lit(building)} AND organization_id=${sqlOrg};` : ''}
         ${permissions}
         INSERT INTO public.cashbook_possession_bindings(organization_id,membership_id,cashbook_id,possession_kind,reason)
           VALUES(${sqlOrg},${lit(member)},${lit(cashbook)},'CUSTODIAN',${tag}),
@@ -73,7 +88,8 @@ export async function withContractFinanceOrganization({context,lease},run) {
         INSERT INTO public.income_expense_types(id,organization_id,user_id,name,type,is_deposit)
           VALUES(${lit(randomUUID())},${sqlOrg},${lit(owner)},${tag},'income',true);
         COMMIT;`);
-      await run({...actors,FLEET_CI_FINANCE_ORG_ID:org,FLEET_CI_FINANCE_CASHBOOK:cashbook});
+      await run({...actors,FLEET_CI_FINANCE_ORG_ID:org,FLEET_CI_FINANCE_CASHBOOK:cashbook,
+        ...(collection?{FLEET_CI_ACCOUNTING_BUILDING:building}:{})});
     } finally {
       await withTestCleanup(lease,test,async cleanup=>{
         await assertTestLease(cleanup,test);

@@ -269,6 +269,7 @@ export const useDeletePayment = () => {
         ['ie-history'],
         ['settlement-report'],
         ['financial-analysis'],
+        ['profit-verification'],
         ['can-reverse-collection'],
       ]) {
         queryClient.invalidateQueries({ queryKey: key });
@@ -290,7 +291,10 @@ export const useDeletePayment = () => {
     onError: (error: Error) => {
       // Lần trước đã hoàn tác xong: danh sách khoản thu và nút hoàn tác trên màn đang cũ.
       if (error instanceof FinancialAlreadyRecordedError) {
-        for (const queryKey of [['invoice-payments-summary'], ['invoices'], ['invoice'], ['payments'], ['can-reverse-collection'], ['income-expenses']]) queryClient.invalidateQueries({ queryKey });
+        for (const queryKey of [
+          ['invoice-payments-summary'], ['invoices'], ['invoice'], ['payments'], ['can-reverse-collection'],
+          ['income-expenses'], ['financial-analysis'], ['profit-verification'],
+        ]) queryClient.invalidateQueries({ queryKey });
       }
       // Kỳ đã đóng đến từ TRIGGER/vị ngữ dùng chung với tiền tố [CASHBOOK_CLOSED]
       // / [HANDOVER_LOCKED] / [PROFIT_LOCKED]; in thẳng SQLERRM ra toast là ném
