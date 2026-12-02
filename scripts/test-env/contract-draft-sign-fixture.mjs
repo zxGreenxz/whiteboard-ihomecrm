@@ -62,7 +62,9 @@ export async function withDraftDeleteFixture(options,run) {
   assert.match(email,/^ci-fleet-[a-f0-9-]{36}-quanly@example[.]invalid$/);
   const override=randomUUID(),reason='E2E draft delete '+override,cleanup=Symbol(reason);
   await assertTestLease(lease,test);
-  markTestCleanupRequired(lease,test,cleanup);
+  markTestCleanupRequired(lease,test,cleanup,()=>({
+    kind:'draft-delete',project:ref,organizationId:org,overrideId:override,
+  }));
   try {
     const scope=psql(test,`BEGIN; SET LOCAL lock_timeout='5s';
       INSERT INTO public.member_permission_overrides(id,organization_id,membership_id,permission_key,effect,reason,scope_mode,expires_at)
@@ -131,7 +133,10 @@ export async function withContractDraftSigningFixture({context,lease,directory,e
     (o.bucket_id='contract-draft-documents' AND left(o.name,${draftPrefix.length})=${lit(draftPrefix)}) OR
     (o.bucket_id='contract-signed-documents' AND EXISTS(SELECT FROM public.contract_draft_signings s
       WHERE s.draft_id=${lit(draft)} AND s.organization_id=${lit(org)} AND s.room_id=${lit(room)} AND s.signed_by=${lit(owner.id)} AND s.official_document_path=o.name))`;
-  markTestCleanupRequired(lease,test);
+  markTestCleanupRequired(lease,test,undefined,()=>({
+    kind:'draft-sign',project:ref,organizationId:org,draftId:draft,roomId:room,customerId:customer,
+    templateId:template,ownerId:owner.id,buildingId:building.id,
+  }));
   try{
     const docx=templateBytes();
     await storage(bucket+'/'+sourcePath,'POST',docx,mime);

@@ -18,6 +18,7 @@ import { probeTarget, verifyTestTarget } from './lib/e2e-fleet-runner.mjs';
 import { summarizePlaywrightReport, TEST_SUPABASE_REF } from './lib/gate-e2e-local-evidence.mjs';
 import { withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
 import { verifyCandidateSchema } from './lib/ci-live-browser-schema.mjs';
+import { saveIncompleteBrowserFixture } from './lib/ci-live-browser-recovery.mjs';
 
 const exec = promisify(execFile);
 const git = (...args) => execFileSync('git', args, {encoding:'utf8'}).trim();
@@ -135,7 +136,7 @@ try {
       },{profitOwner:files.includes('.e2e-fleet/specs/profit-ledger.spec.ts')});
     }
     assert.deepEqual([...passed].sort(),[...files].sort(),'Incomplete browser fixture execution');
-  });
+  },{saveIncompleteFixture:record=>saveIncompleteBrowserFixture(record,resolve('.gate-evidence/live-browser-tests/recovery'))});
 } finally {
   await server?.close();
   await rm(temp,{recursive:true,force:true});

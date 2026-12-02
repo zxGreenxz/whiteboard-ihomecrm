@@ -30,5 +30,5 @@ export function scopedFeeFixture(org, membershipId, ownerId) {
       delete from app_private.special_fee_price_versions where building_id in (${ids});
       delete from public.buildings where id in (${ids});
     `;
-  return { assigned, other, assignedName, otherName, amount, setupSql, cleanupSql };
+  return { assigned, other, scope, permissionIds:permissions.map(permission=>permission.id), assignedName, otherName, amount, setupSql, cleanupSql };
 }

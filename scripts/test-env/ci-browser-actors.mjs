@@ -59,7 +59,9 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
   let uncertainWrite = false;
   try {
     await assertTestLease(lease,test);
-    markTestCleanupRequired(lease,test,actorCleanup);
+    markTestCleanupRequired(lease,test,actorCleanup,()=>({
+      kind:'demo-actors',project:cred.testRef,organizationId:demo,users:[...created],
+    }));
     const roles = profitOwner ? [...defaultRoles,'profit_owner'] : defaultRoles;
     for (const role of roles) {
       await assertTestLease(lease,test);

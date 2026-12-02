@@ -24,7 +24,9 @@ export async function withDeferredReturnFixture({context,lease,directory,env},ru
   const path=join(directory,marker+'.json');
   await writeFile(path,JSON.stringify({target:testRef,contract}));
   const owner=Symbol(marker);
-  markTestCleanupRequired(lease,test,owner);
+  markTestCleanupRequired(lease,test,owner,()=>({
+    kind:'deferred-return',project:testRef,organizationId:demo,contractId:contract,roomId:room,
+  }));
   try {
     psql(test,`BEGIN;
       INSERT INTO public.rooms(id,organization_id,building_id,name,description,rent_price,deposit_amount,status)

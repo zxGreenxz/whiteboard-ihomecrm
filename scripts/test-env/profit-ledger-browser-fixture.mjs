@@ -29,7 +29,11 @@ export async function withProfitLedgerBrowserFixture({context,lease,env},run){
     v.approval_status,v.posting_status FROM app_private.profit_ledger_payouts p JOIN public.income_expenses v
     ON v.id=p.voucher_id WHERE p.shareholder_id=${lit(target)} AND p.organization_id=${lit(org)}`;
   const cleanupToken=Symbol('TEST profit ledger');
-  markTestCleanupRequired(lease,test,cleanupToken);
+  markTestCleanupRequired(lease,test,cleanupToken,()=>({
+    kind:'profit-ledger',project:cred.testRef,organizationId:org,workflowId,buildingId:building,
+    virtualBuildingId:virtualBuilding,monthId:month,allocationId:allocation,shareholderId:target,
+    otherShareholderId:other,advanceAccountId:advanceBook,payoutAccountId:payoutBook,
+  }));
   try{
     // Sổ tổng đọc nguồn tháng đã khoá theo cặp (tòa, tháng). Tòa, kỳ, sổ tiền và hai cổ đông đều thuộc lượt này.
     psql(test,`BEGIN;

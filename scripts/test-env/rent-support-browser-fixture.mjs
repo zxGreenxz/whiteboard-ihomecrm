@@ -126,7 +126,9 @@ export async function withRentSupportBrowserFixture({context,lease,directory,env
     return response.json;
   };
   try {
-    markTestCleanupRequired(lease,test,ownership);
+    markTestCleanupRequired(lease,test,ownership,()=>({
+      kind:'rent-support',project:TEST,organizationId:org,templateId:template,templatePath:templatePath||null,users:[...identities],
+    }));
     for (const role of roles) {
       const password=randomBytes(32).toString('base64url'),email=marker+'-'+role+'@example.invalid';
       const passwordEnv='RENT_SUPPORT_TEST_PASS_'+role.toUpperCase();

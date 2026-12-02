@@ -48,17 +48,17 @@ export async function assertTestLease(lease, test) {
 }
 
 /** Call before the first fixture write, including an HTTP request with uncertain outcome. */
-export function markTestCleanupRequired(lease, test, owner = defaultCleanup) {
+export function markTestCleanupRequired(lease, test, owner = defaultCleanup, describeFixture) {
   const entry = entryFor(lease, test);
   if (entry.lost) throw new Error('Không còn giữ khoá TEST cho database này.');
-  entry.pendingCleanup.add(owner);
+  entry.pendingCleanup.set(owner, describeFixture ?? entry.pendingCleanup.get(owner));
 }
 
 /** Work must await in-flight writes before entering cleanup; never retry those writes here. */
 export async function withTestCleanup(lease, test, cleanup, owner = defaultCleanup) {
   const entry = entryFor(lease, test, { allowAbort: true });
   if (entry.cleanupController) throw new Error('Một lượt dọn TEST khác đang chạy.');
-  entry.pendingCleanup.add(owner);
+  if (!entry.pendingCleanup.has(owner)) entry.pendingCleanup.set(owner, undefined);
   entry.cleanupController = new AbortController();
   const cleanupLease = Object.freeze({ signal: entry.cleanupController.signal });
   leases.set(cleanupLease, { entry });
@@ -85,12 +85,12 @@ export async function withTestCleanup(lease, test, cleanup, owner = defaultClean
   }
 }
 
-export async function withTestLock({ cred, test }, work) {
+export async function withTestLock({ cred, test }, work, { saveIncompleteFixture } = {}) {
   const shutdown = testEnvSignal();
   shutdown.throwIfAborted();
   await batBuocDichTest(cred, test);
   shutdown.throwIfAborted();
-  const entry = { test, token: randomUUID(), controller: new AbortController(), lost: false, pendingCleanup: new Set() };
+  const entry = { test, token: randomUUID(), controller: new AbortController(), lost: false, pendingCleanup: new Map() };
   const interrupted = () => entry.controller.abort(shutdown.reason);
   shutdown.addEventListener('abort', interrupted, { once: true });
   const lease = Object.freeze({ signal: entry.controller.signal });
@@ -123,6 +123,11 @@ export async function withTestLock({ cred, test }, work) {
         if (entry.lost || entry.pendingCleanup.size) {
           const message = `${failure ? `${failure.message} ` : ''}Chưa xác minh dọn TEST. ${recovery}`;
           failure = new Error(message, { cause: failure });
+          if (saveIncompleteFixture) {
+            const results = await Promise.allSettled([...entry.pendingCleanup.values()]
+              .filter(describe=>describe).map(async describe=>saveIncompleteFixture(describe())));
+            if (results.some(result=>result.status==='rejected')) throw new Error('Không ghi được đủ hồ sơ thu hồi fixture TEST.');
+          }
         } else {
           // A rejected read/assertion is safe to retry after completed cleanup.
           // Delete only our exact token while the advisory lock is still held.

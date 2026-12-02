@@ -88,7 +88,11 @@ export function inspectFixture(test,input){
  return row;
 }
 export async function provisionFixture(lease,test,f){
- await assertTestLease(lease,test);markTestCleanupRequired(lease,test);psql(test,provisionSql(f),{timeoutMs:45000});
+ await assertTestLease(lease,test);
+ markTestCleanupRequired(lease,test,undefined,()=>({
+   kind:'meter-capture',project:METER_TEST_REF,organizationId:f.organizationId,fixtureId:f.fixtureId,
+ }));
+ psql(test,provisionSql(f),{timeoutMs:45000});
  const row=inspectFixture(test,f);assert.equal(row?.state,'ACTIVE');assert.equal(row?.captures,0);assert.equal(row?.readings,0);assert.equal(row?.invoices,0);return row;
 }
 export async function verifyFixture(lease,test,f){

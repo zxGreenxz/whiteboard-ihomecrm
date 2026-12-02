@@ -91,7 +91,9 @@ export async function withPersonalFinanceBrowserFixtures({context,lease},run,{ve
    console.log(`PASS disposable ${role}: exact real permissions and zero personal wallet`);
    return actor;
  }
- markTestCleanupRequired(lease,db);
+ markTestCleanupRequired(lease,db,undefined,()=>({
+   kind:'personal-finance',project:cred.testRef,organizationId:org,users:emails.map(email=>[email,null]),
+ }));
  try {
   const writer=await provision('writer',['view','create','edit','delete']);
   const viewer=await provision('viewer',['view']);
