@@ -59,6 +59,43 @@ describe('TEST durable run ownership', () => {
     expect(db.marker).toBeNull();
   });
 
+  it('waits for the previous owner before running work once', async () => {
+    db.owner = {};
+    const work = vi.fn();
+    const timer = setTimeout(() => { db.owner = null; }, 5);
+    try {
+      await withTestLock(context, work, {waitForLockMs: 50});
+      expect(work).toHaveBeenCalledOnce();
+      expect(db.marker).toBeNull();
+    } finally { clearTimeout(timer); }
+  });
+
+  it('cancels an advisory wait without entering work or claiming a marker', async () => {
+    const previous = {};
+    db.owner = previous;
+    const work = vi.fn();
+    const pending = withTestLock(context, work, {waitForLockMs: 60_000});
+    const timer = setTimeout(() => db.signal.abort(new Error('stop')), 5);
+    try {
+      await expect(pending).rejects.toThrow(/abort|stop/i);
+      expect(work).not.toHaveBeenCalled();
+      expect(db.owner).toBe(previous);
+      expect(db.marker).toBeNull();
+    } finally { clearTimeout(timer); }
+  });
+
+  it('leaves a busy owner and an abandoned marker untouched when waiting is enabled', async () => {
+    db.owner = {};
+    const work = vi.fn();
+    await expect(withTestLock(context, work, {waitForLockMs: 10})).rejects.toThrow(/lượt khác/);
+    db.owner = null;
+    const abandoned = randomUUID();
+    db.marker = abandoned;
+    await expect(withTestLock(context, work, {waitForLockMs: 50})).rejects.toThrow(/chưa dọn/);
+    expect(db.marker).toBe(abandoned);
+    expect(work).not.toHaveBeenCalled();
+  });
+
   it('busy advisory lock prevents entry and closes the rejected connection', async () => {
     db.owner = {};
     let entered = false;
