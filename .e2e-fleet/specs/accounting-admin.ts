@@ -1219,7 +1219,6 @@ DELETE FROM public.finance_evidence_objects evidence
 WHERE evidence.id IN (SELECT id FROM _e2e_evidence);
 ${deleteAccountingFixtureRows('public.finance_invoice_component_allocations')}
 ${deleteAccountingFixtureRows('public.finance_invoice_components')}
-${deleteAccountingFixtureRows('public.finance_invoice_component_manifests')}
 DELETE FROM public.customer_credit_lots lot
 WHERE lot.id IN (SELECT id FROM _e2e_credit_lots);
 DELETE FROM public.excess_amounts excess
@@ -1234,6 +1233,7 @@ DELETE FROM public.payments payment
 WHERE payment.id IN (SELECT id FROM _e2e_payments);
 DELETE FROM public.invoice_payment_collections collection
 WHERE collection.id IN (SELECT id FROM _e2e_collections);
+${deleteAccountingFixtureRows('public.finance_invoice_component_manifests')}
 
 -- Finance V2 (24/07): canonical_write_operations là ledger APPEND-ONLY —
 -- guard_canonical_write_operation() chặn DELETE (55000) kể cả replica role.

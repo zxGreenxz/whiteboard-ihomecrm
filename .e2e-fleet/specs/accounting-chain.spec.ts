@@ -122,7 +122,6 @@ function accountingDates(now = new Date()) {
     contractEnd: isoDate(contractEnd),
     billingStart: isoDate(first),
     billingEnd: isoDate(last),
-    monthSelect: `${String(month + 1).padStart(2, '0')}-${year}`,
     monthLabel: `${String(month + 1).padStart(2, '0')}/${year}`,
   };
 }
@@ -463,13 +462,11 @@ test('contract -> first invoice -> multi-tender collection -> profit -> reversal
     await expect(page.getByRole('heading', { name: 'Báo cáo Lợi Nhuận' })).toBeVisible();
     await page.getByRole('tab', { name: 'BC Doanh Thu Chi Phí' }).click();
 
-    const monthCombobox = page
-      .locator('button[role="combobox"]')
-      .filter({ hasText: /^\d{2}-\d{4}$/ })
-      .first();
+    const monthCombobox = page.getByRole('combobox', { name: 'Chọn tháng', exact: true });
+    const monthOption = `Tháng ${dates.monthLabel}`;
     await expect(monthCombobox).toBeVisible();
-    if ((await monthCombobox.textContent())?.trim() !== dates.monthSelect) {
-      await selectOption(page, monthCombobox, dates.monthSelect);
+    if ((await monthCombobox.textContent())?.trim() !== monthOption) {
+      await selectOption(page, monthCombobox, monthOption);
     }
     await selectOption(
       page,
