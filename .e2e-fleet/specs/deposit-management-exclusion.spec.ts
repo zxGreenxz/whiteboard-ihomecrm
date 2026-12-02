@@ -245,7 +245,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     }
 
     if (viewport.width > 768) {
-      await expect(page.getByText('Giữ chỗ chờ ký · 0', { exact: true })).toBeVisible();
+      await expect(page.getByText('Giữ chỗ chờ ký · 0 đợt', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: /^Sổ cọc đầy đủ/ }).click();
       await page.getByRole('tab', { name: 'Phiếu giữ chỗ', exact: true }).click();
       await expect(page.getByRole('row').filter({ hasText: 'PT2605043' }).filter({ hasText: '104' })).toHaveCount(0);
