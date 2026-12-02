@@ -106,6 +106,19 @@ export async function withContractFinanceOrganization({context,lease},run,{colle
         const existing=psqlJson(test,`SELECT slug,is_demo,created_by FROM public.organizations WHERE id=${sqlOrg}`);
         if (!existing.length) return;
         assert.deepEqual(existing,[{slug:marker,is_demo:true,created_by:owner}]);
+        if (reverseVoucher) {
+          const [state]=psqlJson(test,`SELECT
+            (SELECT count(*)::int FROM public.income_expenses WHERE organization_id=${sqlOrg}) AS receipts,
+            NOT EXISTS(SELECT FROM public.income_expenses WHERE organization_id=${sqlOrg}
+              AND (name IS DISTINCT FROM ${lit('[E2E-CT] '+org)} OR approval_status IS DISTINCT FROM 'CANCELLED'
+                OR posting_status IS DISTINCT FROM 'REVERSED')) AS closed,
+            NOT EXISTS(SELECT l.account_id FROM public.income_expenses e
+              JOIN public.income_expense_postings p ON p.voucher_id=e.id
+              JOIN public.income_expense_posting_lines l ON l.posting_id=p.id
+              WHERE e.organization_id=${sqlOrg} GROUP BY e.id,l.account_id HAVING sum(l.signed_amount)<>0) AS balanced`);
+          assert.ok(state.receipts<=1 && state.closed && state.balanced,
+            'Unreconciled TEST voucher; retain the organization and recovery record');
+        }
         psql(test,`BEGIN;
           DELETE FROM public.staff_assignments WHERE organization_id=${sqlOrg} AND building_id=${lit(building)} AND staff_id=${lit(maker)} AND role_id=${lit(role)};
           UPDATE public.organizations SET status='CLOSED' WHERE id=${sqlOrg} AND is_demo AND slug=${tag} AND created_by=${lit(owner)};

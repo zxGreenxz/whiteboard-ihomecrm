@@ -48,65 +48,6 @@ async function sbGet(a: SbAuth, path: string) {
   return r.json();
 }
 
-function rpcHeaders(a: SbAuth) {
-  return {
-    apikey: a.apikey,
-    Authorization: a.auth,
-    'Content-Type': 'application/json',
-    'Content-Profile': 'public',
-  };
-}
-
-async function seedPostedVoucher(a: SbAuth, name: string) {
-  const org = ciFixtureId('FLEET_CI_FINANCE_ORG_ID');
-  expect(org).not.toBe('dddd0000-0000-4000-8000-000000000001');
-  const routes = await sbGet(a, 'rpc/get_finance_v2_client_flags_v1');
-  expect(routes.find((route: { organization_id: string }) => route.organization_id === org))
-    .toMatchObject({ read_semantics_route: 'CANONICAL', posting_route: 'CANONICAL' });
-  const book = ciFixtureId('FLEET_CI_FINANCE_CASHBOOK');
-  const buildings = await sbGet(a, `buildings?select=id&organization_id=eq.${org}`);
-  expect(buildings).toHaveLength(1);
-  const [account] = await sbGet(a, `accounts?select=id,name&id=eq.${book}&organization_id=eq.${org}`);
-  expect(account?.id).toBe(book);
-  const [t] = await sbGet(a, `income_expense_types?select=id&organization_id=eq.${org}&type=eq.income&is_deposit=is.false&is_default=is.true`);
-  const r = await fetch(`${a.base}/rest/v1/rpc/ie_compat_insert_v2`, {
-    method: 'POST',
-    headers: rpcHeaders(a),
-    body: JSON.stringify({
-      p_row: {
-        user_id: a.userId,
-        creator_name: 'E2E Fleet',
-        type: 'INCOME',
-        name,
-        building_id: buildings[0].id,
-        organization_id: org,
-        account_id: book,
-        attachments: [],
-        repeat_cycle: 'NONE',
-        repeat_infinity: false,
-        repeat_count: 0,
-        repeat_auto_approve: true,
-        repeat_remaining: 0,
-        repeat_next_date: null,
-        voucher_date: new Date().toISOString().slice(0, 10),
-      },
-      p_items: [
-        {
-          income_expense_type_id: t.id,
-          accounting_class: 'PNL',
-          description: 'E2E chung tu = anh dinh kem',
-          quantity: 1,
-          unit_price: 33000,
-          start_date: null,
-          end_date: null,
-        },
-      ],
-    }),
-  });
-  expect(r.ok, `seed TEST receipt: HTTP ${r.status}`).toBe(true);
-  return account.name as string;
-}
-
 async function getVoucher(a: SbAuth, name: string) {
   const rows = await sbGet(
     a,
@@ -119,30 +60,6 @@ async function getVoucher(a: SbAuth, name: string) {
 async function countAttachments(a: SbAuth, id: string): Promise<number> {
   const [v] = await sbGet(a, `income_expenses?select=attachments&id=eq.${id}`);
   return ((v?.attachments ?? []) as string[]).length;
-}
-
-async function reverseVoucher(a: SbAuth, voucherId: string, phase: 'prepare' | 'cleanup') {
-  const response = await fetch(`${a.base}/rest/v1/rpc/reverse_posted_income_expense_v2`, {
-    method: 'POST', headers: rpcHeaders(a),
-    body: JSON.stringify({ p_voucher: voucherId, p_cashbook: ciFixtureId('FLEET_CI_FINANCE_CASHBOOK'),
-      p_posted_on: new Date().toISOString().slice(0, 10), p_reason: `e2e ${phase} receipt`,
-      p_idempotency_key: `e2e-reverse-${voucherId}-${phase}` }),
-  });
-  expect(response.ok, `reverse TEST receipt: HTTP ${response.status}`).toBe(true);
-}
-
-async function closeVoucher(a: SbAuth, name: string, voucherId: string) {
-  const voucher = await getVoucher(a, name);
-  expect(voucher.id).toBe(voucherId);
-  if (voucher.posting_status === 'POSTED') await reverseVoucher(a, voucherId, 'cleanup');
-  if (voucher.approval_status !== 'CANCELLED') {
-    const response = await fetch(`${a.base}/rest/v1/rpc/ie_compat_cancel_v2`, {
-      method: 'POST', headers: rpcHeaders(a),
-      body: JSON.stringify({ p_ids: [voucherId], p_reason: 'e2e cleanup' }),
-    });
-    expect(response.ok, `cancel TEST receipt: HTTP ${response.status}`).toBe(true);
-  }
-  expect(await getVoucher(a, name)).toMatchObject({ id: voucherId, approval_status: 'CANCELLED', posting_status: 'REVERSED' });
 }
 
 async function findVoucherRow(page: Page, name: string) {
@@ -173,26 +90,30 @@ async function chonSoQuy(page: Page, cashbookName: string) {
 test('chứng từ dán lúc Thu/Chi là ảnh đính kèm của phiếu — hiện ở dòng thu chi', async ({
   browser,
 }) => {
-  const name = `[E2E-CT] anh chung tu ${Date.now()}`;
+  const org = ciFixtureId('FLEET_CI_FINANCE_ORG_ID');
+  const name = '[E2E-CT] ' + org;
+  expect(process.env.FLEET_EVIDENCE_VOUCHER_NAME).toBe(name);
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   const errs = trackConsoleErrors(page);
-  let auth: SbAuth | null = null;
-  let voucherId: string | null = null;
 
   try {
     await login(page, 'chunha');
     const nav = page.goto('/income-expense');
-    auth = await captureSupabaseAuth(page);
+    const auth = await captureSupabaseAuth(page);
     await nav;
 
-    const cashbookName = await seedPostedVoucher(auth, name);
-    const v = await getVoucher(auth, name);
-    voucherId = v.id;
-    expect(v.attachments ?? []).toHaveLength(0); // xuất phát: phiếu chưa có ảnh nào
-    expect(v).toMatchObject({ approval_status: 'APPROVED', posting_status: 'POSTED' });
-    await reverseVoucher(auth, voucherId, 'prepare');
-    expect(await getVoucher(auth, name)).toMatchObject({ approval_status: 'APPROVED', posting_status: 'REVERSED' });
+    const book = ciFixtureId('FLEET_CI_FINANCE_CASHBOOK');
+    const [account] = await sbGet(auth, `accounts?select=id,name&id=eq.${book}&organization_id=eq.${org}`);
+    expect(account?.id).toBe(book);
+    const cashbookName: string = account.name;
+    const routes = await sbGet(auth, 'rpc/get_finance_v2_client_flags_v1');
+    expect(routes.find((r: { organization_id: string }) => r.organization_id === org))
+      .toMatchObject({ read_semantics_route: 'CANONICAL', posting_route: 'CANONICAL' });
+    const voucher = await getVoucher(auth, name);
+    const voucherId = voucher.id;
+    expect(voucher.attachments ?? []).toHaveLength(0);
+    expect(voucher).toMatchObject({ approval_status: 'APPROVED', posting_status: 'REVERSED' });
 
     // ---- 1. Mở hộp thoại Thu, dán ảnh: phải thấy THUMBNAIL, không phải dòng chữ ----
     let row = await findVoucherRow(page, name);
@@ -233,7 +154,7 @@ test('chứng từ dán lúc Thu/Chi là ảnh đính kèm của phiếu — hi�
     await page.getByRole('alertdialog').getByRole('textbox').fill('E2E hoàn tác để thu lại');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Hoàn tác' }).click();
     await expect
-      .poll(async () => (await getVoucher(auth!, name)).posting_status, { timeout: 30_000 })
+      .poll(async () => (await getVoucher(auth, name)).posting_status, { timeout: 30_000 })
       .toBe('REVERSED');
 
     await page.reload();
@@ -266,7 +187,6 @@ test('chứng từ dán lúc Thu/Chi là ảnh đính kèm của phiếu — hi�
 
     expect(errs, `console errors: ${errs.join(' | ')}`).toEqual([]);
   } finally {
-    if (auth && voucherId) await closeVoucher(auth, name, voucherId);
     await ctx.close();
   }
 });
