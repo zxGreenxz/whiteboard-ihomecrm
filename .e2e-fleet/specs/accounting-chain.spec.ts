@@ -317,6 +317,8 @@ async function createContractThroughUi(
     { timeout: 45_000 },
   );
   await dialog.getByRole('button', { name: /^Lưu$/ }).click();
+  const choice = page.getByRole('dialog', { name: 'Bạn muốn lưu hợp đồng thế nào?' });
+  await choice.getByRole('button', { name: 'Xác nhận ký', exact: true }).click();
   const response = await responsePromise;
   const body = await rpcBody<ContractRpcBody>(response, 'create_contract_v2');
   const contractId = requiredUuid(body?.contract?.id, 'contract.id');
@@ -537,6 +539,6 @@ test('contract -> first invoice -> multi-tender collection -> profit -> reversal
     await expectHealthyVerification(page, dates.monthLabel);
     expect(consoleErrors, `console cuối chuỗi: ${consoleErrors.join(' | ')}`).toEqual([]);
   } finally {
-    await cleanupAccountingFixture(marker, committedContractId);
+    await cleanupAccountingFixture(marker, committedContractId, { actorId: preflight.actorId, roomId: fixture.roomId });
   }
 });

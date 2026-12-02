@@ -1,7 +1,11 @@
+import { randomUUID } from 'node:crypto';
+import { testPublicApi } from '../support/test-project-sql';
 import { test, expect, type Page } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
 import {
   cleanupDemoCommissionManagerFixture,
+  createDemoCommissionManagerFixture,
+  type SalaryCommissionFixtureIds,
   cleanupDemoSalaryConfig,
   cleanupDemoSalaryFixture,
   demoSalaryMonthlyIds,
@@ -20,8 +24,8 @@ import {
 //   2. Bấm khoản → "Chuyển sang trả qua lương" ⇒ chip "Trả qua lương", tiền chuyển
 //      tăng ĐÚNG số phiếu; phiếu nằm ở sổ ảo, NON_CASH / NOT_APPLICABLE, vẫn chờ duyệt.
 //
-// Ghi dữ liệu: chỉ org DEMO. afterAll/finally gỡ liên kết + huỷ phiếu + xoá mềm HĐ,
-// trả phòng, dọn dòng lương nháp và cấu hình fixture.
+// Phòng và khách riêng từng lượt trong DEMO của TEST. Cuối lượt hủy phiếu chờ,
+// quyết toán hợp đồng và giữ lịch sử chi trả có dấu nhận diện.
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ mode: 'serial' });
 
@@ -36,6 +40,8 @@ let keepMonthly: string[] = [];
 let staffId = '';
 
 test.beforeAll(async () => {
+  if (process.env.TEST_ENV_ONLY !== '1') throw new Error('Salary commission regression requires the TEST fixture runner');
+  testPublicApi();
   keepMonthly = await demoSalaryMonthlyIds();
   staffId = await demoSalaryStaffId();
   fixtureState = await ensureDemoSalaryConfig();
@@ -50,9 +56,16 @@ test.afterAll(async () => {
 });
 
 async function captureSupabaseAuth(page: Page) {
-  const req = await page.waitForRequest((r) => /\/rest\/v1\//.test(r.url()), { timeout: 30_000 });
-  const h = req.headers();
-  return { base: new URL(req.url()).origin, apikey: h['apikey'], auth: h['authorization'] };
+  const { url } = testPublicApi();
+  const req = await page.waitForRequest(async request => {
+    const target = new URL(request.url());
+    if (target.origin !== url || !target.pathname.startsWith('/rest/v1/') || request.method() === 'OPTIONS') return false;
+    const token = (await request.allHeaders()).authorization?.split(' ')[1]?.split('.')[1];
+    return !!token && JSON.parse(Buffer.from(token, 'base64url').toString()).role === 'authenticated';
+  }, { timeout: 30_000 });
+  const h = await req.allHeaders();
+  const claims = JSON.parse(Buffer.from(h.authorization.split('.')[1], 'base64url').toString()) as { sub: string };
+  return { base: url, apikey: h.apikey, auth: h.authorization, actorId: claims.sub };
 }
 type SbAuth = Awaited<ReturnType<typeof captureSupabaseAuth>>;
 async function sbGet<T>(a: SbAuth, path: string): Promise<T> {
@@ -95,57 +108,48 @@ async function openIncome(page: Page) {
 test('chủ công ty: phiếu HH của quản lý ở sổ thật → chuyển sang trả qua lương', async ({ page }) => {
   test.setTimeout(240_000);
   const errs = trackConsoleErrors(page);
-  let contractId: string | null = null;
-  let voucherId: string | null = null;
-  let room: { id: string; status: string } | null = null;
+  let fixture: SalaryCommissionFixtureIds | undefined;
 
   try {
     await login(page, 'chunha');
-    const nav = page.goto('/income-expense');
-    const auth = await captureSupabaseAuth(page);
-    await nav;
-
-    // ── Fixture: phòng trống + khách + sổ THẬT → HĐ → phiếu Thưởng nóng Sale ──
-    const buildings = await sbGet<{ id: string }[]>(auth, `buildings?select=id&organization_id=eq.${DEMO_ORG}&deleted_at=is.null`);
-    const rooms = await sbGet<{ id: string; status: string }[]>(
-      auth, `rooms?select=id,status&building_id=in.(${buildings.map((b) => b.id).join(',')})&status=eq.AVAILABLE&deleted_at=is.null`);
-    const busy = new Set((await sbGet<{ room_id: string }[]>(
-      auth, `contracts?select=room_id&status=eq.ACTIVE&deleted_at=is.null&organization_id=eq.${DEMO_ORG}`)).map((c) => c.room_id));
-    const free = rooms.filter((r) => !busy.has(r.id));
-    expect(free.length, 'cần ít nhất 1 phòng DEMO trống').toBeGreaterThan(0);
-    room = { id: free[0].id, status: free[0].status };
-    const [customer] = await sbGet<{ id: string }[]>(auth, `customers?select=id&organization_id=eq.${DEMO_ORG}&deleted_at=is.null&limit=1`);
-    const [realBook] = await sbGet<{ id: string; name: string }[]>(
-      auth, `accounts?select=id,name&organization_id=eq.${DEMO_ORG}&deleted_at=is.null&is_virtual=eq.false&limit=1`);
-    expect(customer && realBook, 'DEMO phải có khách hàng và sổ quỹ thật').toBeTruthy();
-
-    const today = iso(new Date());
+    const [auth] = await Promise.all([captureSupabaseAuth(page), page.goto('/income-expense')]);
+    fixture = { actorId: auth.actorId, roomId: randomUUID(), customerId: randomUUID() };
+    const marker = 'e2e-hhql-' + fixture.roomId;
+    const { account_id, today, month_end } = await createDemoCommissionManagerFixture(fixture);
     const hd = await sbRpc(auth, 'create_contract_v2', {
       p_payload: {
         contract: {
-          room_id: room.id, signed_date: today, start_date: today, end_date: addDays(today, 365),
+          room_id: fixture.roomId, signed_date: today, start_date: today, end_date: addDays(today, 365),
           rent_price: 5_000_000, total_deposit: 0, payment_cycle: 'MONTHLY',
-          start_billing_date: today, end_billing_date: addDays(today, 29),
-          contract_template_id: null, invoice_template_id: null, notes: '[E2E] hhql fixture', discounts: [],
+          start_billing_date: today, end_billing_date: month_end,
+          contract_template_id: null, invoice_template_id: null, notes: marker, discounts: [],
           deposit_debt_mode: null, deposit_debt_reason: null, deposit_topup_due_date: null,
         },
-        customers: [{ customer_id: customer.id, is_representative: true, notes: null }],
+        customers: [{ customer_id: fixture.customerId, is_representative: true, notes: null }],
         services: [], deposit_receipts: [], existing_deposit_voucher_ids: [],
       },
-      p_idempotency_key: `e2e-hhql-${Date.now()}`,
+      p_idempotency_key: marker,
     });
     expect(hd.ok, `create_contract_v2 → ${hd.status} ${hd.text}`).toBeTruthy();
-    contractId = (hd.json?.contract as { id?: string } | undefined)?.id ?? null;
+    const contractId = (hd.json?.contract as { id?: string } | undefined)?.id ?? null;
     expect(contractId).toBeTruthy();
 
-    const sale = await sbRpc(auth, 'create_commission_voucher', {
-      p_contract_id: contractId, p_kind: 'sale', p_amount: AMOUNT, p_voucher_date: today,
-      p_account_id: realBook.id, p_payer_name: ALIAS, p_recipient_name: ALIAS,
-      p_recipient_bank: null, p_recipient_account: null,
-      p_item_description: '[E2E] hhql thưởng nóng Sale', p_attachments: [],
+    const requestId = randomUUID();
+    const prepared = await sbRpc(auth, 'prepare_commission_requests_v1', {
+      p_organization_id: DEMO_ORG, p_intents: [{
+        request_id: requestId, contract_id: contractId, kind: 'sale', amount: AMOUNT, voucher_date: today,
+        account_id, manager_id: null, payer_name: ALIAS, recipient_name: ALIAS, recipient_bank: null,
+        recipient_account: null, item_description: marker, commission_reason: marker, attachments: [],
+      }],
     });
-    expect(sale.ok, `create_commission_voucher → ${sale.status} ${sale.text}`).toBeTruthy();
-    voucherId = String(sale.json?.id ?? '');
+    expect(prepared.ok, prepared.text).toBe(true);
+    expect(prepared.json).toEqual([expect.objectContaining({ request_id: requestId, contract_id: contractId, kind: 'sale' })]);
+    const sale = await sbRpc(auth, 'execute_commission_request_v1', {
+      p_organization_id: DEMO_ORG, p_contract_id: contractId, p_kind: 'sale', p_request_id: requestId,
+    });
+    expect(sale.ok, sale.text).toBe(true);
+    expect(sale.json).toMatchObject({ status: 'COMPLETED', id: expect.any(String) });
+    const voucherId = String(sale.json?.id);
     const [v0] = await sbGet<{ name: string; approval_status: string }[]>(auth, `income_expenses?select=name,approval_status&id=eq.${voucherId}`);
     expect(v0.approval_status, 'Thưởng nóng Sale không tự duyệt').toBe('UNAPPROVED');
 
@@ -182,8 +186,6 @@ test('chủ công ty: phiếu HH của quản lý ở sổ thật → chuyển s
 
     expect(errs, 'console errors: ' + errs.join(' | ')).toEqual([]);
   } finally {
-    console.log('[salary-commission-manager] dọn fixture:', await cleanupDemoCommissionManagerFixture({
-      voucherIds: voucherId ? [voucherId] : [], contractId, room,
-    }));
+    if (fixture) await cleanupDemoCommissionManagerFixture(fixture, staffId);
   }
 });
