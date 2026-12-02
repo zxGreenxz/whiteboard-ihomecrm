@@ -9,6 +9,18 @@ import { withProfitLedgerBrowserFixture } from './test-env/profit-ledger-browser
 import { withRentSupportBrowserFixture } from './test-env/rent-support-browser-fixture.mjs';
 import { assertTestLease } from './test-env/lock.mjs';
 
+const meterSpec = '.e2e-fleet/specs/meter-capture-live.spec.ts';
+
+export async function runFleetBrowserGroups(files, runGroup, prepareMeter) {
+  const independentFiles = files.filter(file => file !== meterSpec);
+  if (independentFiles.length) await runGroup(independentFiles);
+  if (files.includes(meterSpec)) {
+    const launcher = await prepareMeter();
+    assert.ok(launcher,'TEST meter worker preparation did not return a launcher');
+    await runGroup([meterSpec],launcher);
+  }
+}
+
 /** One attested preview and lease. Keep every disposable fixture alive only for its own spec. */
 export async function withLiveBrowserFixtures({files,context,lease,directory,env},run) {
   assert.equal(context.cred.testRef,'hzulujxgonszuleqticb');

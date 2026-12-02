@@ -4,6 +4,46 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { claimFixtureSql } from '../test-env/ci-meter-worker.mjs';
 import { METER_DEMO_ORG, METER_TEST_REF } from '../test-env/meter-capture-fixture.mjs';
+import { runFleetBrowserGroups } from '../ci-live-browser-fixtures.mjs';
+
+const meter = '.e2e-fleet/specs/meter-capture-live.spec.ts';
+const contract = '.e2e-fleet/specs/contract-return-note.spec.ts';
+const deposit = '.e2e-fleet/specs/reservation-deposit-settlement.spec.ts';
+
+test.each([
+  {name:'one independent spec',files:[contract],expected:[{files:[contract]}]},
+  {name:'mixed plan',files:[deposit,meter,contract],expected:[
+    {files:[deposit,contract]},'prepare meter',{files:[meter],launcher:'worker'},
+  ]},
+  {name:'only the meter spec',files:[meter],expected:['prepare meter',{files:[meter],launcher:'worker'}]},
+])('executes the exact browser selection for $name',async ({files,expected})=>{
+  const events=[];
+  await runFleetBrowserGroups(Object.freeze(files),
+    async (selected,launcher)=>{
+      await Promise.resolve();
+      events.push(launcher ? {files:selected,launcher} : {files:selected});
+    },
+    async ()=>{ events.push('prepare meter'); return 'worker'; });
+  expect(events).toEqual(expected);
+});
+
+test('a missing meter credential fails after independent specs finish',async ()=>{
+  const events=[];
+  const missingCredential=new Error('Missing TEST meter credential');
+  await expect(runFleetBrowserGroups([meter,contract],
+    async files=>{ events.push(files); },
+    async ()=>{ events.push('prepare meter'); throw missingCredential; })).rejects.toBe(missingCredential);
+  expect(events).toEqual([[contract],'prepare meter']);
+});
+
+test('a failed independent fixture or cleanup stops before meter preparation',async ()=>{
+  const events=[];
+  const cleanupFailure=new Error('Incomplete TEST cleanup');
+  await expect(runFleetBrowserGroups([contract,meter],
+    async files=>{ events.push(files); throw cleanupFailure; },
+    async ()=>{ events.push('prepare meter'); return 'worker'; })).rejects.toBe(cleanupFailure);
+  expect(events).toEqual([[contract]]);
+});
 
 test('TEST worker claims only the owned capture under the current lease, including when the public writer retires other expired jobs', async () => {
   const db = new PGlite();

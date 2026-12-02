@@ -16,7 +16,7 @@ import { assertTestLease, withTestLock } from './test-env/lock.mjs';
 import { isDeferredTest } from './lib/deferred-modules.mjs';
 import { probeTarget, verifyTestTarget } from './lib/e2e-fleet-runner.mjs';
 import { summarizePlaywrightReport, TEST_SUPABASE_REF } from './lib/gate-e2e-local-evidence.mjs';
-import { withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
+import { runFleetBrowserGroups, withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
 import { verifyCandidateSchema } from './lib/ci-live-browser-schema.mjs';
 import { saveIncompleteBrowserFixture } from './lib/ci-live-browser-recovery.mjs';
 
@@ -70,8 +70,6 @@ function runPlaywright(args, env, signal) {
 
 let server;
 try {
-  const meterWorker = files.includes('.e2e-fleet/specs/meter-capture-live.spec.ts')
-    ? await prepareMeterWorker(sha,process.env) : undefined;
   for (const file of ['scripts/qr/build-wechat-wasm.mjs','scripts/ocr/build-assets.mjs']) {
     await exec(process.execPath,[file],{env:viteEnv,timeout:240_000,maxBuffer:8*1024*1024});
   }
@@ -86,7 +84,7 @@ try {
   const target = verifyTestTarget(probe);
   assert.ok(target.ok,target.problem);
   assert.equal(target.ref,TEST_SUPABASE_REF);
-  await withTestLock(connection,async lease => {
+  const runGroup = (groupFiles,meterWorker) => withTestLock(connection,async lease => {
     await verifyCandidateSchema({plan,git,test:connection.test});
     const browserEnv = {...process.env, ...browserPasswords(connection.cred.passwordSeed), FLEET_BASE_URL:base,
       FLEET_TARGET_ENV:'TEST', FLEET_WORKERS:'1', EXPECTED_SOURCE_SHA:sha, FLEET_EXPECT_BUILD_SHA:sha, FLEET_EXPECT_SHA:sha,
@@ -100,7 +98,7 @@ try {
     browserEnv.FLEET_MAIN_EMAIL = 'nguyentam@username.ihomecrm.local';
     browserEnv.FLEET_MAIN_PASS = browserEnv.FLEET_PASS_TEST_CHU;
     async function run(selected, fixtureEnv = {}) {
-      assert.ok(selected.length && selected.every(file => files.includes(file) && !passed.has(file)));
+      assert.ok(selected.length && selected.every(file => groupFiles.includes(file) && !passed.has(file)));
       assert.ok(!Object.keys(fixtureEnv).some(key => ['FLEET_BASE_URL','EXPECTED_SOURCE_SHA','TEST_SUPABASE_REF','SUPABASE_URL','SUPABASE_PROJECT_REF'].includes(key)));
       await assertTestLease(lease,connection.test);
       const report = join(temp,randomUUID()+'.json');
@@ -128,15 +126,18 @@ try {
     if (suite === 'voucher-detail-read-test') {
       assert.ok(connection.cred.testSecretKey,'TEST fixture administrator key required');
       assertSuite(await runHarness({context:connection,lease,reportPath:join(temp,'voucher-jwt.md')}),33);
-      await run(files);
+      await run(groupFiles);
     } else {
       await withDemoBrowserActors(connection,lease,async actors => {
         Object.assign(browserEnv,actors);
-        await withLiveBrowserFixtures({files,context:connection,lease,directory:temp,env:browserEnv},run);
-      },{profitOwner:files.includes('.e2e-fleet/specs/profit-ledger.spec.ts')});
+        await withLiveBrowserFixtures({files:groupFiles,context:connection,lease,directory:temp,env:browserEnv},run);
+      },{profitOwner:groupFiles.includes('.e2e-fleet/specs/profit-ledger.spec.ts')});
     }
-    assert.deepEqual([...passed].sort(),[...files].sort(),'Incomplete browser fixture execution');
+    assert.ok(groupFiles.every(file=>passed.has(file)),'Incomplete browser fixture group');
   },{saveIncompleteFixture:record=>saveIncompleteBrowserFixture(record,resolve('.gate-evidence/live-browser-tests/recovery'))});
+  if (suite === 'voucher-detail-read-test') await runGroup(files);
+  else await runFleetBrowserGroups(files,runGroup,()=>prepareMeterWorker(sha,process.env));
+  assert.deepEqual([...passed].sort(),[...files].sort(),'Incomplete browser fixture execution');
 } finally {
   await server?.close();
   await rm(temp,{recursive:true,force:true});
