@@ -340,35 +340,29 @@ test('TEST owner: existing commission settlement lifecycle and review controls a
   expect(audit.writes).toEqual([]); await audit.verify(info, { exact_receipt: receipt, readonly_settlement_review_controls: true });
 });
 
-for (const role of ['manager', 'contracts_only'] as const) {
-  test(`TEST ${role}: persisted12-month draft reopens with correct financial visibility`, async ({ page }, info) => {
-    const f = fixtures(), audit = await openTest(page, f, role);
-    const widths = role === 'contracts_only' ? [1440, 390] : [1440];
-    for (const width of widths) {
-      if (width === 390) {
-        await page.waitForLoadState('networkidle');
-        await page.setViewportSize({ width, height: 844 });
-        await audit.reload();
-        await page.getByRole('button', { name: /^Hợp đồng nháp/ }).click();
-      }
-      const row = width === 390
-        ? page.getByRole('region', { name: 'Hợp đồng nháp', exact: true }).locator('.cm-qdraft').filter({ hasText: f.role_draft.customer_name })
-        : await draftRow(page, f.role_draft.customer_name);
-      await expect(row).toHaveCount(1);
-      await row.getByRole('button', { name: 'Sửa nháp', exact: true }).click();
-      const editor = page.getByRole('dialog', { name: /Tạo hợp đồng mới/ });
-      await assertSchedule(editor);
-      if (role === 'contracts_only') {
-        await expect(editor.getByText('Chỉ xem lịch khách hưởng. Cấu hình tài chính cần quyền riêng.', { exact: true })).toBeVisible();
-        for (const label of ['Người chịu hỗ trợ', 'Sale chịu hỗ trợ', 'Nguồn khấu trừ']) await expect(editor.getByLabel(label, { exact: true })).toHaveCount(0);
-        await expect(editor.getByLabel('Tháng bắt đầu hỗ trợ', { exact: true })).toBeDisabled();
-        await expect(editor.getByText(/chưa tải đủ nguồn hợp đồng/i)).toHaveCount(0);
-        await info.attach(`contracts-only-${width}.png`, { body: await page.screenshot(), contentType: 'image/png' });
-      } else await expect(editor.getByLabel('Người chịu hỗ trợ', { exact: true })).toHaveValue('SALE');
-      await editor.getByRole('button', { name: 'Hủy', exact: true }).click();
-    }
+for (const [role, width] of [['manager', 1440], ['contracts_only', 1440], ['contracts_only', 390]] as const) {
+  test(`TEST ${role} at ${width}px: persisted12-month draft reopens with correct financial visibility`, async ({ page }, info) => {
+    const f = fixtures();
+    const viewport = { width, height: width === 390 ? 844 : 1000 };
+    const audit = await openTest(page, f, role, '/contracts', viewport);
+    if (width === 390) await page.getByRole('button', { name: /^Hợp đồng nháp/ }).click();
+    const row = width === 390
+      ? page.getByRole('region', { name: 'Hợp đồng nháp', exact: true }).locator('.cm-qdraft').filter({ hasText: f.role_draft.customer_name })
+      : await draftRow(page, f.role_draft.customer_name);
+    await expect(row).toHaveCount(1);
+    await row.getByRole('button', { name: 'Sửa nháp', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: /Tạo hợp đồng mới/ });
+    await assertSchedule(editor);
+    if (role === 'contracts_only') {
+      await expect(editor.getByText('Chỉ xem lịch khách hưởng. Cấu hình tài chính cần quyền riêng.', { exact: true })).toBeVisible();
+      for (const label of ['Người chịu hỗ trợ', 'Sale chịu hỗ trợ', 'Nguồn khấu trừ']) await expect(editor.getByLabel(label, { exact: true })).toHaveCount(0);
+      await expect(editor.getByLabel('Tháng bắt đầu hỗ trợ', { exact: true })).toBeDisabled();
+      await expect(editor.getByText(/chưa tải đủ nguồn hợp đồng/i)).toHaveCount(0);
+      await info.attach(`contracts-only-${width}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+    } else await expect(editor.getByLabel('Người chịu hỗ trợ', { exact: true })).toHaveValue('SALE');
+    await editor.getByRole('button', { name: 'Hủy', exact: true }).click();
     expect(audit.writes).toEqual([]);
-    await audit.verify(info, { role, draft_id: f.role_draft.id, customer_only: role === 'contracts_only', viewport_widths: widths });
+    await audit.verify(info, { role, draft_id: f.role_draft.id, customer_only: role === 'contracts_only', viewport_widths: [width] });
   });
 }
 

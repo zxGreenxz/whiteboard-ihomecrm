@@ -62,7 +62,7 @@ export function fixtures(): BrowserFixture {
 const READERS = readRpcAllowlist('dashboard', 'contracts', 'invoices', 'incomeExpense', 'rentSupport', 'salary');
 const WRITERS = new Set(['save_contract_draft', 'register_contract_draft_document', 'sign_and_checkin_contract_draft_v1',
   'prepare_contract_payouts_with_support_v1', 'execute_contract_payout_operation_v1', 'create_invoice_v1', 'create_invoice_with_credit_v1', 'mark_overdue_invoices_v1', 'verify_rent_support_deposit_payee_v1']);
-export async function openTest(page: Page, f: BrowserFixture, role: keyof BrowserFixture['actors'], path = '/contracts') {
+export async function openTest(page: Page, f: BrowserFixture, role: keyof BrowserFixture['actors'], path = '/contracts', viewport = { width: 1440, height: 1000 }) {
   const actor = f.actors[role], password = process.env[actor.password_env], key = process.env.TEST_SUPABASE_PUBLISHABLE_KEY;
   expect(password, `synthetic password env for ${role}`).toBeTruthy();
   expect(key, 'TEST publishable key in env').toBeTruthy();
@@ -264,7 +264,8 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     localStorage.setItem(`sb-${ref}-auth-token`, JSON.stringify({ ...session, expires_at: Math.floor(Date.now() / 1000) + session.expires_in }));
     localStorage.setItem('ihomecrm.selectedOrganizationId', organization);
   }, { session, organization: f.organization_id, ref: TEST_REF });
-  await page.setViewportSize({ width: 1440, height: 1000 }); await page.goto(path);
+  await page.setViewportSize(viewport);
+  await page.goto(path);
   return { get, rpc, writes, allowedContracts, subjectReads,
     loseNextExecuteResponse: () => new Promise<unknown>(resolve => { expect(loseResponse).toBeUndefined(); loseResponse = resolve; }),
     reload: async () => { await page.waitForLoadState('networkidle'); snapshot(); await page.reload(); },
