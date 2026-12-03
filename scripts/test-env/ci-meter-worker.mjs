@@ -5,7 +5,7 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {credential,ketNoi,lit,psql,psqlJson} from './lib.mjs';
-import {METER_TEST_REF,METER_DEMO_ORG} from './meter-capture-fixture.mjs';
+import {METER_TEST_REF,METER_TEST_ORG} from './meter-capture-fixture.mjs';
 
 const exec = promisify(execFile);
 const origin = 'https://'+METER_TEST_REF+'.supabase.co';
@@ -67,12 +67,12 @@ export function claimFixtureSql(sha,actor,id,leaseToken) {
         OR NOT EXISTS(SELECT 1 FROM app_private.meter_captures c JOIN test_env.meter_capture_fixtures f
           ON f.manifest->>'meterId'=c.meter_id::text AND f.manifest->>'actorId'=c.actor_id::text
           AND f.manifest->>'contractId'=c.contract_id::text AND f.manifest->>'organizationId'=c.organization_id::text
-          WHERE c.id=${lit(id)} AND c.actor_id=${lit(actor)} AND c.organization_id=${lit(METER_DEMO_ORG)} AND c.status='QUEUED' AND c.media_received
+          WHERE c.id=${lit(id)} AND c.actor_id=${lit(actor)} AND c.organization_id=${lit(METER_TEST_ORG)} AND c.status='QUEUED' AND c.media_received
             AND f.state='ACTIVE' AND f.manifest->>'projectRef'=${lit(METER_TEST_REF)} AND f.manifest->>'expectedBuildSha'=${lit(sha)})
         OR EXISTS(SELECT FROM app_private.meter_capture_jobs WHERE capture_id<>${lit(id)} AND state IN ('QUEUED','RUNNING'))
       THEN RAISE EXCEPTION 'An exclusive, owned TEST meter job is required'; END IF;
       job:=public.meter_capture_claim_v1('ci-meter-'||${lit(id)});
-      IF job->>'captureId' IS DISTINCT FROM ${lit(id)} OR job->>'organizationId' IS DISTINCT FROM ${lit(METER_DEMO_ORG)}
+      IF job->>'captureId' IS DISTINCT FROM ${lit(id)} OR job->>'organizationId' IS DISTINCT FROM ${lit(METER_TEST_ORG)}
         OR job->>'leaseToken' IS NULL THEN RAISE EXCEPTION 'Meter claim does not match the fixture'; END IF;
       INSERT INTO ci_meter_claim VALUES(job);
     END $guard$;
@@ -86,7 +86,7 @@ async function runOwnedJob(id) {
   const env = process.env;
   assert.equal(env.TEST_ENV_ONLY,'1');
   assert.equal(env.TEST_SUPABASE_REF,METER_TEST_REF);
-  const sha=env.EXPECTED_SOURCE_SHA, actor=env.FLEET_USER_ID_CHUNHA;
+  const sha=env.EXPECTED_SOURCE_SHA, actor=env.CI_METER_FIXTURE_ACTOR;
   const tag=assertImage(sha);
   const {test}=await ketNoi(credential());
   const job=JSON.parse(psql(test,claimFixtureSql(sha,actor,id,env.CI_METER_TEST_LEASE)).stdout.trim());

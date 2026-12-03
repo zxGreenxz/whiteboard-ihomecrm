@@ -9,14 +9,14 @@ import { withPartialCollectionFixture } from './test-env/partial-collection-fixt
 import { withDeferredReturnFixture } from './test-env/deferred-return-fixture.mjs';
 import { withCustomerVehicleFixture } from './test-env/customer-vehicle-fixture.mjs';
 import { withPersonalFinanceBrowserFixtures } from './test-personal-finance-browser.mjs';
-import { METER_DEMO_ORG } from './test-env/meter-capture-fixture.mjs';
+import { METER_DEMO_ORG, METER_TEST_ORG } from './test-env/meter-capture-fixture.mjs';
 import { withMeterCaptureBrowserFixture } from './test-env/meter-capture-live.mjs';
 import { withContractDraftSigningFixture, withDraftDeleteFixture } from './test-env/contract-draft-sign-fixture.mjs';
 import { withProfitLedgerBrowserFixture } from './test-env/profit-ledger-browser-fixture.mjs';
 import { withRentSupportBrowserFixture } from './test-env/rent-support-browser-fixture.mjs';
 import { assertTestLease, markTestCleanupRequired, withTestCleanup } from './test-env/lock.mjs';
 
-const meterSpec = '.e2e-fleet/specs/meter-capture-live.spec.ts';
+export const meterSpec = '.e2e-fleet/specs/meter-capture-live.spec.ts';
 const reservationSpecs = new Set(['contract-settlement-supplements.spec.ts','income-expense-supplements.spec.ts',
   'reservation-deposit-settlement.spec.ts','reservation-contract-recovery.spec.ts','reservation-settlement-evidence.spec.ts']);
 
@@ -104,12 +104,12 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
     } else if (spec==='contract-draft-sign-storage.spec.ts') {
       await withContractDraftSigningFixture(base,variables=>run([file],variables));
     } else if (spec==='meter-capture-live.spec.ts') {
-      const options={...base,organizationId:METER_DEMO_ORG,env:{...env,
-        METER_TEST_ACTOR_EMAIL:env.FLEET_EMAIL_CHUNHA,
-        METER_FIXTURE_ACTOR_PASSWORD:env.FLEET_PASS_CHUNHA,
+      const options={...base,organizationId:METER_TEST_ORG,env:{...env,
+        METER_TEST_ACTOR_EMAIL:env.FLEET_MAIN_EMAIL,
+        METER_FIXTURE_ACTOR_PASSWORD:env.FLEET_PASS_TEST_CHU,
       }};
       await withMeterCaptureBrowserFixture(options,variables=>run([file],Object.fromEntries(
-        ['FLEET_METER_LIVE','FLEET_METER_FFMPEG','FLEET_PASS_TEST_CHU','FLEET_METER_FIXTURE_MANIFEST',
+        ['FLEET_METER_LIVE','FLEET_METER_FFMPEG','FLEET_METER_FIXTURE_MANIFEST',
           'METER_FIXTURE_LIFECYCLE_URL','METER_FIXTURE_LIFECYCLE_TOKEN'].map(key=>[key,variables[key]]))));
     } else if(spec==='profit-ledger.spec.ts') {
       await withProfitLedgerBrowserFixture(base,variables=>run([file],variables));

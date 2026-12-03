@@ -22,6 +22,7 @@ const manifestSchema = z.object({
 export type MeterLiveFixture = z.infer<typeof manifestSchema>;
 
 export interface MeterFixtureLifecycle {
+  getSession(input: MeterLiveFixture): Promise<unknown>;
   /** Parent runs only this fixture's queued capture through the real TEST worker. */
   processCapture(input: MeterLiveFixture, captureId: string): Promise<{ captureId: string; completed: true }>;
   /** Must inspect the disposable TEST fixture, including IDs, ownership marker,
@@ -52,6 +53,7 @@ export async function loadMeterLiveFixture(): Promise<{ fixture: MeterLiveFixtur
   if (digest !== fixture.lifecycle.sha256) throw new Error('TEST fixture lifecycle module digest mismatch.');
   const imported: unknown = await import(pathToFileURL(modulePath).href);
   if (!imported || typeof imported !== 'object' || !('verifyFixture' in imported) || typeof imported.verifyFixture !== 'function'
+    || !('getSession' in imported) || typeof imported.getSession !== 'function'
     || !('retireFixture' in imported) || typeof imported.retireFixture !== 'function'
     || !('processCapture' in imported) || typeof imported.processCapture !== 'function') throw new Error('TEST fixture lifecycle must implement verifyFixture, processCapture and retireFixture.');
   const lifecycle = imported as MeterFixtureLifecycle;

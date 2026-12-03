@@ -18,7 +18,7 @@ import { MeterTestHttpError, withMeterReadRetry } from '../../scripts/test-env/m
  * storage, running TEST worker (FFmpeg/Paddle/Sol) and real TEST actor permissions.
  * FLEET_METER_LIVE=1, FLEET_METER_FIXTURE_MANIFEST (see support module),
  * TEST_SUPABASE_PUBLISHABLE_KEY, FLEET_METER_FFMPEG (pinned executable),
- * FLEET_PASS_TEST_CHU and a reviewed TEST loopback/preview build are required.
+ * The parent owns the TEST Auth session used by the browser and the fixture.
  * The fixture provisioner must supply a reviewed, hash-pinned verify/retire module;
  * no production/cloned real contract may be chosen ad hoc. Audit remains in TEST.
  * The dedicated fixture creates an unpaid monthly invoice, then finalizes a
@@ -76,10 +76,7 @@ test('TEST: QR clip through real UI, worker evidence, invoice and zero-kWh settl
   const ui=await installMeterLiveBrowser(page,fixture,created,appOrigin);
   try {
     if (!process.env.FLEET_METER_FFMPEG || !process.env.TEST_SUPABASE_PUBLISHABLE_KEY) throw new Error('Missing TEST publishable key or pinned FFmpeg; no capture has been created.');
-    const password=process.env.FLEET_PASS_TEST_CHU;if(!password)throw new Error('Missing private TEST actor password');
-    const auth=await request.post(`${METER_TEST_URL}/auth/v1/token?grant_type=password`,{headers:{apikey:process.env.TEST_SUPABASE_PUBLISHABLE_KEY},data:{email:fixture.actorEmail,password},maxRedirects:0});
-    expect(auth.status(),'Actual TEST Auth password login').toBe(200);
-    const session=z.object({access_token:z.string(),expires_in:z.number(),refresh_token:z.string(),user:z.object({id:z.string(),email:z.string()}).passthrough()}).passthrough().parse(await auth.json());
+    const session=z.object({access_token:z.string(),expires_in:z.number(),refresh_token:z.string(),user:z.object({id:z.string(),email:z.string()}).passthrough()}).passthrough().parse(await lifecycle.getSession(fixture));
     expect(session.user.id).toBe(fixture.actorId);expect(session.user.email).toBe(fixture.actorEmail);
     expect(JSON.parse(Buffer.from(session.access_token.split('.')[1],'base64url').toString('utf8'))).toMatchObject({sub:fixture.actorId,role:'authenticated'});
     await page.addInitScript(({session,organization,ref})=>{

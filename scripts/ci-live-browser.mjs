@@ -11,12 +11,13 @@ import { assertSuite } from './test-env/receipt.mjs';
 import { chromeBuildEnv, serveChromeBuild, validateChromeTarget } from './test-env/chrome.mjs';
 import { matKhauTest } from './test-env/hau-ky.mjs';
 import { prepareMeterWorker } from './test-env/ci-meter-worker.mjs';
+import { networkBudgetSites, networkBudgetSpec } from './test-env/network-budget-sites.mjs';
 import { withDemoBrowserActors } from './test-env/ci-browser-actors.mjs';
 import { assertTestLease, withTestLock } from './test-env/lock.mjs';
 import { isDeferredTest } from './lib/deferred-modules.mjs';
 import { probeTarget, verifyTestTarget } from './lib/e2e-fleet-runner.mjs';
 import { summarizePlaywrightReport, TEST_SUPABASE_REF } from './lib/gate-e2e-local-evidence.mjs';
-import { BrowserCaseFailure, recordBrowserReport, runFleetBrowserGroups, withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
+import { meterSpec, BrowserCaseFailure, recordBrowserReport, runFleetBrowserGroups, withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
 import { verifyCandidateSchema } from './lib/ci-live-browser-schema.mjs';
 import { saveIncompleteBrowserFixture } from './lib/ci-live-browser-recovery.mjs';
 
@@ -43,6 +44,13 @@ const temp = await mkdtemp(join(tmpdir(),'ihome-live-browser-'));
 const out = join(temp, 'dist');
 const viteEnv = { ...chromeBuildEnv(connection.cred,sha), VITE_NETWORK_CENTER_MODE: 'production' };
 const passed = new Set();
+// Each of these fixtures creates its own users, cashbooks and organization on TEST.
+const isolatedFinanceSpecs = new Set([
+  '.e2e-fleet/specs/accounting-chain.spec.ts',
+  '.e2e-fleet/specs/invoice-collection-v5.spec.ts',
+  '.e2e-fleet/specs/payment-collection-regression.spec.ts',
+  '.e2e-fleet/specs/chung-tu-la-anh-dinh-kem.spec.ts',
+]);
 
 function browserPasswords(seed) {
   const actors = {
@@ -144,10 +152,18 @@ try {
       await run(groupFiles);
     } else {
       try {
-        await withDemoBrowserActors(connection,lease,async actors => {
+        if (groupFiles.includes(networkBudgetSpec)) {
+          await run([networkBudgetSpec], await networkBudgetSites(connection, lease));
+        }
+        const isolatedFiles = groupFiles.filter(file => isolatedFinanceSpecs.has(file) || file === meterSpec);
+        if (isolatedFiles.length) {
+          await withLiveBrowserFixtures({files:isolatedFiles,context:connection,lease,directory:temp,env:browserEnv},run);
+        }
+        const remaining = groupFiles.filter(file => file !== networkBudgetSpec && !isolatedFiles.includes(file));
+        if (remaining.length) await withDemoBrowserActors(connection,lease,async actors => {
           Object.assign(browserEnv,actors);
-          await withLiveBrowserFixtures({files:groupFiles,context:connection,lease,directory:temp,env:browserEnv},run);
-        },{profitOwner:groupFiles.includes('.e2e-fleet/specs/profit-ledger.spec.ts')});
+          await withLiveBrowserFixtures({files:remaining,context:connection,lease,directory:temp,env:browserEnv},run);
+        },{profitOwner:remaining.includes('.e2e-fleet/specs/profit-ledger.spec.ts')});
       } catch (error) {
         // Require normal lease verification and release after fixture teardown before continuing.
         if (error instanceof BrowserCaseFailure) return error;
