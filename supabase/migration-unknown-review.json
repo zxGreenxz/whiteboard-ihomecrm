@@ -1122,30 +1122,6 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
-    },
-    "supabase/migrations/20261203161425_noi_dung_phieu_chi_quy_chung.sql": {
-      "sha256": "f752a12ad8ae2732433484d47f39c2eaa3c6b41ec3e810b9c3e37f0c8ab8d1ec",
-      "missingObjects": [
-        "function:app_private.house_pool_voucher_labels_v1",
-        "function:app_private.house_pool_expense_months_v1",
-        "function:app_private.house_pool_my_contributions_v1"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Ba hàm mới phục vụ báo cáo quỹ chung đang chờ phát hành. Migration đã chạy thử trên TEST trong giao dịch ROLLBACK. Bộ thử SQL kiểm nguồn khoản góp, tổng chi theo tháng và quyền xem nội dung phiếu.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261203161425_noi_dung_phieu_chi_quy_chung.sql:2",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.house_pool_voucher_labels_v1(p_org uuid, p_voucher uuid)"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261203161425_noi_dung_phieu_chi_quy_chung.sql:19",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.house_pool_expense_months_v1(p_org uuid)"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261203161425_noi_dung_phieu_chi_quy_chung.sql:46",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.house_pool_my_contributions_v1(p_org uuid, p_holder uuid)"
-        }
-      ]
     }
   }
 }

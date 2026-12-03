@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-03T16:47:24.717Z",
+  "generatedAt": "2026-12-03T17:54:05.431Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1011,
-    "unknown": 86,
+    "ledger-applied": 1013,
+    "unknown": 84,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15182,12 +15182,9 @@
       "name": "noi_dung_phieu_chi_quy_chung",
       "scheme": "timestamp14",
       "sha256": "f752a12ad8ae2732433484d47f39c2eaa3c6b41ec3e810b9c3e37f0c8ab8d1ec",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.house_pool_voucher_labels_v1",
-        "function:app_private.house_pool_expense_months_v1",
-        "function:app_private.house_pool_my_contributions_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-03T17:51:26.381Z|bien-nhan-backup"
       ]
     },
     {
@@ -15196,10 +15193,9 @@
       "name": "du_kien_loai_doanh_thu_bo_coc",
       "scheme": "timestamp14",
       "sha256": "14323ebb6a0f48c1d1b031becc842e6b9edc633693cd6a395ef16d968d2d7d6a",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "(file không CREATE object nào — chỉ ALTER/DML)"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-03T17:53:41.629Z|bien-nhan-backup"
       ]
     },
     {
