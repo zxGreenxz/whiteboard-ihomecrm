@@ -15,6 +15,7 @@ const entry = z.object({
 export type ForecastEntry = z.infer<typeof entry>;
 const house = z.object({
   id: z.string().uuid(), name: z.string().min(1), locked: z.boolean(),
+  contributes_to_pool: z.boolean().optional(),
   total_rooms: z.number().int().nonnegative(), occupied_rooms: z.number().int().nonnegative(),
   revenue: amount.nullable(), expense: amount.nullable(), profit: amount, salary: amount,
   adjustment: amount, booked_income: amount.nullable(), booked_cost: amount.nullable(), detail_lines: z.array(entry).nullable(),

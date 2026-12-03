@@ -65,7 +65,10 @@ test("hero + sổ 2 cột dựng đúng hệ thiết kế mới", async ({ page 
   // Sổ 2 cột + chú thích màu.
   await expect(page.locator(".ph-panel--income .ph-panel__name")).toHaveText("Khoản thu");
   await expect(page.locator(".ph-panel--expense .ph-panel__name")).toHaveText("Khoản chi");
-  expect(await page.locator(".ph-legend__item").count()).toBe(5);
+  await expect(page.locator(".ph-legend__item:has(.ph-legend__sw)")).toHaveText([
+    "Phòng trống / thanh lý", "Thiếu hoá đơn", "Chi cố định chưa có phiếu",
+    "HĐ tháng đầu còn thiếu", "HĐ không đủ ngày / đã đủ",
+  ]);
   await expect(page.locator(".ph-panel--income .ph-row").first()).toBeVisible();
 
   // Thanh kiểm chứng vẫn còn (bản chi tiết) và chip cuộn tới được.
@@ -100,10 +103,11 @@ test("màn 1280 vẫn giữ sổ 2 cột và không tràn ngang", async ({ page 
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test("chuyển đủ 5 tab, mỗi tab tự nạp KPI riêng lên hero", async ({ page }) => {
+test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", async ({ page }) => {
   const errors = trackConsoleErrors(page);
   await openHub(page);
   await revealSecretTabs(page);
+  await expect(page.getByRole("tab", { name: "Dự kiến", exact: true })).toBeVisible({ timeout: 30_000 });
 
   // Chấm "•" của tab nhạy cảm là aria-hidden → tên khả truy cập KHÔNG có nó.
   const labels = await page.getByRole("tab").evaluateAll((els) =>
@@ -112,13 +116,36 @@ test("chuyển đủ 5 tab, mỗi tab tự nạp KPI riêng lên hero", async ({
   expect(labels.length).toBeGreaterThanOrEqual(4);
   expect(labels).toContain("Chốt LN tháng");
   expect(labels).toContain("Cổ đông & tỷ lệ");
+  expect(labels).toContain("Dự kiến");
 
+  let selectedMonth = "";
   for (const label of labels) {
     const tab = page.getByRole("tab", { name: label, exact: true });
     await tab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
-    // Panel đang mở phải có nội dung, và hero phải có ít nhất 1 ô KPI của tab đó.
-    await expect(page.locator('[role="tabpanel"]:not([hidden])')).toBeVisible();
+    const panel = page.getByRole("tabpanel", { name: label, exact: true });
+    await expect(panel).toBeVisible();
+    if (label === "Dự kiến") {
+      const month = panel.getByLabel("Tháng báo cáo");
+      if (process.env.FLEET_PROFIT_DEMO === "1") {
+        const holderId = process.env.FLEET_PROFIT_SHAREHOLDER_ID;
+        if (!holderId) throw new Error("Thiếu cổ đông của lượt kiểm TEST");
+        await panel.getByLabel("Cổ đông").selectOption(holderId);
+      }
+      const [year, monthNumber] = (await month.inputValue()).split("-").map(Number);
+      selectedMonth = new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
+      await month.fill(selectedMonth);
+      await expect(panel.getByText("Phần góp quỹ", { exact: true }).or(
+        panel.getByText("Chưa có nhà góp vốn trong kỳ này.", { exact: true }),
+      )).toBeVisible({ timeout: 30_000 });
+      if (process.env.FLEET_PROFIT_DEMO === "1") {
+        const house = panel.locator("summary.forecast-row").filter({ hasText: "E2E-profit-" });
+        await expect(house).toHaveCount(1);
+        await expect(house.locator(":scope > span[title]:not([role])")).toHaveCount(4);
+        await expect(house.getByText("Được chia", { exact: true }).locator("..")).toHaveAttribute("title", /^10\.000\s₫$/);
+      }
+      continue;
+    }
     await expect(page.locator(".ph-kpis .ph-kpi").first()).toBeVisible({ timeout: 30_000 });
     await expect(
       page.locator('[role="tabpanel"]:not([hidden]) .ph-card, [role="tabpanel"]:not([hidden]) .ph-panel').first(),
@@ -126,5 +153,7 @@ test("chuyển đủ 5 tab, mỗi tab tự nạp KPI riêng lên hero", async ({
     await page.waitForLoadState("networkidle").catch(() => {});
   }
 
+  await page.getByRole("tab", { name: "Dự kiến", exact: true }).click();
+  await expect(page.getByLabel("Tháng báo cáo")).toHaveValue(selectedMonth);
   expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
 });

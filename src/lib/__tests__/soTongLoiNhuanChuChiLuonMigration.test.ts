@@ -1351,9 +1351,15 @@ describe("Phân phối quỹ chung trên sổ cổ đông", () => {
       await local.exec(dinhNghiaTrong("public._profit_write_close_v2","20260721110000_profit_unallocated_integrity_v3.sql").stmt);
       await local.exec(migration);
       await local.exec(migration);
+      await local.exec('CREATE UNIQUE INDEX IF NOT EXISTS ie_test_id_org ON public.income_expenses(id,organization_id)');
+      await local.exec(readFileSync(`${DIR}/20261126035812_quy_gop_gan_phieu_chi_goc.sql`, 'utf8'));
       const overview = readFileSync(`${DIR}/20261126041014_lich_chi_quy_cua_co_dong.sql`, 'utf8');
       await local.exec(overview);
       await local.exec(overview);
+      const labels = readFileSync(`${DIR}/20261203161425_noi_dung_phieu_chi_quy_chung.sql`, 'utf8');
+      await local.exec("CREATE FUNCTION app_private.ie_supplement_can_read_v1(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT current_setting('test.visible_voucher',true) = $1::text $$");
+      await local.exec(labels);
+      await local.exec(labels);
       const periodId = id(8001);
       await local.exec(`INSERT INTO app_private.house_pool_rules(organization_id,building_id,first_shareholder,second_shareholder,
         share_percent,retained_percent,from_month,automatic_from,activated_by) VALUES ('${ORG_A}','${TOA_1}','${CD_CHU}','${CD1}',44,1,'2026-06-01','2026-11-01','${CHU}');
@@ -1371,22 +1377,43 @@ describe("Phân phối quỹ chung trên sổ cổ đông", () => {
       const create="SELECT public.house_pool_return_v1($1,2500,$2,$3,$4,$5) AS v";
       await expect(local.query(create,[ORG_A,SO_QUY,"2026-11-09",first.hash,randomUUID()])).rejects.toMatchObject({code:"22023"});
       const {voucher_id,total}=(await local.query<{v:{voucher_id:string;total:number}}>(create,args)).rows[0].v;
+      await local.query("SELECT set_config('test.visible_voucher',$1,false)",[voucher_id]);
       expect(total).toBe(220);
       expect((await local.query("SELECT public.house_pool_receipt_v1($1,$2,'return') AS receipt",[ORG_A,args[4]])).rows)
         .toEqual([{receipt:{voucher:voucher_id,imported:null}}]);
       expect((await local.query<{v:{voucher_id:string}}>(create,args)).rows[0].v).toMatchObject({voucher_id});
       expect((await quote()).lines.map(l=>l.reserved)).toEqual([110,110]);
-      await local.exec(`RESET ROLE;
-        CREATE VIEW app_private.house_pool_expense_status AS
-        SELECT '${id(8321)}'::uuid voucher_id,'PC-TEST'::text code,'2026-11-05'::date voucher_date,
-          '${ORG_A}'::uuid organization_id,'${CD_CHU}'::uuid first_holder,'${CD1}'::uuid second_holder,
-          25::bigint first_amount,51::bigint amount,true live;
+      await local.exec(`BEGIN; RESET ROLE;
+        INSERT INTO public.income_expenses(id,user_id,organization_id,type,name,code,building_id,voucher_date,total_amount,posting_status,active_posting_id_v2)
+        VALUES ('${id(8321)}','${CHU}','${ORG_A}','EXPENSE','Bảo trì bơm','PC-TEST','${TOA_1}','2026-11-05',51,'POSTED','${id(8322)}');
+        INSERT INTO public.income_expense_postings(id,organization_id,voucher_id,posting_subject_id,direction,account_id,gross_amount,
+          voucher_amount_snapshot,amount_basis,net_cash_effect,posted_on,posted_by_membership_id,posted_by_user_id,approval_version,
+          event_kind,idempotency_key,source_kind,posting_generation)
+        VALUES ('${id(8322)}','${ORG_A}','${id(8321)}','${id(8321)}','EXPENSE','${SO_QUY}',51,51,'VOUCHER_TOTAL',-51,
+          '2026-11-05','${id(8323)}','${CHU}',1,'POSTING','fund-report-test','TEST',1);
+        INSERT INTO app_private.house_pool_expenses(voucher_id,organization_id,posting_id,batch_id,first_holder,second_holder,
+          amount,first_amount,effective_date,created_by) VALUES ('${id(8321)}','${ORG_A}','${id(8322)}','${id(8324)}',
+          '${CD_CHU}','${CD1}',51,25,'2026-11-05','${CHU}');
         SET ROLE authenticated;`);
       const personalCharges = "SELECT public.shareholder_profit_my_position_v1($1)->'fund_charges' AS charges";
       await local.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[U_CD1]);
-      expect((await local.query(personalCharges,[ORG_A])).rows).toEqual([{charges:[expect.objectContaining({amount:26,live:true})]}]);
+      expect((await local.query(personalCharges,[ORG_A])).rows[0]).toMatchObject({charges:[
+        {name:'Phiếu chi hạn chế',categories:'Hạng mục hạn chế',amount:26},
+      ]});
+      await local.query("SELECT set_config('test.visible_voucher',$1,false)",[id(8321)]);
+      expect((await local.query(personalCharges,[ORG_A])).rows).toEqual([{charges:[expect.objectContaining({name:'Bảo trì bơm',amount:26,live:true})]}]);
+      const ownPool = "SELECT public.shareholder_profit_my_position_v1($1)->'house_pool' AS pool";
+      expect((await local.query(ownPool,[ORG_A])).rows[0]).toMatchObject({pool: {
+        contributed:440, available:304, total_available:609, expense_months:[{period:'2026-11-01',amount:51}],
+        contributions:[{period:'2026-11-01',reason:'CLOSE',amount:440}],
+      }});
+      await local.exec(`RESET ROLE; UPDATE public.income_expenses SET has_restricted_item=true WHERE id='${id(8321)}'; SET ROLE authenticated`);
+      await local.query("SELECT set_config('test.visible_voucher',$1,false)",[voucher_id]);
+      expect((await local.query(personalCharges,[ORG_A])).rows[0]).toMatchObject({charges:[{name:'Phiếu chi hạn chế'}]});
       await local.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[U_XEM]);
       expect((await local.query(personalCharges,[ORG_A])).rows).toEqual([{charges:[]}]);
+      expect((await local.query(ownPool,[ORG_A])).rows[0]).toEqual({pool:null});
+      await local.exec('ROLLBACK');
       const personalHistory = "SELECT public.shareholder_profit_my_position_v1($1)->'fund_payments' AS payments";
       await local.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[U_CD1]);
       expect((await local.query(personalHistory,[ORG_A])).rows).toEqual([{payments:[expect.objectContaining({amount:110,state:'RESERVED'})]}]);
@@ -1410,6 +1437,12 @@ describe("Phân phối quỹ chung trên sổ cổ đông", () => {
       expect(overviewFund.expense_vouchers).toMatchObject([{id:voucher_id,amount:220,posting:'POSTED'}]);
       await local.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[U_CD1]);
       expect((await local.query(personalHistory,[ORG_A])).rows).toEqual([{payments:[expect.objectContaining({amount:110,state:'PAID'})]}]);
+      expect((await local.query(ownPool,[ORG_A])).rows[0]).toMatchObject({pool: {
+        available:330,total_available:660,expense_months:[{period:'2026-11-01',amount:220}],
+      }});
+      expect((await local.query(personalHistory,[ORG_A])).rows[0]).toMatchObject({payments:[
+        {name:'Hoàn quỹ chung cho toàn bộ người góp',categories:expect.any(String)},
+      ]});
       await expect(local.query(state)).rejects.toMatchObject({code:'42501'});
       await local.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[CHU]);
       expect((await local.query('SELECT net_cash_effect::int AS amount FROM public.income_expense_postings WHERE voucher_id=$1 AND event_kind=\'POSTING\'',[voucher_id])).rows).toEqual([{amount:-220}]);

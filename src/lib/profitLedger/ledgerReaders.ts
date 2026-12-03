@@ -104,6 +104,7 @@ export interface ShareholderLedgerEntry {
   suggested: number | null;
   voucher_id: string | null;
   voucher_code: string | null;
+  voucher_name?: string | null;
   voucher_date: string | null;
   /** approval_status của phiếu ('APPROVED' | 'UNAPPROVED' …). */
   voucher_status: string | null;
@@ -166,6 +167,7 @@ function readEntry(row: PayloadRow, path: string): ShareholderLedgerEntry {
     suggested: optMoney(row.suggested, `${path}.suggested`),
     voucher_id: voucherId,
     voucher_code: optStr(row.voucher_code, `${path}.voucher_code`),
+    voucher_name: optStr(row.voucher_name ?? null, `${path}.voucher_name`),
     voucher_date: optDay(row.voucher_date, `${path}.voucher_date`),
     voucher_status: optStr(row.voucher_status, `${path}.voucher_status`),
     posting_status: optStr(row.posting_status, `${path}.posting_status`),
@@ -237,6 +239,7 @@ export interface MyLedgerMonth {
 export interface MyLedgerPayout {
   voucher_id: string;
   voucher_code: string | null;
+  voucher_name?: string | null;
   voucher_date: string | null;
   /** Số DƯƠNG. */
   amount: number;
@@ -339,6 +342,7 @@ function readMyMonth(row: PayloadRow, path: string): MyLedgerMonth {
 function readMyPayout(row: PayloadRow, path: string): MyLedgerPayout {
   return {
     voucher_id: str(row.voucher_id, `${path}.voucher_id`),
+    voucher_name: optStr(row.voucher_name ?? null, `${path}.voucher_name`),
     voucher_code: optStr(row.voucher_code, `${path}.voucher_code`),
     voucher_date: optDay(row.voucher_date, `${path}.voucher_date`),
     amount: money(row.amount, `${path}.amount`),

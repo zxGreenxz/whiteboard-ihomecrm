@@ -65,6 +65,8 @@ const state = z.object({
       z.object({
         id: z.string().uuid(),
         code: z.string().nullable(),
+        name: z.string().nullish(),
+        categories: z.string().nullish(),
         date: z.string(),
         amount: money,
         live: z.boolean(),
@@ -80,6 +82,8 @@ const state = z.object({
       total: money,
       voucher_id: z.string().uuid(),
       code: z.string().nullable(),
+      name: z.string().nullish(),
+      categories: z.string().nullish(),
       lines: z.array(z.object({ name: z.string(), amount: money })),
     }),
   ),

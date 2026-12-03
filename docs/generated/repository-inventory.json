@@ -1,9 +1,9 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2071,
+  "tongSoFileTest": 2072,
   "soFileDocBangFs": 528,
-  "tongLoiGoi": 1446,
+  "tongLoiGoi": 1449,
   "khongPhanLoaiDuoc": 634,
   "theoLoai": {
     "ma-nguon": {
@@ -129,6 +129,14 @@
       "khongPhanLoaiDuoc": 17
     },
     {
+      "file": "src/lib/__tests__/soTongLoiNhuanChuChiLuonMigration.test.ts",
+      "soGoi": 19,
+      "loai": {
+        "sql": 16
+      },
+      "khongPhanLoaiDuoc": 3
+    },
+    {
       "file": "infra/hermes-broker/official-skills-deploy.test.mjs",
       "soGoi": 17,
       "loai": {
@@ -136,14 +144,6 @@
         "tai-lieu": 5
       },
       "khongPhanLoaiDuoc": 10
-    },
-    {
-      "file": "src/lib/__tests__/soTongLoiNhuanChuChiLuonMigration.test.ts",
-      "soGoi": 17,
-      "loai": {
-        "sql": 14
-      },
-      "khongPhanLoaiDuoc": 3
     },
     {
       "file": "scripts/__tests__/network-center-worker-release-readback.test.mjs",
@@ -1366,6 +1366,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/shareholderForecastMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 3
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/soTongLoiNhuanDocMigration.test.ts",
       "soGoi": 3,
       "loai": {
@@ -2121,14 +2129,6 @@
     },
     {
       "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
-      "soGoi": 2,
-      "loai": {
-        "sql": 2
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/lib/__tests__/shareholderForecastMigration.test.ts",
       "soGoi": 2,
       "loai": {
         "sql": 2

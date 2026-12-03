@@ -1,5 +1,3 @@
-import { formatISODateVN } from '@/lib/vnDate';
-import { formatCurrency } from '@/lib/utils';
 import type { MyLedgerPayout, MyProfitLedger, HistoricalAdvance } from './ledgerReaders';
 import type { ShareholderPosition, ProfitSettlementRow } from './positionReaders';
 import { adjacentPeriod, payoutStatusLabel, periodLabel } from './selfView';
@@ -9,9 +7,14 @@ export type OverviewFlow = {
   period: string;
   date?: string | null;
   title: string;
+  code?: string | null;
   note: string;
   amount: number;
   counted: boolean;
+};
+export type AdvanceFlow = OverviewFlow & {
+  code: string | null;
+  sources?: HistoricalAdvance['sources'];
 };
 export const inOverviewPeriod = (period: string, year: number, month: number | null) =>
   Number(period.slice(0, 4)) === year && (month === null || Number(period.slice(5, 7)) === month);
@@ -24,7 +27,7 @@ export function overviewVouchers(
   settlements: readonly ProfitSettlementRow[],
 ) {
   const profit: OverviewFlow[] = [];
-  const advances: OverviewFlow[] = [];
+  const advances: AdvanceFlow[] = [];
   const byVoucher = new Map(settlements.filter((s) => s.cash_voucher_id).map((s) => [s.cash_voucher_id, s]));
   for (const v of payouts) {
     const settlement = byVoucher.get(v.voucher_id);
@@ -33,15 +36,18 @@ export function overviewVouchers(
     const period =
       settledMonth ??
       (v.voucher_date && (advance ? adjacentPeriod(v.voucher_date, -1) : v.voucher_date.slice(0, 7) + '-01'));
-    (advance ? advances : profit).push({
+    const row = {
       key: v.voucher_id,
       period: period ?? '',
       date: v.voucher_date,
-      title: v.voucher_code ?? 'Phiếu chưa có mã',
-      note: [period && 'Kỳ ' + periodLabel(period), payoutStatusLabel(v), v.excluded_by_marker && 'trước mốc đối chiếu'].filter(Boolean).join(' · '),
+      title: v.voucher_name?.trim() || (advance ? 'Tạm ứng lợi nhuận' : 'Chi lợi nhuận'),
+      code: v.voucher_code,
+      note: [payoutStatusLabel(v), v.excluded_by_marker && 'trước mốc đối chiếu'].filter(Boolean).join(' · '),
       amount: v.amount,
       counted: v.status === 'APPROVED' && (advance || v.posting_status === 'POSTED'),
-    });
+    };
+    if (advance) advances.push(row);
+    else profit.push({ ...row, note: [period && 'Kỳ ' + periodLabel(period), row.note].filter(Boolean).join(' · ') });
     byVoucher.delete(v.voucher_id);
   }
   for (const s of byVoucher.values()) {
@@ -49,7 +55,8 @@ export function overviewVouchers(
       key: s.cash_voucher_id!,
       period: s.through_month,
       date: null,
-      title: s.cash_voucher_code ?? 'Phiếu chốt lợi nhuận',
+      title: 'Phiếu chốt lợi nhuận',
+      code: s.cash_voucher_code,
       note: 'Chốt hết ' + periodLabel(s.through_month),
       amount: s.cash_amount,
       counted: s.cash_voucher_status === 'APPROVED' && s.cash_voucher_posting_status === 'POSTED',
@@ -59,10 +66,10 @@ export function overviewVouchers(
     advances.push({
       key: r.id,
       period: r.period_month,
-      title: r.code,
-      note: ['Kỳ ' + periodLabel(r.period_month), 'Tháng chi ' + periodLabel(adjacentPeriod(r.period_month, 1)),
-        r.evidence, ...(r.sources ?? []).map(s => s.code + ' ngày ' + formatISODateVN(s.date) + ' · ' + formatCurrency(s.amount)
-          + (s.live ? '' : ' · bút toán nguồn đã thay đổi'))].join(' · '),
+      title: r.evidence,
+      code: r.code,
+      sources: r.sources ?? [],
+      note: '',
       amount: r.amount,
       counted: true,
     });
