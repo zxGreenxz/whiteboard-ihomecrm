@@ -12,7 +12,7 @@ import {
   ClipboardList, Crosshair, Flame, Route, Shield, Sun,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import RoutePlannerSheet from "@/components/my-day/RoutePlannerSheet";
+import RoutePlannerSheet, { MissionVisitHistory } from "@/components/my-day/RoutePlannerSheet";
 import { PersonPicker } from "@/components/staff-day/PersonPicker";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
 import { useGpsMyStatus } from "@/hooks/gps-checkin/useGpsCheckin";
@@ -391,12 +391,6 @@ export default function MyDayPage() {
                                 FULL {m.days_since_full == null ? "chưa có lần đầu" : `${m.days_since_full} ngày`}
                                 {" · "}ghé {m.days_since_touch == null ? "chưa có lần đầu" : `${m.days_since_touch} ngày`}
                               </p>
-                              {!completed && (
-                                <p className="mt-0.5 text-[11px] text-slate-400">
-                                  Nhịp ghé {m.touch_sla_days} ngày · FULL mỗi {m.full_interval_days} ngày
-                                  {m.last_full_by_name ? ` · FULL gần nhất bởi ${m.last_full_by_name}` : ""}
-                                </p>
-                              )}
                             </div>
                             {completed ? (
                               <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1.5 text-xs font-medium text-emerald-700">
@@ -406,6 +400,12 @@ export default function MyDayPage() {
                               <Button size="sm" className="shrink-0" onClick={() => openRunner(m, "FULL")}>Bắt đầu</Button>
                             )}
                           </div>
+                          <MissionVisitHistory mission={m} />
+                          {!completed && (
+                            <p className="mt-1 text-[11px] text-slate-400">
+                              Nhịp ghé {m.touch_sla_days} ngày · FULL mỗi {m.full_interval_days} ngày
+                            </p>
+                          )}
                         </div>
                       );
                     })}
