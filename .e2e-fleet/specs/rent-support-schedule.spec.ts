@@ -198,7 +198,12 @@ test('TEST owner: bonus-first policy and net0 persist SETTLED_BY_SUPPORT with no
     await audit.verify(info, { exact_receipts: previous.exact_receipts, prior_lost_response_source_sha: previous.source_sha, prior_attempt_overall: 'FAIL_NAVIGATION_AUDIT', current_readback_only: true, mobile_net_zero_viewport: { width: 390, height: 844 } }); return;
   }
   for (const [key, commission, bonus] of [['bonus_first', '3000000', '500000'], ['net_zero', '1800000', '0']] as const) {
-    const subject = f.subjects[key], dialog = await openPayout(page, subject);
+    const subject = f.subjects[key];
+    await page.getByRole('textbox', { name: 'Tìm hợp đồng', exact: true }).fill(subject.contract_number);
+    await page.locator(`a[href="/contracts/${subject.contract_id}"]`).click();
+    const detail = page.getByRole('dialog');
+    await detail.getByRole('button', { name: 'Tạo phiếu hoa hồng', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Tạo phiếu hoa hồng và hỗ trợ tiền thuê', exact: true });
     if (key === 'bonus_first') await expect(dialog.getByText('Thưởng trước, phần thiếu sang hoa hồng', { exact: true })).toBeVisible();
     await fillSource(dialog, f, commission, bonus);
     await expect(dialog.getByRole('button', { name: 'Tạo phiếu ròng', exact: true })).toBeEnabled();
@@ -214,6 +219,8 @@ test('TEST owner: bonus-first policy and net0 persist SETTLED_BY_SUPPORT with no
     await expect(dialog.getByRole('status').filter({ hasText: 'Đã xử lý bằng hỗ trợ tiền thuê; không tạo phiếu chi 0.' })).toBeVisible();
     await receiptTruth(audit, f, subject, receipt); receipts.push(receipt);
     await dialog.getByRole('button', { name: 'Để xử lý sau', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await detail.getByRole('button', { name: 'Đóng', exact: true }).click();
   }
   expect(audit.writes.filter(name => name === 'prepare_contract_payouts_with_support_v1')).toHaveLength(2);
   expect(audit.writes.filter(name => name === 'execute_contract_payout_operation_v1')).toHaveLength(2);
