@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { claimFixtureSql } from '../test-env/ci-meter-worker.mjs';
 import { METER_DEMO_ORG, METER_TEST_REF } from '../test-env/meter-capture-fixture.mjs';
-import { runFleetBrowserGroups } from '../ci-live-browser-fixtures.mjs';
+import { BrowserCaseFailure, runFleetBrowserGroups } from '../ci-live-browser-fixtures.mjs';
 
 const meter = '.e2e-fleet/specs/meter-capture-live.spec.ts';
 const contract = '.e2e-fleet/specs/contract-return-note.spec.ts';
@@ -38,11 +38,28 @@ test('a missing meter credential fails after independent specs finish',async ()=
 
 test('a failed independent fixture or cleanup stops before meter preparation',async ()=>{
   const events=[];
-  const cleanupFailure=new Error('Incomplete TEST cleanup');
+  const cleanupFailure=new Error('Incomplete TEST cleanup', { cause: new BrowserCaseFailure([contract]) });
   await expect(runFleetBrowserGroups([contract,meter],
     async files=>{ events.push(files); throw cleanupFailure; },
     async ()=>{ events.push('prepare meter'); return 'worker'; })).rejects.toBe(cleanupFailure);
   expect(events).toEqual([[contract]]);
+});
+
+test('a reported case failure still fails the gate after the independent meter test', async () => {
+  const groups = [];
+  const failure = new BrowserCaseFailure([contract]);
+  await expect(runFleetBrowserGroups([contract, meter], async files => {
+    groups.push(files);
+    if (files.includes(contract)) throw failure;
+  }, async () => 'worker')).rejects.toBe(failure);
+  expect(groups).toEqual([[contract], [meter]]);
+});
+
+test('retains the case failure when meter preparation also fails', async () => {
+  const failure = new BrowserCaseFailure([deposit]);
+  const meterFailure = new Error('Missing TEST meter credential');
+  await expect(runFleetBrowserGroups([deposit, meter], async () => { throw failure; },
+    async () => { throw meterFailure; })).rejects.toMatchObject({errors: [failure, meterFailure]});
 });
 
 // Starting the PostgreSQL WASM runtime can exceed a test timeout on a shared runner.

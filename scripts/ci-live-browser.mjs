@@ -16,7 +16,7 @@ import { assertTestLease, withTestLock } from './test-env/lock.mjs';
 import { isDeferredTest } from './lib/deferred-modules.mjs';
 import { probeTarget, verifyTestTarget } from './lib/e2e-fleet-runner.mjs';
 import { summarizePlaywrightReport, TEST_SUPABASE_REF } from './lib/gate-e2e-local-evidence.mjs';
-import { runFleetBrowserGroups, withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
+import { BrowserCaseFailure, runFleetBrowserGroups, withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
 import { verifyCandidateSchema } from './lib/ci-live-browser-schema.mjs';
 import { saveIncompleteBrowserFixture } from './lib/ci-live-browser-recovery.mjs';
 
@@ -138,8 +138,11 @@ try {
       for (const item of actual) {
         console.log(item.file + ' ' + item.passed + '/' + item.tests + ' passed, ' + item.skipped + ' skipped, ' + item.flaky + ' flaky');
       }
-      const incomplete = actual.filter(item => item.tests === 0 || item.passed !== item.tests);
-      assert.deepEqual(incomplete.map(item => item.file), [], 'Missing, skipped, flaky or failed cases');
+      assert.ok(actual.every(item => item.tests > 0), 'Missing planned browser cases');
+      const incomplete = actual.filter(item => item.passed !== item.tests);
+      if (incomplete.length && (code === 0 || code === 1)) {
+        throw new BrowserCaseFailure(incomplete.map(item => item.file));
+      }
       assert.equal(code,0,'Playwright process failed');
       for (const item of actual) passed.add(item.file);
       await assertTestLease(lease,connection.test);
