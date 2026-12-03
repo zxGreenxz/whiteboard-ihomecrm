@@ -18,6 +18,9 @@ import { withRentSupportBrowserFixture } from './test-env/rent-support-browser-f
 import { assertTestLease, markTestCleanupRequired, withTestCleanup } from './test-env/lock.mjs';
 
 const meterSpec = '.e2e-fleet/specs/meter-capture-live.spec.ts';
+export const profitReportSpecs = new Set([
+  '.e2e-fleet/specs/profit-ledger.spec.ts', '.e2e-fleet/specs/profit-hub-redesign.spec.ts',
+]);
 const reservationSpecs = new Set(['contract-settlement-supplements.spec.ts','income-expense-supplements.spec.ts',
   'reservation-deposit-settlement.spec.ts','reservation-contract-recovery.spec.ts','reservation-settlement-evidence.spec.ts']);
 
@@ -114,7 +117,7 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
       await withMeterCaptureBrowserFixture(options,variables=>run([file],Object.fromEntries(
         ['FLEET_METER_LIVE','FLEET_METER_FFMPEG','FLEET_PASS_TEST_CHU','FLEET_METER_FIXTURE_MANIFEST',
           'METER_FIXTURE_LIFECYCLE_URL','METER_FIXTURE_LIFECYCLE_TOKEN'].map(key=>[key,variables[key]]))));
-    } else if(spec==='profit-ledger.spec.ts') {
+    } else if (profitReportSpecs.has(file)) {
       await withProfitLedgerBrowserFixture(base,variables=>run([file],variables));
     } else if (spec==='rent-support-schedule.spec.ts') {
       await withRentSupportBrowserFixture(base,variables=>run([file],variables));

@@ -17,7 +17,7 @@ import { assertTestLease, withTestLock } from './test-env/lock.mjs';
 import { isDeferredTest } from './lib/deferred-modules.mjs';
 import { probeTarget, verifyTestTarget } from './lib/e2e-fleet-runner.mjs';
 import { summarizePlaywrightReport, TEST_SUPABASE_REF, VOUCHER_JWT_CASES } from './lib/gate-e2e-local-evidence.mjs';
-import { BrowserCaseFailure, recordBrowserReport, runFleetBrowserGroups, withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
+import { BrowserCaseFailure, profitReportSpecs, recordBrowserReport, runFleetBrowserGroups, withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
 import { verifyCandidateSchema } from './lib/ci-live-browser-schema.mjs';
 import { saveIncompleteBrowserFixture } from './lib/ci-live-browser-recovery.mjs';
 
@@ -170,7 +170,7 @@ try {
         await withDemoBrowserActors(connection,lease,async actors => {
           Object.assign(browserEnv,actors);
           await withLiveBrowserFixtures({files:groupFiles,context:connection,lease,directory:temp,env:browserEnv},run);
-        },{profitOwner:groupFiles.includes('.e2e-fleet/specs/profit-ledger.spec.ts')});
+        },{profitOwner:groupFiles.some(file => profitReportSpecs.has(file))});
       } catch (error) {
         // Require normal lease verification and release after fixture teardown before continuing.
         if (error instanceof BrowserCaseFailure) return error;

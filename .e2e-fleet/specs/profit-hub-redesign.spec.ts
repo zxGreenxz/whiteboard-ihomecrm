@@ -107,6 +107,7 @@ test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", 
   const errors = trackConsoleErrors(page);
   await openHub(page);
   await revealSecretTabs(page);
+  await expect(page.getByRole("tab", { name: "Dự kiến", exact: true })).toBeVisible({ timeout: 30_000 });
 
   // Chấm "•" của tab nhạy cảm là aria-hidden → tên khả truy cập KHÔNG có nó.
   const labels = await page.getByRole("tab").evaluateAll((els) =>
@@ -126,12 +127,21 @@ test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", 
     await expect(panel).toBeVisible();
     if (label === "Dự kiến") {
       const month = panel.getByLabel("Tháng báo cáo");
+      if (process.env.FLEET_PROFIT_DEMO === "1") {
+        await panel.getByLabel("Cổ đông").selectOption({ label: `E2E-profit-${process.env.FLEET_PROFIT_RUN_TAG} cổ đông` });
+      }
       const [year, monthNumber] = (await month.inputValue()).split("-").map(Number);
       selectedMonth = new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
       await month.fill(selectedMonth);
       await expect(panel.getByText("Phần góp quỹ", { exact: true }).or(
         panel.getByText("Chưa có nhà góp vốn trong kỳ này.", { exact: true }),
       )).toBeVisible({ timeout: 30_000 });
+      if (process.env.FLEET_PROFIT_DEMO === "1") {
+        const house = panel.locator("summary.forecast-row").filter({ hasText: "E2E-profit-" });
+        await expect(house).toHaveCount(1);
+        await expect(house.locator(":scope > span[title]:not([role])")).toHaveCount(4);
+        await expect(house.getByText("Được chia", { exact: true }).locator("..")).toHaveAttribute("title", /^10\.000\s₫$/);
+      }
       continue;
     }
     await expect(page.locator(".ph-kpis .ph-kpi").first()).toBeVisible({ timeout: 30_000 });
