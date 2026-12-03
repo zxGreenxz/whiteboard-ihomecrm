@@ -277,6 +277,12 @@ test('finance-writers-scope: KNOWER không leak', async ({ browser }) => {
       expect(row.type, 'KNOWER chỉ thấy INCOME').toBe('INCOME');
       expect(row.maker_user_id, 'KNOWER chỉ thấy phiếu do chính mình tạo').toBe(authQ.userId);
     }
+    const custodianList = (await sbRpcOk(authC, 'list_income_expenses_v2', {
+      p_filters: { accountId: refs.cashbookId, limit: 200 },
+    })) as { id: string }[];
+    for (const id of [ownId, otherId]) {
+      expect(custodianList.filter(row => row.id === id), 'Chủ sổ thấy mỗi phiếu đúng một lần').toHaveLength(1);
+    }
 
     // (b) accounts_with_balance_v2: quanly (KNOWER, không custodian) → current = initial (không lộ);
     //     chunha (custodian) qua list_cashbooks_with_balance_v2 → thấy số THẬT khác initial.

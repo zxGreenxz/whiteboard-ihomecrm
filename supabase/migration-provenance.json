@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-03T07:42:42.276Z",
+  "generatedAt": "2026-12-03T08:20:34.426Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -8,7 +8,7 @@
   "counts": {
     "ledger-applied": 1011,
     "unknown": 86,
-    "catalog-proven": 210,
+    "catalog-proven": 211,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15118,6 +15118,17 @@
       "state": "catalog-proven",
       "evidence": [
         "catalog:function:public.contract_deposit_paid_derived"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261203081733_nhan_dung_nguoi_lap_phieu_thu_theo_so.sql",
+      "version": "20261203081733",
+      "name": "nhan_dung_nguoi_lap_phieu_thu_theo_so",
+      "scheme": "timestamp14",
+      "sha256": "2f33e49384fcb431b5cab38c5d1c2bd22e5cf7f3e47fb69e0ff457e6ad12a312",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:public.list_income_expenses_v2"
       ]
     },
     {
