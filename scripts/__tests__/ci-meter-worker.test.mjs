@@ -2,13 +2,22 @@ import { beforeAll, test, expect } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { claimFixtureSql } from '../test-env/ci-meter-worker.mjs';
+import { claimFixtureSql, safeMeterAiDiagnostic } from '../test-env/ci-meter-worker.mjs';
 import { METER_DEMO_ORG, METER_TEST_REF } from '../test-env/meter-capture-fixture.mjs';
 import { BrowserCaseFailure, recordBrowserReport, runFleetBrowserGroups } from '../ci-live-browser-fixtures.mjs';
 
 const meter = '.e2e-fleet/specs/meter-capture-live.spec.ts';
 const contract = '.e2e-fleet/specs/contract-return-note.spec.ts';
 const deposit = '.e2e-fleet/specs/reservation-deposit-settlement.spec.ts';
+
+test('only complete allowlisted AI error categories may leave the TEST worker',()=>{
+  expect(safeMeterAiDiagnostic('METER_CI_AI=HTTP_429')).toBe('HTTP_429');
+  expect(safeMeterAiDiagnostic('METER_CI_AI=INVALID_SCHEMA')).toBe('INVALID_SCHEMA');
+  for (const line of ['METER_CI_AI=HTTP_200','METER_CI_AI=HTTP_403 https://invalid.example',
+    'METER_CI_AI=PRIVATE','METER_CI_AI=TIMEOUT\nextra','INFO METER_CI_AI=NETWORK','METER_CI_AI=OTHER\n']) {
+    expect(safeMeterAiDiagnostic(line)).toBeNull();
+  }
+});
 
 test.each([
   {name:'one independent spec',files:[contract],expected:[{files:[contract]}]},

@@ -1,5 +1,6 @@
 """Synthetic pipeline fixtures exercise decisions without claiming measured OCR accuracy."""
 from concurrent.futures import Future
+from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import hashlib
@@ -10,7 +11,7 @@ import urllib.error
 from unittest.mock import patch
 
 from domain import InvalidInput, Reading
-from recognize import read_ai, read_ai_routes, recognize, request_json
+from recognize import read_ai, read_ai_routes, recognize, report_ci_ai_failure, request_json
 from worker import Gateway
 
 
@@ -29,6 +30,25 @@ def tokens(value):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_ci_diagnostic_exposes_only_allowlisted_codes_and_is_silent_by_default(self):
+        private = "sensitive fixture text"
+        cases = [
+            (urllib.error.HTTPError(private, 403, private, {}, None), "HTTP_403"),
+            (urllib.error.URLError(private), "NETWORK"),
+            (urllib.error.URLError(TimeoutError(private)), "TIMEOUT"),
+            (json.JSONDecodeError(private, private, 0), "INVALID_JSON"),
+            (InvalidInput("invalid_ai_schema"), "INVALID_SCHEMA"),
+            (InvalidInput(private), "OTHER"),
+            (ValueError(private), "OTHER"),
+        ]
+        for flag in ("", "1"):
+            for error, code in cases:
+                with self.subTest(flag=flag, code=code), patch.dict("os.environ", {"METER_CAPTURE_CI_DIAGNOSTICS": flag}):
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        report_ci_ai_failure(error)
+                    self.assertEqual(output.getvalue(), "METER_CI_AI=" + code + "\n" if flag else "")
+
     def run_case(self, source=None, server_values=None, ai_readings=None, multiple=False):
         source = source or frames()
         server_values = server_values or ["0012.3"] * 3

@@ -18,6 +18,36 @@ from recognize import PaddleReader, extract_frames, inspect_frames, probe_media,
 QR = "ihome-meter:11111111-1111-4111-8111-111111111111"
 VALUE = "12345.67"
 REGISTER = "1.8.0"
+LIVE_SERIAL = "E2E-METER-11111111-1111-4111-8111-111111111111"
+
+
+def check_live_panel(directory, reader):
+    """Render the browser fixture's FFmpeg layout with its actual value and a synthetic identity."""
+    value = "120.25"
+    graph = (Path(__file__).parent / "test-fixtures" / "live-panel.ffgraph").read_text(encoding="utf8")
+    graph = graph.replace("@VALUE@", value).replace("@SERIAL@", LIVE_SERIAL).replace("@TAG@", "monthly")
+    # OpenCV's QR encoder already includes a two-module quiet zone.
+    qr = cv2.resize(cv2.QRCodeEncoder_create().encode(QR), (220, 220), interpolation=cv2.INTER_NEAREST)
+    qr_path, clip = directory / "live-qr.png", directory / "live.mp4"
+    assert cv2.imwrite(str(qr_path), qr)
+    run_process([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
+        "color=c=gray:s=1280x720:r=10:d=4", "-i", str(qr_path), "-filter_complex_threads", "1",
+        "-filter_complex", graph, "-an", "-c:v", "libx264", "-threads", "1", "-pix_fmt",
+        "yuv420p", "-t", "4", "-movflags", "+faststart", str(clip),
+    ], 45)
+    frames = extract_frames(clip, directory / "live", True, 5)
+    samples = [frames[6], frames[12]]
+    identities, decoded = inspect_frames(samples, QR)
+    assert decoded == {QR} and len(identities) == 2 and all(item["identity"] for item in identities)
+    readings = []
+    for timestamp, frame in samples:
+        reading = ocr_reading(reader.read(frame), timestamp, REGISTER, 2, LIVE_SERIAL)
+        assert reading is not None and reading.value == value, f"Live layout OCR failed at {timestamp}"
+        readings.append(reading)
+    recognized, timestamps, issues = stable_reading(readings, True)
+    assert recognized == value and len(set(timestamps)) == 2 and not issues
+    return recognized, timestamps
 
 
 def panel(unit="kWh", value=VALUE, register=REGISTER):
@@ -90,9 +120,11 @@ def main():
         assert value == VALUE and len(timestamps) == 2 and not issues, (value, timestamps, issues)
         dense_frames = extract_frames(clip, directory / "clip10", True, 10)
         assert len(dense_frames) == 30
+        live_value, live_timestamps = check_live_panel(directory, reader)
         print(json.dumps({
             "meter_runtime_smoke": "pass", "fixture": "synthetic-lcd-style",
             "photoValue": photo_reading.value, "clipValue": value,
+            "livePanelValue": live_value, "livePanelEvidenceTimestamps": live_timestamps,
             "evidenceTimestamps": timestamps, "frames5fps": len(clip_frames),
             "frames10fps": len(dense_frames), "durationSeconds": duration,
             "paddleocr": version("paddleocr"), "paddlepaddle": version("paddlepaddle"),

@@ -1946,6 +1946,7 @@
       "sourcePaths": [
         "infra/meter-capture-worker/**",
         ".github/workflows/meter-capture-runtime.yml",
+        "vendor/cccd-ocr/NotoSans.ttf",
         "tooling/runtime-matrix.json"
       ],
       "suiteId": "meter-capture-runtime",

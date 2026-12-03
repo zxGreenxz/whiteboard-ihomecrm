@@ -23,6 +23,34 @@ RECOGNITION_BUDGET_SECONDS = 240
 OCR_FRAME_RESERVE_SECONDS = 20
 
 
+def report_ci_ai_failure(error: Exception) -> None:
+    """Emit only a fixed category or HTTP status in the opted-in TEST container."""
+    if os.environ.get("METER_CAPTURE_CI_DIAGNOSTICS") != "1":
+        return
+    code = "OTHER"
+    if isinstance(error, urllib.error.HTTPError):
+        if type(error.code) is int and 300 <= error.code <= 599:
+            code = f"HTTP_{error.code}"
+    elif isinstance(error, TimeoutError):
+        code = "TIMEOUT"
+    elif isinstance(error, urllib.error.URLError):
+        code = "TIMEOUT" if isinstance(error.reason, TimeoutError) else "NETWORK"
+    elif isinstance(error, json.JSONDecodeError):
+        code = "INVALID_JSON"
+    elif isinstance(error, InvalidInput) and error.args and isinstance(error.args[0], str):
+        code = {
+            "ai_not_configured": "CONFIG", "invalid_ai_route": "CONFIG", "unmapped_ai_endpoint": "CONFIG",
+            "https_endpoint_required": "CONFIG", "subscription_unavailable": "SUBSCRIPTION",
+            "redirect_not_allowed": "REDIRECT", "ai_time_budget_exhausted": "TIMEOUT",
+            "response_too_large": "SIZE", "ai_model_mismatch": "MODEL_MISMATCH",
+            "ai_incomplete": "INCOMPLETE", "invalid_ai_json": "INVALID_JSON",
+            "invalid_ai_schema": "INVALID_SCHEMA", "invalid_ai_frame": "INVALID_FRAME",
+            "invalid_value": "INVALID_VALUE", "unclear_ai_value": "INVALID_VALUE",
+            "wrong_ai_register": "WRONG_REGISTER", "ambiguous_ai_meter": "AMBIGUOUS",
+        }.get(error.args[0], "OTHER")
+    print("METER_CI_AI=" + code, flush=True)
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise InvalidInput("redirect_not_allowed")
@@ -324,10 +352,12 @@ def recognize(job: dict, path: Path, directory: Path) -> dict[str, Any]:
                     if len(ai_values) > 1:
                         ai_value, ai_times, ai_issues = None, [], ["different_values_or_registers"]
                     ai_status = "ok" if ai_value is not None else "unreadable"
-                except FutureTimeoutError:
+                except FutureTimeoutError as error:
+                    report_ci_ai_failure(error)
                     issues.append("ai_reader_error" if pending_ai.done() else "ai_time_budget_exhausted")
                     ai_value, ai_times, ai_status, single_meter = None, [], "error", False
-                except Exception:
+                except Exception as error:
+                    report_ci_ai_failure(error)
                     ai_value, ai_times, ai_status, single_meter = None, [], "error", False
                     issues.append("ai_reader_error")
         finally:

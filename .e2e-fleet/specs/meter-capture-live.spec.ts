@@ -29,7 +29,7 @@ test.skip(process.env.FLEET_METER_LIVE !== '1', 'CHƯA KIỂM: opt in with a dis
 
 const exec = promisify(execFile);
 const captureSchema = z.object({ id: z.string().uuid(), clientId: z.string().uuid(), orgId: z.string().uuid(), meterId: z.string().uuid(),
-  status: z.string(), version: z.number(), mediaReceived: z.boolean(), mediaValidated: z.boolean(), sha256: z.string(),
+  status: z.string(), version: z.number(), mediaReceived: z.boolean(), mediaValidated: z.boolean(), sha256: z.string(), issues: z.array(z.string()),
   proposedValue: z.string().nullable(), confirmedReadingId: z.string().uuid().nullable(), previousValue: z.string().nullable(),
   aiResult: z.object({ value: z.string().nullable(), status: z.string() }).passthrough().nullable(),
   serverResult: z.object({ value: z.string().nullable(), status: z.string() }).passthrough().nullable(),
@@ -58,9 +58,10 @@ async function syntheticClip(directory: string, fixture: MeterLiveFixture, tag: 
   const qr = join(directory, `${tag}-qr.png`), file = join(directory, `${tag}-synthetic.mp4`);
   await writeFile(qr, await QRCode.toBuffer(fixture.qrText, { width: 220, margin: 2 }));
   // All interpolated drawtext values are constrained by the manifest schema.
-  const filter = `[0:v]drawbox=x=300:y=100:w=840:h=500:color=white:t=fill,drawbox=x=350:y=200:w=740:h=150:color=0xc6dfb7:t=fill,drawtext=text='${fixture.currentValue}':x=400:y=220:fontsize=100:fontcolor=black,drawtext=text='1.8.0  kWh':x=400:y=400:fontsize=48:fontcolor=black,drawtext=text='${fixture.serial}':x=350:y=500:fontsize=24:fontcolor=black,drawtext=text='SYNTHETIC ${tag}':x=350:y=550:fontsize=20:fontcolor=black[m];[m][1:v]overlay=40:220`;
+  const template = await readFile('infra/meter-capture-worker/test-fixtures/live-panel.ffgraph','utf8');
+  const filter = template.replace('@VALUE@', fixture.currentValue).replace('@SERIAL@', fixture.serial).replace('@TAG@', tag);
   await exec(binary, ['-hide_banner','-loglevel','error','-f','lavfi','-i','color=c=gray:s=1280x720:r=10:d=4','-i',qr,
-    '-filter_complex',filter,'-an','-c:v','libx264','-pix_fmt','yuv420p','-t','4','-movflags','+faststart',file], { timeout: 30_000 });
+    '-filter_complex_threads','1','-filter_complex',filter,'-an','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-t','4','-movflags','+faststart',file], { timeout: 30_000 });
   return readFile(file);
 }
 
@@ -135,7 +136,9 @@ test('TEST: QR clip through real UI, worker evidence, invoice and zero-kWh settl
       let capture=started.capture;
       await expect.poll(async()=>{capture=z.object({capture:captureSchema}).parse(await call('getCapture',{captureId:started.capture.id})).capture;return capture.status;},{timeout:6*60_000,intervals:[3000,5000,10000]}).toBe('REVIEW');
       expect(capture.mediaReceived).toBe(true);expect(capture.mediaValidated).toBe(true);expect(capture.sha256).toBe(sha256);
-      expect(capture.aiResult?.status).toBe('ok');expect(Number(capture.aiResult?.value)).toBe(Number(fixture.currentValue));expect(capture.serverResult).not.toBeNull();
+      expect(capture.aiResult?.status).toBe('ok');expect(Number(capture.aiResult?.value)).toBe(Number(fixture.currentValue));
+      expect(capture.serverResult?.status).toBe('ok');expect(Number(capture.serverResult?.value)).toBe(Number(fixture.currentValue));
+      expect(capture.issues.includes('identity_requires_review')).toBe(false);
       expect(new Set(capture.evidenceFrames.map(frame=>frame.timestampSeconds)).size).toBeGreaterThanOrEqual(2);
       const denied=await request.post(`${METER_TEST_URL}/functions/v1/meter-capture-worker`,{headers,data:{action:'rpc',organizationId:randomUUID(),rpcAction:'evidence',payload:{captureId:capture.id}}});expect(denied.status()).toBe(403);
       const evidence=z.object({evidence:z.object({imageUrl:z.string(),videoUrl:z.string(),evidenceFrames:z.array(z.object({imageUrl:z.string(),timestampSeconds:z.number()}))})}).parse(await call('evidence',{captureId:capture.id})).evidence;
