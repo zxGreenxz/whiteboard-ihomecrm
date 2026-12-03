@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
+import { z } from 'zod';
 import { USERS } from './auth';
 import { readRpcAllowlist, uiPreferenceFakeBody } from '../support/read-rpc-allowlist';
 
@@ -86,6 +87,81 @@ async function readVoucher(request: APIRequestContext, headers: Record<string, s
   return rows;
 }
 
+// The shared building can receive additional vouchers. Calculate the reference from the
+// signed-in user's item rows before applying the exclusion; the summary RPC is checked separately.
+async function readBuildingReference(request: APIRequestContext, headers: Record<string, string>) {
+  const rowSchema = z.object({
+    id: z.string().guid(), approval_status: z.enum(['APPROVED', 'UNAPPROVED', 'CANCELLED']),
+    total_amount: z.number(), items: z.array(z.object({ amount: z.number() })).nonempty(),
+    excluded: z.object({ voucher_id: z.string().guid() }).nullable(),
+    settled: z.object({ id: z.string().guid() }).nullable(),
+  });
+  const select = [
+    'id,approval_status,total_amount',
+    'items:income_expense_items!inner(amount,category:income_expense_types!inner(is_deposit))',
+    'excluded:deposit_management_exclusions!deposit_management_exclusions_voucher_id_fkey(voucher_id)',
+    'settled:reservation_deposit_settlements!reservation_deposit_settlements_source_voucher_id_fkey(id)',
+  ].join(',');
+  const rows: z.infer<typeof rowSchema>[] = [];
+  const observed = new Set<string>();
+  const pageSize = 200;
+  for (;;) {
+    const response = await request.get(TEST_ORIGIN + '/rest/v1/income_expenses', {
+      headers, maxRedirects: 0, params: {
+        select, organization_id: 'eq.' + ORGANIZATION_ID, building_id: 'eq.' + BUILDING_ID,
+        type: 'eq.INCOME', contract_id: 'is.null', deleted_at: 'is.null',
+        approval_status: 'in.(APPROVED,UNAPPROVED,CANCELLED)', 'items.category.is_deposit': 'eq.true',
+        order: 'id.asc', limit: String(pageSize), offset: String(rows.length),
+      },
+    });
+    expect(response.ok(), 'đọc các dòng cọc của tòa bằng JWT TEST').toBe(true);
+    const page = z.array(rowSchema).parse(await response.json());
+    if (!page.length) break;
+    for (const row of page) {
+      expect(observed.has(row.id), 'phân trang phiếu cọc phải tiến tới phiếu mới').toBe(false);
+      observed.add(row.id);
+    }
+    rows.push(...page);
+  }
+  expect(rows.find(row => row.id === VOUCHER_ID)).toMatchObject({
+    excluded: { voucher_id: VOUCHER_ID }, settled: null, approval_status: 'APPROVED',
+  });
+  const visible = rows.filter(row => !row.excluded);
+  const unsettled = visible.filter(row => !row.settled);
+  const approved = unsettled.filter(row => row.approval_status === 'APPROVED');
+  const active = unsettled.filter(row => row.approval_status !== 'CANCELLED');
+  const holds = new Map<string, boolean>();
+  for (let offset = 0; offset < active.length; offset += pageSize) {
+    const batch = active.slice(offset, offset + pageSize);
+    const byId = new Map(batch.map(row => [row.id, row]));
+    const result = await request.post(TEST_ORIGIN + '/rest/v1/rpc/read_reservation_deposit_received_v1', {
+      headers, maxRedirects: 0, data: { p_organization_id: ORGANIZATION_ID, p_voucher_ids: [...byId.keys()] },
+    });
+    expect(result.status()).toBe(200);
+    const facts = z.array(z.object({ voucher_id: z.string().guid(), reservation_id: z.string().guid().nullable(),
+      received_amount: z.number().int().nonnegative() })).parse(await result.json());
+    expect(new Set(facts.map(fact => fact.voucher_id)).size).toBe(facts.length);
+    for (const fact of facts) {
+      const row = byId.get(fact.voucher_id);
+      expect(row).toBeDefined();
+      if (!fact.reservation_id) continue;
+      const verified = row?.approval_status === 'APPROVED' && fact.received_amount > 0;
+      holds.set(fact.reservation_id, (holds.get(fact.reservation_id) ?? true) && verified);
+    }
+  }
+  return {
+    voucherIds: visible.map(row => row.id).sort(),
+    readyHolds: [...holds.values()].filter(Boolean).length,
+    summary: {
+      holding_amount: approved.reduce((sum, row) =>
+        sum + (row.items.reduce((subtotal, item) => subtotal + item.amount, 0) || row.total_amount), 0),
+      approved_count: approved.length,
+      unapproved_count: unsettled.filter(row => row.approval_status === 'UNAPPROVED').length,
+      cancelled_count: unsettled.filter(row => row.approval_status === 'CANCELLED').length,
+    },
+  };
+}
+
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
   test(`TEST: ẩn phiếu giữ chỗ; sổ HĐ/hoàn cọc dùng fixture (${viewport.width}px)`, async ({ page, request }) => {
     test.setTimeout(120_000);
@@ -111,6 +187,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     });
     expect(exclusion.status(), 'migration và fixture loại trừ phải có trên TEST').toBe(200);
     expect(await exclusion.json()).toEqual([{ voucher_id: VOUCHER_ID }]);
+    const reference = await readBuildingReference(request, headers);
 
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
@@ -119,7 +196,10 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     const controlledReads = new Set<string>();
     const supabaseHosts = new Set<string>();
     const blockedBackgroundUrls = new Set<string>();
-    const reservationReads: Array<{ url: URL; status: number; rows: Array<{ id: string }> }> = [];
+    const reservationReads: Array<{ url: URL; status: number; rows: Array<{ id: string; building_id: string }> }> = [];
+    const ledgerReads = () => reservationReads.filter(({ url }) =>
+      url.searchParams.get('organization_id') === `eq.${ORGANIZATION_ID}` &&
+      url.searchParams.get('building_id') === (viewport.width > 768 ? `in.(${BUILDING_ID})` : null));
     const readCompletions: Promise<void>[] = [];
     const redact = (text: string) => [publicKey, password, session.access_token, session.refresh_token]
       .filter((secret): secret is string => typeof secret === 'string' && secret.length > 0)
@@ -229,7 +309,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     try {
       await page.goto(`${APP_ORIGIN}/deposits`);
       await expect(page.getByRole('heading', { name: 'Quản lý Cọc', exact: true })).toBeVisible();
-      await expect.poll(() => reservationReads.some(read => Array.isArray(read.rows) && read.rows.length === 0), {
+      await expect.poll(() => ledgerReads().some(read => Array.isArray(read.rows) && read.rows.length === 0), {
         message: 'danh sách cọc phải đọc đến trang cuối, không chỉ hiện màn hình rỗng khi còn tải',
       }).toBe(true);
     } catch (error) {
@@ -244,8 +324,12 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
       expect(read.rows.some(row => row.id === VOUCHER_ID)).toBe(false);
     }
 
+    const shownIds = new Set(ledgerReads().flatMap(read =>
+      read.rows.filter(row => row.building_id === BUILDING_ID).map(row => row.id)));
+    expect(shownIds.size).toBe(reference.voucherIds.length);
+    expect(reference.voucherIds.every(id => shownIds.has(id)), 'danh sách cọc của tòa phải khớp từng phiếu').toBe(true);
     if (viewport.width > 768) {
-      await expect(page.getByText('Giữ chỗ chờ ký · 0', { exact: true })).toBeVisible();
+      await expect(page.getByText(`Giữ chỗ chờ ký · ${reference.readyHolds} đợt`, { exact: true })).toBeVisible();
       await page.getByRole('button', { name: /^Sổ cọc đầy đủ/ }).click();
       await page.getByRole('tab', { name: 'Phiếu giữ chỗ', exact: true }).click();
       await expect(page.getByRole('row').filter({ hasText: 'PT2605043' }).filter({ hasText: '104' })).toHaveCount(0);
@@ -259,7 +343,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
       headers, data: { p_building_ids: [BUILDING_ID] }, maxRedirects: 0,
     });
     expect(summary.status()).toBe(200);
-    expect(await summary.json()).toMatchObject({ holding_amount: 0, approved_count: 0, cancelled_count: 4 });
+    expect(await summary.json()).toMatchObject(reference.summary);
     expect(await readVoucher(request, headers)).toEqual(before);
     expect(controlledReads.has('deposits.held')).toBe(true);
     expect(controlledReads.has('held summary')).toBe(true);

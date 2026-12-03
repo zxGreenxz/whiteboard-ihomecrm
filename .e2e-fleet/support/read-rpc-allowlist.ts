@@ -69,6 +69,7 @@ const PAGES = {
   deposits: [
     'get_held_deposit_summary', 'get_refund_forfeit_summary', 'get_reservation_deposit_summary',
     'get_reservation_settlement_summary_v1', 'get_reservation_settlements_v1', 'list_room_reservations_v1',
+    'list_deposit_income_holds_v1', 'read_reservation_deposit_received_v1',
     // Khung "Phòng đang khoá tạm" của /deposits: src/hooks/useRoomSaleLocks.ts (RoomSaleLocksPanel,
     // lock tạm phòng 10/10/2026). Thấy khi chạy deposit-management-exclusion trên TEST 19/10/2026.
     'list_room_sale_locks_v1',
