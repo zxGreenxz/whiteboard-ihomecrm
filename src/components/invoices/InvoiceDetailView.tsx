@@ -558,7 +558,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
 
   return (
     <>
-      <div className="flex w-full flex-col gap-[18px] text-foreground">
+      <div data-invoice-id={invoice.id} className="flex w-full flex-col gap-[18px] text-foreground">
         {/* Thẻ 1 — trạng thái, thao tác, ba ô tiền, thông tin hoá đơn */}
         <section className={CARD}>
           <div className="flex flex-wrap items-center gap-2.5 border-b border-[hsl(210_20%_93%)] px-5 py-3.5">

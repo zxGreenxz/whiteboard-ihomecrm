@@ -71,9 +71,16 @@ test('invoice partial collection -> Thu tiền keypad completes the same invoice
     sessionStorage.setItem('flt:thu-tien:time', JSON.stringify('all'));
     sessionStorage.setItem('flt:thu-tien:status', JSON.stringify('all'));
   }, { building: fixture.building, billingMonth: fixture.month });
+  // Keep the signed-in CRM session while moving between its two collection
+  // screens. The desktop invoice page exposes Thu tiền in its Finance sidebar.
+  const sidebar = page.locator('aside:visible');
+  await sidebar.hover();
+  await sidebar.getByRole('link', { name: 'Thu tiền', exact: true }).click();
+  await expect(page).toHaveURL(/\/thu-tien$/);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/thu-tien');
-  const cell = page.locator('.icell').filter({ hasText: fixture.room });
+  await expect(page.locator('.hdr-period input[type="month"]')).toHaveValue(fixture.month);
+  const cell = page.locator('.icell').filter({ has: page.getByText(fixture.room, { exact: true }) });
+  await expect(cell).toHaveCount(1);
   await cell.getByRole('button', { name: 'THU', exact: true }).click();
   await expect(page.locator('.kp-amt')).toContainText('2.000.000');
   const second = collectResponse(page);

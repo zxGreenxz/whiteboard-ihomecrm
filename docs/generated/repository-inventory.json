@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2067,
-  "soFileDocBangFs": 526,
-  "tongLoiGoi": 1442,
-  "khongPhanLoaiDuoc": 632,
+  "tongSoFileTest": 2069,
+  "soFileDocBangFs": 528,
+  "tongLoiGoi": 1446,
+  "khongPhanLoaiDuoc": 633,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 230,
+      "soFile": 232,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -1635,6 +1635,14 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "scripts/__tests__/cashbook-voucher-list.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "scripts/__tests__/check-forward-migration-idempotent-pinned.test.mjs",
       "soGoi": 2,
       "loai": {
@@ -1655,6 +1663,14 @@
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "scripts/__tests__/contract-deposit-paid-derived.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/copilot-c02-fixture-lifecycle.test.mjs",

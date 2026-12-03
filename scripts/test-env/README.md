@@ -36,6 +36,14 @@ marker được giữ để chặn lượt sau. Không tự xoá marker vì đã
 và request cũ đã dừng, kiểm biên nhận/nhãn fixture, dọn và đối chiếu trạng thái phiếu/số dư;
 sau đó mới xoá đúng token của lượt bị bỏ dở trong khi giữ cùng advisory lock.
 
+### Khi Supabase TEST quá tải
+
+Chủ dự án cho phép khởi động lại riêng project `ihomecrm-test` khi nhiều truy vấn độc lập liên tục hết thời gian hoặc dịch vụ mất kết nối do quá tải. Ngày 03/12/2026, chủ dự án đã khởi động lại TEST sau khi phép kiểm catalog hết thời gian và các yêu cầu kết nối cũng lỗi.
+
+1. Đối chiếu project ref với `TEST_SUPABASE_REF` trong vault. Kiểm tra `test_env.active_run`, các lượt đồng bộ, backup, migration, kiểm thử và giao dịch ghi đang chạy. Chờ lượt đang làm việc hoàn tất và dọn fixture.
+2. Khi đã xác minh TEST rảnh, dùng **Restart project** của Supabase cho đúng project đó. Nếu Supabase đang báo `RESTARTING`, chờ lần khởi động hiện tại hoàn tất.
+3. Khi project hoạt động lại, kiểm kết nối SQL bằng `npm run db:query -- --env test --sql "SELECT pg_postmaster_start_time() AS booted_at, now() AS checked_at"`. Đối chiếu marker còn sót theo quy trình ở trên rồi chạy lại bài kiểm bị gián đoạn trên đúng commit. Dùng kết quả chạy mới làm bằng chứng phát hành.
+
 Chrome headless build chính worktree với public config TEST, serve loopback và kiểm SHA trên
 app; không cần đăng nhập Vercel. Nó kiểm đăng nhập vai thật, xem dữ liệu, tạo phiếu thu tự duyệt/
 ghi sổ rồi huỷ, xác nhận bút toán đảo và số dư phục hồi. Fixture JWT được xoá trong `finally`;

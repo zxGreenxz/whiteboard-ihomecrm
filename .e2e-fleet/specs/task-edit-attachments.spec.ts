@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import type { JobWithRelations } from '../../src/types/jobs';
 import { USERS, login, trackConsoleErrors } from './auth';
@@ -140,11 +140,19 @@ test('DEMO live: upload thật khi sửa phiếu rồi đọc lại ảnh đã l
   const title = `TEST ảnh sửa công việc ${id}`;
   const errors = trackConsoleErrors(page);
   page.on('pageerror', (error) => errors.push(error.message));
-  const signedIn = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === '/auth/v1/token'
-      && response.request().method() === 'POST' && response.status() === 200);
-  await login(page, 'chunha');
-  const authResponse = await signedIn;
+  let authResponse: Response | undefined;
+  const captureLogin = (response: Response) => {
+    const url = new URL(response.url());
+    if (url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'password'
+      && response.request().method() === 'POST' && response.status() === 200) authResponse = response;
+  };
+  page.on('response', captureLogin);
+  try {
+    await login(page, 'chunha');
+  } finally {
+    page.off('response', captureLogin);
+  }
+  if (!authResponse) throw new Error('Đăng nhập DEMO chưa trả phiên Supabase cho người lập phiếu.');
   const auth = await authResponse.json() as {
     access_token: string;
     user: { id: string; email: string };
