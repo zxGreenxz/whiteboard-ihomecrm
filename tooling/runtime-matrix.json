@@ -3,6 +3,11 @@
   "schemaVersion": 1,
   "packages": [
     {
+      "path": "mobile/package.json",
+      "node": ">=22",
+      "note": "Capacitor 8 CLI để đồng bộ bundle React vào dự án iPhone."
+    },
+    {
       "path": "package.json",
       "node": ">=20"
     },
@@ -28,6 +33,12 @@
     }
   ],
   "workflows": [
+    {
+      "path": ".github/workflows/ios-testflight.yml",
+      "node": "24.18.0",
+      "deno": null,
+      "note": "Build iPhone Simulator và ký bản TestFlight nội bộ trên macOS 26, Xcode 26.6."
+    },
     {
       "path": ".github/workflows/hermes-runtime.yml",
       "node": "24.18.0",

@@ -1,3 +1,4 @@
+import { crmWebOrigin } from '@/lib/mobileRuntime';
 import { authorizationOutcomeUnknown } from '@/lib/authorizationFeedback';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { focusFirstError } from '@/lib/formErrors';
@@ -345,7 +346,7 @@ function HopThoaiMoi({ open, onOpenChange }: { open: boolean; onOpenChange: (v: 
     });
     if (r?.token) {
       setKetQua({
-        link: `${window.location.origin}/invite/${r.token}`,
+        link: `${crmWebOrigin()}/invite/${r.token}`,
         expiresAt: r.expiresAt,
       });
     } else setServerError('Chưa nhận được đường dẫn lời mời. Kiểm tra danh sách lời mời trước khi tạo thêm.');

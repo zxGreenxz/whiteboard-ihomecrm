@@ -1,4 +1,5 @@
 // Link chỉ đọc cho chủ nhà: mở trên điện thoại, không cần đăng nhập, thu hồi được.
+import { crmWebOrigin } from '@/lib/mobileRuntime';
 import { useEffect, useState } from 'react';
 import { Copy, Link2, Plus, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -43,7 +44,7 @@ export function ShareLinkDialog({
   const [confirmToken, setConfirmToken] = useState<string | null>(null);
   // đóng hộp bằng bất kỳ đường nào (nút Đóng, Escape, bấm ra ngoài) đều bỏ trạng thái chờ xác nhận thu hồi
   useEffect(() => { if (!open) setConfirmToken(null); }, [open]);
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const origin = typeof window !== 'undefined' ? crmWebOrigin() : '';
 
   const onCreate = async () => {
     setError(null);

@@ -16,6 +16,7 @@
   },
   "include": [],
   "files": [
+    "src/lib/mobileRuntime.ts",
     "src/lib/profitCommissionChecks.ts",
     "src/pages/deposits/DepositsLayout.tsx",
     "src/pages/deposits/DepositRefundMobilePanel.tsx",

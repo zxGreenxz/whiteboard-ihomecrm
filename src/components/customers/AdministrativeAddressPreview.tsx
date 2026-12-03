@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, MapPin } from 'lucide-react';
+import { crmWebOrigin, isNativeIos } from '@/lib/mobileRuntime';
 import { Button } from '@/components/ui/button';
 import { convertCustomerAddress, type AddressConversion } from '@/lib/customerAddressConversion';
 
@@ -45,6 +46,10 @@ export default function AdministrativeAddressPreview({ address }: { address: str
       if (request.current?.controller === controller) request.current = null;
     }
   };
+
+  if (isNativeIos()) {
+    return <a className="text-sm text-primary underline" href={crmWebOrigin() + '/customers'} target="_blank" rel="noreferrer">Tra địa chỉ hành chính trên CRM web</a>;
+  }
 
   return (
     <div className="space-y-3">
