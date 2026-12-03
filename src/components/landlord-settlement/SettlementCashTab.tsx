@@ -77,9 +77,10 @@ function incomeAccountLabel(name: string | null, code?: string | null) {
   return code && code !== name ? `${name} (${code})` : name;
 }
 
-function CellButton({ label, count, amount, sub, accounts, kind, selected, onClick }: {
+function CellButton({ label, count, amount, sub, accounts, mode, kind, selected, onClick }: {
   label: string; count: number; amount: number; sub: string | null; kind: Kind; selected: boolean; onClick: () => void;
   accounts?: SettlementStatement['landlord_income_accounts'];
+  mode: 'admin' | 'public';
 }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={selected}
@@ -99,10 +100,11 @@ function CellButton({ label, count, amount, sub, accounts, kind, selected, onCli
       {sub && <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{sub}</span>}
       {accounts && accounts.length > 0 && (
         <span className="mt-2 grid gap-1 border-t pt-2 text-xs">
-          {accounts.some((a) => !a.id) && <span className="text-muted-foreground">Theo tên sổ lúc chốt</span>}
-          {accounts.map((a) => (
-            <span key={a.id ?? a.name} className="flex flex-wrap items-baseline justify-between gap-x-2">
-              <span className="min-w-0 [overflow-wrap:anywhere]">{incomeAccountLabel(a.name, a.code)}</span>
+          <span className="font-medium text-muted-foreground">Tổng nhận theo sổ quỹ</span>
+          {mode === 'admin' && accounts.some((a) => !a.id) && <span className="text-muted-foreground">Theo tên sổ lúc chốt</span>}
+          {accounts.map((a, index) => (
+            <span key={a.id ?? index} className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{incomeAccountLabel(a.name, mode === 'admin' ? a.code : null)}</span>
               <span className="font-semibold tabular-nums">{formatVND(a.amount)}</span>
             </span>
           ))}
@@ -158,11 +160,11 @@ function VoucherRow({ v, mode, periodMonth, bookCodes, layout }: {
   ].filter(Boolean).join(' · ');
   const meta = `${lines.length === 1 ? `${lines[0].category} · ` : ''}${fmtDay(v.voucher_date)}${v.code ? ` · ${v.code}` : ''}`;
   // Ngày và mã phiếu thu nằm ở tooltip. Sổ thu hiển thị trực tiếp dưới dòng.
-  const sideLabel = mode === 'public' && v.account_name === 'Cấn trừ cọc (nội bộ)' ? v.account_name : SIDE_LABEL[v.side];
-  const rowTitle = income ? `${mode === 'admin' ? (v.name ?? name) : name} — ${meta} · ${sideLabel}` : undefined;
+  const accountLabel = incomeAccountLabel(v.account_name, mode === 'admin' ? v.account_code : null);
+  const rowTitle = income ? `${mode === 'admin' ? (v.name ?? name) : name} — ${meta} · ${accountLabel}` : undefined;
   const accountEl = income && (
     <p className="text-[11.5px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-      Sổ thu · {mode === 'admin' ? incomeAccountLabel(v.account_name, v.account_code) : sideLabel}
+      Sổ thu · {accountLabel}
     </p>
   );
   // giảm trừ / nợ cũ của hoá đơn: ngay dưới tổng tiền, chỉ số gọn (chủ nhắn 26/10/2026)
@@ -432,7 +434,8 @@ export function SettlementCashTab({ st, mode, narrow, roomData = null, bookCodes
                   ? (side === 'LANDLORD' ? t.landlord_collected : t.manager_collected)
                   : (side === 'LANDLORD' ? t.landlord_paid : t.manager_paid)}
                 sub={cellSub(st, kind, side, n)}
-                accounts={mode === 'admin' && kind === 'INCOME' && side === 'LANDLORD' ? st.landlord_income_accounts : undefined}
+                mode={mode}
+                accounts={kind === 'INCOME' && side === 'LANDLORD' ? st.landlord_income_accounts : undefined}
                 selected={filter === side} onClick={() => pick(side, kind)} />
             );
           })}

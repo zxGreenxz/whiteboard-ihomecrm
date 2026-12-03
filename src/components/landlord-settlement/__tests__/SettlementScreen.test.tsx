@@ -241,6 +241,12 @@ it('hiện sổ thu trên phiếu và số tiền từng sổ trong ô Chủ nh�
   expect(owner.getAttribute('aria-pressed')).toBe('true');
   cleanup();
   ve({ month, mode: 'public' });
+  const publicIncome = within(screen.getByTestId('settlement-income-card'));
+  expect(publicIncome.getByText('Sổ thu · Tiền mặt')).toBeTruthy();
+  expect(publicIncome.getByText('Sổ thu · Ngân hàng')).toBeTruthy();
+  const publicOwner = within(screen.getByRole('button', { name: /Chủ nhà nhận/ }));
+  expect(tien(publicOwner.getByText('Tiền mặt').parentElement)).toContain('12.000.000 đ');
+  expect(tien(publicOwner.getByText('Ngân hàng').parentElement)).toContain('8.000.000 đ');
   expect(screen.queryByText(/Tiền mặt \(TM\)|Ngân hàng \(NH\)/)).toBeNull();
 });
 

@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-03T10:32:57.371Z",
+  "generatedAt": "2026-12-03T14:28:34.765Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1011,
-    "unknown": 89,
-    "catalog-proven": 211,
+    "unknown": 84,
+    "catalog-proven": 217,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15042,10 +15042,9 @@
       "name": "gop_phi_moi_gioi_ho_so_nhuong",
       "scheme": "timestamp14",
       "sha256": "dffec5a0ae316f4a048cf00c5fb00e00b0b2fad5e1c964c9bd9a1f7431dfcc80",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.assert_exit_transfer_fees_v1"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.assert_exit_transfer_fees_v1"
       ]
     },
     {
@@ -15054,10 +15053,9 @@
       "name": "ly_do_con_giu_phong_sau_bo_coc",
       "scheme": "timestamp14",
       "sha256": "bf7806a9ce141755e70cd7f0c3085620a9ecbe16bc086c899c10d53838aa4fad",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.reservation_room_availability_blockers_v1"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.reservation_room_availability_blockers_v1"
       ]
     },
     {
@@ -15078,11 +15076,10 @@
       "name": "doi_soat_coc_hoa_don_dau_khi_dao_ho_tro",
       "scheme": "timestamp14",
       "sha256": "f7d47dd317fedcb5e20649446c812e6ad5ef994b4026bc3becf892d75a2762f3",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.reconcile_first_invoice_after_exit_support_v1",
-        "function:app_private.read_reversed_deposit_coverage_v1"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.reconcile_first_invoice_after_exit_support_v1",
+        "catalog:function:app_private.read_reversed_deposit_coverage_v1"
       ]
     },
     {
@@ -15091,11 +15088,10 @@
       "name": "chan_xoa_hop_dong_dang_hieu_luc_va_chung_tu",
       "scheme": "timestamp14",
       "sha256": "b75d873fff89251fed182ff6c11c0f5fdcfb9571e158e38c7c6925bb09926f6d",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.guard_contract_soft_delete_v1",
-        "trigger:public.contracts.guard_contract_soft_delete"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.guard_contract_soft_delete_v1",
+        "catalog:trigger:public.contracts.guard_contract_soft_delete"
       ]
     },
     {
@@ -15127,14 +15123,12 @@
       "name": "hermes_zalo_expense_statement_v1",
       "scheme": "timestamp14",
       "sha256": "650d658c2fa6cea78b470aa48295cec6ed98eff218eb3e99007775b7d3d437c2",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.hermes_expense_statement_orders",
-        "table:app_private.hermes_expense_statement_events",
-        "table:app_private.hermes_statement_service_categories",
-        "function:app_private.hermes_statement_photos_ok_v1",
-        "function:public.hermes_zalo_expense_statement_order_v1"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:table:app_private.hermes_expense_statement_orders",
+        "catalog:table:app_private.hermes_expense_statement_events",
+        "catalog:function:app_private.hermes_statement_photos_ok_v1",
+        "catalog:function:public.hermes_zalo_expense_statement_order_v1"
       ]
     },
     {
@@ -15169,6 +15163,17 @@
       "evidence": [],
       "missingObjects": [
         "(file không CREATE object nào — chỉ ALTER/DML)"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261203142609_quyet_toan_link_ten_so_thu.sql",
+      "version": "20261203142609",
+      "name": "quyet_toan_link_ten_so_thu",
+      "scheme": "timestamp14",
+      "sha256": "fbcd280c606dfcc3a8eb539fe464168ad13fe805a48702f4edf77fee720f45fa",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.landlord_strip_public_v1"
       ]
     },
     {

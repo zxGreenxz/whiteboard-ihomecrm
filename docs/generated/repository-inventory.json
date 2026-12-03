@@ -4,7 +4,7 @@
   "tongSoFileTest": 2069,
   "soFileDocBangFs": 528,
   "tongLoiGoi": 1446,
-  "khongPhanLoaiDuoc": 633,
+  "khongPhanLoaiDuoc": 634,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -108,9 +108,9 @@
       "file": "src/lib/__tests__/quyetToanVanHanhMigration.test.ts",
       "soGoi": 22,
       "loai": {
-        "sql": 3
+        "sql": 2
       },
-      "khongPhanLoaiDuoc": 19
+      "khongPhanLoaiDuoc": 20
     },
     {
       "file": "infra/hermes-zalo-native/binding-reconciler.test.mjs",
