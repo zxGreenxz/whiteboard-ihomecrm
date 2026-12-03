@@ -47,6 +47,20 @@ const context = { cred: {}, test: 'guarded-test-db' };
 beforeEach(() => Object.assign(db, { sessions: [], owner: null, marker: null, signal: new AbortController(), events: [], afterMark: null, afterClear: null }));
 
 describe('TEST durable run ownership', () => {
+  it('runs cleanup SQL on the held connection and revokes access on return', async () => {
+    let useAfterCleanup;
+    await withTestLock(context, async lease => {
+      markTestCleanupRequired(lease, context.test);
+      await withTestCleanup(lease, context.test, async (_, runSql) => {
+        useAfterCleanup = runSql;
+        expect(await runSql('SELECT 1;')).toBe('1');
+        expect(db.sessions).toHaveLength(1);
+        expect(db.owner).toBe(db.sessions[0]);
+      });
+      await expect(useAfterCleanup('SELECT 1;')).rejects.toThrow();
+    });
+  });
+
   it('cannot enter work if interrupted while persisting the token', async () => {
     db.afterMark = () => db.signal.abort(new Error('SIGINT at claim'));
     let entered = false;

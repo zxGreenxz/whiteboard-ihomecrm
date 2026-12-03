@@ -76,7 +76,16 @@ export async function withTestCleanup(lease, test, cleanup, owner = defaultClean
     const token = (await query(entry, 'SELECT token::text FROM test_env.active_run WHERE singleton;')).trim();
     if (token !== entry.token) throw new Error(`Token TEST không còn thuộc lượt này; từ chối dọn. ${recovery}`);
     await assertTestLease(cleanupLease, test);
-    const result = await cleanup(cleanupLease);
+    // Actor retirement may run while every other pool connection is occupied.
+    // Keep SQL on the session already holding the lock for this cleanup only.
+    const runSql = async sql => {
+      const current = entryFor(cleanupLease, test);
+      if (current.lost) throw new Error('Mất phiên giữ khoá trong khi dọn TEST.');
+      const output = await query(current, sql);
+      cleanupLease.signal.throwIfAborted();
+      return output;
+    };
+    const result = await cleanup(cleanupLease, runSql);
     await assertTestLease(cleanupLease, test);
     entry.pendingCleanup.delete(owner);
     return result;
