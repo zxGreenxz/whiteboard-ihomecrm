@@ -170,7 +170,10 @@ export async function uploadFileDetailed(
     }
 
     if (options.resilient) {
-      const done = await uploadResilient(bucket, key, toUpload, options.resilient);
+      const transport = options.imagePolicy === 'identity-original'
+        ? { ...options.resilient, originalImage: true }
+        : options.resilient;
+      const done = await uploadResilient(bucket, key, toUpload, transport);
       return {
         ...stored,
         url: getPublicUrl(bucket, done.path),

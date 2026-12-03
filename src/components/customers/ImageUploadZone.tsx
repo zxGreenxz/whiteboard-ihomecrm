@@ -5,7 +5,9 @@ import { useState, useCallback, useRef } from 'react';
 import { X, ImageIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { imageValidation } from '@/lib/vehicleValidation';
-import { uploadFile, type UploadImagePolicy } from '@/lib/storage';
+import { uploadFile, type UploadFileOptions, type UploadImagePolicy } from '@/lib/storage';
+import { uploadProgressText } from '@/lib/storage/resilientUpload';
+import { withAuthBootstrapTimeout } from '@/lib/authBootstrap';
 import { StorageImage } from '@/components/ui/storage-image';
 import { getSessionUser } from "@/lib/authSession";
 import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
@@ -92,6 +94,7 @@ export default function ImageUploadZone({
 }: ImageUploadZoneProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadingCount, setUploadingCount] = useState(0);
+  const [progressText, setProgressText] = useState('');
   const [isDragOver, setIsDragOver] = useState(false);
   const [isClipboardHover, setIsClipboardHover] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,15 +131,22 @@ export default function ImageUploadZone({
       const urls:string[]=[];
       try {
         let user:Awaited<ReturnType<typeof getSessionUser>>=null;let noSession='Phiên đăng nhập đã hết. Đăng nhập lại trước khi tải ảnh.';
-        try{user=await getSessionUser();}catch(error){noSession=recordWriteMessage(error,'đọc phiên đăng nhập');}
+        try{user=await withAuthBootstrapTimeout(getSessionUser());}catch(error){noSession=recordWriteMessage(error,'đọc phiên đăng nhập');}
         if(!user){failed.push(...valid);messages.push(noSession);}
         else{
           boDauChoCu(user.id,bucket,label);
           for(let i=0;i<valid.length;i++){
             const file=valid[i];
             try{
-              const ext=file.name.split('.').pop()||'jpg';const path=`${user.id}/${Date.now()}-${i}.${ext}`;
-              const saved=imagePolicy?await uploadFile(bucket,path,file,{imagePolicy}):await uploadFile(bucket,path,file);
+              setProgressText('');
+              const ext = file.name.split('.').pop() || 'jpg';
+              const suffix = imagePolicy === 'identity-original' ? crypto.randomUUID() : i;
+              const path = `${user.id}/${Date.now()}-${suffix}.${ext}`;
+              const options: UploadFileOptions | undefined = imagePolicy ? { imagePolicy } : undefined;
+              if (options?.imagePolicy === 'identity-original') {
+                options.resilient = { onProgress: progress => setProgressText(uploadProgressText(progress)) };
+              }
+              const saved = options ? await uploadFile(bucket, path, file, options) : await uploadFile(bucket, path, file);
               if(typeof saved!=='string'||!saved.trim())throw new FinancialWorkflowError(CHUA_TAI_XONG,'unknown',[]);
               urls.push(saved);
             }catch(error){
@@ -154,7 +164,7 @@ export default function ImageUploadZone({
         setFailedFiles(failed);
         setError(messages.length?`${picked.length>1?`Đã tải ${urls.length}/${picked.length} ảnh. `:''}${messages.join(' ')}`:null);
         if(messages.length)zoneRef.current?.focus();
-      }finally{busy.current=false;setIsUploading(false);onUploadingChange?.(false);setUploadingCount(0);}
+      }finally{busy.current=false;setIsUploading(false);onUploadingChange?.(false);setUploadingCount(0);setProgressText('');}
 
     },
     [bucket, label, imagePolicy, multiple, onAddMany, onChange, validateFile, disabled, onUploadingChange]
@@ -253,7 +263,7 @@ export default function ImageUploadZone({
             <div className="flex flex-col items-center gap-1 text-muted-foreground">
               <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
               <span className="text-xs">
-                {uploadingCount > 1 ? `Đang tải ${uploadingCount} ảnh...` : 'Đang tải...'}
+                {progressText || (uploadingCount > 1 ? `Đang tải ${uploadingCount} ảnh...` : 'Đang tải...')}
               </span>
             </div>
           ) : (

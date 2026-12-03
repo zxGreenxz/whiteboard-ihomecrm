@@ -5,6 +5,9 @@
 import { supabase } from '@/integrations/supabase/client';
 import { deleteFile, getPublicUrl, parseStorageRef, sanitizeStorageFileName, uploadFile } from '@/lib/storage';
 import { getSessionUser } from '@/lib/authSession';
+import { withAuthBootstrapTimeout } from './authBootstrap';
+import type { UploadProgress } from './storage/resilientUpload';
+import { UploadRejectedError } from './uploadDeadline';
 import { persistentFinancialWorkflow } from './persistentFinancialWorkflow';
 import { FinancialWorkflowError, isConfirmedFinancialRejection, type FinancialWorkflowProgress } from './financialWorkflow';
 import { financialPending, type FinancialPendingRecord } from './financialPending';
@@ -108,7 +111,7 @@ export async function listBuildingOwnershipFiles(buildingId: string): Promise<Re
 async function ghiAnhHoSo<T>(namespace: string, key: string, operation: string,
   task: (progress: FinancialWorkflowProgress) => Promise<T>,
   doiChieu?: (prior: FinancialPendingRecord, userId: string) => Promise<void>): Promise<T> {
-  const user = await getSessionUser();
+  const user = await withAuthBootstrapTimeout(getSessionUser());
   if (user) {
     // 'actor-scope' là phạm vi persistentFinancialWorkflow dùng cho {scope:'actor'}.
     const scope = { namespace, userId: user.id, organizationId: 'actor-scope', businessKey: key };
@@ -129,6 +132,7 @@ function contentTypeOf(objectName: string, original: string): string {
 
 export async function uploadDossierFile(input: {
   kind: DossierKind; buildingId: string; customerId?: string; contractId?: string; file: File;
+  onProgress?: (progress: UploadProgress) => void;
   /** Tên toà và tên khách để đặt tên tệp dễ đọc trên Cổng DVC. */
   buildingName?: string; customerName?: string;
 }): Promise<ResidenceDossierFile> {
@@ -137,7 +141,7 @@ export async function uploadDossierFile(input: {
   if (!IMAGE_TYPES.has(file.type)) throw new DossierFileError('Cổng DVC chỉ nhận ảnh JPG hoặc PNG.');
   if (file.size > MAX_BYTES) throw new DossierFileError('Ảnh tối đa 10MB.');
   if (kind !== 'OWNERSHIP' && !customerId) throw new DossierFileError('Thiếu khách hàng cho ảnh này.');
-  const user = await getSessionUser();
+  const user = await withAuthBootstrapTimeout(getSessionUser());
   if (!user) throw new DossierFileError('Bạn cần đăng nhập lại.');
   const { data: building, error: buildingError } = await supabase.from('buildings')
     .select('organization_id,name').eq('id', buildingId).single();
@@ -162,11 +166,18 @@ export async function uploadDossierFile(input: {
     buildingName: input.buildingName ?? building.name ?? undefined,
     customerName: input.customerName,
   });
-  const path = `${user.id}/${kind.toLowerCase()}/${Date.now()}-${sanitizeStorageFileName(displayName)}`;
+  const path = `${user.id}/${kind.toLowerCase()}/${Date.now()}-${crypto.randomUUID()}-${sanitizeStorageFileName(displayName)}`;
   return ghiAnhHoSo('residence-dossier-upload', `${buildingId}:${customerId ?? ''}:${kind}`, 'tải ảnh hồ sơ', async (progress) => {
   let stored: string;
-  try { stored = await uploadFile(RESIDENCE_DOCS_BUCKET, path, file, { imagePolicy: 'identity-original' }); }
+  try {
+    stored = await uploadFile(RESIDENCE_DOCS_BUCKET, path, file, {
+      imagePolicy: 'identity-original', resilient: { onProgress: input.onProgress, readableBeforeAttach: false },
+    });
+  }
   catch (error) {
+    if (error instanceof FinancialWorkflowError && error.cause instanceof UploadRejectedError && error.cause.statusCode === 409) {
+      throw new FinancialWorkflowError('Ảnh chưa được gắn vào hồ sơ. Chọn lại ảnh để tải tiếp.', 'failure', [], error);
+    }
     // Kho đã trả lời từ chối (quyền, cỡ, định dạng…): tệp chắc chắn chưa lưu, giữ đúng lý do.
     if (error instanceof FinancialWorkflowError && error.outcome === 'failure') throw error;
     throw new FinancialWorkflowError('Chưa xác nhận được ảnh đã lưu hay chưa (mạng chập chờn hoặc trang tải lại giữa chừng). Xem danh sách ảnh: chưa có thì chụp hoặc chọn lại.', 'unknown', [], error);

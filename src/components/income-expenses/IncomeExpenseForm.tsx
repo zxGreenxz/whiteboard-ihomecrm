@@ -258,6 +258,7 @@ const IncomeExpenseFormInner = ({
   const [reconcileRequired, setReconcileRequired] = useState(false);
   // Phạm vi (loại:toà:phòng) của lần lập phiếu gần nhất chưa rõ kết quả trong phiên form này.
   const stuckCreateKey = useRef<string | null>(null);
+  const submitInFlight = useRef(false);
   // Ảnh chụp form ngay sau khi đổ phiếu vào: chỉ gửi những ô khác ảnh này.
   const [editBaseline, setEditBaseline] = useState<{
     values: IncomeExpenseFormValues;
@@ -778,7 +779,7 @@ const IncomeExpenseFormInner = ({
   };
 
   const onSubmit = async (data: IncomeExpenseFormValues) => {
-    if (detailBlocked || detailConflict || reconcileRequired || cashbookAccessError || sourceUnavailable) return;
+    if (submitInFlight.current || detailBlocked || detailConflict || reconcileRequired || cashbookAccessError || sourceUnavailable) return;
     // F06: tháng đã chốt LN (khối lỗi đỏ đã hiện, nút Lưu đã mờ) — chặn cả Enter.
     if (postLockBlock.kind === 'BLOCKED') return;
     setSubmitError(null);
@@ -788,6 +789,7 @@ const IncomeExpenseFormInner = ({
       void focusFirstError({ [forfeitKqkdMode ? 'forfeitReason' : 'revisionReason']: 'Nhập lý do có ít nhất 8 ký tự.' }, { root: formRef.current });
       return;
     }
+    submitInFlight.current = true;
     try {
       // Cửa hẹp phiếu bỏ cọc: KHÔNG đụng updateMutation. Đường thường sẽ chết ở
       // trigger writer thanh lý, và nó cũng sẽ ghi cả những cột ta cố ý không
@@ -873,10 +875,13 @@ const IncomeExpenseFormInner = ({
       // Cửa đổi KQKD phiếu bỏ cọc không khoá (đợt 8, cách A): máy chủ khoá phiếu rồi so cờ, đã đúng thì trả «không đổi»,
       // nên lần bấm sau gửi lại đúng cờ đó an toàn.
       if (isEditing && !forfeitKqkdMode && voucherOutcomeUnknown(error)) setReconcileRequired(true);
+    } finally {
+      submitInFlight.current = false;
     }
   };
 
   const isPending =
+    (!isEditing && form.formState.isSubmitting) ||
     createMutation.isPending ||
     reviseMutation.isPending ||
     forfeitKqkdMutation.isPending;

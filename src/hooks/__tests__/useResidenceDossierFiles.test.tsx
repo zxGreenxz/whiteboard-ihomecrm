@@ -67,6 +67,21 @@ describe('useResidenceDossierFiles', () => {
     expect(boundary.toastError).toHaveBeenCalled();
   });
 
+  it.each(['CT01', 'OWNERSHIP'] as const)('hiện ảnh %s đúng danh sách dù lần đọc lại bị treo', async (kind) => {
+    const client = new QueryClient();
+    const refresh = vi.spyOn(client, 'invalidateQueries').mockReturnValue(new Promise<void>(() => {}));
+    const row = { id: 'f2', kind, building_id: 'b1', customer_id: kind === 'CT01' ? 'c1' : null };
+    const key = kind === 'CT01' ? residenceDossierKeys.customer('c1') : residenceDossierKeys.building('b1');
+    client.setQueryData(key, [{ id: 'f1' }, { id: 'f2' }]);
+    boundary.uploadDossierFile.mockResolvedValueOnce(row);
+    const { result } = renderHook(() => useDossierFileMutations({ buildingId: 'b1', customerId: 'c1' }), { wrapper: wrapper(client) });
+    await act(async () => {
+      await expect(result.current.upload.mutateAsync({ kind, file: new File(['x'], 'g.png') })).resolves.toEqual(row);
+    });
+    expect(client.getQueryData(key)).toEqual([{ id: 'f1' }, row]);
+    expect(refresh).toHaveBeenCalled();
+  });
+
   it('xoá mềm rồi làm mới; lỗi được toast', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const { result } = renderHook(() => useDossierFileMutations({ buildingId: 'b1' }), { wrapper: wrapper(client) });

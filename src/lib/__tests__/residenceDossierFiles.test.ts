@@ -27,6 +27,7 @@ import {
   type ResidenceDossierFile,
 } from '../residenceDossierFiles';
 import { FinancialWorkflowError } from '../financialWorkflowError';
+import { UploadRejectedError } from '../uploadDeadline';
 
 beforeEach(() => { localStorage.clear(); });
 
@@ -91,14 +92,24 @@ describe('uploadDossierFile', () => {
     });
 
     expect(boundary.uploadFile.mock.calls[0][0]).toBe('residence-docs');
-    expect(boundary.uploadFile.mock.calls[0][1]).toMatch(/^user-1\/ct01\/\d+-nguyengiabinhct011\.jpg$/);
+    expect(boundary.uploadFile.mock.calls[0][1]).toMatch(/^user-1\/ct01\/\d+-[a-f0-9-]{36}-nguyengiabinhct011\.jpg$/);
     // Cổng DVC từ chối WebP nên phải giữ nguyên byte gốc.
-    expect(boundary.uploadFile.mock.calls[0][3]).toEqual({ imagePolicy: 'identity-original' });
+    expect(boundary.uploadFile.mock.calls[0][3]).toMatchObject({ imagePolicy: 'identity-original', resilient: { readableBeforeAttach: false } });
     expect(files.insert.mock.calls[0][0]).toMatchObject({
       kind: 'CT01', building_id: 'b1', organization_id: 'org-1', customer_id: 'c1', contract_id: 'ct1',
       content_type: 'image/jpeg', created_by: 'user-1', file_name: 'nguyengiabinhct011.jpg',
     });
     expect(out).toEqual(inserted);
+  });
+
+  it('tệp trùng tên mà kho chưa cho kiểm: cho chọn lại và không chèn dòng hồ sơ', async () => {
+    const buildings = table({ data: { organization_id: 'org-1' }, error: null });
+    const files = table({ data: [], error: null });
+    boundary.from.mockImplementation((name: string) => name === 'buildings' ? buildings : files);
+    boundary.uploadFile.mockRejectedValueOnce(new FinancialWorkflowError('Trùng tên', 'failure', [], new UploadRejectedError(409, 'Duplicate')));
+    await expect(uploadDossierFile({ kind: 'CT01', buildingId: 'b1', customerId: 'c1', file: new File(['x'], 'a.png', { type: 'image/png' }) }))
+      .rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining('Chọn lại ảnh') });
+    expect(files.insert).not.toHaveBeenCalled();
   });
 
   it('ảnh chủ quyền không gắn khách và lấy tên toà từ database', async () => {

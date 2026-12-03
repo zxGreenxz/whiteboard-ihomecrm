@@ -86,7 +86,7 @@ const maybeWritten = (rows: VoucherRow[]): PendingReconciliation<{ id: string }>
 
 export async function createVoucherFromForm(data: CreateIncomeExpenseInput, ctx: VoucherFormCreateContext): Promise<{ id: string }> {
   // Phiên và hạng mục đọc TRƯỚC khi ghi dấu: hỏng ở đây thì chưa có gì được ghi, báo lỗi ngay, không để lại dấu.
-  const prepared = await prepareIncomeExpenseCreate(data);
+  const prepared = await prepareIncomeExpenseCreate(data, ctx.organizationId);
   const canonical = isCanonicalCreateEligible(data);
   const items = itemsSignature(data);
   let resend = false;
