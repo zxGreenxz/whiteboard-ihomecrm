@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { crmWebOrigin, isNativeIos } from '@/lib/mobileRuntime';
 import { Bot, Copy, RefreshCw, ShieldCheck } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
 import {
@@ -369,6 +370,14 @@ function Workspace({ userId, organizationId, email, currentScope }: { userId: st
 }
 
 export default function HermesConnectionsPage() {
+  if (isNativeIos()) {
+    const tab = initialTab() === LEARNING_TAB ? '?tab=bai-hoc' : '';
+    return <MainLayout><Button asChild><a href={crmWebOrigin() + '/settings/hermes' + tab} target="_blank" rel="noreferrer">Mở cài đặt Hermes trên web</a></Button></MainLayout>;
+  }
+  return <HermesSettings />;
+}
+
+function HermesSettings() {
   const auth = useAuth(), organization = useOrganization();
   const ready = !auth.isLoading && !auth.isError && !organization.isLoading && !organization.isError;
   const userId = ready ? auth.data?.id ?? null : null;

@@ -4,6 +4,7 @@
 // Ảnh xuất ra = QR (trên) + nhãn "Phòng <mã>" (pill hồng) + tên toà (chữ tím).
 // =============================================
 
+import { crmWebOrigin } from '@/lib/mobileRuntime';
 export const QR_SIZE = 480;
 
 export interface ContractQrLabels {
@@ -15,7 +16,7 @@ export interface ContractQrLabels {
 
 /** Link công khai của hợp đồng: /c/<public_code>. */
 export function buildPublicContractUrl(publicCode: string): string {
-  return `${window.location.origin}/c/${publicCode}`;
+  return `${crmWebOrigin()}/c/${publicCode}`;
 }
 
 /** Tạo ảnh QR thuần (PNG dataURL) cho 1 URL. */

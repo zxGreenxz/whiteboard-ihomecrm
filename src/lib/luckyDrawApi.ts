@@ -1,3 +1,4 @@
+import { crmWebOrigin } from '@/lib/mobileRuntime';
 import { parseLuckyState, parseLuckyAdminState, PublicRequestError } from './publicFeedback';
 import { z } from 'zod';
 import { persistentFinancialWorkflow } from './persistentFinancialWorkflow';
@@ -693,8 +694,8 @@ export const formatVnd = (n: number) => `${VND.format(n)}đ`;
  *  Ưu tiên slug cho gọn; chưa có slug thì lui về ?e=<uuid>. */
 export const luckyPublicUrl = (eventIdOrSlug: string, slug?: string | null) =>
   slug
-    ? `${window.location.origin}/quayso/${slug}`
-    : `${window.location.origin}/quayso?e=${eventIdOrSlug}`;
+    ? `${crmWebOrigin()}/quayso/${slug}`
+    : `${crmWebOrigin()}/quayso?e=${eventIdOrSlug}`;
 
 /** Lệch giờ server-client (ms): serverNow của payload trừ Date.now() lúc nhận. */
 export function serverClockOffset(serverNowIso: string): number {

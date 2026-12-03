@@ -42,6 +42,8 @@ import {
   type OutcomeTone,
 } from "@/lib/notifications/settingsDisplay";
 
+import { isNativeIos } from '@/lib/mobileRuntime';
+
 const PERMISSION_LABEL: Record<NotificationPermission | "unsupported", string> = {
   granted: "Đã cho phép",
   denied: "Đang bị chặn",
@@ -258,8 +260,8 @@ export default function PushNotificationSettings() {
           <Alert variant="destructive">
             <Info className="h-4 w-4" />
             <AlertDescription>
-              Trình duyệt này không hỗ trợ thông báo đẩy. Hãy dùng Chrome/Edge/Firefox bản mới
-              (hoặc Safari trên iOS 16.4+ sau khi "Thêm vào màn hình chính").
+              {isNativeIos() ? "Bản iPhone thử nghiệm hiển thị thông báo trong CRM. Thông báo màn hình khóa chưa khả dụng."
+                : 'Trình duyệt này không hỗ trợ thông báo đẩy. Hãy dùng Chrome/Edge/Firefox bản mới (hoặc Safari trên iOS 16.4+ sau khi "Thêm vào màn hình chính").'}
             </AlertDescription>
           </Alert>
         )}

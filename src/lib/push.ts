@@ -5,6 +5,7 @@
 // VAPID public key là PUBLIC (an toàn để nhúng FE). Private key chỉ nằm trong
 // Supabase secret của edge function. Có thể override qua VITE_VAPID_PUBLIC_KEY.
 
+import { isNativeIos } from './mobileRuntime';
 import { supabase } from '@/integrations/supabase/client';
 import { getSessionUserId } from '@/lib/authSession';
 import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
@@ -32,7 +33,7 @@ const SW_URL = '/sw.js';
 
 export function isPushSupported(): boolean {
   return (
-    typeof window !== 'undefined' &&
+    !isNativeIos() && typeof window !== 'undefined' &&
     'serviceWorker' in navigator &&
     'PushManager' in window &&
     'Notification' in window
@@ -43,6 +44,7 @@ export function isPushSupported(): boolean {
 export function isStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   return (
+    isNativeIos() ||
     window.matchMedia?.('(display-mode: standalone)').matches ||
     // iOS Safari
     (window.navigator as unknown as { standalone?: boolean }).standalone === true
@@ -83,7 +85,7 @@ function bufToBase64Url(buf: ArrayBuffer | null): string {
 
 /* Registration errors must reach an interactive caller; bootstrap owns background logging. */
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  if (isNativeIos() || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
   const existing = await navigator.serviceWorker.getRegistration();
   return existing || await navigator.serviceWorker.register(SW_URL);
 }
