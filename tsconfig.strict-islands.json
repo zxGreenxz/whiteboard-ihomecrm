@@ -2059,6 +2059,8 @@
     "src/components/contracts/contract-form/ExitSupportField.tsx",
     "src/components/deposits/DepositScheduleFields.tsx",
     "src/hooks/useDepositIncomeHold.ts",
+    "src/hooks/useDepositReceiptAccess.ts",
+    "src/components/deposits/DepositReceiptAccessNotice.tsx",
     "src/lib/depositIncomeRpc.ts",
     "src/pages/phong-trong/depositHold.ts",
     "src/pages/phong-trong/shareText.ts",

@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2064,
-  "soFileDocBangFs": 526,
-  "tongLoiGoi": 1438,
-  "khongPhanLoaiDuoc": 632,
+  "tongSoFileTest": 2066,
+  "soFileDocBangFs": 527,
+  "tongLoiGoi": 1442,
+  "khongPhanLoaiDuoc": 633,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 230,
+      "soFile": 232,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -932,6 +932,15 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/permissionFunctionPlanCacheMigration.test.ts",
+      "soGoi": 4,
+      "loai": {
+        "manifest": 1,
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 2
+    },
+    {
       "file": "src/lib/__tests__/profitClose.test.ts",
       "soGoi": 4,
       "loai": {
@@ -1265,6 +1274,14 @@
       "khongPhanLoaiDuoc": 3
     },
     {
+      "file": "src/lib/__tests__/depositIncomePermissionMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/depositRetainedMigration.test.ts",
       "soGoi": 3,
       "loai": {
@@ -1323,14 +1340,6 @@
         "ma-nguon": 2
       },
       "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/permissionFunctionPlanCacheMigration.test.ts",
-      "soGoi": 3,
-      "loai": {
-        "manifest": 1
-      },
-      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "src/lib/__tests__/rentSupportFundingMigration.test.ts",

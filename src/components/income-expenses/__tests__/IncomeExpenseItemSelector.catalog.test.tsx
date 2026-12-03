@@ -34,6 +34,62 @@ const CATALOG = [
 const renderSelector = (selectedTypeIds: string[] = []) =>
   render(<IncomeExpenseItemSelector open onOpenChange={vi.fn()} voucherType="EXPENSE" onSelect={vi.fn()} selectedTypeIds={selectedTypeIds} />);
 
+it('giữ dấu chọn và từ tìm khi form cha tạo lại cùng tập hạng mục', () => {
+  h.types = CATALOG;
+  const onSelect = vi.fn();
+  const selector = (ids: string[]) => (
+    <IncomeExpenseItemSelector open onOpenChange={vi.fn()} voucherType="EXPENSE" onSelect={onSelect} selectedTypeIds={ids} />
+  );
+  const view = render(selector(['rac', 'dl']));
+  const search = screen.getByLabelText('Tìm hạng mục');
+  fireEvent.change(search, { target: { value: 'Tiền nhà' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Tiền nhà' }));
+  view.rerender(selector(['dl', 'rac']));
+  expect(screen.getByDisplayValue('Tiền nhà')).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: 'Tiền nhà' }).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  expect(onSelect).toHaveBeenCalledWith([CATALOG[0], CATALOG[1], CATALOG[2]]);
+});
+
+it('bỏ dấu chọn chưa xác nhận và nạp dữ liệu đã lưu khi mở lại', () => {
+  h.types = CATALOG;
+  const onSelect = vi.fn();
+  const onOpenChange = vi.fn();
+  const selector = (open: boolean, ids: string[]) => (
+    <IncomeExpenseItemSelector open={open} onOpenChange={onOpenChange} voucherType="EXPENSE" onSelect={onSelect} selectedTypeIds={ids} />
+  );
+  const view = render(selector(true, ['rac']));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Điện lạnh' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Huỷ' }));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  expect(onSelect).not.toHaveBeenCalled();
+  view.rerender(selector(false, ['nha']));
+  view.rerender(selector(true, ['nha']));
+  expect(screen.getByRole('checkbox', { name: 'Điện lạnh' }).getAttribute('aria-checked')).toBe('false');
+  expect(screen.getByRole('checkbox', { name: 'Tiền nhà' }).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  expect(onSelect).toHaveBeenCalledWith([CATALOG[1]]);
+});
+
+it('khi mất quyền lúc đang chọn, chỉ giữ mục hạn chế đã gắn và các mục còn được chọn', () => {
+  const saved = t('saved', 'Chi hạn chế đã gắn', { is_restricted: true });
+  h.types = [...CATALOG, saved];
+  h.canRestricted = true;
+  const onSelect = vi.fn();
+  const selector = () => (
+    <IncomeExpenseItemSelector open onOpenChange={vi.fn()} voucherType="EXPENSE" onSelect={onSelect} selectedTypeIds={['saved']} />
+  );
+  const view = render(selector());
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Chi hạn chế$/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Điện lạnh' }));
+  h.canRestricted = false;
+  view.rerender(selector());
+  expect(screen.queryByRole('checkbox', { name: /^Chi hạn chế$/ })).toBeNull();
+  expect(screen.getByRole('checkbox', { name: 'Chi hạn chế đã gắn' }).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  expect(onSelect).toHaveBeenCalledWith([CATALOG[2], saved]);
+});
+
 it('chỉ hiện mục chọn được, gom nhóm theo thứ tự danh mục; người thường không thấy nút thêm/sửa', () => {
   h.types = CATALOG;
   renderSelector();

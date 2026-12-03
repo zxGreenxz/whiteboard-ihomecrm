@@ -1,4 +1,10 @@
 // @vitest-environment jsdom
+vi.mock('@/hooks/useDepositReceiptAccess', () => ({
+  useDepositReceiptAccess: (enabled: boolean, building: string | undefined, _book: string | undefined, visible: boolean | undefined) => {
+    const denied = enabled && !!building && (!visible || !h.allowDeposit);
+    return { canSubmit: !denied, message: denied ? 'Thiếu quyền thu cọc tại tòa.' : null };
+  },
+}));
 import { ConfirmedDepositIncome } from '@/lib/depositIncomeRpc';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -6,7 +12,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { financialPending } from '@/lib/financialPending';
 
 const h = vi.hoisted(() => ({
-  create: vi.fn(), hold: vi.fn(), bonus: vi.fn(), close: vi.fn(), success: vi.fn(), error: vi.fn(),
+  allowDeposit: true, create: vi.fn(), hold: vi.fn(), bonus: vi.fn(), close: vi.fn(), success: vi.fn(), error: vi.fn(),
   roomsError: false, roomsRetry: vi.fn(),
   exitRows: [] as unknown[], exitCalls: [] as [unknown, boolean | undefined][],
 }));
@@ -93,11 +99,22 @@ beforeAll(() => {
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
 beforeEach(() => {
-  vi.clearAllMocks(); localStorage.clear(); h.roomsError = false; h.exitRows = []; h.exitCalls = [];
+  h.allowDeposit = true; vi.clearAllMocks(); localStorage.clear(); h.roomsError = false; h.exitRows = []; h.exitCalls = [];
   h.create.mockResolvedValue(result(false)); h.hold.mockResolvedValue({}); h.bonus.mockResolvedValue({ voucherId: bonusId, code: 'PC-01', amount: 200000 });
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it('thiếu quyền lập phiếu ở tòa của phòng thì nút tạo cọc bị khóa', () => {
+  h.allowDeposit = false;
+  view();
+  fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: roomId } });
+  const save = screen.getByRole('button', { name: 'Tạo cọc & giữ chỗ' });
+  expect(save).toHaveProperty('disabled', true);
+  expect(screen.getByText('Thiếu quyền thu cọc tại tòa.')).toBeTruthy();
+  fireEvent.click(save);
+  expect(h.create).not.toHaveBeenCalled();
+});
 
 it('kỳ hạn nằm trong một lần tạo giữ chỗ, không gọi writer legacy để ghi đè lần hai', async () => {
   h.hold.mockRejectedValue({ code: '42501', message: 'denied' }); await prepare(true);

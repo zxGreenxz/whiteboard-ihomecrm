@@ -1,4 +1,6 @@
 import { ConfirmedDepositIncome } from '@/lib/depositIncomeRpc';
+import { useDepositReceiptAccess } from '@/hooks/useDepositReceiptAccess';
+import { DepositReceiptAccessNotice } from './DepositReceiptAccessNotice';
 import {useDepositIncomeHold} from '@/hooks/useDepositIncomeHold';
 import { DepositScheduleFields } from './DepositScheduleFields';
 import {runFinancialPending} from '@/lib/financialPendingAction';
@@ -213,7 +215,11 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
 
   // ── Giá phòng: mặc định hệ thống, sửa tay thì đánh dấu ────────────────────
   const selectedRoomId = form.watch("room_id");
-  const holdQuery=useDepositIncomeHold(selectedRoomId,open);
+  const selectedRoom=rooms.find(room => room.id === selectedRoomId);
+  const receiptAccountId = form.watch('account_id');
+  const depositAccess = useDepositReceiptAccess(open, selectedRoom?.building_id, receiptAccountId, !!selectedRoom);
+  const depositBlocked=!!selectedRoomId && !depositAccess.canSubmit;
+  const holdQuery=useDepositIncomeHold(selectedRoomId, open, { canRead: depositAccess.canSubmit, accountId: receiptAccountId });
   const loadedHold=useRef<string|null>(null);
   const loadedRevision=useRef<number|undefined>(undefined);
   useEffect(()=>{
@@ -286,6 +292,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
     !!topupDue && !!holdUntil && (diffDaysISO(topupDue, holdUntil) ?? 0) > 0;
 
   const onSubmit = async (data: DepositFormValues) => {
+    if (!depositAccess.canSubmit || data.room_id !== selectedRoom?.id) return;
     if (submitting || completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading) return;
     if(holdQuery.destinationChanged){setSubmitError('Lượt giữ chỗ đã đổi. Mở lại phiếu để chọn đúng lượt thu.');return;}
     if(holdQuery.isLoading||holdQuery.isError){setSubmitError('Chưa tải được đợt giữ chỗ của phòng.');return;}
@@ -453,6 +460,8 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
           <Form {...form}>
             <form ref={formRoot} onSubmit={form.handleSubmit(onSubmit, errors => void focusFirstError(errors, {root:formRoot.current,order:["customer_hint","room_id","room_price","amount","deposit_date","hold_until","account_id","sale_bonus_amount"]}))} className="space-y-4">
               {submitError && <div role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">{submitError}</div>}
+              <DepositReceiptAccessNotice {...depositAccess}/>
+              {selectedRoomId && !selectedRoom && roomsQuery.isSuccess && <p role="alert">Chọn lại phòng thuộc tòa bạn có quyền thu cọc.</p>}
               {completed && <div className="rounded-md border p-3 text-sm"><p>Hồ sơ đã tạo. Kiểm tra trước khi bổ sung bước còn thiếu.</p><a className="underline" href="/deposits">Mở Quản lý cọc</a>{completed.voucherIds.map(id=><a key={id} className="block underline" href={`/income-expense/voucher/${id}`}>Mở phiếu {id}</a>)}</div>}
               <FormField control={form.control} name="customer_hint" render={({field}) => (
                 <FormItem>
@@ -462,7 +471,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                 </FormItem>
               )}/>
 
-              <QueryRegion label="phòng và sổ quỹ nhận cọc" queries={[roomsQuery,accountsQuery,...(selectedRoomId?[holdQuery]:[])]} skeleton="none">{null}</QueryRegion>
+              <QueryRegion label="phòng và sổ quỹ nhận cọc" queries={[roomsQuery,accountsQuery,...(selectedRoomId && !depositBlocked?[holdQuery]:[])]} skeleton="none">{null}</QueryRegion>
               {/* Room Selection */}
               <FormField
                 control={form.control}
@@ -916,7 +925,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                 >
                   Hủy
                 </Button>
-                <Button type="submit" disabled={submitting || !!completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading}>
+                <Button type="submit" disabled={depositBlocked || submitting || !!completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading}>
                   {submitting ? "Đang tạo..." : "Tạo cọc & giữ chỗ"}
                 </Button>
               </div>

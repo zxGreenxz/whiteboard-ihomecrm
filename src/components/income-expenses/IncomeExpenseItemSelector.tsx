@@ -63,8 +63,9 @@ const IncomeExpenseItemSelector = ({
   const { canManage, isLoading: manageLoading } = useCanManageIeTypes();
   // Danh mục chi chuẩn: chỉ mục chọn được (không lưu trữ, không system_only, không ẩn lập
   // tay; mục hạn chế cần restricted_create). Mục đang gắn sẵn trên phiếu (sửa phiếu cũ) vẫn
-  // hiện dù đã lưu trữ; handleConfirm map trên `types` đầy đủ nên không rơi lựa chọn cũ.
-  const selectedKey = selectedTypeIds.join('|');
+  // hiện dù đã lưu trữ nhờ keepIds.
+  // Phiếu lẻ và phiếu lô tạo lại mảng mỗi lần render. Chỉ đồng bộ khi tập hạng mục đã lưu thay đổi.
+  const selectedKey = [...new Set(selectedTypeIds)].sort().join('|');
   const visibleTypes = useMemo(
     () =>
       sortIeTypesForPicker(
@@ -91,14 +92,13 @@ const IncomeExpenseItemSelector = ({
     : visibleTypes;
   const groups = normalizedQuery ? null : groupIeTypesForPicker(visibleTypes);
 
-  // Sync checkedIds with selectedTypeIds when dialog opens
   useEffect(() => {
     if (open) {
-      setCheckedIds(new Set(selectedTypeIds));
+      setCheckedIds(new Set(selectedKey ? selectedKey.split('|') : []));
       setIsTypeFormOpen(false);
       setQuery('');
     }
-  }, [open, selectedTypeIds]);
+  }, [open, selectedKey]);
 
   const handleToggle = (id: string) => {
     setCheckedIds((prev) => {
@@ -113,7 +113,8 @@ const IncomeExpenseItemSelector = ({
   };
 
   const handleConfirm = () => {
-    const selected = types.filter((t) => checkedIds.has(t.id));
+    const allowedIds = new Set(visibleTypes.map((t) => t.id));
+    const selected = types.filter((t) => checkedIds.has(t.id) && allowedIds.has(t.id));
     onSelect(selected);
     onOpenChange(false);
   };

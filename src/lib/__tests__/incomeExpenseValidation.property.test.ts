@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
+import { revisionCollectsDeposit } from '../incomeExpenseRevision';
 import {
   depositAmountErrorRows,
   incomeExpenseFormSchema,
@@ -10,6 +11,33 @@ import {
  * Feature: thu-chi-reimplementation, Property 6: Zod validation round-trip
  * Validates: Requirements 12.10
  */
+
+describe('Sửa phiếu làm phát sinh thu cọc', () => {
+  const categories = new Set(['deposit']);
+  const line = { income_expense_type_id:'deposit', quantity:1, unit_price:100, start_date:'2026-12-01', end_date:'2026-12-31' };
+  const original = { type:'INCOME' as const, building_id:'b1', room_id:'r1', contract_id:'c1', account_id:'a1', items:[line] };
+  it.each(['building_id', 'room_id', 'contract_id', 'account_id'] as const)('đổi %s phải xác minh quyền tại đích', key => {
+    expect(revisionCollectsDeposit(original, {...original, [key]:'new'}, categories)).toBe(true);
+  });
+  it('ghi nhận thêm cọc, chuyển chi thành thu hay thêm tiền cọc so với phiếu gốc', () => {
+    expect(revisionCollectsDeposit({...original, items:[{...line, income_expense_type_id:'rent'}]}, original, categories)).toBe(true);
+    expect(revisionCollectsDeposit({...original, type:'EXPENSE'}, original, categories)).toBe(true);
+    expect(revisionCollectsDeposit(original, {...original, items:[line, {...line, unit_price:5}]}, categories)).toBe(true);
+  });
+  it('dòng cọc lịch sử giữ phân loại khi chỉ chuyển đích; thay dòng dùng hạng mục hiện tại', () => {
+    const old = { ...original, items:[{...line, income_expense_type_id:'rent'}] };
+    const stored = [{...old.items[0], accounting_class:'DEPOSIT'}];
+    expect(revisionCollectsDeposit(old, {...old, room_id:'r2'}, categories, stored)).toBe(true);
+    const reclassified = {...old, items:[{...old.items[0], unit_price:125}]};
+    expect(revisionCollectsDeposit(old, reclassified, categories, stored)).toBe(false);
+  });
+  it('quyền sửa cũ đủ khi chỉnh mô tả, bỏ cọc, giảm tiền hoặc sửa hạng mục thường', () => {
+    expect(revisionCollectsDeposit(original, {...original, items:[{...line, description:'Ghi chú'}]}, categories)).toBe(false);
+    expect(revisionCollectsDeposit(original, {...original, items:[]}, categories)).toBe(false);
+    expect(revisionCollectsDeposit(original, {...original, items:[{...line, unit_price:90}]}, categories)).toBe(false);
+    expect(revisionCollectsDeposit(original, {...original, items:[line, {...line, income_expense_type_id:'rent'}]}, categories)).toBe(false);
+  });
+});
 
 const voucherTypeArb = fc.constantFrom('INCOME' as const, 'EXPENSE' as const);
 const voucherDateArb = fc

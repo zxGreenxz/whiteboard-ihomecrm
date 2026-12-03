@@ -4,6 +4,8 @@ import {useDepositIncomeHold} from '@/hooks/useDepositIncomeHold';
 import {createVoucherFromForm,pendingCreateElsewhere,voucherFormCreateKey} from '@/hooks/income-expenses/formCreatePending';
 import {FinancialPendingError} from '@/lib/financialPending';
 import {useOrganization} from '@/contexts/OrganizationContext';
+import {useDepositReceiptAccess} from '@/hooks/useDepositReceiptAccess';
+import {DepositReceiptAccessNotice} from '@/components/deposits/DepositReceiptAccessNotice';
 import {VoucherPartialError} from '@/lib/voucherFeedback';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { voucherFailureMessage, voucherOutcomeUnknown } from "@/lib/voucherFeedback";
@@ -59,6 +61,7 @@ import {
 } from '@/lib/incomeExpenseValidation';
 import {
   buildRevisionPatch,
+  revisionCollectsDeposit,
   isStaleVersionError,
   isSystemRevisableVoucher,
   requiresRevisionReason,
@@ -623,8 +626,15 @@ const IncomeExpenseFormInner = ({
     depositTypeIds.has(r.income_expense_type_id),
   );
   const isDepositIncome=!isEditing && voucherType==='INCOME' && hasDepositItem;
+  const watchedRevisionValues = form.watch();
+  const needsReceiptAccess = isDepositIncome || (!!editBaseline &&
+    revisionCollectsDeposit(editBaseline.values, watchedRevisionValues, depositTypeIds, voucher?.items));
+  const visibleForDeposit = buildingsQuery.data?.some(building => building.id === selectedBuildingId && building.managed);
+  const receiptAccountId = form.watch('account_id');
+  const depositAccess = useDepositReceiptAccess(open && needsReceiptAccess, selectedBuildingId, receiptAccountId, visibleForDeposit);
+  const depositBlocked = needsReceiptAccess && !!selectedBuildingId && !depositAccess.canSubmit;
   const selectedContractId=form.watch('contract_id');
-  const holdQuery=useDepositIncomeHold(selectedRoomId, open && isDepositIncome && !selectedContractId);
+  const holdQuery=useDepositIncomeHold(selectedRoomId, open && isDepositIncome && !selectedContractId, { canRead: depositAccess.canSubmit, accountId: receiptAccountId });
   const [schedule,setSchedule]=useState(emptyDepositSchedule);
   const [depositTargetChoice,setDepositTargetChoice]=useState<string|null>(null);
   const scheduleSource=useRef<string|null>(null);
@@ -778,6 +788,11 @@ const IncomeExpenseFormInner = ({
   };
 
   const onSubmit = async (data: IncomeExpenseFormValues) => {
+    if (needsReceiptAccess && !depositAccess.canSubmit) return;
+    if (needsReceiptAccess && !rooms.some(room => room.id === data.room_id && room.building_id === data.building_id)) {
+      form.setError('room_id', { message: 'Chọn lại phòng thuộc tòa nhận cọc.' });
+      return;
+    }
     if (detailBlocked || detailConflict || reconcileRequired || cashbookAccessError || sourceUnavailable) return;
     // F06: tháng đã chốt LN (khối lỗi đỏ đã hiện, nút Lưu đã mờ) — chặn cả Enter.
     if (postLockBlock.kind === 'BLOCKED') return;
@@ -927,7 +942,6 @@ const IncomeExpenseFormInner = ({
   // lúc mở form, không so với giá trị đang gõ dở ở lần trước.
   const watchedBuildingId = form.watch('building_id');
   const watchedAccountId = form.watch('account_id');
-  const watchedRevisionValues = form.watch();
   const commissionRevisionChanged = isCommissionVoucher(voucher) && !!editBaseline && (
     Object.keys(buildRevisionPatch(editBaseline.values, watchedRevisionValues)).length > 0 ||
     revisionItemsChanged(toRevisableItems(editBaseline.rows), toRevisableItems(itemRows))
@@ -1149,6 +1163,7 @@ const IncomeExpenseFormInner = ({
 
               {/* Step 2: Thông tin chung - Grid layout */}
               {/* Row 1: Tòa nhà, Phòng, Sổ quỹ */}
+              <DepositReceiptAccessNotice {...depositAccess}/>
               <div className="grid grid-cols-3 gap-3">
                 <FormField
                   control={form.control}
@@ -1164,7 +1179,7 @@ const IncomeExpenseFormInner = ({
                           placeholder="Chọn tòa nhà"
                           searchPlaceholder="Tìm tòa nhà..."
                           options={
-                            showBuildingGroups
+                            showBuildingGroups && !needsReceiptAccess
                               ? [
                                   ...managedBuildings.map((b) => ({
                                     value: b.id,
@@ -1177,7 +1192,7 @@ const IncomeExpenseFormInner = ({
                                     group: 'Toà khác',
                                   })),
                                 ]
-                              : buildings.map((b) => ({
+                              : (needsReceiptAccess ? managedBuildings : buildings).map((b) => ({
                                   value: b.id,
                                   label: b.name ?? '',
                                 }))
@@ -1199,12 +1214,12 @@ const IncomeExpenseFormInner = ({
                         <SearchableSelect
                           value={field.value ?? '__none__'}
                           onValueChange={handleRoomChange}
-                          disabled={!canEditFrame || !selectedBuildingId}
+                          disabled={!canEditFrame || !selectedBuildingId || depositBlocked}
                           placeholder="Chọn phòng"
                           searchPlaceholder="Tìm phòng..."
                           options={[
                             { value: '__none__', label: '-- Không chọn --' },
-                            ...rooms.map((r) => ({
+                            ...(depositBlocked ? [] : rooms).map((r) => ({
                               value: r.id,
                               label: r.name ?? '',
                             })),
@@ -1247,7 +1262,7 @@ const IncomeExpenseFormInner = ({
                   trên phòng đó. Phiếu cọc nên gắn HĐ để hệ thống tự đồng bộ
                   contracts.deposit_paid. Cọc trước khi có HĐ thì để trống —
                   trigger DB sẽ tự link khi HĐ được tạo cho cùng phòng. */}
-              {selectedRoomId && roomContracts.length > 0 && (
+              {!depositBlocked && selectedRoomId && roomContracts.length > 0 && (
                 <FormField
                   control={form.control}
                   name="contract_id"
@@ -1292,7 +1307,7 @@ const IncomeExpenseFormInner = ({
                           field.onChange(v === '__none__' ? null : v);
                         }}
                         value={field.value ?? (isDepositIncome && !depositTargetChoice ? '' : '__none__')}
-                        disabled={!canEditFrame}
+                        disabled={!canEditFrame || depositBlocked}
                       >
                         <FormControl>
                           <SelectTrigger>
@@ -1330,7 +1345,7 @@ const IncomeExpenseFormInner = ({
                 />
               )}
 
-              {isDepositIncome && !selectedContractId && selectedRoomId && (
+              {isDepositIncome && !depositBlocked && !selectedContractId && selectedRoomId && (
                 <DepositScheduleFields destinationChanged={holdQuery.destinationChanged} targetHold={holdQuery.data} key={holdQuery.data?.id??selectedRoomId} voucherDate={form.watch('voucher_date')}
                   value={schedule} onChange={setSchedule} disabled={!canEdit || holdQuery.isLoading}/>
               )}
@@ -1937,7 +1952,7 @@ const IncomeExpenseFormInner = ({
                     // rồi thì phải có lý do — cùng ngưỡng với server để người
                     // dùng không bấm rồi mới ăn 22023.
                     disabled={
-                      cashbookAccessError || sourceUnavailable || reconcileRequired || isPending ||
+                      depositBlocked || cashbookAccessError || sourceUnavailable || reconcileRequired || isPending ||
                       staleVersion || detailBlocked || detailConflict ||
                       postLockBlock.kind === 'BLOCKED' ||
                       (forfeitKqkdMode && !forfeitKqkdChanged)

@@ -10,6 +10,7 @@ import { voucherFailureMessage } from "./voucherFeedback";
 //   - dịch mã lỗi thành câu người dùng hiểu.
 
 import { z } from "zod";
+import type { IncomeExpenseFormValues } from "./incomeExpenseValidation";
 import { formatVND } from "@/lib/utils";
 
 // ── Ảnh chụp phiếu (app_private.ie_revision_snapshot_v1) ────────────────────
@@ -278,6 +279,27 @@ function khoaTien(items: RevisableItem[]): string {
       ])
       .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
   );
+}
+
+type StoredDepositItem = { income_expense_type_id: string; is_deposit?: boolean; accounting_class?: string | null; quantity: number; unit_price: number };
+type DepositReceiptFields = Pick<IncomeExpenseFormValues, 'type' | 'building_id' | 'room_id' | 'contract_id' | 'account_id' | 'items'>;
+
+export function revisionCollectsDeposit(before: DepositReceiptFields, after: DepositReceiptFields,
+  depositTypes: ReadonlySet<string>, storedItems: readonly StoredDepositItem[] = before.items): boolean {
+  if (after.type !== 'INCOME') return false;
+  const isDeposit = (item: StoredDepositItem) => depositTypes.has(item.income_expense_type_id);
+  const previous = storedItems.filter(item => isDeposit(item) || item.is_deposit || item.accounting_class === 'DEPOSIT');
+  // An unchanged item keeps its stored classification. A replacement uses the current category.
+  const current = before.type !== after.type || khoaTien(before.items) !== khoaTien(after.items)
+    ? after.items.filter(isDeposit) : previous;
+  if (!current.length) return false;
+  if (!previous.length || before.type !== after.type) return true;
+  const destinations = ['building_id', 'room_id', 'contract_id', 'account_id'] as const;
+  if (destinations.some(key => (before[key] || null) !== (after[key] || null))) return true;
+  // The pending-voucher writer normalizes the unit price to cents before multiplying by quantity.
+  const subtotal = (items: readonly StoredDepositItem[]) =>
+    items.reduce((sum, item) => sum + Math.round(item.unit_price * 100) * item.quantity, 0);
+  return subtotal(current) > subtotal(previous);
 }
 
 /**

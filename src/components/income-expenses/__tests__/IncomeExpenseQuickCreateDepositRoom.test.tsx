@@ -1,5 +1,11 @@
 import { ConfirmedDepositIncome, recoverableRoomDeposit } from '@/lib/depositIncomeRpc';
 // @vitest-environment jsdom
+vi.mock('@/hooks/useDepositReceiptAccess', () => ({
+  useDepositReceiptAccess: (enabled: boolean, building: string | undefined, _book: string | undefined, visible: boolean | undefined) => {
+    const denied = enabled && !!building && (!visible || !h.allowDeposit);
+    return { canSubmit: !denied, message: denied ? 'Thiếu quyền thu cọc tại tòa.' : null };
+  },
+}));
 vi.mock('@/hooks/useDepositIncomeHold',()=>({useDepositIncomeHold:()=>({data:null,isError:false,isLoading:false,refetch:vi.fn()})}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'o1'})}));
 // "Nhập nhanh" (trang Thu chi mobile): hạng mục Tiền cọc phải có phòng — "toàn tòa nhà" không đủ,
@@ -9,12 +15,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEPOSIT_ROOM_REQUIRED_MESSAGE } from '@/lib/depositRoomRule';
 
-const h = vi.hoisted(() => ({ create: vi.fn(),rpc:vi.fn() }));
+const h = vi.hoisted(() => ({ allowDeposit: true, managed: true, create: vi.fn(),rpc:vi.fn() }));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'user-a'})}));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: vi.fn(), rpc: h.rpc } }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('@/hooks/useIncomeExpenseFormScope', () => ({
-  useIncomeExpenseFormBuildings: () => ({ data: [{ id: 'b1', name: '1392QT', code: '1392QT' }] }),
+  useIncomeExpenseFormBuildings: () => ({ data: [{ id: 'b1', name: '1392QT', code: '1392QT', managed: h.managed }] }),
   useIncomeExpenseFormRooms: () => ({ data: [{ id: 'g03', name: 'G03', code: null, building_id: 'b1' }] }),
 }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{ id: 'a1', name: 'TKHIEP', is_default: true }] }) }));
@@ -46,7 +52,7 @@ import IncomeExpenseQuickCreateDialog from '../IncomeExpenseQuickCreateDialog';
 
 class ResizeObserverFake { observe() {} unobserve() {} disconnect() {} }
 vi.stubGlobal('ResizeObserver', ResizeObserverFake);
-afterEach(cleanup);
+afterEach(() => { cleanup(); h.allowDeposit = true; h.managed = true; });
 
 const nhap = (phong: string, chon: string) => {
   function Host(){const [open,setOpen]=useState(true);return <IncomeExpenseQuickCreateDialog open={open} onOpenChange={setOpen} defaultType="INCOME" />;}
@@ -59,6 +65,16 @@ const nhap = (phong: string, chon: string) => {
 };
 
 describe('Nhập nhanh: Tiền cọc bắt buộc phòng', () => {
+  it.each([[false, true], [true, false]])('có phòng, xem tòa %s và lập phiếu %s, thiếu quyền thì không gửi', (managed, allowDeposit) => {
+    h.managed = managed;
+    h.allowDeposit = allowDeposit;
+    const before = h.create.mock.calls.length;
+    const save = nhap('G03', 'chọn Tiền Cọc');
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText('Thiếu quyền thu cọc tại tòa.')).toBeTruthy();
+    fireEvent.click(save);
+    expect(h.create).toHaveBeenCalledTimes(before);
+  });
   it('toàn tòa nhà + Tiền Cọc ⇒ khoá Lưu, báo rõ lý do ở dòng Phòng', () => {
     const luu = nhap('toa', 'chọn Tiền Cọc');
     expect(luu.disabled).toBe(true);
