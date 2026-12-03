@@ -1,6 +1,6 @@
 import {financialReadNumber,financialReadRows} from '@/lib/financialReadValidation';
 import { reservationErrorMessage } from "@/lib/reservationIdentityRpc";
-import { readContractRoomDeposits, readReservationReceivedFacts, type ReservationReceivedInvoker } from "@/lib/reservationDepositReceived";
+import { readContractRoomDeposits, readReservationReceivedFacts } from "@/lib/reservationDepositReceived";
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { getSessionUser } from "@/lib/authSession";
@@ -192,7 +192,7 @@ export const useReservationDeposits = (buildingIds?: string[]) => {
       }
       // hermes-parity:end deposit-reservation-vouchers
       const received = await readReservationReceivedFacts(
-        (supabase.rpc as unknown as ReservationReceivedInvoker).bind(supabase),
+        supabase,
         selectedOrganizationId, rows.map(row => row.id),
       );
       return rows.map(row => {
