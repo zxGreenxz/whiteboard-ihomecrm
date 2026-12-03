@@ -2458,6 +2458,7 @@
       "command": "node --test <file>",
       "risk": "infrastructure",
       "includes": [
+        "ios/*.test.mjs",
         "infra/hermes-ai-gateway/server.test.mjs",
         "scripts/__tests__/meter-capture-sql.test.mjs",
         "scripts/__tests__/meter-capture-invoice-guard.test.mjs",

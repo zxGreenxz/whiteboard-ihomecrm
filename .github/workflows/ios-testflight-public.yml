@@ -1,0 +1,118 @@
+name: iHomeCRM Public TestFlight
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'mobile/upload-testflight.sh'
+      - '.github/workflows/ios-testflight-public.yml'
+  workflow_run:
+    workflows: [CI Gates]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.18.0'
+      - run: node --test ios/*.test.mjs
+      - run: bash -n mobile/upload-testflight.sh
+      - name: Build the public iPhone app without signing
+        run: |
+          xcodebuild -quiet -project ios/iHomeCRM.xcodeproj -scheme iHomeCRM -configuration Release \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/public-sim" CODE_SIGNING_ALLOWED=NO build
+          plist="$RUNNER_TEMP/public-sim/Build/Products/Release-iphonesimulator/iHomeCRM.app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.ihomecrm.mobile
+
+  release-request:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success' &&
+      contains(github.event.workflow_run.head_commit.message, 'upload testflight')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      requested: ${{ steps.release.outputs.requested }}
+      build: ${{ steps.release.outputs.build }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Match the release marker in the final commit of the push
+        id: release
+        run: node ios/release-request.mjs
+      - name: Verify the required aggregate in the triggering CI attempt
+        if: steps.release.outputs.requested == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_ID: ${{ github.event.workflow_run.id }}
+          CI_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$CI_ID/attempts/$CI_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "gate-aggregate") | .conclusion' | grep -Fx success
+
+  public:
+    needs: release-request
+    if: needs.release-request.outputs.requested == 'true'
+    runs-on: macos-26
+    timeout-minutes: 65
+    environment: ios-testflight
+    concurrency:
+      group: ihomecrm-public-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      PUBLIC_BUILD_NUMBER: ${{ needs.release-request.outputs.build }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.18.0'
+      - name: Test distribution against local fixtures
+        run: node --test ios/*.test.mjs
+      - name: Check the public Apple app, group and existing build
+        id: apple
+        env:
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+        run: node ios/public-testflight.mjs check
+      - name: Sign and upload the public iHomeCRM wrapper
+        if: steps.apple.outputs.upload_needed == 'true'
+        env:
+          IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROFILE_BASE64: ${{ secrets.IOS_PUBLIC_PROFILE_BASE64 }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+        run: bash mobile/upload-testflight.sh public
+      - name: Add the processed build to iHomeCRM Public and request beta review
+        env:
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+        run: node ios/public-testflight.mjs distribute

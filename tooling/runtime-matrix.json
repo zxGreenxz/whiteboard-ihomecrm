@@ -34,6 +34,12 @@
   ],
   "workflows": [
     {
+      "path": ".github/workflows/ios-testflight-public.yml",
+      "node": "24.18.0",
+      "deno": null,
+      "note": "Đưa vỏ iHomeCRM production lên nhóm thử ngoài khi CI của commit main có dấu phát bản đạt."
+    },
+    {
       "path": ".github/workflows/ios-testflight.yml",
       "node": "24.18.0",
       "deno": null,
