@@ -154,9 +154,10 @@ it('Khoản thu (thiết kế v2): màn rộng là bảng Tiền phòng · Đi�
   expect(o[3]?.getAttribute('title')).toBe('Phí dịch vụ 300.000 + khoản khác trên hoá đơn 100.000');
   // giảm trừ ngay dưới tổng tiền, chỉ "−200k" (chủ nhắn 26/10/2026); làm tròn không ghi
   expect(within(dong[1]).getByTestId('settlement-row-adjust').textContent).toBe('−200k');
-  expect(tien(dong[1])).toMatch(/7\.226\.300 đ\s*−200k$/);
+  expect(tien(dong[1])).toMatch(/7\.226\.300 đ\s*−200k/);
+  expect(within(dong[1]).getByText('Sổ thu · Sổ chủ nhà')).toBeTruthy();
   expect(tien(dong[1])).not.toMatch(/Giảm trừ|làm tròn|700/i);
-  // ngày · mã · sổ không còn trên dòng — nằm ở tooltip
+  // ngày và mã phiếu nằm ở tooltip
   expect(dong[1]?.getAttribute('title')).toMatch(/05\/10\/2026 · PT2 · Sổ chủ nhà$/);
   expect(tien(dong[2])).toMatch(/thu một phần \(hoá đơn 6\.000\.000\) — chia theo tỷ lệ/);
   expect(tien(dong[2])).not.toMatch(/tính theo kỳ/);
@@ -170,6 +171,7 @@ it('Khoản thu (thiết kế v2): màn rộng là bảng Tiền phòng · Đi�
   ve({ month: { ...monthV3(), statement: { ...st, vouchers } } });
   const hep = within(screen.getByTestId('settlement-income-card')).getAllByTestId('settlement-cash-row');
   expect(hep.map((r) => r.getAttribute('data-layout'))).toEqual(['list', 'stack', 'stack']);
+  expect(within(hep[2]).getByText('Sổ thu · Sổ quản lý')).toBeTruthy();
   expect(tien(hep[1])).toMatch(/^.*Tổng thu\s*7\.226\.300 đ\s*−200k.*Tiền phòng\s*6\.200\.000.*PDV\s*400\.000/);
 });
 
@@ -214,6 +216,32 @@ it('ô sổ: bấm "Chủ nhà nhận" lọc danh sách theo sổ chủ nhà (t�
   expect(thu().getAllByTestId('settlement-voucher-lines')[0]?.textContent).toBe('Tiền phòng 10.000.000 đ · Tiền điện 2.000.000 đ');
   // phiếu cọc không lẫn vào khoản thu — nằm ở "Khoản khác"
   expect(screen.getByTestId('settlement-other-vouchers')).toBeTruthy();
+});
+
+it('hiện sổ thu trên phiếu và số tiền từng sổ trong ô Chủ nhà nhận của quản trị', () => {
+  const st = monthV3().statement!;
+  const accounts = [
+    { id: '00000000-0000-4000-8000-000000000001', name: 'Tiền mặt', code: 'TM', amount: 12_000_000 },
+    { id: '00000000-0000-4000-8000-000000000002', name: 'Ngân hàng', code: 'NH', amount: 8_000_000 },
+  ];
+  const month = monthV3({}, {
+    landlord_income_accounts: accounts,
+    vouchers: st.vouchers.map((v, i) => accounts[i]
+      ? { ...v, account_name: accounts[i].name, account_code: accounts[i].code } : v),
+  });
+  ve({ month });
+  const thu = within(screen.getByTestId('settlement-income-card'));
+  expect(thu.getByText('Sổ thu · Tiền mặt (TM)')).toBeTruthy();
+  expect(thu.getByText('Sổ thu · Ngân hàng (NH)')).toBeTruthy();
+  const owner = screen.getByRole('button', { name: /Chủ nhà nhận/ });
+  for (const [label, amount] of [['Tiền mặt (TM)', '12.000.000 đ'], ['Ngân hàng (NH)', '8.000.000 đ']]) {
+    expect(tien(within(owner).getByText(label).parentElement)).toContain(amount);
+  }
+  fireEvent.click(owner);
+  expect(owner.getAttribute('aria-pressed')).toBe('true');
+  cleanup();
+  ve({ month, mode: 'public' });
+  expect(screen.queryByText(/Tiền mặt \(TM\)|Ngân hàng \(NH\)/)).toBeNull();
 });
 
 it('khung hẹp: hai nút chuyển Khoản thu / Khoản chi', () => {

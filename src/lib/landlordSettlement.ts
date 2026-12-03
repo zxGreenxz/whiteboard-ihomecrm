@@ -49,6 +49,7 @@ export const settlementVoucherSchema = z.object({
   type: z.enum(['INCOME', 'EXPENSE']),
   name: z.string().nullable(),
   account_name: z.string().nullable(),
+  account_code: z.string().nullish(),
   side: z.enum(['LANDLORD', 'MANAGER']),
   /** PNL: tính lợi nhuận · DEPOSIT: cọc/tiền khách trả thừa · EXCLUDED: không tính (vẫn liệt kê). */
   group: z.enum(['PNL', 'DEPOSIT', 'EXCLUDED']),
@@ -206,6 +207,13 @@ export const settlementStatementSchema = z.object({
   }).transform((p) => ({ ...p, deposit: p.deposit ?? p.landlord_deposit })),
   excluded: z.object({ voucher_count: z.number().int().nonnegative(), income: money, expense: money }),
   vouchers: z.array(settlementVoucherSchema),
+  /** Chi tiết ô Chủ nhà nhận của màn quản trị. Ảnh chốt cũ chỉ phân biệt được sổ theo tên. */
+  landlord_income_accounts: z.array(z.object({
+    id: z.string().guid().nullable(),
+    code: z.string().nullable(),
+    name: z.string().nullable(),
+    amount: money,
+  })).optional(),
   /** v3: lãi lỗ ĐÃ DUYỆT theo hạng mục. Ảnh cũ ⇒ null (ẩn khối "Theo hạng mục"). */
   categories: z.object({
     income: z.array(settlementCategorySchema),
