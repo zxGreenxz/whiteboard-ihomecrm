@@ -831,6 +831,44 @@ describe("thanh toán và số còn lại", () => {
 });
 
 describe("link công khai cho chủ nhà", () => {
+  it("chi tiết sổ thu theo kỳ: tách sổ trùng tên, giữ ảnh chốt, chỉ trả mã và tổng từng sổ cho quản trị", async () => {
+    await trongGiaoDich(async () => {
+      await asUser(CHU_A);
+      await chot("2025-02-01"); // ảnh cũ chỉ lưu tên sổ
+      const { token } = await rpc<{ token: string }>("public.landlord_share_link_create_v1($1, null)", [TOA_A]);
+      await asPostgres();
+      const migration = readFileSync(join(MIG_DIR, "20261203100406_quyet_toan_thu_theo_so_quy.sql"), "utf8")
+        .replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
+      await chay(migration);
+      await chay(migration);
+      await db.query("UPDATE public.accounts SET name = 'Quỹ mẫu' WHERE id IN ($1, $2)", [SO_CHU_NHA, SO_CHU_NHA_C]);
+      await db.query("UPDATE app_private.landlord_operation_terms SET landlord_account_ids = $2 WHERE building_id = $1",
+        [TOA_A, [SO_CHU_NHA, SO_CHU_NHA_C]]);
+      for (const tien of [120_000, 80_000]) {
+        await phieu({ loai: "INCOME", so: SO_CHU_NHA_C, thang: "2025-01-02", dong: [{ lop: "PNL", tien }] });
+      }
+      await asUser(CHU_A);
+      const admin = settlementMonthSchema.parse(await thang(TOA_A, "2025-01-01")).statement!;
+      expect(admin.landlord_income_accounts).toEqual([
+        { id: SO_CHU_NHA, name: "Quỹ mẫu", code: "TK1", amount: 10_000_000 },
+        { id: SO_CHU_NHA_C, name: "Quỹ mẫu", code: "TK5", amount: 200_000 },
+      ]);
+      expect(admin.totals.landlord_collected).toBe(10_200_000);
+      expect(admin.vouchers.filter((v) => v.account_name === "Quỹ mẫu").map((v) => v.account_code)).toContain("TK5");
+      const old = settlementMonthSchema.parse(await thang(TOA_A, "2025-02-01")).statement!;
+      expect(old.landlord_income_accounts).toEqual([{ id: null, name: "Sổ chủ nhà", code: null, amount: 1_000_000 }]);
+      await asUser(null);
+      const pub = await rpc<Json>("public.landlord_settlement_public_v1($1, '2025-01-01'::date)", [token]);
+      const statement = (pub.month as Json).statement as Json;
+      expect(statement).not.toHaveProperty("landlord_income_accounts");
+      for (const v of statement.vouchers as Json[]) {
+        expect(v).not.toHaveProperty("account_id");
+        expect(v).not.toHaveProperty("account_code");
+        expect(v.account_name).not.toBe("Quỹ mẫu");
+      }
+    });
+  });
+
   it("anon đọc được qua token, không lộ id; token thu hồi/sai trả NULL", async () => {
     await trongGiaoDich(async () => {
       await asUser(CHU_A);
