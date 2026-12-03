@@ -155,7 +155,7 @@ export async function withMeterCaptureBrowserFixture({context,lease,directory:pa
       const [capture]=psqlJson(test,`SELECT id,client_id FROM app_private.meter_captures WHERE id=${lit(id)} AND organization_id=${lit(fixture.organizationId)} AND meter_id=${lit(fixture.meterId)} AND contract_id=${lit(fixture.contractId)} AND actor_id=${lit(fixture.actorId)} AND status='QUEUED' AND media_received`);assert.equal(capture?.id,id,'Worker capture scope mismatch');
       if(!created.captureIds.includes(id))created.captureIds.push(id);if(!created.clientIds.includes(capture.client_id))created.clientIds.push(capture.client_id);
       // Only this exact capture is passed to the reviewed one-job launcher.
-      activeWorker=child(process.execPath,[launcher,'--capture',id],env);
+      activeWorker=child(process.execPath,[launcher,'--capture',id],{...env,CI_METER_FIXTURE_ACTOR:fixture.actorId});
       assert.equal(await activeWorker.done,0,'TEST worker did not commit and invalidate its temporary token');activeWorker=null;
       await assertTestLease(lease,test);return {captureId:id,completed:true};
      };

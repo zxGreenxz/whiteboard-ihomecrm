@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { claimFixtureSql, safeMeterAiDiagnostic } from '../test-env/ci-meter-worker.mjs';
-import { METER_DEMO_ORG, METER_TEST_REF } from '../test-env/meter-capture-fixture.mjs';
+import { METER_TEST_ORG, METER_TEST_REF } from '../test-env/meter-capture-fixture.mjs';
 import { BrowserCaseFailure, recordBrowserReport, runFleetBrowserGroups } from '../ci-live-browser-fixtures.mjs';
 
 const meter = '.e2e-fleet/specs/meter-capture-live.spec.ts';
@@ -193,8 +193,8 @@ test('TEST worker claims only the owned capture under the current lease, includi
   await db.query('INSERT INTO test_env.danh_dau VALUES($1)',[METER_TEST_REF]);
   await db.query('INSERT INTO test_env.active_run VALUES(true,$1)',[lease]);
   await db.query("INSERT INTO test_env.meter_capture_fixtures VALUES($1,'ACTIVE')",[
-    JSON.stringify({actorId:actor,organizationId:METER_DEMO_ORG,meterId,contractId,expectedBuildSha:sha,projectRef:METER_TEST_REF})]);
-  await db.query("INSERT INTO app_private.meter_captures(id,actor_id,organization_id,meter_id,contract_id,status,media_received) VALUES($1,$2,$3,$4,$5,'QUEUED',true)",[captureId,actor,METER_DEMO_ORG,meterId,contractId]);
+    JSON.stringify({actorId:actor,organizationId:METER_TEST_ORG,meterId,contractId,expectedBuildSha:sha,projectRef:METER_TEST_REF})]);
+  await db.query("INSERT INTO app_private.meter_captures(id,actor_id,organization_id,meter_id,contract_id,status,media_received) VALUES($1,$2,$3,$4,$5,'QUEUED',true)",[captureId,actor,METER_TEST_ORG,meterId,contractId]);
   await db.query("INSERT INTO app_private.meter_capture_jobs(capture_id,state) VALUES($1,'QUEUED')",[captureId]);
   const state=async id=>(await db.query('SELECT state FROM app_private.meter_capture_jobs WHERE capture_id=$1',[id])).rows[0]?.state;
   async function rejectsWithoutClaim(actorId,revision,token) {
