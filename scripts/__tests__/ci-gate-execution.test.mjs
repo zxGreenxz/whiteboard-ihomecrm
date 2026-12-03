@@ -92,17 +92,16 @@ test('pull_request defers only main-only credential gates; main and other gates 
   assert.equal(deferMainOnlyGates(quiet, { eventName: 'pull_request', registry }), quiet);
 });
 
-test('credentialed gates use protected main secrets and explicitly mapped public variables', () => {
+test('credentialed CI gates use protected main secrets; browser credentials stay local', () => {
   const live = Object.values(GATE_REGISTRY).filter((gate) => gate.requires?.length);
   const workflow = readFileSync(new URL('../../.github/workflows/ci-gates.yml', import.meta.url), 'utf8');
-  const publishableKey = 'TEST_SUPABASE_PUBLISHABLE_KEY';
-  assert.ok(workflow.includes(publishableKey + ': ${{ vars.' + publishableKey + ' }}'));
-  assert.ok(!MAIN_ONLY_CREDENTIALS.includes(publishableKey));
+  assert.ok(!workflow.includes('TEST_SUPABASE_DB_PASSWORD'));
+  assert.ok(!workflow.includes('TEST_SUPABASE_SECRET_KEY'));
   assert.ok(live.length >= 15, 'anti-vacuous: registry still declares credentialed gates');
   for (const gate of live) {
     assert.ok(gate.requires.some(name => MAIN_ONLY_CREDENTIALS.includes(name)), gate.id);
     for (const name of gate.requires) {
-      assert.ok(MAIN_ONLY_CREDENTIALS.includes(name) || (gate.job === 'live-browser-tests' && name === publishableKey), `${gate.id}: ${name}`);
+      assert.ok(MAIN_ONLY_CREDENTIALS.includes(name), `${gate.id}: ${name}`);
     }
   }
 });

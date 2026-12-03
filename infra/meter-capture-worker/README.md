@@ -2,6 +2,14 @@
 
 Worker CPU kéo một tác vụ mỗi lần qua Edge `meter-capture-worker`. Không nhận khoá service-role, URL media từ người dùng hoặc kết nối trực tiếp database. Original phải được Edge đọc lại từ bucket riêng tư `meter-capture-media`, kiểm SHA-256 theo luồng và chữ ký định dạng trước khi đưa vào hàng đợi. Ảnh và video chỉ đủ điều kiện xác nhận sau khi worker giải mã thành công; video còn phải qua phép đo thời lượng bằng FFprobe.
 
+## Các bài kiểm chuyên biệt của bộ đọc đồng hồ đang tạm hoãn
+
+Từ ngày 03/12/2026, theo quyết định của chủ dự án, các đợt phát hành bỏ bài trình duyệt `meter-capture-live.spec.ts` và phép kiểm tích hợp Docker `meter-capture-runtime / cpu-runtime` vì tính năng đọc đồng hồ bằng AI chưa được sử dụng. Cả hai mang trạng thái **tạm hoãn** cho đến khi chủ dự án sửa lỗi và chủ động bật lại. Workflow Docker vẫn cho chạy tay trên Linux để kiểm CPU với ảnh và clip tổng hợp. Các bài unit, kiểm nhập chỉ số thủ công, tính tiền, hóa đơn, tải ảnh và đọc CCCD vẫn được chọn theo phạm vi thay đổi. [Manifest tạm hoãn](../../tooling/deferred-modules.json) · [Quy trình phát hành](../../docs/engineering/PROJECT_CONTRACT.md)
+
+Trong lần kiểm trên TEST, worker giải mã đúng QR của clip. Bộ đọc CPU trả `unreadable`, AI trả `error` và lượt đọc chuyển sang `REVIEW` để người dùng đối chiếu. Clip cũ đặt cả mã thanh ghi và đơn vị kWh dưới dãy số. PR #563 đã sửa bố cục mẫu, và phép kiểm CPU đã đọc đúng 120,25 kWh trên clip mới. Kết quả đọc qua toàn bộ luồng trình duyệt và AI trên TEST với mẫu mới vẫn chưa được xác nhận. [PR #563 và kết quả kiểm](https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/563)
+
+Session local ngày 03/12 thiếu khóa riêng của worker TEST và dịch vụ AI để chạy lại bài trình duyệt. Đó là điều kiện chạy thử. Nguyên nhân phản hồi `error` của AI ở lần chạy trước chưa được xác định. Khi khôi phục, chủ dự án cấu hình worker TEST, gỡ mục `meter-capture-live` trong manifest và chạy lại bài trình duyệt với clip đã sửa để xác nhận cả hai bộ đọc. Để đưa bài Docker trở lại các đợt phát hành, khôi phục trigger push/PR của workflow và bỏ trạng thái `deferred` của suite `meter-capture-runtime` trong ma trận.
+
 ## Cấu hình máy chạy
 
 - Linux x86_64, Docker Compose, 2 CPU, 4 GB RAM; tối đa 1 GB thư mục tạm. Không mở cổng nghe.

@@ -7,7 +7,7 @@ import { createGatePlan, planFromGit } from "../lib/gate-plan.mjs";
 import { aggregateGateEvidence } from "../lib/gate-evidence.mjs";
 import { readGateEvidence, validAggregateForRun } from "../promote-to-production.mjs";
 import {
-  LOCAL_E2E_EVIDENCE_DIR, PROD_SUPABASE_REF, TEST_SUPABASE_REF, applyLocalE2eEvidence, classifyTarget, createLocalE2eReceipt,
+  LOCAL_E2E_EVIDENCE_DIR, PROD_SUPABASE_REF, TEST_SUPABASE_REF, VOUCHER_DETAIL_SPEC, applyLocalE2eEvidence, classifyTarget, createLocalE2eReceipt,
   describeLocalEvidence, summarizePlaywrightReport, validateLocalE2eReceipt,
 } from "../lib/gate-e2e-local-evidence.mjs";
 import { dirtyEntries, extractBuildSha, extractSupabaseRefs, probeTarget, referencedScripts, resolveRunAgent, verifyTestTarget, worktreeDirt } from "../lib/e2e-fleet-runner.mjs";
@@ -20,7 +20,7 @@ const OTHER_TREE = "f".repeat(40);
 const NOW = Date.parse("2026-10-19T10:00:00Z");
 const COMMITTED = Date.parse("2026-10-19T08:00:00Z");
 const row = (file, patch = {}) => ({ file, tests: 3, passed: 3, failed: 0, skipped: 0, flaky: 0, ...patch });
-const IDENTITY = { targetSupabaseRef: TEST_SUPABASE_REF, targetBuildSha: null, actor: { gitUser: "Fixture", agent: "claude" }, reportSha256: "a".repeat(64) };
+const IDENTITY = { targetSupabaseRef: TEST_SUPABASE_REF, targetBuildSha: COMMIT, actor: { gitUser: "Fixture", agent: "claude" }, reportSha256: "a".repeat(64) };
 const receipt = (specs = [row(SPEC_A)], patch = {}) => ({
   ...createLocalE2eReceipt({
     commit: COMMIT, fleetTree: TREE, target: { kind: "loopback", origin: "http://localhost:8080" }, ...IDENTITY,
@@ -28,7 +28,7 @@ const receipt = (specs = [row(SPEC_A)], patch = {}) => ({
     startedAt: "2026-10-19T09:00:00.000Z", completedAt: "2026-10-19T09:10:00.000Z", specs,
   }), ...patch,
 });
-const known = { [COMMIT]: { fleetTree: TREE, committedAt: COMMITTED, isAncestor: true } };
+const known = { [COMMIT]: { fleetTree: TREE, committedAt: COMMITTED, isAncestor: true, inputsMatch: true } };
 const context = (patch = {}) => ({ planFleetTree: TREE, resolveCommit: (sha) => known[sha] ?? null, now: NOW, ...patch });
 const obligation = (files = [SPEC_A]) => ({ suiteId: "e2e-fleet", kind: "live-browser", files, reason: "Live browser evidence requires affected preview/role; not default CI pass" });
 const basePlan = (files) => ({ unavailable: [obligation(files)] });
@@ -59,6 +59,15 @@ describe("local E2E receipt satisfies only an exact, fully green fleet obligatio
     expect(validateLocalE2eReceipt(receipt(), context({ planFleetTree: OTHER_TREE })).problems).toContain("Fleet tree changed after the run");
     expect(apply([receipt()], [SPEC_A], { planFleetTree: null }).unavailable).toHaveLength(1);
   });
+  it("requires the voucher browser spec and all JWT cases in the same receipt", () => {
+    const plan = { unavailable: [{ ...obligation([VOUCHER_DETAIL_SPEC]), suiteId: "voucher-detail-read-test" }] };
+    const good = receipt([row(VOUCHER_DETAIL_SPEC)], { suiteId: "voucher-detail-read-test", jwtCases: 33 });
+    const withReceipt = r => applyLocalE2eEvidence(plan, { ...context(), receipts: [{ path: "run.json", receipt: r }] });
+    expect(withReceipt(good).unavailable).toEqual([]);
+    for (const patch of [{ jwtCases: 32 }, { suiteId: "e2e-fleet" }, { specs: [row(SPEC_A)] }, { targetBuildSha: null }, { schemaVersion: 1 }]) {
+      expect(withReceipt({ ...good, ...patch }).unavailable).toHaveLength(1);
+    }
+  });
   it("one red spec blocks, even when another green receipt of the same commit covers it", () => {
     const red = receipt([row(SPEC_A, { passed: 2, failed: 1 })]);
     expect(apply([red], [SPEC_A]).unavailable).toHaveLength(1);
@@ -80,19 +89,19 @@ describe("local E2E receipt satisfies only an exact, fully green fleet obligatio
   });
   it("a red receipt binds to its commit: a later fixed commit can turn it green, an older green cannot", () => {
     const FIXED = "d".repeat(40); const OLDER = "b".repeat(40);
-    const lineage = { ...known, [FIXED]: { fleetTree: TREE, committedAt: COMMITTED, isAncestor: true }, [OLDER]: { fleetTree: TREE, committedAt: COMMITTED, isAncestor: true } };
+    const lineage = { ...known, [FIXED]: { fleetTree: TREE, committedAt: COMMITTED, isAncestor: true, inputsMatch: true }, [OLDER]: { fleetTree: TREE, committedAt: COMMITTED, isAncestor: true, inputsMatch: true } };
     // History: OLDER → COMMIT (red) → FIXED (app fixed, same fleet tree).
     const isAncestorCommit = (a, b) => (a === OLDER && [COMMIT, FIXED].includes(b)) || (a === COMMIT && b === FIXED);
     const red = receipt([row(SPEC_A, { passed: 2, failed: 1 })]);
-    const greenFixed = receipt(undefined, { commit: FIXED });
-    const greenOlder = receipt(undefined, { commit: OLDER });
+    const greenFixed = receipt(undefined, { commit: FIXED, targetBuildSha: FIXED });
+    const greenOlder = receipt(undefined, { commit: OLDER, targetBuildSha: OLDER });
     const ctx = { resolveCommit: (sha) => lineage[sha] ?? null, isAncestorCommit };
     expect(apply([red, greenFixed], [SPEC_A], ctx).unavailable).toEqual([]);
     expect(apply([red, greenFixed], [SPEC_A], ctx).localEvidence[0].receipts.map((r) => r.commit)).toEqual([FIXED]);
     expect(apply([red, greenOlder], [SPEC_A], ctx).unavailable).toHaveLength(1);
     expect(apply([red, receipt()], [SPEC_A], ctx).unavailable).toHaveLength(1);
     // A newer red supersedes a green that came before it.
-    const redFixed = receipt([row(SPEC_A, { passed: 0, failed: 3 })], { commit: FIXED });
+    const redFixed = receipt([row(SPEC_A, { passed: 0, failed: 3 })], { commit: FIXED, targetBuildSha: FIXED });
     expect(apply([receipt(), redFixed], [SPEC_A], ctx).unavailable).toHaveLength(1);
   });
   it("forged commit SHA or tree blocks", () => {
@@ -113,7 +122,7 @@ describe("local E2E receipt satisfies only an exact, fully green fleet obligatio
     for (const patch of [
       { status: "failed" }, { environment: "PRODUCTION" }, { target: { kind: "loopback", origin: "https://ptcrm.vercel.app" } },
       { target: { kind: "test-env-preview", origin: "https://ptcrm.vercel.app" } }, { token: "x" },
-      { schemaVersion: 2 }, { suiteId: "voucher-detail-read-test" }, { completedAt: "2026-10-20T00:00:00.000Z" },
+      { schemaVersion: 3 }, { suiteId: "voucher-detail-read-test" }, { completedAt: "2026-10-20T00:00:00.000Z" },
       { runId: "local" }, { specs: [] }, { specs: [{ ...row(SPEC_A), title: "x" }] }, { specs: [row(SPEC_A), row(SPEC_A)] },
       { specs: [row("src/foo.spec.ts")] }, { runner: { node: "v22", playwright: "1", password: "x" } },
       { targetSupabaseRef: PROD_SUPABASE_REF }, { targetSupabaseRef: "abcdefghijklmnopqrst" }, { targetSupabaseRef: undefined },
@@ -122,8 +131,8 @@ describe("local E2E receipt satisfies only an exact, fully green fleet obligatio
     ]) expect(validateLocalE2eReceipt(receipt(undefined, patch), context()).valid, JSON.stringify(patch)).toBe(false);
     expect(validateLocalE2eReceipt(null, context()).valid).toBe(false);
     expect(apply([null], [SPEC_A]).unavailable).toHaveLength(1);
-    // targetBuildSha is recorded, never required.
-    expect(validateLocalE2eReceipt(receipt(undefined, { targetBuildSha: "9".repeat(40) }), context()).valid).toBe(true);
+    // The local server must serve the tested commit.
+    expect(validateLocalE2eReceipt(receipt(undefined, { targetBuildSha: "9".repeat(40) }), context()).valid).toBe(false);
   });
   it("a run that did not finish cleanly is a red receipt even when every row is green", () => {
     const base = receipt();
@@ -141,7 +150,7 @@ describe("local E2E receipt satisfies only an exact, fully green fleet obligatio
     expect(rejected[1].path).toBe(`${LOCAL_E2E_EVIDENCE_DIR}/r6.json`);
   });
   it("never satisfies other suites or obligations without the live-browser kind", () => {
-    const plan = { unavailable: [{ ...obligation(), suiteId: "voucher-detail-read-test" }, { suiteId: "e2e-fleet", reason: "Selected mapping has no owned active tests" }, { suiteId: "e2e-fleet", files: [SPEC_A], reason: "Runner belongs to a separate workflow" }] };
+    const plan = { unavailable: [{ ...obligation(), suiteId: "unrelated-suite" }, { suiteId: "e2e-fleet", reason: "Selected mapping has no owned active tests" }, { suiteId: "e2e-fleet", files: [SPEC_A], reason: "Runner belongs to a separate workflow" }] };
     const p = applyLocalE2eEvidence(plan, { receipts: [{ path: "r.json", receipt: receipt() }], ...context() });
     expect(p.unavailable).toEqual(plan.unavailable);
   });
@@ -294,7 +303,7 @@ function gitFixture() {
 function writeReceipt({ git, put }, name, patch = {}, { commit: doCommit = true } = {}) {
   const commit = git("rev-parse", "HEAD");
   const r = createLocalE2eReceipt({
-    commit, fleetTree: git("rev-parse", "HEAD:.e2e-fleet"), target: { kind: "loopback", origin: "http://127.0.0.1:5173" }, ...IDENTITY,
+    commit, fleetTree: git("rev-parse", "HEAD:.e2e-fleet"), target: { kind: "loopback", origin: "http://127.0.0.1:5173" }, ...IDENTITY, targetBuildSha: commit,
     runner: { node: process.version, playwright: "1.61.1" }, runId: "0b6c7a52-6a55-4b40-9a59-3b1f4bb2a002",
     // Committer time is floored to seconds, so "now" is never before the commit.
     startedAt: new Date().toISOString(), completedAt: new Date().toISOString(), specs: [row(SPEC_A)],
@@ -311,7 +320,7 @@ describe("planFromGit reads committed receipts from the planned snapshot", () =>
     fx.put(SPEC_A, "test('a2', () => {});\n"); fx.git("add", "-A"); fx.git("commit", "-qm", "spec");
     if (state !== 'missing') writeReceipt(fx, "green");
     // Staged snapshot (gate:truoc-push) reads the same receipt from the index.
-    if (state === 'staged' || state === 'stale') { fx.put("docs/note.md", "x"); fx.git("add", "docs/note.md"); }
+    if (state === 'stale') { fx.put("docs/note.md", "x"); fx.git("add", "docs/note.md"); }
     if (state === 'stale') {
       fx.git("commit", "-qm", "docs");
       fx.put(SPEC_A, "test('a3', () => {});\n"); fx.git("add", "-A"); fx.git("commit", "-qm", "edit after run");
@@ -349,6 +358,16 @@ describe("planFromGit reads committed receipts from the planned snapshot", () =>
     const ok = planFromGit({ root: fx.root, mode: "commit", base, head: "HEAD" });
     expect(fleetBlocked(ok)).toBe(false);
     expect(ok.localEvidence[0].receipts.map((r) => r.path)).toEqual([`${LOCAL_E2E_EVIDENCE_DIR}/3-green-fixed.json`]);
+  });
+  it("rejects a receipt after application or fixture inputs change with the fleet tree unchanged", () => {
+    const fx = gitFixture(); const base = fx.git("rev-parse", "HEAD");
+    fx.put(SPEC_A, "test('affected', () => {});\n"); fx.git("add", SPEC_A); fx.git("commit", "-qm", "spec");
+    writeReceipt(fx, "green");
+    expect(fleetBlocked(planFromGit({ root:fx.root, mode:"commit", base }))).toBe(false);
+    fx.put("src/app.ts", "export const revision = 2;\n"); fx.git("add", "src/app.ts");
+    expect(fleetBlocked(planFromGit({ root:fx.root, mode:"staged", base }))).toBe(true);
+    fx.git("commit", "-qm", "change application");
+    expect(fleetBlocked(planFromGit({ root:fx.root, mode:"commit", base }))).toBe(true);
   });
   it("staged mode reads receipt and fleet tree from the index, not from HEAD", () => {
     const fx = gitFixture(); const base = fx.git("rev-parse", "HEAD");

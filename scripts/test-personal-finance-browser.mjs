@@ -4,7 +4,7 @@
 //
 //   node scripts/test-personal-finance-browser.mjs                 # chạy riêng spec personal-finance-real
 //   node scripts/test-personal-finance-browser.mjs --self-check    # chỉ cấp + dọn fixture, không mở trình duyệt
-//   node scripts/test-personal-finance-browser.mjs --wrap -- node scripts/e2e-fleet-bien-nhan.mjs
+//   node scripts/test-personal-finance-browser.mjs --wrap -- node <browser-script>
 //     Cấp fixture (PERSONAL_FINANCE_TEST_FIXTURES) cho MỘT LỆNH NGOÀI rồi dọn: dùng khi runner
 //     biên nhận chạy cả bộ spec bắt buộc trong một lượt Playwright. Lệnh bọc tự chấm từng spec;
 //     mã thoát của nó được trả lại nguyên vẹn, và khi nó thoát 0 thì vẫn đòi lượt ghi thật của
@@ -146,6 +146,13 @@ async function main(){
  assert(!wrapped || wrapped.length > 0, 'Usage: --wrap -- <command> [args...]');
  assert(!(wrapped && preflightOnly), '--wrap and --self-check are exclusive');
  const spec = 'specs/personal-finance-real.spec.ts';
+ if (wrapped && wrapped[1] && resolve(root,wrapped[1]) === resolve(root,'scripts/e2e-fleet-bien-nhan.mjs')) {
+   // The official runner provisions this fixture itself. Delegate before taking the shared TEST lease.
+   const command = spawn(process.execPath,[resolve(root,wrapped[1]),...wrapped.slice(2),'--spec','.e2e-fleet/'+spec],
+     {cwd:root,env:process.env,stdio:'inherit',windowsHide:true});
+   process.exitCode = await new Promise((yes,no)=>{command.once('error',no);command.once('exit',code=>yes(code??1));});
+   return;
+ }
  if (!preflightOnly) assert(existsSync(resolve(root, '.e2e-fleet', spec)), 'Real browser spec missing');
  const cred=credential(),{test}=await ketNoi(cred);
  await batBuocDichTest(cred,test);

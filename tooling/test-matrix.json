@@ -2332,8 +2332,8 @@
     {
       "id": "voucher-detail-read-test",
       "runner": "playwright",
-      "ciJob": "live-browser-tests",
-      "command": "node scripts/ci-live-browser.mjs --suite voucher-detail-read-test <selected-specs>",
+      "ciJob": "gate-aggregate (biên nhận trình duyệt local)",
+      "command": "npm run e2e:fleet:bien-nhan",
       "risk": "authorization",
       "includes": [
         ".e2e-fleet/specs/voucher-detail-read-scope.spec.ts"
@@ -2341,13 +2341,13 @@
       "ciJobs": [
         {
           "workflow": ".github/workflows/ci-gates.yml",
-          "job": "live-browser-tests"
+          "job": "gate-aggregate"
         }
       ],
-      "environment": "ci",
-      "note": "CI chạy phép kiểm JWT, sau đó kiểm chi tiết phiếu trên trình duyệt với ứng dụng của đúng commit và Supabase TEST.",
+      "environment": "local",
+      "note": "Session chạy 33 ca JWT và spec đọc chi tiết phiếu trên Supabase TEST. GitHub kiểm biên nhận cùng commit và môi trường.",
       "workflowOwner": ".github/workflows/ci-gates.yml",
-      "ciExecutor": "gate-registry"
+      "ciExecutor": "local-evidence"
     },
     {
       "id": "e2e-personal-finance-demo",
@@ -2394,8 +2394,8 @@
     {
       "id": "e2e-fleet",
       "runner": "playwright",
-      "ciJob": "live-browser-tests",
-      "command": "node scripts/ci-live-browser.mjs --suite e2e-fleet <selected-specs>",
+      "ciJob": "gate-aggregate (biên nhận trình duyệt local)",
+      "command": "npm run e2e:fleet:bien-nhan",
       "risk": "normal",
       "includes": [
         ".e2e-fleet/specs/**/*.spec.ts"
@@ -2410,16 +2410,16 @@
         ".e2e-fleet/specs/copilot-room-pass-consent.spec.ts",
         ".e2e-fleet/specs/bank-events.spec.ts"
       ],
-      "note": "CI chạy các spec được chọn trên ứng dụng của đúng commit và Supabase TEST. Phần tạm hoãn được quản lý trong deferredModules.",
+      "note": "Session chạy các spec liên quan trên bản dựng của commit và Supabase TEST. GitHub kiểm biên nhận của đúng bộ và toàn bộ đầu vào trước khi phát hành.",
       "ciJobs": [
         {
           "workflow": ".github/workflows/ci-gates.yml",
-          "job": "live-browser-tests"
+          "job": "gate-aggregate"
         }
       ],
-      "environment": "ci",
+      "environment": "local",
       "workflowOwner": ".github/workflows/ci-gates.yml",
-      "ciExecutor": "gate-registry"
+      "ciExecutor": "local-evidence"
     },
     {
       "id": "network-center-worker",
@@ -2738,6 +2738,8 @@
     {
       "id": "meter-capture-runtime",
       "workflowOwner": ".github/workflows/meter-capture-runtime.yml",
+      "status": "deferred",
+      "deferredReason": "Chủ dự án tạm hoãn kiểm tích hợp Docker dành riêng cho bộ đọc đồng hồ. Workflow chạy tay khi sửa bộ đọc; xem infra/meter-capture-worker/README.md.",
       "runner": "node --test",
       "ciJob": "Meter capture CPU runtime / cpu-runtime",
       "command": "node --test infra/meter-capture-worker/runtime.test.mjs",

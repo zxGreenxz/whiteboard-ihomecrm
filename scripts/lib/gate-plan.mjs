@@ -5,11 +5,11 @@ import ts from "typescript";
 import yaml from "js-yaml";
 import { globSangRegex, khopGlob, phanLoai } from "../check-risk-classifier.mjs";
 import { isDeferredGate, isDeferredTest, DEFERRED_TEST_PATTERNS } from "./deferred-modules.mjs";
-import { GATE_REGISTRY, GENERATOR_REGISTRY, isOfflineBrowserSelection, isCiTestBrowserSuite } from "./gate-registry.mjs";
+import { GATE_REGISTRY, GENERATOR_REGISTRY, isOfflineBrowserSelection } from "./gate-registry.mjs";
 import { shardCountForSuite } from "./gate-test-shards.mjs";
 import { isTimezoneTest } from "./timezone-suite.mjs";
 import { indexInputConflicts } from "./local-gate-snapshot.mjs";
-import { LIVE_BROWSER_OBLIGATION, LOCAL_E2E_EVIDENCE_DIR, applyLocalE2eEvidence, gitFleetResolver } from "./gate-e2e-local-evidence.mjs";
+import { LIVE_BROWSER_OBLIGATION, LOCAL_E2E_EVIDENCE_DIR, LOCAL_E2E_SUITES, applyLocalE2eEvidence, gitFleetResolver } from "./gate-e2e-local-evidence.mjs";
 
 const riskDefault = JSON.parse(readFileSync(new URL("../../tooling/risk-map.json", import.meta.url), "utf8"));
 const testsDefault = JSON.parse(readFileSync(new URL("../../tooling/test-matrix.json", import.meta.url), "utf8"));
@@ -123,7 +123,8 @@ export function createGatePlan({ changes = [], snapshot, full = false, environme
   const profiles = new Set(); const reasons = [];
   const paths = unique(changes.flatMap((c) => [c.path, c.oldPath].filter(Boolean)).map((p) => p.replace(/\\/g, "/")));
   const gates = new Set(["secret-scan"]); const generators = new Set(); const changesByRule = new Map(); const directTests = new Set(); const offlinePaths = new Set();
-  let fullFallback = full || snapshot.source === "unknown-base"; let money = false; let auth = false; let tierReview = false;
+  const fullScope = full || snapshot.source === "unknown-base";
+  let fullFallback = fullScope; let money = false; let auth = false; let tierReview = false;
   const add = (profile, path, reason) => { profiles.add(profile); reasons.push({ path, profile, reason }); };
   if (fullFallback) add("shared-tooling", null, full ? "explicit --full" : "No verified diff base; full active fallback");
   for (const c of changes) {
@@ -209,8 +210,7 @@ export function createGatePlan({ changes = [], snapshot, full = false, environme
     }
     for (const rule of rules.filter((r) => r.workflowOwner && r.workflowOwner !== ".github/workflows/ci-gates.yml")) requireExternal(rule.workflowOwner, suite, rule.jobs ?? []);
     rules = rules.filter((r) => !r.workflowOwner || r.workflowOwner === ".github/workflows/ci-gates.yml");
-    const runOnTest = environment === 'ci' && isCiTestBrowserSuite(suite.id) && suite.ciExecutor === 'gate-registry';
-    let all = fullFallback && (suite.runner !== "playwright" || runOnTest) && suite.workflowOwner === ".github/workflows/ci-gates.yml";
+    let all = fullFallback && (suite.runner !== "playwright" || (fullScope && LOCAL_E2E_SUITES.includes(suite.id))) && suite.workflowOwner === ".github/workflows/ci-gates.yml";
     let files = unique(testFiles.filter((f) => owned(f, suite) && (all || directTests.has(f) || rules.some((r) => matches(f, r.testPatterns)))));
     if (suite.id === "node-native") files = files.filter((f) => !f.includes("/network-center-"));
     if (!files.length) { if (rules.length) unavailable.push({ suiteId: suite.id, reason: "Selected mapping has no owned active tests" }); continue; }
@@ -249,11 +249,11 @@ export function createGatePlan({ changes = [], snapshot, full = false, environme
     suiteSelections.push(selection);
     if (suite.runner === "playwright") {
       browserRequirements.push({ suiteId: suite.id, files, viewports: selection.viewports.length ? selection.viewports : ["affected"], reason: selection.reason });
-      if (environment === 'local' && localFeedback && isCiTestBrowserSuite(suite.id) && suite.ciExecutor === 'gate-registry') {
-        Object.assign(browserRequirements[browserRequirements.length - 1], { status: 'pending-ci', job: 'live-browser-tests' });
+      if (environment === 'local' && localFeedback && LOCAL_E2E_SUITES.includes(suite.id)) {
+        Object.assign(browserRequirements[browserRequirements.length - 1], { status: 'pending-local-receipt' });
         continue;
       }
-      if (!runOnTest && !isOfflineBrowserSelection(suite.id, files)) { unavailable.push({ suiteId: suite.id, kind: LIVE_BROWSER_OBLIGATION, files, reason: "Live browser evidence requires affected preview/role; not default CI pass" }); continue; }
+      if (!isOfflineBrowserSelection(suite.id, files)) { unavailable.push({ suiteId: suite.id, kind: LIVE_BROWSER_OBLIGATION, files, reason: "Live browser evidence requires affected preview/role; not default CI pass" }); continue; }
     }
     const id = `suite:${suite.id}`;
     if (registry[id]) gates.add(id); else unavailable.push({ suiteId: suite.id, reason: "Runner belongs to a separate workflow" });
@@ -318,7 +318,7 @@ export function planFromGit({ root, mode = "staged", base, head = "HEAD", full =
     const receipts = entries.filter((e) => e.path.startsWith(`${LOCAL_E2E_EVIDENCE_DIR}/`) && e.path.endsWith(".json")).map((e) => {
       try { return { path: e.path, receipt: JSON.parse(read(tree, e.path)) }; } catch { return { path: e.path, receipt: null }; }
     });
-    const { fleetTreeOf, resolveCommit, isAncestorCommit } = gitFleetResolver(git, target);
+    const { fleetTreeOf, resolveCommit, isAncestorCommit } = gitFleetResolver(git, target, tree);
     p = applyLocalE2eEvidence(p, { receipts, planFleetTree: fleetTreeOf(tree), resolveCommit, isAncestorCommit });
   }
   for (const obligation of p.requiredExternalWorkflows) {

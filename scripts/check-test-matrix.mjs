@@ -23,6 +23,7 @@ import yaml from 'js-yaml';
 import { laCI, lietKeUntracked, phanCap } from './lib/git-scope.mjs';
 import { isDeferredTest } from './lib/deferred-modules.mjs';
 import { getGate } from './lib/gate-registry.mjs';
+import { LOCAL_E2E_SUITES } from './lib/gate-e2e-local-evidence.mjs';
 import { selectionDigest } from './lib/selected-vitest.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -187,8 +188,7 @@ export function validateRegistrySuite({ suite, doc, files, resolveGate = getGate
   const correctRunner = suite.runner === 'node --test' ? gate?.command === 'node' && args.includes('--test')
     : suite.runner.startsWith('vitest') ? gate?.command === 'node' && (boundedVitest || args[0]?.endsWith('/vitest.mjs'))
       : suite.runner.startsWith('deno') ? gate?.command === 'deno'
-        : suite.runner.startsWith('playwright') ? (args[0]?.includes('playwright') ||
-          (gate?.job === 'live-browser-tests' && args.slice(0,3).join(' ') === 'scripts/ci-live-browser.mjs --suite ' + suite.id)) : false;
+        : suite.runner.startsWith('playwright') ? args[0]?.includes('playwright') : false;
   if (!correctRunner) problems.push(`${suite.id}: registry uses a different runner`);
   if (boundedVitest) {
     const expected = ['scripts/run-selected-vitest.mjs', '--plan', '.gate-evidence/plan.json', '--selection-digest', selectionDigest(files)];
@@ -289,6 +289,16 @@ function main(argv) {
     loiLenhCi.push(...validateRegistrySuite({ suite, doc, files: registryFiles.get(suite.id) }));
   }
 
+  for (const id of LOCAL_E2E_SUITES) {
+    const suite = matrix.suites.find(entry => entry.id === id);
+    const workflow = '.github/workflows/ci-gates.yml';
+    if (suite?.runner !== 'playwright' || suite.ciExecutor !== 'local-evidence' ||
+        suite.command !== 'npm run e2e:fleet:bien-nhan' || suite.workflowOwner !== workflow ||
+        !suite.ciJobs?.some(target => target.workflow === workflow && target.job === 'gate-aggregate')) {
+      loiLenhCi.push(`${id}: thiếu runner local hoặc bước gate-aggregate kiểm biên nhận.`);
+    }
+  }
+
   // ── Phép kiểm 5: suite không chạy CI phải có LÝ DO và HẠN ──
   //
   // "Chạy local thôi" không hạn là cách một suite bảo mật rời khỏi CI vĩnh viễn
@@ -356,7 +366,7 @@ function main(argv) {
 
   const { bySuite, orphans, deferred } = assignSuites(files, matrix.suites);
   if (deferred.length > 0) {
-    console.warn(`⚠ DEFERRED: ${deferred.length} file test Zalo/Copilot được lưu để mở lại; KHÔNG chạy, KHÔNG tính là pass (tooling/deferred-modules.json).`);
+    console.warn(`⚠ DEFERRED: ${deferred.length} file test tạm hoãn theo tooling/deferred-modules.json. Các file này không chạy và không tính là pass.`);
     if (argv.includes('--list')) for (const file of deferred) console.log(`  DEFERRED  ${file}`);
   }
 

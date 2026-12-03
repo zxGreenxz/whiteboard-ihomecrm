@@ -24,14 +24,16 @@
 //     khách; đích chỉ ghi origin (không path/query); report Playwright giữ ngoài repo,
 //     biên nhận chỉ mang sha256 của nó.
 //
-// Biên nhận KHÔNG chứng minh bản app ở FLEET_BASE_URL dựng từ đúng commit (targetBuildSha
-// chỉ ghi lại, có thể null), và số đếm do máy chạy tự khai (không ký) — xem rủi ro ở
-// docs/CODEBASE_STRUCTURE.md.
+// Bản dựng phải mang SHA của checkout đã chạy. Gate đối chiếu toàn bộ cây với
+// ứng viên, trừ các biên nhận được commit sau lượt kiểm. Số đếm do runner local
+// ghi nên reviewer đối chiếu thêm log chạy.
 
 import { isDeferredTest } from './deferred-modules.mjs';
 
 export const LOCAL_E2E_EVIDENCE_DIR = 'docs/generated/e2e-fleet-evidence';
-export const LOCAL_E2E_SUITES = Object.freeze(['e2e-fleet']);
+export const LOCAL_E2E_SUITES = Object.freeze(['e2e-fleet', 'voucher-detail-read-test']);
+export const VOUCHER_DETAIL_SPEC = '.e2e-fleet/specs/voucher-detail-read-scope.spec.ts';
+export const VOUCHER_JWT_CASES = 33;
 export const FLEET_ROOT = '.e2e-fleet';
 export const RECEIPT_KIND = 'e2e-fleet-local-receipt';
 export const LIVE_BROWSER_OBLIGATION = 'live-browser';
@@ -46,7 +48,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const SPEC = /^\.e2e-fleet\/specs\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.spec\.ts$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const LABEL = /^[^\u0000-\u001f\u007f]{1,100}$/;
-const TOP_KEYS = ['actor', 'commit', 'completedAt', 'environment', 'fleetTree', 'kind', 'reportSha256', 'runId', 'runner', 'schemaVersion', 'specs', 'startedAt', 'status', 'suiteId', 'target', 'targetBuildSha', 'targetSupabaseRef'];
+const TOP_KEYS = ['actor', 'commit', 'completedAt', 'environment', 'fleetTree', 'jwtCases', 'kind', 'reportSha256', 'runId', 'runner', 'schemaVersion', 'specs', 'startedAt', 'status', 'suiteId', 'target', 'targetBuildSha', 'targetSupabaseRef'];
 const SPEC_KEYS = ['failed', 'file', 'flaky', 'passed', 'skipped', 'tests'];
 const RUNNER_KEYS = ['node', 'playwright'];
 const TARGET_KEYS = ['kind', 'origin'];
@@ -105,10 +107,11 @@ export function summarizePlaywrightReport(report, onFailedCase) {
 }
 
 /** `runOk=false` (exit khác 0, thiếu spec…) luôn cho biên nhận đỏ, kể cả khi các dòng đều xanh. */
-export function createLocalE2eReceipt({ commit, fleetTree, target, targetSupabaseRef, targetBuildSha = null, actor, reportSha256, runner, runId, startedAt, completedAt, specs, runOk = true }) {
-  const allPassed = runOk === true && specs.length > 0 && specs.every(specPassed);
+export function createLocalE2eReceipt({ suiteId = 'e2e-fleet', jwtCases = 0, commit, fleetTree, target, targetSupabaseRef, targetBuildSha = null, actor, reportSha256, runner, runId, startedAt, completedAt, specs, runOk = true }) {
+  const allPassed = runOk === true && specs.length > 0 && specs.every(specPassed) &&
+    jwtCases === (suiteId === 'voucher-detail-read-test' ? VOUCHER_JWT_CASES : 0);
   return {
-    schemaVersion: 1, kind: RECEIPT_KIND, suiteId: 'e2e-fleet', status: allPassed ? 'passed' : 'failed',
+    schemaVersion: 2, kind: RECEIPT_KIND, suiteId, jwtCases, status: allPassed ? 'passed' : 'failed',
     commit, fleetTree, environment: 'TEST', target: { kind: target.kind, origin: target.origin },
     targetSupabaseRef, targetBuildSha: targetBuildSha ?? null,
     actor: { gitUser: String(actor.gitUser), agent: String(actor.agent) }, reportSha256,
@@ -127,13 +130,14 @@ export function validateLocalE2eReceipt(receipt, { planFleetTree, resolveCommit,
   const problems = []; const failedFiles = [];
   if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) return { valid: false, problems: ['Receipt is not an object'], failedFiles };
   if (!sameKeys(receipt, TOP_KEYS)) problems.push('Unexpected or missing receipt fields');
-  if (receipt.schemaVersion !== 1 || receipt.kind !== RECEIPT_KIND) problems.push('Unsupported receipt schema');
+  if (receipt.schemaVersion !== 2 || receipt.kind !== RECEIPT_KIND) problems.push('Unsupported receipt schema');
   if (!LOCAL_E2E_SUITES.includes(receipt.suiteId)) problems.push('Suite does not accept local evidence');
   if (receipt.status !== 'passed') problems.push(`Run did not pass (${receipt.status})`);
   if (receipt.environment !== 'TEST') problems.push('Environment must be TEST');
   if (!sameKeys(receipt.target, TARGET_KEYS) || !TARGETS[receipt.target.kind]?.test(receipt.target.origin)) problems.push('Target is not an accepted TEST origin');
   if (receipt.targetSupabaseRef !== TEST_SUPABASE_REF) problems.push('Target Supabase project is not TEST');
-  if (receipt.targetBuildSha !== null && !(typeof receipt.targetBuildSha === 'string' && SHA40.test(receipt.targetBuildSha))) problems.push('Invalid target build SHA');
+  if (typeof receipt.targetBuildSha !== 'string' || !SHA40.test(receipt.targetBuildSha) || receipt.targetBuildSha !== receipt.commit) problems.push('Target build differs from tested commit');
+  if (receipt.jwtCases !== (receipt.suiteId === 'voucher-detail-read-test' ? VOUCHER_JWT_CASES : 0)) problems.push('Missing or unexpected voucher JWT evidence');
   if (!sameKeys(receipt.actor, ACTOR_KEYS) || typeof receipt.actor.gitUser !== 'string' || !LABEL.test(receipt.actor.gitUser) || !RUN_AGENTS.includes(receipt.actor.agent)) problems.push('Invalid actor');
   if (typeof receipt.reportSha256 !== 'string' || !SHA256.test(receipt.reportSha256)) problems.push('Invalid report digest');
   if (!sameKeys(receipt.runner, RUNNER_KEYS) || RUNNER_KEYS.some((k) => typeof receipt.runner[k] !== 'string' || receipt.runner[k].length > 40)) problems.push('Invalid runner identity');
@@ -144,7 +148,7 @@ export function validateLocalE2eReceipt(receipt, { planFleetTree, resolveCommit,
   else {
     const seen = new Set();
     for (const spec of receipt.specs) {
-      if (!sameKeys(spec, SPEC_KEYS) || typeof spec.file !== 'string' || !SPEC.test(spec.file) || isDeferredTest(spec.file) || seen.has(spec.file) ||
+      if (!sameKeys(spec, SPEC_KEYS) || (spec.file === VOUCHER_DETAIL_SPEC) !== (receipt.suiteId === 'voucher-detail-read-test') || typeof spec.file !== 'string' || !SPEC.test(spec.file) || isDeferredTest(spec.file) || seen.has(spec.file) ||
         !SPEC_KEYS.filter((k) => k !== 'file').every((k) => count(spec[k]))) { problems.push('Invalid spec row'); continue; }
       seen.add(spec.file);
       if (!(spec.tests >= 1 && spec.passed === spec.tests && !spec.failed && !spec.skipped && !spec.flaky)) {
@@ -162,6 +166,7 @@ export function validateLocalE2eReceipt(receipt, { planFleetTree, resolveCommit,
     if (!resolved) problems.push('Receipt commit not found');
     else {
       if (resolved.fleetTree !== receipt.fleetTree) problems.push('Receipt tree does not belong to its commit');
+      if (resolved.inputsMatch !== true) problems.push('Candidate inputs changed after the browser run');
       if (resolved.isAncestor !== true) problems.push('Receipt commit is not an ancestor of the planned head');
       if (!Number.isFinite(resolved.committedAt) || !Number.isFinite(started) || started < resolved.committedAt) problems.push('Run started before its commit existed');
     }
@@ -214,13 +219,14 @@ export function applyLocalE2eEvidence(plan, { receipts = [], planFleetTree, reso
  * Câu trả lời từ lịch sử Git cho validateLocalE2eReceipt. `git(...args)` trả stdout
  * và NÉM khi lệnh thoát khác 0; `target` là commit đầu plan.
  */
-export function gitFleetResolver(git, target) {
+export function gitFleetResolver(git, target, snapshotTree = target) {
   const fleetTreeOf = (ref) => { try { return git('rev-parse', '--verify', '--quiet', `${ref}:${FLEET_ROOT}`).trim() || null; } catch { return null; } };
   const resolveCommit = (sha) => {
     if (git('cat-file', '-t', sha).trim() !== 'commit') return null;
     let isAncestor = sha === target;
     if (!isAncestor) { try { git('merge-base', '--is-ancestor', sha, target); isAncestor = true; } catch { isAncestor = false; } }
-    return { fleetTree: fleetTreeOf(sha), committedAt: Number(git('show', '-s', '--format=%ct', sha).trim()) * 1000, isAncestor };
+    const inputsMatch = !git('diff', '--name-only', '-z', sha, snapshotTree, '--', '.', `:(exclude,glob)${LOCAL_E2E_EVIDENCE_DIR}/*.json`);
+    return { inputsMatch, fleetTree: fleetTreeOf(sha), committedAt: Number(git('show', '-s', '--format=%ct', sha).trim()) * 1000, isAncestor };
   };
   // a là tổ tiên thật sự (khác) của b; lỗi/không có commit ⇒ false.
   const isAncestorCommit = (a, b) => { if (a === b) return false; try { git('merge-base', '--is-ancestor', a, b); return true; } catch { return false; } };
@@ -231,7 +237,7 @@ export function gitFleetResolver(git, target) {
 export function validLocalEvidenceSummary(items) {
   return Array.isArray(items) && items.every((item) => item && LOCAL_E2E_SUITES.includes(item.suiteId) &&
     typeof item.fleetTree === 'string' && HASH.test(item.fleetTree) && Array.isArray(item.files) && item.files.length > 0 &&
-    item.files.every((f) => typeof f === 'string' && SPEC.test(f)) && Array.isArray(item.receipts) && item.receipts.length > 0 &&
+    item.files.every((f) => typeof f === 'string' && SPEC.test(f) && (f === VOUCHER_DETAIL_SPEC) === (item.suiteId === 'voucher-detail-read-test')) && Array.isArray(item.receipts) && item.receipts.length > 0 &&
     item.receipts.every((r) => r && typeof r.commit === 'string' && HASH.test(r.commit)));
 }
 

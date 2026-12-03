@@ -2,19 +2,6 @@ name: Meter capture CPU runtime
 
 # Synthetic fixtures only. No environments, repository secrets, backend or paid AI.
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/meter-capture-runtime.yml'
-      - 'infra/meter-capture-worker/**'
-      - 'vendor/cccd-ocr/NotoSans.ttf'
-      - 'tooling/runtime-matrix.json'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/meter-capture-runtime.yml'
-      - 'infra/meter-capture-worker/**'
-      - 'vendor/cccd-ocr/NotoSans.ttf'
-      - 'tooling/runtime-matrix.json'
   workflow_dispatch:
 
 permissions:
