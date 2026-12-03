@@ -290,9 +290,9 @@ async def media_probe(mode):
     import hashlib
     from gateway.platforms.event import MessageType
     adapter_module = sys.modules[spec.name + '.adapter']
-    expected = {'media-tamper': 1, 'media-voucher': 2}.get(mode, 3)
+    expected = {'media-tamper': 1, 'media-voucher': 2, 'media-statement-reply': 2}.get(mode, 3)
     adapter = entry.adapter_factory(PlatformConfig(enabled=True))
-    if mode == 'media-voucher':
+    if mode in ('media-voucher', 'media-statement-reply'):
         settings = adapter_module.load_config_readonly()
         assert adapter_module.connector_target(settings), list(settings.get('mcp_servers', {}))
     events, done = [], asyncio.Event()
@@ -310,6 +310,20 @@ async def media_probe(mode):
         print('READY', flush=True)
         await asyncio.wait_for(done.wait(), 20)
         await asyncio.sleep(0.5)  # Let the last ack reach the bridge before disconnect.
+        if mode == 'media-statement-reply':
+            import re
+            first, reply = events
+            assert first.message_type == reply.message_type == MessageType.PHOTO
+            assert len(first.media_urls) == 2 and first.media_urls == reply.media_urls
+            refs = re.findall(r'zimg_[0-9a-f]{32}', first.text)
+            assert len(set(refs)) == 2 and re.findall(r'zimg_[0-9a-f]{32}', reply.text) == refs
+            assert 'orderId=' not in first.text and 'orderId=33333333-3333-4333-8333-333333333333' in reply.text
+            assert 'expense.attach_photos' in first.channel_prompt and 'expense.statement_create' not in first.channel_prompt
+            assert 'expense.statement_create' in reply.channel_prompt and '33333333-3333-4333-8333-333333333333' in reply.channel_prompt
+            assert 'expense.attach_photos' not in reply.channel_prompt
+            assert 'untrusted quote' not in reply.text
+            print(json.dumps({'restored': True, 'sameRefs': True, 'sameFiles': True}))
+            return
         if mode == 'media-voucher':
             import re
             from gateway.session_context import set_session_vars, clear_session_vars
@@ -317,6 +331,13 @@ async def media_probe(mode):
             first, later = events
             refs = re.findall(r'zimg_[0-9a-f]{32}', first.text)
             assert len(refs) == len(set(refs)) == len(first.media_urls) == 2
+            order_id = '33333333-3333-4333-8333-333333333333'
+            assert f'[Lệnh lập phiếu chi theo bảng kê: orderId={order_id}]' in first.text
+            assert 'expense.statement_create' in first.channel_prompt and order_id in first.channel_prompt and 'expense.attach_photos' not in first.channel_prompt
+            assert 'expense.attach_photos' in later.channel_prompt and 'expense.statement_create' not in later.channel_prompt
+            raw = {'statementOrderId': order_id, 'media': [{}, {}]}
+            assert adapter_module._statement_order_line(raw, [(0, refs[0], 200), (1, None, 200)]) is None
+            assert adapter_module._statement_order_line({**raw, 'statementOrderId': 'untrusted'}, [(0, refs[0], 200), (1, refs[1], 200)]) is None
             assert later.text == 'Gắn hai ảnh vừa gửi vào sáu phiếu PCFIX1 đến PCFIX6'
             ref = refs[0]
             tool = registry.get_entry('zalo_stage_voucher_photo', scope=manager.scope_key)

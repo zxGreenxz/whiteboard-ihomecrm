@@ -108,7 +108,7 @@ export const param = Object.freeze({
     return spec('list', optional, `danh sách ${min}–${max} mục, mỗi mục ${item.hint}`, { item, min, max, ...(overflow ? { overflow } : {}), ...(unique ? { unique } : {}) });
   },
 });
-const KINDS = Object.freeze(['text', 'name', 'int', 'vnd', 'date', 'month', 'time', 'oneOf', 'bool', 'attachments', 'list']);
+const KINDS = Object.freeze(['text', 'name', 'int', 'vnd', 'date', 'month', 'time', 'oneOf', 'bool', 'attachments', 'list', 'record']);
 
 /** Khai một thao tác. reasons = lý do riêng của trang (phải có trong danh sách đóng action-reasons.mjs).
  * confirm: 'always' (chỉ nhận cho class reversible) = sàn xác nhận trong mã: lượt gọi không token luôn chạy phase preview, không bao
@@ -125,6 +125,7 @@ export function defineAction({ id, page, key, class: kind, title, rpc, params = 
   if (!(confirm === undefined || (confirm === 'always' && kind === 'reversible'))) fail();
   for (const [name, value] of Object.entries(params)) {
     if (!PARAM.test(name) || !plain(value) || !Object.isFrozen(value) || !KINDS.includes(value.kind)) fail();
+    if (value.kind === 'record' && !(id === 'expense.statement_create' && name === 'totals')) fail();
     if (value.kind === 'attachments' && !ATTACHMENTS_READY) fail();
     if (value.kind === 'list' && value.overflow !== undefined && !reasons.includes(value.overflow)) fail();
   }
@@ -174,7 +175,7 @@ export function createActionCatalog(actions, { keys = HERMES_ACTION_CAPABILITIES
     listing(effective, page = null) {
       return ids.map(id => byId[id]).filter(action => granted(effective, action) && (page === null || action.page === page)).map(action => ({
         action: action.id, page: action.page, title: action.title,
-        confirm: previewFirst(action) ? 'always' : 'if_required',
+        confirm: action.id === 'expense.statement_create' ? 'verified_zalo_order' : previewFirst(action) ? 'always' : 'if_required',
         // Lượt 12 Hợp đồng (rào đồng ý): thao tác không lùi được nói rõ lượt xác nhận phải kèm consentText (ngoài params).
         ...(consentRequired(action) ? { consentText: CONSENT_HINT } : {}),
         params: Object.fromEntries(Object.entries(action.params).map(([name, value]) => [name, listedParam(value)])),
@@ -252,6 +253,14 @@ function checkFields(fields, raw, prefix) {
     if (spec.kind === 'list') {
       const list = checkList(spec, supplied, path);
       if (list.wrong.length) wrong.push(...list.wrong); else value[name] = list.value;
+      continue;
+    }
+    if (spec.kind === 'record') {
+      if (!dataRecord(supplied)) { wrong.push({ path, hint: spec.hint }); continue; }
+      const nested = checkFields(spec.fields, supplied, `${path}.`);
+      if (nested.unknown || nested.duplicate) wrong.push({ path, hint: spec.hint });
+      wrong.push(...nested.wrong);
+      value[name] = nested.value;
       continue;
     }
     const checked = checkValue(spec, supplied);

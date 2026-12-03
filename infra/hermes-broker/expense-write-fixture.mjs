@@ -116,7 +116,7 @@ export const WEB = `ALTER TABLE public.income_expense_types ADD COLUMN IF NOT EX
       v_type:=(p_items->0->>'income_expense_type_id')::uuid; v_start:=(p_items->0->>'start_date')::date;
       SELECT COALESCE(t.force_approval,false),t.fee_category INTO v_force,v_fee FROM public.income_expense_types t WHERE t.id=v_type;
       SELECT COALESCE(sum((it->>'quantity')::numeric*(it->>'unit_price')::numeric),0) INTO v_total FROM jsonb_array_elements(p_items) it;
-      v_hash:=md5(jsonb_build_array(p_type,p_name,p_building_id,p_room_id,p_account_id,p_voucher_date,p_items,p_payer_name)::text);
+      v_hash:=md5(jsonb_build_array(p_type,p_name,p_building_id,p_room_id,p_account_id,p_voucher_date,p_items,p_payer_name,p_attachments)::text);
       SELECT * INTO v_op FROM public.fixture_canonical_ops WHERE idempotency_key=p_idempotency_key AND actor=auth.uid();
       IF FOUND THEN
         IF v_op.payload_hash<>v_hash THEN RAISE EXCEPTION 'idempotency_key đã được dùng với payload khác' USING ERRCODE='23505'; END IF;
@@ -132,9 +132,9 @@ export const WEB = `ALTER TABLE public.income_expense_types ADD COLUMN IF NOT EX
       ELSE v_status:='APPROVED'; v_reason:='UNDER_THRESHOLD'; END IF;
       INSERT INTO public.fixture_code_counter VALUES(v_org,0) ON CONFLICT DO NOTHING;
       UPDATE public.fixture_code_counter SET last_value=last_value+1 WHERE organization_id=v_org RETURNING last_value INTO v_next;
-      INSERT INTO public.income_expenses(organization_id,user_id,code,type,name,building_id,room_id,account_id,voucher_date,total_amount,approval_status,payer_name,kqkd_amount,posting_status)
+      INSERT INTO public.income_expenses(organization_id,user_id,code,type,name,building_id,room_id,account_id,voucher_date,total_amount,approval_status,payer_name,kqkd_amount,posting_status,attachments)
         VALUES(v_org,auth.uid(),'PC2610'||lpad(v_next::text,3,'0'),p_type,p_name,p_building_id,p_room_id,p_account_id,p_voucher_date,v_total,v_status,p_payer_name,v_total,
-          CASE WHEN v_status='APPROVED' THEN 'POSTED' ELSE 'UNPOSTED' END) RETURNING * INTO v_row;
+          CASE WHEN v_status='APPROVED' THEN 'POSTED' ELSE 'UNPOSTED' END,COALESCE(p_attachments,'[]'::jsonb)) RETURNING * INTO v_row;
       INSERT INTO public.income_expense_items(income_expense_id,income_expense_type_id,amount,start_date,end_date)
         SELECT v_row.id,(it->>'income_expense_type_id')::uuid,(it->>'quantity')::numeric*(it->>'unit_price')::numeric,(it->>'start_date')::date,(it->>'end_date')::date
         FROM jsonb_array_elements(p_items) it;

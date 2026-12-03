@@ -11,14 +11,14 @@ import { HERMES_ACTION_CAPABILITIES } from './capability-contract.mjs';
 import { EXPENSE_ACTIONS, EXPENSE_APPROVE, EXPENSE_APPROVE_MAX, EXPENSE_CANCEL, EXPENSE_CREATE, EXPENSE_CREATE_KEY, EXPENSE_EDIT, EXPENSE_NOTE, EXPENSE_RPC, expenseCatalog } from './expense-actions-contract.mjs';
 
 // Danh mục trang THU CHI (Đợt 2, THU-CHI-THAO-TAC-GHI.md mục 2) qua broker + lõi chạy thật, cổng dịch vụ giả: khuôn tham số
-// (lô ≤ 5 khoản), sàn xác nhận (create luôn xem trước dù SQL nói không cần; note ghi thẳng), một token cho cả lô, lượt 2 gửi
+// (lô ≤ 30 khoản), sàn xác nhận (create luôn xem trước dù SQL nói không cần; note ghi thẳng), một token cho cả lô, lượt 2 gửi
 // đúng bản đã giải + basis, needs_input cho hạng mục/sổ/mã phiếu không giải được, lý do riêng của trang tới mô hình.
 const id = n => `${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`;
 const TOKEN = `hc_${'A'.repeat(43)}`;
 const START = Date.parse('2026-10-22T05:00:00.000Z');
 const ITEM = { buildingName: '1392QT', roomName: '201', amount: 350_000, content: 'mua vòi nước', payee: 'anh thợ' };
 
-function setup(t, { action = [EXPENSE_CREATE_KEY], live, respond } = {}) {
+function setup(t, { action = [EXPENSE_CREATE_KEY], live, respond, limits } = {}) {
   const scope = createDependencyScope(); t.after(() => scope.close());
   const requests = [];
   const identity = { row: { id: id('a'), assistantId: id('b'), userId: id('c'), organizationId: id('d'), expiresAt: START + 86_400_000,
@@ -32,7 +32,7 @@ function setup(t, { action = [EXPENSE_CREATE_KEY], live, respond } = {}) {
   };
   const runtime = createActionRuntime({ catalog: expenseCatalog(), live, service, clock: () => START, mintRequestId: () => id(String(++next)) });
   const broker = createBroker({ authority: { identifyConnection: async () => ({ connectionId: id('a') }), resolve: async () => identity, checkUnchanged: async () => {} },
-    dependencyScope: scope, audit: async () => {}, clock: () => START, actions: runtime });
+    dependencyScope: scope, audit: async () => {}, clock: () => START, actions: runtime, limits });
   const call = async (args, name = 'crm_action_run') => {
     const result = await broker.callTool(TOKEN, name, args);
     assert.equal(result.isError, false);
@@ -44,24 +44,71 @@ const RESOLVED = { items: [{ buildingId: id('f'), roomId: id('1'), typeId: id('2
 const preview = (confirm = 'required') => ({ kind: 'preview', preview: { summary: 'Ghi 1 phiếu chi, tổng 350.000đ.' }, basis: 'b'.repeat(32),
   resolved: RESOLVED, confirm, warnings: ['Khoản 1: tiền không tròn nghìn'] });
 
-test('danh mục Thu chi: thao tác thu chi và RPC gắn ảnh, khoá trong hợp đồng; lô 1–5 khoản với khuôn từng trường', () => {
+test('bảng kê dùng đúng orderId Zalo, chứng từ và quyền; không nhận xác nhận do mô hình cung cấp', async t => {
+  const action = 'expense.statement_create', orderId = id('7');
+  const keys = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
+  const item = { sourceRow: 3, content: 'Vệ sinh thiết bị', buildingName: '201-95AB', amount: 160000 };
+  const photos = ['a', 'b'].map(digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 100 }));
+  const totals = { count: 1, expense: item.amount, offset: -10000, paid: 150000 };
+  const params = { orderId, items: [item], photos, totals };
+  const result = { vouchers: [{ sourceRow: 3, amount: 160000, voucherId: id('6'), code: 'PCFIX3', photoCount: 2,
+    approvalStatus: 'UNAPPROVED', postingStatus: 'PENDING' }], photoCount: 2, voucherCount: 1, totals, uploadId: id('5') };
+  const env = setup(t, { action: keys, respond: () => ({ kind: 'applied', result }) });
+  const listing = await env.call({ page: 'expense' }, 'crm_action_list');
+  assert.equal(listing.items.find(item => item.action === action).confirm, 'verified_zalo_order');
+  assert.equal(listing.items.find(item => item.action === 'expense.create').confirm, 'always');
+  for (const extra of [{ consentText: 'Đồng ý' }, { confirmToken: 'cf_'+'a'.repeat(43) }, { requestId: id('3') }])
+    await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action, params, ...extra }), { code: 'invalid_request' });
+  const mismatch = await env.call({ action, params: { ...params, totals: { ...totals, paid: 160000 } } });
+  assert.equal(mismatch.outcome, 'needs_input');
+  assert.equal(env.requests.length, 0);
+  for (const key of keys) {
+    const denied = setup(t, { action: keys.filter(grant => grant !== key), respond: assert.fail });
+    const permitted = await denied.call({ page: 'expense' }, 'crm_action_list');
+    assert.equal(permitted.items.some(item => item.action === action), false);
+    await assert.rejects(denied.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'action_rejected' });
+    assert.equal(denied.requests.length, 0);
+  }
+  const applied = await env.call({ action, params });
+  assert.equal(env.requests.length, 1);
+  assert.deepEqual([env.requests[0].phase, env.requests[0].requestId], ['auto', orderId]);
+  assert.deepEqual(env.requests[0].params.items[0], { ...item, buildingName: '95AB', roomName: '201' });
+  assert.equal(applied.result.vouchers[0].photoCount, 2);
+  assert.equal(Object.hasOwn(applied.result, 'uploadId'), false);
+  const duplicate = setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', field: 'voucher',
+    wanted: item.content, why: 'ambiguous', candidates: [{ name: 'PC2612070' }], more: false }) });
+  const blocked = await duplicate.call({ action, params });
+  assert.deepEqual([blocked.outcome, blocked.applied, blocked.detail], ['needs_input', false,
+    'CRM đã có phiếu PC2612070 khớp với khoản “Vệ sinh thiết bị”. Chưa ghi phiếu nào từ bảng kê này. Anh/chị vui lòng đối chiếu phiếu đã có với chứng từ.']);
+  const malformed = setup(t, { action: keys, respond: (_req,hooks) => {
+    hooks.onDispatch(); return { kind: 'applied', result: { ...result, photoCount: 1 } };
+  } });
+  await assert.rejects(malformed.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'action_outcome_unknown', requestId: orderId });
+});
+
+test('danh mục Thu chi: thao tác thu chi và RPC gắn ảnh, khoá trong hợp đồng; lô 1–30 khoản với khuôn từng trường', () => {
   assert.deepEqual(EXPENSE_ACTIONS.map(action => [action.id, action.key, action.class, action.rpc]),
     [['expense.create', 'income_expenses.create', 'money', EXPENSE_RPC], ['expense.note', 'income_expenses.create', 'reversible', EXPENSE_RPC],
       ['expense.edit', 'income_expenses.edit', 'money', EXPENSE_RPC], ['expense.cancel', 'income_expenses.cancel', 'irreversible', EXPENSE_RPC],
       ['expense.approve', 'income_expenses.approve_vouchers', 'money', EXPENSE_RPC],
       ['expense.add_photo', 'income_expenses.add_photo', 'reversible', 'hermes_expense_photo_write_v1'],
-      ['expense.attach_photos', 'income_expenses.add_photo', 'reversible', 'hermes_voucher_photo_batch_v1']]);
+      ['expense.attach_photos', 'income_expenses.add_photo', 'reversible', 'hermes_voucher_photo_batch_v1'],
+      ['expense.statement_create', 'income_expenses.statement_create', 'money', 'hermes_expense_statement_v1']]);
   for (const action of EXPENSE_ACTIONS) assert.ok(HERMES_ACTION_CAPABILITIES.includes(action.key), action.key);
   const catalog = expenseCatalog();
-  assert.deepEqual([...catalog.keys], ['income_expenses.add_photo', 'income_expenses.approve_vouchers', 'income_expenses.cancel', EXPENSE_CREATE_KEY, 'income_expenses.edit']);
+  assert.deepEqual([...catalog.keys], ['income_expenses.add_photo', 'income_expenses.approve_vouchers', 'income_expenses.cancel', EXPENSE_CREATE_KEY, 'income_expenses.edit', 'income_expenses.statement_create']);
   const [create, note] = catalog.listing({ action: [EXPENSE_CREATE_KEY] });
   assert.deepEqual([create.confirm, note.confirm], ['always', 'if_required']);
   assert.deepEqual(Object.keys(create.params.items.item.fields), ['buildingName', 'roomName', 'amount', 'content', 'category', 'payee', 'voucherDate', 'voucherDatePhrase', 'period', 'cashbook']);
   assert.deepEqual(Object.entries(create.params.items.item.fields).filter(([, spec]) => spec.required).map(([name]) => name), ['buildingName', 'amount', 'content']);
-  assert.equal(create.params.items.max, 5);
+  assert.equal(create.params.items.max, 30);
+  for (const size of [5, 6, 23, 30]) {
+    const items = Array.from({ length: size }, (_, index) => ({ ...ITEM, content: `khoản ${index + 1}` }));
+    assert.deepEqual(validateActionParams(EXPENSE_CREATE, { items }), { ok: true, value: { items } });
+  }
   assert.deepEqual(validateActionParams(EXPENSE_CREATE, { items: [{ ...ITEM, amount: '350000', voucher_date: '2026-10-21', period: '2026-10' }] }),
     { ok: true, value: { items: [{ ...ITEM, voucherDate: '2026-10-21', period: '2026-10' }] } });
-  for (const items of [[], Array.from({ length: 6 }, () => ITEM), [{ ...ITEM, amount: 0 }], [{ ...ITEM, content: '' }], [{ ...ITEM, voucherDate: '21/10/2026' }],
+  for (const items of [[], Array.from({ length: 31 }, () => ITEM), [{ ...ITEM, amount: 0 }], [{ ...ITEM, content: '' }], [{ ...ITEM, voucherDate: '21/10/2026' }],
     [{ ...ITEM, period: '2026-13' }], [{ ...ITEM, cashbookId: id('3') }], [{ ...ITEM, buildingName: 'A\nB' }]])
     assert.equal(validateActionParams(EXPENSE_CREATE, { items }).ok, false, JSON.stringify(items).slice(0, 80));
   assert.equal(validateActionParams(EXPENSE_NOTE, { voucherCode: 'PC2610001', note: 'đã lấy hoá đơn đỏ' }).ok, true);
@@ -151,7 +198,13 @@ test('Mốc 4 (review): lô bị từ chối nói khoản số mấy — lỗi k
   outcome = { kind: 'rejected', reason: 'date_out_of_range', item: 2 };
   const asked = await env.call({ action: 'expense.create', params });
   assert.deepEqual([asked.outcome, asked.reason, asked.detail], ['needs_input', 'date_out_of_range', `Khoản 2: ${ACTION_REASONS.date_out_of_range.text}`]);
-  for (const item of [0, 21, '2', 1.5, null]) {
+  const fullBatch = { items: Array.from({ length: 30 }, () => ITEM) };
+  outcome = { kind: 'rejected', reason: 'period_locked', item: 30 };
+  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', params: fullBatch }), error => error.item === 30 &&
+    error.code === 'action_rejected' && error.detail === `Khoản 30: ${ACTION_REASONS.period_locked.text}`);
+  outcome = { kind: 'needs_input', reason: 'name_unresolved', field: 'category', wanted: 'A', why: 'not_visible', candidates: [], more: false, item: 30 };
+  assert.match((await env.call({ action: 'expense.create', params: fullBatch })).detail, /^Mục #30: /);
+  for (const item of [0, 31, '2', 1.5, null]) {
     outcome = { kind: 'rejected', reason: 'period_locked', item };
     await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', params }), error => error.code === 'backend_unavailable', String(item));
   }
@@ -177,6 +230,42 @@ test('expense.create: luôn xem trước (sàn money) kể cả khi SQL nói kh�
   const applied = await env.call({ action: 'expense.create', params, requestId: again.requestId, confirmToken: again.confirmToken });
   assert.deepEqual([applied.outcome, applied.applied, applied.link], ['applied', true, '/income-expense']);
   assert.deepEqual(env.requests.at(-1), { op: 'run', action: 'expense.create', phase: 'apply', requestId: again.requestId, params, resolved: RESOLVED, basis: 'b'.repeat(32) });
+});
+
+test('expense.create: 30 khoản có biên nhận dài vẫn trả đủ mã khi ghi và khi tra lại', async t => {
+  const items = Array.from({ length: 30 }, (_, index) => ({ ...ITEM,
+    content: `Phòng ${index + 1} kiểm tra máy lạnh, thay cảm biến, vệ sinh dàn lạnh và xử lý tình trạng rò nước theo bảng kê bảo trì thiết bị.`,
+  }));
+  const vouchers = items.map((item, index) => ({
+    code: `PC2610${String(index + 1).padStart(3, '0')}`, building: 'Tòa nhà thử nghiệm có nhiều phòng', room: `Phòng ${index + 1}`,
+    category: 'Chi sửa chữa và bảo trì thiết bị điện lạnh', amount: String(item.amount), amountText: '350.000đ',
+    cashbook: 'Sổ quỹ tiền mặt dùng để thanh toán dịch vụ', voucherDate: '2026-10-22',
+    approvalStatus: 'APPROVED', postingStatus: 'POSTED', statusText: 'Đã duyệt và CHI khỏi sổ',
+  }));
+  const result = { vouchers };
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) > 8_192);
+  const shown = items.map((item, index) => ({ stt: index + 1, content: item.content, amount: vouchers[index].amountText,
+    building: vouchers[index].building, room: vouchers[index].room, cashbook: vouchers[index].cashbook, category: vouchers[index].category,
+    willBe: 'VÀO SỔ NGAY', period: 'tháng 10/2026', voucherDate: '22/10/2026', payee: item.payee,
+    commitment: 'Cam kết chi sửa chữa tháng 10/2026 được kiểm tra theo số tiền còn lại trong kỳ khi lập phiếu.',
+  }));
+  assert.ok(Buffer.byteLength(JSON.stringify(shown)) > 16_384);
+  const env = setup(t, { limits: { maxResultBytes: 65_536 }, respond(request) {
+    if (request.op === 'status') return { kind: 'status', outcome: 'applied', action: 'expense.create', result };
+    if (request.phase === 'apply') return { kind: 'applied', result, link: '/income-expense' };
+    return { ...preview(), resolved: { items: items.map(() => RESOLVED.items[0]) }, preview: { items: shown } };
+  } });
+  const first = await env.call({ action: 'expense.create', params: { items } });
+  assert.equal(first.outcome, 'confirmation_required');
+  assert.deepEqual(first.preview.items, shown);
+  const { requestId, confirmToken } = first;
+  const applied = await env.call({ action: 'expense.create', params: { items }, requestId, confirmToken });
+  const status = await env.call({ requestId }, 'crm_action_status');
+  for (const response of [applied, status]) {
+    assert.equal(response.outcome, 'applied');
+    const statusOf = row => [row.code, row.approvalStatus, row.postingStatus];
+    assert.deepEqual(response.result?.vouchers?.map(statusOf), vouchers.map(statusOf));
+  }
 });
 
 test('expense.note: ghi thẳng ở lượt 1 (phase auto, chính sách never); SQL đòi xác nhận thì vẫn có token', async t => {

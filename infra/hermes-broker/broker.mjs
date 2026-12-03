@@ -26,6 +26,7 @@ import { readMisuseHint } from './read-misuse-hints.mjs';
 import { createPublicTextGuard, splitConfirmToken } from './public-text-guard.mjs';
 import { POLICY_CANCEL_AUDIT_ACTION, createPolicyCancelGuard, splitPolicyCancelFields } from './policy-cancel-guard.mjs';
 import { ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
+import { EXPENSE_CREATE_MAX_ITEMS } from './expense-actions-contract.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const KEY = /^[a-z][a-z0-9_.:-]{0,127}$/;
@@ -123,8 +124,8 @@ export class BrokerError extends Error {
 
 /** Đường dẫn web tương đối (CV12, Công việc Mốc 3): chỉ ký tự đường dẫn/truy vấn, bắt đầu bằng '/', không có '//' hay tên miền. */
 export const ACTION_WEB_LINK = /^\/(?!\/)[A-Za-z0-9/_?=&.%-]{0,299}$/;
-/** Số thứ tự khoản trong lô (1–20) mà SQL báo kèm lý do; câu tới mô hình = "Khoản N: " + câu tĩnh của lý do. */
-export const actionItem = value => Number.isSafeInteger(value) && value >= 1 && value <= 20;
+/** Số thứ tự khoản SQL báo kèm lý do. Runtime kiểm thêm giới hạn theo thao tác. */
+export const actionItem = (value, max = EXPENSE_CREATE_MAX_ITEMS) => Number.isSafeInteger(value) && value >= 1 && value <= max;
 export const itemDetail = (item, text) => actionItem(item) ? `Khoản ${item}: ${text}` : text;
 // Lượt 14 Hoá đơn (nghiệm thu C3c): dữ kiện SQL kèm lý do từ chối, danh sách ĐÓNG theo mã, mỗi trường một khuôn (không chuỗi tự do):
 // tháng đã chốt (YYYY-MM), số đã thu / tổng sau điều chỉnh (chuỗi chữ số VND). Câu tới mô hình = câu tĩnh + câu ghép từ dữ kiện.

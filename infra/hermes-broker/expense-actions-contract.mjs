@@ -2,7 +2,7 @@
 // Thay họ crm_expense_* cũ (TC1: cùng khoá income_expenses.create, họ cũ đã gỡ khỏi connector). Mọi thao tác đi một RPC trang
 // public.hermes_expense_write_v1 (vỏ INVOKER SQL-standard → bước ghi DEFINER gọi ĐÚNG hàm ghi web). Toà/phòng/hạng mục/sổ/mã
 // phiếu là TÊN như người dùng nói; SQL giải dưới RLS người hỏi (D7). Tiền là số nguyên VND.
-//   expense.create — phiếu CHI lập tay, mỗi khoản một phiếu, ≤ 5 khoản cho MỘT lần đồng ý (Q10); luôn xem trước (money). Bản xem
+//   expense.create — phiếu CHI lập tay, mỗi khoản một phiếu, tối đa 30 khoản cho một lần đồng ý; luôn xem trước (money). Bản xem
 //                    trước = chạy thử create_income_expense_v1 trong savepoint rồi lùi ⇒ nói đúng "vào sổ ngay" / "chờ duyệt vì …".
 //   expense.note   — ghi chú phiếu (append_income_expense_supplement_v1); không dính tiền ⇒ ghi thẳng (Q2, chính sách never).
 //   expense.edit   — sửa phiếu CHI lập tay đang chờ duyệt (revise_pending_income_expense_v1); đổi tiền/hạng mục/sổ/toà ⇒ hàm web đòi lý do.
@@ -13,16 +13,16 @@ import { createActionCatalog, defineAction, param } from './action-catalog.mjs';
 
 export const EXPENSE_RPC = 'hermes_expense_write_v1';
 export const EXPENSE_CREATE_KEY = 'income_expenses.create';
-export const EXPENSE_CREATE_MAX_ITEMS = 5;
+export const EXPENSE_CREATE_MAX_ITEMS = 30;
 
 export const EXPENSE_CREATE = defineAction({ id: 'expense.create', page: 'expense', key: EXPENSE_CREATE_KEY, class: 'money', rpc: EXPENSE_RPC,
-  title: 'Lập phiếu CHI (mỗi khoản một phiếu, tối đa 5 khoản một lần đồng ý)',
+  title: `Lập phiếu CHI (mỗi khoản một phiếu, tối đa ${EXPENSE_CREATE_MAX_ITEMS} khoản một lần đồng ý)`,
   params: { items: param.list(param.record({
     buildingName: param.name('building'), roomName: param.name('room', { optional: true }), amount: param.vnd(),
     content: param.text(1, 200), category: param.name('category', { optional: true }), payee: param.text(1, 100, { optional: true }),
     voucherDate: param.date({ optional: true }), voucherDatePhrase: param.text(1, 80, { optional: true, hint: 'NGUYÊN VĂN cụm ngày chi người dùng nói ("thứ hai tuần trước", "cuối tháng trước", "hôm qua"); connector tự đổi ra ngày, ghi đè voucherDate' }),
     period: param.month({ optional: true }), cashbook: param.name('cashbook', { optional: true }),
-  }), { min: 1, max: EXPENSE_CREATE_MAX_ITEMS }) },
+  }), { min: 1, max: EXPENSE_CREATE_MAX_ITEMS, ceiling: EXPENSE_CREATE_MAX_ITEMS }) },
   // Lượt 13 (20261024094809): khoản thuộc luồng hệ thống (hoa hồng, thanh lý / trả tiền thừa cho khách, cọc, lương, chia lợi nhuận, chuyển
   // nội bộ) ⇒ web_only + link màn gốc. Connector cũ vẫn chuyển mã này (mọi mã rejected toàn cục), danh sách ở đây chỉ để crm_action_list nói đúng.
   reasons: ['system_voucher', 'web_only', 'period_locked', 'cashbook_not_held', 'not_allowed', 'state_changed', 'date_out_of_range', 'amount_out_of_range'] });
@@ -77,7 +77,24 @@ export const EXPENSE_ATTACH_PHOTOS = defineAction({ id: 'expense.attach_photos',
   },
   reasons: EXPENSE_ADD_PHOTO.reasons });
 
-export const EXPENSE_ACTIONS = Object.freeze([EXPENSE_CREATE, EXPENSE_NOTE, EXPENSE_EDIT, EXPENSE_CANCEL, EXPENSE_APPROVE, EXPENSE_ADD_PHOTO, EXPENSE_ATTACH_PHOTOS]);
+// The signed Zalo event and the corresponding CRM grant fix the statement and the two source photos.
+// Absolute document dates are replay-safe across midnight.
+const statementFields = Object.fromEntries(Object.entries(EXPENSE_CREATE.params.items.item.fields)
+  .filter(([key]) => key !== 'voucherDatePhrase'));
+export const EXPENSE_STATEMENT = defineAction({ id: 'expense.statement_create', page: 'expense',
+  key: 'income_expenses.statement_create', class: 'money', rpc: 'hermes_expense_statement_v1',
+  title: 'Lập các phiếu chi kèm hai ảnh từ lệnh Zalo riêng đã được CRM xác thực',
+  params: {
+    orderId: param.text(36, 36, { hint: 'UUID của lệnh lập bảng kê trong sự kiện Zalo đã ghép' }),
+    items: param.list(param.record({ sourceRow: param.int(1, Number.MAX_SAFE_INTEGER), ...statementFields }),
+      { min: 1, max: EXPENSE_CREATE_MAX_ITEMS, ceiling: EXPENSE_CREATE_MAX_ITEMS }),
+    photos: param.list(EXPENSE_ATTACH_PHOTOS.params.photos.item, { min: 2, max: 2 }),
+    totals: param.record({ count: param.int(1, EXPENSE_CREATE_MAX_ITEMS), expense: param.int(1, Number.MAX_SAFE_INTEGER),
+      offset: param.int(-Number.MAX_SAFE_INTEGER, 0), paid: param.int(0, Number.MAX_SAFE_INTEGER) }),
+  },
+  reasons: [...new Set([...EXPENSE_CREATE.reasons, ...EXPENSE_ADD_PHOTO.reasons, 'request_conflict'])] });
+
+export const EXPENSE_ACTIONS = Object.freeze([EXPENSE_CREATE, EXPENSE_NOTE, EXPENSE_EDIT, EXPENSE_CANCEL, EXPENSE_APPROVE, EXPENSE_ADD_PHOTO, EXPENSE_ATTACH_PHOTOS, EXPENSE_STATEMENT]);
 // Họ tool phiếu chi cũ đã gỡ khỏi connector (TC1): tên cũ → thao tác thay trên khung chung (…_status ⇒ crm_action_status, còn lại
 // ⇒ crm_action_run). Không quảng bá, gọi thẳng bị từ chối (action-tools-budget.test.mjs); catalog-names.mjs liệt kê thành tên nghỉ hưu.
 export const EXPENSE_RETIRED_TOOLS = Object.freeze({ crm_expense_input_options: EXPENSE_CREATE.id, crm_expense_create: EXPENSE_CREATE.id,

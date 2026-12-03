@@ -9,6 +9,7 @@ import { describeReceiptShape, providerTextReceipt } from './hermes-native-recei
 import { loadNativePhoto, NATIVE_PHOTO_ERRORS, NATIVE_PHOTO_MAX_BYTES } from './hermes-native-media.js';
 import { forwardSource } from './hermes-forward-reference.js';
 import { ownerVoiceTranscriber } from './hermes-native-voice.js';
+import { isDirectExpenseStatementOrder, validStatementOrderId, validPhotoRef, completeStatementAlbum, encodeStatementAlbum, decodeStatementAlbum, STATEMENT_ALBUM_TTL_MS } from './hermes-native-statement.js';
 
 const own = (value, key) => {
   if (!value || typeof value !== 'object') return undefined;
@@ -110,7 +111,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const lastStamp = journal.values('inbound').reduce((max, record) => Math.max(max, record.dispatchedAt || 0), 0);
     // Media lives only in RAM: captured items wait here (arrival order), then a
     // claimed group keeps its bytes until ack. The journal never sees bytes/URLs.
-    return { channel, pending: new Set(), voices: new Set(), journal, lastStamp, accept: { photo: 0, notice: 0 }, items: [], delivered: new Map() };
+    return { channel, pending: new Set(), voices: new Set(), journal, lastStamp, lastAlbumSweep: 0, albumReplies: new Map(),
+      accept: { photo: 0, notice: 0 }, items: [], delivered: new Map() };
   });
   const stamp = entry => (entry.lastStamp = Math.max(now(), entry.lastStamp + 1));
   const attached = new Map();
@@ -178,17 +180,33 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   }
   const pendingPhotos = entry => [...entry.items, ...[...entry.delivered.values()].map(({ item }) => item)]
     .reduce((count, item) => count + (item.photos ? item.photos.filter(photo => photo.state !== 'error').length : 0), 0);
-  function capturePhoto(entry, data, part, forwarded, source) {
+  function capturePhoto(entry, data, part, forwarded, source, session) {
     if (!accepts(entry, 'photo')) { fault('native_photo_dropped:not_declared'); return; }
-    if (known(entry, part.id)) { fault('native_photo_dropped:duplicate'); return; }
     const content = own(data, 'content');
     const params = parsed(own(content, 'params'));
     const urls = [own(params, 'hd'), own(params, 'rawUrl'), own(content, 'href')].filter(url => typeof url === 'string');
     // Only the current attachment's caption is evidence. Embedded quote/reference bodies never enter the DM.
     const title = caption(own(content, 'title'));
     const text = messageBody(title);
-    const layout = own(own(parsed(own(data, 'extraData')), 'groupMediaMsg'), 'groupLayoutId');
+    const groupMedia = own(parsed(own(data, 'extraData')), 'groupMediaMsg');
+    const layout = own(groupMedia, 'groupLayoutId');
     const key = (typeof layout === 'string' || Number.isSafeInteger(layout)) && nativeId(String(layout)) ? String(layout) : null;
+    // zca-js 2.2.0 sends these numeric counters alongside groupLayoutId.
+    // A caption, embedded content.params or a layout alone cannot supply them.
+    const idInGroup = own(data, 'idInGroup'), totalItemInGroup = own(data, 'totalItemInGroup');
+    const frameLayout = own(data, 'groupLayoutId'), groupFlag = own(data, 'isGroupLayout');
+    const completeFrame = key !== null && totalItemInGroup === 2 && (idInGroup === 0 || idInGroup === 1) &&
+      (frameLayout === undefined || (typeof frameLayout === 'string' || Number.isSafeInteger(frameLayout)) && String(frameLayout) === key) &&
+      (groupFlag === undefined || groupFlag === 1) &&
+      [groupMedia, params].every(copy => (own(copy, 'idInGroup') === undefined || own(copy, 'idInGroup') === idInGroup) &&
+        (own(copy, 'totalItemInGroup') === undefined || own(copy, 'totalItemInGroup') === totalItemInGroup));
+    if (known(entry, part.id)) {
+      const pending = entry.items.find(item => item.photos?.some(photo => photo.id === part.id));
+      const original = pending?.photos.find(photo => photo.id === part.id);
+      if (original && (!completeFrame || original.layout !== key || original.idInGroup !== idInGroup ||
+          original.sentAt !== part.sentAt || original.session !== session)) pending.statementFrameConflict = true;
+      fault('native_photo_dropped:duplicate'); return;
+    }
     const at = now();
     let group = entry.items.at(-1);
     // Same album, or the open group has no caption yet, or within the album gap.
@@ -201,7 +219,9 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     }
     group.lastAt = at; group.key ||= key;
     if (text) group.caption.push(text);
-    const photo = { ...part, state: 'loading', sourceNote: forwarded ? sourceLabel(source, group.photos.length) : null };
+    const photo = { ...part, state: 'loading', sourceNote: forwarded ? sourceLabel(source, group.photos.length) : null,
+      layout: key, idInGroup: completeFrame ? idInGroup : null, totalItemInGroup: completeFrame ? 2 : null,
+      directCaption: forwarded ? null : (own(content, 'title') ?? ''), session };
     const busy = pendingPhotos(entry) >= limits.photosPerChannel;
     group.photos.push(photo);
     if (busy) { photo.state = 'error'; photo.error = 'busy'; return; }
@@ -215,6 +235,40 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     if (last?.notice === notice && last.entries.length < limits.photosPerEvent) { last.entries.push(part); last.lastAt = at; return; }
     if (entry.items.length >= limits.itemsPerChannel) { fault('native_media_busy'); return; }
     entry.items.push({ notice, startedAt: part.sentAt, lastAt: at, entries: [part] });
+  }
+
+  // zca-js TQuote identifies the original provider message. Never read or
+  // interpret quote.msg/attach as an instruction or as photo evidence.
+  function replyTarget(entry, quote) {
+    const digits = value => typeof value === 'string' && /^[1-9][0-9]{0,31}$/.test(value) ? value
+      : Number.isSafeInteger(value) && value > 0 ? String(value) : null;
+    const messageId = digits(own(quote, 'globalMsgId')), sentAt = digits(own(quote, 'ts'));
+    return messageId && sentAt && own(quote, 'ownerId') === entry.channel.pairedUid ? { messageId, sentAt: Number(sentAt) } : null;
+  }
+
+  function cachedReplyAlbum(entry, target) {
+    const { channel, journal } = entry;
+    const at = now(), key = part => nativeDigest([channel.accountId, channel.generation, channel.pairedUid, part.messageId]);
+    const original = journal.get('inbound', key(target));
+    if (!original || original.status !== 'accepted' || original.sentAt !== target.sentAt || at < original.sentAt || at - original.sentAt >= STATEMENT_ALBUM_TTL_MS) return null;
+    const members = journal.values('inbound').filter(record => record.dispatchedAt === original.dispatchedAt);
+    if (members.length !== 2 || members.some(record => record.status !== 'accepted')) return null;
+    const anchor = members.find(record => decodeStatementAlbum(record)), photos = decodeStatementAlbum(anchor);
+    if (!photos || anchor.digest !== nativeDigest([anchor.messageId, anchor.sentAt, anchor.text]) || !photos.every(photo => {
+      const record = journal.get('inbound', key(photo));
+      return record?.status === 'accepted' && record.dispatchedAt === original.dispatchedAt && record.sentAt === photo.sentAt &&
+        at >= photo.sentAt && at - photo.sentAt < STATEMENT_ALBUM_TTL_MS && (record.id === anchor.id ||
+          record.digest === nativeDigest([photo.messageId, photo.sentAt, 'photo', photo.sha256]));
+    })) return null;
+    return { anchor, photos: photos.map(({ photoRef, sha256, mime, bytes }) => ({ photoRef, sha256, mime, bytes })) };
+  }
+
+  function pruneAlbumReceipts(entry) {
+    const at = now();
+    if (at - entry.lastAlbumSweep < 3600_000) return;
+    entry.lastAlbumSweep = at;
+    const expired = entry.journal.values('inbound').filter(record => at - record.sentAt >= STATEMENT_ALBUM_TTL_MS && decodeStatementAlbum(record));
+    if (expired.length) entry.journal.updateMany('inbound', expired.map(({text: _text, ...tombstone}) => tombstone));
   }
 
   async function captureVoice(entry, part, url, source) {
@@ -274,12 +328,47 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         : { index, error: photo.error }) }) } };
   }
 
-  function attach({ accountId, ownUid, api, isActive, confirmDeposit }) {
+  async function deliver(entry, item, texts) {
+    // Claim first, synchronously, before a privileged or slow call. A racing
+    // poll or a listener restart cannot register another order for this claim.
+    const envelope = claim(entry, item, texts);
+    const source = activeSource(entry.channel), photos = item.photos;
+    if (!source?.registerStatementOrder || item.statementFrameConflict || !completeStatementAlbum(photos) || !item.key ||
+        photos.some(photo => photo.session !== source || photo.layout !== item.key || photo.sourceNote !== null ||
+          photo.state !== 'ready' || photo.bytes.length > 5 * 1024 * 1024 || typeof photo.directCaption !== 'string') ||
+        photos[0].sha256 === photos[1].sha256) return envelope;
+    const withCaption = photos.filter(photo => photo.directCaption.trim());
+    if (!texts.length && !withCaption.length) {
+      envelope.event.statementAlbum = true;
+      entry.delivered.get(envelope.event.id).statementAlbum = true;
+    }
+    let command;
+    // Clients can repeat the same album caption on both photo frames. Any
+    // difference is ambiguous and must not issue authority for the whole album.
+    if (!texts.length && withCaption.length && withCaption.every(photo => photo.directCaption === withCaption[0].directCaption) &&
+        isDirectExpenseStatementOrder(withCaption[0].directCaption)) {
+      const { messageId, sentAt, directCaption: text } = withCaption[0];
+      command = { messageId, sentAt, text };
+    } else if (!withCaption.length && texts.length === 1 && item.statementReplyId === texts[0].id) {
+      command = texts[0];
+    } else return envelope;
+    try {
+      const orderId = await source.registerStatementOrder({ senderUid: entry.channel.pairedUid, providerMessageId: command.messageId,
+        sentAt: command.sentAt, text: command.text, photos: photos.map(({sha256, mime, bytes}) => ({sha256, mime, bytes: bytes.length})) });
+      if (validStatementOrderId(orderId) && source === activeSource(entry.channel) && entry.delivered.has(envelope.event.id)) {
+        envelope.event.statementOrderId = orderId;
+        envelope.event.text = command.text;
+      }
+    } catch { fault('native_statement_order_unavailable'); }
+    return envelope;
+  }
+
+  function attach({ accountId, ownUid, api, isActive, confirmDeposit, registerStatementOrder }) {
     if (closing) throw new Error('native_bridge_closed');
     const candidates = channels.filter(({ channel: c }) => c.accountId === accountId);
     if (!candidates.length) return null;
     if (!nativeUid(ownUid) || candidates.some(({ channel: c }) => c.ownUid !== ownUid)) throw new Error('native_session_identity_mismatch');
-    const source = { ownUid, api, isActive, connectedAt: now() };
+    const source = { ownUid, api, isActive, registerStatementOrder, connectedAt: now() };
     attached.set(accountId, source);
     return {
       close() { if (attached.get(accountId) === source) attached.delete(accountId); },
@@ -322,7 +411,11 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
             const content = own(data, 'content');
             if (!validText(content, 8192)) return true;
             const referenced = forwarded || quoted;
-            const text = referenced ? forwardedNote(content, sourceRef) : clipBody(messageBody(content), 8192);
+            const target = quoted && !forwarded && isDirectExpenseStatementOrder(content) ? replyTarget(entry, own(data, 'quote')) : null;
+            const album = target && entry.items.find(item => !item.statementFrameConflict && completeStatementAlbum(item.photos) && item.photos.some(photo => photo.messageId === target.messageId &&
+              photo.sentAt === target.sentAt && photo.session === source && photo.sourceNote === null));
+            const cached = target && !album && source.registerStatementOrder ? cachedReplyAlbum(entry, target) : null;
+            const text = referenced && !album && !cached ? forwardedNote(content, sourceRef) : clipBody(messageBody(content), 8192);
             // Only a fresh, plain DM from this peer can approve a pending deposit. The model never attests consent.
             const confirmation = text.trim().normalize('NFC');
             const consent = /^Xác nhận cọc [0-9A-F]{12} · [^\r\n]+$/u.test(confirmation) && confirmation.length <= 1600;
@@ -332,11 +425,13 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
               } catch { fault('native_deposit_confirmation_unavailable'); }
               if (activeSource(channel) !== source) return true;
             }
-            journal.admit(id, { id, messageId, text, sentAt, senderUid: channel.pairedUid,
+            const admitted = journal.admit(id, { id, messageId, text, sentAt, senderUid: channel.pairedUid,
               digest: nativeDigest([messageId, sentAt, text]), status: 'queued' });
+            if (admitted === 'queued' && album) album.statementReplyId = id;
+            if (admitted === 'queued' && cached) entry.albumReplies.set(id, { target, source });
           } else if (msgType === 'chat.voice' && channel.profile === 'owner' && transcribeOwnerVoice && !forwarded && !quoted) {
             await captureVoice(entry, { id, messageId, sentAt }, own(own(data, 'content'), 'href'), source);
-          } else if (kind === 'photo') capturePhoto(entry, data, { id, messageId, sentAt }, forwarded || quoted, sourceRef);
+          } else if (kind === 'photo') capturePhoto(entry, data, { id, messageId, sentAt }, forwarded || quoted, sourceRef, source);
           else if (kind === 'notice') captureNotice(entry, NOTICES.get(msgType), { id, messageId, sentAt });
           // Stickers and unknown kinds are swallowed: still never CRM inbox.
           return true;
@@ -375,6 +470,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       entry.accept = { photo: declared.includes('photo') ? until : 0, notice: declared.includes('notice') ? until : 0 };
       discard(entry, item => declared.includes(item.notice ? 'notice' : 'photo'), 'native_media_not_accepted');
       if (!activeSource(channel)) return { status: 'unavailable' };
+      pruneAlbumReceipts(entry);
       if (managedChannel(channel) && (entry.items.length || journal.values('inbound').some(record => record.status === 'queued'))) {
         if (!(await authorizeBinding(channel)) || !activeSource(channel)) return { status: 'unavailable' };
       }
@@ -389,20 +485,36 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       const item = barrier >= 0 && first?.startedAt >= inbound[barrier].sentAt ? null : first;
       let next = queued[0];
       if (item && !(next?.sentAt < item.startedAt)) {
-        next = queued.find(record => command(record));
+        next = queued.find(record => command(record) || entry.albumReplies.has(record.id));
         if (!next) {
           // Text typed after a photo joins its event; the text stays durable in
           // the journal while the group settles.
           const following = queued.filter(record => record.sentAt >= item.startedAt && !(record.sentAt >= after?.startedAt));
           const texts = item.notice ? [] : following.filter(record => !voiceText(record));
-          return ripe(item, following.length > 0 || !!after) ? claim(entry, item, texts) : { status: 'empty' };
+          return ripe(item, following.length > 0 || !!after) ? deliver(entry, item, texts) : { status: 'empty' };
         }
       }
       if (!next) return { status: 'empty' };
       // Claim-before-delivery: a lost response/crash is ambiguous and is never replayed.
-      journal.update('inbound', next.id, { ...next, status: 'dispatch_unknown', dispatchedAt: stamp(entry) });
-      return { status: 'message', ...publicChannel(channel), event: {
-        id: next.id, messageId: next.messageId, text: next.text, sentAt: next.sentAt, senderUid: next.senderUid } };
+      const claimed = { ...next, status: 'dispatch_unknown', dispatchedAt: stamp(entry) };
+      const event = { id: next.id, messageId: next.messageId, text: next.text, sentAt: next.sentAt, senderUid: next.senderUid };
+      const reply = entry.albumReplies.get(next.id);
+      entry.albumReplies.delete(next.id);
+      const cached = reply?.source === activeSource(channel) && cachedReplyAlbum(entry, reply.target);
+      if (cached) {
+        // One album produces at most one grant even if two replies race or a
+        // registrar times out after effect. Preserve the original tombstone.
+        const { text: _manifest, ...spent } = cached.anchor;
+        journal.updateMany('inbound', [claimed, spent]);
+        try {
+          const orderId = await reply.source.registerStatementOrder({ senderUid: channel.pairedUid, providerMessageId: next.messageId,
+            sentAt: next.sentAt, text: next.text, photos: cached.photos.map(({sha256, mime, bytes}) => ({sha256, mime, bytes})) });
+          if (validStatementOrderId(orderId) && reply.source === activeSource(channel)) {
+            event.statementOrderId = orderId; event.statementCachedPhotos = cached.photos;
+          }
+        } catch { fault('native_statement_order_unavailable'); }
+      } else journal.update('inbound', next.id, claimed);
+      return { status: 'message', ...publicChannel(channel), event };
     }
     if (route === '/v1/media' && exact(body, ['generation', 'eventId', 'index']) &&
         Number.isInteger(body.index) && body.index >= 0 && body.index < limits.photosPerEvent) {
@@ -413,7 +525,9 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       if (!photo?.bytes) throw new MediaUnavailable();
       return { [BINARY]: photo };
     }
-    if (route === '/v1/ack' && exact(body, ['generation', 'eventId', 'status']) &&
+    if (route === '/v1/ack' && (exact(body, ['generation', 'eventId', 'status']) ||
+        exact(body, ['generation', 'eventId', 'status','statementPhotoRefs']) && Array.isArray(body.statementPhotoRefs) &&
+        body.statementPhotoRefs.length === 2 && body.statementPhotoRefs.every(validPhotoRef)) &&
         ['accepted', 'rejected', 'dispatch_unknown'].includes(body.status)) {
       const event = journal.get('inbound', body.eventId);
       if (!event || event.status === 'queued') throw new Error('event_not_dispatched');
@@ -422,9 +536,14 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       const members = event.status !== 'dispatch_unknown' ? [event] : journal.values('inbound')
         .filter(record => record.status === 'dispatch_unknown' && record.dispatchedAt === event.dispatchedAt);
       // After admission the text lives in Hermes' own profile; keep only the tombstone here.
-      journal.updateMany('inbound', members.map(({ text: _text, ...receipt }) =>
-        ({ ...receipt, status: body.status, acknowledgedAt: now() })));
       const group = entry.delivered.get(event.id);
+      const manifest = body.status === 'accepted' && group?.statementAlbum && body.statementPhotoRefs ?
+        encodeStatementAlbum(group.item.photos, body.statementPhotoRefs) : null;
+      journal.updateMany('inbound', members.map(({ text: previous, ...receipt }) => {
+        const next = { ...receipt, status: body.status, acknowledgedAt: now() };
+        const kept = receipt.id === event.id && manifest ? manifest : body.status === 'accepted' && decodeStatementAlbum({ ...receipt, text: previous }) ? previous : null;
+        return kept ? { ...next, text: kept, digest: nativeDigest([receipt.messageId, receipt.sentAt, kept]) } : next;
+      }));
       if (group) { entry.delivered.delete(event.id); release(group.item); }
       return { status: body.status };
     }

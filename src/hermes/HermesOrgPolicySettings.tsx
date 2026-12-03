@@ -2,9 +2,12 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { PermissionPicker } from '@/components/authorization/PermissionPicker';
 import { ScopePicker } from '@/components/authorization/ScopePicker';
+import { VISIBLE_PAGE_GROUPS, featureKey } from '@/lib/permissionPages';
 import type { HermesCallerScope } from '@/hermes/connectionClient';
 import { createHermesOrgPolicyClient, HermesOrgPolicyError, type HermesOrgPolicyInput, type HermesOrgPolicySnapshot } from './orgPolicyClient';
 import { hermesCapabilityHint, hermesCapabilityLabel } from './capabilityLabels';
+
+const pagePermissions = new Set(VISIBLE_PAGE_GROUPS.flatMap(group => group.pages.flatMap(page => page.features.map(featureKey))));
 
 const hint = (key: string) => {
   const text = hermesCapabilityHint(key);
@@ -17,9 +20,9 @@ interface Props {
 }
 interface State {
   opened: boolean; busy: boolean; blocked: boolean; snapshot: HermesOrgPolicySnapshot | null;
-  draft: HermesOrgPolicyInput | null; message: string | null;
+  draft: HermesOrgPolicyInput | null; categoryId: string | null; message: string | null;
 }
-const initial = (): State => ({ opened: false, busy: false, blocked: false, snapshot: null, draft: null, message: null });
+const initial = (): State => ({ opened: false, busy: false, blocked: false, snapshot: null, draft: null, categoryId: null, message: null });
 function messageFor(error: unknown) {
   if (error instanceof HermesOrgPolicyError) {
     if (error.outcomeUnknown) return 'Chưa xác định kết quả lưu chính sách. Tải lại chính sách để đối chiếu trước khi thao tác tiếp.';
@@ -69,7 +72,8 @@ export function HermesOrgPolicySettings({ userId, organizationId, currentScope, 
     } finally { if (current.controller === controller) current.controller = null; }
   }
   function reload() {
-    void run(false, signal => client.load({ signal }), (snapshot, previous) => ({ ...previous, snapshot, draft: editable(snapshot), blocked: false }));
+    void run(false, signal => client.load({ signal }), (snapshot, previous) => ({ ...previous, snapshot, draft: editable(snapshot),
+      categoryId: snapshot.statementServiceCategory?.categoryId ?? null, blocked: false }));
   }
   function close() {
     if (life.current.controller) return;
@@ -82,8 +86,17 @@ export function HermesOrgPolicySettings({ userId, organizationId, currentScope, 
       message: policy.enabled ? 'Đã lưu chính sách Hermes của công ty. Tải lại để tiếp tục chỉnh sửa.' : 'Đã tắt Hermes của công ty. Tải lại để tiếp tục chỉnh sửa.' }));
   }
   const { draft, snapshot } = state;
-  const disabled = state.busy || state.blocked;
+  const categorySettings = snapshot?.statementServiceCategory;
+  const categoryChanged = categorySettings !== undefined && state.categoryId !== categorySettings.categoryId;
+  const disabled = state.busy || state.blocked || categoryChanged;
+  function saveCategory() {
+    if (!categoryChanged || state.busy || state.blocked || !draft || !snapshot || !unchanged(draft, snapshot)) return;
+    void run(true, signal => client.setCategory(state.categoryId, { signal }), (_, previous) => ({ ...previous,
+      snapshot: null, draft: null, message: 'Đã lưu hạng mục dịch vụ điện máy. Tải lại để tiếp tục chỉnh sửa.' }));
+  }
   const actionChoices = new Set<string>(snapshot?.choices.action ?? []);
+  const pageActions = new Set([...actionChoices].filter(key => pagePermissions.has(key) && !key.startsWith('assistant.')));
+  const hermesActions = [...actionChoices].filter(key => !pagePermissions.has(key) && !key.startsWith('assistant.'));
   const choices = new Set<string>(snapshot?.choices.read ?? []), scopeIds = new Set(snapshot?.choices.scopes.map(item => item.scopeId) ?? []);
   const toggleRead = (keys: string[], enabled: boolean) => {
     if (!draft || disabled) return;
@@ -128,7 +141,9 @@ export function HermesOrgPolicySettings({ userId, organizationId, currentScope, 
           <p className="text-sm text-muted-foreground">Chỉ các thao tác máy chủ đang cho phép cấu hình mới được chọn thêm. Đây là giới hạn công ty; mỗi người dùng vẫn cần quyền CRM tương ứng.</p>
           {actionChoices.has('assistant.memory.write') && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={draft.action.includes('assistant.memory.write')} disabled={disabled}
             onChange={event => toggleAction(['assistant.memory.write'], event.target.checked)} />Lưu, sửa và quên ghi nhớ công việc CRM của chính người dùng</label>}
-          {[...actionChoices].some(key => !key.startsWith('assistant.')) && <PermissionPicker value={new Set(draft.action)} availableKeys={new Set([...actionChoices].filter(key => !key.startsWith('assistant.')))} visibleKeys={new Set([...actionChoices].filter(key => !key.startsWith('assistant.')))}
+          {hermesActions.map(key => <label key={key} className="flex items-start gap-2 text-sm"><input type="checkbox" checked={draft.action.includes(key)} disabled={disabled}
+            onChange={event => toggleAction([key], event.target.checked)} />{hermesCapabilityLabel(key)}</label>)}
+          {pageActions.size > 0 && <PermissionPicker value={new Set(draft.action)} availableKeys={pageActions} visibleKeys={pageActions}
             onToggle={(key, enabled) => toggleAction([key], enabled)} onToggleMany={toggleAction} disabled={disabled} renderTrailing={hint} height="h-[240px]" />}
           {draft.action.length === 0 && actionChoices.size === 0 && <p className="text-sm">Chưa cấp quyền thao tác.</p>}
           {draft.action.filter(key => !actionChoices.has(key)).map(key => <label key={key} className="flex items-start gap-2 text-sm"><input type="checkbox" checked disabled={disabled}
@@ -144,6 +159,19 @@ export function HermesOrgPolicySettings({ userId, organizationId, currentScope, 
               <span className="block break-all text-xs text-muted-foreground">{id} · Chỉ giữ lại hoặc bỏ chọn.</span></span></label>)}
         </fieldset>
         <Button disabled={disabled || unchanged(draft, snapshot)} onClick={save}>Lưu chính sách Hermes</Button>
+        {categorySettings && <fieldset disabled={state.busy || state.blocked || !unchanged(draft, snapshot)} className="space-y-2 rounded-lg border p-3">
+          <legend className="px-1 font-medium">Bảng kê phiếu chi</legend>
+          <label className="grid gap-1 text-sm">Hạng mục mặc định khi sửa, bảo trì hoặc vệ sinh máy lạnh, máy giặt
+            <select className="h-9 rounded-md border bg-background px-3" value={state.categoryId ?? ''}
+              onChange={event => setState(previous => ({ ...previous, categoryId: event.target.value || null }))}>
+              <option value="">Theo gợi ý của CRM</option>
+              {categorySettings.categoryId && !categorySettings.choices.some(item => item.id === categorySettings.categoryId) &&
+                <option value={categorySettings.categoryId} disabled>Hạng mục đã lưu hiện không khả dụng</option>}
+              {categorySettings.choices.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </label>
+          <Button disabled={!categoryChanged} onClick={saveCategory}>Lưu hạng mục mặc định</Button>
+        </fieldset>}
       </div>}
     </>}
   </section>;

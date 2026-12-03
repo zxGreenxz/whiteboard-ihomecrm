@@ -15,6 +15,19 @@ Hồ sơ `owner` có hai quy tắc trong `SOUL.md` hướng mọi khoản thu c�
 
 `deploy.sh` cập nhật skill. Phiên đang mở giữ bản SOUL đã nạp cho đến phiên mới hoặc lần nén tiếp theo. Khi kiểm tra phát hành, dùng một phiên mới và xác minh tin chuyển tiếp đến như nội dung khách, còn xác nhận cọc đến từ tin riêng của chính người gửi.
 
+### Lập tối đa 30 phiếu chi từ một bảng kê
+
+Khi phát hành connector và SQL đã hỗ trợ 30 khoản, triển khai skill `ihome-crm-thu-chi` và đồng bộ hai câu trong `SOUL.md` của **từng hồ sơ đang phục vụ**. File SOUL thuộc hồ sơ trên VPS, ngoài thư mục skill mà `deploy.sh` cập nhật. Sao lưu file trước khi sửa và giữ các đoạn hướng dẫn khác của hồ sơ.
+
+- Trong câu lập phiếu `expense.create`, thay riêng `items` 1–5 khoản bằng `items` 1–30 khoản. Mỗi khoản một phiếu, danh sách tối đa 30 khoản đi cùng một bản xem trước và một lần đồng ý.
+- Nếu có câu “Gắn ảnh/bill vào phiếu: bot chưa nhận ảnh qua Zalo ⇒ chỉ trang Thu chi”, thay cả câu đó bằng hướng dẫn dùng `ihome-crm-thu-chi` để gắn các ảnh người gửi đã chọn vào đúng mã phiếu đã ghi. Khi kết nối chưa có thao tác ảnh, hướng dẫn dùng trang Thu chi. Giữ các quy tắc riêng cho ảnh cọc và thu tiền hóa đơn.
+
+Trong cùng đoạn lập phiếu của từng hồ sơ, thêm quy tắc cho tin Zalo riêng có mã lệnh do kênh cấp. Khi người gửi yêu cầu lập phiếu và kèm hai ảnh, đọc `ihome-crm-thu-chi`, đối chiếu bảng kê và dùng `expense.statement_create` nếu CRM công bố thao tác. Khi chỉ nhờ gắn ảnh vào phiếu đã lập, dùng `expense.attach_photos`.
+
+Sau khi nâng schema, worker, adapter và connector cùng phiên bản, quản trị viên bật quyền lập phiếu từ bảng kê trong chính sách công ty. Kiểm từng kết nối dùng Zalo riêng có cả ba quyền lập phiếu, gắn ảnh và lập phiếu từ bảng kê. Chọn hạng mục cho dịch vụ điện máy tại phần **Bảng kê phiếu chi**. Với iHome, chọn **Điện lạnh**. Khi cấp thêm hồ sơ, kiểm lại quyền thực tế của tài khoản và hướng dẫn đang nạp.
+
+Trên TEST, gửi một album có bảng trên năm khoản và ảnh chuyển tiền kèm lời nhắn “Tạo phiếu chi”. Đối chiếu đủ mã phiếu, tổng tiền, trạng thái duyệt và hai tệp riêng trên từng phiếu. Gửi lại cùng cặp ảnh để kiểm số phiếu giữ nguyên. Kiểm cả phiên cũ với chỉ dẫn do kênh cấp và phiên mới với SOUL đã cập nhật.
+
 ## Mô hình 3 lớp
 
 | Lớp | Ở đâu | Ai sửa | Vai trò |

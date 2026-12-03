@@ -166,6 +166,56 @@ const TASK_FOLLOW_STEPS = ['app_private.hermes_task_follow_guard_v1(jsonb,text,j
   'app_private.hermes_task_follow_apply_v1(jsonb)', 'app_private.hermes_task_follow_finish_v1(jsonb,text,jsonb,jsonb)'];
 const TABLES = ['capabilities', 'assistants', 'org_policies', 'sessions', 'connections', 'connection_tokens'];
 
+// Normalized definitions pin arguments, owner-facing API, volatility, search path and
+// INVOKER/DEFINER for each statement entry. The shared ACL replay checks the exact
+// executable signatures independently, including the two OID-bound invoker steps.
+const STATEMENT_SURFACES = [
+  ['app_private.hermes_statement_photos_ok_v1(jsonb)', null, 'c2a1237b821539fde982f81ee3fb064586afb91629b1a21cfedf3772405479f7'],
+  ['public.hermes_zalo_expense_statement_order_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb)', 'service_role', '44382ce90c8aade54e7ff4ac620666e87bb01d11beabf30886afde8fe3a2d696'],
+  ['app_private.hermes_statement_plan_v1(jsonb)', null, '3ea568ba7c15f19f879c37f7a091bd6da03262f463d5a8f3d0db6374d29d03e0'],
+  ['app_private.hermes_store_bind_expense_statement_v1(jsonb)', 'hermes_store_executor', '542eac65efa8da8ee8be1fc977d510d11867569a61203ae8862c1c35448bd9bf'],
+  ['public.hermes_set_statement_service_category_v1(uuid,uuid,uuid)', 'authenticated', '2fb7bb929bf4c1dfecfb1a39000a4aee06a103423b5fd4cd0f2f5158fb55f159'],
+  ['app_private.hermes_statement_options_v1(jsonb,text)', null, '39caf6c5d95bc5a3757e5a49985b8efd4fa13b18b66dbc6001f9ba0cac1e7996'],
+  ['public.hermes_org_policy_options_v10(uuid)', 'authenticated', '794f1e401ed0b50402a9e88b34aa25b6581c720c99abed83a9b6f80c6f743f54'],
+  ['public.hermes_connection_options_v10(uuid)', 'authenticated', 'c51f6a9ca995223a8ba2c53ef61d155347c7f364526784085d2e7315c426ff62'],
+  ['public.hermes_connection_context_v10(uuid)', 'authenticated', '57ee9dc0ead036480fd8421528aa6b8b4fced9da8ae34e2f205aab7b77802483'],
+  ['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', 'authenticated', '82349e4717adfd64b7670ab6c778ef26e911761a8d693174a47d257bbe3a2eaa'],
+  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', 'authenticated', '531b9b6ee42ed1c1bda0e4588ad38414dca636bde1003925da6bde364d705814'],
+  ['public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', 'authenticated', 'c8e43b6a60cfa0f9defadc44409247b70adb1f88e785be4c06d794bf7f7acd5b'],
+];
+const STATEMENT_BY_NAME = new Map(STATEMENT_SURFACES.map(([signature, role, sha]) =>
+  [signature.split('(')[0], { signature, role, sha }]));
+const STATEMENT_TABLES = ['hermes_expense_statement_orders','hermes_expense_statement_events','hermes_statement_service_categories']
+  .map(name => 'app_private.' + name);
+function statementObjectContract(statements, registry) {
+  const clauses = new Set(statements.filter(sql => /^(?:ALTER (?:TABLE|FUNCTION)|REVOKE ALL ON) /i.test(sql)));
+  for (const [target] of STATEMENT_SURFACES) {
+    assert.ok(registry.has(target.split('(')[0]), 'Missing statement function ' + target);
+    assert.ok(clauses.has('ALTER FUNCTION ' + target + ' OWNER TO postgres'), 'Statement function owner/signature ' + target);
+  }
+  for (const table of STATEMENT_TABLES) {
+    assert.ok(statements.some(sql => sql.startsWith('CREATE TABLE IF NOT EXISTS ' + table + ' (')), 'Missing statement table ' + table);
+    assert.ok(clauses.has('ALTER TABLE ' + table + ' OWNER TO postgres'), 'Statement table owner ' + table);
+    assert.ok(clauses.has('ALTER TABLE ' + table + ' ENABLE ROW LEVEL SECURITY'), 'Statement RLS ' + table);
+    assert.ok(clauses.has('REVOKE ALL ON ' + table + ' FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor'), 'Statement table ACL ' + table);
+  }
+  for (const clause of clauses) {
+    const owner = /^ALTER (?:TABLE|FUNCTION) (\S+) OWNER TO (\S+)$/i.exec(clause);
+    if (owner && (STATEMENT_TABLES.includes(owner[1]) || STATEMENT_BY_NAME.has(owner[1].split('(')[0]))) {
+      assert.equal(owner[2], 'postgres', 'Unexpected statement object owner ' + owner[1]);
+    }
+  }
+  for (const sql of statements) {
+    if (sql.startsWith('CREATE POLICY') || sql.startsWith('ALTER POLICY')) {
+      assert.ok(!STATEMENT_TABLES.some(table => sql.includes(' ON ' + table + ' ')), 'Unexpected statement table policy');
+    }
+    const declaration = /^CREATE (?:OR REPLACE )?FUNCTION ((?:app_private|public)\.\w+)\(([^)]*)\)/i.exec(sql);
+    if (declaration && STATEMENT_BY_NAME.has(declaration[1])) {
+      assert.equal(signature(declaration[1], declaration[2], true), STATEMENT_BY_NAME.get(declaration[1]).signature, 'Unexpected statement function overload');
+    }
+  }
+}
+
 // Intentionally a small fail-closed grammar for these reviewed SQL signatures,
 // not a general SQL parser. NULL defaults and these exact worker-port defaults
 // (pinned by function name and full argument text) are reviewed; other
@@ -809,6 +859,7 @@ for (const [key,file] of inheritedDeposits) {
 
 function securityContract(sql = all, registry = functions) {
   const expandedStatements = expandReviewedFunctionAcl(sql);
+  statementObjectContract(expandedStatements, registry);
   sql = expandedStatements.join(';\n');
   // Both patterns below stop at semicolons. Search those same clauses, including
   // multi-function REVOKEs, without rescanning every function body for each name.
@@ -830,7 +881,9 @@ function securityContract(sql = all, registry = functions) {
   for (const name of TABLES) assert(tableRevoke.includes(`app_private.hermes_${name}`));
   for (const [name, definition] of registry) {
     const header = definition.split(/\b(?:AS\s+\$|BEGIN ATOMIC)/i)[0].trim();
-    if (FORWARD_BY_NAME.has(name) && !W2_READERS.has(name)) {
+    if (STATEMENT_BY_NAME.has(name)) {
+      assert.equal(digest(definition), STATEMENT_BY_NAME.get(name).sha, name + ': exact statement function definition');
+    } else if (FORWARD_BY_NAME.has(name) && !W2_READERS.has(name)) {
       forwardDefinitionContract(name, definition);
     } else if (TASK_BY_NAME.has(name)) {
       const spec = TASK_BY_NAME.get(name);
@@ -899,6 +952,7 @@ function securityContract(sql = all, registry = functions) {
     ['service_role', new Set([...WORKER, ...ZALO_ONESHOT_WORKER, guestPage, stockWorker, depositTrigger, 'public.get_my_available_rooms(uuid)'])],
     ['hermes_learning_ingest', new Set(LEARNING_INGEST)],
   ]);
+  for (const [target, role] of STATEMENT_SURFACES) if (role) allowed.get(role).add(target);
   for (const statement of expandedStatements) {
     const definition = /^CREATE (?:OR REPLACE )?FUNCTION ((?:app_private|public)\.\w+)\(([^)]*)\)/i.exec(statement);
     if (definition) {
@@ -1067,6 +1121,37 @@ function revokeContract(registry = functions) {
 }
 
 test('private owner, capability role, table RLS and exact execute grants stay closed', () => securityContract());
+
+test('statement surfaces reject altered role, owner, RLS, overload and function body', () => {
+  const table = STATEMENT_TABLES[0];
+  const binding = 'app_private.hermes_store_bind_expense_statement_v1(jsonb)';
+  const worker = 'public.hermes_zalo_expense_statement_order_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb)';
+  const writer = 'app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)';
+  for (const [target, wrongRole] of [[binding,'authenticated'],[worker,'authenticated'],[writer,'hermes_store_executor'],
+    ['app_private.hermes_statement_photos_ok_v1(jsonb)','service_role']]) {
+    assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + target + ' TO ' + wrongRole), /cannot execute/);
+  }
+  assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + worker + ' FROM service_role'), /effective execute ACL/);
+  assert.throws(() => securityContract(all + '; ALTER FUNCTION ' + binding + ' OWNER TO authenticated'), /Unexpected statement object owner/);
+  assert.throws(() => securityContract(all + '; ALTER TABLE ' + table + ' OWNER TO authenticated'), /Unexpected statement object owner/);
+  assert.throws(() => securityContract(all.replace('ALTER TABLE ' + table + ' ENABLE ROW LEVEL SECURITY', '')), /Statement RLS/);
+  assert.throws(() => securityContract(all + '; CREATE POLICY exposed ON ' + table + ' FOR SELECT TO authenticated USING (true)'), /Unexpected statement table policy/);
+  assert.throws(() => securityContract(all.replace('REVOKE ALL ON ' + table + ' FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor','')), /Statement table ACL/);
+  assert.throws(() => securityContract(all + '; GRANT SELECT ON ' + table + ' TO authenticated'), /Unexpected grant/);
+  assert.throws(() => securityContract(all + '; CREATE FUNCTION app_private.hermes_statement_plan_v1(p text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$ SELECT NULL::jsonb $$'), /Unexpected statement function overload/);
+  for (const [name, needle, changed] of [
+    ['app_private.hermes_statement_plan_v1','SECURITY INVOKER','SECURITY DEFINER'],
+    ['public.hermes_org_policy_options_v10','search_path=pg_catalog','search_path=public,pg_catalog'],
+    ['app_private.hermes_statement_context_v1',"o.grant_key IS DISTINCT FROM p_grant", "false"],
+    ['app_private.hermes_statement_write_v1','ie.attachments=verified_refs','true'],
+  ]) {
+    const registry = new Map(functions);
+    const body = registry.get(name);
+    assert.ok(body.includes(needle), name);
+    registry.set(name, body.replace(needle, changed));
+    assert.throws(() => securityContract(all, registry), /exact statement function definition/, name);
+  }
+});
 
 test('all reviewed forward migrations and their latest definitions remain covered, including CRM wrappers and superseded bodies', () => {
   // A reviewed file stays under review after every body it declared was replaced

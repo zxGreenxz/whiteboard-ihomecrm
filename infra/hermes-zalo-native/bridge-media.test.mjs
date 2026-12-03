@@ -7,7 +7,8 @@ import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { createNativeBridge } from '../../worker/lib/hermes-native-bridge.js';
 import { ownerVoiceTranscriber } from '../../worker/lib/hermes-native-voice.js';
-import { createNativeJournal } from '../../worker/lib/hermes-native-journal.js';
+import { isDirectExpenseStatementOrder, registerZaloStatementOrder } from '../../worker/lib/hermes-native-statement.js';
+import { createNativeJournal, nativeDigest } from '../../worker/lib/hermes-native-journal.js';
 import { exifOrientation, imageDetails, loadNativePhoto, NATIVE_PHOTO_MAX_BYTES, stripImageMetadata } from '../../worker/lib/hermes-native-media.js';
 
 // Synthetic images only: no real photo, customer, phone number or Zalo ID.
@@ -190,7 +191,7 @@ test('photo loader maps failures to closed codes and never contacts a non-CDN ho
 const channel = { accountId: '11111111-1111-4111-8111-111111111111', ownUid: '100', pairedUid: '200', mainUid: '200',
   profile: 'personal-fixture', generation: '22222222-2222-4222-8222-222222222222', token: 'hzn_' + 'a'.repeat(64) };
 const ACCEPT = ['photo', 'notice'];
-async function fixture(t, { config: supplied, media: limits, serve, profile = channel.profile, transcribeOwnerVoice } = {}) {
+async function fixture(t, { config: supplied, media: limits, serve, profile = channel.profile, transcribeOwnerVoice, registerStatementOrder } = {}) {
   const root = supplied?.stateRoot || fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-native-media-'));
   const config = supplied || { stateRoot: root, channels: [{ ...channel, profile }] };
   const clock = { at: Date.now() };
@@ -201,7 +202,7 @@ async function fixture(t, { config: supplied, media: limits, serve, profile = ch
     return respond ? respond() : new Response(jpeg(), { headers: { 'content-type': 'image/jpeg' } });
   };
   const bridge = createNativeBridge({ config, now: () => clock.at, fetchMedia, media: limits, transcribeOwnerVoice, onFault: code => faults.push(code) });
-  const session = bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => true,
+  const session = bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => true, registerStatementOrder,
     api: { sendMessage: async () => ({ message: { msgId: 987654 }, attachment: [] }) } });
   const url = await bridge.listen(0);
   t.after(async () => { await bridge.close(); if (!supplied) fs.rmSync(root, { recursive: true, force: true }); });
@@ -228,6 +229,11 @@ const photo = (f, msgId, { caption = '', layout, url = `https://photo-stal.zdn.v
   ...(layout ? { extraData: JSON.stringify({ groupMediaMsg: { groupLayoutId: layout } }) } : {}) });
 const text = (f, msgId, content) => base(f, { msgType: 'webchat', msgId, content });
 const file = (f, msgId, msgType = 'share.file') => base(f, { msgType, msgId, content: { title: 'private-name.pdf', href: 'https://f.zdn.vn/x' } });
+// zca-js@2.2.0 dist/apis/sendMessage.js carries both numeric frame counters
+// alongside groupLayoutId. extraData alone is also observed on incoming photos.
+const albumFrame = (layout, idInGroup, totalItemInGroup = 2) => ({ layout, extra: {
+  groupLayoutId: layout, isGroupLayout: 1, idInGroup, totalItemInGroup,
+} });
 
 test('voice bytes travel from an allowed CDN to the worker project only while the source is active', async () => {
   const env = { SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co', HERMES_OWNER_VOICE_TOKEN: 'a'.repeat(64), HERMES_OWNER_VOICE_MODEL: 'elevenlabs/scribe-v2' };
@@ -317,6 +323,216 @@ test('photos reach only an adapter that declared them; text-only adapters behave
   assert.deepEqual(Object.keys(plain).sort(), ['id', 'messageId', 'senderUid', 'sentAt', 'text'], 'text envelope is unchanged');
   assert.equal((await f.request('/v1/receive', { generation: channel.generation, accept: ['photo', 'video'] })).status, 400);
   assert.equal((await f.request('/v1/receive', { generation: channel.generation, accept: ['photo', 'photo'] })).status, 400);
+});
+
+const orderCaption = 'Lập tất cả phiếu chi theo bảng kê này, gắn cả hai ảnh vào từng phiếu.';
+const orderId = '33333333-3333-4333-8333-333333333333';
+const statementMedia = url => () => new Response(jpeg({ width: String(url).includes('second') ? 641 : 640 }), { headers: { 'content-type': 'image/jpeg' } });
+
+test('statement order accepts direct full Vietnamese instructions, not quotations, subsets or questions', () => {
+  for (const caption of [orderCaption, 'Tạo phiếu chi', 'Lập phiếu chi cho bảng này', 'Làm phiếu chi giúp anh', 'Tạo hết phiếu chi, gắn 2 ảnh',
+    'kèm hai hình này vào tất cả phiếu chi ở trên và tạo phiếu chi', 'Tạo phiếu chi theo bảng kê này',
+    'Tạo hết phiếu chi theo bảng kê và đính 2 ảnh vào từng phiếu!', 'Lam phieu chi tu bang ke nay'])
+    assert.equal(isDirectExpenseStatementOrder(caption), true, caption);
+  for (const caption of [orderCaption + ' Nhưng khoan ghi.', 'Bạn tạo phiếu chi từ bảng kê này được không?', 'Tạo phiếu chi từ bảng kê này trừ dòng 6.',
+    'Tạo phiếu chi cho dòng 2', 'Kèm hai hình này vào tất cả phiếu chi ở trên', 'Gắn 2 ảnh vào phiếu chi', 'Tạo phiếu chi chưa?',
+    'Nếu tạo phiếu chi thì sao', 'Đừng tạo phiếu chi', 'Chưa tạo phiếu chi', 'Anh bảo là tạo phiếu chi',
+    'Tạo phiếu chi, gắn 2 ảnh vào phòng 202', 'Xem trước bảng kê', '“Tạo phiếu chi từ bảng kê này”',
+    'Tạo phiếu chi từ bảng kê này\nĐợi duyệt']) assert.equal(isDirectExpenseStatementOrder(caption), false);
+});
+
+test('paired direct album registers actual photo bytes and caption with the authenticated worker lease, once across restart', async t => {
+  const observed = [];
+  const registrar = async order => { observed.push(order); return orderId; };
+  const f = await fixture(t, { serve: statementMedia, registerStatementOrder: registrar });
+  await f.receive();
+  await f.session.capture(photo(f, 'first', albumFrame('sheet', 0)));
+  await f.session.capture(photo(f, 'second', { ...albumFrame('sheet', 1), caption: orderCaption }));
+  await f.flush(); f.advance(3000);
+  const { event } = (await f.receive()).data;
+  assert.equal(event.statementOrderId, orderId);
+  assert.equal(observed.length, 1);
+  assert.deepEqual(observed[0], { senderUid: channel.pairedUid, providerMessageId: 'second', text: orderCaption,
+    sentAt: event.sentAt, photos: event.media.map(({ sha256, mime, bytes }) => ({ sha256, mime, bytes })) });
+  assert.equal(new Set(observed[0].photos.map(row => row.sha256)).size, 2);
+  let wire;
+  const sb = { rpc(name, args) {
+    wire = { name, args }; return { abortSignal: async () => ({ data: { orderId }, error: null }) };
+  } };
+  assert.equal(await registerZaloStatementOrder(sb, channel.accountId, null, observed[0]), null);
+  assert.equal(wire, undefined);
+  const source = { instanceId: 'source-instance', generation: 'source-generation' };
+  assert.equal(await registerZaloStatementOrder(sb, channel.accountId, source, observed[0]), orderId);
+  assert.deepEqual(wire, { name: 'hermes_zalo_expense_statement_order_v1', args: {
+    p_account: channel.accountId, p_instance: source.instanceId, p_generation: source.generation, p_sender: channel.pairedUid,
+    p_message: 'second', p_sent_ms: event.sentAt, p_confirmation: orderCaption, p_photos: observed[0].photos,
+  } });
+  assert.equal((await f.request('/v1/statement', { generation: channel.generation, text: orderCaption })).status, 400);
+  await f.ack(event.id);
+  await f.bridge.close();
+  const restart = await fixture(t, { config: f.config, serve: statementMedia, registerStatementOrder: registrar });
+  await restart.receive();
+  await restart.session.capture(photo(restart, 'first', albumFrame('sheet', 0)));
+  await restart.session.capture(photo(restart, 'second', { ...albumFrame('sheet', 1), caption: 'Tạo phiếu chi từ bảng kê này' }));
+  await restart.flush(); restart.advance(3000);
+  assert.equal((await restart.receive()).data.status, 'empty');
+  assert.equal(observed.length, 1);
+});
+
+test('coalesced text, forwarded captions, mixed albums, missing or duplicate images never grant a statement order', async t => {
+  for (const variant of ['follow-up', 'forwarded', 'mixed', 'unkeyed', 'one', 'same', 'failed', 'negated', 'changed']) {
+    const calls = [];
+    const serve = url => variant === 'failed' && String(url).includes('second') ? () => new Response(null, { status: 404 })
+      : statementMedia(variant === 'same' ? 'first' : url);
+    const f = await fixture(t, { serve, registerStatementOrder: async order => { calls.push(order); return orderId; } });
+    await f.receive();
+    const caption = variant === 'follow-up' ? '' : variant === 'negated' ? orderCaption + ' Khoan ghi.' : orderCaption;
+    const first = albumFrame(variant === 'unkeyed' ? undefined : 'A', 0);
+    if (variant === 'forwarded') first.extra.fw = true;
+    await f.session.capture(photo(f, 'first', { ...first, caption }));
+    if (variant !== 'one') await f.session.capture(photo(f, 'second', albumFrame(variant === 'unkeyed' ? undefined : variant === 'mixed' ? 'B' : 'A', 1)));
+    if (variant === 'follow-up' || variant === 'changed') await f.session.capture(text(f, 'command2', variant === 'follow-up' ? orderCaption : 'khoan ghi'));
+    await f.flush(); f.advance(3000);
+    const { event } = (await f.receive()).data;
+    assert.ok(event, variant); assert.equal(event.statementOrderId, undefined, variant); assert.deepEqual(calls, [], variant);
+  }
+});
+
+test('only two declared complementary frames authorize captions, pending replies or later album replies', async t => {
+  const layout = '1756181928641';
+  const frames = [
+    ['third late', albumFrame(layout, 0, 3), albumFrame(layout, 1, 3)],
+    ['layout alone', { layout }, { layout }],
+    ['missing index', albumFrame(layout, 0), { layout, extra: { totalItemInGroup: 2 } }],
+    ['missing total', { layout, extra: { idInGroup: 0 } }, albumFrame(layout, 1)],
+    ['duplicate index', albumFrame(layout, 0), albumFrame(layout, 0)],
+    ['out-of-range index', albumFrame(layout, 1), albumFrame(layout, 2)],
+    ['duplicate ID', albumFrame(layout, 0), albumFrame(layout, 1)],
+    ['conflicting repeat of same ID', albumFrame(layout, 0), albumFrame(layout, 1)],
+    ['inconsistent total', albumFrame(layout, 0, 3), albumFrame(layout, 1)],
+    ['invalid total', albumFrame(layout, 0, '2 photos'), albumFrame(layout, 1)],
+    ['invalid group flag', albumFrame(layout, 0), { layout, extra: { ...albumFrame(layout, 1).extra, isGroupLayout: 0 } }],
+    ['embedded counters alone', { layout }, { layout }],
+    ['disagreeing embedded count', albumFrame(layout, 0), albumFrame(layout, 1)],
+    ['wrong layout', albumFrame(layout, 0), { layout, extra: { ...albumFrame('other', 1).extra } }],
+  ];
+  for (const [variant, a, b] of frames) for (const mode of ['caption', 'pending', 'cached']) {
+    const calls = [];
+    const f = await fixture(t, { serve: statementMedia, registerStatementOrder: async order => { calls.push(order); return orderId; } });
+    await f.receive();
+    const reply = text(f, '103', orderCaption);
+    reply.data.quote = { ownerId: channel.pairedUid, globalMsgId: '101', ts: f.clock.at };
+    const first = photo(f, '101', { ...a, caption: mode === 'caption' ? orderCaption : '' });
+    const second = photo(f, variant === 'duplicate ID' ? '101' : '102', { ...b, url: 'https://photo-stal.zdn.vn/second.jpg' });
+    if (variant === 'embedded counters alone') {
+      for (const [index, message] of [first, second].entries()) message.data.content.params = JSON.stringify(albumFrame(layout, index).extra);
+    }
+    if (variant === 'disagreeing embedded count') second.data.content.params = JSON.stringify(albumFrame(layout, 1, 3).extra);
+    await f.session.capture(first);
+    if (variant === 'conflicting repeat of same ID') await f.session.capture(photo(f, '101', b));
+    await f.session.capture(second);
+    if (mode === 'pending') await f.session.capture(reply);
+    await f.flush(); f.advance(31000);
+    const { event } = (await f.receive()).data, context = variant + ' ' + mode;
+    assert.ok(event, context);
+    assert.equal(event.statementOrderId, undefined, context);
+    assert.equal(event.statementAlbum, undefined, context);
+    await f.ack(event.id);
+    if (mode === 'cached') {
+      await f.session.capture(reply);
+      assert.equal((await f.receive()).data.event.statementOrderId, undefined, context);
+    }
+    if (variant === 'third late') {
+      await f.session.capture(photo(f, '104', { ...albumFrame(layout, 2, 3), caption: orderCaption }));
+      await f.flush(); f.advance(3100);
+      assert.equal((await f.receive()).data.event.statementOrderId, undefined);
+    }
+    assert.equal(calls.length, 0, context);
+  }
+});
+
+test('the same caption repeated on provider album frames registers one order; different captions register none', async t => {
+  for (const secondCaption of [orderCaption, 'Tạo phiếu chi']) {
+    const calls = [];
+    const f = await fixture(t, { serve: statementMedia, registerStatementOrder: async order => { calls.push(order); return orderId; } });
+    await f.receive();
+    await f.session.capture(photo(f, 'first', { ...albumFrame('same-album', 1), caption: orderCaption }));
+    await f.session.capture(photo(f, 'second', { ...albumFrame('same-album', 0), caption: secondCaption }));
+    await f.flush(); f.advance(3000);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.statementOrderId, secondCaption === orderCaption ? orderId : undefined);
+    if (secondCaption === orderCaption) assert.equal(event.text, orderCaption);
+    assert.deepEqual(calls.map(order => order.providerMessageId), secondCaption === orderCaption ? ['first'] : []);
+  }
+});
+
+test('a direct reply uses the actual author, ID and timestamp of its pending album, never the quoted body', async t => {
+  for (const variant of ['match', 'other-author', 'other-id', 'other-time', 'unsafe-id', 'quote-only', 'forwarded']) {
+    const calls = [];
+    const f = await fixture(t, { serve: statementMedia, registerStatementOrder: async order => { calls.push(order); return orderId; } });
+    await f.receive();
+    const originalAt = f.clock.at;
+    await f.session.capture(photo(f, '101', albumFrame('L1', 0)));
+    await f.session.capture(photo(f, '102', { ...albumFrame('L1', 1), url: 'https://photo-stal.zdn.vn/second.jpg' }));
+    f.advance(10);
+    const reply = text(f, '103', variant === 'quote-only' ? 'Xem bảng thôi' : orderCaption);
+    reply.data.quote = { ownerId: variant === 'other-author' ? '201' : '200', ts: originalAt + (variant === 'other-time' ? 1 : 0),
+      globalMsgId: variant === 'other-id' ? 104 : variant === 'unsafe-id' ? Number.MAX_SAFE_INTEGER + 1 : 101, msg: orderCaption };
+    if (variant === 'forwarded') reply.data.fw = true;
+    await f.session.capture(reply); await f.flush(); f.advance(3000);
+    const { event } = (await f.receive()).data;
+    assert.ok(event, variant);
+    if (variant === 'match') {
+      assert.equal(event.statementOrderId, orderId); assert.equal(calls.length, 1);
+      assert.deepEqual([calls[0].providerMessageId, calls[0].sentAt, calls[0].text], ['103', originalAt + 10, orderCaption]);
+    } else { assert.equal(event.statementOrderId, undefined, variant); assert.deepEqual(calls, [], variant); }
+  }
+});
+
+test('a reply after ACK and restart restores only the confirmed album manifest once; expired or rejected receipts cannot authorize', async t => {
+  for (const variant of ['restart', 'expired', 'rejected', 'legacy manifest', 'repeated manifest slot', 'repeated manifest ID']) {
+    const calls = [], registerStatementOrder = async order => { calls.push(order); return orderId; };
+    const initial = await fixture(t, { serve: statementMedia, registerStatementOrder });
+    await initial.receive();
+    const timestamp = initial.clock.at;
+    await initial.session.capture(photo(initial, '101', albumFrame('L1', 0)));
+    await initial.session.capture(photo(initial, '102', { ...albumFrame('L1', 1), url: 'https://photo-stal.zdn.vn/second.jpg' }));
+    await initial.flush(); initial.advance(31000);
+    const { event: album } = (await initial.receive()).data;
+    assert.equal(album.statementAlbum, true); assert.equal(album.statementOrderId, undefined);
+    const refs = ['zimg_' + 'a'.repeat(32), 'zimg_' + 'b'.repeat(32)];
+    await initial.request('/v1/ack', { generation: channel.generation, eventId: album.id,
+      status: variant === 'rejected' ? 'rejected' : 'accepted', statementPhotoRefs: refs });
+    await initial.bridge.close();
+    if (variant.includes('manifest')) {
+      const journal = createNativeJournal(initial.config.stateRoot, channel), anchor = journal.get('inbound', album.id);
+      const rows = JSON.parse(anchor.text.slice('native.expense.album.v2 '.length));
+      if (variant === 'repeated manifest slot') rows[1].idInGroup = rows[0].idInGroup;
+      if (variant === 'repeated manifest ID') rows[1].messageId = rows[0].messageId;
+      const version = variant === 'legacy manifest' ? 1 : 2;
+      const manifest = `native.expense.album.v${version} ` + JSON.stringify(rows);
+      journal.update('inbound', anchor.id, { ...anchor, text: manifest, digest: nativeDigest([anchor.messageId, anchor.sentAt, manifest]) });
+    }
+    const f = await fixture(t, { config: initial.config, serve: statementMedia, registerStatementOrder });
+    if (variant === 'expired') f.advance(24 * 3600_000 + 1);
+    await f.receive();
+    async function reply(msgId) {
+      const msg = text(f, msgId, orderCaption);
+      msg.data.quote = { ownerId: channel.pairedUid, globalMsgId: '102', ts: timestamp, msg: 'untrusted quote' };
+      await f.session.capture(msg); return (await f.receive()).data.event;
+    }
+    const received = await reply('103');
+    if (variant !== 'restart') {
+      assert.equal(received.statementOrderId, undefined); assert.deepEqual(calls, []); continue;
+    }
+    assert.equal(received.statementOrderId, orderId);
+    assert.deepEqual(received.statementCachedPhotos, album.media.map(({ sha256, mime, bytes }, index) =>
+      ({ sha256, mime, bytes, photoRef: refs[index] })));
+    assert.deepEqual(calls.map(item => item.providerMessageId), ['103']);
+    await f.ack(received.id);
+    assert.equal((await reply('104')).statementOrderId, undefined, 'a second real reply cannot create a second financial order for this album');
+    assert.equal(calls.length, 1);
+  }
 });
 
 test('captioned photo becomes one event; bytes are served once, stripped, and journal keeps the old shape', async t => {

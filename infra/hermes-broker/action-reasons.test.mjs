@@ -94,10 +94,11 @@ test('broker: action_rejected (400) và action_outcome_unknown (503, kèm reques
   }
   // Mã dạng needs_input hay mã lạ không bao giờ đi đường lỗi với chính nó.
   for (const code of [...ACTION_INPUT_REASONS, 'nope', undefined]) assert.equal(actionRejected(code).reason, 'crm_refused', String(code));
-  // Thu chi Mốc 4: khoản số mấy của lô (1–20) ⇒ item + "Khoản N: " trước câu tĩnh; giá trị khác bị bỏ.
-  const batch = actionRejected('period_locked', 2);
-  assert.deepEqual([batch.reason, batch.item, batch.detail], ['period_locked', 2, `Khoản 2: ${ACTION_REASONS.period_locked.text}`]);
-  for (const item of [0, 21, 2.5, '2', null, -1]) {
+  for (const item of [2, 21, 30]) {
+    const error = actionRejected('period_locked', item);
+    assert.deepEqual([error.reason, error.item, error.detail], ['period_locked', item, `Khoản ${item}: ${ACTION_REASONS.period_locked.text}`]);
+  }
+  for (const item of [0, 31, 2.5, '2', null, -1]) {
     const error = actionRejected('period_locked', item);
     assert.deepEqual([Object.hasOwn(error, 'item'), error.detail], [false, ACTION_REASONS.period_locked.text], String(item));
   }

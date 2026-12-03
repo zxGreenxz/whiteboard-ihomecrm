@@ -263,7 +263,8 @@ export function createHermesBackend(configuration = {}) {
     const voucherPhotos = createVoucherPhotos({ clock });
     const actions = createActionRuntime({ catalog: actionCatalog, clock, live: actionLive, permissionGaps, applyBudgetMs: limits.callTimeoutMs,
       presenters: actionCatalog.get(LEARNING_DIGEST.id) === null ? {} : learningPresenters({ webOrigin: configuration.publicWebOrigin ?? null }),
-      service: createActionService({ auth, authority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request, catalog: actionCatalog, voucherPhotos }) });
+      service: createActionService({ auth, authority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request,
+        catalog: actionCatalog, voucherPhotos, statementOrders: transport }) });
     // 64 KiB caps tools/call data (and every other response); the static tools/list catalogue has its own 192 KiB cap.
     const saleActions = createSaleActionService({ authority, connectionStore, crypto, auth, supabase, fetch: request, dependencyScope, clock });
     const salePolicies = createSalePolicyService({ authority, connectionStore, crypto, auth, supabase, fetch: request, dependencyScope, clock });
@@ -287,7 +288,7 @@ export function createHermesBackend(configuration = {}) {
     // MCP and unknown routes too, before legacy MCP hostname-only checks.
     const hosts = new Set(http.allowedHosts), origins = new Set(http.allowedOrigins);
     const mcp = createMcpHttpHandler({ broker, allowedHosts: [...new Set([...hosts].map(host => new URL(`http://${host}`).hostname))],
-      allowedOrigins: [...origins] });
+      allowedOrigins: [...origins], allowLargeExpenseCreate: actionCatalog.get('expense.create') !== null });
     const pending = new Set(), closeAbort = new AbortController(); let closing = false, closePromise;
     const externalCalls = new Map();
     const tokenKey = token => typeof token === 'string' && /^hc_[A-Za-z0-9_-]{43}$/.test(token)

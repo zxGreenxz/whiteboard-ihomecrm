@@ -19,9 +19,15 @@ const scope = z.object({ scopeId: uuid, scopeType: z.enum(['ORGANIZATION','AREA'
 // Version 0 is the server's neutral ceiling when no explicit policy exists.
 // It is read metadata only; a successful explicit policy write starts at 1.
 const policy = z.object({ organizationId: uuid, version, enabled: z.boolean(), read: capabilities, action: capabilities, scopeIds: ids }).strict();
+const categoryAck = z.object({ categoryId: uuid.nullable() }).strict();
+const serviceCategory = z.object({
+  categoryId: uuid.nullable(),
+  choices: z.array(z.object({ id: uuid, label: z.string().min(1).max(1024) }).strict()).max(1000),
+}).strict().refine(value => new Set(value.choices.map(item => item.id)).size === value.choices.length);
 const snapshot = z.object({ userId: uuid, organizationId: uuid, membershipId: uuid, authorizationVersion: version, isSuperadmin: z.boolean(),
   policy, choices: z.object({ read: knownRead, action: z.array(z.string().refine(key => HERMES_ACTION_CAPABILITIES.includes(key))).max(HERMES_ACTION_CAPABILITIES.length).refine(values => new Set(values).size === values.length), scopes: z.array(scope).max(256) }).strict(),
   storedScopes: z.array(z.object({ scopeId: uuid, label: z.string().min(1).max(1024), available: z.boolean() }).strict()).max(256),
+  statementServiceCategory: serviceCategory.optional(),
 }).strict().refine(value => {
   const scopeIds = value.choices.scopes.map(item => item.scopeId), stored = value.storedScopes.map(item => item.scopeId);
   return value.policy.organizationId === value.organizationId && new Set(scopeIds).size === scopeIds.length &&
@@ -78,7 +84,9 @@ export function createHermesOrgPolicyClient({ userId, organizationId, currentSco
   let observed: HermesOrgPolicySnapshot | null = null;
   let observedGeneration: number | null = null;
   let pending = false;
-  async function invoke(write: boolean, input: unknown, signal?: AbortSignal): Promise<HermesOrgPolicySnapshot | HermesOrgPolicy> {
+  async function invoke(operation: 'load' | 'save' | 'setCategory', input: unknown, signal?: AbortSignal):
+      Promise<HermesOrgPolicySnapshot | HermesOrgPolicy | { categoryId: string | null }> {
+    const write = operation !== 'load';
     let dispatched = false;
     const failure = (code: ErrorCode, unknown = write && dispatched) => new HermesOrgPolicyError(code, unknown);
     if (pending) throw failure('invalid_request');
@@ -91,7 +99,17 @@ export function createHermesOrgPolicyClient({ userId, organizationId, currentSco
     };
     checkScope();
     let target: HermesOrgPolicyInput | undefined;
-    if (write) {
+    let categoryTarget: { p_category_id: string | null; p_expected_category_id: string | null } | undefined;
+    if (operation === 'setCategory') {
+      const settings = observed?.statementServiceCategory;
+      const selected = uuid.nullable().safeParse(input);
+      if (!settings || observedGeneration !== caller.generation || !selected.success ||
+          selected.data === settings.categoryId || (selected.data !== null && !settings.choices.some(value => value.id === selected.data))) {
+        throw failure('invalid_request');
+      }
+      categoryTarget = { p_category_id: selected.data, p_expected_category_id: settings.categoryId };
+    }
+    if (operation === 'save') {
       let parsed: ReturnType<typeof saveInput.safeParse>;
       try { parsed = saveInput.safeParse(input); } catch { throw failure('invalid_request'); }
       if (!parsed.success || !observed || observedGeneration !== caller.generation || parsed.data.expectedVersion !== observed.policy.version ||
@@ -120,7 +138,7 @@ export function createHermesOrgPolicyClient({ userId, organizationId, currentSco
       const base = import.meta.env.VITE_SUPABASE_URL, apiKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
       if (typeof base !== 'string' || !/^https:\/\/[a-z0-9]{20}\.supabase\.co\/?$/.test(base) || typeof apiKey !== 'string' || !apiKey || apiKey.length > 16384) throw failure('backend_unavailable');
       const body = JSON.stringify(target ? { p_org: organizationId, p_expected_version: target.expectedVersion, p_enabled: target.enabled,
-        p_read: target.read, p_action: target.action, p_scope_ids: target.scopeIds } : { p_org: organizationId });
+        p_read: target.read, p_action: target.action, p_scope_ids: target.scopeIds } : { p_org: organizationId, ...categoryTarget });
       if (new TextEncoder().encode(body).byteLength > 131072) throw failure('invalid_request');
       dispatched = true;
       const send = async (rpc: string) => {
@@ -132,10 +150,11 @@ export function createHermesOrgPolicyClient({ userId, organizationId, currentSco
         check(); const raw = await readJson(response, controller.signal); check();
         return { response, raw };
       };
-      // v8 adds Sale actions around the existing v7 stack; fallback only on exact PGRST202.
-      let { response, raw } = await send(write ? 'hermes_set_org_policy_v1' : 'hermes_org_policy_options_v9');
+      // v10 adds the statement capability and organization category setting; fallback only on exact PGRST202.
+      const route = { load: 'hermes_org_policy_options_v10', save: 'hermes_set_org_policy_v1', setCategory: 'hermes_set_statement_service_category_v1' };
+      let { response, raw } = await send(route[operation]);
       const missing = z.object({ code: z.literal('PGRST202'), message: z.string(), details: z.string().nullable(), hint: z.string().nullable() }).strict();
-      for (const legacy of write ? [] : ['hermes_org_policy_options_v8', 'hermes_org_policy_options_v7', 'hermes_org_policy_options_v6', 'hermes_org_policy_options_v5', 'hermes_org_policy_options_v4', 'hermes_org_policy_options_v3', 'hermes_org_policy_options_v2', 'hermes_org_policy_options_v1']) {
+      for (const legacy of write ? [] : ['hermes_org_policy_options_v9', 'hermes_org_policy_options_v8', 'hermes_org_policy_options_v7', 'hermes_org_policy_options_v6', 'hermes_org_policy_options_v5', 'hermes_org_policy_options_v4', 'hermes_org_policy_options_v3', 'hermes_org_policy_options_v2', 'hermes_org_policy_options_v1']) {
         if (!(response.status === 404 && missing.safeParse(raw).success)) break;
         await session(); check();
         ({ response, raw } = await send(legacy));
@@ -151,6 +170,11 @@ export function createHermesOrgPolicyClient({ userId, organizationId, currentSco
           if (code === 'PGRST301' && response.status === 401) throw failure('reauthentication_required', false);
         }
         throw failure(write ? 'policy_outcome_unknown' : 'backend_unavailable');
+      }
+      if (categoryTarget) {
+        const ack = categoryAck.safeParse(raw);
+        if (!ack.success || ack.data.categoryId !== categoryTarget.p_category_id) throw failure('policy_outcome_unknown');
+        return { categoryId: ack.data.categoryId };
       }
       if (target) {
         const result = positiveAck.safeParse(raw);
@@ -170,7 +194,9 @@ export function createHermesOrgPolicyClient({ userId, organizationId, currentSco
     finally { clearTimeout(timer); signal?.removeEventListener('abort', cancel); controller.abort(); pending = false; }
   }
   return {
-    load: (options?: { signal?: AbortSignal }) => invoke(false, undefined, options?.signal) as Promise<HermesOrgPolicySnapshot>,
-    save: (input: HermesOrgPolicyInput, options?: { signal?: AbortSignal }) => invoke(true, input, options?.signal) as Promise<HermesOrgPolicy>,
+    load: (options?: { signal?: AbortSignal }) => invoke('load', undefined, options?.signal) as Promise<HermesOrgPolicySnapshot>,
+    save: (input: HermesOrgPolicyInput, options?: { signal?: AbortSignal }) => invoke('save', input, options?.signal) as Promise<HermesOrgPolicy>,
+    setCategory: (categoryId: string | null, options?: { signal?: AbortSignal }) =>
+      invoke('setCategory', categoryId, options?.signal) as Promise<{ categoryId: string | null }>,
   };
 }

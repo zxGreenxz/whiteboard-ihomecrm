@@ -206,6 +206,7 @@ async function withMediaFixture(run, proxyOptions) {
       : new Response(url.includes('second-bill') ? SECOND_PHOTO : PHOTO, { headers: { 'content-type': 'image/jpeg' } }) });
   const sent = [];
   const session = bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => true,
+    registerStatementOrder: async () => '33333333-3333-4333-8333-333333333333',
     api: { async sendMessage(...args) { sent.push(args); return { message: { msgId: 987654 }, attachment: [] }; } } });
   let proxy = null;
   try {
@@ -213,9 +214,10 @@ async function withMediaFixture(run, proxyOptions) {
     if (proxyOptions) { proxy = bridgeProxy(url, proxyOptions); url = await proxy.listen(); }
     const message = (msgId, msgType, content, extra = {}) => ({ type: 0, isSelf: false, threadId: '200', data: {
       uidFrom: '200', idTo: '100', msgType, msgId, ts: String(Date.now()), content, ...extra } });
-    const photo = (msgId, file, title = '', layout) => message(msgId, 'chat.photo',
+    const photo = (msgId, file, title = '', layout, position) => message(msgId, 'chat.photo',
       { title, href: `https://photo-stal.zdn.vn/${file}.jpg`, params: '{}' },
-      layout ? { extraData: JSON.stringify({ groupMediaMsg: { groupLayoutId: layout } }) } : {});
+      layout ? { extraData: JSON.stringify({ groupMediaMsg: { groupLayoutId: layout } }),
+        ...(position === undefined ? {} : { groupLayoutId: layout, isGroupLayout: 1, idInGroup: position, totalItemInGroup: 2 }) } : {});
     async function probe(mode, onLine) {
       const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: root, TEMP: root, TMP: root,
         PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1', HERMES_HOME: profile, PROBE_UPSTREAM: upstream,
@@ -284,8 +286,8 @@ test('one paired DM stages both original images from an album for six vouchers',
         url: `http://127.0.0.1:${server.address().port}/mcp`, headers: { Authorization: bearer } } } }));
       const result = await probe('media-voucher', async line => {
         if (line === 'READY') {
-          await session.capture(photo('bill-1', 'bill', '', 'voucher-album'));
-          await session.capture(photo('bill-2', 'second-bill', '', 'voucher-album'));
+          await session.capture(photo('bill-1', 'bill', '', 'voucher-album', 0));
+          await session.capture(photo('bill-2', 'second-bill', 'kèm hai hình này vào tất cả phiếu chi ở trên và tạo phiếu chi', 'voucher-album', 1));
         }
         if (line === 'GOT 1') {
           assert.equal(uploads.length, 0);
@@ -297,6 +299,29 @@ test('one paired DM stages both original images from an album for six vouchers',
     } finally {
       await new Promise(resolve => server.close(resolve));
     }
+  });
+});
+
+test('real upstream adapter reuses both cached files when a direct reply selects an acknowledged album', upstreamRequired, async () => {
+  await withMediaFixture(async ({ probe, session, photo, message, journal, profile }) => {
+    fs.writeFileSync(path.join(profile, 'config.yaml'), JSON.stringify({ mcp_servers: { ihomecrm: {
+      url: 'http://127.0.0.1:3000/mcp', headers: { Authorization: 'Bearer hc_' + 'x'.repeat(43) } } } }));
+    let parent;
+    const result = await probe('media-statement-reply', async line => {
+      if (line === 'READY') {
+        parent = photo('101', 'bill', '', 'related', 0); await session.capture(parent);
+        await session.capture(photo('102', 'second-bill', '', 'related', 1));
+      }
+      if (line === 'GOT 1') {
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline && journal().some(([,status]) => status !== 'accepted'))
+          await new Promise(resolve => setTimeout(resolve, 25));
+        assert.deepEqual(journal(), [['101', 'accepted'], ['102', 'accepted']]);
+        await session.capture(message('103', 'webchat', 'Làm phiếu chi giúp anh', { quote: {
+          ownerId: '200', globalMsgId: 101, ts: Number(parent.data.ts), msg: 'untrusted quote' } }));
+      }
+    });
+    assert.deepEqual(result, { restored: true, sameRefs: true, sameFiles: true });
   });
 });
 

@@ -8,6 +8,8 @@ import { ACTION_INPUT_REASONS, ACTION_REASONS } from './action-reasons.mjs';
 
 export const ACTION_TOOL_SHAPES = Object.freeze(['shared', 'page']);
 export const ACTION_TOOL_SHAPE = 'shared';
+export const EXPENSE_CREATE_BODY_MAX_BYTES = 65_536;
+export const isExpenseBatchCreate = action => action === 'expense.create' || action === 'expense.statement_create';
 // Trang crm_action_list lọc được. Đợt 3 học có kiểm duyệt: learning nhận lọc (như probe) nhưng KHÔNG vào enum `page` của tools/list —
 // ba tool đang ở 1 999 / 2 000 B, và host không bật trang thì tools/list phải giữ nguyên từng byte (mô hình gọi learning.* theo skill
 // chuẩn ihome-crm-bai-hoc / job cron, không cần lọc).
@@ -145,7 +147,7 @@ export function actionEnvelope(route, args, { confirming = false } = {}) {
   const consentText = consentTextOf(args.consentText);
   let requestId, requestIdMalformed = false;
   try { requestId = requestIdOf(args.requestId); } catch (error) { if (!(confirming && error instanceof RequestIdShapeError)) throw error; requestIdMalformed = true; }
-  return { action, params: paramsOf(args.params), requestId, ...(requestIdMalformed ? { requestIdMalformed } : {}), ...(consentText === undefined ? {} : { consentText }) };
+  return { action, params: paramsOf(args.params, action), requestId, ...(requestIdMalformed ? { requestIdMalformed } : {}), ...(consentText === undefined ? {} : { consentText }) };
 }
 // consentText (lượt 12 Hợp đồng): chỉ lượt xác nhận của thao tác không lùi được mới đọc; vắng / null / trống = không gửi. Không vào params
 // hay khoá binding của token (người dùng đáp "ok" sau một câu chưa rõ vẫn xác nhận được đúng bản xem trước đó). Dài quá trần thì rào đồng ý
@@ -155,9 +157,11 @@ function consentTextOf(value) {
   if (typeof value !== 'string' || value.length > 4000) throw new TypeError('invalid_action_envelope');
   return value;
 }
-// Mô hình đôi khi gửi params là chuỗi JSON: đọc nếu ra object thuần (≤ 4 000 ký tự); còn lại để validator trả needs_input.
-function paramsOf(value) {
-  if (typeof value !== 'string' || value.length > 4000 || !value.trim().startsWith('{')) return value;
+// Mô hình đôi khi gửi params là chuỗi JSON. Riêng bảng kê chi có thể chứa tới 30 dòng tiếng Việt.
+function paramsOf(value, action) {
+  if (typeof value !== 'string') return value;
+  if (isExpenseBatchCreate(action) ? Buffer.byteLength(value) > EXPENSE_CREATE_BODY_MAX_BYTES : value.length > 4000) return value;
+  if (!value.trim().startsWith('{')) return value;
   try { const parsed = JSON.parse(value); return plain(parsed) ? parsed : value; } catch { return value; }
 }
 
