@@ -93,13 +93,16 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
     }
     return await run(env);
   } finally {
-    if (created.size) await withTestCleanup(lease,test,async cleanupLease => {
+    if (created.size) await withTestCleanup(lease,test,async (cleanupLease, runSql) => {
+      const rows = async select => JSON.parse((await runSql(
+        "SELECT COALESCE(json_agg(row_to_json(found)), '[]'::json) FROM (" + select + ") AS found;"
+      )).trim());
       for (const [email,id] of created) {
         await assertTestLease(cleanupLease,test);
-        const users = psqlJson(test,'SELECT id FROM auth.users WHERE email='+lit(email));
+        const users = await rows('SELECT id FROM auth.users WHERE email='+lit(email));
         if (!users.length) {
           if (id) {
-            const [state]=psqlJson(test,`SELECT EXISTS(SELECT FROM auth.users WHERE id=${lit(id)} AND deleted_at IS NULL)
+            const [state]=await rows(`SELECT EXISTS(SELECT FROM auth.users WHERE id=${lit(id)} AND deleted_at IS NULL)
               OR EXISTS(SELECT FROM auth.sessions WHERE user_id=${lit(id)})
               OR EXISTS(SELECT FROM public.organization_memberships WHERE user_id=${lit(id)} AND status='ACTIVE') AS active`);
             assert.equal(state.active,false,'Temporary actor changed email before retirement was confirmed');
@@ -109,16 +112,25 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
         assert.equal(users.length,1);
         if (id) assert.equal(users[0].id,id);
         const owned = lit(users[0].id);
-        psql(test,'BEGIN; DELETE FROM public.staff_assignments WHERE organization_id='+lit(organization)+' AND staff_id='+owned+'; '+
-          'DELETE FROM public.user_roles WHERE organization_id='+lit(organization)+' AND user_id='+owned+'; '+
-          "UPDATE public.cashbook_possession_bindings SET valid_to=clock_timestamp() WHERE (valid_to IS NULL OR valid_to>clock_timestamp()) AND organization_id="+lit(organization)+
-          ' AND membership_id IN (SELECT id FROM public.organization_memberships WHERE organization_id='+lit(organization)+' AND user_id='+owned+'); '+
-          "UPDATE public.organization_memberships SET status='REVOKED',revoked_at=clock_timestamp(),version=version+1 WHERE organization_id="+lit(organization)+' AND user_id='+owned+'; COMMIT;');
+        // A single statement revokes every grant atomically on the leased session.
+        await runSql(`WITH memberships AS MATERIALIZED (
+            SELECT id FROM public.organization_memberships WHERE organization_id=${lit(organization)} AND user_id=${owned}
+          ), revoke_staff AS (
+            DELETE FROM public.staff_assignments WHERE organization_id=${lit(organization)} AND staff_id=${owned}
+          ), revoke_roles AS (
+            DELETE FROM public.user_roles WHERE organization_id=${lit(organization)} AND user_id=${owned}
+          ), end_possession AS (
+            UPDATE public.cashbook_possession_bindings SET valid_to=clock_timestamp()
+            WHERE organization_id=${lit(organization)} AND membership_id IN (SELECT id FROM memberships)
+              AND (valid_to IS NULL OR valid_to>clock_timestamp())
+          )
+          UPDATE public.organization_memberships SET status='REVOKED',revoked_at=clock_timestamp(),version=version+1
+          WHERE id IN (SELECT id FROM memberships) AND status<>'REVOKED';`);
         // Keep the actor UUID of immutable meter evidence and accounting documents. GoTrue removes sign-in credentials.
         const response=await fetch(url+'/auth/v1/admin/users/'+users[0].id,{method:'DELETE',headers,redirect:'error',signal:AbortSignal.timeout(45_000),
           body:JSON.stringify({should_soft_delete:true})});
         assert.equal(response.status,200,'Temporary TEST actor cleanup failed');
-        const [retired]=psqlJson(test,
+        const [retired]=await rows(
           'SELECT EXISTS(SELECT FROM auth.users WHERE id='+owned+' AND deleted_at IS NOT NULL AND email IS DISTINCT FROM '+lit(email)+') AS removed, '+
           'EXISTS(SELECT FROM auth.sessions WHERE user_id='+owned+') AS sessions, '+
           "EXISTS(SELECT FROM public.organization_memberships WHERE user_id="+owned+" AND status='ACTIVE') AS active_membership");
