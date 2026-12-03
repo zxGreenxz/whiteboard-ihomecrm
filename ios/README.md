@@ -1,0 +1,29 @@
+# iHomeCRM Public trên TestFlight
+
+App `com.ihomecrm.mobile` mở giao diện đã phát hành ở `https://ptcrm.vercel.app/`. Thay đổi giao diện web lên production theo quy trình promote của repo. Thư mục `ios/` chứa vỏ iPhone dùng cho bản Public 1.0 (2). Luồng kiểm dữ liệu TEST nội bộ ở [mobile](../mobile/README.md).
+
+## Gửi bản từ Windows hoặc Mac
+
+Đặt `[upload testflight]` trong tiêu đề commit phát bản, ví dụ `feat: cập nhật vỏ iPhone [upload testflight]`. Có thể dùng nguyên tiêu đề `upload testflight`. Khi squash, giữ dấu trong tiêu đề commit vào `main`. Trên Windows, khi đã stage các tệp cần phát ở nhánh làm việc, chạy:
+
+```powershell
+git commit -m "upload testflight"
+git push -u origin HEAD
+```
+
+Sau khi commit yêu cầu vào `main`, mở **Actions → iHomeCRM Public TestFlight**. Workflow chờ **CI Gates** của lần push lên `main` đạt, kiểm job `gate-aggregate`, rồi dùng máy Mac của GitHub để ký đúng commit. Số build được lấy từ số lượt CI và giữ nguyên khi chạy lại. Nếu Apple đã có build đó, workflow tiếp tục bước phân phối.
+
+Trên App Store Connect, kết quả nằm ở **iHomeCRM → TestFlight → iHomeCRM Public → Builds**. Apple có thể yêu cầu duyệt beta trước khi tester nhận bản. Nếu một build 1.0 trước đó đang chờ duyệt, Apple có thể yêu cầu chờ xong lượt đó mới nhận bản 1.0 tiếp theo. Khi Apple đã mở lại lượt duyệt hoặc khi sửa xong cấu hình ký, dùng **Re-run all jobs** trên lượt Public đó để tiếp tục với cùng số build.
+
+## Cấu hình ký một lần trên GitHub
+
+Workflow dùng environment `ios-testflight` đã dành cho nhánh `main`. Trong **Settings → Environments → ios-testflight**, đối chiếu các tên sau. Chỉ nhập giá trị qua kho secrets của GitHub.
+
+| Loại | Tên | Nội dung |
+| --- | --- | --- |
+| Secret | `IOS_PUBLIC_PROFILE_BASE64` | App Store Connect distribution profile của `com.ihomecrm.mobile`, mã hóa Base64 |
+| Secret | `IOS_DISTRIBUTION_P12_BASE64`, `IOS_P12_PASSWORD` | Chứng chỉ Apple Distribution có khóa riêng, khớp với profile, cùng mật khẩu xuất P12 |
+| Secret | `ASC_PRIVATE_KEY_BASE64` | Khóa P8 của App Store Connect, mã hóa Base64 |
+| Variable | `ASC_KEY_ID`, `ASC_ISSUER_ID` | Định danh của khóa trên |
+
+Khóa cần được phép tải build và quản lý tester ngoài, nhóm và Beta App Review cho ứng dụng này (App Manager hoặc Admin). Workflow đối chiếu app Apple `6842264972`, bundle và ID nhóm trước khi tải. Luồng dùng hồ sơ người duyệt đã lưu tại Apple. [Quản lý tester ngoài](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)
