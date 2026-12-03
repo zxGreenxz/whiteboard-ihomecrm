@@ -109,7 +109,7 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
         METER_FIXTURE_ACTOR_PASSWORD:env.FLEET_PASS_TEST_CHU,
       }};
       await withMeterCaptureBrowserFixture(options,variables=>run([file],Object.fromEntries(
-        ['FLEET_METER_LIVE','FLEET_METER_FFMPEG','FLEET_PASS_TEST_CHU','FLEET_METER_FIXTURE_MANIFEST',
+        ['FLEET_METER_LIVE','FLEET_METER_FFMPEG','FLEET_METER_FIXTURE_MANIFEST',
           'METER_FIXTURE_LIFECYCLE_URL','METER_FIXTURE_LIFECYCLE_TOKEN'].map(key=>[key,variables[key]]))));
     } else if(spec==='profit-ledger.spec.ts') {
       await withProfitLedgerBrowserFixture(base,variables=>run([file],variables));

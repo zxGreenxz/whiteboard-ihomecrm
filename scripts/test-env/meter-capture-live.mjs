@@ -43,6 +43,21 @@ export async function requestTestJson(url,options,fetcher=fetch,timeoutMs=60_000
 }
 const json=requestTestJson;
 
+export async function closeMeterSession(session, fixture, apikey, runSql){
+ const agent='ihome-test-meter/'+fixture.fixtureId;
+ if(session){
+  const {session_id:id,sub}=JSON.parse(Buffer.from(session.access_token.split('.')[1],'base64url'));
+  assert.match(id,uuid);assert.equal(sub,fixture.actorId);
+  // The local scope revokes only the session the fixture opened for its browser.
+  const reply=await fetch(TEST_ORIGIN+'/auth/v1/logout?scope=local',{method:'POST',redirect:'error',signal:AbortSignal.timeout(45_000),
+   headers:{apikey,authorization:'Bearer '+session.access_token}});
+  assert.ok(reply.ok||reply.status===401||reply.status===403,'Could not sign out the owned TEST meter session');
+  assert.equal((await runSql('SELECT count(*) FROM auth.sessions WHERE id='+lit(id)+' AND user_id='+lit(fixture.actorId)+';')).trim(),'0');
+ }
+ assert.equal((await runSql('SELECT count(*) FROM auth.sessions WHERE user_id='+lit(fixture.actorId)+' AND user_agent='+lit(agent)+';')).trim(),'0',
+  'Unconfirmed TEST meter session; retain the fixture and lease for recovery');
+}
+
 export function matchesTestBuild(manifest,index,sha){
  return manifest?.projectRef===METER_TEST_REF&&manifest?.sourceSha===sha&&typeof index==='string'
   &&index.includes(`name="build-sha" content="${sha}"`)
@@ -96,17 +111,28 @@ export async function withMeterCaptureBrowserFixture({context,lease,directory:pa
     FROM (SELECT public.org_today_v1(${lit(organizationId??METER_TEST_ORG)}) AS day) d`);
   const fixture=newFixture(actor.id,sha,actorEmail,reading_date,organizationId),directory=resolve(parentDirectory,`meter-live-${fixture.fixtureId}`);
   await mkdir(directory,{recursive:true});
-  let retired=false,server,activeWorker,inflight=Promise.resolve();
+  let retired=false,server,activeWorker,session,loginUnconfirmed=false,inflight=Promise.resolve();
+  const sessionAgent='ihome-test-meter/'+fixture.fixtureId;
   const created={clientIds:[],captureIds:[]};
   const clean=async()=>{
    if(retired)return {fixtureId:fixture.fixtureId,state:'RETIRED',retainedImmutableAudit:true};
    await inflight;
-   const receipt=await withTestCleanup(lease,test,cleanupLease=>retireFixture(cleanupLease,test,fixture,created));retired=true;return receipt;
+   const receipt=await withTestCleanup(lease,test,async(cleanupLease,runSql)=>{
+    await closeMeterSession(session,fixture,cred.testPublishableKey,runSql);
+    assert.ok(!loginUnconfirmed,'Meter login outcome unknown; retain the lease for recovery');
+    session=undefined;
+    return retireFixture(cleanupLease,test,fixture,created);
+   });retired=true;return receipt;
   };
   try{
    await provisionFixture(lease,test,fixture);
    const password=(env.METER_FIXTURE_ACTOR_PASSWORD || matKhauTest(cred.passwordSeed,actorEmail));
-   const session=await json(`${TEST_ORIGIN}/auth/v1/token?grant_type=password`,{method:'POST',headers:{apikey:cred.testPublishableKey,'content-type':'application/json'},body:JSON.stringify({email:actorEmail,password})});
+   try{
+    session=await json(`${TEST_ORIGIN}/auth/v1/token?grant_type=password`,{method:'POST',headers:{apikey:cred.testPublishableKey,'content-type':'application/json','user-agent':sessionAgent},body:JSON.stringify({email:actorEmail,password})});
+   }catch(error){
+    loginUnconfirmed=!(error instanceof MeterTestHttpError && error.status>=400 && error.status<500);
+    throw error;
+   }
    assert.equal(session.user?.id,fixture.actorId);assert.equal(typeof session.access_token,'string');
    const headers={apikey:cred.testPublishableKey,authorization:`Bearer ${session.access_token}`};
    const catalogReady=async()=>{
@@ -149,6 +175,7 @@ export async function withMeterCaptureBrowserFixture({context,lease,directory:pa
      }
      const work=async()=>{
       await assertTestLease(lease,test);
+      if(payload.action==='session')return session;
       if(payload.action==='verify')return verifyFixture(lease,test,fixture);
       assert.equal(payload.action,'process');const id=payload.created?.captureId;assert.match(id??'',uuid);
       const ownership=inspectFixture(test,fixture);assert.equal(ownership?.state,'ACTIVE');assert.equal(ownership?.active,true);
@@ -168,7 +195,7 @@ export async function withMeterCaptureBrowserFixture({context,lease,directory:pa
    // A later cache reload must not turn browser startup into a false schema diagnosis.
    await catalogReady();
    const fleetEnv={...env,FLEET_BASE_URL:base,FLEET_TARGET_ENV:'TEST',FLEET_AGENT:'codex',FLEET_WORKERS:'1',FLEET_METER_LIVE:'1',EXPECTED_SOURCE_SHA:sha,
-    TEST_SUPABASE_PUBLISHABLE_KEY:cred.testPublishableKey,FLEET_PASS_TEST_CHU:password,FLEET_METER_FIXTURE_MANIFEST:manifest,
+    TEST_SUPABASE_PUBLISHABLE_KEY:cred.testPublishableKey,FLEET_METER_FIXTURE_MANIFEST:manifest,
     METER_FIXTURE_LIFECYCLE_URL:`http://127.0.0.1:${address.port}`,METER_FIXTURE_LIFECYCLE_TOKEN:token};
    console.log(JSON.stringify({event:'meter_fixture_ready',project:METER_TEST_REF,fixtureId:fixture.fixtureId,sourceSha:sha,base}));
    await run(fleetEnv);

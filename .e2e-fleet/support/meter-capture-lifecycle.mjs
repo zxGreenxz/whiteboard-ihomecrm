@@ -8,5 +8,6 @@ async function parent(action,fixture,created){
  return reply.json();
 }
 export const verifyFixture=fixture=>parent('verify',fixture);
+export const getSession=fixture=>parent('session',fixture);
 export const retireFixture=(fixture,created)=>parent('retire',fixture,created);
 export const processCapture=(fixture,captureId)=>parent('process',fixture,{captureId});
