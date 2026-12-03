@@ -22,12 +22,15 @@ const topics = {
 } as const;
 type Topic = keyof typeof topics;
 export type OverviewItems = Partial<
-  Record<Topic, { amount: number | null; caption: string; detail: ReactNode }>
+  Record<Topic, { amount: number | null; total?: number | null; caption: string; detail: ReactNode }>
 >;
 export interface OverviewLine {
   key: string;
   date?: string | null;
   title: string;
+  code?: string | null;
+  facts?: string[];
+  extra?: ReactNode;
   note?: string;
   amount: number | null;
 }
@@ -47,13 +50,19 @@ export function OverviewLines({
         <li key={row.key} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-3">
           <div className="min-w-0 flex-1">
             <span className="block break-words text-sm font-semibold">{row.title}</span>
-            {(row.date || row.note) && (
+            {!!row.facts?.length && (
+              <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                {row.facts.map(fact => <span key={fact}>{fact}</span>)}
+              </div>
+            )}
+            {(row.code || row.date || row.note) && (
               <span className="block break-words text-xs text-muted-foreground">
-                {[row.date && formatISODateVN(row.date), row.note].filter(Boolean).join(' · ')}
+                {[row.code, row.date && formatISODateVN(row.date), row.note].filter(Boolean).join(' · ')}
               </span>
             )}
           </div>
           <strong className="whitespace-nowrap text-sm tabular-nums">{overviewMoney(row.amount)}</strong>
+          {row.extra}
         </li>
       ))}
     </ul>
@@ -84,10 +93,10 @@ export function FinanceOverview({
       return;
     }
     setActive(key);
-    requestAnimationFrame(() => panel.current?.focus());
+    requestAnimationFrame(() => panel.current?.focus({ preventScroll: true }));
   }
   function close() {
-    if (active) buttons.current[active]?.focus();
+    if (active) buttons.current[active]?.focus({ preventScroll: true });
     setActive(null);
   }
   return (
@@ -113,6 +122,7 @@ export function FinanceOverview({
               onClick={() => choose(key)}
               className={
                 'group flex min-w-0 flex-col rounded-xl border p-4 text-left shadow-sm transition-colors hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ' +
+                (item.total !== undefined ? 'min-[350px]:col-span-2 sm:col-span-1 ' : '') +
                 (key === 'balance'
                   ? 'border-emerald-800 bg-emerald-900 text-white'
                   : active === key
@@ -135,6 +145,7 @@ export function FinanceOverview({
               </span>
               <strong className="mt-3 break-words text-lg font-semibold leading-tight tracking-tight tabular-nums sm:text-2xl">
                 {overviewMoney(item.amount)}
+                {item.total !== undefined && <> / <span className="inline-block">{overviewMoney(item.total)}</span></>}
               </strong>
               <span
                 className={

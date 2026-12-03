@@ -65,6 +65,7 @@ const stateSchema = z.object({
   expense_vouchers: z.array(z.object({
     id:z.string(), source_id:z.string(), code:z.string().nullable(), date:z.string(),
     amount, name:z.string(), account:z.string().nullable(), status:z.string(), posting:z.string().nullable(),
+    categories:z.string().nullish(),
   })).optional(),
   shareholders: z.array(
     z.object({

@@ -51,7 +51,8 @@ beforeAll(async () => {
       END $$;
     ALTER TABLE rooms ADD COLUMN name text DEFAULT 'P101';
     ALTER TABLE income_expenses ADD COLUMN code text DEFAULT 'PT-TEST', ADD COLUMN voucher_date date,
-      ADD COLUMN has_restricted_item boolean DEFAULT false, ADD COLUMN room_id uuid, ADD COLUMN building_id uuid DEFAULT '${house}';
+      ADD COLUMN has_restricted_item boolean DEFAULT false, ADD COLUMN room_id uuid, ADD COLUMN building_id uuid DEFAULT '${house}',
+      ADD COLUMN system_source text;
     ALTER TABLE income_expense_types ADD COLUMN is_restricted boolean DEFAULT false;
     ALTER TABLE invoices ADD COLUMN room_id uuid DEFAULT '${room}', ADD COLUMN invoice_number text DEFAULT 'HĐ-TEST';
     CREATE FUNCTION public.can_do_on_building(text,text,uuid) RETURNS boolean LANGUAGE sql AS
@@ -65,6 +66,9 @@ beforeAll(async () => {
   `);
   await db.exec(migration);
   await db.exec(settlementForecast);
+  const excludeForfeit = readFileSync("supabase/migrations/20261203163222_du_kien_loai_doanh_thu_bo_coc.sql","utf8");
+  await db.exec(excludeForfeit);
+  await db.exec(excludeForfeit);
 },30000);
 afterAll(()=>db.close());
 
@@ -81,6 +85,29 @@ const lease = `INSERT INTO contracts VALUES ('${contract}',3000000,'2025-11-01',
   NULL,'2025-11-15','${org}','${room}',NULL,'TERMINATED','2025-10-20');`;
 
 describe("Dự kiến doanh thu của nhà",()=>{
+  it("loại doanh thu bỏ cọc đã duyệt và chờ duyệt, giữ dòng khác cùng phiếu và số phải thu thật",async()=>{
+    const type = '70000000-0000-4000-8000-000000000001';
+    const reservation = '60000000-0000-4000-8000-000000000002';
+    const termination = '60000000-0000-4000-8000-000000000003';
+    const r = await inputs(`
+      INSERT INTO invoices VALUES ('${invoice}',NULL,'${org}','${house}','2025-11','UNPAID',NULL,'MONTHLY',1000,1000,0,1000,0);
+      INSERT INTO income_expense_types VALUES ('${type}','${org}',NULL,NULL,'Doanh thu bỏ cọc');
+      INSERT INTO income_expenses(id,organization_id,invoice_id,name,system_source) VALUES
+        ('${voucher}','${org}','${invoice}','Phiếu nhiều hạng mục',NULL),
+        ('${reservation}','${org}',NULL,'Giữ chỗ','reservation.forfeit_revenue'),
+        ('${termination}','${org}',NULL,'Thanh lý','termination.forfeit_revenue');
+      INSERT INTO fixture_lines VALUES
+        ('2025-11-01','${voucher}','APPROVED','INCOME',300,'${type}'),
+        ('2025-11-01','${voucher}','APPROVED','INCOME',200,NULL),
+        ('2025-11-01','${reservation}','UNAPPROVED','INCOME',90,NULL),
+        ('2025-11-01','${termination}','APPROVED','INCOME',80,NULL);
+    `);
+    expect(Number(r.booked_income)).toBe(200);
+    expect(Number(r.pending_income)).toBe(0);
+    expect(Number(r.unpaid)).toBe(500);
+    expect(r.detail_lines.filter(l=>l.bucket==="booked_income").map(l=>l.amount)).toEqual([200]);
+    expect(r.detail_lines.some(l=>l.bucket==="pending_income")).toBe(false);
+  });
   it("phòng trống cả tháng và chưa có hợp đồng có doanh thu dự kiến bằng 0",async()=>{
     const r=await inputs("");expect(Number(r.unbilled)).toBe(0);expect(Number(r.unpaid)).toBe(0);
   });

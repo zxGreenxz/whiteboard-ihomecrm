@@ -723,6 +723,7 @@
     "src/components/shared/PendingValveHost.tsx",
     "src/components/shareholders/BuildingFilterBar.tsx",
     "src/components/shareholders/ManagerSalaryPayoutDialog.tsx",
+    "src/components/shareholders/OverviewVoucherDetails.tsx",
     "src/components/shareholders/PersonalTxnDialog.tsx",
     "src/components/shareholders/ProfitDistributeDialog.tsx",
     "src/components/shareholders/ProfitLockTab.tsx",

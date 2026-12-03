@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Tab "Của tôi" (điện thoại): dòng "tỷ lệ X%" của cổ đông CHỈ khi được cấp quyền xem tỷ lệ (màn sổ tổng);
 // sổ tổng tắt ⇒ một câu, không số nào — thân cũ đọc bảng phân bổ đã gỡ ở Đợt 3 (D3.14).
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Shareholder } from '@/hooks/useShareholders';
@@ -174,4 +174,65 @@ it('sáu ô nằm trên bảng kỳ và giữ bảng mở khi xem chi tiết ứ
   fireEvent.click(screen.getByRole('button', {name: 'Đóng chi tiết'}));
   expect(advance.getAttribute('aria-expanded')).toBe('false');
   expect(statement.isConnected).toBe(true);
+});
+
+it('đối chiếu đúng kỳ, tách ứng, đã chi và số còn phải chi có dấu', () => {
+  const payout = { voucher_id: 'pc1', voucher_code: 'PC-01', voucher_name: 'Ứng sửa máy',
+    voucher_date: '2026-09-05', amount: 3_000_000, status: 'APPROVED', posting_status: 'POSTED',
+    is_advance: true, is_mine: true, is_mine_pending: false, excluded_by_marker: false };
+  h.ledgerData = ledger({ payouts: [payout,
+    { ...payout, voucher_id: 'pc2', voucher_name: 'Trả lợi nhuận', is_advance: false, voucher_date: '2026-08-28', amount: 800_000 },
+    { ...payout, voucher_id: 'pc3', voucher_name: 'Chờ ghi sổ', is_advance: false, voucher_date: '2026-08-29', posting_status: 'UNPOSTED' },
+    { ...payout, voucher_id: 'pc4', voucher_date: '2026-08-03' }],
+    historical_advances: [{ id:'ls',code:'LS-01',period_month:'2026-06-01',amount:0,external_profit:0,
+      evidence:'Đối chiếu sổ tháng sáu',sources:[] }],
+  });
+  view();
+  fireEvent.click(screen.getByRole('button', {name:/^Số dư kỳ /}));
+  const summary = screen.getByLabelText('Tổng theo kỳ đã chọn');
+  expect(summary.textContent).toMatch(/Tổng Lợi Nhuận:5\.000\.000.*Tổng Ứng:6\.000\.000.*Tổng Chi:800\.000.*Phải Chi:-1\.800\.000/);
+  expect(within(summary).getByText(/-1\.800\.000/).className).toContain('text-red-');
+  const closing = (month: string) => screen.getByText('Cuối kỳ ' + month + '/2026:').closest('summary')!;
+  const august = closing('08');
+  expect(august.textContent).toMatch(/Lợi nhuận: 5\.000\.000.*Ứng: 3\.000\.000.*Đã Chi: 800\.000.*Phải Chi: 1\.200\.000/);
+  expect(within(august).getByText(/1\.200\.000/).className).toContain('text-green-');
+  expect(within(closing('07')).getByText(/-3\.000\.000/).className).toContain('text-red-');
+  expect(within(closing('06')).getByText('Phải Chi:').firstElementChild?.className).toBe('');
+  fireEvent.click(august);
+  const details = within(august.parentElement!);
+  expect(details.getByRole('heading', {name:'Phiếu ứng'})).toBeTruthy();
+  expect(details.getByText('Ứng sửa máy')).toBeTruthy();
+  expect(details.getByText('Ngày tạm ứng: 05/09/2026')).toBeTruthy();
+  expect(details.getByText('Kỳ tạm ứng: 08/2026')).toBeTruthy();
+  expect(details.getByRole('heading', {name:'Phiếu chi lợi nhuận'})).toBeTruthy();
+  expect(details.getByText('Trả lợi nhuận')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Kỳ đối chiếu'), {target:{value:'8'}});
+  expect(within(summary).getByText(/1\.200\.000/).className).toContain('text-green-');
+});
+
+it('hiển thị phần của tôi / toàn quỹ, chứng từ góp theo kỳ và tên ngày hạng mục phiếu chi', () => {
+  h.ledgerData = ledger();
+  h.position = myPosition({
+    house_pool: {contributed:150,available:110,paid:0,reserved:0,total_available:215,
+      contributions:[{id:'c1',period:'2026-06-01',reason:'CLOSE',reference:'Tòa mẫu',amount:150}],
+      expense_months:[{period:'2026-08-01',amount:85},{period:'2025-08-01',amount:10}]},
+    fund_payments:[],fund_charges:[{id:'e1',code:'PC-08',date:'2026-08-14',amount:40,live:true,name:'Sửa bơm tầng trệt',categories:'Bảo trì'}],
+  });
+  view();
+  const fund = screen.getByRole('button', {name:/^Quỹ chung /});
+  expect(fund.textContent).toMatch(/110.*\/.*215/);
+  fireEvent.click(fund);
+  const contribution = screen.getByText(/Đã góp vào quỹ chung/).closest('summary')!;
+  fireEvent.click(contribution);
+  expect(contribution.parentElement?.hasAttribute('open')).toBe(true);
+  expect(within(contribution.parentElement!).getByText('Tòa mẫu')).toBeTruthy();
+  const expenses = screen.getByRole('button', {name:/^Chi quỹ chung /});
+  expect(expenses.textContent).toMatch(/40.*\/.*85/);
+  fireEvent.click(expenses);
+  expect(screen.getByText('Sửa bơm tầng trệt')).toBeTruthy();
+  expect(screen.getByText('Ngày chi: 14/08/2026')).toBeTruthy();
+  expect(screen.getByText('Hạng mục: Bảo trì')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Kỳ đối chiếu'), {target:{value:'7'}});
+  expect(expenses.textContent).toMatch(/0.*\/.*0/);
+  expect(screen.queryByText('Sửa bơm tầng trệt')).toBeNull();
 });

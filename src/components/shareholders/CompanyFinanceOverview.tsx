@@ -6,6 +6,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import {
   shareholderEntryOptions,
+  useMyShareholderPosition,
   useShareholderProfitLedger,
   useShareholderProfitPositions,
 } from '@/hooks/profit-ledger/useProfitLedgerQueries';
@@ -18,6 +19,7 @@ import {
   overviewBalances,
   overviewVouchers,
   type OverviewFlow,
+  type AdvanceFlow,
 } from '@/lib/profitLedger/overviewFlows';
 import { periodLabel } from '@/lib/profitLedger/selfView';
 import {
@@ -29,6 +31,7 @@ import {
   type OverviewLine,
 } from './FinanceOverview';
 import { currentYear } from './shareholderUtils';
+import { AdvanceLines, ExpenseLines, FundContributions } from './OverviewVoucherDetails';
 
 type CompanyOverviewProps = { year?: number; onYearChange?: (n: number) => void; children: ReactNode };
 export function CompanyFinanceOverview(props: CompanyOverviewProps) {
@@ -58,16 +61,17 @@ function CompanyOverviewBody({ year: externalYear, onYearChange, children }: Com
     canUse(permissions, 'shareholder_profit', 'distribute');
   const shared = useSharedFund(canFund ? org : '');
   const pool = useHousePool(canFund ? org : '', canFund ? 10000 : 0);
+  const mine = useMyShareholderPosition(org, { enabled: canFund });
   const scope = month ? 'T' + month + '/' + year : 'Năm ' + year;
   const inScope = (s: string | null | undefined) => !!s && inOverviewPeriod(s, year, month);
   const complete =
     !!ledger.data && ledger.data.route !== 'LEGACY' && entries.every((q) => q.data && !q.isError);
   const profit: OverviewFlow[] = [],
     payout: OverviewFlow[] = [],
-    advance: OverviewFlow[] = [];
+    advance: AdvanceFlow[] = [];
   const balances: OverviewLine[] = [];
   const availableYears = new Set([year, currentYear()]);
-  const alerts = [ledger, positions, ...entries, ...(canFund ? [shared, pool] : [])].filter((q) => q.isError);
+  const alerts = [ledger, positions, ...entries, ...(canFund ? [shared, pool, mine] : [])].filter((q) => q.isError);
   for (const { data: doc } of entries) {
     if (!doc) continue;
     const name = doc.shareholder.name;
@@ -99,6 +103,7 @@ function CompanyOverviewBody({ year: externalYear, onYearChange, children }: Com
         voucher_id: e.voucher_id!,
         settlementMonth: settledMonths.get(e.voucher_id!),
         voucher_code: e.voucher_code,
+        voucher_name: e.voucher_name,
         voucher_date: e.voucher_date,
         amount: -e.amount,
         status: e.voucher_status,
@@ -120,13 +125,10 @@ function CompanyOverviewBody({ year: externalYear, onYearChange, children }: Com
     for (const r of [...allocations, ...flows.profit, ...flows.advances])
       if (r.period) availableYears.add(Number(r.period.slice(0, 4)));
     profit.push(...allocations.filter((r) => inScope(r.period)));
-    for (const [target, rows] of [
-      [payout, flows.profit],
-      [advance, flows.advances],
-    ] as const)
-      target.push(
-        ...rows.filter((r) => inScope(r.period)).map((r) => ({ ...r, note: name + ' · ' + r.note })),
-      );
+    const forHolder = <T extends OverviewFlow,>(rows: T[]) => rows.filter(r => inScope(r.period))
+      .map(r => ({ ...r, note: [name, r.note].filter(Boolean).join(' · ') }));
+    payout.push(...forHolder(flows.profit));
+    advance.push(...forHolder(flows.advances));
     const pos = positions.data?.shareholders.find((p) => p.shareholder_id === doc.shareholder.shareholder_id);
     const amounts = overviewBalances(
       { marker: doc.marker, salary, historical_advances: history },
@@ -197,7 +199,7 @@ function CompanyOverviewBody({ year: externalYear, onYearChange, children }: Com
     advance: {
       amount: totals(advance),
       caption: scope + ' · ứng theo kỳ lợi nhuận',
-      detail: <OverviewLines rows={advance} />,
+      detail: <AdvanceLines rows={advance} />,
     },
     balance: {
       amount:
@@ -225,10 +227,10 @@ function CompanyOverviewBody({ year: externalYear, onYearChange, children }: Com
       posted.reduce((n, v) => n + (v.status === 'APPROVED' && v.posting === 'POSTED' ? v.amount : 0), 0) +
       charges.reduce((n, e) => n + (e.live ? e.amount : 0), 0) +
       fundBatches.reduce((n, b) => n + (b.state === 'PAID' ? b.total : 0), 0);
-    const activity: OverviewLine[] = [
+    const activity = [
       ...posted.map((v) => ({
         key: v.id,
-        title: (v.code ?? 'Phiếu chi') + ' · ' + v.name,
+        title: v.name, code: v.code, categories: v.categories,
         date: v.date,
         amount: v.amount,
         note:
@@ -237,12 +239,12 @@ function CompanyOverviewBody({ year: externalYear, onYearChange, children }: Com
           (v.status === 'APPROVED' && v.posting === 'POSTED' ? 'Đã ghi chi' : 'Chưa ghi chi'),
       })),
       ...charges.map((e) => ({
-        key: e.id, date: e.date, title: e.code ?? 'Phiếu chi từ quỹ góp',
+        key: e.id, date: e.date, title: e.name || 'Phiếu chi từ quỹ góp', code: e.code, categories: e.categories,
         amount: e.amount, note: e.live ? 'Chi từ quỹ góp · đã ghi sổ' : 'Liên kết quỹ đã hết hiệu lực',
       })),
       ...fundBatches.map((b) => ({
         key: b.id,
-        title: b.code ?? 'Phiếu hoàn quỹ',
+        title: b.name || 'Phiếu hoàn quỹ', code: b.code, categories: b.categories,
         date: b.date,
         amount: b.total,
         note:
@@ -253,15 +255,21 @@ function CompanyOverviewBody({ year: externalYear, onYearChange, children }: Com
     const sourceDebits =
       fund?.sources.filter((s) => s.kind === 'DEBIT' && inScope(s.effective_date) && !linked.has(s.id)) ?? [];
     const houseAvailable = houses?.quote.lines.reduce((n, l) => n + l.available, 0);
+    const personal = mine.data;
+    const personalExpenses = personal?.fund_payments && personal.fund_payments
+      .filter(r => r.state === 'PAID' && inScope(r.date)).reduce((sum,r) => sum + r.amount, 0) +
+      (personal.fund_charges ?? []).filter(r => r.live && inScope(r.date)).reduce((sum,r) => sum + r.amount, 0);
     items.fund = {
-      amount: houses?.rules.length
+      amount: personal?.house_pool?.available ?? null,
+      total: houses?.rules.length
         ? (houseAvailable ?? null)
         : fund?.has_opening
           ? fund.available_amount
           : null,
-      caption: houses?.rules.length ? 'Hiện tại · quỹ góp theo nhà' : 'Hiện tại · nguồn quỹ khả dụng',
+      caption: 'Còn khả dụng · phần của bạn / toàn quỹ',
       detail: (
         <>
+          {personal?.house_pool && <FundContributions pool={personal.house_pool} />}
           <OverviewLines
             rows={[
               {
@@ -303,11 +311,12 @@ function CompanyOverviewBody({ year: externalYear, onYearChange, children }: Com
       ),
     };
     items.expenses = {
-      amount: fund?.expense_vouchers && houses ? cashTotal : null,
-      caption: scope + ' · phiếu chi của toàn quỹ',
+      amount: personalExpenses ?? null,
+      total: fund?.expense_vouchers && houses ? cashTotal : null,
+      caption: scope + ' · đã chi · phần của bạn / toàn quỹ',
       detail: (
         <>
-          <OverviewLines rows={activity} />
+          <ExpenseLines rows={activity} />
           {sourceDebits.length > 0 && (
             <>
               <h4 className="font-semibold">Ghi giảm nguồn chưa khớp phiếu tiền</h4>

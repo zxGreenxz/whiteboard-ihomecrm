@@ -213,10 +213,24 @@ export function readShareholderPositions(value: unknown, organizationId: string)
 
 /* ───────────────────────────── R2 shareholder_profit_my_position_v1 ───────────────────────────── */
 
+type FundVoucher = { id: string; date: string; code: string | null; name?: string | null; categories?: string | null; amount: number };
+const contributionReasons = ['OPENING', 'IMPORT', 'CLOSE', 'RECLOSE', 'UNLOCK', 'RESET'] as const;
+export interface FundContribution {
+  id: string;
+  period: string;
+  reference: string;
+  reason: (typeof contributionReasons)[number];
+  amount: number;
+}
 export interface MyShareholderPosition extends ShareholderPosition {
-  house_pool?: { contributed: number; reserved: number; paid: number; available: number };
-  fund_charges?: { id: string; date: string; code: string | null; amount: number; live: boolean }[];
-  fund_payments?: { id: string; date: string; code: string | null; state: 'PAID' | 'RESERVED' | 'RELEASED'; amount: number }[];
+  house_pool?: {
+    contributed: number; reserved: number; paid: number; available: number;
+    total_available?: number;
+    contributions?: FundContribution[];
+    expense_months?: { period: string; amount: number }[];
+  };
+  fund_charges?: (FundVoucher & { live: boolean })[];
+  fund_payments?: (FundVoucher & { state: 'PAID' | 'RESERVED' | 'RELEASED' })[];
   organization_id: string;
   route: ProfitLedgerRoute;
   shareholder: { id: string; name: string };
@@ -236,10 +250,12 @@ export function readMyShareholderPosition(value: unknown, organizationId: string
     ...readPosition(root, 'R2'),
     ...(root.fund_charges !== undefined && { fund_charges: uniqueBy(list(root.fund_charges, 'R2.fund_charges', (r,p) => ({
       id: str(r.id,p+'.id'), date: day(r.date,p+'.date'), code: optStr(r.code,p+'.code'),
+      name: optStr(r.name ?? null,p+'.name'), categories: optStr(r.categories ?? null,p+'.categories'),
       live: bool(r.live,p+'.live'), amount: nonNegative(money(r.amount,p+'.amount'),p+'.amount'),
     })), r=>r.id,'R2.fund_charges') }),
     ...(root.fund_payments !== undefined && { fund_payments: uniqueBy(list(root.fund_payments, 'R2.fund_payments', (r,p) => ({
       id: str(r.id,p+'.id'), date: day(r.date,p+'.date'), code: optStr(r.code,p+'.code'),
+      name: optStr(r.name ?? null,p+'.name'), categories: optStr(r.categories ?? null,p+'.categories'),
       state: oneOf(r.state,['PAID','RESERVED','RELEASED'] as const,p+'.state'), amount: nonNegative(money(r.amount,p+'.amount'),p+'.amount'),
     })), r=>r.id,'R2.fund_payments') }),
     ...(pool && { house_pool: {
@@ -247,6 +263,14 @@ export function readMyShareholderPosition(value: unknown, organizationId: string
       reserved: nonNegative(money(pool.reserved, 'R2.house_pool.reserved'), 'R2.house_pool.reserved'),
       paid: nonNegative(money(pool.paid, 'R2.house_pool.paid'), 'R2.house_pool.paid'),
       available: money(pool.available, 'R2.house_pool.available'),
+      ...(pool.total_available !== undefined && { total_available: money(pool.total_available, 'R2.house_pool.total_available') }),
+      ...(pool.contributions !== undefined && { contributions: list(pool.contributions, 'R2.house_pool.contributions', (r,p) => ({
+        id: str(r.id,p+'.id'), period: day(r.period,p+'.period'), reference: str(r.reference,p+'.reference'),
+        reason: oneOf(r.reason,contributionReasons,p+'.reason'), amount: money(r.amount,p+'.amount'),
+      })) }),
+      ...(pool.expense_months !== undefined && { expense_months: list(pool.expense_months, 'R2.house_pool.expense_months', (r,p) => ({
+        period: month(r.period,p+'.period'), amount: nonNegative(money(r.amount,p+'.amount'),p+'.amount'),
+      })) }),
     } }),
     settlements: readSettlements(root.settlements, 'R2.settlements'),
   };

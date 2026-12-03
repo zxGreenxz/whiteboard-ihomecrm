@@ -3,7 +3,6 @@ import type { MyProfitLedger } from '@/lib/profitLedger/ledgerReaders';
 import type { MyPositionView } from '@/hooks/profit-ledger/useMyPositionView';
 import { useMyPositionView } from '@/hooks/profit-ledger/useMyPositionView';
 import {
-  closingExplanation,
   flowTotal,
   inOverviewPeriod,
   overviewBalances,
@@ -13,11 +12,11 @@ import {
 import { ledgerYears, periodLabel } from '@/lib/profitLedger/selfView';
 import { ProfitHubSlot } from '@/pages/reports/finance/ProfitHubShell';
 import { currentYear } from './shareholderUtils';
+import { AdvanceLines, ClosingPeriods, ClosingTotals, ExpenseLines, FundContributions } from './OverviewVoucherDetails';
 import {
   FinanceOverview,
   OverviewLines,
   OverviewPeriod,
-  overviewMoney,
   type OverviewItems,
 } from './FinanceOverview';
 
@@ -66,17 +65,6 @@ export function ShareholderOverviewContent({
   ].sort();
   const cutoff = observed.at(-1);
   const balance = cutoff ? balances.get(cutoff) : undefined;
-  const origin = closingExplanation(
-    balance,
-    cutoff,
-    ledger.marker?.settled_through_month,
-    position?.components.opening_advance,
-    flows.advances,
-    allocations,
-    flows.profit,
-    ledger.salary.filter(s => s.investment || s.advance_offset).map(s => s.period_month)
-      .concat((position?.settlements ?? []).filter(s => s.advance_offset_amount > 0).map(s => s.through_month)),
-  );
   const pool = position?.house_pool;
   const fundPayments = position?.fund_payments?.filter((r) => inOverviewPeriod(r.date, year, month));
   const charges = (position?.fund_charges ?? []).filter((r) => inOverviewPeriod(r.date, year, month));
@@ -88,28 +76,20 @@ export function ShareholderOverviewContent({
       year,
       ...(position?.fund_charges ?? []).map((r) => Number(r.date.slice(0, 4))),
       ...(position?.fund_payments ?? []).map((r) => Number(r.date.slice(0, 4))),
+      ...(pool?.expense_months ?? []).map((r) => Number(r.period.slice(0, 4))),
     ]),
   ].sort((a, b) => b - a);
   const balanceRows = observed
     .slice()
     .reverse()
     .map((k) => {
-      const pick = (items: typeof profits) => flowTotal(items.filter((r) => r.period === k));
       const netSalary = ledger.salary
         .filter((s) => s.period_month === k)
         .reduce((n, s) => n + s.investment - s.advance_offset, 0);
       return {
-        key: k,
-        title: 'Cuối kỳ ' + periodLabel(k),
-        amount: balances.get(k) ?? null,
-        note:
-          'Lợi nhuận ' +
-          overviewMoney(pick(allocations)) +
-          ' · chi ' +
-          overviewMoney(pick(flows.profit)) +
-          ' · ứng ' +
-          overviewMoney(pick(flows.advances)) +
-          (netSalary ? ' · qua lương ' + overviewMoney(netSalary) : ''),
+        period: k, balance: balances.get(k) ?? null, salary: netSalary,
+        profit: flowTotal(profits.filter(r => r.period === k)),
+        advances: advances.filter(r => r.period === k), payouts: payouts.filter(r => r.period === k),
       };
     });
   const items: OverviewItems = {
@@ -126,7 +106,7 @@ export function ShareholderOverviewContent({
     advance: {
       amount: position ? flowTotal(advances) : null,
       caption: scope + ' · theo kỳ lợi nhuận',
-      detail: <OverviewLines rows={advances} />,
+      detail: <AdvanceLines rows={advances} />,
     },
     balance: {
       amount: balance ?? null,
@@ -139,21 +119,8 @@ export function ShareholderOverviewContent({
             (balance < 0 ? 'cần cấn kỳ sau' : balance > 0 ? 'còn được nhận' : 'đã cân đối'),
       detail: (
         <>
-          {origin && (
-            <OverviewLines
-              rows={[
-                { key: 'from-advance', title: 'Dư do tạm ứng', amount: origin.fromAdvance },
-                {
-                  key: 'from-other',
-                  title: origin.negativeProfit
-                    ? 'Phần thiếu do lợi nhuận âm hoặc chi vượt'
-                    : 'Dư do chi vượt phần lợi nhuận',
-                  amount: origin.fromOther,
-                },
-              ]}
-            />
-          )}
-          <OverviewLines rows={balanceRows} empty="Chưa có kỳ đối chiếu." />
+          <ClosingTotals profit={flowTotal(profits)} advanced={position ? flowTotal(advances) : null} paid={position ? flowTotal(payouts) : null} />
+          {position && <ClosingPeriods rows={balanceRows} />}
           {balance == null && (
             <p className="text-sm text-muted-foreground">
               Chưa đủ chứng từ để xác định số dư ở cuối kỳ đã chọn.
@@ -188,11 +155,13 @@ export function ShareholderOverviewContent({
     },
     fund: {
       amount: pool?.available ?? null,
-      caption: 'Hiện tại · phần góp còn khả dụng',
+      total: pool?.total_available ?? null,
+      caption: 'Còn khả dụng · phần của bạn / toàn quỹ',
       detail: (
+        <>
+        <FundContributions pool={pool} />
         <OverviewLines
           rows={[
-            { key: 'contributed', title: 'Đã góp vào quỹ', amount: pool?.contributed ?? null },
             { key: 'reserved', title: 'Đang giữ chỗ cho phiếu hoàn', amount: pool?.reserved ?? null },
             { key: 'paid', title: 'Đã hoàn qua phiếu chi', amount: pool?.paid ?? null },
             { key: 'available', title: 'Phần còn khả dụng', amount: pool?.available ?? null },
@@ -208,20 +177,22 @@ export function ShareholderOverviewContent({
             },
           ]}
         />
+        </>
       ),
     },
     expenses: {
       amount: expenseTotal ?? null,
-      caption: scope + ' · phần của bạn trong chi quỹ',
+      total: pool?.expense_months?.filter(matches).reduce((sum,r) => sum + r.amount, 0) ?? null,
+      caption: scope + ' · đã chi · phần của bạn / toàn quỹ',
       detail: fundPayments ? (
-        <OverviewLines
+        <ExpenseLines
           rows={[...charges.map((r) => ({
-            key: r.id, date: r.date, title: r.code ?? 'Phiếu chi từ quỹ góp', amount: r.amount,
-            note: r.live ? 'Chi từ phần quỹ góp của bạn' : 'Liên kết quỹ đã hết hiệu lực',
+            key: r.id, date: r.date, code: r.code, categories: r.categories, title: r.name?.trim() || 'Phiếu chi từ quỹ góp', amount: r.amount,
+            note: r.live ? 'Đã ghi chi' : 'Liên kết quỹ đã hết hiệu lực',
           })), ...fundPayments.map((r) => ({
             key: r.id,
             date: r.date,
-            title: r.code ?? 'Phiếu hoàn quỹ',
+            code: r.code, categories: r.categories, title: r.name?.trim() || 'Phiếu hoàn quỹ',
             amount: r.amount,
             note: { PAID: 'Đã ghi chi', RESERVED: 'Chờ ghi chi', RELEASED: 'Đã giải phóng khoản giữ' }[
               r.state
