@@ -15,8 +15,19 @@ it.each([null, 'book'])('kiểm tra đúng sổ %s khi đọc hồ sơ, tách ca
   const { queryKey, queryFn } = data.capture.mock.lastCall![0];
   expect(queryKey).toEqual(['deposit-income-hold', 'org', '401', accountId]);
   await queryFn();
-  expect(data.rpc).toHaveBeenLastCalledWith('get_deposit_income_hold_v1', {
+  expect(data.rpc).toHaveBeenLastCalledWith('get_deposit_income_hold_v2', {
     p_organization_id: 'org', p_room_id: '401', p_account_id: accountId,
+  });
+});
+
+it('giữ đường đọc v1 hai tham số và cache riêng cho giữ chỗ', async () => {
+  data.rpc.mockResolvedValueOnce({ data: {hold:null}, error: null });
+  renderHook(() => useDepositIncomeHold('401'));
+  const { queryKey, queryFn } = data.capture.mock.lastCall![0];
+  expect(queryKey).toEqual(['deposit-income-hold', 'org', '401']);
+  await queryFn();
+  expect(data.rpc).toHaveBeenLastCalledWith('get_deposit_income_hold_v1', {
+    p_organization_id: 'org', p_room_id: '401',
   });
 });
 
@@ -24,10 +35,12 @@ it('tạm chờ quyền khi đổi sổ giữ nguyên lượt đã chọn và �
   data.hold = {id:'A'};
   const { result, rerender } = renderHook(({ canRead }) => useDepositIncomeHold('401', true, { canRead, accountId: 'book' }), {initialProps:{canRead:true}});
   rerender({canRead:false});
+  expect(data.capture.mock.lastCall![0].enabled).toBe(false);
   data.hold = {id:'B'};
   rerender({canRead:false});
   expect(result.current.data).toBeUndefined();
   rerender({canRead:true});
+  expect(data.capture.mock.lastCall![0].enabled).toBe(true);
   expect(result.current.destinationChanged).toBe(true);
   expect(result.current.data).toEqual({id:'A'});
 });

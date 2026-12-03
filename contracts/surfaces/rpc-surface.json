@@ -23,6 +23,12 @@
       "callers": [
         "src/hooks/useDepositReceiptAccess.ts"
       ]
+    },
+    {
+      "name": "get_deposit_income_hold_v2",
+      "callers": [
+        "src/hooks/useDepositIncomeHold.ts"
+      ]
     }
   ],
   "rpcs": {

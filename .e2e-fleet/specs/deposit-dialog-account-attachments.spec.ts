@@ -37,9 +37,13 @@ test('dialog-coc-gui-du-so-quy-anh-va-stk-sang-hai-rpc', async ({ page }) => {
 
   let depositPayload: Record<string, unknown> | null = null;
   let bonusPayload: Record<string, unknown> | null = null;
+  const holdReads: unknown[] = [];
 
   // Chặn ĐÚNG hai lời gọi ghi; mọi request khác đi bình thường.
-  await page.route('**/rest/v1/rpc/get_deposit_income_hold_v1',route=>route.fulfill({json:{hold:null}}));
+  await page.route('**/rest/v1/rpc/get_deposit_income_hold_v2', async route => {
+    holdReads.push(route.request().postDataJSON());
+    await route.fulfill({json:{hold:null}});
+  });
   await page.route('**/rest/v1/rpc/create_deposit_income_v1', async (route) => {
     depositPayload = JSON.parse(route.request().postData() ?? '{}');
     const args=depositPayload as {p_row:{room_id:string;payer_name:string;amount:number};p_organization_id:string};
@@ -105,11 +109,16 @@ test('dialog-coc-gui-du-so-quy-anh-va-stk-sang-hai-rpc', async ({ page }) => {
     .toBe('du');
 
   // ── Phiếu cọc: sổ quỹ người dùng chọn + ảnh, không còn tự đoán sổ.
-  const request=depositPayload as unknown as {p_row:Record<string,unknown>;p_terms:Record<string,unknown>};
+  const request=depositPayload as unknown as {p_organization_id:string;p_row:Record<string,unknown>;p_terms:Record<string,unknown>};
   const dep=request.p_row;
   expect(dep.payer_name).toBe('Người gửi DEMO');
   expect(request.p_terms.topup_due_on).toBeTruthy();
   expect(dep.account_id, 'phiếu cọc phải mang sổ quỹ đã chọn').toBeTruthy();
+  expect(holdReads).toContainEqual({
+    p_organization_id: request.p_organization_id,
+    p_room_id: dep.room_id,
+    p_account_id: dep.account_id,
+  });
   expect((dep.attachments as string[])?.length, 'ảnh chứng từ phiếu cọc').toBe(1);
   expect((dep.attachments as string[])[0]).toMatch(/^https:\/\//);
 

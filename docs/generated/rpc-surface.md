@@ -20,7 +20,7 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | Hàm trong catalog (public + api) | 1720 |
 | File mã nguồn đã quét | 3355 |
 | SECURITY DEFINER | 415 |
-| **Gọi mà server KHÔNG CÓ** | **1** |
+| **Gọi mà server KHÔNG CÓ** | **2** |
 
 ## Theo mức rủi ro
 

@@ -22,14 +22,13 @@ export function useDepositIncomeHold(roomId?: string | null, enabled = true, rec
     enabled: !!roomId && !!selectedOrganizationId && enabled && canRead,
     queryFn: async () => {
       if (!selectedOrganizationId || !roomId) throw new Error('Chọn phòng để nhận cọc.');
-      type Read = (name: 'get_deposit_income_hold_v1', args: {p_organization_id: string; p_room_id: string; p_account_id?: string | null}) =>
+      type ReadWithAccount = (name: 'get_deposit_income_hold_v2', args: {p_organization_id: string; p_room_id: string; p_account_id: string | null}) =>
         PromiseLike<{data: unknown; error: {message: string} | null}>;
-      const client = supabase as unknown as { rpc: Read };
-      const { data, error } = await client.rpc('get_deposit_income_hold_v1', {
-        p_organization_id: selectedOrganizationId,
-        p_room_id: roomId,
-        ...(receiptAccess ? { p_account_id: accountId } : {}),
-      });
+      const client = supabase as unknown as { rpc: ReadWithAccount };
+      const args = { p_organization_id: selectedOrganizationId, p_room_id: roomId };
+      const { data, error } = receiptAccess
+        ? await client.rpc('get_deposit_income_hold_v2', { ...args, p_account_id: accountId })
+        : await supabase.rpc('get_deposit_income_hold_v1', args);
       if (error) throw error;
       return snapshot.parse(data).hold;
     },

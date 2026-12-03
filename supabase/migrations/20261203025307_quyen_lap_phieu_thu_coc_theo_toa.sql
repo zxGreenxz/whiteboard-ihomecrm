@@ -30,22 +30,26 @@ GRANT EXECUTE ON FUNCTION public.can_create_deposit_income_v1(uuid,uuid,uuid) TO
 
 -- Form thu cọc đã chọn tòa và sổ. Dùng lại phép đọc hiện hành để số tiền vẫn chỉ
 -- hiện khi có deposits.view. Lời gọi hai tham số của giữ chỗ không thu tiền giữ quyền cũ.
-DO $hold$
-DECLARE
-  original text := replace(pg_get_functiondef('public.get_deposit_income_hold_v1(uuid,uuid)'::regprocedure),chr(13),'');
-  signature text := 'get_deposit_income_hold_v1(p_organization_id uuid, p_room_id uuid)';
-  access_check text := $before$NOT (coalesce(public.can_do_on_building('income_expenses','create',building),false) OR coalesce(public.can_do_on_building('deposits','create',building),false))$before$;
+CREATE OR REPLACE FUNCTION public.get_deposit_income_hold_v2(p_organization_id uuid,p_room_id uuid,p_account_id uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE building uuid; result jsonb;
 BEGIN
-  IF cardinality(string_to_array(original,signature))<>2 OR cardinality(string_to_array(original,access_check))<>2
-    OR strpos(original,'STABLE')=0 THEN
-    RAISE EXCEPTION 'Không nhận diện thân hàm đọc giữ chỗ hiện tại' USING ERRCODE='55000';
-  END IF;
-  EXECUTE replace(replace(replace(original,signature,
-    'get_deposit_income_hold_v1(p_organization_id uuid, p_room_id uuid, p_account_id uuid)'),
-    'STABLE','VOLATILE'),access_check,'NOT public.can_create_deposit_income_v1(p_organization_id,building,p_account_id)');
-END $hold$;
-REVOKE ALL ON FUNCTION public.get_deposit_income_hold_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.get_deposit_income_hold_v1(uuid,uuid,uuid) TO authenticated;
+  SELECT building_id INTO building FROM public.rooms WHERE id=p_room_id AND organization_id=p_organization_id AND deleted_at IS NULL;
+  IF building IS NULL OR auth.uid() IS NULL OR NOT coalesce(p_organization_id=ANY(public.my_org_ids()),false)
+    OR (public.is_super_admin() AND coalesce(p_organization_id=ANY(public.sandbox_org_ids()),false))
+    OR NOT coalesce(public.can_access_building(building),false)
+    OR NOT public.can_create_deposit_income_v1(p_organization_id,building,p_account_id) THEN
+    RAISE EXCEPTION 'Không có quyền nhận cọc tại phòng này' USING ERRCODE='42501'; END IF;
+  SELECT jsonb_build_object('id',h.id,'revision',h.revision,'payer',h.customer_hint,'hold_until',h.hold_until,
+    'intended_move_in_on',h.intended_move_in_on,'topup_due_on',h.topup_due_on,'deposit_target',h.deposit_target,
+    'received_amount',CASE WHEN coalesce(public.can_do_on_building('deposits','view',building),false) THEN
+      (SELECT coalesce(sum(p.amount),0) FROM app_private.reservation_receipt_projection_v1(h.id) p WHERE p.received AND NOT p.released) END)
+    INTO result FROM public.room_reservations h JOIN public.room_next_claims c ON c.reservation_id=h.id
+    WHERE h.room_id=p_room_id AND h.organization_id=p_organization_id AND c.status='LIVE' AND h.status='HOLD';
+  RETURN jsonb_build_object('hold',result);
+END $fn$;
+REVOKE ALL ON FUNCTION public.get_deposit_income_hold_v2(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.get_deposit_income_hold_v2(uuid,uuid,uuid) TO authenticated;
 
 -- Các API phiếu dùng chung nhận cả phiếu thường. Xác định dòng cọc bằng hạng mục
 -- thực hoặc phân loại mà writer nhận. Kiểm đúng phòng/HĐ kể cả ở đường compat cũ.

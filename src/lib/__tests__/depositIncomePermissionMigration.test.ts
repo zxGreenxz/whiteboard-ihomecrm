@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { SQL_STABLE_FN_LOCKS } from '../../../scripts/lib/stable-fn-locks-sql.mjs';
 
 const migrations = 'supabase/migrations/';
 const baseline = 'supabase/baseline/schema.sql';
@@ -9,6 +10,13 @@ const collab = migrations + '20261112093443_manager_collaboration_scopes_v1.sql'
 const unified = migrations + '20261125133852_unified_deposit_voucher_workflow.sql';
 const change = readFileSync(migrations + '20261203025307_quyen_lap_phieu_thu_coc_theo_toa.sql', 'utf8');
 const db = new PGlite();
+let legacyReaderBefore: string;
+async function legacyReaderCatalog() {
+  const {rows} = await db.query<{signature:string}>(`SELECT jsonb_build_array(
+    pg_get_functiondef(oid),proowner,proacl)::text signature FROM pg_proc
+    WHERE oid='public.get_deposit_income_hold_v1(uuid,uuid)'::regprocedure`);
+  return rows[0].signature;
+}
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12,'0');
 const [org, building, otherBuilding, room, otherRoom, contract, account, category, actor, owner, membership, ownerMember, role] =
   Array.from({length:13},(_,i)=>id(i+1));
@@ -111,6 +119,9 @@ beforeAll(async()=>{
   await install(migrations+'20260915154608_phieu_writer_v2_so_luong_le.sql','public.create_income_expense_v2(');
   await install(migrations+'20260925083655_dong_duong_cu_sua_phieu.sql','public.record_invoice_collection_v5(');
   await install(unified,'app_private.write_deposit_income_v1(','public.create_deposit_income_v1(','public.get_deposit_income_hold_v1(');
+  await db.exec(`REVOKE ALL ON FUNCTION public.get_deposit_income_hold_v1(uuid,uuid) FROM PUBLIC,anon,service_role;
+    GRANT EXECUTE ON FUNCTION public.get_deposit_income_hold_v1(uuid,uuid) TO authenticated`);
+  legacyReaderBefore = await legacyReaderCatalog();
   await db.exec(change);
   await db.exec(change);
 },120_000);
@@ -119,10 +130,28 @@ afterEach(async()=>{await db.exec('ROLLBACK');});
 afterAll(async()=>db.close());
 
 describe('effective voucher privileges at the building that receives the deposit',()=>{
+  it('passes the restore lock check for both hold readers',async()=>{
+    expect(await legacyReaderCatalog()).toBe(legacyReaderBefore);
+    const {rows} = await db.query(`SELECT proname,pronargs,provolatile,proargnames,pg_get_function_result(oid) AS result,
+      prosrc LIKE '%public.can_create_deposit_income_v1(%' AS checks_book
+      FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN
+        ('get_deposit_income_hold_v1','get_deposit_income_hold_v2') ORDER BY proname,pronargs`);
+    expect(rows).toEqual([
+      {proname:'get_deposit_income_hold_v1',pronargs:2,provolatile:'s',proargnames:['p_organization_id','p_room_id'],result:'jsonb',checks_book:false},
+      {proname:'get_deposit_income_hold_v2',pronargs:3,provolatile:'v',proargnames:['p_organization_id','p_room_id','p_account_id'],result:'jsonb',checks_book:true},
+    ]);
+    const readers = await db.query<{fn_name:string;volatility:string;lock_from:string}>(SQL_STABLE_FN_LOCKS);
+    expect(readers.rows.filter(row=>row.fn_name.startsWith('get_deposit_income_hold_'))).toEqual([]);
+  });
+  it('detects an incorrectly STABLE book-aware reader in the unchanged restore security gate',async()=>{
+    await db.exec('ALTER FUNCTION public.get_deposit_income_hold_v2(uuid,uuid,uuid) STABLE');
+    const {rows} = await db.query(SQL_STABLE_FN_LOCKS);
+    expect(rows).toContainEqual({fn_name:'get_deposit_income_hold_v2',volatility:'STABLE',lock_from:'can_create_deposit_income_v1'});
+  });
   it('only exposes the two cash selectors to authenticated users and rejects targets outside the active organization',async()=>{
     const acl=await db.query(`SELECT has_function_privilege('authenticated',f,'EXECUTE') member,
       has_function_privilege('anon',f,'EXECUTE') anonymous FROM unnest(ARRAY[
-      'public.can_create_deposit_income_v1(uuid,uuid,uuid)','public.get_deposit_income_hold_v1(uuid,uuid,uuid)',
+      'public.can_create_deposit_income_v1(uuid,uuid,uuid)','public.get_deposit_income_hold_v2(uuid,uuid,uuid)',
       'app_private.assert_manual_deposit_income_scope_v1(uuid,uuid,uuid,uuid,uuid,text,jsonb,boolean)',
       'app_private.assert_revised_deposit_income_scope_v1(uuid,uuid,uuid,uuid,uuid,uuid,text,jsonb,boolean)']) AS f`);
     expect(acl.rows).toEqual([true,true,false,false].map(member=>({member,anonymous:false})));
@@ -202,7 +231,7 @@ describe('effective voucher privileges at the building that receives the deposit
     await db.query("INSERT INTO public.room_next_claims VALUES ($1,'LIVE')",[hold]);
     await db.query("INSERT INTO public.reservation_receipts VALUES ($1,100,true,false)",[hold]);
     await grantAt('buildings.view',building); await grantAt('income_expenses.create',account,'CASHBOOK');
-    const lookup=(book:string|null)=>db.query('SELECT public.get_deposit_income_hold_v1($1,$2,$3) data',[org,room,book]);
+    const lookup=(book:string|null)=>db.query('SELECT public.get_deposit_income_hold_v2($1,$2,$3) data',[org,room,book]);
     expect((await lookup(account)).rows).toMatchObject([{data:{hold:{id:hold,received_amount:null}}}]);
     await grantAt('deposits.view',building);
     expect((await lookup(account)).rows).toMatchObject([{data:{hold:{id:hold,received_amount:100}}}]);

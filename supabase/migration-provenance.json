@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-03T03:17:29.828Z",
+  "generatedAt": "2026-12-03T03:54:26.005Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -15103,11 +15103,12 @@
       "version": "20261203025307",
       "name": "quyen_lap_phieu_thu_coc_theo_toa",
       "scheme": "timestamp14",
-      "sha256": "c7cf917628e2f6ed6fe9653e443a8bb96abe7b807cabfa4f3c2f391233e8ea20",
+      "sha256": "8ea9a38ce73e0f812b479858e8dd582858c55736c4fcf36019e3172a01b6b425",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
         "function:public.can_create_deposit_income_v1",
+        "function:public.get_deposit_income_hold_v2",
         "function:app_private.assert_manual_deposit_income_scope_v1",
         "function:app_private.assert_revised_deposit_income_scope_v1"
       ]
