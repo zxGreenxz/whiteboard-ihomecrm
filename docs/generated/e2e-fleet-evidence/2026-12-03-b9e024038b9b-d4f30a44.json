@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "voucher-detail-read-test",
+  "jwtCases": 33,
+  "status": "passed",
+  "commit": "b9e024038b9beb08878efb118a98e30030acf57d",
+  "fleetTree": "8dae7208bca952ddff6797061d09590cc0721c23",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "b9e024038b9beb08878efb118a98e30030acf57d",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "edd7259b78dbc5cbbcd7616614c7a9b81bb4fa65a9881a8d8176fc52737a80aa",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "d4f30a44-61a1-4512-b727-e074b72f5948",
+  "startedAt": "2026-12-03T17:57:43.407Z",
+  "completedAt": "2026-12-03T18:00:08.361Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/voucher-detail-read-scope.spec.ts",
+      "tests": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

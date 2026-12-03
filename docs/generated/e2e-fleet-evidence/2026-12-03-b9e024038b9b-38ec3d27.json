@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "b9e024038b9beb08878efb118a98e30030acf57d",
+  "fleetTree": "8dae7208bca952ddff6797061d09590cc0721c23",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "b9e024038b9beb08878efb118a98e30030acf57d",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "74afa54b1b9484bca62f1093f2cd0da7ce9ca93ea482e4688161d2c88834f7d8",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "38ec3d27-25d0-4f74-b1e0-732cfeaa8e6f",
+  "startedAt": "2026-12-03T18:00:08.741Z",
+  "completedAt": "2026-12-03T18:01:16.124Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/profit-hub-redesign.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/profit-ledger.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}
