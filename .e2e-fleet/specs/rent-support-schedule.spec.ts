@@ -243,12 +243,13 @@ test('TEST owner: source1.5m is insufficient for1.8m, UI blocks all prepare/exec
 
 test('TEST owner: single invoice and Excel change11→12, preserve manual20k and persist support100k', async ({ page }, info) => {
   const f = fixtures(), audit = await openTest(page, f, 'owner', '/invoices');
-  const verifyInvoiceDetails = async (number: string, verify?: (detail: Locator) => Promise<void>) => {
+  const verifyInvoiceDetails = async (invoice: { id: string; invoice_number: string }, verify?: (detail: Locator) => Promise<void>) => {
     // Use the desktop list's own detail view. Reloading the document here
     // cancels the list and statistics requests refreshed by a successful save.
-    await page.getByPlaceholder('Tìm mã phòng, số HĐ, tên khách, số tiền…').fill(number);
-    await page.getByRole('button', { name: `Xem chi tiết hoá đơn ${number}`, exact: true }).click();
+    await page.getByPlaceholder('Tìm mã phòng, số HĐ, tên khách, số tiền…').fill(invoice.invoice_number);
+    await page.getByRole('button', { name: `Xem chi tiết hoá đơn ${invoice.invoice_number}`, exact: true }).click();
     const detail = page.getByRole('dialog');
+    await expect(detail.locator('[data-invoice-id]')).toHaveAttribute('data-invoice-id', invoice.id);
     await expect(detail.getByRole('row', { name: /Tổng cộng/ })).toBeVisible();
     await verify?.(detail);
     await detail.getByRole('button', { name: 'Close', exact: true }).click();
@@ -261,7 +262,7 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
     // Prior attempt13 committed this exact invoice before client receipt parsing
     // failed. Confirm the saved row and real UI; never recreate it for a green run.
     expect(existingSingle[0]).toMatchObject({ billing_month: '2026-12', invoice_support_amount: 100000, manual_discount_amount: 20000, credit_discount_amount: 0 });
-    await verifyInvoiceDetails(existingSingle[0].invoice_number);
+    await verifyInvoiceDetails(existingSingle[0]);
   } else {
   await page.locator('button:has(svg.lucide-plus)').filter({ has: page.locator('svg') }).first().click();
   const single = page.getByRole('dialog', { name: 'Tạo hoá đơn lẻ', exact: true });
@@ -284,7 +285,7 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
     `invoices?select=id,invoice_number,contract_id,billing_month,invoice_support_amount,manual_discount_amount,credit_discount_amount&id=eq.${created.invoice_id}&organization_id=eq.${f.organization_id}&deleted_at=is.null`);
   expect(saved).toEqual([expect.objectContaining({ id: created.invoice_id, contract_id: f.subjects.invoice.contract_id, billing_month: '2026-12',
     invoice_support_amount: 100000, manual_discount_amount: 20000, credit_discount_amount: 0 })]);
-  await verifyInvoiceDetails(saved[0].invoice_number, async detail => {
+  await verifyInvoiceDetails(saved[0], async detail => {
     await expect(detail.getByRole('row', { name: /Giảm trừ.*120\.000/ })).toBeVisible();
     await expect(detail.getByRole('row', { name: /Tổng cộng.*5\.130\.000/ })).toBeVisible();
   });
@@ -292,7 +293,7 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
   const existingExcel = await audit.get<{ id: string; invoice_number: string }[]>(`invoices?select=id,invoice_number&organization_id=eq.${f.organization_id}&contract_id=eq.${f.subjects.excel.contract_id}&billing_month=eq.2026-12&deleted_at=is.null`);
   expect(existingExcel.length).toBeLessThanOrEqual(1);
   if (existingExcel.length) {
-    await verifyInvoiceDetails(existingExcel[0].invoice_number);
+    await verifyInvoiceDetails(existingExcel[0]);
   }
   await page.locator('button:has(svg.lucide-table)').first().click();
   const excel = page.getByRole('dialog', { name: 'Tạo nhanh hoá đơn — Mode Excel', exact: true });
