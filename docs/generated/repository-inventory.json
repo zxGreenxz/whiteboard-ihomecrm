@@ -1,17 +1,17 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2062,
-  "soFileDocBangFs": 524,
-  "tongLoiGoi": 1435,
-  "khongPhanLoaiDuoc": 630,
+  "tongSoFileTest": 2063,
+  "soFileDocBangFs": 526,
+  "tongLoiGoi": 1437,
+  "khongPhanLoaiDuoc": 631,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
-      "soFile": 76,
+      "soFile": 77,
       "moTa": "Đọc manifest/cấu hình. Hợp lệ: đây đúng là dữ liệu, và lệch manifest là thứ cần canh."
     },
     "tai-lieu": {
@@ -2182,6 +2182,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": ".e2e-fleet/specs/contract-create-customer-vehicles.spec.ts",
+      "soGoi": 1,
+      "loai": {
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": ".e2e-fleet/specs/contract-draft-delete.spec.ts",
       "soGoi": 1,
       "loai": {},
@@ -2751,6 +2759,12 @@
     },
     {
       "file": "scripts/__tests__/copilot-room-pass-active.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/customer-vehicle-fixture.test.mjs",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1

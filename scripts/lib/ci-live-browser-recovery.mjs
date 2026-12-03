@@ -18,6 +18,7 @@ const idFields = {
   'meter-capture': ['fixtureId'],
   'voucher-read': ['membershipId','bindingId','feeScopeId'],
   'reservation-settlement': ['ownerId'],
+  'customer-vehicle': ['ownerId','markerId'],
 };
 const syntheticEmails = {
   'rent-support': /^task8-([0-9a-f-]{36})-(?:owner|manager|contracts_only)@example\.invalid$/,
@@ -41,6 +42,14 @@ export async function saveIncompleteBrowserFixture(record, directory) {
       throw new Error('Invalid reservation recovery scope');
     }
     clean.rooms = record.rooms.map(room=>({roomId:requireUuid(room.roomId),markerId:requireUuid(room.markerId)}));
+  }
+  if (record.kind==='customer-vehicle') {
+    if (clean.organizationId!=='dddd0000-0000-4000-8000-000000000001') throw new Error('Invalid customer fixture organization');
+    for (const key of ['customerIds','vehicleCustomers']) {
+      if (!Array.isArray(record[key]) || new Set(record[key]).size !== record[key].length) throw new Error('Invalid customer fixture IDs');
+      clean[key]=record[key].map(requireUuid);
+    }
+    if (!clean.vehicleCustomers.every(id=>clean.customerIds.includes(id))) throw new Error('Unjournaled vehicle customer');
   }
   if (record.kind==='voucher-read') {
     for (const [key,length] of Object.entries({voucherIds:10,accountIds:2,feeBuildingIds:2,feeOverrideIds:2})) {

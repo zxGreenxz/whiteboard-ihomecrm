@@ -1,5 +1,42 @@
-import { test, expect } from '@playwright/test';
-import { login, trackConsoleErrors } from './auth';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
+import { laWebTest, login, trackConsoleErrors } from './auth';
+import { installCustomerAddressCatalog } from '../support/customer-address-catalog';
+import { testPublicApi } from '../support/test-project-sql';
+
+async function findWalkInCustomer(page: Page, name: string) {
+  await page.getByRole('tab', { name: 'Khách vãng lai', exact: true }).click();
+  await page.getByPlaceholder(/Tìm/i).first().fill(name);
+  const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(row).toHaveCount(1, { timeout: 20_000 });
+  return row;
+}
+
+async function archiveFixture(page: Page, name: string, customerId: string, plate: string) {
+  await page.goto('/customers');
+  const row = await findWalkInCustomer(page, name);
+  await row.locator('button:has(svg.lucide-pencil)').click();
+  await page.waitForURL(url => url.pathname === `/customers/${customerId}/edit`);
+  // The edit page mounts the form only after both the customer and vehicle reads succeed.
+  await expect(page.getByLabel('Họ tên khách *')).toHaveValue(name);
+  const remove = page.getByRole('button', { name: 'Xoá phương tiện' });
+  await expect(remove).toHaveCount(1);
+  await expect(page.getByPlaceholder('VD: 59A-12345')).toHaveValue(plate);
+  await remove.click();
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await page.waitForURL(/\/customers\/?$/);
+  const ownedRow = await findWalkInCustomer(page, name);
+  await ownedRow.locator('button:has(svg.lucide-trash2)').click();
+  const confirmation = page.getByRole('alertdialog');
+  await expect(confirmation).toContainText(name);
+  const deleted = page.waitForResponse(res => res.request().method() === 'POST' &&
+    new URL(res.url()).pathname === '/rest/v1/rpc/soft_delete_customer' &&
+    res.request().postDataJSON().p_customer_id === customerId);
+  await confirmation.getByRole('button', { name: 'Xoá', exact: true }).click();
+  expect((await deleted).ok()).toBe(true);
+  await expect(ownedRow).toHaveCount(0);
+}
 
 /**
  * Dialog "KHÁCH HÀNG" mở từ luồng chọn khách của hợp đồng (Tạo HĐ → Chọn khách
@@ -12,9 +49,42 @@ import { login, trackConsoleErrors } from './auth';
 test('dialog KH trong luồng HĐ: thêm xe ra dòng nhập + lưu được', async ({ page }) => {
   test.setTimeout(180_000);
   const errs = trackConsoleErrors(page);
-  const stamp = Date.now().toString().slice(-8);
-  const name = `[E2E-CTVEH] KH ${stamp}`;
-  const plate = `59W-${stamp.slice(-5)}`;
+  if (!laWebTest()) throw new Error('Tạo khách kèm xe yêu cầu web TEST.');
+  await installCustomerAddressCatalog(page);
+  const journal = process.env.FLEET_CUSTOMER_VEHICLE_JOURNAL;
+  if (!journal) throw new Error('Cần fixture khách và xe của runner TEST.');
+  const {name, phone, plate, ownerId, organizationId} = JSON.parse(readFileSync(join(journal, 'scope.json'), 'utf8'));
+  const demo = 'dddd0000-0000-4000-8000-000000000001';
+  expect(organizationId).toBe(demo);
+  expect(ownerId).toBeTruthy();
+  expect(ownerId).toBe(process.env.FLEET_USER_ID_CHUNHA);
+  const origin = testPublicApi().url;
+  let customerId: string | undefined;
+  await page.route(url => ['/rest/v1/customers','/rest/v1/vehicles'].includes(url.pathname), async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin) return route.abort('blockedbyclient');
+    if (request.method() !== 'POST') return route.continue();
+    const body = request.postDataJSON();
+    if (url.pathname === '/rest/v1/customers') {
+      if (body.full_name !== name || body.phone !== phone || body.organization_id !== demo || body.user_id !== ownerId ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.id)) {
+        await route.abort('blockedbyclient');
+        throw new Error('Unexpected TEST customer write');
+      }
+      customerId = body.id;
+      writeFileSync(join(journal,'customer.'+customerId),'',{flag:'wx'});
+    } else {
+      const row = Array.isArray(body) && body.length === 1 ? body[0] : undefined;
+      if (!customerId || row?.customer_id !== customerId || row.organization_id !== demo || row.user_id !== ownerId ||
+          row.license_plate !== plate || row.vehicle_name !== 'SH Mode' || row.color !== 'Nâu' || row.vehicle_type !== 'MOTORBIKE') {
+        await route.abort('blockedbyclient');
+        throw new Error('Unexpected TEST vehicle write');
+      }
+      writeFileSync(join(journal,'vehicle.'+customerId),'',{flag:'wx'});
+    }
+    await route.continue();
+  });
 
   await login(page, 'chunha');
   await page.goto('/contracts');
@@ -43,40 +113,20 @@ test('dialog KH trong luồng HĐ: thêm xe ra dòng nhập + lưu được', as
 
   // Điền KH + xe rồi lưu
   await custDialog.getByLabel('Họ tên khách *').fill(name);
-  await custDialog.getByLabel('Số điện thoại *').fill(`09${stamp}`);
+  await custDialog.getByLabel('Số điện thoại *').fill(phone);
   await custDialog.getByPlaceholder('VD: Honda Wave').fill('SH Mode');
   await custDialog.getByPlaceholder('VD: Đen, Trắng, Đỏ').fill('Nâu');
   await custDialog.getByPlaceholder('VD: 59A-12345').fill(plate);
   await custDialog.getByRole('button', { name: 'Lưu', exact: true }).click();
   await expect(custDialog).toHaveCount(0, { timeout: 30_000 });
-
-  // Xe phải có mặt ở trang Phương tiện, gắn đúng khách
+  if (!customerId) throw new Error('Thiếu mã khách TEST vừa tạo.');
   await page.goto('/vehicles');
   await page.getByPlaceholder(/Tìm/i).first().fill(plate);
-  await expect(page.getByText(plate).first()).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText('SH Mode').first()).toBeVisible();
-  await expect(page.getByText('Nâu').first()).toBeVisible();
-  console.log(`Đã tạo ${plate} (SH Mode / Nâu) cho ${name}`);
-
-  // --- Dọn: gỡ xe trong form sửa KH rồi xoá KH ---
-  await page.goto('/customers');
-  await page.getByPlaceholder(/Tìm/i).first().fill(name);
-  await expect(page.getByText(name).first()).toBeVisible({ timeout: 20_000 });
-  await page
-    .locator('tr', { hasText: name })
-    .locator('button:has(svg.lucide-pencil)')
-    .first()
-    .click();
-  await page.waitForURL(/\/customers\/[^/]+\/edit/, { timeout: 20_000 });
-  await page.getByRole('button', { name: 'Xoá phương tiện' }).first().click();
-  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
-  await page.waitForURL(/\/customers$/, { timeout: 30_000 });
-
-  await page.getByPlaceholder(/Tìm/i).first().fill(name);
-  await expect(page.getByText(name).first()).toBeVisible({ timeout: 20_000 });
-  await page.locator('tr', { hasText: name }).locator('button.text-red-500').first().click();
-  await page.getByRole('button', { name: 'Xoá', exact: true }).click();
-  await expect(page.getByText(name)).toHaveCount(0, { timeout: 20_000 });
+  const vehicle = page.getByRole('row').filter({ hasText: plate }).filter({ hasText: name });
+  await expect(vehicle).toHaveCount(1, { timeout: 20_000 });
+  await expect(vehicle).toContainText('SH Mode');
+  await expect(vehicle).toContainText('Nâu');
+  await archiveFixture(page, name, customerId, plate);
 
   expect(errs, `console errors: ${errs.join(' | ')}`).toEqual([]);
 });
