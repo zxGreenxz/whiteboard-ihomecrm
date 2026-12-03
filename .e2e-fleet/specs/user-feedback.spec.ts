@@ -82,6 +82,14 @@ for(const mobile of [false,true]){
   await page.setViewportSize(mobile?{width:390,height:844}:{width:1440,height:1000});
   const audit=await setup(page,'chunha');
   const roomId='e2e00000-0000-4000-8000-000000000111';
+  let depositReads=0;
+  await page.route(`https://${HOST}/rest/v1/rpc/get_contract_room_deposits_v1`,async route=>{
+   const req=route.request();
+   expect(req.method()).toBe('POST');
+   expect(req.postDataJSON()).toEqual({p_organization_id:ORG,p_room_id:roomId});
+   depositReads++;
+   await route.fulfill({json:{hold:null,vouchers:[]}});
+  });
   await page.route(`https://${HOST}/rest/v1/rooms?*`,async route=>{
    if(route.request().method()!=='GET')return route.fallback();
    const params=new URL(route.request().url()).searchParams;
@@ -137,6 +145,7 @@ for(const mobile of [false,true]){
   await expect(form.getByText('Ngày bắt đầu tính tiền không được trước 10/10/2026 (ngày bắt đầu hợp đồng).',{exact:true})).toBeVisible();
   await expect(form.getByText('Ngày kết thúc tính tiền không được sau 10/11/2026 (ngày kết thúc hợp đồng).',{exact:true})).toBeVisible();
   await form.screenshot({path:info.outputPath('contract-billing-boundaries.png')});
+  expect(depositReads).toBeGreaterThan(0);
   expect(mockedWrites).toBe(variant==='server'?1:0);
   expect(audit.blocked.filter(path=>/create_contract|confirm_contract|record_|submit_/.test(path))).toEqual([]);
  });
