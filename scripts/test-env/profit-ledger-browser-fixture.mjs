@@ -84,7 +84,8 @@ export async function withProfitLedgerBrowserFixture({context,lease,env},run){
           OR (q->>'advance_offset_amount')::numeric IS DISTINCT FROM 0
         THEN RAISE EXCEPTION 'TEST payout month, amount or deductions mismatch'; END IF;
       END $quote$; ROLLBACK;`);
-    return await run({FLEET_PROFIT_DEMO:'1',FLEET_PROFIT_RUN_TAG:runTag,FLEET_PROFIT_MAKER_EMAIL:maker.email,FLEET_PROFIT_MAKER_PASSWORD:maker.password,
+    return await run({FLEET_PROFIT_DEMO:'1',FLEET_PROFIT_RUN_TAG:runTag,FLEET_PROFIT_SHAREHOLDER_ID:target,
+      FLEET_PROFIT_MAKER_EMAIL:maker.email,FLEET_PROFIT_MAKER_PASSWORD:maker.password,
       FLEET_TEST_SHAREHOLDER_EMAIL:holder.email,FLEET_PASS_TEST_SHAREHOLDER:holder.password,
       FLEET_PROFIT_ADVANCE_BOOK:advanceName,FLEET_PROFIT_PAYOUT_BOOK_ID:payoutBook});
   }finally{

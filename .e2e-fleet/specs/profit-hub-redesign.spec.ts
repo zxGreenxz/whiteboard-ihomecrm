@@ -128,7 +128,9 @@ test("chuyển các tab báo cáo và giữ tháng Dự kiến khi quay lại", 
     if (label === "Dự kiến") {
       const month = panel.getByLabel("Tháng báo cáo");
       if (process.env.FLEET_PROFIT_DEMO === "1") {
-        await panel.getByLabel("Cổ đông").selectOption({ label: `E2E-profit-${process.env.FLEET_PROFIT_RUN_TAG} cổ đông` });
+        const holderId = process.env.FLEET_PROFIT_SHAREHOLDER_ID;
+        if (!holderId) throw new Error("Thiếu cổ đông của lượt kiểm TEST");
+        await panel.getByLabel("Cổ đông").selectOption(holderId);
       }
       const [year, monthNumber] = (await month.inputValue()).split("-").map(Number);
       selectedMonth = new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
