@@ -4,33 +4,24 @@
 // in TEST; no cloned business subject, trigger bypass or production write.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
-import { resolve, isAbsolute, sep } from 'node:path';
+import { resolve, isAbsolute } from 'node:path';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { credential, ketNoi, lit, psql, psqlJson, repoRoot } from './lib.mjs';
+import { lit, psql, psqlJson, repoRoot } from './lib.mjs';
 import { matKhauTest } from './hau-ky.mjs';
-import { chromeBuildEnv } from './chrome.mjs';
-import { probeTarget, verifyTestTarget } from '../lib/e2e-fleet-runner.mjs';
-import { assertTestLease, withTestCleanup, withTestLock } from './lock.mjs';
+import { assertTestLease, withTestCleanup } from './lock.mjs';
 import { inspectFixture, METER_TEST_ORG, METER_TEST_REF, newFixture, provisionFixture, retireFixture, verifyFixture } from './meter-capture-fixture.mjs';
 import { MeterTestHttpError, withMeterReadRetry } from './meter-capture-readiness.mjs';
 
 const exec = promisify(execFile), TEST_ORIGIN=`https://${METER_TEST_REF}.supabase.co`;
-const git=(...args)=>execFileSync('git',args,{cwd:repoRoot,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function child(command,args,env,onOutput=chunk=>process.stdout.write(chunk)){
  const processChild=spawn(command,args,{cwd:repoRoot,env,windowsHide:true,stdio:['ignore','pipe','pipe']});
  processChild.stdout.on('data',onOutput);processChild.stderr.on('data',onOutput);
  return {child:processChild,done:new Promise((yes,no)=>{processChild.once('error',no);processChild.once('close',code=>yes(code));})};
-}
-async function stopOwned(run){
- if(!run||run.child.exitCode!==null)return;
- if(process.platform==='win32')await exec('taskkill',['/PID',String(run.child.pid),'/T','/F'],{windowsHide:true}).catch(()=>{});
- else run.child.kill('SIGTERM');
- await run.done;
 }
 export async function requestTestJson(url,options,fetcher=fetch,timeoutMs=60_000){
  assert.equal(new URL(url).origin,TEST_ORIGIN,'Only the fixed TEST endpoint is permitted');
@@ -48,40 +39,6 @@ export function matchesTestBuild(manifest,index,sha){
   &&index.includes(`name="build-sha" content="${sha}"`)
   &&manifest?.indexSha256===createHash('sha256').update(index).digest('hex');
 }
-async function startTestPreview(cred,sha,base){
- const cache=resolve(repoRoot,'.cache'),output=resolve(cache,'meter-live-web');
- assert(output.startsWith(cache+sep),'Build output must stay in the owned workspace cache');
- const metadata=resolve(cache,'meter-live-web-build.json');
- await mkdir(cache,{recursive:true});
- const prior=await readFile(metadata,'utf8').then(JSON.parse).catch(()=>null);
- const index=await readFile(resolve(output,'index.html'),'utf8').catch(()=>null);
- const env=chromeBuildEnv(cred,sha),viteBin=resolve(repoRoot,'node_modules/vite/bin/vite.js');
- if(!matchesTestBuild(prior,index,sha)){
-  console.log(JSON.stringify({event:'meter_test_build_started',sourceSha:sha}));
-  let log='';const build=child(process.execPath,[viteBin,'build','--outDir',output,'--emptyOutDir'],env,chunk=>{log+=chunk.toString();});
-  const timer=setTimeout(()=>{void stopOwned(build).catch(()=>{});},15*60_000);
-  try{assert.equal(await build.done,0,'TEST build failed; inspect ignored meter-live-web-build.log');}
-  finally{clearTimeout(timer);await writeFile(resolve(cache,'meter-live-web-build.log'),log);}
-  const built=await readFile(resolve(output,'index.html'),'utf8');assert(built.includes(`name="build-sha" content="${sha}"`));
-  await writeFile(metadata,JSON.stringify({projectRef:METER_TEST_REF,sourceSha:sha,indexSha256:createHash('sha256').update(built).digest('hex')}));
- }
- // Static preview avoids the reproduced dev-server stall after its first HTML
- // response. No TEST fixture is written until the same target verifier passes.
- const run=child(process.execPath,[viteBin,'preview','--outDir',output,'--host','127.0.0.1','--port',new URL(base).port,'--strictPort'],env,()=>{});
- try{
-  let ready=false;for(let i=0;i<60;i++){
-   if(run.child.exitCode!==null)throw new Error('TEST preview failed; loopback port may already be occupied');
-   try{const response=await fetch(base,{signal:AbortSignal.timeout(1000)});if(response.ok&&(await response.text()).includes(`name="build-sha" content="${sha}"`)){ready=true;break;}}catch{}
-   await new Promise(yes=>setTimeout(yes,500));
-  }assert(ready,'TEST preview did not become ready');
-  const probe=await probeTarget({origin:base,fetchText:async url=>{
-   assert.equal(new URL(url).origin,base);const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15_000)});
-   if(!response.ok)throw new Error(`TEST preview HTTP ${response.status}`);return response.text();
-  }});const verdict=verifyTestTarget(probe);assert.equal(verdict.ok,true,'TEST preview project verification failed');assert.equal(probe.buildSha,sha);
-  console.log(JSON.stringify({event:'meter_test_preview_ready',sourceSha:sha,base}));return run;
- }catch(error){await stopOwned(run);throw error;}
-}
-
 export async function withMeterCaptureBrowserFixture({context,lease,directory:parentDirectory,env,organizationId},run){
  const {test,cred}=context,sha=env.EXPECTED_SOURCE_SHA,base=env.FLEET_BASE_URL;
  assert.equal(cred.testRef,METER_TEST_REF);
@@ -183,28 +140,8 @@ export async function withMeterCaptureBrowserFixture({context,lease,directory:pa
 
 async function main(){
  assert.deepEqual(process.argv.slice(2),['--run'],'Usage: node scripts/test-env/meter-capture-live.mjs --run');
- assert.equal(git('status','--porcelain'),'', 'Commit reviewed source first; official receipt requires a clean worktree.');
- const sha=git('rev-parse','HEAD');
- if(process.env.EXPECTED_SOURCE_SHA)assert.equal(process.env.EXPECTED_SOURCE_SHA,sha);
- const ffmpeg=process.env.FLEET_METER_FFMPEG,launcher=process.env.METER_LIVE_WORKER_LAUNCHER;
- assert(ffmpeg&&isAbsolute(ffmpeg),'Pinned absolute FLEET_METER_FFMPEG required');
- assert(launcher&&isAbsolute(launcher),'Reviewed absolute METER_LIVE_WORKER_LAUNCHER required');
- await realpath(ffmpeg);await realpath(launcher);
- const cred=credential();assert.equal(cred.testRef,METER_TEST_REF);assert(cred.testPat&&cred.testPublishableKey,'TEST PAT and publishable key required');
- const actorEmail=process.env.METER_TEST_ACTOR_EMAIL;assert(actorEmail,'TEST actor email must be supplied privately through env');
- const base=process.env.FLEET_BASE_URL??'http://127.0.0.1:5199';assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/,'This provisioner launches only its own TEST loopback preview');
- const preview=await startTestPreview(cred,sha,base);
- try{
- assert.equal(git('rev-parse','HEAD'),sha);assert.equal(git('status','--porcelain'),'','Source changed during TEST build');
- const {test}=await ketNoi(cred);
- await withTestLock({cred,test},async lease=>{
-  const env={...process.env,EXPECTED_SOURCE_SHA:sha,FLEET_BASE_URL:base};
-  await withMeterCaptureBrowserFixture({context:{cred,test},lease,directory:resolve(repoRoot,'.cache'),env},async fleetEnv=>{
-   const receipt=child(process.execPath,[resolve(repoRoot,'scripts/e2e-fleet-bien-nhan.mjs'),'--base',process.env.FLEET_RECEIPT_BASE??'origin/main','--spec','.e2e-fleet/specs/meter-capture-live.spec.ts'],fleetEnv);
-   const code=await receipt.done;assert.equal(code,0,'Official fleet receipt runner failed; retain its red receipt');
-  });
- });
- }finally{await stopOwned(preview);}
+ const receipt=child(process.execPath,[resolve(repoRoot,'scripts/e2e-fleet-bien-nhan.mjs'),'--base',process.env.FLEET_RECEIPT_BASE??'origin/main','--only','--spec','.e2e-fleet/specs/meter-capture-live.spec.ts'],process.env);
+ process.exitCode=(await receipt.done)??1;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  main().catch(error=>{console.error(`Meter TEST live smoke stopped: ${error.name}: ${error.message}`);process.exitCode=1;});

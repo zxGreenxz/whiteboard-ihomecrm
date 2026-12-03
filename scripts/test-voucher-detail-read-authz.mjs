@@ -114,9 +114,9 @@ export function newVoucherReadFixture(project,organizationId,feeOwnerId) {
   return {suffix,email,fixtures,fixtureIds,accountIds,membershipId,bindingId,fees,describe};
 }
 
-export async function runHarness({ baseline = false, context, lease, reportPath = REPORT } = {}) {
+export async function runHarness({ baseline = false, context, lease, reportPath = REPORT, returnCaseFailures = false } = {}) {
   const connection = context ?? await testConnection();
-  if (!lease) return withTestLock(connection, held => runHarness({ baseline, context: connection, lease: held, reportPath }));
+  if (!lease) return withTestLock(connection, held => runHarness({ baseline, context: connection, lease: held, reportPath, returnCaseFailures }));
   const ctx = { ...connection, signal: lease.signal, writeState: { uncertain: false } };
   await assertTestLease(lease, ctx.test);
   const cases = [], measures = [], coverage = {};
@@ -418,6 +418,9 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
     const path = resolve(reportPath); mkdirSync(dirname(path), { recursive: true }); appendFileSync(path, `\n\n---\n\n${report}`);
   }
   const failed = cases.filter(c => c.status === 'FAIL');
+  if (returnCaseFailures && failed.length && !failed.some(c => c.name === 'fixture.cleanup')) {
+    return { passed: cases.length - failed.length, failed: failed.length, report: reportPath };
+  }
   assert.equal(failed.length, 0, `${failed.length}/${cases.length} authorization cases failed; see ${reportPath}`);
   return { passed: cases.length, report: reportPath };
 }

@@ -4,7 +4,7 @@ import { DEFERRED_TEST_PATTERNS } from '../scripts/lib/deferred-modules.mjs';
 import { DUONG_DAN_COOKIE_BYPASS } from './global-setup';
 
 if (DEFERRED_TEST_PATTERNS.length) {
-  console.warn('DEFERRED: E2E riêng Zalo/Copilot không chạy; xem tooling/deferred-modules.json. Không tính là pass.');
+  console.warn('DEFERRED: các bài E2E tạm hoãn trong tooling/deferred-modules.json không chạy và không tính là pass.');
 }
 
 /**

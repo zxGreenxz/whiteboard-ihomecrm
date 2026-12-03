@@ -28,7 +28,7 @@ export function selectEventSnapshot({ eventName, event = {}, checkoutSha, ref, p
 }
 
 // ci-gates.yml passes these only to push/workflow_dispatch on main, never to PRs.
-export const MAIN_ONLY_CREDENTIALS = Object.freeze(['SUPABASE_PAT', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_TEST_EMAIL', 'SUPABASE_TEST_PASSWORD', 'TEST_SUPABASE_REF', 'TEST_SUPABASE_POOLER_HOST', 'TEST_SUPABASE_DB_PASSWORD', 'TEST_SUPABASE_SECRET_KEY', 'TEST_ENV_PASSWORD_SEED', 'TEST_METER_CAPTURE_WORKER_TOKEN', 'TEST_METER_CAPTURE_AI_KEY']);
+export const MAIN_ONLY_CREDENTIALS = Object.freeze(['SUPABASE_PAT', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_TEST_EMAIL', 'SUPABASE_TEST_PASSWORD']);
 export const PENDING_MAIN_STATUS = 'CHƯA KIỂM — chờ main';
 
 /**

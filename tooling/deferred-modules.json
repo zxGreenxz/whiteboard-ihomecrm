@@ -49,6 +49,15 @@
         ".e2e-fleet/specs/chat-zalo.spec.ts"
       ],
       "gates": []
+    },
+    {
+      "id": "meter-capture-live",
+      "testPatterns": [
+        ".e2e-fleet/specs/meter-capture-live.spec.ts",
+        "infra/meter-capture-worker/runtime.test.mjs"
+      ],
+      "gates": [],
+      "note": "Từ 03/12/2026, chủ dự án tạm hoãn bài trình duyệt và bộ kiểm tích hợp Docker dành riêng cho bộ đọc đồng hồ trong các đợt phát hành vì tính năng chưa sử dụng. Chủ dự án sẽ sửa và bật lại thủ công. Xem infra/meter-capture-worker/README.md."
     }
   ]
 }

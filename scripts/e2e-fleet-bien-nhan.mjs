@@ -1,160 +1,198 @@
 #!/usr/bin/env node
-// Chạy các spec fleet E2E mà gate đòi bằng chứng live, rồi ghi BIÊN NHẬN để
-// CI/gate-aggregate/promote nhận mà không cần credential. Biên nhận CHỈ được sinh
-// bằng runner này (Contract §3); viết hay sửa tay là làm giả bằng chứng.
-//
-//   FLEET_BASE_URL=<web TEST> FLEET_TARGET_ENV=TEST npm run with-cred -- npm run e2e:fleet:bien-nhan
-//   npm run e2e:fleet:bien-nhan -- --plan                 # chỉ in danh sách spec bắt buộc
-//   npm run e2e:fleet:bien-nhan -- --base origin/main     # mặc định origin/production
-//   npm run e2e:fleet:bien-nhan -- --spec .e2e-fleet/specs/x.spec.ts   # chạy thêm spec
-//
-// Tập spec bắt buộc lấy từ chính bộ lập kế hoạch gate trên dải <base>..HEAD (mặc định
-// production..HEAD — đúng dải mà CI main và promote sẽ plan). Trước khi chạy:
-//   - TOÀN BỘ cây làm việc phải sạch (không sửa, không staged, không untracked) để
-//     commit = HEAD trong biên nhận đúng là byte đã chạy;
-//   - đích phải thật sự dùng Supabase TEST: đọc ref từ HTML/JS của đích, lệch ⇒ dừng.
-// Sau khi chạy luôn ghi biên nhận (xanh hoặc ĐỎ) nếu có report; biên nhận đỏ vô hiệu biên
-// nhận xanh của cùng commit và commit cũ hơn. `actor.agent` lấy từ FLEET_AGENT
-// (claude|codex|human) hoặc env harness; không ghi tên máy. Report Playwright (có thể chứa dữ liệu nhạy cảm) giữ NGOÀI repo ở
-// FLEET_REPORT_DIR (mặc định ~/ihomecrm-backups/e2e-fleet-reports); biên nhận chỉ mang sha256.
-//
-// Thoát 0 biên nhận xanh (hoặc không có gì phải chạy) · 1 có spec không đạt · 3 không chạy được.
-
-import { spawnSync, execFileSync } from 'node:child_process';
+// Run the affected browser specs on an attested local build connected to Supabase TEST.
+// The same fixture runner owns setup, browser execution, lease release and cleanup as in CI.
+// npm run with-cred -- node scripts/e2e-fleet-bien-nhan.mjs [--base origin/production]
+// --plan lists the suites without credentials. --spec adds a spec, --only runs just the named specs.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { planFromGit } from './lib/gate-plan.mjs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { khopGlob } from './check-risk-classifier.mjs';
 import { isDeferredTest } from './lib/deferred-modules.mjs';
-import {
-  FLEET_ROOT, LIVE_BROWSER_OBLIGATION, LOCAL_E2E_EVIDENCE_DIR, LOCAL_E2E_SUITES, RUN_AGENTS, classifyTarget,
-  createLocalE2eReceipt, gitFleetResolver, summarizePlaywrightReport, validateLocalE2eReceipt,
-} from './lib/gate-e2e-local-evidence.mjs';
-import { probeTarget, resolveRunAgent, verifyTestTarget, worktreeDirt } from './lib/e2e-fleet-runner.mjs';
+import { planFromGit } from './lib/gate-plan.mjs';
+import { LOCAL_E2E_SUITES, LOCAL_E2E_EVIDENCE_DIR, TEST_SUPABASE_REF, VOUCHER_JWT_CASES, createLocalE2eReceipt,
+  classifyTarget, gitFleetResolver, summarizePlaywrightReport, validateLocalE2eReceipt } from './lib/gate-e2e-local-evidence.mjs';
+import { resolveRunAgent, worktreeDirt } from './lib/e2e-fleet-runner.mjs';
+import { chromeBuildEnv } from './test-env/chrome.mjs';
+import { credential } from './test-env/lib.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-// Ném thay vì process.exit để lỗi được báo gọn và mã thoát giữ đúng hợp đồng.
-class Stop extends Error { constructor(message, code) { super(message); this.code = code; } }
-const stop = (message, code = 3) => { throw new Stop(message, code); };
+const git = (...args) => execFileSync('git', args, {cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe']});
+const dirty = () => worktreeDirt(git);
+const meter = '.e2e-fleet/specs/meter-capture-live.spec.ts';
 
 function args(argv) {
-  const out = { base: 'origin/production', specs: [], plan: false };
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--plan') out.plan = true;
-    else if (argv[i] === '--base') out.base = argv[++i];
-    else if (argv[i] === '--spec') out.specs.push(String(argv[++i] ?? '').replace(/\\/g, '/'));
-    else stop(`Tham số không hiểu: ${argv[i]}`);
+  const result = { base: 'origin/production', specs: [], plan: false, only: false };
+  for (let i=0; i<argv.length; i++) {
+    if (argv[i] === '--plan') result.plan = true;
+    else if (argv[i] === '--only') result.only = true;
+    else if (argv[i] === '--base') result.base = argv[++i];
+    else if (argv[i] === '--spec') result.specs.push(String(argv[++i] ?? '').replaceAll('\\','/'));
+    else throw new Error('Tham số không hiểu: '+argv[i]);
   }
-  if (!out.base) stop('--base cần một ref');
-  return out;
+  assert.ok(result.base && (!result.only || result.specs.length), '--only cần --spec, --base cần ref');
+  return result;
 }
 
-const dirty = () => worktreeDirt(git);
-// Tên git (không lấy email: repo PUBLIC). Thiếu cấu hình thì ghi rõ là không biết.
-const gitUserName = () => { try { return git('config', 'user.name').trim() || 'unknown'; } catch { return 'unknown'; } };
-
-function requiredSpecs(base, extra) {
-  const plan = planFromGit({ root, mode: 'commit', base, head: 'HEAD', environment: 'local', localEvidence: false });
-  const files = new Set(plan.unavailable.filter((u) => LOCAL_E2E_SUITES.includes(u?.suiteId) && u.kind === LIVE_BROWSER_OBLIGATION).flatMap((u) => u.files));
-  const matrix = JSON.parse(git('show', 'HEAD:tooling/test-matrix.json'));
-  const suite = matrix.suites.find((s) => s.id === 'e2e-fleet');
-  for (const file of extra) {
-    const owned = suite && suite.includes.some((g) => khopGlob(file, g)) && !(suite.excludes ?? []).some((g) => khopGlob(file, g));
-    if (!owned || isDeferredTest(file)) stop(`${file} không thuộc suite e2e-fleet đang hoạt động`);
-    try { git('cat-file', '-e', `HEAD:${file}`); } catch { stop(`${file} không có trong HEAD`); }
-    files.add(file);
+function selections(plan, opts) {
+  const matrix = JSON.parse(git('show','HEAD:tooling/test-matrix.json')).suites;
+  const groups = new Map(LOCAL_E2E_SUITES.map(id => [id,new Set()]));
+  if (!opts.only) {
+    for (const item of plan.suiteSelections) {
+      if (groups.has(item.id)) for (const file of item.files) groups.get(item.id).add(file);
+    }
   }
-  return [...files].sort();
-}
-
-async function fetchText(url) {
-  // Chìa bypass Vercel chỉ gửi tới chính host đích (cùng origin), không bao giờ ghi ra đâu.
-  const headers = process.env.VERCEL_AUTOMATION_BYPASS_SECRET ? { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET } : {};
-  const response = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.text();
-}
-
-async function main() {
-  const opts = args(process.argv.slice(2));
-  const head = git('rev-parse', '--verify', 'HEAD^{commit}').trim();
-  let baseSha;
-  try { baseSha = git('rev-parse', '--verify', `${opts.base}^{commit}`).trim(); } catch { stop(`Không phân giải được ${opts.base}; chạy git fetch origin production (hoặc truyền --base).`); }
-  const files = requiredSpecs(baseSha, opts.specs);
-  if (opts.plan) { console.log(JSON.stringify({ head, base: { ref: opts.base, sha: baseSha }, specs: files }, null, 2)); return; }
-  if (!files.length) { console.log(`Dải ${opts.base}..HEAD không có spec fleet nào cần bằng chứng live; không ghi biên nhận.`); return; }
-
-  if (process.env.FLEET_TARGET_ENV !== 'TEST') stop('Đặt FLEET_TARGET_ENV=TEST: biên nhận chỉ hợp lệ cho lượt chạy trên môi trường TEST.');
-  const target = classifyTarget(process.env.FLEET_BASE_URL);
-  if (!target) stop('FLEET_BASE_URL phải là web Preview nhánh test-env (https://ihomecrm-git-test-env-zxgreenxzs-projects.vercel.app) hoặc dev server loopback trỏ TEST.');
-  if (process.env.EXPECTED_SOURCE_SHA && process.env.EXPECTED_SOURCE_SHA !== head) stop('EXPECTED_SOURCE_SHA khác HEAD; checkout đúng commit cần kiểm.');
-  const agent = resolveRunAgent(process.env);
-  if (!agent) stop(`FLEET_AGENT phải là một trong: ${RUN_AGENTS.join(', ')}.`);
-  const before = dirty();
-  if (before.length) stop(`Cây làm việc chưa sạch (${before.length} mục, vd ${before[0]}); commit/bỏ hết — kể cả file untracked hay biên nhận chưa commit — rồi chạy lại.`);
-  const { fleetTreeOf, resolveCommit } = gitFleetResolver(git, head);
-  const fleetTree = fleetTreeOf(head);
-  if (!fleetTree) stop(`HEAD không có ${FLEET_ROOT}/`);
-
-  const probe = await probeTarget({ origin: target.origin, fetchText });
-  const verdict = verifyTestTarget(probe);
-  if (!verdict.ok) stop(`${verdict.problem} (đã đọc ${probe.filesScanned} file từ ${target.origin})`);
-  console.log(`Đích ${target.origin} dùng Supabase TEST (${verdict.ref}); build-sha: ${probe.buildSha ?? 'không đọc được'}.`);
-
-  const runId = randomUUID();
-  const reportDir = resolve(process.env.FLEET_REPORT_DIR || join(homedir(), 'ihomecrm-backups', 'e2e-fleet-reports'));
-  const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
-  if (fold(reportDir) === fold(root) || fold(reportDir).startsWith(fold(root) + (process.platform === 'win32' ? '\\' : '/'))) stop('FLEET_REPORT_DIR phải nằm ngoài repo: report có thể chứa dữ liệu nhạy cảm.');
-  mkdirSync(reportDir, { recursive: true });
-  const report = join(reportDir, `${runId}.json`);
-  console.log(`Chạy ${files.length} spec fleet trên ${target.origin} (commit ${head.slice(0, 12)}):\n${files.map((f) => `  - ${f}`).join('\n')}`);
-  const startedAt = new Date().toISOString();
-  const cli = join(root, 'node_modules', '@playwright', 'test', 'cli.js');
-  if (!existsSync(cli)) stop('Thiếu node_modules/@playwright/test; chạy npm ci trước.');
-  const run = spawnSync(process.execPath, [cli, 'test', '--config', `${FLEET_ROOT}/playwright.config.ts`, ...files, '--reporter=list,json', '--retries=0'], {
-    cwd: root, stdio: 'inherit',
-    env: { ...process.env, EXPECTED_SOURCE_SHA: head, PLAYWRIGHT_JSON_OUTPUT_NAME: report, PLAYWRIGHT_JSON_OUTPUT_FILE: report },
-  });
-  const completedAt = new Date().toISOString();
-  const after = dirty();
-  if (git('rev-parse', 'HEAD').trim() !== head || after.length || fleetTreeOf(head) !== fleetTree) stop(`HEAD hoặc cây làm việc đổi trong lúc chạy${after.length ? ` (vd ${after[0]})` : ''}; không ghi biên nhận.`);
-  if (!existsSync(report)) stop(`Playwright không ghi report JSON (exit ${run.status}); không ghi biên nhận.`);
-  const reportBytes = readFileSync(report);
-  const parsed = JSON.parse(reportBytes.toString('utf8'));
-  const specs = summarizePlaywrightReport(parsed);
-  const missing = files.filter((f) => !specs.some((s) => s.file === f));
-  const red = specs.filter((s) => s.tests < 1 || s.passed !== s.tests);
-  const receipt = createLocalE2eReceipt({
-    commit: head, fleetTree, target, targetSupabaseRef: verdict.ref, targetBuildSha: probe.buildSha,
-    actor: { gitUser: gitUserName(), agent },
-    reportSha256: createHash('sha256').update(reportBytes).digest('hex'),
-    runner: { node: process.version, playwright: String(parsed?.config?.version ?? 'unknown') }, runId, startedAt, completedAt, specs,
-    runOk: run.status === 0 && missing.length === 0,
-  });
-  const checked = validateLocalE2eReceipt(receipt, { planFleetTree: fleetTree, resolveCommit });
-  const dir = join(root, LOCAL_E2E_EVIDENCE_DIR);
-  mkdirSync(dir, { recursive: true });
-  const name = `${completedAt.slice(0, 10)}-${head.slice(0, 12)}-${runId.slice(0, 8)}.json`;
-  writeFileSync(join(dir, name), JSON.stringify(receipt, null, 2) + '\n');
-  console.log(`\nReport (ngoài repo, không commit): ${report}`);
-  console.log(`Biên nhận: ${LOCAL_E2E_EVIDENCE_DIR}/${name}`);
-  if (receipt.status !== 'passed' || !checked.valid) {
-    const lines = [`KHÔNG ĐẠT (exit ${run.status}) — đã ghi biên nhận ĐỎ cho commit ${head.slice(0, 12)}.`,
-      ...missing.map((f) => `  - chưa chạy: ${f}`),
-      ...red.map((s) => `  - ${s.file}: ${s.passed}/${s.tests} đạt, ${s.failed} đỏ, ${s.skipped} skip, ${s.flaky} flaky`),
-      ...(receipt.status === 'passed' ? checked.problems.map((p) => `  - ${p}`) : []),
-      `Commit biên nhận đỏ này (git add -- ${LOCAL_E2E_EVIDENCE_DIR}/${name}); xoá nó để chạy lại là che lượt đỏ. Nó vô hiệu mọi biên nhận xanh ở commit này và commit cũ hơn: sửa spec/app, commit, rồi chạy lại ở commit mới.`];
-    stop(lines.join('\n'), 1);
+  for (const file of opts.specs) {
+    const owner = matrix.find(s => groups.has(s.id) && s.includes.some(g=>khopGlob(file,g))
+      && !(s.excludes ?? []).some(g=>khopGlob(file,g)));
+    assert.ok(owner && !isDeferredTest(file), 'Spec không thuộc suite local đang hoạt động: '+file);
+    git('cat-file','-e','HEAD:'+file);
+    groups.get(owner.id).add(file);
   }
-  console.log(`ĐẠT ${specs.length} spec. Tiếp theo: git add -- ${LOCAL_E2E_EVIDENCE_DIR}/${name} rồi commit riêng; KHÔNG sửa ${FLEET_ROOT}/ sau đó (biên nhận gắn tree ${fleetTree.slice(0, 12)}).`);
+  const runs = [];
+  for (const suite of ['voucher-detail-read-test','e2e-fleet']) {
+    const files=groups.get(suite);
+    if (!files) continue;
+    const ordinary = [...files].filter(f=>f!==meter).sort();
+    if (ordinary.length) runs.push({suite,files:ordinary});
+  }
+  // Meter needs Docker, scoped AI credentials and its own lease. Record verified ordinary specs separately.
+  if (groups.get('e2e-fleet')?.has(meter)) runs.push({suite:'e2e-fleet',files:[meter]});
+  return runs;
 }
 
-try { await main(); } catch (error) {
-  if (!(error instanceof Stop)) throw error;
-  console.error(error.message);
-  process.exitCode = error.code;
+function testProcessEnv(cred, head) {
+  // with-cred may also supply production credentials. Pass only OS settings, the public TEST build and TEST fixture keys.
+  const env = { ...chromeBuildEnv(cred,head), TEST_ENV_ONLY:'1', TEST_SUPABASE_REF:cred.testRef,
+    TEST_SUPABASE_POOLER_HOST:cred.testPoolerHost, TEST_SUPABASE_DB_PASSWORD:cred.testDbPassword,
+    TEST_SUPABASE_SECRET_KEY:cred.testSecretKey, TEST_SUPABASE_PUBLISHABLE_KEY:cred.testPublishableKey,
+    TEST_ENV_PASSWORD_SEED:cred.passwordSeed };
+  for (const key of ['PLAYWRIGHT_BROWSERS_PATH','FLEET_METER_FFMPEG','TEST_METER_CAPTURE_WORKER_TOKEN',
+    'TEST_METER_CAPTURE_AI_KEY','TEST_METER_CAPTURE_AI_BASE_URL','TEST_METER_CAPTURE_AI_MODEL']) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  return env;
+}
+
+function outsideRepo(path) {
+  const from = relative(realpathSync(root), realpathSync(path));
+  return isAbsolute(from) || from === '..' || from.startsWith('..\\') || from.startsWith('../');
+}
+
+export function officialResult(directory, run, head) {
+  const summary = JSON.parse(readFileSync(join(directory,run.suite+'-finished.json'),'utf8'));
+  assert.equal(summary.suite,run.suite);
+  assert.equal(summary.testedSha,head);
+  assert.equal(summary.targetSupabaseRef,TEST_SUPABASE_REF);
+  const target = classifyTarget(summary.targetOrigin);
+  assert.equal(target?.kind,'loopback');
+  assert.ok(Array.isArray(summary.reports));
+  const specs = [], digests = [];
+  let playwright;
+  if (summary.jwtFailed > 0) {
+    assert.equal(run.suite,'voucher-detail-read-test');
+    assert.equal(summary.reports.length,0,'Browser should not run after failed JWT cases');
+    assert.ok(Number.isInteger(summary.jwtFailed) && Number.isInteger(summary.jwtCases) && summary.jwtCases >= 0);
+    assert.equal(summary.jwtCases + summary.jwtFailed,VOUCHER_JWT_CASES);
+    // The JWT prerequisite failed after cleanup. Report zero executed browser cases, never a fabricated failure.
+    for (const file of run.files) specs.push({file,tests:0,passed:0,failed:0,skipped:0,flaky:0});
+    playwright=JSON.parse(readFileSync(join(root,'node_modules','@playwright','test','package.json'),'utf8')).version;
+  } else assert.ok(summary.reports.length,'Missing terminal Playwright reports');
+  for (const name of summary.reports) {
+    assert.match(name,/^[a-f0-9-]{36}\.json$/);
+    const bytes = readFileSync(join(directory,name));
+    const report = JSON.parse(bytes);
+    assert.ok(report.config?.version && !(report.errors ?? []).length);
+    if (playwright) assert.equal(report.config.version,playwright);
+    playwright = report.config.version;
+    specs.push(...summarizePlaywrightReport(report));
+    digests.push({file:name,sha256:createHash('sha256').update(bytes).digest('hex')});
+  }
+  assert.deepEqual(specs.map(s=>s.file).sort(), [...run.files].sort());
+  if (run.suite === 'voucher-detail-read-test') {
+    if (!summary.jwtFailed) assert.equal(summary.jwtCases,VOUCHER_JWT_CASES);
+    const name = 'voucher-jwt.md';
+    digests.push({file:name,sha256:createHash('sha256').update(readFileSync(join(directory,name))).digest('hex')});
+  } else assert.equal(summary.jwtCases,0);
+  const manifest = JSON.stringify(digests,null,2)+'\n';
+  writeFileSync(join(directory,'report-digests.json'),manifest,{flag:'wx'});
+  return { target, targetSupabaseRef:summary.targetSupabaseRef, targetBuildSha:summary.testedSha,
+    jwtCases:summary.jwtCases, specs, reportSha256:createHash('sha256').update(manifest).digest('hex'),
+    runner:{node:process.version,playwright} };
+}
+
+function main() {
+  const opts=args(process.argv.slice(2));
+  const head=git('rev-parse','HEAD').trim(), base=git('rev-parse','--verify',opts.base+'^{commit}').trim();
+  const plan=planFromGit({root,mode:'commit',base,head,environment:'local',localEvidence:false});
+  const runs=selections(plan,opts);
+  if (opts.plan) { console.log(JSON.stringify({head,base,suites:runs},null,2)); return 0; }
+  if (!runs.length) { console.log('Dải nguồn này không có suite trình duyệt cần chạy.'); return 0; }
+  assert.deepEqual(dirty(),[],'Checkout toàn bộ repo phải sạch trước khi kiểm.');
+  if (process.env.EXPECTED_SOURCE_SHA) assert.equal(process.env.EXPECTED_SOURCE_SHA,head);
+  const cred=credential();
+  assert.equal(cred.testRef,TEST_SUPABASE_REF);
+  const env=testProcessEnv(cred,head);
+  const agent=resolveRunAgent();
+  assert.ok(agent,'FLEET_AGENT không hợp lệ');
+  const gitUser=git('config','user.name').trim();
+  const { fleetTreeOf,resolveCommit }=gitFleetResolver(git,head);
+  const fleetTree=fleetTreeOf(head);
+  const reportRoot=resolve(process.env.FLEET_REPORT_DIR || join(homedir(),'ihomecrm-backups','e2e-fleet-reports'));
+  mkdirSync(reportRoot,{recursive:true});
+  assert.ok(outsideRepo(reportRoot),'FLEET_REPORT_DIR phải nằm ngoài repo.');
+  const buildRoot=mkdtempSync(join(tmpdir(),'ihome-local-browser-build-'));
+  const receipts=[];
+  let code=0;
+  try {
+    for (const run of runs) {
+      assert.deepEqual(dirty(),[]);
+      assert.equal(git('rev-parse','HEAD').trim(),head);
+      const runId=randomUUID(), directory=join(reportRoot,runId);
+      mkdirSync(directory);
+      writeFileSync(join(directory,'plan.json'),JSON.stringify({...plan,suiteSelections:[{id:run.suite,files:run.files}]}),{flag:'wx'});
+      const startedAt=new Date().toISOString();
+      console.log(`Chạy ${run.suite} (${run.files.length} spec), SHA ${head.slice(0,12)}.`);
+      const child=spawnSync(process.execPath,['scripts/ci-live-browser.mjs','--suite',run.suite,...run.files],{cwd:root,
+        env:{...env,IHOME_LOCAL_BROWSER_RUN_DIR:directory,IHOME_LOCAL_BROWSER_BUILD_DIR:buildRoot},stdio:'inherit',windowsHide:true});
+      const completedAt=new Date().toISOString();
+      assert.equal(git('rev-parse','HEAD').trim(),head);
+      assert.deepEqual(dirty(),[],'Checkout đổi trong khi chạy.');
+      if (![0,1].includes(child.status) || !existsSync(join(directory,run.suite+'-finished.json'))) {
+        console.error(`Suite ${run.suite} chưa có kết quả đầy đủ sau cleanup. Bằng chứng local: ${directory}`);
+        code=3;
+        break;
+      }
+      const result=officialResult(directory,run,head);
+      const receipt=createLocalE2eReceipt({...result,suiteId:run.suite,fleetTree,commit:head,actor:{gitUser,agent},
+        runId,startedAt,completedAt,runOk:child.status===0});
+      const checked=validateLocalE2eReceipt(receipt,{planFleetTree:fleetTree,resolveCommit});
+      if (receipt.status==='passed') assert.ok(checked.valid,checked.problems.join('; '));
+      else code=1;
+      receipts.push(receipt);
+      console.log(`${run.suite}: ${receipt.status}, report riêng ${directory}.`);
+    }
+  } catch (error) {
+    // Preserve completed groups only if the final checkout verification below still succeeds.
+    console.error(error.message);
+    code=3;
+  } finally {
+    rmSync(buildRoot,{recursive:true,force:true});
+  }
+  assert.equal(git('rev-parse','HEAD').trim(),head);
+  assert.deepEqual(dirty(),[]);
+  const out=join(root,LOCAL_E2E_EVIDENCE_DIR);
+  mkdirSync(out,{recursive:true});
+  for (const receipt of receipts) {
+    const name=receipt.completedAt.slice(0,10)+'-'+head.slice(0,12)+'-'+receipt.runId.slice(0,8)+'.json';
+    writeFileSync(join(out,name),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
+    console.log('Biên nhận: '+LOCAL_E2E_EVIDENCE_DIR+'/'+name);
+  }
+  return code;
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try { process.exitCode=main(); } catch(error) { console.error(error.message); process.exitCode=3; }
 }

@@ -271,10 +271,11 @@ describe("scope is a conservative proof, never a filename shortcut", () => {
     expect(gate.args).not.toContain('--grep');
     const real = '.e2e-fleet/specs/personal-finance-real.spec.ts';
     const localFeedback = plan([changed(real, 'old test', 'new test')], { testFiles: [real], localFeedback: true });
-    expect(localFeedback.browserRequirements).toContainEqual(expect.objectContaining({ status:'pending-ci', job:'live-browser-tests', files:[real] }));
+    expect(localFeedback.browserRequirements).toContainEqual(expect.objectContaining({ status:'pending-local-receipt', files:[real] }));
     expect(localFeedback.unavailable).toEqual([]);
     const ci = plan([changed(real, 'old test', 'new test')], { testFiles: [real], environment:'ci' });
-    expect(ci.gateIds).toContain('suite:e2e-fleet');
+    expect(ci.gateIds).not.toContain('suite:e2e-fleet');
+    expect(ci.unavailable).toContainEqual(expect.objectContaining({ suiteId:'e2e-fleet', files:[real], kind:'live-browser' }));
     expect(plan([changed(real, 'old test', 'new test')], { testFiles: [real] }).unavailable).toContainEqual(expect.objectContaining({ suiteId: 'e2e-fleet' }));
     for (const [id, files] of [['e2e-fleet', [file]], ['e2e-personal-finance-product', [real]], ['e2e-personal-finance-product', [file, real]], ['e2e-personal-finance-product', []]]) {
       expect(isOfflineBrowserSelection(id, files)).toBe(false);
@@ -295,6 +296,24 @@ describe("scope is a conservative proof, never a filename shortcut", () => {
     const p = plan([changed("supabase/migrations/20261006000001_test.sql", "", "alter table public.rooms add column example text;"), changed("src/hooks/useInvoices.ts", "savePayment(1)", "savePayment(2)")], { environment: 'ci', full: true, testFiles });
     for (const file of testFiles) expect(p.suiteSelections.some(s => s.files.includes(file))).toBe(true);
     for (const gate of Object.values(GATE_REGISTRY).filter((g) => g.evidenceClass === "live")) expect(p.gateIds, gate.id).toContain(gate.id);
+  });
+  it("selects affected local browser files on fallback and verifies all when full is explicit", () => {
+    const edited = '.e2e-fleet/specs/contract-return-note.spec.ts';
+    const other = '.e2e-fleet/specs/profit-ledger.spec.ts';
+    const voucher = '.e2e-fleet/specs/voucher-detail-read-scope.spec.ts';
+    const meterLive = '.e2e-fleet/specs/meter-capture-live.spec.ts';
+    const changes = [changed('tooling/unmapped-new-tool.mjs', '', 'export const value = 1'), changed(edited, 'A', 'B')];
+    for (const environment of ['ci', 'local']) {
+      const options = { environment, testFiles: [edited, other, voucher, meterLive] };
+      const affected = plan(changes, options);
+      expect(affected.fullFallback).toBe(true);
+      const fleet = p => p.unavailable.find(item => item.suiteId === 'e2e-fleet').files;
+      expect(fleet(affected)).toEqual([edited]);
+      expect(fleet(plan(changes, { ...options, full: true }))).toEqual([edited, other]);
+      const unknown = plan([], { ...options, snapshot: { ...snapshot, base: null, source: 'unknown-base' } });
+      expect(fleet(unknown)).toEqual([edited, other]);
+      expect(unknown.unavailable).toContainEqual(expect.objectContaining({ suiteId: 'voucher-detail-read-test', files: [voucher] }));
+    }
   });
   it("prepares generated sources before views and checks which consume them", () => {
     const p = plan([changed("supabase/migrations/20261006000001_test.sql", "", "select 1;", { status: "A" })]);
