@@ -19,14 +19,35 @@ const meterSpec = '.e2e-fleet/specs/meter-capture-live.spec.ts';
 const reservationSpecs = new Set(['contract-settlement-supplements.spec.ts','income-expense-supplements.spec.ts',
   'reservation-deposit-settlement.spec.ts','reservation-contract-recovery.spec.ts','reservation-settlement-evidence.spec.ts']);
 
+export class BrowserCaseFailure extends Error {
+  constructor(files) {
+    super('Missing, skipped, flaky or failed browser cases in ' + files.join(', '));
+  }
+}
+
 export async function runFleetBrowserGroups(files, runGroup, prepareMeter) {
   const independentFiles = files.filter(file => file !== meterSpec);
-  if (independentFiles.length) await runGroup(independentFiles);
-  if (files.includes(meterSpec)) {
+  const includesMeter = files.includes(meterSpec);
+  let caseFailure;
+  if (independentFiles.length) {
+    try {
+      await runGroup(independentFiles);
+    } catch (error) {
+      // The fixture and lease wrappers replace the original error if cleanup or release fails.
+      if (!includesMeter || !(error instanceof BrowserCaseFailure)) throw error;
+      caseFailure = error;
+    }
+  }
+  if (!includesMeter) return;
+  try {
     const launcher = await prepareMeter();
     assert.ok(launcher,'TEST meter worker preparation did not return a launcher');
     await runGroup([meterSpec],launcher);
+  } catch (error) {
+    if (caseFailure) throw new AggregateError([caseFailure, error], 'Both browser test groups failed');
+    throw error;
   }
+  if (caseFailure) throw caseFailure;
 }
 
 /** One attested preview and lease. Keep every disposable fixture alive only for its own spec. */
