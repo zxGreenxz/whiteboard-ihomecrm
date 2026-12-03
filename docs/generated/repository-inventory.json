@@ -3,8 +3,8 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2063,
   "soFileDocBangFs": 526,
-  "tongLoiGoi": 1437,
-  "khongPhanLoaiDuoc": 631,
+  "tongLoiGoi": 1438,
+  "khongPhanLoaiDuoc": 632,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -1395,6 +1395,12 @@
       "khongPhanLoaiDuoc": 2
     },
     {
+      "file": ".e2e-fleet/specs/meter-capture-live.spec.ts",
+      "soGoi": 2,
+      "loai": {},
+      "khongPhanLoaiDuoc": 2
+    },
+    {
       "file": "infra/hermes-broker/action-runtime.test.mjs",
       "soGoi": 2,
       "loai": {
@@ -2223,12 +2229,6 @@
     },
     {
       "file": ".e2e-fleet/specs/copilot-room-pass-consent.spec.ts",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": ".e2e-fleet/specs/meter-capture-live.spec.ts",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1

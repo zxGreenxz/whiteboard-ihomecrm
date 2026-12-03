@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFile,execFileSync,spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {credential,ketNoi,lit,psql,psqlJson} from './lib.mjs';
@@ -11,6 +12,11 @@ const origin = 'https://'+METER_TEST_REF+'.supabase.co';
 const gateway = origin+'/functions/v1/meter-capture-worker';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const self = fileURLToPath(import.meta.url);
+
+export function safeMeterAiDiagnostic(line) {
+  const match = /^METER_CI_AI=(HTTP_[3-5]\d\d|TIMEOUT|NETWORK|INVALID_JSON|CONFIG|SUBSCRIPTION|REDIRECT|SIZE|MODEL_MISMATCH|INCOMPLETE|INVALID_SCHEMA|INVALID_FRAME|INVALID_VALUE|WRONG_REGISTER|AMBIGUOUS|OTHER)$/.exec(line);
+  return match && match[0] === line ? match[1] : null;
+}
 
 function imageTag(sha) {
   assert.match(sha,/^[0-9a-f]{40}$/);
@@ -92,8 +98,14 @@ async function runOwnedJob(id) {
     const container=spawn('docker',['run','--rm','-i','--init','--platform','linux/amd64','--read-only','--user','10001:10001',
       '--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','96','--memory','4g','--cpus','2',
       '--tmpfs','/tmp:size=1073741824,mode=1777,noexec,nosuid',
+      '-e','METER_CAPTURE_CI_DIAGNOSTICS=1',
       ...['METER_CAPTURE_API_BASE_URL','METER_CAPTURE_WORKER_TOKEN','METER_CAPTURE_AI_BASE_URL','METER_CAPTURE_AI_KEY','METER_CAPTURE_AI_MODEL'].flatMap(key=>['-e',key]),
-      tag,'python','-c',python],{env:workerEnv,stdio:['pipe','ignore','ignore'],windowsHide:true});
+      tag,'python','-c',python],{env:workerEnv,stdio:['pipe','pipe','ignore'],windowsHide:true});
+    const output = createInterface({input:container.stdout,crlfDelay:Infinity});
+    output.on('line',line=>{
+      const code = safeMeterAiDiagnostic(line);
+      if (code) console.log('TEST meter AI diagnostic ' + code);
+    });
     container.once('error',reject);
     container.once('close',code=>code===0?resolve():reject(new Error('The TEST meter worker failed to complete its job')));
     container.stdin.on('error',reject);

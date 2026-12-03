@@ -1,0 +1,8 @@
+[0:v]drawbox=x=300:y=100:w=840:h=500:color=white:t=fill,
+drawbox=x=350:y=130:w=740:h=300:color=0xdce6dc:t=fill,
+drawtext=fontfile=vendor/cccd-ocr/NotoSans.ttf:text='1.8.0':x=390:y=170:fontsize=56:fontcolor=black,
+drawtext=fontfile=vendor/cccd-ocr/NotoSans.ttf:text='@VALUE@':x=390:y=290:fontsize=80:fontcolor=black,
+drawtext=fontfile=vendor/cccd-ocr/NotoSans.ttf:text='kWh':x=775:y=308:fontsize=52:fontcolor=black,
+drawtext=fontfile=vendor/cccd-ocr/NotoSans.ttf:text='@SERIAL@':x=350:y=500:fontsize=24:fontcolor=black,
+drawtext=fontfile=vendor/cccd-ocr/NotoSans.ttf:text='SYNTHETIC @TAG@':x=350:y=550:fontsize=20:fontcolor=black[panel];
+[panel][1:v]overlay=40:220

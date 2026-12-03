@@ -34,6 +34,8 @@ test('pinned CPU image loads Paddle models and reads JPEG/H.264 synthetic meter 
       '--pids-limit', '96', '--memory', '4g', '--cpus', '2',
       '--tmpfs', '/tmp:rw,nosuid,nodev,noexec,size=1073741824,mode=1777',
       '--mount', `type=bind,src=${resolve(worker, 'runtime_smoke.py')},dst=/app/runtime_smoke.py,readonly`,
+      '--mount', `type=bind,src=${resolve(worker, 'test-fixtures')},dst=/app/test-fixtures,readonly`,
+      '--mount', `type=bind,src=${resolve(worker, '../../vendor/cccd-ocr/NotoSans.ttf')},dst=/app/vendor/cccd-ocr/NotoSans.ttf,readonly`,
       '--env', 'HOME=/tmp', '--env', 'PYTHONDONTWRITEBYTECODE=1',
       '--entrypoint', 'python', imageId, '-B', '/app/runtime_smoke.py',
     ]);
@@ -50,6 +52,8 @@ test('pinned CPU image loads Paddle models and reads JPEG/H.264 synthetic meter 
     assert.equal(receipt.photoValue, '12345.67');
     assert.equal(receipt.clipValue, '12345.67');
     assert.equal(new Set(receipt.evidenceTimestamps).size, 2);
+    assert.equal(receipt.livePanelValue, '120.25');
+    assert.deepEqual(receipt.livePanelEvidenceTimestamps, [1.2, 2.4]);
   } finally {
     if (created) docker(['rm', '--force', '--volumes', container]);
     if (built) docker(['image', 'rm', image]);
