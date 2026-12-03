@@ -11,4 +11,5 @@ let text = (request.results ?? [])
     .compactMap { $0.topCandidates(1).first?.string }
     .joined(separator: " ")
     .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "vi"))
-exit(text.contains("tai khoan") && text.contains("mat khau") ? 0 : 1)
+let project = CommandLine.arguments[2] == "greenx" ? "greenx pro" : "ihome crm free"
+exit(text.contains("tai khoan") && text.contains("mat khau") && text.contains(project) ? 0 : 1)
