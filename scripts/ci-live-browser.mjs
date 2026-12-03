@@ -16,7 +16,7 @@ import { assertTestLease, withTestLock } from './test-env/lock.mjs';
 import { isDeferredTest } from './lib/deferred-modules.mjs';
 import { probeTarget, verifyTestTarget } from './lib/e2e-fleet-runner.mjs';
 import { summarizePlaywrightReport, TEST_SUPABASE_REF } from './lib/gate-e2e-local-evidence.mjs';
-import { BrowserCaseFailure, runFleetBrowserGroups, withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
+import { BrowserCaseFailure, recordBrowserReport, runFleetBrowserGroups, withLiveBrowserFixtures } from './ci-live-browser-fixtures.mjs';
 import { verifyCandidateSchema } from './lib/ci-live-browser-schema.mjs';
 import { saveIncompleteBrowserFixture } from './lib/ci-live-browser-recovery.mjs';
 
@@ -115,7 +115,8 @@ try {
     browserEnv.FLEET_MAIN_EMAIL = 'nguyentam@username.ihomecrm.local';
     browserEnv.FLEET_MAIN_PASS = browserEnv.FLEET_PASS_TEST_CHU;
     async function run(selected, fixtureEnv = {}) {
-      assert.ok(selected.length && selected.every(file => groupFiles.includes(file) && !passed.has(file)));
+      assert.ok(selected.length && new Set(selected).size === selected.length
+        && selected.every(file => groupFiles.includes(file) && !passed.has(file)));
       assert.ok(!Object.keys(fixtureEnv).some(key => ['FLEET_BASE_URL','EXPECTED_SOURCE_SHA','TEST_SUPABASE_REF','SUPABASE_URL','SUPABASE_PROJECT_REF'].includes(key)));
       await assertTestLease(lease,connection.test);
       const report = join(temp,randomUUID()+'.json');
@@ -134,17 +135,7 @@ try {
         // The repository is public. Print only planned paths and numeric case coordinates.
         if (selected.includes(failedFile)) console.log(`${failedFile}${line ? ':' + line : ''} case ${ordinal} failed`);
       });
-      assert.deepEqual(actual.map(item => item.file).sort(),[...selected].sort(),'Playwright did not run the exact planned files');
-      for (const item of actual) {
-        console.log(item.file + ' ' + item.passed + '/' + item.tests + ' passed, ' + item.skipped + ' skipped, ' + item.flaky + ' flaky');
-      }
-      assert.ok(actual.every(item => item.tests > 0), 'Missing planned browser cases');
-      const incomplete = actual.filter(item => item.passed !== item.tests);
-      if (incomplete.length && (code === 0 || code === 1)) {
-        throw new BrowserCaseFailure(incomplete.map(item => item.file));
-      }
-      assert.equal(code,0,'Playwright process failed');
-      for (const item of actual) passed.add(item.file);
+      recordBrowserReport(groupFiles,selected,actual,code,passed);
       await assertTestLease(lease,connection.test);
     }
     if (suite === 'voucher-detail-read-test') {
@@ -152,10 +143,16 @@ try {
       assertSuite(await runHarness({context:connection,lease,reportPath:join(temp,'voucher-jwt.md')}),33);
       await run(groupFiles);
     } else {
-      await withDemoBrowserActors(connection,lease,async actors => {
-        Object.assign(browserEnv,actors);
-        await withLiveBrowserFixtures({files:groupFiles,context:connection,lease,directory:temp,env:browserEnv},run);
-      },{profitOwner:groupFiles.includes('.e2e-fleet/specs/profit-ledger.spec.ts')});
+      try {
+        await withDemoBrowserActors(connection,lease,async actors => {
+          Object.assign(browserEnv,actors);
+          await withLiveBrowserFixtures({files:groupFiles,context:connection,lease,directory:temp,env:browserEnv},run);
+        },{profitOwner:groupFiles.includes('.e2e-fleet/specs/profit-ledger.spec.ts')});
+      } catch (error) {
+        // Require normal lease verification and release after fixture teardown before continuing.
+        if (error instanceof BrowserCaseFailure) return error;
+        throw error;
+      }
     }
     assert.ok(groupFiles.every(file=>passed.has(file)),'Incomplete browser fixture group');
   },{

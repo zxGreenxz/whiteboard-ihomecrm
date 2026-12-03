@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { claimFixtureSql } from '../test-env/ci-meter-worker.mjs';
 import { METER_DEMO_ORG, METER_TEST_REF } from '../test-env/meter-capture-fixture.mjs';
-import { BrowserCaseFailure, runFleetBrowserGroups } from '../ci-live-browser-fixtures.mjs';
+import { BrowserCaseFailure, recordBrowserReport, runFleetBrowserGroups } from '../ci-live-browser-fixtures.mjs';
 
 const meter = '.e2e-fleet/specs/meter-capture-live.spec.ts';
 const contract = '.e2e-fleet/specs/contract-return-note.spec.ts';
@@ -50,7 +50,7 @@ test('a reported case failure still fails the gate after the independent meter t
   const failure = new BrowserCaseFailure([contract]);
   await expect(runFleetBrowserGroups([contract, meter], async files => {
     groups.push(files);
-    if (files.includes(contract)) throw failure;
+    if (files.includes(contract)) return failure;
   }, async () => 'worker')).rejects.toBe(failure);
   expect(groups).toEqual([[contract], [meter]]);
 });
@@ -58,8 +58,100 @@ test('a reported case failure still fails the gate after the independent meter t
 test('retains the case failure when meter preparation also fails', async () => {
   const failure = new BrowserCaseFailure([deposit]);
   const meterFailure = new Error('Missing TEST meter credential');
-  await expect(runFleetBrowserGroups([deposit, meter], async () => { throw failure; },
+  await expect(runFleetBrowserGroups([deposit, meter], async () => failure,
     async () => { throw meterFailure; })).rejects.toMatchObject({errors: [failure, meterFailure]});
+});
+
+test.each([false, true])('resumes only unreported files on new leases (meter selected: %s)', async includeMeter => {
+  const files = ['previous', 'passing sibling', 'failed fixture', 'next failed fixture', 'last file'];
+  const plan = includeMeter ? [...files, meter] : files;
+  const passed = new Set();
+  const calls = [];
+  const events = [];
+  const row = (file, count) => ({file, tests: 1, passed: count, skipped: 0, flaky: 0});
+  let failure;
+  try {
+    await runFleetBrowserGroups(plan, async group => {
+      calls.push([...group]);
+      const lease = calls.length;
+      try {
+        if (group.includes('previous')) {
+          recordBrowserReport(group, ['previous'], [row('previous', 1)], 0, passed);
+          recordBrowserReport(group, ['failed fixture', 'passing sibling'], [
+            row('passing sibling', 1), row('failed fixture', 0),
+          ], 1, passed);
+        } else if (group.includes('next failed fixture')) {
+          recordBrowserReport(group, ['next failed fixture'], [row('next failed fixture', 0)], 0, passed);
+        } else {
+          recordBrowserReport(group, group, group.map(file => row(file, 1)), 0, passed);
+        }
+      } catch (error) {
+        if (error instanceof BrowserCaseFailure) return error;
+        throw error;
+      } finally {
+        events.push('released '+lease);
+      }
+    }, async () => { events.push('prepare meter'); return 'worker'; });
+  } catch (error) { failure = error; }
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect(failure.errors.map(error => error.failedFiles)).toEqual([['failed fixture'], ['next failed fixture']]);
+  expect(calls).toEqual([files, ['next failed fixture', 'last file'], ['last file'], ...(includeMeter ? [[meter]] : [])]);
+  expect(events).toEqual(['released 1', 'released 2', 'released 3', ...(includeMeter ? ['prepare meter', 'released 4'] : [])]);
+  expect([...passed]).toEqual(['previous', 'passing sibling', 'last file', ...(includeMeter ? [meter] : [])]);
+});
+
+test.each([
+  {failed: [contract], reported: []},
+  {failed: [], reported: [contract]},
+  {failed: [contract], reported: [contract, contract]},
+  {failed: [contract, contract], reported: [contract]},
+  {failed: [contract], reported: [deposit]},
+  {failed: [contract], reported: [contract, meter]},
+])('invalid report coverage stops before acquiring another lease: %o', async ({failed, reported}) => {
+  const failure = new BrowserCaseFailure(failed, reported);
+  const events = [];
+  await expect(runFleetBrowserGroups([contract, deposit, meter],
+    async group => { events.push(group); return failure; },
+    async () => { events.push('prepare meter'); return 'worker'; })).rejects.toThrow(/coverage/i);
+  expect(events).toEqual([[contract, deposit]]);
+});
+
+test('preserves earlier case failures and stops on infrastructure failure in a later lease', async () => {
+  const first = new BrowserCaseFailure([contract]);
+  const infrastructure = new Error('TEST lease or cleanup failed');
+  const events = [];
+  await expect(runFleetBrowserGroups([contract, deposit, meter], async group => {
+    events.push(group);
+    if (events.length === 1) return first;
+    throw infrastructure;
+  }, async () => { events.push('prepare meter'); return 'worker'; })).rejects.toMatchObject({errors: [first, infrastructure]});
+  expect(events).toEqual([[contract, deposit], [deposit]]);
+});
+
+test('a case error thrown before verified lease release cannot authorize another group', async () => {
+  const failure = new BrowserCaseFailure([contract]);
+  const events = [];
+  await expect(runFleetBrowserGroups([contract, deposit, meter],
+    async group => { events.push(group); throw failure; },
+    async () => { events.push('prepare meter'); return 'worker'; })).rejects.toBe(failure);
+  expect(events).toEqual([[contract, deposit]]);
+});
+
+test('does not record a partial, repeated or abnormal process report', () => {
+  const row = {file: contract, tests: 2, passed: 1, skipped: 0, flaky: 0};
+  const passed = new Set();
+  for (const [selection, result, exit] of [
+    [[contract, deposit], [row], 1], [[contract], [{...row, tests: 0}], 1],
+    [[contract], [row], 2], [[contract], [{...row, passed: 2}], 1],
+    [[contract, contract], [row, row], 1], [[deposit], [{...row, file: deposit}], 1],
+  ]) {
+    let error;
+    try { recordBrowserReport([contract], selection, result, exit, passed); }
+    catch (caught) { error = caught; }
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(BrowserCaseFailure);
+    expect(passed.size).toBe(0);
+  }
 });
 
 // Starting the PostgreSQL WASM runtime can exceed a test timeout on a shared runner.
