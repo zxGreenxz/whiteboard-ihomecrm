@@ -10,6 +10,7 @@
 // =============================================
 
 import { getSessionUser } from '@/lib/authSession';
+import { withAuthBootstrapTimeout } from '@/lib/authBootstrap';
 import { uploadFile } from '@/lib/storage';
 
 /** Trả message lỗi nếu file không hợp lệ, null nếu OK. */
@@ -25,7 +26,7 @@ export const validateReceiptFile = (file: File): string | null => {
 
 /** Upload lên Storage, trả public URL. Throw lỗi thật của bucket nếu fail. */
 export const uploadReceiptToStorage = async (file: File): Promise<string> => {
-  const user = await getSessionUser();
+  const user = await withAuthBootstrapTimeout(getSessionUser());
   if (!user) throw new Error('Not authenticated');
 
   const ext = (file.name.split('.').pop() || 'png').toLowerCase();

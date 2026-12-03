@@ -9,6 +9,7 @@ import {
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { recordWriteMessage } from '@/lib/recordWriteOutcome';
 import { friendlyError } from '@/lib/friendlyError';
+import type { UploadProgress } from '@/lib/storage/resilientUpload';
 
 const dossierError = (error: unknown, operation: string) => error instanceof FinancialWorkflowError ? recordWriteMessage(error, operation) : error instanceof DossierFileError
   ? error.message
@@ -35,7 +36,7 @@ export function useBuildingOwnershipFiles(buildingId: string | undefined) {
   });
 }
 
-export interface DossierUploadInput { kind: DossierKind; contractId?: string; file: File }
+export interface DossierUploadInput { kind: DossierKind; contractId?: string; file: File; onProgress?: (progress: UploadProgress) => void }
 
 export function useDossierFileMutations(scope: {
   customerId?: string; buildingId: string; buildingName?: string; customerName?: string;
@@ -51,11 +52,18 @@ export function useDossierFileMutations(scope: {
   };
   const upload = useMutation<ResidenceDossierFile, Error, DossierUploadInput>({
     mutationFn: (input) => uploadDossierFile({
-      kind: input.kind, buildingId: scope.buildingId, customerId: scope.customerId, contractId: input.contractId, file: input.file,
+      ...input, buildingId: scope.buildingId, customerId: scope.customerId,
       buildingName: scope.buildingName, customerName: scope.customerName,
     }),
-    // Làm mới cả khi lỗi: kết quả chưa rõ thì danh sách ảnh là chỗ người dùng xem đã lưu chưa.
-    onSettled: invalidate,
+    onSuccess: (saved) => {
+      const key = saved.kind === 'OWNERSHIP'
+        ? residenceDossierKeys.building(saved.building_id)
+        : saved.customer_id && residenceDossierKeys.customer(saved.customer_id);
+      if (key) queryClient.setQueryData<ResidenceDossierFile[]>(key, (files = []) =>
+        [...files.filter(file => file.id !== saved.id), saved]);
+    },
+    // Ảnh có biên nhận hiện ngay; truy vấn nền đối chiếu lại toàn bộ danh sách cả khi ghi lỗi.
+    onSettled: () => { void invalidate(); },
     onError: (error) => toast.error(dossierError(error, 'tải ảnh hồ sơ tạm trú')),
   });
   const remove = useMutation<void, Error, string>({

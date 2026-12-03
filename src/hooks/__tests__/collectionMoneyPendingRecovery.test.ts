@@ -266,6 +266,18 @@ describe('thêm ảnh chứng từ thanh toán cũ (payment-receipt-upload)',()=
  }
  beforeEach(()=>{h.upload.mockResolvedValue(url);});
 
+ it('mất phản hồi khi gửi tệp trước khi gắn vào phiếu: cho chọn lại ảnh ngay',async()=>{
+  const server=serve();
+  h.upload.mockRejectedValueOnce(new FinancialWorkflowError('Mất phản hồi của kho ảnh','unknown',[]));
+  const mutation=upload();
+  const input={payment_id:'p1',file:file()};
+  await expect(mutation.mutationFn(input)).rejects.toThrow();
+  expect(server.image()).toBeNull();
+  expect(financialPending.read(target)).toBeNull();
+  await expect(mutation.mutationFn(input)).resolves.toMatchObject({url,voucherUpdated:true});
+  expect(server.image()).toBe(url);
+ });
+
  it('đọc phiếu thanh toán rớt mạng: chưa ghi gì nên không để lại dấu',async()=>{
   serve({paymentError:new TypeError('Failed to fetch')});
   await expect(upload().mutationFn({payment_id:'p1',file:file()})).rejects.toThrow();

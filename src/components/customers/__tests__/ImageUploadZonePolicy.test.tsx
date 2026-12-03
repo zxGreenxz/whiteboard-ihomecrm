@@ -38,7 +38,9 @@ describe('ImageUploadZone upload policy', () => {
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(() => expect(boundary.uploadFile).toHaveBeenCalledOnce());
-    expect(boundary.uploadFile.mock.calls[0][3]).toEqual({ imagePolicy: 'identity-original' });
+    expect(boundary.uploadFile.mock.calls[0][3]).toEqual({
+      imagePolicy: 'identity-original', resilient: { onProgress: expect.any(Function) },
+    });
   });
 
   it('keeps legacy ImageUploadZone consumers on the optionless default call', async () => {

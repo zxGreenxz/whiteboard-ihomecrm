@@ -3,6 +3,8 @@
 // (ảnh chụp màn hình, ảnh sao chép từ Zalo/Telegram) — xem thumbnail, xoá.
 import { recordWriteBlocked, recordWriteMessage } from '@/lib/recordWriteOutcome';
 import { DossierFileError } from '@/lib/residenceDossierFiles';
+import type { DossierUploadInput } from '@/hooks/useResidenceDossierFiles';
+import { uploadProgressText } from '@/lib/storage/resilientUpload';
 import { useEffect, useRef, useState } from 'react';
 import { Camera, ImagePlus, Loader2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,7 +17,7 @@ export interface DossierImageUploaderProps {
   canEdit: boolean;
   /** Hợp đồng gắn với ảnh CT01/LEASE; bỏ trống với ảnh của toà. */
   contractId?: string;
-  onUpload: (input: { kind: DossierKind; contractId?: string; file: File }) => Promise<unknown>;
+  onUpload: (input: DossierUploadInput) => Promise<unknown>;
   onRemove: (id: string) => Promise<unknown>;
   hint?: string;
   /** Nội dung thêm dưới hàng ảnh (ví dụ hạn đọc được trên hợp đồng). */
@@ -46,6 +48,7 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
   const zoneRef = useRef<HTMLDivElement>(null);
   const hovered = useRef(false);
   const [pending, setPending] = useState(0);
+  const [progressText, setProgressText] = useState('');
   const [failure,setFailure] = useState('');
   const [deleteFailures,setDeleteFailures] = useState<Record<string,{message:string;blocked:boolean}>>({});
   const busy = useRef(false);
@@ -65,7 +68,8 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
       // Tuần tự để thứ tự ảnh giữ đúng thứ tự người dùng chọn/chụp/dán.
       for (const [index,file] of picked.entries()) {
         try {
-          await onUpload({ kind, contractId, file });
+          setProgressText('');
+          await onUpload({ kind, contractId, file, onProgress: p => setProgressText(uploadProgressText(p)) });
           saved += 1;
         } catch (error) {
           errors.push(`${file.name}: ${errorMessage(error,'tải ảnh hồ sơ')}`);
@@ -136,7 +140,7 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
             <Button type="button" size="sm" variant="outline" disabled={pending > 0} onClick={() => pickRef.current?.click()}
               title="Chọn tệp từ máy, hoặc đưa chuột vào đây rồi bấm Ctrl+V để dán ảnh">
               {pending > 0 ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
-              {pending > 0 ? `Đang tải ${pending} ảnh…` : 'Chọn tệp'}
+              {pending > 0 ? (progressText || `Đang tải ${pending} ảnh…`) : 'Chọn tệp'}
             </Button>
           </div>
         )}

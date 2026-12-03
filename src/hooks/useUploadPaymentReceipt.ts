@@ -69,8 +69,15 @@ export const useUploadPaymentReceipt = () => {
       }
 
       return workflow.current.run(payment_id,OPERATION,async progress=>{
-      const url = await uploadReceiptToStorage(file);
-      if(typeof url!=="string" || !url)throw new TypeError("Chưa xác nhận ảnh đã tải lên.");
+      let url: string;
+      try {
+        url = await uploadReceiptToStorage(file);
+        if (typeof url !== 'string' || !url.trim()) throw new TypeError('Chưa nhận được đường dẫn ảnh.');
+      } catch (error) {
+        // Chưa gửi UPDATE. Một tệp có thể đã lên kho, nhưng thử lại ở đây không ghi phiếu hai lần.
+        if (error instanceof FinancialWorkflowError && error.outcome === 'failure') throw error;
+        throw new FinancialWorkflowError('Ảnh chưa gắn vào phiếu thanh toán. Giữ ảnh và thử tải lại.', 'failure', [], error);
+      }
       progress.completed.push({id:payment_id,label:`Đã tải ảnh ${file.name}; cần kiểm tra ảnh trên phiếu thu ${payment_id}`});
       progress.stage="gắn ảnh vào phiếu thu";
 

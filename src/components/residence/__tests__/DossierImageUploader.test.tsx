@@ -44,8 +44,8 @@ describe('DossierImageUploader', () => {
     fireEvent.change(pick, { target: { files: [a, b] } });
 
     await waitFor(() => expect(onUpload).toHaveBeenCalledTimes(2));
-    expect(onUpload.mock.calls[0][0]).toEqual({ kind: 'CT01', contractId: 'ct1', file: a });
-    expect(onUpload.mock.calls[1][0]).toEqual({ kind: 'CT01', contractId: 'ct1', file: b });
+    expect(onUpload.mock.calls[0][0]).toMatchObject({ kind: 'CT01', contractId: 'ct1', file: a });
+    expect(onUpload.mock.calls[1][0]).toMatchObject({ kind: 'CT01', contractId: 'ct1', file: b });
   });
 
   it('kết quả chưa rõ: báo lỗi, dừng tệp còn lại nhưng vẫn cho tải lại', async () => {
@@ -84,7 +84,7 @@ describe('DossierImageUploader', () => {
     const ev = paste([anh, new File(['t'], 'ghi-chu.txt', { type: 'text/plain' })]);
     expect(ev.defaultPrevented).toBe(true);
     await waitFor(() => expect(onUpload).toHaveBeenCalledTimes(1));
-    expect(onUpload.mock.calls[0][0]).toEqual({ kind: 'LEASE', contractId: 'ct1', file: anh });
+    expect(onUpload.mock.calls[0][0]).toMatchObject({ kind: 'LEASE', contractId: 'ct1', file: anh });
     fireEvent.mouseLeave(zone);
     expect(zone.getAttribute('data-clipboard-image-paste-active')).toBe('false');
   });

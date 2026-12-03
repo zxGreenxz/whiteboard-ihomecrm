@@ -21,6 +21,7 @@ import {
   isAbortError,
   resilientUploadDeadlineMs,
   uploadAbortError,
+  uploadDeadlineMs,
   UploadRejectedError,
   UploadTimeoutError,
 } from '../uploadDeadline';
@@ -51,8 +52,21 @@ export interface UploadProgress {
   phase: UploadPhase;
 }
 
+/** Trạng thái của ảnh hiện tại. Chỉ báo đã lưu sau khi kho trả biên nhận. */
+export function uploadProgressText(progress: UploadProgress): string {
+  if (progress.phase === 'offline') return 'Đang chờ kết nối mạng…';
+  if (progress.phase === 'retrying') return `Đang thử tải lại lần ${progress.attempt}…`;
+  if (progress.phase === 'waiting') return 'Đã gửi ảnh, đang chờ xác nhận…';
+  if (progress.total <= 0) return 'Đang gửi ảnh…';
+  return `Đang gửi ảnh ${Math.min(99, Math.round(100 * progress.loaded / progress.total))}%…`;
+}
+
 export interface ResilientUploadOptions {
   onProgress?: (progress: UploadProgress) => void;
+  /** Ảnh giấy tờ nguyên bản: giữ hạn theo cỡ tệp, kể cả khi Safari báo tiến độ muộn. */
+  originalImage?: boolean;
+  /** Một số kho chỉ cho đọc tệp sau khi có dòng hồ sơ gắn với đường dẫn đó. */
+  readableBeforeAttach?: boolean;
   /** Huỷ thật lệnh tải (gỡ ảnh, đóng hộp). Ném AbortError. */
   signal?: AbortSignal;
 }
@@ -191,11 +205,7 @@ async function attemptOnce(
   token: string | null,
   /** Lần gửi thứ mấy — chỉ để báo % theo lần. */
   attempt: number,
-  /**
-   * Lượt cuối không cắt vì "đứng": mạng rất yếu mà vẫn nhích thì cho chạy tới hạn
-   * tổng, khỏi tải lại từ 0 byte lần nữa.
-   */
-  lastAttempt: boolean,
+  waitUntilDeadline: boolean,
   outer: AbortSignal,
   deadlineAt: number,
   onProgress: ((progress: UploadProgress) => void) | undefined,
@@ -206,6 +216,7 @@ async function attemptOnce(
   const onOuterAbort = () => controller.abort();
   outer.addEventListener('abort', onOuterAbort, { once: true });
   let stalled = false;
+  let sentBytes = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const arm = (ms: number) => {
     clearTimeout(timer);
@@ -213,7 +224,7 @@ async function attemptOnce(
     timer = setTimeout(() => {
       stalled = true;
       controller.abort();
-    }, Math.max(0, lastAttempt ? remaining : Math.min(ms, remaining)));
+    }, Math.max(0, waitUntilDeadline ? remaining : Math.min(ms, remaining)));
   };
   arm(CONNECT_MS);
 
@@ -232,6 +243,8 @@ async function attemptOnce(
       body,
       signal: controller.signal,
       onActivity: ({ loaded, total, done }) => {
+        if (controller.signal.aborted || (!done && loaded <= sentBytes)) return;
+        sentBytes = loaded;
         onProgress?.({ loaded, total: total || file.size, attempt, phase: done ? 'waiting' : 'sending' });
         arm(done ? responseWaitMs(file.size) : STALL_MS);
       },
@@ -267,7 +280,7 @@ export async function uploadResilient(
   deps: UploadDeps = browserDeps(),
 ): Promise<ResilientUploadResult> {
   const started = Date.now();
-  const deadlineAt = started + resilientUploadDeadlineMs(file.size);
+  const deadlineAt = started + (options.originalImage ? uploadDeadlineMs(file.size) : resilientUploadDeadlineMs(file.size));
   const outer = options.signal ?? new AbortController().signal;
   const report = options.onProgress;
   const url = objectUrl(deps.baseUrl, bucket, key);
@@ -289,6 +302,7 @@ export async function uploadResilient(
   let sends = 0;
   try {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      if (Date.now() >= deadlineAt) break;
       if (sends > 0) {
         report?.({ loaded: 0, total: file.size, attempt: sends + 1, phase: 'retrying' });
         await sleep(Math.min(BACKOFF_MS[Math.min(sends, BACKOFF_MS.length) - 1] ?? 1_500, deadlineAt - Date.now()), outer);
@@ -305,12 +319,15 @@ export async function uploadResilient(
         continue;
       }
       sends += 1;
-      const outcome = await attemptOnce(deps, url, file, token, sends, attempt >= MAX_ATTEMPTS, outer, deadlineAt, report);
+      const waitUntilDeadline = options.originalImage === true || attempt >= MAX_ATTEMPTS;
+      const outcome = await attemptOnce(deps, url, file, token, sends, waitUntilDeadline, outer, deadlineAt, report);
       if (outcome.kind === 'ok') return { path: key, attempts: sends, elapsedMs: Date.now() - started };
       if (outcome.kind === 'reject') throw outcome.error;
       if (outcome.kind === 'conflict') {
         // Lần gửi ĐẦU TIÊN mà trùng khoá (có đuôi ngẫu nhiên) là chuyện lạ: không nhận vơ.
-        if (sends === 1) throw new UploadRejectedError(409, 'Đã có tệp khác cùng tên trong kho');
+        if (sends === 1 || options.readableBeforeAttach === false) {
+          throw new UploadRejectedError(409, 'Không xác nhận được tệp trùng tên trong kho');
+        }
         // Từ lần gửi thứ 2: trùng nghĩa là CHÍNH tệp này đã lên ở lần trước mà mất trả lời.
         const size = await within(
           deps.storedSize(bucket, key).catch((): null => null),
@@ -336,12 +353,12 @@ export async function uploadResilient(
     }
   } catch (error) {
     // Huỷ giữa chừng: lần gửi cuối có thể đã kịp lên — dọn cho khỏi rác.
-    if (isAbortError(error)) cleanup();
+    if (sends > 0 && isAbortError(error)) cleanup();
     throw error;
   }
 
   // Hết lượt: lần cuối có thể vẫn kịp lên sau khi bị huỷ — dọn, người dùng sẽ tải lại tên mới.
-  cleanup();
+  if (sends > 0) cleanup();
   if (lastStatus !== null && lastStatus >= 500) {
     throw new UploadRejectedError(lastStatus, 'Máy chủ lưu trữ đang lỗi');
   }
@@ -358,7 +375,10 @@ function xhrSend(request: SendRequest): Promise<SendResult> {
     }
     const xhr = new XMLHttpRequest();
     let last = { loaded: 0, total: 0 };
-    const onAbort = () => xhr.abort();
+    const onAbort = () => {
+      xhr.abort();
+      reject(uploadAbortError());
+    };
     const settle = () => request.signal.removeEventListener('abort', onAbort);
     request.signal.addEventListener('abort', onAbort, { once: true });
     xhr.open('POST', request.url, true);

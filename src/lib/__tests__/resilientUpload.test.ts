@@ -277,6 +277,47 @@ describe('uploadResilient', () => {
     expect(d.remove).toHaveBeenCalledWith('b', KEY);
   });
 
+  it('kho tạm trú chỉ cho đọc sau khi gắn hồ sơ: dừng khi gửi lại nhận 409', async () => {
+    const lostResponse: Kich = async () => { throw new TypeError('network error'); };
+    const { d, sent } = deps([lostResponse, traLoi(409, {})]);
+    const p = uploadResilient('residence-docs', KEY, FILE, { readableBeforeAttach: false }, d).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await p).toMatchObject({ statusCode: 409 });
+    expect(sent).toHaveLength(2);
+    expect(d.storedSize).not.toHaveBeenCalled();
+    expect(d.remove).not.toHaveBeenCalled();
+  });
+
+  it('ảnh nguyên bản được gửi một lần dù trình duyệt chưa báo byte nào trong 46 giây', async () => {
+    const delayed: Kich = (req) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve({ status: 200, text: '{}' }), 46_000);
+      req.signal.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(new DOMException('aborted', 'AbortError'));
+      });
+    });
+    const photo = new File([new Uint8Array(2_870_000)], 'ct01.jpg', { type: 'image/jpeg' });
+    const { d, sent } = deps([delayed]);
+    const result = uploadResilient('residence-docs', KEY, photo, { originalImage: true }, d);
+    await vi.advanceTimersByTimeAsync(46_000);
+    await expect(result).resolves.toMatchObject({ attempts: 1, path: KEY });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('ảnh giấy tờ đứng ở 0 byte: huỷ đúng hạn cũ theo cỡ tệp và cho chọn lại', async () => {
+    const { d, sent } = deps([dungIm, dungIm, dungIm]);
+    const photo = new File([new Uint8Array(2_870_000)], 'ct01.jpg', { type: 'image/jpeg' });
+    const p = uploadResilient('residence-docs', KEY, photo, { originalImage: true }, d).catch((e: unknown) => e);
+    const elapsed = 60_000;
+    await vi.advanceTimersByTimeAsync(elapsed);
+    expect(sent[0].signal.aborted).toBe(true);
+    const loi = await p;
+    expect(loi).toBeInstanceOf(UploadTimeoutError);
+    expect(sent).toHaveLength(1);
+    expect((loi as UploadTimeoutError).ms).toBe(elapsed);
+    expect(d.remove).toHaveBeenCalledWith('residence-docs', KEY);
+  });
+
   it('mất mạng thật (gửi lỗi và máy báo mất mạng): chờ có mạng tới hạn tổng, không gửi dồn 3 lượt vô ích', async () => {
     const rot: Kich = async () => { throw new TypeError('Network request failed'); };
     const waitOnline = vi.fn((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
