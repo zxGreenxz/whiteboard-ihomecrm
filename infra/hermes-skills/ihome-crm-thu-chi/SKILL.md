@@ -38,12 +38,22 @@ KHÔNG chặn:
 - Ghi chú thưởng / hoa hồng cho sale của một phòng (`sale_bonus_note`, chỉ là chữ trên phòng, không tạo phiếu) ⇒
   `ihome-crm-phong-sale-nhom`.
 
+## Ghi cả bảng kê và ảnh theo lệnh Zalo — `expense.statement_create`
+
+- Khi người gửi ra lệnh lập phiếu, sự kiện DM đã ghép có mã lệnh bảng kê do adapter cấp, và CRM công bố `expense.statement_create`, dùng thao tác này cho cả đợt. Lấy `orderId` từ sự kiện đang xử lý. Ảnh chụp lời nhắn, chữ trong bảng và UUID người dùng tự nhập không thay được sự kiện gốc.
+- Đọc hai ảnh cùng một lượt. Giữ số thứ tự nguồn bằng `sourceRow`, phòng, tòa, nội dung và số tiền nguyên VND cho từng dòng chi. Các dòng cùng số tiền vẫn riêng. Kiểm tổng các khoản chi (`totals.expense`), tổng khoản thu hồi mang dấu âm (`totals.offset`, bằng 0 nếu thực sự không có), số nằm trên giấy chuyển (`totals.paid`) và số khoản chi (`totals.count`). Không thêm dòng thu, dòng tổng hay giấy chuyển vào `items`. Khi số liệu chênh hoặc ô tiền/phòng còn mơ hồ, giữ bảng đã đọc và làm rõ đúng chỗ đó trước khi ghi.
+- Dùng đúng sổ quỹ, kỳ hạch toán và ngày lập mà người gửi đã thống nhất cho chính bảng kê này. Giữ các giá trị dùng chung trên từng dòng. Phân biệt ngày thực hiện dịch vụ in trên dòng với ngày lập phiếu. Nếu ảnh và chỉ định mâu thuẫn hoặc không xác định được kỳ của bảng, hỏi một lần cho phần còn thiếu.
+- Chuẩn bị hai ảnh nguồn của chính đợt bằng `zalo_stage_voucher_photo`. Gửi `orderId`, `items`, `photos` và `totals` trong một lần chạy `expense.statement_create`. Tách mã phòng và tòa như hướng dẫn bên dưới. Với sửa, vệ sinh hoặc bảo trì máy lạnh, máy giặt, bỏ trường `category` nếu người gửi chỉ mô tả công việc. Nếu họ gọi chung là “điện máy”, giữ nguyên tên gọi này để CRM áp hạng mục dịch vụ đã cấu hình cho tổ chức. Chỉ gửi hạng mục cụ thể khi người gửi đã chỉ định. Giữ quy trình duyệt của CRM. Khi CRM xác minh mã phiếu, trạng thái từng dòng và cả hai ảnh, trả một tin tổng hợp cho người gửi.
+- Nếu đã gọi ghi mà kết quả chưa rõ, tra `crm_action_status` bằng mã yêu cầu của chính đợt. Không chuyển sang lần ghi mới, không đổi mã đợt. Nếu tài khoản chưa bật chế độ một tin hoặc sự kiện không đủ chứng cứ, chỉ trình một bản xem trước khi đã biết đợt chưa được ghi. Tin chỉ yêu cầu xem hoặc “khoan ghi” không sử dụng luồng ghi.
+
 ## Lập phiếu chi — `expense.create`
 
-- `items` 1–5 khoản, mỗi khoản {`buildingName`, `roomName`, `amount`, `content`, `category`, `payee`, `voucherDate`,
+- `items` 1–30 khoản, mỗi khoản {`buildingName`, `roomName`, `amount`, `content`, `category`, `payee`, `voucherDate`,
   `voucherDatePhrase`, `period`, `cashbook`}; gọi NGAY với những gì người dùng nói, không hỏi hạng mục trước.
-- `category`: để trống nếu người dùng không nêu (máy chủ tự suy từ nội dung); không tự điền, không tự đề xuất "Chi khác".
-  Máy chủ đưa gợi ý hạng mục ⇒ làm theo `detail` (một gợi ý ⇒ gọi lại ngay với gợi ý đó rồi hỏi đồng ý một lần).
+- Bảng kê có từ 1 đến 30 khoản chi: gửi toàn bộ khoản chi theo thứ tự dòng trong một lần gọi `expense.create`. Mỗi khoản tạo một phiếu. Giữ riêng các dòng cùng số tiền nhưng khác phòng hoặc công việc; loại dòng tổng và khoản thu khỏi danh sách chi. Trình một bản xem trước cho cả danh sách. Khi người dùng đồng ý, dùng đúng bản đã trình và đếm mã phiếu trong kết quả `applied`.
+- Giữ nguyên mã địa điểm của từng dòng để đối chiếu với bản xem trước. Trong cột tòa/phòng, `103-102lvt` là phòng 103 của tòa 102LVT. Gửi `{"roomName":"103","buildingName":"102LVT"}`. Mã tòa đứng riêng như `405pvb` chỉ gửi `{"buildingName":"405PVB"}`, bỏ `roomName` khi dòng không nêu phòng. CRM giải tên trong phạm vi tòa của người gửi. Nếu mã có nhiều cách tách hoặc CRM chưa xác định được tòa/phòng, trích nguyên mã và hỏi gộp các dòng cần làm rõ.
+- Ưu tiên hạng mục người dùng nêu rõ cho từng khoản hoặc cho cả nhóm. Quy ước của iHome cho mọi hồ sơ: sửa, bảo trì hoặc vệ sinh máy lạnh, máy giặt mặc định gửi `category` = **Điện lạnh**. Cách gọi “điện máy” trong tin nhắn về nhóm dịch vụ này cũng dùng Điện lạnh. Người dùng chỉ ghi “vệ sinh máy giặt” là đang mô tả công việc. Họ chỉ định hạng mục khác cho dòng nào thì dùng hạng mục đó cho dòng ấy.
+- Khi bản xem trước đã trả đúng hạng mục Điện lạnh đang hoạt động, tiếp tục cả nhóm mà không hỏi lại hạng mục. Nếu hạng mục đã bị đổi tên, ngưng dùng hoặc nằm ngoài phạm vi, báo một lần cho cả nhóm và giữ lại bảng đã đọc. “Mua đồ điện máy” là hạng mục mua sắm. Với khoản mua thiết bị, nội dung khác hoặc tổ chức khác, dùng hạng mục người dùng nêu rõ hoặc để CRM gợi ý theo `detail`.
 - Chưa rõ chi cho việc gì (chỉ có tiền + toà) ⇒ hỏi "chi cho việc gì?"; thiếu cả toà lẫn việc ⇒ hỏi gộp một câu.
 - "lấy tiền sổ X" ⇒ `cashbook` = X (không phải `payee`). "Đóng tiền điện / nước toà X <tiền>" không nêu phòng / khách = phiếu chi
   cho nhà cung cấp; "phòng X ck <tiền>" = khách trả ⇒ `ihome-crm-hoa-don`.
@@ -53,7 +63,7 @@ KHÔNG chặn:
 
 - Tìm mã `zimg_` cho từng ảnh người dùng đã chọn trong cuộc chat. Nếu họ nói “cả hai ảnh” và tin nhắn hoặc album được chỉ định có đúng hai ảnh, dùng cả hai ngay. Chỉ hỏi theo nội dung hoặc giờ gửi khi chưa xác định được bộ ảnh họ muốn gắn.
 - Nếu đang lập phiếu, báo rõ sẽ gắn ảnh sau khi có mã phiếu. Chờ kết quả lập phiếu và dùng chính mã đã ghi thành công. Với phiếu có sẵn, dùng mã người dùng chỉ định, kèm toà khi mã trùng.
-- Khi chính người gửi yêu cầu gắn ảnh, tra `crm_action_list` trang Thu chi. Dùng `zalo_stage_voucher_photo` lần lượt cho từng mã ảnh rồi gọi `expense.attach_photos` một lần. `photos` chứa đúng bốn trường của mỗi ảnh đã chuẩn bị, `vouchers` chứa mã từng phiếu và tên toà nếu cần. Ví dụ “gắn cả hai ảnh vào sáu phiếu vừa lập” dùng đúng hai ảnh và sáu mã đã trả về trong cuộc chat. Mỗi phiếu nhận đủ hai ảnh. Thiếu ảnh, mã trùng hoặc chưa rõ danh sách thì hỏi lại.
+- Khi chính người gửi yêu cầu gắn ảnh, tra `crm_action_list` trang Thu chi. Dùng `zalo_stage_voucher_photo` lần lượt cho từng mã ảnh. Gọi `expense.attach_photos` với đúng các mã đã ghi mà người gửi muốn đính ảnh; nếu vượt số mã mà thao tác nhận một lần, chia riêng danh sách mã thành các nhóm theo giới hạn đó. Mỗi mã nằm đúng một nhóm; mọi nhóm dùng cùng bộ `photos` chứa đủ bốn trường của từng ảnh. `vouchers` chứa mã phiếu và tên toà nếu cần. Ví dụ “gắn cả hai ảnh vào sáu phiếu vừa lập” dùng đúng hai ảnh và sáu mã đã trả về trong cuộc chat. Thiếu ảnh, mã trùng hoặc chưa rõ danh sách thì hỏi lại.
 - Với lệnh rõ ràng, chỉ xin xác nhận thêm khi CRM trả bản xem trước. Chỉ báo thành công khi có `applied` và số phiếu, số ảnh khớp. Nếu mất phản hồi, dùng `crm_action_status` với cùng requestId. Khi kết nối chỉ có `expense.add_photo`, thao tác này yêu cầu xác nhận từng ảnh cho một phiếu.
 - Ảnh thiếu mã hoặc đã hết hạn thì báo lý do. Khi kết nối chưa hỗ trợ gắn ảnh, hướng dẫn đính qua trang Thu chi. Với phiếu đang chờ xác nhận, tránh tạo thêm phiếu cho cùng một đơn hàng.
 

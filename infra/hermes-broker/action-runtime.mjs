@@ -18,6 +18,9 @@
 import { randomUUID } from 'node:crypto';
 import { BrokerError, actionFacts, actionItem, actionRejected, rejectedDetail, ACTION_WEB_LINK } from './broker.mjs';
 import { ACTION_ID, canonicalJson, previewFirst, validateActionParams } from './action-catalog.mjs';
+import { EXPENSE_CREATE_MAX_ITEMS } from './expense-actions-contract.mjs';
+import { expenseStatementTotalsMatch, normalizeExpenseStatementInput } from './expense-statement-input.mjs';
+import { statementReceipt } from './expense-statement-receipt.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
 import { ACTION_TOOL_SHAPE, CONFIRM_INVALID_DETAILS, NAME_FIELDS, NAME_WHYS, RequestIdShapeError, actionEnvelope, actionToolRoute, actionTools,
   confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail } from './action-contract.mjs';
@@ -53,6 +56,18 @@ const candidatesOf = value => Array.isArray(value) && value.length <= 8 && value
 // cỡ (trần mặc định 16 384 B) — kết cục "đã ghi" luôn tới được mô hình.
 export const APPLIED_RESULT_MAX_BYTES = 8_192;
 const fitsApplied = result => Buffer.byteLength(JSON.stringify(result)) <= APPLIED_RESULT_MAX_BYTES;
+const validOutcomeItem = (action, item) => actionItem(item, ['expense.create', 'expense.statement_create'].includes(action) ? EXPENSE_CREATE_MAX_ITEMS : 20);
+
+// Khi biên nhận dài, giữ mã và trạng thái theo đúng thứ tự đã xem trước cho cả run và status.
+function compactExpenseReceipt(result) {
+  if (fitsApplied(result) || !Array.isArray(result.vouchers) || result.vouchers.length > EXPENSE_CREATE_MAX_ITEMS ||
+      !result.vouchers.every(row => data(row) && shortText(row.code, 120))) return result;
+  const vouchers = result.vouchers.map(({ code, building, approvalStatus, postingStatus }) =>
+    ({ code, building, approvalStatus, postingStatus }));
+  const compact = { vouchers };
+  if (fitsApplied(compact)) return compact;
+  return { vouchers: vouchers.map(({ code, approvalStatus, postingStatus }) => ({ code, approvalStatus, postingStatus })) };
+}
 // Thu chi lượt 14 (nghiệm thu 24/10, TEST): lượt đồng ý gửi lệnh ghi khi trần cả lời gọi (callTimeoutMs) đã gần cạn — xác thực / dựng
 // quyền chậm 5,6–8,4 s ⇒ lệnh ghi bị cắt giữa chừng ⇒ action_outcome_unknown dù SQL lùi. Lượt đồng ý chỉ gửi khi còn ít nhất phần này
 // của trần (15 s ⇒ 11,25 s: đủ cho kiểm quyền lần hai + statement_timeout 8 s của vai authenticated, để lỗi SQL — 57014 / 55P03, giao dịch
@@ -70,18 +85,20 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
   // kết quả SQL (learning.digest ⇒ message bằng formatLearningDigest, link theo publicWebOrigin của host). Chạy cho applied và cho
   // crm_action_status applied (cùng biên nhận ⇒ cùng kết quả). Ném / khuôn lệch ⇒ như kết quả lệch khuôn: lượt ghi giữ cờ "chưa rõ"
   // (action_outcome_unknown + requestId), lượt tra ⇒ backend_unavailable.
-  const present = (id, result) => {
-    if (typeof id !== 'string' || !Object.hasOwn(presenters, id)) return result;
-    const shown = presenters[id](result);
+  const present = (id, result, params) => {
+    const shown = typeof id === 'string' && Object.hasOwn(presenters, id) ? presenters[id](result) : result;
     if (!data(shown)) fail('backend_unavailable');
-    return shown;
+    if (id === 'expense.statement_create') return statementReceipt(shown, params);
+    return id === 'expense.create' ? compactExpenseReceipt(shown) : shown;
   };
   // applyBudgetMs (lượt 14): trần cả lời gọi của broker; không truyền ⇒ không chặn theo thời gian (như cũ).
   const applyTooLate = plan => applyBudgetMs !== undefined && clock() - plan.startedAt > applyBudgetMs * (1 - APPLY_MIN_REMAINING_SHARE);
   // live (Đợt 2b): danh mục thao tác SỐNG phía SQL (createActionLiveCatalog). Có thì thao tác chỉ được quảng bá / chạy khi SQL đã có
   // dòng của nó (connector mới + DB cũ ⇒ không hiện, không nghỉ hưu tool cũ); không truyền ⇒ như cũ (mọi thao tác của danh mục).
   const alive = id => live === undefined || live.has(id);
-  const usable = (effective, id) => catalog.granted(effective, id) && alive(id);
+  const usable = (effective, id) => catalog.granted(effective, id) && alive(id) &&
+    (id !== 'expense.statement_create' || ['expense.create', 'expense.attach_photos'].every(required =>
+      alive(required) && catalog.granted(effective, required)));
   const anyUsable = effective => catalog.ids.some(id => usable(effective, id));
   const definitions = Object.freeze(actionTools(catalog, shape));
   const confirms = createConfirmStore({ clock });
@@ -92,7 +109,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     // item (Công việc Mốc 4, lô task.create_batch): số mục 1–20 của MỤC ĐẦU TIÊN chưa ổn; câu chi tiết nêu "Mục #n: …".
     // rooms (Công việc lượt 14, perRoom): số phòng thật của toà khi batch_too_large — chỉ đi với lý do đó.
     if (!exact(outcome, ['kind', 'reason'], ['field', 'wanted', 'why', 'candidates', 'more', 'item', 'rooms']) || !ACTION_INPUT_REASONS.includes(outcome.reason) ||
-        !(outcome.item === undefined || Number.isSafeInteger(outcome.item) && outcome.item >= 1 && outcome.item <= 20) ||
+        !(outcome.item === undefined || validOutcomeItem(plan.action, outcome.item)) ||
         !(outcome.rooms === undefined || outcome.reason === 'batch_too_large' && Number.isSafeInteger(outcome.rooms) && outcome.rooms > 20 && outcome.rooms <= 100_000)) fail('backend_unavailable');
     const mark = text => outcome.item === undefined ? text : `Mục #${outcome.item}: ${text}`;
     if (outcome.rooms !== undefined) {
@@ -112,6 +129,11 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     // Thu chi lượt 20 (G02): tên thuộc một tham số DANH SÁCH (vd voucherCodes của expense.approve) của thao tác LUÔN xem trước (money /
     // irreversible) ⇒ câu riêng (gọi lại "MÃ dd/mm/yyyy", chọn theo bộ lọc vừa đọc); thao tác ghi thẳng (reversible) không bao giờ nhận câu đó.
     const action = catalog.get(plan.action);
+    if (plan.action === 'expense.statement_create' && outcome.field === 'voucher' && outcome.why === 'ambiguous' && candidates.length) {
+      const codes = candidates.map(candidate => candidate.name).join(', ');
+      return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
+        detail: mark(`CRM đã có phiếu ${codes} khớp với khoản “${outcome.wanted}”. Chưa ghi phiếu nào từ bảng kê này. Anh/chị vui lòng đối chiếu phiếu đã có với chứng từ.`) });
+    }
     if (plan.action === 'expense.attach_photos' && outcome.field === 'voucher' && candidates.length &&
         (outcome.why === undefined || outcome.why === 'ambiguous')) {
       return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
@@ -156,7 +178,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
           !usable(identity.effective, action.id) && permissionGaps?.lacks(identity.contextVersion, action.key) === true)
           .map(action => ({ action: action.id, title: action.title, reason: 'forbidden' }));
         return content({ organizationId: identity.row.organizationId, fetchedAt: new Date(clock()).toISOString(),
-          items: catalog.listing(identity.effective, plan.page).filter(item => alive(item.action)), ...(notPermitted.length ? { notPermitted } : {}) });
+          items: catalog.listing(identity.effective, plan.page).filter(item => usable(identity.effective, item.action)), ...(notPermitted.length ? { notPermitted } : {}) });
       }
       if (plan.op === 'status') {
         const receipt = await service.prepareAction(token, Object.freeze({ op: 'status', requestId: plan.requestId }), { signal });
@@ -180,7 +202,19 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
           : needsInput({ action: action.id, reason: 'invalid_params', detail: checked.detail });
         return Object.freeze({});
       }
-      plan.params = checked.value; plan.class = action.class;
+      const statement = action.id === 'expense.statement_create';
+      plan.params = statement ? normalizeExpenseStatementInput(checked.value) : checked.value;
+      plan.class = action.class;
+      if (statement) {
+        if (!UUID.test(plan.params.orderId) || plan.confirmToken !== undefined || plan.consentText !== undefined ||
+            (plan.requestId !== undefined && plan.requestId !== plan.params.orderId)) fail('invalid_request');
+        if (!expenseStatementTotalsMatch(plan.params)) {
+          plan.immediate = needsInput({ action: action.id, reason: 'invalid_params',
+            detail: 'Đối chiếu số thứ tự dòng, số khoản, tổng chi, khoản thu hồi và số thực chuyển với bảng kê và chứng từ.' });
+          return Object.freeze({});
+        }
+        plan.requestId = plan.params.orderId;
+      }
       // Lượt 15 (vn-relative-date.mjs): cụm ngày NGUYÊN VĂN (deadlinePhrase / datePhrase) ⇒ connector tự quy đổi theo giờ VN, tuần bắt
       // đầu thứ Hai, ghi đè ngày mô hình tự tính; SQL nhận params đã đổi (không còn cụm), token vẫn gắn params mô hình gửi (hai lượt
       // gửi y nguyên ⇒ cùng khoá, cùng kết quả đổi). Không hiểu cụm ⇒ hỏi lại ngày, không đoán.
@@ -254,7 +288,8 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         plan.requestId ??= mint();
         // previewFirst: money / irreversible và thao tác reversible khai confirm: 'always' ⇒ 'preview' (SQL trả applied cho lượt này là
         // khuôn lệch — xem finish); còn lại 'auto' theo chính sách DB.
-        plan.phase = plan.saleNotice || previewFirst(action) ? 'preview' : 'auto';
+        // Only the signed DM statement has an independent worker-issued order and a server-bound grant.
+        plan.phase = !statement && (plan.saleNotice || previewFirst(action)) ? 'preview' : 'auto';
         request = { op: 'run', action: action.id, phase: plan.phase, requestId: plan.requestId, params: plan.sqlParams };
       }
       const receipt = await service.prepareAction(token, Object.freeze(request), { signal });
@@ -287,7 +322,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         // ⇒ khuôn lệch.
         if (!exact(outcome, ['kind', 'reason'], ['link', 'item', 'facts'])
           || !(outcome.link === undefined || (typeof outcome.link === 'string' && ACTION_WEB_LINK.test(outcome.link)))
-          || !(outcome.item === undefined || actionItem(outcome.item))
+          || !(outcome.item === undefined || validOutcomeItem(plan.action, outcome.item))
           || !(outcome.facts === undefined || actionFacts(outcome.reason, outcome.facts) !== undefined)) fail('backend_unavailable');
         // Lý do dạng needs_input từ SQL (vd thiếu lý do lúc ghi) vẫn là kết quả thường, không phải lỗi. E03: facts đúng khuôn của mã (vd chỉ số
         // nhỏ hơn số đầu: số mới, số đầu, phòng) ⇒ câu ghép từ dữ kiện để bot nói ngay con số, không phải tự tra thêm.
@@ -297,6 +332,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         throw rejected(outcome.reason, outcome.item, outcome.link, outcome.facts);
       }
       if (outcome.kind === 'preview') {
+        if (plan.action === 'expense.statement_create') fail('backend_unavailable');
         if (plan.phase === 'apply' || !exact(outcome, ['kind', 'preview', 'basis', 'resolved', 'confirm'], ['warnings']) || !data(outcome.preview) ||
             !shortText(outcome.basis, 128) || !data(outcome.resolved) || !['required', 'not_required'].includes(outcome.confirm) ||
             !(outcome.warnings === undefined || (Array.isArray(outcome.warnings) && outcome.warnings.length <= 10 && outcome.warnings.every(item => shortText(item, 300))))) fail('backend_unavailable');
@@ -317,7 +353,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         // SQL ĐÃ GHI: KHÔNG tắt cờ "chưa rõ" (khác mọi nhánh trên) — broker còn có thể hỏng SAU finalize (quá cỡ, hết giờ đúng
         // lúc trả); khi đó vẫn phải là action_outcome_unknown + requestId để mô hình tra crm_action_status thay vì gọi lại với
         // requestId mới ⇒ ghi trùng (như họ phiếu chi cũ, broker.mjs). Kết quả quá cỡ ⇒ applied gọn.
-        const result = present(plan.action, outcome.result), fits = fitsApplied(result);
+        const result = present(plan.action, outcome.result, plan.params), fits = fitsApplied(result);
         return content({ outcome: 'applied', applied: true, action: plan.action, requestId: plan.requestId, result: fits ? result : null,
           ...(fits ? {} : { resultOmitted: true }), link: outcome.link ?? null, ...(plan.dateNotes?.length ? { notes: plan.dateNotes } : {}) });
       }

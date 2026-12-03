@@ -6,6 +6,7 @@ const FUNCTIONS = Object.freeze({
   readZaloProvisioningWork: 'app_private.hermes_zalo_provisioning_work_v1',
   acknowledgeZaloProvisioning: 'app_private.hermes_zalo_provisioning_ack_v1',
   readZaloBinding: 'app_private.hermes_zalo_provisioning_v1',
+  bindExpenseStatement: 'app_private.hermes_store_bind_expense_statement_v1',
   readConnection: 'app_private.hermes_store_read_connection_v1',
   restrictConnection: 'app_private.hermes_store_restrict_connection_v1',
   updateConnectionSettings: 'app_private.hermes_store_connection_settings_v1',

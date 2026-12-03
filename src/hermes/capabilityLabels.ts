@@ -11,6 +11,7 @@ const LABELS: Readonly<Record<string, string>> = Object.freeze({
   'assistant.bank_events.read': 'Xem biến động số dư (chỉ super admin, như trang Biến động số dư)',
   // Đợt 1 nền chung thao tác ghi: hai khoá riêng Hermes (seed TẮT; chỉ hiện ở màn tạo kết nối khi đã bật).
   'income_expenses.add_photo': 'Gắn ảnh chứng từ từ Zalo vào một hoặc nhiều phiếu thu chi',
+  'income_expenses.statement_create': 'Lập phiếu chi từ một tin Zalo riêng kèm bảng kê và ảnh chứng từ',
   'income_expenses.approve_vouchers': 'Duyệt, hoặc duyệt và chi, phiếu CHI lập tay (Hermes, tối đa 10 phiếu, luôn xem trước)',
   'assistant.action_probe': 'Thao tác thử của Hermes (chỉ môi trường TEST, chỉ ghi biên nhận)',
   // Đợt 3 Hoá đơn: khoá riêng Hermes của thu tiền (seed TẮT); quyền CRM giao vào là Thu tiền.

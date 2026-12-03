@@ -13,6 +13,22 @@ const firstSentence = tool => tool.description.split(/(?<=[.!?])\s/)[0];
 const TASK = defineAction({ id: 'task.create', page: 'task', key: 'tasks.create', class: 'reversible', rpc: 'hermes_task_action_v1', title: 'Tạo việc', params: { title: param.text(1, 200) } });
 const mixed = () => createActionCatalog([...probeCatalog().ids.map(id => probeCatalog().actions[id]), TASK], { keys: [PROBE_KEY, 'tasks.create'] });
 
+test('expense creators accept long JSON-string params on both action surfaces, bounded by UTF-8 bytes', () => {
+  const ledger = { items: Array.from({ length: 30 }, (_, i) => ({
+    buildingName: 'Tòa thử', roomName: String(100 + i), amount: 10000, content: 'ệ'.repeat(180),
+  })) };
+  const raw = JSON.stringify(ledger);
+  assert.ok(raw.length > 4000 && Buffer.byteLength(raw) > 16_384);
+  assert.deepEqual(actionEnvelope({ op: 'run' }, { action: 'expense.create', params: raw }).params, ledger);
+  assert.deepEqual(actionEnvelope({ op: 'run', page: 'expense' }, { operation: 'create', params: raw }).params, ledger);
+  assert.deepEqual(actionEnvelope({ op: 'run' }, { action: 'expense.statement_create', params: raw }).params, ledger);
+  assert.deepEqual(actionEnvelope({ op: 'run', page: 'expense' }, { operation: 'statement_create', params: raw }).params, ledger);
+  assert.equal(actionEnvelope({ op: 'run' }, { action: 'expense.note', params: raw }).params, raw);
+  const tooLarge = JSON.stringify({ content: 'ệ'.repeat(22_000) });
+  assert.ok(tooLarge.length < 65_536 && Buffer.byteLength(tooLarge) > 65_536);
+  assert.equal(actionEnvelope({ op: 'run' }, { action: 'expense.create', params: tooLarge }).params, tooLarge);
+});
+
 test('A (D1): ba tool chung ≤ 2 000 B tools/list, câu đầu ≤ 60 ký tự có từ khoá ASCII; khuôn B sinh từ cùng danh mục', t => {
   assert.equal(ACTION_TOOL_SHAPE, 'shared');
   const shared = [ACTION_LIST_TOOL, ACTION_RUN_TOOL, ACTION_STATUS_TOOL], sizes = shared.map(bytes), total = sizes.reduce((a, b) => a + b, 0);

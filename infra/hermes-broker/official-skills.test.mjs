@@ -116,6 +116,20 @@ test('skill chuẩn: mọi tên tool / mã thao tác / mã báo cáo nhắc tớ
   for (const dir of skillDirs().filter(name => name !== CORE_SKILL)) assert.match(texts[dir], /Hướng dẫn chuẩn, cùng connector; khác skill tự học thì theo đây/, dir);
 });
 
+test('skill Thu chi giải riêng tòa và phòng, gợi ý hạng mục cho nhóm thiết bị theo danh mục CRM', () => {
+  const expenses = skillText(PAGE_SKILLS.expense);
+  assert.match(expenses, /`103-102lvt`[^\n]*`\{"roomName":"103","buildingName":"102LVT"\}`/i);
+  assert.match(expenses, /`405pvb`[^\n]*`\{"buildingName":"405PVB"\}`, bỏ `roomName`/i);
+  assert.match(expenses, /trong phạm vi tòa của người gửi\.[^\n]*trích nguyên mã và hỏi gộp/);
+  assert.match(expenses, /Ưu tiên hạng mục người dùng nêu rõ cho từng khoản hoặc cho cả nhóm/);
+  assert.match(expenses, /Quy ước của iHome cho mọi hồ sơ: sửa, bảo trì hoặc vệ sinh máy lạnh, máy giặt mặc định gửi `category` = \*\*Điện lạnh\*\*/);
+  assert.match(expenses, /bỏ trường `category` nếu người gửi chỉ mô tả công việc[^\n]*CRM áp hạng mục dịch vụ đã cấu hình cho tổ chức/);
+  assert.match(expenses, /Cách gọi “điện máy”[^\n]*cũng dùng Điện lạnh/);
+  assert.match(expenses, /đã trả đúng hạng mục Điện lạnh[^\n]*không hỏi lại hạng mục/);
+  assert.match(expenses, /ngưng dùng hoặc nằm ngoài phạm vi, báo một lần cho cả nhóm/);
+  assert.match(expenses, /“Mua đồ điện máy” là hạng mục mua sắm/);
+});
+
 test('đưa phòng sắp trống lên Sale dẫn tới báo trả hợp đồng, hỏi ngày rồi kiểm từng căn', () => {
   const sale = skillText('ihome-crm-phong-sale-nhom');
   const contract = skillText(PAGE_SKILLS.contract);

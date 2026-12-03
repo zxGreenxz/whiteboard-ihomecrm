@@ -3,7 +3,7 @@ import { BrokerError, REQUEST_RECEIPT_UNKNOWN, ACTION_WEB_LINK, actionFacts, act
 import { CONNECTOR_VERSION } from './connector-health.mjs';
 import { READ_MISUSE_HINT_TEXTS } from './read-misuse-hints.mjs';
 import { ACTION_REJECT_REASONS } from './action-reasons.mjs';
-import { CONFIRM_INVALID_TEXTS, isRequestIdShapeDetail } from './action-contract.mjs';
+import { ACTION_TOOL_SHAPE, CONFIRM_INVALID_TEXTS, EXPENSE_CREATE_BODY_MAX_BYTES, isExpenseBatchCreate, isRequestIdShapeDetail } from './action-contract.mjs';
 import { vietnamToolResult } from './vietnam-time.mjs';
 
 const VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
@@ -29,7 +29,14 @@ async function readBody(request, cap) {
     if (length > cap) throw new BrokerError('invalid_request');
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  return Buffer.concat(chunks, length);
+}
+
+function isExpenseCreateCall(message) {
+  if (message?.method !== 'tools/call') return false;
+  const name = message.params?.name, args = message.params?.arguments;
+  if (ACTION_TOOL_SHAPE === 'shared') return name === 'crm_action_run' && typeof args?.action === 'string' && isExpenseBatchCreate(args.action.trim());
+  return name === 'crm_expense_action' && typeof args?.operation === 'string' && isExpenseBatchCreate(`expense.${args.operation.trim()}`);
 }
 
 // Stateless Streamable HTTP JSON subset. No SSE, subscriptions, OAuth issuer,
@@ -39,8 +46,11 @@ async function readBody(request, cap) {
 // Broker calls retain their own deadlines; this handler does not add a caller
 // AbortSignal to the existing broker API or claim disconnect cancels that work.
 export function createMcpHttpHandler({ broker, allowedHosts = ['127.0.0.1', 'localhost', '[::1]'],
-  allowedOrigins = [], maxBodyBytes = 16_384, maxConcurrentRequests = 16 } = {}) {
-  if (!broker || !Number.isSafeInteger(maxBodyBytes) || maxBodyBytes < 1 || maxBodyBytes > 65_536 ||
+  allowedOrigins = [], maxBodyBytes, allowLargeExpenseCreate = false, maxConcurrentRequests = 16 } = {}) {
+  const bodyLimit = maxBodyBytes === undefined ? 16_384 : maxBodyBytes;
+  // Embedders that supply a cap keep that cap for every request.
+  const readLimit = allowLargeExpenseCreate && maxBodyBytes === undefined ? EXPENSE_CREATE_BODY_MAX_BYTES : bodyLimit;
+  if (!broker || typeof allowLargeExpenseCreate !== 'boolean' || !Number.isSafeInteger(bodyLimit) || bodyLimit < 1 || bodyLimit > EXPENSE_CREATE_BODY_MAX_BYTES ||
       !Number.isSafeInteger(maxConcurrentRequests) || maxConcurrentRequests < 1) throw new TypeError('invalid_http_config');
   let active = 0;
   return async (request, response) => {
@@ -58,7 +68,8 @@ export function createMcpHttpHandler({ broker, allowedHosts = ['127.0.0.1', 'loc
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? '')) {
       reply(response, 415, { error: 'unsupported_content_type' }); return;
     }
-    if (request.headers['content-length'] && Number(request.headers['content-length']) > maxBodyBytes) {
+    const declaredBytes = Number(request.headers['content-length'] ?? 0);
+    if (declaredBytes > readLimit) {
       reply(response, 413, { error: 'body_too_large' }); request.resume(); return;
     }
     if (request.headers['mcp-protocol-version'] && !VERSIONS.has(request.headers['mcp-protocol-version'])) {
@@ -68,8 +79,15 @@ export function createMcpHttpHandler({ broker, allowedHosts = ['127.0.0.1', 'loc
     active += 1;
     let message;
     try {
-      try { message = await readBody(request, maxBodyBytes); }
-      catch { reply(response, 400, rpcError(null, -32700, 'invalid_json')); return; }
+      try {
+        const body = await readBody(request, readLimit);
+        message = JSON.parse(body.toString('utf8'));
+        if (body.length > bodyLimit && !isExpenseCreateCall(message)) throw new BrokerError('invalid_request');
+      } catch {
+        if (declaredBytes > bodyLimit) reply(response, 413, { error: 'body_too_large' });
+        else reply(response, 400, rpcError(null, -32700, 'invalid_json'));
+        return;
+      }
       if (!keys(message, ['jsonrpc', 'id', 'method', 'params']) || message.jsonrpc !== '2.0' ||
           typeof message.method !== 'string' ||
           (Object.hasOwn(message, 'id') && !(Number.isSafeInteger(message.id) || (typeof message.id === 'string' && message.id.length <= 128)))) {
@@ -134,7 +152,7 @@ export function createMcpHttpHandler({ broker, allowedHosts = ['127.0.0.1', 'loc
           : safe.code === 'confirmation_invalid' && CONFIRM_INVALID_TEXTS.includes(safe.detail) ? { detail: safe.detail }
           // Đợt 1 nền chung: lỗi thật của thao tác ghi mang MỘT lý do dạng rejected của danh sách đóng action-reasons.mjs
           // cùng đúng câu tĩnh của nó; reason/detail nào khác (kể cả gán nhầm) không tới mô hình.
-          // Thu chi Mốc 4: lỗi của một khoản trong lô kèm item (1–20) và câu "Khoản N: " + đúng câu tĩnh đó. CV12 (Công việc Mốc 3): kèm
+          // Thu chi: lỗi của một khoản trong lô kèm item (1–30) và câu "Khoản N: " + đúng câu tĩnh đó. CV12 (Công việc Mốc 3): kèm
           // link web khi đúng khuôn đường dẫn tương đối (không bao giờ chuỗi khác). Lượt 14 Hoá đơn: câu ghép từ dữ kiện đúng khuôn của mã
           // (tháng đã chốt, số đã thu — actionFacts) đứng sau câu tĩnh; dữ kiện lệch khuôn ⇒ cả câu không tới mô hình.
           : safe.code === 'action_rejected' && ACTION_REJECT_REASONS.includes(safe.reason) && (safe.item === undefined || actionItem(safe.item)) &&

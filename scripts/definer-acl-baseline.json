@@ -32,6 +32,7 @@
       "hermes_store_host": [
         "app_private.hermes_store_acquire_refresh_v1(jsonb)",
         "app_private.hermes_store_activate_v1(jsonb)",
+        "app_private.hermes_store_bind_expense_statement_v1(jsonb)",
         "app_private.hermes_store_claim_private_command_v1(jsonb)",
         "app_private.hermes_store_connection_settings_v1(jsonb)",
         "app_private.hermes_store_dispatch_private_command_v1(jsonb)",
@@ -57,6 +58,7 @@
       "hermes_store_executor": [
         "app_private.hermes_store_acquire_refresh_v1(jsonb)",
         "app_private.hermes_store_activate_v1(jsonb)",
+        "app_private.hermes_store_bind_expense_statement_v1(jsonb)",
         "app_private.hermes_store_claim_private_command_v1(jsonb)",
         "app_private.hermes_store_connection_settings_v1(jsonb)",
         "app_private.hermes_store_dispatch_private_command_v1(jsonb)",

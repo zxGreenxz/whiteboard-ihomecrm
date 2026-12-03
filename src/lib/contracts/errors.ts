@@ -114,6 +114,8 @@ const MA_SQLSTATE: Readonly<Record<string, ErrorCategory>> = {
   // HS001 là trạng thái đã đổi (xem trước lại).
   HD001: "internal_invariant",
   HS001: "conflict",
+  // Bảng kê viết chưa đủ phiếu hoặc ảnh. SQL hoàn tác cả lô và xử lý mã này bên trong giao dịch.
+  HS002: "internal_invariant",
   // C07 (20261026234255): HC001 = tập dượt kiểm hoãn của bước ghi hoá đơn Hermes sau khi chốt biên nhận (SET CONSTRAINTS ALL IMMEDIATE rồi
   // tự lùi); chính hàm bắt (WHEN SQLSTATE 'HC001'), không ra tới client — lọt ra là chốt chặn vỡ.
   HC001: "internal_invariant",

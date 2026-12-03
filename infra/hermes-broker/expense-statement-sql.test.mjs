@@ -1,0 +1,262 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { expenseSetup, file, binding, ORG, USER, CATEGORY, BUILDING, uid } from './expense-write-fixture.mjs';
+import { SCOPE, RESTRICTED_CATEGORY } from './finance-fixture.mjs';
+import { ACCOUNT, INSTANCE, GENERATION } from '../hermes-zalo-router/private-command-fixture.mjs';
+
+const action = 'expense.statement_create';
+const grants = ['income_expenses.add_photo', 'income_expenses.statement_create'];
+const media = ['a', 'b'].map((c, i) => ({ sha256: c.repeat(64), mime: i ? 'image/png' : 'image/jpeg', bytes: 1500 + i }));
+const photos = media.map((p, i) => ({ ...p, photoRef: 'zimg_' + ['c', 'd'][i].repeat(32) }));
+const stage = uid(590);
+const sourceText = 'Tạo tất cả phiếu chi theo bảng kê, gắn cả hai ảnh';
+const sourceRpc = 'SELECT public.hermes_zalo_expense_statement_order_v1($1,$2,$3,$4,$5,$6,$7,$8::jsonb) result';
+const storeRpc = 'SELECT app_private.hermes_store_bind_expense_statement_v1($1) result';
+const writeRpc = 'SELECT public.hermes_expense_statement_v1($1,$2,$3,$4,$5,$6,$7,$8,$9) result';
+const setter = 'SELECT public.hermes_set_statement_service_category_v1($1,$2,$3) result';
+const path = (orderId, f) => USER + '/hermes-' + orderId + '-' + stage + '-' + f.sha256 + (f.mime === 'image/png' ? '.png' : '.jpg');
+const evidence = o => media.map(f => 'https://example.supabase.co/storage/v1/object/public/income-expense-attachments/' + path(o, f));
+const build = (orderId, count = 22, override = {}) => {
+  const items = Array.from({length: count}, (_, i) => ({ sourceRow: i + 1, buildingName: 'toa a', roomName: 'P101',
+    amount: 30000 + i, content: 'dịch vụ kiểm thử ' + i, category: 'Sửa chữa', ...override }));
+  const expense = items.reduce((s, i) => s + i.amount, 0);
+  return { orderId, items, photos, totals: { count, expense, offset: -1000, paid: expense - 1000 } };
+};
+
+test('authorized Zalo batch, CRM records and attachment evidence share one transaction', { timeout: 180000 }, async t => {
+  const { db, call, run, rollbackCase } = await expenseSetup(t);
+  // Use the actual policy, binding, expense resolver and receipt SQL. Storage/auth/CRM are disposable ports.
+  await db.exec(file('hermes_expense_create_30_v1'));
+  await db.exec("CREATE SCHEMA storage; CREATE TABLE storage.objects(bucket_id text,name text,owner_id text,owner uuid,metadata jsonb,user_metadata jsonb,archived_at timestamptz,is_delete_marker boolean);");
+  await db.exec("CREATE TABLE app_private.storage_object_links(bucket_id text,object_name text,organization_id uuid,owner_user_id uuid,derivation text);");
+  await db.exec("CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('session_id',current_setting('request.jwt.claim.session',true),'iss','https://example.supabase.co/auth/v1') $$;");
+  await db.exec(file('hermes_expense_photo_write_v1')); await db.exec(file('hermes_voucher_photo_batch_v1'));
+  // v9 picker and role catalog are external ports here. v10 computes the real three-way scope intersection.
+  await db.exec(`CREATE FUNCTION app_private.authorize_tenant_action_v3(u uuid,o uuid,k text,b uuid,c uuid) RETURNS TABLE(allowed boolean)
+      LANGUAGE sql AS $$ SELECT EXISTS(SELECT 1 FROM public.fixture_acl a WHERE a.permission=k AND a.allowed AND u=auth.uid() AND o='${ORG}'::uuid) $$;
+    CREATE FUNCTION public.hermes_org_policy_options_v9(o uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object(
+      'organizationId',o,'userId',auth.uid(),'choices',jsonb_build_object('action','[]'::jsonb)) $$;
+    CREATE FUNCTION public.hermes_connection_options_v9(o uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object(
+      'organizationId',o,'userId',auth.uid(),'authorizationVersion',1,'policyVersion',1,'enabled',true,'action','[]'::jsonb,'scopes','[]'::jsonb) $$;
+    CREATE FUNCTION public.hermes_connection_context_v9(cid uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object(
+      'organizationId',c.organization_id,'userId',auth.uid(),'authorizationVersion',1,'policyVersion',p.version,'scopeIds',c.scope_ids,
+      'restrictions',jsonb_build_object('action',c.action_capabilities),'companyCeilings',jsonb_build_object('action',p.action_capabilities),
+      'effective',jsonb_build_object('action','[]'::jsonb)) FROM app_private.hermes_connections c JOIN app_private.hermes_org_policies p ON p.organization_id=c.organization_id WHERE c.id=cid $$;`);
+  const perm = file('authz_admin_write_rpcs').match(/create or replace function app_private\.require_perm_v1\([\s\S]*?\$fn\$;/i);
+  assert.ok(perm); await db.exec(perm[0]);
+  const sql = file('hermes_zalo_expense_statement_v1');
+  await db.exec(sql); await db.exec(sql);
+  for (const table of ['hermes_connections', 'hermes_org_policies']) {
+    await db.query('UPDATE app_private.' + table + ' SET action_capabilities=action_capabilities||$1::text[]', [grants]);
+  }
+  const nowMs = async () => Number((await db.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms);
+  const order = async (message = 'event1', custom = {}) => {
+    await db.exec("UPDATE public.zalo_worker_lease SET heartbeat_at=clock_timestamp()");
+    const args = { account: ACCOUNT, instance: INSTANCE, generation: GENERATION, sender: '456', message,
+      sent: await nowMs(), command: sourceText, images: media, ...custom };
+    return call(sourceRpc, [args.account,args.instance,args.generation,args.sender,args.message,args.sent,args.command,JSON.stringify(args.images)], { role: 'service_role' });
+  };
+  const bind = (p, b = binding) => call(storeRpc, [JSON.stringify({binding:b, requestId:p.orderId,params:p})], {role:'hermes_store_executor'});
+  const apply = (p, grant, upload = stage) => call(writeRpc, [binding,action,'auto',p.orderId,p,null,null,upload,grant]);
+  const install = async (orderId, fs = media) => {
+    for (const f of fs) {
+      const name = path(orderId, f);
+      await db.query("INSERT INTO storage.objects(bucket_id,name,owner_id,metadata,user_metadata) VALUES('income-expense-attachments',$1,$2,$3,$4)", [name,USER,{size:f.bytes,mimetype:f.mime},{sha256:f.sha256}]);
+      await db.query("INSERT INTO app_private.storage_object_links(bucket_id,object_name,owner_user_id,derivation) VALUES('income-expense-attachments',$1,$2,'QUARANTINE')", [name,USER]);
+    }
+  };
+  const examine = () => db.query("SELECT id,attachments FROM public.income_expenses WHERE code LIKE 'PC2610%' ORDER BY code");
+  const task = (title, fn) => t.test(title, () => rollbackCase(fn));
+
+  await task('worker proof requires the bound peer, live generation, distinct images and company opt-in', async () => {
+    for (const change of [{ sender:'123' },{ sender:'999' },{ generation:uid(511) },{ sent:1 },{ images:[media[0]] },{ images:[media[0],media[0]] }]) {
+      assert.equal(await order('bad', change), null);
+    }
+    assert.equal((await db.query("SELECT has_function_privilege('authenticated','public.hermes_zalo_expense_statement_order_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb)','EXECUTE') allowed")).rows[0].allowed, false);
+    assert.equal((await db.query("SELECT has_schema_privilege('authenticated','app_private','USAGE') allowed")).rows[0].allowed, false);
+    const {orderId} = await order();
+    assert.equal((await order('resend')).orderId, orderId);
+    await db.query("UPDATE app_private.hermes_org_policies SET action_capabilities=array_remove(action_capabilities,'income_expenses.statement_create')");
+    assert.equal(await order('no-policy'), null);
+  });
+  await task('incorrect source row, totals, photo pair, connection and direct calls cannot create vouchers', async () => {
+    const {orderId} = await order(); const p = build(orderId);
+    assert.equal((await bind({...p, totals:{...p.totals,expense:p.totals.expense+1}})).reason, 'invalid_params');
+    assert.equal((await bind({...p, items:p.items.toReversed()})).reason, 'invalid_params');
+    assert.equal((await bind({...p, photos:[photos[0], {...photos[1], bytes:photos[1].bytes+1}]})).reason, 'evidence_required');
+    assert.equal((await bind(p,{ ...binding,expectedEpoch:99 })).reason,'not_allowed');
+    const {grant} = await bind(p);
+    assert.equal((await bind({...p,items:p.items.map(i=>({...i,content:'changed'}))})).reason,'request_conflict');
+    assert.equal((await apply(p,'0'.repeat(64))).reason,'not_allowed');
+    assert.equal((await apply(build(orderId,31),grant)).reason,'invalid_params');
+    assert.equal((await examine()).rows.length,0);
+  });
+  await task('a fresh album with reversed originals recovers the same receipt; the original provider event stays immutable', async () => {
+    const sent = await nowMs();
+    const {orderId} = await order('first-order',{sent,images:media.toReversed()});
+    const p = build(orderId, 3); const {grant} = await bind({...p,photos:photos.toReversed()});
+    await install(orderId);
+    const first = await apply(p, grant);
+    assert.equal(first.kind, 'applied');
+    assert.equal(await order('first-order',{sent,images:media}), null);
+    assert.deepEqual(await order('reordered-album',{images:media}),{orderId});
+    assert.deepEqual(await bind(p),{grant,replay:true});
+    assert.deepEqual(await apply({...p,photos:photos.toReversed()},grant),first);
+    assert.deepEqual((await examine()).rows.map(r=>r.attachments),Array.from({length:3},()=>evidence(orderId)));
+  });
+  for (const count of [1,5,22,23,30]) {
+    await task(count+' source rows have two unique originals each and grant replay returns the original IDs', async () => {
+      const {orderId} = await order(); const p = build(orderId,count); const {grant} = await bind(p);
+      await install(orderId);
+      const out = await apply(p,grant);
+      assert.equal(out.kind,'applied', JSON.stringify(out));
+      assert.equal(out.result.voucherCount,count); assert.equal(out.result.photoCount,2); assert.deepEqual(out.result.totals,p.totals);
+      const rows = (await examine()).rows;
+      assert.equal(new Set(rows.map(x=>x.id)).size,count);
+      assert.deepEqual(rows.map(x=>x.attachments),Array.from({length:count},()=>evidence(orderId)));
+      assert.deepEqual(rows.map(x=>x.id),out.result.vouchers.map(x=>x.voucherId));
+      await db.exec("DELETE FROM storage.objects; UPDATE app_private.hermes_expense_statement_orders SET expires_at=now()-interval '1 day'");
+      const renewed = {...p, photos:photos.map((f,i)=>({...f,photoRef:'zimg_'+['e','f'][i].repeat(32)}))};
+      assert.deepEqual(await bind(renewed),{grant,replay:true});
+      assert.deepEqual(await apply(renewed,grant,uid(595)),out);
+    });
+  }
+  await task('missing or cross-org second object never links the first; recovery stages the correct bytes once', async () => {
+    const {orderId} = await order(); const p = build(orderId); const {grant} = await bind(p);
+    await install(orderId,[media[0]]); assert.equal((await apply(p,grant)).reason,'evidence_required');
+    assert.equal((await db.query('SELECT organization_id FROM app_private.storage_object_links')).rows[0].organization_id,null);
+    await install(orderId,[media[1]]);
+    const n = path(orderId,media[1]);
+    await db.query('UPDATE app_private.storage_object_links SET organization_id=$1 WHERE object_name=$2',[uid(512),n]);
+    assert.equal((await apply(p,grant)).reason,'evidence_required'); assert.equal((await examine()).rows.length,0);
+    await db.query('UPDATE app_private.storage_object_links SET organization_id=NULL WHERE object_name=$1',[n]);
+    assert.equal((await apply(p,grant)).kind,'applied');
+  });
+  await task('row 6 web failure rolls back earlier rows, receipt and media adoption', async () => {
+    const {orderId} = await order(); const p = build(orderId); const {grant} = await bind(p); await install(orderId);
+    await db.exec("CREATE FUNCTION public.fixture_abort_six() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.name='dịch vụ kiểm thử 5' THEN RAISE EXCEPTION 'web writer rejected row'; END IF; RETURN NEW; END $$; CREATE TRIGGER fixture_abort BEFORE INSERT ON public.income_expenses FOR EACH ROW EXECUTE FUNCTION public.fixture_abort_six()");
+    const result=await apply(p,grant); assert.equal(result.kind,'rejected'); assert.equal(result.item,6);
+    assert.equal((await examine()).rows.length,0);
+    assert.equal((await db.query('SELECT count(*)::int n FROM app_private.hermes_action_receipts WHERE request_id=$1',[orderId])).rows[0].n,0);
+    assert.equal((await db.query('SELECT count(*)::int n FROM app_private.storage_object_links WHERE organization_id IS NOT NULL')).rows[0].n,0);
+    await db.exec('DROP TRIGGER fixture_abort ON public.income_expenses'); assert.equal((await apply(p,grant)).kind,'applied');
+  });
+  await task('a matching prior legacy voucher blocks the entire batch; a cancelled voucher can be re-entered', async () => {
+    const {orderId}=await order(); const batch=build(orderId,5); const {grant}=await bind(batch); await install(orderId);
+    const legacy={items:[{...batch.items[3]}]}; delete legacy.items[0].sourceRow;
+    const preview=await run('expense.create','preview',uid(519),legacy);
+    const written=await run('expense.create','apply',uid(519),legacy,{resolved:preview.resolved,basis:preview.basis});
+    assert.equal(written.kind,'applied'); const first=(await examine()).rows[0];
+    const found=await apply(batch,grant); assert.equal(found.kind,'needs_input'); assert.equal(found.field,'voucher');
+    assert.ok(found.candidates[0].name.startsWith('PC')); assert.equal((await examine()).rows.length,1);
+    await db.query("UPDATE public.income_expenses SET approval_status='CANCELLED' WHERE id=$1",[first.id]);
+    assert.equal((await apply(batch,grant)).result.voucherCount,5);
+  });
+  await task('an expired uncommitted grant and revoked opt-in deny all rows', async () => {
+    const {orderId} = await order(); const p = build(orderId); const {grant}=await bind(p); await install(orderId);
+    await db.exec("UPDATE app_private.hermes_expense_statement_orders SET expires_at=now()-interval '1 hour'");
+    assert.equal((await apply(p,grant)).reason,'evidence_required');
+    await db.exec("UPDATE app_private.hermes_org_policies SET action_capabilities=array_remove(action_capabilities,'income_expenses.add_photo')");
+    assert.equal((await bind(p)).reason,'not_allowed');
+    assert.equal((await examine()).rows.length,0);
+  });
+  await task('admin v10 exposes active expense choices, enforces CAS and requires users.edit', async () => {
+    const read='SELECT public.hermes_org_policy_options_v10($1) result';
+    await assert.rejects(call(read,[ORG]),e=>e.code==='42501');
+    await assert.rejects(call(setter,[ORG,CATEGORY,null]),e=>e.code==='42501');
+    await db.query("INSERT INTO public.fixture_acl(permission,building_ids) VALUES('users.edit',$1)",[[BUILDING]]);
+    const data=await call(read,[ORG]);
+    assert.deepEqual(data.choices.action,['income_expenses.create',...grants]);
+    assert.equal(data.statementServiceCategory.categoryId,null);
+    assert.ok(data.statementServiceCategory.choices.some(x=>x.id===CATEGORY));
+    assert.ok(!data.statementServiceCategory.choices.some(x=>x.id===RESTRICTED_CATEGORY));
+    await assert.rejects(call(setter,[ORG,RESTRICTED_CATEGORY,null]),e=>e.code==='22023');
+    assert.deepEqual(await call(setter,[ORG,CATEGORY,null]),{categoryId:CATEGORY});
+    await assert.rejects(call(setter,[ORG,null,null]),e=>e.code==='PT409');
+    assert.equal((await call(read,[ORG])).statementServiceCategory.categoryId,CATEGORY);
+    assert.deepEqual(await call(setter,[ORG,null,CATEGORY]),{categoryId:null});
+    const options='SELECT public.hermes_connection_options_v10($1) result', context='SELECT public.hermes_connection_context_v10($1) result';
+    assert.deepEqual((await call(options,[ORG])).action,['income_expenses.create',...grants]);
+    assert.deepEqual((await call(options,[ORG])).scopes.map(x=>x.scopeId),[SCOPE]);
+    assert.deepEqual((await call(context,[binding.connectionId])).effective.action,['income_expenses.create',...grants]);
+    await db.exec("UPDATE public.fixture_acl SET allowed=false WHERE permission='income_expenses.view'");
+    assert.deepEqual((await call(options,[ORG])).action,[]);
+    assert.deepEqual((await call(context,[binding.connectionId])).effective.action,[]);
+  });
+  await task('maintenance uses the configured category for an omitted label and the generic literal Điện máy', async () => {
+    const {orderId}=await order(); const p=build(orderId,2,{content:'Vệ sinh máy lạnh và sửa máy giặt'});
+    delete p.items[0].category; p.items[1].category='ĐIỆN MÁY'; const {grant}=await bind(p); await install(orderId);
+    assert.equal((await apply(p,grant)).kind,'needs_input');
+    await db.query('INSERT INTO app_private.hermes_statement_service_categories VALUES($1,$2)',[ORG,CATEGORY]);
+    const out=await apply(p,grant); assert.equal(out.kind,'applied',JSON.stringify(out));
+  });
+  await task('purchase and explicit other labels never use the service default; a newly attested correction can recover an unresolved pair', async () => {
+    const {orderId}=await order(); const p=build(orderId,2,{content:'Mua máy giặt mới',category:'Điện máy'});
+    await db.query('INSERT INTO app_private.hermes_statement_service_categories VALUES($1,$2)',[ORG,CATEGORY]);
+    const {grant}=await bind(p); await install(orderId);
+    assert.equal((await apply(p,grant)).kind,'needs_input');
+    assert.equal((await examine()).rows.length,0);
+    p.items.forEach(row=>{row.category='Sửa chữa';});
+    assert.equal((await bind(p)).reason,'request_conflict');
+    assert.equal((await order('verified-new-command')).orderId,orderId);
+    const replacement=await bind(p); assert.notEqual(replacement.grant,grant);
+    assert.equal((await apply(p,grant)).reason,'not_allowed');
+    assert.equal((await apply(p,replacement.grant)).kind,'applied');
+  });
+});
+
+test('inherited CRM registry projects statement capability without enrolling a company or expanding legacy connections', { timeout: 120000 }, async t => {
+  const {db,call}=await expenseSetup(t);
+  const inherited=file('hermes_inherit_crm_limits_v1');
+  const from=inherited.indexOf('ALTER TABLE app_private.hermes_connections');
+  const to=inherited.indexOf('CREATE OR REPLACE FUNCTION app_private.hermes_validate_exclusions_v2');
+  assert.ok(from>=0 && to>from);
+  // Exact production DDL and both trigger bodies. Registry writes drive projection.
+  await db.exec(inherited.slice(from,to));
+  const liveBinding=file('hermes_zalo_stable_binding_v1').match(/CREATE OR REPLACE FUNCTION app_private\.hermes_private_command_connection_v1\([\s\S]*?END \$\$;/i);
+  assert.ok(liveBinding); await db.exec(liveBinding[0]);
+  await db.exec(file('hermes_expense_create_30_v1'));
+  await db.exec("CREATE SCHEMA storage; CREATE TABLE storage.objects(bucket_id text,name text,owner_id text,owner uuid,metadata jsonb,user_metadata jsonb,archived_at timestamptz,is_delete_marker boolean); CREATE TABLE app_private.storage_object_links(bucket_id text,object_name text,organization_id uuid,owner_user_id uuid,derivation text)");
+  await db.exec(file('hermes_expense_photo_write_v1')); await db.exec(file('hermes_voucher_photo_batch_v1'));
+  const legacy=uid(584);
+  await db.query("INSERT INTO app_private.hermes_connections(id,assistant_id,organization_id,user_id,state,credential_ref,activation_operation_id,intent_digest,intent_expires_at,action_capabilities) SELECT $1,assistant_id,organization_id,user_id,'ACTIVE',credential_ref,$1,intent_digest,intent_expires_at,ARRAY['income_expenses.create','income_expenses.add_photo'] FROM app_private.hermes_connections WHERE id=$2",[legacy,binding.connectionId]);
+  await db.query("UPDATE app_private.hermes_connections SET permission_mode='inherit_crm',scope_mode='unrestricted' WHERE id=$1",[binding.connectionId]);
+  const connection=async id=>(await db.query('SELECT action_capabilities AS actions,epoch,credential_ref FROM app_private.hermes_connections WHERE id=$1',[id])).rows[0];
+  const statement=grants[1];
+  const before=await connection(binding.connectionId), legacyBefore=await connection(legacy);
+  assert.ok(['income_expenses.create','income_expenses.add_photo'].every(k=>before.actions.includes(k)));
+  assert.ok(!before.actions.includes(statement));
+  await db.exec(file('hermes_zalo_expense_statement_v1'));
+  const projected=await connection(binding.connectionId);
+  assert.deepEqual(projected,{...before,actions:[...before.actions,statement].sort()});
+  assert.deepEqual(await connection(legacy),legacyBefore);
+  const workerOrder=async message=>{
+    await db.exec('UPDATE public.zalo_worker_lease SET heartbeat_at=clock_timestamp()');
+    const tick=Number((await db.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint ms')).rows[0].ms);
+    return call(sourceRpc,[ACCOUNT,INSTANCE,GENERATION,'456',message,tick,sourceText,JSON.stringify(media)],{role:'service_role'});
+  };
+  // Cloned fixture already has the old creating right. Give the company its pre-existing
+  // add-photo right, then test the separate opt-in exactly as a registry rollout sees it.
+  await db.query('UPDATE app_private.hermes_org_policies SET action_capabilities=array_append(action_capabilities,$1) WHERE organization_id=$2',[grants[0],ORG]);
+  assert.equal(await workerOrder('company-has-not-enabled'),null);
+  await db.query('UPDATE app_private.hermes_org_policies SET action_capabilities=array_append(action_capabilities,$1) WHERE organization_id=$2',[statement,ORG]);
+  const {orderId}=await workerOrder('company-enabled');
+  const plan=build(orderId,1);
+  const trustedBind=()=>call(storeRpc,[{binding,requestId:orderId,params:plan}],{role:'hermes_store_executor'});
+  const {grant}=await trustedBind(); assert.match(grant,/^[0-9a-f]{64}$/);
+  for(const blocked of [statement,grants[0],'income_expenses.create']) {
+    await db.query('UPDATE app_private.hermes_connections SET excluded_action=ARRAY[$1::text] WHERE id=$2',[blocked,binding.connectionId]);
+    const excluded=await connection(binding.connectionId);
+    assert.ok(!excluded.actions.includes(blocked));
+    assert.equal(excluded.epoch,before.epoch);
+    assert.equal(await workerOrder('excluded-'+blocked.replaceAll('.','-')),null);
+    assert.equal((await trustedBind()).reason,'not_allowed');
+  }
+  await db.query("UPDATE app_private.hermes_connections SET excluded_action='{}' WHERE id=$1",[binding.connectionId]);
+  assert.deepEqual(await trustedBind(),{grant,replay:false});
+  await db.query('UPDATE app_private.hermes_org_policies SET action_capabilities=array_remove(action_capabilities,$1) WHERE organization_id=$2',[statement,ORG]);
+  assert.equal((await trustedBind()).reason,'not_allowed');
+  assert.equal(await workerOrder('company-revoked'),null);
+  assert.deepEqual(await connection(binding.connectionId),projected);
+  assert.deepEqual(await connection(legacy),legacyBefore);
+});

@@ -114,6 +114,50 @@ test('a lost upload receipt triggers cleanup; an empty delete receipt is reporte
   }
 });
 
+test('bảng kê chỉ ghi sau grant nội bộ của đúng order, kết nối và bộ chứng từ; retry đã ghi bỏ qua cache', async () => {
+  const secondBytes = Buffer.from('second synthetic proof');
+  const second = { ...photo, data: secondBytes, meta: { ...metadata, photoRef: 'zimg_' + 'f'.repeat(32),
+    sha256: hash(secondBytes), bytes: secondBytes.length } };
+  const params = { orderId: id, items: [{ sourceRow: 1, buildingName: 'Tòa thử', amount: 10000, content: 'Vệ sinh máy' }],
+    photos: [metadata, second.meta], totals: { count: 1, expense: 10000, offset: 0, paid: 10000 } };
+  const input = { op: 'run', action: 'expense.statement_create', requestId: id, phase: 'auto', params };
+  const hooks = { signal: AbortSignal.timeout(4000), onDispatch(){}, onRejected(){} };
+  const grant = 'e'.repeat(64);
+  for (const mode of ['missing', 'refused', 'fresh', 'replay']) {
+    const calls = [];
+    const reads = createActionReads({ ...storageConfig, catalog: expenseCatalog(), dependencyScope: { track: fn => fn() },
+      statementOrders: mode === 'missing' ? undefined : { async call(op, args) {
+        assert.equal(op, 'bindExpenseStatement');
+        assert.deepEqual(args, { binding, requestId: id, params });
+        calls.push('bind');
+        return mode === 'refused' ? { outcome: 'rejected', reason: 'request_conflict' } : { grant, replay: mode === 'replay' };
+      } },
+      voucherPhotos: { resolve(actor, image) {
+        assert.equal(mode, 'fresh'); assert.deepEqual(actor, binding);
+        return [photo, second].find(item => item.meta.sha256 === image.sha256);
+      } },
+      fetch: async (url, opts) => {
+        assert.equal(opts.headers.authorization, 'Bearer ' + accessToken);
+        if (!url.includes('/rpc/')) { calls.push('upload'); return new Response(null,{ status: 200 }); }
+        const args = JSON.parse(opts.body);
+        if (url.endsWith('/rpc/hermes_action_status_v1')) {
+          assert.equal(mode, 'replay'); calls.push('status');
+          assert.deepEqual(args, { p_binding: binding, p_request_id: id });
+          return Response.json({ kind: 'status', outcome: 'applied', action: input.action, result: { voucherCount: 1 } });
+        }
+        calls.push('apply');
+        assert.ok(url.endsWith('/rpc/hermes_expense_statement_v1')); assert.deepEqual(args.p_params, params);
+        assert.deepEqual([args.p_phase,args.p_grant,args.p_request_id,args.p_binding], ['auto',grant,id,binding]);
+        return Response.json({ kind: 'applied', result: { voucherCount: 1, uploadId: args.p_upload_id } });
+      } });
+    const operation = reads.execute('run', { binding, accessToken, input }, hooks);
+    if (mode === 'missing') await assert.rejects(operation, { reason: 'action_disabled' });
+    else if (mode === 'refused') assert.deepEqual(await operation, { kind: 'rejected', reason: 'request_conflict' });
+    else assert.deepEqual(await operation, { kind: 'applied', result: { voucherCount: 1 } });
+    assert.deepEqual(calls, { missing: [], refused: ['bind'], fresh: ['bind','upload','upload','apply'], replay: ['bind','status'] }[mode]);
+  }
+});
+
 test('batch uses one RPC with the caller JWT after uploading both distinct photos; a failed second upload cleans the first', async () => {
   const second = { ...photo, data: Buffer.from('another fixture'), meta: { ...metadata,
     photoRef: 'zimg_'+'e'.repeat(32), sha256: hash(Buffer.from('another fixture')) } };

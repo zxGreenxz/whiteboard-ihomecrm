@@ -127,7 +127,7 @@ test('list unique (review #391, learning.decide "duyệt 1-3, 2"): phần tử v
     assert.throws(bad, /invalid_action_catalog/);
 });
 
-test('list/record (Đợt 2: lô Thu chi ≤ 5 khoản, Hợp đồng ≤ 20 HĐ): khai sai ⇒ lỗi nạp; kiểm từng phần tử với đường dẫn tĩnh', () => {
+test('list/record: giới hạn danh sách mặc định và từng trường được kiểm với đường dẫn tĩnh', () => {
   const item = param.record({ buildingName: param.name('building'), amount: param.vnd(), note: param.text(1, 20, { optional: true }) });
   const batch = defineAction({ ...base, id: 'probe.batch', params: { items: param.list(item, { max: 3 }), codes: param.list(param.name('voucher'), { max: 2, optional: true }) } });
   // Khai sai: record đứng riêng, list lồng list/ảnh/record rỗng, phần tử tuỳ chọn, giới hạn ngoài 1–20, record > 12 trường.

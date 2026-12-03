@@ -22,6 +22,17 @@ function setup(timeoutMs=30000){
 beforeEach(()=>{vi.stubEnv('VITE_SUPABASE_URL',URL);vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY','sb_publishable_fixture');});
 afterEach(()=>{vi.unstubAllEnvs();vi.useRealTimers();vi.restoreAllMocks();});
 describe('human Hermes company policy client',()=>{
+  it('saves only an offered expense service category after reading it, with its prior ID as a concurrency check',async()=>{
+    const s=setup(), value=example();
+    value.statementServiceCategory={ categoryId:null, choices:[{id:OTHER,label:'Điện lạnh'}] };
+    await expect(s.client.setCategory(OTHER)).rejects.toMatchObject({code:'invalid_request'});
+    s.fetch.mockResolvedValueOnce(json(value));await s.client.load();
+    await expect(s.client.setCategory(SCOPE)).rejects.toMatchObject({code:'invalid_request'});
+    s.fetch.mockResolvedValueOnce(json({categoryId:OTHER}));await expect(s.client.setCategory(OTHER)).resolves.toEqual({categoryId:OTHER});
+    expect(s.fetch.mock.calls[1][0]).toBe(URL+'/rest/v1/rpc/hermes_set_statement_service_category_v1');
+    expect(JSON.parse(s.fetch.mock.calls[1][1]!.body as string)).toEqual({p_org:ORG,p_category_id:OTHER,p_expected_category_id:null});
+    await expect(s.client.setCategory(null)).rejects.toMatchObject({code:'invalid_request'});
+  });
   it('reads the neutral company ceiling without creating policy and only saves an explicit change with version-zero CAS',async()=>{
     const s=setup(),value=example();
     value.policy={organizationId:ORG,version:0,enabled:true,read:['assistant.context.read','rooms.view'],action:[],scopeIds:[SCOPE]};
@@ -33,10 +44,10 @@ describe('human Hermes company policy client',()=>{
     s.fetch.mockResolvedValueOnce(json(ack));await expect(s.client.save(narrowed)).resolves.toEqual(ack);
     expect(JSON.parse(s.fetch.mock.calls[1][1]!.body as string)).toMatchObject({p_expected_version:0,p_read:['assistant.context.read'],p_scope_ids:[]});
   });
-  it('negotiates read-only v8 only when v9 is definitively absent, with the same organization and bearer',async()=>{
+  it('negotiates read-only v9 only when v10 is definitively absent, with the same organization and bearer',async()=>{
     const s=setup();s.fetch.mockResolvedValueOnce(denial('PGRST202',404));s.fetch.mockResolvedValueOnce(json(example()));
     await expect(s.client.load()).resolves.toEqual(example());
-    expect(s.fetch.mock.calls.map(([url])=>url)).toEqual([URL+'/rest/v1/rpc/hermes_org_policy_options_v9',URL+'/rest/v1/rpc/hermes_org_policy_options_v8']);
+    expect(s.fetch.mock.calls.map(([url])=>url)).toEqual([URL+'/rest/v1/rpc/hermes_org_policy_options_v10',URL+'/rest/v1/rpc/hermes_org_policy_options_v9']);
     expect(s.fetch.mock.calls[0][1]!.body).toEqual(s.fetch.mock.calls[1][1]!.body);
     expect(s.fetch.mock.calls[0][1]!.headers).toEqual(s.fetch.mock.calls[1][1]!.headers);
   });
@@ -49,10 +60,10 @@ describe('human Hermes company policy client',()=>{
     await expect(s.client.save(s.input())).rejects.toMatchObject({code:'policy_outcome_unknown',outcomeUnknown:true});
     expect(s.fetch).toHaveBeenCalledTimes(2);
   });
-  it('keeps v1 compatibility after exact missing v9 through v2 while refusing malformed v8 fallback',async()=>{
-    const s=setup();for(let i=0;i<8;i++)s.fetch.mockResolvedValueOnce(denial('PGRST202',404));s.fetch.mockResolvedValueOnce(json(example()));
+  it('keeps v1 compatibility after exact missing v10 through v2 while refusing malformed fallback',async()=>{
+    const s=setup();for(let i=0;i<9;i++)s.fetch.mockResolvedValueOnce(denial('PGRST202',404));s.fetch.mockResolvedValueOnce(json(example()));
     await expect(s.client.load()).resolves.toEqual(example());
-    expect(s.fetch.mock.calls.map(([url])=>url)).toEqual([9,8,7,6,5,4,3,2,1].map(version=>URL+`/rest/v1/rpc/hermes_org_policy_options_v${version}`));
+    expect(s.fetch.mock.calls.map(([url])=>url)).toEqual([10,9,8,7,6,5,4,3,2,1].map(version=>URL+`/rest/v1/rpc/hermes_org_policy_options_v${version}`));
     const malformed=setup();malformed.fetch.mockResolvedValueOnce(denial('PGRST202',404));malformed.fetch.mockResolvedValueOnce(json({code:'PGRST202'},404));
     await expect(malformed.client.load()).rejects.toMatchObject({code:'backend_unavailable'});expect(malformed.fetch).toHaveBeenCalledTimes(2);
   });
@@ -66,7 +77,7 @@ describe('human Hermes company policy client',()=>{
   it('reads selected-org options then writes the existing versioned RPC with the browser JWT and explicit org header',async()=>{
     const s=setup();await expect(s.client.load()).resolves.toEqual(example());s.fetch.mockResolvedValueOnce(json(s.ack()));
     await expect(s.client.save(s.input())).resolves.toEqual(s.ack());
-    expect(s.fetch.mock.calls.map(([url])=>url)).toEqual([URL+'/rest/v1/rpc/hermes_org_policy_options_v9',URL+'/rest/v1/rpc/hermes_set_org_policy_v1']);
+    expect(s.fetch.mock.calls.map(([url])=>url)).toEqual([URL+'/rest/v1/rpc/hermes_org_policy_options_v10',URL+'/rest/v1/rpc/hermes_set_org_policy_v1']);
     expect(s.fetch.mock.calls[1][1]).toMatchObject({method:'POST',mode:'cors',credentials:'omit',redirect:'error',cache:'no-store',headers:{
       authorization:'Bearer fixture.browser.jwt',apikey:'sb_publishable_fixture','x-organization-id':ORG,'content-profile':'public'}});
     expect(JSON.parse(s.fetch.mock.calls[1][1]!.body as string)).toEqual({p_org:ORG,p_expected_version:2,p_enabled:true,p_read:s.input().read,p_action:[],p_scope_ids:[SCOPE]});

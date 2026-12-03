@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-03T05:02:55.998Z",
+  "generatedAt": "2026-12-03T08:02:20.593Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1011,
-    "unknown": 86,
+    "unknown": 88,
     "catalog-proven": 209,
     "superseded": 15
   },
@@ -15107,6 +15107,34 @@
       "state": "catalog-proven",
       "evidence": [
         "catalog:function:public.check_contract_representative"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261203070221_hermes_expense_create_30_v1.sql",
+      "version": "20261203070221",
+      "name": "hermes_expense_create_30_v1",
+      "scheme": "timestamp14",
+      "sha256": "11c251966480f0e754a8722d12f0e8caad26a56c3f3f18b4956ba7d7c5c14942",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261203070952_hermes_zalo_expense_statement_v1.sql",
+      "version": "20261203070952",
+      "name": "hermes_zalo_expense_statement_v1",
+      "scheme": "timestamp14",
+      "sha256": "650d658c2fa6cea78b470aa48295cec6ed98eff218eb3e99007775b7d3d437c2",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.hermes_expense_statement_orders",
+        "table:app_private.hermes_expense_statement_events",
+        "table:app_private.hermes_statement_service_categories",
+        "function:app_private.hermes_statement_photos_ok_v1",
+        "function:public.hermes_zalo_expense_statement_order_v1"
       ]
     },
     {

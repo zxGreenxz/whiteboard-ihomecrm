@@ -1100,6 +1100,28 @@
           "trich_doan": "RAISE EXCEPTION 'Unexpected delete on %',scenario;"
         }
       ]
+    },
+    "supabase/migrations/20261203070952_hermes_zalo_expense_statement_v1.sql": {
+      "sha256": "650d658c2fa6cea78b470aa48295cec6ed98eff218eb3e99007775b7d3d437c2",
+      "missingObjects": [
+        "table:app_private.hermes_expense_statement_orders",
+        "table:app_private.hermes_expense_statement_events",
+        "table:app_private.hermes_statement_service_categories",
+        "function:app_private.hermes_statement_photos_ok_v1",
+        "function:public.hermes_zalo_expense_statement_order_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Bản phát hành đang chờ triển khai. Đối chiếu catalog production ngày 03/12/2026 cho thấy cả năm đối tượng còn thiếu. Migration đã chạy thử với ROLLBACK trên TEST. Dùng forward lane đã review khi đủ điều kiện phát hành.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261203070952_hermes_zalo_expense_statement_v1.sql:13",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.hermes_expense_statement_orders ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261203070952_hermes_zalo_expense_statement_v1.sql:54",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
+        }
+      ]
     }
   }
 }

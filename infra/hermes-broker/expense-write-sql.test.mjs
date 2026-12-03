@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { expenseSetup, RULES, EDIT, APPROVE, FIXES, FLOW, ROUND1, INCOME15, BUILDING16, CASHBOOK19, PICK20, WATER, IMAGE, VIRTUAL, rid, uid, code, PCCC, SYSTEM, CB2, STRANGER, BUILDING, OTHER_BUILDING, ROOM, OTHER_ROOM, CASHBOOK, FOREIGN_CASHBOOK, CATEGORY, ORG, USER } from './expense-write-fixture.mjs';
+import { expenseSetup, file, RULES, EDIT, APPROVE, FIXES, FLOW, ROUND1, INCOME15, BUILDING16, CASHBOOK19, PICK20, WATER, IMAGE, VIRTUAL, rid, uid, code, PCCC, SYSTEM, CB2, STRANGER, BUILDING, OTHER_BUILDING, ROOM, OTHER_ROOM, CASHBOOK, FOREIGN_CASHBOOK, CATEGORY, ORG, USER } from './expense-write-fixture.mjs';
 import { ACTION_REASON_CODES } from './action-reasons.mjs';
 
 // RPC trang Thu chi (Đợt 2 Mốc 2, THU-CHI-THAO-TAC-GHI.md mục 3) trên PGlite với fixture Hermes của thu chi (binding/phiên/chính
@@ -17,6 +17,48 @@ test('hermes_expense_write_v1: chạy thử không để lại dấu vết, lô 
     (SELECT count(*)::int FROM public.fixture_canonical_ops) ops`)).rows[0];
   const item = (extra = {}) => ({ buildingName: 'toa a', roomName: 'P101', amount: 350000, content: 'mua vòi nước', category: 'sửa chữa', payee: 'anh thợ', ...extra });
   const applyWith = (requestId, params, preview) => run('expense.create', 'apply', requestId, params, { resolved: preview.resolved, basis: preview.basis });
+
+  await t.test('expense.create giới hạn 30: đủ các mã, replay, rollback khoản cuối và từ chối 31', async () => {
+    await f.rollbackCase(async () => {
+      const batch = size => ({ items: Array.from({ length: size }, (_, index) => item({
+        amount: 350000 + index * 1000, content: `Bảo trì thiết bị dòng ${index + 1}`,
+      })) });
+      // Đối chứng bằng thân lõi 1–5 trước migration. Nếu bỏ migration thì ca 6 khoản không qua.
+      await assert.rejects(run('expense.create', 'preview', rid(905), batch(6)), code('22023'));
+      const migration = file('hermes_expense_create_30_v1');
+      await db.exec(migration);
+      await db.exec(migration);
+      for (const size of [5, 6, 23, 30]) {
+        const requestId = rid(910 + size), params = batch(size), before = await trace();
+        const preview = await run('expense.create', 'preview', requestId, params);
+        assert.equal(preview.kind, 'preview');
+        assert.deepEqual(preview.preview.items.map(row => [row.stt, row.content]), params.items.map((row, index) => [index + 1, row.content]));
+        assert.deepEqual(await trace(), before);
+        const applied = await applyWith(requestId, params, preview);
+        assert.equal(applied.kind, 'applied');
+        const vouchers = applied.result.vouchers;
+        assert.deepEqual(vouchers.map(row => row.amount), params.items.map(row => String(row.amount)));
+        assert.equal(new Set(vouchers.map(row => row.code)).size, size);
+        const records = (await db.query('SELECT code, name FROM public.income_expenses WHERE code=ANY($1::text[]) ORDER BY code',
+          [vouchers.map(row => row.code)])).rows;
+        assert.deepEqual(records, params.items.map((row, index) => ({ code: vouchers[index].code, name: row.content })));
+        const after = await trace();
+        assert.deepEqual([after.vouchers - before.vouchers, after.items - before.items, after.receipts - before.receipts], [size, size, 1]);
+        assert.deepEqual(await applyWith(requestId, params, preview), applied);
+        assert.deepEqual(await trace(), after);
+      }
+      const before = await trace();
+      await assert.rejects(run('expense.create', 'preview', rid(951), batch(31)), code('22023'));
+      assert.deepEqual(await trace(), before);
+      const requestId = rid(952), params = batch(30);
+      const preview = await run('expense.create', 'preview', requestId, params);
+      await db.query("UPDATE public.fixture_writer SET rejected_message='[PROFIT_LOCKED] tháng đã chốt',reject_name=$1", [params.items[29].content]);
+      assert.deepEqual(await applyWith(requestId, params, preview), { kind: 'rejected', reason: 'state_changed' });
+      assert.deepEqual(await trace(), before);
+      assert.deepEqual(await run('expense.create', 'preview', rid(953), params), { kind: 'rejected', reason: 'period_locked', item: 30 });
+      assert.deepEqual(await trace(), before);
+    });
+  });
 
   await t.test('xem trước = chạy thử hàm ghi rồi lùi: nói đúng "vào sổ ngay", không để lại phiếu, dòng, quyết định, thông báo, mã, biên nhận', async () => {
     const before = await trace();

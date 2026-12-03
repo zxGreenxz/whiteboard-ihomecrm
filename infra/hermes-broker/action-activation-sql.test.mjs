@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { createActionCatalog } from './action-catalog.mjs';
 import { HERMES_ACTION_CAPABILITIES } from './capability-contract.mjs';
 import { CONTRACT_ACTIONS } from './contract-action-contract.mjs';
-import { EXPENSE_ACTIONS, EXPENSE_ADD_PHOTO } from './expense-actions-contract.mjs';
+import { EXPENSE_ACTIONS, EXPENSE_ADD_PHOTO, EXPENSE_STATEMENT } from './expense-actions-contract.mjs';
 import { INVOICE_ACTIONS } from './invoice-actions-contract.mjs';
 import { LEARNING_ACTIONS } from './learning-action-contract.mjs';
 import { SALE_ACTIONS } from './sale-action-contract.mjs';
@@ -48,9 +48,9 @@ const fnStatement = (sql, name) => {
 
 const PAGES = Object.freeze({
   contract: { slug: 'hermes_contract_actions_activation_v1', prefix: 'contract.', actions: CONTRACT_ACTIONS },
-  // 20261030065028 activates the original expense actions. A later migration owns voucher photo attachment.
+  // The October rollout predates voucher photos and the dedicated Zalo statement capability.
   expense: { slug: 'hermes_expense_actions_activation_v1', prefix: 'expense.',
-    actions: EXPENSE_ACTIONS.filter(action => action.key !== EXPENSE_ADD_PHOTO.key) },
+    actions: EXPENSE_ACTIONS.filter(action => action.key !== EXPENSE_ADD_PHOTO.key && action.key !== EXPENSE_STATEMENT.key) },
   invoice:{ slug: 'hermes_invoice_actions_activation_v1', prefix: 'invoice.', actions: INVOICE_ACTIONS },
   // inserted: tiền tố các dòng chính sách mà CHÍNH file bật chèn (file lùi xoá lại); trang khác chỉ bật khoá.
   task: { slug: 'hermes_task_actions_activation_v1', prefix: 'task.', actions: TASK_ACTIONS, inserted: 'task.recurring_' },
@@ -250,7 +250,7 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
     assert.deepEqual(createActionCatalog([...CONTRACT_ACTIONS]).keys.filter(key => SALE_ACTIONS.includes(key)), ['sale_phong.lock_room']);
   });
 
-  await t.test('bật Thu chi và bổ sung đính ảnh theo hai migration khớp toàn bộ danh mục đang dùng', async () => {
+  await t.test('bật Thu chi, bổ sung quyền đính ảnh rồi quyền bảng kê riêng, khớp toàn bộ danh mục đang dùng', async () => {
     await inCase(async () => {
       await db.exec(plain(FORWARD.expense));
       const { id, key, class: kind } = EXPENSE_ADD_PHOTO;
@@ -259,10 +259,21 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
       for (const table of ['hermes_capabilities', 'hermes_action_policies'])
         await db.exec(statement(photo, `INSERT INTO app_private.${table}(`, ';'));
       await db.exec(statement(migration('hermes_voucher_photo_batch_v1'), 'INSERT INTO app_private.hermes_action_policies(', ';'));
+      const previousActions = EXPENSE_ACTIONS.filter(action => action.id !== EXPENSE_STATEMENT.id);
+      assert.deepEqual((await policies()).filter(row => row[0].startsWith('expense.')).map(row => row[0]), previousActions.map(action => action.id).sort());
+      assert.equal((await registry())[EXPENSE_STATEMENT.key], undefined);
+      const statementMigration = migration('hermes_zalo_expense_statement_v1');
+      for (const table of ['hermes_capabilities', 'hermes_action_policies'])
+        await db.exec(statement(statementMigration, `INSERT INTO app_private.${table}(`, ';'));
       const rows = (await policies()).filter(row => row[0].startsWith('expense.'));
       assert.deepEqual(rows.map(row => row[0]), EXPENSE_ACTIONS.map(action => action.id).sort());
       assert.deepEqual(rows.find(row => row[0] === id), [id, key, 'income_expenses.view', kind, 'always', true]);
       assert.deepEqual(rows.find(row => row[0] === 'expense.attach_photos'), ['expense.attach_photos', key, 'income_expenses.view', kind, 'never', true]);
+      assert.deepEqual(rows.find(row => row[0] === EXPENSE_STATEMENT.id),
+        [EXPENSE_STATEMENT.id, EXPENSE_STATEMENT.key, 'income_expenses.create', 'money', 'always', true]);
+      assert.ok(HERMES_ACTION_CAPABILITIES.includes(EXPENSE_STATEMENT.key));
+      assert.equal((await registry())[EXPENSE_STATEMENT.key], true);
+      assert.deepEqual((await connections())[LEGACY], BASE.connections[LEGACY]);
       assert.ok(HERMES_ACTION_CAPABILITIES.includes(key));
       assert.equal((await registry())[key], true);
     });

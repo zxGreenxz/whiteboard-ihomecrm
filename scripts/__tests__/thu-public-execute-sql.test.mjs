@@ -377,6 +377,42 @@ test('thu EXECUTE của PUBLIC: lỗ có thật trước, bịt đúng chỗ sau
   await pool('postgres').query('GRANT EXECUTE ON FUNCTION app_private.inv_helper(text) TO service_role, supabase_read_only_user');
   for (const p of viewProbes) assert.deepEqual(await probe(pool, p), before[p.id], p.id);
 
+
+  await t.test('cổng gắn bảng kê chỉ thuộc nhóm kho và login kế thừa, không mở hàm ghi hay chữ ký quá tải', async () => {
+    const binder = 'app_private.hermes_store_bind_expense_statement_v1(jsonb)';
+    const overload = 'app_private.hermes_store_bind_expense_statement_v1(text)';
+    const writer = 'app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)';
+    const reviewed = readFileSync(new URL('../../supabase/migrations/20261203070952_hermes_zalo_expense_statement_v1.sql', import.meta.url), 'utf8');
+    const grant = 'GRANT EXECUTE ON FUNCTION ' + binder + ' TO hermes_store_executor;';
+    assert.equal(reviewed.split(grant).length, 2, 'one direct grant to the service transport');
+    const client = await pool('postgres').connect();
+    try {
+      await client.query('BEGIN');
+      for (const sig of [binder, overload, writer]) {
+        await client.query('CREATE FUNCTION ' + sig + ' RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$ SELECT true $$');
+      }
+      await client.query(grant);
+      const reach = async () => {
+        const { rows } = await client.query(sqlPublicExecute(BLOCKED));
+        const observed = rows.filter(row => row.kind === 'reach' && [binder,overload,writer].includes(row.sig));
+        return { observed, excess: phanTichPublicExecute({ rows: observed, blockedRoles: BLOCKED }).vuotQuyen };
+      };
+      const result = await reach();
+      assert.deepEqual(result.observed.map(row => [row.role, row.sig]).sort(), [
+        ['hermes_store_executor', binder], ['hermes_store_host', binder],
+      ]);
+      assert.deepEqual(result.excess, []);
+      await client.query('GRANT EXECUTE ON FUNCTION ' + binder + ' TO hermes_learning_ingest');
+      await client.query('GRANT EXECUTE ON FUNCTION ' + overload + ', ' + writer + ' TO hermes_store_executor');
+      assert.deepEqual((await reach()).excess.sort(), [
+        ...['hermes_learning_ingest','hermes_store_learning'].map(role => role + ' → ' + binder),
+        ...['hermes_store_executor','hermes_store_host'].flatMap(role => [overload, writer].map(sig => role + ' → ' + sig)),
+      ].sort());
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
   await t.test('tự kiểm đỏ khi còn một hàm cấp PUBLIC', async () => {
     await pool('postgres').query('GRANT EXECUTE ON FUNCTION public.f_sort_key(text) TO PUBLIC');
     await assert.rejects(pool('postgres').query(SELF_CHECK), /public_execute_con_ham_cap_public: 1 \(f_sort_key\(text\)\)/);

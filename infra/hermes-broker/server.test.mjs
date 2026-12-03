@@ -94,7 +94,7 @@ function fakeBackend() {
     if (endpoint.pathname === '/auth/v1/user') return Response.json({ id: I.user });
     // B5d: the crm_auth_context directory (hermes_organization_name_v1, hermes_building_directory_v1) is optional too — absent ⇒ null, never a failed call.
     if (['/rest/v1/rpc/hermes_group_action_context_v1', '/rest/v1/rpc/hermes_work_memory_capabilities_v1', '/rest/v1/rpc/hermes_room_schedule_capabilities_v1', '/rest/v1/rpc/hermes_domain_capabilities_v1', '/rest/v1/rpc/hermes_domain_capabilities_v2', '/rest/v1/rpc/hermes_domain_capabilities_v3', '/rest/v1/rpc/hermes_room_pass_capabilities_v1', '/rest/v1/rpc/hermes_task_create_capabilities_v1', '/rest/v1/rpc/hermes_customer_create_capabilities_v1', '/rest/v1/rpc/hermes_action_capabilities_v1',
-      '/rest/v1/rpc/hermes_sale_capabilities_v1', '/rest/v1/rpc/hermes_sale_policy_capabilities_v1', '/rest/v1/rpc/hermes_connection_options_v9', '/rest/v1/rpc/hermes_connection_context_v9', '/rest/v1/rpc/hermes_connection_options_v8', '/rest/v1/rpc/hermes_connection_context_v8',
+      '/rest/v1/rpc/hermes_sale_capabilities_v1', '/rest/v1/rpc/hermes_sale_policy_capabilities_v1', '/rest/v1/rpc/hermes_connection_options_v10', '/rest/v1/rpc/hermes_connection_context_v10', '/rest/v1/rpc/hermes_connection_options_v9', '/rest/v1/rpc/hermes_connection_context_v9', '/rest/v1/rpc/hermes_connection_options_v8', '/rest/v1/rpc/hermes_connection_context_v8',
       '/rest/v1/rpc/hermes_connection_options_v7', '/rest/v1/rpc/hermes_connection_context_v7', '/rest/v1/rpc/hermes_connection_options_v6', '/rest/v1/rpc/hermes_connection_context_v6', '/rest/v1/rpc/hermes_connection_options_v5', '/rest/v1/rpc/hermes_connection_context_v5', '/rest/v1/rpc/hermes_connection_options_v4', '/rest/v1/rpc/hermes_connection_context_v4', '/rest/v1/rpc/hermes_connection_options_v3', '/rest/v1/rpc/hermes_connection_context_v3', '/rest/v1/rpc/hermes_connection_options_v2', '/rest/v1/rpc/hermes_connection_context_v2',
       '/rest/v1/rpc/hermes_organization_name_v1', '/rest/v1/rpc/hermes_building_directory_v1',
       // R2c part 2 (c): the asker's own display name is optional the same way.
@@ -550,6 +550,27 @@ test('server auth chain consults customer/action/sale capability RPCs; absent RP
     assert.equal(JSON.parse(response.body.result.content[0].text).error, 'tool_not_available', name);
   }
   assert(!f.calls.some(call => /hermes_(customer_create_action|expense_action|expense_write|sale_actions|sale_policy_actions)_v1$/.test(call.path)), 'no action RPC without capability');
+});
+
+test('configured server admits larger expense creation envelopes only, without granting the money actions', async t => {
+  const f = fakeBackend(), http = await listening(t, f.configuration), token = (await http.connect()).body.token;
+  const items = Array.from({ length: 30 }, (_, i) => ({
+    buildingName: 'Tòa thử', roomName: String(i + 1), amount: 10000, content: 'ệ'.repeat(180),
+  }));
+  const params = JSON.stringify({ items });
+  assert.ok(Buffer.byteLength(params) > 16_384 && Buffer.byteLength(params) < 65_536);
+  const run = (name, action, supplied = params) => http.mcp(token, 'tools/call', { name, arguments: { action, params: supplied } });
+  for (const action of ['expense.create', 'expense.statement_create']) {
+    const accepted = await run('crm_action_run', action);
+    assert.equal(accepted.status, 200);
+    assert.equal(JSON.parse(accepted.body.result.content[0].text).error, 'tool_not_available');
+  }
+  for (const [name, action] of [['crm_action_run', 'expense.note'], ['crm_auth_context', 'expense.create']]) {
+    const rejected = await run(name, action);
+    assert.equal(rejected.status, 413);
+    assert.deepEqual(rejected.body, { error: 'body_too_large' });
+  }
+  assert.equal((await run('crm_action_run', 'expense.create', 'ệ'.repeat(22_000))).status, 413);
 });
 
 test('actionPages: host opt-in per page on top of the production Thu chi catalog; absent RPC keeps crm_action_* hidden', async t => {

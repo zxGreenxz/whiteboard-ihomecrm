@@ -32,7 +32,7 @@ export function actionRequest(catalog, operation, request) {
   return request;
 }
 
-export function createActionReads({ catalog, voucherPhotos, ...options } = {}) {
+export function createActionReads({ catalog, voucherPhotos, statementOrders, ...options } = {}) {
   if (!catalog || !Array.isArray(catalog.rpcs)) throw new TypeError('invalid_action_reads');
   const rpc = createBoundUserRpcTransport({ ...options, allowedNames: [...ACTION_RPCS, ...catalog.rpcs] });
   return Object.freeze({
@@ -50,7 +50,31 @@ export function createActionReads({ catalog, voucherPhotos, ...options } = {}) {
       const args = { p_binding: value.binding, p_action: input.action, p_phase: input.phase,
         p_request_id: input.requestId, p_params: input.params, p_resolved: input.resolved ?? null, p_expected_basis: input.basis ?? null };
       const name = catalog.get(input.action).rpc;
-      const batch = input.action === 'expense.attach_photos';
+      const statement = input.action === 'expense.statement_create';
+      let grant;
+      if (statement) {
+        if (!statementOrders || !voucherPhotos) throw actionRejected('action_disabled');
+        if (input.phase !== 'auto' || input.params.orderId !== input.requestId) fail('invalid_request');
+        // Only the connector's restricted database login can bind these params to the paired DM registered by the worker.
+        const order = await statementOrders.call('bindExpenseStatement', {
+          binding: value.binding, requestId: input.requestId, params: input.params,
+        }, { signal: callOptions.signal });
+        if (domainExact(order, ['outcome', 'reason']) && order.outcome === 'rejected' &&
+            ['not_allowed', 'request_conflict', 'evidence_required', 'invalid_params'].includes(order.reason))
+          return { kind: 'rejected', reason: order.reason };
+        if (!(domainExact(order, ['grant']) || (domainExact(order, ['grant', 'replay']) && typeof order.replay === 'boolean')) ||
+            typeof order.grant !== 'string' || !/^[0-9a-f]{64}$/.test(order.grant)) fail('backend_unavailable');
+        grant = order.grant;
+        if (order.replay === true) {
+          // Re-read under the actor's JWT. No staged bytes or fresh Storage objects are needed after restart.
+          const status = await rpc('hermes_action_status_v1', value.accessToken,
+            { p_binding: value.binding, p_request_id: input.requestId }, callOptions, { action: true });
+          if (status?.kind !== 'status' || status.action !== input.action || status.outcome !== 'applied' || !plain(status.result))
+            fail('backend_unavailable');
+          return { kind: 'applied', result: status.result };
+        }
+      }
+      const batch = statement || input.action === 'expense.attach_photos';
       if (batch || input.action === 'expense.add_photo') {
         if (!voucherPhotos) throw actionRejected('action_disabled');
         const images = batch ? input.params.photos : [input.params];
@@ -59,7 +83,7 @@ export function createActionReads({ catalog, voucherPhotos, ...options } = {}) {
         if (input.phase === 'apply' || (batch && input.phase === 'auto')) {
           return options.dependencyScope.track(() => applyVoucherPhoto({ ...options, photos, requestId: input.requestId,
             accessToken: value.accessToken, signal: callOptions.signal }, (uploadId, dispatchUpload, rejectUpload) =>
-            rpc(name, value.accessToken, { ...args, p_upload_id: uploadId }, {
+            rpc(name, value.accessToken, { ...args, p_upload_id: uploadId, ...(statement ? { p_grant: grant } : {}) }, {
               ...callOptions, onDispatch() { dispatchUpload(); callOptions.onDispatch(); },
               onRejected() { rejectUpload(); callOptions.onRejected(); },
             }, { write: true, action: true })));
@@ -129,8 +153,8 @@ export function createActionAuth({ baseAuth, reads, catalog, live, borrowedKeys 
 }
 
 /** Cổng prepareAction/finalizeAction cho action-runtime.mjs (createActionRuntime({ service })). */
-export function createActionService({ authority, connectionStore, crypto, auth, supabase, dependencyScope, fetch, clock = Date.now, catalog, voucherPhotos } = {}) {
-  const reads = createActionReads({ ...supabase, dependencyScope, fetch, catalog, voucherPhotos });
+export function createActionService({ authority, connectionStore, crypto, auth, supabase, dependencyScope, fetch, clock = Date.now, catalog, voucherPhotos, statementOrders } = {}) {
+  const reads = createActionReads({ ...supabase, dependencyScope, fetch, catalog, voucherPhotos, statementOrders });
   const service = createBoundUserOperationService({ authority, connectionStore, crypto, auth, reads, clock,
     mayUse: (effective, operation) => ['run', 'status'].includes(operation) && catalog.any(effective),
     validateInput: (operation, request) => actionRequest(catalog, operation, request),

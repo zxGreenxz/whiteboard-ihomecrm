@@ -86,6 +86,41 @@ test('no management method or arbitrary RPC can be invoked over MCP', async (t) 
   assert.equal((await f.send(call())).body.result.isError, false);
 });
 
+test('an embedded MCP handler keeps its explicit body cap even for a large expense.create call', async t => {
+  const f = await fixture(t, { maxBodyBytes: 512, allowLargeExpenseCreate: true });
+  const items = [{ buildingName: 'Tòa thử', amount: 10000, content: 'ệ'.repeat(180) }];
+  const response = await f.send(call('crm_action_run', { action: 'expense.create', params: { items } }));
+  assert.equal(response.status, 413);
+  assert.deepEqual(response.body, { error: 'body_too_large' });
+});
+
+test('chunked tool requests with no Content-Length get the same per-action byte limits', async t => {
+  const seen = [];
+  const broker = { callTool: async (_token, name, args) => {
+    seen.push([name, args.action]);
+    return { content: [], isError: false };
+  } };
+  const f = await fixture(t, { broker, allowLargeExpenseCreate: true });
+  const items = Array.from({ length: 30 }, () => ({ content: 'ệ'.repeat(185) }));
+  const sendChunked = action => new Promise((resolve, reject) => {
+    const req = httpRequest(f.url, { method: 'POST', headers: {
+      'content-type': 'application/json', authorization: `Bearer ${f.connections.a.token}`,
+    } }, response => {
+      const chunks = [];
+      response.on('data', part => chunks.push(part));
+      response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(Buffer.concat(chunks).toString()) }));
+    });
+    req.on('error', reject);
+    req.write(JSON.stringify(call('crm_action_run', { action, params: { items } })));
+    req.end();
+  });
+  assert.equal((await sendChunked('expense.create')).status, 200);
+  const denied = await sendChunked('expense.note');
+  assert.equal(denied.status, 400);
+  assert.equal(denied.body.error.code, -32700);
+  assert.deepEqual(seen, [['crm_action_run', 'expense.create']]);
+});
+
 test('HTTP errors redact untrusted backend exception text', async (t) => {
   const server = createMcpHttpServer({ broker: { callTool: async () => { throw new Error('private JWT secret'); } } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
