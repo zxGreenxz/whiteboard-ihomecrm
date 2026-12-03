@@ -110,12 +110,21 @@ test('bấm trong modal tải Word đúng dữ liệu, khóa bấm lặp, không
   const errors: string[] = [];
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
   page.on('console', message => { if (message.type() === 'error') { errors.push(message.text()); console.error(message.text()); } });
-  let requests = 0;
-  let printing = false;
+  let ownerRequests = 0;
+  let downloadedFiles = 0;
+  page.on('download', () => { downloadedFiles++; });
   let releaseRequest: () => void = () => {};
   const pendingRequest = new Promise<void>(resolve => { releaseRequest = resolve; });
+  // The dossier and the export both read active tenancies. Only the export reads
+  // the building's legal owner, so this measures duplicate exports across remounts.
+  await page.route('**/rest/v1/building_legal_owners?*', async route => {
+    expect(route.request().method()).toBe('GET');
+    expect(new URL(route.request().url()).searchParams.get('building_id')).toBe('eq.ct01-demo-building');
+    ownerRequests++;
+    await pendingRequest;
+    await route.fulfill({ json: owner });
+  });
   await page.route('**/rest/v1/contract_customers?*', async route => {
-    requests++;
     const url = new URL(route.request().url());
     expect(url.searchParams.get('customer_id')).toBe('eq.ct01-demo-customer');
     expect(url.searchParams.get('contract.status')).toBe('in.(ACTIVE)');
@@ -123,8 +132,6 @@ test('bấm trong modal tải Word đúng dữ liệu, khóa bấm lặp, không
     expect(route.request().method()).toBe('GET');
     expect(url.searchParams.get('contract.room.deleted_at')).toBe('is.null');
     expect(url.searchParams.get('contract.room.building.deleted_at')).toBe('is.null');
-    // The dossier loads its active room before the download action becomes available.
-    if (printing) await pendingRequest;
     await route.fulfill({ json: [link(), link()] });
   });
   await page.clock.setFixedTime(new Date('2026-09-14T16:59:59Z'));
@@ -133,11 +140,9 @@ test('bấm trong modal tải Word đúng dữ liệu, khóa bấm lặp, không
   await expect(button).toBeVisible();
   await expect(page.getByLabel('Thời hạn tạm trú')).toHaveValue('24');
   const event = page.waitForEvent('download');
-  // Khối "Hồ sơ tạm trú" đã tải hợp đồng đang ở lúc mở modal; chỉ đếm request do nút CT01 tạo ra.
-  const requestsBeforeClick = requests;
-  expect(requestsBeforeClick).toBeGreaterThan(0);
-  printing = true;
+  expect(ownerRequests).toBe(0);
   await button.evaluate(element => { (element as HTMLButtonElement).click(); (element as HTMLButtonElement).click(); });
+  await expect.poll(() => ownerRequests).toBe(1);
   const busyButton = page.getByRole('button', { name: 'Đang tạo…', exact: true });
   await expect(busyButton).toBeDisabled();
   await expect(busyButton).toHaveAttribute('aria-busy', 'true');
@@ -167,7 +172,8 @@ test('bấm trong modal tải Word đúng dữ liệu, khóa bấm lặp, không
   expect(xml).not.toMatch(/\{\w+\}/);
   await expect(page.getByRole('dialog', { name: 'Chi tiết khách hàng' })).toBeVisible();
   expect(page.url()).toBe(`${base}/__ct01.html`);
-  expect(requests - requestsBeforeClick).toBe(1);
+  expect(ownerRequests).toBe(1);
+  expect(downloadedFiles).toBe(1);
   expect(errors).toEqual([]);
 });
 
