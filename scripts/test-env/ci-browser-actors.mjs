@@ -125,7 +125,7 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
               AND (valid_to IS NULL OR valid_to>clock_timestamp())
           )
           UPDATE public.organization_memberships SET status='REVOKED',revoked_at=clock_timestamp(),version=version+1
-          WHERE id IN (SELECT id FROM memberships) AND status='ACTIVE';`);
+          WHERE id IN (SELECT id FROM memberships) AND status<>'REVOKED';`);
         // Keep the actor UUID of immutable meter evidence and accounting documents. GoTrue removes sign-in credentials.
         const response=await fetch(url+'/auth/v1/admin/users/'+users[0].id,{method:'DELETE',headers,redirect:'error',signal:AbortSignal.timeout(45_000),
           body:JSON.stringify({should_soft_delete:true})});
