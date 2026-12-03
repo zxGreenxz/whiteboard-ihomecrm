@@ -271,6 +271,7 @@ const InvoiceListTable = ({
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={`Xem chi tiết hoá đơn ${invoice.invoice_number}`}
                             className="h-7 w-7 rounded-full bg-emerald-100 text-emerald-600 hover:bg-emerald-200"
                             onClick={() => onViewDetail(invoice)}
                           >

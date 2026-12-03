@@ -243,6 +243,17 @@ test('TEST owner: source1.5m is insufficient for1.8m, UI blocks all prepare/exec
 
 test('TEST owner: single invoice and Excel change11→12, preserve manual20k and persist support100k', async ({ page }, info) => {
   const f = fixtures(), audit = await openTest(page, f, 'owner', '/invoices');
+  const verifyInvoiceDetails = async (number: string, verify?: (detail: Locator) => Promise<void>) => {
+    // Use the desktop list's own detail view. Reloading the document here
+    // cancels the list and statistics requests refreshed by a successful save.
+    await page.getByPlaceholder('Tìm mã phòng, số HĐ, tên khách, số tiền…').fill(number);
+    await page.getByRole('button', { name: `Xem chi tiết hoá đơn ${number}`, exact: true }).click();
+    const detail = page.getByRole('dialog');
+    await expect(detail.getByRole('row', { name: /Tổng cộng/ })).toBeVisible();
+    await verify?.(detail);
+    await detail.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(detail).toBeHidden();
+  };
   const existingSingle = await audit.get<{ id: string; invoice_number: string; billing_month: string; invoice_support_amount: number; manual_discount_amount: number; credit_discount_amount: number }[]>(
     `invoices?select=id,invoice_number,billing_month,invoice_support_amount,manual_discount_amount,credit_discount_amount&organization_id=eq.${f.organization_id}&contract_id=eq.${f.subjects.invoice.contract_id}&billing_month=eq.2026-12&deleted_at=is.null`);
   expect(existingSingle.length).toBeLessThanOrEqual(1);
@@ -250,9 +261,7 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
     // Prior attempt13 committed this exact invoice before client receipt parsing
     // failed. Confirm the saved row and real UI; never recreate it for a green run.
     expect(existingSingle[0]).toMatchObject({ billing_month: '2026-12', invoice_support_amount: 100000, manual_discount_amount: 20000, credit_discount_amount: 0 });
-    await navigateTest(page, `/invoices/${existingSingle[0].id}`);
-    await expect(page.getByText(new RegExp(existingSingle[0].invoice_number)).first()).toBeVisible();
-    await navigateTest(page, '/invoices');
+    await verifyInvoiceDetails(existingSingle[0].invoice_number);
   } else {
   await page.locator('button:has(svg.lucide-plus)').filter({ has: page.locator('svg') }).first().click();
   const single = page.getByRole('dialog', { name: 'Tạo hoá đơn lẻ', exact: true });
@@ -275,18 +284,15 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
     `invoices?select=id,invoice_number,contract_id,billing_month,invoice_support_amount,manual_discount_amount,credit_discount_amount&id=eq.${created.invoice_id}&organization_id=eq.${f.organization_id}&deleted_at=is.null`);
   expect(saved).toEqual([expect.objectContaining({ id: created.invoice_id, contract_id: f.subjects.invoice.contract_id, billing_month: '2026-12',
     invoice_support_amount: 100000, manual_discount_amount: 20000, credit_discount_amount: 0 })]);
-  await navigateTest(page, `/invoices/${created.invoice_id}`);
-  await expect(page.getByText(`Hoá đơn ${saved[0].invoice_number}`, { exact: true })).toBeVisible();
-  await expect(page.getByRole('row', { name: /Giảm trừ.*120\.000/ })).toBeVisible();
-  await expect(page.getByRole('row', { name: /Tổng cộng.*5\.130\.000/ })).toBeVisible();
-  await navigateTest(page, '/invoices');
+  await verifyInvoiceDetails(saved[0].invoice_number, async detail => {
+    await expect(detail.getByRole('row', { name: /Giảm trừ.*120\.000/ })).toBeVisible();
+    await expect(detail.getByRole('row', { name: /Tổng cộng.*5\.130\.000/ })).toBeVisible();
+  });
   }
   const existingExcel = await audit.get<{ id: string; invoice_number: string }[]>(`invoices?select=id,invoice_number&organization_id=eq.${f.organization_id}&contract_id=eq.${f.subjects.excel.contract_id}&billing_month=eq.2026-12&deleted_at=is.null`);
   expect(existingExcel.length).toBeLessThanOrEqual(1);
   if (existingExcel.length) {
-    await navigateTest(page, `/invoices/${existingExcel[0].id}`);
-    await expect(page.getByText(new RegExp(existingExcel[0].invoice_number)).first()).toBeVisible();
-    await navigateTest(page, '/invoices');
+    await verifyInvoiceDetails(existingExcel[0].invoice_number);
   }
   await page.locator('button:has(svg.lucide-table)').first().click();
   const excel = page.getByRole('dialog', { name: 'Tạo nhanh hoá đơn — Mode Excel', exact: true });
@@ -306,7 +312,8 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
   } else {
     // Attempt14 already committed this exact Excel invoice. Exercise the real
     // period/manual-discount UI again, then leave without another create call.
-    await navigateTest(page, '/invoices');
+    await excel.getByRole('button', { name: 'Huỷ', exact: true }).click();
+    await expect(excel).toBeHidden();
     expect(audit.writes.filter(name => name !== 'mark_overdue_invoices_v1')).toEqual([]);
   }
   const results = await audit.get<{ id: string; contract_id: string; billing_month: string; invoice_support_amount: number; manual_discount_amount: number; credit_discount_amount: number }[]>(`invoices?select=id,contract_id,billing_month,invoice_support_amount,manual_discount_amount,credit_discount_amount&organization_id=eq.${f.organization_id}&contract_id=in.(${f.subjects.invoice.contract_id},${f.subjects.excel.contract_id})&deleted_at=is.null`);
