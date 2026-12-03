@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+vi.mock('@/hooks/useDepositReceiptAccess', () => ({ useDepositReceiptAccess: () => ({ canSubmit: true, message: null }) }));
 // Đợt 8 (cách A): đổi cờ KQKD phiếu doanh thu bỏ cọc đi qua set_forfeit_voucher_kqkd_v1 — máy chủ khoá phiếu rồi so cờ, đã
 // đúng thì trả {changed:false}, nên gửi lại an toàn. Sau một kết quả CHƯA RÕ, form ở chế độ đổi KQKD KHÔNG khoá nút Lưu như
 // form sửa phiếu thường: báo rõ, giữ lý do đang nhập, bấm lại gửi lại đúng cờ đó. Form sửa phiếu thường vẫn khoá (đợt 5).

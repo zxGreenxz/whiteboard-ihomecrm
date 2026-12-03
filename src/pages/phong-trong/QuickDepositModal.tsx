@@ -1,3 +1,5 @@
+import { useDepositReceiptAccess } from '@/hooks/useDepositReceiptAccess';
+import { DepositReceiptAccessNotice } from '@/components/deposits/DepositReceiptAccessNotice';
 import { ConfirmedDepositIncome } from '@/lib/depositIncomeRpc';
 import {useDepositIncomeHold} from '@/hooks/useDepositIncomeHold';
 import { DepositScheduleFields } from '@/components/deposits/DepositScheduleFields';
@@ -26,7 +28,8 @@ export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room
  const defaultAccount=useMemo(()=>{const mine=accounts.filter(a=>a.user_id===myId);return mine.find(a=>a.is_default)??mine[0];},[accounts,myId]);
  useEffect(()=>{if(!accountId&&defaultAccount)setAccountId(defaultAccount.id);},[defaultAccount,accountId]);
  useEffect(()=>{setAmount(0);setHoldUntil('');setMoveInDate('');setTopupDate('');setHint('');setError('');setFieldErrors({});intent.current=null;},[room?.id]);
- const holdQuery=useDepositIncomeHold(room?.id);
+ const depositAccess = useDepositReceiptAccess(!!room, room?.buildingId, accountId, !!room);
+ const holdQuery = useDepositIncomeHold(room?.id, !!room, { canRead: depositAccess.canSubmit, accountId });
  const loadedHold=useRef<string|null>(null);
  const loadedRevision=useRef<number|undefined>(undefined);
  useEffect(()=>{loadedHold.current=null;loadedRevision.current=undefined;},[room?.id]);
@@ -38,7 +41,7 @@ export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room
  },[holdQuery.data,room?.id]);
  if(!room)return null;const label=room.code||String(room.no);
  async function submit(){
-  if(submitting||!room||blockedReason)return;
+  if(submitting||!room||blockedReason||!depositAccess.canSubmit)return;
   if(holdQuery.destinationChanged){setError('Lượt giữ chỗ đã đổi. Mở lại phiếu để chọn đúng lượt thu.');return;}
     if(holdQuery.isLoading||holdQuery.isError){setError('Chưa tải được đợt giữ chỗ của phòng.');return;}
   const money=amount,name=hint.trim();const errors:typeof fieldErrors={};
@@ -62,6 +65,7 @@ export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room
   <div className="qd-body"><div className="qd-room"><span className="qd-room-name">Phòng {label} · Tòa {room.buildingName}</span><span className="qd-room-price">{fmtPrice(room.price)} tr/th</span></div>
    {room.exitHold&&<p className="qd-hint" data-testid="qd-exit-hold">Phòng đang chờ khách sang nhượng từ {room.exitHold.actualMoveOutOn.split('-').reverse().join('/')} (khách cũ {room.exitHold.oldCustomerName||'—'}{room.exitHold.oldContractNumber?' · '+room.exitHold.oldContractNumber:''}{room.exitHold.earlyReason==='SALE_ASSISTED'&&room.exitHold.saleName?' · sale '+room.exitHold.saleName:''}). Khách cọc phòng này là khách nhận; hợp đồng tạo sau sẽ tự nối với hồ sơ cũ{room.exitHold.earlyReason==='SELF_FOUND'?'; ca khách tự tìm không có hoa hồng môi giới hay thưởng sale':''}.</p>}
    {room.status==='locked'&&room.saleLock&&<p className="qd-hint">Phòng đang lock tạm bởi {room.saleLock.lockedByMe?'bạn':room.saleLock.lockedByName} ({saleLockRemaining(room.saleLock.expiresAt)}). Lưu phiếu cọc sẽ gỡ lock.</p>}
+   <DepositReceiptAccessNotice {...depositAccess}/>
    <div className="qd-field"><span className="qd-field-lbl">Người gửi *</span>
     <input ref={customerRef} className={`qd-input ${fieldErrors.customer?"border-destructive":""}`} aria-label="Người gửi" placeholder="Nhập tên người gửi tiền cọc" value={hint} maxLength={CUSTOMER_HINT_MAX} aria-invalid={!!fieldErrors.customer} aria-describedby={fieldErrors.customer?"quick-customer-error":undefined} onChange={e=>{setHint(e.target.value);clearField('customer');}} disabled={submitting}/>
     {fieldErrors.customer&&<p id="quick-customer-error" role="alert" className="text-sm text-destructive">{fieldErrors.customer}</p>}</div>
@@ -71,6 +75,6 @@ export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room
    <DepositScheduleFields destinationChanged={holdQuery.destinationChanged} targetHold={holdQuery.data} key={holdQuery.data?.id??room.id} voucherDate={todayISO()} value={{holdUntil,moveIn:moveInDate,topup:topupDate}}
     disabled={submitting} onChange={next=>{setHoldUntil(next.holdUntil);setMoveInDate(next.moveIn);setTopupDate(next.topup);}}/>
    <p className="qd-hint">Quá hạn chỉ nhắc xử lý, phòng vẫn giữ cho khách này đến khi hủy hoặc ký hợp đồng.</p>{error&&<p role="alert" className="qd-err">{error}</p>}{blockedReason&&<p role="alert" className="qd-err">{blockedReason}</p>}
-  </div><div className="qd-actions"><button className="qd-btn qd-cancel" onClick={onClose} disabled={submitting}>Hủy</button><button className="qd-btn qd-submit" onClick={submit} disabled={submitting||!!blockedReason}>{submitting?'Đang lưu…':'Lưu cọc & giữ phòng'}</button></div>
+  </div><div className="qd-actions"><button className="qd-btn qd-cancel" onClick={onClose} disabled={submitting}>Hủy</button><button className="qd-btn qd-submit" onClick={submit} disabled={submitting||!!blockedReason||!depositAccess.canSubmit}>{submitting?'Đang lưu…':'Lưu cọc & giữ phòng'}</button></div>
  </div></>;
 }

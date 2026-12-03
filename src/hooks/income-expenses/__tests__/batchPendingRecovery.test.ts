@@ -4,6 +4,8 @@
 // đợt thứ hai. Lỗi từ chối rõ mà các phiếu con đã huỷ lại và đợt đã xoá (đã kiểm) thì gỡ dấu ngay.
 import {renderHook} from '@testing-library/react';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import { fetchDepositReceiptAccess } from '@/hooks/useDepositReceiptAccess';
+vi.mock('@/hooks/useDepositReceiptAccess', () => ({ fetchDepositReceiptAccess: vi.fn() }));
 type Row=Record<string,unknown>;
 const io=vi.hoisted(()=>({tables:{} as Record<string,Row[]>,rpc:vi.fn(),fail:{} as Record<string,'drop'|'lost'|'reject'|undefined>,seq:0,claims:new Map<string,string>(),now:()=>new Date().toISOString()}));
 const once=(key:string)=>{const mode=io.fail[key];io.fail[key]=undefined;return mode;};
@@ -63,6 +65,7 @@ const activeChildren=()=>(io.tables.income_expenses??[]).filter(v=>v.approval_st
 beforeEach(()=>{
   vi.useFakeTimers({toFake:['Date']});clock=T0;vi.setSystemTime(clock);
   localStorage.clear();vi.clearAllMocks();io.tables={};io.fail={};io.seq=0;io.claims=new Map();
+  vi.mocked(fetchDepositReceiptAccess).mockReset().mockResolvedValue(true);
   io.rpc.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
     const f=once(name);
     if(f==='drop')throw new TypeError('Failed to fetch');
@@ -98,6 +101,23 @@ beforeEach(()=>{
 afterEach(()=>{vi.useRealTimers();});
 
 describe('phiếu tổng: mã đợt do trình duyệt sinh',()=>{
+  it('kiểm mỗi tòa thu cọc một lần và từ chối trọn đợt trước khi ghi nếu một dòng thiếu quyền', async () => {
+    const deposit = { ...item, income_expense_type_id: 'tcoc', room_id: 'r1' };
+    const data = { ...input, type: 'INCOME', items: [item, deposit, deposit, { ...deposit, building_id: 'b2' }] };
+    const mutation = renderHook(() => useCreateIncomeExpenseBatch()).result.current as unknown as { mutationFn: (i: unknown) => Promise<unknown> };
+    const access = vi.mocked(fetchDepositReceiptAccess);
+    access.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await expect(mutation.mutationFn(data)).rejects.toThrow(/dòng 4/);
+    expect(access.mock.calls).toEqual([['o1', 'b1', 'a1'], ['o1', 'b2', 'a1']]);
+    expect(batches()).toHaveLength(0);
+    expect(io.rpc).not.toHaveBeenCalled();
+    expect(financialPending.read({ ...scope, businessKey: 'INCOME' })).toBeNull();
+    access.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(mutation.mutationFn(data)).rejects.toThrow(/Chưa kiểm tra được quyền/);
+    expect(batches()).toHaveLength(0);
+    expect(financialPending.read({ ...scope, businessKey: 'INCOME' })).toBeNull();
+    await expect(mutation.mutationFn(data)).resolves.toMatchObject({ voucherCount: 4 });
+  });
   it('đợt mang đúng mã yêu cầu của dấu',async()=>{
     const result=await submit();
     expect(result.batch.id).toMatch(/^[0-9a-f-]{36}$/);expect(batches()).toHaveLength(1);expect(financialPending.read(scope)).toBeNull();

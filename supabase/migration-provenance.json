@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-01T23:42:20.312Z",
+  "generatedAt": "2026-12-03T03:17:29.828Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1011,
-    "unknown": 86,
+    "unknown": 87,
     "catalog-proven": 208,
     "superseded": 15
   },
@@ -15096,6 +15096,20 @@
       "missingObjects": [
         "function:app_private.guard_contract_soft_delete_v1",
         "trigger:public.contracts.guard_contract_soft_delete"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261203025307_quyen_lap_phieu_thu_coc_theo_toa.sql",
+      "version": "20261203025307",
+      "name": "quyen_lap_phieu_thu_coc_theo_toa",
+      "scheme": "timestamp14",
+      "sha256": "c7cf917628e2f6ed6fe9653e443a8bb96abe7b807cabfa4f3c2f391233e8ea20",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.can_create_deposit_income_v1",
+        "function:app_private.assert_manual_deposit_income_scope_v1",
+        "function:app_private.assert_revised_deposit_income_scope_v1"
       ]
     },
     {

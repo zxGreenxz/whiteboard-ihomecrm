@@ -1,99 +1,142 @@
-import { test, expect, Page } from '@playwright/test';
-import { login, trackConsoleErrors } from './auth';
+import { expect, test, type Page } from '@playwright/test';
+import { laWebTest, login, trackConsoleErrors } from './auth';
 
-const RPC = (name: string) => new RegExp(`/rest/v1/rpc/${name}\\b`);
+interface ScopeRoom { id: string; building: string; buildingName: string; name: string }
+interface ScopeFixture { org: string; maker: string; book: string; bookName: string; deposit: string; ordinary: string; rooms: ScopeRoom[] }
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
-// Regression: phiếu CỌC (hạng mục `system_only`) trên toà mà user CHỈ thấy nhờ
-// quyền `income_expenses.all_buildings` (KHÔNG có scope `buildings.view`).
-//
-// Đường đi: create_income_expense_v1 từ chối (0A000 lớp phiếu cọc / 42501) →
-// client rơi về ie_compat_insert_v2. Trước fix, client còn đọc
-// `buildings.organization_id` trực tiếp; RLS `buildings_select_rbac` trả 0 dòng
-// → văng "Tòa nhà chưa được gắn tổ chức" và KHÔNG hề gọi compat, dù server cho
-// phép tạo. Sau fix: client không đọc buildings nữa, ie_compat_insert_v2
-// (SECURITY DEFINER) tự suy organization_id → tạo được.
-//
-// Fixture DEMO cần có: demo.quanly có `income_expenses.all_buildings`
-// (override ORGANIZATION + legacy `staff_assignments.permissions`) nhưng KHÔNG
-// có scope toà "Chung (Demo)"; sổ "DEMO Quản Lý Thu" (quanly CUSTODIAN);
-// hạng mục thu "Tiền cọc" (`system_only = true`).
-
-/** Bắt apikey + token user hiện hành từ một request thật của app tới PostgREST. */
-async function captureSupabaseAuth(page: Page) {
-  const req = await page.waitForRequest((r) => /\/rest\/v1\//.test(r.url()), { timeout: 30_000 });
-  const h = req.headers();
-  return {
-    base: new URL(req.url()).origin,
-    apikey: h['apikey'],
-    auth: h['authorization'],
-  };
+function target() {
+  const web = new URL(process.env.FLEET_BASE_URL ?? '');
+  const local = process.env.FLEET_DISPOSABLE_DEPOSIT_API;
+  if (local) {
+    const api = new URL(local);
+    expect([web.hostname, api.hostname]).toEqual(['127.0.0.1', '127.0.0.1']);
+    return { web: web.origin, api: api.origin };
+  }
+  expect(laWebTest()).toBe(true);
+  expect(process.env.TEST_ENV_ONLY).toBe('1');
+  expect(process.env.TEST_SUPABASE_REF).toBe('hzulujxgonszuleqticb');
+  return { web: web.origin, api: 'https://hzulujxgonszuleqticb.supabase.co' };
 }
 
-test('ie-deposit-on-all-buildings-only-building', async ({ page }) => {
-  const errs = trackConsoleErrors(page);
+async function openForm(page: Page) {
+  const f: ScopeFixture = JSON.parse(process.env.FLEET_DEPOSIT_BUILDING_SCOPE ?? '{}');
+  expect(f.org).toMatch(uuid);
+  expect(f.maker).toBe(process.env.FLEET_USER_ID_DEPOSIT_MAKER);
+  expect(f.book).toMatch(uuid);
+  expect(f.rooms).toHaveLength(4);
+  const { web, api } = target();
+  const errors = trackConsoleErrors(page);
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (/^\/(auth|rest|storage|functions)\/v1\//.test(u.pathname) && u.origin !== api) return route.abort();
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(route.request().method()) && u.origin !== web && u.origin !== api) return route.abort();
+    return route.continue();
+  });
+  await page.addInitScript(org => localStorage.setItem('ihomecrm.selectedOrganizationId', org), f.org);
   await login(page, 'quanly');
-  const nav = page.goto('/income-expense');
-  const sb = await captureSupabaseAuth(page);
-  await nav;
-
+  await page.goto('/income-expense');
   await page.getByRole('button', { name: 'Thêm phiếu' }).click();
   await page.getByRole('menuitem', { name: 'Thêm phiếu lẻ' }).click();
-  await expect(page.getByRole('heading', { name: /THÊM PHIẾU THU\/CHI/i })).toBeVisible();
+  const form = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Thêm phiếu thu/chi', exact: false }) });
+  await expect(form).toBeVisible();
+  return { f, form, api, errors };
+}
 
-  await page.getByRole('combobox', { name: 'Tòa nhà *' }).click();
-  await page.getByRole('option', { name: 'Chung (Demo)' }).click();
-  await page.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
-  await page.getByRole('option', { name: /DEMO Quản Lý Thu/i }).click();
+type Form = Awaited<ReturnType<typeof openForm>>['form'];
+async function choose(page: Page, form: Form, label: RegExp, option: string) {
+  await form.getByRole('combobox', { name: label }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
 
-  const voucherName = `E2E deposit allbuildings ${Date.now()}`;
-  await page.getByRole('textbox', { name: /Tên phiếu thu/i }).fill(voucherName);
+async function addItem(page: Page, form: Form, name: string) {
+  await form.getByRole('button', { name: 'Thêm hạng mục' }).click();
+  await page.getByRole('checkbox', { name, exact: true }).click();
+  await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
+}
 
-  await page.getByRole('button', { name: 'Thêm hạng mục' }).click();
-  await page.getByRole('checkbox', { name: /^Tiền cọc$/i }).first().click();
-  await page.getByRole('button', { name: 'Xác nhận' }).click();
-  // Phiếu có hạng mục Tiền cọc bắt buộc chọn phòng (07/10/2026, depositRoomRule.ts).
-  await page.getByRole('combobox', { name: 'Phòng *' }).click();
-  await page.getByRole('option').filter({ hasNotText: 'Không chọn' }).first().click();
-  await page.getByRole('textbox', { name: 'Số tiền' }).first().fill('150000');
-
-  const seen: string[] = [];
-  page.on('response', (r) => {
-    const u = r.url();
-    if (RPC('create_income_expense_v1').test(u)) seen.push(`v1=${r.status()}`);
-    if (RPC('ie_compat_insert_v2').test(u)) seen.push(`compat=${r.status()}`);
-  });
-
-  const waitCompat = page
-    .waitForResponse((r) => RPC('ie_compat_insert_v2').test(r.url()), { timeout: 30_000 })
-    .catch(() => null);
-  await page.getByRole('button', { name: /^Lưu$/ }).click();
-  const compatResp = await waitCompat;
-  console.log(`[quanly] ${voucherName} → ${seen.join(' , ')}`);
-
-  let voucherId: string | null = null;
-  try {
-    // Không có call compat = client tự chặn trước khi tới server (bug cũ).
-    expect(
-      compatResp,
-      `Không gọi tới ie_compat_insert_v2. seen=[${seen.join(', ')}] console=[${errs.join(' | ')}]`,
-    ).not.toBeNull();
-    expect(compatResp!.status(), 'ie_compat_insert_v2 phải 200').toBe(200);
-    voucherId = ((await compatResp!.json()) as { id?: string } | null)?.id ?? null;
-    await expect(page.getByText('Dữ liệu đã được TẠO thành công')).toBeVisible();
-    expect(errs, `console: ${errs.join(' | ')}`).toEqual([]);
-  } finally {
-    // Fixture tự dọn: phiếu sinh ra là UNAPPROVED → huỷ luôn.
-    if (voucherId) {
-      await fetch(`${sb.base}/rest/v1/rpc/ie_compat_cancel_v2`, {
-        method: 'POST',
-        headers: {
-          apikey: sb.apikey,
-          Authorization: sb.auth,
-          'Content-Type': 'application/json',
-          'Content-Profile': 'public',
-        },
-        body: JSON.stringify({ p_ids: [voucherId], p_reason: 'E2E cleanup' }),
-      });
+for (const [index, label] of [[1, 'chỉ có quyền lập phiếu xuyên tòa'], [2, 'chỉ có quyền xem tòa']] as const) {
+  test('Chặn thu cọc khi ' + label, async ({ page }) => {
+    const { f, form, errors, api } = await openForm(page);
+    const room = f.rooms[index];
+    await choose(page, form, /^Tòa nhà/, room.buildingName);
+    await choose(page, form, /^Phòng/, room.name);
+    await choose(page, form, /^Sổ quỹ/, f.bookName);
+    await form.getByRole('textbox', { name: /Tên phiếu thu/ }).fill('Cọc từ chối ' + f.org);
+    await form.getByRole('textbox', { name: 'Người gửi' }).fill('Khách thử phạm vi');
+    const writes: string[] = [];
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'POST' && /\/rpc\/(create_deposit_income_v1|create_income_expense_v1|ie_compat_insert_v2)$/.test(path)) writes.push(path);
+    });
+    const permission = index === 2 ? page.waitForResponse(response => response.url() === api + '/rest/v1/rpc/can_create_deposit_income_v1'
+      && response.request().postDataJSON()?.p_building_id === room.building
+      && response.request().postDataJSON()?.p_account_id === f.book) : undefined;
+    await addItem(page, form, f.deposit);
+    await form.getByRole('textbox', { name: 'Số tiền' }).first().fill('150000');
+    if (permission) {
+      const decision = await permission;
+      expect(decision.status()).toBe(200);
+      expect(await decision.json()).toBe(false);
     }
-  }
-});
+    const issue = form.getByRole('alert').filter({ hasText: 'Bạn cần quyền xem tòa và lập phiếu tại tòa này để thu cọc' });
+    await expect(issue).toBeVisible();
+    await expect(form.getByRole('button', { name: 'Lưu', exact: true })).toBeDisabled();
+    await form.getByRole('combobox', { name: /^Tòa nhà/ }).click();
+    await expect(page.getByRole('option', { name: f.rooms[0].buildingName, exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: f.rooms[1].buildingName, exact: true })).toHaveCount(0);
+    await expect(page.getByRole('option', { name: f.rooms[2].buildingName, exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: f.rooms[3].buildingName, exact: true })).toBeVisible();
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const scenario of [
+  { title: 'Thu cọc ở tòa được xem và được lập phiếu', roomIndex: 0, deposit: true, prefix: 'Cọc ', amount: 150000 },
+  { title: 'Thu thường ở tòa chỉ có quyền lập phiếu xuyên tòa', roomIndex: 1, deposit: false, prefix: 'Thu thường ', amount: 100000 },
+  { title: 'Thu cọc qua quyền xem và lập tại tòa không được phân công trực tiếp', roomIndex: 3, deposit: true, prefix: 'Cọc qua quyền ', amount: 175000 },
+]) {
+  test(scenario.title, async ({ page }) => {
+    const { f, form, api, errors } = await openForm(page);
+    const { roomIndex, deposit, prefix, amount } = scenario;
+    const room = f.rooms[roomIndex];
+    const name = prefix + f.org;
+    await choose(page, form, /^Tòa nhà/, room.buildingName);
+    await choose(page, form, /^Phòng/, room.name);
+    await choose(page, form, /^Sổ quỹ/, f.bookName);
+    await form.getByRole('textbox', { name: /Tên phiếu thu/ }).fill(name);
+    const permission = deposit ? page.waitForResponse(response => response.url() === api + '/rest/v1/rpc/can_create_deposit_income_v1'
+      && response.request().postDataJSON()?.p_building_id === room.building
+      && response.request().postDataJSON()?.p_account_id === f.book) : undefined;
+    await addItem(page, form, deposit ? f.deposit : f.ordinary);
+    if (permission) {
+      const decision = await permission;
+      expect(decision.status()).toBe(200);
+      expect(await decision.json()).toBe(true);
+    }
+    await form.getByRole('textbox', { name: 'Số tiền' }).first().fill(String(amount));
+    await form.getByRole('textbox', { name: 'Người gửi' }).fill('Khách thử phạm vi');
+    if (deposit) await expect(form.getByText('Phiếu này mở lượt giữ chỗ mới.', { exact: false })).toBeVisible();
+    const pending = page.waitForResponse(response => {
+      const path = new URL(response.url());
+      const writer = deposit ? path.pathname === '/rest/v1/rpc/create_deposit_income_v1'
+        : /^\/rest\/v1\/rpc\/(create_income_expense_v1|ie_compat_insert_v2)$/.test(path.pathname);
+      return path.origin === api && writer && response.request().method() === 'POST' && (deposit || response.ok());
+    });
+    await form.getByRole('button', { name: 'Lưu', exact: true }).click();
+    const result = await pending;
+    expect(result.status()).toBe(200);
+    if (deposit) {
+      const args = result.request().postDataJSON();
+      expect(args).toMatchObject({ p_organization_id: f.org, p_row: { room_id: room.id, building_id: room.building, account_id: f.book } });
+      const receipt = await result.json();
+      expect(receipt.id).toMatch(uuid);
+      expect(receipt.reservation_id).toMatch(uuid);
+      expect(receipt.approval_status).toBe('APPROVED');
+    }
+    await expect(form).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+}

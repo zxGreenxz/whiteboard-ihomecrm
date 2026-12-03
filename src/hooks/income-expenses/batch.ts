@@ -1,4 +1,5 @@
 import {findOwnVoucherRequests,findOwnDepositIncome,recordDepositIncome} from '@/lib/depositIncomeRpc';
+import { fetchDepositReceiptAccess } from '@/hooks/useDepositReceiptAccess';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
 import {FinancialWorkflowError,isConfirmedFinancialRejection,workflowErrorMessage,type FinancialWorkflowProgress} from '@/lib/financialWorkflow';
 import {financialReadRows} from '@/lib/financialReadValidation';
@@ -528,11 +529,28 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => 
         );
       // Đợt 10a: vị trí các phiếu con thu cọc ghi vào dấu (phép đối chiếu không kết luận «chưa ghi» cho chúng khi không thấy).
       // Xét TRƯỚC khi ghi dấu: hạng mục không đọc được thì báo lỗi ngay, chưa ghi gì.
-      const depositAt = input.type === 'INCOME'
-        ? input.items.flatMap((item, index) => accountingClassFor(item.income_expense_type_id) === 'DEPOSIT' ? [index] : []).join(',')
-        : '';
+      const depositIndexes = input.type === 'INCOME'
+        ? input.items.flatMap((item, index) => accountingClassFor(item.income_expense_type_id) === 'DEPOSIT' ? [index] : [])
+        : [];
+      const depositAt = depositIndexes.join(',');
 
       return runFinancialPending({namespace:"voucher-batch-create",userId:user.id,organizationId:selectedOrganizationId ?? "",businessKey:input.type},async progress=>{
+      // Kiểm đủ các tòa có dòng thu cọc trước khi tạo phiếu tổng hoặc bất kỳ phiếu con nào.
+      const checkedBuildings = new Set<string>();
+      for (const index of depositIndexes) {
+        const buildingId = input.items[index].building_id;
+        if (checkedBuildings.has(buildingId)) continue;
+        let allowed: boolean;
+        try {
+          allowed = !!selectedOrganizationId && await fetchDepositReceiptAccess(selectedOrganizationId, buildingId, input.account_id);
+        } catch (error) {
+          throw new FinancialWorkflowError(`Chưa kiểm tra được quyền thu cọc của dòng ${index + 1}. Vui lòng thử lại.`, 'failure', [], error);
+        }
+        if (!allowed) {
+          throw new FinancialWorkflowError(`Bạn chưa có quyền lập phiếu thu cọc tại tòa và sổ quỹ của dòng ${index + 1}.`, 'failure', []);
+        }
+        checkedBuildings.add(buildingId);
+      }
       // 1. INSERT batch metadata. Mã đợt = mã yêu cầu của dấu (UUID do trình duyệt sinh): phép đối chiếu tra đúng
       //    đợt theo mã này, và lần gửi lại dùng lại đúng mã nên khoá chính chặn đợt thứ hai (cách D).
       const { data: batch, error: batchError } = await supabase

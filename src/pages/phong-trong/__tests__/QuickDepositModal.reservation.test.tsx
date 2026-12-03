@@ -3,7 +3,8 @@ import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {QuickDepositModal} from '../QuickDepositModal';
 import type {Room} from '../sampleData';
-const m=vi.hoisted(()=>({create:vi.fn(),legacy:vi.fn(),rpc:vi.fn(),error:vi.fn(),options:vi.fn()}));
+vi.mock('@/hooks/useDepositReceiptAccess', () => ({ useDepositReceiptAccess: () => ({ canSubmit: m.allowDeposit, message: m.allowDeposit ? null : 'Thiếu quyền thu cọc tại tòa.' }) }));
+const m=vi.hoisted(()=>({allowDeposit:true,create:vi.fn(),legacy:vi.fn(),rpc:vi.fn(),error:vi.fn(),options:vi.fn()}));
 vi.mock('@/hooks/useDepositIncomeHold',()=>({useDepositIncomeHold:()=>({data:null,isError:false,isLoading:false,status:'success',refetch:vi.fn()})}));
 vi.mock('@/hooks/useRoomReservations',()=>({useCreateRoomReservation:(options:unknown)=>{m.options(options);return{mutateAsync:m.create,isPending:false};}}));
 vi.mock('@/hooks/useAccounts',()=>({useAccounts:()=>({data:[{id:'account1',user_id:'user1',name:'Sổ thu',is_default:true}]})}));
@@ -15,8 +16,16 @@ vi.mock('sonner',()=>({toast:{error:m.error}}));
 vi.mock('@tanstack/react-query',()=>({useQueryClient:()=>({invalidateQueries:vi.fn()})}));
 const room={id:'room1',buildingId:'building1',buildingName:'Tòa A',no:101,code:'101',price:5,status:'free'} as Room;
 const submit=()=>fireEvent.click(screen.getByRole('button',{name:'Lưu cọc & giữ phòng'}));
-afterEach(cleanup);beforeEach(()=>{vi.clearAllMocks();m.create.mockResolvedValue({status:'HOLD',receipts:[]});});
+afterEach(cleanup);beforeEach(()=>{vi.clearAllMocks();m.allowDeposit=true;m.create.mockResolvedValue({status:'HOLD',receipts:[]});});
 describe('nhận cọc: luôn có tiền, tên khách gợi nhớ',()=>{
+ it('tòa có phòng đang bán nhưng thiếu quyền lập phiếu thì không ghi cọc', () => {
+  m.allowDeposit = false;
+  render(<QuickDepositModal room={room} onClose={vi.fn()} onDone={vi.fn()}/>);
+  expect(screen.getByRole('button', {name: 'Lưu cọc & giữ phòng'})).toHaveProperty('disabled', true);
+  expect(screen.getByText('Thiếu quyền thu cọc tại tòa.')).toBeTruthy();
+  submit();
+  expect(m.create).not.toHaveBeenCalled();
+ });
  it('a typed reminder name is sent as customerHint with a positive receipt and no customer id',async()=>{
   const done=vi.fn();render(<QuickDepositModal room={room} onClose={vi.fn()} onDone={done}/>);
   expect(screen.queryByText(/Giữ chỗ 0 đồng/)).toBeNull();

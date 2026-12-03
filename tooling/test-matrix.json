@@ -4,6 +4,30 @@
   "deferredModules": "tooling/deferred-modules.json",
   "sourceSelectionRules": [
     {
+      "id": "deposit-income-building-access",
+      "sourcePaths": [
+        "supabase/migrations/*_quyen_lap_phieu_thu_coc_theo_toa.sql",
+        "scripts/tests/test-invoice-deposit-receipt-access.sql"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "src/lib/__tests__/depositIncomePermissionMigration.test.ts",
+        "src/hooks/income-expenses/__tests__/batchPendingRecovery.test.ts"
+      ]
+    },
+    {
+      "id": "deposit-income-building-access-browser",
+      "sourcePaths": [
+        "supabase/migrations/*_quyen_lap_phieu_thu_coc_theo_toa.sql",
+        "scripts/tests/test-invoice-deposit-receipt-access.sql",
+        "scripts/test-env/deposit-building-scope-fixture.mjs"
+      ],
+      "suiteId": "e2e-fleet",
+      "testPatterns": [
+        ".e2e-fleet/specs/ie-deposit-all-buildings.spec.ts"
+      ]
+    },
+    {
       "id": "contract-exit-transfer-candidate",
       "sourcePaths": [
         "supabase/migrations/*_khoa_ho_so_chuyen_coc_khi_ky.sql",

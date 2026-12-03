@@ -1,4 +1,10 @@
 // @vitest-environment jsdom
+vi.mock('@/hooks/useDepositReceiptAccess', () => ({
+  useDepositReceiptAccess: (enabled: boolean, building: string | undefined, _book: string | undefined, visible: boolean | undefined) => {
+    const denied = enabled && !!building && (!visible || !h.allowDeposit);
+    return { canSubmit: !denied, message: denied ? 'Thiếu quyền thu cọc tại tòa.' : null };
+  },
+}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'o1'})}));
 //
 // Sale phòng đợt 3 trên form Thu chi của #499 (cơ chế chọn đích cọc của #499 giữ nguyên):
@@ -12,7 +18,7 @@ import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 
 type Contract = { id: string; contract_number: string; status: string; deposit_paid: number; total_deposit: number;
   actual_end_date: string | null; expected_move_out_date: string | null; tenant: { full_name: string } | null };
-const h = vi.hoisted(() => ({ save: vi.fn(), toastError: vi.fn(), contracts: [] as Contract[], detail: null as unknown }));
+const h = vi.hoisted(() => ({ allowDeposit: true, managed: true, roomBuilding: 'b1', revise: vi.fn(), save: vi.fn(), toastError: vi.fn(), contracts: [] as Contract[], detail: null as unknown }));
 
 vi.mock('@/hooks/income-expenses/detailRead', () => ({
   useIncomeExpenseDetail: () => ({ data: h.detail, isFetching: false, isError: false, isSuccess: true, isFetchedAfterMount: true, refetch: vi.fn() }),
@@ -26,7 +32,7 @@ vi.mock('@/hooks/income-expenses/formCreatePending', () => ({
   voucherFormCreateKey: () => 'k',
 }));
 vi.mock('@/hooks/useDepositIncomeHold', () => ({ useDepositIncomeHold: () => ({ data: null, isLoading: false, isError: false }) }));
-vi.mock('@/hooks/income-expenses/revisions', () => ({ useReviseIncomeExpense: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
+vi.mock('@/hooks/income-expenses/revisions', () => ({ useReviseIncomeExpense: () => ({ mutateAsync: h.revise, isPending: false }) }));
 vi.mock('@/hooks/income-expenses/forfeitKqkd', () => ({ useSetForfeitVoucherKqkd: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({ useMyCashbookAccessV2: () => ({ data: undefined }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'u1' } }) }));
@@ -34,8 +40,9 @@ vi.mock('@/hooks/useIsAdmin', () => ({ useIsAdmin: () => ({ data: false }) }));
 vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => ({ data: false }) }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('@/hooks/useIncomeExpenseFormScope', () => ({
-  useIncomeExpenseFormBuildings: () => ({ data: [{ id: 'b1', name: '331PHI', managed: true }] }),
-  useIncomeExpenseFormRooms: () => ({ data: [{ id: 'p201', name: '201' }] }),
+  useIncomeExpenseFormBuildings: () => ({ data: [{ id: 'b1', name: '331PHI', managed: h.managed }, { id: 'b2', name: 'Tòa B', managed: true }] }),
+  useIncomeExpenseFormRooms: (building: string) => ({ data: building === 'b2'
+    ? [{ id: 'p202', name: '202', building_id: 'b2' }] : [{ id: 'p201', name: '201', building_id: h.roomBuilding }] }),
 }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{ id: 'a1', name: 'TKHIEP', bank_name: null, is_virtual: false }] }) }));
 vi.mock('@/hooks/useContracts', () => ({ useContractsLegacy: () => ({ data: h.contracts }) }));
@@ -118,12 +125,93 @@ const nutLuu = () => screen.getByTestId('ie-form-save') as HTMLButtonElement;
 const daLuu = () => h.save.mock.calls.at(-1)?.[0] as { contract_id: string | null } | undefined;
 
 beforeEach(() => {
+  h.revise.mockReset().mockResolvedValue({changed:true});
   h.save.mockReset().mockResolvedValue({ id: 'v-moi' });
   h.toastError.mockReset();
   h.contracts = [HD_CU];
   h.detail = null;
+  h.allowDeposit = true;
+  h.managed = true;
+  h.roomBuilding = 'b1';
 });
 afterEach(cleanup);
+
+describe('Quyền thu cọc theo tòa', () => {
+  it.each([[false, true], [true, false]])('tòa xem được %s, có quyền lập %s thì chặn khi thiếu một quyền', async (managed, allowDeposit) => {
+    h.managed = managed;
+    h.allowDeposit = allowDeposit;
+    moFormTao();
+    chonSo();
+    expect(screen.getByText('Thiếu quyền thu cọc tại tòa.')).toBeTruthy();
+    expect(nutLuu().disabled).toBe(true);
+    fireEvent.submit(nutLuu().closest('form')!);
+    await waitFor(() => expect(h.save).not.toHaveBeenCalled());
+    if (!managed) expect(screen.queryByRole('option', { name: '331PHI' })).toBeNull();
+  });
+
+  it.each([true, false])('tăng cọc qua sửa phiếu chờ duyệt theo quyền lập tại tòa (%s)', async allowed => {
+    h.allowDeposit = allowed;
+    const receipt = phieuCocGoc({approval_status:'UNAPPROVED'});
+    h.detail = receipt;
+    render(<IncomeExpenseForm open onOpenChange={() => {}} voucher={receipt}/>);
+    fireEvent.change(screen.getByPlaceholderText('Số tiền'), {target:{value:'1200000'}});
+    fireEvent.change(screen.getByTestId('revision-reason'), {target:{value:'Điều chỉnh theo hợp đồng'}});
+    expect(nutLuu().disabled).toBe(!allowed);
+    fireEvent.submit(nutLuu().closest('form')!);
+    if (allowed) {
+      await waitFor(() => expect(h.revise).toHaveBeenCalledOnce());
+      expect(h.revise.mock.calls[0][0].items[0].unit_price).toBe(1_200_000);
+    } else {
+      expect(screen.getByText('Thiếu quyền thu cọc tại tòa.')).toBeTruthy();
+      expect(h.revise).not.toHaveBeenCalled();
+    }
+  });
+
+  it('người có quyền sửa vẫn đính chính tên phiếu cọc mà không cần quyền lập phiếu mới', async () => {
+    h.allowDeposit = false;
+    const receipt = phieuCocGoc({approval_status:'UNAPPROVED'});
+    h.detail = receipt;
+    render(<IncomeExpenseForm open onOpenChange={() => {}} voucher={receipt}/>);
+    fireEvent.change(screen.getByDisplayValue('Cọc 201'), {target:{value:'Cọc phòng 201'}});
+    expect(screen.queryByText('Thiếu quyền thu cọc tại tòa.')).toBeNull();
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(h.revise).toHaveBeenCalledOnce());
+    expect(h.revise.mock.calls[0][0].patch).toEqual({name:'Cọc phòng 201'});
+  });
+
+  it('đổi tòa bỏ phòng và hợp đồng cũ, chặn lập phiếu đến khi chọn phòng mới', async () => {
+    moFormTao();
+    chonSo();
+    fireEvent.change(oHopDong(), { target: { value: 'hd-411' } });
+    const building = screen.getByRole('option', {name:'331PHI'}).closest('select')!;
+    fireEvent.change(building, {target:{value:'b2'}});
+    expect(screen.getByRole('option', {name:'202'}).closest('select')!.value).toBe('__none__');
+    expect(screen.queryByRole('option', {name:'201'})).toBeNull();
+    expect(screen.queryByText('Giữ chỗ cho lượt thuê kế tiếp')).toBeNull();
+    fireEvent.click(nutLuu());
+    await screen.findByText(/Phiếu.*cọc.*chọn phòng/i);
+    expect(h.save).not.toHaveBeenCalled();
+  });
+
+  it('phòng từ tòa khác không thể được dùng trên phiếu cọc gắn hợp đồng', async () => {
+    h.roomBuilding = 'b2';
+    moFormTao();
+    chonSo();
+    fireEvent.change(oHopDong(), { target: { value: 'hd-411' } });
+    fireEvent.click(nutLuu());
+    await screen.findByText(/Phòng không thuộc tòa|Chọn lại phòng/);
+    expect(h.save).not.toHaveBeenCalled();
+  });
+
+  it('vẫn tạo phiếu thu thường tại tòa mở rộng', async () => {
+    h.managed = false;
+    h.allowDeposit = false;
+    moFormTao('tien-phong', 'Tiền phòng');
+    chonSo();
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(h.save).toHaveBeenCalledOnce());
+  });
+});
 
 describe('Phiếu cọc phải có số tiền lớn hơn 0 (chặn ở trình duyệt)', () => {
   it('dòng Tiền Cọc 0 đ ⇒ không lưu, ô Số tiền báo đúng câu của hộp Cọc trang Sale', async () => {

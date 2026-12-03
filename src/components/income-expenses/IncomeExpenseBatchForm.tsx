@@ -122,7 +122,8 @@ const ItemRow = ({
   });
   const childName = batchChildVoucherName(sharedName, item);
   const fieldError = (field: keyof BatchItemRow) => errors?.[field]?.message && <p id={`batch-item-${index}-${field}-error`} role="alert" className="text-xs text-destructive">{String(errors[field]?.message)}</p>;
-  const { data: rooms = [] } = useIncomeExpenseFormRooms(item.building_id || undefined);
+  const selectedBuilding = buildings.find((building) => building.id === item.building_id);
+  const { data: rooms = [] } = useIncomeExpenseFormRooms(selectedBuilding?.id);
 
   // Toà quản lý xếp đầu; chia nhóm khi có cả toà mở rộng (quyền all_buildings).
   const managedBuildings = buildings.filter((b) => b.managed);
@@ -171,7 +172,7 @@ const ItemRow = ({
             Tòa nhà *
           </label>
           <Select
-            value={item.building_id || ''}
+            value={selectedBuilding?.id ?? ''}
             onValueChange={(v) =>
               onChange(index, { building_id: v, room_id: null })
             }
@@ -220,7 +221,7 @@ const ItemRow = ({
             onValueChange={(v) =>
               onChange(index, { room_id: v === '__none__' ? null : v })
             }
-            disabled={!item.building_id}
+            disabled={!selectedBuilding}
           >
             <SelectTrigger {...fieldProps("room_id")} className="h-8 text-sm">
               <SelectValue placeholder="Chọn phòng" />
@@ -337,6 +338,7 @@ const IncomeExpenseBatchForm = ({
 
   const voucherType = form.watch('type');
   const sharedName = form.watch('shared_name') ?? '';
+  const depositBuildings = buildings.filter((building) => building.managed);
 
   // Reset khi mở dialog hoặc đổi default type
   useEffect(() => {
@@ -676,7 +678,7 @@ const IncomeExpenseBatchForm = ({
                         item={item}
                         onChange={handleRowChange}
                         onRemove={handleRowRemove}
-                        buildings={buildings}
+                        buildings={voucherType === 'INCOME' && depositTypeIds.has(item.income_expense_type_id) ? depositBuildings : buildings}
                         errors={form.formState.errors.items?.[index]}
                         isDeposit={depositTypeIds.has(item.income_expense_type_id)}
                         sharedName={sharedName}

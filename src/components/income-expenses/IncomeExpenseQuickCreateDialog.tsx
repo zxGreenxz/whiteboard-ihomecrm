@@ -5,6 +5,8 @@ import { getSessionUser } from '@/lib/authSession';
 import { voucherFailureMessage } from '@/lib/voucherFeedback';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useDepositIncomeHold } from '@/hooks/useDepositIncomeHold';
+import { useDepositReceiptAccess } from '@/hooks/useDepositReceiptAccess';
+import { DepositReceiptAccessNotice } from '@/components/deposits/DepositReceiptAccessNotice';
 import { DepositScheduleFields,emptyDepositSchedule } from '@/components/deposits/DepositScheduleFields';
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -263,7 +265,9 @@ const IncomeExpenseQuickCreateDialog = ({
 
   // Cọc không có phòng thì không hợp đồng nào nhận (depositRoomRule.ts) — "toàn tòa nhà" không đủ.
   const isDeposit=mode==='INCOME' && !!parsed.typeId && depositTypeIdSet(typeRows).has(parsed.typeId);
-  const hold=useDepositIncomeHold(parsed.roomId,open && isDeposit);
+  const buildingVisible=buildings.some(building => building.id === parsed.buildingId && building.managed);
+  const depositAccess=useDepositReceiptAccess(open && isDeposit,parsed.buildingId,accountId,buildingVisible);
+  const hold=useDepositIncomeHold(parsed.roomId, open && isDeposit, { canRead: depositAccess.canSubmit, accountId });
   const [schedule,setSchedule]=useState(emptyDepositSchedule);
   const [payer,setPayer]=useState('');
   const seen=useRef<{id:string|null;revision?:number}>({id:null});
@@ -280,7 +284,7 @@ const IncomeExpenseQuickCreateDialog = ({
   const canSubmit =
     !!parsed.buildingId &&
     (!!parsed.roomId || parsed.isBuildingWide) &&
-    !depositNeedsRoom && (!isDeposit||(!hold.destinationChanged&&!hold.isError&&!hold.isLoading)) &&
+    !depositNeedsRoom && depositAccess.canSubmit && (!isDeposit||(!hold.destinationChanged&&!hold.isError&&!hold.isLoading)) &&
     !!parsed.typeId &&
     parsed.amount != null &&
     !!accountId &&
@@ -346,7 +350,8 @@ const IncomeExpenseQuickCreateDialog = ({
   const formBody = (
     <>
       {saveError && <p role="alert">{saveError}</p>}
-      {isDeposit&&parsed.roomId&&<div className="space-y-2">
+      <DepositReceiptAccessNotice {...depositAccess}/>
+      {isDeposit&&depositAccess.canSubmit&&parsed.roomId&&<div className="space-y-2">
         <label className="block text-sm">Người gửi<input className="block w-full rounded border p-2" value={payer} onChange={e=>setPayer(e.target.value)}/></label>
         <DepositScheduleFields destinationChanged={hold.destinationChanged} targetHold={hold.data} key={hold.data?.id??parsed.roomId} voucherDate={today()} value={schedule} onChange={setSchedule}/>
         {hold.isError&&<button type="button" onClick={()=>void hold.refetch()}>Tải lại đợt giữ chỗ</button>}

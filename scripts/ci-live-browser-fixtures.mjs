@@ -4,6 +4,7 @@ import { readdirSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { financialRoomSpecs, withFinancialBrowserRoom } from './test-env/financial-browser-room.mjs';
 import { withAccountingBrowserFixture } from './test-env/accounting-browser-fixture.mjs';
+import { withDepositBuildingScopeFixture } from './test-env/deposit-building-scope-fixture.mjs';
 import { withVoucherEvidenceBrowserFixture } from './test-env/voucher-evidence-browser-fixture.mjs';
 import { withPartialCollectionFixture } from './test-env/partial-collection-fixture.mjs';
 import { withDeferredReturnFixture } from './test-env/deferred-return-fixture.mjs';
@@ -91,6 +92,8 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
       await withAccountingBrowserFixture(base,variables=>run([file],variables));
     } else if (spec==='payment-collection-regression.spec.ts') {
       await withPartialCollectionFixture(base,variables=>run([file],variables));
+    } else if (spec==='ie-deposit-all-buildings.spec.ts') {
+      await withDepositBuildingScopeFixture(base,variables=>run([file],variables));
     } else if (spec==='chung-tu-la-anh-dinh-kem.spec.ts') {
       await withVoucherEvidenceBrowserFixture(base,variables=>run([file],variables));
     } else if (spec==='contract-create-customer-vehicles.spec.ts') {
