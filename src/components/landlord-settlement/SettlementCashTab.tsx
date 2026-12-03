@@ -72,13 +72,19 @@ function SideBadge({ side }: { side: Side }) {
   );
 }
 
-function CellButton({ label, count, amount, sub, kind, selected, onClick }: {
+function incomeAccountLabel(name: string | null, code?: string | null) {
+  if (!name) return code || 'Chưa xác định sổ quỹ';
+  return code && code !== name ? `${name} (${code})` : name;
+}
+
+function CellButton({ label, count, amount, sub, accounts, kind, selected, onClick }: {
   label: string; count: number; amount: number; sub: string | null; kind: Kind; selected: boolean; onClick: () => void;
+  accounts?: SettlementStatement['landlord_income_accounts'];
 }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={selected}
       className={cn(
-        'min-w-0 rounded-[10px] border border-l-4 bg-card px-3 py-2 text-left transition-colors hover:bg-muted/40',
+        'flex min-w-0 flex-col rounded-[10px] border border-l-4 bg-card px-3 py-2 text-left transition-colors hover:bg-muted/40',
         kind === 'INCOME' ? 'border-l-emerald-600' : 'border-l-orange-600',
         selected && 'ring-2 ring-primary',
       )}>
@@ -91,6 +97,17 @@ function CellButton({ label, count, amount, sub, kind, selected, onClick }: {
         {formatVND(amount)}
       </span>
       {sub && <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{sub}</span>}
+      {accounts && accounts.length > 0 && (
+        <span className="mt-2 grid gap-1 border-t pt-2 text-xs">
+          {accounts.some((a) => !a.id) && <span className="text-muted-foreground">Theo tên sổ lúc chốt</span>}
+          {accounts.map((a) => (
+            <span key={a.id ?? a.name} className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{incomeAccountLabel(a.name, a.code)}</span>
+              <span className="font-semibold tabular-nums">{formatVND(a.amount)}</span>
+            </span>
+          ))}
+        </span>
+      )}
     </button>
   );
 }
@@ -140,8 +157,14 @@ function VoucherRow({ v, mode, periodMonth, bookCodes, layout }: {
     v.parts ? invoicePartialNote(v.parts, v.amount) : '',
   ].filter(Boolean).join(' · ');
   const meta = `${lines.length === 1 ? `${lines[0].category} · ` : ''}${fmtDay(v.voucher_date)}${v.code ? ` · ${v.code}` : ''}`;
-  // khoản thu (thiết kế v2) không còn dòng ngày · mã · sổ — rê chuột vào dòng để xem
-  const rowTitle = income ? `${mode === 'admin' ? (v.name ?? name) : name} — ${meta} · ${SIDE_LABEL[v.side]}` : undefined;
+  // Ngày và mã phiếu thu nằm ở tooltip. Sổ thu hiển thị trực tiếp dưới dòng.
+  const sideLabel = mode === 'public' && v.account_name === 'Cấn trừ cọc (nội bộ)' ? v.account_name : SIDE_LABEL[v.side];
+  const rowTitle = income ? `${mode === 'admin' ? (v.name ?? name) : name} — ${meta} · ${sideLabel}` : undefined;
+  const accountEl = income && (
+    <p className="text-[11.5px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
+      Sổ thu · {mode === 'admin' ? incomeAccountLabel(v.account_name, v.account_code) : sideLabel}
+    </p>
+  );
   // giảm trừ / nợ cũ của hoá đơn: ngay dưới tổng tiền, chỉ số gọn (chủ nhắn 26/10/2026)
   const adjust = v.parts ? invoiceAdjustmentsText(v.parts) : '';
   const amount = (
@@ -173,9 +196,7 @@ function VoucherRow({ v, mode, periodMonth, bookCodes, layout }: {
         <RowTile v={v} bookCodes={bookCodes} />
         {v.parts ? <IncomePartCells parts={v.parts} /> : nameEl('col-span-4')}
         {amount}
-        {(noteEl || (!v.parts && linesEl)) && (
-          <div className="min-w-0 [grid-column:2/-1]">{!v.parts && linesEl}{noteEl}</div>
-        )}
+        <div className="min-w-0 [grid-column:2/-1]">{accountEl}{!v.parts && linesEl}{noteEl}</div>
       </li>
     );
   }
@@ -183,13 +204,13 @@ function VoucherRow({ v, mode, periodMonth, bookCodes, layout }: {
     return (
       <li className="grid grid-cols-[56px_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1 border-t px-3.5 py-2 tabular-nums"
         data-testid="settlement-cash-row" data-layout="stack" title={rowTitle}>
-        <RowTile v={v} bookCodes={bookCodes} className={noteEl ? 'row-span-3' : 'row-span-2'} />
+        <RowTile v={v} bookCodes={bookCodes} className="row-span-3" />
         <div className="flex items-start justify-between gap-2">
           <span className="text-[11.5px] leading-5 text-muted-foreground">Tổng thu</span>
           {amount}
         </div>
         <IncomePartsGrid parts={v.parts} />
-        {noteEl}
+        <div className="col-start-2 min-w-0">{accountEl}{noteEl}</div>
       </li>
     );
   }
@@ -200,6 +221,7 @@ function VoucherRow({ v, mode, periodMonth, bookCodes, layout }: {
       {nameEl()}
       {amount}
       <div className="col-span-2 col-start-2 min-w-0">
+        {accountEl}
         {!income && (
           <p className="text-[11.5px] text-muted-foreground">{meta}<SideBadge side={v.side} /></p>
         )}
@@ -410,6 +432,7 @@ export function SettlementCashTab({ st, mode, narrow, roomData = null, bookCodes
                   ? (side === 'LANDLORD' ? t.landlord_collected : t.manager_collected)
                   : (side === 'LANDLORD' ? t.landlord_paid : t.manager_paid)}
                 sub={cellSub(st, kind, side, n)}
+                accounts={mode === 'admin' && kind === 'INCOME' && side === 'LANDLORD' ? st.landlord_income_accounts : undefined}
                 selected={filter === side} onClick={() => pick(side, kind)} />
             );
           })}
