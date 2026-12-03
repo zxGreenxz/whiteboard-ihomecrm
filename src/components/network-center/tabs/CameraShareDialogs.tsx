@@ -1,3 +1,4 @@
+import { crmWebOrigin } from '@/lib/mobileRuntime';
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -156,7 +157,7 @@ export function CameraShareResultDialog({ result, recorder, buildingName, onClos
   const [copied, setCopied] = useState<Copied | null>(null);
   useEffect(() => setCopied(null), [result]);
   if (!result) return null;
-  const link = cameraShareLink(window.location.origin, result.code);
+  const link = cameraShareLink(crmWebOrigin(), result.code);
   const cameraLabel = cameraShareChannelLabel(result.channel, result.channel_name ?? recorderChannelName(recorder, result.channel));
   const message = cameraShareMessage({
     link, code: result.code, password: result.password, cameraLabel, buildingName,

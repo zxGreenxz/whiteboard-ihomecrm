@@ -1,3 +1,4 @@
+import { crmWebOrigin } from '@/lib/mobileRuntime';
 import { notifyActionError } from '@/lib/asyncActionFeedback';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -262,7 +263,7 @@ export const useForgotPassword = () => {
     mutationKey: ['auth', 'forgot-password'],
     mutationFn: async (data: ForgotPasswordData) => {
       const { error } = await supabase.auth.resetPasswordForEmail(data.email, {
-        redirectTo: `${window.location.origin}/reset-password`,
+        redirectTo: `${crmWebOrigin()}/reset-password`,
       });
 
       if (error) throw error;

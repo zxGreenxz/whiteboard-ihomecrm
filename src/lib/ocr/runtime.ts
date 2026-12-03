@@ -87,7 +87,7 @@ export function initializeOcr(): Promise<Runtime> {
   if (initialization) return initialization;
   initialization = (async () => {
     const ort = await loadOrt();
-    ort.env.wasm.wasmPaths = `${location.origin}${assets.directory}/`;
+    ort.env.wasm.wasmPaths = new URL(`${assets.directory}/`, location.href).href;
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.proxy = false;
     ort.env.logLevel = "fatal";

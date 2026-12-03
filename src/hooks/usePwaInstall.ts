@@ -1,3 +1,4 @@
+import { isNativeIos } from '@/lib/mobileRuntime';
 import { useCallback, useEffect, useState } from 'react';
 
 /**
@@ -15,6 +16,7 @@ interface BeforeInstallPromptEvent extends Event {
 const isStandaloneNow = (): boolean => {
   if (typeof window === 'undefined') return false;
   return (
+    isNativeIos() ||
     window.matchMedia?.('(display-mode: standalone)').matches ||
     // iOS Safari dùng navigator.standalone (không chuẩn)
     (window.navigator as unknown as { standalone?: boolean }).standalone === true
