@@ -84,7 +84,7 @@ function CellButton({ label, count, amount, sub, accounts, kind, selected, onCli
   return (
     <button type="button" onClick={onClick} aria-pressed={selected}
       className={cn(
-        'min-w-0 rounded-[10px] border border-l-4 bg-card px-3 py-2 text-left transition-colors hover:bg-muted/40',
+        'flex min-w-0 flex-col rounded-[10px] border border-l-4 bg-card px-3 py-2 text-left transition-colors hover:bg-muted/40',
         kind === 'INCOME' ? 'border-l-emerald-600' : 'border-l-orange-600',
         selected && 'ring-2 ring-primary',
       )}>
@@ -158,10 +158,11 @@ function VoucherRow({ v, mode, periodMonth, bookCodes, layout }: {
   ].filter(Boolean).join(' · ');
   const meta = `${lines.length === 1 ? `${lines[0].category} · ` : ''}${fmtDay(v.voucher_date)}${v.code ? ` · ${v.code}` : ''}`;
   // Ngày và mã phiếu thu nằm ở tooltip. Sổ thu hiển thị trực tiếp dưới dòng.
-  const rowTitle = income ? `${mode === 'admin' ? (v.name ?? name) : name} — ${meta} · ${SIDE_LABEL[v.side]}` : undefined;
+  const sideLabel = mode === 'public' && v.account_name === 'Cấn trừ cọc (nội bộ)' ? v.account_name : SIDE_LABEL[v.side];
+  const rowTitle = income ? `${mode === 'admin' ? (v.name ?? name) : name} — ${meta} · ${sideLabel}` : undefined;
   const accountEl = income && (
     <p className="text-[11.5px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-      Sổ thu · {mode === 'admin' ? incomeAccountLabel(v.account_name, v.account_code) : SIDE_LABEL[v.side]}
+      Sổ thu · {mode === 'admin' ? incomeAccountLabel(v.account_name, v.account_code) : sideLabel}
     </p>
   );
   // giảm trừ / nợ cũ của hoá đơn: ngay dưới tổng tiền, chỉ số gọn (chủ nhắn 26/10/2026)

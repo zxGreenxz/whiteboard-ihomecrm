@@ -244,6 +244,17 @@ it('hiện sổ thu trên phiếu và số tiền từng sổ trong ô Chủ nh�
   expect(screen.queryByText(/Tiền mặt \(TM\)|Ngân hàng \(NH\)/)).toBeNull();
 });
 
+it('link chủ nhà hiện đúng nhãn sổ của phiếu thu cấn trừ cọc', () => {
+  const voucher = monthV3().statement!.vouchers[0];
+  const month = monthV3({}, { vouchers: [
+    { ...voucher, side: 'MANAGER', source: 'TERMINATION_REVENUE', account_name: 'Cấn trừ cọc (nội bộ)' },
+  ] });
+  ve({ mode: 'public', month });
+  const row = screen.getByTestId('settlement-cash-row');
+  expect(within(row).getByText('Sổ thu · Cấn trừ cọc (nội bộ)')).toBeTruthy();
+  expect(row.title).toContain('Cấn trừ cọc (nội bộ)');
+});
+
 it('khung hẹp: hai nút chuyển Khoản thu / Khoản chi', () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 });
   ve();
