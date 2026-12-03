@@ -34,7 +34,8 @@ const AMOUNT = 321_000;
 const BOOK = 'Hoa hồng QL chờ trả lương';
 // Biệt danh riêng của dòng cấu hình fixture — người nhận của phiếu = biệt danh này để
 // màn lương khớp phiếu với quản lý fixture qua đường "khớp tên" (chưa gán ô QL).
-const ALIAS = 'hhqlfixture';
+const ALIAS = 'hhql-' + randomUUID();
+const roleTitle = 'Quản lý kiểm thử ' + ALIAS;
 let fixtureState: 'existing' | 'created' | null = null;
 let keepMonthly: string[] = [];
 let staffId = '';
@@ -42,17 +43,21 @@ let staffId = '';
 test.beforeAll(async () => {
   if (process.env.TEST_ENV_ONLY !== '1') throw new Error('Salary commission regression requires the TEST fixture runner');
   testPublicApi();
-  keepMonthly = await demoSalaryMonthlyIds();
   staffId = await demoSalaryStaffId();
+  if (!process.env.FLEET_USER_ID_CHUNHA || process.env.FLEET_USER_ID_QUANLY !== staffId) {
+    throw new Error('Cần đúng chủ và quản lý thử vừa cấp cho lượt kiểm lương.');
+  }
+  keepMonthly = await demoSalaryMonthlyIds();
   fixtureState = await ensureDemoSalaryConfig();
-  if ((await setDemoSalaryFixtureAlias(ALIAS)) !== 'da-dat') {
-    throw new Error('demo.quanly đang có cấu hình lương THẬT (không phải fixture) — spec không đổi dữ liệu thật; tạm ngừng cấu hình đó rồi chạy lại.');
+  if (fixtureState !== 'created' || (await setDemoSalaryFixtureAlias(ALIAS, roleTitle)) !== 'da-dat') {
+    throw new Error('Chưa xác minh cấu hình lương mới của quản lý kiểm thử.');
   }
 });
 
 test.afterAll(async () => {
+  if (fixtureState !== 'created') return;
   console.log('[salary-commission-manager] dọn kỳ nháp:', await cleanupDemoSalaryFixture('E2E fleet hhql ', keepMonthly));
-  if (fixtureState === 'created') console.log('[salary-commission-manager] dọn cấu hình:', await cleanupDemoSalaryConfig());
+  expect(await cleanupDemoSalaryConfig()).toBe(1);
 });
 
 async function captureSupabaseAuth(page: Page) {
@@ -101,7 +106,9 @@ async function openIncome(page: Page) {
   const tab = page.getByRole('button', { name: /Thu nhập & thanh toán/ });
   await expect(tab).toBeVisible({ timeout: 45_000 });
   await tab.click();
-  await page.getByRole('button').filter({ hasText: '(fixture E2E)' }).first().click();
+  const manager = page.getByRole('button').filter({ has: page.getByText(roleTitle, { exact: true }) });
+  await expect(manager).toHaveCount(1);
+  await manager.click();
   await expect(page.getByText('Tiền thực chuyển', { exact: true })).toBeVisible();
 }
 
@@ -166,6 +173,21 @@ test('chủ công ty: phiếu HH của quản lý ở sổ thật → chuyển s
     const drawer = page.getByRole('dialog', { name: v0.name });
     await expect(drawer.getByText('Chưa gán QL', { exact: true })).toBeVisible();
     await drawer.getByRole('button', { name: /^Chuyển sang trả qua lương/ }).click();
+    const assignDialog = page.getByRole('dialog', { name: 'Gán hoa hồng vào lương', exact: true });
+    const assignButton = assignDialog.getByRole('button', { name: 'Gán quản lý', exact: true });
+    await expect(assignButton).toBeDisabled();
+    const reason = 'Trả khoản hoa hồng của phòng kiểm thử qua lương ' + marker;
+    await assignDialog.getByRole('textbox', { name: /Lý do thay đổi hoa hồng/ }).fill(reason);
+    const [assignment] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'POST'
+        && response.url() === auth.base + '/rest/v1/rpc/intervene_commission_v1'),
+      assignButton.click(),
+    ]);
+    expect(assignment.request().postDataJSON()).toMatchObject({
+      p_voucher_id: voucherId, p_stage: 'ASSIGN_MANAGER', p_reason: reason, p_payload: { manager_id: staffId },
+    });
+    expect(assignment.status(), await assignment.text()).toBe(200);
+    expect(await assignment.json()).toMatchObject({ voucher_id: voucherId, manager_id: staffId, moved: true });
     await expect(page.getByText(/Đã gán quản lý/)).toBeVisible({ timeout: 30_000 });
     // Trước khi gán, dòng mô tả cũng có chữ "trả qua lương" ("…bấm để chuyển sang trả
     // qua lương") — nên phải đo đúng câu của trạng thái mới VÀ câu cũ đã biến mất.
