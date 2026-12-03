@@ -1,16 +1,18 @@
 import { expect, test } from '@playwright/test';
 import QRCode from 'qrcode';
 import { login, trackConsoleErrors } from './auth';
+import { installCustomerAddressCatalog } from '../support/customer-address-catalog';
 
 test('contract customer dialog pastes CCCD only for individuals without saving', async ({ page, context }) => {
   const errors = trackConsoleErrors(page);
+  await installCustomerAddressCatalog(page);
   let customerWrites = 0;
   let customerImageWrites = 0;
   await page.route('**/*', async (route) => {
     const request = route.request();
     const method = request.method();
     const url = request.url();
-    const isWrite = method === 'POST' || method === 'PUT';
+    const isWrite = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
     if (isWrite && /\/rest\/v1\/customers(?:\?|$)/.test(url)) {
       customerWrites += 1;
       await route.abort('blockedbyclient');

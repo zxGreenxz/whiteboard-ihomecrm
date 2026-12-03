@@ -7,6 +7,7 @@ import { withAccountingBrowserFixture } from './test-env/accounting-browser-fixt
 import { withVoucherEvidenceBrowserFixture } from './test-env/voucher-evidence-browser-fixture.mjs';
 import { withPartialCollectionFixture } from './test-env/partial-collection-fixture.mjs';
 import { withDeferredReturnFixture } from './test-env/deferred-return-fixture.mjs';
+import { withCustomerVehicleFixture } from './test-env/customer-vehicle-fixture.mjs';
 import { withPersonalFinanceBrowserFixtures } from './test-personal-finance-browser.mjs';
 import { METER_DEMO_ORG } from './test-env/meter-capture-fixture.mjs';
 import { withMeterCaptureBrowserFixture } from './test-env/meter-capture-live.mjs';
@@ -46,6 +47,8 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
       await withPartialCollectionFixture(base,variables=>run([file],variables));
     } else if (spec==='chung-tu-la-anh-dinh-kem.spec.ts') {
       await withVoucherEvidenceBrowserFixture(base,variables=>run([file],variables));
+    } else if (spec==='contract-create-customer-vehicles.spec.ts') {
+      await withCustomerVehicleFixture(base,variables=>run([file],variables));
     } else if (spec==='contract-moveout-deferred.spec.ts') {
       await withDeferredReturnFixture(base,variables=>run([file],variables));
     } else if (spec==='contract-draft-delete.spec.ts') {
