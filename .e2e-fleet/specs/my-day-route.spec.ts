@@ -66,7 +66,10 @@ const mission = (
 });
 
 const missions = [
-  mission(1, '1392QT', 0, 8, 5, 10.790, 106.680),
+  mission(1, '1392QT', 0, 8, 5, 10.790, 106.680, {
+    last_touch_date: '2026-07-16',
+    last_full_date: '2026-07-13',
+  }),
   mission(2, '512TC', 1, 5, 4, 10.780, 106.690),
   mission(3, '403PVB', 1, 6, 4, 10.770, 106.700),
   mission(4, '44TL', 1, 4, 4, 10.760, 106.710),
@@ -140,6 +143,14 @@ test('My Day shows every due building and persists a manually reordered route', 
   await expect(page.getByText('Sắp đến nhịp · 2')).toBeVisible();
   await expect(page.getByText('Đã ghé hôm nay · 1')).toBeVisible();
   await expect(page.getByText('FULL 8 ngày · ghé 5 ngày')).toBeVisible();
+  const fullDue = page.getByRole('region', { name: 'Đến nhịp kiểm tra FULL · 1' });
+  await expect(fullDue.getByRole('definition')).toHaveText([
+    'Thứ Năm, 16/07/2026',
+    'Thứ Hai, 13/07/2026 · Demo Quản lý',
+  ]);
+  await test.info().attach('Lịch sử ghé tòa trên điện thoại', {
+    body: await fullDue.screenshot(), contentType: 'image/png',
+  });
 
   await page.getByRole('button', { name: 'Xếp tuyến' }).click();
   await expect(page.getByRole('heading', { name: 'Xếp tuyến hôm nay' })).toBeVisible();

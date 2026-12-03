@@ -100,10 +100,35 @@ function addressLabel(mission: Mission): string {
     .join(", ");
 }
 
-function formatDate(date: string | null): string {
-  if (!date) return "chưa có";
-  const [year, month, day] = date.split("-");
-  return year && month && day ? `${day}/${month}/${year}` : date;
+const visitDateFormat = new Intl.DateTimeFormat("vi-VN", {
+  weekday: "long",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function VisitDate({ date }: { date: string | null }) {
+  if (!date) return <>Chưa ghi nhận</>;
+  return <time dateTime={date}>{visitDateFormat.format(new Date(date))}</time>;
+}
+
+export function MissionVisitHistory({ mission }: { mission: Mission }) {
+  return (
+    <dl className="mt-1 space-y-0.5 text-xs leading-relaxed text-slate-600">
+      <div className="flex flex-wrap gap-x-1.5">
+        <dt>Ghé gần nhất</dt>
+        <dd className="font-medium"><VisitDate date={mission.last_touch_date} /></dd>
+      </div>
+      <div className="flex flex-wrap gap-x-1.5">
+        <dt>Kiểm tra FULL gần nhất</dt>
+        <dd className="font-medium">
+          <VisitDate date={mission.last_full_date} />
+          {mission.last_full_date && mission.last_full_by_name && <span className="font-normal"> · {mission.last_full_by_name}</span>}
+        </dd>
+      </div>
+    </dl>
+  );
 }
 
 function missionTiming(mission: Mission): string {
@@ -114,11 +139,6 @@ function missionTiming(mission: Mission): string {
     ? "chưa có lần ghé"
     : `ghé ${mission.days_since_touch}/${mission.touch_sla_days} ngày`;
   return `${full} · ${touch}`;
-}
-
-function missionHistory(mission: Mission): string {
-  return `Ghé gần nhất ${formatDate(mission.last_touch_date)} · FULL gần nhất ${formatDate(mission.last_full_date)}`
-    + (mission.last_full_by_name ? ` · ${mission.last_full_by_name}` : "");
 }
 
 function getCurrentPosition(): Promise<RouteCoordinates> {
@@ -192,7 +212,6 @@ function SortableMission({
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-600">{mission.reason}</p>
           <p className="mt-1 text-[11px] text-slate-400">{missionTiming(mission)}</p>
-          <p className="mt-0.5 text-[11px] text-slate-400">{missionHistory(mission)}</p>
         </div>
 
         <div className="flex shrink-0 flex-col gap-1" aria-label="Đổi thứ tự bằng nút">
@@ -217,6 +236,7 @@ function SortableMission({
         </div>
       </div>
 
+      <MissionVisitHistory mission={mission} />
       <div className="mt-2.5 flex items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
         {mapsUrl ? (
           <a
@@ -267,7 +287,7 @@ function ReferenceMission({ mission }: { mission: Mission }) {
         {completed && (
           <p className="mt-0.5 text-[11px] text-emerald-700">Giữ lại để đối chiếu · không đưa lại vào tuyến hôm nay</p>
         )}
-        <p className="mt-0.5 text-[11px] text-slate-400">{missionHistory(mission)}</p>
+        <MissionVisitHistory mission={mission} />
       </div>
     </div>
   );
