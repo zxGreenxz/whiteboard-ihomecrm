@@ -39,6 +39,13 @@ beforeAll(async () => {
   const segmentStart = segmentSource.indexOf('CREATE OR REPLACE FUNCTION public.get_room_residence_segments_v1(');
   const segmentEnd = segmentSource.indexOf('$function$\n;', segmentStart) + '$function$\n;'.length;
   await db.exec(segmentSource.slice(segmentStart, segmentEnd));
+  const legacyLease = readFileSync('supabase/migrations/20250710000001_lease_contract_management.sql', 'utf8');
+  const representativeTrigger = legacyLease.match(/CREATE OR REPLACE FUNCTION check_contract_representative\(\)[\s\S]*?FOR EACH ROW EXECUTE FUNCTION check_contract_representative\(\);/);
+  if (!representativeTrigger) throw new Error('Missing representative trigger in lease migration');
+  await db.exec(representativeTrigger[0]);
+  const representativeFix = readFileSync('supabase/migrations/20261203050212_sua_khach_dai_dien_hop_dong.sql', 'utf8');
+  await db.exec(representativeFix);
+  await db.exec(representativeFix);
   await db.exec(readFileSync(migration, 'utf8'));
   await db.exec(readFileSync(migration, 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261007160000_customer_residence_evidence.sql', 'utf8'));
@@ -59,6 +66,34 @@ const summary = async (c = customer) => (await db.query<{
 }>('SELECT public.get_customer_residence_summaries_v1($1,$2) value', [org, [c]])).rows[0].value[0];
 const rows = (c = customer, notes: null | string = null) => [{ customer_id: c, is_representative: false, notes }];
 const reconcile = async (expected = rows(), desired = rows()) => db.query('SELECT public.reconcile_contract_customers_v1($1,$2,$3,$4)', [org, contract, expected, desired]);
+it('adds a housemate, replaces the representative and promotes an existing member through contract edit', async () => {
+  const newcomer = id(80);
+  await db.query('INSERT INTO customers(id, organization_id) VALUES ($1, $2)', [newcomer, org]);
+  await db.query('UPDATE contract_customers SET is_representative = true WHERE contract_id = $1', [contract]);
+  const initial = [{ customer_id: customer, is_representative: true, notes: null }];
+  const housemate = rows(other)[0];
+  const withHousemate = [...initial, housemate];
+  const replaced = [housemate, { customer_id: newcomer, is_representative: true, notes: null }];
+  const promoted = [{ ...housemate, is_representative: true }, ...rows(newcomer)];
+  const members = async () => (await db.query(
+    'SELECT customer_id, is_representative, notes FROM public.contract_customers WHERE contract_id = $1 ORDER BY customer_id',
+    [contract],
+  )).rows;
+
+  await db.exec('SET LOCAL ROLE authenticated');
+  await reconcile(initial, withHousemate);
+  await db.exec('RESET ROLE');
+  expect(await members()).toEqual(withHousemate);
+  await db.exec('SET LOCAL ROLE authenticated');
+  await reconcile(withHousemate, replaced);
+  await reconcile(withHousemate, replaced); // Retry the same edit after a lost response.
+  await db.exec('RESET ROLE');
+  expect(await members()).toEqual(replaced);
+  await db.exec('SET LOCAL ROLE authenticated');
+  await reconcile(replaced, promoted);
+  await db.exec('RESET ROLE');
+  expect(await members()).toEqual(promoted);
+});
 async function rejects(sql: string, args: unknown[], code: string) {
   await db.exec('SAVEPOINT failure');
   await expect(db.query(sql, args)).rejects.toMatchObject({ code });
