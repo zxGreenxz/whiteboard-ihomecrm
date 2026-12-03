@@ -831,16 +831,20 @@ describe("thanh toán và số còn lại", () => {
 });
 
 describe("link công khai cho chủ nhà", () => {
-  it("chi tiết sổ thu theo kỳ: tách sổ trùng tên, giữ ảnh chốt, chỉ trả mã và tổng từng sổ cho quản trị", async () => {
+  it("tên và tổng từng sổ thu trên quản trị và link chủ nhà: tách sổ trùng tên, giữ ảnh chốt, ẩn mã nội bộ trên link", async () => {
     await trongGiaoDich(async () => {
       await asUser(CHU_A);
       await chot("2025-02-01"); // ảnh cũ chỉ lưu tên sổ
       const { token } = await rpc<{ token: string }>("public.landlord_share_link_create_v1($1, null)", [TOA_A]);
       await asPostgres();
-      const migration = readFileSync(join(MIG_DIR, "20261203100406_quyet_toan_thu_theo_so_quy.sql"), "utf8")
-        .replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
-      await chay(migration);
-      await chay(migration);
+      for (const file of [
+        "supabase/migrations/20261203100406_quyet_toan_thu_theo_so_quy.sql",
+        "supabase/migrations/20261203142609_quyet_toan_link_ten_so_thu.sql",
+      ]) {
+        const migration = readFileSync(file, "utf8").replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
+        await chay(migration);
+        await chay(migration);
+      }
       await db.query("UPDATE public.accounts SET name = 'Quỹ mẫu' WHERE id IN ($1, $2)", [SO_CHU_NHA, SO_CHU_NHA_C]);
       await db.query("UPDATE app_private.landlord_operation_terms SET landlord_account_ids = $2 WHERE building_id = $1",
         [TOA_A, [SO_CHU_NHA, SO_CHU_NHA_C]]);
@@ -860,12 +864,31 @@ describe("link công khai cho chủ nhà", () => {
       await asUser(null);
       const pub = await rpc<Json>("public.landlord_settlement_public_v1($1, '2025-01-01'::date)", [token]);
       const statement = (pub.month as Json).statement as Json;
-      expect(statement).not.toHaveProperty("landlord_income_accounts");
+      expect(statement.landlord_income_accounts).toEqual([
+        { id: null, code: null, name: "Quỹ mẫu", amount: 10_000_000 },
+        { id: null, code: null, name: "Quỹ mẫu", amount: 200_000 },
+      ]);
+      const publicOld = await rpc<Json>("public.landlord_settlement_public_v1($1, '2025-02-01'::date)", [token]);
+      expect(((publicOld.month as Json).statement as Json).landlord_income_accounts)
+        .toEqual([{ id: null, code: null, name: "Sổ chủ nhà", amount: 1_000_000 }]);
       for (const v of statement.vouchers as Json[]) {
         expect(v).not.toHaveProperty("account_id");
         expect(v).not.toHaveProperty("account_code");
-        expect(v.account_name).not.toBe("Quỹ mẫu");
+        if (v.type === "INCOME" && v.side === "LANDLORD" && v.group === "PNL") expect(v.account_name).toBe("Quỹ mẫu");
+        if (v.type === "EXPENSE") expect(v.account_name).not.toBe("Quỹ mẫu");
       }
+      await asPostgres();
+      await db.query("UPDATE app_private.landlord_operation_terms SET landlord_account_ids = $2 WHERE building_id = $1",
+        [TOA_A, [SO_CHU_NHA]]);
+      await asUser(CHU_A);
+      await rpc("public.landlord_operation_upsert_v1($1, 'Chủ nhà C', 20, '2025-06-01'::date, $2::uuid[], null, true)",
+        [TOA_C, [SO_CHU_NHA_C]]);
+      await asUser(null);
+      const scoped = await rpc<Json>("public.landlord_settlement_public_v1($1, '2025-01-01'::date)", [token]);
+      const scopedStatement = settlementMonthSchema.parse(scoped.month).statement!;
+      expect(scopedStatement.vouchers.filter(v => v.account_name === "Sổ ngoài toà").map(v => v.amount).sort((a,b) => a-b))
+        .toEqual([80_000, 120_000]);
+      expect(scopedStatement.landlord_income_accounts).toEqual([{ id: null, code: null, name: "Quỹ mẫu", amount: 10_000_000 }]);
     });
   });
 

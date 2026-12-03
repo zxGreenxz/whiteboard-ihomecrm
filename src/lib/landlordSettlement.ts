@@ -207,7 +207,7 @@ export const settlementStatementSchema = z.object({
   }).transform((p) => ({ ...p, deposit: p.deposit ?? p.landlord_deposit })),
   excluded: z.object({ voucher_count: z.number().int().nonnegative(), income: money, expense: money }),
   vouchers: z.array(settlementVoucherSchema),
-  /** Chi tiết ô Chủ nhà nhận của màn quản trị. Ảnh chốt cũ chỉ phân biệt được sổ theo tên. */
+  /** Sổ thực nhận của chủ nhà trong kỳ. Link chia sẻ chỉ trả tên sổ và số tiền. */
   landlord_income_accounts: z.array(z.object({
     id: z.string().guid().nullable(),
     code: z.string().nullable(),

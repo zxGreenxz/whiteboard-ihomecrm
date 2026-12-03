@@ -26359,6 +26359,10 @@ export type Database = {
         Args: { p_connection_id: string }
         Returns: Json
       }
+      hermes_connection_context_v10: {
+        Args: { p_connection_id: string }
+        Returns: Json
+      }
       hermes_connection_context_v2: {
         Args: { p_connection_id: string }
         Returns: Json
@@ -26392,6 +26396,7 @@ export type Database = {
         Returns: Json
       }
       hermes_connection_options_v1: { Args: { p_org: string }; Returns: Json }
+      hermes_connection_options_v10: { Args: { p_org: string }; Returns: Json }
       hermes_connection_options_v2: { Args: { p_org: string }; Returns: Json }
       hermes_connection_options_v3: { Args: { p_org: string }; Returns: Json }
       hermes_connection_options_v4: { Args: { p_org: string }; Returns: Json }
@@ -26510,6 +26515,20 @@ export type Database = {
         }
         Returns: Json
       }
+      hermes_expense_statement_v1: {
+        Args: {
+          p_action: string
+          p_binding: Json
+          p_expected_basis?: string
+          p_grant?: string
+          p_params: Json
+          p_phase: string
+          p_request_id: string
+          p_resolved?: Json
+          p_upload_id?: string
+        }
+        Returns: Json
+      }
       hermes_expense_system_flow_v1: {
         Args: { p_rule_key?: string; p_text: string }
         Returns: Json
@@ -26597,6 +26616,7 @@ export type Database = {
       }
       hermes_name_fold_v1: { Args: { p_text: string }; Returns: string }
       hermes_org_policy_options_v1: { Args: { p_org: string }; Returns: Json }
+      hermes_org_policy_options_v10: { Args: { p_org: string }; Returns: Json }
       hermes_org_policy_options_v2: { Args: { p_org: string }; Returns: Json }
       hermes_org_policy_options_v3: { Args: { p_org: string }; Returns: Json }
       hermes_org_policy_options_v4: { Args: { p_org: string }; Returns: Json }
@@ -26737,6 +26757,14 @@ export type Database = {
         }
         Returns: Json
       }
+      hermes_set_statement_service_category_v1: {
+        Args: {
+          p_category_id: string
+          p_expected_category_id: string
+          p_org: string
+        }
+        Returns: Json
+      }
       hermes_task_action_v1: {
         Args: {
           p_action: string
@@ -26852,6 +26880,19 @@ export type Database = {
       }
       hermes_zalo_deposit_v1: {
         Args: { p_binding: Json; p_input: Json }
+        Returns: Json
+      }
+      hermes_zalo_expense_statement_order_v1: {
+        Args: {
+          p_account: string
+          p_confirmation: string
+          p_generation: string
+          p_instance: string
+          p_message: string
+          p_photos: Json
+          p_sender: string
+          p_sent_ms: number
+        }
         Returns: Json
       }
       hermes_zalo_forward_tenant_v1: {
