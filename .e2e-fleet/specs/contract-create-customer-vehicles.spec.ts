@@ -27,7 +27,7 @@ async function archiveFixture(page: Page, name: string, customerId: string, plat
   await page.getByRole('button', { name: 'Lưu', exact: true }).click();
   await page.waitForURL(/\/customers\/?$/);
   const ownedRow = await findWalkInCustomer(page, name);
-  await ownedRow.locator('button:has(svg.lucide-trash-2)').click();
+  await ownedRow.locator('button:has(svg.lucide-trash2)').click();
   const confirmation = page.getByRole('alertdialog');
   await expect(confirmation).toContainText(name);
   const deleted = page.waitForResponse(res => res.request().method() === 'POST' &&
