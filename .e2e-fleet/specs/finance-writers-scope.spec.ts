@@ -1,45 +1,10 @@
-import { queryTestFixture } from '../support/test-project-sql';
 import { test, expect, Page } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
+import { ciFixtureId } from '../support/financial-browser-room';
+import { testPublicApi } from '../support/test-project-sql';
 
-/**
- * Finance V2 — writers SCOPE / idempotency / rollback (org DEMO dddd…0001).
- *
- * Ba lát cắt bổ sung cho finance-v2.spec (KHÔNG đụng file đó):
- *   1) KNOWER không leak: user chỉ-KNOWER trên một sổ chỉ thấy INCOME do CHÍNH
- *      mình tạo trên sổ đó (list_income_expenses_v2); accounts_with_balance_v2 của
- *      sổ đó trả initial (KHÔNG lộ posting lines mà CUSTODIAN cộng được); trang Sổ
- *      quỹ hiện "—" cho sổ KNOWER.
- *   2) Idempotency double-submit posting: post_approved gọi 2 lần song song
- *      (cùng key = replay; khác key = lần thừa lỗi sạch) → đúng 1 POSTING active,
- *      balance chỉ cộng 1 lần.
- *   3) Rollback thiếu điều kiện: post bởi user KHÔNG-CUSTODIAN → 42501 sạch;
- *      post với expected version sai → 55000 (CAS) sạch — phiếu vẫn
- *      APPROVED-UNPOSTED, KHÔNG sinh posting rác.
- *
- * GHI CHÚ RLS (đã khảo sát): bảng `accounts` chỉ cho OWNER(user_id)/shared/super
- * đọc — possession (CUSTODIAN/KNOWER) KHÔNG mở quyền đọc accounts. Vì vậy:
- *   - id sổ lấy qua RPC possession (list_cashbooks_for_expense_v2), KHÔNG đọc
- *     thẳng bảng accounts.
- *   - Lát KNOWER dùng sổ "DEMO Quản Lý Thu" (quanly SỞ HỮU nên đọc được hàng
- *     accounts_with_balance_v2), CHUYỂN quanly custodian→KNOWER để chứng minh mask.
- *
- * BUG SERVER đã phát hiện (KHÔNG tự vá): set_cashbook_access_v2 raise
- *   22P02 "malformed array literal: CUSTODIAN" mỗi khi actor GIỮ NGUYÊN custody
- *   của chính mình (dòng `v_after := v_after || 'CUSTODIAN'`, v_after text[] →
- *   `||` bị chọn nhánh array||array, ép 'CUSTODIAN' thành mảng). Vì đường RPC hỏng,
- *   binding KNOWER TẠM được seed qua Supabase Management API (PAT — CLAUDE.md cho
- *   phép chuẩn bị state test) và HOÀN NGUYÊN chính xác ở cleanup.
- *
- * Fixture tự dọn (huỷ phiếu, KHÔI PHỤC custody gốc). Chỉ ghi org DEMO.
- * Chạy: FLEET_PASS_CHUNHA=… FLEET_PASS_KETOAN=… FLEET_PASS_QUANLY=… \
- *       SUPABASE_MGMT_PAT=… \
- *         cd .e2e-fleet && npx playwright test specs/finance-writers-scope.spec.ts --workers=2
- */
-
-const KNOWER_BOOK = 'DEMO Quản Lý Thu'; // quanly SỞ HỮU + đang custodian → sẽ đổi sang KNOWER
-const CUSTODY_BOOK = 'CANARY renamed'; // chunha/ketoan custodian → dùng cho post
-
+// A disposable TEST tenant has one CUSTODIAN and one KNOWER for the exact cashbook.
+// A receipt born without a selected cashbook is APPROVED + UNPOSTED until the custodian posts it.
 // PNG 1×1 — chứng từ tối thiểu cho posting evidence (finalized).
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -51,8 +16,10 @@ async function captureSupabaseAuth(page: Page) {
   const req = await page.waitForRequest((r) => /\/rest\/v1\//.test(r.url()), { timeout: 30_000 });
   const h = req.headers();
   const base = new URL(req.url()).origin;
+  expect(base).toBe(testPublicApi().url);
   const jwt = (h['authorization'] ?? '').replace(/^Bearer /, '');
   const sub = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64').toString()).sub as string;
+  expect([process.env.FLEET_USER_ID_CHUNHA, process.env.FLEET_USER_ID_QUANLY]).toContain(sub);
   return { base, apikey: h['apikey'], auth: h['authorization'], userId: sub };
 }
 type SbAuth = Awaited<ReturnType<typeof captureSupabaseAuth>>;
@@ -96,30 +63,23 @@ async function sbRpcOk(a: SbAuth, name: string, body: unknown) {
 const rnd = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 // ── Fixtures dùng chung ──────────────────────────────────────────────────────
-type Refs = { buildingId: string; orgId: string; cashbookId: string; incomeTypeId: string };
+type Refs = { buildingId: string; orgId: string; cashbookId: string; cashbookName: string; incomeTypeId: string };
 
-/** id sổ theo tên qua RPC possession (bypass accounts-RLS) — actor phải CUSTODIAN. */
-async function cashbookIdByName(a: SbAuth, name: string): Promise<string> {
-  const list = (await sbRpcOk(a, 'list_cashbooks_for_expense_v2', {})) as { id: string; name: string }[];
-  const hit = list.find((c) => c.name === name);
-  if (!hit) throw new Error(`Sổ '${name}' không có trong list_cashbooks_for_expense_v2 (actor phải là CUSTODIAN)`);
-  return hit.id;
+async function resolveRefs(a: SbAuth): Promise<Refs> {
+  const orgId = ciFixtureId('FLEET_CI_FINANCE_ORG_ID');
+  const buildingId = ciFixtureId('FLEET_CI_ACCOUNTING_BUILDING');
+  const cashbookId = ciFixtureId('FLEET_CI_FINANCE_CASHBOOK');
+  const [building] = await sbGet(a, `buildings?select=id,organization_id&id=eq.${buildingId}&organization_id=eq.${orgId}`);
+  expect(building).toEqual({id: buildingId, organization_id: orgId});
+  const [category] = await sbGet(a, `income_expense_types?select=id&organization_id=eq.${orgId}&type=eq.income&is_default=is.true&system_only=is.false&is_deposit=is.false`);
+  expect(category?.id, 'Expected the manual income category in this fixture').toBeTruthy();
+  const books = await sbRpcOk(a, 'list_cashbooks_for_expense_v2', {}) as {id: string; name: string}[];
+  const book = books.find(entry => entry.id === cashbookId);
+  expect(book?.name, 'Expected the fixture cashbook in the custodian’s list').toBeTruthy();
+  return {orgId, buildingId, cashbookId, cashbookName: book!.name, incomeTypeId: category.id};
 }
 
-async function resolveRefs(a: SbAuth, cashbookName: string): Promise<Refs> {
-  const [b] = await sbGet(a, 'buildings?select=id,organization_id&name=eq.T%C3%B2a%20DEMO%20A&limit=1');
-  const [t] = await sbGet(
-    a,
-    // create_income_expense_v1 từ chối hạng mục system_only (0A000) ⇒ chỉ lấy hạng mục lập tay được.
-    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.income` +
-      '&system_only=is.false&is_deposit=is.false&order=name&limit=1',
-  );
-  const cashbookId = await cashbookIdByName(a, cashbookName);
-  return { buildingId: b.id, orgId: b.organization_id, cashbookId, incomeTypeId: t.id };
-}
-
-/** Seed phiếu thu UNAPPROVED qua compat RPC — server ép Chờ duyệt + khai sinh. Trả id. */
-async function seedPendingVoucher(a: SbAuth, name: string, refs: Refs): Promise<string> {
+async function seedIncomeVoucher(a: SbAuth, name: string, refs: Refs, cashbook: string | null): Promise<string> {
   const r = await sbRpc(a, 'ie_compat_insert_v2', {
     p_row: {
       user_id: a.userId,
@@ -128,7 +88,7 @@ async function seedPendingVoucher(a: SbAuth, name: string, refs: Refs): Promise<
       name,
       building_id: refs.buildingId,
       organization_id: refs.orgId,
-      account_id: refs.cashbookId,
+      account_id: cashbook,
       attachments: [],
       repeat_cycle: 'NONE',
       repeat_infinity: false,
@@ -151,7 +111,8 @@ async function seedPendingVoucher(a: SbAuth, name: string, refs: Refs): Promise<
     ],
   });
   if (!r.ok) throw new Error(`seed compat → ${r.status} ${r.text}`);
-  return (r.json?.id as string) ?? (await getVoucherId(a, name));
+  expect(r.json?.id).toMatch(/^[0-9a-f-]{36}$/);
+  return r.json.id;
 }
 
 /**
@@ -192,12 +153,6 @@ async function createIncomeVoucher(a: SbAuth, name: string, refs: Refs): Promise
   return res.json.id as string;
 }
 
-async function getVoucherId(a: SbAuth, name: string): Promise<string> {
-  const [v] = await sbGet(a, `income_expenses?select=id&name=eq.${encodeURIComponent(name)}&limit=1`);
-  if (!v) throw new Error(`Không tìm thấy phiếu seed: ${name}`);
-  return v.id as string;
-}
-
 async function readVoucher(a: SbAuth, id: string) {
   const [v] = await sbGet(
     a,
@@ -212,13 +167,12 @@ async function readVoucher(a: SbAuth, id: string) {
   };
 }
 
-async function approveVoucherRest(a: SbAuth, voucherId: string) {
-  const r = await sbRpc(a, 'approve_income_expense_v2', {
-    p_voucher: voucherId,
-    p_expected_approval_version: 1,
-    p_idempotency_key: `e2e-approve-${rnd()}`,
-  });
-  if (!r.ok) throw new Error(`approve v2 → ${r.status} ${r.text}`);
+async function assertUnposted(a: SbAuth, voucherId: string) {
+  const voucher = await readVoucher(a, voucherId);
+  expect(voucher).toMatchObject({approval_status: 'APPROVED', posting_status: 'UNPOSTED', account_id: null});
+  const postings = await sbGet(a, `income_expense_postings?select=id&voucher_id=eq.${voucherId}`);
+  expect(postings).toEqual([]);
+  return voucher;
 }
 
 /** intent → upload storage → finalize; trả evidence_id FINALIZED. */
@@ -261,84 +215,6 @@ function postInput(opts: {
   };
 }
 
-/** Dọn phiếu best-effort: POSTED → reverse trước, rồi compat-cancel. */
-async function cleanupVoucher(a: SbAuth, voucherId: string) {
-  try {
-    const st = await readVoucher(a, voucherId);
-    if (!st || st.approval_status === 'CANCELLED') return;
-    if (st.posting_status === 'POSTED') {
-      await sbRpc(a, 'reverse_posted_income_expense_v2', {
-        p_voucher: voucherId,
-        p_cashbook: st.account_id,
-        p_posted_on: new Date().toISOString().slice(0, 10),
-        p_reason: 'e2e cleanup reverse',
-        p_idempotency_key: `e2e-clean-rev-${voucherId}-${Date.now()}`,
-      });
-    }
-    await sbRpc(a, 'ie_compat_cancel_v2', { p_ids: [voucherId], p_reason: 'e2e cleanup' });
-  } catch {
-    /* best-effort */
-  }
-}
-
-// ── access-admin đọc (RPC lành) + seed KNOWER binding qua Management API ─────
-type AccessAdmin = {
-  revision: number;
-  custodians: { membership_id: string; user_id: string }[];
-  knowers: { membership_id: string; user_id: string }[];
-  eligible_memberships: { membership_id: string; user_id: string }[];
-};
-async function readAccessAdmin(a: SbAuth, cashbookId: string): Promise<AccessAdmin> {
-  return (await sbRpcOk(a, 'get_cashbook_access_admin_v2', { p_cashbook_id: cashbookId })) as AccessAdmin;
-}
-
-/** Chạy SQL qua Supabase Management API (PAT) — chỉ để seed/hoàn nguyên state test. */
-async function mgmtQuery(sql: string): Promise<any[]> {
-  if (process.env.TEST_ENV_ONLY === '1') return queryTestFixture(sql);
-  const pat = process.env.SUPABASE_MGMT_PAT;
-  const ref = process.env.SUPABASE_PROJECT_REF || 'tryymsxyyckgbrmmvozx';
-  if (!pat) {
-    throw new Error(
-      'Thiếu SUPABASE_MGMT_PAT — cần để seed binding KNOWER tạm (đường RPC set_cashbook_access_v2 đang lỗi 22P02). ' +
-        'PAT nằm ở CLAUDE.local.md, KHÔNG commit.',
-    );
-  }
-  const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${pat}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: sql }),
-  });
-  if (!r.ok) throw new Error(`mgmt query → ${r.status} ${await r.text()}`);
-  return r.json();
-}
-
-/** Chuyển membership từ CUSTODIAN→KNOWER trên sổ (reversible). Trả token hoàn nguyên. */
-async function seedKnowerBinding(orgId: string, cashbookId: string, membershipId: string) {
-  const closed = await mgmtQuery(
-    `UPDATE public.cashbook_possession_bindings SET valid_to = now()
-     WHERE cashbook_id = '${cashbookId}' AND membership_id = '${membershipId}'
-       AND possession_kind = 'CUSTODIAN' AND valid_to IS NULL
-     RETURNING id;`,
-  );
-  const inserted = await mgmtQuery(
-    `INSERT INTO public.cashbook_possession_bindings
-       (organization_id, cashbook_id, membership_id, possession_kind, reason)
-     VALUES ('${orgId}', '${cashbookId}', '${membershipId}', 'KNOWER', 'e2e writers-scope KNOWER temp')
-     RETURNING id;`,
-  );
-  return { closedCustodianIds: closed.map((r) => r.id as string), knowerId: inserted[0].id as string };
-}
-
-/** Hoàn nguyên chính xác: xoá KNOWER tạm, mở lại custodian đã đóng. */
-async function restoreKnowerBinding(token: { closedCustodianIds: string[]; knowerId: string }) {
-  await mgmtQuery(`DELETE FROM public.cashbook_possession_bindings WHERE id = '${token.knowerId}';`);
-  if (token.closedCustodianIds.length) {
-    const ids = token.closedCustodianIds.map((i) => `'${i}'`).join(',');
-    await mgmtQuery(`UPDATE public.cashbook_possession_bindings SET valid_to = NULL WHERE id IN (${ids});`);
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
 // TEST 1 — KNOWER không leak
 // ═══════════════════════════════════════════════════════════════════════════
 test('finance-writers-scope: KNOWER không leak', async ({ browser }) => {
@@ -356,43 +232,36 @@ test('finance-writers-scope: KNOWER không leak', async ({ browser }) => {
   let authC: SbAuth | null = null;
   let authQ: SbAuth | null = null;
   let refs: Refs | null = null;
-  let restoreToken: { closedCustodianIds: string[]; knowerId: string } | null = null;
   let ownId: string | null = null;
   let otherId: string | null = null;
 
   try {
-    // chunha (custodian KNOWER_BOOK) — seed phiếu "người khác" + dọn.
+    // Chủ giữ sổ của tổ chức thử.
     await login(pc, 'chunha');
     const navC = pc.goto('/income-expense');
     authC = await captureSupabaseAuth(pc);
     await navC;
-    refs = await resolveRefs(authC, KNOWER_BOOK);
+    refs = await resolveRefs(authC);
 
-    // quanly — SỞ HỮU KNOWER_BOOK, hiện là custodian; sẽ chuyển sang KNOWER.
+    // Nhân viên chỉ được biết sổ này.
     await login(pq, 'quanly');
     const navQ = pq.goto('/income-expense');
     authQ = await captureSupabaseAuth(pq);
     await navQ;
 
-    // Xác định membership quanly qua RPC lành (get_cashbook_access_admin_v2).
-    // (typecheck:e2e 28/08 bắt được: authQ khai `| null`, TS đúng — dòng gán
-    // ngay trên bảo đảm nó không null tại đây, nhưng nói ra tường minh.)
-    const admin0 = await readAccessAdmin(authC, refs.cashbookId);
-    const quanlyMid = admin0.eligible_memberships.find((m) => m.user_id === authQ!.userId)?.membership_id;
-    expect(quanlyMid, 'phải thấy membership của quanly').toBeTruthy();
+    expect(authC.userId).toBe(process.env.FLEET_USER_ID_CHUNHA);
+    expect(authQ.userId).toBe(process.env.FLEET_USER_ID_QUANLY);
+    const managerBooks = await sbRpcOk(authQ, 'list_cashbooks_for_expense_v2', {}) as {id: string}[];
+    expect(managerBooks.map(book => book.id)).not.toContain(refs.cashbookId);
 
-    // Chuyển quanly custodian→KNOWER qua Management API (đường RPC lỗi 22P02).
-    restoreToken = await seedKnowerBinding(refs.orgId, refs.cashbookId, quanlyMid!);
-
-    // Số dư đầu kỳ của sổ (quanly SỞ HỮU nên đọc được hàng accounts_with_balance_v2).
     const [balQ0] = await sbGet(
       authQ,
       `accounts_with_balance_v2?select=id,initial_amount,current_amount&id=eq.${refs.cashbookId}`,
     );
-    expect(balQ0, 'quanly phải đọc được hàng sổ (owner)').toBeTruthy();
+    expect(balQ0, 'KNOWER phải đọc được hàng sổ TEST').toBeTruthy();
 
     // Seed phiếu INCOME của NGƯỜI KHÁC (chunha) trên sổ — KNOWER KHÔNG được thấy.
-    otherId = await seedPendingVoucher(authC, otherName, refs);
+    otherId = await seedIncomeVoucher(authC, otherName, refs, refs.cashbookId);
 
     // quanly (KNOWER) tạo phiếu INCOME của CHÍNH MÌNH (maker = quanly).
     ownId = await createIncomeVoucher(authQ, ownName, refs);
@@ -407,6 +276,12 @@ test('finance-writers-scope: KNOWER không leak', async ({ browser }) => {
     for (const row of list) {
       expect(row.type, 'KNOWER chỉ thấy INCOME').toBe('INCOME');
       expect(row.maker_user_id, 'KNOWER chỉ thấy phiếu do chính mình tạo').toBe(authQ.userId);
+    }
+    const custodianList = (await sbRpcOk(authC, 'list_income_expenses_v2', {
+      p_filters: { accountId: refs.cashbookId, limit: 200 },
+    })) as { id: string }[];
+    for (const id of [ownId, otherId]) {
+      expect(custodianList.filter(row => row.id === id), 'Chủ sổ thấy mỗi phiếu đúng một lần').toHaveLength(1);
     }
 
     // (b) accounts_with_balance_v2: quanly (KNOWER, không custodian) → current = initial (không lộ);
@@ -433,9 +308,9 @@ test('finance-writers-scope: KNOWER không leak', async ({ browser }) => {
     await pq.goto('/finance/cashbooks');
     const search = pq.getByPlaceholder(/Tìm theo mã hoặc tên sổ quỹ/);
     await search.waitFor({ timeout: 30_000 });
-    await search.fill(KNOWER_BOOK);
+    await search.fill(refs.cashbookName);
     await search.press('Enter');
-    const row = pq.getByRole('row').filter({ hasText: KNOWER_BOOK });
+    const row = pq.getByRole('row').filter({ has: pq.getByText(refs.cashbookName, {exact: true}) });
     await expect(row).toBeVisible({ timeout: 30_000 });
     await expect(
       row.locator('span[title*="Người biết sổ"], span[title*="không xem tồn quỹ"]'),
@@ -444,16 +319,6 @@ test('finance-writers-scope: KNOWER không leak', async ({ browser }) => {
 
     expect(errsQ, `quanly console: ${errsQ.join(' | ')}`).toEqual([]);
   } finally {
-    if (authC && ownId) await cleanupVoucher(authC, ownId);
-    if (authC && otherId) await cleanupVoucher(authC, otherId);
-    // KHÔI PHỤC custody gốc (xoá KNOWER tạm, mở lại custodian quanly).
-    if (restoreToken) {
-      try {
-        await restoreKnowerBinding(restoreToken);
-      } catch {
-        /* best-effort */
-      }
-    }
     await ctxQ.close();
     await ctxC.close();
   }
@@ -468,21 +333,18 @@ test('finance-writers-scope: idempotency double-submit posting', async ({ browse
   const pc = await ctx.newPage();
   let auth: SbAuth | null = null;
   let refs: Refs | null = null;
-  const toClean: string[] = [];
 
   try {
-    await login(pc, 'chunha'); // custodian CUSTODY_BOOK
+    await login(pc, 'chunha'); // custodian sổ TEST
     const nav = pc.goto('/income-expense');
     auth = await captureSupabaseAuth(pc);
     await nav;
-    refs = await resolveRefs(auth, CUSTODY_BOOK);
+    refs = await resolveRefs(auth);
 
     // ── Kịch bản A: CÙNG idempotency_key (replay) ──────────────────────────
     const nameA = `[E2E-WS] idem-same ${rnd()}`;
-    const vA = await seedPendingVoucher(auth, nameA, refs);
-    toClean.push(vA);
-    await approveVoucherRest(auth, vA);
-    const stA = await readVoucher(auth, vA);
+    const vA = await seedIncomeVoucher(auth, nameA, refs, null);
+    const stA = await assertUnposted(auth, vA);
     const evA = await createFinalizedEvidence(auth, refs.orgId);
     const inputA = postInput({
       voucher: vA,
@@ -517,10 +379,8 @@ test('finance-writers-scope: idempotency double-submit posting', async ({ browse
 
     // ── Kịch bản B: KHÁC idempotency_key (lần thừa lỗi sạch) ────────────────
     const nameB = `[E2E-WS] idem-diff ${rnd()}`;
-    const vB = await seedPendingVoucher(auth, nameB, refs);
-    toClean.push(vB);
-    await approveVoucherRest(auth, vB);
-    const stB = await readVoucher(auth, vB);
+    const vB = await seedIncomeVoucher(auth, nameB, refs, null);
+    const stB = await assertUnposted(auth, vB);
     const evB = await createFinalizedEvidence(auth, refs.orgId);
     const mk = (key: string) =>
       postInput({
@@ -540,7 +400,7 @@ test('finance-writers-scope: idempotency double-submit posting', async ({ browse
     expect(okCount, `diff-key: đúng 1 lần OK (a=${b1.status} b=${b2.status} ${b1.text}${b2.text})`).toBe(1);
     const loser = b1.ok ? b2 : b1;
     expect(
-      loser.json?.code === '55000' || /APPROVED \+ UNPOSTED|version mismatch|POSTED/i.test(loser.text),
+      loser.json?.code === '55000',
       `diff-key: lỗi phải sạch (trạng thái/CAS), nhận: ${loser.status} ${loser.text}`,
     ).toBeTruthy();
     const postingsB = (await sbGet(
@@ -549,7 +409,6 @@ test('finance-writers-scope: idempotency double-submit posting', async ({ browse
     )) as { id: string; event_kind: string }[];
     expect(postingsB.filter((p) => p.event_kind === 'POSTING').length, 'diff-key: đúng 1 POSTING active').toBe(1);
   } finally {
-    if (auth) for (const v of toClean) await cleanupVoucher(auth, v);
     await ctx.close();
   }
 });
@@ -570,24 +429,21 @@ test('finance-writers-scope: rollback thiếu điều kiện', async ({ browser 
   let vId: string | null = null;
 
   try {
-    await login(pc, 'chunha'); // custodian CUSTODY_BOOK — seed + approve + read + cleanup
+    await login(pc, 'chunha'); // custodian sổ TEST — seed + approve + read + cleanup
     const navC = pc.goto('/income-expense');
     authC = await captureSupabaseAuth(pc);
     await navC;
-    refs = await resolveRefs(authC, CUSTODY_BOOK);
+    refs = await resolveRefs(authC);
 
-    await login(pq, 'quanly'); // KHÔNG custodian CUSTODY_BOOK → post phải 42501
+    await login(pq, 'quanly'); // KHÔNG custodian sổ TEST → post phải 42501
     const navQ = pq.goto('/income-expense');
     authQ = await captureSupabaseAuth(pq);
     await navQ;
 
     // Seed + duyệt → APPROVED-UNPOSTED (điểm neo cho cả hai nhánh rollback).
     const name = `[E2E-WS] rollback ${rnd()}`;
-    vId = await seedPendingVoucher(authC, name, refs);
-    await approveVoucherRest(authC, vId);
-    const st0 = await readVoucher(authC, vId);
-    expect(st0.approval_status).toBe('APPROVED');
-    expect(['UNPOSTED', null]).toContain(st0.posting_status);
+    vId = await seedIncomeVoucher(authC, name, refs, null);
+    const st0 = await assertUnposted(authC, vId);
 
     // ── (a) post bởi user KHÔNG-CUSTODIAN (quanly) → 42501 sạch ─────────────
     const denied = await sbRpc(
@@ -604,7 +460,7 @@ test('finance-writers-scope: rollback thiếu điều kiện', async ({ browser 
     );
     expect(denied.ok, 'non-custodian post phải bị từ chối').toBeFalsy();
     expect(
-      denied.json?.code === '42501' || /possession|CUSTODIAN|denied/i.test(denied.text),
+      denied.json?.code === '42501',
       `non-custodian: phải 42501 sạch, nhận ${denied.status} ${denied.text}`,
     ).toBeTruthy();
 
@@ -624,21 +480,21 @@ test('finance-writers-scope: rollback thiếu điều kiện', async ({ browser 
     );
     expect(casErr.ok, 'post version sai phải bị từ chối').toBeFalsy();
     expect(
-      casErr.json?.code === '55000' || /version mismatch/i.test(casErr.text),
+      casErr.json?.code === '55000' && /version mismatch/i.test(casErr.text),
       `CAS: phải 55000 sạch, nhận ${casErr.status} ${casErr.text}`,
     ).toBeTruthy();
 
     // ── Bất biến: phiếu vẫn APPROVED-UNPOSTED, KHÔNG có posting rác ─────────
     const st1 = await readVoucher(authC, vId);
     expect(st1.approval_status).toBe('APPROVED');
-    expect(['UNPOSTED', null]).toContain(st1.posting_status);
+    expect(st1.posting_status).toBe('UNPOSTED');
+    expect(st1.account_id).toBeNull();
     expect(st1.posting_version, 'posting_version không đổi (không có bút toán)').toBe(st0.posting_version);
     const postings = (await sbGet(authC, `income_expense_postings?select=id&voucher_id=eq.${vId}`)) as {
       id: string;
     }[];
     expect(postings.length, 'KHÔNG được sinh posting rác').toBe(0);
   } finally {
-    if (authC && vId) await cleanupVoucher(authC, vId);
     await ctxQ.close();
     await ctxC.close();
   }

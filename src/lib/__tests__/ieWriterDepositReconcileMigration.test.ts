@@ -45,39 +45,12 @@ describe("migration 20260729120000 — writer canonical chấp nhận phiếu c�
     expect(sql.length).toBeGreaterThan(0);
   });
 
-  describe("helper contract_deposit_paid_derived", () => {
-    const block = () => {
-      const start = sql.indexOf(
-        "CREATE OR REPLACE FUNCTION public.contract_deposit_paid_derived(",
-      );
-      expect(start).toBeGreaterThan(-1);
-      return sql.slice(start, sql.indexOf("COMMENT ON FUNCTION", start));
-    };
-
-    it("giữ nguyên công thức dẫn xuất: item DEPOSIT, phiếu ĐÃ DUYỆT, THU cộng CHI trừ, chặn dưới 0", () => {
-      const body = block();
-      expect(body).toMatch(/item\.accounting_class = 'DEPOSIT'/);
-      expect(body).toMatch(/voucher\.approval_status = 'APPROVED'/);
-      expect(body).toMatch(/voucher\.deleted_at IS NULL/);
-      expect(body).toMatch(
-        /CASE WHEN voucher\.type = 'EXPENSE' THEN -1 ELSE 1 END/,
-      );
-      expect(body).toMatch(/GREATEST\(/);
-    });
-
-    it("phủ cả 2 đường gắn hợp đồng: contract_id trực tiếp và contract_deposit_links", () => {
-      const body = block();
-      expect(body).toMatch(/public\.contract_deposit_links link_row/);
-      expect(body).toMatch(
-        /voucher\.contract_id = p_contract_id OR link_row\.id IS NOT NULL/,
-      );
-    });
-
-    it("là hàm nội bộ — revoke anon + authenticated", () => {
-      expect(sql).toMatch(
-        /REVOKE ALL ON FUNCTION public\.contract_deposit_paid_derived\(uuid\) FROM PUBLIC, anon, authenticated;/,
-      );
-    });
+  // contract-deposit-paid-derived.test.mjs kiểm số tiền và hai đường liên kết
+  // trên PostgreSQL với định nghĩa mới nhất của hàm tính cọc.
+  it("migration chỉ giữ hàm tính cọc cho các đường ghi nội bộ", () => {
+    expect(sql).toMatch(
+      /REVOKE ALL ON FUNCTION public\.contract_deposit_paid_derived\(uuid\) FROM PUBLIC, anon, authenticated;/,
+    );
   });
 
   // CHUYỂN ĐI 15/09/2026 (plan H2). Khối `it()` về recompute_contract_deposit_paid
