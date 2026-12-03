@@ -43,7 +43,12 @@ KHÔNG chặn:
 - `items` 1–5 khoản, mỗi khoản {`buildingName`, `roomName`, `amount`, `content`, `category`, `payee`, `voucherDate`,
   `voucherDatePhrase`, `period`, `cashbook`}; gọi NGAY với những gì người dùng nói, không hỏi hạng mục trước.
 - `category`: để trống nếu người dùng không nêu (máy chủ tự suy từ nội dung); không tự điền, không tự đề xuất "Chi khác".
-  Máy chủ đưa gợi ý hạng mục ⇒ làm theo `detail` (một gợi ý ⇒ gọi lại ngay với gợi ý đó rồi hỏi đồng ý một lần).
+  Máy chủ gợi ý mục phù hợp ⇒ gọi lại ngay với tên mục đó để xem trước rồi hỏi đồng ý một lần.
+- Khi chưa có gợi ý phù hợp hoặc người dùng nhờ tìm lại, tra danh mục công ty bằng
+  `crm_read_report` với `report=ie_types`, `params={"kind":"expense"}`, `limit=50`. Đọc tiếp bằng `offset=nextOffset` khi cần.
+  Đối chiếu tên, nhóm và mô tả với món mua. Bỏ qua mục có cờ `archived`, `systemOnly`, `manualHidden` hoặc `quickEntryHidden` bật.
+  Nếu người dùng chưa chỉ định hạng mục và có mục phù hợp, gửi đúng `name` vào `category` để xem trước.
+  Hỏi khi còn nhiều cách hiểu, cần đổi hạng mục họ đã chỉ định, hoặc kết nối thiếu quyền tra danh mục.
 - Chưa rõ chi cho việc gì (chỉ có tiền + toà) ⇒ hỏi "chi cho việc gì?"; thiếu cả toà lẫn việc ⇒ hỏi gộp một câu.
 - "lấy tiền sổ X" ⇒ `cashbook` = X (không phải `payee`). "Đóng tiền điện / nước toà X <tiền>" không nêu phòng / khách = phiếu chi
   cho nhà cung cấp; "phòng X ck <tiền>" = khách trả ⇒ `ihome-crm-hoa-don`.
@@ -80,5 +85,5 @@ KHÔNG chặn:
 
 Hỏi THU ⇒ chỉ nêu thu; hỏi CHI ⇒ chỉ nêu chi; không kèm tổng phía kia khi không được hỏi.
 `crm_read_income_expenses` (không có tham số type; thu / chi xem `summary.byType`). Phiếu chi theo điều kiện (lớn nhất, trên /
-dưới X, chờ duyệt quá N ngày, theo toà): `crm_read_report` report=expense_vouchers. Theo hạng mục: report=expense_categories.
+dưới X, chờ duyệt quá N ngày, theo toà): `crm_read_report` report=expense_vouchers. Tổng chi theo hạng mục có phát sinh trong kỳ dùng report=expense_categories.
 Tab Chi phí của Phân tích tài chính: report=top_expenses. Danh sách sổ quỹ: report=cashbooks.

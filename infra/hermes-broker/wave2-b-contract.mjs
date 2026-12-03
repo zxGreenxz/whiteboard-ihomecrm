@@ -95,7 +95,7 @@ export const W2B_REPORTS = Object.freeze({
     summary: { fromDate: date, toDate: date, count, totalAmount: money, maxAmount: nullable(money), restrictedIncluded: bool, buildings: count,
       byBuilding: listOf(30, { buildingId: id, buildingName: name, count, totalAmount: money }) } }),
   expense_categories: w2Report({ permission: 'income_expenses.view', source: 'crm.income_expense_items', scope: 'rows', private: true, scopeKeys: [RESTRICTED],
-    title: 'Tổng CHI theo hạng mục (vd tiền nhà, điện, nước): fromDate..toDate (mặc định tháng này), status như expense_vouchers, toà kể cả chi phí chung. Hàng: hạng mục × toà; summary.categories: tổng cả phạm vi từng hạng mục (số phiếu, tiền), lớn trước.',
+    title: 'Tổng CHI theo hạng mục có phát sinh phiếu, từ fromDate đến toDate (mặc định tháng này), status như expense_vouchers, toà kể cả chi phí chung. Hàng theo hạng mục và toà, summary.categories xếp tổng tiền lớn trước. Tra hạng mục để lập phiếu dùng report=ie_types.',
     params: ['fromDate', 'toDate', 'status', 'buildingId'], statuses: ['APPROVED', 'UNAPPROVED', 'CANCELLED'],
     fields: { buildingId: id, buildingName: name, typeId: id, typeName: name, voucherCount: count, totalAmount: money },
     summary: { fromDate: date, toDate: date, restrictedIncluded: bool, totalAmount: money,

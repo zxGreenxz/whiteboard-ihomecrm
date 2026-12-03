@@ -208,8 +208,9 @@ test('needs_input từ SQL: hạng mục / sổ / mã phiếu không giải đư
     "voucherCode kèm ngày hoặc toà của phiếu (vd 'PC2610777 05/10') hoặc chép nguyên nhãn ứng viên.");
   // Hạng mục: danh mục của cả công ty ⇒ không nói "trong phạm vi quyền"; chưa nêu hạng mục ⇒ gợi ý đúng nghĩa, mục số mấy của lô.
   outcome = { kind: 'needs_input', reason: 'name_unresolved', field: 'category', wanted: 'bảo hiểm lạ', why: 'not_visible', candidates: [], more: false };
-  assert.equal((await env.call({ action: 'expense.create', params: { items: [ITEM] } })).detail,
-    "Không có hạng mục 'bảo hiểm lạ' trong danh mục chi dùng được qua bot (hạng mục hệ thống, hạn chế, cọc, chuyển nội bộ chỉ lập trên web); hỏi người dùng nêu hạng mục khác.");
+  const missing = await env.call({ action: 'expense.create', params: { items: [ITEM] } });
+  assert.match(missing.detail, /'bảo hiểm lạ'.*report=ie_types.*kind=expense/u);
+  assert.match(missing.detail, /hỏi người dùng chọn/u);
   // Lượt 20 (A04): NHIỀU gợi ý hạng mục ⇒ gọi lại NGAY với gợi ý hợp nội dung nhất (trước: "hỏi người dùng chọn một, không tự chọn").
   outcome = { kind: 'needs_input', reason: 'name_unresolved', field: 'category', wanted: '', why: 'unspecified',
     candidates: [{ name: 'Sửa chữa' }, { name: 'Sửa điện' }], more: false, item: 2 };
@@ -229,7 +230,7 @@ test('needs_input từ SQL: hạng mục / sổ / mã phiếu không giải đư
 const severalCategories = list => `Chưa nêu hạng mục; gợi ý: ${list} (gợi ý đầu khớp nhất) — gọi lại NGAY với category = gợi ý hợp nội dung nhất để lấy bản ` +
   'xem trước, nêu rõ hạng mục đã chọn và gợi ý còn lại; người dùng muốn hạng mục khác thì xem trước lại.';
 
-test('Lượt 20 (A04): hạng mục chưa nêu có NHIỀU gợi ý ⇒ gọi lại NGAY với gợi ý hợp nội dung nhất, bản xem trước nêu hạng mục đã chọn + gợi ý còn lại; không gợi ý ⇒ hỏi', async t => {
+test('Hạng mục chưa nêu: xem trước với gợi ý phù hợp hoặc tra danh mục khi thiếu gợi ý', async t => {
   let outcome;
   const env = setup(t, { respond: () => outcome });
   // Ca nghiệm thu c3q (TEST): "Thứ hai tuần trước anh có chi 2 củ sơn lại tường phòng 302 toà 65, ghi bù giúp anh" ⇒ SQL trả hai gợi ý; câu cũ
@@ -239,9 +240,13 @@ test('Lượt 20 (A04): hạng mục chưa nêu có NHIỀU gợi ý ⇒ gọi l
   const a04 = await env.call({ action: 'expense.create', params: { items: [{ ...ITEM, buildingName: '65NTG', roomName: '302', amount: 2_000_000, content: 'sơn lại tường phòng 302' }] } });
   assert.deepEqual([a04.outcome, a04.reason, a04.detail, a04.candidates], ['needs_input', 'name_unresolved', severalCategories('Sửa chữa xây dựng, Mua đồ điện máy'),
     [{ name: 'Sửa chữa xây dựng' }, { name: 'Mua đồ điện máy' }]]);
-  // Không gợi ý nào ⇒ hỏi người dùng (không đổi).
+  // Không có gợi ý từ câu mô tả: tra danh mục công ty, kể cả mục chưa có phiếu tại toà.
   outcome = { ...outcome, candidates: [] };
-  assert.equal((await env.call({ action: 'expense.create', params: { items: [ITEM] } })).detail, 'Chưa nêu hạng mục; hỏi người dùng.');
+  const lookup = await env.call({ action: 'expense.create', params: { items: [{ ...ITEM, content: 'Mua thiết bị mạng' }] } });
+  assert.match(lookup.detail, /crm_read_report.*report=ie_types.*kind=expense/u);
+  assert.match(lookup.detail, /tên.*mô tả/u);
+  assert.match(lookup.detail, /xem trước/u);
+  assert.doesNotMatch(lookup.huongDan, /Hỏi lại người dùng theo detail/u);
 });
 
 test('Lượt 20 (G02): mã mơ hồ của expense.approve (lô, luôn xem trước) ⇒ một câu cho mọi mã: gọi lại voucherCodes "MÃ dd/mm/yyyy", chọn theo bộ lọc vừa đọc; sửa / huỷ / ghi chú giữ câu cũ', async t => {

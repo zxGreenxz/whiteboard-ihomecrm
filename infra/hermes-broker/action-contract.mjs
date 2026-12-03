@@ -197,11 +197,12 @@ export const CONFIRM_INVALID_DETAILS = Object.freeze({
 export const CONFIRM_INVALID_TEXTS = Object.freeze(Object.values(CONFIRM_INVALID_DETAILS));
 /** Kết quả thường "cần thêm thông tin" (KHÔNG phải lỗi MCP — tránh rào 3 lần bị từ chối của Hermes). askUser = true ⇒ luôn
  * INPUT_GUIDANCE (hỏi lại người dùng), kể cả invalid_params — cho lưới chặn mà "tự sửa rồi gọi lại" là ghi sai (collect-guard). */
-export function needsInput({ action, reason, detail, candidates, askUser = false }) {
+export function needsInput({ action, reason, detail, candidates, field, askUser = false }) {
   if (!ACTION_INPUT_REASONS.includes(reason)) throw new TypeError('invalid_needs_input_reason');
   return { outcome: 'needs_input', applied: false, action, reason, detail: typeof detail === 'string' && detail ? detail : ACTION_REASONS[reason].text,
     ...(Array.isArray(candidates) && candidates.length ? { candidates } : {}), huongDan: askUser === true ? INPUT_GUIDANCE : reason === 'unknown_action' ? UNKNOWN_GUIDANCE
-      : reason === 'consent_unclear' ? CONSENT_GUIDANCE : reason === 'invalid_params' ? PARAMS_GUIDANCE : INPUT_GUIDANCE };
+      : reason === 'consent_unclear' ? CONSENT_GUIDANCE : reason === 'invalid_params' ? PARAMS_GUIDANCE
+      : reason === 'name_unresolved' && field === 'category' ? 'CHƯA ghi. Làm theo detail để xác định hạng mục trước khi xác nhận phiếu.' : INPUT_GUIDANCE };
 }
 /** consent: false | true (thao tác không lùi được) | 'reversible' (thao tác lùi được có sàn xác nhận — consent-guard.mjs consentRequired). */
 export function confirmationRequired({ action, requestId, preview, warnings, confirmToken, expiresAt, consent = false }) {
@@ -218,6 +219,7 @@ const LABELS = Object.freeze({ building: 'toà', room: 'phòng', jobType: 'loạ
 const CONTROL = /[\x00-\x1f\x7f-\x9f\p{Zl}\p{Zp}]/gu;
 const quoted = (value, max = 60) => `'${String(value).replace(CONTROL, ' ').trim().slice(0, max)}'`;
 const LIST_PARAM = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const EXPENSE_TYPE_LOOKUP = 'Tra crm_read_report với report=ie_types, params.kind=expense để đọc tên và mô tả hạng mục của công ty. Đọc tiếp theo nextOffset nếu cần.';
 /** detail của name_unresolved từ kết quả hàm giải tên SQL (hermes_write_name_resolve_v1): chỉ chuỗi mô hình gửi + ứng viên mà
  * RLS của người hỏi đã cho thấy. why: ambiguous (≥ 2 trong phạm vi được ghi) / outside_scope (thấy nhưng ngoài phạm vi toà của
  * khoá ghi) / not_visible. Không bao giờ nói "không có": hàm INVOKER không biết điều đó (RLS có thể ẩn đối tượng có thật).
@@ -239,6 +241,8 @@ export function nameUnresolvedDetail({ field, wanted, why, candidates = [], more
   // trùng, bằng nhau thì thứ tự danh mục — public.hermes_expense_category_pick_v1). CHỈ hạng mục: người, toà, phòng, sổ, khách … vẫn hỏi chọn.
   if (kind === 'unspecified' && field === 'category' && names.length)
     return `Chưa nêu ${label}; gợi ý: ${list} (gợi ý đầu khớp nhất) — gọi lại NGAY với category = gợi ý hợp nội dung nhất để lấy bản xem trước, nêu rõ hạng mục đã chọn và gợi ý còn lại; người dùng muốn hạng mục khác thì xem trước lại.`;
+  if (kind === 'unspecified' && field === 'category')
+    return `Nội dung chưa khớp gợi ý. ${EXPENSE_TYPE_LOOKUP} Có mục dùng được phù hợp thì gọi lại với category là tên mục đó để xem trước. Nếu thiếu quyền tra hoặc còn phân vân, hỏi người dùng.`;
   // Công việc (nghiệm thu c3s 28/10 CV-B01: "kiểm đồng hồ điện các toà Nathan quản lý" ⇒ gợi ý loại việc "check, checkin, decor, giặt, làm", câu
   // "hỏi người dùng chọn một" ⇒ người dùng đáp "ok", thừa hai lượt): loại việc cũng là phân loại như hạng mục ⇒ xem trước ngay với loại hợp nội
   // dung nhất, bản xem trước nêu loại việc, người dùng vẫn quyết trên bản xem trước. Gợi ý loại việc KHÔNG xếp theo độ khớp ⇒ không nói "gợi ý đầu".
@@ -261,6 +265,6 @@ export function nameUnresolvedDetail({ field, wanted, why, candidates = [], more
   if (kind === 'ambiguous' && names.length && field === 'voucher')
     return `${Label} ${quoted(wanted)} khớp nhiều: ${list} — hỏi người dùng chọn một, rồi gọi lại với voucherCode kèm ngày hoặc toà của phiếu (vd 'PC2610777 05/10') hoặc chép nguyên nhãn ứng viên.`;
   if (kind === 'ambiguous' && names.length) return `${Label} ${quoted(wanted)} khớp nhiều: ${list} — hỏi người dùng nêu rõ.`;
-  if (field === 'category') return `Không có hạng mục ${quoted(wanted)} trong danh mục chi dùng được qua bot (hạng mục hệ thống, hạn chế, cọc, chuyển nội bộ chỉ lập trên web); hỏi người dùng nêu hạng mục khác.`;
+  if (field === 'category') return `Chưa khớp hạng mục ${quoted(wanted)}. ${EXPENSE_TYPE_LOOKUP} Nếu cần đổi sang mục khác, hỏi người dùng chọn. Nếu thiếu quyền tra, hỏi tên chính xác.`;
   return `Không thấy ${label} ${quoted(wanted)} trong phạm vi quyền của anh/chị; hỏi lại người dùng.`;
 }
