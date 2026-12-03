@@ -6,10 +6,10 @@
 // giả dưới đây làm đúng các luật đó. Dấu trước đợt 3 không có mã nên chỉ tra gần đúng (lối ra một lần).
 import {renderHook} from '@testing-library/react';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-const io=vi.hoisted(()=>({rpc:vi.fn(),user:{id:'u1',user_metadata:{full_name:'Tâm'}} as unknown,hideRead:false,nearMatchReads:0}));
+const io=vi.hoisted(()=>({rpc:vi.fn(),classify:vi.fn(async()=> (_id:string)=>'PNL'),user:{id:'u1',user_metadata:{full_name:'Tâm'}} as unknown,hideRead:false,nearMatchReads:0}));
 vi.mock('@tanstack/react-query',()=>({useMutation:(o:unknown)=>o,useQueryClient:()=>({invalidateQueries:vi.fn()})}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>io.user}));
-vi.mock('../accountingClass',()=>({loadIncomeExpenseAccountingClassResolver:async()=>()=>'PNL'}));
+vi.mock('../accountingClass',()=>({loadIncomeExpenseAccountingClassResolver:io.classify}));
 vi.mock('sonner',()=>({toast:{error:vi.fn(),success:vi.fn(),info:vi.fn(),warning:vi.fn()}}));
 type Voucher={id:string;code:string;user_id:string;type:string;building_id:string;room_id:string|null;created_at:string;deleted_at:null};
 // drop: lệnh gọi kế tiếp tới hàm đó không tới máy chủ; lost: máy chủ ghi xong nhưng phản hồi mất.
@@ -89,6 +89,20 @@ beforeEach(()=>{
 afterEach(()=>{vi.useRealTimers();});
 
 describe('đường chính create_income_expense_v1 (cách B)',()=>{
+  it('phiếu thu có phòng và ảnh: đọc hạng mục hỏng trước khi ghi, giữ ảnh để lưu lại ngay',async()=>{
+    const data=form({type:'INCOME',room_id:'r1',attachments:['https://fixture.invalid/receipt.jpg']});
+    const key={...scope,businessKey:voucherFormCreateKey(data)};
+    const mutation=renderHook(()=>useCreateIncomeExpense('o1')).result.current as unknown as {mutationFn:typeof create};
+    const ctx={userId:'u1',organizationId:'o1',create:mutation.mutationFn};
+    io.classify.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(createVoucherFromForm(data,ctx)).rejects.toMatchObject({outcome:'failure'});
+    expect(financialPending.read(key)).toBeNull();
+    expect(io.rpc).not.toHaveBeenCalled();
+    await expect(createVoucherFromForm(data,ctx)).resolves.toMatchObject({id:'v1'});
+    expect(io.classify).toHaveBeenCalledTimes(2);
+    expect(rpcCalls('create_income_expense_v1')).toHaveLength(1);
+    expect(rpcCalls('create_income_expense_v1')[0].p_attachments).toEqual(data.attachments);
+  });
   it('lệnh không tới máy chủ: bấm lại gửi ngay cùng mã, một phiếu',async()=>{
     db.drop='create_income_expense_v1';await expect(submit(form())).rejects.toThrow();
     expect(financialPending.read(scope)?.operation).toBe('lập phiếu thu/chi');

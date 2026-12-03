@@ -2,18 +2,20 @@ import {recordDepositIncome} from '@/lib/depositIncomeRpc';
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
+import { withAuthBootstrapTimeout } from "@/lib/authBootstrap";
 import { rpcNullable } from "@/lib/rpcNullable";
 import { toast } from "sonner";
 import { createdVoucherFeedback, voucherFailureMessage } from "@/lib/voucherFeedback";
 import { SYSTEM_ONLY_MANUAL_BLOCKED_FEEDBACK, isSystemOnlyManualBlocked } from "@/lib/friendlyError";
 import { addCycle, type RepeatCycle } from "@/lib/recurring";
 import { isIeCreateFallbackSignal } from "@/lib/canonicalFallback";
-import { FinancialAlreadyRecordedError } from "@/lib/financialWorkflowError";
+import { FinancialAlreadyRecordedError, FinancialWorkflowError } from "@/lib/financialWorkflowError";
 import type {
   CreateIncomeExpenseInput,
   PreparedIncomeExpenseCreate,
 } from "./types";
 import { loadIncomeExpenseAccountingClassResolver } from "./accountingClass";
+import { withDetailReadDeadline } from "./detailRead";
 
 // --- Mutation Hooks ---
 
@@ -57,16 +59,28 @@ export const isCanonicalCreateEligible = (input: CreateIncomeExpenseInput): bool
   return true;
 };
 
-/**
- * Đọc phiên và (khi chắc đi đường compat) hạng mục TRƯỚC khi ghi dấu chờ đối chiếu: hai bước này hỏng thì chưa có
- * gì được ghi, nên phải báo lỗi ngay chứ không để lại dấu. Hết phiên ⇒ PGRST301 (mã từ chối đã biết).
- */
-export async function prepareIncomeExpenseCreate(input: CreateIncomeExpenseInput): Promise<PreparedIncomeExpenseCreate> {
-  const user = await getSessionUser();
+function needsDepositClassification(input: CreateIncomeExpenseInput, organizationId?: string | null): boolean {
+  return Boolean(organizationId && input.type === 'INCOME' && input.room_id && input.deposit_terms === undefined);
+}
+
+/** Hoàn tất các phép đọc bắt buộc trước khi ghi dấu chờ và gửi lệnh lập phiếu. */
+export async function prepareIncomeExpenseCreate(input: CreateIncomeExpenseInput, organizationId?: string | null): Promise<PreparedIncomeExpenseCreate> {
+  const user = await withAuthBootstrapTimeout(getSessionUser()).catch(error => {
+    throw new FinancialWorkflowError('Lượt này chưa gửi lệnh lập phiếu. Chưa đọc được phiên đăng nhập, vui lòng bấm Lưu lại.', 'failure', [], error);
+  });
   if (!user) throw { code: "PGRST301", message: "Phiên đăng nhập đã hết. Đăng nhập lại rồi lưu phiếu." };
-  if (isCanonicalCreateEligible(input)) return { user };
-  const accountingClassFor = await loadIncomeExpenseAccountingClassResolver(input.items.map((item) => item.income_expense_type_id));
-  return { user, accountingClassFor };
+  if (isCanonicalCreateEligible(input) && !needsDepositClassification(input, organizationId)) return { user };
+  const ids = input.items.map(item => item.income_expense_type_id);
+  const controller = new AbortController();
+  try {
+    const accountingClassFor = await withDetailReadDeadline(loadIncomeExpenseAccountingClassResolver(ids, controller.signal));
+    ids.forEach(id => accountingClassFor(id));
+    return { user, accountingClassFor };
+  } catch (error) {
+    throw new FinancialWorkflowError('Lượt này chưa gửi lệnh lập phiếu. Chưa đọc đủ hạng mục thu/chi. Giữ ảnh đã chọn, kiểm tra hạng mục rồi bấm Lưu lại.', 'failure', [], error);
+  } finally {
+    controller.abort();
+  }
 }
 
 const errorCode = (error: unknown) => String((error as { code?: unknown } | null)?.code ?? "");
@@ -77,13 +91,12 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
 
   return useMutation({
     mutationFn: async (input: CreateIncomeExpenseInput) => {
-      const user = input.prepared?.user ?? await getSessionUser();
-
-      if (!user) throw new Error("User not authenticated");
+      const prepared = input.prepared ?? await prepareIncomeExpenseCreate(input, selectedOrganizationId);
+      const { user } = prepared;
 
       let deposit=input.deposit_terms!==undefined;
-      if(!deposit && selectedOrganizationId && input.type==='INCOME' && input.room_id){
-        const classify=input.prepared?.accountingClassFor??await loadIncomeExpenseAccountingClassResolver(input.items.map(item=>item.income_expense_type_id));
+      if(needsDepositClassification(input, selectedOrganizationId)){
+        const classify=prepared.accountingClassFor??await loadIncomeExpenseAccountingClassResolver(input.items.map(item=>item.income_expense_type_id));
         deposit=input.items.some(item=>classify(item.income_expense_type_id)==='DEPOSIT');
       }
       if(input.type==='INCOME' && deposit){
@@ -175,7 +188,7 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
       // "Tòa nhà chưa được gắn tổ chức" dù server cho phép tạo. ie_compat_insert_v2
       // là SECURITY DEFINER và tự suy organization_id (accounts → buildings →
       // membership), đồng thời STRIP organization_id do client gửi.
-      const accountingClassFor = input.prepared?.accountingClassFor ??
+      const accountingClassFor = prepared.accountingClassFor ??
         await loadIncomeExpenseAccountingClassResolver(
           input.items.map((item) => item.income_expense_type_id),
         );

@@ -213,7 +213,7 @@ export interface CreateIncomeExpenseInput extends IncomeExpenseFormValues {
 
 export interface PreparedIncomeExpenseCreate {
   user: User;
-  /** Chỉ nạp sẵn khi chắc đi đường compat; đường chính chỉ cần khi rơi sang compat. */
+  /** Nạp sẵn khi phải phân loại cọc hoặc khi phiếu đi thẳng qua đường compat. */
   accountingClassFor?: (typeId: string) => IncomeExpenseItemAccountingClass;
 }
 

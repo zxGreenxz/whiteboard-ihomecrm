@@ -4,12 +4,14 @@ export type IncomeExpenseItemAccountingClass = "PNL" | "DEPOSIT";
 
 export const loadIncomeExpenseAccountingClassResolver = async (
   typeIds: string[],
+  signal?: AbortSignal,
 ): Promise<(typeId: string) => IncomeExpenseItemAccountingClass> => {
   const uniqueTypeIds = [...new Set(typeIds)];
-  const { data, error } = await supabase
+  const query = supabase
     .from("income_expense_types")
     .select("id, is_deposit")
     .in("id", uniqueTypeIds);
+  const { data, error } = await (signal ? query.abortSignal(signal).retry(false) : query);
 
   if (error) throw error;
 
