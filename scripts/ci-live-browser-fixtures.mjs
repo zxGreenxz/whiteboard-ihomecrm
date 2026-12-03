@@ -21,34 +21,59 @@ const reservationSpecs = new Set(['contract-settlement-supplements.spec.ts','inc
   'reservation-deposit-settlement.spec.ts','reservation-contract-recovery.spec.ts','reservation-settlement-evidence.spec.ts']);
 
 export class BrowserCaseFailure extends Error {
-  constructor(files) {
-    super('Missing, skipped, flaky or failed browser cases in ' + files.join(', '));
+  constructor(failedFiles, reportedFiles = failedFiles) {
+    super('Missing, skipped, flaky or failed browser cases in ' + failedFiles.join(', '));
+    this.failedFiles = failedFiles;
+    this.reportedFiles = reportedFiles;
+  }
+}
+
+export function recordBrowserReport(groupFiles, selected, actual, code, passed) {
+  assert.ok(selected.length && new Set(selected).size === selected.length
+    && selected.every(file => groupFiles.includes(file) && !passed.has(file)), 'Invalid browser file selection');
+  assert.deepEqual(actual.map(item => item.file).sort(), [...selected].sort(), 'Playwright did not run the exact planned files');
+  assert.ok(actual.every(item => item.tests > 0), 'Missing planned browser cases');
+  const failedFiles = actual.filter(item => item.passed !== item.tests).map(item => item.file);
+  assert.ok(code === 0 || (code === 1 && failedFiles.length > 0), 'Playwright process failed');
+  for (const item of actual) {
+    console.log(item.file + ' ' + item.passed + '/' + item.tests + ' passed, ' + item.skipped + ' skipped, ' + item.flaky + ' flaky');
+    if (item.passed === item.tests) passed.add(item.file);
+  }
+  if (failedFiles.length) {
+    // Include earlier fixture callbacks in this lease and every file in this report.
+    throw new BrowserCaseFailure(failedFiles, groupFiles.filter(file => passed.has(file) || selected.includes(file)));
   }
 }
 
 export async function runFleetBrowserGroups(files, runGroup, prepareMeter) {
-  const independentFiles = files.filter(file => file !== meterSpec);
-  const includesMeter = files.includes(meterSpec);
-  let caseFailure;
-  if (independentFiles.length) {
-    try {
-      await runGroup(independentFiles);
-    } catch (error) {
-      // The fixture and lease wrappers replace the original error if cleanup or release fails.
-      if (!includesMeter || !(error instanceof BrowserCaseFailure)) throw error;
-      caseFailure = error;
-    }
+  const failures = [];
+  // A returned case failure means the lease verified its token and released cleanly.
+  // A rejected group means we cannot start another worker, even if teardown mentions a case failure.
+  async function run(group, launcher) {
+    const failure = await runGroup(group, launcher);
+    if (failure === undefined) return [];
+    assert.ok(failure instanceof BrowserCaseFailure, 'Unexpected browser group result');
+    const { failedFiles, reportedFiles } = failure;
+    const reported = new Set(reportedFiles);
+    assert.ok(reported.size === reportedFiles.length && reportedFiles.every(file => group.includes(file))
+      && failedFiles.length > 0 && new Set(failedFiles).size === failedFiles.length
+      && failedFiles.every(file => reported.has(file)), 'Invalid browser case failure coverage');
+    failures.push(failure);
+    return group.filter(file => !reported.has(file));
   }
-  if (!includesMeter) return;
   try {
-    const launcher = await prepareMeter();
-    assert.ok(launcher,'TEST meter worker preparation did not return a launcher');
-    await runGroup([meterSpec],launcher);
+    let remaining = files.filter(file => file !== meterSpec);
+    while (remaining.length) remaining = await run(remaining);
+    if (files.includes(meterSpec)) {
+      const launcher = await prepareMeter();
+      assert.ok(launcher,'TEST meter worker preparation did not return a launcher');
+      await run([meterSpec],launcher);
+    }
   } catch (error) {
-    if (caseFailure) throw new AggregateError([caseFailure, error], 'Both browser test groups failed');
-    throw error;
+    failures.push(error);
   }
-  if (caseFailure) throw caseFailure;
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, 'Browser test groups failed');
 }
 
 /** One attested preview and lease. Keep every disposable fixture alive only for its own spec. */
