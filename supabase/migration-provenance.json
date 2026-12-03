@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-01T23:42:20.312Z",
+  "generatedAt": "2026-12-03T05:02:55.998Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -8,7 +8,7 @@
   "counts": {
     "ledger-applied": 1011,
     "unknown": 86,
-    "catalog-proven": 208,
+    "catalog-proven": 209,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15096,6 +15096,17 @@
       "missingObjects": [
         "function:app_private.guard_contract_soft_delete_v1",
         "trigger:public.contracts.guard_contract_soft_delete"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261203050212_sua_khach_dai_dien_hop_dong.sql",
+      "version": "20261203050212",
+      "name": "sua_khach_dai_dien_hop_dong",
+      "scheme": "timestamp14",
+      "sha256": "41dd7bc30bec707a0c9d0f2c73bababe1cdbef644165004b40ba17e4032f421f",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:public.check_contract_representative"
       ]
     },
     {
