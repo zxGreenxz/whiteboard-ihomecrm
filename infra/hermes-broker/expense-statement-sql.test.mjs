@@ -209,7 +209,9 @@ test('authorized Zalo batch, CRM records and attachment evidence share one trans
   });
   // Owner rule of 04/12/2026: service, installation, gas and spare parts of an air conditioner, washing machine or refrigerator take the
   // configured service category even without a repair verb; a purchase without a named part and the appliance's utility bill do not.
-  // (Money-flow texts such as deposit refunds are refused web_only by the write path before any category applies.)
+  // A row such as "hoàn cọc khách trừ tiền lắp máy lạnh" cannot sit in this batch: public.hermes_expense_system_flow_v1 sends texts it
+  // recognises as a system flow (tenant deposit, liquidation / refund to the tenant, commission, salary, profit share, internal transfer)
+  // to their web screen as web_only before any category applies. Money-flow texts it does not recognise rely on ie_dien_lanh_text_v1.
   // Expected rows come from the JS mirror the broker uses, so the SQL context and isDienLanhText cannot drift apart.
   await task('the statement context and the broker mirror share one appliance definition for omitted and generic Điện máy labels', async () => {
     const service=['vệ sinh 2 máy giặt','vệ sinh máy giặt','vệ sinh máy lạnh','tháo - lắp máy lạnh','tháo - lắp máy lạnh - bảo hành - sạc gas',
