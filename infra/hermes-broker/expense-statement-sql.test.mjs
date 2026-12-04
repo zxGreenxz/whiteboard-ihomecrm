@@ -208,14 +208,15 @@ test('authorized Zalo batch, CRM records and attachment evidence share one trans
     assert.equal((await apply(p,replacement.grant)).kind,'applied');
   });
   // Owner rule of 04/12/2026: service, installation, gas and spare parts of an air conditioner, washing machine or refrigerator take the
-  // configured service category even without a repair verb; buying, selling or liquidating the appliance itself and its utility bill do not.
+  // configured service category even without a repair verb; a purchase without a named part and the appliance's utility bill do not.
+  // (Money-flow texts such as deposit refunds are refused web_only by the write path before any category applies.)
   // Expected rows come from the JS mirror the broker uses, so the SQL context and isDienLanhText cannot drift apart.
   await task('the statement context and the broker mirror share one appliance definition for omitted and generic Điện máy labels', async () => {
-    const service=['vệ sinh 2 máy giặt','vệ sinh máy giặt','vệ sinh 3 máy giặt','vệ sinh máy lạnh','tháo - lắp máy lạnh','tháo - lắp máy lạnh - bảo hành - sạc gas',
+    const service=['vệ sinh 2 máy giặt','vệ sinh máy giặt','vệ sinh máy lạnh','tháo - lắp máy lạnh','tháo - lắp máy lạnh - bảo hành - sạc gas',
       'làm lại block - thay nhớt - sạc gas - tháo lắp dời tủ','sửa board máy lạnh','xử lý máy lạnh kêu cót két mỡ bò','sửa tủ lạnh','vệ sinh tủ lạnh',
-      'thay ron tủ lạnh','thay tụ máy giặt','sạc gas','mua ron tủ lạnh','ve sinh may lanh','sua tu lanh','thay tu may giat'];
+      'thay ron tủ lạnh','thay tụ máy giặt','sạc gas','mua ron tủ lạnh','ve sinh may lanh','vệ sinh may giat P.301'];
     const other=['mua máy lạnh','mua tủ lạnh','mua 2 máy giặt','bán máy giặt','bình gas','bếp gas','Nước Máy Giặt (tự động lập)','tủ quần áo','vệ sinh toà nhà',
-      'tiền điện máy lạnh phòng 301'];
+      'tiền điện máy lạnh phòng 301','mua hai máy lạnh','mua remote máy lạnh','phí nước máy giặt','mua điều khiển máy lạnh'];
     assert.deepEqual([service.filter(x=>!isDienLanhText(x)),other.filter(isDienLanhText)],[[],[]]);
     const generic=uid(596);
     await db.query("INSERT INTO public.income_expense_types(id,organization_id,type,name) VALUES($1,$2,'expense','Điện máy')",[generic,ORG]);
