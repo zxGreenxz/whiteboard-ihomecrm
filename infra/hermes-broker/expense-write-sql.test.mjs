@@ -953,6 +953,34 @@ test('hermes_expense_write_v1: chạy thử không để lại dấu vết, lô 
     });
   });
 
+  // 04/12/2026 (chủ dặn: máy lạnh, máy giặt, tủ lạnh đều là Điện lạnh): bộ chọn hạng mục gọi gợi ý dùng chung v4 ⇒ nhận luật thiết bị điện lạnh.
+  let n21 = 1200;
+  await t.test('04/12 điện lạnh: vệ sinh / tháo lắp / sạc gas / linh kiện máy lạnh, máy giặt, tủ lạnh ⇒ "Điện lạnh" tự chọn; mua nguyên máy ⇒ điện máy; vệ sinh, nội thất như cũ', async () => {
+    await f.rollbackCase(async () => {
+      for (const [j, [name, group, key]] of [['Điện lạnh', 'Sửa chữa – bảo trì', 'dien_lanh'], ['Mua đồ điện máy', 'Mua sắm', 'dien_may'],
+        ['Dọn vệ sinh theo lượt', 'Vệ sinh phát sinh', 'don_ve_sinh'], ['Nội thất, decor', 'Mua sắm', 'noi_that_decor']].entries())
+        await db.query(`INSERT INTO public.income_expense_types(id,organization_id,type,name,category,rule_key,sort_order) VALUES($1,$2,'expense',$3,$4,$5,$6)`,
+          [uid(650 + j), ORG, name, group, key, 80 + j]);
+      const AUTO = 'tự chọn theo nội dung — sửa nếu sai';
+      const chosen = async content => {
+        const out = await run('expense.create', 'preview', rid(n21++), { items: [item({ category: undefined, content })] });
+        return out.kind === 'preview' ? [out.preview.items[0].category, out.preview.items[0].categoryAuto ?? null] : out;
+      };
+      for (const content of ['vệ sinh 2 máy giặt', 'tháo - lắp máy lạnh - bảo hành - sạc gas', 'làm lại block - thay nhớt - sạc gas - tháo lắp dời tủ',
+        'thay ron tủ lạnh', 'thay tụ máy giặt', 'sạc gas', 'mua ron tủ lạnh', 've sinh may lanh', 'vệ sinh tủ lạnh'])
+        assert.deepEqual(await chosen(content), ['Điện lạnh', AUTO], content);
+      for (const content of ['mua 2 máy giặt', 'mua máy lạnh', 'bán máy giặt'])
+        assert.deepEqual(await chosen(content), ['Mua đồ điện máy', AUTO], content);
+      // "thanh lý …" là luồng thanh lý hợp đồng của bộ phân luồng (Lượt 13) ⇒ web_only trước cả gợi ý hạng mục, như cũ.
+      assert.deepEqual(await chosen('thanh lý máy lạnh cũ'), { kind: 'rejected', reason: 'web_only', link: '/contracts' });
+      assert.deepEqual(await chosen('tủ quần áo'), ['Nội thất, decor', AUTO]);
+      assert.deepEqual(await chosen('dọn phòng 301'), ['Dọn vệ sinh theo lượt', AUTO]);
+      // Người dùng nêu hạng mục ⇒ nhận đúng hạng mục đó, luật chỉ là gợi ý.
+      assert.deepEqual(await run('expense.create', 'preview', rid(n21++), { items: [item({ category: 'Dọn vệ sinh theo lượt', content: 'vệ sinh máy giặt' })] })
+        .then(out => out.preview?.items[0].category), 'Dọn vệ sinh theo lượt');
+    });
+  });
+
   await t.test('Lượt 14: voucherCode(s) nhận voucherId (UUID) của báo cáo — đúng phiếu dù mã trùng; ngoài phạm vi ⇒ outside_scope; không có ⇒ not_visible', async () => {
     await f.rollbackCase(async () => {
       const mine = await voucher('PC2610971'), elsewhere = await voucher('PC2610971', { building: OTHER_BUILDING });

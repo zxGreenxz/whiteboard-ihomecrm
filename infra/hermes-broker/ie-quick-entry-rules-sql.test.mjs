@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { localCluster, jwt, id, ORG, FOREIGN, USER } from './crm-shared-read-sql-fixture.mjs';
+import { DIEN_LANH_PATTERNS, isDienLanhText, quickText } from './expense-statement-input.mjs';
 
 // Hàm dùng chung web + Hermes của "Báo chi nhanh" (Đợt 2 Thu chi, THU-CHI-THAO-TAC-GHI.md mục 4.2–4.3) trên PostgreSQL 17 dùng
 // một lần, locale builtin C.UTF-8 (lower()/[[:alpha:]] theo Unicode như ICU en_US.UTF-8 của production — đã đọc TEST 22/10).
@@ -22,7 +23,23 @@ const read = slug => {
 // tư điện nước, và "Chi khác" không bao giờ thắng trùng chữ tên; áp lên thân v2. Bộ vàng đổi đúng 32 ca (soát tay: không ra gì / trùng chữ sai ⇒
 // khoá cứng đúng hạng mục; "chi phí …" ⇒ không còn ra "Chi khác") và thêm 60 câu (nệm, giường, tủ, kệ, quạt, ấm đun, cơm, pizza … cả ca phải ra
 // null hoặc giữ nguyên: "mua nem", "sửa tủ", "vận chuyển giường", "giặt rèm", "mua bàn chải").
+// 04/12/2026 (chủ dặn: máy lạnh, máy giặt, tủ lạnh đều là Điện lạnh): ie_quick_entry_shared_rules_v4 thêm public.ie_dien_lanh_text_v1 — một định
+// nghĩa "thiết bị điện lạnh" dùng chung với bảng kê Zalo, soi gương ở expense-statement-input.mjs — và chen luật đó NGAY SAU ba luật dòng tiền,
+// trước mọi luật còn lại; áp lên thân v3. Bộ vàng đổi đúng VANG_DOI_V4 (soát tay: đều là câu về thiết bị điện lạnh, gas, linh kiện, lắp đặt) và
+// thêm câu nghiệm thu từ bảng kê thật của nhân viên + ca phải giữ nguyên (mua / thanh lý nguyên máy, bình gas, tiền nước máy giặt, tủ quần áo…).
 const sql = read('ie_quick_entry_shared_rules_v1'), sql2 = read('ie_quick_entry_shared_rules_v2'), sql3 = read('ie_quick_entry_shared_rules_v3');
+const sql4 = read('ie_quick_entry_shared_rules_v4');
+// Ca vàng mà v4 cố ý đổi: [câu, vàng v3, vàng v4]. Câu thật đã có trong bộ vàng từ trước.
+const VANG_DOI_V4 = [
+  ['báo hãng kiểm tra máy lạnh - lỗi ngoại quan', { key: 'thang_may', reason: 'name_overlap' }, { key: 'dien_lanh', reason: 'rule' }],
+  ['lắp máy giặt berlin', { key: 'dien_may', reason: 'rule' }, { key: 'dien_lanh', reason: 'rule' }],
+  ['Thanh toán Điện Lạnh tháng 5 cụm của Lâm - Sửa Board máy lạnh', null, { key: 'dien_lanh', reason: 'rule' }],
+  ['Vệ sinh và xử lý máy lạnh chảy nước', null, { key: 'dien_lanh', reason: 'rule' }],
+  ['mua remote máy lạnh', { key: 'vat_tu_dien_nuoc', reason: 'rule' }, { key: 'dien_lanh', reason: 'rule' }],
+  ['Mua pin remote máy lạnh', { key: 'vat_tu_dien_nuoc', reason: 'rule' }, { key: 'dien_lanh', reason: 'rule' }],
+  ['mua tay gặt bồn cầu và pin 3A cho remote máy lạnh', { key: 'vat_tu_dien_nuoc', reason: 'rule' }, { key: 'dien_lanh', reason: 'rule' }],
+  ['sửa máy lạnh thợ điện lạnh', null, { key: 'dien_lanh', reason: 'rule' }],
+];
 const golden = JSON.parse(readFileSync('src/lib/quickEntry/__tests__/fixtures/goi-y-hang-muc-vang.json', 'utf8'));
 const spec = JSON.parse(readFileSync('supabase/migrations/20261003151608_danh_muc_chi_du_lieu.sql', 'utf8').split('$spec$')[1]);
 const lit = value => value === null || value === undefined ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`;
@@ -67,7 +84,7 @@ async function schema(pool) {
       ('${USER}','${CB_BUILDING}',4),('${USER}','${CB_LAST}',5),('${USER}','${CB_DEFAULT}',6);`);
 }
 
-test('ie_quick_entry_shared_rules_v1 + v2 + v3: gợi ý hạng mục == vàng; lọc công ty/hạn chế; sổ mặc định; đầu vào sai; idempotent', { timeout: 240000 }, async t => {
+test('ie_quick_entry_shared_rules_v1 → v4: gợi ý hạng mục == vàng; điện lạnh; lọc công ty/hạn chế; sổ mặc định; đầu vào sai; idempotent', { timeout: 240000 }, async t => {
   const { pool, cleanup } = await localCluster(t, { initdbArgs: ['--locale-provider=builtin', '--builtin-locale=C.UTF-8'] });
   t.after(async () => { await pool.end(); cleanup(); });
   await schema(pool);
@@ -89,6 +106,28 @@ test('ie_quick_entry_shared_rules_v1 + v2 + v3: gợi ý hạng mục == vàng; 
   const suggest = (items, { org = ORG, type = 'expense', restricted = false } = {}) => jwt(pool, async c =>
     (await c.query('SELECT public.ie_category_suggest_v1($1::uuid,$2::jsonb,$3,$4) value', [org, JSON.stringify(items), type, restricted])).rows[0].value);
   const keyOf = new Map([...typeId].map(([key, value]) => [value, key]));
+  const label = got => got === null ? null : { key: keyOf.get(got.typeId), reason: got.reason };
+  const suggestAll = async cases => {
+    const out = [];
+    for (let start = 0; start < cases.length; start += 100) {
+      const batch = cases.slice(start, start + 100);
+      out.push(...(await suggest(batch.map(c => ({ text: c.text, feeCategory: c.fee })))).map(label));
+    }
+    return out;
+  };
+  // Kết quả thân v3 (= production trước đợt này) trên mọi câu vàng: v4 chỉ được đổi câu mà luật điện lạnh bắt.
+  const beforeV4 = await suggestAll(golden);
+  // v4 ghim md5 thân v3 (= production 04/12/2026) hoặc thân của chính nó: thân lạ ⇒ dừng; hàm điện lạnh mang thân lạ ⇒ dừng.
+  await pool.query('BEGIN');
+  await pool.query(`CREATE OR REPLACE FUNCTION public.ie_category_suggest_v1(p_organization_id uuid,p_items jsonb,p_type text DEFAULT 'expense',
+    p_include_restricted boolean DEFAULT false) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $f$ SELECT '[]'::jsonb $f$`);
+  await assert.rejects(pool.query(sql4), error => error.message === 'ie_quick_entry_rules_v4_body_drift');
+  await pool.query('ROLLBACK');
+  await pool.query('BEGIN');
+  await pool.query("CREATE FUNCTION public.ie_dien_lanh_text_v1(p_text text) RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path='' AS $f$ SELECT true $f$");
+  await assert.rejects(pool.query(sql4), error => error.message === 'ie_quick_entry_rules_v4_helper_drift');
+  await pool.query('ROLLBACK');
+  await pool.query(sql4); await pool.query(sql4); // Áp lên thân v3, rồi áp lại.
 
   await t.test('mọi ca vàng: cùng hạng mục (rule_key) và cùng lý do với suggestCategory', async () => {
     const wrong = [];
@@ -104,6 +143,56 @@ test('ie_quick_entry_shared_rules_v1 + v2 + v3: gợi ý hạng mục == vàng; 
     }
     assert.deepEqual(wrong, [], `${wrong.length}/${golden.length} lệch`);
     t.diagnostic(`${golden.length} ca vàng khớp`);
+  });
+
+  await t.test('v4 điện lạnh: chỉ đổi câu luật điện lạnh bắt (thành dien_lanh khoá cứng), sau ba luật dòng tiền; đúng danh sách vàng đổi', async () => {
+    const afterV4 = await suggestAll(golden);
+    const hit = await jwt(pool, async c => (await c.query('SELECT array_agg(public.ie_dien_lanh_text_v1(x) ORDER BY n) v FROM unnest($1::text[]) WITH ORDINALITY u(x,n)',
+      [golden.map(c => c.text)])).rows[0].v);
+    const flow = new Set(['bo_sung_hoan_coc', 'tra_tien_thua_khach', 'noi_bo']);
+    const wrong = [];
+    golden.forEach((c, i) => {
+      const changed = JSON.stringify(afterV4[i]) !== JSON.stringify(beforeV4[i]);
+      const cool = JSON.stringify(afterV4[i]) === JSON.stringify({ key: 'dien_lanh', reason: 'rule' });
+      if (changed && !(cool && hit[i])) wrong.push(`đổi ngoài luật: ${c.text} ${JSON.stringify(beforeV4[i])} ⇒ ${JSON.stringify(afterV4[i])}`);
+      if (hit[i] && !cool && !flow.has(afterV4[i]?.key)) wrong.push(`luật bắt mà không ra Điện lạnh: ${c.text} ⇒ ${JSON.stringify(afterV4[i])}`);
+    });
+    assert.deepEqual(wrong, []);
+    for (const [text, v3, v4] of VANG_DOI_V4) {
+      const i = golden.findIndex(c => c.text === text && c.fee === null);
+      assert.ok(i >= 0, text);
+      assert.deepEqual([beforeV4[i], golden[i].expect], [v3, v4], text);
+    }
+    t.diagnostic(`${golden.filter((c, i) => JSON.stringify(afterV4[i]) !== JSON.stringify(beforeV4[i])).length} câu vàng đổi so với thân v3`);
+  });
+
+  await t.test('v4 điện lạnh: chỉ phiếu CHI; công ty không có hạng mục dien_lanh dùng được thì bỏ qua luật', async () => {
+    const texts = ['vệ sinh tủ lạnh', 'thay ron tủ lạnh', 'sạc gas', 'vệ sinh 2 máy giặt'];
+    const cool = { key: 'dien_lanh', reason: 'rule' };
+    assert.deepEqual((await suggest(texts.map(text => ({ text })))).map(label), texts.map(() => cool));
+    await pool.query('BEGIN');
+    try {
+      // Hạng mục THU mang rule_key dien_lanh (tên không trùng chữ câu nào): chiều thu không bao giờ áp luật điện lạnh.
+      await pool.query(`INSERT INTO public.income_expense_types(id,organization_id,type,name,rule_key,sort_order) VALUES('${id(950)}','${ORG}','income','Thu khác XYZ','dien_lanh',1)`);
+      assert.deepEqual(await suggest(texts.map(text => ({ text })), { type: 'income' }), texts.map(() => null));
+      // Hạng mục Điện lạnh bị ẩn khỏi Báo chi nhanh ⇒ luật bỏ qua, các lớp sau chạy như thân v3.
+      await pool.query(`UPDATE public.income_expense_types SET quick_entry_hidden=true WHERE id='${typeId.get('dien_lanh')}'`);
+      assert.deepEqual((await suggest(texts.map(text => ({ text })))).map(label),
+        [{ key: 'don_ve_sinh', reason: 'rule' }, { key: 'dien_may', reason: 'rule' }, null, { key: 'don_ve_sinh', reason: 'name_overlap' }]);
+    } finally { await pool.query('ROLLBACK'); }
+  });
+
+  await t.test('v4 điện lạnh: bản soi gương JS (expense-statement-input.mjs) cùng chuỗi mẫu và cùng kết quả với public.ie_dien_lanh_text_v1', async () => {
+    for (const [key, pattern] of Object.entries(DIEN_LANH_PATTERNS)) assert.equal(sql4.split(`'${pattern}'`).length, 2, `mẫu ${key} có đúng một lần trong v4`);
+    const texts = [...new Set([...golden.map(c => c.text), 'vệ sinh may lanh', 'VSML', 'Điều Hoà', 'ĐIỀU HÒA', 'tu dong', 'thanh li may lanh', 'MUA 02 CÁI MÁY GIẶT',
+      'mua giùm tủ lạnh', 'hoá đơn nước máy giặt', 'tien dien may lanh', 'nuoc may giat t11', 'nap gas', 'bom gas', 'sac ga', '', '   ', '!!!'])];
+    const rows = await jwt(pool, async c => (await c.query(`SELECT x,public.ie_quick_text_v1(x,false) a,public.ie_quick_text_v1(x,true) b,public.ie_dien_lanh_text_v1(x) hit
+      FROM unnest($1::text[]) x`, [texts])).rows);
+    const wrong = rows.filter(r => r.a !== quickText(r.x) || r.b !== quickText(r.x, true) || r.hit !== isDienLanhText(r.x)).map(r => r.x);
+    assert.deepEqual(wrong, []);
+    assert.equal(await jwt(pool, async c => (await c.query('SELECT public.ie_dien_lanh_text_v1(NULL) v')).rows[0].v), false);
+    assert.equal(isDienLanhText(null), false);
+    t.diagnostic(`${rows.length} câu: JS == SQL (${rows.filter(r => r.hit).length} câu điện lạnh)`);
   });
 
   await t.test('chỉ hạng mục của công ty được hỏi; hạn chế chỉ khi include_restricted; chiều thu không thấy hạng mục chi', async () => {
@@ -159,10 +248,10 @@ test('ie_quick_entry_shared_rules_v1 + v2 + v3: gợi ý hạng mục == vàng; 
 
   await t.test('catalog: INVOKER, đúng độ biến động, anon không gọi được, search_path rỗng', async () => {
     const rows = (await pool.query(`SELECT p.proname,p.prosecdef,p.provolatile,p.proconfig,has_function_privilege('anon',p.oid,'EXECUTE') anon,
-      has_function_privilege('authenticated',p.oid,'EXECUTE') auth FROM pg_proc p WHERE p.proname IN ('ie_quick_text_v1','ie_category_suggest_v1','ie_default_cashbook_v1') ORDER BY 1`)).rows;
+      has_function_privilege('authenticated',p.oid,'EXECUTE') auth FROM pg_proc p WHERE p.proname IN ('ie_quick_text_v1','ie_category_suggest_v1','ie_default_cashbook_v1','ie_dien_lanh_text_v1') ORDER BY 1`)).rows;
     assert.deepEqual(rows.map(r => [r.proname, r.prosecdef, r.provolatile, r.proconfig, r.anon, r.auth]), [
       ['ie_category_suggest_v1', false, 's', ['search_path=""'], false, true], ['ie_default_cashbook_v1', false, 's', ['search_path=""'], false, true],
-      ['ie_quick_text_v1', false, 'i', ['search_path=""'], false, true]]);
+      ['ie_dien_lanh_text_v1', false, 'i', ['search_path=""'], false, true], ['ie_quick_text_v1', false, 'i', ['search_path=""'], false, true]]);
     assert.equal((await pool.query("SELECT public.ie_quick_text_v1('Đóng TIỀN Điện, T10!') a,public.ie_quick_text_v1('Đóng TIỀN Điện, T10!',true) b")).rows[0].b,
       ' dong tien dien t10 ');
   });

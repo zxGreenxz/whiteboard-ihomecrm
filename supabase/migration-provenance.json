@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-04T02:41:23.680Z",
+  "generatedAt": "2026-12-04T06:17:43.708Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1014,
-    "unknown": 84,
-    "catalog-proven": 217,
+    "unknown": 85,
+    "catalog-proven": 218,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15207,6 +15207,29 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-04T02:41:14.886Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261204055228_ie_quick_entry_shared_rules_v4.sql",
+      "version": "20261204055228",
+      "name": "ie_quick_entry_shared_rules_v4",
+      "scheme": "timestamp14",
+      "sha256": "b0201d99df8eeb4d697cf669693e29435ce791dccef7b6c9fccb2c0d5e2dd2f5",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.ie_dien_lanh_text_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261204055502_hermes_statement_dien_lanh_v1.sql",
+      "version": "20261204055502",
+      "name": "hermes_statement_dien_lanh_v1",
+      "scheme": "timestamp14",
+      "sha256": "4c1f83360632384bbd41ed9382caa63dc58f44a6b784885137a42eddca7a78e6",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.hermes_statement_context_v1"
       ]
     },
     {

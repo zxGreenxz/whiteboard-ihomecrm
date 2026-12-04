@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { expenseSetup, file, binding, ORG, USER, CATEGORY, BUILDING, uid } from './expense-write-fixture.mjs';
 import { SCOPE, RESTRICTED_CATEGORY } from './finance-fixture.mjs';
 import { ACCOUNT, INSTANCE, GENERATION } from '../hermes-zalo-router/private-command-fixture.mjs';
+import { isDienLanhText } from './expense-statement-input.mjs';
 
 const action = 'expense.statement_create';
 const grants = ['income_expenses.add_photo', 'income_expenses.statement_create'];
@@ -46,6 +47,9 @@ test('authorized Zalo batch, CRM records and attachment evidence share one trans
   assert.ok(perm); await db.exec(perm[0]);
   const sql = file('hermes_zalo_expense_statement_v1');
   await db.exec(sql); await db.exec(sql);
+  // 04/12/2026: dòng bảng kê nhận hạng mục dịch vụ theo cùng định nghĩa "thiết bị điện lạnh" với gợi ý hạng mục (public.ie_dien_lanh_text_v1).
+  const dienLanh = file('hermes_statement_dien_lanh_v1');
+  await db.exec(dienLanh); await db.exec(dienLanh);
   for (const table of ['hermes_connections', 'hermes_org_policies']) {
     await db.query('UPDATE app_private.' + table + ' SET action_capabilities=action_capabilities||$1::text[]', [grants]);
   }
@@ -202,6 +206,36 @@ test('authorized Zalo batch, CRM records and attachment evidence share one trans
     const replacement=await bind(p); assert.notEqual(replacement.grant,grant);
     assert.equal((await apply(p,grant)).reason,'not_allowed');
     assert.equal((await apply(p,replacement.grant)).kind,'applied');
+  });
+  // Owner rule of 04/12/2026: service, installation, gas and spare parts of an air conditioner, washing machine or refrigerator take the
+  // configured service category even without a repair verb; buying, selling or liquidating the appliance itself and its utility bill do not.
+  // Expected rows come from the JS mirror the broker uses, so the SQL context and isDienLanhText cannot drift apart.
+  await task('the statement context and the broker mirror share one appliance definition for omitted and generic Điện máy labels', async () => {
+    const service=['vệ sinh 2 máy giặt','vệ sinh máy giặt','vệ sinh 3 máy giặt','vệ sinh máy lạnh','tháo - lắp máy lạnh','tháo - lắp máy lạnh - bảo hành - sạc gas',
+      'làm lại block - thay nhớt - sạc gas - tháo lắp dời tủ','sửa board máy lạnh','xử lý máy lạnh kêu cót két mỡ bò','sửa tủ lạnh','vệ sinh tủ lạnh',
+      'thay ron tủ lạnh','thay tụ máy giặt','sạc gas','mua ron tủ lạnh','ve sinh may lanh','sua tu lanh','thay tu may giat'];
+    const other=['mua máy lạnh','mua tủ lạnh','mua 2 máy giặt','bán máy giặt','bình gas','bếp gas','Nước Máy Giặt (tự động lập)','tủ quần áo','vệ sinh toà nhà',
+      'tiền điện máy lạnh phòng 301'];
+    assert.deepEqual([service.filter(x=>!isDienLanhText(x)),other.filter(isDienLanhText)],[[],[]]);
+    const generic=uid(596);
+    await db.query("INSERT INTO public.income_expense_types(id,organization_id,type,name) VALUES($1,$2,'expense','Điện máy')",[generic,ORG]);
+    await db.query('INSERT INTO app_private.hermes_statement_service_categories VALUES($1,$2)',[ORG,CATEGORY]);
+    const contents=[...service,...other];
+    const {orderId}=await order(); const p=build(orderId,contents.length);
+    // Service rows alternate between no label and the generic literal; every other row says "Điện máy", so only the definition decides.
+    p.items.forEach((row,i)=>{ row.content=contents[i]; if(i<service.length && i%2===0) delete row.category; else row.category=i%3?'Điện máy':'ĐIỆN MÁY'; });
+    const {grant}=await bind(p); await install(orderId);
+    const out=await apply(p,grant); assert.equal(out.kind,'applied',JSON.stringify(out));
+    const rows=(await db.query(`SELECT ie.name,it.income_expense_type_id type FROM public.income_expenses ie JOIN public.income_expense_items it ON it.income_expense_id=ie.id
+      WHERE ie.code LIKE 'PC2610%' ORDER BY ie.code`)).rows;
+    assert.deepEqual(rows.map(r=>[r.name,r.type]),contents.map(x=>[x,isDienLanhText(x)?CATEGORY:generic]));
+  });
+  await task('the appliance file re-applies only over the pinned statement context body', async () => {
+    const body=dienLanh.match(/CREATE OR REPLACE FUNCTION app_private\.hermes_statement_context_v1\([\s\S]*?END \$fn\$;/);
+    assert.ok(body); await db.exec(body[0].replace('-- 04/12/2026: cùng định nghĩa','-- sửa tay: cùng định nghĩa'));
+    await db.exec('SAVEPOINT rerun');
+    await assert.rejects(db.exec(dienLanh),error=>error.message==='hermes_statement_dien_lanh_body_drift');
+    await db.exec('ROLLBACK TO SAVEPOINT rerun');
   });
 });
 

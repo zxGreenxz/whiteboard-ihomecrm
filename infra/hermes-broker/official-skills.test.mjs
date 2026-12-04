@@ -122,8 +122,10 @@ test('skill Thu chi giải riêng tòa và phòng, gợi ý hạng mục cho nh�
   assert.match(expenses, /`405pvb`[^\n]*`\{"buildingName":"405PVB"\}`, bỏ `roomName`/i);
   assert.match(expenses, /trong phạm vi tòa của người gửi\.[^\n]*trích nguyên mã và hỏi gộp/);
   assert.match(expenses, /Ưu tiên hạng mục người dùng nêu rõ cho từng khoản hoặc cho cả nhóm/);
-  assert.match(expenses, /Quy ước của iHome cho mọi hồ sơ: sửa, bảo trì hoặc vệ sinh máy lạnh, máy giặt mặc định gửi `category` = \*\*Điện lạnh\*\*/);
-  assert.match(expenses, /bỏ trường `category` nếu người gửi chỉ mô tả công việc[^\n]*CRM áp hạng mục dịch vụ đã cấu hình cho tổ chức/);
+  // Chủ công ty 04/12/2026: máy lạnh, máy giặt, tủ lạnh đều là Điện lạnh (cả tháo lắp, sạc gas, linh kiện); mua / bán / thanh lý nguyên máy thì không.
+  assert.match(expenses, /Quy ước của iHome cho mọi hồ sơ: mọi khoản chi về máy lạnh \(điều hoà\), máy giặt, tủ lạnh — [^\n]*tháo lắp, sạc gas, thay hoặc mua linh kiện — mặc định gửi `category` = \*\*Điện lạnh\*\*; mua, bán hoặc thanh lý nguyên máy thì không/);
+  assert.match(expenses, /dòng về máy lạnh \(điều hoà\), máy giặt, tủ lạnh[^\n]*sạc gas[^\n]*bỏ trường `category` nếu người gửi chỉ mô tả công việc[^\n]*CRM áp hạng mục dịch vụ đã cấu hình cho tổ chức/);
+  assert.doesNotMatch(expenses, /sửa, bảo trì hoặc vệ sinh máy lạnh, máy giặt/, 'luật cũ bắt động từ sửa / bảo trì / vệ sinh đã bỏ');
   assert.match(expenses, /Cách gọi “điện máy”[^\n]*cũng dùng Điện lạnh/);
   assert.match(expenses, /đã trả đúng hạng mục Điện lạnh[^\n]*không hỏi lại hạng mục/);
   assert.match(expenses, /ngưng dùng hoặc nằm ngoài phạm vi, báo một lần cho cả nhóm/);

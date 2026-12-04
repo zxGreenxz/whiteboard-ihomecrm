@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
-import { expenseStatementTotalsMatch, normalizeExpenseStatementInput } from './expense-statement-input.mjs';
+import { expenseStatementTotalsMatch, isDienLanhText, normalizeExpenseStatementInput, quickText } from './expense-statement-input.mjs';
 
 const row = (sourceRow, buildingName, content, amount = 150000) => ({ sourceRow, buildingName, content, amount });
 const ledger = {
@@ -28,6 +28,33 @@ test('honors explicit category, maps the service alias, and does not categorize 
   assert.deepEqual(actual.map(x => x.category), ['Điện lạnh', 'Vệ sinh máy giặt', undefined, 'Điện lạnh']);
   assert.equal(actual[3].buildingName, '103-102LVT');
   assert.equal(actual[3].roomName, '309');
+});
+
+// Owner rule of 04/12/2026: any expense about an air conditioner, washing machine or refrigerator is Điện lạnh, including
+// installation, gas refill and spare parts; buying, selling or liquidating the appliance itself is not.
+const DIEN_LANH_SERVICE = ['vệ sinh 2 máy giặt', 'vệ sinh máy giặt', 'vệ sinh 3 máy giặt', 'vệ sinh máy lạnh', 'tháo - lắp máy lạnh',
+  'tháo - lắp máy lạnh - bảo hành - sạc gas', 'làm lại block - thay nhớt - sạc gas - tháo lắp dời tủ', 'sửa board máy lạnh',
+  'xử lý máy lạnh kêu cót két mỡ bò', 'sửa tủ lạnh', 'vệ sinh tủ lạnh', 'thay ron tủ lạnh', 'thay tụ máy giặt', 'sạc gas', 'mua ron tủ lạnh',
+  've sinh may lanh', 'sua tu lanh', 'thay tu may giat', 'bơm gas máy lạnh', 'vệ sinh điều hòa', 'tủ đông bị hỏng'];
+const DIEN_LANH_OTHER = ['mua máy lạnh', 'mua tủ lạnh', 'mua 2 máy giặt', 'mua tủ lạnh mới', 'thanh lý máy lạnh cũ', 'bán máy giặt',
+  'mua máy lạnh và bảo trì', 'mua máy điều hoà', 'bình gas', 'bếp gas', 'đổi gas', 'Nước Máy Giặt (tự động lập)', 'tiền điện máy lạnh phòng 301',
+  'tủ quần áo', 'vệ sinh toà nhà', 'cua tu dong', 'nắp ga bị vỡ'];
+
+test('one appliance definition covers service, parts and gas, and excludes buying the appliance and its utility bill', () => {
+  const items = [...DIEN_LANH_SERVICE, ...DIEN_LANH_OTHER].map((content, i) => row(i + 1, '23ABC', content));
+  const actual = normalizeExpenseStatementInput({ items }, { categoryDefault: 'Điện lạnh' }).items.map(x => x.category);
+  assert.deepEqual(actual, [...DIEN_LANH_SERVICE.map(() => 'Điện lạnh'), ...DIEN_LANH_OTHER.map(() => undefined)]);
+  assert.deepEqual(DIEN_LANH_SERVICE.filter(text => !isDienLanhText(text)), []);
+  assert.deepEqual(DIEN_LANH_OTHER.filter(text => isDienLanhText(text)), []);
+  // The generic label "điện máy" follows the same definition; a specific label always wins.
+  const labelled = normalizeExpenseStatementInput({ items: [{ ...row(1, '23ABC', 'thay ron tủ lạnh'), category: 'Điện Máy' },
+    { ...row(2, '23ABC', 'mua 2 máy giặt'), category: 'điện máy' }, { ...row(3, '23ABC', 'sạc gas'), category: 'Sửa chữa' }] },
+  { categoryDefault: 'Điện lạnh' }).items.map(x => x.category);
+  assert.deepEqual(labelled, ['Điện lạnh', 'điện máy', 'Sửa chữa']);
+  // Same normalization as public.ie_quick_text_v1.
+  assert.equal(quickText('Đóng TIỀN Điện, T10!'), ' đóng tiền điện t10 ');
+  assert.equal(quickText('Đóng TIỀN Điện, T10!', true), ' dong tien dien t10 ');
+  assert.equal(quickText('  950/65\tNguyễn--Kiệm  '), ' 950/65 nguyễn kiệm ');
 });
 
 test('checks each positive row, order, count and exact signed reconciliation without merging equal amounts', () => {
