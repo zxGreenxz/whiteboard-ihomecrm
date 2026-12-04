@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-04T01:58:47.346Z",
+  "generatedAt": "2026-12-04T02:41:23.680Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1013,
-    "unknown": 85,
+    "ledger-applied": 1014,
+    "unknown": 84,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15204,11 +15204,9 @@
       "name": "chon_thang_quyet_toan_cho_chu_nha",
       "scheme": "timestamp14",
       "sha256": "e1c2587d99b8ac7d52739ad552e277435d3c0abe13a31297e1b3da80266f8407",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:public.landlord_set_month_visible_v1",
-        "function:app_private.landlord_shared_months_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-04T02:41:14.886Z|bien-nhan-backup"
       ]
     },
     {

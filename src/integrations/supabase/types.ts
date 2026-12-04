@@ -27921,6 +27921,10 @@ export type Database = {
         Returns: Json
       }
       landlord_portals_v1: { Args: Record<PropertyKey, never>; Returns: Json }
+      landlord_set_month_visible_v1: {
+        Args: { p_building_id: string; p_month: string; p_visible: boolean }
+        Returns: boolean
+      }
       landlord_settlement_add_payment_v1: {
         Args: {
           p_amount: number
