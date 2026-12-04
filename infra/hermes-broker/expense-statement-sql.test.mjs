@@ -50,6 +50,9 @@ test('authorized Zalo batch, CRM records and attachment evidence share one trans
   // 04/12/2026: dòng bảng kê nhận hạng mục dịch vụ theo cùng định nghĩa "thiết bị điện lạnh" với gợi ý hạng mục (public.ie_dien_lanh_text_v1).
   const dienLanh = file('hermes_statement_dien_lanh_v1');
   await db.exec(dienLanh); await db.exec(dienLanh);
+  // 04/12/2026: ngày lập mặc định hôm nay (ngày / kỳ chung chỉ khi tin lệnh nói rõ), khoá kỳ nêu theo dòng, chính sách hiệu lực, Điện lạnh mặc định.
+  const today = file('hermes_statement_today_policy_v1');
+  await db.exec(today); await db.exec(today);
   for (const table of ['hermes_connections', 'hermes_org_policies']) {
     await db.query('UPDATE app_private.' + table + ' SET action_capabilities=action_capabilities||$1::text[]', [grants]);
   }
@@ -236,6 +239,85 @@ test('authorized Zalo batch, CRM records and attachment evidence share one trans
     await db.exec('SAVEPOINT rerun');
     await assert.rejects(db.exec(dienLanh),error=>error.message==='hermes_statement_dien_lanh_body_drift');
     await db.exec('ROLLBACK TO SAVEPOINT rerun');
+  });
+  // 04/12/2026 (bot từng lấy ngày làm dịch vụ trên ảnh làm ngày phiếu và báo sai "kỳ tháng 11 đã chốt"). Ngày tính tương đối theo hôm nay giờ
+  // Việt Nam: m2 = tháng trước nữa (đã chốt lợi nhuận trong ca cần), m0 = tháng này.
+  const days = async () => (await db.query(`SELECT d::text today,to_char(m2,'YYYY-MM') m2,to_char(m2+14,'YYYY-MM-DD') m2d,to_char(m2+14,'DD/MM') m2dm,
+    to_char(m2+15,'YYYY-MM-DD') m2next,to_char(date_trunc('month',d),'YYYY-MM') m0,to_char(d-1,'YYYY-MM-DD') yesterday
+    FROM (SELECT d,(date_trunc('month',d)-interval '2 month')::date m2 FROM (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date d) x) y`)).rows[0];
+  const dated = ids => db.query(`SELECT ie.voucher_date::text d,it.start_date::text s,it.end_date::text e FROM public.income_expenses ie
+    JOIN public.income_expense_items it ON it.income_expense_id=ie.id WHERE ie.id=ANY($1::uuid[]) ORDER BY ie.code`, [ids]);
+  await task('rows without a date are dated today in Vietnam and counted in the current month; a per-row date or period is refused', async () => {
+    const day = await days();
+    const {orderId}=await order(); const p=build(orderId,5);
+    for (const extra of [{voucherDate:day.today},{period:day.m0},{voucherDatePhrase:'hôm nay'}]) {
+      assert.deepEqual(await bind({...p,items:p.items.map((row,i)=>i===2?{...row,...extra}:row)}),{outcome:'rejected',reason:'invalid_params'});
+    }
+    const {grant}=await bind(p); await install(orderId);
+    const out=await apply(p,grant); assert.equal(out.kind,'applied',JSON.stringify(out));
+    assert.deepEqual((await dated(out.result.vouchers.map(v=>v.voucherId))).rows,Array.from({length:5},()=>({d:day.today,s:day.today,e:day.today})));
+    assert.ok(day.today.startsWith(day.m0));
+  });
+  await task('a table date is bound only when the latest command says it; ordinary captions and photo dates do not count', async () => {
+    const day = await days();
+    const said='SELECT app_private.hermes_statement_date_said_v1($1,$2::date,$3) ok';
+    const [y,m,d]=day.m2d.split('-');
+    for (const [text,date,period,ok] of [[`Lập phiếu theo bảng kê, ngày ${d}/${m}`,day.m2d,null,true],[`ngày ${+d}-${+m}-${y}`,day.m2d,null,true],
+      [`ngày ${+d} tháng ${+m}`,day.m2d,null,true],[`ngày ${d}/${m}/${+y-1}`,day.m2d,null,false],[`ngày ${d}/${m}`,day.m2next,null,false],
+      ['lập với ngày hôm qua',day.yesterday,null,true],[sourceText,day.today,null,false],[`kỳ tháng ${+m}`,null,day.m2,true],[`T${m}`,null,day.m2,true],
+      [`kỳ ${m}/${y}`,null,day.m2,true],[`tháng ${m}/${+y-1}`,null,day.m2,false],['không nói tháng',null,day.m2,false],[null,day.today,null,false]]) {
+      assert.equal((await db.query(said,[text,date,period])).rows[0].ok,ok,`${text} ${date} ${period}`);
+    }
+    const {orderId}=await order(); const p={...build(orderId,2),voucherDate:day.today};
+    assert.deepEqual(await bind(p),{outcome:'rejected',reason:'invalid_params',facts:{field:'voucherDate',why:'not_said'}});
+    assert.deepEqual(await bind({...build(orderId,2),period:day.m0}),{outcome:'rejected',reason:'invalid_params',facts:{field:'period',why:'not_said'}});
+  });
+  await task('a said table date in a locked month is refused by source row; the same pair resent for today writes once', async () => {
+    const day = await days();
+    await db.query('INSERT INTO public.profit_monthly VALUES($1,$2::date,now())',[BUILDING,day.m2+'-01']);
+    const {orderId}=await order('dated',{command:'Tạo phiếu chi theo bảng kê, gắn cả hai ảnh, ngày '+day.m2dm});
+    const base=build(orderId,5); base.items.forEach((row,i)=>{row.sourceRow=[2,3,5,8,9][i];});
+    const p={...base,voucherDate:day.m2d};
+    const {grant}=await bind(p); await install(orderId);
+    const refused=await apply(p,grant);
+    assert.deepEqual(refused,{kind:'rejected',reason:'period_locked',facts:{lock:'profit',unit:'row',month:day.m2,building:refused.facts?.building,rows:'2-3, 5, 8-9'}});
+    assert.match(refused.facts.building,/^To[aà] A$/i);
+    assert.equal((await examine()).rows.length,0);
+    // The bot cannot replace the bound plan on its own; a fresh command with the same pair can.
+    assert.equal((await bind(base)).reason,'request_conflict');
+    assert.equal((await order('resend-today',{command:'Lập lại các phiếu đó với ngày hôm nay'})).orderId,orderId);
+    const again=await bind(base); assert.notEqual(again.grant,grant);
+    const written=await apply(base,again.grant); assert.equal(written.kind,'applied',JSON.stringify(written));
+    assert.deepEqual(written.result.vouchers.map(v=>v.sourceRow),[2,3,5,8,9]);
+    assert.deepEqual((await dated(written.result.vouchers.map(v=>v.voucherId))).rows.map(r=>r.d),Array(5).fill(day.today));
+    // Sending it again never writes twice.
+    assert.equal((await order('resend-again',{command:'Lập lại các phiếu đó với ngày hôm nay'})).orderId,orderId);
+    assert.deepEqual(await bind(base),{grant:again.grant,replay:true});
+    assert.deepEqual(await apply(base,again.grant),written);
+    assert.equal((await examine()).rows.length,5);
+  });
+  await task('a company without a Hermes policy row uses the effective policy; a connection without all three rights is denied', async () => {
+    await db.query('DELETE FROM app_private.hermes_org_policies WHERE organization_id=$1',[ORG]);
+    const {orderId}=await order('no-policy-row'); const p=build(orderId,2);
+    const {grant}=await bind(p); await install(orderId);
+    // Without a row the effective policy version is 0, which is what a live binding of such a company carries.
+    const neutral={...binding,expectedPolicyVersion:0};
+    const out=await call(writeRpc,[neutral,action,'auto',p.orderId,p,null,null,stage,grant]);
+    assert.equal(out.kind,'applied',JSON.stringify(out));
+    await db.query("UPDATE app_private.hermes_connections SET action_capabilities=array_remove(action_capabilities,'income_expenses.statement_create')");
+    assert.equal(await order('connection-lacks'),null);
+    assert.equal((await bind(p)).reason,'not_allowed');
+  });
+  await task('without a configured service category, appliance rows take the usable dien_lanh category; without one the batch asks', async () => {
+    const {orderId}=await order(); const p=build(orderId,3);
+    ['vệ sinh máy giặt','sửa tủ lạnh','sạc gas'].forEach((content,i)=>{ p.items[i].content=content; delete p.items[i].category; });
+    const {grant}=await bind(p); await install(orderId);
+    const asked=await apply(p,grant); assert.equal(asked.kind,'needs_input'); assert.equal(asked.field,'category');
+    const cold=uid(597), hidden=uid(598);
+    await db.query("INSERT INTO public.income_expense_types(id,organization_id,type,name,rule_key,sort_order,system_only) VALUES($1,$3,'expense','Điện lạnh cũ','dien_lanh',1,true),($2,$3,'expense','Điện lạnh','dien_lanh',40,false)",[hidden,cold,ORG]);
+    const out=await apply(p,grant); assert.equal(out.kind,'applied',JSON.stringify(out));
+    const types=(await db.query('SELECT it.income_expense_type_id t FROM public.income_expense_items it WHERE it.income_expense_id=ANY($1::uuid[])',[out.result.vouchers.map(v=>v.voucherId)])).rows;
+    assert.deepEqual(types.map(r=>r.t),[cold,cold,cold]);
   });
 });
 

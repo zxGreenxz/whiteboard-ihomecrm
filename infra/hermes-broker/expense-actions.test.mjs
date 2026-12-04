@@ -86,6 +86,36 @@ test('bảng kê dùng đúng orderId Zalo, chứng từ và quyền; không nh�
   await assert.rejects(malformed.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'action_outcome_unknown', requestId: orderId });
 });
 
+// 04/12/2026 (bot lấy ngày làm dịch vụ trên ảnh làm ngày phiếu, báo sai "kỳ tháng 11 đã chốt"): ngày lập / kỳ chỉ ở cấp bảng; khoá kỳ theo số dòng và
+// ngày chung mà tin lệnh không nói tới mô hình thành câu tiếng Việt đủ dữ kiện; dữ kiện lệch khuôn ⇒ backend_unavailable.
+test('bảng kê: không nhận ngày / kỳ theo dòng; ngày chung chuyển nguyên; khoá kỳ và ngày không nói thành câu đủ dữ kiện', async t => {
+  const action = 'expense.statement_create', orderId = id('7');
+  const keys = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
+  const item = { sourceRow: 3, content: 'Vệ sinh máy lạnh ngày 12/10', buildingName: '201-95AB', amount: 160000 };
+  const photos = ['a', 'b'].map(digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 100 }));
+  const params = { orderId, items: [item], photos, totals: { count: 1, expense: item.amount, offset: 0, paid: item.amount } };
+  const refusing = setup(t, { action: keys, respond: assert.fail });
+  for (const extra of [{ voucherDate: '2026-10-12' }, { period: '2026-10' }, { voucherDatePhrase: 'hôm qua' }]) {
+    const refused = await refusing.call({ action, params: { ...params, items: [{ ...item, ...extra }] } });
+    assert.equal(refused.outcome, 'needs_input', JSON.stringify(extra)); assert.match(refused.detail, /items#1/);
+  }
+  assert.equal(refusing.requests.length, 0);
+  const locked = setup(t, { action: keys, respond: () => ({ kind: 'rejected', reason: 'period_locked',
+    facts: { lock: 'profit', unit: 'row', month: '2026-10', building: '95AB', rows: '2-3, 5', otherRows: '9' } }) });
+  await assert.rejects(locked.broker.callTool(TOKEN, 'crm_action_run', { action, params: { ...params, voucherDate: '2026-10-12', period: '2026-10' } }), error =>
+    error.code === 'action_rejected' && error.reason === 'period_locked' && error.detail === 'Không ghi được. Dòng 2–3, 5 (số dòng bảng kê): ngày phiếu rơi vào '
+      + 'tháng 10/2026 của toà 95AB, tháng này đã chốt lợi nhuận. Dòng 9 cũng rơi vào kỳ hoặc sổ đã chốt (khác tháng, toà hoặc sổ). Cách xử lý: lập lại với ngày '
+      + 'hôm nay (ngày làm việc ghi vào nội dung), hoặc nhờ chủ công ty mở khoá tháng ở tab Chốt LN.');
+  assert.deepEqual([locked.requests[0].params.voucherDate, locked.requests[0].params.period], ['2026-10-12', '2026-10']);
+  const unsaid = setup(t, { action: keys, respond: () => ({ kind: 'rejected', reason: 'invalid_params', facts: { field: 'voucherDate', why: 'not_said' } }) });
+  const asked = await unsaid.call({ action, params: { ...params, voucherDate: '2026-10-12' } });
+  assert.deepEqual([asked.outcome, asked.applied], ['needs_input', false]);
+  assert.match(asked.detail, /^Bảng kê chỉ nhận ngày lập chung \(voucherDate\) khi chính tin lệnh của người dùng nói rõ ngày \/ tháng đó; ngày in trên ảnh/);
+  const forged = setup(t, { action: keys, respond: () => ({ kind: 'rejected', reason: 'period_locked',
+    facts: { lock: 'profit', unit: 'row', month: '2026-10', building: '95AB', rows: 'tok-PRIVATE' } }) });
+  await assert.rejects(forged.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' });
+});
+
 test('danh mục Thu chi: thao tác thu chi và RPC gắn ảnh, khoá trong hợp đồng; lô 1–30 khoản với khuôn từng trường', () => {
   assert.deepEqual(EXPENSE_ACTIONS.map(action => [action.id, action.key, action.class, action.rpc]),
     [['expense.create', 'income_expenses.create', 'money', EXPENSE_RPC], ['expense.note', 'income_expenses.create', 'reversible', EXPENSE_RPC],

@@ -140,7 +140,24 @@ test('mcp-http: action_rejected chuyển đúng reason + câu tĩnh; reason lạ
   problem = actionRejected('adjust_below_collected', { collected: '7300000', totalAfter: '7000000' });
   assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'adjust_below_collected',
     detail: `${ACTION_REASONS.adjust_below_collected.text} Đã thu 7.300.000đ; tổng sau điều chỉnh 7.000.000đ.` });
-  assert.equal(Object.hasOwn(actionRejected('period_locked', { month: '2026-08' }), 'facts'), false, 'mã không khai facts');
+  assert.equal(Object.hasOwn(actionRejected('cashbook_not_held', { month: '2026-08' }), 'facts'), false, 'mã không khai facts');
+  assert.equal(Object.hasOwn(actionRejected('period_locked', { month: '2026-08' }), 'facts'), false, 'thiếu khoá bắt buộc của khuôn');
+  // 04/12/2026: khoá kỳ kèm dữ kiện (loại khoá, tháng, toà / sổ, MỌI khoản dính khoá) ⇒ câu ghép THAY câu tĩnh, kết bằng lối ra.
+  problem = actionRejected('period_locked', { lock: 'cashbook', unit: 'item', month: '2026-11', building: 'A1', cashbook: 'Tiền mặt A',
+    through: '2026-11-30', rows: '2', otherRows: '4-5' });
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'period_locked', detail: 'Không ghi được. Khoản 2: sổ quỹ "Tiền mặt A" đã chốt tới ngày '
+    + '30/11/2026, ngày phiếu thuộc tháng 11/2026 (toà A1). Khoản 4–5 cũng rơi vào kỳ hoặc sổ đã chốt (khác tháng, toà hoặc sổ). Cách xử lý: lập lại với '
+    + 'ngày hôm nay (ngày làm việc ghi vào nội dung), hoặc nhờ người giữ sổ mở lại sổ quỹ.' });
+  problem = actionRejected('period_locked', { lock: 'profit', unit: 'row', month: '2026-10', building: 'A1', rows: '1-3, 7' });
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'period_locked', detail: 'Không ghi được. Dòng 1–3, 7 (số dòng bảng kê): ngày phiếu rơi '
+    + 'vào tháng 10/2026 của toà A1, tháng này đã chốt lợi nhuận. Cách xử lý: lập lại với ngày hôm nay (ngày làm việc ghi vào nội dung), hoặc nhờ chủ công '
+    + 'ty mở khoá tháng ở tab Chốt LN.' });
+  for (const facts of [{ lock: 'profit', unit: 'item', month: '2026-10', building: 'A\nB', rows: '2' }, { lock: 'other', unit: 'item', month: '2026-10',
+    building: 'A1', rows: '2' }, { lock: 'profit', unit: 'item', month: '2026-10', building: 'A1', rows: '2;3' }]) {
+    assert.equal(actionRejected('period_locked', facts).detail, ACTION_REASONS.period_locked.text, JSON.stringify(facts));
+  }
+  problem = Object.assign(forged('period_locked', ACTION_REASONS.period_locked.text), { facts: { lock: 'profit', unit: 'item', month: '2026-10', building: 'A1', rows: '2' } });
+  assert.deepEqual(await invoke(), { error: 'action_rejected' }, 'câu không khớp dữ kiện');
   assert.equal(actionRejected('period_closed', { month: 'tok-PRIVATE' }).detail, ACTION_REASONS.period_closed.text);
   for (const [facts, detail] of [[{ month: 'tok-PRIVATE' }, `${ACTION_REASONS.period_closed.text} Tháng đã chốt: tok-PRIVATE.`],
     [{ month: '2026-08' }, `${ACTION_REASONS.period_closed.text} Tháng đã chốt: 09/2026.`], [undefined, `${ACTION_REASONS.period_closed.text} Tháng đã chốt: 08/2026.`]]) {
