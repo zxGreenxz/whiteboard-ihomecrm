@@ -78,7 +78,7 @@ export function ShareLinkDialog({
         <DialogHeader>
           <DialogTitle>Link cho chủ nhà — {buildingName}</DialogTitle>
           <DialogDescription>
-            Chủ nhà mở link là xem được quyết toán từng tháng của toà này (chỉ đọc, không cần đăng nhập). Ai có link cũng xem được — gửi riêng cho chủ nhà; lộ link thì thu hồi và tạo link mới.
+            Ai có link đều xem được quyết toán của những tháng đã tích ở “Tháng cho chủ nhà”. Gửi riêng link cho chủ nhà.
           </DialogDescription>
         </DialogHeader>
 

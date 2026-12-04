@@ -1,7 +1,6 @@
 // =============================================================================
 // /qt/:token — quyết toán vận hành CHỈ ĐỌC cho chủ nhà (không cần đăng nhập).
 //
-// Chủ chốt 21/10/2026: "chủ nhà cũng coi từng tháng toàn bộ trên trang này".
 // Token do chủ công ty tạo ở màn Quyết toán vận hành, thu hồi được. Server trả
 // NULL cho link sai hoặc đã thu hồi (không phân biệt), và bỏ id nội bộ khỏi gói.
 // Giao diện v3 (23/10/2026): khung chung với màn quản trị; chủ nhà xác nhận đã xem số liệu tháng đã chốt
@@ -16,13 +15,16 @@ import { SettlementScreen } from '@/components/landlord-settlement/SettlementScr
 import { useLandlordSettlementPublic } from '@/hooks/useLandlordSettlement';
 import {
   landlordErrorMessage,
-  monthKey,
   monthToDate,
-  monthsDescending,
+  sharedSettlementSelection,
 } from '@/lib/landlordSettlement';
 
 export default function LandlordSettlementPublicPage() {
   const { token = '' } = useParams<{ token: string }>();
+  return <PublicSettlementView key={token} token={token} />;
+}
+
+function PublicSettlementView({ token }: { token: string }) {
   const [month, setMonth] = useState<string | null>(null);
   const q = useLandlordSettlementPublic(token, month ? monthToDate(month) : null);
   const data = q.data ?? null;
@@ -31,9 +33,7 @@ export default function LandlordSettlementPublicPage() {
     document.title = data ? `Quyết toán ${data.overview.building_name}` : 'Quyết toán vận hành';
   }, [data]);
 
-  const months = data ? monthsDescending(data.overview.effective_from, data.overview.current_month) : [];
-  // đang đổi tháng thì gói hiện là của tháng trước (placeholder) — nút tháng theo tháng vừa chọn
-  const selected = month ?? (data ? monthKey(data.month.period_month) : null);
+  const { months, detail, selected } = sharedSettlementSelection(data?.overview, data?.month, q.isPlaceholderData ? month : null);
 
   const errorBlock = (
     <div role="alert" className="rounded-md border border-destructive/40 bg-background p-4 text-sm">
@@ -56,6 +56,8 @@ export default function LandlordSettlementPublicPage() {
     );
   } else if (q.isError && !data) {
     emptyBody = errorBlock;
+  } else if (data && !detail) {
+    emptyBody = <p className="rounded-md border bg-card p-6 text-center">Chưa có tháng quyết toán nào được chia sẻ.</p>;
   } else if (q.isSuccess && !data) {
     emptyBody = (
       <div className="rounded-md border bg-background p-6 text-center">
@@ -72,7 +74,7 @@ export default function LandlordSettlementPublicPage() {
         mode="public"
         buildingName={data?.overview.building_name ?? null}
         landlordName={data?.overview.landlord_name ?? null}
-        month={data?.month ?? null}
+        month={detail}
         overview={data?.overview ?? null}
         months={months}
         selectedMonth={selected}

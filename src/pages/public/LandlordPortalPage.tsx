@@ -19,7 +19,7 @@ import {
   useLandlordPortalLogout,
 } from '@/hooks/useLandlordPortal';
 import { PORTAL_PIN, readPortalSession, writePortalSession } from '@/lib/landlordPortal';
-import { landlordErrorMessage, monthKey, monthToDate, monthsDescending } from '@/lib/landlordSettlement';
+import { landlordErrorMessage, monthToDate, sharedSettlementSelection } from '@/lib/landlordSettlement';
 
 function PortalLogin({ slug, onLoggedIn }: { slug: string; onLoggedIn: (session: string) => void }) {
   const [pin, setPin] = useState('');
@@ -119,8 +119,7 @@ function PortalView({ slug }: { slug: string }) {
   }
 
   const overview = data?.overview ?? null;
-  const months = overview ? monthsDescending(overview.effective_from, overview.current_month) : [];
-  const selected = month ?? (data?.month ? monthKey(data.month.period_month) : null);
+  const { months, detail, selected } = sharedSettlementSelection(overview, data?.month, q.isPlaceholderData ? month : null);
   const selectedBuilding = data?.selected ?? null;
 
   const onLogout = () => {
@@ -157,6 +156,8 @@ function PortalView({ slug }: { slug: string }) {
         <p className="mt-1 text-sm text-muted-foreground">Bên quản lý chưa gộp toà vào link này. Liên hệ bên quản lý.</p>
       </div>
     );
+  } else if (data && !detail) {
+    emptyBody = <p className="rounded-md border bg-card p-6 text-center">Chưa có tháng quyết toán nào được chia sẻ.</p>;
   }
 
   const buildingPicker = data && data.buildings.length > 1 ? (
@@ -182,7 +183,7 @@ function PortalView({ slug }: { slug: string }) {
         mode="public"
         buildingName={overview?.building_name ?? null}
         landlordName={overview?.landlord_name ?? null}
-        month={data?.month ?? null}
+        month={detail}
         overview={overview}
         months={months}
         selectedMonth={selected}

@@ -82,7 +82,7 @@ describe('đọc gói quyết toán', () => {
       },
       month,
     });
-    expect(parsed.month.statement?.totals.landlord_owes_manager).toBe(3_186_000);
+    expect(parsed.month?.statement?.totals.landlord_owes_manager).toBe(3_186_000);
   });
 
   it('gói sai hình thì ném, không đoán số', () => {

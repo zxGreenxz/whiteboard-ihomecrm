@@ -52,8 +52,11 @@ export const useLandlordPortal = (slug: string, session: string | null, building
   useQuery({
     queryKey: landlordPortalKeys.page(slug, session, building, month),
     enabled: !!session,
-    // giữ số đang xem khi đổi toà / tháng — nhưng KHÔNG mang số của phiên khác (thoát rồi vào PIN người khác)
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[3] === session ? prev : undefined),
+    staleTime: 0,
+    // Chỉ giữ tháng trước trong cùng phiên và cùng toà.
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[2] === slug && prevQuery.queryKey[3] === session && prevQuery.queryKey[4] === building
+        ? prev : undefined,
     queryFn: async () => {
       const { data, error } = await goiRpc('landlord_portal_v1', {
         p_slug: slug, p_session: session, p_building: building, p_month: month,

@@ -7,7 +7,7 @@
 // Gói trả về đi qua zod (src/lib/landlordSettlement.ts): sai hình là lỗi, không đoán số.
 // =============================================================================
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import {
   bookCodesReceiptSchema,
@@ -29,6 +29,7 @@ import {
   voidReceiptSchema,
   type DepositHolder,
   type PaymentDirection,
+  type SettlementOverview,
 } from '@/lib/landlordSettlement';
 
 type LoiRpc = { code?: string; message: string; details?: string | null; hint?: string | null };
@@ -166,9 +167,9 @@ export const useLandlordSettlementPublic = (token: string, month: string | null)
       if (error) throw error;
       return data === null ? null : settlementPublicSchema.parse(data);
     },
-    staleTime: 60_000,
     // đổi tháng bằng nút ‹ › giữ trang (tab đang xem) thay vì nháy về khung chờ; isPlaceholderData báo đang đổi
-    placeholderData: keepPreviousData,
+    staleTime: 0,
+    placeholderData: (prev, query) => query?.queryKey[1] === token ? prev : undefined,
   });
 
 // ─────────────────────────────── ghi ───────────────────────────────
@@ -176,6 +177,31 @@ export const useLandlordSettlementPublic = (token: string, month: string | null)
 function useInvalidateLandlord() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ queryKey: landlordSettlementKeys.all });
+}
+
+export function useSetLandlordMonthVisible() {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { handlesFeedback: true },
+    mutationFn: async (input: { buildingId: string; month: string; visible: boolean }) => {
+      const { data, error } = await goiRpcQuyetToan('landlord_set_month_visible_v1', {
+        p_building_id: input.buildingId, p_month: input.month, p_visible: input.visible,
+      });
+      if (error) throw error;
+      if (data !== input.visible) throw new Error('Chưa xác nhận được tháng hiển thị');
+      return input.visible;
+    },
+    onSuccess: (visible, { buildingId, month }) => {
+      qc.setQueryData<SettlementOverview>(landlordSettlementKeys.overview(buildingId), (old) => old && ({
+        ...old, months: old.months.map((row) => row.period_month === month ? { ...row, visible_to_landlord: visible } : row),
+      }));
+    },
+    onSettled: (_result, _error, { buildingId }) => Promise.all([
+      qc.invalidateQueries({ queryKey: landlordSettlementKeys.overview(buildingId) }),
+      qc.invalidateQueries({ queryKey: [`${KEY}-public`] }),
+      qc.invalidateQueries({ queryKey: ['landlord-portal', 'page'] }),
+    ]),
+  });
 }
 
 export interface UpsertLandlordOperationInput {

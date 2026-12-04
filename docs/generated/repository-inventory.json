@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2072,
   "soFileDocBangFs": 528,
-  "tongLoiGoi": 1449,
+  "tongLoiGoi": 1450,
   "khongPhanLoaiDuoc": 634,
   "theoLoai": {
     "ma-nguon": {
@@ -106,9 +106,9 @@
     },
     {
       "file": "src/lib/__tests__/quyetToanVanHanhMigration.test.ts",
-      "soGoi": 22,
+      "soGoi": 23,
       "loai": {
-        "sql": 2
+        "sql": 3
       },
       "khongPhanLoaiDuoc": 20
     },

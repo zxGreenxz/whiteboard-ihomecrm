@@ -29,7 +29,11 @@ const KHOA = 'landlord-portal-session:agiang';
 const goi = (p: Record<string, unknown> = {}) => ({
   viewer: 'Người xem A',
   buildings: [{ key: 'k1', building_name: 'Toà A', landlord_name: 'Chủ A' }, { key: 'k2', building_name: 'Toà B', landlord_name: 'Chủ A' }],
-  selected: 'k1', overview: overviewV3(), month: monthV3(), ...p,
+  selected: 'k1', overview: {
+    ...overviewV3(),
+    months: overviewV3().months.filter((m) => ['2025-12-01', '2026-10-01'].includes(m.period_month))
+      .map((m) => ({ ...m, visible_to_landlord: true })),
+  }, month: monthV3(), ...p,
 });
 const query = (data: unknown) => ({
   data, isLoading: false, isSuccess: true, isError: false, isFetching: false, isPlaceholderData: false, error: null, refetch: vi.fn(),
@@ -82,7 +86,7 @@ it('đã nhớ phiên: vào thẳng; link nhiều toà ⇒ ô chọn toà (đổ
   expect([...chon.options].map((x) => x.textContent)).toEqual(['Toà A', 'Toà B']);
   expect(chon.value).toBe('k1');
   fireEvent.click(screen.getByRole('button', { name: 'Tháng trước' }));
-  expect(m.args.at(-1)?.[3]).toBe('2026-09-01');
+  expect(m.args.at(-1)?.[3]).toBe('2025-12-01');
   fireEvent.change(chon, { target: { value: 'k2' } });
   expect(m.args.at(-1)).toEqual(['agiang', PHIEN, 'k2', null]);
   fireEvent.click(screen.getByRole('button', { name: /Thoát/ }));
@@ -100,6 +104,16 @@ it('đổi tên link (agiang → cgiang) ⇒ dựng lại với phiên của đ�
   expect(screen.getByTestId('portal-login')).toBeTruthy();
   expect(localStorage.getItem(KHOA)).toBe(PHIEN);
   expect(m.args.some((a) => a[0] === 'cgiang' && a[1] === PHIEN)).toBe(false);
+});
+
+it('toà chưa chia sẻ tháng nào vẫn đổi được toà và giữ phiên PIN', () => {
+  localStorage.setItem(KHOA, PHIEN);
+  m.portal = query(goi({ month: null, overview: overviewV3({ months: [] }) }));
+  ve();
+  expect(screen.getByText('Chưa có tháng quyết toán nào được chia sẻ.')).toBeTruthy();
+  expect(screen.getByTestId('portal-building-picker')).toBeTruthy();
+  expect(screen.queryByRole('tab')).toBeNull();
+  expect(localStorage.getItem(KHOA)).toBe(PHIEN);
 });
 
 it('một toà ⇒ không có ô chọn toà; phiên chết (server trả NULL) ⇒ xoá phiên, hỏi lại PIN', async () => {

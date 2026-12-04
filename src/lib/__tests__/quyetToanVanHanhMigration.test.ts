@@ -831,6 +831,58 @@ describe("thanh toán và số còn lại", () => {
 });
 
 describe("link công khai cho chủ nhà", () => {
+  it("chọn tháng cho chủ nhà áp dụng với token, PIN, thống kê và xác nhận", async () => {
+    await trongGiaoDich(async () => {
+      const jan = "2025-01-01", feb = "2025-02-01", mar = "2025-03-01";
+      await asUser(CHU_A);
+      const { token } = await rpc<{ token: string }>("public.landlord_share_link_create_v1($1, null)", [TOA_A]);
+      await chotCoGhiChu(feb, "Ghi chú tháng riêng");
+      await rpc("public.landlord_settlement_add_payment_v1($1, '2025-02-05', 'LANDLORD_TO_MANAGER', 1000, 'Riêng', 'thanh-toan-thang-rieng')", [TOA_A]);
+      const { phien } = await linkVaPhien();
+      await asPostgres();
+      const sql = readFileSync(join(MIG_DIR, "20261204015245_chon_thang_quyet_toan_cho_chu_nha.sql"), "utf8")
+        .replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
+      await chay(sql);
+      await chay(sql);
+
+      const set = "public.landlord_set_month_visible_v1($1,$2::date,$3)";
+      const link = async (m: string | null) => settlementPublicSchema.parse(await rpc("public.landlord_settlement_public_v1($1,$2::date)", [token, m]));
+      const portal = async (m: string | null) => portalPayloadSchema.parse(await rpc(TRANG, ["agiang", phien, null, m]));
+      await asUser(null);
+      expect(await link(null)).toMatchObject({ month: null, overview: { months: [], payments: [], totals: { closed_net: 0, open_net: 0 } } });
+      const empty = await portal(null);
+      expect(empty.selected).toBeTruthy();
+      expect(empty.month).toBeNull();
+      for (const actor of [null, NHAN_VIEN_A, CHU_B]) {
+        await asUser(actor);
+        await expectLoi(`SELECT ${set}`, [TOA_A, jan, true], "42501");
+      }
+      await asUser(CHU_A);
+      await expectLoi(`SELECT ${set}`, [TOA_A, "2099-01-01", true], "22023");
+      for (const m of [jan, mar, mar]) expect(await rpc(set, [TOA_A, m, true])).toBe(true);
+      const admin = settlementOverviewSchema.parse(await rpc("public.landlord_settlement_overview_v1($1)", [TOA_A]));
+      expect(admin.months.find((m) => m.period_month === feb)?.visible_to_landlord).toBe(false);
+      expect(admin.payments).toHaveLength(1);
+      await asUser(null);
+      for (const read of [link, portal]) {
+        const result = await read(feb);
+        expect(result.month?.period_month).toBe(mar);
+        expect(result.overview?.months.map((m) => m.period_month)).toEqual([jan, mar]);
+        expect(result.overview?.payments).toEqual([]);
+        expect(result.overview?.totals).toMatchObject({ closed_month_count: 0, paid_by_landlord: 0 });
+        expect((await read(jan)).month?.period_month).toBe(jan);
+      }
+      await expectLoi(`SELECT ${XAC_NHAN}`, [token, feb, 1, null], "42501");
+      await expectLoi("SELECT public.landlord_portal_confirm_v1($1,$2,$3,$4::date,$5,$6)",
+        ["agiang", phien, empty.selected, feb, 1, null], "42501");
+      await asUser(CHU_A);
+      expect(await rpc(set, [TOA_A, mar, false])).toBe(false);
+      await asUser(null);
+      expect((await link(null)).month?.period_month).toBe(jan);
+      expect((await portal(mar)).month?.period_month).toBe(jan);
+    });
+  });
+
   it("tên và tổng từng sổ thu trên quản trị và link chủ nhà: tách sổ trùng tên, giữ ảnh chốt, ẩn mã nội bộ trên link", async () => {
     await trongGiaoDich(async () => {
       await asUser(CHU_A);
@@ -1872,7 +1924,7 @@ describe("tiền cố định: Báo cáo LN và link chủ nhà", () => {
       await asUser(null);
       return settlementPublicSchema.parse(await rpc("public.landlord_settlement_public_v1($1, '2025-02-01'::date)", [token]));
     });
-    const st = pub.month.statement!;
+    const st = pub.month!.statement!;
     expect(st.manager_fixed_amount).toBe(5_000_000);
     expect([st.totals.manager_fixed_share, st.totals.manager_percent_share, st.totals.landlord_share, st.totals.landlord_owes_manager])
       .toEqual([5_000_000, 0, -7_000_000, 8_000_000]);
@@ -2005,7 +2057,7 @@ describe("tên hiển thị phiếu (quyết toán + link chủ nhà)", () => {
     const coTen = raw.filter((v) => v.invoice);
     expect(coTen.length).toBe(1);
     expect(raw.filter((v) => v.restricted === true && ("invoice" in v || "room_name" in v))).toEqual([]);
-    const ds = settlementPublicSchema.parse(pub).month.statement!.vouchers;
+    const ds = settlementPublicSchema.parse(pub).month!.statement!.vouchers;
     expect(ds.map((v) => settlementVoucherName(v, "public"))).toContain("TIỀN PHÒNG - 203 - 01/2025");
     expect(ds.filter((v) => v.restricted).map((v) => settlementVoucherName(v, "public")))
       .toEqual(["Khoản hạn chế (ẩn chi tiết)", "Khoản hạn chế (ẩn chi tiết)"]);
@@ -2415,9 +2467,9 @@ describe("v3: gói RPC thật parse được bằng schema zod của web", () =>
       const xn = confirmReceiptSchema.parse(await rpc(XAC_NHAN, [token, "2025-02-01", 1, "đã xem"]));
       expect(xn.status).toBe("CONFIRMED");
       const pub = settlementPublicSchema.parse(await rpc("public.landlord_settlement_public_v1($1, '2025-02-01'::date)", [token]));
-      expect(pub.month.confirmation?.note).toBe("đã xem");
-      expect(pub.month.closed?.note).toBe("bàn giao tháng 2");
-      expect(pub.month.statement?.categories?.income.length).toBeGreaterThan(0);
+      expect(pub.month?.confirmation?.note).toBe("đã xem");
+      expect(pub.month?.closed?.note).toBe("bàn giao tháng 2");
+      expect(pub.month?.statement?.categories?.income.length).toBeGreaterThan(0);
       expect(pub.overview.months.find((m) => m.period_month.startsWith("2025-02"))?.confirmed_at).toBe(xn.confirmed_at);
 
       await asUser(CHU_A);
@@ -2545,8 +2597,8 @@ describe("dữ liệu phòng (20261024035114): gói tháng", () => {
       const { token } = await rpc<{ token: string }>("public.landlord_share_link_create_v1($1, null)", [TOA_A]);
       await asUser(null);
       const pub = settlementPublicSchema.parse(await rpc("public.landlord_settlement_public_v1($1, '2025-01-01'::date)", [token]));
-      expect(pub.month.room_data?.rooms).toHaveLength(6);
-      expect(pub.month.room_data?.contracts.every((c) => c.contract_number === null)).toBe(true);
+      expect(pub.month?.room_data?.rooms).toHaveLength(6);
+      expect(pub.month?.room_data?.contracts.every((c) => c.contract_number === null)).toBe(true);
       await asUser(CHU_A);
       const truoc = settlementMonthSchema.parse(await thang(TOA_A, "2024-12-01"));
       expect(truoc.status).toBe("NOT_APPLICABLE");
