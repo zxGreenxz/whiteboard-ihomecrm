@@ -22,6 +22,7 @@ import { SettlementOverviewCard } from '@/components/landlord-settlement/Settlem
 import { HeroButton } from '@/components/landlord-settlement/SettlementHero';
 import { SettlementScreen } from '@/components/landlord-settlement/SettlementScreen';
 import { ShareLinkDialog } from '@/components/landlord-settlement/ShareLinkDialog';
+import { SharedMonthPicker } from '@/components/landlord-settlement/SharedMonthPicker';
 import { LandlordPortalDialog } from '@/components/landlord-settlement/LandlordPortalDialog';
 import {
   CloseMonthDialog,
@@ -140,6 +141,9 @@ export default function LandlordSettlementPage() {
       <HeroButton onClick={() => setPayOpen(true)} disabled={!buildingId}>
         <Wallet className="h-3.5 w-3.5 text-white/55" aria-hidden />Ghi nhận thanh toán
       </HeroButton>
+      {buildingId && operation && (
+        <SharedMonthPicker key={buildingId} buildingId={buildingId} buildingName={operation.building_name} overview={overview.data} />
+      )}
       <HeroButton onClick={() => setShareOpen(true)} disabled={!buildingId}>
         <Link2 className="h-3.5 w-3.5 text-white/55" aria-hidden />Link cho chủ nhà
       </HeroButton>

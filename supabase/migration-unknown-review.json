@@ -1122,6 +1122,25 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
+    },
+    "supabase/migrations/20261204015245_chon_thang_quyet_toan_cho_chu_nha.sql": {
+      "sha256": "e1c2587d99b8ac7d52739ad552e277435d3c0abe13a31297e1b3da80266f8407",
+      "missingObjects": [
+        "function:public.landlord_set_month_visible_v1",
+        "function:app_private.landlord_shared_months_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Catalog production ngày 04/12/2026 chưa có hai hàm của tính năng chọn tháng. Migration đã chạy thử trên TEST với ROLLBACK và đang chờ phát hành.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261204015245_chon_thang_quyet_toan_cho_chu_nha.sql:7",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.landlord_set_month_visible_v1("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261204015245_chon_thang_quyet_toan_cho_chu_nha.sql:40",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.landlord_shared_months_v1(p_building_id uuid)"
+        }
+      ]
     }
   }
 }

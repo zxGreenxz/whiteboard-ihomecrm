@@ -389,6 +389,7 @@ export const settlementOverviewSchema = z.object({
   current_month: isoDate,
   months: z.array(z.object({
     period_month: isoDate,
+    visible_to_landlord: z.boolean().optional(),
     status: z.enum(['OPEN', 'CLOSED']),
     is_stale: z.boolean(),
     is_current_month: z.boolean(),
@@ -436,9 +437,22 @@ export const settlementOverviewSchema = z.object({
 });
 export type SettlementOverview = z.infer<typeof settlementOverviewSchema>;
 
+/** Danh sách điều hướng của chủ nhà có thể bỏ qua nhiều tháng giữa hai kỳ. */
+export function sharedSettlementSelection(
+  overview: SettlementOverview | null | undefined,
+  month: SettlementMonth | null | undefined,
+  pendingMonth: string | null,
+) {
+  const months = (overview?.months ?? []).filter((m) => m.visible_to_landlord)
+    .map((m) => monthKey(m.period_month)).sort().reverse();
+  const detail = month && months.includes(monthKey(month.period_month)) ? month : null;
+  const selected = pendingMonth && months.includes(pendingMonth) ? pendingMonth : detail && monthKey(detail.period_month);
+  return { months, detail, selected };
+}
+
 export const settlementPublicSchema = z.object({
   overview: settlementOverviewSchema,
-  month: settlementMonthSchema,
+  month: settlementMonthSchema.nullable(),
 });
 export type SettlementPublic = z.infer<typeof settlementPublicSchema>;
 
