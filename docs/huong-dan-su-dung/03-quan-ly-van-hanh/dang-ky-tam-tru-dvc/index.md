@@ -42,14 +42,14 @@ Trước đây, mỗi lần đăng ký tạm trú cho một khách bạn phải 
 1. **Hợp đồng thuê đã ký** — tải ảnh này **TRƯỚC**: máy đọc ngày ghi trên hợp đồng (mất vài giây, ngay trên máy bạn) để điền hạn tạm trú. Dòng kết quả ghi "Hợp đồng ghi: … đến …. Hạn tạm trú sẽ khai theo ngày này."; đọc sai thì sửa **Hợp đồng từ ngày** / **Hợp đồng đến ngày**, hoặc bấm đọc lại.
 2. **Tờ khai CT01 đã ký**.
 
-Mỗi hàng có **Chụp ảnh** (điện thoại chụp thẳng) và **Chọn tệp**; trên máy tính có thể rê chuột vào hàng rồi bấm **Ctrl+V** để dán ảnh. Dòng trạng thái bên dưới cho biết toà đã có ảnh chỗ ở hợp pháp chưa ("Giấy tờ chỗ ở hợp pháp của toà …: N ảnh." hoặc cảnh báo "chưa có ảnh… Bổ sung trong Sửa toà nhà.").
+Mỗi hàng có **Chụp ảnh** (điện thoại chụp thẳng) và **Chọn tệp**; trên máy tính có thể rê chuột vào hàng rồi bấm **Ctrl+V** để dán ảnh. Trong lúc gửi, nút hiện tiến độ ("Đang gửi ảnh 40%…"); mạng chậm hoặc đứng giữa chừng thì hệ thống tự gửi lại, bạn không cần bấm gì. Dòng trạng thái bên dưới cho biết toà đã có ảnh chỗ ở hợp pháp chưa ("Giấy tờ chỗ ở hợp pháp của toà …: N ảnh." hoặc cảnh báo "chưa có ảnh… Bổ sung trong Sửa toà nhà.").
 
 ::: tip Thời hạn tạm trú lấy theo hợp đồng
 Ngày bắt đầu tạm trú là **ngày ký hợp đồng**: đọc được trên ảnh thì dùng ngày đó, không thì lấy ngày tải ảnh hợp đồng lên, cuối cùng mới là hôm nay. Ngày kết thúc đọc thẳng từ giấy được ưu tiên; không đọc được thì tính bằng ngày bắt đầu + 12/24 tháng. Hàng **Thời hạn tạm trú** hiện "ngày bắt đầu → **ngày kết thúc**", và lựa chọn 12/24 tháng được lưu lại cho lần mở sau.
 :::
 
 ::: tip Tên ảnh được đặt lại cho dễ đối chiếu
-Hệ thống bỏ tên gốc của máy ảnh và đặt lại theo đối tượng: ảnh chủ quyền thành `chuquyen950nk1.jpg`, `chuquyen950nk2.jpg`; ảnh của khách thành `nguyengiabinhct011.jpg`, `nguyengiabinhhopdong1.jpg`. Chỉ nhận **JPG và PNG** (cổng từ chối WebP); ảnh được giữ nguyên byte gốc, không nén lại.
+Hệ thống bỏ tên gốc của máy ảnh và đặt lại theo đối tượng: ảnh chủ quyền thành `chuquyen950nk1.jpg`, `chuquyen950nk2.jpg`; ảnh của khách thành `nguyengiabinhct011.jpg`, `nguyengiabinhhopdong1.jpg`. Chỉ nhận **JPG và PNG** (cổng từ chối WebP). Ảnh giấy tờ của khách (hợp đồng, CT01, CT01 huỷ, biên bản thanh lý) nặng hơn 0,7 MB được thu về cạnh dài 2000 px và lưu dạng JPG, thường còn 0,3–0,5 MB, để gửi nhanh trên mạng di động — chữ trên tờ A4 vẫn rõ, máy vẫn đọc được hạn hợp đồng. Ảnh nhẹ hơn mức đó (kể cả PNG) giữ nguyên; máy không thu nhỏ được thì gửi ảnh gốc như cũ. Ảnh giấy tờ chỗ ở hợp pháp của toà luôn giữ nguyên byte gốc, không nén lại.
 :::
 
 **Bước 5 — Gửi sang Cổng DVC**: bấm **Đăng ký tạm trú trên DVC**. Nếu thiếu dữ liệu, CRM báo đúng thứ thiếu (ví dụ toà chưa có ảnh giấy tờ chỗ ở hợp pháp) và không mở cổng. Nếu chưa cài extension, CRM hiện hướng dẫn cài. Gửi được thì CRM báo "Đã mở Cổng DVC ở tab mới. Đăng nhập VNeID nếu cần, bấm "Điền ngay", kiểm tra rồi nộp."
@@ -97,6 +97,9 @@ Extension không giữ mật khẩu hay khoá CRM. Gói dữ liệu đi thẳng 
 | Tình huống | Cách xử lý |
 | --- | --- |
 | Không thấy khối **Hồ sơ tạm trú** | Thiếu quyền `customers.print`, hoặc đang xem trang hồ sơ đầy đủ — khối nằm trong **hộp Chi tiết khách hàng** mở từ danh sách khách (và trang chi tiết khách trên điện thoại). |
+| "Mạng chậm — quá … giây chưa tải xong tệp." | Ảnh chưa được lưu. Bấm **Thử lại ảnh chưa tải** ngay dưới dòng báo lỗi — không cần chụp lại. |
+| "Chưa xác nhận được ảnh đã lưu hay chưa…" | Mạng rớt đúng lúc gửi xong. Xem danh sách ảnh của hàng đó: đã có ảnh thì thôi, chưa có mới chụp hoặc chọn lại. |
+| "Lượt tải ảnh hồ sơ trước của mục này vẫn đang chạy…" | Ảnh gửi trước đó của đúng hàng này vẫn đang lên (ví dụ bạn đóng rồi mở lại thẻ khách giữa lúc gửi). Chờ danh sách ảnh của hàng đó cập nhật xong. Đủ ảnh rồi thì thôi. Các ảnh vừa chọn lại chưa có ảnh nào trong danh sách thì bấm **Thử lại ảnh chưa tải** (nút gửi lại cả lượt vừa chọn); đã có một phần thì chỉ chọn lại riêng ảnh còn thiếu, để không thành ảnh trùng. |
 | "Không đọc được thời hạn trên ảnh hợp đồng." | Ảnh mờ/nghiêng. Sửa tay **Hợp đồng từ ngày / đến ngày**, hoặc chụp lại rõ hơn. |
 | "Địa chỉ chi tiết của toà chưa có phường/xã mới" | Sửa toà nhà, ghi địa chỉ đầy đủ dạng `…, Phường X, TP Hồ Chí Minh`. |
 | "Không thấy phường … trên cổng" | Tên phường trong địa chỉ toà không khớp danh sách cổng (sau sáp nhập). Sửa lại đúng tên phường mới. |

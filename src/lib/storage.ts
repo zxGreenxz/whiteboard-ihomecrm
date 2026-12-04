@@ -100,6 +100,12 @@ export interface StoredUpload {
    * tải lại chính ảnh này nơi khác (đường lùi kho chứng từ) mà không gửi ảnh gốc.
    */
   file?: File;
+  /**
+   * Tệp đã nằm trong kho nhưng CHƯA đối chiếu được cỡ: lần gửi lại nhận 409 ở kho chỉ cho đọc
+   * sau khi gắn hồ sơ (`resilient.readableBeforeAttach: false`). Nơi gọi đối chiếu bằng
+   * `storedObjectSize` (storage/resilientUpload) sau khi đã gắn dòng hồ sơ.
+   */
+  unverified?: boolean;
 }
 
 export interface UploadStats {
@@ -170,8 +176,10 @@ export async function uploadFileDetailed(
     }
 
     if (options.resilient) {
+      // Ảnh giấy tờ gửi nguyên byte nặng hơn ảnh đã nén nhiều lần: đi đường kiên nhẫn, không
+      // cắt lần gửi còn đang nhích byte trên mạng chậm (xem storage/resilientUpload.ts).
       const transport = options.imagePolicy === 'identity-original'
-        ? { ...options.resilient, originalImage: true }
+        ? { ...options.resilient, patient: true }
         : options.resilient;
       const done = await uploadResilient(bucket, key, toUpload, transport);
       return {
@@ -180,6 +188,7 @@ export async function uploadFileDetailed(
         path: done.path,
         stats: { originalBytes: file.size, compressMs, uploadMs: done.elapsedMs, attempts: done.attempts },
         file: toUpload,
+        ...(done.unverified ? { unverified: true } : {}),
       };
     }
 

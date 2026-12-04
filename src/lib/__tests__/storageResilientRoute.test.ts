@@ -46,6 +46,31 @@ describe('uploadFileDetailed — đường chịu mạng chập chờn', () => {
     expect(out).toMatchObject({ url: 'https://kho.test/public/u/k-bill.png', path: 'u/k-bill.png', stats: { attempts: 2, uploadMs: 640 } });
   });
 
+  // 04/12/2026: ảnh giấy tờ gửi nguyên byte (hồ sơ tạm trú, CCCD) nặng hơn ảnh đã nén nhiều lần;
+  // trên mạng 20–190 KB/giây phải đi đường không cắt lượt còn nhích byte.
+  it('ảnh giấy tờ gửi nguyên byte (`identity-original`) đi đường kiên nhẫn; ảnh đã nén thì đi đường thường', async () => {
+    const onProgress = vi.fn();
+    const cccd = new File([new Uint8Array(10)], 'cccd.jpg', { type: 'image/jpeg' });
+    h.resilient.mockResolvedValue({ path: 'u/cccd.jpg', attempts: 1, elapsedMs: 10 });
+    const out = await uploadFileDetailed('customer-images', 'u/cccd.jpg', cccd, { imagePolicy: 'identity-original', resilient: { onProgress } });
+    expect(h.resilient).toHaveBeenLastCalledWith('customer-images', 'u/cccd.jpg', cccd, { onProgress, patient: true });
+    expect(out).not.toHaveProperty('unverified');
+
+    h.resilient.mockResolvedValue({ path: 'u/k-bill.png', attempts: 1, elapsedMs: 10 });
+    await uploadFileDetailed('income-expense-attachments', 'u/k-bill.png', anh(), { imagePolicy: 'evidence', resilient: { onProgress } });
+    expect(h.resilient).toHaveBeenLastCalledWith('income-expense-attachments', 'u/k-bill.png', expect.any(File), { onProgress });
+  });
+
+  it('gửi lại nhận 409 ở kho chưa cho đọc tệp: đưa cờ `unverified` ra cho nơi gọi đối chiếu', async () => {
+    h.resilient.mockResolvedValue({ path: 'u/ct01.jpg', attempts: 2, elapsedMs: 900, unverified: true });
+    const ct01 = new File([new Uint8Array(10)], 'ct01.jpg', { type: 'image/jpeg' });
+    const out = await uploadFileDetailed('residence-docs', 'u/ct01.jpg', ct01, {
+      imagePolicy: 'identity-original', resilient: { readableBeforeAttach: false },
+    });
+    expect(h.resilient).toHaveBeenCalledWith('residence-docs', 'u/ct01.jpg', ct01, { readableBeforeAttach: false, patient: true });
+    expect(out).toMatchObject({ path: 'u/ct01.jpg', size: 10, type: 'image/jpeg', unverified: true });
+  });
+
   it('không truyền `resilient`: các trang khác vẫn đi storage-js như cũ', async () => {
     h.storageUpload.mockImplementation(async (path: string) => ({ data: { path }, error: null }));
     await uploadFileDetailed('customer-images', 'u/a.png', anh());
