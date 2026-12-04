@@ -35,10 +35,22 @@ test('honors explicit category, maps the service alias, and does not categorize 
 const DIEN_LANH_SERVICE = ['vệ sinh 2 máy giặt', 'vệ sinh máy giặt', 'vệ sinh 3 máy giặt', 'vệ sinh máy lạnh', 'tháo - lắp máy lạnh',
   'tháo - lắp máy lạnh - bảo hành - sạc gas', 'làm lại block - thay nhớt - sạc gas - tháo lắp dời tủ', 'sửa board máy lạnh',
   'xử lý máy lạnh kêu cót két mỡ bò', 'sửa tủ lạnh', 'vệ sinh tủ lạnh', 'thay ron tủ lạnh', 'thay tụ máy giặt', 'sạc gas', 'mua ron tủ lạnh',
-  've sinh may lanh', 'sua tu lanh', 'thay tu may giat', 'bơm gas máy lạnh', 'vệ sinh điều hòa', 'tủ đông bị hỏng'];
+  've sinh may lanh', 'sua tu lanh', 'thay tu may giat', 'bơm gas máy lạnh', 'vệ sinh điều hòa', 'tủ đông bị hỏng',
+  // Parts named in a purchase, the appliance's water pipes, appliance typed bare inside an accented sentence, accented "ga".
+  'mua tụ máy giặt', 'mua gas máy lạnh', 'mua board máy lạnh', 'sửa đường nước máy giặt', 'máy lạnh chảy nước', 'vệ sinh may lanh',
+  'vs may lanh phòng 301', 'vệ sinh may giat P.301', 'sạc ga', 'nạp ga', 'sac ga', 've sinh may lanh ban cong',
+  // The part is the direct object of "mua" and precedes the appliance; "bán tự động" is a washer type, not a sale.
+  'mua 2 cái tụ máy lạnh', 'mua vật tư sửa máy lạnh', 'mua ống đồng lắp máy lạnh', 'vệ sinh máy giặt bán tự động', 've sinh may giat ban tu dong'];
 const DIEN_LANH_OTHER = ['mua máy lạnh', 'mua tủ lạnh', 'mua 2 máy giặt', 'mua tủ lạnh mới', 'thanh lý máy lạnh cũ', 'bán máy giặt',
   'mua máy lạnh và bảo trì', 'mua máy điều hoà', 'bình gas', 'bếp gas', 'đổi gas', 'Nước Máy Giặt (tự động lập)', 'tiền điện máy lạnh phòng 301',
-  'tủ quần áo', 'vệ sinh toà nhà', 'cua tu dong', 'nắp ga bị vỡ'];
+  'tủ quần áo', 'vệ sinh toà nhà', 'cua tu dong', 'nắp ga bị vỡ',
+  // Any purchase without a named part (remote / battery / controller are not parts), appliance bills, kitchen gas, "nap ga" typed bare.
+  'mua hai máy lạnh', 'mua quạt và máy lạnh', 'mua cho phòng 301 một máy lạnh', 'mua remote máy lạnh', 'Mua pin remote máy lạnh',
+  'mua điều khiển máy lạnh', 'ban may giat cu', 'phí nước máy giặt', 'đóng nước máy giặt', 'Điện Máy Lạnh (tự động lập)', 'điện máy lạnh tháng 11',
+  'nạp gas bình gas bếp', 'nạp gas bếp', 'nap ga', 'cửa tự động',
+  // Buying the appliance together with parts, selling a part, gas for a vehicle / lighter / canister.
+  'mua máy lạnh + ống đồng', 'mua máy lạnh, nạp gas', 'mua máy giặt và ga giường', 'mua may giat, tu dien', 'bán ron tủ lạnh',
+  'bơm ga xe máy', 'nạp ga bật lửa', 'nạp ga bình'];
 
 test('one appliance definition covers service, parts and gas, and excludes buying the appliance and its utility bill', () => {
   const items = [...DIEN_LANH_SERVICE, ...DIEN_LANH_OTHER].map((content, i) => row(i + 1, '23ABC', content));

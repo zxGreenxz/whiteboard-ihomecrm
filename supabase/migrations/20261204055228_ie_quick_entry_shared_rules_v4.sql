@@ -5,15 +5,22 @@
 -- "sửa board máy lạnh" không chốt, "sạc gas" không ra gì.
 --   (1) public.ie_dien_lanh_text_v1(text) IMMUTABLE, MỚI — MỘT định nghĩa dùng chung cho gợi ý hạng mục (web + bot) và bảng kê Zalo (migration
 --       kế tiếp hermes_statement_dien_lanh_v1): câu nhắc máy lạnh, (máy) điều hoà / điều hòa, máy giặt, tủ lạnh, tủ đông, tủ mát, hoặc sạc /
---       bơm / nạp gas; TRỪ câu mua / bán / thanh lý chính thiết bị ("mua 2 máy giặt", "thanh lý máy lạnh cũ" — giữ "Mua đồ điện máy" như cũ;
---       mua linh kiện "mua ron tủ lạnh" vẫn là Điện lạnh) và câu tiền điện / nước của thiết bị ("Nước Máy Giặt (tự động lập)" là phí nước
---       hằng tháng, cụm "hay nói" của Đóng tiền nước). Chuẩn hoá đúng public.ie_quick_text_v1: câu có dấu so mẫu có dấu, câu gõ không dấu
---       so mẫu không dấu. Đặt ở public cạnh ie_quick_text_v1 vì ie_category_suggest_v1 là SECURITY INVOKER mà authenticated không có
---       USAGE trên app_private. Bản soi gương JS: infra/hermes-broker/expense-statement-input.mjs (test khoá chuỗi mẫu + kết quả).
---   (2) public.ie_category_suggest_v1: luật (1) chạy NGAY SAU ba luật dòng tiền (bo_sung_hoan_coc, tra_tien_thua_khach, noi_bo — "hoàn cọc
---       khách 301 trừ tiền vệ sinh máy lạnh" vẫn là hoàn cọc), TRƯỚC mọi luật còn lại (camera…, don_ve_sinh, cụm "hay nói", cụm phí, từ
---       vựng, trùng chữ tên); chỉ phiếu CHI; công ty không có hạng mục dùng được mang rule_key dien_lanh thì bỏ qua; khớp ⇒ reason 'rule'
---       (khoá cứng — bộ chọn hạng mục của bot tự nhận, không hỏi lại).
+--       bơm / nạp gas (cả "ga"; trừ gas bếp, bình gas, gas xe, bật lửa). BẢO THỦ: câu có bán / thanh lý không phải Điện lạnh; câu có
+--       mua / sắm cũng không (giữ kết quả cũ — "mua một máy giặt", "mua máy lạnh + ống đồng", "mua remote máy lạnh"), TRỪ khi mọi chữ
+--       mua / sắm có tân ngữ trực tiếp là linh kiện / vật tư theo danh sách tường minh và thiết bị đứng sau ("mua ron tủ lạnh", "mua 2 cái
+--       tụ máy lạnh", "mua vật tư sửa máy lạnh"; remote / pin / điều khiển không thuộc danh sách). "bán tự động" không phải bán ("vệ sinh
+--       máy giặt bán tự động" là Điện lạnh). Không phải Điện lạnh:
+--       tiền / phí / đóng / chi / thanh toán / nộp điện, nước của thiết bị và tên phiếu định kỳ "Điện | Nước <thiết bị>" ("Nước Máy Giặt (tự
+--       động lập)", "phí nước máy giặt"), và câu khớp MẪU của ba luật dòng tiền đầu c_owner (bo_sung_hoan_coc, tra_tien_thua_khach, noi_bo —
+--       cùng chuỗi) kể cả khi loại trừ của luật đó gạt ra ("hoàn cọc khách trừ tiền lắp máy lạnh", "trả lại cọc thợ máy lạnh"). Mẫu so trên
+--       ie_quick_text_v1(x,false) — giữ dấu như người gõ — và có cả chữ không dấu: cụm thiết bị gõ không dấu trong câu có dấu ("vệ sinh may
+--       lanh") vẫn khớp, "tự động" không thành "tu dong". Đặt ở public cạnh ie_quick_text_v1 vì ie_category_suggest_v1 là SECURITY INVOKER mà
+--       authenticated không có USAGE trên app_private. Bản soi gương JS: infra/hermes-broker/expense-statement-input.mjs (test khoá chuỗi
+--       mẫu + kết quả).
+--   (2) public.ie_category_suggest_v1: luật (1) chạy NGAY SAU ba luật dòng tiền (bo_sung_hoan_coc, tra_tien_thua_khach, noi_bo), TRƯỚC mọi
+--       luật còn lại (camera…, don_ve_sinh, cụm "hay nói", cụm phí, từ vựng, trùng chữ tên); chỉ phiếu CHI; công ty không có hạng mục dùng
+--       được mang rule_key dien_lanh thì bỏ qua; khớp ⇒ reason 'rule' (khoá cứng — bộ chọn hạng mục của bot tự nhận, không hỏi lại). Câu
+--       (1) trả false đi tiếp như thân v3.
 -- Bộ vàng đổi đúng các ca liệt kê trong infra/hermes-broker/ie-quick-entry-rules-sql.test.mjs. Web gọi đúng hàm này nên Báo chi nhanh đổi cùng
 -- lúc (không phát hành web). Chỉ thay thân; chữ ký, độ biến động, INVOKER, search_path rỗng và ACL giữ nguyên; ghim md5 thân đang chạy
 -- (20261024120207, đo production 04/12/2026) hoặc thân của chính file ⇒ áp lại được. Không ghi dữ liệu. Idempotent.
@@ -28,7 +35,7 @@ BEGIN
   IF COALESCE((SELECT md5(replace(p.prosrc,chr(13),'')) FROM pg_proc p WHERE p.oid=to_regprocedure('public.ie_category_suggest_v1(uuid,jsonb,text,boolean)')),'') NOT IN ('3a8638094d6233170d3d1d75a5d62a9c','f29b3a6ae899d7e52488c306edc88081') THEN
     RAISE EXCEPTION 'ie_quick_entry_rules_v4_body_drift'; END IF;
   IF to_regprocedure('public.ie_dien_lanh_text_v1(text)') IS NOT NULL AND COALESCE((SELECT md5(replace(p.prosrc,chr(13),'')) FROM pg_proc p
-      WHERE p.oid=to_regprocedure('public.ie_dien_lanh_text_v1(text)')),'')<>'6f67fc8f735799dc3c9081e635d3a7dd' THEN
+      WHERE p.oid=to_regprocedure('public.ie_dien_lanh_text_v1(text)')),'')<>'d2f6d0d3a036c65243ac66c001471c00' THEN
     RAISE EXCEPTION 'ie_quick_entry_rules_v4_helper_drift'; END IF;
 END $requires$;
 
@@ -36,24 +43,43 @@ END $requires$;
 CREATE OR REPLACE FUNCTION public.ie_dien_lanh_text_v1(p_text text)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE SECURITY INVOKER SET search_path='' AS $fn$
 DECLARE
-  -- Mẫu trên chuỗi public.ie_quick_text_v1 (có dấu / không dấu). Bản soi gương: DIEN_LANH_PATTERNS ở
+  -- Mẫu trên chuỗi public.ie_quick_text_v1(x,false) — giữ dấu như người gõ; mỗi mẫu có cả chữ có dấu lẫn chữ không dấu, nên cụm thiết bị gõ
+  -- không dấu trong câu có dấu ("vệ sinh may lanh") vẫn khớp mà "tự động" không thành "tu dong". Bản soi gương: DIEN_LANH_PATTERNS ở
   -- infra/hermes-broker/expense-statement-input.mjs — test khoá từng chuỗi và kết quả trên cùng bộ câu.
-  --   hit:  nhắc thiết bị (máy lạnh, (máy) điều hoà, máy giặt, tủ lạnh, tủ đông, tủ mát) hoặc sạc / bơm / nạp gas;
-  --   buy:  mua / bán / thanh lý CHÍNH thiết bị (giữ "Mua đồ điện máy"); mua linh kiện ("mua ron tủ lạnh") không thuộc mẫu này;
-  --   bill: tiền điện / nước của thiết bị ("Nước máy giặt" là cụm "hay nói" của Đóng tiền nước).
-  -- Không dấu không có "tu dong" (trùng "tự động"); không bắt "bình gas", "bếp gas", "đổi gas".
-  c_acc_hit CONSTANT text:=' (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|sạc gas|bơm gas|nạp gas) ';
-  c_acc_buy CONSTANT text:=' (mua|bán|thanh lý|thanh lí)( (thêm|mới|lại|về|cái|chiếc|bộ|giúp|hộ|dùm|giùm|và|lắp|đặt|[0-9]+))* (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát) ';
-  c_acc_bill CONSTANT text:='^ nước (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát) | (tiền|hoá đơn|hóa đơn) (điện|nước) (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát) ';
-  c_bare_hit CONSTANT text:=' (may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat|sac gas|bom gas|nap gas) ';
-  c_bare_buy CONSTANT text:=' (mua|ban|thanh ly|thanh li)( (them|moi|lai|ve|cai|chiec|bo|giup|ho|dum|gium|va|lap|dat|[0-9]+))* (may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ';
-  c_bare_bill CONSTANT text:='^ nuoc (may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) | (tien|hoa don) (dien|nuoc) (may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ';
-  a text:=public.ie_quick_text_v1(p_text,false);
-  b text:=public.ie_quick_text_v1(p_text,true);
+  --   device:  máy lạnh, (máy) điều hoà, máy giặt, tủ lạnh, tủ đông, tủ mát (không dấu không có "tu dong" — trùng "tự động");
+  --   gas:     sạc / bơm / nạp gas hoặc ga (không dấu không có "nap ga" — trùng "nắp ga"); kitchen loại gas bếp, bình gas, gas xe,
+  --            gas mini, bật lửa / hộp quẹt — áp cho cả nhánh mua linh kiện;
+  --   bill:    tiền điện / nước của thiết bị ("Nước Máy Giặt (tự động lập)", "phí nước máy giặt", "điện máy lạnh tháng 11");
+  --   semi:    "bán tự động" (máy giặt bán tự động) không phải bán — bỏ khỏi câu trước khi xét sell / buy;
+  --   sell:    bán / thanh lý ở bất kỳ đâu ("ban" không dấu chỉ khi đứng ngay trước thiết bị — trùng "ban công") ⇒ KHÔNG phải Điện lạnh;
+  --   buy:     mua / sắm ⇒ KHÔNG phải Điện lạnh (giữ kết quả cũ, thường là "Mua đồ điện máy"), TRỪ khi MỌI chữ mua / sắm có tân ngữ
+  --            trực tiếp là linh kiện / vật tư (buyObj: mua / sắm → từ số lượng, đơn vị → linh kiện) và thiết bị đứng SAU linh kiện
+  --            (buyPart). "mua ron tủ lạnh", "mua 2 cái tụ máy lạnh", "mua vật tư sửa máy lạnh" là Điện lạnh; "mua máy lạnh + ống đồng",
+  --            "mua máy lạnh, nạp gas" thì không. Gas chỉ là linh kiện khi đi liền thiết bị hoặc "lạnh" ("gas máy lạnh", "ga lạnh");
+  --            tụ không dấu chỉ khi đi trước "may" / "dien"; remote / pin / điều khiển KHÔNG thuộc danh sách.
+  c_device CONSTANT text:=' (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ';
+  c_gas CONSTANT text:=' (sạc|bơm|nạp|sac|bom) (gas|ga) | nap gas ';
+  c_kitchen CONSTANT text:=' (bình|bếp|binh|bep) (gas|ga) | (gas|ga) (cho )?(bếp|bep|bình|binh|bật lửa|bat lua|hộp quẹt|hop quet|bật quẹt|bat quet|xe|mini) | (bật lửa|bat lua|hộp quẹt|hop quet|bật quẹt|bat quet) ';
+  c_bill CONSTANT text:='^ (điện|nước|dien|nuoc) (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) | (trả|đóng|chi|phí|tiền|hoá đơn|hóa đơn|thanh toán|nộp|dong|phi|tien|hoa don|thanh toan|nop) (điện|nước|dien|nuoc) (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ';
+  c_semi CONSTANT text:=' (bán|ban) (tự động|tu dong) ';
+  c_sell CONSTANT text:=' (bán|thanh lý|thanh lí|thanh ly|thanh li) | ban( (thêm|them|lại|lai|cái|cai|chiếc|chiec|bộ|bo|một|mot|hai|ba|[0-9]+))* (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ';
+  c_buy CONSTANT text:=' (mua|sắm) ';
+  c_buy_obj CONSTANT text:=' (mua|sắm)( ([0-9]+|một|mot|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|muoi|vài|vai|mấy|cái|cai|chiếc|chiec|bộ|bo|con|cục|cuc|sợi|soi|cuộn|cuon|cây|cay|m|mét|met|thêm|them))* (ron|gioăng|gioang|tụ|tu(?= (may|dien) )|board|bo mạch|bo mach|(gas|ga)(?= (lạnh|lanh|máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) )|block|lốc|mô tơ|môtơ|mo to|moto|motor|cảm biến|cam bien|phao|van (cấp|xả|nước|gas|điện từ|cap|xa|nuoc|dien tu)|bơm xả|bom xa|dây curoa|day curoa|curoa|bạc đạn|bac dan|lưới lọc|luoi loc|ống đồng|ong dong|linh kiện|linh kien|phụ tùng|phu tung|vật tư|vat tu|nhớt|nhot) ';
+  c_buy_part CONSTANT text:=' (mua|sắm)( ([0-9]+|một|mot|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|muoi|vài|vai|mấy|cái|cai|chiếc|chiec|bộ|bo|con|cục|cuc|sợi|soi|cuộn|cuon|cây|cay|m|mét|met|thêm|them))* (ron|gioăng|gioang|tụ|tu(?= (may|dien) )|board|bo mạch|bo mach|(gas|ga)(?= (lạnh|lanh|máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) )|block|lốc|mô tơ|môtơ|mo to|moto|motor|cảm biến|cam bien|phao|van (cấp|xả|nước|gas|điện từ|cap|xa|nuoc|dien tu)|bơm xả|bom xa|dây curoa|day curoa|curoa|bạc đạn|bac dan|lưới lọc|luoi loc|ống đồng|ong dong|linh kiện|linh kien|phụ tùng|phu tung|vật tư|vat tu|nhớt|nhot) (\S+ )*(máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ';
+  -- Mẫu của ba luật dòng tiền đứng đầu c_owner trong public.ie_category_suggest_v1 (bo_sung_hoan_coc, tra_tien_thua_khach, noi_bo) — CÙNG
+  -- chuỗi, cùng cách so (mẫu không dấu chỉ khi cả câu gõ không dấu): câu khớp một trong ba — kể cả khi loại trừ của luật đó gạt ra
+  -- ("hoàn cọc khách trừ tiền lắp máy lạnh", "trả lại cọc thợ máy lạnh") — không phải Điện lạnh ở cả gợi ý hạng mục lẫn bảng kê.
+  c_flow_acc CONSTANT text[]:=ARRAY[' (hoàn|trả|trả lại) cọc | bổ sung hoàn cọc ',' thối tiền | khách đóng dư | đóng dư tiền phòng | tiền phòng \d+ ngày | hoàn (lại )?(\d+ ngày )?tiền phòng | tiền phòng thừa ',' kết tiền (resident|sổ|quỹ) | kết sổ | bàn giao (tiền|về sổ|(a|anh|chị|c|em|cô|chú)) | (chuyển|chi|đóng) (tiền \S+ )?(dùm|giùm|hộ) (a|anh|chị|c|em|cô|chú) '];
+  c_flow_bare CONSTANT text[]:=ARRAY[' hoan coc | tra lai coc ',' thoi tien | khach dong du ',' ket tien (resident|so|quy) | ket so | ban giao (tien|ve so|a|anh|chi) | (chuyen|chi|dong) (tien \S+ )?(dum|gium) (a|anh|chi|c|em|co|chu) '];
+  a text:=COALESCE(public.ie_quick_text_v1(p_text,false),' ');
+  b text:=COALESCE(public.ie_quick_text_v1(p_text,true),' ');
+  m text;
 BEGIN
-  -- Như ie_category_suggest_v1: câu gõ không dấu (a = b) so mẫu không dấu; câu có dấu chỉ so mẫu có dấu.
-  IF a=b THEN RETURN b ~ c_bare_hit AND b !~ c_bare_buy AND b !~ c_bare_bill; END IF;
-  RETURN a ~ c_acc_hit AND a !~ c_acc_buy AND a !~ c_acc_bill;
+  IF NOT (a ~ c_device OR (a ~ c_gas AND a !~ c_kitchen)) OR a ~ c_bill OR a ~ ANY(c_flow_acc) OR (a=b AND b ~ ANY(c_flow_bare)) THEN
+    RETURN false; END IF;
+  m:=regexp_replace(a,c_semi,' ','g');
+  IF m ~ c_sell THEN RETURN false; END IF;
+  RETURN m !~ c_buy OR (m ~ c_buy_part AND regexp_replace(m,c_buy_obj,' ','g') !~ c_buy AND m !~ c_kitchen);
 END $fn$;
 ALTER FUNCTION public.ie_dien_lanh_text_v1(text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.ie_dien_lanh_text_v1(text) FROM PUBLIC,anon;
@@ -298,7 +324,7 @@ BEGIN
   IF md5(replace(v_fn.prosrc,chr(13),''))<>'f29b3a6ae899d7e52488c306edc88081' OR v_fn.prosecdef OR v_fn.provolatile<>'s'
     OR replace(COALESCE(array_to_string(v_fn.proconfig,','),''),'"','')<>'search_path='
     OR NOT has_function_privilege('authenticated','public.ie_category_suggest_v1(uuid,jsonb,text,boolean)','EXECUTE') OR has_function_privilege('anon','public.ie_category_suggest_v1(uuid,jsonb,text,boolean)','EXECUTE')
-    OR md5(replace(v_rule.prosrc,chr(13),''))<>'6f67fc8f735799dc3c9081e635d3a7dd' OR v_rule.prosecdef OR v_rule.provolatile<>'i'
+    OR md5(replace(v_rule.prosrc,chr(13),''))<>'d2f6d0d3a036c65243ac66c001471c00' OR v_rule.prosecdef OR v_rule.provolatile<>'i'
     OR replace(COALESCE(array_to_string(v_rule.proconfig,','),''),'"','')<>'search_path=' OR pg_catalog.pg_get_userbyid(v_rule.proowner)<>'postgres'
     OR NOT has_function_privilege('authenticated','public.ie_dien_lanh_text_v1(text)','EXECUTE') OR has_function_privilege('anon','public.ie_dien_lanh_text_v1(text)','EXECUTE')
     OR position('public.ie_dien_lanh_text_v1(v_text)' IN v_fn.prosrc)=0 THEN

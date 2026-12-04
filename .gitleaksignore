@@ -109,3 +109,14 @@ a13fb3c132d01e91b59167f5b9a1800e06cf7061:infra/hermes-broker/action-catalog.test
 980e3a9187f7349a2835064ebf7538c86271a157:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:182
 980e3a9187f7349a2835064ebf7538c86271a157:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:183
 980e3a9187f7349a2835064ebf7538c86271a157:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:184
+
+# PR #582: SHA-256 của thân app_private.hermes_statement_context_v1 trong STATEMENT_SURFACES đổi theo luật Điện lạnh
+# (migration 20261204055502). Là mã băm định nghĩa SQL, không phải bí mật. Miễn trừ đúng dòng của commit đã đối chiếu;
+# dòng hoặc commit khác vẫn được quét.
+8186f01265a17e52d5511b859f901e3aa09d68a4:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:183
+
+# Đợt 2 (chồng lên #582): SHA-256 của thân hermes_statement_context_v1 / hermes_statement_write_v1 trong STATEMENT_SURFACES đổi theo
+# migration 20261204065232. Là mã băm định nghĩa SQL, không phải bí mật. Miễn trừ đúng dòng của commit đã đối chiếu;
+# dòng hoặc commit khác vẫn được quét.
+e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:186
+e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:187

@@ -1124,7 +1124,7 @@
       ]
     },
     "supabase/migrations/20261204055228_ie_quick_entry_shared_rules_v4.sql": {
-      "sha256": "b0201d99df8eeb4d697cf669693e29435ce791dccef7b6c9fccb2c0d5e2dd2f5",
+      "sha256": "fd03c03d0bd4b0bb2cf285b41294e9212e35d8e4e17731fffbd10f94430473ed",
       "missingObjects": [
         "function:public.ie_dien_lanh_text_v1"
       ],
@@ -1132,7 +1132,7 @@
       "lyLe": "Hàm mới của luật thiết bị điện lạnh (lệnh chủ công ty 04/12/2026), dùng chung cho gợi ý hạng mục và bảng kê phiếu chi Zalo. Migration đang chờ forward lane trên production; chưa áp TEST hay production. Đã chạy hai lượt trên PostgreSQL 17 dùng một lần (ie-quick-entry-rules-sql.test.mjs, gồm khối kiểm thân lạ) và trên PGlite của fixture Thu chi Hermes.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261204055228_ie_quick_entry_shared_rules_v4.sql:36",
+          "duong_dan": "supabase/migrations/20261204055228_ie_quick_entry_shared_rules_v4.sql:43",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.ie_dien_lanh_text_v1(p_text text)"
         },
         {

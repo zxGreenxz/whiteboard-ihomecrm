@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { localCluster, jwt, id, ORG, FOREIGN, USER } from './crm-shared-read-sql-fixture.mjs';
-import { DIEN_LANH_PATTERNS, isDienLanhText, quickText } from './expense-statement-input.mjs';
+import { DIEN_LANH_MONEY_FLOW, DIEN_LANH_PATTERNS, isDienLanhText, quickText } from './expense-statement-input.mjs';
 
 // Hàm dùng chung web + Hermes của "Báo chi nhanh" (Đợt 2 Thu chi, THU-CHI-THAO-TAC-GHI.md mục 4.2–4.3) trên PostgreSQL 17 dùng
 // một lần, locale builtin C.UTF-8 (lower()/[[:alpha:]] theo Unicode như ICU en_US.UTF-8 của production — đã đọc TEST 22/10).
@@ -27,6 +27,12 @@ const read = slug => {
 // nghĩa "thiết bị điện lạnh" dùng chung với bảng kê Zalo, soi gương ở expense-statement-input.mjs — và chen luật đó NGAY SAU ba luật dòng tiền,
 // trước mọi luật còn lại; áp lên thân v3. Bộ vàng đổi đúng VANG_DOI_V4 (soát tay: đều là câu về thiết bị điện lạnh, gas, linh kiện, lắp đặt) và
 // thêm câu nghiệm thu từ bảng kê thật của nhân viên + ca phải giữ nguyên (mua / thanh lý nguyên máy, bình gas, tiền nước máy giặt, tủ quần áo…).
+// Sửa sau review: mua / sắm / bán / thanh lý chỉ là Điện lạnh khi câu nêu linh kiện (remote / pin / điều khiển KHÔNG phải linh kiện — ba câu remote
+// giữ "Dụng cụ, vật tư điện nước"); tiền / phí / đóng / chi điện, nước của thiết bị giữ như cũ; câu khớp mẫu ba luật dòng tiền (kể cả bị loại
+// trừ gạt ra) giữ như cũ — chính ie_dien_lanh_text_v1 trả false, nên bảng kê Zalo cũng vậy; cụm thiết bị gõ không dấu trong câu có dấu vẫn
+// khớp; "sạc / bơm / nạp ga" có dấu. Mọi ca âm có kết quả v3 tường minh. Review lượt 3: linh kiện chỉ cứu câu mua khi là tân ngữ trực
+// tiếp của MỌI chữ mua và đứng trước thiết bị ("mua máy lạnh + ống đồng" giữ v3); bán / thanh lý luôn giữ v3; gas xe / bật lửa / bình
+// giữ v3; "bán tự động" không phải bán.
 const sql = read('ie_quick_entry_shared_rules_v1'), sql2 = read('ie_quick_entry_shared_rules_v2'), sql3 = read('ie_quick_entry_shared_rules_v3');
 const sql4 = read('ie_quick_entry_shared_rules_v4');
 // Ca vàng mà v4 cố ý đổi: [câu, vàng v3, vàng v4]. Câu thật đã có trong bộ vàng từ trước.
@@ -35,9 +41,6 @@ const VANG_DOI_V4 = [
   ['lắp máy giặt berlin', { key: 'dien_may', reason: 'rule' }, { key: 'dien_lanh', reason: 'rule' }],
   ['Thanh toán Điện Lạnh tháng 5 cụm của Lâm - Sửa Board máy lạnh', null, { key: 'dien_lanh', reason: 'rule' }],
   ['Vệ sinh và xử lý máy lạnh chảy nước', null, { key: 'dien_lanh', reason: 'rule' }],
-  ['mua remote máy lạnh', { key: 'vat_tu_dien_nuoc', reason: 'rule' }, { key: 'dien_lanh', reason: 'rule' }],
-  ['Mua pin remote máy lạnh', { key: 'vat_tu_dien_nuoc', reason: 'rule' }, { key: 'dien_lanh', reason: 'rule' }],
-  ['mua tay gặt bồn cầu và pin 3A cho remote máy lạnh', { key: 'vat_tu_dien_nuoc', reason: 'rule' }, { key: 'dien_lanh', reason: 'rule' }],
   ['sửa máy lạnh thợ điện lạnh', null, { key: 'dien_lanh', reason: 'rule' }],
 ];
 const golden = JSON.parse(readFileSync('src/lib/quickEntry/__tests__/fixtures/goi-y-hang-muc-vang.json', 'utf8'));
@@ -184,8 +187,28 @@ test('ie_quick_entry_shared_rules_v1 → v4: gợi ý hạng mục == vàng; đi
 
   await t.test('v4 điện lạnh: bản soi gương JS (expense-statement-input.mjs) cùng chuỗi mẫu và cùng kết quả với public.ie_dien_lanh_text_v1', async () => {
     for (const [key, pattern] of Object.entries(DIEN_LANH_PATTERNS)) assert.equal(sql4.split(`'${pattern}'`).length, 2, `mẫu ${key} có đúng một lần trong v4`);
+    // Mẫu dòng tiền của định nghĩa điện lạnh = đúng chuỗi của ba luật đầu c_owner — đọc từ THÂN ĐANG SỐNG trong pg_proc sau khi áp mọi
+    // migration, nên một bản sau đổi c_owner mà quên ie_dien_lanh_text_v1 (hay ngược lại) thì đỏ. Bản JS bằng đúng thân đang sống.
+    const live = Object.fromEntries((await pool.query(`SELECT p.proname,p.prosrc FROM pg_catalog.pg_proc p
+      WHERE p.oid IN ('public.ie_category_suggest_v1(uuid,jsonb,text,boolean)'::regprocedure,'public.ie_dien_lanh_text_v1(text)'::regprocedure)`))
+      .rows.map(r => [r.proname, r.prosrc]));
+    const liveArray = name => live.ie_dien_lanh_text_v1.match(new RegExp(`${name} CONSTANT text\\[\\]:=ARRAY\\['(.*?)'\\];`))[1].split("','");
+    const owner = ['bo_sung_hoan_coc', 'tra_tien_thua_khach', 'noi_bo'].map(rk => {
+      const m = live.ie_category_suggest_v1.match(new RegExp(`jsonb_build_array\\('${rk}',\\s*'([^']*)',\\s*'([^']*)'`));
+      assert.ok(m, `c_owner đang sống thiếu ${rk}`);
+      return [m[1], m[2]];
+    });
+    assert.deepEqual([liveArray('c_flow_acc'), liveArray('c_flow_bare')], [owner.map(o => o[0]), owner.map(o => o[1])], 'mẫu dòng tiền: định nghĩa == c_owner');
+    assert.deepEqual([[...DIEN_LANH_MONEY_FLOW.acc], [...DIEN_LANH_MONEY_FLOW.bare]], [liveArray('c_flow_acc'), liveArray('c_flow_bare')], 'JS == thân đang sống');
+    for (const [key, pattern] of Object.entries(DIEN_LANH_PATTERNS)) assert.ok(live.ie_dien_lanh_text_v1.includes(`'${pattern}'`), `mẫu ${key} trong thân đang sống`);
     const texts = [...new Set([...golden.map(c => c.text), 'vệ sinh may lanh', 'VSML', 'Điều Hoà', 'ĐIỀU HÒA', 'tu dong', 'thanh li may lanh', 'MUA 02 CÁI MÁY GIẶT',
-      'mua giùm tủ lạnh', 'hoá đơn nước máy giặt', 'tien dien may lanh', 'nuoc may giat t11', 'nap gas', 'bom gas', 'sac ga', '', '   ', '!!!'])];
+      'mua giùm tủ lạnh', 'hoá đơn nước máy giặt', 'tien dien may lanh', 'nuoc may giat t11', 'nap gas', 'bom gas', 'sac ga', '', '   ', '!!!',
+      'MUA RON TỦ LẠNH', 'mua phao tủ lạnh', 'mua lốc máy lạnh', 'mua remote may lanh', 'ban 2 may giat', 'ban cong may lanh', 'thanh ly tu lanh',
+      'SẮM MÁY GIẶT', 'Nước máy giặt', 'dien may lanh t11', 'phi nuoc may giat', 'kiem tra dien may lanh', 'gas bếp', 'ga bep', 'nạp ga bình ga',
+      'vệ sinh tu mat', 'sửa dieu hoa', 'Thay Tụ Máy Giặt', 'tra lai coc tho may lanh', 'ket so sac gas', 'chuyen tien dum anh Lam sua may lanh',
+      'thoi tien khach may giat', 'hoàn lại 3 ngày tiền phòng máy lạnh hỏng', 'hoan coc khach tru tien lap may lanh',
+      'MUA 2 CÁI TỤ MÁY LẠNH', 'mua vat tu sua may lanh', 'mua ong dong lap may lanh', 'may giat ban tu dong', 'nap ga xe', 'mua tụ', 'sắm ron tủ lạnh',
+      'mua ron tủ lạnh, bật lửa', 'mua ga tu lanh', 'mua gas cho máy lạnh', 'mua tu dien may lanh', 'mua 1 bộ tụ, ron máy giặt', 'thanh ly ron tu lanh'])];
     const rows = await jwt(pool, async c => (await c.query(`SELECT x,public.ie_quick_text_v1(x,false) a,public.ie_quick_text_v1(x,true) b,public.ie_dien_lanh_text_v1(x) hit
       FROM unnest($1::text[]) x`, [texts])).rows);
     const wrong = rows.filter(r => r.a !== quickText(r.x) || r.b !== quickText(r.x, true) || r.hit !== isDienLanhText(r.x)).map(r => r.x);

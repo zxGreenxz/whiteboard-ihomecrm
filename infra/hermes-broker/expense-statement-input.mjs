@@ -8,15 +8,36 @@ const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ
 // Mirror of public.ie_dien_lanh_text_v1 (supabase/migrations/20261204055228_ie_quick_entry_shared_rules_v4.sql), the one
 // definition of "refrigeration appliance" shared by category suggestion and app_private.hermes_statement_context_v1.
 // ie-quick-entry-rules-sql.test.mjs pins every pattern string and compares results with SQL on the same sentences.
+// Every pattern runs on quickText(text) — diacritics kept as typed — and lists both accented and bare words, so an appliance typed
+// without diacritics inside an accented sentence ("vệ sinh may lanh") still matches while "tự động" never becomes "tu dong".
+const DEVICE = 'máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat';
+// Quantity / unit words allowed between "mua" and the part it buys, and the parts / consumables that make a purchase a repair.
+const QTY = '[0-9]+|một|mot|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|muoi|vài|vai|mấy|cái|cai|chiếc|chiec|bộ|bo|con|cục|cuc|sợi|soi|cuộn|cuon|cây|cay|m|mét|met|thêm|them';
+const PART = `ron|gioăng|gioang|tụ|tu(?= (may|dien) )|board|bo mạch|bo mach|(gas|ga)(?= (lạnh|lanh|${DEVICE}) )|block|lốc|mô tơ|môtơ|mo to|moto|motor|cảm biến|cam bien|phao|van (cấp|xả|nước|gas|điện từ|cap|xa|nuoc|dien tu)|bơm xả|bom xa|dây curoa|day curoa|curoa|bạc đạn|bac dan|lưới lọc|luoi loc|ống đồng|ong dong|linh kiện|linh kien|phụ tùng|phu tung|vật tư|vat tu|nhớt|nhot`;
 export const DIEN_LANH_PATTERNS = Object.freeze({
-  accHit: ' (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|sạc gas|bơm gas|nạp gas) ',
-  accBuy: ' (mua|bán|thanh lý|thanh lí)( (thêm|mới|lại|về|cái|chiếc|bộ|giúp|hộ|dùm|giùm|và|lắp|đặt|[0-9]+))* (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát) ',
-  accBill: '^ nước (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát) | (tiền|hoá đơn|hóa đơn) (điện|nước) (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát) ',
-  bareHit: ' (may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat|sac gas|bom gas|nap gas) ',
-  bareBuy: ' (mua|ban|thanh ly|thanh li)( (them|moi|lai|ve|cai|chiec|bo|giup|ho|dum|gium|va|lap|dat|[0-9]+))* (may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ',
-  bareBill: '^ nuoc (may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) | (tien|hoa don) (dien|nuoc) (may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ',
+  device: ` (${DEVICE}) `,
+  gas: ' (sạc|bơm|nạp|sac|bom) (gas|ga) | nap gas ',
+  kitchen: ' (bình|bếp|binh|bep) (gas|ga) | (gas|ga) (cho )?(bếp|bep|bình|binh|bật lửa|bat lua|hộp quẹt|hop quet|bật quẹt|bat quet|xe|mini) | (bật lửa|bat lua|hộp quẹt|hop quet|bật quẹt|bat quet) ',
+  bill: `^ (điện|nước|dien|nuoc) (${DEVICE}) | (trả|đóng|chi|phí|tiền|hoá đơn|hóa đơn|thanh toán|nộp|dong|phi|tien|hoa don|thanh toan|nop) (điện|nước|dien|nuoc) (${DEVICE}) `,
+  semi: ' (bán|ban) (tự động|tu dong) ',
+  sell: ` (bán|thanh lý|thanh lí|thanh ly|thanh li) | ban( (thêm|them|lại|lai|cái|cai|chiếc|chiec|bộ|bo|một|mot|hai|ba|[0-9]+))* (${DEVICE}) `,
+  buy: ' (mua|sắm) ',
+  buyObj: ` (mua|sắm)( (${QTY}))* (${PART}) `,
+  buyPart: ` (mua|sắm)( (${QTY}))* (${PART}) (\\S+ )*(${DEVICE}) `,
+});
+// The three money-flow owner rules at the head of c_owner in public.ie_category_suggest_v1 (bo_sung_hoan_coc, tra_tien_thua_khach, noi_bo),
+// same strings and same matching (bare patterns only when the whole text is typed without diacritics): a text matching one of them is
+// never Điện lạnh, even when that rule's own exclusions reject it ("hoàn cọc khách trừ tiền lắp máy lạnh").
+export const DIEN_LANH_MONEY_FLOW = Object.freeze({
+  acc: Object.freeze([' (hoàn|trả|trả lại) cọc | bổ sung hoàn cọc ',
+    ' thối tiền | khách đóng dư | đóng dư tiền phòng | tiền phòng \\d+ ngày | hoàn (lại )?(\\d+ ngày )?tiền phòng | tiền phòng thừa ',
+    ' kết tiền (resident|sổ|quỹ) | kết sổ | bàn giao (tiền|về sổ|(a|anh|chị|c|em|cô|chú)) | (chuyển|chi|đóng) (tiền \\S+ )?(dùm|giùm|hộ) (a|anh|chị|c|em|cô|chú) ']),
+  bare: Object.freeze([' hoan coc | tra lai coc ', ' thoi tien | khach dong du ',
+    ' ket tien (resident|so|quy) | ket so | ban giao (tien|ve so|a|anh|chi) | (chuyen|chi|dong) (tien \\S+ )?(dum|gium) (a|anh|chi|c|em|co|chu) ']),
 });
 const dienLanh = Object.fromEntries(Object.entries(DIEN_LANH_PATTERNS).map(([key, source]) => [key, new RegExp(source, 'u')]));
+const strip = (text, key) => text.replace(new RegExp(DIEN_LANH_PATTERNS[key], 'gu'), ' ');
+const moneyFlow = { acc: DIEN_LANH_MONEY_FLOW.acc.map(source => new RegExp(source, 'u')), bare: DIEN_LANH_MONEY_FLOW.bare.map(source => new RegExp(source, 'u')) };
 
 // Mirror of public.ie_quick_text_v1(text, bare): NFC, lower case, every run of characters other than letters, digits,
 // '/' and space becomes one space, padded with one space on each side; bare also drops diacritics and maps đ to d.
@@ -26,11 +47,16 @@ export function quickText(text, bare = false) {
   return bare ? accented.normalize('NFD').replace(/[̀-ͯ]/g, '').replaceAll('đ', 'd') : accented;
 }
 
-// Text typed without any diacritics is matched against the bare patterns only, accented text against the accented ones.
+// An appliance, or charging gas that is not kitchen / lighter / vehicle gas; never an appliance's electricity / water bill nor a
+// money-flow text; never selling or liquidating ("bán tự động" is a washer type, not a sale); buying counts only when every "mua"
+// takes a repair part or consumable as its direct object and the appliance comes after it (remote, battery, controller are not parts).
 export function isDienLanhText(text) {
-  const accented = quickText(text), bare = quickText(text, true);
-  if (accented === bare) return dienLanh.bareHit.test(bare) && !dienLanh.bareBuy.test(bare) && !dienLanh.bareBill.test(bare);
-  return dienLanh.accHit.test(accented) && !dienLanh.accBuy.test(accented) && !dienLanh.accBill.test(accented);
+  const a = quickText(text), b = quickText(text, true);
+  if (!(dienLanh.device.test(a) || (dienLanh.gas.test(a) && !dienLanh.kitchen.test(a))) || dienLanh.bill.test(a)
+    || moneyFlow.acc.some(re => re.test(a)) || (a === b && moneyFlow.bare.some(re => re.test(b)))) return false;
+  const m = strip(a, 'semi');
+  if (dienLanh.sell.test(m)) return false;
+  return !dienLanh.buy.test(m) || (dienLanh.buyPart.test(m) && !dienLanh.buy.test(strip(m, 'buyObj')) && !dienLanh.kitchen.test(m));
 }
 
 function normalizeRow(row, categoryDefault) {
