@@ -100,6 +100,16 @@ a13fb3c132d01e91b59167f5b9a1800e06cf7061:infra/hermes-broker/action-catalog.test
 # Không phải bí mật; commit sau đã dựng chuỗi lúc chạy. CI quét --all nên miễn trừ đúng dòng của commit cũ.
 1ca882916bafe5e40fb1f1fc0b76be76304c292c:src/lib/resetUserPassword.ts:generic-api-key:12
 
+# 04/12/2026 (PR #584): ba SHA-256 trong STATEMENT_SURFACES của hai nhánh draft bot Zalo (PR #582 và đợt 2 chồng lên nó:
+# claude/dien-lanh-uu-tien, claude/bot-bang-ke-may-chu). Là mã băm định nghĩa SQL (đã đọc cả ba dòng), không phải bí mật.
+# CI quét --all nên finding ở nhánh draft làm đỏ main và mọi PR khác; hai nhánh ấy mới chỉ miễn trừ trong tệp của chính chúng.
+# Ba dòng này sẽ về lần nữa ở CUỐI tệp khi hai nhánh ấy merge. Khối này cố ý KHÔNG nối vào cuối tệp để hai bên không
+# xung đột merge; dòng trùng vô hại, gộp lại sau khi cả hai đã lên main. Hai nhánh ấy bị bỏ hoặc viết lại lịch sử (SHA
+# đổi) thì ba dòng dưới thành dòng chết: gỡ cả khối.
+8186f01265a17e52d5511b859f901e3aa09d68a4:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:183
+e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:186
+e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:187
+
 # PR #574: bảy SHA-256 trong STATEMENT_SURFACES được tính từ định nghĩa SQL để phát hiện thay đổi hàm.
 # Miễn trừ từng phát hiện của commit đã đối chiếu. Các dòng hoặc commit khác vẫn được quét.
 980e3a9187f7349a2835064ebf7538c86271a157:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:177
