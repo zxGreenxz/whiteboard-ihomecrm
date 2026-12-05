@@ -131,6 +131,11 @@ export function buildProfitCommissionChecks(input: {
   });
 }
 
+/** Hợp đồng cần người xem lại: thiếu/trùng/chưa xác minh, hoặc có phiếu xung đột / chưa rõ kỳ chi. */
+export const commissionNeedsReview = (row: ProfitCommissionCheck): boolean =>
+  row.state === 'MISSING' || row.state === 'DUPLICATE' || row.state === 'UNVERIFIED'
+  || row.vouchers.some(v => v.conflict || v.status === 'unknown' || v.status === 'reversed' || (v.status === 'paid' && !v.postedOn));
+
 export const commissionCheckLabel = (row: ProfitCommissionCheck): string => ({
   MISSING: 'Chưa có phiếu hoa hồng', DUPLICATE: `Có ${row.complete ? '' : 'ít nhất '}${row.vouchers.length} phiếu hoa hồng — cần rà soát trùng`,
   ONE: 'Đã có 1 phiếu hoa hồng', NOT_APPLICABLE: 'Đã xác nhận không phát sinh hoa hồng',
