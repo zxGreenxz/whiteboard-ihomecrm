@@ -35,7 +35,7 @@ BEGIN
   IF COALESCE((SELECT md5(replace(p.prosrc,chr(13),'')) FROM pg_proc p WHERE p.oid=to_regprocedure('public.ie_category_suggest_v1(uuid,jsonb,text,boolean)')),'') NOT IN ('3a8638094d6233170d3d1d75a5d62a9c','f29b3a6ae899d7e52488c306edc88081') THEN
     RAISE EXCEPTION 'ie_quick_entry_rules_v4_body_drift'; END IF;
   IF to_regprocedure('public.ie_dien_lanh_text_v1(text)') IS NOT NULL AND COALESCE((SELECT md5(replace(p.prosrc,chr(13),'')) FROM pg_proc p
-      WHERE p.oid=to_regprocedure('public.ie_dien_lanh_text_v1(text)')),'')<>'d2f6d0d3a036c65243ac66c001471c00' THEN
+      WHERE p.oid=to_regprocedure('public.ie_dien_lanh_text_v1(text)')),'')<>'f91002d39fb33642afd8f7b7441ee7ad' THEN
     RAISE EXCEPTION 'ie_quick_entry_rules_v4_helper_drift'; END IF;
 END $requires$;
 
@@ -56,7 +56,11 @@ DECLARE
   --            trực tiếp là linh kiện / vật tư (buyObj: mua / sắm → từ số lượng, đơn vị → linh kiện) và thiết bị đứng SAU linh kiện
   --            (buyPart). "mua ron tủ lạnh", "mua 2 cái tụ máy lạnh", "mua vật tư sửa máy lạnh" là Điện lạnh; "mua máy lạnh + ống đồng",
   --            "mua máy lạnh, nạp gas" thì không. Gas chỉ là linh kiện khi đi liền thiết bị hoặc "lạnh" ("gas máy lạnh", "ga lạnh");
-  --            tụ không dấu chỉ khi đi trước "may" / "dien"; remote / pin / điều khiển KHÔNG thuộc danh sách.
+  --            tụ không dấu chỉ khi đi trước "may" / "dien"; remote / pin / điều khiển KHÔNG thuộc danh sách. Giữa linh kiện và
+  --            thiết bị không được có từ nối (và, kèm, với, cùng) hay số đếm — "mua ống đồng và máy lạnh", "mua vật tư và 2 máy lạnh"
+  --            là mua máy, giữ kết quả cũ; sep: dấu phẩy / chấm phẩy / + / & trên chuỗi GỐC đổi thành "và" rồi mới xét buyPart
+  --            (ie_quick_text_v1 xoá dấu câu) — "mua ống đồng, máy lạnh cho phòng 301" cũng giữ kết quả cũ. Phép bỏ tân ngữ buyObj và
+  --            kitchen vẫn xét trên chuỗi chưa đổi dấu câu, nên sep chỉ có thể gạt thêm câu ra, không kéo thêm câu nào vào.
   c_device CONSTANT text:=' (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ';
   c_gas CONSTANT text:=' (sạc|bơm|nạp|sac|bom) (gas|ga) | nap gas ';
   c_kitchen CONSTANT text:=' (bình|bếp|binh|bep) (gas|ga) | (gas|ga) (cho )?(bếp|bep|bình|binh|bật lửa|bat lua|hộp quẹt|hop quet|bật quẹt|bat quet|xe|mini) | (bật lửa|bat lua|hộp quẹt|hop quet|bật quẹt|bat quet) ';
@@ -65,7 +69,8 @@ DECLARE
   c_sell CONSTANT text:=' (bán|thanh lý|thanh lí|thanh ly|thanh li) | ban( (thêm|them|lại|lai|cái|cai|chiếc|chiec|bộ|bo|một|mot|hai|ba|[0-9]+))* (máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ';
   c_buy CONSTANT text:=' (mua|sắm) ';
   c_buy_obj CONSTANT text:=' (mua|sắm)( ([0-9]+|một|mot|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|muoi|vài|vai|mấy|cái|cai|chiếc|chiec|bộ|bo|con|cục|cuc|sợi|soi|cuộn|cuon|cây|cay|m|mét|met|thêm|them))* (ron|gioăng|gioang|tụ|tu(?= (may|dien) )|board|bo mạch|bo mach|(gas|ga)(?= (lạnh|lanh|máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) )|block|lốc|mô tơ|môtơ|mo to|moto|motor|cảm biến|cam bien|phao|van (cấp|xả|nước|gas|điện từ|cap|xa|nuoc|dien tu)|bơm xả|bom xa|dây curoa|day curoa|curoa|bạc đạn|bac dan|lưới lọc|luoi loc|ống đồng|ong dong|linh kiện|linh kien|phụ tùng|phu tung|vật tư|vat tu|nhớt|nhot) ';
-  c_buy_part CONSTANT text:=' (mua|sắm)( ([0-9]+|một|mot|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|muoi|vài|vai|mấy|cái|cai|chiếc|chiec|bộ|bo|con|cục|cuc|sợi|soi|cuộn|cuon|cây|cay|m|mét|met|thêm|them))* (ron|gioăng|gioang|tụ|tu(?= (may|dien) )|board|bo mạch|bo mach|(gas|ga)(?= (lạnh|lanh|máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) )|block|lốc|mô tơ|môtơ|mo to|moto|motor|cảm biến|cam bien|phao|van (cấp|xả|nước|gas|điện từ|cap|xa|nuoc|dien tu)|bơm xả|bom xa|dây curoa|day curoa|curoa|bạc đạn|bac dan|lưới lọc|luoi loc|ống đồng|ong dong|linh kiện|linh kien|phụ tùng|phu tung|vật tư|vat tu|nhớt|nhot) (\S+ )*(máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ';
+  c_buy_part CONSTANT text:=' (mua|sắm)( ([0-9]+|một|mot|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|muoi|vài|vai|mấy|cái|cai|chiếc|chiec|bộ|bo|con|cục|cuc|sợi|soi|cuộn|cuon|cây|cay|m|mét|met|thêm|them))* (ron|gioăng|gioang|tụ|tu(?= (may|dien) )|board|bo mạch|bo mach|(gas|ga)(?= (lạnh|lanh|máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) )|block|lốc|mô tơ|môtơ|mo to|moto|motor|cảm biến|cam bien|phao|van (cấp|xả|nước|gas|điện từ|cap|xa|nuoc|dien tu)|bơm xả|bom xa|dây curoa|day curoa|curoa|bạc đạn|bac dan|lưới lọc|luoi loc|ống đồng|ong dong|linh kiện|linh kien|phụ tùng|phu tung|vật tư|vat tu|nhớt|nhot) ((?!(và|va|kèm|kem|với|voi|cùng|cung|[0-9]+|một|mot|hai|ba|bốn|bon|năm|nam|sáu|sau|bảy|bay|tám|tam|chín|chin|mười|muoi) )\S+ )*(máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa|máy giặt|tủ lạnh|tủ đông|tủ mát|may lanh|may dieu hoa|dieu hoa|may giat|tu lanh|tu mat) ';
+  c_sep CONSTANT text:='[,;+&]';
   -- Mẫu của ba luật dòng tiền đứng đầu c_owner trong public.ie_category_suggest_v1 (bo_sung_hoan_coc, tra_tien_thua_khach, noi_bo) — CÙNG
   -- chuỗi, cùng cách so (mẫu không dấu chỉ khi cả câu gõ không dấu): câu khớp một trong ba — kể cả khi loại trừ của luật đó gạt ra
   -- ("hoàn cọc khách trừ tiền lắp máy lạnh", "trả lại cọc thợ máy lạnh") — không phải Điện lạnh ở cả gợi ý hạng mục lẫn bảng kê.
@@ -79,7 +84,9 @@ BEGIN
     RETURN false; END IF;
   m:=regexp_replace(a,c_semi,' ','g');
   IF m ~ c_sell THEN RETURN false; END IF;
-  RETURN m !~ c_buy OR (m ~ c_buy_part AND regexp_replace(m,c_buy_obj,' ','g') !~ c_buy AND m !~ c_kitchen);
+  IF m !~ c_buy THEN RETURN true; END IF;
+  RETURN regexp_replace(COALESCE(public.ie_quick_text_v1(regexp_replace(p_text,c_sep,' và ','g'),false),' '),c_semi,' ','g') ~ c_buy_part
+    AND regexp_replace(m,c_buy_obj,' ','g') !~ c_buy AND m !~ c_kitchen;
 END $fn$;
 ALTER FUNCTION public.ie_dien_lanh_text_v1(text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.ie_dien_lanh_text_v1(text) FROM PUBLIC,anon;
@@ -324,7 +331,7 @@ BEGIN
   IF md5(replace(v_fn.prosrc,chr(13),''))<>'f29b3a6ae899d7e52488c306edc88081' OR v_fn.prosecdef OR v_fn.provolatile<>'s'
     OR replace(COALESCE(array_to_string(v_fn.proconfig,','),''),'"','')<>'search_path='
     OR NOT has_function_privilege('authenticated','public.ie_category_suggest_v1(uuid,jsonb,text,boolean)','EXECUTE') OR has_function_privilege('anon','public.ie_category_suggest_v1(uuid,jsonb,text,boolean)','EXECUTE')
-    OR md5(replace(v_rule.prosrc,chr(13),''))<>'d2f6d0d3a036c65243ac66c001471c00' OR v_rule.prosecdef OR v_rule.provolatile<>'i'
+    OR md5(replace(v_rule.prosrc,chr(13),''))<>'f91002d39fb33642afd8f7b7441ee7ad' OR v_rule.prosecdef OR v_rule.provolatile<>'i'
     OR replace(COALESCE(array_to_string(v_rule.proconfig,','),''),'"','')<>'search_path=' OR pg_catalog.pg_get_userbyid(v_rule.proowner)<>'postgres'
     OR NOT has_function_privilege('authenticated','public.ie_dien_lanh_text_v1(text)','EXECUTE') OR has_function_privilege('anon','public.ie_dien_lanh_text_v1(text)','EXECUTE')
     OR position('public.ie_dien_lanh_text_v1(v_text)' IN v_fn.prosrc)=0 THEN
