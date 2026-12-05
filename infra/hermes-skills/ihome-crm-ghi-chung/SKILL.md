@@ -36,8 +36,9 @@ từng trang: `ihome-crm-cong-viec`, `ihome-crm-hop-dong`, `ihome-crm-hoa-don`, 
 - Khi người dùng nhắn Lock kèm ảnh cọc trên Zalo riêng, ưu tiên luồng `zalo_deposit` của `ihome-crm-phong-sale-nhom`. Chỉ ghi sau khi chính người dùng gửi câu xác nhận của bản xem trước.
 - Ngoại lệ CHẶN TRƯỚC — chỉ khi việc được nhờ chính là LẬP / GHI khoản tiền dưới đây: không gọi tool nào, kể cả
   `crm_action_list`, trả lời một câu chỉ đúng trang web: chi hoa hồng sale / môi giới; thu cọc ngoài luồng Zalo riêng, hoàn / trả / bổ sung cọc, bỏ cọc không
-  kèm trả phòng; lập thanh lý / quyết toán HĐ, trả tiền thừa cho khách; lương, thưởng; lập / sửa / huỷ phiếu THU; phiếu hệ thống,
-  phiếu con định kỳ (trang web từng loại: `ihome-crm-thu-chi`). KHÔNG chặn: khách trả phòng kèm bỏ cọc ⇒ `contract.return`
+  kèm trả phòng; lập thanh lý / quyết toán HĐ, trả tiền thừa cho khách; lương, thưởng; lập / sửa / huỷ phiếu THU (ngoại lệ hẹp
+  duy nhất: dòng thu hồi trong chính bảng kê Zalo đi cùng phiếu chi qua `expense.statement_create`, chỉ ghi sau tin "ok" kênh đã ghi
+  nhận); phiếu hệ thống, phiếu con định kỳ (trang web từng loại: `ihome-crm-thu-chi`). KHÔNG chặn: khách trả phòng kèm bỏ cọc ⇒ `contract.return`
   `forfeit` = true (`ihome-crm-hop-dong`); ghi chú vào phiếu đã có, kể cả phiếu thu ⇒ `expense.note`; khách trả tiền HOÁ ĐƠN (kể
   cả hoá đơn thanh lý) ⇒ `ihome-crm-hoa-don`; ghi chú thưởng / hoa hồng cho sale của một phòng (`sale_bonus_note`, chỉ là chữ trên
   phòng, không tạo phiếu) ⇒ `ihome-crm-phong-sale-nhom`.

@@ -84,3 +84,17 @@ test('checks each positive row, order, count and exact signed reconciliation wit
   }
   assert.equal(expenseStatementTotalsMatch({ items: [], totals: { count: 0, expense: 0, paid: 0, offset: 0 } }), false);
 });
+
+// Đợt 4 (05/12/2026): dòng thu hồi (incomes) chỉ tách mã phòng / toà, KHÔNG bao giờ nhận hạng mục dịch vụ mặc định (hạng mục THU do CRM
+// chọn hoặc hỏi), kể cả nội dung nói về dịch vụ máy lạnh; tổng incomes = −offset.
+test('Đợt 4: dòng thu hồi tách mã phòng / toà, không nhận hạng mục mặc định, tổng = −offset', () => {
+  const incomes = [row(20, '103-102lvt', 'thu lại tiền vệ sinh máy lạnh', 30000), row(21, '405pvb', 'thợ mua lại tủ lạnh cũ', 20000)];
+  assert.ok(isDienLanhText(incomes[0].content), 'nội dung này là dịch vụ Điện lạnh nếu là dòng chi');
+  const out = normalizeExpenseStatementInput({ ...ledger, incomes }, { categoryDefault: 'Điện lạnh' });
+  assert.deepEqual(out.incomes.map(({ buildingName, roomName, category }) => [buildingName, roomName, category]),
+    [['102LVT', '103', undefined], ['405PVB', undefined, undefined]]);
+  assert.deepEqual(out.items.map(x => x.category), ['Điện lạnh', 'Điện lạnh']);
+  assert.equal(expenseStatementTotalsMatch(out), true);
+  assert.equal(expenseStatementTotalsMatch({ ...out, incomes: [incomes[0]] }), false);
+  assert.equal(expenseStatementTotalsMatch({ ...out, incomes: [] }), false);
+});

@@ -19,8 +19,8 @@ import { randomUUID } from 'node:crypto';
 import { BrokerError, actionFacts, actionItem, actionRejected, rejectedDetail, ACTION_WEB_LINK } from './broker.mjs';
 import { ACTION_ID, canonicalJson, previewFirst, validateActionParams } from './action-catalog.mjs';
 import { EXPENSE_CREATE_MAX_ITEMS } from './expense-actions-contract.mjs';
-import { expenseStatementTotalsMatch, normalizeExpenseStatementInput } from './expense-statement-input.mjs';
-import { statementPreview, statementReceipt } from './expense-statement-receipt.mjs';
+import { expenseStatementTotalsProblem, normalizeExpenseStatementInput } from './expense-statement-input.mjs';
+import { statementPreview, statementPreviewText, statementReceipt } from './expense-statement-receipt.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
 import { ACTION_TOOL_SHAPE, CONFIRM_INVALID_DETAILS, NAME_FIELDS, NAME_WHYS, RequestIdShapeError, actionEnvelope, actionToolRoute, actionTools,
   confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail, statementAwaitingReply } from './action-contract.mjs';
@@ -111,7 +111,10 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     if (!exact(outcome, ['kind', 'reason'], ['field', 'wanted', 'why', 'candidates', 'more', 'item', 'rooms']) || !ACTION_INPUT_REASONS.includes(outcome.reason) ||
         !(outcome.item === undefined || validOutcomeItem(plan.action, outcome.item)) ||
         !(outcome.rooms === undefined || outcome.reason === 'batch_too_large' && Number.isSafeInteger(outcome.rooms) && outcome.rooms > 20 && outcome.rooms <= 100_000)) fail('backend_unavailable');
-    const mark = text => outcome.item === undefined ? text : `Mục #${outcome.item}: ${text}`;
+    // Đợt 4: bảng kê đánh số dòng thu hồi tiếp sau các dòng chi (item = số dòng chi + k) ⇒ câu nêu đúng incomes#k.
+    const expenseRows = plan.action === 'expense.statement_create' && Array.isArray(plan.params?.items) ? plan.params.items.length : Infinity;
+    const mark = text => outcome.item === undefined ? text
+      : outcome.item > expenseRows ? `Dòng thu hồi incomes#${outcome.item - expenseRows}: ${text}` : `Mục #${outcome.item}: ${text}`;
     if (outcome.rooms !== undefined) {
       return needsInput({ action: plan.action, reason: 'batch_too_large',
         detail: `Toà có ${outcome.rooms} phòng; tối đa 20 việc một lần — chia lô (vd theo tầng, gửi items từng phòng) hoặc tạo trên web.` });
@@ -135,6 +138,14 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
         detail: mark(`CRM đã có phiếu ${codes} khớp với khoản “${outcome.wanted}”. Chưa ghi phiếu nào từ bảng kê này. Không nhờ người dùng gửi lại lệnh: `
           + 'nêu dòng này cùng mã phiếu cũ trong bản xem trước; người gửi trả lời «ok» là vẫn lập cả dòng này.') });
+    }
+    // Đợt 4: có dòng thu hồi mà các dòng chi ở nhiều sổ ⇒ SQL hỏi MỘT sổ cho cả bảng (phiếu thu vào cùng sổ với phiếu chi).
+    if (plan.action === 'expense.statement_create' && outcome.field === 'cashbook' && outcome.why === 'unspecified' && outcome.item === undefined &&
+        Array.isArray(plan.params?.incomes)) {
+      return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
+        detail: `Các dòng chi của bảng kê đang ở nhiều sổ quỹ${candidates.length ? ` (${candidates.map(candidate => candidate.name).join(', ')})` : ''} `
+          + 'nên chưa biết lập phiếu thu cho dòng thu hồi vào sổ nào. Chưa ghi phiếu nào. Hỏi người gửi một sổ cho cả bảng rồi gọi lại với '
+          + 'cashbook đó trên MỌI dòng chi.' });
     }
     if (plan.action === 'expense.attach_photos' && outcome.field === 'voucher' && candidates.length &&
         (outcome.why === undefined || outcome.why === 'ambiguous')) {
@@ -210,9 +221,10 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       if (statement) {
         if (!UUID.test(plan.params.orderId) || plan.confirmToken !== undefined || plan.consentText !== undefined ||
             (plan.requestId !== undefined && plan.requestId !== plan.params.orderId)) fail('invalid_request');
-        if (!expenseStatementTotalsMatch(plan.params)) {
-          plan.immediate = needsInput({ action: action.id, reason: 'invalid_params',
-            detail: 'Đối chiếu số thứ tự dòng, số khoản, tổng chi, khoản thu hồi và số thực chuyển với bảng kê và chứng từ.' });
+        // Đợt 4: có dòng thu hồi (incomes) ⇒ tổng các dòng = −totals.offset, chi − thu = totals.paid; lệch ⇒ hỏi lại đúng chỗ, chưa tới SQL.
+        const totalsProblem = expenseStatementTotalsProblem(plan.params);
+        if (totalsProblem !== null) {
+          plan.immediate = needsInput({ action: action.id, reason: 'invalid_params', detail: totalsProblem });
           return Object.freeze({});
         }
         plan.requestId = plan.params.orderId;
@@ -340,7 +352,9 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
           if (!exact(outcome, ['kind', 'preview'])) fail('backend_unavailable');
           let preview;
           try { preview = statementPreview(outcome.preview, plan.params); } catch { fail('backend_unavailable'); }
-          return known(content(statementAwaitingReply({ action: plan.action, requestId: plan.requestId, preview })));
+          // Đợt 4: có dòng thu hồi ⇒ kèm tin xem trước dựng tất định (gửi nguyên văn).
+          const text = preview.incomes === undefined ? undefined : statementPreviewText(preview, plan.params.period);
+          return known(content(statementAwaitingReply({ action: plan.action, requestId: plan.requestId, preview, text })));
         }
         if (plan.phase === 'apply' || !exact(outcome, ['kind', 'preview', 'basis', 'resolved', 'confirm'], ['warnings']) || !data(outcome.preview) ||
             !shortText(outcome.basis, 128) || !data(outcome.resolved) || !['required', 'not_required'].includes(outcome.confirm) ||
