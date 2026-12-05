@@ -40,7 +40,8 @@ const DIEN_LANH_SERVICE = ['vệ sinh 2 máy giặt', 'vệ sinh máy giặt', '
   'mua tụ máy giặt', 'mua gas máy lạnh', 'mua board máy lạnh', 'sửa đường nước máy giặt', 'máy lạnh chảy nước', 'vệ sinh may lanh',
   'vs may lanh phòng 301', 'vệ sinh may giat P.301', 'sạc ga', 'nạp ga', 'sac ga', 've sinh may lanh ban cong',
   // The part is the direct object of "mua" and precedes the appliance; "bán tự động" is a washer type, not a sale.
-  'mua 2 cái tụ máy lạnh', 'mua vật tư sửa máy lạnh', 'mua ống đồng lắp máy lạnh', 'vệ sinh máy giặt bán tự động', 've sinh may giat ban tu dong'];
+  'mua 2 cái tụ máy lạnh', 'mua vật tư sửa máy lạnh', 'mua ống đồng lắp máy lạnh', 'vệ sinh máy giặt bán tự động', 've sinh may giat ban tu dong',
+  'mua ron tủ lạnh, phòng 301'];
 const DIEN_LANH_OTHER = ['mua máy lạnh', 'mua tủ lạnh', 'mua 2 máy giặt', 'mua tủ lạnh mới', 'thanh lý máy lạnh cũ', 'bán máy giặt',
   'mua máy lạnh và bảo trì', 'mua máy điều hoà', 'bình gas', 'bếp gas', 'đổi gas', 'Nước Máy Giặt (tự động lập)', 'tiền điện máy lạnh phòng 301',
   'tủ quần áo', 'vệ sinh toà nhà', 'cua tu dong', 'nắp ga bị vỡ',
@@ -50,7 +51,9 @@ const DIEN_LANH_OTHER = ['mua máy lạnh', 'mua tủ lạnh', 'mua 2 máy giặ
   'nạp gas bình gas bếp', 'nạp gas bếp', 'nap ga', 'cửa tự động',
   // Buying the appliance together with parts, selling a part, gas for a vehicle / lighter / canister.
   'mua máy lạnh + ống đồng', 'mua máy lạnh, nạp gas', 'mua máy giặt và ga giường', 'mua may giat, tu dien', 'bán ron tủ lạnh',
-  'bơm ga xe máy', 'nạp ga bật lửa', 'nạp ga bình'];
+  'bơm ga xe máy', 'nạp ga bật lửa', 'nạp ga bình',
+  // A connector, a count or a separator between the part and the appliance: the appliance is a second thing bought.
+  'mua ống đồng và máy lạnh', 'mua vật tư và 2 máy lạnh', 'mua vật tư, máy lạnh mới phòng 305', 'mua ống đồng + máy lạnh'];
 
 test('one appliance definition covers service, parts and gas, and excludes buying the appliance and its utility bill', () => {
   const items = [...DIEN_LANH_SERVICE, ...DIEN_LANH_OTHER].map((content, i) => row(i + 1, '23ABC', content));

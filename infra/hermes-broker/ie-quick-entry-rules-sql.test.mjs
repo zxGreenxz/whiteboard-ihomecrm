@@ -32,7 +32,8 @@ const read = slug => {
 // trừ gạt ra) giữ như cũ — chính ie_dien_lanh_text_v1 trả false, nên bảng kê Zalo cũng vậy; cụm thiết bị gõ không dấu trong câu có dấu vẫn
 // khớp; "sạc / bơm / nạp ga" có dấu. Mọi ca âm có kết quả v3 tường minh. Review lượt 3: linh kiện chỉ cứu câu mua khi là tân ngữ trực
 // tiếp của MỌI chữ mua và đứng trước thiết bị ("mua máy lạnh + ống đồng" giữ v3); bán / thanh lý luôn giữ v3; gas xe / bật lửa / bình
-// giữ v3; "bán tự động" không phải bán.
+// giữ v3; "bán tự động" không phải bán. Review lượt 4: giữa linh kiện và thiết bị cấm từ nối (và, kèm, với, cùng) và số đếm, dấu phẩy /
+// chấm phẩy / + / & đổi thành "và" trước khi xét ("mua ống đồng và máy lạnh", "mua vật tư, máy lạnh mới phòng 305" giữ v3).
 const sql = read('ie_quick_entry_shared_rules_v1'), sql2 = read('ie_quick_entry_shared_rules_v2'), sql3 = read('ie_quick_entry_shared_rules_v3');
 const sql4 = read('ie_quick_entry_shared_rules_v4');
 // Ca vàng mà v4 cố ý đổi: [câu, vàng v3, vàng v4]. Câu thật đã có trong bộ vàng từ trước.
