@@ -110,7 +110,14 @@ test('bảng kê: không nhận ngày / kỳ theo dòng; ngày chung chuyển ng
   const unsaid = setup(t, { action: keys, respond: () => ({ kind: 'rejected', reason: 'invalid_params', facts: { field: 'voucherDate', why: 'not_said' } }) });
   const asked = await unsaid.call({ action, params: { ...params, voucherDate: '2026-10-12' } });
   assert.deepEqual([asked.outcome, asked.applied], ['needs_input', false]);
-  assert.match(asked.detail, /^Bảng kê chỉ nhận ngày lập chung \(voucherDate\) khi chính tin lệnh của người dùng nói rõ ngày \/ tháng đó; ngày in trên ảnh/);
+  // 05/12/2026: câu nêu đúng các cụm SQL nhận và một câu mẫu để hỏi lại; ngày / kỳ sau hôm nay có câu riêng.
+  assert.match(asked.detail, /^Bảng kê chỉ nhận ngày lập chung \(voucherDate\) khi chính tin lệnh của người dùng nêu ngày ngay sau "ngày lập", [^\n]*"lấy ngày" \(vd "ngày lập 03\/12", "lập ngày hôm qua"\); ngày làm dịch vụ, ngày in trên ảnh chứng từ không tính\.[^\n]*vd "lập lại, ngày lập 03\/12"\.$/);
+  for (const [facts, start] of [[{ field: 'period', why: 'not_said' }, /^Bảng kê chỉ nhận kỳ chung \(period\) khi chính tin lệnh của người dùng nêu kỳ ngay sau "kỳ tháng", [^\n]*vd "lập lại, kỳ tháng 11"\.$/],
+    [{ field: 'voucherDate', why: 'future' }, /^Ngày lập chung \(voucherDate\) không được sau hôm nay \(giờ Việt Nam\)/], [{ field: 'period', why: 'future' }, /^Kỳ chung \(period\) không được sau hôm nay/]]) {
+    const other = setup(t, { action: keys, respond: () => ({ kind: 'rejected', reason: 'invalid_params', facts }) });
+    const out = await other.call({ action, params: { ...params, [facts.field]: facts.field === 'period' ? '2026-10' : '2026-10-12' } });
+    assert.equal(out.outcome, 'needs_input', JSON.stringify(facts)); assert.match(out.detail, start);
+  }
   const forged = setup(t, { action: keys, respond: () => ({ kind: 'rejected', reason: 'period_locked',
     facts: { lock: 'profit', unit: 'row', month: '2026-10', building: '95AB', rows: 'tok-PRIVATE' } }) });
   await assert.rejects(forged.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' });

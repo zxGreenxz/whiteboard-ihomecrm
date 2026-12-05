@@ -1142,15 +1142,15 @@
       ]
     },
     "supabase/migrations/20261204065229_hermes_expense_lock_facts_v1.sql": {
-      "sha256": "cc08bb5a4c53c5f7e9321c21d77a0e704848ca05a447267a65e48a23258f18e4",
+      "sha256": "5a6fbe15ab768c35e30ae984d866a4c1f8be1c1cd9d6ead18c60e711876b1d6d",
       "missingObjects": [
         "function:app_private.hermes_expense_lock_facts_v1"
       ],
       "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Hàm riêng mới đọc khoá lợi nhuận, sổ quỹ đã chốt và khoá kỳ cho từng khoản, để trợ lý Hermes nêu đủ khoản, tháng, toà và loại khoá khi từ chối phiếu chi (sự cố bảng kê 04/12/2026); cùng file vá thân hermes_expense_write_step_v1 có ghim md5 production. Migration đang chờ forward lane trên production; chưa áp TEST hay production. Đã chạy hai lượt trên PGlite của fixture Thu chi Hermes với thân production thật của các hàm kiểm khoá.",
+      "lyLe": "Hàm riêng mới đọc khoá lợi nhuận, sổ quỹ đã chốt và khoá kỳ (chỉ dòng nhãn PNL như trigger dòng) cho từng khoản, để trợ lý Hermes nêu đủ khoản, tháng, toà, loại khoá và việc hôm nay cũng bị khoá khi từ chối phiếu chi (sự cố bảng kê 04/12/2026); cùng file vá thân hermes_expense_write_step_v1 có ghim md5 production. Migration đang chờ forward lane trên production; chưa áp TEST hay production. Đã chạy hai lượt trên PGlite của fixture Thu chi Hermes với thân production thật của các hàm kiểm khoá.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261204065229_hermes_expense_lock_facts_v1.sql:34",
+          "duong_dan": "supabase/migrations/20261204065229_hermes_expense_lock_facts_v1.sql:37",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_expense_lock_facts_v1(p_items jsonb,p_numbers jsonb,p_unit text,p_period boolean)"
         },
         {
@@ -1160,19 +1160,19 @@
       ]
     },
     "supabase/migrations/20261204065232_hermes_statement_today_policy_v1.sql": {
-      "sha256": "c8dbd7f567b192cd4675def5705cb2dc97bcd5a9c6ff74c539a2c28943155673",
+      "sha256": "af509481b7242ff2ca656ed5d6d9ef8a971195ac6192d8527cd92bbc6bba9846",
       "missingObjects": [
         "function:app_private.hermes_statement_date_said_v1"
       ],
       "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Bảng kê phiếu chi Zalo: ngày lập mặc định là hôm nay giờ Việt Nam, ngày chung chỉ nhận khi tin lệnh nói rõ (hàm riêng mới hermes_statement_date_said_v1), chính sách hiệu lực thay cho dòng chính sách bắt buộc, hạng mục Điện lạnh mặc định và dữ kiện khoá theo số dòng bảng kê. Thay thân sáu hàm bảng kê có ghim md5. Migration đang chờ forward lane trên production; chưa áp TEST hay production. Đã chạy hai lượt trên PGlite của fixture Thu chi Hermes.",
+      "lyLe": "Bảng kê phiếu chi Zalo: ngày lập mặc định là hôm nay giờ Việt Nam, ngày / kỳ chung chỉ nhận khi tin lệnh nêu ngay sau cụm chỉ ý lập / ghi sổ và không sau hôm nay (hàm riêng mới hermes_statement_date_said_v1), chặn trùng phiếu cũ lập trong 60 ngày, mọi từ chối trước khi ghi cho gửi lại lệnh, chính sách hiệu lực thay cho dòng chính sách bắt buộc, hạng mục Điện lạnh mặc định và dữ kiện khoá theo số dòng bảng kê. Thay thân sáu hàm bảng kê có ghim md5; áp sau 20261204055502 và 20261204065229. Migration đang chờ forward lane trên production; chưa áp TEST hay production. Đã chạy hai lượt trên PGlite của fixture Thu chi Hermes.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261204065232_hermes_statement_today_policy_v1.sql:44",
+          "duong_dan": "supabase/migrations/20261204065232_hermes_statement_today_policy_v1.sql:56",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_statement_date_said_v1(p_text text,p_date date,p_period text)"
         },
         {
-          "duong_dan": "infra/hermes-broker/expense-statement-sql.test.mjs:54",
+          "duong_dan": "infra/hermes-broker/expense-statement-sql.test.mjs:55",
           "trich_doan": "const today = file('hermes_statement_today_policy_v1');"
         }
       ]

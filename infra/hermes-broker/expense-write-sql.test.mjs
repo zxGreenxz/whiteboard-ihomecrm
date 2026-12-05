@@ -151,8 +151,9 @@ test('hermes_expense_write_v1: chạy thử không để lại dấu vết, lô 
       assert.equal(applied.kind, 'applied');
       await db.query('INSERT INTO public.profit_monthly VALUES($1,$2::date,now())', [BUILDING, `${day.m0}-01`]);
       const locked = await trace();
+      // Tháng hiện tại bị chốt ⇒ lập với ngày hôm nay cũng dính khoá: today='locked' (bot không đưa lối ra "lập lại với ngày hôm nay").
       assert.deepEqual(await applyWith(rid(967), now, preview), { kind: 'rejected', reason: 'period_locked',
-        facts: { lock: 'profit', unit: 'item', month: day.m0, building: buildingName, rows: '1-3' } });
+        facts: { lock: 'profit', unit: 'item', month: day.m0, building: buildingName, rows: '1-3', today: 'locked' } });
       assert.deepEqual(await trace(), locked);
       // Lệnh đã ghi (có biên nhận) phát lại y nguyên, không kiểm lại khoá.
       assert.deepEqual(await applyWith(rid(968), now, first), applied);
@@ -165,6 +166,14 @@ test('hermes_expense_write_v1: chạy thử không để lại dấu vết, lô 
       await db.query("UPDATE public.fixture_writer SET rejected_message='[HANDOVER_LOCKED] Đã bàn giao'");
       assert.deepEqual(await run('expense.create', 'preview', rid(970), period), { kind: 'rejected', reason: 'period_locked' });
       await db.query("UPDATE public.fixture_writer SET rejected_message=NULL,reject_name=NULL,reject_state=NULL");
+      // 05/12/2026: khoá kỳ chỉ xét dòng nhãn PNL như trigger dòng app_private.guard_ie_item_profit_period_v1 — hạng mục chuyển nội bộ
+      // (INTERNAL) hay cọc (DEPOSIT) không bao giờ bị nêu là kỳ đã chốt.
+      const internal = uid(971), deposit = uid(972);
+      await db.query("INSERT INTO public.income_expense_types(id,organization_id,type,name,internal_transfer,is_deposit) VALUES($1,$3,'expense','Chuyển nội bộ',true,false),($2,$3,'expense','Cọc giữ chỗ',false,true)", [internal, deposit, ORG]);
+      const lockFacts = typeIds => db.query("SELECT app_private.hermes_expense_lock_facts_v1($1::jsonb,NULL,'item',true) f",
+        [JSON.stringify(typeIds.map(typeId => ({ ...open.resolved.items[0], typeId, periodStart: day.m2d, periodEnd: day.m2d })))]).then(r => r.rows[0].f);
+      assert.equal(await lockFacts([internal, deposit]), null);
+      assert.deepEqual(await lockFacts([internal, CATEGORY, deposit]), { lock: 'profit_period', unit: 'item', month: day.m2, building: buildingName, rows: '2' });
     });
   });
 

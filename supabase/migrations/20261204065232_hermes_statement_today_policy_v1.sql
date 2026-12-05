@@ -1,20 +1,26 @@
 -- Bảng kê phiếu chi Zalo (04/12/2026), sau lần bot không lập được ~23 phiếu chi và báo sai "kỳ tháng 11 đã chốt":
 --   1. Ngày lập phiếu mặc định là HÔM NAY (giờ Việt Nam), tính vào tháng lập; ngày làm dịch vụ in trên chứng từ chỉ ghi vào nội dung. Lệnh bảng
---      kê không còn nhận ngày / kỳ theo từng dòng; một ngày lập (voucherDate) hoặc một kỳ (period) cho CẢ bảng chỉ được bind khi chính tin lệnh
---      người dùng gửi (tin mới nhất của lệnh) nói rõ ngày / tháng đó — không thì invalid_params kèm dữ kiện (field, why=not_said). Hai hằng
---      table_keys / row_keys của hàm dựng kế hoạch và hàm kiểm "người dùng đã nói" là chỗ đổi quyết định này. Production chưa có lệnh bảng kê
---      nào (đo 04/12/2026) nên đổi khuôn tham số được; chữ ký và kiểu trả về của mọi hàm giữ nguyên.
+--      kê không còn nhận ngày / kỳ theo từng dòng; một ngày lập (voucherDate) hoặc một kỳ (period) cho CẢ bảng chỉ được bind khi không sau hôm
+--      nay và chính tin lệnh người dùng gửi (tin mới nhất của lệnh) nêu đúng ngày / kỳ đó NGAY SAU cụm chỉ ý lập / ghi sổ (danh sách cụm ở
+--      app_private.hermes_statement_date_said_v1) — không thì invalid_params kèm dữ kiện (field = đúng trường lỗi, why = not_said / future).
+--      Hai hằng table_keys / row_keys của hàm dựng kế hoạch và hàm kiểm "người dùng đã nói" là chỗ đổi quyết định này. Production chưa có lệnh
+--      bảng kê nào (đo 04/12/2026) nên đổi khuôn tham số được; chữ ký và kiểu trả về của mọi hàm giữ nguyên.
 --   2. Từ chối vì khoá kỳ nêu đủ dữ kiện theo số dòng bảng kê (sourceRow): kiểm trước mọi dòng bằng hàm đọc dữ kiện khoá của
---      20261204065229_hermes_expense_lock_facts_v1 trước khi ghi; hàm ghi web vẫn báo khoá thì đọc lại dữ kiện. Lô bị từ chối (khoá, hàm ghi
---      web từ chối) đặt needs_resolution như khi thiếu thông tin ⇒ người dùng gửi lại cùng lệnh kèm cùng hai ảnh là làm mới được lệnh, không kẹt
---      request_conflict; lệnh đã ghi (có biên nhận) vẫn chỉ ghi một lần.
+--      20261204065229_hermes_expense_lock_facts_v1 trước khi ghi; hàm ghi web vẫn báo khoá thì đọc lại dữ kiện. MỌI nhánh từ chối / hỏi lại
+--      TRƯỚC khi ghi (bind: request_conflict của lô chưa có biên nhận, ngày / kỳ chưa nói hoặc ở tương lai; ghi: lõi giải từ chối, tham số sai,
+--      đích không hợp lệ, sổ không giữ, ảnh thiếu, khoá kỳ, hàm ghi web từ chối) đặt needs_resolution ⇒ người dùng gửi lại lệnh kèm cùng hai
+--      ảnh là làm mới được lệnh, không kẹt request_conflict; lệnh đã có biên nhận không bao giờ được làm mới (lô đã ghi chỉ ghi một lần).
+--   2b. Cửa chặn ghi trùng với phiếu cũ (lô vào lại từ bản xem trước / form web): vì ngày lập nay là hôm nay, không so ngày phiếu / kỳ nữa mà
+--      xét phiếu đang hiệu lực của chính người dùng lập trong 60 ngày qua (created_at), cùng toà, phòng, sổ, số tiền, nội dung, hạng mục.
 --   3. Công ty chưa có dòng chính sách Hermes dùng chính sách hiệu lực (bật, mọi quyền thao tác đang bật — như 20261014000503 và mẫu
 --      20261127172703); có dòng mà thiếu quyền ⇒ tắt; kết nối vẫn phải có đủ ba quyền. Áp cho bốn chỗ: nhận lệnh từ worker, bind, tuỳ chọn /
 --      ngữ cảnh kết nối, ngữ cảnh ghi.
 --   4. Công ty chưa chọn hạng mục dịch vụ bảng kê: dòng thiết bị điện lạnh nhận hạng mục dùng được có rule_key 'dien_lanh' (đầu tiên theo
 --      sort_order, tên, id); không có thì hỏi lại như trước.
--- Ghim md5 thân đang chạy (20261203070952 đo production 04/12/2026; ngữ cảnh ghi nhận cả thân của 20261204055502) hoặc thân của chính file ⇒ áp
--- lại được. Không ghi dữ liệu nghiệp vụ. Idempotent.
+-- Ghim md5 thân đang chạy (20261203070952 đo production 04/12/2026) hoặc thân của chính file ⇒ áp lại được. Riêng hàm ngữ cảnh: thân
+-- production là 529d2657db57c6e169d433fdbc051ced (20261203070952), 20261204055502 (PR #582) đổi thành 10fbc105a7fbb9d6190b6084251a51cd và file
+-- này chỉ nhận thân sau #582 ⇒ THỨ TỰ ÁP: 20261204055228 → 20261204055502 → 20261204065229 → 20261204065232 (áp sai thứ tự ⇒ body_drift,
+-- không đổi gì). Không ghi dữ liệu nghiệp vụ. Idempotent.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='120s';
@@ -23,10 +29,10 @@ DO $requires$
 DECLARE pins constant text[][]:=ARRAY[
   ARRAY['public.hermes_zalo_expense_statement_order_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb)','ee6d0e9c25e6ffb88c179f4ffc4c5ed3','2f3d93445c93ab0ce1e65b639aefaa07'],
   ARRAY['app_private.hermes_statement_plan_v1(jsonb)','ebf8b20dc690d0648283887ce6739890','d423bc15d029ae8d23f75893c2d2ed25'],
-  ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','2f6030fbae96719f2c52bf0bf686c51e','47bb6fb842d93e8df8bdab82ad438e5b'],
+  ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','2f6030fbae96719f2c52bf0bf686c51e','cae29d321bf5de4199ef07cf48c250fb'],
   ARRAY['app_private.hermes_statement_options_v1(jsonb,text)','3c7725010fae2fe1128a7adb3fcbc44c','6949e94979bca9e9b01802a51002a9c9'],
   ARRAY['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)','10fbc105a7fbb9d6190b6084251a51cd','9a672199347a3affc1b7c9b80a54301a'],
-  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','f7f4674bdc6e8644539bbd80548dd85d','008545ea72d0de2c38c9a4f533b74505']];
+  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','f7f4674bdc6e8644539bbd80548dd85d','922a38d5f82dc7e778f1008905c57794']];
   i int;
 BEGIN
   IF to_regprocedure('app_private.hermes_expense_lock_facts_v1(jsonb,jsonb,text,boolean)') IS NULL
@@ -39,26 +45,65 @@ BEGIN
   END LOOP;
 END $requires$;
 
--- Tin lệnh người dùng có nói rõ ngày lập / kỳ này không: "15/11", "15-11-2026", "ngày 15 tháng 11", "hôm nay / hôm qua / hôm kia" (giờ Việt
--- Nam); kỳ "tháng 11", "kỳ 11/2026", "T11", "11/2026", "tháng này / tháng trước". Năm ghi kèm phải khớp. Ngày in trên ảnh không phải tin lệnh.
+-- Tin lệnh người dùng có nói rõ ngày lập / kỳ này không — BẢO THỦ: chỉ tính ngày / kỳ đứng NGAY SAU một cụm chỉ ý lập / ghi sổ.
+--   Ngày lập: "ngày lập", "ngày lập phiếu", "ngày phiếu", "ngày chi", "ngày hạch toán", "ngày ghi sổ", "lập ngày", "lập phiếu ngày", "ghi ngày",
+--     "ghi sổ ngày", "lấy ngày" (sau cụm được có ":" / "là", "ngày", "mùng / mồng"), rồi "05/12", "5-12-2026", "5.12.26", "5 tháng 12
+--     [năm 2026]" hoặc "hôm nay / hôm qua / hôm kia".
+--   Kỳ: "kỳ tháng", "tính vào tháng", "ghi vào tháng", "thuộc tháng" rồi "12", "12/2026", "12 năm 2026", "này", "trước"; hoặc "kỳ 12/2026".
+--   Không ghi năm ⇒ năm gần nhất không ở tương lai (giờ Việt Nam). Mọi cụm trong tin phải chỉ CÙNG một ngày / một kỳ. Ngày làm dịch vụ ("vệ
+--   sinh máy lạnh ngày 5/12"), số / mã phòng ("phòng 5/12", "P.T12"), "ký 12 phiếu", số tiền, mã phiếu không đứng sau cụm nên không tính;
+--   ngày in trên ảnh không phải tin lệnh. Có / không dấu, hoa / thường như nhau (chữ hoa tiếng Việt hạ tại đây, không phụ thuộc locale).
 CREATE OR REPLACE FUNCTION app_private.hermes_statement_date_said_v1(p_text text,p_date date,p_period text)
-RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $fn$
-  WITH t AS (SELECT ' '||public.hermes_name_fold_v1(p_text)||' ' s,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date today,
-      extract(day FROM p_date)::int dd,extract(month FROM p_date)::int dm,extract(year FROM p_date)::int dy,
-      CASE WHEN p_period ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$' THEN split_part(p_period,'-',2)::int END pm,
-      CASE WHEN p_period ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$' THEN split_part(p_period,'-',1)::int END py)
-  SELECT p_text IS NOT NULL AND (p_date IS NOT NULL OR p_period IS NOT NULL) AND (p_period IS NULL OR t.pm IS NOT NULL)
-    AND (p_date IS NULL
-      OR t.s ~ ('[^0-9]0?'||t.dd||' ?[/.-] ?0?'||t.dm||'( ?[/.-] ?('||t.dy||'|'||(t.dy%100)||'))?([^0-9/.-]|$)')
-      OR t.s ~ ('[^a-z]ngay 0?'||t.dd||' thang 0?'||t.dm||'( nam '||t.dy||')?([^0-9]|$)')
-      OR (p_date=t.today AND t.s ~ ' hom nay ') OR (p_date=t.today-1 AND t.s ~ ' hom qua ') OR (p_date=t.today-2 AND t.s ~ ' hom kia '))
-    AND (p_period IS NULL
-      OR t.s ~ ('[^a-z](thang|ky|t) ?0?'||t.pm||'( ?[/.-] ?('||t.py||'|'||(t.py%100)||')| nam '||t.py||')?([^0-9/.-]|$)')
-      OR t.s ~ ('[^0-9]0?'||t.pm||' ?[/.-] ?'||t.py||'([^0-9]|$)')
-      OR (p_period=to_char(t.today,'YYYY-MM') AND t.s ~ ' thang nay ')
-      OR (p_period=to_char(t.today-interval '1 month','YYYY-MM') AND t.s ~ ' thang truoc '))
-  FROM t
-$fn$;
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $fn$
+DECLARE today constant date:=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date; s text; m text[]; dd int; mm int; yy int; y int;
+  said date; said_month text; hit boolean:=false;
+  date_re constant text:='\m(?:ngay (?:lap(?: phieu)?|phieu|chi|hach toan|ghi so)|(?:lap(?: phieu)?|ghi(?: so)?|lay) ngay)(?: ?:| la)? (?:ngay )?'
+    ||'(?:(?:mung|mong) )?(?:([0-9]{1,2}) ?[/.-] ?([0-9]{1,2})(?: ?[/.-] ?([0-9]{4}|[0-9]{2}))?|([0-9]{1,2}) thang ([0-9]{1,2})(?: nam ([0-9]{4}))?'
+    ||'|hom (nay|qua|kia))(?![a-z0-9]|[/.-][0-9])';
+  period_re constant text:='\m(?:(?:ky|tinh vao|ghi vao|thuoc) thang(?: ?:| la)? (?:([0-9]{1,2})(?: ?[/.-] ?([0-9]{4}|[0-9]{2})| nam ([0-9]{4}))?'
+    ||'|(nay|truoc))|ky ([0-9]{1,2}) ?[/.-] ?([0-9]{4}))(?![a-z0-9]|[/.-][0-9])';
+BEGIN
+  IF p_text IS NULL OR (p_date IS NULL AND p_period IS NULL) OR p_period !~ '^20[0-9]{2}-(0[1-9]|1[0-2])$' THEN RETURN false; END IF;
+  s:=public.hermes_name_fold_v1(translate(p_text,'ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ',
+    'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ'));
+  IF p_date IS NOT NULL THEN
+    FOR m IN SELECT x FROM regexp_matches(s,date_re,'g') x LOOP
+      said:=NULL;
+      IF m[7] IS NOT NULL THEN said:=today-CASE m[7] WHEN 'nay' THEN 0 WHEN 'qua' THEN 1 ELSE 2 END;
+      ELSE
+        dd:=COALESCE(m[1],m[4])::int; mm:=COALESCE(m[2],m[5])::int; yy:=COALESCE(m[3],m[6])::int;
+        IF yy<100 THEN yy:=yy+2000; END IF;
+        IF mm BETWEEN 1 AND 12 AND dd>=1 THEN
+          FOR y IN SELECT g FROM generate_series(COALESCE(yy,extract(year FROM today)::int),COALESCE(yy,extract(year FROM today)::int-4),-1) g LOOP
+            IF dd<=extract(day FROM make_date(y,mm,1)+interval '1 month'-interval '1 day') AND (yy IS NOT NULL OR make_date(y,mm,dd)<=today) THEN
+              said:=make_date(y,mm,dd); EXIT; END IF;
+          END LOOP;
+        END IF;
+      END IF;
+      IF said IS DISTINCT FROM p_date THEN RETURN false; END IF;
+      hit:=true;
+    END LOOP;
+    IF NOT hit THEN RETURN false; END IF;
+  END IF;
+  IF p_period IS NOT NULL THEN
+    hit:=false;
+    FOR m IN SELECT x FROM regexp_matches(s,period_re,'g') x LOOP
+      said_month:=NULL;
+      IF m[4] IS NOT NULL THEN said_month:=to_char(today-CASE m[4] WHEN 'nay' THEN interval '0' ELSE interval '1 month' END,'YYYY-MM');
+      ELSE
+        mm:=COALESCE(m[1],m[5])::int; yy:=COALESCE(m[2],m[3],m[6])::int;
+        IF yy<100 THEN yy:=yy+2000; END IF;
+        IF mm BETWEEN 1 AND 12 THEN
+          said_month:=to_char(make_date(COALESCE(yy,extract(year FROM today)::int-CASE WHEN mm>extract(month FROM today) THEN 1 ELSE 0 END),mm,1),'YYYY-MM');
+        END IF;
+      END IF;
+      IF said_month IS DISTINCT FROM p_period THEN RETURN false; END IF;
+      hit:=true;
+    END LOOP;
+    IF NOT hit THEN RETURN false; END IF;
+  END IF;
+  RETURN true;
+END $fn$;
 ALTER FUNCTION app_private.hermes_statement_date_said_v1(text,date,text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION app_private.hermes_statement_date_said_v1(text,date,text) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
 
@@ -183,7 +228,7 @@ CREATE OR REPLACE FUNCTION app_private.hermes_store_bind_expense_statement_v1(pa
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $fn$
 DECLARE b jsonb:=payload->'binding'; plan jsonb:=app_private.hermes_statement_plan_v1(payload->'params');
   o app_private.hermes_expense_statement_orders; c app_private.hermes_connections; applied boolean; needed text[]:=ARRAY['income_expenses.create','income_expenses.add_photo','income_expenses.statement_create'];
-  policy app_private.hermes_org_policies; said text;
+  policy app_private.hermes_org_policies; said text; today date; field text; why text;
 BEGIN
   IF jsonb_typeof(payload) IS DISTINCT FROM 'object' OR payload-ARRAY['binding','requestId','params']<>'{}'::jsonb
     OR plan IS NULL OR plan->>'orderId' IS DISTINCT FROM payload->>'requestId' THEN RETURN jsonb_build_object('outcome','rejected','reason','invalid_params'); END IF;
@@ -201,18 +246,35 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM app_private.hermes_zalo_bindings x WHERE x.id=o.binding_id AND x.state='ACTIVE' AND x.epoch=o.binding_epoch AND x.connection_epoch=c.epoch AND x.connection_id=c.id)
      THEN RETURN jsonb_build_object('outcome','rejected','reason','not_allowed'); END IF;
   IF o.photos IS DISTINCT FROM plan->'photos' THEN RETURN jsonb_build_object('outcome','rejected','reason','evidence_required'); END IF;
-  IF o.bound_params IS NOT NULL AND o.bound_params IS DISTINCT FROM plan THEN RETURN jsonb_build_object('outcome','rejected','reason','request_conflict'); END IF;
+  IF o.bound_params IS NOT NULL AND o.bound_params IS DISTINCT FROM plan THEN
+    -- Lô chưa ghi (không có biên nhận) ⇒ cần làm rõ: lệnh mới kèm cùng hai ảnh làm mới được lệnh. Lô đã có biên nhận không bao giờ được gắn kế
+    -- hoạch mới (hàm nhận lệnh không làm mới lệnh đã có biên nhận dù cờ đang bật).
+    UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=o.order_id AND NOT EXISTS(
+      SELECT 1 FROM app_private.hermes_action_receipts r WHERE r.organization_id=o.organization_id AND r.user_id=o.user_id AND r.request_id=o.order_id);
+    RETURN jsonb_build_object('outcome','rejected','reason','request_conflict');
+  END IF;
   SELECT EXISTS (SELECT 1 FROM app_private.hermes_action_receipts r WHERE r.organization_id=o.organization_id AND r.user_id=o.user_id
      AND r.connection_id=c.id AND r.request_id=o.order_id AND r.action='expense.statement_create' AND r.state='applied') INTO applied;
   IF NOT applied AND o.expires_at<=clock_timestamp() THEN RETURN jsonb_build_object('outcome','rejected','reason','evidence_required'); END IF;
   IF o.bound_params IS NULL THEN
-    -- Ngày lập / kỳ chung chỉ khi tin lệnh mới nhất của lệnh này nói rõ (không lấy ngày in trên ảnh chứng từ).
+    -- Ngày lập / kỳ chung: không sau hôm nay (giờ Việt Nam) và chỉ khi tin lệnh mới nhất của lệnh này nói rõ đúng ngày / kỳ đó sau cụm chỉ ý
+    -- lập / ghi sổ (app_private.hermes_statement_date_said_v1; không lấy ngày in trên ảnh chứng từ). Báo đúng trường lỗi; lô chưa ghi gì nên
+    -- đặt needs_resolution: lệnh mới kèm cùng hai ảnh làm mới được lệnh.
     IF plan ? 'voucherDate' OR plan ? 'period' THEN
+      today:=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date;
       SELECT e.command_text INTO said FROM app_private.hermes_expense_statement_events e WHERE e.order_id=o.order_id
         ORDER BY e.sent_ms DESC,e.message_id DESC LIMIT 1;
-      IF NOT COALESCE(app_private.hermes_statement_date_said_v1(said,(plan->>'voucherDate')::date,plan->>'period'),false) THEN
-        RETURN jsonb_build_object('outcome','rejected','reason','invalid_params','facts',jsonb_build_object(
-          'field',CASE WHEN plan ? 'voucherDate' THEN 'voucherDate' ELSE 'period' END,'why','not_said')); END IF;
+      IF (plan->>'voucherDate')::date>today THEN field:='voucherDate'; why:='future';
+      ELSIF plan->>'period'>to_char(today,'YYYY-MM') THEN field:='period'; why:='future';
+      ELSIF plan ? 'voucherDate' AND NOT COALESCE(app_private.hermes_statement_date_said_v1(said,(plan->>'voucherDate')::date,NULL),false) THEN
+        field:='voucherDate'; why:='not_said';
+      ELSIF plan ? 'period' AND NOT COALESCE(app_private.hermes_statement_date_said_v1(said,NULL,plan->>'period'),false) THEN
+        field:='period'; why:='not_said';
+      END IF;
+      IF field IS NOT NULL THEN
+        UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=o.order_id;
+        RETURN jsonb_build_object('outcome','rejected','reason','invalid_params','facts',jsonb_build_object('field',field,'why',why));
+      END IF;
     END IF;
     UPDATE app_private.hermes_expense_statement_orders SET bound_params=plan, grant_key=replace(gen_random_uuid()::text||gen_random_uuid()::text,'-','')
       WHERE order_id=o.order_id RETURNING * INTO o;
@@ -347,40 +409,52 @@ DECLARE org uuid:=(context->>'organizationId')::uuid; actor uuid:=auth.uid(); ac
   source_rows jsonb; lock_facts jsonb; why text;
 BEGIN
   IF context->>'kind' IS DISTINCT FROM 'ready' THEN RETURN context; END IF;
+  -- 05/12/2026: MỌI nhánh từ chối / hỏi lại TRƯỚC khi ghi đặt needs_resolution (lô chưa có phiếu nào) ⇒ lệnh mới kèm cùng hai ảnh làm mới được
+  -- lệnh. Bất biến: lệnh đã có biên nhận không bao giờ được làm mới (hàm nhận lệnh kiểm biên nhận), nên lô đã ghi không gắn được kế hoạch mới.
   IF resolution->>'status' IS DISTINCT FROM 'resolved' THEN
+    UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
     IF resolution->>'status'='unresolved' THEN
-      UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
       RETURN (resolution-'status')||jsonb_build_object('kind','needs_input','reason','name_unresolved'); END IF;
     RETURN jsonb_build_object('kind','rejected','reason',COALESCE(resolution->>'reason','not_allowed'));
   END IF;
   plan:=app_private.hermes_statement_plan_v1(p_params);
   IF plan IS NULL OR jsonb_typeof(resolution#>'{resolved,items}') IS DISTINCT FROM 'array'
-    OR jsonb_array_length(resolution#>'{resolved,items}')<>jsonb_array_length(plan->'items')
-    THEN RETURN jsonb_build_object('kind','rejected','reason','invalid_params'); END IF;
+    OR jsonb_array_length(resolution#>'{resolved,items}')<>jsonb_array_length(plan->'items') THEN
+    UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
+    RETURN jsonb_build_object('kind','rejected','reason','invalid_params');
+  END IF;
   FOR n IN 0..jsonb_array_length(plan->'items')-1 LOOP
     target:=resolution#>'{resolved,items}'->n; item:=context->'items'->n;
     IF NOT COALESCE((context->'buildingIds') ? (target->>'buildingId'),false) OR target->>'typeId' IS NULL
       OR NOT COALESCE(app_private.hermes_expense_category_ok_v1(org,(target->>'typeId')::uuid),false)
       OR ((target ? 'roomId') AND NOT EXISTS(SELECT 1 FROM public.rooms r WHERE r.id=(target->>'roomId')::uuid AND r.building_id=(target->>'buildingId')::uuid
         AND r.organization_id=org AND r.deleted_at IS NULL))
-      OR target->>'cashbookId' IS NULL OR target->>'voucherDate' IS NULL OR target->>'periodStart' IS NULL OR target->>'periodEnd' IS NULL
-      THEN RETURN jsonb_build_object('kind','rejected','reason','not_allowed'); END IF;
-    IF NOT COALESCE(app_private.hermes_expense_cashbook_ok_v1(org,actor,(target->>'cashbookId')::uuid),false)
-      THEN RETURN jsonb_build_object('kind','rejected','reason','cashbook_not_held'); END IF;
+      OR target->>'cashbookId' IS NULL OR target->>'voucherDate' IS NULL OR target->>'periodStart' IS NULL OR target->>'periodEnd' IS NULL THEN
+      UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
+      RETURN jsonb_build_object('kind','rejected','reason','not_allowed');
+    END IF;
+    IF NOT COALESCE(app_private.hermes_expense_cashbook_ok_v1(org,actor,(target->>'cashbookId')::uuid),false) THEN
+      UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
+      RETURN jsonb_build_object('kind','rejected','reason','cashbook_not_held');
+    END IF;
     IF item ? 'category' AND public.hermes_name_fold_v1(item->>'category') IS DISTINCT FROM public.hermes_name_fold_v1(target->>'typeName') THEN
       UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
       RETURN jsonb_build_object('kind','needs_input','reason','name_unresolved','field','category','wanted',item->>'category',
         'why','ambiguous','candidates',jsonb_build_array(jsonb_build_object('name',target->>'typeName')),'more',false); END IF;
     -- Re-entry from a legacy preview / web form has no statement receipt. Check each
     -- row against earlier active vouchers before inserting any of this batch's rows.
+    -- 05/12/2026: ngày lập nay mặc định là hôm nay (không còn là ngày in trên chứng từ) nên ngày phiếu / kỳ của lần ghi trước khác lần này;
+    -- không so ngày phiếu / kỳ nữa mà xét phiếu đang hiệu lực của chính người dùng LẬP trong 60 ngày qua (created_at), cùng toà, phòng, sổ,
+    -- số tiền, nội dung, hạng mục.
     SELECT ie.code INTO previous_code FROM public.income_expenses ie
       WHERE ie.organization_id=org AND ie.user_id=actor AND ie.type='EXPENSE' AND ie.deleted_at IS NULL AND ie.approval_status<>'CANCELLED'
+        AND ie.created_at>=now()-interval '60 days'
         AND ie.building_id=(target->>'buildingId')::uuid AND ie.room_id IS NOT DISTINCT FROM (target->>'roomId')::uuid
-        AND ie.account_id=(target->>'cashbookId')::uuid AND ie.voucher_date=(target->>'voucherDate')::date
+        AND ie.account_id=(target->>'cashbookId')::uuid
         AND ie.total_amount=(item->>'amount')::numeric AND public.hermes_name_fold_v1(ie.name)=public.hermes_name_fold_v1(item->>'content')
         AND EXISTS(SELECT 1 FROM public.income_expense_items line WHERE line.income_expense_id=ie.id AND line.income_expense_type_id=(target->>'typeId')::uuid
-          AND line.amount=(item->>'amount')::numeric AND line.start_date=(target->>'periodStart')::date AND line.end_date=(target->>'periodEnd')::date)
-      ORDER BY ie.id LIMIT 1;
+          AND line.amount=(item->>'amount')::numeric)
+      ORDER BY ie.created_at DESC,ie.id LIMIT 1;
     IF FOUND THEN
       UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
       RETURN jsonb_build_object('kind','needs_input','reason','name_unresolved','field','voucher','wanted',item->>'content',
@@ -437,7 +511,9 @@ BEGIN
     result:=jsonb_build_object('kind','applied','link','/income-expense','result',jsonb_build_object('uploadId',p_upload_id,
       'voucherCount',jsonb_array_length(vouchers),'photoCount',2,'totals',plan->'totals','vouchers',vouchers));
     RETURN app_private.hermes_action_receipt_finish_v1(p_binding,action,p_request_id,result);
-  EXCEPTION WHEN SQLSTATE 'HP001' THEN RETURN jsonb_build_object('kind','rejected','reason','evidence_required');
+  EXCEPTION WHEN SQLSTATE 'HP001' THEN
+      UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
+      RETURN jsonb_build_object('kind','rejected','reason','evidence_required');
     WHEN SQLSTATE 'HS002' THEN RAISE EXCEPTION 'hermes_statement_incomplete' USING ERRCODE='PT409';
     WHEN OTHERS THEN
       IF SQLSTATE IN ('40001','40P01','55P03','57014','PT409') THEN RAISE; END IF;
@@ -457,11 +533,11 @@ DO $check$
 DECLARE pins constant text[][]:=ARRAY[
   ARRAY['public.hermes_zalo_expense_statement_order_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb)','2f3d93445c93ab0ce1e65b639aefaa07','v','service_role'],
   ARRAY['app_private.hermes_statement_plan_v1(jsonb)','d423bc15d029ae8d23f75893c2d2ed25','i',''],
-  ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','47bb6fb842d93e8df8bdab82ad438e5b','v','hermes_store_executor'],
+  ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','cae29d321bf5de4199ef07cf48c250fb','v','hermes_store_executor'],
   ARRAY['app_private.hermes_statement_options_v1(jsonb,text)','6949e94979bca9e9b01802a51002a9c9','v',''],
   ARRAY['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)','9a672199347a3affc1b7c9b80a54301a','v','authenticated'],
-  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','008545ea72d0de2c38c9a4f533b74505','v','authenticated'],
-  ARRAY['app_private.hermes_statement_date_said_v1(text,date,text)','547690a3ba99a3c898ae2e776908b0c1','s','']];
+  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','922a38d5f82dc7e778f1008905c57794','v','authenticated'],
+  ARRAY['app_private.hermes_statement_date_said_v1(text,date,text)','2b548dec8e8c738bfa412970be9867d4','s','']];
   roles constant text[]:=ARRAY['anon','authenticated','service_role','hermes_store_executor'];
   v_fn pg_catalog.pg_proc; i int; r text;
 BEGIN

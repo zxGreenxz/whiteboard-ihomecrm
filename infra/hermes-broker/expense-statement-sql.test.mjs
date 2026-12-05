@@ -4,6 +4,7 @@ import { expenseSetup, file, binding, ORG, USER, CATEGORY, BUILDING, uid } from 
 import { SCOPE, RESTRICTED_CATEGORY } from './finance-fixture.mjs';
 import { ACCOUNT, INSTANCE, GENERATION } from '../hermes-zalo-router/private-command-fixture.mjs';
 import { isDienLanhText } from './expense-statement-input.mjs';
+import { actionFacts, rejectedDetail } from './broker.mjs';
 
 const action = 'expense.statement_create';
 const grants = ['income_expenses.add_photo', 'income_expenses.statement_create'];
@@ -159,6 +160,86 @@ test('authorized Zalo batch, CRM records and attachment evidence share one trans
     await db.query("UPDATE public.income_expenses SET approval_status='CANCELLED' WHERE id=$1",[first.id]);
     assert.equal((await apply(batch,grant)).result.voucherCount,5);
   });
+  // 05/12/2026 (review PR #583, chặn C1): ngày lập nay là hôm nay nên ngày phiếu / kỳ của phiếu cũ khác lần ghi lại; cửa chặn trùng xét phiếu
+  // đang hiệu lực LẬP trong 60 ngày qua (created_at) cùng toà, phòng, sổ, số tiền, nội dung, hạng mục — không so ngày phiếu / kỳ.
+  await task('a prior voucher created within 60 days blocks the batch whatever its voucher date; older or cancelled ones do not', async () => {
+    const {orderId}=await order(); const batch=build(orderId,5); const {grant}=await bind(batch); await install(orderId);
+    const legacy={items:[{...batch.items[3]}]}; delete legacy.items[0].sourceRow;
+    const preview=await run('expense.create','preview',uid(520),legacy);
+    assert.equal((await run('expense.create','apply',uid(520),legacy,{resolved:preview.resolved,basis:preview.basis})).kind,'applied');
+    const prior=(await examine()).rows[0].id;
+    const age=(days,status='UNAPPROVED')=>db.query(`UPDATE public.income_expenses SET created_at=now()-make_interval(days=>$2::int),
+      voucher_date=((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date-$2::int),approval_status=$3 WHERE id=$1`,[prior,days,status]);
+    const outcome=async label=>{ await db.exec('SAVEPOINT c1'); const out=await apply(batch,grant);
+      const count=(await examine()).rows.length; await db.exec('ROLLBACK TO SAVEPOINT c1'); t.diagnostic(`C1 ${label}: ${out.kind} ${out.field??''} vouchers=${count}`);
+      return [out.kind,out.field,count]; };
+    const blocked=['needs_input','voucher',1], written=['applied',undefined,6];
+    await age(0); assert.deepEqual(await outcome('phiếu cũ hôm nay (đối chứng)'),blocked);
+    await age(1); assert.deepEqual(await outcome('phiếu cũ hôm qua'),blocked);
+    await age(35); assert.deepEqual(await outcome('phiếu cũ tháng trước (35 ngày)'),blocked);
+    await age(61); assert.deepEqual(await outcome('phiếu cũ quá 60 ngày (61 ngày)'),written);
+    await age(1,'CANCELLED'); assert.deepEqual(await outcome('phiếu cũ hôm qua đã huỷ'),written);
+  });
+  // 05/12/2026 (review PR #583, N1): mọi nhánh từ chối / hỏi lại TRƯỚC khi ghi đặt needs_resolution ⇒ lệnh mới kèm cùng hai ảnh làm mới được
+  // lệnh. Bất biến: lô đã có biên nhận không bao giờ được gắn kế hoạch mới, kể cả khi cờ bị bật lại.
+  await task('every refusal before writing lets a fresh command renew the batch; a written batch never takes another plan', async () => {
+    const flag=async id=>(await db.query('SELECT needs_resolution n FROM app_private.hermes_expense_statement_orders WHERE order_id=$1',[id])).rows[0].n;
+    const clear=id=>db.query('UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=false WHERE order_id=$1',[id]);
+    const {orderId}=await order('n1-0'); const p=build(orderId,3); const {grant}=await bind(p);
+    const changed={...p,items:p.items.map(row=>({...row,content:row.content+' (sửa)'}))};
+    // request_conflict của lô chưa ghi.
+    assert.equal((await bind(changed)).reason,'request_conflict'); assert.equal(await flag(orderId),true);
+    // Ảnh thiếu ở bước ghi (HP001 ⇒ evidence_required).
+    await clear(orderId); assert.equal((await apply(p,grant)).reason,'evidence_required'); assert.equal(await flag(orderId),true);
+    // Lõi giải từ chối (hạng mục luồng hệ thống ⇒ web_only), ở một lệnh khác với cặp ảnh khác.
+    const otherMedia=media.map(f=>({...f,sha256:f.sha256.replace(/^./,'e')}));
+    const {orderId:other}=await order('n1-1',{images:otherMedia});
+    const flow=build(other,1,{content:'chi hoa hồng sale',category:'hoa hồng'}); flow.photos=photos.map((f,i)=>({...f,sha256:otherMedia[i].sha256}));
+    const flowGrant=(await bind(flow)).grant; await install(other,otherMedia);
+    assert.deepEqual(await apply(flow,flowGrant),{kind:'rejected',reason:'web_only'}); assert.equal(await flag(other),true);
+    // Gửi lại lệnh kèm cùng hai ảnh ⇒ làm mới; kế hoạch mới bind được và ghi một lần.
+    await install(orderId);
+    assert.equal((await order('n1-2')).orderId,orderId);
+    const fresh=await bind(changed); assert.notEqual(fresh.grant,grant);
+    const written=await apply(changed,fresh.grant); assert.equal(written.kind,'applied',JSON.stringify(written));
+    // Bất biến sau khi ghi: request_conflict không bật cờ; cờ bị bật tay cũng không làm mới lệnh có biên nhận.
+    await clear(orderId);
+    assert.equal((await bind(p)).reason,'request_conflict'); assert.equal(await flag(orderId),false);
+    await db.query('UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true,expires_at=now()-interval \'1 day\' WHERE order_id=$1',[orderId]);
+    const state=()=>db.query('SELECT bound_params b,grant_key g,needs_resolution n FROM app_private.hermes_expense_statement_orders WHERE order_id=$1',[orderId]).then(r=>r.rows[0]);
+    const kept=await state();
+    assert.equal((await order('n1-3',{command:'Lập lại, ngày lập hôm nay'})).orderId,orderId);
+    assert.deepEqual(await state(),kept,'lệnh đã có biên nhận không được làm mới');
+    assert.equal((await bind(p)).reason,'request_conflict');
+    assert.deepEqual(await bind(changed),{grant:fresh.grant,replay:true});
+    assert.deepEqual(await apply(changed,fresh.grant),written);
+    assert.equal((await examine()).rows.length,3);
+  });
+  // 05/12/2026 (review PR #583, Nit 2 và 3): sổ chốt tới HÔM NAY ⇒ dữ kiện today='locked' và câu của broker không đưa lối ra "lập lại với ngày
+  // hôm nay"; tên toà / sổ dài toàn emoji vẫn hợp khuôn broker (cắt theo ký tự ≤ 100 đơn vị UTF-16), không bao giờ thành backend_unavailable.
+  await task('a cashbook closed through today offers no today exit; long emoji names are cut by character within the broker shape', async () => {
+    await db.query("INSERT INTO app_private.cashbook_closures(cashbook_id,closed_through) SELECT id,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date FROM public.accounts WHERE organization_id=$1",[ORG]);
+    const {orderId}=await order(); const p=build(orderId,3); const {grant}=await bind(p); await install(orderId);
+    const out=await apply(p,grant);
+    assert.equal(out.reason,'period_locked',JSON.stringify(out)); assert.equal(out.facts.lock,'cashbook'); assert.equal(out.facts.today,'locked');
+    const detail=rejectedDetail('period_locked',undefined,actionFacts('period_locked',out.facts));
+    assert.ok(detail.endsWith('Cách xử lý: nhờ người giữ sổ mở lại sổ quỹ.'),detail); assert.ok(!detail.includes('lập lại với ngày hôm nay'),detail);
+    assert.equal((await examine()).rows.length,0); assert.equal(await (async()=>(await db.query('SELECT needs_resolution n FROM app_private.hermes_expense_statement_orders WHERE order_id=$1',[orderId])).rows[0].n)(),true);
+    const day=(await db.query(`SELECT to_char(m2,'YYYY-MM') m2,to_char(m2+14,'YYYY-MM-DD') m2d,d::text today
+      FROM (SELECT d,(date_trunc('month',d)-interval '2 month')::date m2 FROM (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date d) x) y`)).rows[0];
+    await db.query('INSERT INTO public.profit_monthly VALUES($1,$2::date,now())',[BUILDING,day.m2+'-01']);
+    const facts=async (building,cashbook,date)=>(await db.query("SELECT app_private.hermes_expense_lock_facts_v1($1::jsonb,NULL,'row',false) f",[JSON.stringify([{
+      buildingId:BUILDING,buildingName:building,voucherDate:date,cashbookId:(await db.query('SELECT id FROM public.accounts WHERE organization_id=$1 ORDER BY id LIMIT 1',[ORG])).rows[0].id,
+      cashbookName:cashbook,periodStart:date,periodEnd:date}])])).rows[0].f;
+    const emoji='🏢'.repeat(150), edge='A'.repeat(99)+'🏢tail';
+    const profit=await facts(emoji,emoji,day.m2d);
+    assert.equal(profit.building,'🏢'.repeat(50)); assert.ok(actionFacts('period_locked',profit),JSON.stringify(profit));
+    assert.equal((await facts(edge,edge,day.m2d)).building,'A'.repeat(99));
+    const book=await facts(emoji,edge,day.today);
+    assert.deepEqual([book.lock,book.building,book.cashbook,book.today],['cashbook','🏢'.repeat(50),'A'.repeat(99),'locked']);
+    assert.ok(actionFacts('period_locked',book),JSON.stringify(book));
+    assert.equal((await facts('   ','\u0007',day.today)).building,'(chưa đặt tên)');
+  });
   await task('an expired uncommitted grant and revoked opt-in deny all rows', async () => {
     const {orderId} = await order(); const p = build(orderId); const {grant}=await bind(p); await install(orderId);
     await db.exec("UPDATE app_private.hermes_expense_statement_orders SET expires_at=now()-interval '1 hour'");
@@ -246,7 +327,9 @@ test('authorized Zalo batch, CRM records and attachment evidence share one trans
   // 04/12/2026 (bot từng lấy ngày làm dịch vụ trên ảnh làm ngày phiếu và báo sai "kỳ tháng 11 đã chốt"). Ngày tính tương đối theo hôm nay giờ
   // Việt Nam: m2 = tháng trước nữa (đã chốt lợi nhuận trong ca cần), m0 = tháng này.
   const days = async () => (await db.query(`SELECT d::text today,to_char(m2,'YYYY-MM') m2,to_char(m2+14,'YYYY-MM-DD') m2d,to_char(m2+14,'DD/MM') m2dm,
-    to_char(m2+15,'YYYY-MM-DD') m2next,to_char(date_trunc('month',d),'YYYY-MM') m0,to_char(d-1,'YYYY-MM-DD') yesterday
+    to_char(m2+15,'YYYY-MM-DD') m2next,to_char(date_trunc('month',d),'YYYY-MM') m0,to_char(d-1,'YYYY-MM-DD') yesterday,to_char(d-2,'YYYY-MM-DD') before,
+    to_char(date_trunc('month',d)-interval '1 month','YYYY-MM') m1,to_char(d+1,'YYYY-MM-DD') tomorrow,to_char(d+1,'DD/MM') tomorrowdm,
+    to_char(d+1-interval '1 year','YYYY-MM-DD') tomorrowlast,to_char(date_trunc('month',d)+interval '1 month','YYYY-MM') next
     FROM (SELECT d,(date_trunc('month',d)-interval '2 month')::date m2 FROM (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date d) x) y`)).rows[0];
   const dated = ids => db.query(`SELECT ie.voucher_date::text d,it.start_date::text s,it.end_date::text e FROM public.income_expenses ie
     JOIN public.income_expense_items it ON it.income_expense_id=ie.id WHERE ie.id=ANY($1::uuid[]) ORDER BY ie.code`, [ids]);
@@ -261,24 +344,51 @@ test('authorized Zalo batch, CRM records and attachment evidence share one trans
     assert.deepEqual((await dated(out.result.vouchers.map(v=>v.voucherId))).rows,Array.from({length:5},()=>({d:day.today,s:day.today,e:day.today})));
     assert.ok(day.today.startsWith(day.m0));
   });
-  await task('a table date is bound only when the latest command says it; ordinary captions and photo dates do not count', async () => {
+  // 05/12/2026 (review PR #583): ngày / kỳ chỉ "đã nói" khi đứng NGAY SAU cụm chỉ ý lập / ghi sổ; mỗi câu một ca, dương lẫn âm.
+  await task('a table date is bound only after a voucher-date or period phrase of the latest command; service dates, rooms and counts do not count', async () => {
     const day = await days();
-    const said='SELECT app_private.hermes_statement_date_said_v1($1,$2::date,$3) ok';
-    const [y,m,d]=day.m2d.split('-');
-    for (const [text,date,period,ok] of [[`Lập phiếu theo bảng kê, ngày ${d}/${m}`,day.m2d,null,true],[`ngày ${+d}-${+m}-${y}`,day.m2d,null,true],
-      [`ngày ${+d} tháng ${+m}`,day.m2d,null,true],[`ngày ${d}/${m}/${+y-1}`,day.m2d,null,false],[`ngày ${d}/${m}`,day.m2next,null,false],
-      ['lập với ngày hôm qua',day.yesterday,null,true],[sourceText,day.today,null,false],[`kỳ tháng ${+m}`,null,day.m2,true],[`T${m}`,null,day.m2,true],
-      [`kỳ ${m}/${y}`,null,day.m2,true],[`tháng ${m}/${+y-1}`,null,day.m2,false],['không nói tháng',null,day.m2,false],[null,day.today,null,false]]) {
-      assert.equal((await db.query(said,[text,date,period])).rows[0].ok,ok,`${text} ${date} ${period}`);
-    }
-    const {orderId}=await order(); const p={...build(orderId,2),voucherDate:day.today};
-    assert.deepEqual(await bind(p),{outcome:'rejected',reason:'invalid_params',facts:{field:'voucherDate',why:'not_said'}});
-    assert.deepEqual(await bind({...build(orderId,2),period:day.m0}),{outcome:'rejected',reason:'invalid_params',facts:{field:'period',why:'not_said'}});
+    const said=(text,date,period)=>db.query('SELECT app_private.hermes_statement_date_said_v1($1,$2::date,$3) ok',[text,date,period]).then(r=>r.rows[0].ok);
+    const [y,m,d]=day.m2d.split('-'); const dm=`${d}/${m}`, D=day.m2d, P=day.m2;
+    const cases=[
+      [`ngày lập ${dm}`,D,null,true],[`Lập phiếu theo bảng kê, ngày lập ${dm}.`,D,null,true],[`NGÀY LẬP ${dm}/${y}`,D,null,true],
+      [`ngay lap ${+d}-${+m}-${y%100}`,D,null,true],[`ngày lập mùng ${+d} tháng ${+m}`,D,null,true],[`lập ngày ${+d} tháng ${+m} năm ${y}`,D,null,true],
+      [`Tạo phiếu chi, ngày phiếu: ${d}.${m}`,D,null,true],[`ngày lập phiếu ${dm}`,D,null,true],[`lập phiếu ngày ${dm}`,D,null,true],[`ngày chi ${dm}`,D,null,true],
+      [`ngày hạch toán ${dm}`,D,null,true],[`ngày ghi sổ ${dm}`,D,null,true],[`ghi sổ ngày ${dm}`,D,null,true],[`ghi ngày ${dm}`,D,null,true],
+      [`lấy ngày ${dm}, gắn cả hai ảnh`,D,null,true],[`ngày lập là ${dm}`,D,null,true],['ngày lập hôm qua',day.yesterday,null,true],
+      ['Lập ngày hôm nay',day.today,null,true],['ghi ngày hôm kia',day.before,null,true],
+      ...(day.tomorrowdm==='29/02'?[]:[[`ngày lập ${day.tomorrowdm}`,day.tomorrowlast,null,true]]),
+      [`Vệ sinh máy lạnh ngày ${dm}`,D,null,false],[`phòng ${dm} toà A`,D,null,false],[`Lập phiếu theo bảng kê, ngày ${dm}`,D,null,false],[dm,D,null,false],
+      [`ngày lập ${dm}/${+y-1}`,D,null,false],[`ngày lập ${dm}`,day.m2next,null,false],[`ngày lập ${dm}, ngày lập ${day.m2next.slice(8)}/${m}`,D,null,false],
+      ['ngày lập 500.000đ',D,null,false],[`ngày lập PC${y.slice(2)}${m}001`,D,null,false],['ký 12 phiếu chi',D,null,false],['lập ngay 3 phiếu chi',D,null,false],
+      ['lập với ngày hôm qua',day.yesterday,null,false],['lập ngày hôm qua',day.today,null,false],[`ngày lập ${day.tomorrowdm}`,day.tomorrow,null,false],
+      ['ngày lập 31/02',D,null,false],[sourceText,day.today,null,false],[null,day.today,null,false],
+      [`kỳ tháng ${+m}`,null,P,true],[`Lập theo bảng kê, kỳ tháng ${m},`,null,P,true],[`KỲ THÁNG ${+m}/${y}`,null,P,true],[`ky thang ${+m} nam ${y}`,null,P,true],
+      [`tính vào tháng ${+m}`,null,P,true],[`ghi vào tháng ${m}`,null,P,true],[`thuộc tháng ${+m}`,null,P,true],[`kỳ ${m}/${y}`,null,P,true],
+      ['tính vào tháng này',null,day.m0,true],['kỳ tháng trước',null,day.m1,true],[`ngày lập ${dm}, kỳ tháng ${+m}`,D,P,true],
+      [`T${m}`,null,P,false],[`P.T${+m} toà A`,null,P,false],[`ký ${+m} phiếu chi`,null,P,false],[`tháng ${+m}`,null,P,false],[`${m}/${y}`,null,P,false],
+      [`kỳ tháng ${m}/${+y-1}`,null,P,false],[`kỳ ${m}/${y.slice(2)}`,null,P,false],['tháng này',null,day.m0,false],[`kỳ tháng ${+day.next.slice(5)}`,null,day.next,false],
+      ['không nói tháng',null,P,false],[`ngày lập ${dm}`,D,P,false]];
+    const wrong=[];
+    for (const [text,date,period,ok] of cases) if (await said(text,date,period)!==ok) wrong.push(`${text} | ${date} | ${period} ⇒ ${!ok}`);
+    assert.deepEqual(wrong,[]);
+    // Bind: báo đúng trường lỗi; ngày / kỳ sau hôm nay bị từ chối dù câu có nói; lô bị từ chối đặt needs_resolution.
+    const flag=async id=>(await db.query('SELECT needs_resolution n FROM app_private.hermes_expense_statement_orders WHERE order_id=$1',[id])).rows[0].n;
+    const refused=(field,why)=>({outcome:'rejected',reason:'invalid_params',facts:{field,why}});
+    const {orderId}=await order('say0'); const p=build(orderId,2);
+    assert.deepEqual(await bind({...p,voucherDate:day.today}),refused('voucherDate','not_said')); assert.equal(await flag(orderId),true);
+    assert.deepEqual(await bind({...p,period:day.m0}),refused('period','not_said'));
+    assert.equal((await order('say1',{command:`Lập phiếu theo bảng kê, ngày lập ${dm}`})).orderId,orderId);
+    assert.deepEqual(await bind({...p,voucherDate:D,period:P}),refused('period','not_said'));
+    assert.equal((await order('say2',{command:`ngày lập ${day.tomorrowdm}, kỳ tháng ${+day.next.slice(5)}`})).orderId,orderId);
+    assert.deepEqual(await bind({...p,voucherDate:day.tomorrow}),refused('voucherDate','future'));
+    assert.deepEqual(await bind({...p,period:day.next}),refused('period','future'));
+    assert.equal((await order('say3',{command:`ngày lập ${dm}, kỳ tháng ${+m}`})).orderId,orderId);
+    assert.match((await bind({...p,voucherDate:D,period:P})).grant,/^[0-9a-f]{64}$/);
   });
   await task('a said table date in a locked month is refused by source row; the same pair resent for today writes once', async () => {
     const day = await days();
     await db.query('INSERT INTO public.profit_monthly VALUES($1,$2::date,now())',[BUILDING,day.m2+'-01']);
-    const {orderId}=await order('dated',{command:'Tạo phiếu chi theo bảng kê, gắn cả hai ảnh, ngày '+day.m2dm});
+    const {orderId}=await order('dated',{command:'Tạo phiếu chi theo bảng kê, gắn cả hai ảnh, ngày lập '+day.m2dm});
     const base=build(orderId,5); base.items.forEach((row,i)=>{row.sourceRow=[2,3,5,8,9][i];});
     const p={...base,voucherDate:day.m2d};
     const {grant}=await bind(p); await install(orderId);
