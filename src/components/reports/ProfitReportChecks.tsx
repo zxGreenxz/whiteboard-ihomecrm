@@ -20,7 +20,8 @@ import type {
 // đủ" chỉ hiện khi KHÔNG còn khoản thiếu/trùng nào.
 // =============================================================================
 
-type Section = "missing" | "duplicate" | "stale";
+export type ProfitCheckSection = "missing" | "duplicate" | "stale";
+type Section = ProfitCheckSection;
 type Tone = "red" | "amber" | "yellow" | "neutral";
 
 export interface ProfitReportChecksProps {
@@ -294,12 +295,13 @@ const MOBILE_DOT: Record<Tone, string> = {
   neutral: "bg-[#b5ae9f]",
 };
 
-function Detail({
+/** Bảng chi tiết của một nhóm cảnh báo (dùng cả ở tấm cảnh báo điện thoại của Báo cáo LN). */
+export function ProfitCheckDetail({
   section,
   checks,
   onCreateExpense,
 }: {
-  section: Section;
+  section: ProfitCheckSection;
   checks: ProfitReportChecksResult;
   onCreateExpense?: (cell: FixedFeeCell) => void;
 }) {
@@ -346,7 +348,7 @@ export default function ProfitReportChecks({
                 </button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-[min(92vw,460px)] max-h-[70vh] overflow-y-auto p-0">
-                <Detail section={c.section} checks={checks} onCreateExpense={onCreateExpense} />
+                <ProfitCheckDetail section={c.section} checks={checks} onCreateExpense={onCreateExpense} />
               </PopoverContent>
             </Popover>
           ) : (
@@ -389,7 +391,7 @@ export default function ProfitReportChecks({
       </div>
       {shown && checks && (
         <div className="mt-2 -mx-[11px] border-t">
-          <Detail section={shown} checks={checks} onCreateExpense={onCreateExpense} />
+          <ProfitCheckDetail section={shown} checks={checks} onCreateExpense={onCreateExpense} />
         </div>
       )}
     </div>

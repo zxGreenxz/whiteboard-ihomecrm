@@ -2,15 +2,13 @@ import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useProfitCommissionChecks, type ProfitCommissionScope } from '@/hooks/useProfitCommissionChecks';
-import { commissionCheckLabel, commissionMonthLabel, commissionPaymentLabel, type ProfitCommissionCheck } from '@/lib/profitCommissionChecks';
+import { commissionCheckLabel, commissionMonthLabel, commissionNeedsReview as needsReview, commissionPaymentLabel, type ProfitCommissionCheck } from '@/lib/profitCommissionChecks';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { LoadingState } from '@/components/loading/LoadingState';
 
 const VoucherDetail = lazy(() => import('@/components/income-expenses/IncomeExpenseDetailDialog'));
-const needsReview = (row: ProfitCommissionCheck) => row.state === 'MISSING' || row.state === 'DUPLICATE' || row.state === 'UNVERIFIED'
-  || row.vouchers.some(v => v.conflict || v.status === 'unknown' || v.status === 'reversed' || (v.status === 'paid' && !v.postedOn));
 
 function reviewSummary(issues: ProfitCommissionCheck[], missing: number, orphans: number, completeVisibility: boolean) {
   const vouchers = issues.reduce((count, row) => count + row.vouchers.length, orphans);
@@ -53,7 +51,10 @@ export function CommissionCheckRows({ rows, onVoucher }: {
 }
 
 /** Shared read-only report block. Details open the same voucher viewer used by Thu/Chi. */
-export default function ProfitCommissionChecks(scope: ProfitCommissionScope) {
+export default function ProfitCommissionChecks({ defaultOpen = false, ...scope }: ProfitCommissionScope & {
+  /** Mở sẵn phần chi tiết (vd khi đã chạm vào mục hoa hồng trong tấm cảnh báo điện thoại). */
+  defaultOpen?: boolean;
+}) {
   const query = useProfitCommissionChecks(scope);
   const [showAll, setShowAll] = useState(false);
   const [voucherId, setVoucherId] = useState<string | null>(null);
@@ -66,7 +67,7 @@ export default function ProfitCommissionChecks(scope: ProfitCommissionScope) {
   const summary = query.isError ? 'Chưa tải được kết quả' : query.isPending || !query.data ? 'Đang tải…'
     : reviewSummary(issues, missing, query.data.orphans.length, query.data.completeVisibility);
   return <section aria-label="Đối chiếu hoa hồng hợp đồng" className="rounded-xl border bg-background">
-    <Collapsible>
+    <Collapsible defaultOpen={defaultOpen}>
       <h3>
         <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-muted/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:px-4">
           <span className="flex flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
