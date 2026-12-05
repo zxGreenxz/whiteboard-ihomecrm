@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-05T10:34:43.490Z",
+  "generatedAt": "2026-12-05T12:37:39.973Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -15277,11 +15277,12 @@
       "version": "20261205153000",
       "name": "hermes_statement_income_v1",
       "scheme": "timestamp14",
-      "sha256": "c01e8616fd83f5276e2c210da3f709374431b374e5cb1982965590fb1b388379",
+      "sha256": "35c34104a8b06ec634bfb95988407e4ddfa83ea4f2d9e5c05588ba4db754817f",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
         "function:app_private.hermes_statement_income_category_ok_v1",
+        "function:app_private.hermes_statement_income_types_v1",
         "function:app_private.hermes_statement_income_right_v1",
         "function:app_private.hermes_statement_income_resolve_v1"
       ]

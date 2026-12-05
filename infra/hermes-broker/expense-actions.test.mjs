@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 // external-group-mount nạp broker.mjs ngược lại: nạp trước (như tool-argument-shape.test.mjs).
 import './external-group-mount.mjs';
-import { createBroker } from './broker.mjs';
+import { createBroker, rejectedDetail } from './broker.mjs';
 import { createDependencyScope } from './dependency-scope.mjs';
 import { createActionCatalog, validateActionParams } from './action-catalog.mjs';
 import { createActionRuntime } from './action-runtime.mjs';
@@ -160,7 +160,7 @@ test('Đợt 4: dòng thu hồi của bảng kê thành phiếu thu sau bản xe
     + 'kể cả 1 dòng nghi trùng · mã XT-ACDE34';
   const rows = [{ sourceRow: 1, building: '95AB', room: '201', amount: 160000, content: 'Vệ sinh máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' },
     { sourceRow: 2, building: 'Toà Thử', amount: 250000, content: 'Nạp gas máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' }];
-  const incomeRows = [{ sourceRow: 3, building: '95AB', room: '301', amount: 300000, content: 'Thợ mua lại 2 máy lạnh cũ', category: 'Bán máy lạnh hư', cashbook: 'Sổ thử' }];
+  const incomeRows = [{ sourceRow: 3, building: '95AB', room: '301', amount: 300000, content: 'Thợ mua lại 2 máy lạnh cũ', category: 'Bán đồ cũ', cashbook: 'Sổ thử' }];
   const shown = { voucherCount: 2, totals, voucherDate: '2026-12-05', rows, duplicates: [{ sourceRow: 3, code: 'PTTHU01', voucherDate: '2026-11-20' }],
     incomes: incomeRows, incomeTotal: 300000, incomeMode: 'create', line };
   const env = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: shown }) });
@@ -172,7 +172,10 @@ test('Đợt 4: dòng thu hồi của bảng kê thành phiếu thu sau bản xe
     [{ ...params, incomes: [{ ...incomes[0], sourceRow: 2 }] }, /^Số thứ tự dòng \(sourceRow\) của các dòng thu hồi phải tăng dần/],
     [{ ...params, incomes: [{ ...incomes[0], amount: 150000 }, { ...incomes[0], sourceRow: 3, amount: 150000 }] }, /^Số thứ tự dòng \(sourceRow\)/],
     [{ ...params, incomes: Array.from({ length: 29 }, (_, i) => ({ ...incomes[0], sourceRow: 3 + i, amount: i ? 1 : 300000 - 28 })) },
-      /^Bảng kê có 2 dòng chi và 29 dòng thu hồi; một lệnh tối đa 30 dòng/]]) {
+      /^Bảng kê có 2 dòng chi và 29 dòng thu hồi; một lệnh tối đa 30 dòng/],
+    // Review #588 Nit 2: thu hồi lớn hơn chi (thực trả âm) qua được khuôn tham số và bị từ chối với đúng lý do (không "Thiếu hoặc sai: totals.paid").
+    [{ ...params, incomes: [{ ...incomes[0], amount: 500000 }], totals: { ...totals, offset: -500000, paid: -90000 } },
+      /^Tổng thu hồi của bảng \(500\.000 đ\) lớn hơn tổng chi \(410\.000 đ\) nên thực trả âm; bot chỉ lập bảng kê có thực trả từ 0 đ trở lên\. Bảng này lập trên web/]]) {
     const out = await env.call({ action, params: bad });
     assert.deepEqual([out.outcome, out.reason], ['needs_input', 'invalid_params'], JSON.stringify(bad.incomes).slice(0, 80));
     assert.match(out.detail, detail);
@@ -196,7 +199,7 @@ test('Đợt 4: dòng thu hồi của bảng kê thành phiếu thu sau bản xe
     '- Dòng 1: Vệ sinh máy lạnh · 160.000 đ · 95AB / phòng 201 · hạng mục Điện lạnh · sổ Sổ thử',
     '- Dòng 2: Nạp gas máy lạnh · 250.000 đ · Toà Thử · hạng mục Điện lạnh · sổ Sổ thử',
     'Phiếu thu cho khoản thu hồi: 1 phiếu, tổng 300.000 đ.',
-    '- Dòng 3: Thợ mua lại 2 máy lạnh cũ · 300.000 đ · 95AB / phòng 301 · hạng mục Bán máy lạnh hư · sổ Sổ thử',
+    '- Dòng 3: Thợ mua lại 2 máy lạnh cũ · 300.000 đ · 95AB / phòng 301 · hạng mục Bán đồ cũ · sổ Sổ thử',
     'Thực trả: 110.000 đ. Ngày lập: 05/12/2026.',
     'Nghi trùng phiếu đã có: dòng 3 (phiếu PTTHU01 lập 20/11/2026) — trả lời ok là vẫn lập cả các dòng này.', line].join('\n'));
   assert.equal(out.tinXemTruoc.split('\n').at(-1), out.dongXacNhan, 'dòng xác nhận đứng cuối tin');
@@ -226,9 +229,21 @@ test('Đợt 4: dòng thu hồi của bảng kê thành phiếu thu sau bản xe
   await assert.rejects(stray.broker.callTool(TOKEN, 'crm_action_run', { action, params: { ...plainParams, totals: plainTotals } }), { code: 'backend_unavailable' });
   // Hỏi lại hạng mục của dòng thu hồi: câu nêu đúng incomes#k; các dòng chi ở nhiều sổ ⇒ hỏi một sổ cho cả bảng.
   const ask = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', field: 'category', wanted: '',
-    why: 'unspecified', candidates: [{ name: 'Bán máy lạnh hư' }, { name: 'Thu khác' }], more: false, item: 3 }) }).call({ action, params });
+    why: 'unspecified', candidates: [{ name: 'Bán đồ cũ' }, { name: 'Thu khác' }], more: false, item: 3 }) }).call({ action, params });
   assert.equal(ask.outcome, 'needs_input'); assert.match(ask.detail, /^Dòng thu hồi incomes#1: /);
-  assert.deepEqual(ask.candidates, [{ name: 'Bán máy lạnh hư' }, { name: 'Thu khác' }]);
+  assert.deepEqual(ask.candidates, [{ name: 'Bán đồ cũ' }, { name: 'Thu khác' }]);
+  // Review #588 Nit 1 (ca R4): hàm ghi web từ chối phiếu THU của dòng thu hồi (item = số dòng chi + k) ⇒ lỗi nêu "Dòng thu hồi incomes#k"
+  // kèm incomeItem, không "Khoản 3" (bảng chỉ có 2 dòng chi); lỗi ở dòng chi vẫn "Khoản n" + item; lớp MCP chỉ cho qua đúng khuôn này.
+  const refusedIncome = setup(t, { action: keys, respond: () => ({ kind: 'rejected', reason: 'crm_refused', item: 3 }) });
+  await assert.rejects(refusedIncome.broker.callTool(TOKEN, 'crm_action_run', { action, params }), error => error.code === 'action_rejected' &&
+    error.reason === 'crm_refused' && error.item === undefined && error.incomeItem === 1 && error.detail === `Dòng thu hồi incomes#1: ${ACTION_REASONS.crm_refused.text}`);
+  const refusedExpense = setup(t, { action: keys, respond: () => ({ kind: 'rejected', reason: 'crm_refused', item: 2 }) });
+  await assert.rejects(refusedExpense.broker.callTool(TOKEN, 'crm_action_run', { action, params }), error => error.code === 'action_rejected' &&
+    error.item === 2 && error.incomeItem === undefined && error.detail === `Khoản 2: ${ACTION_REASONS.crm_refused.text}`);
+  const lockedIncome = await setup(t, { action: keys, respond: () => ({ kind: 'rejected', reason: 'date_out_of_range', item: 3 }) }).call({ action, params });
+  assert.deepEqual([lockedIncome.outcome, lockedIncome.detail], ['needs_input', `Dòng thu hồi incomes#1: ${ACTION_REASONS.date_out_of_range.text}`]);
+  assert.equal(rejectedDetail('crm_refused', undefined, undefined, 2), `Dòng thu hồi incomes#2: ${ACTION_REASONS.crm_refused.text}`);
+  assert.equal(rejectedDetail('crm_refused', 2, undefined, 31), `Khoản 2: ${ACTION_REASONS.crm_refused.text}`, 'incomeItem ngoài 1–30 bị bỏ');
   const books = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', field: 'cashbook', wanted: '',
     why: 'unspecified', candidates: [{ name: 'Sổ A' }, { name: 'Sổ B' }], more: false }) }).call({ action, params });
   assert.match(books.detail, /^Các dòng chi của bảng kê đang ở nhiều sổ quỹ \(Sổ A, Sổ B\) nên chưa biết lập phiếu thu .* cashbook đó trên MỌI dòng chi\.$/);
@@ -416,6 +431,13 @@ test('Mốc 4 (review): lô bị từ chối nói khoản số mấy — lỗi k
   outcome = { kind: 'rejected', reason: 'date_out_of_range', item: 2 };
   const asked = await env.call({ action: 'expense.create', params });
   assert.deepEqual([asked.outcome, asked.reason, asked.detail], ['needs_input', 'date_out_of_range', `Khoản 2: ${ACTION_REASONS.date_out_of_range.text}`]);
+  // Bảng kê Đợt 4 (review #588 Nit 1): "Dòng thu hồi incomes#k" chỉ dành cho expense.statement_create; expense.create báo item lớn hơn
+  // số dòng vẫn là "Khoản N" / "Mục #N", không incomeItem.
+  outcome = { kind: 'rejected', reason: 'period_locked', item: 3 };
+  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', params }), error => error.code === 'action_rejected' &&
+    error.item === 3 && error.incomeItem === undefined && error.detail === `Khoản 3: ${ACTION_REASONS.period_locked.text}`);
+  outcome = { kind: 'needs_input', reason: 'name_unresolved', field: 'category', wanted: 'A', why: 'not_visible', candidates: [], more: false, item: 3 };
+  assert.match((await env.call({ action: 'expense.create', params })).detail, /^Mục #3: /);
   const fullBatch = { items: Array.from({ length: 30 }, () => ITEM) };
   outcome = { kind: 'rejected', reason: 'period_locked', item: 30 };
   await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', params: fullBatch }), error => error.item === 30 &&

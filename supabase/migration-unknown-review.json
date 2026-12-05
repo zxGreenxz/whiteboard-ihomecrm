@@ -1218,26 +1218,31 @@
       ]
     },
     "supabase/migrations/20261205153000_hermes_statement_income_v1.sql": {
-      "sha256": "c01e8616fd83f5276e2c210da3f709374431b374e5cb1982965590fb1b388379",
+      "sha256": "35c34104a8b06ec634bfb95988407e4ddfa83ea4f2d9e5c05588ba4db754817f",
       "missingObjects": [
         "function:app_private.hermes_statement_income_category_ok_v1",
+        "function:app_private.hermes_statement_income_types_v1",
         "function:app_private.hermes_statement_income_right_v1",
         "function:app_private.hermes_statement_income_resolve_v1"
       ],
       "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Bảng kê phiếu chi Zalo Đợt 4: dòng thu hồi của chính bảng kê thành phiếu THU trong cùng lệnh, cùng giao dịch, chỉ sau bản xem trước + «ok» thật; ba hàm mới (bộ giải dòng thu hồi INVOKER, hàm kiểm hạng mục THU và hàm quyền lập phiếu thu DEFINER không cấp cho ai) cùng thay thân plan, bước ghi và vỏ có ghim md5 thân đang sống sau 20261205093000. Ba hàm vắng trên production vì migration chưa áp; các migration bảng kê trước (20261204065229 / 20261204065232 / 20261205093000) cũng đang chờ forward lane. Áp sau 20261205093000. Chưa áp TEST hay production. Đã chạy hai lượt trên PGlite của fixture Thu chi Hermes.",
+      "lyLe": "Bảng kê phiếu chi Zalo Đợt 4: dòng thu hồi của chính bảng kê thành phiếu THU trong cùng lệnh, cùng giao dịch, chỉ sau bản xem trước + «ok» thật; bốn hàm mới (bộ giải dòng thu hồi INVOKER; tập hạng mục THU dùng được DEFINER chỉ trả cho thành viên ACTIVE, cấp authenticated để vỏ gọi theo OID; hàm kiểm hạng mục THU và hàm quyền lập phiếu thu DEFINER không cấp cho ai) cùng thay thân plan, bước ghi và vỏ có ghim md5 thân đang sống sau 20261205093000. Bốn hàm vắng trên production vì migration chưa áp; các migration bảng kê trước (20261204065229 / 20261204065232 / 20261205093000) cũng đang chờ forward lane. Áp sau 20261205093000. Chưa áp TEST hay production. Đã chạy hai lượt trên PGlite của fixture Thu chi Hermes.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261205153000_hermes_statement_income_v1.sql:146",
+          "duong_dan": "supabase/migrations/20261205153000_hermes_statement_income_v1.sql:152",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_statement_income_category_ok_v1(p_org uuid,p_type uuid)"
         },
         {
-          "duong_dan": "supabase/migrations/20261205153000_hermes_statement_income_v1.sql:161",
+          "duong_dan": "supabase/migrations/20261205153000_hermes_statement_income_v1.sql:168",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_statement_income_types_v1(p_org uuid)"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261205153000_hermes_statement_income_v1.sql:178",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_statement_income_right_v1(p_org uuid,p_user uuid,p_cashbook uuid,p_buildings uuid[])"
         },
         {
-          "duong_dan": "supabase/migrations/20261205153000_hermes_statement_income_v1.sql:177",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_statement_income_resolve_v1(p_organization_id uuid,p_building_ids uuid[],p_resolution jsonb,p_incomes jsonb)"
+          "duong_dan": "supabase/migrations/20261205153000_hermes_statement_income_v1.sql:195",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_statement_income_resolve_v1(p_organization_id uuid,p_building_ids uuid[],p_resolution jsonb,p_incomes jsonb,"
         },
         {
           "duong_dan": "infra/hermes-broker/expense-statement-confirm-sql.test.mjs:112",

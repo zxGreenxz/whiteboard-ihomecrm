@@ -57,6 +57,9 @@ const candidatesOf = value => Array.isArray(value) && value.length <= 8 && value
 export const APPLIED_RESULT_MAX_BYTES = 8_192;
 const fitsApplied = result => Buffer.byteLength(JSON.stringify(result)) <= APPLIED_RESULT_MAX_BYTES;
 const validOutcomeItem = (action, item) => actionItem(item, ['expense.create', 'expense.statement_create'].includes(action) ? EXPENSE_CREATE_MAX_ITEMS : 20);
+// Đợt 4: bảng kê đánh số dòng thu hồi tiếp sau các dòng chi (item = số dòng chi + k) ⇒ k của dòng thu hồi, hoặc undefined (dòng chi / thao tác khác).
+const statementIncomeNo = (plan, item) => plan.action === 'expense.statement_create' && Array.isArray(plan.params?.items) &&
+  Number.isSafeInteger(item) && item > plan.params.items.length ? item - plan.params.items.length : undefined;
 
 // Khi biên nhận dài, giữ mã và trạng thái theo đúng thứ tự đã xem trước cho cả run và status.
 function compactExpenseReceipt(result) {
@@ -112,9 +115,9 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         !(outcome.item === undefined || validOutcomeItem(plan.action, outcome.item)) ||
         !(outcome.rooms === undefined || outcome.reason === 'batch_too_large' && Number.isSafeInteger(outcome.rooms) && outcome.rooms > 20 && outcome.rooms <= 100_000)) fail('backend_unavailable');
     // Đợt 4: bảng kê đánh số dòng thu hồi tiếp sau các dòng chi (item = số dòng chi + k) ⇒ câu nêu đúng incomes#k.
-    const expenseRows = plan.action === 'expense.statement_create' && Array.isArray(plan.params?.items) ? plan.params.items.length : Infinity;
+    const income = statementIncomeNo(plan, outcome.item);
     const mark = text => outcome.item === undefined ? text
-      : outcome.item > expenseRows ? `Dòng thu hồi incomes#${outcome.item - expenseRows}: ${text}` : `Mục #${outcome.item}: ${text}`;
+      : income !== undefined ? `Dòng thu hồi incomes#${income}: ${text}` : `Mục #${outcome.item}: ${text}`;
     if (outcome.rooms !== undefined) {
       return needsInput({ action: plan.action, reason: 'batch_too_large',
         detail: `Toà có ${outcome.rooms} phòng; tối đa 20 việc một lần — chia lô (vd theo tầng, gửi items từng phòng) hoặc tạo trên web.` });
@@ -340,9 +343,17 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
           || !(outcome.facts === undefined || actionFacts(outcome.reason, outcome.facts) !== undefined)) fail('backend_unavailable');
         // Lý do dạng needs_input từ SQL (vd thiếu lý do lúc ghi) vẫn là kết quả thường, không phải lỗi. E03: facts đúng khuôn của mã (vd chỉ số
         // nhỏ hơn số đầu: số mới, số đầu, phòng) ⇒ câu ghép từ dữ kiện để bot nói ngay con số, không phải tự tra thêm.
+        // Đợt 4 (review #588 Nit 1): lỗi ở phiếu THU của dòng thu hồi bảng kê ⇒ câu nêu "Dòng thu hồi incomes#k" (incomeItem), không
+        // "Khoản N" của dòng chi.
+        const income = statementIncomeNo(plan, outcome.item);
         if (ACTION_INPUT_REASONS.includes(outcome.reason) && outcome.reason !== 'name_unresolved') return known(content(needsInput({ action: plan.action, reason: outcome.reason,
           detail: outcome.item === undefined && outcome.facts === undefined ? undefined
-            : rejectedDetail(outcome.reason, outcome.item, actionFacts(outcome.reason, outcome.facts)) })));
+            : rejectedDetail(outcome.reason, outcome.item, actionFacts(outcome.reason, outcome.facts), income) })));
+        if (income !== undefined) {
+          const error = rejected(outcome.reason, outcome.link, outcome.facts);
+          error.incomeItem = income; error.detail = rejectedDetail(error.reason, undefined, error.facts, income);
+          throw error;
+        }
         throw rejected(outcome.reason, outcome.item, outcome.link, outcome.facts);
       }
       if (outcome.kind === 'preview') {

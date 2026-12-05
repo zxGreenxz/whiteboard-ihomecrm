@@ -74,11 +74,12 @@ for(const spec of [
   sourcePath:'supabase/migrations/20261203070952_hermes_zalo_expense_statement_v1.sql',
   statementSha256:'659cc535cc6b0b8994cda3b2cf775fef2c35532ad3f5cb7e23ac648ce210cb0a',
  },
- // Bảng kê Zalo Đợt 4: vỏ dựng lại, thêm bước giải dòng thu hồi INVOKER (gắn OID lúc tạo) giữa lõi giải phiếu chi và bước ghi.
+ // Bảng kê Zalo Đợt 4: vỏ dựng lại, thêm bước giải dòng thu hồi INVOKER giữa lõi giải phiếu chi và bước ghi, truyền tập hạng mục THU dùng
+ // được do hàm DEFINER app_private.hermes_statement_income_types_v1 tính (cả hai gắn OID lúc tạo).
  {
   name:'public.hermes_expense_statement_v1',
   sourcePath:'supabase/migrations/20261205153000_hermes_statement_income_v1.sql',
-  statementSha256:'7f3ad700860a9d98ce7d06544ad1e3c88f483f57fbf1b73ee25c12f8667cc4fb',
+  statementSha256:'3b92b84c7dea63ad0d14d13cb1f6ab019cfdc01af4717856802efd1702dc671b',
  },
  // Đợt 2b Công việc (CV-M1): vỏ INVOKER gắn OID guard / lõi giải tên / người quản lý toà / ba tầng chuẩn bị-ghi-chốt lúc tạo.
  {

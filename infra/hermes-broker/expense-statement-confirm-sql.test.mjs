@@ -127,6 +127,18 @@ test('Đợt 3: lệnh chờ xác nhận, bản xem trước có mã, «ok» g�
   }
   // Quyền xem phiếu (Nit 6): mặc định được xem phiếu ở cả hai toà.
   await db.query("INSERT INTO public.fixture_acl(permission,building_ids) VALUES('income_expenses.view',$1) ON CONFLICT(permission) DO UPDATE SET building_ids=excluded.building_ids,allowed=true,org_wide=false", [[BUILDING, OTHER_BUILDING]]);
+  // RLS như production trên hai bảng phiếu (review #588 N1), cho MỌI ca: income_expenses_select_rbac — vai người dùng chỉ thấy phiếu ở toà
+  // trong phạm vi (accessible_building_ids(); bản fixture: toà được phân công), income_expense_items_select_rbac — thấy dòng khi thấy phiếu
+  // cha. Người gửi của fixture chỉ được phân công toà A (một phần số toà của công ty); phiếu hệ thống PT-HT-01 của seedIncome nằm ở toà B.
+  // Hàm DEFINER (bước ghi, hàm kiểm, tập hạng mục, hàm ghi web) chạy dưới chủ sở hữu bảng nên không bị lọc, như production.
+  await db.exec(`CREATE FUNCTION public.fx_visible_buildings() RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public
+      AS $f$ SELECT s.building_id FROM public.fixture_staff_assignments s WHERE s.user_id=auth.uid() $f$;
+    GRANT EXECUTE ON FUNCTION public.fx_visible_buildings() TO authenticated;
+    ALTER TABLE public.income_expenses ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY fx_ie_select ON public.income_expenses FOR SELECT TO authenticated USING (building_id IS NOT NULL AND building_id IN (SELECT public.fx_visible_buildings()));
+    ALTER TABLE public.income_expense_items ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY fx_iei_select ON public.income_expense_items FOR SELECT TO authenticated
+      USING (EXISTS(SELECT 1 FROM public.income_expenses v WHERE v.id=income_expense_items.income_expense_id));`);
   const nowMs = async () => Number((await db.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms);
   const heartbeat = () => db.exec('UPDATE public.zalo_worker_lease SET heartbeat_at=clock_timestamp()');
   const order = async (message = 'event1', custom = {}) => {
@@ -661,14 +673,19 @@ test('Đợt 3: lệnh chờ xác nhận, bản xem trước có mã, «ok» g�
       ['mảng rỗng',{...p,incomes:[]}],['mảng rỗng, bảng không có khoản thu hồi',withIncomes(build(orderId,3),[])],
       ['không phải mảng',{...p,incomes:recovered(4)}],['null',{...p,incomes:null}],
       ['31 dòng cả hai loại',withIncomes(build(orderId,29),[recovered(30,{amount:1}),recovered(31,{amount:1})])],
+      // Review #588 Nit 2 (ca R5): thu hồi lớn hơn chi (thực trả âm) — bot giữ từ chối (chờ chủ chốt), connector nói đúng lý do trước khi tới đây.
+      ['thu hồi lớn hơn chi (thực trả âm)',withIncomes(build(orderId,1),[recovered(2,{amount:30001})])],
+      ['thu hồi lớn hơn chi, hai dòng',withIncomes(build(orderId,1),[recovered(2,{amount:20000}),recovered(3,{amount:10001})])],
       ['tiền 0',withIncomes(build(orderId,3),[recovered(4,{amount:0})])],['tiền lẻ',withIncomes(build(orderId,3),[recovered(4,{amount:1.5})])],
       ['tiền là chữ',{...p,incomes:[recovered(4,{amount:'20000'})]}],['nội dung rỗng',{...p,incomes:[recovered(4,{content:'  '})]}],
       ['không có toà',{...p,incomes:[noBuilding]}],['dòng không phải object',{...p,incomes:['dòng 4']}],
       ...['cashbook','payee','voucherDate','period','typeId','type','incomeExpenseType','confirmed','buildingId','note'].map(k=>[`ô ${k}`,{...p,incomes:[{...recovered(4),[k]:k==='confirmed'?true:'x'}]}])];
     for (const [label,plan] of bad) assert.deepEqual(await bind(plan),{outcome:'rejected',reason:'invalid_params'},label);
     const state=await row(orderId); assert.deepEqual([state.bound_params,state.preview_code],[null,null]);
-    // Kế hoạch đúng (kể cả 30 dòng cả hai loại) vẫn gắn được.
+    // Kế hoạch đúng (kể cả 30 dòng cả hai loại, thu hồi đúng bằng chi ⇒ thực trả 0) vẫn gắn được.
     assert.match((await bind(withIncomes(build(orderId,29),[recovered(30,{amount:1})]))).grant,/^[0-9a-f]{64}$/);
+    const even=withIncomes(build(orderId,1),[recovered(2,{amount:30000})]); assert.equal(even.totals.paid,0);
+    assert.match((await bind(even)).grant,/^[0-9a-f]{64}$/);
     assert.match((await bind(p)).grant,/^[0-9a-f]{64}$/);
     assert.deepEqual(await counts(),[0,0]);
   });
@@ -712,17 +729,40 @@ test('Đợt 3: lệnh chờ xác nhận, bản xem trước có mã, «ok» g�
     assert.equal(out.more,false);
   });
 
-  await task('Đợt 4 TC6 (tập dùng được): bộ giải dòng thu hồi (INVOKER) và hàm kiểm lại của bước ghi (DEFINER) cho ĐÚNG cùng một tập hạng mục THU trên mọi hạng mục của fixture', async () => {
+  await task('Đợt 4 TC6 (tập dùng được, RLS như production): người gửi chỉ có một phần số toà — tập bộ giải tự nhận / mời chọn chỉ lấy từ tập hàm DEFINER tính bằng đúng hàm kiểm của bước ghi (tập con của tập bước ghi nhận); hàm tập chỉ trả cho thành viên ACTIVE của đúng công ty', async () => {
     await seedIncome();
-    await db.exec('GRANT USAGE ON SCHEMA app_private TO authenticated'); // chỉ trong ca này (lùi cùng ca) để gọi thẳng bộ giải
-    const resolved=await call('SELECT app_private.hermes_statement_income_resolve_v1($1,$2::uuid[],$3,$4) result',
-      [ORG,[BUILDING],{status:'resolved',resolved:{items:[{}]}},[{sourceRow:2,buildingName:'toa a',amount:1,content:'zzz không khớp gì'}]]);
-    const pick=resolved.resolved.incomes[0].pick;
-    assert.deepEqual([pick.field,pick.why,pick.more],['category','unspecified',false],JSON.stringify(resolved));
+    // Tiền đề: dưới RLS người gửi KHÔNG thấy phiếu hệ thống PT-HT-01 ở toà B (chủ sở hữu thấy) — đúng điều kiện làm hai tập lệch ở vòng 1.
+    assert.equal(await call("SELECT count(*)::int result FROM public.income_expenses WHERE code='PT-HT-01'",[]),0,'RLS áp vào vai người gửi');
+    assert.equal(await call("SELECT count(*)::int result FROM public.income_expense_items WHERE income_expense_type_id=$1",[SYSTEM_USED]),0);
+    assert.equal((await db.query("SELECT count(*)::int n FROM public.income_expenses WHERE code='PT-HT-01'")).rows[0].n,1);
+    await db.exec('GRANT USAGE ON SCHEMA app_private TO authenticated'); // chỉ trong ca này (lùi cùng ca) để gọi thẳng bộ giải / hàm tập
+    const nameOf=async ids=>(await db.query('SELECT name FROM public.income_expense_types WHERE id=ANY($1::uuid[]) ORDER BY sort_order',[ids])).rows.map(r=>r.name);
+    const usable=await call('SELECT app_private.hermes_statement_income_types_v1($1) result',[ORG]);
     const okNames=(await db.query(`SELECT t.name FROM public.income_expense_types t WHERE t.organization_id=$1
       AND app_private.hermes_statement_income_category_ok_v1($1,t.id) ORDER BY t.sort_order`,[ORG])).rows.map(r=>r.name);
     assert.deepEqual(okNames,USABLE_INCOME);
-    assert.deepEqual(pick.candidates.map(c=>c.name),okNames,'hai hàm cùng một tập');
+    assert.deepEqual(await nameOf(usable),okNames,'hàm tập (vai người gửi, dưới RLS) = đúng tập hàm kiểm của bước ghi');
+    const resolve=(p_usable,content='zzz không khớp gì',org=ORG)=>call('SELECT app_private.hermes_statement_income_resolve_v1($1,$2::uuid[],$3,$4,$5::uuid[]) result',
+      [org,[BUILDING],{status:'resolved',resolved:{items:[{}]}},[{sourceRow:2,buildingName:'toa a',amount:1,content}],p_usable]);
+    const resolved=await resolve(usable);
+    const pick=resolved.resolved.incomes[0].pick;
+    assert.deepEqual([pick.field,pick.why,pick.more],['category','unspecified',false],JSON.stringify(resolved));
+    assert.deepEqual(pick.candidates.map(c=>c.name),okNames,'tập mời chọn của bộ giải ⊆ (ở đây =) tập bước ghi nhận');
+    // Cụm "hay nói" của hạng mục đã gắn phiếu hệ thống ở toà B (khoá cứng 'rule') ⇒ bộ giải không tự nhận, chỉ hỏi trong tập dùng được.
+    const auto=(await resolve(usable,'thu hộ khách hàng')).resolved.incomes[0];
+    assert.deepEqual([auto.typeId,auto.pick?.candidates?.map(c=>c.name)],[undefined,okNames],JSON.stringify(auto));
+    // Bộ giải chỉ lọc thêm công ty và loại THU trên tập được truyền: id công ty khác / hạng mục CHI bị bỏ; không có tập ⇒ không ứng viên nào.
+    const forged=(await resolve([FOREIGN_INCOME,CATEGORY,...usable])).resolved.incomes[0].pick.candidates.map(c=>c.name);
+    assert.deepEqual(forged,okNames);
+    assert.deepEqual((await resolve(null)).resolved.incomes[0].pick.candidates,[]);
+    // Hàm tập không thành kênh dò công ty khác: công ty người gọi không là thành viên, thành viên không ACTIVE, công ty NULL ⇒ rỗng.
+    assert.deepEqual(await call('SELECT app_private.hermes_statement_income_types_v1($1) result',[FOREIGN]),[]);
+    assert.deepEqual(await call('SELECT app_private.hermes_statement_income_types_v1($1) result',[null]),[]);
+    assert.deepEqual(await call('SELECT app_private.hermes_statement_income_types_v1($1) result',[ORG],{actor:STRANGER}),[]);
+    assert.ok((await db.query("SELECT count(*)::int n FROM public.organization_memberships WHERE user_id=$1 AND organization_id=$2 AND status='ACTIVE'",[USER,ORG])).rows[0].n>0);
+    await db.query("UPDATE public.organization_memberships SET status='SUSPENDED' WHERE user_id=$1 AND organization_id=$2",[USER,ORG]);
+    assert.deepEqual(await call('SELECT app_private.hermes_statement_income_types_v1($1) result',[ORG]),[]);
+    await db.query("UPDATE public.organization_memberships SET status='ACTIVE' WHERE user_id=$1 AND organization_id=$2",[USER,ORG]);
     const ok=(org,id)=>db.query('SELECT app_private.hermes_statement_income_category_ok_v1($1,$2) ok',[org,id]).then(r=>r.rows[0].ok);
     assert.equal(await ok(ORG,FOREIGN_INCOME),false,'hạng mục của công ty khác'); assert.equal(await ok(FOREIGN,FOREIGN_INCOME),true,'đúng công ty của nó thì dùng được');
     assert.equal(await ok(ORG,CATEGORY),false,'hạng mục CHI'); assert.equal(await ok(ORG,null),false);
@@ -731,8 +771,41 @@ test('Đợt 3: lệnh chờ xác nhận, bản xem trước có mã, «ok» g�
       assert.equal((await db.query('SELECT app_private.hermes_expense_category_ok_v1($1,$2) ok',[ORG,id])).rows[0].ok,false,id);
     }
     // Bộ giải chỉ chạy dưới vai người dùng (authenticated), không chạy dưới vai chủ sở hữu / dịch vụ.
-    await assert.rejects(call('SELECT app_private.hermes_statement_income_resolve_v1($1,$2::uuid[],$3,$4) result',
-      [ORG,[BUILDING],{status:'resolved',resolved:{items:[{}]}},[{sourceRow:2,buildingName:'toa a',amount:1,content:'x'}]],{role:'postgres'}),error=>error.code==='42501');
+    await assert.rejects(call('SELECT app_private.hermes_statement_income_resolve_v1($1,$2::uuid[],$3,$4,$5::uuid[]) result',
+      [ORG,[BUILDING],{status:'resolved',resolved:{items:[{}]}},[{sourceRow:2,buildingName:'toa a',amount:1,content:'x'}],usable],{role:'postgres'}),error=>error.code==='42501');
+  });
+
+  await task('Đợt 4 N1 (review #588, RLS như production): hạng mục đã gắn phiếu hệ thống ở toà ngoài phạm vi người gửi ⇒ không nhận tên, không tự chọn, không mời chọn; bước ghi gặp hạng mục không qua hàm kiểm ⇒ hỏi lại đúng dòng thu hồi với ứng viên đã lọc, không từ chối trống', async () => {
+    await seedIncome();
+    const {orderId}=await draft('inc-n1');
+    const outcome=async rows=>{ const p=withIncomes(build(orderId,2),rows); const {grant}=await bind(p); return apply(p,grant); };
+    const usableAsk=(out,why,wanted,item=3)=>{
+      assert.deepEqual([out.kind,out.reason,out.field,out.why,out.wanted,out.item],['needs_input','name_unresolved','category',why,wanted,item],JSON.stringify(out));
+      assert.ok(out.candidates.length>0 && out.candidates.every(c=>USABLE_INCOME.includes(c.name)),JSON.stringify(out.candidates));
+    };
+    // Ca R1 của review: vòng 1 bộ giải (dưới RLS) nhận / tự chọn 'Thu hộ khách' rồi bước ghi từ chối not_allowed không dòng, không ứng viên.
+    usableAsk(await outcome([recovered(3,{category:'Thu hộ khách',content:'khoản lạ không rõ'})]),'not_visible','Thu hộ khách');
+    usableAsk(await outcome([recovered(3,{content:'thu hộ khách hàng'})]),'unspecified','');
+    const listed=await outcome([recovered(3,{content:'khoản lạ không rõ'})]);
+    assert.deepEqual(listed.candidates.map(c=>c.name),USABLE_INCOME,'danh sách mời chọn không chứa hạng mục bước ghi sẽ từ chối');
+    // Phòng thủ ở bước ghi (khi tập của vỏ / bộ giải lệch tập bước ghi, vd hàm tập đổi): hàm tập giả trả MỌI hạng mục THU của công ty (cùng OID
+    // nên vỏ gọi bản giả) ⇒ bộ giải nhận / tự chọn / mời chọn hạng mục bị loại; bước ghi lọc qua hàm kiểm và hỏi lại, item = số dòng chi + k.
+    await db.exec('SAVEPOINT loose_types');
+    await db.exec(`CREATE OR REPLACE FUNCTION app_private.hermes_statement_income_types_v1(p_org uuid) RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER
+      SET search_path=pg_catalog,public,app_private AS $f$ SELECT array_agg(t.id ORDER BY t.id) FROM public.income_expense_types t
+        WHERE t.organization_id=p_org AND lower(t.type)='income' $f$`);
+    usableAsk(await outcome([recovered(3,{category:'Thu hộ khách',content:'khoản lạ không rõ'})]),'not_visible','Thu hộ khách');
+    const autoPicked=await outcome([recovered(3,{content:'thu hộ khách hàng'})]);
+    usableAsk(autoPicked,'unspecified','');
+    assert.deepEqual(autoPicked.candidates.map(c=>c.name),USABLE_INCOME,'không còn ứng viên của bộ giải ⇒ các hạng mục dùng được');
+    const filtered=await outcome([recovered(3,{content:'khoản lạ không rõ'})]);
+    usableAsk(filtered,'unspecified','');
+    assert.deepEqual([filtered.candidates.map(c=>c.name),filtered.more],[USABLE_INCOME,false],'ứng viên của bộ giải lọc qua hàm kiểm');
+    usableAsk(await outcome([recovered(3),recovered(4,{category:'Thu hộ khách',content:'khoản lạ không rõ',amount:5000})]),'not_visible','Thu hộ khách',4);
+    assert.deepEqual(await counts(),[0,0]);
+    await db.exec('ROLLBACK TO SAVEPOINT loose_types');
+    // Đối chứng: hạng mục dùng được vẫn qua bình thường.
+    const fine=await outcome([recovered(3)]); assert.deepEqual([fine.kind,fine.preview?.incomes?.[0]?.category],['preview','Bán đồ cũ'],JSON.stringify(fine));
   });
 
   await task('Đợt 4 TC7: người gửi chưa có quyền lập phiếu thu ở sổ / toà ⇒ không chặn: bản xem trước, dòng xác nhận, biên nhận nói rõ «ok» chỉ lập phiếu chi; không ghi phiếu thu nào, không ghi một phần', async () => {
@@ -922,8 +995,10 @@ test('Đợt 3: lệnh chờ xác nhận, bản xem trước có mã, «ok» g�
       }
     }
     assert.deepEqual(calls.filter(c=>!c.endsWith(":'EXPENSE'")),["hermes_statement_income_v1.sql:'INCOME'"],calls.join('\n'));
-    // Quyền: bộ giải chỉ authenticated (qua vỏ); hai hàm kiểm không ai gọi thẳng được; vai người dùng không gọi thẳng được bước ghi (không có USAGE).
-    for (const [sig,allowed] of [['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb)','authenticated'],
+    // Quyền: bộ giải và tập hạng mục THU dùng được chỉ authenticated (qua vỏ); hai hàm kiểm không ai gọi thẳng được; vai người dùng không gọi
+    // thẳng được bước ghi (không có USAGE).
+    for (const [sig,allowed] of [['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])','authenticated'],
+      ['app_private.hermes_statement_income_types_v1(uuid)','authenticated'],
       ['app_private.hermes_statement_income_category_ok_v1(uuid,uuid)',null],['app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[])',null]]) {
       for (const role of ['anon','authenticated','service_role','hermes_store_executor']) {
         assert.equal((await db.query('SELECT has_function_privilege($1,$2,$3) ok',[role,sig,'EXECUTE'])).rows[0].ok,role===allowed,sig+' '+role);
@@ -941,16 +1016,29 @@ test('Đợt 3: lệnh chờ xác nhận, bản xem trước có mã, «ok» g�
       assert.deepEqual(await direct(plan,resolved),{kind:'rejected',reason:'invalid_params'},label);
     }
     assert.deepEqual(await direct(p,{items,incomes:[{sourceRow:3}]}),{kind:'rejected',reason:'not_allowed'},'qua cửa khớp kế hoạch, dừng ở kiểm dòng');
-    // Bản giải đúng khuôn nhưng sai nội dung: toà ngoài phạm vi / công ty khác, phòng của toà khác, hạng mục THU công ty khác / luồng hệ thống /
-    // cọc, hạng mục CHI, thiếu hạng mục ⇒ bước ghi tự kiểm lại và từ chối; bản giải đúng ⇒ bản xem trước (đối chứng).
+    // Bản giải đúng khuôn nhưng sai nội dung: toà ngoài phạm vi / công ty khác, phòng của toà khác ⇒ bước ghi tự kiểm lại và từ chối; hạng mục
+    // THU công ty khác / luồng hệ thống / cọc / đã gắn phiếu hệ thống, hạng mục CHI, thiếu hạng mục ⇒ không ghi, hỏi lại đúng dòng thu hồi chỉ
+    // với các hạng mục THU dùng được (review #588 N1: không từ chối trống, không lộ tên hạng mục công ty khác); bản giải đúng ⇒ bản xem trước.
     const good={buildingId:BUILDING,buildingName:'Toà A',roomId:ROOM,roomName:'P101',typeId:CATEGORY,typeName:'Sửa chữa',cashbookId:CASHBOOK,
       cashbookName:'Quỹ VCB 0123456789',voucherDate:today,periodStart:today,periodEnd:today};
     const okIncome={sourceRow:3,buildingId:BUILDING,buildingName:'Toà A',roomId:ROOM,roomName:'P101',typeId:SCRAP,typeName:'Bán đồ cũ'};
     for (const [label,forged] of [['toà công ty khác',{buildingId:FOREIGN,buildingName:'Ngoài',roomId:undefined}],['toà ngoài phạm vi',{buildingId:OTHER_BUILDING,roomId:undefined}],
-      ['phòng của toà khác',{roomId:OTHER_ROOM}],['hạng mục THU của công ty khác',{typeId:FOREIGN_INCOME}],['hạng mục CHI',{typeId:CATEGORY}],
-      ['hạng mục luồng hệ thống',{typeId:FLOW_INCOME}],['hạng mục cọc',{typeId:PREPAID}],['hạng mục đã gắn phiếu hệ thống',{typeId:SYSTEM_USED}],['thiếu hạng mục',{typeId:undefined}]]) {
+      ['phòng của toà khác',{roomId:OTHER_ROOM}]]) {
       assert.deepEqual(await direct(p,{items:[good,good],incomes:[{...okIncome,...forged}]}),{kind:'rejected',reason:'not_allowed'},label);
     }
+    const reask={kind:'needs_input',reason:'name_unresolved',field:'category',wanted:'',why:'unspecified',candidates:USABLE_INCOME.map(name=>({name})),more:false,item:3};
+    for (const [label,forged] of [['hạng mục THU của công ty khác',{typeId:FOREIGN_INCOME,typeName:'Bán đồ cũ ngoài'}],['hạng mục CHI',{typeId:CATEGORY,typeName:'Sửa chữa'}],
+      ['hạng mục luồng hệ thống',{typeId:FLOW_INCOME}],['hạng mục cọc',{typeId:PREPAID}],['hạng mục đã gắn phiếu hệ thống',{typeId:SYSTEM_USED}],['thiếu hạng mục',{typeId:undefined}],
+      ['câu hỏi giả có hạng mục công ty khác',{typeId:undefined,pick:{field:'category',wanted:'',why:'unspecified',candidates:[{name:'Bán đồ cũ ngoài'}],more:false}}]]) {
+      const out=await direct(p,{items:[good,good],incomes:[{...okIncome,...forged}]});
+      assert.deepEqual(out,reask,label);
+      assert.ok(!JSON.stringify(out).includes('ngoài'),label);
+    }
+    // Câu hỏi của bộ giải chỉ gồm hạng mục dùng được ⇒ bước ghi chuyển nguyên câu hỏi (kèm số dòng thu hồi).
+    const asked={field:'category',wanted:'bán',why:'ambiguous',candidates:[{name:'Bán đồ cũ'},{name:'Bán phế liệu'}],more:false};
+    assert.deepEqual(await direct(p,{items:[good,good],incomes:[{...okIncome,typeId:undefined,pick:asked}]}),
+      {...asked,kind:'needs_input',reason:'name_unresolved',item:3});
+    assert.deepEqual(await counts(),[0,0]);
     const control=await direct(p,{items:[good,good],incomes:[okIncome]});
     assert.deepEqual([control.kind,control.preview?.incomes?.[0]?.category],['preview','Bán đồ cũ'],'bản giải đúng (đối chứng)');
     // Toà / phòng ngoài phạm vi của người gửi, toà của công ty khác ⇒ hỏi lại tên ở đúng dòng thu hồi (item = số dòng chi + k), không ghi.
@@ -962,6 +1050,27 @@ test('Đợt 3: lệnh chờ xác nhận, bản xem trước có mã, «ok» g�
       assert.ok(!JSON.stringify(out).includes('Ngoài') || label==='toà công ty khác' && out.wanted==='Ngoài' && !JSON.stringify(out.candidates).includes('Ngoài'),label);
     }
     assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('Đợt 4 Nit 1 (review #588, ca R4): hàm ghi web từ chối phiếu THU thứ hai sau «ok» ⇒ lùi cả lô (0 chi, 0 thu, 0 biên nhận), lỗi nêu item = số dòng chi + 2 (connector báo incomes#2); hết lỗi ⇒ «ok» còn hạn ghi đúng một lần', async () => {
+    await seedIncome();
+    const {orderId}=await draft('inc-r4');
+    const p=withIncomes(build(orderId,2),[recovered(3),recovered(4,{content:'thợ mua lại tủ lạnh cũ',category:'Bán phế liệu',amount:5000})]);
+    const {grant}=await bind(p); await install(orderId);
+    const v=await previewOf(p,grant); assert.deepEqual(v.incomes.map(r=>r.category),['Bán đồ cũ','Bán phế liệu']);
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const receipts=async()=>(await db.query('SELECT count(*)::int n FROM app_private.hermes_action_receipts WHERE request_id=$1',[orderId])).rows[0].n;
+    await db.query("UPDATE public.fixture_writer SET rejected_message='lỗi giả của hàm ghi web',reject_name=$1",[p.incomes[1].content]);
+    const failed=await apply(p,grant);
+    assert.deepEqual(failed,{kind:'rejected',reason:'crm_refused',item:4},'dòng thu hồi thứ hai đánh số tiếp sau 2 dòng chi');
+    assert.deepEqual([await counts(),await receipts()],[[0,0],0],'lùi cả phiếu chi đã ghi trong lô, không biên nhận');
+    // Đối chứng: lỗi ở dòng CHI thứ hai nêu item 2.
+    await db.query('UPDATE public.fixture_writer SET reject_name=$1',[p.items[1].content]);
+    assert.deepEqual(await apply(p,grant),{kind:'rejected',reason:'crm_refused',item:2});
+    await db.query('UPDATE public.fixture_writer SET rejected_message=NULL,reject_name=NULL');
+    const ok=await apply(p,grant); assert.equal(ok.kind,'applied',JSON.stringify(ok));
+    assert.deepEqual(ok.result.incomeVouchers.map(x=>[x.sourceRow,x.amount]),[[3,20000],[4,5000]]);
+    assert.deepEqual(await counts(),[2,2]); assert.deepEqual(await apply(p,grant),ok); assert.deepEqual(await counts(),[2,2]);
   });
 
   await task('Đợt 4: các dòng chi ở nhiều sổ ⇒ hỏi MỘT sổ cho cả bảng (không đoán sổ của phiếu thu), không ghi; cùng một sổ ⇒ phiếu thu vào đúng sổ đó', async () => {

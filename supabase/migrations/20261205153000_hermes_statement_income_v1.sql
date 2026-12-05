@@ -7,8 +7,10 @@
 --      như cũ (totals.offset < 0 vẫn nhận: khoản thu hồi lập trên web).
 --   2. Giải dòng thu hồi (app_private.hermes_statement_income_resolve_v1, INVOKER, search_path='', chỉ tham chiếu public.*, dưới RLS người hỏi
 --      như lõi giải phiếu chi): toà / phòng bằng public.hermes_write_name_resolve_v2 (trong buildingIds của lệnh, nhận toà ảo); hạng mục THU
---      trong tập dùng được (THU, đúng công ty, không lưu trữ / system_only / ẩn / hạn chế / cọc / chuyển nội bộ / gắn khoản phí, không thuộc luồng
---      hệ thống theo public.hermes_expense_system_flow_v1, tên không phải khoản phí cố định, chưa từng gắn với phiếu do hệ thống sinh). Nêu tên ⇒
+--      chỉ trong tập dùng được do vỏ truyền vào — app_private.hermes_statement_income_types_v1 (DEFINER, thành viên ACTIVE của công ty) = đúng
+--      các hạng mục qua hàm kiểm của bước ghi app_private.hermes_statement_income_category_ok_v1 (THU, đúng công ty, không lưu trữ / system_only /
+--      ẩn / hạn chế / cọc / chuyển nội bộ / gắn khoản phí, không thuộc luồng hệ thống theo public.hermes_expense_system_flow_v1, tên không phải
+--      khoản phí cố định, chưa từng gắn với phiếu do hệ thống sinh ở BẤT KỲ toà nào của công ty — RLS phiếu theo toà không làm lệch). Nêu tên ⇒
 --      khớp tên / chuỗi / đủ từ, đúng một mới nhận; không nêu ⇒ gợi ý dùng chung public.ie_category_suggest_v1(…, 'income') chỉ nhận khi khoá
 --      cứng 'rule' (đúng MỘT hạng mục khớp cụm "hay nói" / luật), còn lại hỏi chọn trong các hạng mục THU dùng được. Không tên công ty nào viết cứng.
 --   3. Vỏ public.hermes_expense_statement_v1 (thay thân, cùng chữ ký): gọi (2) sau lõi giải phiếu chi khi kế hoạch có incomes.
@@ -17,7 +19,8 @@
 --      theo hàm ghi web (app_private.hermes_statement_income_right_v1: sổ của người gửi hoặc đang giữ CUSTODIAN / OPERATOR / KNOWER, và quyền
 --      tạo phiếu ở toà của mọi dòng thu hồi — app_private.authorize_collaborative_income_expense_v1). Thiếu quyền ⇒ không chặn: incomeMode
 --      'skipped', bản xem trước / dòng xác nhận / biên nhận nói rõ «ok» chỉ lập phiếu chi, khoản thu hồi lập trên web (không ghi một phần).
---      Đủ quyền ⇒ hạng mục THU kiểm lại bằng app_private.hermes_statement_income_category_ok_v1 (DEFINER, cùng tập (2)); khoá kỳ / sổ đã chốt
+--      Đủ quyền ⇒ hạng mục THU kiểm lại bằng app_private.hermes_statement_income_category_ok_v1 (tập (2) là tập con của tập này; hạng mục
+--      không qua ⇒ hỏi lại needs_input với ứng viên đã lọc, item = số dòng chi + thứ tự dòng thu hồi, không từ chối trống); khoá kỳ / sổ đã chốt
 --      xét cả dòng thu hồi (nêu đúng số dòng bảng kê); nghi trùng 60 ngày trên phiếu THU đang hiệu lực (cùng toà, phòng, sổ, tiền, nội dung,
 --      hạng mục; toà thuộc buildingIds của người gửi) hiện trong bản xem trước. Ảnh chụp thêm dòng thu hồi đã giải (toà / phòng / hạng mục theo
 --      id), các dòng hiện ra và chế độ ⇒ đổi bất kỳ ⇒ mã mới. Sau «ok»: phiếu chi rồi phiếu thu, cùng một giao dịch, qua ĐÚNG
@@ -33,8 +36,8 @@ SET LOCAL statement_timeout='120s';
 
 DO $requires$
 DECLARE pins constant text[][]:=ARRAY[
-  ARRAY['app_private.hermes_statement_plan_v1(jsonb)','d423bc15d029ae8d23f75893c2d2ed25','f21e20bee5978259c4d8650a0655f704'],
-  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','23af65f70e43baa961ed13b29e9633c8','80892580943e18593bef7b676e482015'],
+  ARRAY['app_private.hermes_statement_plan_v1(jsonb)','d423bc15d029ae8d23f75893c2d2ed25','4361674cd22638453f5c8e1000493853'],
+  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','23af65f70e43baa961ed13b29e9633c8','51d42915c1ebe61cf3f8ec2190d9aa82'],
   ARRAY['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)','9a672199347a3affc1b7c9b80a54301a','9a672199347a3affc1b7c9b80a54301a'],
   ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','ce26da03382daa5d3b95d87400ba9d1d','ce26da03382daa5d3b95d87400ba9d1d'],
   ARRAY['public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint)','7443192e535505a2b43c3d54a79e7fab','7443192e535505a2b43c3d54a79e7fab'],
@@ -125,8 +128,11 @@ BEGIN
     last_no:=(row->>'sourceRow')::int; recovered:=recovered+(row->>'amount')::numeric;
   END LOOP;
   IF (sums->>'count')::numeric<>jsonb_array_length(rows) OR (sums->>'expense')::numeric<>total
-     OR (sums->>'offset')::numeric>0 OR (sums->>'paid')::numeric<0 OR (sums->>'paid')::numeric<>total+(sums->>'offset')::numeric
+     OR (sums->>'offset')::numeric>0 OR (sums->>'paid')::numeric<>total+(sums->>'offset')::numeric
      THEN RETURN NULL; END IF;
+  -- Thu hồi lớn hơn chi (thực trả âm): bot không lập bảng này, lập trên web (mặc định của điều phối 05/12/2026, chờ chủ chốt). Connector đã
+  -- nói đúng lý do trước khi tới đây; hàm gắn kế hoạch chỉ trả lý do invalid_params nên ở SQL chỉ còn từ chối.
+  IF (sums->>'paid')::numeric<0 THEN RETURN NULL; END IF;
   -- Có dòng thu hồi ⇒ tổng các dòng = −totals.offset (chi − thu = totals.paid).
   IF p ? 'incomes' AND recovered<>-(sums->>'offset')::numeric THEN RETURN NULL; END IF;
   photos:='[]'::jsonb;
@@ -138,8 +144,8 @@ BEGIN
   RETURN jsonb_set(p,'{photos}',photos);
 END $fn$;
 
--- 2a. Hạng mục THU dùng được của bot (bước ghi kiểm lại, DEFINER): cùng điều kiện với tập ứng viên của (2b) — test so hai tập trên mọi hạng
--- mục của fixture. Không bao giờ: hạng mục CHI, của công ty khác, lưu trữ, system_only, ẩn, hạn chế, cọc, chuyển nội bộ, gắn khoản phí
+-- 2a. Hạng mục THU dùng được của bot (DEFINER, thấy mọi phiếu của công ty): nguồn DUY NHẤT của tập dùng được — bộ giải (2c) chỉ chọn / mời
+-- chọn trong tập này (qua 2a'), bước ghi kiểm lại từng hạng mục bằng chính hàm này. Không bao giờ: hạng mục CHI, của công ty khác, lưu trữ, system_only, ẩn, hạn chế, cọc, chuyển nội bộ, gắn khoản phí
 -- (fee_category), luồng hệ thống theo tên / nhóm / rule_key (cọc, thanh lý, hoa hồng, lương, chia lợi nhuận, nội bộ, "thu tiền phòng / hoá
 -- đơn …"), tên khoản phí cố định (tiền nhà / phòng / điện / nước / cọc, internet, quản lý, vệ sinh, rác, thang máy, gửi xe, hoá đơn), hay
 -- hạng mục đã từng gắn với phiếu do hệ thống sinh (system_source) của công ty.
@@ -154,6 +160,17 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,
    AND public.hermes_name_fold_v1(t.name||' '||COALESCE(t.category,'')) !~ '(^| )(tien (nha|phong|dien|nuoc|coc)|coc|internet|wifi|quan ly|ve sinh|rac|thang may|gui xe|giu xe|hoa don)( |$)'
    AND NOT EXISTS(SELECT 1 FROM public.income_expense_items it JOIN public.income_expenses ie ON ie.id=it.income_expense_id
      WHERE it.income_expense_type_id=t.id AND ie.organization_id=p_org AND ie.system_source IS NOT NULL))
+$fn$;
+
+-- 2a'. Tập hạng mục THU dùng được (id) cho bộ giải: đúng các hạng mục qua (2a), tính DEFINER để RLS phiếu theo toà của người gửi không làm
+-- lọt hạng mục đã gắn phiếu hệ thống ở toà khác (review #588 N1). Chỉ khi người gọi là thành viên ACTIVE của công ty được hỏi (không thành
+-- kênh dò công ty khác); vỏ gọi theo OID với công ty của bối cảnh đã xác thực.
+CREATE OR REPLACE FUNCTION app_private.hermes_statement_income_types_v1(p_org uuid)
+RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,app_private AS $fn$
+ SELECT COALESCE(array_agg(t.id ORDER BY t.id),'{}'::uuid[]) FROM public.income_expense_types t
+  WHERE p_org IS NOT NULL AND auth.uid() IS NOT NULL AND t.organization_id=p_org
+    AND EXISTS(SELECT 1 FROM public.organization_memberships m WHERE m.user_id=auth.uid() AND m.organization_id=p_org AND m.status='ACTIVE')
+    AND app_private.hermes_statement_income_category_ok_v1(p_org,t.id)
 $fn$;
 
 -- 2b. Quyền lập phiếu THU của người gửi theo đúng hàm ghi web: sổ của chính người gửi hoặc đang giữ (CUSTODIAN / OPERATOR / KNOWER — KNOWER
@@ -173,8 +190,10 @@ $fn$;
 -- 2c. Giải dòng thu hồi dưới RLS người hỏi (khuôn lõi giải phiếu chi: INVOKER, search_path='', chỉ public.*). Trả bản giải của phiếu chi
 -- kèm resolved.incomes = [{sourceRow, buildingId, buildingName, roomId?, roomName?, typeId?, typeName?, typeAuto?, pick?}] — pick: câu hỏi
 -- hạng mục (field/wanted/why/candidates/more) khi chưa chọn được; bước ghi chỉ hỏi khi người gửi có quyền lập phiếu thu. Toà / phòng không
--- giải được ⇒ trả ngay câu hỏi tên kèm item = số dòng chi + k.
-CREATE OR REPLACE FUNCTION app_private.hermes_statement_income_resolve_v1(p_organization_id uuid,p_building_ids uuid[],p_resolution jsonb,p_incomes jsonb)
+-- giải được ⇒ trả ngay câu hỏi tên kèm item = số dòng chi + k. Hạng mục THU chỉ trong p_usable (tập của 2a' do vỏ truyền vào): mọi hạng mục
+-- được tự chọn, nhận tên hay mời chọn đều nằm trong tập bước ghi nhận.
+CREATE OR REPLACE FUNCTION app_private.hermes_statement_income_resolve_v1(p_organization_id uuid,p_building_ids uuid[],p_resolution jsonb,p_incomes jsonb,
+  p_usable uuid[])
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $fn$
 DECLARE
   -- Từ không phân biệt hạng mục (đã bỏ dấu): như public.hermes_expense_category_pick_v1, thay chi / phi bằng thu / hoi.
@@ -189,8 +208,8 @@ BEGIN
     OR jsonb_typeof(p_resolution#>'{resolved,items}') IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'hermes_statement_income_resolve_invalid' USING ERRCODE='22023'; END IF;
   v_n:=jsonb_array_length(p_resolution#>'{resolved,items}');
-  -- Tập hạng mục THU dùng được (cùng điều kiện app_private.hermes_statement_income_category_ok_v1), lọc công ty tường minh. nt = từ của tên +
-  -- nhóm; ft = nt + từ của cụm "hay nói" (bỏ dấu, bỏ từ dừng).
+  -- Tập hạng mục THU dùng được = p_usable (tính DEFINER bằng hàm kiểm của bước ghi, không bị RLS phiếu theo toà làm lệch), lọc công ty và loại
+  -- THU tường minh. nt = từ của tên + nhóm; ft = nt + từ của cụm "hay nói" (bỏ dấu, bỏ từ dừng).
   SELECT COALESCE(jsonb_agg(jsonb_build_object('id',y.id,'name',y.name,'fold',public.hermes_name_fold_v1(y.name),'ord',y.ord,
       'nt',(SELECT COALESCE(jsonb_agg(DISTINCT w),'[]'::jsonb) FROM regexp_split_to_table(public.hermes_name_fold_v1(y.name||' '||COALESCE(y.category,'')),'[^a-z0-9]+') w
         WHERE char_length(w)>=2 AND NOT w=ANY(c_stop) AND w!~'^[0-9]+$'),
@@ -198,14 +217,7 @@ BEGIN
           ||array_to_string(COALESCE(y.keywords,'{}'::text[]),' ')),'[^a-z0-9]+') w WHERE char_length(w)>=2 AND NOT w=ANY(c_stop) AND w!~'^[0-9]+$'))
       ORDER BY y.ord),'[]'::jsonb) INTO v_rows
     FROM (SELECT t.id,t.name,t.category,t.keywords,row_number() OVER (ORDER BY t.sort_order NULLS LAST,t.name,t.id) ord FROM public.income_expense_types t
-      WHERE t.organization_id=p_organization_id AND lower(t.type)='income' AND t.archived_at IS NULL AND NOT COALESCE(t.system_only,false)
-        AND NOT COALESCE(t.manual_hidden,false) AND NOT COALESCE(t.quick_entry_hidden,false)
-        AND NOT COALESCE(t.is_restricted,false) AND NOT COALESCE(t.is_deposit,false) AND NOT COALESCE(t.internal_transfer,false)
-        AND t.fee_category IS NULL
-        AND public.hermes_expense_system_flow_v1(t.name||' '||COALESCE(t.category,''),t.rule_key) IS NULL
-        AND public.hermes_name_fold_v1(t.name||' '||COALESCE(t.category,'')) !~ '(^| )(tien (nha|phong|dien|nuoc|coc)|coc|internet|wifi|quan ly|ve sinh|rac|thang may|gui xe|giu xe|hoa don)( |$)'
-        AND NOT EXISTS(SELECT 1 FROM public.income_expense_items it JOIN public.income_expenses ie ON ie.id=it.income_expense_id
-          WHERE it.income_expense_type_id=t.id AND ie.organization_id=p_organization_id AND ie.system_source IS NOT NULL)) y;
+      WHERE t.organization_id=p_organization_id AND lower(t.type)='income' AND t.id=ANY(COALESCE(p_usable,'{}'::uuid[]))) y;
   v_total:=jsonb_array_length(v_rows);
   FOR v_item IN SELECT value FROM jsonb_array_elements(p_incomes) LOOP
     v_k:=v_k+1;
@@ -281,7 +293,7 @@ DECLARE org uuid:=(context->>'organizationId')::uuid; actor uuid:=auth.uid(); ac
   source_rows jsonb; lock_facts jsonb; why text; o app_private.hermes_expense_statement_orders; prior record; dups jsonb:='[]';
   shown jsonb; shown_rows jsonb:='[]'; label_key text; label_value text; snapshot jsonb; new_code text; new_line text; voucher_day date;
   has_incomes boolean:=false; income_mode text; n_items int; base jsonb; cashbook_id uuid; income_items jsonb:='[]'; income_rows jsonb:='[]';
-  income_vouchers jsonb:='[]'; income_total numeric:=0; lock_items jsonb;
+  income_vouchers jsonb:='[]'; income_total numeric:=0; lock_items jsonb; usable_names jsonb; asked jsonb;
 BEGIN
   IF context->>'kind' IS DISTINCT FROM 'ready' THEN RETURN context; END IF;
   -- MỌI nhánh từ chối / hỏi lại TRƯỚC khi ghi đặt needs_resolution (lô chưa có phiếu nào) ⇒ lệnh mới kèm cùng hai ảnh làm mới được lệnh.
@@ -387,13 +399,30 @@ BEGIN
       target:=resolution#>'{resolved,incomes}'->n; item:=plan->'incomes'->n;
       income_total:=income_total+(item->>'amount')::numeric;
       IF income_mode='create' THEN
-        IF target ? 'pick' THEN
+        -- Hỏi hạng mục THU, hoặc hạng mục đã giải không qua hàm kiểm (bản giải lệch tập bước ghi) ⇒ hỏi lại ĐÚNG dòng thu hồi, chỉ với hạng mục
+        -- THU dùng được của công ty (review #588 N1): ứng viên của bộ giải lọc qua hàm kiểm, không còn ứng viên thì các hạng mục dùng được.
+        IF target ? 'pick' OR target->>'typeId' IS NULL
+          OR NOT COALESCE(app_private.hermes_statement_income_category_ok_v1(org,(target->>'typeId')::uuid),false) THEN
           UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
-          RETURN (target->'pick')||jsonb_build_object('kind','needs_input','reason','name_unresolved','item',n_items+n+1);
-        END IF;
-        IF target->>'typeId' IS NULL OR NOT COALESCE(app_private.hermes_statement_income_category_ok_v1(org,(target->>'typeId')::uuid),false) THEN
-          UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
-          RETURN jsonb_build_object('kind','rejected','reason','not_allowed');
+          SELECT COALESCE(jsonb_agg(left(t.name,120) ORDER BY t.sort_order NULLS LAST,t.name,t.id),'[]'::jsonb) INTO usable_names
+            FROM public.income_expense_types t WHERE t.organization_id=org AND app_private.hermes_statement_income_category_ok_v1(org,t.id);
+          IF target ? 'pick' THEN
+            SELECT COALESCE(jsonb_agg(x.c ORDER BY x.i),'[]'::jsonb) INTO asked
+              FROM jsonb_array_elements(COALESCE(target#>'{pick,candidates}','[]'::jsonb)) WITH ORDINALITY x(c,i) WHERE usable_names ? (x.c->>'name');
+            IF jsonb_array_length(asked)=jsonb_array_length(COALESCE(target#>'{pick,candidates}','[]'::jsonb)) THEN
+              RETURN (target->'pick')||jsonb_build_object('kind','needs_input','reason','name_unresolved','item',n_items+n+1);
+            END IF;
+          ELSE
+            asked:='[]'::jsonb;
+          END IF;
+          IF jsonb_array_length(asked)=0 THEN
+            SELECT COALESCE(jsonb_agg(jsonb_build_object('name',x.v) ORDER BY x.i),'[]'::jsonb) INTO asked
+              FROM jsonb_array_elements_text(usable_names) WITH ORDINALITY x(v,i) WHERE x.i<=8;
+          END IF;
+          RETURN jsonb_build_object('kind','needs_input','reason','name_unresolved','field','category',
+            'wanted',COALESCE(target#>>'{pick,wanted}',left(btrim(item->>'category'),200),''),
+            'why',COALESCE(target#>>'{pick,why}',CASE WHEN item ? 'category' THEN 'not_visible' ELSE 'unspecified' END),
+            'candidates',asked,'more',jsonb_array_length(usable_names)>jsonb_array_length(asked),'item',n_items+n+1);
         END IF;
         IF item ? 'category' AND public.hermes_name_fold_v1(item->>'category') IS DISTINCT FROM public.hermes_name_fold_v1(target->>'typeName') THEN
           UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
@@ -541,7 +570,7 @@ BEGIN
     -- không hợp đồng, cùng sổ, cùng ngày lập / kỳ, cùng hai ảnh; khoá idempotency theo số dòng bảng kê (không trùng số dòng chi).
     IF income_mode='create' THEN
       FOR n IN 0..jsonb_array_length(plan->'incomes')-1 LOOP
-        failed_item:=NULL;
+        failed_item:=n_items+n+1; -- dòng thu hồi đánh số tiếp sau các dòng chi ⇒ connector nêu đúng incomes#k
         target:=income_items->n; item:=plan->'incomes'->n; amount:=(item->>'amount')::numeric;
         saved:=public.create_income_expense_v1('INCOME',item->>'content',(target->>'buildingId')::uuid,(target->>'roomId')::uuid,NULL,NULL,
           NULL,NULL,NULL,cashbook_id,verified_refs,NULL,NULL,(target->>'voucherDate')::date,
@@ -581,8 +610,8 @@ BEGIN
   END;
 END $fn$;
 
--- 4. Vỏ INVOKER SQL-standard (cùng chữ ký): bối cảnh → lõi giải phiếu chi → giải dòng thu hồi (khi kế hoạch có incomes) → bước ghi, gắn OID
--- lúc tạo (authenticated không có USAGE trên app_private).
+-- 4. Vỏ INVOKER SQL-standard (cùng chữ ký): bối cảnh → lõi giải phiếu chi → giải dòng thu hồi trong tập hạng mục THU dùng được (khi kế
+-- hoạch có incomes) → bước ghi, gắn OID lúc tạo (authenticated không có USAGE trên app_private).
 CREATE OR REPLACE FUNCTION public.hermes_expense_statement_v1(p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb,
   p_resolved jsonb DEFAULT NULL,p_expected_basis text DEFAULT NULL,p_upload_id uuid DEFAULT NULL,p_grant text DEFAULT NULL)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public
@@ -592,29 +621,32 @@ BEGIN ATOMIC
     ARRAY(SELECT jsonb_array_elements_text(ctx->'buildingIds')::uuid),'expense.create',jsonb_build_object('items',ctx->'items')) END resolution FROM c),
   i AS MATERIALIZED (SELECT ctx,CASE WHEN ctx->>'kind'='ready' AND resolution->>'status'='resolved' AND jsonb_typeof(p_params->'incomes')='array'
     THEN app_private.hermes_statement_income_resolve_v1((ctx->>'organizationId')::uuid,ARRAY(SELECT jsonb_array_elements_text(ctx->'buildingIds')::uuid),
-      resolution,p_params->'incomes') ELSE resolution END resolution FROM r)
+      resolution,p_params->'incomes',app_private.hermes_statement_income_types_v1((ctx->>'organizationId')::uuid)) ELSE resolution END resolution FROM r)
   SELECT app_private.hermes_statement_write_v1(p_binding,p_request_id,p_params,p_upload_id,i.ctx,i.resolution) FROM i;
 END;
 
 ALTER FUNCTION app_private.hermes_statement_plan_v1(jsonb) OWNER TO postgres;
 ALTER FUNCTION app_private.hermes_statement_income_category_ok_v1(uuid,uuid) OWNER TO postgres;
+ALTER FUNCTION app_private.hermes_statement_income_types_v1(uuid) OWNER TO postgres;
 ALTER FUNCTION app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[]) OWNER TO postgres;
-ALTER FUNCTION app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb) OWNER TO postgres;
+ALTER FUNCTION app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[]) OWNER TO postgres;
 ALTER FUNCTION app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb) OWNER TO postgres;
 ALTER FUNCTION public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION app_private.hermes_statement_plan_v1(jsonb),app_private.hermes_statement_income_category_ok_v1(uuid,uuid),
-  app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[]),app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb),
+  app_private.hermes_statement_income_types_v1(uuid),app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[]),
+  app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[]),
   app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb),public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)
   FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
-GRANT EXECUTE ON FUNCTION app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb),
+GRANT EXECUTE ON FUNCTION app_private.hermes_statement_income_types_v1(uuid),app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[]),
   app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb),public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text) TO authenticated;
 
 DO $check$
 DECLARE pins constant text[][]:=ARRAY[
-  ARRAY['app_private.hermes_statement_plan_v1(jsonb)','f21e20bee5978259c4d8650a0655f704','i','f','search_path=pg_catalog',''],
-  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','80892580943e18593bef7b676e482015','v','t','search_path=pg_catalog','authenticated'],
-  ARRAY['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb)','45fbb50bc40f8142e7440cba49f50996','s','f','search_path=','authenticated'],
+  ARRAY['app_private.hermes_statement_plan_v1(jsonb)','4361674cd22638453f5c8e1000493853','i','f','search_path=pg_catalog',''],
+  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','51d42915c1ebe61cf3f8ec2190d9aa82','v','t','search_path=pg_catalog','authenticated'],
+  ARRAY['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])','fae36f26d48fd8e66849e3cd6c579dce','s','f','search_path=','authenticated'],
   ARRAY['app_private.hermes_statement_income_category_ok_v1(uuid,uuid)','3629cdd191c054becd55639258dc3855','s','t','search_path=pg_catalog, public, app_private',''],
+  ARRAY['app_private.hermes_statement_income_types_v1(uuid)','dcffee954b7ec908bf8689754577c2b7','s','t','search_path=pg_catalog, public, app_private','authenticated'],
   ARRAY['app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[])','209423439ac48e2f599237ca96011c4e','s','t','search_path=pg_catalog, public, app_private','']];
   roles constant text[]:=ARRAY['anon','authenticated','service_role','hermes_store_executor'];
   v_fn pg_catalog.pg_proc; i int; r text; wrapper text;
@@ -631,7 +663,8 @@ BEGIN
   SELECT * INTO v_fn FROM pg_catalog.pg_proc WHERE oid='public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)'::regprocedure;
   wrapper:=pg_get_functiondef(v_fn.oid);
   IF v_fn.prosqlbody IS NULL OR v_fn.prosecdef OR pg_catalog.pg_get_userbyid(v_fn.proowner)<>'postgres'
-    OR position('hermes_statement_income_resolve_v1' IN wrapper)=0 OR position('hermes_statement_write_v1' IN wrapper)=0 THEN
+    OR position('hermes_statement_income_resolve_v1' IN wrapper)=0 OR position('hermes_statement_income_types_v1' IN wrapper)=0
+    OR position('hermes_statement_write_v1' IN wrapper)=0 THEN
     RAISE EXCEPTION 'hermes_statement_income_catalog_invalid'; END IF;
   FOREACH r IN ARRAY roles LOOP
     IF has_function_privilege(r,'public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)','EXECUTE')<>(r='authenticated') THEN

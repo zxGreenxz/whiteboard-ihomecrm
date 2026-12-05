@@ -786,8 +786,11 @@ test('bảng kê Đợt 4: bộ giải dòng thu hồi (search_path rỗng) và 
   const text=source.bytes.toString('utf8');
   assert.equal(hermesFunctionAttributes([source]).get('app_private.hermes_statement_income_resolve_v1').searchPath,'');
   assert.ok(extractFunctionDefinitions(text,path).some(item=>item.qualifiedName==='public.hermes_expense_statement_v1'&&item.bodyKind==='sql-standard'));
+  // Review #588 N1: bộ giải chỉ chọn trong tập do vỏ truyền vào, vỏ truyền đúng tập DEFINER — bỏ một trong hai là lệch byte đã duyệt.
   for(const [from,to] of [["v_suggest->>'reason'='rule'","v_suggest->>'reason'<>'rule'"],
-    ["AND jsonb_typeof(p_params->'incomes')='array'","AND jsonb_typeof(p_params->'incomes')<>'array'"]]){
+    ["AND jsonb_typeof(p_params->'incomes')='array'","AND jsonb_typeof(p_params->'incomes')<>'array'"],
+    ["t.id=ANY(COALESCE(p_usable,'{}'::uuid[]))","true"],
+    ["app_private.hermes_statement_income_types_v1((ctx->>'organizationId')::uuid)","NULL::uuid[]"]]){
     assert(text.includes(from),from);
     const changed={...source,bytes:Buffer.from(text.replace(from,to))};
     assert.throws(()=>{hermesFunctionAttributes([changed]);extractFunctionDefinitions(changed.bytes.toString('utf8'),path);},

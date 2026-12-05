@@ -106,8 +106,9 @@ export const EXPENSE_STATEMENT = defineAction({ id: 'expense.statement_create', 
     incomes: param.list(param.record(statementIncomeFields),
       { min: 1, max: EXPENSE_CREATE_MAX_ITEMS, ceiling: EXPENSE_CREATE_MAX_ITEMS, optional: true }),
     photos: param.list(EXPENSE_ATTACH_PHOTOS.params.photos.item, { min: 2, max: 2 }),
+    // paid âm (thu hồi lớn hơn chi) qua được khuôn để expenseStatementTotalsProblem nói đúng lý do từ chối (review #588 Nit 2).
     totals: param.record({ count: param.int(1, EXPENSE_CREATE_MAX_ITEMS), expense: param.int(1, Number.MAX_SAFE_INTEGER),
-      offset: param.int(-Number.MAX_SAFE_INTEGER, 0), paid: param.int(0, Number.MAX_SAFE_INTEGER) }),
+      offset: param.int(-Number.MAX_SAFE_INTEGER, 0), paid: param.int(-Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) }),
     ...statementTableDates,
   },
   reasons: [...new Set([...EXPENSE_CREATE.reasons, ...EXPENSE_ADD_PHOTO.reasons, 'request_conflict'])] });

@@ -126,7 +126,9 @@ export class BrokerError extends Error {
 export const ACTION_WEB_LINK = /^\/(?!\/)[A-Za-z0-9/_?=&.%-]{0,299}$/;
 /** Số thứ tự khoản SQL báo kèm lý do. Runtime kiểm thêm giới hạn theo thao tác. */
 export const actionItem = (value, max = EXPENSE_CREATE_MAX_ITEMS) => Number.isSafeInteger(value) && value >= 1 && value <= max;
-export const itemDetail = (item, text) => actionItem(item) ? `Khoản ${item}: ${text}` : text;
+// incomeItem (bảng kê Đợt 4, review #588 Nit 1): lỗi ở phiếu THU của dòng thu hồi thứ k (1–30) nêu "Dòng thu hồi incomes#k: " thay cho "Khoản N: ".
+export const itemDetail = (item, text, incomeItem) => actionItem(incomeItem) ? `Dòng thu hồi incomes#${incomeItem}: ${text}`
+  : actionItem(item) ? `Khoản ${item}: ${text}` : text;
 // Lượt 14 Hoá đơn (nghiệm thu C3c): dữ kiện SQL kèm lý do từ chối, danh sách ĐÓNG theo mã, mỗi trường một khuôn (không chuỗi tự do):
 // tháng đã chốt (YYYY-MM), số đã thu / tổng sau điều chỉnh (chuỗi chữ số VND). Câu tới mô hình = câu tĩnh + câu ghép từ dữ kiện.
 // E03 (nghiệm thu 27/10): chỉ số công tơ (chuỗi số trơn như trim_scale của SQL: tối đa 4 chữ số lẻ, không số 0 thừa) và tên phòng / mã
@@ -201,9 +203,9 @@ export function actionFacts(code, value) {
       spec.test[key].test(value[key]))) return undefined;
   return Object.freeze({ ...value });
 }
-export const rejectedDetail = (code, item, facts) => facts !== undefined && ACTION_REJECT_FACTS[code].whole
-  ? itemDetail(item, ACTION_REJECT_FACTS[code].text(facts))
-  : itemDetail(item, ACTION_REASONS[code].text) + (facts === undefined ? '' : ACTION_REJECT_FACTS[code].text(facts));
+export const rejectedDetail = (code, item, facts, incomeItem) => facts !== undefined && ACTION_REJECT_FACTS[code].whole
+  ? itemDetail(item, ACTION_REJECT_FACTS[code].text(facts), incomeItem)
+  : itemDetail(item, ACTION_REASONS[code].text, incomeItem) + (facts === undefined ? '' : ACTION_REJECT_FACTS[code].text(facts));
 
 /** Lỗi thật của thao tác ghi: reason ngoài danh sách đóng hoặc không phải dạng rejected ⇒ crm_refused. Phần kèm theo, nhận theo kiểu:
  * số = khoản số mấy của lô (Thu chi Mốc 4, 1–20); chuỗi = link (CV12, Công việc Mốc 3): đường dẫn web tới đúng đối tượng để người

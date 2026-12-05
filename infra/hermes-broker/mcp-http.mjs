@@ -155,10 +155,14 @@ export function createMcpHttpHandler({ broker, allowedHosts = ['127.0.0.1', 'loc
           // Thu chi: lỗi của một khoản trong lô kèm item (1–30) và câu "Khoản N: " + đúng câu tĩnh đó. CV12 (Công việc Mốc 3): kèm
           // link web khi đúng khuôn đường dẫn tương đối (không bao giờ chuỗi khác). Lượt 14 Hoá đơn: câu ghép từ dữ kiện đúng khuôn của mã
           // (tháng đã chốt, số đã thu — actionFacts) đứng sau câu tĩnh; dữ kiện lệch khuôn ⇒ cả câu không tới mô hình.
+          // Bảng kê Đợt 4 (review #588 Nit 1): lỗi ở phiếu THU của dòng thu hồi kèm incomeItem (1–30, không đi cùng item) và câu
+          // "Dòng thu hồi incomes#k: " + đúng câu tĩnh đó.
           : safe.code === 'action_rejected' && ACTION_REJECT_REASONS.includes(safe.reason) && (safe.item === undefined || actionItem(safe.item)) &&
+            (safe.incomeItem === undefined || (safe.item === undefined && actionItem(safe.incomeItem))) &&
             (safe.facts === undefined || actionFacts(safe.reason, safe.facts) !== undefined) &&
-            safe.detail === rejectedDetail(safe.reason, safe.item, safe.facts)
+            safe.detail === rejectedDetail(safe.reason, safe.item, safe.facts, safe.incomeItem)
             ? { reason: safe.reason, detail: safe.detail, ...(safe.item === undefined ? {} : { item: safe.item }),
+              ...(safe.incomeItem === undefined ? {} : { incomeItem: safe.incomeItem }),
               ...(typeof safe.link === 'string' && ACTION_WEB_LINK.test(safe.link) ? { link: safe.link } : {}) } : {};
         reply(response, 200, { jsonrpc: '2.0', id: message.id, result: {
           content: [{ type: 'text', text: JSON.stringify({ error: safe.code, ...receipt }) }], isError: true,

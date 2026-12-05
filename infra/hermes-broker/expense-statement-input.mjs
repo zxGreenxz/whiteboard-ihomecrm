@@ -110,7 +110,7 @@ export function expenseStatementTotalsProblem(params) {
   if (!plain(params) || !Array.isArray(params.items) || !plain(params.totals)) return STATEMENT_TOTALS_DETAIL;
   const { count, expense, offset, paid } = params.totals;
   if (![count, expense, offset, paid].every(Number.isSafeInteger) ||
-      count !== params.items.length || count < 1 || count > STATEMENT_ROWS_MAX || offset > 0 || paid < 0) return STATEMENT_TOTALS_DETAIL;
+      count !== params.items.length || count < 1 || count > STATEMENT_ROWS_MAX || offset > 0) return STATEMENT_TOTALS_DETAIL;
   let previous = 0;
   let total = 0n;
   for (const row of params.items) {
@@ -120,6 +120,12 @@ export function expenseStatementTotalsProblem(params) {
     total += BigInt(row.amount);
   }
   if (total !== BigInt(expense) || total + BigInt(offset) !== BigInt(paid)) return STATEMENT_TOTALS_DETAIL;
+  // Review #588 Nit 2: thu hồi lớn hơn chi (thực trả âm) — số đã khớp nhau nhưng bot không lập bảng này (mặc định của điều phối 05/12/2026,
+  // chờ chủ chốt): nói đúng lý do, không bảo đối chiếu lại số.
+  if (paid < 0) {
+    return `Tổng thu hồi của bảng (${vnd(-offset)} đ) lớn hơn tổng chi (${vnd(expense)} đ) nên thực trả âm; bot chỉ lập bảng kê có thực trả `
+      + 'từ 0 đ trở lên. Bảng này lập trên web, không sửa số hay bỏ dòng cho khớp. Chưa lập phiếu nào.';
+  }
   if (params.incomes === undefined) return null;
   const incomes = params.incomes;
   if (!Array.isArray(incomes) || incomes.length < 1) return STATEMENT_TOTALS_DETAIL;
