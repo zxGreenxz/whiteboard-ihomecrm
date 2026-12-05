@@ -74,7 +74,23 @@ export interface CompressOpts {
   touchDevice?: boolean;
   /** Ảnh đã bị gỡ khi tới lượt nén thì bỏ lượt (trả nguyên tệp), không giữ hàng đợi. */
   signal?: AbortSignal;
+  /**
+   * Ép định dạng xuất thay vì tự chọn WebP/JPEG. Nơi nhận không đọc được WebP (Cổng DVC
+   * chỉ nhận jpg/png/pdf/tiff) thì xin thẳng JPEG.
+   */
+  format?: OutType;
+  /** Tệp không lớn hơn mức này thì giữ nguyên. Mặc định 200 KB (chứng từ: 48 KB). */
+  minBytes?: number;
+  /**
+   * Cỡ muốn đạt. Cùng một số chất lượng mà mỗi trình duyệt mã hoá ra một cỡ; bản đầu còn
+   * lớn hơn mức này thì mã hoá lại ở chất lượng thấp dần (TARGET_QUALITY_STEPS), không
+   * thu nhỏ thêm khung hình.
+   */
+  targetBytes?: number;
 }
+
+/** Các nấc chất lượng thử tiếp khi bản đầu còn vượt `targetBytes`. */
+const TARGET_QUALITY_STEPS = [0.7, 0.6];
 
 /**
  * Nén LẦN LƯỢT từng ảnh: giải mã cùng lúc nhiều ảnh camera 12–48 MP trên máy yếu dễ
@@ -112,9 +128,9 @@ async function compressNow(file: File, opts: CompressOpts): Promise<File> {
     if (typeof document === 'undefined' && typeof OffscreenCanvas === 'undefined') return file;
     if (!file || !COMPRESSIBLE.test(file.type)) return file;       // gif/svg/heic… giữ nguyên
     const evidence = opts.profile === 'evidence';
-    if (file.size <= (evidence ? EVIDENCE_MIN_BYTES : MIN_BYTES)) return file; // đã nhỏ
+    if (file.size <= (opts.minBytes ?? (evidence ? EVIDENCE_MIN_BYTES : MIN_BYTES))) return file; // đã nhỏ
 
-    const outType: OutType = (await canEncode('image/webp')) ? 'image/webp' : 'image/jpeg';
+    const outType: OutType = opts.format ?? ((await canEncode('image/webp')) ? 'image/webp' : 'image/jpeg');
 
     const bitmap = await decodeUpright(file);
     if (!bitmap) return file;
@@ -141,7 +157,13 @@ async function compressNow(file: File, opts: CompressOpts): Promise<File> {
       }
       ctx.drawImage(bitmap, 0, 0, w, h);
 
-      const blob = await canvasToBlob(canvas, outType, quality);
+      let blob = await canvasToBlob(canvas, outType, quality);
+      for (const lower of TARGET_QUALITY_STEPS) {
+        if (opts.targetBytes === undefined || !blob || blob.type !== outType || blob.size <= opts.targetBytes) break;
+        if (lower >= quality) continue;
+        const smaller = await canvasToBlob(canvas, outType, lower);
+        if (smaller && smaller.type === outType && smaller.size < blob.size) blob = smaller;
+      }
       // Chỉ nhận đúng định dạng đã xin — không bao giờ dán nhãn WebP lên byte PNG.
       if (!blob || blob.type !== outType || blob.size >= file.size) return file;
 

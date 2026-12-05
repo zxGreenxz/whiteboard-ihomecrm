@@ -4,13 +4,17 @@
 // từ chối hẳn thì không tải lại; người dùng huỷ thì dừng ngay; hết hạn tổng thì báo.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+const kho = vi.hoisted(() => ({ info: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { storage: { from: () => ({ info: kho.info }) } } }));
 
 import {
   CONNECT_MS,
   MAX_ATTEMPTS,
+  PATIENT_STALL_MAX_MS,
   STALL_MS,
+  patientResponseWaitMs,
   responseWaitMs,
+  storedObjectSize,
   uploadResilient,
   UploadRejectedError,
   type SendRequest,
@@ -18,7 +22,7 @@ import {
   type UploadDeps,
   type UploadProgress,
 } from '../storage/resilientUpload';
-import { isAbortError, UploadTimeoutError } from '../uploadDeadline';
+import { isAbortError, patientUploadDeadlineMs, UploadTimeoutError } from '../uploadDeadline';
 
 const FILE = new File([new Uint8Array(40_000)], 'bill.webp', { type: 'image/webp' });
 const KEY = 'u1/1790000000000-abc123-bill.webp';
@@ -277,47 +281,34 @@ describe('uploadResilient', () => {
     expect(d.remove).toHaveBeenCalledWith('b', KEY);
   });
 
-  it('kho tạm trú chỉ cho đọc sau khi gắn hồ sơ: dừng khi gửi lại nhận 409', async () => {
+  // Kho residence-docs chỉ cho đọc tệp khi đã có dòng hồ sơ ⇒ chưa hỏi được cỡ để đối chiếu.
+  // Khoá mang đuôi ngẫu nhiên của riêng lần tải, kho chỉ ghi nhận tệp khi đã nhận trọn thân:
+  // gửi LẠI mà trùng khoá nghĩa là chính tệp này đã lên ở lần trước. Trước 04/12/2026 ca này
+  // ném lỗi, người dùng phải chụp lại dù ảnh đã nằm trong kho.
+  it('kho tạm trú chỉ cho đọc sau khi gắn hồ sơ: gửi lại nhận 409 ⇒ tệp đã lên, trả `unverified` cho nơi gọi đối chiếu sau', async () => {
     const lostResponse: Kich = async () => { throw new TypeError('network error'); };
     const { d, sent } = deps([lostResponse, traLoi(409, {})]);
-    const p = uploadResilient('residence-docs', KEY, FILE, { readableBeforeAttach: false }, d).catch((e: unknown) => e);
+    const p = uploadResilient('residence-docs', KEY, FILE, { readableBeforeAttach: false }, d);
     await vi.advanceTimersByTimeAsync(500);
-    expect(await p).toMatchObject({ statusCode: 409 });
+    await expect(p).resolves.toMatchObject({ path: KEY, attempts: 2, unverified: true });
     expect(sent).toHaveLength(2);
     expect(d.storedSize).not.toHaveBeenCalled();
     expect(d.remove).not.toHaveBeenCalled();
   });
 
-  it('ảnh nguyên bản được gửi một lần dù trình duyệt chưa báo byte nào trong 46 giây', async () => {
-    const delayed: Kich = (req) => new Promise((resolve, reject) => {
-      const timer = setTimeout(() => resolve({ status: 200, text: '{}' }), 46_000);
-      req.signal.addEventListener('abort', () => {
-        clearTimeout(timer);
-        reject(new DOMException('aborted', 'AbortError'));
-      });
-    });
-    const photo = new File([new Uint8Array(2_870_000)], 'ct01.jpg', { type: 'image/jpeg' });
-    const { d, sent } = deps([delayed]);
-    const result = uploadResilient('residence-docs', KEY, photo, { originalImage: true }, d);
-    await vi.advanceTimersByTimeAsync(46_000);
-    await expect(result).resolves.toMatchObject({ attempts: 1, path: KEY });
-    expect(sent).toHaveLength(1);
+  it('kho tạm trú: 409 ngay lần gửi ĐẦU vẫn là chuyện lạ — từ chối, không nhận vơ', async () => {
+    const { d } = deps([traLoi(409, {})]);
+    await expect(uploadResilient('residence-docs', KEY, FILE, { readableBeforeAttach: false }, d))
+      .rejects.toMatchObject({ statusCode: 409 });
   });
 
-  it('ảnh giấy tờ đứng ở 0 byte: huỷ đúng hạn cũ theo cỡ tệp và cho chọn lại', async () => {
-    const { d, sent } = deps([dungIm, dungIm, dungIm]);
-    const photo = new File([new Uint8Array(2_870_000)], 'ct01.jpg', { type: 'image/jpeg' });
-    const p = uploadResilient('residence-docs', KEY, photo, { originalImage: true }, d).catch((e: unknown) => e);
-    const elapsed = 60_000;
-    await vi.advanceTimersByTimeAsync(elapsed);
-    expect(sent[0].signal.aborted).toBe(true);
-    const loi = await p;
-    expect(loi).toBeInstanceOf(UploadTimeoutError);
-    expect(sent).toHaveLength(1);
-    expect((loi as UploadTimeoutError).ms).toBe(elapsed);
-    expect(d.remove).toHaveBeenCalledWith('residence-docs', KEY);
+  it('kho đọc được ngay: 409 đúng cỡ là xong hẳn, không mang cờ `unverified`', async () => {
+    const rot: Kich = async () => { throw new TypeError('Network request failed'); };
+    const { d } = deps([rot, traLoi(400, { statusCode: '409', error: 'Duplicate' })], { storedSize: async () => FILE.size });
+    const p = uploadResilient('b', KEY, FILE, {}, d);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await p).not.toHaveProperty('unverified');
   });
-
   it('mất mạng thật (gửi lỗi và máy báo mất mạng): chờ có mạng tới hạn tổng, không gửi dồn 3 lượt vô ích', async () => {
     const rot: Kich = async () => { throw new TypeError('Network request failed'); };
     const waitOnline = vi.fn((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -379,5 +370,260 @@ describe('uploadResilient', () => {
     const loi = await p;
     expect(loi).toBeInstanceOf(UploadRejectedError);
     expect(loi).toMatchObject({ statusCode: 500 });
+  });
+});
+
+// Đường "kiên nhẫn" (04/12/2026) cho ảnh giấy tờ gửi nguyên byte. Đo log biên production
+// 28/11–04/12 (97 lượt tải ≥150 KB): đường gửi lên tới Cloudflare Hong Kong trung vị 117 KB/giây
+// trên Viettel, 1/10 số lượt ≤21 KB/giây — ảnh hồ sơ tạm trú 2,8 MB gửi hàng chục giây mà không
+// hề đứng; hạn 60 giây cắt oan lượt còn đang nhích byte.
+describe('uploadResilient — đường kiên nhẫn (`patient`)', () => {
+  /** Ảnh hồ sơ sau khi thu về JPEG (~0,5 MB) và ảnh gốc 12 MP của iPhone. */
+  const PHOTO = new File([new Uint8Array(520_000)], 'ct01.jpg', { type: 'image/jpeg' });
+  const ORIGINAL = new File([new Uint8Array(2_870_000)], 'image.jpg', { type: 'image/jpeg' });
+
+  /**
+   * Mạng giả: cứ `gapMs` nhích một ít byte; tới `stopAtMs` thì đứng hẳn; tới `sentAtMs` thì
+   * giao hết byte, `replyMs` sau đó máy chủ trả 200. `firstNow` = nhích ngay lúc bắt đầu gửi.
+   */
+  function mang(o: { gapMs: number; total: number; stopAtMs?: number; sentAtMs?: number; replyMs?: number; firstNow?: boolean }): Kich {
+    return (req) => new Promise((resolve, reject) => {
+      const timers: ReturnType<typeof setTimeout>[] = [];
+      const step = Math.max(1, Math.floor(o.total / 1_000));
+      let loaded = 0;
+      const nhich = () => {
+        loaded += step;
+        req.onActivity({ loaded, total: o.total, done: false });
+      };
+      if (o.firstNow) nhich();
+      const tick = setInterval(nhich, o.gapMs);
+      if (o.stopAtMs !== undefined) timers.push(setTimeout(() => clearInterval(tick), o.stopAtMs + 1));
+      if (o.sentAtMs !== undefined) {
+        timers.push(setTimeout(() => {
+          clearInterval(tick);
+          req.onActivity({ loaded: o.total, total: o.total, done: true });
+          const traLoi200 = () => resolve({ status: 200, text: '{}' });
+          // Đồng hồ giả tính hẹn 0 ms đặt giữa nhịp thành 1 ms ⇒ trả lời ngay thì gọi thẳng.
+          if (o.replyMs) timers.push(setTimeout(traLoi200, o.replyMs));
+          else traLoi200();
+        }, o.sentAtMs));
+      }
+      req.signal.addEventListener('abort', () => {
+        clearInterval(tick);
+        timers.forEach(clearTimeout);
+        reject(new DOMException('aborted', 'AbortError'));
+      });
+    });
+  }
+
+  it('hạn tổng 90 giây cho ảnh dưới 1 MB, thêm 30 giây mỗi MB vượt — đủ cho mạng ~20 KB/giây', () => {
+    expect(patientUploadDeadlineMs(PHOTO.size)).toBe(90_000);
+    expect(patientUploadDeadlineMs(ORIGINAL.size)).toBe(150_000);
+    // Ảnh gốc 2,87 MB ở 21 KB/giây (mức của 1/10 số lượt chậm nhất đo được) vẫn kịp.
+    expect(ORIGINAL.size / 21_000 * 1_000).toBeLessThan(patientUploadDeadlineMs(ORIGINAL.size));
+  });
+
+  it('mạng chậm mà vẫn nhích (7 giây mới báo byte một lần): KHÔNG cắt, gửi một lần là xong; đường thường thì cắt oan', async () => {
+    const cham = () => mang({ gapMs: 7_000, total: PHOTO.size, sentAtMs: 70_000 });
+    const kienNhan = deps([cham()]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true }, kienNhan.d);
+    await vi.advanceTimersByTimeAsync(70_000);
+    await expect(p).resolves.toMatchObject({ attempts: 1, path: KEY });
+    expect(kienNhan.sent[0].signal.aborted).toBe(false);
+
+    // Cùng mạng đó trên đường thường: byte đầu ở giây 7, im 6 giây ⇒ bị cắt ở giây 13.
+    const thuong = deps([cham(), ok]);
+    const q = uploadResilient('b', KEY, PHOTO, {}, thuong.d);
+    await vi.advanceTimersByTimeAsync(7_000 + STALL_MS);
+    expect(thuong.sent[0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(500);
+    await q;
+  });
+
+  it('mạng đứng thật khi mới gửi được vài giây: vẫn cắt sau STALL_MS và tự tải lại như đường thường', async () => {
+    const { d, sent } = deps([mang({ gapMs: 1_000, total: PHOTO.size, firstNow: true, stopAtMs: 0 }), ok]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true }, d);
+    await vi.advanceTimersByTimeAsync(STALL_MS - 1);
+    expect(sent[0].signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent[0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(p).resolves.toMatchObject({ attempts: 2 });
+  });
+
+  it('đã gửi 30 giây rồi mới đứng: chờ tới PATIENT_STALL_MAX_MS rồi mới bỏ — cắt là gửi lại từ byte 0', async () => {
+    const { d, sent } = deps([mang({ gapMs: 2_000, total: PHOTO.size, stopAtMs: 30_000 }), ok]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true }, d);
+    await vi.advanceTimersByTimeAsync(30_000 + PATIENT_STALL_MAX_MS - 1);
+    expect(sent[0].signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent[0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(p).resolves.toMatchObject({ attempts: 2 });
+  });
+
+  it('trình duyệt báo "đã giao hết byte" sớm rồi mới đẩy dần lên mạng: chờ trả lời đủ lâu cho mạng ~16 KB/giây', async () => {
+    // Giao hết ngay, 30 giây sau máy chủ mới trả lời. Đường thường chỉ chờ ~24 giây.
+    expect(responseWaitMs(PHOTO.size)).toBeLessThan(30_000);
+    expect(patientResponseWaitMs(PHOTO.size)).toBeGreaterThan(30_000);
+    const { d, sent } = deps([mang({ gapMs: 1_000, total: PHOTO.size, sentAtMs: 0, replyMs: 30_000 })]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true }, d);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(p).resolves.toMatchObject({ attempts: 1 });
+    expect(sent).toHaveLength(1);
+  });
+
+  // Máy báo "đã giao hết byte" ngay (cả tệp nằm trong bộ đệm) trên mạng chậm hơn mức giả định
+  // 16 KB/giây: lần 1 bị cắt ở mốc chờ trả lời. Cắt lần 2 ở cùng mốc thì hỏng y hệt rồi hết
+  // hạn 90 giây — nên mốc này chỉ cắt một lần, lần gửi sau chờ tới hạn tổng.
+  it('đã bị cắt một lần khi chờ trả lời: lần gửi sau KHÔNG cắt ở mốc đó nữa — mạng ~12 KB/giây vẫn xong ở lần 2', async () => {
+    const dayCham = () => mang({ gapMs: 1_000, total: PHOTO.size, sentAtMs: 0, replyMs: 43_300 });
+    const { d, sent } = deps([dayCham(), dayCham()]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true }, d);
+    await vi.advanceTimersByTimeAsync(patientResponseWaitMs(PHOTO.size) - 1);
+    expect(sent[0].signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent[0].signal.aborted).toBe(true);
+    // Nghỉ 0,5 giây rồi gửi lần 2; lần này chờ quá mốc cũ (40,5 giây) vẫn không bị cắt.
+    await vi.advanceTimersByTimeAsync(500 + 43_300 + 10);
+    await expect(p).resolves.toMatchObject({ attempts: 2 });
+    expect(sent).toHaveLength(2);
+    expect(sent[1].signal.aborted).toBe(false);
+  });
+
+  it('giao hết byte rồi mất trả lời mà kho ĐÃ lưu: cắt ở mốc chờ, gửi lại nhận 409 ⇒ `unverified`, không hỏi cỡ, không dọn khoá', async () => {
+    const guiXongRoiIm = mang({ gapMs: 1_000, total: PHOTO.size, sentAtMs: 0, replyMs: 10 * 60_000 });
+    const { d, sent } = deps([guiXongRoiIm, traLoi(409, {})]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true, readableBeforeAttach: false }, d);
+    await vi.advanceTimersByTimeAsync(patientResponseWaitMs(PHOTO.size));
+    expect(sent[0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(p).resolves.toMatchObject({ path: KEY, attempts: 2, unverified: true });
+    expect(d.storedSize).not.toHaveBeenCalled();
+    expect(d.remove).not.toHaveBeenCalled();
+  });
+
+  it('nhịp báo byte thưa (3 giây một lần) rồi đứng: khoảng lặng được phép = 3 lần nhịp đã thấy, không cắt ở STALL_MS', async () => {
+    // Nhích ở giây 3 và 6 rồi đứng. Chỉ theo thời gian đã gửi (6 giây) thì cắt ở giây 12;
+    // theo nhịp đã thấy (3 × 3 giây) thì tới giây 15 mới cắt.
+    const { d, sent } = deps([mang({ gapMs: 3_000, total: PHOTO.size, stopAtMs: 6_000 }), ok]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true }, d);
+    await vi.advanceTimersByTimeAsync(6_000 + 9_000 - 1);
+    expect(sent[0].signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent[0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(p).resolves.toMatchObject({ attempts: 2 });
+  });
+
+  it('người dùng huỷ giữa lượt kiên nhẫn: dừng ngay, ném AbortError, dọn khoá', async () => {
+    const ctl = new AbortController();
+    const { d, sent } = deps([mang({ gapMs: 2_000, total: PHOTO.size })]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true, signal: ctl.signal }, d);
+    await vi.advanceTimersByTimeAsync(10_000);
+    ctl.abort();
+    const loi = await p.catch((e: unknown) => e);
+    expect(isAbortError(loi)).toBe(true);
+    expect(sent[0].signal.aborted).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(d.remove).toHaveBeenCalledWith('residence-docs', KEY);
+  });
+
+  it('gửi mất 20 giây thì chờ trả lời ít nhất chừng đó nữa: phần còn trong bộ đệm của máy cũng đi chậm như vậy', async () => {
+    const { d, sent } = deps([mang({ gapMs: 4_000, total: FILE.size, sentAtMs: 20_000, replyMs: 25_000 })]);
+    const p = uploadResilient('residence-docs', KEY, FILE, { patient: true }, d);
+    await vi.advanceTimersByTimeAsync(45_000);
+    await expect(p).resolves.toMatchObject({ attempts: 1 });
+    expect(sent[0].signal.aborted).toBe(false);
+  });
+
+  it('mạng chết hẳn, chưa byte nào đi: bỏ cuộc ở đúng mốc của đường thường (45 giây), không bắt chờ hết 90 giây', async () => {
+    const { d, sent } = deps([dungIm, dungIm, dungIm]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true }, d).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(45_000);
+    const loi = await p;
+    expect(loi).toBeInstanceOf(UploadTimeoutError);
+    expect((loi as UploadTimeoutError).ms).toBe(45_000);
+    expect(sent).toHaveLength(MAX_ATTEMPTS);
+    expect(d.remove).toHaveBeenCalledWith('residence-docs', KEY);
+  });
+
+  it('trình duyệt không báo tiến độ (chưa thấy byte nào) mà lượt cuối vẫn xong trước mốc đường thường: được nhận', async () => {
+    // Hai lượt đầu im 8 giây thì cắt; lượt cuối bắt đầu ở giây 18, máy chủ trả lời ở giây 40.
+    const xongMuon: Kich = (req) => new Promise((resolve, reject) => {
+      const t = setTimeout(() => resolve({ status: 200, text: '{}' }), 22_000);
+      req.signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('a', 'AbortError')); });
+    });
+    const { d, sent } = deps([dungIm, dungIm, xongMuon]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true }, d);
+    await vi.advanceTimersByTimeAsync(40_000);
+    await expect(p).resolves.toMatchObject({ attempts: 3 });
+    expect(sent[2].signal.aborted).toBe(false);
+  });
+
+  it('đã từng thấy byte đi mà lượt cuối im hẳn: 20 giây là bỏ, không ngồi tới hết hạn tổng', async () => {
+    const nhichRoiDung = mang({ gapMs: 1_000, total: PHOTO.size, firstNow: true, stopAtMs: 0 });
+    const { d, sent } = deps([nhichRoiDung, dungIm, dungIm]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true }, d).catch((e: unknown) => e);
+    // Lượt 1 cắt ở giây 6; nghỉ 0,5; lượt 2 im 8 giây, cắt ở 14,5; nghỉ 1,5; lượt 3 từ giây 16.
+    await vi.advanceTimersByTimeAsync(16_000 + PATIENT_STALL_MAX_MS - 1);
+    expect(sent).toHaveLength(3);
+    expect(sent[2].signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const loi = await p;
+    expect(loi).toBeInstanceOf(UploadTimeoutError);
+    expect((loi as UploadTimeoutError).ms).toBe(16_000 + PATIENT_STALL_MAX_MS);
+    expect((loi as UploadTimeoutError).ms).toBeLessThan(patientUploadDeadlineMs(PHOTO.size));
+  });
+
+  it('còn nhích byte tới hết hạn tổng 90 giây: báo quá hạn đúng số giây, KHÔNG gửi lại từ đầu lần nào', async () => {
+    const { d, sent } = deps([mang({ gapMs: 5_000, total: PHOTO.size })]);
+    const p = uploadResilient('residence-docs', KEY, PHOTO, { patient: true }, d).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(90_100);
+    const loi = await p;
+    expect(loi).toBeInstanceOf(UploadTimeoutError);
+    expect((loi as UploadTimeoutError).ms).toBeGreaterThanOrEqual(90_000);
+    expect((loi as UploadTimeoutError).ms).toBeLessThan(90_100);
+    expect(sent).toHaveLength(1);
+    expect(d.remove).toHaveBeenCalledWith('residence-docs', KEY);
+  });
+
+  it('ảnh gốc 2,87 MB ở ~60 KB/giây (48 giây, đúng mạng Viettel 04/12): trước bị cắt ở giây 60 sát nút, nay xong một lần', async () => {
+    const { d, sent } = deps([mang({ gapMs: 500, total: ORIGINAL.size, sentAtMs: 48_000, replyMs: 600 })]);
+    const p = uploadResilient('residence-docs', KEY, ORIGINAL, { patient: true }, d);
+    await vi.advanceTimersByTimeAsync(48_600);
+    await expect(p).resolves.toMatchObject({ attempts: 1 });
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe('storedObjectSize', () => {
+  it('trả cỡ tệp trong kho; kho báo lỗi hoặc không có cỡ thì null (chưa đối chiếu được)', async () => {
+    kho.info.mockResolvedValueOnce({ data: { size: 362_376 }, error: null });
+    await expect(storedObjectSize('residence-docs', KEY)).resolves.toBe(362_376);
+    kho.info.mockResolvedValueOnce({ data: null, error: { message: 'Object not found' } });
+    await expect(storedObjectSize('residence-docs', KEY)).resolves.toBeNull();
+    kho.info.mockResolvedValueOnce({ data: {}, error: null });
+    await expect(storedObjectSize('residence-docs', KEY)).resolves.toBeNull();
+  });
+
+  // Lệnh hỏi cỡ không tự có hạn (lấy phiên chờ khoá, mạng đứng thì fetch treo). Nơi gọi sau khi
+  // gắn dòng hồ sơ không bọc hạn riêng — treo ở đây là ô ảnh quay mãi dù ảnh đã vào hồ sơ.
+  it('lệnh hỏi treo: quá CONNECT_MS thì trả null, không treo người gọi', async () => {
+    kho.info.mockReturnValueOnce(new Promise(() => {}));
+    let ketQua: number | null | 'chua' = 'chua';
+    const p = storedObjectSize('residence-docs', KEY).then((v) => { ketQua = v; });
+    await vi.advanceTimersByTimeAsync(CONNECT_MS - 1);
+    expect(ketQua).toBe('chua');
+    await vi.advanceTimersByTimeAsync(1);
+    await p;
+    expect(ketQua).toBeNull();
+  });
+
+  // storage-js chỉ gói lỗi mạng/lỗi kho vào `error`. Lỗi ngoài dự kiến thì nó ném — không được
+  // đổi thành null ("chưa đối chiếu được") ở đây, kẻo che mất lỗi thật.
+  it('lỗi ngoài dự kiến của lệnh hỏi: để nổi lên, không nuốt thành null', async () => {
+    kho.info.mockRejectedValueOnce(new TypeError('lỗi lập trình trong lớp kho'));
+    await expect(storedObjectSize('residence-docs', KEY)).rejects.toThrow('lỗi lập trình trong lớp kho');
   });
 });

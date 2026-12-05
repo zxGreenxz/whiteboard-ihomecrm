@@ -12,7 +12,7 @@ vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: bo
 vi.mock('@/lib/permissionPages', () => ({ canUse: (p: Record<string, Record<string, boolean>>, m: string, a: string) => !!p?.[m]?.[a] }));
 vi.mock('@/hooks/useResidenceDossierFiles', () => ({
   useBuildingOwnershipFiles: (id?: string) => { boundary.lastBuildingId = id; return { data: boundary.files, isError: false }; },
-  useDossierFileMutations: () => ({ upload: { mutateAsync: vi.fn() }, remove: { mutateAsync: vi.fn() } }),
+  useDossierFileMutations: () => ({ upload: { mutateAsync: vi.fn() }, uploadPinned: vi.fn(), remove: { mutateAsync: vi.fn() } }),
 }));
 vi.mock('@/components/ui/storage-image', () => ({ StorageImage: ({ alt }: { alt: string }) => <img alt={alt} /> }));
 vi.mock('@/lib/storage', () => ({ getPublicUrl: (b: string, p: string) => `${b}/${p}` }));

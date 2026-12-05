@@ -3,14 +3,15 @@
 // pháp (theo toà). Lưu ở bucket private residence-docs,
 // đọc qua signed URL; quyền do RLS quyết định (customers.print / buildings.edit).
 import { supabase } from '@/integrations/supabase/client';
-import { deleteFile, getPublicUrl, parseStorageRef, sanitizeStorageFileName, uploadFile } from '@/lib/storage';
+import { deleteFile, getPublicUrl, sanitizeStorageFileName, uploadFileDetailed, type StoredUpload } from '@/lib/storage';
+import { compressImage } from './imageCompress';
 import { getSessionUser } from '@/lib/authSession';
 import { withAuthBootstrapTimeout } from './authBootstrap';
-import type { UploadProgress } from './storage/resilientUpload';
+import { storedObjectSize, type UploadProgress } from './storage/resilientUpload';
 import { UploadRejectedError } from './uploadDeadline';
 import { persistentFinancialWorkflow } from './persistentFinancialWorkflow';
 import { FinancialWorkflowError, isConfirmedFinancialRejection, type FinancialWorkflowProgress } from './financialWorkflow';
-import { financialPending, type FinancialPendingRecord } from './financialPending';
+import { financialPending, isAttemptRunning, type FinancialPendingRecord } from './financialPending';
 import { confirmedRecordId } from './recordWriteOutcome';
 import type { Database } from '@/integrations/supabase/types';
 
@@ -33,13 +34,50 @@ export type ResidenceDossierFile = Pick<Row, 'id' | 'organization_id' | 'buildin
 export class DossierFileError extends Error {
   constructor(message: string, public objectName?: string) { super(message); }
 }
+/** Lỗi do CHÍNH TỆP (sai định dạng, quá cỡ): gửi lại đúng tệp đó vẫn hỏng — phải chọn tệp khác. */
+export class DossierFileRejectedError extends DossierFileError {}
+/**
+ * Lượt ghi trước của CHÍNH mục này còn đang chạy trong tab (ô ảnh bị dỡ rồi dựng lại giữa lượt
+ * gửi: đóng rồi mở lại thẻ khách, đổi phòng). Lượt này CHƯA gửi gì nên là `failure`; lượt kia xong
+ * thì làm lại được. Kế thừa lỗi ghi chung để mọi nơi hiện lỗi ghi của khối này (ô ảnh, ô sửa hạn
+ * hợp đồng, ô thời hạn tạm trú, thông báo nổi) hiện đúng câu này, không rơi về câu «chưa xác định
+ * được nguyên nhân… liên hệ quản trị viên».
+ */
+export class DossierBusyError extends FinancialWorkflowError {
+  constructor(message: string) { super(message, 'failure', []); }
+}
 
 const COLUMNS = 'id,kind,organization_id,building_id,customer_id,contract_id,bucket_id,object_name,file_name,content_type,size_bytes,sort_order,created_at,lease_term_from,lease_term_to,lease_term_source';
 // Cổng DVC chỉ nhận pdf, jpg, jpeg, tiff, png (validFileAttachAll của cổng) — WebP bị
-// từ chối thẳng. Vì vậy ảnh hồ sơ tạm trú lưu NGUYÊN BYTE gốc (imagePolicy
-// 'identity-original'), không đi qua bộ nén sang WebP như ảnh thường. Giới hạn 10MB
-// là ràng buộc của chính chính sách đó.
+// từ chối thẳng. Vì vậy ảnh hồ sơ tạm trú KHÔNG đi qua bộ nén mặc định (xuất WebP): tệp
+// lên kho bằng chính sách 'identity-original' — gửi đúng byte đã chuẩn bị, tối đa 10MB.
 const MAX_BYTES = 10 * 1024 * 1024;
+/**
+ * Khuôn ảnh giấy tờ CỦA KHÁCH (CT01, hợp đồng, CT01 huỷ, biên bản thanh lý) trước khi gửi.
+ *
+ * VÌ SAO (04/12/2026): các ảnh này chụp bằng điện thoại ngay tại toà, ảnh gốc 12 MP nặng
+ * 2,7–2,9 MB. Đo production 28/11–04/12: đường gửi lên từ mạng di động tới biên Cloudflare
+ * Hong Kong trung vị 117 KB/giây (Viettel) nhưng 1/10 số lượt chỉ còn ≤21 KB/giây — ảnh gốc
+ * mất 25–46 giây, ước 18% số lượt vượt hạn 60 giây và phải chụp lại. Thu về cạnh dài 2000 px,
+ * mã hoá lại JPEG thì còn 0,3–0,5 MB (nhỏ hơn 5–8 lần), chữ 11pt trên tờ A4 vẫn rõ.
+ *
+ * KHÔNG hạ cạnh dài dưới 2000 px: bộ đọc hạn hợp đồng (src/lib/ocr) dò dòng ở ≤2000 px nhưng
+ * cắt từng dòng chữ từ chính ảnh nó nhận. Đo 04/12 bằng mô hình thật trên 8 ảnh hợp đồng giả
+ * lập (chữ 11pt như mẫu in; chụp sát, xa, nét, nhoè): 2000 px đọc đúng hạn cả 8 ảnh như ảnh
+ * gốc 12 MP, còn 1600 px đã đọc trượt. Ảnh đã nhỏ hơn mức `bytes` giữ nguyên byte.
+ *
+ * Giấy tờ chỗ ở hợp pháp của toà (OWNERSHIP) KHÔNG nén: tải một lần từ văn phòng, trên sổ có
+ * chữ rất nhỏ và mã QR.
+ */
+export const DOSSIER_PHOTO = { maxEdge: 2000, quality: 0.8, bytes: 700 * 1024 } as const;
+
+/** Ảnh giấy tờ của khách → JPEG theo `DOSSIER_PHOTO`. Không ném: nén không được thì trả ảnh gốc. */
+export function nenAnhHoSo(file: File): Promise<File> {
+  return compressImage(file, {
+    maxEdge: DOSSIER_PHOTO.maxEdge, quality: DOSSIER_PHOTO.quality, format: 'image/jpeg',
+    minBytes: DOSSIER_PHOTO.bytes, targetBytes: DOSSIER_PHOTO.bytes,
+  });
+}
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png']);
 const EXT_THEO_MIME: Record<string, string> = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png' };
 
@@ -107,6 +145,11 @@ export async function listBuildingOwnershipFiles(buildingId: string): Promise<Re
  * danh sách (làm mới sau mỗi lần ghi, kể cả lần lỗi) và xoá được. Thiếu `doiChieu` chỉ dành cho
  * ghi lặp lại được trên cùng một dòng (sửa hạn, xoá mềm): chính biên nhận của lần ghi lại
  * xác nhận trạng thái cuối.
+ *
+ * Dấu của một lượt CÒN ĐANG CHẠY trong tab thì không đụng tới (04/12/2026): mạng chậm, người
+ * dùng đóng rồi mở lại thẻ khách và chọn lại ảnh trong lúc ảnh trước còn đang gửi. Gỡ dấu lúc
+ * đó thì chính lượt trước, khi lưu xong, không còn thấy dấu của mình: ảnh đã lưu mà báo «chưa
+ * hoàn tất», mở hộp cảnh báo và bỏ dở các ảnh còn lại. Lượt mới dừng với `DossierBusyError`.
  */
 async function ghiAnhHoSo<T>(namespace: string, key: string, operation: string,
   task: (progress: FinancialWorkflowProgress) => Promise<T>,
@@ -117,6 +160,9 @@ async function ghiAnhHoSo<T>(namespace: string, key: string, operation: string,
     const scope = { namespace, userId: user.id, organizationId: 'actor-scope', businessKey: key };
     const prior = financialPending.read(scope);
     if (prior) {
+      if (isAttemptRunning(prior.attemptId)) {
+        throw new DossierBusyError(`Lượt ${operation} trước của mục này vẫn đang chạy. Chờ xong, xem lại kết quả rồi hãy làm tiếp; chờ lâu vẫn chưa xong thì tải lại trang.`);
+      }
       await doiChieu?.(prior, user.id);
       financialPending.clearConfirmed(scope, prior.attemptId);
     }
@@ -124,10 +170,27 @@ async function ghiAnhHoSo<T>(namespace: string, key: string, operation: string,
   return persistentFinancialWorkflow(namespace, { scope: 'actor' }).run(key, operation, task);
 }
 
-function contentTypeOf(objectName: string, original: string): string {
-  // Ảnh giữ nguyên byte gốc nên content-type = của tệp gốc; giữ phép kiểm đuôi
+function contentTypeOf(objectName: string, sent: string): string {
+  // Kho nhận đúng byte đã gửi nên content-type = của tệp đã gửi; giữ phép kiểm đuôi
   // phòng khi lớp storage đổi định dạng ở tương lai.
-  return /\.webp$/i.test(objectName) ? 'image/webp' : original;
+  return /\.webp$/i.test(objectName) ? 'image/webp' : sent;
+}
+
+/**
+ * Lần gửi lại nhận 409 nên tệp được nhận là đã lên mà CHƯA đối chiếu cỡ (kho chỉ cho đọc tệp
+ * khi đã có dòng hồ sơ). Giờ có dòng rồi: đọc cỡ thật. Lệch cỡ nghĩa là tệp trong kho không
+ * phải ảnh vừa chọn — gỡ dòng khỏi hồ sơ. Chưa đọc được cỡ thì giữ: 409 đã cho biết tệp nằm
+ * trong kho, và khoá mang đuôi ngẫu nhiên của riêng lần tải này.
+ */
+async function doiChieuTepGuiLai(id: string, objectName: string, bytes: number): Promise<void> {
+  const size = await storedObjectSize(RESIDENCE_DOCS_BUCKET, objectName);
+  if (size === null || size === bytes) return;
+  const { data, error } = await supabase.from('residence_dossier_files')
+    .update({ deleted_at: new Date().toISOString() }).eq('id', id).select('id').single();
+  if (error || data?.id !== id) {
+    throw new FinancialWorkflowError('Ảnh trong kho không khớp ảnh vừa chọn và chưa gỡ được khỏi hồ sơ. Xoá ảnh đó trong danh sách rồi tải lại.', 'partial', [{id,label:'Ảnh hồ sơ cần xoá'}], error);
+  }
+  throw new FinancialWorkflowError('Ảnh trong kho không khớp ảnh vừa chọn nên chưa được lưu vào hồ sơ. Chụp hoặc chọn lại ảnh.', 'failure', []);
 }
 
 export async function uploadDossierFile(input: {
@@ -138,9 +201,11 @@ export async function uploadDossierFile(input: {
 }): Promise<ResidenceDossierFile> {
   const { kind, buildingId, customerId, contractId, file } = input;
   // Cổng DVC không nhận WebP nên chỉ cho JPG/PNG ngay từ đây, thay vì để cổng từ chối sau.
-  if (!IMAGE_TYPES.has(file.type)) throw new DossierFileError('Cổng DVC chỉ nhận ảnh JPG hoặc PNG.');
-  if (file.size > MAX_BYTES) throw new DossierFileError('Ảnh tối đa 10MB.');
+  if (!IMAGE_TYPES.has(file.type)) throw new DossierFileRejectedError('Cổng DVC chỉ nhận ảnh JPG hoặc PNG.');
+  if (file.size > MAX_BYTES) throw new DossierFileRejectedError('Ảnh tối đa 10MB.');
   if (kind !== 'OWNERSHIP' && !customerId) throw new DossierFileError('Thiếu khách hàng cho ảnh này.');
+  // Thu nhỏ ảnh chạy song song với các truy vấn bên dưới (không ném, tự có hạn 12 giây).
+  const dangNen = kind === 'OWNERSHIP' ? Promise.resolve(file) : nenAnhHoSo(file);
   const user = await withAuthBootstrapTimeout(getSessionUser());
   if (!user) throw new DossierFileError('Bạn cần đăng nhập lại.');
   const { data: building, error: buildingError } = await supabase.from('buildings')
@@ -161,16 +226,18 @@ export async function uploadDossierFile(input: {
     // hỏng việc thật. Lỗi quyền/kết nối thật sự sẽ lộ ngay ở bước ghi bên dưới.
   }
   const daCo = Array.isArray(daCoRaw) ? daCoRaw.filter((f) => f.kind === kind) : [];
+  // Tệp THẬT SỰ gửi đi: tên, định dạng và cỡ ghi vào hồ sơ đều theo tệp này, không theo ảnh gốc.
+  const prepared = await dangNen;
   const displayName = tenTepHoSo({
-    kind, index: daCo.length + 1, ext: EXT_THEO_MIME[file.type] ?? 'jpg',
+    kind, index: daCo.length + 1, ext: EXT_THEO_MIME[prepared.type] ?? 'jpg',
     buildingName: input.buildingName ?? building.name ?? undefined,
     customerName: input.customerName,
   });
   const path = `${user.id}/${kind.toLowerCase()}/${Date.now()}-${crypto.randomUUID()}-${sanitizeStorageFileName(displayName)}`;
   return ghiAnhHoSo('residence-dossier-upload', `${buildingId}:${customerId ?? ''}:${kind}`, 'tải ảnh hồ sơ', async (progress) => {
-  let stored: string;
+  let uploaded: StoredUpload;
   try {
-    stored = await uploadFile(RESIDENCE_DOCS_BUCKET, path, file, {
+    uploaded = await uploadFileDetailed(RESIDENCE_DOCS_BUCKET, path, prepared, {
       imagePolicy: 'identity-original', resilient: { onProgress: input.onProgress, readableBeforeAttach: false },
     });
   }
@@ -182,7 +249,7 @@ export async function uploadDossierFile(input: {
     if (error instanceof FinancialWorkflowError && error.outcome === 'failure') throw error;
     throw new FinancialWorkflowError('Chưa xác nhận được ảnh đã lưu hay chưa (mạng chập chờn hoặc trang tải lại giữa chừng). Xem danh sách ảnh: chưa có thì chụp hoặc chọn lại.', 'unknown', [], error);
   }
-  const objectName = parseStorageRef(stored)?.path ?? path;
+  const objectName = uploaded.path || path;
   const { data, error } = await supabase.from('residence_dossier_files').insert({
     kind,
     building_id: buildingId,
@@ -192,8 +259,8 @@ export async function uploadDossierFile(input: {
     bucket_id: RESIDENCE_DOCS_BUCKET,
     object_name: objectName,
     file_name: displayName.slice(0, 255),
-    content_type: contentTypeOf(objectName, file.type),
-    size_bytes: file.size,
+    content_type: contentTypeOf(objectName, prepared.type),
+    size_bytes: prepared.size,
     sort_order: Date.now() % 1_000_000_000,
     created_by: user.id,
   }).select(COLUMNS).single();
@@ -211,6 +278,7 @@ export async function uploadDossierFile(input: {
       {id:objectName,label:'Tệp đã tải lên'}, ...(data?.id ? [{id:data.id,label:'Ảnh hồ sơ cần đối chiếu'}] : []),
     ], error);
   }
+  if (uploaded.unverified) await doiChieuTepGuiLai(data.id, objectName, prepared.size);
   progress.completed.push({id:data.id,label:'Ảnh hồ sơ đã lưu'});
   return data as ResidenceDossierFile;
   }, async (prior, userId) => {
