@@ -17,7 +17,7 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 vi.mock('@/hooks/useResidenceDossierFiles', () => ({
   useCustomerDossierFiles: (id?: string) => { io.filesFor.push(id); return id ? ready([]) : idle; },
-  useDossierFileMutations: () => ({ upload: { mutateAsync: vi.fn() }, remove: { mutateAsync: vi.fn() } }),
+  useDossierFileMutations: () => ({ upload: { mutateAsync: vi.fn() }, uploadPinned: vi.fn(), remove: { mutateAsync: vi.fn() } }),
 }));
 vi.mock('@/hooks/useResidenceRegistrations', () => ({
   useCustomerRegistrations: (id?: string) => (id ? ready([

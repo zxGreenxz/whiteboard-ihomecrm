@@ -83,7 +83,7 @@ export default function ResidenceDossierSection({ customer }: ResidenceDossierSe
 
   const customerFiles = useCustomerDossierFiles(allowed ? customer.id : undefined);
   const ownershipFiles = useBuildingOwnershipFiles(tenancy?.building.id);
-  const { upload, remove, luuHan } = useDossierFileMutations({
+  const { uploadPinned, remove, luuHan } = useDossierFileMutations({
     customerId: customer.id, buildingId: tenancy?.building.id ?? '',
     buildingName: tenancy?.building.name, customerName: customer.full_name,
   });
@@ -160,14 +160,14 @@ export default function ResidenceDossierSection({ customer }: ResidenceDossierSe
       {tenancy && (
         <>
           <DossierImageUploader kind="LEASE" files={files.filter(f => f.kind === 'LEASE')} canEdit contractId={tenancy.contractId}
-            onUpload={upload.mutateAsync} onRemove={remove.mutateAsync}
+            onUpload={uploadPinned} onRemove={remove.mutateAsync}
             hint="Tải ảnh này TRƯỚC: máy đọc ngày ghi trên hợp đồng để điền hạn tạm trú, mất vài giây.">
             <LeaseTermBadge trangThai={hopDong.trangThai} han={hopDong.han} coAnh={!!leaseFile} canEdit
               onDocLai={hopDong.docLai}
               onSua={async (from, to) => { if (!leaseFile) throw new Error('Chưa có ảnh hợp đồng'); await luuHan.mutateAsync({ id: leaseFile.id, from, to, nguon: 'manual' }); }} />
           </DossierImageUploader>
           <DossierImageUploader kind="CT01" files={files.filter(f => f.kind === 'CT01')} canEdit contractId={tenancy.contractId}
-            onUpload={upload.mutateAsync} onRemove={remove.mutateAsync}
+            onUpload={uploadPinned} onRemove={remove.mutateAsync}
             hint="Chụp hoặc tải ảnh tờ khai CT01 đã ký. Có thể tải ngay từ điện thoại." />
           {daDangKy.length > 0 && <RegistrationHistory registrations={daDangKy} />}
           <p className="flex items-center gap-1.5 text-xs">

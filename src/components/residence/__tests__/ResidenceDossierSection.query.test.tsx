@@ -10,7 +10,7 @@ vi.mock('@/lib/permissionPages', () => ({ canUse: () => true }));
 vi.mock('@/hooks/useResidenceDossierFiles', () => ({
   useCustomerDossierFiles: () => io.files(),
   useBuildingOwnershipFiles: () => ready([]),
-  useDossierFileMutations: () => ({ upload: { mutateAsync: vi.fn() }, remove: { mutateAsync: vi.fn() }, luuHan: { mutateAsync: io.save } }),
+  useDossierFileMutations: () => ({ upload: { mutateAsync: vi.fn() }, uploadPinned: vi.fn(), remove: { mutateAsync: vi.fn() }, luuHan: { mutateAsync: io.save } }),
 }));
 vi.mock('@/hooks/useLeaseTermOcr', () => ({ useLeaseTermOcr: () => ({ han: null, trangThai: 'khong-doc-duoc', docLai: vi.fn() }) }));
 vi.mock('@/hooks/useResidenceRegistrations', () => ({ useCustomerRegistrations: () => ready([]), useGhiHoSoTamTru: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
@@ -21,6 +21,7 @@ vi.mock('../LeaseTermBadge', () => ({ default: () => null }));
 vi.mock('../RegistrationManualEntry', () => ({ default: () => null }));
 vi.mock('../RegistrationHistory', () => ({ default: () => null }));
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
+import { DossierBusyError } from '@/lib/residenceDossierFiles';
 import ResidenceDossierSection from '../ResidenceDossierSection';
 
 afterEach(()=>{cleanup();vi.resetAllMocks();});
@@ -37,4 +38,23 @@ it('đổi thời hạn bất định giữ giá trị cũ và ID ảnh, không 
   io.files.mockReturnValue(ready([{id:'lease1',kind:'LEASE',contract_id:'c1',created_at:'2026-09-30'}]));io.save.mockRejectedValue(new FinancialWorkflowError('Chưa xác nhận hạn hợp đồng.','unknown',[{id:'lease1',label:'Ảnh cần đối chiếu'}]));
   render(<ResidenceDossierSection customer={{id:'u1',full_name:'Khách'} as never}/>);await screen.findByLabelText('Thời hạn tạm trú');fireEvent.change(screen.getByLabelText('Thời hạn tạm trú'),{target:{value:'12'}});
   await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('lease1'));expect((screen.getByLabelText('Thời hạn tạm trú') as HTMLSelectElement).value).toBe('24');fireEvent.change(screen.getByLabelText('Thời hạn tạm trú'),{target:{value:'12'}});expect(io.save).toHaveBeenCalledTimes(1);
+});
+
+// Máy đang tự lưu hạn vừa đọc được trên ảnh hợp đồng (cùng khoá = id ảnh) thì người dùng đổi 12/24 tháng.
+it('lượt lưu hạn trước còn chạy: ô thời hạn hiện đúng câu của lỗi và KHÔNG khoá; chọn lại là lưu được', async () => {
+  const cau = 'Lượt lưu hạn hợp đồng trước của mục này vẫn đang chạy. Chờ xong, xem lại kết quả rồi hãy làm tiếp.';
+  io.files.mockReturnValue(ready([{ id: 'lease1', kind: 'LEASE', contract_id: 'c1', created_at: '2026-09-30' }]));
+  io.save.mockRejectedValueOnce(new DossierBusyError(cau)).mockResolvedValue(undefined);
+  render(<ResidenceDossierSection customer={{ id: 'u1', full_name: 'Khách' } as never} />);
+  const thoiHan = await screen.findByLabelText('Thời hạn tạm trú') as HTMLSelectElement;
+  fireEvent.change(thoiHan, { target: { value: '12' } });
+
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(cau));
+  expect(thoiHan.disabled).toBe(false);
+  expect(thoiHan.value).toBe('24');
+
+  fireEvent.change(thoiHan, { target: { value: '12' } });
+  await waitFor(() => expect(io.save).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(thoiHan.value).toBe('12');
 });

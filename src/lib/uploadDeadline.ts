@@ -23,6 +23,20 @@ export function resilientUploadDeadlineMs(bytes: number): number {
   return 45_000 + extraMb * 20_000;
 }
 
+/**
+ * Hạn TỔNG của đường tải "kiên nhẫn" (`patient`): ảnh giấy tờ gửi nguyên byte — hồ sơ tạm
+ * trú, CCCD. Đo trên production 28/11–04/12/2026 (97 lượt tải ≥150 KB): đường gửi lên tới
+ * biên Cloudflare Hong Kong trung vị 117 KB/giây trên Viettel, 438 KB/giây trên mạng khác,
+ * nhưng ở cả hai nhóm 1/10 số lượt chỉ còn ≤21 KB/giây (thấp nhất 10); ảnh 2,8 MB mất 25–46
+ * giây và hạn 20 giây + 20 giây/MB cắt oan lượt vẫn đang nhích byte. 90 giây đủ cho ảnh dưới
+ * 1 MB ở ~12 KB/giây; mỗi MB vượt 1 MB thêm 30 giây. Mạng ĐỨNG thật thì bộ canh trong
+ * `storage/resilientUpload.ts` cắt sớm hơn nhiều — hạn này chỉ là trần cho lượt còn nhích.
+ */
+export function patientUploadDeadlineMs(bytes: number): number {
+  const extraMb = Math.max(0, Math.ceil(bytes / (1024 * 1024)) - 1);
+  return 90_000 + extraMb * 30_000;
+}
+
 export class UploadTimeoutError extends Error {
   /** Hạn đã chờ (ms) — để câu báo nói đúng số giây (tệp lớn được chờ lâu hơn 20 giây). */
   readonly ms?: number;

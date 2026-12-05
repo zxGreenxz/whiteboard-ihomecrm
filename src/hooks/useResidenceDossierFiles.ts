@@ -38,23 +38,31 @@ export function useBuildingOwnershipFiles(buildingId: string | undefined) {
 
 export interface DossierUploadInput { kind: DossierKind; contractId?: string; file: File; onProgress?: (progress: UploadProgress) => void }
 
-export function useDossierFileMutations(scope: {
-  customerId?: string; buildingId: string; buildingName?: string; customerName?: string;
-}) {
+/** Ảnh thuộc về đâu: toà, và khách (với ảnh giấy tờ của khách). */
+export interface DossierScope { customerId?: string; buildingId: string; buildingName?: string; customerName?: string }
+
+/** `pinned` = phạm vi chốt lúc bắt đầu lượt gửi (xem `uploadPinned`); thiếu thì theo scope hiện tại của hook. */
+type DossierUploadVariables = DossierUploadInput & { pinned?: DossierScope };
+
+export function useDossierFileMutations(scope: DossierScope) {
   const queryClient = useQueryClient();
-  const invalidate = async () => {
+  const invalidateFor = async (target: DossierScope) => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: residenceDossierKeys.building(scope.buildingId) }),
-      scope.customerId
-        ? queryClient.invalidateQueries({ queryKey: residenceDossierKeys.customer(scope.customerId) })
+      queryClient.invalidateQueries({ queryKey: residenceDossierKeys.building(target.buildingId) }),
+      target.customerId
+        ? queryClient.invalidateQueries({ queryKey: residenceDossierKeys.customer(target.customerId) })
         : Promise.resolve(),
     ]);
   };
-  const upload = useMutation<ResidenceDossierFile, Error, DossierUploadInput>({
-    mutationFn: (input) => uploadDossierFile({
-      ...input, buildingId: scope.buildingId, customerId: scope.customerId,
-      buildingName: scope.buildingName, customerName: scope.customerName,
-    }),
+  const invalidate = () => invalidateFor(scope);
+  const upload = useMutation<ResidenceDossierFile, Error, DossierUploadVariables>({
+    mutationFn: ({ pinned, ...input }) => {
+      const target = pinned ?? scope;
+      return uploadDossierFile({
+        ...input, buildingId: target.buildingId, customerId: target.customerId,
+        buildingName: target.buildingName, customerName: target.customerName,
+      });
+    },
     onSuccess: (saved) => {
       const key = saved.kind === 'OWNERSHIP'
         ? residenceDossierKeys.building(saved.building_id)
@@ -63,9 +71,14 @@ export function useDossierFileMutations(scope: {
         [...files.filter(file => file.id !== saved.id), saved]);
     },
     // Ảnh có biên nhận hiện ngay; truy vấn nền đối chiếu lại toàn bộ danh sách cả khi ghi lỗi.
-    onSettled: () => { void invalidate(); },
+    onSettled: (_saved, _error, input) => { void invalidateFor(input.pinned ?? scope); },
     onError: (error) => toast.error(dossierError(error, 'tải ảnh hồ sơ tạm trú')),
   });
+  // `upload.mutateAsync` luôn đọc scope MỚI NHẤT của hook. Hàm này ghim toà và khách của lần
+  // render tạo ra nó. Ô ảnh giữ nó suốt một lượt nhiều ảnh, nên người dùng đổi «Phòng kê khai»
+  // giữa lượt thì các ảnh còn lại vẫn ghi đúng toà lúc chọn ảnh — không ra dòng hồ sơ mang toà
+  // của phòng mới với hợp đồng của phòng cũ, kể cả khi ô ảnh đã bị khung chờ dỡ khỏi màn hình.
+  const uploadPinned = (input: DossierUploadInput) => upload.mutateAsync({ ...input, pinned: scope });
   const remove = useMutation<void, Error, string>({
     mutationFn: (id) => removeDossierFile(id),
     onSettled: invalidate,
@@ -76,5 +89,5 @@ export function useDossierFileMutations(scope: {
     onSuccess: invalidate,
     onError: (error) => toast.error(dossierError(error, 'lưu thời hạn hợp đồng')),
   });
-  return { upload, remove, luuHan };
+  return { upload, uploadPinned, remove, luuHan };
 }

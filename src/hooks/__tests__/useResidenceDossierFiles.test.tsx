@@ -82,6 +82,31 @@ describe('useResidenceDossierFiles', () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  // `upload.mutateAsync` đọc scope MỚI NHẤT của hook. Ô ảnh giữ `uploadPinned` suốt một lượt nhiều
+  // ảnh: người dùng đổi phòng giữa lượt thì ảnh còn lại vẫn phải ghi đúng toà/khách lúc chọn ảnh.
+  it('uploadPinned giữ toà và khách của lúc tạo dù hook đã sang phòng khác; mutateAsync trần thì theo scope mới nhất', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const lamMoi = vi.spyOn(client, 'invalidateQueries');
+    const { result, rerender } = renderHook(
+      (scope: { customerId: string; buildingId: string; buildingName: string }) => useDossierFileMutations(scope),
+      { wrapper: wrapper(client), initialProps: { customerId: 'c1', buildingId: 'toa-x', buildingName: 'Toà X' } },
+    );
+    const cuaPhongA = result.current.uploadPinned;
+    rerender({ customerId: 'c1', buildingId: 'toa-y', buildingName: 'Toà Y' });
+
+    const file = new File(['x'], 'a.jpg', { type: 'image/jpeg' });
+    await act(async () => { await cuaPhongA({ kind: 'CT01', contractId: 'hd-a', file }); });
+    expect(boundary.uploadDossierFile).toHaveBeenLastCalledWith(
+      { kind: 'CT01', contractId: 'hd-a', file, buildingId: 'toa-x', buildingName: 'Toà X', customerId: 'c1' });
+    // Làm mới đúng danh sách của toà đã ghim, không phải toà đang chọn.
+    expect(lamMoi).toHaveBeenCalledWith({ queryKey: residenceDossierKeys.building('toa-x') });
+    expect(lamMoi).not.toHaveBeenCalledWith({ queryKey: residenceDossierKeys.building('toa-y') });
+
+    await act(async () => { await result.current.upload.mutateAsync({ kind: 'CT01', contractId: 'hd-b', file }); });
+    expect(boundary.uploadDossierFile).toHaveBeenLastCalledWith(
+      { kind: 'CT01', contractId: 'hd-b', file, buildingId: 'toa-y', buildingName: 'Toà Y', customerId: 'c1' });
+  });
+
   it('xoá mềm rồi làm mới; lỗi được toast', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const { result } = renderHook(() => useDossierFileMutations({ buildingId: 'b1' }), { wrapper: wrapper(client) });

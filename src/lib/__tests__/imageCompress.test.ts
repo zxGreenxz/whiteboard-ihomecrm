@@ -196,6 +196,82 @@ describe('compressImage', () => {
     });
   });
 
+  // Ảnh giấy tờ hồ sơ tạm trú (04/12/2026): Cổng DVC không nhận WebP nên phải xin thẳng JPEG kể
+  // cả trên trình duyệt mã hoá được WebP, và ảnh phải đủ nhẹ cho mạng di động 20–190 KB/giây.
+  describe('ép định dạng, mức bỏ qua và cỡ muốn đạt (ảnh giấy tờ)', () => {
+    /** Canvas giả: cỡ tệp ra phụ thuộc chất lượng xin, ghi lại từng lần mã hoá ảnh thật. */
+    function ghiCanvas(sizeAt: (quality: number) => number) {
+      const sizes: Array<[number, number]> = [];
+      const encodes: Array<{ type: string; quality: number }> = [];
+      const fills: string[] = [];
+      const decode = vi.fn(async () => ({ width: 4032, height: 3024, close() {} }));
+      vi.stubGlobal('createImageBitmap', decode);
+      vi.stubGlobal('OffscreenCanvas', class {
+        constructor(public width: number, public height: number) { sizes.push([width, height]); }
+        getContext() {
+          const ctx = { fillStyle: '', fillRect() { fills.push(ctx.fillStyle); }, drawImage() {} };
+          return ctx;
+        }
+        async convertToBlob({ type, quality }: { type: string; quality: number }) {
+          if (this.width > 1) encodes.push({ type, quality });
+          return new Blob([new Uint8Array(this.width > 1 ? sizeAt(quality) : 1)], { type });
+        }
+      });
+      return { encodes, fills, decode, drawn: () => sizes.filter(([w]) => w > 1), probes: () => sizes.filter(([w]) => w === 1).length };
+    }
+    const HO_SO = { maxEdge: 2000, quality: 0.8, format: 'image/jpeg', minBytes: 700 * 1024, targetBytes: 700 * 1024 } as const;
+
+    it('`format: image/jpeg` trên trình duyệt có WebP: ra JPEG cạnh dài 2000 px, tô nền trắng, không dò WebP', async () => {
+      const { encodes, fills, drawn, probes } = ghiCanvas(() => 520_000);
+      const out = await compressImage(cameraJpeg(), HO_SO);
+      expect(out.type).toBe('image/jpeg');
+      expect(out.name).toBe('image.jpg');
+      expect(out.size).toBe(520_000);
+      expect(drawn()).toEqual([[2000, 1500]]);
+      expect(encodes).toEqual([{ type: 'image/jpeg', quality: 0.8 }]);
+      expect(fills).toEqual(['#fff']);
+      expect(probes()).toBe(0);
+    });
+
+    it('`minBytes`: ảnh không lớn hơn mức này giữ nguyên byte, không giải mã', async () => {
+      const { decode } = ghiCanvas(() => 100_000);
+      const nho = new File([new Uint8Array(700 * 1024)], 'image.jpg', { type: 'image/jpeg' });
+      await expect(compressImage(nho, HO_SO)).resolves.toBe(nho);
+      expect(decode).not.toHaveBeenCalled();
+      // Không truyền thì mức bỏ qua vẫn là 200 KB như cũ.
+      const out = await compressImage(new File([new Uint8Array(300_000)], 'a.jpg', { type: 'image/jpeg' }), { format: 'image/jpeg' });
+      expect(out.size).toBe(100_000);
+    });
+
+    it('`targetBytes`: bản đầu còn nặng thì mã hoá lại ở chất lượng thấp dần, dừng ngay khi đạt', async () => {
+      const { encodes, drawn } = ghiCanvas((q) => (q >= 0.8 ? 900_000 : q >= 0.7 ? 650_000 : 500_000));
+      const out = await compressImage(cameraJpeg(), HO_SO);
+      expect(encodes.map((e) => e.quality)).toEqual([0.8, 0.7]);
+      expect(out.size).toBe(650_000);
+      // Không thu nhỏ thêm khung hình: chữ nhỏ trên giấy tờ cần đủ điểm ảnh.
+      expect(drawn()).toEqual([[2000, 1500]]);
+    });
+
+    it('`targetBytes`: hết nấc vẫn chưa đạt thì nhận bản nhẹ nhất, miễn nhẹ hơn ảnh gốc', async () => {
+      const { encodes } = ghiCanvas((q) => (q >= 0.8 ? 2_000_000 : q >= 0.7 ? 1_500_000 : 1_200_000));
+      const out = await compressImage(cameraJpeg(), HO_SO);
+      expect(encodes.map((e) => e.quality)).toEqual([0.8, 0.7, 0.6]);
+      expect(out.size).toBe(1_200_000);
+    });
+
+    it('mã hoá ra còn nặng hơn ảnh gốc: giữ ảnh gốc', async () => {
+      ghiCanvas(() => 3_500_000);
+      const goc = cameraJpeg();
+      await expect(compressImage(goc, HO_SO)).resolves.toBe(goc);
+    });
+
+    it('không truyền `targetBytes`: chỉ mã hoá một lần như cũ (các trang khác không đổi)', async () => {
+      const { encodes } = ghiCanvas(() => 900_000);
+      await compressImage(cameraJpeg(), { format: 'image/jpeg' });
+      expect(encodes).toEqual([{ type: 'image/jpeg', quality: 0.82 }]);
+    });
+  });
+
   it('chọn nhiều ảnh: nén LẦN LƯỢT (giải mã cùng lúc nhiều ảnh 12–48 MP làm máy yếu kẹt)', async () => {
     installCanvas({ webp: true });
     const moGiai: Array<() => void> = [];

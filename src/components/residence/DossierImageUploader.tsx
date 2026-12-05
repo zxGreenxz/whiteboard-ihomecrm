@@ -2,11 +2,11 @@
 // chụp trực tiếp bằng camera (điện thoại), chọn tệp từ máy, hoặc DÁN ảnh bằng Ctrl+V
 // (ảnh chụp màn hình, ảnh sao chép từ Zalo/Telegram) — xem thumbnail, xoá.
 import { recordWriteBlocked, recordWriteMessage } from '@/lib/recordWriteOutcome';
-import { DossierFileError } from '@/lib/residenceDossierFiles';
+import { DossierBusyError, DossierFileError, DossierFileRejectedError } from '@/lib/residenceDossierFiles';
 import type { DossierUploadInput } from '@/hooks/useResidenceDossierFiles';
 import { uploadProgressText } from '@/lib/storage/resilientUpload';
 import { useEffect, useRef, useState } from 'react';
-import { Camera, ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { Camera, ImagePlus, Loader2, RotateCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StorageImage } from '@/components/ui/storage-image';
 import { DOSSIER_KIND_LABEL, dossierStorageValue, type DossierKind, type ResidenceDossierFile } from '@/lib/residenceDossierFiles';
@@ -49,7 +49,18 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
   const hovered = useRef(false);
   const [pending, setPending] = useState(0);
   const [progressText, setProgressText] = useState('');
-  const [failure,setFailure] = useState('');
+  // Kết quả lượt gửi gần nhất, ghi kèm hợp đồng (phòng) lúc bắt đầu gửi. `unsaved` là ảnh CHẮC
+  // CHẮN chưa lưu (lỗi rõ như mạng chậm quá hạn, hoặc chưa tới lượt gửi): giữ lại để bấm «Thử
+  // lại» — khỏi chụp lại tờ giấy. Ảnh có kết quả CHƯA RÕ không nằm ở đó: gửi lại mù có thể
+  // thành hai ảnh trùng trong hồ sơ, phải nhìn danh sách trước.
+  const [lastRun,setLastRun] = useState<{ contractId?: string; failure: string; unsaved: File[] } | null>(null);
+  // «Thử lại» chỉ có ở đúng phòng đã gửi: bấm ở phòng khác sẽ gắn ảnh phòng này vào hợp đồng
+  // phòng kia. Câu báo thì vẫn hiện (không giấu lỗi), kèm lời chỉ về phòng cũ; quay về là có nút.
+  const samePlace = lastRun?.contractId === contractId;
+  const unsaved = lastRun && samePlace ? lastRun.unsaved : [];
+  const failure = !lastRun ? '' : samePlace ? lastRun.failure : `${lastRun.failure} ${lastRun.unsaved.length > 0
+    ? 'Ảnh chưa tải thuộc phòng đã chọn lúc gửi — chọn lại phòng đó để thử lại.'
+    : 'Thông báo này thuộc phòng đã chọn lúc gửi — chọn lại phòng đó để xem danh sách ảnh.'}`;
   const [deleteFailures,setDeleteFailures] = useState<Record<string,{message:string;blocked:boolean}>>({});
   const busy = useRef(false);
   const errorMessage = (error:unknown, operation:string) => error instanceof DossierFileError ? error.message : recordWriteMessage(error,operation);
@@ -60,12 +71,17 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
     if (input) input.value = '';
     if (picked.length === 0 || busy.current) return;
     busy.current = true;
-    setFailure('');
+    const startedFor = contractId;
+    setLastRun(null);
     setPending(picked.length);
     let saved=0;
     const errors:string[]=[];
+    const resend:File[]=[];
     try {
-      // Tuần tự để thứ tự ảnh giữ đúng thứ tự người dùng chọn/chụp/dán.
+      // Tuần tự để thứ tự ảnh giữ đúng thứ tự người dùng chọn/chụp/dán. Cả lượt dùng `onUpload`
+      // và `contractId` của LÚC BẮT ĐẦU (nơi cha ghim toà vào `onUpload`, xem `uploadPinned`):
+      // người dùng đổi phòng giữa lượt — kể cả khi ô này bị dỡ khỏi màn hình — thì các ảnh còn
+      // lại vẫn vào đúng phòng lúc chọn ảnh, không lệch toà với hợp đồng.
       for (const [index,file] of picked.entries()) {
         try {
           setProgressText('');
@@ -73,19 +89,28 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
           saved += 1;
         } catch (error) {
           errors.push(`${file.name}: ${errorMessage(error,'tải ảnh hồ sơ')}`);
+          // Lượt gửi trước của mục này còn chạy (ô ảnh vừa dựng lại giữa lượt đó): ảnh này CHƯA gửi
+          // và các ảnh sau sẽ vấp đúng câu đó — dừng, giữ cả lại để «Thử lại» khi lượt kia xong.
+          const waitsForEarlier = error instanceof DossierBusyError;
           // Kết quả chưa rõ: dừng các tệp còn lại nhưng KHÔNG khoá nút — danh sách ảnh
           // được làm mới sau lỗi, người dùng nhìn đó rồi tải lại nếu ảnh chưa có.
-          if (recordWriteBlocked(error)) {
-            const remaining=picked.slice(index+1).map(next=>next.name);
-            if (remaining.length) errors.push(`Chưa gửi các tệp: ${remaining.join(', ')}.`);
+          if (waitsForEarlier || recordWriteBlocked(error)) {
+            const remaining=picked.slice(index+1);
+            if (remaining.length) errors.push(`Chưa gửi các tệp: ${remaining.map(next=>next.name).join(', ')}.`);
+            resend.push(...(waitsForEarlier ? [file] : []), ...remaining);
             break;
           }
+          // Lỗi rõ (kho chưa nhận tệp): gửi lại đúng ảnh này được, trừ khi lỗi nằm ở chính tệp.
+          if (!(error instanceof DossierFileRejectedError)) resend.push(file);
         }
         setPending((n) => Math.max(0, n - 1));
       }
     } finally {
       busy.current = false;
-      if (errors.length) { setFailure(`Đã tải ${saved}/${picked.length} ảnh. ${errors.join(' ')}`); zoneRef.current?.focus(); }
+      if (errors.length) {
+        setLastRun({ contractId: startedFor, failure: `Đã tải ${saved}/${picked.length} ảnh. ${errors.join(' ')}`, unsaved: resend });
+        zoneRef.current?.focus();
+      }
       setPending(0);
     }
   };
@@ -133,14 +158,16 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
           {label} <span className="text-muted-foreground font-normal">({files.length} ảnh)</span>
         </p>
         {canEdit && (
-          <div className="flex gap-2">
+          // Chữ tiến độ («Đã gửi ảnh, đang chờ xác nhận…») dài hơn chỗ trống trên điện thoại: cho nút
+          // xuống dòng, hẹp quá nữa thì cắt bằng dấu ba chấm — không để tràn khỏi mép màn hình.
+          <div className="flex min-w-0 flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" disabled={pending > 0} onClick={() => captureRef.current?.click()}>
               <Camera className="h-4 w-4" /> Chụp ảnh
             </Button>
-            <Button type="button" size="sm" variant="outline" disabled={pending > 0} onClick={() => pickRef.current?.click()}
+            <Button type="button" size="sm" variant="outline" className="min-w-0 max-w-full" disabled={pending > 0} onClick={() => pickRef.current?.click()}
               title="Chọn tệp từ máy, hoặc đưa chuột vào đây rồi bấm Ctrl+V để dán ảnh">
               {pending > 0 ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
-              {pending > 0 ? (progressText || `Đang tải ${pending} ảnh…`) : 'Chọn tệp'}
+              <span className="truncate">{pending > 0 ? (progressText || `Đang tải ${pending} ảnh…`) : 'Chọn tệp'}</span>
             </Button>
           </div>
         )}
@@ -151,6 +178,11 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
         </p>
       )}
       {failure && <p role="alert" className="text-xs text-destructive">{failure}</p>}
+      {canEdit && unsaved.length > 0 && pending === 0 && (
+        <Button type="button" size="sm" variant="outline" onClick={() => void handleFiles(unsaved)}>
+          <RotateCw className="h-4 w-4" /> {unsaved.length > 1 ? `Thử lại ${unsaved.length} ảnh chưa tải` : 'Thử lại ảnh chưa tải'}
+        </Button>
+      )}
       {files.length > 0 ? (
         <ul className="flex flex-wrap gap-2" aria-label={`Ảnh ${label}`}>
           {files.map((file) => (
