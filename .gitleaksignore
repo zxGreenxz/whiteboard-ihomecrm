@@ -109,6 +109,10 @@ a13fb3c132d01e91b59167f5b9a1800e06cf7061:infra/hermes-broker/action-catalog.test
 8186f01265a17e52d5511b859f901e3aa09d68a4:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:183
 e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:186
 e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:187
+# 05/12/2026: nhánh claude/bot-bang-ke-may-chu (PR #583) có thêm commit sửa theo review đổi SHA-256 thân
+# app_private.hermes_statement_write_v1 ở dòng 187. Cùng loại với ba dòng trên (mã băm định nghĩa SQL, đã đọc dòng đó).
+# Các nhánh bot Zalo từ nay đổi thứ tự phần tử mảng để mã băm không còn đứng sau tên quyền, nên không phát sinh dòng mới.
+311e68c9cee1346309adc7ebe43166fda61b3a1d:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:187
 
 # PR #574: bảy SHA-256 trong STATEMENT_SURFACES được tính từ định nghĩa SQL để phát hiện thay đổi hàm.
 # Miễn trừ từng phát hiện của commit đã đối chiếu. Các dòng hoặc commit khác vẫn được quét.

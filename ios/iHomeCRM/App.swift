@@ -8,6 +8,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let window = UIWindow(frame: UIScreen.main.bounds)
+        // The site only has a light theme; keep native chrome (status bar, alerts, pickers) light in Dark Mode too.
+        window.overrideUserInterfaceStyle = .light
         window.rootViewController = Browser()
         window.makeKeyAndVisible()
         self.window = window
@@ -30,9 +32,12 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDow
     }
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
 
+    override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        // Same white as the site's theme-color, so the status bar strip blends into the page header.
+        view.backgroundColor = .white
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -43,7 +48,8 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDow
         NSLayoutConstraint.activate([
             web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+            // Run to the screen edge like the installed web app; pages pad with env(safe-area-inset-bottom).
+            web.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         let message = UILabel()
         message.text = "Chưa kết nối được iHomeCRM"

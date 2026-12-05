@@ -49,9 +49,7 @@ import ProfitVerificationBar from "@/components/reports/ProfitVerificationBar";
 import { ihomeLineTitle, pendingBuildingIdsOf, useIhomeProfitLine } from "@/hooks/useIhomeProfitLine";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { orgBuildingsOf, profitScopeIds } from "@/lib/profitReportScope";
-import ProfitReportChecks from "@/components/reports/ProfitReportChecks";
-import ProfitCommissionChecks from "@/components/reports/ProfitCommissionChecks";
-import ProfitPostLockNotice from "@/components/reports/ProfitPostLockNotice";
+import ProfitAlertsMobile from "@/components/reports/ProfitAlertsMobile";
 import { useProfitPostLockReport } from "@/hooks/useProfitPostLock";
 import {
   activeRoomNoteText,
@@ -215,7 +213,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   const { data: stats } = useIncomeExpenseStats(filters, { businessResultOnly: pnlOnly });
   const { data: detailInvoice } = useInvoice(detailInvoiceId ?? undefined);
   // Phòng trống / thiếu hoá đơn trong tháng (cột Thu) — cùng hook desktop.
-  const { data: vacantNotes } = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
+  const { data: vacantNotes, isError: vacantNotesError } = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
   // Mốc đếm số ngày trống: tháng cũ chốt theo cuối tháng, tháng hiện tại tới hôm nay.
   const todayStr = format(new Date(), "yyyy-MM-dd");
   const vacancyRefDate = endDate < todayStr ? endDate : todayStr;
@@ -568,11 +566,12 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
 
   // Bộ dò dùng chung (đồng bộ desktop): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm
   // vi + phiếu chờ duyệt quá 30 ngày; chỉ chế độ phân bổ theo kỳ; toà vận hành cho chủ nhà bỏ tiền nhà.
-  const { data: feeRates } = useFeeConfigMatrix();
-  const { data: landlordRows } = useLandlordIhomeProfit(scopeReady ? `${ymStr}-01` : null, scopeReady ? `${ymStr}-01` : null);
+  const { data: feeRates, isError: feeRatesError } = useFeeConfigMatrix();
+  const { data: landlordRows, isError: landlordError } = useLandlordIhomeProfit(scopeReady ? `${ymStr}-01` : null, scopeReady ? `${ymStr}-01` : null);
+  // Chưa biết toà nào vận hành cho chủ nhà thì chưa dò: thiếu danh sách đó, tiền nhà của toà vận hành bị báo thiếu oan.
   const profitChecks = useMemo(
     () =>
-      !accrualMode || !accrual || !feeRates
+      !accrualMode || !accrual || !feeRates || !landlordRows
         ? null
         : computeProfitReportChecks({
             rows: accrual.rows,
@@ -699,14 +698,26 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     sameBasis: accrualMode && pnlOnly,
     pendingBuildingIds,
   });
-  // Những gì đang nằm trong tổng / đang bị ẩn — hiện thường trực dưới dải tổng (desktop có chip tương ứng).
-  const summaryNotes: string[] = [];
-  if (pendingInfo.count > 0)
-    summaryNotes.push(`Gồm ${pendingInfo.count} phiếu chờ duyệt (thu ${fmtShort(pendingInfo.income)} · chi ${fmtShort(pendingInfo.expense)})`);
+  // Cách tính tổng đang lệch mặc định / dòng đang bị ẩn — nhãn nhỏ ở chân thẻ tổng (chủ yêu cầu 05/12/2026 gom
+  // thông báo đầu màn). Phiếu chờ duyệt nằm trong tổng chuyển vào tấm cảnh báo (nhóm "Để biết").
+  const modeChips: { key: string; label: string; title: string }[] = [];
   if (hideSpecialTypes && hiddenCount > 0)
-    summaryNotes.push(`Đang ẩn ${hiddenCount} dòng hạng mục đặc biệt (thu ${fmtShort(hiddenIncomeSum)} · chi ${fmtShort(hiddenExpenseSum)}) — tổng vẫn gồm`);
-  if (!pnlOnly) summaryNotes.push("Tổng đang gồm cả khoản không tính KQKD (cọc, hoàn cọc…)");
-  if (!accrualMode) summaryNotes.push("Đang xếp theo ngày phiếu (không phân bổ theo kỳ)");
+    modeChips.push({
+      key: "hidden", label: `ẩn ${hiddenCount} dòng · tổng vẫn gồm`,
+      title: `Đang ẩn ${hiddenCount} dòng hạng mục đặc biệt (thu ${fmtShort(hiddenIncomeSum)} · chi ${fmtShort(hiddenExpenseSum)}) — tổng vẫn gồm`,
+    });
+  if (!pnlOnly) modeChips.push({ key: "non-pnl", label: "gồm khoản ngoài KQKD", title: "Tổng đang gồm cả khoản không tính KQKD (cọc, hoàn cọc…)" });
+  if (!accrualMode) modeChips.push({ key: "cash", label: "theo ngày phiếu", title: "Đang xếp theo ngày phiếu (không phân bổ theo kỳ)" });
+  // Dải cảnh báo chưa được nói "không có gì" khi bộ dò còn chờ dữ liệu; lỗi tải thì báo "chưa kiểm tra được".
+  const alertsChecking = loading
+    || (scopeReady && !vacantNotes && !vacantNotesError)
+    || (accrualMode && ((!feeRates && !feeRatesError) || (!landlordRows && !landlordError)));
+  // Chỉ báo khi lỗi mà CHƯA có dữ liệu — tải lại nền lỗi nhưng còn số cũ thì bộ dò vẫn chạy trên số đó.
+  const alertsUnchecked: string[] = [];
+  if (accrualMode && ((feeRatesError && !feeRates) || (landlordError && !landlordRows)))
+    alertsUnchecked.push("chi cố định và phiếu chờ duyệt lâu");
+  if (vacantNotesError && !vacantNotes) alertsUnchecked.push("phòng và hoá đơn");
+  const showIhomeLine = ihomeLine.kind === "ready" || ihomeLine.kind === "other-basis" || ihomeLine.kind === "error";
 
   const badge = (n: number) => (
     <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-[3px] grid place-items-center rounded-full bg-[#1f7a52] text-white font-mono text-[9px] font-bold">
@@ -912,59 +923,70 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
               <button className="mt-3 rounded border px-4 py-2" onClick={() => void (accrualMode ? retryAccrual() : retryCash())}>Thử lại</button>
             </div>
           ) : <>
-          {/* Dải tổng DOANH THU | CHI PHÍ | LỢI NHUẬN */}
+          {/* Thẻ tổng DOANH THU | CHI PHÍ | LỢI NHUẬN; chân thẻ: Lợi nhuận của iHome + nhãn cách tính tổng. */}
           {!hideStatCards && (
-            <div className="flex items-center gap-2.5 rounded-[13px] border border-[#e7e3da] bg-white px-[13px] py-[11px] shadow-[0_1px_2px_rgba(27,24,19,.05)]">
-              {stripCol("DOANH THU", "#1f9d57", loading ? skel : fmtShort(displayIncome), "#0e7a47")}
-              <div className="w-px self-stretch bg-[#efece4] shrink-0" />
-              {stripCol("CHI PHÍ", "#e0691f", loading ? skel : fmtShort(displayExpense), "#c2570f")}
-              <div className="w-px self-stretch bg-[#efece4] shrink-0" />
-              {stripCol("LỢI NHUẬN", "#1b1813", loading ? skel : fmtShort(displayDiff), profitPos ? "#0e7a47" : "#c2570f", "flex-[1.1]", {
-                on: hasVerifyIssue,
-                toggle: () => setVerifyOpen((v) => !v),
-              })}
+            <div className="rounded-[13px] border border-[#e7e3da] bg-white shadow-[0_1px_2px_rgba(27,24,19,.05)]">
+              <div className="flex items-center gap-2.5 px-[13px] py-[11px]">
+                {stripCol("DOANH THU", "#1f9d57", loading ? skel : fmtShort(displayIncome), "#0e7a47")}
+                <div className="w-px self-stretch bg-[#efece4] shrink-0" />
+                {stripCol("CHI PHÍ", "#e0691f", loading ? skel : fmtShort(displayExpense), "#c2570f")}
+                <div className="w-px self-stretch bg-[#efece4] shrink-0" />
+                {stripCol("LỢI NHUẬN", "#1b1813", loading ? skel : fmtShort(displayDiff), profitPos ? "#0e7a47" : "#c2570f", "flex-[1.1]", {
+                  on: hasVerifyIssue,
+                  toggle: () => setVerifyOpen((v) => !v),
+                })}
+              </div>
+              {(showIhomeLine || modeChips.length > 0) && (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-[#efece4] px-[13px] py-2 text-[12px] leading-snug text-[#514c42]">
+                  {ihomeLine.kind === "ready" && (
+                    <span data-testid="ihome-profit" title={ihomeLineTitle(ihomeLine)} className="flex w-full items-center gap-2">
+                      Lợi nhuận của iHome
+                      <b className="ml-auto font-mono text-[13px] text-[#1b1813]">{fmtShort(ihomeLine.profit)}</b>
+                      {ihomeLine.provisional && (
+                        <span className="rounded-full border border-[#e7e3da] bg-[#faf8f4] px-[7px] py-px text-[10.5px] font-bold whitespace-nowrap">tạm tính</span>
+                      )}
+                    </span>
+                  )}
+                  {ihomeLine.kind === "other-basis" && (
+                    <span data-testid="ihome-profit" className="w-full text-[#6b6559]">
+                      Lợi nhuận của iHome: chỉ tính khi xem phân bổ theo kỳ, chỉ khoản KQKD
+                    </span>
+                  )}
+                  {ihomeLine.kind === "error" && (
+                    <button type="button" className="w-full text-left underline" onClick={ihomeLine.retry}>
+                      Chưa tính được lợi nhuận của iHome — thử lại
+                    </button>
+                  )}
+                  {modeChips.map((c) => (
+                    <span key={c.key} title={c.title} data-testid={`profit-mode-${c.key}`}
+                      className="rounded-full border border-[#e7e3da] bg-[#faf8f4] px-[7px] py-px text-[10.5px] font-bold whitespace-nowrap">
+                      {c.label}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
-          {/* Dòng "Lợi nhuận của iHome" (tổng − phần chủ nhà của toà vận hành) + tóm tắt LUÔN hiện những gì
-              đang nằm trong tổng / đang bị ẩn — không để thanh kiểm chứng ẩn đi mất các thông tin này. */}
-          {!hideStatCards && (ihomeLine.kind === "ready" || ihomeLine.kind === "other-basis" || ihomeLine.kind === "error"
-            || summaryNotes.length > 0) && (
-            <div className="flex flex-col gap-0.5 px-1 text-[11.5px] leading-snug text-[#6b6558]">
-              {ihomeLine.kind === "ready" && (
-                <span data-testid="ihome-profit" title={ihomeLineTitle(ihomeLine)}>
-                  Lợi nhuận của iHome: <b className="font-mono text-[#1b1813]">{fmtShort(ihomeLine.profit)}</b>
-                  {ihomeLine.provisional ? " · tạm tính" : ""}
-                </span>
-              )}
-              {ihomeLine.kind === "other-basis" && (
-                <span data-testid="ihome-profit">Lợi nhuận của iHome: chỉ tính khi xem phân bổ theo kỳ, chỉ khoản KQKD</span>
-              )}
-              {ihomeLine.kind === "error" && (
-                <button type="button" className="text-left underline" onClick={ihomeLine.retry}>
-                  Chưa tính được lợi nhuận của iHome — thử lại
-                </button>
-              )}
-              {summaryNotes.map((t) => <span key={t}>{t}</span>)}
-            </div>
-          )}
-
-          {/* Bộ dò chung: chi cố định thiếu / có thể trùng, chờ duyệt lâu, phòng chưa có / chưa thu hoá
-              đơn, HĐ kết thúc chưa thanh lý, phòng trống — bấm chip để xem chi tiết. */}
-          <ProfitReportChecks
-            variant="mobile"
+          {/* MỘT dải cảnh báo thay cho chip chi cố định / phòng, thẻ hoa hồng, thẻ phát sinh sau chốt (chủ yêu cầu
+              05/12/2026: gom lại, cần thì bấm vào xem). Chạm dải mở tấm liệt kê theo nhóm + chi tiết từng mục. */}
+          <ProfitAlertsMobile
+            key={`${selectedOrganizationId}:${ymStr}:${scopeIds.join(",")}`}
+            monthLabel={monthLabel}
             checks={profitChecks}
             roomSummary={roomSummary}
+            postLock={{
+              entries: postLock.entries, count: postLock.count, income: postLock.income,
+              expense: postLock.expense, isError: postLock.isError,
+            }}
+            commissionScope={{ organizationId: selectedOrganizationId, buildingIds: scopeIds, month: ymStr, enabled: scopeReady }}
+            pending={pendingInfo}
+            verifyIssue={hasVerifyIssue}
+            onOpenVerify={() => setVerifyOpen(true)}
             onCreateExpense={canCreate ? openCreateFixedFee : undefined}
-          />
-          <ProfitCommissionChecks key={`${selectedOrganizationId}:${ymStr}:${scopeIds.join(',')}`}
-            organizationId={selectedOrganizationId} buildingIds={scopeIds} month={ymStr} enabled={scopeReady} />
-          <ProfitPostLockNotice
-            variant="mobile"
-            entries={postLock.entries}
-            count={postLock.count}
-            income={postLock.income}
-            expense={postLock.expense}
+            pageLoading={alertsChecking}
+            unchecked={alertsUnchecked}
+            fmt={fmtShort}
           />
 
           {/* B5: thanh kiểm chứng — ẩn mặc định, chỉ hiện khi có lệch + bấm chấm đỏ.
@@ -1003,35 +1025,36 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
           <div className="flex gap-[7px]">
             <button
               onClick={() => setSide("income")}
-              className={`flex-1 inline-flex items-center justify-center gap-[7px] py-2 rounded-xl border text-[13px] font-extrabold ${
+              className={`flex-1 min-h-11 inline-flex items-center justify-center gap-[7px] py-2 rounded-xl border text-[13px] font-extrabold ${
                 side === "income" ? "bg-[#0e7a47] border-[#0e7a47] text-white" : "bg-white border-[#e7e3da] text-[#514c42]"
               }`}
             >
               Khoản thu
+              <span className="font-mono text-[11.5px] font-bold">{nInc}</span>
             </button>
             <button
               onClick={() => setSide("expense")}
-              className={`flex-1 inline-flex items-center justify-center gap-[7px] py-2 rounded-xl border text-[13px] font-extrabold ${
+              className={`flex-1 min-h-11 inline-flex items-center justify-center gap-[7px] py-2 rounded-xl border text-[13px] font-extrabold ${
                 side === "expense" ? "bg-[#c2570f] border-[#c2570f] text-white" : "bg-white border-[#e7e3da] text-[#514c42]"
               }`}
             >
               Khoản chi
-              {canCreate && (
-                <span
-                  title="Tạo phiếu chi"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSide("expense");
-                    openCreateExpense();
-                  }}
-                  className={`inline-grid place-items-center w-5 h-5 rounded-md ${
-                    side === "expense" ? "bg-white/25 text-white" : "bg-[#fdf0e8] text-[#c2570f]"
-                  }`}
-                >
-                  <Plus className="h-[13px] w-[13px]" strokeWidth={2.5} />
-                </span>
-              )}
+              <span className="font-mono text-[11.5px] font-bold">{nExp}</span>
             </button>
+            {canCreate && (
+              <button
+                type="button"
+                aria-label="Tạo phiếu chi"
+                title="Tạo phiếu chi"
+                onClick={() => {
+                  setSide("expense");
+                  openCreateExpense();
+                }}
+                className="w-11 shrink-0 grid place-items-center rounded-xl border border-[#f3d5bf] bg-[#fdf0e8] text-[#c2570f] active:scale-95"
+              >
+                <Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />
+              </button>
+            )}
             {side === "expense" && canEditBuildings && singleBuilding && !singleBuilding.is_virtual && (
               <button
                 onClick={() => setMissingCfgOpen(true)}
