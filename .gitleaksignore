@@ -120,3 +120,4 @@ a13fb3c132d01e91b59167f5b9a1800e06cf7061:infra/hermes-broker/action-catalog.test
 # dòng hoặc commit khác vẫn được quét.
 e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:186
 e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:187
+311e68c9cee1346309adc7ebe43166fda61b3a1d:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:187
