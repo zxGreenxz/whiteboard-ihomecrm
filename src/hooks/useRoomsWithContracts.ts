@@ -52,9 +52,16 @@ interface SupabaseContractRow {
  *
  * Truyền `buildingId` để giới hạn 1 toà; bỏ trống để lấy toàn bộ.
  * Dùng chung cho Sơ đồ toà nhà và Danh mục căn hộ.
+ *
+ * options.enabled: chỗ mount sẵn mà chưa chắc cần dữ liệu (ô tìm ở trang chủ, khi người
+ * dùng không được xem trang Căn hộ) chặn fetch — cùng quy ước với useRooms. Mặc định true.
  */
-export const useRoomsWithActiveContracts = (buildingId?: string) => {
+export const useRoomsWithActiveContracts = (
+  buildingId?: string,
+  options?: { enabled?: boolean },
+) => {
   return useQuery({
+    enabled: options?.enabled ?? true,
     queryKey: ["rooms-with-contracts", buildingId || "all"],
     queryFn: async (): Promise<RoomWithContract[]> => {
       // hermes-parity:begin w2d-rooms — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
