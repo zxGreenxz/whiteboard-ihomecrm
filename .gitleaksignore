@@ -115,9 +115,9 @@ a13fb3c132d01e91b59167f5b9a1800e06cf7061:infra/hermes-broker/action-catalog.test
 # dòng hoặc commit khác vẫn được quét.
 8186f01265a17e52d5511b859f901e3aa09d68a4:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:183
 
-# Đợt 2 (chồng lên #582): SHA-256 của thân hermes_statement_context_v1 / hermes_statement_write_v1 trong STATEMENT_SURFACES đổi theo
-# migration 20261204065232. Là mã băm định nghĩa SQL, không phải bí mật. Miễn trừ đúng dòng của commit đã đối chiếu;
-# dòng hoặc commit khác vẫn được quét.
+# PR #583 (chồng lên PR này): cửa secret-scan quét mọi nhánh remote nên ba SHA-256 thân hàm bảng kê mà hai commit của
+# nhánh claude/bot-bang-ke-may-chu đổi trong STATEMENT_SURFACES cũng bị bắt ở đây. Đều là mã băm định nghĩa SQL, không
+# phải bí mật; đã đối chiếu từng dòng. Miễn trừ đúng dòng của đúng commit.
 e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:186
 e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:187
 311e68c9cee1346309adc7ebe43166fda61b3a1d:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:187

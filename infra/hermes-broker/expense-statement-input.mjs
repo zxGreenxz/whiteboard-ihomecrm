@@ -14,11 +14,13 @@ const DEVICE = 'máy lạnh|máy điều hoà|máy điều hòa|điều hoà|đi
 // Quantity / unit words allowed between "mua" and the part it buys, and the parts / consumables that make a purchase a repair.
 const QTY = '[0-9]+|một|mot|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|muoi|vài|vai|mấy|cái|cai|chiếc|chiec|bộ|bo|con|cục|cuc|sợi|soi|cuộn|cuon|cây|cay|m|mét|met|thêm|them';
 const PART = `ron|gioăng|gioang|tụ|tu(?= (may|dien) )|board|bo mạch|bo mach|(gas|ga)(?= (lạnh|lanh|${DEVICE}) )|block|lốc|mô tơ|môtơ|mo to|moto|motor|cảm biến|cam bien|phao|van (cấp|xả|nước|gas|điện từ|cap|xa|nuoc|dien tu)|bơm xả|bom xa|dây curoa|day curoa|curoa|bạc đạn|bac dan|lưới lọc|luoi loc|ống đồng|ong dong|linh kiện|linh kien|phụ tùng|phu tung|vật tư|vat tu|nhớt|nhot`;
-// An appliance right after a connector (quantity words may stand between) is a second thing bought ("mua ống đồng và máy lạnh",
-// "mua vật tư và 2 máy lạnh"); connectors and counts elsewhere between the part and the appliance do not block ("mua ống đồng 5 mét lắp
-// máy lạnh", "mua tụ cho 2 máy lạnh", "mua ron, tụ máy giặt"). Commas, semicolons, + and & in the raw text become "và" (sep) before
-// the buying rule runs, because quickText drops them ("mua ống đồng, máy lạnh cho phòng 301").
+// An appliance right after a connector (quantity words and the fillers theo / cả / lại / các / những may stand between) is a second
+// thing bought ("mua ống đồng và máy lạnh", "mua vật tư và 2 máy lạnh", "mua vật tư kèm theo máy lạnh"); connectors and counts elsewhere
+// between the part and the appliance do not block ("mua ống đồng 5 mét lắp máy lạnh", "mua tụ cho 2 máy lạnh", "mua ron, tụ máy giặt").
+// Commas, semicolons, + and &, and a dash "-" / "–" with spaces on both sides, in the raw text become "và" (sep) before the buying rule
+// runs, because quickText drops them ("mua ống đồng, máy lạnh cho phòng 301", "mua ống đồng - máy lạnh mới"); "103-102lvt" is untouched.
 const CONN = 'và|va|kèm|kem|với|voi|cùng|cung';
+const FILL = 'theo|cả|ca|lại|lai|các|cac|những|nhung|bon|nam|sau|bay|tam|chin';
 export const DIEN_LANH_PATTERNS = Object.freeze({
   device: ` (${DEVICE}) `,
   gas: ' (sạc|bơm|nạp|sac|bom) (gas|ga) | nap gas ',
@@ -28,8 +30,8 @@ export const DIEN_LANH_PATTERNS = Object.freeze({
   sell: ` (bán|thanh lý|thanh lí|thanh ly|thanh li) | ban( (thêm|them|lại|lai|cái|cai|chiếc|chiec|bộ|bo|một|mot|hai|ba|[0-9]+))* (${DEVICE}) `,
   buy: ' (mua|sắm) ',
   buyObj: ` (mua|sắm)( (${QTY}))* (${PART}) `,
-  buyPart: ` (mua|sắm)( (${QTY}))* (${PART}) ((?!(${CONN})( (${QTY}))* (${DEVICE}) )\\S+ )*(${DEVICE}) `,
-  sep: '[,;+&]',
+  buyPart: ` (mua|sắm)( (${QTY}))* (${PART}) ((?!(${CONN})( (${QTY}|${FILL}))* (${DEVICE}) )\\S+ )*(${DEVICE}) `,
+  sep: '[,;+&]| +[-–] +',
 });
 // The three money-flow owner rules at the head of c_owner in public.ie_category_suggest_v1 (bo_sung_hoan_coc, tra_tien_thua_khach, noi_bo),
 // same strings and same matching (bare patterns only when the whole text is typed without diacritics): a text matching one of them is

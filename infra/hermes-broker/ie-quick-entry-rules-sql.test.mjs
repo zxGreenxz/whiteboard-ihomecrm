@@ -32,10 +32,10 @@ const read = slug => {
 // trừ gạt ra) giữ như cũ — chính ie_dien_lanh_text_v1 trả false, nên bảng kê Zalo cũng vậy; cụm thiết bị gõ không dấu trong câu có dấu vẫn
 // khớp; "sạc / bơm / nạp ga" có dấu. Mọi ca âm có kết quả v3 tường minh. Review lượt 3: linh kiện chỉ cứu câu mua khi là tân ngữ trực
 // tiếp của MỌI chữ mua và đứng trước thiết bị ("mua máy lạnh + ống đồng" giữ v3); bán / thanh lý luôn giữ v3; gas xe / bật lửa / bình
-// giữ v3; "bán tự động" không phải bán. Review lượt 4–5: thiết bị đứng NGAY sau từ nối (và, kèm, với, cùng; chen được từ số lượng) là món
-// mua thứ hai, dấu phẩy / chấm phẩy / + / & đổi thành "và" trước khi xét ("mua ống đồng và máy lạnh", "mua vật tư, máy lạnh mới phòng 305"
-// giữ v3); số đếm, từ nối ở chỗ khác không chặn ("mua ống đồng 5 mét lắp máy lạnh", "mua ron, tụ máy giặt" là Điện lạnh). Ca vàng có "note"
-// là ca mơ hồ — kỳ vọng ghi theo luật hiện hành, không phải ý chủ đã chốt.
+// giữ v3; "bán tự động" không phải bán. Review lượt 4–6: thiết bị đứng NGAY sau từ nối (và, kèm, với, cùng; chen được từ số lượng và từ
+// đệm theo / cả / lại / các / những) là món mua thứ hai, dấu phẩy / chấm phẩy / + / & và gạch có dấu cách hai bên đổi thành "và" trước khi
+// xét ("mua ống đồng và máy lạnh", "mua vật tư kèm theo máy lạnh", "mua ống đồng - máy lạnh mới" giữ v3); số đếm, từ nối ở chỗ khác không
+// chặn ("mua ống đồng 5 mét lắp máy lạnh", "mua ron, tụ máy giặt" là Điện lạnh). Ca vàng có "note" ghi quyết định của chủ cho câu mơ hồ.
 const sql = read('ie_quick_entry_shared_rules_v1'), sql2 = read('ie_quick_entry_shared_rules_v2'), sql3 = read('ie_quick_entry_shared_rules_v3');
 const sql4 = read('ie_quick_entry_shared_rules_v4');
 // Câu ngẫu nhiên tất định (LCG 32-bit, hạt cố định) trộn mua / bán, thiết bị, linh kiện, gas, từ nối, số đếm, dấu câu, chữ hoa, không dấu —
@@ -230,6 +230,8 @@ test('ie_quick_entry_shared_rules_v1 → v4: gợi ý hạng mục == vàng; đi
       'MUA 2 CÁI TỤ MÁY LẠNH', 'mua vat tu sua may lanh', 'mua ong dong lap may lanh', 'may giat ban tu dong', 'nap ga xe', 'mua tụ', 'sắm ron tủ lạnh',
       'mua ron tủ lạnh, bật lửa', 'mua ga tu lanh', 'mua gas cho máy lạnh', 'mua tu dien may lanh', 'mua 1 bộ tụ, ron máy giặt', 'thanh ly ron tu lanh',
       'mua tụ kèm 2 máy lạnh', 'mua ống đồng, 2 máy lạnh', 'mua vat tu va 2 may lanh', 'mua 2 cái tụ và 1 ron cho máy giặt', 'mua ống đồng 3m lắp máy lạnh',
+      'mua - tụ máy lạnh', 'mua vật tư  -  máy lạnh', 'mua vật tư kèm theo 2 máy lạnh', 'mua vật tư cùng với máy lạnh', 'mua ống đồng 2-3 m lắp máy lạnh',
+      'vệ sinh máy lạnh - mua tụ', 'tháo - lắp máy lạnh', 'mua ron cho những tủ lạnh',
       ...FUZZ])];
     const rows = await jwt(pool, async c => (await c.query(`SELECT x,public.ie_quick_text_v1(x,false) a,public.ie_quick_text_v1(x,true) b,public.ie_dien_lanh_text_v1(x) hit
       FROM unnest($1::text[]) x`, [texts])).rows);
