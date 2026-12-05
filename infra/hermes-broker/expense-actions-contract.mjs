@@ -78,9 +78,16 @@ export const EXPENSE_ATTACH_PHOTOS = defineAction({ id: 'expense.attach_photos',
   reasons: EXPENSE_ADD_PHOTO.reasons });
 
 // The signed Zalo event and the corresponding CRM grant fix the statement and the two source photos.
-// Absolute document dates are replay-safe across midnight.
+// 04/12/2026 (the bot used the service date printed on the photo as the voucher date): vouchers default to today (Vietnam time) and
+// count in the month they are entered; the service date belongs in the content. No row carries a date or period
+// (STATEMENT_ROW_DATE_FIELDS); one voucherDate / period for the WHOLE table (STATEMENT_TABLE_DATE_FIELDS) is bound only when the
+// command message itself says it (SQL 20261204065232 checks the latest command at bind). Change the decision here and in the
+// table_keys / row_keys constants of the SQL plan builder.
+export const STATEMENT_ROW_DATE_FIELDS = Object.freeze(['voucherDate', 'voucherDatePhrase', 'period']);
+export const STATEMENT_TABLE_DATE_FIELDS = Object.freeze(['voucherDate', 'period']);
 const statementFields = Object.fromEntries(Object.entries(EXPENSE_CREATE.params.items.item.fields)
-  .filter(([key]) => key !== 'voucherDatePhrase'));
+  .filter(([key]) => !STATEMENT_ROW_DATE_FIELDS.includes(key)));
+const statementTableDates = Object.fromEntries(STATEMENT_TABLE_DATE_FIELDS.map(key => [key, EXPENSE_CREATE.params.items.item.fields[key]]));
 export const EXPENSE_STATEMENT = defineAction({ id: 'expense.statement_create', page: 'expense',
   key: 'income_expenses.statement_create', class: 'money', rpc: 'hermes_expense_statement_v1',
   title: 'Lập các phiếu chi kèm hai ảnh từ lệnh Zalo riêng đã được CRM xác thực',
@@ -91,6 +98,7 @@ export const EXPENSE_STATEMENT = defineAction({ id: 'expense.statement_create', 
     photos: param.list(EXPENSE_ATTACH_PHOTOS.params.photos.item, { min: 2, max: 2 }),
     totals: param.record({ count: param.int(1, EXPENSE_CREATE_MAX_ITEMS), expense: param.int(1, Number.MAX_SAFE_INTEGER),
       offset: param.int(-Number.MAX_SAFE_INTEGER, 0), paid: param.int(0, Number.MAX_SAFE_INTEGER) }),
+    ...statementTableDates,
   },
   reasons: [...new Set([...EXPENSE_CREATE.reasons, ...EXPENSE_ADD_PHOTO.reasons, 'request_conflict'])] });
 

@@ -123,13 +123,16 @@ test('bảng kê chỉ ghi sau grant nội bộ của đúng order, kết nối 
   const input = { op: 'run', action: 'expense.statement_create', requestId: id, phase: 'auto', params };
   const hooks = { signal: AbortSignal.timeout(4000), onDispatch(){}, onRejected(){} };
   const grant = 'e'.repeat(64);
-  for (const mode of ['missing', 'refused', 'fresh', 'replay']) {
+  // 04/12/2026: unsaid = ngày lập chung mà tin lệnh không nói (dữ kiện đúng khuôn đi qua); forged = dữ kiện lệch khuôn ⇒ backend_unavailable.
+  for (const mode of ['missing', 'refused', 'unsaid', 'forged', 'fresh', 'replay']) {
     const calls = [];
     const reads = createActionReads({ ...storageConfig, catalog: expenseCatalog(), dependencyScope: { track: fn => fn() },
       statementOrders: mode === 'missing' ? undefined : { async call(op, args) {
         assert.equal(op, 'bindExpenseStatement');
         assert.deepEqual(args, { binding, requestId: id, params });
         calls.push('bind');
+        if (mode === 'unsaid') return { outcome: 'rejected', reason: 'invalid_params', facts: { field: 'voucherDate', why: 'not_said' } };
+        if (mode === 'forged') return { outcome: 'rejected', reason: 'invalid_params', facts: { field: 'voucherDate', why: 'tok-PRIVATE' } };
         return mode === 'refused' ? { outcome: 'rejected', reason: 'request_conflict' } : { grant, replay: mode === 'replay' };
       } },
       voucherPhotos: { resolve(actor, image) {
@@ -153,8 +156,10 @@ test('bảng kê chỉ ghi sau grant nội bộ của đúng order, kết nối 
     const operation = reads.execute('run', { binding, accessToken, input }, hooks);
     if (mode === 'missing') await assert.rejects(operation, { reason: 'action_disabled' });
     else if (mode === 'refused') assert.deepEqual(await operation, { kind: 'rejected', reason: 'request_conflict' });
+    else if (mode === 'unsaid') assert.deepEqual(await operation, { kind: 'rejected', reason: 'invalid_params', facts: { field: 'voucherDate', why: 'not_said' } });
+    else if (mode === 'forged') await assert.rejects(operation, { code: 'backend_unavailable' });
     else assert.deepEqual(await operation, { kind: 'applied', result: { voucherCount: 1 } });
-    assert.deepEqual(calls, { missing: [], refused: ['bind'], fresh: ['bind','upload','upload','apply'], replay: ['bind','status'] }[mode]);
+    assert.deepEqual(calls, { missing: [], refused: ['bind'], unsaid: ['bind'], forged: ['bind'], fresh: ['bind','upload','upload','apply'], replay: ['bind','status'] }[mode]);
   }
 });
 

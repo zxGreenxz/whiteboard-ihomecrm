@@ -115,6 +115,68 @@ test('hermes_expense_write_v1: chạy thử không để lại dấu vết, lô 
     await db.query("UPDATE public.fixture_writer SET rejected_message=NULL,reject_name=NULL,reject_state=NULL");
   });
 
+  // 04/12/2026 (bảng kê Zalo báo sai "kỳ tháng 11 đã chốt"): từ chối vì khoá kỳ nêu loại khoá, tháng, toà, MỌI khoản dính khoá; sổ quỹ đã chốt
+  // nêu tên sổ và ngày chốt. Ngày tính tương đối theo hôm nay giờ Việt Nam (m2 = tháng trước nữa, m1 = tháng trước, m0 = tháng này).
+  await t.test('khoá kỳ: dữ kiện đủ khoản, tháng, toà, loại khoá; nhiều khoản; sổ quỹ đã chốt; lượt ghi và phát lại', async () => {
+    await f.rollbackCase(async () => {
+      const day = (await db.query(`SELECT to_char(m2,'YYYY-MM') m2,to_char(m2+14,'YYYY-MM-DD') m2d,to_char(m2+9,'YYYY-MM-DD') m2e,to_char(m1+9,'YYYY-MM-DD') m1d,
+        to_char(m0-1,'YYYY-MM-DD') m1end,to_char(m1,'YYYY-MM') m1,to_char(m0,'YYYY-MM') m0 FROM (SELECT (date_trunc('month',d)-interval '2 month')::date m2,
+        (date_trunc('month',d)-interval '1 month')::date m1,date_trunc('month',d)::date m0 FROM (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date d) x) y`)).rows[0];
+      const three = (...dates) => ({ items: ['khoản một', 'khoản hai', 'khoản ba'].map((content, i) => item({ content, amount: 350000 + i * 1000,
+        ...(dates[i] ? { voucherDate: dates[i] } : {}) })) });
+      const open = await run('expense.create', 'preview', rid(960), three());
+      assert.equal(open.kind, 'preview');
+      const { cashbookId, cashbookName, buildingName } = open.resolved.items[0];
+      await db.query('INSERT INTO public.profit_monthly VALUES($1,$2::date,now())', [BUILDING, `${day.m2}-01`]);
+      const before = await trace();
+      // Một khoản rơi vào tháng đã chốt lợi nhuận.
+      assert.deepEqual(await run('expense.create', 'preview', rid(961), three(null, day.m2d)), { kind: 'rejected', reason: 'period_locked',
+        facts: { lock: 'profit', unit: 'item', month: day.m2, building: buildingName, rows: '2' } });
+      // Hai khoản (không liền nhau) ⇒ nêu đủ; ba khoản liền nhau gom thành dải.
+      assert.deepEqual((await run('expense.create', 'preview', rid(962), three(day.m2d, null, day.m2e))).facts.rows, '1, 3');
+      assert.deepEqual((await run('expense.create', 'preview', rid(963), three(day.m2d, day.m2e, day.m2d))).facts.rows, '1-3');
+      assert.deepEqual(await trace(), before, 'từ chối trước khi chạy thử: không phiếu, không mã, không biên nhận');
+      // Sổ quỹ đã chốt tới cuối tháng trước: khoản 3 (tháng trước) dính sổ quỹ; khoản 2 vẫn báo khoá lợi nhuận trước (thứ tự trigger).
+      await db.query('INSERT INTO app_private.cashbook_closures(cashbook_id,closed_through) VALUES($1,$2::date)', [cashbookId, day.m1end]);
+      assert.deepEqual((await run('expense.create', 'preview', rid(964), three(null, day.m2d, day.m1d))).facts,
+        { lock: 'profit', unit: 'item', month: day.m2, building: buildingName, rows: '2', otherRows: '3' });
+      assert.deepEqual(await run('expense.create', 'preview', rid(965), three(null, null, day.m1d)), { kind: 'rejected', reason: 'period_locked',
+        facts: { lock: 'cashbook', unit: 'item', month: day.m1, building: buildingName, cashbook: cashbookName, through: day.m1end, rows: '3' } });
+      // Mở lại sổ ⇒ hết khoá sổ.
+      await db.query('INSERT INTO app_private.cashbook_reopenings VALUES($1,(SELECT max(id) FROM app_private.cashbook_closures))', [cashbookId]);
+      assert.equal((await run('expense.create', 'preview', rid(966), three(null, null, day.m1d))).kind, 'preview');
+      // Lượt ghi: tháng hiện tại bị chốt sau bản xem trước ⇒ period_locked kèm dữ kiện (không còn state_changed chung chung).
+      const now = three(), preview = await run('expense.create', 'preview', rid(967), now);
+      const first = await run('expense.create', 'preview', rid(968), now), applied = await applyWith(rid(968), now, first);
+      assert.equal(applied.kind, 'applied');
+      await db.query('INSERT INTO public.profit_monthly VALUES($1,$2::date,now())', [BUILDING, `${day.m0}-01`]);
+      const locked = await trace();
+      // Tháng hiện tại bị chốt ⇒ lập với ngày hôm nay cũng dính khoá: today='locked' (bot không đưa lối ra "lập lại với ngày hôm nay").
+      assert.deepEqual(await applyWith(rid(967), now, preview), { kind: 'rejected', reason: 'period_locked',
+        facts: { lock: 'profit', unit: 'item', month: day.m0, building: buildingName, rows: '1-3', today: 'locked' } });
+      assert.deepEqual(await trace(), locked);
+      // Lệnh đã ghi (có biên nhận) phát lại y nguyên, không kiểm lại khoá.
+      assert.deepEqual(await applyWith(rid(968), now, first), applied);
+      await db.query('DELETE FROM public.profit_monthly WHERE period_month=$1::date', [`${day.m0}-01`]);
+      // Lưới đỡ: hàm ghi web báo khoá kỳ của phiếu được duyệt (kỳ tháng m2) ⇒ dữ kiện profit_period; lỗi khoá khác không đoán dữ kiện.
+      const period = { items: [item({ content: 'khoản kỳ', period: day.m2 })] };
+      await db.query("UPDATE public.fixture_writer SET rejected_message='[PROFIT_LOCKED] Tháng đã chốt lợi nhuận — không ghi được phiếu có kỳ rơi vào tháng đó',reject_name=NULL");
+      assert.deepEqual(await run('expense.create', 'preview', rid(969), period), { kind: 'rejected', reason: 'period_locked',
+        facts: { lock: 'profit_period', unit: 'item', month: day.m2, building: buildingName, rows: '1' } });
+      await db.query("UPDATE public.fixture_writer SET rejected_message='[HANDOVER_LOCKED] Đã bàn giao'");
+      assert.deepEqual(await run('expense.create', 'preview', rid(970), period), { kind: 'rejected', reason: 'period_locked' });
+      await db.query("UPDATE public.fixture_writer SET rejected_message=NULL,reject_name=NULL,reject_state=NULL");
+      // 05/12/2026: khoá kỳ chỉ xét dòng nhãn PNL như trigger dòng app_private.guard_ie_item_profit_period_v1 — hạng mục chuyển nội bộ
+      // (INTERNAL) hay cọc (DEPOSIT) không bao giờ bị nêu là kỳ đã chốt.
+      const internal = uid(971), deposit = uid(972);
+      await db.query("INSERT INTO public.income_expense_types(id,organization_id,type,name,internal_transfer,is_deposit) VALUES($1,$3,'expense','Chuyển nội bộ',true,false),($2,$3,'expense','Cọc giữ chỗ',false,true)", [internal, deposit, ORG]);
+      const lockFacts = typeIds => db.query("SELECT app_private.hermes_expense_lock_facts_v1($1::jsonb,NULL,'item',true) f",
+        [JSON.stringify(typeIds.map(typeId => ({ ...open.resolved.items[0], typeId, periodStart: day.m2d, periodEnd: day.m2d })))]).then(r => r.rows[0].f);
+      assert.equal(await lockFacts([internal, deposit]), null);
+      assert.deepEqual(await lockFacts([internal, CATEGORY, deposit]), { lock: 'profit_period', unit: 'item', month: day.m2, building: buildingName, rows: '2' });
+    });
+  });
+
   await t.test('lỗi hàm ghi ở lượt 1 ⇒ lý do đóng của trang; lỗi tạm không bị nuốt', async () => {
     for (const [message, state, reason] of [['[NOT_MANUAL] Phiếu do hệ thống sinh (x) — xử lý ở luồng nguồn.', '42501', 'system_voucher'],
       ['Hạng mục "X" chỉ được sinh từ hệ thống (hợp đồng/cọc/thanh lý/hoa hồng), không tạo tay từ màn Thu/Chi', '0A000', 'system_voucher'],
@@ -953,6 +1015,34 @@ test('hermes_expense_write_v1: chạy thử không để lại dấu vết, lô 
     });
   });
 
+  // 04/12/2026 (chủ dặn: máy lạnh, máy giặt, tủ lạnh đều là Điện lạnh): bộ chọn hạng mục gọi gợi ý dùng chung v4 ⇒ nhận luật thiết bị điện lạnh.
+  let n21 = 1200;
+  await t.test('04/12 điện lạnh: vệ sinh / tháo lắp / sạc gas / linh kiện máy lạnh, máy giặt, tủ lạnh ⇒ "Điện lạnh" tự chọn; mua nguyên máy ⇒ điện máy; vệ sinh, nội thất như cũ', async () => {
+    await f.rollbackCase(async () => {
+      for (const [j, [name, group, key]] of [['Điện lạnh', 'Sửa chữa – bảo trì', 'dien_lanh'], ['Mua đồ điện máy', 'Mua sắm', 'dien_may'],
+        ['Dọn vệ sinh theo lượt', 'Vệ sinh phát sinh', 'don_ve_sinh'], ['Nội thất, decor', 'Mua sắm', 'noi_that_decor']].entries())
+        await db.query(`INSERT INTO public.income_expense_types(id,organization_id,type,name,category,rule_key,sort_order) VALUES($1,$2,'expense',$3,$4,$5,$6)`,
+          [uid(650 + j), ORG, name, group, key, 80 + j]);
+      const AUTO = 'tự chọn theo nội dung — sửa nếu sai';
+      const chosen = async content => {
+        const out = await run('expense.create', 'preview', rid(n21++), { items: [item({ category: undefined, content })] });
+        return out.kind === 'preview' ? [out.preview.items[0].category, out.preview.items[0].categoryAuto ?? null] : out;
+      };
+      for (const content of ['vệ sinh 2 máy giặt', 'tháo - lắp máy lạnh - bảo hành - sạc gas', 'làm lại block - thay nhớt - sạc gas - tháo lắp dời tủ',
+        'thay ron tủ lạnh', 'thay tụ máy giặt', 'sạc gas', 'mua ron tủ lạnh', 've sinh may lanh', 'vệ sinh tủ lạnh'])
+        assert.deepEqual(await chosen(content), ['Điện lạnh', AUTO], content);
+      for (const content of ['mua 2 máy giặt', 'mua máy lạnh', 'bán máy giặt'])
+        assert.deepEqual(await chosen(content), ['Mua đồ điện máy', AUTO], content);
+      // "thanh lý …" là luồng thanh lý hợp đồng của bộ phân luồng (Lượt 13) ⇒ web_only trước cả gợi ý hạng mục, như cũ.
+      assert.deepEqual(await chosen('thanh lý máy lạnh cũ'), { kind: 'rejected', reason: 'web_only', link: '/contracts' });
+      assert.deepEqual(await chosen('tủ quần áo'), ['Nội thất, decor', AUTO]);
+      assert.deepEqual(await chosen('dọn phòng 301'), ['Dọn vệ sinh theo lượt', AUTO]);
+      // Người dùng nêu hạng mục ⇒ nhận đúng hạng mục đó, luật chỉ là gợi ý.
+      assert.deepEqual(await run('expense.create', 'preview', rid(n21++), { items: [item({ category: 'Dọn vệ sinh theo lượt', content: 'vệ sinh máy giặt' })] })
+        .then(out => out.preview?.items[0].category), 'Dọn vệ sinh theo lượt');
+    });
+  });
+
   await t.test('Lượt 14: voucherCode(s) nhận voucherId (UUID) của báo cáo — đúng phiếu dù mã trùng; ngoài phạm vi ⇒ outside_scope; không có ⇒ not_visible', async () => {
     await f.rollbackCase(async () => {
       const mine = await voucher('PC2610971'), elsewhere = await voucher('PC2610971', { building: OTHER_BUILDING });
@@ -1211,7 +1301,9 @@ test('hermes_expense_write_v1: chạy thử không để lại dấu vết, lô 
       has_function_privilege('anon',p.oid,'EXECUTE') anon FROM pg_proc p WHERE p.proname LIKE 'hermes_expense_%' AND p.proname NOT IN ('hermes_expense_action_v1','hermes_expense_capabilities_v1',
       'hermes_expense_category_ok_v1','hermes_expense_cashbook_ok_v1') ORDER BY 1`)).rows;
     assert.deepEqual(acl.map(r => [r.fn.replace(/\(.*/, ''), r.prosecdef, r.standard, r.auth, r.anon]), [
-      ['app_private.hermes_expense_create_run_v1', true, false, false, false], ['app_private.hermes_expense_manual_v1', true, false, false, false],
+      ['app_private.hermes_expense_create_run_v1', true, false, false, false],
+      // 04/12/2026: dữ kiện khoá kỳ — chỉ bước ghi (chủ postgres) gọi được.
+      ['app_private.hermes_expense_lock_facts_v1', true, false, false, false], ['app_private.hermes_expense_manual_v1', true, false, false, false],
       ['app_private.hermes_expense_reason_v1', false, false, false, false],
       ['app_private.hermes_expense_resolve_core_v1', false, false, true, false], ['app_private.hermes_expense_scope_v1', true, false, true, false],
       ['app_private.hermes_expense_write_step_v1', true, false, true, false], ['hermes_expense_category_pick_v1', false, false, true, false],
