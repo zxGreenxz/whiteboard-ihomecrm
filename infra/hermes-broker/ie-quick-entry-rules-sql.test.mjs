@@ -32,10 +32,29 @@ const read = slug => {
 // trừ gạt ra) giữ như cũ — chính ie_dien_lanh_text_v1 trả false, nên bảng kê Zalo cũng vậy; cụm thiết bị gõ không dấu trong câu có dấu vẫn
 // khớp; "sạc / bơm / nạp ga" có dấu. Mọi ca âm có kết quả v3 tường minh. Review lượt 3: linh kiện chỉ cứu câu mua khi là tân ngữ trực
 // tiếp của MỌI chữ mua và đứng trước thiết bị ("mua máy lạnh + ống đồng" giữ v3); bán / thanh lý luôn giữ v3; gas xe / bật lửa / bình
-// giữ v3; "bán tự động" không phải bán. Review lượt 4: giữa linh kiện và thiết bị cấm từ nối (và, kèm, với, cùng) và số đếm, dấu phẩy /
-// chấm phẩy / + / & đổi thành "và" trước khi xét ("mua ống đồng và máy lạnh", "mua vật tư, máy lạnh mới phòng 305" giữ v3).
+// giữ v3; "bán tự động" không phải bán. Review lượt 4–5: thiết bị đứng NGAY sau từ nối (và, kèm, với, cùng; chen được từ số lượng) là món
+// mua thứ hai, dấu phẩy / chấm phẩy / + / & đổi thành "và" trước khi xét ("mua ống đồng và máy lạnh", "mua vật tư, máy lạnh mới phòng 305"
+// giữ v3); số đếm, từ nối ở chỗ khác không chặn ("mua ống đồng 5 mét lắp máy lạnh", "mua ron, tụ máy giặt" là Điện lạnh). Ca vàng có "note"
+// là ca mơ hồ — kỳ vọng ghi theo luật hiện hành, không phải ý chủ đã chốt.
 const sql = read('ie_quick_entry_shared_rules_v1'), sql2 = read('ie_quick_entry_shared_rules_v2'), sql3 = read('ie_quick_entry_shared_rules_v3');
 const sql4 = read('ie_quick_entry_shared_rules_v4');
+// Câu ngẫu nhiên tất định (LCG 32-bit, hạt cố định) trộn mua / bán, thiết bị, linh kiện, gas, từ nối, số đếm, dấu câu, chữ hoa, không dấu —
+// bản JS phải cho cùng kết quả với SQL trên từng câu (ranh giới khoảng trắng của lookahead, dấu câu đổi thành "và").
+const FUZZ = (() => {
+  const words = ['mua', 'sắm', 'bán', 'ban', 'thanh lý', 'máy lạnh', 'may lanh', 'máy giặt', 'may giat', 'tủ lạnh', 'tu lanh', 'tủ mát', 'điều hòa',
+    'dieu hoa', 'tụ', 'tu', 'ron', 'gas', 'ga', 'lạnh', 'lanh', 'bình', 'bếp', 'bật lửa', 'xe', 'mini', 'sạc', 'nạp', 'bơm', 'nap', 'sac', 'ống đồng',
+    'ong dong', 'vật tư', 'vat tu', 'linh kiện', 'van', 'cấp', 'xả', 'điện', 'dien', 'nước', 'nuoc', 'phí', 'tiền', '2', '3m', '5', 'mét', 'một', 'hai',
+    'sáu', 'sau', 'năm', 'nam', 'bon', 'cái', 'bộ', 'thêm', 'tự động', 'tu dong', 'và', 'va', 'kèm', 'kem', 'với', 'voi', 'cùng', 'cung', ',', ';', '+',
+    '&', ', ', ' ,', 'cho', 'phòng', '301', 'mới', 'cũ', 'hoàn cọc', 'khách', 'lắp', 'sửa', 'vệ sinh', 'thay', 'board', 'block', 'phao', 'nhớt',
+    'MÁY LẠNH', 'Mua', 'Tụ', 'VÀ', '(', ')', '-', '/', 'x', '1,5'];
+  let seed = 20261205;
+  const rnd = n => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % n;
+  return Array.from({ length: 3000 }, () => {
+    const w = rnd(2) ? [rnd(3) ? 'mua' : 'Mua'] : [];
+    for (let k = 2 + rnd(10); k > 0; k--) w.push(words[rnd(words.length)]);
+    return w.join(rnd(5) ? ' ' : '  ').replace(/ ([,;+&]) /g, (m, c) => rnd(2) ? `${c} ` : m);
+  });
+})();
 // Ca vàng mà v4 cố ý đổi: [câu, vàng v3, vàng v4]. Câu thật đã có trong bộ vàng từ trước.
 const VANG_DOI_V4 = [
   ['báo hãng kiểm tra máy lạnh - lỗi ngoại quan', { key: 'thang_may', reason: 'name_overlap' }, { key: 'dien_lanh', reason: 'rule' }],
@@ -209,14 +228,16 @@ test('ie_quick_entry_shared_rules_v1 → v4: gợi ý hạng mục == vàng; đi
       'vệ sinh tu mat', 'sửa dieu hoa', 'Thay Tụ Máy Giặt', 'tra lai coc tho may lanh', 'ket so sac gas', 'chuyen tien dum anh Lam sua may lanh',
       'thoi tien khach may giat', 'hoàn lại 3 ngày tiền phòng máy lạnh hỏng', 'hoan coc khach tru tien lap may lanh',
       'MUA 2 CÁI TỤ MÁY LẠNH', 'mua vat tu sua may lanh', 'mua ong dong lap may lanh', 'may giat ban tu dong', 'nap ga xe', 'mua tụ', 'sắm ron tủ lạnh',
-      'mua ron tủ lạnh, bật lửa', 'mua ga tu lanh', 'mua gas cho máy lạnh', 'mua tu dien may lanh', 'mua 1 bộ tụ, ron máy giặt', 'thanh ly ron tu lanh'])];
+      'mua ron tủ lạnh, bật lửa', 'mua ga tu lanh', 'mua gas cho máy lạnh', 'mua tu dien may lanh', 'mua 1 bộ tụ, ron máy giặt', 'thanh ly ron tu lanh',
+      'mua tụ kèm 2 máy lạnh', 'mua ống đồng, 2 máy lạnh', 'mua vat tu va 2 may lanh', 'mua 2 cái tụ và 1 ron cho máy giặt', 'mua ống đồng 3m lắp máy lạnh',
+      ...FUZZ])];
     const rows = await jwt(pool, async c => (await c.query(`SELECT x,public.ie_quick_text_v1(x,false) a,public.ie_quick_text_v1(x,true) b,public.ie_dien_lanh_text_v1(x) hit
       FROM unnest($1::text[]) x`, [texts])).rows);
     const wrong = rows.filter(r => r.a !== quickText(r.x) || r.b !== quickText(r.x, true) || r.hit !== isDienLanhText(r.x)).map(r => r.x);
     assert.deepEqual(wrong, []);
     assert.equal(await jwt(pool, async c => (await c.query('SELECT public.ie_dien_lanh_text_v1(NULL) v')).rows[0].v), false);
     assert.equal(isDienLanhText(null), false);
-    t.diagnostic(`${rows.length} câu: JS == SQL (${rows.filter(r => r.hit).length} câu điện lạnh)`);
+    t.diagnostic(`${rows.length} câu (${FUZZ.length} câu ngẫu nhiên): JS == SQL (${rows.filter(r => r.hit).length} câu điện lạnh)`);
   });
 
   await t.test('chỉ hạng mục của công ty được hỏi; hạn chế chỉ khi include_restricted; chiều thu không thấy hạng mục chi', async () => {
