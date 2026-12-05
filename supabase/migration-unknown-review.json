@@ -1176,6 +1176,36 @@
           "trich_doan": "const today = file('hermes_statement_today_policy_v1');"
         }
       ]
+    },
+    "supabase/migrations/20261205093000_hermes_statement_confirm_v1.sql": {
+      "sha256": "cb0ae03f2ae7d82a1d817108b09adde0c61df7b54df847d7ee8d48345ea96d74",
+      "missingObjects": [
+        "table:app_private.hermes_expense_statement_consents",
+        "function:app_private.hermes_statement_date_said_v1",
+        "function:app_private.hermes_expense_lock_facts_v1",
+        "function:public.hermes_zalo_expense_statement_draft_v1",
+        "function:public.hermes_zalo_expense_statement_consent_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Bảng kê phiếu chi Zalo Đợt 3: lệnh lỏng kèm album hai ảnh thành lệnh chờ xác nhận (RPC worker mới hermes_zalo_expense_statement_draft_v1), lần ghi đầu chỉ trả bản xem trước, lời «ok» do worker ghi nhận qua RPC hermes_zalo_expense_statement_consent_v1 vào bảng riêng mới hermes_expense_statement_consents; nghi trùng 60 ngày thành bản xem trước cần «ok» thay vì chặn cứng; thay thân date_said, lock_facts, bind và write có ghim md5. Hai hàm date_said và lock_facts thuộc hai migration 20261204065229 / 20261204065232 cũng đang chờ forward lane nên vẫn vắng trên production. Áp sau 20261204065232. Migration đang chờ forward lane trên production; chưa áp TEST hay production. Đã chạy hai lượt trên PGlite của fixture Thu chi Hermes.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261205093000_hermes_statement_confirm_v1.sql:66",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.hermes_expense_statement_consents ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261205093000_hermes_statement_confirm_v1.sql:201",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_draft_v1("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261205093000_hermes_statement_confirm_v1.sql:280",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_consent_v1("
+        },
+        {
+          "duong_dan": "infra/hermes-broker/expense-statement-confirm-sql.test.mjs:54",
+          "trich_doan": "for (const slug of ['hermes_zalo_expense_statement_v1', 'hermes_statement_dien_lanh_v1', 'hermes_statement_today_policy_v1', 'hermes_statement_confirm_v1']) {"
+        }
+      ]
     }
   }
 }

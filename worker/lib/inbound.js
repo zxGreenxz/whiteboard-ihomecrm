@@ -20,7 +20,7 @@ import { createHermesIngress, isHermesLinkMessage, redactHermesLinkMessage } fro
 import { prepareLivePrivateCommand } from './hermes-command.js';
 import { createHermesReplyRunner } from './hermes-reply.js';
 import { getNativeBridge } from './hermes-native-bridge.js';
-import { registerZaloStatementOrder } from './hermes-native-statement.js';
+import { registerZaloStatementOrder, registerZaloStatementDraft, confirmZaloStatement } from './hermes-native-statement.js';
 import { INSTANCE_ID, isLeaseActive } from './lease.js';
 
 const syncGroupMembers = createGroupMemberSync({ db: sb });
@@ -546,6 +546,14 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
       async registerStatementOrder(order) {
         if (!active()) return null;
         return registerZaloStatementOrder(sb, accountId, session.hermesIngress?.privateCommandSource(), order);
+      },
+      async registerStatementDraft(draft) {
+        if (!active()) return null;
+        return registerZaloStatementDraft(sb, accountId, session.hermesIngress?.privateCommandSource(), draft);
+      },
+      async confirmStatement(reply) {
+        if (!active()) return null;
+        return confirmZaloStatement(sb, accountId, session.hermesIngress?.privateCommandSource(), reply);
       },
       async confirmDeposit(confirmation) {
         const source = session.hermesIngress?.privateCommandSource();

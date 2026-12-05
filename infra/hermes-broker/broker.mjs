@@ -149,21 +149,25 @@ function periodLockedText(f) {
   const what = f.lock === 'cashbook' ? `sổ quỹ "${f.cashbook}" đã chốt tới ngày ${dayFact(f.through)}, ngày phiếu thuộc tháng ${monthFact(f.month)} (${building})`
     : f.lock === 'profit_period' ? `kỳ của phiếu rơi vào tháng ${monthFact(f.month)} của ${building}, tháng này đã chốt lợi nhuận`
       : `ngày phiếu rơi vào tháng ${monthFact(f.month)} của ${building}, tháng này đã chốt lợi nhuận`;
-  // today=locked: lập với ngày hôm nay cũng dính đúng khoá này ⇒ không đưa lối ra "lập lại với ngày hôm nay" (vòng lặp).
+  // today=locked: lập với ngày hôm nay cũng dính khoá (SQL 20261205093000: bất kỳ khoá nào của bất kỳ dòng nào — khoá lợi nhuận tháng hiện tại,
+  // sổ đã chốt tới hôm nay) ⇒ không đưa lối ra "lập lại với ngày hôm nay" (vòng lặp).
   const today = f.today === 'locked' ? '' : 'lập lại với ngày hôm nay (ngày làm việc ghi vào nội dung), hoặc ';
   const exit = f.lock === 'cashbook' ? `${today}nhờ người giữ sổ mở lại sổ quỹ`
     : f.lock === 'profit_period' ? 'bỏ kỳ hoặc chọn kỳ tháng chưa chốt, hoặc nhờ chủ công ty mở khoá tháng ở tab Chốt LN'
       : `${today}nhờ chủ công ty mở khoá tháng ở tab Chốt LN`;
   return `Không ghi được. ${unit} ${rowsFact(f.rows)}${f.unit === 'row' ? ' (số dòng bảng kê)' : ''}: ${what}.${f.otherRows === undefined ? ''
     : ` ${unit} ${rowsFact(f.otherRows)} cũng rơi vào kỳ hoặc sổ đã chốt (khác tháng, toà hoặc sổ).`}${f.today === 'locked'
-    ? ' Hôm nay cũng thuộc khoá này.' : ''} Cách xử lý: ${exit}.`;
+    ? ' Ngày hôm nay cũng đang bị khoá.' : ''} Cách xử lý: ${exit}.`;
 }
-// Bảng kê: ngày lập / kỳ chung bị từ chối ở bind (SQL 20261204065232): chưa nói sau cụm chỉ ý lập / ghi sổ, hoặc sau hôm nay. Câu nêu đúng các
-// cụm SQL nhận và một câu mẫu để bot hỏi lại người dùng (hợp đồng tool không đổi).
+// Bảng kê: ngày lập / kỳ chung bị từ chối ở bind (SQL 20261204065232, 20261205093000): chưa nói sau cụm chỉ ý lập / ghi sổ, sau hôm nay, hoặc
+// lùi quá 12 tháng. Câu nêu đúng các cụm SQL nhận và một câu mẫu để bot hỏi lại người dùng (hợp đồng tool không đổi).
 function statementDateText(f) {
   if (f.why === 'future') return `${f.field === 'period' ? 'Kỳ chung (period)' : 'Ngày lập chung (voucherDate)'} không được sau hôm nay (giờ Việt `
     + 'Nam); năm không ghi là năm gần nhất không ở tương lai. Bỏ trường này để lập với ngày hôm nay, hoặc hỏi lại người dùng ngày lập / kỳ đúng rồi '
     + 'nhờ họ gửi lại lệnh kèm hai ảnh.';
+  if (f.why === 'too_old') return `${f.field === 'period' ? 'Kỳ chung (period)' : 'Ngày lập chung (voucherDate)'} lùi quá 12 tháng so với hôm nay `
+    + '(giờ Việt Nam) nên không nhận. Bỏ trường này để lập với ngày hôm nay, hoặc hỏi lại người dùng ngày lập / kỳ đúng rồi nhờ họ gửi lại lệnh '
+    + 'kèm hai ảnh.';
   return f.field === 'period'
     ? 'Bảng kê chỉ nhận kỳ chung (period) khi chính tin lệnh của người dùng nêu kỳ ngay sau "kỳ tháng", "tính vào tháng", "ghi vào tháng", "thuộc '
       + 'tháng" hoặc dạng "kỳ 11/2026" (vd "kỳ tháng 11", "tính vào tháng trước"); ngày làm dịch vụ, ngày in trên ảnh chứng từ không tính. Bỏ trường '
@@ -178,7 +182,7 @@ const ACTION_REJECT_FACTS = Object.freeze({
   period_locked: { required: ['lock', 'unit', 'month', 'building', 'rows'], optional: ['cashbook', 'through', 'otherRows', 'today'],
     test: { lock: /^(profit|profit_period|cashbook)$/, unit: /^(item|row)$/, month: FACT_MONTH, building: FACT_ROOM, rows: FACT_ROWS,
       cashbook: FACT_ROOM, through: FACT_DAY, otherRows: FACT_ROWS, today: /^locked$/ }, whole: true, text: periodLockedText },
-  invalid_params: { required: ['field', 'why'], test: { field: /^(voucherDate|period)$/, why: /^(not_said|future)$/ }, whole: true,
+  invalid_params: { required: ['field', 'why'], test: { field: /^(voucherDate|period)$/, why: /^(not_said|future|too_old)$/ }, whole: true,
     text: statementDateText },
   period_closed: { required: ['month'], test: { month: FACT_MONTH }, text: f => ` Tháng đã chốt: ${f.month.slice(5)}/${f.month.slice(0, 4)}.` },
   adjust_below_collected: { required: ['collected'], optional: ['totalAfter'], test: { collected: FACT_VND, totalAfter: FACT_VND },

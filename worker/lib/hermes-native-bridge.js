@@ -9,7 +9,8 @@ import { describeReceiptShape, providerTextReceipt } from './hermes-native-recei
 import { loadNativePhoto, NATIVE_PHOTO_ERRORS, NATIVE_PHOTO_MAX_BYTES } from './hermes-native-media.js';
 import { forwardSource } from './hermes-forward-reference.js';
 import { ownerVoiceTranscriber } from './hermes-native-voice.js';
-import { isDirectExpenseStatementOrder, validStatementOrderId, validPhotoRef, completeStatementAlbum, encodeStatementAlbum, decodeStatementAlbum, STATEMENT_ALBUM_TTL_MS } from './hermes-native-statement.js';
+import { isDirectExpenseStatementOrder, isExpenseStatementIntent, isStatementConfirmation, validStatementOrderId, validPhotoRef, completeStatementAlbum,
+  encodeStatementAlbum, decodeStatementAlbum, STATEMENT_ALBUM_TTL_MS } from './hermes-native-statement.js';
 
 const own = (value, key) => {
   if (!value || typeof value !== 'object') return undefined;
@@ -30,6 +31,10 @@ export const NATIVE_MEDIA_DEFAULTS = Object.freeze({
   waitMs: 30000,        // photo without caption waits for a typed command (Q43)
   deliveredMs: 120000,  // bytes kept for /v1/media after delivery, until ack
   unclaimedMs: 300000,  // a captured group nobody claims is dropped
+  // Đợt 3 bảng kê: tin chữ có ý lập phiếu chi theo bảng kê gõ TRƯỚC album đợi album tối đa intentHoldMs để đi cùng một
+  // sự kiện; quá hạn thì đi riêng nhưng album tới trong intentWindowMs kể từ tin đó vẫn thành lệnh chờ xác nhận.
+  intentHoldMs: 60000,
+  intentWindowMs: 300000,
   photosPerEvent: 10,
   photosPerChannel: 20, // queued or downloaded and not yet acknowledged
   itemsPerChannel: 100,
@@ -112,7 +117,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // Media lives only in RAM: captured items wait here (arrival order), then a
     // claimed group keeps its bytes until ack. The journal never sees bytes/URLs.
     return { channel, pending: new Set(), voices: new Set(), journal, lastStamp, lastAlbumSweep: 0, albumReplies: new Map(),
-      accept: { photo: 0, notice: 0 }, items: [], delivered: new Map() };
+      confirmations: new Map(), lastIntent: null, accept: { photo: 0, notice: 0 }, items: [], delivered: new Map() };
   });
   const stamp = entry => (entry.lastStamp = Math.max(now(), entry.lastStamp + 1));
   const attached = new Map();
@@ -295,18 +300,21 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   // and it has a caption, something followed it, or the command wait elapsed.
   const ripe = (item, followed) => item.notice ? true : item.photos.every(photo => photo.state !== 'loading') &&
     now() - item.lastAt >= limits.settleMs && (item.caption.length > 0 || followed || now() - item.lastAt >= limits.waitMs);
-  function claim(entry, item, texts) {
+  // leading: tin có ý lập phiếu chi gõ TRƯỚC album (Đợt 3); đứng trước chú thích, rồi tới chữ gõ sau.
+  function claim(entry, item, texts, leading = []) {
     const { channel, journal } = entry;
     const dispatchedAt = stamp(entry), merged = [];
     const labels = (item.photos || []).map(photo => photo.sourceNote).filter(Boolean);
     const parts = [...labels];
-    for (const record of texts) {
+    let before = 0;
+    for (const record of [...leading, ...texts]) {
       if (Buffer.byteLength([...parts, record.text].join('\n'), 'utf8') > 8192) break;
       parts.push(record.text); merged.push(record);
+      if (leading.includes(record)) before++;
     }
     const captionBudget = 8192 - Buffer.byteLength(parts.join('\n')) - (parts.length ? 1 : 0);
     const captions = clipBody((item.caption || []).join('\n'), captionBudget);
-    if (captions) parts.splice(labels.length, 0, captions);
+    if (captions) parts.splice(labels.length + before, 0, captions);
     const base = part => ({ id: part.id, messageId: part.messageId, sentAt: part.sentAt, senderUid: channel.pairedUid,
       status: 'dispatch_unknown', dispatchedAt });
     // Same durable shape as a claimed text, so an older worker reads this journal.
@@ -328,47 +336,95 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         : { index, error: photo.error }) }) } };
   }
 
-  async function deliver(entry, item, texts) {
-    // Claim first, synchronously, before a privileged or slow call. A racing
-    // poll or a listener restart cannot register another order for this claim.
-    const envelope = claim(entry, item, texts);
+  // A complete, directly sent two-frame album of the active session: the only
+  // media that can carry a statement order (direct or awaiting confirmation).
+  function statementSource(entry, item) {
     const source = activeSource(entry.channel), photos = item.photos;
-    if (!source?.registerStatementOrder || item.statementFrameConflict || !completeStatementAlbum(photos) || !item.key ||
+    if (!source || item.notice || item.statementFrameConflict || !completeStatementAlbum(photos) || !item.key ||
         photos.some(photo => photo.session !== source || photo.layout !== item.key || photo.sourceNote !== null ||
           photo.state !== 'ready' || photo.bytes.length > 5 * 1024 * 1024 || typeof photo.directCaption !== 'string') ||
-        photos[0].sha256 === photos[1].sha256) return envelope;
+        photos[0].sha256 === photos[1].sha256) return null;
+    return source;
+  }
+  // Plain text of the user (not forwarded / quoted note, voice transcript or gateway command) with statement intent.
+  const intentText = (entry, record) => !command(record) && !voiceText(record) && !record.text.startsWith('[Nội dung Zalo chuyển tiếp') &&
+    !entry.albumReplies.has(record.id) && !entry.confirmations.has(record.id) && isExpenseStatementIntent(record.text);
+
+  async function deliver(entry, item, texts, leading = []) {
+    // Claim first, synchronously, before a privileged or slow call. A racing
+    // poll or a listener restart cannot register another order for this claim.
+    const envelope = claim(entry, item, texts, leading);
+    // An intent text that went alone applies only to the next photo group, within the window.
+    const remembered = entry.lastIntent;
+    entry.lastIntent = null;
+    const source = statementSource(entry, item), photos = item.photos;
+    if (!source) return envelope;
     const withCaption = photos.filter(photo => photo.directCaption.trim());
-    if (!texts.length && !withCaption.length) {
+    if (source.registerStatementOrder && !texts.length && !withCaption.length && !leading.length) {
       envelope.event.statementAlbum = true;
       entry.delivered.get(envelope.event.id).statementAlbum = true;
     }
-    let command;
     // Clients can repeat the same album caption on both photo frames. Any
     // difference is ambiguous and must not issue authority for the whole album.
-    if (!texts.length && withCaption.length && withCaption.every(photo => photo.directCaption === withCaption[0].directCaption) &&
+    const sameCaption = withCaption.every(photo => photo.directCaption === withCaption[0]?.directCaption);
+    let order;
+    if (source.registerStatementOrder && !texts.length && !leading.length && withCaption.length && sameCaption &&
         isDirectExpenseStatementOrder(withCaption[0].directCaption)) {
       const { messageId, sentAt, directCaption: text } = withCaption[0];
-      command = { messageId, sentAt, text };
-    } else if (!withCaption.length && texts.length === 1 && item.statementReplyId === texts[0].id) {
-      command = texts[0];
-    } else return envelope;
+      order = { messageId, sentAt, text };
+    } else if (source.registerStatementOrder && !withCaption.length && !leading.length && texts.length === 1 && item.statementReplyId === texts[0].id) {
+      order = texts[0];
+    } else {
+      // Đợt 3: chữ lỏng (trước album, chú thích, hoặc gõ sau trong waitMs) ⇒ chỉ lệnh CHỜ XÁC NHẬN; không bao giờ ghi thẳng.
+      if (!source.registerStatementDraft || !sameCaption) return envelope;
+      const before = leading.length ? leading : remembered?.source === source && item.startedAt >= remembered.sentAt &&
+        item.startedAt - remembered.sentAt <= limits.intentWindowMs ? [remembered] : [];
+      const pieces = [...before, ...(withCaption.length ? [{ messageId: withCaption[0].messageId, sentAt: withCaption[0].sentAt,
+        text: withCaption[0].directCaption.trim() }] : []), ...texts];
+      const text = pieces.map(piece => piece.text).join('\n');
+      if (!pieces.length || pieces.some(piece => piece.text.startsWith('[Nội dung Zalo chuyển tiếp') || voiceText(piece) || command(piece)) ||
+          !isExpenseStatementIntent(text)) return envelope;
+      // The album's latest frame anchors the order (one order per album); the text messages are kept as evidence.
+      const anchor = photos[0].sentAt > photos[1].sentAt || photos[0].sentAt === photos[1].sentAt && photos[0].idInGroup > photos[1].idInGroup ? photos[0] : photos[1];
+      try {
+        const orderId = await source.registerStatementDraft({ senderUid: entry.channel.pairedUid, providerMessageId: anchor.messageId,
+          sentAt: anchor.sentAt, text, photos: photos.map(({sha256, mime, bytes}) => ({sha256, mime, bytes: bytes.length})),
+          messages: pieces.map(({ messageId, sentAt }) => ({ messageId, sentAt })) });
+        if (validStatementOrderId(orderId) && source === activeSource(entry.channel) && entry.delivered.has(envelope.event.id)) {
+          envelope.event.statementOrderId = orderId;
+          envelope.event.statementConfirm = true;
+          envelope.event.text = text;
+        }
+      } catch { fault('native_statement_draft_unavailable'); }
+      return envelope;
+    }
     try {
-      const orderId = await source.registerStatementOrder({ senderUid: entry.channel.pairedUid, providerMessageId: command.messageId,
-        sentAt: command.sentAt, text: command.text, photos: photos.map(({sha256, mime, bytes}) => ({sha256, mime, bytes: bytes.length})) });
+      const orderId = await source.registerStatementOrder({ senderUid: entry.channel.pairedUid, providerMessageId: order.messageId,
+        sentAt: order.sentAt, text: order.text, photos: photos.map(({sha256, mime, bytes}) => ({sha256, mime, bytes: bytes.length})) });
       if (validStatementOrderId(orderId) && source === activeSource(entry.channel) && entry.delivered.has(envelope.event.id)) {
         envelope.event.statementOrderId = orderId;
-        envelope.event.text = command.text;
+        envelope.event.text = order.text;
       }
     } catch { fault('native_statement_order_unavailable'); }
     return envelope;
   }
 
-  function attach({ accountId, ownUid, api, isActive, confirmDeposit, registerStatementOrder }) {
+  // zca-js TQuote of a message THIS bot sent in the paired DM: the quoted ID must be a
+  // provider receipt recorded by /v1/send, never the quoted body or a client timestamp.
+  function quotedBotMessage(entry, quote) {
+    const id = own(quote, 'globalMsgId');
+    const messageId = typeof id === 'string' && /^[1-9][0-9]{0,31}$/.test(id) ? id : Number.isSafeInteger(id) && id > 0 ? String(id) : null;
+    if (!messageId || own(quote, 'ownerId') !== entry.channel.ownUid) return null;
+    const sent = entry.journal.values('outbound').find(record => record.status === 'sent' && String(record.messageId) === messageId);
+    return Number.isSafeInteger(sent?.startedAt) ? { startedAt: sent.startedAt } : null;
+  }
+
+  function attach({ accountId, ownUid, api, isActive, confirmDeposit, registerStatementOrder, registerStatementDraft, confirmStatement }) {
     if (closing) throw new Error('native_bridge_closed');
     const candidates = channels.filter(({ channel: c }) => c.accountId === accountId);
     if (!candidates.length) return null;
     if (!nativeUid(ownUid) || candidates.some(({ channel: c }) => c.ownUid !== ownUid)) throw new Error('native_session_identity_mismatch');
-    const source = { ownUid, api, isActive, registerStatementOrder, connectedAt: now() };
+    const source = { ownUid, api, isActive, registerStatementOrder, registerStatementDraft, confirmStatement, connectedAt: now() };
     attached.set(accountId, source);
     return {
       close() { if (attached.get(accountId) === source) attached.delete(accountId); },
@@ -415,7 +471,27 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
             const album = target && entry.items.find(item => !item.statementFrameConflict && completeStatementAlbum(item.photos) && item.photos.some(photo => photo.messageId === target.messageId &&
               photo.sentAt === target.sentAt && photo.session === source && photo.sourceNote === null));
             const cached = target && !album && source.registerStatementOrder ? cachedReplyAlbum(entry, target) : null;
-            const text = referenced && !album && !cached ? forwardedNote(content, sourceRef) : clipBody(messageBody(content), 8192);
+            // Đợt 3: lời xác nhận bản xem trước bảng kê chỉ đến từ tin THẬT này của người gửi đã ghép (chữ thuần trong tập
+            // đóng, không chuyển tiếp); là tin kế tiếp sau tin bot, hoặc Trả lời vào một tin bot đã gửi. Worker chỉ chuyển
+            // dữ kiện thời gian; SQL chọn lệnh, kiểm khung và ghi vết. Không ghi nhận được ⇒ đi như tin thường.
+            let confirmedOrder = null;
+            if (!forwarded && source.confirmStatement && isStatementConfirmation(content)) {
+              const reply = quoted ? quotedBotMessage(entry, own(data, 'quote')) : null;
+              const previousMs = Math.max(-1, ...journal.values('inbound').filter(record => record.id !== id).map(record => record.sentAt),
+                ...entry.items.flatMap(item => photosOf(item).map(part => part.sentAt)));
+              const outboundMs = Math.max(-1, ...journal.values('outbound').filter(record => record.status === 'sent' &&
+                Number.isSafeInteger(record.startedAt)).map(record => record.startedAt));
+              if (reply || !quoted && outboundMs > previousMs && outboundMs >= 0) {
+                try {
+                  const orderId = await source.confirmStatement({ senderUid: channel.pairedUid, providerMessageId: messageId, sentAt,
+                    text: content.trim(), replyMs: reply ? reply.startedAt : null, previousMs: previousMs >= 0 ? previousMs : null,
+                    outboundMs: outboundMs >= 0 ? outboundMs : null });
+                  if (validStatementOrderId(orderId)) confirmedOrder = orderId;
+                } catch { fault('native_statement_consent_unavailable'); }
+                if (activeSource(channel) !== source) return true;
+              }
+            }
+            const text = referenced && !album && !cached && !confirmedOrder ? forwardedNote(content, sourceRef) : clipBody(messageBody(content), 8192);
             // Only a fresh, plain DM from this peer can approve a pending deposit. The model never attests consent.
             const confirmation = text.trim().normalize('NFC');
             const consent = /^Xác nhận cọc [0-9A-F]{12} · [^\r\n]+$/u.test(confirmation) && confirmation.length <= 1600;
@@ -429,6 +505,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
               digest: nativeDigest([messageId, sentAt, text]), status: 'queued' });
             if (admitted === 'queued' && album) album.statementReplyId = id;
             if (admitted === 'queued' && cached) entry.albumReplies.set(id, { target, source });
+            if (admitted === 'queued' && confirmedOrder) entry.confirmations.set(id, { orderId: confirmedOrder, source });
           } else if (msgType === 'chat.voice' && channel.profile === 'owner' && transcribeOwnerVoice && !forwarded && !quoted) {
             await captureVoice(entry, { id, messageId, sentAt }, own(own(data, 'content'), 'href'), source);
           } else if (kind === 'photo') capturePhoto(entry, data, { id, messageId, sentAt }, forwarded || quoted, sourceRef, source);
@@ -484,8 +561,24 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       const [first, after] = entry.items;
       const item = barrier >= 0 && first?.startedAt >= inbound[barrier].sentAt ? null : first;
       let next = queued[0];
+      const overtakes = record => command(record) || entry.albumReplies.has(record.id) || entry.confirmations.has(record.id);
+      // Đợt 3: tin chữ có ý lập phiếu chi theo bảng kê gõ TRƯỚC album đợi album (tối đa intentHoldMs khi chưa có ảnh
+      // nào) để đi CÙNG sự kiện album; album không đủ tư cách thì tin chữ vẫn đi trước, một mình, như cũ.
+      const before = barrier >= 0 || !next ? [] : queued.filter(record => !item || record.sentAt < item.startedAt);
+      if (before.length && before.every(record => intentText(entry, record)) && !queued.some(overtakes)) {
+        const latest = before.at(-1).sentAt;
+        if (!item) {
+          if (before.length === queued.length && now() - latest < limits.intentHoldMs) return { status: 'empty' };
+        } else if (!item.notice && item.startedAt - latest <= limits.intentWindowMs) {
+          const following = queued.filter(record => record.sentAt >= item.startedAt && !(record.sentAt >= after?.startedAt));
+          // The typed command already came first: the album only needs to settle, not the 30-second command wait.
+          if (!ripe(item, true)) return { status: 'empty' };
+          const source = statementSource(entry, item);
+          if (source?.registerStatementDraft) return deliver(entry, item, following.filter(record => !voiceText(record)), before);
+        }
+      }
       if (item && !(next?.sentAt < item.startedAt)) {
-        next = queued.find(record => command(record) || entry.albumReplies.has(record.id));
+        next = queued.find(overtakes);
         if (!next) {
           // Text typed after a photo joins its event; the text stays durable in
           // the journal while the group settles.
@@ -498,6 +591,14 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       // Claim-before-delivery: a lost response/crash is ambiguous and is never replayed.
       const claimed = { ...next, status: 'dispatch_unknown', dispatchedAt: stamp(entry) };
       const event = { id: next.id, messageId: next.messageId, text: next.text, sentAt: next.sentAt, senderUid: next.senderUid };
+      // An intent text that goes alone (hold expired, or the album was not eligible) still applies to the next album
+      // within intentWindowMs; any other text in between breaks that link. Gateway commands leave it alone.
+      if (!command(next)) entry.lastIntent = intentText(entry, next) ? { ...next, source: activeSource(channel) } : null;
+      const confirmation = entry.confirmations.get(next.id);
+      entry.confirmations.delete(next.id);
+      if (confirmation && confirmation.source === activeSource(channel)) {
+        event.statementOrderId = confirmation.orderId; event.statementConfirmed = true;
+      }
       const reply = entry.albumReplies.get(next.id);
       entry.albumReplies.delete(next.id);
       const cached = reply?.source === activeSource(channel) && cachedReplyAlbum(entry, reply.target);

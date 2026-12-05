@@ -7,7 +7,8 @@ import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { createNativeBridge } from '../../worker/lib/hermes-native-bridge.js';
 import { ownerVoiceTranscriber } from '../../worker/lib/hermes-native-voice.js';
-import { isDirectExpenseStatementOrder, registerZaloStatementOrder } from '../../worker/lib/hermes-native-statement.js';
+import { isDirectExpenseStatementOrder, isExpenseStatementIntent, isStatementConfirmation, registerZaloStatementOrder, registerZaloStatementDraft,
+  confirmZaloStatement, STATEMENT_CONFIRM_WORDS } from '../../worker/lib/hermes-native-statement.js';
 import { createNativeJournal, nativeDigest } from '../../worker/lib/hermes-native-journal.js';
 import { exifOrientation, imageDetails, loadNativePhoto, NATIVE_PHOTO_MAX_BYTES, stripImageMetadata } from '../../worker/lib/hermes-native-media.js';
 
@@ -191,7 +192,8 @@ test('photo loader maps failures to closed codes and never contacts a non-CDN ho
 const channel = { accountId: '11111111-1111-4111-8111-111111111111', ownUid: '100', pairedUid: '200', mainUid: '200',
   profile: 'personal-fixture', generation: '22222222-2222-4222-8222-222222222222', token: 'hzn_' + 'a'.repeat(64) };
 const ACCEPT = ['photo', 'notice'];
-async function fixture(t, { config: supplied, media: limits, serve, profile = channel.profile, transcribeOwnerVoice, registerStatementOrder } = {}) {
+async function fixture(t, { config: supplied, media: limits, serve, profile = channel.profile, transcribeOwnerVoice, registerStatementOrder,
+  registerStatementDraft, confirmStatement } = {}) {
   const root = supplied?.stateRoot || fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-native-media-'));
   const config = supplied || { stateRoot: root, channels: [{ ...channel, profile }] };
   const clock = { at: Date.now() };
@@ -202,7 +204,7 @@ async function fixture(t, { config: supplied, media: limits, serve, profile = ch
     return respond ? respond() : new Response(jpeg(), { headers: { 'content-type': 'image/jpeg' } });
   };
   const bridge = createNativeBridge({ config, now: () => clock.at, fetchMedia, media: limits, transcribeOwnerVoice, onFault: code => faults.push(code) });
-  const session = bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => true, registerStatementOrder,
+  const session = bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => true, registerStatementOrder, registerStatementDraft, confirmStatement,
     api: { sendMessage: async () => ({ message: { msgId: 987654 }, attachment: [] }) } });
   const url = await bridge.listen(0);
   t.after(async () => { await bridge.close(); if (!supplied) fs.rmSync(root, { recursive: true, force: true }); });
@@ -533,6 +535,200 @@ test('a reply after ACK and restart restores only the confirmed album manifest o
     assert.equal((await reply('104')).statementOrderId, undefined, 'a second real reply cannot create a second financial order for this album');
     assert.equal(calls.length, 1);
   }
+});
+
+// ── Đợt 3: đường lỏng (lệnh chờ xác nhận) và tin «ok» do worker ghi nhận ──
+const draftId = '44444444-4444-4444-8444-444444444444';
+const looseFixture = async (t, { draft = async () => draftId, confirm, order } = {}) => {
+  const drafts = [], orders = [], confirms = [];
+  const f = await fixture(t, { serve: statementMedia,
+    registerStatementOrder: async value => { orders.push(value); return order === undefined ? orderId : order; },
+    registerStatementDraft: async value => { drafts.push(value); return draft(value); },
+    confirmStatement: async value => { confirms.push(value); return confirm ? confirm(value) : null; } });
+  await f.receive();
+  return { f, drafts, orders, confirms };
+};
+const album = async (f, captions = ['', '']) => {
+  await f.session.capture(photo(f, '101', { ...albumFrame('L3', 0), caption: captions[0] }));
+  f.advance(10);
+  await f.session.capture(photo(f, '102', { ...albumFrame('L3', 1), caption: captions[1], url: 'https://photo-stal.zdn.vn/second.jpg' }));
+  await f.flush();
+};
+
+test('Đợt 3: statement intent is a closed deterministic grammar; confirmations are a closed set of exact words', () => {
+  // Ba câu dương bắt buộc của đề bài và các biến thể; câu đúng ngữ pháp đóng cũng là có ý.
+  for (const sentence of ['lập giúp phiếu chi theo bảng kê này, hạng mục điện lạnh, kèm 2 hình', 'tạo phiếu chi theo ảnh nha',
+    'làm phiếu chi bảng kê tháng này giúp anh', 'Lap phieu chi theo bang ke nay nhe', 'em lên phiếu chi từ bảng kê, ngày lập 03/12',
+    'Ghi phiếu chi kèm 2 hình này', orderCaption, 'Tạo phiếu chi']) assert.equal(isExpenseStatementIntent(sentence), true, sentence);
+  for (const sentence of ['ghi phiếu chi 350k', 'tạo phiếu chi 350k giúp anh', 'Bạn tạo phiếu chi từ bảng kê này được không?',
+    'Đừng tạo phiếu chi theo bảng kê', 'dung tao phieu chi theo bang ke', 'khoan lập phiếu chi theo ảnh', 'chưa lập phiếu chi theo bảng kê',
+    'ko tạo phiếu chi theo ảnh', 'lập phiếu chi theo bảng kê, đợi chút', 'nếu lập phiếu chi theo ảnh thì sao', 'tạo phiếu thu theo bảng kê',
+    'xem giúp anh bảng kê này', '“Tạo phiếu chi từ bảng kê này”', 'lập phiếu chi theo bảng kê\nthôi khỏi', '', 'x'.repeat(2001)])
+    assert.equal(isExpenseStatementIntent(sentence), false, sentence);
+  assert.deepEqual(STATEMENT_CONFIRM_WORDS, ['ok', 'oke', 'okay', 'dong y', 'xac nhan', 'ghi di', 'lap di']);
+  for (const reply of ['ok', 'OK', 'ok.', 'Oke!', 'okay', 'Đồng ý', 'dong y.', 'Xác nhận', 'xac nhan', 'Ghi đi', 'ghi di!', 'Lập đi', ' ok '])
+    assert.equal(isStatementConfirmation(reply), true, reply);
+  for (const reply of ['ok ạ', 'ok ghi 3 dòng', 'okk', 'ok, mà sửa dòng 2', 'không', 'ok?', 'ghi', 'ok\nok', ''])
+    assert.equal(isStatementConfirmation(reply), false, reply);
+});
+
+test('Đợt 3 TC2: loose text typed BEFORE the album waits for it and becomes one awaiting-confirmation order, never a direct order', async t => {
+  const { f, drafts, orders } = await looseFixture(t);
+  await f.session.capture(text(f, 't1', 'tạo phiếu chi theo ảnh nha'));
+  const typedAt = f.clock.at;
+  f.advance(5000);
+  assert.equal((await f.receive()).data.status, 'empty', 'the announced album is awaited');
+  await album(f);
+  f.advance(3000);
+  const { event } = (await f.receive()).data;
+  assert.equal(event.statementOrderId, draftId); assert.equal(event.statementConfirm, true);
+  assert.equal(event.text, 'tạo phiếu chi theo ảnh nha'); assert.equal(event.media.length, 2); assert.equal(event.parts, 3);
+  assert.equal(event.statementAlbum, undefined);
+  assert.deepEqual(orders, [], 'loose text never reaches the direct order RPC');
+  assert.equal(drafts.length, 1);
+  assert.deepEqual(drafts[0], { senderUid: channel.pairedUid, providerMessageId: '102', sentAt: typedAt + 5010, text: 'tạo phiếu chi theo ảnh nha',
+    photos: event.media.map(({ sha256, mime, bytes }) => ({ sha256, mime, bytes })), messages: [{ messageId: 't1', sentAt: typedAt }] });
+  await f.ack(event.id);
+  assert.ok(f.journal().every(record => record.status === 'accepted'));
+});
+
+test('Đợt 3 TC2: an intent text whose hold expires goes alone, and an album within five minutes still becomes a draft', async t => {
+  for (const gap of [60_000, 301_000]) {
+    const { f, drafts } = await looseFixture(t);
+    await f.session.capture(text(f, 't1', 'làm phiếu chi bảng kê tháng này giúp anh'));
+    f.advance(59_000);
+    assert.equal((await f.receive()).data.status, 'empty');
+    f.advance(1_000);
+    const alone = (await f.receive()).data.event;
+    assert.equal(alone.messageId, 't1'); assert.equal(alone.statementOrderId, undefined);
+    await f.ack(alone.id);
+    f.advance(gap - 60_000);
+    assert.equal((await f.receive()).data.status, 'empty', 'the adapter keeps declaring photos');
+    await album(f);
+    f.advance(31_000);
+    const { event } = (await f.receive()).data;
+    if (gap <= 300_000) {
+      assert.equal(event.statementOrderId, draftId); assert.equal(event.statementConfirm, true);
+      assert.equal(event.text, 'làm phiếu chi bảng kê tháng này giúp anh');
+      assert.deepEqual(drafts[0].messages.map(row => row.messageId), ['t1']);
+    } else { assert.equal(event.statementOrderId, undefined); assert.deepEqual(drafts, []); }
+  }
+});
+
+test('Đợt 3 TC3/TC4: loose text after the album or a loose caption with category and date becomes a draft carrying that text', async t => {
+  const caption = 'Lập phiếu chi theo 2 hình này, hạng mục điện lạnh, ngày lập 03/12';
+  for (const variant of ['after', 'caption', 'repeated caption', 'direct caption plus text']) {
+    const { f, drafts, orders } = await looseFixture(t);
+    if (variant === 'after') {
+      await album(f); f.advance(5000);
+      await f.session.capture(text(f, 't2', 'lập giúp phiếu chi theo bảng kê này, hạng mục điện lạnh, kèm 2 hình'));
+    } else if (variant === 'direct caption plus text') {
+      await album(f, ['', orderCaption]); f.advance(1000);
+      await f.session.capture(text(f, 't2', 'kỳ tháng 11 nhé'));
+    } else await album(f, variant === 'caption' ? ['', caption] : [caption, caption]);
+    f.advance(3000);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.statementOrderId, draftId, variant); assert.equal(event.statementConfirm, true, variant);
+    assert.deepEqual(orders, [], variant);
+    const expected = variant === 'after' ? 'lập giúp phiếu chi theo bảng kê này, hạng mục điện lạnh, kèm 2 hình'
+      : variant === 'direct caption plus text' ? orderCaption + '\nkỳ tháng 11 nhé' : caption;
+    assert.equal(event.text, expected, variant); assert.equal(drafts[0].text, expected, variant);
+  }
+});
+
+test('Đợt 3 TC1: a direct caption still registers a direct order exactly as before', async t => {
+  const { f, drafts, orders } = await looseFixture(t);
+  await album(f, ['', orderCaption]);
+  f.advance(3000);
+  const { event } = (await f.receive()).data;
+  assert.equal(event.statementOrderId, orderId); assert.equal(event.statementConfirm, undefined);
+  assert.equal(orders.length, 1); assert.deepEqual(drafts, []);
+});
+
+test('Đợt 3 TC9: text without intent, negated, forwarded or quoted text with an album stays an ordinary event without an order', async t => {
+  for (const variant of ['plain', 'negated', 'forwarded', 'one photo', 'before plain', 'draft refused']) {
+    const { f, drafts, orders } = await looseFixture(t, { draft: async () => variant === 'draft refused' ? null : draftId });
+    if (variant === 'before plain') {
+      await f.session.capture(text(f, 't1', 'xem giúp anh bảng kê này'));
+      f.advance(1000);
+    }
+    if (variant === 'one photo') {
+      await f.session.capture(photo(f, '101', { caption: 'tạo phiếu chi theo ảnh nha' }));
+      await f.flush();
+    } else {
+      await album(f);
+      f.advance(1000);
+      const follow = text(f, 't2', variant === 'negated' ? 'khoan lập phiếu chi theo ảnh' : variant === 'plain' ? 'xem giúp anh bảng này' : 'tạo phiếu chi theo ảnh nha');
+      if (variant === 'forwarded') follow.data.fw = true;
+      if (variant !== 'before plain') await f.session.capture(follow);
+    }
+    f.advance(31_000);
+    let { event } = (await f.receive()).data;
+    if (variant === 'before plain') {
+      assert.equal(event.messageId, 't1', 'a text without intent still goes first and alone'); await f.ack(event.id);
+      ({ event } = (await f.receive()).data);
+    }
+    assert.ok(event.media, variant); assert.equal(event.statementOrderId, undefined, variant); assert.equal(event.statementConfirm, undefined, variant);
+    assert.deepEqual(orders, [], variant);
+    assert.equal(drafts.length, variant === 'draft refused' ? 1 : 0, variant);
+  }
+});
+
+test('Đợt 3 TC5/TC6: only a real, plain «ok» after a bot message (or replying to one) is passed to the consent RPC', async t => {
+  const variants = ['next', 'reply', 'no bot message after', 'extra words', 'forwarded', 'reply to unknown', 'refused', 'duplicate'];
+  for (const variant of variants) {
+    const { f, confirms } = await looseFixture(t, { confirm: async () => variant === 'refused' ? null : draftId });
+    await f.session.capture(text(f, 'u1', 'tạo phiếu chi theo ảnh nha'));
+    const userAt = f.clock.at;
+    f.advance(61_000);
+    const first = (await f.receive()).data.event; await f.ack(first.id);
+    f.advance(1000);
+    const botAt = f.clock.at;
+    if (variant !== 'no bot message after') {
+      assert.equal((await f.request('/v1/send', { generation: channel.generation, requestId: 'preview-1', text: 'Bản xem trước … trả lời ok' })).data.status, 'sent');
+    }
+    f.advance(2000);
+    const reply = text(f, 'ok1', variant === 'extra words' ? 'ok, mà sửa dòng 2' : 'OK.');
+    if (variant === 'forwarded') reply.data.fw = true;
+    if (variant === 'reply' || variant === 'reply to unknown') reply.data.quote = { ownerId: '100', globalMsgId: variant === 'reply' ? 987654 : 555, ts: botAt };
+    await f.session.capture(reply);
+    if (variant === 'duplicate') await f.session.capture(reply);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.messageId, 'ok1', variant);
+    const passed = ['next', 'reply', 'refused', 'duplicate'].includes(variant);
+    assert.equal(confirms.length, !passed ? 0 : variant === 'duplicate' ? 2 : 1, variant);
+    if (passed) {
+      assert.deepEqual(confirms[0], { senderUid: channel.pairedUid, providerMessageId: 'ok1', sentAt: botAt + 2000, text: 'OK.',
+        replyMs: variant === 'reply' ? botAt : null, previousMs: userAt, outboundMs: botAt }, variant);
+    }
+    const confirmed = passed && variant !== 'refused';
+    assert.equal(event.statementOrderId, confirmed ? draftId : undefined, variant);
+    assert.equal(event.statementConfirmed, confirmed ? true : undefined, variant);
+    if (confirmed) assert.equal(event.text, 'OK.', variant);
+    await f.ack(event.id);
+    assert.equal((await f.receive()).data.status, 'empty', variant + ': one event per real message');
+  }
+});
+
+test('Đợt 3: draft and consent RPC wrappers send only worker-observed facts to the service-role functions', async () => {
+  const wires = [];
+  const sb = { rpc(name, args) { wires.push({ name, args }); return { abortSignal: async () => ({ data: { orderId: draftId }, error: null }) }; } };
+  const source = { instanceId: 'source-instance', generation: 'source-generation' };
+  const draft = { senderUid: '200', providerMessageId: '102', sentAt: 5, text: 'tạo phiếu chi theo ảnh nha', photos: [], messages: [{ messageId: 't1', sentAt: 4 }] };
+  assert.equal(await registerZaloStatementDraft(sb, channel.accountId, null, draft), null);
+  assert.equal(await confirmZaloStatement(sb, channel.accountId, null, {}), null);
+  assert.deepEqual(wires, []);
+  assert.equal(await registerZaloStatementDraft(sb, channel.accountId, source, draft), draftId);
+  assert.equal(await confirmZaloStatement(sb, channel.accountId, source, { senderUid: '200', providerMessageId: 'ok1', sentAt: 9, text: 'ok',
+    replyMs: null, previousMs: 5, outboundMs: 7 }), draftId);
+  assert.deepEqual(wires, [
+    { name: 'hermes_zalo_expense_statement_draft_v1', args: { p_account: channel.accountId, p_instance: 'source-instance', p_generation: 'source-generation',
+      p_sender: '200', p_message: '102', p_sent_ms: 5, p_text: draft.text, p_photos: [], p_messages: draft.messages } },
+    { name: 'hermes_zalo_expense_statement_consent_v1', args: { p_account: channel.accountId, p_instance: 'source-instance', p_generation: 'source-generation',
+      p_sender: '200', p_message: 'ok1', p_sent_ms: 9, p_text: 'ok', p_reply_ms: null, p_previous_ms: 5, p_outbound_ms: 7 } },
+  ]);
+  const failing = { rpc: () => ({ abortSignal: async () => ({ data: null, error: { message: 'x' } }) }) };
+  await assert.rejects(confirmZaloStatement(failing, channel.accountId, source, {}), /native_statement_consent_unavailable/);
 });
 
 test('captioned photo becomes one event; bytes are served once, stripped, and journal keeps the old shape', async t => {
