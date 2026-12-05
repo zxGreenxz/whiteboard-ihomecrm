@@ -45,8 +45,9 @@ const fmtVnd = (n: number | null | undefined) => (n == null ? "—" : n.toLocale
  */
 export default function RoomsMobilePage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const preselected = searchParams.get("building_id") || "";
+  const roomParam = searchParams.get("room");
 
   const [search, setSearch] = usePersistedState("flt:rooms:search", "");
   const [buildingId, setBuildingId] = usePersistedState<string>("flt:rooms-mb:building", preselected);
@@ -75,6 +76,19 @@ export default function RoomsMobilePage() {
   const statsFailed = roomsQuery.isError || contractsQuery.isError;
   const countCell = (ready: boolean, failed: boolean, n: number, label: string) =>
     ready ? n : failed ? '—' : <InlineSkeleton label={label} width="1.75rem" />;
+
+  // Mở thẳng một phòng: ô tìm ở trang chủ di động dẫn tới `/apartments?room=<id>`. Chờ đủ phòng +
+  // hợp đồng (như danh sách bên dưới) rồi mới mở tấm chi tiết, để trạng thái và giá không hiện sai.
+  // Mở xong gỡ tham số bằng `replace`: đóng tấm rồi thì không tự bật lại, và Back vẫn về đúng màn
+  // tìm. Bộ lọc đang lưu của trang này không bị đụng tới.
+  useEffect(() => {
+    if (!roomParam || !statsReady) return;
+    const hit = rooms.find((r) => r.id === roomParam);
+    if (hit) setDetail(hit);
+    const next = new URLSearchParams(searchParams);
+    next.delete("room");
+    setSearchParams(next, { replace: true });
+  }, [roomParam, statsReady, rooms, searchParams, setSearchParams]);
 
   const contractByRoom = useMemo(() => {
     const map = new Map<string, { end?: string; tenant?: string; rent?: number | null }>();

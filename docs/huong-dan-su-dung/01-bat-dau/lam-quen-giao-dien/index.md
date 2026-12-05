@@ -67,6 +67,14 @@ Trang `/` trên điện thoại là màn hình chính: lời chào và tên bạ
 
 ![Màn hình chính điện thoại: thẻ Thu tháng này, Công nợ và nhóm Vận hành, Khách hàng & Hợp đồng](./images/buoc-03-mobile-home.webp)
 
+Chạm vào ô **Tìm phòng, khách, hoá đơn…** để tìm ngay tại màn hình chính; kết quả hiện theo từng phím, chia ba nhóm:
+
+- **Phòng** — gõ số phòng (`101`); thêm tên toà để lọc (`Toà A 101`). Bấm một dòng để mở thẳng tấm chi tiết của phòng đó ở trang Căn hộ.
+- **Khách** — gõ tên (không cần dấu) hoặc số điện thoại. Bấm để mở trang chi tiết khách.
+- **Hoá đơn** — gõ số phòng để xem hoá đơn của phòng (kỳ mới nhất trước), hoặc gõ số hoá đơn (cả số hay một đoạn, ví dụ `INV-2611`), số tiền (từ 5 chữ số, ví dụ `3500000`), tên khách. Tìm hoá đơn theo tên khách phải gõ **có dấu**. Bấm để mở chi tiết hoá đơn.
+
+Mỗi nhóm chỉ hiện khi tài khoản xem được trang tương ứng (`rooms.view`, `customers.view`, `invoices.view`), và kết quả chỉ gồm dữ liệu trong phạm vi bạn được giao — giống hệt ba trang đó. Bấm **Huỷ** hoặc nút Back của máy để đóng màn tìm. Mở một kết quả rồi quay lại bằng nút Back của máy (hoặc vuốt từ mép màn hình) thì chuỗi đang tìm và kết quả vẫn còn; mũi tên quay lại ở góc trang đích đưa về trang danh sách của trang đó.
+
 - **Vận hành** — Hôm nay, Việc của tôi, Bảng tin, Sơ đồ toà nhà, Toà nhà, Căn hộ (kèm số phòng), Khách hẹn, Công việc, Trung tâm mạng, Sale Phòng.
 - **Khách hàng & Hợp đồng** — Khách hàng, Đặt cọc, Hợp đồng, Phương tiện. Ô **Đặt cọc** là lối vào duy nhất của màn Sổ cọc trên điện thoại.
 - **Tài chính** — Thu tiền, **Báo chi nhanh**, Thanh toán, Hoá đơn, Ghi chỉ số, Thu chi, Sổ quỹ, Bảng lương, Báo cáo bất động sản, BC Lợi Nhuận.
