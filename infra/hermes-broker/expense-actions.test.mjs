@@ -99,16 +99,23 @@ test('bảng kê chờ xác nhận: bản xem trước không token, nêu dòng 
   const photos = ['a', 'b'].map(digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 100 }));
   const totals = { count: 2, expense: 410000, offset: 0, paid: 410000 };
   const params = { orderId, items, photos, totals };
+  const line = 'Trả lời "ok" vào tin này để lập 2 phiếu chi, tổng 410.000 đ, ngày lập 05/12/2026, kể cả 1 dòng nghi trùng · mã XT-ACDE34';
   const shown = { voucherCount: 2, totals, voucherDate: '2026-12-05', rows: [
     { sourceRow: 1, building: 'Toà Thử', amount: 160000, content: 'Vệ sinh máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' },
     { sourceRow: 2, building: 'Toà Thử', room: '201', amount: 250000, content: 'Nạp gas máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' }],
-  duplicates: [{ sourceRow: 2, code: 'PCTHU01', voucherDate: '2026-11-20' }] };
+  duplicates: [{ sourceRow: 2, code: 'PCTHU01', voucherDate: '2026-11-20' }], line };
   const env = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: shown }) });
   const out = await env.call({ action, params });
-  assert.deepEqual(Object.keys(out).sort(), ['action', 'applied', 'huongDan', 'outcome', 'preview', 'requestId']);
+  assert.deepEqual(Object.keys(out).sort(), ['action', 'applied', 'dongXacNhan', 'huongDan', 'outcome', 'preview', 'requestId']);
   assert.deepEqual([out.outcome, out.applied, out.action, out.requestId], ['awaiting_reply', false, action, orderId]);
-  assert.deepEqual(out.preview, shown);
+  const { line: _line, ...visible } = shown;
+  assert.deepEqual([out.preview, out.dongXacNhan], [visible, line], 'dòng xác nhận của máy chủ đi riêng, mô hình chép nguyên văn');
   assert.match(out.huongDan, /ĐÚNG MỘT tin xem trước/); assert.match(out.huongDan, /trả lời ok là vẫn lập cả các dòng này/);
+  assert.match(out.huongDan, /dongXacNhan chép NGUYÊN VĂN/);
+  // Nit 6: người gửi không được xem phiếu cũ ⇒ dòng nghi trùng chỉ còn số dòng.
+  const hidden = { ...shown, duplicates: [{ sourceRow: 2 }] };
+  const masked = await setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: hidden }) }).call({ action, params });
+  assert.deepEqual(masked.preview.duplicates, [{ sourceRow: 2 }]);
   assert.equal(JSON.stringify(out).includes('confirmToken'), false);
   assert.deepEqual(Object.keys(env.requests[0]).sort(), ['action', 'op', 'params', 'phase', 'requestId']);
   assert.equal(env.requests[0].phase, 'auto');
@@ -125,7 +132,10 @@ test('bảng kê chờ xác nhận: bản xem trước không token, nêu dòng 
   for (const bad of [{ ...shown, confirmToken: 'cf_x' }, { ...shown, voucherCount: 3 }, { ...shown, rows: [shown.rows[0], { ...shown.rows[1], amount: 1 }] },
     { ...shown, duplicates: [{ sourceRow: 9, code: 'PCTHU01', voucherDate: '2026-11-20' }] },
     { ...shown, duplicates: [{ sourceRow: 2, code: 'PCTHU01', voucherDate: '2026-11-20', createdBy: 'Người khác' }] },
-    { ...shown, totals: { ...totals, paid: 1 } }]) {
+    { ...shown, duplicates: [{ sourceRow: 2, code: 'PCTHU01' }] }, { ...shown, totals: { ...totals, paid: 1 } },
+    { ...shown, line: undefined }, { ...shown, line: line.replace('410.000', '400.000') }, { ...shown, line: line.replace('XT-ACDE34', 'XT-ACDE30') },
+    { ...shown, line: line.replace('05/12/2026', '04/12/2026') }, { ...shown, line: line.replace(', kể cả 1 dòng nghi trùng', '') },
+    { ...shown, line: line.replace('"ok"', '“ok”') }]) {
     const broken = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: bad }) });
     await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' });
   }

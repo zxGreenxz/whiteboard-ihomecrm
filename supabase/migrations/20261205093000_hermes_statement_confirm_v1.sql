@@ -4,22 +4,31 @@
 --      hoặc chữ gõ ngay sau). Cùng các kiểm của lệnh đúng mẫu (lease sống, người gửi đã ghép, chính sách hiệu lực, ba quyền, khung thời gian,
 --      cặp ảnh); thêm cờ confirm_required và id các tin chữ làm nên lệnh. Chữ của lệnh vào sổ sự kiện như lệnh đúng mẫu (kiểm ngày lập / kỳ).
 --   2. Bước ghi (hermes_statement_write_v1): lệnh chờ xác nhận, hoặc lô có dòng NGHI TRÙNG, không ghi mà trả {kind:'preview'} (số phiếu,
---      tổng, ngày lập, toà / phòng / số tiền / nội dung / hạng mục / sổ từng dòng, dòng nghi trùng kèm mã phiếu cũ + ngày lập) và lưu đúng kế
---      hoạch + tập nghi trùng đã xem. Chỉ ghi khi đã có lời xác nhận của CHÍNH bản xem trước đó (cùng kế hoạch, cùng tập nghi trùng, trong 15
---      phút). Kế hoạch hay tập nghi trùng đổi ⇒ bản xem trước mới, lời xác nhận cũ bị xoá. Lô đúng mẫu không nghi trùng vẫn ghi thẳng.
---   3. Lời xác nhận: public.hermes_zalo_expense_statement_consent_v1 (chỉ service_role). Tập đóng ok / oke / okay / đồng ý / xác nhận / ghi đi
---      / lập đi (có / không dấu, hoa / thường, dấu chấm / chấm than cuối), đúng người gửi đã ghép của đúng tài khoản, sau bản xem trước và trong
---      15 phút; là tin kế tiếp của người gửi sau tin bot (không tin nào khác của người gửi kể từ bản xem trước) hoặc tin Trả lời vào tin bot gửi
---      sau bản xem trước. Khoá theo id tin thật (một tin chỉ xác nhận một lần); bản xem trước chỉ giữ lời xác nhận đầu. Không có tham số hay
---      đường nào khác đổi trạng thái xác nhận: model (vai authenticated / hermes_store_executor) không gọi được hai hàm worker, kế hoạch không
---      nhận khoá lạ (hermes_statement_plan_v1).
---   4. Bind: lệnh chờ xác nhận chưa có biên nhận được gắn kế hoạch khác (grant mới, kiểm ngày lập / kỳ lại) thay vì request_conflict.
---   5. Nghi trùng (cửa 60 ngày theo created_at): xét phiếu của MỌI người lập trong công ty ở đúng toà của dòng (toà thuộc buildingIds của
---      người gửi), cùng phòng, sổ, số tiền, nội dung, hạng mục, bỏ phiếu huỷ / xoá. Chỉ nêu mã phiếu và ngày lập.
---   6. hermes_statement_date_said_v1: phủ định ngay trước cụm ("không lập ngày 3/12", "đừng ghi ngày 3/12", "chưa tính vào tháng 11") không
---      tính; "ký" (ký tên) không phải "kỳ"; không ghi năm ⇒ năm gần nhất không ở tương lai, ngày không có trong năm đó (29/02 năm thường) ⇒
---      không tính; ngày / kỳ lùi quá 12 tháng (giờ Việt Nam) ⇒ không tính, bind báo why='too_old'.
---   7. hermes_expense_lock_facts_v1: today='locked' khi lập với ngày hôm nay dính BẤT KỲ khoá nào của bất kỳ dòng nào (khoá lợi nhuận tháng
+--      tổng, ngày lập, toà / phòng / số tiền / nội dung / hạng mục / sổ từng dòng, dòng nghi trùng, dòng xác nhận `line`). Mỗi bản xem trước
+--      có ẢNH CHỤP gồm cả phần máy chủ tự giải: kế hoạch, từng dòng đã giải (ngày lập kể cả mặc định hôm nay, kỳ, toà / phòng / hạng mục / sổ
+--      theo id), các dòng hiện ra và tập nghi trùng. Ảnh chụp mới ⇒ MÃ mới "XT-" + 6 ký tự không nhầm lẫn, dòng xác nhận mới, mã cũ hết hiệu
+--      lực, xoá tin xem trước đã ghi nhận và lời xác nhận; ảnh chụp như cũ ⇒ giữ mã. Lúc ghi luôn dựng lại ảnh chụp: lệch (kể cả ngày mặc định
+--      qua nửa đêm) ⇒ không ghi, xem trước lại. Chỉ ghi khi có lời xác nhận của ĐÚNG mã đang hiệu lực, chưa quá 15 phút (đồng hồ DB). Lô đúng
+--      mẫu không nghi trùng vẫn ghi thẳng.
+--   3. Tin xem trước đã gửi: public.hermes_zalo_expense_statement_preview_sent_v1 (chỉ service_role). Worker gọi sau khi gửi thành công một
+--      tin có dòng xác nhận đúng khuôn: ghi id tin bot + lúc bắt đầu gửi (đồng hồ worker) vào lệnh có ĐÚNG mã và ĐÚNG dòng đó (một lệnh duy
+--      nhất của ràng buộc). Không ghi nhận được ⇒ không có tin xem trước ⇒ không «ok» nào được nhận.
+--   4. Lời xác nhận: public.hermes_zalo_expense_statement_consent_v1 (chỉ service_role). Lệnh được chọn THEO id tin xem trước đã ghi nhận
+--      (p_preview_message): tin «ok» Trả lời đúng tin đó (mode 'reply'), hoặc tin kế tiếp khi tin bot gần nhất là chính tin đó và không có tin
+--      người dùng nào xen giữa (mode 'next', worker kiểm). Tập đóng: ok / oke / okay / oki / okie / okê / đồng ý / xác nhận / ghi đi / lập đi /
+--      được / đc / dc / ừ / ừm / uh / yes, thêm tối đa hai tiểu từ lịch sự trong tập đóng (ạ, á, nha, nhé, nhe, nè, em, anh, chị, bạn, luôn,
+--      đi, rồi); có / không dấu, hoa / thường, dấu chấm / chấm than cuối. Hạn 15 phút đo giữa lúc gửi tin xem trước và lúc worker thấy «ok»,
+--      CÙNG đồng hồ worker; không so đồng hồ Zalo với đồng hồ DB. Khoá theo id tin thật (một tin chỉ xác nhận một lần); mã đang hiệu lực chỉ
+--      giữ lời xác nhận đầu. Model (vai authenticated / hermes_store_executor) không gọi được ba hàm worker; kế hoạch không nhận khoá lạ.
+--   5. Bind: lệnh chờ xác nhận chưa có biên nhận được gắn kế hoạch khác (grant mới, kiểm ngày lập / kỳ lại) thay vì request_conflict.
+--   6. Nghi trùng (cửa 60 ngày theo created_at): xét phiếu của MỌI người lập trong công ty ở đúng toà của dòng (toà thuộc buildingIds của
+--      người gửi), cùng phòng, sổ, số tiền, nội dung, hạng mục, bỏ phiếu huỷ / xoá. Mã phiếu và ngày lập chỉ hiện khi người gửi là người lập
+--      hoặc được xem phiếu ở phạm vi đó (app_private.authorized_scope_v3('income_expenses.view')); không thì chỉ nêu số dòng nghi trùng.
+--   7. hermes_statement_date_said_v1: trong cùng mệnh đề (ngăn bởi dấu phẩy, chấm phẩy, chấm hết câu, chấm than, hỏi, xuống dòng), mọi chữ từ
+--      từ phủ định đầu tiên trở đi không tính (không / ko / k / chưa / hok, và đừng / đâu / chẳng / chả / khỏi / chớ / hông theo đúng dấu);
+--      "ký" (ký tên) không phải "kỳ"; không ghi năm ⇒ năm gần nhất không ở tương lai, ngày không có trong năm đó (29/02 năm thường) ⇒ không
+--      tính; ngày / kỳ lùi quá 12 tháng (giờ Việt Nam) ⇒ không tính, bind báo why='too_old'.
+--   8. hermes_expense_lock_facts_v1: today='locked' khi lập với ngày hôm nay dính BẤT KỲ khoá nào của bất kỳ dòng nào (khoá lợi nhuận tháng
 --      hiện tại của toà, sổ đã chốt tới hôm nay) ⇒ bot không đưa lối ra "lập lại với ngày hôm nay".
 -- Ghim md5 thân đang chạy sau 20261204065232 / 20261204065229 hoặc thân của chính file ⇒ áp lại được (idempotent). THỨ TỰ ÁP: sau
 -- 20261204065232_hermes_statement_today_policy_v1. Không ghi dữ liệu nghiệp vụ.
@@ -33,15 +42,16 @@ DECLARE pins constant text[][]:=ARRAY[
   ARRAY['app_private.hermes_statement_plan_v1(jsonb)','d423bc15d029ae8d23f75893c2d2ed25','d423bc15d029ae8d23f75893c2d2ed25'],
   ARRAY['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)','9a672199347a3affc1b7c9b80a54301a','9a672199347a3affc1b7c9b80a54301a'],
   ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','cae29d321bf5de4199ef07cf48c250fb','ce26da03382daa5d3b95d87400ba9d1d'],
-  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','922a38d5f82dc7e778f1008905c57794','bb842d6890a7c9038020b6cae9580ff4'],
-  ARRAY['app_private.hermes_statement_date_said_v1(text,date,text)','2b548dec8e8c738bfa412970be9867d4','05784ff69099ad67829440a2eb347a8e'],
+  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','922a38d5f82dc7e778f1008905c57794','23af65f70e43baa961ed13b29e9633c8'],
+  ARRAY['app_private.hermes_statement_date_said_v1(text,date,text)','2b548dec8e8c738bfa412970be9867d4','2727a55f49dfbd34afe1948f28371336'],
   ARRAY['app_private.hermes_expense_lock_facts_v1(jsonb,jsonb,text,boolean)','93734a77511f5796755690ddc8e39f53','9890c2eb5e36507484a79e466e2b4a0b']];
   i int;
 BEGIN
   IF to_regclass('app_private.hermes_expense_statement_orders') IS NULL OR to_regclass('app_private.hermes_expense_statement_events') IS NULL
     OR to_regprocedure('app_private.hermes_effective_org_policy_v1(uuid,text[],text[],uuid[])') IS NULL
     OR to_regprocedure('app_private.hermes_statement_photos_ok_v1(jsonb)') IS NULL OR to_regprocedure('public.hermes_name_fold_v1(text)') IS NULL
-    OR to_regprocedure('app_private.profit_month_locked_v1(uuid,date)') IS NULL OR to_regprocedure('app_private.cashbook_closed_through_v1(uuid)') IS NULL THEN
+    OR to_regprocedure('app_private.profit_month_locked_v1(uuid,date)') IS NULL OR to_regprocedure('app_private.cashbook_closed_through_v1(uuid)') IS NULL
+    OR to_regprocedure('app_private.authorized_scope_v3(text,uuid)') IS NULL THEN
     RAISE EXCEPTION 'hermes_statement_confirm_dependency_invalid'; END IF;
   FOR i IN 1..array_length(pins,1) LOOP
     IF COALESCE((SELECT md5(replace(p.prosrc,chr(13),'')) FROM pg_proc p WHERE p.oid=to_regprocedure(pins[i][1])),'') NOT IN (pins[i][2],pins[i][3])
@@ -49,25 +59,29 @@ BEGIN
   END LOOP;
 END $requires$;
 
--- Trạng thái xác nhận của lệnh. Chỉ hai hàm của worker (lệnh chờ xác nhận, lời xác nhận) và bước ghi (bản xem trước) đổi các cột này.
+-- Trạng thái xác nhận của lệnh. Chỉ ba hàm của worker (lệnh chờ xác nhận, tin xem trước đã gửi, lời xác nhận) và bước ghi (bản xem trước)
+-- đổi các cột này. preview_*: ảnh chụp, mã, dòng xác nhận của bản xem trước đang hiệu lực, id tin bot đã gửi nó và lúc bắt đầu gửi (đồng hồ
+-- worker); consent_*: lời xác nhận đầu của mã đó (id tin, lúc worker thấy tin, lúc DB ghi nhận, mã).
 ALTER TABLE app_private.hermes_expense_statement_orders
   ADD COLUMN IF NOT EXISTS confirm_required boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS command_messages jsonb,
-  ADD COLUMN IF NOT EXISTS preview_plan jsonb,
-  ADD COLUMN IF NOT EXISTS preview_duplicates jsonb,
+  ADD COLUMN IF NOT EXISTS preview_snapshot jsonb,
+  ADD COLUMN IF NOT EXISTS preview_code text,
+  ADD COLUMN IF NOT EXISTS preview_line text,
   ADD COLUMN IF NOT EXISTS previewed_at timestamptz,
+  ADD COLUMN IF NOT EXISTS preview_message text,
+  ADD COLUMN IF NOT EXISTS preview_sent_ms bigint,
   ADD COLUMN IF NOT EXISTS consent_message text,
-  ADD COLUMN IF NOT EXISTS consent_sent_ms bigint,
+  ADD COLUMN IF NOT EXISTS consent_ms bigint,
   ADD COLUMN IF NOT EXISTS consented_at timestamptz,
-  ADD COLUMN IF NOT EXISTS consent_plan jsonb,
-  ADD COLUMN IF NOT EXISTS consent_duplicates jsonb;
+  ADD COLUMN IF NOT EXISTS consent_code text;
 
--- Sổ lời xác nhận: một dòng cho mỗi tin «ok» được nhận (khoá theo id tin của nhà cung cấp), giữ đúng bản xem trước lúc đó.
+-- Sổ lời xác nhận: một dòng cho mỗi tin «ok» được nhận (khoá theo id tin của nhà cung cấp), giữ đúng tin xem trước và mã lúc đó.
 CREATE TABLE IF NOT EXISTS app_private.hermes_expense_statement_consents (
   account_id uuid NOT NULL, message_id text NOT NULL,
   order_id uuid NOT NULL REFERENCES app_private.hermes_expense_statement_orders(order_id),
-  sent_ms bigint NOT NULL, reply_text text NOT NULL, reply_ms bigint, previewed_at timestamptz NOT NULL,
-  plan jsonb NOT NULL, duplicates jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  sent_ms bigint NOT NULL, observed_ms bigint NOT NULL, reply_text text NOT NULL, mode text NOT NULL CHECK (mode IN ('reply','next')),
+  preview_message text NOT NULL, preview_code text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY(account_id,message_id)
 );
 ALTER TABLE app_private.hermes_expense_statement_consents OWNER TO postgres;
@@ -75,9 +89,10 @@ ALTER TABLE app_private.hermes_expense_statement_consents ENABLE ROW LEVEL SECUR
 REVOKE ALL ON app_private.hermes_expense_statement_consents FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
 
 -- Tin lệnh người dùng có nói rõ ngày lập / kỳ này không — BẢO THỦ: chỉ tính ngày / kỳ đứng NGAY SAU một cụm chỉ ý lập / ghi sổ (danh sách cụm
--- như 20261204065232). 05/12/2026: cụm đứng ngay sau phủ định / hoãn ("không", "ko", "k", "chưa", "đừng", kèm "phải / cần / được / có /
--- muốn") không tính; "ký" (ký tên, dấu sắc) không phải "kỳ"; không ghi năm ⇒ năm gần nhất không ở tương lai (giờ Việt Nam), ngày không có
--- trong năm đó ⇒ không tính (không lùi về năm nhuận); năm ngoài 2000–2099 không tính; ngày / kỳ lùi quá 12 tháng ⇒ false.
+-- như 20261204065232). 05/12/2026: trong cùng mệnh đề (ngăn bởi , ; ! ? chấm hết câu, xuống dòng), mọi chữ từ từ phủ định đầu tiên trở đi
+-- không tính — "không / ko / k / chưa / hok" sau khi bỏ dấu, "đừng / đâu / chẳng / chả / khỏi / chớ / hông" theo ĐÚNG dấu (bỏ dấu sẽ lẫn với
+-- đúng / đầu / chàng / khói / hồng); "ký" (ký tên, dấu sắc) không phải "kỳ"; không ghi năm ⇒ năm gần nhất không ở tương lai (giờ Việt Nam),
+-- ngày không có trong năm đó ⇒ không tính (không lùi về năm nhuận); năm ngoài 2000–2099 không tính; ngày / kỳ lùi quá 12 tháng ⇒ false.
 CREATE OR REPLACE FUNCTION app_private.hermes_statement_date_said_v1(p_text text,p_date date,p_period text)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $fn$
 DECLARE today constant date:=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date; s text; m text[]; dd int; mm int; yy int; y int;
@@ -94,8 +109,12 @@ BEGIN
   -- Dạng dựng sẵn, chữ thường (chữ hoa tiếng Việt hạ tại đây, không phụ thuộc locale) TRƯỚC khi bỏ dấu: "ký" và "kỳ", "đừng" và "đúng" chỉ khác dấu.
   s:=lower(translate(normalize(p_text,NFC),'ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ',
     'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ'));
-  s:=public.hermes_name_fold_v1(replace(replace(s,'ký','ki'),'đừng','khong'));
-  s:=regexp_replace(s,'\m(khong|ko|k|chua)((?: (?:phai|can|duoc|co|muon))?) (lap|ghi|lay|ngay|ky|tinh|thuoc)\M','\1\2 x\3','g');
+  s:=regexp_replace(replace(s,'ký','ki'),'(^|[^0-9a-zà-ỹ])(?:đừng|đâu|chẳng|chả|khỏi|chớ|hông)(?![0-9a-zà-ỹ])','\1 khong ','g');
+  -- Xuống dòng và dấu chấm hết câu là ranh giới mệnh đề như dấu phẩy (chấm giữa hai chữ số như 03.12 thì không).
+  s:=regexp_replace(public.hermes_name_fold_v1(regexp_replace(s,'\r\n|\r|\n',' , ','g')),'\.(\s|$)',' ,\1','g');
+  SELECT string_agg(regexp_replace(c,'\m(?:khong|ko|k|chua|hok)\M.*$',''),' , ' ORDER BY i) INTO s
+    FROM regexp_split_to_table(s,'[,;!?]') WITH ORDINALITY t(c,i);
+  s:=COALESCE(s,'');
   IF p_date IS NOT NULL THEN
     FOR m IN SELECT x FROM regexp_matches(s,date_re,'g') x LOOP
       said:=NULL;
@@ -196,8 +215,9 @@ ALTER FUNCTION app_private.hermes_expense_lock_facts_v1(jsonb,jsonb,text,boolean
 REVOKE ALL ON FUNCTION app_private.hermes_expense_lock_facts_v1(jsonb,jsonb,text,boolean) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
 
 -- Lệnh chờ xác nhận do worker cấp. p_message / p_sent_ms: ảnh mới nhất của album (neo của lệnh); p_text: chữ làm nên lệnh (gõ trước, chú
--- thích, gõ sau); p_messages: id + thời điểm các tin chữ đó (1–10, trong khoảng 6 phút trước / 2 phút sau neo). Cặp ảnh đã có lệnh chưa ghi
--- ⇒ làm mới lệnh đó thành lệnh chờ xác nhận (xoá kế hoạch, grant, bản xem trước, lời xác nhận); lệnh đã có biên nhận không bao giờ được làm mới.
+-- thích, gõ sau); p_messages: id + thời điểm các tin chữ / chú thích đó KHÁC neo (0–10, trong khoảng 6 phút trước / 2 phút sau neo; 0 khi chữ
+-- chỉ là chú thích nằm trên chính khung neo). Cặp ảnh đã có lệnh chưa ghi ⇒ làm mới lệnh đó thành lệnh chờ xác nhận (xoá kế hoạch, grant,
+-- bản xem trước, mã, tin xem trước, lời xác nhận); lệnh đã có biên nhận không bao giờ được làm mới.
 CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_draft_v1(
   p_account uuid,p_instance uuid,p_generation uuid,p_sender text,p_message text,p_sent_ms bigint,p_text text,p_photos jsonb,p_messages jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $fn$
@@ -210,7 +230,7 @@ BEGIN
      OR char_length(btrim(COALESCE(p_text,''))) NOT BETWEEN 1 AND 2000 OR p_sent_ms IS NULL
      OR p_sent_ms NOT BETWEEN floor(extract(epoch FROM now_at-interval '5 minutes')*1000) AND floor(extract(epoch FROM now_at+interval '30 seconds')*1000)
      OR NOT app_private.hermes_statement_photos_ok_v1(p_photos)
-     OR jsonb_typeof(p_messages) IS DISTINCT FROM 'array' OR jsonb_array_length(p_messages) NOT BETWEEN 1 AND 10 THEN RETURN NULL; END IF;
+     OR jsonb_typeof(p_messages) IS DISTINCT FROM 'array' OR jsonb_array_length(p_messages) NOT BETWEEN 0 AND 10 THEN RETURN NULL; END IF;
   FOR piece IN SELECT value FROM jsonb_array_elements(p_messages) LOOP
     IF jsonb_typeof(piece) IS DISTINCT FROM 'object' OR piece-ARRAY['messageId','sentAt']<>'{}'::jsonb
       OR COALESCE(piece->>'messageId','') !~ '^[A-Za-z0-9_-]{1,128}$' OR piece->>'messageId'=p_message
@@ -264,8 +284,8 @@ BEGIN
   IF o.message_id<>p_message AND NOT EXISTS(
     SELECT 1 FROM app_private.hermes_action_receipts r WHERE r.organization_id=o.organization_id AND r.user_id=o.user_id AND r.request_id=o.order_id) THEN
     UPDATE app_private.hermes_expense_statement_orders SET bound_params=NULL,grant_key=NULL,needs_resolution=false,expires_at=now_at+interval '24 hours',
-      confirm_required=true,command_messages=p_messages,preview_plan=NULL,preview_duplicates=NULL,previewed_at=NULL,consent_message=NULL,
-      consent_sent_ms=NULL,consented_at=NULL,consent_plan=NULL,consent_duplicates=NULL
+      confirm_required=true,command_messages=p_messages,preview_snapshot=NULL,preview_code=NULL,preview_line=NULL,previewed_at=NULL,
+      preview_message=NULL,preview_sent_ms=NULL,consent_message=NULL,consent_ms=NULL,consented_at=NULL,consent_code=NULL
       WHERE order_id=o.order_id;
   END IF;
   RETURN jsonb_build_object('orderId',o.order_id);
@@ -274,26 +294,23 @@ ALTER FUNCTION public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text
 REVOKE ALL ON FUNCTION public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
 GRANT EXECUTE ON FUNCTION public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb,jsonb) TO service_role;
 
--- Lời xác nhận «ok» do worker ghi nhận. p_reply_ms: lúc bot bắt đầu gửi tin được Trả lời (NULL nếu không phải tin Trả lời); p_previous_ms: tin
--- gần nhất khác của người gửi (NULL nếu không có); p_outbound_ms: tin bot gửi gần nhất. Chọn lệnh chờ xác nhận có bản xem trước MỚI NHẤT của
--- đúng ràng buộc, chưa có biên nhận, không đang cần làm rõ, kế hoạch đang gắn đúng là kế hoạch đã xem. Trả {orderId} hoặc NULL.
-CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_consent_v1(
-  p_account uuid,p_instance uuid,p_generation uuid,p_sender text,p_message text,p_sent_ms bigint,p_text text,p_reply_ms bigint,p_previous_ms bigint,p_outbound_ms bigint)
+-- Tin xem trước bot đã gửi (worker gọi ngay sau khi nhà cung cấp trả id tin). p_line: dòng xác nhận đúng khuôn tìm thấy trong tin;
+-- p_message: id tin bot; p_sent_ms: lúc worker bắt đầu gửi (đồng hồ worker, cùng đồng hồ với lúc worker thấy «ok»). Ghi vào lệnh DUY NHẤT
+-- của đúng ràng buộc có mã VÀ dòng xác nhận đang hiệu lực bằng đúng dòng đó; không so với đồng hồ DB hay Zalo. Mã cũ (kế hoạch / ảnh chụp đã
+-- đổi), dòng sửa chữ, lệnh đã ghi, đang cần làm rõ hay hết hạn ⇒ NULL (không có tin xem trước ⇒ không «ok» nào được nhận). Gửi lại cùng dòng
+-- (tin mới hơn) thay tin cũ; tin cũ hơn tin đã ghi nhận ⇒ NULL. Trả {orderId} hoặc NULL.
+CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_preview_sent_v1(
+  p_account uuid,p_instance uuid,p_generation uuid,p_sender text,p_line text,p_message text,p_sent_ms bigint)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $fn$
-DECLARE x app_private.hermes_zalo_bindings; o app_private.hermes_expense_statement_orders; k app_private.hermes_expense_statement_consents;
-  now_at timestamptz:=clock_timestamp(); word text; preview_ms bigint; policy app_private.hermes_org_policies;
+DECLARE x app_private.hermes_zalo_bindings; o app_private.hermes_expense_statement_orders; now_at timestamptz:=clock_timestamp();
+  code text; n int; policy app_private.hermes_org_policies;
   needed constant text[]:=ARRAY['income_expenses.create','income_expenses.add_photo','income_expenses.statement_create'];
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'hermes_zalo_denied' USING ERRCODE='42501'; END IF;
-  IF COALESCE(p_sender,'') !~ '^[1-9][0-9]{0,39}$' OR COALESCE(p_message,'') !~ '^[A-Za-z0-9_-]{1,128}$' OR p_sent_ms IS NULL
-     OR p_sent_ms NOT BETWEEN floor(extract(epoch FROM now_at-interval '5 minutes')*1000) AND floor(extract(epoch FROM now_at+interval '30 seconds')*1000)
-     OR p_text IS NULL OR char_length(p_text) NOT BETWEEN 1 AND 40 OR p_text ~ '[[:cntrl:]]'
-     OR (p_reply_ms IS NULL AND p_outbound_ms IS NULL) THEN RETURN NULL; END IF;
-  -- Tập ĐÓNG, cùng tập với worker (STATEMENT_CONFIRM_WORDS): có / không dấu, hoa / thường, dấu chấm / chấm than ở cuối; thêm chữ khác ⇒ không phải.
-  word:=public.hermes_name_fold_v1(lower(translate(normalize(p_text,NFC),'ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ',
-    'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ')));
-  word:=btrim(regexp_replace(word,'[.!]+$',''));
-  IF word IS NULL OR word NOT IN ('ok','oke','okay','dong y','xac nhan','ghi di','lap di') THEN RETURN NULL; END IF;
+  IF COALESCE(p_sender,'') !~ '^[1-9][0-9]{0,39}$' OR COALESCE(p_message,'') !~ '^[A-Za-z0-9_-]{1,128}$' OR p_sent_ms IS NULL OR p_sent_ms<=0
+     OR p_line IS NULL OR char_length(p_line) NOT BETWEEN 40 AND 300 OR p_line ~ '[[:cntrl:]]' THEN RETURN NULL; END IF;
+  code:=substring(p_line FROM '^Trả lời "ok" vào tin này để lập .+ · mã (XT-[ACDEFHJKMNPQRTUVWXY34679]{6})$');
+  IF code IS NULL THEN RETURN NULL; END IF;
   SELECT b.* INTO x FROM app_private.hermes_zalo_bindings b
     JOIN app_private.hermes_connections c ON c.id=b.connection_id AND c.epoch=b.connection_epoch AND c.state='ACTIVE'
       AND c.organization_id=b.organization_id AND c.user_id=b.user_id AND c.assistant_id=b.assistant_id
@@ -303,49 +320,114 @@ BEGIN
       AND i.account_owner_id=a.user_id AND i.login_requested_at IS NOT DISTINCT FROM a.login_requested_at
     JOIN public.zalo_worker_lease lease ON lease.id='singleton' AND lease.instance_id=i.instance_id AND lease.heartbeat_at>now_at-interval '30 seconds'
     WHERE b.state='ACTIVE' AND a.id=p_account AND b.sender_uid=p_sender AND p_sender<>i.own_uid
-      AND i.instance_id=p_instance AND i.generation=p_generation AND p_sent_ms >= floor(extract(epoch FROM greatest(i.registered_at,b.activated_at))*1000)
-      AND needed <@ c.action_capabilities
+      AND i.instance_id=p_instance AND i.generation=p_generation AND needed <@ c.action_capabilities
+    FOR SHARE OF b,c;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  PERFORM 1 FROM app_private.hermes_org_policies po WHERE po.organization_id=x.organization_id FOR SHARE;
+  policy:=app_private.hermes_effective_org_policy_v1(x.organization_id,'{}'::text[],needed,NULL);
+  IF NOT COALESCE(policy.enabled AND needed<@policy.action_capabilities,false) THEN RETURN NULL; END IF;
+  SELECT count(*) INTO n FROM app_private.hermes_expense_statement_orders q
+    WHERE q.organization_id=x.organization_id AND q.user_id=x.user_id AND q.account_id=p_account AND q.binding_id=x.id AND q.binding_epoch=x.epoch
+      AND q.connection_id=x.connection_id AND q.connection_epoch=x.connection_epoch AND q.preview_code=code;
+  IF n<>1 THEN RETURN NULL; END IF;
+  SELECT * INTO o FROM app_private.hermes_expense_statement_orders q
+    WHERE q.organization_id=x.organization_id AND q.user_id=x.user_id AND q.account_id=p_account AND q.binding_id=x.id AND q.binding_epoch=x.epoch
+      AND q.connection_id=x.connection_id AND q.connection_epoch=x.connection_epoch AND q.preview_code=code FOR UPDATE;
+  IF NOT FOUND OR NOT o.confirm_required OR o.needs_resolution OR o.preview_line IS DISTINCT FROM p_line OR o.preview_snapshot IS NULL
+    OR o.expires_at<=now_at OR EXISTS(SELECT 1 FROM app_private.hermes_action_receipts r
+      WHERE r.organization_id=o.organization_id AND r.user_id=o.user_id AND r.request_id=o.order_id) THEN RETURN NULL; END IF;
+  -- Worker gửi lại đúng kết quả gửi cũ ⇒ cùng kết quả; cùng id tin mà khác lúc gửi, hoặc tin cũ hơn tin đã ghi nhận ⇒ không ghi.
+  IF o.preview_message IS NOT DISTINCT FROM p_message THEN
+    IF o.preview_sent_ms IS DISTINCT FROM p_sent_ms THEN RETURN NULL; END IF;
+    RETURN jsonb_build_object('orderId',o.order_id);
+  END IF;
+  IF o.preview_sent_ms IS NOT NULL AND p_sent_ms<=o.preview_sent_ms THEN RETURN NULL; END IF;
+  UPDATE app_private.hermes_expense_statement_orders SET preview_message=p_message,preview_sent_ms=p_sent_ms WHERE order_id=o.order_id;
+  RETURN jsonb_build_object('orderId',o.order_id);
+END $fn$;
+ALTER FUNCTION public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
+GRANT EXECUTE ON FUNCTION public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint) TO service_role;
+
+-- Lời xác nhận «ok» do worker ghi nhận. p_preview_message: id tin xem trước mà «ok» gắn vào — tin được Trả lời (p_mode 'reply'), hoặc tin
+-- bot gần nhất khi không có tin người dùng nào xen giữa (p_mode 'next'; worker kiểm điều này). p_observed_ms: lúc worker thấy tin «ok»
+-- (đồng hồ worker); p_sent_ms: mốc tin của Zalo, chỉ ghi vết. Lệnh được chọn THEO tin xem trước đã ghi nhận (đúng một lệnh của ràng buộc):
+-- mã đang hiệu lực, kế hoạch đang gắn đúng kế hoạch của ảnh chụp, chưa có biên nhận, không đang cần làm rõ, chưa hết hạn, và worker thấy
+-- «ok» SAU lúc gửi tin xem trước, trong 15 phút (cùng đồng hồ worker). Trả {orderId} hoặc NULL.
+CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_consent_v1(
+  p_account uuid,p_instance uuid,p_generation uuid,p_sender text,p_message text,p_sent_ms bigint,p_text text,p_observed_ms bigint,
+  p_preview_message text,p_mode text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $fn$
+DECLARE x app_private.hermes_zalo_bindings; o app_private.hermes_expense_statement_orders; k app_private.hermes_expense_statement_consents;
+  now_at timestamptz:=clock_timestamp(); word text; n int; policy app_private.hermes_org_policies;
+  needed constant text[]:=ARRAY['income_expenses.create','income_expenses.add_photo','income_expenses.statement_create'];
+  -- Tập ĐÓNG, cùng tập với worker (STATEMENT_CONFIRM_BASES / STATEMENT_CONFIRM_PARTICLES): một lời xác nhận + tối đa hai tiểu từ lịch sự.
+  bases constant text:='ok|oke|okay|oki|okie|okê|đồng ý|dong y|xác nhận|xac nhan|ghi đi|ghi di|lập đi|lap di|được|duoc|đc|dc|ừ|u|ừm|um|uh|yes';
+  particles constant text:='ạ|a|á|nha|nhé|nhe|nè|ne|em|anh|chị|chi|bạn|ban|luôn|luon|đi|di|rồi|roi';
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'hermes_zalo_denied' USING ERRCODE='42501'; END IF;
+  IF COALESCE(p_sender,'') !~ '^[1-9][0-9]{0,39}$' OR COALESCE(p_message,'') !~ '^[A-Za-z0-9_-]{1,128}$'
+     OR COALESCE(p_preview_message,'') !~ '^[A-Za-z0-9_-]{1,128}$' OR p_preview_message=p_message OR p_mode IS NULL OR p_mode NOT IN ('reply','next')
+     OR p_sent_ms IS NULL OR p_sent_ms<=0 OR p_observed_ms IS NULL OR p_observed_ms<=0
+     OR p_text IS NULL OR char_length(p_text) NOT BETWEEN 1 AND 40 OR p_text ~ '[[:cntrl:]]' THEN RETURN NULL; END IF;
+  -- Chữ thường giữ dấu (chữ hoa tiếng Việt hạ tại đây, không phụ thuộc locale); khoảng trắng (kể cả NBSP) gộp một dấu cách; bỏ . / ! cuối.
+  word:=lower(translate(normalize(p_text,NFC),'ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ',
+    'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ'));
+  word:=btrim(regexp_replace(word,'['||chr(32)||chr(160)||chr(8192)||'-'||chr(8202)||chr(8239)||chr(8287)||chr(12288)||']+',' ','g'));
+  word:=btrim(regexp_replace(word,'[.!]+$',''));
+  IF word !~ ('^(?:'||bases||')(?: (?:'||particles||')){0,2}$') THEN RETURN NULL; END IF;
+  SELECT b.* INTO x FROM app_private.hermes_zalo_bindings b
+    JOIN app_private.hermes_connections c ON c.id=b.connection_id AND c.epoch=b.connection_epoch AND c.state='ACTIVE'
+      AND c.organization_id=b.organization_id AND c.user_id=b.user_id AND c.assistant_id=b.assistant_id
+    JOIN public.zalo_accounts a ON a.id=b.account_id AND a.organization_id=b.organization_id AND a.kind='personal' AND a.status='connected'
+    JOIN app_private.hermes_zalo_bots bot ON bot.account_id=a.id AND bot.organization_id=a.organization_id AND bot.enabled AND bot.version=b.bot_version
+    JOIN app_private.hermes_zalo_ingress_sessions i ON i.account_id=a.id AND i.organization_id=a.organization_id AND i.own_uid=a.zalo_uid
+      AND i.account_owner_id=a.user_id AND i.login_requested_at IS NOT DISTINCT FROM a.login_requested_at
+    JOIN public.zalo_worker_lease lease ON lease.id='singleton' AND lease.instance_id=i.instance_id AND lease.heartbeat_at>now_at-interval '30 seconds'
+    WHERE b.state='ACTIVE' AND a.id=p_account AND b.sender_uid=p_sender AND p_sender<>i.own_uid
+      AND i.instance_id=p_instance AND i.generation=p_generation AND needed <@ c.action_capabilities
     FOR SHARE OF b,c;
   IF NOT FOUND THEN RETURN NULL; END IF;
   PERFORM 1 FROM app_private.hermes_org_policies po WHERE po.organization_id=x.organization_id FOR SHARE;
   policy:=app_private.hermes_effective_org_policy_v1(x.organization_id,'{}'::text[],needed,NULL);
   IF NOT COALESCE(policy.enabled AND needed<@policy.action_capabilities,false) THEN RETURN NULL; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(p_account::text||':'||p_message,0));
-  -- Một tin chỉ xác nhận một lần: gửi lại đúng tin cũ trả lại đúng kết quả cũ.
+  -- Một tin chỉ xác nhận một lần: worker gửi lại đúng tin cũ trả lại đúng kết quả cũ khi mã đó vẫn hiệu lực và lệnh chưa ghi.
   SELECT * INTO k FROM app_private.hermes_expense_statement_consents WHERE account_id=p_account AND message_id=p_message;
   IF FOUND THEN
-    IF k.sent_ms IS DISTINCT FROM p_sent_ms OR k.reply_text IS DISTINCT FROM p_text THEN RETURN NULL; END IF;
-    PERFORM 1 FROM app_private.hermes_action_receipts r JOIN app_private.hermes_expense_statement_orders q ON q.order_id=k.order_id
-      WHERE r.organization_id=q.organization_id AND r.user_id=q.user_id AND r.request_id=q.order_id;
-    IF FOUND THEN RETURN NULL; END IF;
+    IF k.sent_ms IS DISTINCT FROM p_sent_ms OR k.reply_text IS DISTINCT FROM p_text OR k.preview_message IS DISTINCT FROM p_preview_message
+      OR k.mode IS DISTINCT FROM p_mode THEN RETURN NULL; END IF;
+    SELECT * INTO o FROM app_private.hermes_expense_statement_orders q WHERE q.order_id=k.order_id AND q.organization_id=x.organization_id
+      AND q.user_id=x.user_id AND q.binding_id=x.id AND q.binding_epoch=x.epoch AND q.connection_id=x.connection_id AND q.connection_epoch=x.connection_epoch;
+    IF NOT FOUND OR o.preview_code IS DISTINCT FROM k.preview_code OR EXISTS(SELECT 1 FROM app_private.hermes_action_receipts r
+      WHERE r.organization_id=o.organization_id AND r.user_id=o.user_id AND r.request_id=o.order_id) THEN RETURN NULL; END IF;
     RETURN jsonb_build_object('orderId',k.order_id);
   END IF;
+  SELECT count(*) INTO n FROM app_private.hermes_expense_statement_orders q
+    WHERE q.organization_id=x.organization_id AND q.user_id=x.user_id AND q.account_id=p_account AND q.binding_id=x.id AND q.binding_epoch=x.epoch
+      AND q.connection_id=x.connection_id AND q.connection_epoch=x.connection_epoch AND q.preview_message=p_preview_message;
+  IF n<>1 THEN RETURN NULL; END IF;
   SELECT * INTO o FROM app_private.hermes_expense_statement_orders q
     WHERE q.organization_id=x.organization_id AND q.user_id=x.user_id AND q.account_id=p_account AND q.binding_id=x.id AND q.binding_epoch=x.epoch
-      AND q.connection_id=x.connection_id AND q.connection_epoch=x.connection_epoch AND q.confirm_required AND q.previewed_at IS NOT NULL
-    ORDER BY q.previewed_at DESC,q.order_id LIMIT 1 FOR UPDATE;
-  IF NOT FOUND OR o.needs_resolution OR o.expires_at<=now_at OR o.preview_plan IS NULL OR o.preview_duplicates IS NULL
-    OR o.bound_params IS DISTINCT FROM o.preview_plan OR EXISTS(SELECT 1 FROM app_private.hermes_action_receipts r
+      AND q.connection_id=x.connection_id AND q.connection_epoch=x.connection_epoch AND q.preview_message=p_preview_message FOR UPDATE;
+  IF NOT FOUND OR NOT o.confirm_required OR o.needs_resolution OR o.expires_at<=now_at OR o.preview_snapshot IS NULL OR o.preview_code IS NULL
+    OR o.preview_line IS NULL OR o.preview_sent_ms IS NULL OR o.bound_params IS DISTINCT FROM o.preview_snapshot->'plan'
+    OR EXISTS(SELECT 1 FROM app_private.hermes_action_receipts r
       WHERE r.organization_id=o.organization_id AND r.user_id=o.user_id AND r.request_id=o.order_id) THEN RETURN NULL; END IF;
-  preview_ms:=floor(extract(epoch FROM o.previewed_at)*1000);
-  -- Sau bản xem trước, trong 15 phút; tin Trả lời vào tin bot gửi sau bản xem trước, hoặc tin kế tiếp của người gửi sau tin bot.
-  IF p_sent_ms<=preview_ms OR p_sent_ms>preview_ms+900000 THEN RETURN NULL; END IF;
-  IF p_reply_ms IS NOT NULL THEN
-    IF p_reply_ms<preview_ms-5000 OR p_reply_ms>p_sent_ms THEN RETURN NULL; END IF;
-  ELSIF p_outbound_ms<preview_ms-5000 OR p_outbound_ms>p_sent_ms OR COALESCE(p_previous_ms,-1)>=preview_ms THEN RETURN NULL;
-  END IF;
-  INSERT INTO app_private.hermes_expense_statement_consents(account_id,message_id,order_id,sent_ms,reply_text,reply_ms,previewed_at,plan,duplicates)
-    VALUES(p_account,p_message,o.order_id,p_sent_ms,p_text,p_reply_ms,o.previewed_at,o.preview_plan,o.preview_duplicates);
-  -- Bản xem trước chỉ giữ lời xác nhận đầu; «ok» lặp lại không đổi gì (bước ghi chỉ ghi một lần nhờ biên nhận).
-  IF o.consent_message IS NULL THEN
-    UPDATE app_private.hermes_expense_statement_orders SET consent_message=p_message,consent_sent_ms=p_sent_ms,consented_at=now_at,
-      consent_plan=o.preview_plan,consent_duplicates=o.preview_duplicates WHERE order_id=o.order_id;
+  -- Cùng đồng hồ worker: worker thấy «ok» SAU lúc bắt đầu gửi tin xem trước, trong 15 phút.
+  IF p_observed_ms<=o.preview_sent_ms OR p_observed_ms>o.preview_sent_ms+900000 THEN RETURN NULL; END IF;
+  INSERT INTO app_private.hermes_expense_statement_consents(account_id,message_id,order_id,sent_ms,observed_ms,reply_text,mode,preview_message,preview_code)
+    VALUES(p_account,p_message,o.order_id,p_sent_ms,p_observed_ms,p_text,p_mode,p_preview_message,o.preview_code);
+  -- Mã đang hiệu lực chỉ giữ lời xác nhận đầu; «ok» lặp lại không đổi gì (bước ghi chỉ ghi một lần nhờ biên nhận).
+  IF o.consent_code IS DISTINCT FROM o.preview_code THEN
+    UPDATE app_private.hermes_expense_statement_orders SET consent_message=p_message,consent_ms=p_observed_ms,consented_at=now_at,
+      consent_code=o.preview_code WHERE order_id=o.order_id;
   END IF;
   RETURN jsonb_build_object('orderId',o.order_id);
 END $fn$;
-ALTER FUNCTION public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,bigint,bigint) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,bigint,bigint) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
-GRANT EXECUTE ON FUNCTION public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,bigint,bigint) TO service_role;
+ALTER FUNCTION public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,text,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,text,text) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
+GRANT EXECUTE ON FUNCTION public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,text,text) TO service_role;
 
 CREATE OR REPLACE FUNCTION app_private.hermes_store_bind_expense_statement_v1(payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $fn$
@@ -419,7 +501,7 @@ DECLARE org uuid:=(context->>'organizationId')::uuid; actor uuid:=auth.uid(); ac
   plan jsonb; item jsonb; target jsonb; f jsonb; saved public.income_expenses; stored storage.objects; stage_name text; issuer text;
   verified_refs jsonb:='[]'; vouchers jsonb:='[]'; result jsonb; receipt jsonb; n int; failed_item int; amount numeric; con text;
   source_rows jsonb; lock_facts jsonb; why text; o app_private.hermes_expense_statement_orders; prior record; dups jsonb:='[]';
-  shown jsonb; shown_rows jsonb:='[]'; label_key text; label_value text; fresh boolean;
+  shown jsonb; shown_rows jsonb:='[]'; label_key text; label_value text; snapshot jsonb; new_code text; new_line text; voucher_day date;
 BEGIN
   IF context->>'kind' IS DISTINCT FROM 'ready' THEN RETURN context; END IF;
   -- MỌI nhánh từ chối / hỏi lại TRƯỚC khi ghi đặt needs_resolution (lô chưa có phiếu nào) ⇒ lệnh mới kèm cùng hai ảnh làm mới được lệnh.
@@ -457,9 +539,10 @@ BEGIN
       RETURN jsonb_build_object('kind','needs_input','reason','name_unresolved','field','category','wanted',item->>'category',
         'why','ambiguous','candidates',jsonb_build_array(jsonb_build_object('name',target->>'typeName')),'more',false); END IF;
     -- Nghi trùng (05/12/2026, Đợt 3): phiếu đang hiệu lực LẬP trong 60 ngày qua (created_at) của MỌI người lập trong công ty, ở đúng toà của
-    -- dòng (toà thuộc buildingIds của người gửi), cùng phòng, sổ, số tiền, nội dung, hạng mục. Không chặn: nêu trong bản xem trước (mã phiếu,
-    -- ngày lập), người gửi trả lời «ok» là vẫn lập.
-    SELECT ie.code,ie.voucher_date,ie.created_at INTO prior FROM public.income_expenses ie
+    -- dòng (toà thuộc buildingIds của người gửi), cùng phòng, sổ, số tiền, nội dung, hạng mục. Không chặn: nêu trong bản xem trước, người gửi
+    -- trả lời «ok» là vẫn lập. Mã phiếu và ngày lập chỉ nêu khi người gửi là người lập phiếu cũ hoặc được xem phiếu ở phạm vi đó (quyền
+    -- income_expenses.view của CRM theo toà / sổ / toàn công ty); không thì chỉ nêu số dòng nghi trùng.
+    SELECT ie.code,ie.voucher_date,ie.created_at,ie.user_id,ie.building_id,ie.account_id INTO prior FROM public.income_expenses ie
       WHERE ie.organization_id=org AND ie.type='EXPENSE' AND ie.deleted_at IS NULL AND ie.approval_status<>'CANCELLED'
         AND ie.created_at>=now()-interval '60 days' AND (context->'buildingIds') ? ie.building_id::text
         AND ie.building_id=(target->>'buildingId')::uuid AND ie.room_id IS NOT DISTINCT FROM (target->>'roomId')::uuid
@@ -469,8 +552,13 @@ BEGIN
           AND line.amount=(item->>'amount')::numeric)
       ORDER BY ie.created_at DESC,ie.id LIMIT 1;
     IF FOUND THEN
-      dups:=dups||jsonb_build_array(jsonb_build_object('sourceRow',item->'sourceRow','code',COALESCE(NULLIF(left(btrim(prior.code),120),''),'(chưa có mã)'),
-        'voucherDate',to_char(COALESCE(prior.voucher_date,(prior.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date),'YYYY-MM-DD')));
+      IF prior.user_id=actor OR EXISTS(SELECT 1 FROM app_private.authorized_scope_v3('income_expenses.view',org) s
+          WHERE s.org_wide OR prior.building_id=ANY(s.building_ids) OR prior.account_id=ANY(s.cashbook_ids)) THEN
+        dups:=dups||jsonb_build_array(jsonb_build_object('sourceRow',item->'sourceRow','code',COALESCE(NULLIF(left(btrim(prior.code),120),''),'(chưa có mã)'),
+          'voucherDate',to_char(COALESCE(prior.voucher_date,(prior.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date),'YYYY-MM-DD')));
+      ELSE
+        dups:=dups||jsonb_build_array(jsonb_build_object('sourceRow',item->'sourceRow'));
+      END IF;
     END IF;
     -- Dòng của bản xem trước: tên đã giải (không ký tự điều khiển, ≤ 200 ký tự).
     shown:=jsonb_build_object('sourceRow',item->'sourceRow','amount',item->'amount');
@@ -490,25 +578,41 @@ BEGIN
     UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
     RETURN jsonb_build_object('kind','rejected','reason','period_locked','facts',lock_facts);
   END IF;
-  -- 05/12/2026 (Đợt 3): lệnh chờ xác nhận, hoặc lô có dòng nghi trùng, chỉ ghi khi đã có lời xác nhận của CHÍNH bản xem trước này (cùng kế
-  -- hoạch, cùng tập nghi trùng, trong 15 phút). Không thì lưu bản xem trước (giữ mốc nếu không đổi và chưa quá 15 phút) và trả nó; kế hoạch
-  -- hay tập nghi trùng đổi ⇒ mốc mới, xoá lời xác nhận cũ. Lô đúng mẫu đã gặp nghi trùng chuyển hẳn sang chờ xác nhận.
+  -- 05/12/2026 (Đợt 3): lệnh chờ xác nhận, hoặc lô có dòng nghi trùng, chỉ ghi khi đã có lời xác nhận của ĐÚNG mã đang hiệu lực, chưa quá
+  -- 15 phút. Mỗi lần gọi dựng lại ảnh chụp (kế hoạch, từng dòng đã giải gồm ngày lập kể cả mặc định hôm nay, kỳ, toà / phòng / hạng mục / sổ
+  -- theo id, các dòng hiện ra, tập nghi trùng). Ảnh chụp khác bản đã lưu ⇒ mã mới, dòng xác nhận mới, xoá tin xem trước đã ghi nhận và lời
+  -- xác nhận (mã cũ hết hiệu lực); như cũ ⇒ giữ mã. Lô đúng mẫu đã gặp nghi trùng chuyển hẳn sang chờ xác nhận.
   SELECT * INTO o FROM app_private.hermes_expense_statement_orders WHERE order_id=p_request_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('kind','rejected','reason','not_allowed'); END IF;
   IF o.confirm_required OR jsonb_array_length(dups)>0 THEN
-    IF o.consented_at IS NULL OR o.consented_at<=clock_timestamp()-interval '15 minutes' OR o.consent_plan IS DISTINCT FROM plan
-      OR o.consent_duplicates IS DISTINCT FROM dups OR o.preview_plan IS DISTINCT FROM plan OR o.preview_duplicates IS DISTINCT FROM dups THEN
-      fresh:=COALESCE(o.consented_at IS NULL AND o.preview_plan IS NOT DISTINCT FROM plan AND o.preview_duplicates IS NOT DISTINCT FROM dups
-        AND o.previewed_at>clock_timestamp()-interval '15 minutes',false);
-      IF NOT fresh THEN
-        UPDATE app_private.hermes_expense_statement_orders SET confirm_required=true,needs_resolution=false,preview_plan=plan,preview_duplicates=dups,
-          previewed_at=clock_timestamp(),consent_message=NULL,consent_sent_ms=NULL,consented_at=NULL,consent_plan=NULL,consent_duplicates=NULL
-          WHERE order_id=o.order_id;
-      ELSE
-        UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=false WHERE order_id=o.order_id;
-      END IF;
+    snapshot:=jsonb_build_object('plan',plan,'rows',shown_rows,'duplicates',dups,'items',(SELECT jsonb_agg(jsonb_build_object('voucherDate',v->'voucherDate',
+      'periodStart',v->'periodStart','periodEnd',v->'periodEnd','buildingId',v->'buildingId','roomId',v->'roomId','typeId',v->'typeId',
+      'cashbookId',v->'cashbookId') ORDER BY x.i) FROM jsonb_array_elements(resolution#>'{resolved,items}') WITH ORDINALITY x(v,i)));
+    IF o.preview_code IS NULL OR o.preview_line IS NULL OR o.preview_snapshot IS DISTINCT FROM snapshot THEN
+      -- Mã: "XT-" + 6 ký tự ngẫu nhiên từ bảng không nhầm lẫn (bỏ 0/O, 1/I/L, 2/Z, 5/S, 8/B, G).
+      SELECT 'XT-'||string_agg(substr('ACDEFHJKMNPQRTUVWXY34679',1+get_byte(g.r,s.k)%24,1),'' ORDER BY s.k) INTO new_code
+        FROM (SELECT decode(replace(gen_random_uuid()::text,'-',''),'hex') r) g CROSS JOIN generate_series(0,5) s(k);
+      voucher_day:=(resolution#>>'{resolved,items,0,voucherDate}')::date;
+      -- Dòng xác nhận do máy chủ dựng (mô hình chép NGUYÊN VĂN vào cuối tin xem trước; worker ghi nhận tin có đúng dòng này).
+      new_line:='Trả lời "ok" vào tin này để lập '||jsonb_array_length(plan->'items')||' phiếu chi, tổng '
+        ||regexp_replace(plan#>>'{totals,expense}','(\d)(?=(\d{3})+$)','\1.','g')||' đ, ngày lập '||to_char(voucher_day,'DD/MM/YYYY')
+        ||CASE WHEN plan ? 'period' THEN ', kỳ '||substr(plan->>'period',6,2)||'/'||substr(plan->>'period',1,4) ELSE '' END
+        ||CASE WHEN jsonb_array_length(dups)>0 THEN ', kể cả '||jsonb_array_length(dups)||' dòng nghi trùng' ELSE '' END||' · mã '||new_code;
+      UPDATE app_private.hermes_expense_statement_orders SET confirm_required=true,needs_resolution=false,preview_snapshot=snapshot,preview_code=new_code,
+        preview_line=new_line,previewed_at=clock_timestamp(),preview_message=NULL,preview_sent_ms=NULL,consent_message=NULL,consent_ms=NULL,
+        consented_at=NULL,consent_code=NULL WHERE order_id=o.order_id;
+    ELSIF o.consent_code IS DISTINCT FROM o.preview_code OR o.consented_at IS NULL OR o.consented_at<=clock_timestamp()-interval '15 minutes' THEN
+      -- Cùng ảnh chụp, chưa có lời xác nhận còn hạn ⇒ cùng mã, cùng dòng. Lời xác nhận quá 15 phút bị xoá cùng tin xem trước đã ghi nhận
+      -- (người dùng phải thấy lại bản xem trước và trả lời lại).
+      new_line:=o.preview_line;
+      UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=false,
+        preview_message=CASE WHEN o.consent_code IS NULL THEN preview_message END,
+        preview_sent_ms=CASE WHEN o.consent_code IS NULL THEN preview_sent_ms END,
+        consent_message=NULL,consent_ms=NULL,consented_at=NULL,consent_code=NULL WHERE order_id=o.order_id;
+    END IF;
+    IF new_line IS NOT NULL THEN
       RETURN jsonb_build_object('kind','preview','preview',jsonb_build_object('voucherCount',jsonb_array_length(plan->'items'),'totals',plan->'totals',
-        'voucherDate',to_char((resolution#>>'{resolved,items,0,voucherDate}')::date,'YYYY-MM-DD'),'rows',shown_rows,'duplicates',dups));
+        'voucherDate',to_char((resolution#>>'{resolved,items,0,voucherDate}')::date,'YYYY-MM-DD'),'rows',shown_rows,'duplicates',dups,'line',new_line));
     END IF;
   END IF;
   PERFORM 1 FROM public.rooms r WHERE r.id IN (SELECT (v->>'roomId')::uuid FROM jsonb_array_elements(resolution#>'{resolved,items}') v) ORDER BY r.id FOR SHARE NOWAIT;
@@ -573,11 +677,12 @@ END $fn$;
 
 DO $check$
 DECLARE pins constant text[][]:=ARRAY[
-  ARRAY['public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb,jsonb)','5f7b053b0195bee4218063f111104301','v','service_role'],
-  ARRAY['public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,bigint,bigint)','90bb44765018f1e2fb7b8750d5e13c28','v','service_role'],
+  ARRAY['public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb,jsonb)','9aa0a9dc4caccd548eab563f5e10271c','v','service_role'],
+  ARRAY['public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint)','7443192e535505a2b43c3d54a79e7fab','v','service_role'],
+  ARRAY['public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,text,text)','05728f2e5826a19d928ad886b4c8f44f','v','service_role'],
   ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','ce26da03382daa5d3b95d87400ba9d1d','v','hermes_store_executor'],
-  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','bb842d6890a7c9038020b6cae9580ff4','v','authenticated'],
-  ARRAY['app_private.hermes_statement_date_said_v1(text,date,text)','05784ff69099ad67829440a2eb347a8e','s','']];
+  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','23af65f70e43baa961ed13b29e9633c8','v','authenticated'],
+  ARRAY['app_private.hermes_statement_date_said_v1(text,date,text)','2727a55f49dfbd34afe1948f28371336','s','']];
   roles constant text[]:=ARRAY['anon','authenticated','service_role','hermes_store_executor'];
   v_fn pg_catalog.pg_proc; i int; r text;
 BEGIN

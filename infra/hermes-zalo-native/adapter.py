@@ -66,21 +66,23 @@ _STATEMENT_ORDER_PROMPT = (
 )
 
 # Đợt 3: lệnh do kênh cấp từ chữ lỏng (không đúng mẫu) chỉ được xem trước; CRM chỉ ghi sau khi chính người gửi
-# trả lời «ok» và kênh ghi nhận tin đó. Mô hình không có cách tự xác nhận.
+# trả lời «ok» vào ĐÚNG tin xem trước (tin có dòng xác nhận kèm mã do CRM dựng) và kênh ghi nhận tin đó. Mô hình không có
+# cách tự xác nhận: kênh chỉ ghi nhận tin bot đã gửi thật có dòng xác nhận, và chỉ «ok» gắn vào tin đó.
 _STATEMENT_DRAFT_PROMPT = (
     "Chủ cuộc trò chuyện muốn lập phiếu chi theo bảng kê kèm hai ảnh; lệnh này CẦN XÁC NHẬN. "
     "Mã lệnh do kênh xác minh là {order_id}. Đọc hai ảnh và toàn bộ chữ người gửi trong lượt này (hạng mục, ngày lập hoặc kỳ họ nói), "
     "giữ số dòng gốc, đối chiếu tổng chi, khoản bù trừ và số đã thanh toán. Chuẩn bị từng ảnh bằng zalo_stage_voucher_photo với đúng hai "
     "mã zimg_ của lượt này, rồi gọi crm_action_run expense.statement_create một lần, orderId và requestId là mã lệnh này. "
     "Kết quả awaiting_reply là CHƯA ghi: gửi đúng MỘT tin xem trước theo huongDan (số phiếu, tổng chi, ngày lập, sổ, hạng mục từng dòng, "
-    "dòng nghi trùng nếu có) và kết bằng lời mời trả lời «ok». Không gọi lại cho tới khi kênh báo người gửi đã xác nhận."
+    "dòng nghi trùng nếu có); dòng CUỐI của tin là dongXacNhan chép NGUYÊN VĂN (kể cả mã XT-). Không gọi lại cho tới khi kênh báo "
+    "người gửi đã xác nhận; «ok» mà kênh không báo đã xác nhận thì gọi lại để lấy bản xem trước rồi gửi lại, không ghi."
 )
 _STATEMENT_CONFIRMED_PROMPT = (
-    "Kênh đã ghi nhận chính người gửi trả lời «ok» cho bản xem trước của lệnh lập phiếu chi theo bảng kê {order_id}. "
+    "Kênh đã ghi nhận chính người gửi trả lời «ok» vào tin xem trước của lệnh lập phiếu chi theo bảng kê {order_id}. "
     "Chuẩn bị lại từng ảnh bằng zalo_stage_voucher_photo với đúng hai mã zimg_ của album đó, rồi gọi crm_action_run "
     "expense.statement_create với ĐÚNG kế hoạch đã xem trước (cùng dòng, số tiền, hạng mục, ngày lập), orderId và requestId là mã lệnh này. "
-    "CRM trả bản xem trước mới thì kế hoạch hoặc dòng nghi trùng đã đổi: gửi lại bản xem trước, không tự ghi. Kết quả chưa rõ thì tra "
-    "crm_action_status theo requestId. Báo số phiếu, số ảnh, trạng thái duyệt theo kết quả CRM đã xác minh."
+    "CRM trả bản xem trước mới (mã mới) thì kế hoạch, ngày lập hoặc dòng nghi trùng đã đổi: gửi lại bản xem trước với dòng xác nhận mới, "
+    "không tự ghi. Kết quả chưa rõ thì tra crm_action_status theo requestId. Báo số phiếu, số ảnh, trạng thái duyệt theo kết quả CRM đã xác minh."
 )
 
 # Photo channel (design docs/plans/hermes-crm/ANH-ZALO-HERMES.md §5, §8.3). The worker

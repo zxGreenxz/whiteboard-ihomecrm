@@ -171,15 +171,16 @@ const TABLES = ['capabilities', 'assistants', 'org_policies', 'sessions', 'conne
 // executable signatures independently, including the two OID-bound invoker steps.
 // The context body is the 04/12/2026 appliance rule (20261204055502_hermes_statement_dien_lanh_v1). Order, plan, bind, options, context and
 // write bodies are the 04/12/2026 today/effective-policy/lock-facts revision (20261204065232_hermes_statement_today_policy_v1), which also adds
-// the private date-said helper (INVOKER, no grant). Bind, write and date-said bodies, the worker draft and consent RPCs (service_role only)
-// and the consents table are the 05/12/2026 preview + «ok» revision (20261205093000_hermes_statement_confirm_v1).
+// the private date-said helper (INVOKER, no grant). Bind, write and date-said bodies, the worker draft, preview-sent and consent RPCs
+// (service_role only) and the consents table are the 05/12/2026 preview + «ok» revision (20261205093000_hermes_statement_confirm_v1).
 // Entries are [signature, sha, role]: the digest stays before the role so no line reads like "<role>', '<digest>" to secret scanners.
 const STATEMENT_SURFACES = [
   ['app_private.hermes_statement_photos_ok_v1(jsonb)', 'c2a1237b821539fde982f81ee3fb064586afb91629b1a21cfedf3772405479f7', null],
-  ['app_private.hermes_statement_date_said_v1(text,date,text)', 'de315dc1885dcb780b6c156fc36967d42fb957fb75e43cf46b6312a715aaec20', null],
+  ['app_private.hermes_statement_date_said_v1(text,date,text)', '5f3d706a46c2ed2189facd664707540bda043c0e2831ac106f22d7e85967fc5f', null],
   ['public.hermes_zalo_expense_statement_order_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb)', '8078aa7c89defcbff4f25707e7d911e7e2de2281b4742ada0c15914a6a12f1cf', 'service_role'],
-  ['public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb,jsonb)', 'c9a42f0008a37cf4252bbdc3b9a74b9950ce555232fc5af92ed6394e01ec9650', 'service_role'],
-  ['public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,bigint,bigint)', '7354c5cf459a82149b197d0db5f2ba05fac83a78be1ecbab086a327017a9304f', 'service_role'],
+  ['public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb,jsonb)', '26372f700e61d5b4400fcbbc3794d3872007578c178eebcb2d0a14851cc1ba00', 'service_role'],
+  ['public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint)', '58af8bd0d74f3fba8e56c83559f0bd61a0a2bc89d3fb50e9c0a9c0859aa1d37b', 'service_role'],
+  ['public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,text,text)', '3c9c3ddad679c13539128fab2b9fc424bd053c1f18bb0f8ceb69345a7113ad3e', 'service_role'],
   ['app_private.hermes_statement_plan_v1(jsonb)', 'becb962ca91a07785d3e3064e39e550c6345e2e367b0ee1ad01ccf1b6ea857f2', null],
   ['app_private.hermes_store_bind_expense_statement_v1(jsonb)', '429cf5bff881180dc1798217331c480c5b5b43558652a4db96a4da562896325e', 'hermes_store_executor'],
   ['public.hermes_set_statement_service_category_v1(uuid,uuid,uuid)', '2fb7bb929bf4c1dfecfb1a39000a4aee06a103423b5fd4cd0f2f5158fb55f159', 'authenticated'],
@@ -188,7 +189,7 @@ const STATEMENT_SURFACES = [
   ['public.hermes_connection_options_v10(uuid)', 'c51f6a9ca995223a8ba2c53ef61d155347c7f364526784085d2e7315c426ff62', 'authenticated'],
   ['public.hermes_connection_context_v10(uuid)', '57ee9dc0ead036480fd8421528aa6b8b4fced9da8ae34e2f205aab7b77802483', 'authenticated'],
   ['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', 'f9f82867e701ed3e237c3fa78419456951e3c2caf4f9ab07edaf9c9b4923c3a9', 'authenticated'],
-  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', '6b7a9c06dac881d5188ff4cebff7f558522b8ff18a2cce0d2955fb657f1e202a', 'authenticated'],
+  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', '20bcf2706e5f75b77fd1a3fc8007c11d4164d4658fc0fff13aa11f7620d426ea', 'authenticated'],
   ['public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', 'c8e43b6a60cfa0f9defadc44409247b70adb1f88e785be4c06d794bf7f7acd5b', 'authenticated'],
 ];
 const STATEMENT_BY_NAME = new Map(STATEMENT_SURFACES.map(([signature, sha, role]) =>
@@ -1135,16 +1136,19 @@ test('statement surfaces reject altered role, owner, RLS, overload and function 
   const binding = 'app_private.hermes_store_bind_expense_statement_v1(jsonb)';
   const worker = 'public.hermes_zalo_expense_statement_order_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb)';
   const writer = 'app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)';
-  // 05/12/2026 (Đợt 3): chỉ worker (service_role) cấp lệnh chờ xác nhận và ghi lời xác nhận; model (authenticated / kho) không có đường nào.
+  // 05/12/2026 (Đợt 3): chỉ worker (service_role) cấp lệnh chờ xác nhận, ghi nhận tin xem trước đã gửi và ghi lời xác nhận; model
+  // (authenticated / kho) không có đường nào.
   const draft = 'public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb,jsonb)';
-  const consent = 'public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,bigint,bigint)';
+  const shown = 'public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint)';
+  const consent = 'public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,text,text)';
   for (const [target, wrongRole] of [[binding,'authenticated'],[worker,'authenticated'],[writer,'hermes_store_executor'],
     ['app_private.hermes_statement_photos_ok_v1(jsonb)','service_role'],[draft,'authenticated'],[draft,'hermes_store_executor'],
-    [consent,'authenticated'],[consent,'hermes_store_executor']]) {
+    [shown,'authenticated'],[shown,'hermes_store_executor'],[consent,'authenticated'],[consent,'hermes_store_executor']]) {
     assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + target + ' TO ' + wrongRole), /cannot execute/);
   }
-  assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + worker + ' FROM service_role'), /effective execute ACL/);
-  assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + consent + ' FROM service_role'), /effective execute ACL/);
+  for (const target of [worker, shown, consent]) {
+    assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + target + ' FROM service_role'), /effective execute ACL/);
+  }
   assert.throws(() => securityContract(all + '; ALTER FUNCTION ' + binding + ' OWNER TO authenticated'), /Unexpected statement object owner/);
   assert.throws(() => securityContract(all + '; ALTER TABLE ' + table + ' OWNER TO authenticated'), /Unexpected statement object owner/);
   assert.throws(() => securityContract(all.replace('ALTER TABLE ' + table + ' ENABLE ROW LEVEL SECURITY', '')), /Statement RLS/);
