@@ -1,6 +1,7 @@
 import { ZaloActionUnknownError, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
 import { notifyActionError } from '@/lib/actionFeedback';
 import { chuHienThi, docThe, linkMediaAnToan } from '@/lib/zaloContent';
+import { chuCuocGoi } from '../../worker/lib/call-summary.js';
 // Hooks dữ liệu cho trang Chat Zalo (Supabase + Realtime).
 // Map row DB → shape ZaloConversation/ZaloMessage mà các component dùng.
 //
@@ -111,6 +112,7 @@ export function mapMsg(r: any): ZaloMessage {
     : t === 'sticker' ? 'sticker'
     : undefined;
   const isMedia = !!type && type !== 'sys';
+  const call = t === 'text' ? chuCuocGoi(r.media_meta?.card) : null;
   const body = t === 'sys' && r.direction === 'out' && r.body === '(Tin đã được thu hồi)'
     ? 'Đã yêu cầu thu hồi tin nhắn. Chưa xác nhận kết quả thu hồi trên Zalo.'
     : (r.body && String(r.body).trim()) ? r.body : (isMedia ? undefined : '[Tin nhắn]');
@@ -121,8 +123,8 @@ export function mapMsg(r: any): ZaloMessage {
     type,
     dir: r.direction,
     // Tin chữ: chuỗi máy kiểu "sendBubbleMessage" (tin thẻ ghi trước 10/2026) thành câu đọc được.
-    text: body !== undefined && !isMedia ? chuHienThi(String(body)) : body,
-    card: isMedia ? null : docThe(r.media_meta),
+    text: call ?? (body !== undefined && !isMedia ? chuHienThi(String(body)) : body),
+    card: t === 'text' && !call ? docThe(r.media_meta) : null,
     label: r.media_label || undefined,
     mediaUrl: r.media_url || undefined,
     videoThumb: r.media_meta?.thumb || undefined,

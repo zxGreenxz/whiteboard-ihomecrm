@@ -15,6 +15,20 @@ const dong = (over: Record<string, unknown>) => ({
 });
 
 describe('mapMsg — tin dạng thẻ', () => {
+  it.each([
+    [{ action: 'recommened.misscall' }, 'Cuộc gọi nhỡ'],
+    [{ action: 'recommened.calltime' }, 'Cuộc gọi đã bắt máy · Chưa có thời lượng'],
+    [{ action: 'recommened.calltime', durationSeconds: 65 }, 'Cuộc gọi đã bắt máy · 1 phút 5 giây'],
+  ])('hiện kết quả cuộc gọi cả với thẻ cũ chỉ lưu action', (call, expected) => {
+    const row = dong({ body: 'Cuộc gọi', media_meta: { card: { kind: 'card', description: 'Cuộc gọi', ...call } } });
+    expect(mapMsg(row)).toMatchObject({ dir: 'in', text: expected, card: null });
+    expect(mapMsg({ ...row, msg_type: 'sys', body: '(Tin đã được thu hồi)' }).text).toBe('(Tin đã được thu hồi)');
+  });
+
+  it('giữ nguyên tin chữ cùng nội dung nhưng không có mã cuộc gọi', () => {
+    expect(mapMsg(dong({ body: 'Cuộc gọi' })).text).toBe('Cuộc gọi');
+  });
+
   it('keeps the sender name projected from new provider messages', () => {
     expect(mapMsg(dong({ sender_name: '  An  ' })).senderName).toBe('An');
   });

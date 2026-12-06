@@ -12,8 +12,21 @@
 // và web cũ (chưa biết đọc card) vẫn hiện được dòng chữ trong `body`.
 // =============================================================
 
+import { DA_BAT_MAY, chuCuocGoi } from './call-summary.js';
+
 const LOAI_THE = new Set(['chat.recommended', 'chat.link', 'share.contact']);
 const DAI_TOI_DA = 500; // ký tự mỗi trường — media_meta là jsonb, đừng để phình
+
+// Zalo ghi số giây đàm thoại trong params (JSON hoặc object), đôi khi ngay trên content.
+function soGiayCuocGoi(content) {
+  let params = content.params;
+  if (typeof params === 'string') {
+    try { params = JSON.parse(params); } catch { params = null; }
+  }
+  const raw = params?.duration ?? content.duration;
+  const seconds = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw;
+  return Number.isSafeInteger(seconds) && seconds >= 0 ? seconds : null;
+}
 
 /** Chuỗi máy của Zalo (tên hàm kiểu "sendBubbleMessage"), không phải chữ cho người đọc. */
 export function laChuoiMay(s) {
@@ -40,17 +53,19 @@ function link(v) {
 /**
  * Đọc thẻ từ `msgType` + `content` của zca-js. Không phải loại thẻ thì null.
  * @returns {{kind: 'link'|'contact'|'card', action: string|null, title: string|null,
- *   description: string|null, href: string|null, thumb: string|null} | null}
+ *   description: string|null, href: string|null, thumb: string|null, durationSeconds?: number} | null}
  */
 export function docThe(msgType, content) {
   const mt = String(msgType || '');
   if (!LOAI_THE.has(mt) || !content || typeof content !== 'object') return null;
   const action = chu(content.action, 100);
+  const durationSeconds = action === DA_BAT_MAY ? soGiayCuocGoi(content) : null;
   const href = link(content.href);
   const laDanhThiep = mt === 'share.contact' || /user|contact/i.test(action || '');
   return {
     kind: laDanhThiep ? 'contact' : href ? 'link' : 'card',
     action,
+    ...(durationSeconds !== null ? { durationSeconds } : {}),
     title: chu(content.title),
     description: chu(content.description),
     href,
@@ -60,6 +75,8 @@ export function docThe(msgType, content) {
 
 /** Một dòng chữ cho khung chat và ô xem trước trong danh sách hội thoại. */
 export function chuCuaThe(the) {
+  const call = chuCuocGoi(the);
+  if (call) return call;
   if (the.kind === 'contact') return the.title ? `[Danh thiếp] ${the.title}` : '[Danh thiếp]';
   return the.title || the.description || the.href || '[Tin dạng thẻ]';
 }
