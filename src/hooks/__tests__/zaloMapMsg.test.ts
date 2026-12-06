@@ -29,6 +29,17 @@ describe('mapMsg — tin dạng thẻ', () => {
     expect(mapMsg(dong({ body: 'Cuộc gọi' })).text).toBe('Cuộc gọi');
   });
 
+  it.each([
+    ['chat.delete', 'Thông báo xóa tin nhắn'],
+    ['chat.undo', 'Thông báo thu hồi tin nhắn'],
+  ])('hiện đúng sự kiện %s đã lưu bằng nhãn ảnh/tệp cũ', (provider_type, text) => {
+    expect(mapMsg(dong({ provider_type, body: '[Hình ảnh / Tệp]' }))).toMatchObject({ type: 'sys', text });
+  });
+  it('giữ nguyên tin chữ người gửi và dùng nhãn trung tính cho preview cũ thiếu loại tin', () => {
+    const body = '[Hình ảnh / Tệp]';
+    expect(mapMsg(dong({ provider_type: 'webchat', body })).text).toBe(body);
+    expect(mapConv({ last_message_text: body }).preview).toBe('[Tin nhắn]');
+  });
   it('keeps the sender name projected from new provider messages', () => {
     expect(mapMsg(dong({ sender_name: '  An  ' })).senderName).toBe('An');
   });
