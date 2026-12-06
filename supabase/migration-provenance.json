@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-04T02:41:23.680Z",
+  "generatedAt": "2026-12-06T14:04:37.418Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -8,7 +8,7 @@
   "counts": {
     "ledger-applied": 1014,
     "unknown": 84,
-    "catalog-proven": 217,
+    "catalog-proven": 218,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15207,6 +15207,17 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-04T02:41:14.886Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261206133450_phong_trong_cong_khai_rut_gon.sql",
+      "version": "20261206133450",
+      "name": "phong_trong_cong_khai_rut_gon",
+      "scheme": "timestamp14",
+      "sha256": "3cbe5f0527ae7fd2146bd0aaeb1b5d7971a76e4d360549327dd353ba0ac30091",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:public.get_public_available_rooms"
       ]
     },
     {
