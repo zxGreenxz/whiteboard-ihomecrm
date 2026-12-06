@@ -38,7 +38,7 @@ export const PRICE_BANDS: { id: string; label: string; test: (p: number) => bool
   { id: "gt5", label: "> 5tr",   test: (p: number) => p > 5 },
 ];
 
-/** Nhãn dải giá theo id; id lạ (khoá localStorage cũ) → «Mọi giá». */
+/** Nhãn dải giá theo id; id lạ (bộ lọc đã lưu từ bản cũ) → «Mọi giá». */
 export const priceBandLabel = (id: string) => (PRICE_BANDS.find((b) => b.id === id) ?? PRICE_BANDS[0]).label;
 
 /**
