@@ -7,6 +7,32 @@ import { docThe, chuCuaThe, laChuoiMay, phanLoaiTinThe } from '../lib/message-ca
 const tin = (msgType, content) => ({ data: { msgType, content, msgId: '1' } });
 
 describe('phanLoaiTinThe', () => {
+  it.each([
+    [{ params: '{"duration":83}' }, 83, '1 phút 23 giây'],
+    [{ params: { duration: 3602 } }, 3602, '1 giờ 0 phút 2 giây'],
+    [{ params: 'lỗi JSON', duration: '9' }, 9, '9 giây'],
+    [{ params: { duration: 0 } }, 0, '0 giây'],
+  ])('giữ thời lượng đàm thoại theo giây cho tin và ô xem trước', (content, seconds, label) => {
+    const r = phanLoaiTinThe(tin('chat.recommended', {
+      action: 'recommened.calltime', description: 'Cuộc gọi', ...content,
+    }));
+    expect(r.body).toBe(`Cuộc gọi đã bắt máy · ${label}`);
+    expect(r.media_meta.card.durationSeconds).toBe(seconds);
+    expect(r.media_meta.card).not.toHaveProperty('params');
+  });
+
+  it('cuộc gọi nhỡ bỏ qua thời gian đổ chuông', () => {
+    const r = phanLoaiTinThe(tin('chat.recommended', { action: 'recommened.misscall', params: '{"duration":12}' }));
+    expect(r.body).toBe('Cuộc gọi nhỡ');
+    expect(r.media_meta.card).not.toHaveProperty('durationSeconds');
+  });
+
+  it.each([undefined, null, '', -1, 'sai', false])('không tự điền thời lượng khi dữ liệu thiếu hoặc sai', duration => {
+    const r = phanLoaiTinThe(tin('chat.recommended', { action: 'recommened.calltime', params: { duration } }));
+    expect(r.body).toBe('Cuộc gọi đã bắt máy · Chưa có thời lượng');
+    expect(r.media_meta.card).not.toHaveProperty('durationSeconds');
+  });
+
   it('thẻ link giữ tiêu đề, mô tả, link, ảnh nhỏ và hiện tiêu đề làm chữ', () => {
     const r = phanLoaiTinThe(tin('chat.recommended', {
       action: 'recommened.link', title: 'Phòng trọ Quận 7', description: 'Còn 2 phòng',
