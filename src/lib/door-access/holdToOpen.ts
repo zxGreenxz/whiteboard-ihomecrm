@@ -69,17 +69,15 @@ export function holdReducer(state: HoldState, event: HoldEvent, blocked = false)
     case "press":
       if (blocked || !canStartHold(state.phase)) return state;
       return { phase: "holding", startedAt: event.at, progress: 0, message: null, logPending: false };
-    case "tick": {
-      if (state.phase !== "holding" || state.startedAt === null) return state;
-      const progress = clamp01((event.at - state.startedAt) / HOLD_TO_OPEN_MS);
-      if (progress >= 1) return { ...state, phase: "sending", startedAt: null, progress: 1 };
-      return progress === state.progress ? state : { ...state, progress };
-    }
+    case "tick":
     case "release": {
       if (state.phase !== "holding" || state.startedAt === null) return state;
-      // Buông đúng lúc đủ giờ mà nhịp vẽ chưa kịp chạy: vẫn tính là giữ đủ.
-      if (event.at - state.startedAt >= HOLD_TO_OPEN_MS) return { ...state, phase: "sending", startedAt: null, progress: 1 };
-      return { ...INITIAL_HOLD_STATE, phase: "hint" };
+      // Compare against the absolute deadline. Subtracting fractional clock readings
+      // can round an exact one-second hold down to 999.9999999999999 ms.
+      if (event.at >= state.startedAt + HOLD_TO_OPEN_MS) return { ...state, phase: "sending", startedAt: null, progress: 1 };
+      if (event.type === "release") return { ...INITIAL_HOLD_STATE, phase: "hint" };
+      const progress = clamp01((event.at - state.startedAt) / HOLD_TO_OPEN_MS);
+      return progress === state.progress ? state : { ...state, progress };
     }
     case "cancel":
       return state.phase === "holding" ? INITIAL_HOLD_STATE : state;

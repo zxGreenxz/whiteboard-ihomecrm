@@ -48,6 +48,7 @@ export const formatHour = (hour: number): string => `${String(hour).padStart(2, 
 
 /** "Chrome · Android", "Safari · iPhone"… — chỉ để người dùng nhận ra máy, không dùng để quyết định. */
 export function describeUserAgent(ua: string | null | undefined): string {
+  if (ua === 'iHomeCRM Public iPhone') return 'iHomeCRM · iPhone';
   if (!ua) return 'Thiết bị không rõ';
   const os = /iPhone/.test(ua) ? 'iPhone'
     : /iPad/.test(ua) ? 'iPad'

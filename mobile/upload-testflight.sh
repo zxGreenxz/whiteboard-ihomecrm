@@ -40,6 +40,10 @@ case "${1:-internal}" in
     ;;
   public)
     bundle_id=com.ihomecrm.mobile
+    if [[ "$(plist 'Entitlements:aps-environment' 2>/dev/null || true)" != production ]]; then
+      echo 'Public TestFlight requires a distribution profile with production Push Notifications.' >&2
+      exit 1
+    fi
     project=ios/iHomeCRM.xcodeproj
     scheme=iHomeCRM
     build=${PUBLIC_BUILD_NUMBER:?Missing public build number}
@@ -68,6 +72,8 @@ xcodebuild -project "$project" -scheme "$scheme" -configuration Release \
   archive -quiet
 if [[ "$internal" == false ]]; then
   app_plist="$sign_dir/CRM.xcarchive/Products/Applications/iHomeCRM.app/Info.plist"
+  codesign -d --entitlements :- "${app_plist%/Info.plist}" > "$sign_dir/app-entitlements.plist"
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$sign_dir/app-entitlements.plist")" == production ]]
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_plist")" == "$bundle_id" ]]
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app_plist")" == "$build" ]]
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_plist")" == '1.0' ]]

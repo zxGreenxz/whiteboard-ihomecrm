@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { inboxScope, useNotifications, useUnreadNotificationsCount, type Notification } from './useNotifications';
+import { laUuid } from '@/lib/notifications/notificationIds';
 import {
   boLocHopThu,
   canDoiMoc,
@@ -105,6 +106,24 @@ function useDaiHoHopThu(options: { mocNeo: string | null; duoi: string | null; e
 }
 
 export type InboxTab = 'all' | 'unread';
+
+/** Open a push directly, including a read item outside the first inbox page. */
+export function useNotificationById(id: string | null) {
+  const { data: user } = useAuth();
+  const { selectedOrganizationId } = useOrganization();
+  return useQuery({
+    queryKey: ['notifications', 'detail', user?.id, selectedOrganizationId, id],
+    enabled: !!user?.id && laUuid(id) && !!selectedOrganizationId,
+    queryFn: async () => {
+      if (!user?.id || !selectedOrganizationId || !laUuid(id)) throw new Error('Chưa xác định thông báo.');
+      const { data, error } = await supabase.from('notifications').select('*').eq('id', id)
+        .eq('user_id', user.id).eq('organization_id', selectedOrganizationId).eq('channel', 'IN_APP')
+        .neq('status', 'CANCELLED').maybeSingle();
+      if (error) throw error;
+      return data as Notification | null;
+    },
+  });
+}
 
 /**
  * Hộp thư của trang /notifications (desktop + mobile) — ghép 200 dòng parity với

@@ -1,12 +1,57 @@
 import UIKit
 import WebKit
 import SafariServices
+import UserNotifications
+import Security
+
+// A device-only revocation credential lets a shared phone finish an offline logout
+// before another CRM account registers it. The server stores only its SHA-256 digest.
+private enum PushBinding {
+    private static var key: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.ihomecrm.mobile.push", kSecAttrAccount as String: "registration"]
+    }
+    static func read() throws -> [String: String] {
+        var query = key
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [:] }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        return try JSONDecoder().decode([String: String].self, from: data)
+    }
+    static func bind(userId: String, deviceId: String) throws -> [String: String] {
+        let old = try read()
+        if old["userId"] == userId && old["deviceId"] == deviceId { return old }
+        let proof = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
+        let next = ["userId": userId, "deviceId": deviceId, "proof": proof]
+        let bytes = try JSONEncoder().encode(next)
+        var item = key
+        item[kSecValueData as String] = bytes
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        var status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(key as CFDictionary, [kSecValueData as String: bytes] as CFDictionary)
+        }
+        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        return next
+    }
+}
 
 @main
-final class AppDelegate: UIResponder, UIApplicationDelegate {
+final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     var window: UIWindow?
+    private var tokenReplies: [(Any?, String?) -> Void] = []
+    private var registrationAttempt: UUID?
+    private var updatedToken: String?
+    private var suspended = false
+    private(set) var optInGeneration = 0
+    private let tapKey = "crm.pendingNotificationTap"
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         let window = UIWindow(frame: UIScreen.main.bounds)
         // The site only has a light theme; keep native chrome (status bar, alerts, pickers) light in Dark Mode too.
         window.overrideUserInterfaceStyle = .light
@@ -15,9 +60,72 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         self.window = window
         return true
     }
+
+    func register(reply: @escaping (Any?, String?) -> Void) {
+        suspended = false
+        if let token = updatedToken { updatedToken = nil; reply(token, nil); return }
+        tokenReplies.append(reply)
+        guard registrationAttempt == nil else { return }
+        let attempt = UUID()
+        registrationAttempt = attempt
+        UIApplication.shared.registerForRemoteNotifications()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            guard self?.registrationAttempt == attempt else { return }
+            self?.finishRegistration(nil, "iPhone chưa nhận được mã đăng ký từ Apple.")
+        }
+    }
+    private func finishRegistration(_ token: String?, _ error: String?) {
+        let replies = tokenReplies
+        tokenReplies.removeAll()
+        registrationAttempt = nil
+        for reply in replies { reply(token, error) }
+    }
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let token = deviceToken.map { String(format: "%02x", $0) }.joined()
+        if !tokenReplies.isEmpty { finishRegistration(token, nil); return }
+        guard !suspended, UserDefaults.standard.bool(forKey: "crm.pushOptIn") else { return }
+        updatedToken = token
+        (window?.rootViewController as? Browser)?.signalToken()
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        finishRegistration(nil, error.localizedDescription)
+    }
+    func unregister(suspendOnly: Bool = false) {
+        optInGeneration += 1
+        suspended = true
+        updatedToken = nil
+        if !suspendOnly { UserDefaults.standard.set(false, forKey: "crm.pushOptIn") }
+        finishRegistration(nil, "Đã tắt đăng ký nhận thông báo.")
+        UIApplication.shared.unregisterForRemoteNotifications()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        if !suspendOnly { UserDefaults.standard.removeObject(forKey: tapKey) }
+    }
+    func pendingTap() -> [String: Any]? { UserDefaults.standard.dictionary(forKey: tapKey) }
+    func acknowledgeTap(_ id: String) {
+        if pendingTap()?["id"] as? String == id { UserDefaults.standard.removeObject(forKey: tapKey) }
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let crm = response.notification.request.content.userInfo["crm"] as? [String: Any],
+              let user = crm["userId"] as? String else { completionHandler(); return }
+        // Store only routing metadata. WebKit may still be loading, offline or waiting for login.
+        var tap: [String: Any] = ["id": UUID().uuidString, "userId": user,
+            "notificationIds": crm["notificationIds"] as? [String] ?? [], "url": crm["url"] as? String ?? "/notifications"]
+        if let org = crm["organizationId"] as? String { tap["organizationId"] = org }
+        UserDefaults.standard.set(tap, forKey: tapKey)
+        DispatchQueue.main.async {
+            (self.window?.rootViewController as? Browser)?.signalTap()
+            completionHandler()
+        }
+    }
 }
 
-final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
     private static let home = URL(string: "https://ptcrm.vercel.app/")!
     private let web: WKWebView
     private let popup: Bool
@@ -29,10 +137,93 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDow
         web = WKWebView(frame: .zero, configuration: configuration)
         self.popup = popup
         super.init(nibName: nil, bundle: nil)
+        if !popup {
+            let stopPushOnSignOut = WKUserScript(source: """
+                window.addEventListener('ihome-auth-left', () => {
+                    window.webkit.messageHandlers.ihomePublicPush.postMessage({ action: 'suspend' })
+                        .catch(error => console.warn('[push] suspend', error));
+                });
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            web.configuration.userContentController.addUserScript(stopPushOnSignOut)
+            web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "ihomePublicPush")
+        }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+
+    func signalTap() {
+        if presentedViewController != nil { dismiss(animated: false) }
+        web.evaluateJavaScript("window.dispatchEvent(new Event('ihome-public-push-tap'))", completionHandler: nil)
+    }
+    func signalToken() {
+        web.evaluateJavaScript("window.dispatchEvent(new Event('ihome-public-push-token'))", completionHandler: nil)
+    }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.webView === web, message.frameInfo.isMainFrame, origin.protocol == "https",
+              origin.host == Self.home.host, [0, 443].contains(origin.port),
+              let app = UIApplication.shared.delegate as? AppDelegate,
+              let request = message.body as? [String: String], let action = request["action"] else {
+            replyHandler(nil, "Nguồn yêu cầu không hợp lệ."); return
+        }
+        // A suspended session cannot resume a registration that was waiting on a network response.
+        let generation = String(app.optInGeneration)
+        if ["request", "bind", "register"].contains(action) && request["generation"] != generation {
+            replyHandler(nil, "Phiên đăng ký thông báo trên iPhone đã thay đổi."); return
+        }
+        if action == "unregister", let expected = request["generation"], expected != generation {
+            replyHandler(true, nil); return
+        }
+        let center = UNUserNotificationCenter.current()
+        switch action {
+        case "generation": replyHandler(generation, nil)
+        case "binding", "bind":
+            do {
+                if action == "binding" { replyHandler(try PushBinding.read(), nil); return }
+                guard let userId = request["id"], UUID(uuidString: userId) != nil,
+                      let deviceId = UIDevice.current.identifierForVendor?.uuidString.lowercased() else {
+                    replyHandler(nil, "Chưa xác định bản cài iPhone."); return
+                }
+                replyHandler(try PushBinding.bind(userId: userId, deviceId: deviceId), nil)
+            } catch { replyHandler(nil, "Chưa đọc hoặc lưu được đăng ký trong Keychain của iPhone.") }
+        case "installation":
+            // A backup restored onto another iPhone must not overwrite the original device's row.
+            guard let id = UIDevice.current.identifierForVendor else {
+                replyHandler(nil, "iPhone chưa xác định được thiết bị."); return
+            }
+            replyHandler(id.uuidString.lowercased(), nil)
+        case "permission":
+            center.getNotificationSettings { settings in
+                let value: String
+                switch settings.authorizationStatus {
+                case .authorized, .provisional, .ephemeral: value = "granted"
+                case .denied: value = "denied"
+                default: value = "default"
+                }
+                DispatchQueue.main.async { replyHandler(value, nil) }
+            }
+        case "optedIn": replyHandler(UserDefaults.standard.bool(forKey: "crm.pushOptIn"), nil)
+        case "request":
+            let generation = app.optInGeneration
+            center.requestAuthorization(options: [.alert, .badge, .sound]) { granted, error in
+                DispatchQueue.main.async {
+                    guard generation == app.optInGeneration else { replyHandler(nil, "Đã tắt đăng ký nhận thông báo."); return }
+                    if error == nil { UserDefaults.standard.set(granted, forKey: "crm.pushOptIn") }
+                    replyHandler(granted ? "granted" : "denied", error?.localizedDescription)
+                }
+            }
+        case "register":
+            if UserDefaults.standard.bool(forKey: "crm.pushOptIn") { app.register(reply: replyHandler) }
+            else { replyHandler(nil, "Thông báo đã tắt trên iPhone.") }
+        case "unregister": app.unregister(); replyHandler(true, nil)
+        case "suspend": app.unregister(suspendOnly: true); replyHandler(true, nil)
+        case "tap": replyHandler(app.pendingTap() ?? [:], nil)
+        case "ack": app.acknowledgeTap(request["id"] ?? ""); replyHandler(true, nil)
+        default: replyHandler(nil, "Thao tác không hợp lệ.")
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()

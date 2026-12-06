@@ -44,6 +44,7 @@ describe('test-env edge: secret cấm trên TEST', () => {
     expect(() => chanSecretCam(['TUYA_ACCESS_ID'], 'x')).toThrow(/TUYA_/);
     expect(() => chanSecretCam(['TUYA_ACCESS_SECRET'], 'x')).toThrow(/mở cửa thật/);
     expect(() => chanSecretCam(['VAPID_PRIVATE_KEY'], 'x')).toThrow(/VAPID/);
+    expect(() => chanSecretCam(['APNS_PRIVATE_KEY'], 'x')).toThrow(/APNs/);
     expect(() => chanSecretCam([...SECRETS_SACH, 'DOOR_ACCESS_MODE', 'DOOR_ACCESS_ORG_ID', 'MY_TUYA_NOTE'], 'x')).not.toThrow();
   });
 
