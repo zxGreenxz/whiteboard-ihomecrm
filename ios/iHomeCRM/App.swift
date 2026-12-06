@@ -1,6 +1,7 @@
 import UIKit
 import WebKit
 import SafariServices
+import SwiftUI
 import UserNotifications
 import Security
 
@@ -58,6 +59,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         window.rootViewController = Browser()
         window.makeKeyAndVisible()
         self.window = window
+        AttendanceTracker.shared.start()
+        if let shortcut = options?[.shortcutItem] as? UIApplicationShortcutItem, shortcut.type == "com.ihomecrm.mobile.attendance" {
+            DispatchQueue.main.async { (window.rootViewController as? Browser)?.showAttendance() }
+            return false
+        }
         return true
     }
 
@@ -123,6 +129,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             completionHandler()
         }
     }
+
+    func applicationDidBecomeActive(_ application: UIApplication) { AttendanceTracker.shared.foreground() }
+    func applicationDidEnterBackground(_ application: UIApplication) { AttendanceTracker.shared.enteredBackground() }
+
+    func application(_ application: UIApplication, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        guard shortcutItem.type == "com.ihomecrm.mobile.attendance", let browser = window?.rootViewController as? Browser else {
+            completionHandler(false); return
+        }
+        browser.showAttendance()
+        completionHandler(true)
+    }
 }
 
 final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
@@ -134,6 +152,9 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDow
     private let progress = UIActivityIndicatorView(style: .medium)
 
     init(configuration: WKWebViewConfiguration = WKWebViewConfiguration(), popup: Bool = false) {
+        if !popup {
+            configuration.applicationNameForUserAgent = (configuration.applicationNameForUserAgent ?? "") + " iHomeCRM-Attendance/1"
+        }
         web = WKWebView(frame: .zero, configuration: configuration)
         self.popup = popup
         super.init(nibName: nil, bundle: nil)
@@ -285,8 +306,23 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDow
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reloadPage() }
 
+    func showAttendance(code: String = "") {
+        guard presentedViewController == nil else { return }
+        present(UIHostingController(rootView: AttendancePanel(code: code)), animated: true)
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if url.scheme?.lowercased() == "ihomediemdanh" {
+            decisionHandler(.cancel)
+            let origin = action.sourceFrame.securityOrigin
+            guard action.sourceFrame.isMainFrame, action.navigationType == .linkActivated,
+                  origin.protocol == "https", origin.host == Self.home.host, origin.port == 0 || origin.port == 443 else { return }
+            if url.host == "settings" { showAttendance() }
+            if url.host == "pair", let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "c" })?.value { showAttendance(code: code) }
+            return
+        }
         if action.targetFrame?.isMainFrame == false { decisionHandler(.allow); return }
         if action.shouldPerformDownload { decisionHandler(.download); return }
         let scheme = url.scheme?.lowercased()
