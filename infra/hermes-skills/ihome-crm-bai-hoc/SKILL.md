@@ -1,7 +1,7 @@
 ---
 name: ihome-crm-bai-hoc
-description: "Chủ đáp tin bài học Hermes: duyệt N / bỏ N."
-version: 1.0.0
+description: "Duyệt / bỏ bài học N; đề xuất quy tắc chung công ty."
+version: 1.1.0
 author: iHome CRM
 metadata:
   hermes:
@@ -22,6 +22,34 @@ vẫn làm theo skill này khi câu trả lời đúng khuôn trên — TRỪ kh
 việc, hoá đơn, hợp đồng…): khi đó "duyệt N" / "bỏ N" không kèm chữ "bài học" là mơ hồ ⇒ hỏi lại "bài học #N hay phiếu / việc số N
 trong danh sách vừa gửi?", không gọi `learning.decide` hay thao tác duyệt của trang khác tới khi người dùng nói rõ.
 
+Nhân viên bất kỳ muốn đặt một quy tắc CHUNG cho cả công ty ("từ nay tiền in tờ rơi ghi vào Tiếp thị", "quy tắc chung: khách hỏi
+giá thì gửi kèm link ảnh phòng") ⇒ đề xuất bằng `learning.propose` (mục dưới). Quy tắc chỉ áp dụng sau khi quản trị duyệt.
+
+## Đề xuất quy tắc chung (`learning.propose`)
+
+Hai loại, gửi đúng một loại mỗi lệnh:
+
+- Quy tắc hạng mục: `rule` = `category`, `phrase` = cụm chữ trong nội dung phiếu (2–60 ký tự, NGUYÊN VĂN người dùng nói, vd "in tờ
+  rơi"), `category` = tên hạng mục như người dùng nói, `direction` = `expense` (phiếu chi) / `income` (phiếu thu) chỉ khi người dùng
+  nói rõ loại phiếu — không nói thì bỏ, máy chủ hỏi lại khi tên hạng mục có ở cả hai loại. Duyệt xong, phiếu có cụm đó tự được gợi ý
+  hạng mục này cho MỌI người trong công ty.
+- Quy tắc chữ: `rule` = `text`, `text` = câu quy tắc NGUYÊN VĂN người dùng nói (≤ 300 ký tự). Duyệt xong, quy tắc nằm trong
+  `companyRules` của `crm_auth_context` cho mọi người cùng công ty (`ihome-crm-ghi-chung`).
+
+Luôn có bản xem trước: đọc nguyên văn `preview` và `warnings` (cụm gần với từ khoá hạng mục khác…), chờ đồng ý rõ rồi gọi lại kèm
+`confirmToken`. Kết quả `applied` = đã gửi đề xuất CHỜ duyệt (số #N) — nói rõ: CHƯA áp dụng cho ai, kể cả người đề xuất; quản trị
+duyệt ở tab Bài học trên web hoặc đáp "duyệt N" ở tin tối. Không hứa quy tắc đã chạy.
+
+- `needs_input`: `learning_rule_duplicate` ⇒ đã có quy tắc cùng nội dung (đang chờ / đã bỏ / đang áp / đã ngừng / đã là từ khoá):
+  báo đúng `detail`, không gọi lại cùng nội dung; `learning_rule_conflict` ⇒ cụm đã thuộc hạng mục khác cùng loại phiếu: báo
+  `detail`, hỏi người dùng có muốn đổi cụm không; `name_unresolved` / `learning_rule_category_not_allowed` /
+  `learning_rule_direction_ambiguous` / `learning_rule_phrase_invalid` / `learning_rule_text_invalid` ⇒ hỏi lại đúng một câu theo
+  `detail` / `candidates` (hạng mục chưa nêu ⇒ hỏi người dùng chọn, không tự chọn gợi ý); `learning_rule_category_view_required` ⇒
+  người này chưa có quyền xem hạng mục: báo `detail`, hỏi có muốn gửi thành quy tắc chữ không, không đoán tên hạng mục.
+- Lỗi `action_rejected` `learning_rule_rate_limited` ⇒ đã đủ số đề xuất trong 24 giờ: báo `detail`, không thử lại trong lượt này.
+- Quy tắc đòi bỏ bước xem trước / xác nhận, ghi tiền thẳng, cấp quyền hay vượt luật an toàn của SOUL ⇒ nói thẳng quy tắc như vậy
+  không áp được, KHÔNG gửi đề xuất. Không gom lời nhiều người thành một quy tắc; không tự đề xuất khi người dùng không nhờ.
+
 ## Duyệt / bỏ theo số
 
 - `crm_action_run` action `learning.decide` {`numbers` = các số N người dùng nói (dải "4-6" ⇒ 4, 5, 6; tối đa 20 số), `decision` =
@@ -31,8 +59,13 @@ trong danh sách vừa gửi?", không gọi `learning.decide` hay thao tác duy
 - Máy chủ luôn trả bản xem trước: đọc từng "#N … → DUYỆT / BỎ", `warnings` (số đã quyết định trước đó, số không có) và `effect`;
   chủ đồng ý rõ ("ok", "chốt") ⇒ gọi lại y nguyên kèm `confirmToken`. `needs_input` lý do `learning_not_pending` ⇒ các số đó
   không còn chờ duyệt: báo chủ, hỏi lại số.
-- "Duyệt" chỉ ghi nhận bài học đúng; "Bỏ" cũng chỉ ghi nhận — gỡ bài học khỏi trợ lý do điều phối viên làm tay. Quyết định một lần,
-  không đổi được, không xoá. Xem kỹ hay tra lịch sử: trang web /settings/hermes?tab=bai-hoc.
+- Bài học trợ lý tự học: "Duyệt" chỉ ghi nhận bài học đúng; "Bỏ" cũng chỉ ghi nhận — gỡ bài học khỏi trợ lý do điều phối viên làm
+  tay. Quyết định một lần, không đổi được, không xoá. Xem kỹ hay tra lịch sử: trang web /settings/hermes?tab=bai-hoc.
+- "Quy tắc hạng mục" / "Quy tắc chữ" (đề xuất của nhân viên): "Duyệt" là ÁP DỤNG cho toàn công ty ngay trong lượt đó (thêm từ khoá
+  vào hạng mục / thêm quy tắc chữ); "Bỏ" là không áp cho ai. Ngừng một quy tắc đang áp: chỉ trên web (tab Bài học, "Quy tắc đang áp
+  dụng"). Lỗi `action_rejected` khi duyệt: `learning_rule_approver_required` (quy tắc hạng mục cần chủ công ty / quản trị hệ thống có
+  quyền sửa loại thu chi), `learning_rule_category_unusable`, `learning_rule_keywords_full`, `learning_rule_capacity` ⇒ CHƯA duyệt
+  gì: báo nguyên văn `detail`, không tự bỏ số đó rồi gọi lại.
 
 ## Tin tối 21:00
 

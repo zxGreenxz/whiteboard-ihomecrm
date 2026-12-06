@@ -240,6 +240,36 @@ test('money: lượt 1 luôn xem trước (requestId do connector cấp) ⇒ lư
   assert.equal(env.requests.length, before, 'không gọi CRM');
 });
 
+// Review C2: SQL cắt cảnh báo bằng left(w, 300) và đếm tên bằng char_length — ĐIỂM MÃ. Connector đếm .length UTF-16 thì cảnh báo 300 ký tự có
+// emoji (305 đơn vị) thành "sai khuôn" và hỏng cả bản xem trước. Chữ giả: tiếng Việt + 5 emoji ngoài BMP (mỗi emoji hai đơn vị UTF-16).
+test('review C2: cảnh báo (≤ 300) và tên ứng viên (≤ 120) đếm ĐIỂM MÃ như SQL: đủ trần có emoji qua nguyên vẹn; quá một điểm mã vẫn là sai khuôn', async t => {
+  const EMOJI = '🏠🔑📸🧾💧';
+  const textOf = (points, seed) => [...seed.normalize('NFC').repeat(20)].slice(0, points - [...EMOJI].length).join('') + EMOJI;
+  const warning300 = textOf(300, 'Ngày lùi 2 ngày so với hôm nay, kiểm lại trước khi ghi. '), warning301 = textOf(301, 'Ngày lùi 2 ngày so với hôm nay, kiểm lại trước khi ghi. ');
+  assert.deepEqual([[...warning300].length, warning300.length, [...warning301].length], [300, 305, 301]);
+  let warnings;
+  const env = setup(t, { respond: request => ({ ...PREVIEW(request), warnings }) });
+  const run = () => env.broker.callTool(TOKEN_A, 'crm_action_run', { action: 'probe.confirm', params: { amount: 1000, buildingName: 'Toà A' } });
+  for (const shown of [[warning300], ['🏠'.repeat(300)]]) {
+    warnings = shown;
+    const preview = JSON.parse((await run()).content[0].text);
+    assert.deepEqual([preview.outcome, preview.warnings], ['confirmation_required', shown], `${shown[0].length} UTF-16 units`);
+  }
+  for (const shown of [[warning301], ['🏠'.repeat(301)], ['a'.repeat(301)]]) {
+    warnings = shown;
+    await assert.rejects(run(), error => error.code === 'backend_unavailable', `${[...shown[0]].length} code points`);
+  }
+  // Ứng viên của name_unresolved: tên ≤ 120 điểm mã (lượt chưa gửi lệnh ghi ⇒ sai khuôn là backend_unavailable).
+  let reply;
+  const names = setup(t, { respond: () => reply });
+  const name120 = textOf(120, 'Phòng góc ban công hướng đông '), name121 = textOf(121, 'Phòng góc ban công hướng đông ');
+  reply = { kind: 'needs_input', reason: 'name_unresolved', field: 'room', wanted: '201', candidates: [{ name: name120, buildingName: textOf(120, 'Toà ') }] };
+  const unresolved = await names.call('crm_action_run', { action: 'probe.note', params: { note: 'x' } });
+  assert.deepEqual([unresolved.reason, unresolved.candidates], ['name_unresolved', [{ name: name120, buildingName: textOf(120, 'Toà ') }]]);
+  reply = { ...reply, candidates: [{ name: name121, buildingName: 'Toà A' }] };
+  await assert.rejects(names.broker.callTool(TOKEN_A, 'crm_action_run', { action: 'probe.note', params: { note: 'x' } }), error => error.code === 'backend_unavailable');
+});
+
 test('lượt 14: lượt đồng ý tới khi trần cả lời gọi đã tiêu quá 25 % ⇒ timeout TRƯỚC khi đổi token, không gửi lệnh ghi; gọi lại kịp giờ ⇒ ghi', async t => {
   // Nghiệm thu 24/10 trên TEST: dựng quyền 8,4 s / trần 15 s ⇒ lệnh ghi bị cắt ⇒ action_outcome_unknown (không biên nhận, không phiếu).
   let slow = 0;

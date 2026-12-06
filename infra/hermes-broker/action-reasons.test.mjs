@@ -55,16 +55,35 @@ test('danh sách đóng: 22 mã chung + khối riêng từng trang, mỗi mã m�
   // Bài học (đợt 3 học có kiểm duyệt, HOC-CO-KIEM-DUYET.md mục 4.3): một mã needs_input — mọi số người dùng nêu đều không còn chờ; một mã
   // rejected (khung giờ tin tối, 20261111015658) — learning.digest gọi ngoài 20:55–21:10 giờ Việt Nam: lỗi thật, không gọi lại, câu tĩnh
   // nêu cách kết thúc cho cả job tối ([SILENT]) lẫn hội thoại (tin tự gửi 21:00).
-  assert.deepEqual([...ACTION_PAGE_REASON_BLOCKS.learning], ['learning_not_pending', 'learning_digest_outside_window']);
+  // Đợt 5 (quy tắc công ty, 20261205153214): sáu mã hỏi lại của learning.propose (review #595: + thiếu quyền xem hạng mục), trùng / va chạm
+  // cũng là hỏi lại (không phải lỗi: ba lỗi liên tiếp khoá MCP server), năm mã lỗi thật (tần suất; người duyệt, hạng mục, từ khoá, trần của
+  // learning.decide).
+  assert.deepEqual([...ACTION_PAGE_REASON_BLOCKS.learning], ['learning_not_pending', 'learning_digest_outside_window', 'learning_rule_incomplete',
+    'learning_rule_phrase_invalid', 'learning_rule_text_invalid', 'learning_rule_category_not_allowed', 'learning_rule_category_view_required',
+    'learning_rule_direction_ambiguous',
+    'learning_rule_duplicate', 'learning_rule_conflict', 'learning_rule_rate_limited', 'learning_rule_approver_required', 'learning_rule_category_unusable',
+    'learning_rule_keywords_full',
+    'learning_rule_capacity']);
+  assert.deepEqual(ACTION_PAGE_REASON_BLOCKS.learning.filter(code => code.startsWith('learning_rule_') && ACTION_REASONS[code].form === 'rejected'),
+    ['learning_rule_rate_limited', 'learning_rule_approver_required', 'learning_rule_category_unusable', 'learning_rule_keywords_full',
+      'learning_rule_capacity']);
+  // Câu dùng được: nêu lý do VÀ việc làm tiếp (đổi gì / hỏi ai / làm ở đâu); câu của lô quyết định nói rõ "chưa duyệt gì".
+  for (const code of ACTION_PAGE_REASON_BLOCKS.learning.filter(code => code.startsWith('learning_rule_')))
+    assert.match(ACTION_REASONS[code].text, /(Hỏi|Nhờ|Báo|Bỏ|hỏi|nhờ)/, code);
+  for (const code of ['learning_rule_approver_required', 'learning_rule_category_unusable', 'learning_rule_keywords_full',
+    'learning_rule_capacity'])
+    assert.match(ACTION_REASONS[code].text, /chưa duyệt gì/, code);
+  assert.equal(ACTION_REASONS.learning_rule_rate_limited.retry, 'later');
+  assert.match(ACTION_REASONS.learning_rule_category_view_required.text, /Xem loại thu chi.*quy tắc chữ/);
   assert.equal(ACTION_REASONS.learning_not_pending.form, 'needs_input');
   assert.deepEqual([ACTION_REASONS.learning_digest_outside_window.form, ACTION_REASONS.learning_digest_outside_window.retry], ['rejected', 'never']);
   assert.match(ACTION_REASONS.learning_digest_outside_window.text, /Không gọi lại, không tự soạn tin.*\[SILENT\].*21:00/);
   // Đúng sáu khối theo thứ tự gộp (Thu chi, Hợp đồng, Công việc, Hoá đơn, Sale, Bài học); tổng = 22 chung + 5 Thu chi + 15 Hợp đồng
-  // + 7 Công việc + 28 Hoá đơn + 7 Sale + 2 Bài học.
+  // + 7 Công việc + 28 Hoá đơn + 7 Sale + 15 Bài học (Đợt 5: + 8 hỏi lại, + 5 lỗi thật).
   assert.deepEqual(Object.keys(ACTION_PAGE_REASON_BLOCKS), ['expense', 'contract', 'task', 'invoice', 'sale', 'learning']);
-  assert.equal(ACTION_REASON_CODES.length, 22 + 5 + 15 + 7 + 28 + 7 + 2);
-  assert.equal(ACTION_INPUT_REASONS.length, 8 + 7 + 2 + 9 + 1);
-  assert.equal(ACTION_REJECT_REASONS.length, 14 + 5 + 8 + 5 + 19 + 7 + 1);
+  assert.equal(ACTION_REASON_CODES.length, 22 + 5 + 15 + 7 + 28 + 7 + 15);
+  assert.equal(ACTION_INPUT_REASONS.length, 8 + 7 + 2 + 9 + 1 + 8);
+  assert.equal(ACTION_REJECT_REASONS.length, 14 + 5 + 8 + 5 + 19 + 7 + 1 + 5);
   assert.deepEqual([...ACTION_INPUT_REASONS, ...ACTION_REJECT_REASONS].sort(), [...ACTION_REASON_CODES].sort(), 'mỗi mã đúng một dạng');
   const texts = new Set();
   for (const code of ACTION_REASON_CODES) {
@@ -140,7 +159,37 @@ test('mcp-http: action_rejected chuyển đúng reason + câu tĩnh; reason lạ
   problem = actionRejected('adjust_below_collected', { collected: '7300000', totalAfter: '7000000' });
   assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'adjust_below_collected',
     detail: `${ACTION_REASONS.adjust_below_collected.text} Đã thu 7.300.000đ; tổng sau điều chỉnh 7.000.000đ.` });
-  assert.equal(Object.hasOwn(actionRejected('period_locked', { month: '2026-08' }), 'facts'), false, 'mã không khai facts');
+  assert.equal(Object.hasOwn(actionRejected('cashbook_not_held', { month: '2026-08' }), 'facts'), false, 'mã không khai facts');
+  assert.equal(Object.hasOwn(actionRejected('period_locked', { month: '2026-08' }), 'facts'), false, 'thiếu khoá bắt buộc của khuôn');
+  // 04/12/2026: khoá kỳ kèm dữ kiện (loại khoá, tháng, toà / sổ, MỌI khoản dính khoá) ⇒ câu ghép THAY câu tĩnh, kết bằng lối ra.
+  problem = actionRejected('period_locked', { lock: 'cashbook', unit: 'item', month: '2026-11', building: 'A1', cashbook: 'Tiền mặt A',
+    through: '2026-11-30', rows: '2', otherRows: '4-5' });
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'period_locked', detail: 'Không ghi được. Khoản 2: sổ quỹ "Tiền mặt A" đã chốt tới ngày '
+    + '30/11/2026, ngày phiếu thuộc tháng 11/2026 (toà A1). Khoản 4–5 cũng rơi vào kỳ hoặc sổ đã chốt (khác tháng, toà hoặc sổ). Cách xử lý: lập lại với '
+    + 'ngày hôm nay (ngày làm việc ghi vào nội dung), hoặc nhờ người giữ sổ mở lại sổ quỹ.' });
+  problem = actionRejected('period_locked', { lock: 'profit', unit: 'row', month: '2026-10', building: 'A1', rows: '1-3, 7' });
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'period_locked', detail: 'Không ghi được. Dòng 1–3, 7 (số dòng bảng kê): ngày phiếu rơi '
+    + 'vào tháng 10/2026 của toà A1, tháng này đã chốt lợi nhuận. Cách xử lý: lập lại với ngày hôm nay (ngày làm việc ghi vào nội dung), hoặc nhờ chủ công '
+    + 'ty mở khoá tháng ở tab Chốt LN.' });
+  // 05/12/2026 (review PR #583): tên toà đã có chữ "Toà / Tòa" không lặp "toà Toà A"; hôm nay cũng dính khoá (today=locked) ⇒ không đưa lối ra
+  // "lập lại với ngày hôm nay" (vòng lặp), chỉ nhờ người giữ sổ / chủ công ty mở khoá.
+  problem = actionRejected('period_locked', { lock: 'cashbook', unit: 'row', month: '2026-12', building: 'Toà A', cashbook: 'Tiền mặt A',
+    through: '2026-12-05', rows: '1-5', today: 'locked' });
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'period_locked', detail: 'Không ghi được. Dòng 1–5 (số dòng bảng kê): sổ quỹ "Tiền mặt A" '
+    + 'đã chốt tới ngày 05/12/2026, ngày phiếu thuộc tháng 12/2026 (Toà A). Ngày hôm nay cũng đang bị khoá. Cách xử lý: nhờ người giữ sổ mở lại sổ quỹ.' });
+  problem = actionRejected('period_locked', { lock: 'profit', unit: 'item', month: '2026-12', building: 'Tòa B', rows: '2', today: 'locked' });
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'period_locked', detail: 'Không ghi được. Khoản 2: ngày phiếu rơi vào tháng 12/2026 '
+    + 'của Tòa B, tháng này đã chốt lợi nhuận. Ngày hôm nay cũng đang bị khoá. Cách xử lý: nhờ chủ công ty mở khoá tháng ở tab Chốt LN.' });
+  assert.match(actionRejected('period_locked', { lock: 'profit', unit: 'item', month: '2026-10', building: 'TOA 3', rows: '2' }).detail, /của TOA 3, tháng này/);
+  assert.match(actionRejected('period_locked', { lock: 'profit', unit: 'item', month: '2026-10', building: 'Toàn Phát', rows: '2' }).detail, /của toà Toàn Phát, tháng này/);
+  assert.equal(actionRejected('period_locked', { lock: 'profit', unit: 'item', month: '2026-10', building: 'A1', rows: '2', today: 'yes' }).detail,
+    ACTION_REASONS.period_locked.text, 'today chỉ nhận locked');
+  for (const facts of [{ lock: 'profit', unit: 'item', month: '2026-10', building: 'A\nB', rows: '2' }, { lock: 'other', unit: 'item', month: '2026-10',
+    building: 'A1', rows: '2' }, { lock: 'profit', unit: 'item', month: '2026-10', building: 'A1', rows: '2;3' }]) {
+    assert.equal(actionRejected('period_locked', facts).detail, ACTION_REASONS.period_locked.text, JSON.stringify(facts));
+  }
+  problem = Object.assign(forged('period_locked', ACTION_REASONS.period_locked.text), { facts: { lock: 'profit', unit: 'item', month: '2026-10', building: 'A1', rows: '2' } });
+  assert.deepEqual(await invoke(), { error: 'action_rejected' }, 'câu không khớp dữ kiện');
   assert.equal(actionRejected('period_closed', { month: 'tok-PRIVATE' }).detail, ACTION_REASONS.period_closed.text);
   for (const [facts, detail] of [[{ month: 'tok-PRIVATE' }, `${ACTION_REASONS.period_closed.text} Tháng đã chốt: tok-PRIVATE.`],
     [{ month: '2026-08' }, `${ACTION_REASONS.period_closed.text} Tháng đã chốt: 09/2026.`], [undefined, `${ACTION_REASONS.period_closed.text} Tháng đã chốt: 08/2026.`]]) {

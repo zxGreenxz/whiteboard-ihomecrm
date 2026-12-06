@@ -26,7 +26,9 @@ export const HERMES_INVOICE_ACTION_KEYS = Object.freeze(['thu_tien.collect_trans
 // Đợt 3 học có kiểm duyệt (20261105025453): khoá riêng Hermes của trang Bài học (learning.digest / learning.decide, learning-action-contract.mjs),
 // seed TẮT; quyền CRM giao vào = users.edit (cùng quyền trang web "Bài học chờ duyệt"). Khối riêng: không nối vào HERMES_ACTION_FOUNDATION_KEYS
 // (test khoá 14 khoá của seed M2). Phạm vi 'organization': đề xuất của cả công ty, không gắn toà, không cần chọn phạm vi toà.
-export const HERMES_LEARNING_ACTION_KEYS = Object.freeze(['assistant.learning_review']);
+// Đợt 5 bot Zalo (20261205153214): assistant.learning_propose = learning.propose (người đã ghép đề xuất QUY TẮC CÔNG TY — chỉ tạo đề xuất
+// chờ quản trị duyệt), seed TẮT; quyền CRM giao vào = buildings.view (mọi nhân viên có), bật ở migration riêng.
+export const HERMES_LEARNING_ACTION_KEYS = Object.freeze(['assistant.learning_review', 'assistant.learning_propose']);
 const BEFORE_W2 = Object.freeze({
   [TASK_ACTION]: Object.freeze({ mode: 'action', resource: 'building' }),
   [ROOM_PASS_ACTION]: Object.freeze({ mode: 'action', resource: 'building' }),

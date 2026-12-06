@@ -1,4 +1,4 @@
-// Frozen contracts for seventy-four forward migrations (eight of 20261019, the B2
+// Frozen contracts for seventy-eight forward migrations (eight of 20261019, the B2
 // receivables fast read 20261020101836, the B5c receivables building name
 // 20261020171321, its step 2 for every list domain 20261020173818, the R2a
 // summary of every list read 20261020233934, the R2c largest voucher of each
@@ -112,6 +112,15 @@
 // alone: the recovery of a token that expired at most seven days ago while the connection is unrevoked and the session intact (ACTIVE or
 // RESERVED, not quarantined, itself expired at most seven days ago) — the same lock order and live membership / policy / limit checks as a renewal, five minutes of life, no
 // envelope returned — 20261113131751.
+// Quy tắc công ty (05/12, Đợt 5 bot Zalo): 20261205153214 — the learning step rebuilt from the 20261111015658 body (learning.propose hands
+// off to a new INVOKER step BEFORE the users.edit gate; learning.decide adds the two rule kinds, the company-wide effect text, category-rule
+// warnings and the rule precheck in the preview and before the receipt; learning.digest unchanged; signature, DEFINER and the
+// authenticated-only grant unchanged) and the shared decision core rebuilt from the 20261031041523 body (approving applies company rules in
+// the same transaction: category keyword under FOR UPDATE + the web keyword-editor check, or one 'approval' row of the new
+// app_private.hermes_company_rules store); eleven new private INVOKER helpers (text clean/redaction, phrase, category ok / editor /
+// resolve / check / warnings, rules room, rule JSON, rules precheck, propose step) and one DEFINER trigger guard of the store — none of them
+// executable by any role but the owner; four new DEFINER RPCs executable only by authenticated (company rules for crm_auth_context, review,
+// stop, create). Its revoke also names hermes_learning_ingest. The activation file 20261205164035 has no function statement.
 // Digests cover complete normalized function definitions, including mode, path and body.
 // Change only after source review; do not learn expectations from source at runtime.
 export const FORWARD_ACL_BLOCKS = [
@@ -278,14 +287,30 @@ export const FORWARD_FUNCTIONS = [
   {"name":"app_private.hermes_learning_proposal_json_v1","sourcePath":"supabase/migrations/20261031041523_hermes_learning_proposals_v1.sql","sha256":"379bdaff20cd9d4e4daf4065788133d7c3ebed0325cc825b72869534e734b10d","args":"r app_private.hermes_learning_proposals"},
   {"name":"app_private.hermes_learning_admin_v1","sourcePath":"supabase/migrations/20261031041523_hermes_learning_proposals_v1.sql","sha256":"30624d4ba99c25c052126f0e92c801605e8b2f614c8a0c2b4b38957b1d8d41c7","args":"p_org uuid"},
   {"name":"app_private.hermes_learning_result_v1","sourcePath":"supabase/migrations/20261031041523_hermes_learning_proposals_v1.sql","sha256":"faa253a14ee8b6e4bc0fb9fd8229b8d3e97452e5d6ea7761d6a5d1b85d322e87","args":"p_org uuid,p_ids uuid[],p_decision text,p_replayed boolean"},
-  {"name":"app_private.hermes_learning_apply_v1","sourcePath":"supabase/migrations/20261031041523_hermes_learning_proposals_v1.sql","sha256":"d44931224a9549305e43ab434d45e8953d4ed1d9136aa13fa6a30b5153dbaf4a","args":"p_actor uuid,p_org uuid,p_ids uuid[],p_decision text,p_note text, p_request uuid,p_via text"},
+  {"name":"app_private.hermes_learning_apply_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"a7ee29506a450b8669c32e8aefda877a7211912ea7f8daa60b60b1ca2bd1b5c1","args":"p_actor uuid,p_org uuid,p_ids uuid[],p_decision text,p_note text, p_request uuid,p_via text"},
   {"name":"public.hermes_learning_review_v1","sourcePath":"supabase/migrations/20261031041523_hermes_learning_proposals_v1.sql","sha256":"bdcc8c3f54f8e3c211a135736bbebd2674d95fdfbec5322aff0ea07a1db84223","args":"p jsonb"},
   {"name":"public.hermes_learning_decide_v1","sourcePath":"supabase/migrations/20261031041523_hermes_learning_proposals_v1.sql","sha256":"3ed78862d7f5aef6a9bf2ff355eb1bab04348bc01751b11973c3bace719fd8f2","args":"p jsonb"},
   {"name":"app_private.hermes_store_learning_ingest_v1","sourcePath":"supabase/migrations/20261031041523_hermes_learning_proposals_v1.sql","sha256":"7a4b99b98dc443715583a8dd9e51c1113ae80a7a608e150208349e8039b1c575","args":"p jsonb"},
   {"name":"app_private.hermes_learning_digest_window_v1","sourcePath":"supabase/migrations/20261111015658_hermes_learning_digest_window_v1.sql","sha256":"b6c10aa8fc3dc79935ee99ecf24d44db524e7e16b9c153d9fea532db5d7215a6","args":"p_at timestamptz"},
   {"name":"app_private.hermes_learning_digest_window_open_v1","sourcePath":"supabase/migrations/20261111015658_hermes_learning_digest_window_v1.sql","sha256":"37ae7d47dd52059472655b9d22233c4a4a973a2f12bd2f2071017d4a78e16be5","args":""},
-  {"name":"app_private.hermes_learning_action_step_v1","sourcePath":"supabase/migrations/20261111015658_hermes_learning_digest_window_v1.sql","sha256":"d068f08a2099e50216edd7900095586dfd58138408266c8a6338f7118b8cd425","args":"p_binding jsonb,p_action text,p_phase text,p_request_id uuid, p_params jsonb,p_resolved jsonb,p_expected_basis text"},
-  {"name":"public.hermes_learning_action_v1","sourcePath":"supabase/migrations/20261105025453_hermes_learning_action_v1.sql","sha256":"a333e54c9a42083f2d678bdab1be5d2c8661179f292802987aff16cfde77a6f1","args":"p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb, p_resolved jsonb DEFAULT NULL,p_expected_basis text DEFAULT NULL"}
+  {"name":"app_private.hermes_learning_action_step_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"a562f4156b7013293e2eca3e30310cd8b0969afcbe1b33456e8c14e1f6a30a44","args":"p_binding jsonb,p_action text,p_phase text,p_request_id uuid, p_params jsonb,p_resolved jsonb,p_expected_basis text"},
+  {"name":"public.hermes_learning_action_v1","sourcePath":"supabase/migrations/20261105025453_hermes_learning_action_v1.sql","sha256":"a333e54c9a42083f2d678bdab1be5d2c8661179f292802987aff16cfde77a6f1","args":"p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb, p_resolved jsonb DEFAULT NULL,p_expected_basis text DEFAULT NULL"},
+  {"name":"app_private.hermes_rule_text_clean_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"a1d6a93d104d54286fd0f0dbc5db63150fbe45b52efe8586b4204c3eb74461e1","args":"p_text text"},
+  {"name":"app_private.hermes_rule_phrase_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"26864c69e45974e41519fd3ff1e69d873a59b77e941e0f21af58a14f3e7cbd59","args":"p_text text"},
+  {"name":"app_private.hermes_rule_category_ok_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"35e0ebefe576c9a281afafeb3dd6b94d284f7210dd37c926f9f0b0adb939740a","args":"p_org uuid,p_type uuid,p_direction text"},
+  {"name":"app_private.hermes_rule_category_editor_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"397d147079b080b1ea4db9022e7d4137e04c9afbc7333b7a6aad07cf5b0d4208","args":"p_org uuid"},
+  {"name":"app_private.hermes_rule_category_resolve_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"fe5b3bb4875fd9d2a985702245653a934f1f7d9b80cf0de14750bb489bd95434","args":"p_org uuid,p_direction text,p_name text"},
+  {"name":"app_private.hermes_rule_category_check_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"57a59fb386dc4cf145da6eb206b45ed1b274e13de28d4a9210dd6731a3750930","args":"p_org uuid,p_direction text,p_type uuid,p_phrase text"},
+  {"name":"app_private.hermes_rule_category_warnings_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"a4204f44fe8d8ce46c18ccf42f9888ebddbe8c9ff7994588f9a2814216208a46","args":"p_check jsonb,p_phrase text,p_prefix text"},
+  {"name":"app_private.hermes_company_rules_room_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"a6d83abb66e328fa642e378c667b684f604ed8198821c65c6beff6a980691f0d","args":"p_org uuid,p_add_count integer,p_add_chars integer"},
+  {"name":"app_private.hermes_company_rules_guard_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"3dcae5c79d717234a49ed41fa2cd61b41b44dec5656565cdf3f301ea6703b19c","args":""},
+  {"name":"app_private.hermes_company_rule_json_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"bd2e0041ca66dc32aa6d7e720b487e1eba3cedab58fc5f22fe88e92398cc9b12","args":"r app_private.hermes_company_rules"},
+  {"name":"app_private.hermes_learning_rules_precheck_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"639d4c36a920987a335b03826c1ec1d9cb46047490f9dc84b22673bd578dcb4b","args":"p_org uuid,p_ids uuid[]"},
+  {"name":"app_private.hermes_learning_propose_step_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"6bd6ea5e6825d7c8696a90d5f27db870b8c18f859cadf08f36db54f230660aa3","args":"p_binding jsonb,p_phase text,p_request_id uuid,p_params jsonb, p_resolved jsonb,p_expected_basis text"},
+  {"name":"public.hermes_company_rules_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"c314928e4e99674e3530534b26ccb5e401d64018b58f2be0dddc7fc0533345cb","args":"p_organization_id uuid"},
+  {"name":"public.hermes_company_rules_review_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"f016f2ea148aa963bbd81cd9800beb91ad32e4fc7ad23b8aa7a037c205cb914d","args":"p jsonb"},
+  {"name":"public.hermes_company_rule_stop_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"068996730092c656971ece461a6b9664b06fcd8f597ed6d19f90d6405b9722d2","args":"p jsonb"},
+  {"name":"public.hermes_company_rule_create_v1","sourcePath":"supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql","sha256":"1adea1790b11943c6bf418c32b9c36cc5d1798299c1fb2154c362bbe59cfacb3","args":"p jsonb"}
 ];
 
 // Reviewed bodies that a later forward migration replaced with CREATE OR REPLACE.
@@ -388,7 +413,9 @@ export const FORWARD_SUPERSEDED = [
   {"name":"app_private.hermes_learning_guard_v1","sourcePath":"supabase/migrations/20261031041523_hermes_learning_proposals_v1.sql","sha256":"8d2f4cdfb3e403973455c8df49d0bce08d9d1163eef418975b1ce5242d835faf"},
   {"name":"public.hermes_zalo_binding_v1","sourcePath":"supabase/migrations/20261019034850_hermes_zalo_stable_binding_v1.sql","sha256":"892bfb86084d8285c497a56a0be88810ec5ebf6dd7a8cc203c184137d6b55106"},
   {"name":"app_private.hermes_learning_action_step_v1","sourcePath":"supabase/migrations/20261105025453_hermes_learning_action_v1.sql","sha256":"ec118241c78f720e1afe2193ab2fb0deb5841b1dc029a9054603a94278f44103","args":"p_binding jsonb,p_action text,p_phase text,p_request_id uuid, p_params jsonb,p_resolved jsonb,p_expected_basis text"},
-  {"name":"app_private.hermes_store_renew_connection_v1","sourcePath":"supabase/migrations/20261019034754_hermes_inherit_crm_limits_v1.sql","sha256":"f64f2e2f868860307c5ee5f294afaf2e9d057f113fb93b57fd70c54b1b1000a6","args":"p jsonb"}
+  {"name":"app_private.hermes_store_renew_connection_v1","sourcePath":"supabase/migrations/20261019034754_hermes_inherit_crm_limits_v1.sql","sha256":"f64f2e2f868860307c5ee5f294afaf2e9d057f113fb93b57fd70c54b1b1000a6","args":"p jsonb"},
+  {"name":"app_private.hermes_learning_apply_v1","sourcePath":"supabase/migrations/20261031041523_hermes_learning_proposals_v1.sql","sha256":"d44931224a9549305e43ab434d45e8953d4ed1d9136aa13fa6a30b5153dbaf4a","args":"p_actor uuid,p_org uuid,p_ids uuid[],p_decision text,p_note text, p_request uuid,p_via text"},
+  {"name":"app_private.hermes_learning_action_step_v1","sourcePath":"supabase/migrations/20261111015658_hermes_learning_digest_window_v1.sql","sha256":"d068f08a2099e50216edd7900095586dfd58138408266c8a6338f7118b8cd425","args":"p_binding jsonb,p_action text,p_phase text,p_request_id uuid, p_params jsonb,p_resolved jsonb,p_expected_basis text"}
 ];
 
 export const INHERITED_CRM_ACL = [

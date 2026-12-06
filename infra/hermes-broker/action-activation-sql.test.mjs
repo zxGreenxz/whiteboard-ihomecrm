@@ -27,6 +27,10 @@ import { TASK_ACTIONS } from './task-actions-contract.mjs';
 // Trang Bài học (đợt 3 học có kiểm duyệt, HOC-CO-KIEM-DUYET.md mục 4.4): file bật CHÈN đúng hai dòng chính sách đã duyệt (LEARNING_POLICIES)
 // rồi bật khoá assistant.learning_review; file lùi tắt khoá + xoá hai dòng. Fixture dựng production SAU khi áp 20261105025453 (khoá seed
 // TẮT, chưa có dòng learning.*, bảng đề xuất có cột announced_at).
+// Bài học / đề xuất quy tắc công ty (Đợt 5 bot Zalo, HOC-CO-KIEM-DUYET.md mục 7): file bật riêng 20261205164035 CHÈN đúng một dòng
+// learning.propose rồi bật khoá assistant.learning_propose; file lùi tắt khoá + xoá dòng. Fixture dựng production SAU khi áp
+// 20261205153214 (khoá seed TẮT, có bảng quy tắc chữ hermes_company_rules). Hai trang Bài học độc lập: file của trang này không đụng dòng
+// hay khoá của trang kia.
 // Kiểm đột biến: HERMES_ACTIVATION_SQL_MUTATION=<tên trong MUTATIONS> đổi SQL CHỈ trong bộ nhớ của lần chạy này ⇒ test phải đỏ.
 const lf = text => text.replaceAll('\r\n', '\n');
 const migration = slug => {
@@ -46,17 +50,26 @@ const fnStatement = (sql, name) => {
   return sql.slice(from, sql.indexOf('$fn$;', sql.indexOf('AS $fn$', from) + 7) + 5);
 };
 
+const prefixed = prefix => id => id.startsWith(prefix);
+const LEARNING_REVIEW_ACTIONS = LEARNING_ACTIONS.filter(action => 'assistant.learning_review' === action.key);
+const LEARNING_PROPOSE_ACTIONS = LEARNING_ACTIONS.filter(action => 'assistant.learning_propose' === action.key);
+const isAction = actions => id => actions.some(action => action.id === id);
+// owns: dòng chính sách thuộc trang; name: phần tên trong mã lỗi hermes_<name>_activation_* / hermes_<name>_revert_* (mặc định = tên trang).
 const PAGES = Object.freeze({
-  contract: { slug: 'hermes_contract_actions_activation_v1', prefix: 'contract.', actions: CONTRACT_ACTIONS },
+  contract: { slug: 'hermes_contract_actions_activation_v1', owns: prefixed('contract.'), actions: CONTRACT_ACTIONS },
   // The October rollout predates voucher photos and the dedicated Zalo statement capability.
-  expense: { slug: 'hermes_expense_actions_activation_v1', prefix: 'expense.',
+  expense: { slug: 'hermes_expense_actions_activation_v1', owns: prefixed('expense.'),
     actions: EXPENSE_ACTIONS.filter(action => action.key !== EXPENSE_ADD_PHOTO.key && action.key !== EXPENSE_STATEMENT.key) },
-  invoice:{ slug: 'hermes_invoice_actions_activation_v1', prefix: 'invoice.', actions: INVOICE_ACTIONS },
-  // inserted: tiền tố các dòng chính sách mà CHÍNH file bật chèn (file lùi xoá lại); trang khác chỉ bật khoá.
-  task: { slug: 'hermes_task_actions_activation_v1', prefix: 'task.', actions: TASK_ACTIONS, inserted: 'task.recurring_' },
-  learning: { slug: 'hermes_learning_actions_activation_v1', prefix: 'learning.', actions: LEARNING_ACTIONS, inserted: 'learning.' },
+  invoice:{ slug: 'hermes_invoice_actions_activation_v1', owns: prefixed('invoice.'), actions: INVOICE_ACTIONS },
+  // inserted: các dòng chính sách mà CHÍNH file bật chèn (file lùi xoá lại); trang khác chỉ bật khoá.
+  task: { slug: 'hermes_task_actions_activation_v1', owns: prefixed('task.'), actions: TASK_ACTIONS, inserted: prefixed('task.recurring_') },
+  learning: { slug: 'hermes_learning_actions_activation_v1', owns: isAction(LEARNING_REVIEW_ACTIONS), actions: LEARNING_REVIEW_ACTIONS,
+    inserted: isAction(LEARNING_REVIEW_ACTIONS) },
+  learningPropose: { slug: 'hermes_learning_propose_activation_v1', name: 'learning_propose', owns: isAction(LEARNING_PROPOSE_ACTIONS),
+    actions: LEARNING_PROPOSE_ACTIONS, inserted: isAction(LEARNING_PROPOSE_ACTIONS) },
 });
-const insertedByActivation = row => Object.values(PAGES).some(spec => spec.inserted && row[0].startsWith(spec.inserted));
+const nameOf = page => PAGES[page].name ?? page;
+const insertedByActivation = row => Object.values(PAGES).some(spec => spec.inserted && spec.inserted(row[0]));
 // Bước ghi chính của mỗi trang + khung chung mà khối kiểm phụ thuộc BẮT BUỘC phải hỏi (bỏ khỏi danh sách ⇒ đỏ).
 const SHARED_REQUIRED = ['public.hermes_action_capabilities_v1(uuid)', 'app_private.hermes_action_guard_v1(jsonb,text)',
   'app_private.hermes_action_receipt_begin_v1(jsonb,text,uuid,jsonb)', 'app_private.hermes_action_receipt_finish_v1(jsonb,text,uuid,jsonb,text,text)',
@@ -79,12 +92,19 @@ const PAGE_REQUIRED = {
   learning: ['public.hermes_learning_action_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
     'app_private.hermes_learning_action_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
     'app_private.hermes_learning_admin_v1(uuid)', 'app_private.hermes_learning_apply_v1(uuid,uuid,uuid[],text,text,uuid,text)'],
+  learningPropose: ['public.hermes_learning_action_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
+    'app_private.hermes_learning_action_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
+    'app_private.hermes_learning_propose_step_v1(jsonb,text,uuid,jsonb,jsonb,text)',
+    'app_private.hermes_learning_apply_v1(uuid,uuid,uuid[],text,text,uuid,text)', 'public.hermes_company_rules_v1(uuid)'],
 };
 // HOC-CO-KIEM-DUYET.md mục 4.4 (bản chủ duyệt): digest chỉ ghi sổ "đã báo" ⇒ never; decide là bản ghi quyết định một lần ⇒ always.
 const LEARNING_POLICIES = [
   ['learning.decide', 'assistant.learning_review', 'users.edit', 'reversible', 'always', true],
   ['learning.digest', 'assistant.learning_review', 'users.edit', 'reversible', 'never', true],
 ];
+// HOC-CO-KIEM-DUYET.md mục 7 (mặc định điều phối, chờ chủ chốt): mọi nhân viên đề xuất được (buildings.view); bước SQL chỉ tạo đề xuất
+// CHỜ và luôn xem trước ⇒ always.
+const PROPOSE_POLICY = ['learning.propose', 'assistant.learning_propose', 'buildings.view', 'reversible', 'always', true];
 // CONG-VIEC-THAO-TAC-GHI.md mục 22 (bản chủ duyệt): bốn dòng chính sách việc định kỳ.
 const RECURRING_POLICIES = [
   ['task.recurring_create', 'tasks.create', 'tasks.create', 'reversible', 'always', true],
@@ -101,6 +121,8 @@ const PROD_REGISTRY = {
   'tasks.create': true, 'tasks.delete': false, 'tasks.edit': true, 'thu_tien.collect_transfer': false,
   // Sau khi áp 20261105025453 (đợt 3 học có kiểm duyệt, tiền điều kiện của file bật trang Bài học): khoá seed TẮT.
   'assistant.learning_review': false,
+  // Sau khi áp 20261205153214 (quy tắc công ty, tiền điều kiện của file bật learning.propose): khoá seed TẮT.
+  'assistant.learning_propose': false,
 };
 const PROD_READ = ['contracts.view', 'tasks.view'];
 // Trạng thái sau khi áp 20261030050424 (tiền điều kiện của file TC): dòng khoá riêng TẮT và vỏ Sale có cổng báo cọc. Vỏ là stub; rào
@@ -158,6 +180,15 @@ const MUTATIONS = {
     ' THEN']],
   'revert-learning-keeps-policies': ['revert:learning', ['DELETE FROM app_private.hermes_action_policies WHERE action=ANY(learning_actions);', ''],
     ["\n    OR EXISTS(SELECT 1 FROM app_private.hermes_action_policies WHERE action=ANY(learning_actions)) THEN", ' THEN']],
+  'forward-learning-propose-never': ['forward:learningPropose', ["('learning.propose','assistant.learning_propose','buildings.view','reversible','always',true)",
+    "('learning.propose','assistant.learning_propose','buildings.view','reversible','never',true)"]],
+  'forward-learning-propose-users-edit': ['forward:learningPropose', ["'assistant.learning_propose','buildings.view'", "'assistant.learning_propose','users.edit'"]],
+  'forward-skip-learning-propose-policy-check': ['forward:learningPropose', ["THEN\n    RAISE EXCEPTION 'hermes_learning_propose_activation_policy_invalid'",
+    "AND false THEN\n    RAISE EXCEPTION 'hermes_learning_propose_activation_policy_invalid'"]],
+  'forward-learning-propose-skip-rules-table': ['forward:learningPropose', ["\n    OR to_regclass('app_private.hermes_company_rules') IS NULL THEN", ' THEN']],
+  'revert-learning-propose-keeps-policy': ['revert:learningPropose', ["DELETE FROM app_private.hermes_action_policies WHERE action='learning.propose';", ''],
+    ["\n    OR EXISTS(SELECT 1 FROM app_private.hermes_action_policies WHERE action='learning.propose') THEN", ' THEN']],
+  'revert-learning-propose-skip-legacy-fence': ['revert:learningPropose', ['IF legacy>0 THEN', 'IF false THEN']],
 };
 const mutationName = process.env.HERMES_ACTIVATION_SQL_MUTATION;
 assert(!mutationName || Object.hasOwn(MUTATIONS, mutationName), `unknown mutation ${mutationName}`);
@@ -194,6 +225,7 @@ async function fixture(t) {
     CREATE TABLE public.job_recurrence_rules(id uuid PRIMARY KEY);
     CREATE TABLE public.job_recurrence_occurrences(rule_id uuid);
     CREATE TABLE app_private.hermes_learning_proposals(id uuid PRIMARY KEY,announced_at timestamptz);
+    CREATE TABLE app_private.hermes_company_rules(id uuid PRIMARY KEY);
     ${statement(FOUNDATION, 'CREATE TABLE IF NOT EXISTS app_private.hermes_action_policies(', ';\n')}
     ${statement(FOUNDATION, 'CREATE TABLE IF NOT EXISTS app_private.hermes_action_receipts(', ';\n')}
     ${fnStatement(INHERIT, 'app_private.hermes_project_connection_limits_v2')}
@@ -317,7 +349,7 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
       for (const page of Object.keys(PAGES)) await db.exec(plain(FORWARD[page]));
       const rows = await policies(), on = await registry();
       for (const [page, spec] of Object.entries(PAGES)) {
-        const sql = rows.filter(row => row[0].startsWith(spec.prefix));
+        const sql = rows.filter(row => spec.owns(row[0]));
         assert.deepEqual(sql.map(row => row[0]).sort(), spec.actions.map(action => action.id).sort(), page);
         for (const action of spec.actions) {
           const row = sql.find(item => item[0] === action.id);
@@ -326,7 +358,8 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
         }
       }
       assert.deepEqual(rows.filter(row => row[0].startsWith('task.recurring_')), RECURRING_POLICIES);
-      assert.deepEqual(rows.filter(row => row[0].startsWith('learning.')), LEARNING_POLICIES, 'Bài học: đúng hai dòng mục 4.4');
+      assert.deepEqual(rows.filter(row => row[0].startsWith('learning.')), [...LEARNING_POLICIES, PROPOSE_POLICY],
+        'Bài học: đúng hai dòng mục 4.4 + một dòng learning.propose mục 7');
       assert.deepEqual(rows.filter(row => !insertedByActivation(row)), BASE.policies, 'dòng cũ không đổi');
     });
   });
@@ -355,7 +388,7 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
 
   await t.test('thiếu phụ thuộc ⇒ dừng TRƯỚC khi ghi: từng hàm, bảng, trigger chiếu lại, dòng chính sách, dòng registry', async () => {
     for (const [page, spec] of Object.entries(PAGES)) {
-      const name = page;
+      const name = nameOf(page);
       await inCase(async () => {
         for (const signature of signaturesOf(FORWARD[page])) {
           await db.exec('SAVEPOINT drop_one');
@@ -374,6 +407,15 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
             [`INSERT INTO app_private.hermes_action_policies(action,capability,crm_permission,action_class,confirm,private_only)
               VALUES('learning.extra','assistant.learning_review','users.edit','reversible','never',true)`, 'hermes_learning_activation_policy_invalid'],
             ['ALTER TABLE app_private.hermes_learning_proposals DROP COLUMN announced_at', 'hermes_learning_activation_dependencies_missing'],
+          // Đề xuất quy tắc: dòng learning.propose có sẵn khác bản này, thao tác khác dùng khoá, hay thiếu kho quy tắc chữ ⇒ dừng.
+          ] : page === 'learningPropose' ? [
+            [`INSERT INTO app_private.hermes_action_policies(action,capability,crm_permission,action_class,confirm,private_only)
+              VALUES('learning.propose','assistant.learning_propose','buildings.view','reversible','never',true)`, 'hermes_learning_propose_activation_policy_invalid'],
+            [`INSERT INTO app_private.hermes_action_policies(action,capability,crm_permission,action_class,confirm,private_only)
+              VALUES('learning.propose','assistant.learning_propose','users.edit','reversible','always',true)`, 'hermes_learning_propose_activation_policy_invalid'],
+            [`INSERT INTO app_private.hermes_action_policies(action,capability,crm_permission,action_class,confirm,private_only)
+              VALUES('learning.extra','assistant.learning_propose','buildings.view','reversible','always',true)`, 'hermes_learning_propose_activation_policy_invalid'],
+            ['DROP TABLE app_private.hermes_company_rules', 'hermes_learning_propose_activation_dependencies_missing'],
           ] : [[`UPDATE app_private.hermes_action_policies SET capability='rooms.edit' WHERE action='${spec.actions[0].id}'`,
             `hermes_${name}_activation_policy_missing: ${spec.actions[0].id}`]]),
           [`DELETE FROM app_private.hermes_capabilities WHERE capability='${pageKeys(page)[0]}'`, `hermes_${name}_activation_registry_invalid`],
@@ -400,7 +442,7 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
       await db.exec(setup);
       await refused(plain(FORWARD.expense), 'hermes_expense_activation_sale_deposit_gate_missing');
       assert.deepEqual(await enabledActionKeys(), Object.keys(PROD_REGISTRY).filter(key => PROD_REGISTRY[key]).sort(), `${label}: không khoá nào bật`);
-      for (const page of ['contract', 'invoice', 'task', 'learning']) {
+      for (const page of ['contract', 'invoice', 'task', 'learning', 'learningPropose']) {
         await db.exec('SAVEPOINT other_page');
         await db.exec(plain(FORWARD[page]));
         await db.exec('ROLLBACK TO SAVEPOINT other_page');
@@ -433,7 +475,7 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
       const off = page === 'task' ? ['tasks.delete'] : pageKeys(page);
       for (const [key, on] of Object.entries(after)) assert.equal(on, off.includes(key) ? false : all.registry[key], `${page}: ${key}`);
       const inserted = PAGES[page].inserted;
-      assert.deepEqual(rows, inserted ? all.policies.filter(row => !row[0].startsWith(inserted)) : all.policies, `${page}: chính sách`);
+      assert.deepEqual(rows, inserted ? all.policies.filter(row => !inserted(row[0])) : all.policies, `${page}: chính sách`);
       const projected = (await connections())[INHERIT_ALL].action;
       for (const key of off) assert.equal(projected.includes(key), false, `${page}: ${key} rời kết nối inherit_crm`);
       assert.deepEqual((await connections())[LEGACY], BASE.connections[LEGACY]);
@@ -450,7 +492,7 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
       const before = { registry: await registry(), policies: await policies() };
       const held = page === 'task' ? 'tasks.delete' : pageKeys(page)[0];
       await db.query('UPDATE app_private.hermes_connections SET action_capabilities=array_append(action_capabilities,$1) WHERE id=$2', [held, LEGACY]);
-      await refused(plain(REVERT[page]), `hermes_${page}_revert_blocked`);
+      await refused(plain(REVERT[page]), `hermes_${nameOf(page)}_revert_blocked`);
       assert.deepEqual({ registry: await registry(), policies: await policies() }, before, page);
       // Cùng khoá ở kết nối legacy đã REVOKED thì không chặn.
       await db.query("UPDATE app_private.hermes_connections SET state='REVOKED',revoked_at=clock_timestamp() WHERE id=$1", [LEGACY]);

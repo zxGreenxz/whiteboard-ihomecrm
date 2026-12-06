@@ -158,3 +158,18 @@ test('Thu chi lượt 20: hạng mục chi chưa nêu có NHIỀU gợi ý ⇒ g
     "Phòng '201' khớp nhiều: 201, 201 — hỏi người dùng nêu rõ.");
   for (const listParam of ['', 'voucher codes', 7, '1x']) assert.throws(() => nameUnresolvedDetail({ field: 'voucher', wanted: 'x', listParam }), /invalid_name_detail/, String(listParam));
 });
+
+test('review #595: ask (learning.propose) ⇒ hạng mục chưa nêu luôn hỏi người dùng, không "gọi lại NGAY", không "gợi ý đầu khớp nhất"', () => {
+  const two = [{ name: 'Tiếp thị' }, { name: 'Chi dịch vụ' }];
+  assert.equal(nameUnresolvedDetail({ field: 'category', wanted: '', why: 'unspecified', candidates: two, ask: true }),
+    'Chưa nêu hạng mục; gợi ý: Tiếp thị, Chi dịch vụ — hỏi người dùng chọn một, không tự chọn.');
+  assert.equal(nameUnresolvedDetail({ field: 'category', wanted: '', why: 'unspecified', candidates: two.slice(0, 1), ask: true }),
+    'Chưa nêu hạng mục; gợi ý: Tiếp thị — hỏi người dùng chọn một, không tự chọn.');
+  assert.equal(nameUnresolvedDetail({ field: 'category', wanted: '', why: 'unspecified', ask: true }), 'Chưa nêu hạng mục; hỏi người dùng.');
+  for (const candidates of [two, two.slice(0, 1)])
+    assert.doesNotMatch(nameUnresolvedDetail({ field: 'category', wanted: '', why: 'unspecified', candidates, ask: true }), /gọi lại NGAY|khớp nhất/);
+  // ask chỉ đổi ca "chưa nêu": mơ hồ / không thấy giữ câu cũ; ask sai kiểu ⇒ lỗi.
+  assert.equal(nameUnresolvedDetail({ field: 'category', wanted: 'chi', why: 'ambiguous', candidates: two, ask: true }),
+    nameUnresolvedDetail({ field: 'category', wanted: 'chi', why: 'ambiguous', candidates: two }));
+  assert.throws(() => nameUnresolvedDetail({ field: 'category', wanted: '', why: 'unspecified', ask: 'yes' }), /invalid_name_detail/);
+});
