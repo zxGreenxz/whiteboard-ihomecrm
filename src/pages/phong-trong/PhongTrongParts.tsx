@@ -1,7 +1,8 @@
 import { hasPrecontractDeposit } from './depositHold';
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isRoomVideo } from '@/lib/roomMedia';
 import { testMediaSource } from '@/lib/storage/testMedia';
+import { r2ThumbUrl } from '@/lib/storage/r2Config';
 import { Icon, amenIcon } from "./icons";
 import {
   STATUS_META, fmtPrice, GENERAL_POLICY,
@@ -28,26 +29,6 @@ function ExitHoldLine({ r }: { r: Room }) {
   );
 }
 
-/* ===== Summary strip ===== */
-export function Summary({ rooms }: { rooms: Room[] }) {
-  const c: Record<string, number> = { free: 0, soon: 0, rented: 0, pass: 0, locked: 0 };
-  rooms.forEach((r) => { c[r.status]++; });
-  const items: [RoomStatus, string][] = [["free", "Trống sẵn"], ["soon", "Sắp trống"], ["pass", "Khách pass"], ["rented", "Đã thuê"]];
-  // Chốt tạm chỉ có trong app; trang công khai không bao giờ có ô này.
-  if (c.locked) items.splice(3, 0, ["locked", "Chốt tạm"]);
-  return (
-    <div className="summary">
-      {items.map(([k, lbl]) => (
-        <div className="sm-item" key={k}>
-          <i className="sm-swatch" style={{ background: stColor(k) }} />
-          <span className="sm-num">{c[k]}</span>
-          <span className="sm-lbl">{lbl}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /* ===== Filter bar ===== */
 /** Dải giá (đơn vị: triệu/tháng — Room.price). Biên: đúng 4tr và 5tr thuộc dải giữa. */
 export const PRICE_BANDS: { id: string; label: string; test: (p: number) => boolean }[] = [
@@ -57,34 +38,36 @@ export const PRICE_BANDS: { id: string; label: string; test: (p: number) => bool
   { id: "gt5", label: "> 5tr",   test: (p: number) => p > 5 },
 ];
 
-export function FilterBar({ showRented, setShowRented, band, setBand }: {
-  showRented?: boolean; setShowRented?: (v: boolean) => void;
-  band: string; setBand: (v: string) => void;
-}) {
+/** Nhãn dải giá theo id; id lạ (khoá localStorage cũ) → «Mọi giá». */
+export const priceBandLabel = (id: string) => (PRICE_BANDS.find((b) => b.id === id) ?? PRICE_BANDS[0]).label;
+
+/**
+ * Ô chọn Khoảng giá gọn một chip (đầu trang điện thoại chỉ còn ~150 px): <select> thật phủ trong
+ * suốt lên mặt chip ⇒ điện thoại mở bảng chọn gốc của máy, vùng chạm ≥ 44 px, đọc được bằng trình đọc màn hình.
+ */
+export function PriceBandSelect({ band, setBand }: { band: string; setBand: (v: string) => void }) {
+  const current = PRICE_BANDS.find((b) => b.id === band) ?? PRICE_BANDS[0];
   return (
-    <div className="filters">
-      {PRICE_BANDS.map((b) => (
-        <button key={b.id} className={"fchip" + (band === b.id ? " on" : "")} onClick={() => setBand(b.id)}>
-          {band === b.id && b.id !== "all" ? <Icon.Money /> : null}{b.label}
-        </button>
-      ))}
-      {setShowRented && (
-        <button className={"fchip" + (showRented ? " on" : "")} onClick={() => setShowRented(!showRented)}>
-          {showRented ? <Icon.Check /> : <Icon.Dot />} Hiện phòng đã thuê
-        </button>
-      )}
-    </div>
+    <label className={"band-pick" + (current.id !== "all" ? " on" : "")}>
+      <span className="band-face" aria-hidden="true"><Icon.Money />{current.label}<Icon.Chevron className="band-chev" /></span>
+      <select aria-label="Khoảng giá" value={current.id} onChange={(e) => setBand(e.target.value)}>
+        {PRICE_BANDS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+      </select>
+    </label>
   );
 }
 
 /* ===== List view ===== */
+/** Bề ngang ảnh nhỏ cho ô ảnh thẻ phòng / ảnh toà (cột ~400px, màn mật độ 2x). Chỉ dùng khi bật VITE_R2_IMAGE_RESIZE. */
+const CARD_THUMB_PX = 800;
+
 export function RoomCard({ r, onOpen }: { r: Room; onOpen: (r: Room) => void }) {
   const cover = r.images?.find(url => !isRoomVideo(url));
   const impRef = useRoomImpression<HTMLDivElement>(r);
   return (
     <div className="room-card" ref={impRef} onClick={() => onOpen(r)}>
       <div className="rc-photo">
-        {cover ? <img className="rc-img" src={testMediaSource(cover)} alt={r.type} loading="lazy" decoding="async" /> : <div className="rc-img" aria-label="Chưa có ảnh phòng" />}
+        {cover ? <img className="rc-img" src={testMediaSource(r2ThumbUrl(cover, CARD_THUMB_PX))} alt={r.type} loading="lazy" decoding="async" /> : <div className="rc-img" aria-label="Chưa có ảnh phòng" />}
         <span className="rc-badge">
           <i className="bd" style={{ background: stColor(r.status) }} />{r.saleFact?.label || SM[r.status].label}
         </span>
@@ -176,7 +159,7 @@ export function OverviewView({
           <div className="ov-bld" key={b.id}>
             {b.images && b.images.length > 0 && (
               <img
-                src={testMediaSource(b.images[0])}
+                src={testMediaSource(r2ThumbUrl(b.images[0], CARD_THUMB_PX))}
                 alt={b.name}
                 loading="lazy"
                 style={{ width: "100%", height: 116, objectFit: "cover", display: "block" }}
@@ -199,7 +182,7 @@ export function OverviewView({
                     rel="noopener noreferrer"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <Icon.Chat />Zalo
+                    <span className="ovh-zalo-face"><Icon.Chat />Zalo</span>
                   </a>}
                   {b.phone && <a className="ovh-call" href={"tel:" + b.phone.replace(/\s/g, "")} onClick={(e) => e.stopPropagation()}>
                     <Icon.Phone /><span className="ovh-phone">{b.phone}</span>
@@ -289,7 +272,51 @@ function OvRow({ r, onOpen }: { r: Room; onOpen: (r: Room) => void }) {
   );
 }
 
-/* ===== Floor plan (coordinate canvas, scale-to-fit) ===== */
+/* ===== Floor plan (sơ đồ toạ độ: vừa bề ngang khi còn đọc được, không thì cuộn ngang) ===== */
+/** Cạnh ngắn nhất của ô phòng sau khi thu (px): ≥ 44 px vùng chạm và đủ chỗ cho số phòng + giá + diện tích. */
+export const FLOOR_MIN_ROOM_PX = 64;
+
+/**
+ * Hệ số thu phóng một tầng. Trước 06/12/2026 luôn ép vừa bề ngang ⇒ toà nhiều phòng (1392QT) chữ còn
+ * ~3,5 px. Nay: vừa bề ngang nếu ô phòng nhỏ nhất vẫn ≥ FLOOR_MIN_ROOM_PX, không thì giữ cỡ đó và để
+ * khung cuộn ngang. Không phóng to tầng nhỏ quá cỡ thiết kế (tối đa 1), trừ khi ô gốc nhỏ hơn mức tối thiểu.
+ */
+export function floorScale(fp: { canvasW: number; rooms: { w: number; h: number }[] }, viewportW: number): number {
+  const fit = viewportW > 0 && fp.canvasW > 0 ? Math.min(1, viewportW / fp.canvasW) : 1;
+  const sides = fp.rooms.map((r) => Math.min(r.w, r.h)).filter((v) => v > 0);
+  if (!sides.length) return fit;
+  const readable = FLOOR_MIN_ROOM_PX / Math.min(...sides);
+  return Math.min(Math.max(fit, readable), Math.max(1, readable));
+}
+
+/** Kéo chuột để cuộn ngang sơ đồ (máy tính); vừa kéo xong thì nhả chuột không tính là bấm phòng. */
+function useDragPan(ref: React.RefObject<HTMLDivElement>) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let down = false, moved = false, startX = 0, startLeft = 0;
+    const onDown = (e: MouseEvent) => { if (e.button !== 0) return; down = true; moved = false; startX = e.clientX; startLeft = el.scrollLeft; };
+    const onMove = (e: MouseEvent) => {
+      if (!down) return;
+      const dx = e.clientX - startX;
+      if (!moved && Math.abs(dx) > 4) { moved = true; el.classList.add("dragging"); }
+      if (moved) { el.scrollLeft = startLeft - dx; e.preventDefault(); }
+    };
+    const onUp = () => { if (!down) return; down = false; el.classList.remove("dragging"); if (moved) window.setTimeout(() => { moved = false; }, 0); };
+    const onClick = (e: MouseEvent) => { if (!moved) return; moved = false; e.preventDefault(); e.stopPropagation(); };
+    el.addEventListener("mousedown", onDown);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    el.addEventListener("click", onClick, true);
+    return () => {
+      el.removeEventListener("mousedown", onDown);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      el.removeEventListener("click", onClick, true);
+    };
+  }, [ref]);
+}
+
 function FloorCanvas({
   fp, visible, onOpen,
 }: {
@@ -298,25 +325,31 @@ function FloorCanvas({
   onOpen: (r: Room) => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
+  const [width, setWidth] = useState(0);
+  useDragPan(wrapRef);
 
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const update = () => setScale(Math.min(1, el.clientWidth / fp.canvasW));
+    const update = () => setWidth(el.clientWidth);
     update();
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [fp.canvasW]);
+  }, []);
 
+  // Toạ độ nhân hệ số (không transform: scale) để chữ giữ cỡ đọc được; cỡ chữ bám --fp-s trong CSS.
+  const s = floorScale(fp, width);
+  const px = (v: number) => Math.round(v * s * 10) / 10;
+  const overflow = width > 0 && fp.canvasW * s > width + 1;
   return (
-    <div className="fp-viewport" ref={wrapRef}>
-      <div style={{ height: fp.canvasH * scale }}>
-        <div className="fp-canvas" style={{ width: fp.canvasW, height: fp.canvasH, transform: `scale(${scale})` }}>
-          <div className="fp-corridor" style={{ left: fp.corridor.x, top: fp.corridor.y, width: fp.corridor.w, height: fp.corridor.h }} />
+    <>
+      <div className={"fp-viewport" + (overflow ? " pan" : "")} ref={wrapRef}>
+        <div className="fp-canvas" style={{ width: px(fp.canvasW), height: px(fp.canvasH), ["--fp-s" as string]: String(Math.round(s * 1000) / 1000) }}>
+          <div className="fp-corridor" style={{ left: px(fp.corridor.x), top: px(fp.corridor.y), width: px(fp.corridor.w), height: px(fp.corridor.h) }} />
           {fp.fixtures.map((fx) => (
-            <div key={fx.id} className="fp-fixture" style={{ left: fx.x, top: fx.y, width: fx.w, height: fx.h }}>
+            <div key={fx.id} className="fp-fixture" style={{ left: px(fx.x), top: px(fx.y), width: px(fx.w), height: px(fx.h) }}>
               {fx.kind === "elevator" ? <Icon.Elevator /> : <Icon.Stairs />}
               <span className="fx-lbl">{fx.kind === "elevator" ? "Thang máy" : "Cầu thang"}</span>
             </div>
@@ -332,7 +365,7 @@ function FloorCanvas({
                 disabled={!clickable}
                 onClick={() => clickable && onOpen(r)}
                 title={`${r.code} · ${r.saleFact?.label || SM[r.status].label}`}
-                style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
+                style={{ left: px(r.x), top: px(r.y), width: px(r.w), height: px(r.h) }}
                 className={"fp-room " + r.status + (vis ? "" : " dim")}
               >
                 <span className="fr-no">{roomLabel(r)}</span>
@@ -346,7 +379,8 @@ function FloorCanvas({
           })}
         </div>
       </div>
-    </div>
+      {overflow && <div className="fp-hint">Vuốt ngang để xem hết tầng</div>}
+    </>
   );
 }
 
