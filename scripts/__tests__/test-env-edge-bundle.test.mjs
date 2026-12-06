@@ -34,9 +34,9 @@ describe('dungGoiDeploy trên mã repo thật', () => {
     expect(goi.metadata).toEqual({ entrypoint_path: ham('salary-v5-jobs', 'index.ts') });
   });
 
-  it('send-push: index.ts + policy.ts, bỏ policy.test.ts, không có _shared', () => {
+  it('send-push đóng gói bộ gửi APNs và Web Push, bỏ file test', () => {
     const goi = dungGoiDeploy('send-push');
-    expect(tenFile(goi)).toEqual([ham('send-push', 'index.ts'), ham('send-push', 'policy.ts')]);
+    expect(tenFile(goi)).toEqual([ham('send-push', 'apns.ts'), ham('send-push', 'index.ts'), ham('send-push', 'policy.ts')]);
     expect(goi.metadata).toEqual({ entrypoint_path: ham('send-push', 'index.ts') });
   });
 

@@ -196,18 +196,13 @@ export const LOGOUT_PUSH_DEADLINE_MS = 3000;
  * kéo nó vào chunk vào app; chính lần nạp đó cũng nằm trong trần chờ.
  */
 async function goDangKyPushTruocKhiThoat(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
+    await withAuthBootstrapTimeout(
       import('@/lib/push').then((push) => push.disablePushForLogout(LOGOUT_PUSH_DEADLINE_MS)),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, LOGOUT_PUSH_DEADLINE_MS);
-      }),
-    ]);
+      LOGOUT_PUSH_DEADLINE_MS,
+    );
   } catch (error) {
-    console.warn('[logout] chưa gỡ được đăng ký push (bỏ qua, vẫn đăng xuất):', error);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    if (!isAuthBootstrapTimeoutError(error)) console.warn('[logout] chưa gỡ được đăng ký push', error);
   }
 }
 

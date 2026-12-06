@@ -61,6 +61,20 @@ function addPendingMutation(
 }
 
 describe("syncAuthQueryCache", () => {
+  it.each(["SIGNED_OUT", "SIGNED_IN"] as const)("dừng APNs trước reload khi phiên A rời app (%s)", event => {
+    const client = queryClient();
+    client.setQueryData(["auth", "user"], session("user-a").user);
+    const nativeSuspend = vi.fn();
+    const page = new EventTarget();
+    page.addEventListener("ihome-auth-left", nativeSuspend);
+    vi.stubGlobal("window", page);
+    try {
+      const reload = vi.fn(() => true);
+      syncAuthQueryCache(client, event, event === "SIGNED_IN" ? session("user-b") : null, null, vi.fn(), reload, null);
+      expect(nativeSuspend).toHaveBeenCalledOnce();
+      expect(nativeSuspend.mock.invocationCallOrder[0]).toBeLessThan(reload.mock.invocationCallOrder[0]!);
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("drops principal-bound query and mutation state before publishing user B then null", () => {
     const client = queryClient();
     const fetchDashboard = vi.fn(async () => "fresh-dashboard");

@@ -33,6 +33,7 @@ function slotLine(slot: GpsSlot): { text: string; where: string; warn: boolean }
 }
 
 function PairCard({ hasDevice }: { hasDevice: boolean }) {
+  const iPhone = navigator.userAgent.includes("iHomeCRM-Attendance/");
   const start = useStartGpsPair();
   const code = start.data;
   const begin = async () => {
@@ -46,10 +47,11 @@ function PairCard({ hasDevice }: { hasDevice: boolean }) {
     <Card label="Cài app và ghép máy">
       <CardTitle icon={<Download className="h-[18px] w-[18px] text-primary" aria-hidden="true" />}>{hasDevice ? "Ghép máy khác" : "Cài app và ghép máy"}</CardTitle>
       <ol className="ml-4 list-decimal space-y-1 text-[13px] text-slate-700">
-        <li>Tải app <a className="font-semibold text-primary underline" href={GPS_CHECKIN_APK.url}>iHome Điểm danh {GPS_CHECKIN_APK.version}</a> về máy Android rồi cài.</li>
+        {iPhone ? <li>Dùng ngay iPhone này để ghi hành trình.</li> : <li>Tải app <a className="font-semibold text-primary underline" href={GPS_CHECKIN_APK.url}>iHome Điểm danh {GPS_CHECKIN_APK.version}</a> về máy Android rồi cài.</li>}
         <li>Bấm «Tạo mã ghép máy», rồi mở app bằng nút bên dưới. Nếu đang dùng máy khác, gõ mã vào app.</li>
-        <li>Trong app, cho phép vị trí «Luôn cho phép» và tắt tiết kiệm pin cho app.</li>
+        <li>{iPhone ? "Chọn Vị trí → Luôn luôn và bật Vị trí chính xác cho iHomeCRM." : "Trong app, cho phép vị trí «Luôn cho phép» và tắt tiết kiệm pin cho app."}</li>
       </ol>
+      {iPhone && <a className="font-semibold text-primary underline" href="ihomediemdanh://settings">Quản lý GPS trên iPhone này</a>}
       {code ? (
         <div className="space-y-2 rounded-xl bg-slate-100 p-3 text-center">
           <div className="font-mono text-2xl font-bold tracking-widest">{code.code}</div>
@@ -124,7 +126,10 @@ function DeviceCards({ status, device }: { status: GpsMyStatus; device: GpsDevic
         <CardTitle>Máy của bạn</CardTitle>
         <HealthRow ok title="App điểm danh" detail={`đã ghép${state.model ? ` · ${state.model}` : ""}`} />
         <HealthRow ok={state.locationPermission === "always"} title="Quyền vị trí" detail={permissionLabel(state.locationPermission)} />
-        <HealthRow ok={state.batteryOptimizationIgnored === true} title="Chạy nền" detail={state.batteryOptimizationIgnored ? "không bị tiết kiệm pin chặn" : "cần tắt tiết kiệm pin cho app"} />
+        {state.manufacturer === "Apple" ? (
+          <HealthRow ok={state.locationPermission === "always"} title="Chạy nền trên iPhone"
+            detail={state.locationPermission === "always" ? "đã cấp vị trí Luôn luôn" : "cần cấp vị trí Luôn luôn"} />
+        ) : <HealthRow ok={state.batteryOptimizationIgnored === true} title="Chạy nền" detail={state.batteryOptimizationIgnored ? "không bị tiết kiệm pin chặn" : "cần tắt tiết kiệm pin cho app"} />}
         <HealthRow ok={(state.batteryPct ?? 100) > 15} title="Pin" detail={state.batteryPct != null ? `${state.batteryPct}%` : "chưa rõ"} />
       </Card>
 

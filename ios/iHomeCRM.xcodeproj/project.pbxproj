@@ -65,6 +65,11 @@
 			<key>children</key>
 			<array>
 				<string>000000000000000000000006</string>
+				<string>000000000000000000000A10</string>
+				<string>000000000000000000000A11</string>
+				<string>000000000000000000000A12</string>
+				<string>000000000000000000000A13</string>
+				<string>000000000000000000000A14</string>
 				<string>000000000000000000000007</string>
 			</array>
 			<key>sourceTree</key>
@@ -107,6 +112,96 @@
 			<string>000000000000000000000008</string>
 			<key>productType</key>
 			<string>com.apple.product-type.application</string>
+		</dict>
+		<key>000000000000000000000A10</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>AttendanceSchedule.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>000000000000000000000B10</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>000000000000000000000A10</string>
+		</dict>
+		<key>000000000000000000000A11</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>AttendanceStorage.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>000000000000000000000B11</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>000000000000000000000A11</string>
+		</dict>
+		<key>000000000000000000000A12</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>AttendanceAPI.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>000000000000000000000B12</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>000000000000000000000A12</string>
+		</dict>
+		<key>000000000000000000000A13</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>AttendanceTracker.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>000000000000000000000B13</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>000000000000000000000A13</string>
+		</dict>
+		<key>000000000000000000000A14</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>AttendancePanel.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>000000000000000000000B14</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>000000000000000000000A14</string>
 		</dict>
 		<key>000000000000000000000006</key>
 		<dict>
@@ -166,6 +261,11 @@
 			<key>files</key>
 			<array>
 				<string>000000000000000000000009</string>
+				<string>000000000000000000000B10</string>
+				<string>000000000000000000000B11</string>
+				<string>000000000000000000000B12</string>
+				<string>000000000000000000000B13</string>
+				<string>000000000000000000000B14</string>
 			</array>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<string>0</string>
@@ -278,6 +378,8 @@
 				<string>$(TARGET_NAME)</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>com.ihomecrm.mobile</string>
+				<key>CODE_SIGN_ENTITLEMENTS</key>
+				<string>iHomeCRM/iHomeCRM.entitlements</string>
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -290,6 +392,8 @@
 				<string>1,2</string>
 				<key>SUPPORTED_PLATFORMS</key>
 				<string>iphoneos iphonesimulator</string>
+				<key>INFOPLIST_FILE</key>
+				<string>iHomeCRM/AttendanceInfo.plist</string>
 				<key>GENERATE_INFOPLIST_FILE</key>
 				<string>YES</string>
 				<key>INFOPLIST_KEY_UILaunchScreen_Generation</key>
@@ -326,6 +430,8 @@
 				<string>$(TARGET_NAME)</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>com.ihomecrm.mobile</string>
+				<key>CODE_SIGN_ENTITLEMENTS</key>
+				<string>iHomeCRM/iHomeCRM.entitlements</string>
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -338,6 +444,8 @@
 				<string>1,2</string>
 				<key>SUPPORTED_PLATFORMS</key>
 				<string>iphoneos iphonesimulator</string>
+				<key>INFOPLIST_FILE</key>
+				<string>iHomeCRM/AttendanceInfo.plist</string>
 				<key>GENERATE_INFOPLIST_FILE</key>
 				<string>YES</string>
 				<key>INFOPLIST_KEY_UILaunchScreen_Generation</key>

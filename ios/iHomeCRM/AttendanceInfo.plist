@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Ghi vị trí theo lịch điểm danh của bạn và gửi các mốc về CRM.</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>Ghi hành trình trong khung giờ điểm danh kể cả khi khóa màn hình. Bạn có thể tạm dừng trong mục Điểm danh GPS.</string>
+    <key>UIBackgroundModes</key>
+    <array><string>location</string><string>fetch</string></array>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array><string>com.ihomecrm.mobile.attendance.refresh</string></array>
+    <key>UIApplicationShortcutItems</key>
+    <array>
+        <dict>
+            <key>UIApplicationShortcutItemType</key><string>com.ihomecrm.mobile.attendance</string>
+            <key>UIApplicationShortcutItemTitle</key><string>Điểm danh GPS</string>
+            <key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypeLocation</string>
+        </dict>
+    </array>
+</dict>
+</plist>

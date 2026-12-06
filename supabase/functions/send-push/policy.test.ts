@@ -1,5 +1,6 @@
 // Test hàm thuần của send-push: data trong payload (hợp đồng plan 2026-10-21 §4) và quy tắc DUPLICATE.
 import assert from 'node:assert/strict';
+import { apnsPayload, apnsToken, providerToken, releaseFilter, sendApns, unavailablePushOutcome } from './apns.ts';
 import {
   buildPushData,
   buildPushPayload,
@@ -14,6 +15,73 @@ const USER = '7a7a7a7a-0000-4000-8000-000000000001';
 const OTHER = '7a7a7a7a-0000-4000-8000-000000000002';
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const NOW = Date.parse('2026-10-21T08:00:00Z');
+
+Deno.test('an unavailable APNs or VAPID provider cannot stop the shared drain', () => {
+  assert.equal(unavailablePushOutcome(false, true), 'PROVIDER_ERROR');
+  assert.equal(unavailablePushOutcome(true, false), 'PROVIDER_ERROR');
+  assert.equal(unavailablePushOutcome(false, false), 'CONFIG_ERROR');
+});
+
+Deno.test('revocation requires the raw device credential, old owner and installation', async () => {
+  const input = { userId: USER, deviceId: uuid(1), proof: 'ab'.repeat(32) };
+  const filter = await releaseFilter(input);
+  assert.equal(filter?.id, input.deviceId);
+  assert.equal(filter?.user_id, USER);
+  assert.notEqual(filter?.auth, input.proof);
+  assert.match(filter!.auth, /^[0-9a-f]{64}$/);
+  assert.notDeepEqual(await releaseFilter({ ...input, proof: filter!.auth }), filter);
+  assert.equal(await releaseFilter({ ...input, userId: 'other' }), null);
+  assert.equal(await releaseFilter({ ...input, proof: '' }), null);
+});
+
+Deno.test('a late 410 older than the latest Apple registration cannot prune the device', async () => {
+  const rejected: typeof fetch = () => Promise.resolve(Response.json({ reason: 'Unregistered', timestamp: NOW }, { status: 410 }));
+  await assert.rejects(sendApns('apns://com.ihomecrm.mobile/abcd', '{}', 'jwt', rejected,
+    new Date(NOW + 1000).toISOString()), { statusCode: 503 });
+});
+
+Deno.test('APNs alert fits 4096 bytes and preserves the account, company and newest notification', () => {
+  const ids = Array.from({ length: 20 }, (_, i) => uuid(i + 1));
+  const payload = apnsPayload('Tiêu đề', 'Thông báo nhiều byte 🔔'.repeat(500), '/tasks',
+    { notificationIds: ids, organizationId: ORG, userId: OTHER, aps: { sound: 'bad' } }, USER);
+  assert.ok(utf8len(payload) <= 4096);
+  const parsed = JSON.parse(payload);
+  assert.equal(parsed.aps.sound, 'default');
+  assert.equal(parsed.aps.alert.title, 'Tiêu đề');
+  assert.deepEqual(parsed.crm, { userId: USER, url: '/tasks', organizationId: ORG, notificationIds: ids });
+});
+
+Deno.test('APNs signs ES256 with Apple Team ID and reuses its provider token', async () => {
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const pem = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey))));
+  const token = await providerToken('team', 'kid', pem, NOW);
+  assert.equal(await providerToken('team', 'kid', pem, NOW + 10_000), token);
+  const [header, claims, signature] = token.split('.');
+  assert.deepEqual(JSON.parse(atob(header)), { alg: 'ES256', kid: 'kid' });
+  assert.deepEqual(JSON.parse(atob(claims)), { iss: 'team', iat: Math.floor(NOW / 1000) });
+  const bytes = Uint8Array.from(atob(signature.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  assert.equal(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pair.publicKey, bytes,
+    new TextEncoder().encode(header + '.' + claims)), true);
+});
+
+Deno.test('TestFlight uses the fixed production Apple provider and classifies token retirement independently', async () => {
+  const endpoint = 'apns://com.ihomecrm.mobile/abcdef';
+  assert.throws(() => apnsToken('apns://other/abcdef'));
+  await sendApns(endpoint, '{}', 'jwt', (url, init) => {
+    assert.equal(url, 'https://api.push.apple.com/3/device/abcdef');
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get('apns-topic'), 'com.ihomecrm.mobile');
+    assert.equal(headers.get('authorization'), 'bearer jwt');
+    assert.equal(headers.get('apns-push-type'), 'alert');
+    assert.equal(init?.redirect, 'error');
+    return Promise.resolve(new Response(null, { status: 200 }));
+  });
+  for (const [status, reason, statusCode] of [[410, 'Unregistered', 410], [400, 'BadDeviceToken', 410],
+    [404, 'BadPath', 400], [403, 'InvalidProviderToken', 403], [429, 'TooManyRequests', 429]] as const) {
+    await assert.rejects(sendApns(endpoint, '{}', 'jwt', () => Promise.resolve(Response.json({ reason }, { status }))),
+      { statusCode });
+  }
+});
 
 // ── data ─────────────────────────────────────────────────────────────────────────────────────
 

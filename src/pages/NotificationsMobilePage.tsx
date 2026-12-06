@@ -1,7 +1,7 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { SkeletonBar } from '@/components/loading/LoadingState';
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   CheckCheck,
@@ -30,7 +30,8 @@ import {
   type Notification,
   type NotificationType,
 } from "@/hooks/useNotifications";
-import { useNotificationInbox, type InboxTab } from "@/hooks/useNotificationPages";
+import { useNotificationById, useNotificationInbox, type InboxTab } from "@/hooks/useNotificationPages";
+import { laUuid } from '@/lib/notifications/notificationIds';
 import { format, formatDistanceToNow } from "date-fns";
 import { vi } from "date-fns/locale";
 import { usePersistedState } from "@/hooks/usePersistedState";
@@ -114,6 +115,9 @@ const relTime = (iso: string) => {
  */
 export default function NotificationsMobilePage() {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const requestedId = params.get('thongBao');
+  const detail = useNotificationById(requestedId);
   const [tab, setTab] = usePersistedState<InboxTab>("flt:notifications-mb:tab", "all");
   const [type, setType] = usePersistedState<NotificationType | "all">("flt:notifications-mb:type", "all");
   // Giữ BẢN CHỤP dòng đang xem: mở chi tiết ở tab "Chưa đọc" đánh dấu đọc ⇒ dòng rời
@@ -163,7 +167,22 @@ export default function NotificationsMobilePage() {
   }, [type, setType, list.length, typeCounts]);
 
   // Bản mới nhất nếu còn trong danh sách đã tải, không thì bản chụp lúc mở.
-  const current = sel ? list.find((n) => n.id === sel.id) ?? sel : undefined;
+  const current = requestedId ? detail.data : sel ? list.find((n) => n.id === sel.id) ?? sel : undefined;
+  const marked = useRef<string | null>(null);
+  useEffect(() => {
+    if (detail.data?.status === 'PENDING' && marked.current !== detail.data.id) {
+      marked.current = detail.data.id;
+      markAsRead.mutate(detail.data.id);
+    }
+  }, [detail.data, markAsRead]);
+  const closeDetail = () => {
+    setSel(null);
+    if (requestedId) {
+      const next = new URLSearchParams(params);
+      next.delete('thongBao');
+      setParams(next, { replace: true });
+    }
+  };
 
   const openDetail = (n: Notification) => {
     if (n.status === "PENDING") markAsRead.mutate(n.id);
@@ -186,6 +205,14 @@ export default function NotificationsMobilePage() {
     : null;
 
   // ---- Chi tiết bản tin ----
+  if (requestedId && !current) {
+    const message = detail.isError ? 'Chưa tải được thông báo.'
+      : !laUuid(requestedId) || detail.data === null ? 'Thông báo đã bị gỡ hoặc không còn trong hộp thư của bạn.' : 'Đang mở thông báo…';
+    return <div className="cm-stage"><div className="cm-app"><div className="mtop">
+      <button className="mback" onClick={closeDetail} aria-label="Quay lại"><ArrowLeft /></button>
+      <h1>Chi tiết bản tin</h1></div><div className="mbody"><p role="status">{message}</p>
+      {detail.isError && <button onClick={() => void detail.refetch()}>Tải lại</button>}</div></div></div>;
+  }
   if (current) {
     const meta = metaOfRow(current);
     const HeroIcon = meta.Icon;
@@ -196,7 +223,7 @@ export default function NotificationsMobilePage() {
         <div className="cm-app">
           <div className="route route-anim">
             <div className="mtop">
-              <button className="mback" onClick={() => setSel(null)} aria-label="Quay lại">
+              <button className="mback" onClick={closeDetail} aria-label="Quay lại">
                 <ArrowLeft />
               </button>
               <div className="mtitle">
@@ -239,7 +266,7 @@ export default function NotificationsMobilePage() {
                 <button
                   className="ntd-del"
                   onClick={() => {
-                    deleteNotification.mutate(current.id, { onSuccess: () => setSel(null) });
+                    deleteNotification.mutate(current.id, { onSuccess: closeDetail });
                   }}
                 >
                   <Trash2 size={16} />
