@@ -197,6 +197,18 @@ test('action_rejected forwards reason, static detail and a relative web link onl
     assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'cancel_blocked', detail: ACTION_REASONS.cancel_blocked.text }, String(bad));
   }
   assert.equal(actionRejected('task_not_open', 'https://example.invalid').link, undefined, 'actionRejected bỏ link sai khuôn');
+  // Bảng kê Đợt 4 (review #588 Nit 1): lỗi ở phiếu THU của dòng thu hồi thứ k ⇒ incomeItem k + câu "Dòng thu hồi incomes#k: "; khuôn lệch
+  // (kèm item, ngoài 1–30, câu không khớp) ⇒ chỉ còn mã lỗi. incomeItem ngoài khuôn đi cùng câu tĩnh (khớp câu so) cũng bị chặn: khoảng
+  // 1–30 được kiểm riêng, không chỉ dựa vào phép so câu.
+  const income = k => Object.assign(actionRejected('crm_refused'), { incomeItem: k, detail: `Dòng thu hồi incomes#${k}: ${ACTION_REASONS.crm_refused.text}` });
+  problem = income(2);
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'crm_refused', detail: `Dòng thu hồi incomes#2: ${ACTION_REASONS.crm_refused.text}`, incomeItem: 2 });
+  const staticText = k => Object.assign(actionRejected('crm_refused'), { incomeItem: k });
+  for (const bad of [Object.assign(income(2), { item: 4 }), income(31), Object.assign(income(2), { incomeItem: 3 }), income('2'),
+    staticText(31), staticText(0), staticText('2'), staticText(1.5)]) {
+    problem = bad;
+    assert.deepEqual(await invoke(), { error: 'action_rejected' }, JSON.stringify([bad.item, bad.incomeItem]));
+  }
 });
 
 // R2b (21/10): a read tool called the wrong way gets invalid_request with ONE of the static routing hints of

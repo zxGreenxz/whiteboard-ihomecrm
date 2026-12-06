@@ -108,7 +108,7 @@ expense.approve  voucherCodes* list 1–10 của name(voucher), post bool (mặc
 | `evidence_required` | rejected | Phiếu chưa có chứng từ nên chưa chi được; thêm ảnh trên web hoặc chỉ duyệt. | `at least one FINALIZED evidence is required` |
 
 Các mã chung còn lại được dùng như sau:
-- `web_only`: phiếu THU, và thao tác ngoài phạm vi.
+- `web_only`: phiếu THU, và thao tác ngoài phạm vi. Ngoại lệ hẹp duy nhất (05/12/2026): dòng thu hồi trong chính bảng kê `expense.statement_create` đã được người gửi «ok» (mục 32).
 - `not_found` (needs_input): mã phiếu không thấy.
 - `date_out_of_range`: `Ngày phiếu phải nằm trong khoảng …`.
 - `not_pending`: phiếu không còn chờ duyệt; cả các câu tiếng Anh `voucher not in an approvable state` và `voucher not approvable+postable`.
@@ -685,7 +685,7 @@ expense.edit    voucherCode*, amount, category, content, payee, voucherDate, cas
 expense.cancel  voucherCode*, reason* (8–1000)
 ```
 
-- **Chỉ phiếu CHI lập tay** (`app_private.hermes_expense_manual_v1`, mới): phiếu THU ⇒ `web_only`. Phiếu bị `assert_manual_voucher_v1` của web từ chối ⇒ `system_voucher` (bàn giao ⇒ `period_locked`). Riêng sửa: web cho sửa phiếu hoa hồng / trả khách thanh lý, Hermes thì không.
+- **Chỉ phiếu CHI lập tay** (`app_private.hermes_expense_manual_v1`, mới): phiếu THU ⇒ `web_only` (sửa / huỷ phiếu THU vẫn không qua bot; lập phiếu THU chỉ có ngoại lệ bảng kê ở mục 32). Phiếu bị `assert_manual_voucher_v1` của web từ chối ⇒ `system_voucher` (bàn giao ⇒ `period_locked`). Riêng sửa: web cho sửa phiếu hoa hồng / trả khách thanh lý, Hermes thì không.
 - **Sửa** (Q9 = a): chỉ phiếu chờ duyệt (hàm web từ chối phiếu khác ⇒ `not_pending`).
   - Đổi tiền, hạng mục, sổ hay toà ⇒ hàm web đòi lý do ⇒ `needs_input reason_required`.
   - Đổi tiền hoặc hạng mục chỉ khi phiếu có đúng một dòng hạng mục (mọi phiếu của Báo chi nhanh và của Hermes); nhiều dòng ⇒ `web_only`.
@@ -1303,3 +1303,68 @@ Không lọc theo `system_source` (vd `PC2609064` 01/09 `termination.refund`):
 Hướng sửa có thể làm sau (chưa làm):
 - thêm "sơn lại tường" / "sơn (lại) tường" vào lớp từ vựng của hàm dùng chung (đổi cả web, cần parity);
 - hoặc bộ chọn chỉ tính cụm "hay nói" khi trùng NGUYÊN cụm (không tách từ).
+
+## 32. Đợt 4 bảng kê Zalo — phiếu THU cho khoản thu hồi của chính bảng kê (05/12/2026)
+
+Nhánh `claude/bot-bang-ke-phieu-thu`, chồng lên #586 (Đợt 3), #583, #582. Đây là ngoại lệ hẹp DUY NHẤT của luật "phiếu THU ⇒ `web_only`" (mục 2.3, 19.1). Dòng bù trừ / thu hồi in trên chính bảng kê (vd thợ mua lại máy lạnh cũ) thành phiếu THU trong CÙNG lệnh `expense.statement_create` và CÙNG giao dịch với các phiếu chi, chỉ sau bản xem trước + «ok» thật do worker ghi nhận (Đợt 3). `expense.create`, `expense.edit` / `cancel` / `approve` và mọi thao tác khác không đổi: hạng mục THU ⇒ từ chối. Migration `20261205153000_hermes_statement_income_v1`.
+
+### 32.1 Đổi gì
+
+- **Hợp đồng công cụ.** `expense.statement_create` thêm `incomes` tuỳ chọn: 1–30 dòng `{sourceRow, buildingName, roomName?, amount, content, category?}`, số dòng chi + số dòng thu hồi ≤ 30. Dòng thu hồi không có sổ, ngày, kỳ, người nộp: phiếu thu dùng sổ (duy nhất) và ngày lập / kỳ của các phiếu chi trong bảng. Không thêm tool, không có tham số nào cho mô hình tự xác nhận. `tools/list` vẫn 63.854 B vì khuôn tham số nằm ở kết quả `crm_action_list`.
+- **Đối chiếu tổng** (connector rồi SQL `hermes_statement_plan_v1`): tổng `incomes` = −`totals.offset`, chi − thu = `totals.paid`, `sourceRow` của dòng thu hồi tăng dần và không trùng dòng chi. Lệch ⇒ `invalid_params` trước bản xem trước, câu nói đúng chỗ lệch (tổng thu hồi so với ô bù trừ, quá 30 dòng, số dòng). Không gửi `incomes` ⇒ y như Đợt 3 (khoản thu hồi lập trên web).
+- **Thu hồi lớn hơn chi** (thực trả âm, review #588 Nit 2): bot GIỮ từ chối — mặc định của điều phối 05/12/2026, chờ chủ chốt "giữ từ chối hay cho bảng thu ròng". Khuôn tham số nhận `totals.paid` âm để connector nói đúng lý do: "Tổng thu hồi của bảng (X đ) lớn hơn tổng chi (Y đ) nên thực trả âm; bot chỉ lập bảng kê có thực trả từ 0 đ trở lên. Bảng này lập trên web …", không dùng câu "đối chiếu số thứ tự dòng". SQL vẫn từ chối (điều kiện riêng trong `plan_v1`); hàm gắn kế hoạch chỉ trả `invalid_params` nên câu báo nằm ở connector.
+- **Giải dòng thu hồi** (`app_private.hermes_statement_income_resolve_v1`, INVOKER, `search_path=''`, chỉ tham chiếu `public.*`, vỏ gọi theo OID ngay sau lõi giải phiếu chi): toà / phòng bằng `hermes_write_name_resolve_v2` trong `buildingIds` của lệnh; hạng mục THU chỉ lấy trong tập do vỏ truyền vào (`p_usable`).
+- **Tập hạng mục THU dùng được** (review #588 N1). Nguồn DUY NHẤT là hàm kiểm của bước ghi `hermes_statement_income_category_ok_v1` (DEFINER). Vỏ gọi `app_private.hermes_statement_income_types_v1(công ty của bối cảnh)` (DEFINER, cấp cho `authenticated` chỉ để vỏ gọi theo OID; chỉ trả khi người gọi là thành viên ACTIVE của đúng công ty đó, công ty khác / thành viên không ACTIVE ⇒ rỗng, nên không thành kênh dò công ty khác). Hàm trả id các hạng mục qua hàm kiểm và truyền cho bộ giải. Vì tính DEFINER, RLS phiếu theo toà của người gửi (`income_expenses_select_rbac`) không làm tập lệch: hạng mục đã gắn phiếu hệ thống ở toà người gửi không thấy vẫn bị loại. Bộ giải chỉ lọc thêm công ty và loại THU, nên tập tự nhận / nhận tên / mời chọn luôn là tập con của tập bước ghi nhận. Vòng 1, bộ giải tự đánh giá "chưa gắn phiếu hệ thống" dưới RLS: người chỉ có một phần số toà được mời chọn hạng mục mà bước ghi từ chối. Điều kiện của tập:
+  - loại THU, đúng công ty;
+  - không lưu trữ / `system_only` / ẩn tay / ẩn nhập nhanh / hạn chế / cọc / chuyển nội bộ / gắn khoản phí (`fee_category`);
+  - không thuộc luồng hệ thống (`hermes_expense_system_flow_v1`);
+  - tên không phải khoản phí cố định (tiền nhà / phòng / điện / nước / cọc, internet, wifi, quản lý, vệ sinh, rác, thang máy, gửi / giữ xe, hoá đơn);
+  - chưa từng gắn với phiếu do hệ thống sinh (`system_source`) ở BẤT KỲ toà nào của công ty.
+
+  Không tên hạng mục nào viết cứng.
+- **Chọn hạng mục THU.**
+  - Người gửi nêu tên ⇒ khớp tên (bỏ dấu, không phân biệt hoa thường), rồi chuỗi con, rồi đủ từ; chỉ nhận khi đúng MỘT hạng mục khớp. Bước ghi so lại tên đã nêu với tên hạng mục: nêu một phần thì hỏi lại tên đầy đủ.
+  - Không nêu ⇒ gợi ý dùng chung `ie_category_suggest_v1(…, 'income', false)`. Chỉ nhận khi `reason = 'rule'` (đúng MỘT hạng mục khớp cụm "hay nói" / luật) và hạng mục nằm trong tập dùng được.
+  - Còn lại ⇒ `needs_input` `category` kèm tối đa 8 hạng mục dùng được (hạng mục được gợi ý, nếu có, đứng đầu).
+- **Quyền lập phiếu thu** (`app_private.hermes_statement_income_right_v1`, DEFINER, không cấp cho vai nào). Soi như hàm ghi web:
+  - sổ là của người gửi, hoặc người gửi đang giữ sổ ở tư cách `CUSTODIAN` / `OPERATOR` / `KNOWER` (thành viên ACTIVE, binding còn hạn);
+  - và `authorize_collaborative_income_expense_v1` đạt ở toà của MỌI dòng thu hồi.
+
+  Thiếu quyền ⇒ không chặn: `incomeMode = 'skipped'`. Bản xem trước, dòng xác nhận và biên nhận đều nói "trả lời ok thì chỉ lập phiếu chi, khoản thu hồi cần lập trên web". Không ghi phần nào của dòng thu hồi. Trên dữ liệu thật quyền lập phiếu THU rộng hơn quyền lập phiếu CHI (sổ: thêm KNOWER) nên nhánh này hầu như không xảy ra; test dùng hàm giả chặn quyền toà.
+- **Bước ghi** (`hermes_statement_write_v1`, thay thân). Kế hoạch có `incomes`:
+  - LUÔN ra bản xem trước + «ok», kể cả lệnh đúng mẫu.
+  - Bản giải phải khớp kế hoạch: có / không dòng thu hồi, số dòng, `sourceRow`.
+  - Dòng chi nằm ở nhiều sổ ⇒ hỏi MỘT sổ cho cả bảng, không đoán sổ của phiếu thu.
+  - Kiểm lại toà, phòng của từng dòng thu hồi (sai ⇒ `not_allowed`). Hạng mục kiểm lại bằng hàm kiểm: không qua (hay bộ giải đang hỏi) ⇒ `needs_input` `category` ở ĐÚNG dòng thu hồi (`item` = số dòng chi + thứ tự dòng thu hồi), ứng viên của bộ giải lọc qua hàm kiểm, không còn ứng viên thì tối đa 8 hạng mục dùng được. Không từ chối trống, không lộ tên hạng mục ngoài tập.
+  - Khoá chốt lợi nhuận và sổ đã chốt xét cả dòng thu hồi; dữ kiện khoá nêu đúng số dòng bảng kê.
+  - Nghi trùng 60 ngày trên phiếu THU đang hiệu lực: cùng toà, phòng, sổ, số tiền, nội dung, hạng mục, toà trong phạm vi người gửi. Người không xem được phiếu cũ chỉ thấy số dòng.
+  - Ảnh chụp thêm dòng thu hồi đã giải (id toà / phòng / hạng mục), các dòng hiện ra và chế độ `create` / `skipped`. Đổi bất kỳ thứ nào ⇒ mã `XT-` mới, «ok» cũ hết hiệu lực.
+  - Sau «ok»: lập phiếu chi rồi phiếu thu trong cùng giao dịch, qua ĐÚNG `public.create_income_expense_v1('INCOME', …)`, cùng sổ, cùng ngày lập, gắn cùng hai ảnh. Phiếu thu không có khách, không có hợp đồng ⇒ không đụng sổ cọc, hoá đơn, công nợ. Một dòng lỗi ⇒ lùi cả lô. Lỗi ở phiếu THU nêu `item` = số dòng chi + k; connector báo "Dòng thu hồi incomes#k: …" kèm `incomeItem` (cả nhánh `needs_input` lẫn lỗi `action_rejected`; lớp MCP chỉ cho qua đúng khuôn này), không "Khoản N" của dòng chi.
+
+  Kế hoạch không có `incomes` ⇒ thân như `20261205093000`.
+- **Dòng xác nhận** thêm "và N phiếu thu, tổng X đ, thực trả Y đ" (thiếu quyền: ", N khoản thu hồi lập trên web"). Ca dài nhất vẫn qua bộ nhận dòng của worker (phần giữa ≤ 200 ký tự) nên worker không đổi.
+- **Connector dựng sẵn tin xem trước** (`tinXemTruoc`, tất định như tin learning.digest). Tin có phiếu chi và phiếu thu tách riêng (số phiếu, tổng), thực trả, ngày lập, sổ và hạng mục từng dòng, dòng nghi trùng, câu thiếu quyền; dòng xác nhận ở cuối. Mô hình gửi nguyên văn. Biên nhận tách `vouchers` / `incomeVouchers` (thiếu quyền: `incomesSkipped` + `ghiChu`).
+- **Trạng thái phiếu thu** theo luật web (chủ chốt 27/07/2026): phiếu THU sinh ra đã duyệt (`APPROVED`, lý do `INCOME_BIRTH`), người duyệt là người gửi. Phiếu thu cùng người lập trên web cũng vậy.
+- **Không khoá chính sách mới, không công tắc riêng:** dùng chung `income_expenses.statement_create` (+ `create`, `add_photo`) với bảng kê phiếu chi.
+
+### 32.2 Kiểm
+
+Đo 05/12/2026 trên máy cục bộ (PGlite, không TEST / production), sau khi sửa theo review #588 lượt 1:
+- `infra/hermes-broker/expense-statement-confirm-sql.test.mjs` 29/29: 15 ca Đợt 3 giữ nguyên + 14 ca Đợt 4 (TC2–TC11, TC6 tập dùng được, N1 và Nit 1 của review #588, N2 / Nit mới 1, dòng chi nhiều sổ, dòng xác nhận dài nhất). Fixture bật RLS như production trên `income_expenses` / `income_expense_items` (chính sách theo toà được giao) cho MỌI ca. Người gửi của fixture chỉ có một phần số toà, phiếu hệ thống nằm ở toà người đó không thấy. Fixture áp migration hai lần, `create_income_expense_v1` là bản port của fixture Thu chi Hermes, gợi ý hạng mục dùng luật thật của migration.
+- 17 file test broker (thêm `expense-statement-input`, `mcp-http`, `action-adapter`, `action-catalog`, `contract-action`, `expense-statement-receipt`, `broker` vào 10 file của vòng 1) 199/199, `tools/list` 63.854 B ≤ 64.000 B.
+- `infra/hermes-broker/expense-statement-sql.test.mjs` (Đợt 2) 27/27.
+- Cụm test hợp đồng Hermes (7 file, gồm `hermes-durable-schema` và `hermes-private-flow`) 277/277. Sổ `STATEMENT_SURFACES` thêm hàm tập (cấp `authenticated`), ca cấp quyền sai cho từng hàm mới.
+- Hai sổ duyệt byte khác: vỏ SQL-standard dựng lại ghim ở `scripts/hermes-task-function-contract.mjs`; bộ giải `search_path=''` ghim ở `scripts/test-hermes-private-flow.mjs`. Ca trong `hermes-private-flow.test.mjs`: đổi một byte hay đổi tên file ⇒ từ chối; bộ giải lấy tập qua `p_usable`.
+- Đột biến SQL vòng 1: 72 đột biến, lượt đầu 68 chết, 4 sống (mảng `incomes` rỗng, tên nêu khớp một phần, toà rỗng trong quyền, công ty của sổ) ⇒ thêm ca, lượt hai cả 4 chết ⇒ 72/72.
+- Đột biến SQL vòng 2 (review #588): 40 đột biến trên hàm kiểm (13), hàm tập (5), bộ giải (6), vỏ (2), bước ghi hỏi lại (11), số dòng lỗi phiếu thu (2), thực trả âm ở `plan_v1` (1). 39 chết. 1 sống là tương đương: bỏ lọc công ty trong hàm tập, vì hàm kiểm đã lọc công ty.
+- Đột biến connector vòng 1: 15/18 chết. 3 sống là phép so trùng lặp có chủ ý: tổng thu ở bản xem trước so với kế hoạch (connector đã bắt tổng thu = −offset và từng dòng), số dòng thu hồi ở bản xem trước (dòng xác nhận + so từng dòng bắt), số phiếu thu ở biên nhận so với kế hoạch (so số tiền từng dòng + tổng bắt).
+- Đột biến connector vòng 2 (review #588): 14 đột biến trên `incomeItem` (lớp MCP, `broker`, `action-runtime`), câu thực trả âm và khuôn `totals.paid`. Lượt đầu 11 chết, 3 sống. Hai sống do thiếu ca: `incomeItem` ngoài 1–30 đi cùng câu tĩnh ở lớp MCP, và `incomes#k` cho thao tác khác bảng kê; đã thêm ca, cả hai chết. Một sống là nhánh thừa trong mã (`item` vẫn truyền khi đã có `incomeItem`, vì `itemDetail` ưu tiên `incomeItem`); đã bỏ nhánh. Kết quả 13/13.
+
+### 32.3 Phát hành
+
+1. Áp `20261205153000` SAU `20261205093000`. `$requires$` ghim md5 thân đang sống sau Đợt 3: write `23af65f7…`, plan `d423bc15…`, context `9a672199…`, bind `ce26da03…`, preview_sent `7443192e…`, consent `05728f2e…`, lock_facts `9890c2eb…`, date_said `2727a55f…`, draft `9aa0a9dc…`, order `2f3d9344…`, kèm thân của chính file ⇒ áp lại được.
+2. SQL lên TRƯỚC connector / skill / adapter.
+   - SQL mới + connector cũ: connector cũ không gửi `incomes` ⇒ như Đợt 3.
+   - Connector mới + SQL cũ: `plan_v1` cũ từ chối khoá lạ `incomes` ⇒ `invalid_params`, không ghi (an toàn nhưng bảng kê có dòng thu hồi không lập được).
+3. Chủ thêm từ khoá trên web cho hạng mục THU dùng để ghi khoản bán lại thiết bị cũ (gợi ý cụm ≥ 2 chữ: "máy lạnh cũ", "máy lạnh hư", "máy giặt cũ", "máy giặt hư", "tủ lạnh cũ", "tủ lạnh hư", "thu hồi máy"). Đo production 05/12 (chỉ đọc): hạng mục THU chưa có từ khoá / luật nào ⇒ hiện tại bot sẽ hỏi chọn hạng mục cho mọi dòng thu hồi. Phiên này không ghi gì lên production.
+4. Nghiệm thu bot thật bằng công ty DEMO / tài khoản thử: bảng kê có dòng thu hồi ⇒ một tin xem trước, «ok» ⇒ phiếu chi + phiếu thu cùng sổ, cùng ngày, hai ảnh trên mỗi phiếu.

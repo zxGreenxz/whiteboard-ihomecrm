@@ -745,7 +745,7 @@ test('Hermes function attributes come from the last reviewed CREATE statement',(
     ['app_private.hermes_domain_read_rows_fast_v1','app_private.hermes_expense_manual_v1','app_private.hermes_expense_resolve_core_v1',
       'app_private.hermes_invoice_edit_lookup_v1','app_private.hermes_invoice_lookup_core_v1','app_private.hermes_invoice_lookup_core_v2',
       'app_private.hermes_invoice_lookup_core_v3',
-      'app_private.hermes_invoice_meter_lookup_v1',
+      'app_private.hermes_invoice_meter_lookup_v1','app_private.hermes_statement_income_resolve_v1',
       'app_private.hermes_write_name_resolve_core_v1','app_private.hermes_write_name_resolve_core_v2','public.hermes_contract_action_lookup_v1',
       'public.hermes_contract_batch_lookup_v1','public.hermes_contract_party_lookup_v1','public.hermes_expense_category_pick_v1','public.hermes_expense_system_flow_v1','public.hermes_name_fold_v1',
       'public.hermes_read_text_v1','public.hermes_room_key_v1','public.hermes_write_name_resolve_v1',
@@ -778,4 +778,24 @@ test('write-foundation name resolution: every empty-path statement stays bound t
     assert.throws(()=>hermesFunctionAttributes([{...source,bytes:Buffer.from(text.replace(from,to))}]),/empty_path_unreviewed|task_sql_standard_source_mismatch/,from);
   }
   assert.throws(()=>hermesFunctionAttributes([{...source,path:path.replace('write_name_resolve','unreviewed')}]),/empty_path_unreviewed|task_sql_standard_source_mismatch/);
+});
+
+test('bảng kê Đợt 4: bộ giải dòng thu hồi (search_path rỗng) và vỏ SQL-standard dựng lại gắn đúng file và từng byte đã duyệt',()=>{
+  const path='supabase/migrations/20261205153000_hermes_statement_income_v1.sql';
+  const source=migrationSources().find(item=>item.path===path);assert(source);
+  const text=source.bytes.toString('utf8');
+  assert.equal(hermesFunctionAttributes([source]).get('app_private.hermes_statement_income_resolve_v1').searchPath,'');
+  assert.ok(extractFunctionDefinitions(text,path).some(item=>item.qualifiedName==='public.hermes_expense_statement_v1'&&item.bodyKind==='sql-standard'));
+  // Review #588 N1: bộ giải chỉ chọn trong tập do vỏ truyền vào, vỏ truyền đúng tập DEFINER — bỏ một trong hai là lệch byte đã duyệt.
+  for(const [from,to] of [["v_suggest->>'reason'='rule'","v_suggest->>'reason'<>'rule'"],
+    ["AND jsonb_typeof(p_params->'incomes')='array'","AND jsonb_typeof(p_params->'incomes')<>'array'"],
+    ["t.id=ANY(COALESCE(p_usable,'{}'::uuid[]))","true"],
+    ["app_private.hermes_statement_income_types_v1((ctx->>'organizationId')::uuid)","NULL::uuid[]"]]){
+    assert(text.includes(from),from);
+    const changed={...source,bytes:Buffer.from(text.replace(from,to))};
+    assert.throws(()=>{hermesFunctionAttributes([changed]);extractFunctionDefinitions(changed.bytes.toString('utf8'),path);},
+      /empty_path_unreviewed|task_sql_standard_source_mismatch/,from);
+  }
+  assert.throws(()=>hermesFunctionAttributes([{...source,path:path.replace('statement_income','unreviewed')}]),/empty_path_unreviewed/);
+  assert.throws(()=>extractFunctionDefinitions(text,path.replace('statement_income','unreviewed')),/task_sql_standard_source_mismatch/);
 });

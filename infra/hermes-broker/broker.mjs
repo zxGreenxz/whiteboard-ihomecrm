@@ -126,7 +126,9 @@ export class BrokerError extends Error {
 export const ACTION_WEB_LINK = /^\/(?!\/)[A-Za-z0-9/_?=&.%-]{0,299}$/;
 /** Số thứ tự khoản SQL báo kèm lý do. Runtime kiểm thêm giới hạn theo thao tác. */
 export const actionItem = (value, max = EXPENSE_CREATE_MAX_ITEMS) => Number.isSafeInteger(value) && value >= 1 && value <= max;
-export const itemDetail = (item, text) => actionItem(item) ? `Khoản ${item}: ${text}` : text;
+// incomeItem (bảng kê Đợt 4, review #588 Nit 1): lỗi ở phiếu THU của dòng thu hồi thứ k (1–30) nêu "Dòng thu hồi incomes#k: " thay cho "Khoản N: ".
+export const itemDetail = (item, text, incomeItem) => actionItem(incomeItem) ? `Dòng thu hồi incomes#${incomeItem}: ${text}`
+  : actionItem(item) ? `Khoản ${item}: ${text}` : text;
 // Lượt 14 Hoá đơn (nghiệm thu C3c): dữ kiện SQL kèm lý do từ chối, danh sách ĐÓNG theo mã, mỗi trường một khuôn (không chuỗi tự do):
 // tháng đã chốt (YYYY-MM), số đã thu / tổng sau điều chỉnh (chuỗi chữ số VND). Câu tới mô hình = câu tĩnh + câu ghép từ dữ kiện.
 // E03 (nghiệm thu 27/10): chỉ số công tơ (chuỗi số trơn như trim_scale của SQL: tối đa 4 chữ số lẻ, không số 0 thừa) và tên phòng / mã
@@ -136,8 +138,54 @@ const FACT_ROOM = /^[^\x00-\x1f\x7f]{1,120}$/, FACT_METER_CODE = /^[^\x00-\x1f\x
 const vndFact = value => `${value.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}đ`;
 // Số chỉ số kiểu Việt như app_private.hermes_invoice_reading_text_v1: phân nghìn '.', thập phân ','.
 const readingFact = value => { const [whole, fraction] = value.split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${fraction ? `,${fraction}` : ''}`; };
+// 04/12/2026 (bảng kê Zalo báo sai "kỳ tháng 11 đã chốt"): khoá kỳ nêu loại khoá, tháng, tên toà / sổ của đúng khoản đang ghi (tên trong phạm vi
+// quyền như trên), ngày chốt sổ và MỌI số khoản / dòng bảng kê dính khoá (dải "a-b", SQL 20261204065229); bảng kê gửi ngày lập / kỳ chung mà tin
+// lệnh không nói (SQL 20261204065232). Câu kết thúc bằng lối ra để bot nói ngay, không tự đoán tháng.
+const FACT_DAY = /^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, FACT_ROWS = /^[1-9]\d{0,5}(-[1-9]\d{0,5})?(, [1-9]\d{0,5}(-[1-9]\d{0,5})?){0,29}$/;
+const monthFact = value => `${value.slice(5)}/${value.slice(0, 4)}`, dayFact = value => `${value.slice(8)}/${value.slice(5, 7)}/${value.slice(0, 4)}`;
+const rowsFact = value => value.replaceAll('-', '–');
+// Tên toà đã mở đầu bằng "Toà / Tòa / Toa" (vd "Toà A") ⇒ không thêm chữ "toà" lần nữa.
+const buildingFact = name => /^toa\s/.test(name.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase()) ? name : `toà ${name}`;
+function periodLockedText(f) {
+  const unit = f.unit === 'row' ? 'Dòng' : 'Khoản', building = buildingFact(f.building);
+  const what = f.lock === 'cashbook' ? `sổ quỹ "${f.cashbook}" đã chốt tới ngày ${dayFact(f.through)}, ngày phiếu thuộc tháng ${monthFact(f.month)} (${building})`
+    : f.lock === 'profit_period' ? `kỳ của phiếu rơi vào tháng ${monthFact(f.month)} của ${building}, tháng này đã chốt lợi nhuận`
+      : `ngày phiếu rơi vào tháng ${monthFact(f.month)} của ${building}, tháng này đã chốt lợi nhuận`;
+  // today=locked: lập với ngày hôm nay cũng dính khoá (SQL 20261205093000: bất kỳ khoá nào của bất kỳ dòng nào — khoá lợi nhuận tháng hiện tại,
+  // sổ đã chốt tới hôm nay) ⇒ không đưa lối ra "lập lại với ngày hôm nay" (vòng lặp).
+  const today = f.today === 'locked' ? '' : 'lập lại với ngày hôm nay (ngày làm việc ghi vào nội dung), hoặc ';
+  const exit = f.lock === 'cashbook' ? `${today}nhờ người giữ sổ mở lại sổ quỹ`
+    : f.lock === 'profit_period' ? 'bỏ kỳ hoặc chọn kỳ tháng chưa chốt, hoặc nhờ chủ công ty mở khoá tháng ở tab Chốt LN'
+      : `${today}nhờ chủ công ty mở khoá tháng ở tab Chốt LN`;
+  return `Không ghi được. ${unit} ${rowsFact(f.rows)}${f.unit === 'row' ? ' (số dòng bảng kê)' : ''}: ${what}.${f.otherRows === undefined ? ''
+    : ` ${unit} ${rowsFact(f.otherRows)} cũng rơi vào kỳ hoặc sổ đã chốt (khác tháng, toà hoặc sổ).`}${f.today === 'locked'
+    ? ' Ngày hôm nay cũng đang bị khoá.' : ''} Cách xử lý: ${exit}.`;
+}
+// Bảng kê: ngày lập / kỳ chung bị từ chối ở bind (SQL 20261204065232, 20261205093000): chưa nói sau cụm chỉ ý lập / ghi sổ, sau hôm nay, hoặc
+// lùi quá 12 tháng. Câu nêu đúng các cụm SQL nhận và một câu mẫu để bot hỏi lại người dùng (hợp đồng tool không đổi).
+function statementDateText(f) {
+  if (f.why === 'future') return `${f.field === 'period' ? 'Kỳ chung (period)' : 'Ngày lập chung (voucherDate)'} không được sau hôm nay (giờ Việt `
+    + 'Nam); năm không ghi là năm gần nhất không ở tương lai. Bỏ trường này để lập với ngày hôm nay, hoặc hỏi lại người dùng ngày lập / kỳ đúng rồi '
+    + 'nhờ họ gửi lại lệnh kèm hai ảnh.';
+  if (f.why === 'too_old') return `${f.field === 'period' ? 'Kỳ chung (period)' : 'Ngày lập chung (voucherDate)'} lùi quá 12 tháng so với hôm nay `
+    + '(giờ Việt Nam) nên không nhận. Bỏ trường này để lập với ngày hôm nay, hoặc hỏi lại người dùng ngày lập / kỳ đúng rồi nhờ họ gửi lại lệnh '
+    + 'kèm hai ảnh.';
+  return f.field === 'period'
+    ? 'Bảng kê chỉ nhận kỳ chung (period) khi chính tin lệnh của người dùng nêu kỳ ngay sau "kỳ tháng", "tính vào tháng", "ghi vào tháng", "thuộc '
+      + 'tháng" hoặc dạng "kỳ 11/2026" (vd "kỳ tháng 11", "tính vào tháng trước"); ngày làm dịch vụ, ngày in trên ảnh chứng từ không tính. Bỏ trường '
+      + 'này để tính vào tháng hiện tại, hoặc hỏi người dùng muốn tính vào kỳ nào rồi nhờ họ gửi lại lệnh kèm hai ảnh, vd "lập lại, kỳ tháng 11".'
+    : 'Bảng kê chỉ nhận ngày lập chung (voucherDate) khi chính tin lệnh của người dùng nêu ngày ngay sau "ngày lập", "ngày lập phiếu", "ngày '
+      + 'phiếu", "ngày chi", "ngày hạch toán", "ngày ghi sổ", "lập ngày", "lập phiếu ngày", "ghi ngày", "ghi sổ ngày" hoặc "lấy ngày" (vd "ngày lập '
+      + '03/12", "lập ngày hôm qua"); ngày làm dịch vụ, ngày in trên ảnh chứng từ không tính. Bỏ trường này để lập với ngày hôm nay (ngày làm '
+      + 'dịch vụ ghi vào nội dung), hoặc hỏi người dùng muốn lập ngày nào rồi nhờ họ gửi lại lệnh kèm hai ảnh, vd "lập lại, ngày lập 03/12".';
+}
 // whole: câu ghép THAY câu tĩnh (mã dạng needs_input mà SQL trả qua kind 'rejected'); không thì câu tĩnh + câu ghép.
 const ACTION_REJECT_FACTS = Object.freeze({
+  period_locked: { required: ['lock', 'unit', 'month', 'building', 'rows'], optional: ['cashbook', 'through', 'otherRows', 'today'],
+    test: { lock: /^(profit|profit_period|cashbook)$/, unit: /^(item|row)$/, month: FACT_MONTH, building: FACT_ROOM, rows: FACT_ROWS,
+      cashbook: FACT_ROOM, through: FACT_DAY, otherRows: FACT_ROWS, today: /^locked$/ }, whole: true, text: periodLockedText },
+  invalid_params: { required: ['field', 'why'], test: { field: /^(voucherDate|period)$/, why: /^(not_said|future|too_old)$/ }, whole: true,
+    text: statementDateText },
   period_closed: { required: ['month'], test: { month: FACT_MONTH }, text: f => ` Tháng đã chốt: ${f.month.slice(5)}/${f.month.slice(0, 4)}.` },
   adjust_below_collected: { required: ['collected'], optional: ['totalAfter'], test: { collected: FACT_VND, totalAfter: FACT_VND },
     text: f => ` Đã thu ${vndFact(f.collected)}${f.totalAfter === undefined ? '' : `; tổng sau điều chỉnh ${vndFact(f.totalAfter)}`}.` },
@@ -155,9 +203,9 @@ export function actionFacts(code, value) {
       spec.test[key].test(value[key]))) return undefined;
   return Object.freeze({ ...value });
 }
-export const rejectedDetail = (code, item, facts) => facts !== undefined && ACTION_REJECT_FACTS[code].whole
-  ? itemDetail(item, ACTION_REJECT_FACTS[code].text(facts))
-  : itemDetail(item, ACTION_REASONS[code].text) + (facts === undefined ? '' : ACTION_REJECT_FACTS[code].text(facts));
+export const rejectedDetail = (code, item, facts, incomeItem) => facts !== undefined && ACTION_REJECT_FACTS[code].whole
+  ? itemDetail(item, ACTION_REJECT_FACTS[code].text(facts), incomeItem)
+  : itemDetail(item, ACTION_REASONS[code].text, incomeItem) + (facts === undefined ? '' : ACTION_REJECT_FACTS[code].text(facts));
 
 /** Lỗi thật của thao tác ghi: reason ngoài danh sách đóng hoặc không phải dạng rejected ⇒ crm_refused. Phần kèm theo, nhận theo kiểu:
  * số = khoản số mấy của lô (Thu chi Mốc 4, 1–20); chuỗi = link (CV12, Công việc Mốc 3): đường dẫn web tới đúng đối tượng để người

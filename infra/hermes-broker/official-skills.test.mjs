@@ -122,12 +122,22 @@ test('skill Thu chi giải riêng tòa và phòng, gợi ý hạng mục cho nh�
   assert.match(expenses, /`405pvb`[^\n]*`\{"buildingName":"405PVB"\}`, bỏ `roomName`/i);
   assert.match(expenses, /trong phạm vi tòa của người gửi\.[^\n]*trích nguyên mã và hỏi gộp/);
   assert.match(expenses, /Ưu tiên hạng mục người dùng nêu rõ cho từng khoản hoặc cho cả nhóm/);
-  assert.match(expenses, /Quy ước của iHome cho mọi hồ sơ: sửa, bảo trì hoặc vệ sinh máy lạnh, máy giặt mặc định gửi `category` = \*\*Điện lạnh\*\*/);
-  assert.match(expenses, /bỏ trường `category` nếu người gửi chỉ mô tả công việc[^\n]*CRM áp hạng mục dịch vụ đã cấu hình cho tổ chức/);
+  // Chủ công ty 04/12/2026: máy lạnh, máy giặt, tủ lạnh đều là Điện lạnh (cả tháo lắp, sạc gas, linh kiện); mua / bán / thanh lý máy, mua remote /
+  // pin / điều khiển và tiền điện, nước của máy thì không — hai câu (bảng kê và lập phiếu) nói cùng một phạm vi, khớp public.ie_dien_lanh_text_v1.
+  const scope = 'máy lạnh (điều hoà), máy giặt, tủ lạnh, tủ đông, tủ mát — vệ sinh, sửa, bảo trì, tháo lắp, sạc gas, thay hoặc mua linh kiện —';
+  const outside = 'mua, bán, thanh lý máy, mua remote, pin, điều khiển và tiền điện, nước của máy không thuộc nhóm này.';
+  assert.ok(expenses.includes(`Quy ước của iHome cho mọi hồ sơ: mọi khoản chi về ${scope} mặc định gửi \`category\` = **Điện lạnh**; ${outside}`));
+  assert.ok(expenses.includes(`Với dòng về ${scope} bỏ trường \`category\` nếu người gửi chỉ mô tả công việc; ${outside}`));
+  assert.match(expenses, /dòng về máy lạnh \(điều hoà\), máy giặt, tủ lạnh[^\n]*sạc gas[^\n]*bỏ trường `category` nếu người gửi chỉ mô tả công việc[^\n]*CRM áp hạng mục dịch vụ đã cấu hình cho tổ chức/);
+  assert.doesNotMatch(expenses, /sửa, bảo trì hoặc vệ sinh máy lạnh, máy giặt/, 'luật cũ bắt động từ sửa / bảo trì / vệ sinh đã bỏ');
   assert.match(expenses, /Cách gọi “điện máy”[^\n]*cũng dùng Điện lạnh/);
   assert.match(expenses, /đã trả đúng hạng mục Điện lạnh[^\n]*không hỏi lại hạng mục/);
   assert.match(expenses, /ngưng dùng hoặc nằm ngoài phạm vi, báo một lần cho cả nhóm/);
   assert.match(expenses, /“Mua đồ điện máy” là hạng mục mua sắm/);
+  // 04/12/2026 (bot lấy ngày làm dịch vụ trên ảnh làm ngày phiếu): ngày lập mặc định hôm nay; ngày / kỳ chung chỉ khi tin lệnh nói; khoá kỳ đọc nguyên detail.
+  assert.match(expenses, /Ngày lập phiếu mặc định là HÔM NAY \(giờ Việt Nam\)[^\n]*không gửi ngày hay kỳ trên từng dòng[^\n]*chỉ ghi vào `content`[^\n]*chính tin lệnh[^\n]*`voucherDate` \/ `period` ở cấp bảng/);
+  assert.match(expenses, /Bị từ chối vì kỳ đã chốt ⇒ đọc nguyên văn `detail`[^\n]*gửi lại lệnh kèm đúng hai ảnh/);
+  assert.match(expenses, /ngày in trên hoá đơn, ảnh chứng từ là ngày làm việc/);
 });
 
 test('đưa phòng sắp trống lên Sale dẫn tới báo trả hợp đồng, hỏi ngày rồi kiểm từng căn', () => {
