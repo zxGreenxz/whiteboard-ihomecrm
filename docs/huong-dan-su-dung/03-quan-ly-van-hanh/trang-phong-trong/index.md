@@ -46,15 +46,24 @@ Mở liên kết `/r/<token>` trong một **tab ẩn danh** (hoặc trình duy�
 
 Khi mở liên kết, khách thấy một trang gọn cho điện thoại:
 
-- **Đầu trang**: tiêu đề **Phòng trống**, nút **Tải ảnh** (xuất một ảnh bảng danh sách phòng trống để gửi Zalo) và chấm **Live · giờ cập nhật**.
-- **Hai chế độ xem**: **Danh sách** (thẻ toà, mỗi phòng là một thẻ có ảnh, giá, tiện ích) và **Sơ đồ** (mặt bằng từng tầng theo đúng vị trí phòng; phòng đã thuê hiện mờ).
-- **Bộ lọc**: hàng chip **Quận** (Tất cả / từng quận), hàng **Tòa nhà** (chip **Tổng hợp** xem gộp mọi toà kèm số toà và số phòng trống, rồi từng toà kèm quận và số trống), hàng **Khoảng giá** (`Mọi giá`, `< 4tr`, `4–5tr`, `> 5tr`).
+- **Đầu trang gọn** (ba hàng): tiêu đề **Phòng trống** + chấm **Live · giờ cập nhật**, nút **Danh sách / Sơ đồ** và nút tải (xuất một ảnh bảng danh sách phòng trống để gửi Zalo); hàng chip **Khu vực** kèm ô **Khoảng giá**; hàng chip **Tòa nhà**.
+- **Khi cuộn xuống**, đầu trang thu thành **một dòng tóm tắt** bộ lọc, ví dụ "Tổng hợp · Mọi khu vực · Mọi giá · 12 trống". Chạm dòng này để quay lên đầu và đổi bộ lọc. Vuốt dọc ở bất kỳ đâu, kể cả trên hàng chip, đều cuộn trang.
+- **Hai chế độ xem**: **Danh sách** (thẻ toà, mỗi phòng là một thẻ có ảnh, giá, tiện ích) và **Sơ đồ** (mặt bằng từng tầng theo đúng vị trí phòng; phòng đã thuê hiện mờ). Tầng nhiều phòng không bị thu nhỏ đến mức khó đọc: sơ đồ giữ chữ rõ và **vuốt ngang** để xem hết tầng.
+- **Bộ lọc**: hàng chip **Khu vực** (**Mọi khu vực** / từng quận theo địa chỉ toà; toà chưa nhập quận nằm ở **Khác**), hàng **Tòa nhà** (chip **Tổng hợp** xem gộp mọi toà kèm số toà và số phòng trống, rồi từng toà kèm quận và số trống), ô **Khoảng giá** (`Mọi giá`, `< 4tr`, `4–5tr`, `> 5tr`). Số trống trên từng chip tính theo khoảng giá đang chọn.
 - **Thẻ toà**: tên toà, số phòng trống, địa chỉ, người liên hệ quản lý kèm nút **Zalo** và số điện thoại, các ô phòng nhanh dạng "số phòng · giá".
-- **Chi tiết phòng** (mở từ một phòng): giá (triệu/tháng), nhãn tình trạng, thư viện ảnh, diện tích, **Loại phòng**, nội thất, **Khuyến mãi** (nếu có) và các nút **Tải ảnh**, **Chỉ đường**, **Chia sẻ** (gửi kèm toàn bộ ảnh phòng), **Gọi Quản Lý** (hoặc **Gọi khách** với phòng khách nhờ sale), **Zalo**.
+- **Chi tiết phòng** (mở từ một phòng): giá (triệu/tháng), nhãn tình trạng, thư viện ảnh, diện tích, **Loại phòng**, nội thất, **Khuyến mãi** (nếu có) và các nút **Tải ảnh**, **Chia sẻ**, **Chỉ đường** (cạnh địa chỉ), **Gọi Quản Lý** (hoặc **Gọi khách** với phòng khách nhờ sale), **Zalo**. Phòng có video thì có thêm nút **Gửi video** (điện thoại) / **Tải video** (máy tính). Trang không còn nút tim "lưu phòng quan tâm".
 - **Số liên hệ**: dùng **Liên hệ quản lý toà** đã nhập ở **Sale Phòng => Thông tin sale**; toà chưa có thì dùng **hotline** chọn ở **Cài đặt hiển thị**. Không có số nào thì nút hiện **Chưa có số liên hệ**.
 
+## Gửi ảnh và video phòng cho khách
+
+- **Mỗi lần gửi tối đa 10 ảnh.** Đây là giới hạn của trình duyệt điện thoại. Phòng có từ 10 ảnh trở xuống và ảnh đã tải sẵn thì ấn **Chia sẻ** là mở ngay bảng chia sẻ.
+- **Phòng hơn 10 ảnh**: trang hiện "Đang chuẩn bị 7/18 ảnh", rồi hiện từng nút theo lô, ví dụ **Gửi ảnh 1–10 + thông tin** và **Gửi ảnh 11–18** (với **Tải ảnh** là **Lưu ảnh 1–10**, **Lưu ảnh 11–18**). Ấn lần lượt từng nút; mỗi nút mở bảng chia sẻ một lần. Lô đầu của **Chia sẻ** kèm thông tin phòng.
+- **Trong Zalo, Facebook (trình duyệt bên trong ứng dụng)** thường không có bảng chia sẻ ảnh. Trang mở màn **Lưu ảnh** xếp sẵn ảnh gốc: **nhấn giữ từng ảnh → Lưu ảnh**, rồi gửi từ thư viện máy. Có nút sao chép link để mở bằng Safari/Chrome nếu muốn chia sẻ nhiều ảnh một lần.
+- **Trên máy tính**, **Tải ảnh** tải lần lượt từng ảnh. Trang báo "Đã gửi lệnh tải N ảnh — kiểm tra thư mục Tải về" vì trình duyệt có thể hỏi hoặc chặn tải nhiều tệp.
+- **Video gửi riêng, không kèm lô ảnh.** Trên điện thoại ấn **Gửi video**: trang tải video (hiện số MB), xong thì ấn **Gửi video** lần nữa để mở bảng chia sẻ chỉ với tệp video. Video trên 40 MB, máy không gửi được tệp video hoặc tải lỗi thì trang nói rõ lý do và cho **Gửi link video** / **Sao chép link video** để dán vào Zalo. Trên máy tính ấn **Tải video** để mở video ở thẻ mới; nếu trình duyệt chỉ phát video, bấm chuột phải → **Lưu video**.
+
 ::: tip Trang tự cập nhật
-Khi tab đang mở, trang tự tải lại dữ liệu mỗi vài giây (giãn dần tới 1 phút nếu mạng lỗi) và dừng khi tab bị ẩn. Phòng vừa được thuê hoặc vừa được giữ chỗ sẽ tự đổi trạng thái ở lần làm mới kế tiếp — bạn không cần sửa gì thủ công.
+Khi tab đang mở, trang tự tải lại dữ liệu mỗi phút (giãn dần tới 5 phút nếu mạng lỗi), tải lại ngay khi bạn quay lại tab, và dừng khi tab bị ẩn. Phòng vừa được thuê hoặc vừa được giữ chỗ sẽ tự đổi trạng thái ở lần làm mới kế tiếp — bạn không cần sửa gì thủ công.
 :::
 
 ## Trạng thái phòng hiển thị cho khách
@@ -122,13 +131,15 @@ Mọi thao tác của khách trên trang — mở trang, thời gian xem, phòng
 
 | Nút / khu vực | Công dụng |
 | --- | --- |
-| Chip **Quận** / **Tòa nhà** / **Khoảng giá** | Lọc nhanh phòng theo quận, toà hoặc dải giá. |
+| Chip **Khu vực** / **Tòa nhà**, ô **Khoảng giá** | Lọc nhanh phòng theo quận, toà hoặc dải giá. |
+| Dòng tóm tắt bộ lọc (khi đã cuộn xuống) | Cho biết đang lọc gì và còn bao nhiêu phòng trống; chạm để quay lên đổi bộ lọc. |
 | Chip **Tổng hợp** | Xem gộp tất cả các toà trong một màn, mỗi toà một thẻ tóm tắt. |
 | Chuyển **Danh sách / Sơ đồ** | Đổi giữa xem thẻ phòng và xem mặt bằng từng tầng. |
 | **Tải ảnh** (đầu trang) | Xuất một ảnh bảng danh sách phòng trống để gửi nhanh. |
 | **Gọi Quản Lý / Gọi khách**, **Zalo** | Liên hệ theo số của toà (nếu có) hoặc hotline chung; với phòng khách nhờ sale là số khách hoặc quản lý. |
 | **Chỉ đường** | Mở bản đồ tới toà (link riêng của toà nếu có, không thì tìm theo địa chỉ). |
-| **Chia sẻ** / **Tải ảnh** (chi tiết phòng) | Gửi thông tin phòng kèm toàn bộ ảnh qua trình chia sẻ của điện thoại, hoặc lưu ảnh về máy. |
+| **Chia sẻ** / **Tải ảnh** (chi tiết phòng) | Gửi thông tin phòng kèm ảnh qua trình chia sẻ của điện thoại (mỗi lần tối đa 10 ảnh), hoặc lưu ảnh về máy. |
+| **Gửi video** / **Tải video** | Gửi riêng video phòng (tệp, hoặc link khi video quá lớn / máy không gửi được tệp). |
 | **Tạo cọc giữ phòng** | Chỉ hiện khi bạn đăng nhập + có quyền `deposits.create` ở toà đó — mở hộp **Nhận cọc giữ phòng**. |
 | **Lock tạm** | Chỉ hiện khi bạn đăng nhập + có quyền `lock_room`, trên phòng Trống / Sắp trống — ẩn phòng khỏi danh sách sale 6 / 12 / 24 giờ. |
 
@@ -143,6 +154,9 @@ Mọi thao tác của khách trên trang — mở trang, thời gian xem, phòng
 | Hộp **Nhận cọc giữ phòng** báo "Gõ tên khách gợi nhớ hoặc chọn khách trong danh bạ." | Chọn khách bằng **Danh bạ** hoặc gõ tên gợi nhớ (tối đa 120 ký tự). |
 | Hộp **Nhận cọc giữ phòng** không cho lưu vì số tiền | Số tiền cọc phải lớn hơn 0 và phải chọn **Sổ quỹ nhận cọc**. Muốn giữ phòng không thu tiền thì dùng **Lock tạm**. |
 | Không thấy nút **Lock tạm** | Bạn thiếu quyền **Lock tạm phòng** (`sale_phong.lock_room`; mặc định chỉ vai Chủ sở hữu tổ chức có, chủ gán thêm trong [Phân quyền](/05-cai-dat/phan-quyen/)), hoặc phòng không ở trạng thái Trống / Sắp trống. |
+| Phòng hơn 10 ảnh, bấm **Chia sẻ** chỉ gửi được 10 ảnh | Đúng giới hạn của điện thoại. Ấn tiếp nút lô sau (**Gửi ảnh 11–…**) trên bảng vừa hiện. |
+| Trong Zalo bấm **Chia sẻ** / **Tải ảnh** không ra bảng chia sẻ | Trình duyệt trong Zalo không cho chia sẻ ảnh. Nhấn giữ từng ảnh trên màn **Lưu ảnh** → **Lưu ảnh**, hoặc sao chép link rồi mở bằng Safari/Chrome. |
+| Video báo **quá lớn để gửi thành tệp** | Video trên 40 MB. Ấn **Gửi link video** hoặc **Sao chép link video** rồi dán vào Zalo cho khách. |
 | Phòng vừa giữ chỗ **vẫn còn** trên link của khách | Bảo khách tải lại trang; trạng thái đổi ở lần làm mới kế tiếp. |
 | Số liên hệ hiển thị **sai** | Đặt **Liên hệ quản lý toà** trong **Sale Phòng => Thông tin sale**, hoặc chỉnh hotline chung ở [Hotline](/05-cai-dat/hotline/). |
 
