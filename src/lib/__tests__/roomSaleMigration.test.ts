@@ -157,9 +157,12 @@ beforeAll(async () => {
   const extraRoomSQL = readFileSync('supabase/migrations/20261120115628_public_room_link_ready_room_v1.sql','utf8');
   await db.exec(extraRoomSQL);
   await db.exec(extraRoomSQL);
-  // Đợt 2 Sale phòng (20261125034429): link, bot, Hermes theo công ty — đo định nghĩa sống của ba hàm đọc.
-  for (const name of ['public.get_public_available_rooms', 'app_private.public_sale_rooms_payload_v1', 'public.hermes_available_rooms_page_v1']) {
-    expect(liveDefinitionOf(name).file).toBe('20261125034429_sale_phong_theo_cong_ty.sql');
+  // Đợt 2 Sale phòng (20261125034429): link, bot, Hermes theo công ty — đo định nghĩa sống của ba hàm đọc. Link công khai
+  // sống ở «Phòng trống» đợt 3 (supabase/migrations/20261206133450_phong_trong_cong_khai_rut_gon.sql): phòng đã thuê rút gọn.
+  for (const [name, file] of [['public.get_public_available_rooms', '20261206133450_phong_trong_cong_khai_rut_gon.sql'],
+    ['app_private.public_sale_rooms_payload_v1', '20261125034429_sale_phong_theo_cong_ty.sql'],
+    ['public.hermes_available_rooms_page_v1', '20261125034429_sale_phong_theo_cong_ty.sql']]) {
+    expect(liveDefinitionOf(name).file).toBe(file);
     await db.exec(liveDefinitionOf(name).sql);
   }
   await db.exec(`REVOKE ALL ON FUNCTION public.get_public_available_rooms(text) FROM PUBLIC;
@@ -361,8 +364,10 @@ it('lists every real building of the company on every link, bot and Hermes alike
     expect((await read())?.contact).toEqual({ name:'Building owner', phone:'owner-2' });
     // Cọc / giữ chỗ vẫn che phòng trên mọi kênh.
     await db.query('INSERT INTO public.holds(room_id) VALUES($1)',[room]);
-    // Trang công khai vẫn vẽ phòng bị giữ trên sơ đồ nhưng như phòng đã thuê: không giá, không ảnh.
-    expect((await read())?.rooms.find(r => r.id === room)).toMatchObject({ status_public:'rented', rent_price:null, images:[] });
+    // Trang công khai vẫn vẽ phòng bị giữ trên sơ đồ nhưng như phòng đã thuê: không giá, không ảnh (khoá ảnh bỏ hẳn, đợt 3).
+    const held = (await read())?.rooms.find(r => r.id === room);
+    expect(held).toMatchObject({ status_public:'rented', rent_price:null, name:'101' });
+    expect(held).not.toHaveProperty('images');
     expect(ids(await read('zalo'))).toEqual([second]);
     await db.query('DELETE FROM public.holds WHERE room_id=$1',[room]);
     // Toà sang công ty khác: không còn trên link / bot / Hermes của công ty này.

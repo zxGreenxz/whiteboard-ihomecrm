@@ -2,10 +2,13 @@
 // ihome-storage Worker — cổng lưu trữ R2.
 //   PUT /upload?key=<bucket>/<path>   (Authorization: Bearer <supabase jwt>)
 //       → ghi object vào R2, trả { ok, url }. Egress đọc về sau = $0 (qua img.<domain>).
+//   GET /file?key=room-sale-images/<path>[&dl=1&name=<tên>] → ảnh công khai kèm CORS; dl=1 ⇒ tải về (attachment).
 //   GET /sign?key=<bucket>/<path>&exp=<s>  → presigned GET cho file riêng tư (Phase 2).
 //   GET /                              → health check.
 // Đọc CÔNG KHAI KHÔNG qua Worker (đi thẳng custom domain img.<domain> của bucket).
 // =============================================================================
+
+import { attachmentDisposition } from './download-name';
 
 export interface Env {
   FILES: R2Bucket;
@@ -164,20 +167,24 @@ export default {
       // Phục vụ ảnh CÔNG KHAI kèm CORS (cho fetch tải/chia sẻ của sale). Hiển thị
       // <img> vẫn dùng img.<domain> trực tiếp (cache edge, không tốn Worker); endpoint
       // này chỉ dùng khi cần fetch cross-origin (CORS). Chỉ cho bucket công khai.
+      // Thêm `dl=1&name=<tên>` ⇒ Content-Disposition: attachment (trình duyệt tải về thay vì mở ảnh; tên đã lọc,
+      // đuôi theo Content-Type). Không có dl=1 thì y như cũ.
       if (url.pathname === '/file' && req.method === 'GET') {
         const key = safeKey(url.searchParams.get('key'));
         if (!key) return json({ error: 'invalid key' }, 400, headers);
         if (!key.startsWith('room-sale-images/')) return json({ error: 'forbidden' }, 403, headers);
         const obj = await env.FILES.get(key);
         if (!obj) return json({ error: 'not found' }, 404, headers);
-        return new Response(obj.body, {
-          status: 200,
-          headers: {
-            'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream',
-            'Cache-Control': 'public, max-age=31536000, immutable',
-            'Access-Control-Allow-Origin': '*',
-          },
-        });
+        const contentType = obj.httpMetadata?.contentType || 'application/octet-stream';
+        const fileHeaders: Record<string, string> = {
+          'Content-Type': contentType,
+          'Cache-Control': 'public, max-age=31536000, immutable',
+          'Access-Control-Allow-Origin': '*',
+        };
+        if (url.searchParams.get('dl') === '1') {
+          fileHeaders['Content-Disposition'] = attachmentDisposition(url.searchParams.get('name'), contentType, key);
+        }
+        return new Response(obj.body, { status: 200, headers: fileHeaders });
       }
 
       if (url.pathname === '/sign' && req.method === 'GET') {
