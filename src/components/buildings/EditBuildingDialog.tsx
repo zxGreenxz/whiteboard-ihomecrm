@@ -43,6 +43,8 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import type { BuildingLegalOwner } from '@/lib/buildingLegalOwner';
 import { hasCommissionTierChange, isCommissionReasonValid } from '@/lib/commissionAudit';
 import { CommissionReasonField } from '@/components/income-expenses/CommissionReasonField';
+import { buildingDistrictSchema } from '@/lib/buildingDistrict';
+import { BuildingDistrictField } from './BuildingDistrictField';
 
 type Building = Database["public"]["Tables"]["buildings"]["Row"];
 
@@ -60,7 +62,8 @@ const buildingSchema = z.object({
   type: z.enum(["APARTMENT", "DORMITORY", "HOUSE", "OFFICE", "SLEEPBOX", "HOMESTAY"]),
   status: z.enum(["ACTIVE", "INACTIVE", "MAINTENANCE"]),
   province: z.string().min(1, "Tỉnh/Thành phố là bắt buộc"),
-  district: z.string().min(1, "Quận/Huyện là bắt buộc"),
+  // «Khu vực (quận cũ)» bắt buộc — toà cũ đang trống (vd 65NTG) phải chọn được rồi mới lưu.
+  district: buildingDistrictSchema,
   ward: z.string().min(1, "Phường/Xã là bắt buộc"),
   street_address: z.string().optional(),
   total_floors: z.string().optional(),
@@ -283,7 +286,7 @@ export function EditBuildingDialog({
               <div className="space-y-4 pt-4 border-t">
                 <h3 className="font-semibold text-sm">Địa chỉ</h3>
                 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <FormField
                     control={form.control}
                     name="province"
@@ -298,17 +301,18 @@ export function EditBuildingDialog({
                     )}
                   />
 
+                  {/* Tỉnh ở đây là ô gõ tay (không có mã API): TP.HCM ⇒ danh sách quận cũ cố định; tỉnh khác ⇒ nhập tay. */}
                   <FormField
                     control={form.control}
                     name="district"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Quận/Huyện *</FormLabel>
-                        <FormControl>
-                          <Input placeholder="Quận 1" {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
+                    render={({ field, fieldState }) => (
+                      <BuildingDistrictField
+                        id="edit-building-district"
+                        value={field.value ?? ''}
+                        onChange={value => form.setValue('district', value, { shouldValidate: true, shouldDirty: true })}
+                        province={form.watch('province')}
+                        error={fieldState.error?.message}
+                      />
                     )}
                   />
                 </div>
