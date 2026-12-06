@@ -34,6 +34,57 @@ CRM và worker dùng chung [cấu hình tín hiệu hội thoại](lib/outbound-
 Worker chạy trên VPS iHomeCRM (alias SSH `ihome-vps`), container `ihome-zalo-worker`, dựng từ đúng một SHA
 trên `main` bằng [`deploy/zalo-worker.sh`](deploy/zalo-worker.sh).
 
+### SSH có sẵn trên máy vận hành Windows
+
+Alias `ihome-vps` và host key đã ghim nằm trong cấu hình OpenSSH của người vận hành. Mục **VPS iHomeCRM (NAT)** trong vault có endpoint, user và mật khẩu SSH. `BatchMode=yes` tắt xác thực bằng mật khẩu. Nếu lượt thử khóa trả `Permission denied (publickey,password)`, dùng mục NAT của vault. `npm run with-cred` tìm vault từ worktree hoặc checkout chính. Đọc mục SSH bằng [`docVault()`](../scripts/lib/vault.mjs).
+
+Lệnh chỉ đọc dưới đây đã chạy trên máy vận hành với Python và Paramiko. Chạy PowerShell ở gốc repo. Kết quả là trạng thái và image ID của container. Mật khẩu đi qua stdin giữa hai tiến trình.
+
+```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+@'
+import { execFileSync, spawnSync } from 'node:child_process';
+import { docVault } from './scripts/lib/vault.mjs';
+
+const config = execFileSync('ssh', ['-G', 'ihome-vps'], { encoding: 'utf8' });
+const sshField = name => config.match(new RegExp('^' + name + ' (.+)$', 'm'))?.[1].trim();
+const section = docVault().split(/^#{1,6}\s+/m).find(s => /^VPS iHomeCRM\s*\(NAT\)/i.test(s));
+const entry = section?.split(/\r?\n/).find(s => /SSH\*\*:/.test(s) && /password\s*`/i.test(s));
+const endpoint = entry?.match(/SSH\*\*:\s*`([^:` ]+):(\d+)`/i);
+const user = entry?.match(/\buser\s*`([^`]+)`/i)?.[1];
+const password = entry?.match(/\bpassword\s*`([^`]+)`/i)?.[1];
+if (!password || !endpoint || endpoint[1] !== sshField('hostname') ||
+    endpoint[2] !== sshField('port') || user !== sshField('user')) {
+  throw Error('Kiểm tra lại endpoint của alias ihome-vps và mục NAT trong vault.');
+}
+
+const probe = `
+import json, sys
+from pathlib import Path
+import paramiko
+host, port, user, password = json.load(sys.stdin)
+with paramiko.SSHClient() as ssh:
+    ssh.load_host_keys(str(Path.home() / ".ssh" / "known_hosts"))
+    ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
+    ssh.connect(host, port=port, username=user, password=password, allow_agent=False,
+                look_for_keys=False, timeout=15, auth_timeout=15)
+    _, stdout, stderr = ssh.exec_command("docker inspect -f '{{.State.Status}} {{.Image}}' ihome-zalo-worker")
+    print(stdout.read().decode().strip())
+    sys.exit(stdout.channel.recv_exit_status())
+`;
+const result = spawnSync('python', ['-c', probe], {
+  input: JSON.stringify([endpoint[1], Number(endpoint[2]), user, password]),
+  stdio: ['pipe', 'inherit', 'inherit'],
+});
+if (result.error) throw result.error;
+process.exitCode = result.status ?? 1;
+'@ | npm run --silent with-cred -- node --input-type=module
+```
+
+### Phát hành worker
+
+Trên Windows, tạo tar bằng `git archive --format=tar --output=worker.tar <sha> worker`, tải file qua SFTP của cùng phiên SSH (`ssh.open_sftp().put(...)`), rồi đối chiếu SHA-256 trước khi giải nén. Trên Bash có thể truyền tar qua SSH như bên dưới.
+
 ```bash
 # 1. Trên máy dev: đưa đúng mã của SHA lên VPS
 git archive <sha> worker | ssh ihome-vps "mkdir -p /opt/ihome-zalo-worker/source/<sha12> && tar -x -C /opt/ihome-zalo-worker/source/<sha12>"
@@ -44,7 +95,7 @@ git archive <sha> worker | ssh ihome-vps "mkdir -p /opt/ihome-zalo-worker/source
 # 3. Lần đầu: /opt/ihome-zalo-worker/worker.env (chmod 600, root) gồm SUPABASE_URL,
 #    SUPABASE_SERVICE_ROLE_KEY, ZALO_SESSION_KEY (`openssl rand -hex 32`), WORKER_ORG_IDS (tuỳ chọn)
 
-# 4. Chạy hoặc thay bản (chờ bản cũ dừng và nhả lease trước)
+# 4. Chạy bản thường. Nếu worker hiện tại mount native-config/native-state, thêm --native.
 /opt/ihome-zalo-worker/source/<sha12>/worker/deploy/zalo-worker.sh run ihome-zalo-worker:<sha12>
 docker logs -f ihome-zalo-worker
 ```
@@ -72,6 +123,8 @@ Hermes upstream chạy sidecar `--network container:<ID worker>` để tới bri
 `127.0.0.1`; không publish port hay mở listener rộng. Quy trình cấp/rotate/revoke,
 restart worker rồi tạo lại sidecar và inspect nằm trong
 [runbook native](../infra/hermes-zalo-native/README.md#triển-khai-docker-opt-in).
+
+Khi thay container trên VPS production, ghi lại các sidecar đang bám ID worker cũ. Chờ worker mới giữ lease và cập nhật `heartbeat_at`, rồi dùng [`fleet.mjs tao-lai-sidecar`](../infra/hermes-fleet/README.md) với `--chi` cho từng sidecar đó. Xem kế hoạch, chạy lại cùng tham số với `--apply --expect <expectedRevision>` và kiểm `HostConfig.NetworkMode` trỏ đến ID worker mới. Nếu `hermes-dashboard.service` trước đó đang chạy cùng namespace của `hermes-owner`, restart service và đối chiếu namespace dashboard với ID owner mới.
 
 `run` và `stop` dùng `docker stop --time -1`; container mới cũng có stop-timeout `-1`.
 Lệnh có thể chờ vô hạn khi provider chưa kết thúc, để worker tiếp tục heartbeat trong
