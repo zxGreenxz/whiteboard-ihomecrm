@@ -32,7 +32,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.81.1';
 import webpush from 'npm:web-push@3.6.7';
-import { apnsPayload, isApns, providerToken, sendApns } from './apns.ts';
+import { apnsPayload, isApns, providerToken, releaseFilter, sendApns, unavailablePushOutcome } from './apns.ts';
 import { buildPushData, buildPushPayload, decideExistingIdempotencyKey } from './policy.ts';
 
 const corsHeaders = {
@@ -82,6 +82,8 @@ interface DeviceResult {
 }
 
 interface SendPushBody {
+  operation?: unknown;
+  binding?: unknown;
   idempotencyKey?: unknown;
   notificationIds?: unknown;
   userId?: unknown;
@@ -369,6 +371,8 @@ serve(async (req) => {
     let targetUserId: string;
 
     if (isService) {
+      if (body.operation === 'release-ios-binding')
+        return respond({ outcome: 'BAD_REQUEST', requestId, idempotencyKey: null, error: 'Cần phiên của người dùng iPhone.' });
       if (typeof body.userId !== 'string' || !body.userId.trim()) {
         return respond({
           outcome: 'BAD_REQUEST', requestId, idempotencyKey: null,
@@ -404,6 +408,21 @@ serve(async (req) => {
         });
       }
       targetUserId = user.id;
+      if (body.operation === 'release-ios-binding') {
+        const filter = await releaseFilter(body.binding);
+        if (!filter) return respond({ outcome: 'BAD_REQUEST', requestId, idempotencyKey: null, error: 'Đăng ký iPhone không hợp lệ.' });
+        const scope = 'apns://com.ihomecrm.mobile/%';
+        const removed = await admin.from('push_subscriptions').delete().match(filter).like('endpoint', scope).select('id');
+        if (removed.error) return respond({ outcome: 'PROVIDER_ERROR', requestId, idempotencyKey: null, error: 'Chưa gỡ được đăng ký iPhone cũ.' });
+        if (!removed.data?.length) {
+          // A repeated release is fine, but a different proof must not authorise re-registration.
+          const previous = await admin.from('push_subscriptions').select('id').eq('id', filter.id)
+            .eq('user_id', filter.user_id).like('endpoint', scope).maybeSingle();
+          if (previous.error || previous.data)
+            return respond({ outcome: 'BAD_REQUEST', requestId, idempotencyKey: null, error: 'Chưa xác nhận quyền gỡ đăng ký iPhone.' });
+        }
+        return Response.json({ id: filter.id, user_id: filter.user_id, released: true }, { headers: corsHeaders });
+      }
       // Namespace riêng cho nút "Gửi thử": KHÔNG dùng body.idempotencyKey của user thường, kẻo một
       // tài khoản bất kỳ đoán/đoạt khoá của drain rồi làm cả lô thông báo thật hoá DUPLICATE.
       idempotencyKey = `usr:${user.id}:${crypto.randomUUID()}`;
@@ -488,16 +507,14 @@ serve(async (req) => {
     // ---- Gửi ----
     let appleJwt: string | undefined;
     let webConfigured = false;
-    if (subs.some(s => isApns(s.endpoint))) {
-      const team = Deno.env.get('APNS_TEAM_ID');
-      const kid = Deno.env.get('APNS_KEY_ID');
-      const pem = Deno.env.get('APNS_PRIVATE_KEY');
-      if (team && kid && pem) {
-        try { appleJwt = await providerToken(team, kid, pem); }
-        catch { console.error('[send-push] Khóa ký APNs không hợp lệ', requestId); }
-      }
+    const team = Deno.env.get('APNS_TEAM_ID');
+    const kid = Deno.env.get('APNS_KEY_ID');
+    const pem = Deno.env.get('APNS_PRIVATE_KEY');
+    if (team && kid && pem) {
+      try { appleJwt = await providerToken(team, kid, pem); }
+      catch { console.error('[send-push] Khóa ký APNs không hợp lệ', requestId); }
     }
-    if (vapidPublic && vapidPrivate && subs.some(s => !isApns(s.endpoint))) {
+    if (vapidPublic && vapidPrivate) {
       try {
         webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
         webConfigured = true;
@@ -518,7 +535,7 @@ serve(async (req) => {
           if (isApns(s.endpoint)) {
             host = 'api.push.apple.com';
             if (!appleJwt) return { id: s.id, host, status: 'rejected', body: 'Thiếu cấu hình APNs' };
-            await sendApns(s.endpoint, applePayload, appleJwt);
+            await sendApns(s.endpoint, applePayload, appleJwt, fetch, s.updated_at);
           } else {
             if (!webConfigured) return { id: s.id, host, status: 'rejected', body: 'Thiếu cấu hình VAPID' };
             await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
@@ -554,9 +571,10 @@ serve(async (req) => {
     // retryable CHỈ khi còn ít nhất một lỗi thuộc nhóm 429/5xx/mạng. Toàn `gone`/`rejected` thì
     // gửi lại cũng hỏng y hệt ⇒ false để drain KHÔNG đốt 3 lượt vô ích (§D.1a).
     const hasRetryable = devices.some((d) => d.status === 'error');
-    const outcome: Outcome = !appleJwt && !webConfigured ? 'CONFIG_ERROR'
+    const configuredForRecipient = subs.some(s => isApns(s.endpoint) ? !!appleJwt : webConfigured);
+    const outcome: Outcome = !configuredForRecipient ? unavailablePushOutcome(!!appleJwt, webConfigured)
       : sent > 0 ? (failed > 0 ? 'PARTIAL' : 'SENT') : 'ALL_FAILED';
-    const retryable = outcome === 'SENT' ? false : hasRetryable;
+    const retryable = outcome === 'PROVIDER_ERROR' || (outcome !== 'SENT' && hasRetryable);
 
     await finishLog(admin, dedupe, idempotencyKey, outcome, sent, requestId);
 
@@ -568,7 +586,7 @@ serve(async (req) => {
     return respond({
       outcome, requestId, idempotencyKey, dedupe, devices,
       total: devices.length, sent, failed, pruned: deadIds.length, retryable,
-      ...(outcome === 'CONFIG_ERROR' ? { error: 'Chưa cấu hình được dịch vụ push cho các thiết bị của tài khoản.' } : {}),
+      ...(!configuredForRecipient ? { error: 'Chưa cấu hình được dịch vụ push cho các thiết bị của tài khoản.' } : {}),
       ...(outcome === 'ALL_FAILED'
         ? { error: `Không gửi được tới ${failed} thiết bị — xem devices[]` }
         : {}),

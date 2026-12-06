@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 
@@ -30,7 +30,7 @@ const io = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: io.invalidate }) }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: io.user }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: io.user, isSuccess: true }) }));
 vi.mock("@/contexts/OrganizationContext", () => ({
   useOrganization: () => ({ ...io.org, selectOrganization: io.selectOrganization }),
 }));
@@ -96,7 +96,8 @@ describe("cầu nối service worker ↔ app (C4/C5/C7)", () => {
     const postMessage = vi.fn(async ({ action }) => action === 'tap' ? tap : true);
     vi.stubGlobal('webkit', { messageHandlers: { ihomePublicPush: { postMessage } } });
     const view = dung();
-    expect(postMessage).not.toHaveBeenCalled();
+    expect(postMessage).toHaveBeenCalledWith({ action: 'suspend' });
+    expect(postMessage).not.toHaveBeenCalledWith({ action: 'ack', id: ID2 });
     io.user = { id: ID1 };
     await act(async () => { view.rerender(<MemoryRouter><ServiceWorkerBridge /><ViTri /></MemoryRouter>); });
     expect(viTri()).toBe('/notifications?thongBao=' + ID2);
@@ -114,6 +115,15 @@ describe("cầu nối service worker ↔ app (C4/C5/C7)", () => {
     expect(viTri()).toBe('/income-expense');
     expect(io.markRead).not.toHaveBeenCalled();
     expect(postMessage).toHaveBeenCalledWith({ action: 'ack', id: ID2 });
+  });
+
+  it('đối chiếu lại trong phiên đang mở khi Apple cấp token muộn', async () => {
+    vi.stubGlobal('webkit', { messageHandlers: { ihomePublicPush: { postMessage: vi.fn().mockResolvedValue({}) } } });
+    await act(async () => { dung(); });
+    await waitFor(() => expect(io.ensure).toHaveBeenCalledWith(ORG_A));
+    io.ensure.mockClear();
+    await act(async () => { window.dispatchEvent(new Event('ihome-public-push-token')); });
+    await waitFor(() => expect(io.ensure).toHaveBeenCalledWith(ORG_A));
   });
 
   it("bấm push cùng công ty: xác nhận cho SW, đánh dấu đọc các id, điều hướng SPA qua allow-list", () => {

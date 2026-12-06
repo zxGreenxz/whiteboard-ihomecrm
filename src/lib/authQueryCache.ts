@@ -109,14 +109,18 @@ export function syncAuthQueryCache(
   // xuất ngay trong tab thì mutation ['auth', …] đang chạy và tự điều hướng
   // (useLogout nạp lại trang /login) — nạp lại chen ngang sẽ cắt luồng đó.
   // PASSWORD_RECOVERY: trang đặt lại mật khẩu cần chính sự kiện này, nạp lại là mất.
+  const leftAccount = previousUserId !== null && previousUserId !== nextUserId;
   const leftSignedInAccount =
-    principalChanged &&
-    previousUserId !== null &&
-    previousUserId !== nextUserId &&
+    leftAccount &&
     event !== "PASSWORD_RECOVERY" &&
     !pendingMutations.some((mutation) =>
       isAuthMutationKey(mutation.options.mutationKey),
     );
+
+  if (event === "SIGNED_OUT" || leftAccount) {
+    // The public iPhone wrapper listens from document start, including before React mounts.
+    globalThis.window?.dispatchEvent(new Event("ihome-auth-left"));
+  }
 
   notifyManager.batch(() => {
     if (principalChanged) {

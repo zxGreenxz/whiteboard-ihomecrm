@@ -4,6 +4,25 @@ const topic = 'com.ihomecrm.mobile';
 const devicePrefix = 'apns://' + topic + '/';
 export const isApns = (endpoint: string) => endpoint.startsWith('apns:');
 
+// The drain reserves CONFIG_ERROR for a system-wide outage. An unavailable
+// transport uses its existing bounded provider retry without pausing the other transport.
+export function unavailablePushOutcome(hasApple: boolean, hasWeb: boolean) {
+  return hasApple || hasWeb ? 'PROVIDER_ERROR' : 'CONFIG_ERROR';
+}
+
+/** The caller proves possession of the previous installation's revocation secret.
+ * The database filters include the old owner and public app transport as well as this digest. */
+export async function releaseFilter(value: unknown) {
+  if (!value || typeof value !== 'object') return null;
+  const input = value as Record<string, unknown>;
+  if (typeof input.userId !== 'string' || !UUID_RE.test(input.userId) ||
+      typeof input.deviceId !== 'string' || !UUID_RE.test(input.deviceId) ||
+      typeof input.proof !== 'string' || !/^[0-9a-f]{64}$/.test(input.proof)) return null;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input.proof));
+  return { id: input.deviceId, user_id: input.userId,
+    auth: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') };
+}
+
 export function apnsToken(endpoint: string): string {
   const token = endpoint.slice(devicePrefix.length);
   if (!endpoint.startsWith(devicePrefix) || !/^(?:[0-9a-f]{2}){1,256}$/.test(token))
@@ -48,7 +67,7 @@ export function providerToken(team: string, kid: string, pem: string, now = Date
   return jwt;
 }
 
-export async function sendApns(endpoint: string, payload: string, jwt: string, request: typeof fetch = fetch): Promise<void> {
+export async function sendApns(endpoint: string, payload: string, jwt: string, request: typeof fetch = fetch, registeredAt?: string): Promise<void> {
   const token = apnsToken(endpoint);
   const response = await request('https://api.push.apple.com/3/device/' + token, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
@@ -62,6 +81,8 @@ export async function sendApns(endpoint: string, payload: string, jwt: string, r
   // Only invalidated device tokens can retire a registration. Topic/key/path errors need an operator.
   const gone = (response.status === 410 && reason === 'Unregistered') ||
     (response.status === 400 && reason === 'BadDeviceToken');
-  const statusCode = gone ? 410 : [404, 410].includes(response.status) ? 400 : response.status;
+  const stale = response.status === 410 && typeof detail?.timestamp === 'number' && registeredAt &&
+    detail.timestamp < Date.parse(registeredAt);
+  const statusCode = stale ? 503 : gone ? 410 : [404, 410].includes(response.status) ? 400 : response.status;
   throw Object.assign(new Error(reason), { statusCode });
 }

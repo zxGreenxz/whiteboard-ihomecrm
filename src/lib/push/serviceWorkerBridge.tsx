@@ -74,7 +74,7 @@ export function ServiceWorkerBridge(): null {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const { data: user } = useAuth();
+  const { data: user, isSuccess: authResolved } = useAuth();
   const userId = user?.id ?? null;
   const { selectedOrganizationId, organizations, selectOrganization, isLoading: dangTaiCongTy } = useOrganization();
   const { data: perms, isLoading: dangTaiQuyen } = useMyPermissions();
@@ -93,6 +93,12 @@ export function ServiceWorkerBridge(): null {
   const [nhip, setNhip] = useState(0);
   const congTyRef = useRef(selectedOrganizationId);
   congTyRef.current = selectedOrganizationId;
+
+  useEffect(() => {
+    if (hasPublicIosPush() && authResolved && user === null) {
+      void nativePush('suspend').catch(error => console.warn('[push] chưa dừng thông báo khi mất phiên', error));
+    }
+  }, [authResolved, user]);
 
   useEffect(() => {
     if (!hasPublicIosPush() || !userId) return;
@@ -215,6 +221,17 @@ export function ServiceWorkerBridge(): null {
 
   // ---- Đối chiếu đăng ký push một lần mỗi tài khoản, khi đã chốt công ty ----
   const daDoiChieu = useRef<string | null>(null);
+  useEffect(() => {
+    if (!hasPublicIosPush() || !userId || !selectedOrganizationId) return;
+    const sync = () => { void doiChieuDangKyPush(selectedOrganizationId); };
+    const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
+    window.addEventListener('ihome-public-push-token', sync);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('ihome-public-push-token', sync);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [userId, selectedOrganizationId]);
   useEffect(() => {
     if (!userId) { daDoiChieu.current = null; return; }
     if (!selectedOrganizationId || daDoiChieu.current === userId) return;

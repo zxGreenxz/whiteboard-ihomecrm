@@ -1,7 +1,7 @@
 import { chuanHoaIdThongBao, laUuid } from '@/lib/notifications/notificationIds';
 
 interface PushHandler {
-  postMessage(request: { action: string; id?: string }): Promise<unknown>;
+  postMessage(request: { action: string; id?: string; generation?: string }): Promise<unknown>;
 }
 
 function handler(): PushHandler | undefined {
@@ -12,16 +12,16 @@ function handler(): PushHandler | undefined {
 
 export const hasPublicIosPush = () => typeof handler()?.postMessage === 'function';
 
-type ApplePushAction = 'installation' | 'permission' | 'optedIn' | 'request' | 'register' | 'unregister' | 'tap' | 'ack';
+type ApplePushAction = 'installation' | 'generation' | 'binding' | 'bind' | 'permission' | 'optedIn' | 'request' | 'register' | 'unregister' | 'suspend' | 'tap' | 'ack';
 
-export async function nativePush(action: ApplePushAction, id?: string): Promise<unknown> {
+export async function nativePush(action: ApplePushAction, id?: string, generation?: string): Promise<unknown> {
   const bridge = handler();
   if (!bridge) throw new Error('Ứng dụng chưa hỗ trợ APNs.');
-  return bridge.postMessage(id ? { action, id } : { action });
+  return bridge.postMessage({ action, ...(id && { id }), ...(generation && { generation }) });
 }
 
-export async function applePermission(request = false): Promise<NotificationPermission> {
-  const value = await nativePush(request ? 'request' : 'permission');
+export async function applePermission(generation?: string): Promise<NotificationPermission> {
+  const value = await nativePush(generation ? 'request' : 'permission', undefined, generation);
   if (value !== 'denied' && value !== 'default' && value !== 'granted') throw new Error('Chưa xác nhận quyền thông báo iPhone.');
   return value;
 }
