@@ -15,6 +15,7 @@ import { sb, log, chunk, orgOf, notifyPush, sessions } from './ctx.js';
 import { xuLyTinDen } from './auto-reply.js';
 import { captureSaleQuestion } from './sale-advice-channel.js';
 import { laChuoiMay, phanLoaiTinThe } from './message-card.js';
+import messageNotices from './message-notices.json' with { type: 'json' };
 import { createGroupMemberSync } from './group-members.js';
 import { createHermesIngress, isHermesLinkMessage, redactHermesLinkMessage } from './hermes-link.js';
 import { prepareLivePrivateCommand } from './hermes-command.js';
@@ -30,6 +31,7 @@ function refreshGroupMembers(api, accountId, conversationId, options = {}) {
 }
 
 // ── Map event message zca-js → row inbound ──
+const noticeLabels = new Map(Object.entries(messageNotices));
 const MSGTYPE_LABEL = {
   'chat.photo': '[Hình ảnh]', 'chat.sticker': '[Sticker]', 'share.file': '[Tệp tin]',
   'chat.voice': '[Tin nhắn thoại]', 'chat.video.msg': '[Video]', 'chat.gif': '[GIF]',
@@ -48,7 +50,6 @@ function pickText(m) {
   }
   const lbl = MSGTYPE_LABEL[String(d.msgType || '')];
   if (lbl) return lbl;
-  if (c && typeof c === 'object') return '[Hình ảnh / Tệp]';
   return typeof c === 'string' ? c : '[Tin nhắn]';
 }
 
@@ -58,6 +59,8 @@ export function classifyMessage(m) {
   const d = m?.data || {};
   const mt = String(d.msgType || '');
   const c = d.content;
+  const notice = noticeLabels.get(mt);
+  if (notice) return { msg_type: 'sys', body: notice, media_url: null, media_label: null, media_meta: null };
   if (mt === 'chat.photo' && c && typeof c === 'object') {
     const url = c.href || c.thumb || c.normalUrl || null;
     const cap = c.title && String(c.title).trim() ? String(c.title) : '';

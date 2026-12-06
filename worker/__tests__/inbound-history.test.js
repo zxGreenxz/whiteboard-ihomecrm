@@ -26,6 +26,21 @@ beforeEach(() => {
   sessions.set('account', { hermesIngress: { privacy: async () => ({ status: 'shared' }) } });
 });
 describe('history sync', () => {
+  it.each([
+    ['chat.delete', 'Thông báo xóa tin nhắn'],
+    ['chat.undo', 'Thông báo thu hồi tin nhắn'],
+  ])('stores the %s history event as a system notice', async (msgType, body) => {
+    await upsertMessagesForThread('account', 'owner', 'thread', 'user', [{
+      isSelf: true, data: { msgId: 'notice', ts: 1000, msgType, content: {} },
+    }]);
+    expect(state.rows.get('notice')).toMatchObject({ msg_type: 'sys', body, media_url: null });
+  });
+  it('keeps a photo and its caption when Zalo supplies the image URL', async () => {
+    await upsertMessagesForThread('account', 'owner', 'thread', 'user', [{
+      isSelf: true, data: { msgId: 'photo', ts: 1000, msgType: 'chat.photo', content: { href: 'https://cdn.test/photo', title: 'Phòng khách' } },
+    }]);
+    expect(state.rows.get('photo')).toMatchObject({ msg_type: 'image', body: 'Phòng khách', media_url: 'https://cdn.test/photo' });
+  });
   it('retains hosted media and seen status when the same Zalo id is replayed', async () => {
     const existing = { zalo_msg_id: 'z1', status: 'seen', media_url: 'https://storage.test/owned', media_meta: { bucket: 'zalo-media', path: 'account/owned' } };
     state.rows.set('z1', existing);

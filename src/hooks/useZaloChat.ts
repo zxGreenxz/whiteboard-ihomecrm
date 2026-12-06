@@ -1,6 +1,7 @@
 import { ZaloActionUnknownError, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
 import { notifyActionError } from '@/lib/actionFeedback';
 import { chuHienThi, docThe, linkMediaAnToan } from '@/lib/zaloContent';
+import messageNotices from '../../worker/lib/message-notices.json';
 // Hooks dữ liệu cho trang Chat Zalo (Supabase + Realtime).
 // Map row DB → shape ZaloConversation/ZaloMessage mà các component dùng.
 //
@@ -33,7 +34,9 @@ const db = supabase as any;
 // Member maps can be large. The list only reads the small profile fields it displays.
 const PROFILE_FIELDS = ['kind', 'room', 'roomSub', 'price', 'contractCode', 'contractTerm', 'contractStatus', 'debt', 'issue', 'stage', 'source', 'company', 'phone', 'rooms', 'stats', 'isGroup', 'members', 'desc', 'staff', 'tags'] as const satisfies readonly (keyof ZaloProfile)[];
 export const CONV_COLS = 'id, account_id, peer_zalo_uid, thread_id, label_ids, peer_name, initials, peer_avatar_url, tone, last_message_at, sub_label, sub_tone, last_message_text, unread_count, list_tag, is_online, header_tag, header_sub, peer_phone, is_pinned, is_muted, marked_unread, thread_type, customer_id, lead_id, contract_id, room_id, is_sale_partner,' + PROFILE_FIELDS.map(key => `profile_${key}:profile->${key}`).join(',');
-const MSG_COLS = 'id, sender_uid:zalo_raw->>uidFrom, sender_name:zalo_raw->>senderName, msg_type, body, direction, media_label, media_url, media_tone, media_meta, created_at, status, reaction_emoji, reply_to, cli_msg_id';
+const MSG_COLS = 'id, sender_uid:zalo_raw->>uidFrom, sender_name:zalo_raw->>senderName, provider_type:zalo_raw->>msgType, msg_type, body, direction, media_label, media_url, media_tone, media_meta, created_at, status, reaction_emoji, reply_to, cli_msg_id';
+const LEGACY_ATTACHMENT_LABEL = '[Hình ảnh / Tệp]';
+const noticeLabels = new Map(Object.entries(messageNotices));
 export const CONV_LIMIT = 5000;
 const MSG_LIMIT = 1000;
 
@@ -79,7 +82,7 @@ export function mapConv(r: any): ZaloConversation {
     time: fmtListTime(r.last_message_at),
     sub: r.sub_label || '',
     subTone: (r.sub_tone as ToneKey) || null,
-    preview: chuHienThi(r.last_message_text || ''),
+    preview: r.last_message_text === LEGACY_ATTACHMENT_LABEL ? '[Tin nhắn]' : chuHienThi(r.last_message_text || ''),
     unread: r.unread_count || 0,
     listTag: r.list_tag || null,
     online: !!r.is_online,
@@ -102,7 +105,9 @@ export function mapConv(r: any): ZaloConversation {
   };
 }
 export function mapMsg(r: any): ZaloMessage {
-  const t = r.msg_type;
+  const legacyNotice = r.msg_type === 'text' && r.body === LEGACY_ATTACHMENT_LABEL
+    ? noticeLabels.get(r.provider_type) : undefined;
+  const t = legacyNotice ? 'sys' : r.msg_type;
   const type = t === 'sys' ? 'sys'
     : t === 'image' ? 'image'
     : t === 'video' ? 'video'
@@ -121,7 +126,7 @@ export function mapMsg(r: any): ZaloMessage {
     type,
     dir: r.direction,
     // Tin chữ: chuỗi máy kiểu "sendBubbleMessage" (tin thẻ ghi trước 10/2026) thành câu đọc được.
-    text: body !== undefined && !isMedia ? chuHienThi(String(body)) : body,
+    text: legacyNotice ?? (body !== undefined && !isMedia ? chuHienThi(String(body)) : body),
     card: isMedia ? null : docThe(r.media_meta),
     label: r.media_label || undefined,
     mediaUrl: r.media_url || undefined,
