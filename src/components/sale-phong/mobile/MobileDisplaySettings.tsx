@@ -8,6 +8,7 @@ import { SALE_POLICY_MAX } from "@/lib/publicRoomFeedback";
 import { autoStatusLines, buildRoomListTable, GROUP_BG, samePhone } from "@/pages/phong-trong/roomListTable";
 import type { Room } from "@/pages/phong-trong/sampleData";
 import { sheetKey } from "@/hooks/useSaveRoomListSheet";
+import { SaleBonusInPromoHint } from "../SaleBonusInPromoHint";
 import {
   amenitiesFallback, formatPriceInput, ownPhone, parseTypeCell, priceEditable, roomCellValue,
   ROOM_AMENITIES_MAX, ROOM_POLICY_MAX, ROOM_STATUS_MAX, ROOM_TYPE_MAX, type RoomField,
@@ -271,17 +272,21 @@ export default function MobileDisplaySettings({ onHeaderAction, onBusyChange }: 
                       ))}
                     </div>
                     {cur === "policy" ? (
-                      <div className="sp-polrow">
-                        <textarea name={sheetKey.policy(room.id)} maxLength={ROOM_POLICY_MAX} disabled={!sheet.roomWritable(room.id)}
-                          rows={Math.max(1, policyOf(room).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 34)), 0))}
-                          placeholder={passPolicy ? `Khách pass: ${passPolicy}` : "Chính sách riêng phòng"} aria-label={`Chính sách sale phòng ${row.code}`}
-                          aria-invalid={!!cellErrors[sheetKey.policy(room.id)]}
-                          value={policyOf(room)} onChange={(e) => sheet.setPolicy(room.id, e.target.value)} />
-                        <button type="button" className="sp-iconbtn" disabled={!policyOf(room).trim() || !sheet.roomWritable(room.id)} aria-label={`Sao chép chính sách phòng ${row.code} sang phòng khác`}
-                          title="Sao chép sang phòng khác" onClick={() => openCopy(room, row.code, g.address)}>
-                          <Copy size={17} />
-                        </button>
-                      </div>
+                      <>
+                        <div className="sp-polrow">
+                          <textarea name={sheetKey.policy(room.id)} maxLength={ROOM_POLICY_MAX} disabled={!sheet.roomWritable(room.id)}
+                            rows={Math.max(1, policyOf(room).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 34)), 0))}
+                            placeholder={passPolicy ? `Khách pass: ${passPolicy}` : "Chính sách riêng phòng"} aria-label={`Chính sách sale phòng ${row.code}`}
+                            aria-invalid={!!cellErrors[sheetKey.policy(room.id)]}
+                            value={policyOf(room)} onChange={(e) => sheet.setPolicy(room.id, e.target.value)} />
+                          <button type="button" className="sp-iconbtn" disabled={!policyOf(room).trim() || !sheet.roomWritable(room.id)} aria-label={`Sao chép chính sách phòng ${row.code} sang phòng khác`}
+                            title="Sao chép sang phòng khác" onClick={() => openCopy(room, row.code, g.address)}>
+                            <Copy size={17} />
+                          </button>
+                        </div>
+                        {/* Màn này không có ô Thưởng sale: chỉ cảnh báo, sửa ở Sửa nhanh. */}
+                        <SaleBonusInPromoHint text={policyOf(room)} className="mt-1.5" />
+                      </>
                     ) : fd && (
                       <>
                         <div className="sp-fieldrow">

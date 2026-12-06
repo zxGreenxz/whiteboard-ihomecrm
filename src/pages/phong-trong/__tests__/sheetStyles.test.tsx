@@ -28,8 +28,8 @@ it('keeps the voucher visible when room sheet styles have already loaded', () =>
 it('slides the room sheet into view when opened', () => {
   const room = { ...SAMPLE_BUILDINGS[0].rooms[0], images: [] };
   const roomProps = {
-    room, buildings: SAMPLE_BUILDINGS, saved: [],
-    onClose: vi.fn(), onToast: vi.fn(), toggleSave: vi.fn(), onGo: vi.fn(),
+    room, buildings: SAMPLE_BUILDINGS,
+    onClose: vi.fn(), onToast: vi.fn(), onGo: vi.fn(),
   };
   const roomView = (show: boolean) => (
     <>

@@ -39,8 +39,7 @@ describe('actual sale room presentation', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const [building] = mapPayloadToBuildings(payload);
-    render(<DetailSheet room={building.rooms[0]} show onClose={vi.fn()} onToast={vi.fn()} saved={[]}
-      toggleSave={vi.fn()} onGo={vi.fn()} buildings={[building]} />);
+    render(<DetailSheet room={building.rooms[0]} show onClose={vi.fn()} onToast={vi.fn()} onGo={vi.fn()} buildings={[building]} />);
     expect((screen.getByRole('button', { name: 'Chưa có số liên hệ' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Zalo' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Tải ảnh' }) as HTMLButtonElement).disabled).toBe(true);
