@@ -3,8 +3,8 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2079,
   "soFileDocBangFs": 530,
-  "tongLoiGoi": 1453,
-  "khongPhanLoaiDuoc": 635,
+  "tongLoiGoi": 1454,
+  "khongPhanLoaiDuoc": 636,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -1489,6 +1489,14 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "infra/hermes-broker/learning-company-rules-sql.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "infra/hermes-broker/metadata-read-sql.test.mjs",
       "soGoi": 2,
       "loai": {},
@@ -2371,14 +2379,6 @@
     },
     {
       "file": "infra/hermes-broker/invoice-write-race-sql.test.mjs",
-      "soGoi": 1,
-      "loai": {
-        "sql": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "infra/hermes-broker/learning-company-rules-sql.test.mjs",
       "soGoi": 1,
       "loai": {
         "sql": 1

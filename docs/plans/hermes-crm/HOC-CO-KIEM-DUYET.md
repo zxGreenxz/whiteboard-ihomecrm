@@ -513,7 +513,7 @@ bài học kiểu cũ nằm riêng trong hồ sơ từng bot và "Duyệt" chỉ
 | `public.hermes_company_rules_review_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: đang áp dụng / đã ngừng, quy tắc hạng mục đã duyệt + từ khoá còn hay không, `canEditCategoryKeywords`, `limits`, kiểm va chạm của đề xuất chờ (`pendingChecks`) |
 | `public.hermes_company_rule_stop_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: "Ngừng áp dụng" lưu người / lúc / ghi chú; đã ngừng ⇒ PT409 `hermes_company_rule_already_stopped`; cùng `requestId` khác nội dung ⇒ PT409 |
 | `public.hermes_company_rule_create_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: "Tạo quy tắc công ty từ bài học này" — chỉ từ bài học kiểu cũ ĐÃ duyệt, quản trị tự viết lại ≤ 300 ký tự; chép nguyên văn tiêu đề / nội dung (so dạng bỏ dấu) ⇒ `hermes_company_rule_copy` |
-| Hàm phụ INVOKER (không cấp cho vai nào) | `hermes_rule_text_clean_v1` (ký tự điều khiển ⇒ dấu cách; bỏ ký tự vô hình THEO LỚP — Default_Ignorable_Code_Point ∪ Cf: gạch mềm, nối/tách chữ, đổi chiều, bộ chọn biến thể, thẻ U+E0000–E0FFF, ký tự lấp đầy Hangul, ghi chú ngoài dòng…; NFC; gộp khoảng trắng; che bí mật theo khuôn REDACTIONS của `learning_audit.py` cùng thứ tự — có test đối chiếu chạy cùng bộ mẫu qua hai bên; lưới cuối chặt hơn) — cụm từ khoá đi qua cùng hàm này; `hermes_rule_phrase_v1`, `hermes_rule_category_ok/editor/resolve/check/warnings_v1` (`check` khoá dòng hạng mục `NOWAIT` để mô phỏng gợi ý sau duyệt; dòng đang bị sửa ⇒ `simulated:false` và cảnh báo "chưa mô phỏng được … vì hạng mục đang được sửa", không nói sai thành "cụm không trả hạng mục"), `hermes_company_rules_room_v1`, `hermes_company_rule_json_v1`, `hermes_learning_rules_precheck_v1`, `hermes_learning_propose_step_v1` |
+| Hàm phụ INVOKER (không cấp cho vai nào) | `hermes_rule_text_clean_v1` (ký tự điều khiển ⇒ dấu cách; bỏ ký tự vô hình THEO LỚP — Default_Ignorable_Code_Point ∪ Cf: gạch mềm, nối/tách chữ, đổi chiều, bộ chọn biến thể, thẻ U+E0000–E0FFF, ký tự lấp đầy Hangul, ghi chú ngoài dòng…; NFC; gộp khoảng trắng; che bí mật theo khuôn REDACTIONS của `learning_audit.py` — Python che thì SQL che, kể cả danh sách đóng `_VI_QUALIFIER` (số phòng) và giá trị mở bằng "[" chưa phải dấu đã che; có test đối chiếu chạy cùng bộ mẫu qua hai bên; lưới cuối chặt hơn) — cụm từ khoá đi qua cùng hàm này; `hermes_rule_phrase_v1`, `hermes_rule_category_ok/editor/resolve/check/warnings_v1` (`check` khoá dòng hạng mục `NOWAIT` để mô phỏng gợi ý sau duyệt; dòng đang bị sửa ⇒ `simulated:false` và cảnh báo "chưa mô phỏng được … vì hạng mục đang được sửa", không nói sai thành "cụm không trả hạng mục"), `hermes_company_rules_room_v1`, `hermes_company_rule_json_v1`, `hermes_learning_rules_precheck_v1`, `hermes_learning_propose_step_v1` |
 | Khoá `assistant.learning_propose` | seed TẮT, chưa có dòng chính sách ⇒ `learning.propose` đóng |
 
 Không cấp USAGE `app_private` cho vai API. Ghim md5 hai thân thay thế (bước = thân `20261111015658`, lõi = thân `20261031041523`; lượt hai
@@ -552,6 +552,28 @@ hay thao tác khác dùng khoá ⇒ dừng.
    nhận bài học kiểu cũ).
 9. Lưới che cuối của `hermes_rule_text_clean_v1` che cả chuỗi dài lạ trong đường dẫn thường (vd mã thư mục Google Drive 33 ký tự) —
    chặt hơn `_mask_random_blob` của Python; giữ chặt hay nới?
+10. Người duyệt có `users.edit` nhưng KHÔNG có `categories.view` vẫn thấy tên hạng mục của đề xuất quy tắc hạng mục: tiêu đề / nội dung
+    dựng sẵn lúc đề xuất (`learning.digest`, tin tối), `typeName` và cảnh báo của tab Bài học. Bản xem trước `learning.decide` thì từ chối
+    (`learning_rule_approver_required`) không lộ tên. Giữ (`users.edit` là quyền quản trị, tên hạng mục ít nhạy cảm) hay che?
+11. Hàm làm sạch che quá tay hơn Python ở câu thường sau nhãn: "mật khẩu: không đổi", "Pass: hỏi lễ tân", "token: hết hạn thì báo admin",
+    số hotline sau "Quên mật khẩu thì gọi:", "Mật khẩu wifi là số phòng", "mật khẩu is …" (Python chỉ nhận "password is") ⇒ một chữ bị
+    thay bằng "[đã che]". Nghiêng về an toàn và hiện ở
+    bản xem trước, nhưng quy tắc về CÁCH xử lý mật khẩu gần như luôn bị đổi nghĩa. Có chép nhánh giữ chữ thường / số của khách
+    (`_is_ordinary_word`, `_customer_number`) của Python không?
+
+#### 7.5.1 Hạn chế đã biết (không sửa trong Đợt 5)
+
+- Bỏ cả lớp Default_Ignorable làm vỡ vài chuỗi hiển thị hợp lệ: emoji ghép bằng ZWJ (U+200D) tách thành từng emoji rời, emoji mất bộ
+  chọn biến thể U+FE0F (trái tim đỏ, keycap), ZWNJ của tiếng Ba Tư / Hindi mất. Chỉ là thẩm mỹ với công ty Việt Nam; đổi lại chặn sạch
+  lệnh ẩn.
+- `companyRules` = `null` khi RPC lỗi chỉ để lại mã `company_rules_unavailable` trong dòng `tool_call_timing`; quản trị chưa có tín hiệu
+  nào. Nếu `hermes_company_rules_v1` hỏng lâu (vd một migration sau làm vỡ hàm), mọi bot chạy thiếu quy tắc công ty mà không ai biết —
+  việc vận hành: cảnh báo khi tỉ lệ mã này tăng.
+- Đường né chung của CẢ `learning_audit.py` lẫn hàm SQL (có từ trước, ngoài PR): dấu hai chấm / chữ full-width (`password：X`,
+  `ｐａｓｓｗｏｒｄ: X`), nhãn ngắn có từ giữa (`pass wifi: X`), giá trị giả dạng dấu đã che (`[x đã che]X`).
+- Lớp ký tự regex phụ thuộc locale của cơ sở dữ liệu: production ICU `en_US.UTF-8` (chữ có dấu là `[[:alpha:]]`, chữ số full-width là
+  `[[:digit:]]`), PGlite của test là libc `C.UTF-8` (chữ số full-width bị coi là chữ). Test chạy trên PGlite; nhánh số phòng viết
+  `[[:digit:]]` để che được ở cả hai.
 
 ### 7.6 Thứ tự phát hành
 

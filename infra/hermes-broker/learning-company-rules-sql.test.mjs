@@ -23,7 +23,11 @@ const bodyOf = (sql, name) => {
   let m, last = null; while ((m = re.exec(sql))) last = m[1];
   return last;
 };
-const MUTATIONS = {
+// Giá trị sau nhãn tiếng Việt / "is" / "là" / "token của" / pass / mk trong hàm làm sạch (đúng văn bản migration).
+const GUARD = `(?![\\\\*_\`"'']{0,3}\\[[^]]{0,40}đã che\\])`;
+const QUOTED = `"(?:[^"\\\\]|\\\\.)+"|\\\\"(?:[^\\\\"]|\\\\[^"])+\\\\"|''(?:[^''\\\\]|\\\\.)+''|\\\\''(?:[^\\\\'']|\\\\[^''])+\\\\''|\`(?:[^\`\\\\]|\\\\.)+\`|\\\\\`(?:[^\\\\\`]|\\\\[^\`])+\\\\\``;
+const BARE = `["''\`]?[^ "''\`<>]+`;
+const VALUE_TAIL =`(?:${QUOTED}|(?:[^ ,;]|[,;](?! |$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ :=]|$)))+)`;const MUTATIONS = {
   // Bỏ kiểm người duyệt quy tắc hạng mục ở xem trước / trước biên nhận (lõi vẫn chặn ⇒ biên nhận "rejected" thay vì lời từ chối rõ).
   'precheck-no-editor': ['IF v_numbers IS NOT NULL AND NOT app_private.hermes_rule_category_editor_v1(p_org) THEN', 'IF false THEN'],
   // Lõi không đòi điều kiện sửa từ khoá của web: người chỉ có users.edit duyệt được quy tắc hạng mục trên web.
@@ -72,6 +76,24 @@ const MUTATIONS = {
   'propose-no-view': ["    IF NOT COALESCE(public.can_access_org_entity('categories','view'),false) THEN", '    IF false THEN'],
   'clean-keeps-tags': ['\\U0001D173-\\U0001D17A\\U000E0000-\\U000E0FFF]', '\\U0001D173-\\U0001D17A]'],
   'nowait-old-cause': ['WHEN lock_not_available THEN v_after:=NULL; v_simulated:=false;', 'WHEN lock_not_available THEN v_after:=NULL;'],
+  // Review #595 lượt 2 (N2-r2): nhãn tiếng Việt bỏ qua MỌI giá trị mở bằng "["; mất nhánh số phòng / từ thứ ba của danh sách đóng.
+  'clean-any-bracket': [`| +(?:là|la|is) +))${GUARD}(?:"`, '| +(?:là|la|is) +))(?!\\[)(?:"'],
+  // Chốt không nhìn qua nháy / dấu định dạng trước dấu đã che: chạy lại đổi kết quả ("matkhau=`X`" ⇒ "`[đã che]" ⇒ "[đã che] che]").
+  'clean-guard-no-format': [`| +(?:là|la|is) +))${GUARD}(?:"`, '| +(?:là|la|is) +))(?!\\[[^]]{0,40}đã che\\])(?:"'],
+  // Nhãn mật khẩu không nhận nháy thoát \" … \" (JSON nằm trong chuỗi): {\"db_password\": \"X\"} để lộ X.
+  'clean-no-escaped-quote': [`${GUARD}(?:${QUOTED}|${BARE})','\\1\\2[đã che]','gi');\n  v:=regexp_replace(v,'(^|[^A-Za-z0-9])([A-Z0-9]{1,40}(?:PASSWORD`,
+    `${GUARD}(?:${QUOTED.replace(`|\\\\"(?:[^\\\\"]|\\\\[^"])+\\\\"`, '')}|${BARE})','\\1\\2[đã che]','gi');\n  v:=regexp_replace(v,'(^|[^A-Za-z0-9])([A-Z0-9]{1,40}(?:PASSWORD`],
+  // Giá trị một từ không nhận một nháy lẻ mở không đóng (Python _ANY_VALUE: ["'`]? trước giá trị): {'db_password': 'X"} / 'githubToken': 'X" để lộ X.
+  'clean-no-open-quote': [`|${BARE})','\\1\\2[đã che]','gi');\n  v:=regexp_replace(v,'(^|[^A-Za-z0-9])([A-Z0-9]{1,40}(?:PASSWORD`,
+    `|${BARE.slice(BARE.indexOf(']?') + 2)})','\\1\\2[đã che]','gi');\n  v:=regexp_replace(v,'(^|[^A-Za-z0-9])([A-Z0-9]{1,40}(?:PASSWORD`],
+  'clean-camel-no-open-quote': [`|${BARE})','\\1\\2[đã che]','g');\n  v:=regexp_replace(v,'(^|[^A-Za-z0-9_-])((?!(?:dedupe`,
+    `|${BARE.slice(BARE.indexOf(']?') + 2)})','\\1\\2[đã che]','g');\n  v:=regexp_replace(v,'(^|[^A-Za-z0-9_-])((?!(?:dedupe`],
+  // "DB_PASSWORD is X": lệnh "password is" lại đòi trước nhãn không phải gạch dưới (như lệnh nhãn tiếng Việt) ⇒ lọt.
+  'clean-is-no-underscore': ["'(^|[^A-Za-z0-9])((?:password|passwd|pwd|passphrase) +is +)", "'(^|[^[:alnum:]_])((?:password|passwd|pwd|passphrase) +is +)"],
+  'clean-no-room-number': ['|tk|[[:digit:]]{1,4}[A-Za-z]{0,4})){0,3})', '|tk)){0,3})'],
+  'clean-two-qualifiers': ['[[:digit:]]{1,4}[A-Za-z]{0,4})){0,3})', '[[:digit:]]{1,4}[A-Za-z]{0,4})){0,2})'],
+  // Giá trị sau nhãn tiếng Việt / "is" / "là" lại cắt ở mọi dấu phẩy / chấm phẩy và không nhận nháy (che nửa đầu mật khẩu).
+  'clean-vi-value-stops': [`| +(?:là|la|is) +))${GUARD}${VALUE_TAIL}`, `| +(?:là|la|is) +))${GUARD}[^ ,;]+`],
 };
 const mutationName = process.env.HERMES_COMPANY_RULES_MUTATION;
 assert(!mutationName || Object.hasOwn(MUTATIONS, mutationName), `unknown mutation ${mutationName}`);
@@ -653,26 +675,61 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
       `--api-key=${tk}`, `dbPassword: ${pw}`, `db_password = ${pw}`, `**password**: ${pw}`, `X_PASS=${pw}`, `API_TOKEN=${tk}`, `GHTOKEN=${tk}`,
       `apiKey: ${tk}`, `authToken: ${tk}`, `ZALO_API_KEY=${tk}`, `x-api-key: ${tk}`, `SUPABASE_KEY=${tk}`, `"service_role_key": "${tk}"`,
       `client_secret=${tk}`, `refresh_token: ${tk}`, `password is ${pw}`, `mật khẩu wifi: ${tk}`, `Mật khẩu là ${pw}`, `matkhau: ${pw}`,
-      `mã khoá: ${pw}`, `Token của Vercel: ${tk}`, `Token của vercel.com: ${tk}`, `token là ${tk}`, `pass: ${pw}`, `mk=${pw}`];
-    const kept = ['Khách hỏi pass phòng thì báo giá', 'mk là chủ nhà', 'dedupe_key: abc123', 'sort_key=ngay_tao', 'Gửi khách link ảnh phòng rồi báo giá'];
+      `mã khoá: ${pw}`, `Token của Vercel: ${tk}`, `Token của vercel.com: ${tk}`, `token là ${tk}`, `pass: ${pw}`, `mk=${pw}`,
+      // Review #595 lượt 2 (N2-r2 nhóm A): từ giữa nhãn tiếng Việt và dấu là số phòng / danh sách đóng _VI_QUALIFIER, tối đa ba từ.
+      `mật khẩu phòng 302: ${pw}`, `mã khoá cửa 101 là ${pw}`, `mật khẩu camera 2: ${pw}`, `mật khẩu wifi tầng 3: ${pw}`, `mật khẩu wi-fi: ${pw}`,
+      // N2-r2 nhóm B: giá trị mở bằng "[" mà không phải dấu đã che của bộ lọc.
+      `password: [${pw}]`, `DB_PASSWORD=[${pw}`, `mật khẩu wifi: [${tk}]`, `token: [x]${tk}`,
+      // Nit g: nhãn camelCase token / khoá (chỉ dòng camelCase bắt được) và khoá JSON có tiền tố trong nháy (chỉ lớp nháy trước ":" bắt được).
+      `githubToken: ${tk}`, `openaiApiKey: ${tk}`, `vercelToken = ${tk}`, `zaloSecret: ${tk}`,
+      `{"db_password": "${pw}"}`, `'mail_passwd': '${pw}'`, `"root_password":"${pw}"`];
+    masked.push(
+      // N2-r2 (tự tìm thêm, cùng khuôn đối chiếu): giá trị trong nháy có dấu cách, giá trị có dấu phẩy / chấm phẩy giữa từ sau nhãn tiếng
+      // Việt / "is" / "là" / "token của" / pass / mk — Python che cả giá trị (_QUOTED_VALUE, _CLAUSE_END), SQL từng che nửa đầu.
+      `mật khẩu: Ab,${pw}`, `mật khẩu: ab;${pw}`, `mật khẩu wifi: "ab ${pw}"`, `mật khẩu là 'ab ${pw}'`, `mật khẩu: \`ab ${pw}\``, `password is "ab ${pw}"`,
+      `token là "ab ${tk}"`, `Token của Vercel: "ab ${tk}"`, `pass: Ab,${pw}`, `mk: "ab ${pw}"`,
+      // Nháy thoát của JSON nằm trong chuỗi và dấu thoát bên trong nháy (_QUOTED_VALUE của Python).
+      `{\\"db_password\\": \\"${pw}\\"}`, `{\\"api_key\\": \\"${tk}\\"}`, `password: \\"ab ${pw}\\"`, `mật khẩu: \\"ab ${pw}\\"`, `password: "ab\\"${pw}"`,
+      // Giá trị bọc dấu định dạng / nháy mà nhãn có thể nuốt hay không nuốt: vòng lặp dưới kiểm chạy lại không đổi.
+      `matkhau=\`${pw}\``, `mật khẩu router:\`${pw}\` cho khách`, `mk=\`${pw}\``, `pass:_${pw}_`,
+      // "password is" sau tiền tố có gạch dưới (Python chỉ đòi trước nhãn không phải chữ / số) và giá trị mở bằng một nháy lẻ không đóng.
+      `DB_PASSWORD is ${pw}`, `root_password is "ab ${pw}"`, `MYSQL_ROOT_PASSWORD is Ab,${pw}`, `password: '${pw}`);
+    // Phần sau dấu phẩy là nhãn thông tin khách / sau dấu phẩy có dấu cách: hai bên ra Y HỆT nhau (giữ nguyên phần sau).
+    const exact = [`mật khẩu: ${pw},CCCD:079`, `mật khẩu: ${pw}, CCCD 079`, `mật khẩu: ${pw},`, `pass: ${pw};sdt 0901`,
+      // Nháy lẻ mở giá trị không đóng (nháy đóng sai loại): che cả nháy mở, giữ nháy đóng — y hệt Python.
+      `{'db_password': '${pw}"}`, `'githubToken': '${tk}"`, `token: "${tk}`];
+    // Danh sách đóng từ giữa nhãn tiếng Việt và dấu: SQL chép ĐÚNG _VI_QUALIFIER của Python (\d ⇒ [[:digit:]], cũng nhận chữ số Unicode như
+    // Python; production ICU — đã đo chỉ đọc); mỗi từ là một mẫu.
+    const pySource = readFileSync('infra/hermes-learning-audit/learning_audit.py', 'utf8');
+    const pyQualifier = /^_VI_QUALIFIER = r'\(\?:(.+)\)'\s*$/m.exec(pySource)?.[1];
+    const sqlQualifier = /\{0,2\}\|\(\?: \(\?:([^()]+)\)\)\{0,[0-9]\}\)/.exec(RULES)?.[1];
+    assert.ok(pyQualifier && sqlQualifier, 'tìm thấy danh sách đóng ở cả hai bên');
+    assert.equal(sqlQualifier, pyQualifier.replace('\\d', '[[:digit:]]'), 'danh sách đóng của SQL lệch _VI_QUALIFIER của Python');
+    for (const word of pyQualifier.split('|')) masked.push(`mật khẩu ${word.includes('\\d') ? '12A' : word}: ${pw}`);
+    // Ba chữ thường ngoài danh sách đóng giữa nhãn và dấu: cả hai bên giữ (nhánh danh sách đóng không nới thành "ba chữ bất kỳ");
+    // "mypassword is" không phải nhãn (lệnh "password is" mới chỉ nhận gạch dưới / dấu trước nhãn, không nhận chữ).
+    const kept = ['Khách hỏi pass phòng thì báo giá', 'mk là chủ nhà', 'dedupe_key: abc123', 'sort_key=ngay_tao', 'Gửi khách link ảnh phòng rồi báo giá',
+      'Mật khẩu gửi khách SĐT: 0901234567', `mypassword is ${pw}`];
     const python = PYTHONS.map(command => spawnSync(command, ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { encoding: 'utf8' }))
       .findIndex(probe => probe.status === 0 && /^3\.(1\d|[2-9]\d)$/.test(probe.stdout.trim()));
     assert.ok(python >= 0, 'cần Python ≥ 3.10 trong PATH (như learning-audit.test.mjs): thiếu runtime không phải là đạt');
     const run = spawnSync(PYTHONS[python], ['-I', '-B', '-X', 'utf8', '-c', ['import sys, json', 'sys.path.insert(0, sys.argv[1])', 'import learning_audit',
       'print(json.dumps([learning_audit.redact(s) for s in json.load(sys.stdin)], ensure_ascii=False))'].join('\n'), 'infra/hermes-learning-audit'],
-    { input: JSON.stringify([...masked, ...kept]), encoding: 'utf8', timeout: 60_000, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' } });
+    { input: JSON.stringify([...masked, ...kept, ...exact]), encoding: 'utf8', timeout: 60_000, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' } });
     assert.equal(run.status, 0, run.stderr);
     const redacted = JSON.parse(run.stdout);
-    for (const [i, sample] of [...masked, ...kept].entries()) {
+    for (const [i, sample] of [...masked, ...kept, ...exact].entries()) {
       const sql = await cleanOf(sample);
       assert.equal(await cleanOf(sql), sql, `lặp lại không đổi: ${sample}`);
       if (i < masked.length) {
         assert.match(redacted[i], /đã che/, `mẫu phải là mẫu Python che: ${sample}`);
         assert.match(sql, /\[đã che\]/, `SQL để lọt: ${sample} ⇒ ${sql}`);
         assert.ok(!sql.includes(pw) && !sql.includes(tk), `${sample} ⇒ ${sql}`);
-      } else {
+      } else if (i < masked.length + kept.length) {
         assert.equal(redacted[i], sample, `Python giữ nguyên: ${sample}`);
         assert.equal(sql, sample, `SQL giữ nguyên: ${sample}`);
+      } else {
+        assert.equal(sql, redacted[i], `SQL ra y hệt Python: ${sample}`);
       }
     }
   });
