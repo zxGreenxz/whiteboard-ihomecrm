@@ -18,6 +18,11 @@ import {
 import { useProvinces, useDistricts, useWards } from '@/hooks/useAddressData';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 import type { BuildingFormData } from '@/types/building';
+import { hasBuildingDistrict, isHoChiMinhCity, sameProvinceName } from '@/lib/buildingDistrict';
+import { BuildingDistrictField } from './BuildingDistrictField';
+
+/** Phường đang lưu nhưng không có trong danh sách phường cũ của API (vd phường mới sau 07/2025): giữ nguyên, không xoá. */
+const CURRENT_WARD = '__phuong_dang_luu__';
 
 interface BuildingAddressSectionProps {
   control: Control<BuildingFormData>;
@@ -27,9 +32,9 @@ interface BuildingAddressSectionProps {
 
 /**
  * BuildingAddressSection
- * Cascading dropdowns: Tỉnh/Thành phố → Quận/Huyện → Xã/Phường
- * Plus Địa chỉ chi tiết text input. (Khu vực gán ở dialog "Quản lý khu vực" —
- * N-N, không còn ô chọn khu trong form toà.)
+ * Tỉnh/Thành phố → «Khu vực (quận cũ)» (bắt buộc, lưu `district`; TP.HCM chọn từ danh sách quận cũ cố định, tỉnh khác lấy
+ * quận từ API hoặc nhập tay) → Xã/Phường, cộng ô Địa chỉ chi tiết. Khu vực độc lập với địa chỉ hành chính: đổi khu vực không
+ * xoá phường đã nhập. (Cụm quản lý — bảng areas — gán ở dialog "Quản lý khu vực", không ở form toà.)
  *
  * The address API uses codes for cascading but the form stores NAMEs.
  * Local state tracks selected province/district codes for fetching children.
@@ -53,11 +58,14 @@ export default function BuildingAddressSection({
   // Watch form values for edit mode initialization
   const provinceName = watch('province');
   const districtName = watch('district');
+  const wardName = watch('ward');
 
-  // On edit mode: resolve name → code when provinces load
+  // On edit mode: resolve name → code when provinces load («Hồ Chí Minh» cũ khớp «Thành phố Hồ Chí Minh» của API)
   useEffect(() => {
     if (provinceName && provinces.length > 0 && !provinceCode) {
-      const found = provinces.find((p) => p.name === provinceName);
+      const found =
+        provinces.find((p) => p.name === provinceName) ??
+        provinces.find((p) => sameProvinceName(p.name, provinceName));
       if (found) setProvinceCode(String(found.code));
     }
   }, [provinceName, provinces, provinceCode]);
@@ -82,17 +90,16 @@ export default function BuildingAddressSection({
     }
   };
 
-  const handleDistrictChange = (code: string) => {
-    const district = districts.find((d) => String(d.code) === code);
-    if (district) {
-      setValue('district', district.name, { shouldValidate: true });
-      setDistrictCode(code);
-      // Reset ward
-      setValue('ward', '', { shouldValidate: false });
-    }
+  // Khu vực độc lập với địa chỉ hành chính: KHÔNG xoá phường đã nhập. Tên khớp quận của API (TP.HCM: tên quận cũ trùng
+  // API v1) thì vẫn nạp danh sách phường cũ để chọn; không khớp (nhập tay) thì ô phường cho nhập tay.
+  const handleDistrictChange = (name: string) => {
+    setValue('district', name, { shouldValidate: true, shouldDirty: true });
+    const match = districts.find((d) => d.name === name.trim());
+    setDistrictCode(match ? String(match.code) : undefined);
   };
 
   const handleWardChange = (code: string) => {
+    if (code === CURRENT_WARD) return;
     const ward = wards.find((w) => String(w.code) === code);
     if (ward) {
       setValue('ward', ward.name, { shouldValidate: true });
@@ -101,17 +108,20 @@ export default function BuildingAddressSection({
 
   // Find current selected codes from names for Select value binding
   const currentProvinceCode = provinceCode || '';
-  const currentDistrictCode = districtCode || '';
-  const currentWardCode = (() => {
-    const wardName = watch('ward');
-    if (!wardName || wards.length === 0) return '';
-    const found = wards.find((w) => w.name === wardName);
-    return found ? String(found.code) : '';
-  })();
+  const wardFound = wards.find((w) => w.name === wardName);
+  const currentWardCode = wardFound ? String(wardFound.code) : wardName ? CURRENT_WARD : '';
+  const isHcm = isHoChiMinhCity(provinceName);
+  // Không có danh sách phường để chọn (khu vực nhập tay / API trả rỗng) ⇒ nhập tay, thay vì khoá một ô bắt buộc.
+  const wardManual =
+    (!districtCode &&
+      hasBuildingDistrict(districtName) &&
+      !loadingDistricts &&
+      !districts.some((d) => d.name === districtName.trim())) ||
+    (!!districtCode && !loadingWards && wards.length === 0);
 
   return (
     <div className="space-y-4">
-      {/* Row 1: Tỉnh/Thành phố | Quận/Huyện */}
+      {/* Row 1: Tỉnh/Thành phố | Khu vực (quận cũ) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <FormField
           control={control}
@@ -143,31 +153,16 @@ export default function BuildingAddressSection({
         <FormField
           control={control}
           name="district"
-          render={() => (
-            <FormItem>
-              <FormLabel>
-                Quận/Huyện <span className="text-red-500">*</span>
-              </FormLabel>
-              <Select
-                value={currentDistrictCode}
-                onValueChange={handleDistrictChange}
-                disabled={!provinceCode}
-              >
-                <FormControl>
-                  <SelectTrigger>
-                    <SelectValue placeholder={loadingDistricts ? <InlineSkeleton label="danh sách quận/huyện" width="6rem" /> : 'Chọn Quận/Huyện'} />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  {districts.map((d) => (
-                    <SelectItem key={d.code} value={String(d.code)}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
+          render={({ field, fieldState }) => (
+            <BuildingDistrictField
+              id="building-district"
+              value={field.value ?? ''}
+              onChange={handleDistrictChange}
+              province={provinceName}
+              apiDistricts={isHcm ? undefined : districts.map((d) => d.name)}
+              apiLoading={!isHcm && loadingDistricts}
+              error={fieldState.error?.message}
+            />
           )}
         />
       </div>
@@ -182,24 +177,37 @@ export default function BuildingAddressSection({
               <FormLabel>
                 Xã/Phường <span className="text-red-500">*</span>
               </FormLabel>
-              <Select
-                value={currentWardCode}
-                onValueChange={handleWardChange}
-                disabled={!districtCode}
-              >
+              {wardManual ? (
                 <FormControl>
-                  <SelectTrigger>
-                    <SelectValue placeholder={loadingWards ? <InlineSkeleton label="danh sách xã/phường" width="6rem" /> : 'Chọn Xã/Phường'} />
-                  </SelectTrigger>
+                  <Input
+                    placeholder="Nhập Xã/Phường"
+                    value={wardName ?? ''}
+                    onChange={(event) => setValue('ward', event.target.value, { shouldValidate: true, shouldDirty: true })}
+                  />
                 </FormControl>
-                <SelectContent>
-                  {wards.map((w) => (
-                    <SelectItem key={w.code} value={String(w.code)}>
-                      {w.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              ) : (
+                <Select
+                  value={currentWardCode}
+                  onValueChange={handleWardChange}
+                  disabled={!districtCode}
+                >
+                  <FormControl>
+                    <SelectTrigger>
+                      <SelectValue placeholder={loadingWards ? <InlineSkeleton label="danh sách xã/phường" width="6rem" /> : 'Chọn Xã/Phường'} />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    {currentWardCode === CURRENT_WARD && (
+                      <SelectItem value={CURRENT_WARD}>{wardName} (giá trị hiện tại)</SelectItem>
+                    )}
+                    {wards.map((w) => (
+                      <SelectItem key={w.code} value={String(w.code)}>
+                        {w.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <FormMessage />
             </FormItem>
           )}
