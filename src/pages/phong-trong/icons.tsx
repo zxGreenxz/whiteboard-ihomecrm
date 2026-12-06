@@ -22,8 +22,6 @@ export const Icon = {
   Phone: (p: P) => <Svg {...p}><path d="M5 3.5h3.5l1.6 4.2-2.1 1.5a13 13 0 0 0 5.8 5.8l1.5-2.1 4.2 1.6V18a2.5 2.5 0 0 1-2.7 2.5A16.5 16.5 0 0 1 4.5 6.2 2.5 2.5 0 0 1 5 3.5Z"/></Svg>,
   Share: (p: P) => <Svg {...p}><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="m8.1 11 7.8-3.8M8.1 13l7.8 3.8"/></Svg>,
   Route: (p: P) => <Svg {...p}><circle cx="6.5" cy="18" r="2.2"/><circle cx="17.5" cy="6" r="2.2"/><path d="M9 18h6.5a2.5 2.5 0 0 0 0-5h-7a2.5 2.5 0 0 1 0-5H15"/></Svg>,
-  Heart: (p: P) => <Svg {...p}><path d="M12 20s-7-4.5-9.2-9C1.3 8 2.6 4.5 6 4.5c2 0 3.3 1.3 4 2.5.7-1.2 2-2.5 4-2.5 3.4 0 4.7 3.5 3.2 6.5C19 15.5 12 20 12 20Z"/></Svg>,
-  HeartFill: (p: P) => <Svg {...p} fill="currentColor" stroke="none"><path d="M12 20s-7-4.5-9.2-9C1.3 8 2.6 4.5 6 4.5c2 0 3.3 1.3 4 2.5.7-1.2 2-2.5 4-2.5 3.4 0 4.7 3.5 3.2 6.5C19 15.5 12 20 12 20Z"/></Svg>,
   Close: (p: P) => <Svg {...p}><path d="M6 6l12 12M18 6 6 18"/></Svg>,
   Lock:  (p: P) => <Svg {...p}><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></Svg>,
   Layers: (p: P) => <Svg {...p}><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></Svg>,

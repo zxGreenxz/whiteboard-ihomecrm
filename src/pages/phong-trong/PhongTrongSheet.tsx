@@ -3,11 +3,17 @@ import React, { useEffect, useState, useRef, useLayoutEffect } from "react";
 import { Icon, amenIcon } from "./icons";
 import { STATUS_META, fmtPrice, genInfoLines, type Room, type Building } from "./sampleData";
 import { useTrack } from "./useTracking";
-import { corsFetchUrl } from "@/lib/storage/r2Config";
-import { isUnavailableTestMedia, TEST_MEDIA_MESSAGE, testMediaSource } from '@/lib/storage/testMedia';
+import { testMediaSource } from '@/lib/storage/testMedia';
 import { saleLockRemaining } from "@/lib/roomSaleLockRpc";
 import { EXIT_HOLD_STATUS_LABEL, exitHoldLines, isExitHeld } from "./exitHold";
 import { buildShareText } from "./shareText";
+import {
+  MAX_SHARE_FILES, anchorDoneMessage, classifyShareError, copyText, fetchImageFiles, isDesktopEnv, isInAppBrowser,
+  partialMessage, pickImageDelivery, readDeviceEnv, shouldPrefetchImages,
+  type FetchImagesResult, type ImageAction, type NetworkHint, type ShareNavigator,
+} from "./roomImageShare";
+import { LotsPanel, SaveImagesView, type LotsPanelState, type SaveViewAction } from "./SaveImagesPanel";
+import { roomLabel } from "./roomLabel";
 
 import { isRoomVideo, roomAlbum } from '@/lib/roomMedia';
 
@@ -86,43 +92,38 @@ function Lightbox({ images, index, onClose, onSaveAll }: {
   );
 }
 
-// Web Share API level 2 (chia sẻ kèm File[]). iOS/Android hỗ trợ; desktop thường không.
-type ShareNav = Navigator & {
-  canShare?: (d: { files?: File[] }) => boolean;
-  share?: (d: { title?: string; text?: string; files?: File[] }) => Promise<void>;
-};
-
 function roomImages(r: Room): string[] {
   return (r.images ?? []).filter(url => !isRoomVideo(url));
 }
 
-// Tải TOÀN BỘ ảnh phòng thành File[] (tên theo Tòa-Phòng-STT) để chia sẻ / tải về.
-// allSettled: 1 ảnh lỗi không làm hỏng cả batch.
-async function fetchImageFiles(r: Room): Promise<File[]> {
-  const results = await Promise.allSettled(roomImages(r).map(async (src, i) => {
-    if (isUnavailableTestMedia(src)) throw new Error(TEST_MEDIA_MESSAGE);
-    // Ảnh R2 công khai: fetch qua Worker /file (có CORS) để tải/chia sẻ được.
-    const res = await fetch(corsFetchUrl(src));
-    const blob = await res.blob();
-    const ext = (blob.type.split("/")[1] || "jpg").split("+")[0];
-    const name = `${r.buildingName}-${r.code}-${String(i + 1).padStart(2, "0")}.${ext}`;
-    return new File([blob], name, { type: blob.type || "image/jpeg" });
-  }));
-  return results.filter((s): s is PromiseFulfilledResult<File> => s.status === "fulfilled").map((s) => s.value);
+/** Cache File[] ảnh của MỘT phòng: tải nền, báo tiến độ, huỷ khi đổi phòng. */
+type FilesCacheEntry = {
+  key: string;
+  promise: Promise<FetchImagesResult>;
+  result: FetchImagesResult | null;
+  progress: { done: number; total: number };
+  listeners: Set<(done: number, total: number) => void>;
+  controller: AbortController | null;
+};
+
+/** Bảng nổi trên thẻ phòng: chia lô ≤10 ảnh, hoặc màn «Lưu ảnh» nhấn giữ. */
+type ImagePanel =
+  | { view: "lots"; action: ImageAction; state: LotsPanelState }
+  | { view: "save"; action: ImageAction; note: string | null };
+
+function connectionHint(): NetworkHint | null {
+  const nav = (typeof navigator !== "undefined" ? navigator : undefined) as (Navigator & { connection?: NetworkHint }) | undefined;
+  return nav?.connection ?? null;
 }
 
-type FilesCacheEntry = { key: string; promise: Promise<File[]>; done: boolean };
-
 export function DetailSheet({
-  room, show, onClose, onToast, saved, toggleSave, onGo, buildings, onQuickDeposit, onLock, onReleaseLock, canReleaseLock,
+  room, show, onClose, onToast, onGo, buildings, onQuickDeposit, onLock, onReleaseLock, canReleaseLock,
   onReopenHold, onExtendHold,
 }: {
   room: Room | null;
   show: boolean;
   onClose: () => void;
   onToast: (m: string) => void;
-  saved: string[];
-  toggleSave: (id: string) => void;
   onGo: (r: Room) => void;
   buildings: Building[];
   /** Có quyền tạo cọc nhanh → hiện nút "Tạo cọc giữ phòng" (phòng chưa thuê). */
@@ -138,35 +139,79 @@ export function DetailSheet({
 }) {
   const track = useTrack();
   const [lb, setLb] = useState<number | null>(null);
+  const [panel, setPanel] = useState<ImagePanel | null>(null);
+  // Mỗi lần mở/đóng bảng tăng số này; kết quả tải ảnh về muộn của bảng cũ bị bỏ qua.
+  const panelSeq = useRef(0);
+  const closePanel = () => { panelSeq.current++; setPanel(null); };
   const rid = room ? room.id : null;
-  useEffect(() => { setLb(null); }, [rid]);
-  // Cache File[] ảnh theo phòng: Android/iOS đòi navigator.share chạy TRONG user
-  // gesture (~5s); tải 10+ ảnh xong mới share là quá hạn → share bị từ chối.
-  // Lần bấm đầu lo tải + cache, bấm lại thì share ngay lập tức từ cache.
+  useEffect(() => { setLb(null); panelSeq.current++; setPanel(null); }, [rid]);
+  useEffect(() => { if (!show) { panelSeq.current++; setPanel(null); } }, [show]);
+
+  // Esc: đóng bảng lưu ảnh / khung xem ảnh trước, rồi mới đóng thẻ phòng.
+  const escRef = useRef<() => void>(() => {});
+  escRef.current = () => {
+    if (panel) closePanel();
+    else if (lb != null) setLb(null);
+    else onClose();
+  };
+  useEffect(() => {
+    if (!show) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      escRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [show]);
+
+  // Cache File[] ảnh theo phòng. navigator.share phải chạy TRONG cử chỉ người dùng: ảnh đã
+  // sẵn (và ≤10 tệp) thì chia sẻ ngay một chạm; chưa sẵn thì bảng lô hiện tiến độ rồi mỗi
+  // lô một nút (mỗi nút là một cử chỉ mới).
   const filesCache = useRef<FilesCacheEntry | null>(null);
+  useEffect(() => () => { filesCache.current?.controller?.abort(); }, []);
   const ensureFiles = (rm: Room): FilesCacheEntry => {
-    if (!filesCache.current || filesCache.current.key !== rm.id) {
-      const entry: FilesCacheEntry = { key: rm.id, promise: Promise.resolve([]), done: false };
-      entry.promise = fetchImageFiles(rm).then((fs) => {
-        entry.done = true;
-        if (!fs.length && filesCache.current === entry) filesCache.current = null; // lỗi hết -> cho phép thử lại
-        return fs;
+    const urls = roomImages(rm);
+    const key = rm.id + "|" + urls.join("|");
+    if (!filesCache.current || filesCache.current.key !== key) {
+      filesCache.current?.controller?.abort(); // phòng cũ: thôi tải tiếp
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const entry: FilesCacheEntry = {
+        key, result: null, progress: { done: 0, total: urls.length }, listeners: new Set(), controller,
+        promise: Promise.resolve({ files: [], total: 0, failed: 0 }),
+      };
+      entry.promise = fetchImageFiles(urls, {
+        fileName: (i, ext) => `${rm.buildingName}-${rm.code}-${String(i + 1).padStart(2, "0")}.${ext}`,
+        signal: controller?.signal,
+        onProgress: (done, total) => {
+          entry.progress = { done, total };
+          entry.listeners.forEach((l) => l(done, total));
+        },
+      }).then((res) => {
+        entry.result = res;
+        if (!res.files.length && filesCache.current === entry) filesCache.current = null; // hỏng hết → lần sau tải lại
+        return res;
       });
       filesCache.current = entry;
     }
     return filesCache.current;
   };
-  // Tải sẵn ảnh ngay khi mở sheet → cú chạm "Tải ảnh"/"Chia sẻ" đầu tiên thường đã có
-  // ảnh trong cache, share/download chạy gọn trong cửa sổ user-gesture (~5s) nên không
-  // bị Android/iOS từ chối. Mạng quá chậm chưa kịp -> fallback "bấm lại" bên dưới.
+  // Tải sẵn ảnh khi mở thẻ — CHỈ ở máy chia sẻ tệp được (điện thoại có bảng chia sẻ) để cú
+  // chạm đầu thường đã có ảnh. Bỏ qua khi Tiết kiệm dữ liệu / 2g; webview không chia sẻ tệp
+  // và máy tính không tải sẵn (tốn ~2 MB ảnh gốc cho mỗi phòng chỉ xem qua).
   useEffect(() => {
-    if (show && room) ensureFiles(room);
+    if (!show || !room || !roomImages(room).length) return;
+    const env = readDeviceEnv();
+    if (!env.canShareFiles || isDesktopEnv(env) || !shouldPrefetchImages(connectionHint())) return;
+    ensureFiles(room);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rid, show]);
+
   if (!room) return null;
   const r = room;
-  const isSaved = saved.includes(r.id);
   const images = roomAlbum(r.images ?? []);
+  const photos = roomImages(r);
+  const label = roomLabel(r);
 
   // Phong cung toa (con trong) de chuyen nhanh truoc/sau
   const building = buildings.find((b) => b.id === r.buildingId);
@@ -193,9 +238,12 @@ export function DetailSheet({
   // Helper: ghi sự kiện gắn phòng hiện hành.
   const trackRoom = (type: Parameters<typeof track.track>[0], meta?: Record<string, unknown>) =>
     track.track(type, {
-      room_id: r.id, room_code: r.code, room_name: String(r.no),
+      room_id: r.id, room_code: r.code, room_name: label,
       building_id: r.buildingId, building_name: r.buildingName, metadata: meta,
     });
+  /** Mã lý do lỗi ngắn (không dữ liệu khách) — event_type 'error' sẵn có, where = download|share. */
+  const reportError = (action: ImageAction, code: string) =>
+    track.trackError({ kind: "ui", where: action, msg: code, room_id: r.id });
 
   const doCall = () => {
     trackRoom("contact_click", { channel: "call", is_pass: isPass });
@@ -213,82 +261,169 @@ export function DetailSheet({
       || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.buildingAddr);
     window.open(url, "_blank");
   };
-  // Gửi khách: KÈM TOÀN BỘ ảnh + text (Web Share API level 2). Máy không hỗ trợ
-  // -> copy text vào clipboard. Mạng chậm làm hết hạn gesture (NotAllowedError)
-  // -> ảnh đã nằm trong cache, toast mời bấm lại; lần 2 share ngay không chờ.
-  const shareRoom = async (copyFallbackMsg: string) => {
-    const text = buildShareText(r, building);
-    const title = r.buildingName + " · " + r.code;
-    const nav = navigator as ShareNav;
-    const entry = ensureFiles(r);
-    if (!entry.done) onToast("Đang chuẩn bị ảnh + thông tin nhà…");
-    const files = await entry.promise;
-    if (files.length && nav.share && nav.canShare && nav.canShare({ files })) {
+
+  const shareText = () => buildShareText(r, building);
+  const shareTitle = r.buildingName + " · " + r.code;
+
+  /** Chỉ gửi chữ: navigator.share (chữ) → không được thì sao chép vào bộ nhớ tạm. */
+  const shareTextOnly = async (copiedMsg: string) => {
+    const text = shareText();
+    const nav = navigator as ShareNavigator;
+    if (nav.share) {
       try {
-        await nav.share({ title, text, files });
+        await nav.share({ title: shareTitle, text });
+        trackRoom("share", { mode: "share_text", via: "share" });
         return;
       } catch (e) {
-        const name = (e as DOMException)?.name;
-        if (name === "AbortError") return; // user tự huỷ share sheet
-        if (name === "NotAllowedError") { onToast("Ảnh đã sẵn sàng — bấm Chia sẻ lần nữa"); return; }
-        // lỗi khác -> rơi xuống share text
+        const c = classifyShareError(e, { ready: true, files: 0 });
+        if (c.kind === "aborted") return;
+        reportError("share", "text_" + c.code);
       }
     }
-    if (nav.share) {
-      try { await nav.share({ title, text }); return; }
-      catch (e) { if ((e as DOMException)?.name === "AbortError") return; }
+    if (await copyText(text)) {
+      trackRoom("share", { mode: "share_text", via: "clipboard" });
+      onToast(copiedMsg);
+      return;
     }
-    try { await navigator.clipboard.writeText(text); onToast(copyFallbackMsg); return; } catch { /* */ }
-    track.trackError({ kind: "ui", where: "share", msg: "share+clipboard failed", room_id: r.id });
+    reportError("share", "clipboard_failed");
     onToast("Không chia sẻ được — bấm thử lại");
   };
-  const doShare = () => {
-    trackRoom("share");
-    return shareRoom("Đã copy thông tin phòng — ảnh vui lòng gửi kèm thủ công");
+
+  const openSaveView = (action: ImageAction, note: string | null) => {
+    panelSeq.current++;
+    setPanel({ view: "save", action, note });
   };
 
-  // "Tải ảnh": gom TOÀN BỘ ảnh rồi mở share sheet 1 lần → trên iOS/Android chọn
-  // "Lưu N ảnh" để lưu thẳng vào Thư viện ảnh (không còn tải đè từng tấm vào Files).
-  // Desktop / máy không hỗ trợ share file → tải từng ảnh bằng <a download>.
-  const doDownload = async () => {
-    trackRoom("download");
-    const nav = navigator as ShareNav;
-    const entry = ensureFiles(r);
-    if (!entry.done) onToast("Đang chuẩn bị ảnh…");
-    const files = await entry.promise;
-    if (!files.length) { track.trackError({ kind: "ui", where: "download", msg: "no images", room_id: r.id }); onToast("Không tải được ảnh"); return; }
-
-    if (nav.share && nav.canShare && nav.canShare({ files })) {
-      try {
-        await nav.share({ files }); // chỉ ảnh → share sheet nổi bật "Lưu N ảnh" vào Ảnh
-        return;
-      } catch (e) {
-        const name = (e as DOMException)?.name;
-        // Người dùng bấm Huỷ trên share sheet → dừng, không tải đè hàng loạt.
-        if (name === "AbortError") { onToast("Đã huỷ tải ảnh"); return; }
-        // Gesture hết hạn vì chờ tải ảnh → cache đã có, mời bấm lại (lần 2 mở ngay).
-        if (name === "NotAllowedError") { onToast("Ảnh đã sẵn sàng — bấm Tải ảnh lần nữa"); return; }
-        // Lỗi khác → rơi xuống tải <a download> bên dưới.
-      }
+  /** Lô ảnh ĐÃ sẵn → navigator.share ngay trong cử chỉ hiện tại. Không bao giờ mời «bấm lại». */
+  const shareLot = (action: ImageAction, lotIndex: number, files: File[], lots: number, total: number) => {
+    const nav = navigator as ShareNavigator;
+    let allowed = false;
+    try { allowed = !!nav.share && !!nav.canShare && nav.canShare({ files }); } catch { allowed = false; }
+    if (!allowed || !nav.share) {
+      reportError(action, "cannot_share_lot");
+      openSaveView(action, "Máy không gửi được nhóm ảnh này — nhấn giữ từng ảnh để lưu.");
+      return;
     }
+    const data = action === "share" && lotIndex === 0 ? { title: shareTitle, text: shareText(), files } : { files };
+    let pending: Promise<void>;
+    try { pending = nav.share(data); } catch (e) { pending = Promise.reject(e); }
+    pending.then(() => {
+      trackRoom(action, { mode: "share_files", lot: lotIndex + 1, lots, files: files.length, total });
+      if (lots === 1) {
+        closePanel();
+        const partial = partialMessage(files.length, total);
+        if (partial) onToast(partial);
+      } else {
+        setPanel((p) => p && p.view === "lots" && p.state.phase === "ready" && !p.state.sent.includes(lotIndex)
+          ? { ...p, state: { ...p.state, sent: [...p.state.sent, lotIndex] } } : p);
+      }
+    }, (e: unknown) => {
+      const c = classifyShareError(e, { ready: true, files: files.length });
+      if (c.kind === "aborted") return;
+      reportError(action, c.code);
+      openSaveView(action, action === "share"
+        ? "Máy từ chối gửi ảnh — gửi thông tin phòng bằng nút dưới, rồi nhấn giữ từng ảnh để lưu."
+        : "Máy từ chối lưu ảnh — nhấn giữ từng ảnh để lưu.");
+    });
+  };
 
-    // Desktop / không hỗ trợ share file: tải lần lượt bằng <a download>.
-    let ok = 0;
-    for (let i = 0; i < files.length; i++) {
+  /** Máy tính: tải lần lượt bằng <a download>. Chỉ báo «đã gửi lệnh» — trình duyệt có thể chặn. */
+  const runAnchors = async (res: FetchImagesResult) => {
+    let sent = 0;
+    for (const file of res.files) {
       try {
-        const url = URL.createObjectURL(files[i]);
+        const url = URL.createObjectURL(file);
         const a = document.createElement("a");
         a.href = url;
-        a.download = files[i].name;
+        a.download = file.name;
         document.body.appendChild(a);
         a.click();
         a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-        ok++;
-        await new Promise((rs) => setTimeout(rs, 350)); // né trình duyệt chặn tải hàng loạt
+        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        sent++;
       } catch { /* bỏ qua ảnh lỗi */ }
+      await new Promise((rs) => window.setTimeout(rs, 350)); // né trình duyệt chặn tải hàng loạt
     }
-    onToast(ok ? `Đã tải ${ok}/${files.length} ảnh về máy` : "Không tải được ảnh");
+    trackRoom("download", { mode: "anchor", files: sent, total: res.total });
+    onToast(anchorDoneMessage(sent, res.total));
+  };
+
+  /** Bảng lô: tiến độ «Đang chuẩn bị 7/18 ảnh» → các nút «Lưu ảnh 1–10», «Lưu ảnh 11–18». */
+  const openLots = (action: ImageAction, entry: FilesCacheEntry, anchor: boolean) => {
+    const seq = ++panelSeq.current;
+    const total = entry.progress.total;
+    setPanel({ view: "lots", action, state: { phase: "preparing", done: entry.progress.done, total } });
+    const onProgress = (done: number, t: number) => {
+      if (panelSeq.current !== seq) return;
+      setPanel((p) => p && p.view === "lots" && p.state.phase === "preparing" ? { ...p, state: { phase: "preparing", done, total: t } } : p);
+    };
+    entry.listeners.add(onProgress);
+    void entry.promise.then((res) => {
+      entry.listeners.delete(onProgress);
+      if (panelSeq.current !== seq) return;
+      if (!res.files.length) {
+        reportError(action, "no_images");
+        setPanel({ view: "lots", action, state: { phase: "failed", total: res.total } });
+        return;
+      }
+      if (res.failed) reportError(action, `partial_images ${res.files.length}/${res.total}`);
+      if (anchor) {
+        panelSeq.current++;
+        setPanel(null);
+        void runAnchors(res);
+        return;
+      }
+      setPanel({ view: "lots", action, state: { phase: "ready", files: res.files, total: res.total, sent: [] } });
+    });
+  };
+
+  /** Nút «Tải ảnh» / «Chia sẻ» (và «Lưu tất cả ảnh» trong khung xem ảnh). */
+  const startImages = (action: ImageAction) => {
+    if (!photos.length) {
+      if (action === "share") void shareTextOnly("Đã sao chép thông tin phòng");
+      return;
+    }
+    const env = readDeviceEnv();
+    const delivery = pickImageDelivery(action, env);
+    if (delivery === "text") {
+      void shareTextOnly("Đã sao chép thông tin phòng — bấm Tải ảnh để lấy ảnh gửi kèm");
+      return;
+    }
+    if (delivery === "save_view") {
+      if (action === "share") void copyText(shareText()).then((ok) => { if (ok) onToast("Đã sao chép thông tin phòng — nhấn giữ ảnh để lưu rồi gửi kèm"); });
+      trackRoom(action, { mode: "save_view", files: photos.length, in_app: isInAppBrowser(env.ua) });
+      openSaveView(action, null);
+      return;
+    }
+    const entry = ensureFiles(r);
+    const ready = entry.result;
+    if (delivery === "share_files" && ready && ready.files.length > 0 && ready.files.length <= MAX_SHARE_FILES) {
+      shareLot(action, 0, ready.files, 1, ready.total); // một chạm: ảnh đã sẵn, ≤10 tệp
+      return;
+    }
+    openLots(action, entry, delivery === "anchor");
+  };
+  const doDownload = () => startImages("download");
+  const doShare = () => startImages("share");
+
+  const retryLots = () => {
+    if (!panel) return;
+    filesCache.current = null;
+    openLots(panel.action, ensureFiles(r), false);
+  };
+
+  const saveActions = (action: ImageAction): SaveViewAction[] => {
+    const list: SaveViewAction[] = [];
+    if (action === "share") {
+      list.push({ label: "Gửi thông tin phòng", icon: <Icon.Share />, primary: true,
+        onClick: () => void shareTextOnly("Đã sao chép thông tin phòng") });
+    }
+    if (isInAppBrowser(typeof navigator !== "undefined" ? navigator.userAgent : "")) {
+      list.push({ label: "Sao chép link để mở bằng trình duyệt", icon: <Icon.Copy />,
+        onClick: () => void copyText(window.location.href).then((ok) =>
+          onToast(ok ? "Đã sao chép link — dán vào Safari/Chrome để lưu ảnh" : "Không sao chép được link")) });
+    }
+    return list;
   };
 
   return (
@@ -413,33 +548,46 @@ export function DetailSheet({
             </div>
 
             <p className="sh-section-lbl">Địa chỉ</p>
-            <div className="amen-grid">
-              <span className="amen-pill"><Icon.Pin />{r.buildingAddr}</span>
+            <div className="addr-row">
+              <span className="amen-pill addr-pill"><Icon.Pin />{r.buildingAddr}</span>
+              <button type="button" className="addr-route" onClick={doRoute}><Icon.Route />Chỉ đường</button>
             </div>
           </div>
+        </div>
 
-          <div className="sh-actions2">
-            <button className="act2" onClick={doDownload} disabled={!roomImages(r).length}><Icon.Download />Tải ảnh</button>
-            <button className="act2" onClick={doRoute}><Icon.Route />Chỉ đường</button>
-            <button className="act2" onClick={doShare}><Icon.Share />Chia sẻ</button>
+        {/* Thanh cố định: Tải ảnh + Chia sẻ + chuyển phòng ở hàng trên, Gọi + Zalo ở hàng dưới (gần ngón cái). */}
+        <div className="sh-actions">
+          <div className="sh-row">
+            <button className="btn btn-tool" onClick={doDownload} disabled={!photos.length}><Icon.Download />Tải ảnh</button>
+            <button className="btn btn-tool" onClick={doShare}><Icon.Share />Chia sẻ</button>
+            <button className="btn btn-nav prev" disabled={!prev} onClick={() => prev && onGo(prev)} title="Phòng trước" aria-label="Phòng trước">
+              <Icon.Chevron />
+            </button>
+            <button className="btn btn-nav" disabled={!next} onClick={() => next && onGo(next)} title="Phòng sau" aria-label="Phòng sau">
+              <Icon.Chevron />
+            </button>
+          </div>
+          <div className="sh-row">
+            <button className="btn btn-primary btn-half" onClick={doCall} disabled={!contactDigits}><Icon.Phone />{contactDigits ? (useCustomerContact ? 'Gọi khách' : 'Gọi Quản Lý') : 'Chưa có số liên hệ'}</button>
+            <button className="btn btn-zalo btn-half" onClick={doZalo} disabled={!contactDigits}><Icon.Chat />Zalo</button>
           </div>
         </div>
-
-        <div className="sh-actions">
-          <button className="btn btn-primary btn-half" onClick={doCall} disabled={!contactDigits}><Icon.Phone />{contactDigits ? (useCustomerContact ? 'Gọi khách' : 'Gọi Quản Lý') : 'Chưa có số liên hệ'}</button>
-          <button className="btn btn-zalo btn-half" onClick={doZalo} disabled={!contactDigits}><Icon.Chat />Zalo</button>
-          <button className="btn btn-nav prev" disabled={!prev} onClick={() => prev && onGo(prev)} title="Phòng trước">
-            <Icon.Chevron />
-          </button>
-          <button className="btn btn-nav" disabled={!next} onClick={() => next && onGo(next)} title="Phòng sau">
-            <Icon.Chevron />
-          </button>
-          <button className="btn btn-ghost" onClick={() => { toggleSave(r.id); onToast(isSaved ? "Đã bỏ lưu" : "Đã lưu phòng quan tâm"); }}>
-            {isSaved ? <Icon.HeartFill style={{ color: "var(--st-soon)" }} /> : <Icon.Heart />}
-          </button>
-        </div>
       </div>
-      <Lightbox images={images} index={show ? lb : null} onClose={() => setLb(null)} onSaveAll={roomImages(r).length ? doDownload : undefined} />
+      <Lightbox images={images} index={show ? lb : null} onClose={() => setLb(null)} onSaveAll={photos.length ? doDownload : undefined} />
+      {show && panel?.view === "lots" && (
+        <LotsPanel action={panel.action} state={panel.state} onClose={closePanel} onRetry={retryLots}
+          onSaveView={() => openSaveView(panel.action, null)}
+          onShareLot={(i, files, lots) => shareLot(panel.action, i, files, lots, panel.state.phase === "ready" ? panel.state.total : files.length)} />
+      )}
+      {show && panel?.view === "save" && (
+        <SaveImagesView
+          title={`Lưu ảnh · ${r.buildingName} · Phòng ${label}`}
+          hint="Nhấn giữ từng ảnh → chọn «Lưu ảnh» (hoặc «Thêm vào Ảnh»)."
+          note={panel.note}
+          images={photos.map((src, i) => ({ src: testMediaSource(src), alt: `Ảnh ${i + 1}` }))}
+          actions={saveActions(panel.action)}
+          onClose={closePanel} />
+      )}
     </>
   );
 }

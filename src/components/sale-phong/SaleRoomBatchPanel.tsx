@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { SaleBonusInPromoHint } from './SaleBonusInPromoHint';
 import { usePatchSaleRoom } from '@/hooks/useSaleRoomInventory';
 import { useSaleRoomPolicy } from '@/hooks/useSaleRoomPolicy';
 import { saleRoomPatchSchema, type SaleRoomInventoryRow, type SaleRoomPatch } from '@/lib/saleRoomOperations';
@@ -186,12 +187,14 @@ export default function SaleRoomBatchPanel({ rows, initialRoomIds, organizationI
           {fields[field.key] !== undefined && <><Label htmlFor={`batch-${field.key}`}>{field.label}</Label>
             {field.key === 'rent_price' || field.key === 'room_type'
               ? <Input id={`batch-${field.key}`} value={fields[field.key]} inputMode={field.key === 'rent_price' ? 'numeric' : undefined} onChange={event => setFields(current => ({ ...current, [field.key]: event.target.value }))} />
-              : <Textarea id={`batch-${field.key}`} value={fields[field.key]} onChange={event => setFields(current => ({ ...current, [field.key]: event.target.value }))} />}</>}
+              : <Textarea id={`batch-${field.key}`} value={fields[field.key]} onChange={event => setFields(current => ({ ...current, [field.key]: event.target.value }))} />}
+            {field.key === 'sale_note' && <SaleBonusInPromoHint text={fields.sale_note} />}</>}
         </div>)}
         {mode === 'patch' && <p className="text-xs text-muted-foreground">Chỉ các trường được chọn sẽ thay đổi. Nội dung để trống sẽ xóa trường đó; giá phải có số.</p>}
         {mode === 'policy' && <>
           <Label htmlFor="batch-policy-title">Tên chương trình</Label><Input id="batch-policy-title" maxLength={120} value={policy.title} onChange={event => setPolicy(current => ({ ...current, title: event.target.value }))} />
           <Label htmlFor="batch-policy-content">Nội dung chính sách gửi khách</Label><Textarea id="batch-policy-content" maxLength={2000} value={policy.content} onChange={event => setPolicy(current => ({ ...current, content: event.target.value }))} />
+          <SaleBonusInPromoHint text={policy.content} />
           <div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor="batch-policy-start">Bắt đầu · giờ Việt Nam</Label><Input id="batch-policy-start" type="datetime-local" value={policy.start} onChange={event => setPolicy(current => ({ ...current, start: event.target.value }))} /></div>
             <div><Label htmlFor="batch-policy-end">Kết thúc · giờ Việt Nam</Label><Input id="batch-policy-end" type="datetime-local" value={policy.end} onChange={event => setPolicy(current => ({ ...current, end: event.target.value }))} /></div></div>
           <p className="text-xs text-muted-foreground">Chính sách tự hiện từ giờ bắt đầu và tự hết hiệu lực đúng giờ kết thúc. Giá hợp đồng không tự thay đổi.</p>
