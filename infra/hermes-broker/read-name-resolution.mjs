@@ -12,8 +12,12 @@ import { W2 } from './wave2-registry.mjs';
 import { isW2ReportId } from './wave2-kit.mjs';
 
 // R2c phần 2 (c): hermes_user_display_name_v1 (20261021044821, INVOKER) — tên hiển thị của CHÍNH người hỏi cho crm_auth_context.
+// Đợt 5 bot Zalo: hermes_company_rules_v1 (20261205153214, DEFINER tự kiểm thành viên ACTIVE đúng công ty) — quy tắc chữ ĐANG áp dụng của
+// công ty cho crm_auth_context (chỉ có sau khi quản trị duyệt).
 export const DIRECTORY_RPCS = Object.freeze(['hermes_building_directory_v1', 'hermes_room_directory_v1', 'hermes_organization_name_v1',
-  'hermes_user_display_name_v1', 'hermes_building_directory_v2']);
+  'hermes_user_display_name_v1', 'hermes_building_directory_v2', 'hermes_company_rules_v1']);
+/** Trần của quy tắc chữ (trùng trigger guard của kho SQL): 20 quy tắc, mỗi quy tắc 300 ký tự. */
+export const COMPANY_RULES_MAX = 20, COMPANY_RULE_MAX_CHARS = 300;
 // Thu chi Mốc 3 (22/10, 20261022044120): toà ảo là nơi web Thu chi ghi chi phí chung ⇒ khoá thu chi giải tên cả toà ảo
 // (hermes_building_directory_v2 p_include_virtual=true); "tháng này kho văn phòng chung chi bao nhiêu" từng ra read_name_unresolved.
 // Khoá khác (tool dựa phòng: khách, HĐ, hoá đơn, công việc…) giữ danh bạ v1 bỏ toà ảo.
@@ -176,6 +180,19 @@ export function createReadNameResolver({ rpc, clock = Date.now, ttlMs = 300_000,
     if (!domainExact(data, ['id', 'name']) || data.id !== userId || !(data.name === null || text(data.name))) fail('backend_unavailable');
     return remember(key, contextVersion, userId, data.name);
   }
+  // Đợt 5: quy tắc chữ đang áp dụng của công ty (JWT người hỏi; SQL tự kiểm thành viên). KHÔNG cache: duyệt / ngừng áp dụng trên web không
+  // đổi contextVersion, câu hỏi kế tiếp phải thấy ngay. null = hàm chưa có (PGRST202, optional). Khuôn lệch ⇒ backend_unavailable.
+  async function companyRules({ accessToken, organizationId, signal, optional = false }) {
+    check(signal);
+    if (!domainId(organizationId) || typeof optional !== 'boolean') fail('invalid_request');
+    const data = await rpc('hermes_company_rules_v1', accessToken, { p_organization_id: organizationId }, { signal }, { optional }); check(signal);
+    if (data === null && optional) return null;
+    if (!domainExact(data, ['rules']) || !Array.isArray(data.rules) || data.rules.length > COMPANY_RULES_MAX || data.rules.some(rule =>
+      !domainExact(rule, ['number', 'text']) || !Number.isSafeInteger(rule.number) || rule.number < 1 || typeof rule.text !== 'string' ||
+        !rule.text.trim() || rule.text.length > COMPANY_RULE_MAX_CHARS || CONTROL.test(rule.text)) ||
+      new Set(data.rules.map(rule => rule.number)).size !== data.rules.length) fail('backend_unavailable');
+    return data.rules.map(rule => ({ number: rule.number, text: rule.text }));
+  }
   async function resolve({ operation, input, names, lane = 'legacy', accessToken, identity, tokenDigest, signal }) {
     check(signal);
     const spec = Object.hasOwn(READ_NAMES, operation) ? READ_NAMES[operation] : null;
@@ -248,5 +265,5 @@ export function createReadNameResolver({ rpc, clock = Date.now, ttlMs = 300_000,
     }
     return { input: resolved, plan };
   }
-  return Object.freeze({ resolve, directory, organizationName, userName });
+  return Object.freeze({ resolve, directory, organizationName, userName, companyRules });
 }

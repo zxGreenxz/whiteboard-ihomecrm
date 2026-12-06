@@ -117,7 +117,7 @@ test('splitReadNames: names leave the arguments before the validator; blanks are
     if (spec.room === 'rows' && !spec.reports) assert.ok(Object.hasOwn(DOMAIN_READS[operation].fields ?? {}, 'roomId') || DOMAIN_READS[operation].reports, `${tool.name}: rows carry roomId`);
   }
   assert.deepEqual(DIRECTORY_RPCS, ['hermes_building_directory_v1', 'hermes_room_directory_v1', 'hermes_organization_name_v1', 'hermes_user_display_name_v1',
-    'hermes_building_directory_v2']);
+    'hermes_building_directory_v2', 'hermes_company_rules_v1']);
 });
 
 // Lượt 11 (nghiệm thu 24/10): "45 Hoa Mai" phải ra "45/3 Hoa Mai" ở cả đường đọc — cùng bộ vector với lõi giải tên SQL (ca read=true,
@@ -361,10 +361,12 @@ test('domain mount end to end: buildingName/roomName become directory RPCs with 
   const customersRow = (n, roomId) => ({ id: id(600 + n), name: `Khách ${n}`, phone: null, contractId: null, buildingId: A, buildingName: 'Toà 950NK', roomId, roomName: roomId === R(1) ? 'London 5' : null });
   // List reads carry `summary` (required since the R2a release window closed); empty pages carry the summary of no row.
   const empty = domain => Object.hasOwn(DOMAIN_SUMMARIES, domain) ? { summary: summarizeRows(domain, []) } : {};
-  let displayUser = USER, displayName = 'Người Dùng Thử';
+  let displayUser = USER, displayName = 'Người Dùng Thử', companyRules = { rules: [{ number: 1, text: 'Báo giá phòng kèm link ảnh trên web.' }] };
   const fetch = async (url, options) => {
     const name = new URL(url).pathname.replace('/rest/v1/rpc/', ''), args = JSON.parse(options.body);
     calls.push({ name, args, bearer: options.headers.authorization });
+    // Đợt 5: quy tắc chữ đang áp dụng (SQL tự kiểm thành viên; không cache ở connector).
+    if (name === 'hermes_company_rules_v1') { assert.deepEqual(args, { p_organization_id: ORG }); return Response.json(companyRules); }
     if (name === 'hermes_building_directory_v1') return Response.json({ buildings: BUILDINGS.filter(row => args.p_building_ids.includes(row.id)) });
     if (name === 'hermes_room_directory_v1') return Response.json({ rooms: directoryRooms(args) });
     if (name === 'hermes_organization_name_v1') return Response.json({ id: args.p_organization_id, name: 'Công ty Thử' });
@@ -446,8 +448,20 @@ test('domain mount end to end: buildingName/roomName become directory RPCs with 
   calls.length = 0;
   const receipt = await domains.prepareContext(f.token, { organizationId: ORG, buildingIds: [A, B, C], contextVersion: VERSION }, { signal: f.signal });
   const context = await domains.finalizeContext(f.token, receipt, { signal: f.signal });
-  assert.deepEqual(context, { organizationName: 'Công ty Thử', userName: 'Người Dùng Thử', buildings: BUILDINGS });
-  assert.deepEqual(calls.map(call => call.name).sort(), ['hermes_building_directory_v1', 'hermes_organization_name_v1', 'hermes_user_display_name_v1']);
+  assert.deepEqual(context, { organizationName: 'Công ty Thử', userName: 'Người Dùng Thử', buildings: BUILDINGS,
+    companyRules: [{ number: 1, text: 'Báo giá phòng kèm link ảnh trên web.' }] });
+  assert.deepEqual(calls.map(call => call.name).sort(), ['hermes_building_directory_v1', 'hermes_company_rules_v1', 'hermes_organization_name_v1', 'hermes_user_display_name_v1']);
+  // Đợt 5: không cache — quy tắc vừa duyệt / ngừng hiện ngay ở lần gọi kế (cùng token, cùng contextVersion); khuôn lệch đóng.
+  companyRules = { rules: [] }; calls.length = 0;
+  const again = await domains.finalizeContext(f.token, await domains.prepareContext(f.token, { organizationId: ORG, buildingIds: [A, B, C], contextVersion: VERSION }, { signal: f.signal }), { signal: f.signal });
+  assert.deepEqual([again.companyRules, calls.map(call => call.name)], [[], ['hermes_company_rules_v1']]);
+  for (const bad of [{ rules: [{ number: 1, text: 'x\u0007' }] }, { rules: [{ number: 1, text: 'a'.repeat(301) }] }, { rules: [{ number: 1, text: 'a' }, { number: 1, text: 'b' }] },
+    { rules: [{ number: 1, text: 'a', status: 'active' }] }, { rules: null }]) {
+    companyRules = bad;
+    await assert.rejects(domains.finalizeContext(f.token, await domains.prepareContext(f.token, { organizationId: ORG, buildingIds: [A, B, C], contextVersion: VERSION }, { signal: f.signal }), { signal: f.signal }),
+      code('backend_unavailable'), JSON.stringify(bad));
+  }
+  companyRules = { rules: [{ number: 1, text: 'Báo giá phòng kèm link ảnh trên web.' }] };
   // The name must be the connection's own user: another id from SQL fails closed (new token digest, so no cache hit).
   displayUser = A;
   const other = services(t), otherDomains = createDomainMount({ authority: other.authority, connectionStore: other.connectionStore, crypto: other.crypto, auth: other.auth,
@@ -469,12 +483,12 @@ test('domain mount end to end: buildingName/roomName become directory RPCs with 
   await assert.rejects(domains.prepareContext(f.token, { organizationId: ORG, buildingIds: [A] }, { signal: f.signal }), code('invalid_request'));
   // Directory SQL not deployed yet (PGRST202): crm_auth_context degrades to null (another connection, so no cache hit); name
   // resolution itself still fails closed.
-  const absent = async (url, options) => ['_directory_v1', 'organization_name', 'user_display_name'].some(part => new URL(url).pathname.includes(part))
+  const absent = async (url, options) => ['_directory_v1', 'organization_name', 'user_display_name', 'company_rules'].some(part => new URL(url).pathname.includes(part))
     ? Response.json({ code: 'PGRST202', message: 'absent', details: null, hint: null }, { status: 404 }) : fetch(url, options);
   const g = services(t);
   const degraded = createDomainMount({ authority: g.authority, connectionStore: g.connectionStore, crypto: g.crypto, auth: g.auth, supabase, dependencyScope, fetch: absent, clock: () => g.clock.now }).createService();
   const pending = await degraded.prepareContext(g.token, { organizationId: ORG, buildingIds: [A, B, C], contextVersion: VERSION }, { signal: g.signal });
-  assert.deepEqual(await degraded.finalizeContext(g.token, pending, { signal: g.signal }), { organizationName: null, userName: null, buildings: null });
+  assert.deepEqual(await degraded.finalizeContext(g.token, pending, { signal: g.signal }), { organizationName: null, userName: null, buildings: null, companyRules: null });
   const receiptAbsent = await degraded.prepareDomain(g.token, 'leads', domainInput('leads', {}), { signal: g.signal, names: { buildingName: '950NK' } }).catch(error => error);
   assert.ok(code('backend_unavailable')(receiptAbsent), 'a read with a name fails closed without the directory');
 });

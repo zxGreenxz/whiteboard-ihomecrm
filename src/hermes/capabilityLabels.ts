@@ -21,6 +21,8 @@ const LABELS: Readonly<Record<string, string>> = Object.freeze({
   'deposits.create_receipt': 'Đã gỡ: báo cọc / thu thêm cọc có tiền (Hermes không còn làm, không công cụ nào dùng khoá này); làm trên web, trang Quản lý cọc (/deposits)',
   // Đợt 3 học có kiểm duyệt: khoá riêng Hermes (seed TẮT); quyền CRM giao vào là users.edit, như trang Bài học chờ duyệt.
   'assistant.learning_review': 'Tin tối "Bài học Hermes chờ duyệt" và duyệt / bỏ bài học qua Zalo (Hermes, luôn xem trước)',
+  // Đợt 5 bot Zalo: khoá riêng Hermes (seed TẮT); chỉ tạo đề xuất chờ duyệt, không áp cho ai trước khi quản trị duyệt.
+  'assistant.learning_propose': 'Đề xuất quy tắc chung cho cả công ty qua Zalo (Hermes, luôn xem trước; chỉ áp dụng sau khi quản trị duyệt ở tab Bài học)',
 });
 const HINTS: Readonly<Record<string, string>> = Object.freeze({
   'tasks.edit': 'Hermes: ghi cập nhật tiến độ công việc (theo dõi/nhắc dùng Xem + Tạo công việc)',

@@ -9,6 +9,8 @@ hồ sơ owner trên VPS lúc 00:37 ngày 11/11 (giờ VN) và đã có tác d�
 không gửi được tin (nội dung chỉ tới chủ nhờ gửi lại bằng tay, 4.6.1), nên `learning.digest` có thêm **rào khung giờ trong SQL** (4.2): migration `20261111015658` — **đã áp
 TEST 13:58 VN và production 14:41 VN ngày 11/11/2026** qua lane (sao lưu đầy đủ trước mỗi lần áp).
 Cài đặt/vận hành: [infra/hermes-learning-audit/README.md](../../../infra/hermes-learning-audit/README.md).
+**Quy tắc công ty (Đợt 5 bot Zalo, viết 05/12/2026): CHƯA áp TEST/production** — nhân viên đề xuất quy tắc chung qua `learning.propose`,
+quản trị duyệt là áp cho toàn công ty (mục 7).
 
 **Chủ đã chốt (31/10, ~18:30):**
 1. **Duyệt SAU.** Bài học có hiệu lực ngay từ lúc curator/trợ lý tự ghi; job kiểm 20:40 mỗi tối gom và đưa lên hàng duyệt. Không
@@ -453,3 +455,108 @@ Lùi rào khung giờ: `revert/hermes_learning_digest_window_revert_v1.sql` qua 
 - **Bỏ**: gỡ khỏi trợ lý — skill: `hermes curator rollback <ledgerId>`; bộ nhớ: xoá đúng mục. Nếu trợ lý học lại đúng bài học
   đã bỏ, SQL không đưa lại vào hàng chờ; job nạp báo riêng `rejectedDuplicates` + khoá trong journal.
 - Đề xuất đã quyết định **không che, không xoá** — giữ nguyên làm lịch sử (chủ chốt 31/10; trigger chặn mọi sửa/xoá).
+- Mục này chỉ áp cho bài học trợ lý tự học. Quy tắc công ty (mục 7) có hiệu lực ngay khi duyệt, không cần điều phối viên làm tay.
+
+## 7. Quy tắc công ty (Đợt 5 bot Zalo — chưa áp TEST/production)
+
+### 7.1 Vì sao, luật
+
+Chủ dặn 04/12/2026: người dùng muốn tự thêm quy tắc (vd "máy lạnh / máy giặt / tủ lạnh ⇒ Điện lạnh") để bot áp cho mọi người, nhưng
+bài học kiểu cũ nằm riêng trong hồ sơ từng bot và "Duyệt" chỉ ghi nhận (mục 6). Đợt 5 thêm một đường RIÊNG, có hiệu lực thật:
+
+1. **Đề xuất** — `learning.propose` (trang connector `learning`): người đã ghép nhắn riêng với bot tạo **đề xuất CHỜ** (kind
+   `category_rule` / `text_rule`) trong `app_private.hermes_learning_proposals`, cùng số #N với bài học. SQL luôn xem trước (mọi chính
+   sách); bước này chỉ chèn dòng `pending` — mô hình không có đường tạo quy tắc đang áp dụng hay tự duyệt.
+   - Quy tắc hạng mục: cụm 2–8 chữ (≤ 60 ký tự, không dấu phẩy / chấm phẩy / ngoặc) + phiếu chi / phiếu thu + hạng mục đích dùng được.
+     Phiếu chi: đúng tập `app_private.hermes_expense_category_ok_v1` của bot; phiếu thu: đúng tập Đợt 4
+     `app_private.hermes_statement_income_category_ok_v1` (hạng mục hệ thống, ẩn, hạn chế, cọc, khoản phí không bao giờ nhận). Tên mơ hồ ⇒
+     hỏi lại (`name_unresolved`); có ở cả thu lẫn chi ⇒ hỏi loại phiếu.
+   - Quy tắc chữ: ≤ 300 ký tự sau khi làm sạch.
+   - Trùng (chờ / đã bỏ / đang áp / đã ngừng / cụm đã là từ khoá) ⇒ báo kèm số #N, không tạo thêm; cụm thuộc hạng mục khác cùng loại phiếu
+     ⇒ va chạm; tối đa 10 đề xuất quy tắc một người trong 24 giờ.
+2. **Duyệt = áp cho TOÀN CÔNG TY** trong cùng giao dịch với quyết định (lõi chung `hermes_learning_apply_v1`: web `crm_ui` hoặc
+   `learning.decide`):
+   - quy tắc hạng mục: thêm cụm vào `income_expense_types.keywords` (chống trùng theo dạng bỏ dấu như `parseKeywordsText` của web, tối đa
+     60 cụm một hạng mục) ⇒ `public.ie_category_suggest_v1` (gợi ý dùng chung của web + bot, kể cả bộ giải dòng thu hồi Đợt 4) trả hạng mục
+     đó cho MỌI người của công ty;
+   - quy tắc chữ: vào kho mới `app_private.hermes_company_rules`; trần 20 quy tắc đang áp dụng / tổng 3000 ký tự / 300 ký tự mỗi quy tắc.
+3. **"Bỏ" hoặc chưa quyết định ⇒ không áp cho ai, kể cả người đề xuất.** Bài học kiểu cũ giữ nghĩa "duyệt = ghi nhận".
+4. Quy tắc chữ đang áp dụng tới trợ lý qua `crm_auth_context.companyRules` — **dữ liệu tham khảo**: không thắng luật an toàn (SOUL, skill
+   chuẩn), không cấp quyền, không thay lời xác nhận.
+
+### 7.2 Người duyệt
+
+- Xem / duyệt / bỏ / ngừng: cổng cũ `users.edit` (`hermes_learning_admin_v1`, thành viên ACTIVE chưa nghỉ việc).
+- **Quy tắc hạng mục** cần thêm đúng điều kiện sửa từ khoá của web: `public.ie_type_rule_editor_ok_v1` (chủ công ty / quản trị hệ thống)
+  + quyền `categories.edit` (`app_private.hermes_rule_category_editor_v1`). Kiểm ba lần: xem trước, trước biên nhận
+  (`hermes_learning_rules_precheck_v1` ⇒ `learning_rule_approver_required` kèm số #N), và lần cuối trong lõi (dòng hạng mục khoá `FOR
+  UPDATE`; web nhận 42501 `hermes_learning_rule_editor_required`). "Bỏ" thì ai có `users.edit` cũng được.
+- Kiểm lại lúc duyệt: hạng mục đích không còn dùng được (`learning_rule_category_unusable`), cụm đã thuộc hạng mục khác
+  (`learning_rule_conflict`), hạng mục đủ 60 cụm (`learning_rule_keywords_full`), kho quy tắc chữ hết chỗ (`learning_rule_capacity`) ⇒ CHƯA
+  duyệt gì; trên web lỗi tương ứng `hermes_learning_rule_*` / `hermes_company_rules_full`.
+
+### 7.3 Dữ liệu (migration `20261205153214_hermes_learning_company_rules_v1`)
+
+| Thành phần | Ghi chú |
+|---|---|
+| `hermes_learning_proposals_kind_check` + `…_rule_source_check` | thêm `category_rule`, `text_rule` (chỉ hồ sơ `chat`, nguồn `chat_proposal`); nguồn quy tắc hạng mục có cụm / loại phiếu / id hạng mục; nguồn quy tắc chữ có `text` ≤ 300 với CHECK "đã làm sạch". Hàm nạp bài học (`hermes_store_learning_ingest_v1`) không đổi: vẫn chỉ nhận ba loại cũ |
+| `app_private.hermes_company_rules` | công ty, `seq`, `body` ≤ 300 (CHECK đã làm sạch), `origin` `approval` (quy tắc chữ được duyệt) / `manual` (tạo từ bài học kiểu cũ), `proposal_id`, trạng thái `active` / `stopped`, người / lúc / kênh tạo, `create_request_id`, người / lúc / kênh / ghi chú ngừng, `stop_request_id`; không trùng nội dung đang áp (dạng bỏ dấu). RLS bật, không cấp cho vai nào; trigger DEFINER `hermes_company_rules_guard_v1`: chỉ chèn `active` từ đề xuất ĐÃ duyệt cùng công ty, chỉ chuyển `active → stopped` một lần (không bật lại, không xoá), giữ trần 20 / 3000 dưới khoá công ty |
+| `app_private.hermes_learning_action_step_v1` (thay thân, giữ OID) | thêm nhánh `learning.propose` → `app_private.hermes_learning_propose_step_v1` (INVOKER, chạy trong bước DEFINER); `learning.decide` gọi `hermes_learning_rules_precheck_v1` |
+| `app_private.hermes_learning_apply_v1` (thay thân) | duyệt quy tắc hạng mục ⇒ thêm từ khoá; quy tắc chữ ⇒ chèn kho; phát lại cùng `requestId` không áp lần hai |
+| `public.hermes_company_rules_v1(org)` | DEFINER, `authenticated`: `{rules: [{number, text}]}` đang áp dụng (thành viên ACTIVE, chưa nghỉ việc) — nguồn của `companyRules` |
+| `public.hermes_company_rules_review_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: đang áp dụng / đã ngừng, quy tắc hạng mục đã duyệt + từ khoá còn hay không, `canEditCategoryKeywords`, `limits`, kiểm va chạm của đề xuất chờ (`pendingChecks`) |
+| `public.hermes_company_rule_stop_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: "Ngừng áp dụng" lưu người / lúc / ghi chú; đã ngừng ⇒ PT409 `hermes_company_rule_already_stopped`; cùng `requestId` khác nội dung ⇒ PT409 |
+| `public.hermes_company_rule_create_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: "Tạo quy tắc công ty từ bài học này" — chỉ từ bài học kiểu cũ ĐÃ duyệt, quản trị tự viết lại ≤ 300 ký tự; chép nguyên văn tiêu đề / nội dung (so dạng bỏ dấu) ⇒ `hermes_company_rule_copy` |
+| Hàm phụ INVOKER (không cấp cho vai nào) | `hermes_rule_text_clean_v1` (NFC, ký tự điều khiển / vô hình / đổi chiều, gộp khoảng trắng, che bí mật theo khuôn REDACTIONS của `learning_audit.py`, lưới cuối chặt hơn), `hermes_rule_phrase_v1`, `hermes_rule_category_ok/editor/resolve/check/warnings_v1`, `hermes_company_rules_room_v1`, `hermes_company_rule_json_v1`, `hermes_learning_rules_precheck_v1`, `hermes_learning_propose_step_v1` |
+| Khoá `assistant.learning_propose` | seed TẮT, chưa có dòng chính sách ⇒ `learning.propose` đóng |
+
+Không cấp USAGE `app_private` cho vai API. Ghim md5 hai thân thay thế (bước = thân `20261111015658`, lõi = thân `20261031041523`; lượt hai
+nhận thân mới). Sau file này, tệp lùi khung giờ tin tối bị chính ghim md5 của nó chặn — lùi file này trước.
+
+Migration bật `20261205164035_hermes_learning_propose_activation_v1` (khuôn `20261105030528`): chèn ĐÚNG một dòng
+`('learning.propose', 'assistant.learning_propose', 'buildings.view', 'reversible', 'always', true)` rồi bật khoá; dòng có sẵn khác bản này
+hay thao tác khác dùng khoá ⇒ dừng.
+
+### 7.4 Connector, skill, web
+
+- `learning-action-contract.mjs`: `learning.propose` {`rule` = `category` | `text`, `phrase`, `category`, `direction`, `text`}; lý do mới ở
+  `action-reasons.mjs` (+ `hermes-runtime/host-ownership.mjs` cho mã dạng từ chối); câu từ chối kèm số #N qua `ACTION_REJECT_FACTS` của
+  `broker.mjs`. `tools/list` không đổi byte nào khi host không bật trang `learning`.
+- Tin tối 21:00 (`learning-digest.mjs`): nhãn "Quy tắc hạng mục" / "Quy tắc chữ" + dòng "Duyệt quy tắc là áp dụng cho toàn công ty ngay; bỏ
+  là không áp dụng cho ai." — **thiếu nhãn thì tin tối hỏng** ⇒ connector phải lên trước migration bật (và trước khi có đề xuất loại mới).
+- `crm_auth_context.companyRules` = `{note, rules}` | `null` (`read-name-resolution.mjs` gọi `hermes_company_rules_v1`, không cache; RPC chưa
+  có ⇒ PGRST202 ⇒ `null`).
+- Skill chuẩn: `ihome-crm-bai-hoc` (mục "Đề xuất quy tắc chung"), `ihome-crm-ghi-chung` (mục "Quy tắc chung của công ty").
+- Web, tab Bài học: nhãn hai loại mới; câu "Duyệt là áp dụng cho toàn công ty"; danh sách "Quy tắc đang áp dụng" + "Ngừng áp dụng" (lưu
+  vết) + "Đã ngừng"; quy tắc hạng mục đã duyệt dẫn tới `/settings/income-expense-types`; nút "Tạo quy tắc công ty từ bài học này" ở bài học
+  kiểu cũ đã duyệt. RPC chưa có (web lên trước migration) ⇒ phần quy tắc báo chưa hỗ trợ, phần bài học như cũ.
+
+### 7.5 Mặc định của điều phối — chờ chủ chốt
+
+1. Người duyệt quy tắc hạng mục: `users.edit` VÀ điều kiện sửa từ khoá của web (chủ công ty / quản trị hệ thống + `categories.edit`).
+2. Chưa duyệt thì không áp, kể cả người đề xuất.
+3. Trần quy tắc chữ 20 / 3000 / 300; trần 60 cụm một hạng mục, 10 đề xuất một người / 24 giờ (agent đặt).
+4. Quy tắc không thắng luật an toàn, không cấp quyền.
+5. Ai được đề xuất: mọi nhân viên đã ghép (`buildings.view` ở dòng chính sách).
+
+### 7.6 Thứ tự phát hành
+
+1. Review chéo PR (tier authorization + migration). Merge sau các PR Đợt 1–4 (#582, #583, #586, #588).
+2. **Promote web** TRƯỚC hoặc CÙNG lúc bước 3 (khuôn Zod của web chặt: loại đề xuất mới trên web cũ ⇒ tab lỗi).
+3. Lane `20261205153214` TEST rồi production (dry-run → `--apply`, biên nhận), SAU các migration nền Đợt 1–4 (`20261204055228`,
+   `20261204055502`, `20261204065229`, `20261204065232`, `20261205093000`, `20261205153000`). Không áp trong khung 20:55–21:10. Sinh lại
+   provenance, `types.ts`, surfaces; merge PR ngay sau.
+4. Phát hành connector **toàn cây** (broker + `hermes-runtime`) có trang `learning` bản mới; cấu hình host giữ `"learning"` trong
+   `actionPages`; khởi động lại connector. Triển khai skill chuẩn (`deploy.sh`).
+5. Lane migration bật `20261205164035` TEST rồi production ⇒ khoá bật, kết nối `inherit_crm` nhận khoá. Kiểm trên hồ sơ TEST trước:
+   đề xuất một quy tắc hạng mục + một quy tắc chữ, duyệt trên web, gợi ý trả hạng mục cho người khác, `companyRules` có quy tắc.
+6. SOUL (điều phối viên): nhắc `companyRules` là dữ liệu tham khảo; không cần đổi job cron 21:00.
+
+Lùi: `revert/hermes_learning_propose_activation_revert_v1.sql` (tắt khoá, xoá dòng; rào `legacy_allowlist`) rồi
+`revert/hermes_learning_company_rules_revert_v1.sql` (thân bước / lõi về bản cũ, bỏ bốn RPC; giữ kho, đề xuất, từ khoá đã thêm — gỡ từ
+khoá trên màn hạng mục nếu cần). Connector / skill không phải lùi (RPC vắng ⇒ `companyRules` null; mã lý do thừa vô hại).
+
+### 7.7 Làm tay còn lại
+
+- Quy tắc chữ trái luật an toàn lọt duyệt: "Ngừng áp dụng" trên web (trợ lý vẫn bỏ qua vì `note` của `companyRules` và skill chuẩn).
+- Từ khoá đã thêm là dữ liệu hạng mục thường: gỡ trên `/settings/income-expense-types`; tab Bài học hiện "từ khoá còn / đã gỡ".

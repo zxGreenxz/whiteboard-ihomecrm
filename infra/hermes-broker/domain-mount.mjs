@@ -50,12 +50,14 @@ function createContextDirectory({ connectionStore, crypto, resolver, clock }) {
       if (value.expiresAt <= clock()) fail('unauthorized');
       if (value.deadline <= clock()) fail('timeout');
       const { organizationId, buildingIds, contextVersion } = value.input, { accessToken, tokenDigest, userId } = value;
-      const [organizationName, userName, buildings] = await Promise.all([
+      // Đợt 5: quy tắc chữ ĐANG áp dụng của công ty (đã qua quản trị duyệt); null = hàm SQL chưa có.
+      const [organizationName, userName, buildings, companyRules] = await Promise.all([
         resolver.organizationName({ accessToken, organizationId, tokenDigest, contextVersion, signal, optional: true }),
         resolver.userName({ accessToken, userId, tokenDigest, contextVersion, signal, optional: true }),
-        buildingIds.length ? resolver.directory({ accessToken, organizationId, buildingIds, tokenDigest, contextVersion, label: CONTEXT_PERMISSION, signal, optional: true }) : []]);
+        buildingIds.length ? resolver.directory({ accessToken, organizationId, buildingIds, tokenDigest, contextVersion, label: CONTEXT_PERMISSION, signal, optional: true }) : [],
+        resolver.companyRules({ accessToken, organizationId, signal, optional: true })]);
       check(signal);
-      return { organizationName, userName, buildings: buildings === null ? null : structuredClone(buildings) };
+      return { organizationName, userName, buildings: buildings === null ? null : structuredClone(buildings), companyRules };
     },
   });
 }

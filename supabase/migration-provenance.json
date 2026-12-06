@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-05T12:37:39.973Z",
+  "generatedAt": "2026-12-05T17:21:07.138Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1014,
-    "unknown": 89,
+    "unknown": 91,
     "catalog-proven": 218,
     "superseded": 15
   },
@@ -15285,6 +15285,34 @@
         "function:app_private.hermes_statement_income_types_v1",
         "function:app_private.hermes_statement_income_right_v1",
         "function:app_private.hermes_statement_income_resolve_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql",
+      "version": "20261205153214",
+      "name": "hermes_learning_company_rules_v1",
+      "scheme": "timestamp14",
+      "sha256": "78d498c08e7dbfda43db0c4be58363de64111839c54a830d801e6229a8afe8c4",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.hermes_company_rules",
+        "function:app_private.hermes_rule_text_clean_v1",
+        "function:app_private.hermes_rule_phrase_v1",
+        "function:app_private.hermes_rule_category_ok_v1",
+        "function:app_private.hermes_rule_category_editor_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261205164035_hermes_learning_propose_activation_v1.sql",
+      "version": "20261205164035",
+      "name": "hermes_learning_propose_activation_v1",
+      "scheme": "timestamp14",
+      "sha256": "1a9cf86e5445c4e9a373927df05ea800ff5355d3547eb0db3d7df6727bb4e031",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
       ]
     },
     {

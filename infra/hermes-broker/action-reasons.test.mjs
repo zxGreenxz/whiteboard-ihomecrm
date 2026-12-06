@@ -55,16 +55,32 @@ test('danh sách đóng: 22 mã chung + khối riêng từng trang, mỗi mã m�
   // Bài học (đợt 3 học có kiểm duyệt, HOC-CO-KIEM-DUYET.md mục 4.3): một mã needs_input — mọi số người dùng nêu đều không còn chờ; một mã
   // rejected (khung giờ tin tối, 20261111015658) — learning.digest gọi ngoài 20:55–21:10 giờ Việt Nam: lỗi thật, không gọi lại, câu tĩnh
   // nêu cách kết thúc cho cả job tối ([SILENT]) lẫn hội thoại (tin tự gửi 21:00).
-  assert.deepEqual([...ACTION_PAGE_REASON_BLOCKS.learning], ['learning_not_pending', 'learning_digest_outside_window']);
+  // Đợt 5 (quy tắc công ty, 20261205153214): năm mã hỏi lại của learning.propose, trùng / va chạm cũng là hỏi lại (không phải lỗi: ba lỗi
+  // liên tiếp khoá MCP server), năm mã lỗi thật (tần suất; người duyệt, hạng mục, từ khoá, trần của learning.decide).
+  assert.deepEqual([...ACTION_PAGE_REASON_BLOCKS.learning], ['learning_not_pending', 'learning_digest_outside_window', 'learning_rule_incomplete',
+    'learning_rule_phrase_invalid', 'learning_rule_text_invalid', 'learning_rule_category_not_allowed', 'learning_rule_direction_ambiguous',
+    'learning_rule_duplicate', 'learning_rule_conflict', 'learning_rule_rate_limited', 'learning_rule_approver_required', 'learning_rule_category_unusable',
+    'learning_rule_keywords_full',
+    'learning_rule_capacity']);
+  assert.deepEqual(ACTION_PAGE_REASON_BLOCKS.learning.filter(code => code.startsWith('learning_rule_') && ACTION_REASONS[code].form === 'rejected'),
+    ['learning_rule_rate_limited', 'learning_rule_approver_required', 'learning_rule_category_unusable', 'learning_rule_keywords_full',
+      'learning_rule_capacity']);
+  // Câu dùng được: nêu lý do VÀ việc làm tiếp (đổi gì / hỏi ai / làm ở đâu); câu của lô quyết định nói rõ "chưa duyệt gì".
+  for (const code of ACTION_PAGE_REASON_BLOCKS.learning.filter(code => code.startsWith('learning_rule_')))
+    assert.match(ACTION_REASONS[code].text, /(Hỏi|Nhờ|Báo|Bỏ|hỏi|nhờ)/, code);
+  for (const code of ['learning_rule_approver_required', 'learning_rule_category_unusable', 'learning_rule_keywords_full',
+    'learning_rule_capacity'])
+    assert.match(ACTION_REASONS[code].text, /chưa duyệt gì/, code);
+  assert.equal(ACTION_REASONS.learning_rule_rate_limited.retry, 'later');
   assert.equal(ACTION_REASONS.learning_not_pending.form, 'needs_input');
   assert.deepEqual([ACTION_REASONS.learning_digest_outside_window.form, ACTION_REASONS.learning_digest_outside_window.retry], ['rejected', 'never']);
   assert.match(ACTION_REASONS.learning_digest_outside_window.text, /Không gọi lại, không tự soạn tin.*\[SILENT\].*21:00/);
   // Đúng sáu khối theo thứ tự gộp (Thu chi, Hợp đồng, Công việc, Hoá đơn, Sale, Bài học); tổng = 22 chung + 5 Thu chi + 15 Hợp đồng
-  // + 7 Công việc + 28 Hoá đơn + 7 Sale + 2 Bài học.
+  // + 7 Công việc + 28 Hoá đơn + 7 Sale + 14 Bài học (Đợt 5: + 7 hỏi lại, + 5 lỗi thật).
   assert.deepEqual(Object.keys(ACTION_PAGE_REASON_BLOCKS), ['expense', 'contract', 'task', 'invoice', 'sale', 'learning']);
-  assert.equal(ACTION_REASON_CODES.length, 22 + 5 + 15 + 7 + 28 + 7 + 2);
-  assert.equal(ACTION_INPUT_REASONS.length, 8 + 7 + 2 + 9 + 1);
-  assert.equal(ACTION_REJECT_REASONS.length, 14 + 5 + 8 + 5 + 19 + 7 + 1);
+  assert.equal(ACTION_REASON_CODES.length, 22 + 5 + 15 + 7 + 28 + 7 + 14);
+  assert.equal(ACTION_INPUT_REASONS.length, 8 + 7 + 2 + 9 + 1 + 7);
+  assert.equal(ACTION_REJECT_REASONS.length, 14 + 5 + 8 + 5 + 19 + 7 + 1 + 5);
   assert.deepEqual([...ACTION_INPUT_REASONS, ...ACTION_REJECT_REASONS].sort(), [...ACTION_REASON_CODES].sort(), 'mỗi mã đúng một dạng');
   const texts = new Set();
   for (const code of ACTION_REASON_CODES) {

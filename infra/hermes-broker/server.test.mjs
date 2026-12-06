@@ -97,8 +97,8 @@ function fakeBackend() {
       '/rest/v1/rpc/hermes_sale_capabilities_v1', '/rest/v1/rpc/hermes_sale_policy_capabilities_v1', '/rest/v1/rpc/hermes_connection_options_v10', '/rest/v1/rpc/hermes_connection_context_v10', '/rest/v1/rpc/hermes_connection_options_v9', '/rest/v1/rpc/hermes_connection_context_v9', '/rest/v1/rpc/hermes_connection_options_v8', '/rest/v1/rpc/hermes_connection_context_v8',
       '/rest/v1/rpc/hermes_connection_options_v7', '/rest/v1/rpc/hermes_connection_context_v7', '/rest/v1/rpc/hermes_connection_options_v6', '/rest/v1/rpc/hermes_connection_context_v6', '/rest/v1/rpc/hermes_connection_options_v5', '/rest/v1/rpc/hermes_connection_context_v5', '/rest/v1/rpc/hermes_connection_options_v4', '/rest/v1/rpc/hermes_connection_context_v4', '/rest/v1/rpc/hermes_connection_options_v3', '/rest/v1/rpc/hermes_connection_context_v3', '/rest/v1/rpc/hermes_connection_options_v2', '/rest/v1/rpc/hermes_connection_context_v2',
       '/rest/v1/rpc/hermes_organization_name_v1', '/rest/v1/rpc/hermes_building_directory_v1',
-      // R2c part 2 (c): the asker's own display name is optional the same way.
-      '/rest/v1/rpc/hermes_user_display_name_v1',
+      // R2c part 2 (c): the asker's own display name is optional the same way; Đợt 5: the company rules too.
+      '/rest/v1/rpc/hermes_user_display_name_v1', '/rest/v1/rpc/hermes_company_rules_v1',
       // Đợt 2b: danh mục production có task.create ⇒ lớp thao tác chung đọc hermes_action_capabilities_v1 và lớp task đọc thẳng
       // capability theo dõi việc; vắng (PGRST202) ⇒ không cấp khoá, như mọi họ tuỳ chọn.
       '/rest/v1/rpc/hermes_action_capabilities_v1', '/rest/v1/rpc/hermes_task_follow_capabilities_v1'].includes(endpoint.pathname))
@@ -366,9 +366,11 @@ test('real composed constructors serve connect, durable MCP authority and manage
   assert.deepEqual(identity.permissions, limits());
   // B5d: the directory SQL is absent in this fixture ⇒ the company name degrades to null (not an error); this connection
   // holds no building scope at all, so its building list is [] without any directory read.
-  assert.deepEqual([identity.organizationName, identity.userName, identity.buildings], [null, null, []]);
+  assert.deepEqual([identity.organizationName, identity.userName, identity.buildings, identity.companyRules], [null, null, [], null]);
   assert(f.calls.some(call => call.path === '/rest/v1/rpc/hermes_user_display_name_v1' && call.options.headers.authorization === `Bearer ${assistantJwt}`),
     'R2c part 2 (c): the display name is read with the assistant JWT of the asker');
+  assert(f.calls.some(call => call.path === '/rest/v1/rpc/hermes_company_rules_v1' && call.options.headers.authorization === `Bearer ${assistantJwt}`),
+    'Đợt 5: the company rules are read with the assistant JWT of the asker');
   assert(f.calls.some(call => call.path === '/rest/v1/rpc/hermes_organization_name_v1' && call.options.headers.authorization === `Bearer ${assistantJwt}`), 'directory read with the assistant JWT');
   const forbidden = await http.mcp(token, 'tools/call', { name: 'phong_trong', arguments: {} }); assert.equal(forbidden.body.result.isError, true);
   assert(!f.calls.some(call => call.path.includes('copilot_available_rooms') || call.path.includes('hermes_room_scope_map')));

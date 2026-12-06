@@ -32,7 +32,25 @@ const sources = readdirSync(directory).filter(name => name.endsWith('.sql')).sor
   .filter(({ name, sql }) => /\bhermes_/i.test(clean(sql)) && !INCIDENTAL_HERMES_MENTIONS.has(name));
 const digest = sql => createHash('sha256').update(clean(sql)).digest('hex');
 const FORWARD_BY_NAME = new Map(FORWARD_FUNCTIONS.map(spec => [spec.name, spec]));
+// Quy tắc công ty (20261205153214): một câu REVOKE cho cả 18 hàm của file (16 hàm mới + bước trang Bài học + lõi quyết định dựng lại) thu
+// quyền của PUBLIC, mọi vai API / runtime VÀ vai nạp hermes_learning_ingest. Ghim đúng danh sách vai đó cho đúng 18 tên này; tên khác vẫn
+// đòi danh sách mặc định. Hàm phụ và trigger guard: không vai nào được EXECUTE; bốn RPC: chỉ authenticated (PUBLIC bên dưới); bước trang:
+// chỉ authenticated như cũ (LEARNING_ACTION_CALLER).
+const LEARNING_COMPANY_RULES_REVOKED = 'PUBLIC,anon,authenticated,service_role,hermes_store_executor,hermes_learning_ingest';
+const LEARNING_COMPANY_RULES_HELPERS = ['app_private.hermes_rule_text_clean_v1(text)', 'app_private.hermes_rule_phrase_v1(text)',
+  'app_private.hermes_rule_category_ok_v1(uuid,uuid,text)', 'app_private.hermes_rule_category_editor_v1(uuid)',
+  'app_private.hermes_rule_category_resolve_v1(uuid,text,text)', 'app_private.hermes_rule_category_check_v1(uuid,text,uuid,text)',
+  'app_private.hermes_rule_category_warnings_v1(jsonb,text,text)', 'app_private.hermes_company_rules_room_v1(uuid,integer,integer)',
+  'app_private.hermes_company_rule_json_v1(app_private.hermes_company_rules)', 'app_private.hermes_learning_rules_precheck_v1(uuid,uuid[])',
+  'app_private.hermes_learning_propose_step_v1(jsonb,text,uuid,jsonb,jsonb,text)'];
+const LEARNING_COMPANY_RULES_GUARD = 'app_private.hermes_company_rules_guard_v1()';
+const LEARNING_COMPANY_RULES_CALLER = ['public.hermes_company_rules_v1(uuid)', 'public.hermes_company_rules_review_v1(jsonb)',
+  'public.hermes_company_rule_stop_v1(jsonb)', 'public.hermes_company_rule_create_v1(jsonb)'];
+const LEARNING_COMPANY_RULES_REPLACED = ['app_private.hermes_learning_action_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
+  'app_private.hermes_learning_apply_v1(uuid,uuid,uuid[],text,text,uuid,text)'];
 const FORWARD_REVOKE_ROLES = new Map([
+  ...[...LEARNING_COMPANY_RULES_HELPERS, LEARNING_COMPANY_RULES_GUARD, ...LEARNING_COMPANY_RULES_CALLER, ...LEARNING_COMPANY_RULES_REPLACED]
+    .map(target => [target.split('(')[0], LEARNING_COMPANY_RULES_REVOKED]),
   ...FORWARD_ACL_BLOCKS.find(block => block.name === 'shared-read').targets.map(([target]) => [target.split('(')[0], 'PUBLIC,anon,authenticated,service_role']),
   ['public.vehicles_list_core_v1', 'PUBLIC,anon,authenticated,service_role'],
   ...INHERITED_CRM_ACL.map(spec => [spec.name, spec.acl.find(statement => statement.startsWith('REVOKE ALL')).split(' FROM ')[1].replace(/\s/g, '')]),
@@ -138,7 +156,10 @@ const PUBLIC = ['hermes_zalo_forward_tenant_v1(jsonb,text)', 'hermes_zalo_deposi
   'hermes_sale_policy_actions_v1(jsonb,text,jsonb)', 'hermes_sale_policy_capabilities_v1(uuid)',
   'hermes_org_policy_options_v9(uuid)', 'hermes_connection_options_v9(uuid)', 'hermes_connection_context_v9(uuid)',
   // Học có kiểm duyệt (20261031041523): chủ/admin (users.edit) đọc và duyệt đề xuất bài học ghi CRM.
-  'hermes_learning_review_v1(jsonb)', 'hermes_learning_decide_v1(jsonb)'];
+  'hermes_learning_review_v1(jsonb)', 'hermes_learning_decide_v1(jsonb)',
+  // Quy tắc công ty (20261205153214): bốn RPC DEFINER mới — quy tắc chữ đang áp dụng cho crm_auth_context (thành viên ACTIVE, chưa nghỉ
+  // việc) và danh sách / ngừng áp dụng / tạo từ bài học đã duyệt của tab Bài học (cổng users.edit).
+  ...LEARNING_COMPANY_RULES_CALLER.map(target => target.slice('public.'.length))];
 const WORKER = ['public.hermes_zalo_deposit_consent_v1(uuid,uuid,uuid,text,text,bigint,text)', 'public.hermes_zalo_ingress_v1(jsonb)', 'public.hermes_zalo_private_command_v1(jsonb)',
   'public.hermes_zalo_private_reply_v1(jsonb)', 'public.zalo_worker_begin_provider_v1(uuid,uuid)',
   'public.zalo_sale_advice_intake_v1(jsonb)', 'public.zalo_sale_advice_delivery_v1(uuid,uuid,uuid,text,jsonb)',
@@ -999,7 +1020,10 @@ function securityContract(sql = all, registry = functions) {
       const parsed = /^REVOKE (?:ALL|EXECUTE) ON FUNCTION (.+) FROM ([A-Za-z_, ]+)$/i.exec(statement);
       assert(parsed, 'revoke has explicit function targets and recipients');
       const names = aclTargets(parsed[1]), roles = parsed[2].split(',').map(s => s.trim());
-      for (const role of roles) assert(['PUBLIC', 'anon', 'authenticated', 'service_role', 'hermes_store_executor'].includes(role));
+      // hermes_learning_ingest: vai đã là người nhận GRANT được hỗ trợ ở trên; 20261205153214 thu thêm quyền của nó. REVOKE chỉ bớt quyền, và
+      // sổ quyền hiệu lực cuối vẫn bắt việc thu mất quyền nạp đã duyệt (ca kiểm của quy tắc công ty).
+      for (const role of roles) assert(['PUBLIC', 'anon', 'authenticated', 'service_role', 'hermes_store_executor', 'hermes_learning_ingest'].includes(role),
+        `revoke names only known roles: ${role}`);
       for (const name of names) {
         assert(acl.has(name), 'revoke targets a known signature');
         for (const role of roles) acl.get(name).delete(role);
@@ -1242,9 +1266,12 @@ test('all reviewed forward migrations and their latest definitions remain covere
   // file, +1 tên mới: hàm hồi token hết hạn chưa quá 7 ngày, chỉ vai kho chạy được; thân gia hạn 20261019034754 thành ghim superseded).
   // Tìm khách theo tên: thêm một migration thay thân lõi danh sách khách hàng.
   // Chứng từ thu chi: một migration mới cho wrapper INVOKER và bước ghi ảnh đã xác nhận.
-  assert.equal(paths.length, 77);
-  assert.equal(FORWARD_FUNCTIONS.length, 155);
-  assert.equal(FORWARD_BY_NAME.size, 155, 'one live definition per reviewed name');
+  // Quy tắc công ty (05/12, Đợt 5 bot Zalo): 20261205153214 (+1 file, +16 tên mới: 11 hàm phụ INVOKER + trigger guard DEFINER không cấp cho
+  // ai, 4 RPC DEFINER chỉ authenticated; bước trang Bài học dựng lại, thân 20261111015658 thành ghim superseded; lõi quyết định dựng lại,
+  // thân 20261031041523 thành ghim superseded). File bật 20261205164035 chỉ có khối DO dữ liệu, không khai hàm nào.
+  assert.equal(paths.length, 78);
+  assert.equal(FORWARD_FUNCTIONS.length, 171);
+  assert.equal(FORWARD_BY_NAME.size, 171, 'one live definition per reviewed name');
   const version = path => path.slice('supabase/migrations/'.length, 'supabase/migrations/'.length + 14);
   for (const item of FORWARD_SUPERSEDED) {
     const live = FORWARD_BY_NAME.get(item.name);
@@ -1341,6 +1368,62 @@ test('new caller/store ports and inherited CRM grants cannot be widened or dropp
     assert(all.includes(grant));
     assert.throws(() => securityContract(all.replace(grant, '')), /effective execute ACL/, `${spec.name}: replacement must inherit actual historical caller grant`);
   }
+});
+
+test('company rules (20261205153214): helpers, store guard and decision core stay owner-only; the four RPCs and the page step stay authenticated-only', () => {
+  securityContract();
+  const step = LEARNING_COMPANY_RULES_REPLACED[0], apply = LEARNING_COMPANY_RULES_REPLACED[1];
+  assert.equal(step, LEARNING_ACTION_CALLER[0]);
+  // Hàm phụ INVOKER, trigger guard và lõi quyết định chỉ chạy bên trong các hàm DEFINER: không vai nào được EXECUTE.
+  for (const target of [...LEARNING_COMPANY_RULES_HELPERS, LEARNING_COMPANY_RULES_GUARD, apply]) {
+    for (const role of ['authenticated', 'service_role', 'hermes_store_executor', 'hermes_learning_ingest'])
+      assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + target + ' TO ' + role), /cannot execute/, target + ' ' + role);
+  }
+  // Bốn RPC mới và bước trang: chỉ authenticated; cấp thêm vai khác hay thu quyền của authenticated đều đỏ.
+  for (const target of [...LEARNING_COMPANY_RULES_CALLER, step]) {
+    for (const role of ['service_role', 'hermes_store_executor', 'hermes_learning_ingest'])
+      assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + target + ' TO ' + role), /cannot execute/, target + ' ' + role);
+    assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + target + ' TO anon'), /one supported recipient/, target);
+    assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + target + ' FROM authenticated'), /effective execute ACL/, target);
+  }
+  // REVOKE nhận thêm vai hermes_learning_ingest nhưng không thể lặng lẽ lấy mất quyền nạp đã duyệt; vai lạ vẫn bị từ chối.
+  assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + LEARNING_INGEST[0] + ' FROM hermes_learning_ingest'), /effective execute ACL/);
+  assert.throws(() => securityContract(all + '; REVOKE ALL ON FUNCTION ' + LEARNING_COMPANY_RULES_CALLER[0] + ' FROM hermes_unknown_role'), /revoke names only known roles/);
+  // Câu REVOKE của file là câu duy nhất cho 16 tên mới: bỏ nó (mặc định PUBLIC còn) hay đổi danh sách vai đã duyệt đều đỏ.
+  const revokeTail = 'public.hermes_company_rule_create_v1(jsonb) FROM ' + LEARNING_COMPANY_RULES_REVOKED;
+  assert(all.includes(revokeTail));
+  assert.throws(() => securityContract(all.replace(revokeTail, revokeTail.replace(',hermes_learning_ingest', ''))), /revoke default\/API execute explicitly/);
+  const withoutRevoke = all.replace(/REVOKE ALL ON FUNCTION app_private\.hermes_rule_text_clean_v1\(text\)[^;]*;/, '');
+  assert.notEqual(withoutRevoke, all);
+  assert.throws(() => securityContract(withoutRevoke), /revoke default\/API execute explicitly|effective execute ACL/);
+  // Các chốt an toàn chính của thân hàm (ngoài đột biến chung thân / chế độ / search_path của mọi định nghĩa forward).
+  for (const [name, needle, changed] of [
+    ['public.hermes_company_rules_v1', "auth.role() IS DISTINCT FROM 'authenticated'", 'false'],
+    ['public.hermes_company_rules_v1', 'IF app_private.is_actor_offboarded_v1() THEN', 'IF false THEN'],
+    ['public.hermes_company_rules_v1', "AND r.status='active'", ''],
+    ['public.hermes_company_rules_review_v1', 'PERFORM app_private.hermes_learning_admin_v1(v_org);', ''],
+    ['public.hermes_company_rule_stop_v1', 'v_actor:=app_private.hermes_learning_admin_v1(v_org);', 'v_actor:=auth.uid();'],
+    ['public.hermes_company_rule_create_v1', "OR v_source.kind NOT IN ('skill_crm_write','memory_crm_write','audit_warning')", ''],
+    ['app_private.hermes_learning_propose_step_v1', 'IF v_user IS DISTINCT FROM auth.uid() THEN', 'IF false THEN'],
+    ['app_private.hermes_learning_action_step_v1', 'IF v_precheck IS NOT NULL THEN RETURN v_precheck; END IF;', ''],
+    ['app_private.hermes_learning_apply_v1', 'IF NOT app_private.hermes_rule_category_editor_v1(p_org) THEN', 'IF false THEN'],
+    ['app_private.hermes_rule_category_editor_v1', "'categories.edit'", "'categories.view'"],
+    ['app_private.hermes_company_rules_guard_v1', "OR (NEW.origin='approval' AND v_kind IS DISTINCT FROM 'text_rule')", ''],
+    ['app_private.hermes_rule_text_clean_v1', '(?:sk|rk|pk)[-_]', '(?:sk|rk)[-_]'],
+  ]) {
+    const registry = new Map(functions), body = registry.get(name);
+    assert.ok(body.includes(needle), name + ': ' + needle);
+    registry.set(name, body.replace(needle, changed));
+    assert.throws(() => securityContract(all, registry), /exact reviewed forward definition/, name);
+  }
+  // clean() cắt mọi `--` tới cuối dòng, kể cả trong chuỗi: dòng che khoá riêng PEM của hàm làm sạch nằm NGOÀI digest của nó. Ghim từng byte
+  // dòng đó trên mã nguồn thô (vạch ngang ghép lúc chạy để bộ quét bí mật không đọc nhầm).
+  const raw = splitSqlStatements(readFileSync(join(directory, '20261205153214_hermes_learning_company_rules_v1.sql'), 'utf8'))
+    .find(statement => /CREATE OR REPLACE FUNCTION app_private\.hermes_rule_text_clean_v1\(/.test(statement));
+  assert.equal(clean(raw), functions.get('app_private.hermes_rule_text_clean_v1'), 'raw statement is the live, digest-pinned definition');
+  const dashes = '-'.repeat(5);
+  const pemLine = `  v:=regexp_replace(v,'${dashes}BEGIN [A-Z ]{0,40}PRIVATE KEY${dashes}[A-Za-z0-9+/= -]*','[khoá riêng đã che]','g');`;
+  assert.equal(raw.split('\n').filter(line => line.replace(/\r$/, '') === pemLine).length, 1, 'exact PEM redaction line');
 });
 
 test('reviewed CRM defaults are exact and the audit attribution/restore cannot change', () => {
