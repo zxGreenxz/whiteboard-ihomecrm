@@ -20,10 +20,10 @@ import { BrokerError, actionFacts, actionItem, actionRejected, rejectedDetail, A
 import { ACTION_ID, canonicalJson, previewFirst, validateActionParams } from './action-catalog.mjs';
 import { EXPENSE_CREATE_MAX_ITEMS } from './expense-actions-contract.mjs';
 import { expenseStatementTotalsMatch, normalizeExpenseStatementInput } from './expense-statement-input.mjs';
-import { statementReceipt } from './expense-statement-receipt.mjs';
+import { statementPreview, statementReceipt } from './expense-statement-receipt.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
 import { ACTION_TOOL_SHAPE, CONFIRM_INVALID_DETAILS, NAME_FIELDS, NAME_WHYS, RequestIdShapeError, actionEnvelope, actionToolRoute, actionTools,
-  confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail } from './action-contract.mjs';
+  confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail, statementAwaitingReply } from './action-contract.mjs';
 import { confirmBinding, createConfirmStore, splitConfirmField } from './confirm-guard.mjs';
 import { PLAIN_REPLY_CONSENT, consentAuditText, consentClear, consentRequired } from './consent-guard.mjs';
 import { applyDatePhrases } from './vn-relative-date.mjs';
@@ -131,8 +131,10 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     const action = catalog.get(plan.action);
     if (plan.action === 'expense.statement_create' && outcome.field === 'voucher' && outcome.why === 'ambiguous' && candidates.length) {
       const codes = candidates.map(candidate => candidate.name).join(', ');
+      // Đợt 3: nghi trùng không còn chặn cứng; lối ra là bản xem trước nêu dòng này + «ok» của người gửi (không gửi lại lệnh).
       return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
-        detail: mark(`CRM đã có phiếu ${codes} khớp với khoản “${outcome.wanted}”. Chưa ghi phiếu nào từ bảng kê này. Anh/chị vui lòng đối chiếu phiếu đã có với chứng từ.`) });
+        detail: mark(`CRM đã có phiếu ${codes} khớp với khoản “${outcome.wanted}”. Chưa ghi phiếu nào từ bảng kê này. Không nhờ người dùng gửi lại lệnh: `
+          + 'nêu dòng này cùng mã phiếu cũ trong bản xem trước; người gửi trả lời «ok» là vẫn lập cả dòng này.') });
     }
     if (plan.action === 'expense.attach_photos' && outcome.field === 'voucher' && candidates.length &&
         (outcome.why === undefined || outcome.why === 'ambiguous')) {
@@ -332,7 +334,14 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         throw rejected(outcome.reason, outcome.item, outcome.link, outcome.facts);
       }
       if (outcome.kind === 'preview') {
-        if (plan.action === 'expense.statement_create') fail('backend_unavailable');
+        // Đợt 3: lệnh bảng kê chờ xác nhận trả bản xem trước khuôn đóng, KHÔNG có token: chỉ tin «ok» thật do worker ghi
+        // nhận (RPC service_role) mở được lần ghi; mô hình không có tham số hay token nào để tự xác nhận.
+        if (plan.action === 'expense.statement_create') {
+          if (!exact(outcome, ['kind', 'preview'])) fail('backend_unavailable');
+          let preview;
+          try { preview = statementPreview(outcome.preview, plan.params); } catch { fail('backend_unavailable'); }
+          return known(content(statementAwaitingReply({ action: plan.action, requestId: plan.requestId, preview })));
+        }
         if (plan.phase === 'apply' || !exact(outcome, ['kind', 'preview', 'basis', 'resolved', 'confirm'], ['warnings']) || !data(outcome.preview) ||
             !shortText(outcome.basis, 128) || !data(outcome.resolved) || !['required', 'not_required'].includes(outcome.confirm) ||
             !(outcome.warnings === undefined || (Array.isArray(outcome.warnings) && outcome.warnings.length <= 10 && outcome.warnings.every(item => shortText(item, 300))))) fail('backend_unavailable');
