@@ -6,6 +6,7 @@
 // Supabase secret của edge function. Có thể override qua VITE_VAPID_PUBLIC_KEY.
 
 import { isNativeIos } from './mobileRuntime';
+import { hasPublicIosPush } from './push/appleBridge';
 import { supabase } from '@/integrations/supabase/client';
 import { getSessionUserId } from '@/lib/authSession';
 import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
@@ -32,6 +33,7 @@ export const VAPID_PUBLIC_KEY: string =
 const SW_URL = '/sw.js';
 
 export function isPushSupported(): boolean {
+  if (hasPublicIosPush()) return true;
   return (
     !isNativeIos() && typeof window !== 'undefined' &&
     'serviceWorker' in navigator &&
@@ -44,7 +46,7 @@ export function isPushSupported(): boolean {
 export function isStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   return (
-    isNativeIos() ||
+    isNativeIos() || hasPublicIosPush() ||
     window.matchMedia?.('(display-mode: standalone)').matches ||
     // iOS Safari
     (window.navigator as unknown as { standalone?: boolean }).standalone === true
@@ -60,6 +62,7 @@ export function isIOS(): boolean {
 }
 
 export function getPermission(): NotificationPermission | 'unsupported' {
+  if (hasPublicIosPush()) return 'unsupported'; // The native OS permission query is asynchronous.
   if (!isPushSupported()) return 'unsupported';
   return Notification.permission;
 }
@@ -85,7 +88,7 @@ function bufToBase64Url(buf: ArrayBuffer | null): string {
 
 /* Registration errors must reach an interactive caller; bootstrap owns background logging. */
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (isNativeIos() || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  if (isNativeIos() || hasPublicIosPush() || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
   const existing = await navigator.serviceWorker.getRegistration();
   return existing || await navigator.serviceWorker.register(SW_URL);
 }
@@ -110,6 +113,7 @@ async function activeRegistration(reg: ServiceWorkerRegistration): Promise<Servi
 }
 
 export async function getExistingSubscription(): Promise<PushSubscription | null> {
+  if (hasPublicIosPush()) return null;
   if (!isPushSupported()) return null;
   const reg = await navigator.serviceWorker.getRegistration();
   if (!reg) return null;
@@ -145,6 +149,7 @@ async function readStoredSubscription(endpoint: string, actorId: string) {
 
 /** Read native and own server registration; pending cleanup is never cleared from native absence alone. */
 export async function isSubscribed(pending?: unknown): Promise<boolean> {
+  if (hasPublicIosPush()) return (await import('./push/appleSubscription')).appleSubscribed();
   if (!isPushSupported()) return false;
   const sub = await getExistingSubscription();
   const previous = pending instanceof PushOperationError ? pending : null;
@@ -206,6 +211,7 @@ async function unsubscribeConfirmed(sub: PushSubscription, operation: 'enable' |
 
 /** Permission -> native subscription -> exact own server receipt; no provider delivery claim. */
 export async function enablePush(organizationId: string | null | undefined): Promise<NotificationPermission | 'unsupported'> {
+  if (hasPublicIosPush()) return (await import('./push/appleSubscription')).enableApplePush(organizationId);
   if (!isPushSupported()) return 'unsupported';
   const actorId = await getSessionUserId();
   if (!actorId) throw { code: 'PGRST301', message: 'Not authenticated' };
@@ -250,6 +256,7 @@ function sameApplicationServerKey(sub: PushSubscription, want: Uint8Array): bool
 
 /** Native unsubscribe must succeed before deleting its own exact server registration. */
 export async function disablePush(): Promise<'disabled' | 'already-disabled' | 'unsupported'> {
+  if (hasPublicIosPush()) return (await import('./push/appleSubscription')).disableApplePush();
   if (!isPushSupported()) return 'unsupported';
   const sub = await getExistingSubscription();
   if (!sub) return 'already-disabled';
@@ -300,6 +307,7 @@ export type EnsurePushOutcome =
  * Lỗi được NÉM (kèm PushOperationError khi đã đụng trình duyệt) để bên gọi ghi lại.
  */
 export async function ensurePushSubscription(organizationId: string | null | undefined): Promise<EnsurePushOutcome> {
+  if (hasPublicIosPush()) return (await import('./push/appleSubscription')).refreshApplePush(organizationId);
   if (!isPushSupported()) return 'unsupported';
   if (Notification.permission !== 'granted') return 'no-permission';
   const registered = await navigator.serviceWorker.getRegistration();
@@ -366,6 +374,7 @@ export type RecoverPushOutcome = EnsurePushOutcome | 'no-prior-row';
 export async function recoverPushAfterBrowserChange(
   oldEndpoint: string | null, organizationId: string | null | undefined,
 ): Promise<RecoverPushOutcome> {
+  if (hasPublicIosPush()) return ensurePushSubscription(organizationId);
   if (!isPushSupported()) return 'unsupported';
   if (Notification.permission !== 'granted') return 'no-permission';
   const registered = await navigator.serviceWorker.getRegistration();

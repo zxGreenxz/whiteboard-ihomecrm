@@ -70,7 +70,7 @@ export default function PushDevicesCard() {
           Thiết bị đã đăng ký
         </CardTitle>
         <CardDescription>
-          Các trình duyệt đang nhận thông báo đẩy của tài khoản bạn. Gỡ máy không còn dùng (máy cũ, máy dùng chung).
+          Các thiết bị đang nhận thông báo đẩy của tài khoản bạn. Gỡ máy không còn dùng (máy cũ, máy dùng chung).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

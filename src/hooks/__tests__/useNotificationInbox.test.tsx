@@ -42,6 +42,7 @@ vi.mock("@/integrations/supabase/client", () => ({
         gte: (c: string, v: string) => { call.gte.push([c, v]); return q; },
         lte: (c: string, v: string) => { call.lte.push([c, v]); return q; },
         order: () => q,
+        maybeSingle: () => Promise.resolve({ data: io.db[0] ?? null, error: null }),
         limit: () => Promise.resolve({ data: reply(), error: null }),
       };
       return q;
@@ -49,7 +50,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-import { useNotificationInbox, type InboxTab } from "@/hooks/useNotificationPages";
+import { useNotificationById, useNotificationInbox, type InboxTab } from "@/hooks/useNotificationPages";
 
 const iso = (i: number) => new Date(Date.UTC(2026, 9, 21, 8, 0, 0) - i * 60_000).toISOString();
 const row = (i: number, status = "READ"): Row => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, created_at: iso(i), status, type: "CUSTOM" });
@@ -71,6 +72,17 @@ describe("useNotificationInbox — 200 dòng parity + Xem thêm keyset, tab Chư
     io.calls = [];
   });
   afterEach(cleanup);
+
+  it('mở ID ngoài trang đầu, chỉ đọc một dòng IN_APP của tài khoản và công ty đang chọn', async () => {
+    const item = row(500);
+    io.db = [item];
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useNotificationById(item.id), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual(item));
+    expect(io.calls[0]?.eq).toEqual([['id', item.id], ['user_id', 'u1'], ['organization_id','org-a'], ['channel','IN_APP']]);
+    expect(io.calls[0]?.neq).toEqual([['status','CANCELLED']]);
+  });
 
   it("dưới 200 dòng: không có Xem thêm, không gọi thêm truy vấn nào", () => {
     io.parity = [row(0), row(1)];

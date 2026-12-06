@@ -86,7 +86,34 @@ describe("cầu nối service worker ↔ app (C4/C5/C7)", () => {
   });
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it('mở nguội từ APNs sau đăng nhập, mở đúng bản tin và chỉ xác nhận sau điều hướng', async () => {
+    io.user = null;
+    const tap = { id: ID2, userId: ID1, organizationId: ORG_A, notificationIds: [ID2], url: '/tasks' };
+    const postMessage = vi.fn(async ({ action }) => action === 'tap' ? tap : true);
+    vi.stubGlobal('webkit', { messageHandlers: { ihomePublicPush: { postMessage } } });
+    const view = dung();
+    expect(postMessage).not.toHaveBeenCalled();
+    io.user = { id: ID1 };
+    await act(async () => { view.rerender(<MemoryRouter><ServiceWorkerBridge /><ViTri /></MemoryRouter>); });
+    expect(viTri()).toBe('/notifications?thongBao=' + ID2);
+    expect(postMessage).toHaveBeenCalledWith({ action: 'ack', id: ID2 });
+  });
+
+  it('chạm khi app đang mở không điều hướng hoặc đánh dấu thông báo của tài khoản cũ', async () => {
+    io.user = { id: ID1 };
+    const postMessage = vi.fn().mockResolvedValueOnce({}).mockResolvedValueOnce({
+      id: ID2, userId: ID2, organizationId: ORG_A, notificationIds: [ID2], url: '/tasks',
+    }).mockResolvedValue(true);
+    vi.stubGlobal('webkit', { messageHandlers: { ihomePublicPush: { postMessage } } });
+    await act(async () => { dung(); });
+    await act(async () => { window.dispatchEvent(new Event('ihome-public-push-tap')); });
+    expect(viTri()).toBe('/income-expense');
+    expect(io.markRead).not.toHaveBeenCalled();
+    expect(postMessage).toHaveBeenCalledWith({ action: 'ack', id: ID2 });
   });
 
   it("bấm push cùng công ty: xác nhận cho SW, đánh dấu đọc các id, điều hướng SPA qua allow-list", () => {

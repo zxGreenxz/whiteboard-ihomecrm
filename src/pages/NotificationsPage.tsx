@@ -21,6 +21,7 @@ import { formatDistanceToNow, format } from 'date-fns';
 import { vi } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router-dom';
+import { hasPublicIosPush } from '@/lib/push/appleBridge';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { dichThongBao, nhanHoThongBao } from '@/lib/notifications/notificationTarget';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
@@ -418,7 +419,7 @@ const NotificationsDesktopPage = () => {
  */
 const NotificationsPage = () => {
   const isPhone = usePhoneViewport();
-  if (isPhone) {
+  if (isPhone || hasPublicIosPush()) {
     return (
       <Suspense fallback={null}>
         <NotificationsMobilePage />

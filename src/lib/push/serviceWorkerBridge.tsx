@@ -40,11 +40,13 @@ import { usePendingSweepOnOpen } from "@/hooks/usePendingSweepOnOpen";
 import { NOTIFICATION_FALLBACK_URL, resolveNotificationUrl } from "@/lib/notificationRoutes";
 import { capNhatSoTrenIcon, dongMoiThongBaoHopThu } from "@/lib/push/osNotifications";
 import { docThamSoMoApp, docTinServiceWorker } from "@/lib/push/swMessages";
+import { hasPublicIosPush, nativePush, readAppleTap, type AppleTap } from './appleBridge';
 
 /** Chờ đổi công ty tối đa chừng này; quá hạn thì vẫn điều hướng (RLS vẫn là hàng rào). */
 export const CHO_DOI_CONG_TY_MS = 8_000;
 
 interface ViecBamPush {
+  apple?: AppleTap;
   /** null ⇒ đã ở đúng trang (mở từ tab mới), chỉ cần đánh dấu đọc / đổi công ty. */
   url: string | null;
   notificationIds: string[];
@@ -92,6 +94,22 @@ export function ServiceWorkerBridge(): null {
   const congTyRef = useRef(selectedOrganizationId);
   congTyRef.current = selectedOrganizationId;
 
+  useEffect(() => {
+    if (!hasPublicIosPush() || !userId) return;
+    let alive = true;
+    const receive = async () => {
+      try {
+        const tap = await readAppleTap();
+        if (!alive || !tap) return;
+        if (tap.userId !== userId) { await nativePush('ack', tap.id); return; }
+        setViec(previous => previous?.apple?.id === tap.id ? previous : { ...tap, apple: tap });
+      } catch (error) { console.warn('[push] chưa đọc được thông báo đã chạm trên iPhone', error); }
+    };
+    window.addEventListener('ihome-public-push-tap', receive);
+    void receive();
+    return () => { alive = false; window.removeEventListener('ihome-public-push-tap', receive); };
+  }, [userId]);
+
   // ---- Tin từ service worker ----
   useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
@@ -137,7 +155,8 @@ export function ServiceWorkerBridge(): null {
   // ---- Xử lý một lần bấm push ----
   useEffect(() => {
     if (!viec || !userId) return;
-    if (daDanhDau.current !== viec) {
+    if (viec.apple && viec.apple.userId !== userId) { setViec(null); return; }
+    if (!viec.apple && daDanhDau.current !== viec) {
       daDanhDau.current = viec;
       if (viec.notificationIds.length > 0) danhDauRef.current(viec.notificationIds);
     }
@@ -164,6 +183,16 @@ export function ServiceWorkerBridge(): null {
     }
     // Quyền phải là quyền của công ty ĐÍCH: đợi useMyPermissions nạp xong sau khi đổi.
     if (dangTaiQuyen) return;
+    if (viec.apple) {
+      const inScope = !congTyDich || congTyDich === selectedOrganizationId;
+      const first = viec.notificationIds[0];
+      const destination = first && inScope ? '/notifications?thongBao=' + first
+        : inScope && viec.url && viec.url !== '/' ? resolveNotificationUrl(viec.url, perms) : null;
+      setViec(null);
+      navigate(destination ?? '/notifications');
+      void nativePush('ack', viec.apple.id).catch(error => console.warn('[push] chưa xác nhận lượt mở trên iPhone', error));
+      return;
+    }
     // Url lạ/không nằm trong allow-list ⇒ đích dự phòng như SQL (url NULL ⇒ '/my-day'),
     // không để bấm push mà không đi đâu.
     const dich = resolveNotificationUrl(viec.url, perms) ?? NOTIFICATION_FALLBACK_URL;
@@ -187,7 +216,8 @@ export function ServiceWorkerBridge(): null {
   // ---- Đối chiếu đăng ký push một lần mỗi tài khoản, khi đã chốt công ty ----
   const daDoiChieu = useRef<string | null>(null);
   useEffect(() => {
-    if (!userId || !selectedOrganizationId || daDoiChieu.current === userId) return;
+    if (!userId) { daDoiChieu.current = null; return; }
+    if (!selectedOrganizationId || daDoiChieu.current === userId) return;
     daDoiChieu.current = userId;
     void doiChieuDangKyPush(selectedOrganizationId);
   }, [userId, selectedOrganizationId]);
