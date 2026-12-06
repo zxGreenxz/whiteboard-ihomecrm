@@ -2,6 +2,16 @@
 
 App `com.ihomecrm.mobile` mở giao diện đã phát hành ở `https://ptcrm.vercel.app/`. Thay đổi giao diện web lên production theo quy trình promote của repo. Thư mục `ios/` chứa vỏ iPhone dùng cho bản Public 1.0 (2). Luồng kiểm dữ liệu TEST nội bộ ở [mobile](../mobile/README.md).
 
+## Thông báo màn hình khóa
+
+App Public xin quyền khi người dùng bật **Tài khoản → Cài đặt thông báo → Bật trên thiết bị này**. App đăng ký với APNs production cho bundle `com.ihomecrm.mobile`. Edge Function `send-push` gửi đến các bản cài đã bật. Khi chạm thông báo, app mở bản tin theo ID sau khi đăng nhập và chuyển đúng công ty. Với thông báo gộp, app mở bản tin mới nhất. Nút gửi thử gửi đến mọi thiết bị đã bật của tài khoản.
+
+1. Trong Apple Developer, bật **Push Notifications** cho App ID `com.ihomecrm.mobile`, tạo lại distribution profile rồi cập nhật secret `IOS_PUBLIC_PROFILE_BASE64` của environment `ios-testflight`. Workflow kiểm quyền `aps-environment=production` trong profile và app đã ký.
+2. Tạo khóa APNs có quyền gửi cho bundle này trên môi trường production. Đặt `APNS_TEAM_ID`, `APNS_KEY_ID` và `APNS_PRIVATE_KEY` (nội dung PEM của khóa P8) vào Edge Function Secrets của project Supabase production. Khóa App Store Connect phục vụ tải build. [Cấu hình APNs tại Apple](https://developer.apple.com/help/account/capabilities/communicate-with-apns-using-authentication-tokens/)
+3. Phát `send-push` với xác minh JWT bật, promote giao diện CRM rồi phân phối build Public. Dùng tài khoản DEMO để kiểm trên iPhone. Bật thông báo, khóa máy, kích hoạt một thông báo CRM có ID từ thiết bị khác. Chạm banner để đối chiếu tiêu đề và công ty. Lặp lại khi app chưa chạy, sau đó tắt thông báo hoặc đăng xuất và kiểm lại việc gỡ thiết bị.
+
+Khi đổi tài khoản trên cùng iPhone sau một lần đăng xuất ngoại tuyến, app dùng mã lưu trong Keychain để gỡ đăng ký cũ trước khi bật thông báo cho tài khoản mới. Server chỉ lưu bản băm của mã này.
+
 ## Gửi bản từ Windows hoặc Mac
 
 Đặt `[upload testflight]` trong tiêu đề commit phát bản, ví dụ `feat: cập nhật vỏ iPhone [upload testflight]`. Có thể dùng nguyên tiêu đề `upload testflight`. Khi squash, giữ dấu trong tiêu đề commit vào `main`. Trên Windows, khi đã stage các tệp cần phát ở nhánh làm việc, chạy:

@@ -249,6 +249,21 @@ Deno.test('DUPLICATE ⇒ settle rồi dừng, không claim lại trong cùng lư
 const configErrorReply = () =>
   json({ outcome: 'CONFIG_ERROR', retryable: false, sent: 0, idempotencyKey: null, error: 'Thiếu VAPID_PUBLIC_KEY' }, 500);
 
+Deno.test('provider outage for one recipient allows the following Web Push batch to send', async () => {
+  const { rpc, calls } = fakeRpc({
+    notify_claim_push_batch_v2: () => ({ data: [claimRow('k1', U1), claimRow('k2', U2)] }),
+    notify_settle_push_batch_v2: () => ({ data: 2 }),
+    notify_drain_record_run_v1: () => ({ data: null }),
+  });
+  const { fetcher, requests } = fakeFetch(body => body.idempotencyKey === 'k1'
+    ? json({ outcome: 'PROVIDER_ERROR', sent: 0, retryable: true, idempotencyKey: 'k1' }, 502)
+    : json({ outcome: 'SENT', sent: 1, retryable: false, idempotencyKey: 'k2' }));
+  await runGenericPushDrain(rpc, fetcher, URL_PRODUCTION, KEY, { concurrency: 1 });
+  assert.equal(requests.length, 2);
+  const items = calls[1].args?.p_results as Record<string, unknown>[];
+  assert.deepEqual(items.map(item => item.outcome), ['PROVIDER_ERROR', 'SENT']);
+});
+
 Deno.test('EDGE-4: CONFIG_ERROR ⇒ settle outcome CONFIG_ERROR (SQL giữ HOLD), dừng vòng; production ⇒ vào failures, TEST ⇒ miễn', async () => {
   for (const [url, failing] of [[URL_PRODUCTION, true], [URL_BASE, true], [URL_TEST_PROJECT, false]] as const) {
     const { rpc, calls, names } = fakeRpc({

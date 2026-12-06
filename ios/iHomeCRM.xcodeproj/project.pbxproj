@@ -278,6 +278,8 @@
 				<string>$(TARGET_NAME)</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>com.ihomecrm.mobile</string>
+				<key>CODE_SIGN_ENTITLEMENTS</key>
+				<string>iHomeCRM/iHomeCRM.entitlements</string>
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>DEVELOPMENT_TEAM</key>
@@ -326,6 +328,8 @@
 				<string>$(TARGET_NAME)</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>com.ihomecrm.mobile</string>
+				<key>CODE_SIGN_ENTITLEMENTS</key>
+				<string>iHomeCRM/iHomeCRM.entitlements</string>
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>DEVELOPMENT_TEAM</key>

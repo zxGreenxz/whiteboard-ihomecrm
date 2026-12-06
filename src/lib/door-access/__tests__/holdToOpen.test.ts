@@ -34,6 +34,15 @@ function run(events: HoldEvent[], blocked = false, from: HoldState = INITIAL_HOL
 const ctx = { doorLabel: "Cổng chính · Tòa A", openedAtText: "14:05" };
 
 describe("giữ để mở — bộ chuyển trạng thái", () => {
+  it.each(["tick", "release"] as const)("mốc đồng hồ có phần lẻ chỉ gửi khi đạt hạn 1 giây (%s)", type => {
+    const start = 24.003;
+    const deadline = start + HOLD_TO_OPEN_MS;
+    const pressed: HoldEvent = { type: "press", at: start };
+    expect(run([pressed, { type, at: deadline - 0.001 }]).fired).toBe(0);
+    expect(run([pressed, { type, at: deadline }]).fired).toBe(1);
+    expect(run([pressed, { type, at: deadline }], true).fired).toBe(0);
+  });
+
   it("giữ đủ 1 giây ⇒ gửi lệnh đúng một lần, kể cả khi nhịp vẽ còn chạy tiếp", () => {
     const { state, fired } = run([
       { type: "press", at: 0 },
