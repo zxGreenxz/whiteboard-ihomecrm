@@ -157,6 +157,18 @@ test('learning.propose qua broker: lượt đầu luôn ra bản xem trước c�
     candidates: [{ name: 'Chi dịch vụ' }, { name: 'Dịch vụ ngoài' }], more: false }));
   const asked = await ambiguous.call({ action: 'learning.propose', params: { ...params, category: 'dịch vụ' } });
   assert.deepEqual([asked.outcome, asked.reason, asked.candidates.map(c => c.name)], ['needs_input', 'name_unresolved', ['Chi dịch vụ', 'Dịch vụ ngoài']]);
+  // Review #595: hạng mục CHƯA nêu ⇒ hỏi người dùng chọn (ứng viên xếp theo thứ tự danh mục), không tự chọn như phiếu chi.
+  const unspecified = proposeSetup(t, () => ({ kind: 'needs_input', reason: 'name_unresolved', field: 'category', wanted: '', why: 'unspecified',
+    candidates: [{ name: 'Tiếp thị' }, { name: 'Chi dịch vụ' }], more: false }));
+  const pick = await unspecified.call({ action: 'learning.propose', params: { rule: 'category', phrase: 'in tờ rơi' } });
+  assert.deepEqual([pick.outcome, pick.reason], ['needs_input', 'name_unresolved']);
+  assert.match(pick.detail, /^Chưa nêu hạng mục; gợi ý: Tiếp thị, Chi dịch vụ — hỏi người dùng chọn một, không tự chọn\./);
+  assert.doesNotMatch(pick.detail, /gọi lại NGAY|khớp nhất/);
+  // Không có quyền xem hạng mục ⇒ hỏi lại (câu tĩnh nêu quyền + lối quy tắc chữ), không có tên nào.
+  const blind = proposeSetup(t, () => ({ kind: 'needs_input', reason: 'learning_rule_category_view_required' }));
+  const view = await blind.call({ action: 'learning.propose', params });
+  assert.deepEqual([view.outcome, view.reason, view.detail, view.candidates], ['needs_input', 'learning_rule_category_view_required',
+    ACTION_REASONS.learning_rule_category_view_required.text, undefined]);
   const direction = proposeSetup(t, () => ({ kind: 'needs_input', reason: 'learning_rule_direction_ambiguous' }));
   assert.equal((await direction.call({ action: 'learning.propose', params })).detail, ACTION_REASONS.learning_rule_direction_ambiguous.text);
   // Tần suất: lỗi thật, câu tĩnh.

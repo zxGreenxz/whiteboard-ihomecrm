@@ -43,7 +43,8 @@ export const LEARNING_PROPOSE = defineAction({ id: 'learning.propose', page: 'le
     direction: param.oneOf(['expense', 'income'], { optional: true }),
     text: param.text(1, 300, { optional: true, hint: 'rule=text: quy tắc ngắn người dùng muốn cả công ty theo, NGUYÊN VĂN ý người dùng' }) },
   reasons: ['learning_rule_incomplete', 'learning_rule_phrase_invalid', 'learning_rule_text_invalid', 'learning_rule_category_not_allowed',
-    'learning_rule_direction_ambiguous', 'learning_rule_duplicate', 'learning_rule_conflict', 'learning_rule_rate_limited'] });
+    'learning_rule_category_view_required', 'learning_rule_direction_ambiguous', 'learning_rule_duplicate', 'learning_rule_conflict',
+    'learning_rule_rate_limited'] });
 
 /** Danh mục của trang (server.mjs nạp khi host bật actionPages ["learning"]). */
 export const LEARNING_ACTIONS = Object.freeze([LEARNING_DIGEST, LEARNING_DECIDE, LEARNING_PROPOSE]);

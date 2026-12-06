@@ -174,6 +174,8 @@ function learningReasons() {
     learning_rule_phrase_invalid: reason('needs_input', 'fix', 'Cụm từ khoá phải có 2–8 chữ, tối đa 60 ký tự, không dấu phẩy, chấm phẩy, ngoặc hay mã bí mật. Hỏi người dùng một cụm ngắn đúng như nội dung phiếu hay ghi.'),
     learning_rule_text_invalid: reason('needs_input', 'fix', 'Quy tắc chữ phải có chữ và dài tối đa 300 ký tự sau khi bỏ ký tự lạ. Nhờ người dùng nói gọn thành một quy tắc ngắn.'),
     learning_rule_category_not_allowed: reason('needs_input', 'fix', 'Hạng mục này không nhận quy tắc từ khoá (luồng hệ thống, ẩn, hạn chế, cọc hoặc khoản phí cố định). Hỏi người dùng chọn hạng mục khác.'),
+    // Review #595: người đề xuất không xem được hạng mục trên web (categories.view) ⇒ SQL không đọc tên / ứng viên nào; quy tắc chữ vẫn gửi được.
+    learning_rule_category_view_required: reason('needs_input', 'fix', 'Quy tắc hạng mục cần quyền Xem loại thu chi trên CRM; người này chưa có nên chưa gửi gì. Nhờ quản trị cấp quyền, hoặc hỏi có muốn gửi thành quy tắc chữ.'),
     learning_rule_direction_ambiguous: reason('needs_input', 'fix', 'Tên hạng mục có ở cả phiếu chi lẫn phiếu thu. Hỏi người dùng quy tắc dùng cho phiếu chi hay phiếu thu, rồi gọi lại với direction.'),
     learning_rule_duplicate: reason('needs_input', 'fix', 'Đã có quy tắc cùng nội dung nên không tạo đề xuất mới. Báo người dùng, không gọi lại với cùng nội dung.'),
     learning_rule_conflict: reason('needs_input', 'fix', 'Cụm này đã là từ khoá của hạng mục khác cùng loại phiếu; chưa ghi gì. Hỏi người dùng cụm khác, hoặc nhờ quản trị sửa từ khoá ở màn hạng mục trên web.'),

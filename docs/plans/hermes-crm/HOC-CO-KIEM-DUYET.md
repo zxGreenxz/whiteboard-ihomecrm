@@ -470,7 +470,9 @@ bài học kiểu cũ nằm riêng trong hồ sơ từng bot và "Duyệt" chỉ
    - Quy tắc hạng mục: cụm 2–8 chữ (≤ 60 ký tự, không dấu phẩy / chấm phẩy / ngoặc) + phiếu chi / phiếu thu + hạng mục đích dùng được.
      Phiếu chi: đúng tập `app_private.hermes_expense_category_ok_v1` của bot; phiếu thu: đúng tập Đợt 4
      `app_private.hermes_statement_income_category_ok_v1` (hạng mục hệ thống, ẩn, hạn chế, cọc, khoản phí không bao giờ nhận). Tên mơ hồ ⇒
-     hỏi lại (`name_unresolved`); có ở cả thu lẫn chi ⇒ hỏi loại phiếu.
+     hỏi lại (`name_unresolved`; hạng mục chưa nêu ⇒ luôn hỏi người dùng chọn, không tự chọn gợi ý); có ở cả thu lẫn chi ⇒ hỏi loại phiếu.
+     Người đề xuất phải xem được hạng mục như trên web (`can_access_org_entity('categories','view')`); không có ⇒
+     `learning_rule_category_view_required`, không lộ tên hạng mục nào (quy tắc chữ vẫn gửi được).
    - Quy tắc chữ: ≤ 300 ký tự sau khi làm sạch.
    - Trùng (chờ / đã bỏ / đang áp / đã ngừng / cụm đã là từ khoá) ⇒ báo kèm số #N, không tạo thêm; cụm thuộc hạng mục khác cùng loại phiếu
      ⇒ va chạm; tối đa 10 đề xuất quy tắc một người trong 24 giờ.
@@ -482,7 +484,11 @@ bài học kiểu cũ nằm riêng trong hồ sơ từng bot và "Duyệt" chỉ
    - quy tắc chữ: vào kho mới `app_private.hermes_company_rules`; trần 20 quy tắc đang áp dụng / tổng 3000 ký tự / 300 ký tự mỗi quy tắc.
 3. **"Bỏ" hoặc chưa quyết định ⇒ không áp cho ai, kể cả người đề xuất.** Bài học kiểu cũ giữ nghĩa "duyệt = ghi nhận".
 4. Quy tắc chữ đang áp dụng tới trợ lý qua `crm_auth_context.companyRules` — **dữ liệu tham khảo**: không thắng luật an toàn (SOUL, skill
-   chuẩn), không cấp quyền, không thay lời xác nhận.
+   chuẩn), không cấp quyền, không thay lời xác nhận. Connector không cache, nhưng phiên bot ĐANG MỞ giữ bản `companyRules` đã đọc tới lần
+   gọi `crm_auth_context` kế tiếp: quy tắc vừa duyệt / vừa ngừng có hiệu lực ở phiên đó từ lần đọc ngữ cảnh sau.
+5. "Ngừng áp dụng" là một chiều: quy tắc chữ đã ngừng không bật lại được (trigger chặn) — muốn dùng lại thì tạo lại: đề xuất với câu
+   viết khác (đề xuất y câu cũ bị báo trùng "đã ngừng" kèm số #N), hoặc quản trị dùng "Tạo quy tắc công ty từ bài học này" ở một bài học
+   kiểu cũ đã duyệt. Nút bật lại chưa có, chờ chủ quyết.
 
 ### 7.2 Người duyệt
 
@@ -507,7 +513,7 @@ bài học kiểu cũ nằm riêng trong hồ sơ từng bot và "Duyệt" chỉ
 | `public.hermes_company_rules_review_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: đang áp dụng / đã ngừng, quy tắc hạng mục đã duyệt + từ khoá còn hay không, `canEditCategoryKeywords`, `limits`, kiểm va chạm của đề xuất chờ (`pendingChecks`) |
 | `public.hermes_company_rule_stop_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: "Ngừng áp dụng" lưu người / lúc / ghi chú; đã ngừng ⇒ PT409 `hermes_company_rule_already_stopped`; cùng `requestId` khác nội dung ⇒ PT409 |
 | `public.hermes_company_rule_create_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: "Tạo quy tắc công ty từ bài học này" — chỉ từ bài học kiểu cũ ĐÃ duyệt, quản trị tự viết lại ≤ 300 ký tự; chép nguyên văn tiêu đề / nội dung (so dạng bỏ dấu) ⇒ `hermes_company_rule_copy` |
-| Hàm phụ INVOKER (không cấp cho vai nào) | `hermes_rule_text_clean_v1` (NFC, ký tự điều khiển / vô hình / đổi chiều, gộp khoảng trắng, che bí mật theo khuôn REDACTIONS của `learning_audit.py`, lưới cuối chặt hơn), `hermes_rule_phrase_v1`, `hermes_rule_category_ok/editor/resolve/check/warnings_v1`, `hermes_company_rules_room_v1`, `hermes_company_rule_json_v1`, `hermes_learning_rules_precheck_v1`, `hermes_learning_propose_step_v1` |
+| Hàm phụ INVOKER (không cấp cho vai nào) | `hermes_rule_text_clean_v1` (ký tự điều khiển ⇒ dấu cách; bỏ ký tự vô hình THEO LỚP — Default_Ignorable_Code_Point ∪ Cf: gạch mềm, nối/tách chữ, đổi chiều, bộ chọn biến thể, thẻ U+E0000–E0FFF, ký tự lấp đầy Hangul, ghi chú ngoài dòng…; NFC; gộp khoảng trắng; che bí mật theo khuôn REDACTIONS của `learning_audit.py` cùng thứ tự — có test đối chiếu chạy cùng bộ mẫu qua hai bên; lưới cuối chặt hơn) — cụm từ khoá đi qua cùng hàm này; `hermes_rule_phrase_v1`, `hermes_rule_category_ok/editor/resolve/check/warnings_v1` (`check` khoá dòng hạng mục `NOWAIT` để mô phỏng gợi ý sau duyệt; dòng đang bị sửa ⇒ `simulated:false` và cảnh báo "chưa mô phỏng được … vì hạng mục đang được sửa", không nói sai thành "cụm không trả hạng mục"), `hermes_company_rules_room_v1`, `hermes_company_rule_json_v1`, `hermes_learning_rules_precheck_v1`, `hermes_learning_propose_step_v1` |
 | Khoá `assistant.learning_propose` | seed TẮT, chưa có dòng chính sách ⇒ `learning.propose` đóng |
 
 Không cấp USAGE `app_private` cho vai API. Ghim md5 hai thân thay thế (bước = thân `20261111015658`, lõi = thân `20261031041523`; lượt hai
@@ -537,7 +543,15 @@ hay thao tác khác dùng khoá ⇒ dừng.
 2. Chưa duyệt thì không áp, kể cả người đề xuất.
 3. Trần quy tắc chữ 20 / 3000 / 300; trần 60 cụm một hạng mục, 10 đề xuất một người / 24 giờ (agent đặt).
 4. Quy tắc không thắng luật an toàn, không cấp quyền.
-5. Ai được đề xuất: mọi nhân viên đã ghép (`buildings.view` ở dòng chính sách).
+5. Ai được đề xuất: mọi nhân viên đã ghép (`buildings.view` ở dòng chính sách); quy tắc hạng mục thêm điều kiện xem được hạng mục
+   (`categories.view`).
+6. Từ khoá người dùng dạy ĐƯỢC thắng cụm phí cố định trong `ie_category_suggest_v1` (thứ tự 2b trước 3; bản xem trước chỉ cảnh báo);
+   không thắng luật chủ đặt và Điện lạnh. Chặn ngay lúc đề xuất hay giữ?
+7. Quy tắc chữ đã ngừng: chưa có nút "Áp dụng lại" (mục 7.1 điểm 5).
+8. Quản trị chỉ duyệt nguyên văn hoặc bỏ một đề xuất quy tắc chữ; chưa có "sửa rồi duyệt" hay "tạo quy tắc tự do" (tạo từ bài học chỉ
+   nhận bài học kiểu cũ).
+9. Lưới che cuối của `hermes_rule_text_clean_v1` che cả chuỗi dài lạ trong đường dẫn thường (vd mã thư mục Google Drive 33 ký tự) —
+   chặt hơn `_mask_random_blob` của Python; giữ chặt hay nới?
 
 ### 7.6 Thứ tự phát hành
 
@@ -554,7 +568,16 @@ hay thao tác khác dùng khoá ⇒ dừng.
 
 Lùi: `revert/hermes_learning_propose_activation_revert_v1.sql` (tắt khoá, xoá dòng; rào `legacy_allowlist`) rồi
 `revert/hermes_learning_company_rules_revert_v1.sql` (thân bước / lõi về bản cũ, bỏ bốn RPC; giữ kho, đề xuất, từ khoá đã thêm — gỡ từ
-khoá trên màn hạng mục nếu cần). Connector / skill không phải lùi (RPC vắng ⇒ `companyRules` null; mã lý do thừa vô hại).
+khoá trên màn hạng mục nếu cần). Connector / skill không phải lùi (RPC vắng ⇒ `companyRules` null; mã lý do thừa vô hại). Hai lưu ý:
+
+- Sau khi lùi, đề xuất loại mới (`category_rule` / `text_rule`) còn trong bảng (tệp lùi giữ dữ liệu và CHECK loại). Bước trang về thân
+  `20261111015658`, mà bản xem trước `learning.decide` của thân đó gắn nhãn bằng `CASE … ELSE 'Cảnh báo kiểm học'` ⇒ trên Zalo, đề xuất
+  loại mới hiện thành "#N Cảnh báo kiểm học → DUYỆT / BỎ". Web Đợt 5 vẫn hiện đúng nhãn "Quy tắc hạng mục" / "Quy tắc chữ". Lõi duyệt
+  cũng về thân cũ: duyệt / bỏ chúng sau khi lùi chỉ là ghi nhận, KHÔNG thêm từ khoá, KHÔNG vào kho quy tắc — câu "Duyệt là áp dụng cho
+  toàn công ty" trên web khi đó không còn đúng. Không lùi web về bản trước Đợt 5 khi bảng còn dòng loại mới: khuôn Zod cũ chỉ nhận ba
+  loại (`learningReviewClient.ts`) ⇒ cả tab Bài học không tải được.
+- KHÔNG lùi connector (về bản thiếu nhãn "Quy tắc hạng mục" / "Quy tắc chữ" của `learning-digest.mjs`) khi còn đề xuất loại mới đang chờ:
+  tin tối 21:00 hỏng. Quyết định hết (duyệt / bỏ) các đề xuất đó trước, hoặc giữ connector bản mới.
 
 ### 7.7 Làm tay còn lại
 

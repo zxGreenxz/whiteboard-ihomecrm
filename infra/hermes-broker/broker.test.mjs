@@ -352,13 +352,11 @@ test('crm_auth_context adds organizationName and the buildings of the widest rea
       async finalizeContext() { return { organizationName: 'x', userName: null, buildings: [{ id: 'not-a-uuid', name: 'x', code: null }], companyRules: null }; } } } });
     await assert.rejects(bad.broker.callTool(bad.token, 'crm_auth_context', {}), error('backend_unavailable'));
     // userName: text or null (function not deployed yet); anything else, or a port without the key, never reaches the model.
-    // Đợt 5: companyRules — danh sách ≤ 20 {number, text ≤ 300} hoặc null; khuôn khác / thiếu khoá không tới mô hình.
+    // Đợt 5: một cổng thiếu khoá companyRules là cổng cũ ⇒ lỗi như thiếu userName. Giá trị companyRules sai khuôn (quá 20, quá 300 điểm
+    // mã, thừa khoá) thì KHÔNG làm hỏng cả ngữ cảnh: null + mã cố định (review C2, test kế tiếp).
     for (const [label, directory] of [['userName not text', { organizationName: 'x', userName: 7, buildings: [], companyRules: null }],
       ['userName missing (older port)', { organizationName: 'x', buildings: [], companyRules: null }],
-      ['companyRules missing (older port)', { organizationName: 'x', userName: null, buildings: [] }],
-      ['companyRules extra field', { organizationName: 'x', userName: null, buildings: [], companyRules: [{ number: 1, text: 'a', status: 'active' }] }],
-      ['companyRules too long', { organizationName: 'x', userName: null, buildings: [], companyRules: [{ number: 1, text: 'a'.repeat(301) }] }],
-      ['companyRules too many', { organizationName: 'x', userName: null, buildings: [], companyRules: Array.from({ length: 21 }, (_, i) => ({ number: i + 1, text: 'a' })) }]]) {
+      ['companyRules missing (older port)', { organizationName: 'x', userName: null, buildings: [] }]]) {
       const wrong = authorityFixture({ broker: { dependencyScope: scope, domains: { ...domains, async finalizeContext() { return directory; } } } });
       await assert.rejects(wrong.broker.callTool(wrong.token, 'crm_auth_context', {}), error('backend_unavailable'), label);
     }
@@ -368,6 +366,58 @@ test('crm_auth_context adds organizationName and the buildings of the widest rea
     const degraded = context(await absent.broker.callTool(absent.token, 'crm_auth_context', {}));
     assert.deepEqual([degraded.userName, degraded.companyRules], [null, null], 'SQL not deployed: null, not an error');
     assert.throws(() => createBroker({ authority: f.authority, dependencyScope: scope, domains: { ...domains, finalizeContext: undefined } }), /trusted_domain_service_required/);
+  } finally { await scope.close(); }
+});
+
+// Review C2 (Đợt 5): SQL, web và validateActionParams đếm 300 ký tự của quy tắc theo ĐIỂM MÃ; connector đếm .length UTF-16 thì một quy tắc
+// 300 ký tự có 5 emoji (305 đơn vị) được quản trị duyệt làm crm_auth_context của MỌI người trong công ty trả backend_unavailable.
+// Chữ giả: 295 chữ tiếng Việt + 5 emoji ngoài BMP (mỗi emoji hai đơn vị UTF-16).
+const RULE_EMOJI = '🏠🔑📸🧾💧';
+const ruleOf = points => [...'Khách báo đã chuyển khoản thì xin ảnh biên lai rồi mới xác nhận. '.normalize('NFC').repeat(8)]
+  .slice(0, points - [...RULE_EMOJI].length).join('') + RULE_EMOJI;
+
+test('review C2: companyRules counts code points (300 with emoji arrive whole); a malformed list or a failed read gives companyRules null with the fixed code company_rules_unavailable in tool_call_timing, never a failed crm_auth_context', async () => {
+  const BUILDING = '50000000-0000-4000-8000-000000000001', BUILDINGS = [{ id: BUILDING, name: 'Toà 950NK', code: '950NK' }];
+  const RULE_300 = ruleOf(300), RULE_301 = ruleOf(301);
+  assert.deepEqual([[...RULE_300].length, RULE_300.length, [...RULE_301].length], [300, 305, 301]);
+  const scope = createDependencyScope(), logs = [], events = [];
+  const directory = companyRules => ({ organizationName: 'Công ty Thử', userName: 'Người Dùng Thử', buildings: structuredClone(BUILDINGS), companyRules });
+  const make = finalizeContext => authorityFixture({ broker: { dependencyScope: scope, callLog: record => { logs.push(record); }, observe: event => { events.push(event); },
+    domains: { async prepareDomain() { return Object.freeze({}); }, async finalizeDomain() { return {}; }, async prepareContext() { return Object.freeze({}); }, finalizeContext } } });
+  const ask = async f => { logs.length = 0; events.length = 0; return context(await f.broker.callTool(f.token, 'crm_auth_context', {})); };
+  try {
+    const whole = await ask(make(async () => directory([{ number: 1, text: RULE_300 }, { number: 2, text: 'Báo giá phòng kèm link ảnh 📸' }])));
+    assert.deepEqual(whole.companyRules.rules, [{ number: 1, text: RULE_300 }, { number: 2, text: 'Báo giá phòng kèm link ảnh 📸' }], '300 code points (305 UTF-16 units) arrive whole');
+    assert.deepEqual([logs.length, logs[0].outcome, logs[0].code], [1, 'ok', null]);
+    // 300 điểm mã toàn emoji (600 đơn vị UTF-16) vẫn là 300 ký tự.
+    assert.equal((await ask(make(async () => directory([{ number: 1, text: '🏠'.repeat(300) }])))).companyRules.rules[0].text, '🏠'.repeat(300));
+    for (const [label, finalizeContext] of [
+      ['text of 301 code points', async () => directory([{ number: 1, text: RULE_301 }])],
+      ['301 emoji', async () => directory([{ number: 1, text: '🏠'.repeat(301) }])],
+      ['rule with an extra field', async () => directory([{ number: 1, text: 'Quy tắc giả kèm ảnh 🏠', status: 'active' }])],
+      ['21 rules', async () => directory(Array.from({ length: 21 }, (_, i) => ({ number: i + 1, text: `Quy tắc giả ${i + 1} 🔑` })))],
+      ['not a list', async () => directory({ rules: [] })],
+      ['empty text', async () => directory([{ number: 1, text: '' }])],
+      ['number not positive', async () => directory([{ number: 0, text: 'Quy tắc giả kèm ảnh 🏠' }])],
+      // Cổng (domain-mount.mjs) đã hạ một lần đọc hỏng xuống null và báo qua onCompanyRulesUnavailable.
+      ['read failed in the port', async (_token, _receipt, { onCompanyRulesUnavailable }) => { onCompanyRulesUnavailable(); return directory(null); }],
+      ['port signals and still returns a list', async (_token, _receipt, { onCompanyRulesUnavailable }) => { onCompanyRulesUnavailable(); return directory([{ number: 1, text: 'Quy tắc giả kèm ảnh 🏠' }]); }]]) {
+      const f = make(finalizeContext), result = await ask(f);
+      assert.equal(result.companyRules, null, label);
+      assert.deepEqual([result.organizationName, result.userName, result.buildings, result.userId], ['Công ty Thử', 'Người Dùng Thử', BUILDINGS, USER_A], `${label}: the rest of the context is unchanged`);
+      assert.deepEqual([logs.length, logs[0].tool, logs[0].outcome, logs[0].code], [1, 'crm_auth_context', 'ok', 'company_rules_unavailable'], label);
+      assert.deepEqual(events, [{ connectionId: f.connectionId, operation: 'tools/call' }], `${label}: a successful call; health records no error`);
+      const trace = JSON.stringify([logs, events, f.broker.auditReceipts()]);
+      for (const text of ['Quy tắc giả', 'Khách báo', '🏠']) assert.equal(trace.includes(text), false, `${label}: no rule content in any trace`);
+    }
+    // Hàm SQL chưa có (null, cổng không báo): null nhưng không phải hỏng ⇒ không có mã.
+    assert.equal((await ask(make(async () => directory(null)))).companyRules, null);
+    assert.equal(logs[0].code, null, 'an absent function is not a failure');
+    // Lỗi của cổng (huỷ / hết giờ / mất quyền mà domain-mount giữ là lỗi) vẫn là lỗi của cả lời gọi, như trước.
+    for (const code of ['timeout', 'forbidden', 'backend_unavailable']) {
+      const failing = make(async () => { throw new BrokerError(code); });
+      await assert.rejects(failing.broker.callTool(failing.token, 'crm_auth_context', {}), error(code));
+    }
   } finally { await scope.close(); }
 });
 

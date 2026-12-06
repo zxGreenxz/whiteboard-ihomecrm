@@ -11,6 +11,11 @@
 -- PRECONDITION: learning.propose is not active (revert 20261205164035 first: docs/plans/hermes-crm/revert/hermes_learning_propose_activation_revert_v1.sql).
 -- Pins: the two current bodies must be the forward file's (md5 below) or already the old ones (idempotent re-run); anything else ⇒ stop.
 -- After this file the evening-window revert (hermes_learning_digest_window_revert_v1.sql) is no longer blocked by its own md5 pin.
+-- AFTER REVERTING (review #595): (a) the restored 20261111015658 step labels kinds with CASE … ELSE 'Cảnh báo kiểm học', so on Zalo the
+--   learning.decide preview shows pending category_rule / text_rule proposals as "#N Cảnh báo kiểm học"; the Đợt 5 web keeps the right
+--   labels, but deciding them only records (nothing applied) — do not roll the web back below Đợt 5 while such rows exist (its Zod enum
+--   has three kinds ⇒ the Bài học tab fails to load). (b) Do NOT roll the connector back below Đợt 5 (learning-digest.mjs without the two
+--   labels) while proposals of the new kinds are pending: the 21:00 digest throws — decide them first.
 -- TO APPLY: copy into supabase/migrations under the name `node scripts/tao-ten-migration.mjs hermes_learning_company_rules_revert_v1`
 -- gives; add its provenance entry and doc counts like the forward file; TEST lane, then production.
 BEGIN;

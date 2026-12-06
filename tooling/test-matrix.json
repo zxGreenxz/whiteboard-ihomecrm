@@ -1591,13 +1591,14 @@
     },
     {
       "id": "hermes-learning-company-rules",
-      "$comment": "Đợt 5 bot Zalo (HOC-CO-KIEM-DUYET.md mục 7): learning.propose tạo đề xuất CHỜ; duyệt quy tắc hạng mục thêm từ khoá dùng chung, quy tắc chữ vào kho hermes_company_rules và crm_auth_context.companyRules; migration bật riêng, hai file lùi. Chạy kèm bộ giải dòng thu hồi Đợt 4 và test bật / lùi trang.",
+      "$comment": "Đợt 5 bot Zalo (HOC-CO-KIEM-DUYET.md mục 7): learning.propose tạo đề xuất CHỜ; duyệt quy tắc hạng mục thêm từ khoá dùng chung, quy tắc chữ vào kho hermes_company_rules và crm_auth_context.companyRules; migration bật riêng, hai file lùi. Chạy kèm bộ giải dòng thu hồi Đợt 4 và test bật / lùi trang. learning_audit.py: TC6b đối chiếu khuôn che bí mật của hermes_rule_text_clean_v1 với REDACTIONS của nó.",
       "sourcePaths": [
         "supabase/migrations/*_hermes_learning_company_rules_v1.sql",
         "supabase/migrations/*_hermes_learning_propose_activation_v1.sql",
         "docs/plans/hermes-crm/revert/hermes_learning_company_rules_revert_v1.sql",
         "docs/plans/hermes-crm/revert/hermes_learning_propose_activation_revert_v1.sql",
-        "infra/hermes-broker/learning-company-rules-sql.test.mjs"
+        "infra/hermes-broker/learning-company-rules-sql.test.mjs",
+        "infra/hermes-learning-audit/learning_audit.py"
       ],
       "suiteId": "node-native",
       "testPatterns": [

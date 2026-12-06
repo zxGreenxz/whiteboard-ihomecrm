@@ -16,8 +16,11 @@ import { isW2ReportId } from './wave2-kit.mjs';
 // công ty cho crm_auth_context (chỉ có sau khi quản trị duyệt).
 export const DIRECTORY_RPCS = Object.freeze(['hermes_building_directory_v1', 'hermes_room_directory_v1', 'hermes_organization_name_v1',
   'hermes_user_display_name_v1', 'hermes_building_directory_v2', 'hermes_company_rules_v1']);
-/** Trần của quy tắc chữ (trùng trigger guard của kho SQL): 20 quy tắc, mỗi quy tắc 300 ký tự. */
+/** Trần của quy tắc chữ (trùng trigger guard của kho SQL): 20 quy tắc, mỗi quy tắc 300 ký tự — ĐIỂM MÃ như char_length của SQL, web và
+ * validateActionParams (review C2: đếm .length UTF-16 thì quy tắc 300 ký tự có emoji bị coi là quá trần). */
 export const COMPANY_RULES_MAX = 20, COMPANY_RULE_MAX_CHARS = 300;
+// ≤ max điểm mã ⇒ ≤ 2·max đơn vị UTF-16: so .length trước để không trải chuỗi dài bất thường.
+const ruleText = value => typeof value === 'string' && value.length <= 2 * COMPANY_RULE_MAX_CHARS && [...value].length <= COMPANY_RULE_MAX_CHARS;
 // Thu chi Mốc 3 (22/10, 20261022044120): toà ảo là nơi web Thu chi ghi chi phí chung ⇒ khoá thu chi giải tên cả toà ảo
 // (hermes_building_directory_v2 p_include_virtual=true); "tháng này kho văn phòng chung chi bao nhiêu" từng ra read_name_unresolved.
 // Khoá khác (tool dựa phòng: khách, HĐ, hoá đơn, công việc…) giữ danh bạ v1 bỏ toà ảo.
@@ -181,15 +184,16 @@ export function createReadNameResolver({ rpc, clock = Date.now, ttlMs = 300_000,
     return remember(key, contextVersion, userId, data.name);
   }
   // Đợt 5: quy tắc chữ đang áp dụng của công ty (JWT người hỏi; SQL tự kiểm thành viên). KHÔNG cache: duyệt / ngừng áp dụng trên web không
-  // đổi contextVersion, câu hỏi kế tiếp phải thấy ngay. null = hàm chưa có (PGRST202, optional). Khuôn lệch ⇒ backend_unavailable.
+  // đổi contextVersion, câu hỏi kế tiếp phải thấy ngay. null = hàm chưa có (PGRST202, optional). Khuôn lệch ⇒ backend_unavailable (ở đây
+  // vẫn đóng; crm_auth_context hạ phần này xuống null ở domain-mount.mjs, không làm hỏng cả ngữ cảnh).
   async function companyRules({ accessToken, organizationId, signal, optional = false }) {
     check(signal);
     if (!domainId(organizationId) || typeof optional !== 'boolean') fail('invalid_request');
     const data = await rpc('hermes_company_rules_v1', accessToken, { p_organization_id: organizationId }, { signal }, { optional }); check(signal);
     if (data === null && optional) return null;
     if (!domainExact(data, ['rules']) || !Array.isArray(data.rules) || data.rules.length > COMPANY_RULES_MAX || data.rules.some(rule =>
-      !domainExact(rule, ['number', 'text']) || !Number.isSafeInteger(rule.number) || rule.number < 1 || typeof rule.text !== 'string' ||
-        !rule.text.trim() || rule.text.length > COMPANY_RULE_MAX_CHARS || CONTROL.test(rule.text)) ||
+      !domainExact(rule, ['number', 'text']) || !Number.isSafeInteger(rule.number) || rule.number < 1 || !ruleText(rule.text) ||
+        !rule.text.trim() || CONTROL.test(rule.text)) ||
       new Set(data.rules.map(rule => rule.number)).size !== data.rules.length) fail('backend_unavailable');
     return data.rules.map(rule => ({ number: rule.number, text: rule.text }));
   }

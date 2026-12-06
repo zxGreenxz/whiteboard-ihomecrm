@@ -1404,7 +1404,8 @@ test('company rules (20261205153214): helpers, store guard and decision core sta
     ['public.hermes_company_rules_review_v1', 'PERFORM app_private.hermes_learning_admin_v1(v_org);', ''],
     ['public.hermes_company_rule_stop_v1', 'v_actor:=app_private.hermes_learning_admin_v1(v_org);', 'v_actor:=auth.uid();'],
     ['public.hermes_company_rule_create_v1', "OR v_source.kind NOT IN ('skill_crm_write','memory_crm_write','audit_warning')", ''],
-    ['app_private.hermes_learning_propose_step_v1', 'IF v_user IS DISTINCT FROM auth.uid() THEN', 'IF false THEN'],
+    // Review #595: chốt auth.uid() của bước đề xuất là dư (binding 20261021133823 buộc userId = auth.uid()) và đã bỏ; ghim cổng xem hạng mục.
+    ['app_private.hermes_learning_propose_step_v1', "IF NOT COALESCE(public.can_access_org_entity('categories','view'),false) THEN", 'IF false THEN'],
     ['app_private.hermes_learning_action_step_v1', 'IF v_precheck IS NOT NULL THEN RETURN v_precheck; END IF;', ''],
     ['app_private.hermes_learning_apply_v1', 'IF NOT app_private.hermes_rule_category_editor_v1(p_org) THEN', 'IF false THEN'],
     ['app_private.hermes_rule_category_editor_v1', "'categories.edit'", "'categories.view'"],
@@ -1424,6 +1425,14 @@ test('company rules (20261205153214): helpers, store guard and decision core sta
   const dashes = '-'.repeat(5);
   const pemLine = `  v:=regexp_replace(v,'${dashes}BEGIN [A-Z ]{0,40}PRIVATE KEY${dashes}[A-Za-z0-9+/= -]*','[khoá riêng đã che]','g');`;
   assert.equal(raw.split('\n').filter(line => line.replace(/\r$/, '') === pemLine).length, 1, 'exact PEM redaction line');
+  // Review #595: hai dòng che curl -u / --user và tham số --password / --api-key cũng có `--` trong chuỗi ⇒ cũng ngoài digest. Ghim sha256
+  // từng dòng thô; mọi dòng MÃ (không phải chú thích) có `--` của hàm phải là một trong ba dòng đã ghim (thêm dòng như vậy ⇒ phải ghim).
+  const lineDigest = line => createHash('sha256').update(line).digest('hex');
+  const dashLines = raw.split('\n').map(line => line.replace(/\r$/, '')).filter(line => line.includes('--') && !/^\s*--/.test(line));
+  assert.deepEqual(dashLines.map(lineDigest).sort(), [lineDigest(pemLine),
+    '9fabbd77b91bd538ef1687674089c70a654914ae6eed818f2cdacd36c187746f', // curl -u / --user tên:mật khẩu
+    'd8de7adfe9b9db9a6d1f2f0843d280ea149b64a5ca2165a8dad0218f403df0ec', // --password X, --api-key=X
+  ].sort(), 'exact redaction lines that clean() cannot see');
 });
 
 test('reviewed CRM defaults are exact and the audit attribution/restore cannot change', () => {

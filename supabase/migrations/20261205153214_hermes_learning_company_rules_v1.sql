@@ -9,7 +9,8 @@
 --     - Quy tắc hạng mục: cụm 2–8 chữ (≤ 60 ký tự, không dấu phẩy / chấm phẩy / ngoặc) + phiếu chi / phiếu thu + hạng mục đích dùng được.
 --       Phiếu chi dùng đúng tập app_private.hermes_expense_category_ok_v1 của bot; phiếu thu dùng đúng tập Đợt 4
 --       app_private.hermes_statement_income_category_ok_v1 (hạng mục luồng hệ thống, ẩn, hạn chế, cọc, khoản phí không bao giờ nhận). Tên mơ
---       hồ ⇒ hỏi lại (name_unresolved field category); có ở cả thu lẫn chi ⇒ hỏi loại phiếu.
+--       hồ ⇒ hỏi lại (name_unresolved field category); có ở cả thu lẫn chi ⇒ hỏi loại phiếu. Người đề xuất phải xem được hạng mục như
+--       trên web (can_access_org_entity('categories','view')); không có ⇒ learning_rule_category_view_required, không lộ tên hạng mục nào.
 --     - Quy tắc chữ: ≤ 300 ký tự sau khi làm sạch.
 --  2. Duyệt = áp cho TOÀN CÔNG TY trong CÙNG giao dịch với quyết định (lõi chung hermes_learning_apply_v1: web crm_ui hoặc learning.decide).
 --     - Quy tắc hạng mục: thêm cụm vào income_expense_types.keywords (chống trùng theo dạng bỏ dấu như parseKeywordsText của web, tối đa 60
@@ -24,10 +25,12 @@
 --     không, kiểm va chạm của đề xuất chờ), public.hermes_company_rule_stop_v1 ("Ngừng áp dụng", lưu vết người / lúc / ghi chú),
 --     public.hermes_company_rule_create_v1 ("Tạo quy tắc công ty từ bài học này": chỉ từ bài học kiểu cũ ĐÃ duyệt, quản trị tự viết lại ≤ 300
 --     ký tự, không chép nguyên văn). Cả ba qua cổng users.edit như trang Bài học.
--- LÀM SẠCH. app_private.hermes_rule_text_clean_v1 (IMMUTABLE, lặp lại không đổi): NFC, ký tự điều khiển / ngắt dòng ⇒ dấu cách, bỏ ký tự vô
---   hình / đổi chiều, gộp khoảng trắng, che bí mật theo khuôn REDACTIONS của infra/hermes-learning-audit/learning_audit.py (khoá riêng PEM,
---   authorization / cookie, bearer, JWT, sk-/rk-/pk-, token nhà cung cấp, mật khẩu trong chuỗi kết nối, nhãn mật khẩu / token / khoá API /
---   mật khẩu / mã khoá, nhãn ngắn pass / mk có ":" hoặc "="; lưới cuối CHẶT hơn bản Python: chuỗi ≥ 32 ký tự lẫn hoa-thường hoặc lẫn chữ-số
+-- LÀM SẠCH. app_private.hermes_rule_text_clean_v1 (IMMUTABLE, lặp lại không đổi): ký tự điều khiển / ngắt dòng ⇒ dấu cách, bỏ mọi ký tự vô
+--   hình theo lớp Unicode (Default_Ignorable_Code_Point ∪ Cf: đổi chiều, cô lập chiều, thẻ U+E00xx, chọn biến thể, chữ đệm …), NFC, gộp
+--   khoảng trắng, che bí mật theo từng mẫu REDACTIONS của infra/hermes-learning-audit/learning_audit.py (khoá riêng PEM, authorization /
+--   cookie, bearer, JWT, sk-/rk-/pk-, token nhà cung cấp, mật khẩu trong chuỗi kết nối, curl -u, mysql -p, sshpass -p, --password / --api-key,
+--   nhãn kiểu biến / khoá JSON / camelCase như DB_PASSWORD=, PGPASSWORD=, "password":, dbPassword:, API_TOKEN=, *_key=, nhãn mật khẩu / token /
+--   mã khoá tiếng Việt, nhãn ngắn pass / mk có ":" hoặc "="; lưới cuối CHẶT hơn bản Python: chuỗi ≥ 32 ký tự lẫn hoa-thường hoặc lẫn chữ-số
 --   đều che). Cột body của kho và source.text của đề xuất quy tắc chữ có CHECK "đã làm sạch" ⇒ không đường nào ghi chữ chưa che.
 -- INVOKER / DEFINER.
 --   DEFINER (chủ postgres): bước trang có sẵn (thay thân, giữ OID), lõi quyết định có sẵn (thay thân), trigger guard của kho mới (kiểm nguồn /
@@ -76,6 +79,7 @@ BEGIN
     OR to_regprocedure('public.ie_category_suggest_v1(uuid,jsonb,text,boolean)') IS NULL
     OR to_regprocedure('public.ie_quick_text_v1(text,boolean)') IS NULL
     OR to_regprocedure('public.ie_type_rule_editor_ok_v1(uuid)') IS NULL
+    OR to_regprocedure('public.can_access_org_entity(text,text)') IS NULL
     OR to_regprocedure('public.hermes_name_fold_v1(text)') IS NULL THEN
     RAISE EXCEPTION 'hermes_learning_company_rules_dependency_missing'; END IF;
   SELECT md5(replace(p.prosrc,chr(13),'')) INTO v_step FROM pg_catalog.pg_proc p
@@ -95,21 +99,49 @@ RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE SECURITY INVOKER SET searc
 DECLARE v text; m text[];
 BEGIN
   IF p_text IS NULL THEN RETURN NULL; END IF;
-  v:=normalize(p_text,NFC);
-  -- Ký tự điều khiển (C0, DEL, C1) và ngắt dòng / đoạn Unicode ⇒ dấu cách; ký tự vô hình / đổi chiều ⇒ bỏ; mọi khoảng trắng ⇒ một dấu cách.
-  v:=regexp_replace(v,'[\u0001-\u001F\u007F-\u009F\u2028\u2029]',' ','g');
-  v:=regexp_replace(v,'[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]','','g');
+  -- Ký tự điều khiển (C0, DEL, C1) và ngắt dòng / đoạn Unicode ⇒ dấu cách.
+  v:=regexp_replace(p_text,'[\u0001-\u001F\u007F-\u009F\u2028\u2029]',' ','g');
+  -- Ký tự vô hình bỏ hẳn, theo LỚP của Unicode (không liệt kê lẻ): mọi Default_Ignorable_Code_Point — gạch nối mềm, CGJ, chữ đệm Hangul,
+  -- chọn biến thể (kể cả bổ sung), dấu định dạng chiều / cô lập chiều / nối / ngăn U+200B–200F, U+202A–202E, U+2060–206F, BOM, thẻ
+  -- U+E0000–E0FFF, định dạng nhạc, U+FFF0–FFF8 — cùng phần còn lại của lớp Cf (dấu số Ả Rập / Syriac, chú thích liên dòng U+FFF9–FFFB,
+  -- định dạng chữ Kaithi / chữ tượng hình Ai Cập). Bỏ TRƯỚC khi dựng NFC: ký tự đứng giữa chữ và dấu không làm chuỗi sạch lệch NFC.
+  v:=regexp_replace(v,'[\u00AD\u034F\u0600-\u0605\u061C\u06DD\u070F\u0890\u0891\u08E2\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]','','g');
+  v:=normalize(v,NFC);
   v:=regexp_replace(v,'[[:space:]\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]+',' ','g');
-  -- Khuôn REDACTIONS của learning_audit.py, cùng thứ tự; giá trị đã che (mở bằng "[") không che lại.
+  -- Che bí mật theo từng mẫu của REDACTIONS trong infra/hermes-learning-audit/learning_audit.py, cùng thứ tự (chữ đã gộp khoảng trắng thành
+  -- một dòng ⇒ "[ \t]" của Python thành " "; bản SQL không có nhánh giữ số của khách / chữ thường như _mask_value của Python nên chặt hơn).
+  -- Nhãn chỉ viết HOA hay camelCase (Python: (?-i:...)) là lệnh riêng không cờ i. Giá trị đã che (mở bằng "[") không che lại. Test đối chiếu
+  -- cùng bộ mẫu qua cả hai bên: learning-company-rules-sql.test.mjs "TC6b".
   v:=regexp_replace(v,'-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[A-Za-z0-9+/= -]*','[khoá riêng đã che]','g');
   v:=regexp_replace(v,'(^|[^[:alnum:]_])((?:proxy-)?authorization|(?:set-)?cookie)( *[:=] *)[^ ].*$','\1\2\3[đã che]','i');
   v:=regexp_replace(v,'(^|[^[:alnum:]_])(bearer)( +)[A-Za-z0-9._~+/=-]{8,}','\1\2\3[đã che]','gi');
   v:=regexp_replace(v,'(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}','\1[JWT đã che]','g');
   v:=regexp_replace(v,'(^|[^A-Za-z0-9])(?:sk|rk|pk)[-_][A-Za-z0-9_-]{16,}','\1[khoá đã che]','g');
   v:=regexp_replace(v,'(^|[^A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sbp_[A-Za-z0-9]{20,}|sb_(?:secret|publishable)_[A-Za-z0-9_-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|hc_[A-Za-z0-9_-]{43,}|CFPAT-[A-Za-z0-9_-]{20,}|vcp_[A-Za-z0-9_-]{20,}|[0-9]{6,12}:AA[A-Za-z0-9_-]{30,})','\1[khoá đã che]','g');
+  -- Chuỗi kết nối postgresql://u:PASS@host.
   v:=regexp_replace(v,'([a-z][a-z0-9+.-]{1,30}://[^ /:@]{0,128}:)(?!\[)[^ /@]{1,255}@','\1[đã che]@','gi');
-  v:=regexp_replace(v,'(^|[^[:alnum:]_])((?:password|passwd|pwd|passphrase|secret|token|api[ _-]?key|access[ _-]?key|private[ _-]?key|client[ _-]?secret|mật khẩu|mat khau|mã khoá|mã khóa|ma khoa)(?: [[:alpha:]]{1,12}){0,2}(?: *[:=] *| +(?:là|la|is) +))(?!\[)[^ ,;]+','\1\2[đã che]','gi');
-  v:=regexp_replace(v,'(^|[^[:alnum:]_-])((?:pass|mk) *[:=] *)(?!\[)[^ ,;]+','\1\2[đã che]','gi');
+  -- curl -u / --user tên:mật khẩu; mysql … -pMẬTKHẨU; sshpass -p MẬTKHẨU.
+  v:=regexp_replace(v,'(^| )((?:-u|--user)(?: +|=)["'']?[^ :"'']{1,128}:)(?!\[)[^ "'']+','\1\2[đã che]','g');
+  v:=regexp_replace(v,'(^| )((?:mysql|mariadb|mysqldump|mysqladmin)(?: [^ ]+){0,8} -p)(?!\[)[^ "'']+','\1\2[đã che]','g');
+  v:=regexp_replace(v,'(^| )(sshpass +-p *)(?!\[)[^ "'']+','\1\2[đã che]','g');
+  -- Tham số dòng lệnh --password X, --api-key=X.
+  v:=regexp_replace(v,'(^| )(--?[a-z0-9-]{0,30}(?:password|passwd|secret|token|api-?key)(?: +|=))(?!\[)(?:"[^"]+"|''[^'']+''|`[^`]+`|[^ "''`<>]+)','\1\2[đã che]','gi');
+  -- Nhãn mật khẩu kiểu biến / khoá JSON có nháy: DB_PASSWORD=x, "password": "x", x-db-pwd: x; PGPASSWORD=x, X_PASS=x (HOA); dbPassword: x (camelCase).
+  v:=regexp_replace(v,'(^|[^A-Za-z0-9])((?:[A-Za-z0-9]{1,40}[_-]){0,4}(?:password|passwd|pwd|passphrase)(?:[_-][A-Za-z0-9]{1,40}){0,2} ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?!\[)(?:"[^"]+"|''[^'']+''|`[^`]+`|[^ "''`<>]+)','\1\2[đã che]','gi');
+  v:=regexp_replace(v,'(^|[^A-Za-z0-9])([A-Z0-9]{1,40}(?:PASSWORD|PASSWD|PWD) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?!\[)(?:"[^"]+"|''[^'']+''|`[^`]+`|[^ "''`<>]+)','\1\2[đã che]','g');
+  v:=regexp_replace(v,'(^|[^A-Za-z0-9_])([A-Z0-9_]{1,40}_PASS ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?!\[)(?:"[^"]+"|''[^'']+''|`[^`]+`|[^ "''`<>]+)','\1\2[đã che]','g');
+  v:=regexp_replace(v,'(^|[^A-Za-z0-9_])([a-z][a-zA-Z0-9]{0,40}(?:Password|Passwd|Pwd|Passphrase) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?!\[)(?:"[^"]+"|''[^'']+''|`[^`]+`|[^ "''`<>]+)','\1\2[đã che]','g');
+  -- Nhãn token / khoá: API_TOKEN=x, client_secret: x, "service_role_key": "x"; GHTOKEN=x (HOA); authToken: x (camelCase).
+  v:=regexp_replace(v,'(^|[^A-Za-z0-9])((?:[A-Za-z0-9]{1,40}[_-]){0,4}(?:api[ _-]?key|client[_-]?secret|secret[ _-]?key|secret|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|access[_-]?key|private[_-]?key)(?:[_-][A-Za-z0-9]{1,40}){0,2} ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?!\[)(?:"[^"]+"|''[^'']+''|`[^`]+`|[^ "''`<>]+)','\1\2[đã che]','gi');
+  v:=regexp_replace(v,'(^|[^A-Za-z0-9])([A-Z0-9]{1,40}(?:SECRET|TOKEN) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?!\[)(?:"[^"]+"|''[^'']+''|`[^`]+`|[^ "''`<>]+)','\1\2[đã che]','g');
+  v:=regexp_replace(v,'(^|[^A-Za-z0-9_])([a-z][a-zA-Z0-9]{0,40}(?:Secret|ApiKey|Token) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?!\[)(?:"[^"]+"|''[^'']+''|`[^`]+`|[^ "''`<>]+)','\1\2[đã che]','g');
+  v:=regexp_replace(v,'(^|[^A-Za-z0-9_-])((?!(?:dedupe|idempotency|primary|foreign|sort|cache|request|partition|unique|group|map)_key)[A-Za-z0-9]{1,40}(?:_[A-Za-z0-9]{1,40}){0,4}_key ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?!\[)(?:"[^"]+"|''[^'']+''|`[^`]+`|[^ "''`<>]+)','\1\2[đã che]','gi');
+  -- "password is X", "mật khẩu wifi: X", "token là X", "Token của Vercel: X" (từ giữa nhãn và dấu: tối đa hai chữ bất kỳ — chặt hơn danh
+  -- sách đóng của Python), "token của <tên có dấu chấm>: X".
+  v:=regexp_replace(v,'(^|[^[:alnum:]_])((?:password|passwd|pwd|passphrase|secret|token|api[ _-]?key|access[ _-]?key|private[ _-]?key|client[ _-]?secret|mật[ _-]?khẩu|mat[ _-]?khau|mã[ _-]?kho[áa]|mã[ _-]?khóa|ma[ _-]?khoa)(?: [[:alpha:]]{1,12}){0,2}(?: ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?| +(?:là|la|is) +))(?!\[)[^ ,;]+','\1\2[đã che]','gi');
+  v:=regexp_replace(v,'(^|[^[:alnum:]_-])(token của [^ :=]{1,30} ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?!\[)[^ ,;]+','\1\2[đã che]','gi');
+  -- Nhãn ngắn pass / mk: chỉ khi đứng riêng và có ":" hoặc "=" ("pass phòng", "mk là chủ nhà" không phải mật khẩu).
+  v:=regexp_replace(v,'(^|[^[:alnum:]_-])((?:pass|mk) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?!\[)[^ ,;]+','\1\2[đã che]','gi');
   -- Lưới cuối (chặt hơn bản Python): chuỗi liền ≥ 32 ký tự lẫn hoa-thường hoặc lẫn chữ-số.
   FOR m IN SELECT regexp_matches(v,'(?:^|[^A-Za-z0-9+/_=-])([A-Za-z0-9+/_=-]{32,})','g') LOOP
     IF (m[1] ~ '[A-Z]' AND m[1] ~ '[a-z]') OR (m[1] ~ '[A-Za-z]' AND m[1] ~ '[0-9]') THEN
@@ -202,11 +234,13 @@ END $fn$;
 
 -- 6. Va chạm của một quy tắc hạng mục: cụm đã có ở hạng mục đích (present), đúng cụm này ở hạng mục khác cùng loại phiếu (conflicts — duyệt bị
 --    từ chối), cụm chứa nhau trọn chữ (overlaps — chỉ cảnh báo), gợi ý hiện tại (before) và sau khi thêm (after). after = mô phỏng: thêm cụm
---    trong một khối con rồi RAISE để lùi khối đó (biến plpgsql giữ giá trị); dòng hạng mục đang bị khoá ⇒ after NULL (không chờ).
+--    trong một khối con rồi RAISE để lùi khối đó (biến plpgsql giữ giá trị); dòng hạng mục đang bị khoá ⇒ after NULL, simulated false (không
+--    chờ; cảnh báo nói đúng nguyên nhân).
 CREATE OR REPLACE FUNCTION app_private.hermes_rule_category_check_v1(p_org uuid,p_direction text,p_type uuid,p_phrase text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public,app_private AS $fn$
 DECLARE v_key text:=public.hermes_name_fold_v1(p_phrase); v_pb text:=public.ie_quick_text_v1(p_phrase,true); v_name text; v_present boolean;
   v_count integer; v_conflicts jsonb; v_overlaps jsonb; v_before jsonb; v_after jsonb; v_items jsonb:=jsonb_build_array(jsonb_build_object('text',p_phrase));
+  v_simulated boolean:=true;
 BEGIN
   SELECT left(t.name,120),EXISTS(SELECT 1 FROM unnest(COALESCE(t.keywords,'{}'::text[])) k WHERE public.hermes_name_fold_v1(k)=v_key),
       COALESCE(cardinality(t.keywords),0) INTO v_name,v_present,v_count
@@ -227,9 +261,9 @@ BEGIN
     v_after:=public.ie_category_suggest_v1(p_org,v_items,p_direction,false)->0;
     RAISE EXCEPTION 'hermes_rule_simulation' USING ERRCODE='HR001';
   EXCEPTION WHEN SQLSTATE 'HR001' THEN NULL;
-    WHEN lock_not_available THEN v_after:=NULL;
+    WHEN lock_not_available THEN v_after:=NULL; v_simulated:=false;
   END;
-  RETURN jsonb_build_object('typeName',v_name,'present',COALESCE(v_present,false),'keywordCount',COALESCE(v_count,0),
+  RETURN jsonb_build_object('typeName',v_name,'present',COALESCE(v_present,false),'keywordCount',COALESCE(v_count,0),'simulated',v_simulated,
     'conflicts',COALESCE(v_conflicts,'[]'::jsonb),'overlaps',COALESCE(v_overlaps,'[]'::jsonb),
     'before',CASE WHEN jsonb_typeof(v_before)='object' THEN jsonb_build_object('typeId',v_before->>'typeId','reason',v_before->>'reason',
       'typeName',(SELECT left(t.name,120) FROM public.income_expense_types t WHERE t.id::text=v_before->>'typeId')) END,
@@ -253,7 +287,12 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog
     SELECT 3,COALESCE(p_prefix,'')||'Sau khi duyệt, cụm «'||left(p_phrase,60)||'» vẫn chưa tự gợi ý «'||left(p_check->>'typeName',60)
       ||'» vì luật có sẵn hoặc hạng mục khác cùng khớp'||CASE WHEN p_check#>>'{after,typeName}' IS NOT NULL
         THEN ' (đang ra «'||left(p_check#>>'{after,typeName}',60)||'»)' ELSE '' END||'.'
-      WHERE NOT (p_check->>'present')::boolean AND NOT (p_check->>'afterOk')::boolean
+      WHERE NOT (p_check->>'present')::boolean AND NOT (p_check->>'afterOk')::boolean AND COALESCE((p_check->>'simulated')::boolean,true)
+    UNION ALL
+    -- Dòng hạng mục đang bị người khác khoá (NOWAIT): chưa mô phỏng được, không đoán nguyên nhân.
+    SELECT 3,COALESCE(p_prefix,'')||'Chưa mô phỏng được gợi ý sau khi duyệt cho cụm «'||left(p_phrase,60)||'» vì hạng mục «'
+      ||left(p_check->>'typeName',60)||'» đang được sửa; xem lại sau.'
+      WHERE NOT (p_check->>'present')::boolean AND NOT COALESCE((p_check->>'simulated')::boolean,true)
     UNION ALL
     SELECT 4,COALESCE(p_prefix,'')||'Cụm gần với từ khoá của «'||left((SELECT string_agg(left(x,60),'», «') FROM jsonb_array_elements_text(p_check->'overlaps') x),200)||'».'
       WHERE jsonb_array_length(COALESCE(p_check->'overlaps','[]'::jsonb))>0) s
@@ -418,8 +457,8 @@ BEGIN
     OR (p_params->>'direction' IS NOT NULL AND p_params->>'direction' NOT IN ('expense','income')) THEN
     RAISE EXCEPTION 'hermes_action_invalid' USING ERRCODE='22023'; END IF;
   ctx:=app_private.hermes_action_guard_v1(p_binding,'learning.propose');
+  -- userId của guard = c.user_id mà hermes_action_binding_v1 (20261021133823) đã buộc bằng auth.uid() (khác ⇒ 42501) ⇒ không so lại.
   v_org:=(ctx->>'organizationId')::uuid; v_user:=(ctx->>'userId')::uuid;
-  IF v_user IS DISTINCT FROM auth.uid() THEN RAISE EXCEPTION 'hermes_action_denied' USING ERRCODE='42501'; END IF;
   SELECT a.id INTO v_assistant FROM app_private.hermes_assistants a WHERE a.organization_id=v_org AND a.user_id=v_user AND a.state='ACTIVE';
   IF v_assistant IS NULL THEN RAISE EXCEPTION 'hermes_action_denied' USING ERRCODE='42501'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('hermes-learning:'||v_org::text,0));
@@ -450,6 +489,13 @@ BEGIN
     v_dedupe:=encode(sha256(convert_to('text_rule|'||v_key,'UTF8')),'hex');
     v_resolved:=jsonb_build_object('rule','text','text',v_text,'dedupeKey',v_dedupe);
   ELSE
+    -- Tên / ứng viên hạng mục chỉ tới người xem được hạng mục trên web (policy income_expense_types_select_rbac:
+    -- public.can_access_org_entity('categories','view'), luật bộ giải dòng thu hồi Đợt 4 chịu qua RLS). Bước này chạy dưới chủ hàm DEFINER
+    -- (bỏ qua RLS) nên kiểm tường minh, TRƯỚC mọi phép đọc tên; quy tắc chữ không cần quyền này.
+    IF NOT COALESCE(public.can_access_org_entity('categories','view'),false) THEN
+      RETURN CASE WHEN p_phase='apply' THEN jsonb_build_object('kind','rejected','reason','state_changed')
+        ELSE jsonb_build_object('kind','needs_input','reason','learning_rule_category_view_required') END;
+    END IF;
     v_phrase:=app_private.hermes_rule_phrase_v1(p_params->>'phrase');
     IF v_phrase IS NULL THEN
       RETURN CASE WHEN p_phase='apply' THEN jsonb_build_object('kind','rejected','reason','state_changed')
@@ -978,6 +1024,9 @@ BEGIN
     OR app_private.hermes_rule_text_clean_v1('mật khẩu: abc '||v_secret)<>'mật khẩu: [đã che] [khoá đã che]'
     OR app_private.hermes_rule_text_clean_v1(app_private.hermes_rule_text_clean_v1('mật khẩu: abc '||v_secret))<>'mật khẩu: [đã che] [khoá đã che]'
     OR app_private.hermes_rule_text_clean_v1(' a'||chr(10)||chr(9)||'b'||chr(8203)||'c ')<>'a bc'
+    -- Lớp vô hình: cô lập chiều, thẻ Unicode, chọn biến thể, chú thích liên dòng; nhãn biến môi trường HOA.
+    OR app_private.hermes_rule_text_clean_v1('a'||chr(8294)||chr(917569)||'b'||chr(65039)||chr(65529)||'c')<>'abc'
+    OR app_private.hermes_rule_text_clean_v1('PGPASSWORD='||repeat('x7',4))<>'PGPASSWORD=[đã che]'
     OR app_private.hermes_rule_phrase_v1('"Máy Giặt Hư."') IS DISTINCT FROM 'máy giặt hư'
     OR app_private.hermes_rule_phrase_v1('một') IS NOT NULL OR app_private.hermes_rule_phrase_v1('a, b c') IS NOT NULL THEN
     RAISE EXCEPTION 'hermes_learning_company_rules_check_failed'; END IF;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { BrokerError } from './broker.mjs';
+import { BrokerError, createBroker } from './broker.mjs';
 import { createBoundUserOperationService } from './bound-user-operation.mjs';
 import { createReadNameResolver, matchBuildings, ROOM_MATCH_LIMIT, ROOM_FILTER_PAGE_LIMIT, ROOM_FILTER_MAX_PAGES, DIRECTORY_RPCS } from './read-name-resolution.mjs';
 import { DOMAIN_READS, DOMAIN_SUMMARIES, DOMAIN_TOOLS, READ_NAMES, READ_NAME_LIMITS, domainInput, splitReadNames, summarizeRows } from './domain-contract.mjs';
@@ -24,6 +24,10 @@ const DIGEST = 'd'.repeat(64), VERSION = 'c'.repeat(64);
 const code = expected => error => error instanceof BrokerError && error.code === expected;
 const unresolved = pattern => error => error instanceof BrokerError && error.code === 'read_name_unresolved' && pattern.test(error.detail);
 const BUILDINGS = [{ id: A, name: 'Toà 950NK', code: '950NK' }, { id: B, name: 'London Garden', code: null }, { id: C, name: 'London Park', code: 'LP' }];
+// Review C2: quy tắc công ty chữ giả có `points` ĐIỂM MÃ — chữ tiếng Việt rồi 5 emoji ngoài BMP (mỗi emoji hai đơn vị UTF-16): 300 điểm mã = 305 đơn vị.
+const RULE_EMOJI = '🏠🔑📸🧾💧';
+const ruleOf = points => [...'Khách báo đã chuyển khoản thì xin ảnh biên lai rồi mới xác nhận. '.normalize('NFC').repeat(8)]
+  .slice(0, points - [...RULE_EMOJI].length).join('') + RULE_EMOJI;
 // Toà ảo (chi phí chung): chỉ danh bạ v2 với p_include_virtual trả.
 const VIRTUAL_BUILDING = { id: V, name: 'Kho Văn Phòng Chung', code: null };
 const ROOMS = [{ id: R(1), name: 'London 5', code: null, floor: 5, buildingId: A }, { id: R(2), name: 'London 50', code: null, floor: 5, buildingId: A },
@@ -361,12 +365,12 @@ test('domain mount end to end: buildingName/roomName become directory RPCs with 
   const customersRow = (n, roomId) => ({ id: id(600 + n), name: `Khách ${n}`, phone: null, contractId: null, buildingId: A, buildingName: 'Toà 950NK', roomId, roomName: roomId === R(1) ? 'London 5' : null });
   // List reads carry `summary` (required since the R2a release window closed); empty pages carry the summary of no row.
   const empty = domain => Object.hasOwn(DOMAIN_SUMMARIES, domain) ? { summary: summarizeRows(domain, []) } : {};
-  let displayUser = USER, displayName = 'Người Dùng Thử', companyRules = { rules: [{ number: 1, text: 'Báo giá phòng kèm link ảnh trên web.' }] };
+  let displayUser = USER, displayName = 'Người Dùng Thử', companyRules = { rules: [{ number: 1, text: 'Báo giá phòng kèm link ảnh trên web.' }] }, companyRulesReply = null;
   const fetch = async (url, options) => {
     const name = new URL(url).pathname.replace('/rest/v1/rpc/', ''), args = JSON.parse(options.body);
     calls.push({ name, args, bearer: options.headers.authorization });
-    // Đợt 5: quy tắc chữ đang áp dụng (SQL tự kiểm thành viên; không cache ở connector).
-    if (name === 'hermes_company_rules_v1') { assert.deepEqual(args, { p_organization_id: ORG }); return Response.json(companyRules); }
+    // Đợt 5: quy tắc chữ đang áp dụng (SQL tự kiểm thành viên; không cache ở connector). companyRulesReply: phản hồi lỗi / treo (review C2).
+    if (name === 'hermes_company_rules_v1') { assert.deepEqual(args, { p_organization_id: ORG }); return companyRulesReply ? companyRulesReply(options) : Response.json(companyRules); }
     if (name === 'hermes_building_directory_v1') return Response.json({ buildings: BUILDINGS.filter(row => args.p_building_ids.includes(row.id)) });
     if (name === 'hermes_room_directory_v1') return Response.json({ rooms: directoryRooms(args) });
     if (name === 'hermes_organization_name_v1') return Response.json({ id: args.p_organization_id, name: 'Công ty Thử' });
@@ -451,16 +455,45 @@ test('domain mount end to end: buildingName/roomName become directory RPCs with 
   assert.deepEqual(context, { organizationName: 'Công ty Thử', userName: 'Người Dùng Thử', buildings: BUILDINGS,
     companyRules: [{ number: 1, text: 'Báo giá phòng kèm link ảnh trên web.' }] });
   assert.deepEqual(calls.map(call => call.name).sort(), ['hermes_building_directory_v1', 'hermes_company_rules_v1', 'hermes_organization_name_v1', 'hermes_user_display_name_v1']);
-  // Đợt 5: không cache — quy tắc vừa duyệt / ngừng hiện ngay ở lần gọi kế (cùng token, cùng contextVersion); khuôn lệch đóng.
+  // Đợt 5: không cache — quy tắc vừa duyệt / ngừng hiện ngay ở lần gọi kế (cùng token, cùng contextVersion).
   companyRules = { rules: [] }; calls.length = 0;
   const again = await domains.finalizeContext(f.token, await domains.prepareContext(f.token, { organizationId: ORG, buildingIds: [A, B, C], contextVersion: VERSION }, { signal: f.signal }), { signal: f.signal });
   assert.deepEqual([again.companyRules, calls.map(call => call.name)], [[], ['hermes_company_rules_v1']]);
-  for (const bad of [{ rules: [{ number: 1, text: 'x\u0007' }] }, { rules: [{ number: 1, text: 'a'.repeat(301) }] }, { rules: [{ number: 1, text: 'a' }, { number: 1, text: 'b' }] },
-    { rules: [{ number: 1, text: 'a', status: 'active' }] }, { rules: null }]) {
-    companyRules = bad;
-    await assert.rejects(domains.finalizeContext(f.token, await domains.prepareContext(f.token, { organizationId: ORG, buildingIds: [A, B, C], contextVersion: VERSION }, { signal: f.signal }), { signal: f.signal }),
-      code('backend_unavailable'), JSON.stringify(bad));
+  // Review C2: quy tắc 300 điểm mã có emoji (305 đơn vị UTF-16) qua nguyên vẹn. Khuôn lệch / RPC lỗi ⇒ companyRules null, phần còn lại của ngữ cảnh
+  // giữ nguyên, và cổng báo đúng một lần qua onCompanyRulesUnavailable (broker ghi mã cố định); không bao giờ hỏng cả ngữ cảnh.
+  let flagged = 0;
+  const contextWith = (options = {}) => domains.prepareContext(f.token, { organizationId: ORG, buildingIds: [A, B, C], contextVersion: VERSION }, { signal: f.signal })
+    .then(pending => domains.finalizeContext(f.token, pending, { signal: f.signal, onCompanyRulesUnavailable() { flagged += 1; }, ...options }));
+  companyRules = { rules: [{ number: 1, text: ruleOf(300) }] };
+  assert.deepEqual([(await contextWith()).companyRules, flagged], [[{ number: 1, text: ruleOf(300) }], 0]);
+  const failure = (status, body) => () => Response.json(body, { status });
+  for (const [label, bad, reply] of [['control character', { rules: [{ number: 1, text: 'x\u0007' }] }], ['301 code points', { rules: [{ number: 1, text: ruleOf(301) }] }],
+    ['duplicate number', { rules: [{ number: 1, text: 'a' }, { number: 1, text: 'b' }] }], ['extra field', { rules: [{ number: 1, text: 'a', status: 'active' }] }],
+    ['rules null', { rules: null }], ['21 rules', { rules: Array.from({ length: 21 }, (_, i) => ({ number: i + 1, text: 'Quy tắc giả 🔑' })) }],
+    ['SQL error 500', null, failure(500, { code: 'XX000', message: 'synthetic', details: null, hint: null })],
+    ['SQL bad request 22023', null, failure(400, { code: '22023', message: 'synthetic', details: null, hint: null })],
+    ['not JSON', null, () => new Response('<html>', { status: 502 })]]) {
+    companyRules = bad; companyRulesReply = reply ?? null; flagged = 0;
+    const degraded = await contextWith();
+    assert.deepEqual(degraded, { organizationName: 'Công ty Thử', userName: 'Người Dùng Thử', buildings: BUILDINGS, companyRules: null }, label);
+    assert.equal(flagged, 1, `${label}: reported once`);
   }
+  // Huỷ của chính lời gọi và lỗi quyền-phiên (người hỏi có thể vừa mất quyền đọc công ty) vẫn là lỗi, không báo "quy tắc hỏng".
+  for (const [label, reply, expected] of [['42501', failure(403, { code: '42501', message: 'synthetic', details: null, hint: null }), 'forbidden'],
+    ['401', failure(401, { message: 'synthetic' }), 'unauthorized'], ['PT409', failure(409, { code: 'PT409', message: 'synthetic', details: null, hint: null }), 'context_changed']]) {
+    companyRulesReply = reply; flagged = 0;
+    await assert.rejects(contextWith(), code(expected), label);
+    assert.equal(flagged, 0, label);
+  }
+  const controller = new AbortController();
+  let started; const inFlight = new Promise(resolve => { started = resolve; });
+  companyRulesReply = options => { started(); return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true })); };
+  flagged = 0;
+  const hanging = contextWith({ signal: controller.signal });
+  await inFlight; controller.abort();
+  await assert.rejects(hanging, error => error?.name === 'AbortError' || code('timeout')(error), 'an aborted call stays a failure (never a context without the rules)');
+  assert.equal(flagged, 0);
+  companyRulesReply = null;
   companyRules = { rules: [{ number: 1, text: 'Báo giá phòng kèm link ảnh trên web.' }] };
   // The name must be the connection's own user: another id from SQL fails closed (new token digest, so no cache hit).
   displayUser = A;
@@ -488,7 +521,69 @@ test('domain mount end to end: buildingName/roomName become directory RPCs with 
   const g = services(t);
   const degraded = createDomainMount({ authority: g.authority, connectionStore: g.connectionStore, crypto: g.crypto, auth: g.auth, supabase, dependencyScope, fetch: absent, clock: () => g.clock.now }).createService();
   const pending = await degraded.prepareContext(g.token, { organizationId: ORG, buildingIds: [A, B, C], contextVersion: VERSION }, { signal: g.signal });
-  assert.deepEqual(await degraded.finalizeContext(g.token, pending, { signal: g.signal }), { organizationName: null, userName: null, buildings: null, companyRules: null });
+  let absentFlagged = 0;
+  assert.deepEqual(await degraded.finalizeContext(g.token, pending, { signal: g.signal, onCompanyRulesUnavailable() { absentFlagged += 1; } }),
+    { organizationName: null, userName: null, buildings: null, companyRules: null });
+  assert.equal(absentFlagged, 0, 'review C2: a function not deployed yet (PGRST202) is not a failed read');
   const receiptAbsent = await degraded.prepareDomain(g.token, 'leads', domainInput('leads', {}), { signal: g.signal, names: { buildingName: '950NK' } }).catch(error => error);
   assert.ok(code('backend_unavailable')(receiptAbsent), 'a read with a name fails closed without the directory');
+});
+
+// Review C2 (Đợt 5): SQL (char_length), web và validateActionParams đếm 300 ký tự của quy tắc theo ĐIỂM MÃ; trước đây resolver đếm .length UTF-16
+// ⇒ quy tắc 300 ký tự có 5 emoji (305 đơn vị) đã duyệt bị coi là sai khuôn.
+test('review C2: companyRules counts code points like SQL char_length — 300 with emoji pass whole, 301 is malformed', async () => {
+  const RULE_300 = ruleOf(300), RULE_301 = ruleOf(301);
+  assert.deepEqual([[...RULE_300].length, RULE_300.length, [...RULE_301].length, RULE_301.length], [300, 305, 301, 306]);
+  let reply;
+  const resolver = createReadNameResolver({ rpc: async (name, _token, args, options, transport) => {
+    assert.deepEqual([name, args, options.signal instanceof AbortSignal, transport], ['hermes_company_rules_v1', { p_organization_id: ORG }, true, { optional: true }]);
+    return structuredClone(reply);
+  } });
+  const read = () => resolver.companyRules({ accessToken: 'bearer-fixture', organizationId: ORG, signal, optional: true });
+  reply = { rules: [{ number: 1, text: RULE_300 }, { number: 2, text: 'Báo giá phòng kèm link ảnh 📸' }] };
+  assert.deepEqual(await read(), reply.rules);
+  // 300 điểm mã toàn emoji = 600 đơn vị UTF-16: vẫn đủ trần.
+  reply = { rules: [{ number: 1, text: '🏠'.repeat(300) }] };
+  assert.deepEqual(await read(), reply.rules);
+  for (const bad of [RULE_301, '🏠'.repeat(301), 'a'.repeat(301)]) {
+    reply = { rules: [{ number: 1, text: bad }] };
+    await assert.rejects(read(), code('backend_unavailable'), `${[...bad].length} code points`);
+  }
+});
+
+// Review C2 đầu-cuối: broker thật + domain mount thật + transport thật (fetch giả). Quy tắc hỏng không làm hỏng crm_auth_context; dấu vết là
+// mã cố định company_rules_unavailable trong dòng tool_call_timing (callLog của host), không nội dung quy tắc, không thông điệp lỗi.
+test('review C2 end to end: crm_auth_context through the real broker and domain mount — 300 code points with emoji pass; a broken rules read leaves the context whole with companyRules null and tool_call_timing company_rules_unavailable', async t => {
+  const f = services(t), dependencyScope = createDependencyScope(); t.after(() => dependencyScope.close());
+  let rules = () => Response.json({ rules: [{ number: 1, text: ruleOf(300) }] });
+  const fetch = async (url, options) => {
+    const name = new URL(url).pathname.replace('/rest/v1/rpc/', ''), args = JSON.parse(options.body);
+    if (name === 'hermes_company_rules_v1') return rules();
+    if (name === 'hermes_building_directory_v1') return Response.json({ buildings: BUILDINGS.filter(row => args.p_building_ids.includes(row.id)) });
+    if (name === 'hermes_organization_name_v1') return Response.json({ id: args.p_organization_id, name: 'Công ty Thử' });
+    if (name === 'hermes_user_display_name_v1') return Response.json({ id: USER, name: 'Người Dùng Thử' });
+    return assert.fail(`unexpected RPC ${name}`);
+  };
+  const supabase = { url: 'https://example.invalid/', publishableKey: 'sb_publishable_test' };
+  const domains = createDomainMount({ authority: f.authority, connectionStore: f.connectionStore, crypto: f.crypto, auth: f.auth, supabase, dependencyScope, fetch, clock: () => f.clock.now }).createService();
+  const logs = [], audits = [];
+  const broker = createBroker({ authority: f.authority, domains, dependencyScope, clock: () => f.clock.now,
+    audit: async event => { audits.push(structuredClone(event)); }, callLog: record => { logs.push(record); } });
+  const ask = async () => { logs.length = 0; return JSON.parse((await broker.callTool(f.token, 'crm_auth_context', {})).content[0].text); };
+  const whole = await ask();
+  assert.deepEqual(whole.companyRules.rules, [{ number: 1, text: ruleOf(300) }], '300 code points (305 UTF-16 units) reach the model whole');
+  assert.deepEqual([logs.length, logs[0].outcome, logs[0].code], [1, 'ok', null]);
+  for (const [label, reply] of [['301 code points', () => Response.json({ rules: [{ number: 1, text: ruleOf(301) }] })],
+    ['SQL error', () => Response.json({ code: 'XX000', message: 'synthetic failure text', details: null, hint: null }, { status: 500 })]]) {
+    rules = reply;
+    const degraded = await ask();
+    assert.equal(degraded.companyRules, null, label);
+    assert.deepEqual([degraded.organizationName, degraded.userName, degraded.buildings, degraded.userId], ['Công ty Thử', 'Người Dùng Thử', BUILDINGS, USER], `${label}: the rest unchanged`);
+    assert.deepEqual([logs.length, logs[0].tool, logs[0].outcome, logs[0].code], [1, 'crm_auth_context', 'ok', 'company_rules_unavailable'], label);
+    const trace = JSON.stringify([logs, audits]);
+    for (const text of ['Khách báo', '🏠', 'synthetic failure text', 'XX000']) assert.equal(trace.includes(text), false, `${label}: no rule text or raw error in any trace`);
+  }
+  // Mất quyền đọc công ty (42501 của hàm quy tắc) vẫn là lỗi của cả lời gọi.
+  rules = () => Response.json({ code: '42501', message: 'synthetic', details: null, hint: null }, { status: 403 });
+  await assert.rejects(broker.callTool(f.token, 'crm_auth_context', {}), code('forbidden'));
 });
