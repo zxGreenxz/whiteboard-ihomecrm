@@ -43,6 +43,7 @@ import {
 } from "@/lib/notifications/settingsDisplay";
 
 import { isNativeIos } from '@/lib/mobileRuntime';
+import { applePermission, hasPublicIosPush } from '@/lib/push/appleBridge';
 
 const PERMISSION_LABEL: Record<NotificationPermission | "unsupported", string> = {
   granted: "Đã cho phép",
@@ -98,7 +99,10 @@ export default function PushNotificationSettings() {
   const supported = isPushSupported();
   const ios = isIOS();
   const standalone = isStandalone();
-  const iosNeedsInstall = !supported && ios && !standalone;
+  const publicApp = hasPublicIosPush();
+  // Older Public builds expose only the default iPhone WKWebView user agent.
+  const embeddedIos = ios && /AppleWebKit.*Mobile\//.test(navigator.userAgent) && !/Safari\//.test(navigator.userAgent);
+  const iosNeedsInstall = !publicApp && !embeddedIos && !supported && ios && !standalone;
 
   const [subscribed, setSubscribed] = useState<boolean | null>(null);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
@@ -121,13 +125,15 @@ export default function PushNotificationSettings() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      setPermission(getPermission());
-      if (supported) {
-        const s = await isSubscribed().catch(error => {
-          if (alive) setToggleError(actionErrorMessage(error, 'Chưa kiểm tra được trạng thái thông báo đẩy'));
-          return null;
-        });
-        if (alive) setSubscribed(s);
+      try {
+        const permission = publicApp ? await applePermission() : getPermission();
+        if (alive) setPermission(permission);
+        if (supported) {
+          const subscribed = await isSubscribed();
+          if (alive) setSubscribed(subscribed);
+        }
+      } catch (error) {
+        if (alive) setToggleError(actionErrorMessage(error, 'Chưa kiểm tra được trạng thái thông báo đẩy'));
       }
       if (alive) setReady(true);
     })();
@@ -143,7 +149,7 @@ export default function PushNotificationSettings() {
       alive = false;
       navigator.serviceWorker?.removeEventListener("message", onMsg);
     };
-  }, [supported]);
+  }, [publicApp, supported]);
 
   const handleToggle = async (next: boolean) => {
     setBusy(true);
@@ -157,7 +163,7 @@ export default function PushNotificationSettings() {
           toast.success("Đã bật thông báo đẩy trên thiết bị này");
         } else if (res === "denied") {
           setPermission("denied");
-          toast.error("Bạn đã chặn quyền thông báo. Hãy mở lại trong cài đặt trình duyệt.");
+          toast.error(publicApp ? "Hãy cho phép iHomeCRM gửi thông báo trong Cài đặt của iPhone." : "Bạn đã chặn quyền thông báo. Hãy mở lại trong cài đặt trình duyệt.");
         } else if (res === "unsupported") {
           toast.error("Trình duyệt/thiết bị không hỗ trợ thông báo đẩy");
         } else {
@@ -175,7 +181,7 @@ export default function PushNotificationSettings() {
       }
     } catch (e) {
       setToggleError(actionErrorMessage(e, 'Chưa xác nhận được thay đổi thông báo đẩy trên thiết bị này'));
-      if (hasUnconfirmedResponse(e)) { setSubscribed(null); setPendingToggle(e); }
+      if (publicApp || hasUnconfirmedResponse(e)) { setSubscribed(null); setPendingToggle(e); }
       notifyActionError(e, 'Chưa xác nhận được thay đổi thông báo đẩy trên thiết bị này');
     } finally {
       setBusy(false);
@@ -185,8 +191,8 @@ export default function PushNotificationSettings() {
 
   const readPushState = async () => {
     setBusy(true);
-    setPermission(getPermission());
     try {
+      setPermission(publicApp ? await applePermission() : getPermission());
       setSubscribed(await isSubscribed(pendingToggle));
       setPendingToggle(null);
       setToggleError(null);
@@ -250,7 +256,8 @@ export default function PushNotificationSettings() {
           {statusBadge}
         </CardTitle>
         <CardDescription>
-          Thông báo đẩy hiện trên thanh trạng thái điện thoại/máy tính kể cả khi chưa mở web. Bật riêng cho từng thiết bị.
+          {publicApp ? "Nhận thông báo của iHomeCRM trên màn hình khóa iPhone. Chạm thông báo để mở trong app."
+            : "Thông báo đẩy hiện trên thanh trạng thái điện thoại/máy tính kể cả khi chưa mở web. Bật riêng cho từng thiết bị."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -261,6 +268,7 @@ export default function PushNotificationSettings() {
             <Info className="h-4 w-4" />
             <AlertDescription>
               {isNativeIos() ? "Bản iPhone thử nghiệm hiển thị thông báo trong CRM. Thông báo màn hình khóa chưa khả dụng."
+                : embeddedIos ? "Để nhận thông báo màn hình khóa, mở iHomeCRM bằng bản Public mới nhất trong TestFlight."
                 : 'Trình duyệt này không hỗ trợ thông báo đẩy. Hãy dùng Chrome/Edge/Firefox bản mới (hoặc Safari trên iOS 16.4+ sau khi "Thêm vào màn hình chính").'}
             </AlertDescription>
           </Alert>
@@ -318,12 +326,12 @@ export default function PushNotificationSettings() {
         <div className="rounded-md border p-3">
           <p className="mb-2 text-sm font-medium">Chẩn đoán</p>
           <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-            <dt className="text-muted-foreground">Trình duyệt hỗ trợ</dt>
+            <dt className="text-muted-foreground">{publicApp ? "App iPhone hỗ trợ APNs" : "Trình duyệt hỗ trợ"}</dt>
             <dd>{supported ? "Có" : iosNeedsInstall ? "Chỉ khi mở từ màn hình chính" : "Không"}</dd>
             <dt className="text-muted-foreground">Quyền thông báo</dt>
             <dd>{PERMISSION_LABEL[permission]}</dd>
-            <dt className="text-muted-foreground">Service worker</dt>
-            <dd>{device.isLoading ? <InlineSkeleton label="trạng thái service worker" /> : device.isError ? "Chưa kiểm tra được" : device.data ? SW_LABEL[device.data.serviceWorker] : "—"}</dd>
+            {!publicApp && <><dt className="text-muted-foreground">Service worker</dt>
+            <dd>{device.isLoading ? <InlineSkeleton label="trạng thái service worker" /> : device.isError ? "Chưa kiểm tra được" : device.data ? SW_LABEL[device.data.serviceWorker] : "—"}</dd></>}
             <dt className="text-muted-foreground">Đăng ký trên máy chủ</dt>
             <dd>{serverRegistration ?? <InlineSkeleton label="đăng ký trên máy chủ" />}</dd>
           </dl>

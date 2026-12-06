@@ -40,6 +40,25 @@ describe('phản hồi gửi thử push', () => {
  });
 });
 describe('nhánh iPhone/iPad chưa thêm vào màn hình chính', () => {
+ afterEach(() => vi.unstubAllGlobals());
+ it('WebView iPhone của build cũ hướng dẫn cập nhật TestFlight', () => {
+   mocks.env={supported:false,ios:true,standalone:false};
+   const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148');
+   try {
+     renderCard();
+     expect(screen.getByText(/bản Public mới nhất trong TestFlight/)).toBeTruthy();
+     expect(screen.queryByText('Cần thêm vào màn hình chính')).toBeNull();
+   } finally { agent.mockRestore(); }
+ });
+ it('bản Public hiện công tắc APNs và bỏ hướng dẫn cài từ Safari', async () => {
+   vi.stubGlobal('webkit', { messageHandlers: { ihomePublicPush: { postMessage: vi.fn().mockResolvedValue('granted') } } });
+   mocks.env={supported:true,ios:true,standalone:false};
+   renderCard();
+   await waitFor(() => expect(screen.getByRole('switch').hasAttribute('disabled')).toBe(false));
+   expect(screen.getByText('App iPhone hỗ trợ APNs')).toBeTruthy();
+   expect(screen.queryByText('Service worker')).toBeNull();
+   expect(screen.queryByText('Cần thêm vào màn hình chính')).toBeNull();
+ });
  beforeEach(()=>{vi.clearAllMocks();mocks.subscribed.mockResolvedValue(false);});
  it('Safari iOS ngoài màn hình chính thấy hướng dẫn 3 bước thay vì "không hỗ trợ"', async()=>{
  mocks.env={supported:false,ios:true,standalone:false};

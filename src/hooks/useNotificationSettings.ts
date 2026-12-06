@@ -29,6 +29,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { batBuoc } from "@/lib/queryGuard";
 import { getExistingSubscription, isPushSupported, readMyPushDevices, revokeMyPushDevice, type MyPushDevice } from "@/lib/push";
+import { hasPublicIosPush } from '@/lib/push/appleBridge';
 import {
   NotificationOrgConfigConflictError,
   NotificationSettingsReceiptError,
@@ -469,6 +470,10 @@ export function useCurrentPushDevice() {
     retry: false,
     staleTime: 30_000,
     queryFn: async (): Promise<CurrentPushDeviceState> => {
+      if (hasPublicIosPush()) {
+        const { currentAppleEndpoint } = await import('@/lib/push/appleSubscription');
+        return { endpoint: await currentAppleEndpoint(), serviceWorker: "unsupported" };
+      }
       if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return { endpoint: null, serviceWorker: "unsupported" };
       const reg = await navigator.serviceWorker.getRegistration();
       const serviceWorker = !reg ? "none" : reg.active ? "active" : "waiting";

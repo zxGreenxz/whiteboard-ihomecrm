@@ -66,7 +66,8 @@ async function main() {
   const { test } = await ketNoi(cred);
   await batBuocDichTest(cred, test);
   const secrets = await mgmt(cred.testPat, 'GET', `/v1/projects/${cred.testRef}/secrets`);
-  if (secrets.some(secret => /^VAPID_/.test(secret.name))) throw new Error('TEST cannot have VAPID push credentials');
+  const { chanSecretCam } = await import('./edge.mjs');
+  chanSecretCam(secrets.map(secret => secret.name), 'trước khi cài cron TEST');
   const keys = await mgmt(cred.testPat,'GET',`/v1/projects/${cred.testRef}/api-keys?reveal=true`);
   const serviceJwt = keys.find(key=>key.name==='service_role')?.api_key;
   const edgeSecrets = buildLifecycleEdgeSecrets(cred.testRef,serviceJwt);
@@ -85,7 +86,7 @@ async function main() {
   if (deployed.verify_jwt !== true) throw new Error('Lifecycle edge must verify JWT');
   // Do not echo SQL or nested psql failure: either could contain the vault input.
   try { psql(test,sql); } catch { throw new Error('TEST lifecycle cron bootstrap failed; inspect DB diagnostics without printing credentials'); }
-  console.log('TEST lifecycle edge deployed with verify_jwt=true; 15-minute cron installed; no VAPID.');
+  console.log('TEST lifecycle edge deployed with verify_jwt=true; 15-minute cron installed; APNs and VAPID credentials are absent.');
 }
 if (process.argv[1] && fileURLToPath(import.meta.url)===resolve(process.argv[1])) {
   main().catch(error=>{ console.error(error.message); process.exitCode=1; });

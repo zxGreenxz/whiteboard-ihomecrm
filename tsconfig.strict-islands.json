@@ -17,6 +17,8 @@
   "include": [],
   "files": [
     "src/lib/mobileRuntime.ts",
+    "src/lib/push/appleBridge.ts",
+    "src/lib/push/appleSubscription.ts",
     "src/lib/profitCommissionChecks.ts",
     "src/pages/deposits/DepositsLayout.tsx",
     "src/pages/deposits/DepositRefundMobilePanel.tsx",

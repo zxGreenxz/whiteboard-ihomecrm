@@ -44,10 +44,11 @@ export const DANH_SACH = [
 export const CHUA_CO_O_PRODUCTION = { "ai-routing": { verify_jwt: true }, "quick-entry": { verify_jwt: true }, "door-access": { verify_jwt: true }, "meter-capture-worker": { verify_jwt: false }, "admin-reset-user-password": { verify_jwt: true } };
 
 /**
- * Secret KHÔNG BAO GIỜ được có trên TEST: VAPID_* (push tới thiết bị thật), TUYA_* (door-access mở cửa thật).
+ * Project TEST không giữ khóa gửi Web Push, APNs hoặc mở cửa thật.
  * Có ⇒ ném, kèm thời điểm kiểm (`luc`) để biết dừng trước hay sau khi deploy.
  */
 export function chanSecretCam(names, luc) {
+  if (names.includes("APNS_PRIVATE_KEY")) throw new Error(`TEST có khóa ký APNs (${luc}) — push có thể tới iPhone thật.`);
   if (names.some((n) => /^VAPID_/.test(n))) throw new Error(`TEST có secret VAPID (${luc}) — push có thể tới thiết bị thật. Xoá ngay.`);
   if (names.some((n) => /^TUYA_/.test(n))) throw new Error(`TEST có secret TUYA_* (${luc}) — door-access có thể mở cửa thật. Xoá ngay.`);
 }
