@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-05T12:37:39.973Z",
+  "generatedAt": "2026-12-07T16:37:58.940Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1014,
-    "unknown": 89,
-    "catalog-proven": 218,
+    "ledger-applied": 1021,
+    "unknown": 85,
+    "catalog-proven": 217,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15215,10 +15215,9 @@
       "name": "ie_quick_entry_shared_rules_v4",
       "scheme": "timestamp14",
       "sha256": "4477add263c568117a896536e9081deda3d563b413ae4ecf275b08193b2f97de",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:public.ie_dien_lanh_text_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-07T16:14:18.047Z|bien-nhan-backup"
       ]
     },
     {
@@ -15227,9 +15226,9 @@
       "name": "hermes_statement_dien_lanh_v1",
       "scheme": "timestamp14",
       "sha256": "4c1f83360632384bbd41ed9382caa63dc58f44a6b784885137a42eddca7a78e6",
-      "state": "catalog-proven",
+      "state": "ledger-applied",
       "evidence": [
-        "catalog:function:app_private.hermes_statement_context_v1"
+        "receipt:2026-12-07T16:17:57.870Z|bien-nhan-backup"
       ]
     },
     {
@@ -15238,10 +15237,9 @@
       "name": "hermes_expense_lock_facts_v1",
       "scheme": "timestamp14",
       "sha256": "5a6fbe15ab768c35e30ae984d866a4c1f8be1c1cd9d6ead18c60e711876b1d6d",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.hermes_expense_lock_facts_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-07T16:21:34.163Z|bien-nhan-backup"
       ]
     },
     {
@@ -15250,10 +15248,9 @@
       "name": "hermes_statement_today_policy_v1",
       "scheme": "timestamp14",
       "sha256": "af509481b7242ff2ca656ed5d6d9ef8a971195ac6192d8527cd92bbc6bba9846",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.hermes_statement_date_said_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-07T16:25:21.885Z|bien-nhan-backup"
       ]
     },
     {
@@ -15262,14 +15259,9 @@
       "name": "hermes_statement_confirm_v1",
       "scheme": "timestamp14",
       "sha256": "954140def3323206c9aa9cb41eac2b325466341ab910ced563c5234e0ffc4def",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.hermes_expense_statement_consents",
-        "function:app_private.hermes_statement_date_said_v1",
-        "function:app_private.hermes_expense_lock_facts_v1",
-        "function:public.hermes_zalo_expense_statement_draft_v1",
-        "function:public.hermes_zalo_expense_statement_preview_sent_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-07T16:29:22.691Z|bien-nhan-backup"
       ]
     },
     {
@@ -15278,13 +15270,32 @@
       "name": "hermes_statement_income_v1",
       "scheme": "timestamp14",
       "sha256": "35c34104a8b06ec634bfb95988407e4ddfa83ea4f2d9e5c05588ba4db754817f",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-07T16:32:59.579Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql",
+      "version": "20261205153214",
+      "name": "hermes_learning_company_rules_v1",
+      "scheme": "timestamp14",
+      "sha256": "71a16476dd845dde5daf77aff4cbd1cd0176b1bc79eb0d02b691cc1ba90d2bc2",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-07T16:37:20.734Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261205164035_hermes_learning_propose_activation_v1.sql",
+      "version": "20261205164035",
+      "name": "hermes_learning_propose_activation_v1",
+      "scheme": "timestamp14",
+      "sha256": "1a9cf86e5445c4e9a373927df05ea800ff5355d3547eb0db3d7df6727bb4e031",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
-        "function:app_private.hermes_statement_income_category_ok_v1",
-        "function:app_private.hermes_statement_income_types_v1",
-        "function:app_private.hermes_statement_income_right_v1",
-        "function:app_private.hermes_statement_income_resolve_v1"
+        "(file không CREATE object nào — chỉ ALTER/DML)"
       ]
     },
     {

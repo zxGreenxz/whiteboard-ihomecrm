@@ -11,7 +11,11 @@ export const LEARNING_DIGEST_MAX_ITEMS = 10;
 const MAX_MESSAGE = 1800;
 // Tin dài quá một tin: rút trích nội dung trước (140 → 100 → 60 ký tự), rồi bỏ hẳn trích (giữ tiêu đề); vẫn dài ⇒ chỉ còn danh sách số.
 const EXCERPTS = Object.freeze([140, 100, 60, 0]);
-const KIND_LABELS = Object.freeze({ skill_crm_write: 'Skill', memory_crm_write: 'Bộ nhớ', audit_warning: 'Cảnh báo kiểm học' });
+// Đợt 5 bot Zalo (20261205153214): hai loại đề xuất QUY TẮC CÔNG TY do người dùng đề xuất qua learning.propose — loại lạ là TypeError (tin
+// tối hỏng), nên connector có nhãn này phải phát hành TRƯỚC migration bật learning.propose.
+const KIND_LABELS = Object.freeze({ skill_crm_write: 'Skill', memory_crm_write: 'Bộ nhớ', audit_warning: 'Cảnh báo kiểm học',
+  category_rule: 'Quy tắc hạng mục', text_rule: 'Quy tắc chữ' });
+const RULE_KINDS = Object.freeze(['category_rule', 'text_rule']);
 
 const oneLine = (value, max) => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -40,6 +44,7 @@ export function formatLearningDigest({ proposals, pendingTotal, webOrigin = null
   const first = items[0].seq;
   const tail = [
     ...(others > 0 ? [`Còn ${others} đề xuất khác đang chờ duyệt (xem trên web).`] : []),
+    ...(items.some(item => RULE_KINDS.includes(item.kind)) ? ['Duyệt quy tắc là áp dụng cho toàn công ty ngay; bỏ là không áp dụng cho ai.'] : []),
     `Trả lời "duyệt ${first}" hoặc "bỏ ${first}" (nhiều số cách nhau dấu phẩy, có thể kèm lý do sau chữ "vì").`,
     `Xem kỹ: ${webOrigin ? webOrigin + LEARNING_REVIEW_PATH : LEARNING_REVIEW_PATH}`,
   ];

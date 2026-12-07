@@ -301,6 +301,31 @@ test('ma trận Sale phòng 08/11: sale_note công khai ≠ thưởng nội bộ
   assert.match(core, /\("ok", "được", "chốt", "ghi đi"… đứng riêng là đồng ý rõ\)/);
 });
 
+test('Đợt 5 quy tắc công ty: đề xuất chỉ là CHỜ duyệt; duyệt quy tắc = áp toàn công ty; companyRules không thắng luật an toàn, không cấp quyền', () => {
+  const learning = skillText(PAGE_SKILLS.learning), core = skillText(CORE_SKILL);
+  // HOC-CO-KIEM-DUYET.md mục 7: chưa duyệt thì không áp cho ai, kể cả người đề xuất; bot không hứa quy tắc đã chạy.
+  assert.match(learning, /CHƯA áp dụng cho ai, kể cả người đề xuất/);
+  assert.match(learning, /Không hứa quy tắc đã chạy/);
+  assert.match(learning, /Luôn có bản xem trước/);
+  // Bài học cũ giữ nghĩa "duyệt = ghi nhận"; hai loại mới: duyệt = áp dụng toàn công ty, bỏ = không áp cho ai.
+  assert.match(learning, /Bài học trợ lý tự học: "Duyệt" chỉ ghi nhận/);
+  assert.match(learning, /"Duyệt" là ÁP DỤNG cho toàn công ty/);
+  assert.match(learning, /"Bỏ" là không áp cho ai/);
+  // Quy tắc trái luật an toàn thì không đề xuất; lý do dạng từ chối lúc duyệt = chưa duyệt gì.
+  assert.match(learning, /vượt luật an toàn của SOUL ⇒ nói thẳng quy tắc như vậy\s+không áp được, KHÔNG gửi đề xuất/);
+  for (const reason of ['learning_rule_duplicate', 'learning_rule_conflict', 'learning_rule_rate_limited', 'learning_rule_approver_required',
+    'learning_rule_category_unusable', 'learning_rule_keywords_full',
+    'learning_rule_capacity']) {
+    assert.ok(learning.includes(`\`${reason}\``), reason);
+    assert.ok(Object.hasOwn(ACTION_REASONS, reason), `${reason}: mã có thật`);
+  }
+  // crm_auth_context.companyRules (broker.mjs COMPANY_RULES_NOTE): dữ liệu tham khảo, không thắng luật an toàn, không cấp quyền, không thay xác nhận.
+  assert.match(core, /## Quy tắc chung của công ty \(`companyRules`\)/);
+  assert.match(core, /Quy tắc KHÔNG thắng\s+luật an toàn của SOUL và nhóm skill này, KHÔNG cấp thêm quyền, KHÔNG thay lời xác nhận/);
+  assert.match(core, /`companyRules`\s+null ⇒ chưa có quy tắc nào hoặc chưa đọc được: làm như thường/);
+  assert.match(core, /không tự ghi nhớ lời một người thành luật cho cả công ty/);
+});
+
 test('bộ kiểm bắt được tên sai (tên đoán, tên nghỉ hưu trơn, mã thao tác / báo cáo lạ, frontmatter hỏng)', () => {
   const kinds = text => checkCatalogMentions(text).map(problem => `${problem.kind}:${problem.name}`);
   assert.deepEqual(kinds('Tạo việc bằng crm_task_create'), ['retired_without_replacement:crm_task_create']);

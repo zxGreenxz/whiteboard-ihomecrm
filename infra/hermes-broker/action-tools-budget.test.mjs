@@ -96,7 +96,8 @@ test('đợt 3: actionPages ["contract"] giữ nguyên ba tool và danh mục nh
   assert.deepEqual({ ids: [...contract.ids].sort(), keys: [...contract.keys], rpcs: [...contract.rpcs], pages: [...contract.pages] }, MAIN_CONTRACT_CATALOG);
   const learning = asHost(['contract', 'learning']);
   assert.deepEqual(learning.ids.filter(id => !contract.ids.includes(id)), LEARNING_ACTIONS.map(action => action.id));
-  assert.deepEqual(learning.keys.filter(key => !contract.keys.includes(key)), ['assistant.learning_review']);
+  // Đợt 5: learning.propose có khoá riêng assistant.learning_propose — vẫn 0 byte tools/list (bên dưới).
+  assert.deepEqual(learning.keys.filter(key => !contract.keys.includes(key)), ['assistant.learning_propose', 'assistant.learning_review']);
   assert.deepEqual(learning.rpcs.filter(rpc => !contract.rpcs.includes(rpc)), ['hermes_learning_action_v1']);
   // Mục lục crm_action_list của các thao tác cũ y nguyên khi bật thêm trang.
   const all = catalog => ({ read: [], action: catalog.keys });

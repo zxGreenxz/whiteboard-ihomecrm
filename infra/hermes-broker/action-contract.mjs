@@ -249,28 +249,30 @@ const LIST_PARAM = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 /** detail của name_unresolved từ kết quả hàm giải tên SQL (hermes_write_name_resolve_v1): chỉ chuỗi mô hình gửi + ứng viên mà
  * RLS của người hỏi đã cho thấy. why: ambiguous (≥ 2 trong phạm vi được ghi) / outside_scope (thấy nhưng ngoài phạm vi toà của
  * khoá ghi) / not_visible. Không bao giờ nói "không có": hàm INVOKER không biết điều đó (RLS có thể ẩn đối tượng có thật).
- * listParam (Thu chi lượt 20): tên tham số DANH SÁCH chứa các tên này, chỉ khi thao tác luôn xem trước (runtime suy từ danh mục). */
-export function nameUnresolvedDetail({ field, wanted, why, candidates = [], more = false, listParam }) {
+ * listParam (Thu chi lượt 20): tên tham số DANH SÁCH chứa các tên này, chỉ khi thao tác luôn xem trước (runtime suy từ danh mục).
+ * ask (review #595, learning.propose): tên chưa nêu luôn hỏi người dùng chọn — không tự chọn gợi ý (quy tắc DẠY cho cả công ty; ứng viên
+ * xếp theo thứ tự danh mục, không theo độ khớp). */
+export function nameUnresolvedDetail({ field, wanted, why, candidates = [], more = false, listParam, ask = false }) {
   if (!Object.hasOwn(LABELS, field) || typeof wanted !== 'string' || !Array.isArray(candidates) || !(why === undefined || NAME_WHYS.includes(why)) ||
-      !(listParam === undefined || (typeof listParam === 'string' && LIST_PARAM.test(listParam)))) throw new TypeError('invalid_name_detail');
+      !(listParam === undefined || (typeof listParam === 'string' && LIST_PARAM.test(listParam))) || typeof ask !== 'boolean') throw new TypeError('invalid_name_detail');
   const label = LABELS[field], Label = `${label[0].toUpperCase()}${label.slice(1)}`;
   const names = candidates.slice(0, 8).map(entry => entry.buildingName ? `${entry.name} (${entry.buildingName})` : entry.name).map(name => String(name).replace(CONTROL, ' ').trim());
   const list = `${names.join(', ')}${more || candidates.length > 8 ? ', …' : ''}`;
   const kind = why ?? (candidates.length ? 'ambiguous' : 'not_visible');
   // C3n (nghiệm thu TC c3m/c3n A14): hạng mục chi có ĐÚNG MỘT gợi ý ⇒ xem trước ngay với gợi ý đó (bản xem trước nêu hạng mục) rồi hỏi đồng ý
   // MỘT lần — người dùng vẫn quyết trên bản xem trước; hỏi riêng "chọn hạng mục X?" rồi mới xem trước làm thừa một lượt hỏi.
-  if (kind === 'unspecified' && field === 'category' && names.length === 1 && !more)
+  if (!ask && kind === 'unspecified' && field === 'category' && names.length === 1 && !more)
     return `Chưa nêu ${label}; gợi ý duy nhất: ${list} — gọi lại NGAY với category = gợi ý này để lấy bản xem trước rồi hỏi người dùng đồng ý một lần (nêu rõ hạng mục); họ muốn hạng mục khác thì xem trước lại.`;
   // Thu chi lượt 20 (nghiệm thu c3q A04: "sơn lại tường phòng 302" ⇒ gợi ý "Sửa chữa xây dựng, Mua đồ điện máy", câu "hỏi người dùng chọn một"
   // ⇒ người dùng đáp "ok", bot hỏi mãi): NHIỀU gợi ý hạng mục ⇒ như C3n — xem trước ngay với gợi ý hợp nội dung nhất, bản xem trước nêu hạng mục
   // đã chọn và gợi ý còn lại, người dùng vẫn quyết trên bản xem trước. Gợi ý xếp theo độ khớp (gợi ý của hàm dùng chung, rồi số từ nội dung
   // trùng, bằng nhau thì thứ tự danh mục — public.hermes_expense_category_pick_v1). CHỈ hạng mục: người, toà, phòng, sổ, khách … vẫn hỏi chọn.
-  if (kind === 'unspecified' && field === 'category' && names.length)
+  if (!ask && kind === 'unspecified' && field === 'category' && names.length)
     return `Chưa nêu ${label}; gợi ý: ${list} (gợi ý đầu khớp nhất) — gọi lại NGAY với category = gợi ý hợp nội dung nhất để lấy bản xem trước, nêu rõ hạng mục đã chọn và gợi ý còn lại; người dùng muốn hạng mục khác thì xem trước lại.`;
   // Công việc (nghiệm thu c3s 28/10 CV-B01: "kiểm đồng hồ điện các toà Nathan quản lý" ⇒ gợi ý loại việc "check, checkin, decor, giặt, làm", câu
   // "hỏi người dùng chọn một" ⇒ người dùng đáp "ok", thừa hai lượt): loại việc cũng là phân loại như hạng mục ⇒ xem trước ngay với loại hợp nội
   // dung nhất, bản xem trước nêu loại việc, người dùng vẫn quyết trên bản xem trước. Gợi ý loại việc KHÔNG xếp theo độ khớp ⇒ không nói "gợi ý đầu".
-  if (kind === 'unspecified' && field === 'jobType' && names.length)
+  if (!ask && kind === 'unspecified' && field === 'jobType' && names.length)
     return `Chưa nêu ${label}; gợi ý: ${list} — gọi lại NGAY với jobType = gợi ý hợp nội dung việc nhất để lấy bản xem trước, nêu rõ loại việc đã chọn; người dùng muốn loại khác thì xem trước lại.`;
   if (kind === 'unspecified') return names.length ? `Chưa nêu ${label}; gợi ý: ${list} — hỏi người dùng chọn một, không tự chọn.` : `Chưa nêu ${label}; hỏi người dùng.`;
   // outside_scope: câu tĩnh, không bao giờ nêu tên ứng viên (SQL không trả tên ngoài phạm vi được ghi; review #253).

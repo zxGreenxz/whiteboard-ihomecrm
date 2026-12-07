@@ -49,7 +49,10 @@ const exact = (value, required, optional = []) => data(value) && required.every(
   Object.keys(value).every(key => required.includes(key) || optional.includes(key));
 const emptyReceipt = value => data(value) && Object.keys(value).length === 0 && Object.isFrozen(value);
 const content = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }], isError: false });
-const shortText = (value, max) => typeof value === 'string' && value.length > 0 && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
+// max = ĐIỂM MÃ, như SQL cắt / đếm (left(w, 300), char_length): đếm .length UTF-16 thì cảnh báo 300 ký tự có emoji (SQL đã cắt đúng
+// trần) thành "sai khuôn" và hỏng cả bản xem trước (review C2). ≤ max điểm mã ⇒ ≤ 2·max đơn vị UTF-16: so .length trước, khỏi trải chuỗi dài.
+const shortText = (value, max) => typeof value === 'string' && value.length > 0 && value.length <= 2 * max && [...value].length <= max &&
+  !/[\x00-\x1f\x7f]/.test(value);
 const candidatesOf = value => Array.isArray(value) && value.length <= 8 && value.every(entry => exact(entry, ['name'], ['buildingName']) &&
   shortText(entry.name, 120) && (entry.buildingName === undefined || shortText(entry.buildingName, 120)));
 // Kết quả của thao tác ĐÃ GHI lớn hơn mức này ⇒ trả applied gọn (result null, resultOmitted) thay vì để broker từ chối vì quá
@@ -158,8 +161,10 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     }
     const listParam = action === null || action.class === 'reversible' ? undefined : Object.entries(action.params)
       .find(([, spec]) => spec.kind === 'list' && spec.item.kind === 'name' && spec.item.of === outcome.field)?.[0];
+    // Review #595: learning.propose DẠY quy tắc cho cả công ty, ứng viên SQL xếp theo thứ tự danh mục ⇒ hạng mục chưa nêu thì hỏi người dùng.
     return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
-      detail: mark(nameUnresolvedDetail({ field: outcome.field, wanted: outcome.wanted, why: outcome.why, candidates, more: outcome.more === true, listParam })) });
+      detail: mark(nameUnresolvedDetail({ field: outcome.field, wanted: outcome.wanted, why: outcome.why, candidates, more: outcome.more === true, listParam,
+        ask: plan.action === 'learning.propose' })) });
   }
 
   return Object.freeze({
