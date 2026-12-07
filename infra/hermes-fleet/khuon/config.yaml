@@ -43,6 +43,11 @@ agent:
     - browser
     - code_execution
     - clarify
+# Tin đến khi bot đang bận: xếp hàng cho lượt sau thay vì ngắt lượt đang chạy ("Interrupting current task"). Khoá có ở
+# Hermes v0.22.2 (d923a5eb): hermes_cli/config_defaults.py dòng 830 display.busy_input_mode, mặc định interrupt, nhận
+# interrupt | queue | steer (gateway/run_config_loaders.py dòng 240); một giá trị chung cho mọi nền tảng, kể cả adapter plugin.
+display:
+  busy_input_mode: queue
 onboarding:
   seen:
     busy_input_prompt: true

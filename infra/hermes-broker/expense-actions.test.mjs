@@ -78,12 +78,69 @@ test('bảng kê dùng đúng orderId Zalo, chứng từ và quyền; không nh�
   const duplicate = setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', field: 'voucher',
     wanted: item.content, why: 'ambiguous', candidates: [{ name: 'PC2612070' }], more: false }) });
   const blocked = await duplicate.call({ action, params });
+  // Đợt 3 (điểm mở review #583): câu nghi trùng nêu lối ra là bản xem trước + «ok», không dặn gửi lại lệnh.
   assert.deepEqual([blocked.outcome, blocked.applied, blocked.detail], ['needs_input', false,
-    'CRM đã có phiếu PC2612070 khớp với khoản “Vệ sinh thiết bị”. Chưa ghi phiếu nào từ bảng kê này. Anh/chị vui lòng đối chiếu phiếu đã có với chứng từ.']);
+    'CRM đã có phiếu PC2612070 khớp với khoản “Vệ sinh thiết bị”. Chưa ghi phiếu nào từ bảng kê này. Không nhờ người dùng gửi lại lệnh: '
+      + 'nêu dòng này cùng mã phiếu cũ trong bản xem trước; người gửi trả lời «ok» là vẫn lập cả dòng này.']);
+  assert.doesNotMatch(blocked.detail, /gửi lại lệnh kèm|gửi lại hai ảnh/);
   const malformed = setup(t, { action: keys, respond: (_req,hooks) => {
     hooks.onDispatch(); return { kind: 'applied', result: { ...result, photoCount: 1 } };
   } });
   await assert.rejects(malformed.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'action_outcome_unknown', requestId: orderId });
+});
+
+// Đợt 3 (TC2, TC8, TC11 ở tầng hợp đồng công cụ): lệnh chờ xác nhận trả bản xem trước khuôn đóng KHÔNG token; mô hình không có
+// tham số / token nào để tự xác nhận (mọi trường lạ bị chặn trước SQL); khuôn lệch ⇒ backend_unavailable.
+test('bảng kê chờ xác nhận: bản xem trước không token, nêu dòng nghi trùng; không có đường nào để mô hình tự xác nhận', async t => {
+  const action = 'expense.statement_create', orderId = id('7');
+  const keys = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
+  const items = [{ sourceRow: 1, content: 'Vệ sinh máy lạnh', buildingName: 'Toà Thử', amount: 160000 },
+    { sourceRow: 2, content: 'Nạp gas máy lạnh', buildingName: 'Toà Thử', roomName: '201', amount: 250000 }];
+  const photos = ['a', 'b'].map(digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 100 }));
+  const totals = { count: 2, expense: 410000, offset: 0, paid: 410000 };
+  const params = { orderId, items, photos, totals };
+  const line = 'Trả lời "ok" vào tin này để lập 2 phiếu chi, tổng 410.000 đ, ngày lập 05/12/2026, kể cả 1 dòng nghi trùng · mã XT-ACDE34';
+  const shown = { voucherCount: 2, totals, voucherDate: '2026-12-05', rows: [
+    { sourceRow: 1, building: 'Toà Thử', amount: 160000, content: 'Vệ sinh máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' },
+    { sourceRow: 2, building: 'Toà Thử', room: '201', amount: 250000, content: 'Nạp gas máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' }],
+  duplicates: [{ sourceRow: 2, code: 'PCTHU01', voucherDate: '2026-11-20' }], line };
+  const env = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: shown }) });
+  const out = await env.call({ action, params });
+  assert.deepEqual(Object.keys(out).sort(), ['action', 'applied', 'dongXacNhan', 'huongDan', 'outcome', 'preview', 'requestId']);
+  assert.deepEqual([out.outcome, out.applied, out.action, out.requestId], ['awaiting_reply', false, action, orderId]);
+  const { line: _line, ...visible } = shown;
+  assert.deepEqual([out.preview, out.dongXacNhan], [visible, line], 'dòng xác nhận của máy chủ đi riêng, mô hình chép nguyên văn');
+  assert.match(out.huongDan, /ĐÚNG MỘT tin xem trước/); assert.match(out.huongDan, /trả lời ok là vẫn lập cả các dòng này/);
+  assert.match(out.huongDan, /dongXacNhan chép NGUYÊN VĂN/);
+  // Nit 6: người gửi không được xem phiếu cũ ⇒ dòng nghi trùng chỉ còn số dòng.
+  const hidden = { ...shown, duplicates: [{ sourceRow: 2 }] };
+  const masked = await setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: hidden }) }).call({ action, params });
+  assert.deepEqual(masked.preview.duplicates, [{ sourceRow: 2 }]);
+  assert.equal(JSON.stringify(out).includes('confirmToken'), false);
+  assert.deepEqual(Object.keys(env.requests[0]).sort(), ['action', 'op', 'params', 'phase', 'requestId']);
+  assert.equal(env.requests[0].phase, 'auto');
+  // Không có đường tự xác nhận: token, câu đồng ý, requestId khác bị từ chối; mọi trường lạ (cờ "đã xác nhận") bị chặn trước SQL.
+  const before = env.requests.length;
+  for (const extra of [{ consentText: 'ok' }, { confirmToken: 'cf_' + 'a'.repeat(43) }, { requestId: id('3') }])
+    await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action, params, ...extra }), { code: 'invalid_request' });
+  for (const forged of [{ ...params, confirmed: true }, { ...params, consent: 'ok' }, { ...params, confirmMessageId: '123' },
+    { ...params, items: [{ ...items[0], confirmed: true }, items[1]] }]) {
+    const refused = await env.call({ action, params: forged });
+    assert.equal(refused.outcome, 'needs_input', JSON.stringify(Object.keys(forged)));
+  }
+  assert.equal(env.requests.length, before, 'no forged confirmation reaches SQL');
+  for (const bad of [{ ...shown, confirmToken: 'cf_x' }, { ...shown, voucherCount: 3 }, { ...shown, rows: [shown.rows[0], { ...shown.rows[1], amount: 1 }] },
+    { ...shown, duplicates: [{ sourceRow: 9, code: 'PCTHU01', voucherDate: '2026-11-20' }] },
+    { ...shown, duplicates: [{ sourceRow: 2, code: 'PCTHU01', voucherDate: '2026-11-20', createdBy: 'Người khác' }] },
+    { ...shown, duplicates: [{ sourceRow: 2, code: 'PCTHU01' }] }, { ...shown, totals: { ...totals, paid: 1 } },
+    { ...shown, line: undefined }, { ...shown, line: line.replace('410.000', '400.000') }, { ...shown, line: line.replace('XT-ACDE34', 'XT-ACDE30') },
+    { ...shown, line: line.replace('05/12/2026', '04/12/2026') }, { ...shown, line: line.replace(', kể cả 1 dòng nghi trùng', '') },
+    { ...shown, line: line.replace('"ok"', '“ok”') }]) {
+    const broken = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: bad }) });
+    await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' });
+  }
+  const tokenShaped = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: shown, basis: 'b'.repeat(32), resolved: {}, confirm: 'required' }) });
+  await assert.rejects(tokenShaped.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' });
 });
 
 // 04/12/2026 (bot lấy ngày làm dịch vụ trên ảnh làm ngày phiếu, báo sai "kỳ tháng 11 đã chốt"): ngày lập / kỳ chỉ ở cấp bảng; khoá kỳ theo số dòng và
@@ -113,7 +170,10 @@ test('bảng kê: không nhận ngày / kỳ theo dòng; ngày chung chuyển ng
   // 05/12/2026: câu nêu đúng các cụm SQL nhận và một câu mẫu để hỏi lại; ngày / kỳ sau hôm nay có câu riêng.
   assert.match(asked.detail, /^Bảng kê chỉ nhận ngày lập chung \(voucherDate\) khi chính tin lệnh của người dùng nêu ngày ngay sau "ngày lập", [^\n]*"lấy ngày" \(vd "ngày lập 03\/12", "lập ngày hôm qua"\); ngày làm dịch vụ, ngày in trên ảnh chứng từ không tính\.[^\n]*vd "lập lại, ngày lập 03\/12"\.$/);
   for (const [facts, start] of [[{ field: 'period', why: 'not_said' }, /^Bảng kê chỉ nhận kỳ chung \(period\) khi chính tin lệnh của người dùng nêu kỳ ngay sau "kỳ tháng", [^\n]*vd "lập lại, kỳ tháng 11"\.$/],
-    [{ field: 'voucherDate', why: 'future' }, /^Ngày lập chung \(voucherDate\) không được sau hôm nay \(giờ Việt Nam\)/], [{ field: 'period', why: 'future' }, /^Kỳ chung \(period\) không được sau hôm nay/]]) {
+    [{ field: 'voucherDate', why: 'future' }, /^Ngày lập chung \(voucherDate\) không được sau hôm nay \(giờ Việt Nam\)/], [{ field: 'period', why: 'future' }, /^Kỳ chung \(period\) không được sau hôm nay/],
+    // 05/12/2026 (Đợt 3): ngày / kỳ lùi quá 12 tháng có câu riêng.
+    [{ field: 'voucherDate', why: 'too_old' }, /^Ngày lập chung \(voucherDate\) lùi quá 12 tháng so với hôm nay \(giờ Việt Nam\) nên không nhận\./],
+    [{ field: 'period', why: 'too_old' }, /^Kỳ chung \(period\) lùi quá 12 tháng/]]) {
     const other = setup(t, { action: keys, respond: () => ({ kind: 'rejected', reason: 'invalid_params', facts }) });
     const out = await other.call({ action, params: { ...params, [facts.field]: facts.field === 'period' ? '2026-10' : '2026-10-12' } });
     assert.equal(out.outcome, 'needs_input', JSON.stringify(facts)); assert.match(out.detail, start);

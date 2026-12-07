@@ -213,6 +213,18 @@ export function confirmationRequired({ action, requestId, preview, warnings, con
     huongDan: consent === 'reversible' ? `${CONFIRM_GUIDANCE}${CONSENT_CONFIRM_NOTE_REVERSIBLE}` : consent ? `${CONFIRM_GUIDANCE}${CONSENT_CONFIRM_NOTE}` : CONFIRM_GUIDANCE };
 }
 
+// Đợt 3: lệnh bảng kê Zalo chờ xác nhận. Không có confirmToken: chỉ tin «ok» thật của người gửi, gắn vào đúng tin xem trước có
+// dòng xác nhận (mã) của máy chủ, do worker ghi nhận, mở được lần ghi; mô hình gọi lại với đúng kế hoạch sau khi kênh báo đã xác nhận.
+export const STATEMENT_REPLY_GUIDANCE = 'CHƯA ghi phiếu nào. Gửi người dùng ĐÚNG MỘT tin xem trước: số phiếu, tổng chi, ngày lập (dd/mm/yyyy), '
+  + 'toà, sổ và hạng mục từng dòng. Có duplicates thì nêu từng dòng (số dòng bảng kê, kèm mã phiếu cũ và ngày lập phiếu cũ nếu có) và câu '
+  + '"trả lời ok là vẫn lập cả các dòng này". Dòng CUỐI của tin phải là dongXacNhan chép NGUYÊN VĂN (không sửa chữ, dấu, mã); thiếu dòng này '
+  + 'thì «ok» không có hiệu lực. Không gọi lại thao tác này cho tới khi kênh báo người gửi đã xác nhận; người dùng sửa nội dung thì gọi lại '
+  + 'với kế hoạch đã sửa để lấy bản xem trước và dòng xác nhận mới.';
+export function statementAwaitingReply({ action, requestId, preview }) {
+  const { line, ...shown } = preview;
+  return { outcome: 'awaiting_reply', applied: false, action, requestId, preview: shown, dongXacNhan: line, huongDan: STATEMENT_REPLY_GUIDANCE };
+}
+
 export const NAME_FIELDS = Object.freeze(['building', 'room', 'jobType', 'customer', 'person', 'voucher', 'invoice', 'category', 'cashbook', 'job',
   'recurrence']);
 // unspecified (trang Công việc, Đợt 2b): người dùng chưa nêu trường này (wanted rỗng); candidates là gợi ý để hỏi lại một câu (Q31).

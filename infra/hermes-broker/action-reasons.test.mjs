@@ -157,10 +157,10 @@ test('mcp-http: action_rejected chuyển đúng reason + câu tĩnh; reason lạ
   problem = actionRejected('period_locked', { lock: 'cashbook', unit: 'row', month: '2026-12', building: 'Toà A', cashbook: 'Tiền mặt A',
     through: '2026-12-05', rows: '1-5', today: 'locked' });
   assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'period_locked', detail: 'Không ghi được. Dòng 1–5 (số dòng bảng kê): sổ quỹ "Tiền mặt A" '
-    + 'đã chốt tới ngày 05/12/2026, ngày phiếu thuộc tháng 12/2026 (Toà A). Hôm nay cũng thuộc khoá này. Cách xử lý: nhờ người giữ sổ mở lại sổ quỹ.' });
+    + 'đã chốt tới ngày 05/12/2026, ngày phiếu thuộc tháng 12/2026 (Toà A). Ngày hôm nay cũng đang bị khoá. Cách xử lý: nhờ người giữ sổ mở lại sổ quỹ.' });
   problem = actionRejected('period_locked', { lock: 'profit', unit: 'item', month: '2026-12', building: 'Tòa B', rows: '2', today: 'locked' });
   assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'period_locked', detail: 'Không ghi được. Khoản 2: ngày phiếu rơi vào tháng 12/2026 '
-    + 'của Tòa B, tháng này đã chốt lợi nhuận. Hôm nay cũng thuộc khoá này. Cách xử lý: nhờ chủ công ty mở khoá tháng ở tab Chốt LN.' });
+    + 'của Tòa B, tháng này đã chốt lợi nhuận. Ngày hôm nay cũng đang bị khoá. Cách xử lý: nhờ chủ công ty mở khoá tháng ở tab Chốt LN.' });
   assert.match(actionRejected('period_locked', { lock: 'profit', unit: 'item', month: '2026-10', building: 'TOA 3', rows: '2' }).detail, /của TOA 3, tháng này/);
   assert.match(actionRejected('period_locked', { lock: 'profit', unit: 'item', month: '2026-10', building: 'Toàn Phát', rows: '2' }).detail, /của toà Toàn Phát, tháng này/);
   assert.equal(actionRejected('period_locked', { lock: 'profit', unit: 'item', month: '2026-10', building: 'A1', rows: '2', today: 'yes' }).detail,

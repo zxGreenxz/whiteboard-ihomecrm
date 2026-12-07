@@ -65,6 +65,26 @@ _STATEMENT_ORDER_PROMPT = (
     "tra crm_action_status theo requestId. Báo số phiếu, số ảnh, trạng thái duyệt theo kết quả CRM đã xác minh."
 )
 
+# Đợt 3: lệnh do kênh cấp từ chữ lỏng (không đúng mẫu) chỉ được xem trước; CRM chỉ ghi sau khi chính người gửi
+# trả lời «ok» vào ĐÚNG tin xem trước (tin có dòng xác nhận kèm mã do CRM dựng) và kênh ghi nhận tin đó. Mô hình không có
+# cách tự xác nhận: kênh chỉ ghi nhận tin bot đã gửi thật có dòng xác nhận, và chỉ «ok» gắn vào tin đó.
+_STATEMENT_DRAFT_PROMPT = (
+    "Chủ cuộc trò chuyện muốn lập phiếu chi theo bảng kê kèm hai ảnh; lệnh này CẦN XÁC NHẬN. "
+    "Mã lệnh do kênh xác minh là {order_id}. Đọc hai ảnh và toàn bộ chữ người gửi trong lượt này (hạng mục, ngày lập hoặc kỳ họ nói), "
+    "giữ số dòng gốc, đối chiếu tổng chi, khoản bù trừ và số đã thanh toán. Chuẩn bị từng ảnh bằng zalo_stage_voucher_photo với đúng hai "
+    "mã zimg_ của lượt này, rồi gọi crm_action_run expense.statement_create một lần, orderId và requestId là mã lệnh này. "
+    "Kết quả awaiting_reply là CHƯA ghi: gửi đúng MỘT tin xem trước theo huongDan (số phiếu, tổng chi, ngày lập, sổ, hạng mục từng dòng, "
+    "dòng nghi trùng nếu có); dòng CUỐI của tin là dongXacNhan chép NGUYÊN VĂN (kể cả mã XT-). Không gọi lại cho tới khi kênh báo "
+    "người gửi đã xác nhận; «ok» mà kênh không báo đã xác nhận thì gọi lại để lấy bản xem trước rồi gửi lại, không ghi."
+)
+_STATEMENT_CONFIRMED_PROMPT = (
+    "Kênh đã ghi nhận chính người gửi trả lời «ok» vào tin xem trước của lệnh lập phiếu chi theo bảng kê {order_id}. "
+    "Chuẩn bị lại từng ảnh bằng zalo_stage_voucher_photo với đúng hai mã zimg_ của album đó, rồi gọi crm_action_run "
+    "expense.statement_create với ĐÚNG kế hoạch đã xem trước (cùng dòng, số tiền, hạng mục, ngày lập), orderId và requestId là mã lệnh này. "
+    "CRM trả bản xem trước mới (mã mới) thì kế hoạch, ngày lập hoặc dòng nghi trùng đã đổi: gửi lại bản xem trước với dòng xác nhận mới, "
+    "không tự ghi. Kết quả chưa rõ thì tra crm_action_status theo requestId. Báo số phiếu, số ảnh, trạng thái duyệt theo kết quả CRM đã xác minh."
+)
+
 # Photo channel (design docs/plans/hermes-crm/ANH-ZALO-HERMES.md §5, §8.3). The worker
 # delivers media only to a poll that declares `accept`; an older worker answers 400
 # and this adapter stays text-only until the next attempt.
@@ -130,13 +150,26 @@ def _media_event_valid(raw):
     return True
 
 
+_ORDER_ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+
+
 def _statement_order_line(raw, refs):
     order_id = raw.get("statementOrderId")
-    if not isinstance(order_id, str) or not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", order_id):
+    if not isinstance(order_id, str) or not re.fullmatch(_ORDER_ID, order_id):
         return None
     if len(raw["media"]) != 2 or len(refs) != 2 or any(not ref for _, ref, _ in refs):
         return None
+    if raw.get("statementConfirm") is True:
+        return f"[Lệnh lập phiếu chi theo bảng kê, cần xác nhận: orderId={order_id}]"
     return f"[Lệnh lập phiếu chi theo bảng kê: orderId={order_id}]"
+
+
+def _statement_confirmed_line(raw):
+    """Plain text event the worker recorded as the sender's «ok» for a statement preview."""
+    order_id = raw.get("statementOrderId")
+    if raw.get("statementConfirmed") is not True or not isinstance(order_id, str) or not re.fullmatch(_ORDER_ID, order_id):
+        return None
+    return f"[Người gửi đã xác nhận bản xem trước của lệnh lập phiếu chi theo bảng kê: orderId={order_id}]"
 
 
 def _settings():
@@ -418,6 +451,9 @@ class ZaloNativeAdapter(BasePlatformAdapter):
             # Photo bytes must be fetched before the ack, which releases them in the worker.
             message_type, media_urls, media_types = MessageType.TEXT, [], []
             statement_verified = False
+            confirmed = _statement_confirmed_line(raw) if plain and "statementCachedPhotos" not in raw else None
+            if confirmed:
+                text = "\n".join((text, confirmed))
             if raw.get("notice") is not None:
                 text = _notice_text(raw["notice"], raw["parts"])
             elif not plain:
@@ -430,9 +466,16 @@ class ZaloNativeAdapter(BasePlatformAdapter):
                 text = "\n".join(part for part in (text, *lines) if part)
                 if media_urls:
                     message_type = MessageType.PHOTO
+            if statement_verified:
+                prompt = (_STATEMENT_DRAFT_PROMPT if raw.get("statementConfirm") is True else _STATEMENT_ORDER_PROMPT).format(
+                    order_id=raw["statementOrderId"])
+            elif confirmed:
+                prompt = _STATEMENT_CONFIRMED_PROMPT.format(order_id=raw["statementOrderId"])
+            else:
+                prompt = _SALE_NOTICE_PROMPT
             event = MessageEvent(
                 text=text, message_type=message_type, media_urls=media_urls, media_types=media_types,
-                channel_prompt=_STATEMENT_ORDER_PROMPT.format(order_id=raw["statementOrderId"]) if statement_verified else _SALE_NOTICE_PROMPT,
+                channel_prompt=prompt,
                 user_id=self._paired_uid, message_id=raw["messageId"],
                 timestamp=datetime.fromtimestamp(raw["sentAt"] / 1000, timezone.utc),
                 source=SessionSource(platform=self.platform, chat_id=self._paired_uid, chat_type="dm",
