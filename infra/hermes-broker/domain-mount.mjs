@@ -12,6 +12,9 @@ const fail = code => { throw new BrokerError(code); };
 const CONTEXT_PERMISSION = 'assistant.context.read';
 const TOKEN = /^hc_[A-Za-z0-9_-]{43}$/;
 const ids = value => Array.isArray(value) && value.length <= 256 && value.every(domainId) && new Set(value).size === value.length;
+// Review C2 (Đợt 5): lỗi đọc quy tắc công ty mà crm_auth_context vẫn giữ là lỗi: huỷ / hết giờ của chính lời gọi, và lỗi quyền-phiên (người
+// hỏi có thể vừa mất quyền đọc công ty — không biến thành ngữ cảnh "thành công"). Mọi lỗi khác (RPC lỗi, khuôn lệch, quá trần) ⇒ null.
+const COMPANY_RULES_FATAL = Object.freeze(['timeout', 'unauthorized', 'forbidden', 'context_changed']);
 const digest = value => createHash('sha256').update(value).digest('hex');
 // crm_auth_context (B5d): tên công ty + danh bạ toà của phạm vi đọc rộng nhất, qua JWT người hỏi (RLS quyết định).
 const contextInput = input => {
@@ -43,19 +46,29 @@ function createContextDirectory({ connectionStore, crypto, resolver, clock }) {
       issued.set(receipt, { tokenDigest, accessToken: material.accessToken, expiresAt: material.expiresAt, input, userId: c.userId, deadline: clock() + 30000 });
       return receipt;
     },
-    async finalizeContext(token, receipt, { signal } = {}) {
+    // onCompanyRulesUnavailable (tuỳ chọn, broker truyền): gọi khi quy tắc công ty đọc hỏng và được hạ xuống null — broker ghi mã cố định
+    // company_rules_unavailable (tool_call_timing), không nội dung quy tắc hay thông điệp lỗi. null do hàm SQL chưa có (PGRST202) không gọi.
+    async finalizeContext(token, receipt, { signal, onCompanyRulesUnavailable } = {}) {
       check(signal);
       const value = issued.get(receipt); issued.delete(receipt);
       if (!value || typeof token !== 'string' || digest(token) !== value.tokenDigest) fail('context_changed');
       if (value.expiresAt <= clock()) fail('unauthorized');
       if (value.deadline <= clock()) fail('timeout');
       const { organizationId, buildingIds, contextVersion } = value.input, { accessToken, tokenDigest, userId } = value;
-      const [organizationName, userName, buildings] = await Promise.all([
+      // Đợt 5: quy tắc chữ ĐANG áp dụng của công ty (đã qua quản trị duyệt); null = hàm SQL chưa có hoặc (review C2) đọc hỏng — một
+      // quy tắc hỏng không được làm hỏng tên công ty / người dùng / danh bạ toà của mọi người trong công ty.
+      const companyRulesRead = resolver.companyRules({ accessToken, organizationId, signal, optional: true }).catch(error => {
+        if (signal.aborted || COMPANY_RULES_FATAL.includes(error?.code)) throw error;
+        if (typeof onCompanyRulesUnavailable === 'function') { try { onCompanyRulesUnavailable(); } catch { /* never changes the outcome */ } }
+        return null;
+      });
+      const [organizationName, userName, buildings, companyRules] = await Promise.all([
         resolver.organizationName({ accessToken, organizationId, tokenDigest, contextVersion, signal, optional: true }),
         resolver.userName({ accessToken, userId, tokenDigest, contextVersion, signal, optional: true }),
-        buildingIds.length ? resolver.directory({ accessToken, organizationId, buildingIds, tokenDigest, contextVersion, label: CONTEXT_PERMISSION, signal, optional: true }) : []]);
+        buildingIds.length ? resolver.directory({ accessToken, organizationId, buildingIds, tokenDigest, contextVersion, label: CONTEXT_PERMISSION, signal, optional: true }) : [],
+        companyRulesRead]);
       check(signal);
-      return { organizationName, userName, buildings: buildings === null ? null : structuredClone(buildings) };
+      return { organizationName, userName, buildings: buildings === null ? null : structuredClone(buildings), companyRules };
     },
   });
 }

@@ -197,6 +197,52 @@ test('action_rejected forwards reason, static detail and a relative web link onl
     assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'cancel_blocked', detail: ACTION_REASONS.cancel_blocked.text }, String(bad));
   }
   assert.equal(actionRejected('task_not_open', 'https://example.invalid').link, undefined, 'actionRejected bỏ link sai khuôn');
+  // Bảng kê Đợt 4 (review #588 Nit 1): lỗi ở phiếu THU của dòng thu hồi thứ k ⇒ incomeItem k + câu "Dòng thu hồi incomes#k: "; khuôn lệch
+  // (kèm item, ngoài 1–30, câu không khớp) ⇒ chỉ còn mã lỗi. incomeItem ngoài khuôn đi cùng câu tĩnh (khớp câu so) cũng bị chặn: khoảng
+  // 1–30 được kiểm riêng, không chỉ dựa vào phép so câu.
+  const income = k => Object.assign(actionRejected('crm_refused'), { incomeItem: k, detail: `Dòng thu hồi incomes#${k}: ${ACTION_REASONS.crm_refused.text}` });
+  problem = income(2);
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'crm_refused', detail: `Dòng thu hồi incomes#2: ${ACTION_REASONS.crm_refused.text}`, incomeItem: 2 });
+  const staticText = k => Object.assign(actionRejected('crm_refused'), { incomeItem: k });
+  for (const bad of [Object.assign(income(2), { item: 4 }), income(31), Object.assign(income(2), { incomeItem: 3 }), income('2'),
+    staticText(31), staticText(0), staticText('2'), staticText(1.5)]) {
+    problem = bad;
+    assert.deepEqual(await invoke(), { error: 'action_rejected' }, JSON.stringify([bad.item, bad.incomeItem]));
+  }
+});
+
+// Đợt 5 bot Zalo (quy tắc công ty): lỗi thật của learning.decide / learning.propose tới mô hình đúng câu tĩnh + số đề xuất "#N" của SQL
+// (actionFacts); số lệch khuôn hay câu khác ⇒ chỉ còn mã lỗi. Câu thật nêu lý do VÀ việc làm tiếp.
+test('action_rejected của quy tắc công ty: câu thật tới người dùng nêu lý do, việc làm tiếp và số đề xuất', async t => {
+  let problem = null;
+  const server = createMcpHttpServer({ broker: { callTool: async () => { throw problem; } } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const invoke = async () => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/mcp`, { method: 'POST', headers: {
+      'content-type': 'application/json', authorization: `Bearer hc_${'a'.repeat(43)}` }, body: JSON.stringify(call('crm_action_run', { action: 'learning.decide' })) });
+    const body = await response.json(); assert.equal(response.status, 200); assert.equal(body.result.isError, true);
+    return JSON.parse(body.result.content[0].text);
+  };
+  problem = actionRejected('learning_rule_approver_required', { numbers: '#1, #3' });
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'learning_rule_approver_required',
+    detail: 'Quy tắc hạng mục chỉ do chủ công ty / quản trị hệ thống có quyền Sửa loại thu chi duyệt; chưa duyệt gì. '
+      + 'Bỏ thì được; muốn áp dụng, nhờ người đó duyệt trên web. Đề xuất cần người đó duyệt: #1, #3.' });
+  problem = actionRejected('learning_rule_keywords_full', { numbers: '#2' });
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'learning_rule_keywords_full',
+    detail: 'Hạng mục đích đã đủ 60 từ khoá; chưa duyệt gì. Nhờ quản trị gỡ bớt từ khoá ở màn hạng mục trên web, hoặc bỏ đề xuất đó. Đề xuất vướng: #2.' });
+  problem = actionRejected('learning_rule_capacity');
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'learning_rule_capacity', detail: ACTION_REASONS.learning_rule_capacity.text });
+  assert.match(ACTION_REASONS.learning_rule_capacity.text, /ngừng bớt quy tắc ở tab Bài học/);
+  problem = actionRejected('learning_rule_rate_limited');
+  assert.deepEqual(await invoke(), { error: 'action_rejected', reason: 'learning_rule_rate_limited', detail: ACTION_REASONS.learning_rule_rate_limited.text });
+  // Số lệch khuôn bị actionRejected bỏ (chỉ câu tĩnh); câu ghép tay hay dữ kiện gán sau ⇒ chỉ còn mã lỗi.
+  assert.equal(actionRejected('learning_rule_category_unusable', { numbers: '1; DROP' }).facts, undefined);
+  for (const bad of [Object.assign(actionRejected('learning_rule_category_unusable', { numbers: '#4' }), { facts: { numbers: '#4 và #5' } }),
+    Object.assign(actionRejected('learning_rule_capacity'), { detail: 'Công ty đã đủ quy tắc.' })]) {
+    problem = bad;
+    assert.deepEqual(await invoke(), { error: 'action_rejected' });
+  }
 });
 
 // R2b (21/10): a read tool called the wrong way gets invalid_request with ONE of the static routing hints of

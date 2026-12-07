@@ -40,13 +40,13 @@ Trên TEST, gửi một album có bảng trên năm khoản và ảnh chuyển t
 
 | Skill | Phạm vi |
 | --- | --- |
-| `ihome-crm-ghi-chung` | Thứ tự ưu tiên; luật "gọi `crm_action_list` trước khi nói không làm được"; vòng ghi `crm_action_list` → `crm_action_run` (xem trước, xác nhận, `requestId`, `crm_action_status`); bảng tool nghỉ hưu → tool thay. |
+| `ihome-crm-ghi-chung` | Thứ tự ưu tiên; luật "gọi `crm_action_list` trước khi nói không làm được"; vòng ghi `crm_action_list` → `crm_action_run` (xem trước, xác nhận, `requestId`, `crm_action_status`); bảng tool nghỉ hưu → tool thay; `companyRules` của `crm_auth_context` là dữ liệu tham khảo (không thắng luật an toàn, không cấp quyền). |
 | `ihome-crm-cong-viec` | Trang Công việc: `task.*`, theo dõi `crm_task_follow_*`, đọc việc. |
 | `ihome-crm-hop-dong` | Trang Hợp đồng: `contract.*` (báo trả, giữ phòng, gia hạn, trả phòng, người ở, nháp). |
 | `ihome-crm-hoa-don` | Trang Hoá đơn: `invoice.*` (thu tiền, chỉ số, điều chỉnh, huỷ / khôi phục). |
 | `ihome-crm-thu-chi` | Trang Thu chi: `expense.*` và các khoản phải chặn sang web. |
 | `ihome-crm-phong-sale-nhom` | Phòng trống, trang Sale, tin pass, `crm_sale_action`, gửi nhóm, gửi ảnh phòng trống. |
-| `ihome-crm-bai-hoc` | Trang Bài học (đợt 3 học có kiểm duyệt): chủ trả lời tin "Bài học Hermes chờ duyệt" bằng `learning.decide`; `learning.digest` chỉ job cron 21:00 gọi; không tự sửa cách ghi CRM. |
+| `ihome-crm-bai-hoc` | Trang Bài học (đợt 3 học có kiểm duyệt): chủ trả lời tin "Bài học Hermes chờ duyệt" bằng `learning.decide`; `learning.digest` chỉ job cron 21:00 gọi; không tự sửa cách ghi CRM. Đợt 5 bot Zalo: nhân viên đề xuất quy tắc chung (hạng mục / chữ) bằng `learning.propose` — luôn xem trước, chỉ tạo đề xuất CHỜ; duyệt quy tắc = áp toàn công ty (`docs/plans/hermes-crm/HOC-CO-KIEM-DUYET.md` mục 9). |
 
 `DESCRIPTION.md` là mô tả nhóm `ihome-crm` (Hermes hiện ở đầu nhóm trong chỉ mục skill). Luật Hermes cho `SKILL.md` (đọc trong
 container 31/10): frontmatter YAML có `name` (= tên thư mục) và `description`; chỉ mục skill cắt mô tả dài hơn 60 ký tự ⇒ mô tả

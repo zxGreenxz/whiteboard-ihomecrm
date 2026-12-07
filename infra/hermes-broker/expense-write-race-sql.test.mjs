@@ -62,7 +62,14 @@ test('PG17 hai kết nối: web khoá dòng nghiệp vụ rồi mới khoá côn
   const db = adapter(hermes);
   t.after(async () => { db.close(); web.release(); watch.release(); await pool.end(); await Promise.all(clientEnds); cleanup(); });
   await expenseSetup(t, { database: db });
-  for (const [name, anchor] of Object.entries(LOCK_SITES)) assert.equal(STEP.split(anchor).length, 2, `${name}: câu khoá đúng một chỗ`);
+  // 04/12/2026: thân đang sống còn được vá kiểm trước khoá kỳ (20261204065229, sau các câu khoá NOWAIT) ⇒ đột biến dựng trên thân sống
+  // và phải lùi về đúng thân sống.
+  const live = (await watch.query(`SELECT pg_get_functiondef(p.oid) def,md5(replace(p.prosrc,chr(13),'')) m FROM pg_proc p
+    WHERE p.oid='app_private.hermes_expense_write_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb)'::regprocedure`)).rows[0];
+  for (const [name, anchor] of Object.entries(LOCK_SITES)) {
+    assert.equal(STEP.split(anchor).length, 2, `${name}: câu khoá đúng một chỗ`);
+    assert.equal(live.def.replaceAll('\r\n', '\n').split(anchor).length, 2, `${name}: câu khoá đúng một chỗ (thân sống)`);
+  }
   const insert = async (code, extra) => (await hermes.query(`INSERT INTO public.income_expenses(organization_id,user_id,code,type,name,building_id,account_id,voucher_date,
       total_amount,approval_status,posting_status,attachments) VALUES($1,$2,$3,'EXPENSE','mua bóng đèn',$4,$5,current_date,400000,$6,$7,$8) RETURNING id`,
     [ORG, USER, code, BUILDING, CASHBOOK, extra.status ?? 'UNAPPROVED', extra.posting ?? 'UNPOSTED', JSON.stringify(extra.images ?? [])])).rows[0].id;
@@ -151,7 +158,7 @@ test('PG17 hai kết nối: web khoá dòng nghiệp vụ rồi mới khoá côn
     await t.test(`đối chứng [${site}]: bỏ NOWAIT ⇒ 40P01`, async () => {
       const { webCall } = await interleave(WEB[webKind], ARGS[argKind]);
       await hermes.query('RESET ROLE');
-      await hermes.query(STEP.replace(LOCK_SITES[site], dropNowait(LOCK_SITES[site]))); // lùi cùng giao dịch
+      await hermes.query(live.def.replaceAll('\r\n', '\n').replace(LOCK_SITES[site], dropNowait(LOCK_SITES[site]))); // lùi cùng giao dịch
       await hermes.query('SET LOCAL ROLE authenticated');
       const hermesCall = await outcome(hermes.query(RPC, preview(action, rid(70 + n), params)));
       const webResult = await webCall;
@@ -161,5 +168,5 @@ test('PG17 hai kết nối: web khoá dòng nghiệp vụ rồi mới khoá côn
     });
   }
   assert.equal((await watch.query("SELECT md5(replace(prosrc,chr(13),'')) m FROM pg_proc WHERE oid='app_private.hermes_expense_write_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb)'::regprocedure"))
-    .rows[0].m, (await watch.query('SELECT md5($1) m', [STEP.slice(STEP.indexOf('$fn$') + 4, STEP.lastIndexOf('$fn$'))])).rows[0].m, 'đột biến đã lùi');
+    .rows[0].m, live.m, 'đột biến đã lùi');
 });

@@ -51,8 +51,10 @@ const REASONS = new Set(['photo_unavailable', 'photo_upload_failed', 'photo_clea
   // Trang Sale (crm_sale_action: cọc, giữ / bỏ giữ phòng đã rời cầu Sale, 05/11).
   'sale_deposit_web_only', 'sale_lock_via_contract',
   'zalo_deposit_ambiguous', 'zalo_deposit_held', 'zalo_deposit_locked', 'zalo_deposit_duplicate', 'zalo_deposit_expired',
-  // Trang Bài học (khung giờ tin tối 20:55–21:10 của learning.digest, 11/11).
-  'learning_digest_outside_window']);
+  // Trang Bài học (khung giờ tin tối 20:55–21:10 của learning.digest, 11/11; Đợt 5 bot Zalo: quy tắc công ty).
+  'learning_digest_outside_window', 'learning_rule_rate_limited', 'learning_rule_approver_required', 'learning_rule_category_unusable',
+  'learning_rule_keywords_full',
+  'learning_rule_capacity']);
 export const AUDIT_REASONS = Object.freeze([...REASONS]);
 const AUDIT_OWNERS = new Map();
 export class HostOwnershipError extends Error {

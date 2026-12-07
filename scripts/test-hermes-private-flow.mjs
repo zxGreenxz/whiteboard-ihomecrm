@@ -646,6 +646,12 @@ for (const spec of [
   { name: 'app_private.hermes_invoice_lookup_core_v3',
     sourcePath: 'supabase/migrations/20261104165619_hermes_invoice_collect_amount_pick_v1.sql',
     statementSha256: 'd45262699528db4f3b9797b1aa7b290df52116882431ca79165ed4cf504608fb' },
+  // Bảng kê Zalo Đợt 4 (20261205153000): giải dòng thu hồi plpgsql INVOKER dưới RLS người hỏi (khuôn lõi giải phiếu chi) — chỉ tên public đủ
+  // schema (hermes_write_name_resolve_v2, hermes_name_fold_v1, ie_category_suggest_v1, bảng hạng mục), không đọc bảng phiếu, không gọi
+  // app_private theo tên: tập hạng mục THU dùng được nhận qua tham số từ vỏ SQL-standard (ghim ở hermes-task-function-contract).
+  { name: 'app_private.hermes_statement_income_resolve_v1',
+    sourcePath: 'supabase/migrations/20261205153000_hermes_statement_income_v1.sql',
+    statementSha256: '12ad620f00c610999519e28e02e8e9b6ed6d2808458ae20b46d3ea384726a7a9' },
 ]) REVIEWED_EMPTY_SEARCH_PATH.set(spec.name, [...(REVIEWED_EMPTY_SEARCH_PATH.get(spec.name) ?? []), spec]);
 
 /** SECURITY mode and search_path of each Hermes function, read from its last

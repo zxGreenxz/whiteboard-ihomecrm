@@ -32,6 +32,8 @@ const optional = ['hermes_group_action_context_v1', 'hermes_work_memory_capabili
   'hermes_organization_name_v1', 'hermes_building_directory_v1',
   // R2c part 2 (c): the asker's display name, same optional degradation.
   'hermes_user_display_name_v1',
+  // Đợt 5 bot Zalo: quy tắc chữ đang áp dụng của công ty (crm_auth_context.companyRules) — vắng ⇒ null, cùng đợt REST với tên / danh bạ toà.
+  'hermes_company_rules_v1',
   // Đợt 2b: danh mục production có task.create ⇒ lớp thao tác ghi dùng chung đọc capability của nó (vắng ⇒ không cấp khoá).
   'hermes_action_capabilities_v1'].map(name => `/rest/v1/rpc/${name}`);
 const principal = { role: 'hermes_store_test', session_role: 'hermes_store_test', scoped: true, privileged_member: false,
@@ -175,10 +177,11 @@ test('one CRM tools/call through the real connector stays within a bounded numbe
   // B5d (21/10): crm_auth_context also reads the company name and the buildings in scope — one store read for the
   // asker JWT before the audit and one REST wave (two RPCs in parallel) after it: 6 → 8 sequential steps, no more.
   // R2c part 2 (c): the display name joins that same wave (three RPCs in parallel): one more call, no extra step.
+  // Đợt 5 bot Zalo: companyRules (hermes_company_rules_v1) vào cùng đợt đó (bốn RPC song song): thêm một lời gọi, không thêm bước.
   assert.ok(context.stats.sequentialNetwork <= 8, JSON.stringify(context.stats));
   // Two optional Sale capability families run in the existing parallel admission waves twice; no added sequential hop.
   // Đợt 2b (task.create) dùng chung capability khung chung với Thu chi: không thêm lời gọi.
-  assert.equal(context.stats.sequentialHttp, 3); assert.equal(context.stats.restCalls, 35);
+  assert.equal(context.stats.sequentialHttp, 3); assert.equal(context.stats.restCalls, 36);
   assert.ok(warm.stats.elapsedMs < 2000, `warm call took ${warm.stats.elapsedMs} ms`);
 });
 
