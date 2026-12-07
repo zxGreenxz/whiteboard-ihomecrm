@@ -148,7 +148,7 @@ function createMessage(error: unknown) {
     if (error.code === 'rule_duplicate') return 'Chưa tạo được: đã có quy tắc đang áp dụng cùng nội dung, hoặc bài học này đã có quy tắc đang áp dụng. Xem mục Quy tắc công ty; muốn thay thì ngừng quy tắc cũ trước.';
     if (error.code === 'rules_full') return 'Chưa tạo được: công ty đã đủ 20 quy tắc đang áp dụng hoặc 3000 ký tự. Ngừng bớt quy tắc không còn cần, hoặc rút gọn quy tắc này.';
     if (error.code === 'rule_text_invalid' || error.code === 'invalid_request') return 'Chưa tạo được: quy tắc cần có chữ và tối đa 300 ký tự (sau khi gộp khoảng trắng thừa). Sửa lại rồi bấm Tạo quy tắc.';
-    if (error.code === 'rule_text_unstable') return 'Chưa tạo được: phần che mật khẩu / mã trong câu chưa ổn định (thường do ký hiệu định dạng như ** hay dấu ":" "=" lặp quanh giá trị). Viết lại thành câu thường, bỏ ký hiệu định dạng và không ghi mật khẩu hay mã thật, rồi bấm Tạo quy tắc.';
+    if (error.code === 'rule_text_unstable') return 'Chưa tạo được: phần che mật khẩu / mã trong câu chưa ổn định (thường do xuống dòng thừa, dòng trống liền nhau hay ký hiệu định dạng như ** quanh giá trị). Viết lại thành câu thường, bỏ xuống dòng thừa và ký hiệu định dạng, không ghi mật khẩu hay mã thật, rồi bấm Tạo quy tắc.';
     if (error.code === 'rule_source_invalid') return 'Chưa tạo được: chỉ tạo quy tắc từ bài học Skill, Bộ nhớ hay Cảnh báo kiểm học đã duyệt. Danh sách đã được tải lại để xem trạng thái mới.';
     if (error.code === 'request_reused') return 'Lần gửi này trùng mã với một lệnh khác nên chưa tạo được. Danh sách đã được tải lại; mở lại hộp để tạo.';
     if (error.code === 'not_supported') return 'Máy chủ chưa có chức năng quy tắc công ty (cơ sở dữ liệu chưa được cập nhật).';

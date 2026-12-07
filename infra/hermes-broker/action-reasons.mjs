@@ -174,7 +174,7 @@ function learningReasons() {
     learning_rule_phrase_invalid: reason('needs_input', 'fix', 'Cụm từ khoá phải có 2–8 chữ, tối đa 60 ký tự, không dấu phẩy, chấm phẩy, ngoặc hay mã bí mật. Hỏi người dùng một cụm ngắn đúng như nội dung phiếu hay ghi.'),
     learning_rule_text_invalid: reason('needs_input', 'fix', 'Quy tắc chữ phải có chữ và dài tối đa 300 ký tự sau khi bỏ ký tự lạ. Nhờ người dùng nói gọn thành một quy tắc ngắn.'),
     // Review #595 lượt 3: làm sạch không hội tụ trong trần vòng (SQL trả NULL) — từ chối ở lượt xem trước, trước CHECK của bảng.
-    learning_rule_text_unstable: reason('needs_input', 'fix', 'Phần che mật khẩu / mã trong câu chưa ổn định nên chưa gửi gì. Nhờ người dùng viết lại thành câu thường, bỏ ** và không ghi mật khẩu / mã thật.'),
+    learning_rule_text_unstable: reason('needs_input', 'fix', 'Phần che mật khẩu / mã chưa ổn định nên chưa gửi gì. Nhờ người dùng viết lại thành câu thường: bỏ xuống dòng thừa, bỏ ** và không ghi mật khẩu / mã thật.'),
     learning_rule_category_not_allowed: reason('needs_input', 'fix', 'Hạng mục này không nhận quy tắc từ khoá (luồng hệ thống, ẩn, hạn chế, cọc hoặc khoản phí cố định). Hỏi người dùng chọn hạng mục khác.'),
     // Review #595: người đề xuất không xem được hạng mục trên web (categories.view) ⇒ SQL không đọc tên / ứng viên nào; quy tắc chữ vẫn gửi được.
     learning_rule_category_view_required: reason('needs_input', 'fix', 'Quy tắc hạng mục cần quyền Xem loại thu chi trên CRM; người này chưa có nên chưa gửi gì. Nhờ quản trị cấp quyền, hoặc hỏi có muốn gửi thành quy tắc chữ.'),

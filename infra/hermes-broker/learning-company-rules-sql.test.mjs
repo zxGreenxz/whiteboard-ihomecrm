@@ -25,11 +25,11 @@ const bodyOf = (sql, name) => {
 };
 // Chốt "đã che" và đuôi giá trị sau nhãn trong hàm làm sạch (đúng văn bản migration; B = gạch chéo ngược, Q = nháy đơn đã nhân đôi của SQL).
 const B = String.fromCharCode(92), BB = B + B, Q = "''", T = '`';
-// Chốt: chỉ đúng năm dấu của chính bộ lọc, kể cả sau tối đa 6 dấu nháy / định dạng / dấu cách / ":" "=".
-const MARKS = '(?:khoá |khoá riêng |JWT |chuỗi lạ )?';
-const GUARD = `(?![${BB}*_${T}"${Q}:= ]{0,6}${B}[${MARKS}đã che${B}])`;
 // Ngắt dòng "\n" (giữ tới hết phần che, như Python che trên chữ còn ngắt dòng) viết trong regex là gạch chéo + n.
 const NL = `${B}n`;
+// Chốt: chỉ đúng năm dấu của chính bộ lọc, kể cả sau tối đa 9 dấu nháy / định dạng / dấu cách / ngắt dòng / ":" "=".
+const MARKS = '(?:khoá |khoá riêng |JWT |chuỗi lạ )?';
+const GUARD = `(?![${BB}*_${T}"${Q}:= ${NL}]{0,9}${B}[${MARKS}đã che${B}])`;
 // Giá trị trong nháy như _QUOTED_VALUE (không qua "\n"): nháy thường (dấu thoát bên trong) và nháy thoát (bên trong được có nháy thường),
 // gạch chéo lẻ trước nháy đóng; nháy mở của mỗi dạng là một nhóm để thay lại HAI bên "[đã che]" như _masked của Python.
 const quoted = (o, c) => `(${o})(?:(?:[^${c}${BB}${NL}]|${BB}[^${NL}])+${BB}?|${BB})${o}|(${BB}${o})(?:(?:[^${BB}${NL}]|${BB}[^${c}${NL}])+${BB}?|${BB})${BB}${o}`;
@@ -120,10 +120,19 @@ const MUTATIONS = {
   'clean-guard-no-space': [`${VI_PY}${GUARD}(?:(")`, `${VI_PY}(?![${BB}*_${T}"${Q}]{0,3}${B}[${MARKS}đã che${B}])(?:(")`],
   // Lượt 4 (cấu trúc): chốt lại nhận mọi "[… đã che]" (giả dấu "[ab đã che]X" lọt; dấu của nhãn sau làm nhãn trước bỏ qua giá trị); chốt quên
   // dấu "[khoá đã che]" (che lại dấu của chính bộ lọc).
-  'clean-guard-generic': [GUARD, `(?![${BB}*_${T}"${Q}:= ]{0,6}${B}[[^]]{0,40}đã che${B}])`, 'all'],
+  'clean-guard-generic': [GUARD, `(?![${BB}*_${T}"${Q}:= ${NL}]{0,9}${B}[[^]]{0,40}đã che${B}])`, 'all'],
   'clean-guard-drop-khoa': [GUARD, GUARD.replace('khoá |', ''), 'all'],
-  // Cửa sổ chốt 4 ký tự (bản trước): 'x:** \"X\"' ⇒ vòng 2 chọn dấu ngăn ":" và che "**" (khác Python).
-  'clean-guard-window-4': [GUARD, GUARD.replace('{0,6}', '{0,4}'), 'all'],
+  // Cửa sổ chốt 4 ký tự (bản lượt 3): 'x:** \"X\"' ⇒ vòng 2 chọn dấu ngăn ":" và che "**" (khác Python).
+  'clean-guard-window-4': [GUARD, GUARD.replace('{0,9}', '{0,4}'), 'all'],
+  // Review #595 lượt 4 (Nit i): chốt không nhìn qua ngắt dòng ("**Mật khẩu wifi:**\n\nX" ⇒ "*[đã che] [đã che]"); cửa sổ 8 ký tự
+  // ('password:** \n \n \"X\"': dấu đã che cách ":" 9 ký tự ⇒ che lại "**"); không rút ≥ 3 ngắt dòng trước khi che ("**Nhãn:**\n\n\nX" ⇒
+  // "**" bị tách thành dấu ngăn + giá trị "*", X lộ).
+  'clean-guard-no-newline': [GUARD, GUARD.replace(` ${NL}]`, ' ]'), 'all'],
+  'clean-guard-window-8': [GUARD, GUARD.replace('{0,9}', '{0,8}'), 'all'],
+  'clean-no-newline-cap': [`    v:=regexp_replace(v,' ?${NL}(?: ?${NL}){2,} ?',chr(10)||chr(10),'g');\n`, ''],
+  // Nit j: tên hạng mục chỉ làm sạch ở lượt apply (bản lượt 3: xem trước hiện tên thô, không hội tụ ⇒ apply hỏng NOT NULL ⇒ crm_refused).
+  'propose-category-name-at-apply': ["    v_type_name:=left(app_private.hermes_rule_text_clean_v1(v_res->>'name'),60);\n    IF v_type_name IS NULL THEN",
+    "    v_type_name:=v_res->>'name';\n    IF false THEN"],
   // Nháy thường không nhận gạch chéo lẻ trước nháy đóng; nháy thoát không nhận nháy thường bên trong (_QUOTED_VALUE nhận cả hai).
   'clean-quoted-no-trailing-backslash': [PW_END, PW_END.replace(`+${BB}?|${BB})"`, `+|${BB})"`)],
   'clean-escaped-quote-no-raw-quote': [PW_END, PW_END.replace(`(${BB}")(?:(?:[^${BB}${NL}]|`, `(${BB}")(?:(?:[^${BB}"${NL}]|`)],
@@ -850,6 +859,14 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
     // Phần mở rộng: dấu phẩy trước nhãn khách vẫn kết thúc giá trị (giữ phần sau nguyên văn); dấu ngăn có ngắt dòng che ngay vòng đầu (để
     // tới vòng sau thì lưới cuối cùng vòng đã thay chuỗi dài bằng "[chuỗi lạ đã che]").
     const stricterKeep = [[`mật khẩu mới: ${pw},CCCD:079`, ',CCCD:079'], [`mật khẩu mới:\n${'Ab3x'.repeat(9)}`, ': [đã che]']];
+    // Review #595 lượt 4 (Nit i): nhãn markdown rồi xuống dòng. Hai ngắt dòng (có / không dấu cách xen): Python che ⇒ SQL ra y hệt Python đã gộp
+    // khoảng trắng, không méo ("**" không thành "*[đã che]": chốt nhìn qua "\n"); dấu đã che cách ":" 9 ký tự ("** \n \n \"") không bị che
+    // lại. Từ ba ngắt dòng (Python để lộ; SQL rút về hai ngắt dòng trước khi che): ra đúng như bản hai ngắt dòng, bí mật không lộ.
+    const markdownNl = [['**Mật khẩu wifi:**', pw], ['- **Mã khoá cửa:**', num], ['**DB_PASSWORD:**', pw], ['**pass:**', pw], ['**api_key:**', tk]];
+    for (const [label, value] of markdownNl) exactNl.push(`${label}\n\n${value}`, `${label} \n \n ${value}`);
+    exactNl.push(`password:** \n \n \\"${pw}\\"`);
+    const manyNl = markdownNl.flatMap(([label, value]) => [[`${label}\n\n\n${value}`, `${label} [đã che]`],
+      [`${label}\r\n\r\n\r\n\r\n${value} nhé`, `${label} [đã che] nhé`], [`${label} \n \n \n ${value}`, `${label} [đã che]`]]);
     // Danh sách đóng từ giữa nhãn tiếng Việt và dấu: SQL chép ĐÚNG _VI_QUALIFIER của Python (\d ⇒ [[:digit:]], cũng nhận chữ số Unicode như
     // Python; production ICU — đã đo chỉ đọc); mỗi từ là một mẫu.
     const pySource = readFileSync('infra/hermes-learning-audit/learning_audit.py', 'utf8');
@@ -899,6 +916,7 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
       assert.match(py, /\[đã che\]/, `mẫu phải là mẫu Python che: ${exactNl[i]}`);
       assert.equal(sql, py.replace(/\s+/g, ' ').trim(), `SQL ra y hệt Python (gộp khoảng trắng): ${exactNl[i]}`);
     }
+    for (const [sample, expected] of manyNl) assert.equal(await cleanOf(sample), expected, `từ ba ngắt dòng: ${JSON.stringify(sample)}`);
   });
 
   await t.test('TC6c ký tự vô hình bỏ theo LỚP (cô lập / đổi chiều, thẻ, chọn biến thể, chữ đệm, chú thích liên dòng, Cf khác) cho cả quy tắc chữ lẫn cụm', async () => {
@@ -1107,6 +1125,46 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
       assert.equal(applied.kind, 'applied');
       const made = await create(OWNER, lesson.id, 'Khách báo đã chuyển khoản thì xin ảnh biên lai rồi mới xác nhận.', rid(536));
       assert.equal(made.rule.origin, 'manual');
+    });
+  });
+
+  await t.test('TC6f tên hạng mục (review #595 lượt 4, Nit j): làm sạch ngay lượt xem trước — xem trước = đúng tên sẽ lưu; không hội tụ ⇒ hỏi lại bằng learning_rule_text_unstable, apply không ra crm_refused', async () => {
+    // Tên THẬT của review (ba ngắt dòng + hai nhãn dính nhau qua nháy + mysql đếm ≤ 8 từ) từng không hội tụ trong 4 vòng; nay chuỗi rút ngắt
+    // dòng trước khi che nên hội tụ. Người dùng gõ một đoạn ("mysql") ⇒ bộ giải tìm ra ⇒ xem trước và đề xuất lưu cùng một tên đã che.
+    const name = 'mysql -h db pass:\n\n\n"a"pass:\n\n\n"w1 w2 w3 w4 w5 w6 w7 w8 w9" -pS1';
+    const cleanName = 'mysql -h db pass: "[đã che]"pass: "[đã che]" -p[đã che]';
+    await f.rollbackCase(async () => {
+      await db.query('UPDATE public.income_expense_types SET name=$1 WHERE id=$2', [name, TARGET]);
+      assert.equal((await db.query('SELECT app_private.hermes_rule_text_clean_v1($1) v', [name])).rows[0].v, cleanName);
+      const { preview, applied } = await proposeFlow({ ...CATEGORY_RULE, category: 'mysql' }, 540);
+      assert.equal(preview.preview.category, cleanName);
+      assert.equal(applied.kind, 'applied', JSON.stringify(applied));
+      assert.equal((await proposal(1)).source.typeName, cleanName);
+    });
+    // Không hội tụ (dựng như TC6e: hàm làm sạch trần 1 vòng trong giao dịch của ca — tên còn phải che là "không hội tụ"): lượt XEM TRƯỚC hỏi
+    // lại bằng mã riêng, không trả bản xem trước có tên rỗng; lượt apply sau một bản xem trước cũ ⇒ state_changed; không ghi gì.
+    const start = RULES.indexOf('CREATE OR REPLACE FUNCTION app_private.hermes_rule_text_clean_v1(');
+    const capOne = RULES.slice(start, RULES.indexOf('END $fn$;', start) + 9).replace('FOR v_round IN 1..4 LOOP', 'FOR v_round IN 1..1 LOOP');
+    await f.rollbackCase(async () => {
+      await db.query('UPDATE public.income_expense_types SET name=$1 WHERE id=$2', ['Tiếp thị, mk: 1357', TARGET]);
+      const old = await propose('auto', rid(542), CATEGORY_RULE);
+      assert.equal(old.kind, 'preview');
+      assert.equal(old.preview.category, 'Tiếp thị, mk: [đã che]', 'xem trước hiện tên ĐÃ che, đúng tên sẽ lưu');
+      await db.exec(capOne);
+      assert.deepEqual(await propose('auto', rid(544), CATEGORY_RULE), { kind: 'needs_input', reason: 'learning_rule_text_unstable' });
+      assert.deepEqual(await propose('apply', rid(542), CATEGORY_RULE, old), { kind: 'rejected', reason: 'state_changed' });
+      assert.equal((await db.query("SELECT count(*)::int n FROM app_private.hermes_learning_proposals WHERE kind='category_rule'")).rows[0].n, 0);
+    });
+    // Tên dài ra vì dấu che (59 ký tự ⇒ 66 sau khi che): xem trước và tên lưu cùng cắt 60 ký tự sau khi làm sạch, như trước lượt này.
+    await f.rollbackCase(async () => {
+      const longName = 'Tiếp thị: in tờ rơi, băng rôn, quảng cáo mạng xã hội, mk: 1';
+      await db.query('UPDATE public.income_expense_types SET name=$1 WHERE id=$2', [longName, TARGET]);
+      const { full, cut } = (await db.query('SELECT app_private.hermes_rule_text_clean_v1($1) "full", left(app_private.hermes_rule_text_clean_v1($1),60) cut', [longName])).rows[0];
+      assert.ok([...full].length > 60 && [...cut].length === 60, `${full} / ${cut}`);
+      const { preview, applied } = await proposeFlow(CATEGORY_RULE, 546);
+      assert.equal(preview.preview.category, cut);
+      assert.equal(applied.kind, 'applied', JSON.stringify(applied));
+      assert.equal((await proposal(1)).source.typeName, cut);
     });
   });
 
