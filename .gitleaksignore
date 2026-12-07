@@ -123,3 +123,15 @@ e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema
 980e3a9187f7349a2835064ebf7538c86271a157:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:182
 980e3a9187f7349a2835064ebf7538c86271a157:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:183
 980e3a9187f7349a2835064ebf7538c86271a157:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:184
+
+# PR #582: SHA-256 của thân app_private.hermes_statement_context_v1 trong STATEMENT_SURFACES đổi theo luật Điện lạnh
+# (migration 20261204055502). Là mã băm định nghĩa SQL, không phải bí mật. Miễn trừ đúng dòng của commit đã đối chiếu;
+# dòng hoặc commit khác vẫn được quét.
+8186f01265a17e52d5511b859f901e3aa09d68a4:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:183
+
+# PR #583 (chồng lên PR này): cửa secret-scan quét mọi nhánh remote nên ba SHA-256 thân hàm bảng kê mà hai commit của
+# nhánh claude/bot-bang-ke-may-chu đổi trong STATEMENT_SURFACES cũng bị bắt ở đây. Đều là mã băm định nghĩa SQL, không
+# phải bí mật; đã đối chiếu từng dòng. Miễn trừ đúng dòng của đúng commit.
+e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:186
+e54bbd5119aeb6fda97885014e8209030cedb804:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:187
+311e68c9cee1346309adc7ebe43166fda61b3a1d:scripts/__tests__/hermes-durable-schema.test.mjs:generic-api-key:187

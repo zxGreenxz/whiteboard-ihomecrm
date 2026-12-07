@@ -1122,6 +1122,24 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
+    },
+    "supabase/migrations/20261204055228_ie_quick_entry_shared_rules_v4.sql": {
+      "sha256": "4477add263c568117a896536e9081deda3d563b413ae4ecf275b08193b2f97de",
+      "missingObjects": [
+        "function:public.ie_dien_lanh_text_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hàm mới của luật thiết bị điện lạnh (lệnh chủ công ty 04/12/2026), dùng chung cho gợi ý hạng mục và bảng kê phiếu chi Zalo. Migration đang chờ forward lane trên production; chưa áp TEST hay production. Đã chạy hai lượt trên PostgreSQL 17 dùng một lần (ie-quick-entry-rules-sql.test.mjs, gồm khối kiểm thân lạ) và trên PGlite của fixture Thu chi Hermes.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261204055228_ie_quick_entry_shared_rules_v4.sql:43",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.ie_dien_lanh_text_v1(p_text text)"
+        },
+        {
+          "duong_dan": "infra/hermes-broker/ie-quick-entry-rules-sql.test.mjs",
+          "trich_doan": "const sql4 = read('ie_quick_entry_shared_rules_v4');"
+        }
+      ]
     }
   }
 }

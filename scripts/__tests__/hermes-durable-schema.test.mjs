@@ -169,6 +169,7 @@ const TABLES = ['capabilities', 'assistants', 'org_policies', 'sessions', 'conne
 // Normalized definitions pin arguments, owner-facing API, volatility, search path and
 // INVOKER/DEFINER for each statement entry. The shared ACL replay checks the exact
 // executable signatures independently, including the two OID-bound invoker steps.
+// The context body is the 04/12/2026 appliance rule (20261204055502_hermes_statement_dien_lanh_v1).
 const STATEMENT_SURFACES = [
   ['app_private.hermes_statement_photos_ok_v1(jsonb)', null, 'c2a1237b821539fde982f81ee3fb064586afb91629b1a21cfedf3772405479f7'],
   ['public.hermes_zalo_expense_statement_order_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb)', 'service_role', '44382ce90c8aade54e7ff4ac620666e87bb01d11beabf30886afde8fe3a2d696'],
@@ -179,7 +180,7 @@ const STATEMENT_SURFACES = [
   ['public.hermes_org_policy_options_v10(uuid)', 'authenticated', '794f1e401ed0b50402a9e88b34aa25b6581c720c99abed83a9b6f80c6f743f54'],
   ['public.hermes_connection_options_v10(uuid)', 'authenticated', 'c51f6a9ca995223a8ba2c53ef61d155347c7f364526784085d2e7315c426ff62'],
   ['public.hermes_connection_context_v10(uuid)', 'authenticated', '57ee9dc0ead036480fd8421528aa6b8b4fced9da8ae34e2f205aab7b77802483'],
-  ['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', 'authenticated', '82349e4717adfd64b7670ab6c778ef26e911761a8d693174a47d257bbe3a2eaa'],
+  ['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', 'authenticated', '23470617f8225709cf0d1c7a419d2ab68f6c43ce6ca7bf25317ee185cbba3a21'],
   ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', 'authenticated', '531b9b6ee42ed1c1bda0e4588ad38414dca636bde1003925da6bde364d705814'],
   ['public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', 'authenticated', 'c8e43b6a60cfa0f9defadc44409247b70adb1f88e785be4c06d794bf7f7acd5b'],
 ];
