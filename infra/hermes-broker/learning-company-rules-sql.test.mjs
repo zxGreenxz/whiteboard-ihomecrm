@@ -40,9 +40,11 @@ const CUST = '(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)';
 const CUST_CS = '(?:[cC][cC][cC][dD]|[cC][mM][nN][dD]|[cC][mM][tT]|[sS][đĐ][tT]|[sS][dD][tT]|[đĐ][tT]|[dD][tT]|[sS][tT][kK]|[tT][kK]|[eE]-?[mM][aA][iI][lL]|[mM][aA][iI][lL]|[mM][ãÃ]|[mM][aA])';
 const CLAUSE = cust => `[,;](?![ ${NL}]|$)(?!${cust}(?:[ ${NL}:=]|$))`;
 // Một từ như _ANY_VALUE (họ mật khẩu, "password is", pass / mk, nhãn tiếng Việt) / _ASCII_VALUE (họ token / khoá, "token là / của").
-const OPEN_TAIL = cust => `["${Q}${T}]?(?:[^ ${NL},;"${Q}${T}<>]|${CLAUSE(cust)})+`;
-const ASCII_TAIL = cust => `["${Q}${T}]?(?:[-!#-&(-+.-:=?-_a-~]|${CLAUSE(cust)})+(?=[ ${NL}"${Q}${T}<>,;]|$)`;
-const NO_OPEN = tail => tail.replace(`["${Q}${T}]?`, '');
+// Giá trị một từ không được CHỈ gồm * / _ / ` rồi khoảng trắng / hết chuỗi (dấu định dạng của nhãn; review #595 lượt 5, bản B).
+const NOT_FORMAT = `(?!["${Q}${T}]?[*_${T}]*(?:[ ${NL}]|$))`;
+const OPEN_TAIL = cust => `${NOT_FORMAT}["${Q}${T}]?(?:[^ ${NL},;"${Q}${T}<>]|${CLAUSE(cust)})+`;
+const ASCII_TAIL = cust => `${NOT_FORMAT}["${Q}${T}]?(?:[-!#-&(-+.-:=?-_a-~]|${CLAUSE(cust)})+(?=[ ${NL}"${Q}${T}<>,;]|$)`;
+const NO_OPEN = tail => tail.replace(`${NOT_FORMAT}["${Q}${T}]?`, NOT_FORMAT);
 // Nhóm 1 = biên, 2 = nhãn + dấu, 3–8 = nháy mở (lệnh có biên); họ mật khẩu / token (biên là lookbehind): 1 = nhãn + dấu, 2–7 = nháy mở.
 const REPL8 = `'${B}1${B}2${B}3${B}4${B}5${B}6${B}7${B}8[đã che]${B}3${B}4${B}5${B}6${B}7${B}8'`;
 const REPL7 = `'${B}1${B}2${B}3${B}4${B}5${B}6${B}7[đã che]${B}2${B}3${B}4${B}5${B}6${B}7'`;
@@ -113,7 +115,7 @@ const MUTATIONS = {
   'clean-token-no-open-quote': [TK_END, TK_END.replace(ASCII_TAIL(CUST_CS), NO_OPEN(ASCII_TAIL(CUST_CS)))],
   // Review #595 lượt 3 (N-r3-2): giá trị một từ của nhãn tiếng Anh lại nuốt qua dấu phẩy sang nhãn bí mật kế tiếp ("DB_PASSWORD=X,mã khoá: Y"
   // ⇒ "[đã che] khoá: Y"); họ mật khẩu (không cờ i) so nhãn khách chỉ chữ thường ("PGPASSWORD=X,MÃ KHOÁ: Y"); nhãn tiếng Việt chạy trước pass / mk.
-  'clean-english-value-stops': [PW_END, PW_END.replace(OPEN_TAIL(CUST_CS), `["${Q}${T}]?[^ ${NL}"${Q}${T}<>]+`)],
+  'clean-english-value-stops': [PW_END, PW_END.replace(OPEN_TAIL(CUST_CS), `${NOT_FORMAT}["${Q}${T}]?[^ ${NL}"${Q}${T}<>]+`)],
   'clean-cust-lowercase-only': [PW_END, PW_END.replace(OPEN_TAIL(CUST_CS), OPEN_TAIL(CUST))],
   // Lượt 3 (N-r3-1): chỉ một vòng (bỏ điểm bất động); chốt không nhìn qua dấu cách / ":" "=" (markdown "**Nhãn:** X" ra "*[đã che] [đã che]").
   'clean-no-fixpoint': ['    IF v=v_prev THEN RETURN v; END IF;\n  END LOOP;', '    RETURN v;\n  END LOOP;'],
@@ -125,11 +127,17 @@ const MUTATIONS = {
   // Cửa sổ chốt 4 ký tự (bản lượt 3): 'x:** \"X\"' ⇒ vòng 2 chọn dấu ngăn ":" và che "**" (khác Python).
   'clean-guard-window-4': [GUARD, GUARD.replace('{0,9}', '{0,4}'), 'all'],
   // Review #595 lượt 4 (Nit i): chốt không nhìn qua ngắt dòng ("**Mật khẩu wifi:**\n\nX" ⇒ "*[đã che] [đã che]"); cửa sổ 8 ký tự
-  // ('password:** \n \n \"X\"': dấu đã che cách ":" 9 ký tự ⇒ che lại "**"); không rút ≥ 3 ngắt dòng trước khi che ("**Nhãn:**\n\n\nX" ⇒
-  // "**" bị tách thành dấu ngăn + giá trị "*", X lộ).
+  // ('password:** \n \n \"X\"': dấu đã che cách ":" 9 ký tự ⇒ che lại "**"). Lượt 5 (bản B): giá trị một từ lại nhận chuỗi chỉ gồm * / _ / `
+  // ("**Nhãn:**\n\n\nX" ⇒ "**" bị tách thành dấu ngăn + giá trị "*", vòng sau chốt giữ X); lại rút ≥ 3 ngắt dòng về 2 trước khi che (bản lượt 4:
+  // "password:\n\n\npass: Y" ⇒ dấu ngăn của nhãn rỗng với tới "pass:", Y lộ — N-r5-1).
   'clean-guard-no-newline': [GUARD, GUARD.replace(` ${NL}]`, ' ]'), 'all'],
   'clean-guard-window-8': [GUARD, GUARD.replace('{0,9}', '{0,8}'), 'all'],
-  'clean-no-newline-cap': [`    v:=regexp_replace(v,' ?${NL}(?: ?${NL}){2,} ?',chr(10)||chr(10),'g');\n`, ''],
+  'clean-bare-format-value': [NOT_FORMAT, '', 'all'],
+  // Bản B gốc của review: cấm cả giá trị chỉ dấu định dạng mà dấu phẩy / chấm phẩy theo sau ⇒ "Mk: `,X" lộ (Python che: giá trị đi tiếp qua
+  // dấu phẩy như _CLAUSE_END).
+  'clean-bare-format-comma': [NOT_FORMAT, `(?![*_${T}]+(?:[ ${NL},;]|$))`, 'all'],
+  'clean-newline-cap-back': ["    v:=regexp_replace(v,'[ \\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000]+',' ','g');\n",
+    `    v:=regexp_replace(v,'[ \\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000]+',' ','g');\n    v:=regexp_replace(v,' ?${NL}(?: ?${NL}){2,} ?',chr(10)||chr(10),'g');\n`],
   // Nit j: tên hạng mục chỉ làm sạch ở lượt apply (bản lượt 3: xem trước hiện tên thô, không hội tụ ⇒ apply hỏng NOT NULL ⇒ crm_refused).
   'propose-category-name-at-apply': ["    v_type_name:=left(app_private.hermes_rule_text_clean_v1(v_res->>'name'),60);\n    IF v_type_name IS NULL THEN",
     "    v_type_name:=v_res->>'name';\n    IF false THEN"],
@@ -810,7 +818,10 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
       `**Mật khẩu wifi:** ${pw}`, `- **Mã khoá cửa:** ${pw} (đổi mỗi tháng)`, `*Mật khẩu:* ${pw}`, `**password:** ${pw}`, `password: ${sk}`,
       // Lượt 4 (cấu trúc): dấu đã che cách ":" tới 5 ký tự ("**" + dấu cách + nháy thoát) — chốt 4 ký tự để biểu thức chọn dấu ngăn ":"
       // rồi che "**" ở vòng 2 (khác Python, cần vòng 3); "là :" thêm một ký tự.
-      `dbPassword:** \\"${pw}\\"`, `access_token**:** \\'ab ${tk}\\'`, `mk:** \\"ab ${pw}\\"`, `Mật khẩu wifi:** \\"${pw}\\" nhé`];
+      `dbPassword:** \\"${pw}\\"`, `access_token**:** \\'ab ${tk}\\'`, `mk:** \\"ab ${pw}\\"`, `Mật khẩu wifi:** \\"${pw}\\" nhé`,
+      // Lượt 6 (bản B): giá trị chỉ gồm * / _ / ` ở tham số dòng lệnh và "password is" — tham số không lấy "*" làm giá trị nên nhãn họ mật
+      // khẩu / token phía sau che X như Python; "is :**" che cả ":**" như Python (đột biến bỏ lookahead của từng lệnh đó).
+      `--password=* ${pw}`, `--api-key=* ${tk}`, `password is :*`, `password is :**`];
     // Review #595 lượt 3 (Nit d): MỖI lệnh che có mẫu giữ chốt (giá trị mở bằng "[" không phải dấu đã che ⇒ vẫn che) và mẫu giữ từng nhánh
     // giá trị (nháy thoát \"…\", nháy mở không đóng — chỉ lệnh nhãn tiếng Anh, dấu phẩy giữa từ, dấu phẩy trước nhãn khách). Nhãn chọn để
     // đúng lệnh đó là lệnh ĐẦU TIÊN gặp giá trị và không lệnh sau nào che hộ (vd "vercel.com" có dấu chấm nên nhãn tiếng Việt không bắt).
@@ -853,16 +864,22 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
     exact.push(`"password": "${pw}"`, `mật khẩu: 'ab ${pw}'`, `{\\"api_key\\": \\"${tk}\\"}`, `pass: \`${pw}\` nhé`);
     exact.push(`token là ${pw},mật khẩu: ${num}`, `mật khẩu phòng 302: ${pw}"x`, `mật khẩu wifi tầng 3: ${pw}"x`, `SMTP_PASS=[${pw},root_password : "zz"`);
     // SQL che chặt hơn Python (Python để lọt): nhãn tiếng Việt + "là" + dấu ":" / "=" — chỉ kiểm SQL che và chạy lại không đổi.
-    const stricter = [`Mật khẩu wifi là : ${pw}`, `mã khoá cửa là = ${pw}`,
+    const stricter = [`Mật khẩu wifi là : ${pw}`, `mã khoá cửa là = ${pw}`, `Mật khẩu wifi là : "${pw}`,
       // Phần mở rộng (pha 2, Python không có nhãn này): mẫu giữ chốt ("[" không phải dấu đã che), nháy thoát, dấu phẩy giữa từ.
       `mật khẩu mới: [${pw}]`, `password wifi: \\"ab ${pw}\\"`, `secret là Ab,${pw}`];
     // Phần mở rộng: dấu phẩy trước nhãn khách vẫn kết thúc giá trị (giữ phần sau nguyên văn); dấu ngăn có ngắt dòng che ngay vòng đầu (để
     // tới vòng sau thì lưới cuối cùng vòng đã thay chuỗi dài bằng "[chuỗi lạ đã che]").
-    const stricterKeep = [[`mật khẩu mới: ${pw},CCCD:079`, ',CCCD:079'], [`mật khẩu mới:\n${'Ab3x'.repeat(9)}`, ': [đã che]']];
+    const stricterKeep = [[`mật khẩu mới: ${pw},CCCD:079`, ',CCCD:079'], [`mật khẩu mới:\n${'Ab3x'.repeat(9)}`, ': [đã che]'],
+      // Lượt 6 (bản B): "là :" / "là =" + "**" + nháy — sau "là " giá trị một từ được mở bằng ":" "=" nên chốt phải với tới dấu đã che cách
+      // 5–6 ký tự; chốt 4 ký tự thì vòng 2 che ":**" thành "là [đã che] "[đã che]"" (méo).
+      [`Mật khẩu wifi là :** "${pw}"`, ' là :** "[đã che]"'], [`mã khoá cửa là =** \\"${pw}\\"`, ' là =** \\"[đã che]\\"']];
     // Review #595 lượt 4 (Nit i): nhãn markdown rồi xuống dòng. Hai ngắt dòng (có / không dấu cách xen): Python che ⇒ SQL ra y hệt Python đã gộp
     // khoảng trắng, không méo ("**" không thành "*[đã che]": chốt nhìn qua "\n"); dấu đã che cách ":" 9 ký tự ("** \n \n \"") không bị che
-    // lại. Từ ba ngắt dòng (Python để lộ; SQL rút về hai ngắt dòng trước khi che): ra đúng như bản hai ngắt dòng, bí mật không lộ.
-    const markdownNl = [['**Mật khẩu wifi:**', pw], ['- **Mã khoá cửa:**', num], ['**DB_PASSWORD:**', pw], ['**pass:**', pw], ['**api_key:**', tk]];
+    // lại. Từ ba ngắt dòng (Python để lộ: tách "**" thành dấu ngăn + giá trị "*"): SQL không nhận giá trị chỉ gồm * / _ / `, nhãn để nguyên ở
+    // vòng đầu và che giá trị ở vòng sau ⇒ ra đúng như bản hai ngắt dòng, bí mật không lộ.
+    // Lượt 6: thêm nhãn "token của" (lệnh riêng, có lookahead riêng).
+    const markdownNl = [['**Mật khẩu wifi:**', pw], ['- **Mã khoá cửa:**', num], ['**DB_PASSWORD:**', pw], ['**pass:**', pw], ['**api_key:**', tk],
+      ['**Token của Vercel:**', tk]];
     for (const [label, value] of markdownNl) exactNl.push(`${label}\n\n${value}`, `${label} \n \n ${value}`);
     exactNl.push(`password:** \n \n \\"${pw}\\"`);
     const manyNl = markdownNl.flatMap(([label, value]) => [[`${label}\n\n\n${value}`, `${label} [đã che]`],
@@ -917,6 +934,21 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
       assert.equal(sql, py.replace(/\s+/g, ' ').trim(), `SQL ra y hệt Python (gộp khoảng trắng): ${exactNl[i]}`);
     }
     for (const [sample, expected] of manyNl) assert.equal(await cleanOf(sample), expected, `từ ba ngắt dòng: ${JSON.stringify(sample)}`);
+    // Review #595 lượt 5 (N-r5-1): nhãn bí mật để trống, rồi từ ba ngắt dòng, rồi nhãn bí mật khác. Python không với qua ba ngắt dòng nên bỏ
+    // nhãn trước và che giá trị nhãn sau; SQL cũng phải che (bản lượt 4 rút ngắt dòng về 2: dấu ngăn của nhãn rỗng với tới chữ đầu dòng sau,
+    // lấy chính nhãn sau làm giá trị, giá trị nhãn sau lộ).
+    const emptyFirst = ['password:', 'Mật khẩu:', 'pass:', 'token:', '**Mật khẩu:**', 'DB_PASSWORD=', 'Mã khoá cửa:', 'Token của Vercel:'];
+    const thenLabel = [`pass: ${pw}`, `Mật khẩu wifi: ${pw}`, `password: ${pw}`, `token: ${tk}`, `**pass:** ${pw}`, `mk: ${pw}`, `Mã khoá cửa: ${num}`];
+    const emptyThen = emptyFirst.flatMap(a => thenLabel.flatMap(b => ['\n\n\n', '\r\n\r\n\r\n\r\n', '\n \n \n ', '\n\n\n\n\n\n'].map(n => [a + n + b, b.slice(b.lastIndexOf(' ') + 1)])));
+    const emptyPy = pyRedact(emptyThen.map(([sample]) => sample));
+    let emptyChecked = 0;
+    for (const [i, [sample, secret]] of emptyThen.entries()) {
+      if (emptyPy[i].includes(secret)) continue;
+      emptyChecked++;
+      const sql = await cleanOf(sample);
+      assert.ok(sql !== null && !sql.includes(secret), `N-r5-1: ${JSON.stringify(sample)} ⇒ ${sql}`);
+    }
+    assert.ok(emptyChecked >= emptyThen.length * 0.9, `Python che giá trị nhãn sau ở ${emptyChecked}/${emptyThen.length} mẫu`);
   });
 
   await t.test('TC6c ký tự vô hình bỏ theo LỚP (cô lập / đổi chiều, thẻ, chọn biến thể, chữ đệm, chú thích liên dòng, Cf khác) cho cả quy tắc chữ lẫn cụm', async () => {
@@ -1129,14 +1161,22 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
   });
 
   await t.test('TC6f tên hạng mục (review #595 lượt 4, Nit j): làm sạch ngay lượt xem trước — xem trước = đúng tên sẽ lưu; không hội tụ ⇒ hỏi lại bằng learning_rule_text_unstable, apply không ra crm_refused', async () => {
-    // Tên THẬT của review (ba ngắt dòng + hai nhãn dính nhau qua nháy + mysql đếm ≤ 8 từ) từng không hội tụ trong 4 vòng; nay chuỗi rút ngắt
-    // dòng trước khi che nên hội tụ. Người dùng gõ một đoạn ("mysql") ⇒ bộ giải tìm ra ⇒ xem trước và đề xuất lưu cùng một tên đã che.
+    // Tên THẬT của review (ba ngắt dòng + hai nhãn dính nhau qua nháy + mysql đếm ≤ 8 từ) không hội tụ trong 4 vòng. Người dùng gõ một đoạn
+    // ("mysql") ⇒ bộ giải vẫn tìm ra hạng mục ⇒ lượt XEM TRƯỚC hỏi lại bằng mã riêng, không tới apply, không ghi gì.
     const name = 'mysql -h db pass:\n\n\n"a"pass:\n\n\n"w1 w2 w3 w4 w5 w6 w7 w8 w9" -pS1';
-    const cleanName = 'mysql -h db pass: "[đã che]"pass: "[đã che]" -p[đã che]';
     await f.rollbackCase(async () => {
       await db.query('UPDATE public.income_expense_types SET name=$1 WHERE id=$2', [name, TARGET]);
-      assert.equal((await db.query('SELECT app_private.hermes_rule_text_clean_v1($1) v', [name])).rows[0].v, cleanName);
-      const { preview, applied } = await proposeFlow({ ...CATEGORY_RULE, category: 'mysql' }, 540);
+      assert.equal((await db.query('SELECT app_private.hermes_rule_text_clean_v1($1) v', [name])).rows[0].v, null);
+      assert.deepEqual(await propose('auto', rid(540), { ...CATEGORY_RULE, category: 'mysql' }), { kind: 'needs_input', reason: 'learning_rule_text_unstable' });
+      assert.equal((await db.query("SELECT count(*)::int n FROM app_private.hermes_learning_proposals WHERE kind='category_rule'")).rows[0].n, 0);
+    });
+    // Tên nhiều dòng còn phải che nhưng hội tụ: xem trước và đề xuất lưu cùng một tên đã che (gộp ngắt dòng, giá trị sau "mk:" che).
+    await f.rollbackCase(async () => {
+      const multi = 'Tiếp thị\n\n\n\nmk: 1357';
+      await db.query('UPDATE public.income_expense_types SET name=$1 WHERE id=$2', [multi, TARGET]);
+      const cleanName = (await db.query('SELECT app_private.hermes_rule_text_clean_v1($1) v', [multi])).rows[0].v;
+      assert.equal(cleanName, 'Tiếp thị mk: [đã che]');
+      const { preview, applied } = await proposeFlow(CATEGORY_RULE, 548);
       assert.equal(preview.preview.category, cleanName);
       assert.equal(applied.kind, 'applied', JSON.stringify(applied));
       assert.equal((await proposal(1)).source.typeName, cleanName);
@@ -1166,6 +1206,144 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
       assert.equal(applied.kind, 'applied', JSON.stringify(applied));
       assert.equal((await proposal(1)).source.typeName, cut);
     });
+  });
+
+  await t.test('TC6g bộ DÀY NGẮT DÒNG của review #595 lượt 5 (bộ sinh chép nguyên văn, hạt 0x5A5E15, cắt cỡ) + mẫu N-r5-1 + 82 mẫu Nit i — luỹ đẳng, không NULL, Python che ⇒ SQL che', async st => {
+    // Bộ sinh chép NGUYÊN VĂN từ gen-nl-r5.mjs của review #595 lượt 5: mỗi mẫu 1–4 cặp nhãn–giá trị (30% nhãn RỖNG) nối bằng 0–6 ngắt dòng
+    // (\n, \r\n, \r lẻ, xen dấu cách / tab / NBSP / ZWSP / "> "), nhãn trang trí markdown, giá trị trong nháy có ngắt dòng; 6% câu không bí
+    // mật nhiều dòng. Bản đầy đủ (60 000 mẫu / 109 682 mốc, 8 tiến trình PGlite) chạy ngoài CI; ở đây: mỗi mẫu thứ 20 + mọi mẫu có mốc N-r5-1
+    // (bản lượt 4 rút ≥ 3 ngắt dòng về 2: nhãn rỗng lấy nhãn sau làm giá trị, giá trị nhãn sau lộ — Python và 3852086aa che) + mọi mẫu có
+    // mốc «Python che mà SQL lộ» có sẵn từ 3852086aa (hạn chế đã biết, HOC-CO-KIEM-DUYET.md 7.5.1).
+    const genNl = (N = 60000) => {
+      let seed = 0x5A5E15;
+      const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      const pick = a => a[Math.floor(rnd() * a.length)];
+      let n = 0;
+      const markA = () => `Kq7Zx${(n++).toString(36)}`;
+      const markD = () => `8${String(10000000 + n++).slice(1)}`;
+      const VI = ['Mật khẩu', 'mật khẩu', 'MẬT KHẨU', 'Mat khau', 'Mã khoá', 'mã khóa', 'Mã khoá cửa', 'Mật khẩu wifi', 'mật khẩu wifi tầng 2', 'Mật khẩu phòng 302', 'Mật khẩu mới', 'mật khẩu admin'];
+      const EN = ['password', 'Password', 'PASSWORD', 'passwd', 'pwd', 'db_password', 'DB_PASS', 'MYSQL_PASSWORD', 'wifiPassword', 'passphrase', 'password wifi'];
+      const TK = ['token', 'Token', 'api_key', 'apiKey', 'API_KEY', 'secret', 'client_secret', 'access_token', 'BOT_TOKEN', 'SECRET_KEY', 'Token của Vercel'];
+      const SH = ['pass', 'Pass', 'PASS', 'mk', 'MK'];
+      const label = () => pick([...VI, ...VI, ...EN, ...TK, ...SH]);
+      const SEP = [':', ':', ': ', ' :', ' : ', '=', ' = ', ':**', '**:', ':*', ':__', '__:', ':`', '`:', ' là', ' is', ':** ', '**: '];
+      const DECO = [l => l, l => l, l => l, l => `**${l}`, l => `- ${l}`, l => `- **${l}`, l => `1. ${l}`, l => `> ${l}`, l => `__${l}`, l => `*${l}`, l => `***${l}`, l => `\`${l}`, l => `• ${l}`];
+      const WS = ['', '', '', ' ', '  ', '\t', '\u00A0', '\u200B', ' \t ', '\u3000'];
+      const NLC = ['\n', '\n', '\n', '\r\n', '\r\n', '\r'];
+      const nlRun = (lo = 0, hi = 6) => { const k = lo + Math.floor(rnd() * (hi - lo + 1)); let s = pick(WS); for (let i = 0; i < k; i++) s += pick(NLC) + (rnd() < 0.08 ? '> ' : pick(WS)); return s; };
+      const VAL = [m => m, m => m, m => m, m => `${m}.`, m => `${m},`, m => `"${m}"`, m => `'${m}'`, m => `\`${m}\``, m => `**${m}**`, m => `*${m}*`, m => `"ab ${m}"`, m => `"${m} cd"`,
+        m => `"ab${nlRun(1, 4)}${m}"`, m => `'ab${nlRun(1, 4)}${m}'`, m => `${m} (đổi hằng tháng)`, m => `${m}; `, m => `ab ${m}`, m => `${m}!`, m => `(${m})`];
+      const samples = [];
+      const FILL = ['Wifi tầng 1', 'Ghi chú cho lễ tân.', 'Thông tin phòng 302:', 'Khi khách hỏi thì gửi:', 'Không gửi cho người lạ.', 'Đổi mỗi tháng.', '---', '**Lưu ý**', '', 'Cảm ơn'];
+      while (samples.length < N) {
+        if (rnd() < 0.06) { // câu không bí mật
+          const k = 1 + Math.floor(rnd() * 4); let t = ''; for (let i = 0; i < k; i++) t += pick(FILL) + nlRun(0, 5) + pick(['Phòng 302 tầng 3', 'Giờ đóng cửa 23:00', 'Gửi xe ở tầng hầm', 'Mã phòng: P302', 'Khoá cửa: 23:00', 'pass phòng cho khách mới']);
+          samples.push({ text: t, tag: 'nat', marks: [] }); continue;
+        }
+        const k = 1 + Math.floor(rnd() * 4); const marks = []; let t = rnd() < 0.3 ? pick(FILL) + nlRun(0, 4) : '';
+        let shape = '';
+        for (let i = 0; i < k; i++) {
+          const empty = rnd() < 0.3;
+          let e = pick(DECO)(label()) + pick(SEP);
+          if (empty) { shape += 'E'; } else {
+            const m = rnd() < 0.3 ? markD() : markA(); marks.push(m); shape += 'V';
+            e += nlRun(0, 5) + pick(WS) + pick(VAL)(m);
+          }
+          t += e + (i < k - 1 ? (rnd() < 0.7 ? nlRun(1, 6) : pick([', ', '; ', ' ', '. '])) : '');
+        }
+        if (rnd() < 0.3) t += nlRun(0, 4) + pick(FILL);
+        if (marks.length) samples.push({ text: t, tag: `mix|${shape}`, marks });
+      }
+      return samples;
+    };
+    const all = genNl(60000);
+    // Chỉ số mẫu (trong 60 000 mẫu của bộ sinh) có mốc N-r5-1 mà review đo ở 17f84898c.
+    const NR51 = new Set([
+      489, 1243, 1443, 1490, 1742, 2189, 2510, 5437, 5538, 5609, 6456, 6730, 6842, 6893, 9285, 9398, 9624, 10177, 10478, 11237, 11430, 11866, 11950,
+      12892, 13164, 14729, 15196, 17006, 17746, 18470, 19032, 19848, 20169, 20551, 20665, 21235, 22860, 22927, 23084, 24141, 24424, 24476, 24546,
+      25663, 26973, 27711, 29025, 29320, 29948, 30340, 31048, 31400, 31534, 32189, 34127, 34219, 34242, 34885, 35640, 37933, 38630, 38669, 38720,
+      39348, 40243, 40502, 41046, 41533, 43396, 44816, 46174, 46428, 47202, 47642, 48800, 49231, 49286, 50922, 51395, 51789, 52196, 53004, 53684,
+      54018, 54265, 55884, 56558, 56691, 56776, 57208, 57510, 58671, 58978, 59037, 59438, 59739
+    ]);
+    // Chỉ số mẫu có mốc «Python che mà SQL lộ» cú pháp lành có sẵn (3852086aa lộ y như vậy): «đổi chỗ» nhãn kế (Nit h) và chữ thường của
+    // _mask_short_label / _mask_vi_label (Python giữ "Mật" nên nhãn tiếng Việt sau vẫn che; SQL che "Mật" theo thiết kế chặt hơn).
+    const PRE = new Set([
+      1219, 1227, 1385, 2337, 2722, 2857, 3520, 4362, 7051, 7366, 7556, 8038, 8703, 9660, 11290, 11859, 12316, 12545, 14023, 14275, 15728, 15953,
+      16108, 16406, 18695, 19090, 19457, 19766, 23750, 23809, 25516, 27124, 27192, 27504, 27914, 28780, 29206, 29390, 29805, 33221, 33643, 34288,
+      35550, 36140, 36396, 36496, 38453, 38732, 38950, 39223, 40069, 44918, 45018, 45943, 46020, 46442, 46899, 46986, 47052, 47432, 47466, 47974,
+      48115, 49321, 50328, 50413, 51496, 51565, 52589, 54631, 55745, 55874, 58279, 59237
+    ]);
+    const KNOWN = new Set([
+      '80002604', '80004326', '80015894', '80020660', '80021732', '80023031', '80028778', '80029186', '80029988', '80034107', '80034827', '80036013',
+      '80050201', '80054352', '80060656', '80062560', '80066410', '80066598', '80070643', '80073075', '80086679', '80087967', '80090184', '80091986',
+      '80092138', '80099809', '80101889', '80102118', 'Kq7Zx1282', 'Kq7Zx12bb', 'Kq7Zx13be', 'Kq7Zx14hz', 'Kq7Zx153k', 'Kq7Zx15ca', 'Kq7Zx1be1',
+      'Kq7Zx1e15', 'Kq7Zx1evz', 'Kq7Zx1i4b', 'Kq7Zx1iu0', 'Kq7Zx1j7q', 'Kq7Zx1rar', 'Kq7Zx1rg5', 'Kq7Zx1si', 'Kq7Zx1srr', 'Kq7Zx1svt', 'Kq7Zx1sz',
+      'Kq7Zx1tg8', 'Kq7Zx1u43', 'Kq7Zx1u8o', 'Kq7Zx1uc0', 'Kq7Zx1uxr', 'Kq7Zx1vog', 'Kq7Zx20kw', 'Kq7Zx20o9', 'Kq7Zx224f', 'Kq7Zx2a6t', 'Kq7Zx2bk4',
+      'Kq7Zx3vb', 'Kq7Zx42q', 'Kq7Zx50w', 'Kq7Zx678', 'Kq7Zx9yl', 'Kq7Zxadx', 'Kq7Zxano', 'Kq7Zxbbw', 'Kq7Zxdmi', 'Kq7Zxhew', 'Kq7Zxjub', 'Kq7Zxk6x',
+      'Kq7Zxmq3', 'Kq7Zxrdn', 'Kq7Zxxg0', 'Kq7Zxxj9', 'Kq7Zxzy7'
+    ]);
+    // Nháy hỏng (nháy thoát lệch / nháy không đóng) là lớp Nit đã ghi, không chặn.
+    const unescaped = (s, q) => { let n = 0; for (let i = 0; i < s.length; i++) { if (s[i] === '\\') { i++; continue; } if (s[i] === q) n++; } return n; };
+    const brokenQuote = s => ['"', "'", '`'].some(q => (s.split(`\\${q}`).length - 1) % 2 || unescaped(s, q) % 2);
+    const picked = all.map((s, i) => ({ ...s, i })).filter(s => s.i % 20 === 0 || NR51.has(s.i) || PRE.has(s.i));
+    const started = Date.now();
+    const texts = picked.map(s => s.text);
+    const python = pyRedact(texts), once = await cleanMany(texts), twice = await cleanMany(once.map(x => x ?? ''));
+    const nulls = [], notIdem = [], leaks = [];
+    let nat = 0, nr51 = 0, known = 0, broken = 0;
+    for (const [j, s] of picked.entries()) {
+      if (s.tag === 'nat') nat++;
+      if (once[j] === null) { nulls.push(s.text); continue; }
+      if (twice[j] !== once[j]) notIdem.push(`${JSON.stringify(s.text)} ⇒ ${once[j]} ⇒ ${twice[j]}`);
+      for (const m of s.marks) {
+        if (python[j].includes(m)) continue;
+        if (NR51.has(s.i)) nr51++;
+        if (!once[j].includes(m)) continue;
+        if (KNOWN.has(m)) known++; else if (brokenQuote(s.text)) broken++; else leaks.push(`${s.i}: ${JSON.stringify(s.text)} ⇒ SQL ${once[j]} / Python ${python[j]}`);
+      }
+    }
+    st.diagnostic(`${picked.length} mẫu (${nat} câu không bí mật), ${Math.round((Date.now() - started) / 1000)} giây; mốc N-r5-1 Python che: ${nr51}; lộ có sẵn ${known}, nháy hỏng ${broken}`);
+    assert.equal(NR51.size, 96, 'mẫu N-r5-1 của review');
+    assert.ok(nr51 >= 96, `mốc Python che trong mẫu N-r5-1: ${nr51}`);
+    assert.deepEqual(nulls.slice(0, 5), [], `${nulls.length} mẫu không hội tụ trong trần vòng (câu tự nhiên nhiều dòng phải qua)`);
+    assert.deepEqual(notIdem.slice(0, 5), [], `${notIdem.length} mẫu không luỹ đẳng`);
+    assert.deepEqual(leaks.slice(0, 5), [], `${leaks.length} mốc Python che mà SQL để lộ`);
+    // 82 mẫu Nit i của review lượt 5 (nhãn markdown rồi ngắt dòng: CRLF, \r lẻ, tab / NBSP / U+3000 / VT / FF / U+2028 / NEL / ZWSP / SHY / BOM
+    // xen giữa, mọi họ nhãn, 10 và 40 ngắt dòng, giá trị nhiều từ có ngắt dòng): hội tụ, luỹ đẳng, bí mật SQL lộ ⊆ bí mật Python lộ.
+    const NIT_I = [
+      "**Mật khẩu wifi:**\n\n12345678", "**Mật khẩu wifi:**\n12345678", "**Mật khẩu wifi:** \n\n12345678", "Mật khẩu wifi:\n\n12345678",
+      "**Mật khẩu wifi:**\n\n\n12345678", "password:**\n\n12345678", "**pass:**\n\nS3cret", "password:**\n\n\nS3cretXy",
+      "Mật khẩu wifi:__\n\n\n12345678", "- **Mã khoá cửa:**\n\n\n2468", "**Mật khẩu wifi**:\n\n\n12345678", "**Mật khẩu wifi:**\r\n\r\n\r\n12345678",
+      "**DB_PASSWORD:**\n\n\nS3cretXy", "**pass:**\n\n\nS3cretXy", "**Token của Vercel:**\n\n\nabc123XY", "**Mật khẩu wifi:** \n \n \n12345678",
+      "Mật khẩu wifi:\n\n\n12345678", "**api_key:**\n\n\nabc123XY", "__Mã khoá__: 2468; pass: 1357", "__Mật khẩu wifi__: 12345678",
+      "_mật khẩu_: 12345678", "__password__: S3cretXy", "__DB_PASSWORD__: S3cretXy", "| Mật khẩu | 12345678 |", "*Mật khẩu wifi*: 12345678",
+      "Mật khẩu wifi là : 12345678", "**Mật khẩu wifi:**\r\n\r\n\r\n\r\n12345678", "**pass:**\r\n\r\n\r\nS3cretXy", "**Mật khẩu wifi:**\r\r\r12345678",
+      "**Mật khẩu wifi:**\n\r\n\r\n12345678", "**Mật khẩu wifi:**\r\n\r\r\n\n12345678", "**Mật khẩu wifi:**\r\n\n\r\n12345678",
+      "password:**\r\r\n\r\n\rS3cretXy", "**Mật khẩu wifi:**\n\t\n\u00A0\n12345678", "**Mật khẩu wifi:**\t\n\n\n\t12345678",
+      "**pass:**\u00A0\n\u2003\n\u3000\nS3cretXy", "**Mật khẩu wifi:** \t \n \u00A0 \n \t \n 12345678", "**Mật khẩu wifi:**\u000b\n\f\n\n12345678",
+      "**Mật khẩu wifi:**\u2028\u2028\u202812345678", "**Mật khẩu wifi:**\n\u0085\n\n12345678", "**Mật khẩu wifi:**\n\u200B\n\u200B\n12345678",
+      "**Mật khẩu wifi:**\n\u00AD\n\uFEFF\n12345678", "Mật khẩu wifi:\n\n\n\n12345678", "password:\n\n\n\nS3cretXy", "DB_PASSWORD=\n\n\nS3cretXy",
+      "api_key:\n\n\nabc123XY", "token là\n\n\nabc123XY", "password is\n\n\nS3cretXy", "mk:\n\n\n12345678", "pass =\n\n\n\n\nS3cretXy",
+      "--password\n\n\nS3cretXy", "Mã khoá cửa:\n\n\n2468", "Mật khẩu:\n\n\n12345678", "secret:\n\n\nabc123XY", "myPassword:\n\n\nS3cretXy",
+      "Token của Vercel:\n\n\nabc123XY", "pass: \"abc\n\n\ndef\"", "Mật khẩu wifi: 'mot hai\n\n\nba bon'", "password: abc\n\n\ndef",
+      "**Mật khẩu wifi:** \"S3cret\n\n\nXyz\"", "Mật khẩu wifi: abc def\n\n\nghi", "token: \"abc\n\n\n\nXYZ123\"",
+      "password: \"S3cret\n\n\nXy\" và còn lại", "pass: `S3c\n\n\nret`", "Mật khẩu wifi: \"12345678\n\n\n\" xong",
+      "password: S3cretXy\n\n\npass: Ab12cd34", "**Mật khẩu wifi:**   \n   \n   \n   12345678", "**Mật khẩu wifi:** \n\n \n\n 12345678",
+      "**pass:** \n \n \n \n \n S3cretXy", "__Mật khẩu wifi:__\n\n\n12345678", "*Mật khẩu wifi:*\n\n\n12345678", "`password:`\n\n\nS3cretXy",
+      "**Mật khẩu wifi**:**\n\n\n12345678", "***Mật khẩu wifi:***\n\n\n12345678", "**Mật khẩu wifi:** `\n\n\n12345678`",
+      "> **Mật khẩu wifi:**\n>\n>\n> 12345678", "1. **Mật khẩu wifi:**\n\n\n   12345678", "**Mật khẩu wifi:**\n\n\n**12345678**",
+      "**Mật khẩu wifi:**\n\n\n`12345678`", "**Mật khẩu wifi:**\n\n\n\"12345678\"", "**Mật khẩu wifi:**\n\n\n\n\n\n\n\n\n\n12345678",
+      `**Mật khẩu wifi:**${'\n '.repeat(40)}12345678`
+    ];
+    const SECRETS = ['12345678', 'S3cret', 'abc123XY', '2468', '1357', 'Ab12cd34', 'XYZ123', 'S3c', 'mot hai', 'ba bon', 'def', 'ghi', 'Y0urS3cr', 'Zz9', 'hunter2', 'Qw3rty'];
+    const nitPy = pyRedact(NIT_I), nitSql = await cleanMany(NIT_I), nitAgain = await cleanMany(nitSql.map(x => x ?? ''));
+    assert.equal(NIT_I.length, 82);
+    for (const [i, sample] of NIT_I.entries()) {
+      assert.ok(nitSql[i] !== null && nitAgain[i] === nitSql[i], `Nit i: ${JSON.stringify(sample)} ⇒ ${nitSql[i]} ⇒ ${nitAgain[i]}`);
+      for (const secret of SECRETS) {
+        if (sample.includes(secret) && nitSql[i].includes(secret)) assert.ok(nitPy[i].includes(secret), `Nit i: ${JSON.stringify(sample)} ⇒ SQL ${nitSql[i]} / Python ${nitPy[i]}`);
+      }
+    }
   });
 
   await t.test('chốt chặn còn lại: nghỉ việc ⇒ không đọc companyRules; trigger kho từ chối nguồn sai; binding buộc userId = auth.uid(); NOWAIT ⇒ cảnh báo đúng nguyên nhân', async () => {
