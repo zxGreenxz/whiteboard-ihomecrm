@@ -1251,7 +1251,7 @@
       ]
     },
     "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql": {
-      "sha256": "d05a54c14b4ed2ec8b162a13ae80a85adaca457a6b2774e587e56e866f3812e4",
+      "sha256": "71a16476dd845dde5daf77aff4cbd1cd0176b1bc79eb0d02b691cc1ba90d2bc2",
       "missingObjects": [
         "table:app_private.hermes_company_rules",
         "function:app_private.hermes_rule_text_clean_v1",
@@ -1263,7 +1263,7 @@
       "lyLe": "Bot Zalo Đợt 5 — quy tắc công ty (docs/plans/hermes-crm/HOC-CO-KIEM-DUYET.md mục 7): learning.propose tạo đề xuất CHỜ (kind category_rule / text_rule); duyệt = áp cho toàn công ty trong cùng giao dịch (quy tắc hạng mục thêm từ khoá income_expense_types.keywords; quy tắc chữ vào kho mới app_private.hermes_company_rules, RLS bật, không cấp cho vai nào). Bảng kho, 11 hàm phụ INVOKER không cấp cho ai, trigger guard DEFINER và bốn RPC public DEFINER cấp authenticated đều vắng trên production vì migration chưa áp; thân bước trang Bài học và lõi quyết định được thay có ghim md5 thân đang sống (20261111015658 / 20261031041523). Áp sau các migration nền Đợt 1–4 (tới 20261205153000); migration bật riêng 20261205164035 (chỉ DML) áp sau khi connector + web lên. Chưa áp TEST hay production. Đã chạy hai lượt trên PGlite của fixture Thu chi Hermes (kèm RLS như production).",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql:379",
+          "duong_dan": "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql:382",
           "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.hermes_company_rules ("
         },
         {
@@ -1271,19 +1271,19 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_rule_text_clean_v1(p_text text)"
         },
         {
-          "duong_dan": "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql:208",
+          "duong_dan": "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql:211",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_rule_phrase_v1(p_text text)"
         },
         {
-          "duong_dan": "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql:222",
+          "duong_dan": "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql:225",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_rule_category_ok_v1(p_org uuid,p_type uuid,p_direction text)"
         },
         {
-          "duong_dan": "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql:231",
+          "duong_dan": "supabase/migrations/20261205153214_hermes_learning_company_rules_v1.sql:234",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_rule_category_editor_v1(p_org uuid)"
         },
         {
-          "duong_dan": "infra/hermes-broker/learning-company-rules-sql.test.mjs:286",
+          "duong_dan": "infra/hermes-broker/learning-company-rules-sql.test.mjs:289",
           "trich_doan": "await db.exec(RULES); await db.exec(RULES);"
         }
       ]

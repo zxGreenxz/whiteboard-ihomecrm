@@ -133,6 +133,9 @@ const MUTATIONS = {
   'clean-guard-no-newline': [GUARD, GUARD.replace(` ${NL}]`, ' ]'), 'all'],
   'clean-guard-window-8': [GUARD, GUARD.replace('{0,9}', '{0,8}'), 'all'],
   'clean-bare-format-value': [NOT_FORMAT, '', 'all'],
+  // Review #595 lượt 6 (N-r6-1): điều kiện trên gắn cả vào lệnh tham số dòng lệnh (bản 25f8affac) — bỏ qua giá trị "**" thì họ mật khẩu /
+  // token bắt lại chữ "password", dấu ngăn qua ngắt dòng, lấy nhãn dòng dưới làm giá trị: "--password=**\nmk: X" ⇒ "--password=** [đã che] X".
+  'clean-cli-not-format': [`${BB}${T}|["${Q}${T}]?(?:[^ ${NL},;`, `${BB}${T}|${NOT_FORMAT}["${Q}${T}]?(?:[^ ${NL},;`],
   // Bản B gốc của review: cấm cả giá trị chỉ dấu định dạng mà dấu phẩy / chấm phẩy theo sau ⇒ "Mk: `,X" lộ (Python che: giá trị đi tiếp qua
   // dấu phẩy như _CLAUSE_END).
   'clean-bare-format-comma': [NOT_FORMAT, `(?![*_${T}]+(?:[ ${NL},;]|$))`, 'all'],
@@ -819,9 +822,8 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
       // Lượt 4 (cấu trúc): dấu đã che cách ":" tới 5 ký tự ("**" + dấu cách + nháy thoát) — chốt 4 ký tự để biểu thức chọn dấu ngăn ":"
       // rồi che "**" ở vòng 2 (khác Python, cần vòng 3); "là :" thêm một ký tự.
       `dbPassword:** \\"${pw}\\"`, `access_token**:** \\'ab ${tk}\\'`, `mk:** \\"ab ${pw}\\"`, `Mật khẩu wifi:** \\"${pw}\\" nhé`,
-      // Lượt 6 (bản B): giá trị chỉ gồm * / _ / ` ở tham số dòng lệnh và "password is" — tham số không lấy "*" làm giá trị nên nhãn họ mật
-      // khẩu / token phía sau che X như Python; "is :**" che cả ":**" như Python (đột biến bỏ lookahead của từng lệnh đó).
-      `--password=* ${pw}`, `--api-key=* ${tk}`, `password is :*`, `password is :**`];
+      // Lượt 6 (bản B): "password is" + giá trị chỉ gồm * / _ / ` — "is :**" che cả ":**" như Python (đột biến bỏ lookahead của lệnh đó).
+      `password is :*`, `password is :**`];
     // Review #595 lượt 3 (Nit d): MỖI lệnh che có mẫu giữ chốt (giá trị mở bằng "[" không phải dấu đã che ⇒ vẫn che) và mẫu giữ từng nhánh
     // giá trị (nháy thoát \"…\", nháy mở không đóng — chỉ lệnh nhãn tiếng Anh, dấu phẩy giữa từ, dấu phẩy trước nhãn khách). Nhãn chọn để
     // đúng lệnh đó là lệnh ĐẦU TIÊN gặp giá trị và không lệnh sau nào che hộ (vd "vercel.com" có dấu chấm nên nhãn tiếng Việt không bắt).
@@ -949,6 +951,33 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
       assert.ok(sql !== null && !sql.includes(secret), `N-r5-1: ${JSON.stringify(sample)} ⇒ ${sql}`);
     }
     assert.ok(emptyChecked >= emptyThen.length * 0.9, `Python che giá trị nhãn sau ở ${emptyChecked}/${emptyThen.length} mẫu`);
+    // Review #595 lượt 6 (N-r6-1): tham số dòng lệnh có giá trị chỉ gồm * / _ / ` rồi nhãn bí mật khác (cùng dòng / dòng dưới). Lệnh tham số
+    // lấy "**" làm giá trị như 3852086aa và Python, nhãn sau che như Python. Bản 25f8affac (lệnh tham số bỏ qua giá trị chỉ dấu định dạng):
+    // họ mật khẩu / token bắt lại chữ "password", dấu ngăn qua ngắt dòng, lấy nhãn dòng dưới làm giá trị ⇒ bí mật lộ. SQL ra y hệt Python
+    // (gộp khoảng trắng), chạy lại không đổi. Tên tham số ghép lúc chạy (secret-scan).
+    const PWF = ['--pass', 'word'].join(''), AKF = ['--api', '-key'].join(''), NBSP = String.fromCharCode(160), TAB = String.fromCharCode(9);
+    const nr61 = [`${PWF}=**\nmk: ${pw}`, `${PWF}=** mk: ${pw}`, `${PWF}=**${NBSP}mk: ${pw}`, `${PWF}=*\nmk: ${pw}`, `${PWF}=**\n\nmk: ${pw}`,
+      `${AKF}=__\nAPI_TOKEN: ${tk}`, `--db-${PWF.slice(2)}=_ PASSWORD is ${pw}`, `mysql ${PWF}=**\npassword: ${pw}`, `-secret=__\nclient_secret: ${tk}`,
+      `${PWF}=**\nmk: ${pw}\n${AKF}=__\nAPI_TOKEN: ${tk}`];
+    for (const [i, py] of pyRedact(nr61).entries()) {
+      const sql = await cleanOf(nr61[i]);
+      assert.ok(!py.includes(pw) && !py.includes(tk), `mẫu phải là mẫu Python che: ${JSON.stringify(nr61[i])} ⇒ ${py}`);
+      assert.equal(sql, py.replace(/\s+/g, ' ').trim(), `N-r6-1: ${JSON.stringify(nr61[i])}`);
+      assert.equal(await cleanOf(sql), sql, `lặp lại không đổi: ${JSON.stringify(nr61[i])}`);
+    }
+    // Lộ đã biết (phương án F1 của review, HOC-CO-KIEM-DUYET.md 7.5.1): lệnh tham số giữ ngữ pháp giá trị của 3852086aa nên "--password=* X"
+    // lấy "*" làm giá trị, X lộ như 3852086aa; Python che X nhờ _NOT_LIST_ITEM ("* " là gạch đầu dòng). Ghim đúng dạng của 3852086aa.
+    for (const [sample, secret] of [[`${PWF}=* ${pw}`, pw], [`${AKF}=* ${tk}`, tk], [`${PWF}=*${TAB}${pw}`, pw]]) {
+      const [py] = pyRedact([sample]), sql = await cleanOf(sample);
+      assert.ok(!py.includes(secret), `Python che: ${JSON.stringify(sample)} ⇒ ${py}`);
+      assert.equal(sql, sample.replace(/=\*\s/, '=[đã che] '), `lộ đã biết, như 3852086aa: ${JSON.stringify(sample)}`);
+      assert.equal(await cleanOf(sql), sql);
+    }
+    // Ngược lại: "--password=* mk: X" Python lộ X (nhãn mk bị gạch đầu dòng nuốt), SQL che.
+    for (const sample of [`${PWF}=* mk: ${pw}`, `${PWF}=*${TAB}mk: ${pw}`]) {
+      const sql = await cleanOf(sample);
+      assert.ok(sql.includes('[đã che]') && !sql.includes(pw) && await cleanOf(sql) === sql, `${JSON.stringify(sample)} ⇒ ${sql}`);
+    }
   });
 
   await t.test('TC6c ký tự vô hình bỏ theo LỚP (cô lập / đổi chiều, thẻ, chọn biến thể, chữ đệm, chú thích liên dòng, Cf khác) cho cả quy tắc chữ lẫn cụm', async () => {
@@ -1344,6 +1373,74 @@ test('Đợt 5: quy tắc công ty — đề xuất qua learning.propose, duyệ
         if (sample.includes(secret) && nitSql[i].includes(secret)) assert.ok(nitPy[i].includes(secret), `Nit i: ${JSON.stringify(sample)} ⇒ SQL ${nitSql[i]} / Python ${nitPy[i]}`);
       }
     }
+  });
+
+  await t.test('TC6h bộ THAM SỐ DÒNG LỆNH của review #595 lượt 6 (bộ sinh chép nguyên văn, cắt cỡ) + mẫu N-r6-1 + ca đầu-cuối — luỹ đẳng, không NULL, Python che ⇒ SQL che', async st => {
+    // Bộ sinh chép NGUYÊN VĂN từ gen-flag-r6.mjs của review #595 lượt 6 (liệt kê đủ lưới, không ngẫu nhiên): cờ × dấu ngăn × giá trị (chỉ * _ `,
+    // có nháy mở / thường / rỗng) × khoảng trắng / ngắt dòng / dấu phẩy × nhãn bí mật mọi họ, một mốc mỗi mẫu — 36 036 mẫu. Bản đầy đủ (8 tiến
+    // trình PGlite) chạy ngoài CI; ở đây: mỗi mẫu thứ 29 + thêm một phần mẫu dạng N-r6-1 (giá trị chỉ dấu định dạng, khoảng trắng / ngắt dòng,
+    // rồi nhãn: bản 25f8affac để lộ 2 664 mốc ở dạng này mà 3852086aa và Python che). Bước 29 nguyên tố cùng nhau với các cạnh của lưới.
+    const genFlag = () => {
+      const BT = '`', NBSP = String.fromCharCode(160);
+      let n = 0; const mark = () => 'Fz8K' + (n++).toString(36).padStart(5, '0');
+      const FLAG = ['--password', '--db-password', '--api-key', '--token', '-secret', '--passwd', '--client-token', '--PASSWORD', 'chạy lệnh --password'];
+      const SEP = ['=', ' '];
+      const VAL = ['*', '**', '_', '__', BT, BT + '*', '"**', "'_", '*_', '***', 'abc', '"x"', ''];
+      const WS = [' ', '\n', '\n\n', '\n\n\n', '\r\n', '\t', NBSP, ' \n', '\n ', ', ', ';'];
+      const L2 = [m => 'mk: ' + m, m => 'pass: ' + m, m => 'password: ' + m, m => 'API_TOKEN: ' + m, m => 'api_key=' + m, m => 'DB_PASSWORD=' + m, m => 'Mật khẩu wifi: ' + m,
+        m => 'token là ' + m, m => 'password is ' + m, m => 'Token của Vercel: ' + m, m => 'client_secret: "' + m + '"', m => 'mật khẩu mới: ' + m, m => '**pass:** ' + m, m => m];
+      const out = [];
+      for (const f of FLAG) for (const s of SEP) for (const v of VAL) for (const w of WS) for (const b of L2) { const m = mark(); out.push({ text: f + s + v + w + b(m), tag: 'flag', marks: [m] }); }
+      return out;
+    };
+    const all = genFlag();
+    assert.equal(all.length, 36036);
+    // Toạ độ của mẫu i trong lưới: s = dấu ngăn, v = giá trị, w = khoảng trắng, b = nhãn sau (chỉ số trong SEP / VAL / WS / L2 của bộ sinh).
+    const at = i => { const b = i % 14; i = (i - b) / 14; const w = i % 11; i = (i - w) / 11; const v = i % 13; i = (i - v) / 13; return { s: i % 2, v, w, b }; };
+    const nr61Shape = ({ v, w, b }) => v < 10 && w < 9 && b < 13;
+    // Lộ đã biết, y như 3852086aa (HOC-CO-KIEM-DUYET.md 7.5.1): (1) tham số rỗng, NBSP, rồi nhãn ("--password<NBSP>mk: X": Python không coi
+    // NBSP là dấu ngăn nên bỏ tham số và che X; SQL gộp NBSP thành dấu cách trước nên lấy chữ đầu của nhãn sau làm giá trị — «đổi chỗ» nhãn
+    // kế, Nit h); (2) "--password=*" + dấu cách / tab rồi giá trị trần (phương án F1; Python che nhờ _NOT_LIST_ITEM).
+    const known = ({ s, v, w, b }) => (v === 12 && w === 6 && b < 13) || (s === 0 && v === 0 && [0, 5, 7].includes(w) && b === 13);
+    const unescaped = (s, q) => { let n = 0; for (let i = 0; i < s.length; i++) { if (s[i] === '\\') { i++; continue; } if (s[i] === q) n++; } return n; };
+    const brokenQuote = s => ['"', "'", '`'].some(q => (s.split(`\\${q}`).length - 1) % 2 || unescaped(s, q) % 2);
+    const picked = all.map((x, i) => ({ ...x, i })).filter(x => x.i % 29 === 0 || (x.i % 29 === 14 && nr61Shape(at(x.i))));
+    const started = Date.now();
+    const texts = picked.map(x => x.text);
+    const python = pyRedact(texts), once = await cleanMany(texts), twice = await cleanMany(once.map(x => x ?? ''));
+    const nulls = [], notIdem = [], leaks = [];
+    let nr61 = 0, knownN = 0, broken = 0;
+    for (const [j, x] of picked.entries()) {
+      if (once[j] === null) { nulls.push(x.text); continue; }
+      if (twice[j] !== once[j]) notIdem.push(`${JSON.stringify(x.text)} ⇒ ${once[j]} ⇒ ${twice[j]}`);
+      const [m] = x.marks;
+      if (python[j].includes(m)) continue;
+      if (nr61Shape(at(x.i))) nr61++;
+      if (!once[j].includes(m)) continue;
+      if (known(at(x.i))) knownN++; else if (brokenQuote(x.text)) broken++; else leaks.push(`${x.i}: ${JSON.stringify(x.text)} ⇒ SQL ${once[j]} / Python ${python[j]}`);
+    }
+    st.diagnostic(`${picked.length} mẫu, ${Math.round((Date.now() - started) / 1000)} giây; mốc dạng N-r6-1 Python che: ${nr61}; lộ đã biết ${knownN}, nháy hỏng ${broken}`);
+    assert.ok(nr61 >= 1000, `mốc dạng N-r6-1 Python che: ${nr61}`);
+    assert.deepEqual(nulls.slice(0, 5), [], `${nulls.length} mẫu không hội tụ`);
+    assert.deepEqual(notIdem.slice(0, 5), [], `${notIdem.length} mẫu không luỹ đẳng`);
+    assert.deepEqual(leaks.slice(0, 5), [], `${leaks.length} mốc Python che mà SQL để lộ`);
+    // Ca đầu-cuối N-r6-1: quy tắc chữ có tham số dòng lệnh giá trị "**" rồi nhãn dòng dưới — xem trước, đề xuất lưu, quy tắc người khác đọc đều
+    // đã che; không chỗ nào trong kho / biên nhận còn bí mật.
+    await f.rollbackCase(async () => {
+      const pw = ['Hun', 'ter2xy'].join(''), PWF = ['--pass', 'word'].join('');
+      const text = `Sao lưu dữ liệu: chạy lệnh ${PWF}=**\nmk: ${pw} rồi báo kế toán.`;
+      const clean = `Sao lưu dữ liệu: chạy lệnh ${PWF}=[đã che] mk: [đã che] rồi báo kế toán.`;
+      const { preview, applied } = await proposeFlow({ rule: 'text', text }, 262);
+      assert.equal(preview.preview.text, clean);
+      assert.equal(applied.kind, 'applied', JSON.stringify(applied));
+      const row = await proposal(1);
+      assert.equal(row.source.text, clean);
+      await webDecide(OWNER, rid(263), [row.id], 'approve');
+      assert.deepEqual(await companyRules(OTHER), { rules: [{ number: 1, text: clean }] });
+      const stored = JSON.stringify((await db.query('SELECT * FROM app_private.hermes_learning_proposals')).rows) + JSON.stringify(await activeRules())
+        + JSON.stringify((await db.query('SELECT * FROM app_private.hermes_action_receipts')).rows);
+      assert.ok(!stored.includes(pw), 'không còn bí mật trong kho / biên nhận');
+    });
   });
 
   await t.test('chốt chặn còn lại: nghỉ việc ⇒ không đọc companyRules; trigger kho từ chối nguồn sai; binding buộc userId = auth.uid(); NOWAIT ⇒ cảnh báo đúng nguyên nhân', async () => {

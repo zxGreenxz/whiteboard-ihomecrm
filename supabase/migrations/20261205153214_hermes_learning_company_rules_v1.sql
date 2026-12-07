@@ -156,12 +156,15 @@ BEGIN
     -- như _masked, hoặc một từ. Dấu phẩy / chấm phẩy chỉ kết thúc từ khi sau nó là khoảng trắng, hết chuỗi hay nhãn thông tin khách
     -- ("DB_PASSWORD=X,mã khoá: …", "mật khẩu: X,CCCD: …") — như _CLAUSE_END ("Abc,def123" là MỘT mật khẩu); lệnh không cờ i viết nhãn
     -- khách bằng lớp hoa / thường. Họ token / khoá: giá trị chỉ ký tự ASCII và phải dừng trước khoảng trắng / nháy / dấu phẩy như
-    -- _ASCII_VALUE ("token: X,mật khẩu: Y" ⇒ X dừng ở dấu phẩy). Giá trị một từ không được CHỈ gồm * / _ / ` (dấu định dạng của chính
-    -- nhãn) rồi khoảng trắng / hết chuỗi: "**Mật khẩu wifi:**\n\n\nX" (giá trị quá hai ngắt dòng) thì không tách "**" thành dấu ngăn + giá trị
-    -- "*" nữa, nhãn để nguyên ở vòng này và che X ở vòng sau khi ngắt dòng đã gộp thành dấu cách (Python để lộ X); "Mk: `,X" (dấu phẩy liền
-    -- sau, giá trị đi tiếp như _CLAUSE_END) vẫn che như Python. Chặt hơn Python, không lệch hướng an toàn.
-    -- Tham số dòng lệnh --password X, --api-key=X.
-    v:=regexp_replace(v,'(^|[ \n])(--?[a-z0-9-]{0,30}(?:password|passwd|secret|token|api-?key)(?: +|=))(?![\\*_`"'':= \n]{0,9}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])(?:(")(?:(?:[^"\\\n]|\\[^\n])+\\?|\\)"|(\\")(?:(?:[^\\\n]|\\[^"\n])+\\?|\\)\\"|('')(?:(?:[^''\\\n]|\\[^\n])+\\?|\\)''|(\\'')(?:(?:[^\\\n]|\\[^''\n])+\\?|\\)\\''|(`)(?:(?:[^`\\\n]|\\[^\n])+\\?|\\)`|(\\`)(?:(?:[^\\\n]|\\[^`\n])+\\?|\\)\\`|(?!["''`]?[*_`]*(?:[ \n]|$))["''`]?(?:[^ \n,;"''`<>]|[,;](?![ \n]|$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ \n:=]|$)))+)','\1\2\3\4\5\6\7\8[đã che]\3\4\5\6\7\8','gi');
+    -- _ASCII_VALUE ("token: X,mật khẩu: Y" ⇒ X dừng ở dấu phẩy). Giá trị một từ sau NHÃN không được CHỈ gồm * / _ / ` (dấu định dạng
+    -- của chính nhãn) rồi khoảng trắng / hết chuỗi: "**Mật khẩu wifi:**\n\n\nX" (giá trị quá hai ngắt dòng) thì không tách "**" thành dấu
+    -- ngăn + giá trị "*" nữa, nhãn để nguyên ở vòng này và che X ở vòng sau khi ngắt dòng đã gộp thành dấu cách (Python để lộ X); "Mk: `,X"
+    -- (dấu phẩy liền sau, giá trị đi tiếp như _CLAUSE_END) vẫn che như Python.
+    -- Tham số dòng lệnh --password X, --api-key=X: KHÔNG có điều kiện trên. Dấu ngăn của lệnh này chỉ là dấu cách / "=": bỏ qua giá trị
+    -- "**" thì họ mật khẩu / token chạy sau bắt lại chính chữ "password" với dấu ngăn qua ngắt dòng và lấy nhãn dòng dưới làm giá trị
+    -- ("--password=**\nmk: X" lộ X). Giữ ngữ pháp giá trị như 3852086aa: "--password=* X" lộ X như 3852086aa (Python che nhờ
+    -- _NOT_LIST_ITEM; mục 7.5.1 của HOC-CO-KIEM-DUYET.md).
+    v:=regexp_replace(v,'(^|[ \n])(--?[a-z0-9-]{0,30}(?:password|passwd|secret|token|api-?key)(?: +|=))(?![\\*_`"'':= \n]{0,9}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])(?:(")(?:(?:[^"\\\n]|\\[^\n])+\\?|\\)"|(\\")(?:(?:[^\\\n]|\\[^"\n])+\\?|\\)\\"|('')(?:(?:[^''\\\n]|\\[^\n])+\\?|\\)''|(\\'')(?:(?:[^\\\n]|\\[^''\n])+\\?|\\)\\''|(`)(?:(?:[^`\\\n]|\\[^\n])+\\?|\\)`|(\\`)(?:(?:[^\\\n]|\\[^`\n])+\\?|\\)\\`|["''`]?(?:[^ \n,;"''`<>]|[,;](?![ \n]|$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ \n:=]|$)))+)','\1\2\3\4\5\6\7\8[đã che]\3\4\5\6\7\8','gi');
     -- Họ mật khẩu, MỘT lệnh: DB_PASSWORD=x, "password": "x", x-db-pwd: x | PGPASSWORD=x (HOA) | X_PASS=x | dbPassword: x (camelCase).
     -- Lọc trước chỉ để nhanh, không đổi kết quả: mọi nhãn của họ chứa "pass" hay "pwd" (lớp hoa / thường ASCII) — thiếu thì lệnh không khớp.
     IF v ~* '(pass|pwd)' THEN

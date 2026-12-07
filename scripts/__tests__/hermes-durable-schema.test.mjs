@@ -1431,7 +1431,7 @@ test('company rules (20261205153214): helpers, store guard and decision core sta
   const dashLines = raw.split('\n').map(line => line.replace(/\r$/, '')).filter(line => line.includes('--') && !/^\s*--/.test(line));
   assert.deepEqual(dashLines.map(lineDigest).sort(), [lineDigest(pemLine),
     '9c8a37f514643449a4112e0188c0f7052b3c6cb7ff9370d1445faa2e89e4ff10', // curl -u / --user tên:mật khẩu
-    '27c7cb622db48d9ed4439e57ad997b97c094b80591c5de006784dc1144ddf7ca', // --password X, --api-key=X
+    'd3fbfd0995e7d2e120c86c8588922413915c3b667da26bdf26b711cdf5332b51', // --password X, --api-key=X
   ].sort(), 'exact redaction lines that clean() cannot see');
 });
 
