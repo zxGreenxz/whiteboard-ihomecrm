@@ -626,8 +626,16 @@ hay thao tác khác dùng khoá ⇒ dừng.
   review (36 036 mẫu, mỗi mẫu một mốc): bản này lộ 6 316 mốc, `3852086aa` 6 325, `25f8affac` 10 198, Python 8 567; 0 mốc `3852086aa` che mà
   bản này lộ. Python che mà bản này lộ (cú pháp lành) 199 mốc, `3852086aa` lộ cả 199: 27 mốc dạng `cờ=*` + giá trị trần (9 cờ × dấu cách /
   tab / dấu cách rồi ngắt dòng) và 172 mốc tham số rỗng, NBSP, rồi nhãn. TC6h chạy bộ này (cắt cỡ) và ghim hai lớp trên theo toạ độ của bộ sinh;
-  TC6b có mẫu N-r6-1 (SQL ra y hệt Python) và mẫu lộ đã biết. Sửa đúng nghĩa: cho lệnh tham số coi `* ` là gạch đầu dòng như
-  `_NOT_LIST_ITEM`. Chưa làm.
+  TC6b có mẫu N-r6-1 (SQL ra y hệt Python) và mẫu lộ đã biết.
+
+  Cho lệnh tham số coi `* ` là gạch đầu dòng như `_NOT_LIST_ITEM` (lookahead `(?![-*•] )`) ĐÃ thử ở review lượt 6 (phương án F7) và
+  BỊ LOẠI — không phải hướng sửa:
+  - 73 mốc lộ mới so với `3852086aa`, đều dạng `--password=*` + NBSP + nhãn: SQL đổi NBSP thành dấu cách trước mọi lệnh che, còn
+    `_NOT_LIST_ITEM` của Python xét `[ \t]` trên chữ thô, nên Python che được mà bản F7 lộ;
+  - lộ lại `--password=* mk: X` (dấu cách / tab), ca bản này đang che.
+
+  Muốn che lớp `cờ=*` + giá trị trần thì phải xử lý NBSP trước (giữ được ranh giới mà `_NOT_LIST_ITEM` dựa vào) và giữ ca
+  `--password=* mk: X`, rồi đo lại trên bộ tham số dòng lệnh của review. Chưa làm.
 - Không hội tụ vẫn còn, hiếm, chỉ ở chuỗi dựng tay xếp chồng lần trễ (xuống dòng lặp giữa các nhãn):
   - 75 000 chuỗi ghép ngẫu nhiên các mảnh gây trễ (bộ tìm của review): 48 chuỗi cần đúng 4 vòng (`3852086aa`: 50) và 1 chuỗi cần 5 vòng
     (`token là \n\n là là @h_postgresql://u:Mật khẩu wifi là : pass:\n\n\nmk:\n\n\n`, như `3852086aa`).
