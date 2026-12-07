@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
-import { expenseStatementTotalsMatch, isDienLanhText, normalizeExpenseStatementInput, quickText } from './expense-statement-input.mjs';
+import { STATEMENT_TOTALS_DETAIL, expenseStatementTotalsMatch, expenseStatementTotalsProblem, isDienLanhText, normalizeExpenseStatementInput, quickText }
+  from './expense-statement-input.mjs';
 
 const row = (sourceRow, buildingName, content, amount = 150000) => ({ sourceRow, buildingName, content, amount });
 const ledger = {
@@ -83,4 +84,34 @@ test('checks each positive row, order, count and exact signed reconciliation wit
     assert.equal(expenseStatementTotalsMatch({ ...ledger, items: [ledger.items[0], { ...ledger.items[1], ...edit }] }), false);
   }
   assert.equal(expenseStatementTotalsMatch({ items: [], totals: { count: 0, expense: 0, paid: 0, offset: 0 } }), false);
+});
+
+// Đợt 4 (05/12/2026): dòng thu hồi (incomes) chỉ tách mã phòng / toà, KHÔNG bao giờ nhận hạng mục dịch vụ mặc định (hạng mục THU do CRM
+// chọn hoặc hỏi), kể cả nội dung nói về dịch vụ máy lạnh; tổng incomes = −offset.
+test('Đợt 4: dòng thu hồi tách mã phòng / toà, không nhận hạng mục mặc định, tổng = −offset', () => {
+  const incomes = [row(20, '103-102lvt', 'thu lại tiền vệ sinh máy lạnh', 30000), row(21, '405pvb', 'thợ mua lại tủ lạnh cũ', 20000)];
+  assert.ok(isDienLanhText(incomes[0].content), 'nội dung này là dịch vụ Điện lạnh nếu là dòng chi');
+  const out = normalizeExpenseStatementInput({ ...ledger, incomes }, { categoryDefault: 'Điện lạnh' });
+  assert.deepEqual(out.incomes.map(({ buildingName, roomName, category }) => [buildingName, roomName, category]),
+    [['102LVT', '103', undefined], ['405PVB', undefined, undefined]]);
+  assert.deepEqual(out.items.map(x => x.category), ['Điện lạnh', 'Điện lạnh']);
+  assert.equal(expenseStatementTotalsMatch(out), true);
+  assert.equal(expenseStatementTotalsMatch({ ...out, incomes: [incomes[0]] }), false);
+  assert.equal(expenseStatementTotalsMatch({ ...out, incomes: [] }), false);
+});
+
+// Review #588 Nit 2 (ca R5): thu hồi lớn hơn chi (thực trả âm, số khớp nhau) — bot giữ từ chối (mặc định của điều phối, chờ chủ chốt) nhưng nói
+// ĐÚNG lý do: tổng thu hồi lớn hơn tổng chi, bot chỉ lập bảng có thực trả ≥ 0, lập trên web — không bảo đối chiếu lại số thứ tự dòng.
+test('Nit 2: thu hồi lớn hơn chi ⇒ từ chối với đúng lý do; thu hồi bằng chi (thực trả 0) vẫn nhận; số lệch vẫn câu đối chiếu', () => {
+  const items = [row(1, 'Toà Thử', 'Vệ sinh máy lạnh', 30000)];
+  const over = { items, incomes: [row(2, 'Toà Thử', 'thợ mua lại máy lạnh cũ', 30001)], totals: { count: 1, expense: 30000, offset: -30001, paid: -1 } };
+  const detail = expenseStatementTotalsProblem(over);
+  assert.equal(detail, 'Tổng thu hồi của bảng (30.001 đ) lớn hơn tổng chi (30.000 đ) nên thực trả âm; bot chỉ lập bảng kê có thực trả từ 0 đ trở lên. '
+    + 'Bảng này lập trên web, không sửa số hay bỏ dòng cho khớp. Chưa lập phiếu nào.');
+  assert.notEqual(detail, STATEMENT_TOTALS_DETAIL); assert.ok(!/số thứ tự dòng/.test(detail));
+  // Không có dòng thu hồi (khoản thu hồi lập trên web) mà offset vượt chi ⇒ cùng lý do.
+  assert.match(expenseStatementTotalsProblem({ items, totals: { count: 1, expense: 30000, offset: -40000, paid: -10000 } }), /^Tổng thu hồi của bảng \(40\.000 đ\) lớn hơn tổng chi/);
+  assert.equal(expenseStatementTotalsProblem({ ...over, incomes: [row(2, 'Toà Thử', 'thợ mua lại', 30000)], totals: { count: 1, expense: 30000, offset: -30000, paid: 0 } }), null);
+  // Thực trả âm nhưng số không khớp ⇒ vẫn câu đối chiếu chung (lệch số đi trước).
+  assert.equal(expenseStatementTotalsProblem({ ...over, totals: { ...over.totals, paid: -2 } }), STATEMENT_TOTALS_DETAIL);
 });

@@ -173,6 +173,9 @@ const TABLES = ['capabilities', 'assistants', 'org_policies', 'sessions', 'conne
 // write bodies are the 04/12/2026 today/effective-policy/lock-facts revision (20261204065232_hermes_statement_today_policy_v1), which also adds
 // the private date-said helper (INVOKER, no grant). Bind, write and date-said bodies, the worker draft, preview-sent and consent RPCs
 // (service_role only) and the consents table are the 05/12/2026 preview + «ok» revision (20261205093000_hermes_statement_confirm_v1).
+// Plan, write and wrapper bodies plus the income resolver (INVOKER, authenticated via the wrapper OID), the usable income type set
+// (DEFINER, ACTIVE members only, authenticated via the wrapper OID), the income category check and the income right check (DEFINER, no
+// grant) are the 05/12/2026 recovered-income revision (20261205153000_hermes_statement_income_v1).
 // Entries are [signature, sha, role]: the digest stays before the role so no line reads like "<role>', '<digest>" to secret scanners.
 const STATEMENT_SURFACES = [
   ['app_private.hermes_statement_photos_ok_v1(jsonb)', 'c2a1237b821539fde982f81ee3fb064586afb91629b1a21cfedf3772405479f7', null],
@@ -181,7 +184,7 @@ const STATEMENT_SURFACES = [
   ['public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb,jsonb)', '26372f700e61d5b4400fcbbc3794d3872007578c178eebcb2d0a14851cc1ba00', 'service_role'],
   ['public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint)', '58af8bd0d74f3fba8e56c83559f0bd61a0a2bc89d3fb50e9c0a9c0859aa1d37b', 'service_role'],
   ['public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,text,text)', '3c9c3ddad679c13539128fab2b9fc424bd053c1f18bb0f8ceb69345a7113ad3e', 'service_role'],
-  ['app_private.hermes_statement_plan_v1(jsonb)', 'becb962ca91a07785d3e3064e39e550c6345e2e367b0ee1ad01ccf1b6ea857f2', null],
+  ['app_private.hermes_statement_plan_v1(jsonb)', 'b7cb9b2157dd02f5184944b1234c12628917472a054b9aa89186c04a93f96579', null],
   ['app_private.hermes_store_bind_expense_statement_v1(jsonb)', '429cf5bff881180dc1798217331c480c5b5b43558652a4db96a4da562896325e', 'hermes_store_executor'],
   ['public.hermes_set_statement_service_category_v1(uuid,uuid,uuid)', '2fb7bb929bf4c1dfecfb1a39000a4aee06a103423b5fd4cd0f2f5158fb55f159', 'authenticated'],
   ['app_private.hermes_statement_options_v1(jsonb,text)', 'fb5282eb859a702045e7fd82c5356a09e1a5ff982ae3ab3138a6e0fa4b6953fa', null],
@@ -189,8 +192,12 @@ const STATEMENT_SURFACES = [
   ['public.hermes_connection_options_v10(uuid)', 'c51f6a9ca995223a8ba2c53ef61d155347c7f364526784085d2e7315c426ff62', 'authenticated'],
   ['public.hermes_connection_context_v10(uuid)', '57ee9dc0ead036480fd8421528aa6b8b4fced9da8ae34e2f205aab7b77802483', 'authenticated'],
   ['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', 'f9f82867e701ed3e237c3fa78419456951e3c2caf4f9ab07edaf9c9b4923c3a9', 'authenticated'],
-  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', '20bcf2706e5f75b77fd1a3fc8007c11d4164d4658fc0fff13aa11f7620d426ea', 'authenticated'],
-  ['public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', 'c8e43b6a60cfa0f9defadc44409247b70adb1f88e785be4c06d794bf7f7acd5b', 'authenticated'],
+  ['app_private.hermes_statement_income_category_ok_v1(uuid,uuid)', '34ab0191ced3dde61efc01d002e18c47cf2dda2e29a9a66a5b56a466b37e3b16', null],
+  ['app_private.hermes_statement_income_types_v1(uuid)', 'bd02b80da4c3265cd9cda69b277ec4ccdb6347f17b92c63e792daf44a3812c2e', 'authenticated'],
+  ['app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[])', 'da9122056c96534d704afe9fb291c2723d153691573a760a5ded1358486f359c', null],
+  ['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])', '7301b2678f36e2f200d4bc5947f421d0cf0d45f1a295405ddecd0521739d8bba', 'authenticated'],
+  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', '6c0dadd4d81b726674173ea1c4bc33c0e3944039d71f56059802e1de37590df1', 'authenticated'],
+  ['public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', '568bc98fc7d9bb2d06334b12c351602c483233692ff3314b1b99b014a8a541ab', 'authenticated'],
 ];
 const STATEMENT_BY_NAME = new Map(STATEMENT_SURFACES.map(([signature, sha, role]) =>
   [signature.split('(')[0], { signature, role, sha }]));
@@ -1141,11 +1148,22 @@ test('statement surfaces reject altered role, owner, RLS, overload and function 
   const draft = 'public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb,jsonb)';
   const shown = 'public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint)';
   const consent = 'public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,text,text)';
+  // 05/12/2026 (Đợt 4): phiếu thu khoản thu hồi chỉ đi qua vỏ lệnh bảng kê; hai hàm kiểm (DEFINER) không cấp cho ai; tập hạng mục THU dùng
+  // được (DEFINER) chỉ cho authenticated qua OID của vỏ.
+  const incomeResolver = 'app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])';
+  const incomeTypes = 'app_private.hermes_statement_income_types_v1(uuid)';
+  const incomeCategory = 'app_private.hermes_statement_income_category_ok_v1(uuid,uuid)';
+  const incomeRight = 'app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[])';
   for (const [target, wrongRole] of [[binding,'authenticated'],[worker,'authenticated'],[writer,'hermes_store_executor'],
     ['app_private.hermes_statement_photos_ok_v1(jsonb)','service_role'],[draft,'authenticated'],[draft,'hermes_store_executor'],
-    [shown,'authenticated'],[shown,'hermes_store_executor'],[consent,'authenticated'],[consent,'hermes_store_executor']]) {
+    [shown,'authenticated'],[shown,'hermes_store_executor'],[consent,'authenticated'],[consent,'hermes_store_executor'],
+    [incomeResolver,'service_role'],[incomeResolver,'hermes_store_executor'],[incomeTypes,'service_role'],[incomeTypes,'hermes_store_executor'],
+    [incomeCategory,'authenticated'],[incomeCategory,'service_role'],
+    [incomeRight,'authenticated'],[incomeRight,'hermes_store_executor']]) {
     assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + target + ' TO ' + wrongRole), /cannot execute/);
   }
+  // anon không phải người nhận được hỗ trợ của sổ quyền: bị chặn sớm hơn, ở khuôn câu GRANT.
+  assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + incomeTypes + ' TO anon'), /one supported recipient/);
   for (const target of [worker, shown, consent]) {
     assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + target + ' FROM service_role'), /effective execute ACL/);
   }
@@ -1161,6 +1179,10 @@ test('statement surfaces reject altered role, owner, RLS, overload and function 
     ['public.hermes_org_policy_options_v10','search_path=pg_catalog','search_path=public,pg_catalog'],
     ['app_private.hermes_statement_context_v1',"o.grant_key IS DISTINCT FROM p_grant", "false"],
     ['app_private.hermes_statement_write_v1','ie.attachments=verified_refs','true'],
+    ['app_private.hermes_statement_income_resolve_v1',"v_suggest->>'reason'='rule'",'true'],
+    ['app_private.hermes_statement_income_types_v1',"AND m.status='ACTIVE'",''],
+    ['app_private.hermes_statement_income_category_ok_v1','AND t.fee_category IS NULL',''],
+    ['app_private.hermes_statement_income_right_v1',"AND m.status='ACTIVE'",''],
   ]) {
     const registry = new Map(functions);
     const body = registry.get(name);

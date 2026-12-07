@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-05T07:55:22.286Z",
+  "generatedAt": "2026-12-05T12:37:39.973Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1014,
-    "unknown": 88,
+    "unknown": 89,
     "catalog-proven": 218,
     "superseded": 15
   },
@@ -15270,6 +15270,21 @@
         "function:app_private.hermes_expense_lock_facts_v1",
         "function:public.hermes_zalo_expense_statement_draft_v1",
         "function:public.hermes_zalo_expense_statement_preview_sent_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261205153000_hermes_statement_income_v1.sql",
+      "version": "20261205153000",
+      "name": "hermes_statement_income_v1",
+      "scheme": "timestamp14",
+      "sha256": "35c34104a8b06ec634bfb95988407e4ddfa83ea4f2d9e5c05588ba4db754817f",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.hermes_statement_income_category_ok_v1",
+        "function:app_private.hermes_statement_income_types_v1",
+        "function:app_private.hermes_statement_income_right_v1",
+        "function:app_private.hermes_statement_income_resolve_v1"
       ]
     },
     {
