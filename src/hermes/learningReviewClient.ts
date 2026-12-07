@@ -104,7 +104,8 @@ export type HermesLearningErrorCode = 'invalid_request' | 'forbidden' | 'not_mem
   | 'context_changed' | 'cancelled' | 'timeout' | 'invalid_response' | 'backend_unavailable' | 'decision_outcome_unknown'
   // Đợt 5 — quy tắc công ty: máy chủ nêu đúng lý do (câu báo = mã) để trang nói lý do + việc làm tiếp. Đều là kết cục đã biết (đã lùi).
   | 'rule_editor_required' | 'rule_category_unusable' | 'rule_conflict' | 'rule_keywords_full' | 'rules_full' | 'rule_not_found'
-  | 'rule_already_stopped' | 'request_reused' | 'rule_source_invalid' | 'rule_text_invalid' | 'rule_copy' | 'rule_duplicate';
+  | 'rule_already_stopped' | 'request_reused' | 'rule_source_invalid' | 'rule_text_invalid' | 'rule_text_unstable' | 'rule_copy'
+  | 'rule_duplicate';
 // Câu báo → [SQLSTATE phải đi kèm, mã của trang]. Câu báo lạ hay lệch SQLSTATE rơi về phân loại chung như trước.
 const RULE_DENIALS: ReadonlyMap<string, readonly [string, HermesLearningErrorCode]> = new Map([
   ['hermes_learning_rule_editor_required', ['42501', 'rule_editor_required']],
@@ -117,6 +118,7 @@ const RULE_DENIALS: ReadonlyMap<string, readonly [string, HermesLearningErrorCod
   ['hermes_company_rule_request_reused', ['PT409', 'request_reused']],
   ['hermes_company_rule_source_invalid', ['22023', 'rule_source_invalid']],
   ['hermes_company_rule_text_invalid', ['22023', 'rule_text_invalid']],
+  ['hermes_company_rule_text_unstable', ['22023', 'rule_text_unstable']],
   ['hermes_company_rule_copy', ['22023', 'rule_copy']],
   ['hermes_company_rule_duplicate', ['22023', 'rule_duplicate']],
 ] as const);

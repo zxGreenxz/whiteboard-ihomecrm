@@ -1423,15 +1423,15 @@ test('company rules (20261205153214): helpers, store guard and decision core sta
     .find(statement => /CREATE OR REPLACE FUNCTION app_private\.hermes_rule_text_clean_v1\(/.test(statement));
   assert.equal(clean(raw), functions.get('app_private.hermes_rule_text_clean_v1'), 'raw statement is the live, digest-pinned definition');
   const dashes = '-'.repeat(5);
-  const pemLine = `  v:=regexp_replace(v,'${dashes}BEGIN [A-Z ]{0,40}PRIVATE KEY${dashes}[A-Za-z0-9+/= -]*','[khoá riêng đã che]','g');`;
+  const pemLine = `    v:=regexp_replace(v,'${dashes}BEGIN [A-Z ]{0,40}PRIVATE KEY${dashes}[A-Za-z0-9+/= \\n-]*','[khoá riêng đã che]','g');`;
   assert.equal(raw.split('\n').filter(line => line.replace(/\r$/, '') === pemLine).length, 1, 'exact PEM redaction line');
   // Review #595: hai dòng che curl -u / --user và tham số --password / --api-key cũng có `--` trong chuỗi ⇒ cũng ngoài digest. Ghim sha256
   // từng dòng thô; mọi dòng MÃ (không phải chú thích) có `--` của hàm phải là một trong ba dòng đã ghim (thêm dòng như vậy ⇒ phải ghim).
   const lineDigest = line => createHash('sha256').update(line).digest('hex');
   const dashLines = raw.split('\n').map(line => line.replace(/\r$/, '')).filter(line => line.includes('--') && !/^\s*--/.test(line));
   assert.deepEqual(dashLines.map(lineDigest).sort(), [lineDigest(pemLine),
-    '713b2b2673017131cdd87c8a54f9599db2964b94f63c60374f659096c4ace49b', // curl -u / --user tên:mật khẩu
-    '374f855ea306f75ae6c8901d3fcb2b43dc42b2822f559acd221d542551fd87f1', // --password X, --api-key=X
+    '4eda8d86d80b2a4e423a8b6db50038f072c87e4fead9e28209c7a50d2f58fc0a', // curl -u / --user tên:mật khẩu
+    '33b496c7a08a2f0db1bea6247c88dfc2950429408288b607d358c45b750cae03', // --password X, --api-key=X
   ].sort(), 'exact redaction lines that clean() cannot see');
 });
 

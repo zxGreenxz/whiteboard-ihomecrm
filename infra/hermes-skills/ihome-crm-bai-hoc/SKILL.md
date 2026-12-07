@@ -45,7 +45,9 @@ duyệt ở tab Bài học trên web hoặc đáp "duyệt N" ở tin tối. Kh�
   `detail`, hỏi người dùng có muốn đổi cụm không; `name_unresolved` / `learning_rule_category_not_allowed` /
   `learning_rule_direction_ambiguous` / `learning_rule_phrase_invalid` / `learning_rule_text_invalid` ⇒ hỏi lại đúng một câu theo
   `detail` / `candidates` (hạng mục chưa nêu ⇒ hỏi người dùng chọn, không tự chọn gợi ý); `learning_rule_category_view_required` ⇒
-  người này chưa có quyền xem hạng mục: báo `detail`, hỏi có muốn gửi thành quy tắc chữ không, không đoán tên hạng mục.
+  người này chưa có quyền xem hạng mục: báo `detail`, hỏi có muốn gửi thành quy tắc chữ không, không đoán tên hạng mục;
+  `learning_rule_text_unstable` ⇒ phần che mật khẩu / mã trong câu chưa ổn định: báo `detail`, nhờ người dùng viết lại thành câu
+  thường (bỏ `**`, không ghi mật khẩu / mã thật), không tự sửa câu thay người dùng.
 - Lỗi `action_rejected` `learning_rule_rate_limited` ⇒ đã đủ số đề xuất trong 24 giờ: báo `detail`, không thử lại trong lượt này.
 - Quy tắc đòi bỏ bước xem trước / xác nhận, ghi tiền thẳng, cấp quyền hay vượt luật an toàn của SOUL ⇒ nói thẳng quy tắc như vậy
   không áp được, KHÔNG gửi đề xuất. Không gom lời nhiều người thành một quy tắc; không tự đề xuất khi người dùng không nhờ.

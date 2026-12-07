@@ -59,7 +59,7 @@ test('danh sách đóng: 22 mã chung + khối riêng từng trang, mỗi mã m�
   // cũng là hỏi lại (không phải lỗi: ba lỗi liên tiếp khoá MCP server), năm mã lỗi thật (tần suất; người duyệt, hạng mục, từ khoá, trần của
   // learning.decide).
   assert.deepEqual([...ACTION_PAGE_REASON_BLOCKS.learning], ['learning_not_pending', 'learning_digest_outside_window', 'learning_rule_incomplete',
-    'learning_rule_phrase_invalid', 'learning_rule_text_invalid', 'learning_rule_category_not_allowed', 'learning_rule_category_view_required',
+    'learning_rule_phrase_invalid', 'learning_rule_text_invalid', 'learning_rule_text_unstable', 'learning_rule_category_not_allowed', 'learning_rule_category_view_required',
     'learning_rule_direction_ambiguous',
     'learning_rule_duplicate', 'learning_rule_conflict', 'learning_rule_rate_limited', 'learning_rule_approver_required', 'learning_rule_category_unusable',
     'learning_rule_keywords_full',
@@ -79,10 +79,10 @@ test('danh sách đóng: 22 mã chung + khối riêng từng trang, mỗi mã m�
   assert.deepEqual([ACTION_REASONS.learning_digest_outside_window.form, ACTION_REASONS.learning_digest_outside_window.retry], ['rejected', 'never']);
   assert.match(ACTION_REASONS.learning_digest_outside_window.text, /Không gọi lại, không tự soạn tin.*\[SILENT\].*21:00/);
   // Đúng sáu khối theo thứ tự gộp (Thu chi, Hợp đồng, Công việc, Hoá đơn, Sale, Bài học); tổng = 22 chung + 5 Thu chi + 15 Hợp đồng
-  // + 7 Công việc + 28 Hoá đơn + 7 Sale + 15 Bài học (Đợt 5: + 8 hỏi lại, + 5 lỗi thật).
+  // + 7 Công việc + 28 Hoá đơn + 7 Sale + 16 Bài học (Đợt 5: + 9 hỏi lại — gồm learning_rule_text_unstable của review #595 lượt 3 —, + 5 lỗi thật).
   assert.deepEqual(Object.keys(ACTION_PAGE_REASON_BLOCKS), ['expense', 'contract', 'task', 'invoice', 'sale', 'learning']);
-  assert.equal(ACTION_REASON_CODES.length, 22 + 5 + 15 + 7 + 28 + 7 + 15);
-  assert.equal(ACTION_INPUT_REASONS.length, 8 + 7 + 2 + 9 + 1 + 8);
+  assert.equal(ACTION_REASON_CODES.length, 22 + 5 + 15 + 7 + 28 + 7 + 16);
+  assert.equal(ACTION_INPUT_REASONS.length, 8 + 7 + 2 + 9 + 1 + 9);
   assert.equal(ACTION_REJECT_REASONS.length, 14 + 5 + 8 + 5 + 19 + 7 + 1 + 5);
   assert.deepEqual([...ACTION_INPUT_REASONS, ...ACTION_REJECT_REASONS].sort(), [...ACTION_REASON_CODES].sort(), 'mỗi mã đúng một dạng');
   const texts = new Set();

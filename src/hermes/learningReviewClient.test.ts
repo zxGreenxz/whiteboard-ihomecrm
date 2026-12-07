@@ -277,6 +277,7 @@ describe('Hermes learning client — quy tắc công ty (Đợt 5)', () => {
       ['22023', 'hermes_company_rule_duplicate', 400, 'rule_duplicate'],
       ['22023', 'hermes_company_rules_full', 400, 'rules_full'],
       ['22023', 'hermes_company_rule_text_invalid', 400, 'rule_text_invalid'],
+      ['22023', 'hermes_company_rule_text_unstable', 400, 'rule_text_unstable'],
       ['22023', 'hermes_company_rule_source_invalid', 400, 'rule_source_invalid'],
       ['PT409', 'hermes_company_rule_request_reused', 409, 'request_reused'],
     ];

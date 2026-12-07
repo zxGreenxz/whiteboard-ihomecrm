@@ -513,7 +513,7 @@ bài học kiểu cũ nằm riêng trong hồ sơ từng bot và "Duyệt" chỉ
 | `public.hermes_company_rules_review_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: đang áp dụng / đã ngừng, quy tắc hạng mục đã duyệt + từ khoá còn hay không, `canEditCategoryKeywords`, `limits`, kiểm va chạm của đề xuất chờ (`pendingChecks`) |
 | `public.hermes_company_rule_stop_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: "Ngừng áp dụng" lưu người / lúc / ghi chú; đã ngừng ⇒ PT409 `hermes_company_rule_already_stopped`; cùng `requestId` khác nội dung ⇒ PT409 |
 | `public.hermes_company_rule_create_v1(p)` | DEFINER, `authenticated`, cổng `users.edit`: "Tạo quy tắc công ty từ bài học này" — chỉ từ bài học kiểu cũ ĐÃ duyệt, quản trị tự viết lại ≤ 300 ký tự; chép nguyên văn tiêu đề / nội dung (so dạng bỏ dấu) ⇒ `hermes_company_rule_copy` |
-| Hàm phụ INVOKER (không cấp cho vai nào) | `hermes_rule_text_clean_v1` (ký tự điều khiển ⇒ dấu cách; bỏ ký tự vô hình THEO LỚP — Default_Ignorable_Code_Point ∪ Cf: gạch mềm, nối/tách chữ, đổi chiều, bộ chọn biến thể, thẻ U+E0000–E0FFF, ký tự lấp đầy Hangul, ghi chú ngoài dòng…; NFC; gộp khoảng trắng; che bí mật theo khuôn REDACTIONS của `learning_audit.py` — Python che thì SQL che, kể cả danh sách đóng `_VI_QUALIFIER` (số phòng) và giá trị mở bằng "[" chưa phải dấu đã che; có test đối chiếu chạy cùng bộ mẫu qua hai bên; lưới cuối chặt hơn) — cụm từ khoá đi qua cùng hàm này; `hermes_rule_phrase_v1`, `hermes_rule_category_ok/editor/resolve/check/warnings_v1` (`check` khoá dòng hạng mục `NOWAIT` để mô phỏng gợi ý sau duyệt; dòng đang bị sửa ⇒ `simulated:false` và cảnh báo "chưa mô phỏng được … vì hạng mục đang được sửa", không nói sai thành "cụm không trả hạng mục"), `hermes_company_rules_room_v1`, `hermes_company_rule_json_v1`, `hermes_learning_rules_precheck_v1`, `hermes_learning_propose_step_v1` |
+| Hàm phụ INVOKER (không cấp cho vai nào) | `hermes_rule_text_clean_v1` (ký tự điều khiển ⇒ dấu cách; bỏ ký tự vô hình THEO LỚP — Default_Ignorable_Code_Point ∪ Cf: gạch mềm, nối/tách chữ, đổi chiều, bộ chọn biến thể, thẻ U+E0000–E0FFF, ký tự lấp đầy Hangul, ghi chú ngoài dòng…; NFC; gộp khoảng trắng; che bí mật HAI PHA — pha 1 là REDACTIONS của `learning_audit.py` theo cấu trúc 1:1: mỗi mục Python một lệnh, cùng thứ tự (họ mật khẩu — dạng cờ i, HOA, `_PASS`, camelCase — là MỘT lệnh, họ token / khoá cũng vậy, nên như một regex Python nhãn đứng trước thắng; phần cờ i viết bằng lớp hoa / thường, biên trái lookbehind như Python), cùng ngữ pháp giá trị (`_QUOTED_VALUE` không qua ngắt dòng, `_ANY_VALUE` / `_ASCII_VALUE`, `_CLAUSE_END`, `_SEP` nhận tối đa hai ngắt dòng, danh sách đóng `_VI_QUALIFIER`), ngắt dòng giữ tới hết phần che rồi mới gộp thành dấu cách, giá trị trong nháy giữ nháy như `_masked`; pha 2 là phần mở rộng chặt hơn của SQL chạy SAU pha 1; chốt chỉ bỏ qua ĐÚNG năm dấu của chính bộ lọc (kể cả sau ≤ 6 dấu nháy / định dạng / dấu cách / ":" "=", đủ cho khoảng xa nhất khi biểu thức chọn dấu ngăn ngắn nhất), giá trị mở bằng "[" hay chữ tự viết giống dấu vẫn che; lưới cuối chặt hơn. Cả chuỗi bước lặp tới ĐIỂM BẤT ĐỘNG, trần 4 vòng ⇒ `clean(clean(x)) = clean(x)` theo cấu tạo; không hội tụ ⇒ NULL ⇒ bước đề xuất trả `learning_rule_text_unstable` ngay ở lượt xem trước, tạo trên web báo `hermes_company_rule_text_unstable` (22023); các CHECK "đã làm sạch" so bằng `IS NOT DISTINCT FROM` nên NULL không lọt. Test: TC6b đối chiếu từng lệnh che với Python (mẫu giữ chốt + mẫu giữ nhánh giá trị), TC6d chạy bộ sinh mẫu độc lập của review (cắt cỡ), TC6e đi hết luồng đề xuất → duyệt) — cụm từ khoá đi qua cùng hàm này; `hermes_rule_phrase_v1`, `hermes_rule_category_ok/editor/resolve/check/warnings_v1` (`check` khoá dòng hạng mục `NOWAIT` để mô phỏng gợi ý sau duyệt; dòng đang bị sửa ⇒ `simulated:false` và cảnh báo "chưa mô phỏng được … vì hạng mục đang được sửa", không nói sai thành "cụm không trả hạng mục"), `hermes_company_rules_room_v1`, `hermes_company_rule_json_v1`, `hermes_learning_rules_precheck_v1`, `hermes_learning_propose_step_v1` |
 | Khoá `assistant.learning_propose` | seed TẮT, chưa có dòng chính sách ⇒ `learning.propose` đóng |
 
 Không cấp USAGE `app_private` cho vai API. Ghim md5 hai thân thay thế (bước = thân `20261111015658`, lõi = thân `20261031041523`; lượt hai
@@ -527,7 +527,9 @@ hay thao tác khác dùng khoá ⇒ dừng.
 
 - `learning-action-contract.mjs`: `learning.propose` {`rule` = `category` | `text`, `phrase`, `category`, `direction`, `text`}; lý do mới ở
   `action-reasons.mjs` (+ `hermes-runtime/host-ownership.mjs` cho mã dạng từ chối); câu từ chối kèm số #N qua `ACTION_REJECT_FACTS` của
-  `broker.mjs`. `tools/list` không đổi byte nào khi host không bật trang `learning`.
+  `broker.mjs`. `tools/list` không đổi byte nào khi host không bật trang `learning`. `learning_rule_text_unstable` (dạng hỏi lại): phần
+  che mật khẩu / mã của câu không ổn định trong trần vòng ⇒ chưa gửi gì, bot nhờ người dùng viết lại thành câu thường; web tạo quy tắc
+  báo mã `rule_text_unstable` (từ `hermes_company_rule_text_unstable`).
 - Tin tối 21:00 (`learning-digest.mjs`): nhãn "Quy tắc hạng mục" / "Quy tắc chữ" + dòng "Duyệt quy tắc là áp dụng cho toàn công ty ngay; bỏ
   là không áp dụng cho ai." — **thiếu nhãn thì tin tối hỏng** ⇒ connector phải lên trước migration bật (và trước khi có đề xuất loại mới).
 - `crm_auth_context.companyRules` = `{note, rules}` | `null` (`read-name-resolution.mjs` gọi `hermes_company_rules_v1`, không cache; RPC chưa
@@ -557,7 +559,8 @@ hay thao tác khác dùng khoá ⇒ dừng.
     (`learning_rule_approver_required`) không lộ tên. Giữ (`users.edit` là quyền quản trị, tên hạng mục ít nhạy cảm) hay che?
 11. Hàm làm sạch che quá tay hơn Python ở câu thường sau nhãn: "mật khẩu: không đổi", "Pass: hỏi lễ tân", "token: hết hạn thì báo admin",
     số hotline sau "Quên mật khẩu thì gọi:", "Mật khẩu wifi là số phòng", "mật khẩu is …" (Python chỉ nhận "password is") ⇒ một chữ bị
-    thay bằng "[đã che]". Nghiêng về an toàn và hiện ở
+    thay bằng "[đã che]" (bộ 72 câu quy trình không có bí mật của review: Python đổi 15 câu, SQL đổi 56 — 41 câu Python giữ nguyên).
+    Nghiêng về an toàn và hiện ở
     bản xem trước, nhưng quy tắc về CÁCH xử lý mật khẩu gần như luôn bị đổi nghĩa. Có chép nhánh giữ chữ thường / số của khách
     (`_is_ordinary_word`, `_customer_number`) của Python không?
 
@@ -570,10 +573,26 @@ hay thao tác khác dùng khoá ⇒ dừng.
   nào. Nếu `hermes_company_rules_v1` hỏng lâu (vd một migration sau làm vỡ hàm), mọi bot chạy thiếu quy tắc công ty mà không ai biết —
   việc vận hành: cảnh báo khi tỉ lệ mã này tăng.
 - Đường né chung của CẢ `learning_audit.py` lẫn hàm SQL (có từ trước, ngoài PR): dấu hai chấm / chữ full-width (`password：X`,
-  `ｐａｓｓｗｏｒｄ: X`), nhãn ngắn có từ giữa (`pass wifi: X`), giá trị giả dạng dấu đã che (`[x đã che]X`).
+  `ｐａｓｓｗｏｒｄ: X`), nhãn ngắn có từ giữa (`pass wifi: X`), giá trị giả dạng dấu đã che CÓ dấu cách (`password: [x đã che]X`):
+  Python coi là dấu của nó và giữ nguyên; SQL chỉ nhận đúng năm dấu của bộ lọc nên che từ đầu `[x` nhưng X sau dấu cách vẫn còn. Giả dấu
+  không dấu cách (`[ab đã che]X` trong nháy) và JSON hỏng (nháy thoát lệch / không đóng) nay SQL che như Python (bộ mẫu độc lập: 0 mẫu lộ).
+- Nháy `` ` `` mở không đóng của giá trị trước gặp dấu ngăn mở bằng `` ` `` của nhãn sau: ``PGPASSWORD=`X và SMTP_PASS`: Y``. Python lấy
+  `` ` `` sau "=" làm dấu ngăn (`` [*_`]{0,2} `` tham lam) nên giá trị là một từ X, rồi che Y của nhãn sau; PostgreSQL chọn cách khớp DÀI
+  NHẤT nên lấy cả ``` `X và SMTP_PASS` ``` làm giá trị trong nháy, nhãn sau mất, Y lộ. Bộ mẫu độc lập: 2 / 273 846 mẫu. Chép đúng cách chọn của
+  Python thì ``PASS=`ab X` `` (nay SQL che cả X) sẽ lộ X như Python; với dấu cách sau "=" (``PGPASSWORD= `X và SMTP_PASS`: Y``) Python cũng
+  lộ Y. Giữ cách chặt hơn của SQL.
 - Lớp ký tự regex phụ thuộc locale của cơ sở dữ liệu: production ICU `en_US.UTF-8` (chữ có dấu là `[[:alpha:]]`, chữ số full-width là
-  `[[:digit:]]`), PGlite của test là libc `C.UTF-8` (chữ số full-width bị coi là chữ). Test chạy trên PGlite; nhánh số phòng viết
-  `[[:digit:]]` để che được ở cả hai.
+  `[[:digit:]]`), PGlite của test là libc `C.UTF-8` (chữ số full-width / Ả Rập-Ấn bị coi là chữ, không phải `[[:digit:]]`). Nhánh số phòng
+  viết `[[:digit:]]`. Trên PGlite còn 1 056 / 273 846 mẫu của bộ mẫu độc lập (TC6d bản cắt: 19) mà `\d` của Python che còn SQL để lộ — đều là
+  số phòng viết bằng chữ số không ASCII (`０３`, `٣٠٢`) làm từ giữa nhãn tiếng Việt ở chỗ phần mở rộng (tối đa hai chữ) không bù được.
+  Production ICU chưa đo (chỉ đọc qua `db:query` không gọi được hàm chưa áp). TC6d tách lớp này thành Nit, mọi lớp khác phải bằng 0.
+- Test đối chiếu danh sách đóng (TC6b) so NGUYÊN VĂN danh sách từ của `_VI_QUALIFIER`, không so số lần lặp `{0,3}` của Python: Python đổi
+  trần số từ giữa thì test không đỏ (bộ mẫu độc lập TC6d có thể bắt nếu mẫu chạm trần mới).
+- Thời gian (PGlite, máy phát triển, lấy nhỏ nhất của 3 lần, gồm mọi vòng lặp): 26 chuỗi bệnh lý của review chậm nhất 5,7 ms ở 300 điểm
+  mã (`f5ac5093c`: 6,4 ms) và 33 ms ở 4000 điểm mã (`f5ac5093c`: 69 ms); một câu thường 1,3 ms (3,3 ms). Chuỗi chậm nhất tự thêm:
+  "api_key " lặp 136 ms ở 4000 điểm mã (`f5ac5093c`: 11 ms) — tuyến tính theo độ dài, chỉ đường tạo quy tắc trên web gặp chuỗi dài tới
+  4000 (nội dung bài học nguồn, nay làm sạch một lần). Hai lệnh họ mật khẩu / họ token có lọc trước bằng chữ ("pass" / "pwd",
+  "secret" / "token" / "key") chỉ để nhanh, không đổi kết quả (đối chiếu toàn bộ 273 846 mẫu: 0 khác).
 
 ### 7.6 Thứ tự phát hành
 

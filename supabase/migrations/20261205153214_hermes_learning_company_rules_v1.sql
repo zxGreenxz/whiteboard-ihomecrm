@@ -25,13 +25,14 @@
 --     không, kiểm va chạm của đề xuất chờ), public.hermes_company_rule_stop_v1 ("Ngừng áp dụng", lưu vết người / lúc / ghi chú),
 --     public.hermes_company_rule_create_v1 ("Tạo quy tắc công ty từ bài học này": chỉ từ bài học kiểu cũ ĐÃ duyệt, quản trị tự viết lại ≤ 300
 --     ký tự, không chép nguyên văn). Cả ba qua cổng users.edit như trang Bài học.
--- LÀM SẠCH. app_private.hermes_rule_text_clean_v1 (IMMUTABLE, lặp lại không đổi): ký tự điều khiển / ngắt dòng ⇒ dấu cách, bỏ mọi ký tự vô
---   hình theo lớp Unicode (Default_Ignorable_Code_Point ∪ Cf: đổi chiều, cô lập chiều, thẻ U+E00xx, chọn biến thể, chữ đệm …), NFC, gộp
+-- LÀM SẠCH. app_private.hermes_rule_text_clean_v1 (IMMUTABLE; lặp tới điểm bất động ⇒ chạy lại không đổi, không hội tụ ⇒ NULL): ký tự
+--   điều khiển / ngắt dòng ⇒ dấu cách, bỏ mọi ký tự vô hình theo lớp Unicode (Default_Ignorable_Code_Point ∪ Cf: đổi chiều, cô lập chiều, thẻ U+E00xx, chọn biến thể, chữ đệm …), NFC, gộp
 --   khoảng trắng, che bí mật theo từng mẫu REDACTIONS của infra/hermes-learning-audit/learning_audit.py (khoá riêng PEM, authorization /
 --   cookie, bearer, JWT, sk-/rk-/pk-, token nhà cung cấp, mật khẩu trong chuỗi kết nối, curl -u, mysql -p, sshpass -p, --password / --api-key,
 --   nhãn kiểu biến / khoá JSON / camelCase như DB_PASSWORD=, PGPASSWORD=, "password":, dbPassword:, API_TOKEN=, *_key=, nhãn mật khẩu / token /
 --   mã khoá tiếng Việt, nhãn ngắn pass / mk có ":" hoặc "="; lưới cuối CHẶT hơn bản Python: chuỗi ≥ 32 ký tự lẫn hoa-thường hoặc lẫn chữ-số
---   đều che). Cột body của kho và source.text của đề xuất quy tắc chữ có CHECK "đã làm sạch" ⇒ không đường nào ghi chữ chưa che.
+--   đều che). Cột body của kho và source.text của đề xuất quy tắc chữ có CHECK "đã làm sạch" (IS NOT DISTINCT FROM: NULL không lọt) ⇒
+--   không đường nào ghi chữ chưa che.
 -- INVOKER / DEFINER.
 --   DEFINER (chủ postgres): bước trang có sẵn (thay thân, giữ OID), lõi quyết định có sẵn (thay thân), trigger guard của kho mới (kiểm nguồn /
 --   trần đọc được bảng đề xuất kể cả khi ai đó có quyền ghi thẳng), và bốn RPC public mới (vai API không có quyền bảng nào trong app_private;
@@ -93,70 +94,108 @@ BEGIN
 END $requires$;
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------
--- 1. Làm sạch + che bí mật (IMMUTABLE: dùng trong CHECK; chạy lại trên kết quả không đổi gì).
+-- 1. Làm sạch + che bí mật (IMMUTABLE: dùng trong CHECK). Lặp tới điểm bất động nên chạy lại trên kết quả không đổi gì; không hội tụ
+--    trong trần vòng ⇒ NULL (người gọi từ chối bằng mã riêng).
 CREATE OR REPLACE FUNCTION app_private.hermes_rule_text_clean_v1(p_text text)
 RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE SECURITY INVOKER SET search_path=pg_catalog AS $fn$
-DECLARE v text; m text[];
+DECLARE v text; v_prev text; v_round integer; m text[];
 BEGIN
   IF p_text IS NULL THEN RETURN NULL; END IF;
-  -- Ký tự điều khiển (C0, DEL, C1) và ngắt dòng / đoạn Unicode ⇒ dấu cách.
-  v:=regexp_replace(p_text,'[\u0001-\u001F\u007F-\u009F\u2028\u2029]',' ','g');
-  -- Ký tự vô hình bỏ hẳn, theo LỚP của Unicode (không liệt kê lẻ): mọi Default_Ignorable_Code_Point — gạch nối mềm, CGJ, chữ đệm Hangul,
-  -- chọn biến thể (kể cả bổ sung), dấu định dạng chiều / cô lập chiều / nối / ngăn U+200B–200F, U+202A–202E, U+2060–206F, BOM, thẻ
-  -- U+E0000–E0FFF, định dạng nhạc, U+FFF0–FFF8 — cùng phần còn lại của lớp Cf (dấu số Ả Rập / Syriac, chú thích liên dòng U+FFF9–FFFB,
-  -- định dạng chữ Kaithi / chữ tượng hình Ai Cập). Bỏ TRƯỚC khi dựng NFC: ký tự đứng giữa chữ và dấu không làm chuỗi sạch lệch NFC.
-  v:=regexp_replace(v,'[\u00AD\u034F\u0600-\u0605\u061C\u06DD\u070F\u0890\u0891\u08E2\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]','','g');
-  v:=normalize(v,NFC);
-  v:=regexp_replace(v,'[[:space:]\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]+',' ','g');
-  -- Che bí mật theo các mẫu của REDACTIONS trong infra/hermes-learning-audit/learning_audit.py (chữ đã gộp khoảng trắng thành một dòng ⇒
-  -- "[ \t]" của Python thành " "; bản SQL không có nhánh giữ số của khách / chữ thường như _mask_value của Python nên chặt hơn). Thứ tự gần
-  -- như Python; riêng "password is", nhãn tiếng Việt, "token là" gộp một lệnh và chạy trước pass / mk. Nhãn chỉ viết HOA hay camelCase
-  -- (Python: (?-i:...)) là lệnh riêng không cờ i. Chỉ dấu đã che của chính bộ lọc ("[… đã che]", như _NOT_MASKED_YET; kể cả khi đứng sau
-  -- nháy / dấu định dạng, để chạy lại không đổi) không che lại; giá trị khác mở bằng "[" vẫn che. Test đối chiếu cùng bộ mẫu qua cả hai
-  -- bên: learning-company-rules-sql.test.mjs "TC6b".
-  v:=regexp_replace(v,'-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[A-Za-z0-9+/= -]*','[khoá riêng đã che]','g');
-  v:=regexp_replace(v,'(^|[^[:alnum:]_])((?:proxy-)?authorization|(?:set-)?cookie)( *[:=] *)[^ ].*$','\1\2\3[đã che]','i');
-  v:=regexp_replace(v,'(^|[^[:alnum:]_])(bearer)( +)[A-Za-z0-9._~+/=-]{8,}','\1\2\3[đã che]','gi');
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}','\1[JWT đã che]','g');
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9])(?:sk|rk|pk)[-_][A-Za-z0-9_-]{16,}','\1[khoá đã che]','g');
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sbp_[A-Za-z0-9]{20,}|sb_(?:secret|publishable)_[A-Za-z0-9_-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|hc_[A-Za-z0-9_-]{43,}|CFPAT-[A-Za-z0-9_-]{20,}|vcp_[A-Za-z0-9_-]{20,}|[0-9]{6,12}:AA[A-Za-z0-9_-]{30,})','\1[khoá đã che]','g');
-  -- Chuỗi kết nối postgresql://u:PASS@host.
-  v:=regexp_replace(v,'([a-z][a-z0-9+.-]{1,30}://[^ /:@]{0,128}:)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])[^ /@]{1,255}@','\1[đã che]@','gi');
-  -- curl -u / --user tên:mật khẩu; mysql … -pMẬTKHẨU; sshpass -p MẬTKHẨU.
-  v:=regexp_replace(v,'(^| )((?:-u|--user)(?: +|=)["'']?[^ :"'']{1,128}:)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])[^ "'']+','\1\2[đã che]','g');
-  v:=regexp_replace(v,'(^| )((?:mysql|mariadb|mysqldump|mysqladmin)(?: [^ ]+){0,8} -p)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])[^ "'']+','\1\2[đã che]','g');
-  v:=regexp_replace(v,'(^| )(sshpass +-p *)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])[^ "'']+','\1\2[đã che]','g');
-  -- Tham số dòng lệnh --password X, --api-key=X.
-  v:=regexp_replace(v,'(^| )(--?[a-z0-9-]{0,30}(?:password|passwd|secret|token|api-?key)(?: +|=))(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|["''`]?[^ "''`<>]+)','\1\2[đã che]','gi');
-  -- Nhãn mật khẩu kiểu biến / khoá JSON có nháy: DB_PASSWORD=x, "password": "x", x-db-pwd: x; PGPASSWORD=x, X_PASS=x (HOA); dbPassword: x (camelCase).
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9])((?:[A-Za-z0-9]{1,40}[_-]){0,4}(?:password|passwd|pwd|passphrase)(?:[_-][A-Za-z0-9]{1,40}){0,2} ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|["''`]?[^ "''`<>]+)','\1\2[đã che]','gi');
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9])([A-Z0-9]{1,40}(?:PASSWORD|PASSWD|PWD) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|["''`]?[^ "''`<>]+)','\1\2[đã che]','g');
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9_])([A-Z0-9_]{1,40}_PASS ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|["''`]?[^ "''`<>]+)','\1\2[đã che]','g');
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9_])([a-z][a-zA-Z0-9]{0,40}(?:Password|Passwd|Pwd|Passphrase) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|["''`]?[^ "''`<>]+)','\1\2[đã che]','g');
-  -- Nhãn token / khoá: API_TOKEN=x, client_secret: x, "service_role_key": "x"; GHTOKEN=x (HOA); authToken: x (camelCase).
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9])((?:[A-Za-z0-9]{1,40}[_-]){0,4}(?:api[ _-]?key|client[_-]?secret|secret[ _-]?key|secret|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|access[_-]?key|private[_-]?key)(?:[_-][A-Za-z0-9]{1,40}){0,2} ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|["''`]?[^ "''`<>]+)','\1\2[đã che]','gi');
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9])([A-Z0-9]{1,40}(?:SECRET|TOKEN) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|["''`]?[^ "''`<>]+)','\1\2[đã che]','g');
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9_])([a-z][a-zA-Z0-9]{0,40}(?:Secret|ApiKey|Token) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|["''`]?[^ "''`<>]+)','\1\2[đã che]','g');
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9_-])((?!(?:dedupe|idempotency|primary|foreign|sort|cache|request|partition|unique|group|map)_key)[A-Za-z0-9]{1,40}(?:_[A-Za-z0-9]{1,40}){0,4}_key ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|["''`]?[^ "''`<>]+)','\1\2[đã che]','gi');
-  -- Giá trị của ba lệnh này: trong nháy (có thể có dấu cách) hoặc một từ; dấu phẩy / chấm phẩy chỉ kết thúc từ khi sau nó là dấu cách, hết
-  -- chuỗi hay nhãn thông tin khách ("mật khẩu: X,CCCD: …") — như _QUOTED_VALUE + _CLAUSE_END của Python ("Abc,def123" là MỘT mật khẩu).
-  -- Nháy ở mọi lệnh có nháy: được có dấu thoát bên trong ("a\"b"), hoặc chính nháy là nháy thoát (\"X\" của JSON nằm trong chuỗi).
-  -- "password is X", "mật khẩu wifi: X", "mật khẩu phòng 302: X", "token là X", "Token của Vercel: X". Từ giữa nhãn và dấu: tối đa hai chữ
-  -- bất kỳ (chặt hơn Python) HOẶC tối đa ba từ của danh sách đóng _VI_QUALIFIER (đúng Python, chữ số [[:digit:]] như \d; test TC6b đối
-  -- chiếu danh sách); "token của <tên có dấu chấm>: X".
-  v:=regexp_replace(v,'(^|[^[:alnum:]_])((?:password|passwd|pwd|passphrase|secret|token|api[ _-]?key|access[ _-]?key|private[ _-]?key|client[ _-]?secret|mật[ _-]?khẩu|mat[ _-]?khau|mã[ _-]?kho[áa]|mã[ _-]?khóa|ma[ _-]?khoa)(?:(?: [[:alpha:]]{1,12}){0,2}|(?: (?:wifi|wi-fi|admin|root|db|database|server|vps|router|modem|camera|mail|email|gmail|zalo|crm|mạng|cửa|phòng|toà|tòa|tầng|tk|[[:digit:]]{1,4}[A-Za-z]{0,4})){0,3})(?: ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?| +(?:là|la|is) +))(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|(?:[^ ,;]|[,;](?! |$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ :=]|$)))+)','\1\2[đã che]','gi');
-  -- "DB_PASSWORD is X": như Python, trước "password is" chỉ cần không phải chữ / số (gạch dưới được).
-  v:=regexp_replace(v,'(^|[^A-Za-z0-9])((?:password|passwd|pwd|passphrase) +is +)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|(?:[^ ,;]|[,;](?! |$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ :=]|$)))+)','\1\2[đã che]','gi');
-  v:=regexp_replace(v,'(^|[^[:alnum:]_-])(token của [^ :=]{1,30} ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|(?:[^ ,;]|[,;](?! |$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ :=]|$)))+)','\1\2[đã che]','gi');
-  -- Nhãn ngắn pass / mk: chỉ khi đứng riêng và có ":" hoặc "=" ("pass phòng", "mk là chủ nhà" không phải mật khẩu).
-  v:=regexp_replace(v,'(^|[^[:alnum:]_-])((?:pass|mk) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?)(?![\\*_`"'']{0,3}\[[^]]{0,40}đã che\])(?:"(?:[^"\\]|\\.)+"|\\"(?:[^\\"]|\\[^"])+\\"|''(?:[^''\\]|\\.)+''|\\''(?:[^\\'']|\\[^''])+\\''|`(?:[^`\\]|\\.)+`|\\`(?:[^\\`]|\\[^`])+\\`|(?:[^ ,;]|[,;](?! |$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ :=]|$)))+)','\1\2[đã che]','gi');
-  -- Lưới cuối (chặt hơn bản Python): chuỗi liền ≥ 32 ký tự lẫn hoa-thường hoặc lẫn chữ-số.
-  FOR m IN SELECT regexp_matches(v,'(?:^|[^A-Za-z0-9+/_=-])([A-Za-z0-9+/_=-]{32,})','g') LOOP
-    IF (m[1] ~ '[A-Z]' AND m[1] ~ '[a-z]') OR (m[1] ~ '[A-Za-z]' AND m[1] ~ '[0-9]') THEN
-      v:=replace(v,m[1],'[chuỗi lạ đã che]');
+  -- ĐIỂM BẤT ĐỘNG. Một vòng = mọi bước dưới đây (bỏ ký tự lạ, NFC, che bí mật, lưới cuối, gộp khoảng trắng). Lặp tới khi một vòng không
+  -- đổi gì rồi trả đúng chuỗi đó ⇒ clean(clean(x)) = clean(x) với MỌI x hội tụ, theo cấu tạo, không dựa vào từng biểu thức (CHECK
+  -- "đã làm sạch" của đề xuất và của kho cần đúng tính chất này). Trần 4 vòng: bộ mẫu độc lập của review (273 846 mẫu) dừng ở vòng 1
+  -- (không đổi gì) 46 840 mẫu, vòng 2 226 999 mẫu, vòng 3 chỉ 7 mẫu (vòng 1 che trên chữ còn ngắt dòng như Python, gộp ngắt dòng cuối vòng
+  -- ghép ra một giá trị trong nháy mới cho vòng 2); vòng cuối luôn chỉ xác nhận không đổi. 4 = tối đa đo được + một vòng dư; trần cố định
+  -- giữ thời gian xấu nhất của CHECK trong giới hạn (≤ 4 lần một vòng).
+  -- Không hội tụ trong trần ⇒ NULL: bước đề xuất trả learning_rule_text_unstable ở lượt xem trước, tạo trên web báo
+  -- hermes_company_rule_text_unstable; CHECK so bằng IS NOT DISTINCT FROM nên NULL không lọt.
+  v:=p_text;
+  FOR v_round IN 1..4 LOOP
+    v_prev:=v;
+    -- Ngắt dòng "\r\n" ⇒ "\n" (như \r?\n của Python); ký tự điều khiển khác (C0 trừ "\n", DEL, C1) và ngắt dòng / đoạn Unicode ⇒ dấu cách.
+    -- "\n" GIỮ tới hết phần che (Python che trên chữ còn ngắt dòng: giá trị không vượt qua "\n"), gộp thành dấu cách ở cuối vòng.
+    v:=replace(v,chr(13)||chr(10),chr(10));
+    v:=regexp_replace(v,'[\u0001-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029]',' ','g');
+    -- Ký tự vô hình bỏ hẳn, theo LỚP của Unicode (không liệt kê lẻ): mọi Default_Ignorable_Code_Point — gạch nối mềm, CGJ, chữ đệm Hangul,
+    -- chọn biến thể (kể cả bổ sung), dấu định dạng chiều / cô lập chiều / nối / ngăn U+200B–200F, U+202A–202E, U+2060–206F, BOM, thẻ
+    -- U+E0000–E0FFF, định dạng nhạc, U+FFF0–FFF8 — cùng phần còn lại của lớp Cf (dấu số Ả Rập / Syriac, chú thích liên dòng U+FFF9–FFFB,
+    -- định dạng chữ Kaithi / chữ tượng hình Ai Cập). Bỏ TRƯỚC khi dựng NFC: ký tự đứng giữa chữ và dấu không làm chuỗi sạch lệch NFC.
+    v:=regexp_replace(v,'[\u00AD\u034F\u0600-\u0605\u061C\u06DD\u070F\u0890\u0891\u08E2\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]','','g');
+    v:=normalize(v,NFC);
+    -- Khoảng trắng ngang (mọi White_Space trừ "\n") gộp thành một dấu cách.
+    v:=regexp_replace(v,'[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]+',' ','g');
+    -- Che bí mật: HAI PHA. Pha 1 = REDACTIONS của infra/hermes-learning-audit/learning_audit.py, MỖI mục Python là MỘT lệnh ở đây, cùng thứ
+    -- tự: họ mật khẩu (dạng có cờ i, HOA, _PASS, camelCase) là một lệnh, họ token / khoá (có cờ i, HOA, camelCase, hậu tố _key) là một lệnh
+    -- — như một regex của Python, nhãn ĐỨNG TRƯỚC thắng; phần có cờ i viết bằng lớp hoa / thường (lệnh không cờ i), biên trái là lookbehind
+    -- như Python. Ngữ pháp giá trị của Python: trong nháy = _QUOTED_VALUE (không qua "\n"), một từ = _ANY_VALUE (họ mật khẩu, "password
+    -- is", pass / mk, nhãn tiếng Việt) hay _ASCII_VALUE (họ token / khoá, "token là / của"), dấu phẩy / chấm phẩy dừng giá trị như
+    -- _CLAUSE_END, dấu ngăn = _SEP (nhận tối đa hai ngắt dòng sau ":" "="); giá trị trong nháy giữ nháy ("X" ⇒ "[đã che]") như _masked.
+    -- Không có nhánh giữ số của khách / chữ thường của _mask_short_label / _mask_vi_label nên chặt hơn. Pha 2 = phần mở rộng chặt hơn của
+    -- SQL, chạy SAU pha 1 nên không nuốt nhãn mà Python che. Chốt: chỉ ĐÚNG năm dấu của chính bộ lọc ("[đã che]", "[khoá đã che]",
+    -- "[khoá riêng đã che]", "[JWT đã che]", "[chuỗi lạ đã che]") không che lại, kể cả sau tối đa 6 dấu nháy / định dạng / dấu cách / ":"
+    -- "=" — đủ cho khoảng xa nhất từ chỗ chốt tới dấu khi biểu thức chọn dấu ngăn ngắn nhất (sau ":": "**" + dấu cách + nháy thoát \" = 5,
+    -- thêm ":" của "là :"), nên "**Mật khẩu:** X", 'x:** \"X\"' ra đúng dạng Python ngay vòng đầu; chữ tự viết giống dấu ("[ab đã che]X")
+    -- hay giá trị mở bằng "[" vẫn che. Test
+    -- đối chiếu cùng bộ mẫu qua hai bên: learning-company-rules-sql.test.mjs "TC6b" (mỗi lệnh che có mẫu giữ chốt và nhánh giá trị), "TC6d"
+    -- (bộ mẫu độc lập của review).
+    v:=regexp_replace(v,'-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[A-Za-z0-9+/= \n-]*','[khoá riêng đã che]','g');
+    v:=regexp_replace(v,'(^|[^[:alnum:]_])((?:proxy-)?authorization|(?:set-)?cookie)( *[:=] *)[^ \n][^\n]*','\1\2\3[đã che]','gi');
+    v:=regexp_replace(v,'(^|[^[:alnum:]_])(bearer)( +)[A-Za-z0-9._~+/=-]{8,}','\1\2\3[đã che]','gi');
+    v:=regexp_replace(v,'(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}','\1[JWT đã che]','g');
+    v:=regexp_replace(v,'(^|[^A-Za-z0-9])(?:sk|rk|pk)[-_][A-Za-z0-9_-]{16,}','\1[khoá đã che]','g');
+    v:=regexp_replace(v,'(^|[^A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sbp_[A-Za-z0-9]{20,}|sb_(?:secret|publishable)_[A-Za-z0-9_-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|hc_[A-Za-z0-9_-]{43,}|CFPAT-[A-Za-z0-9_-]{20,}|vcp_[A-Za-z0-9_-]{20,}|[0-9]{6,12}:AA[A-Za-z0-9_-]{30,})','\1[khoá đã che]','g');
+    -- Chuỗi kết nối postgresql://u:PASS@host.
+    v:=regexp_replace(v,'([a-z][a-z0-9+.-]{1,30}://[^ \n/:@]{0,128}:)(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])[^ \n/@]{1,255}@','\1[đã che]@','gi');
+    -- curl -u / --user tên:mật khẩu; mysql … -pMẬTKHẨU; sshpass -p MẬTKHẨU.
+    v:=regexp_replace(v,'(^|[ \n])((?:-u|--user)(?: +|=)["'']?[^ \n:"'']{1,128}:)(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])[^ \n"'']+','\1\2[đã che]','g');
+    v:=regexp_replace(v,'(^|[ \n])((?:mysql|mariadb|mysqldump|mysqladmin)(?: [^ \n]+){0,8} -p)(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])[^ \n"'']+','\1\2[đã che]','g');
+    v:=regexp_replace(v,'(^|[ \n])(sshpass +-p *)(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])[^ \n"'']+','\1\2[đã che]','g');
+    -- Giá trị sau nhãn (mọi lệnh từ đây tới hết phần mở rộng): trong nháy như _QUOTED_VALUE (có dấu cách, không qua "\n"; dấu thoát bên
+    -- trong "a\"b"; nháy thoát \"X\" của JSON nằm trong chuỗi, bên trong được có nháy thường; gạch chéo lẻ ngay trước nháy đóng), giữ nháy
+    -- như _masked, hoặc một từ. Dấu phẩy / chấm phẩy chỉ kết thúc từ khi sau nó là khoảng trắng, hết chuỗi hay nhãn thông tin khách
+    -- ("DB_PASSWORD=X,mã khoá: …", "mật khẩu: X,CCCD: …") — như _CLAUSE_END ("Abc,def123" là MỘT mật khẩu); lệnh không cờ i viết nhãn
+    -- khách bằng lớp hoa / thường. Họ token / khoá: giá trị chỉ ký tự ASCII và phải dừng trước khoảng trắng / nháy / dấu phẩy như
+    -- _ASCII_VALUE ("token: X,mật khẩu: Y" ⇒ X dừng ở dấu phẩy).
+    -- Tham số dòng lệnh --password X, --api-key=X.
+    v:=regexp_replace(v,'(^|[ \n])(--?[a-z0-9-]{0,30}(?:password|passwd|secret|token|api-?key)(?: +|=))(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])(?:(")(?:(?:[^"\\\n]|\\[^\n])+\\?|\\)"|(\\")(?:(?:[^\\\n]|\\[^"\n])+\\?|\\)\\"|('')(?:(?:[^''\\\n]|\\[^\n])+\\?|\\)''|(\\'')(?:(?:[^\\\n]|\\[^''\n])+\\?|\\)\\''|(`)(?:(?:[^`\\\n]|\\[^\n])+\\?|\\)`|(\\`)(?:(?:[^\\\n]|\\[^`\n])+\\?|\\)\\`|["''`]?(?:[^ \n,;"''`<>]|[,;](?![ \n]|$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ \n:=]|$)))+)','\1\2\3\4\5\6\7\8[đã che]\3\4\5\6\7\8','gi');
+    -- Họ mật khẩu, MỘT lệnh: DB_PASSWORD=x, "password": "x", x-db-pwd: x | PGPASSWORD=x (HOA) | X_PASS=x | dbPassword: x (camelCase).
+    -- Lọc trước chỉ để nhanh, không đổi kết quả: mọi nhãn của họ chứa "pass" hay "pwd" (lớp hoa / thường ASCII) — thiếu thì lệnh không khớp.
+    IF v ~* '(pass|pwd)' THEN
+    v:=regexp_replace(v,'((?:(?<![A-Za-z0-9])(?:[A-Za-z0-9]{1,40}[_-]){0,4}(?:[pP][aA][sS][sS][wW][oO][rR][dD]|[pP][aA][sS][sS][wW][dD]|[pP][wW][dD]|[pP][aA][sS][sS][pP][hH][rR][aA][sS][eE])(?:[_-][A-Za-z0-9]{1,40}){0,2}|(?<![A-Za-z0-9])[A-Z0-9]{1,40}(?:PASSWORD|PASSWD|PWD)|(?<![A-Za-z0-9_])[A-Z0-9_]{1,40}_PASS|(?<![A-Za-z0-9_])[a-z][a-zA-Z0-9]{0,40}(?:Password|Passwd|Pwd|Passphrase)) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?(?:\n ?){0,2})(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])(?:(")(?:(?:[^"\\\n]|\\[^\n])+\\?|\\)"|(\\")(?:(?:[^\\\n]|\\[^"\n])+\\?|\\)\\"|('')(?:(?:[^''\\\n]|\\[^\n])+\\?|\\)''|(\\'')(?:(?:[^\\\n]|\\[^''\n])+\\?|\\)\\''|(`)(?:(?:[^`\\\n]|\\[^\n])+\\?|\\)`|(\\`)(?:(?:[^\\\n]|\\[^`\n])+\\?|\\)\\`|["''`]?(?:[^ \n,;"''`<>]|[,;](?![ \n]|$)(?!(?:[cC][cC][cC][dD]|[cC][mM][nN][dD]|[cC][mM][tT]|[sS][đĐ][tT]|[sS][dD][tT]|[đĐ][tT]|[dD][tT]|[sS][tT][kK]|[tT][kK]|[eE]-?[mM][aA][iI][lL]|[mM][aA][iI][lL]|[mM][ãÃ]|[mM][aA])(?:[ \n:=]|$)))+)','\1\2\3\4\5\6\7[đã che]\2\3\4\5\6\7','g');
     END IF;
+    -- Họ token / khoá, MỘT lệnh: API_TOKEN=x, client_secret: x | GHTOKEN=x (HOA) | authToken: x (camelCase) | "service_role_key": "x".
+    -- Lọc trước chỉ để nhanh: mọi nhãn của họ chứa "secret", "token" hay "key" (kể cả api key, ApiKey, hậu tố _key). Nhánh hậu tố _key:
+    -- danh sách loại trừ của _KEY_SUFFIX (lookahead "(?!(?:dedupe|…)_key)" ở đầu nhãn) viết thành điều kiện ngay sau gạch dưới đầu tiên —
+    -- tương đương vì đoạn đầu là cả cụm chữ / số từ biên trái tới gạch dưới đó; PostgreSQL chạy lookahead ở đầu nhãn tại MỌI vị trí (chậm
+    -- ~40 lần trên văn bản thường), sau gạch dưới thì chỉ ở chỗ có gạch dưới.
+    IF v ~* '(secret|token|key)' THEN
+    v:=regexp_replace(v,'((?:(?<![A-Za-z0-9])(?:[A-Za-z0-9]{1,40}[_-]){0,4}(?:[aA][pP][iI][ _-]?[kK][eE][yY]|[cC][lL][iI][eE][nN][tT][_-]?[sS][eE][cC][rR][eE][tT]|[sS][eE][cC][rR][eE][tT][ _-]?[kK][eE][yY]|[sS][eE][cC][rR][eE][tT]|[aA][cC][cC][eE][sS][sS][_-]?[tT][oO][kK][eE][nN]|[rR][eE][fF][rR][eE][sS][hH][_-]?[tT][oO][kK][eE][nN]|[aA][uU][tT][hH][_-]?[tT][oO][kK][eE][nN]|[tT][oO][kK][eE][nN]|[aA][cC][cC][eE][sS][sS][_-]?[kK][eE][yY]|[pP][rR][iI][vV][aA][tT][eE][_-]?[kK][eE][yY])(?:[_-][A-Za-z0-9]{1,40}){0,2}|(?<![A-Za-z0-9])[A-Z0-9]{1,40}(?:SECRET|TOKEN)|(?<![A-Za-z0-9_])[a-z][a-zA-Z0-9]{0,40}(?:Secret|ApiKey|Token)|(?<![A-Za-z0-9_-])[A-Za-z0-9]{1,40}_(?:(?![kK][eE][yY])|(?<!(?:^|[^A-Za-z0-9])(?:[dD][eE][dD][uU][pP][eE]|[iI][dD][eE][mM][pP][oO][tT][eE][nN][cC][yY]|[pP][rR][iI][mM][aA][rR][yY]|[fF][oO][rR][eE][iI][gG][nN]|[sS][oO][rR][tT]|[cC][aA][cC][hH][eE]|[rR][eE][qQ][uU][eE][sS][tT]|[pP][aA][rR][tT][iI][tT][iI][oO][nN]|[uU][nN][iI][qQ][uU][eE]|[gG][rR][oO][uU][pP]|[mM][aA][pP])_))(?:[A-Za-z0-9]{1,40}_){0,4}[kK][eE][yY]) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?(?:\n ?){0,2})(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])(?:(")(?:(?:[^"\\\n]|\\[^\n])+\\?|\\)"|(\\")(?:(?:[^\\\n]|\\[^"\n])+\\?|\\)\\"|('')(?:(?:[^''\\\n]|\\[^\n])+\\?|\\)''|(\\'')(?:(?:[^\\\n]|\\[^''\n])+\\?|\\)\\''|(`)(?:(?:[^`\\\n]|\\[^\n])+\\?|\\)`|(\\`)(?:(?:[^\\\n]|\\[^`\n])+\\?|\\)\\`|["''`]?(?:[-!#-&(-+.-:=?-_a-~]|[,;](?![ \n]|$)(?!(?:[cC][cC][cC][dD]|[cC][mM][nN][dD]|[cC][mM][tT]|[sS][đĐ][tT]|[sS][dD][tT]|[đĐ][tT]|[dD][tT]|[sS][tT][kK]|[tT][kK]|[eE]-?[mM][aA][iI][lL]|[mM][aA][iI][lL]|[mM][ãÃ]|[mM][aA])(?:[ \n:=]|$)))+(?=[ \n"''`<>,;]|$))','\1\2\3\4\5\6\7[đã che]\2\3\4\5\6\7','g');
+    END IF;
+    -- "DB_PASSWORD is X": như Python, trước "password is" chỉ cần không phải chữ / số (gạch dưới được); "is :" / "is =" che giá trị.
+    v:=regexp_replace(v,'(^|[^A-Za-z0-9])((?:password|passwd|pwd|passphrase) +is +(?:[:=][*_`]{0,2} ?)?)(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])(?:(")(?:(?:[^"\\\n]|\\[^\n])+\\?|\\)"|(\\")(?:(?:[^\\\n]|\\[^"\n])+\\?|\\)\\"|('')(?:(?:[^''\\\n]|\\[^\n])+\\?|\\)''|(\\'')(?:(?:[^\\\n]|\\[^''\n])+\\?|\\)\\''|(`)(?:(?:[^`\\\n]|\\[^\n])+\\?|\\)`|(\\`)(?:(?:[^\\\n]|\\[^`\n])+\\?|\\)\\`|["''`]?(?:[^ \n,;"''`<>]|[,;](?![ \n]|$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ \n:=]|$)))+)','\1\2\3\4\5\6\7\8[đã che]\3\4\5\6\7\8','gi');
+    -- "token là X" (_VI_IS; "là :" che giá trị), "Token của Vercel: X", "token của vercel.com: X" — giá trị ASCII như _ASCII_VALUE.
+    v:=regexp_replace(v,'(^|[^[:alnum:]_-])(token(?: +(?:là|la) +(?:[:=][*_`]{0,2} ?)?| của [^ \n:=]{1,30} ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?(?:\n ?){0,2}))(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])(?:(")(?:(?:[^"\\\n]|\\[^\n])+\\?|\\)"|(\\")(?:(?:[^\\\n]|\\[^"\n])+\\?|\\)\\"|('')(?:(?:[^''\\\n]|\\[^\n])+\\?|\\)''|(\\'')(?:(?:[^\\\n]|\\[^''\n])+\\?|\\)\\''|(`)(?:(?:[^`\\\n]|\\[^\n])+\\?|\\)`|(\\`)(?:(?:[^\\\n]|\\[^`\n])+\\?|\\)\\`|["''`]?(?:[-!#-&(-+.-:=?-_a-~]|[,;](?![ \n]|$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ \n:=]|$)))+(?=[ \n"''`<>,;]|$))','\1\2\3\4\5\6\7\8[đã che]\3\4\5\6\7\8','gi');
+    -- Nhãn ngắn pass / mk: chỉ khi đứng riêng và có ":" hoặc "=" ("pass phòng", "mk là chủ nhà" không phải mật khẩu); chạy TRƯỚC
+    -- nhãn tiếng Việt như Python: "Mật khẩu wifi: X,pass: Y" thì Y đã che trước khi nhãn tiếng Việt lấy "X,pass:" làm giá trị.
+    v:=regexp_replace(v,'(^|[^[:alnum:]_-])((?:pass|mk) ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?(?:\n ?){0,2})(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])(?:(")(?:(?:[^"\\\n]|\\[^\n])+\\?|\\)"|(\\")(?:(?:[^\\\n]|\\[^"\n])+\\?|\\)\\"|('')(?:(?:[^''\\\n]|\\[^\n])+\\?|\\)''|(\\'')(?:(?:[^\\\n]|\\[^''\n])+\\?|\\)\\''|(`)(?:(?:[^`\\\n]|\\[^\n])+\\?|\\)`|(\\`)(?:(?:[^\\\n]|\\[^`\n])+\\?|\\)\\`|["''`]?(?:[^ \n,;"''`<>]|[,;](?![ \n]|$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ \n:=]|$)))+)','\1\2\3\4\5\6\7\8[đã che]\3\4\5\6\7\8','gi');
+    -- Nhãn tiếng Việt: đúng _VI_LABEL + (_SEP | _VI_IS) của Python, ở đúng chỗ của Python (sau pass / mk): "mật khẩu wifi: X", "mật khẩu
+    -- phòng 302: X", "mã khoá cửa là X"; từ giữa chỉ danh sách đóng _VI_QUALIFIER (\d ⇒ [[:digit:]]; test TC6b đối chiếu), tối đa ba từ. Chặt hơn Python một
+    -- chỗ: "là :" / "là =" (Python che dấu ":" và để lộ giá trị) thì che giá trị, giữ dấu.
+    v:=regexp_replace(v,'(^|[^[:alnum:]_])((?:mật[ _-]?khẩu|mat[ _-]?khau|mã[ _-]?kho[áa]|mã[ _-]?khóa|ma[ _-]?khoa)(?: (?:wifi|wi-fi|admin|root|db|database|server|vps|router|modem|camera|mail|email|gmail|zalo|crm|mạng|cửa|phòng|toà|tòa|tầng|tk|[[:digit:]]{1,4}[A-Za-z]{0,4})){0,3}(?: ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?(?:\n ?){0,2}| +(?:là|la) +(?:[:=][*_`]{0,2} ?)?))(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])(?:(")(?:(?:[^"\\\n]|\\[^\n])+\\?|\\)"|(\\")(?:(?:[^\\\n]|\\[^"\n])+\\?|\\)\\"|('')(?:(?:[^''\\\n]|\\[^\n])+\\?|\\)''|(\\'')(?:(?:[^\\\n]|\\[^''\n])+\\?|\\)\\''|(`)(?:(?:[^`\\\n]|\\[^\n])+\\?|\\)`|(\\`)(?:(?:[^\\\n]|\\[^`\n])+\\?|\\)\\`|["''`]?(?:[^ \n,;"''`<>]|[,;](?![ \n]|$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ \n:=]|$)))+)','\1\2\3\4\5\6\7\8[đã che]\3\4\5\6\7\8','gi');
+    -- PHẦN MỞ RỘNG của SQL (chặt hơn Python), chạy SAU mọi lệnh tương đương Python nên không nuốt nhãn mà Python che: nhãn tiếng Anh có từ giữa
+    -- ("password wifi: X", "secret là X"), tối đa hai chữ bất kỳ giữa nhãn và dấu ("mật khẩu mới: X"), "is" sau nhãn tiếng Việt.
+    v:=regexp_replace(v,'(^|[^[:alnum:]_])((?:password|passwd|pwd|passphrase|secret|token|api[ _-]?key|access[ _-]?key|private[ _-]?key|client[ _-]?secret|mật[ _-]?khẩu|mat[ _-]?khau|mã[ _-]?kho[áa]|mã[ _-]?khóa|ma[ _-]?khoa)(?:(?: [[:alpha:]]{1,12}){0,2}|(?: (?:wifi|wi-fi|admin|root|db|database|server|vps|router|modem|camera|mail|email|gmail|zalo|crm|mạng|cửa|phòng|toà|tòa|tầng|tk|[[:digit:]]{1,4}[A-Za-z]{0,4})){0,3})(?: ?[\\"''`*_]{0,3} ?[:=][*_`]{0,2} ?(?:\n ?){0,2}| +(?:là|la|is) +))(?![\\*_`"'':= ]{0,6}\[(?:khoá |khoá riêng |JWT |chuỗi lạ )?đã che\])(?:(")(?:(?:[^"\\\n]|\\[^\n])+\\?|\\)"|(\\")(?:(?:[^\\\n]|\\[^"\n])+\\?|\\)\\"|('')(?:(?:[^''\\\n]|\\[^\n])+\\?|\\)''|(\\'')(?:(?:[^\\\n]|\\[^''\n])+\\?|\\)\\''|(`)(?:(?:[^`\\\n]|\\[^\n])+\\?|\\)`|(\\`)(?:(?:[^\\\n]|\\[^`\n])+\\?|\\)\\`|(?:[^ \n,;]|[,;](?![ \n]|$)(?!(?:cccd|cmnd|cmt|sđt|sdt|đt|dt|stk|tk|e-?mail|mail|mã|ma)(?:[ \n:=]|$)))+)','\1\2\3\4\5\6\7\8[đã che]\3\4\5\6\7\8','gi');
+    -- Lưới cuối (chặt hơn bản Python): chuỗi liền ≥ 32 ký tự lẫn hoa-thường hoặc lẫn chữ-số.
+    FOR m IN SELECT regexp_matches(v,'(?:^|[^A-Za-z0-9+/_=-])([A-Za-z0-9+/_=-]{32,})','g') LOOP
+      IF (m[1] ~ '[A-Z]' AND m[1] ~ '[a-z]') OR (m[1] ~ '[A-Za-z]' AND m[1] ~ '[0-9]') THEN
+        v:=replace(v,m[1],'[chuỗi lạ đã che]');
+      END IF;
+    END LOOP;
+    -- Gộp mọi khoảng trắng còn lại (kể cả "\n" giữ trong lúc che) thành một dấu cách.
+    v:=btrim(regexp_replace(v,'[ \n]+',' ','g'));
+    IF v=v_prev THEN RETURN v; END IF;
   END LOOP;
-  RETURN btrim(regexp_replace(v,' +',' ','g'));
+  RETURN NULL;
 END $fn$;
 
 -- 2. Cụm của quy tắc hạng mục: làm sạch, bỏ ngoặc kép bao ngoài và dấu câu cuối, chữ thường; 2–60 ký tự, 2–8 chữ theo public.ie_quick_text_v1
@@ -324,7 +363,8 @@ BEGIN
         (kind='category_rule' AND source->>'rule'='category' AND source->>'direction' IN ('expense','income')
           AND jsonb_typeof(source->'phrase')='string' AND jsonb_typeof(source->'typeId')='string')
         OR (kind='text_rule' AND source->>'rule'='text' AND jsonb_typeof(source->'text')='string'
-          AND char_length(source->>'text') BETWEEN 1 AND 300 AND source->>'text'=app_private.hermes_rule_text_clean_v1(source->>'text')))));
+          AND char_length(source->>'text') BETWEEN 1 AND 300
+          AND app_private.hermes_rule_text_clean_v1(source->>'text') IS NOT DISTINCT FROM source->>'text'))));
   END IF;
 END $kind$;
 CREATE INDEX IF NOT EXISTS hermes_learning_proposals_rule_rate ON app_private.hermes_learning_proposals(organization_id,user_id,ingested_at)
@@ -336,7 +376,8 @@ CREATE TABLE IF NOT EXISTS app_private.hermes_company_rules (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL REFERENCES public.organizations(id),
   seq bigint NOT NULL CHECK (seq BETWEEN 1 AND 9007199254740990),
-  body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 300 AND body ~ '[[:alpha:]]' AND body=app_private.hermes_rule_text_clean_v1(body)),
+  body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 300 AND body ~ '[[:alpha:]]'
+    AND app_private.hermes_rule_text_clean_v1(body) IS NOT DISTINCT FROM body),
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','stopped')),
   origin text NOT NULL CHECK (origin IN ('approval','manual')),
   proposal_id uuid NOT NULL REFERENCES app_private.hermes_learning_proposals(id),
@@ -489,7 +530,13 @@ BEGIN
   END IF;
   IF v_rule='text' THEN
     v_text:=app_private.hermes_rule_text_clean_v1(p_params->>'text');
-    IF v_text IS NULL OR char_length(v_text) NOT BETWEEN 1 AND 300 OR v_text !~ '[[:alpha:]]' THEN
+    -- NULL = làm sạch không hội tụ trong trần vòng: từ chối ngay lượt xem trước, không để CHECK "đã làm sạch" của bảng ném lỗi sau khi người
+    -- dùng đã xác nhận. Bản xem trước hiện đúng v_text, là chuỗi sẽ lưu.
+    IF v_text IS NULL THEN
+      RETURN CASE WHEN p_phase='apply' THEN jsonb_build_object('kind','rejected','reason','state_changed')
+        ELSE jsonb_build_object('kind','needs_input','reason','learning_rule_text_unstable') END;
+    END IF;
+    IF char_length(v_text) NOT BETWEEN 1 AND 300 OR v_text !~ '[[:alpha:]]' THEN
       RETURN CASE WHEN p_phase='apply' THEN jsonb_build_object('kind','rejected','reason','state_changed')
         ELSE jsonb_build_object('kind','needs_input','reason','learning_rule_text_invalid') END;
     END IF;
@@ -912,7 +959,7 @@ END $fn$;
 --     nguyên văn tiêu đề / nội dung bài học, hay chép một đoạn ≥ 80 ký tự của nội dung ⇒ từ chối. Phát lại cùng requestId trả kết quả cũ.
 CREATE OR REPLACE FUNCTION public.hermes_company_rule_create_v1(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,app_private AS $fn$
-DECLARE v_org uuid; v_actor uuid; v_proposal uuid; v_request uuid; v_body text; v_key text; v_row app_private.hermes_company_rules;
+DECLARE v_org uuid; v_actor uuid; v_proposal uuid; v_request uuid; v_body text; v_key text; v_content text; v_row app_private.hermes_company_rules;
   v_source app_private.hermes_learning_proposals;
 BEGIN
   PERFORM app_private.hermes_request_v1(p,ARRAY['organizationId','proposalId','text','requestId']);
@@ -932,12 +979,15 @@ BEGIN
   SELECT * INTO v_source FROM app_private.hermes_learning_proposals WHERE id=v_proposal AND organization_id=v_org FOR SHARE;
   IF v_source.id IS NULL OR v_source.status<>'approved' OR v_source.kind NOT IN ('skill_crm_write','memory_crm_write','audit_warning') THEN
     RAISE EXCEPTION 'hermes_company_rule_source_invalid' USING ERRCODE='22023'; END IF;
-  IF v_body IS NULL OR char_length(v_body) NOT BETWEEN 1 AND 300 OR v_body !~ '[[:alpha:]]' THEN
+  -- Làm sạch không hội tụ trong trần vòng ⇒ lỗi riêng (trang nói cách viết lại), trước CHECK "đã làm sạch" của kho.
+  IF v_body IS NULL THEN RAISE EXCEPTION 'hermes_company_rule_text_unstable' USING ERRCODE='22023'; END IF;
+  IF char_length(v_body) NOT BETWEEN 1 AND 300 OR v_body !~ '[[:alpha:]]' THEN
     RAISE EXCEPTION 'hermes_company_rule_text_invalid' USING ERRCODE='22023'; END IF;
   v_key:=public.hermes_name_fold_v1(v_body);
-  IF v_key=public.hermes_name_fold_v1(app_private.hermes_rule_text_clean_v1(v_source.title))
-    OR v_key=public.hermes_name_fold_v1(app_private.hermes_rule_text_clean_v1(v_source.content))
-    OR (char_length(v_key)>=80 AND strpos(public.hermes_name_fold_v1(app_private.hermes_rule_text_clean_v1(v_source.content)),v_key)>0) THEN
+  -- Nội dung bài học nguồn (≤ 4000 ký tự) làm sạch MỘT lần; làm sạch không hội tụ ⇒ so trên nguyên văn, không bỏ qua kiểm chép.
+  v_content:=public.hermes_name_fold_v1(COALESCE(app_private.hermes_rule_text_clean_v1(v_source.content),v_source.content));
+  IF v_key=public.hermes_name_fold_v1(COALESCE(app_private.hermes_rule_text_clean_v1(v_source.title),v_source.title))
+    OR v_key=v_content OR (char_length(v_key)>=80 AND strpos(v_content,v_key)>0) THEN
     RAISE EXCEPTION 'hermes_company_rule_copy' USING ERRCODE='22023'; END IF;
   IF EXISTS(SELECT 1 FROM app_private.hermes_company_rules r WHERE r.organization_id=v_org AND r.status='active'
       AND (public.hermes_name_fold_v1(r.body)=v_key OR r.proposal_id=v_proposal)) THEN
@@ -1035,6 +1085,10 @@ BEGIN
     -- Lớp vô hình: cô lập chiều, thẻ Unicode, chọn biến thể, chú thích liên dòng; nhãn biến môi trường HOA.
     OR app_private.hermes_rule_text_clean_v1('a'||chr(8294)||chr(917569)||'b'||chr(65039)||chr(65529)||'c')<>'abc'
     OR app_private.hermes_rule_text_clean_v1('PGPASSWORD='||repeat('x7',4))<>'PGPASSWORD=[đã che]'
+    -- Điểm bất động + chốt nhìn qua dấu cách: dạng markdown / "là :" ra đúng dạng; hai nhãn liền nhau qua dấu phẩy không cách.
+    OR app_private.hermes_rule_text_clean_v1('**Mật khẩu wifi:** '||repeat('x7',4))<>'**Mật khẩu wifi:** [đã che]'
+    OR app_private.hermes_rule_text_clean_v1('Mật khẩu wifi là : '||repeat('x7',4))<>'Mật khẩu wifi là : [đã che]'
+    OR app_private.hermes_rule_text_clean_v1('DB_PASSWORD=x7,mã khoá: '||repeat('7',8))<>'DB_PASSWORD=[đã che],mã khoá: [đã che]'
     OR app_private.hermes_rule_phrase_v1('"Máy Giặt Hư."') IS DISTINCT FROM 'máy giặt hư'
     OR app_private.hermes_rule_phrase_v1('một') IS NOT NULL OR app_private.hermes_rule_phrase_v1('a, b c') IS NOT NULL THEN
     RAISE EXCEPTION 'hermes_learning_company_rules_check_failed'; END IF;
