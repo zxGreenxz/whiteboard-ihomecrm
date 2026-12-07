@@ -446,9 +446,27 @@ export const PICK20 = file('hermes_expense_approve_code_pick_v1');
 // 04/12/2026 (chủ dặn: máy lạnh, máy giặt, tủ lạnh đều là Điện lạnh): gợi ý dùng chung v4 thêm luật thiết bị điện lạnh (public.ie_dien_lanh_text_v1)
 // ngay sau ba luật dòng tiền; bộ chọn hạng mục của Hermes (hermes_expense_category_pick_v1) gọi đúng hàm gợi ý nên nhận luật mà không đổi thân.
 export const RULES4 = file('ie_quick_entry_shared_rules_v4');
+// 04/12/2026 (bảng kê Zalo báo sai "kỳ tháng 11 đã chốt"): bước ghi expense.create kiểm trước khoá chốt lợi nhuận theo ngày phiếu và sổ quỹ đã
+// chốt cho mọi khoản và trả dữ kiện khoá. Ba hàm kiểm khoá là ĐÚNG thân production (lấy định nghĩa cuối cùng trong migration; md5 khớp catalog
+// production đo 04/12/2026) trên bảng tối thiểu; hàm ghi web port không tự kiểm khoá nên test chèn dòng khoá rồi đo phần kiểm trước.
+const definition = (slug, name) => {
+  const sql = file(slug), at = sql.lastIndexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+  assert.ok(at >= 0, name);
+  const tag = /AS (\$[a-z]*\$)/.exec(sql.slice(at))[1], open = sql.indexOf(tag, at), close = sql.indexOf(tag, open + tag.length);
+  return `${sql.slice(at, close + tag.length)};`;
+};
+export const LOCK_PORTS = [`CREATE TABLE IF NOT EXISTS public.profit_monthly(building_id uuid,period_month date,locked_at timestamptz);
+  CREATE TABLE IF NOT EXISTS app_private.cashbook_closures(id bigserial PRIMARY KEY,cashbook_id uuid,closed_through date);
+  CREATE TABLE IF NOT EXISTS app_private.cashbook_reopenings(cashbook_id uuid,last_closure_id bigint);
+  ALTER TABLE public.accounts ADD COLUMN IF NOT EXISTS lock_date date;`,
+  definition('khoa_thang_loi_nhuan_tuyet_doi', 'app_private.profit_month_locked_v1'),
+  definition('khoa_ky_thang_da_chot_ln', 'app_private.profit_line_months_v1'),
+  definition('khoa_ky_thang_da_chot_ln', 'app_private.profit_line_locked_month_v1'),
+  definition('mo_khoa_so_quy_xung_dot_http_409', 'app_private.cashbook_closed_through_v1')].join('\n');
+export const LOCK_FACTS = file('hermes_expense_lock_facts_v1');
 
 export async function expenseSetup(t, { database, edit = EDIT, approve = APPROVE, locks = LOCKS, fixes = FIXES, flow = FLOW, round1 = ROUND1, income = INCOME15,
-  building = BUILDING16, cashbookFirst = CASHBOOK19, approvePick = PICK20, rules4 = RULES4 } = {}) {
+  building = BUILDING16, cashbookFirst = CASHBOOK19, approvePick = PICK20, rules4 = RULES4, lockFacts = LOCK_FACTS } = {}) {
   const f = await setup(t, { action: `${readFileSync(ACTION_PATH, 'utf8')}\n${SUPPORT}\n${RESOLVE}`, database });
   const { db, call } = f;
   await db.exec(FOUNDATION); await db.exec(WEB);
@@ -477,6 +495,8 @@ export async function expenseSetup(t, { database, edit = EDIT, approve = APPROVE
   if (round1 && building && cashbookFirst && approvePick) { await db.exec(approvePick); await db.exec(approvePick); }
   // Gợi ý dùng chung v4 áp lên thân v3 (ghim md5 như trên).
   if (round1 && rules4) { await db.exec(rules4); await db.exec(rules4); }
+  // Kiểm trước khoá kỳ áp lên thân bước ghi của lượt 14 (ghim md5 như trên); lần hai nhận thân đã vá.
+  if (round1 && lockFacts) { await db.exec(LOCK_PORTS); await db.exec(lockFacts); await db.exec(lockFacts); }
   await db.query("UPDATE app_private.hermes_capabilities SET enabled=true WHERE capability IN ('income_expenses.edit','income_expenses.cancel','income_expenses.approve_vouchers')");
   for (const table of ['hermes_org_policies', 'hermes_connections'])
     await db.query(`UPDATE app_private.${table} SET action_capabilities=action_capabilities||ARRAY['income_expenses.edit','income_expenses.cancel','income_expenses.approve_vouchers']`);
