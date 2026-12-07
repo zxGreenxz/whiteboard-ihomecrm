@@ -25,7 +25,7 @@
     "sampling": "Với bucket catalog-proven: duyệt quy tắc một lần + random sample n≈30."
   },
   "knownLimits": [
-    "60/85 file unknown là file CHỈ ALTER/DML — không CREATE object nào nên không thể chứng minh tự động. Sự tồn tại của bảng bị ALTER KHÔNG chứng minh file này đã chạy (file khác có thể đã tạo ra nó).",
+    "59/84 file unknown là file CHỈ ALTER/DML — không CREATE object nào nên không thể chứng minh tự động. Sự tồn tại của bảng bị ALTER KHÔNG chứng minh file này đã chạy (file khác có thể đã tạo ra nó).",
     "25 file unknown còn lại thì NGƯỢC LẠI: chúng CÓ CREATE object, nhưng object đó KHÔNG có trong catalog production. Đây không phải 'thiếu bằng chứng' mà là bằng chứng NGƯỢC, và nó có đúng hai cách đọc — (a) file đã chạy rồi object bị migration SAU thay thế/đổi tên (ví dụ án lệ: policy 'users can manage own templates' của 016_* bị đợt tổng rà RLS thay bằng bộ '<bảng>_select_rbac'), hoặc (b) file CHƯA TỪNG CHẠY, tức production đang thiếu thứ repo tưởng đã có. Phân biệt hai cách đọc này phải làm THỦ CÔNG cho từng file: tìm migration sau đó DROP/RENAME object; không tìm ra thì phải kiểm code sản xuất xem có ai gọi object vắng mặt không.",
     "catalog-proven yếu hơn ledger-applied: nó chứng minh object TỒN TẠI, không chứng minh CHÍNH FILE NÀY tạo ra nó. Một file khác cùng tạo object trùng tên sẽ cho kết quả giống hệt.",
     "42 version bị trùng (94 file) — vì vậy khoá định danh là (version, name, sha256), không phải version.",
@@ -910,6 +910,40 @@
       "why": "File 20261205093000 ghim md5 thân hàm mà 20261205153000 (phiếu thu khoản thu hồi trong bảng kê, #588) thay. Chạy lại file gốc trên trạng thái production gặp thân mới nên khối kiểm ném đúng thiết kế. Đo production 07/12 bằng check-forward-migration-idempotent (ROLLBACK).",
       "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 07/12); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
       "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+    },
+    {
+      "file": "20261111015658_hermes_learning_digest_window_v1.sql",
+      "sha256": "f825adf53305ac313458df30b27f25a8fd95437f73b8c272c77d2398e1f54ca3",
+      "expectedSqlState": "P0001",
+      "expectedMessage": "hermes_learning_action_step_body_drift: b1174b6d4fb2fddae06a3ad065910885",
+      "appliedEvidencePath": "docs/generated/schema-change-evidence/20261111015658_hermes_learning_digest_window_v1.json",
+      "supersededBy": {
+        "file": "20261205153214_hermes_learning_company_rules_v1.sql",
+        "sha256": "71a16476dd845dde5daf77aff4cbd1cd0176b1bc79eb0d02b691cc1ba90d2bc2",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261205153214_hermes_learning_company_rules_v1.json"
+      },
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/595",
+      "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
+      "why": "File 20261111015658 ghim md5 thân app_private.hermes_learning_action_step_v1 mà 20261205153214 (quy tắc công ty, #595) thay. Chạy lại file gốc trên trạng thái production gặp thân mới nên khối kiểm ném đúng thiết kế, kèm md5 thân hiện hành trong câu lỗi. Reviewer độc lập của #595 phát hiện; đo production 08/12 bằng check-forward-migration-idempotent --file (ROLLBACK).",
+      "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 07/12); lỗi khác, digest khác, md5 thân khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
+      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+    },
+    {
+      "file": "20261205153214_hermes_learning_company_rules_v1.sql",
+      "sha256": "71a16476dd845dde5daf77aff4cbd1cd0176b1bc79eb0d02b691cc1ba90d2bc2",
+      "expectedSqlState": "P0001",
+      "expectedMessage": "hermes_learning_company_rules_check_failed",
+      "appliedEvidencePath": "docs/generated/schema-change-evidence/20261205153214_hermes_learning_company_rules_v1.json",
+      "supersededBy": {
+        "file": "20261205164035_hermes_learning_propose_activation_v1.sql",
+        "sha256": "1a9cf86e5445c4e9a373927df05ea800ff5355d3547eb0db3d7df6727bb4e031",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261205164035_hermes_learning_propose_activation_v1.json"
+      },
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/595",
+      "lop": "kiểm cũ mâu thuẫn với migration sau — replay đơn lẻ trên trạng thái mới phải ngã",
+      "why": "Khối tự kiểm cuối file 20261205153214 đòi CHƯA có dòng chính sách nào của learning.propose / assistant.learning_propose (khoá seed tắt). Migration bật 20261205164035 (cùng #595) thêm đúng dòng chính sách đó, nên chạy lại file gốc trên trạng thái đã bật ngã ở khối tự kiểm. Trước khi bật, file chạy lại sạch (đo 07/12 bằng --tu-moc); sau khi bật, đo production 08/12 bằng check-forward-migration-idempotent --file (ROLLBACK).",
+      "heQua": "Mục này ghim file gốc và migration bật đã áp production (biên nhận backup 07/12 và 08/12 giờ VN); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ. Câu lỗi của khối tự kiểm không nêu điều kiện nào ngã, nên mục này không phân biệt được điều kiện chính sách với các điều kiện khác của cùng khối.",
+      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm hay quyền ngoài chuỗi đã ghim."
     }
   ],
   "idempotencyRetirementRule": "Chỉ ngừng replay migration lịch sử đã được compensation áp thật thay thế: pin SQL và biên nhận của cả hai phía, kiểm catalog sống đầy đủ mỗi lượt. Chưa có receipt compensation chỉ giữ ACTIVE khi catalog cũ khớp. Receipt thiếu/sai hoặc catalog partial/drift phải đỏ, không replay feature để tự sửa. RETIRED không phải idempotent PASS, không ghi/giữ chứng nhận cache cho các file đó; lane apply không dùng retirement để bỏ kiểm hai lượt của migration mới.",
