@@ -924,7 +924,7 @@
       },
       "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/595",
       "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
-      "why": "File 20261111015658 ghim md5 thân app_private.hermes_learning_action_step_v1 mà 20261205153214 (quy tắc công ty, #595) thay. Chạy lại file gốc trên trạng thái production gặp thân mới nên khối kiểm ném đúng thiết kế, kèm md5 thân hiện hành trong câu lỗi. Reviewer độc lập của #595 phát hiện; đo production 08/12 bằng check-forward-migration-idempotent --file (ROLLBACK).",
+      "why": "File 20261111015658 ghim md5 thân app_private.hermes_learning_action_step_v1 mà 20261205153214 (quy tắc công ty, #595) thay. Chạy lại file gốc trên trạng thái production gặp thân mới nên khối kiểm ném đúng thiết kế, kèm md5 thân hiện hành trong câu lỗi. Lượt review độc lập hồ sơ sau áp (07/12) phát hiện; đo production 08/12 bằng check-forward-migration-idempotent --file (ROLLBACK).",
       "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 07/12); lỗi khác, digest khác, md5 thân khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
       "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
     },
@@ -941,7 +941,7 @@
       },
       "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/595",
       "lop": "kiểm cũ mâu thuẫn với migration sau — replay đơn lẻ trên trạng thái mới phải ngã",
-      "why": "Khối tự kiểm cuối file 20261205153214 đòi CHƯA có dòng chính sách nào của learning.propose / assistant.learning_propose (khoá seed tắt). Migration bật 20261205164035 (cùng #595) thêm đúng dòng chính sách đó, nên chạy lại file gốc trên trạng thái đã bật ngã ở khối tự kiểm. Trước khi bật, file chạy lại sạch (đo 07/12 bằng --tu-moc); sau khi bật, đo production 08/12 bằng check-forward-migration-idempotent --file (ROLLBACK).",
+      "why": "Khối tự kiểm cuối file 20261205153214 đòi CHƯA có dòng chính sách nào của learning.propose / assistant.learning_propose (khối không xét khoá bật hay tắt, chỉ dòng chính sách). Migration bật 20261205164035 (cùng #595) thêm đúng dòng chính sách đó, nên chạy lại file gốc trên trạng thái đã bật ngã ở khối tự kiểm. Trước khi bật, file chạy lại sạch (đo 07/12 bằng --tu-moc); sau khi bật, đo production 08/12 bằng check-forward-migration-idempotent --file (ROLLBACK).",
       "heQua": "Mục này ghim file gốc và migration bật đã áp production (biên nhận backup 07/12 và 08/12 giờ VN); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ. Câu lỗi của khối tự kiểm không nêu điều kiện nào ngã, nên mục này không phân biệt được điều kiện chính sách với các điều kiện khác của cùng khối.",
       "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm hay quyền ngoài chuỗi đã ghim."
     }
