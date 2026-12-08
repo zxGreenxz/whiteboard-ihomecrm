@@ -15,11 +15,15 @@ import {
   computeExcelRowTotal,
   buildInvoiceItems,
   buildInvoiceFormData,
+  excelExtraChargeError,
+  requoteExcelRowSupport,
   type ExcelRowData,
   type RawContract,
   type SubmitContext,
 } from "@/lib/excelInvoiceRows";
 import { PREVIOUS_DEBT_ROUND_THRESHOLD } from "@/lib/invoiceHelpers";
+import { FinancialWorkflowError } from "@/lib/financialWorkflowError";
+import { invoiceFailureMessage } from "@/lib/invoiceFeedback";
 
 const DEFAULTS = {
   elec: 3500, water: 100000, pdv: 150000,
@@ -40,6 +44,7 @@ const baseRow = (over: Partial<ExcelRowData> = {}): ExcelRowData => ({
   services_raw: [],
   discount: 0, discount_notes: "", applied_credit: 0, credit_balance: 0,
   previous_debt: 0, previous_debt_sources: [], previous_debt_overridden: false,
+  extra_amount: 0, extra_note: "",
   period_start_date: null, period_end_date: null, selected: true,
   ...over,
 });
@@ -337,15 +342,118 @@ describe("buildInvoiceFormData", () => {
     expect(fd.billing_month).toBe("2026-07");
     expect(fd.prepaid_amount).toBe(0);
   });
-  it("user chỉnh tay nợ cũ → CLEAR sources (tránh cascade-paid sai)", () => {
+  it("bỏ nợ cũ khỏi hoá đơn (về 0) → gửi nguồn rỗng như trước", () => {
     const fd = buildInvoiceFormData(
       baseRow({
-        previous_debt: 111111, previous_debt_overridden: true,
+        previous_debt: 0, previous_debt_overridden: true,
         previous_debt_sources: [{ type: "invoice", id: "i1", amount: 500000, label: "x" }],
       }), CTX,
     );
     expect(fd.previous_debt_sources).toEqual([]);
-    expect(fd.previous_debt).toBe(111111);
+    expect(fd.previous_debt).toBe(0);
+  });
+});
+
+// Án lệ 12/2026: ô Nợ cũ của Mode Excel gõ tay được ⇒ khoản thu thêm bị nhét vào nợ cũ, nguồn gửi rỗng ⇒
+// máy chủ (app_private.invoice_component_basis_v1, migration 20261112120719) đánh dấu PREVIOUS_DEBT_SOURCES_DO_NOT_RECONCILE
+// và trigger thu tiền từ chối MỌI lần thu (55000 INVOICE_COMPONENT_MISMATCH). Chốt chặn ở tầng dựng dữ liệu
+// dùng đúng công thức máy chủ: chỉ nguồn invoice/deposit, số tiền dạng số ≥ 0, lệch từ 0,01 là hỏng.
+describe("buildInvoiceFormData — chốt chặn nợ cũ theo công thức máy chủ", () => {
+  const src = (amount: unknown, type: unknown = "invoice") => ({ type, id: "i1", amount, label: "x" }) as never;
+  const mismatch = /không khớp các khoản nợ máy tính/;
+  it.each([
+    ["gõ tay số khác 0 (cờ chỉnh tay, nguồn rỗng)", { previous_debt: 700_000, previous_debt_overridden: true, previous_debt_sources: [src(500_000)] }],
+    ["nợ cũ khác tổng nguồn", { previous_debt: 500_000, previous_debt_sources: [src(400_000)] }],
+    ["nguồn có mà nợ cũ 0", { previous_debt: 0, previous_debt_sources: [src(400_000)] }],
+    // 0,01 − 0 đúng bằng 0,01 trong số thực (400000,01 − 400000 thì nhỉnh hơn), nên phân biệt được ≥ với >.
+    ["lệch đúng 0,01", { previous_debt: 0.01, previous_debt_sources: [] }],
+    ["nợ cũ âm, không nguồn", { previous_debt: -5, previous_debt_sources: [] }],
+  ])("ném lỗi rõ nghĩa thay vì tạo hoá đơn không thu được: %s", (_name, over) => {
+    let thrown: unknown;
+    try { buildInvoiceFormData(baseRow(over as Partial<ExcelRowData>), CTX); } catch (error) { thrown = error; }
+    expect(thrown).toBeInstanceOf(FinancialWorkflowError);
+    expect((thrown as Error).message).toMatch(mismatch);
+    // Biên nhận của dòng đi qua invoiceFailureMessage: phải ra đúng câu này, không rơi về câu chung.
+    const shown = invoiceFailureMessage(thrown, "tạo hoá đơn");
+    expect(shown).toBe((thrown as Error).message);
+    expect(shown).not.toContain("Chưa xác định được nguyên nhân");
+  });
+  it.each([
+    ["nguồn loại lạ", [src(400_000, "manual")]],
+    ["số tiền âm", [src(-1)]],
+    ["số tiền không phải số", [src("4e5")]],
+    ["số tiền NaN", [src(Number.NaN)]],
+    ["phần tử không phải object", [null as never]],
+  ])("nguồn không hợp lệ cũng bị chặn: %s", (_name, sources) => {
+    expect(() => buildInvoiceFormData(baseRow({ previous_debt: 400_000, previous_debt_sources: sources }), CTX)).toThrow(/Nguồn nợ cũ của phòng không hợp lệ/);
+  });
+  it.each([
+    ["nguồn invoice + deposit cộng đủ", 650_000, [src(400_000), src(250_000, "deposit")]],
+    ["lệch dưới 0,01", 400_000.009, [src(400_000)]],
+    ["số tiền dạng chuỗi số (máy chủ chấp nhận)", 400_000, [src("400000.00")]],
+    ["không nợ, không nguồn", 0, []],
+  ])("khớp thì gửi đúng nguồn: %s", (_name, debt, sources) => {
+    const fd = buildInvoiceFormData(baseRow({ previous_debt: debt as number, previous_debt_sources: sources as never }), CTX);
+    expect(fd.previous_debt).toBe(debt);
+    expect(fd.previous_debt_sources).toEqual(sources);
+  });
+  it("bỏ nợ cũ (về 0) vẫn qua dù dòng còn giữ nguồn máy tính", () => {
+    expect(() => buildInvoiceFormData(baseRow({ previous_debt: 0, previous_debt_overridden: true, previous_debt_sources: [src(500_000)] }), CTX)).not.toThrow();
+  });
+});
+
+describe("Thu thêm — một dòng «khoản khác» như form lẻ, không chia theo ngày", () => {
+  it("tạo đúng một dòng OTHER/REVENUE cuối danh sách, mô tả đã cắt khoảng trắng", () => {
+    const items = buildInvoiceFormData(baseRow({ extra_amount: 700_000, extra_note: "  Phí gửi xe  " }), CTX).items;
+    expect(items.map((i) => i.type)).toEqual(["RENT", "SERVICE", "SERVICE", "SERVICE", "OTHER"]);
+    expect(items[4]).toEqual({
+      service_id: null, type: "OTHER", accounting_class: "REVENUE", description: "Phí gửi xe",
+      unit_price: 700_000, quantity: 1, coefficient: 1, sort_order: 4,
+    });
+  });
+  it("không có thu thêm thì không sinh dòng nào", () => {
+    expect(buildInvoiceItems(baseRow({ extra_amount: 0, extra_note: "bỏ qua" }), CTX).some((i) => i.type === "OTHER")).toBe(false);
+  });
+  it("tổng dòng cộng thu thêm; có prorate thì thu thêm giữ nguyên", () => {
+    expect(computeExcelRowTotal(baseRow({ extra_amount: 700_000, extra_note: "x" })))
+      .toBe(3000000 + 175000 + 200000 + 150000 + 700_000);
+    const prorated = baseRow({ extra_amount: 700_000, extra_note: "x", period_start_date: "2026-07-01", period_end_date: "2026-07-15" });
+    const p = (n: number) => Math.round((n / 30) * 15);
+    expect(computeExcelRowTotal(prorated)).toBe(p(3000000) + 175000 + p(200000) + p(150000) + 700_000);
+    const extra = buildInvoiceItems(prorated, CTX).find((i) => i.type === "OTHER")!;
+    expect(extra.unit_price * extra.quantity * extra.coefficient).toBe(700_000);
+    expect(extra.description).not.toContain("ngày");
+    expect(extra.from_date).toBeUndefined();
+  });
+  it.each([
+    ["thiếu nội dung", { extra_amount: 700_000, extra_note: "" }, /Nhập nội dung thu thêm/],
+    ["nội dung chỉ có khoảng trắng", { extra_amount: 700_000, extra_note: "   " }, /Nhập nội dung thu thêm/],
+    ["số tiền không hợp lệ", { extra_amount: Number.NaN, extra_note: "x" }, /số nguyên đồng/],
+    ["số tiền âm", { extra_amount: -1, extra_note: "x" }, /số nguyên đồng/],
+    ["số tiền lẻ", { extra_amount: 0.5, extra_note: "x" }, /số nguyên đồng/],
+  ])("chặn dòng %s, báo rõ ở biên nhận", (_name, over, message) => {
+    const row = baseRow(over);
+    expect(excelExtraChargeError(row)).toMatch(message);
+    let thrown: unknown;
+    try { buildInvoiceFormData(row, CTX); } catch (error) { thrown = error; }
+    expect(invoiceFailureMessage(thrown, "tạo hoá đơn")).toMatch(message);
+  });
+  it("không có số tiền thì không đòi nội dung", () => {
+    expect(excelExtraChargeError(baseRow({ extra_amount: 0, extra_note: "" }))).toBeUndefined();
+  });
+  // Form lẻ (useInvoiceRentSupport) lấy căn cứ hỗ trợ = Σ mọi dòng không phải DEPOSIT/NON_PNL, tức có cả dòng
+  // «Khoản thu thêm» OTHER/REVENUE; máy chủ (quote_contract_rent_support_v1) cũng cộng mọi dòng REVENUE. Bảng Excel khớp.
+  it("căn cứ hỗ trợ khách cũ có cả thu thêm, khớp form lẻ và máy chủ", () => {
+    const schedule = { version: 2 as const, start_billing_month: "2026-09", segments: [{ month_count: 3, monthly_amount: "300000" }] };
+    const row = baseRow({ rent_price: 200_000, electric_amount: 0, water_amount: 0, pdv_amount: 0, current_reading: 100,
+      support_schedule: schedule as never, support_plan_revision: 1, invoice_support_amount: 0, support_billing_month: "2026-10" });
+    expect(requoteExcelRowSupport(row, "2026-10").support_error).toMatch(/vượt doanh thu/);
+    const withExtra = requoteExcelRowSupport({ ...row, extra_amount: 200_000, extra_note: "Phí gửi xe" }, "2026-10");
+    expect(withExtra.support_error).toBeUndefined();
+    expect(withExtra.invoice_support_amount).toBe(300_000);
+    const items = buildInvoiceFormData(withExtra, { ...CTX, billingMonth: "2026-10" }).items;
+    const revenue = items.reduce((sum, i) => sum + (i.accounting_class === "DEPOSIT" || i.accounting_class === "NON_PNL" ? 0 : i.unit_price * i.quantity * i.coefficient), 0);
+    expect(revenue).toBe(400_000);
   });
 });
 

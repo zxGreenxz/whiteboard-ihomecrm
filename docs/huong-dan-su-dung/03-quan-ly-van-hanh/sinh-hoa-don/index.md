@@ -34,7 +34,10 @@ Luồng **Tạo nhanh hoá đơn — Mode Excel** phát hành hoá đơn cho nhi
 
 ![Hộp Tạo nhanh hoá đơn — Mode Excel của DEMO Toà C kỳ 10/2026: đã tải 5 phòng C-01 đến C-05 với giá phòng, số người, nước, phí dịch vụ, tổng và nút Tạo 5 hoá đơn](./images/buoc-01-mode-excel.webp)
 
-**Bước 2**: Rà từng dòng của bảng: **Phòng**, **Giá Phòng**, **Số người**, **Chỉ số đầu**, **Chỉ số cuối**, **Tiền điện**, **Nước**, **Phí Dịch Vụ**, **Giảm trừ**, **Nợ cũ**, **Tổng**. Nhập **Chỉ số cuối** cho phòng có công tơ để hệ thống tính tiền điện (phòng không có công tơ hiện "—" ở chỉ số đầu). Nút bút chì cuối dòng mở hộp chia tiền theo ngày (**Ngày bắt đầu / Ngày kết thúc**, tính /30 × số ngày) cho phòng vào ở/trả phòng giữa kỳ; nút tải lại cạnh ô **Nợ cũ** lấy lại nợ cũ tự động. Sửa dữ liệu nguồn nếu một dòng sai; không phát hành rồi mới dùng chứng từ tài chính để bù lỗi tính hoá đơn.
+**Bước 2**: Rà từng dòng của bảng: **Phòng**, **Giá Phòng**, **Số người**, **Chỉ số đầu**, **Chỉ số cuối**, **Tiền điện**, **Nước**, **Phí Dịch Vụ**, **Thu thêm**, **Giảm trừ**, **Nợ cũ**, **Tổng**. Nhập **Chỉ số cuối** cho phòng có công tơ để hệ thống tính tiền điện (phòng không có công tơ hiện "—" ở chỉ số đầu). Nút bút chì cuối dòng mở hộp chia tiền theo ngày (**Ngày bắt đầu / Ngày kết thúc**, tính /30 × số ngày) cho phòng vào ở/trả phòng giữa kỳ. Sửa dữ liệu nguồn nếu một dòng sai; không phát hành rồi mới dùng chứng từ tài chính để bù lỗi tính hoá đơn.
+
+- **Thu thêm**: khoản thu thêm của kỳ (phí gửi xe, tiền thiếu kỳ trước…). Gõ số tiền thì hiện ô nội dung ngay bên dưới; **nội dung là bắt buộc**, thiếu thì dòng báo đỏ và lô không tạo cho tới khi bạn nhập. Khoản này thành một dòng **Khoản thu thêm** trên hoá đơn, giống form tạo lẻ, không chia theo ngày. Mỗi tháng tự nhập lại, bảng không tự chép từ tháng trước.
+- **Nợ cũ**: máy tự tính từ hoá đơn cũ chưa tất toán, **không gõ tay** (di chuột vào số để xem từng hoá đơn nợ). Chỉ có hai thao tác: nút tẩy **Bỏ nợ cũ khỏi hoá đơn này** (về 0) và nút tải lại lấy lại số máy tính. Thiếu tiền kỳ trước thì thêm ở cột **Thu thêm**, không đưa vào Nợ cũ: nợ cũ lệch các hoá đơn nợ làm hoá đơn tạo ra không thu được tiền, nên bảng chặn dòng đó và báo lý do ở kết quả của phòng.
 
 **Bước 3**: Bỏ tích các phòng chưa sẵn sàng. Dòng **Tổng N phòng đã chọn** cho tổng tiền của lô. Bấm **Tạo N hoá đơn**.
 
