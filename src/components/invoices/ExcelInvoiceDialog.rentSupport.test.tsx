@@ -113,3 +113,14 @@ it.each(['changed month', 'changed content in same month'])('keeps the final old
   expect(api.create).toHaveBeenCalledTimes(1);
   errors.mockRestore();
 });
+it('quotes support with the extra charge line while its description is still empty, and blocks only at create', async () => {
+  await loadNovember();
+  fireEvent.change(screen.getByLabelText('Thu thêm phòng Room'), { target: { value: '700000' } });
+  expect(screen.getByText(/Nhập nội dung thu thêm/)).toBeTruthy();
+  // Căn cứ hỗ trợ gồm dòng Khoản thu thêm (OTHER/REVENUE), như form lẻ và máy chủ.
+  await waitFor(() => expect(api.quote.mock.lastCall?.[3]).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'OTHER', accounting_class: 'REVENUE', unit_price: 700000 })])));
+  await waitFor(() => expect((screen.getByRole('button', { name: /Tạo \d+ hoá đơn/ }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: /Tạo \d+ hoá đơn/ }));
+  expect(api.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cần sửa cột Thu thêm' }));
+  expect(api.create).not.toHaveBeenCalled();
+});
