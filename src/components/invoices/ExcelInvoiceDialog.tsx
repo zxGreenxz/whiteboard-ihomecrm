@@ -4,7 +4,7 @@ import { InlineSkeleton } from '@/components/loading/LoadingState';
 import {invoiceFailureMessage} from '@/lib/invoiceFeedback';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { format, addMonths, endOfMonth, startOfMonth, parse, isValid } from 'date-fns';
-import { Table as TableIcon, Download, Loader2, Pencil, RotateCcw } from 'lucide-react';
+import { Table as TableIcon, Download, Eraser, Loader2, Pencil, RotateCcw } from 'lucide-react';
 import { DiscountNoteTrigger } from './DiscountNoteTrigger';
 import { calcProratedDays, prorateAmount } from '@/lib/prorateCalculation';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
@@ -13,6 +13,8 @@ import { formatCurrency } from '@/lib/utils';
 import {
   buildExcelRows,
   computeExcelRowTotal,
+  excelExtraAmount,
+  excelExtraChargeError,
   reresolveRowPricing,
   requoteExcelRowSupport,
   resolveBuildingDefaults,
@@ -68,6 +70,8 @@ interface RowData extends ExcelRowData {
 const fmt = (n: number) =>
   new Intl.NumberFormat('vi-VN').format(Math.round(n || 0));
 const BILLING_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+// Cùng câu với ô «Nợ cũ kỳ trước» của form lẻ, đổi chỗ nhập sang cột của bảng.
+const PREVIOUS_DEBT_HINT = 'Máy tự tính từ hoá đơn cũ chưa tất toán; thiếu tiền kỳ trước thì thêm ở cột Thu thêm.';
 
 export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const { toast } = useToast();
@@ -192,25 +196,22 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
     });
   };
 
-  // Re-fetch nợ cũ cho 1 row (sau khi user bấm ↻), ghi đè giá trị đã chỉnh tay.
-  const reloadPreviousDebt = async (idx: number) => {
-    const row = rows[idx];
-    if (!row) return;
+  // Lấy lại nợ cũ máy tính cho 1 hợp đồng (nút ↻), kể cả khi đã bỏ nợ cũ khỏi hoá đơn này.
+  // Ghi theo HỢP ĐỒNG, không theo vị trí dòng: đổi toà/tải lại giữa chừng thì kết quả về muộn không rơi vào dòng khác.
+  const reloadPreviousDebt = async (row: RowData) => {
+    const revision = loadRevision.current;
     try {
-    const { total, sources } = await fetchPreviousDebtForContract(row.contract_id);
-    setRows((prev) => {
-      const next = [...prev];
-      if (!next[idx]) return prev;
-      next[idx] = {
-        ...next[idx],
+      const { total, sources } = await fetchPreviousDebtForContract(row.contract_id);
+      setRows((prev) => prev.map((current) => current.contract_id === row.contract_id ? {
+        ...current,
         previous_debt: total,
         previous_debt_sources: sources,
         previous_debt_overridden: false,
-      };
-      return next;
-    });
-    } catch(error){setSubmitError(invoiceFailureMessage(error,`tải lại nợ cũ của phòng ${row.room_name}`));}
+      } : current));
+    } catch(error){ if (revision === loadRevision.current) setSubmitError(invoiceFailureMessage(error,`tải lại nợ cũ của phòng ${row.room_name}`)); }
   };
+  // Thao tác tay duy nhất với nợ cũ: bỏ khỏi hoá đơn này (về 0, gửi nguồn rỗng). ↻ lấy lại số máy tính.
+  const clearPreviousDebt = (idx: number) => updateRow(idx, { previous_debt: 0, previous_debt_overridden: true });
 
   const computeRowTotal = computeExcelRowTotal;
 
@@ -243,6 +244,10 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
     const selected = rows.filter((r) => r.selected);
     if (selected.some(row => row.support_error)) {
       toast({ variant: 'destructive', title: 'Cần kiểm tra hỗ trợ', description: 'Sửa các dòng báo lỗi trước khi tạo hóa đơn.' }); return;
+    }
+    const extraErrors = selected.filter(row => excelExtraChargeError(row));
+    if (extraErrors.length > 0) {
+      toast({ variant: 'destructive', title: 'Cần sửa cột Thu thêm', description: `Phòng ${extraErrors.map(row => row.room_name).join(', ')}: nhập nội dung thu thêm hoặc sửa số tiền trước khi tạo hoá đơn.` }); return;
     }
     if (selected.length === 0) {
       toast({ variant: 'destructive', title: 'Chưa chọn phòng nào' });
@@ -379,15 +384,16 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                 <th className="p-2 border text-right">Tiền điện</th>
                 <th className="p-2 border text-right">Nước</th>
                 <th className="p-2 border text-right">Phí Dịch Vụ</th>
+                <th className="p-2 border text-right w-[150px]" title="Khoản thu thêm của kỳ (VD: phí gửi xe, tiền thiếu kỳ trước). Có số tiền thì phải nhập nội dung; không chia theo ngày.">Thu thêm</th>
                 <th className="p-2 border text-right">Giảm trừ</th>
-                <th className="p-2 border text-right bg-red-50/60">Nợ cũ</th>
+                <th className="p-2 border text-right bg-red-50/60" title={PREVIOUS_DEBT_HINT}>Nợ cũ</th>
                 <th className="p-2 border text-right bg-amber-50">Tổng</th>
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={12} className="text-center p-8 text-muted-foreground">
+                  <td colSpan={13} className="text-center p-8 text-muted-foreground">
                     {loaded ? 'Toà này không có hợp đồng đang hiệu lực.' : 'Chưa tải dữ liệu.'}
                   </td>
                 </tr>
@@ -397,6 +403,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                 const rentError = transferRentMismatch(transferPrice, r.rent_price);
                 const total = computeRowTotal(r);
                 const rowDays = calcProratedDays(r.period_start_date, r.period_end_date);
+                const extraError = excelExtraChargeError(r);
                 return (
                   <tr key={r.contract_id} className={r.selected ? '' : 'opacity-50'}>
                     <td className="p-1 border text-center">
@@ -511,6 +518,28 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                         onChange={(v) => updateRow(i, { pdv_amount: v, pdv_overridden: true })}
                       />
                     </td>
+                    <td className="p-1 border align-top">
+                      <CurrencyInput
+                        className="h-7 text-right"
+                        suffix={false}
+                        aria-label={`Thu thêm phòng ${r.room_name}`}
+                        value={r.extra_amount}
+                        onChange={(v) => updateRow(i, { extra_amount: v })}
+                      />
+                      {/* Ô nội dung chỉ hiện khi có số tiền: dòng không thu thêm giữ gọn; Tab từ ô số đi thẳng vào đây. */}
+                      {r.extra_amount !== 0 && (
+                        <Input
+                          className="mt-1 h-6 px-1.5 text-xs"
+                          aria-label={`Nội dung thu thêm phòng ${r.room_name}`}
+                          aria-invalid={!!extraError}
+                          placeholder="VD: phí gửi xe"
+                          value={r.extra_note}
+                          onChange={(e) => updateRow(i, { extra_note: e.target.value })}
+                        />
+                      )}
+                      {/* Số không hợp lệ đã có câu báo của chính ô tiền. */}
+                      {extraError && Number.isFinite(r.extra_amount) && <div role="alert" className="text-xs text-red-700">{extraError}</div>}
+                    </td>
                     <td className="p-1 border">
                       <div className="relative">
                         <CurrencyInput
@@ -532,25 +561,34 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                       {r.support_plan_revision && r.selected && !supportQuotes.states[i]?.ready && !supportQuotes.states[i]?.error && <InlineSkeleton label="hỗ trợ của phòng" width="6rem" className="mt-0.5" />}
                     </td>
                     <td className="p-1 border bg-red-50/30">
+                      {/* Nợ cũ do máy tính, không gõ tay: gõ số tự do (khác tổng nguồn) làm hoá đơn không thu được. */}
                       <HoverCard openDelay={0} closeDelay={100}>
                         <HoverCardTrigger asChild>
-                          <div className="flex items-center gap-1">
-                            <CurrencyInput
-                              className={`h-7 text-right ${r.previous_debt > 0 ? 'text-red-600 font-medium' : ''}`}
-                              suffix={false}
-                              value={r.previous_debt}
-                              onChange={(v) =>
-                                updateRow(i, {
-                                  previous_debt: v,
-                                  previous_debt_overridden: true,
-                                })
-                              }
-                            />
+                          <div className="flex items-center justify-end gap-1">
+                            <span
+                              aria-label={`Nợ cũ phòng ${r.room_name}`}
+                              title={PREVIOUS_DEBT_HINT}
+                              className={`px-1 text-right tabular-nums ${r.previous_debt > 0 ? 'text-red-600 font-medium' : 'text-slate-600'}`}
+                            >
+                              {fmt(r.previous_debt)}
+                            </span>
+                            {!r.previous_debt_overridden && r.previous_debt > 0 && (
+                              <button
+                                type="button"
+                                title="Bỏ nợ cũ khỏi hoá đơn này"
+                                aria-label={`Bỏ nợ cũ khỏi hoá đơn phòng ${r.room_name}`}
+                                className="text-slate-400 hover:text-red-600 p-0.5 rounded"
+                                onClick={() => clearPreviousDebt(i)}
+                              >
+                                <Eraser className="h-3 w-3" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               title="Tải lại nợ cũ tự động"
+                              aria-label={`Lấy lại nợ cũ máy tính phòng ${r.room_name}`}
                               className="text-slate-400 hover:text-amber-600 p-0.5 rounded"
-                              onClick={() => reloadPreviousDebt(i)}
+                              onClick={() => reloadPreviousDebt(r)}
                             >
                               <RotateCcw className="h-3 w-3" />
                             </button>
@@ -579,11 +617,13 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                           )}
                           {r.previous_debt_overridden && (
                             <p className="text-[10px] text-amber-700 mt-2">
-                              ⚠ Đã chỉnh tay — bấm ↻ để tải lại tự động.
+                              ⚠ Đã bỏ nợ cũ khỏi hoá đơn này — bấm ↻ để lấy lại số máy tính.
                             </p>
                           )}
+                          <p className="text-[10px] text-muted-foreground mt-2">{PREVIOUS_DEBT_HINT}</p>
                         </HoverCardContent>
                       </HoverCard>
+                      {r.previous_debt_overridden && <p className="text-right text-[10px] leading-tight text-amber-700">Đã bỏ khỏi hoá đơn này</p>}
                     </td>
                     <td className="p-1 border text-right font-semibold bg-amber-50">
                       <div className="flex items-center justify-end gap-1">
@@ -616,7 +656,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
             {rows.length > 0 && (
               <tfoot className="sticky bottom-0 bg-slate-100">
                 <tr className="font-semibold">
-                  <td colSpan={10} className="p-2 border text-right">
+                  <td colSpan={11} className="p-2 border text-right">
                     Tổng {totals.count} phòng đã chọn:
                   </td>
                   <td className="p-2 border text-right text-red-700 bg-red-50/40">
@@ -704,8 +744,9 @@ function ProrateRowDialog({ row, onClose, onApply, onClear }: ProrateRowDialogPr
   const previewRent = row?.transferPeriodRent ?? (row && days > 0 ? prorateAmount(row.rent_price, days) : row?.rent_price ?? 0);
   const previewWater = row && days > 0 ? prorateAmount(row.water_amount, days) : row?.water_amount ?? 0;
   const previewPDV = row && days > 0 ? prorateAmount(row.pdv_amount, days) : row?.pdv_amount ?? 0;
+  const previewExtra = row ? excelExtraAmount(row) : 0;
   const previewTotal =
-    previewRent + (row?.electric_amount ?? 0) + previewWater + previewPDV - (row?.discount ?? 0);
+    previewRent + (row?.electric_amount ?? 0) + previewWater + previewPDV + previewExtra - (row?.discount ?? 0);
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
@@ -744,6 +785,10 @@ function ProrateRowDialog({ row, onClose, onApply, onClear }: ProrateRowDialogPr
                 <div className="text-right tabular-nums">{fmt(previewWater)}đ</div>
                 <div>PDV:</div>
                 <div className="text-right tabular-nums">{fmt(previewPDV)}đ</div>
+                {previewExtra > 0 && <>
+                  <div>Thu thêm:</div>
+                  <div className="text-right tabular-nums">{fmt(previewExtra)}đ <span className="text-slate-400">(không prorate)</span></div>
+                </>}
                 <div>Giảm trừ:</div>
                 <div className="text-right tabular-nums">−{fmt(row?.discount ?? 0)}đ</div>
                 <div className="font-semibold pt-1 border-t mt-1">Tổng:</div>

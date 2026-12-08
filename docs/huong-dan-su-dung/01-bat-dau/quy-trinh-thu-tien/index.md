@@ -55,10 +55,10 @@ Nhập bằng **Import** (Excel theo mã công tơ) tạo dòng **Chưa duyệt*
 
 **Bước 2**: **Lập hoá đơn cho kỳ.** Vào **Tài chính => Hoá đơn**:
 
-- **Cả toà một lượt**: bấm nút tròn tím **Mode Excel — Tạo nhanh**, chọn **Toà nhà**, **Kỳ thanh toán**, kiểm **Ngày phát hành**, **Hạn thanh toán**, bấm **Tải dữ liệu**. Bảng nạp sẵn giá phòng, số người, chỉ số đầu, nước, phí dịch vụ, nợ cũ; bạn nhập **Chỉ số cuối** (nếu chưa ghi ở Bước 1 — lô sẽ lưu luôn chỉ số điện), bỏ tích phòng chưa sẵn sàng rồi bấm **Tạo N hoá đơn**. Đọc kết quả từng phòng ngay dưới bảng. Chi tiết: [Sinh hoá đơn hàng loạt](/03-quan-ly-van-hanh/sinh-hoa-don/).
+- **Cả toà một lượt**: bấm nút tròn tím **Mode Excel — Tạo nhanh**, chọn **Toà nhà**, **Kỳ thanh toán**, kiểm **Ngày phát hành**, **Hạn thanh toán**, bấm **Tải dữ liệu**. Bảng nạp sẵn giá phòng, số người, chỉ số đầu, nước, phí dịch vụ, nợ cũ; bạn nhập **Chỉ số cuối** (nếu chưa ghi ở Bước 1 — lô sẽ lưu luôn chỉ số điện) và khoản **Thu thêm** kèm nội dung nếu có, bỏ tích phòng chưa sẵn sàng rồi bấm **Tạo N hoá đơn**. Đọc kết quả từng phòng ngay dưới bảng. Chi tiết: [Sinh hoá đơn hàng loạt](/03-quan-ly-van-hanh/sinh-hoa-don/).
 - **Một hoá đơn riêng**: bấm nút tròn xanh **Thêm** → hộp **Tạo hoá đơn lẻ** (chọn toà, phòng, hợp đồng; form tự nạp giá và đơn giá) → **Tạo hoá đơn**. Chi tiết: [Hoá đơn — danh sách & tạo lẻ](/03-quan-ly-van-hanh/hoa-don/).
 
-Hoá đơn mới vào **Đã duyệt** nếu tổ chức bật **Tự động duyệt hóa đơn**, ngược lại ở **Nháp** chờ duyệt. Ô **Nợ cũ** do máy tính từ hoá đơn kỳ trước (có nút tải lại), không gõ tay.
+Hoá đơn mới vào **Đã duyệt** nếu tổ chức bật **Tự động duyệt hóa đơn**, ngược lại ở **Nháp** chờ duyệt. Ô **Nợ cũ** do máy tính từ hoá đơn kỳ trước (có nút tải lại), không gõ tay ở cả hai cách lập; khoản thu thêm nhập ở cột **Thu thêm** (Mode Excel) hoặc mục **Khoản thu thêm** (hoá đơn lẻ).
 
 ::: warning Lô tạo hoá đơn không nguyên tử
 Mỗi phòng được tạo riêng. Nếu lô dừng giữa chừng, **không bấm tạo lại cả lô**: mở lại hộp, hệ thống báo **Đã xác minh kết quả lần tạo trước** và khoá các hợp đồng đã có hoá đơn trong kỳ. Một hợp đồng chỉ có một hoá đơn mỗi kỳ — form tạo lẻ báo trùng và khoá nút tạo.
