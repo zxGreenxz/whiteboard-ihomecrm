@@ -8,6 +8,8 @@ import { HERMES_LEARNING_ACTION_KEYS } from './capability-contract.mjs';
 import { formatLearningDigest, LEARNING_DIGEST_MAX_ITEMS } from './learning-digest.mjs';
 
 export const LEARNING_REVIEW_KEY = HERMES_LEARNING_ACTION_KEYS[0];
+// Đợt 5 bot Zalo (20261205153214, HOC-CO-KIEM-DUYET.md mục 7): khoá riêng của learning.propose (seed TẮT, quyền CRM buildings.view).
+export const LEARNING_PROPOSE_KEY = HERMES_LEARNING_ACTION_KEYS[1];
 const RPC = 'hermes_learning_action_v1';
 
 // Chỉ job cron 21:00 của hồ sơ chủ gọi: SQL đánh dấu "đã báo" các đề xuất chờ chưa báo của CẢ công ty (một lần), connector dựng
@@ -25,10 +27,27 @@ export const LEARNING_DECIDE = defineAction({ id: 'learning.decide', page: 'lear
   params: { numbers: param.list(param.int(1, 9_999_999, { hint: 'số đề xuất #N người dùng nói' }), { max: 20, unique: true }),
     decision: param.oneOf(['approve', 'reject']),
     note: param.text(1, 500, { optional: true, hint: 'NGUYÊN VĂN phần lý do sau chữ "vì"; không có thì bỏ' }) },
-  reasons: ['learning_not_pending'] });
+  // Đợt 5: duyệt quy tắc công ty = áp cho cả công ty; SQL kiểm người duyệt / hạng mục / va chạm / trần ở xem trước và trước khi ghi.
+  reasons: ['learning_not_pending', 'learning_rule_approver_required', 'learning_rule_category_unusable', 'learning_rule_conflict',
+    'learning_rule_keywords_full',
+    'learning_rule_capacity'] });
+// Đợt 5: người đã ghép đề xuất QUY TẮC CÔNG TY trong chat riêng. Chỉ tạo đề xuất CHỜ quản trị duyệt (không áp cho ai, kể cả người đề
+// xuất, trước khi duyệt); SQL luôn xem trước, không có tham số nào để tự duyệt hay tạo quy tắc đang áp dụng. rule=category: cụm 2–8 chữ →
+// hạng mục (tên do SQL giải trong đúng tập hạng mục bot được dùng; mơ hồ ⇒ hỏi lại); rule=text: một quy tắc ≤ 300 ký tự. Chữ được SQL làm
+// sạch + che bí mật trước khi lưu.
+export const LEARNING_PROPOSE = defineAction({ id: 'learning.propose', page: 'learning', key: LEARNING_PROPOSE_KEY, class: 'reversible', rpc: RPC,
+  title: 'Đề xuất quy tắc chung cho cả công ty (cụm → hạng mục, hoặc quy tắc chữ); chỉ tạo đề xuất chờ quản trị duyệt',
+  params: { rule: param.oneOf(['category', 'text']),
+    phrase: param.text(2, 60, { optional: true, hint: 'rule=category: cụm 2–8 chữ NGUYÊN VĂN như nội dung phiếu hay ghi' }),
+    category: param.name('category', { optional: true }),
+    direction: param.oneOf(['expense', 'income'], { optional: true }),
+    text: param.text(1, 300, { optional: true, hint: 'rule=text: quy tắc ngắn người dùng muốn cả công ty theo, NGUYÊN VĂN ý người dùng' }) },
+  reasons: ['learning_rule_incomplete', 'learning_rule_phrase_invalid', 'learning_rule_text_invalid', 'learning_rule_text_unstable',
+    'learning_rule_category_not_allowed', 'learning_rule_category_view_required', 'learning_rule_direction_ambiguous', 'learning_rule_duplicate',
+    'learning_rule_conflict', 'learning_rule_rate_limited'] });
 
 /** Danh mục của trang (server.mjs nạp khi host bật actionPages ["learning"]). */
-export const LEARNING_ACTIONS = Object.freeze([LEARNING_DIGEST, LEARNING_DECIDE]);
+export const LEARNING_ACTIONS = Object.freeze([LEARNING_DIGEST, LEARNING_DECIDE, LEARNING_PROPOSE]);
 
 const data = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 const exact = (value, keys) => data(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
