@@ -100,7 +100,10 @@ Hợp đồng dữ liệu, cùng cổng `gps-checkin-ingest`, cùng bearer và `
 - Biên nhận: `data = {status, externalId, acceptedAt, settings}`. `accepted` trả `201`; `duplicate` (cùng `id`, cùng nội dung), `ignored_disabled` (công ty đang tắt, không lưu gì), `ignored_too_old` (`startedAt` cũ hơn 14 ngày so với giờ máy chủ, không lưu) trả `200`. Cùng `id` khác nội dung: `409`. `startedAt` sau giờ máy chủ quá 15 phút: `400`. Máy đã thu hồi: `401`; `deviceId` không khớp máy: `409`; người không còn là thành viên: `403`; quá 120 cuộc một phút trên một máy: `429`.
 - `settings` trong biên nhận của **mọi** sự kiện (`gps_checkin_device_settings_v1`) có thêm `"callLog": {"enabled": <bool>}` theo công tắc công ty. App thấy thiếu khoá này thì coi như máy chủ chưa hỗ trợ.
 - Khối `device` của `location.ping` và `device.state` nhận thêm khoá tuỳ chọn `callLog`: `on`, `off` hoặc `denied` (đã bật mà máy chặn quyền). Hàm nhận gộp vào `gps_checkin_devices.state`; màn nhật ký đọc lại để hiện tình trạng từng máy.
-- Cột «Trên máy» có thể chậm: `gps_checkin_ingest_v1` bỏ qua `device.state` tới trong vòng 60 giây sau lần lưu trước, nên báo cáo bật/tắt vừa gửi có thể không được lưu và cột chỉ đổi ở lượt báo kế tiếp: dấu vị trí kế (chu kỳ 15–60 phút theo cài đặt công ty), hoặc lâu hơn nếu đang ngoài khung giờ điểm danh.
+- Cột «Trên máy» có thể chậm khoảng 15 phút: `gps_checkin_ingest_v1` bỏ qua `device.state` tới trong vòng 60 giây sau lần lưu trước, nên báo cáo bật/tắt vừa gửi có thể không được lưu. Cột đổi ở lượt báo kế tiếp, lượt nào tới trước:
+  - `SafetyNetWork` của app gửi `device.state` khoảng 15 phút một lần khi máy còn ghép, bất kể khung giờ điểm danh và cả khi công ty tắt điểm danh GPS. Lượt này cách lượt lưu trước đủ xa nên qua được bộ hãm 60 giây. Đây là đường cập nhật chính; máy đang tiết kiệm pin có thể dời lượt định kỳ này lâu hơn.
+  - Dấu vị trí kế: `location.ping` luôn gộp khối `device`, chu kỳ 15–60 phút theo cài đặt công ty, chỉ trong khung giờ điểm danh.
+
 Hàm:
 
 | Hàm | Ai gọi | Việc |
@@ -117,7 +120,7 @@ Ràng buộc vận hành: `settings.callLog` do hàm SQL quảng bá, còn nơi 
 
 - Phát hành APK 2.1.0 chỉ sau khi migration đã áp **và** edge mới đã deploy.
 - Khi migration còn trên máy chủ thì không lùi edge về bản trước: edge cũ trả `400` cho `device.callLog`, và app coi dấu điểm danh đó hỏng vĩnh viễn.
-- Hiện trạng TEST (09/12/2026): migration đã ghi lên TEST, edge `gps-checkin-ingest` trên TEST chưa deploy bản mới. Bản debug 2.1.0 trỏ TEST sẽ gặp đúng lỗi `400` nói trên cho tới khi deploy edge lên TEST.
+- Hiện trạng TEST (09/12/2026): migration đã ghi lên TEST và edge `gps-checkin-ingest` bản mới đã deploy lên TEST (bản v13, `npm run test-env:edge -- gps-checkin-ingest`), nên bản debug 2.1.0 trỏ TEST gửi được `call.log` và `device.callLog`. Production chưa có migration lẫn edge mới. Lượt đồng bộ TEST từ production sau này sẽ xoá migration khỏi TEST mà edge mới vẫn ở lại, nên khi đó phải ghi lại migration lên TEST.
 
 Chưa làm: khớp số với khách thuê hoặc khách hàng, dọn theo hạn lưu, ghi âm.
 

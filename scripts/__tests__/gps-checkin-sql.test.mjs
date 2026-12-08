@@ -775,8 +775,11 @@ test('nhật ký cuộc gọi: sai bearer, máy thu hồi, sai máy, người đ
   await expect(ingestCall(callEvent(cid(1)), hex('1'), 'abc')).rejects.toMatchObject({ code: '28000' });
   await expect(ingestCall(callEvent(cid(1), { deviceId: 'd0000000-0000-4000-8000-00000000000f' }))).rejects.toMatchObject({ code: 'PT409' });
 
-  await db.exec(`UPDATE public.organization_memberships SET status='LEFT' WHERE user_id='${staff}'`);
+  // Đã nghỉ ở công ty của máy nhưng vẫn còn hoạt động ở công ty khác: vẫn bị chặn.
+  await db.query(`INSERT INTO public.organization_memberships VALUES ($1,$2,'ACTIVE')`, [staff, demoOrg]);
+  await db.exec(`UPDATE public.organization_memberships SET status='LEFT' WHERE user_id='${staff}' AND organization_id='${org}'`);
   await expect(ingestCall(callEvent(cid(1)))).rejects.toMatchObject({ code: '42501' });
+  expect(await callRows()).toBe(0);
   await db.exec(`UPDATE public.organization_memberships SET status='ACTIVE' WHERE user_id='${staff}'`);
 
   await db.exec(`INSERT INTO app_private.staff_call_logs
@@ -815,6 +818,11 @@ test('công tắc nhật ký cuộc gọi: chỉ Chủ công ty đặt được,
   expect(await json(SET, [false])).toMatchObject({ organization_id: org, enabled: false, changed: true });
   expect(await callLogEnabled(org)).toBe(false);
   expect(await callLogEnabled(demoOrg)).toBe(true);
+  // Mỗi chủ đọc đúng công tắc của công ty mình. Hai công ty đang mang giá trị và người đổi khác nhau,
+  // nên đọc nhầm dòng của công ty kia là đỏ.
+  expect(await json(GET)).toMatchObject({ organization_id: org, enabled: false, configured: true, updated_by: { id: owner } });
+  await as(demoOwner);
+  expect(await json(GET)).toMatchObject({ organization_id: demoOrg, enabled: true, configured: true, updated_by: { id: demoOwner } });
 });
 const callLogEnabled = (organization) => json(`SELECT app_private.staff_call_log_enabled_v1($1)`, [organization]);
 
@@ -875,8 +883,9 @@ test('xem nhật ký: nhân viên chỉ của mình, chủ cả công ty, chủ 
   expect(home.calls.map((c) => c.user_id)).toEqual([other, staff, staff, staff, staff]);
   expect(home.members.find((m) => m.id === staff)).toMatchObject({ talk_seconds: 155, counts: { total: 4 } });
 
-  // Người đã nghỉ không còn trong danh sách của chủ và không đọc được của chính mình.
-  await db.exec(`UPDATE public.organization_memberships SET status='LEFT' WHERE user_id='${other}'`);
+  // Người đã nghỉ không còn trong danh sách của chủ và không đọc được của chính mình. Chỉ cho nghỉ ở
+  // công ty này: `other` vẫn còn hoạt động ở DEMO, nên phép kiểm thành viên phải theo đúng công ty.
+  await db.exec(`UPDATE public.organization_memberships SET status='LEFT' WHERE user_id='${other}' AND organization_id='${org}'`);
   await as(owner);
   expect((await readCalls(monday, monday)).calls.map((c) => c.user_id)).toEqual([staff, staff, staff, staff]);
   await as(other);
