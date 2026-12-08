@@ -72,7 +72,6 @@ export type TrackType =
   | "share"
   | "download"
   | "directions"
-  | "favorite"
   | "deposit_dialog"
   | "error";
 
