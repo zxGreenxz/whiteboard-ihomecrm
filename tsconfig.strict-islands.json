@@ -1599,6 +1599,7 @@
     "src/lib/uploadDeadline.ts",
     "src/lib/utilityVoucherSplit.ts",
     "src/lib/utils.ts",
+    "src/lib/formatDate.ts",
     "src/lib/v5Calendar.ts",
     "src/lib/v5Copy.ts",
     "src/lib/v5PaymentGps.ts",

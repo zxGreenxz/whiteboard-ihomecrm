@@ -54,7 +54,8 @@ import {
   ContractFormDialog,
   type ContractPrefill,
 } from "@/components/contracts/ContractFormDialog";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
+import { formatDate } from "@/lib/formatDate";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import { usePersistedState } from "@/hooks/usePersistedState";
