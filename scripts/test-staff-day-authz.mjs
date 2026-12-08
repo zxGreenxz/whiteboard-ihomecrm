@@ -8,12 +8,16 @@
 // bản sao; script chỉ chạy trong một transaction rồi ROLLBACK, không để lại gì.
 //
 // Thoát 0 đạt · 1 có ca sai · 3 không đo được (thiếu migration, thiếu người để đo).
+import { readFileSync } from "node:fs";
 import { withTestLock } from "./test-env/lock.mjs";
 import { batBuocDichTest, credential, ketNoi, kiemCongCu, psql } from "./test-env/lib.mjs";
 
 const ORG = "aaaa0000-0000-4000-8000-000000000001";
 const DEMO_ORG = "dddd0000-0000-4000-8000-000000000001";
 const DEMO_OWNER_EMAIL = "demo.chunha@username.ihomecrm.local";
+// Máy giả cho ca nhật ký cuộc gọi, chỉ tồn tại trong transaction ROLLBACK.
+const CALL_DEVICE_ORG = "aaaa0000-0000-4000-8000-00000000ca11";
+const CALL_DEVICE_DEMO = "dddd0000-0000-4000-8000-00000000ca11";
 
 const CHECKS = String.raw`
 CREATE TEMP TABLE _sd_people ON COMMIT DROP AS
@@ -51,6 +55,25 @@ BEGIN
   IF app_private.v5_salary_org_of_user_v1(p.manager_b) IS DISTINCT FROM '${ORG}'::uuid THEN
     RAISE EXCEPTION 'SD_KHONG_DO_DUOC: to chuc luong cua quan ly B khong phai cong ty that';
   END IF;
+
+  -- Nhật ký cuộc gọi (chỉ trong transaction này): quản lý B có một cuộc gọi lưu ở công ty thật, và có
+  -- máy đang ghép ở DEMO nên có mặt thật trong danh sách «cả công ty» của chủ DEMO. Không có hai dòng
+  -- này thì ca DEMO bên dưới xanh rỗng: không người, không cuộc gọi, lọc theo công ty hay không cũng vậy.
+  INSERT INTO app_private.gps_checkin_devices (id, organization_id, user_id, device_id, credential_digest, fingerprint, paired_at, revoked_at)
+  VALUES ('${CALL_DEVICE_ORG}', '${ORG}', p.manager_b, gen_random_uuid(), md5(random()::text) || md5(random()::text),
+          'sha256:sd-authz', now() - interval '1 day', now());
+  INSERT INTO app_private.gps_checkin_devices (id, organization_id, user_id, device_id, credential_digest, fingerprint, paired_at)
+  SELECT '${CALL_DEVICE_DEMO}', '${DEMO_ORG}', p.manager_b, gen_random_uuid(), md5(random()::text) || md5(random()::text),
+         'sha256:sd-authz', now() - interval '1 day'
+  WHERE NOT EXISTS (
+    SELECT 1 FROM app_private.gps_checkin_devices d
+    WHERE d.organization_id = '${DEMO_ORG}' AND d.user_id = p.manager_b AND d.revoked_at IS NULL
+  );
+  INSERT INTO app_private.staff_call_logs
+    (organization_id, user_id, device_ref, external_id, payload_hash, started_at, call_type, duration_sec,
+     phone_number, phone_digits, recorded_at)
+  VALUES ('${ORG}', p.manager_b, '${CALL_DEVICE_ORG}', md5(random()::text) || md5(random()::text), repeat('0', 64),
+          now() - interval '1 minute', 'incoming', 61, '0901234567', '0901234567', now());
 END
 $sd_preflight$;
 
@@ -147,6 +170,13 @@ BEGIN
     RAISE EXCEPTION 'SD_SAI chu cong ty: nhat ky cuoc goi khong ra pham vi ca cong ty (%)', v_doc->>'scope';
   END IF;
   RAISE NOTICE 'dat  chu cong ty: nhat ky cuoc goi ca cong ty';
+  -- Đối chứng cho ca DEMO bên dưới: chủ công ty thật thấy cuộc gọi của quản lý B.
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'calls') c WHERE c->>'user_id' = p.manager_b::text)
+    OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'members') m
+                   WHERE m->>'id' = p.manager_b::text AND (m->'counts'->>'total')::int >= 1) THEN
+    RAISE EXCEPTION 'SD_SAI chu cong ty: khong thay cuoc goi cua quan ly B';
+  END IF;
+  RAISE NOTICE 'dat  chu cong ty: thay cuoc goi cua quan ly B';
 
   PERFORM pg_temp.sd_as(p.super_id);
   PERFORM pg_temp.sd_allowed('super admin: ca doi', 'SELECT public.staff_day_team_v1()');
@@ -169,11 +199,19 @@ BEGIN
   -- Chủ công ty DEMO hỏi người ở cả hai tổ chức: dữ liệu đọc ra là của công ty thật nên phải chặn.
   PERFORM pg_temp.sd_as(p.demo_owner);
   FOREACH v_sql IN ARRAY v_readers LOOP PERFORM pg_temp.sd_denied('chu DEMO xem nguoi hai to chuc: ' || left(v_sql, 45), v_sql); END LOOP;
-  -- Cả công ty của chủ DEMO không được kéo theo quản lý B dù B là thành viên DEMO trong transaction này.
+  -- Cả công ty của chủ DEMO: quản lý B có mặt (máy ghép ở DEMO) nhưng cuộc gọi lưu ở công ty thật
+  -- không được lộ ra, kể cả qua số đếm và thời gian nói.
   v_doc := public.staff_call_logs_v1(v_today - 6, v_today);
-  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'members') m WHERE m->>'id' = p.manager_b::text)
-    OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'calls') c WHERE c->>'user_id' = p.manager_b::text) THEN
-    RAISE EXCEPTION 'SD_SAI chu DEMO: nhat ky cuoc goi lo nguoi cua cong ty that';
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'members') m WHERE m->>'id' = p.manager_b::text) THEN
+    RAISE EXCEPTION 'SD_SAI chu DEMO: quan ly B khong co trong danh sach DEMO, ca kiem se xanh rong';
+  END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'members') m
+             WHERE m->>'id' = p.manager_b::text
+               AND ((m->'counts'->>'total')::int <> 0 OR (m->>'talk_seconds')::int <> 0)) THEN
+    RAISE EXCEPTION 'SD_SAI chu DEMO: so dem nhat ky cuoc goi lo cuoc goi cua cong ty that';
+  END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'calls') c WHERE c->>'user_id' = p.manager_b::text) THEN
+    RAISE EXCEPTION 'SD_SAI chu DEMO: danh sach cuoc goi lo cuoc goi cua cong ty that';
   END IF;
   RAISE NOTICE 'dat  chu DEMO: nhat ky cuoc goi khong lo cong ty that';
 
@@ -259,7 +297,25 @@ BEGIN
 END
 $fn$;
 `],
+  ["nhật ký cuộc gọi bỏ lọc công ty ở danh sách cuộc gọi", callLogsWithout(
+    /WHERE c\.organization_id = v_org\s+AND c\.user_id = ANY \(v_members\)/, "WHERE c.user_id = ANY (v_members)")],
+  ["nhật ký cuộc gọi bỏ lọc công ty ở số đếm từng người", callLogsWithout(
+    /WHERE c\.organization_id = v_org\s+AND c\.user_id = u\.user_id/, "WHERE c.user_id = u.user_id")],
 ];
+
+/**
+ * Thân `staff_call_logs_v1` lấy nguyên văn từ migration rồi gỡ đúng một điều kiện, để đột biến luôn
+ * bám bản đang review chứ không bám một bản chép tay sẽ cũ dần. Neo không khớp thì dừng ngay, vì một
+ * đột biến không đổi gì sẽ «lọt» và bị đọc nhầm thành phép đo mù.
+ */
+function callLogsWithout(pattern, replacement) {
+  const source = readFileSync(new URL("../supabase/migrations/20261208161102_staff_call_log_v1.sql", import.meta.url), "utf8");
+  const body = source.match(/^CREATE OR REPLACE FUNCTION public\.staff_call_logs_v1\([\s\S]*?^\$fn\$;$/m)?.[0];
+  if (!body) throw new Error("Không tìm thấy thân staff_call_logs_v1 trong migration");
+  const mutated = body.replace(pattern, replacement);
+  if (mutated === body) throw new Error(`Neo đột biến không khớp: ${pattern}`);
+  return `\n${mutated}\n`;
+}
 
 async function main() {
   const dotBien = process.argv.includes("--dot-bien");

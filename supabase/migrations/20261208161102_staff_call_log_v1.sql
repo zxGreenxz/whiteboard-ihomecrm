@@ -450,7 +450,10 @@ BEGIN
       v_org := app_private.staff_day_viewer_org_v1(NULL);
       v_manage := true;
     EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
-      -- Không phải chủ/super admin (hoặc thuộc nhiều tổ chức lương): chỉ xem của chính mình.
+      -- Không phải chủ/super admin: chỉ xem của chính mình. Chủ/super admin thuộc nhiều tổ chức cùng có
+      -- luật lương v5 (P0001) cũng rơi vào đây mà không báo lỗi: họ nhận phạm vi «của tôi», không thấy
+      -- công tắc, và nếu chưa ghép máy thì organization_id NULL, enabled false nên màn báo «Công ty chưa
+      -- bật». Đo production 09/12/2026 (chỉ đếm): 0 tài khoản chủ/super admin ở ca này.
       v_org := NULL;
       v_manage := false;
     END;

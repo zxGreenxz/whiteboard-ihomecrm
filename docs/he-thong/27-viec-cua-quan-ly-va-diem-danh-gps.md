@@ -100,7 +100,7 @@ Hợp đồng dữ liệu, cùng cổng `gps-checkin-ingest`, cùng bearer và `
 - Biên nhận: `data = {status, externalId, acceptedAt, settings}`. `accepted` trả `201`; `duplicate` (cùng `id`, cùng nội dung), `ignored_disabled` (công ty đang tắt, không lưu gì), `ignored_too_old` (`startedAt` cũ hơn 14 ngày so với giờ máy chủ, không lưu) trả `200`. Cùng `id` khác nội dung: `409`. `startedAt` sau giờ máy chủ quá 15 phút: `400`. Máy đã thu hồi: `401`; `deviceId` không khớp máy: `409`; người không còn là thành viên: `403`; quá 120 cuộc một phút trên một máy: `429`.
 - `settings` trong biên nhận của **mọi** sự kiện (`gps_checkin_device_settings_v1`) có thêm `"callLog": {"enabled": <bool>}` theo công tắc công ty. App thấy thiếu khoá này thì coi như máy chủ chưa hỗ trợ.
 - Khối `device` của `location.ping` và `device.state` nhận thêm khoá tuỳ chọn `callLog`: `on`, `off` hoặc `denied` (đã bật mà máy chặn quyền). Hàm nhận gộp vào `gps_checkin_devices.state`; màn nhật ký đọc lại để hiện tình trạng từng máy.
-
+- Cột «Trên máy» có thể chậm: `gps_checkin_ingest_v1` bỏ qua `device.state` tới trong vòng 60 giây sau lần lưu trước, nên báo cáo bật/tắt vừa gửi có thể không được lưu và cột chỉ đổi ở lượt báo kế tiếp: dấu vị trí kế (chu kỳ 15–60 phút theo cài đặt công ty), hoặc lâu hơn nếu đang ngoài khung giờ điểm danh.
 Hàm:
 
 | Hàm | Ai gọi | Việc |
@@ -112,6 +112,12 @@ Hàm:
 Mỗi hàm đọc lọc theo `organization_id` của dòng, nên chủ công ty khác không thấy gì kể cả khi nhân viên là thành viên hai công ty. «Thời gian nói» chỉ cộng cuộc đến đã nghe và cuộc gọi đi.
 
 **Thứ tự phát hành:** migration (lane `migrate:forward`) → deploy edge `gps-checkin-ingest` → web → sau cùng mới phát hành bản app gửi `call.log` hoặc `device.callLog`. Edge cũ từ chối khoá lạ bằng `400` và máy coi sự kiện đó hỏng hẳn.
+
+Ràng buộc vận hành: `settings.callLog` do hàm SQL quảng bá, còn nơi từ chối khoá lạ là edge. App Android 2.1.0 gửi `device.callLog` ngay khi thấy máy chủ quảng bá `settings.callLog`, nên:
+
+- Phát hành APK 2.1.0 chỉ sau khi migration đã áp **và** edge mới đã deploy.
+- Khi migration còn trên máy chủ thì không lùi edge về bản trước: edge cũ trả `400` cho `device.callLog`, và app coi dấu điểm danh đó hỏng vĩnh viễn.
+- Hiện trạng TEST (09/12/2026): migration đã ghi lên TEST, edge `gps-checkin-ingest` trên TEST chưa deploy bản mới. Bản debug 2.1.0 trỏ TEST sẽ gặp đúng lỗi `400` nói trên cho tới khi deploy edge lên TEST.
 
 Chưa làm: khớp số với khách thuê hoặc khách hàng, dọn theo hạn lưu, ghi âm.
 

@@ -1104,6 +1104,16 @@ SELECT pg_temp._td_expect_42501(
 
 -- Nhật ký cuộc gọi: hỏi thẳng một người của công ty thật thì bị chặn; xem «cả công ty» thì chỉ
 -- ra công ty của chính chủ DEMO, không kéo theo người hay cuộc gọi nào của công ty thật.
+--
+-- GIỚI HẠN CỦA CA THỨ HAI: cho tới khi công ty thật bật công tắc và có cuộc gọi được lưu,
+-- app_private.staff_call_logs trên production rỗng, nên ca này chỉ kiểm CẤU TRÚC (organization_id
+-- trả về không phải công ty thật, người của công ty thật không lọt vào danh sách) — đúng loại «ca âm
+-- bản mà mục tiêu vốn đã rỗng» mà khối preflight ở trên cảnh báo. Không đưa bảng này vào preflight:
+-- công tắc mặc định tắt, một điều kiện «phải có dòng» sẽ làm đỏ cả ma trận vì một tính năng chưa
+-- dùng. Phần chứng minh lọc theo công ty có dữ liệu thật nằm ở scripts/test-staff-day-authz.mjs
+-- (TEST, có chèn cuộc gọi của người công ty kia, kèm đột biến bỏ lọc) và
+-- scripts/__tests__/gps-checkin-sql.test.mjs. Khi production đã có cuộc gọi thì thêm số dòng vào
+-- preflight như các bảng khác.
 SELECT pg_temp._td_expect_42501(
   'staff_call_log.cross_organization_user_denied',
   format('SELECT public.staff_call_logs_v1(%L::date, (%L::date + 6), %L::uuid)',

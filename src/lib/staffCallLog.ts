@@ -1,4 +1,4 @@
-// Hợp đồng dữ liệu và nhãn của nhật ký cuộc gọi từ máy nhân viên (phần Điểm danh của app iHome Gateway).
+// Hợp đồng dữ liệu và nhãn của nhật ký cuộc gọi từ máy nhân viên (thẻ «Cuộc gọi» của app iHome Gateway, từ bản 2.1.0).
 import { z } from "zod";
 import { addDays, vnDateOf, type Tone } from "@/lib/staffDay";
 
@@ -148,10 +148,13 @@ export function phoneStateLabel(member: Pick<CallLogMember, "paired" | "call_log
   return { text: "App chưa báo", tone: "neutral" };
 }
 
-/** Liên kết gọi lại: chỉ giữ chữ số, `+`, `*`, `#`; số không có chữ số nào thì không gọi được. */
+/**
+ * Liên kết gọi lại: chỉ giữ chữ số, `+`, `*`, `#`; số không có chữ số nào thì không gọi được.
+ * `#` phải mã hoá, nếu không trình duyệt coi phần sau nó là neo và máy chỉ quay `*31` thay vì `*31#`.
+ */
 export function telHref(number: string | null): string | null {
   if (!number || !/\d/.test(number)) return null;
-  return `tel:${number.replace(/[^\d+*#]/g, "")}`;
+  return `tel:${number.replace(/[^\d+*#]/g, "").replace(/#/g, "%23")}`;
 }
 
 export type CallTypeFilter = "all" | CallType;

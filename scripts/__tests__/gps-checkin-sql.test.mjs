@@ -162,6 +162,7 @@ beforeEach(async () => {
     UPDATE public.organization_memberships SET status = 'ACTIVE';
     DELETE FROM public.salary_holidays; DELETE FROM public.salary_attendance_day;
     DELETE FROM public.organization_memberships WHERE organization_id = '${demoOrg}' AND user_id <> '${demoOwner}';
+    DELETE FROM public.manager_salary_config WHERE organization_id = '${demoOrg}';
   `);
   await as(null);
 });
@@ -854,11 +855,25 @@ test('xem nhật ký: nhân viên chỉ của mình, chủ cả công ty, chủ 
   expect(single.calls).toHaveLength(5);
   expect(single.calls.every((c) => c.user_id === staff)).toBe(true);
 
-  // Chủ công ty khác không thấy gì, kể cả khi nhân viên cũng là thành viên công ty đó.
-  await db.query(`INSERT INTO public.organization_memberships VALUES ($1,$2,'ACTIVE')`, [staff, demoOrg]);
+  // Chủ công ty khác. `staff` có mặt thật trong danh sách của công ty đó (thành viên, có cấu hình lương ở
+  // đó) và có cuộc gọi ở công ty này: phải hiện với số đếm 0, không cuộc gọi nào. `other` cũng là thành
+  // viên ở đó và có cuộc gọi ở đây nhưng không có máy hay cấu hình lương ở đó, nên không được vào danh sách.
+  // Bỏ bất kỳ điều kiện `organization_id = v_org` nào trong `staff_call_logs_v1` thì ca này đỏ.
+  await db.query(`INSERT INTO public.organization_memberships VALUES ($1,$3,'ACTIVE'), ($2,$3,'ACTIVE')`, [staff, other, demoOrg]);
+  await db.query(`INSERT INTO public.manager_salary_config VALUES ($1,$2,true,'2026-01-01',NULL,'Quản lý A','Quản lý')`, [staff, demoOrg]);
   await as(demoOwner);
-  expect(await readCalls(monday, monday)).toMatchObject({ scope: 'team', organization_id: demoOrg, enabled: false, members: [], calls: [] });
+  const foreign = await readCalls(monday, monday);
+  expect(foreign).toMatchObject({ scope: 'team', organization_id: demoOrg, enabled: false, calls: [] });
+  expect(foreign.members).toEqual([expect.objectContaining({
+    id: staff, paired: false, talk_seconds: 0,
+    counts: { incoming: 0, outgoing: 0, missed: 0, rejected: 0, blocked: 0, voicemail: 0, answered_elsewhere: 0, other: 0, total: 0 },
+  })]);
   await fails(READ_CALLS, [monday, monday, staff], '42501');
+  // Đối chứng: cùng lúc đó chủ công ty này vẫn thấy đúng các cuộc gọi ấy.
+  await as(owner);
+  const home = await readCalls(monday, monday);
+  expect(home.calls.map((c) => c.user_id)).toEqual([other, staff, staff, staff, staff]);
+  expect(home.members.find((m) => m.id === staff)).toMatchObject({ talk_seconds: 155, counts: { total: 4 } });
 
   // Người đã nghỉ không còn trong danh sách của chủ và không đọc được của chính mình.
   await db.exec(`UPDATE public.organization_memberships SET status='LEFT' WHERE user_id='${other}'`);

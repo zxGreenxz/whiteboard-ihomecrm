@@ -85,7 +85,7 @@ describe("nhãn và định dạng", () => {
 
   it("liên kết gọi lại chỉ giữ ký tự quay số; số không có chữ số thì không gọi", () => {
     expect(telHref("+84 901-234-567")).toBe("tel:+84901234567");
-    expect(telHref("*31#")).toBe("tel:*31#");
+    expect(telHref("*31#")).toBe("tel:*31%23");
     expect(telHref("Private")).toBeNull();
     expect(telHref(null)).toBeNull();
   });

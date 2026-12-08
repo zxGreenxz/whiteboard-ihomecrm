@@ -80,8 +80,8 @@ function StaffHelpCard({ enabled, me }: { enabled: boolean; me: CallLogMember | 
         </p>
       ) : null}
       <ol className="ml-4 list-decimal space-y-1 text-[13px] text-slate-700">
-        <li>Ghép máy ở mục <Link to="/my-day/diem-danh" className="font-semibold text-primary underline">Điểm danh tự động</Link> nếu chưa ghép.</li>
-        <li>Trong phần Điểm danh của app iHome Gateway, bật «Nhật ký cuộc gọi» và cho phép quyền đọc nhật ký cuộc gọi khi máy hỏi.</li>
+        <li>Cài app iHome Gateway bản 2.1.0 trở lên rồi ghép máy ở mục <Link to="/my-day/diem-danh" className="font-semibold text-primary underline">Điểm danh tự động</Link>. App «iHome Điểm danh» cũ chưa có phần này.</li>
+        <li>Mở app, vào thẻ «Cuộc gọi», bấm «Bật gửi nhật ký cuộc gọi» rồi chọn Cho phép khi máy hỏi quyền đọc nhật ký cuộc gọi.</li>
         <li>Từ lúc bật, app gửi số, giờ, loại và thời lượng từng cuộc gọi. Không ghi âm, không lấy tên danh bạ.</li>
       </ol>
       {state ? (
