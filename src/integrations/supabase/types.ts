@@ -26355,6 +26355,13 @@ export type Database = {
         }
         Returns: Json
       }
+      hermes_company_rule_create_v1: { Args: { p: Json }; Returns: Json }
+      hermes_company_rule_stop_v1: { Args: { p: Json }; Returns: Json }
+      hermes_company_rules_review_v1: { Args: { p: Json }; Returns: Json }
+      hermes_company_rules_v1: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       hermes_connection_context_v1: {
         Args: { p_connection_id: string }
         Returns: Json
@@ -26882,6 +26889,35 @@ export type Database = {
         Args: { p_binding: Json; p_input: Json }
         Returns: Json
       }
+      hermes_zalo_expense_statement_consent_v1: {
+        Args: {
+          p_account: string
+          p_generation: string
+          p_instance: string
+          p_message: string
+          p_mode: string
+          p_observed_ms: number
+          p_preview_message: string
+          p_sender: string
+          p_sent_ms: number
+          p_text: string
+        }
+        Returns: Json
+      }
+      hermes_zalo_expense_statement_draft_v1: {
+        Args: {
+          p_account: string
+          p_generation: string
+          p_instance: string
+          p_message: string
+          p_messages: Json
+          p_photos: Json
+          p_sender: string
+          p_sent_ms: number
+          p_text: string
+        }
+        Returns: Json
+      }
       hermes_zalo_expense_statement_order_v1: {
         Args: {
           p_account: string
@@ -26890,6 +26926,18 @@ export type Database = {
           p_instance: string
           p_message: string
           p_photos: Json
+          p_sender: string
+          p_sent_ms: number
+        }
+        Returns: Json
+      }
+      hermes_zalo_expense_statement_preview_sent_v1: {
+        Args: {
+          p_account: string
+          p_generation: string
+          p_instance: string
+          p_line: string
+          p_message: string
           p_sender: string
           p_sent_ms: number
         }
@@ -27003,6 +27051,7 @@ export type Database = {
         }
         Returns: string
       }
+      ie_dien_lanh_text_v1: { Args: { p_text: string }; Returns: boolean }
       ie_expense_categories_v1: {
         Args: {
           p_building_ids: string[]

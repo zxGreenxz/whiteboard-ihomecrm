@@ -842,6 +842,108 @@
       "why": "File 034429 (Sale phòng đợt 2, #494, áp production 25/11 15:51Z) thay thân get_sale_room_inventory_v1 và get_my_available_rooms(uuid) và ghim md5 thân production trước nó (hoặc thân của chính file) trong khối tiền kiểm. Sau nó hai migration đã áp production vá tiếp chính hai thân đó: 133852 (#499 «Thống nhất nhận cọc qua Thu chi», 25/11) nối has_deposit_hold vào thân bằng khối DO tự nhận biết đã vá, rồi 165113 (Sale phòng đợt 3, #502, áp 25/11 19:24Z, biên nhận backup 5cd5a53dc9a5a366) dựng lại hai thân từ thân production sau 133852, thêm phạm vi deposits.view và khoá deposit_hold. Chạy lại file gốc trên trạng thái production gặp thân của 165113 nên tiền kiểm ném 55000 đúng thiết kế (không ghi đè thân mới bằng thân cũ). Đo thật 25/11 bằng check-forward-migration-idempotent.mjs --file sau khi áp 165113; 133852 và 165113 replay đơn lẻ đều sạch.",
       "heQua": "Mục này ghim file gốc, câu lỗi có md5 thân của 165113 và migration thay thế cuối chuỗi (165113) đã áp production có biên nhận backup; lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ. Migration sau này thay lại hai reader thì câu lỗi đổi md5 ⇒ phải sửa mục này cùng lúc áp migration đó (và khai mục tương tự cho 165113, vì tiền kiểm của nó cũng ghim md5 hai reader và room_has_holding_deposit).",
       "exitCondition": "Gỡ khi phép đo replay đúng thứ tự (034429 → 133852 → 165113) trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+    },
+    {
+      "file": "20261024120207_ie_quick_entry_shared_rules_v3.sql",
+      "sha256": "e886129e523f1be77ff95246bd985d5c0052438feb753a4464efd1d7d1a9c3c5",
+      "expectedSqlState": "P0001",
+      "expectedMessage": "ie_quick_entry_rules_v3_body_drift",
+      "appliedEvidencePath": "docs/generated/schema-change-evidence/20261024120207_ie_quick_entry_shared_rules_v3.json",
+      "supersededBy": {
+        "file": "20261204055228_ie_quick_entry_shared_rules_v4.sql",
+        "sha256": "4477add263c568117a896536e9081deda3d563b413ae4ecf275b08193b2f97de",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261204055228_ie_quick_entry_shared_rules_v4.json"
+      },
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/582",
+      "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
+      "why": "File 20261024120207 ghim md5 thân hàm mà 20261204055228 (luật ưu tiên Điện lạnh, #582) thay. Chạy lại file gốc trên trạng thái production gặp thân mới nên khối kiểm ném đúng thiết kế. Đo production 07/12 bằng check-forward-migration-idempotent (ROLLBACK).",
+      "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 07/12); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
+      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+    },
+    {
+      "file": "20261204055502_hermes_statement_dien_lanh_v1.sql",
+      "sha256": "4c1f83360632384bbd41ed9382caa63dc58f44a6b784885137a42eddca7a78e6",
+      "expectedSqlState": "P0001",
+      "expectedMessage": "hermes_statement_dien_lanh_body_drift",
+      "appliedEvidencePath": "docs/generated/schema-change-evidence/20261204055502_hermes_statement_dien_lanh_v1.json",
+      "supersededBy": {
+        "file": "20261204065232_hermes_statement_today_policy_v1.sql",
+        "sha256": "af509481b7242ff2ca656ed5d6d9ef8a971195ac6192d8527cd92bbc6bba9846",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261204065232_hermes_statement_today_policy_v1.json"
+      },
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/583",
+      "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
+      "why": "File 20261204055502 ghim md5 thân hàm mà 20261204065232 (bảng kê mặc định ngày lập hôm nay, #583) thay. Chạy lại file gốc trên trạng thái production gặp thân mới nên khối kiểm ném đúng thiết kế. Đo production 07/12 bằng check-forward-migration-idempotent (ROLLBACK).",
+      "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 07/12); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
+      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+    },
+    {
+      "file": "20261204065232_hermes_statement_today_policy_v1.sql",
+      "sha256": "af509481b7242ff2ca656ed5d6d9ef8a971195ac6192d8527cd92bbc6bba9846",
+      "expectedSqlState": "P0001",
+      "expectedMessage": "hermes_statement_today_body_drift",
+      "appliedEvidencePath": "docs/generated/schema-change-evidence/20261204065232_hermes_statement_today_policy_v1.json",
+      "supersededBy": {
+        "file": "20261205093000_hermes_statement_confirm_v1.sql",
+        "sha256": "954140def3323206c9aa9cb41eac2b325466341ab910ced563c5234e0ffc4def",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261205093000_hermes_statement_confirm_v1.json"
+      },
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/586",
+      "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
+      "why": "File 20261204065232 ghim md5 thân hàm mà 20261205093000 (bảng kê xác nhận trước khi ghi, #586) thay. Chạy lại file gốc trên trạng thái production gặp thân mới nên khối kiểm ném đúng thiết kế. Đo production 07/12 bằng check-forward-migration-idempotent (ROLLBACK).",
+      "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 07/12); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
+      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+    },
+    {
+      "file": "20261205093000_hermes_statement_confirm_v1.sql",
+      "sha256": "954140def3323206c9aa9cb41eac2b325466341ab910ced563c5234e0ffc4def",
+      "expectedSqlState": "P0001",
+      "expectedMessage": "hermes_statement_confirm_body_drift",
+      "appliedEvidencePath": "docs/generated/schema-change-evidence/20261205093000_hermes_statement_confirm_v1.json",
+      "supersededBy": {
+        "file": "20261205153000_hermes_statement_income_v1.sql",
+        "sha256": "35c34104a8b06ec634bfb95988407e4ddfa83ea4f2d9e5c05588ba4db754817f",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261205153000_hermes_statement_income_v1.json"
+      },
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/588",
+      "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
+      "why": "File 20261205093000 ghim md5 thân hàm mà 20261205153000 (phiếu thu khoản thu hồi trong bảng kê, #588) thay. Chạy lại file gốc trên trạng thái production gặp thân mới nên khối kiểm ném đúng thiết kế. Đo production 07/12 bằng check-forward-migration-idempotent (ROLLBACK).",
+      "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 07/12); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
+      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+    },
+    {
+      "file": "20261111015658_hermes_learning_digest_window_v1.sql",
+      "sha256": "f825adf53305ac313458df30b27f25a8fd95437f73b8c272c77d2398e1f54ca3",
+      "expectedSqlState": "P0001",
+      "expectedMessage": "hermes_learning_action_step_body_drift: b1174b6d4fb2fddae06a3ad065910885",
+      "appliedEvidencePath": "docs/generated/schema-change-evidence/20261111015658_hermes_learning_digest_window_v1.json",
+      "supersededBy": {
+        "file": "20261205153214_hermes_learning_company_rules_v1.sql",
+        "sha256": "71a16476dd845dde5daf77aff4cbd1cd0176b1bc79eb0d02b691cc1ba90d2bc2",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261205153214_hermes_learning_company_rules_v1.json"
+      },
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/595",
+      "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
+      "why": "File 20261111015658 ghim md5 thân app_private.hermes_learning_action_step_v1 mà 20261205153214 (quy tắc công ty, #595) thay. Chạy lại file gốc trên trạng thái production gặp thân mới nên khối kiểm ném đúng thiết kế, kèm md5 thân hiện hành trong câu lỗi. Lượt review độc lập hồ sơ sau áp (07/12) phát hiện; đo production 08/12 bằng check-forward-migration-idempotent --file (ROLLBACK).",
+      "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 07/12); lỗi khác, digest khác, md5 thân khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
+      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+    },
+    {
+      "file": "20261205153214_hermes_learning_company_rules_v1.sql",
+      "sha256": "71a16476dd845dde5daf77aff4cbd1cd0176b1bc79eb0d02b691cc1ba90d2bc2",
+      "expectedSqlState": "P0001",
+      "expectedMessage": "hermes_learning_company_rules_check_failed",
+      "appliedEvidencePath": "docs/generated/schema-change-evidence/20261205153214_hermes_learning_company_rules_v1.json",
+      "supersededBy": {
+        "file": "20261205164035_hermes_learning_propose_activation_v1.sql",
+        "sha256": "1a9cf86e5445c4e9a373927df05ea800ff5355d3547eb0db3d7df6727bb4e031",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261205164035_hermes_learning_propose_activation_v1.json"
+      },
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/595",
+      "lop": "kiểm cũ mâu thuẫn với migration sau — replay đơn lẻ trên trạng thái mới phải ngã",
+      "why": "Khối tự kiểm cuối file 20261205153214 đòi CHƯA có dòng chính sách nào của learning.propose / assistant.learning_propose (khối không xét khoá bật hay tắt, chỉ dòng chính sách). Migration bật 20261205164035 (cùng #595) thêm đúng dòng chính sách đó, nên chạy lại file gốc trên trạng thái đã bật ngã ở khối tự kiểm. Trước khi bật, file chạy lại sạch (đo 07/12 bằng --tu-moc); sau khi bật, đo production 08/12 bằng check-forward-migration-idempotent --file (ROLLBACK).",
+      "heQua": "Mục này ghim file gốc và migration bật đã áp production (biên nhận backup 07/12 và 08/12 giờ VN); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ. Câu lỗi của khối tự kiểm không nêu điều kiện nào ngã, nên mục này không phân biệt được điều kiện chính sách với các điều kiện khác của cùng khối.",
+      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm hay quyền ngoài chuỗi đã ghim."
     }
   ],
   "idempotencyRetirementRule": "Chỉ ngừng replay migration lịch sử đã được compensation áp thật thay thế: pin SQL và biên nhận của cả hai phía, kiểm catalog sống đầy đủ mỗi lượt. Chưa có receipt compensation chỉ giữ ACTIVE khi catalog cũ khớp. Receipt thiếu/sai hoặc catalog partial/drift phải đỏ, không replay feature để tự sửa. RETIRED không phải idempotent PASS, không ghi/giữ chứng nhận cache cho các file đó; lane apply không dùng retirement để bỏ kiểm hai lượt của migration mới.",

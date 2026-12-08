@@ -163,10 +163,29 @@ function saleReasons() {
 // learning_digest_outside_window (20261111015658): database chỉ nhận lượt GHI của learning.digest khi đồng hồ của nó nằm trong khung
 // [20:55:00, 21:10:00) giờ Asia/Ho_Chi_Minh; ngoài khung SQL từ chối trước khi ghi bất cứ dòng nào. Lỗi thật (rejected), không gọi lại:
 // job tối kết thúc bằng [SILENT], trong chat nói tin tự gửi 21:00 — câu tĩnh nêu cả hai để mô hình không tự soạn tin thay.
+// Đợt 5 bot Zalo (quy tắc công ty, 20261205153214, HOC-CO-KIEM-DUYET.md mục 7): learning.propose chỉ tạo đề xuất CHỜ; learning.decide duyệt
+// quy tắc = áp cho cả công ty. Mã hỏi lại (needs_input) không vào sổ audit host; mã rejected vào cả REASONS của host-ownership.mjs. Trùng
+// và va chạm là hỏi lại / báo người dùng, không phải lỗi (ba lỗi liên tiếp khoá MCP server ~59 s); dữ kiện (#N) ghép ở broker.mjs.
 function learningReasons() {
   return {
     learning_not_pending: reason('needs_input', 'fix', 'Các số này không còn đề xuất nào chờ duyệt (đã quyết định trước đó hoặc không có số đó); báo người dùng, hỏi lại số.'),
     learning_digest_outside_window: reason('rejected', 'never', 'Ngoài khung 20:55–21:10 CRM không nhận learning.digest. Không gọi lại, không tự soạn tin. Job tối: trả đúng [SILENT]. Trong chat: báo tin tự gửi 21:00 mỗi tối.'),
+    learning_rule_incomplete: reason('needs_input', 'fix', 'Thiếu hoặc lẫn trường: quy tắc hạng mục cần rule=category + phrase (category, direction nếu có nói); quy tắc chữ cần rule=text + text. Hỏi phần còn thiếu.'),
+    learning_rule_phrase_invalid: reason('needs_input', 'fix', 'Cụm từ khoá phải có 2–8 chữ, tối đa 60 ký tự, không dấu phẩy, chấm phẩy, ngoặc hay mã bí mật. Hỏi người dùng một cụm ngắn đúng như nội dung phiếu hay ghi.'),
+    learning_rule_text_invalid: reason('needs_input', 'fix', 'Quy tắc chữ phải có chữ và dài tối đa 300 ký tự sau khi bỏ ký tự lạ. Nhờ người dùng nói gọn thành một quy tắc ngắn.'),
+    // Review #595 lượt 3: làm sạch không hội tụ trong trần vòng (SQL trả NULL) — từ chối ở lượt xem trước, trước CHECK của bảng.
+    learning_rule_text_unstable: reason('needs_input', 'fix', 'Phần che mật khẩu / mã chưa ổn định nên chưa gửi gì. Nhờ người dùng viết lại thành câu thường: bỏ xuống dòng thừa, bỏ ** và không ghi mật khẩu / mã thật.'),
+    learning_rule_category_not_allowed: reason('needs_input', 'fix', 'Hạng mục này không nhận quy tắc từ khoá (luồng hệ thống, ẩn, hạn chế, cọc hoặc khoản phí cố định). Hỏi người dùng chọn hạng mục khác.'),
+    // Review #595: người đề xuất không xem được hạng mục trên web (categories.view) ⇒ SQL không đọc tên / ứng viên nào; quy tắc chữ vẫn gửi được.
+    learning_rule_category_view_required: reason('needs_input', 'fix', 'Quy tắc hạng mục cần quyền Xem loại thu chi trên CRM; người này chưa có nên chưa gửi gì. Nhờ quản trị cấp quyền, hoặc hỏi có muốn gửi thành quy tắc chữ.'),
+    learning_rule_direction_ambiguous: reason('needs_input', 'fix', 'Tên hạng mục có ở cả phiếu chi lẫn phiếu thu. Hỏi người dùng quy tắc dùng cho phiếu chi hay phiếu thu, rồi gọi lại với direction.'),
+    learning_rule_duplicate: reason('needs_input', 'fix', 'Đã có quy tắc cùng nội dung nên không tạo đề xuất mới. Báo người dùng, không gọi lại với cùng nội dung.'),
+    learning_rule_conflict: reason('needs_input', 'fix', 'Cụm này đã là từ khoá của hạng mục khác cùng loại phiếu; chưa ghi gì. Hỏi người dùng cụm khác, hoặc nhờ quản trị sửa từ khoá ở màn hạng mục trên web.'),
+    learning_rule_rate_limited: reason('rejected', 'later', 'Mỗi người tối đa 10 đề xuất quy tắc trong 24 giờ; chưa tạo đề xuất này. Báo người dùng thử lại sau, hoặc nhờ quản trị thêm trên web.'),
+    learning_rule_approver_required: reason('rejected', 'never', 'Quy tắc hạng mục chỉ do chủ công ty / quản trị hệ thống có quyền Sửa loại thu chi duyệt; chưa duyệt gì. Bỏ thì được; muốn áp dụng, nhờ người đó duyệt trên web.'),
+    learning_rule_category_unusable: reason('rejected', 'never', 'Hạng mục đích của quy tắc không còn dùng được (đã ẩn, lưu trữ hoặc thuộc luồng hệ thống); chưa duyệt gì. Bỏ đề xuất đó rồi duyệt các số còn lại.'),
+    learning_rule_keywords_full: reason('rejected', 'never', 'Hạng mục đích đã đủ 60 từ khoá; chưa duyệt gì. Nhờ quản trị gỡ bớt từ khoá ở màn hạng mục trên web, hoặc bỏ đề xuất đó.'),
+    learning_rule_capacity: reason('rejected', 'never', 'Công ty đã đủ 20 quy tắc chữ đang áp dụng hoặc 3.000 ký tự; chưa duyệt gì. Nhờ quản trị ngừng bớt quy tắc ở tab Bài học trên web rồi duyệt lại.'),
   };
 }
 export const ACTION_INPUT_REASONS = Object.freeze(ACTION_REASON_CODES.filter(code => ACTION_REASONS[code].form === 'needs_input'));

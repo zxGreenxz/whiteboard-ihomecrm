@@ -5,7 +5,7 @@
 // danh mục của connector biết mới được gộp: SQL có thể khai thao tác (vd probe) mà bản connector này không đăng ký.
 import { applyVoucherPhoto } from './voucher-photo.mjs';
 import { createHash } from 'node:crypto';
-import { BrokerError, actionRejected } from './broker.mjs';
+import { BrokerError, actionFacts, actionRejected } from './broker.mjs';
 import { domainExact, domainId } from './domain-contract.mjs';
 import { createBoundUserRpcTransport } from './bound-user-rpc.mjs';
 import { createBoundUserOperationService } from './bound-user-operation.mjs';
@@ -62,6 +62,10 @@ export function createActionReads({ catalog, voucherPhotos, statementOrders, ...
         if (domainExact(order, ['outcome', 'reason']) && order.outcome === 'rejected' &&
             ['not_allowed', 'request_conflict', 'evidence_required', 'invalid_params'].includes(order.reason))
           return { kind: 'rejected', reason: order.reason };
+        // 04/12/2026: a table voucherDate / period that the latest command does not state comes back with its closed facts.
+        if (domainExact(order, ['outcome', 'reason', 'facts']) && order.outcome === 'rejected' && order.reason === 'invalid_params' &&
+            actionFacts(order.reason, order.facts) !== undefined)
+          return { kind: 'rejected', reason: order.reason, facts: actionFacts(order.reason, order.facts) };
         if (!(domainExact(order, ['grant']) || (domainExact(order, ['grant', 'replay']) && typeof order.replay === 'boolean')) ||
             typeof order.grant !== 'string' || !/^[0-9a-f]{64}$/.test(order.grant)) fail('backend_unavailable');
         grant = order.grant;
