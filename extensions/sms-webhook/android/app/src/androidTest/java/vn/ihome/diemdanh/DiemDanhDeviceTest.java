@@ -245,6 +245,39 @@ public final class DiemDanhDeviceTest {
         assertEquals(2, queue.callStats().pending);
     }
 
+    @Test public void aSlotQueuedWhileACallIsSentGoesBeforeTheNextCall() throws Exception {
+        CheckinSettings.State state = Fixtures.pair(settings, Fixtures.quietSettings(3));
+        // Both calls are in the batch already taken from the queue when the slot comes due.
+        List<String> calls = new ArrayList<>();
+        long dateMs = System.currentTimeMillis() - 5L * 60_000L;
+        for (int call = 0; call < 2; call++) {
+            JSONObject event = CallPolicy.callEvent(state.deviceId, System.currentTimeMillis(), 0L, dateMs + call,
+                    1, 10L, "0900000001", CallPolicy.PRESENTATION_ALLOWED);
+            queue.enqueueCall(state, event.getString("id"), event.toString(), dateMs + call);
+            calls.add(event.getString("id"));
+        }
+        long slotMs = Instant.parse("2026-01-05T01:30:00Z").toEpochMilli();
+        String[] lateSlot = new String[1];
+        String settingsBlock = Fixtures.quietSettings(3).toString();
+        transport.responder = (requestId, payload) -> {
+            try {
+                // The server takes every record; the slot comes due while the first call is on its way.
+                if (requestId.equals(calls.get(0))) lateSlot[0] = enqueuePing(state, slotMs);
+                return new DeliveryWork.HttpResult(201, Fixtures.receipt(requestId, "accepted",
+                        new JSONObject(settingsBlock)), JSON);
+            } catch (Exception error) {
+                throw new IOException(error);
+            }
+        };
+        assertEquals(DeliveryWork.Outcome.DONE, drain());
+        assertNotNull(lateSlot[0]);
+        assertEquals("The slot goes before the next call, though that call was taken from the queue first",
+                Arrays.asList(calls.get(0), lateSlot[0], calls.get(1)), new ArrayList<>(transport.ids));
+        assertEquals(1, queue.stats().sent);
+        assertEquals(2, queue.callStats().sent);
+        assertEquals(0, queue.callStats().pending);
+    }
+
     @Test public void aRevokedDeviceStopsAndKeepsItsRecords() throws Exception {
         CheckinSettings.State state = Fixtures.pair(settings, Fixtures.quietSettings(3));
         SlotScheduler.ensureArmed(context);

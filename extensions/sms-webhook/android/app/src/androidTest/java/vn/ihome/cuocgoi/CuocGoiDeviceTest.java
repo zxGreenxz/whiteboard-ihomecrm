@@ -445,10 +445,18 @@ public final class CuocGoiDeviceTest {
         awaitTrigger(false);
         seed("0900000091", 2, afterMark(1L), 33, ALLOWED);
 
+        // Only a job of this restart may count, not a cancelled one an earlier test left behind.
+        WorkManager works = WorkManager.getInstance(context);
+        works.pruneWork().getResult().get();
         // As Android delivers it, on the main thread; the receiver hands the call log to a job.
         instrumentation.runOnMainSync(() -> new BootReceiver().onReceive(context, new Intent(Intent.ACTION_BOOT_COMPLETED)));
-        assertFalse("The repair of the call log runs as a job",
-                WorkManager.getInstance(context).getWorkInfosForUniqueWork(CallHealWork.UNIQUE_NAME).get().isEmpty());
+        boolean scheduled = false;
+        for (WorkInfo info : works.getWorkInfosForUniqueWork(CallHealWork.UNIQUE_NAME).get()) {
+            WorkInfo.State job = info.getState();
+            scheduled |= job == WorkInfo.State.ENQUEUED || job == WorkInfo.State.RUNNING
+                    || job == WorkInfo.State.SUCCEEDED;
+        }
+        assertTrue("The repair of the call log runs as a job", scheduled);
         long deadline = SystemClock.uptimeMillis() + 20_000L;
         while (pendingCalls().isEmpty() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(200L);
         JSONObject queued = single(pendingCalls());
