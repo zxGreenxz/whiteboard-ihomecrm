@@ -178,6 +178,16 @@ run_on_api() {
       exit 1
     fi
   done
+  # How the call-log suite added its synthetic rows on this release: the shell's `content insert`,
+  # or, where that leaves no row, the test APK's own provider (CuocGoiDeviceTest.seed). One must exist.
+  local seeded
+  seeded="$(adb shell ls /data/local/tmp | tr -d '\r')"
+  { grep '^cuocgoi-seed-' <<< "$seeded" || true; } > "$evidence/cuocgoi-seed-path.txt"
+  if [[ ! -s "$evidence/cuocgoi-seed-path.txt" ]]; then
+    printf 'The call-log suite left no record of how it seeded rows on Android %s.\n' "$api" >&2
+    exit 1
+  fi
+  printf 'Call-log rows on Android %s added by: %s\n' "$api" "$(tr '\n' ' ' < "$evidence/cuocgoi-seed-path.txt")"
   adb shell dumpsys alarm > "$evidence/alarm-dump.txt"
   adb logcat -d -v brief 'AndroidRuntime:E' '*:S' > "$evidence/android-runtime-errors.txt"
   stop_emulator

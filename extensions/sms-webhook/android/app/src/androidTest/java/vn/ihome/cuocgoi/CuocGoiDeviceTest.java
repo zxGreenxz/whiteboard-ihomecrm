@@ -4,10 +4,13 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.net.Uri;
 import android.os.SystemClock;
+import android.provider.CallLog;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -71,6 +74,8 @@ public final class CuocGoiDeviceTest {
     private static final String HEADLINE_SENDING = "Đang gửi nhật ký cuộc gọi";
     private static final String ENABLE = "Bật gửi nhật ký cuộc gọi";
     private static final String DISABLE = "Tắt gửi nhật ký cuộc gọi";
+    /** Null until the first row of this run: whether the shell user's `content insert` adds rows here. */
+    private static Boolean shellWrites;
 
     private Instrumentation instrumentation;
     private Context context;
@@ -505,20 +510,66 @@ public final class CuocGoiDeviceTest {
         };
     }
 
-    /** Adds a row as the phone app does after a call and waits until this app reads it; returns its _ID. */
+    /**
+     * Adds a row as the phone app does after a call and waits until this app reads it; returns its _ID.
+     * The shell user's `content insert` comes first. Where it leaves no row (Android 10), the row goes
+     * through CallLogSeeder of the test APK instead; ci-device.sh records which way each release took.
+     */
     private long seed(String number, int type, long dateMs, int durationSec, int presentation) throws Exception {
         long before = newestId();
-        String output = shell("content insert --uri content://call_log/calls --bind number:s:" + number
-                + " --bind type:i:" + type + " --bind date:l:" + dateMs + " --bind duration:i:" + durationSec
-                + " --bind presentation:i:" + presentation);
-        long deadline = SystemClock.uptimeMillis() + 10_000L;
+        String output = "";
+        if (!Boolean.FALSE.equals(shellWrites)) {
+            output = shell("content insert --uri content://call_log/calls --bind number:s:" + number
+                    + " --bind type:i:" + type + " --bind date:l:" + dateMs + " --bind duration:i:" + durationSec
+                    + " --bind presentation:i:" + presentation);
+            long after = awaitRowAbove(before);
+            if (after > before) {
+                if (shellWrites == null) noteSeedPath(true);
+                return after;
+            }
+            assertNull("The shell added rows earlier in this run and now did not: " + output.trim(), shellWrites);
+            noteSeedPath(false);
+        }
+        ContentValues row = new ContentValues();
+        row.put(CallLog.Calls.NUMBER, number);
+        row.put(CallLog.Calls.TYPE, type);
+        row.put(CallLog.Calls.DATE, dateMs);
+        row.put(CallLog.Calls.DURATION, durationSec);
+        row.put(CallLog.Calls.NUMBER_PRESENTATION, presentation);
+        context.getContentResolver().insert(seeder(), row);
+        long after = awaitRowAbove(before);
+        assertTrue("Neither the shell (" + output.trim() + ") nor the test APK added a row to the call log",
+                after > before);
+        return after;
+    }
+
+    /** The newest _ID once it is above {@code before}, or {@code before} after 8 seconds. */
+    private long awaitRowAbove(long before) {
+        long deadline = SystemClock.uptimeMillis() + 8_000L;
         long after = newestId();
         while (after <= before && SystemClock.uptimeMillis() < deadline) {
             SystemClock.sleep(100L);
             after = newestId();
         }
-        assertTrue("The shell user must be able to add a row to the call log: " + output.trim(), after > before);
         return after;
+    }
+
+    /** Decided once per run, and left in /data/local/tmp for ci-device.sh to put in the evidence. */
+    private void noteSeedPath(boolean byShell) throws IOException {
+        shellWrites = byShell;
+        if (!byShell) {
+            // As `pm grant` would; adb installs allow this restricted permission for the test APK.
+            automation.grantRuntimePermission(testPackage(), Manifest.permission.WRITE_CALL_LOG);
+        }
+        shell("touch /data/local/tmp/cuocgoi-seed-" + (byShell ? "shell" : "test-apk"));
+    }
+
+    private static String testPackage() {
+        return InstrumentationRegistry.getInstrumentation().getContext().getPackageName();
+    }
+
+    private static Uri seeder() {
+        return Uri.parse("content://" + testPackage() + ".callseed/calls");
     }
 
     private long newestId() {
@@ -529,6 +580,9 @@ public final class CuocGoiDeviceTest {
 
     private void clearSeededCalls() throws IOException {
         shell("content delete --uri content://call_log/calls --where " + SEEDED);
+        if (Boolean.FALSE.equals(shellWrites)) {
+            context.getContentResolver().delete(seeder(), SEEDED, null);
+        }
     }
 
     private String shell(String command) throws IOException {
