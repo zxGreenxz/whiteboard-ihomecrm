@@ -90,7 +90,8 @@ BEGIN
     'public.staff_day_team_v1(date,uuid)', 'public.staff_day_summary_v1(uuid,date)', 'public.staff_day_route_v1(uuid)',
     'public.staff_day_journey_v1(uuid,date)', 'public.staff_day_calendar_v1(uuid,date)',
     'public.staff_period_report_v1(date,date,uuid)', 'public.staff_period_review_set_v1(uuid,date,date,text,text)',
-    'public.gps_checkin_slots_v1(uuid,date)', 'public.gps_checkin_settings_get_v1(uuid)', 'public.gps_checkin_settings_set_v1(jsonb)'
+    'public.gps_checkin_slots_v1(uuid,date)', 'public.gps_checkin_settings_get_v1(uuid)', 'public.gps_checkin_settings_set_v1(jsonb)',
+    'public.staff_call_logs_v1(date,date,uuid)', 'public.staff_call_log_settings_get_v1()', 'public.staff_call_log_settings_set_v1(boolean)'
   ] LOOP
     IF has_function_privilege('anon', v_sig, 'EXECUTE') OR NOT has_function_privilege('authenticated', v_sig, 'EXECUTE') THEN
       RAISE EXCEPTION 'SD_SAI ACL %', v_sig;
@@ -106,9 +107,11 @@ DECLARE
   p record;
   v_month date := date_trunc('month', public.vn_local_date(now()))::date;
   v_to date := (date_trunc('month', public.vn_local_date(now())) + interval '1 month - 1 day')::date;
+  v_today date := public.vn_local_date(now());
   v_readers text[];
   v_writers text[];
   v_sql text;
+  v_doc jsonb;
 BEGIN
   SELECT * INTO p FROM _sd_people;
 
@@ -117,7 +120,8 @@ BEGIN
     format('SELECT public.staff_day_route_v1(%L)', p.manager_b),
     format('SELECT public.staff_day_journey_v1(%L)', p.manager_b),
     format('SELECT public.staff_day_calendar_v1(%L)', p.manager_b),
-    format('SELECT public.gps_checkin_slots_v1(%L)', p.manager_b)
+    format('SELECT public.gps_checkin_slots_v1(%L)', p.manager_b),
+    format('SELECT public.staff_call_logs_v1(%L, %L, %L)', v_today - 6, v_today, p.manager_b)
   ];
   v_writers := ARRAY[
     'SELECT public.staff_day_team_v1()',
@@ -125,7 +129,9 @@ BEGIN
     'SELECT public.gps_checkin_settings_get_v1()',
     format('SELECT public.staff_period_review_set_v1(%L, %L, %L, %L, %L)', p.manager_b, v_month, v_to, 'A', 'x'),
     $q$SELECT public.gps_checkin_settings_set_v1('{"enabled":false,"interval_min":30,"late_tolerance_min":10,"windows":[{"from":"08:00","to":"09:00"}]}'::jsonb)$q$,
-    format('SELECT public.gps_checkin_member_set_v1(%L, false)', p.manager_b)
+    format('SELECT public.gps_checkin_member_set_v1(%L, false)', p.manager_b),
+    'SELECT public.staff_call_log_settings_get_v1()',
+    'SELECT public.staff_call_log_settings_set_v1(false)'
   ];
 
   -- Chủ công ty không phải super admin: đây là ca hôm nay RLS đang chặn.
@@ -134,6 +140,13 @@ BEGIN
   PERFORM pg_temp.sd_allowed('chu cong ty: ca doi', 'SELECT public.staff_day_team_v1()');
   PERFORM pg_temp.sd_allowed('chu cong ty: bao cao', format('SELECT public.staff_period_report_v1(%L, %L)', v_month, v_to));
   PERFORM pg_temp.sd_allowed('chu cong ty: cai dat', 'SELECT public.gps_checkin_settings_get_v1()');
+  PERFORM pg_temp.sd_allowed('chu cong ty: cong tac cuoc goi', 'SELECT public.staff_call_log_settings_get_v1()');
+  -- Nhật ký cuộc gọi không truyền người: chủ nhận phạm vi cả công ty.
+  v_doc := public.staff_call_logs_v1(v_today - 6, v_today);
+  IF v_doc->>'scope' IS DISTINCT FROM 'team' OR NOT (v_doc->>'can_manage')::boolean THEN
+    RAISE EXCEPTION 'SD_SAI chu cong ty: nhat ky cuoc goi khong ra pham vi ca cong ty (%)', v_doc->>'scope';
+  END IF;
+  RAISE NOTICE 'dat  chu cong ty: nhat ky cuoc goi ca cong ty';
 
   PERFORM pg_temp.sd_as(p.super_id);
   PERFORM pg_temp.sd_allowed('super admin: ca doi', 'SELECT public.staff_day_team_v1()');
@@ -144,15 +157,32 @@ BEGIN
   FOREACH v_sql IN ARRAY v_readers LOOP PERFORM pg_temp.sd_denied('quan ly xem cheo: ' || left(v_sql, 45), v_sql); END LOOP;
   FOREACH v_sql IN ARRAY v_writers LOOP PERFORM pg_temp.sd_denied('quan ly lam viec cua chu: ' || left(v_sql, 45), v_sql); END LOOP;
   PERFORM pg_temp.sd_allowed('quan ly tu xem', format('SELECT public.staff_day_summary_v1(%L)', p.manager_a));
+  -- Nhật ký cuộc gọi không truyền người: quản lý chỉ nhận phần của chính mình.
+  v_doc := public.staff_call_logs_v1(v_today - 6, v_today);
+  IF v_doc->>'scope' IS DISTINCT FROM 'self' OR (v_doc->>'can_manage')::boolean
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'members') m WHERE m->>'id' IS DISTINCT FROM p.manager_a::text)
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'calls') c WHERE c->>'user_id' IS DISTINCT FROM p.manager_a::text) THEN
+    RAISE EXCEPTION 'SD_SAI quan ly: nhat ky cuoc goi lo nguoi khac (%)', v_doc->>'scope';
+  END IF;
+  RAISE NOTICE 'dat  quan ly: nhat ky cuoc goi chi cua minh';
 
   -- Chủ công ty DEMO hỏi người ở cả hai tổ chức: dữ liệu đọc ra là của công ty thật nên phải chặn.
   PERFORM pg_temp.sd_as(p.demo_owner);
   FOREACH v_sql IN ARRAY v_readers LOOP PERFORM pg_temp.sd_denied('chu DEMO xem nguoi hai to chuc: ' || left(v_sql, 45), v_sql); END LOOP;
+  -- Cả công ty của chủ DEMO không được kéo theo quản lý B dù B là thành viên DEMO trong transaction này.
+  v_doc := public.staff_call_logs_v1(v_today - 6, v_today);
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'members') m WHERE m->>'id' = p.manager_b::text)
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_doc->'calls') c WHERE c->>'user_id' = p.manager_b::text) THEN
+    RAISE EXCEPTION 'SD_SAI chu DEMO: nhat ky cuoc goi lo nguoi cua cong ty that';
+  END IF;
+  RAISE NOTICE 'dat  chu DEMO: nhat ky cuoc goi khong lo cong ty that';
 
   -- Không đăng nhập.
   PERFORM pg_temp.sd_as(NULL);
   FOREACH v_sql IN ARRAY v_readers LOOP PERFORM pg_temp.sd_denied('khong dang nhap: ' || left(v_sql, 45), v_sql); END LOOP;
   PERFORM pg_temp.sd_denied('khong dang nhap: ca doi', 'SELECT public.staff_day_team_v1()');
+  PERFORM pg_temp.sd_denied('khong dang nhap: nhat ky cuoc goi', format('SELECT public.staff_call_logs_v1(%L, %L)', v_today, v_today));
+  PERFORM pg_temp.sd_denied('khong dang nhap: cong tac cuoc goi', 'SELECT public.staff_call_log_settings_set_v1(false)');
 END
 $sd_cases$;
 
@@ -204,6 +234,28 @@ AS $fn$
 BEGIN
   IF (SELECT auth.uid()) IS NULL THEN RAISE EXCEPTION 'not_permitted' USING ERRCODE = '42501'; END IF;
   RETURN COALESCE(p_org, app_private.v5_salary_org_of_user_v1((SELECT auth.uid())));
+END
+$fn$;
+`],
+  ["công tắc nhật ký cuộc gọi không kiểm vai chủ", `
+CREATE OR REPLACE FUNCTION public.staff_call_log_settings_set_v1(p_enabled boolean)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = pg_catalog, public, app_private
+AS $fn$
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN RAISE EXCEPTION 'not_permitted' USING ERRCODE = '42501'; END IF;
+  RETURN jsonb_build_object('enabled', p_enabled, 'changed', false);
+END
+$fn$;
+`],
+  ["nhật ký cuộc gọi trả mọi người không qua cổng xem", `
+CREATE OR REPLACE FUNCTION public.staff_call_logs_v1(p_from date, p_to date, p_user uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, app_private
+AS $fn$
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN RAISE EXCEPTION 'not_permitted' USING ERRCODE = '42501'; END IF;
+  RETURN jsonb_build_object('scope', 'team', 'can_manage', true, 'members', '[]'::jsonb, 'calls', '[]'::jsonb);
 END
 $fn$;
 `],

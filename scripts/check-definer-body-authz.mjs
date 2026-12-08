@@ -102,6 +102,8 @@ export const DANH_SACH_NHAY_CAM = [
   // — vị trí nhân viên —
   'gps_checkin_pings',
   'gps_checkin_devices',
+  // — nhật ký cuộc gọi máy nhân viên (số điện thoại, giờ gọi) —
+  'staff_call_logs',
 ];
 
 /** Primitive nói rằng thân hàm CÓ tự hỏi "người này được đụng cái gì". */

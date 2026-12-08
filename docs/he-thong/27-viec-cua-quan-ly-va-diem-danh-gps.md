@@ -21,6 +21,7 @@ Những điểm đã chốt:
 | Báo cáo | `/my-day/bao-cao` | như trên | 12 chỉ số đặt cạnh nhau, dải ngày công, toà quá hạn, nhận xét A/B/C, xuất Excel |
 | Điểm danh | `/my-day/diem-danh` | Mọi người đăng nhập; máy chủ báo «không áp dụng» nếu không thuộc danh sách | Tình trạng máy, mốc hôm nay, tải app, ghép máy |
 | Cài đặt điểm danh | `/my-day/diem-danh/cai-dat` | Chủ công ty, super admin | Bật/tắt, tần suất 15/30/60 phút, nhiều khung giờ, ngày nghỉ, áp dụng cho ai |
+| Nhật ký cuộc gọi | `/my-day/cuoc-goi` | Mọi người đăng nhập; chủ công ty và super admin thấy cả công ty và công tắc, người khác chỉ thấy của mình | Công tắc thu nhật ký, tình trạng từng máy, danh sách cuộc gọi lọc theo ngày, người, loại |
 
 Ô «Hôm nay» giữ nguyên cho chính mình; chủ thấy thêm bộ chọn người ở đầu màn. Máy tính mở từ menu «Việc của quản lý» và từ Vận hành lương v5.
 
@@ -36,8 +37,10 @@ Những điểm đã chốt:
 | `app_private.gps_checkin_settings` | Cài đặt theo phiên bản, chỉ thêm; đổi cài đặt có hiệu lực từ mốc kế tiếp |
 | `app_private.gps_checkin_members` | Bật/tắt theo người, chỉ thêm dòng: tắt một người không làm mất mốc của các ngày trước |
 | `app_private.gps_checkin_{devices,pair_codes,pings}` | Máy đã ghép, mã ghép một lần, dấu vị trí (mỗi máy một dấu cho một mốc) |
+| `app_private.staff_call_log_settings` | Công tắc thu nhật ký cuộc gọi, một dòng mỗi công ty; không có dòng là đang tắt |
+| `app_private.staff_call_logs` | Nhật ký cuộc gọi máy gửi về: giờ bắt đầu, loại, số giây, số như máy báo và số đã chuẩn hoá (`public.phone_digits`) |
 
-Năm bảng `gps_checkin_*` bật RLS, không policy, thu hết quyền; chỉ vào qua hàm.
+Năm bảng `gps_checkin_*` và hai bảng `staff_call_log*` bật RLS, không policy, thu hết quyền; chỉ vào qua hàm.
 
 Dấu vị trí giữ 180 ngày (`retention_days` của `gps_checkin_settings_set_v1`; màn cài đặt chưa có ô này). Quá hạn thì không màn nào đọc được toạ độ nữa. Toạ độ bị xoá hẳn ở lần kế tiếp một máy của tổ chức báo về hoặc chủ lưu cài đặt, giữ dòng để còn đếm. Không có cron: nếu mọi máy đã gỡ và không ai lưu cài đặt thì dòng cũ nằm yên, chỉ không đọc được.
 
@@ -75,9 +78,42 @@ Ngoài khung giờ máy không lấy vị trí, chỉ báo tình trạng máy; m
 ## App và cổng nhận
 
 - App: từ bản 2.0.0 điểm danh là một phần của app **iHome Gateway** (`extensions/sms-webhook/android/`, `applicationId vn.ihome.smsgateway`; mã phần điểm danh ở gói Java `vn.ihome.diemdanh`). Mở app thấy màn hình đầu với hai thẻ «Điểm danh» và «Biến động số dư»; mỗi phần chỉ xin quyền ở màn của mình. App «iHome Điểm danh» riêng (`vn.ihome.diemdanh`, 1.0.x) không còn được build; máy đang dùng app cũ phải cài iHome Gateway, ghép lại rồi gỡ app cũ. CI: `.github/workflows/android-gateway.yml`. Bản phát hành do GitHub Release giữ, gắn thẻ `v<phiên bản>` (ví dụ `v2.0.0`); hằng số `GPS_CHECKIN_APK` ở `src/lib/gpsCheckin.ts` trỏ tới bản hiện hành. Play Protect chặn cài APK này từ trình duyệt hoặc trình quản lý tệp vì app khai báo `RECEIVE_SMS` và dịch vụ đọc thông báo; xem [hướng dẫn Android](../../extensions/sms-webhook/android/README.md).
-- Cổng nhận: edge function `gps-checkin-ingest`, `verify_jwt = false`. Máy gửi bearer do app tự sinh; máy chủ chỉ giữ SHA-256. Ba sự kiện: `device.pair`, `location.ping`, `device.state`. Quá 120 dấu một phút trên một máy thì trả `429`.
+- Cổng nhận: edge function `gps-checkin-ingest`, `verify_jwt = false`. Máy gửi bearer do app tự sinh; máy chủ chỉ giữ SHA-256. Bốn sự kiện: `device.pair`, `location.ping`, `device.state` và `call.log` (xem [Nhật ký cuộc gọi](#nhật-ký-cuộc-gọi)). Quá 120 dấu một phút trên một máy thì trả `429`.
 - Số đo lúc lấy vị trí: từ app 1.0.1 mỗi `location.ping` kèm khoá tuỳ chọn `diag` (báo thức trễ bao lâu, lấy vị trí mất bao lâu, nguồn định vị nào trả lời; không có toạ độ), lưu ở `gps_checkin_pings.capture_diag`. Cổng nhận từ chối khoá lạ bằng `400` và máy coi dấu đó hỏng hẳn, nên thêm khoá mới thì máy chủ phải lên production trước bản app gửi nó.
 - Ghép máy: quản lý tạo mã một lần ở `/my-day/diem-danh` (hạn 10 phút), mở app bằng link `ihomediemdanh://pair?c=<mã>` hoặc gõ mã. Mỗi người một máy; ghép máy mới thì máy cũ bị thu hồi.
+
+## Nhật ký cuộc gọi
+
+Máy Android đã ghép điểm danh gửi thêm nhật ký cuộc gọi của điện thoại: số, giờ bắt đầu, loại, thời lượng. Không ghi âm, không lấy tên trong danh bạ. Cuộc gọi Zalo, Messenger không nằm trong nhật ký điện thoại nên không có. Migration `20261208161102_staff_call_log_v1`.
+
+App chỉ gửi khi đủ hai điều kiện: công ty bật công tắc (mặc định tắt) **và** người cầm máy tự bật trong app, cấp quyền đọc nhật ký cuộc gọi. Khác với vị trí (mục 5 ở đầu trang), ở đây nhân viên tự chọn trên máy của mình. Cuộc gọi trước lúc bật không được gửi.
+
+Hợp đồng dữ liệu, cùng cổng `gps-checkin-ingest`, cùng bearer và `x-idempotency-key` bằng `id`:
+
+```json
+{"schemaVersion":1,"event":"call.log","id":"<64 hex>","deviceId":"<uuid>","recordedAt":"<ISO-8601 Z>",
+ "call":{"startedAt":"<ISO-8601 Z>","type":"incoming","durationSec":42,"number":"+84 901 234 567"}}
+```
+
+- Đúng 5 khoá chung cộng `call`, không kèm khối `device`. `call` đúng 4 khoá. `type` thuộc `incoming`, `outgoing`, `missed`, `rejected`, `blocked`, `voicemail`, `answered_elsewhere`, `other`. `durationSec` là số nguyên 0–86400. `number` là chuỗi ASCII in được 1–64 ký tự, hoặc `null` khi máy giấu số. Sai một điều là `400` trước khi chạm DB.
+- Edge dựng lại sự kiện theo thứ tự khoá cố định rồi băm SHA-256 làm `payload_hash`, nên app ghi khoá theo thứ tự nào cũng ra cùng một chuỗi băm.
+- Biên nhận: `data = {status, externalId, acceptedAt, settings}`. `accepted` trả `201`; `duplicate` (cùng `id`, cùng nội dung), `ignored_disabled` (công ty đang tắt, không lưu gì), `ignored_too_old` (`startedAt` cũ hơn 14 ngày so với giờ máy chủ, không lưu) trả `200`. Cùng `id` khác nội dung: `409`. `startedAt` sau giờ máy chủ quá 15 phút: `400`. Máy đã thu hồi: `401`; `deviceId` không khớp máy: `409`; người không còn là thành viên: `403`; quá 120 cuộc một phút trên một máy: `429`.
+- `settings` trong biên nhận của **mọi** sự kiện (`gps_checkin_device_settings_v1`) có thêm `"callLog": {"enabled": <bool>}` theo công tắc công ty. App thấy thiếu khoá này thì coi như máy chủ chưa hỗ trợ.
+- Khối `device` của `location.ping` và `device.state` nhận thêm khoá tuỳ chọn `callLog`: `on`, `off` hoặc `denied` (đã bật mà máy chặn quyền). Hàm nhận gộp vào `gps_checkin_devices.state`; màn nhật ký đọc lại để hiện tình trạng từng máy.
+
+Hàm:
+
+| Hàm | Ai gọi | Việc |
+|---|---|---|
+| `public.staff_call_log_ingest_v1(p_digest, p_event, p_payload_hash)` | chỉ `service_role` (edge) | Xác thực máy như `gps_checkin_ingest_v1`, kiểm lại nội dung, ghi `last_seen_at`, lưu hoặc bỏ qua |
+| `public.staff_call_log_settings_get_v1()` / `staff_call_log_settings_set_v1(p_enabled)` | `authenticated`; thân hàm qua `staff_day_viewer_org_v1` | Đọc/đặt công tắc của công ty; chỉ Chủ công ty, super admin thành viên |
+| `public.staff_call_logs_v1(p_from, p_to, p_user)` | `authenticated` | `p_user` là người khác: qua `staff_day_can_view_v1`. Không truyền: chủ/super admin nhận cả công ty, người khác nhận của mình. Ngày theo giờ Việt Nam, tối đa 31 ngày, trần 2000 cuộc (`truncated`) |
+
+Mỗi hàm đọc lọc theo `organization_id` của dòng, nên chủ công ty khác không thấy gì kể cả khi nhân viên là thành viên hai công ty. «Thời gian nói» chỉ cộng cuộc đến đã nghe và cuộc gọi đi.
+
+**Thứ tự phát hành:** migration (lane `migrate:forward`) → deploy edge `gps-checkin-ingest` → web → sau cùng mới phát hành bản app gửi `call.log` hoặc `device.callLog`. Edge cũ từ chối khoá lạ bằng `400` và máy coi sự kiện đó hỏng hẳn.
+
+Chưa làm: khớp số với khách thuê hoặc khách hàng, dọn theo hạn lưu, ghi âm.
 
 ## Bản đồ
 
@@ -89,6 +125,7 @@ Leaflet, nạp động trong `JourneyMap`. Ảnh nền thử lần lượt OpenS
 |---|---|
 | SQL trên Postgres trong bộ nhớ | `npx vitest run scripts/__tests__/gps-checkin-sql.test.mjs` |
 | Quyền trên schema thật, project TEST, ROLLBACK | `node scripts/test-staff-day-authz.mjs` (thêm `--dot-bien` để kiểm đột biến) |
-| Cách ly giữa công ty | `scripts/test-cross-tenant.mjs`, các ca `staff_day.*`, `staff_period.*`, `gps_checkin.*` |
+| Cách ly giữa công ty | `scripts/test-cross-tenant.mjs`, các ca `staff_day.*`, `staff_period.*`, `gps_checkin.*`, `staff_call_log.*` |
 | Cổng nhận | `deno test --config supabase/functions/gps-checkin-ingest/deno.json supabase/functions/gps-checkin-ingest/index.test.ts --allow-env` |
-| Công thức hiển thị | `src/lib/__tests__/{staffDay,staffReportMetrics,gpsCheckin}.test.ts` |
+| Công thức hiển thị | `src/lib/__tests__/{staffDay,staffReportMetrics,gpsCheckin,staffCallLog}.test.ts` |
+| Màn nhật ký cuộc gọi | `src/pages/my-day/__tests__/CallLogPage.test.tsx` |

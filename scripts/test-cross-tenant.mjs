@@ -877,6 +877,8 @@ export const TENANT_DATA_CASE_IDS = Object.freeze([
   "staff_period.report_other_organization_denied",
   "gps_checkin.cross_organization_slots_denied",
   "gps_checkin.settings_other_organization_denied",
+  "staff_call_log.cross_organization_user_denied",
+  "staff_call_log.company_view_excludes_production",
   "salary.config_not_borrowed_from_production",
   "salary_attendance_day.production_rows_invisible",
   "salary_streak_state.production_rows_invisible",
@@ -1098,6 +1100,23 @@ SELECT pg_temp._td_expect_42501(
 SELECT pg_temp._td_expect_42501(
   'gps_checkin.settings_other_organization_denied',
   format('SELECT public.gps_checkin_settings_get_v1(%L::uuid)', fixture.prod_organization_id)
+) FROM _td_fixture fixture;
+
+-- Nhật ký cuộc gọi: hỏi thẳng một người của công ty thật thì bị chặn; xem «cả công ty» thì chỉ
+-- ra công ty của chính chủ DEMO, không kéo theo người hay cuộc gọi nào của công ty thật.
+SELECT pg_temp._td_expect_42501(
+  'staff_call_log.cross_organization_user_denied',
+  format('SELECT public.staff_call_logs_v1(%L::date, (%L::date + 6), %L::uuid)',
+         fixture.prod_salary_month, fixture.prod_salary_month, fixture.prod_salary_user_id)
+) FROM _td_fixture fixture;
+
+SELECT pg_temp._td_expect_true(
+  'staff_call_log.company_view_excludes_production',
+  format($td_call_log$SELECT (d->>'organization_id') IS DISTINCT FROM %L
+       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(d->'members') m WHERE m->>'id' = %L)
+       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(d->'calls') c WHERE c->>'user_id' = %L)
+     FROM (SELECT public.staff_call_logs_v1(public.vn_local_date(now()) - 30, public.vn_local_date(now())) AS d) x$td_call_log$,
+         fixture.prod_organization_id, fixture.prod_salary_user_id, fixture.prod_salary_user_id)
 ) FROM _td_fixture fixture;
 
 -- Bộ luật lương của org thật không được chảy sang tổ chức khác. So theo khối
