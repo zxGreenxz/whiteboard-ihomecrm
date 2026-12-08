@@ -32,6 +32,8 @@ import {
   SkipForward,
 } from 'lucide-react';
 import { useCreateBuilding } from '@/hooks/useBuildings';
+import { BuildingDistrictField } from '@/components/buildings/BuildingDistrictField';
+import { KHU_VUC_REQUIRED_MESSAGE, normalizeBuildingDistrict } from '@/lib/buildingDistrict';
 import { useCreateRoom } from '@/hooks/useRooms';
 import { useCreateService } from '@/hooks/useServices';
 import { useUpdateIndividualSetting } from '@/hooks/useSettings';
@@ -117,6 +119,8 @@ export default function OnboardingWizard() {
   // Form states
   const [buildingName, setBuildingName] = useState('');
   const [buildingAddress, setBuildingAddress] = useState('');
+  // «Khu vực (quận cũ)» bắt buộc: trước đây ghi rỗng nên toà đầu tiên rơi khỏi bộ lọc link phòng trống.
+  const [buildingDistrict, setBuildingDistrict] = useState('');
   const [createdBuildingId, setCreatedBuildingId] = useState<string | null>(null);
 
   const [apartmentName, setApartmentName] = useState('');
@@ -169,12 +173,13 @@ export default function OnboardingWizard() {
 
   const handleCreateBuilding = async () => {
     if (!await requireName('buildingName', buildingName, 'Vui lòng nhập tên toà nhà')) return;
+    if (!await requireName('buildingDistrict', normalizeBuildingDistrict(buildingDistrict), KHU_VUC_REQUIRED_MESSAGE)) return;
     try {
       const result = await createBuilding.mutateAsync({
         name: buildingName.trim(),
         street_address: buildingAddress.trim() || undefined,
         code: buildingName.trim().substring(0, 10).toUpperCase().replace(/\s/g, ''),
-        district: '',
+        district: normalizeBuildingDistrict(buildingDistrict),
         province: '',
         ward: '',
       });
@@ -232,8 +237,11 @@ export default function OnboardingWizard() {
             name={buildingName}
             address={buildingAddress}
             error={nameErrors.buildingName}
+            district={buildingDistrict}
+            districtError={nameErrors.buildingDistrict}
             onNameChange={(value) => changeName('buildingName', value, setBuildingName)}
             onAddressChange={setBuildingAddress}
+            onDistrictChange={(value) => changeName('buildingDistrict', value, setBuildingDistrict)}
           />
         );
       case 'apartment':
@@ -426,14 +434,20 @@ function BuildingStep({
   name,
   error,
   address,
+  district,
+  districtError,
   onNameChange,
   onAddressChange,
+  onDistrictChange,
 }: {
   name: string;
   error?: string;
   address: string;
+  district: string;
+  districtError?: string;
   onNameChange: (v: string) => void;
   onAddressChange: (v: string) => void;
+  onDistrictChange: (v: string) => void;
 }) {
   return (
     <div className="space-y-4">
@@ -466,6 +480,13 @@ function BuildingStep({
             onChange={(e) => onAddressChange(e.target.value)}
           />
         </div>
+        <BuildingDistrictField
+          id="building-district"
+          name="buildingDistrict"
+          value={district}
+          onChange={onDistrictChange}
+          error={districtError || undefined}
+        />
       </div>
     </div>
   );
