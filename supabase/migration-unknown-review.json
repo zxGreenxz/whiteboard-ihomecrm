@@ -996,8 +996,14 @@
       "ketLuan": "chua-ap-dung-cho-y",
       "lyLe": "Bổ sung ảnh vào nhiều phiếu qua cùng hàm ghi chứng từ trên web. Hai hàm đang chờ phát hành. Dry-run qua forward lane ở TEST đã rollback. Fixture kiểm hai ảnh trên sáu phiếu, gửi lại và quyền bị từ chối ở phiếu cuối.",
       "bangChung": [
-        {"duong_dan": "supabase/migrations/20261129101324_hermes_voucher_photo_batch_v1.sql", "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_voucher_photo_batch_v1("},
-        {"duong_dan": "infra/hermes-broker/expense-photo-sql.test.mjs", "trich_doan": "denied sixth voucher rolls back all writes"}
+        {
+          "duong_dan": "supabase/migrations/20261129101324_hermes_voucher_photo_batch_v1.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_voucher_photo_batch_v1("
+        },
+        {
+          "duong_dan": "infra/hermes-broker/expense-photo-sql.test.mjs",
+          "trich_doan": "denied sixth voucher rolls back all writes"
+        }
       ]
     },
     "supabase/migrations/20261128165901_hermes_expense_photo_write_v1.sql": {

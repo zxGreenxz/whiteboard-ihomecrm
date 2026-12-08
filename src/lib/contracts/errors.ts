@@ -116,6 +116,9 @@ const MA_SQLSTATE: Readonly<Record<string, ErrorCategory>> = {
   HS001: "conflict",
   // Bảng kê viết chưa đủ phiếu hoặc ảnh. SQL hoàn tác cả lô và xử lý mã này bên trong giao dịch.
   HS002: "internal_invariant",
+  // Lính canh nội bộ, không ra client: Đợt 5 quy tắc công ty (20261205153214, app_private.hermes_rule_category_check_v1) ném HR001 để lùi
+  // lượt UPDATE thử từ khoá hạng mục về savepoint, và chính hàm bắt (WHEN SQLSTATE 'HR001'); lọt ra tới client là chốt chặn vỡ.
+  HR001: "internal_invariant",
   // C07 (20261026234255): HC001 = tập dượt kiểm hoãn của bước ghi hoá đơn Hermes sau khi chốt biên nhận (SET CONSTRAINTS ALL IMMEDIATE rồi
   // tự lùi); chính hàm bắt (WHEN SQLSTATE 'HC001'), không ra tới client — lọt ra là chốt chặn vỡ.
   HC001: "internal_invariant",
