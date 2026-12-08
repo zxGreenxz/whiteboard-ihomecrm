@@ -14,8 +14,11 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-/** The non-exportable key remains in AndroidKeyStore; each write uses a fresh GCM IV. */
-final class SecureStorage {
+/**
+ * The non-exportable key remains in AndroidKeyStore; each write uses a fresh GCM IV. Public for the
+ * call log (vn.ihome.cuocgoi), which keeps its own state under its own preferences and purpose.
+ */
+public final class SecureStorage {
     private static final String ALIAS = "vn.ihome.diemdanh.storage.v1";
 
     private SecureStorage() {}
@@ -36,7 +39,7 @@ final class SecureStorage {
         return (SecretKey) store.getKey(ALIAS, null);
     }
 
-    static String encrypt(String value, String purpose) throws Exception {
+    public static String encrypt(String value, String purpose) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key());
         cipher.updateAAD(purpose.getBytes(StandardCharsets.UTF_8));
@@ -47,7 +50,7 @@ final class SecureStorage {
         return Base64.encodeToString(buffer.array(), Base64.NO_WRAP);
     }
 
-    static String decrypt(String encoded, String purpose) throws Exception {
+    public static String decrypt(String encoded, String purpose) throws Exception {
         byte[] bytes = Base64.decode(encoded, Base64.NO_WRAP);
         if (bytes.length < 29 || bytes[0] != 12) {
             throw new GeneralSecurityException("Dữ liệu mã hóa không hợp lệ.");

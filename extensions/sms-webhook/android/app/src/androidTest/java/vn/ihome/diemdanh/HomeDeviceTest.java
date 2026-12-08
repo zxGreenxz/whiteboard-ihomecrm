@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 
+import vn.ihome.cuocgoi.CallPolicy;
 import vn.ihome.smsgateway.BuildConfig;
 import vn.ihome.smsgateway.GatewayFixtures;
 import vn.ihome.smsgateway.GatewaySettings;
@@ -57,7 +58,10 @@ public final class HomeDeviceTest {
     static final String GATEWAY_NOT_CONFIGURED = "Chưa cấu hình.";
     static final String GATEWAY_PAUSED = "Đang tạm dừng.";
     static final String GATEWAY_ON = "Đã bật chuyển tiếp.";
+    static final String CALL_NOT_PAIRED = CallPolicy.homeLine(CallPolicy.Status.NOT_PAIRED);
+    static final String CALL_NOTE = "Gửi số, giờ gọi và thời lượng về CRM khi bạn bật.";
     private static final String CHECKIN_CARD = "Điểm danh";
+    private static final String CALL_CARD = "Cuộc gọi";
     private static final String GATEWAY_CARD = "Biến động số dư";
     /** Passes the gateway's own validation; .test is reserved, so no server can ever answer it. */
     private static final String ENDPOINT = "https://example.test/webhook";
@@ -66,7 +70,8 @@ public final class HomeDeviceTest {
     private static final String BANK_APP = "fixture.bank";
     private static final String[] GATEWAY_WORK = {"sms-outbox-recovery", "sms-outbox"};
     private static final String[] HEARTBEAT_WORK = {"gateway-heartbeat-periodic", "gateway-heartbeat-immediate"};
-    private static final String[] CHECKIN_WORK = {"diemdanh-outbox", "diemdanh-safety-net"};
+    /** Check-in and the call log that rides on it; nothing of either may run on an unpaired phone. */
+    private static final String[] CHECKIN_WORK = {"diemdanh-outbox", "diemdanh-safety-net", "cuocgoi-trigger"};
 
     private Instrumentation instrumentation;
     private Context context;
@@ -135,21 +140,26 @@ public final class HomeDeviceTest {
 
     // ---- Status lines ----------------------------------------------------------------------
 
-    @Test public void anUnpairedUnconfiguredPhoneSeesBothCardsAndNothingIsArmed() throws Exception {
+    @Test public void anUnpairedUnconfiguredPhoneSeesAllThreeCardsAndNothingIsArmed() throws Exception {
+        // Drops the cancelled records of earlier tests, so a record found below was enqueued by this visit.
+        WorkManager.getInstance(context).pruneWork().getResult().get();
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
             Fixtures.waitForText(scenario, NOT_PAIRED);
             Fixtures.waitForText(scenario, GATEWAY_NOT_CONFIGURED);
             scenario.onActivity(activity -> {
                 View root = activity.getWindow().getDecorView();
                 for (String text : new String[]{"iHome Gateway", "Phiên bản " + BuildConfig.VERSION_NAME,
-                        CHECKIN_CARD, NOT_PAIRED, GATEWAY_CARD, "Chỉ dành cho máy được giao nhận tin ngân hàng.",
-                        GATEWAY_NOT_CONFIGURED}) {
+                        CHECKIN_CARD, NOT_PAIRED, CALL_CARD, CALL_NOTE, CALL_NOT_PAIRED, GATEWAY_CARD,
+                        "Chỉ dành cho máy được giao nhận tin ngân hàng.", GATEWAY_NOT_CONFIGURED}) {
                     assertNotNull(text, findExact(root, text));
                 }
             });
             instrumentation.waitForIdleSync();
             assertFalse("An unpaired phone arms nothing", SlotScheduler.isArmed(context));
             assertFalse(slotAlarmPending(automation));
+            for (String name : CHECKIN_WORK) {
+                assertTrue(name, WorkManager.getInstance(context).getWorkInfosForUniqueWork(name).get().isEmpty());
+            }
             assertTrue("Home asks for nothing, so nothing may cover it", inFront(scenario));
         }
     }
@@ -283,6 +293,7 @@ public final class HomeDeviceTest {
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
             Fixtures.waitForText(scenario, "Đã ghép máy");
             openThenGoBack(scenario, CHECKIN_CARD, MainActivity.class.getName());
+            openThenGoBack(scenario, CALL_CARD, vn.ihome.cuocgoi.MainActivity.class.getName());
             openThenGoBack(scenario, GATEWAY_CARD, vn.ihome.smsgateway.MainActivity.class.getName());
         }
     }

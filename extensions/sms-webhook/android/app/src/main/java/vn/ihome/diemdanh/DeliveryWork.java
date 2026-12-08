@@ -26,15 +26,20 @@ import java.util.function.BooleanSupplier;
 
 import javax.net.ssl.HttpsURLConnection;
 
+import vn.ihome.cuocgoi.CallFeature;
 import vn.ihome.smsgateway.BuildConfig;
 
-/** Sends the outbox; a record is done only after a receipt pinned to its id. */
+/**
+ * Sends the outbox, check-in records and call-log calls alike; a record is done only after a
+ * receipt pinned to its id.
+ */
 public final class DeliveryWork extends Worker {
     private static final String TAG = "DiemDanhDelivery";
     private static final String UNIQUE_NAME = "diemdanh-outbox";
     private static final int BATCH = 30;
     private static final int MAX_RECEIPT_BYTES = 16 * 1024;
-    private static final ReentrantLock SENDING = new ReentrantLock();
+    /** One drain at a time; package-private so a device test that drains in its own thread can hold it. */
+    static final ReentrantLock SENDING = new ReentrantLock();
 
     /** Replaced by a fake in the device tests so they never reach a server. */
     static volatile Transport transport = new HttpsTransport();
@@ -170,13 +175,18 @@ public final class DeliveryWork extends Worker {
         if (!configuration.markRevoked(refusedToken).revoked) return false;
         SlotScheduler.cancel(context);
         SafetyNetWork.cancel(context);
+        CallFeature.stop(context);
         return true;
     }
 
-    /** No more captures, but SafetyNetWork keeps asking so a valid receipt can bring them back. */
+    /**
+     * No more captures and no more reading of the call log, but SafetyNetWork keeps asking so a
+     * valid receipt can bring them back.
+     */
     private static boolean suspend(Context context, CheckinSettings configuration, String refusedToken) {
         if (!configuration.markSuspended(refusedToken).suspended) return false;
         SlotScheduler.cancel(context);
+        CallFeature.stop(context);
         return true;
     }
 

@@ -89,10 +89,11 @@ run_on_api() {
 
   # The two probes need a fresh install and separate processes, so they run by themselves below.
   # The bank-message suite stays on the target release, the only one it has ever been verified on;
-  # the check-in and Home suites run on every release listed above.
+  # the check-in, call-log and Home suites run on every release listed above.
   local excluded='vn.ihome.diemdanh.CleanInstallProbe,vn.ihome.diemdanh.HomeCleanInstallProbe'
-  local suites=(vn/ihome/diemdanh/DiemDanhDeviceTest vn/ihome/diemdanh/HomeDeviceTest)
-  local shots=(diemdanh-setup diemdanh-status diemdanh-home diemdanh-steps diemdanh-home-clean)
+  local suites=(vn/ihome/diemdanh/DiemDanhDeviceTest vn/ihome/diemdanh/HomeDeviceTest vn/ihome/cuocgoi/CuocGoiDeviceTest)
+  local shots=(diemdanh-setup diemdanh-status diemdanh-home diemdanh-steps diemdanh-home-clean
+               cuocgoi-company-off cuocgoi-off cuocgoi-status cuocgoi-home)
   if (( api == 35 )); then
     suites+=(vn/ihome/smsgateway/GatewayDeviceTest)
     shots+=(gateway-setup gateway-status)

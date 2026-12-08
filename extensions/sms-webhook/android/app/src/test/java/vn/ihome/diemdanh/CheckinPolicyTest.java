@@ -436,6 +436,19 @@ public final class CheckinPolicyTest {
         assertThrows(IllegalArgumentException.class, () -> CheckinPolicy.pairEvent(DEVICE, "abc", "2026-01-05T01:00:00Z", new JSONObject()));
     }
 
+    @Test public void theDeviceBlockMayCarryTheCallLogStateOnlyAsOneOfThreeWords() throws Exception {
+        for (String value : new String[]{"on", "off", "denied"}) {
+            CheckinPolicy.validateEvent(ping(freshFix()).put("device", device().put("callLog", value)));
+            CheckinPolicy.stateEvent(DEVICE, "2026-01-05T01:00:00Z", device().put("callLog", value));
+        }
+        for (Object value : new Object[]{"yes", "", "ON", true, 1, JSONObject.NULL, new JSONObject()}) {
+            JSONObject event = ping(freshFix()).put("device", device().put("callLog", value));
+            assertThrows(String.valueOf(value), IllegalArgumentException.class, () -> CheckinPolicy.validateEvent(event));
+        }
+        // The key is optional: a block without it is the block of 2.0.0 and stays valid.
+        assertFalse(ping(freshFix()).getJSONObject("device").has("callLog"));
+    }
+
     // Capture diagnostics: the optional "diag" block of a ping, checked as strictly as the server does.
 
     // Copied verbatim from DIAG_SAMPLE in supabase/functions/gps-checkin-ingest/index.test.ts: one

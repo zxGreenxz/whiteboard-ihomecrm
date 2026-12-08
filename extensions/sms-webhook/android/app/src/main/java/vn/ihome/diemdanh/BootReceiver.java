@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.util.Log;
 
+import vn.ihome.cuocgoi.CallFeature;
+
 /** Alarms do not survive a reboot or app update, so the schedule is rebuilt here. */
 public final class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
@@ -20,5 +22,8 @@ public final class BootReceiver extends BroadcastReceiver {
         } catch (RuntimeException error) {
             Log.w("DiemDanhBoot", "re-arm failed: " + error.getClass().getSimpleName());
         }
+        // A restart is not a new start of the call log: calls made while the phone was off are still
+        // sent, and the trigger on the log is set again. Does nothing on a phone that is not paired.
+        CallFeature.heal(app);
     }
 }

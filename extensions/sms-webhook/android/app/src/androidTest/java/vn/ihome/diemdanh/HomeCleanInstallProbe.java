@@ -36,6 +36,7 @@ public final class HomeCleanInstallProbe {
         DeliveryWork.transport = (endpoint, token, id, payload) -> new DeliveryWork.HttpResult(503, "", "application/json");
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
             Fixtures.waitForText(scenario, HomeDeviceTest.NOT_PAIRED);
+            Fixtures.waitForText(scenario, HomeDeviceTest.CALL_NOT_PAIRED);
             Fixtures.waitForText(scenario, HomeDeviceTest.GATEWAY_NOT_CONFIGURED);
             instrumentation.waitForIdleSync();
             // A permission prompt is a separate screen on top; leave it time to arrive before looking.
@@ -45,7 +46,7 @@ public final class HomeCleanInstallProbe {
             // The premise of the line above: had these been granted already, no prompt would prove nothing.
             for (String permission : new String[]{Manifest.permission.RECEIVE_SMS,
                     Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
-                    Manifest.permission.ACCESS_BACKGROUND_LOCATION}) {
+                    Manifest.permission.ACCESS_BACKGROUND_LOCATION, Manifest.permission.READ_CALL_LOG}) {
                 assertEquals(permission, PackageManager.PERMISSION_DENIED, context.checkSelfPermission(permission));
             }
             if (Build.VERSION.SDK_INT >= 33) {
@@ -55,7 +56,7 @@ public final class HomeCleanInstallProbe {
 
             assertFalse("An unpaired phone arms nothing", SlotScheduler.isArmed(context));
             assertFalse(HomeDeviceTest.slotAlarmPending(automation));
-            for (String work : new String[]{"diemdanh-outbox", "diemdanh-safety-net", "sms-outbox",
+            for (String work : new String[]{"diemdanh-outbox", "diemdanh-safety-net", "cuocgoi-trigger", "sms-outbox",
                     "sms-outbox-recovery", "gateway-heartbeat-periodic", "gateway-heartbeat-immediate",
                     "gateway-heartbeat-delivery"}) {
                 assertTrue(work, WorkManager.getInstance(context).getWorkInfosForUniqueWork(work).get().isEmpty());

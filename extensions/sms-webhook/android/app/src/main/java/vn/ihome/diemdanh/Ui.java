@@ -79,7 +79,7 @@ public final class Ui {
         return view;
     }
 
-    static Button button(LinearLayout parent, String label, boolean primary, Runnable action) {
+    public static Button button(LinearLayout parent, String label, boolean primary, Runnable action) {
         android.content.Context context = parent.getContext();
         Button view = new Button(context);
         view.setText(label);

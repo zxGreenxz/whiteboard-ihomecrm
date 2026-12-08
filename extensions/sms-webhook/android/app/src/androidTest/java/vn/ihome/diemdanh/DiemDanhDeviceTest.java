@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import vn.ihome.cuocgoi.CallPolicy;
 import vn.ihome.smsgateway.BuildConfig;
 
 import static org.junit.Assert.*;
@@ -115,6 +116,26 @@ public final class DiemDanhDeviceTest {
         String first = settings.beginPairing("ABCDEFGH23");
         assertEquals("A lost receipt replays the same credential", first, settings.beginPairing("ABCDEFGH23"));
         assertNotEquals(first, settings.beginPairing("HGFEDCBA23"));
+    }
+
+    @Test public void aBusyPhoneLineNeverPushesTheRecentSlotsOffTheCheckInScreen() throws Exception {
+        CheckinSettings.State state = Fixtures.pair(settings, Fixtures.quietSettings(3));
+        long slotMs = Instant.parse("2026-01-05T01:30:00Z").toEpochMilli();
+        for (int slot = 0; slot < 5; slot++) {
+            queue.markSent(enqueuePing(state, slotMs + slot * 15L * 60_000L), "accepted");
+        }
+        // Sent after the slots, so a trim over all records together would remove the slots first.
+        long dateMs = System.currentTimeMillis() - 60L * 60_000L;
+        for (int call = 0; call < QueueStore.KEEP_SENT + 5; call++) {
+            long startedMs = dateMs + call * 1_000L;
+            JSONObject event = CallPolicy.callEvent(state.deviceId, System.currentTimeMillis(), 0L, startedMs,
+                    1, 10L, "0900000001", CallPolicy.PRESENTATION_ALLOWED);
+            queue.enqueueCall(state, event.getString("id"), event.toString(), startedMs);
+            queue.markSent(event.getString("id"), "accepted");
+        }
+        assertEquals("Every sent slot is still counted", 5, queue.stats().sent);
+        assertEquals(5, queue.recentSlots(10).size());
+        assertEquals("Calls keep a history of their own of the same length", QueueStore.KEEP_SENT, queue.callStats().sent);
     }
 
     // ---- Delivery --------------------------------------------------------------------------
