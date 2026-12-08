@@ -92,7 +92,8 @@ export function useRoomImpression<T extends HTMLElement = HTMLDivElement>(
             track.track("impression", {
               room_id: room.id,
               room_code: room.code,
-              room_name: room.no != null ? String(room.no) : undefined,
+              // Chữ hiển thị của phòng (mã phòng), không phải chữ số rút từ tên ("PARIS 5" → 5).
+              room_name: room.code?.trim() || (room.no != null ? String(room.no) : undefined),
               building_id: room.buildingId,
               building_name: room.buildingName,
             });

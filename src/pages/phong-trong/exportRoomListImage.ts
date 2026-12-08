@@ -336,26 +336,36 @@ function toBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 /**
- * Dựng và tải ảnh danh sách phòng trống. Trả về số phòng đã đưa vào ảnh để
- * chỗ gọi báo toast cho đúng (0 phòng thì không tải file rỗng).
+ * Dựng ảnh danh sách phòng trống thành một tệp PNG (chưa giao đi đâu). null khi không có
+ * phòng nào để xuất. Trang /r/:token tự chọn cách giao: chia sẻ, tải về hay lớp phủ nhấn giữ.
  */
-export async function downloadRoomListImage(buildings: Building[], now = new Date()): Promise<number> {
+export async function createRoomListImageFile(buildings: Building[], now = new Date()): Promise<{ file: File; rooms: number } | null> {
   const table = buildRoomListTable(buildings);
-  if (!table.totalRooms) return 0;
+  if (!table.totalRooms) return null;
 
   await ensureFonts();
   const canvas = drawRoomListImage(table);
   const blob = await toBlob(canvas);
+  return { file: new File([blob], exportFileName(now), { type: "image/png" }), rooms: table.totalRooms };
+}
 
-  const url = URL.createObjectURL(blob);
+/**
+ * Dựng và tải ảnh danh sách phòng trống (màn Sale phòng trên máy tính). Trả về số phòng đã
+ * đưa vào ảnh để chỗ gọi báo toast cho đúng (0 phòng thì không tải file rỗng).
+ */
+export async function downloadRoomListImage(buildings: Building[], now = new Date()): Promise<number> {
+  const out = await createRoomListImageFile(buildings, now);
+  if (!out) return 0;
+
+  const url = URL.createObjectURL(out.file);
   const a = document.createElement("a");
   a.href = url;
-  a.download = exportFileName(now);
+  a.download = out.file.name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   // Chờ hết nhịp hiện tại rồi mới thu hồi URL (Safari huỷ tải nếu revoke ngay).
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 
-  return table.totalRooms;
+  return out.rooms;
 }

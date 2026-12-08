@@ -16,6 +16,7 @@ import {
 import { applyStoredLayout, type StoredFloorLayout } from "./floorLayoutShared";
 import { EXIT_HOLD_SALE_FACT, isExitHeld, parseRoomExitHold } from "./exitHold";
 import { hasPrecontractDeposit, parseRoomDepositHold } from "./depositHold";
+import { roomSortNo } from "./roomLabel";
 
 /** Bucket Storage PUBLIC cho ảnh sale (phòng + tòa). Ảnh thường lưu dạng URL đầy đủ
  *  (imageUrl pass-through); bucket dùng khi giá trị là storage PATH. */
@@ -26,8 +27,8 @@ export interface RpcBuilding {
   id: string;
   name: string;
   code: string | null;
-  area_ids?: string[] | null;   // các khu chứa toà (N-N) — tên tra từ payload.areas
-  district: string | null;      // "Quận …" — dùng cho bộ lọc Quận ở header
+  area_ids?: string[] | null;   // cụm quản lý nội bộ (N-N) — KHÔNG dùng cho bộ lọc; máy chủ sắp bỏ
+  district: string | null;      // "Quận …" — nguồn DUY NHẤT của bộ lọc Khu vực (trống → "Khác")
   ward: string | null;
   address: string | null;       // RPC đã ghép địa chỉ đầy đủ
   total_floors: number | null;
@@ -81,7 +82,7 @@ export interface RpcRoom {
 }
 export interface RpcContact { name: string | null; phone: string | null }
 export interface RpcPayload {
-  areas?: { id: string; name: string }[];
+  areas?: { id: string; name: string }[]; // cụm quản lý nội bộ — tuỳ chọn (máy chủ sắp bỏ trả), không hiển thị
   buildings: RpcBuilding[];
   rooms: RpcRoom[];
   contact?: RpcContact | null;
@@ -172,11 +173,6 @@ function toAmenities(raw: unknown): string[] {
   if (raw && typeof raw === "object") return Object.keys(raw).filter((k) => (raw as Record<string, unknown>)[k]);
   return [];
 }
-/** Số phòng từ name/code ("501" -> 501); không có chữ số thì dùng fallback. */
-function roomNo(r: RpcRoom, fallback: number): number {
-  const digits = String(r.name ?? r.code ?? "").replace(/\D/g, "");
-  return digits ? Number(digits) : fallback;
-}
 /** "2026-06-30" -> "30/06" (đúng định dạng availDate của UI). */
 // Nhận cả `undefined`: `pass_avail_date` là trường TUỲ CHỌN của RpcRoom (RPC cũ
 // không trả), nên kiểu thật ở chỗ gọi là `string | null | undefined`. Thân hàm đã
@@ -204,16 +200,10 @@ export function mapPayloadToBuildings(payload: RpcPayload | null | undefined, op
     roomsByB.set(r.building_id, arr);
   }
 
-  // Tra tên khu từ payload.areas (RPC chỉ trả area_ids per toà — N-N)
-  const areaNameById = new Map(
-    (payload.areas ?? []).map((a) => [a.id, a.name] as const),
-  );
-
   return payload.buildings.map((b) => {
-    const firstAreaName = (b.area_ids ?? [])
-      .map((id) => areaNameById.get(id))
-      .find(Boolean);
-    const district = b.district || firstAreaName || b.ward || "Khác";
+    // Hàng lọc «Khu vực» chỉ theo địa lý. KHÔNG lấy payload.areas: đó là CỤM QUẢN LÝ nội bộ
+    // (HUY, JOEY, NATHAN…) — toà trống quận từng hiện «JOEY» cho khách. Không lấy phường.
+    const district = b.district?.trim() || "Khác";
     const address = b.address || district;
     const rawRooms = roomsByB.get(b.id) ?? [];
 
@@ -238,7 +228,8 @@ export function mapPayloadToBuildings(payload: RpcPayload | null | undefined, op
           availableOn: rr.avail_date, expectedReadyOn: rr.expected_ready_on });
       return {
         id: rr.id,
-        no: roomNo(rr, rr.floor * 100 + i + 1),
+        // `no` chỉ để sắp xếp (chữ số của mã rồi của tên); chữ hiển thị là roomLabel (mã phòng).
+        no: roomSortNo(rr.code, rr.name, rr.floor * 100 + i + 1),
         code: rr.code || rr.name || rr.id.slice(0, 6),
         buildingId: b.id,
         buildingName: b.name,

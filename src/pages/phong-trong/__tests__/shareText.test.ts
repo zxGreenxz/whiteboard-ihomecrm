@@ -43,6 +43,18 @@ describe('tin «Chia sẻ» gửi khách', () => {
     for (const secret of SECRETS) expect(text, secret).not.toContain(secret);
   });
 
+  it('không bao giờ chứa thưởng sale, kể cả khi reader trong app có sale_bonus_note', () => {
+    const withBonus = mapPayloadToBuildings(parseRoomSalePayload({
+      ...payload,
+      rooms: [{ ...payload.rooms[2], sale_bonus_note: 'Thưởng sale 500k', sale_note: 'Giảm 200k tháng đầu' }],
+    }), { includeInternal: true })[0].rooms[0];
+    expect(withBonus.saleBonus).toBe('Thưởng sale 500k'); // có trong dữ liệu nội bộ…
+    const text = buildShareText(withBonus);
+    expect(text).toContain('• Khuyến mãi: Giảm 200k tháng đầu');
+    expect(text).not.toContain('500k'); // …nhưng không ra tin gửi khách
+    expect(text).not.toMatch(/thưởng|hoa hồng/i);
+  });
+
   it('phòng trống: nội dung tin như trước (giá, nội thất, địa chỉ rút gọn)', () => {
     expect(buildShareText(roomOf('trong'))).toBe([
       '🏠 Toà A — Phòng 301', '• Giá: 4 triệu/tháng', '• Tình trạng: Trống sẵn', '• Nội thất: máy lạnh', '• Địa chỉ: 102 Lê Văn Thọ',
