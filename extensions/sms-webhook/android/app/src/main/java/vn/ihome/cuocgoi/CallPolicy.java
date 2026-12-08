@@ -76,17 +76,27 @@ public final class CallPolicy {
     }
 
     /**
-     * The number as sent, or null: a hidden, restricted or unknown caller is never sent, and neither
-     * is anything outside printable ASCII. A number left empty after cleaning is null as well.
+     * The number as sent, or null: a hidden, restricted or unknown caller is never sent. A digit of
+     * any script becomes its ASCII digit; anything else outside printable ASCII is dropped. A number
+     * without a single digit left is null as well.
      */
     public static String cleanNumber(String raw, int presentation) {
         if (presentation != PRESENTATION_ALLOWED || raw == null) return null;
         StringBuilder out = new StringBuilder();
-        for (int index = 0; index < raw.length() && out.length() < MAX_NUMBER_CHARS; index++) {
-            char value = raw.charAt(index);
-            if (value >= 0x20 && value <= 0x7E) out.append(value);
+        boolean anyDigit = false;
+        int index = 0;
+        while (index < raw.length() && out.length() < MAX_NUMBER_CHARS) {
+            int point = raw.codePointAt(index);
+            index += Character.charCount(point);
+            int digit = Character.digit(point, 10);
+            if (digit >= 0) {
+                out.append((char) ('0' + digit));
+                anyDigit = true;
+            } else if (point >= 0x20 && point <= 0x7E) {
+                out.append((char) point);
+            }
         }
-        return out.length() == 0 ? null : out.toString();
+        return anyDigit ? out.toString() : null;
     }
 
     public static long durationSec(long raw) {
@@ -107,6 +117,14 @@ public final class CallPolicy {
     }
 
     /**
+     * When the call began on the corrected clock, never later than {@code nowMs}, the moment it is
+     * read: a phone clock set ahead must not date a call after its own recordedAt.
+     */
+    public static long startedMs(long dateMs, long offsetMs, long nowMs) {
+        return Math.min(dateMs + offsetMs, nowMs);
+    }
+
+    /**
      * The call.log event for one row. {@code nowMs} is the corrected clock when the row is read and
      * {@code offsetMs} the server clock offset now; {@code dateMs} is the row's own DATE.
      */
@@ -115,7 +133,7 @@ public final class CallPolicy {
         String type = type(callLogType);
         String number = cleanNumber(rawNumber, presentation);
         JSONObject call = new JSONObject();
-        call.put("startedAt", CheckinPolicy.formatInstant(dateMs + offsetMs));
+        call.put("startedAt", CheckinPolicy.formatInstant(startedMs(dateMs, offsetMs, nowMs)));
         call.put("type", type);
         call.put("durationSec", durationSec(rawDurationSec));
         call.put("number", number == null ? JSONObject.NULL : number);
@@ -168,6 +186,48 @@ public final class CallPolicy {
         return true;
     }
 
+    // ---- The mark: where reading resumes -----------------------------------------------------
+
+    /**
+     * Rows above {@code lastId} are new, unless their DATE is before {@code sinceMs}, the phone's
+     * clock (the clock of CallLog.DATE) when the feature last became active.
+     */
+    public static final class Mark {
+        public final long lastId;
+        public final long sinceMs;
+
+        Mark(long lastId, long sinceMs) {
+            this.lastId = lastId;
+            this.sinceMs = sinceMs;
+        }
+    }
+
+    /**
+     * The mark after one look at the newest _ID of the log, or null to keep it as it is.
+     * <ul>
+     * <li>Not yet marked for this pairing (just turned on, permission back, company back, account
+     * allowed again, paired again): the newest row and this moment.</li>
+     * <li>An answer of 0 never lowers the mark: Android or the phone maker can show an app an
+     * empty log without taking its permission, and that is not a cleared log.</li>
+     * <li>A newest row below the mark means rows were deleted: the mark follows it down so a call
+     * written later is not passed over, and the time stays, so the rows read again are no older.</li>
+     * </ul>
+     */
+    public static Mark nextMark(boolean marked, long lastId, long sinceMs, long newestId, long nowMs) {
+        if (!marked) return new Mark(Math.max(0L, newestId), nowMs);
+        if (newestId > 0L && newestId < lastId) return new Mark(newestId, sinceMs);
+        return null;
+    }
+
+    /**
+     * A row above the mark but dated before it is never sent: a restored backup or an imported log
+     * brings old calls back under new _IDs. A clock set back after the mark makes new calls look
+     * older too; those are then missed, which is the side to err on, since history is never sent.
+     */
+    public static boolean beforeMark(long dateMs, long sinceMs) {
+        return dateMs < sinceMs;
+    }
+
     // ---- What the server and the phone allow -------------------------------------------------
 
     /** settings.callLog of a receipt. A server that predates the feature sends no such object. */
@@ -202,6 +262,17 @@ public final class CallPolicy {
         if (!optIn) return Status.OFF;
         if (!granted) return Status.NO_PERMISSION;
         return Status.SENDING;
+    }
+
+    /**
+     * Whether Android will not show its permission dialog again, judged from one answer. No answer
+     * (the dialog was closed or interrupted) says nothing. A refusal is final when Android offers no
+     * explanation any more although it did before this request, or after an earlier refusal; a
+     * refusal with no explanation either side and none before is a dismissed dialog on Android 11+.
+     */
+    public static boolean refusedForGood(boolean answered, boolean granted, boolean explainedBefore,
+                                         boolean explainedAfter, boolean refusedEarlier) {
+        return answered && !granted && !explainedAfter && (explainedBefore || refusedEarlier);
     }
 
     // ---- Text --------------------------------------------------------------------------------

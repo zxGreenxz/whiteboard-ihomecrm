@@ -56,7 +56,7 @@ public final class HomeCleanInstallProbe {
 
             assertFalse("An unpaired phone arms nothing", SlotScheduler.isArmed(context));
             assertFalse(HomeDeviceTest.slotAlarmPending(automation));
-            for (String work : new String[]{"diemdanh-outbox", "diemdanh-safety-net", "cuocgoi-trigger", "sms-outbox",
+            for (String work : new String[]{"diemdanh-outbox", "diemdanh-safety-net", "cuocgoi-trigger", "cuocgoi-heal", "sms-outbox",
                     "sms-outbox-recovery", "gateway-heartbeat-periodic", "gateway-heartbeat-immediate",
                     "gateway-heartbeat-delivery"}) {
                 assertTrue(work, WorkManager.getInstance(context).getWorkInfosForUniqueWork(work).get().isEmpty());

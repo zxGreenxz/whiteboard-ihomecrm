@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -36,8 +37,12 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_CALL_LOG = 301;
     private static final long REFRESH_MS = 8_000L;
     private static final String UI_PREFERENCES = "cuocgoi_ui";
-    /** Android answered a request without asking: it will not show the dialog again. */
+    /** Android refused for good: it will not show the dialog again. */
     private static final String PREF_BLOCKED = "blocked";
+    /** The person refused once on this phone, so a later refusal without explanation is final. */
+    private static final String PREF_REFUSED = "refused";
+    /** Whether Android offered an explanation just before the last request. */
+    private static final String PREF_EXPLAINED = "explained";
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -133,7 +138,7 @@ public final class MainActivity extends Activity {
             try {
                 Snapshot snapshot = new Snapshot();
                 snapshot.status = CallFeature.status(this);
-                snapshot.optIn = new CallSettings(this).load().optIn;
+                snapshot.optIn = CallFeature.optedIn(this);
                 QueueStore queue = new QueueStore(this);
                 snapshot.stats = queue.callStats();
                 snapshot.lastSentMs = queue.lastSentCallMs();
@@ -197,8 +202,11 @@ public final class MainActivity extends Activity {
         disableButton.setVisibility(snapshot.optIn ? View.VISIBLE : View.GONE);
 
         QueueStore.Stats stats = snapshot.stats;
-        statsCard.setVisibility(snapshot.optIn || stats.sent + stats.pending + stats.failed > 0 ? View.VISIBLE : View.GONE);
-        sentLine.setText("Đã gửi " + stats.sent + " cuộc · đang chờ " + stats.pending + " · lỗi " + stats.failed);
+        statsCard.setVisibility(snapshot.optIn || stats.sent + stats.pending + stats.failed + stats.ignored > 0
+                ? View.VISIBLE : View.GONE);
+        // Counts only what the CRM kept; a call it answered but did not keep is named apart.
+        sentLine.setText("Đã gửi " + stats.sent + " cuộc · đang chờ " + stats.pending + " · lỗi " + stats.failed
+                + (stats.ignored > 0 ? " · CRM bỏ qua " + stats.ignored : ""));
         lastLine.setText("Cuộc gọi gần nhất đã gửi: " + (snapshot.lastSentMs > 0L
                 ? CheckinPolicy.slotLabel(snapshot.lastSentMs, snapshot.nowMs, CheckinPolicy.VIETNAM) : "chưa có"));
         failedCard.setVisibility(stats.failed > 0 ? View.VISIBLE : View.GONE);
@@ -215,20 +223,31 @@ public final class MainActivity extends Activity {
             enable();
             return;
         }
+        // Kept in preferences: the screen may be recreated while Android's dialog is shown.
+        getSharedPreferences(UI_PREFERENCES, MODE_PRIVATE).edit().putBoolean(PREF_EXPLAINED,
+                shouldShowRequestPermissionRationale(Manifest.permission.READ_CALL_LOG)).apply();
         requestPermissions(new String[]{Manifest.permission.READ_CALL_LOG}, REQUEST_CALL_LOG);
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode != REQUEST_CALL_LOG) return;
-        boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-        // A refusal without a dialog cannot be undone from here; the screen then points to the settings.
+        boolean answered = grantResults.length > 0;
+        boolean granted = answered && grantResults[0] == PackageManager.PERMISSION_GRANTED;
         if (granted) {
             enable();
             return;
         }
-        getSharedPreferences(UI_PREFERENCES, MODE_PRIVATE).edit().putBoolean(PREF_BLOCKED,
-                !shouldShowRequestPermissionRationale(Manifest.permission.READ_CALL_LOG)).apply();
+        // A refusal for good cannot be undone from here; only then does the screen point to the settings.
+        SharedPreferences preferences = getSharedPreferences(UI_PREFERENCES, MODE_PRIVATE);
+        boolean explainedAfter = shouldShowRequestPermissionRationale(Manifest.permission.READ_CALL_LOG);
+        boolean refusedEarlier = preferences.getBoolean(PREF_REFUSED, false);
+        boolean blocked = CallPolicy.refusedForGood(answered, false, preferences.getBoolean(PREF_EXPLAINED, false),
+                explainedAfter, refusedEarlier);
+        preferences.edit()
+                .putBoolean(PREF_REFUSED, refusedEarlier || (answered && explainedAfter))
+                .putBoolean(PREF_BLOCKED, blocked)
+                .apply();
         load();
     }
 
@@ -261,8 +280,12 @@ public final class MainActivity extends Activity {
 
     private void retryFailed() {
         io.execute(() -> {
-            new QueueStore(this).retryFailedCalls();
-            DeliveryWork.schedule(this);
+            try {
+                new QueueStore(this).retryFailedCalls();
+                DeliveryWork.schedule(this);
+            } catch (RuntimeException error) {
+                runOnUiThread(() -> toast("Chưa gửi lại được. Hãy thử lại."));
+            }
             runOnUiThread(this::load);
         });
     }

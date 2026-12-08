@@ -18,8 +18,9 @@ import vn.ihome.smsgateway.BuildConfig;
 
 /**
  * The call log rides on check-in: the same pairing, credential, outbox and delivery. It reads the
- * log only while paired, allowed by the server, turned on by the person and permitted by Android;
- * whenever it becomes active it starts from the newest row, so no earlier call is ever sent.
+ * log only while paired, allowed by the server, turned on by the person for this pairing and
+ * permitted by Android; whenever it becomes active it starts from the newest row and from that
+ * moment, so no earlier call is ever sent.
  */
 public final class CallFeature {
     private static final String TAG = "CuocGoi";
@@ -30,6 +31,11 @@ public final class CallFeature {
 
     private CallFeature() {}
 
+    /** The pairing an opt-in and a mark belong to: the credential, as the outbox binds records to it. */
+    static String pairing(CheckinSettings.State checkin) {
+        return CheckinPolicy.destinationBinding(BuildConfig.INGEST_ENDPOINT, checkin.token);
+    }
+
     /** Only reads: no permission is requested and nothing is scheduled. */
     public static CallPolicy.Status status(Context context) {
         Context app = context.getApplicationContext();
@@ -37,12 +43,19 @@ public final class CallFeature {
         if (!checkin.paired) return CallPolicy.Status.NOT_PAIRED;
         CallSettings.State local = new CallSettings(app).load();
         return CallPolicy.status(checkin.paired, checkin.revoked, checkin.suspended,
-                CallPolicy.support(checkin.serverSettings()), local.optIn, CallLogReader.granted(app));
+                CallPolicy.support(checkin.serverSettings()), local.optedIn(pairing(checkin)), CallLogReader.granted(app));
+    }
+
+    /** Whether the person turned it on for the current pairing. Only reads. */
+    static boolean optedIn(Context context) {
+        Context app = context.getApplicationContext();
+        CheckinSettings.State checkin = new CheckinSettings(app).load();
+        return checkin.paired && new CallSettings(app).load().optedIn(pairing(checkin));
     }
 
     /**
-     * What opening the app, the safety net and a reboot run: catch up on new calls, and keep the
-     * trigger on the log only while active. An unpaired phone is left alone. Never throws.
+     * What opening the app, the safety net, a reboot and a new pairing run: catch up on new calls,
+     * and keep the trigger on the log only while active. An unpaired phone is left alone. Never throws.
      */
     public static void heal(Context context) {
         Context app = context.getApplicationContext();
@@ -74,8 +87,24 @@ public final class CallFeature {
                 Log.w(TAG, "sync failed: " + error.getClass().getSimpleName());
                 active = true;
             }
-            if (active && !stopped.getAsBoolean()) CallTriggerWork.waitForNextChange(app);
+            if (!active || stopped.getAsBoolean()) return;
+            CallTriggerWork.waitForNextChange(app);
+            // A call that ended while this run read the log changed it before the next trigger was
+            // set; one more look catches it. A change after this look and before the next trigger
+            // watches the log waits for the next change or the safety net.
+            try {
+                if (unread(app)) sync(app);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "second look failed: " + error.getClass().getSimpleName());
+            }
         }
+    }
+
+    private static boolean unread(Context app) {
+        CallSettings.State local = new CallSettings(app).load();
+        if (local.markedFor.isEmpty()) return false;
+        Long newest = CallLogReader.newestId(app);
+        return newest != null && newest > local.lastId;
     }
 
     /**
@@ -88,24 +117,33 @@ public final class CallFeature {
             CheckinSettings.State checkin = new CheckinSettings(app).load();
             CallSettings store = new CallSettings(app);
             CallSettings.State local = store.load();
+            String pairing = pairing(checkin);
+            boolean optedIn = checkin.paired && local.optedIn(pairing);
+            if (!optedIn) {
+                // Off, or turned on by whoever held an earlier pairing: none of those calls is sent,
+                // and that choice does not carry over. The calls go first, so a crash in between
+                // never leaves calls of a choice already undone.
+                new QueueStore(app).dropUnsentCalls();
+                if (!local.optInFor.isEmpty()) store.optOut();
+            }
             CallPolicy.Status status = CallPolicy.status(checkin.paired, checkin.revoked, checkin.suspended,
-                    CallPolicy.support(checkin.serverSettings()), local.optIn, CallLogReader.granted(app));
+                    CallPolicy.support(checkin.serverSettings()), optedIn, CallLogReader.granted(app));
             if (status != CallPolicy.Status.SENDING) {
                 if (!local.markedFor.isEmpty()) store.unmark();
                 return false;
             }
             Long newest = CallLogReader.newestId(app);
             if (newest == null) return false;
-            String pairing = CheckinPolicy.destinationBinding(BuildConfig.INGEST_ENDPOINT, checkin.token);
-            if (!pairing.equals(local.markedFor) || newest < local.lastId) {
-                // Just became active (turned on, permission back, company back, paired again), or the
-                // log was cleared: only calls after this moment are sent.
-                store.mark(pairing, newest);
+            CallPolicy.Mark next = CallPolicy.nextMark(pairing.equals(local.markedFor), local.lastId, local.sinceMs,
+                    newest, System.currentTimeMillis());
+            if (next != null) {
+                // Became active (nothing above the newest row to read yet), or the log lost its top rows.
+                store.mark(pairing, next.lastId, next.sinceMs);
                 return true;
             }
             int[] queued = new int[1];
             try {
-                readNew(app, store, checkin, local.lastId, newest, queued);
+                readNew(app, store, checkin, local, newest, queued);
             } finally {
                 // Also after a failure part-way: what was queued before it is sent.
                 if (queued[0] > 0) DeliveryWork.schedule(app);
@@ -114,17 +152,17 @@ public final class CallFeature {
         }
     }
 
-    private static void readNew(Context app, CallSettings store, CheckinSettings.State checkin, long fromId,
+    private static void readNew(Context app, CallSettings store, CheckinSettings.State checkin, CallSettings.State mark,
                                 long newest, int[] queued) {
         QueueStore queue = new QueueStore(app);
-        long lastId = fromId;
+        long lastId = mark.lastId;
         for (int query = 0; query < MAX_QUERIES && lastId < newest; query++) {
             List<CallLogReader.Row> rows = CallLogReader.after(app, lastId, CallPolicy.BATCH);
             if (rows == null || rows.isEmpty()) break;
             long nowMs = checkin.correctedNow();
             for (CallLogReader.Row row : rows) {
-                long startedMs = row.dateMs + checkin.clockOffsetMs;
-                if (!CallPolicy.tooOld(startedMs, nowMs)) {
+                long startedMs = CallPolicy.startedMs(row.dateMs, checkin.clockOffsetMs, nowMs);
+                if (!CallPolicy.beforeMark(row.dateMs, mark.sinceMs) && !CallPolicy.tooOld(startedMs, nowMs)) {
                     JSONObject event = null;
                     try {
                         event = CallPolicy.callEvent(checkin.deviceId, nowMs, checkin.clockOffsetMs, row.dateMs,
@@ -159,8 +197,10 @@ public final class CallFeature {
         Context app = context.getApplicationContext();
         synchronized (SYNC) {
             CheckinSettings.State checkin = new CheckinSettings(app).load();
-            if (CallPolicy.support(checkin.serverSettings()) != CallPolicy.Support.ENABLED) return status(app);
-            new CallSettings(app).setOptIn(true);
+            if (!checkin.paired || CallPolicy.support(checkin.serverSettings()) != CallPolicy.Support.ENABLED) {
+                return status(app);
+            }
+            new CallSettings(app).optIn(pairing(checkin));
             if (sync(app)) CallTriggerWork.ensure(app);
         }
         reportState(app);
@@ -171,9 +211,11 @@ public final class CallFeature {
     static void disable(Context context) {
         Context app = context.getApplicationContext();
         synchronized (SYNC) {
-            new CallSettings(app).setOptIn(false);
-            CallTriggerWork.cancel(app);
+            // Deleted before the choice is saved: if the app dies in between it still shows on, and
+            // nothing the person turned off is left to send.
             new QueueStore(app).dropUnsentCalls();
+            new CallSettings(app).optOut();
+            CallTriggerWork.cancel(app);
         }
         reportState(app);
     }
@@ -200,7 +242,8 @@ public final class CallFeature {
             JSONObject settings = checkin.serverSettings();
             if (CallPolicy.support(settings) == CallPolicy.Support.UNSUPPORTED) return;
             Context app = context.getApplicationContext();
-            CallPolicy.putDeviceValue(device, settings, new CallSettings(app).load().optIn, CallLogReader.granted(app));
+            boolean optedIn = new CallSettings(app).load().optedIn(pairing(checkin));
+            CallPolicy.putDeviceValue(device, settings, optedIn, CallLogReader.granted(app));
         } catch (JSONException | RuntimeException error) {
             Log.w(TAG, "device state without call log: " + error.getClass().getSimpleName());
         }

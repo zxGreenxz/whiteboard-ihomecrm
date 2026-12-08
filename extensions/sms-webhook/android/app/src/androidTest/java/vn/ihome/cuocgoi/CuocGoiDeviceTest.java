@@ -8,6 +8,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.provider.CallLog;
@@ -115,23 +116,28 @@ public final class CuocGoiDeviceTest {
         assertFalse("Nothing is read before the person turns it on", CallFeature.sync(context));
         assertTrue(pendingCalls().isEmpty());
 
+        long turnedOnAt = System.currentTimeMillis();
         assertEquals(CallPolicy.Status.SENDING, CallFeature.enable(context));
-        assertTrue(calls.load().optIn);
+        assertTrue(CallFeature.optedIn(context));
         assertEquals("The mark is the newest row at the moment it is turned on", markId, calls.load().lastId);
+        long since = calls.load().sinceMs;
+        assertTrue("...and that moment", since >= turnedOnAt && since <= System.currentTimeMillis());
         assertTrue("Calls from before turning it on are never queued", pendingCalls().isEmpty());
         awaitTrigger(true);
 
-        long incomingAt = now - 5L * MINUTE_MS;
-        long missedAt = now - 4L * MINUTE_MS;
-        long hiddenAt = now - 3L * MINUTE_MS;
+        long incomingAt = afterMark(1L);
+        long missedAt = afterMark(2L);
+        long hiddenAt = afterMark(3L);
         seed("0900000001", 1, incomingAt, 42, ALLOWED);
         seed("0900000002", 3, missedAt, 0, ALLOWED);
         seed("0900000003", 5, hiddenAt, 0, RESTRICTED);
+        // Written to the log after the mark but dated before it, as a restored backup would be.
+        seed("0900000005", 1, since - 10L * MINUTE_MS, 15, ALLOWED);
         // Written to the log now, but older than the server keeps.
         long newest = seed("0900000004", 2, now - 20L * DAY_MS, 61, ALLOWED);
         assertTrue(CallFeature.sync(context));
         long offset = new CheckinSettings(context).load().clockOffsetMs;
-        assertEquals("The too old row is passed over, not left behind", newest, calls.load().lastId);
+        assertEquals("The rows not sent are passed over, not left behind", newest, calls.load().lastId);
 
         Map<String, JSONObject> byId = byId(pendingCalls());
         assertEquals(byId.keySet().toString(), 3, byId.size());
@@ -140,6 +146,7 @@ public final class CuocGoiDeviceTest {
         expectCall(byId, state, hiddenAt, offset, "rejected", 0, null);
         for (JSONObject event : byId.values()) {
             assertFalse("A hidden number is never sent", event.toString().contains("0900000003"));
+            assertFalse("A row dated before the mark is never sent", event.toString().contains("0900000005"));
         }
 
         assertTrue(CallFeature.sync(context));
@@ -160,20 +167,26 @@ public final class CuocGoiDeviceTest {
     @Test public void everyCallReceiptStatusEndsTheRecordAndAnUnknownOneDoesNot() throws Exception {
         pairWithCallLog(true);
         assertEquals(CallPolicy.Status.SENDING, CallFeature.enable(context));
-        long now = System.currentTimeMillis();
-        for (int call = 1; call <= 5; call++) seed("090000002" + call, 1, now - call * MINUTE_MS, call, ALLOWED);
+        for (int call = 1; call <= 5; call++) seed("090000002" + call, 1, afterMark(call), call, ALLOWED);
         assertTrue(CallFeature.sync(context));
         List<JSONObject> queued = pendingCalls();
         assertEquals(5, queued.size());
         String[] statuses = {"accepted", "duplicate", "ignored_disabled", "ignored_too_old", "ignored_out_of_window"};
         Map<String, String> statusById = new HashMap<>();
-        for (int index = 0; index < statuses.length; index++) statusById.put(queued.get(index).getString("id"), statuses[index]);
+        long lastStored = 0L;
+        for (int index = 0; index < statuses.length; index++) {
+            JSONObject event = queued.get(index);
+            statusById.put(event.getString("id"), statuses[index]);
+            if (index < 2) lastStored = Math.max(lastStored, startedMs(event));
+        }
 
         CheckinAccess.respond(answering(statusById::get));
         assertEquals("DONE", CheckinAccess.drain(context));
         QueueStore queue = new QueueStore(context);
-        assertEquals(4, queue.callStats().sent);
+        assertEquals("Only what the CRM kept counts as sent", 2, queue.callStats().sent);
+        assertEquals("Answered but not kept", 2, queue.callStats().ignored);
         assertEquals("A check-in status is no receipt for a call", 1, queue.callStats().failed);
+        assertEquals("The last call shown is the last one the CRM kept", lastStored, queue.lastSentCallMs());
 
         queue.retryFailed();
         assertEquals("The check-in screen's retry leaves calls alone", 1, queue.callStats().failed);
@@ -186,9 +199,8 @@ public final class CuocGoiDeviceTest {
         pairWithCallLog(true);
         assertEquals(CallPolicy.Status.SENDING, CallFeature.enable(context));
         awaitTrigger(true);
-        long now = System.currentTimeMillis();
-        seed("0900000031", 2, now - 2L * MINUTE_MS, 20, ALLOWED);
-        seed("0900000032", 2, now - MINUTE_MS, 25, ALLOWED);
+        seed("0900000031", 2, afterMark(1L), 20, ALLOWED);
+        seed("0900000032", 2, afterMark(2L), 25, ALLOWED);
         assertTrue(CallFeature.sync(context));
         List<JSONObject> queued = pendingCalls();
         assertEquals(2, queued.size());
@@ -202,7 +214,7 @@ public final class CuocGoiDeviceTest {
 
         refuseEverything();
         CallFeature.disable(context);
-        assertFalse(calls.load().optIn);
+        assertFalse(CallFeature.optedIn(context));
         assertEquals("Neither the waiting nor the failed call is sent later", 0, queue.callStats().pending);
         assertEquals(0, queue.callStats().failed);
         awaitTrigger(false);
@@ -219,8 +231,7 @@ public final class CuocGoiDeviceTest {
 
     @Test public void withoutTheServerOrWithTheCompanyOffNothingIsReadAndCheckInIsUnchanged() throws Exception {
         // A server from before the feature: its settings have no callLog object.
-        CheckinAccess.pair(context, CheckinAccess.quietSettings(3));
-        calls.setOptIn(true);
+        calls.optIn(CallFeature.pairing(CheckinAccess.pair(context, CheckinAccess.quietSettings(3))));
         seed("0900000041", 1, System.currentTimeMillis() - MINUTE_MS, 9, ALLOWED);
         assertFalse(CallFeature.sync(context));
         CallFeature.heal(context);
@@ -263,7 +274,7 @@ public final class CuocGoiDeviceTest {
         awaitTrigger(true);
         // WorkManager records the work before it hands it to JobScheduler, which then starts watching the log.
         SystemClock.sleep(2_000L);
-        long dateMs = System.currentTimeMillis() - MINUTE_MS;
+        long dateMs = afterMark(1L);
         seed("0900000051", 1, dateMs, 12, ALLOWED);
         // No sync here: only the work triggered by the change of the log can read it.
         long deadline = SystemClock.uptimeMillis() + 90_000L;
@@ -275,36 +286,86 @@ public final class CuocGoiDeviceTest {
         awaitTrigger(true);
     }
 
-    @Test public void aClearedLogTakesAFreshMarkAndKeepsReading() throws Exception {
+    @Test public void deletedTopRowsMoveTheMarkDownAndAnEmptiedLogDoesNot() throws Exception {
         pairWithCallLog(true);
         long now = System.currentTimeMillis();
-        seed("0900000061", 1, now - 3L * MINUTE_MS, 10, ALLOWED);
+        long keptId = seed("0900000061", 1, now - 3L * MINUTE_MS, 10, ALLOWED);
         long markId = seed("0900000062", 1, now - 2L * MINUTE_MS, 10, ALLOWED);
         assertEquals(CallPolicy.Status.SENDING, CallFeature.enable(context));
         assertEquals(markId, calls.load().lastId);
+        long since = calls.load().sinceMs;
 
-        clearSeededCalls();
-        long deadline = SystemClock.uptimeMillis() + 10_000L;
-        while (newestId() >= markId && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(100L);
-        long newest = newestId();
-        assertTrue(newest < markId);
+        // The newest row is deleted: the mark follows the log down to the row that is left.
+        deleteSeeded("number='0900000062'");
+        awaitNewestBelow(markId);
+        assertEquals(keptId, newestId());
         assertTrue(CallFeature.sync(context));
-        assertEquals("The mark follows the cleared log down", newest, calls.load().lastId);
+        assertEquals("The mark follows the log down", keptId, calls.load().lastId);
+        assertEquals("The time of the mark stays", since, calls.load().sinceMs);
+
+        // A log that shows no row at all is no reason to start again from 0.
+        clearSeededCalls();
+        awaitNewestBelow(keptId);
+        long left = newestId();
+        assertTrue(CallFeature.sync(context));
+        assertEquals("An empty answer never lowers the mark", left == 0L ? keptId : left, calls.load().lastId);
         assertTrue(pendingCalls().isEmpty());
 
-        long dateMs = System.currentTimeMillis() - MINUTE_MS;
+        long dateMs = afterMark(1L);
         seed("0900000063", 3, dateMs, 0, ALLOWED);
         assertTrue(CallFeature.sync(context));
-        List<JSONObject> queued = pendingCalls();
-        assertEquals(1, queued.size());
-        assertEquals("0900000063", queued.get(0).getJSONObject("call").getString("number"));
+        JSONObject queued = single(pendingCalls());
+        assertEquals("0900000063", queued.getJSONObject("call").getString("number"));
+    }
+
+    /**
+     * READ_CALL_LOG granted, its app-op set to ignore: Android then answers with an empty log. That
+     * is no permission, not a cleared log; once allowed again nothing from before is sent, and rows
+     * written later with an old DATE (a restored backup) are passed over.
+     */
+    @Test public void aLogHiddenByAndroidNeverLowersTheMarkAndNothingFromBeforeIsSent() throws Exception {
+        pairWithCallLog(true);
+        long now = System.currentTimeMillis();
+        seed("0900000046", 1, now - 30L * MINUTE_MS, 20, ALLOWED);
+        assertEquals(CallPolicy.Status.SENDING, CallFeature.enable(context));
+        awaitTrigger(true);
+        long markId = calls.load().lastId;
+        try {
+            setCallLogOp("ignore");
+            awaitGranted(false);
+            noteHiddenLog();
+            assertEquals(CallPolicy.Status.NO_PERMISSION, CallFeature.status(context));
+            assertFalse(CallFeature.sync(context));
+            assertEquals("A hidden log never lowers the mark", markId, calls.load().lastId);
+            CallFeature.heal(context);
+            awaitTrigger(false);
+            assertTrue(pendingCalls().isEmpty());
+        } finally {
+            setCallLogOp("allow");
+        }
+        awaitGranted(true);
+        CallFeature.heal(context);
+        awaitTrigger(true);
+        assertEquals(CallPolicy.Status.SENDING, CallFeature.status(context));
+        assertTrue("Nothing from before is queued once allowed again", pendingCalls().isEmpty());
+
+        long since = calls.load().sinceMs;
+        assertTrue("Allowed again: a mark of its own", since >= now);
+        seed("0900000047", 1, now - 20L * MINUTE_MS, 20, ALLOWED);
+        seed("0900000048", 2, since - 1L, 20, ALLOWED);
+        long newCallAt = afterMark(1L);
+        long newest = seed("0900000049", 1, newCallAt, 20, ALLOWED);
+        assertTrue(CallFeature.sync(context));
+        JSONObject queued = single(pendingCalls());
+        assertEquals("0900000049", queued.getJSONObject("call").getString("number"));
+        assertEquals("The rows dated before the mark are passed over", newest, calls.load().lastId);
     }
 
     @Test public void aRefusedAccountStopsReadingAndStartsAfreshOnceAllowedAgain() throws Exception {
         pairWithCallLog(true);
         assertEquals(CallPolicy.Status.SENDING, CallFeature.enable(context));
         awaitTrigger(true);
-        seed("0900000071", 1, System.currentTimeMillis() - MINUTE_MS, 8, ALLOWED);
+        seed("0900000071", 1, afterMark(1L), 8, ALLOWED);
         assertTrue(CallFeature.sync(context));
         assertEquals(1, pendingCalls().size());
 
@@ -334,12 +395,23 @@ public final class CuocGoiDeviceTest {
         for (JSONObject event : queued) assertFalse(event.toString().contains("0900000072"));
     }
 
-    @Test public void aRemovedPhoneStopsReadingAndAPhonePairedAgainStartsAfresh() throws Exception {
-        pairWithCallLog(true);
+    @Test public void everyNewPairingTurnsTheCallLogOffAndDeletesTheUnsentCallsOfTheEarlierOne() throws Exception {
+        String deviceId = pairWithCallLog(true).deviceId;
+        assertEquals(CallPolicy.Status.SENDING, CallFeature.enable(context));
+        seed("0900000080", 1, afterMark(1L), 8, ALLOWED);
+        assertTrue(CallFeature.sync(context));
+        assertEquals(1, pendingCalls().size());
+
+        // Another account is paired on this phone while it works: its holder has turned nothing on.
+        CheckinAccess.pairAgain(context, "HGFEDCBA23", CheckinAccess.withCallLog(CheckinAccess.quietSettings(4), true));
+        expectTurnedOffByThePairing("0900000081");
+
+        // The new holder turns it on; then the phone is removed from the CRM and paired again.
         assertEquals(CallPolicy.Status.SENDING, CallFeature.enable(context));
         awaitTrigger(true);
-        CheckinSettings.State before = new CheckinSettings(context).load();
-        SafetyNetWork.reportDeviceState(context, before);
+        seed("0900000082", 1, afterMark(1L), 8, ALLOWED);
+        assertTrue(CallFeature.sync(context));
+        assertEquals(1, pendingCalls().size());
         CheckinAccess.respond((id, payload) -> {
             posted.add(id);
             return new CheckinAccess.Reply(401, "{\"error\":\"unauthorized\"}");
@@ -347,21 +419,21 @@ public final class CuocGoiDeviceTest {
         assertEquals("REVOKED", CheckinAccess.drain(context));
         assertEquals(CallPolicy.Status.REVOKED, CallFeature.status(context));
         awaitTrigger(false);
-        seed("0900000081", 1, System.currentTimeMillis() - MINUTE_MS, 8, ALLOWED);
+        seed("0900000083", 1, System.currentTimeMillis(), 8, ALLOWED);
         assertFalse(CallFeature.sync(context));
-        assertTrue(pendingCalls().isEmpty());
-
-        // Paired again with a new code: the person's choice stays, the mark is new.
+        assertEquals("The call read before stays with the removed pairing", 1, pendingCalls().size());
         refuseEverything();
-        CheckinAccess.pairAgain(context, "HGFEDCBA23", CheckinAccess.withCallLog(CheckinAccess.quietSettings(4), true));
-        assertEquals(CallPolicy.Status.SENDING, CallFeature.status(context));
-        assertTrue(CallFeature.sync(context));
-        assertTrue("A call from before the new pairing is never sent", pendingCalls().isEmpty());
-        seed("0900000082", 1, System.currentTimeMillis(), 8, ALLOWED);
+        CheckinAccess.pairAgain(context, "JKLMNPQR45", CheckinAccess.withCallLog(CheckinAccess.quietSettings(5), true));
+        expectTurnedOffByThePairing("0900000084");
+
+        // Only the calls after the next turning on are sent, still under the same phone id.
+        assertEquals(CallPolicy.Status.SENDING, CallFeature.enable(context));
+        assertTrue(pendingCalls().isEmpty());
+        seed("0900000085", 1, afterMark(1L), 8, ALLOWED);
         assertTrue(CallFeature.sync(context));
         JSONObject queued = single(pendingCalls());
-        assertEquals("0900000082", queued.getJSONObject("call").getString("number"));
-        assertEquals(new CheckinSettings(context).load().deviceId, queued.getString("deviceId"));
+        assertEquals("0900000085", queued.getJSONObject("call").getString("number"));
+        assertEquals(deviceId, queued.getString("deviceId"));
     }
 
     @Test public void aRestartIsNotAFreshStartAndSetsTheTriggerAgain() throws Exception {
@@ -371,9 +443,14 @@ public final class CuocGoiDeviceTest {
         // What a reboot does to the trigger before the app runs again.
         CallTriggerWork.cancel(context);
         awaitTrigger(false);
-        seed("0900000091", 2, System.currentTimeMillis() - MINUTE_MS, 33, ALLOWED);
+        seed("0900000091", 2, afterMark(1L), 33, ALLOWED);
 
-        new BootReceiver().onReceive(context, new Intent(Intent.ACTION_BOOT_COMPLETED));
+        // As Android delivers it, on the main thread; the receiver hands the call log to a job.
+        instrumentation.runOnMainSync(() -> new BootReceiver().onReceive(context, new Intent(Intent.ACTION_BOOT_COMPLETED)));
+        assertFalse("The repair of the call log runs as a job",
+                WorkManager.getInstance(context).getWorkInfosForUniqueWork(CallHealWork.UNIQUE_NAME).get().isEmpty());
+        long deadline = SystemClock.uptimeMillis() + 20_000L;
+        while (pendingCalls().isEmpty() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(200L);
         JSONObject queued = single(pendingCalls());
         assertEquals("A call made while the phone was off is still sent", "0900000091",
                 queued.getJSONObject("call").getString("number"));
@@ -408,7 +485,7 @@ public final class CuocGoiDeviceTest {
         }
         expectHomeLine(CallPolicy.Status.COMPANY_OFF);
         awaitTrigger(false);
-        assertFalse(calls.load().optIn);
+        assertFalse(CallFeature.optedIn(context));
     }
 
     @Test public void turningItOnAndOffOnTheScreenAndWhatTheScreensShowMeanwhile() throws Exception {
@@ -430,13 +507,12 @@ public final class CuocGoiDeviceTest {
         } finally {
             instrumentation.removeMonitor(permissionRequests);
         }
-        assertTrue(calls.load().optIn);
+        assertTrue(CallFeature.optedIn(context));
         assertEquals(markId, calls.load().lastId);
         assertTrue(pendingCalls().isEmpty());
         awaitTrigger(true);
 
-        long dateMs = System.currentTimeMillis() - MINUTE_MS;
-        seed("0900000096", 1, dateMs, 64, ALLOWED);
+        seed("0900000096", 1, afterMark(1L), 64, ALLOWED);
         assertTrue(CallFeature.sync(context));
         CheckinAccess.respond(answering(id -> "accepted"));
         assertEquals("DONE", CheckinAccess.drain(context));
@@ -469,7 +545,7 @@ public final class CuocGoiDeviceTest {
             click(scenario, DISABLE);
             awaitShown(scenario, HEADLINE_OFF);
         }
-        assertFalse(calls.load().optIn);
+        assertFalse(CallFeature.optedIn(context));
         awaitTrigger(false);
         expectHomeLine(CallPolicy.Status.OFF);
         assertEquals(state.deviceId, new CheckinSettings(context).load().deviceId);
@@ -541,6 +617,72 @@ public final class CuocGoiDeviceTest {
         assertTrue("Neither the shell (" + output.trim() + ") nor the test APK added a row to the call log",
                 after > before);
         return after;
+    }
+
+    /**
+     * The DATE of a call made after the mark of the current turning on: {@code ms} after its time,
+     * waited for until it has passed, as a real call is written only after it began.
+     */
+    private long afterMark(long ms) {
+        long at = calls.load().sinceMs + ms;
+        while (System.currentTimeMillis() <= at) SystemClock.sleep(5L);
+        return at;
+    }
+
+    private static long startedMs(JSONObject event) throws Exception {
+        return Instant.parse(event.getJSONObject("call").getString("startedAt")).toEpochMilli();
+    }
+
+    /** Deletes seeded rows the way they were added; {@code where} is written without spaces. */
+    private void deleteSeeded(String where) throws IOException {
+        shell("content delete --uri content://call_log/calls --where " + where);
+        if (Boolean.FALSE.equals(shellWrites)) context.getContentResolver().delete(seeder(), where, null);
+    }
+
+    private void awaitNewestBelow(long id) {
+        long deadline = SystemClock.uptimeMillis() + 10_000L;
+        while (newestId() >= id && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(100L);
+        assertTrue("The deleted rows must be gone from the log", newestId() < id);
+    }
+
+    /** The app-op of READ_CALL_LOG for this app, for its uid and its package alike. */
+    private void setCallLogOp(String mode) throws IOException {
+        String app = context.getPackageName();
+        shell("appops set --uid " + app + " READ_CALL_LOG " + mode);
+        shell("appops set " + app + " READ_CALL_LOG " + mode);
+    }
+
+    private void awaitGranted(boolean granted) {
+        long deadline = SystemClock.uptimeMillis() + 10_000L;
+        while (CallLogReader.granted(context) != granted && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(100L);
+        assertEquals("appops must " + (granted ? "allow" : "hide") + " the call log", granted, CallLogReader.granted(context));
+    }
+
+    /**
+     * What the provider itself answers while the op is ignored, with a row in the log: "empty" is
+     * the case the mark must survive. Left in /data/local/tmp for ci-device.sh to put in the evidence.
+     */
+    private void noteHiddenLog() throws IOException {
+        String seen;
+        try (Cursor cursor = context.getContentResolver().query(CallLog.Calls.CONTENT_URI,
+                new String[]{CallLog.Calls._ID}, null, null, null)) {
+            seen = cursor == null ? "null" : cursor.getCount() == 0 ? "empty" : "rows";
+        } catch (SecurityException refused) {
+            seen = "refused";
+        }
+        shell("touch /data/local/tmp/cuocgoi-appops-" + seen);
+    }
+
+    /** After a new pairing: off, nothing of the earlier pairing left to send, nothing read. */
+    private void expectTurnedOffByThePairing(String nextNumber) throws Exception {
+        assertEquals(CallPolicy.Status.OFF, CallFeature.status(context));
+        assertFalse("Turning it on belongs to the pairing it was made for", CallFeature.optedIn(context));
+        assertTrue("The unsent calls of the earlier pairing are deleted", pendingCalls().isEmpty());
+        assertEquals(0, new QueueStore(context).callStats().failed);
+        awaitTrigger(false);
+        seed(nextNumber, 1, System.currentTimeMillis(), 8, ALLOWED);
+        assertFalse(CallFeature.sync(context));
+        assertTrue("Nothing is read until the new holder turns it on", pendingCalls().isEmpty());
     }
 
     /** The newest _ID once it is above {@code before}, or {@code before} after 8 seconds. */

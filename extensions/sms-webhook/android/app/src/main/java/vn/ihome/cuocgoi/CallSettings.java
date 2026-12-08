@@ -9,8 +9,9 @@ import org.json.JSONObject;
 import vn.ihome.diemdanh.SecureStorage;
 
 /**
- * Encrypted state of the call log, kept apart from the check-in state: whether the person turned it
- * on, the last row of the log already handled, and which pairing that mark belongs to.
+ * Encrypted state of the call log, kept apart from the check-in state: for which pairing the person
+ * turned it on, the mark (last row of the log already handled and the time it was taken) and which
+ * pairing that mark belongs to.
  */
 final class CallSettings {
     private static final Object LOCK = new Object();
@@ -25,10 +26,15 @@ final class CallSettings {
     }
 
     static final class State {
-        /** The person turned the call log on on this phone. */
-        final boolean optIn;
+        /**
+         * The pairing for which the person turned the call log on, or empty. The choice belongs to
+         * the person who made it: a new pairing (new code, maybe another account) starts off.
+         */
+        final String optInFor;
         /** The highest _ID of the log already handled; rows above it are new. */
         final long lastId;
+        /** The phone's clock when the mark was taken; rows dated before it are never sent. */
+        final long sinceMs;
         /**
          * The pairing the mark was taken for, or empty when the feature was not active at the last
          * look. Anything else than the current pairing means the next active look takes a new mark.
@@ -36,9 +42,15 @@ final class CallSettings {
         final String markedFor;
 
         State(JSONObject json) {
-            optIn = json.optBoolean("optIn", false);
+            optInFor = json.optString("optInFor", "");
             lastId = json.optLong("lastId", 0L);
-            markedFor = json.optString("markedFor", "");
+            sinceMs = json.optLong("sinceMs", Long.MAX_VALUE);
+            // A mark stored without its time is not trusted: the next active look takes a new one.
+            markedFor = json.has("sinceMs") ? json.optString("markedFor", "") : "";
+        }
+
+        boolean optedIn(String pairing) {
+            return !optInFor.isEmpty() && optInFor.equals(pairing);
         }
     }
 
@@ -57,19 +69,28 @@ final class CallSettings {
         }
     }
 
-    /** Either way the next active look takes a new mark, so turning it on never reads earlier calls. */
-    State setOptIn(boolean optIn) {
+    /** Turned on for this pairing; the next active look takes a new mark, so no earlier call is read. */
+    State optIn(String pairing) {
         return change(json -> {
-            json.put("optIn", optIn);
+            json.put("optInFor", pairing);
             json.put("markedFor", "");
         });
     }
 
-    /** From here on only rows above {@code markId} are sent. */
-    State mark(String pairing, long markId) {
+    /** Turned off, by the person or by a new pairing. */
+    State optOut() {
+        return change(json -> {
+            json.remove("optInFor");
+            json.put("markedFor", "");
+        });
+    }
+
+    /** From here on only rows above {@code markId} and dated from {@code sinceMs} on are sent. */
+    State mark(String pairing, long markId, long sinceMs) {
         return change(json -> {
             json.put("markedFor", pairing);
             json.put("lastId", markId);
+            json.put("sinceMs", sinceMs);
         });
     }
 

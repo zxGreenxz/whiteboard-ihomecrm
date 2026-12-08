@@ -71,7 +71,7 @@ public final class HomeDeviceTest {
     private static final String[] GATEWAY_WORK = {"sms-outbox-recovery", "sms-outbox"};
     private static final String[] HEARTBEAT_WORK = {"gateway-heartbeat-periodic", "gateway-heartbeat-immediate"};
     /** Check-in and the call log that rides on it; nothing of either may run on an unpaired phone. */
-    private static final String[] CHECKIN_WORK = {"diemdanh-outbox", "diemdanh-safety-net", "cuocgoi-trigger"};
+    private static final String[] CHECKIN_WORK = {"diemdanh-outbox", "diemdanh-safety-net", "cuocgoi-trigger", "cuocgoi-heal"};
 
     private Instrumentation instrumentation;
     private Context context;

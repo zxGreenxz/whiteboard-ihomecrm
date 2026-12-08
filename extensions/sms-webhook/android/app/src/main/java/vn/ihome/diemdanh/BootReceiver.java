@@ -5,7 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.util.Log;
 
-import vn.ihome.cuocgoi.CallFeature;
+import vn.ihome.cuocgoi.CallHealWork;
 
 /** Alarms do not survive a reboot or app update, so the schedule is rebuilt here. */
 public final class BootReceiver extends BroadcastReceiver {
@@ -14,7 +14,11 @@ public final class BootReceiver extends BroadcastReceiver {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(action) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
         Context app = context.getApplicationContext();
         try {
-            if (new CheckinSettings(app).load().isActive()) {
+            CheckinSettings.State state = new CheckinSettings(app).load();
+            // A restart is not a new start of the call log: calls made while the phone was off are
+            // still sent, and the trigger on the log is set again, by a job off this main thread.
+            if (state.paired) CallHealWork.schedule(app);
+            if (state.isActive()) {
                 SlotScheduler.ensureArmed(app);
                 SafetyNetWork.schedule(app);
                 DeliveryWork.schedule(app);
@@ -22,8 +26,5 @@ public final class BootReceiver extends BroadcastReceiver {
         } catch (RuntimeException error) {
             Log.w("DiemDanhBoot", "re-arm failed: " + error.getClass().getSimpleName());
         }
-        // A restart is not a new start of the call log: calls made while the phone was off are still
-        // sent, and the trigger on the log is set again. Does nothing on a phone that is not paired.
-        CallFeature.heal(app);
     }
 }

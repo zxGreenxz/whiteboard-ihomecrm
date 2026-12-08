@@ -90,11 +90,28 @@ public final class CheckinAccess {
         return Fixtures.pair(new CheckinSettings(context), settings);
     }
 
-    /** A new code gives a new credential, as pairing again from the CRM does. */
+    /**
+     * A new code gives a new credential, as pairing again from the CRM does, through the app's own
+     * pairing: only this thread's request is answered, with a valid receipt; others get 503.
+     */
     public static CheckinSettings.State pairAgain(Context context, String code, JSONObject settings) {
-        CheckinSettings store = new CheckinSettings(context);
-        long now = System.currentTimeMillis();
-        return store.completePairing(store.beginPairing(code), settings, now, now, "Người thử");
+        Thread caller = Thread.currentThread();
+        DeliveryWork.Transport previous = DeliveryWork.transport;
+        DeliveryWork.transport = (endpoint, token, id, payload) -> {
+            if (Thread.currentThread() != caller) return new DeliveryWork.HttpResult(503, "", JSON);
+            try {
+                return new DeliveryWork.HttpResult(200, Fixtures.receipt(id, "paired", settings), JSON);
+            } catch (Exception error) {
+                throw new IOException(error);
+            }
+        };
+        try {
+            Pairing.Result result = Pairing.pair(context, code);
+            if (!result.paired) throw new AssertionError("Pairing again failed: " + result.message);
+        } finally {
+            DeliveryWork.transport = previous;
+        }
+        return new CheckinSettings(context).load();
     }
 
     /** What a valid receipt does to the stored settings. */

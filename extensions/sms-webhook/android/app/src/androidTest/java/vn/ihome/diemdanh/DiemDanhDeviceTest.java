@@ -34,6 +34,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -186,6 +187,62 @@ public final class DiemDanhDeviceTest {
         assertEquals(id, transport.ids.get(transport.ids.size() - 1));
         assertEquals("Receipt settings are stored", 9, settings.load().schedule.version);
         assertTrue("Changed settings arm the schedule", SlotScheduler.isArmed(context));
+    }
+
+    @Test public void aBusyServerForCallsNeverHoldsBackCheckIn() throws Exception {
+        CheckinSettings.State state = Fixtures.pair(settings, Fixtures.quietSettings(3));
+        // Two calls queued before the slot: in the order written they would be sent first.
+        List<String> calls = new ArrayList<>();
+        long dateMs = System.currentTimeMillis() - 5L * 60_000L;
+        for (int call = 0; call < 2; call++) {
+            JSONObject event = CallPolicy.callEvent(state.deviceId, System.currentTimeMillis(), 0L, dateMs + call,
+                    1, 10L, "0900000001", CallPolicy.PRESENTATION_ALLOWED);
+            queue.enqueueCall(state, event.getString("id"), event.toString(), dateMs + call);
+            calls.add(event.getString("id"));
+        }
+        long slotMs = Instant.parse("2026-01-05T01:30:00Z").toEpochMilli();
+        String slot = enqueuePing(state, slotMs);
+        String[] lateSlot = new String[1];
+        String settingsBlock = Fixtures.quietSettings(3).toString();
+        transport.responder = (requestId, payload) -> {
+            try {
+                if (calls.contains(requestId)) {
+                    // A slot comes due while a call is on its way, and the server is busy with calls.
+                    if (lateSlot[0] == null) lateSlot[0] = enqueuePing(state, slotMs + 15L * 60_000L);
+                    return new DeliveryWork.HttpResult(429, "", JSON);
+                }
+                return new DeliveryWork.HttpResult(201, Fixtures.receipt(requestId, "accepted",
+                        new JSONObject(settingsBlock)), JSON);
+            } catch (Exception error) {
+                throw new IOException(error);
+            }
+        };
+        assertEquals("The calls wait for the retry", DeliveryWork.Outcome.RETRY, drain());
+        assertNotNull(lateSlot[0]);
+        assertEquals("Both slots are sent, also the one queued meanwhile", 2, queue.stats().sent);
+        assertEquals(0, queue.stats().pending);
+        assertEquals("Both calls still wait", 2, queue.callStats().pending);
+        assertEquals("The slot goes first, one call meets the busy server, then the new slot",
+                Arrays.asList(slot, calls.get(0), lateSlot[0]), new ArrayList<>(transport.ids));
+
+        // A busy answer to a slot still stops the whole run: no call goes ahead of it.
+        transport.ids.clear();
+        String laterSlot = enqueuePing(state, slotMs + 30L * 60_000L);
+        transport.responder = (requestId, payload) -> new DeliveryWork.HttpResult(503, "", JSON);
+        assertEquals(DeliveryWork.Outcome.RETRY, drain());
+        assertEquals(Arrays.asList(laterSlot), new ArrayList<>(transport.ids));
+
+        // A gateway's 401 to a call keeps its meaning: the run stops, nothing is revoked.
+        transport.ids.clear();
+        String laterReceipt = Fixtures.receipt(laterSlot, "accepted", Fixtures.quietSettings(3));
+        transport.responder = (requestId, payload) -> requestId.equals(laterSlot)
+                ? new DeliveryWork.HttpResult(201, laterReceipt, JSON)
+                : new DeliveryWork.HttpResult(401, "{\"code\":401,\"message\":\"Invalid JWT\"}", JSON);
+        assertEquals(DeliveryWork.Outcome.RETRY, drain());
+        assertFalse(settings.load().revoked);
+        assertEquals(Arrays.asList(laterSlot, calls.get(0)), new ArrayList<>(transport.ids));
+        assertEquals(3, queue.stats().sent);
+        assertEquals(2, queue.callStats().pending);
     }
 
     @Test public void aRevokedDeviceStopsAndKeepsItsRecords() throws Exception {
@@ -350,8 +407,11 @@ public final class DiemDanhDeviceTest {
     }
 
     @Test public void bootRearmsALostAlarmButNotForAnUnpairedPhone() throws Exception {
+        WorkManager.getInstance(context).pruneWork().getResult().get();
         new BootReceiver().onReceive(context, new Intent(Intent.ACTION_BOOT_COMPLETED));
         assertFalse("An unpaired phone arms nothing", SlotScheduler.isArmed(context));
+        assertTrue("...and schedules no repair of the call log",
+                WorkManager.getInstance(context).getWorkInfosForUniqueWork("cuocgoi-heal").get().isEmpty());
 
         Fixtures.pair(settings, Fixtures.quietSettings(3));
         SlotScheduler.ensureArmed(context);

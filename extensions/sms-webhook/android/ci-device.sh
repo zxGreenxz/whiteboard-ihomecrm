@@ -188,6 +188,14 @@ run_on_api() {
     exit 1
   fi
   printf 'Call-log rows on Android %s added by: %s\n' "$api" "$(tr '\n' ' ' < "$evidence/cuocgoi-seed-path.txt")"
+  # What the provider answered the app with READ_CALL_LOG granted and its app-op set to ignore
+  # (CuocGoiDeviceTest.noteHiddenLog): "empty" is the hidden log the mark must not be lowered for.
+  { grep '^cuocgoi-appops-' <<< "$seeded" || true; } > "$evidence/cuocgoi-appops.txt"
+  if [[ ! -s "$evidence/cuocgoi-appops.txt" ]]; then
+    printf 'The call-log suite left no record of the hidden-log case on Android %s.\n' "$api" >&2
+    exit 1
+  fi
+  printf 'Call log with its app-op ignored on Android %s: %s\n' "$api" "$(tr '\n' ' ' < "$evidence/cuocgoi-appops.txt")"
   adb shell dumpsys alarm > "$evidence/alarm-dump.txt"
   adb logcat -d -v brief 'AndroidRuntime:E' '*:S' > "$evidence/android-runtime-errors.txt"
   stop_emulator

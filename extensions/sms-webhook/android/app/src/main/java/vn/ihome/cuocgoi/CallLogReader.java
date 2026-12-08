@@ -1,10 +1,13 @@
 package vn.ihome.cuocgoi;
 
 import android.Manifest;
+import android.app.AppOpsManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Process;
 import android.provider.CallLog;
 
 import java.util.ArrayList;
@@ -39,15 +42,29 @@ final class CallLogReader {
         }
     }
 
+    /**
+     * The permission and its app-op: with the op set to ignore, Android answers every query with an
+     * empty log while the permission still shows as granted. That is no permission, not a cleared log.
+     */
     static boolean granted(Context context) {
-        return context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED;
+        if (context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        AppOpsManager ops = context.getSystemService(AppOpsManager.class);
+        String op = AppOpsManager.permissionToOp(Manifest.permission.READ_CALL_LOG);
+        if (ops == null || op == null) return true;
+        int mode = Build.VERSION.SDK_INT >= 29
+                ? ops.unsafeCheckOpNoThrow(op, Process.myUid(), context.getPackageName())
+                : ops.checkOpNoThrow(op, Process.myUid(), context.getPackageName());
+        return mode != AppOpsManager.MODE_IGNORED && mode != AppOpsManager.MODE_ERRORED;
     }
 
-    /** The highest _ID in the log, 0 for an empty log, or null when the log cannot be read. */
+    /**
+     * The highest _ID in the log, 0 when the provider shows no row (an empty log, or one hidden by
+     * the phone), or null when the log cannot be read.
+     */
     static Long newestId(Context context) {
-        if (context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
-            return null;
-        }
+        if (!granted(context)) return null;
         Uri uri = CallLog.Calls.CONTENT_URI.buildUpon()
                 .appendQueryParameter(CallLog.Calls.LIMIT_PARAM_KEY, "1").build();
         try (Cursor cursor = context.getContentResolver().query(uri, new String[]{CallLog.Calls._ID},
@@ -61,12 +78,11 @@ final class CallLogReader {
 
     /**
      * Rows above {@code afterId}, oldest first, at most {@code limit}; null when the log cannot be
-     * read. The _ID is the mark, not DATE: a row is written when the call ends, DATE is its start.
+     * read. Rows are taken in _ID order, not DATE: a row is written when the call ends, DATE is its
+     * start. DATE only bounds what may be sent (CallPolicy.beforeMark).
      */
     static List<Row> after(Context context, long afterId, int limit) {
-        if (context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
-            return null;
-        }
+        if (!granted(context)) return null;
         Uri uri = CallLog.Calls.CONTENT_URI.buildUpon()
                 .appendQueryParameter(CallLog.Calls.LIMIT_PARAM_KEY, Integer.toString(limit)).build();
         List<Row> rows = new ArrayList<>();

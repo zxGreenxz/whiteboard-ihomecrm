@@ -59,6 +59,28 @@ public final class CallPolicyTest {
                 CallPolicy.cleanNumber("đđ" + "2".repeat(65), CallPolicy.PRESENTATION_ALLOWED));
     }
 
+    @Test public void aDigitOfAnyScriptIsSentAsItsAsciiDigitAndANumberWithoutDigitsIsNull() throws Exception {
+        int allowed = CallPolicy.PRESENTATION_ALLOWED;
+        assertEquals("Full-width digits", "0900000012",
+                CallPolicy.cleanNumber("０９００００００１２", allowed));
+        assertEquals("Arabic-Indic digits", "0900", CallPolicy.cleanNumber("٠٩٠٠", allowed));
+        assertEquals("Mixed with ASCII", "+84 900", CallPolicy.cleanNumber("+84 ９٠٠", allowed));
+        assertEquals("A digit outside the first plane is one digit", "09",
+                CallPolicy.cleanNumber("𝟎𝟗", allowed));
+        assertEquals("A broken surrogate is dropped", "01", CallPolicy.cleanNumber("0\uD835" + "1", allowed));
+        assertEquals("Superscripts are not digits", "1", CallPolicy.cleanNumber("²1", allowed));
+        for (String noDigit : new String[]{"Private", "+-() ", "*#", "²³", "~".repeat(80)}) {
+            assertNull(noDigit, CallPolicy.cleanNumber(noDigit, allowed));
+        }
+        assertEquals("Cut at 64 after converting", "9".repeat(64), CallPolicy.cleanNumber("９".repeat(70), allowed));
+        // What comes out always passes the server's pattern.
+        for (String raw : new String[]{"０９００", "𝟎١#", "９".repeat(70)}) {
+            String number = CallPolicy.cleanNumber(raw, allowed);
+            assertTrue(number, number.matches("^[\\x20-\\x7E]{1,64}$"));
+            CallPolicy.validateEvent(CallPolicy.callEvent(DEVICE, NOW_MS, 0L, DATE_MS, 1, 1L, raw, allowed));
+        }
+    }
+
     @Test public void durationIsAWholeNumberOfSecondsWithinADay() {
         assertEquals(42L, CallPolicy.durationSec(42L));
         assertEquals(0L, CallPolicy.durationSec(-5L));
@@ -83,6 +105,61 @@ public final class CallPolicyTest {
         assertNotEquals(before.getString("id"), CallPolicy.callId(DEVICE, DATE_MS + 1L, "incoming", NUMBER));
         assertEquals(before.getString("id"), CallPolicy.callId(DEVICE, DATE_MS, "incoming", NUMBER));
         assertTrue(CheckinPolicy.validToken(before.getString("id")));
+    }
+
+    @Test public void aCallNeverStartsAfterItIsRecordedButKeepsTheIdOfItsRawDate() throws Exception {
+        // The phone clock ran ten minutes ahead when the call was made.
+        long aheadMs = NOW_MS + 600_000L;
+        JSONObject event = CallPolicy.callEvent(DEVICE, NOW_MS, 0L, aheadMs, 1, 42L, NUMBER, CallPolicy.PRESENTATION_ALLOWED);
+        assertEquals(event.getString("recordedAt"), event.getJSONObject("call").getString("startedAt"));
+        assertEquals("The id still comes from the row's own DATE",
+                sha256Hex(DEVICE + "|call|" + aheadMs + "|incoming|" + NUMBER), event.getString("id"));
+        // Ahead only after the correction: clamped to the corrected now as well.
+        JSONObject corrected = CallPolicy.callEvent(DEVICE, NOW_MS + 5_000L, 5_000L, NOW_MS + 1_000L, 1, 42L, NUMBER,
+                CallPolicy.PRESENTATION_ALLOWED);
+        assertEquals(corrected.getString("recordedAt"), corrected.getJSONObject("call").getString("startedAt"));
+        assertEquals(NOW_MS, CallPolicy.startedMs(NOW_MS + 1L, 0L, NOW_MS));
+        assertEquals(NOW_MS, CallPolicy.startedMs(NOW_MS, 0L, NOW_MS));
+        assertEquals("An earlier call is only corrected", DATE_MS + 7L, CallPolicy.startedMs(DATE_MS, 7L, NOW_MS));
+    }
+
+    // ---- The mark ----------------------------------------------------------------------------
+
+    @Test public void anEmptyAnswerNeverLowersTheMarkAndAFreshMarkStartsNow() {
+        long since = DATE_MS;
+        // Just became active: the newest row and this moment, also for an empty log.
+        assertMark(500L, NOW_MS, CallPolicy.nextMark(false, 0L, Long.MAX_VALUE, 500L, NOW_MS));
+        assertMark(0L, NOW_MS, CallPolicy.nextMark(false, 900L, since, 0L, NOW_MS));
+        assertMark("A fresh mark replaces an older one in both directions", 300L, NOW_MS,
+                CallPolicy.nextMark(false, 900L, since, 300L, NOW_MS));
+        // Marked: an empty answer (a hidden log, an app-op set to ignore) is not a cleared log.
+        assertNull(CallPolicy.nextMark(true, 900L, since, 0L, NOW_MS));
+        assertNull(CallPolicy.nextMark(true, 900L, since, -1L, NOW_MS));
+        // Nothing new, or new rows to read: kept.
+        assertNull(CallPolicy.nextMark(true, 900L, since, 900L, NOW_MS));
+        assertNull(CallPolicy.nextMark(true, 900L, since, 950L, NOW_MS));
+        // Top rows deleted: the _ID follows down, the time stays where it was.
+        assertMark(400L, since, CallPolicy.nextMark(true, 900L, since, 400L, NOW_MS));
+    }
+
+    @Test public void aRowDatedBeforeTheMarkIsNeverSentWhateverItsId() {
+        long since = DATE_MS;
+        assertTrue("A restored or imported row", CallPolicy.beforeMark(since - 1L, since));
+        assertTrue(CallPolicy.beforeMark(since - 13L * DAY_MS, since));
+        assertFalse("The moment of the mark is taken", CallPolicy.beforeMark(since, since));
+        assertFalse(CallPolicy.beforeMark(since + 1L, since));
+        assertTrue("A mark from before the time existed lets nothing through",
+                CallPolicy.beforeMark(NOW_MS, Long.MAX_VALUE));
+    }
+
+    private static void assertMark(long lastId, long sinceMs, CallPolicy.Mark mark) {
+        assertMark("", lastId, sinceMs, mark);
+    }
+
+    private static void assertMark(String message, long lastId, long sinceMs, CallPolicy.Mark mark) {
+        assertNotNull(message, mark);
+        assertEquals(message, lastId, mark.lastId);
+        assertEquals(message, sinceMs, mark.sinceMs);
     }
 
     // ---- Events: the same rules the edge function enforces -----------------------------------
@@ -158,7 +235,7 @@ public final class CallPolicyTest {
     @Test public void theLargestCallStaysFarBelowTheWireLimit() throws Exception {
         // Millisecond timestamps, the longest type, the longest duration and the longest number.
         JSONObject largest = CallPolicy.callEvent(DEVICE, NOW_MS + 999L, 1L, DATE_MS + 998L, 7,
-                Long.MAX_VALUE, "~".repeat(80), CallPolicy.PRESENTATION_ALLOWED);
+                Long.MAX_VALUE, "~1".repeat(40), CallPolicy.PRESENTATION_ALLOWED);
         int bytes = largest.toString().getBytes(StandardCharsets.UTF_8).length;
         assertTrue(bytes + " bytes", bytes < 1024);
         assertTrue(1024 < CheckinPolicy.MAX_WIRE_BYTES);
@@ -293,6 +370,18 @@ public final class CallPolicyTest {
         assertEquals(CallPolicy.Status.REVOKED, CallPolicy.status(true, true, true, CallPolicy.Support.DISABLED, false, false));
         assertEquals(CallPolicy.Status.COMPANY_OFF, CallPolicy.status(true, false, false, CallPolicy.Support.DISABLED, false, false));
         assertEquals(CallPolicy.Status.OFF, CallPolicy.status(true, false, false, on, false, false));
+    }
+
+    @Test public void onlyARealRefusalForGoodPointsToTheSettings() {
+        // answered, granted, explained before, explained after, refused earlier
+        assertFalse("Dialog closed: no answer", CallPolicy.refusedForGood(false, false, false, false, false));
+        assertFalse(CallPolicy.refusedForGood(false, false, true, false, true));
+        assertFalse("Granted", CallPolicy.refusedForGood(true, true, true, false, true));
+        assertFalse("First refusal: Android will explain next time", CallPolicy.refusedForGood(true, false, false, true, false));
+        assertFalse("Dismissed on Android 11+, never refused before", CallPolicy.refusedForGood(true, false, false, false, false));
+        assertFalse("Refused before, may still ask", CallPolicy.refusedForGood(true, false, true, true, true));
+        assertTrue("Second refusal: no explanation any more", CallPolicy.refusedForGood(true, false, true, false, false));
+        assertTrue("Answered without a dialog after a refusal", CallPolicy.refusedForGood(true, false, false, false, true));
     }
 
     @Test public void everyStateHasItsOwnHomeLineWithoutANumber() {

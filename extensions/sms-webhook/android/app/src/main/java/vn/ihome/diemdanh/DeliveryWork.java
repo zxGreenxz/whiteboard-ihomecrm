@@ -93,14 +93,23 @@ public final class DeliveryWork extends Worker {
         }
     }
 
+    /**
+     * Check-in comes first: the outbox hands out health reports and slots before calls, a slot
+     * queued while calls are on their way is taken before the next call, and a busy answer to a
+     * call (408, 429, 5xx) only holds the remaining calls back until the retry. Any other trouble
+     * (no network, a 401/403 that is not the function's own) stops the whole run, as before.
+     */
     static Outcome drain(Context context, BooleanSupplier stopped) {
         CheckinSettings configuration = new CheckinSettings(context);
         QueueStore store = new QueueStore(context);
+        boolean callsHeld = false;
         while (true) {
-            List<QueueStore.Pending> batch = store.pending(BATCH);
-            if (batch.isEmpty()) return Outcome.DONE;
+            List<QueueStore.Pending> batch = store.pending(BATCH, !callsHeld);
+            if (batch.isEmpty()) return callsHeld ? Outcome.RETRY : Outcome.DONE;
             for (QueueStore.Pending item : batch) {
                 if (stopped.getAsBoolean()) return Outcome.RETRY;
+                boolean call = CheckinPolicy.EVENT_CALL.equals(item.event);
+                if (call && store.hasPendingCheckin()) break;
                 CheckinSettings.State state = configuration.load();
                 if (!state.isActive()) return Outcome.DONE;
                 if (!CheckinPolicy.destinationBinding(BuildConfig.INGEST_ENDPOINT, state.token).equals(item.destinationHash)) {
@@ -141,6 +150,10 @@ public final class DeliveryWork extends Worker {
                     } catch (CheckinPolicy.InvalidReceiptException error) {
                         store.markFailed(item.id, "CRM chưa trả biên nhận hợp lệ cho bản ghi này.");
                     }
+                } else if (call && CheckinPolicy.shouldRetry(status)) {
+                    store.noteRetry(item.id, "Máy chủ báo lỗi " + status + "; sẽ tự thử lại.");
+                    callsHeld = true;
+                    break;
                 } else if (status == 401 || status == 403 || CheckinPolicy.shouldRetry(status)) {
                     // A 401/403 that is not the function's own answer says nothing about this device.
                     store.noteRetry(item.id, "Máy chủ báo lỗi " + status + "; sẽ tự thử lại.");
