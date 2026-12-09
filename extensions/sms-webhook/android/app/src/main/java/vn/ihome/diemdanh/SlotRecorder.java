@@ -168,7 +168,7 @@ final class SlotRecorder {
         String recordedAt = CheckinPolicy.formatInstant(state.correctedNow());
         int version = state.schedule == null ? 0 : state.schedule.version;
         JSONObject event = CheckinPolicy.pingEvent(state.deviceId, slotAt, recordedAt, version, fix,
-                DeviceHealth.snapshot(context, state.paused), diag);
+                DeviceHealth.snapshot(context, state), diag);
         new QueueStore(context).enqueuePing(state, event.getString("id"), event.toString(), slotMs, fix.status, fix.reason);
         DeliveryWork.schedule(context);
     }

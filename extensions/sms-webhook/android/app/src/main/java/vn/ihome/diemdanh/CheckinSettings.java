@@ -36,6 +36,7 @@ public final class CheckinSettings {
         public final boolean exactAllowed;
         public final long lastReceiptMs;
         public final String userName;
+        private final JSONObject serverSettings;
 
         State(JSONObject json) {
             deviceId = json.optString("deviceId", "");
@@ -51,6 +52,15 @@ public final class CheckinSettings {
             lastReceiptMs = json.optLong("lastReceiptMs", 0L);
             userName = json.optString("userName", "");
             schedule = storedSchedule(json);
+            serverSettings = json.optJSONObject("settings");
+        }
+
+        /**
+         * The settings block of the last valid receipt as the server sent it, or null before pairing.
+         * Other features read their own keys from it; the call log reads settings.callLog.
+         */
+        public JSONObject serverSettings() {
+            return serverSettings;
         }
 
         public boolean isActive() {

@@ -30,8 +30,8 @@ done
 bash ./gradlew --no-daemon --console=plain -Pandroid.builder.sdkDownload=false \
   :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
 
-# One app, two features, each with its own JVM suite. Every declared test of both must have run.
-for suite in vn/ihome/smsgateway/GatewayPolicyTest vn/ihome/diemdanh/CheckinPolicyTest; do
+# One app, three features, each with its own JVM suite. Every declared test of each must have run.
+for suite in vn/ihome/smsgateway/GatewayPolicyTest vn/ihome/diemdanh/CheckinPolicyTest vn/ihome/cuocgoi/CallPolicyTest; do
   declared="$(grep -c '@Test' "app/src/test/java/$suite.java")"
   report="app/build/test-results/testDebugUnitTest/TEST-${suite//\//.}.xml"
   summary=''
