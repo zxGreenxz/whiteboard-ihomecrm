@@ -18,6 +18,14 @@ const isoDate = value => typeof value === 'string' && /^20[0-9]{2}-(0[1-9]|1[0-2
 const thousands = value => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const dmy = iso => iso.split('-').reverse().join('/');
 const INCOME_MODES = Object.freeze(['create', 'skipped']);
+// Đợt 3b: phần của dòng thu hồi chia theo toà (1..6; dòng không chia không có part) và số ảnh mỗi phiếu (1..6, bằng số ảnh của lệnh).
+const partOk = value => value === undefined || (Number.isSafeInteger(value) && value >= 1 && value <= 6);
+const photoCountOk = value => Number.isSafeInteger(value) && value >= 1 && value <= 6;
+const rowKey = row => row.part === undefined ? String(row.sourceRow) : row.sourceRow + ':' + row.part;
+// Mã đợt (SQL 20261209144613) ⇒ dòng CUỐI tin kết quả chỉ cách huỷ cả đợt; worker đọc đúng dòng này (worker/lib/hermes-native-statement.js
+// statementBatchLine) để tin Trả lời "huỷ đợt" mang đúng mã. Không markdown.
+const BATCH_CODE = /^BK-[ACDEFHJKMNPQRTUVWXY34679]{6}$/;
+export const STATEMENT_CANCEL_LINE = code => `Muốn huỷ cả đợt này thì trả lời "huỷ đợt" vào tin này · mã ${code}`;
 const TOTAL_KEYS = Object.freeze(['count', 'expense', 'offset', 'paid']);
 const sumOf = rows => rows.reduce((sum, row) => sum + BigInt(row.amount), 0n);
 // Số đọc trên ảnh: count bắt buộc (số nguyên ≥ 1); expense / offset / paid tuỳ chọn (vắng = đọc không được).
@@ -76,23 +84,27 @@ export function statementPreview(preview, expected) {
         !Number.isSafeInteger(preview.incomeTotal) || BigInt(preview.incomeTotal) !== sumOf(expected.incomes)) invalid();
     const incomes = preview.incomes.map((row, i) => {
       const required = ['sourceRow', 'building', 'amount', 'content', 'cashbook', ...(mode === 'create' ? ['category'] : [])];
-      if (!keysExactly(row, required, ['room']) || row.sourceRow !== expected.incomes[i].sourceRow || row.amount !== expected.incomes[i].amount ||
+      if (!keysExactly(row, required, ['room', 'part']) || row.sourceRow !== expected.incomes[i].sourceRow || row.amount !== expected.incomes[i].amount ||
+          row.part !== expected.incomes[i].part ||
           !required.filter(key => !['sourceRow', 'amount'].includes(key)).every(key => shortText(row[key], 200)) ||
           !(row.room === undefined || shortText(row.room, 200))) invalid();
-      const { sourceRow, building, room, amount, content, category, cashbook } = row;
-      return { sourceRow, building, ...(room === undefined ? {} : { room }), amount, content, ...(mode === 'create' ? { category } : {}), cashbook };
+      const { sourceRow, part, building, room, amount, content, category, cashbook } = row;
+      return { sourceRow, ...(part === undefined ? {} : { part }), building, ...(room === undefined ? {} : { room }), amount, content,
+        ...(mode === 'create' ? { category } : {}), cashbook };
     });
     income = { incomes, incomeTotal: preview.incomeTotal, incomeMode: mode };
   }
   // Dòng nghi trùng: dòng chi, hoặc dòng thu hồi sẽ thành phiếu thu (nghi trùng phiếu THU đang hiệu lực).
   const dupRows = [...expected.items, ...(income.incomeMode === 'create' ? expected.incomes : [])];
   const seen = new Set();
+  // Đợt 3b: phần của dòng thu hồi chia theo toà là một phiếu riêng ⇒ khoá nghi trùng là (sourceRow, part).
   const duplicates = preview.duplicates.map(row => {
-    const hidden = keysExactly(row, ['sourceRow']);
-    if (!(hidden || keysExactly(row, ['sourceRow', 'code', 'voucherDate']) && shortText(row.code, 120) && isoDate(row.voucherDate)) ||
-        seen.has(row.sourceRow) || !dupRows.some(item => item.sourceRow === row.sourceRow)) invalid();
-    seen.add(row.sourceRow);
-    return hidden ? { sourceRow: row.sourceRow } : { sourceRow: row.sourceRow, code: row.code, voucherDate: row.voucherDate };
+    const hidden = keysExactly(row, ['sourceRow'], ['part']);
+    if (!(hidden || keysExactly(row, ['sourceRow', 'code', 'voucherDate'], ['part']) && shortText(row.code, 120) && isoDate(row.voucherDate)) ||
+        !partOk(row.part) || seen.has(rowKey(row)) || !dupRows.some(item => item.sourceRow === row.sourceRow && item.part === row.part)) invalid();
+    seen.add(rowKey(row));
+    const part = row.part === undefined ? {} : { part: row.part };
+    return hidden ? { sourceRow: row.sourceRow, ...part } : { sourceRow: row.sourceRow, ...part, code: row.code, voucherDate: row.voucherDate };
   });
   const shown = { voucherCount: rows.length, totals, voucherDate: preview.voucherDate, rows, duplicates, ...income };
   const code = typeof preview.line === 'string' && /^.{1,300} · mã (XT-[ACDEFHJKMNPQRTUVWXY34679]{6})$/u.exec(preview.line)?.[1];
@@ -105,7 +117,10 @@ export function statementPreview(preview, expected) {
 // CUỐI. Mô hình gửi NGUYÊN VĂN.
 export function statementPreviewText(preview, period) {
   const place = row => row.room === undefined ? row.building : `${row.building} / phòng ${row.room}`;
-  const line = row => `- Dòng ${row.sourceRow}: ${row.content} · ${thousands(row.amount)} đ · ${place(row)}` +
+  // Đợt 3b: phần k của dòng thu hồi chia cho n toà ⇒ "Dòng 24 (phần 1/2)".
+  const partsOf = sourceRow => (preview.incomes ?? []).filter(row => row.sourceRow === sourceRow).length;
+  const label = row => `dòng ${row.sourceRow}` + (row.part === undefined ? '' : ` (phần ${row.part}/${partsOf(row.sourceRow)})`);
+  const line = row => `- D${label(row).slice(1)}: ${row.content} · ${thousands(row.amount)} đ · ${place(row)}` +
     (row.category === undefined ? '' : ` · hạng mục ${row.category}`) + ` · sổ ${row.cashbook}`;
   const incomes = Array.isArray(preview.incomes) ? preview.incomes : null;
   const create = preview.incomeMode === 'create';
@@ -121,26 +136,27 @@ export function statementPreviewText(preview, period) {
   const gaps = statementGapText(expenseStatementTotalsGaps({ items: preview.rows, totals: preview.totals, ...(incomes === null ? {} : { incomes }) }));
   if (gaps) parts.push(gaps);
   if (preview.duplicates.length) {
-    parts.push('Nghi trùng phiếu đã có: ' + preview.duplicates.map(row => row.code === undefined ? `dòng ${row.sourceRow}`
-      : `dòng ${row.sourceRow} (phiếu ${row.code} lập ${dmy(row.voucherDate)})`).join(', ') + ' — trả lời ok là vẫn lập cả các dòng này.');
+    parts.push('Nghi trùng phiếu đã có: ' + preview.duplicates.map(row => row.code === undefined ? label(row)
+      : `${label(row)} (phiếu ${row.code} lập ${dmy(row.voucherDate)})`).join(', ') + ' — trả lời ok là vẫn lập cả các dòng này.');
   }
   if (incomes !== null && !create) parts.push(STATEMENT_INCOME_SKIPPED_NOTE(incomes.length));
   parts.push(preview.line);
   return parts.join('\n');
 }
 
-const voucherRow = (row, ids, expectedRow) => {
-  if (!domainId(row.voucherId) || ids.has(row.voucherId) || row.photoCount !== 2 ||
+const voucherRow = (row, ids, expectedRow, photoCount) => {
+  if (!domainId(row.voucherId) || ids.has(row.voucherId) || row.photoCount !== photoCount || !partOk(row.part) ||
       ![row.code, row.approvalStatus, row.postingStatus].every(v => typeof v === 'string' && v.length > 0 && v.length <= 120) ||
       !Number.isSafeInteger(row.sourceRow) || !Number.isSafeInteger(row.amount) || row.amount <= 0 ||
-      expectedRow && (row.sourceRow !== expectedRow.sourceRow || row.amount !== expectedRow.amount)) return null;
+      expectedRow && (row.sourceRow !== expectedRow.sourceRow || row.amount !== expectedRow.amount || row.part !== expectedRow.part)) return null;
   ids.add(row.voucherId);
-  const { sourceRow, voucherId, code, amount, approvalStatus, postingStatus } = row;
-  return { sourceRow, voucherId, code, amount, approvalStatus, postingStatus, photoCount: 2 };
+  const { sourceRow, part, voucherId, code, amount, approvalStatus, postingStatus } = row;
+  return { sourceRow, ...(part === undefined ? {} : { part }), voucherId, code, amount, approvalStatus, postingStatus, photoCount };
 };
 
 // Đợt 3a: tin kết quả do máy chủ dựng TẤT ĐỊNH từ biên nhận đã kiểm (mô hình chép NGUYÊN VĂN): số phiếu chi + tổng, số phiếu thu + tổng thu
-// hồi, thực trả, số phiếu vào sổ ngay / chờ duyệt, sổ quỹ, số ảnh mỗi phiếu, các dòng vừa hỏi thêm. Không câu «huỷ đợt» (chưa có thao tác).
+// hồi, thực trả, số phiếu vào sổ ngay / chờ duyệt, sổ quỹ, số ảnh mỗi phiếu, các dòng vừa hỏi thêm. Đợt 3b: biên nhận có mã đợt (SQL 20261209144613)
+// ⇒ DÒNG CUỐI chỉ cách huỷ cả đợt (STATEMENT_CANCEL_LINE); biên nhận cũ (đợt ghi trước migration) không có dòng này.
 export function statementResultText(receipt) {
   const all = [...receipt.vouchers, ...(receipt.incomeVouchers ?? [])];
   const spent = sumOf(receipt.vouchers), recovered = sumOf(receipt.incomeVouchers ?? []);
@@ -154,6 +170,7 @@ export function statementResultText(receipt) {
   lines.push(`Mỗi phiếu gắn ${receipt.photoCount} ảnh bảng kê.`);
   if (receipt.askedRows?.length) lines.push(`Dòng vừa hỏi thêm: ${receipt.askedRows.map(row => `dòng ${row}`).join(', ')}.`);
   if (receipt.incomeMode === 'skipped') lines.push(STATEMENT_INCOME_SKIPPED_RECEIPT(receipt.incomesSkipped));
+  if (receipt.batchCode !== undefined) lines.push(STATEMENT_CANCEL_LINE(receipt.batchCode));
   return lines.join('\n');
 }
 
@@ -167,7 +184,11 @@ export function statementReceipt(result, expected) {
   const invalid = () => { throw new TypeError('invalid_expense_statement_receipt'); };
   const income = ['incomeMode', 'incomeVouchers', 'incomesSkipped'].some(key => Object.hasOwn(result, key));
   const totals = readTotals(result.totals);
-  if (totals === null || !Array.isArray(vouchers) || vouchers.length < 1 || vouchers.length > 30 || photoCount !== 2 || voucherCount !== vouchers.length) invalid();
+  if (totals === null || !Array.isArray(vouchers) || vouchers.length < 1 || vouchers.length > 30 || !photoCountOk(photoCount) || voucherCount !== vouchers.length) invalid();
+  // Đợt 3b: mọi ảnh của lệnh gắn vào mọi phiếu ⇒ photoCount = số ảnh của kế hoạch; mã đợt (có từ 20261209144613) đúng khuôn.
+  if (expected && (!Array.isArray(expected.photos) || photoCount !== expected.photos.length)) invalid();
+  const batchCode = result.batchCode;
+  if (!(batchCode === undefined || (typeof batchCode === 'string' && BATCH_CODE.test(batchCode)))) invalid();
   if (expected && TOTAL_KEYS.some(key => (expected.totals[key] ?? null) !== (totals[key] ?? null))) invalid();
   if (expected && ((expected.incomes !== undefined) !== income || vouchers.length !== expected.items.length)) invalid();
   const cashbooks = result.cashbooks === undefined ? undefined : result.cashbooks;
@@ -177,20 +198,25 @@ export function statementReceipt(result, expected) {
   if (!(askedRows === undefined || (Array.isArray(askedRows) && askedRows.length >= 1 && askedRows.length <= 30 &&
       askedRows.every((row, i) => Number.isSafeInteger(row) && row >= 1 && (i === 0 || row > askedRows[i - 1]))))) invalid();
   const ids = new Set();
-  const verified = vouchers.map((row, i) => voucherRow(row, ids, expected?.items[i]) ?? invalid());
-  let out = { totals, voucherCount, photoCount, vouchers: verified, ...(cashbooks === undefined ? {} : { cashbooks: [...cashbooks] }),
+  const verified = vouchers.map((row, i) => (row.part === undefined ? voucherRow(row, ids, expected?.items[i], photoCount) : null) ?? invalid());
+  let out = { totals, voucherCount, photoCount, vouchers: verified, ...(batchCode === undefined ? {} : { batchCode }),
+    ...(cashbooks === undefined ? {} : { cashbooks: [...cashbooks] }),
     ...(askedRows === undefined ? {} : { askedRows: [...askedRows] }) };
   if (income && result.incomeMode === 'create') {
     const rows = result.incomeVouchers;
     if (Object.hasOwn(result, 'incomesSkipped') || !Array.isArray(rows) || rows.length < 1 || rows.length + vouchers.length > 30 ||
         expected && rows.length !== expected.incomes.length) invalid();
-    let last = 0;
+    // Đợt 3b: phần của dòng chia theo toà ⇒ cùng sourceRow, part tăng đúng 1 (1, 2, …); dòng khác ⇒ sourceRow tăng hẳn.
+    let last = 0, lastPart;
     const incomeVouchers = rows.map((row, i) => {
-      const shown = voucherRow(row, ids, expected?.incomes[i]);
-      if (shown === null || shown.sourceRow <= last || vouchers.some(v => v.sourceRow === shown.sourceRow)) invalid();
-      last = shown.sourceRow;
+      const shown = voucherRow(row, ids, expected?.incomes[i], photoCount);
+      if (shown === null || vouchers.some(v => v.sourceRow === shown.sourceRow)) invalid();
+      if (shown.sourceRow === last ? !(lastPart !== undefined && shown.part === lastPart + 1)
+        : shown.sourceRow < last || lastPart === 1 || (shown.part ?? 1) !== 1) invalid();
+      last = shown.sourceRow; lastPart = shown.part;
       return shown;
     });
+    if (lastPart === 1) invalid();
     out = { ...out, incomeMode: 'create', incomeVouchers };
   } else if (income) {
     if (result.incomeMode !== 'skipped' || Object.hasOwn(result, 'incomeVouchers') || !Number.isSafeInteger(result.incomesSkipped) ||

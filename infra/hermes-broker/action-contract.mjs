@@ -242,9 +242,9 @@ export function withReplacedNotice(result) {
 // Đợt 1 xác nhận bằng mã (09/12/2026; sự cố 08/12: lượt ghi sau «ok» phải gõ lại y nguyên mọi dòng, lệch một chữ là bản xem trước mới):
 // lượt ghi chỉ gửi orderId. Đợt 3a (09/12/2026, phương án A): bản giữ kế hoạch chuyển xuống SQL (hàm gắn, 20261209083407) — params chỉ
 // {orderId} ⇒ SQL áp đúng kế hoạch đã gắn; ảnh lấy theo photoRef của kế hoạch đó (ảnh đã chuẩn bị sống 5 phút — voucher-photo.mjs ⇒ báo
-// photo_unavailable thì chuẩn bị lại hai ảnh rồi gọi lại vẫn CHỈ {orderId}).
+// photo_unavailable thì chuẩn bị lại các ảnh rồi gọi lại vẫn CHỈ {orderId}).
 const STATEMENT_ORDER_ONLY = 'khi đó gọi lại với params CHỈ {"orderId"} (CRM giữ đúng kế hoạch đã xem trước, không gõ lại các dòng; báo ảnh hết '
-  + 'hạn thì chuẩn bị lại hai ảnh bằng zalo_stage_voucher_photo rồi gọi lại vẫn chỉ {"orderId"}); ';
+  + 'hạn thì chuẩn bị lại các ảnh của lệnh bằng zalo_stage_voucher_photo rồi gọi lại vẫn chỉ {"orderId"}); ';
 // Đợt 4 (05/12/2026) + Đợt 3a: connector dựng sẵn cả tin xem trước (tinXemTruoc: phiếu chi và phiếu thu tách riêng, thực trả, sổ và hạng mục
 // từng dòng, chỗ số đọc trên ảnh lệch các dòng, nghi trùng, dòng xác nhận CUỐI) từ bản xem trước đã kiểm khuôn — cả khi không có dòng thu hồi;
 // mô hình gửi NGUYÊN VĂN như tin learning.digest. preview chỉ còn phần tóm tắt (số phiếu, số đọc, ngày lập, nghi trùng) để giữ kết quả gọn.

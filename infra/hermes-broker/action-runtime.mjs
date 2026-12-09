@@ -33,6 +33,7 @@ import { ACTION_TOOL_SHAPE, CONFIRM_INVALID_DETAILS, NAME_FIELDS, NAME_WHYS, Req
   STATEMENT_APPLIED_GUIDANCE, STATEMENT_PROBLEMS_HEAD } from './action-contract.mjs';
 import { confirmBinding, createConfirmStore, splitConfirmField } from './confirm-guard.mjs';
 import { statementOrderOnly } from './expense-statement-plans.mjs';
+import { STATEMENT_CANCEL_GUIDANCE, statementCancelReceipt } from './expense-statement-cancel.mjs';
 import { PLAIN_REPLY_CONSENT, consentAuditText, consentClear, consentRequired } from './consent-guard.mjs';
 import { applyDatePhrases } from './vn-relative-date.mjs';
 import { collectGuard, unpaidNoteDetail } from './collect-guard.mjs';
@@ -126,6 +127,8 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     const shown = typeof id === 'string' && Object.hasOwn(presenters, id) ? presenters[id](result) : result;
     if (!data(shown)) fail('backend_unavailable');
     if (id === 'expense.statement_create') return statementReceipt(shown, params);
+    // Đợt 3b: huỷ cả đợt bảng kê ⇒ biên nhận khuôn đóng + tin kết quả dựng tất định.
+    if (id === 'expense.statement_cancel') return statementCancelReceipt(shown);
     return id === 'expense.create' ? compactExpenseReceipt(shown) : shown;
   };
   // applyBudgetMs (lượt 14): trần cả lời gọi của broker; không truyền ⇒ không chặn theo thời gian (như cũ).
@@ -135,7 +138,9 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
   const alive = id => live === undefined || live.has(id);
   const usable = (effective, id) => catalog.granted(effective, id) && alive(id) &&
     (id !== 'expense.statement_create' || ['expense.create', 'expense.attach_photos'].every(required =>
-      alive(required) && catalog.granted(effective, required)));
+      alive(required) && catalog.granted(effective, required))) &&
+    // Đợt 3b: huỷ cả đợt chỉ có nghĩa khi kết nối lập được bảng kê (cùng bộ khoá với expense.statement_create).
+    (id !== 'expense.statement_cancel' || usable(effective, 'expense.statement_create'));
   const anyUsable = effective => catalog.ids.some(id => usable(effective, id));
   const definitions = Object.freeze(actionTools(catalog, shape));
   const confirms = createConfirmStore({ clock });
@@ -543,7 +548,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         if (!fits && statement) { result = { voucherCount: result.voucherCount, tinKetQua: result.tinKetQua }; fits = fitsApplied(result); }
         return content({ outcome: 'applied', applied: true, action: plan.action, requestId: plan.requestId, result: fits ? result : null,
           ...(fits ? {} : { resultOmitted: true }), link: outcome.link ?? null, ...(plan.dateNotes?.length ? { notes: plan.dateNotes } : {}),
-          ...(statement ? { huongDan: STATEMENT_APPLIED_GUIDANCE } : {}) });
+          ...(statement ? { huongDan: STATEMENT_APPLIED_GUIDANCE } : plan.action === 'expense.statement_cancel' ? { huongDan: STATEMENT_CANCEL_GUIDANCE } : {}) });
       }
       fail('backend_unavailable');
     },

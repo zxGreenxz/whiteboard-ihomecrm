@@ -326,32 +326,36 @@ async def media_probe(mode):
             return
         if mode == 'media-statement-after':
             # Đợt 2: photos without album fields went alone; a later intent text restores both files with a draft
-            # order. One photo with an intent caption is an ordinary expense message (soft reason: no line, usual prompt);
+            # order. Đợt 3b: one photo with an intent caption is a ONE-photo statement order (1..6 photos per statement);
             # two identical photos with an intent text carry one closed-reason line that forbids only expense.statement_create.
             import re
             first, draft, single, refused = events
             order_id = '44444444-4444-4444-8444-444444444444'
-            # The worker's STATEMENT_PHOTO_COUNT, passed by upstream.test.mjs: the adapter mirror must match it.
-            count = adapter_module._STATEMENT_PHOTO_COUNT
-            assert count == int(os.environ['PROBE_STATEMENT_PHOTO_COUNT']), count
+            direct_id = '33333333-3333-4333-8333-333333333333'
+            # The worker's STATEMENT_PHOTO_MIN / STATEMENT_PHOTO_MAX, passed by upstream.test.mjs: the adapter mirror must match them.
+            limits = (adapter_module._STATEMENT_PHOTO_MIN, adapter_module._STATEMENT_PHOTO_MAX)
+            assert limits == (int(os.environ['PROBE_STATEMENT_PHOTO_MIN']), int(os.environ['PROBE_STATEMENT_PHOTO_MAX'])), limits
+            assert not hasattr(adapter_module, '_STATEMENT_PHOTO_COUNT')
+            count = 2
             refs = re.findall(r'zimg_[0-9a-f]{32}', first.text)
             assert len(set(refs)) == count and len(first.media_urls) == count and 'orderId=' not in first.text
             assert draft.message_type == MessageType.PHOTO and draft.media_urls == first.media_urls
             assert re.findall(r'zimg_[0-9a-f]{32}', draft.text) == refs
             assert f'[Lệnh lập phiếu chi theo bảng kê (lệnh lỏng): orderId={order_id}]' in draft.text, draft.text
             assert draft.channel_prompt == adapter_module._STATEMENT_DRAFT_PROMPT.format(order_id=order_id, photos=count)
-            assert single.message_type == MessageType.PHOTO and len(single.media_urls) == 1 and 'orderId=' not in single.text
-            assert 'Lượt này chưa có lệnh bảng kê' not in single.text and single.channel_prompt == adapter_module._SALE_NOTICE_PROMPT
+            assert single.message_type == MessageType.PHOTO and len(single.media_urls) == 1, single.text
+            assert f'[Lệnh lập phiếu chi theo bảng kê: orderId={direct_id}]' in single.text and 'Lượt này chưa có lệnh bảng kê' not in single.text
+            assert single.channel_prompt == adapter_module._STATEMENT_ORDER_PROMPT.format(order_id=direct_id, photos=1)
             assert refused.message_type == MessageType.PHOTO and len(refused.media_urls) == count and 'orderId=' not in refused.text
             assert refused.text.endswith(adapter_module._statement_reason_line({'statementReason': 'duplicate_photos'})), refused.text
-            unissued = adapter_module._STATEMENT_UNISSUED_PROMPT.format(photos=count)
+            unissued = adapter_module._STATEMENT_UNISSUED_PROMPT
             assert refused.channel_prompt == unissued and unissued.startswith(adapter_module._SALE_NOTICE_PROMPT)
             # Chỉ cấm expense.statement_create; luồng thường expense.create rồi expense.attach_photos vẫn mở.
             tail = unissued[len(adapter_module._SALE_NOTICE_PROMPT):]
             assert 'Không gọi expense.statement_create.' in tail and 'expense.create, sau khi ghi thì expense.attach_photos' in tail
             assert set(adapter_module._STATEMENT_REASONS) == set(os.environ['PROBE_STATEMENT_REASONS'].split(','))
             assert set(adapter_module._STATEMENT_SOFT_REASONS) == set(os.environ['PROBE_STATEMENT_SOFT_REASONS'].split(','))
-            # Không có cờ mềm của worker thì mọi mã đều có dòng lý do (kể cả no_photos, photo_count một ảnh).
+            # Không có cờ mềm của worker thì mọi mã đều có dòng lý do (kể cả no_photos, photo_limit).
             hard = [adapter_module._statement_reason_line({'statementReason': code, 'media': [{}]}) for code in adapter_module._STATEMENT_REASONS]
             assert all(line.startswith('[Lượt này chưa có lệnh bảng kê vì ') and line.endswith('. Không gọi expense.statement_create.]')
                        and 'expense.create' not in line and 'expense.attach_photos' not in line for line in hard), hard
@@ -362,11 +366,30 @@ async def media_probe(mode):
             assert adapter_module._statement_reason_line({'statementReason': 'no_photos', 'statementReasonSoft': 'true'})
             assert adapter_module._statement_reason_line({'statementReason': 'made_up'}) is None
             assert adapter_module._statement_reason_line({'statementReason': 'text_between', 'statementOrderId': order_id}) is None
-            confirmed = adapter_module._STATEMENT_CONFIRMED_PROMPT.format(order_id=order_id, photos=count)
+            confirmed = adapter_module._STATEMENT_CONFIRMED_PROMPT.format(order_id=order_id)
             assert '{"orderId": "' + order_id + '"}' in confirmed and 'needs_input' in confirmed and 'zalo_stage_voucher_photo' in confirmed
             assert all('album' not in template for template in (adapter_module._STATEMENT_ORDER_PROMPT, adapter_module._STATEMENT_DRAFT_PROMPT,
                                                                  adapter_module._STATEMENT_CONFIRMED_PROMPT, tail))
-            print(json.dumps({'restored': True, 'draftLine': True, 'softReason': True, 'reasonLine': True, 'prompts': True}))
+            # Đợt 3b: totals.paid = tiền chuyển đọc trên mọi ảnh chuyển khoản, null khi không có / không đọc được.
+            assert 'totals.paid' in adapter_module._STATEMENT_BODY and 'ảnh chuyển khoản' in adapter_module._STATEMENT_BODY
+            # Đợt 3b: the order line accepts 1..6 photos with exactly one ref each, never 7 (second guard behind photo_limit).
+            rows = lambda n: [(index, 'zimg_' + format(index + 1, 'x') * 32, 200) for index in range(n)]
+            for n in (1, 2, 6):
+                assert adapter_module._statement_order_line({'statementOrderId': order_id, 'media': [{}] * n}, rows(n)), n
+            for media, given in ((7, 7), (3, 2), (0, 0)):
+                assert adapter_module._statement_order_line({'statementOrderId': order_id, 'media': [{}] * media}, rows(given)) is None, media
+            limit = adapter_module._statement_reason_line({'statementReason': 'photo_limit'})
+            assert limit and 'tối đa 6 ảnh' in limit and 'ảnh chuyển khoản' in limit, limit
+            # Đợt 3b: batch code line only for a well-formed code on a plain text event; the general «huỷ đợt» rule is in the sale prompt.
+            batch = adapter_module._statement_batch_line({'statementBatchCode': 'BK-ACDEFH'})
+            assert batch == '[Người gửi trả lời tin kết quả của đợt bảng kê mã BK-ACDEFH]', batch
+            for code in ('BK-ACDEF0', 'bk-ACDEFH', 'BK-ACDEFHJ', 'XT-ACDEFH', None, 7):
+                assert adapter_module._statement_batch_line({'statementBatchCode': code}) is None, code
+            assert adapter_module._statement_batch_line({'statementBatchCode': 'BK-ACDEFH', 'media': [{}]}) is None
+            prompt = adapter_module._STATEMENT_BATCH_PROMPT.format(code='BK-ACDEFH')
+            assert '"expense.statement_cancel"' in prompt and '{"batchCode": "BK-ACDEFH"}' in prompt and 'confirmToken' in prompt
+            assert 'expense.statement_cancel' in adapter_module._SALE_NOTICE_PROMPT and 'params {}' in adapter_module._SALE_NOTICE_PROMPT
+            print(json.dumps({'restored': True, 'draftLine': True, 'onePhotoOrder': True, 'reasonLine': True, 'prompts': True}))
             return
         if mode == 'media-voucher':
             import re

@@ -31,8 +31,13 @@ test('danh sách đóng: 22 mã chung + khối riêng từng trang, mỗi mã m�
     ['already_returned', 'renew_price_change_web_only', 'no_notice', 'room_not_lockable', 'room_already_locked', 'no_open_lock', 'cannot_remove_representative',
       'room_has_new_contract']);
   // Thu chi (THU-CHI-THAO-TAC-GHI.md mục 2.3): gồm các lỗi thật (dạng rejected).
-  assert.deepEqual([...ACTION_PAGE_REASON_BLOCKS.expense], ['system_voucher', 'evidence_required', 'photo_unavailable', 'photo_cleanup_failed', 'photo_upload_failed']);
-  assert.ok(ACTION_PAGE_REASON_BLOCKS.expense.every(code => ACTION_REJECT_REASONS.includes(code)), 'mã trang Thu chi là lỗi thật (dạng rejected)');
+  assert.deepEqual([...ACTION_PAGE_REASON_BLOCKS.expense], ['system_voucher', 'evidence_required', 'photo_unavailable', 'photo_cleanup_failed', 'photo_upload_failed',
+    // Đợt 3b: huỷ cả đợt bảng kê (expense.statement_cancel).
+    'statement_batch_ambiguous', 'statement_batch_none', 'statement_batch_expired', 'statement_cancelled', 'statement_cancel_blocked']);
+  // Đợt 3b: trừ statement_batch_ambiguous (nhiều đợt trong 24 giờ, không mã ⇒ hỏi người gửi MỘT câu: dạng needs_input như batch_too_large của Công việc).
+  assert.ok(ACTION_PAGE_REASON_BLOCKS.expense.every(code => code === 'statement_batch_ambiguous' || ACTION_REJECT_REASONS.includes(code)),
+    'mã trang Thu chi là lỗi thật (dạng rejected)');
+  assert.equal(ACTION_REASONS.statement_batch_ambiguous.form, 'needs_input');
   // Công việc (CONG-VIEC-THAO-TAC-GHI.md mục 2.4, 19, 21): 2 mã hạn mức + 2 mã Mốc 3 (cancel_blocked, task_not_open) là lỗi thật;
   // batch_too_large (Mốc 4, lô quá 20 việc) dạng needs_input — hỏi chia lô; Mốc 5 (việc định kỳ): recurrence_quota là lỗi thật (trần
   // 100 quy tắc), recurrence_unchanged hỏi lại (đã đúng trạng thái yêu cầu).
@@ -80,10 +85,11 @@ test('danh sách đóng: 22 mã chung + khối riêng từng trang, mỗi mã m�
   assert.match(ACTION_REASONS.learning_digest_outside_window.text, /Không gọi lại, không tự soạn tin.*\[SILENT\].*21:00/);
   // Đúng sáu khối theo thứ tự gộp (Thu chi, Hợp đồng, Công việc, Hoá đơn, Sale, Bài học); tổng = 22 chung + 5 Thu chi + 15 Hợp đồng
   // + 7 Công việc + 28 Hoá đơn + 7 Sale + 16 Bài học (Đợt 5: + 9 hỏi lại — gồm learning_rule_text_unstable của review #595 lượt 3 —, + 5 lỗi thật).
+  // Đợt 3b (huỷ cả đợt bảng kê): Thu chi + 5 (1 hỏi lại statement_batch_ambiguous, 4 lỗi thật).
   assert.deepEqual(Object.keys(ACTION_PAGE_REASON_BLOCKS), ['expense', 'contract', 'task', 'invoice', 'sale', 'learning']);
-  assert.equal(ACTION_REASON_CODES.length, 22 + 5 + 15 + 7 + 28 + 7 + 16);
-  assert.equal(ACTION_INPUT_REASONS.length, 8 + 7 + 2 + 9 + 1 + 9);
-  assert.equal(ACTION_REJECT_REASONS.length, 14 + 5 + 8 + 5 + 19 + 7 + 1 + 5);
+  assert.equal(ACTION_REASON_CODES.length, 22 + 5 + 15 + 7 + 28 + 7 + 16 + 5);
+  assert.equal(ACTION_INPUT_REASONS.length, 8 + 7 + 2 + 9 + 1 + 9 + 1);
+  assert.equal(ACTION_REJECT_REASONS.length, 14 + 5 + 8 + 5 + 19 + 7 + 1 + 5 + 4);
   assert.deepEqual([...ACTION_INPUT_REASONS, ...ACTION_REJECT_REASONS].sort(), [...ACTION_REASON_CODES].sort(), 'mỗi mã đúng một dạng');
   const texts = new Set();
   for (const code of ACTION_REASON_CODES) {

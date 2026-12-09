@@ -93,19 +93,23 @@ const statementTableDates = Object.fromEntries(STATEMENT_TABLE_DATE_FIELDS.map(k
 // 05/12/2026 (Đợt 4): dòng thu hồi / bù trừ của bảng kê (vd thợ mua lại máy lạnh cũ) ⇒ mỗi dòng một phiếu THU, cùng lệnh, cùng giao dịch với
 // các phiếu chi, sau bản xem trước + «ok» thật. Không có sổ, ngày, người nộp trên dòng: sổ và ngày lập là của các phiếu chi trong bảng.
 // Tổng các dòng = −totals.offset; số dòng chi + số dòng thu hồi ≤ 30. Không gửi incomes ⇒ như Đợt 3 (khoản thu hồi lập trên web).
-export const STATEMENT_INCOME_FIELDS = Object.freeze(['sourceRow', 'buildingName', 'roomName', 'amount', 'content', 'category']);
+// Đợt 3b (09/12/2026): một dòng thu hồi chia cho nhiều toà ⇒ các dòng incomes liền nhau CÙNG sourceRow, mỗi dòng một toà, part 1..n (2 ≤ n ≤ 6);
+// dòng không chia không gửi part. Đối chiếu số tính theo dòng gốc (tổng các phần), totals.count vẫn là số dòng CHI.
+export const STATEMENT_INCOME_FIELDS = Object.freeze(['sourceRow', 'buildingName', 'roomName', 'amount', 'content', 'category', 'part']);
 const statementIncomeFields = Object.fromEntries(STATEMENT_INCOME_FIELDS.map(key => [key,
-  key === 'sourceRow' ? param.int(1, Number.MAX_SAFE_INTEGER) : EXPENSE_CREATE.params.items.item.fields[key]]));
+  key === 'sourceRow' ? param.int(1, Number.MAX_SAFE_INTEGER) : key === 'part' ? param.int(1, 6, { optional: true })
+    : EXPENSE_CREATE.params.items.item.fields[key]]));
 export const EXPENSE_STATEMENT = defineAction({ id: 'expense.statement_create', page: 'expense',
   key: 'income_expenses.statement_create', class: 'money', rpc: 'hermes_expense_statement_v1',
-  title: 'Lập các phiếu chi (và phiếu thu cho dòng thu hồi của chính bảng) kèm hai ảnh từ lệnh Zalo riêng đã được CRM xác thực',
+  title: 'Lập các phiếu chi (và phiếu thu cho dòng thu hồi của chính bảng) kèm ảnh từ lệnh Zalo riêng đã được CRM xác thực',
   params: {
     orderId: param.text(36, 36, { hint: 'UUID của lệnh lập bảng kê trong sự kiện Zalo đã ghép' }),
     items: param.list(param.record({ sourceRow: param.int(1, Number.MAX_SAFE_INTEGER), ...statementFields }),
       { min: 1, max: EXPENSE_CREATE_MAX_ITEMS, ceiling: EXPENSE_CREATE_MAX_ITEMS }),
     incomes: param.list(param.record(statementIncomeFields),
       { min: 1, max: EXPENSE_CREATE_MAX_ITEMS, ceiling: EXPENSE_CREATE_MAX_ITEMS, optional: true }),
-    photos: param.list(EXPENSE_ATTACH_PHOTOS.params.photos.item, { min: 2, max: 2 }),
+    // Đợt 3b: 1..6 ảnh (ảnh bảng kê, có thể kèm ảnh chuyển khoản); mọi ảnh gắn vào mọi phiếu.
+    photos: param.list(EXPENSE_ATTACH_PHOTOS.params.photos.item, { min: 1, max: 6 }),
     // paid âm (thu hồi lớn hơn chi) qua được khuôn để expenseStatementTotalsProblem nói đúng lý do từ chối (review #588 Nit 2).
     // Đợt 3a (09/12/2026): expense / offset / paid là số ĐỌC trên ảnh, đọc không được ⇒ null (bỏ khỏi params); lệch hay thiếu không bị từ
     // chối ở đây: SQL so với tổng các dòng, chưa khớp ⇒ bản xem trước nêu chỗ lệch + «ok» (20261209083407).
@@ -116,7 +120,16 @@ export const EXPENSE_STATEMENT = defineAction({ id: 'expense.statement_create', 
   },
   reasons: [...new Set([...EXPENSE_CREATE.reasons, ...EXPENSE_ADD_PHOTO.reasons, 'request_conflict'])] });
 
-export const EXPENSE_ACTIONS = Object.freeze([EXPENSE_CREATE, EXPENSE_NOTE, EXPENSE_EDIT, EXPENSE_CANCEL, EXPENSE_APPROVE, EXPENSE_ADD_PHOTO, EXPENSE_ATTACH_PHOTOS, EXPENSE_STATEMENT]);
+// Đợt 3b (09/12/2026): huỷ CẢ ĐỢT bảng kê vừa ghi (mã BK- trong tin kết quả) — luôn xem trước + confirmToken + câu đồng ý; chỉ đợt của chính
+// người gửi, cùng cuộc trò chuyện, trong 24 giờ; tất cả hoặc không (SQL 20261209144613, hermes_statement_cancel_v1).
+export const EXPENSE_STATEMENT_CANCEL = defineAction({ id: 'expense.statement_cancel', page: 'expense', key: 'income_expenses.statement_create',
+  class: 'irreversible', rpc: 'hermes_expense_statement_cancel_v1', title: 'Huỷ cả đợt bảng kê vừa lập qua Zalo',
+  params: { batchCode: param.text(9, 9, { optional: true, hint: 'mã đợt BK-… ở dòng cuối tin kết quả; không Trả lời tin đó thì bỏ trống' }) },
+  reasons: ['statement_batch_none', 'statement_batch_ambiguous', 'statement_batch_expired', 'statement_cancelled', 'statement_cancel_blocked',
+    'not_allowed', 'state_changed', 'request_conflict'] });
+
+export const EXPENSE_ACTIONS = Object.freeze([EXPENSE_CREATE, EXPENSE_NOTE, EXPENSE_EDIT, EXPENSE_CANCEL, EXPENSE_APPROVE, EXPENSE_ADD_PHOTO, EXPENSE_ATTACH_PHOTOS, EXPENSE_STATEMENT,
+  EXPENSE_STATEMENT_CANCEL]);
 // Họ tool phiếu chi cũ đã gỡ khỏi connector (TC1): tên cũ → thao tác thay trên khung chung (…_status ⇒ crm_action_status, còn lại
 // ⇒ crm_action_run). Không quảng bá, gọi thẳng bị từ chối (action-tools-budget.test.mjs); catalog-names.mjs liệt kê thành tên nghỉ hưu.
 export const EXPENSE_RETIRED_TOOLS = Object.freeze({ crm_expense_input_options: EXPENSE_CREATE.id, crm_expense_create: EXPENSE_CREATE.id,

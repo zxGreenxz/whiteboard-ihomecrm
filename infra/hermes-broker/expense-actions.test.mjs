@@ -344,7 +344,8 @@ test('danh mục Thu chi: thao tác thu chi và RPC gắn ảnh, khoá trong h�
       ['expense.approve', 'income_expenses.approve_vouchers', 'money', EXPENSE_RPC],
       ['expense.add_photo', 'income_expenses.add_photo', 'reversible', 'hermes_expense_photo_write_v1'],
       ['expense.attach_photos', 'income_expenses.add_photo', 'reversible', 'hermes_voucher_photo_batch_v1'],
-      ['expense.statement_create', 'income_expenses.statement_create', 'money', 'hermes_expense_statement_v1']]);
+      ['expense.statement_create', 'income_expenses.statement_create', 'money', 'hermes_expense_statement_v1'],
+      ['expense.statement_cancel', 'income_expenses.statement_create', 'irreversible', 'hermes_expense_statement_cancel_v1']]);
   for (const action of EXPENSE_ACTIONS) assert.ok(HERMES_ACTION_CAPABILITIES.includes(action.key), action.key);
   const catalog = expenseCatalog();
   assert.deepEqual([...catalog.keys], ['income_expenses.add_photo', 'income_expenses.approve_vouchers', 'income_expenses.cancel', EXPENSE_CREATE_KEY, 'income_expenses.edit', 'income_expenses.statement_create']);

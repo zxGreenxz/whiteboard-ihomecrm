@@ -1,6 +1,6 @@
 import { createNativeBridge } from '../../worker/lib/hermes-native-bridge.js';
 import { stripImageMetadata } from '../../worker/lib/hermes-native-media.js';
-import { STATEMENT_PHOTO_COUNT, STATEMENT_REASONS, STATEMENT_SOFT_REASONS } from '../../worker/lib/hermes-native-statement.js';
+import { STATEMENT_PHOTO_MIN, STATEMENT_PHOTO_MAX, STATEMENT_REASONS, STATEMENT_SOFT_REASONS } from '../../worker/lib/hermes-native-statement.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -224,7 +224,8 @@ async function withMediaFixture(run, proxyOptions) {
       const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: root, TEMP: root, TMP: root,
         PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1', HERMES_HOME: profile, PROBE_UPSTREAM: upstream,
         PROBE_PLUGIN: path.resolve('infra/hermes-zalo-native'), PROBE_MODE: mode,
-        PROBE_STATEMENT_PHOTO_COUNT: String(STATEMENT_PHOTO_COUNT), PROBE_STATEMENT_REASONS: STATEMENT_REASONS.join(','),
+        PROBE_STATEMENT_PHOTO_MIN: String(STATEMENT_PHOTO_MIN), PROBE_STATEMENT_PHOTO_MAX: String(STATEMENT_PHOTO_MAX),
+        PROBE_STATEMENT_REASONS: STATEMENT_REASONS.join(','),
         PROBE_STATEMENT_SOFT_REASONS: STATEMENT_SOFT_REASONS.join(','),
         HERMES_ZALO_BRIDGE_URL: url, HERMES_ZALO_BRIDGE_TOKEN: channel.token, HERMES_ZALO_PROFILE: channel.profile,
         HERMES_ZALO_PAIRED_UID: channel.pairedUid, HERMES_ZALO_GENERATION: channel.generation };
@@ -329,9 +330,9 @@ test('real upstream adapter reuses both cached files when a direct reply selects
   });
 });
 
-// Đợt 2: ảnh không có siêu dữ liệu album đã giao một mình, chữ có ý gõ sau ⇒ lệnh chờ xác nhận khôi phục đúng hai file; một ảnh kèm
-// câu lập phiếu chi ⇒ tin phiếu chi thường (lý do mềm, không dòng lý do); chữ có ý + hai ảnh trùng nhau ⇒ một dòng lý do, lời nhắc chỉ
-// cấm expense.statement_create (luồng expense.create vẫn mở).
+// Đợt 2: ảnh không có siêu dữ liệu album đã giao một mình, chữ có ý gõ sau ⇒ lệnh chờ xác nhận khôi phục đúng hai file; Đợt 3b: một ảnh
+// kèm câu lập phiếu chi đúng ngữ pháp đóng ⇒ lệnh bảng kê MỘT ảnh (lời nhắc lệnh với số ảnh thật); chữ có ý + hai ảnh trùng nhau ⇒ một
+// dòng lý do, lời nhắc chỉ cấm expense.statement_create (luồng expense.create vẫn mở). Probe đối chiếu MIN/MAX, tập lý do (cả photo_limit).
 test('real upstream adapter restores photos delivered alone for a later intent text and explains a refused intent in one line', upstreamRequired, async () => {
   await withMediaFixture(async ({ probe, session, photo, message, journal, profile }) => {
     fs.writeFileSync(path.join(profile, 'config.yaml'), JSON.stringify({ mcp_servers: { ihomecrm: {
@@ -356,7 +357,7 @@ test('real upstream adapter restores photos delivered alone for a later intent t
         await session.capture(photo('207', 'bill'));
       }
     });
-    assert.deepEqual(result, { restored: true, draftLine: true, softReason: true, reasonLine: true, prompts: true });
+    assert.deepEqual(result, { restored: true, draftLine: true, onePhotoOrder: true, reasonLine: true, prompts: true });
   });
 });
 

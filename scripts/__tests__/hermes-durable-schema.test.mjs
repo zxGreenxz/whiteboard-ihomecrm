@@ -200,16 +200,19 @@ const TABLES = ['capabilities', 'assistants', 'org_policies', 'sessions', 'conne
 // 09/12/2026 auto-write revision (20261209083407_hermes_statement_auto_write_v1: write at once when the photo totals match and every row
 // resolves, one gathered question otherwise, the bound plan kept in SQL for the {orderId} call after «ok»; review #609: a sticky review mark
 // — preview_code or review_required — keeps every later plan of the order behind a preview + «ok», needs_input carries the totals gaps); grants unchanged.
+// Photos-ok, plan, bind and write bodies are the 09/12/2026 batch revision (20261209144613_hermes_statement_batch_cancel_v1: 1–6 photos, recovered
+// rows split by building, batch code + snapshot, sticky mark on the first duplicate); it adds the batch-cancel reason text (INVOKER, no grant), the
+// batch-cancel step (DEFINER, authenticated via the wrapper OID) and the SQL-standard batch-cancel wrapper (INVOKER, authenticated).
 // Entries are [signature, sha, role]: the digest stays before the role so no line reads like "<role>', '<digest>" to secret scanners.
 const STATEMENT_SURFACES = [
-  ['app_private.hermes_statement_photos_ok_v1(jsonb)', 'c2a1237b821539fde982f81ee3fb064586afb91629b1a21cfedf3772405479f7', null],
+  ['app_private.hermes_statement_photos_ok_v1(jsonb)', '74f423846b7d7eb6a4e317f300137370066bc721d41b585e6a6b6031ff296c24', null],
   ['app_private.hermes_statement_date_said_v1(text,date,text)', '5f3d706a46c2ed2189facd664707540bda043c0e2831ac106f22d7e85967fc5f', null],
   ['public.hermes_zalo_expense_statement_order_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb)', '8078aa7c89defcbff4f25707e7d911e7e2de2281b4742ada0c15914a6a12f1cf', 'service_role'],
   ['public.hermes_zalo_expense_statement_draft_v1(uuid,uuid,uuid,text,text,bigint,text,jsonb,jsonb)', '26372f700e61d5b4400fcbbc3794d3872007578c178eebcb2d0a14851cc1ba00', 'service_role'],
   ['public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint)', '58af8bd0d74f3fba8e56c83559f0bd61a0a2bc89d3fb50e9c0a9c0859aa1d37b', 'service_role'],
   ['public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,text,text)', '3c9c3ddad679c13539128fab2b9fc424bd053c1f18bb0f8ceb69345a7113ad3e', 'service_role'],
-  ['app_private.hermes_statement_plan_v1(jsonb)', 'b6c9ab4318b931781683b67bc8715fca2edb29b3a1678bac785d3a4607e35ed0', null],
-  ['app_private.hermes_store_bind_expense_statement_v1(jsonb)', '7e23c01b00f164ec70817cb631045f56ea8304d121a8a1a035f54ee0451e8381', 'hermes_store_executor'],
+  ['app_private.hermes_statement_plan_v1(jsonb)', '85b7a9d3e876907c09fb581e1953639052820c6373e28bd708361a345eebc564', null],
+  ['app_private.hermes_store_bind_expense_statement_v1(jsonb)', 'b703c989e184e586f8f326bbbb6771330126b099860114ace350f90e514f3bab', 'hermes_store_executor'],
   ['public.hermes_set_statement_service_category_v1(uuid,uuid,uuid)', '2fb7bb929bf4c1dfecfb1a39000a4aee06a103423b5fd4cd0f2f5158fb55f159', 'authenticated'],
   ['app_private.hermes_statement_options_v1(jsonb,text)', 'fb5282eb859a702045e7fd82c5356a09e1a5ff982ae3ab3138a6e0fa4b6953fa', null],
   ['public.hermes_org_policy_options_v10(uuid)', '794f1e401ed0b50402a9e88b34aa25b6581c720c99abed83a9b6f80c6f743f54', 'authenticated'],
@@ -220,8 +223,11 @@ const STATEMENT_SURFACES = [
   ['app_private.hermes_statement_income_types_v1(uuid)', 'bd02b80da4c3265cd9cda69b277ec4ccdb6347f17b92c63e792daf44a3812c2e', 'authenticated'],
   ['app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[])', 'da9122056c96534d704afe9fb291c2723d153691573a760a5ded1358486f359c', null],
   ['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])', '7301b2678f36e2f200d4bc5947f421d0cf0d45f1a295405ddecd0521739d8bba', 'authenticated'],
-  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', 'a10dcd322f7a7c1967afba4687058ca4019a7605e7e1f6775fc9a4ee92e729cd', 'authenticated'],
+  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', '6f04771c1467424ccfd00e392e5bb7addc2bb65dc02fe09261a6956f540c8840', 'authenticated'],
   ['public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', '786ae99f5de89257a7823d218e50fc3a1617750394f2bc1f74df1b8116be8ccb', 'authenticated'],
+  ['app_private.hermes_statement_cancel_why_v1(text)', '898a15d51d1f948530d7a7d457ace7d6e8b86e0d290b9f9789ef5039d26e9702', null],
+  ['app_private.hermes_statement_cancel_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb)', '05438cb1f385be92f19d3e74ecc5aad9fd576875dd8150fa697c8ea92609be90', 'authenticated'],
+  ['public.hermes_expense_statement_cancel_v1(jsonb,text,text,uuid,jsonb,jsonb,text)', '0515a66b06840e4243a4d1b0ddd55cb9c9856c276d9b23bcf9a396198ef70c0c', 'authenticated'],
 ];
 const STATEMENT_BY_NAME = new Map(STATEMENT_SURFACES.map(([signature, sha, role]) =>
   [signature.split('(')[0], { signature, role, sha }]));
