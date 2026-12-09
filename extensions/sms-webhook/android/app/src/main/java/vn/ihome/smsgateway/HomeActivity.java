@@ -15,6 +15,8 @@ import android.widget.TextView;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import vn.ihome.cuocgoi.CallFeature;
+import vn.ihome.cuocgoi.CallPolicy;
 import vn.ihome.diemdanh.CheckinFeature;
 import vn.ihome.diemdanh.Ui;
 
@@ -26,7 +28,7 @@ public final class HomeActivity extends Activity {
     private static final int PRESSED = Color.rgb(223, 234, 230);
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private TextView checkinStatus, gatewayStatus;
+    private TextView checkinStatus, callStatus, gatewayStatus;
 
     private static final class Line {
         final String text;
@@ -53,10 +55,12 @@ public final class HomeActivity extends Activity {
         super.onResume();
         io.execute(() -> {
             Line checkin = checkinLine();
+            Line calls = callLine();
             Line gateway = gatewayLine();
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 checkin.show(checkinStatus);
+                calls.show(callStatus);
                 gateway.show(gatewayStatus);
             });
         });
@@ -78,6 +82,10 @@ public final class HomeActivity extends Activity {
 
         LinearLayout checkin = featureCard(root, "Điểm danh", null, vn.ihome.diemdanh.MainActivity.class);
         checkinStatus = Ui.text(checkin, "Đang đọc trạng thái…", 15, Ui.MUTED, false);
+
+        LinearLayout calls = featureCard(root, "Cuộc gọi",
+                "Gửi số, giờ gọi và thời lượng về CRM khi bạn bật.", vn.ihome.cuocgoi.MainActivity.class);
+        callStatus = Ui.text(calls, "Đang đọc trạng thái…", 15, Ui.MUTED, false);
 
         LinearLayout gateway = featureCard(root, "Biến động số dư",
                 "Chỉ dành cho máy được giao nhận tin ngân hàng.", MainActivity.class);
@@ -149,6 +157,26 @@ public final class HomeActivity extends Activity {
             }
         } catch (RuntimeException error) {
             return new Line("Không đọc được cấu hình điểm danh — bấm để mở.", Ui.ERROR);
+        }
+    }
+
+    private Line callLine() {
+        try {
+            // Catches up and keeps the trigger only while active; on a phone where the call log is not
+            // active nothing is read, asked or scheduled.
+            CallFeature.heal(this);
+            CallPolicy.Status status = CallFeature.status(this);
+            int color;
+            switch (status) {
+                case SENDING: color = Ui.GREEN; break;
+                case REVOKED: color = Ui.ERROR; break;
+                case SUSPENDED:
+                case NO_PERMISSION: color = Ui.WARN; break;
+                default: color = Ui.MUTED; break;
+            }
+            return new Line(CallPolicy.homeLine(status), color);
+        } catch (RuntimeException error) {
+            return new Line("Không đọc được cài đặt nhật ký cuộc gọi — bấm để mở.", Ui.ERROR);
         }
     }
 

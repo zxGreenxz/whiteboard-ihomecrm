@@ -26,15 +26,20 @@ import java.util.function.BooleanSupplier;
 
 import javax.net.ssl.HttpsURLConnection;
 
+import vn.ihome.cuocgoi.CallFeature;
 import vn.ihome.smsgateway.BuildConfig;
 
-/** Sends the outbox; a record is done only after a receipt pinned to its id. */
+/**
+ * Sends the outbox, check-in records and call-log calls alike; a record is done only after a
+ * receipt pinned to its id.
+ */
 public final class DeliveryWork extends Worker {
     private static final String TAG = "DiemDanhDelivery";
     private static final String UNIQUE_NAME = "diemdanh-outbox";
     private static final int BATCH = 30;
     private static final int MAX_RECEIPT_BYTES = 16 * 1024;
-    private static final ReentrantLock SENDING = new ReentrantLock();
+    /** One drain at a time; package-private so a device test that drains in its own thread can hold it. */
+    static final ReentrantLock SENDING = new ReentrantLock();
 
     /** Replaced by a fake in the device tests so they never reach a server. */
     static volatile Transport transport = new HttpsTransport();
@@ -88,14 +93,23 @@ public final class DeliveryWork extends Worker {
         }
     }
 
+    /**
+     * Check-in comes first: the outbox hands out health reports and slots before calls, a slot
+     * queued while calls are on their way is taken before the next call, and a busy answer to a
+     * call (408, 429, 5xx) only holds the remaining calls back until the retry. Any other trouble
+     * (no network, a 401/403 that is not the function's own) stops the whole run, as before.
+     */
     static Outcome drain(Context context, BooleanSupplier stopped) {
         CheckinSettings configuration = new CheckinSettings(context);
         QueueStore store = new QueueStore(context);
+        boolean callsHeld = false;
         while (true) {
-            List<QueueStore.Pending> batch = store.pending(BATCH);
-            if (batch.isEmpty()) return Outcome.DONE;
+            List<QueueStore.Pending> batch = store.pending(BATCH, !callsHeld);
+            if (batch.isEmpty()) return callsHeld ? Outcome.RETRY : Outcome.DONE;
             for (QueueStore.Pending item : batch) {
                 if (stopped.getAsBoolean()) return Outcome.RETRY;
+                boolean call = CheckinPolicy.EVENT_CALL.equals(item.event);
+                if (call && store.hasPendingCheckin()) break;
                 CheckinSettings.State state = configuration.load();
                 if (!state.isActive()) return Outcome.DONE;
                 if (!CheckinPolicy.destinationBinding(BuildConfig.INGEST_ENDPOINT, state.token).equals(item.destinationHash)) {
@@ -136,6 +150,10 @@ public final class DeliveryWork extends Worker {
                     } catch (CheckinPolicy.InvalidReceiptException error) {
                         store.markFailed(item.id, "CRM chưa trả biên nhận hợp lệ cho bản ghi này.");
                     }
+                } else if (call && CheckinPolicy.shouldRetry(status)) {
+                    store.noteRetry(item.id, "Máy chủ báo lỗi " + status + "; sẽ tự thử lại.");
+                    callsHeld = true;
+                    break;
                 } else if (status == 401 || status == 403 || CheckinPolicy.shouldRetry(status)) {
                     // A 401/403 that is not the function's own answer says nothing about this device.
                     store.noteRetry(item.id, "Máy chủ báo lỗi " + status + "; sẽ tự thử lại.");
@@ -170,13 +188,18 @@ public final class DeliveryWork extends Worker {
         if (!configuration.markRevoked(refusedToken).revoked) return false;
         SlotScheduler.cancel(context);
         SafetyNetWork.cancel(context);
+        CallFeature.stop(context);
         return true;
     }
 
-    /** No more captures, but SafetyNetWork keeps asking so a valid receipt can bring them back. */
+    /**
+     * No more captures and no more reading of the call log, but SafetyNetWork keeps asking so a
+     * valid receipt can bring them back.
+     */
     private static boolean suspend(Context context, CheckinSettings configuration, String refusedToken) {
         if (!configuration.markSuspended(refusedToken).suspended) return false;
         SlotScheduler.cancel(context);
+        CallFeature.stop(context);
         return true;
     }
 

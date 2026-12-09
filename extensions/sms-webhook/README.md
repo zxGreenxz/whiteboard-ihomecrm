@@ -2,7 +2,7 @@
 
 App Android riêng chuyển SMS và thông báo ngân hàng vào trang tổng **Biến động số dư** của CRM. Chỉ super admin xem và quản lý nguồn. Chưa tự nhận diện thanh toán, ghi sổ hoặc đọc email.
 
-Từ bản 2.0.0, cùng app này còn chứa phần **Điểm danh** (tự ghi vị trí GPS của quản lý), trước đây là app «iHome Điểm danh» riêng. Mở app thấy màn hình đầu với hai thẻ; tài liệu này nói về phần Biến động số dư. Phần Điểm danh xem [hướng dẫn Android](android/README.md) và [Việc của quản lý và điểm danh GPS](../../docs/he-thong/27-viec-cua-quan-ly-va-diem-danh-gps.md).
+Từ bản 2.0.0, cùng app này còn chứa phần **Điểm danh** (tự ghi vị trí GPS của quản lý), trước đây là app «iHome Điểm danh» riêng. Từ bản 2.1.0 có thêm phần **Cuộc gọi** (gửi nhật ký cuộc gọi khi công ty và người cầm máy cùng bật). Mở app thấy màn hình đầu với ba thẻ; tài liệu này nói về phần Biến động số dư. Phần Điểm danh và Cuộc gọi xem [hướng dẫn Android](android/README.md) và [Việc của quản lý và điểm danh GPS](../../docs/he-thong/27-viec-cua-quan-ly-va-diem-danh-gps.md).
 
 ## Phạm vi
 

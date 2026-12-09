@@ -6,6 +6,11 @@ import { PGlite } from '@electric-sql/pglite';
 const migration = readFileSync(new URL('../../supabase/migrations/20261109042309_gps_checkin_v1.sql', import.meta.url), 'utf8');
 // Bản sửa sau buổi chạy thật đầu tiên, áp đè lên bản đầu theo đúng thứ tự database nhận.
 const migrationDiag = readFileSync(new URL('../../supabase/migrations/20261110115408_gps_checkin_capture_diag_v1.sql', import.meta.url), 'utf8');
+// Nhật ký cuộc gọi: thêm bảng, cổng nhận `call.log`, công tắc công ty và dựng lại hàm cài đặt gửi xuống máy.
+const migrationCallLog = readFileSync(new URL('../../supabase/migrations/20261208161102_staff_call_log_v1.sql', import.meta.url), 'utf8');
+// Hàm chuẩn hoá số dùng chung, lấy nguyên văn từ migration đã có trên production.
+const phoneDigitsFn = readFileSync(new URL('../../supabase/migrations/20260813120000_zalo_tien_ich_rpc.sql', import.meta.url), 'utf8')
+  .match(/^CREATE OR REPLACE FUNCTION public\.phone_digits\(p text\)[\s\S]*?^\$\$;/m)?.[0];
 
 const org = 'a0000000-0000-4000-8000-000000000001';
 const owner = 'c0000000-0000-4000-8000-000000000001';
@@ -68,6 +73,38 @@ const expected = async (date) => (await db.query(
 )).rows.map((r) => r.t);
 const day = (date) => json(`SELECT app_private.gps_checkin_day_v1($1,$2,$3::date)`, [org, staff, date]);
 
+// --- Nhật ký cuộc gọi ---
+const deviceRef = 'e0000000-0000-4000-8000-000000000001';
+const otherDeviceRef = 'e0000000-0000-4000-8000-000000000003';
+/** Mã sự kiện thứ n: 64 ký tự hex, sinh lúc chạy. */
+const cid = (n) => n.toString(16).padStart(64, '0');
+const callEvent = (id, { startedAt = new Date(Date.now() - 60_000).toISOString(), type = 'incoming', durationSec = 42,
+  number = '+84 378 160 165', deviceId = device, call } = {}) => ({
+  schemaVersion: 1, event: 'call.log', id, deviceId, recordedAt: new Date().toISOString(),
+  call: call ?? { startedAt, type, durationSec, number },
+});
+const ingestCall = (event, hash = hex('1'), credential = hex('a')) =>
+  json(`SELECT public.staff_call_log_ingest_v1($1, $2::jsonb, $3)`, [credential, JSON.stringify(event), hash]);
+const setCallLog = (enabled, organization = org) => db.query(
+  `INSERT INTO app_private.staff_call_log_settings (organization_id, enabled) VALUES ($1,$2)
+   ON CONFLICT (organization_id) DO UPDATE SET enabled = EXCLUDED.enabled`, [organization, enabled]);
+const callRows = async () => (await one(`SELECT count(*)::int AS n FROM app_private.staff_call_logs`)).n;
+const READ_CALLS = `SELECT public.staff_call_logs_v1($1::date,$2::date,$3::uuid)`;
+const readCalls = (from, to, user = null) => json(READ_CALLS, [from, to, user]);
+let callSeq = 0;
+/** Ghi thẳng một cuộc gọi cho ngày cố định, vì cổng nhận bỏ qua cuộc quá 14 ngày. */
+async function insertCall(user, ref, startedAt, type = 'incoming', duration = 60, number = '0901234567') {
+  callSeq += 1;
+  await db.query(`INSERT INTO app_private.staff_call_logs
+    (organization_id, user_id, device_ref, external_id, payload_hash, started_at, call_type, duration_sec, phone_number, phone_digits, recorded_at)
+    VALUES ($1,$2,$3,$4,repeat('1',64),$5,$6,$7,$8::text,public.phone_digits($8::text),$5)`,
+  [org, user, ref, cid(callSeq), startedAt, type, duration, number]);
+}
+async function pairOther() {
+  await db.query(`INSERT INTO app_private.gps_checkin_devices (id, organization_id, user_id, device_id, credential_digest, fingerprint, paired_at)
+    VALUES ($1,$2,$3,'d0000000-0000-4000-8000-000000000003',$4,'sha256:y','2026-01-01T00:00:00+07:00')`, [otherDeviceRef, org, other, hex('5')]);
+}
+
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(`
@@ -99,8 +136,11 @@ beforeAll(async () => {
         RETURN v;
       END $$;
   `);
+  expect(phoneDigitsFn).toBeDefined();
+  await db.exec(phoneDigitsFn);
   await db.exec(migration);
   await db.exec(migrationDiag);
+  await db.exec(migrationCallLog);
   await db.query(`INSERT INTO public.organizations VALUES ($1)`, [org]);
   for (const id of [owner, staff, other]) {
     await db.query(`INSERT INTO auth.users VALUES ($1)`, [id]);
@@ -117,9 +157,12 @@ afterAll(async () => { await db.close(); });
 beforeEach(async () => {
   await db.exec(`
     TRUNCATE app_private.gps_checkin_pings, app_private.gps_checkin_pair_codes, app_private.gps_checkin_devices,
-      app_private.gps_checkin_members, app_private.gps_checkin_settings;
+      app_private.gps_checkin_members, app_private.gps_checkin_settings,
+      app_private.staff_call_logs, app_private.staff_call_log_settings;
+    UPDATE public.organization_memberships SET status = 'ACTIVE';
     DELETE FROM public.salary_holidays; DELETE FROM public.salary_attendance_day;
     DELETE FROM public.organization_memberships WHERE organization_id = '${demoOrg}' AND user_id <> '${demoOwner}';
+    DELETE FROM public.manager_salary_config WHERE organization_id = '${demoOrg}';
   `);
   await as(null);
 });
@@ -624,4 +667,323 @@ test('bản sửa chạy lại không lỗi, không nhân đôi ràng buộc, kh
   } finally {
     await db.exec(migrationDiag);
   }
+});
+
+// --- Nhật ký cuộc gọi 20261208161102 ---
+
+test('nhật ký cuộc gọi: ACL — bảng kín, cổng nhận chỉ service_role, màn xem và công tắc chỉ authenticated', async () => {
+  const row = await one(`SELECT
+    has_table_privilege('authenticated','app_private.staff_call_logs','SELECT') AS a,
+    has_table_privilege('service_role','app_private.staff_call_log_settings','SELECT') AS b,
+    has_function_privilege('service_role','public.staff_call_log_ingest_v1(text,jsonb,text)','EXECUTE') AS c,
+    has_function_privilege('authenticated','public.staff_call_log_ingest_v1(text,jsonb,text)','EXECUTE') AS d,
+    has_function_privilege('anon','public.staff_call_logs_v1(date,date,uuid)','EXECUTE') AS e,
+    has_function_privilege('authenticated','public.staff_call_logs_v1(date,date,uuid)','EXECUTE') AS f,
+    has_function_privilege('service_role','public.staff_call_log_settings_set_v1(boolean)','EXECUTE') AS g,
+    has_function_privilege('authenticated','public.staff_call_log_settings_set_v1(boolean)','EXECUTE') AS h,
+    has_function_privilege('authenticated','app_private.staff_call_log_enabled_v1(uuid)','EXECUTE') AS i`);
+  expect(row).toEqual({ a: false, b: false, c: true, d: false, e: false, f: true, g: false, h: true, i: false });
+});
+
+test('nhật ký cuộc gọi: công ty tắt thì bỏ qua và không lưu; bật thì nhận, trùng, trùng khác nội dung', async () => {
+  await pairDevice();
+  const off = await ingestCall(callEvent(cid(1)));
+  expect(off).toMatchObject({ status: 'ignored_disabled', externalId: cid(1), settings: { callLog: { enabled: false } } });
+  expect(await callRows()).toBe(0);
+  expect((await one(`SELECT last_seen_at FROM app_private.gps_checkin_devices`)).last_seen_at).not.toBeNull();
+
+  await setCallLog(true);
+  const event = callEvent(cid(1));
+  const first = await ingestCall(event);
+  expect(first).toMatchObject({ status: 'accepted', externalId: cid(1), settings: { callLog: { enabled: true }, tz: 'Asia/Ho_Chi_Minh' } });
+  expect(first.acceptedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  const row = await one(`SELECT organization_id, user_id, device_ref, call_type, duration_sec, phone_number, phone_digits, started_at
+    FROM app_private.staff_call_logs`);
+  expect(row).toMatchObject({ organization_id: org, user_id: staff, device_ref: deviceRef, call_type: 'incoming', duration_sec: 42,
+    phone_number: '+84 378 160 165', phone_digits: '0378160165' });
+  expect(new Date(row.started_at).toISOString()).toBe(event.call.startedAt);
+
+  expect((await ingestCall(event)).status).toBe('duplicate');
+  await expect(ingestCall(event, hex('2'))).rejects.toMatchObject({ code: 'PT409' });
+  expect(await callRows()).toBe(1);
+
+  // Tắt lại: bản gửi sau không lưu, bản đã lưu vẫn còn.
+  await setCallLog(false);
+  expect((await ingestCall(callEvent(cid(2)))).status).toBe('ignored_disabled');
+  expect(await callRows()).toBe(1);
+});
+
+test('nhật ký cuộc gọi: cài đặt gửi xuống máy mang callLog ở mọi biên nhận; khối tình trạng máy nhận callLog', async () => {
+  await pairDevice();
+  const state = (id, block) => ingest({ schemaVersion: 1, event: 'device.state', id, deviceId: device, recordedAt: new Date().toISOString(), device: block });
+  const r1 = await state(hex('b'), { callLog: 'denied', batteryPct: 50 });
+  expect(r1.status).toBe('state');
+  expect(r1.settings.callLog).toEqual({ enabled: false });
+  expect((await one(`SELECT state FROM app_private.gps_checkin_devices`)).state).toMatchObject({ callLog: 'denied' });
+  await setCallLog(true);
+  expect((await json(`SELECT app_private.gps_checkin_device_settings_v1($1,$2)`, [org, staff])).callLog).toEqual({ enabled: true });
+  // Công ty khác chưa bật thì máy của công ty đó vẫn thấy tắt.
+  expect((await json(`SELECT app_private.gps_checkin_device_settings_v1($1,$2)`, [demoOrg, demoOwner])).callLog).toEqual({ enabled: false });
+});
+
+test('nhật ký cuộc gọi: chuẩn hoá số, số ẩn, giờ quá cũ, giờ tương lai, dữ liệu sai bị từ chối', async () => {
+  await pairDevice();
+  await setCallLog(true);
+  const numbers = [['0901-234-567', '0901234567'], ['84901234567', '0901234567'], ['*31#', '31'], ['Private', null], [null, null]];
+  for (const [index, [number, digits]] of numbers.entries()) {
+    const id = cid(10 + index);
+    expect((await ingestCall(callEvent(id, { number }))).status, String(number)).toBe('accepted');
+    const row = await one(`SELECT phone_number, phone_digits FROM app_private.staff_call_logs WHERE external_id = $1`, [id]);
+    expect(row, String(number)).toEqual({ phone_number: number, phone_digits: digits });
+  }
+  const stored = await callRows();
+
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  expect((await ingestCall(callEvent(cid(20), { startedAt: ago(15 * 86_400_000) }))).status).toBe('ignored_too_old');
+  expect((await ingestCall(callEvent(cid(21), { startedAt: ago(14 * 86_400_000 - 60_000) }))).status).toBe('accepted');
+  expect((await ingestCall(callEvent(cid(22), { startedAt: ago(-10 * 60_000) }))).status).toBe('accepted');
+  await expect(ingestCall(callEvent(cid(23), { startedAt: ago(-16 * 60_000) }))).rejects.toMatchObject({ code: '22023' });
+  expect(await callRows()).toBe(stored + 2);
+
+  const good = { startedAt: ago(60_000), type: 'outgoing', durationSec: 5, number: '0901234567' };
+  const bad = [
+    ['loại lạ', { ...good, type: 'weird' }],
+    ['quá một ngày', { ...good, durationSec: 86_401 }],
+    ['âm', { ...good, durationSec: -1 }],
+    ['lẻ', { ...good, durationSec: 1.5 }],
+    ['chuỗi số', { ...good, durationSec: '5' }],
+    ['số rỗng', { ...good, number: '' }],
+    ['số quá dài', { ...good, number: '1'.repeat(65) }],
+    ['số có dấu', { ...good, number: 'số' }],
+    ['số là con số', { ...good, number: 901234567 }],
+    ['thừa khoá', { ...good, name: 'A' }],
+    ['thiếu khoá', { startedAt: good.startedAt, type: good.type, durationSec: good.durationSec }],
+    ['giờ sai', { ...good, startedAt: 'hôm qua' }],
+  ];
+  for (const [index, [name, call]] of bad.entries()) {
+    await expect(ingestCall(callEvent(cid(30 + index), { call })), name).rejects.toMatchObject({ code: expect.stringMatching(/^22/) });
+  }
+  await expect(ingestCall({ ...callEvent(cid(50)), event: 'location.ping' })).rejects.toMatchObject({ code: '22023' });
+  await expect(ingestCall({ ...callEvent(cid(51)), call: [good] })).rejects.toMatchObject({ code: '22023' });
+  expect(await callRows()).toBe(stored + 2);
+});
+
+test('nhật ký cuộc gọi: sai bearer, máy thu hồi, sai máy, người đã nghỉ, quá tần suất', async () => {
+  await pairDevice();
+  await setCallLog(true);
+  await expect(ingestCall(callEvent(cid(1)), hex('1'), hex('9'))).rejects.toMatchObject({ code: '28000' });
+  await expect(ingestCall(callEvent(cid(1)), hex('1'), 'abc')).rejects.toMatchObject({ code: '28000' });
+  await expect(ingestCall(callEvent(cid(1), { deviceId: 'd0000000-0000-4000-8000-00000000000f' }))).rejects.toMatchObject({ code: 'PT409' });
+
+  // Đã nghỉ ở công ty của máy nhưng vẫn còn hoạt động ở công ty khác: vẫn bị chặn.
+  await db.query(`INSERT INTO public.organization_memberships VALUES ($1,$2,'ACTIVE')`, [staff, demoOrg]);
+  await db.exec(`UPDATE public.organization_memberships SET status='LEFT' WHERE user_id='${staff}' AND organization_id='${org}'`);
+  await expect(ingestCall(callEvent(cid(1)))).rejects.toMatchObject({ code: '42501' });
+  expect(await callRows()).toBe(0);
+  await db.exec(`UPDATE public.organization_memberships SET status='ACTIVE' WHERE user_id='${staff}'`);
+
+  await db.exec(`INSERT INTO app_private.staff_call_logs
+    (organization_id, user_id, device_ref, external_id, payload_hash, started_at, call_type, duration_sec, recorded_at)
+    SELECT '${org}', '${staff}', '${deviceRef}', lpad(to_hex(n), 64, '0'), repeat('1', 64), now(), 'missed', 0, now()
+    FROM generate_series(1, 120) AS n`);
+  await expect(ingestCall(callEvent(cid(500)))).rejects.toMatchObject({ code: 'PT429' });
+  expect(await callRows()).toBe(120);
+
+  await db.exec(`UPDATE app_private.gps_checkin_devices SET revoked_at = now()`);
+  await expect(ingestCall(callEvent(cid(501)))).rejects.toMatchObject({ code: '28000' });
+});
+
+test('công tắc nhật ký cuộc gọi: chỉ Chủ công ty đặt được, đặt lặp không đổi, đọc lại đúng, mỗi công ty một công tắc', async () => {
+  const SET = `SELECT public.staff_call_log_settings_set_v1($1::boolean)`;
+  const GET = `SELECT public.staff_call_log_settings_get_v1()`;
+  for (const user of [null, staff, other]) {
+    await as(user);
+    await fails(SET, [true], '42501');
+    await fails(GET, [], '42501');
+  }
+  expect(await callLogEnabled(org)).toBe(false);
+
+  await as(owner);
+  expect(await json(GET)).toMatchObject({ organization_id: org, enabled: false, configured: false, updated_by: null, updated_at: null });
+  expect(await json(SET, [true])).toMatchObject({ organization_id: org, enabled: true, changed: true });
+  const stamp = (await one(`SELECT updated_at FROM app_private.staff_call_log_settings`)).updated_at;
+  expect(await json(SET, [true])).toMatchObject({ enabled: true, changed: false });
+  expect((await one(`SELECT updated_at FROM app_private.staff_call_log_settings`)).updated_at).toEqual(stamp);
+  expect(await json(GET)).toMatchObject({ enabled: true, configured: true, updated_by: { id: owner } });
+  await fails(SET, [null], '22023');
+
+  await as(demoOwner);
+  expect(await json(SET, [true])).toMatchObject({ organization_id: demoOrg, enabled: true, changed: true });
+  await as(owner);
+  expect(await json(SET, [false])).toMatchObject({ organization_id: org, enabled: false, changed: true });
+  expect(await callLogEnabled(org)).toBe(false);
+  expect(await callLogEnabled(demoOrg)).toBe(true);
+  // Mỗi chủ đọc đúng công tắc của công ty mình. Hai công ty đang mang giá trị và người đổi khác nhau,
+  // nên đọc nhầm dòng của công ty kia là đỏ.
+  expect(await json(GET)).toMatchObject({ organization_id: org, enabled: false, configured: true, updated_by: { id: owner } });
+  await as(demoOwner);
+  expect(await json(GET)).toMatchObject({ organization_id: demoOrg, enabled: true, configured: true, updated_by: { id: demoOwner } });
+});
+const callLogEnabled = (organization) => json(`SELECT app_private.staff_call_log_enabled_v1($1)`, [organization]);
+
+test('xem nhật ký: nhân viên chỉ của mình, chủ cả công ty, chủ công ty khác không thấy gì', async () => {
+  await pairDevice();
+  await pairOther();
+  await setCallLog(true);
+  await insertCall(staff, deviceRef, vn(monday, '08:00'), 'incoming', 125);
+  await insertCall(staff, deviceRef, vn(monday, '09:00'), 'outgoing', 30, '+84 901 234 567');
+  await insertCall(staff, deviceRef, vn(monday, '10:00'), 'missed', 0, null);
+  await insertCall(staff, deviceRef, vn(monday, '11:00'), 'rejected', 0);
+  // 00:30 sáng 06/01 giờ VN vẫn là 05/01 theo UTC: phải thuộc ngày 06/01.
+  await insertCall(staff, deviceRef, vn('2026-01-06', '00:30'), 'incoming', 10);
+  await insertCall(other, otherDeviceRef, vn(monday, '12:00'), 'answered_elsewhere', 0);
+
+  await as(staff);
+  const mine = await readCalls(monday, monday);
+  expect(mine).toMatchObject({ scope: 'self', can_manage: false, enabled: true, organization_id: org, truncated: false, limit: 2000,
+    range: { from: monday, to: monday, tz: 'Asia/Ho_Chi_Minh' } });
+  expect(mine.calls.map((c) => c.type)).toEqual(['rejected', 'missed', 'outgoing', 'incoming']);
+  expect(mine.calls[1]).toMatchObject({ user_id: staff, number: null, duration_sec: 0 });
+  expect(mine.calls[2]).toMatchObject({ number: '+84 901 234 567', duration_sec: 30 });
+  expect(mine.members).toEqual([expect.objectContaining({
+    id: staff, name: 'QUẢN LÝ A', role_title: 'Quản lý', paired: true, call_log: null, talk_seconds: 155,
+    counts: { incoming: 1, outgoing: 1, missed: 1, rejected: 1, blocked: 0, voicemail: 0, answered_elsewhere: 0, other: 0, total: 4 },
+  })]);
+  expect((await readCalls(monday, monday, staff)).calls).toHaveLength(4);
+  expect((await readCalls('2026-01-06', '2026-01-06')).calls.map((c) => c.duration_sec)).toEqual([10]);
+  await fails(READ_CALLS, [monday, monday, other], '42501');
+
+  await as(owner);
+  const team = await readCalls(monday, monday);
+  expect(team).toMatchObject({ scope: 'team', can_manage: true, enabled: true, organization_id: org });
+  expect(team.members.map((m) => m.id).sort()).toEqual([staff, other].sort());
+  expect(team.calls.map((c) => c.user_id)).toEqual([other, staff, staff, staff, staff]);
+  const single = await readCalls(monday, '2026-01-06', staff);
+  expect(single).toMatchObject({ scope: 'user', can_manage: true });
+  expect(single.calls).toHaveLength(5);
+  expect(single.calls.every((c) => c.user_id === staff)).toBe(true);
+
+  // Chủ công ty khác. `staff` có mặt thật trong danh sách của công ty đó (thành viên, có cấu hình lương ở
+  // đó) và có cuộc gọi ở công ty này: phải hiện với số đếm 0, không cuộc gọi nào. `other` cũng là thành
+  // viên ở đó và có cuộc gọi ở đây nhưng không có máy hay cấu hình lương ở đó, nên không được vào danh sách.
+  // Bỏ bất kỳ điều kiện `organization_id = v_org` nào trong `staff_call_logs_v1` thì ca này đỏ.
+  await db.query(`INSERT INTO public.organization_memberships VALUES ($1,$3,'ACTIVE'), ($2,$3,'ACTIVE')`, [staff, other, demoOrg]);
+  await db.query(`INSERT INTO public.manager_salary_config VALUES ($1,$2,true,'2026-01-01',NULL,'Quản lý A','Quản lý')`, [staff, demoOrg]);
+  await as(demoOwner);
+  const foreign = await readCalls(monday, monday);
+  expect(foreign).toMatchObject({ scope: 'team', organization_id: demoOrg, enabled: false, calls: [] });
+  expect(foreign.members).toEqual([expect.objectContaining({
+    id: staff, paired: false, talk_seconds: 0,
+    counts: { incoming: 0, outgoing: 0, missed: 0, rejected: 0, blocked: 0, voicemail: 0, answered_elsewhere: 0, other: 0, total: 0 },
+  })]);
+  await fails(READ_CALLS, [monday, monday, staff], '42501');
+  // Đối chứng: cùng lúc đó chủ công ty này vẫn thấy đúng các cuộc gọi ấy.
+  await as(owner);
+  const home = await readCalls(monday, monday);
+  expect(home.calls.map((c) => c.user_id)).toEqual([other, staff, staff, staff, staff]);
+  expect(home.members.find((m) => m.id === staff)).toMatchObject({ talk_seconds: 155, counts: { total: 4 } });
+
+  // Người đã nghỉ không còn trong danh sách của chủ và không đọc được của chính mình. Chỉ cho nghỉ ở
+  // công ty này: `other` vẫn còn hoạt động ở DEMO, nên phép kiểm thành viên phải theo đúng công ty.
+  await db.exec(`UPDATE public.organization_memberships SET status='LEFT' WHERE user_id='${other}' AND organization_id='${org}'`);
+  await as(owner);
+  expect((await readCalls(monday, monday)).calls.map((c) => c.user_id)).toEqual([staff, staff, staff, staff]);
+  await as(other);
+  expect(await readCalls(monday, monday)).toMatchObject({ scope: 'self', organization_id: null, calls: [] });
+
+  await as(null);
+  await fails(READ_CALLS, [monday, monday, null], '42501');
+});
+
+test('xem nhật ký: khoảng tối đa 31 ngày, trần 2000 cuộc, trạng thái công tắc trên máy', async () => {
+  await pairDevice();
+  await setCallLog(true);
+  await as(staff);
+  await fails(READ_CALLS, ['2026-01-05', '2026-01-04', null], '22023');
+  await fails(READ_CALLS, ['2026-01-01', '2026-02-01', null], '22023');
+  await fails(READ_CALLS, [null, '2026-01-01', null], '22023');
+  expect((await readCalls('2026-01-01', '2026-01-31')).calls).toEqual([]);
+
+  await db.exec(`INSERT INTO app_private.staff_call_logs
+    (organization_id, user_id, device_ref, external_id, payload_hash, started_at, call_type, duration_sec, recorded_at)
+    SELECT '${org}', '${staff}', '${deviceRef}', lpad(to_hex(n), 64, '0'), repeat('1', 64),
+           '2026-01-05T08:00:00+07:00'::timestamptz + n * interval '1 second', 'outgoing', 1, now()
+    FROM generate_series(1, 2001) AS n`);
+  const big = await readCalls(monday, monday);
+  expect(big.calls).toHaveLength(2000);
+  expect(big.truncated).toBe(true);
+  expect(big.calls[0].id).toBeGreaterThan(big.calls[1999].id);
+  expect(big.members[0].counts.total).toBe(2001);
+  expect(big.members[0].talk_seconds).toBe(2001);
+
+  for (const [value, shown] of [['on', 'on'], ['off', 'off'], ['denied', 'denied'], ['bật', null]]) {
+    await db.query(`UPDATE app_private.gps_checkin_devices SET state = jsonb_build_object('callLog', $1::text, 'appVersion', '1.2.0')`, [value]);
+    expect((await readCalls(monday, monday)).members[0], value).toMatchObject({ paired: true, call_log: shown, app_version: '1.2.0' });
+  }
+  await db.exec(`UPDATE app_private.gps_checkin_devices SET revoked_at = now()`);
+  expect((await readCalls(monday, monday)).members[0]).toMatchObject({ paired: false, call_log: null, last_seen_at: null });
+});
+
+test('migration nhật ký cuộc gọi chạy lại không lỗi, giữ dữ liệu; khối tự kiểm bắt được lệch; thân hàm cài đặt bị đổi thì dừng', async () => {
+  await pairDevice();
+  await setCallLog(true);
+  await insertCall(staff, deviceRef, vn(monday, '08:00'));
+  const state = () => one(`SELECT
+    (SELECT count(*)::int FROM app_private.staff_call_logs) AS calls,
+    (SELECT enabled FROM app_private.staff_call_log_settings) AS enabled,
+    app_private.gps_checkin_device_settings_v1('${org}', '${staff}')->'callLog' AS call_log,
+    has_function_privilege('authenticated','public.staff_call_logs_v1(date,date,uuid)','EXECUTE') AS read_authenticated,
+    has_function_privilege('anon','public.staff_call_logs_v1(date,date,uuid)','EXECUTE') AS read_anon,
+    has_function_privilege('authenticated','public.staff_call_log_ingest_v1(text,jsonb,text)','EXECUTE') AS ingest_authenticated,
+    has_table_privilege('authenticated','app_private.staff_call_logs','SELECT') AS table_authenticated,
+    (SELECT relrowsecurity FROM pg_class WHERE oid = 'app_private.staff_call_log_settings'::regclass) AS rls`);
+  const intact = { calls: 1, enabled: true, call_log: { enabled: true }, read_authenticated: true, read_anon: false,
+    ingest_authenticated: false, table_authenticated: false, rls: true };
+
+  await db.exec(migrationCallLog);
+  await db.exec(migrationCallLog);
+  const body = migrationCallLog.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+  expect(body).not.toMatch(/^(BEGIN|COMMIT);$/m);
+  try {
+    await db.exec(`BEGIN;\n${body}\n${body}`);
+  } finally {
+    await db.exec('ROLLBACK;');
+  }
+  expect(await state()).toEqual(intact);
+
+  const selfCheck = migrationCallLog.match(/^DO \$check\$$[\s\S]*?^END \$check\$;$/m)?.[0];
+  expect(selfCheck).toBeDefined();
+  await db.exec(selfCheck);
+  try {
+    for (const [tamper, failure] of [
+      [`GRANT EXECUTE ON FUNCTION public.staff_call_logs_v1(date,date,uuid) TO anon`, 'acl_public_failed'],
+      [`REVOKE EXECUTE ON FUNCTION public.staff_call_log_settings_set_v1(boolean) FROM authenticated`, 'acl_public_failed'],
+      [`GRANT EXECUTE ON FUNCTION public.staff_call_log_ingest_v1(text,jsonb,text) TO authenticated`, 'acl_ingest_failed'],
+      [`GRANT EXECUTE ON FUNCTION app_private.staff_call_log_enabled_v1(uuid) TO PUBLIC`, 'acl_default_failed'],
+      [`ALTER FUNCTION public.staff_call_log_settings_set_v1(boolean) SECURITY INVOKER`, 'function_failed'],
+      [`ALTER FUNCTION public.staff_call_log_ingest_v1(text,jsonb,text) RESET search_path`, 'function_failed'],
+      [`ALTER FUNCTION public.staff_call_logs_v1(date,date,uuid) VOLATILE`, 'volatility_failed'],
+      [`GRANT EXECUTE ON FUNCTION app_private.gps_checkin_device_settings_v1(uuid,uuid) TO service_role`, 'acl_private_failed'],
+      [`GRANT SELECT ON TABLE app_private.staff_call_logs TO authenticated`, 'acl_table_failed'],
+      [`ALTER TABLE app_private.staff_call_log_settings DISABLE ROW LEVEL SECURITY`, 'rls_failed'],
+    ]) {
+      await db.exec(tamper);
+      await expect(db.exec(selfCheck), tamper).rejects.toThrow(`staff_call_log_${failure}`);
+      await db.exec(migrationCallLog);
+      expect(await state(), tamper).toEqual(intact);
+    }
+  } finally {
+    await db.exec(migrationCallLog);
+  }
+
+  // Có migration khác vừa thay hàm cài đặt: dừng thay vì chép đè.
+  try {
+    await expect(db.exec(`BEGIN;
+      CREATE OR REPLACE FUNCTION app_private.gps_checkin_device_settings_v1(p_org uuid, p_user uuid) RETURNS jsonb
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private AS $fn$ SELECT '{}'::jsonb $fn$;
+      ${body}`)).rejects.toThrow('staff_call_log_device_settings_drifted');
+  } finally {
+    await db.exec('ROLLBACK;');
+  }
+  expect(await state()).toEqual(intact);
 });

@@ -35,6 +35,8 @@ public final class CheckinPolicy {
     public static final String EVENT_PAIR = "device.pair";
     public static final String EVENT_PING = "location.ping";
     public static final String EVENT_STATE = "device.state";
+    /** Built and checked by vn.ihome.cuocgoi.CallPolicy; it shares this outbox, delivery and receipt. */
+    public static final String EVENT_CALL = "call.log";
 
     public static final String FIX_FRESH = "fresh";
     public static final String FIX_STALE = "stale";
@@ -112,6 +114,8 @@ public final class CheckinPolicy {
             REASON_PERMISSION_DENIED, REASON_LOCATION_OFF, REASON_TIMEOUT, REASON_PAUSED));
     private static final Set<String> LOCATION_PERMISSIONS = new HashSet<>(Arrays.asList(
             LOCATION_ALWAYS, LOCATION_WHILE_IN_USE, LOCATION_DENIED));
+    /** The optional device.callLog value; the app only sends it to a server that advertises the feature. */
+    private static final Set<String> CALL_LOG_STATES = new HashSet<>(Arrays.asList("on", "off", "denied"));
     private static final List<String> COMMON_KEYS = Arrays.asList(
             "schemaVersion", "event", "id", "deviceId", "recordedAt");
 
@@ -741,6 +745,7 @@ public final class CheckinPolicy {
                     ok = item instanceof Boolean;
                     break;
                 case "locationPermission": ok = LOCATION_PERMISSIONS.contains(item); break;
+                case "callLog": ok = CALL_LOG_STATES.contains(item); break;
                 default: ok = false; break;
             }
             if (!ok) throw invalid("device." + key);
@@ -858,6 +863,10 @@ public final class CheckinPolicy {
             case EVENT_PING:
                 return "accepted".equals(status) || "duplicate".equals(status)
                         || "ignored_out_of_window".equals(status) || "ignored_off_day".equals(status);
+            case EVENT_CALL:
+                // A company that switched the feature off, or a call too old for the server, also ends the record.
+                return "accepted".equals(status) || "duplicate".equals(status)
+                        || "ignored_disabled".equals(status) || "ignored_too_old".equals(status);
             default:
                 return false;
         }

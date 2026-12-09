@@ -9,7 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Phone, Mail, Building2, MapPin, Calendar, FileText } from "lucide-react";
 import type { LeadWithRelations } from "@/hooks/useLeads";
 import { LeadActivityTimeline } from "./LeadActivityTimeline";
-import { formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/formatDate";
 
 interface LeadDetailDialogProps {
   open: boolean;

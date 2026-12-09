@@ -89,10 +89,11 @@ run_on_api() {
 
   # The two probes need a fresh install and separate processes, so they run by themselves below.
   # The bank-message suite stays on the target release, the only one it has ever been verified on;
-  # the check-in and Home suites run on every release listed above.
+  # the check-in, call-log and Home suites run on every release listed above.
   local excluded='vn.ihome.diemdanh.CleanInstallProbe,vn.ihome.diemdanh.HomeCleanInstallProbe'
-  local suites=(vn/ihome/diemdanh/DiemDanhDeviceTest vn/ihome/diemdanh/HomeDeviceTest)
-  local shots=(diemdanh-setup diemdanh-status diemdanh-home diemdanh-steps diemdanh-home-clean)
+  local suites=(vn/ihome/diemdanh/DiemDanhDeviceTest vn/ihome/diemdanh/HomeDeviceTest vn/ihome/cuocgoi/CuocGoiDeviceTest)
+  local shots=(diemdanh-setup diemdanh-status diemdanh-home diemdanh-steps diemdanh-home-clean
+               cuocgoi-company-off cuocgoi-off cuocgoi-status cuocgoi-home)
   if (( api == 35 )); then
     suites+=(vn/ihome/smsgateway/GatewayDeviceTest)
     shots+=(gateway-setup gateway-status)
@@ -177,6 +178,24 @@ run_on_api() {
       exit 1
     fi
   done
+  # How the call-log suite added its synthetic rows on this release: the shell's `content insert`,
+  # or, where that leaves no row, the test APK's own provider (CuocGoiDeviceTest.seed). One must exist.
+  local seeded
+  seeded="$(adb shell ls /data/local/tmp | tr -d '\r')"
+  { grep '^cuocgoi-seed-' <<< "$seeded" || true; } > "$evidence/cuocgoi-seed-path.txt"
+  if [[ ! -s "$evidence/cuocgoi-seed-path.txt" ]]; then
+    printf 'The call-log suite left no record of how it seeded rows on Android %s.\n' "$api" >&2
+    exit 1
+  fi
+  printf 'Call-log rows on Android %s added by: %s\n' "$api" "$(tr '\n' ' ' < "$evidence/cuocgoi-seed-path.txt")"
+  # What the provider answered the app with READ_CALL_LOG granted and its app-op set to ignore
+  # (CuocGoiDeviceTest.noteHiddenLog): "empty" is the hidden log the mark must not be lowered for.
+  { grep '^cuocgoi-appops-' <<< "$seeded" || true; } > "$evidence/cuocgoi-appops.txt"
+  if [[ ! -s "$evidence/cuocgoi-appops.txt" ]]; then
+    printf 'The call-log suite left no record of the hidden-log case on Android %s.\n' "$api" >&2
+    exit 1
+  fi
+  printf 'Call log with its app-op ignored on Android %s: %s\n' "$api" "$(tr '\n' ' ' < "$evidence/cuocgoi-appops.txt")"
   adb shell dumpsys alarm > "$evidence/alarm-dump.txt"
   adb logcat -d -v brief 'AndroidRuntime:E' '*:S' > "$evidence/android-runtime-errors.txt"
   stop_emulator
