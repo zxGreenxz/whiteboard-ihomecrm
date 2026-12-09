@@ -123,10 +123,10 @@ export function useInvoiceEntry<T extends InvoiceEntryValues>(
     .map((item, index) => ({ item, index, key: fields[index]?.id ?? String(index) }))
     .filter((row) => row.index !== depositIndex);
 
+  // Ghi đúng một dòng, không ghi cả mảng: setValue('custom_items', …) làm useFieldArray
+  // cấp id mới cho mọi dòng ⇒ key đổi ⇒ dòng dựng lại sau mỗi phím, ô đang gõ mất con trỏ.
   const patchItem = (index: number, patch: Partial<EntryCustomItem>) => {
-    const next = [...items];
-    next[index] = { ...next[index], ...patch };
-    setValue('custom_items', next, { shouldDirty: true });
+    setValue(`custom_items.${index}`, { ...items[index], ...patch }, { shouldDirty: true });
   };
 
   const set: InvoiceEntrySetters = {
