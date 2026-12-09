@@ -76,7 +76,8 @@ export function createActionReads({ catalog, voucherPhotos, statementOrders, ...
           binding: value.binding, requestId: input.requestId, params: input.params,
         }, { signal: callOptions.signal });
         if (domainExact(order, ['outcome', 'reason']) && order.outcome === 'rejected' &&
-            ['not_allowed', 'request_conflict', 'evidence_required', 'invalid_params'].includes(order.reason))
+            // Đợt 3b: statement_cancelled = đợt của lệnh đã huỷ (expense.statement_cancel) ⇒ lệnh gốc không ghi / phát lại được nữa.
+            ['not_allowed', 'request_conflict', 'evidence_required', 'invalid_params', 'statement_cancelled'].includes(order.reason))
           return { kind: 'rejected', reason: order.reason };
         // 04/12/2026: a table voucherDate / period that the latest command does not state comes back with its closed facts.
         // Đợt 3a: {orderId} khi lệnh chưa có kế hoạch nào ⇒ facts {field:'plan', why:'missing'}.

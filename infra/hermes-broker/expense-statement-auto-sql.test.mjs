@@ -108,6 +108,8 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
   const income = file('hermes_statement_income_v1'); await db.exec(income); await db.exec(income);
   // Đợt 3a: áp hai lần (md5 ghim nhận thân của chính file).
   const auto = file('hermes_statement_auto_write_v1'); await db.exec(auto); await db.exec(auto);
+  // Đợt 3b (20261209144613): mọi ca của Đợt 3a chạy trên thân MỚI NHẤT (1–6 ảnh, tách dòng thu hồi, mã đợt / huỷ đợt), áp hai lần.
+  const cancel = file('hermes_statement_batch_cancel_v1'); await db.exec(cancel); await db.exec(cancel);
   // Hàm ghi port nhận phiếu THU như production (phiếu THU sinh đã duyệt, mã PT; quyền toà qua hàm cộng tác) — như expense-statement-confirm-sql.
   const port = WEB.match(/CREATE OR REPLACE FUNCTION public\.create_income_expense_v1\([\s\S]*?\$w\$;/)[0];
   const patched = [
@@ -204,8 +206,9 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
     const receipt=statementReceipt(out.result,p);
     assert.deepEqual(receipt.cashbooks,out.result.cashbooks); assert.equal(receipt.cashbooks.length,1);
     assert.match(receipt.tinKetQua,/^Đã lập 23 phiếu chi, tổng 8\.310\.000 đ; 1 phiếu thu cho khoản thu hồi, tổng 1\.500\.000 đ; thực trả 6\.810\.000 đ\.\n/);
-    assert.match(receipt.tinKetQua,/\nMỗi phiếu gắn 2 ảnh bảng kê\.$/);
-    assert.ok(!/huỷ đợt|hủy đợt/i.test(receipt.tinKetQua),'chưa có thao tác huỷ đợt (Đợt 3b)');
+    // Đợt 3b (buộc đổi): dòng cuối tin kết quả giờ chỉ cách huỷ cả đợt kèm mã đợt của chính biên nhận; dòng số ảnh đứng ngay trước nó.
+    assert.match(receipt.tinKetQua,/\nMỗi phiếu gắn 2 ảnh bảng kê\.\nMuốn huỷ cả đợt này thì trả lời "huỷ đợt" vào tin này · mã BK-[ACDEFHJKMNPQRTUVWXY34679]{6}$/);
+    assert.ok(receipt.tinKetQua.endsWith(' · mã '+out.result.batchCode),'mã đợt của chính biên nhận');
     const posted=[...out.result.vouchers,...out.result.incomeVouchers].filter(v=>v.postingStatus==='POSTED').length;
     assert.ok(receipt.tinKetQua.includes(`Vào sổ ngay: ${posted} phiếu`),receipt.tinKetQua);
     // Gọi lại / mất phản hồi: phát lại đúng biên nhận, không phiếu nào thêm; lượt {orderId} báo đã ghi (replay), tra crm_action_status thấy applied.

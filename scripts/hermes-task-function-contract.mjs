@@ -95,6 +95,13 @@ for(const spec of [
   sourcePath:'supabase/migrations/20261209083407_hermes_statement_auto_write_v1.sql',
   statementSha256:'a2a994ef40203c870296a5b02d856c785b9ef71aa3b8ccd4bd07871e0c0600e8',
  },
+ // Bảng kê Zalo Đợt 3b (09/12/2026): vỏ INVOKER mới của huỷ cả đợt (expense.statement_cancel), chữ ký chung của khung thao tác; gắn OID
+ // app_private.hermes_expense_scope_v1 và bước DEFINER app_private.hermes_statement_cancel_v1 lúc tạo.
+ {
+  name:'public.hermes_expense_statement_cancel_v1',
+  sourcePath:'supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql',
+  statementSha256:'7629cf3b963a840254303ed7454ea9f37faa655b58eb911fefbecf317811b205',
+ },
  // Đợt 2b Công việc (CV-M1): vỏ INVOKER gắn OID guard / lõi giải tên / người quản lý toà / ba tầng chuẩn bị-ghi-chốt lúc tạo.
  {
   name:'public.hermes_task_action_v1',

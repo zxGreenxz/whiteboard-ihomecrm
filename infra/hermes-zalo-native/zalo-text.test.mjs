@@ -229,7 +229,7 @@ test('30 KB bệnh hoạn: mỗi ca dưới 1 giây (tuyến tính theo độ d�
 
 // Bảng câu theo mã lý do của adapter (adapter.py nhập Hermes nên không nạp được ở đây: đọc đúng các phép gán ở cấp mô-đun bằng ast rồi
 // tính giá trị, không chạy phần còn lại của tệp). Ca Hermes thật (dòng lý do của từng mã, mã mềm) ở upstream-probe.py media-statement-after.
-const TABLES = 'import ast, json, sys\nnames = {"_STATEMENT_PHOTO_COUNT", "_STATEMENT_REASONS", "_STATEMENT_SOFT_REASONS", "_MEDIA_ERRORS", '
+const TABLES = 'import ast, json, sys\nnames = {"_STATEMENT_PHOTO_MIN", "_STATEMENT_PHOTO_MAX", "_STATEMENT_REASONS", "_STATEMENT_SOFT_REASONS", "_MEDIA_ERRORS", '
   + '"_MEDIA_UNREADABLE", "_CRM_OFF"}\nfound = {}\nfor node in ast.parse(open(sys.argv[1], encoding="utf-8").read()).body:\n'
   + '    if isinstance(node, ast.Assign) and len(node.targets) == 1 and getattr(node.targets[0], "id", None) in names:\n'
   + '        found[node.targets[0].id] = eval(compile(ast.Expression(node.value), "adapter.py", "eval"), {"__builtins__": {}}, dict(found))\n'

@@ -12,16 +12,23 @@ import { createNativeBridge } from '../../worker/lib/hermes-native-bridge.js';
 const channel = { accountId: '11111111-1111-4111-8111-111111111111', ownUid: '100', pairedUid: '200', mainUid: '200',
   profile: 'personal-fixture', generation: '22222222-2222-4222-8222-222222222222', token: 'hzn_' + 'e'.repeat(64) };
 // JPEG tổng hợp 100×100 (chỉ SOI, SOF, SOS, EOI).
+const ORDER_ID = '33333333-3333-4333-8333-333333333333', DRAFT_ID = '44444444-4444-4444-8444-444444444444';
 const JPEG = Buffer.from('ffd8ffc00011080064006403012200021101031101ffda0008010100003f00123456ffd9', 'hex');
+const jpegFor = url => Buffer.concat([JPEG.subarray(0, -2), Buffer.from(String(url).split('/').pop()), JPEG.subarray(-2)]);
 
 async function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-native-expense-'));
   const config = { stateRoot: root, channels: [{ ...channel }] };
   const clock = { at: Date.now() };
-  const fetchMedia = async () => new Response(JPEG, { headers: { 'content-type': 'image/jpeg' } });
+  // Mỗi ảnh một nội dung khác (số msgId trong dữ liệu quét): ba ảnh giống hệt nhau thì worker 3b báo duplicate_photos.
+  const fetchMedia = async url => new Response(jpegFor(url), { headers: { 'content-type': 'image/jpeg' } });
   const bridge = createNativeBridge({ config, now: () => clock.at, fetchMedia, onFault: () => {} });
   const api = { sendMessage: async () => ({ message: { msgId: 987654 }, attachment: [] }) };
-  const session = bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => true, api });
+  // Đợt 3b: worker có nguồn CRM như production (cấp lệnh bảng kê / lệnh chờ xác nhận); ghi lại để đếm lệnh đã cấp.
+  const issued = { orders: [], drafts: [] };
+  const session = bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => true, api,
+    registerStatementOrder: async value => { issued.orders.push(value); return ORDER_ID; },
+    registerStatementDraft: async value => { issued.drafts.push(value); return DRAFT_ID; } });
   const url = await bridge.listen(0);
   t.after(async () => { await bridge.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const request = async (route, body) => {
@@ -38,7 +45,7 @@ async function fixture(t) {
       childnumber: 0, action: 'recommened.link', type: '', params: JSON.stringify({ hd: `https://photo-stal.zdn.vn/${msgId}.jpg`, width: 100, height: 100 }) } });
   const text = (msgId, content) => base({ msgType: 'webchat', msgId, content });
   await receive(); // adapter khai accept trước khi có tin.
-  return { session, receive, ack, flush, advance, photo, text };
+  return { session, receive, ack, flush, advance, photo, text, issued };
 }
 // Lấy hết sự kiện tới khi worker trả rỗng (ack từng sự kiện).
 async function drain(f) {
@@ -53,16 +60,18 @@ async function drain(f) {
 const order = 'Lập phiếu chi 350k sửa vòi nước phòng 201 Toà thử';
 
 test('Đợt 4: chữ lệnh phiếu chi lẻ và ảnh hoá đơn đi chung MỘT sự kiện (chú thích, gõ sau ảnh, gõ trước ảnh có nhắc ảnh)', async t => {
-  for (const [label, steps, photos] of [
-    ['chú thích trên ảnh', async f => { await f.session.capture(f.photo('301', order)); }, 1],
+  // draft: Đợt 3b cấp lệnh bảng kê chờ xác nhận cho chữ có cụm «kèm ảnh / hoá đơn» kể cả MỘT ảnh; mô hình nhìn ảnh rồi theo
+  // _STATEMENT_SINGLE_RULE (adapter) mà lập MỘT phiếu bằng expense.create kèm photos khi ảnh chỉ là một hoá đơn.
+  for (const [label, steps, photos, draft] of [
+    ['chú thích trên ảnh', async f => { await f.session.capture(f.photo('301', order)); }, 1, false],
     ['gõ sau ảnh trong 30 giây', async f => { await f.session.capture(f.photo('302')); await f.flush(); f.advance(2_000);
-      await f.session.capture(f.text('t2', order)); }, 1],
+      await f.session.capture(f.text('t2', order)); }, 1, false],
     ['gõ trước ảnh, có nhắc ảnh hoá đơn', async f => { await f.session.capture(f.text('t3', order + ' kèm ảnh hoá đơn'));
       assert.equal((await f.receive()).data.status, 'empty', 'chữ có ý lập phiếu chi kèm ảnh đợi ảnh');
-      f.advance(3_000); await f.session.capture(f.photo('303')); }, 1],
+      f.advance(3_000); await f.session.capture(f.photo('303')); }, 1, true],
     ['gõ trước ba ảnh, có nhắc ảnh', async f => { await f.session.capture(f.text('t4', order + ' kèm 3 ảnh hoá đơn'));
       await f.receive(); f.advance(2_000);
-      for (const id of ['304', '305', '306']) { await f.session.capture(f.photo(id)); f.advance(10); } }, 3],
+      for (const id of ['304', '305', '306']) { await f.session.capture(f.photo(id)); f.advance(10); } }, 3, true],
   ]) {
     const f = await fixture(t);
     await steps(f);
@@ -72,8 +81,11 @@ test('Đợt 4: chữ lệnh phiếu chi lẻ và ảnh hoá đơn đi chung M�
     assert.equal(events[0].media?.length, photos, label);
     assert.ok(events[0].media.every(item => item.sha256 && !item.error), label);
     assert.ok(events[0].text.includes(order), label);
-    // Một ảnh hoá đơn kèm câu lập phiếu chi là tin phiếu chi THƯỜNG (mã mềm, adapter không thêm dòng lý do bảng kê).
-    if (photos === 1 && events[0].statementReason !== undefined) assert.equal(events[0].statementReasonSoft, true, label);
+    // Không dòng lý do bảng kê nào (adapter không cấm gì thêm); chữ không có cụm «kèm ảnh / hoá đơn» ⇒ không lệnh (tin phiếu chi thường);
+    // có cụm ⇒ một lệnh chờ xác nhận gắn đúng các ảnh của lượt (Đợt 3b), không lệnh đúng mẫu nào.
+    assert.equal(events[0].statementReason, undefined, label);
+    assert.deepEqual([events[0].statementOrderId, events[0].statementConfirm === true, f.issued.drafts.length, f.issued.orders.length],
+      draft ? [DRAFT_ID, true, 1, 0] : [undefined, false, 0, 0], label);
   }
 });
 

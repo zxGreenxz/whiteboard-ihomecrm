@@ -26535,6 +26535,18 @@ export type Database = {
         }
         Returns: Json
       }
+      hermes_expense_statement_cancel_v1: {
+        Args: {
+          p_action: string
+          p_binding: Json
+          p_expected_basis?: string
+          p_params: Json
+          p_phase: string
+          p_request_id: string
+          p_resolved?: Json
+        }
+        Returns: Json
+      }
       hermes_expense_statement_v1: {
         Args: {
           p_action: string

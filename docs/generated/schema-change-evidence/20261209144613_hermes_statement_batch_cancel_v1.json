@@ -1,0 +1,40 @@
+{
+  "file": "supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql",
+  "sha256": "1db4caeaf7d96b8692d0f4fdfbc3f777def78bd1fe64c17517292e15d0c3391c",
+  "appliedAt": "2026-12-09T20:23:15.581Z",
+  "projectRef": "tryymsxyyckgbrmmvozx",
+  "environment": "prod",
+  "evidenceComplete": true,
+  "lockName": "ihomecrm:forward-migration:v1",
+  "statementTimeout": "120s",
+  "authorization": {
+    "loai": "bien-nhan-backup",
+    "chiTiet": "126f706d14e82b61",
+    "backupFile": "C:\\Users\\Nguyen Tam\\ihomecrm-backups\\ihomecrm-full-2026-12-09T20-18-25-478Z.dump",
+    "backupSha256": "7acb0ddd05f0d2beffe487f3fe955bb0dad55a32eac0f2a09374dfeca6ab595e",
+    "backupCreatedAt": "2026-12-09T20:23:10.712Z",
+    "backupTablesWithData": 764,
+    "backupProjectRef": "tryymsxyyckgbrmmvozx",
+    "backupEnvironment": "prod"
+  },
+  "actor": "nguyentamca165@gmail.com",
+  "repoCommit": "9f8cb16ef211de59ed24ad6471a86d9bf9b5eb3e",
+  "reviewedBlob": "c0e51c1910a6c1359559daba97aa9404349c0dc7",
+  "statementBytes": 95722,
+  "normalizedDigest": "d226106da72233ed56b3989418fb94e0e9d822bd2725c10dd2062da53dddcf9e",
+  "catalog": {
+    "before": "5c8d867637cc1b5eea4567af573d8180f90f04b1690fbdf8692577c10e8f71f6",
+    "after": "f1e040e24edc64bcc66791e078f50a6dd4fbf5c05fec65a3d4d4032d28243405",
+    "changed": true,
+    "countsAfter": {
+      "logicalTables": 295,
+      "childPartitions": 92,
+      "views": 12,
+      "functions": 3033,
+      "securityDefinerFunctions": 2192,
+      "enums": 30,
+      "realtimeTables": 29
+    }
+  },
+  "note": "Apply qua forward-only lane. Ledger supabase_migrations KHÔNG bị backfill — nguồn sự thật là manifest provenance + file evidence này."
+}

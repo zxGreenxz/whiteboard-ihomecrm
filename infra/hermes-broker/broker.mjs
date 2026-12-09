@@ -184,18 +184,18 @@ function statementDateText(f) {
   if (f.field === 'plan') return STATEMENT_PLAN_MISSING;
   if (f.why === 'future') return `${f.field === 'period' ? 'Kỳ chung (period)' : 'Ngày lập chung (voucherDate)'} không được sau hôm nay (giờ Việt `
     + 'Nam); năm không ghi là năm gần nhất không ở tương lai. Bỏ trường này để lập với ngày hôm nay, hoặc hỏi lại người dùng ngày lập / kỳ đúng rồi '
-    + 'nhờ họ gửi lại lệnh kèm hai ảnh.';
+    + 'nhờ họ gửi lại lệnh kèm ảnh bảng kê.';
   if (f.why === 'too_old') return `${f.field === 'period' ? 'Kỳ chung (period)' : 'Ngày lập chung (voucherDate)'} lùi quá 12 tháng so với hôm nay `
     + '(giờ Việt Nam) nên không nhận. Bỏ trường này để lập với ngày hôm nay, hoặc hỏi lại người dùng ngày lập / kỳ đúng rồi nhờ họ gửi lại lệnh '
-    + 'kèm hai ảnh.';
+    + 'kèm ảnh bảng kê.';
   return f.field === 'period'
     ? 'Bảng kê chỉ nhận kỳ chung (period) khi chính tin lệnh của người dùng nêu kỳ ngay sau "kỳ tháng", "tính vào tháng", "ghi vào tháng", "thuộc '
       + 'tháng" hoặc dạng "kỳ 11/2026" (vd "kỳ tháng 11", "tính vào tháng trước"); ngày làm dịch vụ, ngày in trên ảnh chứng từ không tính. Bỏ trường '
-      + 'này để tính vào tháng hiện tại, hoặc hỏi người dùng muốn tính vào kỳ nào rồi nhờ họ gửi lại lệnh kèm hai ảnh, vd "lập lại, kỳ tháng 11".'
+      + 'này để tính vào tháng hiện tại, hoặc hỏi người dùng muốn tính vào kỳ nào rồi nhờ họ gửi lại lệnh kèm ảnh bảng kê, vd "lập lại, kỳ tháng 11".'
     : 'Bảng kê chỉ nhận ngày lập chung (voucherDate) khi chính tin lệnh của người dùng nêu ngày ngay sau "ngày lập", "ngày lập phiếu", "ngày '
       + 'phiếu", "ngày chi", "ngày hạch toán", "ngày ghi sổ", "lập ngày", "lập phiếu ngày", "ghi ngày", "ghi sổ ngày" hoặc "lấy ngày" (vd "ngày lập '
       + '03/12", "lập ngày hôm qua"); ngày làm dịch vụ, ngày in trên ảnh chứng từ không tính. Bỏ trường này để lập với ngày hôm nay (ngày làm '
-      + 'dịch vụ ghi vào nội dung), hoặc hỏi người dùng muốn lập ngày nào rồi nhờ họ gửi lại lệnh kèm hai ảnh, vd "lập lại, ngày lập 03/12".';
+      + 'dịch vụ ghi vào nội dung), hoặc hỏi người dùng muốn lập ngày nào rồi nhờ họ gửi lại lệnh kèm ảnh bảng kê, vd "lập lại, ngày lập 03/12".';
 }
 // Đợt 5 (quy tắc công ty, 20261205153214): số đề xuất "#N" (một số) hay danh sách "#1, #3" (lô learning.decide ≤ 20 số).
 const FACT_PROPOSAL = /^#[1-9]\d{0,6}$/, FACT_PROPOSALS = /^#[1-9]\d{0,6}(, #[1-9]\d{0,6}){0,19}$/;
@@ -207,6 +207,8 @@ const DUPLICATE_TEXT = Object.freeze({
   keyword: () => ' Cụm này đã là từ khoá của đúng hạng mục đó: gợi ý đã chạy cho mọi người, không cần đề xuất.',
 });
 const proposalsText = f => f.numbers === undefined ? '' : ` Đề xuất vướng: ${f.numbers}.`;
+// Đợt 3b: huỷ cả đợt bảng kê — mã đợt, tóm tắt số phiếu / tổng tiền và danh sách phiếu vướng do SQL dựng (20261209144613), không ký tự điều khiển.
+const FACT_BATCH = /^BK-[ACDEFHJKMNPQRTUVWXY34679]{6}$/, FACT_LINE = /^[^\x00-\x1f\x7f]{1,300}$/, FACT_LIST = /^[^\x00-\x1f\x7f]{1,1200}$/;
 // Đợt 4 bot Zalo (review #611 N4): expense.create kèm ảnh — phiếu và ảnh ghi cùng MỘT lần, nên hỏng tải / dọn ảnh nghĩa là CHƯA lập phiếu nào
 // (khác expense.attach_photos: phiếu đã có, ảnh chưa gắn). Adapter gắn facts {stage:'create'} ⇒ câu riêng thay câu tĩnh; câu khuôn Đợt 5.
 export const EXPENSE_CREATE_PHOTO_FAILURE_TEXTS = Object.freeze({
@@ -231,6 +233,16 @@ const ACTION_REJECT_FACTS = Object.freeze({
       cashbook: FACT_ROOM, through: FACT_DAY, otherRows: FACT_ROWS, today: /^locked$/ }, whole: true, text: periodLockedText },
   invalid_params: { required: ['field', 'why'], test: { field: /^(voucherDate|period|plan)$/, why: /^(not_said|future|too_old|missing)$/ }, whole: true,
     text: statementDateText },
+  statement_batch_ambiguous: { required: ['batches'], test: { batches: FACT_LIST }, whole: true,
+    text: f => `Có nhiều đợt bảng kê của anh/chị ghi trong 24 giờ qua ở cuộc trò chuyện này: ${f.batches}. Hỏi người gửi MỘT câu huỷ đợt nào (nêu mã BK-), `
+      + 'rồi gọi lại expense.statement_cancel với params {"batchCode": "<mã đã chọn>"}. Chưa huỷ gì.' },
+  statement_batch_expired: { required: ['batch'], test: { batch: FACT_BATCH }, whole: true,
+    text: f => `Đợt ${f.batch} ghi quá 24 giờ nên bot không huỷ cả đợt được; huỷ từng phiếu trên web (Thu chi). Chưa huỷ gì.` },
+  statement_cancelled: { required: ['batch'], test: { batch: FACT_BATCH }, whole: true,
+    text: f => `Đợt ${f.batch} đã huỷ trước đó; không huỷ thêm phiếu nào. Muốn lập lại thì gửi lại bảng kê (là đợt mới).` },
+  statement_cancel_blocked: { required: ['batch', 'summary', 'blocked'], test: { batch: FACT_BATCH, summary: FACT_LINE, blocked: FACT_LIST }, whole: true,
+    text: f => `Không huỷ phiếu nào của đợt ${f.batch} (${f.summary}): huỷ đợt là huỷ tất cả hoặc không huỷ gì. Phiếu vướng: ${f.blocked}. `
+      + 'Cách xử lý: huỷ từng phiếu còn huỷ được trên web (Thu chi), hoặc nhờ người có quyền xử lý phiếu vướng rồi nhắn lại «huỷ đợt».' },
   period_closed: { required: ['month'], test: { month: FACT_MONTH }, text: f => ` Tháng đã chốt: ${f.month.slice(5)}/${f.month.slice(0, 4)}.` },
   adjust_below_collected: { required: ['collected'], optional: ['totalAfter'], test: { collected: FACT_VND, totalAfter: FACT_VND },
     text: f => ` Đã thu ${vndFact(f.collected)}${f.totalAfter === undefined ? '' : `; tổng sau điều chỉnh ${vndFact(f.totalAfter)}`}.` },

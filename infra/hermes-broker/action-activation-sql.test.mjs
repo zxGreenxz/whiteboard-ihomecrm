@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { createActionCatalog } from './action-catalog.mjs';
 import { HERMES_ACTION_CAPABILITIES } from './capability-contract.mjs';
 import { CONTRACT_ACTIONS } from './contract-action-contract.mjs';
-import { EXPENSE_ACTIONS, EXPENSE_ADD_PHOTO, EXPENSE_STATEMENT } from './expense-actions-contract.mjs';
+import { EXPENSE_ACTIONS, EXPENSE_ADD_PHOTO, EXPENSE_STATEMENT, EXPENSE_STATEMENT_CANCEL } from './expense-actions-contract.mjs';
 import { INVOICE_ACTIONS } from './invoice-actions-contract.mjs';
 import { LEARNING_ACTIONS } from './learning-action-contract.mjs';
 import { SALE_ACTIONS } from './sale-action-contract.mjs';
@@ -59,7 +59,8 @@ const PAGES = Object.freeze({
   contract: { slug: 'hermes_contract_actions_activation_v1', owns: prefixed('contract.'), actions: CONTRACT_ACTIONS },
   // The October rollout predates voucher photos and the dedicated Zalo statement capability.
   expense: { slug: 'hermes_expense_actions_activation_v1', owns: prefixed('expense.'),
-    actions: EXPENSE_ACTIONS.filter(action => action.key !== EXPENSE_ADD_PHOTO.key && action.key !== EXPENSE_STATEMENT.key) },
+    // Huỷ cả đợt bảng kê (Đợt 3b) là dòng chính sách của migration riêng, không phải của file bật trang (khoá income_expenses.cancel — review #612 Q1).
+    actions: EXPENSE_ACTIONS.filter(action => action.key !== EXPENSE_ADD_PHOTO.key && action.key !== EXPENSE_STATEMENT.key && action.id !== EXPENSE_STATEMENT_CANCEL.id) },
   invoice:{ slug: 'hermes_invoice_actions_activation_v1', owns: prefixed('invoice.'), actions: INVOICE_ACTIONS },
   // inserted: các dòng chính sách mà CHÍNH file bật chèn (file lùi xoá lại); trang khác chỉ bật khoá.
   task: { slug: 'hermes_task_actions_activation_v1', owns: prefixed('task.'), actions: TASK_ACTIONS, inserted: prefixed('task.recurring_') },
@@ -291,18 +292,23 @@ test('bật / lùi thao tác ghi theo trang: đúng khoá, độc lập, idempot
       for (const table of ['hermes_capabilities', 'hermes_action_policies'])
         await db.exec(statement(photo, `INSERT INTO app_private.${table}(`, ';'));
       await db.exec(statement(migration('hermes_voucher_photo_batch_v1'), 'INSERT INTO app_private.hermes_action_policies(', ';'));
-      const previousActions = EXPENSE_ACTIONS.filter(action => action.id !== EXPENSE_STATEMENT.id);
+      const previousActions = EXPENSE_ACTIONS.filter(action => action.key !== EXPENSE_STATEMENT.key && action.id !== EXPENSE_STATEMENT_CANCEL.id);
       assert.deepEqual((await policies()).filter(row => row[0].startsWith('expense.')).map(row => row[0]), previousActions.map(action => action.id).sort());
       assert.equal((await registry())[EXPENSE_STATEMENT.key], undefined);
       const statementMigration = migration('hermes_zalo_expense_statement_v1');
       for (const table of ['hermes_capabilities', 'hermes_action_policies'])
         await db.exec(statement(statementMigration, `INSERT INTO app_private.${table}(`, ';'));
+      // Đợt 3b: huỷ cả đợt chỉ thêm một dòng chính sách, khoá huỷ phiếu income_expenses.cancel có sẵn (review #612 Q1; không thêm khoá registry).
+      await db.exec(statement(migration('hermes_statement_batch_cancel_v1'), 'INSERT INTO app_private.hermes_action_policies(', ';'));
       const rows = (await policies()).filter(row => row[0].startsWith('expense.'));
       assert.deepEqual(rows.map(row => row[0]), EXPENSE_ACTIONS.map(action => action.id).sort());
       assert.deepEqual(rows.find(row => row[0] === id), [id, key, 'income_expenses.view', kind, 'always', true]);
       assert.deepEqual(rows.find(row => row[0] === 'expense.attach_photos'), ['expense.attach_photos', key, 'income_expenses.view', kind, 'never', true]);
       assert.deepEqual(rows.find(row => row[0] === EXPENSE_STATEMENT.id),
         [EXPENSE_STATEMENT.id, EXPENSE_STATEMENT.key, 'income_expenses.create', 'money', 'always', true]);
+      assert.deepEqual(rows.find(row => row[0] === EXPENSE_STATEMENT_CANCEL.id),
+        [EXPENSE_STATEMENT_CANCEL.id, 'income_expenses.cancel', 'income_expenses.create', 'irreversible', 'always', true]);
+      assert.equal(EXPENSE_STATEMENT_CANCEL.key, 'income_expenses.cancel');
       assert.ok(HERMES_ACTION_CAPABILITIES.includes(EXPENSE_STATEMENT.key));
       assert.equal((await registry())[EXPENSE_STATEMENT.key], true);
       assert.deepEqual((await connections())[LEGACY], BASE.connections[LEGACY]);

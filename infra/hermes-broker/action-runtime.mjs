@@ -33,6 +33,7 @@ import { ACTION_TOOL_SHAPE, CONFIRM_INVALID_DETAILS, NAME_FIELDS, NAME_WHYS, Req
   STATEMENT_APPLIED_GUIDANCE, STATEMENT_PROBLEMS_HEAD } from './action-contract.mjs';
 import { confirmBinding, createConfirmStore, splitConfirmField } from './confirm-guard.mjs';
 import { statementOrderOnly } from './expense-statement-plans.mjs';
+import { STATEMENT_CANCEL_GUIDANCE, statementCancelReceipt } from './expense-statement-cancel.mjs';
 import { PLAIN_REPLY_CONSENT, consentAuditText, consentClear, consentRequired } from './consent-guard.mjs';
 import { applyDatePhrases } from './vn-relative-date.mjs';
 import { collectGuard, unpaidNoteDetail } from './collect-guard.mjs';
@@ -41,10 +42,15 @@ import { ROOM_LOCK_ACTION, ROOM_LOCK_CONSENT, roomLockGuard, roomLockHoursDetail
 const fail = code => { throw new BrokerError(code); };
 // Ghi chú consentText trong bản xem trước (action-contract.mjs confirmationRequired): không lùi được ⇒ true; lùi được có sàn xác nhận
 // (PS-K03, contract.room_lock) ⇒ 'reversible'; còn lại không đòi.
-const consentNote = action => !consentRequired(action) ? false : action.class === 'reversible' ? 'reversible' : true;
+const consentNote = action => !consentRequired(action) ? false : replyFloored(action) ? 'reversible' : true;
 // Rào lời đồng ý của thao tác lùi được có sàn xác nhận: câu đáp thuần với động từ của chính thao tác (consent-guard.mjs replyConsent);
 // thao tác không lùi được giữ luật consentClear như cũ.
 const replyRule = action => action.id === ROOM_LOCK_ACTION ? ROOM_LOCK_CONSENT : PLAIN_REPLY_CONSENT;
+// Review #612 N1: huỷ cả đợt bảng kê (irreversible, có bút toán đảo) dùng luật câu ĐÁP THUẦN (PLAIN_REPLY_CONSENT), không dùng consentClear:
+// câu ra lệnh («huỷ đợt», «ok huỷ đợt», «huỷ đi», «Ok em, huỷ đợt vừa rồi») không bao giờ là lời đồng ý ⇒ không xem trước rồi huỷ trong cùng
+// lượt bằng chính câu yêu cầu. Lời nhắc bản xem trước dùng câu «câu yêu cầu ban đầu chưa phải đồng ý» (consentNote 'reversible').
+const STATEMENT_CANCEL_ACTION = 'expense.statement_cancel';
+const replyFloored = action => action.class === 'reversible' || action.id === STATEMENT_CANCEL_ACTION;
 // confirmation_invalid kèm câu tĩnh nói phần nào lệch (Thu chi lượt 14; action-contract.mjs CONFIRM_INVALID_DETAILS).
 const invalidConfirm = why => { const error = new BrokerError('confirmation_invalid'); error.detail = CONFIRM_INVALID_DETAILS[why]; throw error; };
 // invalid_request kèm câu tĩnh khi biết đúng phần sai (lượt 16: requestId sai khuôn — requestIdShapeDetail); không thì lỗi chung như cũ.
@@ -126,10 +132,14 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
   // kết quả SQL (learning.digest ⇒ message bằng formatLearningDigest, link theo publicWebOrigin của host). Chạy cho applied và cho
   // crm_action_status applied (cùng biên nhận ⇒ cùng kết quả). Ném / khuôn lệch ⇒ như kết quả lệch khuôn: lượt ghi giữ cờ "chưa rõ"
   // (action_outcome_unknown + requestId), lượt tra ⇒ backend_unavailable.
-  const present = (id, result, params) => {
+  // effective: khoá hiệu lực của kết nối (lượt ghi / lượt tra) ⇒ review #612 Q1: tin kết quả bảng kê chỉ in dòng huỷ đợt khi kết nối dùng được
+  // expense.statement_cancel (khoá huỷ phiếu income_expenses.cancel).
+  const present = (id, result, params, effective) => {
     const shown = typeof id === 'string' && Object.hasOwn(presenters, id) ? presenters[id](result) : result;
     if (!data(shown)) fail('backend_unavailable');
-    if (id === 'expense.statement_create') return statementReceipt(shown, params);
+    if (id === 'expense.statement_create') return statementReceipt(shown, params, { cancelable: data(effective) && usable(effective, STATEMENT_CANCEL_ACTION) });
+    // Đợt 3b: huỷ cả đợt bảng kê ⇒ biên nhận khuôn đóng + tin kết quả dựng tất định.
+    if (id === 'expense.statement_cancel') return statementCancelReceipt(shown);
     return id === 'expense.create' ? compactExpenseReceipt(withoutUploadId(shown)) : shown;
   };
   // applyBudgetMs (lượt 14): trần cả lời gọi của broker; không truyền ⇒ không chặn theo thời gian (như cũ).
@@ -139,7 +149,10 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
   const alive = id => live === undefined || live.has(id);
   const usable = (effective, id) => catalog.granted(effective, id) && alive(id) &&
     (id !== 'expense.statement_create' || ['expense.create', 'expense.attach_photos'].every(required =>
-      alive(required) && catalog.granted(effective, required)));
+      alive(required) && catalog.granted(effective, required))) &&
+    // Đợt 3b: huỷ cả đợt chỉ có nghĩa khi kết nối lập được bảng kê; review #612 Q1: cộng khoá huỷ phiếu riêng (income_expenses.cancel, khoá
+    // của chính thao tác — như expense.cancel) ⇒ kết nối đã tắt quyền huỷ phiếu của bot thì không huỷ được đợt.
+    (id !== STATEMENT_CANCEL_ACTION || usable(effective, 'expense.statement_create'));
   const anyUsable = effective => catalog.ids.some(id => usable(effective, id));
   const definitions = Object.freeze(actionTools(catalog, shape));
   const confirms = createConfirmStore({ clock });
@@ -198,7 +211,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     // chọn mức không đổi được token tự xin trong cùng lượt; câu lệnh trống đối tượng ("giữ đi em") và câu bịa thì không chặn được. Báo trả
     // kèm saleRevision (Sale) cũng đòi lời đồng ý — cờ lấy từ bản ghi chờ, không từ params mô hình gửi lại.
     const saleNotice = issued.saleNotice === true;
-    const consenting = saleNotice || consentRequired(action), floored = consenting && action.class === 'reversible';
+    const consenting = saleNotice || consentRequired(action), floored = consenting && replyFloored(action);
     if (consenting && !(floored ? replyRule(action).clear(plan.consentText) : consentClear(plan.consentText))) {
       plan.immediate = needsInput({ action: action.id, reason: 'consent_unclear', ...(floored ? { detail: replyRule(action).detail } : {}) });
       return null;
@@ -488,7 +501,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         if (outcome.kind !== 'status' || !exact(outcome, ['kind', 'outcome'], ['action', 'result', 'reason']) ||
             !['applied', 'rejected', 'not_found', 'unknown'].includes(outcome.outcome)) fail('backend_unavailable');
         const reason = outcome.outcome === 'rejected' ? (ACTION_REJECT_REASONS.includes(outcome.reason) || ACTION_INPUT_REASONS.includes(outcome.reason) ? outcome.reason : 'crm_refused') : null;
-        const shown = outcome.outcome === 'applied' && data(outcome.result) ? present(outcome.action, outcome.result) : undefined;
+        const shown = outcome.outcome === 'applied' && data(outcome.result) ? present(outcome.action, outcome.result, undefined, identity.effective) : undefined;
         return known(content({ requestId: plan.requestId, outcome: outcome.outcome, ...(typeof outcome.action === 'string' ? { action: outcome.action } : {}),
           ...(shown !== undefined ? fitsApplied(shown) ? { result: shown } : { resultOmitted: true } : {}),
           ...(reason ? { reason, detail: ACTION_REASONS[reason].text } : {}) }));
@@ -556,11 +569,11 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         // requestId mới ⇒ ghi trùng (như họ phiếu chi cũ, broker.mjs). Kết quả quá cỡ ⇒ applied gọn.
         // Đợt 3a: bảng kê đã ghi ⇒ kết quả kèm tinKetQua (máy chủ dựng) và hướng dẫn gửi nguyên văn; biên nhận quá cỡ ⇒ giữ tinKetQua.
         const statement = plan.action === 'expense.statement_create';
-        let result = present(plan.action, outcome.result, plan.params), fits = fitsApplied(result);
+        let result = present(plan.action, outcome.result, plan.params, identity.effective), fits = fitsApplied(result);
         if (!fits && statement) { result = { voucherCount: result.voucherCount, tinKetQua: result.tinKetQua }; fits = fitsApplied(result); }
         return content({ outcome: 'applied', applied: true, action: plan.action, requestId: plan.requestId, result: fits ? result : null,
           ...(fits ? {} : { resultOmitted: true }), link: outcome.link ?? null, ...(plan.dateNotes?.length ? { notes: plan.dateNotes } : {}),
-          ...(statement ? { huongDan: STATEMENT_APPLIED_GUIDANCE } : {}) });
+          ...(statement ? { huongDan: STATEMENT_APPLIED_GUIDANCE } : plan.action === 'expense.statement_cancel' ? { huongDan: STATEMENT_CANCEL_GUIDANCE } : {}) });
       }
       fail('backend_unavailable');
     },

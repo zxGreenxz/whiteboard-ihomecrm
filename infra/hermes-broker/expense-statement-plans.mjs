@@ -5,9 +5,9 @@
 // Connector không còn giữ gì: khởi động lại không mất kế hoạch.
 
 // detail của needs_input khi lượt chỉ có {orderId} mà lệnh chưa có kế hoạch nào được gắn (mô hình chưa từng gửi đủ kế hoạch, hoặc lệnh vừa
-// được người gửi làm mới bằng tin lệnh mới kèm cùng hai ảnh). Câu tĩnh của broker (facts invalid_params {field:'plan', why:'missing'}).
+// được người gửi làm mới bằng tin lệnh mới kèm cùng các ảnh). Câu tĩnh của broker (facts invalid_params {field:'plan', why:'missing'}).
 export const STATEMENT_PLAN_MISSING = 'CRM chưa giữ kế hoạch nào của lệnh này (chưa từng gửi đủ kế hoạch, hoặc người gửi vừa gửi lại lệnh). '
-  + 'Chưa ghi phiếu nào. Đọc lại hai ảnh của lệnh rồi gọi expense.statement_create với ĐẦY ĐỦ kế hoạch (orderId, items, photos, totals và '
+  + 'Chưa ghi phiếu nào. Đọc lại các ảnh của lệnh rồi gọi expense.statement_create với ĐẦY ĐỦ kế hoạch (orderId, items, photos, totals và '
   + 'incomes / voucherDate / period nếu có).';
 
 /** Lượt gọi chỉ mang {orderId} (đúng một khoá, chuỗi): runtime gửi nguyên {orderId}, SQL dùng kế hoạch đã lưu. */

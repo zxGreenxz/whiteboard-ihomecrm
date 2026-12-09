@@ -95,15 +95,23 @@ function normalizeRow(row, categoryDefault) {
 }
 
 // Dòng thu hồi (incomes, Đợt 4) chỉ tách mã phòng / toà; KHÔNG bao giờ nhận hạng mục dịch vụ mặc định (hạng mục THU do CRM chọn hoặc hỏi).
+// Review #612 C1: lệnh MỘT ảnh không thể có ảnh chuyển khoản riêng ⇒ «thực trả» không có chứng từ ⇒ bỏ totals.paid (đọc không được) ⇒ SQL
+// luôn ra bản xem trước + «ok». SQL bỏ y hệt (hermes_statement_write_v1) nên biên nhận vẫn khớp tham số.
+export const STATEMENT_PAID_MIN_PHOTOS = 2;
 export function normalizeExpenseStatementInput(params, { categoryDefault } = {}) {
   if (!plain(params) || !Array.isArray(params.items)) return params;
+  const unpaid = Array.isArray(params.photos) && params.photos.length < STATEMENT_PAID_MIN_PHOTOS && plain(params.totals) &&
+    Object.hasOwn(params.totals, 'paid');
   return { ...params, items: params.items.map(row => normalizeRow(row, categoryDefault)),
-    ...(Array.isArray(params.incomes) ? { incomes: params.incomes.map(row => normalizeRow(row, undefined)) } : {}) };
+    ...(Array.isArray(params.incomes) ? { incomes: params.incomes.map(row => normalizeRow(row, undefined)) } : {}),
+    ...(unpaid ? { totals: Object.fromEntries(Object.entries(params.totals).filter(([key]) => key !== 'paid')) } : {}) };
 }
 
 const STATEMENT_ROWS_MAX = 30;
 const vnd = value => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 export const STATEMENT_TOTALS_DETAIL = 'Đối chiếu số thứ tự dòng, số khoản, tổng chi, khoản thu hồi và số thực chuyển với bảng kê và chứng từ.';
+export const STATEMENT_SPLIT_DETAIL = 'Dòng thu hồi chia cho nhiều toà: gửi các phần liền nhau cùng sourceRow, part 1, 2, … liên tiếp (ít nhất 2 phần, tối đa 6), '
+  + 'mỗi phần một toà khác nhau và đúng số tiền của toà đó; dòng không chia thì bỏ part.';
 // Amounts are integer VND from the table and transfer evidence. Never repair a discrepancy by changing a row.
 // Đợt 3a (09/12/2026, phương án A): chỉ còn lỗi CẤU TRÚC bị từ chối trước SQL (số dòng trùng / lùi, quá 30 dòng cả hai loại, khoản thu hồi
 // dương, thực trả âm). Số ĐỌC trên ảnh lệch hay thiếu (null) không bị từ chối: SQL so với tổng các dòng, chưa khớp ⇒ bản xem trước nêu đúng
@@ -128,14 +136,30 @@ export function expenseStatementTotalsProblem(params) {
       + 'Lập phần còn lại trên web, không gộp hay bỏ dòng cho vừa.';
   }
   const expenseRows = new Set(params.items.map(row => row.sourceRow));
-  let last = 0;
+  // Đợt 3b: một dòng thu hồi chia theo toà = các dòng liền nhau CÙNG sourceRow, part 1..n liên tiếp (n ≥ 2), mỗi phần một toà khác nhau;
+  // dòng không chia không có part. Cùng luật với app_private.hermes_statement_plan_v1 (20261209144613).
+  let last = 0, lastPart, group = new Set();
   for (const row of incomes) {
     if (!plain(row) || !Number.isSafeInteger(row.amount) || row.amount <= 0) return STATEMENT_TOTALS_DETAIL;
-    if (!Number.isSafeInteger(row.sourceRow) || row.sourceRow <= last || expenseRows.has(row.sourceRow)) {
-      return 'Số thứ tự dòng (sourceRow) của các dòng thu hồi phải tăng dần, đúng số dòng trên bảng kê và không trùng số dòng chi nào.';
+    const part = row.part, place = String(row.buildingName ?? '').trim().toUpperCase();
+    if (!(part === undefined || (Number.isSafeInteger(part) && part >= 1 && part <= 6))) return STATEMENT_SPLIT_DETAIL;
+    if (Number.isSafeInteger(row.sourceRow) && row.sourceRow === last) {
+      // Hai dòng cùng số dòng mà không dòng nào khai part ⇒ lỗi số dòng như trước Đợt 3b.
+      if (part === undefined && lastPart === undefined) {
+        return 'Số thứ tự dòng (sourceRow) của các dòng thu hồi phải tăng dần, đúng số dòng trên bảng kê và không trùng số dòng chi nào.';
+      }
+      if (part === undefined || lastPart === undefined || part !== lastPart + 1 || group.has(place)) return STATEMENT_SPLIT_DETAIL;
+    } else {
+      if (!Number.isSafeInteger(row.sourceRow) || row.sourceRow <= last || expenseRows.has(row.sourceRow)) {
+        return 'Số thứ tự dòng (sourceRow) của các dòng thu hồi phải tăng dần, đúng số dòng trên bảng kê và không trùng số dòng chi nào.';
+      }
+      if (lastPart === 1 || (part ?? 1) !== 1) return STATEMENT_SPLIT_DETAIL;
+      group = new Set();
     }
-    last = row.sourceRow;
+    group.add(place);
+    last = row.sourceRow; lastPart = part;
   }
+  if (lastPart === 1) return STATEMENT_SPLIT_DETAIL;
   // Review #588 Nit 2: thu hồi lớn hơn chi (thực trả âm, theo các dòng hay theo số đọc trên ảnh) — bot không lập bảng này (mặc định của điều
   // phối 05/12/2026, chờ chủ chốt): nói đúng lý do, không bảo đối chiếu lại số.
   const spent = sumRows(params.items), recovered = sumRows(incomes);
