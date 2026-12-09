@@ -180,7 +180,6 @@ const HomeLauncher = () => {
 
           <div className="home-body">
             <InstallHint />
-            <LauncherFavorites sections={sections} loading={permsLoading} renderTile={renderTile} />
             <div className="hero">
               <div className="hero-card rev">
                 <div className="hero-l"><TrendingUp />THU THÁNG NÀY</div>
@@ -193,6 +192,8 @@ const HomeLauncher = () => {
                 <div className="hero-s">{stats ? 'Tổng còn phải thu' : ' '}</div>
               </div>
             </div>
+
+            <LauncherFavorites sections={sections} loading={permsLoading} renderTile={renderTile} />
 
             {permsLoading ? <LauncherGridSkeleton /> : sections.map((sec) => (
               <section className="lsec" key={sec.label}>

@@ -55,7 +55,8 @@ const warmSheet = () => {
 };
 
 /**
- * Dải «Hay dùng» ở đầu trang chủ di động: tối đa 2 hàng × 4 ô do người dùng tự
+ * Dải «Hay dùng» trên trang chủ di động, ngay dưới hai thẻ số liệu (chủ chốt
+ * vị trí này 09/12/2026): tối đa 2 hàng × 4 ô do người dùng tự
  * chọn và sắp xếp. Chưa chọn lần nào thì hiện bộ mặc định theo quyền.
  */
 const LauncherFavorites = ({ sections, loading, renderTile }: LauncherFavoritesProps) => {
