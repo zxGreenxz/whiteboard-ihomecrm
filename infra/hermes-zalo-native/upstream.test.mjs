@@ -332,7 +332,7 @@ test('real upstream adapter reuses both cached files when a direct reply selects
 
 // Đợt 2: ảnh không có siêu dữ liệu album đã giao một mình, chữ có ý gõ sau ⇒ lệnh chờ xác nhận khôi phục đúng hai file; một ảnh kèm
 // câu lập phiếu chi ⇒ tin phiếu chi thường (lý do mềm, không dòng lý do); chữ có ý + hai ảnh trùng nhau ⇒ một dòng lý do, lời nhắc chỉ
-// cấm expense.statement_create (luồng expense.create vẫn mở).
+// cấm expense.statement_create (luồng thường vẫn mở: một khoản ⇒ photos trong expense.create, nhiều khoản ⇒ lập trước rồi expense.attach_photos).
 test('real upstream adapter restores photos delivered alone for a later intent text and explains a refused intent in one line', upstreamRequired, async () => {
   await withMediaFixture(async ({ probe, session, photo, message, journal, profile }) => {
     fs.writeFileSync(path.join(profile, 'config.yaml'), JSON.stringify({ mcp_servers: { ihomecrm: {

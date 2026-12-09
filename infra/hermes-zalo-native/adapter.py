@@ -60,6 +60,9 @@ _SALE_NOTICE_PROMPT = (
     "và gọi crm_read_zalo_conversations chỉ với forwardRef cho từng tin hoặc ảnh. Album có ảnh chuyển tiếp thiếu mã "
     "hoặc ra phòng khác nhau thì hỏi lại trước khi tạo. matched: dùng tòa/phòng CRM để tạo việc qua task.create; "
     "choose_room: hỏi chọn phòng; ask_customer, ask_room hoặc thiếu mã: hỏi khách hoặc phòng. Hỏi người nhận nếu thiếu. "
+    "Khi chính người gửi nhờ lập MỘT phiếu chi lẻ kèm ảnh hoá đơn của lượt này, chuẩn bị từng ảnh (tối đa 6) bằng zalo_stage_voucher_photo "
+    "rồi gửi photos ngay trong expense.create: phiếu và ảnh ghi cùng một lần sau «ok»; nhiều khoản thì lập các phiếu trước rồi gắn ảnh "
+    "theo mã phiếu bằng expense.attach_photos. "
     "Khi chính người gửi chỉ nhờ bổ sung ảnh chứng từ cho phiếu thu chi đã tạo, lấy mã zimg_ của ảnh họ chỉ trong cuộc trò chuyện "
     "và chuẩn bị từng ảnh bằng zalo_stage_voucher_photo, rồi gọi expense.attach_photos một lần cho tất cả phiếu. "
     "Dùng đúng phiếu đã có mã từ kết quả CRM. Nếu ảnh hoặc phiếu chưa rõ thì hỏi chọn. "
@@ -104,8 +107,8 @@ _STATEMENT_CONFIRMED_PROMPT = (
     "tin là result.tinKetQua chép NGUYÊN VĂN. Kết quả chưa rõ thì tra crm_action_status theo requestId."
 )
 # Đợt 2: người gửi có ý lập phiếu chi theo bảng kê nhưng kênh không cấp mã lệnh; worker gửi một mã lý do trong tập đóng này,
-# adapter viết một dòng lý do. Lý do chỉ cấm expense.statement_create (cần mã lệnh của kênh); luồng phiếu chi thường
-# (expense.create rồi expense.attach_photos) vẫn mở như mọi tin khác.
+# adapter viết một dòng lý do. Lý do chỉ cấm expense.statement_create (cần mã lệnh của kênh); luồng phiếu chi thường vẫn mở như mọi tin
+# khác — Đợt 4 (review #611 N2): MỘT khoản ⇒ photos ngay trong expense.create; nhiều khoản ⇒ lập trước rồi expense.attach_photos theo mã phiếu.
 # Đợt 5 lời thoại: mỗi câu = nguyên nhân thật; việc người gửi cần làm tiếp (sau dấu chấm phẩy). server_unavailable gồm cả CRM không trả
 # lời lẫn kết nối Zalo vừa gắn lại giữa chừng (worker: phiên Zalo đổi lúc cấp lệnh, Trả lời tới khi phiên vừa đổi) ⇒ không nói «chưa
 # kết nối được CRM».
@@ -134,8 +137,9 @@ _STATEMENT_REASONS = {
 _STATEMENT_SOFT_REASONS = {"no_photos", "photo_count"}
 _STATEMENT_UNISSUED_PROMPT = _SALE_NOTICE_PROMPT + " " + (
     "Lượt này chưa có lệnh bảng kê; lý do ở dòng [Lượt này chưa có lệnh bảng kê vì …]. Không gọi expense.statement_create. "
-    "Nếu người gửi muốn lập phiếu chi thì đi luồng thường theo hướng dẫn ihome-crm-thu-chi (expense.create, sau khi ghi thì "
-    "expense.attach_photos với ảnh của lượt này nếu có); chỉ khi luồng thường không làm được việc họ muốn mới nói MỘT câu theo lý do ở "
+    "Nếu người gửi muốn lập phiếu chi thì đi luồng thường theo hướng dẫn ihome-crm-thu-chi: MỘT khoản thì chuẩn bị ảnh của lượt này bằng "
+    "zalo_stage_voucher_photo rồi gửi photos ngay trong expense.create (phiếu và ảnh ghi cùng một lần); nhiều khoản thì lập các phiếu trước "
+    "rồi gắn ảnh theo mã phiếu bằng expense.attach_photos. Chỉ khi luồng thường không làm được việc họ muốn mới nói MỘT câu theo lý do ở "
     "dòng đó (nguyên nhân và việc cần làm tiếp sau dấu chấm phẩy); gửi lại thì là đúng {photos} ảnh bảng kê do chính người gửi gửi thẳng "
     "trong một lần, kèm hoặc ngay trước / sau một câu như «lập phiếu chi theo bảng kê này»."
 )
@@ -630,7 +634,8 @@ def reject_uncorrelated_send(args, chat_id, platform_name, config):
 def register(ctx):
     tool = "zalo_stage_voucher_photo"
     description = ("Chuẩn bị ảnh Zalo theo mã zimg_ từ tin ảnh khi người gửi yêu cầu gắn chứng từ. "
-                   "Trả photoRef, sha256, mime, bytes cho danh sách photos của expense.attach_photos. "
+                   "Trả photoRef, sha256, mime, bytes cho danh sách photos của expense.create (lập MỘT phiếu chi kèm ảnh) "
+                   "hoặc expense.attach_photos (bổ sung ảnh cho phiếu đã có). "
                    "Chỉ báo đã gắn khi CRM trả applied.")
     ctx.register_tool(name=tool, toolset="ihome_zalo_photos", handler=_stage_voucher_photo, check_fn=check_requirements,
                       description=description, schema={"name": tool, "description": description, "parameters": {

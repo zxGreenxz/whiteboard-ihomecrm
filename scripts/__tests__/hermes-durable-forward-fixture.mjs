@@ -1,4 +1,4 @@
-// Frozen contracts for seventy-eight forward migrations (eight of 20261019, the B2
+// Frozen contracts for seventy-nine forward migrations (eight of 20261019, the B2
 // receivables fast read 20261020101836, the B5c receivables building name
 // 20261020171321, its step 2 for every list domain 20261020173818, the R2a
 // summary of every list read 20261020233934, the R2c largest voucher of each
@@ -121,6 +121,10 @@
 // resolve / check / warnings, rules room, rule JSON, rules precheck, propose step) and one DEFINER trigger guard of the store — none of them
 // executable by any role but the owner; four new DEFINER RPCs executable only by authenticated (company rules for crm_auth_context, review,
 // stop, create). Its revoke also names hermes_learning_ingest. The activation file 20261205164035 has no function statement.
+// Bot Zalo Đợt 4 (09/12/2026): 20261209145315 — phiếu chi lẻ kèm ảnh trong một lần lập: one new DEFINER step (the old expense write step for
+// the vouchers, then annotate_income_expense_v1 per voucher with the staged files, one receipt holding the photos; any failure rolls back the
+// whole call) and one SQL-standard INVOKER wrapper binding the expense scope, the name-resolution core (preview only, params without photos)
+// and that step; both executable by authenticated only; no existing body replaced.
 // Digests cover complete normalized function definitions, including mode, path and body.
 // Change only after source review; do not learn expectations from source at runtime.
 export const FORWARD_ACL_BLOCKS = [
@@ -143,6 +147,8 @@ export const FORWARD_FUNCTIONS = [
   {"name":"app_private.hermes_expense_photo_step_v1","sourcePath":"supabase/migrations/20261128165901_hermes_expense_photo_write_v1.sql","sha256":"4c8aa85eabaa53b26365d98f9e5d51575da685a3a492f9e28958be72e04153be","args":" p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb,p_resolved jsonb,p_expected_basis text,p_resolution jsonb,p_upload_id uuid"},
   {"name":"public.hermes_expense_photo_write_v1","sourcePath":"supabase/migrations/20261128165901_hermes_expense_photo_write_v1.sql","sha256":"cce0712d8441081ed0efd49c66af64932b47f12864616f3ab48b046483cc05da","args":"p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb, p_resolved jsonb DEFAULT NULL,p_expected_basis text DEFAULT NULL,p_upload_id uuid DEFAULT NULL"},
   {"name":"app_private.hermes_voucher_photo_batch_step_v1","sourcePath":"supabase/migrations/20261129101324_hermes_voucher_photo_batch_v1.sql","sha256":"262aff28ccd0211fa0d06d2aaa547e4a562bb0645078cb056c768d5aaea72dbe","args":" p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb, p_resolved jsonb,p_expected_basis text,p_upload_id uuid,p_resolutions jsonb"},
+  {"name":"app_private.hermes_expense_create_photos_step_v1","sourcePath":"supabase/migrations/20261209145315_hermes_expense_create_photos_v1.sql","sha256":"7c7ec3d8515b8572f165eadd662ff4400e3f0655e97fcdaa92239a8029bc9ed3","args":" p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb,p_resolved jsonb,p_expected_basis text,p_upload_id uuid,p_resolution jsonb"},
+  {"name":"public.hermes_expense_create_photos_v1","sourcePath":"supabase/migrations/20261209145315_hermes_expense_create_photos_v1.sql","sha256":"3e99be5e85596b71c07c6e865cfc71952bcae88a7bb2c54132771bd3bcb713da","args":"p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb, p_resolved jsonb DEFAULT NULL,p_expected_basis text DEFAULT NULL,p_upload_id uuid DEFAULT NULL"},
   {"name":"public.hermes_voucher_photo_batch_v1","sourcePath":"supabase/migrations/20261129101324_hermes_voucher_photo_batch_v1.sql","sha256":"2c7452875aa6a14be527984d4c31a85d72aa38d93a43058eaccb1ae8f9f85588","args":"p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb, p_resolved jsonb DEFAULT NULL,p_expected_basis text DEFAULT NULL,p_upload_id uuid DEFAULT NULL"},
   {"name":"public.hermes_room_scope_map_v1","sourcePath":"supabase/migrations/20261019144508_hermes_inherited_room_scope_tombstones_v1.sql","sha256":"5e6da7091c591f74a34cbb459fc67ba8a84a82137dc2060c6b9f70916737f6e1","args":"p_organization_id uuid,p_scope_ids uuid[], p_connection_id uuid,p_token_digest text,p_expected_epoch bigint,p_expected_policy_version bigint, p_expected_membership_id uuid,p_expected_authorization_version bigint,p_expected_session_revision bigint"},
   {"name":"app_private.hermes_metadata_org_allowed_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"20244609373cd35c7239e7006145dd75b008a304428d44ccf664e40432c47249","args":"p_org uuid,p_key text"},

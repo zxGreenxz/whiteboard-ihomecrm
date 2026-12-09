@@ -1271,6 +1271,26 @@
       ]
     },
     {
+      "id": "hermes-expense-create-photos",
+      "$comment": "Bot Zalo Đợt 4: phiếu chi lẻ kèm ảnh trong một lần lập. Đổi migration này, adapter / runtime / khuôn thao tác hay đường ảnh ⇒ chạy test SQL (một giao dịch phiếu + ảnh, connector bản trước), test connector, test gắn ảnh cũ, ghim thân hàm và skill chính thức.",
+      "sourcePaths": [
+        "supabase/migrations/*_hermes_expense_create_photos_v1.sql",
+        "infra/hermes-broker/voucher-photo.mjs",
+        "infra/hermes-broker/action-adapter.mjs",
+        "infra/hermes-broker/action-runtime.mjs",
+        "infra/hermes-broker/expense-actions-contract.mjs"
+      ],
+      "suiteId": "node-native",
+      "testPatterns": [
+        "infra/hermes-broker/expense-create-photos-sql.test.mjs",
+        "infra/hermes-broker/expense-create-photos.test.mjs",
+        "infra/hermes-broker/expense-write-sql.test.mjs",
+        "infra/hermes-broker/voucher-photo.test.mjs",
+        "infra/hermes-broker/official-skills.test.mjs",
+        "scripts/__tests__/hermes-durable-schema.test.mjs"
+      ]
+    },
+    {
       "id": "hermes-finance-expense",
       "sourcePaths": [
         "supabase/migrations/*_hermes_domain_reads_v2.sql",

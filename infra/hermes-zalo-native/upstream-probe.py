@@ -349,9 +349,12 @@ async def media_probe(mode):
             assert refused.text.endswith(adapter_module._statement_reason_line({'statementReason': 'duplicate_photos'})), refused.text
             unissued = adapter_module._STATEMENT_UNISSUED_PROMPT.format(photos=count)
             assert refused.channel_prompt == unissued and unissued.startswith(adapter_module._SALE_NOTICE_PROMPT)
-            # Chỉ cấm expense.statement_create; luồng thường expense.create rồi expense.attach_photos vẫn mở.
+            # Chỉ cấm expense.statement_create; luồng thường vẫn mở và KHÔNG mâu thuẫn câu nhắc gốc (review #611 N2): một khoản ⇒ photos ngay
+            # trong expense.create, nhiều khoản ⇒ lập trước rồi expense.attach_photos theo mã phiếu; bỏ hẳn lối "lập xong mới gắn" cho phiếu lẻ.
             tail = unissued[len(adapter_module._SALE_NOTICE_PROMPT):]
-            assert 'Không gọi expense.statement_create.' in tail and 'expense.create, sau khi ghi thì expense.attach_photos' in tail
+            assert 'Không gọi expense.statement_create.' in tail and 'gửi photos ngay trong expense.create' in tail
+            assert 'nhiều khoản thì lập các phiếu trước rồi gắn ảnh theo mã phiếu bằng expense.attach_photos' in tail
+            assert 'sau khi ghi thì' not in unissued and 'MỘT phiếu chi lẻ kèm ảnh' in adapter_module._SALE_NOTICE_PROMPT
             assert set(adapter_module._STATEMENT_REASONS) == set(os.environ['PROBE_STATEMENT_REASONS'].split(','))
             assert set(adapter_module._STATEMENT_SOFT_REASONS) == set(os.environ['PROBE_STATEMENT_SOFT_REASONS'].split(','))
             # Không có cờ mềm của worker thì mọi mã đều có dòng lý do (kể cả no_photos, photo_count một ảnh).

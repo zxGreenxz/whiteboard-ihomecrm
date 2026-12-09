@@ -580,6 +580,9 @@ const WRITE_FOUNDATION_CALLER = ['public.hermes_name_fold_v1(text)', 'public.her
   'public.hermes_expense_photo_write_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid)',
   'app_private.hermes_voucher_photo_batch_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,jsonb)',
   'public.hermes_voucher_photo_batch_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid)',
+  // Bot Zalo Đợt 4 (20261209145315): phiếu chi lẻ kèm ảnh — vỏ gắn OID phạm vi + lõi giải tên + bước DEFINER (bước ghi cũ + gắn ảnh).
+  'app_private.hermes_expense_create_photos_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,jsonb)',
+  'public.hermes_expense_create_photos_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid)',
   // Thu chi Mốc 3: name resolution _v2 (virtual buildings; wrapper binds the core OID) and the expense scope step the wrapper binds
   // (guard ∩ the web writer's own authorize_income_expense_on_building, 20261022044120 / 20261022044123).
   'app_private.hermes_write_name_resolve_core_v2(uuid,uuid[],jsonb,uuid[],boolean,boolean)', 'public.hermes_write_name_resolve_v2(uuid,uuid[],jsonb,boolean)',
@@ -1272,9 +1275,10 @@ test('all reviewed forward migrations and their latest definitions remain covere
   // Quy tắc công ty (05/12, Đợt 5 bot Zalo): 20261205153214 (+1 file, +16 tên mới: 11 hàm phụ INVOKER + trigger guard DEFINER không cấp cho
   // ai, 4 RPC DEFINER chỉ authenticated; bước trang Bài học dựng lại, thân 20261111015658 thành ghim superseded; lõi quyết định dựng lại,
   // thân 20261031041523 thành ghim superseded). File bật 20261205164035 chỉ có khối DO dữ liệu, không khai hàm nào.
-  assert.equal(paths.length, 78);
-  assert.equal(FORWARD_FUNCTIONS.length, 171);
-  assert.equal(FORWARD_BY_NAME.size, 171, 'one live definition per reviewed name');
+  // Bot Zalo Đợt 4 (09/12): phiếu chi lẻ kèm ảnh 20261209145315 (+1 file, +2 tên mới: bước DEFINER + vỏ INVOKER, không thay thân nào).
+  assert.equal(paths.length, 79);
+  assert.equal(FORWARD_FUNCTIONS.length, 173);
+  assert.equal(FORWARD_BY_NAME.size, 173, 'one live definition per reviewed name');
   const version = path => path.slice('supabase/migrations/'.length, 'supabase/migrations/'.length + 14);
   for (const item of FORWARD_SUPERSEDED) {
     const live = FORWARD_BY_NAME.get(item.name);
