@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2083,
   "soFileDocBangFs": 530,
-  "tongLoiGoi": 1459,
+  "tongLoiGoi": 1461,
   "khongPhanLoaiDuoc": 636,
   "theoLoai": {
     "ma-nguon": {
@@ -384,6 +384,14 @@
       "khongPhanLoaiDuoc": 2
     },
     {
+      "file": "infra/hermes-broker/action-runtime.test.mjs",
+      "soGoi": 7,
+      "loai": {
+        "ma-nguon": 7
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "infra/hermes-broker/wave2-a.test.mjs",
       "soGoi": 7,
       "loai": {
@@ -557,14 +565,6 @@
         "sql": 3
       },
       "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "infra/hermes-broker/action-runtime.test.mjs",
-      "soGoi": 5,
-      "loai": {
-        "ma-nguon": 5
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "infra/hermes-broker/inherit-crm-sql.test.mjs",

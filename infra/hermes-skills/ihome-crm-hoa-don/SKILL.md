@@ -25,7 +25,7 @@ Khách (kể cả khách cũ đã trả phòng) trả tiền phòng / điện n�
   máy chủ báo không có hoá đơn còn nợ mới nói sang phiếu thu trên web. Không phải phiếu chi.
 - Một phòng: `roomName`, `month`, `amount`, `datePhrase` ở cấp ngoài (không dùng `items`). Nhiều phòng cùng toà, cùng hình thức
   (≤ 10): `buildingName` + `method` chung + `items` [{roomName, month, invoiceNumber, amount}], một lần đồng ý; khác toà / khác
-  hình thức ⇒ tách lô.
+  hình thức ⇒ tách lô, làm LẦN LƯỢT: xác nhận xong lô này rồi mới xem trước lô sau (xem trước lô sau thì token lô trước huỷ).
 - `method`: TK = chuyển khoản; TT = thanh toán / POS / chuyển vào sổ HKD; TM (tiền mặt) bị từ chối ⇒ trang Thu tiền (/thu-tien).
   "CK", "TK", "TT", "POS", "TM" là hình thức, không phải tên toà / phòng.
 - Không nêu toà ⇒ bỏ hẳn `buildingName`; không nêu tháng ⇒ bỏ `month` (máy chủ chọn hoá đơn còn nợ, nhiều thì hỏi); "tiền tháng N"

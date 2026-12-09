@@ -131,7 +131,7 @@ Mất phản hồi sau khi gửi bước 10 ⇒ lỗi action_outcome_unknown + r
 Phần còn lại của mô tả `crm_action_run` (đã tính trong 928 B):
 - `action` và `params` dùng đúng tên trong `crm_action_list`.
 - Toà và phòng gửi bằng tên; tiền là số nguyên VND.
-- `confirmation_required` nghĩa là CHƯA ghi. Bot đọc bản xem trước cho người dùng; chỉ khi họ đồng ý rõ mới gọi lại chỉ với `action` + `confirmToken` (Đợt 1 xác nhận bằng mã, 09/12/2026: máy chủ ghi đúng params, `requestId`, bản đã giải của bản xem trước; params gửi kèm mà khác bản đã xem ⇒ `needs_input` `confirm_params_changed`, token còn).
+- `confirmation_required` nghĩa là CHƯA ghi. Bot đọc bản xem trước cho người dùng; chỉ khi họ đồng ý rõ mới gọi lại chỉ với `action` + `confirmToken` (Đợt 1 xác nhận bằng mã, 09/12/2026: máy chủ ghi đúng params, `requestId`, bản đã giải của bản xem trước; params gửi kèm mà khác bản đã xem ⇒ không ghi, token huỷ, lượt đó là bản xem trước mới của params vừa gửi — xin đồng ý lại; thao tác money / irreversible chỉ một bản xem trước còn hiệu lực mỗi kết nối + thao tác — review #606).
 - `action_rejected`: báo đúng `detail` cho người dùng, không tự thử lại.
 - `action_outcome_unknown`: gọi `crm_action_status` cùng `requestId`, không gọi lại.
 

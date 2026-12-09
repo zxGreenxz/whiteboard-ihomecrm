@@ -182,11 +182,15 @@ const UNKNOWN_GUIDANCE = 'CHƯA ghi. Gọi crm_action_list để lấy đúng m�
 // action + confirmToken; máy chủ ghi đúng bản đã xem trước (params, requestId theo bản ghi của token).
 const CONSENT_GUIDANCE = 'CHƯA ghi; token xác nhận chưa dùng, còn hạn thì dùng lại được. Hỏi người dùng có đồng ý ghi không; họ đồng ý rõ thì gọi lại action + ' +
   'confirmToken (không cần params) kèm consentText = nguyên văn câu trả lời đó. Họ chỉ nói thêm chi tiết hay đổi nội dung thì không gửi xác nhận.';
-// confirm_params_changed: mô hình vẫn gửi params ở lượt xác nhận mà khác bản đã xem ⇒ hai lối, gỡ được trong đúng một lời gọi, không hỏi lại người dùng.
-const PARAMS_CHANGED_GUIDANCE = 'CHƯA ghi; token vẫn dùng được trong hạn. Người dùng đã đồng ý bản xem trước ⇒ gọi lại crm_action_run CHỈ với action + ' +
-  'confirmToken, KHÔNG gửi params (máy chủ ghi đúng bản đã xem). Người dùng muốn đổi nội dung ⇒ gọi lại không kèm confirmToken để xem trước bản mới. ' +
-  'Không hỏi lại người dùng vì lỗi này.';
-const PARAMS_CHANGED_CONSENT_NOTE = ' Lượt xác nhận vẫn kèm consentText = nguyên văn lời đồng ý của người dùng.';
+// Review #606 N1 (người điều phối chốt 09/12/2026 — tiền hỏng theo hướng DỪNG): lượt kèm confirmToken mà params gửi kèm KHÁC bản đã xem ⇒
+// connector không biết bên nào sai (chép lệch, token nhầm, hay người dùng vừa đổi) nên huỷ token đã trình và xử lý lượt đó như lượt xem trước
+// mới với params vừa gửi; không bao giờ ghi theo token cũ. Kết quả mang câu tĩnh này đứng đầu huongDan.
+export const REPLACED_NOTICE = 'Nội dung gửi kèm confirmToken khác bản xem trước trước đó nên CHƯA ghi gì; token cũ đã huỷ.';
+const REPLACED_PREVIEW_NOTE = `${REPLACED_NOTICE} Đây là bản xem trước MỚI: đọc lại cho người dùng và xin đồng ý lại (lời đồng ý trước đó không tính cho bản này). `;
+// Review #606 N2: thao tác money / irreversible chỉ giữ MỘT bản xem trước chờ xác nhận cho mỗi kết nối (bản mới thay bản cũ) ⇒ nói trước
+// để mô hình không xem trước song song nhiều lô của cùng thao tác.
+const SINGLE_PREVIEW_NOTE = ' Mỗi lúc chỉ MỘT bản xem trước của thao tác này còn hiệu lực: xem trước bản khác (kể cả lô khác) thì token này huỷ — ' +
+  'xác nhận xong bản này rồi mới xem trước bản sau.';
 // Bản xem trước của thao tác không lùi được (lượt 12 Hợp đồng): nói trước rằng lượt xác nhận phải kèm consentText.
 const CONSENT_CONFIRM_NOTE = ' Thao tác KHÔNG lùi được: lượt xác nhận phải kèm consentText = NGUYÊN VĂN câu người dùng vừa đáp; họ chỉ bổ sung chi tiết (chưa nói ' +
   'đồng ý) thì hỏi lại "anh/chị đồng ý ghi không?", không gửi xác nhận.';
@@ -198,7 +202,7 @@ const CONFIRM_GUIDANCE = 'CHƯA ghi. Đọc preview cho người dùng (toà, ph
   'không kèm confirmToken để xem trước lại. Lỗi confirmation_invalid: gọi lại không kèm confirmToken để lấy bản xem trước mới.';
 // Thu chi lượt 14 (nghiệm thu 24/10: xác nhận bị confirmation_invalid rồi bot ra bản xem trước mới, lặp): câu TĨNH nói phần nào lệch — danh
 // sách đóng, mcp-http chỉ chuyển đúng các câu này (không chứa giá trị đã gửi). Đợt 1 xác nhận bằng mã: params khác bản đã xem không còn là
-// confirmation_invalid (needs_input confirm_params_changed, token còn) ⇒ bỏ câu "params".
+// confirmation_invalid (token huỷ, lượt đó ra bản xem trước mới — REPLACED_NOTICE) ⇒ bỏ câu "params".
 export const CONFIRM_INVALID_DETAILS = Object.freeze({
   request: 'Token thuộc bản xem trước có requestId khác: xác nhận bằng ĐÚNG requestId mà bản xem trước trả về; gọi lại không kèm confirmToken để lấy bản xem trước mới.',
   expired: 'Token xác nhận đã quá 10 phút: gọi lại không kèm confirmToken để lấy bản xem trước mới.',
@@ -214,16 +218,18 @@ export function needsInput({ action, reason, detail, candidates, askUser = false
     ...(Array.isArray(candidates) && candidates.length ? { candidates } : {}), huongDan: askUser === true ? INPUT_GUIDANCE : reason === 'unknown_action' ? UNKNOWN_GUIDANCE
       : reason === 'consent_unclear' ? CONSENT_GUIDANCE : reason === 'invalid_params' ? PARAMS_GUIDANCE : INPUT_GUIDANCE };
 }
-/** consent: false | true (thao tác không lùi được) | 'reversible' (thao tác lùi được có sàn xác nhận — consent-guard.mjs consentRequired). */
-export function confirmationRequired({ action, requestId, preview, warnings, confirmToken, expiresAt, consent = false }) {
+/** consent: false | true (thao tác không lùi được) | 'reversible' (thao tác lùi được có sàn xác nhận — consent-guard.mjs consentRequired).
+ * single: bản xem trước này thay mọi bản cũ cùng thao tác (money / irreversible — review #606 N2). replaced: lượt này là lượt kèm token mà
+ * params khác bản đã xem (review #606 N1) ⇒ REPLACED_PREVIEW_NOTE đứng đầu huongDan. */
+export function confirmationRequired({ action, requestId, preview, warnings, confirmToken, expiresAt, consent = false, single = false, replaced = false }) {
+  const base = consent === 'reversible' ? `${CONFIRM_GUIDANCE}${CONSENT_CONFIRM_NOTE_REVERSIBLE}` : consent ? `${CONFIRM_GUIDANCE}${CONSENT_CONFIRM_NOTE}` : CONFIRM_GUIDANCE;
   return { outcome: 'confirmation_required', applied: false, action, requestId, preview, warnings, confirmToken, expiresAt,
-    huongDan: consent === 'reversible' ? `${CONFIRM_GUIDANCE}${CONSENT_CONFIRM_NOTE_REVERSIBLE}` : consent ? `${CONFIRM_GUIDANCE}${CONSENT_CONFIRM_NOTE}` : CONFIRM_GUIDANCE };
+    huongDan: `${replaced ? REPLACED_PREVIEW_NOTE : ''}${base}${single ? SINGLE_PREVIEW_NOTE : ''}` };
 }
-/** Đợt 1 xác nhận bằng mã: lượt kèm confirmToken mà params mô hình gửi lại khác bản đã xem ⇒ KẾT QUẢ thường (không phải lỗi MCP — rào
- * "3 lỗi liên tiếp" của Hermes), token chưa tiêu. Không nhắc lại token hay params (mô hình đã có token; params của bản ghi không tới mô hình). */
-export function confirmParamsChanged({ action, consent = false }) {
-  return { outcome: 'needs_input', applied: false, action, reason: 'confirm_params_changed', detail: ACTION_REASONS.confirm_params_changed.text,
-    huongDan: consent ? `${PARAMS_CHANGED_GUIDANCE}${PARAMS_CHANGED_CONSENT_NOTE}` : PARAMS_CHANGED_GUIDANCE };
+/** Review #606 N1: lượt thay (token đã huỷ) không ra bản xem trước mà ra needs_input (params mới sai khuôn, tên chưa giải…) ⇒ câu
+ * REPLACED_NOTICE đứng đầu huongDan; phần còn lại của kết quả giữ nguyên. */
+export function withReplacedNotice(result) {
+  return { ...result, huongDan: `${REPLACED_NOTICE} ${result.huongDan}` };
 }
 
 // Đợt 3: lệnh bảng kê Zalo chờ xác nhận. Không có confirmToken: chỉ tin «ok» thật của người gửi, gắn vào đúng tin xem trước có

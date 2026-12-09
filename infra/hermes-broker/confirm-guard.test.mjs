@@ -242,23 +242,20 @@ test('Đợt 1 lookupNear: luật khớp gần đúng như redeemNear nhưng kh�
   assert.deepEqual(guard.lookup(issued.token, A), { ok: false, why: 'unknown' }, 'token đúng cũng hết');
 });
 
-test('Đợt 1 issue(scope): token đã mark() cùng phạm vi bị bỏ khi cấp token mới cho phạm vi đó; chưa mark / phạm vi khác / không phạm vi thì giữ', () => {
+// Review #606 N2: cấp token có phạm vi ⇒ bỏ MỌI token cũ cùng phạm vi (bản xem trước mới thay bản cũ); phạm vi khác / không phạm vi giữ nguyên.
+test('issue(scope): token mới thay mọi token cũ CÙNG phạm vi; phạm vi khác và token không phạm vi thì giữ; cấp không phạm vi không bỏ gì', () => {
   const { guard } = store();
   const S1 = confirmBinding(['conn-a', 'probe.confirm']), S2 = confirmBinding(['conn-b', 'probe.confirm']);
-  const marked = guard.issue(A, null, undefined, S1), kept = guard.issue(A, null, undefined, S1);
-  const markedOther = guard.issue(B, null, undefined, S2), noScope = guard.issue(A);
-  guard.lookup(marked.token, A).mark();
-  guard.lookup(markedOther.token, B).mark();
-  guard.issue(A, null, undefined, S1);
-  assert.deepEqual(guard.lookup(marked.token, A), { ok: false, why: 'unknown' }, 'đã mark cùng phạm vi ⇒ bỏ');
-  for (const [label, token, binding] of [['chưa mark', kept, A], ['đã mark, phạm vi khác', markedOther, B], ['không phạm vi', noScope, A]])
+  const old1 = guard.issue(A, null, undefined, S1), old2 = guard.issue(B, null, undefined, S1);
+  assert.deepEqual(guard.lookup(old1.token, A), { ok: false, why: 'unknown' }, 'old2 cùng phạm vi đã thay old1');
+  const other = guard.issue(B, null, undefined, S2), noScope = guard.issue(A), plain = guard.issue(B);
+  const latest = guard.issue(A, null, undefined, S1);
+  assert.deepEqual(guard.lookup(old2.token, B), { ok: false, why: 'unknown' }, 'bản mới nhất thay bản trước');
+  for (const [label, token, binding] of [['mới nhất', latest, A], ['phạm vi khác', other, B], ['không phạm vi', noScope, A], ['không phạm vi 2', plain, B]])
     assert.equal(guard.lookup(token.token, binding).ok, true, label);
-  // mark() của bản ghi đã dùng không làm gì; phạm vi sai dạng ⇒ lỗi người gọi.
-  const used = guard.lookup(kept.token, A);
-  assert.equal(used.take(), true);
-  used.mark();
-  assert.equal(guard.lookup(noScope.token, A).ok, true);
+  assert.equal(guard.size, 4);
   assert.throws(() => guard.issue(A, null, undefined, 'x'), /invalid_confirm_scope/);
+  assert.equal(Object.hasOwn(guard.lookup(latest.token, A), 'mark'), false, 'không còn mark()');
 });
 
 test('rào chữ công khai đi qua module chung: không còn sổ token hay bộ sinh token riêng', () => {

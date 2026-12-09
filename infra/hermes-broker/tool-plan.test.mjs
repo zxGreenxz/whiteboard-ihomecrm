@@ -7,7 +7,7 @@ import { roomPassResult } from './room-pass-contract.mjs';
 import { normalizeToolArguments } from './tool-argument-shape.mjs';
 import { READ_MISUSE_HINTS, READ_MISUSE_HINT_TEXTS, BUILDING_ID_HINT, W2_PARAM_HINTS, readMisuseHint } from './read-misuse-hints.mjs';
 import { TOOL_PLAN_CASES, SUMMARY_PENDING, ACTION_PLAN_CASES } from './tool-plan-cases.mjs';
-import { ACTION_RUN_TOOL, confirmParamsChanged, confirmationRequired, needsInput } from './action-contract.mjs';
+import { ACTION_RUN_TOOL, confirmationRequired, needsInput } from './action-contract.mjs';
 
 // T4 (R2b, 21/10/2026; plan R2 §B.6): chọn đúng tool cho các câu của bộ 79 câu production, không gọi model, không SQL.
 // Hermes kiểm đối số của `tool_call` theo schema QUẢNG BÁO trước khi gọi connector (validate_deferred_call_args; trace
@@ -254,7 +254,9 @@ test('§12.1 ca khung họ thao tác ghi: mỗi kết quả dẫn tới đúng l
     confirmation_required: confirmationRequired({ action: 'probe.confirm', requestId: null, preview: {}, warnings: [], confirmToken: null, expiresAt: null }).huongDan,
     consent_unclear: needsInput({ action: 'contract.return', reason: 'consent_unclear' }).huongDan,
     consent_confirm: confirmationRequired({ action: 'contract.return', requestId: null, preview: {}, warnings: [], confirmToken: null, expiresAt: null, consent: true }).huongDan,
-    confirm_params_changed: confirmParamsChanged({ action: 'expense.create' }).huongDan };
+    replaced_preview: confirmationRequired({ action: 'expense.create', requestId: null, preview: {}, warnings: [], confirmToken: null, expiresAt: null, single: true,
+      replaced: true }).huongDan,
+    single_preview: confirmationRequired({ action: 'expense.create', requestId: null, preview: {}, warnings: [], confirmToken: null, expiresAt: null, single: true }).huongDan };
   assert.ok(ACTION_PLAN_CASES.length >= 4);
   for (const entry of ACTION_PLAN_CASES) assert.match(sources[entry.source], entry.match, entry.when);
 });

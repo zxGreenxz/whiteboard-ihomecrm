@@ -82,10 +82,12 @@ null ⇒ chưa có quy tắc nào hoặc chưa đọc được: làm như thư�
      thêm `consentText` = nguyên văn tin người dùng. Người dùng ĐỔI hoặc BỔ SUNG nội dung (thêm / sửa ghi chú, lý do, loại, ngày, người, sổ / tài khoản nhận,
      số tiền, phương thức…) ⇒ gọi lại NGAY trong lượt đó, KHÔNG kèm `confirmToken`, đưa bản xem trước mới — không hỏi xác nhận bản
      cũ bằng chữ; đồng ý ở tin sau mới gọi lượt ghi. Tin sau bản xem trước mà nêu giá trị mới (vd "ck vào TK An") là SỬA dù không
-     có chữ "đổi" ⇒ lượt đó không gửi `confirmToken`, gọi lại xem trước với giá trị mới.
-   - `needs_input` = CHƯA ghi; làm theo `huongDan`. `confirm_params_changed` (lượt xác nhận gửi kèm `params` khác bản đã xem,
-     token vẫn còn) ⇒ người dùng đã đồng ý bản xem trước thì gọi lại chỉ `action` + `confirmToken`; họ muốn đổi thì gọi lại không
-     kèm `confirmToken`; không hỏi lại người dùng vì lỗi này. `invalid_params`: sửa phần MÌNH chọn (tên / kiểu tham số, định dạng ngày,
+     có chữ "đổi" ⇒ lượt đó không gửi `confirmToken`, gọi lại xem trước với giá trị mới. Lỡ gửi `params` khác bản đã xem kèm
+     `confirmToken` ⇒ máy chủ CHƯA ghi, huỷ token đó và trả bản xem trước MỚI (`huongDan` mở đầu "Nội dung gửi kèm confirmToken
+     khác bản xem trước…") ⇒ đọc lại bản mới, xin đồng ý lại (lời đồng ý trước không tính), đồng ý ⇒ chỉ `action` + token mới.
+     Thao tác tiền / không lùi được: mỗi lúc chỉ MỘT bản xem trước của cùng thao tác còn hiệu lực — xem trước bản (lô) khác thì
+     token bản trước huỷ ⇒ xác nhận xong bản này rồi mới xem trước bản sau.
+   - `needs_input` = CHƯA ghi; làm theo `huongDan`. `invalid_params`: sửa phần MÌNH chọn (tên / kiểu tham số, định dạng ngày,
      tham số thừa) theo khuôn trong `detail`; cụm người dùng nói về chính giá trị đó ⇒ dùng / ghép nguyên văn rồi gọi lại (không
      tự thêm câu yêu cầu, tên thao tác, từ đệm). Máy chủ báo giá trị người dùng nói còn ngắn / sai khuôn (vd lý do chỉ "đổi ý", giữ phòng 8 giờ), hoặc
      họ chưa nói ⇒ hỏi lại, không tự đổi, không bịa. `huongDan` bảo hỏi lại người dùng (vd ghi chú thu tiền nói khoản CHƯA trả) ⇒

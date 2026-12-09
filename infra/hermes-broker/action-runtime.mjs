@@ -10,9 +10,9 @@
 //   lượt 2 (Đợt 1 xác nhận bằng mã, 09/12/2026 — confirmFromToken): chỉ cần {action, confirmToken} (+ consentText khi thao tác đòi);
 //     params / requestId / bản đã giải / basis lấy theo bản ghi của token (requestId mô hình chép sai / thiếu ⇒ audit requestIdFix).
 //     Token sai / hết hạn / đã dùng / của kết nối hay thao tác khác ⇒ confirmation_invalid; mô hình vẫn gửi params mà khác bản đã xem ⇒
-//     needs_input confirm_params_changed, token CÒN dùng được; khớp ⇒ phase 'apply' gửi đúng bản đã giải + expectedBasis xuống SQL
-//     (không giải tên lần hai); SQL tính lại basis, lệch ⇒ state_changed. Token chỉ mất khi đổi thành công, hết hạn, trình ở kết nối /
-//     thao tác khác (như trước), hoặc khi đã bị trình kèm params khác rồi cùng kết nối + thao tác xem trước lại (confirm-guard.mjs issue scope).
+//     token HUỶ, lượt đó là lượt xem trước MỚI với params vừa gửi (review #606 N1: không bao giờ ghi theo token cũ); khớp ⇒ phase 'apply'
+//     gửi đúng bản đã giải + expectedBasis xuống SQL (không giải tên lần hai); SQL tính lại basis, lệch ⇒ state_changed. Money /
+//     irreversible: bản xem trước mới thay mọi bản cũ cùng kết nối + thao tác (review #606 N2, confirm-guard.mjs issue scope).
 //   Bảng kê (expense.statement_create, không token): sau «ok» chỉ gửi params {orderId} ⇒ thay bằng kế hoạch đã giữ (expense-statement-plans.mjs).
 //   Mất phản hồi sau khi gửi lệnh ghi ⇒ action_outcome_unknown + requestId (broker), mô hình tra crm_action_status. Cờ "chưa
 //     rõ" chỉ tắt khi phản hồi ĐỦ KHUÔN (mục 12.1): lệnh ghi đã gửi mà phản hồi lệch khuôn vẫn là action_outcome_unknown, không
@@ -28,7 +28,7 @@ import { expenseStatementTotalsProblem, normalizeExpenseStatementInput } from '.
 import { statementPreview, statementPreviewText, statementReceipt } from './expense-statement-receipt.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
 import { ACTION_TOOL_SHAPE, CONFIRM_INVALID_DETAILS, NAME_FIELDS, NAME_WHYS, RequestIdShapeError, actionEnvelope, actionToolRoute, actionTools,
-  confirmParamsChanged, confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail, statementAwaitingReply } from './action-contract.mjs';
+  confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail, statementAwaitingReply, withReplacedNotice } from './action-contract.mjs';
 import { confirmBinding, createConfirmStore, splitConfirmField } from './confirm-guard.mjs';
 import { STATEMENT_PLAN_MISSING, createStatementPlans, statementOrderOnly } from './expense-statement-plans.mjs';
 import { PLAIN_REPLY_CONSENT, consentAuditText, consentClear, consentRequired } from './consent-guard.mjs';
@@ -119,9 +119,13 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
   const statementPlans = createStatementPlans({ clock });
   // Khoá binding của token: [kết nối, thao tác, params chuẩn hoá (chuỗi canonicalJson), requestId lúc cấp] — như trước Đợt 1. Lượt xác nhận
   // dựng lại khoá từ params + requestId CỦA BẢN GHI CHỜ và kết nối + thao tác của lượt này ⇒ khớp đúng khi token là của chính kết nối +
-  // thao tác này (params mô hình gửi lại, nếu có, chỉ để so — confirmFromToken). Phạm vi (scope) = [kết nối, thao tác] cho confirm-guard issue.
+  // thao tác này (params mô hình gửi lại, nếu có, chỉ để so — confirmFromToken). Phạm vi (scope) = [kết nối, thao tác] cho confirm-guard issue,
+  // CHỈ với money / irreversible (review #606 N2): bản xem trước mới thay mọi bản cũ cùng phạm vi. reversible không có phạm vi: luồng báo trả
+  // kèm Sale nhiều căn (ihome-crm-phong-sale-nhom) xem trước từng căn rồi xác nhận lần lượt — nhiều token contract.notice_set cùng sống.
   const bindingOf = (connectionId, action, canonical, requestId) => confirmBinding([connectionId, action, canonical, requestId]);
-  const scopeOf = (connectionId, action) => confirmBinding([connectionId, action]);
+  const scopeOf = (connectionId, action) => catalog.get(action)?.class === 'reversible' ? undefined : confirmBinding([connectionId, action]);
+  // Lượt kèm token mà params khác bản đã xem (review #606 N1): confirmFromToken huỷ token rồi trả dấu này ⇒ handle xử lý như lượt mới.
+  const REPLACE = Symbol('replace');
   const mint = () => { const value = mintRequestId(); if (typeof value !== 'string' || !UUID.test(value)) fail('backend_unavailable'); return value; };
 
   // Đợt 1 xác nhận bằng mã (09/12/2026; sự cố 08/12 trên production: expense.create 23 khoản, «ok» của người dùng, lượt xác nhận mô hình gõ
@@ -130,10 +134,12 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
   // rào thu tiền, rào giờ giữ phòng — sqlParams) lấy từ bản ghi chờ ⇒ ghi ĐÚNG bản đã xem trước. Thứ tự, token chưa tiêu cho tới bước cuối:
   //   1. tra bản ghi (confirm-guard.mjs lookup; C3n lookupNear khi token chép lệch): không có / hết hạn / của kết nối hay thao tác khác ⇒
   //      confirmation_invalid (hai ca sau vẫn đốt token như trước);
-  //   2. mô hình vẫn gửi params: trùng (canonical) ⇒ như không gửi; khác ⇒ needs_input confirm_params_changed (KẾT QUẢ thường, không phải lỗi:
-  //      rào "3 lỗi liên tiếp" của Hermes), token còn dùng được, bản ghi bị mark() — xem trước lại cùng thao tác thì token cũ bị bỏ;
+  //   2. mô hình vẫn gửi params: trùng (canonical) ⇒ như không gửi; khác — kể cả sai khuôn — ⇒ HUỶ token đã trình và trả REPLACE: lượt đó
+  //      là lượt xem trước MỚI với params vừa gửi (review #606 N1, người điều phối chốt: connector không biết bên nào sai — mô hình chép lệch
+  //      như sự cố 08/12, token nhầm của bản khác, hay người dùng vừa đổi «ok nhưng sửa 600k» — nên tiền hỏng theo hướng DỪNG: không ghi,
+  //      cho xem lại, xin đồng ý lại). Trước bản sửa: needs_input "token còn, gửi lại chỉ token" ⇒ mô hình ghi đúng bản người dùng đã đổi / bỏ;
   //   3. rào lời đồng ý (consent-guard.mjs) ⇒ consent_unclear; 4. lượt 14 applyTooLate ⇒ timeout; 5. take() ⇒ gửi lệnh ghi.
-  // Trả yêu cầu apply, hoặc null khi đã đặt plan.immediate (needs_input, chưa đổi token).
+  // Trả yêu cầu apply; REPLACE; hoặc null khi đã đặt plan.immediate (needs_input, chưa đổi token).
   function confirmFromToken(plan, identity, action) {
     const bound = payload => bindingOf(identity.row.id, action.id, payload?.params, payload?.requestId);
     let held = confirms.lookup(plan.confirmToken, bound);
@@ -150,9 +156,8 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     if (sentParams(plan.params)) {
       const checked = validateActionParams(action, plan.params);
       if (!checked.ok || canonicalJson(checked.value) !== issued.params) {
-        held.mark();
-        plan.immediate = confirmParamsChanged({ action: action.id, consent: issued.saleNotice === true ? 'reversible' : consentNote(action) });
-        return null;
+        held.take();
+        return REPLACE;
       }
     }
     // Lượt 12 Hợp đồng (rào đồng ý, consent-guard.mjs): thao tác không lùi được chỉ đổi token khi consentText là lời đồng ý rõ của người dùng;
@@ -293,9 +298,16 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       if (plan.confirmToken !== undefined && !statement) {
         const request = confirmFromToken(plan, identity, action);
         if (request === null) return Object.freeze({});
-        const receipt = await service.prepareAction(token, Object.freeze(request), { signal });
-        if (!emptyReceipt(receipt)) fail('backend_unavailable');
-        return receipt;
+        if (request !== REPLACE) {
+          const receipt = await service.prepareAction(token, Object.freeze(request), { signal });
+          if (!emptyReceipt(receipt)) fail('backend_unavailable');
+          return receipt;
+        }
+        // Review #606 N1: params gửi kèm khác bản đã xem ⇒ token đã huỷ; lượt này = lượt MỚI không kèm token với params vừa gửi. requestId
+        // mô hình gửi thuộc bản cũ ⇒ cấp mới; consentText của lượt này không phải lời đồng ý cho bản mới (chưa ai xem) ⇒ bỏ; luôn phase
+        // 'preview' (kể cả thao tác lùi được mà chính sách DB ghi thẳng): lượt này không bao giờ ghi.
+        plan.replaced = true;
+        plan.confirmToken = undefined; plan.consentText = undefined; plan.requestId = undefined; delete plan.requestIdMalformed;
       }
       let supplied = plan.params;
       // Đợt 1: sau «ok», lượt ghi bảng kê chỉ gửi params {orderId} ⇒ thay bằng kế hoạch connector giữ từ lượt SQL trả bản xem trước
@@ -368,7 +380,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       // previewFirst: money / irreversible và thao tác reversible khai confirm: 'always' ⇒ 'preview' (SQL trả applied cho lượt này là
       // khuôn lệch — xem finish); còn lại 'auto' theo chính sách DB.
       // Only the signed DM statement has an independent worker-issued order and a server-bound grant.
-      plan.phase = !statement && (plan.saleNotice || previewFirst(action)) ? 'preview' : 'auto';
+      plan.phase = !statement && (plan.replaced || plan.saleNotice || previewFirst(action)) ? 'preview' : 'auto';
       const request = { op: 'run', action: action.id, phase: plan.phase, requestId: plan.requestId, params: plan.sqlParams };
       const receipt = await service.prepareAction(token, Object.freeze(request), { signal });
       if (!emptyReceipt(receipt)) fail('backend_unavailable');
@@ -376,7 +388,9 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     },
     /** finalize của broker.invoke: lời gọi cổng dịch vụ là await cuối; dựng kết quả cho mô hình. */
     async finish(plan, token, receipt, identity, signal) {
-      if (plan.immediate) return content(plan.immediate);
+      // Review #606 N1: lượt thay (token đã huỷ) ra needs_input ⇒ câu "khác bản xem trước, CHƯA ghi, token cũ đã huỷ" đứng đầu huongDan.
+      const noted = value => plan.replaced === true && value.outcome === 'needs_input' ? withReplacedNotice(value) : value;
+      if (plan.immediate) return content(noted(plan.immediate));
       const outcome = await service.finalizeAction(token, receipt, { signal,
         onDispatch() { plan.uncertain = true; }, onRejected() { plan.uncertain = false; } });
       // Cờ "chưa rõ" chỉ tắt khi phản hồi đủ khuôn (known / rejected dưới đây). Lệnh ghi đã gửi mà khuôn lệch giữ cờ ⇒ broker
@@ -393,7 +407,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
           ...(shown !== undefined ? fitsApplied(shown) ? { result: shown } : { resultOmitted: true } : {}),
           ...(reason ? { reason, detail: ACTION_REASONS[reason].text } : {}) }));
       }
-      if (outcome.kind === 'needs_input') return known(content(needsFromOutcome(plan, outcome)));
+      if (outcome.kind === 'needs_input') return known(content(noted(needsFromOutcome(plan, outcome))));
       if (outcome.kind === 'rejected') {
         // CV12 (Công việc Mốc 3): từ chối có thể kèm link web tới đúng đối tượng; item: khoản số mấy của lô bị từ chối (Thu chi Mốc 4)
         // — số nguyên 1–20, không bao giờ chuỗi tự do; facts (lượt 14 Hoá đơn): dữ kiện của đúng mã theo khuôn đóng (actionFacts). Sai khuôn
@@ -407,9 +421,9 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         // Đợt 4 (review #588 Nit 1): lỗi ở phiếu THU của dòng thu hồi bảng kê ⇒ câu nêu "Dòng thu hồi incomes#k" (incomeItem), không
         // "Khoản N" của dòng chi.
         const income = statementIncomeNo(plan, outcome.item);
-        if (ACTION_INPUT_REASONS.includes(outcome.reason) && outcome.reason !== 'name_unresolved') return known(content(needsInput({ action: plan.action, reason: outcome.reason,
+        if (ACTION_INPUT_REASONS.includes(outcome.reason) && outcome.reason !== 'name_unresolved') return known(content(noted(needsInput({ action: plan.action, reason: outcome.reason,
           detail: outcome.item === undefined && outcome.facts === undefined ? undefined
-            : rejectedDetail(outcome.reason, outcome.item, actionFacts(outcome.reason, outcome.facts), income) })));
+            : rejectedDetail(outcome.reason, outcome.item, actionFacts(outcome.reason, outcome.facts), income) }))));
         if (income !== undefined) {
           const error = rejected(outcome.reason, outcome.link, outcome.facts);
           error.incomeItem = income; error.detail = rejectedDetail(error.reason, undefined, error.facts, income);
@@ -435,18 +449,19 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
             !(outcome.warnings === undefined || (Array.isArray(outcome.warnings) && outcome.warnings.length <= 10 && outcome.warnings.every(item => shortText(item, 300))))) fail('backend_unavailable');
         // 'auto' chỉ trả bản xem trước khi cần xác nhận (không cần thì SQL đã ghi và trả applied).
         if (plan.phase === 'auto' && outcome.confirm !== 'required') fail('backend_unavailable');
-        const canonical = canonicalJson(plan.params);
+        const canonical = canonicalJson(plan.params), scope = scopeOf(identity.row.id, plan.action);
         const issued = confirms.issue(bindingOf(identity.row.id, plan.action, canonical, plan.requestId),
           // Bản ghi chờ = đúng bản người dùng xem (Đợt 1 xác nhận bằng mã): requestId, params chuẩn hoá (để dựng lại khoá + so khi mô hình
           // vẫn gửi params), params đã quy đổi gửi xuống SQL (sqlParams: cụm ngày tính theo đồng hồ LÚC XEM TRƯỚC), câu đọc lại ngày,
           // cờ báo trả kèm Sale, đầu vào đã giải + basis. Không tới mô hình.
           { resolved: structuredClone(outcome.resolved), basis: outcome.basis, requestId: plan.requestId, params: canonical, action: plan.action,
             sqlParams: structuredClone(plan.sqlParams), dateNotes: [...(plan.dateNotes ?? [])], saleNotice: plan.saleNotice === true },
-          undefined, scopeOf(identity.row.id, plan.action));
+          undefined, scope);
         // Câu "Hiểu '…' là thứ … dd/mm/yyyy" của cụm ngày (lượt 15) đứng đầu cảnh báo để bot đọc lại cho người dùng.
         const warnings = [...(plan.dateNotes ?? []), ...(outcome.warnings ?? [])].slice(0, 10);
         return known(content(confirmationRequired({ action: plan.action, requestId: plan.requestId, preview: outcome.preview, warnings,
-          confirmToken: issued.token, expiresAt: issued.expiresAt, consent: plan.saleNotice ? 'reversible' : consentNote(catalog.get(plan.action)) })));
+          confirmToken: issued.token, expiresAt: issued.expiresAt, consent: plan.saleNotice ? 'reversible' : consentNote(catalog.get(plan.action)),
+          single: scope !== undefined, replaced: plan.replaced === true })));
       }
       if (outcome.kind === 'applied') {
         if (plan.phase === 'preview' || !exact(outcome, ['kind', 'result'], ['link']) || !data(outcome.result) ||

@@ -4,7 +4,8 @@
 // token mới ghi. Token dùng một lần, sống 10 phút, gắn một khoá binding mà người gọi dựng từ những gì đã cho
 // người dùng xem (kết nối + tool/thao tác + nội dung chuẩn hoá). redeem: trình ra là mất, khớp hay không (rào chữ
 // công khai, dừng chương trình Sale); lookup + take (thao tác ghi dùng chung, Đợt 1 xác nhận bằng mã 09/12/2026):
-// chỉ mất khi đổi thành công, hết hạn, hoặc trình ở kết nối / thao tác khác. Bản ghi chờ
+// người gọi kiểm xong mới take() (đổi thành công, hoặc huỷ khi nội dung gửi kèm khác bản đã xem); hết hạn / trình ở kết
+// nối / thao tác khác ⇒ mất ngay; cấp token có phạm vi (scope) thì token cũ cùng phạm vi mất. Bản ghi chờ
 // giữ được payload riêng của người gọi (vd đầu vào đã giải tên, dấu trạng thái): mô hình không gửi lại nó nên
 // không giả được. Token chờ nằm trong bộ nhớ tiến trình; khởi động lại broker chỉ làm mất token chờ (phải xin
 // xác nhận lại), không mở đường ghi thẳng.
@@ -72,27 +73,26 @@ export function createConfirmStore({ clock, ttlMs = CONFIRM_TTL_MS, maxPending =
     return hits.length === 1 ? hits[0] : null;
   };
   // Bản ghi đang giữ (lookup / lookupNear): take() tiêu token — true chỉ khi chính lời gọi này lấy được bản ghi còn hạn (lời gọi khác chưa lấy
-  // trước); mark() đánh dấu "mô hình đã trình token này kèm params khác bản xem trước" để issue cùng phạm vi bỏ nó (xem issue).
+  // trước). Người gọi cũng dùng take() để HUỶ token đã trình (bỏ qua kết quả).
   const held = (key, entry, near) => Object.freeze({ ok: true, payload: entry.payload, issuedAt: entry.issuedAt, ...(near ? { near: true } : {}),
     take(now) {
       if (pending.get(key) !== entry) return false;
       pending.delete(key);
       return live(entry, instant(now));
-    },
-    mark() { if (pending.get(key) === entry) entry.changed = true; } });
+    } });
   return Object.freeze({
     ttlMs,
-    // scope (tuỳ chọn, hex 64 — Đợt 1 xác nhận bằng mã 09/12/2026): phạm vi của bản xem trước (vd kết nối + thao tác). Cấp token mới cho một
-    // phạm vi thì bỏ các token CÙNG phạm vi đã bị mark() (mô hình đã trình kèm nội dung khác rồi xem trước lại ⇒ bản cũ không còn là bản người
-    // dùng sẽ đồng ý; giữ nó thì một lượt xác nhận chỉ bằng token nhầm token cũ sẽ ghi nội dung cũ). Token chưa bị mark() không bị đụng.
+    // scope (tuỳ chọn, hex 64 — Đợt 1 xác nhận bằng mã 09/12/2026, review #606 N2): phạm vi của bản xem trước (vd kết nối + thao tác). Cấp
+    // token mới cho một phạm vi thì bỏ MỌI token cũ cùng phạm vi: bản xem trước mới thay bản cũ, lượt xác nhận chỉ bằng token không còn params
+    // để đối chiếu nội dung nên token cũ lấy nhầm không được ghi nội dung cũ. Không truyền scope ⇒ không bỏ gì (nhiều bản xem trước cùng sống).
     issue(binding, payload = null, now, scope) {
       if (typeof binding !== 'string' || !HEX64.test(binding)) throw new TypeError('invalid_confirm_binding');
       if (scope !== undefined && (typeof scope !== 'string' || !HEX64.test(scope))) throw new TypeError('invalid_confirm_scope');
       const at = instant(now);
-      for (const [key, entry] of pending) if (!live(entry, at) || (scope !== undefined && entry.scope === scope && entry.changed)) pending.delete(key);
+      for (const [key, entry] of pending) if (!live(entry, at) || (scope !== undefined && entry.scope === scope)) pending.delete(key);
       if (pending.size >= maxPending) pending.delete(pending.keys().next().value);
       const token = `cf_${randomBytes(32).toString('base64url')}`;
-      pending.set(digest(token), { binding, payload, issuedAt: at, head: headOf(token), ...(scope === undefined ? {} : { scope }), changed: false });
+      pending.set(digest(token), { binding, payload, issuedAt: at, head: headOf(token), ...(scope === undefined ? {} : { scope }) });
       return { token, issuedAt: at, expiresAt: new Date(at + ttlMs).toISOString() };
     },
     // Trình ra là dùng: khớp hay không token cũng không còn. why (Thu chi lượt 14): unknown (sai dạng / đã dùng / không có), expired, mismatch
@@ -122,8 +122,8 @@ export function createConfirmStore({ clock, ttlMs = CONFIRM_TTL_MS, maxPending =
     },
     // Đợt 1 xác nhận bằng mã (09/12/2026; sự cố 08/12: expense.create 23 khoản, lượt xác nhận mô hình gõ lại params lệch một chữ ⇒ redeem đốt token,
     // xem trước lại, lặp hai lần, 0 phiếu): tra bản ghi chờ mà KHÔNG tiêu token — người gọi kiểm hết (params, lời đồng ý, thời gian) rồi mới
-    // take(). Token chỉ mất khi take() thành công, khi hết hạn (bản ghi bị bỏ ngay lúc tra), hoặc khi khoá binding lệch (token của kết nối /
-    // thao tác khác: vẫn đốt như redeem). why như redeem; ok ⇒ { ok, payload, issuedAt, take, mark }.
+    // take(). Hết hạn ⇒ bản ghi bị bỏ ngay lúc tra; khoá binding lệch (token của kết nối / thao tác khác) ⇒ vẫn đốt như redeem. why như
+    // redeem; ok ⇒ { ok, payload, issuedAt, take }.
     lookup(token, binding, now) {
       const at = instant(now);
       if (typeof token !== 'string' || !CONFIRM_TOKEN.test(token)) return { ok: false, why: 'unknown' };

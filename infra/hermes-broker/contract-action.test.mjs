@@ -154,20 +154,46 @@ test('đăng Sale gắn xác nhận với ngày và phiên bản giá/nội th�
     requestId: first.requestId, confirmToken: first.confirmToken, consentText });
   assert.equal((await confirm('chưa ghi')).reason, 'consent_unclear');
   assert.equal((await confirm('ok, đổi giá 4 triệu')).reason, 'consent_unclear');
-  // Đợt 1 xác nhận bằng mã: saleRevision khác bản đã xem ⇒ chưa ghi, token chưa tiêu (needs_input, không phải lỗi); xem trước lại thì token
-  // đã bị trình kèm nội dung khác bị bỏ.
+  // Review #606 (N1 + Nit 2): đọc lại room_observe thấy revision mới, lỡ gửi revision mới kèm token cũ ⇒ token cũ HUỶ, lượt đó là bản xem trước
+  // mới của revision mới (câu "ok" của lượt đó không tính); token cũ không ghi được bản Sale cũ.
   const changed = await confirm('ok', { saleRevision: 'c'.repeat(32) });
-  assert.deepEqual([changed.outcome, changed.reason, changed.applied], ['needs_input', 'confirm_params_changed', false]);
-  assert.match(changed.huongDan, /kèm consentText = nguyên văn lời đồng ý/);
-  assert.equal(env.requests.filter(r => r.phase === 'apply').length, 0);
-  const stale = first;
-  first = await env.call('crm_action_run', { action, params });
-  await assert.rejects(env.call('crm_action_run', { action, confirmToken: stale.confirmToken, consentText: 'đồng ý' }), { code: 'confirmation_invalid' });
+  assert.deepEqual([changed.outcome, changed.applied], ['confirmation_required', false]);
+  assert.match(changed.huongDan, /^Nội dung gửi kèm confirmToken khác bản xem trước trước đó nên CHƯA ghi gì; token cũ đã huỷ\. Đây là bản xem trước MỚI/);
+  assert.deepEqual([env.requests.at(-1).phase, env.requests.at(-1).requestId], ['preview', changed.requestId]);
+  await assert.rejects(env.call('crm_action_run', { action, confirmToken: first.confirmToken, consentText: 'đồng ý' }), { code: 'confirmation_invalid' });
+  assert.equal(env.requests.filter(r => r.phase === 'apply').length, 0, 'không ghi theo bản Sale cũ');
+  first = changed;
   // Lượt xác nhận chỉ action + confirmToken: báo trả kèm Sale vẫn đòi lời đồng ý (cờ theo bản ghi chờ, không theo params mô hình gửi lại).
   assert.equal((await env.call('crm_action_run', { action, confirmToken: first.confirmToken })).reason, 'consent_unclear');
   assert.equal((await env.call('crm_action_run', { action, confirmToken: first.confirmToken, consentText: 'đồng ý' })).outcome, 'applied');
   assert.equal(env.requests.filter(r => r.phase === 'apply').length, 1);
   assert.deepEqual(env.requests.at(-1).params, { buildingName: 'Toà A', roomName: '301', date: '2027-01-03' }, 'saleRevision không xuống SQL');
+});
+
+// Review #606 N2: báo trả kèm Sale nhiều căn (ihome-crm-phong-sale-nhom: xem trước từng căn rồi xác nhận lần lượt) — contract.notice_set lùi được
+// nên KHÔNG bị luật "bản mới thay bản cũ" của thao tác tiền: nhiều token cùng sống, xác nhận theo thứ tự bất kỳ đều ghi đúng căn của token.
+test('đăng Sale nhiều căn: ba bản xem trước contract.notice_set cùng sống; xác nhận lần lượt (không theo thứ tự xem) ghi đúng căn, ngày, bản đã giải của từng token', async t => {
+  const env = setup(t, { action: ['contracts.terminate'], respond: request => request.phase === 'preview'
+    ? { kind: 'preview', preview: { text: `Căn ${request.params.roomName}` }, basis: `${request.params.roomName}`.padEnd(32, 'f'),
+      resolved: { roomName: request.params.roomName }, confirm: 'not_required' }
+    : { kind: 'applied', result: { text: 'Đã ghi báo trả' }, link: '/contracts' } });
+  const action = 'contract.notice_set';
+  const units = [['301', '2027-01-03', 'b'], ['302', '2027-01-05', 'c'], ['303', '2027-01-07', 'd']];
+  const previews = [];
+  for (const [roomName, date, rev] of units) {
+    const preview = await env.call('crm_action_run', { action, params: { buildingName: 'Toà A', roomName, date, saleRevision: rev.repeat(32) } });
+    assert.equal(preview.outcome, 'confirmation_required', roomName);
+    assert.doesNotMatch(preview.huongDan, /Mỗi lúc chỉ MỘT bản xem trước/, `${roomName}: lùi được, không nói "một bản"`);
+    previews.push(preview);
+  }
+  for (const index of [2, 0, 1]) {
+    const done = await env.call('crm_action_run', { action, confirmToken: previews[index].confirmToken, consentText: 'đồng ý' });
+    assert.deepEqual([done.outcome, done.requestId], ['applied', previews[index].requestId], units[index][0]);
+    const [roomName, date] = units[index];
+    assert.deepEqual(env.requests.at(-1), { op: 'run', action, phase: 'apply', requestId: previews[index].requestId,
+      params: { buildingName: 'Toà A', roomName, date }, resolved: { roomName }, basis: roomName.padEnd(32, 'f') }, roomName);
+  }
+  assert.deepEqual(env.requests.filter(r => r.phase === 'apply').map(r => r.params.roomName), ['303', '301', '302']);
 });
 
 test('PS-K03 khoá tạm qua danh mục thật: 8 giờ ⇒ hỏi chọn mức, không gửi SQL; 12 giờ ⇒ xem trước, lời đồng ý rõ mới khoá; bỏ khoá vẫn ghi thẳng', async t => {

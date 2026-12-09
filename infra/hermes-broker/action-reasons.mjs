@@ -22,8 +22,6 @@ export const ACTION_REASONS = Object.freeze({
   not_found: reason('needs_input', 'fix', 'Không tìm thấy đối tượng này trong phạm vi quyền của anh/chị; hỏi lại người dùng.'),
   // Lượt 12 Hợp đồng (rào đồng ý, consent-guard.mjs): lượt xác nhận của thao tác không lùi được thiếu consentText hoặc câu không phải lời đồng ý rõ.
   consent_unclear: reason('needs_input', 'fix', 'Chưa thấy lời đồng ý rõ cho thao tác KHÔNG lùi được; hỏi lại người dùng có đồng ý ghi không.'),
-  // Đợt 1 xác nhận bằng mã (09/12/2026): lượt kèm confirmToken mà params mô hình gửi lại khác bản đã xem trước ⇒ chưa ghi, token còn dùng được.
-  confirm_params_changed: reason('needs_input', 'fix', 'params gửi kèm confirmToken khác bản đã xem trước nên chưa ghi gì; token vẫn còn dùng được trong hạn.'),
   action_disabled: reason('rejected', 'never', 'Thao tác này chưa được bật cho kết nối.'),
   // Lượt 11 (nghiệm thu 24/10): khoá đã bật cho kết nối nhưng người dùng chưa được cấp quyền CRM tương ứng (khác action_disabled).
   forbidden: reason('rejected', 'never', 'Anh/chị chưa có quyền CRM cho thao tác này; nhờ chủ hoặc quản trị cấp quyền trong Phân quyền rồi thử lại.'),
