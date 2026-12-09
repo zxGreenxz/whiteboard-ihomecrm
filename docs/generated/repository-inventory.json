@@ -1,9 +1,9 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2083,
+  "tongSoFileTest": 2084,
   "soFileDocBangFs": 530,
-  "tongLoiGoi": 1456,
+  "tongLoiGoi": 1461,
   "khongPhanLoaiDuoc": 636,
   "theoLoai": {
     "ma-nguon": {
@@ -382,6 +382,14 @@
         "sql": 6
       },
       "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "infra/hermes-broker/action-runtime.test.mjs",
+      "soGoi": 7,
+      "loai": {
+        "ma-nguon": 7
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "infra/hermes-broker/wave2-a.test.mjs",
@@ -1424,14 +1432,6 @@
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "infra/hermes-broker/action-runtime.test.mjs",
-      "soGoi": 2,
-      "loai": {
-        "ma-nguon": 2
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "infra/hermes-broker/available-rooms-page-parity.test.mjs",

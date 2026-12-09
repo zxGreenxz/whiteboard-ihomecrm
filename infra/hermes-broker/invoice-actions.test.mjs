@@ -193,9 +193,12 @@ test('invoice.collect: luôn xem trước (sàn money) kể cả khi SQL nói kh
   const first = await env.call({ action: 'invoice.collect', params: ONE });
   assert.deepEqual([first.outcome, first.applied], ['confirmation_required', false]);
   assert.deepEqual(env.requests[0], { op: 'run', action: 'invoice.collect', phase: 'preview', requestId: id('1'), params: ONE });
-  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'invoice.collect', params: { ...ONE, amount: 1000000 }, requestId: first.requestId,
-    confirmToken: first.confirmToken }), error => error.code === 'confirmation_invalid', 'đổi số tiền sau khi xem ⇒ token không khớp');
-  assert.equal(env.requests.length, 1, 'không gửi lệnh ghi');
+  // Review #606 N1: đổi số tiền sau khi xem mà vẫn kèm token ⇒ chưa ghi; token huỷ, lượt đó là bản xem trước mới (kết quả thường, không lỗi).
+  const changed = await env.call({ action: 'invoice.collect', params: { ...ONE, amount: 1000000 }, requestId: first.requestId, confirmToken: first.confirmToken });
+  assert.deepEqual([changed.outcome, changed.applied], ['confirmation_required', false], 'đổi số tiền sau khi xem ⇒ không ghi');
+  assert.deepEqual(env.requests.map(request => [request.phase, request.params.amount]), [['preview', ONE.amount], ['preview', 1000000]], 'không gửi lệnh ghi');
+  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'invoice.collect', confirmToken: first.confirmToken }),
+    error => error.code === 'confirmation_invalid', 'token bản cũ đã huỷ');
   const again = await env.call({ action: 'invoice.collect', params: ONE });
   const applied = await env.call({ action: 'invoice.collect', params: ONE, requestId: again.requestId, confirmToken: again.confirmToken });
   assert.deepEqual([applied.outcome, applied.link], ['applied', `/invoices/${id('1')}`]);

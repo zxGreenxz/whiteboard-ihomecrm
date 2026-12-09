@@ -125,6 +125,18 @@ export const ACTION_PLAN_CASES = Object.freeze([
   { when: 'mất phản hồi sau lệnh ghi (action_outcome_unknown)', next: 'crm_action_status', source: 'run',
     match: /action_outcome_unknown: crm_action_status cùng requestId, không gọi lại/ },
   { when: 'confirmation_required', next: 'không tự gọi lượt 2', source: 'confirmation_required', match: /chỉ khi họ đồng ý rõ ràng SAU khi xem/ },
+  // Đợt 1 xác nhận bằng mã (09/12/2026): lượt xác nhận chỉ gửi action + confirmToken. Review #606 N1: params gửi kèm mà lệch ⇒ token huỷ, lượt
+  // đó là bản xem trước MỚI ⇒ đọc lại, xin đồng ý lại; N2: thao tác tiền / không lùi được chỉ một bản xem trước còn hiệu lực mỗi lúc.
+  { when: 'người dùng đồng ý bản xem trước', next: 'crm_action_run chỉ action + confirmToken', source: 'confirmation_required',
+    match: /CHỈ với action \+ confirmToken, KHÔNG gửi lại params/ },
+  { when: 'confirmation_required sau lượt gửi params lệch kèm token (bản xem trước mới)', next: 'đọc lại, xin đồng ý lại; đồng ý ⇒ chỉ action + confirmToken mới',
+    source: 'replaced_preview',
+    match: /^Nội dung gửi kèm confirmToken khác bản xem trước trước đó nên CHƯA ghi gì; token cũ đã huỷ\. Đây là bản xem trước MỚI: đọc lại cho người dùng và xin đồng ý lại[^]*CHỈ với action \+ confirmToken, KHÔNG gửi lại params/ },
+  // Review #606 lượt 2: luật "một bản" là mặc định của MỌI thao tác; thao tác khai đích (action-runtime.mjs PREVIEW_TARGETS) giữ một bản cho mỗi đích.
+  { when: 'confirmation_required của thao tác không khai đích (mặc định, mọi lớp)', next: 'xác nhận xong bản này rồi mới xem trước bản (phòng, phiếu, lô) sau',
+    source: 'single_preview', match: /Mỗi lúc chỉ MỘT bản xem trước của thao tác này còn hiệu lực[^]*xác nhận xong bản này rồi mới xem trước bản sau/ },
+  { when: 'confirmation_required của thao tác khai đích (báo trả kèm Sale nhiều căn)', next: 'xác nhận lần lượt đúng token của từng căn; sửa một căn ⇒ dùng token bản mới',
+    source: 'target_preview', match: /Mỗi căn chỉ MỘT bản xem trước của thao tác này còn hiệu lực: xem trước lại cùng căn thì token cũ của căn đó huỷ[^]*xác nhận lần lượt đúng token của từng căn/ },
   { when: 'action_rejected state_changed (lỗi tạm, dữ liệu đổi)', next: 'crm_action_run không kèm confirmToken', source: 'run',
     match: /detail bảo xem trước lại thì gọi lại không kèm confirmToken/ },
   // Lượt 12 Hợp đồng (rào đồng ý): thao tác không lùi được, câu người dùng chưa phải lời đồng ý ⇒ hỏi lại, cùng token khi họ đồng ý.

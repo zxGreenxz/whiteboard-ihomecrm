@@ -60,7 +60,7 @@ duyệt ở tab Bài học trên web hoặc đáp "duyệt N" ở tin tối. Kh�
   (không có thì bỏ)}. Không đoán số, không tự thêm số. Câu mơ hồ (không có số, trộn duyệt và bỏ trong một câu, "duyệt hết") ⇒ hỏi
   lại số nào, không gọi.
 - Máy chủ luôn trả bản xem trước: đọc từng "#N … → DUYỆT / BỎ", `warnings` (số đã quyết định trước đó, số không có) và `effect`;
-  chủ đồng ý rõ ("ok", "chốt") ⇒ gọi lại y nguyên kèm `confirmToken`. `needs_input` lý do `learning_not_pending` ⇒ các số đó
+  chủ đồng ý rõ ("ok", "chốt") ⇒ gọi lại chỉ `action` + `confirmToken` (không gửi lại `params`). `needs_input` lý do `learning_not_pending` ⇒ các số đó
   không còn chờ duyệt: báo chủ, hỏi lại số.
 - Bài học trợ lý tự học: "Duyệt" chỉ ghi nhận bài học đúng; "Bỏ" cũng chỉ ghi nhận — gỡ bài học khỏi trợ lý do điều phối viên làm
   tay. Quyết định một lần, không đổi được, không xoá. Xem kỹ hay tra lịch sử: trang web /settings/hermes?tab=bai-hoc.

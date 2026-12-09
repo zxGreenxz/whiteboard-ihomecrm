@@ -870,12 +870,17 @@ test('J06: số tiền khớp đúng số còn nợ của MỘT hoá đơn mở 
       const result = await broker.callTool(TOKEN, 'crm_action_run', args); assert.equal(result.isError, false); return JSON.parse(result.content[0].text);
     };
 
-    // Mô hình đổi kỳ ở lượt xác nhận (params khác bản đã xem) ⇒ token không khớp; không lệnh ghi nào xuống SQL.
+    // Mô hình đổi kỳ ở lượt xác nhận (params khác bản đã xem) ⇒ chưa ghi (review #606 N1: token huỷ, lượt đó chỉ là bản xem trước của kỳ
+    // vừa gửi); không lệnh ghi nào xuống SQL, token bản kỳ 10 không ghi được nữa.
     const drafted = await call({ action: 'invoice.collect', params });
     assert.equal(drafted.outcome, 'confirmation_required');
-    await assert.rejects(broker.callTool(TOKEN, 'crm_action_run', { action: 'invoice.collect', params: { ...params, month: '2026-06' }, requestId: drafted.requestId,
-      confirmToken: drafted.confirmToken }), error => error.code === 'confirmation_invalid');
-    assert.deepEqual(requests.map(r => r.phase), ['preview']);
+    const changed = await call({ action: 'invoice.collect', params: { ...params, month: '2026-06' }, requestId: drafted.requestId, confirmToken: drafted.confirmToken });
+    assert.equal(changed.applied, false, JSON.stringify(changed));
+    assert.notEqual(changed.outcome, 'applied');
+    assert.deepEqual(requests.map(r => [r.phase, r.params.month]), [['preview', params.month], ['preview', '2026-06']]);
+    await assert.rejects(broker.callTool(TOKEN, 'crm_action_run', { action: 'invoice.collect', confirmToken: drafted.confirmToken }),
+      error => error.code === 'confirmation_invalid');
+    assert.equal(applies.length, 0);
 
     // Đúng hai lượt của TC-J06.
     const first = await call({ action: 'invoice.collect', params });

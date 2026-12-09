@@ -199,6 +199,65 @@ test('C3n redeemNear: đúng một bản ghi chờ cùng khoá + 8 ký tự đ�
   assert.equal(Object.hasOwn(splitConfirmField({ confirmToken: issued.token }), 'near'), false, 'token đúng khuôn không mang near');
 });
 
+// Đợt 1 xác nhận bằng mã (09/12/2026): thao tác ghi dùng chung tra bản ghi chờ KHÔNG tiêu token (lookup / lookupNear); take() mới tiêu.
+test('Đợt 1 lookup: tra không tiêu token; take() tiêu đúng một lần (lượt song song chỉ một lượt lấy được); khoá lệch / hết hạn ⇒ token mất như redeem', () => {
+  const { guard, clock } = store();
+  const issued = guard.issue(A, { requestId: 'r-1' });
+  for (let round = 0; round < 3; round += 1) {
+    const held = guard.lookup(issued.token, () => A);
+    assert.deepEqual([held.ok, held.payload, held.issuedAt, held.near], [true, { requestId: 'r-1' }, START, undefined]);
+  }
+  assert.equal(guard.size, 1, 'tra ba lần vẫn còn');
+  const first = guard.lookup(issued.token, A), second = guard.lookup(issued.token, A);
+  assert.equal(first.take(), true);
+  assert.equal(second.take(), false, 'lượt song song thứ hai không lấy được');
+  assert.equal(first.take(), false, 'take một lần');
+  assert.deepEqual(guard.lookup(issued.token, A), { ok: false, why: 'unknown' }, 'đã dùng');
+  // Khoá lệch (token của kết nối / thao tác khác) ⇒ mismatch và token mất, như redeem.
+  const other = guard.issue(A, { requestId: 'r-2' });
+  assert.deepEqual(guard.lookup(other.token, () => B), { ok: false, why: 'mismatch', payload: { requestId: 'r-2' } });
+  assert.deepEqual(guard.lookup(other.token, A), { ok: false, why: 'unknown' }, 'trình sai khoá ⇒ mất');
+  for (const binding of [() => { throw new Error('x'); }, () => 42]) assert.equal(guard.lookup(guard.issue(A).token, binding).why, 'mismatch');
+  for (const bad of ['cf_short', 42, undefined]) assert.deepEqual(guard.lookup(bad, A), { ok: false, why: 'unknown' }, String(bad));
+  // Hết hạn: tra ⇒ expired và mất; đã tra mà take() sau hạn ⇒ false.
+  const late = guard.issue(A), lateHeld = guard.lookup(late.token, A), expiring = guard.issue(A);
+  clock.now += CONFIRM_TTL_MS;
+  assert.equal(lateHeld.take(), false, 'take sau hạn');
+  assert.deepEqual(guard.lookup(expiring.token, A), { ok: false, why: 'expired' });
+  assert.deepEqual(guard.lookup(expiring.token, A), { ok: false, why: 'unknown' }, 'hết hạn ⇒ mất');
+});
+
+test('Đợt 1 lookupNear: luật khớp gần đúng như redeemNear nhưng không tiêu token; take() mới tiêu', () => {
+  const { guard } = store();
+  const issued = guard.issue(A, { requestId: 'r-1' });
+  const near = issued.token.slice(0, 33);
+  const held = guard.lookupNear(near, () => A);
+  assert.deepEqual([held.ok, held.near, held.payload, held.issuedAt], [true, true, { requestId: 'r-1' }, START]);
+  assert.equal(guard.size, 1, 'tra gần đúng không tiêu');
+  for (const [label, binding] of [['khác khoá', () => B], ['khoá không phải hàm', A]])
+    assert.deepEqual(guard.lookupNear(near, binding), { ok: false, why: 'unknown' }, label);
+  assert.equal(guard.size, 1, 'khác khoá ⇒ không đụng bản ghi');
+  assert.equal(held.take(), true);
+  assert.deepEqual(guard.lookupNear(near, () => A), { ok: false, why: 'unknown' }, 'đã dùng');
+  assert.deepEqual(guard.lookup(issued.token, A), { ok: false, why: 'unknown' }, 'token đúng cũng hết');
+});
+
+// Review #606 N2: cấp token có phạm vi ⇒ bỏ MỌI token cũ cùng phạm vi (bản xem trước mới thay bản cũ); phạm vi khác / không phạm vi giữ nguyên.
+test('issue(scope): token mới thay mọi token cũ CÙNG phạm vi; phạm vi khác và token không phạm vi thì giữ; cấp không phạm vi không bỏ gì', () => {
+  const { guard } = store();
+  const S1 = confirmBinding(['conn-a', 'probe.confirm']), S2 = confirmBinding(['conn-b', 'probe.confirm']);
+  const old1 = guard.issue(A, null, undefined, S1), old2 = guard.issue(B, null, undefined, S1);
+  assert.deepEqual(guard.lookup(old1.token, A), { ok: false, why: 'unknown' }, 'old2 cùng phạm vi đã thay old1');
+  const other = guard.issue(B, null, undefined, S2), noScope = guard.issue(A), plain = guard.issue(B);
+  const latest = guard.issue(A, null, undefined, S1);
+  assert.deepEqual(guard.lookup(old2.token, B), { ok: false, why: 'unknown' }, 'bản mới nhất thay bản trước');
+  for (const [label, token, binding] of [['mới nhất', latest, A], ['phạm vi khác', other, B], ['không phạm vi', noScope, A], ['không phạm vi 2', plain, B]])
+    assert.equal(guard.lookup(token.token, binding).ok, true, label);
+  assert.equal(guard.size, 4);
+  assert.throws(() => guard.issue(A, null, undefined, 'x'), /invalid_confirm_scope/);
+  assert.equal(Object.hasOwn(guard.lookup(latest.token, A), 'mark'), false, 'không còn mark()');
+});
+
 test('rào chữ công khai đi qua module chung: không còn sổ token hay bộ sinh token riêng', () => {
   const source = readFileSync(fileURLToPath(new URL('./public-text-guard.mjs', import.meta.url)), 'utf8');
   assert.match(source, /from '\.\/confirm-guard\.mjs'/);
