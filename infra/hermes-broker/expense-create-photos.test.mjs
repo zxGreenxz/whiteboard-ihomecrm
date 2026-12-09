@@ -165,8 +165,8 @@ test('adapter: kèm ảnh ⇒ RPC riêng; xem trước giữ ảnh tới hết h
   const hooks = () => ({ signal: AbortSignal.timeout(4000), onDispatch() {}, onRejected() {} });
   const params = { items: [ITEM], photos: [photo('1'), photo('2')] };
   const MODES = ['preview', 'apply', 'rejected', 'expired', 'duplicate', 'auto', 'disabled', 'plain', 'missing', 'missing-apply', 'lost',
-    'upload-failed', 'sql-upload'];
-  const APPLY = ['apply', 'rejected', 'missing-apply', 'lost', 'upload-failed', 'sql-upload'];
+    'upload-failed', 'sql-upload', 'cleanup-failed'];
+  const APPLY = ['apply', 'rejected', 'missing-apply', 'lost', 'upload-failed', 'sql-upload', 'cleanup-failed'];
   for (const mode of MODES) {
     const calls = [], holds = [], released = [];
     const reads = createActionReads({ ...storageConfig, catalog: expenseCatalog(), dependencyScope: { track: fn => fn() },
@@ -176,8 +176,8 @@ test('adapter: kèm ảnh ⇒ RPC riêng; xem trước giữ ảnh tới hết h
         return staged(mode === 'duplicate' ? '1' : image.sha256[0]);
       }, release(actor, used) { assert.deepEqual(actor, binding); released.push(...used.map(image => image.meta.sha256[0])); } },
       fetch: async (url, options) => {
-        if (options.method === 'DELETE') { calls.push('delete'); return Response.json(JSON.parse(options.body).prefixes.map(name => ({ name }))); }
-        if (!url.includes('/rpc/')) { calls.push('upload'); return new Response(null, { status: mode === 'upload-failed' ? 503 : 200 }); }
+        if (options.method === 'DELETE') { calls.push('delete'); if (mode === 'cleanup-failed') return new Response(null, { status: 500 }); return Response.json(JSON.parse(options.body).prefixes.map(name => ({ name }))); }
+        if (!url.includes('/rpc/')) { calls.push('upload'); return new Response(null, { status: ['upload-failed', 'cleanup-failed'].includes(mode) ? 503 : 200 }); }
         const args = JSON.parse(options.body);
         calls.push(url.split('/rpc/')[1] + ':' + args.p_phase + (args.p_upload_id ? ':upload' : ''));
         assert.deepEqual(args.p_params, mode === 'plain' ? { items: [ITEM] } : params);
@@ -203,6 +203,9 @@ test('adapter: kèm ảnh ⇒ RPC riêng; xem trước giữ ảnh tới hết h
     // Review #611 N4: hỏng tải (trước SQL) / SQL báo tệp sai ⇒ dữ kiện stage=create ⇒ câu "chưa lập phiếu nào".
     else if (mode === 'upload-failed') await assert.rejects(operation, { code: 'action_rejected', reason: 'photo_upload_failed',
       facts: { stage: 'create' }, detail: EXPENSE_CREATE_PHOTO_FAILURE_TEXTS.photo_upload_failed });
+    // Review #611 lượt 2 Nit D: hỏng tải rồi dọn tệp cũng hỏng ⇒ photo_cleanup_failed cũng mang stage=create ⇒ câu "chưa lập phiếu nào".
+    else if (mode === 'cleanup-failed') await assert.rejects(operation, { code: 'action_rejected', reason: 'photo_cleanup_failed',
+      facts: { stage: 'create' }, detail: EXPENSE_CREATE_PHOTO_FAILURE_TEXTS.photo_cleanup_failed });
     else if (mode === 'sql-upload') assert.deepEqual(await operation, { kind: 'rejected', reason: 'photo_upload_failed', facts: { stage: 'create' } });
     else assert.deepEqual(await operation, PREVIEW);
     assert.deepEqual(calls, {
@@ -211,13 +214,13 @@ test('adapter: kèm ảnh ⇒ RPC riêng; xem trước giữ ảnh tới hết h
       plain: [`${EXPENSE_RPC}:preview`], missing: [`${EXPENSE_CREATE_PHOTOS_RPC}:preview`],
       'missing-apply': ['upload', 'upload', `${EXPENSE_CREATE_PHOTOS_RPC}:apply:upload`, 'delete'],
       lost: ['upload', 'upload', `${EXPENSE_CREATE_PHOTOS_RPC}:apply:upload`], 'upload-failed': ['upload', 'delete'],
-      'sql-upload': ['upload', 'upload', `${EXPENSE_CREATE_PHOTOS_RPC}:apply:upload`, 'delete'] }[mode], mode);
+      'sql-upload': ['upload', 'upload', `${EXPENSE_CREATE_PHOTOS_RPC}:apply:upload`, 'delete'], 'cleanup-failed': ['upload', 'delete'] }[mode], mode);
     // Xem trước giữ ảnh tới hết hạn token (+ 1 phút); lượt ghi không gia hạn.
     const hold = CONFIRM_TTL_MS + 60_000;
     assert.deepEqual(holds, { preview: [hold, hold], apply: [0, 0], rejected: [0, 0], expired: [hold], duplicate: [hold, hold], auto: [],
-      disabled: [], plain: [], missing: [hold, hold], 'missing-apply': [0, 0], lost: [0, 0], 'upload-failed': [0, 0], 'sql-upload': [0, 0] }[mode], mode);
+      disabled: [], plain: [], missing: [hold, hold], 'missing-apply': [0, 0], lost: [0, 0], 'upload-failed': [0, 0], 'sql-upload': [0, 0], 'cleanup-failed': [0, 0] }[mode], mode);
     // Review #611 N3: kết cục xác định của lượt ghi ⇒ nhả ảnh đã dùng; mất phản hồi sau khi gửi ⇒ giữ tới hạn; xem trước không nhả.
-    assert.deepEqual(released, ['apply', 'rejected', 'missing-apply', 'upload-failed', 'sql-upload'].includes(mode) ? ['1', '2'] : [], mode);
+    assert.deepEqual(released, ['apply', 'rejected', 'missing-apply', 'upload-failed', 'sql-upload', 'cleanup-failed'].includes(mode) ? ['1', '2'] : [], mode);
   }
 });
 

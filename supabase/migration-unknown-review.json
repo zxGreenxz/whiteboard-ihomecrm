@@ -1128,25 +1128,6 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
-    },
-    "supabase/migrations/20261209145315_hermes_expense_create_photos_v1.sql": {
-      "sha256": "afa06238cd6850d0f499b40bd8fa1de078367dd979e9e80bc67a4d08b18c577f",
-      "missingObjects": [
-        "function:app_private.hermes_expense_create_photos_step_v1",
-        "function:public.hermes_expense_create_photos_v1"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Bản phát hành đang chờ triển khai (Đợt 4 bot Zalo, phiếu chi lẻ kèm ảnh, 09/12/2026). Hai hàm là hàm MỚI, chưa áp DB nào (kể cả TEST); file chỉ tạo hai hàm này, không thay thân hàm nào. Đã kiểm bằng PGlite: áp migration hai lần, test SQL expense-create-photos-sql.test.mjs. Dùng forward lane đã review khi đủ điều kiện phát hành.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261209145315_hermes_expense_create_photos_v1.sql:27",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_expense_create_photos_step_v1("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261209145315_hermes_expense_create_photos_v1.sql:142",
-          "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_expense_create_photos_v1(p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb,"
-        }
-      ]
     }
   }
 }
