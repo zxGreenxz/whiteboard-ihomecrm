@@ -44,7 +44,8 @@ try {
   assert.equal(code, 0, `Upstream probe failed: ${stderr}`);
   const result = JSON.parse(stdout.trim());
   assert.deepEqual(result, { registration: true, upstreamBaseAdmission: true, receive: true, send: true, dedup: true, foreignDenied: true });
-  assert.deepEqual(sent, [[{ msg: 'Phòng trống – native reply' }, '200', 0], [{ msg: 'Fresh proactive reply' }, '200', 0]]);
+  assert.deepEqual(sent, [[{ msg: 'Phòng trống – native reply' }, '200', 0], [{ msg: 'Fresh proactive reply' }, '200', 0],
+    [{ msg: 'Đã lập PC-2612-0101' }, '200', 0]]);
 } finally { await bridge.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -331,7 +332,7 @@ test('real upstream adapter reuses both cached files when a direct reply selects
 
 // Đợt 2: ảnh không có siêu dữ liệu album đã giao một mình, chữ có ý gõ sau ⇒ lệnh chờ xác nhận khôi phục đúng hai file; một ảnh kèm
 // câu lập phiếu chi ⇒ tin phiếu chi thường (lý do mềm, không dòng lý do); chữ có ý + hai ảnh trùng nhau ⇒ một dòng lý do, lời nhắc chỉ
-// cấm expense.statement_create (luồng expense.create vẫn mở).
+// cấm expense.statement_create (luồng thường vẫn mở: một khoản ⇒ photos trong expense.create, nhiều khoản ⇒ lập trước rồi expense.attach_photos).
 test('real upstream adapter restores photos delivered alone for a later intent text and explains a refused intent in one line', upstreamRequired, async () => {
   await withMediaFixture(async ({ probe, session, photo, message, journal, profile }) => {
     fs.writeFileSync(path.join(profile, 'config.yaml'), JSON.stringify({ mcp_servers: { ihomecrm: {
@@ -367,7 +368,9 @@ test('real upstream adapter keeps text working against an older worker that reje
       send: true, dedup: true, foreignDenied: true });
     assert.equal(proxy.seen.accept, 1, 'one handshake attempt, then text-only until the retry interval');
     assert.ok(proxy.seen.plain >= 1);
-    assert.equal(sent.length, 2);
+    // Cùng ba tin của probe composition như ca đầu tệp (Đợt 5 thêm tin markdown thứ ba): worker cũ vẫn nhận chữ đã lọc.
+    assert.deepEqual(sent, [[{ msg: 'Phòng trống – native reply' }, '200', 0], [{ msg: 'Fresh proactive reply' }, '200', 0],
+      [{ msg: 'Đã lập PC-2612-0101' }, '200', 0]]);
   }, { rejectAccept: true });
 });
 

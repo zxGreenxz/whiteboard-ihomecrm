@@ -89,6 +89,14 @@ export function createVoucherPhotos({ clock = Date.now } = {}) {
       if (Number.isSafeInteger(holdMs) && holdMs > 0) photo.expires = Math.max(photo.expires, clock() + holdMs);
       return photo;
     },
+    // Review #611 N3: lượt ghi expense.create kèm ảnh đã có kết cục XÁC ĐỊNH (đã ghi, phát lại, bị từ chối, chưa gửi) ⇒ bỏ đúng các ảnh đã dùng
+    // khỏi kho tạm, để trần 6 ảnh / kết nối không bị chiếm tới hết hạn giữ. Chỉ bỏ đúng bản ghi đã resolve: ảnh cùng mã chuẩn bị lại sau đó giữ nguyên.
+    release(binding, used) {
+      for (const photo of used) {
+        const key = keyOf(binding.tokenDigest, photo.meta.photoRef);
+        if (photos.get(key) === photo) photos.delete(key);
+      }
+    },
   };
 }
 

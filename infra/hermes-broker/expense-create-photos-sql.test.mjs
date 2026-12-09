@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { expenseSetup, binding, file, code, rid, uid, USER, ORG } from './expense-write-fixture.mjs';
 
 // Bot Zalo lập phiếu chi Đợt 4 (20261209145315): expense.create kèm 1–6 ảnh Zalo trong CÙNG một lần ghi. Bước ghi, lõi giải tên, biên nhận,
@@ -12,6 +13,8 @@ test('hermes_expense_create_photos_v1: phiếu và ảnh ghi trong một lần, 
   const item = (extra = {}) => ({ buildingName: 'toa a', roomName: 'P101', amount: 350000, content: 'mua vòi nước', category: 'sửa chữa', payee: 'anh thợ', ...extra });
   const photo = digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 2400 });
   const photosOf = count => ['1', '2', '3', '4', '5', '6', '7'].slice(0, count).map(photo);
+  // sha256 của tập ảnh như SQL tính (jsonb::text: khoá theo độ dài rồi chữ cái, ", " và ": ").
+  const digest = images => createHash('sha256').update('[' + images.map(image => `{"mime": "${image.mime}", "bytes": ${image.bytes}, "sha256": "${image.sha256}", "photoRef": "${image.photoRef}"}`).join(', ') + ']').digest('hex');
   const objectName = (request, image, uploadId = UPLOAD, owner = USER) => owner + '/hermes-' + request + '-' + uploadId + '-' + image.sha256 + '.jpg';
   const url = (request, image, uploadId = UPLOAD) => 'https://example.supabase.co/storage/v1/object/public/' + bucket + '/' + objectName(request, image, uploadId);
   const run = (phase, request, params, confirmed = {}) => call('SELECT public.hermes_expense_create_photos_v1($1,$2,$3,$4,$5,$6,$7,$8) result',
@@ -78,9 +81,10 @@ test('hermes_expense_create_photos_v1: phiếu và ảnh ghi trong một lần, 
     assert.equal(preview.preview.photoCount, 1);
     assert.equal(preview.preview.note, 'Kèm 1 ảnh Zalo: ảnh gắn vào phiếu trong cùng lần ghi; không gắn được ảnh thì không lập phiếu nào.');
     assert.match(preview.preview.items[0].willBe, /^VÀO SỔ NGAY/);
-    // basis / resolved là của bản xem trước expense.create (ảnh không đổi lớp xác nhận; ảnh đã gắn vào token của connector).
+    // resolved là của bản xem trước expense.create; basis = basis đó + ':' + sha256 tập ảnh (review #611 Ni1: SQL tự ràng tập ảnh vào bản xem trước).
     const plain = await plainRun('expense.create', 'preview', request, { items: [item()] });
-    assert.equal(preview.basis, plain.basis); assert.deepEqual(preview.resolved, plain.resolved);
+    assert.equal(preview.basis, plain.basis + ':' + digest(images)); assert.deepEqual(preview.resolved, plain.resolved);
+    assert.ok(preview.basis.length <= 128, 'connector nhận basis ≤ 128 ký tự');
     assert.equal(plain.preview.note, 'Chưa nhận ảnh qua Zalo: sau khi ghi, thêm ảnh ở trang phiếu.', 'connector cũ: bản xem trước y như trước');
     assert.deepEqual(await trace(), before);
     await upload(request, images);
@@ -105,23 +109,48 @@ test('hermes_expense_create_photos_v1: phiếu và ảnh ghi trong một lần, 
     assert.deepEqual(await trace(), after);
   }));
 
-  await t.test('6 ảnh, 2 khoản: mỗi phiếu đủ 6 ảnh; khoản chờ duyệt nói đã kèm ảnh thay vì "thêm ảnh ở trang phiếu"', () => rollbackCase(async () => {
+  await t.test('6 ảnh, 1 khoản chờ duyệt: phiếu đủ 6 ảnh; nói đã kèm ảnh thay vì "thêm ảnh ở trang phiếu"', () => rollbackCase(async () => {
     const request = rid(501), images = photosOf(6);
-    const params = { items: [item({ amount: 1200000, content: 'sửa máy lạnh' }), item({ amount: 360000, content: 'thay bóng đèn' })], photos: images };
+    const params = { items: [item({ amount: 1200000, content: 'sửa máy lạnh' })], photos: images };
     const preview = await run('preview', request, params);
-    assert.equal(preview.preview.summary.startsWith('Ghi 2 phiếu chi kèm 6 ảnh, tổng '), true, preview.preview.summary);
+    assert.equal(preview.preview.summary.startsWith('Ghi 1 phiếu chi kèm 6 ảnh, tổng '), true, preview.preview.summary);
     assert.match(preview.preview.items[0].willBe, /^CHỜ DUYỆT: từ ngưỡng tự duyệt 600\.000đ trở lên; kèm 6 ảnh chứng từ$/);
-    assert.ok(preview.preview.items.every(row => !row.willBe.includes('trang phiếu')));
-    assert.match(preview.preview.note, /^Kèm 6 ảnh Zalo: ảnh gắn vào từng phiếu/);
+    assert.match(preview.preview.note, /^Kèm 6 ảnh Zalo: ảnh gắn vào phiếu trong cùng lần ghi/);
     await upload(request, images);
     const applied = await run('apply', request, params, preview);
     assert.equal(applied.kind, 'applied', JSON.stringify(applied));
-    assert.deepEqual(applied.result.vouchers.map(row => [row.approvalStatus, row.statusText.startsWith('Đã duyệt') ? 'ok' : row.statusText]),
-      [['UNAPPROVED', 'Chờ duyệt (đã kèm 6 ảnh chứng từ)'], ['APPROVED', 'ok']]);
+    assert.deepEqual(applied.result.vouchers.map(row => [row.approvalStatus, row.statusText]), [['UNAPPROVED', 'Chờ duyệt (đã kèm 6 ảnh chứng từ)']]);
     const rows = await attachments(applied.result.vouchers.map(row => row.code));
-    assert.equal(rows.length, 2);
-    for (const row of rows) assert.deepEqual(row.attachments, images.map(image => url(request, image)));
+    assert.deepEqual(rows.map(row => row.attachments), [images.map(image => url(request, image))]);
     assert.equal((await trace()).bound, 6);
+  }));
+
+  await t.test('review #611 N1: lô nhiều khoản kèm ảnh ⇒ 22023 ở cả xem trước lẫn ghi, không phiếu, không ràng tệp', () => rollbackCase(async () => {
+    const request = rid(502), images = photosOf(1), before = await trace();
+    const params = { items: [item({ content: 'sửa ống nước' }), item({ amount: 1200000, content: 'mua sơn' })], photos: images };
+    await assert.rejects(run('preview', request, params), code('22023'));
+    // Lượt ghi giả mạo (bỏ qua connector): bản đã giải + basis của bản xem trước một khoản, tệp đã tải ⇒ vẫn 22023 trước khi chạm gì.
+    const single = await run('preview', rid(503), { items: [item()], photos: images });
+    await upload(request, images);
+    await assert.rejects(run('apply', request, params, { resolved: { items: [single.resolved.items[0], single.resolved.items[0]] }, basis: single.basis }), code('22023'));
+    assert.deepEqual(await trace(), before);
+  }));
+
+  await t.test('review #611 Ni1: lượt ghi với tập ảnh khác bản xem trước (cùng basis / resolved) ⇒ state_changed, không ghi gì', () => rollbackCase(async () => {
+    const request = rid(504), one = photosOf(1), two = photosOf(2);
+    const preview = await run('preview', request, { items: [item()], photos: two });
+    await upload(request, two);
+    const before = await trace();
+    assert.deepEqual(await run('apply', request, { items: [item()], photos: one }, preview), { kind: 'rejected', reason: 'state_changed' }, 'bớt ảnh');
+    assert.deepEqual(await run('apply', request, { items: [item()], photos: [...two].reverse() }, preview), { kind: 'rejected', reason: 'state_changed' },
+      'đổi thứ tự ảnh');
+    const plain = await plainRun('expense.create', 'preview', rid(505), { items: [item()] });
+    assert.deepEqual(await run('apply', request, { items: [item()], photos: two }, { ...preview, basis: plain.basis }), { kind: 'rejected', reason: 'state_changed' },
+      'basis không đuôi ảnh');
+    assert.deepEqual(await trace(), before);
+    assert.equal((await call('SELECT public.hermes_action_status_v1($1,$2) result', [binding, request])).outcome, 'not_found');
+    // Đúng tập ảnh của bản xem trước ⇒ ghi được (lưới không chặn nhầm).
+    assert.equal((await run('apply', request, { items: [item()], photos: two }, preview)).kind, 'applied');
   }));
 
   await t.test('7 ảnh, ảnh trùng, ảnh sai khuôn, thiếu ảnh, pha lạ ⇒ 22023 trước khi chạm gì', () => rollbackCase(async () => {
@@ -132,6 +161,9 @@ test('hermes_expense_create_photos_v1: phiếu và ảnh ghi trong một lần, 
     for (const [index, photos] of bad.entries())
       await assert.rejects(run('preview', rid(510 + index), { items, photos }), code('22023'), JSON.stringify(photos).slice(0, 80));
     await assert.rejects(run('preview', rid(520), { items }), code('22023'), 'thiếu photos: dùng hermes_expense_write_v1');
+    await assert.rejects(run('preview', rid(523), { items: [item(), item({ content: 'mua sơn' })], photos: photosOf(1) }), code('22023'), 'hai khoản');
+    await assert.rejects(run('preview', rid(524), { items: [], photos: photosOf(1) }), code('22023'), 'không khoản');
+    await assert.rejects(run('preview', rid(525), { items: item(), photos: photosOf(1) }), code('22023'), 'items không phải mảng');
     await assert.rejects(call("SELECT public.hermes_expense_create_photos_v1($1,'expense.create','auto',$2,$3) result", [binding, rid(521), { items, photos: photosOf(1) }]), code('22023'));
     await assert.rejects(call("SELECT public.hermes_expense_create_photos_v1($1,'expense.create','preview',$2,$3,NULL,NULL,$4) result",
       [binding, rid(522), { items, photos: photosOf(1) }, UPLOAD]), code('22023'), 'xem trước không mang uploadId');
@@ -162,10 +194,10 @@ test('hermes_expense_create_photos_v1: phiếu và ảnh ghi trong một lần, 
     }
   }));
 
-  await t.test('gắn ảnh hỏng giữa chừng (phiếu thứ hai) ⇒ cả lần ghi lùi: không phiếu, không biên nhận, không ràng tệp', () => rollbackCase(async () => {
+  await t.test('gắn ảnh hỏng (hàm web ném lỗi / không dán) ⇒ cả lần ghi lùi: không phiếu, không biên nhận, không ràng tệp', () => rollbackCase(async () => {
     const images = photosOf(3);
     for (const [index, mode] of ['raise', 'skip'].entries()) {
-      const request = rid(550 + index), params = { items: [item({ content: 'sơn tường' }), item({ content: 'thay khoá cửa' })], photos: images };
+      const request = rid(550 + index), params = { items: [item({ content: 'thay khoá cửa' })], photos: images };
       await db.query('DELETE FROM public.fixture_annotate'); await db.query('INSERT INTO public.fixture_annotate VALUES($1,$2)', ['thay khoá cửa', mode]);
       const preview = await run('preview', request, params), before = await trace();
       await upload(request, images);
@@ -183,6 +215,8 @@ test('hermes_expense_create_photos_v1: phiếu và ảnh ghi trong một lần, 
     await upload(request, images);
     const before = await trace();
     assert.deepEqual(await run('apply', request, params, { ...preview, basis: 'x'.repeat(32) }), { kind: 'rejected', reason: 'state_changed' });
+    // Đuôi ảnh đúng mà phần basis của bước ghi lệch ⇒ bước ghi tự từ chối như cũ.
+    assert.deepEqual(await run('apply', request, params, { ...preview, basis: 'x'.repeat(32) + preview.basis.slice(32) }), { kind: 'rejected', reason: 'state_changed' });
     assert.deepEqual(await run('apply', request, params, { ...preview, resolved: { items: [] } }), { kind: 'rejected', reason: 'not_allowed' });
     assert.deepEqual(await trace(), before);
     const system = await run('preview', rid(561), { items: [item({ content: 'chi hoa hồng môi giới', category: 'hoa hồng' })], photos: images });

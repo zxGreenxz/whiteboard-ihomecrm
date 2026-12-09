@@ -24,7 +24,7 @@
 import { randomUUID } from 'node:crypto';
 import { BrokerError, actionFacts, actionItem, actionRejected, rejectedDetail, ACTION_WEB_LINK } from './broker.mjs';
 import { ACTION_ID, canonicalJson, previewFirst, validateActionParams } from './action-catalog.mjs';
-import { EXPENSE_CREATE_MAX_ITEMS } from './expense-actions-contract.mjs';
+import { EXPENSE_CREATE_MAX_ITEMS, expenseCreatePhotosProblem } from './expense-actions-contract.mjs';
 import { expenseStatementTotalsGaps, expenseStatementTotalsProblem, normalizeExpenseStatementInput } from './expense-statement-input.mjs';
 import { statementGapAsk, statementPreview, statementPreviewText, statementReceipt } from './expense-statement-receipt.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
@@ -394,6 +394,12 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         return Object.freeze({});
       }
       plan.params = statement ? normalizeExpenseStatementInput(checked.value) : checked.value;
+      // Review #611 N1 / Ni4: expense.create kèm ảnh chỉ khi lập MỘT khoản, ảnh không trùng nội dung ⇒ hỏi lại, chưa giữ ảnh, chưa gửi gì.
+      const photosProblem = action.id === 'expense.create' ? expenseCreatePhotosProblem(plan.params) : null;
+      if (photosProblem !== null) {
+        plan.immediate = needsInput({ action: action.id, reason: 'invalid_params', detail: photosProblem.detail, askUser: photosProblem.askUser });
+        return Object.freeze({});
+      }
       // Đợt 4 bot Zalo: expense.create kèm ảnh cần cả khoá gắn ảnh (expense.attach_photos; SQL guard kiểm lại) — thiếu thì nói rõ, không lập
       // phiếu thiếu ảnh. Áp ở mọi lượt xem trước (kể cả lượt thay của REPLACE); lượt xác nhận đi bản ghi chờ, SQL kiểm lại.
       if (action.id === 'expense.create' && plan.params.photos !== undefined && !usable(identity.effective, 'expense.attach_photos')) {

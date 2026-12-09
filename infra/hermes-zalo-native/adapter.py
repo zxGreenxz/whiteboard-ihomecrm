@@ -24,8 +24,20 @@ from gateway.session_context import get_session_env
 from hermes_cli.config import load_config_readonly
 from hermes_constants import get_hermes_home, profile_name_for_home
 from .voucher_photo import CachedVoucherPhotos, MAX_BYTES, REF_PATTERN, connector_target, stage_photo
+try:  # Đợt 5: bộ lọc markdown chỉ là lớp thẩm mỹ, không được làm sập kênh Zalo khi thiếu / hỏng tệp ⇒ gửi chữ chưa lọc, báo lỗi một lần.
+    from .zalo_text import zalo_plain_text
+except Exception as _missing:  # noqa: BLE001 — thiếu tệp (ImportError) hay tệp hỏng (SyntaxError…) đều rơi về chữ gốc
+    _ZALO_TEXT_MISSING = f"{type(_missing).__name__}: {_missing}"
+
+    def zalo_plain_text(text):
+        return text
+else:
+    _ZALO_TEXT_MISSING = None
 
 log = logging.getLogger(__name__)
+if _ZALO_TEXT_MISSING:
+    log.error("ihome-zalo-native: không nạp được zalo_text.py (%s); tin Zalo gửi CHƯA lọc markdown. Chép đủ 5 tệp plugin, so sha256 "
+              "rồi khởi động lại.", _ZALO_TEXT_MISSING)
 _ENV = ("HERMES_ZALO_BRIDGE_URL", "HERMES_ZALO_BRIDGE_TOKEN", "HERMES_ZALO_PROFILE",
         "HERMES_ZALO_PAIRED_UID", "HERMES_ZALO_GENERATION")
 # The bridge answers /v1/receive immediately (no long-poll): a short idle sleep bounds inbound latency.
@@ -48,8 +60,9 @@ _SALE_NOTICE_PROMPT = (
     "và gọi crm_read_zalo_conversations chỉ với forwardRef cho từng tin hoặc ảnh. Album có ảnh chuyển tiếp thiếu mã "
     "hoặc ra phòng khác nhau thì hỏi lại trước khi tạo. matched: dùng tòa/phòng CRM để tạo việc qua task.create; "
     "choose_room: hỏi chọn phòng; ask_customer, ask_room hoặc thiếu mã: hỏi khách hoặc phòng. Hỏi người nhận nếu thiếu. "
-    "Khi chính người gửi nhờ lập phiếu chi lẻ kèm ảnh hoá đơn của lượt này, chuẩn bị từng ảnh (tối đa 6) bằng zalo_stage_voucher_photo "
-    "rồi gửi photos ngay trong expense.create: phiếu và ảnh ghi cùng một lần sau «ok». "
+    "Khi chính người gửi nhờ lập MỘT phiếu chi lẻ kèm ảnh hoá đơn của lượt này, chuẩn bị từng ảnh (tối đa 6) bằng zalo_stage_voucher_photo "
+    "rồi gửi photos ngay trong expense.create: phiếu và ảnh ghi cùng một lần sau «ok»; nhiều khoản thì lập các phiếu trước rồi gắn ảnh "
+    "theo mã phiếu bằng expense.attach_photos. "
     "Khi chính người gửi chỉ nhờ bổ sung ảnh chứng từ cho phiếu thu chi đã tạo, lấy mã zimg_ của ảnh họ chỉ trong cuộc trò chuyện "
     "và chuẩn bị từng ảnh bằng zalo_stage_voucher_photo, rồi gọi expense.attach_photos một lần cho tất cả phiếu. "
     "Dùng đúng phiếu đã có mã từ kết quả CRM. Nếu ảnh hoặc phiếu chưa rõ thì hỏi chọn. "
@@ -94,35 +107,41 @@ _STATEMENT_CONFIRMED_PROMPT = (
     "tin là result.tinKetQua chép NGUYÊN VĂN. Kết quả chưa rõ thì tra crm_action_status theo requestId."
 )
 # Đợt 2: người gửi có ý lập phiếu chi theo bảng kê nhưng kênh không cấp mã lệnh; worker gửi một mã lý do trong tập đóng này,
-# adapter viết một dòng lý do. Lý do chỉ cấm expense.statement_create (cần mã lệnh của kênh); luồng phiếu chi thường
-# (expense.create rồi expense.attach_photos) vẫn mở như mọi tin khác.
+# adapter viết một dòng lý do. Lý do chỉ cấm expense.statement_create (cần mã lệnh của kênh); luồng phiếu chi thường vẫn mở như mọi tin
+# khác — Đợt 4 (review #611 N2): MỘT khoản ⇒ photos ngay trong expense.create; nhiều khoản ⇒ lập trước rồi expense.attach_photos theo mã phiếu.
+# Đợt 5 lời thoại: mỗi câu = nguyên nhân thật; việc người gửi cần làm tiếp (sau dấu chấm phẩy). server_unavailable gồm cả CRM không trả
+# lời lẫn kết nối Zalo vừa gắn lại giữa chừng (worker: phiên Zalo đổi lúc cấp lệnh, Trả lời tới khi phiên vừa đổi) ⇒ không nói «chưa
+# kết nối được CRM».
 _STATEMENT_REASONS = {
-    "photo_count": f"cần đúng {_STATEMENT_PHOTO_COUNT} ảnh bảng kê gửi cùng một lần; lượt này số ảnh khác hoặc album chưa tới đủ ảnh",
-    "forwarded": "có ảnh chuyển tiếp hoặc trích dẫn; ảnh bảng kê phải do chính người gửi gửi thẳng",
-    "photo_conflict": "ảnh nhận được không nhất quán (gửi lặp hoặc kết nối Zalo vừa đổi)",
-    "photo_failed": "bot chưa tải được ảnh từ Zalo",
-    "photo_too_large": "có ảnh quá 5 MB",
-    "duplicate_photos": "các ảnh trùng nhau",
-    "photos_apart": "các ảnh không được gửi cùng một lần",
-    "text_unclear": "câu lệnh chưa rõ (có ý dừng hoặc hoãn, chú thích các ảnh khác nhau, hoặc lẫn tin chuyển tiếp)",
-    "text_too_long": "chữ đi kèm quá dài (tối đa 2000 ký tự)",
-    "no_photos": "chưa có ảnh bảng kê đi kèm",
-    "text_between": "có tin khác chen giữa câu lệnh và ảnh (kể cả /new gõ sau ảnh)",
-    "photos_too_old": "ảnh đã gửi quá 2 phút trước câu lệnh",
-    "photos_unavailable": "kênh không còn giữ các ảnh đó (đã quá hạn, đã dùng, sau /new hoặc kết nối Zalo vừa đổi)",
-    "server_refused": "CRM không nhận lệnh (ảnh hoặc lệnh có thể đã dùng hoặc đã quá hạn)",
-    "server_unavailable": "chưa kết nối được CRM, thử lại sau ít phút",
-    "too_many_texts": "quá nhiều tin chữ đi kèm (tối đa 10 tin)",
-    "text_apart": "câu lệnh gõ cách ảnh quá xa (trước ảnh quá 6 phút hoặc sau ảnh quá 2 phút)",
+    "photo_count": f"cần đúng {_STATEMENT_PHOTO_COUNT} ảnh bảng kê gửi cùng một lần, lượt này số ảnh khác (hoặc album chưa tới đủ ảnh); "
+                   f"gửi lại đúng {_STATEMENT_PHOTO_COUNT} ảnh trong một lần kèm câu lệnh",
+    "forwarded": "có ảnh chuyển tiếp hoặc trích dẫn, ảnh bảng kê phải do chính người gửi gửi thẳng; gửi lại ảnh gốc, không chuyển tiếp",
+    "photo_conflict": "ảnh tới không khớp với một lần gửi (gửi lặp, hoặc kết nối Zalo vừa đổi giữa chừng); gửi lại ảnh kèm câu lệnh",
+    "photo_failed": "bot chưa tải được ảnh từ Zalo; gửi lại ảnh kèm câu lệnh",
+    "photo_too_large": "có ảnh quá 5 MB; chụp lại hoặc gửi ảnh nhỏ hơn",
+    "duplicate_photos": "các ảnh trùng nhau (một ảnh gửi hai lần); gửi lại đúng các ảnh khác nhau của bảng kê",
+    "photos_apart": "các ảnh không được gửi cùng một lần; chọn đủ ảnh rồi gửi một lượt kèm câu lệnh",
+    "text_unclear": "câu lệnh chưa rõ (có ý dừng hoặc hoãn, chú thích các ảnh khác nhau, hoặc lẫn tin chuyển tiếp); gửi lại ảnh kèm "
+                    "một câu rõ, ví dụ: lập phiếu chi theo bảng kê này",
+    "text_too_long": "chữ đi kèm quá dài (tối đa 2000 ký tự); nhắn ngắn lại",
+    "no_photos": "chưa có ảnh bảng kê đi kèm; gửi ảnh bảng kê cùng câu lệnh",
+    "text_between": "có tin khác chen giữa câu lệnh và ảnh (kể cả /new gõ sau ảnh); gửi lại ảnh kèm câu lệnh, không chen tin khác",
+    "photos_too_old": "ảnh đã gửi quá 2 phút trước câu lệnh; gửi lại ảnh kèm câu lệnh",
+    "photos_unavailable": "bot không còn giữ các ảnh đó (đã quá hạn, đã dùng, sau /new hoặc kết nối Zalo vừa đổi); gửi lại ảnh kèm câu lệnh",
+    "server_refused": "CRM không nhận lệnh này (thường vì ảnh hoặc câu lệnh đã dùng hay đã quá hạn), chưa ghi gì; gửi lại ảnh kèm câu lệnh mới",
+    "server_unavailable": "CRM chưa nhận được lệnh lúc này (kết nối vừa gián đoạn hoặc vừa gắn lại), chưa ghi gì; gửi lại sau ít phút",
+    "too_many_texts": "quá nhiều tin chữ đi kèm (tối đa 10 tin); gộp thành một tin",
+    "text_apart": "câu lệnh gõ cách ảnh quá xa (trước ảnh quá 6 phút hoặc sau ảnh quá 2 phút); gửi lại ảnh kèm câu lệnh",
 }
 # Bản sao STATEMENT_SOFT_REASONS của worker (probe media-statement-after đối chiếu).
 _STATEMENT_SOFT_REASONS = {"no_photos", "photo_count"}
 _STATEMENT_UNISSUED_PROMPT = _SALE_NOTICE_PROMPT + " " + (
     "Lượt này chưa có lệnh bảng kê; lý do ở dòng [Lượt này chưa có lệnh bảng kê vì …]. Không gọi expense.statement_create. "
-    "Nếu người gửi muốn lập phiếu chi thì đi luồng thường theo hướng dẫn ihome-crm-thu-chi (expense.create, sau khi ghi thì "
-    "expense.attach_photos với ảnh của lượt này nếu có); chỉ khi luồng thường không làm được việc họ muốn mới nói một câu cần gửi "
-    "lại gì: đúng {photos} ảnh bảng kê do chính người gửi gửi thẳng trong một lần, kèm hoặc ngay trước / sau một câu như "
-    "«lập phiếu chi theo bảng kê này»."
+    "Nếu người gửi muốn lập phiếu chi thì đi luồng thường theo hướng dẫn ihome-crm-thu-chi: MỘT khoản thì chuẩn bị ảnh của lượt này bằng "
+    "zalo_stage_voucher_photo rồi gửi photos ngay trong expense.create (phiếu và ảnh ghi cùng một lần); nhiều khoản thì lập các phiếu trước "
+    "rồi gắn ảnh theo mã phiếu bằng expense.attach_photos. Chỉ khi luồng thường không làm được việc họ muốn mới nói MỘT câu theo lý do ở "
+    "dòng đó (nguyên nhân và việc cần làm tiếp sau dấu chấm phẩy); gửi lại thì là đúng {photos} ảnh bảng kê do chính người gửi gửi thẳng "
+    "trong một lần, kèm hoặc ngay trước / sau một câu như «lập phiếu chi theo bảng kê này»."
 )
 
 # Photo channel (design docs/plans/hermes-crm/ANH-ZALO-HERMES.md §5, §8.3). The worker
@@ -136,9 +155,9 @@ _MEDIA_MAGIC = {"image/jpeg": lambda data: data[:3] == b"\xff\xd8\xff",
                 "image/png": lambda data: data[:8] == b"\x89PNG\r\n\x1a\n",
                 "image/webp": lambda data: data[:4] == b"RIFF" and data[8:12] == b"WEBP"}
 # Reasons the model repeats to the user; the worker sends only these codes.
-_MEDIA_ERRORS = {"too_large": "quá 10 MB", "not_image": "không phải ảnh JPG/PNG/WebP",
-                 "bad_dimensions": "kích thước ảnh không hợp lệ", "expired": "link Zalo đã hết hạn",
-                 "download_failed": "không tải được từ Zalo", "busy": "bot đang nhận quá nhiều ảnh, gửi lại sau"}
+_MEDIA_ERRORS = {"too_large": "ảnh quá 10 MB, gửi ảnh nhỏ hơn", "not_image": "không phải ảnh JPG, PNG hay WebP, gửi lại dạng ảnh chụp",
+                 "bad_dimensions": "ảnh quá nhỏ hoặc quá lớn để đọc, chụp lại rồi gửi", "expired": "ảnh trên Zalo đã hết hạn tải, gửi lại ảnh",
+                 "download_failed": "bot chưa tải được ảnh từ Zalo, gửi lại ảnh", "busy": "bot đang nhận nhiều ảnh cùng lúc, gửi lại sau ít phút"}
 _MEDIA_UNREADABLE = "bot không đọc được ảnh, gửi lại ảnh"
 # Kinds answered with one "not supported yet" sentence (owner question 52 default).
 _NOTICES = {"file": "tệp", "voice": "tin nhắn thoại", "video": "video", "gif": "ảnh GIF",
@@ -393,7 +412,7 @@ class ZaloNativeAdapter(BasePlatformAdapter):
                 lines.append(_photo_line(len(paths), [ref for _, ref, _ in refs], _CRM_OFF, received_at))
             else:
                 for index, ref, size in refs:
-                    reason = "ảnh quá 5 MiB để gắn vào phiếu" if size > MAX_BYTES else "chưa tạo được mã chứng từ"
+                    reason = "ảnh quá 5 MB, không gắn vào phiếu được" if size > MAX_BYTES else "chưa tạo được mã chứng từ"
                     label = _photo_line(1, [ref], reason, received_at)
                     lines.append(label if total == 1 else label.replace("[Ảnh", f"[Ảnh {index + 1}/{total}", 1))
         for index, reason in failed:
@@ -572,9 +591,18 @@ class ZaloNativeAdapter(BasePlatformAdapter):
         # sends get a new obligation, and are never automatically retried here.
         request_id = hashlib.sha256(json.dumps([self._generation, str(reply_to), content],
                                              ensure_ascii=False).encode()).hexdigest() if reply_to else uuid.uuid4().hex
+        # Đợt 5: Zalo không dựng markdown ⇒ bỏ ký hiệu ở ĐÚNG một chỗ này (zalo_text.py, tất định). Mã yêu cầu vẫn băm chữ gốc của
+        # upstream (định danh của lần giao); bộ lọc lỗi, chữ lọc xong rỗng hoặc quá trần thì gửi chữ gốc.
+        try:
+            text = zalo_plain_text(content)
+        except Exception:  # noqa: BLE001 — phòng xa: bộ lọc không được chặn tin
+            log.warning("ihome-zalo-native: bộ lọc markdown lỗi, gửi chữ gốc", exc_info=True)
+            text = content
+        if not isinstance(text, str) or not text.strip() or len(text.encode()) > 32768:
+            text = content
         try:
             result = await self._request("/v1/send", {
-                "generation": self._generation, "requestId": request_id, "text": content})
+                "generation": self._generation, "requestId": request_id, "text": text})
             if result.get("status") == "sent" and result.get("messageId"):
                 return SendResult(success=True, message_id=result["messageId"])
             return SendResult(success=False, error="Zalo delivery " + str(result.get("status", "unknown")), retryable=False)
@@ -606,7 +634,7 @@ def reject_uncorrelated_send(args, chat_id, platform_name, config):
 def register(ctx):
     tool = "zalo_stage_voucher_photo"
     description = ("Chuẩn bị ảnh Zalo theo mã zimg_ từ tin ảnh khi người gửi yêu cầu gắn chứng từ. "
-                   "Trả photoRef, sha256, mime, bytes cho danh sách photos của expense.create (lập phiếu chi kèm ảnh) "
+                   "Trả photoRef, sha256, mime, bytes cho danh sách photos của expense.create (lập MỘT phiếu chi kèm ảnh) "
                    "hoặc expense.attach_photos (bổ sung ảnh cho phiếu đã có). "
                    "Chỉ báo đã gắn khi CRM trả applied.")
     ctx.register_tool(name=tool, toolset="ihome_zalo_photos", handler=_stage_voucher_photo, check_fn=check_requirements,

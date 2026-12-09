@@ -66,12 +66,14 @@ KHÔNG chặn:
 - "lấy tiền sổ X" ⇒ `cashbook` = X (không phải `payee`). "Đóng tiền điện / nước toà X <tiền>" không nêu phòng / khách = phiếu chi
   cho nhà cung cấp; "phòng X ck <tiền>" = khách trả ⇒ `ihome-crm-hoa-don`.
 - Đọc nguyên văn từng khoản: `willBe` ("vào sổ ngay" / "chờ duyệt: …"), trần / cam kết của kỳ, `warnings`.
-- Kèm ảnh ngay khi lập: người gửi nhờ lập phiếu chi kèm ảnh hoá đơn / chứng từ của chính họ ⇒ chuẩn bị từng ảnh (1–6) bằng
-  `zalo_stage_voucher_photo` rồi gửi `photos` (đủ bốn trường của từng ảnh) TRONG CÙNG lần gọi `expense.create`; không lập trước rồi mới gắn.
-  Bản xem trước nói "kèm N ảnh"; sau "ok" CRM lập phiếu và gắn ảnh vào MỌI phiếu của lần ghi trong một lần. Đổi ảnh / thêm ảnh trước "ok"
-  ⇒ gọi lại với `photos` mới để có bản xem trước mới. Mọi kết quả không phải `applied` (kể cả `photo_unavailable`, `photo_upload_failed`)
-  nghĩa là CHƯA lập phiếu nào và chưa gắn ảnh nào: chuẩn bị lại ảnh rồi xem trước lại. `applied` ⇒ `result.photoCount` là số ảnh mỗi phiếu đã có.
-  Kết nối chưa có quyền gắn ảnh (`action_disabled` / `forbidden` khi gửi `photos`) ⇒ hỏi có lập phiếu không kèm ảnh không.
+- Kèm ảnh ngay khi lập (chỉ khi lập MỘT phiếu): người gửi nhờ lập một phiếu chi kèm ảnh hoá đơn / chứng từ của chính họ ⇒ chuẩn bị từng
+  ảnh (1–6) bằng `zalo_stage_voucher_photo` rồi gửi `photos` (đủ bốn trường của từng ảnh) TRONG CÙNG lần gọi `expense.create` với đúng một
+  khoản; không lập trước rồi mới gắn. Nhiều khoản ⇒ không gửi `photos` (CRM hỏi lại, chưa lập gì): lập các phiếu trước rồi gắn ảnh theo mã
+  phiếu người gửi chọn bằng `expense.attach_photos` (mục dưới), hoặc gửi bảng kê. Bản xem trước nói "kèm N ảnh"; sau "ok" CRM lập phiếu và
+  gắn ảnh trong một lần. Đổi ảnh / thêm ảnh trước "ok" ⇒ gọi lại với `photos` mới để có bản xem trước mới. Mọi kết quả không phải `applied`
+  (kể cả `photo_unavailable`, `photo_upload_failed`) nghĩa là CHƯA lập phiếu nào và chưa gắn ảnh nào: chuẩn bị lại ảnh rồi xem trước lại.
+  `applied` ⇒ `result.photoCount` là số ảnh phiếu đã có. Kết nối chưa có quyền gắn ảnh (`action_disabled` / `forbidden` khi gửi `photos`)
+  ⇒ hỏi có lập phiếu không kèm ảnh không.
 
 ## Gắn ảnh chứng từ từ Zalo
 

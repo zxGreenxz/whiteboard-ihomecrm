@@ -207,8 +207,19 @@ const DUPLICATE_TEXT = Object.freeze({
   keyword: () => ' Cụm này đã là từ khoá của đúng hạng mục đó: gợi ý đã chạy cho mọi người, không cần đề xuất.',
 });
 const proposalsText = f => f.numbers === undefined ? '' : ` Đề xuất vướng: ${f.numbers}.`;
+// Đợt 4 bot Zalo (review #611 N4): expense.create kèm ảnh — phiếu và ảnh ghi cùng MỘT lần, nên hỏng tải / dọn ảnh nghĩa là CHƯA lập phiếu nào
+// (khác expense.attach_photos: phiếu đã có, ảnh chưa gắn). Adapter gắn facts {stage:'create'} ⇒ câu riêng thay câu tĩnh; câu khuôn Đợt 5.
+export const EXPENSE_CREATE_PHOTO_FAILURE_TEXTS = Object.freeze({
+  photo_upload_failed: 'Chưa tải được ảnh vào kho chứng từ nên chưa lập phiếu nào, chưa gắn ảnh nào; sau ít phút chuẩn bị lại ảnh bằng '
+    + 'zalo_stage_voucher_photo rồi gọi expense.create kèm photos để xem trước lại',
+  photo_cleanup_failed: 'Chưa lập phiếu nào, chưa gắn ảnh nào nhưng việc dọn tệp ảnh đã gửi tới kho chứng từ chưa được xác minh; sau ít phút '
+    + 'chuẩn bị lại ảnh bằng zalo_stage_voucher_photo rồi gọi expense.create kèm photos để xem trước lại',
+});
+const CREATE_PHOTO_FACTS = code => ({ required: ['stage'], test: { stage: /^create$/ }, whole: true, text: () => EXPENSE_CREATE_PHOTO_FAILURE_TEXTS[code] });
 // whole: câu ghép THAY câu tĩnh (mã dạng needs_input mà SQL trả qua kind 'rejected'); không thì câu tĩnh + câu ghép.
 const ACTION_REJECT_FACTS = Object.freeze({
+  photo_upload_failed: CREATE_PHOTO_FACTS('photo_upload_failed'),
+  photo_cleanup_failed: CREATE_PHOTO_FACTS('photo_cleanup_failed'),
   learning_rule_duplicate: { required: ['state'], optional: ['number'], test: { state: /^(pending|rejected|active|retired|keyword)$/, number: FACT_PROPOSAL },
     text: f => (f.state !== 'keyword' && f.number === undefined ? '' : DUPLICATE_TEXT[f.state](f.number)) },
   learning_rule_conflict: { required: [], optional: ['numbers'], test: { numbers: FACT_PROPOSALS }, text: proposalsText },

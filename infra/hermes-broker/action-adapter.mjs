@@ -23,6 +23,14 @@ const ACTION_RPCS = Object.freeze(['hermes_action_capabilities_v1', 'hermes_acti
 // Ảnh của bản xem trước được giữ tới hết hạn token xác nhận (+ 1 phút: token cấp sau khi SQL trả bản xem trước).
 export const EXPENSE_CREATE_PHOTOS_RPC = 'hermes_expense_create_photos_v1';
 const CREATE_PHOTO_HOLD_MS = CONFIRM_TTL_MS + 60_000;
+// Review #611 N4: hỏng tải / dọn ảnh của expense.create ⇒ facts {stage:'create'} ⇒ câu "chưa lập phiếu nào" (broker.mjs), không phải câu của
+// expense.attach_photos (phiếu đã có).
+const CREATE_PHOTO_FAILURES = Object.freeze(['photo_upload_failed', 'photo_cleanup_failed']);
+const CREATE_STAGE = Object.freeze({ stage: 'create' });
+const createPhotoOutcome = outcome => plain(outcome) && outcome.kind === 'rejected' && CREATE_PHOTO_FAILURES.includes(outcome.reason) &&
+  outcome.facts === undefined ? { ...outcome, facts: CREATE_STAGE } : outcome;
+const createPhotoError = error => error?.code === 'action_rejected' && CREATE_PHOTO_FAILURES.includes(error.reason) && error.facts === undefined
+  ? actionRejected(error.reason, CREATE_STAGE) : error;
 
 /** Kiểm yêu cầu runtime gửi xuống (action-runtime.mjs handle). TypeError ⇒ invalid_request ở bound-user-operation. */
 export function actionRequest(catalog, operation, request) {
@@ -110,12 +118,22 @@ export function createActionReads({ catalog, voucherPhotos, statementOrders, ...
         const photos = input.params.photos.map(image => voucherPhotos.resolve(value.binding, image, { holdMs }));
         if (new Set(photos.map(photo => photo.meta.sha256)).size !== photos.length) fail('invalid_request');
         if (input.phase === 'preview') return rpc(EXPENSE_CREATE_PHOTOS_RPC, value.accessToken, args, callOptions, { write: false, action: true });
-        return options.dependencyScope.track(() => applyVoucherPhoto({ ...options, photos, requestId: input.requestId,
-          accessToken: value.accessToken, signal: callOptions.signal }, (uploadId, dispatchUpload, rejectUpload) =>
-          rpc(EXPENSE_CREATE_PHOTOS_RPC, value.accessToken, { ...args, p_upload_id: uploadId }, {
-            ...callOptions, onDispatch() { dispatchUpload(); callOptions.onDispatch(); },
-            onRejected() { rejectUpload(); callOptions.onRejected(); },
-          }, { write: true, action: true })));
+        // Review #611 N3: kết cục xác định (SQL trả lời: đã ghi / phát lại / từ chối; hoặc lệnh ghi chưa gửi, hay bị từ chối dứt khoát) ⇒ nhả ảnh
+        // ngay. Đã gửi mà mất phản hồi ⇒ giữ ảnh tới hạn như cũ (crm_action_status là chuẩn; chưa chắc đã ghi).
+        let sent = false, refused = false;
+        try {
+          const outcome = await options.dependencyScope.track(() => applyVoucherPhoto({ ...options, photos, requestId: input.requestId,
+            accessToken: value.accessToken, signal: callOptions.signal }, (uploadId, dispatchUpload, rejectUpload) =>
+            rpc(EXPENSE_CREATE_PHOTOS_RPC, value.accessToken, { ...args, p_upload_id: uploadId }, {
+              ...callOptions, onDispatch() { sent = true; dispatchUpload(); callOptions.onDispatch(); },
+              onRejected() { refused = true; rejectUpload(); callOptions.onRejected(); },
+            }, { write: true, action: true })));
+          voucherPhotos.release(value.binding, photos);
+          return createPhotoOutcome(outcome);
+        } catch (error) {
+          if (!sent || refused) voucherPhotos.release(value.binding, photos);
+          throw createPhotoError(error);
+        }
       }
       const batch = input.action === 'expense.attach_photos';
       if (batch || input.action === 'expense.add_photo') {

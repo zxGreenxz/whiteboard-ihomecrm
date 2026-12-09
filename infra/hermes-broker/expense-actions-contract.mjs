@@ -17,11 +17,27 @@ export const EXPENSE_RPC = 'hermes_expense_write_v1';
 export const EXPENSE_CREATE_KEY = 'income_expenses.create';
 export const EXPENSE_CREATE_MAX_ITEMS = 30;
 // Đợt 4 bot Zalo (09/12/2026): trần ảnh kèm khi lập phiếu chi lẻ (photos của expense.create) — bằng trần của expense.attach_photos và của SQL
-// hermes_expense_create_photos_v1 (20261209145315). Ảnh gắn vào MỌI phiếu của lần ghi, cùng giao dịch với phiếu.
+// hermes_expense_create_photos_v1 (20261209145315). Ảnh gắn vào phiếu cùng giao dịch với phiếu.
 export const EXPENSE_CREATE_MAX_PHOTOS = 6;
+// Review #611 N1: ảnh chỉ đi kèm lô ĐÚNG MỘT khoản. Cổng chi của bot chỉ xét phiếu có ảnh hay không, nên gắn chung ảnh vào mọi phiếu của lô làm
+// phiếu không có hoá đơn của mình vẫn qua cổng. Lô nhiều khoản: lập trước rồi gắn ảnh theo mã phiếu (expense.attach_photos), hoặc bảng kê.
+// SQL kiểm lại (22023). Khuôn tham số không ràng chéo hai trường ⇒ runtime gọi hàm này ngay sau khi kiểm khuôn, trước mọi I/O (chưa giữ ảnh nào).
+export const EXPENSE_CREATE_PHOTO_ITEMS = 1;
+/** Câu hỏi lại cho expense.create kèm photos sai luật chéo (nhiều khoản, hai ảnh cùng nội dung) hoặc null. params đã qua validateActionParams. */
+export function expenseCreatePhotosProblem(params) {
+  if (params?.photos === undefined) return null;
+  if (params.items.length !== EXPENSE_CREATE_PHOTO_ITEMS) return {
+    detail: `Ảnh đi kèm chỉ nhận khi lập một phiếu, lô này có ${params.items.length} khoản nên chưa lập phiếu nào và chưa giữ ảnh nào; nhiều khoản `
+      + 'thì hỏi người dùng lập các phiếu trước (gọi expense.create không kèm photos) rồi gắn ảnh theo mã phiếu bằng expense.attach_photos, hoặc gửi bảng kê',
+    askUser: true };
+  // Review #611 Ni4: hai mã zimg_ cùng nội dung (người gửi gửi lại cùng một ảnh) ⇒ câu rõ thay vì invalid_request chung của adapter.
+  if (new Set(params.photos.map(image => image.sha256)).size !== params.photos.length) return {
+    detail: 'Hai ảnh trong photos có cùng nội dung (cùng sha256), chưa gửi gì; bỏ ảnh trùng rồi gọi lại', askUser: false };
+  return null;
+}
 
 export const EXPENSE_CREATE = defineAction({ id: 'expense.create', page: 'expense', key: EXPENSE_CREATE_KEY, class: 'money', rpc: EXPENSE_RPC,
-  title: `Lập phiếu CHI (mỗi khoản một phiếu, tối đa ${EXPENSE_CREATE_MAX_ITEMS} khoản một lần đồng ý; ảnh Zalo đã chuẩn bị đi kèm trong photos)`,
+  title: `Lập phiếu CHI (mỗi khoản một phiếu, tối đa ${EXPENSE_CREATE_MAX_ITEMS} khoản một lần đồng ý; photos ảnh Zalo chỉ khi lập MỘT khoản)`,
   params: { items: param.list(param.record({
     buildingName: param.name('building'), roomName: param.name('room', { optional: true }), amount: param.vnd(),
     content: param.text(1, 200), category: param.name('category', { optional: true }), payee: param.text(1, 100, { optional: true }),

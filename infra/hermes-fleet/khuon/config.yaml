@@ -46,8 +46,11 @@ agent:
 # Tin đến khi bot đang bận: xếp hàng cho lượt sau thay vì ngắt lượt đang chạy ("Interrupting current task"). Khoá có ở
 # Hermes v0.22.2 (d923a5eb): hermes_cli/config_defaults.py dòng 830 display.busy_input_mode, mặc định interrupt, nhận
 # interrupt | queue | steer (gateway/run_config_loaders.py dòng 240); một giá trị chung cho mọi nền tảng, kể cả adapter plugin.
+# busy_ack_enabled: false — không gửi câu báo bận tiếng Anh ("Queued for the next turn …"), tin vẫn xếp hàng như trên. Khoá toàn cục
+# (gateway/run.py dòng 1957 chuyển thành biến môi trường, gateway/run_busy.py dòng 884 đọc; mặc định bật), chỉ nạp lúc gateway khởi động.
 display:
   busy_input_mode: queue
+  busy_ack_enabled: false
 onboarding:
   seen:
     busy_input_prompt: true
