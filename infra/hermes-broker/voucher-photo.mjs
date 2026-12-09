@@ -79,12 +79,23 @@ export function createVoucherPhotos({ clock = Date.now } = {}) {
       } catch { return respond(res, 400, { error: 'invalid_photo' }); }
       finally { receiving.delete(who.id); reserved -= size; }
     },
-    resolve(binding, params) {
+    // holdMs (Đợt 4 bot Zalo, expense.create kèm ảnh): bản xem trước giữ ảnh còn sống tới hết hạn token xác nhận (TTL 5 phút ngắn hơn token
+    // 10 phút). Chỉ kéo dài ảnh còn sống, không bao giờ rút ngắn hay hồi sinh ảnh đã hết hạn.
+    resolve(binding, params, { holdMs = 0 } = {}) {
       const photo = photos.get(keyOf(binding.tokenDigest, params.photoRef));
       if (!photo || photo.expires <= clock() || photo.epoch !== binding.expectedEpoch || photo.connectionId !== binding.connectionId ||
           photo.meta.sha256 !== params.sha256 || photo.meta.bytes !== params.bytes || photo.meta.mime !== params.mime)
         throw actionRejected('photo_unavailable');
+      if (Number.isSafeInteger(holdMs) && holdMs > 0) photo.expires = Math.max(photo.expires, clock() + holdMs);
       return photo;
+    },
+    // Review #611 N3: lượt ghi expense.create kèm ảnh đã có kết cục XÁC ĐỊNH (đã ghi, phát lại, bị từ chối, chưa gửi) ⇒ bỏ đúng các ảnh đã dùng
+    // khỏi kho tạm, để trần 6 ảnh / kết nối không bị chiếm tới hết hạn giữ. Chỉ bỏ đúng bản ghi đã resolve: ảnh cùng mã chuẩn bị lại sau đó giữ nguyên.
+    release(binding, used) {
+      for (const photo of used) {
+        const key = keyOf(binding.tokenDigest, photo.meta.photoRef);
+        if (photos.get(key) === photo) photos.delete(key);
+      }
     },
   };
 }

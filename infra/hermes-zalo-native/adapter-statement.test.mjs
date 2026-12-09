@@ -141,6 +141,7 @@ result = {"orderLine": {str(n): line for n, line in order_line.items()}, "mismat
               "plain": run({"text": "huỷ đợt"}),
               "stale reply": run({"text": "huỷ đợt", "statementBatchStale": True}),
               "stale and code": run({"text": "huỷ đợt", "statementBatchStale": True, "statementBatchCode": "BK-ACDEFH"}),
+              "stale reply with typed code": run({"text": "BK-34679Y", "statementBatchStale": True}),
               "photos without statement intent": run({"parts": 3, "text": "chi 350k sửa vòi nước phòng 101 kèm ảnh hoá đơn", "media": media(2)}),
               **{f"order with {n} photos": run({"parts": n, "media": media(n), "statementOrderId": ORDER}) for n in (1, 3, 6, 7)},
               "draft with 2 photos": run({"parts": 3, "text": "lập phiếu chi theo bảng kê", "media": media(2),
@@ -246,12 +247,35 @@ test('Đợt 3b adapter: 1..6 photos per statement order, photo_limit, batch-cod
       ack: events['stale reply'].ack });
     assert.deepEqual([events['stale and code'].text, events['stale and code'].prompt],
       ['huỷ đợt\n[Người gửi trả lời tin kết quả của đợt bảng kê mã BK-ACDEFH]', constants.sale + ' ' + result.batchPrompt]);
+    // Review #612 lượt 2 Nit 1: Trả lời câu hỏi chọn đợt của bot (tin không mang mã ⇒ cờ tin cũ) bằng mã tự gõ ⇒ lời nhắc tin cũ cho gửi
+    // batchCode = mã CHÍNH người gửi gõ; không có mã họ gõ ⇒ staleReply; không lấy mã từ tin của bot, không đoán.
+    assert.ok(result.stalePrompt.includes('CHÍNH người gửi gõ một mã đợt BK-… trong tin này') &&
+      result.stalePrompt.includes('với params {"batchCode": mã đó}; không có mã do chính họ gõ thì gọi với params {"staleReply": true}') &&
+      result.stalePrompt.includes('không lấy mã từ tin của bot') && result.stalePrompt.includes('câu hỏi chọn đợt'), result.stalePrompt);
+    assert.deepEqual([events['stale reply with typed code'].text, events['stale reply with typed code'].prompt],
+      ['BK-34679Y\n' + staleLine, constants.sale + ' ' + result.stalePrompt]);
     // Việc chuyển từ review #611: ảnh kèm chữ không có ý bảng kê (worker không cấp lệnh, không lý do) ⇒ không dòng / lời nhắc bảng kê nào,
     // chỉ lời nhắc chung (luồng phiếu chi thường); không nhắc expense.statement_create.
     const loose = events['photos without statement intent'];
     assert.equal(loose.photos, 2);
     assert.equal(loose.prompt, constants.sale);
     assert.doesNotMatch(loose.text + loose.prompt, /chưa có lệnh bảng kê|statement_create|mã đợt/);
+
+    // Review #612 lượt 2 (gộp #611): không lời nhắc nào gửi cho mô hình còn chỗ trống chưa điền kiểu {photos} / {order_id} / {code}
+    // (ngoặc nhọn nguyên văn như params {} hay {"batchCode": …} là chữ thật). Lời nhắc «chưa có lệnh» không qua str.format.
+    const PLACEHOLDER = /\{[A-Za-z_][A-Za-z0-9_]*\}/;
+    assert.ok(!constants.unissued.includes('{photos}'), constants.unissued);
+    // Câu chia luồng của #611 (một khoản ⇒ photos trong expense.create; nhiều khoản ⇒ lập trước rồi expense.attach_photos) + đuôi 1–6 ảnh
+    // của 3b cùng nằm trong lời nhắc «chưa có lệnh» (probe media-statement-after kiểm lại trên upstream thật).
+    const unissuedTail = constants.unissued.slice(constants.sale.length);
+    assert.ok(constants.unissued.startsWith(constants.sale) && unissuedTail.includes('gửi photos ngay trong expense.create (phiếu và ảnh ghi cùng một lần)') &&
+      unissuedTail.includes('nhiều khoản thì lập các phiếu trước rồi gắn ảnh theo mã phiếu bằng expense.attach_photos') &&
+      unissuedTail.includes('gửi lại thì là từ 1 đến 6 ảnh (ảnh bảng kê, có thể kèm ảnh chuyển khoản)') && !unissuedTail.includes('sau khi ghi thì'),
+    unissuedTail);
+    for (const [name, event] of Object.entries(events)) assert.doesNotMatch(event.prompt ?? '', PLACEHOLDER, name);
+    for (const [name, prompt] of Object.entries({ sale: constants.sale, unissued: constants.unissued, stale: result.stalePrompt,
+      batch: result.batchPrompt, draft2: result.formatted.draft2, confirmed: result.formatted.confirmed, ...result.formatted.order }))
+      assert.doesNotMatch(prompt, PLACEHOLDER, name);
 
     // Review #611 lượt 2: mọi lời nhắc có lệnh bảng kê (đúng mẫu / lỏng, 1..6 ảnh) dặn mô hình phân loại theo ảnh: MỘT hoá đơn / một
     // khoản ⇒ không gọi expense.statement_create, lập bằng expense.create kèm photos; bảng kê nhiều dòng ⇒ như 3a. Luật đứng TRƯỚC phần

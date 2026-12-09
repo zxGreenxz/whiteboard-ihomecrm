@@ -313,6 +313,12 @@ async def media_probe(mode):
         print('READY', flush=True)
         await asyncio.wait_for(done.wait(), 20)
         await asyncio.sleep(0.5)  # Let the last ack reach the bridge before disconnect.
+        # Review #612 lượt 2 (gộp #611): every prompt actually handed to the model, in every media mode, has no unfilled
+        # {placeholder} (literal JSON braces such as params {} or {"batchCode": …} are real text).
+        import re as _re
+        for index, event in enumerate(events):
+            prompt = getattr(event, 'channel_prompt', None) or ''
+            assert not _re.search(r'\{[A-Za-z_][A-Za-z0-9_]*\}', prompt), (mode, index, prompt)
         if mode == 'media-statement-reply':
             import re
             first, reply = events
@@ -353,9 +359,17 @@ async def media_probe(mode):
             assert refused.text.endswith(adapter_module._statement_reason_line({'statementReason': 'duplicate_photos'})), refused.text
             unissued = adapter_module._STATEMENT_UNISSUED_PROMPT
             assert refused.channel_prompt == unissued and unissued.startswith(adapter_module._SALE_NOTICE_PROMPT)
-            # Chỉ cấm expense.statement_create; luồng thường expense.create rồi expense.attach_photos vẫn mở.
+            # Chỉ cấm expense.statement_create; luồng thường vẫn mở và KHÔNG mâu thuẫn câu nhắc gốc (review #611 N2): một khoản ⇒ photos ngay
+            # trong expense.create, nhiều khoản ⇒ lập trước rồi expense.attach_photos theo mã phiếu; bỏ hẳn lối "lập xong mới gắn" cho phiếu lẻ.
             tail = unissued[len(adapter_module._SALE_NOTICE_PROMPT):]
-            assert 'Không gọi expense.statement_create.' in tail and 'expense.create, sau khi ghi thì expense.attach_photos' in tail
+            assert 'Không gọi expense.statement_create.' in tail and 'gửi photos ngay trong expense.create' in tail
+            assert 'nhiều khoản thì lập các phiếu trước rồi gắn ảnh theo mã phiếu bằng expense.attach_photos' in tail
+            assert 'sau khi ghi thì' not in unissued and 'MỘT phiếu chi lẻ kèm ảnh' in adapter_module._SALE_NOTICE_PROMPT
+            # Gộp #611 vào 3b: lời nhắc «chưa có lệnh» không qua str.format ⇒ không được còn {photos} nguyên văn; đuôi nói đúng 1–6 ảnh.
+            assert '{photos}' not in unissued and f'từ {limits[0]} đến {limits[1]} ảnh' in tail, tail
+            for template in (unissued, adapter_module._SALE_NOTICE_PROMPT, adapter_module._STATEMENT_STALE_PROMPT,
+                             adapter_module._STATEMENT_BATCH_PROMPT.format(code='BK-ACDEFH'), adapter_module._STATEMENT_CONFIRMED_PROMPT.format(order_id=order_id)):
+                assert not re.search(r'\{[A-Za-z_][A-Za-z0-9_]*\}', template), template
             assert set(adapter_module._STATEMENT_REASONS) == set(os.environ['PROBE_STATEMENT_REASONS'].split(','))
             assert set(adapter_module._STATEMENT_SOFT_REASONS) == set(os.environ['PROBE_STATEMENT_SOFT_REASONS'].split(','))
             # Không có cờ mềm của worker thì mọi mã đều có dòng lý do (kể cả no_photos, photo_limit).
@@ -402,7 +416,7 @@ async def media_probe(mode):
             assert all(rule not in template for template in (adapter_module._SALE_NOTICE_PROMPT, unissued,
                                                              adapter_module._STATEMENT_CONFIRMED_PROMPT, refused.channel_prompt))
             print(json.dumps({'restored': True, 'draftLine': True, 'onePhotoOrder': True, 'reasonLine': True, 'prompts': True,
-                              'singleVoucherRule': True}))
+                              'singleVoucherRule': True, 'filledPrompts': True}))
             return
         if mode == 'media-voucher':
             import re

@@ -4,6 +4,7 @@
 // Chịu được thiếu SQL: hermes_action_capabilities_v1 chưa áp (PGRST202) ⇒ không thêm khoá nào ⇒ họ thao tác ẩn. Chỉ khoá mà
 // danh mục của connector biết mới được gộp: SQL có thể khai thao tác (vd probe) mà bản connector này không đăng ký.
 import { applyVoucherPhoto } from './voucher-photo.mjs';
+import { CONFIRM_TTL_MS } from './confirm-guard.mjs';
 import { createHash } from 'node:crypto';
 import { BrokerError, actionFacts, actionRejected } from './broker.mjs';
 import { domainExact, domainId } from './domain-contract.mjs';
@@ -18,6 +19,18 @@ const plain = value => value !== null && typeof value === 'object' && !Array.isA
 const BINDING_KEYS = ['connectionId', 'tokenDigest', 'expectedEpoch', 'expectedPolicyVersion', 'expectedMembershipId', 'expectedAuthorizationVersion', 'expectedSessionRevision'];
 const PHASES = Object.freeze(['preview', 'auto', 'apply']);
 const ACTION_RPCS = Object.freeze(['hermes_action_capabilities_v1', 'hermes_action_status_v1']);
+// Đợt 4 bot Zalo: expense.create kèm ảnh đi RPC riêng (20261209145315, bao bước ghi của expense.create); không ảnh ⇒ RPC của danh mục như cũ.
+// Ảnh của bản xem trước được giữ tới hết hạn token xác nhận (+ 1 phút: token cấp sau khi SQL trả bản xem trước).
+export const EXPENSE_CREATE_PHOTOS_RPC = 'hermes_expense_create_photos_v1';
+const CREATE_PHOTO_HOLD_MS = CONFIRM_TTL_MS + 60_000;
+// Review #611 N4: hỏng tải / dọn ảnh của expense.create ⇒ facts {stage:'create'} ⇒ câu "chưa lập phiếu nào" (broker.mjs), không phải câu của
+// expense.attach_photos (phiếu đã có).
+const CREATE_PHOTO_FAILURES = Object.freeze(['photo_upload_failed', 'photo_cleanup_failed']);
+const CREATE_STAGE = Object.freeze({ stage: 'create' });
+const createPhotoOutcome = outcome => plain(outcome) && outcome.kind === 'rejected' && CREATE_PHOTO_FAILURES.includes(outcome.reason) &&
+  outcome.facts === undefined ? { ...outcome, facts: CREATE_STAGE } : outcome;
+const createPhotoError = error => error?.code === 'action_rejected' && CREATE_PHOTO_FAILURES.includes(error.reason) && error.facts === undefined
+  ? actionRejected(error.reason, CREATE_STAGE) : error;
 
 /** Kiểm yêu cầu runtime gửi xuống (action-runtime.mjs handle). TypeError ⇒ invalid_request ở bound-user-operation. */
 export function actionRequest(catalog, operation, request) {
@@ -34,7 +47,8 @@ export function actionRequest(catalog, operation, request) {
 
 export function createActionReads({ catalog, voucherPhotos, statementOrders, ...options } = {}) {
   if (!catalog || !Array.isArray(catalog.rpcs)) throw new TypeError('invalid_action_reads');
-  const rpc = createBoundUserRpcTransport({ ...options, allowedNames: [...ACTION_RPCS, ...catalog.rpcs] });
+  const createPhotos = typeof catalog.get === 'function' && catalog.get('expense.create') !== null ? [EXPENSE_CREATE_PHOTOS_RPC] : [];
+  const rpc = createBoundUserRpcTransport({ ...options, allowedNames: [...ACTION_RPCS, ...catalog.rpcs, ...createPhotos] });
   return Object.freeze({
     async capabilities({ accessToken, organizationId }, callOptions) {
       if (!domainId(organizationId)) fail('invalid_request');
@@ -95,6 +109,32 @@ export function createActionReads({ catalog, voucherPhotos, statementOrders, ...
             ...callOptions, onDispatch() { dispatchUpload(); callOptions.onDispatch(); },
             onRejected() { rejectUpload(); callOptions.onRejected(); },
           }, { write: true, action: true }))));
+      }
+      // Đợt 4 bot Zalo: expense.create kèm 1–6 ảnh. Xem trước: mọi ảnh phải đang được giữ cho đúng kết nối + phiên, rồi được giữ tiếp tới hết
+      // hạn token. Ghi (sau «ok»): tải ảnh lên kho chứng từ rồi MỘT lời gọi SQL lập phiếu + gắn ảnh; SQL từ chối ⇒ applyVoucherPhoto dọn tệp.
+      if (input.action === 'expense.create' && input.params.photos !== undefined) {
+        if (!voucherPhotos || createPhotos.length === 0) throw actionRejected('action_disabled');
+        if (!Array.isArray(input.params.photos) || !['preview', 'apply'].includes(input.phase)) fail('invalid_request');
+        const holdMs = input.phase === 'preview' ? CREATE_PHOTO_HOLD_MS : 0;
+        const photos = input.params.photos.map(image => voucherPhotos.resolve(value.binding, image, { holdMs }));
+        if (new Set(photos.map(photo => photo.meta.sha256)).size !== photos.length) fail('invalid_request');
+        if (input.phase === 'preview') return rpc(EXPENSE_CREATE_PHOTOS_RPC, value.accessToken, args, callOptions, { write: false, action: true });
+        // Review #611 N3: kết cục xác định (SQL trả lời: đã ghi / phát lại / từ chối; hoặc lệnh ghi chưa gửi, hay bị từ chối dứt khoát) ⇒ nhả ảnh
+        // ngay. Đã gửi mà mất phản hồi ⇒ giữ ảnh tới hạn như cũ (crm_action_status là chuẩn; chưa chắc đã ghi).
+        let sent = false, refused = false;
+        try {
+          const outcome = await options.dependencyScope.track(() => applyVoucherPhoto({ ...options, photos, requestId: input.requestId,
+            accessToken: value.accessToken, signal: callOptions.signal }, (uploadId, dispatchUpload, rejectUpload) =>
+            rpc(EXPENSE_CREATE_PHOTOS_RPC, value.accessToken, { ...args, p_upload_id: uploadId }, {
+              ...callOptions, onDispatch() { sent = true; dispatchUpload(); callOptions.onDispatch(); },
+              onRejected() { refused = true; rejectUpload(); callOptions.onRejected(); },
+            }, { write: true, action: true })));
+          voucherPhotos.release(value.binding, photos);
+          return createPhotoOutcome(outcome);
+        } catch (error) {
+          if (!sent || refused) voucherPhotos.release(value.binding, photos);
+          throw createPhotoError(error);
+        }
       }
       const batch = input.action === 'expense.attach_photos';
       if (batch || input.action === 'expense.add_photo') {

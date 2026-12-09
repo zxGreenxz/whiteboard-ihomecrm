@@ -332,8 +332,9 @@ test('real upstream adapter reuses both cached files when a direct reply selects
 });
 
 // Đợt 2: ảnh không có siêu dữ liệu album đã giao một mình, chữ có ý gõ sau ⇒ lệnh chờ xác nhận khôi phục đúng hai file; Đợt 3b: một ảnh
-// kèm câu lập phiếu chi đúng ngữ pháp đóng ⇒ lệnh bảng kê MỘT ảnh (lời nhắc lệnh với số ảnh thật); chữ có ý + hai ảnh trùng nhau ⇒ một
-// dòng lý do, lời nhắc chỉ cấm expense.statement_create (luồng expense.create vẫn mở). Probe đối chiếu MIN/MAX, tập lý do (cả photo_limit).
+// kèm câu lập phiếu chi đúng ngữ pháp đóng ⇒ lệnh bảng kê MỘT ảnh (lời nhắc lệnh với số ảnh thật, kèm luật tách phiếu lẻ / bảng kê); chữ có
+// ý + hai ảnh trùng nhau ⇒ một dòng lý do, lời nhắc chỉ cấm expense.statement_create (luồng thường vẫn mở: một khoản ⇒ photos trong
+// expense.create, nhiều khoản ⇒ lập trước rồi expense.attach_photos). Probe đối chiếu MIN/MAX, tập lý do (cả photo_limit).
 test('real upstream adapter restores photos delivered alone for a later intent text and explains a refused intent in one line', upstreamRequired, async () => {
   await withMediaFixture(async ({ probe, session, photo, message, journal, profile }) => {
     fs.writeFileSync(path.join(profile, 'config.yaml'), JSON.stringify({ mcp_servers: { ihomecrm: {
@@ -358,8 +359,10 @@ test('real upstream adapter restores photos delivered alone for a later intent t
         await session.capture(photo('207', 'bill'));
       }
     });
-    // Review #611 lượt 2: probe còn khẳng định luật tách phiếu lẻ / bảng kê trong lời nhắc có lệnh (singleVoucherRule).
-    assert.deepEqual(result, { restored: true, draftLine: true, onePhotoOrder: true, reasonLine: true, prompts: true, singleVoucherRule: true });
+    // Review #611 lượt 2: probe còn khẳng định luật tách phiếu lẻ / bảng kê trong lời nhắc có lệnh (singleVoucherRule). Review #612 lượt 2
+    // (gộp #611): mọi lời nhắc gửi cho mô hình không còn {chỗ trống} chưa điền (filledPrompts; mọi mode media khác cũng kiểm, không thêm khoá).
+    assert.deepEqual(result, { restored: true, draftLine: true, onePhotoOrder: true, reasonLine: true, prompts: true, singleVoucherRule: true,
+      filledPrompts: true });
   });
 });
 

@@ -512,6 +512,20 @@ test('Đợt 3b: 1–6 ảnh, dòng thu hồi chia theo toà, mã đợt và hu�
     assert.deepEqual([(await row(a.orderId)).cancelled_at, (await row(b.orderId)).cancelled_at], [null, null]);
   });
 
+  await task('[review #612 lượt 2 Nit 1] Trả lời câu hỏi chọn đợt (tin bot không mã ⇒ cờ tin cũ): mã người gửi tự gõ ⇒ batchCode đúng đợt; không mã ⇒ không chọn', async () => {
+    const a = await written(42);
+    const b = await written(43);
+    const asked = await cancelPreview({});
+    assert.deepEqual([asked.out.kind, asked.out.reason], ['rejected', 'statement_batch_ambiguous']);
+    // Người gửi Trả lời câu hỏi đó: tin của bot không mang mã đợt ⇒ worker gắn cờ tin cũ. Không gõ mã ⇒ staleReply ⇒ KHÔNG chọn đợt nào.
+    assert.deepEqual((await cancelPreview({ staleReply: true })).out, { kind: 'rejected', reason: 'statement_reply_stale' });
+    // Gõ mã của đợt A (lời nhắc tin cũ cho gửi batchCode khi CHÍNH người gửi gõ mã BK-) ⇒ xem trước đúng đợt A rồi huỷ đúng đợt A.
+    const { preview, done } = await cancelBatch({ batchCode: a.out.result.batchCode });
+    assert.deepEqual(preview.resolved, { orderId: a.orderId, batchCode: a.out.result.batchCode });
+    assert.equal(done.kind, 'applied', JSON.stringify(done));
+    assert.deepEqual([await statuses(a.ids), await statuses(b.ids)], [['CANCELLED', 'CANCELLED'], b.out.result.vouchers.map(v => v.approvalStatus)]);
+  });
+
   await task('[N4 S12] phiếu của đợt ở toà đã ra khỏi phạm vi kết nối ⇒ vướng (không có quyền huỷ), không huỷ gì', async () => {
     await openOtherBuilding();
     const a = await written(24, { incomes: [{ sourceRow: 3, buildingName: 'toa b', roomName: 'P201', amount: 20000, content: 'thợ mua lại máy giặt hư' }] });

@@ -53,14 +53,14 @@ KHÔNG chặn:
 - Chuẩn bị mọi ảnh nguồn của chính đợt bằng `zalo_stage_voucher_photo`. Gửi `orderId`, `items`, `photos` và `totals` trong một lần chạy `expense.statement_create`. Tách mã phòng và tòa như hướng dẫn bên dưới. Với dòng về máy lạnh (điều hoà), máy giặt, tủ lạnh, tủ đông, tủ mát — vệ sinh, sửa, bảo trì, tháo lắp, sạc gas, thay hoặc mua linh kiện — bỏ trường `category` nếu người gửi chỉ mô tả công việc; mua, bán, thanh lý máy, mua remote, pin, điều khiển và tiền điện, nước của máy không thuộc nhóm này. Nếu họ gọi chung là “điện máy”, giữ nguyên tên gọi này để CRM áp hạng mục dịch vụ đã cấu hình cho tổ chức (chưa cấu hình thì hạng mục Điện lạnh của tổ chức). Chỉ gửi hạng mục cụ thể khi người gửi đã chỉ định. Giữ quy trình duyệt của CRM. Khi CRM xác minh mã phiếu, trạng thái từng dòng và mọi ảnh, gửi `result.tinKetQua` nguyên văn.
 - Nếu đã gọi ghi mà kết quả chưa rõ, tra `crm_action_status` bằng mã yêu cầu của chính đợt. Không chuyển sang lần ghi mới, không đổi mã đợt. Nếu tài khoản chưa bật chế độ một tin hoặc sự kiện không đủ chứng cứ, chỉ trình một bản xem trước khi đã biết đợt chưa được ghi. Tin chỉ yêu cầu xem hoặc “khoan ghi” không sử dụng luồng ghi.
 - Có dòng `[Lượt này chưa có lệnh bảng kê vì …]` thì nói lại đúng lý do và việc cần làm ở dòng đó trong một câu; không tự đoán nguyên nhân khác.
-- Huỷ cả đợt vừa lập (`expense.statement_cancel`): người gửi Trả lời tin kết quả có `· mã BK-…` thì gửi `batchCode` đó; sự kiện có dòng `[Người gửi trả lời một tin của bot không còn mã đợt bảng kê]` thì gửi `{"staleReply": true}` (CRM không tự chọn đợt khác); không Trả lời thì bỏ trống (CRM chọn đợt của chính họ trong 24 giờ). CRM luôn trả bản xem trước, chỉ huỷ khi người gửi đáp thuần («ok», «đồng ý») ở tin SAU bản xem trước; chính câu yêu cầu («huỷ đợt», «ok huỷ đợt») không phải lời đồng ý. `statement_batch_ambiguous` ⇒ hỏi MỘT câu huỷ đợt nào. Bị từ chối ⇒ đọc nguyên văn `detail`; không huỷ lẻ từng phiếu thay người gửi. Muốn lập lại thì gửi lại bảng kê (đợt mới).
+- Huỷ cả đợt vừa lập (`expense.statement_cancel`): người gửi Trả lời tin kết quả có `· mã BK-…` thì gửi `batchCode` đó; sự kiện có dòng `[Người gửi trả lời một tin của bot không còn mã đợt bảng kê]` thì: chính người gửi gõ mã `BK-…` trong tin (vd trả lời câu hỏi chọn đợt) ⇒ gửi `batchCode` đó, không có mã họ gõ ⇒ gửi `{"staleReply": true}` (CRM không tự chọn đợt khác); không Trả lời thì bỏ trống (CRM chọn đợt của chính họ trong 24 giờ). CRM luôn trả bản xem trước, chỉ huỷ khi người gửi đáp thuần («ok», «đồng ý») ở tin SAU bản xem trước; chính câu yêu cầu («huỷ đợt», «ok huỷ đợt») không phải lời đồng ý. `statement_batch_ambiguous` ⇒ hỏi MỘT câu huỷ đợt nào. Bị từ chối ⇒ đọc nguyên văn `detail`; không huỷ lẻ từng phiếu thay người gửi. Muốn lập lại thì gửi lại bảng kê (đợt mới).
 
 ## Lập phiếu chi — `expense.create`
 
 - `items` 1–30 khoản, mỗi khoản {`buildingName`, `roomName`, `amount`, `content`, `category`, `payee`, `voucherDate`,
   `voucherDatePhrase`, `period`, `cashbook`}; gọi NGAY với những gì người dùng nói, không hỏi hạng mục trước.
-- Tin có mã lệnh bảng kê nhưng ảnh chỉ là MỘT hoá đơn / chứng từ của một khoản ⇒ vẫn lập ở đây (một khoản, kèm ảnh), không qua
-  `expense.statement_create` (mục bảng kê).
+- Tin có mã lệnh bảng kê nhưng ảnh chỉ là MỘT hoá đơn / chứng từ của một khoản ⇒ vẫn lập ở đây: một khoản, `photos` trong cùng lần
+  gọi (dòng "Kèm ảnh ngay khi lập" dưới), không qua `expense.statement_create` (mục bảng kê).
 - `voucherDate` / `voucherDatePhrase` / `period` chỉ khi người dùng NÓI ngày lập / kỳ; ngày in trên hoá đơn, ảnh chứng từ là ngày làm việc, ghi vào
   `content` nếu cần. Không gửi ⇒ CRM lập hôm nay. Kỳ đã chốt ⇒ đọc nguyên văn `detail` (khoản, tháng, toà, loại khoá) và lối ra trong đó.
 - Bảng kê có từ 1 đến 30 khoản chi: gửi toàn bộ khoản chi theo thứ tự dòng trong một lần gọi `expense.create`. Mỗi khoản tạo một phiếu. Giữ riêng các dòng cùng số tiền nhưng khác phòng hoặc công việc; loại dòng tổng và khoản thu khỏi danh sách chi. Trình một bản xem trước cho cả danh sách. Khi người dùng đồng ý, dùng đúng bản đã trình và đếm mã phiếu trong kết quả `applied`.
@@ -71,11 +71,20 @@ KHÔNG chặn:
 - "lấy tiền sổ X" ⇒ `cashbook` = X (không phải `payee`). "Đóng tiền điện / nước toà X <tiền>" không nêu phòng / khách = phiếu chi
   cho nhà cung cấp; "phòng X ck <tiền>" = khách trả ⇒ `ihome-crm-hoa-don`.
 - Đọc nguyên văn từng khoản: `willBe` ("vào sổ ngay" / "chờ duyệt: …"), trần / cam kết của kỳ, `warnings`.
+- Kèm ảnh ngay khi lập (chỉ khi lập MỘT phiếu): người gửi nhờ lập một phiếu chi kèm ảnh hoá đơn / chứng từ của chính họ ⇒ chuẩn bị từng
+  ảnh (1–6) bằng `zalo_stage_voucher_photo` rồi gửi `photos` (đủ bốn trường của từng ảnh) TRONG CÙNG lần gọi `expense.create` với đúng một
+  khoản; không lập trước rồi mới gắn. Nhiều khoản ⇒ không gửi `photos` (CRM hỏi lại, chưa lập gì): lập các phiếu trước rồi gắn ảnh theo mã
+  phiếu người gửi chọn bằng `expense.attach_photos` (mục dưới), hoặc gửi bảng kê. Bản xem trước nói "kèm N ảnh"; sau "ok" CRM lập phiếu và
+  gắn ảnh trong một lần. Đổi ảnh / thêm ảnh trước "ok" ⇒ gọi lại với `photos` mới để có bản xem trước mới. Mọi kết quả không phải `applied`
+  (kể cả `photo_unavailable`, `photo_upload_failed`) nghĩa là CHƯA lập phiếu nào và chưa gắn ảnh nào: chuẩn bị lại ảnh rồi xem trước lại.
+  `applied` ⇒ `result.photoCount` là số ảnh phiếu đã có. Kết nối chưa có quyền gắn ảnh (`action_disabled` / `forbidden` khi gửi `photos`)
+  ⇒ hỏi có lập phiếu không kèm ảnh không.
 
 ## Gắn ảnh chứng từ từ Zalo
 
 - Tìm mã `zimg_` cho từng ảnh người dùng đã chọn trong cuộc chat. Nếu họ nói “cả hai ảnh” và tin nhắn hoặc album được chỉ định có đúng hai ảnh, dùng cả hai ngay. Chỉ hỏi theo nội dung hoặc giờ gửi khi chưa xác định được bộ ảnh họ muốn gắn.
-- Nếu đang lập phiếu, báo rõ sẽ gắn ảnh sau khi có mã phiếu. Chờ kết quả lập phiếu và dùng chính mã đã ghi thành công. Với phiếu có sẵn, dùng mã người dùng chỉ định, kèm toà khi mã trùng.
+- Mục này chỉ để BỔ SUNG ảnh cho phiếu đã có (phiếu mới kèm ảnh: gửi `photos` trong `expense.create`, mục trên). Dùng mã người dùng chỉ định
+  hoặc mã vừa trả trong kết quả `applied`, kèm toà khi mã trùng.
 - Khi chính người gửi yêu cầu gắn ảnh, tra `crm_action_list` trang Thu chi. Dùng `zalo_stage_voucher_photo` lần lượt cho từng mã ảnh. Gọi `expense.attach_photos` với đúng các mã đã ghi mà người gửi muốn đính ảnh; nếu vượt số mã mà thao tác nhận một lần, chia riêng danh sách mã thành các nhóm theo giới hạn đó. Mỗi mã nằm đúng một nhóm; mọi nhóm dùng cùng bộ `photos` chứa đủ bốn trường của từng ảnh. `vouchers` chứa mã phiếu và tên toà nếu cần. Ví dụ “gắn cả hai ảnh vào sáu phiếu vừa lập” dùng đúng hai ảnh và sáu mã đã trả về trong cuộc chat. Thiếu ảnh, mã trùng hoặc chưa rõ danh sách thì hỏi lại.
 - Với lệnh rõ ràng, chỉ xin xác nhận thêm khi CRM trả bản xem trước. Chỉ báo thành công khi có `applied` và số phiếu, số ảnh khớp. Nếu mất phản hồi, dùng `crm_action_status` với cùng requestId. Khi kết nối chỉ có `expense.add_photo`, thao tác này yêu cầu xác nhận từng ảnh cho một phiếu. Nhiều nhóm mã, nhiều ảnh ⇒ làm LẦN LƯỢT: bản xem trước của nhóm / ảnh này được xác nhận xong mới gọi nhóm / ảnh sau (xem trước bản sau thì token bản trước huỷ).
 - Ảnh thiếu mã hoặc đã hết hạn thì báo lý do. Khi kết nối chưa hỗ trợ gắn ảnh, hướng dẫn đính qua trang Thu chi. Với phiếu đang chờ xác nhận, tránh tạo thêm phiếu cho cùng một đơn hàng.
