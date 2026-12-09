@@ -11,8 +11,8 @@
 //     params / requestId / bản đã giải / basis lấy theo bản ghi của token (requestId mô hình chép sai / thiếu ⇒ audit requestIdFix).
 //     Token sai / hết hạn / đã dùng / của kết nối hay thao tác khác ⇒ confirmation_invalid; mô hình vẫn gửi params mà khác bản đã xem ⇒
 //     token HUỶ, lượt đó là lượt xem trước MỚI với params vừa gửi (review #606 N1: không bao giờ ghi theo token cũ); khớp ⇒ phase 'apply'
-//     gửi đúng bản đã giải + expectedBasis xuống SQL (không giải tên lần hai); SQL tính lại basis, lệch ⇒ state_changed. Money /
-//     irreversible: bản xem trước mới thay mọi bản cũ cùng kết nối + thao tác (review #606 N2, confirm-guard.mjs issue scope).
+//     gửi đúng bản đã giải + expectedBasis xuống SQL (không giải tên lần hai); SQL tính lại basis, lệch ⇒ state_changed. Mọi lớp: bản
+//     xem trước mới thay mọi bản cũ cùng kết nối + thao tác, trừ thao tác khai đích ở PREVIEW_TARGETS (review #606 N2 + lượt 2).
 //   Bảng kê (expense.statement_create, không token): sau «ok» chỉ gửi params {orderId} ⇒ thay bằng kế hoạch đã giữ (expense-statement-plans.mjs).
 //   Mất phản hồi sau khi gửi lệnh ghi ⇒ action_outcome_unknown + requestId (broker), mô hình tra crm_action_status. Cờ "chưa
 //     rõ" chỉ tắt khi phản hồi ĐỦ KHUÔN (mục 12.1): lệnh ghi đã gửi mà phản hồi lệch khuôn vẫn là action_outcome_unknown, không
@@ -87,10 +87,31 @@ function compactExpenseReceipt(result) {
 // của trần (15 s ⇒ 11,25 s: đủ cho kiểm quyền lần hai + statement_timeout 8 s của vai authenticated, để lỗi SQL — 57014 / 55P03, giao dịch
 // đã lùi — về trước khi broker tự cắt); không đủ ⇒ timeout TRƯỚC khi đổi token (chưa gửi gì, token còn dùng lại được trong hạn).
 export const APPLY_MIN_REMAINING_SHARE = 0.75;
+// Phạm vi bản xem trước chờ xác nhận (review #606 lượt 2, người điều phối chốt 09/12/2026). MẶC ĐỊNH, mọi lớp (money / irreversible /
+// reversible): mỗi (kết nối, thao tác) chỉ MỘT bản xem trước còn sống — cấp token mới ⇒ huỷ mọi token cũ cùng phạm vi (confirm-guard.mjs
+// issue). Lượt xác nhận chỉ token không có params để đối chiếu, nên token cũ còn sống là ghi được nội dung người dùng đã đổi (giữ phòng
+// 12 giờ → đổi 6 giờ → «ok» kèm nhầm token 12 giờ ⇒ khoá 12 giờ).
+// NGOẠI LỆ — chỉ khai ở bảng này, chỉ thao tác reversible mà skill ĐÃ tài liệu hoá luồng giữ nhiều bản xem trước cùng lúc cho nhiều đích:
+// phạm vi = (kết nối, thao tác, định danh đích). Đích lấy từ `resolved` mà SQL trả cùng bản xem trước (id đã giải, không phải cách gõ tên —
+// "301" và "P301" cùng một phòng vẫn là cùng đích); không bao giờ là giá trị người dùng đổi được (giờ, ngày, số tiền, revision). Đích khác ⇒
+// các bản cùng sống; cùng đích ⇒ bản mới thay bản cũ. resolved thiếu / sai khuôn định danh ⇒ về mặc định chặt. label: danh từ đích trong
+// huongDan (action-contract.mjs confirmationRequired target). Bảng nằm trong runtime, không vào khuôn thao tác ⇒ không tới tools/list hay
+// crm_action_list. KHÔNG khai money / irreversible (createActionRuntime từ chối bảng như vậy).
+export const PREVIEW_TARGETS = Object.freeze({
+  // Báo trả kèm Sale nhiều căn (ihome-crm-phong-sale-nhom): xem trước contract.notice_set từng căn rồi xác nhận lần lượt từng token. Đích =
+  // toà + phòng (hermes_contract_action_v1 trả resolved.buildingId / roomId cho mọi bản xem trước của trang Hợp đồng).
+  'contract.notice_set': Object.freeze({ resolved: Object.freeze(['buildingId', 'roomId']), label: 'căn' }),
+});
+const TARGET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const validPreviewTargets = (targets, catalog) => data(targets) && Object.entries(targets).every(([id, spec]) => ACTION_ID.test(id) &&
+  exact(spec, ['resolved', 'label']) && Array.isArray(spec.resolved) && spec.resolved.length >= 1 && spec.resolved.length <= 4 &&
+  new Set(spec.resolved).size === spec.resolved.length && spec.resolved.every(field => typeof field === 'string' && /^[a-z][A-Za-z]{1,39}Id$/.test(field)) &&
+  shortText(spec.label, 20) && [null, undefined, 'reversible'].includes(catalog.get(id)?.class ?? null));
 
 export function createActionRuntime({ catalog, service, clock = Date.now, shape = ACTION_TOOL_SHAPE, mintRequestId = randomUUID, live, permissionGaps,
-  applyBudgetMs, presenters = {} } = {}) {
+  applyBudgetMs, presenters = {}, previewTargets = PREVIEW_TARGETS } = {}) {
   if (!catalog || typeof catalog.get !== 'function' || ['prepareAction', 'finalizeAction'].some(key => typeof service?.[key] !== 'function') ||
+      !validPreviewTargets(previewTargets, catalog) ||
       typeof clock !== 'function' || typeof mintRequestId !== 'function' || (live !== undefined && typeof live?.has !== 'function') ||
       (permissionGaps !== undefined && typeof permissionGaps?.lacks !== 'function') ||
       !(applyBudgetMs === undefined || (Number.isSafeInteger(applyBudgetMs) && applyBudgetMs >= 1000 && applyBudgetMs <= 30_000)) ||
@@ -119,11 +140,16 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
   const statementPlans = createStatementPlans({ clock });
   // Khoá binding của token: [kết nối, thao tác, params chuẩn hoá (chuỗi canonicalJson), requestId lúc cấp] — như trước Đợt 1. Lượt xác nhận
   // dựng lại khoá từ params + requestId CỦA BẢN GHI CHỜ và kết nối + thao tác của lượt này ⇒ khớp đúng khi token là của chính kết nối +
-  // thao tác này (params mô hình gửi lại, nếu có, chỉ để so — confirmFromToken). Phạm vi (scope) = [kết nối, thao tác] cho confirm-guard issue,
-  // CHỈ với money / irreversible (review #606 N2): bản xem trước mới thay mọi bản cũ cùng phạm vi. reversible không có phạm vi: luồng báo trả
-  // kèm Sale nhiều căn (ihome-crm-phong-sale-nhom) xem trước từng căn rồi xác nhận lần lượt — nhiều token contract.notice_set cùng sống.
+  // thao tác này (params mô hình gửi lại, nếu có, chỉ để so — confirmFromToken). Phạm vi (scope) cho confirm-guard issue — luật ở PREVIEW_TARGETS:
+  // mặc định [kết nối, thao tác] cho MỌI lớp (bản xem trước mới huỷ mọi bản cũ cùng phạm vi); thao tác khai đích và resolved của bản xem trước
+  // có đủ định danh đích ⇒ [kết nối, thao tác, định danh đích…]. Trả { scope, target } — target = danh từ đích cho huongDan, không khai ⇒ undefined.
   const bindingOf = (connectionId, action, canonical, requestId) => confirmBinding([connectionId, action, canonical, requestId]);
-  const scopeOf = (connectionId, action) => catalog.get(action)?.class === 'reversible' ? undefined : confirmBinding([connectionId, action]);
+  const scopeOf = (connectionId, action, resolved) => {
+    const spec = previewTargets[action], ids = spec !== undefined && data(resolved) ? spec.resolved.map(field => resolved[field]) : [];
+    return ids.length > 0 && ids.every(value => typeof value === 'string' && TARGET_ID.test(value))
+      ? { scope: confirmBinding([connectionId, action, ...ids]), target: spec.label }
+      : { scope: confirmBinding([connectionId, action]), target: undefined };
+  };
   // Lượt kèm token mà params khác bản đã xem (review #606 N1): confirmFromToken huỷ token rồi trả dấu này ⇒ handle xử lý như lượt mới.
   const REPLACE = Symbol('replace');
   const mint = () => { const value = mintRequestId(); if (typeof value !== 'string' || !UUID.test(value)) fail('backend_unavailable'); return value; };
@@ -449,7 +475,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
             !(outcome.warnings === undefined || (Array.isArray(outcome.warnings) && outcome.warnings.length <= 10 && outcome.warnings.every(item => shortText(item, 300))))) fail('backend_unavailable');
         // 'auto' chỉ trả bản xem trước khi cần xác nhận (không cần thì SQL đã ghi và trả applied).
         if (plan.phase === 'auto' && outcome.confirm !== 'required') fail('backend_unavailable');
-        const canonical = canonicalJson(plan.params), scope = scopeOf(identity.row.id, plan.action);
+        const canonical = canonicalJson(plan.params), { scope, target } = scopeOf(identity.row.id, plan.action, outcome.resolved);
         const issued = confirms.issue(bindingOf(identity.row.id, plan.action, canonical, plan.requestId),
           // Bản ghi chờ = đúng bản người dùng xem (Đợt 1 xác nhận bằng mã): requestId, params chuẩn hoá (để dựng lại khoá + so khi mô hình
           // vẫn gửi params), params đã quy đổi gửi xuống SQL (sqlParams: cụm ngày tính theo đồng hồ LÚC XEM TRƯỚC), câu đọc lại ngày,
@@ -461,7 +487,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         const warnings = [...(plan.dateNotes ?? []), ...(outcome.warnings ?? [])].slice(0, 10);
         return known(content(confirmationRequired({ action: plan.action, requestId: plan.requestId, preview: outcome.preview, warnings,
           confirmToken: issued.token, expiresAt: issued.expiresAt, consent: plan.saleNotice ? 'reversible' : consentNote(catalog.get(plan.action)),
-          single: scope !== undefined, replaced: plan.replaced === true })));
+          single: target === undefined, target, replaced: plan.replaced === true })));
       }
       if (outcome.kind === 'applied') {
         if (plan.phase === 'preview' || !exact(outcome, ['kind', 'result'], ['link']) || !data(outcome.result) ||

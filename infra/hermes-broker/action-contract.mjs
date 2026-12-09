@@ -187,10 +187,13 @@ const CONSENT_GUIDANCE = 'CHƯA ghi; token xác nhận chưa dùng, còn hạn t
 // mới với params vừa gửi; không bao giờ ghi theo token cũ. Kết quả mang câu tĩnh này đứng đầu huongDan.
 export const REPLACED_NOTICE = 'Nội dung gửi kèm confirmToken khác bản xem trước trước đó nên CHƯA ghi gì; token cũ đã huỷ.';
 const REPLACED_PREVIEW_NOTE = `${REPLACED_NOTICE} Đây là bản xem trước MỚI: đọc lại cho người dùng và xin đồng ý lại (lời đồng ý trước đó không tính cho bản này). `;
-// Review #606 N2: thao tác money / irreversible chỉ giữ MỘT bản xem trước chờ xác nhận cho mỗi kết nối (bản mới thay bản cũ) ⇒ nói trước
-// để mô hình không xem trước song song nhiều lô của cùng thao tác.
-const SINGLE_PREVIEW_NOTE = ' Mỗi lúc chỉ MỘT bản xem trước của thao tác này còn hiệu lực: xem trước bản khác (kể cả lô khác) thì token này huỷ — ' +
-  'xác nhận xong bản này rồi mới xem trước bản sau.';
+// Review #606 N2 + lượt 2: mọi thao tác chỉ giữ MỘT bản xem trước chờ xác nhận cho mỗi kết nối (bản mới thay bản cũ) ⇒ nói trước để mô
+// hình không xem trước song song nhiều phòng / phiếu / lô của cùng thao tác. Thao tác khai đích (action-runtime.mjs PREVIEW_TARGETS): một
+// bản cho mỗi đích ⇒ TARGET_PREVIEW_NOTE với danh từ đích tĩnh của bảng.
+const SINGLE_PREVIEW_NOTE = ' Mỗi lúc chỉ MỘT bản xem trước của thao tác này còn hiệu lực: xem trước bản khác (kể cả phòng, phiếu, lô khác) thì ' +
+  'token này huỷ — xác nhận xong bản này rồi mới xem trước bản sau.';
+const TARGET_PREVIEW_NOTE = noun => ` Mỗi ${noun} chỉ MỘT bản xem trước của thao tác này còn hiệu lực: xem trước lại cùng ${noun} thì token cũ ` +
+  `của ${noun} đó huỷ, chỉ token của bản mới dùng được; ${noun} khác giữ token riêng — xác nhận lần lượt đúng token của từng ${noun}.`;
 // Bản xem trước của thao tác không lùi được (lượt 12 Hợp đồng): nói trước rằng lượt xác nhận phải kèm consentText.
 const CONSENT_CONFIRM_NOTE = ' Thao tác KHÔNG lùi được: lượt xác nhận phải kèm consentText = NGUYÊN VĂN câu người dùng vừa đáp; họ chỉ bổ sung chi tiết (chưa nói ' +
   'đồng ý) thì hỏi lại "anh/chị đồng ý ghi không?", không gửi xác nhận.';
@@ -219,12 +222,14 @@ export function needsInput({ action, reason, detail, candidates, askUser = false
       : reason === 'consent_unclear' ? CONSENT_GUIDANCE : reason === 'invalid_params' ? PARAMS_GUIDANCE : INPUT_GUIDANCE };
 }
 /** consent: false | true (thao tác không lùi được) | 'reversible' (thao tác lùi được có sàn xác nhận — consent-guard.mjs consentRequired).
- * single: bản xem trước này thay mọi bản cũ cùng thao tác (money / irreversible — review #606 N2). replaced: lượt này là lượt kèm token mà
- * params khác bản đã xem (review #606 N1) ⇒ REPLACED_PREVIEW_NOTE đứng đầu huongDan. */
-export function confirmationRequired({ action, requestId, preview, warnings, confirmToken, expiresAt, consent = false, single = false, replaced = false }) {
+ * single: bản xem trước này thay mọi bản cũ cùng thao tác (mặc định của runtime — review #606 N2 + lượt 2). target: danh từ đích (chuỗi
+ * tĩnh của PREVIEW_TARGETS) ⇒ một bản cho mỗi đích, thắng single. replaced: lượt này là lượt kèm token mà params khác bản đã xem (review
+ * #606 N1) ⇒ REPLACED_PREVIEW_NOTE đứng đầu huongDan. */
+export function confirmationRequired({ action, requestId, preview, warnings, confirmToken, expiresAt, consent = false, single = false, target, replaced = false }) {
   const base = consent === 'reversible' ? `${CONFIRM_GUIDANCE}${CONSENT_CONFIRM_NOTE_REVERSIBLE}` : consent ? `${CONFIRM_GUIDANCE}${CONSENT_CONFIRM_NOTE}` : CONFIRM_GUIDANCE;
+  const scopeNote = typeof target === 'string' ? TARGET_PREVIEW_NOTE(target) : single ? SINGLE_PREVIEW_NOTE : '';
   return { outcome: 'confirmation_required', applied: false, action, requestId, preview, warnings, confirmToken, expiresAt,
-    huongDan: `${replaced ? REPLACED_PREVIEW_NOTE : ''}${base}${single ? SINGLE_PREVIEW_NOTE : ''}` };
+    huongDan: `${replaced ? REPLACED_PREVIEW_NOTE : ''}${base}${scopeNote}` };
 }
 /** Review #606 N1: lượt thay (token đã huỷ) không ra bản xem trước mà ra needs_input (params mới sai khuôn, tên chưa giải…) ⇒ câu
  * REPLACED_NOTICE đứng đầu huongDan; phần còn lại của kết quả giữ nguyên. */

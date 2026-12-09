@@ -45,7 +45,9 @@ Khách (kể cả khách cũ đã trả phòng) trả tiền phòng / điện n�
 
 {`buildingName`, `readings` [{roomName, value, meterCode}], `meterType` dien / nuoc, `month`, `replace`}. Số không kèm chữ tiền
 (đ, k, triệu, tiền, ck…) sau "điện / nước phòng X" là CHỈ SỐ công tơ ⇒ gọi ngay, không hỏi "chỉ số hay tiền", tháng trống = kỳ
-hiện tại. Sửa số đã ghi ⇒ `replace` = true. Cảnh báo nhỏ hơn số đầu ⇒ đọc nguyên văn, nêu số đầu kỳ.
+hiện tại. Sửa số đã ghi ⇒ `replace` = true. Cảnh báo nhỏ hơn số đầu ⇒ đọc nguyên văn, nêu số đầu kỳ. Điện và nước (hay
+khác toà) là hai lời gọi ⇒ làm LẦN LƯỢT: xác nhận xong lời gọi này rồi mới xem trước lời gọi sau (xem trước lời gọi sau thì token
+lời gọi trước huỷ).
 
 ## Điều chỉnh, kiểm, huỷ, khôi phục
 

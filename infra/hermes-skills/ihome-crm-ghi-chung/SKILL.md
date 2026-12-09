@@ -85,8 +85,10 @@ null ⇒ chưa có quy tắc nào hoặc chưa đọc được: làm như thư�
      có chữ "đổi" ⇒ lượt đó không gửi `confirmToken`, gọi lại xem trước với giá trị mới. Lỡ gửi `params` khác bản đã xem kèm
      `confirmToken` ⇒ máy chủ CHƯA ghi, huỷ token đó và trả bản xem trước MỚI (`huongDan` mở đầu "Nội dung gửi kèm confirmToken
      khác bản xem trước…") ⇒ đọc lại bản mới, xin đồng ý lại (lời đồng ý trước không tính), đồng ý ⇒ chỉ `action` + token mới.
-     Thao tác tiền / không lùi được: mỗi lúc chỉ MỘT bản xem trước của cùng thao tác còn hiệu lực — xem trước bản (lô) khác thì
-     token bản trước huỷ ⇒ xác nhận xong bản này rồi mới xem trước bản sau.
+     Mọi thao tác: mỗi lúc chỉ MỘT bản xem trước của cùng thao tác còn hiệu lực — xem trước bản khác (phòng, phiếu, lô, giờ
+     khác) thì token bản trước huỷ ⇒ nhiều đối tượng cùng thao tác thì làm LẦN LƯỢT: xác nhận xong bản này rồi mới xem trước bản
+     sau. Thao tác khác nhau (thu tiền + lập phiếu chi) giữ token riêng. Ngoại lệ do `huongDan` nói "Mỗi căn chỉ MỘT bản…" (báo
+     trả kèm Sale): mỗi căn một token, xác nhận lần lượt đúng token của từng căn.
    - `needs_input` = CHƯA ghi; làm theo `huongDan`. `invalid_params`: sửa phần MÌNH chọn (tên / kiểu tham số, định dạng ngày,
      tham số thừa) theo khuôn trong `detail`; cụm người dùng nói về chính giá trị đó ⇒ dùng / ghép nguyên văn rồi gọi lại (không
      tự thêm câu yêu cầu, tên thao tác, từ đệm). Máy chủ báo giá trị người dùng nói còn ngắn / sai khuôn (vd lý do chỉ "đổi ý", giữ phòng 8 giờ), hoặc
