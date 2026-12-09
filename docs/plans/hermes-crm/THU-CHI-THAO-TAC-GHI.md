@@ -1368,3 +1368,35 @@ Nhánh `claude/bot-bang-ke-phieu-thu`, chồng lên #586 (Đợt 3), #583, #582.
    - Connector mới + SQL cũ: `plan_v1` cũ từ chối khoá lạ `incomes` ⇒ `invalid_params`, không ghi (an toàn nhưng bảng kê có dòng thu hồi không lập được).
 3. Chủ thêm từ khoá trên web cho hạng mục THU dùng để ghi khoản bán lại thiết bị cũ (gợi ý cụm ≥ 2 chữ: "máy lạnh cũ", "máy lạnh hư", "máy giặt cũ", "máy giặt hư", "tủ lạnh cũ", "tủ lạnh hư", "thu hồi máy"). Đo production 05/12 (chỉ đọc): hạng mục THU chưa có từ khoá / luật nào ⇒ hiện tại bot sẽ hỏi chọn hạng mục cho mọi dòng thu hồi. Phiên này không ghi gì lên production.
 4. Nghiệm thu bot thật bằng công ty DEMO / tài khoản thử: bảng kê có dòng thu hồi ⇒ một tin xem trước, «ok» ⇒ phiếu chi + phiếu thu cùng sổ, cùng ngày, hai ảnh trên mỗi phiếu.
+
+## 33. Đợt 1 xác nhận bằng mã — máy chủ giữ bản đã xem trước (09/12/2026)
+
+Nhánh `claude/bot-xac-nhan-bang-ma`. Chỉ connector + skill, không migration, không đổi SQL.
+
+**Sự cố (production 08/12/2026, 13:44:24 và 13:48:42 giờ VN):** `expense.create` 23 khoản, người dùng trả lời «ok». Ở lượt xác nhận mô hình gõ lại toàn bộ `params` và lệch đúng một chữ ở dòng 23 («cốt khô» thành «khô») ⇒ khoá binding lệch ⇒ `confirmation_invalid`, token bị đốt (`redeem` luôn xoá) ⇒ bot xem trước lại và hỏi lại. Lặp hai lần, 0 phiếu. Bảng kê Zalo (`expense.statement_create`, không token) có cùng gốc: lượt ghi sau «ok» phải gửi lại y nguyên kế hoạch, lệch một chữ là SQL dựng bản xem trước mới.
+
+### 33.1 Đổi gì
+
+- **Lượt xác nhận chỉ cần `{action, confirmToken}`** (+ `consentText` khi thao tác đòi). Bản ghi chờ của token giữ đúng bản người dùng xem: params chuẩn hoá, params đã quy đổi gửi SQL (cụm ngày tính theo đồng hồ LÚC XEM TRƯỚC, rào ghi chú thu tiền, rào giờ giữ phòng), câu đọc lại ngày, cờ báo trả kèm Sale, `requestId`, đầu vào đã giải + basis. Lượt xác nhận gửi đúng các thứ đó xuống SQL; qua nửa đêm không làm "mai" lệch ngày.
+- **`confirm-guard.mjs` `lookup` / `lookupNear`** tra bản ghi chờ KHÔNG tiêu token; `take()` mới tiêu, sau khi đã qua mọi kiểm. `redeem` / `redeemNear` giữ nguyên cho rào chữ công khai và dừng chương trình Sale.
+- **Thứ tự lượt xác nhận** (`action-runtime.mjs` `confirmFromToken`): tra token (không có / hết hạn / của kết nối hay thao tác khác ⇒ `confirmation_invalid`; hai ca sau vẫn đốt token như trước) ⇒ mô hình vẫn gửi `params` mà khác bản đã xem (canonical) ⇒ `needs_input` `confirm_params_changed`, token CÒN ⇒ rào lời đồng ý (`consent_unclear`, token còn) ⇒ lượt 14 `applyTooLate` (`timeout`, token còn) ⇒ `take()` ⇒ lệnh ghi. `requestIdFix` / `confirmTokenFix` vào dòng audit prepared như cũ. Không có đường ghi nào thiếu bản xem trước thật của cùng kết nối + thao tác.
+- **Vì sao `needs_input` mà không phải lỗi:** Hermes khoá MCP server sau 3 lỗi liên tiếp; `confirm_params_changed` là kết quả thường, `huongDan` nêu hai lối gỡ trong đúng một lời gọi: người dùng đã đồng ý ⇒ gọi lại chỉ `action` + `confirmToken`; muốn đổi ⇒ gọi lại không kèm `confirmToken` để xem trước lại. Mã mới thuộc khối chung của `action-reasons.mjs` (23 mã chung), không vào sổ audit host (như mọi `needs_input`).
+- **Token đã bị trình kèm params khác rồi cùng kết nối + thao tác xem trước lại ⇒ token đó bị bỏ** (`issue(..., scope)`). Lệch có chủ ý với "token chỉ mất khi đổi thành công hoặc hết hạn": lối "muốn đổi" đã ra bản xem trước mới thì bản cũ không còn là bản người dùng sẽ đồng ý; giữ nó thì một lượt chỉ-token nhầm token cũ sẽ ghi nội dung cũ. Token chưa từng bị trình sai và token của kết nối khác không bị đụng.
+- **Bảng kê** (`expense-statement-plans.mjs`, mô-đun nhỏ để Đợt 3 thay bằng bản giữ phía SQL): lượt đủ kế hoạch được SQL trả bản xem trước ⇒ connector giữ params đã chuẩn hoá theo (kết nối, `orderId`), hạn 24 giờ (= `expires_at` của lệnh phía SQL, `20261205093000`), trần 128 bản (≤ 64 KB mỗi thân lệnh ⇒ ≤ 8 MB). Lượt sau chỉ gửi `params: {"orderId": …}` ⇒ thay bằng bản giữ rồi gửi SQL như thường (SQL vẫn tự quyết: có «ok» còn hạn của đúng mã xem trước thì ghi, chưa thì trả lại bản xem trước). Không có bản giữ (khởi động lại, quá hạn, kết nối khác) ⇒ `needs_input` "gửi lại đầy đủ kế hoạch như bản đã xem trước". Lượt đủ kế hoạch vẫn chạy như cũ và thay bản giữ bằng bản xem trước mới nhất; ghi xong ⇒ bỏ bản giữ. `confirmToken` / `consentText` / `requestId` khác `orderId` vẫn bị từ chối. Ảnh chuẩn bị (`zalo_stage_voucher_photo`) chỉ sống 5 phút nên vẫn chuẩn bị lại hai ảnh trước lượt ghi (cùng ảnh Zalo ⇒ cùng `photoRef` / `sha256`).
+- **Chữ tới mô hình:** `CONFIRM_GUIDANCE`, `CONSENT_GUIDANCE`, câu `huongDan` của bảng kê, skill `ihome-crm-ghi-chung`, `ihome-crm-thu-chi`, `ihome-crm-phong-sale-nhom`, `ihome-crm-bai-hoc`; bỏ câu `CONFIRM_INVALID_DETAILS.params`. Mô tả ba tool trong `tools/list` KHÔNG đổi (chỉ trỏ "làm theo huongDan"), ghim `MAIN_ACTION_TOOLS` giữ nguyên.
+
+### 33.2 Kiểm
+
+Số đo thật của phiên nằm ở mô tả PR. Ca mới:
+- `action-runtime.test.mjs`: chỉ token ghi đúng bản đã xem; token đã dùng / hết hạn / kết nối khác / thao tác khác, có và không params; params lệch ⇒ `needs_input`, token còn, ba lần liên tiếp không lỗi MCP; xem trước lại bỏ token đã trình sai; C3n không params; thao tác không lùi được thiếu / chưa rõ `consentText`; hai đột biến (đảo điều kiện "params khác", bỏ kiểm khoá binding ở sổ token).
+- `action-runtime-date-phrase.test.mjs`: xem trước 23:55, xác nhận 00:03 ⇒ ngày đã xem.
+- `expense-actions.test.mjs`: ca sự cố 23 dòng; bảng kê chỉ `orderId`.
+- `confirm-guard.test.mjs`, `expense-statement-plans.test.mjs`: đơn vị.
+
+### 33.3 Phát hành
+
+1. Không SQL. Phát hành connector (broker) TRƯỚC hoặc cùng lượt với skill (`infra/hermes-skills/deploy.sh`); phiên Hermes đang mở giữ bản skill / SOUL cũ tới phiên mới.
+   - Connector mới + skill cũ: mô hình vẫn gửi y nguyên params ⇒ khớp ⇒ ghi như cũ; lệch ⇒ `needs_input` thay vì `confirmation_invalid` (không ghi sai).
+   - Skill mới + connector cũ: lượt chỉ token ⇒ connector cũ trả `needs_input` `invalid_params` (thiếu params), không ghi; bảng kê chỉ `orderId` ⇒ `invalid_params`. An toàn nhưng không ghi được ⇒ không phát hành skill trước connector.
+2. SOUL không có khuôn trong repo (nằm ở hồ sơ khuôn trên VPS): dòng nào dặn "gọi lại y nguyên action / params / requestId kèm confirmToken" phải đổi thành "chỉ action + confirmToken (+ consentText)" khi phát hành.
+3. Bảng kê: worker / adapter Zalo (Đợt 2) dùng đúng hợp đồng `crm_action_run {action: "expense.statement_create", params: {orderId}}`.

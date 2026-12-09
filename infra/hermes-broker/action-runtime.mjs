@@ -5,10 +5,15 @@
 //     ghi thẳng hoặc trả bản xem trước), trừ thao tác reversible khai confirm: 'always' (sàn trong mã, previewFirst — vd
 //     contract.room_lock) ⇒ cũng luôn xem trước. requestId do connector cấp nếu mô hình không gửi (bớt một lời gọi
 //     crm_new_request_id). Có bản xem trước ⇒ cấp confirmToken gắn [kết nối, thao tác, params chuẩn hoá, requestId];
-//     bản ghi chờ giữ đầu vào ĐÃ GIẢI + basis (mô hình không gửi lại nên không giả được).
-//   lượt 2 (confirmToken; requestId lấy theo bản ghi của token — lượt 16, mô hình chép sai / thiếu thì audit ghi requestIdFix): token sai /
-//     hết hạn / đã dùng / lệch nội dung / của kết nối hay thao tác khác ⇒ confirmation_invalid; khớp ⇒ phase 'apply'
-//     gửi đúng bản đã giải + expectedBasis xuống SQL (không giải tên lần hai); SQL tính lại basis, lệch ⇒ state_changed.
+//     bản ghi chờ giữ đúng bản người dùng xem: params đã quy đổi (cụm ngày, rào), đầu vào ĐÃ GIẢI + basis (mô hình không gửi lại
+//     nên không giả được).
+//   lượt 2 (Đợt 1 xác nhận bằng mã, 09/12/2026 — confirmFromToken): chỉ cần {action, confirmToken} (+ consentText khi thao tác đòi);
+//     params / requestId / bản đã giải / basis lấy theo bản ghi của token (requestId mô hình chép sai / thiếu ⇒ audit requestIdFix).
+//     Token sai / hết hạn / đã dùng / của kết nối hay thao tác khác ⇒ confirmation_invalid; mô hình vẫn gửi params mà khác bản đã xem ⇒
+//     needs_input confirm_params_changed, token CÒN dùng được; khớp ⇒ phase 'apply' gửi đúng bản đã giải + expectedBasis xuống SQL
+//     (không giải tên lần hai); SQL tính lại basis, lệch ⇒ state_changed. Token chỉ mất khi đổi thành công, hết hạn, trình ở kết nối /
+//     thao tác khác (như trước), hoặc khi đã bị trình kèm params khác rồi cùng kết nối + thao tác xem trước lại (confirm-guard.mjs issue scope).
+//   Bảng kê (expense.statement_create, không token): sau «ok» chỉ gửi params {orderId} ⇒ thay bằng kế hoạch đã giữ (expense-statement-plans.mjs).
 //   Mất phản hồi sau khi gửi lệnh ghi ⇒ action_outcome_unknown + requestId (broker), mô hình tra crm_action_status. Cờ "chưa
 //     rõ" chỉ tắt khi phản hồi ĐỦ KHUÔN (mục 12.1): lệnh ghi đã gửi mà phản hồi lệch khuôn vẫn là action_outcome_unknown, không
 //     bao giờ là lỗi chung (mô hình sẽ gọi lại với requestId mới ⇒ ghi trùng). Kết cục applied (đã ghi) KHÔNG tắt cờ: lỗi của
@@ -23,8 +28,9 @@ import { expenseStatementTotalsProblem, normalizeExpenseStatementInput } from '.
 import { statementPreview, statementPreviewText, statementReceipt } from './expense-statement-receipt.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
 import { ACTION_TOOL_SHAPE, CONFIRM_INVALID_DETAILS, NAME_FIELDS, NAME_WHYS, RequestIdShapeError, actionEnvelope, actionToolRoute, actionTools,
-  confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail, statementAwaitingReply } from './action-contract.mjs';
+  confirmParamsChanged, confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail, statementAwaitingReply } from './action-contract.mjs';
 import { confirmBinding, createConfirmStore, splitConfirmField } from './confirm-guard.mjs';
+import { STATEMENT_PLAN_MISSING, createStatementPlans, statementOrderOnly } from './expense-statement-plans.mjs';
 import { PLAIN_REPLY_CONSENT, consentAuditText, consentClear, consentRequired } from './consent-guard.mjs';
 import { applyDatePhrases } from './vn-relative-date.mjs';
 import { collectGuard, unpaidNoteDetail } from './collect-guard.mjs';
@@ -48,6 +54,8 @@ const data = value => plain(value) && Reflect.ownKeys(value).every(key => typeof
 const exact = (value, required, optional = []) => data(value) && required.every(key => Object.hasOwn(value, key)) &&
   Object.keys(value).every(key => required.includes(key) || optional.includes(key));
 const emptyReceipt = value => data(value) && Object.keys(value).length === 0 && Object.isFrozen(value);
+// Lượt xác nhận: params vắng / null / {} = không gửi (Đợt 1 xác nhận bằng mã — mô hình làm theo "không gửi params" mà vẫn để object rỗng).
+const sentParams = value => value !== undefined && value !== null && !(plain(value) && Reflect.ownKeys(value).length === 0);
 const content = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }], isError: false });
 // max = ĐIỂM MÃ, như SQL cắt / đếm (left(w, 300), char_length): đếm .length UTF-16 thì cảnh báo 300 ký tự có emoji (SQL đã cắt đúng
 // trần) thành "sai khuôn" và hỏng cả bản xem trước (review C2). ≤ max điểm mã ⇒ ≤ 2·max đơn vị UTF-16: so .length trước, khỏi trải chuỗi dài.
@@ -108,8 +116,73 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
   const anyUsable = effective => catalog.ids.some(id => usable(effective, id));
   const definitions = Object.freeze(actionTools(catalog, shape));
   const confirms = createConfirmStore({ clock });
-  const binding = (connectionId, action, params, requestId) => confirmBinding([connectionId, action, canonicalJson(params), requestId]);
+  const statementPlans = createStatementPlans({ clock });
+  // Khoá binding của token: [kết nối, thao tác, params chuẩn hoá (chuỗi canonicalJson), requestId lúc cấp] — như trước Đợt 1. Lượt xác nhận
+  // dựng lại khoá từ params + requestId CỦA BẢN GHI CHỜ và kết nối + thao tác của lượt này ⇒ khớp đúng khi token là của chính kết nối +
+  // thao tác này (params mô hình gửi lại, nếu có, chỉ để so — confirmFromToken). Phạm vi (scope) = [kết nối, thao tác] cho confirm-guard issue.
+  const bindingOf = (connectionId, action, canonical, requestId) => confirmBinding([connectionId, action, canonical, requestId]);
+  const scopeOf = (connectionId, action) => confirmBinding([connectionId, action]);
   const mint = () => { const value = mintRequestId(); if (typeof value !== 'string' || !UUID.test(value)) fail('backend_unavailable'); return value; };
+
+  // Đợt 1 xác nhận bằng mã (09/12/2026; sự cố 08/12 trên production: expense.create 23 khoản, «ok» của người dùng, lượt xác nhận mô hình gõ
+  // lại params lệch đúng một chữ ở dòng 23 ⇒ confirmation_invalid, token bị đốt, xem trước lại, lặp hai lần, 0 phiếu). Lượt kèm confirmToken
+  // chỉ cần {action, confirmToken} (+ consentText khi thao tác đòi): params, requestId, đầu vào đã giải, basis, params đã quy đổi (cụm ngày,
+  // rào thu tiền, rào giờ giữ phòng — sqlParams) lấy từ bản ghi chờ ⇒ ghi ĐÚNG bản đã xem trước. Thứ tự, token chưa tiêu cho tới bước cuối:
+  //   1. tra bản ghi (confirm-guard.mjs lookup; C3n lookupNear khi token chép lệch): không có / hết hạn / của kết nối hay thao tác khác ⇒
+  //      confirmation_invalid (hai ca sau vẫn đốt token như trước);
+  //   2. mô hình vẫn gửi params: trùng (canonical) ⇒ như không gửi; khác ⇒ needs_input confirm_params_changed (KẾT QUẢ thường, không phải lỗi:
+  //      rào "3 lỗi liên tiếp" của Hermes), token còn dùng được, bản ghi bị mark() — xem trước lại cùng thao tác thì token cũ bị bỏ;
+  //   3. rào lời đồng ý (consent-guard.mjs) ⇒ consent_unclear; 4. lượt 14 applyTooLate ⇒ timeout; 5. take() ⇒ gửi lệnh ghi.
+  // Trả yêu cầu apply, hoặc null khi đã đặt plan.immediate (needs_input, chưa đổi token).
+  function confirmFromToken(plan, identity, action) {
+    const bound = payload => bindingOf(identity.row.id, action.id, payload?.params, payload?.requestId);
+    let held = confirms.lookup(plan.confirmToken, bound);
+    // C3n (nghiệm thu TC c3m 27/10): token không có trong sổ (mô hình chép lệch) ⇒ khớp gần đúng với bản xem trước DUY NHẤT cùng kết nối +
+    // thao tác + 8 ký tự đầu; dòng audit prepared của lượt ghi mang confirmTokenFix (chuỗi mô hình gửi không vào sổ).
+    if (!held.ok && held.why === 'unknown') {
+      const near = confirms.lookupNear(plan.confirmToken, bound);
+      if (near.ok) held = near;
+    }
+    if (!held.ok) invalidConfirm(held.why === 'expired' ? 'expired' : 'unknown');
+    const issued = held.payload;
+    if (!data(issued) || issued.action !== action.id || typeof issued.requestId !== 'string' || !UUID.test(issued.requestId) ||
+        typeof issued.params !== 'string' || !data(issued.sqlParams)) invalidConfirm('unknown');
+    if (sentParams(plan.params)) {
+      const checked = validateActionParams(action, plan.params);
+      if (!checked.ok || canonicalJson(checked.value) !== issued.params) {
+        held.mark();
+        plan.immediate = confirmParamsChanged({ action: action.id, consent: issued.saleNotice === true ? 'reversible' : consentNote(action) });
+        return null;
+      }
+    }
+    // Lượt 12 Hợp đồng (rào đồng ý, consent-guard.mjs): thao tác không lùi được chỉ đổi token khi consentText là lời đồng ý rõ của người dùng;
+    // không thì needs_input consent_unclear TRƯỚC khi đổi token (người dùng đáp "ok" thì token còn hạn vẫn dùng được). Câu đã qua rào vào sổ
+    // audit của host cùng dòng prepared của lượt ghi (dãy số dài bị che). PS-K03: cả thao tác reversible khai confirm: 'always' (khoá tạm
+    // phòng), với luật chặt hơn — câu đáp thuần (replyRule): câu nêu phòng / toà / số giờ (câu ra lệnh, kể cả mở đầu bằng "ok") hay câu chỉ
+    // chọn mức không đổi được token tự xin trong cùng lượt; câu lệnh trống đối tượng ("giữ đi em") và câu bịa thì không chặn được. Báo trả
+    // kèm saleRevision (Sale) cũng đòi lời đồng ý — cờ lấy từ bản ghi chờ, không từ params mô hình gửi lại.
+    const saleNotice = issued.saleNotice === true;
+    const consenting = saleNotice || consentRequired(action), floored = consenting && action.class === 'reversible';
+    if (consenting && !(floored ? replyRule(action).clear(plan.consentText) : consentClear(plan.consentText))) {
+      plan.immediate = needsInput({ action: action.id, reason: 'consent_unclear', ...(floored ? { detail: replyRule(action).detail } : {}) });
+      return null;
+    }
+    if (applyTooLate(plan)) fail('timeout');
+    if (!held.take()) invalidConfirm('unknown');
+    if (held.near) plan.confirmTokenFix = Object.freeze({ action: action.id, requestId: issued.requestId });
+    // Thu chi lượt 16 (nghiệm thu C3d: bot chép requestId thiếu một ký tự): requestId của lượt xác nhận là của bản ghi chờ; mô hình chép
+    // thiếu / sai khuôn / khác ⇒ vẫn ghi đúng, dòng audit prepared ghi requestIdFix.
+    if (plan.requestId !== issued.requestId) plan.requestIdFix = Object.freeze({ action: action.id, requestId: issued.requestId,
+      supplied: plan.requestId !== undefined ? 'different' : plan.requestIdMalformed ? 'malformed' : 'missing' });
+    plan.requestId = issued.requestId;
+    plan.params = JSON.parse(issued.params);
+    plan.sqlParams = issued.sqlParams;
+    plan.saleNotice = saleNotice;
+    plan.dateNotes = Array.isArray(issued.dateNotes) ? issued.dateNotes : [];
+    if (consenting) plan.consent = Object.freeze({ action: action.id, requestId: plan.requestId, text: consentAuditText(plan.consentText) });
+    plan.phase = 'apply';
+    return { op: 'run', action: action.id, phase: 'apply', requestId: plan.requestId, params: issued.sqlParams, resolved: issued.resolved, basis: issued.basis };
+  }
 
   function needsFromOutcome(plan, outcome) {
     // item (Công việc Mốc 4, lô task.create_batch): số mục 1–20 của MỤC ĐẦU TIÊN chưa ổn; câu chi tiết nêu "Mục #n: …".
@@ -213,7 +286,29 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       // …"); còn lại (khoá chưa bật, SQL chưa có dòng của thao tác, không có ảnh chụp) ⇒ action_disabled như trước.
       if (!usable(identity.effective, action.id))
         throw actionRejected(alive(action.id) && permissionGaps?.lacks(identity.contextVersion, action.key) === true ? 'forbidden' : 'action_disabled');
-      const checked = validateActionParams(action, plan.params);
+      const statement = action.id === 'expense.statement_create';
+      plan.class = action.class;
+      // Đợt 1 xác nhận bằng mã: lượt kèm confirmToken ghi ĐÚNG bản đã xem trước (confirmFromToken). Bảng kê không có token: đi tiếp
+      // xuống dưới và bị từ chối như cũ.
+      if (plan.confirmToken !== undefined && !statement) {
+        const request = confirmFromToken(plan, identity, action);
+        if (request === null) return Object.freeze({});
+        const receipt = await service.prepareAction(token, Object.freeze(request), { signal });
+        if (!emptyReceipt(receipt)) fail('backend_unavailable');
+        return receipt;
+      }
+      let supplied = plan.params;
+      // Đợt 1: sau «ok», lượt ghi bảng kê chỉ gửi params {orderId} ⇒ thay bằng kế hoạch connector giữ từ lượt SQL trả bản xem trước
+      // (expense-statement-plans.mjs); SQL vẫn tự quyết ghi hay trả lại bản xem trước. Không có bản giữ ⇒ hỏi gửi lại đủ kế hoạch.
+      if (statement && statementOrderOnly(supplied)) {
+        if (plan.confirmToken !== undefined || plan.consentText !== undefined) fail('invalid_request');
+        supplied = statementPlans.get(identity.row.id, supplied.orderId);
+        if (supplied === null) {
+          plan.immediate = needsInput({ action: action.id, reason: 'invalid_params', detail: STATEMENT_PLAN_MISSING });
+          return Object.freeze({});
+        }
+      }
+      const checked = validateActionParams(action, supplied);
       // Lượt 13 Công việc: danh sách khai overflow dài quá ⇒ lý do riêng (vd batch_too_large "chia lô") kèm số mục đã gửi, không phải
       // invalid_params chung (mô hình đọc thành "thiếu tham số" rồi thử lại y như cũ).
       if (!checked.ok) {
@@ -223,9 +318,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
           : needsInput({ action: action.id, reason: 'invalid_params', detail: checked.detail });
         return Object.freeze({});
       }
-      const statement = action.id === 'expense.statement_create';
       plan.params = statement ? normalizeExpenseStatementInput(checked.value) : checked.value;
-      plan.class = action.class;
       if (statement) {
         if (!UUID.test(plan.params.orderId) || plan.confirmToken !== undefined || plan.consentText !== undefined ||
             (plan.requestId !== undefined && plan.requestId !== plan.params.orderId)) fail('invalid_request');
@@ -238,8 +331,9 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         plan.requestId = plan.params.orderId;
       }
       // Lượt 15 (vn-relative-date.mjs): cụm ngày NGUYÊN VĂN (deadlinePhrase / datePhrase) ⇒ connector tự quy đổi theo giờ VN, tuần bắt
-      // đầu thứ Hai, ghi đè ngày mô hình tự tính; SQL nhận params đã đổi (không còn cụm), token vẫn gắn params mô hình gửi (hai lượt
-      // gửi y nguyên ⇒ cùng khoá, cùng kết quả đổi). Không hiểu cụm ⇒ hỏi lại ngày, không đoán.
+      // đầu thứ Hai, ghi đè ngày mô hình tự tính; SQL nhận params đã đổi (không còn cụm), token gắn params mô hình gửi. Đợt 1 xác nhận
+      // bằng mã: bản ghi chờ giữ luôn params ĐÃ ĐỔI (sqlParams) ⇒ lượt xác nhận gửi đúng ngày đã xem, kể cả khi qua nửa đêm. Không hiểu
+      // cụm ⇒ hỏi lại ngày, không đoán.
       // Keep the Sale snapshot in the confirmation token binding, outside the contract RPC's parameter schema.
       const { saleRevision, ...noticeParams } = plan.params;
       plan.saleNotice = action.id === 'contract.notice_set' && saleRevision !== undefined;
@@ -255,7 +349,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       }
       plan.sqlParams = dated.params; plan.dateNotes = dated.notes;
       // C3j (collect-guard.mjs): lần thu mà ghi chú nói khoản đó CHƯA trả ⇒ hỏi lại, không gửi gì xuống SQL; tên sổ là nhãn ứng viên
-      // ("HKDHUY — thanh toán (TT)") ⇒ phần mã. Áp cho cả hai lượt (lượt đồng ý gửi y nguyên ⇒ cùng kết quả). askUser (review #369):
+      // ("HKDHUY — thanh toán (TT)") ⇒ phần mã. Áp ở lượt xem trước; lượt xác nhận gửi đúng kết quả đã lưu trong bản ghi chờ. askUser (review #369):
       // hướng dẫn "hỏi lại người dùng", không phải "tự sửa" của invalid_params — bot tự bỏ câu "chưa…" rồi gọi lại là ghi thu sai (TC-A03).
       const guarded = collectGuard(action.id, plan.sqlParams);
       if (guarded.unpaid !== null) {
@@ -264,56 +358,18 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       }
       plan.sqlParams = guarded.params;
       // PS-K03 (room-lock-guard.mjs): giữ phòng số giờ ngoài 6 / 12 / 24 ⇒ hỏi lại người dùng chọn mức (askUser), không gửi gì xuống SQL —
-      // trước đây SQL trả invalid_params chung, mô hình tự đổi 8 thành 12 rồi gọi lại và phòng bị khoá sai thời gian. Áp cho cả hai lượt.
+      // trước đây SQL trả invalid_params chung, mô hình tự đổi 8 thành 12 rồi gọi lại và phòng bị khoá sai thời gian. Áp ở lượt xem trước.
       const offHours = roomLockGuard(action.id, plan.sqlParams).offHours;
       if (offHours !== null) {
         plan.immediate = needsInput({ action: action.id, reason: 'invalid_params', detail: roomLockHoursDetail(offHours), askUser: true });
         return Object.freeze({});
       }
-      let request;
-      if (plan.confirmToken !== undefined) {
-        // Lượt 12 Hợp đồng (rào đồng ý, consent-guard.mjs): thao tác không lùi được chỉ đổi token khi consentText là lời đồng ý rõ của người
-        // dùng; không thì needs_input consent_unclear TRƯỚC khi đổi token (người dùng đáp "ok" thì token còn hạn vẫn dùng được). Câu đã qua
-        // rào vào sổ audit của host cùng dòng prepared của lượt ghi (dãy số dài bị che). PS-K03: cả thao tác reversible khai confirm: 'always'
-        // (khoá tạm phòng), với luật chặt hơn — câu đáp thuần (replyRule): câu nêu phòng / toà / số giờ (câu ra lệnh, kể cả mở đầu bằng "ok")
-        // hay câu chỉ chọn mức không đổi được token tự xin trong cùng lượt; câu lệnh trống đối tượng ("giữ đi em") và câu bịa thì không chặn được.
-        const consenting = plan.saleNotice || consentRequired(action), floored = consenting && action.class === 'reversible';
-        if (consenting && !(floored ? replyRule(action).clear(plan.consentText) : consentClear(plan.consentText))) {
-          plan.immediate = needsInput({ action: action.id, reason: 'consent_unclear', ...(floored ? { detail: replyRule(action).detail } : {}) });
-          return Object.freeze({});
-        }
-        if (applyTooLate(plan)) fail('timeout');
-        // Thu chi lượt 16 (nghiệm thu C3d: bot chép requestId thiếu một ký tự ⇒ invalid_request, rồi tra trạng thái bằng mã sai): requestId của
-        // lượt xác nhận lấy theo bản ghi của token. Khoá vẫn là [kết nối, thao tác, params chuẩn hoá, requestId lúc cấp] — token của kết nối /
-        // thao tác / params khác vẫn lệch như trước; chỉ requestId mô hình chép (thiếu, sai khuôn, khác) không còn làm hỏng lượt đồng ý. Lệch ⇒
-        // dùng requestId của token và ghi requestIdFix vào dòng audit prepared.
-        const bound = payload => binding(identity.row.id, action.id, plan.params, payload?.requestId);
-        let redeemed = confirms.redeem(plan.confirmToken, bound);
-        // C3n (nghiệm thu TC c3m 27/10): token không có trong sổ (mô hình chép lệch) ⇒ khớp gần đúng với bản xem trước DUY NHẤT cùng khoá
-        // binding + 8 ký tự đầu (confirm-guard.mjs redeemNear); khớp ⇒ dòng audit prepared ghi confirmTokenFix (chuỗi mô hình gửi không vào sổ).
-        if (!redeemed.ok && redeemed.why === 'unknown') {
-          const near = confirms.redeemNear(plan.confirmToken, bound);
-          if (near.ok) { redeemed = near; plan.confirmTokenFix = Object.freeze({ action: action.id, requestId: near.payload?.requestId }); }
-        }
-        if (!redeemed.ok) invalidConfirm(redeemed.why === 'expired' ? 'expired' : redeemed.why !== 'mismatch' || redeemed.payload?.action !== action.id ? 'unknown'
-          : redeemed.payload?.params !== canonicalJson(plan.params) ? 'params' : 'unknown');
-        const issuedRequestId = redeemed.payload?.requestId;
-        if (typeof issuedRequestId !== 'string' || !UUID.test(issuedRequestId)) invalidConfirm('unknown');
-        if (plan.requestId !== issuedRequestId) plan.requestIdFix = Object.freeze({ action: action.id, requestId: issuedRequestId,
-          supplied: plan.requestId !== undefined ? 'different' : plan.requestIdMalformed ? 'malformed' : 'missing' });
-        plan.requestId = issuedRequestId;
-        if (consenting) plan.consent = Object.freeze({ action: action.id, requestId: plan.requestId, text: consentAuditText(plan.consentText) });
-        plan.phase = 'apply';
-        request = { op: 'run', action: action.id, phase: 'apply', requestId: plan.requestId, params: plan.sqlParams,
-          resolved: redeemed.payload.resolved, basis: redeemed.payload.basis };
-      } else {
-        plan.requestId ??= mint();
-        // previewFirst: money / irreversible và thao tác reversible khai confirm: 'always' ⇒ 'preview' (SQL trả applied cho lượt này là
-        // khuôn lệch — xem finish); còn lại 'auto' theo chính sách DB.
-        // Only the signed DM statement has an independent worker-issued order and a server-bound grant.
-        plan.phase = !statement && (plan.saleNotice || previewFirst(action)) ? 'preview' : 'auto';
-        request = { op: 'run', action: action.id, phase: plan.phase, requestId: plan.requestId, params: plan.sqlParams };
-      }
+      plan.requestId ??= mint();
+      // previewFirst: money / irreversible và thao tác reversible khai confirm: 'always' ⇒ 'preview' (SQL trả applied cho lượt này là
+      // khuôn lệch — xem finish); còn lại 'auto' theo chính sách DB.
+      // Only the signed DM statement has an independent worker-issued order and a server-bound grant.
+      plan.phase = !statement && (plan.saleNotice || previewFirst(action)) ? 'preview' : 'auto';
+      const request = { op: 'run', action: action.id, phase: plan.phase, requestId: plan.requestId, params: plan.sqlParams };
       const receipt = await service.prepareAction(token, Object.freeze(request), { signal });
       if (!emptyReceipt(receipt)) fail('backend_unavailable');
       return receipt;
@@ -368,6 +424,8 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
           if (!exact(outcome, ['kind', 'preview'])) fail('backend_unavailable');
           let preview;
           try { preview = statementPreview(outcome.preview, plan.params); } catch { fail('backend_unavailable'); }
+          // Đợt 1 xác nhận bằng mã: giữ đúng kế hoạch vừa được xem trước ⇒ sau «ok» mô hình chỉ gửi params {orderId}.
+          statementPlans.keep(identity.row.id, plan.params.orderId, plan.params);
           // Đợt 4: có dòng thu hồi ⇒ kèm tin xem trước dựng tất định (gửi nguyên văn).
           const text = preview.incomes === undefined ? undefined : statementPreviewText(preview, plan.params.period);
           return known(content(statementAwaitingReply({ action: plan.action, requestId: plan.requestId, preview, text })));
@@ -377,10 +435,14 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
             !(outcome.warnings === undefined || (Array.isArray(outcome.warnings) && outcome.warnings.length <= 10 && outcome.warnings.every(item => shortText(item, 300))))) fail('backend_unavailable');
         // 'auto' chỉ trả bản xem trước khi cần xác nhận (không cần thì SQL đã ghi và trả applied).
         if (plan.phase === 'auto' && outcome.confirm !== 'required') fail('backend_unavailable');
-        const issued = confirms.issue(binding(identity.row.id, plan.action, plan.params, plan.requestId),
-          // requestId / params (lượt 14), action (lượt 16): để nói phần lệch khi token bị trình sai; requestId còn là requestId của lượt xác nhận
-          // (lượt 16). Không gửi xuống SQL, không tới mô hình.
-          { resolved: structuredClone(outcome.resolved), basis: outcome.basis, requestId: plan.requestId, params: canonicalJson(plan.params), action: plan.action });
+        const canonical = canonicalJson(plan.params);
+        const issued = confirms.issue(bindingOf(identity.row.id, plan.action, canonical, plan.requestId),
+          // Bản ghi chờ = đúng bản người dùng xem (Đợt 1 xác nhận bằng mã): requestId, params chuẩn hoá (để dựng lại khoá + so khi mô hình
+          // vẫn gửi params), params đã quy đổi gửi xuống SQL (sqlParams: cụm ngày tính theo đồng hồ LÚC XEM TRƯỚC), câu đọc lại ngày,
+          // cờ báo trả kèm Sale, đầu vào đã giải + basis. Không tới mô hình.
+          { resolved: structuredClone(outcome.resolved), basis: outcome.basis, requestId: plan.requestId, params: canonical, action: plan.action,
+            sqlParams: structuredClone(plan.sqlParams), dateNotes: [...(plan.dateNotes ?? [])], saleNotice: plan.saleNotice === true },
+          undefined, scopeOf(identity.row.id, plan.action));
         // Câu "Hiểu '…' là thứ … dd/mm/yyyy" của cụm ngày (lượt 15) đứng đầu cảnh báo để bot đọc lại cho người dùng.
         const warnings = [...(plan.dateNotes ?? []), ...(outcome.warnings ?? [])].slice(0, 10);
         return known(content(confirmationRequired({ action: plan.action, requestId: plan.requestId, preview: outcome.preview, warnings,
@@ -392,6 +454,8 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         // SQL ĐÃ GHI: KHÔNG tắt cờ "chưa rõ" (khác mọi nhánh trên) — broker còn có thể hỏng SAU finalize (quá cỡ, hết giờ đúng
         // lúc trả); khi đó vẫn phải là action_outcome_unknown + requestId để mô hình tra crm_action_status thay vì gọi lại với
         // requestId mới ⇒ ghi trùng (như họ phiếu chi cũ, broker.mjs). Kết quả quá cỡ ⇒ applied gọn.
+        // Đợt 1: bảng kê đã ghi ⇒ bỏ bản giữ (lệnh không ghi được lần hai; tra lại bằng crm_action_status).
+        if (plan.action === 'expense.statement_create') statementPlans.drop(identity.row.id, plan.requestId);
         const result = present(plan.action, outcome.result, plan.params), fits = fitsApplied(result);
         return content({ outcome: 'applied', applied: true, action: plan.action, requestId: plan.requestId, result: fits ? result : null,
           ...(fits ? {} : { resultOmitted: true }), link: outcome.link ?? null, ...(plan.dateNotes?.length ? { notes: plan.dateNotes } : {}) });

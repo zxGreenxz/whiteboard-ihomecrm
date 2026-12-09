@@ -154,11 +154,20 @@ test('đăng Sale gắn xác nhận với ngày và phiên bản giá/nội th�
     requestId: first.requestId, confirmToken: first.confirmToken, consentText });
   assert.equal((await confirm('chưa ghi')).reason, 'consent_unclear');
   assert.equal((await confirm('ok, đổi giá 4 triệu')).reason, 'consent_unclear');
-  await assert.rejects(confirm('ok', { saleRevision: 'c'.repeat(32) }), { code: 'confirmation_invalid' });
+  // Đợt 1 xác nhận bằng mã: saleRevision khác bản đã xem ⇒ chưa ghi, token chưa tiêu (needs_input, không phải lỗi); xem trước lại thì token
+  // đã bị trình kèm nội dung khác bị bỏ.
+  const changed = await confirm('ok', { saleRevision: 'c'.repeat(32) });
+  assert.deepEqual([changed.outcome, changed.reason, changed.applied], ['needs_input', 'confirm_params_changed', false]);
+  assert.match(changed.huongDan, /kèm consentText = nguyên văn lời đồng ý/);
   assert.equal(env.requests.filter(r => r.phase === 'apply').length, 0);
+  const stale = first;
   first = await env.call('crm_action_run', { action, params });
-  assert.equal((await confirm('đồng ý')).outcome, 'applied');
+  await assert.rejects(env.call('crm_action_run', { action, confirmToken: stale.confirmToken, consentText: 'đồng ý' }), { code: 'confirmation_invalid' });
+  // Lượt xác nhận chỉ action + confirmToken: báo trả kèm Sale vẫn đòi lời đồng ý (cờ theo bản ghi chờ, không theo params mô hình gửi lại).
+  assert.equal((await env.call('crm_action_run', { action, confirmToken: first.confirmToken })).reason, 'consent_unclear');
+  assert.equal((await env.call('crm_action_run', { action, confirmToken: first.confirmToken, consentText: 'đồng ý' })).outcome, 'applied');
   assert.equal(env.requests.filter(r => r.phase === 'apply').length, 1);
+  assert.deepEqual(env.requests.at(-1).params, { buildingName: 'Toà A', roomName: '301', date: '2027-01-03' }, 'saleRevision không xuống SQL');
 });
 
 test('PS-K03 khoá tạm qua danh mục thật: 8 giờ ⇒ hỏi chọn mức, không gửi SQL; 12 giờ ⇒ xem trước, lời đồng ý rõ mới khoá; bỏ khoá vẫn ghi thẳng', async t => {

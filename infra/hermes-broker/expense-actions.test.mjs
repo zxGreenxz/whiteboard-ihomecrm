@@ -7,6 +7,7 @@ import { createDependencyScope } from './dependency-scope.mjs';
 import { createActionCatalog, validateActionParams } from './action-catalog.mjs';
 import { createActionRuntime } from './action-runtime.mjs';
 import { statementReceipt } from './expense-statement-receipt.mjs';
+import { STATEMENT_PLAN_MISSING } from './expense-statement-plans.mjs';
 import { ACTION_REASONS } from './action-reasons.mjs';
 import { HERMES_ACTION_CAPABILITIES } from './capability-contract.mjs';
 import { EXPENSE_ACTIONS, EXPENSE_APPROVE, EXPENSE_APPROVE_MAX, EXPENSE_CANCEL, EXPENSE_CREATE, EXPENSE_CREATE_KEY, EXPENSE_EDIT, EXPENSE_NOTE, EXPENSE_RPC, expenseCatalog } from './expense-actions-contract.mjs';
@@ -15,27 +16,29 @@ import { EXPENSE_ACTIONS, EXPENSE_APPROVE, EXPENSE_APPROVE_MAX, EXPENSE_CANCEL, 
 // (lô ≤ 30 khoản), sàn xác nhận (create luôn xem trước dù SQL nói không cần; note ghi thẳng), một token cho cả lô, lượt 2 gửi
 // đúng bản đã giải + basis, needs_input cho hạng mục/sổ/mã phiếu không giải được, lý do riêng của trang tới mô hình.
 const id = n => `${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`;
-const TOKEN = `hc_${'A'.repeat(43)}`;
+const TOKEN = `hc_${'A'.repeat(43)}`, TOKEN_OTHER = `hc_${'B'.repeat(43)}`;
 const START = Date.parse('2026-10-22T05:00:00.000Z');
 const ITEM = { buildingName: '1392QT', roomName: '201', amount: 350_000, content: 'mua vòi nước', payee: 'anh thợ' };
 
 function setup(t, { action = [EXPENSE_CREATE_KEY], live, respond, limits } = {}) {
   const scope = createDependencyScope(); t.after(() => scope.close());
   const requests = [];
-  const identity = { row: { id: id('a'), assistantId: id('b'), userId: id('c'), organizationId: id('d'), expiresAt: START + 86_400_000,
+  // TOKEN_OTHER: kết nối thứ hai của cùng người dùng (Đợt 1 xác nhận bằng mã — bản giữ kế hoạch bảng kê theo kết nối).
+  const connectionOf = token => token === TOKEN_OTHER ? id('9') : id('a');
+  const identityOf = token => ({ row: { id: connectionOf(token), assistantId: id('b'), userId: id('c'), organizationId: id('d'), expiresAt: START + 86_400_000,
     epoch: 1, state: 'active', restrictions: { read: [], action } }, effective: { read: [], action }, isSuperadmin: false,
   policyEpoch: 'a'.repeat(64), contextVersion: 'b'.repeat(64), assistantScopeIds: [id('e')],
-  scopesByPermission: Object.fromEntries(action.map(key => [key, { buildingIds: [id('f')], cashbookIds: [] }])) };
+  scopesByPermission: Object.fromEntries(action.map(key => [key, { buildingIds: [id('f')], cashbookIds: [] }])) });
   let next = 0;
   const service = {
     async prepareAction(_token, request) { requests.push(structuredClone(request)); return Object.freeze({}); },
     async finalizeAction(_token, _receipt, hooks) { return respond(requests.at(-1), hooks); },
   };
   const runtime = createActionRuntime({ catalog: expenseCatalog(), live, service, clock: () => START, mintRequestId: () => id(String(++next)) });
-  const broker = createBroker({ authority: { identifyConnection: async () => ({ connectionId: id('a') }), resolve: async () => identity, checkUnchanged: async () => {} },
-    dependencyScope: scope, audit: async () => {}, clock: () => START, actions: runtime, limits });
-  const call = async (args, name = 'crm_action_run') => {
-    const result = await broker.callTool(TOKEN, name, args);
+  const broker = createBroker({ authority: { identifyConnection: async token => ({ connectionId: connectionOf(token) }), resolve: async token => identityOf(token),
+    checkUnchanged: async () => {} }, dependencyScope: scope, audit: async () => {}, clock: () => START, actions: runtime, limits });
+  const call = async (args, name = 'crm_action_run', token = TOKEN) => {
+    const result = await broker.callTool(token, name, args);
     assert.equal(result.isError, false);
     return JSON.parse(result.content[0].text);
   };
@@ -461,15 +464,98 @@ test('expense.create: luôn xem trước (sàn money) kể cả khi SQL nói kh�
   assert.deepEqual([first.outcome, first.applied, first.action], ['confirmation_required', false, 'expense.create']);
   assert.deepEqual(env.requests[0], { op: 'run', action: 'expense.create', phase: 'preview', requestId: id('1'), params });
   assert.deepEqual(first.warnings, ['Khoản 1: tiền không tròn nghìn']);
-  // Đổi một khoản sau khi xem ⇒ token không khớp, không gửi lệnh ghi.
+  // Đổi một khoản sau khi xem ⇒ không gửi lệnh ghi; Đợt 1 xác nhận bằng mã: needs_input (token còn), xem trước lại ⇒ token cũ bị bỏ.
   const changed = { items: [ITEM, { ...ITEM, buildingName: '44TL', amount: 500_000, content: 'điện lạnh' }] };
-  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', params: changed, requestId: first.requestId, confirmToken: first.confirmToken }),
-    error => error.code === 'confirmation_invalid');
+  const held = await env.call({ action: 'expense.create', params: changed, requestId: first.requestId, confirmToken: first.confirmToken });
+  assert.deepEqual([held.outcome, held.reason, held.applied], ['needs_input', 'confirm_params_changed', false]);
   assert.equal(env.requests.length, 1);
   const again = await env.call({ action: 'expense.create', params });
+  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', confirmToken: first.confirmToken }),
+    error => error.code === 'confirmation_invalid', 'token đã bị trình kèm nội dung khác rồi xem trước lại ⇒ bỏ');
   const applied = await env.call({ action: 'expense.create', params, requestId: again.requestId, confirmToken: again.confirmToken });
   assert.deepEqual([applied.outcome, applied.applied, applied.link], ['applied', true, '/income-expense']);
   assert.deepEqual(env.requests.at(-1), { op: 'run', action: 'expense.create', phase: 'apply', requestId: again.requestId, params, resolved: RESOLVED, basis: 'b'.repeat(32) });
+});
+
+// Đợt 1 xác nhận bằng mã — sự cố production 08/12/2026 (13:44:24 và 13:48:42 giờ VN): bảng 23 khoản expense.create, người dùng «ok»,
+// lượt xác nhận mô hình gõ lại params lệch một chữ ở dòng 23 («cốt khô» ⇒ «khô») ⇒ confirmation_invalid, token bị đốt, xem trước lại,
+// hai lần, 0 phiếu. Nay: lệch ⇒ chưa ghi, token còn; lượt chỉ action + confirmToken ⇒ đúng một lệnh ghi bản đã xem.
+test('Đợt 1 (b) sự cố 08/12: 23 khoản, lượt xác nhận lệch một chữ ở dòng 23 (hai lần) ⇒ không ghi, token còn; chỉ token ⇒ đúng một lệnh ghi 23 khoản đã xem', async t => {
+  const items = Array.from({ length: 23 }, (_, index) => ({ ...ITEM, amount: 100_000 + index * 1000,
+    content: index === 22 ? 'mua xi măng cốt khô' : `vật tư sửa chữa dòng ${index + 1}` }));
+  const resolved = { items: items.map(() => RESOLVED.items[0]) };
+  const vouchers = items.map((_, index) => ({ code: `PC2612${String(index + 1).padStart(3, '0')}`, statusText: 'Chờ duyệt' }));
+  const env = setup(t, { respond: request => request.phase === 'apply' ? { kind: 'applied', result: { vouchers }, link: '/income-expense' }
+    : { ...preview(), resolved } });
+  const first = await env.call({ action: 'expense.create', params: { items } });
+  assert.deepEqual([first.outcome, first.applied], ['confirmation_required', false]);
+  const retyped = { items: items.map((item, index) => index === 22 ? { ...item, content: 'mua xi măng khô' } : item) };
+  for (const attempt of [1, 2]) {
+    const held = await env.call({ action: 'expense.create', params: retyped, requestId: first.requestId, confirmToken: first.confirmToken });
+    assert.deepEqual([held.outcome, held.reason, held.applied], ['needs_input', 'confirm_params_changed', false], `lần ${attempt}`);
+    assert.match(held.huongDan, /CHỈ với action \+ confirmToken, KHÔNG gửi params/, `lần ${attempt}`);
+  }
+  assert.deepEqual(env.requests.map(request => request.phase), ['preview'], 'không lệnh ghi nào, không xem trước lại');
+  const applied = await env.call({ action: 'expense.create', confirmToken: first.confirmToken });
+  assert.deepEqual([applied.outcome, applied.applied, applied.requestId], ['applied', true, first.requestId]);
+  assert.deepEqual(env.requests.map(request => request.phase), ['preview', 'apply'], 'đúng một lệnh ghi');
+  assert.deepEqual(env.requests[1], { op: 'run', action: 'expense.create', phase: 'apply', requestId: first.requestId, params: { items }, resolved,
+    basis: 'b'.repeat(32) });
+  assert.equal(env.requests[1].params.items[22].content, 'mua xi măng cốt khô', 'ghi đúng chữ đã xem');
+  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', confirmToken: first.confirmToken }),
+    error => error.code === 'confirmation_invalid', 'token một lần');
+  assert.equal(env.requests.length, 2);
+});
+
+// Đợt 1 xác nhận bằng mã (i): bảng kê không có token. Lượt đủ kế hoạch được SQL trả bản xem trước ⇒ connector giữ params đã chuẩn hoá
+// theo (kết nối, orderId) (expense-statement-plans.mjs); sau «ok» chỉ gửi params {orderId} ⇒ SQL nhận đúng kế hoạch đã xem.
+test('Đợt 1 (i) bảng kê: đủ kế hoạch ⇒ bản xem trước + giữ kế hoạch; chỉ orderId ⇒ SQL nhận đúng kế hoạch đã xem; chưa giữ / kết nối khác ⇒ needs_input', async t => {
+  const action = 'expense.statement_create', orderId = id('7');
+  const keys = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
+  const items = [{ sourceRow: 1, content: 'Vệ sinh máy lạnh', buildingName: 'Toà Thử', amount: 160000 },
+    { sourceRow: 2, content: 'Nạp gas máy lạnh', buildingName: 'Toà Thử', roomName: '201', amount: 250000 }];
+  const photos = ['a', 'b'].map(digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 100 }));
+  const totals = { count: 2, expense: 410000, offset: 0, paid: 410000 };
+  const params = { orderId, items, photos, totals };
+  const shown = { voucherCount: 2, totals, voucherDate: '2026-12-05', duplicates: [], rows: [
+    { sourceRow: 1, building: 'Toà Thử', amount: 160000, content: 'Vệ sinh máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' },
+    { sourceRow: 2, building: 'Toà Thử', room: '201', amount: 250000, content: 'Nạp gas máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' }],
+  line: 'Trả lời "ok" vào tin này để lập 2 phiếu chi, tổng 410.000 đ, ngày lập 05/12/2026 · mã XT-ACDE34' };
+  const result = { vouchers: items.map((item, index) => ({ sourceRow: item.sourceRow, amount: item.amount, voucherId: id(String(5 + index)),
+    code: `PCXT0${index + 1}`, photoCount: 2, approvalStatus: 'UNAPPROVED', postingStatus: 'PENDING' })), photoCount: 2, voucherCount: 2, totals, uploadId: id('4') };
+  let reply = 'preview';
+  const env = setup(t, { action: keys, respond: () => reply === 'preview' ? { kind: 'preview', preview: shown } : { kind: 'applied', result } });
+  // Chưa có bản giữ (connector vừa khởi động lại / chưa xem trước) ⇒ hỏi gửi lại đủ kế hoạch, không gọi SQL.
+  const missing = await env.call({ action, params: { orderId } });
+  assert.deepEqual([missing.outcome, missing.reason, missing.applied, missing.detail], ['needs_input', 'invalid_params', false, STATEMENT_PLAN_MISSING]);
+  assert.match(missing.detail, /gửi lại|ĐẦY ĐỦ kế hoạch như bản đã xem trước/);
+  assert.equal(env.requests.length, 0);
+  // Đủ kế hoạch (dòng 1 khác) rồi đủ kế hoạch đã sửa ⇒ hai bản xem trước; bản giữ là bản xem trước MỚI NHẤT.
+  const older = await env.call({ action, params: { ...params, items: [{ ...items[0], content: 'Vệ sinh máy lạnh tầng 2' }, items[1]] } });
+  const out = await env.call({ action, params });
+  for (const shownOut of [older, out]) assert.deepEqual([shownOut.outcome, shownOut.requestId], ['awaiting_reply', orderId]);
+  assert.match(out.huongDan, /gọi lại với params CHỈ \{"orderId"\}/);
+  assert.match(out.huongDan, /chuẩn bị lại hai ảnh bằng zalo_stage_voucher_photo/);
+  // Kết nối khác không dùng được bản giữ; token / câu đồng ý / requestId khác vẫn bị từ chối với lượt chỉ orderId.
+  const other = await env.call({ action, params: { orderId } }, 'crm_action_run', TOKEN_OTHER);
+  assert.deepEqual([other.outcome, other.detail], ['needs_input', STATEMENT_PLAN_MISSING]);
+  for (const extra of [{ consentText: 'ok' }, { confirmToken: 'cf_' + 'a'.repeat(43) }, { requestId: id('3') }])
+    await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action, params: { orderId }, ...extra }), { code: 'invalid_request' }, Object.keys(extra)[0]);
+  assert.equal(env.requests.length, 2);
+  // «ok» đã có: chỉ orderId ⇒ SQL nhận y hệt lượt đủ kế hoạch mới nhất (phase auto, requestId = orderId, params đã chuẩn hoá).
+  reply = 'applied';
+  const applied = await env.call({ action, params: { orderId }, requestId: orderId });
+  assert.deepEqual([applied.outcome, applied.result.voucherCount], ['applied', 2]);
+  assert.deepEqual(env.requests[2], env.requests[1], 'SQL nhận đúng kế hoạch của bản xem trước mới nhất');
+  assert.equal(env.requests[2].params.items[0].content, 'Vệ sinh máy lạnh');
+  // Đã ghi ⇒ bỏ bản giữ (lệnh không ghi được lần hai; tra lại bằng crm_action_status).
+  assert.equal((await env.call({ action, params: { orderId } })).detail, STATEMENT_PLAN_MISSING);
+  assert.equal(env.requests.length, 3);
+  // Kết nối khác tự xem trước thì có bản giữ riêng của nó.
+  reply = 'preview';
+  assert.equal((await env.call({ action, params }, 'crm_action_run', TOKEN_OTHER)).outcome, 'awaiting_reply');
+  assert.equal((await env.call({ action, params: { orderId } }, 'crm_action_run', TOKEN_OTHER)).outcome, 'awaiting_reply');
+  assert.deepEqual(env.requests[4], env.requests[3]);
 });
 
 test('expense.create: 30 khoản có biên nhận dài vẫn trả đủ mã khi ghi và khi tra lại', async t => {

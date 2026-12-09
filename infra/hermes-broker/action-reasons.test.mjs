@@ -12,15 +12,16 @@ import { createMcpHttpServer } from './mcp-http.mjs';
 // hình; thiếu/mơ hồ đầu vào là kết quả needs_input (không phải lỗi — rào 3 lần bị từ chối của Hermes, ca thử 21/10).
 const id = n => `${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`;
 
-test('danh sách đóng: 22 mã chung + khối riêng từng trang, mỗi mã một dạng/chỉ dẫn hợp lệ và một câu tĩnh không chứa số liệu hay ID', () => {
+test('danh sách đóng: 23 mã chung + khối riêng từng trang, mỗi mã một dạng/chỉ dẫn hợp lệ và một câu tĩnh không chứa số liệu hay ID', () => {
   assert.ok(Object.isFrozen(ACTION_REASONS) && ACTION_REASON_CODES.every(code => Object.isFrozen(ACTION_REASONS[code])));
-  // Mã của trang chỉ vào qua khối của trang (ACTION_PAGE_REASON_BLOCKS), nối sau 22 mã chung (lượt 11 thêm forbidden, lượt 12 Hợp đồng thêm consent_unclear), không trùng nhau.
+  // Mã của trang chỉ vào qua khối của trang (ACTION_PAGE_REASON_BLOCKS), nối sau 23 mã chung (lượt 11 thêm forbidden, lượt 12 Hợp đồng thêm consent_unclear, Đợt 1 xác nhận bằng mã
+  // thêm confirm_params_changed), không trùng nhau.
   const pages = Object.values(ACTION_PAGE_REASON_BLOCKS).flat();
   assert.equal(new Set(pages).size, pages.length, 'mã trang không trùng');
-  assert.deepEqual(ACTION_REASON_CODES.slice(22), pages);
-  const shared = ACTION_REASON_CODES.slice(0, 22), page = new Set(pages);
+  assert.deepEqual(ACTION_REASON_CODES.slice(23), pages);
+  const shared = ACTION_REASON_CODES.slice(0, 23), page = new Set(pages);
   assert.deepEqual(ACTION_INPUT_REASONS.filter(code => !page.has(code)), ['unknown_action', 'invalid_params', 'name_unresolved', 'reason_required',
-    'amount_out_of_range', 'date_out_of_range', 'not_found', 'consent_unclear']);
+    'amount_out_of_range', 'date_out_of_range', 'not_found', 'consent_unclear', 'confirm_params_changed']);
   assert.equal(ACTION_REJECT_REASONS.filter(code => !page.has(code)).length, 14);
   assert.ok(shared.every(code => !page.has(code)));
   // Trang Hợp đồng (HOP-DONG-THAO-TAC-GHI.md mục 5): 7 mã needs_input (gồm renew_batch_empty của Mốc 6) + 8 mã rejected (lượt 12: room_has_new_contract).
@@ -78,11 +79,11 @@ test('danh sách đóng: 22 mã chung + khối riêng từng trang, mỗi mã m�
   assert.equal(ACTION_REASONS.learning_not_pending.form, 'needs_input');
   assert.deepEqual([ACTION_REASONS.learning_digest_outside_window.form, ACTION_REASONS.learning_digest_outside_window.retry], ['rejected', 'never']);
   assert.match(ACTION_REASONS.learning_digest_outside_window.text, /Không gọi lại, không tự soạn tin.*\[SILENT\].*21:00/);
-  // Đúng sáu khối theo thứ tự gộp (Thu chi, Hợp đồng, Công việc, Hoá đơn, Sale, Bài học); tổng = 22 chung + 5 Thu chi + 15 Hợp đồng
+  // Đúng sáu khối theo thứ tự gộp (Thu chi, Hợp đồng, Công việc, Hoá đơn, Sale, Bài học); tổng = 23 chung + 5 Thu chi + 15 Hợp đồng
   // + 7 Công việc + 28 Hoá đơn + 7 Sale + 16 Bài học (Đợt 5: + 9 hỏi lại — gồm learning_rule_text_unstable của review #595 lượt 3 —, + 5 lỗi thật).
   assert.deepEqual(Object.keys(ACTION_PAGE_REASON_BLOCKS), ['expense', 'contract', 'task', 'invoice', 'sale', 'learning']);
-  assert.equal(ACTION_REASON_CODES.length, 22 + 5 + 15 + 7 + 28 + 7 + 16);
-  assert.equal(ACTION_INPUT_REASONS.length, 8 + 7 + 2 + 9 + 1 + 9);
+  assert.equal(ACTION_REASON_CODES.length, 23 + 5 + 15 + 7 + 28 + 7 + 16);
+  assert.equal(ACTION_INPUT_REASONS.length, 9 + 7 + 2 + 9 + 1 + 9);
   assert.equal(ACTION_REJECT_REASONS.length, 14 + 5 + 8 + 5 + 19 + 7 + 1 + 5);
   assert.deepEqual([...ACTION_INPUT_REASONS, ...ACTION_REJECT_REASONS].sort(), [...ACTION_REASON_CODES].sort(), 'mỗi mã đúng một dạng');
   const texts = new Set();

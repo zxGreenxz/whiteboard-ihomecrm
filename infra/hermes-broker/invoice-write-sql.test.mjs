@@ -870,11 +870,12 @@ test('J06: số tiền khớp đúng số còn nợ của MỘT hoá đơn mở 
       const result = await broker.callTool(TOKEN, 'crm_action_run', args); assert.equal(result.isError, false); return JSON.parse(result.content[0].text);
     };
 
-    // Mô hình đổi kỳ ở lượt xác nhận (params khác bản đã xem) ⇒ token không khớp; không lệnh ghi nào xuống SQL.
+    // Mô hình đổi kỳ ở lượt xác nhận (params khác bản đã xem) ⇒ chưa ghi (Đợt 1 xác nhận bằng mã: needs_input confirm_params_changed, token
+    // còn); không lệnh ghi nào xuống SQL.
     const drafted = await call({ action: 'invoice.collect', params });
     assert.equal(drafted.outcome, 'confirmation_required');
-    await assert.rejects(broker.callTool(TOKEN, 'crm_action_run', { action: 'invoice.collect', params: { ...params, month: '2026-06' }, requestId: drafted.requestId,
-      confirmToken: drafted.confirmToken }), error => error.code === 'confirmation_invalid');
+    const changed = await call({ action: 'invoice.collect', params: { ...params, month: '2026-06' }, requestId: drafted.requestId, confirmToken: drafted.confirmToken });
+    assert.deepEqual([changed.outcome, changed.reason, changed.applied], ['needs_input', 'confirm_params_changed', false]);
     assert.deepEqual(requests.map(r => r.phase), ['preview']);
 
     // Đúng hai lượt của TC-J06.

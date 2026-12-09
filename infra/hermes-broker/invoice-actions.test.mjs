@@ -193,8 +193,9 @@ test('invoice.collect: luôn xem trước (sàn money) kể cả khi SQL nói kh
   const first = await env.call({ action: 'invoice.collect', params: ONE });
   assert.deepEqual([first.outcome, first.applied], ['confirmation_required', false]);
   assert.deepEqual(env.requests[0], { op: 'run', action: 'invoice.collect', phase: 'preview', requestId: id('1'), params: ONE });
-  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'invoice.collect', params: { ...ONE, amount: 1000000 }, requestId: first.requestId,
-    confirmToken: first.confirmToken }), error => error.code === 'confirmation_invalid', 'đổi số tiền sau khi xem ⇒ token không khớp');
+  // Đợt 1 xác nhận bằng mã: đổi số tiền sau khi xem ⇒ chưa ghi, needs_input confirm_params_changed (token còn, không phải lỗi).
+  const changed = await env.call({ action: 'invoice.collect', params: { ...ONE, amount: 1000000 }, requestId: first.requestId, confirmToken: first.confirmToken });
+  assert.deepEqual([changed.outcome, changed.reason, changed.applied], ['needs_input', 'confirm_params_changed', false], 'đổi số tiền sau khi xem ⇒ không ghi');
   assert.equal(env.requests.length, 1, 'không gửi lệnh ghi');
   const again = await env.call({ action: 'invoice.collect', params: ONE });
   const applied = await env.call({ action: 'invoice.collect', params: ONE, requestId: again.requestId, confirmToken: again.confirmToken });

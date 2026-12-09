@@ -125,6 +125,11 @@ export const ACTION_PLAN_CASES = Object.freeze([
   { when: 'mất phản hồi sau lệnh ghi (action_outcome_unknown)', next: 'crm_action_status', source: 'run',
     match: /action_outcome_unknown: crm_action_status cùng requestId, không gọi lại/ },
   { when: 'confirmation_required', next: 'không tự gọi lượt 2', source: 'confirmation_required', match: /chỉ khi họ đồng ý rõ ràng SAU khi xem/ },
+  // Đợt 1 xác nhận bằng mã (09/12/2026): lượt xác nhận chỉ gửi action + confirmToken; params gửi kèm mà lệch ⇒ needs_input, token còn.
+  { when: 'người dùng đồng ý bản xem trước', next: 'crm_action_run chỉ action + confirmToken', source: 'confirmation_required',
+    match: /CHỈ với action \+ confirmToken, KHÔNG gửi lại params/ },
+  { when: 'needs_input confirm_params_changed', next: 'đã đồng ý ⇒ chỉ action + confirmToken; muốn đổi ⇒ không kèm confirmToken', source: 'confirm_params_changed',
+    match: /token vẫn dùng được trong hạn\. Người dùng đã đồng ý bản xem trước ⇒ gọi lại crm_action_run CHỈ với action \+ confirmToken, KHÔNG gửi params[^]*muốn đổi nội dung ⇒ gọi lại không kèm confirmToken/ },
   { when: 'action_rejected state_changed (lỗi tạm, dữ liệu đổi)', next: 'crm_action_run không kèm confirmToken', source: 'run',
     match: /detail bảo xem trước lại thì gọi lại không kèm confirmToken/ },
   // Lượt 12 Hợp đồng (rào đồng ý): thao tác không lùi được, câu người dùng chưa phải lời đồng ý ⇒ hỏi lại, cùng token khi họ đồng ý.

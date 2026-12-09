@@ -13,7 +13,7 @@ import { CONFIRM_TTL_MS } from './confirm-guard.mjs';
 import { ROOM_LOCK_CONSENT } from './room-lock-guard.mjs';
 import { createCrmPermissionGaps } from './crm-permission-gaps.mjs';
 import { PROBE_CONFIRM, PROBE_KEY, PROBE_NOTE } from './action-probe-contract.mjs';
-import { CONTRACT_NOTICE_CANCEL, CONTRACT_ROOM_LOCK } from './contract-action-contract.mjs';
+import { CONTRACT_NOTICE_CANCEL, CONTRACT_RETURN, CONTRACT_ROOM_LOCK } from './contract-action-contract.mjs';
 
 // Vòng đời một lệnh ghi qua broker thật (NEN-CHUNG-THAO-TAC-GHI.md mục 3): needs_input là kết quả thường, sàn xác nhận
 // cho money, requestId do connector cấp, token một lần gắn nội dung, lượt 2 gửi bản đã giải + basis của lượt 1,
@@ -144,15 +144,22 @@ test('PS-K03 giữ phòng 8 giờ: hỏi chọn 6 / 12 / 24, không gửi SQL; m
   assert.deepEqual(env.audits.filter(event => event.consent).map(event => event.consent), [{ action: 'contract.room_lock', requestId: swapped.requestId, text: 'ok' }]);
 });
 
-test('giữ phòng: token của 12 giờ không khoá được giờ khác — 8 giờ vẫn là câu hỏi chọn mức, 6 giờ ⇒ confirmation_invalid (params)', async t => {
+// Đợt 1 xác nhận bằng mã: params gửi kèm token mà khác bản đã xem ⇒ needs_input confirm_params_changed (không phải lỗi), token còn; lượt chỉ
+// có action + confirmToken + consentText khoá đúng số giờ đã xem.
+test('giữ phòng: token của 12 giờ không khoá được giờ khác — 8 / 6 giờ kèm token ⇒ confirm_params_changed, token còn; chỉ token ⇒ khoá đúng 12 giờ', async t => {
   const env = lockEnv(t, LOCK_SQL);
   const preview = await env.call('crm_action_run', { action: 'contract.room_lock', params: { ...LOCK_PLACE, hours: 12 } });
-  const off = await env.call('crm_action_run', { action: 'contract.room_lock', params: { ...LOCK_PLACE, hours: 8 }, requestId: preview.requestId,
-    confirmToken: preview.confirmToken, consentText: 'ok' });
-  assert.deepEqual([off.outcome, off.reason], ['needs_input', 'invalid_params']);
-  await assert.rejects(env.broker.callTool(TOKEN_A, 'crm_action_run', { action: 'contract.room_lock', params: { ...LOCK_PLACE, hours: 6 },
-    requestId: preview.requestId, confirmToken: preview.confirmToken, consentText: 'ok' }), error => error.code === 'confirmation_invalid' && error.detail === CONFIRM_INVALID_DETAILS.params);
+  for (const hours of [8, 6]) {
+    const off = await env.call('crm_action_run', { action: 'contract.room_lock', params: { ...LOCK_PLACE, hours }, requestId: preview.requestId,
+      confirmToken: preview.confirmToken, consentText: 'ok' });
+    assert.deepEqual([off.outcome, off.reason, off.applied], ['needs_input', 'confirm_params_changed', false], String(hours));
+    assert.match(off.huongDan, /CHỈ với action \+ confirmToken, KHÔNG gửi params[^]*kèm consentText/, String(hours));
+  }
   assert.deepEqual(env.requests.map(([, request]) => request.phase), ['preview'], 'vẫn chưa có lệnh khoá');
+  const done = await env.call('crm_action_run', { action: 'contract.room_lock', confirmToken: preview.confirmToken, consentText: 'ok' });
+  assert.deepEqual([done.outcome, done.applied, done.requestId], ['applied', true, preview.requestId]);
+  assert.deepEqual(env.requests.at(-1)[1], { op: 'run', action: 'contract.room_lock', phase: 'apply', requestId: preview.requestId,
+    params: { ...LOCK_PLACE, hours: 12 }, resolved: { roomId: id('f') }, basis: 'b-12' });
 });
 
 // Note 1 (review #416, kịch bản người review chạy trên broker thật): câu ra lệnh MỞ ĐẦU bằng lời đồng ý. Trước: 8 giờ ⇒ hỏi lại, 12 giờ ⇒
@@ -291,28 +298,36 @@ test('lượt 14: lượt đồng ý tới khi trần cả lời gọi đã tiê
     applyBudgetMs: 500 }), /invalid_action_runtime/);
 });
 
-test('lượt 2 lệch bất cứ gì đã xem ⇒ confirmation_invalid, không ghi: nội dung, thao tác khác, kết nối khác, quá 10 phút, token sai dạng', async t => {
+test('lượt 2 lệch phạm vi đã xem ⇒ confirmation_invalid, không ghi: thao tác khác, kết nối khác, quá 10 phút, token sai dạng (có / không params)', async t => {
   const env = setup(t, { respond: request => request.phase === 'apply' ? APPLIED(request) : PREVIEW(request) });
   const base = { action: 'probe.confirm', params: { amount: 1000, buildingName: 'Toà A' } };
   const fresh = async () => env.call('crm_action_run', base);
-  // Lượt 16: requestId khác / thiếu không còn ở đây — lượt xác nhận lấy requestId theo token (test lượt 16 bên dưới).
+  // Lượt 16: requestId khác / thiếu không còn ở đây — lượt xác nhận lấy requestId theo token (test lượt 16 bên dưới). Đợt 1 xác nhận bằng
+  // mã: params khác bản đã xem không còn ở đây (needs_input confirm_params_changed, test "Đợt 1" bên dưới); bỏ params vẫn không lách được.
   const cases = [
-    first => [TOKEN_A, { ...base, params: { amount: 2000, buildingName: 'Toà A' }, requestId: first.requestId, confirmToken: first.confirmToken }],
     first => [TOKEN_A, { action: 'probe.note', params: { note: 'ghi chú' }, requestId: first.requestId, confirmToken: first.confirmToken }],
+    first => [TOKEN_A, { action: 'probe.note', confirmToken: first.confirmToken }],
     first => [TOKEN_B, { ...base, requestId: first.requestId, confirmToken: first.confirmToken }],
+    first => [TOKEN_B, { action: base.action, confirmToken: first.confirmToken }],
     first => { env.clock.now += CONFIRM_TTL_MS; return [TOKEN_A, { ...base, requestId: first.requestId, confirmToken: first.confirmToken }]; },
+    first => { env.clock.now += CONFIRM_TTL_MS; return [TOKEN_A, { action: base.action, confirmToken: first.confirmToken }]; },
     first => [TOKEN_A, { ...base, requestId: first.requestId, confirmToken: 'cf_short' }],
   ];
-  // Lượt 14: câu tĩnh nói phần lệch (params / thao tác khác hoặc kết nối khác ⇒ không có token của nó / hết hạn / sai dạng).
-  const why = ['params', 'unknown', 'unknown', 'expired', 'unknown'];
+  // Lượt 14: câu tĩnh nói phần lệch (thao tác khác hoặc kết nối khác ⇒ không có token của nó / hết hạn / sai dạng).
+  const why = ['unknown', 'unknown', 'unknown', 'unknown', 'expired', 'expired', 'unknown'];
   for (const [index, build] of cases.entries()) {
-    const [token, args] = build(await fresh());
+    const first = await fresh();
+    const [token, args] = build(first);
     const before = env.requests.length;
     await assert.rejects(env.broker.callTool(token, 'crm_action_run', args), error => error.code === 'confirmation_invalid' &&
       error.detail === CONFIRM_INVALID_DETAILS[why[index]], `ca ${index}`);
     assert.equal(env.requests.filter(([, request]) => request.phase === 'apply').length, 0, `ca ${index}: không lượt apply nào`);
     assert.equal(env.requests.length, before, `ca ${index}: không gọi CRM`);
+    // Token trình ở kết nối / thao tác khác hay đã hết hạn thì mất như trước: kết nối gốc cũng không dùng lại được.
+    if (index < 6) await assert.rejects(env.broker.callTool(TOKEN_A, 'crm_action_run', { action: base.action, confirmToken: first.confirmToken }),
+      error => error.code === 'confirmation_invalid', `ca ${index}: token đã bị bỏ`);
   }
+  assert.equal(env.requests.filter(([, request]) => request.phase === 'apply').length, 0);
 });
 
 // Lượt 16 (nghiệm thu C3d): bot chép requestId thiếu một ký tự (35/36) kèm confirmToken đúng ⇒ invalid_request; crm_action_status hỏng theo.
@@ -353,25 +368,26 @@ test('lượt 16: lượt xác nhận lấy requestId theo token — chép thi�
   assert.equal(env.requests.length, before);
   assert.equal(isRequestIdShapeDetail(requestIdShapeDetail(35)), true);
   assert.equal(isRequestIdShapeDetail(`${requestIdShapeDetail(35)} x`), false, 'mcp-http chỉ chuyển đúng câu dựng sẵn');
-  // Rào cũ giữ nguyên: token của params / thao tác / kết nối khác vẫn bị từ chối dù requestId chép sai hay đúng.
+  // Rào cũ giữ nguyên: token của thao tác / kết nối khác vẫn bị từ chối dù requestId chép sai hay đúng; params khác (Đợt 1) ⇒ chưa ghi, hỏi lại.
   const base = { action: 'probe.confirm', params: { amount: 1000, buildingName: 'Toà A' } };
   for (const [label, token, args, why] of [
-    ['params khác + requestId thiếu ký tự', TOKEN_A, first => ({ ...base, params: { amount: 2000, buildingName: 'Toà A' }, requestId: shortId(first.requestId) }), 'params'],
+    ['params khác + requestId thiếu ký tự', TOKEN_A, first => ({ ...base, params: { amount: 2000, buildingName: 'Toà A' }, requestId: shortId(first.requestId) }), null],
     ['thao tác khác', TOKEN_A, first => ({ action: 'probe.note', params: { note: 'x' }, requestId: shortId(first.requestId) }), 'unknown'],
     ['kết nối khác', TOKEN_B, first => ({ ...base, requestId: shortId(first.requestId) }), 'unknown']]) {
     const first = await env.call('crm_action_run', base);
     const applies = env.requests.filter(([, request]) => request.phase === 'apply').length;
-    await assert.rejects(env.broker.callTool(token, 'crm_action_run', { ...args(first), confirmToken: first.confirmToken }),
-      error => error.code === 'confirmation_invalid' && error.detail === CONFIRM_INVALID_DETAILS[why], label);
+    const sent = env.broker.callTool(token, 'crm_action_run', { ...args(first), confirmToken: first.confirmToken });
+    if (why === null) assert.equal(JSON.parse((await sent).content[0].text).reason, 'confirm_params_changed', label);
+    else await assert.rejects(sent, error => error.code === 'confirmation_invalid' && error.detail === CONFIRM_INVALID_DETAILS[why], label);
     assert.equal(env.requests.filter(([, request]) => request.phase === 'apply').length, applies, `${label}: không lệnh ghi`);
   }
 });
 
 test('lượt 16 đột biến: bỏ lấy requestId theo token (khoá dựng từ requestId mô hình gửi, rào cũ) ⇒ ca chép thiếu một ký tự đỏ', async t => {
   const source = readFileSync(new URL('./action-runtime.mjs', import.meta.url), 'utf8');
-  const fromToken = 'payload => binding(identity.row.id, action.id, plan.params, payload?.requestId)';
+  const fromToken = 'payload => bindingOf(identity.row.id, action.id, payload?.params, payload?.requestId)';
   assert.equal(source.split(fromToken).length, 2, 'đúng một chỗ lấy theo token');
-  const mutant = source.replace(fromToken, () => 'binding(identity.row.id, action.id, plan.params, plan.requestId)')
+  const mutant = source.replace(fromToken, () => 'payload => bindingOf(identity.row.id, action.id, payload?.params, plan.requestId)')
     .replace("actionEnvelope(route, rest, { confirming: plan.confirmToken !== undefined })", () => 'actionEnvelope(route, rest)')
     .replaceAll(/from '\.\/([a-z0-9-]+\.mjs)'/g, (_, file) => `from '${new URL(`./${file}`, import.meta.url).href}'`);
   assert.notEqual(mutant, source);
@@ -419,31 +435,183 @@ test('C3n: token chép lệch (thiếu / hoa-thường / thừa ký tự) của 
   const exact = await env.call('crm_action_run', base), audits = env.audits.length;
   assert.equal((await env.call('crm_action_run', { ...base, requestId: exact.requestId, confirmToken: exact.confirmToken })).outcome, 'applied');
   assert.equal(env.audits.slice(audits).find(event => event.outcome === 'prepared')?.confirmTokenFix, undefined);
-  // Rào giữ nguyên: params khác / kết nối khác / 8 ký tự đầu khác / quá ngắn ⇒ confirmation_invalid, không ghi, bản ghi chờ còn dùng được.
+  // Rào giữ nguyên: kết nối khác / 8 ký tự đầu khác / quá ngắn ⇒ confirmation_invalid; params khác (Đợt 1) ⇒ needs_input confirm_params_changed.
+  // Không ghi, bản ghi chờ còn dùng được.
   for (const [label, token, args] of [
     ['params khác', TOKEN_A, first => ({ ...base, params: { amount: 2000, buildingName: 'Toà A' }, confirmToken: first.confirmToken.slice(0, 33) })],
     ['kết nối khác', TOKEN_B, first => ({ ...base, confirmToken: first.confirmToken.slice(0, 33) })],
+    ['kết nối khác, không params', TOKEN_B, first => ({ action: base.action, confirmToken: first.confirmToken.slice(0, 33) })],
     ['đầu token khác', TOKEN_A, first => ({ ...base, confirmToken: `cf_${first.confirmToken[3].toLowerCase() === 'q' ? 'R' : 'Q'}${first.confirmToken.slice(4, 36)}` })],
     ['quá ngắn', TOKEN_A, first => ({ ...base, confirmToken: first.confirmToken.slice(0, 9) })]]) {
     const first = await env.call('crm_action_run', base);
     const applies = env.requests.filter(([, request]) => request.phase === 'apply').length;
-    await assert.rejects(env.broker.callTool(token, 'crm_action_run', args(first)),
-      error => error.code === 'confirmation_invalid' && error.detail === CONFIRM_INVALID_DETAILS.unknown, label);
+    const sent = env.broker.callTool(token, 'crm_action_run', args(first));
+    if (label === 'params khác') assert.equal(JSON.parse((await sent).content[0].text).reason, 'confirm_params_changed', label);
+    else await assert.rejects(sent, error => error.code === 'confirmation_invalid' && error.detail === CONFIRM_INVALID_DETAILS.unknown, label);
     assert.equal(env.requests.filter(([, request]) => request.phase === 'apply').length, applies, `${label}: không lệnh ghi`);
     assert.equal((await env.call('crm_action_run', { ...base, requestId: first.requestId, confirmToken: first.confirmToken })).outcome, 'applied',
       `${label}: bản xem trước vẫn còn cho token đúng`);
   }
 });
 
+// Đợt 1 xác nhận bằng mã (f): token chép lệch, KHÔNG gửi params ⇒ khớp gần đúng khi có đúng một bản ghi chờ cùng kết nối + thao tác + 8 ký
+// tự đầu; ghi đúng bản đã xem, audit confirmTokenFix. Kết nối khác ⇒ không khớp.
+test('C3n + Đợt 1 (f): token chép lệch không kèm params ⇒ ghi đúng bản xem trước duy nhất; kết nối khác ⇒ confirmation_invalid', async t => {
+  const { env } = await nearConfirm(t, createActionRuntime);
+  const only = await env.call('crm_action_run', { action: 'probe.confirm', params: { amount: 1000, buildingName: 'Toà A' } });
+  const applies = () => env.requests.filter(([, request]) => request.phase === 'apply').length, before = applies();
+  for (const [label, garble] of GARBLES)
+    await assert.rejects(env.broker.callTool(TOKEN_B, 'crm_action_run', { action: 'probe.confirm', confirmToken: garble(only.confirmToken) }),
+      error => error.code === 'confirmation_invalid' && error.detail === CONFIRM_INVALID_DETAILS.unknown, `kết nối khác: ${label}`);
+  const near = await env.call('crm_action_run', { action: 'probe.confirm', confirmToken: only.confirmToken.slice(0, 33) });
+  assert.deepEqual([near.outcome, near.requestId, applies()], ['applied', only.requestId, before + 1]);
+  assert.deepEqual(env.requests.at(-1)[1], { op: 'run', action: 'probe.confirm', phase: 'apply', requestId: only.requestId,
+    params: { amount: 1000, buildingName: 'Toà A' }, resolved: { buildingId: id('f') }, basis: `b-${only.requestId}` });
+  assert.deepEqual(env.audits.filter(event => event.outcome === 'prepared').at(-1).confirmTokenFix, { action: 'probe.confirm', requestId: only.requestId });
+});
+
 test('C3n đột biến: bỏ khớp gần đúng ⇒ cả ba ca chép lệch của nghiệm thu đỏ (confirmation_invalid)', async t => {
   const source = readFileSync(new URL('./action-runtime.mjs', import.meta.url), 'utf8');
-  const nearCall = 'const near = confirms.redeemNear(plan.confirmToken, bound);';
+  const nearCall = 'const near = confirms.lookupNear(plan.confirmToken, bound);';
   assert.equal(source.split(nearCall).length, 2, 'đúng một chỗ khớp gần đúng');
   const mutant = source.replace(nearCall, () => 'const near = { ok: false };')
     .replaceAll(/from '\.\/([a-z0-9-]+\.mjs)'/g, (_, file) => `from '${new URL(`./${file}`, import.meta.url).href}'`);
   const { createActionRuntime: mutated } = await import(`data:text/javascript;base64,${Buffer.from(mutant).toString('base64')}`);
   const { out } = await nearConfirm(t, mutated);
   for (const row of out) assert.equal(row.done.error, 'confirmation_invalid', `đột biến: ${row.label} ⇒ hỏng (ca nghiệm thu)`);
+});
+
+// Đợt 1 xác nhận bằng mã (09/12/2026; sự cố production 08/12: bảng 23 khoản, người dùng «ok», lượt xác nhận mô hình gõ lại params lệch một chữ
+// ⇒ confirmation_invalid, token bị đốt, xem trước lại, hai lần, 0 phiếu). Lượt xác nhận chỉ cần action + confirmToken; params khác bản đã xem ⇒
+// needs_input (kết quả thường), token còn. Ca sự cố 23 dòng thật: expense-actions.test.mjs; qua nửa đêm: action-runtime-date-phrase.test.mjs.
+const BASE = { action: 'probe.confirm', params: { amount: 1000, buildingName: 'Toà A' } };
+const probeEnv = (t, factory) => setup(t, { respond: request => request.phase === 'apply' ? APPLIED(request) : PREVIEW(request), factory });
+const appliesOf = env => env.requests.filter(([, request]) => request.phase === 'apply');
+const runOrError = (env, args, token = TOKEN_A) => env.broker.callTool(token, 'crm_action_run', args)
+  .then(result => JSON.parse(result.content[0].text), error => ({ error: error.code, detail: error.detail }));
+const mutantRuntime = async (source, extra = text => text) => {
+  const mutant = extra(source).replaceAll(/from '\.\/([a-z0-9-]+\.mjs)'/g, (_, file) => `from '${new URL(`./${file}`, import.meta.url).href}'`);
+  assert.notEqual(mutant, source);
+  return (await import(`data:text/javascript;base64,${Buffer.from(mutant).toString('base64')}`)).createActionRuntime;
+};
+
+test('Đợt 1 (a, c): lượt xác nhận chỉ {action, confirmToken} ⇒ ghi đúng params, resolved, basis, requestId của bản xem trước; token đã dùng ⇒ confirmation_invalid', async t => {
+  const env = probeEnv(t);
+  const first = await env.call('crm_action_run', { action: 'probe.confirm', params: { amount: '1000', building_name: 'Toà A' } });
+  const audits = env.audits.length;
+  const done = await env.call('crm_action_run', { action: 'probe.confirm', confirmToken: first.confirmToken });
+  assert.deepEqual(done, { outcome: 'applied', applied: true, action: 'probe.confirm', requestId: first.requestId, result: { code: 'PT-1', phase: 'apply' }, link: '/probe/1' });
+  assert.deepEqual(appliesOf(env), [[id('a'), { op: 'run', action: 'probe.confirm', phase: 'apply', requestId: first.requestId,
+    params: { amount: 1000, buildingName: 'Toà A' }, resolved: { buildingId: id('f') }, basis: `b-${first.requestId}` }]]);
+  // requestId không gửi ⇒ theo token, dòng audit prepared ghi requestIdFix như lượt 16.
+  assert.deepEqual(env.audits.slice(audits).find(event => event.outcome === 'prepared').requestIdFix,
+    { action: 'probe.confirm', requestId: first.requestId, supplied: 'missing' });
+  // params rỗng = không gửi.
+  const empty = await env.call('crm_action_run', BASE);
+  assert.equal((await env.call('crm_action_run', { ...BASE, params: {}, requestId: empty.requestId, confirmToken: empty.confirmToken })).outcome, 'applied');
+  // (c) token đã dùng — có / không params, chép lệch — ⇒ confirmation_invalid, không thêm lệnh ghi.
+  for (const args of [{ action: 'probe.confirm', confirmToken: first.confirmToken }, { ...BASE, requestId: first.requestId, confirmToken: first.confirmToken },
+    { action: 'probe.confirm', confirmToken: first.confirmToken.slice(0, 33) }])
+    assert.deepEqual(await runOrError(env, args), { error: 'confirmation_invalid', detail: CONFIRM_INVALID_DETAILS.unknown }, JSON.stringify(Object.keys(args)));
+  assert.equal(appliesOf(env).length, 2);
+});
+
+async function changedThenToken(t, factory) {
+  const env = probeEnv(t, factory);
+  const first = await env.call('crm_action_run', BASE);
+  // Đúng dạng sự cố: một chữ của một trường khác bản đã xem.
+  const changed = await runOrError(env, { ...BASE, params: { amount: 1000, buildingName: 'Toà' }, requestId: first.requestId, confirmToken: first.confirmToken });
+  const before = appliesOf(env).length;
+  const tokenOnly = await runOrError(env, { action: BASE.action, confirmToken: first.confirmToken });
+  return { env, first, changed, before, tokenOnly };
+}
+
+test('Đợt 1: params gửi kèm token khác bản đã xem ⇒ needs_input confirm_params_changed (không phải lỗi), không ghi, token còn; chỉ token ⇒ đúng một lệnh ghi bản đã xem', async t => {
+  const { env, first, changed, before, tokenOnly } = await changedThenToken(t, createActionRuntime);
+  assert.deepEqual(Object.keys(changed).sort(), ['action', 'applied', 'detail', 'huongDan', 'outcome', 'reason']);
+  assert.deepEqual([changed.outcome, changed.applied, changed.reason, changed.detail], ['needs_input', false, 'confirm_params_changed',
+    ACTION_REASONS.confirm_params_changed.text]);
+  // Hai lối gỡ trong đúng một lời gọi, không hỏi lại người dùng; không phản chiếu params / token.
+  assert.match(changed.huongDan, /token vẫn dùng được trong hạn\. Người dùng đã đồng ý bản xem trước ⇒ gọi lại crm_action_run CHỈ với action \+ confirmToken, KHÔNG gửi params/);
+  assert.match(changed.huongDan, /muốn đổi nội dung ⇒ gọi lại không kèm confirmToken để xem trước bản mới/);
+  assert.doesNotMatch(JSON.stringify(changed), /cf_|Toà/);
+  assert.equal(before, 0, 'không lệnh ghi nào');
+  assert.deepEqual([tokenOnly.outcome, tokenOnly.requestId], ['applied', first.requestId]);
+  assert.deepEqual(appliesOf(env).map(([, request]) => request.params), [BASE.params], 'đúng một lệnh ghi, đúng bản đã xem');
+  assert.ok(env.audits.every(event => event.outcome === 'prepared'), 'không có dòng denied nào');
+  // Ba lần liên tiếp params lệch vẫn là kết quả thường (rào "3 lỗi liên tiếp" của Hermes không bị chạm), token vẫn còn.
+  const again = await env.call('crm_action_run', BASE);
+  for (const amount of [2000, 3000, 4000])
+    assert.equal((await env.call('crm_action_run', { ...BASE, params: { ...BASE.params, amount }, confirmToken: again.confirmToken })).reason, 'confirm_params_changed');
+  assert.equal((await env.call('crm_action_run', { action: BASE.action, confirmToken: again.confirmToken })).outcome, 'applied');
+  assert.deepEqual(appliesOf(env).map(([, request]) => request.params.amount), [1000, 1000]);
+});
+
+test('Đợt 1: xem trước lại sau khi token bị trình kèm params khác ⇒ token đó bị bỏ; token chưa trình sai và token của kết nối khác thì không', async t => {
+  const env = probeEnv(t);
+  const stale = await env.call('crm_action_run', BASE);
+  const untouched = await env.call('crm_action_run', { ...BASE, params: { amount: 2000, buildingName: 'Toà A' } });
+  const other = await env.call('crm_action_run', BASE, TOKEN_B);
+  assert.equal((await env.call('crm_action_run', { ...BASE, params: { amount: 5000, buildingName: 'Toà A' }, confirmToken: stale.confirmToken })).reason, 'confirm_params_changed');
+  const otherMarked = await env.call('crm_action_run', BASE, TOKEN_B);
+  assert.equal((await env.call('crm_action_run', { ...BASE, params: { amount: 5000, buildingName: 'Toà A' }, confirmToken: otherMarked.confirmToken }, TOKEN_B)).reason,
+    'confirm_params_changed');
+  // Mô hình xem trước lại (lối "muốn đổi nội dung") trên kết nối A ⇒ token A đã trình sai bị bỏ; token B đã trình sai vẫn còn (phạm vi khác).
+  const fresh = await env.call('crm_action_run', { ...BASE, params: { amount: 5000, buildingName: 'Toà A' } });
+  assert.deepEqual(await runOrError(env, { action: BASE.action, confirmToken: stale.confirmToken }), { error: 'confirmation_invalid', detail: CONFIRM_INVALID_DETAILS.unknown });
+  for (const [token, connection, first, amount] of [[TOKEN_A, TOKEN_A, untouched, 2000], [TOKEN_A, TOKEN_A, fresh, 5000], [TOKEN_B, TOKEN_B, other, 1000],
+    [TOKEN_B, TOKEN_B, otherMarked, 1000]]) {
+    const done = await env.call('crm_action_run', { action: BASE.action, confirmToken: first.confirmToken }, connection);
+    assert.deepEqual([done.outcome, appliesOf(env).at(-1)[0], appliesOf(env).at(-1)[1].params.amount], ['applied', CONNECTIONS[token], amount]);
+  }
+});
+
+test('Đợt 1 (g): thao tác không lùi được, lượt xác nhận chỉ token: consentText vắng / chưa rõ ⇒ consent_unclear, token CHƯA tiêu; đồng ý rõ ⇒ ghi đúng bản đã xem', async t => {
+  const env = setup(t, { action: ['contracts.terminate'], respond: request => request.phase === 'apply' ? APPLIED(request) : PREVIEW(request),
+    catalog: createActionCatalog([CONTRACT_RETURN], { keys: ['contracts.terminate'] }) });
+  const params = { buildingName: 'Toà A', roomName: '301', date: '2026-10-20', note: 'Khách trả chìa, quyết toán sau' };
+  const first = await env.call('crm_action_run', { action: 'contract.return', params });
+  assert.equal(first.outcome, 'confirmation_required');
+  assert.match(first.huongDan, /CHỈ với action \+ confirmToken, KHÔNG gửi lại params[^]*phải kèm consentText = NGUYÊN VĂN câu người dùng vừa đáp/);
+  for (const consentText of [undefined, 'Trả sớm, quyết toán sau, khách đã trả chìa rồi', 'ok nhưng khoan đã', 'đổi ngày 13']) {
+    const held = await env.call('crm_action_run', { action: 'contract.return', confirmToken: first.confirmToken, ...(consentText === undefined ? {} : { consentText }) });
+    assert.deepEqual([held.outcome, held.reason, held.applied], ['needs_input', 'consent_unclear', false], String(consentText));
+    assert.match(held.huongDan, /gọi lại action \+ confirmToken \(không cần params\) kèm consentText = nguyên văn câu trả lời đó/);
+  }
+  // params lệch + lời đồng ý rõ ⇒ vẫn chưa ghi (needs_input nhắc kèm consentText), token còn.
+  const changed = await env.call('crm_action_run', { action: 'contract.return', params: { ...params, date: '2026-10-21' }, confirmToken: first.confirmToken, consentText: 'ok' });
+  assert.deepEqual([changed.reason, changed.applied], ['confirm_params_changed', false]);
+  assert.match(changed.huongDan, /Lượt xác nhận vẫn kèm consentText = nguyên văn lời đồng ý của người dùng\.$/);
+  assert.equal(appliesOf(env).length, 0);
+  const done = await env.call('crm_action_run', { action: 'contract.return', confirmToken: first.confirmToken, consentText: 'Có, khách trả chìa rồi' });
+  assert.deepEqual([done.outcome, done.requestId], ['applied', first.requestId]);
+  assert.deepEqual(appliesOf(env).map(([, request]) => [request.params, request.resolved, request.basis]), [[params, { buildingId: id('f') }, `b-${first.requestId}`]]);
+  assert.deepEqual(env.audits.filter(event => event.consent).map(event => event.consent), [{ action: 'contract.return', requestId: first.requestId, text: 'Có, khách trả chìa rồi' }]);
+});
+
+test('Đợt 1 đột biến: đảo điều kiện "params khác bản đã xem" ⇒ lượt gửi params lệch ghi luôn (ca sự cố) — test trên đỏ', async t => {
+  const source = readFileSync(new URL('./action-runtime.mjs', import.meta.url), 'utf8');
+  const differs = 'if (!checked.ok || canonicalJson(checked.value) !== issued.params) {';
+  assert.equal(source.split(differs).length, 2, 'đúng một chỗ so params');
+  const mutated = await mutantRuntime(source, text => text.replace(differs, () => 'if (!(!checked.ok || canonicalJson(checked.value) !== issued.params)) {'));
+  const { changed, tokenOnly } = await changedThenToken(t, mutated);
+  assert.equal(changed.outcome, 'applied', 'đột biến: params lệch vẫn ghi ⇒ khẳng định "không ghi" của test chính đỏ');
+  assert.equal(tokenOnly.error, 'confirmation_invalid');
+});
+
+test('Đợt 1 đột biến: bỏ kiểm khoá binding (kết nối) ở sổ token ⇒ kết nối khác ghi được bằng token của người khác — test "lệch phạm vi" đỏ', async t => {
+  const guard = readFileSync(new URL('./confirm-guard.mjs', import.meta.url), 'utf8');
+  const check = "return typeof expected === 'string' && entry.binding === expected;";
+  assert.equal(guard.split(check).length, 2, 'đúng một chỗ so khoá binding');
+  const guardUrl = `data:text/javascript;base64,${Buffer.from(guard.replace(check, () => 'return true;')).toString('base64')}`;
+  const source = readFileSync(new URL('./action-runtime.mjs', import.meta.url), 'utf8');
+  const mutated = await mutantRuntime(source, text => text.replace("from './confirm-guard.mjs'", () => `from '${guardUrl}'`));
+  for (const [factory, expected] of [[createActionRuntime, 'confirmation_invalid'], [mutated, 'applied']]) {
+    const env = probeEnv(t, factory);
+    const first = await env.call('crm_action_run', BASE);
+    const stolen = await runOrError(env, { action: BASE.action, confirmToken: first.confirmToken }, TOKEN_B);
+    assert.equal(stolen.error ?? stolen.outcome, expected, factory === mutated ? 'đột biến: kết nối khác ghi được' : 'đối chứng');
+  }
 });
 
 test('reversible: phase auto ⇒ SQL ghi thẳng (applied) hoặc đòi xác nhận (preview); money mà SQL ghi ở lượt xem trước ⇒ backend_unavailable', async t => {

@@ -178,8 +178,15 @@ const PARAMS_GUIDANCE = 'CHƯA ghi. Sửa theo detail rồi gọi lại crm_acti
   'chủ ngữ hay từ đệm cho đủ khuôn; tham số tuỳ chọn họ không nói thì bỏ (vd ngày thu của invoice.collect ⇒ hôm nay). Giá trị người dùng nói mà ' +
   'ngắn / sai khuôn (vd lý do chỉ "đổi ý", giữ phòng 8 giờ) hoặc họ chưa nói ⇒ hỏi lại, không tự đổi, không bịa.';
 const UNKNOWN_GUIDANCE = 'CHƯA ghi. Gọi crm_action_list để lấy đúng mã thao tác và khuôn tham số.';
-const CONSENT_GUIDANCE = 'CHƯA ghi; token xác nhận chưa dùng, còn hạn thì dùng lại được. Hỏi người dùng có đồng ý ghi không; họ đồng ý rõ thì gọi lại y nguyên action, ' +
-  'params, requestId, confirmToken kèm consentText = nguyên văn câu trả lời đó. Họ chỉ nói thêm chi tiết hay đổi nội dung thì không gửi xác nhận.';
+// Đợt 1 xác nhận bằng mã (09/12/2026; sự cố 08/12: mô hình gõ lại 23 dòng params lệch một chữ ⇒ token bị đốt, 0 phiếu): lượt xác nhận chỉ gửi
+// action + confirmToken; máy chủ ghi đúng bản đã xem trước (params, requestId theo bản ghi của token).
+const CONSENT_GUIDANCE = 'CHƯA ghi; token xác nhận chưa dùng, còn hạn thì dùng lại được. Hỏi người dùng có đồng ý ghi không; họ đồng ý rõ thì gọi lại action + ' +
+  'confirmToken (không cần params) kèm consentText = nguyên văn câu trả lời đó. Họ chỉ nói thêm chi tiết hay đổi nội dung thì không gửi xác nhận.';
+// confirm_params_changed: mô hình vẫn gửi params ở lượt xác nhận mà khác bản đã xem ⇒ hai lối, gỡ được trong đúng một lời gọi, không hỏi lại người dùng.
+const PARAMS_CHANGED_GUIDANCE = 'CHƯA ghi; token vẫn dùng được trong hạn. Người dùng đã đồng ý bản xem trước ⇒ gọi lại crm_action_run CHỈ với action + ' +
+  'confirmToken, KHÔNG gửi params (máy chủ ghi đúng bản đã xem). Người dùng muốn đổi nội dung ⇒ gọi lại không kèm confirmToken để xem trước bản mới. ' +
+  'Không hỏi lại người dùng vì lỗi này.';
+const PARAMS_CHANGED_CONSENT_NOTE = ' Lượt xác nhận vẫn kèm consentText = nguyên văn lời đồng ý của người dùng.';
 // Bản xem trước của thao tác không lùi được (lượt 12 Hợp đồng): nói trước rằng lượt xác nhận phải kèm consentText.
 const CONSENT_CONFIRM_NOTE = ' Thao tác KHÔNG lùi được: lượt xác nhận phải kèm consentText = NGUYÊN VĂN câu người dùng vừa đáp; họ chỉ bổ sung chi tiết (chưa nói ' +
   'đồng ý) thì hỏi lại "anh/chị đồng ý ghi không?", không gửi xác nhận.';
@@ -187,13 +194,13 @@ const CONSENT_CONFIRM_NOTE = ' Thao tác KHÔNG lùi được: lượt xác nh�
 const CONSENT_CONFIRM_NOTE_REVERSIBLE = ' Lượt xác nhận phải kèm consentText = NGUYÊN VĂN câu người dùng vừa đáp SAU khi xem bản này; câu yêu cầu ban đầu, ' +
   'hay câu chỉ chọn / bổ sung giá trị (vd "12 tiếng đi em"), chưa phải đồng ý ⇒ hỏi lại "anh/chị đồng ý không?", không gửi xác nhận.';
 const CONFIRM_GUIDANCE = 'CHƯA ghi. Đọc preview cho người dùng (toà, phòng, số tiền, ngày…); chỉ khi họ đồng ý rõ ràng SAU khi xem mới gọi lại crm_action_run ' +
-  'y nguyên action, params, requestId kèm confirmToken. Token dùng một lần, hết hạn sau 10 phút; người dùng đổi nội dung thì gọi lại không kèm confirmToken để xem trước lại. ' +
-  'Lỗi confirmation_invalid: gọi lại không kèm confirmToken để lấy bản xem trước mới.';
+  'CHỈ với action + confirmToken, KHÔNG gửi lại params (máy chủ ghi đúng bản đã xem). Token dùng một lần, hết hạn sau 10 phút; người dùng đổi nội dung thì gọi lại ' +
+  'không kèm confirmToken để xem trước lại. Lỗi confirmation_invalid: gọi lại không kèm confirmToken để lấy bản xem trước mới.';
 // Thu chi lượt 14 (nghiệm thu 24/10: xác nhận bị confirmation_invalid rồi bot ra bản xem trước mới, lặp): câu TĨNH nói phần nào lệch — danh
-// sách đóng, mcp-http chỉ chuyển đúng các câu này (không chứa giá trị đã gửi).
+// sách đóng, mcp-http chỉ chuyển đúng các câu này (không chứa giá trị đã gửi). Đợt 1 xác nhận bằng mã: params khác bản đã xem không còn là
+// confirmation_invalid (needs_input confirm_params_changed, token còn) ⇒ bỏ câu "params".
 export const CONFIRM_INVALID_DETAILS = Object.freeze({
   request: 'Token thuộc bản xem trước có requestId khác: xác nhận bằng ĐÚNG requestId mà bản xem trước trả về; gọi lại không kèm confirmToken để lấy bản xem trước mới.',
-  params: 'Params khác bản xem trước: gửi y nguyên params đã xem; người dùng đổi nội dung thì gọi lại không kèm confirmToken để xem trước lại.',
   expired: 'Token xác nhận đã quá 10 phút: gọi lại không kèm confirmToken để lấy bản xem trước mới.',
   unknown: 'Token xác nhận đã dùng (mỗi token một lần) hoặc không đúng: gọi lại không kèm confirmToken để lấy bản xem trước mới.',
   missing_request: 'Thiếu requestId: xác nhận phải gửi kèm requestId của bản xem trước.',
@@ -212,20 +219,32 @@ export function confirmationRequired({ action, requestId, preview, warnings, con
   return { outcome: 'confirmation_required', applied: false, action, requestId, preview, warnings, confirmToken, expiresAt,
     huongDan: consent === 'reversible' ? `${CONFIRM_GUIDANCE}${CONSENT_CONFIRM_NOTE_REVERSIBLE}` : consent ? `${CONFIRM_GUIDANCE}${CONSENT_CONFIRM_NOTE}` : CONFIRM_GUIDANCE };
 }
+/** Đợt 1 xác nhận bằng mã: lượt kèm confirmToken mà params mô hình gửi lại khác bản đã xem ⇒ KẾT QUẢ thường (không phải lỗi MCP — rào
+ * "3 lỗi liên tiếp" của Hermes), token chưa tiêu. Không nhắc lại token hay params (mô hình đã có token; params của bản ghi không tới mô hình). */
+export function confirmParamsChanged({ action, consent = false }) {
+  return { outcome: 'needs_input', applied: false, action, reason: 'confirm_params_changed', detail: ACTION_REASONS.confirm_params_changed.text,
+    huongDan: consent ? `${PARAMS_CHANGED_GUIDANCE}${PARAMS_CHANGED_CONSENT_NOTE}` : PARAMS_CHANGED_GUIDANCE };
+}
 
 // Đợt 3: lệnh bảng kê Zalo chờ xác nhận. Không có confirmToken: chỉ tin «ok» thật của người gửi, gắn vào đúng tin xem trước có
 // dòng xác nhận (mã) của máy chủ, do worker ghi nhận, mở được lần ghi; mô hình gọi lại với đúng kế hoạch sau khi kênh báo đã xác nhận.
+// Đợt 1 xác nhận bằng mã (09/12/2026; sự cố 08/12: lượt ghi sau «ok» phải gõ lại y nguyên mọi dòng, lệch một chữ là bản xem trước mới):
+// connector giữ kế hoạch đã xem theo (kết nối, orderId) — expense-statement-plans.mjs ⇒ lượt ghi chỉ gửi orderId. Ảnh đã chuẩn bị sống 5 phút
+// (voucher-photo.mjs) nên vẫn chuẩn bị lại hai ảnh trước lượt ghi (cùng ảnh Zalo ⇒ cùng photoRef / sha256 như kế hoạch đã giữ).
+const STATEMENT_ORDER_ONLY = 'khi đó chuẩn bị lại hai ảnh bằng zalo_stage_voucher_photo rồi gọi lại với params CHỈ {"orderId"} (connector giữ đúng '
+  + 'kế hoạch đã xem trước, không gõ lại các dòng); ';
 export const STATEMENT_REPLY_GUIDANCE = 'CHƯA ghi phiếu nào. Gửi người dùng ĐÚNG MỘT tin xem trước: số phiếu, tổng chi, ngày lập (dd/mm/yyyy), '
   + 'toà, sổ và hạng mục từng dòng. Có duplicates thì nêu từng dòng (số dòng bảng kê, kèm mã phiếu cũ và ngày lập phiếu cũ nếu có) và câu '
   + '"trả lời ok là vẫn lập cả các dòng này". Dòng CUỐI của tin phải là dongXacNhan chép NGUYÊN VĂN (không sửa chữ, dấu, mã); thiếu dòng này '
-  + 'thì «ok» không có hiệu lực. Không gọi lại thao tác này cho tới khi kênh báo người gửi đã xác nhận; người dùng sửa nội dung thì gọi lại '
-  + 'với kế hoạch đã sửa để lấy bản xem trước và dòng xác nhận mới.';
+  + 'thì «ok» không có hiệu lực. Không gọi lại thao tác này cho tới khi kênh báo người gửi đã xác nhận; ' + STATEMENT_ORDER_ONLY
+  + 'người dùng sửa nội dung thì gọi lại với kế hoạch đã sửa để lấy bản xem trước và dòng xác nhận mới.';
 // Đợt 4 (05/12/2026): kế hoạch có dòng thu hồi ⇒ connector dựng sẵn cả tin xem trước (tinXemTruoc: phiếu chi và phiếu thu tách riêng,
 // thực trả, sổ và hạng mục từng dòng, nghi trùng, dòng xác nhận CUỐI) từ bản xem trước đã kiểm khuôn; mô hình gửi NGUYÊN VĂN như tin
 // learning.digest. preview chỉ còn phần tóm tắt (số phiếu, tổng, ngày lập, nghi trùng) để giữ kết quả gọn.
 export const STATEMENT_INCOME_REPLY_GUIDANCE = 'CHƯA ghi phiếu nào. Gửi người dùng ĐÚNG MỘT tin: tinXemTruoc chép NGUYÊN VĂN, không thêm, bớt '
   + 'hay sửa chữ, số, dấu, mã (dòng cuối là dongXacNhan; thiếu hoặc sửa dòng này thì «ok» không có hiệu lực). Không gọi lại thao tác này cho tới '
-  + 'khi kênh báo người gửi đã xác nhận; người dùng sửa nội dung thì gọi lại với kế hoạch đã sửa để lấy bản xem trước và dòng xác nhận mới.';
+  + 'khi kênh báo người gửi đã xác nhận; ' + STATEMENT_ORDER_ONLY + 'người dùng sửa nội dung thì gọi lại với kế hoạch đã sửa để lấy bản xem trước '
+  + 'và dòng xác nhận mới.';
 export function statementAwaitingReply({ action, requestId, preview, text }) {
   const { line, ...shown } = preview;
   if (preview.incomes === undefined) {

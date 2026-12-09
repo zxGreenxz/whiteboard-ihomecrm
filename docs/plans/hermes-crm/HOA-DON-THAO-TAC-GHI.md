@@ -644,7 +644,7 @@ Kiểm:
 | Đổi | Chi tiết |
 | --- | --- |
 | `infra/hermes-broker/collect-guard.mjs` (mới) | `invoice.collect` có `note` nói "chưa thanh toán / chưa trả / chưa đóng / chưa chuyển / chưa ck / không trả…" (bỏ dấu) ⇒ `needs_input invalid_params` kèm câu "thu tiền chỉ ghi khoản khách ĐÃ trả…", không gửi gì xuống SQL. `cashbookName` là nhãn ứng viên của máy chủ ("HKDHUY — thanh toán (TT)", TC-A06) ⇒ phần mã trước dấu gạch |
-| `action-runtime.mjs` | áp sau bước quy đổi cụm ngày, cho cả hai lượt (lượt đồng ý gửi y nguyên ⇒ cùng kết quả) |
+| `action-runtime.mjs` | áp sau bước quy đổi cụm ngày, ở lượt xem trước; lượt đồng ý gửi đúng kết quả đã lưu trong bản ghi chờ của token (Đợt 1 xác nhận bằng mã, 09/12/2026) |
 
 **Phát hành:** chỉ connector, không migration; SOUL v4.28 (không thu phòng "thì chưa", khách cũ trả hoá đơn thanh lý ⇒ `invoice.collect`, tên phòng "MB"/"Paris 2", chỉ số công tơ) lên cùng.
 
