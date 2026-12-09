@@ -164,10 +164,11 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // Đợt 3b, cũng chỉ RAM: lastAlbum = khoá album và số ảnh của nhóm ảnh vừa giao (ảnh cùng khoá tới sau là phần tràn / phần sau của cùng
     // album, không bao giờ mang lệnh riêng); batchReplies = tin Trả lời vào tin kết quả bảng kê của bot (id tin → mã đợt) chờ giao. Mã đợt
     // của tin bot thì ghi bền trong sổ (recordStatementBatch), nên khởi động lại giữa lúc bot gửi và lúc người gửi Trả lời vẫn nhận mã.
+    // Review #612 N3: staleReplies = tin Trả lời một tin của bot KHÔNG còn mã đợt (không vượt hàng, chỉ gắn cờ statementBatchStale).
     return { channel, pending: new Set(), voices: new Set(), journal, lastStamp, lastAlbumSweep: 0, albumReplies: new Map(),
       confirmations: new Map(), lastIntent: null, lastPhotos: null, replyMisses: new Map(), accept: { photo: 0, notice: 0 }, items: [],
       delivered: new Map(), previews: new Map(), recordings: new Set(), echoes: [], lastInboundAt: 0, consentPending: new Set(),
-      seq: 0, quietSeqs: new Set(), arrivals: new Map(), lastPhotoSeen: null, lastAlbum: null, batchReplies: new Map() };
+      seq: 0, quietSeqs: new Set(), arrivals: new Map(), lastPhotoSeen: null, lastAlbum: null, batchReplies: new Map(), staleReplies: new Set() };
   });
   const stamp = entry => (entry.lastStamp = Math.max(now(), entry.lastStamp + 1));
   // Đợt 2 (B1): "không có tin nào chen giữa" xét theo thứ tự worker NHẬN tin, không theo thứ tự giao: một tin bị nuốt (nhãn dán) hay bị
@@ -346,7 +347,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const at = now();
     if (at - entry.lastAlbumSweep < 3600_000) return;
     entry.lastAlbumSweep = at;
-    // Cả bằng chứng bản cũ (v1/v2, không còn cấp lệnh) cũng chỉ giữ 24 giờ; mã đợt bảng kê của tin bot (Đợt 3b) cũng vậy.
+    // Cả bằng chứng bản cũ (v1/v2, không còn cấp lệnh) cũng chỉ giữ 24 giờ; mã đợt bảng kê của tin bot (Đợt 3b) giữ STATEMENT_BATCH_TTL_MS
+    // (30 ngày — review #612 N3: Trả lời tin kết quả cũ vẫn mang đúng mã, CRM tự báo đợt quá hạn huỷ qua bot).
     const expired = entry.journal.values('inbound').filter(record => record.status === 'accepted' &&
       (at - record.sentAt >= STATEMENT_ALBUM_TTL_MS && isStatementAlbumReceipt(record.text) ||
         at - record.sentAt >= STATEMENT_BATCH_TTL_MS && isStatementBatchRecord(record.text)));
@@ -366,7 +368,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     } catch { fault('native_statement_batch_unrecordable'); }
   }
   // Tin Trả lời của người đã ghép vào ĐÚNG một tin bot (quotedBotMessageId: ownerId = uid bot, chỉ globalMsgId, không đọc thân tin trích dẫn)
-  // có mã đợt ghi bền, bắt đầu gửi chưa quá STATEMENT_BATCH_TTL_MS trước lúc worker thấy tin Trả lời ⇒ mã đợt; không thì null.
+  // có mã đợt ghi bền, bắt đầu gửi chưa quá STATEMENT_BATCH_TTL_MS (30 ngày) trước lúc worker thấy tin Trả lời ⇒ mã đợt; không thì null. Hạn
+  // 24 giờ của việc huỷ cả đợt do CRM xét (statement_batch_expired), không do worker.
   function statementBatchFor(entry, messageId, observedAt) {
     if (!messageId) return null;
     const { channel, journal } = entry;
@@ -575,6 +578,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const batchCode = entry.batchReplies.get(next.id);
     entry.batchReplies.delete(next.id);
     if (batchCode) event.statementBatchCode = batchCode;
+    // Review #612 N3: Trả lời một tin của bot không còn mã đợt ⇒ cờ (adapter nhắc: muốn huỷ đợt thì staleReply, CRM không tự chọn đợt khác).
+    if (entry.staleReplies.delete(next.id)) event.statementBatchStale = true;
     const source = activeSource(channel), seq = seqOf(entry, next);
     const wants = intentText(entry, next), usable = wants && photosBefore(entry, next, source);
     // B2: chữ có ý đi riêng TRƯỚC một nhóm ảnh đang chờ (tin vượt hàng hay tin khác tách hai bên) báo lý do một lần; ý này không còn
@@ -819,7 +824,11 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
             }
             // Đợt 3b: Trả lời (không chuyển tiếp) vào tin kết quả bảng kê của chính bot còn trong 24 giờ ⇒ mã đợt ghi bền lúc gửi. Chỉ đọc
             // globalMsgId và ownerId = uid bot của trích dẫn, không đọc thân tin trích dẫn; chữ mới của người gửi đi như tin thường của họ.
-            const batchCode = quoted && !forwarded ? statementBatchFor(entry, quotedBotMessageId(entry, own(data, 'quote')), observedAt) : null;
+            const botQuoted = quoted && !forwarded ? quotedBotMessageId(entry, own(data, 'quote')) : null;
+            const batchCode = botQuoted ? statementBatchFor(entry, botQuoted, observedAt) : null;
+            // Review #612 N3: Trả lời một tin của bot mà không còn mã đợt (tin kết quả quá hạn giữ mã, tin xem trước, tin khác của bot), trừ câu
+            // xác nhận thuần («ok» — đường xác nhận bản xem trước) ⇒ cờ statementBatchStale trên sự kiện.
+            const batchStale = botQuoted !== null && !batchCode && !isStatementConfirmation(content);
             const text = referenced && !album && !cached && !batchCode ? forwardedNote(content, sourceRef) : clipBody(messageBody(content), 8192);
             // Only a fresh, plain DM from this peer can approve a pending deposit. The model never attests consent.
             const confirmation = text.trim().normalize('NFC');
@@ -844,6 +853,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
               if (entry.replyMisses.size > 64) entry.replyMisses.delete(entry.replyMisses.keys().next().value);
             }
             if (admitted === 'queued' && batchCode) { entry.batchReplies.set(id, batchCode); bounded(entry.batchReplies, 64); }
+            if (admitted === 'queued' && batchStale) { entry.staleReplies.add(id); bounded(entry.staleReplies, 64); }
             if (admitted === 'queued' && consentCandidate) await confirmPreview(entry, source, { id, messageId, sentAt, content, observedAt }, consentCandidate);
           } else if (msgType === 'chat.voice' && channel.profile === 'owner' && transcribeOwnerVoice && !forwarded && !quoted) {
             await captureVoice(entry, { id, messageId, sentAt }, own(own(data, 'content'), 'href'), source, seq);

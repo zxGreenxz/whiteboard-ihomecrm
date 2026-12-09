@@ -120,13 +120,17 @@ export const EXPENSE_STATEMENT = defineAction({ id: 'expense.statement_create', 
   },
   reasons: [...new Set([...EXPENSE_CREATE.reasons, ...EXPENSE_ADD_PHOTO.reasons, 'request_conflict'])] });
 
-// Đợt 3b (09/12/2026): huỷ CẢ ĐỢT bảng kê vừa ghi (mã BK- trong tin kết quả) — luôn xem trước + confirmToken + câu đồng ý; chỉ đợt của chính
-// người gửi, cùng cuộc trò chuyện, trong 24 giờ; tất cả hoặc không (SQL 20261209144613, hermes_statement_cancel_v1).
-export const EXPENSE_STATEMENT_CANCEL = defineAction({ id: 'expense.statement_cancel', page: 'expense', key: 'income_expenses.statement_create',
+// Đợt 3b (09/12/2026): huỷ CẢ ĐỢT bảng kê vừa ghi (mã BK- trong tin kết quả) — luôn xem trước + confirmToken + câu ĐÁP THUẦN (review #612
+// N1, action-runtime.mjs replyFloored); chỉ đợt của chính người gửi, cùng cuộc trò chuyện, trong 24 giờ; tất cả hoặc không (SQL
+// 20261209144613, hermes_statement_cancel_v1). Review #612 Q1: khoá Hermes của huỷ phiếu (income_expenses.cancel, như expense.cancel) —
+// kết nối tắt quyền huỷ phiếu của bot thì không huỷ được đợt; runtime còn đòi kết nối dùng được expense.statement_create.
+export const EXPENSE_STATEMENT_CANCEL = defineAction({ id: 'expense.statement_cancel', page: 'expense', key: 'income_expenses.cancel',
   class: 'irreversible', rpc: 'hermes_expense_statement_cancel_v1', title: 'Huỷ cả đợt bảng kê vừa lập qua Zalo',
-  params: { batchCode: param.text(9, 9, { optional: true, hint: 'mã đợt BK-… ở dòng cuối tin kết quả; không Trả lời tin đó thì bỏ trống' }) },
-  reasons: ['statement_batch_none', 'statement_batch_ambiguous', 'statement_batch_expired', 'statement_cancelled', 'statement_cancel_blocked',
-    'not_allowed', 'state_changed', 'request_conflict'] });
+  params: { batchCode: param.text(9, 9, { optional: true, hint: 'mã đợt BK-… ở dòng cuối tin kết quả; không Trả lời tin đó thì bỏ trống' }),
+    // Review #612 N3: tin Trả lời một tin bot mà kênh báo không còn mã đợt ⇒ true (CRM không tự chọn đợt nào).
+    staleReply: param.bool({ optional: true, hint: 'true khi kênh báo tin Trả lời không còn mã đợt' }) },
+  reasons: ['statement_batch_none', 'statement_batch_ambiguous', 'statement_batch_expired', 'statement_reply_stale', 'statement_cancelled',
+    'statement_cancel_blocked', 'not_allowed', 'state_changed', 'request_conflict'] });
 
 export const EXPENSE_ACTIONS = Object.freeze([EXPENSE_CREATE, EXPENSE_NOTE, EXPENSE_EDIT, EXPENSE_CANCEL, EXPENSE_APPROVE, EXPENSE_ADD_PHOTO, EXPENSE_ATTACH_PHOTOS, EXPENSE_STATEMENT,
   EXPENSE_STATEMENT_CANCEL]);

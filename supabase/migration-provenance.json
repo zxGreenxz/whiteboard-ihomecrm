@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-09T15:37:12.778Z",
+  "generatedAt": "2026-12-09T18:42:46.528Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -15324,7 +15324,7 @@
       "version": "20261209144613",
       "name": "hermes_statement_batch_cancel_v1",
       "scheme": "timestamp14",
-      "sha256": "df9ec2a294f7e2c3aada49034eb4ab8990e3f1fb3ce6aaec0c3cf4b579a6a12d",
+      "sha256": "1db4caeaf7d96b8692d0f4fdfbc3f777def78bd1fe64c17517292e15d0c3391c",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [

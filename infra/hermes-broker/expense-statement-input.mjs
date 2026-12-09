@@ -95,10 +95,16 @@ function normalizeRow(row, categoryDefault) {
 }
 
 // Dòng thu hồi (incomes, Đợt 4) chỉ tách mã phòng / toà; KHÔNG bao giờ nhận hạng mục dịch vụ mặc định (hạng mục THU do CRM chọn hoặc hỏi).
+// Review #612 C1: lệnh MỘT ảnh không thể có ảnh chuyển khoản riêng ⇒ «thực trả» không có chứng từ ⇒ bỏ totals.paid (đọc không được) ⇒ SQL
+// luôn ra bản xem trước + «ok». SQL bỏ y hệt (hermes_statement_write_v1) nên biên nhận vẫn khớp tham số.
+export const STATEMENT_PAID_MIN_PHOTOS = 2;
 export function normalizeExpenseStatementInput(params, { categoryDefault } = {}) {
   if (!plain(params) || !Array.isArray(params.items)) return params;
+  const unpaid = Array.isArray(params.photos) && params.photos.length < STATEMENT_PAID_MIN_PHOTOS && plain(params.totals) &&
+    Object.hasOwn(params.totals, 'paid');
   return { ...params, items: params.items.map(row => normalizeRow(row, categoryDefault)),
-    ...(Array.isArray(params.incomes) ? { incomes: params.incomes.map(row => normalizeRow(row, undefined)) } : {}) };
+    ...(Array.isArray(params.incomes) ? { incomes: params.incomes.map(row => normalizeRow(row, undefined)) } : {}),
+    ...(unpaid ? { totals: Object.fromEntries(Object.entries(params.totals).filter(([key]) => key !== 'paid')) } : {}) };
 }
 
 const STATEMENT_ROWS_MAX = 30;

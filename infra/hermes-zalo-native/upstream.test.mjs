@@ -44,7 +44,8 @@ try {
   assert.equal(code, 0, `Upstream probe failed: ${stderr}`);
   const result = JSON.parse(stdout.trim());
   assert.deepEqual(result, { registration: true, upstreamBaseAdmission: true, receive: true, send: true, dedup: true, foreignDenied: true });
-  assert.deepEqual(sent, [[{ msg: 'Phòng trống – native reply' }, '200', 0], [{ msg: 'Fresh proactive reply' }, '200', 0]]);
+  assert.deepEqual(sent, [[{ msg: 'Phòng trống – native reply' }, '200', 0], [{ msg: 'Fresh proactive reply' }, '200', 0],
+    [{ msg: 'Đã lập PC-2612-0101' }, '200', 0]]);
 } finally { await bridge.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -357,7 +358,8 @@ test('real upstream adapter restores photos delivered alone for a later intent t
         await session.capture(photo('207', 'bill'));
       }
     });
-    assert.deepEqual(result, { restored: true, draftLine: true, onePhotoOrder: true, reasonLine: true, prompts: true });
+    // Review #611 lượt 2: probe còn khẳng định luật tách phiếu lẻ / bảng kê trong lời nhắc có lệnh (singleVoucherRule).
+    assert.deepEqual(result, { restored: true, draftLine: true, onePhotoOrder: true, reasonLine: true, prompts: true, singleVoucherRule: true });
   });
 });
 
@@ -368,7 +370,9 @@ test('real upstream adapter keeps text working against an older worker that reje
       send: true, dedup: true, foreignDenied: true });
     assert.equal(proxy.seen.accept, 1, 'one handshake attempt, then text-only until the retry interval');
     assert.ok(proxy.seen.plain >= 1);
-    assert.equal(sent.length, 2);
+    // Cùng ba tin của probe composition như ca đầu tệp (Đợt 5 thêm tin markdown thứ ba): worker cũ vẫn nhận chữ đã lọc.
+    assert.deepEqual(sent, [[{ msg: 'Phòng trống – native reply' }, '200', 0], [{ msg: 'Fresh proactive reply' }, '200', 0],
+      [{ msg: 'Đã lập PC-2612-0101' }, '200', 0]]);
   }, { rejectAccept: true });
 });
 

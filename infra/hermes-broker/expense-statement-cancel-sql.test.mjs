@@ -9,6 +9,7 @@ import { statementPreview, statementPreviewText, statementReceipt } from './expe
 import { statementCancelReceipt } from './expense-statement-cancel.mjs';
 import { actionFacts } from './broker.mjs';
 import { statementBatchLine } from '../../worker/lib/hermes-native-statement.js';
+import { normalizeExpenseStatementInput } from './expense-statement-input.mjs';
 
 const action = 'expense.statement_create', cancelAction = 'expense.statement_cancel';
 const grants = ['income_expenses.add_photo', 'income_expenses.statement_create'];
@@ -275,14 +276,22 @@ test('Đợt 3b: 1–6 ảnh, dòng thu hồi chia theo toà, mã đợt và hu�
     assert.equal(await cancellations(), before + 4);
     const state = await row(batch.orderId);
     assert.ok(state.cancelled_at); assert.equal(state.cancel_request_id, requestId); assert.equal(state.evidence_key, 'cancelled:' + batch.orderId);
-    // Gọi lặp (cùng requestId) ⇒ đúng kết quả cũ; requestId mới ⇒ xem trước báo đã huỷ, lượt huỷ phát lại kết quả đã huỷ; không huỷ thêm.
+    // Gọi lặp (cùng requestId) ⇒ đúng kết quả cũ; requestId mới ⇒ xem trước báo đã huỷ, lượt huỷ thật chốt biên nhận TỪ CHỐI statement_cancelled
+    // (review #612 Nit 3: không ghi biên nhận «applied» thứ hai cho lượt không huỷ gì); không huỷ thêm.
     assert.deepEqual(await cancel('apply', requestId, { batchCode: code }, { resolved: preview.resolved, basis: preview.basis }), done);
     const again = await cancelPreview({ batchCode: code });
     assert.deepEqual(again.out, { kind: 'rejected', reason: 'statement_cancelled', facts: { batch: code } });
     assert.ok(actionFacts('statement_cancelled', again.out.facts));
     assert.deepEqual(await cancelPreview({}).then(r => r.out.reason), 'statement_cancelled', 'không mã ⇒ đợt vừa huỷ, báo đã huỷ');
-    assert.deepEqual(await cancel('apply', req(), { batchCode: code }, { resolved: preview.resolved, basis: preview.basis }), done);
+    const lateRequest = req();
+    const late = await cancel('apply', lateRequest, { batchCode: code }, { resolved: preview.resolved, basis: preview.basis });
+    assert.deepEqual(late, { kind: 'rejected', reason: 'statement_cancelled', facts: { batch: code } });
+    const lateStatus = await call(statusRpc, [binding, lateRequest]);
+    assert.deepEqual([lateStatus.outcome, lateStatus.reason], ['rejected', 'statement_cancelled']);
     assert.equal(await cancellations(), before + 4);
+    // Review #612 N2: phiếu CHI qua cửa huỷ phiếu chi (flex), phiếu THU qua «một cửa huỷ phiếu thu» (cancel_income_voucher_v1 ⇒ kind '/income').
+    const kinds = (await db.query("SELECT v.type,c.kind FROM public.fixture_cancellations c JOIN public.income_expenses v ON v.id=c.voucher_id WHERE v.id=ANY($1::uuid[]) ORDER BY v.code", [batch.ids])).rows;
+    assert.deepEqual(kinds.map(r => [r.type, r.kind.endsWith('/income')]), [['EXPENSE', false], ['EXPENSE', false], ['EXPENSE', false], ['INCOME', true]]);
     // Lệnh gốc: gắn lại / {orderId} ⇒ statement_cancelled; gọi lại bước ghi bằng grant cũ ⇒ chỉ phát lại biên nhận gốc, không ghi phiếu nào;
     // tra trạng thái vẫn là biên nhận đã ghi.
     assert.deepEqual(await bind(batch.p), { outcome: 'rejected', reason: 'statement_cancelled' });
@@ -423,6 +432,127 @@ test('Đợt 3b: 1–6 ảnh, dòng thu hồi chia theo toà, mã đợt và hu�
     assert.deepEqual((await cancelPreview({ batchCode: 'BK-ACDEFH' })).out, { kind: 'rejected', reason: 'statement_batch_none' });
   });
 
+  // ===== Review #612 lượt 1.
+  await task('[C1] lệnh MỘT ảnh, mô hình điền totals.paid khớp ⇒ KHÔNG tự ghi: bản xem trước + dấu dính; «ok» của worker mới ghi', async () => {
+    const files = mediaSet(19, 1);
+    const { orderId } = await order('c1-one-' + (++seq), files);
+    const p = build(orderId, files, { tag: 'c1', k: 19 });
+    assert.equal(p.totals.paid, sum(p.items), 'paid khớp đúng các dòng');
+    const [out] = await first(p, files);
+    assert.equal(out.kind, 'preview', JSON.stringify(out).slice(0, 300));
+    assert.equal((await row(orderId)).review_required, true);
+    assert.deepEqual(await counts(), { pc: 0, pt: 0, cancelled: 0 });
+    // Máy chủ so số đọc KHÔNG có paid nhưng kế hoạch giữ nguyên tham số ⇒ bản xem trước qua bộ kiểm connector với đúng tham số đã gửi;
+    // connector thật bỏ paid trước khi gửi (normalizeExpenseStatementInput) ⇒ tin xem trước nêu «thực trả chưa đọc được» (expense-statement-cancel.test).
+    assert.deepEqual(statementPreview(out.preview, p).totals, p.totals);
+    assert.equal(Object.hasOwn(normalizeExpenseStatementInput(p).totals, 'paid'), false);
+    // Người gửi trả lời «ok» vào tin xem trước (worker ghi nhận) ⇒ mới ghi, mỗi phiếu gắn 1 ảnh.
+    await shown(orderId); assert.deepEqual(await consent(orderId), { orderId });
+    const done = await applyStored(orderId);
+    assert.deepEqual([done.kind, done.result.photoCount], ['applied', 1]);
+  });
+
+  await task('[C1] lệnh hai ảnh (bảng kê + chuyển khoản), số khớp ⇒ vẫn tự ghi như Đợt 3a (lớp ≥ 2 ảnh không đổi)', async () => {
+    const two = await written(20);
+    assert.equal(two.out.result.photoCount, 2);
+    assert.equal((await row(two.orderId)).review_required, null);
+  });
+
+  // Review #611 lượt 2 (luật tách phiếu lẻ / bảng kê): kênh cấp lệnh cho tin «lập phiếu chi … kèm ảnh hoá đơn» + 1 ảnh; mô hình thấy ảnh
+  // là MỘT hoá đơn nên KHÔNG gọi expense.statement_create (lập bằng expense.create kèm photos). Lệnh bỏ đó không để lại gì cho lượt sau.
+  await task('[review #611] lệnh bảng kê không dùng (ảnh là MỘT hoá đơn) không để lại dấu dính / kế hoạch; đợt sau vẫn tự ghi; huỷ đợt không thấy nó', async () => {
+    const { orderId: unused } = await draft('single-invoice', mediaSet(40, 1));
+    const untouched = async () => {
+      const r = await row(unused);
+      return [r.bound_params, r.grant_key, r.review_required, r.preview_code, r.batch_code, r.written_at];
+    };
+    assert.deepEqual(await untouched(), [null, null, null, null, null, null]);
+    const later = await written(41);
+    assert.equal(later.out.result.photoCount, 2);
+    assert.equal((await row(later.orderId)).review_required, null, 'đợt sau tự ghi, không dính luật xem trước');
+    assert.deepEqual(await untouched(), [null, null, null, null, null, null]);
+    assert.deepEqual(await counts(), { pc: 2, pt: 0, cancelled: 0 });
+    // Huỷ đợt không Trả lời chỉ thấy đợt đã ghi (lệnh bỏ không có mã đợt) ⇒ không hỏi chọn giữa hai.
+    const solo = await cancelPreview({});
+    assert.deepEqual(solo.out.resolved, { orderId: later.orderId, batchCode: later.out.result.batchCode });
+  });
+
+  await task('[N2] phiếu THU của đợt qua cửa huỷ phiếu thu: STRICT_MODE chỉ chặn phiếu CHI, khoá kỳ của cửa thu chặn phiếu THU; tất cả hoặc không', async () => {
+    const a = await written(21, { count: 2, incomes: [{ sourceRow: 3, buildingName: 'toa a', roomName: 'P101', amount: 20000, content: 'thợ mua lại máy giặt hư' }] });
+    const income = a.out.result.incomeVouchers[0], expenses = a.out.result.vouchers;
+    const before = await statuses(a.ids);
+    await db.query("UPDATE public.fixture_writer SET rejected_message='[STRICT_MODE] Công ty đang bật chế độ kế toán chặt',reject_name='cancel'");
+    const strict = (await cancelPreview({ batchCode: a.out.result.batchCode })).out;
+    assert.deepEqual([strict.kind, strict.reason], ['rejected', 'statement_cancel_blocked'], JSON.stringify(strict));
+    for (const v of expenses) assert.ok(strict.facts.blocked.includes(v.code + ' (công ty đang bật chế độ kế toán chặt)'), strict.facts.blocked);
+    assert.ok(!strict.facts.blocked.includes(income.code), 'phiếu thu không vướng STRICT_MODE: ' + strict.facts.blocked);
+    await db.query("UPDATE public.fixture_writer SET rejected_message='[PROFIT_LOCKED] Tháng đã chốt lợi nhuận',reject_name='cancel-income'");
+    const locked = (await cancelPreview({ batchCode: a.out.result.batchCode })).out;
+    assert.equal(locked.facts.blocked, income.code + ' (kỳ hoặc sổ quỹ đã chốt)');
+    assert.deepEqual(await statuses(a.ids), before, 'không huỷ phiếu nào');
+    await db.query("UPDATE public.fixture_writer SET rejected_message=NULL,reject_name=NULL");
+    const { done } = await cancelBatch({ batchCode: a.out.result.batchCode });
+    assert.equal(done.kind, 'applied', JSON.stringify(done));
+    assert.deepEqual(await statuses(a.ids), Array(3).fill('CANCELLED'));
+  });
+
+  await task('[N3] Trả lời tin kết quả của đợt A hôm qua khi đợt B ghi hôm nay: có mã ⇒ A quá hạn; không còn mã (staleReply) ⇒ KHÔNG chọn B', async () => {
+    const a = await written(22);
+    await db.query("UPDATE app_private.hermes_expense_statement_orders SET written_at=now()-interval '25 hours' WHERE order_id=$1", [a.orderId]);
+    const b = await written(23);
+    assert.deepEqual((await cancelPreview({ batchCode: a.out.result.batchCode })).out,
+      { kind: 'rejected', reason: 'statement_batch_expired', facts: { batch: a.out.result.batchCode } });
+    assert.deepEqual((await cancelPreview({ staleReply: true })).out, { kind: 'rejected', reason: 'statement_reply_stale' });
+    // Không có cờ (người gửi nhắn «huỷ đợt» không Trả lời) ⇒ đường cũ: đợt còn hiệu lực gần nhất là B.
+    assert.deepEqual((await cancelPreview({})).out.resolved, { orderId: b.orderId, batchCode: b.out.result.batchCode });
+    assert.deepEqual((await cancelPreview({ staleReply: false })).out.resolved, { orderId: b.orderId, batchCode: b.out.result.batchCode });
+    for (const params of [{ staleReply: true, batchCode: b.out.result.batchCode }, { staleReply: 'true' }, { staleReply: 1 }])
+      await assert.rejects(cancel('preview', req(), params), error => error.code === '22023', JSON.stringify(params));
+    assert.deepEqual([await statuses(a.ids), await statuses(b.ids)], [a.out.result.vouchers.map(v => v.approvalStatus), b.out.result.vouchers.map(v => v.approvalStatus)]);
+    assert.deepEqual([(await row(a.orderId)).cancelled_at, (await row(b.orderId)).cancelled_at], [null, null]);
+  });
+
+  await task('[N4 S12] phiếu của đợt ở toà đã ra khỏi phạm vi kết nối ⇒ vướng (không có quyền huỷ), không huỷ gì', async () => {
+    await openOtherBuilding();
+    const a = await written(24, { incomes: [{ sourceRow: 3, buildingName: 'toa b', roomName: 'P201', amount: 20000, content: 'thợ mua lại máy giặt hư' }] });
+    const income = a.out.result.incomeVouchers[0];
+    // Chủ thu hẹp phạm vi của kết nối về lại toà A sau khi đợt đã ghi.
+    await db.query("UPDATE public.authorization_scopes SET scope_type='BUILDING',building_id=$2 WHERE organization_id=$1 AND scope_type='ORGANIZATION'", [ORG, BUILDING]);
+    const { out } = await cancelPreview({ batchCode: a.out.result.batchCode });
+    assert.deepEqual([out.kind, out.reason, out.facts?.blocked], ['rejected', 'statement_cancel_blocked', income.code + ' (không có quyền huỷ phiếu này)'], JSON.stringify(out));
+    assert.equal((await row(a.orderId)).cancelled_at, null);
+  });
+
+  await task('[N4 S17] hai ảnh trùng sha256 (mã ảnh khác nhau) ⇒ hàm gắn từ chối, không phiếu nào', async () => {
+    const files = mediaSet(25, 3);
+    const { orderId } = await order('s17-' + (++seq), files);
+    const p = build(orderId, files, { tag: 's17', k: 25 });
+    const twin = { ...p, photos: [p.photos[0], p.photos[1], { ...p.photos[2], sha256: p.photos[0].sha256, mime: p.photos[0].mime, bytes: p.photos[0].bytes }] };
+    assert.notEqual(twin.photos[2].photoRef, twin.photos[0].photoRef);
+    assert.deepEqual(await bind(twin), { outcome: 'rejected', reason: 'invalid_params' });
+    assert.deepEqual(await counts(), { pc: 0, pt: 0, cancelled: 0 });
+  });
+
+  await task('[N4 S20] dòng thu hồi chia A + B, người gửi không lập được phiếu thu ở toà B ⇒ bỏ phiếu thu + bản xem trước + dấu dính', async () => {
+    await openOtherBuilding();
+    await db.query('INSERT INTO public.fixture_income_deny VALUES($1)', [OTHER_BUILDING]);
+    const files = mediaSet(26);
+    const { orderId } = await order('s20-' + (++seq), files);
+    const p = withIncomes(build(orderId, files, { tag: 's20', k: 26 }), [part(1, 'toa a', 12000), part(2, 'toa b', 8000)]);
+    const [out] = await first(p, files);
+    assert.deepEqual([out.kind, out.preview?.incomeMode], ['preview', 'skipped'], JSON.stringify(out).slice(0, 300));
+    assert.equal((await row(orderId)).review_required, true);
+    assert.deepEqual(await counts(), { pc: 0, pt: 0, cancelled: 0 });
+  });
+
+  await task('[Q1] kết nối không có khoá huỷ phiếu (income_expenses.cancel) ⇒ không huỷ được đợt', async () => {
+    const a = await written(27);
+    await db.query("UPDATE app_private.hermes_connections SET action_capabilities=array_remove(action_capabilities,'income_expenses.cancel')");
+    const denied = await cancelPreview({ batchCode: a.out.result.batchCode }).then(r => r.out, error => ({ code: error.code }));
+    assert.ok(denied.code === '42501' || denied.kind === 'rejected' && ['action_disabled', 'forbidden'].includes(denied.reason), JSON.stringify(denied));
+    assert.equal((await row(a.orderId)).cancelled_at, null);
+  });
+
   // ===== Review #609 L2-4 (gộp vào Đợt 3b): dấu dính bật NGAY khi gặp nghi trùng. Nhánh trả sớm sau đó (phòng thủ not_allowed /
   // cashbook_not_held của từng dòng) không tới được bằng dữ liệu (bản giải dùng cùng hàm kiểm) ⇒ dựng bản giải lệch hàm kiểm sổ: hàm kiểm sổ trả
   // false ở lần gọi thứ hai TỪ bước ghi (dòng 2), mọi lần gọi khác giữ thân thật. Huỷ cùng ca (rollback).
@@ -482,7 +612,8 @@ test('Đợt 3b: 1–6 ảnh, dòng thu hồi chia theo toà, mã đợt và hu�
       ['hermes_statement_cancel_v1', true, false, false, false, true], ['hermes_statement_cancel_why_v1', false, false, false, false, false],
       ['hermes_statement_photos_ok_v1', false, false, false, false, false]]);
     const policy = (await db.query("SELECT capability,crm_permission,action_class,confirm,private_only FROM app_private.hermes_action_policies WHERE action=$1", [cancelAction])).rows;
-    assert.deepEqual(policy, [{ capability: 'income_expenses.statement_create', crm_permission: 'income_expenses.create', action_class: 'irreversible', confirm: 'always', private_only: true }]);
+    // Review #612 Q1: khoá Hermes của huỷ phiếu (như expense.cancel).
+    assert.deepEqual(policy, [{ capability: 'income_expenses.cancel', crm_permission: 'income_expenses.create', action_class: 'irreversible', confirm: 'always', private_only: true }]);
     await db.exec(batchCancel);
   });
 });

@@ -3,19 +3,23 @@
 --   A. Số ảnh 1..6 (kể cả không có ảnh chuyển khoản): app_private.hermes_statement_photos_ok_v1 (thay thân) nhận 1..6 ảnh, sha256 khác nhau
 --      từng đôi ⇒ hàm nhận lệnh đúng mẫu / lệnh lỏng (thân không đổi, gọi hàm này) và kế hoạch cùng nhận; 7 ảnh trở lên ⇒ từ chối (0 lệnh).
 --      Bước ghi gắn MỌI ảnh vào MỌI phiếu như cũ, photoCount = số ảnh thật. Không có ảnh chuyển khoản ⇒ mô hình gửi totals.paid null ⇒ chưa
---      khớp ⇒ bản xem trước + «ok» (điều kiện khớp của Đợt 3a không đổi, không nới).
+--      khớp ⇒ bản xem trước + «ok»; lệnh MỘT ảnh (không thể có ảnh chuyển khoản riêng) ⇒ bước ghi bỏ totals.paid dù mô hình điền (review #612
+--      C1) ⇒ luôn bản xem trước + «ok». Điều kiện khớp của Đợt 3a không đổi với ≥ 2 ảnh, không nới.
 --   B. Dòng thu hồi tách theo toà: nhiều dòng incomes liền nhau cùng sourceRow, mỗi phần một toà, part 1..n (2 ≤ n ≤ 6); dòng không tách không
 --      có part (khuôn cũ chạy như cũ). Đối chiếu số (khoản thu hồi = tổng mọi phần) tính theo dòng GỐC: mỗi phần mang đúng số tiền của nó,
 --      totals.count vẫn là số dòng CHI. Khoá idempotency phiếu thu: dòng không tách giữ 'hermes-statement:<lệnh>:<dòng>', phần tách thêm
 --      ':<part>'. Dòng CHI tách theo toà CHƯA làm (Cần chủ quyết trong PR).
---   C. Huỷ đợt: thao tác mới expense.statement_cancel (irreversible, luôn xem trước + confirmToken + câu đồng ý của khung Đợt 1), RPC
+--   C. Huỷ đợt: thao tác mới expense.statement_cancel (irreversible, luôn xem trước + confirmToken + câu ĐÁP THUẦN của người gửi — connector,
+--      review #612 N1), khoá Hermes income_expenses.cancel (cùng khoá với expense.cancel — review #612 Q1), RPC
 --      public.hermes_expense_statement_cancel_v1 (vỏ INVOKER SQL-standard, chữ ký chung của khung) → app_private.hermes_statement_cancel_v1
 --      (DEFINER). Bước ghi lưu cho mỗi đợt đã ghi: mã đợt batch_code 'BK-XXXXXX' (duy nhất trong công ty, trả trong biên nhận ⇒ tin kết quả nêu
 --      cách huỷ), ảnh chụp phiên bản từng phiếu batch_vouchers và written_at. Huỷ đợt CHỈ chọn đợt của chính người gọi, qua đúng kết nối
---      (cùng cuộc trò chuyện), cùng công ty, ghi trong 24 giờ; không mã ⇒ đợt còn hiệu lực gần nhất, có hơn một ⇒ hỏi một câu. Mỗi phiếu đi
---      ĐÚNG đường huỷ web public.cancel_income_expense_flex_v1 (quyền, khoá kỳ / sổ / chốt lợi nhuận, lập tay, CAS phiên bản, bút toán đảo) như
---      expense.cancel, cộng: phiếu đã có người duyệt / chi / sửa / huỷ từ lúc lập đợt ⇒ vướng. Tất cả hoặc không (một giao dịch); vướng ⇒ không
---      huỷ gì, nêu từng phiếu. Biên nhận theo requestId ⇒ gọi lặp phát lại. Đợt đã huỷ: hàm gắn trả statement_cancelled (lệnh gốc không gắn
+--      (cùng cuộc trò chuyện), cùng công ty, ghi trong 24 giờ; không mã ⇒ đợt còn hiệu lực gần nhất, có hơn một ⇒ hỏi một câu; tin Trả lời một
+--      tin bot không còn mã đợt (staleReply, review #612 N3) ⇒ KHÔNG chọn đợt nào. Mỗi phiếu đi ĐÚNG cửa huỷ của web: phiếu CHI qua
+--      public.cancel_income_expense_flex_v1 (đường của expense.cancel: quyền, khoá kỳ / sổ / chốt lợi nhuận, STRICT_MODE, lập tay, CAS phiên
+--      bản, bút toán đảo), phiếu THU qua public.cancel_income_voucher_v1 («một cửa huỷ phiếu thu», chủ chốt 01/08: luật #8, khoá kỳ, không
+--      STRICT_MODE, bút toán đảo — review #612 N2; expense.cancel từ chối phiếu THU nên không phải «như expense.cancel»); cộng: phiếu đã có
+--      người duyệt / chi / sửa / huỷ từ lúc lập đợt ⇒ vướng. Tất cả hoặc không (một giao dịch); vướng ⇒ không huỷ gì, nêu từng phiếu. Biên nhận theo requestId ⇒ gọi lặp phát lại. Đợt đã huỷ: hàm gắn trả statement_cancelled (lệnh gốc không gắn
 --      lại được; gọi lại bước ghi bằng grant cũ chỉ phát lại biên nhận gốc, không ghi gì) và evidence_key của lệnh được giải phóng ⇒ gửi lại cùng ảnh là đợt mới.
 --   D. Review #609 L2-4: bước ghi bật dấu dính review_required NGAY khi gặp nghi trùng (trước các nhánh trả sớm phía sau).
 -- THỨ TỰ ÁP: sau 20261209083407_hermes_statement_auto_write_v1. Không ghi dữ liệu nghiệp vụ (chỉ thêm cột / chỉ mục / ràng buộc trên bảng lệnh
@@ -32,7 +36,7 @@ DO $requires$
 DECLARE pins constant text[][]:=ARRAY[
   ARRAY['app_private.hermes_statement_photos_ok_v1(jsonb)','b3d99b1a16f5ce9f09c8e922b681251f','5fbe44f2d1bf317126cc25e8dda990fe'],
   ARRAY['app_private.hermes_statement_plan_v1(jsonb)','699147405d428cd9979621a8051cecf3','0d6b5fe92971ab67624889fcf79f66fd'],
-  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','839d058bda14220d464de2bba4642f9c','0d1d79fe2a3af463eb359e5b737cc299'],
+  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','839d058bda14220d464de2bba4642f9c','77190efea4a42d392956077f32191150'],
   ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','e48bb7e44e27469155abd3fc6ff1bc4b','59ecea12073218587b3c2999c8601184'],
   ARRAY['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)','9a672199347a3affc1b7c9b80a54301a','9a672199347a3affc1b7c9b80a54301a'],
   ARRAY['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])','fae36f26d48fd8e66849e3cd6c579dce','fae36f26d48fd8e66849e3cd6c579dce'],
@@ -56,7 +60,10 @@ BEGIN
     OR to_regprocedure('app_private.hermes_expense_reason_v1(text,text,text)') IS NULL
     OR to_regprocedure('app_private.hermes_action_receipt_begin_v1(jsonb,text,uuid,jsonb)') IS NULL
     OR to_regprocedure('app_private.hermes_action_receipt_finish_v1(jsonb,text,uuid,jsonb,text,text)') IS NULL
-    OR to_regprocedure('public.cancel_income_expense_flex_v1(uuid,text,bigint,bigint)') IS NULL THEN
+    OR to_regprocedure('public.cancel_income_expense_flex_v1(uuid,text,bigint,bigint)') IS NULL
+    OR to_regprocedure('public.cancel_income_voucher_v1(uuid,text)') IS NULL
+    -- Review #612 Q1: khoá huỷ phiếu của Hermes (đăng ký từ đợt bật Thu chi, expense.cancel) phải có sẵn cho dòng chính sách bên dưới.
+    OR NOT EXISTS(SELECT 1 FROM app_private.hermes_capabilities c WHERE c.capability='income_expenses.cancel') THEN
     RAISE EXCEPTION 'hermes_statement_batch_cancel_dependency_invalid'; END IF;
   FOR i IN 1..array_length(pins,1) LOOP
     IF COALESCE((SELECT md5(replace(p.prosrc,chr(13),'')) FROM pg_proc p WHERE p.oid=to_regprocedure(pins[i][1])),'') NOT IN (pins[i][2],pins[i][3])
@@ -92,10 +99,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS hermes_statement_orders_batch_code_key
 CREATE INDEX IF NOT EXISTS hermes_statement_orders_batch_owner_idx
   ON app_private.hermes_expense_statement_orders(organization_id,user_id,connection_id,written_at) WHERE batch_code IS NOT NULL;
 
--- Chính sách thao tác: cùng khoá Hermes với lập bảng kê (người lập được đợt thì huỷ được ĐỢT CỦA CHÍNH MÌNH; hàm huỷ web vẫn kiểm quyền từng
--- phiếu), quyền CRM giao vào income_expenses.create như expense.statement_create / expense.cancel; irreversible ⇒ luôn xác nhận.
+-- Chính sách thao tác (review #612 Q1): khoá Hermes của huỷ phiếu income_expenses.cancel như expense.cancel — kết nối / công ty đã tắt quyền
+-- huỷ phiếu của bot thì không huỷ được đợt (connector còn đòi kết nối dùng được expense.statement_create); quyền CRM giao vào
+-- income_expenses.create như expense.statement_create / expense.cancel (cửa huỷ web vẫn kiểm quyền từng phiếu); irreversible ⇒ luôn xác nhận.
 INSERT INTO app_private.hermes_action_policies(action,capability,crm_permission,action_class,confirm,private_only)
-  VALUES ('expense.statement_cancel','income_expenses.statement_create','income_expenses.create','irreversible','always',true)
+  VALUES ('expense.statement_cancel','income_expenses.cancel','income_expenses.create','irreversible','always',true)
   ON CONFLICT (action) DO NOTHING;
 
 
@@ -298,11 +306,11 @@ DECLARE org uuid:=(context->>'organizationId')::uuid; actor uuid:=auth.uid(); ac
   has_incomes boolean:=false; income_mode text; n_items int; base jsonb; cashbook_id uuid; income_items jsonb:='[]'; income_rows jsonb:='[]';
   income_vouchers jsonb:='[]'; income_total numeric:=0; lock_items jsonb; usable_names jsonb; asked jsonb;
   matched boolean; expense_total numeric; recovered_total numeric; net numeric; pick_problems jsonb:='[]'; asked_now int[]; gaps jsonb:='[]';
-  batch_snapshot jsonb; new_batch text;
+  batch_snapshot jsonb; new_batch text; seen jsonb;
 BEGIN
   IF context->>'kind' IS DISTINCT FROM 'ready' THEN RETURN context; END IF;
   -- Đợt 3b: đợt đã huỷ ⇒ lệnh gốc không bao giờ ghi lại. Hàm gắn đã chặn; gọi lại bằng grant cũ thì context phát lại biên nhận gốc (không ghi
-  -- gì). Chốt phòng thủ này chỉ chạy khi lệnh đã huỷ mà không còn biên nhận.
+  -- gì). Chốt phòng thủ này chỉ chạy khi lệnh đã huỷ mà không còn biên nhận (review #612 Nit 6: đột biến bỏ chốt này là tương đương).
   IF EXISTS(SELECT 1 FROM app_private.hermes_expense_statement_orders x WHERE x.order_id=p_request_id AND x.cancelled_at IS NOT NULL) THEN
     RETURN jsonb_build_object('kind','rejected','reason','statement_cancelled'); END IF;
   -- MỌI nhánh từ chối / hỏi lại TRƯỚC khi ghi đặt needs_resolution (lô chưa có phiếu nào) ⇒ lệnh mới kèm cùng hai ảnh làm mới được lệnh.
@@ -312,17 +320,21 @@ BEGIN
   -- hồi) ĐỌC trên ảnh đều có và bằng đúng tổng của các dòng; thiếu số nào (mô hình đọc không được ⇒ null) là chưa khớp. Chưa khớp ⇒ gaps nêu
   -- từng chỗ [{key, read, rows}] (câu hỏi tên của lượt này nêu luôn) và BẬT NGAY dấu dính review_required (xem cổng xem trước bên dưới).
   plan:=app_private.hermes_statement_plan_v1(p_params);
+  -- Review #612 C1: lệnh MỘT ảnh không thể có ảnh chuyển khoản riêng ⇒ «thực trả» mô hình điền không có chứng từ ⇒ số đọc dùng để so (seen)
+  -- bỏ paid (đọc không được) ⇒ chưa khớp ⇒ bản xem trước + «ok» + dấu dính. Kế hoạch (plan: bản ghi bound_params / preview_snapshot, totals
+  -- trả về) giữ nguyên tham số; connector đã bỏ paid y hệt (normalizeExpenseStatementInput) nên totals trả về khớp tham số của nó.
   IF plan IS NOT NULL THEN
+    seen:=CASE WHEN jsonb_array_length(plan->'photos')<2 THEN (plan->'totals')-'paid' ELSE plan->'totals' END;
     n_items:=jsonb_array_length(plan->'items');
     SELECT COALESCE(sum((v->>'amount')::numeric),0) INTO expense_total FROM jsonb_array_elements(plan->'items') v;
     SELECT COALESCE(sum((v->>'amount')::numeric),0) INTO recovered_total FROM jsonb_array_elements(COALESCE(plan->'incomes','[]'::jsonb)) v;
     net:=expense_total-recovered_total;
-    matched:=COALESCE((plan#>>'{totals,count}')::numeric=n_items AND (plan#>>'{totals,expense}')::numeric=expense_total
-      AND (plan#>>'{totals,offset}')::numeric=-recovered_total AND (plan#>>'{totals,paid}')::numeric=net,false);
+    matched:=COALESCE((seen->>'count')::numeric=n_items AND (seen->>'expense')::numeric=expense_total
+      AND (seen->>'offset')::numeric=-recovered_total AND (seen->>'paid')::numeric=net,false);
     IF NOT matched THEN
-      SELECT COALESCE(jsonb_agg(jsonb_build_object('key',g.k,'read',plan->'totals'->g.k,'rows',g.v) ORDER BY g.i),'[]'::jsonb) INTO gaps
+      SELECT COALESCE(jsonb_agg(jsonb_build_object('key',g.k,'read',seen->g.k,'rows',g.v) ORDER BY g.i),'[]'::jsonb) INTO gaps
         FROM (VALUES (1,'count',n_items::numeric),(2,'expense',expense_total),(3,'offset',-recovered_total),(4,'paid',net)) g(i,k,v)
-        WHERE (plan->'totals'->>g.k)::numeric IS DISTINCT FROM g.v;
+        WHERE (seen->>g.k)::numeric IS DISTINCT FROM g.v;
       UPDATE app_private.hermes_expense_statement_orders SET review_required=true WHERE order_id=p_request_id;
     END IF;
   END IF;
@@ -713,10 +725,11 @@ BEGIN
     ELSE 'CRM từ chối' END;
 END $fn$;
 
--- 6. Bước huỷ đợt (DEFINER, chủ postgres; chỉ vỏ 7 gọi, gắn OID). Mỗi phiếu đi ĐÚNG đường huỷ của expense.cancel: khoá phiếu NOWAIT trong
--- phạm vi toà của khoá, hermes_expense_manual_v1 (phiếu CHI), chạy thử cancel_income_expense_flex_v1 rồi lùi (xem trước), CAS phiên bản khi
--- huỷ thật. Phiếu THU của chính đợt (dòng thu hồi bot vừa lập, không khách / hợp đồng) không qua chặn "chỉ phiếu CHI" của expense.cancel;
--- hàm web vẫn chạy assert_manual_voucher_v1 (luồng hệ thống / hoá đơn / thanh toán ⇒ từ chối).
+-- 6. Bước huỷ đợt (DEFINER, chủ postgres; chỉ vỏ 7 gọi, gắn OID). Mỗi phiếu: khoá NOWAIT trong phạm vi toà của khoá, so ảnh chụp phiên bản
+-- lúc lập đợt, rồi ĐÚNG cửa huỷ của web theo loại — phiếu CHI: hermes_expense_manual_v1 + cancel_income_expense_flex_v1 (đường của
+-- expense.cancel, CAS phiên bản khi huỷ thật); phiếu THU (dòng thu hồi bot vừa lập): cancel_income_voucher_v1, «một cửa huỷ phiếu thu» của
+-- trang Thu chi / Thu tiền (review #612 N2: luật #8, khoá kỳ, không STRICT_MODE; CAS nhờ khoá dòng + so ảnh chụp). Xem trước = chạy thử
+-- đúng cửa đó rồi lùi; huỷ thật gọi lại trong cùng giao dịch.
 CREATE OR REPLACE FUNCTION app_private.hermes_statement_cancel_v1(p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb,
   p_resolved jsonb,p_expected_basis text,ctx jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $fn$
@@ -727,15 +740,20 @@ DECLARE org uuid; actor uuid:=auth.uid(); conn uuid; action constant text:='expe
   failed text; codes jsonb:='[]';
 BEGIN
   IF p_action IS NULL OR p_action<>action OR p_phase IS NULL OR p_phase NOT IN ('preview','auto','apply') OR p_request_id IS NULL
-    OR jsonb_typeof(p_params) IS DISTINCT FROM 'object' OR p_params-'batchCode'<>'{}'::jsonb
+    OR jsonb_typeof(p_params) IS DISTINCT FROM 'object' OR p_params-ARRAY['batchCode','staleReply']<>'{}'::jsonb
     OR (p_params ? 'batchCode' AND (jsonb_typeof(p_params->'batchCode') IS DISTINCT FROM 'string'
       OR upper(btrim(p_params->>'batchCode')) !~ '^BK-[ACDEFHJKMNPQRTUVWXY34679]{6}$'))
+    OR (p_params ? 'staleReply' AND (jsonb_typeof(p_params->'staleReply') IS DISTINCT FROM 'boolean'
+      OR (p_params->'staleReply'='true'::jsonb AND p_params ? 'batchCode')))
     OR (p_phase='apply' AND (jsonb_typeof(p_resolved) IS DISTINCT FROM 'object' OR p_resolved-ARRAY['orderId','batchCode']<>'{}'::jsonb
       OR COALESCE(p_resolved->>'orderId','') !~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'
       OR COALESCE(p_resolved->>'batchCode','') !~ '^BK-[ACDEFHJKMNPQRTUVWXY34679]{6}$' OR p_expected_basis IS NULL)) THEN
     RAISE EXCEPTION 'hermes_action_invalid' USING ERRCODE='22023'; END IF;
   IF ctx->>'action' IS DISTINCT FROM action OR actor IS NULL THEN RAISE EXCEPTION 'hermes_action_denied' USING ERRCODE='42501'; END IF;
   org:=(ctx->>'organizationId')::uuid; conn:=(ctx->>'connectionId')::uuid;
+  -- Review #612 N3: tin Trả lời một tin bot mà worker không còn mã đợt (tin kết quả quá hạn giữ mã, hay tin khác của bot) ⇒ KHÔNG tự chọn
+  -- đợt nào (đợt mới nhất có thể là đợt khác); báo lại để người gửi huỷ trên web hoặc Trả lời đúng tin kết quả. Không ghi gì.
+  IF p_params->'staleReply'='true'::jsonb THEN RETURN jsonb_build_object('kind','rejected','reason','statement_reply_stale'); END IF;
   PERFORM set_config('lock_timeout','3s',true);
   wanted:=upper(btrim(p_params->>'batchCode'));
   -- Chọn đợt: CHỈ đợt do chính người gọi ghi (user_id), qua đúng kết nối (cùng cuộc trò chuyện Zalo), cùng công ty. Lượt huỷ thật dùng đúng
@@ -772,8 +790,10 @@ BEGIN
       IF begun->>'state'='replay' THEN RETURN begun->'result'; END IF;
       IF begun->>'state'='conflict' THEN RETURN jsonb_build_object('kind','rejected','reason','request_conflict'); END IF;
       IF begun->>'state' IS DISTINCT FROM 'new' THEN RAISE EXCEPTION 'hermes_action_outcome_unknown' USING ERRCODE='PT409'; END IF;
-      -- Đợt đã huỷ (lượt song song / requestId khác) ⇒ phát lại đúng kết quả đã huỷ, không huỷ thêm.
-      IF o.cancelled_at IS NOT NULL THEN RETURN app_private.hermes_action_receipt_finish_v1(p_binding,action,p_request_id,o.cancel_result); END IF;
+      -- Đợt đã huỷ bởi requestId KHÁC (lượt song song / gọi lại bằng requestId mới) ⇒ biên nhận từ chối statement_cancelled, không huỷ thêm
+      -- và không ghi thêm biên nhận «applied» thứ hai cho lượt không làm gì (review #612 Nit 3); cùng requestId đã phát lại ở receipt_begin.
+      IF o.cancelled_at IS NOT NULL THEN RETURN app_private.hermes_action_receipt_finish_v1(p_binding,action,p_request_id,jsonb_build_object('kind','rejected',
+        'reason','statement_cancelled','facts',jsonb_build_object('batch',o.batch_code))); END IF;
       IF o.written_at<=now()-interval '24 hours' THEN
         RETURN app_private.hermes_action_receipt_finish_v1(p_binding,action,p_request_id,jsonb_build_object('kind','rejected',
           'reason','statement_batch_expired','facts',jsonb_build_object('batch',o.batch_code))); END IF;
@@ -792,11 +812,13 @@ BEGIN
         OR v.approval_version IS DISTINCT FROM (snap->>'approvalVersion')::bigint OR v.posting_version IS DISTINCT FROM (snap->>'postingVersion')::bigint
         THEN why:='changed';
       ELSIF NOT COALESCE((ctx->'buildingIds') ? v.building_id::text,false) THEN why:='not_allowed';
+      -- Phòng thủ (review #612 Nit 6): phiếu CHI bot vừa lập luôn qua (không system_source / repeat_parent_id); giữ cho đúng đường expense.cancel.
       ELSIF v.type='EXPENSE' THEN why:=app_private.hermes_expense_manual_v1(v.id);
       END IF;
       IF why IS NULL AND p_phase<>'apply' THEN
         BEGIN
-          out:=public.cancel_income_expense_flex_v1(v.id,reason_text,v.approval_version,v.posting_version);
+          IF v.type='INCOME' THEN out:=public.cancel_income_voucher_v1(v.id,reason_text);
+          ELSE out:=public.cancel_income_expense_flex_v1(v.id,reason_text,v.approval_version,v.posting_version); END IF;
           RAISE EXCEPTION 'hermes_statement_cancel_dry_run' USING ERRCODE='HD001';
         EXCEPTION
           WHEN SQLSTATE 'HD001' THEN NULL;
@@ -840,7 +862,8 @@ BEGIN
     FOR snap IN SELECT value FROM jsonb_array_elements(o.batch_vouchers) LOOP
       failed:=COALESCE(NULLIF(left(btrim(snap->>'code'),120),''),'(chưa có mã)');
       SELECT ie.* INTO v FROM public.income_expenses ie WHERE ie.id=(snap->>'id')::uuid AND ie.organization_id=org;
-      out:=public.cancel_income_expense_flex_v1(v.id,reason_text,v.approval_version,v.posting_version);
+      IF v.type='INCOME' THEN out:=public.cancel_income_voucher_v1(v.id,reason_text);
+      ELSE out:=public.cancel_income_expense_flex_v1(v.id,reason_text,v.approval_version,v.posting_version); END IF;
       IF NOT COALESCE((out->>'changed')::boolean,false) THEN RAISE EXCEPTION 'hermes_statement_state_changed' USING ERRCODE='HS001'; END IF;
       IF out->>'cancellation_kind'='CANCELLED_AFTER_POSTING' THEN reversed:=reversed+1; END IF;
       codes:=codes||jsonb_build_array(jsonb_build_object('code',failed,'kind',CASE WHEN snap->>'type'='INCOME' THEN 'income' ELSE 'expense' END,
@@ -899,10 +922,10 @@ DO $check$
 DECLARE pins constant text[][]:=ARRAY[
   ARRAY['app_private.hermes_statement_photos_ok_v1(jsonb)','5fbe44f2d1bf317126cc25e8dda990fe','i','f',''],
   ARRAY['app_private.hermes_statement_plan_v1(jsonb)','0d6b5fe92971ab67624889fcf79f66fd','i','f',''],
-  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','0d1d79fe2a3af463eb359e5b737cc299','v','t','authenticated'],
+  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','77190efea4a42d392956077f32191150','v','t','authenticated'],
   ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','59ecea12073218587b3c2999c8601184','v','t','hermes_store_executor'],
   ARRAY['app_private.hermes_statement_cancel_why_v1(text)','c6601e87ae1f7747be44936c78faab1f','i','f',''],
-  ARRAY['app_private.hermes_statement_cancel_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb)','e3ef097bc2dcc4ce526a9aa9752d9cbe','v','t','authenticated']];
+  ARRAY['app_private.hermes_statement_cancel_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb)','d819330663a019742a41402079580f71','v','t','authenticated']];
   roles constant text[]:=ARRAY['anon','authenticated','service_role','hermes_store_executor'];
   v_fn pg_catalog.pg_proc; i int; r text; wrapper text;
 BEGIN
@@ -930,7 +953,7 @@ BEGIN
       RAISE EXCEPTION 'hermes_statement_batch_cancel_acl_invalid'; END IF;
   END LOOP;
   IF (SELECT count(*) FROM app_private.hermes_action_policies WHERE (action,capability,crm_permission,action_class,confirm,private_only)=
-      ('expense.statement_cancel','income_expenses.statement_create','income_expenses.create','irreversible','always',true))<>1
+      ('expense.statement_cancel','income_expenses.cancel','income_expenses.create','irreversible','always',true))<>1
     OR (SELECT count(*) FROM pg_attribute WHERE attrelid='app_private.hermes_expense_statement_orders'::regclass AND NOT attisdropped
       AND attname IN ('batch_code','batch_vouchers','written_at','cancelled_at','cancel_request_id','cancel_result'))<>6
     OR to_regclass('app_private.hermes_statement_orders_batch_code_key') IS NULL

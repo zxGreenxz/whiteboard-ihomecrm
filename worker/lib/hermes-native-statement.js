@@ -185,8 +185,9 @@ export function statementBatchLine(text) {
 }
 // Ghi bền mã đợt của một tin bot đã gửi thật (id tin nhà cung cấp) thành MỘT bản ghi inbound «accepted» khuôn cũ của sổ (sổ kiểm chặt từng
 // khoá, nên không thêm trường mới vào outbound: worker cũ đọc lại sổ vẫn qua và bỏ qua bản ghi này). Chỉ đọc lại khi người đã ghép Trả lời
-// đúng tin đó (ownerId = uid bot) trong STATEMENT_BATCH_TTL_MS kể từ lúc bắt đầu gửi; quá hạn thì bridge xoá chữ (tombstone).
-export const STATEMENT_BATCH_TTL_MS = 24 * 3600_000;
+// đúng tin đó (ownerId = uid bot) trong STATEMENT_BATCH_TTL_MS kể từ lúc bắt đầu gửi; quá hạn thì bridge xoá chữ (tombstone). Review #612 N3:
+// giữ 30 ngày (không phải 24 giờ) để Trả lời tin kết quả cũ vẫn mang đúng mã ⇒ CRM báo đợt đã quá hạn huỷ qua bot thay vì tự chọn đợt khác.
+export const STATEMENT_BATCH_TTL_MS = 30 * 24 * 3600_000;
 const batchPrefix = 'native.statement.batch.v1 ';
 export const isStatementBatchRecord = text => typeof text === 'string' && text.startsWith('native.statement.batch.');
 export const encodeStatementBatch = code => typeof code === 'string' && BATCH_CODE.test(code) ? batchPrefix + code : null;

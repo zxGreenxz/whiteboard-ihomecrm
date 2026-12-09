@@ -2206,6 +2206,84 @@ test('Đợt 3b: 1, 2, 3 or 6 photos sent together gather into ONE event with ex
   }
 });
 
+// Việc chuyển từ review #611: cụm «kèm ảnh hoá đơn» với 2..6 ảnh đi đúng MỘT đường (lệnh bảng kê, không photo_count / lý do); ảnh kèm chữ
+// không có ý bảng kê ⇒ không lệnh, không lý do (adapter để luồng phiếu chi thường).
+test('Đợt 3b: 2..6 photos with «kèm ảnh hoá đơn» get one statement order; photos with a plain expense text get no order and no reason', async t => {
+  for (const count of [2, 3, 6]) for (const line of ['lập phiếu chi kèm ảnh hoá đơn', 'tạo phiếu chi kèm ảnh hóa đơn giúp em']) {
+    const label = `${count} / ${line}`;
+    const { f, drafts, orders } = await looseFixture(t, { serve: distinctMedia });
+    await f.session.capture(text(f, 't1', line)); f.advance(700);
+    await twoPhotos(f, () => ({}), { count });
+    f.advance(3_000);
+    const { event } = (await f.receive()).data;
+    assert.deepEqual([event.media.length, event.statementOrderId, event.statementReason], [count, draftId, undefined], label);
+    assert.deepEqual([drafts.length, orders.length], [1, 0], label);
+    await f.ack(event.id);
+  }
+  const plain = 'chi 350k sửa vòi nước phòng 101 kèm ảnh hoá đơn';
+  for (const count of [1, 3]) for (const path of ['caption', 'text_first']) {
+    const label = `${count} / ${path} / no statement intent`;
+    const { f, drafts, orders } = await looseFixture(t, { serve: distinctMedia });
+    if (path === 'text_first') { await f.session.capture(text(f, 't1', plain)); f.advance(700); }
+    await twoPhotos(f, index => path === 'caption' && index === count - 1 ? { caption: plain } : {}, { count });
+    const events = [];
+    for (let round = 0; round < 3; round++, f.advance(30_000)) {
+      for (let reply = await f.receive(); reply.data.status !== 'empty'; reply = await f.receive()) {
+        events.push(reply.data.event); await f.ack(reply.data.event.id);
+      }
+    }
+    assert.equal(events.reduce((sum, event) => sum + (event.media?.length ?? 0), 0), count, label + ': photos delivered');
+    assert.ok(events.every(event => event.statementOrderId === undefined && event.statementReason === undefined), label + ': no order, no reason');
+    assert.deepEqual([drafts.length, orders.length], [0, 0], label + ': no RPC');
+  }
+});
+
+// Review #611 lượt 2: bảng «tin nào → đường nào» của worker 3b. Worker chỉ đọc CHỮ: «lập … phiếu chi» + cụm «kèm / theo ảnh / hoá đơn /
+// chứng từ / bảng kê» ⇒ lệnh bảng kê (chữ gõ trước ảnh ⇒ lệnh chờ xác nhận; chú thích đúng mẫu đóng ⇒ lệnh đúng mẫu); không cụm ⇒ không
+// lệnh, không lý do (luồng phiếu chi thường kèm ảnh, Đợt 4). Phân biệt MỘT hoá đơn với bảng kê là việc của MÔ HÌNH theo ảnh nó thấy
+// (adapter _STATEMENT_SINGLE_RULE, adapter-statement.test.mjs), không phải của regex worker.
+test('review #611 lượt 2: worker 3b routes 1 / 2 / 3 / 6 photos × with / without «kèm ảnh hoá đơn» × with / without «bảng kê»', async t => {
+  const single = 'Lập phiếu chi 350k sửa vòi nước phòng 201';
+  const rows = [[single, 'none'], [single + ' kèm ảnh hoá đơn', 'draft'], [single + ' theo bảng kê', 'draft'],
+    [single + ' theo bảng kê kèm ảnh hoá đơn', 'draft'], [intentLine, 'draft']];
+  const collect = async f => {
+    const events = [];
+    for (let round = 0; round < 3; round++, f.advance(30_000))
+      for (let reply = await f.receive(); reply.data.status !== 'empty'; reply = await f.receive()) {
+        events.push(reply.data.event); await f.ack(reply.data.event.id);
+      }
+    return events;
+  };
+  const check = (label, events, drafts, orders, count, path) => {
+    assert.equal(events.reduce((sum, event) => sum + (event.media?.length ?? 0), 0), count, label + ': photos delivered');
+    assert.ok(events.every(event => event.statementReason === undefined), label + ': no reason line');
+    const issued = events.filter(event => event.statementOrderId !== undefined);
+    if (path === 'none') {
+      assert.deepEqual([issued.length, drafts.length, orders.length], [0, 0, 0], label);
+      return;
+    }
+    assert.equal(issued.length, 1, label);
+    assert.deepEqual([issued[0].media.length, issued[0].statementOrderId, issued[0].statementConfirm === true],
+      [count, path === 'draft' ? draftId : orderId, path === 'draft'], label);
+    assert.deepEqual([drafts.length, orders.length], path === 'draft' ? [1, 0] : [0, 1], label);
+  };
+  for (const count of [1, 2, 3, 6]) for (const [line, path] of rows) {
+    const label = `${count} ảnh / chữ gõ trước / ${line}`;
+    const { f, drafts, orders } = await looseFixture(t, { serve: distinctMedia });
+    await f.session.capture(text(f, 't1', line)); f.advance(700);
+    await twoPhotos(f, () => ({}), { count });
+    check(label, await collect(f), drafts, orders, count, path);
+  }
+  // Một ảnh có chú thích: chú thích đúng mẫu đóng ⇒ lệnh đúng mẫu (có thể tự ghi theo 3a nếu đó là bảng kê); chú thích lỏng ⇒ lệnh chờ
+  // xác nhận; không cụm ⇒ không lệnh.
+  for (const [line, path] of [[single, 'none'], [single + ' kèm ảnh hoá đơn', 'draft'], [intentLine, 'order'], ['Tạo phiếu chi', 'order']]) {
+    const label = `1 ảnh / chú thích / ${line}`;
+    const { f, drafts, orders } = await looseFixture(t, { serve: distinctMedia });
+    await twoPhotos(f, () => ({ caption: line }), { count: 1 });
+    check(label, await collect(f), drafts, orders, 1, path);
+  }
+});
+
 test('Đợt 3b: more than 6 photos sent at once never get an order, and the overflow never gets one of its own', async t => {
   {
     // 11 ảnh rồi gõ lệnh: 10 ảnh đầu (trần gom photosPerEvent) đi một mình, ảnh thứ 11 + lệnh đi chung: photo_limit, 0 lệnh.
@@ -2288,20 +2366,28 @@ test('Đợt 3b: statementBatchLine reads only the LAST line and returns its BK-
     assert.equal(statementBatchLine(bad), null, String(bad));
 });
 
-test('Đợt 3b: a Reply to the bot result message carries its batch code; another bot message, another author, a forward or 24 hours later do not', async t => {
+// Review #612 N3: mã đợt giữ 30 ngày (Trả lời tin kết quả của đợt A hôm qua vẫn mang mã A ⇒ CRM báo A quá hạn, không chọn đợt B hôm nay);
+// Trả lời một tin của bot KHÔNG còn mã (quá 30 ngày, tin khác của bot, dòng mã không ở cuối) ⇒ cờ statementBatchStale, trừ câu xác nhận thuần.
+test('Đợt 3b: a Reply to the bot result message carries its batch code for 30 days; a bot message without a code is flagged stale; another author or a forward is neither', async t => {
+  const DAY = 24 * 3600_000;
   const cases = {
-    reply: 'BK-ACDEFH',
-    'reply after a worker restart': 'BK-ACDEFH',
-    'just under 24 hours': 'BK-ACDEFH',
-    'exactly 24 hours later': undefined,
-    'reply to another bot message': undefined,
-    'reply quoting the person\'s own message': undefined,
-    'reply quoting a third person': undefined,
-    'forwarded reply': undefined,
-    'not a reply': undefined,
-    'line not last in the result message': undefined,
+    reply: ['BK-ACDEFH', undefined],
+    'reply after a worker restart': ['BK-ACDEFH', undefined],
+    'just under 24 hours': ['BK-ACDEFH', undefined],
+    'yesterday (25 hours later, CRM says expired)': ['BK-ACDEFH', undefined],
+    'just under 30 days': ['BK-ACDEFH', undefined],
+    'exactly 30 days later': [undefined, true],
+    'reply to another bot message': [undefined, true],
+    'plain ok to another bot message': [undefined, undefined],
+    'reply quoting the person\'s own message': [undefined, undefined],
+    'reply quoting a third person': [undefined, undefined],
+    'forwarded reply': [undefined, undefined],
+    'not a reply': [undefined, undefined],
+    'line not last in the result message': [undefined, true],
   };
-  for (const [variant, expected] of Object.entries(cases)) {
+  const waits = { 'just under 24 hours': DAY - 1_001, 'yesterday (25 hours later, CRM says expired)': DAY + 3600_000,
+    'just under 30 days': 30 * DAY - 1_001, 'exactly 30 days later': 30 * DAY - 1_000 };
+  for (const [variant, [expected, stale]] of Object.entries(cases)) {
     const first = await looseFixture(t, { sendIds: [987654, 987655] });
     let fx = first, f = first.f;
     const startedAt = f.clock.at;
@@ -2313,16 +2399,17 @@ test('Đợt 3b: a Reply to the bot result message carries its batch code; anoth
       fx = await looseFixture(t, { config: first.f.config });
       f = fx.f; f.clock.at = Math.max(f.clock.at, first.f.clock.at);
     }
-    f.advance(variant === 'exactly 24 hours later' ? 24 * 3600_000 - 1_000 : variant === 'just under 24 hours' ? 24 * 3600_000 - 1_001 : 2_000);
-    const reply = text(f, 'r1', 'huỷ đợt');
+    f.advance(waits[variant] ?? 2_000);
+    const reply = text(f, 'r1', variant.startsWith('plain ok') ? 'ok' : 'huỷ đợt');
     if (variant !== 'not a reply') reply.data.quote = { ownerId: variant === 'reply quoting the person\'s own message' ? channel.pairedUid
       : variant === 'reply quoting a third person' ? '300' : channel.ownUid,
-      globalMsgId: variant === 'reply to another bot message' ? 987655 : 987654, ts: startedAt, msg: 'untrusted quote BK-ACDEFJ' };
+      globalMsgId: /another bot message/.test(variant) ? 987655 : 987654, ts: startedAt, msg: 'untrusted quote BK-ACDEFJ' };
     if (variant === 'forwarded reply') reply.data.fw = true;
     await f.session.capture(reply);
     const { event } = (await f.receive()).data;
     assert.equal(event.messageId, 'r1', variant);
     assert.equal(event.statementBatchCode, expected, variant);
+    assert.equal(event.statementBatchStale, stale, variant);
     // Mã đợt chỉ là gợi ý cho mô hình: không lệnh, không lý do, không RPC nào.
     assert.deepEqual([event.statementOrderId, event.statementReason, event.statementConfirmed], [undefined, undefined, undefined], variant);
     assert.deepEqual([first, fx].flatMap(({ drafts, orders, confirms, records }) => [...drafts, ...orders, ...confirms, ...records]), [], variant);
@@ -2335,7 +2422,7 @@ test('Đợt 3b: a Reply to the bot result message carries its batch code; anoth
   }
 });
 
-test('Đợt 3b: the batch code is one old-shape inbound record (old journals load, the unchanged validator accepts it), overtakes waiting photos, survives /new, never overwrites and expires after 24 hours', async t => {
+test('Đợt 3b: the batch code is one old-shape inbound record (old journals load, the unchanged validator accepts it), overtakes waiting photos, survives /new, never overwrites and is kept for 30 days (review #612 N3)', async t => {
   // Sổ do worker trước ghi: chỉ có bản ghi outbound «sent», không có mã đợt.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-native-media-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -2379,14 +2466,18 @@ test('Đợt 3b: the batch code is one old-shape inbound record (old journals lo
   const second = (await f.receive()).data.event;
   assert.equal(second.statementBatchCode, 'BK-ACDEFH'); await f.ack(second.id);
   assert.deepEqual([drafts.length, orders.length], [0, 0]);
-  // Sau 24 giờ, lượt poll kế tiếp chỉ để lại tombstone; Trả lời lúc đó không có mã.
+  // Sau 30 ngày (review #612 N3; trước là 24 giờ), lượt poll kế tiếp chỉ để lại tombstone; Trả lời lúc đó không có mã, mang cờ statementBatchStale.
   f.advance(24 * 3600_000);
+  assert.equal((await f.receive()).data.status, 'empty');
+  assert.equal(createNativeJournal(root, channel).get('inbound', id).text, stored, 'qua 24 giờ vẫn giữ mã (CRM tự báo quá hạn)');
+  f.advance(29 * 24 * 3600_000);
   assert.equal((await f.receive()).data.status, 'empty');
   const tombstone = createNativeJournal(root, channel).get('inbound', id);
   assert.deepEqual([tombstone.status, 'text' in tombstone], ['accepted', false]);
   const late = text(f, 'r3', 'huỷ đợt'); late.data.quote = { ownerId: channel.ownUid, globalMsgId: '987654', ts: startedAt };
   await f.session.capture(late);
-  assert.equal((await f.receive()).data.event.statementBatchCode, undefined);
+  const lateEvent = (await f.receive()).data.event;
+  assert.deepEqual([lateEvent.statementBatchCode, lateEvent.statementBatchStale], [undefined, true]);
   {
     // Không bao giờ ghi đè một bản ghi đã có (id tin trùng); biên nhận không nhận ra thì không ghi gì.
     const { f: g } = await looseFixture(t, { sendIds: [555001, -1] });

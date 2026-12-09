@@ -17,7 +17,8 @@ import { statementBatchLine } from '../../worker/lib/hermes-native-statement.js'
 const id = n => `${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`;
 const TOKEN = `hc_${'A'.repeat(43)}`;
 const START = Date.parse('2026-12-09T05:00:00.000Z');
-const KEYS = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
+// Review #612 Q1: huỷ đợt dùng khoá huỷ phiếu income_expenses.cancel (như expense.cancel), cộng bộ khoá lập bảng kê.
+const KEYS = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo', 'income_expenses.cancel'];
 const BATCH = 'BK-AC34MN';
 
 function setup(t, { action = KEYS, respond } = {}) {
@@ -54,7 +55,7 @@ test('Đợt 3b: huỷ đợt luôn xem trước + confirmToken + câu đồng �
       resolved: RESOLVED, confirm: 'required', warnings: ['1 phiếu đã vào sổ: huỷ sẽ tạo bút toán đảo vào sổ, KHÔNG khôi phục được'] } });
   const listing = await env.call({ page: 'expense' }, 'crm_action_list');
   const entry = listing.items.find(item => item.action === 'expense.statement_cancel');
-  assert.deepEqual([entry.confirm, Object.keys(entry.params)], ['always', ['batchCode']]);
+  assert.deepEqual([entry.confirm, Object.keys(entry.params)], ['always', ['batchCode', 'staleReply']]);
   assert.ok(entry.consentText, 'thao tác không lùi được ⇒ lượt xác nhận đòi câu đồng ý');
   for (const params of [{}, { batchCode: BATCH }]) {
     const first = await env.call({ action: 'expense.statement_cancel', params });
@@ -66,7 +67,15 @@ test('Đợt 3b: huỷ đợt luôn xem trước + confirmToken + câu đồng �
       .then(r => JSON.parse(r.content[0].text), e => ({ code: e.code }));
     assert.notEqual(noConsent.outcome, 'applied'); assert.equal(env.requests.length, before);
     const again = await env.call({ action: 'expense.statement_cancel', params });
-    const applied = await env.call({ action: 'expense.statement_cancel', confirmToken: again.confirmToken, consentText: 'ok huỷ cả đợt đi' });
+    // Review #612 N1: câu RA LỆNH (kể cả mở đầu bằng «ok») không bao giờ là lời đồng ý ⇒ không có đường xem trước rồi huỷ luôn bằng chính câu
+    // yêu cầu; không lượt ghi nào tới SQL. Chỉ câu đáp thuần («ok», «đồng ý») ở tin sau mới qua.
+    for (const command of ['huỷ đợt', 'ok huỷ cả đợt đi', 'huỷ đi', 'Ok em, huỷ đợt vừa rồi', 'huỷ đợt BK-AC34MN']) {
+      const sent = env.requests.length;
+      const refused = await env.call({ action: 'expense.statement_cancel', confirmToken: again.confirmToken, consentText: command });
+      assert.deepEqual([refused.outcome, refused.reason], ['needs_input', 'consent_unclear'], command);
+      assert.equal(env.requests.length, sent, command);
+    }
+    const applied = await env.call({ action: 'expense.statement_cancel', confirmToken: again.confirmToken, consentText: 'ok' });
     assert.equal(applied.outcome, 'applied');
     assert.deepEqual(env.requests.at(-1), { op: 'run', action: 'expense.statement_cancel', phase: 'apply', requestId: again.requestId, params,
       resolved: RESOLVED, basis: 'c'.repeat(32) });
@@ -79,12 +88,18 @@ test('Đợt 3b: huỷ đợt luôn xem trước + confirmToken + câu đồng �
   assert.equal((await env.call({ action: 'expense.statement_cancel', params: { batchCode: 'BK-12' } })).outcome, 'needs_input');
   assert.equal(env.requests.length, sent);
   // Kết nối không lập được bảng kê ⇒ không có thao tác huỷ đợt.
-  const partial = setup(t, { action: ['income_expenses.statement_create'], respond: assert.fail });
+  const partial = setup(t, { action: ['income_expenses.statement_create', 'income_expenses.cancel'], respond: assert.fail });
   await assert.rejects(partial.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.statement_cancel', params: {} }),
     error => ['tool_not_available', 'action_rejected'].includes(error.code));
-  const withCreate = setup(t, { action: ['income_expenses.statement_create', 'income_expenses.create'], respond: assert.fail });
+  const withCreate = setup(t, { action: ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.cancel'], respond: assert.fail });
   assert.equal((await withCreate.call({ page: 'expense' }, 'crm_action_list')).items.some(item => item.action === 'expense.statement_cancel'), false);
-  assert.equal(partial.requests.length + withCreate.requests.length, 0);
+  // Review #612 Q1: lập được bảng kê nhưng kết nối không có khoá huỷ phiếu ⇒ không có thao tác huỷ đợt.
+  const noCancel = setup(t, { action: KEYS.filter(key => key !== 'income_expenses.cancel'), respond: assert.fail });
+  const noCancelList = await noCancel.call({ page: 'expense' }, 'crm_action_list');
+  assert.deepEqual(['expense.statement_create', 'expense.statement_cancel'].map(action => noCancelList.items.some(item => item.action === action)), [true, false]);
+  await assert.rejects(noCancel.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.statement_cancel', params: {} }),
+    error => ['tool_not_available', 'action_rejected'].includes(error.code));
+  assert.equal(partial.requests.length + withCreate.requests.length + noCancel.requests.length, 0);
 });
 
 test('Đợt 3b: biên nhận huỷ đợt khuôn đóng — lệch số / khoá lạ / mã sai ⇒ từ chối', () => {
@@ -187,4 +202,35 @@ test('Đợt 3b: dòng thu hồi chia theo toà — khuôn hợp lệ / sai, b�
   assert.throws(() => statementReceipt({ ...result, incomeVouchers: [voucher(2, 2, 12000, '2'), voucher(2, 1, 8000, '3')] }), /invalid_expense_statement_receipt/);
   assert.throws(() => statementReceipt({ ...result, incomeVouchers: [voucher(2, 1, 12000, '2')] }), /invalid_expense_statement_receipt/, 'nhóm chỉ một phần');
   assert.throws(() => statementReceipt({ ...result, vouchers: [voucher(1, 1, 300000, '1')] }), /invalid_expense_statement_receipt/, 'dòng chi không chia');
+});
+
+// Review #612 Q1 + C1 ở tầng connector: dòng «huỷ đợt · mã BK-» chỉ in khi kết nối có khoá huỷ; lệnh MỘT ảnh bỏ totals.paid trước SQL (không
+// bao giờ tự ghi nhờ số «thực trả» mô hình tự điền), lệnh ≥ 2 ảnh giữ nguyên.
+test('review #612: tin kết quả chỉ có dòng huỷ đợt khi kết nối có khoá huỷ; lệnh 1 ảnh không gửi totals.paid xuống SQL', async t => {
+  const written = (request, n) => ({ kind: 'applied', result: { batchCode: BATCH, totals: request.params.totals, voucherCount: 1, photoCount: n,
+    vouchers: [{ sourceRow: 1, voucherId: id('6'), code: 'PC2612001', amount: 300000, approvalStatus: 'UNAPPROVED', postingStatus: 'PENDING', photoCount: n }] } });
+  for (const [keys, line] of [[KEYS, true], [KEYS.filter(key => key !== 'income_expenses.cancel'), false]]) for (const n of [1, 2]) {
+    const label = `${line ? 'có' : 'không'} khoá huỷ / ${n} ảnh`;
+    const env = setup(t, { action: keys, respond: request => written(request, n) });
+    const params = plan(Array.from({ length: n }, (_, i) => photo(i + 1)));
+    const out = await env.call({ action: 'expense.statement_create', params });
+    assert.equal(out.outcome, 'applied', label);
+    assert.equal(env.requests[0].phase, 'auto', label);
+    assert.deepEqual(env.requests[0].params.totals, n === 1 ? { count: 1, expense: 300000, offset: 0 } : params.totals, label);
+    assert.equal(out.result.tinKetQua.includes(STATEMENT_CANCEL_LINE(BATCH)), line, label);
+    assert.equal(statementBatchLine(out.result.tinKetQua), line ? BATCH : null, label + ': worker chỉ ghi mã khi có dòng huỷ');
+  }
+});
+
+// Review #612 N3: tin Trả lời một tin bot không còn mã đợt ⇒ staleReply; khuôn chỉ nhận boolean; SQL trả statement_reply_stale ⇒ lỗi thật với
+// câu theo khuôn Đợt 5 (nguyên nhân; việc làm tiếp), không chọn đợt nào.
+test('review #612: staleReply qua khuôn tham số; statement_reply_stale là lỗi thật một câu', async t => {
+  assert.equal(validateActionParams(EXPENSE_STATEMENT_CANCEL, { staleReply: true }).ok, true);
+  // Khuôn chung của bool: 'true' / 'false' dạng chữ quy về boolean (SQL chỉ nhận boolean); số / chữ khác bị chặn.
+  assert.deepEqual(validateActionParams(EXPENSE_STATEMENT_CANCEL, { staleReply: 'true' }).value, { staleReply: true });
+  for (const bad of [{ staleReply: 1 }, { staleReply: 'yes' }]) assert.equal(validateActionParams(EXPENSE_STATEMENT_CANCEL, bad).ok, false, JSON.stringify(bad));
+  const env = setup(t, { respond: () => ({ kind: 'rejected', reason: 'statement_reply_stale' }) });
+  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.statement_cancel', params: { staleReply: true } }),
+    error => error.code === 'action_rejected' && error.reason === 'statement_reply_stale' && error.detail.split(';').length === 2 && !/\./.test(error.detail));
+  assert.deepEqual(env.requests.at(-1).params, { staleReply: true });
 });

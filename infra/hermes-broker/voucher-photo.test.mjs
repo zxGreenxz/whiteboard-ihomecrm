@@ -43,6 +43,22 @@ test('the selected image is private to the live connection and epoch, with a bou
   assert.throws(() => photos.resolve(binding,metadata),{reason:'photo_unavailable'});
 });
 
+// Review #611 lượt 2 (luật tách phiếu lẻ / bảng kê của 3b): lệnh bảng kê KHÔNG giữ chỗ trong kho ảnh (worker / CRM không chuẩn bị ảnh
+// nào khi cấp lệnh). Kể cả khi mô hình đã chuẩn bị đủ 6 ảnh cho bảng kê rồi đổi sang expense.create kèm photos, chuẩn bị lại CÙNG mã ảnh
+// không bị trần 6 ảnh mỗi kết nối chặn (chỉ ảnh thứ bảy KHÁC mã mới bị 429).
+test('re-staging the same six photo refs is never blocked by the six-photo cap; only a seventh different ref is', async t => {
+  const photos = createVoucherPhotos({ clock: () => 1 });
+  const server = createServer((req,res) => photos.receive(req,res, async () => identity));
+  server.listen(0,'127.0.0.1'); await once(server,'listening');
+  t.after(() => { photos.close(); server.closeAllConnections(); server.close(); });
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const refOf = index => 'zimg_' + String(index).repeat(32);
+  const send = index => fetch(url, { method: 'POST', body: bytes, headers: { authorization: 'Bearer ' + token, 'content-type': mime, 'x-photo-ref': refOf(index) } });
+  for (let index = 1; index <= 6; index++) assert.equal((await send(index)).status, 200, index);
+  assert.equal((await send(7)).status, 429);
+  for (let index = 1; index <= 6; index++) assert.deepEqual(await (await send(index)).json(), { ...metadata, photoRef: refOf(index) }, index);
+});
+
 const photo = { meta:metadata, data:bytes, uid:id };
 const accessToken = 'e30.' + Buffer.from(JSON.stringify({role:'authenticated',sub:id,session_id:id})).toString('base64url') + '.sig';
 const storageConfig = { url:'https://fixture.invalid', publishableKey:'sb_publishable_fixture' };

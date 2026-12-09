@@ -223,10 +223,10 @@ const STATEMENT_SURFACES = [
   ['app_private.hermes_statement_income_types_v1(uuid)', 'bd02b80da4c3265cd9cda69b277ec4ccdb6347f17b92c63e792daf44a3812c2e', 'authenticated'],
   ['app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[])', 'da9122056c96534d704afe9fb291c2723d153691573a760a5ded1358486f359c', null],
   ['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])', '7301b2678f36e2f200d4bc5947f421d0cf0d45f1a295405ddecd0521739d8bba', 'authenticated'],
-  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', '6f04771c1467424ccfd00e392e5bb7addc2bb65dc02fe09261a6956f540c8840', 'authenticated'],
+  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', '0cd92c337902729d282092a7791db233576aed91788830b4212fa03815e19940', 'authenticated'],
   ['public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', '786ae99f5de89257a7823d218e50fc3a1617750394f2bc1f74df1b8116be8ccb', 'authenticated'],
   ['app_private.hermes_statement_cancel_why_v1(text)', '898a15d51d1f948530d7a7d457ace7d6e8b86e0d290b9f9789ef5039d26e9702', null],
-  ['app_private.hermes_statement_cancel_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb)', '05438cb1f385be92f19d3e74ecc5aad9fd576875dd8150fa697c8ea92609be90', 'authenticated'],
+  ['app_private.hermes_statement_cancel_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb)', '2c7ad582fa8bb18d21b8c8fb6fb57dfc3884e21819b0993d0228ef70abc6f837', 'authenticated'],
   ['public.hermes_expense_statement_cancel_v1(jsonb,text,text,uuid,jsonb,jsonb,text)', '0515a66b06840e4243a4d1b0ddd55cb9c9856c276d9b23bcf9a396198ef70c0c', 'authenticated'],
 ];
 const STATEMENT_BY_NAME = new Map(STATEMENT_SURFACES.map(([signature, sha, role]) =>

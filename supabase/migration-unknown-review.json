@@ -1130,7 +1130,7 @@
       ]
     },
     "supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql": {
-      "sha256": "df9ec2a294f7e2c3aada49034eb4ab8990e3f1fb3ce6aaec0c3cf4b579a6a12d",
+      "sha256": "1db4caeaf7d96b8692d0f4fdfbc3f777def78bd1fe64c17517292e15d0c3391c",
       "missingObjects": [
         "function:app_private.hermes_statement_cancel_why_v1",
         "function:app_private.hermes_statement_cancel_v1",
@@ -1142,15 +1142,15 @@
       "lyLe": "Bảng kê Zalo Đợt 3b (09/12/2026), PR nháp chưa áp database nào: năm đối tượng mới (huỷ cả đợt bảng kê, chỉ mục mã đợt) chưa có trên production là đúng thiết kế. Đã chạy hai lượt trên PGlite trong test SQL của PR; áp qua forward lane đã review khi đủ điều kiện phát hành.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql:90",
+          "duong_dan": "supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql:97",
           "trich_doan": "CREATE UNIQUE INDEX IF NOT EXISTS hermes_statement_orders_batch_code_key"
         },
         {
-          "duong_dan": "supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql:720",
+          "duong_dan": "supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql:733",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_statement_cancel_v1(p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb,"
         },
         {
-          "duong_dan": "supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql:873",
+          "duong_dan": "supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql:896",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_expense_statement_cancel_v1(p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb,"
         }
       ]

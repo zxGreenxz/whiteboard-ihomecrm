@@ -36,7 +36,7 @@ const REASONS = new Set(['photo_unavailable', 'photo_upload_failed', 'photo_clea
   // Thu chi (Đợt 2).
   'system_voucher', 'evidence_required',
   // Thu chi, huỷ cả đợt bảng kê (Đợt 3b).
-  'statement_batch_none', 'statement_batch_expired', 'statement_cancelled', 'statement_cancel_blocked',
+  'statement_batch_none', 'statement_batch_expired', 'statement_reply_stale', 'statement_cancelled', 'statement_cancel_blocked',
   // Trang Hợp đồng (Đợt 2).
   'already_returned', 'renew_price_change_web_only', 'no_notice', 'room_not_lockable', 'room_already_locked', 'no_open_lock',
   'cannot_remove_representative', 'room_has_new_contract',

@@ -156,8 +156,9 @@ const voucherRow = (row, ids, expectedRow, photoCount) => {
 
 // Đợt 3a: tin kết quả do máy chủ dựng TẤT ĐỊNH từ biên nhận đã kiểm (mô hình chép NGUYÊN VĂN): số phiếu chi + tổng, số phiếu thu + tổng thu
 // hồi, thực trả, số phiếu vào sổ ngay / chờ duyệt, sổ quỹ, số ảnh mỗi phiếu, các dòng vừa hỏi thêm. Đợt 3b: biên nhận có mã đợt (SQL 20261209144613)
-// ⇒ DÒNG CUỐI chỉ cách huỷ cả đợt (STATEMENT_CANCEL_LINE); biên nhận cũ (đợt ghi trước migration) không có dòng này.
-export function statementResultText(receipt) {
+// ⇒ DÒNG CUỐI chỉ cách huỷ cả đợt (STATEMENT_CANCEL_LINE); biên nhận cũ (đợt ghi trước migration) không có dòng này. Review #612 Q1: kết nối
+// không có khoá huỷ phiếu (income_expenses.cancel ⇒ expense.statement_cancel không dùng được) ⇒ không in dòng này (cancelable false).
+export function statementResultText(receipt, { cancelable = true } = {}) {
   const all = [...receipt.vouchers, ...(receipt.incomeVouchers ?? [])];
   const spent = sumOf(receipt.vouchers), recovered = sumOf(receipt.incomeVouchers ?? []);
   const posted = all.filter(v => v.postingStatus === 'POSTED').length;
@@ -170,7 +171,7 @@ export function statementResultText(receipt) {
   lines.push(`Mỗi phiếu gắn ${receipt.photoCount} ảnh bảng kê.`);
   if (receipt.askedRows?.length) lines.push(`Dòng vừa hỏi thêm: ${receipt.askedRows.map(row => `dòng ${row}`).join(', ')}.`);
   if (receipt.incomeMode === 'skipped') lines.push(STATEMENT_INCOME_SKIPPED_RECEIPT(receipt.incomesSkipped));
-  if (receipt.batchCode !== undefined) lines.push(STATEMENT_CANCEL_LINE(receipt.batchCode));
+  if (receipt.batchCode !== undefined && cancelable === true) lines.push(STATEMENT_CANCEL_LINE(receipt.batchCode));
   return lines.join('\n');
 }
 
@@ -179,7 +180,7 @@ export function statementResultText(receipt) {
 // khoản thu hồi và câu nhắc lập trên web. Kế hoạch không có dòng thu hồi ⇒ kết quả như Đợt 3.
 // Đợt 3a: totals là số ĐỌC (có thể thiếu / lệch khi người gửi đã «ok» bản xem trước nêu chỗ lệch); thêm cashbooks, askedRows (biên nhận cũ
 // không có) và tinKetQua.
-export function statementReceipt(result, expected) {
+export function statementReceipt(result, expected, { cancelable = true } = {}) {
   const { vouchers, voucherCount, photoCount } = result;
   const invalid = () => { throw new TypeError('invalid_expense_statement_receipt'); };
   const income = ['incomeMode', 'incomeVouchers', 'incomesSkipped'].some(key => Object.hasOwn(result, key));
@@ -224,5 +225,5 @@ export function statementReceipt(result, expected) {
         expected && result.incomesSkipped !== expected.incomes.length) invalid();
     out = { ...out, incomeMode: 'skipped', incomesSkipped: result.incomesSkipped, ghiChu: STATEMENT_INCOME_SKIPPED_RECEIPT(result.incomesSkipped) };
   }
-  return { ...out, tinKetQua: statementResultText(out) };
+  return { ...out, tinKetQua: statementResultText(out, { cancelable }) };
 }

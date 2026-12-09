@@ -52,6 +52,9 @@ async def composition_probe():
         assert not denied.success and not denied.retryable
         proactive = await adapter.send('200', 'Fresh proactive reply')
         assert proactive.success
+        # Đợt 5: bridge nhận chữ đã bỏ ký hiệu markdown (zalo_text.py nạp được trong plugin thật).
+        plain = await adapter.send('200', '**Đã lập** `PC-2612-0101`', reply_to='m2')
+        assert plain.success
     finally:
         await adapter.disconnect()
     print(json.dumps({'registration': True, 'upstreamBaseAdmission': True, 'receive': True, 'send': True, 'dedup': True, 'foreignDenied': True}))
@@ -389,7 +392,17 @@ async def media_probe(mode):
             prompt = adapter_module._STATEMENT_BATCH_PROMPT.format(code='BK-ACDEFH')
             assert '"expense.statement_cancel"' in prompt and '{"batchCode": "BK-ACDEFH"}' in prompt and 'confirmToken' in prompt
             assert 'expense.statement_cancel' in adapter_module._SALE_NOTICE_PROMPT and 'params {}' in adapter_module._SALE_NOTICE_PROMPT
-            print(json.dumps({'restored': True, 'draftLine': True, 'onePhotoOrder': True, 'reasonLine': True, 'prompts': True}))
+            # Review #611 lượt 2: every order prompt (direct / loose, real photo count) tells the model to classify by the photos it sees:
+            # ONE invoice / one expense ⇒ no expense.statement_create, expense.create with photos; a multi-line statement ⇒ as 3a. Only
+            # in order prompts, before the statement reading part, never mentioning expense.attach_photos.
+            rule = adapter_module._STATEMENT_SINGLE_RULE
+            assert 'KHÔNG gọi expense.statement_create' in rule and 'expense.create kèm photos' in rule and 'expense.attach_photos' not in rule
+            for prompt in (draft.channel_prompt, single.channel_prompt):
+                assert rule in prompt and prompt.index(rule) < prompt.index('Đọc cả '), prompt
+            assert all(rule not in template for template in (adapter_module._SALE_NOTICE_PROMPT, unissued,
+                                                             adapter_module._STATEMENT_CONFIRMED_PROMPT, refused.channel_prompt))
+            print(json.dumps({'restored': True, 'draftLine': True, 'onePhotoOrder': True, 'reasonLine': True, 'prompts': True,
+                              'singleVoucherRule': True}))
             return
         if mode == 'media-voucher':
             import re
@@ -460,7 +473,7 @@ async def media_probe(mode):
         assert photo.text == 'chi 350k sửa vòi\n' + crm_off, photo.text
         assert photo.source.profile == 'native-fixture' and photo.allow_gateway_control is True
         assert album.message_type == MessageType.PHOTO and len(album.media_urls) == 1
-        assert album.text == crm_off + '\n[Ảnh 2/2 không nhận được: link Zalo đã hết hạn]', album.text
+        assert album.text == crm_off + '\n[Ảnh 2/2 không nhận được: ảnh trên Zalo đã hết hạn tải, gửi lại ảnh]', album.text
         assert notice.message_type == MessageType.TEXT and not notice.media_urls
         assert notice.text.startswith('[Người dùng vừa gửi 2 tệp qua Zalo. Kênh Zalo của bot chưa nhận loại này'), notice.text
         cached = [Path(path) for path in photo.media_urls + album.media_urls]

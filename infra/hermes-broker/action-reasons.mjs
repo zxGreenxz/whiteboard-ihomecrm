@@ -72,6 +72,8 @@ function expenseReasons() {
     statement_batch_ambiguous: reason('needs_input', 'fix', 'Có nhiều đợt bảng kê ghi trong 24 giờ qua; hỏi người gửi MỘT câu huỷ đợt nào (mã BK-) rồi gọi lại với batchCode.'),
     statement_batch_none: reason('rejected', 'never', 'Không thấy đợt bảng kê nào của chính người gửi ở cuộc trò chuyện này trong 24 giờ qua; đợt khác thì huỷ từng phiếu trên web.'),
     statement_batch_expired: reason('rejected', 'never', 'Đợt này ghi quá 24 giờ nên bot không huỷ cả đợt được; huỷ từng phiếu trên web (Thu chi).'),
+    // Review #612 N3 (khuôn Đợt 5: nguyên nhân; việc làm tiếp): tin Trả lời không còn mã đợt ⇒ CRM không tự chọn đợt khác.
+    statement_reply_stale: reason('rejected', 'never', 'Tin được trả lời không còn mã đợt bảng kê nên bot không tự chọn đợt khác; huỷ từng phiếu trên web hoặc trả lời đúng tin kết quả của đợt trong 24 giờ'),
     statement_cancelled: reason('rejected', 'never', 'Đợt bảng kê này đã huỷ; không ghi lại hay huỷ thêm. Muốn lập lại thì gửi lại bảng kê (là đợt mới).'),
     statement_cancel_blocked: reason('rejected', 'never', 'Không huỷ phiếu nào của đợt (tất cả hoặc không) vì có phiếu không huỷ được; huỷ từng phiếu trên web (Thu chi).'),
   };

@@ -120,7 +120,8 @@ def run(raw):
 result = {"orderLine": {str(n): line for n, line in order_line.items()}, "mismatched": mismatched,
           "constants": {"sale": adapter._SALE_NOTICE_PROMPT, "unissued": adapter._STATEMENT_UNISSUED_PROMPT,
                         "order": adapter._STATEMENT_ORDER_PROMPT, "draft": adapter._STATEMENT_DRAFT_PROMPT,
-                        "confirmed": adapter._STATEMENT_CONFIRMED_PROMPT, "body": adapter._STATEMENT_BODY},
+                        "confirmed": adapter._STATEMENT_CONFIRMED_PROMPT, "body": adapter._STATEMENT_BODY,
+                        "single": adapter._STATEMENT_SINGLE_RULE},
           "reasonLines": {code: adapter._statement_reason_line({"statementReason": code}) for code in adapter._STATEMENT_REASONS},
           "softLines": {code: adapter._statement_reason_line({"statementReason": code, "statementReasonSoft": True})
                         for code in adapter._STATEMENT_REASONS},
@@ -128,6 +129,9 @@ result = {"orderLine": {str(n): line for n, line in order_line.items()}, "mismat
                          for code in ("BK-ACDEFH", "BK-34679Y", "BK-ACDEF0", "bk-ACDEFH", "BK-ACDEFHJ", "XT-ACDEFH", None, 7)},
           "batchOnPhoto": adapter._statement_batch_line({"statementBatchCode": "BK-ACDEFH", "media": [{}]}),
           "batchPrompt": adapter._STATEMENT_BATCH_PROMPT.format(code="BK-ACDEFH"),
+          "stalePrompt": adapter._STATEMENT_STALE_PROMPT,
+          "staleLines": {str(value): adapter._statement_stale_line({"statementBatchStale": value}) for value in (True, "true", 1, None)},
+          "staleOnPhoto": adapter._statement_stale_line({"statementBatchStale": True, "media": [{}]}),
           "formatted": {"order": {str(n): adapter._STATEMENT_ORDER_PROMPT.format(order_id=ORDER, photos=n) for n in (1, 3, 6)},
                         "draft2": adapter._STATEMENT_DRAFT_PROMPT.format(order_id=ORDER, photos=2),
                         "confirmed": adapter._STATEMENT_CONFIRMED_PROMPT.format(order_id=ORDER)},
@@ -135,6 +139,9 @@ result = {"orderLine": {str(n): line for n, line in order_line.items()}, "mismat
               "batch reply": run({"text": "huỷ đợt", "statementBatchCode": "BK-ACDEFH"}),
               "batch code malformed": run({"text": "huỷ đợt", "statementBatchCode": "BK-ACDEF0"}),
               "plain": run({"text": "huỷ đợt"}),
+              "stale reply": run({"text": "huỷ đợt", "statementBatchStale": True}),
+              "stale and code": run({"text": "huỷ đợt", "statementBatchStale": True, "statementBatchCode": "BK-ACDEFH"}),
+              "photos without statement intent": run({"parts": 3, "text": "chi 350k sửa vòi nước phòng 101 kèm ảnh hoá đơn", "media": media(2)}),
               **{f"order with {n} photos": run({"parts": n, "media": media(n), "statementOrderId": ORDER}) for n in (1, 3, 6, 7)},
               "draft with 2 photos": run({"parts": 3, "text": "lập phiếu chi theo bảng kê", "media": media(2),
                                           "statementOrderId": ORDER, "statementConfirm": True}),
@@ -196,11 +203,16 @@ test('Đợt 3b adapter: 1..6 photos per statement order, photo_limit, batch-cod
     // ngoài no_photos.
     const limit = result.reasonLines.photo_limit;
     assert.equal(limit, '[Lượt này chưa có lệnh bảng kê vì lượt này có hơn 6 ảnh (một bảng kê nhận tối đa 6 ảnh, gồm ảnh bảng kê và ảnh ' +
-      'chuyển khoản); gửi lại tối đa 6 ảnh trong một lần. Không gọi expense.statement_create.]');
+      'chuyển khoản); gửi lại tối đa 6 ảnh trong một lần kèm câu lệnh. Không gọi expense.statement_create.]');
     assert.ok(events.photo_limit.text.endsWith(limit)); assert.equal(events.photo_limit.prompt, constants.unissued);
     for (const [code, line] of Object.entries(result.softLines)) assert.equal(line === null, code === 'no_photos', code);
-    assert.ok(result.reasonLines.photo_count.includes('từ 1 đến 6 ảnh'), result.reasonLines.photo_count);
+    assert.ok(result.reasonLines.photo_count.includes('gửi lại 1 đến 6 ảnh'), result.reasonLines.photo_count);
     for (const [code, line] of Object.entries(result.reasonLines)) assert.doesNotMatch(line, /đúng 2 ảnh|hai ảnh/, code);
+    // Khuôn Đợt 5 (#610): mỗi lý do = «nguyên nhân; việc làm tiếp» — đúng một dấu chấm phẩy, không dấu chấm trong câu.
+    for (const [code, line] of Object.entries(result.reasonLines)) {
+      const reason = line.slice('[Lượt này chưa có lệnh bảng kê vì '.length, -'. Không gọi expense.statement_create.]'.length);
+      assert.equal(reason.split(';').length, 2, code); assert.ok(!reason.includes('.'), code);
+    }
 
     // Mẫu lời nhắc: không còn hằng «2 ảnh»; totals.paid = tiền chuyển trên mọi ảnh chuyển khoản, null khi thiếu / không đọc được.
     for (const name of ['order', 'draft', 'confirmed', 'unissued']) assert.doesNotMatch(constants[name], /hai ảnh|đúng 2 ảnh|album/, name);
@@ -224,6 +236,37 @@ test('Đợt 3b adapter: 1..6 photos per statement order, photo_limit, batch-cod
       assert.equal(events[name].text, 'huỷ đợt', name); assert.equal(events[name].prompt, constants.sale, name);
     }
     assert.ok(constants.sale.includes('"expense.statement_cancel" với params {}') && constants.sale.includes('{"batchCode": mã đã chọn}'));
+    // Review #612 N3: Trả lời một tin bot không còn mã đợt ⇒ dòng + lời nhắc staleReply (không {} / không đoán mã); cờ chỉ nhận đúng true,
+    // chỉ tin chữ thuần; có mã đợt thì dòng mã đợt thắng.
+    const staleLine = '[Người gửi trả lời một tin của bot không còn mã đợt bảng kê]';
+    assert.deepEqual(result.staleLines, { True: staleLine, true: null, 1: null, None: null });
+    assert.equal(result.staleOnPhoto, null);
+    assert.ok(result.stalePrompt.includes('{"staleReply": true}') && result.stalePrompt.includes('KHÔNG gọi với params {}'), result.stalePrompt);
+    assert.deepEqual(events['stale reply'], { text: 'huỷ đợt\n' + staleLine, prompt: constants.sale + ' ' + result.stalePrompt, photos: 0,
+      ack: events['stale reply'].ack });
+    assert.deepEqual([events['stale and code'].text, events['stale and code'].prompt],
+      ['huỷ đợt\n[Người gửi trả lời tin kết quả của đợt bảng kê mã BK-ACDEFH]', constants.sale + ' ' + result.batchPrompt]);
+    // Việc chuyển từ review #611: ảnh kèm chữ không có ý bảng kê (worker không cấp lệnh, không lý do) ⇒ không dòng / lời nhắc bảng kê nào,
+    // chỉ lời nhắc chung (luồng phiếu chi thường); không nhắc expense.statement_create.
+    const loose = events['photos without statement intent'];
+    assert.equal(loose.photos, 2);
+    assert.equal(loose.prompt, constants.sale);
+    assert.doesNotMatch(loose.text + loose.prompt, /chưa có lệnh bảng kê|statement_create|mã đợt/);
+
+    // Review #611 lượt 2: mọi lời nhắc có lệnh bảng kê (đúng mẫu / lỏng, 1..6 ảnh) dặn mô hình phân loại theo ảnh: MỘT hoá đơn / một
+    // khoản ⇒ không gọi expense.statement_create, lập bằng expense.create kèm photos; bảng kê nhiều dòng ⇒ như 3a. Luật đứng TRƯỚC phần
+    // đọc bảng kê, không nhắc expense.attach_photos (probe media-voucher), và chỉ nằm trong lời nhắc có lệnh.
+    const single = constants.single;
+    assert.ok(single.includes('MỘT khoản chi (không phải bảng kê nhiều dòng) thì KHÔNG gọi expense.statement_create') &&
+      single.includes('lập MỘT phiếu chi bằng expense.create kèm photos') && single.includes('zalo_stage_voucher_photo'), single);
+    assert.ok(!single.includes('expense.attach_photos') && !/[{}]/.test(single), single);
+    for (const prompt of [...Object.values(result.formatted.order), result.formatted.draft2,
+      ...[1, 3, 6].map(count => events[`order with ${count} photos`].prompt), events['draft with 2 photos'].prompt]) {
+      assert.ok(prompt.includes(single), prompt);
+      assert.ok(prompt.indexOf(single) < prompt.indexOf('Đọc cả '), prompt);
+    }
+    for (const name of ['sale', 'unissued', 'confirmed']) assert.ok(!constants[name].includes(single), name);
+    assert.ok(!loose.prompt.includes(single) && !seven.prompt.includes(single));
 
     // Khôi phục bằng chứng: 0 hay 7 dòng ⇒ không xác minh được (không lệnh).
     for (const count of ['0', '7']) assert.deepEqual(result.restore[count], ['[Không xác minh được nhóm ảnh bảng kê.]'], count);

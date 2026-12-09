@@ -345,7 +345,8 @@ test('danh mục Thu chi: thao tác thu chi và RPC gắn ảnh, khoá trong h�
       ['expense.add_photo', 'income_expenses.add_photo', 'reversible', 'hermes_expense_photo_write_v1'],
       ['expense.attach_photos', 'income_expenses.add_photo', 'reversible', 'hermes_voucher_photo_batch_v1'],
       ['expense.statement_create', 'income_expenses.statement_create', 'money', 'hermes_expense_statement_v1'],
-      ['expense.statement_cancel', 'income_expenses.statement_create', 'irreversible', 'hermes_expense_statement_cancel_v1']]);
+      // Review #612 Q1: huỷ cả đợt dùng khoá huỷ phiếu (như expense.cancel).
+      ['expense.statement_cancel', 'income_expenses.cancel', 'irreversible', 'hermes_expense_statement_cancel_v1']]);
   for (const action of EXPENSE_ACTIONS) assert.ok(HERMES_ACTION_CAPABILITIES.includes(action.key), action.key);
   const catalog = expenseCatalog();
   assert.deepEqual([...catalog.keys], ['income_expenses.add_photo', 'income_expenses.approve_vouchers', 'income_expenses.cancel', EXPENSE_CREATE_KEY, 'income_expenses.edit', 'income_expenses.statement_create']);
@@ -374,7 +375,10 @@ test('Mốc 4: expense.edit / expense.cancel chỉ dùng khuôn đã có; mỗi 
   const used = new Set([EXPENSE_CREATE, EXPENSE_NOTE].flatMap(action => Object.values(action.params).flatMap(kindsOf)));
   for (const action of [EXPENSE_EDIT, EXPENSE_CANCEL])
     for (const [name, spec] of Object.entries(action.params)) assert.ok(used.has(spec.kind), `${action.id}.${name}: khuôn ${spec.kind} mới`);
-  assert.deepEqual(catalog.listing({ action: ['income_expenses.cancel'] }).map(item => [item.action, item.confirm]), [['expense.cancel', 'always']]);
+  // Review #612 Q1: khoá huỷ phiếu cũng là khoá của huỷ cả đợt bảng kê (danh mục tĩnh); runtime còn đòi bộ khoá lập bảng kê mới hiện thao tác này
+  // (expense-statement-cancel.test.mjs).
+  assert.deepEqual(catalog.listing({ action: ['income_expenses.cancel'] }).map(item => [item.action, item.confirm]),
+    [['expense.cancel', 'always'], ['expense.statement_cancel', 'always']]);
   const [edit] = catalog.listing({ action: ['income_expenses.edit'] });
   assert.deepEqual([edit.action, edit.confirm, Object.entries(edit.params).filter(([, spec]) => spec.required).map(([name]) => name)],
     ['expense.edit', 'always', ['voucherCode']]);
