@@ -12,7 +12,7 @@ import { useCallLogSettings, useSetCallLogEnabled, useStaffCallLogs } from "@/ho
 import { actionErrorMessage } from "@/lib/actionFeedback";
 import { relativeMinutes } from "@/lib/gpsCheckin";
 import {
-  CALL_RANGES, CALL_TYPES, callRange, callTypeLabel, callTypeTone, filterCalls, formatDuration, formatTalkTime,
+  CALL_LOG_APK, CALL_RANGES, CALL_TYPES, callRange, callTypeLabel, callTypeTone, filterCalls, formatDuration, formatTalkTime,
   phoneStateLabel, telHref, type CallLogEntry, type CallLogMember, type CallRangeKey, type CallTypeFilter,
 } from "@/lib/staffCallLog";
 import { shortDate, vnDateOf, vnTime } from "@/lib/staffDay";
@@ -56,6 +56,7 @@ function SwitchCard() {
         <li>App gửi số điện thoại, giờ gọi, loại cuộc gọi và thời lượng. Không ghi âm, không lấy tên trong danh bạ.</li>
         <li>Cuộc gọi trước lúc nhân viên bật không được gửi.</li>
         <li>Cuộc gọi qua Zalo, Messenger không nằm trong nhật ký điện thoại nên không có ở đây.</li>
+        <li>Máy nhân viên phải cài app <a className="font-semibold text-primary underline" href={CALL_LOG_APK.url}>iHome Gateway {CALL_LOG_APK.version}</a> trở lên và ghép máy lại. App «iHome Điểm danh» cũ chưa có phần này.</li>
       </ul>
       {settings.data?.updated_at ? (
         <p className="text-xs text-muted-foreground">
@@ -80,8 +81,9 @@ function StaffHelpCard({ enabled, me }: { enabled: boolean; me: CallLogMember | 
         </p>
       ) : null}
       <ol className="ml-4 list-decimal space-y-1 text-[13px] text-slate-700">
-        <li>Cài app iHome Gateway bản 2.1.0 trở lên rồi ghép máy ở mục <Link to="/my-day/diem-danh" className="font-semibold text-primary underline">Điểm danh tự động</Link>. App «iHome Điểm danh» cũ chưa có phần này.</li>
-        <li>Mở app, vào thẻ «Cuộc gọi», bấm «Bật gửi nhật ký cuộc gọi» rồi chọn Cho phép khi máy hỏi quyền đọc nhật ký cuộc gọi.</li>
+        <li>Tải app <a className="font-semibold text-primary underline" href={CALL_LOG_APK.url}>iHome Gateway {CALL_LOG_APK.version}</a> về máy Android rồi cài. Máy báo «Đã chặn ứng dụng» thì tạm tắt quét Play Protect trong CH Play, cài xong bật lại.</li>
+        <li>Mở app, vào thẻ «Điểm danh» và ghép máy bằng mã mới ở mục <Link to="/my-day/diem-danh" className="font-semibold text-primary underline">Điểm danh tự động</Link>. Đang dùng app «iHome Điểm danh» cũ thì ghép xong hãy gỡ app cũ, vì app cũ chưa có phần này.</li>
+        <li>Vào thẻ «Cuộc gọi», bấm «Bật gửi nhật ký cuộc gọi» rồi chọn Cho phép khi máy hỏi quyền đọc nhật ký cuộc gọi.</li>
         <li>Từ lúc bật, app gửi số, giờ, loại và thời lượng từng cuộc gọi. Không ghi âm, không lấy tên danh bạ.</li>
       </ol>
       {state ? (

@@ -87,6 +87,8 @@ describe("chủ công ty", () => {
     expect(screen.getByRole("switch", { name: "Thu nhật ký cuộc gọi từ máy nhân viên" })).toBeTruthy();
     expect(screen.getByText(/Không ghi âm, không lấy tên trong danh bạ/)).toBeTruthy();
     expect(screen.getByText(/Zalo, Messenger/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "iHome Gateway 2.1.0" }).getAttribute("href"))
+      .toBe("https://github.com/zxGreenxz/whiteboard-ihomecrm/releases/download/v2.1.0/ihome-gateway.apk");
     expect(hooks.settingsCalls).toContain(true);
 
     const status = screen.getByRole("table", { name: "Tình trạng máy từng người" });
@@ -147,6 +149,8 @@ describe("nhân viên", () => {
     expect(screen.queryByRole("switch")).toBeNull();
     expect(hooks.settingsCalls).toEqual([]);
     expect(screen.getByText("Bật trên điện thoại của bạn")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "iHome Gateway 2.1.0" }).getAttribute("href"))
+      .toBe("https://github.com/zxGreenxz/whiteboard-ihomecrm/releases/download/v2.1.0/ihome-gateway.apk");
     expect(screen.getByText("Đã bật trên máy")).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Chọn nhân viên" })).toBeNull();
     expect(screen.queryByRole("table", { name: "Tình trạng máy từng người" })).toBeNull();
