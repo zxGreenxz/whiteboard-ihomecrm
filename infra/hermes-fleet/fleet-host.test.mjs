@@ -370,7 +370,7 @@ test('bản phát hành có đủ file plugin ở đúng chỗ công cụ đọc
   assert.equal(files.length, 9);
   // Mỗi mô-đun cùng thư mục mà adapter.py nhập phải được chép sang hồ sơ mới: thiếu một tệp thì plugin không nạp được (kênh Zalo ngừng).
   const adapter = sys.read(path.join(SCRIPTS.release, 'infra', 'hermes-zalo-native', 'adapter.py'), PLUGIN_FILE_MAX_BYTES);
-  const local = [...adapter.matchAll(/^from \.(\w+) import /gm)].map(match => `${match[1]}.py`);
+  const local = [...adapter.matchAll(/^[ \t]*from \.(\w+) import /gm)].map(match => `${match[1]}.py`);  // kể cả nhập trong try (zalo_text)
   assert.deepEqual(local, ['voucher_photo.py', 'zalo_text.py']);
   for (const file of local) assert.ok(PLUGIN_FILES['ihome-zalo-native'].includes(file), file);
   for (const file of files) { const text = sys.read(file, PLUGIN_FILE_MAX_BYTES); assert(typeof text === 'string' && text.length > 0, file); }

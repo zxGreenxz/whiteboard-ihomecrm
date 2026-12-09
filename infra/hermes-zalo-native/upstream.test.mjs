@@ -368,7 +368,9 @@ test('real upstream adapter keeps text working against an older worker that reje
       send: true, dedup: true, foreignDenied: true });
     assert.equal(proxy.seen.accept, 1, 'one handshake attempt, then text-only until the retry interval');
     assert.ok(proxy.seen.plain >= 1);
-    assert.equal(sent.length, 2);
+    // Cùng ba tin của probe composition như ca đầu tệp (Đợt 5 thêm tin markdown thứ ba): worker cũ vẫn nhận chữ đã lọc.
+    assert.deepEqual(sent, [[{ msg: 'Phòng trống – native reply' }, '200', 0], [{ msg: 'Fresh proactive reply' }, '200', 0],
+      [{ msg: 'Đã lập PC-2612-0101' }, '200', 0]]);
   }, { rejectAccept: true });
 });
 

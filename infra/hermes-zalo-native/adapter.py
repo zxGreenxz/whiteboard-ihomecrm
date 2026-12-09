@@ -24,9 +24,20 @@ from gateway.session_context import get_session_env
 from hermes_cli.config import load_config_readonly
 from hermes_constants import get_hermes_home, profile_name_for_home
 from .voucher_photo import CachedVoucherPhotos, MAX_BYTES, REF_PATTERN, connector_target, stage_photo
-from .zalo_text import zalo_plain_text
+try:  # Đợt 5: bộ lọc markdown chỉ là lớp thẩm mỹ, không được làm sập kênh Zalo khi thiếu / hỏng tệp ⇒ gửi chữ chưa lọc, báo lỗi một lần.
+    from .zalo_text import zalo_plain_text
+except Exception as _missing:  # noqa: BLE001 — thiếu tệp (ImportError) hay tệp hỏng (SyntaxError…) đều rơi về chữ gốc
+    _ZALO_TEXT_MISSING = f"{type(_missing).__name__}: {_missing}"
+
+    def zalo_plain_text(text):
+        return text
+else:
+    _ZALO_TEXT_MISSING = None
 
 log = logging.getLogger(__name__)
+if _ZALO_TEXT_MISSING:
+    log.error("ihome-zalo-native: không nạp được zalo_text.py (%s); tin Zalo gửi CHƯA lọc markdown. Chép đủ 5 tệp plugin, so sha256 "
+              "rồi khởi động lại.", _ZALO_TEXT_MISSING)
 _ENV = ("HERMES_ZALO_BRIDGE_URL", "HERMES_ZALO_BRIDGE_TOKEN", "HERMES_ZALO_PROFILE",
         "HERMES_ZALO_PAIRED_UID", "HERMES_ZALO_GENERATION")
 # The bridge answers /v1/receive immediately (no long-poll): a short idle sleep bounds inbound latency.
@@ -107,8 +118,8 @@ _STATEMENT_REASONS = {
     "photo_too_large": "có ảnh quá 5 MB; chụp lại hoặc gửi ảnh nhỏ hơn",
     "duplicate_photos": "các ảnh trùng nhau (một ảnh gửi hai lần); gửi lại đúng các ảnh khác nhau của bảng kê",
     "photos_apart": "các ảnh không được gửi cùng một lần; chọn đủ ảnh rồi gửi một lượt kèm câu lệnh",
-    "text_unclear": "câu lệnh chưa rõ (có ý dừng hoặc hoãn, chú thích các ảnh khác nhau, hoặc lẫn tin chuyển tiếp); nhắn lại một câu "
-                    "rõ như «lập phiếu chi theo bảng kê này»",
+    "text_unclear": "câu lệnh chưa rõ (có ý dừng hoặc hoãn, chú thích các ảnh khác nhau, hoặc lẫn tin chuyển tiếp); gửi lại ảnh kèm "
+                    "một câu rõ, ví dụ: lập phiếu chi theo bảng kê này",
     "text_too_long": "chữ đi kèm quá dài (tối đa 2000 ký tự); nhắn ngắn lại",
     "no_photos": "chưa có ảnh bảng kê đi kèm; gửi ảnh bảng kê cùng câu lệnh",
     "text_between": "có tin khác chen giữa câu lệnh và ảnh (kể cả /new gõ sau ảnh); gửi lại ảnh kèm câu lệnh, không chen tin khác",
@@ -577,9 +588,13 @@ class ZaloNativeAdapter(BasePlatformAdapter):
         request_id = hashlib.sha256(json.dumps([self._generation, str(reply_to), content],
                                              ensure_ascii=False).encode()).hexdigest() if reply_to else uuid.uuid4().hex
         # Đợt 5: Zalo không dựng markdown ⇒ bỏ ký hiệu ở ĐÚNG một chỗ này (zalo_text.py, tất định). Mã yêu cầu vẫn băm chữ gốc của
-        # upstream (định danh của lần giao); chữ lọc xong rỗng hoặc quá trần thì gửi chữ gốc.
-        text = zalo_plain_text(content)
-        if not text.strip() or len(text.encode()) > 32768:
+        # upstream (định danh của lần giao); bộ lọc lỗi, chữ lọc xong rỗng hoặc quá trần thì gửi chữ gốc.
+        try:
+            text = zalo_plain_text(content)
+        except Exception:  # noqa: BLE001 — phòng xa: bộ lọc không được chặn tin
+            log.warning("ihome-zalo-native: bộ lọc markdown lỗi, gửi chữ gốc", exc_info=True)
+            text = content
+        if not isinstance(text, str) or not text.strip() or len(text.encode()) > 32768:
             text = content
         try:
             result = await self._request("/v1/send", {
