@@ -6,6 +6,11 @@
 --   (4) không dòng nào nghi trùng phiếu ĐÃ CÓ (các dòng trong cùng bảng không bao giờ tính là trùng nhau).
 -- Thiếu điều nào thì hỏi ĐÚNG MỘT lần: vướng tên / hạng mục / sổ ⇒ MỘT needs_input liệt kê đủ mọi chỗ (problems); lệch số, nghi trùng hay
 -- thiếu quyền phiếu thu ⇒ MỘT bản xem trước do máy chủ dựng + «ok» do worker ghi nhận (như Đợt 3). Khoá kỳ ⇒ từ chối cứng như cũ.
+-- Review #609 (người điều phối chốt 09/12/2026): N1 LUẬT DÍNH — máy chủ đã phát hiện cho lệnh một lý do bắt phải có người xem (số lệch /
+-- chưa khớp, nghi trùng, thiếu quyền phiếu thu) ⇒ mọi kế hoạch gửi sau của lệnh, kể cả đã đủ bốn điều, chỉ ghi sau «ok» của đúng ảnh chụp
+-- hiện tại (dấu = preview_code hoặc cột mới review_required; chỉ tin lệnh MỚI làm mới lệnh mới xoá). Tự ghi chỉ khi lần đối chiếu ĐẦU đã sạch.
+-- N2 — bảng vừa vướng tên / hạng mục / sổ vừa lệch số: needs_input kèm gaps (chỗ lệch số, tính không cần bản giải) và bật dấu dính ⇒ hai
+-- vòng (câu hỏi, rồi bản xem trước + «ok»), chấp nhận.
 --   1. Kế hoạch (app_private.hermes_statement_plan_v1, thay thân): totals.count bắt buộc; expense / offset / paid nhận null (bỏ khỏi kế hoạch)
 --      hay lệch; vẫn từ chối offset > 0, paid < 0, chi < thu hồi (thực trả âm ⇒ lập trên web).
 --   2. Hàm gắn (app_private.hermes_store_bind_expense_statement_v1, thay thân): params chỉ {orderId} ⇒ dùng kế hoạch ĐÃ LƯU (bound_params) và
@@ -13,15 +18,17 @@
 --      Kế hoạch khác bản đã lưu ⇒ gắn lại (grant mới, kiểm ngày lập / kỳ lại) cho MỌI lệnh chưa ghi (không biên nhận) ⇒ bước ghi xét lại từ
 --      đầu (ảnh chụp đổi ⇒ mã mới, «ok» cũ không theo); lệnh đã ghi ⇒ request_conflict. Trả {grant, replay} (+ params ở lượt {orderId}).
 --   3. Bước ghi (app_private.hermes_statement_write_v1, thay thân 20261205153000): bỏ hai luật cũ confirm_required / có dòng thu hồi; xem
---      trước khi chưa khớp số, có nghi trùng hoặc thiếu quyền phiếu thu (incomeMode 'skipped'). Dòng xác nhận dùng tổng của các dòng (không
---      dùng số đọc). Câu hỏi hạng mục gom một lần; asked_rows (cột mới) nhớ các dòng bảng kê vừa hỏi; biên nhận thêm cashbooks, askedRows.
+--      trước khi chưa khớp số, có nghi trùng, thiếu quyền phiếu thu (incomeMode 'skipped') hoặc lệnh mang dấu dính. Dòng xác nhận dùng tổng
+--      của các dòng (không dùng số đọc). Câu hỏi hạng mục gom một lần; asked_rows (cột mới) nhớ các dòng bảng kê vừa hỏi; biên nhận thêm
+--      cashbooks, askedRows. Hàm gắn xoá review_required ở lần gắn đầu (lệnh mới / vừa được tin lệnh mới làm mới), không xoá khi gắn lại.
 --   4. Vỏ public.hermes_expense_statement_v1 (thay thân, cùng chữ ký): bản giải cả lô chưa xong ⇒ giải lại TỪNG dòng (dòng chi bằng lõi giải,
 --      dòng thu hồi bằng bộ giải thu hồi) dưới RLS người hỏi, gom problems.
 -- Giữ nguyên: mọi kiểm quyền, khoá kỳ, luật duyệt, mã phiếu, gắn ảnh cùng giao dịch, request_conflict, biên nhận theo orderId, luật «ok» (mã
 -- XT-, tin xem trước do worker ghi nhận, tin kế tiếp / Trả lời, 15 phút, lệnh sống 24 giờ), đúng 2 ảnh, dòng thu hồi chưa tách theo toà.
 -- Không khoá chính sách mới. Ghim md5 thân đang chạy sau 20261205153000 hoặc thân của chính file ⇒ áp lại được (idempotent). THỨ TỰ ÁP: sau
--- 20261205153000_hermes_statement_income_v1. Không ghi dữ liệu nghiệp vụ. Lùi: áp lại thân 20261205153000 / 20261205093000 của bốn hàm (hai
--- cột mới để nguyên, không ai đọc).
+-- 20261205153000_hermes_statement_income_v1. Không ghi dữ liệu nghiệp vụ. Lùi: KHÔNG áp lại tệp cũ (khối ghim md5 của 20261205153000 sẽ
+-- ném hermes_statement_income_body_drift vì thân đang chạy là thân của tệp này); lùi = viết MỘT migration tiến mới dựng lại thân cần lùi,
+-- ghim md5 thân của tệp này. Ba cột mới để nguyên (thân cũ không đọc).
 BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='120s';
@@ -29,8 +36,8 @@ SET LOCAL statement_timeout='120s';
 DO $requires$
 DECLARE pins constant text[][]:=ARRAY[
   ARRAY['app_private.hermes_statement_plan_v1(jsonb)','4361674cd22638453f5c8e1000493853','699147405d428cd9979621a8051cecf3'],
-  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','51d42915c1ebe61cf3f8ec2190d9aa82','9fae9303bfa235daa1707de678500a8f'],
-  ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','ce26da03382daa5d3b95d87400ba9d1d','e8d1b33c946a630febbab0eb4dd42a72'],
+  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','51d42915c1ebe61cf3f8ec2190d9aa82','839d058bda14220d464de2bba4642f9c'],
+  ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','ce26da03382daa5d3b95d87400ba9d1d','e48bb7e44e27469155abd3fc6ff1bc4b'],
   ARRAY['app_private.hermes_statement_context_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)','9a672199347a3affc1b7c9b80a54301a','9a672199347a3affc1b7c9b80a54301a'],
   ARRAY['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])','fae36f26d48fd8e66849e3cd6c579dce','fae36f26d48fd8e66849e3cd6c579dce'],
   ARRAY['app_private.hermes_statement_income_types_v1(uuid)','dcffee954b7ec908bf8689754577c2b7','dcffee954b7ec908bf8689754577c2b7'],
@@ -59,11 +66,13 @@ BEGIN
     OR position('hermes_statement_write_v1' IN wrapper)=0 THEN RAISE EXCEPTION 'hermes_statement_auto_write_body_drift'; END IF;
 END $requires$;
 
--- Kế hoạch đầy đủ đã gắn (kèm photoRef, để lượt chỉ {orderId} lấy lại ảnh) và các dòng bảng kê bot đã hỏi thêm (tin kết quả nêu lại). Chỉ hàm
--- gắn và bước ghi đổi hai cột này; không vai nào đọc thẳng bảng.
+-- Kế hoạch đầy đủ đã gắn (kèm photoRef, để lượt chỉ {orderId} lấy lại ảnh), các dòng bảng kê bot đã hỏi thêm (tin kết quả nêu lại) và dấu
+-- dính review_required (review #609 N1: máy chủ đã phát hiện lý do bắt phải có người xem ⇒ mọi kế hoạch sau của lệnh qua bản xem trước +
+-- «ok»; NULL = chưa). Chỉ hàm gắn và bước ghi đổi ba cột này; không vai nào đọc thẳng bảng.
 ALTER TABLE app_private.hermes_expense_statement_orders
   ADD COLUMN IF NOT EXISTS bound_input jsonb,
-  ADD COLUMN IF NOT EXISTS asked_rows int[];
+  ADD COLUMN IF NOT EXISTS asked_rows int[],
+  ADD COLUMN IF NOT EXISTS review_required boolean;
 
 -- 1. Kế hoạch: totals nhận số đọc thiếu (null) hoặc lệch; không có incomes ⇒ như 20261205153000.
 CREATE OR REPLACE FUNCTION app_private.hermes_statement_plan_v1(p jsonb)
@@ -205,9 +214,12 @@ BEGIN
         RETURN jsonb_build_object('outcome','rejected','reason','invalid_params','facts',jsonb_build_object('field',field,'why',why));
       END IF;
     END IF;
-    -- Lần gắn đầu (lệnh mới / vừa làm mới) xoá các dòng đã hỏi của lần trước; gắn lại giữ chúng (tin kết quả nêu lại).
+    -- Lần gắn đầu (lệnh mới / vừa làm mới) xoá các dòng đã hỏi của lần trước; gắn lại giữ chúng (tin kết quả nêu lại). Review #609 N1: dấu dính
+    -- review_required cũng chỉ xoá ở lần gắn đầu — bound_params chỉ NULL khi lệnh mới tạo hoặc vừa được tin lệnh MỚI của người gửi làm mới
+    -- (hàm nhận lệnh); gắn lại (kế hoạch sửa theo câu trả lời, mô hình đọc lại) giữ nguyên dấu.
     UPDATE app_private.hermes_expense_statement_orders SET bound_params=plan,bound_input=input,
-      grant_key=replace(gen_random_uuid()::text||gen_random_uuid()::text,'-',''),asked_rows=CASE WHEN o.bound_params IS NULL THEN NULL ELSE asked_rows END
+      grant_key=replace(gen_random_uuid()::text||gen_random_uuid()::text,'-',''),asked_rows=CASE WHEN o.bound_params IS NULL THEN NULL ELSE asked_rows END,
+      review_required=CASE WHEN o.bound_params IS NULL THEN NULL ELSE review_required END
       WHERE order_id=o.order_id RETURNING * INTO o;
   ELSIF o.bound_input IS DISTINCT FROM input THEN
     -- Cùng kế hoạch, mã ảnh (photoRef) mới hơn ⇒ giữ bản mới để lượt {orderId} sau lấy đúng ảnh.
@@ -228,16 +240,34 @@ DECLARE org uuid:=(context->>'organizationId')::uuid; actor uuid:=auth.uid(); ac
   shown jsonb; shown_rows jsonb:='[]'; label_key text; label_value text; snapshot jsonb; new_code text; new_line text; voucher_day date;
   has_incomes boolean:=false; income_mode text; n_items int; base jsonb; cashbook_id uuid; income_items jsonb:='[]'; income_rows jsonb:='[]';
   income_vouchers jsonb:='[]'; income_total numeric:=0; lock_items jsonb; usable_names jsonb; asked jsonb;
-  matched boolean; expense_total numeric; recovered_total numeric; net numeric; pick_problems jsonb:='[]'; asked_now int[];
+  matched boolean; expense_total numeric; recovered_total numeric; net numeric; pick_problems jsonb:='[]'; asked_now int[]; gaps jsonb:='[]';
 BEGIN
   IF context->>'kind' IS DISTINCT FROM 'ready' THEN RETURN context; END IF;
   -- MỌI nhánh từ chối / hỏi lại TRƯỚC khi ghi đặt needs_resolution (lô chưa có phiếu nào) ⇒ lệnh mới kèm cùng hai ảnh làm mới được lệnh.
   -- Bất biến: lệnh đã có biên nhận không bao giờ được làm mới (hàm nhận lệnh kiểm biên nhận), nên lô đã ghi không gắn được kế hoạch mới.
+  -- Đợt 3a, review #609 N1 + N2 (người điều phối chốt 09/12/2026): đối chiếu SỐ chỉ cần kế hoạch, không cần bản giải ⇒ làm TRƯỚC mọi nhánh,
+  -- kể cả câu hỏi tên. Số liệu KHỚP ⇔ số dòng, tổng chi, khoản thu hồi (= −totals.offset; không có dòng thu hồi ⇒ 0) và thực trả (chi − thu
+  -- hồi) ĐỌC trên ảnh đều có và bằng đúng tổng của các dòng; thiếu số nào (mô hình đọc không được ⇒ null) là chưa khớp. Chưa khớp ⇒ gaps nêu
+  -- từng chỗ [{key, read, rows}] (câu hỏi tên của lượt này nêu luôn) và BẬT NGAY dấu dính review_required (xem cổng xem trước bên dưới).
+  plan:=app_private.hermes_statement_plan_v1(p_params);
+  IF plan IS NOT NULL THEN
+    n_items:=jsonb_array_length(plan->'items');
+    SELECT COALESCE(sum((v->>'amount')::numeric),0) INTO expense_total FROM jsonb_array_elements(plan->'items') v;
+    SELECT COALESCE(sum((v->>'amount')::numeric),0) INTO recovered_total FROM jsonb_array_elements(COALESCE(plan->'incomes','[]'::jsonb)) v;
+    net:=expense_total-recovered_total;
+    matched:=COALESCE((plan#>>'{totals,count}')::numeric=n_items AND (plan#>>'{totals,expense}')::numeric=expense_total
+      AND (plan#>>'{totals,offset}')::numeric=-recovered_total AND (plan#>>'{totals,paid}')::numeric=net,false);
+    IF NOT matched THEN
+      SELECT COALESCE(jsonb_agg(jsonb_build_object('key',g.k,'read',plan->'totals'->g.k,'rows',g.v) ORDER BY g.i),'[]'::jsonb) INTO gaps
+        FROM (VALUES (1,'count',n_items::numeric),(2,'expense',expense_total),(3,'offset',-recovered_total),(4,'paid',net)) g(i,k,v)
+        WHERE (plan->'totals'->>g.k)::numeric IS DISTINCT FROM g.v;
+      UPDATE app_private.hermes_expense_statement_orders SET review_required=true WHERE order_id=p_request_id;
+    END IF;
+  END IF;
   -- Đợt 3a (09/12/2026): vỏ gom MỌI chỗ vướng tên / hạng mục / sổ của cả bảng vào problems (mỗi chỗ kèm item) ⇒ MỘT câu hỏi; các dòng bảng kê
   -- vừa hỏi nhớ ở asked_rows để tin kết quả nêu lại.
   IF resolution->>'status' IS DISTINCT FROM 'resolved' THEN
     IF resolution->>'status'='unresolved' THEN
-      plan:=app_private.hermes_statement_plan_v1(p_params);
       -- Giải lại từng dòng không ra chỗ nào (vướng chỉ ở mức cả lô) ⇒ một chỗ như cũ, không kèm problems rỗng. Đúng MỘT chỗ ⇒ khuôn một
       -- chỗ của bản trước Đợt 3a (chỗ đó, kèm item): connector bản trước chỉ nhận khuôn này (cửa sổ phát hành: migration áp trước connector).
       IF jsonb_typeof(resolution->'problems') IS DISTINCT FROM 'array' OR jsonb_array_length(resolution->'problems')=0 THEN
@@ -250,11 +280,14 @@ BEGIN
         FROM (SELECT (x->>'item')::int k FROM jsonb_array_elements(COALESCE(resolution->'problems',jsonb_build_array(resolution))) x WHERE x ? 'item') y) z WHERE z.s IS NOT NULL;
       UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true,
         asked_rows=ARRAY(SELECT DISTINCT r FROM unnest(COALESCE(asked_rows,'{}'::int[])||COALESCE(asked_now,'{}'::int[])) r ORDER BY r) WHERE order_id=p_request_id;
-      RETURN (resolution-'status')||jsonb_build_object('kind','needs_input','reason','name_unresolved'); END IF;
+      -- Review #609 N2: số cũng chưa khớp ⇒ kèm gaps (connector nêu chỗ lệch và báo trước lượt sau là bản xem trước + «ok»). Khớp ⇒ không có
+      -- khoá gaps (đúng khuôn của bản trước). Connector bản trước không bao giờ gửi kế hoạch lệch số, trừ ca không có dòng thu hồi mà
+      -- totals.offset âm (connector đó chỉ kiểm offset khi có dòng thu hồi).
+      RETURN (resolution-'status')||jsonb_build_object('kind','needs_input','reason','name_unresolved')
+        ||CASE WHEN jsonb_array_length(gaps)>0 THEN jsonb_build_object('gaps',gaps) ELSE '{}'::jsonb END; END IF;
     UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true WHERE order_id=p_request_id;
     RETURN jsonb_build_object('kind','rejected','reason',COALESCE(resolution->>'reason','not_allowed'));
   END IF;
-  plan:=app_private.hermes_statement_plan_v1(p_params);
   has_incomes:=COALESCE(plan ? 'incomes',false);
   -- Đợt 4: dòng thu hồi đã giải phải khớp ĐÚNG kế hoạch (cùng số dòng, cùng số dòng bảng kê theo thứ tự); kế hoạch không có dòng thu hồi thì
   -- bản giải không được có.
@@ -321,14 +354,7 @@ BEGIN
     END LOOP;
     shown_rows:=shown_rows||jsonb_build_array(shown);
   END LOOP;
-  n_items:=jsonb_array_length(plan->'items');
-  -- Đợt 3a: số liệu KHỚP ⇔ số dòng, tổng chi, khoản thu hồi (= −totals.offset; không có dòng thu hồi ⇒ 0) và thực trả (chi − thu hồi) ĐỌC trên
-  -- ảnh đều có và bằng đúng tổng của các dòng; thiếu số nào (mô hình đọc không được ⇒ null) là chưa khớp.
-  SELECT COALESCE(sum((v->>'amount')::numeric),0) INTO expense_total FROM jsonb_array_elements(plan->'items') v;
-  SELECT COALESCE(sum((v->>'amount')::numeric),0) INTO recovered_total FROM jsonb_array_elements(COALESCE(plan->'incomes','[]'::jsonb)) v;
-  net:=expense_total-recovered_total;
-  matched:=COALESCE((plan#>>'{totals,count}')::numeric=n_items AND (plan#>>'{totals,expense}')::numeric=expense_total
-    AND (plan#>>'{totals,offset}')::numeric=-recovered_total AND (plan#>>'{totals,paid}')::numeric=net,false);
+  -- Đợt 3a: n_items, matched, gaps đã tính ở đầu hàm (kế hoạch hợp lệ ⇒ có đủ).
   -- Đợt 4: dòng thu hồi ⇒ phiếu THU vào ĐÚNG sổ (một sổ) và ngày lập / kỳ của các phiếu chi trong bảng.
   -- Đợt 3a: các dòng chi ở nhiều sổ mà có dòng thu hồi ⇒ câu hỏi MỘT sổ cho cả bảng gom cùng các câu hỏi hạng mục (không số khoản); hạng mục
   -- THU của dòng thu hồi xét sau khi có sổ (quyền lập phiếu thu theo sổ).
@@ -419,6 +445,10 @@ BEGIN
       income_rows:=income_rows||jsonb_build_array(shown);
     END LOOP;
   END IF;
+  -- Review #609 N1: nghi trùng phiếu đã có hay thiếu quyền lập phiếu thu đã phát hiện ở lượt này ⇒ cũng bật dấu dính (số lệch đã bật ở đầu
+  -- hàm), kể cả khi lượt này còn trả câu hỏi hạng mục / sổ hay từ chối vì kỳ đã chốt: lượt sau của lệnh luôn qua bản xem trước + «ok».
+  IF jsonb_array_length(dups)>0 OR COALESCE(income_mode,'')='skipped' THEN
+    UPDATE app_private.hermes_expense_statement_orders SET review_required=true WHERE order_id=p_request_id; END IF;
   -- Đợt 3a: mọi câu hỏi hạng mục (dòng chi nêu hạng mục khác bản giải, dòng thu hồi chưa chọn được hạng mục THU) gom thành MỘT needs_input.
   IF jsonb_array_length(pick_problems)>0 THEN
       SELECT array_agg(DISTINCT z.s) INTO asked_now FROM (
@@ -427,9 +457,11 @@ BEGIN
         FROM (SELECT (x->>'item')::int k FROM jsonb_array_elements(pick_problems) x WHERE x ? 'item') y) z WHERE z.s IS NOT NULL;
       UPDATE app_private.hermes_expense_statement_orders SET needs_resolution=true,
         asked_rows=ARRAY(SELECT DISTINCT r FROM unnest(COALESCE(asked_rows,'{}'::int[])||COALESCE(asked_now,'{}'::int[])) r ORDER BY r) WHERE order_id=p_request_id;
-    -- Một chỗ ⇒ khuôn một chỗ như bản trước (connector bản trước không nhận khoá problems); từ hai chỗ ⇒ kèm problems.
+    -- Một chỗ ⇒ khuôn một chỗ như bản trước (connector bản trước không nhận khoá problems); từ hai chỗ ⇒ kèm problems. Số chưa khớp ⇒ kèm
+    -- gaps (review #609 N2, như nhánh câu hỏi tên ở đầu hàm).
     RETURN (pick_problems->0)||jsonb_build_object('kind','needs_input','reason','name_unresolved')
-      ||CASE WHEN jsonb_array_length(pick_problems)>1 THEN jsonb_build_object('problems',pick_problems) ELSE '{}'::jsonb END;
+      ||CASE WHEN jsonb_array_length(pick_problems)>1 THEN jsonb_build_object('problems',pick_problems) ELSE '{}'::jsonb END
+      ||CASE WHEN jsonb_array_length(gaps)>0 THEN jsonb_build_object('gaps',gaps) ELSE '{}'::jsonb END;
   END IF;
   -- Kiểm trước khoá chốt lợi nhuận theo ngày phiếu và sổ quỹ đã chốt cho MỌI dòng sẽ ghi (kể cả dòng thu hồi sẽ thành phiếu thu), nêu theo số
   -- dòng bảng kê (từ chối cứng, kể cả lệnh chờ xác nhận).
@@ -452,9 +484,14 @@ BEGIN
   -- Đợt 3a (phương án A, chủ chốt 09/12/2026): bỏ hai luật cũ (lệnh chờ xác nhận, có dòng thu hồi). Tự ghi ngay khi số liệu KHỚP, không dòng nào
   -- nghi trùng và người gửi lập được phiếu thu cho mọi dòng thu hồi; thiếu một điều ⇒ bản xem trước + «ok» như Đợt 3 (lệnh chuyển sang chờ
   -- xác nhận). Mọi cửa trên (lệnh worker cấp, toà / hạng mục / sổ, quyền, khoá kỳ) đã qua ở cả hai đường.
+  -- Review #609 N1 (LUẬT DÍNH, người điều phối chốt 09/12/2026): máy chủ đã phát hiện cho lệnh này một lý do bắt phải có người xem (số lệch /
+  -- chưa khớp, nghi trùng phiếu đã có, thiếu quyền lập phiếu thu) ⇒ MỌI kế hoạch gửi sau của lệnh, kể cả kế hoạch nay đủ bốn điều, chỉ ghi
+  -- sau «ok» của đúng ảnh chụp hiện tại. Dấu = lệnh đã có bản xem trước (preview_code, kể cả bản xem trước dựng trước migration này) hoặc
+  -- review_required (bật ở đầu hàm khi số chưa khớp, ở trên khi nghi trùng / thiếu quyền phiếu thu). Chỉ tin lệnh MỚI của người gửi làm mới
+  -- lệnh mới xoá dấu: hàm nhận lệnh lỏng (draft_v1) xoá preview_code + bound_params, hàm gắn xoá review_required ở lần gắn đầu sau đó.
   SELECT * INTO o FROM app_private.hermes_expense_statement_orders WHERE order_id=p_request_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('kind','rejected','reason','not_allowed'); END IF;
-  IF NOT matched OR jsonb_array_length(dups)>0 OR COALESCE(income_mode,'')='skipped' THEN
+  IF NOT matched OR jsonb_array_length(dups)>0 OR COALESCE(income_mode,'')='skipped' OR o.preview_code IS NOT NULL OR COALESCE(o.review_required,false) THEN
     snapshot:=jsonb_build_object('plan',plan,'rows',shown_rows,'duplicates',dups,'items',(SELECT jsonb_agg(jsonb_build_object('voucherDate',v->'voucherDate',
       'periodStart',v->'periodStart','periodEnd',v->'periodEnd','buildingId',v->'buildingId','roomId',v->'roomId','typeId',v->'typeId',
       'cashbookId',v->'cashbookId') ORDER BY x.i) FROM jsonb_array_elements(resolution#>'{resolved,items}') WITH ORDINALITY x(v,i)));
@@ -479,6 +516,8 @@ BEGIN
         ||CASE WHEN plan ? 'period' THEN ', kỳ '||substr(plan->>'period',6,2)||'/'||substr(plan->>'period',1,4) ELSE '' END
         ||CASE WHEN jsonb_array_length(dups)>0 THEN ', kể cả '||jsonb_array_length(dups)||' dòng nghi trùng' ELSE '' END
         ||CASE WHEN income_mode='skipped' THEN ', '||jsonb_array_length(plan->'incomes')||' khoản thu hồi lập trên web' ELSE '' END||' · mã '||new_code;
+      -- Cổng trên không đọc confirm_required nữa, nhưng vẫn đặt: hàm ghi nhận tin xem trước (preview_sent_v1) và hàm ghi nhận «ok» (consent_v1,
+      -- 20261205093000) chỉ nhận lệnh có confirm_required — xoá cờ này thì không «ok» nào được ghi nhận.
       UPDATE app_private.hermes_expense_statement_orders SET confirm_required=true,needs_resolution=false,preview_snapshot=snapshot,preview_code=new_code,
         preview_line=new_line,previewed_at=clock_timestamp(),preview_message=NULL,preview_sent_ms=NULL,consent_message=NULL,consent_ms=NULL,
         consented_at=NULL,consent_code=NULL WHERE order_id=o.order_id;
@@ -631,8 +670,8 @@ GRANT EXECUTE ON FUNCTION app_private.hermes_statement_write_v1(jsonb,uuid,jsonb
 DO $check$
 DECLARE pins constant text[][]:=ARRAY[
   ARRAY['app_private.hermes_statement_plan_v1(jsonb)','699147405d428cd9979621a8051cecf3','i','f',''],
-  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','9fae9303bfa235daa1707de678500a8f','v','t','authenticated'],
-  ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','e8d1b33c946a630febbab0eb4dd42a72','v','t','hermes_store_executor']];
+  ARRAY['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)','839d058bda14220d464de2bba4642f9c','v','t','authenticated'],
+  ARRAY['app_private.hermes_store_bind_expense_statement_v1(jsonb)','e48bb7e44e27469155abd3fc6ff1bc4b','v','t','hermes_store_executor']];
   roles constant text[]:=ARRAY['anon','authenticated','service_role','hermes_store_executor'];
   v_fn pg_catalog.pg_proc; i int; r text; wrapper text;
 BEGIN

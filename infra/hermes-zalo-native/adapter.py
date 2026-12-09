@@ -63,17 +63,20 @@ _STATEMENT_PHOTO_COUNT = 2
 # files. Keep the authoritative ID out of model-selected/user-supplied routing.
 # Đợt 3a (09/12/2026, phương án A): CRM tự ghi ngay khi số đọc trên ảnh khớp các dòng và mọi dòng rõ ràng, kể cả lệnh từ chữ lỏng; thiếu
 # điều nào thì CRM hỏi đúng một lần (needs_input gom mọi chỗ, hoặc bản xem trước + «ok» do kênh ghi nhận). Mô hình không tự xác nhận được:
-# «ok» chỉ do kênh ghi nhận. totals là số IN trên ảnh (đọc không được ⇒ null), không phải số mô hình tự cộng.
+# «ok» chỉ do kênh ghi nhận. totals là số IN trên ảnh (đọc không được ⇒ null), không phải số mô hình tự cộng. Review #609: CRM đã báo cho
+# lệnh số lệch / nghi trùng / thiếu quyền phiếu thu ⇒ mọi kế hoạch sau của lệnh chỉ ghi sau «ok» (luật dính, tới khi có tin lệnh mới); bảng
+# vừa vướng tên vừa lệch số ⇒ hai vòng (câu hỏi nêu cả chỗ lệch số, rồi bản xem trước + «ok»).
 _STATEMENT_BODY = (
     "Mã lệnh do kênh xác minh là {order_id}. Đọc {photos} ảnh và toàn bộ chữ người gửi trong lượt này (hạng mục, ngày lập hoặc kỳ họ nói), "
     "giữ số dòng gốc; dòng bù trừ / thu hồi (số âm, thợ mua lại đồ cũ) đi vào incomes, không vào items. totals là các số IN trên ảnh "
     "(số dòng, tổng chi, khoản bù trừ, số đã thanh toán) chép đúng như ảnh, không tự cộng cho khớp; số nào không đọc được thì để null. "
     "Chuẩn bị từng ảnh bằng zalo_stage_voucher_photo với đúng {photos} mã zimg_ của lượt này, rồi gọi crm_action_run "
     "expense.statement_create MỘT lần cho toàn bộ bảng, orderId và requestId là mã lệnh này. Kết quả applied là ĐÃ ghi: gửi đúng MỘT tin "
-    "là result.tinKetQua chép NGUYÊN VĂN. needs_input: hỏi người gửi ĐÚNG MỘT tin gộp mọi chỗ CRM nêu, rồi gọi lại với kế hoạch đã sửa. "
+    "là result.tinKetQua chép NGUYÊN VĂN. needs_input: hỏi người gửi ĐÚNG MỘT tin gộp mọi chỗ CRM nêu (CRM nêu cả chỗ lệch số thì "
+    "hỏi luôn và nói trước: trả lời xong sẽ có bản xem trước cần «ok»), rồi gọi lại với kế hoạch đã sửa. "
     "awaiting_reply là CHƯA ghi: gửi đúng MỘT tin là tinXemTruoc chép NGUYÊN VĂN (dòng cuối là dongXacNhan, kể cả mã XT-); không gọi "
-    "lại cho tới khi kênh báo người gửi đã xác nhận, «ok» mà kênh không báo thì không ghi. Kết quả chưa rõ thì tra crm_action_status "
-    "theo requestId."
+    "lại cho tới khi kênh báo người gửi đã xác nhận. Lệnh đã có bản xem trước thì CRM chỉ ghi sau «ok» kênh ghi nhận, kể cả khi kế "
+    "hoạch gửi lại đã khớp; «ok» mà kênh không báo thì không ghi. Kết quả chưa rõ thì tra crm_action_status theo requestId."
 )
 _STATEMENT_ORDER_PROMPT = "Chủ cuộc trò chuyện đã yêu cầu lập toàn bộ phiếu chi cho bảng kê kèm {photos} ảnh. " + _STATEMENT_BODY
 _STATEMENT_DRAFT_PROMPT = "Chủ cuộc trò chuyện muốn lập phiếu chi theo bảng kê kèm {photos} ảnh. " + _STATEMENT_BODY

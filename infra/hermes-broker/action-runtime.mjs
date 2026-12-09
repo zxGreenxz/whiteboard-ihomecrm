@@ -25,8 +25,8 @@ import { randomUUID } from 'node:crypto';
 import { BrokerError, actionFacts, actionItem, actionRejected, rejectedDetail, ACTION_WEB_LINK } from './broker.mjs';
 import { ACTION_ID, canonicalJson, previewFirst, validateActionParams } from './action-catalog.mjs';
 import { EXPENSE_CREATE_MAX_ITEMS } from './expense-actions-contract.mjs';
-import { expenseStatementTotalsProblem, normalizeExpenseStatementInput } from './expense-statement-input.mjs';
-import { statementPreview, statementPreviewText, statementReceipt } from './expense-statement-receipt.mjs';
+import { expenseStatementTotalsGaps, expenseStatementTotalsProblem, normalizeExpenseStatementInput } from './expense-statement-input.mjs';
+import { statementGapAsk, statementPreview, statementPreviewText, statementReceipt } from './expense-statement-receipt.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
 import { ACTION_TOOL_SHAPE, CONFIRM_INVALID_DETAILS, NAME_FIELDS, NAME_WHYS, RequestIdShapeError, actionEnvelope, actionToolRoute, actionTools,
   confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail, statementAwaitingReply, withReplacedNotice,
@@ -220,18 +220,29 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     // item (Công việc Mốc 4, lô task.create_batch): số mục 1–20 của MỤC ĐẦU TIÊN chưa ổn; câu chi tiết nêu "Mục #n: …".
     // rooms (Công việc lượt 14, perRoom): số phòng thật của toà khi batch_too_large — chỉ đi với lý do đó.
     // problems (Đợt 3a, chỉ bảng kê + name_unresolved): MỌI chỗ vướng tên / hạng mục / sổ của bảng (mỗi chỗ cùng khuôn một chỗ) ⇒ MỘT câu hỏi.
-    if (!exact(outcome, ['kind', 'reason'], ['field', 'wanted', 'why', 'candidates', 'more', 'item', 'rooms', 'problems']) || !ACTION_INPUT_REASONS.includes(outcome.reason) ||
+    // gaps (review #609 N2, chỉ bảng kê + name_unresolved): số đọc trên ảnh cũng chưa khớp các dòng — SQL đã bật dấu dính (vòng sau là bản xem
+    // trước + «ok»). Phải ĐÚNG bằng chỗ lệch connector tự tính từ kế hoạch vừa gửi / đã gắn (expenseStatementTotalsGaps); lệch ⇒ khuôn lệch.
+    if (!exact(outcome, ['kind', 'reason'], ['field', 'wanted', 'why', 'candidates', 'more', 'item', 'rooms', 'problems', 'gaps']) || !ACTION_INPUT_REASONS.includes(outcome.reason) ||
         !(outcome.item === undefined || validOutcomeItem(plan.action, outcome.item)) ||
         !(outcome.rooms === undefined || outcome.reason === 'batch_too_large' && Number.isSafeInteger(outcome.rooms) && outcome.rooms > 20 && outcome.rooms <= 100_000)) fail('backend_unavailable');
+    let gapAsk = '';
+    if (outcome.gaps !== undefined) {
+      const want = plan.action === 'expense.statement_create' && outcome.reason === 'name_unresolved' ? expenseStatementTotalsGaps(plan.params) : [];
+      if (!Array.isArray(outcome.gaps) || outcome.gaps.length < 1 || outcome.gaps.length !== want.length ||
+          !outcome.gaps.every((gap, i) => exact(gap, ['key', 'read', 'rows']) && gap.key === want[i].key && gap.read === want[i].read &&
+            gap.rows === want[i].rows)) fail('backend_unavailable');
+      gapAsk = statementGapAsk(want);
+    }
+    const withGaps = detail => gapAsk === '' ? detail : `${detail}\n${gapAsk}`;
     if (outcome.problems !== undefined) {
       if (plan.action !== 'expense.statement_create' || outcome.reason !== 'name_unresolved' || !Array.isArray(outcome.problems) ||
           outcome.problems.length < 1 || outcome.problems.length > EXPENSE_CREATE_MAX_ITEMS + 1 ||
           !outcome.problems.every(problem => exact(problem, ['field', 'wanted'], ['why', 'candidates', 'more', 'item']) &&
             (problem.item === undefined || validOutcomeItem(plan.action, problem.item)))) fail('backend_unavailable');
       const asks = outcome.problems.map(problem => nameNeeds(plan, problem));
-      if (asks.length === 1) return needsInput({ action: plan.action, reason: 'name_unresolved', candidates: asks[0].candidates, detail: asks[0].detail });
+      if (asks.length === 1) return needsInput({ action: plan.action, reason: 'name_unresolved', candidates: asks[0].candidates, detail: withGaps(asks[0].detail) });
       return needsInput({ action: plan.action, reason: 'name_unresolved',
-        detail: [STATEMENT_PROBLEMS_HEAD(asks.length), ...asks.map(ask => `- ${ask.detail}`)].join('\n') });
+        detail: withGaps([STATEMENT_PROBLEMS_HEAD(asks.length), ...asks.map(ask => `- ${ask.detail}`)].join('\n')) });
     }
     if (outcome.rooms !== undefined) {
       return needsInput({ action: plan.action, reason: 'batch_too_large',
@@ -244,7 +255,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         detail: income !== undefined ? `Dòng thu hồi incomes#${income}: ${text}` : `Mục #${outcome.item}: ${text}` }) });
     }
     const ask = nameNeeds(plan, outcome);
-    return needsInput({ action: plan.action, reason: 'name_unresolved', candidates: ask.candidates, detail: ask.detail });
+    return needsInput({ action: plan.action, reason: 'name_unresolved', candidates: ask.candidates, detail: withGaps(ask.detail) });
   }
 
   // Một chỗ vướng tên ⇒ { detail, candidates } (khuôn đã kiểm ở trên: field, wanted, why, candidates, more, item).

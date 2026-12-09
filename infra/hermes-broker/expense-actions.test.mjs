@@ -638,6 +638,52 @@ test('Đợt 3a bảng kê: problems ⇒ một câu hỏi liệt kê mọi chỗ
     'problems chỉ cho bảng kê');
 });
 
+// Review #609 N2 (ca gộp): bảng vừa vướng tên vừa lệch số ⇒ SQL kèm gaps (đã bật dấu dính) ⇒ câu hỏi nêu luôn chỗ lệch số và báo trước vòng sau
+// là bản xem trước cần «ok». gaps phải ĐÚNG bằng chỗ lệch connector tự tính từ kế hoạch (vừa gửi / đã gắn); lệch ⇒ khuôn lệch.
+test('Review #609 N2 bảng kê: needs_input kèm gaps ⇒ câu hỏi nêu chỗ lệch số + báo trước bản xem trước; gaps lệch kế hoạch ⇒ backend_unavailable', async t => {
+  const action = 'expense.statement_create', orderId = id('7');
+  const keys = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
+  const items = [1, 2, 3].map(sourceRow => ({ sourceRow, content: 'Vệ sinh máy lạnh ' + sourceRow, buildingName: 'Toà Thử', amount: 100000 }));
+  const photos = ['a', 'b'].map(digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 100 }));
+  const params = { orderId, items, photos, incomes: [{ sourceRow: 4, content: 'khoản lạ', buildingName: 'Toà Thử', amount: 20000 }],
+    totals: { count: 3, expense: 300001, offset: -20000 } };
+  const gaps = [{ key: 'expense', read: 300001, rows: 300000 }, { key: 'paid', read: null, rows: 280000 }];
+  const problem = { field: 'building', wanted: 'Toà Lạ', why: 'not_visible', candidates: [], more: false, item: 2 };
+  const ask = 'Số in trên bảng kê cũng chưa khớp với các dòng: tổng chi trên ảnh 300.001 đ, theo các dòng 300.000 đ; thực trả chưa đọc được trên '
+    + 'ảnh, theo các dòng 280.000 đ. Hỏi luôn trong CÙNG tin: nhờ người gửi kiểm lại các số này (đọc sai số nào thì nói số đúng). Nói trước '
+    + 'với người gửi: trả lời xong, CRM sẽ gửi bản xem trước; chỉ lập phiếu khi người gửi trả lời «ok» vào bản xem trước đó.';
+  const single = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps }) }).call({ action, params });
+  assert.deepEqual([single.outcome, single.reason, single.applied], ['needs_input', 'name_unresolved', false]);
+  const [first, second, ...rest] = single.detail.split('\n');
+  assert.match(first, /^Mục #2: .*'Toà Lạ'/); assert.equal(second, ask); assert.deepEqual(rest, []);
+  // Nhiều chỗ (problems) ⇒ dòng nêu chỗ lệch số đứng cuối câu hỏi gom.
+  const problems = [problem, { field: 'room', wanted: 'P999', why: 'not_visible', candidates: [{ name: 'P101' }], more: false, item: 3 }];
+  const many = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, problems, gaps }) })
+    .call({ action, params });
+  const lines = many.detail.split('\n');
+  assert.match(lines[0], /^Bảng kê còn 2 chỗ/); assert.match(lines[1], /^- Mục #2: /); assert.match(lines[2], /^- Mục #3: /);
+  assert.deepEqual(lines.slice(3), [ask]);
+  // Lượt {orderId}: chỗ lệch tính theo kế hoạch ĐÃ GẮN SQL trả về.
+  const stored = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps, statementPlan: params }) })
+    .call({ action, params: { orderId } });
+  assert.equal(stored.detail.split('\n')[1], ask);
+  // Không gaps ⇒ không câu lệch số (khuôn cũ).
+  const plainAsk = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem }) }).call({ action, params });
+  assert.ok(!plainAsk.detail.includes('chưa khớp'), plainAsk.detail);
+  const matchedPlan = { ...params, totals: { count: 3, expense: 300000, offset: -20000, paid: 280000 } };
+  for (const [label, bad, sent] of [['gaps rỗng', [], params], ['số theo dòng sai', [{ ...gaps[0], rows: 1 }, gaps[1]], params],
+    ['thiếu một chỗ', [gaps[0]], params], ['khoá lạ', [{ ...gaps[0], note: 'x' }, gaps[1]], params], ['sai thứ tự', [gaps[1], gaps[0]], params],
+    ['kế hoạch đã khớp', gaps, matchedPlan], ['không phải mảng', 'x', params]]) {
+    const broken = setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps: bad }) });
+    await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params: sent }), { code: 'backend_unavailable' }, label);
+  }
+  const otherReason = setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'invalid_params', gaps }) });
+  await assert.rejects(otherReason.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' }, 'gaps chỉ đi với name_unresolved');
+  const otherAction = setup(t, { respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps }) });
+  await assert.rejects(otherAction.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', params: { items: [ITEM] } }), { code: 'backend_unavailable' },
+    'gaps chỉ cho bảng kê');
+});
+
 test('expense.create: 30 khoản có biên nhận dài vẫn trả đủ mã khi ghi và khi tra lại', async t => {
   const items = Array.from({ length: 30 }, (_, index) => ({ ...ITEM,
     content: `Phòng ${index + 1} kiểm tra máy lạnh, thay cảm biến, vệ sinh dàn lạnh và xử lý tình trạng rò nước theo bảng kê bảo trì thiết bị.`,

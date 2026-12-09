@@ -198,7 +198,8 @@ const TABLES = ['capabilities', 'assistants', 'org_policies', 'sessions', 'conne
 // (DEFINER, ACTIVE members only, authenticated via the wrapper OID), the income category check and the income right check (DEFINER, no
 // grant) are the 05/12/2026 recovered-income revision (20261205153000_hermes_statement_income_v1). Plan, bind, write and wrapper bodies are the
 // 09/12/2026 auto-write revision (20261209083407_hermes_statement_auto_write_v1: write at once when the photo totals match and every row
-// resolves, one gathered question otherwise, the bound plan kept in SQL for the {orderId} call after «ok»); grants unchanged.
+// resolves, one gathered question otherwise, the bound plan kept in SQL for the {orderId} call after «ok»; review #609: a sticky review mark
+// — preview_code or review_required — keeps every later plan of the order behind a preview + «ok», needs_input carries the totals gaps); grants unchanged.
 // Entries are [signature, sha, role]: the digest stays before the role so no line reads like "<role>', '<digest>" to secret scanners.
 const STATEMENT_SURFACES = [
   ['app_private.hermes_statement_photos_ok_v1(jsonb)', 'c2a1237b821539fde982f81ee3fb064586afb91629b1a21cfedf3772405479f7', null],
@@ -208,7 +209,7 @@ const STATEMENT_SURFACES = [
   ['public.hermes_zalo_expense_statement_preview_sent_v1(uuid,uuid,uuid,text,text,text,bigint)', '58af8bd0d74f3fba8e56c83559f0bd61a0a2bc89d3fb50e9c0a9c0859aa1d37b', 'service_role'],
   ['public.hermes_zalo_expense_statement_consent_v1(uuid,uuid,uuid,text,text,bigint,text,bigint,text,text)', '3c9c3ddad679c13539128fab2b9fc424bd053c1f18bb0f8ceb69345a7113ad3e', 'service_role'],
   ['app_private.hermes_statement_plan_v1(jsonb)', 'b6c9ab4318b931781683b67bc8715fca2edb29b3a1678bac785d3a4607e35ed0', null],
-  ['app_private.hermes_store_bind_expense_statement_v1(jsonb)', '22bfdcd9171687814beae687b0352a2870bcb8af9387b89a6ee47f3248c2f1d6', 'hermes_store_executor'],
+  ['app_private.hermes_store_bind_expense_statement_v1(jsonb)', '7e23c01b00f164ec70817cb631045f56ea8304d121a8a1a035f54ee0451e8381', 'hermes_store_executor'],
   ['public.hermes_set_statement_service_category_v1(uuid,uuid,uuid)', '2fb7bb929bf4c1dfecfb1a39000a4aee06a103423b5fd4cd0f2f5158fb55f159', 'authenticated'],
   ['app_private.hermes_statement_options_v1(jsonb,text)', 'fb5282eb859a702045e7fd82c5356a09e1a5ff982ae3ab3138a6e0fa4b6953fa', null],
   ['public.hermes_org_policy_options_v10(uuid)', '794f1e401ed0b50402a9e88b34aa25b6581c720c99abed83a9b6f80c6f743f54', 'authenticated'],
@@ -219,7 +220,7 @@ const STATEMENT_SURFACES = [
   ['app_private.hermes_statement_income_types_v1(uuid)', 'bd02b80da4c3265cd9cda69b277ec4ccdb6347f17b92c63e792daf44a3812c2e', 'authenticated'],
   ['app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[])', 'da9122056c96534d704afe9fb291c2723d153691573a760a5ded1358486f359c', null],
   ['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])', '7301b2678f36e2f200d4bc5947f421d0cf0d45f1a295405ddecd0521739d8bba', 'authenticated'],
-  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', '821e66a5d5d162ded8ef5bb5a80cea931767e73b847c45f459a0b346ccad04cc', 'authenticated'],
+  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', 'a10dcd322f7a7c1967afba4687058ca4019a7605e7e1f6775fc9a4ee92e729cd', 'authenticated'],
   ['public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', '786ae99f5de89257a7823d218e50fc3a1617750394f2bc1f74df1b8116be8ccb', 'authenticated'],
 ];
 const STATEMENT_BY_NAME = new Map(STATEMENT_SURFACES.map(([signature, sha, role]) =>

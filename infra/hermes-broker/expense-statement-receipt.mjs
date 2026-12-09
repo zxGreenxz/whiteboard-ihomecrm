@@ -30,10 +30,16 @@ export const STATEMENT_INCOME_SKIPPED_RECEIPT = n => `${n} khoản thu hồi ch�
   + 'khoản thu hồi cần lập trên web.';
 const GAP_LABELS = Object.freeze({ count: ['số dòng', ''], expense: ['tổng chi', ' đ'], offset: ['khoản thu hồi', ' đ'], paid: ['thực trả', ' đ'] });
 const gapValue = (key, value) => thousands(key === 'offset' ? -value : value) + GAP_LABELS[key][1];
+const gapList = gaps => gaps.map(({ key, read, rows }) =>
+  `${GAP_LABELS[key][0]} ${read === null ? 'chưa đọc được trên ảnh' : `trên ảnh ${gapValue(key, read)}`}, theo các dòng ${gapValue(key, rows)}`).join('; ');
 /** Câu nêu chỗ lệch giữa số đọc trên ảnh và các dòng (rỗng khi khớp). */
-export const statementGapText = gaps => gaps.length === 0 ? '' : 'Số trên bảng kê chưa khớp với các dòng: ' + gaps.map(({ key, read, rows }) =>
-  `${GAP_LABELS[key][0]} ${read === null ? 'chưa đọc được trên ảnh' : `trên ảnh ${gapValue(key, read)}`}, theo các dòng ${gapValue(key, rows)}`)
-  .join('; ') + '. Kiểm lại ảnh; trả lời ok là lập theo đúng các dòng trên.';
+export const statementGapText = gaps => gaps.length === 0 ? '' : 'Số trên bảng kê chưa khớp với các dòng: ' + gapList(gaps)
+  + '. Kiểm lại ảnh; trả lời ok là lập theo đúng các dòng trên.';
+/** Review #609 N2: câu hỏi tên / hạng mục / sổ mà số cũng chưa khớp (SQL kèm gaps và bật dấu dính) ⇒ hỏi luôn chỗ lệch số trong cùng tin
+ * và báo trước vòng sau là bản xem trước cần «ok» (ca gộp: hai vòng, chấp nhận). */
+export const statementGapAsk = gaps => 'Số in trên bảng kê cũng chưa khớp với các dòng: ' + gapList(gaps) + '. Hỏi luôn trong CÙNG tin: '
+  + 'nhờ người gửi kiểm lại các số này (đọc sai số nào thì nói số đúng). Nói trước với người gửi: trả lời xong, CRM sẽ gửi bản xem trước; '
+  + 'chỉ lập phiếu khi người gửi trả lời «ok» vào bản xem trước đó.';
 
 export function statementConfirmLine({ voucherCount, rows, voucherDate, duplicates, incomes, incomeTotal, incomeMode }, period, code) {
   const [y, m, d] = voucherDate.split('-');

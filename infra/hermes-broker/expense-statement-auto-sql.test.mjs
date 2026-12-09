@@ -6,8 +6,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { expenseSetup, file, binding, ORG, USER, BUILDING, OTHER_BUILDING, uid, WEB } from './expense-write-fixture.mjs';
-import { ACCOUNT, INSTANCE, GENERATION } from '../hermes-zalo-router/private-command-fixture.mjs';
+import { ACCOUNT, INSTANCE, GENERATION, FOREIGN } from '../hermes-zalo-router/private-command-fixture.mjs';
 import { statementPreview, statementPreviewText, statementReceipt } from './expense-statement-receipt.mjs';
+import { expenseStatementTotalsGaps } from './expense-statement-input.mjs';
 import { statementPreviewLine } from '../../worker/lib/hermes-native-statement.js';
 
 const action = 'expense.statement_create';
@@ -294,7 +295,8 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
     assert.deepEqual(out.problems.map(x=>[x.item,x.field]),[[2,'building'],[3,'room']],JSON.stringify(out.problems));
     assert.ok(out.problems.every(x=>typeof x.wanted==='string' && Array.isArray(x.candidates ?? [])));
     assert.deepEqual(await counts(),[0,0]);
-    const state=await row(orderId); assert.deepEqual([state.asked_rows,state.needs_resolution],[[2,3],true]);
+    const state=await row(orderId); assert.deepEqual([state.asked_rows,state.needs_resolution,state.review_required],[[2,3],true,null],
+      'chỉ vướng tên, số khớp ⇒ không bật dấu dính (review #609 N1 (d): trả lời xong tự ghi trong một vòng)');
     const b=await bind(p); assert.match(b.grant,/^[0-9a-f]{64}$/,'kế hoạch đã sửa gắn lại được (lệnh chưa ghi)');
     const written=await apply(p,b.grant); assert.equal(written.kind,'applied',JSON.stringify(written));
     assert.deepEqual(written.result.askedRows,[2,3]);
@@ -364,7 +366,7 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
     assert.deepEqual(await counts(),[0,0]);
   });
 
-  await task('Kế hoạch đổi sau «ok» ⇒ xét lại từ đầu: đổi người nhận (vẫn lệch) ⇒ mã mới, «ok» cũ không theo, 0 phiếu; đổi cho khớp ⇒ tự ghi kế hoạch mới', async () => {
+  await task('Kế hoạch đổi sau «ok» ⇒ xét lại từ đầu: đổi người nhận (vẫn lệch) ⇒ mã mới, «ok» cũ không theo, 0 phiếu; đổi cho khớp ⇒ vẫn bản xem trước (luật dính), «ok» mới ⇒ ghi kế hoạch mới', async () => {
     const {orderId}=await order('changed'); const base=build(orderId,2);
     const p={...base,totals:{...base.totals,expense:base.totals.expense+5}};
     const [out]=await first(p); assert.equal(out.kind,'preview');
@@ -376,7 +378,11 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
     assert.deepEqual([(await row(orderId)).consent_code,(await row(orderId)).consented_at],[null,null]);
     const [stored]=await applyStored(orderId); assert.equal(stored.kind,'preview','{orderId} áp kế hoạch MỚI đã gắn, «ok» cũ không theo');
     assert.deepEqual(await counts(),[0,0]);
-    const b2=await bind(base); const written=await apply(base,b2.grant);
+    // Review #609 N1: lệnh đã có bản xem trước ⇒ kế hoạch sửa cho khớp (đủ bốn điều) KHÔNG tự ghi: bản xem trước mới, chờ «ok» mới.
+    const b2=await bind(base); const fixed=await apply(base,b2.grant);
+    assert.equal(fixed.kind,'preview',JSON.stringify(fixed).slice(0,300)); assert.deepEqual(await counts(),[0,0]);
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const [written,again]=await applyStored(orderId); assert.deepEqual(again.params,base);
     assert.equal(written.kind,'applied',JSON.stringify(written)); assert.deepEqual(await counts(),[2,0]);
     assert.deepEqual(await bind(payee),{outcome:'rejected',reason:'request_conflict'},'lệnh đã ghi không gắn được kế hoạch khác');
   });
@@ -402,7 +408,8 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
   });
 
   await task('Cửa sổ phát hành: connector bản ba86cb644 — MỘT chỗ vướng ⇒ needs_input chỉ mang các khoá connector cũ nhận (hỏi được), 0 phiếu', async () => {
-    // Từ hai chỗ (problems) connector cũ coi khuôn lệch (backend_unavailable, không ghi) — ca "MỘT câu hỏi liệt kê đủ hai chỗ" ở trên giữ 0 phiếu.
+    // Từ hai chỗ (problems), hay kèm gaps (ca dưới), connector cũ coi khuôn lệch SAU khi đã gửi lệnh ghi (runtime ba86cb644 fail sau onDispatch)
+    // ⇒ broker trả action_outcome_unknown kèm requestId (bot báo «chưa rõ kết quả» rồi tra trạng thái), không phải backend_unavailable; 0 phiếu.
     const {orderId}=await order('old-connector-one'); const p=build(orderId,2);
     const [single]=await first({...p,items:p.items.map(r=>r.sourceRow===2?{...r,buildingName:'toà không có'}:r)});
     assert.deepEqual([single.kind,single.reason,single.field,single.item],['needs_input','name_unresolved','building',2],JSON.stringify(single));
@@ -410,13 +417,210 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
     assert.deepEqual(await counts(),[0,0]);
   });
 
-  await task('Catalog: thân ghim, quyền chạy hàm, hai cột mới; áp lại migration được', async () => {
+  await task('Cửa sổ phát hành: connector ba86cb644 — ca DUY NHẤT nó gửi được kế hoạch lệch số (không dòng thu hồi, totals.offset âm) mà vướng tên ⇒ khoá gaps ngoài khuôn cũ, 0 phiếu', async () => {
+    // Bộ kiểm cũ chỉ so offset với dòng thu hồi khi CÓ dòng thu hồi ⇒ kế hoạch này qua được nó (count, expense đúng; expense + offset = paid).
+    const {orderId}=await order('old-connector-gaps'); const base=build(orderId,2);
+    const p={...base,items:base.items.map(r=>r.sourceRow===2?{...r,buildingName:'toà không có'}:r),totals:{...base.totals,offset:-1000,paid:base.totals.expense-1000}};
+    const [out]=await first(p);
+    assert.deepEqual([out.kind,out.field,out.item],['needs_input','building',2],JSON.stringify(out));
+    assert.deepEqual(out.gaps,[{key:'offset',read:-1000,rows:0},{key:'paid',read:p.totals.paid,rows:base.totals.expense}]);
+    assert.deepEqual(Object.keys(out).filter(k=>!OLD_CONNECTOR.needsKeys.includes(k)),['gaps'],'connector cũ ⇒ action_outcome_unknown');
+    assert.deepEqual(await counts(),[0,0]);
+  });
+
+  // ===== Review #609 (lượt 1). N1 LUẬT DÍNH: máy chủ đã phát hiện cho lệnh một lý do bắt phải có người xem (số lệch / chưa khớp, nghi trùng phiếu
+  // đã có, thiếu quyền lập phiếu thu) ⇒ MỌI kế hoạch gửi sau của lệnh — kể cả kế hoạch nay đủ bốn điều — chỉ ghi sau «ok» của đúng ảnh chụp
+  // hiện tại; dấu chỉ mất khi tin lệnh MỚI làm mới lệnh. N2: câu hỏi tên kèm chỗ lệch số (gaps) và bật dấu ⇒ hai vòng. N3: ca cách ly / tiền.
+  const sp = async (name, fn) => { await db.exec('SAVEPOINT ' + name); try { return await fn(); } finally { await db.exec('ROLLBACK TO SAVEPOINT ' + name + '; RELEASE SAVEPOINT ' + name); } };
+  const yesterday = async () => (await db.query("SELECT to_char((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date-1,'YYYY-MM-DD') d")).rows[0].d;
+  const dupOf = async (p, sourceRow, actor) => {
+    const legacy={items:[{...p.items.find(r=>r.sourceRow===sourceRow)}]}; delete legacy.items[0].sourceRow;
+    const prev=await run('expense.create','preview',actor,legacy);
+    assert.equal((await run('expense.create','apply',actor,legacy,{resolved:prev.resolved,basis:prev.basis})).kind,'applied');
+  };
+
+  await task('R11 [N1] bản xem trước vì số lệch ⇒ gửi lại cùng các dòng, chỉ sửa totals cho khớp ⇒ bản xem trước MỚI (mã mới), 0 phiếu; «ok» ⇒ ghi đúng bản đó', async () => {
+    const {orderId}=await order('r11'); const base=build(orderId,3);
+    const p={...base,totals:{...base.totals,expense:base.totals.expense+1}};
+    const [out]=await first(p); assert.equal(out.kind,'preview');
+    const b=await bind(base); const w=await apply(base,b.grant);
+    assert.equal(w.kind,'preview',JSON.stringify(w).slice(0,300)); assert.notEqual(codeOf(w.preview.line),codeOf(out.preview.line));
+    assert.deepEqual(statementPreview(w.preview,base),w.preview);
+    assert.ok(!statementPreviewText(w.preview).includes('chưa khớp'),'kế hoạch nay khớp ⇒ tin xem trước không nêu lệch');
+    assert.deepEqual(await counts(),[0,0]);
+    const [early]=await applyStored(orderId); assert.equal(early.kind,'preview','{orderId} chưa «ok» ⇒ không ghi'); assert.deepEqual(await counts(),[0,0]);
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const [written,stored]=await applyStored(orderId); assert.deepEqual(stored.params,base);
+    assert.equal(written.kind,'applied',JSON.stringify(written).slice(0,300)); assert.deepEqual(await counts(),[3,0]);
+  });
+
+  await task('R12 [N1] bản xem trước vì nghi trùng ⇒ gửi lại, đổi chữ dòng nghi trùng (hết trùng) ⇒ vẫn bản xem trước, 0 phiếu mới', async () => {
+    const {orderId}=await order('r12'); const p=build(orderId,3); await dupOf(p,2,uid(695));
+    const [out]=await first(p); assert.equal(out.kind,'preview'); assert.deepEqual(out.preview.duplicates.map(d=>d.sourceRow),[2]);
+    const q={...p,items:p.items.map(r=>r.sourceRow===2?{...r,content:r.content+' đợt 2'}:r)};
+    const b=await bind(q); const w=await apply(q,b.grant);
+    assert.equal(w.kind,'preview',JSON.stringify(w).slice(0,300)); assert.deepEqual(w.preview.duplicates,[]);
+    assert.deepEqual(await counts(),[1,0],'chỉ có phiếu cũ');
+  });
+
+  await task('R14 [N1, Nit 1] bản xem trước vì nghi trùng; phiếu cũ bị huỷ sau đó; lượt {orderId} KHÔNG có «ok» ⇒ bản xem trước mới, không ghi', async () => {
+    const {orderId}=await order('r14'); const p=build(orderId,3); await dupOf(p,2,uid(697));
+    const [out]=await first(p); assert.equal(out.kind,'preview');
+    await db.query("UPDATE public.income_expenses SET approval_status='CANCELLED' WHERE code LIKE 'PC2610%'");
+    const [w]=await applyStored(orderId);
+    assert.equal(w.kind,'preview',JSON.stringify(w).slice(0,300)); assert.deepEqual(w.preview.duplicates,[]);
+    assert.notEqual(codeOf(w.preview.line),codeOf(out.preview.line),'tập nghi trùng đổi ⇒ ảnh chụp đổi ⇒ mã mới');
+    assert.deepEqual(await counts(),[1,0],'chỉ có phiếu cũ (đã huỷ)');
+    const r=await row(orderId); assert.deepEqual([r.consented_at,r.consent_code],[null,null],'không có «ok» nào');
+  });
+
+  await task('[N1] lệnh có bản xem trước dựng TRƯỚC migration (cột review_required còn NULL) ⇒ kế hoạch sửa cho khớp vẫn ra bản xem trước', async () => {
+    const {orderId}=await order('in-flight'); const base=build(orderId,2);
+    const [out]=await first({...base,totals:{...base.totals,paid:base.totals.paid+1}}); assert.equal(out.kind,'preview');
+    await db.query('UPDATE app_private.hermes_expense_statement_orders SET review_required=NULL WHERE order_id=$1',[orderId]);
+    const b=await bind(base); const w=await apply(base,b.grant);
+    assert.equal(w.kind,'preview',JSON.stringify(w).slice(0,300)); assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('[N1] nghi trùng phát hiện ở lượt hỏi hạng mục ⇒ bật dấu (câu hỏi giữ khuôn cũ); trả lời xong, hết vướng và hết trùng ⇒ vẫn bản xem trước', async () => {
+    const {orderId}=await order('dup-ask'); const p=withIncomes(build(orderId,3),[recovered(4,{content:'khoản lạ không rõ'})]); await dupOf(p,2,uid(696));
+    const [ask]=await first(p);
+    assert.deepEqual([ask.kind,ask.field,ask.item,ask.gaps],['needs_input','category',4,undefined],JSON.stringify(ask));
+    assert.ok(Object.keys(ask).every(k=>OLD_CONNECTOR.needsKeys.includes(k)),Object.keys(ask).join());
+    assert.equal((await row(orderId)).review_required,true);
+    const fixed=withIncomes({...p,items:p.items.map(r=>r.sourceRow===2?{...r,content:r.content+' đợt 2'}:r)},[recovered(4,{content:'khoản lạ không rõ',category:'Thu khác'})]);
+    const b=await bind(fixed); const w=await apply(fixed,b.grant);
+    assert.equal(w.kind,'preview',JSON.stringify(w).slice(0,300)); assert.deepEqual(w.preview.duplicates,[]); assert.deepEqual(await counts(),[1,0]);
+  });
+
+  await task('[N1] dấu chỉ mất khi tin lệnh MỚI làm mới lệnh: lệnh lỏng xem trước vì số lệch ⇒ người gửi nhắn lệnh mới kèm đúng hai ảnh ⇒ kế hoạch khớp tự ghi', async () => {
+    const {orderId}=await draft('renew'); const base=build(orderId,2);
+    const [out]=await first({...base,totals:{...base.totals,expense:base.totals.expense+1}}); assert.equal(out.kind,'preview');
+    const again=await draft('renew-2'); assert.equal(again.orderId,orderId);
+    const r=await row(orderId);
+    assert.deepEqual([r.preview_code,r.bound_params,r.review_required],[null,null,true],'tin lệnh mới xoá bản xem trước; cột dấu xoá ở lần gắn đầu sau đó');
+    const [w]=await first(base,{installed:false}); assert.equal(w.kind,'applied',JSON.stringify(w).slice(0,300)); assert.deepEqual(await counts(),[2,0]);
+  });
+
+  await task('R7 [N2] vướng toà + tổng chi lệch ⇒ MỘT câu hỏi kèm gaps (bật dấu); trả lời sửa CẢ tên lẫn số ⇒ vẫn bản xem trước + «ok» (hai vòng)', async () => {
+    const {orderId}=await order('r7'); const base=build(orderId,2);
+    const bad={...base,items:base.items.map(r=>r.sourceRow===2?{...r,buildingName:'toà không có'}:r),totals:{...base.totals,expense:base.totals.expense+1}};
+    const [ask]=await first(bad);
+    assert.deepEqual([ask.kind,ask.reason,ask.field,ask.item,ask.problems],['needs_input','name_unresolved','building',2,undefined],JSON.stringify(ask));
+    assert.deepEqual(ask.gaps,[{key:'expense',read:bad.totals.expense,rows:base.totals.expense}]);
+    assert.deepEqual(ask.gaps,expenseStatementTotalsGaps(bad),'SQL và connector tính chỗ lệch như nhau');
+    assert.deepEqual([(await row(orderId)).review_required,await counts()],[true,[0,0]]);
+    const b=await bind(base); const w=await apply(base,b.grant);
+    assert.equal(w.kind,'preview',JSON.stringify(w).slice(0,300)); assert.deepEqual(await counts(),[0,0]);
+    assert.equal((await row(orderId)).review_required,true,'gắn lại không xoá dấu');
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const [written]=await applyStored(orderId); assert.equal(written.kind,'applied',JSON.stringify(written).slice(0,300));
+    assert.deepEqual([written.result.askedRows,await counts()],[[2],[2,0]]);
+  });
+
+  await task('[N2] hai chỗ vướng + tổng chi / thực trả đọc không được ⇒ needs_input kèm problems + gaps (đọc không được = read null)', async () => {
+    const {orderId}=await order('n2-many'); const p=build(orderId,3);
+    const bad={...p,items:p.items.map(r=>r.sourceRow===2?{...r,buildingName:'toà không có'}:r.sourceRow===3?{...r,roomName:'P999'}:r),totals:{count:3,offset:0}};
+    const [ask]=await first(bad);
+    assert.deepEqual(ask.problems.map(x=>[x.item,x.field]),[[2,'building'],[3,'room']],JSON.stringify(ask));
+    assert.deepEqual(ask.gaps,[{key:'expense',read:null,rows:sum(p.items)},{key:'paid',read:null,rows:sum(p.items)}]);
+    assert.deepEqual(ask.gaps,expenseStatementTotalsGaps(bad)); assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('[N2] câu hỏi hạng mục THU (nhánh hỏi hạng mục) + thực trả lệch ⇒ khuôn một chỗ kèm gaps, bật dấu', async () => {
+    const {orderId}=await order('n2-pick'); const q=withIncomes(build(orderId,2),[recovered(3,{content:'khoản lạ không rõ'})]);
+    const bad={...q,totals:{...q.totals,paid:q.totals.paid+5}};
+    const [ask]=await first(bad);
+    assert.deepEqual([ask.kind,ask.field,ask.item,ask.problems],['needs_input','category',3,undefined],JSON.stringify(ask));
+    assert.deepEqual(ask.gaps,[{key:'paid',read:bad.totals.paid,rows:q.totals.paid}]); assert.deepEqual(ask.gaps,expenseStatementTotalsGaps(bad));
+    assert.equal((await row(orderId)).review_required,true); assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('R1 [N3] cách ly: lệnh của user / tổ chức / epoch kết nối / epoch binding khác ⇒ hàm gắn (đủ kế hoạch và {orderId}) not_allowed, không lộ kế hoạch', async () => {
+    const {orderId}=await order('r1'); const base=build(orderId,2);
+    const q={...base,totals:{...base.totals,expense:base.totals.expense+1}};
+    const [out]=await first(q); assert.equal(out.kind,'preview');
+    for (const [col,val] of [['user_id',uid(777)],['organization_id',FOREIGN],['connection_epoch',2],['binding_epoch',2]]) {
+      await sp('r1', async () => {
+        await db.query(`UPDATE app_private.hermes_expense_statement_orders SET ${col}=$1 WHERE order_id=$2`,[val,orderId]);
+        assert.deepEqual(await bindStored(orderId),{outcome:'rejected',reason:'not_allowed'},col+' {orderId}');
+        assert.deepEqual(await bind(q),{outcome:'rejected',reason:'not_allowed'},col+' đủ kế hoạch');
+      });
+    }
+    assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('R2 [N3] thu hồi lớn hơn chi khi số đọc (offset / paid) để null ⇒ hàm gắn invalid_params, 0 phiếu', async () => {
+    const {orderId}=await order('r2'); const base=build(orderId,1);
+    assert.deepEqual(await bind({...base,incomes:[recovered(2,{amount:base.items[0].amount+1})],totals:{count:1}}),{outcome:'rejected',reason:'invalid_params'});
+    assert.deepEqual(await bind({...base,incomes:[recovered(2,{amount:base.items[0].amount})],totals:{count:1}}).then(b=>Object.keys(b).sort()),['grant','replay'],
+      'thu hồi bằng chi (thực trả 0) vẫn nhận');
+    assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('R4 [N3] lệnh quá 24 giờ ⇒ hàm gắn (đủ / {orderId}) evidence_required; bước ghi với grant cũ cũng không ghi', async () => {
+    const {orderId}=await order('r4'); const base=build(orderId,2);
+    const q={...base,totals:{...base.totals,expense:base.totals.expense+1}};
+    const b=await bind(q); await install(orderId);
+    await db.query("UPDATE app_private.hermes_expense_statement_orders SET expires_at=clock_timestamp()-interval '1 second' WHERE order_id=$1",[orderId]);
+    assert.deepEqual(await bind(q),{outcome:'rejected',reason:'evidence_required'});
+    assert.deepEqual(await bindStored(orderId),{outcome:'rejected',reason:'evidence_required'});
+    assert.notEqual((await apply(base,b.grant)).kind,'applied'); assert.notEqual((await apply(q,b.grant)).kind,'applied');
+    assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('R16 [N3] kế hoạch KHỚP đã gắn (có grant) nhưng lệnh hết hạn trước bước ghi ⇒ evidence_required, 0 phiếu', async () => {
+    const {orderId}=await order('r16'); const p=build(orderId,2);
+    const b=await bind(p); await install(orderId);
+    await db.query("UPDATE app_private.hermes_expense_statement_orders SET expires_at=clock_timestamp()-interval '1 second' WHERE order_id=$1",[orderId]);
+    assert.deepEqual(await apply(p,b.grant),{kind:'rejected',reason:'evidence_required'}); assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('R6 [N3] có dòng thu hồi: chỉ paid lệch / chỉ offset lệch / chỉ count lệch / offset null / paid null ⇒ bản xem trước, 0 phiếu', async () => {
+    const {orderId}=await order('r6'); const p=withIncomes(build(orderId,2),[recovered(3)]);
+    for (const totals of [{...p.totals,paid:p.totals.paid+1},{...p.totals,offset:p.totals.offset+1000},{...p.totals,count:3},{...p.totals,offset:null},
+      {...p.totals,paid:null}]) {
+      await sp('r6', async () => {
+        const q={...p,totals}; const b=await bind(q); assert.match(b.grant ?? '',/^[0-9a-f]{64}$/,JSON.stringify(b));
+        await install(orderId);
+        const out=await apply(q,b.grant); assert.equal(out.kind,'preview',JSON.stringify(totals)+' '+JSON.stringify(out).slice(0,200));
+        assert.deepEqual(await counts(),[0,0]);
+      });
+    }
+  });
+
+  await task('R9 [N3] «ok» rồi {orderId}: bước ghi chỉ nhận ĐÚNG kế hoạch đã gắn (params khác ⇒ request_conflict, 0 phiếu), rồi ghi đúng bản đó', async () => {
+    const {orderId}=await order('r9'); const base=build(orderId,2);
+    const p={...base,totals:{...base.totals,expense:base.totals.expense+1}};
+    const [out]=await first(p); assert.equal(out.kind,'preview');
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const b=await bindStored(orderId);
+    const other={...p,items:p.items.map(r=>({...r,content:r.content+'x'}))};
+    assert.deepEqual(await apply(other,b.grant),{kind:'rejected',reason:'request_conflict'}); assert.deepEqual(await counts(),[0,0]);
+    const good=await apply(b.params,b.grant); assert.equal(good.kind,'applied',JSON.stringify(good).slice(0,300)); assert.deepEqual(await counts(),[2,0]);
+  });
+
+  await task('R13 [N3] grant của kế hoạch A dùng cho kế hoạch B (thêm voucherDate chưa nói) ⇒ request_conflict, 0 phiếu', async () => {
+    const {orderId}=await order('r13'); const p=build(orderId,2);
+    const b=await bind(p); await install(orderId);
+    assert.deepEqual(await apply({...p,voucherDate:await yesterday()},b.grant),{kind:'rejected',reason:'request_conflict'}); assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('[Nit 4] totals.count bắt buộc (số nguyên 1–999): thiếu / null / 0 / chuỗi / thập phân / 1000 ⇒ hàm gắn invalid_params, 0 phiếu', async () => {
+    const {orderId}=await order('count'); const p=build(orderId,2); const {count,...rest}=p.totals; assert.equal(count,2);
+    for (const totals of [rest,{...rest,count:null},{...rest,count:0},{...rest,count:'2'},{...rest,count:2.5},{...rest,count:1000}]) {
+      assert.deepEqual(await bind({...p,totals}),{outcome:'rejected',reason:'invalid_params'},JSON.stringify(totals));
+    }
+    assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('Catalog: thân ghim, quyền chạy hàm, ba cột mới; áp lại migration được', async () => {
     const acl=(await db.query(`SELECT p.proname,has_function_privilege('authenticated',p.oid,'EXECUTE') a,has_function_privilege('hermes_store_executor',p.oid,'EXECUTE') s,
       has_function_privilege('anon',p.oid,'EXECUTE') n FROM pg_proc p WHERE p.proname IN ('hermes_store_bind_expense_statement_v1','hermes_statement_write_v1','hermes_expense_statement_v1','hermes_statement_plan_v1') ORDER BY 1`)).rows;
     assert.deepEqual(acl.map(r=>[r.proname,r.a,r.s,r.n]),[['hermes_expense_statement_v1',true,false,false],['hermes_statement_plan_v1',false,false,false],
       ['hermes_statement_write_v1',true,false,false],['hermes_store_bind_expense_statement_v1',false,true,false]]);
     const cols=(await db.query(`SELECT column_name,data_type FROM information_schema.columns WHERE table_schema='app_private' AND table_name='hermes_expense_statement_orders'
-      AND column_name IN ('bound_input','asked_rows') ORDER BY 1`)).rows.map(r=>[r.column_name,r.data_type]);
-    assert.deepEqual(cols,[['asked_rows','ARRAY'],['bound_input','jsonb']]);
+      AND column_name IN ('bound_input','asked_rows','review_required') ORDER BY 1`)).rows.map(r=>[r.column_name,r.data_type]);
+    assert.deepEqual(cols,[['asked_rows','ARRAY'],['bound_input','jsonb'],['review_required','boolean']]);
   });
 });
