@@ -151,6 +151,9 @@ describe("nhân viên", () => {
     expect(screen.getByText("Bật trên điện thoại của bạn")).toBeTruthy();
     expect(screen.getByRole("link", { name: "iHome Gateway 2.1.0" }).getAttribute("href"))
       .toBe("https://github.com/zxGreenxz/whiteboard-ihomecrm/releases/download/v2.1.0/ihome-gateway.apk");
+    // Máy còn app «iHome Điểm danh» cũ thì cả hai app cùng nhận link ghép: thiếu hai câu này, nhân viên dễ ghép nhầm app cũ rồi gỡ nó.
+    expect(screen.getByText(/Máy hỏi mở bằng app nào thì chọn iHome Gateway/)).toBeTruthy();
+    expect(screen.getByText(/Khi thẻ «Điểm danh» đã ghi «Đã ghép máy», gỡ app «iHome Điểm danh» cũ/)).toBeTruthy();
     expect(screen.getByText("Đã bật trên máy")).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Chọn nhân viên" })).toBeNull();
     expect(screen.queryByRole("table", { name: "Tình trạng máy từng người" })).toBeNull();
