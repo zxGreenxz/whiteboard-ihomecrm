@@ -136,7 +136,7 @@ const LauncherFavorites = ({ sections, loading, renderTile }: LauncherFavoritesP
   };
 
   return (
-    <section className="fav" aria-label="Mục hay dùng" ref={rootRef}>
+    <section className="fav" aria-label="Mục hay dùng" aria-busy={opening || undefined} ref={rootRef}>
       <div className="fav-hd">
         <p className="fav-lbl">Hay dùng</p>
         {canEdit && tiles.length > 0 ? (
@@ -144,7 +144,6 @@ const LauncherFavorites = ({ sections, loading, renderTile }: LauncherFavoritesP
             type="button"
             className="fav-edit"
             aria-label="Sửa mục hay dùng"
-            aria-busy={opening || undefined}
             onPointerDown={warmSheet}
             onClick={(event) => openEditor(event.currentTarget)}
           >

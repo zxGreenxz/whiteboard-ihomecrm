@@ -87,7 +87,8 @@ test('back sau khi vào từ trong app thì LÙI đúng 1 bước (về Home, kh
   await page.locator('.tt-phone-col .ptt-m-head .rp-x').click();
 
   // Vào từ Home thì back về Home, KHÔNG rơi cứng về /thu-tien.
-  await expect(page).toHaveURL(/localhost:\d+\/$|ptcrm\.vercel\.app\/$/);
+  // Chỉ soi đường dẫn gốc, không soi tên máy: bộ chạy biên nhận phục vụ bản dựng ở 127.0.0.1.
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/);
   await expect(page.locator('section.lsec a[href="/thanh-toan"]')).toBeVisible();
 });
 
