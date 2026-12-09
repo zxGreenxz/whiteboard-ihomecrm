@@ -1128,32 +1128,6 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
-    },
-    "supabase/migrations/20261208161102_staff_call_log_v1.sql": {
-      "sha256": "4e3fef5e4ae412f33da74cbdd3b0c6390707101a5d26712d9abc8d42ed84d185",
-      "missingObjects": [
-        "table:app_private.staff_call_log_settings",
-        "table:app_private.staff_call_logs",
-        "function:app_private.staff_call_log_enabled_v1",
-        "function:public.staff_call_log_ingest_v1",
-        "function:public.staff_call_log_settings_get_v1"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Nhật ký cuộc gọi từ máy nhân viên: hai bảng app_private, cổng nhận call.log, công tắc công ty, hàm đọc theo cổng xem của Điểm danh, và dựng lại gps_checkin_device_settings_v1 (thêm khoá callLog). Đối chiếu catalog production ngày 08/12/2026: các đối tượng mới còn thiếu vì migration chưa đi qua forward lane. Đã chạy hai lượt trong ROLLBACK trên TEST rồi ghi vào TEST để đo quyền; bộ PGlite gps-checkin-sql phủ hành vi. Dùng forward lane đã review khi phát hành.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261208161102_staff_call_log_v1.sql:64",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.staff_call_log_settings ("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261208161102_staff_call_log_v1.sql:189",
-          "trich_doan": "CREATE OR REPLACE FUNCTION public.staff_call_log_ingest_v1(p_digest text, p_event jsonb, p_payload_hash text)"
-        },
-        {
-          "duong_dan": "scripts/__tests__/gps-checkin-sql.test.mjs",
-          "trich_doan": "test('nhật ký cuộc gọi: công ty tắt thì bỏ qua và không lưu; bật thì nhận, trùng, trùng khác nội dung'"
-        }
-      ]
     }
   }
 }

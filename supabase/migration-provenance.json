@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-08T17:38:27.864Z",
+  "generatedAt": "2026-12-09T00:27:21.158Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1022,
-    "unknown": 85,
+    "ledger-applied": 1023,
+    "unknown": 84,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15303,14 +15303,9 @@
       "name": "staff_call_log_v1",
       "scheme": "timestamp14",
       "sha256": "4e3fef5e4ae412f33da74cbdd3b0c6390707101a5d26712d9abc8d42ed84d185",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.staff_call_log_settings",
-        "table:app_private.staff_call_logs",
-        "function:app_private.staff_call_log_enabled_v1",
-        "function:public.staff_call_log_ingest_v1",
-        "function:public.staff_call_log_settings_get_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-09T00:27:03.598Z|bien-nhan-backup"
       ]
     },
     {
