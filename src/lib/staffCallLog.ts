@@ -2,6 +2,15 @@
 import { z } from "zod";
 import { addDays, vnDateOf, type Tone } from "@/lib/staffDay";
 
+/**
+ * Bản iHome Gateway có thẻ «Cuộc gọi». Đăng GitHub Release từ artifact CI của `main` rồi mới sửa hằng số này.
+ * Trang Điểm danh vẫn trỏ app riêng 1.0.1 (`GPS_CHECKIN_APK`) cho tới khi iHome Gateway được cài thử trên máy thật.
+ */
+export const CALL_LOG_APK = {
+  version: "2.1.0",
+  url: "https://github.com/zxGreenxz/whiteboard-ihomecrm/releases/download/v2.1.0/ihome-gateway.apk",
+};
+
 export const CALL_TYPES = [
   "incoming", "outgoing", "missed", "rejected", "blocked", "voicemail", "answered_elsewhere", "other",
 ] as const;
