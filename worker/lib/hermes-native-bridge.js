@@ -11,7 +11,7 @@ import { forwardSource } from './hermes-forward-reference.js';
 import { ownerVoiceTranscriber } from './hermes-native-voice.js';
 import { isDirectExpenseStatementOrder, isExpenseStatementIntent, isStatementConfirmation, validStatementOrderId, validPhotoRef,
   encodeStatementAlbum, decodeStatementAlbum, isStatementAlbumReceipt, statementPreviewLine, statementGroupIssue, statementAnchor,
-  STATEMENT_ALBUM_TTL_MS, STATEMENT_PHOTO_COUNT, STATEMENT_TEXT_AFTER_PHOTOS_MS } from './hermes-native-statement.js';
+  statementMessagesIssue, STATEMENT_ALBUM_TTL_MS, STATEMENT_PHOTO_COUNT, STATEMENT_TEXT_AFTER_PHOTOS_MS, STATEMENT_TEXT_MAX } from './hermes-native-statement.js';
 
 // Đợt 3: một tin xem trước bảng kê nhận «ok» trong 15 phút kể từ lúc bắt đầu gửi (đồng hồ worker, cùng SQL).
 const STATEMENT_PREVIEW_TTL_MS = 900_000;
@@ -35,9 +35,9 @@ export const NATIVE_MEDIA_DEFAULTS = Object.freeze({
   waitMs: 30000,        // photo without caption waits for a typed command (Q43)
   deliveredMs: 120000,  // bytes kept for /v1/media after delivery, until ack
   unclaimedMs: 300000,  // a captured group nobody claims is dropped
-  // Đợt 3 bảng kê: tin chữ có ý lập phiếu chi theo bảng kê gõ TRƯỚC ảnh đợi ảnh tối đa intentHoldMs để đi cùng một
-  // sự kiện; quá hạn thì đi riêng nhưng nhóm ảnh tới trong intentWindowMs kể từ tin đó vẫn thành lệnh chờ xác nhận và
-  // chỉ cần gom xong (settleMs), không chờ waitMs. Đợt 2 (09/12/2026): 60 giây trông như bot treo khi không có ảnh ⇒ 15 giây.
+  // Đợt 3 bảng kê: tin chữ có ý lập phiếu chi theo bảng kê gõ TRƯỚC ảnh đợi ảnh tối đa intentHoldMs (đồng hồ worker, kể từ lúc
+  // worker nhận tin) để đi cùng một sự kiện; quá hạn thì đi riêng nhưng nhóm ảnh tới NGAY SAU trong intentWindowMs (giờ Zalo) kể từ
+  // tin đó vẫn thành lệnh chờ xác nhận và chỉ cần gom xong (settleMs), không chờ waitMs. Đợt 2 (09/12/2026): 60 giây ⇒ 15 giây.
   intentHoldMs: 15000,
   intentWindowMs: 300000,
   photosPerEvent: 10,
@@ -81,10 +81,17 @@ function describeNested(value) {
   const json = parsed(value);
   return json && typeof json === 'object' ? 'json' + describeReceiptShape(json, 0, 40) : 'string';
 }
-function describePhotoShape(data) {
+// previous: ảnh liền trước trong cùng DM (RAM). Chỉ ghi khoá album có TRÙNG ảnh đó không (true / false / nokey; none = chưa có ảnh nào)
+// và hai khoảng cách mili giây (giờ Zalo ghi, giờ worker nhận): đủ để biết Zalo PC có dùng chung groupLayoutId cho một lần gửi không.
+const gapMs = (later, earlier) => Math.max(-86_400_000, Math.min(86_400_000, Math.trunc(later - earlier)));
+function describePhotoShape(data, current, previous) {
   const content = own(data, 'content');
   const top = ['groupLayoutId', 'isGroupLayout', 'idInGroup', 'totalItemInGroup'].map(key => key + ':' + shapeKind(own(data, key))).join(',');
-  return `group={${top}} data=${describeReceiptShape(data, 1, 40)} content=${describeReceiptShape(content, 1, 40)}` +
+  const same = !previous ? 'none' : !current.key || !previous.key ? 'nokey' : String(current.key === previous.key);
+  const gaps = !previous ? 'sentGapMs=na arrivedGapMs=na'
+    : `sentGapMs=${gapMs(current.sentAt, previous.sentAt)} arrivedGapMs=${gapMs(current.at, previous.at)}`;
+  const prev = `sameLayout=${same} ${gaps}`;
+  return `group={${top}} ${prev} data=${describeReceiptShape(data, 1, 40)} content=${describeReceiptShape(content, 1, 40)}` +
     ` extraData=${describeNested(own(data, 'extraData'))} params=${describeNested(own(content, 'params'))}`;
 }
 class MediaUnavailable extends Error {}
@@ -148,12 +155,29 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // gửi vào DM này (kể cả từ thiết bị khác); lastInboundAt = lúc worker thấy tin gần nhất của người gửi; consentPending = tin
     // «ok» đã vào sổ đang chờ RPC xác nhận (/v1/receive chờ, tin sau không vượt lên).
     // Đợt 2, cũng chỉ RAM (khởi động lại ⇒ rỗng ⇒ không cấp lệnh, an toàn): lastPhotos = nhóm ảnh vừa giao một mình (không chữ, không
-    // chú thích) để lệnh gõ ngay sau dùng; replyMisses = tin Trả lời vào ảnh của chính người gửi mà không còn nhóm ảnh dùng được.
+    // chú thích) để lệnh gõ ngay sau dùng; replyMisses = tin Trả lời vào ảnh của chính người gửi mà không còn nhóm ảnh dùng được;
+    // seq = số thứ tự lúc nhận của MỌI tin người gửi đã ghép (cả tin bị bỏ hay nuốt: nhãn dán, trích dẫn, quá hạn, sai khuôn), quietSeqs
+    // = số của tin chỉ là bản lặp của tin đã có, arrivals = số thứ tự và giờ worker nhận của tin chữ (giữ 15 giây theo giờ này);
+    // lastPhotoSeen = ảnh liền trước (dòng chẩn đoán).
     return { channel, pending: new Set(), voices: new Set(), journal, lastStamp, lastAlbumSweep: 0, albumReplies: new Map(),
       confirmations: new Map(), lastIntent: null, lastPhotos: null, replyMisses: new Map(), accept: { photo: 0, notice: 0 }, items: [],
-      delivered: new Map(), previews: new Map(), recordings: new Set(), echoes: [], lastInboundAt: 0, consentPending: new Set() };
+      delivered: new Map(), previews: new Map(), recordings: new Set(), echoes: [], lastInboundAt: 0, consentPending: new Set(),
+      seq: 0, quietSeqs: new Set(), arrivals: new Map(), lastPhotoSeen: null };
   });
   const stamp = entry => (entry.lastStamp = Math.max(now(), entry.lastStamp + 1));
+  // Đợt 2 (B1): "không có tin nào chen giữa" xét theo thứ tự worker NHẬN tin, không theo thứ tự giao: một tin bị nuốt (nhãn dán) hay bị
+  // bỏ không bao giờ được giao nhưng vẫn chen giữa ảnh và lệnh. Hai số liền nhau khi mọi số ở giữa chỉ là bản lặp (quietSeqs).
+  const bounded = (collection, max = 256) => { while (collection.size > max) collection.delete(collection.keys().next().value); };
+  const quiet = (entry, seq) => { entry.quietSeqs.add(seq); bounded(entry.quietSeqs); };
+  const adjacent = (entry, earlier, later) => {
+    if (!Number.isSafeInteger(earlier) || !Number.isSafeInteger(later) || later <= earlier || later - earlier - 1 > entry.quietSeqs.size) return false;
+    for (let seq = earlier + 1; seq < later; seq++) if (!entry.quietSeqs.has(seq)) return false;
+    return true;
+  };
+  const seqOf = (entry, record) => entry.arrivals.get(record.id)?.seq;
+  // Mọi tin làm nên một sự kiện mang quyền (ảnh, chữ trước, chữ sau) nhận liền nhau, không tin nào khác chen giữa.
+  const contiguous = (entry, seqs) => seqs.every(Number.isSafeInteger) &&
+    [...seqs].sort((a, b) => a - b).every((seq, index, sorted) => index === 0 || adjacent(entry, sorted[index - 1], seq));
   const attached = new Map();
   const providers = new Set();
   let closing = null, requests = 0;
@@ -219,9 +243,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   }
   const pendingPhotos = entry => [...entry.items, ...[...entry.delivered.values()].map(({ item }) => item)]
     .reduce((count, item) => count + (item.photos ? item.photos.filter(photo => photo.state !== 'error').length : 0), 0);
-  function capturePhoto(entry, data, part, forwarded, source, session) {
+  function capturePhoto(entry, data, part, forwarded, source, session, seq) {
     if (!accepts(entry, 'photo')) { fault('native_photo_dropped:not_declared'); return; }
-    fault('native_photo_shape ' + describePhotoShape(data));
     const content = own(data, 'content');
     const params = parsed(own(content, 'params'));
     const urls = [own(params, 'hd'), own(params, 'rawUrl'), own(content, 'href')].filter(url => typeof url === 'string');
@@ -230,13 +253,16 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const title = caption(rawTitle);
     const text = messageBody(title);
     const groupMedia = own(parsed(own(data, 'extraData')), 'groupMediaMsg');
-    // Đợt 2: khoá album và vị trí chỉ để gom / xếp thứ tự; đọc được ở đâu thì dùng (số hay chuỗi số), vắng hay lệch kiểu thì bỏ qua.
-    // Tổng số ảnh album tự khai (mọi bản đọc được) chỉ làm nhóm mất tư cách khi nó nói album có số ảnh khác (statementGroupIssue).
+    // Đợt 2: khoá album gom ảnh (cùng khoá ⇒ cửa sổ waitMs thay cho settleMs, statementGroupIssue); vị trí chỉ để xếp thứ tự. Đọc được ở
+    // đâu thì dùng (số hay chuỗi số), vắng hay lệch kiểu thì bỏ qua. Tổng số ảnh album tự khai chỉ làm nhóm mất tư cách khi nói số khác.
     const key = albumKey(own(groupMedia, 'groupLayoutId')) ?? albumKey(own(data, 'groupLayoutId'));
     const position = [own(data, 'idInGroup'), own(groupMedia, 'idInGroup'), own(params, 'idInGroup')].map(counter).find(value => value !== null) ?? null;
     const declaredTotal = [own(data, 'totalItemInGroup'), own(groupMedia, 'totalItemInGroup'), own(params, 'totalItemInGroup')]
       .map(counter).filter(value => value !== null);
+    const seen = { key, sentAt: part.sentAt, at: now() };
+    fault('native_photo_shape ' + describePhotoShape(data, seen, entry.lastPhotoSeen));
     if (known(entry, part.id)) {
+      quiet(entry, seq);
       const pending = entry.items.find(item => item.photos?.some(photo => photo.id === part.id));
       const original = pending?.photos.find(photo => photo.id === part.id);
       // Cùng một tin ảnh lặp lại với thời điểm, phiên hay dấu chuyển tiếp khác: không còn rõ ảnh nào là bằng chứng ⇒ nhóm mất tư cách.
@@ -244,7 +270,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         pending.statementFrameConflict = true;
       fault('native_photo_dropped:duplicate'); return;
     }
-    const at = now();
+    entry.lastPhotoSeen = seen;
+    const at = seen.at;
     let group = entry.items.at(-1);
     // Same album, or the open group has no caption yet, or within the album gap.
     const join = group?.photos && group.photos.length < limits.photosPerEvent &&
@@ -257,16 +284,16 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     group.lastAt = at; group.key ||= key;
     if (text) group.caption.push(text);
     const photo = { ...part, state: 'loading', sourceNote: forwarded ? sourceLabel(source, group.photos.length) : null,
-      layout: key, idInGroup: position, declaredTotal, arrivedAt: at,
+      layout: key, idInGroup: position, declaredTotal, arrivedAt: at, seq,
       directCaption: forwarded ? null : typeof rawTitle === 'string' ? rawTitle : '', session };
     const busy = pendingPhotos(entry) >= limits.photosPerChannel;
     group.photos.push(photo);
     if (busy) { photo.state = 'error'; photo.error = 'busy'; return; }
     download(photo, urls);
   }
-  function captureNotice(entry, notice, part) {
+  function captureNotice(entry, notice, part, seq) {
     if (!accepts(entry, 'notice')) { fault('native_notice_dropped:not_declared'); return; }
-    if (known(entry, part.id)) { fault('native_notice_dropped:duplicate'); return; }
+    if (known(entry, part.id)) { quiet(entry, seq); fault('native_notice_dropped:duplicate'); return; }
     const last = entry.items.at(-1), at = now();
     // A burst of the same kind becomes one reply.
     if (last?.notice === notice && last.entries.length < limits.photosPerEvent) { last.entries.push(part); last.lastAt = at; return; }
@@ -313,10 +340,18 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       record.status === 'accepted' && isStatementAlbumReceipt(record.text));
     if (expired.length) entry.journal.updateMany('inbound', expired.map(({text: _text, ...tombstone}) => tombstone));
   }
+  // B1: /new (phiên Hermes mới) cắt mọi đường tới ảnh gửi trước nó, kể cả bằng chứng v3 đã ACK (tiêu ngay, ghi sổ đồng bộ).
+  function resetStatements(entry) {
+    for (const item of entry.items) if (item.photos) item.statementReset = true;
+    for (const group of entry.delivered.values()) group.statementAlbum = false;
+    entry.lastPhotos = null; entry.lastIntent = null;
+    const receipts = entry.journal.values('inbound').filter(record => record.status === 'accepted' && isStatementAlbumReceipt(record.text));
+    if (receipts.length) entry.journal.updateMany('inbound', receipts.map(({ text: _text, ...tombstone }) => tombstone));
+  }
 
-  async function captureVoice(entry, part, url, source) {
+  async function captureVoice(entry, part, url, source, seq) {
     const { journal, channel, voices } = entry;
-    if (known(entry, part.id)) return;
+    if (known(entry, part.id)) { quiet(entry, seq); return; }
     const active = () => activeSource(channel) === source;
     // Reserve before touching the CDN. Duplicate events, including after restart, cannot bill twice.
     const record = { ...part, senderUid: channel.pairedUid };
@@ -379,19 +414,24 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   const plainText = piece => !command(piece) && !voiceText(piece) && !piece.text.startsWith('[Nội dung Zalo chuyển tiếp');
   const intentText = (entry, record) => plainText(record) && !entry.albumReplies.has(record.id) && !entry.confirmations.has(record.id) &&
     isExpenseStatementIntent(record.text);
-  // An intent text that went alone applies to the next photo group of the same session within intentWindowMs. Any other claimed
-  // message in between clears entry.lastIntent (deliverText / deliver), so "nothing in between" holds by construction.
+  // An intent text that went alone applies to the photo group the worker received RIGHT AFTER it (no other message of the person in
+  // between, by arrival order), of the same session, within intentWindowMs.
   const awaitedBy = (entry, item) => {
     const remembered = entry.lastIntent, source = activeSource(entry.channel);
-    return !!(source && remembered?.source === source && item.photos && item.startedAt >= remembered.sentAt &&
-      item.startedAt - remembered.sentAt <= limits.intentWindowMs) && remembered;
+    return !!(source && remembered?.source === source && item.photos && adjacent(entry, remembered.seq, item.photos[0].seq) &&
+      item.startedAt >= remembered.sentAt && item.startedAt - remembered.sentAt <= limits.intentWindowMs) && remembered;
   };
-  // Đợt 2 mục 3: nhóm ảnh vừa giao một mình (entry.lastPhotos) dùng được cho lệnh gõ ngay sau: cùng phiên, không có tin nào
-  // xen giữa, chữ gõ trong STATEMENT_TEXT_AFTER_PHOTOS_MS (SQL) và intentWindowMs kể từ ảnh gửi sau cùng.
+  // Đợt 2 mục 3: nhóm ảnh vừa giao một mình (entry.lastPhotos) dùng được cho lệnh worker nhận NGAY SAU ảnh cuối của nhóm: cùng phiên,
+  // không có tin nào xen giữa (theo thứ tự nhận), chữ gõ trong STATEMENT_TEXT_AFTER_PHOTOS_MS (SQL) và intentWindowMs kể từ ảnh cuối.
   const photosBefore = (entry, record, source) => {
     const photos = entry.lastPhotos;
-    return !!(source && photos?.source === source && !photos.interrupted && record.sentAt >= photos.latestSentAt &&
+    return !!(source && photos?.source === source && adjacent(entry, photos.seq, seqOf(entry, record)) && record.sentAt >= photos.latestSentAt &&
       record.sentAt - photos.latestSentAt <= Math.min(limits.intentWindowMs, STATEMENT_TEXT_AFTER_PHOTOS_MS)) && photos;
+  };
+  // Nhóm ảnh vừa giao một mình còn trong cửa sổ của một lệnh gõ sau (để chọn mã lý do đúng khi không dùng được).
+  const nearPhotos = (entry, record) => {
+    const photos = entry.lastPhotos;
+    return !!(photos && record.sentAt >= photos.latestSentAt && record.sentAt - photos.latestSentAt <= limits.intentWindowMs) && photos;
   };
   const markNotIssued = (event, reason, fields) => { event.statementReason = reason; statementNote('not_issued', { reason, ...fields }); };
 
@@ -404,7 +444,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const remembered = awaitedBy(entry, item);
     entry.lastIntent = null;
     const photos = item.photos;
-    if (!photos) { if (entry.lastPhotos) entry.lastPhotos.interrupted = true; return envelope; }
+    if (!photos) return envelope;
     const source = activeSource(entry.channel);
     // Clients can repeat the same caption on every photo. Any difference is ambiguous and must not issue authority for the group.
     const withCaption = photos.filter(photo => typeof photo.directCaption === 'string' && photo.directCaption.trim());
@@ -418,7 +458,11 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // Có ý lập phiếu chi theo bảng kê ở bất kỳ mảnh chữ thuần nào của sự kiện (hoặc lệnh đã đi một mình trước đó).
     const wanted = directOrder || replyOrder || prior.length > 0 || pieces.some(piece => plainText(piece) && isExpenseStatementIntent(piece.text)) ||
       texts.some(record => record.id === item.statementReplyId);
-    const issue = statementGroupIssue(photos, { session: source, settleMs: limits.settleMs, conflict: !!item.statementFrameConflict });
+    // Ảnh, chữ trước và chữ sau của sự kiện phải được nhận liền nhau (B1: nhãn dán, lệnh /…, tin bị bỏ hay «ok» chen giữa ⇒ không
+    // còn là một lần gửi); ảnh gửi trước /new (phiên mới) không bao giờ mang lệnh. Cả hai vẫn đi chung một sự kiện, kèm mã lý do.
+    const together = contiguous(entry, [...photos.map(photo => photo.seq), ...[...prior, ...texts].map(record => record.seq ?? seqOf(entry, record))]);
+    const issue = statementGroupIssue(photos, { session: source, settleMs: limits.settleMs, waitMs: limits.waitMs,
+      conflict: !!item.statementFrameConflict }) ?? (item.statementReset || !together ? 'text_between' : null);
     // A reply order to a photo no longer held (captured as a quoted note) that merged into this group still reports its reason.
     const missed = texts.map(record => entry.replyMisses.get(record.id)).find(Boolean);
     texts.forEach(record => entry.replyMisses.delete(record.id));
@@ -432,36 +476,36 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       }
       if (photosOnly) entry.lastPhotos = { source, target: { messageId: photos[0].messageId, sentAt: photos[0].sentAt },
         messageIds: photos.map(photo => photo.messageId), latestSentAt: Math.max(...photos.map(photo => photo.sentAt)),
-        count: photos.length, issue: issue ?? (event.statementAlbum ? null : 'server_unavailable'), interrupted: false };
-      else if (entry.lastPhotos) entry.lastPhotos.interrupted = true;
+        seq: Math.max(...photos.map(photo => photo.seq)), count: photos.length,
+        issue: issue ?? (event.statementAlbum ? null : 'server_unavailable') };
       return envelope;
     }
-    // Có ý: nhóm ảnh này đã thử cấp lệnh (một lệnh cho một nhóm ảnh), không còn dùng lại cho lệnh gõ sau.
-    if (entry.lastPhotos) entry.lastPhotos.interrupted = true;
     const fields = { photos: photos.length, path: directOrder || !prior.length && !texts.length ? 'caption' : replyOrder ? 'reply'
       : prior.length ? 'text_first' : 'photo_first', merged: leading.length || texts.length || withCaption.length ? 'yes' : 'no' };
     const text = pieces.map(piece => piece.text).join('\n');
-    // Nit 5: a text left out by the 8 KB budget is delivered on its own later; it must never also carry or shape an order.
-    const direct = source?.registerStatementOrder && (directOrder || replyOrder);
-    const reason = taken.length !== leading.length + texts.length ? 'text_too_long' : issue ? issue
-      : direct ? null
-        : !sameCaption || pieces.some(piece => !plainText(piece)) || !isExpenseStatementIntent(text) ? 'text_unclear'
-          : Buffer.byteLength(text, 'utf8') > 8192 ? 'text_too_long' : !source.registerStatementDraft ? 'server_unavailable' : null;
-    if (reason) { markNotIssued(event, reason, fields); return envelope; }
     // Đợt 3: chữ lỏng (trước ảnh, chú thích, hoặc gõ sau trong waitMs) ⇒ chỉ lệnh CHỜ XÁC NHẬN; không bao giờ ghi thẳng.
     // Neo là ảnh gửi sau cùng (một lệnh cho một nhóm ảnh); mọi tin khác (chữ, chú thích trên ảnh kia) là chứng cứ.
     // Chú thích nằm trên chính ảnh neo là neo, không bao giờ là một tin riêng (N1).
+    const anchor = statementAnchor(photos);
+    const messages = pieces.filter(piece => piece.messageId !== anchor.messageId).map(({ messageId, sentAt }) => ({ messageId, sentAt }));
+    // Nit 5: a text left out by the 8 KB budget is delivered on its own later; it must never also carry or shape an order.
+    // B4: độ dài xét trước ngữ pháp (isExpenseStatementIntent từ chối chữ quá STATEMENT_TEXT_MAX, nên không thì luôn ra text_unclear).
+    const direct = source?.registerStatementOrder && (directOrder || replyOrder);
+    const reason = taken.length !== leading.length + texts.length ? 'text_too_long' : issue ? issue
+      : direct ? null
+        : text.length > STATEMENT_TEXT_MAX ? 'text_too_long'
+          : !sameCaption || pieces.some(piece => !plainText(piece)) || !isExpenseStatementIntent(text) ? 'text_unclear'
+            : !source.registerStatementDraft ? 'server_unavailable' : statementMessagesIssue(anchor, messages);
+    if (reason) { markNotIssued(event, reason, fields); return envelope; }
     const order = !direct ? null : directOrder ? { messageId: withCaption[0].messageId, sentAt: withCaption[0].sentAt,
       text: withCaption[0].directCaption } : texts[0];
-    const anchor = statementAnchor(photos);
     const evidence = photos.map(({ sha256, mime, bytes }) => ({ sha256, mime, bytes: bytes.length }));
     try {
       const orderId = order
         ? await source.registerStatementOrder({ senderUid: entry.channel.pairedUid, providerMessageId: order.messageId,
           sentAt: order.sentAt, text: order.text, photos: evidence })
         : await source.registerStatementDraft({ senderUid: entry.channel.pairedUid, providerMessageId: anchor.messageId,
-          sentAt: anchor.sentAt, text, photos: evidence,
-          messages: pieces.filter(piece => piece.messageId !== anchor.messageId).map(({ messageId, sentAt }) => ({ messageId, sentAt })) });
+          sentAt: anchor.sentAt, text, photos: evidence, messages });
       if (validStatementOrderId(orderId) && source === activeSource(entry.channel) && entry.delivered.has(event.id)) {
         event.statementOrderId = orderId;
         if (!order) event.statementConfirm = true;
@@ -482,15 +526,14 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // Claim-before-delivery: a lost response/crash is ambiguous and is never replayed.
     const claimed = { ...next, status: 'dispatch_unknown', dispatchedAt: stamp(entry) };
     const event = { id: next.id, messageId: next.messageId, text: next.text, sentAt: next.sentAt, senderUid: next.senderUid };
-    const source = activeSource(channel);
-    const wants = intentText(entry, next), photos = entry.lastPhotos, usable = wants && photosBefore(entry, next, source);
-    const between = !!photos?.interrupted;
-    // An intent text that goes alone (hold expired, or nothing to attach) still applies to the next photo group within
-    // intentWindowMs; any other text in between breaks that link. Gateway commands leave both links alone.
-    if (!command(next)) {
-      entry.lastIntent = wants && !usable ? { ...next, source } : null;
-      if (photos) photos.interrupted = true;
-    }
+    const source = activeSource(channel), seq = seqOf(entry, next);
+    const wants = intentText(entry, next), usable = wants && photosBefore(entry, next, source);
+    // B2: chữ có ý đi riêng TRƯỚC một nhóm ảnh đang chờ (tin vượt hàng hay tin khác tách hai bên) báo lý do một lần; ý này không còn
+    // mang lệnh cho nhóm đó (một nhóm ảnh + một ý = một kết cục).
+    const waiting = wants && !usable && entry.items.some(item => item.photos);
+    // An intent text that goes alone (hold expired, or nothing to attach) still applies to the photo group received right after it
+    // (awaitedBy: adjacent by arrival order, so any message in between, delivered or not, breaks the link).
+    if (wants) entry.lastIntent = !usable && !waiting ? { ...next, source, seq } : null;
     const confirmation = entry.confirmations.get(next.id);
     entry.confirmations.delete(next.id);
     if (confirmation && confirmation.source === source) {
@@ -529,9 +572,10 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       journal.update('inbound', next.id, claimed);
       if (miss) markNotIssued(event, miss, { photos: 0, path: 'reply', merged: 'no' });
       else if (wants) {
-        const recent = source && photos?.source === source && next.sentAt >= photos.latestSentAt &&
-          next.sentAt - photos.latestSentAt <= limits.intentWindowMs;
-        const reason = recent && between || entry.items.some(item => item.photos) ? 'text_between' : recent ? 'photos_too_old' : 'no_photos';
+        // B5: nhóm ảnh vừa giao thuộc kết nối Zalo trước (listener gắn lại) ⇒ ảnh không còn dùng được, không phải "chưa có ảnh".
+        const near = nearPhotos(entry, next);
+        const reason = waiting ? 'text_between' : near && near.source !== source ? 'photos_unavailable'
+          : near && !adjacent(entry, near.seq, seq) ? 'text_between' : near ? 'photos_too_old' : 'no_photos';
         markNotIssued(event, reason, { photos: 0, path: 'text_first', merged: 'no' });
       }
       return { status: 'message', ...publicChannel(channel), event };
@@ -544,8 +588,6 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     if (cached) { const { text: _manifest, ...spent } = cached.record; records.push(spent); }
     journal.updateMany('inbound', records);
     entry.lastPhotos = null;
-    // Claims stamp entry.lastStamp; unchanged after the RPC ⇒ nothing else was delivered meanwhile (see the end of this function).
-    const mark = entry.lastStamp;
     const reason = usable.issue || (!source.registerStatementDraft ? 'server_unavailable' : !cached ? 'photos_unavailable' : null);
     if (!reason) {
       const anchor = statementAnchor(cached.rows);
@@ -564,9 +606,9 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         markNotIssued(event, 'server_unavailable', fields);
       }
     } else markNotIssued(event, reason, fields);
-    // Not issued: the text still applies to a NEW photo group sent within intentWindowMs (never to these photos again),
-    // unless another message was claimed while the registrar ran.
-    if (entry.lastStamp === mark) entry.lastIntent = { ...next, source };
+    // Not issued: the text still applies to a NEW photo group received right after it (never to these photos again: the receipt is
+    // spent and lastPhotos cleared). A group delivered while the registrar ran was not linked (lastIntent was null then).
+    entry.lastIntent = { ...next, source, seq };
     return { status: 'message', ...publicChannel(channel), event };
   }
 
@@ -673,6 +715,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
           // stale), read before any await: no message of theirs may sit between a preview and a plain «ok».
           const observedAt = now(), previousInboundAt = entry.lastInboundAt;
           entry.lastInboundAt = Math.max(entry.lastInboundAt, observedAt);
+          // Đợt 2 (B1): số thứ tự lúc nhận, trước mọi await và mọi nhánh bỏ / nuốt tin (xem adjacent).
+          const seq = ++entry.seq;
           // A reply can carry a new photo of its own. Read only that attachment, never the quoted message or its caption.
           const quoted = flagged(event, QUOTES) || flagged(data, QUOTES);
           if (quoted && kind !== 'photo' && msgType !== 'webchat') return drop('quoted');
@@ -727,6 +771,11 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
             }
             const admitted = journal.admit(id, { id, messageId, text, sentAt, senderUid: channel.pairedUid,
               digest: nativeDigest([messageId, sentAt, text]), status: 'queued' });
+            if (admitted === 'duplicate') quiet(entry, seq);
+            if (admitted === 'queued') { entry.arrivals.set(id, { seq, at: observedAt }); bounded(entry.arrivals); }
+            // B1: /new (hay /reset) mở phiên Hermes mới: ảnh gửi trước nó không bao giờ mang lệnh bảng kê nữa (nhóm đang chờ, nhóm đã
+            // giao chưa ACK, nhóm vừa giao một mình, bằng chứng v3 đã ACK cho Trả lời).
+            if (admitted === 'queued' && !referenced && /^\s*\/(?:new|reset)(?:\s|$)/i.test(content)) resetStatements(entry);
             if (admitted === 'queued' && album) album.statementReplyId = id;
             if (admitted === 'queued' && cached) entry.albumReplies.set(id, { target, source });
             if (admitted === 'queued' && miss) {
@@ -735,9 +784,9 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
             }
             if (admitted === 'queued' && consentCandidate) await confirmPreview(entry, source, { id, messageId, sentAt, content, observedAt }, consentCandidate);
           } else if (msgType === 'chat.voice' && channel.profile === 'owner' && transcribeOwnerVoice && !forwarded && !quoted) {
-            await captureVoice(entry, { id, messageId, sentAt }, own(own(data, 'content'), 'href'), source);
-          } else if (kind === 'photo') capturePhoto(entry, data, { id, messageId, sentAt }, forwarded || quoted, sourceRef, source);
-          else if (kind === 'notice') captureNotice(entry, NOTICES.get(msgType), { id, messageId, sentAt });
+            await captureVoice(entry, { id, messageId, sentAt }, own(own(data, 'content'), 'href'), source, seq);
+          } else if (kind === 'photo') capturePhoto(entry, data, { id, messageId, sentAt }, forwarded || quoted, sourceRef, source, seq);
+          else if (kind === 'notice') captureNotice(entry, NOTICES.get(msgType), { id, messageId, sentAt }, seq);
           // Stickers and unknown kinds are swallowed: still never CRM inbox.
           return true;
         } catch { onFault('native_capture_failed'); return true; } // Never leak a personal DM into CRM.
@@ -794,13 +843,21 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       const overtakes = record => command(record) || entry.albumReplies.has(record.id) || entry.confirmations.has(record.id);
       // Đợt 3: tin chữ có ý lập phiếu chi theo bảng kê gõ TRƯỚC ảnh đợi ảnh (tối đa intentHoldMs khi chưa có ảnh nào) để đi
       // CÙNG một sự kiện. Đợt 2: khi nhóm ảnh đã tới trong intentWindowMs thì chữ và ảnh LUÔN đi chung, kể cả khi nhóm không đủ
-      // tư cách (sự kiện mang mã lý do). Chỉ giữ khi MỌI tin đang chờ là chữ có ý (intentText) và không có tin vượt hàng.
+      // tư cách (sự kiện mang mã lý do). Chỉ giữ khi MỌI tin đang chờ trước ảnh là chữ có ý (intentText). B2: tin vượt hàng
+      // («ok», Trả lời, lệnh /…) đi TRƯỚC, không làm chữ có ý tách khỏi nhóm ảnh (không còn «chưa lập» rồi lại cấp lệnh); tin đó nằm
+      // giữa chữ và ảnh theo thứ tự nhận thì sự kiện chung mang mã text_between (deliver, contiguous).
       const before = barrier >= 0 || !next ? [] : queued.filter(record => !item || record.sentAt < item.startedAt);
-      if (before.length && before.every(record => intentText(entry, record)) && !queued.some(overtakes)) {
+      if (before.length && before.every(record => intentText(entry, record))) {
+        const overtaking = queued.find(overtakes);
+        if (overtaking) return deliverText(entry, overtaking);
         const latest = before.at(-1).sentAt;
         if (!item) {
           // Mục 3: nhóm ảnh vừa giao một mình ngay trước tin này ⇒ không giữ, tin đi ngay kèm lệnh cho đúng nhóm đó.
-          if (!photosBefore(entry, next, activeSource(channel)) && now() - latest < limits.intentHoldMs) return { status: 'empty' };
+          // B6: giữ tính theo đồng hồ worker kể từ lúc worker nhận tin có ý cuối (lệch đồng hồ Zalo không kéo dài thời gian giữ);
+          // tin nhận trước khi worker khởi động lại không còn mốc ⇒ không giữ.
+          const arrived = entry.arrivals.get(before.at(-1).id)?.at;
+          if (!photosBefore(entry, next, activeSource(channel)) && Number.isFinite(arrived) && now() - arrived < limits.intentHoldMs)
+            return { status: 'empty' };
         } else if (!item.notice && item.startedAt - latest <= limits.intentWindowMs) {
           const following = queued.filter(record => record.sentAt >= item.startedAt && !(record.sentAt >= after?.startedAt));
           // The typed command already came first: the group only needs to settle, not the 30-second command wait.

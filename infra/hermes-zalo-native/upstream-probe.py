@@ -290,7 +290,7 @@ async def media_probe(mode):
     import hashlib
     from gateway.platforms.event import MessageType
     adapter_module = sys.modules[spec.name + '.adapter']
-    expected = {'media-tamper': 1, 'media-voucher': 2, 'media-statement-reply': 2}.get(mode, 3)
+    expected = {'media-tamper': 1, 'media-voucher': 2, 'media-statement-reply': 2, 'media-statement-after': 4}.get(mode, 3)
     adapter = entry.adapter_factory(PlatformConfig(enabled=True))
     if mode in ('media-voucher', 'media-statement-reply', 'media-statement-after'):
         settings = adapter_module.load_config_readonly()
@@ -326,9 +326,10 @@ async def media_probe(mode):
             return
         if mode == 'media-statement-after':
             # Đợt 2: photos without album fields went alone; a later intent text restores both files with a draft
-            # order; a second intent text has no photos left and carries one closed-reason line.
+            # order. One photo with an intent caption is an ordinary expense message (soft reason: no line, usual prompt);
+            # two identical photos with an intent text carry one closed-reason line that forbids only expense.statement_create.
             import re
-            first, draft, refused = events
+            first, draft, single, refused = events
             order_id = '44444444-4444-4444-8444-444444444444'
             # The worker's STATEMENT_PHOTO_COUNT, passed by upstream.test.mjs: the adapter mirror must match it.
             count = adapter_module._STATEMENT_PHOTO_COUNT
@@ -339,19 +340,29 @@ async def media_probe(mode):
             assert re.findall(r'zimg_[0-9a-f]{32}', draft.text) == refs
             assert f'[Lệnh lập phiếu chi theo bảng kê, cần xác nhận: orderId={order_id}]' in draft.text, draft.text
             assert draft.channel_prompt == adapter_module._STATEMENT_DRAFT_PROMPT.format(order_id=order_id, photos=count)
-            assert refused.message_type == MessageType.TEXT and not refused.media_urls and 'orderId=' not in refused.text
-            assert refused.text.endswith(adapter_module._statement_reason_line({'statementReason': 'no_photos'})), refused.text
-            assert refused.channel_prompt == adapter_module._STATEMENT_UNISSUED_PROMPT.format(photos=count)
+            assert single.message_type == MessageType.PHOTO and len(single.media_urls) == 1 and 'orderId=' not in single.text
+            assert 'Lượt này chưa có lệnh bảng kê' not in single.text and single.channel_prompt == adapter_module._SALE_NOTICE_PROMPT
+            assert refused.message_type == MessageType.PHOTO and len(refused.media_urls) == count and 'orderId=' not in refused.text
+            assert refused.text.endswith(adapter_module._statement_reason_line({'statementReason': 'duplicate_photos'})), refused.text
+            unissued = adapter_module._STATEMENT_UNISSUED_PROMPT.format(photos=count)
+            assert refused.channel_prompt == unissued and unissued.startswith(adapter_module._SALE_NOTICE_PROMPT)
+            # Chỉ cấm expense.statement_create; luồng thường expense.create rồi expense.attach_photos vẫn mở.
+            tail = unissued[len(adapter_module._SALE_NOTICE_PROMPT):]
+            assert 'Không gọi expense.statement_create.' in tail and 'expense.create, sau khi ghi thì expense.attach_photos' in tail
             assert set(adapter_module._STATEMENT_REASONS) == set(os.environ['PROBE_STATEMENT_REASONS'].split(','))
-            assert all(adapter_module._statement_reason_line({'statementReason': code}).startswith('[Chưa lập lệnh phiếu chi theo bảng kê: ')
-                       for code in adapter_module._STATEMENT_REASONS)
+            hard = [adapter_module._statement_reason_line({'statementReason': code, 'media': [{}] * count})
+                    for code in adapter_module._STATEMENT_REASONS if code != 'no_photos']
+            assert all(line.startswith('[Lượt này chưa có lệnh bảng kê vì ') and line.endswith('. Không gọi expense.statement_create.]')
+                       and 'expense.create' not in line and 'expense.attach_photos' not in line for line in hard), hard
+            assert adapter_module._statement_reason_line({'statementReason': 'no_photos'}) is None
+            assert adapter_module._statement_reason_line({'statementReason': 'photo_count', 'media': [{}]}) is None
             assert adapter_module._statement_reason_line({'statementReason': 'made_up'}) is None
-            assert adapter_module._statement_reason_line({'statementReason': 'no_photos', 'statementOrderId': order_id}) is None
+            assert adapter_module._statement_reason_line({'statementReason': 'text_between', 'statementOrderId': order_id}) is None
             confirmed = adapter_module._STATEMENT_CONFIRMED_PROMPT.format(order_id=order_id, photos=count)
             assert '{"orderId": "' + order_id + '"}' in confirmed and 'needs_input' in confirmed and 'zalo_stage_voucher_photo' in confirmed
             assert all('album' not in template for template in (adapter_module._STATEMENT_ORDER_PROMPT, adapter_module._STATEMENT_DRAFT_PROMPT,
-                                                                 adapter_module._STATEMENT_CONFIRMED_PROMPT, adapter_module._STATEMENT_UNISSUED_PROMPT))
-            print(json.dumps({'restored': True, 'draftLine': True, 'reasonLine': True, 'prompts': True}))
+                                                                 adapter_module._STATEMENT_CONFIRMED_PROMPT, tail))
+            print(json.dumps({'restored': True, 'draftLine': True, 'softReason': True, 'reasonLine': True, 'prompts': True}))
             return
         if mode == 'media-voucher':
             import re

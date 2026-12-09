@@ -100,7 +100,8 @@ _STATEMENT_CONFIRMED_PROMPT = (
 )
 
 # Đợt 2: người gửi có ý lập phiếu chi theo bảng kê nhưng kênh không cấp mã lệnh; worker gửi một mã lý do trong tập đóng này,
-# adapter viết một dòng để mô hình trả lời MỘT lần đúng lý do (không còn tách chữ và ảnh thành hai lượt).
+# adapter viết một dòng lý do. Lý do chỉ cấm expense.statement_create (cần mã lệnh của kênh); luồng phiếu chi thường
+# (expense.create rồi expense.attach_photos) vẫn mở như mọi tin khác.
 _STATEMENT_REASONS = {
     "photo_count": f"cần đúng {_STATEMENT_PHOTO_COUNT} ảnh bảng kê gửi cùng một lần; lượt này số ảnh khác hoặc album chưa tới đủ ảnh",
     "forwarded": "có ảnh chuyển tiếp hoặc trích dẫn; ảnh bảng kê phải do chính người gửi gửi thẳng",
@@ -110,20 +111,22 @@ _STATEMENT_REASONS = {
     "duplicate_photos": "các ảnh trùng nhau",
     "photos_apart": "các ảnh không được gửi cùng một lần",
     "text_unclear": "câu lệnh chưa rõ (có ý dừng hoặc hoãn, chú thích các ảnh khác nhau, hoặc lẫn tin chuyển tiếp)",
-    "text_too_long": "chữ đi kèm quá dài",
-    "no_photos": f"chưa có ảnh bảng kê đi kèm; nếu người gửi gửi {_STATEMENT_PHOTO_COUNT} ảnh trong vài phút tới, kênh tự lập lệnh",
-    "text_between": "có tin khác chen giữa câu lệnh và ảnh",
+    "text_too_long": "chữ đi kèm quá dài (tối đa 2000 ký tự)",
+    "no_photos": "chưa có ảnh bảng kê đi kèm",
+    "text_between": "có tin khác chen giữa câu lệnh và ảnh (kể cả /new gõ sau ảnh)",
     "photos_too_old": "ảnh đã gửi quá 2 phút trước câu lệnh",
-    "photos_unavailable": "kênh không còn giữ các ảnh đó (đã quá hạn hoặc chưa lưu được)",
+    "photos_unavailable": "kênh không còn giữ các ảnh đó (đã quá hạn, đã dùng, sau /new hoặc kết nối Zalo vừa đổi)",
     "server_refused": "CRM không nhận lệnh (ảnh hoặc lệnh có thể đã dùng hoặc đã quá hạn)",
     "server_unavailable": "chưa kết nối được CRM, thử lại sau ít phút",
+    "too_many_texts": "quá nhiều tin chữ đi kèm (tối đa 10 tin)",
+    "text_apart": "câu lệnh gõ cách ảnh quá xa (trước ảnh quá 6 phút hoặc sau ảnh quá 2 phút)",
 }
-_STATEMENT_UNISSUED_PROMPT = (
-    "Người gửi muốn lập phiếu chi theo bảng kê nhưng kênh CHƯA cấp mã lệnh cho lượt này; lý do ở dòng [Chưa lập lệnh phiếu chi "
-    "theo bảng kê: …]. Không lập phiếu nào cho bảng kê này (không gọi expense.statement_create hay expense.create). Trả lời MỘT tin "
-    "ngắn: nêu lý do đó bằng lời thường và cách gửi lại khi cần: đúng {photos} ảnh bảng kê do chính người gửi gửi thẳng (không chuyển "
-    "tiếp) trong một lần, kèm hoặc ngay trước / sau một câu như «lập phiếu chi theo bảng kê này». Có ảnh thì có thể tóm tắt bảng kê "
-    "đọc được. Tin có yêu cầu khác không phải bảng kê thì vẫn làm như bình thường."
+_STATEMENT_UNISSUED_PROMPT = _SALE_NOTICE_PROMPT + " " + (
+    "Lượt này chưa có lệnh bảng kê; lý do ở dòng [Lượt này chưa có lệnh bảng kê vì …]. Không gọi expense.statement_create. "
+    "Nếu người gửi muốn lập phiếu chi thì đi luồng thường theo hướng dẫn ihome-crm-thu-chi (expense.create, sau khi ghi thì "
+    "expense.attach_photos với ảnh của lượt này nếu có); chỉ khi luồng thường không làm được việc họ muốn mới nói một câu cần gửi "
+    "lại gì: đúng {photos} ảnh bảng kê do chính người gửi gửi thẳng trong một lần, kèm hoặc ngay trước / sau một câu như "
+    "«lập phiếu chi theo bảng kê này»."
 )
 
 # Photo channel (design docs/plans/hermes-crm/ANH-ZALO-HERMES.md §5, §8.3). The worker
@@ -213,12 +216,18 @@ def _statement_confirmed_line(raw):
     return f"[Người gửi đã xác nhận bản xem trước của lệnh lập phiếu chi theo bảng kê: orderId={order_id}]"
 
 
+def _soft_statement_reason(raw, reason):
+    """Chữ có ý mà không có ảnh, hoặc chỉ một ảnh: tin phiếu chi thường, mô hình xử lý như mọi tin (không dòng lý do, không báo
+    lỗi); worker vẫn tự lập lệnh nếu đủ ảnh tới ngay sau."""
+    return reason == "no_photos" or reason == "photo_count" and len(raw.get("media") or []) < _STATEMENT_PHOTO_COUNT
+
+
 def _statement_reason_line(raw):
     """Why the worker issued no statement order for an event with statement intent (closed codes only)."""
     reason = raw.get("statementReason")
-    if not isinstance(reason, str) or reason not in _STATEMENT_REASONS or "statementOrderId" in raw:
+    if not isinstance(reason, str) or reason not in _STATEMENT_REASONS or "statementOrderId" in raw or _soft_statement_reason(raw, reason):
         return None
-    return f"[Chưa lập lệnh phiếu chi theo bảng kê: {_STATEMENT_REASONS[reason]}]"
+    return f"[Lượt này chưa có lệnh bảng kê vì {_STATEMENT_REASONS[reason]}. Không gọi expense.statement_create.]"
 
 
 def _settings():

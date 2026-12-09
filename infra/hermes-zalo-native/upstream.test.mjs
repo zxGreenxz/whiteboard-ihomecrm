@@ -328,8 +328,9 @@ test('real upstream adapter reuses both cached files when a direct reply selects
   });
 });
 
-// Đợt 2: ảnh không có siêu dữ liệu album đã giao một mình, chữ có ý gõ sau ⇒ lệnh chờ xác nhận khôi phục đúng hai file; chữ có ý
-// không còn ảnh nào ⇒ một dòng lý do và lời nhắc «chưa lập lệnh».
+// Đợt 2: ảnh không có siêu dữ liệu album đã giao một mình, chữ có ý gõ sau ⇒ lệnh chờ xác nhận khôi phục đúng hai file; một ảnh kèm
+// câu lập phiếu chi ⇒ tin phiếu chi thường (lý do mềm, không dòng lý do); chữ có ý + hai ảnh trùng nhau ⇒ một dòng lý do, lời nhắc chỉ
+// cấm expense.statement_create (luồng expense.create vẫn mở).
 test('real upstream adapter restores photos delivered alone for a later intent text and explains a refused intent in one line', upstreamRequired, async () => {
   await withMediaFixture(async ({ probe, session, photo, message, journal, profile }) => {
     fs.writeFileSync(path.join(profile, 'config.yaml'), JSON.stringify({ mcp_servers: { ihomecrm: {
@@ -346,9 +347,15 @@ test('real upstream adapter restores photos delivered alone for a later intent t
         assert.deepEqual(journal(), [['201', 'accepted'], ['202', 'accepted']]);
         await session.capture(message('203', 'webchat', 'lập phiếu chi theo bảng kê này giúp anh'));
       }
-      if (line === 'GOT 2') await session.capture(message('204', 'webchat', 'lập phiếu chi theo bảng kê này giúp anh'));
+      if (line === 'GOT 2') await session.capture(photo('204', 'bill', 'lập phiếu chi theo bảng kê này giúp anh'));
+      if (line === 'GOT 3') {
+        // Chữ gõ trước được giữ (intentHoldMs) tới khi hai ảnh tới, nên cả ba đi chung một sự kiện.
+        await session.capture(message('205', 'webchat', 'lập phiếu chi theo bảng kê này giúp anh'));
+        await session.capture(photo('206', 'bill'));
+        await session.capture(photo('207', 'bill'));
+      }
     });
-    assert.deepEqual(result, { restored: true, draftLine: true, reasonLine: true, prompts: true });
+    assert.deepEqual(result, { restored: true, draftLine: true, softReason: true, reasonLine: true, prompts: true });
   });
 });
 

@@ -6,13 +6,18 @@ import { nativeId } from './hermes-native-config.js';
 export const STATEMENT_PHOTO_COUNT = 2;
 // Trần mỗi ảnh của lệnh (SQL hermes_statement_photos_ok_v1, /mcp/voucher-photo).
 export const STATEMENT_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
-// Chữ gõ SAU ảnh làm chứng cứ của lệnh chờ xác nhận: SQL hermes_zalo_expense_statement_draft_v1 nhận mảnh chữ tới 2 phút sau ảnh neo.
+// Cửa sổ mảnh chữ của lệnh chờ xác nhận, đúng SQL hermes_zalo_expense_statement_draft_v1: p_messages 0..10 mảnh, mỗi mảnh trong
+// [neo − 6 phút, neo + 2 phút] (cả hai biên); p_text 1..2000 ký tự. Worker tự kiểm trước khi gọi RPC để trả đúng mã lý do.
 export const STATEMENT_TEXT_AFTER_PHOTOS_MS = 120_000;
+export const STATEMENT_TEXT_BEFORE_PHOTOS_MS = 360_000;
+export const STATEMENT_MAX_MESSAGES = 10;
+export const STATEMENT_TEXT_MAX = 2000;
 
-// Đợt 2 (09/12/2026, sự cố Zalo PC 08/12): tư cách mang lệnh bảng kê của một nhóm ảnh KHÔNG còn dựa vào siêu dữ liệu album của Zalo
-// (groupLayoutId / idInGroup / totalItemInGroup / isGroupLayout chỉ dùng để gom và xếp thứ tự; thiếu hay lệch kiểu không làm trượt).
-// Nhóm do worker tự gom (cùng khoá album, hoặc đến sát nhau trong settleMs) đủ tư cách khi: đúng STATEMENT_PHOTO_COUNT ảnh, mọi ảnh do
-// chính người đã ghép gửi TRỰC TIẾP trong phiên đang hoạt động (không chuyển tiếp / trích dẫn), tải xong, mỗi ảnh ≤ 5 MiB, sha256 khác nhau.
+// Đợt 2 (09/12/2026, sự cố Zalo PC 08/12): tư cách mang lệnh bảng kê của một nhóm ảnh KHÔNG còn dựa vào bộ đếm album của Zalo
+// (idInGroup / totalItemInGroup / isGroupLayout chỉ dùng để xếp thứ tự; thiếu hay lệch kiểu không làm trượt). Nhóm do worker tự gom đủ
+// tư cách khi: đúng STATEMENT_PHOTO_COUNT ảnh, mọi ảnh do chính người đã ghép gửi TRỰC TIẾP trong phiên đang hoạt động (không chuyển tiếp /
+// trích dẫn), tải xong, mỗi ảnh ≤ 5 MiB, sha256 khác nhau, và được GỬI CÙNG MỘT LẦN theo cả giờ Zalo ghi (sentAt) lẫn giờ worker nhận
+// (arrivedAt): cùng khoá album (groupLayoutId) thì cách nhau ≤ waitMs theo cả hai giờ; không cùng khoá thì ≤ settleMs theo cả hai giờ.
 // Trả mã lý do đóng (STATEMENT_REASONS) hoặc null. Một album tự khai tổng số ảnh khác (đọc được, ≥ 2) là album chưa đủ ⇒ photo_count.
 export const STATEMENT_REASONS = Object.freeze([
   'photo_count',        // nhóm không đúng số ảnh (kể cả album tự khai số ảnh khác)
@@ -21,17 +26,20 @@ export const STATEMENT_REASONS = Object.freeze([
   'photo_failed',       // có ảnh tải về lỗi
   'photo_too_large',    // có ảnh quá STATEMENT_PHOTO_MAX_BYTES
   'duplicate_photos',   // hai ảnh trùng sha256
-  'photos_apart',       // các ảnh không gửi cùng lúc (không cùng album, cách nhau quá settleMs)
+  'photos_apart',       // các ảnh không gửi cùng một lần (giờ Zalo hoặc giờ worker nhận cách nhau quá settleMs / waitMs)
   'text_unclear',       // chữ không rõ ý lập phiếu (phủ định, hoãn, chú thích khác nhau, lẫn chữ chuyển tiếp)
-  'text_too_long',      // chữ vượt ngân sách một sự kiện
-  'no_photos',          // chữ có ý nhưng không có ảnh nào đi cùng
-  'text_between',       // có tin khác chen giữa lệnh và ảnh
+  'text_too_long',      // chữ vượt ngân sách một sự kiện hoặc quá STATEMENT_TEXT_MAX ký tự
+  'no_photos',          // chữ có ý nhưng không có ảnh nào đi cùng (kể cả ngay sau /new: phiên mới chưa có ảnh)
+  'text_between',       // có tin khác của người gửi chen giữa lệnh và ảnh theo thứ tự worker nhận (chữ, lệnh /…, nhãn dán, tệp, tin
+                        // bị bỏ), lệnh phải đi riêng trước nhóm ảnh đang chờ, hoặc /new gõ sau ảnh trước khi nhóm được giao
   'photos_too_old',     // ảnh đã giao quá xa trước lệnh (SQL chỉ nhận chữ ≤ 2 phút sau ảnh)
-  'photos_unavailable', // kênh không còn giữ bằng chứng của nhóm ảnh đã giao
+  'photos_unavailable', // kênh không còn giữ bằng chứng của nhóm ảnh đã giao (hết hạn, đã dùng, /new, kết nối Zalo vừa đổi)
   'server_refused',     // CRM không cấp lệnh
   'server_unavailable', // không tới được CRM / phiên Zalo không dùng được
+  'too_many_texts',     // quá STATEMENT_MAX_MESSAGES tin chữ làm nên lệnh (SQL p_messages 0..10)
+  'text_apart',         // có tin chữ gõ quá 6 phút trước hoặc quá 2 phút sau ảnh neo
 ]);
-export function statementGroupIssue(photos, { session, settleMs, conflict = false } = {}) {
+export function statementGroupIssue(photos, { session, settleMs, waitMs, conflict = false } = {}) {
   if (!Array.isArray(photos) || photos.length !== STATEMENT_PHOTO_COUNT ||
       photos.some(photo => Array.isArray(photo?.declaredTotal) && photo.declaredTotal.some(total => total >= 2 && total !== photos.length))) return 'photo_count';
   if (photos.some(photo => photo.sourceNote !== null || typeof photo.directCaption !== 'string')) return 'forwarded';
@@ -41,9 +49,20 @@ export function statementGroupIssue(photos, { session, settleMs, conflict = fals
   if (photos.some(photo => photo.state !== 'ready' || !photo.bytes)) return 'photo_failed';
   if (photos.some(photo => photo.bytes.length > STATEMENT_PHOTO_MAX_BYTES)) return 'photo_too_large';
   if (new Set(photos.map(photo => photo.sha256)).size !== photos.length) return 'duplicate_photos';
-  if (photos.some((photo, index) => index > 0 && !(photo.layout && photo.layout === photos[index - 1].layout) &&
-      !(Number.isFinite(settleMs) && photo.arrivedAt - photos[index - 1].arrivedAt <= settleMs))) return 'photos_apart';
+  if (photos.some((photo, index) => index > 0 && !sentTogether(photo, photos[index - 1], photo.layout && photo.layout === photos[index - 1].layout
+    ? waitMs : settleMs))) return 'photos_apart';
   return null;
+}
+// «Cùng một lần gửi»: giờ Zalo ghi (sentAt) VÀ giờ worker nhận (arrivedAt) đều cách nhau ≤ gap. Chỉ giờ worker thì hai ảnh gửi cách
+// nhau lâu nhưng tới dồn (bắt kịp sau kết nối lại) sẽ lọt; chỉ giờ Zalo thì không chặn được ảnh tới worker rời rạc.
+const sentTogether = (photo, previous, gap) => Number.isFinite(gap) && gap >= 0 &&
+  Math.abs(photo.sentAt - previous.sentAt) <= gap && Math.abs(photo.arrivedAt - previous.arrivedAt) <= gap;
+
+// Mảnh chữ (khác neo) của lệnh chờ xác nhận nằm ngoài khuôn SQL ⇒ mã lý do đúng nghĩa thay vì để RPC từ chối (server_refused).
+export function statementMessagesIssue(anchor, messages) {
+  if (messages.length > STATEMENT_MAX_MESSAGES) return 'too_many_texts';
+  return messages.some(piece => piece.sentAt < anchor.sentAt - STATEMENT_TEXT_BEFORE_PHOTOS_MS ||
+    piece.sentAt > anchor.sentAt + STATEMENT_TEXT_AFTER_PHOTOS_MS) ? 'text_apart' : null;
 }
 
 // Ảnh neo của lệnh: ảnh gửi sau cùng (thời điểm nhà cung cấp); trùng thời điểm ⇒ vị trí album lớn hơn khi cả hai đọc được và khác
@@ -103,7 +122,7 @@ const clauseWords = text => ' ' + fold(text.normalize('NFC').toLowerCase().repla
   .replace(/[,:]+/g, ' , ').replace(/[^a-z0-9,]+/g, ' ').trim() + ' ';
 
 export function isExpenseStatementIntent(text) {
-  if (typeof text !== 'string' || !text.trim() || text.length > 2000 || /[\x00-\x09\x0b-\x1f\x7f]/.test(text)) return false;
+  if (typeof text !== 'string' || !text.trim() || text.length > STATEMENT_TEXT_MAX || /[\x00-\x09\x0b-\x1f\x7f]/.test(text)) return false;
   if (/[?？"“”«»]/.test(text)) return false;
   // Mỗi câu / dòng xét riêng; một câu có phủ định / điều kiện lên việc lập, hoặc hoãn / huỷ, làm cả tin không có ý lập.
   const sentences = text.split(/[\n.!;]+/u).map(clauseWords);
