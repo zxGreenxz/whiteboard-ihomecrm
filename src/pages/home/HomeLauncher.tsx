@@ -16,6 +16,7 @@ import InstallHint from '@/components/pwa/InstallHint';
 import { usePrefetchHeavyPages } from '@/hooks/usePrefetchHeavyPages';
 import { useUnreadNotificationsCount } from '@/hooks/useNotifications';
 import { canUse } from '@/lib/permissionPages';
+import LauncherFavorites from './LauncherFavorites';
 
 /** Số trên nút chuông trang chủ: cùng quy ước với chuông desktop (99+). */
 const nhanSoChuaDoc = (n: number): string => (n > 99 ? '99+' : String(n));
@@ -121,6 +122,29 @@ const HomeLauncher = () => {
     return null;
   };
 
+  // Một cách vẽ ô cho cả dải «Hay dùng» lẫn lưới phân mục: cùng đích, cùng badge, cùng prefetch.
+  const renderTile = (t: LauncherTile) => {
+    const Icon = t.icon;
+    const badge = badgeOf(t);
+    const soft = !(t.id === 'thu-tien' || t.id === 'invoices');
+    return (
+      <Link
+        key={t.id}
+        to={t.href}
+        className={'tile' + (t.hot ? ' hot' : '')}
+        onPointerDown={() => prefetchOnIntent(queryClient, t.href)}
+      >
+        <span className="tile-ic" style={{ background: t.accent }}>
+          <Icon />
+          {badge ? (
+            <span className={'tile-badge' + (soft ? ' soft' : '')}>{badge}</span>
+          ) : null}
+        </span>
+        <span className="tile-lbl">{t.title}</span>
+      </Link>
+    );
+  };
+
   return (
     <div className="hl-stage">
       <div className="hl-app">
@@ -156,6 +180,7 @@ const HomeLauncher = () => {
 
           <div className="home-body">
             <InstallHint />
+            <LauncherFavorites sections={sections} loading={permsLoading} renderTile={renderTile} />
             <div className="hero">
               <div className="hero-card rev">
                 <div className="hero-l"><TrendingUp />THU THÁNG NÀY</div>
@@ -172,29 +197,7 @@ const HomeLauncher = () => {
             {permsLoading ? <LauncherGridSkeleton /> : sections.map((sec) => (
               <section className="lsec" key={sec.label}>
                 <p className="lsec-lbl">{sec.label}</p>
-                <div className="lgrid">
-                  {sec.items.map((t) => {
-                    const Icon = t.icon;
-                    const badge = badgeOf(t);
-                    const soft = !(t.id === 'thu-tien' || t.id === 'invoices');
-                    return (
-                      <Link
-                        key={t.id}
-                        to={t.href}
-                        className={'tile' + (t.hot ? ' hot' : '')}
-                        onPointerDown={() => prefetchOnIntent(queryClient, t.href)}
-                      >
-                        <span className="tile-ic" style={{ background: t.accent }}>
-                          <Icon />
-                          {badge ? (
-                            <span className={'tile-badge' + (soft ? ' soft' : '')}>{badge}</span>
-                          ) : null}
-                        </span>
-                        <span className="tile-lbl">{t.title}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
+                <div className="lgrid">{sec.items.map(renderTile)}</div>
               </section>
             ))}
           </div>

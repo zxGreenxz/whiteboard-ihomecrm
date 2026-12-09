@@ -20,6 +20,12 @@ vi.mock("@/lib/appSplash", () => ({ hideAppSplash: vi.fn() }));
 vi.mock("@/components/pwa/InstallHint", () => ({ default: () => null }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("@/hooks/useNotifications", () => ({ useUnreadNotificationsCount: () => ({ data: io.count }) }));
+// Dải «Hay dùng» đọc tuỳ chọn giao diện; bài này chỉ soi nút chuông nên cho nó một kho rỗng.
+vi.mock("@/hooks/useUiPreferences", () => ({
+  useUiPreferences: () => ({ data: {}, isError: false, isLoading: false, refetch: vi.fn() }),
+  useSetUiPreference: () => ({ mutateAsync: vi.fn() }),
+  usePendingUiPreferenceSaves: () => [],
+}));
 
 import HomeLauncher from "@/pages/home/HomeLauncher";
 

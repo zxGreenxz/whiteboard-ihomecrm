@@ -137,6 +137,87 @@
 .hl-app .tile-lbl { font-size: 11.5px; font-weight: 600; color: var(--ink-2); text-align: center; line-height: 1.25; letter-spacing: -.1px; }
 .hl-app .tile.hot .tile-lbl { color: var(--brand-600); font-weight: 700; }
 
+/* ============ HAY DÙNG — dải vào nhanh do người dùng tự chọn (2 hàng × 4 ô) ============ */
+.hl-app .fav { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--sh-1); padding: 0 8px 10px; margin-bottom: 16px; }
+.hl-app .fav-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding-left: 8px; }
+.hl-app .fav-hd .sk-lbl-sec { margin: 0; }
+.hl-app .fav-lbl { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--ink-3); margin: 0; }
+.hl-app .fav-edit { height: 44px; padding: 0 4px 0 12px; border: 0; background: transparent; display: inline-flex; align-items: center; cursor: pointer; font-family: var(--font); }
+.hl-app .fav-edit > span { height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--brand-100); background: var(--brand-50); color: var(--brand-600); display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; transition: .14s; }
+.hl-app .fav-edit:active > span { background: var(--brand-100); transform: scale(.96); }
+/* Đang tải mã tấm chọn sau khi bấm một trong các nút mở tấm. */
+.hl-app .fav[aria-busy="true"] .fav-edit > span,
+.hl-app .fav[aria-busy="true"] .fav-add-ic,
+.hl-app .fav[aria-busy="true"] .fav-empty { opacity: .55; }
+.hl-app .fav-edit svg { width: 13px; height: 13px; }
+.hl-app .fav .tile-badge { border-color: var(--surface); }
+.hl-app .fav-add { font-family: var(--font); }
+.hl-app .fav-add-ic { width: 58px; height: 58px; border-radius: 18px; border: 1.5px dashed var(--ink-3); background: var(--surface-2); color: var(--ink-2); display: grid; place-items: center; transition: transform .14s; }
+.hl-app .fav-add:active .fav-add-ic { transform: scale(.9); }
+.hl-app .fav-add-ic svg { width: 24px; height: 24px; }
+.hl-app .fav-empty { width: calc(100% - 8px); min-height: 64px; margin: 0 4px; border-radius: 14px; border: 1.5px dashed var(--ink-3); background: var(--surface-2); color: var(--ink); display: flex; align-items: center; justify-content: center; gap: 8px; font-family: var(--font); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.hl-app .fav-empty:active { background: var(--line-2); }
+.hl-app .fav-empty svg { width: 18px; height: 18px; }
+.hl-app .fav-err { margin: 8px 4px 0; background: #fbf1da; border: 1px solid #f0dca8; border-radius: var(--r); padding: 0 4px 0 12px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: #6b4507; }
+.hl-app .fav-err span { flex: 1; min-width: 0; }
+.hl-app .fav-err.plain { display: block; padding: 10px 12px; line-height: 1.4; }
+.hl-app .fav-err button { height: 44px; padding: 0 12px; border: 0; background: transparent; color: inherit; font-family: var(--font); font-size: 12.5px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+
+/* Tấm chọn mục hay dùng — vẽ trong khung .hl-app (portal có container), không tràn ra ngoài khung điện thoại. */
+.hl-app .fav-backdrop { position: absolute; inset: 0; z-index: 40; background: rgba(27,24,19,.45); }
+.hl-app .fav-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 41; max-height: 92%; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); border-radius: 22px 22px 0 0; box-shadow: var(--sh-3); outline: none; }
+.hl-app .fav-sheet-hd { flex-shrink: 0; padding: 8px 16px 0; }
+.hl-app .fav-grip { display: block; width: 40px; height: 5px; border-radius: 999px; background: #d8d3c7; margin: 0 auto 6px; }
+.hl-app .fav-sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hl-app .fav-sheet-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.3px; line-height: 1.3; }
+.hl-app .fav-x { width: 44px; height: 44px; margin-right: -8px; border: 0; border-radius: 12px; background: transparent; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.hl-app .fav-x:active { background: var(--line-2); }
+.hl-app .fav-x svg { width: 20px; height: 20px; }
+.hl-app .fav-sheet-desc { margin: 0; font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--ink-2); }
+.hl-app .fav-sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.hl-app .fav-sec-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 2px 8px; }
+.hl-app .fav-sec-lbl { margin: 0; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--ink-2); }
+.hl-app .fav-count { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.hl-app .fav-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.hl-app .fav-row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 4px 0 12px; }
+.hl-app .fav-row + .fav-row { border-top: 1px solid var(--line-2); }
+.hl-app .fav-row-pos { width: 14px; flex-shrink: 0; text-align: center; font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.hl-app .fav-row-ic { width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0; display: grid; place-items: center; color: #fff; }
+.hl-app .fav-row-ic svg { width: 18px; height: 18px; }
+.hl-app .fav-row-t { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; letter-spacing: -.1px; }
+.hl-app .fav-ib { width: 44px; height: 44px; flex-shrink: 0; border: 0; background: transparent; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.hl-app .fav-ib svg { width: 20px; height: 20px; }
+.hl-app .fav-ib:disabled { color: var(--ink-faint); cursor: default; }
+.hl-app .fav-ib.rm > span { width: 26px; height: 26px; border-radius: 50%; background: var(--c-unpaid-bg); border: 1px solid var(--c-unpaid-line); color: #b3261e; display: grid; place-items: center; }
+.hl-app .fav-ib.rm svg { width: 14px; height: 14px; }
+.hl-app .fav-ib.rm:disabled > span { opacity: .5; }
+.hl-app .fav-addbtn { height: 44px; flex-shrink: 0; border: 0; background: transparent; padding: 0 4px 0 2px; display: inline-flex; align-items: center; cursor: pointer; font-family: var(--font); }
+.hl-app .fav-addbtn > span { height: 32px; padding: 0 12px 0 9px; border-radius: 999px; border: 1px solid var(--brand-100); background: var(--brand-50); color: var(--brand-600); display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; }
+.hl-app .fav-addbtn svg { width: 14px; height: 14px; }
+.hl-app .fav-addbtn:disabled { cursor: default; }
+.hl-app .fav-addbtn:disabled > span { border-color: var(--line); background: var(--surface-2); color: var(--ink-3); }
+.hl-app .fav-note { margin: 0; border-radius: var(--r); padding: 10px 12px; font-size: 12.5px; font-weight: 600; line-height: 1.4; }
+.hl-app .fav-note.warn { margin-top: 10px; background: #fbf1da; border: 1px solid #f0dca8; color: #6b4507; }
+.hl-app .fav-note.err { background: var(--c-unpaid-bg); border: 1px solid var(--c-unpaid-line); color: #8f1f19; }
+.hl-app .fav-note.wait { background: #fbf1da; border: 1px solid #f0dca8; color: #6b4507; }
+/* Vùng báo luôn có mặt để trình đọc màn hình đọc được; lúc trống thì không chiếm khoảng cách của chân tấm. */
+.hl-app .fav-live:empty { margin-bottom: -10px; }
+.hl-app .fav-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.hl-app .fav-note.none { border: 1px dashed var(--ink-3); color: var(--ink-2); text-align: center; padding: 16px; font-weight: 500; }
+.hl-app .fav-sheet-ft { flex-shrink: 0; background: var(--surface); border-top: 1px solid var(--line); padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+.hl-app .fav-btns { display: flex; gap: 10px; }
+.hl-app .fav-btn { flex: 1; height: 48px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-family: var(--font); font-size: 14px; font-weight: 700; cursor: pointer; }
+.hl-app .fav-btn:active { background: var(--line-2); }
+.hl-app .fav-btn.primary { flex: 1.3; border-color: var(--brand-600); background: var(--brand); color: #fff; }
+.hl-app .fav-btn.primary:active { background: var(--brand-600); }
+.hl-app .fav-btn:disabled { opacity: .55; cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+  .hl-app .fav-backdrop { animation: hlFavFade .16s ease-out both; }
+  .hl-app .fav-sheet { animation: hlFavUp .2s ease-out both; }
+  @keyframes hlFavFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes hlFavUp { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+}
+
 /* Entrance: CHỈ fade opacity, KHÔNG translateY.
    Trước dùng translateY(8px)→0 (hlRouteIn): mỗi lần QUAY LẠI màn chính (kể cả
    PWA đã cài trên iPhone) content vẽ đủ ở vị trí cuối RỒI animation restart từ
