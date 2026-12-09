@@ -120,7 +120,7 @@ Ràng buộc vận hành: `settings.callLog` do hàm SQL quảng bá, còn nơi 
 
 - Phát hành APK 2.1.0 chỉ sau khi migration đã áp **và** edge mới đã deploy.
 - Khi migration còn trên máy chủ thì không lùi edge về bản trước: edge cũ trả `400` cho `device.callLog`, và app coi dấu điểm danh đó hỏng vĩnh viễn.
-- Hiện trạng TEST (09/12/2026): migration đã ghi lên TEST và edge `gps-checkin-ingest` bản mới đã deploy lên TEST (bản v13, `npm run test-env:edge -- gps-checkin-ingest`), nên bản debug 2.1.0 trỏ TEST gửi được `call.log` và `device.callLog`. Lượt đồng bộ TEST từ production sau này sẽ xoá migration khỏi TEST mà edge mới vẫn ở lại, nên khi đó phải ghi lại migration lên TEST.
+- Hiện trạng TEST (09/12/2026): migration đã ghi lên TEST và edge `gps-checkin-ingest` bản mới đã deploy lên TEST (bản v13, `npm run test-env:edge -- gps-checkin-ingest`), nên bản debug 2.1.0 trỏ TEST gửi được `call.log` và `device.callLog`. Production đã có migration này, nên lượt đồng bộ TEST từ production về sau mang migration theo.
 - Hiện trạng production (09/12/2026): migration đã áp qua lane, edge `gps-checkin-ingest` bản nhận `call.log` đã deploy (bản v7), rồi mới tới web và release `v2.1.0` của app. Công tắc của công ty mặc định tắt.
 
 Chưa làm: khớp số với khách thuê hoặc khách hàng, dọn theo hạn lưu, ghi âm.
