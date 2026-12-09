@@ -79,11 +79,14 @@ export function createVoucherPhotos({ clock = Date.now } = {}) {
       } catch { return respond(res, 400, { error: 'invalid_photo' }); }
       finally { receiving.delete(who.id); reserved -= size; }
     },
-    resolve(binding, params) {
+    // holdMs (Đợt 4 bot Zalo, expense.create kèm ảnh): bản xem trước giữ ảnh còn sống tới hết hạn token xác nhận (TTL 5 phút ngắn hơn token
+    // 10 phút). Chỉ kéo dài ảnh còn sống, không bao giờ rút ngắn hay hồi sinh ảnh đã hết hạn.
+    resolve(binding, params, { holdMs = 0 } = {}) {
       const photo = photos.get(keyOf(binding.tokenDigest, params.photoRef));
       if (!photo || photo.expires <= clock() || photo.epoch !== binding.expectedEpoch || photo.connectionId !== binding.connectionId ||
           photo.meta.sha256 !== params.sha256 || photo.meta.bytes !== params.bytes || photo.meta.mime !== params.mime)
         throw actionRejected('photo_unavailable');
+      if (Number.isSafeInteger(holdMs) && holdMs > 0) photo.expires = Math.max(photo.expires, clock() + holdMs);
       return photo;
     },
   };

@@ -69,6 +69,13 @@ for(const spec of [
   sourcePath:'supabase/migrations/20261129101324_hermes_voucher_photo_batch_v1.sql',
   statementSha256:'7c468c96e29423e0bffcf34a0fa379403c7e0b09883e50194f74727c4cbdc603',
  },
+ // Bot Zalo Đợt 4 (09/12/2026): phiếu chi lẻ kèm ảnh — vỏ INVOKER gắn OID phạm vi Thu chi, lõi giải tên (chỉ ở lượt xem trước, trên params
+ // bỏ photos) và bước DEFINER app_private.hermes_expense_create_photos_step_v1 lúc tạo.
+ {
+  name:'public.hermes_expense_create_photos_v1',
+  sourcePath:'supabase/migrations/20261209145315_hermes_expense_create_photos_v1.sql',
+  statementSha256:'cb5918f1e373774788ea95616aab468e45b5b430b7d7c5e6c3bfc7471939ffb3',
+ },
  {
   name:'public.hermes_expense_statement_v1',
   sourcePath:'supabase/migrations/20261203070952_hermes_zalo_expense_statement_v1.sql',

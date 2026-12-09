@@ -16,18 +16,24 @@ import { createActionCatalog, defineAction, param } from './action-catalog.mjs';
 export const EXPENSE_RPC = 'hermes_expense_write_v1';
 export const EXPENSE_CREATE_KEY = 'income_expenses.create';
 export const EXPENSE_CREATE_MAX_ITEMS = 30;
+// Đợt 4 bot Zalo (09/12/2026): trần ảnh kèm khi lập phiếu chi lẻ (photos của expense.create) — bằng trần của expense.attach_photos và của SQL
+// hermes_expense_create_photos_v1 (20261209145315). Ảnh gắn vào MỌI phiếu của lần ghi, cùng giao dịch với phiếu.
+export const EXPENSE_CREATE_MAX_PHOTOS = 6;
 
 export const EXPENSE_CREATE = defineAction({ id: 'expense.create', page: 'expense', key: EXPENSE_CREATE_KEY, class: 'money', rpc: EXPENSE_RPC,
-  title: `Lập phiếu CHI (mỗi khoản một phiếu, tối đa ${EXPENSE_CREATE_MAX_ITEMS} khoản một lần đồng ý)`,
+  title: `Lập phiếu CHI (mỗi khoản một phiếu, tối đa ${EXPENSE_CREATE_MAX_ITEMS} khoản một lần đồng ý; ảnh Zalo đã chuẩn bị đi kèm trong photos)`,
   params: { items: param.list(param.record({
     buildingName: param.name('building'), roomName: param.name('room', { optional: true }), amount: param.vnd(),
     content: param.text(1, 200), category: param.name('category', { optional: true }), payee: param.text(1, 100, { optional: true }),
     voucherDate: param.date({ optional: true }), voucherDatePhrase: param.text(1, 80, { optional: true, hint: 'NGUYÊN VĂN cụm ngày chi người dùng nói ("thứ hai tuần trước", "cuối tháng trước", "hôm qua"); connector tự đổi ra ngày, ghi đè voucherDate' }),
     period: param.month({ optional: true }), cashbook: param.name('cashbook', { optional: true }),
-  }), { min: 1, max: EXPENSE_CREATE_MAX_ITEMS, ceiling: EXPENSE_CREATE_MAX_ITEMS }) },
+  }), { min: 1, max: EXPENSE_CREATE_MAX_ITEMS, ceiling: EXPENSE_CREATE_MAX_ITEMS }),
+  photos: param.list(param.record({ photoRef: param.text(37, 37), sha256: param.text(64, 64), mime: param.text(9, 10),
+    bytes: param.int(1, 5 * 1024 * 1024) }), { min: 1, max: EXPENSE_CREATE_MAX_PHOTOS, optional: true }) },
   // Lượt 13 (20261024094809): khoản thuộc luồng hệ thống (hoa hồng, thanh lý / trả tiền thừa cho khách, cọc, lương, chia lợi nhuận, chuyển
   // nội bộ) ⇒ web_only + link màn gốc. Connector cũ vẫn chuyển mã này (mọi mã rejected toàn cục), danh sách ở đây chỉ để crm_action_list nói đúng.
-  reasons: ['system_voucher', 'web_only', 'period_locked', 'cashbook_not_held', 'not_allowed', 'state_changed', 'date_out_of_range', 'amount_out_of_range'] });
+  reasons: ['system_voucher', 'web_only', 'period_locked', 'cashbook_not_held', 'not_allowed', 'state_changed', 'date_out_of_range', 'amount_out_of_range',
+    'photo_unavailable', 'photo_upload_failed', 'photo_cleanup_failed'] });
 
 // Lượt 16 (nghiệm thu C3d): mã phiếu bị dùng lại giữa các toà ⇒ buildingName (tuỳ chọn) = toà của phiếu, SQL 20261024210500 dùng để chọn đúng
 // phiếu khi mã trùng (approve: một toà cho cả lô). SQL cũ bỏ qua khoá này (vẫn hỏi chọn phiếu như trước) ⇒ không phụ thuộc thứ tự phát hành.

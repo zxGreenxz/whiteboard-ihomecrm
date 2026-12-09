@@ -80,10 +80,14 @@ function compactExpenseReceipt(result) {
       !result.vouchers.every(row => data(row) && shortText(row.code, 120))) return result;
   const vouchers = result.vouchers.map(({ code, building, approvalStatus, postingStatus }) =>
     ({ code, building, approvalStatus, postingStatus }));
-  const compact = { vouchers };
+  // Đợt 4: lần ghi kèm ảnh giữ số ảnh đã gắn (mỗi phiếu đủ photoCount ảnh) cả khi cắt gọn.
+  const photos = Number.isSafeInteger(result.photoCount) ? { photoCount: result.photoCount } : {};
+  const compact = { vouchers, ...photos };
   if (fitsApplied(compact)) return compact;
-  return { vouchers: vouchers.map(({ code, approvalStatus, postingStatus }) => ({ code, approvalStatus, postingStatus })) };
+  return { vouchers: vouchers.map(({ code, approvalStatus, postingStatus }) => ({ code, approvalStatus, postingStatus })), ...photos };
 }
+// Đợt 4: uploadId của lần tải ảnh chỉ để connector dọn tệp (applyVoucherPhoto bỏ nó ở lượt ghi); biên nhận tra lại cũng không đưa cho mô hình.
+const withoutUploadId = result => { const { uploadId: _internal, ...rest } = result; return rest; };
 // Thu chi lượt 14 (nghiệm thu 24/10, TEST): lượt đồng ý gửi lệnh ghi khi trần cả lời gọi (callTimeoutMs) đã gần cạn — xác thực / dựng
 // quyền chậm 5,6–8,4 s ⇒ lệnh ghi bị cắt giữa chừng ⇒ action_outcome_unknown dù SQL lùi. Lượt đồng ý chỉ gửi khi còn ít nhất phần này
 // của trần (15 s ⇒ 11,25 s: đủ cho kiểm quyền lần hai + statement_timeout 8 s của vai authenticated, để lỗi SQL — 57014 / 55P03, giao dịch
@@ -126,7 +130,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     const shown = typeof id === 'string' && Object.hasOwn(presenters, id) ? presenters[id](result) : result;
     if (!data(shown)) fail('backend_unavailable');
     if (id === 'expense.statement_create') return statementReceipt(shown, params);
-    return id === 'expense.create' ? compactExpenseReceipt(shown) : shown;
+    return id === 'expense.create' ? compactExpenseReceipt(withoutUploadId(shown)) : shown;
   };
   // applyBudgetMs (lượt 14): trần cả lời gọi của broker; không truyền ⇒ không chặn theo thời gian (như cũ).
   const applyTooLate = plan => applyBudgetMs !== undefined && clock() - plan.startedAt > applyBudgetMs * (1 - APPLY_MIN_REMAINING_SHARE);
@@ -390,6 +394,13 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         return Object.freeze({});
       }
       plan.params = statement ? normalizeExpenseStatementInput(checked.value) : checked.value;
+      // Đợt 4 bot Zalo: expense.create kèm ảnh cần cả khoá gắn ảnh (expense.attach_photos; SQL guard kiểm lại) — thiếu thì nói rõ, không lập
+      // phiếu thiếu ảnh. Áp ở mọi lượt xem trước (kể cả lượt thay của REPLACE); lượt xác nhận đi bản ghi chờ, SQL kiểm lại.
+      if (action.id === 'expense.create' && plan.params.photos !== undefined && !usable(identity.effective, 'expense.attach_photos')) {
+        const photoAction = catalog.get('expense.attach_photos');
+        throw actionRejected(photoAction !== null && alive(photoAction.id) && permissionGaps?.lacks(identity.contextVersion, photoAction.key) === true
+          ? 'forbidden' : 'action_disabled');
+      }
       if (statement) {
         if (!UUID.test(plan.params.orderId) || plan.confirmToken !== undefined || plan.consentText !== undefined ||
             (plan.requestId !== undefined && plan.requestId !== plan.params.orderId)) fail('invalid_request');

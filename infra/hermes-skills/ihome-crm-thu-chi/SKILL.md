@@ -66,11 +66,18 @@ KHÔNG chặn:
 - "lấy tiền sổ X" ⇒ `cashbook` = X (không phải `payee`). "Đóng tiền điện / nước toà X <tiền>" không nêu phòng / khách = phiếu chi
   cho nhà cung cấp; "phòng X ck <tiền>" = khách trả ⇒ `ihome-crm-hoa-don`.
 - Đọc nguyên văn từng khoản: `willBe` ("vào sổ ngay" / "chờ duyệt: …"), trần / cam kết của kỳ, `warnings`.
+- Kèm ảnh ngay khi lập: người gửi nhờ lập phiếu chi kèm ảnh hoá đơn / chứng từ của chính họ ⇒ chuẩn bị từng ảnh (1–6) bằng
+  `zalo_stage_voucher_photo` rồi gửi `photos` (đủ bốn trường của từng ảnh) TRONG CÙNG lần gọi `expense.create`; không lập trước rồi mới gắn.
+  Bản xem trước nói "kèm N ảnh"; sau "ok" CRM lập phiếu và gắn ảnh vào MỌI phiếu của lần ghi trong một lần. Đổi ảnh / thêm ảnh trước "ok"
+  ⇒ gọi lại với `photos` mới để có bản xem trước mới. Mọi kết quả không phải `applied` (kể cả `photo_unavailable`, `photo_upload_failed`)
+  nghĩa là CHƯA lập phiếu nào và chưa gắn ảnh nào: chuẩn bị lại ảnh rồi xem trước lại. `applied` ⇒ `result.photoCount` là số ảnh mỗi phiếu đã có.
+  Kết nối chưa có quyền gắn ảnh (`action_disabled` / `forbidden` khi gửi `photos`) ⇒ hỏi có lập phiếu không kèm ảnh không.
 
 ## Gắn ảnh chứng từ từ Zalo
 
 - Tìm mã `zimg_` cho từng ảnh người dùng đã chọn trong cuộc chat. Nếu họ nói “cả hai ảnh” và tin nhắn hoặc album được chỉ định có đúng hai ảnh, dùng cả hai ngay. Chỉ hỏi theo nội dung hoặc giờ gửi khi chưa xác định được bộ ảnh họ muốn gắn.
-- Nếu đang lập phiếu, báo rõ sẽ gắn ảnh sau khi có mã phiếu. Chờ kết quả lập phiếu và dùng chính mã đã ghi thành công. Với phiếu có sẵn, dùng mã người dùng chỉ định, kèm toà khi mã trùng.
+- Mục này chỉ để BỔ SUNG ảnh cho phiếu đã có (phiếu mới kèm ảnh: gửi `photos` trong `expense.create`, mục trên). Dùng mã người dùng chỉ định
+  hoặc mã vừa trả trong kết quả `applied`, kèm toà khi mã trùng.
 - Khi chính người gửi yêu cầu gắn ảnh, tra `crm_action_list` trang Thu chi. Dùng `zalo_stage_voucher_photo` lần lượt cho từng mã ảnh. Gọi `expense.attach_photos` với đúng các mã đã ghi mà người gửi muốn đính ảnh; nếu vượt số mã mà thao tác nhận một lần, chia riêng danh sách mã thành các nhóm theo giới hạn đó. Mỗi mã nằm đúng một nhóm; mọi nhóm dùng cùng bộ `photos` chứa đủ bốn trường của từng ảnh. `vouchers` chứa mã phiếu và tên toà nếu cần. Ví dụ “gắn cả hai ảnh vào sáu phiếu vừa lập” dùng đúng hai ảnh và sáu mã đã trả về trong cuộc chat. Thiếu ảnh, mã trùng hoặc chưa rõ danh sách thì hỏi lại.
 - Với lệnh rõ ràng, chỉ xin xác nhận thêm khi CRM trả bản xem trước. Chỉ báo thành công khi có `applied` và số phiếu, số ảnh khớp. Nếu mất phản hồi, dùng `crm_action_status` với cùng requestId. Khi kết nối chỉ có `expense.add_photo`, thao tác này yêu cầu xác nhận từng ảnh cho một phiếu. Nhiều nhóm mã, nhiều ảnh ⇒ làm LẦN LƯỢT: bản xem trước của nhóm / ảnh này được xác nhận xong mới gọi nhóm / ảnh sau (xem trước bản sau thì token bản trước huỷ).
 - Ảnh thiếu mã hoặc đã hết hạn thì báo lý do. Khi kết nối chưa hỗ trợ gắn ảnh, hướng dẫn đính qua trang Thu chi. Với phiếu đang chờ xác nhận, tránh tạo thêm phiếu cho cùng một đơn hàng.

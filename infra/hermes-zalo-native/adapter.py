@@ -48,6 +48,8 @@ _SALE_NOTICE_PROMPT = (
     "và gọi crm_read_zalo_conversations chỉ với forwardRef cho từng tin hoặc ảnh. Album có ảnh chuyển tiếp thiếu mã "
     "hoặc ra phòng khác nhau thì hỏi lại trước khi tạo. matched: dùng tòa/phòng CRM để tạo việc qua task.create; "
     "choose_room: hỏi chọn phòng; ask_customer, ask_room hoặc thiếu mã: hỏi khách hoặc phòng. Hỏi người nhận nếu thiếu. "
+    "Khi chính người gửi nhờ lập phiếu chi lẻ kèm ảnh hoá đơn của lượt này, chuẩn bị từng ảnh (tối đa 6) bằng zalo_stage_voucher_photo "
+    "rồi gửi photos ngay trong expense.create: phiếu và ảnh ghi cùng một lần sau «ok». "
     "Khi chính người gửi chỉ nhờ bổ sung ảnh chứng từ cho phiếu thu chi đã tạo, lấy mã zimg_ của ảnh họ chỉ trong cuộc trò chuyện "
     "và chuẩn bị từng ảnh bằng zalo_stage_voucher_photo, rồi gọi expense.attach_photos một lần cho tất cả phiếu. "
     "Dùng đúng phiếu đã có mã từ kết quả CRM. Nếu ảnh hoặc phiếu chưa rõ thì hỏi chọn. "
@@ -604,7 +606,8 @@ def reject_uncorrelated_send(args, chat_id, platform_name, config):
 def register(ctx):
     tool = "zalo_stage_voucher_photo"
     description = ("Chuẩn bị ảnh Zalo theo mã zimg_ từ tin ảnh khi người gửi yêu cầu gắn chứng từ. "
-                   "Trả photoRef, sha256, mime, bytes cho danh sách photos của expense.attach_photos. "
+                   "Trả photoRef, sha256, mime, bytes cho danh sách photos của expense.create (lập phiếu chi kèm ảnh) "
+                   "hoặc expense.attach_photos (bổ sung ảnh cho phiếu đã có). "
                    "Chỉ báo đã gắn khi CRM trả applied.")
     ctx.register_tool(name=tool, toolset="ihome_zalo_photos", handler=_stage_voucher_photo, check_fn=check_requirements,
                       description=description, schema={"name": tool, "description": description, "parameters": {

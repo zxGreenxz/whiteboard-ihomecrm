@@ -1,9 +1,9 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2088,
-  "soFileDocBangFs": 530,
-  "tongLoiGoi": 1461,
+  "tongSoFileTest": 2091,
+  "soFileDocBangFs": 531,
+  "tongLoiGoi": 1462,
   "khongPhanLoaiDuoc": 636,
   "theoLoai": {
     "ma-nguon": {
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 233,
+      "soFile": 234,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -2335,6 +2335,14 @@
     },
     {
       "file": "infra/hermes-broker/customer-options-v7.test.mjs",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "infra/hermes-broker/expense-create-photos.test.mjs",
       "soGoi": 1,
       "loai": {
         "sql": 1
