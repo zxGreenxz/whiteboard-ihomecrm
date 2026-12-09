@@ -1130,6 +1130,42 @@ test('Đợt 2 A3 (M4b) + B5: a listener re-attached between the photos and the 
   assert.deepEqual(statementNotes(f), ['native_statement_not_issued reason=photos_unavailable photos=0 path=text_first merged=no']);
 });
 
+// Review lượt 3 (R1): ảnh và chữ cùng nhận trên listener CŨ, gắn lại xảy ra SAU cả hai nhưng TRƯỚC lần poll. Số chừa lúc gắn lại
+// nằm sau cả hai tin nên adjacent() vẫn đúng: chỉ phép so nguồn ở photosBefore (M4b) chặn mục 3 cấp lệnh qua listener mới bằng
+// ảnh của listener cũ.
+test('Đợt 2 R1 (M4b): an intent text received on the OLD listener right after its photos, re-attached before the poll, is photos_unavailable with no RPC', async t => {
+  const { f, drafts, orders } = await looseFixture(t);
+  await photosAlone(f);
+  f.advance(1_000);
+  await f.session.capture(text(f, 't2', intentLine));   // listener 1, liền sau ảnh
+  f.reattach();                                         // gắn lại trước lần poll kế tiếp
+  assert.equal((await f.receive()).data.status, 'empty', 'photos of the old listener are not usable: the text waits for new ones');
+  f.advance(15_000);
+  const { event } = (await f.receive()).data;
+  assert.equal(event.messageId, 't2');
+  assert.equal(event.statementOrderId, undefined); assert.equal(event.statementConfirm, undefined);
+  assert.equal(event.statementReason, 'photos_unavailable');
+  assert.deepEqual([drafts.length, orders.length], [0, 0]);
+  assert.deepEqual(statementNotes(f), ['native_statement_not_issued reason=photos_unavailable photos=0 path=text_first merged=no']);
+});
+
+test('Đợt 2 R1 (Reply): a Reply order received on the OLD listener, re-attached before the poll, gets no order and no RPC', async t => {
+  const { f, drafts, orders } = await looseFixture(t);
+  const photos = await photosAlone(f);
+  f.advance(1_000);
+  const reply = text(f, 't3', orderCaption);
+  reply.data.quote = { ownerId: channel.pairedUid, globalMsgId: '101', ts: photos.sentAt };
+  await f.session.capture(reply);                       // listener 1
+  f.reattach();                                         // gắn lại trước lần poll kế tiếp
+  const { event } = (await f.receive()).data;
+  assert.equal(event.messageId, 't3');
+  assert.equal(event.statementOrderId, undefined);
+  // Hành vi sẵn có của đường Trả lời (không đổi ở lượt này): kết nối đã đổi lúc giao ⇒ server_unavailable.
+  assert.equal(event.statementReason, 'server_unavailable');
+  assert.deepEqual([drafts.length, orders.length], [0, 0]);
+  assert.deepEqual(statementNotes(f), ['native_statement_not_issued reason=server_unavailable photos=0 path=reply merged=no']);
+});
+
 test('Đợt 2 A3 (M10): an intent text that went alone never links to photos received on a re-attached listener', async t => {
   const { f, drafts } = await looseFixture(t);
   await f.session.capture(text(f, 't1', intentLine));
