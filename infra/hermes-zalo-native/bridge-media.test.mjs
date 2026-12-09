@@ -8,7 +8,8 @@ import { createHash } from 'node:crypto';
 import { createNativeBridge } from '../../worker/lib/hermes-native-bridge.js';
 import { ownerVoiceTranscriber } from '../../worker/lib/hermes-native-voice.js';
 import { isDirectExpenseStatementOrder, isExpenseStatementIntent, isStatementConfirmation, registerZaloStatementOrder, registerZaloStatementDraft,
-  confirmZaloStatement, recordZaloStatementPreview, statementPreviewLine, STATEMENT_CONFIRM_BASES, STATEMENT_CONFIRM_PARTICLES } from '../../worker/lib/hermes-native-statement.js';
+  confirmZaloStatement, recordZaloStatementPreview, statementPreviewLine, STATEMENT_CONFIRM_BASES, STATEMENT_CONFIRM_PARTICLES,
+  statementGroupIssue, STATEMENT_REASONS, STATEMENT_PHOTO_COUNT, STATEMENT_PHOTO_MAX_BYTES } from '../../worker/lib/hermes-native-statement.js';
 import { createNativeJournal, nativeDigest } from '../../worker/lib/hermes-native-journal.js';
 import { exifOrientation, imageDetails, loadNativePhoto, NATIVE_PHOTO_MAX_BYTES, stripImageMetadata } from '../../worker/lib/hermes-native-media.js';
 
@@ -384,44 +385,60 @@ test('paired direct album registers actual photo bytes and caption with the auth
   assert.equal(observed.length, 1);
 });
 
-test('coalesced text, forwarded captions, mixed albums, missing or duplicate images never grant a statement order', async t => {
-  for (const variant of ['follow-up', 'forwarded', 'mixed', 'unkeyed', 'one', 'same', 'failed', 'negated', 'changed']) {
-    const calls = [];
+// Đợt 2 (09/12/2026): tư cách mang lệnh không còn dựa vào siêu dữ liệu album; nhóm không đủ tư cách mang một mã lý do đóng.
+// Kỳ vọng: 'order' (lệnh thẳng), 'draft' (lệnh chờ xác nhận), mã lý do, hoặc null (không có ý lập phiếu ⇒ sự kiện thường).
+test('Đợt 2: captions, follow-ups and album keys; mixed or missing keys no longer block, every refusal carries one closed reason', async t => {
+  const expected = { 'follow-up': 'draft', forwarded: null, mixed: 'order', unkeyed: 'order', one: 'photo_count', same: 'duplicate_photos',
+    failed: 'photo_failed', negated: null, changed: 'text_unclear' };
+  for (const [variant, outcome] of Object.entries(expected)) {
     const serve = url => variant === 'failed' && String(url).includes('second') ? () => new Response(null, { status: 404 })
       : statementMedia(variant === 'same' ? 'first' : url);
-    const f = await fixture(t, { serve, registerStatementOrder: async order => { calls.push(order); return orderId; } });
-    await f.receive();
+    const { f, drafts, orders } = await looseFixture(t, { serve });
     const caption = variant === 'follow-up' ? '' : variant === 'negated' ? orderCaption + ' Khoan ghi.' : orderCaption;
     const first = albumFrame(variant === 'unkeyed' ? undefined : 'A', 0);
+    // A forwarded photo's caption is the customer's text, never the sender's instruction.
     if (variant === 'forwarded') first.extra.fw = true;
     await f.session.capture(photo(f, 'first', { ...first, caption }));
     if (variant !== 'one') await f.session.capture(photo(f, 'second', albumFrame(variant === 'unkeyed' ? undefined : variant === 'mixed' ? 'B' : 'A', 1)));
     if (variant === 'follow-up' || variant === 'changed') await f.session.capture(text(f, 'command2', variant === 'follow-up' ? orderCaption : 'khoan ghi'));
     await f.flush(); f.advance(3000);
     const { event } = (await f.receive()).data;
-    assert.ok(event, variant); assert.equal(event.statementOrderId, undefined, variant); assert.deepEqual(calls, [], variant);
+    assert.ok(event, variant);
+    assert.equal(event.statementOrderId, outcome === 'order' ? orderId : outcome === 'draft' ? draftId : undefined, variant);
+    assert.equal(event.statementReason, outcome === 'order' || outcome === 'draft' ? undefined : outcome ?? undefined, variant);
+    assert.equal(orders.length, outcome === 'order' ? 1 : 0, variant);
+    assert.equal(drafts.length, outcome === 'draft' ? 1 : 0, variant);
+    const notes = f.faults.filter(code => code.startsWith('native_statement_'));
+    assert.deepEqual(notes, outcome === null ? [] : [outcome === 'order' || outcome === 'draft'
+      ? `native_statement_issued kind=${outcome} photos=2 path=${outcome === 'order' ? 'caption' : 'photo_first'} merged=yes`
+      : `native_statement_not_issued reason=${outcome} photos=${variant === 'one' ? 1 : 2} path=${variant === 'changed' ? 'photo_first' : 'caption'} merged=yes`], variant);
   }
 });
 
-test('only two declared complementary frames authorize captions, pending replies or later album replies', async t => {
+test('Đợt 2: provider album fields only group and order photos; a declared total that disagrees or a conflicting repeat still refuses', async t => {
   const layout = '1756181928641';
+  // [variant, first frame, second frame, reason or null (eligible)]
   const frames = [
-    ['third late', albumFrame(layout, 0, 3), albumFrame(layout, 1, 3)],
-    ['layout alone', { layout }, { layout }],
-    ['missing index', albumFrame(layout, 0), { layout, extra: { totalItemInGroup: 2 } }],
-    ['missing total', { layout, extra: { idInGroup: 0 } }, albumFrame(layout, 1)],
-    ['duplicate index', albumFrame(layout, 0), albumFrame(layout, 0)],
-    ['out-of-range index', albumFrame(layout, 1), albumFrame(layout, 2)],
-    ['duplicate ID', albumFrame(layout, 0), albumFrame(layout, 1)],
-    ['conflicting repeat of same ID', albumFrame(layout, 0), albumFrame(layout, 1)],
-    ['inconsistent total', albumFrame(layout, 0, 3), albumFrame(layout, 1)],
-    ['invalid total', albumFrame(layout, 0, '2 photos'), albumFrame(layout, 1)],
-    ['invalid group flag', albumFrame(layout, 0), { layout, extra: { ...albumFrame(layout, 1).extra, isGroupLayout: 0 } }],
-    ['embedded counters alone', { layout }, { layout }],
-    ['disagreeing embedded count', albumFrame(layout, 0), albumFrame(layout, 1)],
-    ['wrong layout', albumFrame(layout, 0), { layout, extra: { ...albumFrame('other', 1).extra } }],
+    ['third late', albumFrame(layout, 0, 3), albumFrame(layout, 1, 3), 'photo_count'],
+    ['layout alone', { layout }, { layout }, null],
+    ['no metadata', {}, {}, null],
+    ['missing index', albumFrame(layout, 0), { layout, extra: { totalItemInGroup: 2 } }, null],
+    ['missing total', { layout, extra: { idInGroup: 0 } }, albumFrame(layout, 1), null],
+    ['string counters', albumFrame(layout, '0', '2'), albumFrame(layout, '1', '2'), null],
+    ['duplicate index', albumFrame(layout, 0), albumFrame(layout, 0), null],
+    ['out-of-range index', albumFrame(layout, 1), albumFrame(layout, 2), null],
+    ['duplicate ID', albumFrame(layout, 0), albumFrame(layout, 1), 'photo_count'],
+    ['same-instant repeat of same ID', albumFrame(layout, 0), albumFrame(layout, 1), null],
+    ['repeat of same ID at another time', albumFrame(layout, 0), albumFrame(layout, 1), 'photo_conflict'],
+    ['inconsistent total', albumFrame(layout, 0, 3), albumFrame(layout, 1), 'photo_count'],
+    ['invalid total', albumFrame(layout, 0, '2 photos'), albumFrame(layout, 1), null],
+    ['invalid group flag', albumFrame(layout, 0), { layout, extra: { ...albumFrame(layout, 1).extra, isGroupLayout: 0 } }, null],
+    ['embedded counters alone', { layout }, { layout }, null],
+    ['disagreeing embedded count', albumFrame(layout, 0), albumFrame(layout, 1), 'photo_count'],
+    ['wrong layout', albumFrame(layout, 0), { layout, extra: { ...albumFrame('other', 1).extra } }, null],
   ];
-  for (const [variant, a, b] of frames) for (const mode of ['caption', 'pending', 'cached']) {
+  const refs = ['zimg_' + 'a'.repeat(32), 'zimg_' + 'b'.repeat(32)];
+  for (const [variant, a, b, reason] of frames) for (const mode of ['caption', 'pending', 'cached']) {
     const calls = [];
     const f = await fixture(t, { serve: statementMedia, registerStatementOrder: async order => { calls.push(order); return orderId; } });
     await f.receive();
@@ -434,26 +451,67 @@ test('only two declared complementary frames authorize captions, pending replies
     }
     if (variant === 'disagreeing embedded count') second.data.content.params = JSON.stringify(albumFrame(layout, 1, 3).extra);
     await f.session.capture(first);
-    if (variant === 'conflicting repeat of same ID') await f.session.capture(photo(f, '101', b));
+    if (variant.startsWith('same-instant repeat')) await f.session.capture(photo(f, '101', b));
+    if (variant.startsWith('repeat of same ID')) await f.session.capture({ ...photo(f, '101', b), data: { ...photo(f, '101', b).data, ts: String(f.clock.at + 1) } });
     await f.session.capture(second);
     if (mode === 'pending') await f.session.capture(reply);
     await f.flush(); f.advance(31000);
     const { event } = (await f.receive()).data, context = variant + ' ' + mode;
     assert.ok(event, context);
-    assert.equal(event.statementOrderId, undefined, context);
-    assert.equal(event.statementAlbum, undefined, context);
-    await f.ack(event.id);
     if (mode === 'cached') {
+      assert.equal(event.statementOrderId, undefined, context); assert.equal(event.statementReason, undefined, context);
+      assert.equal(event.statementAlbum, reason ? undefined : true, context);
+      await f.request('/v1/ack', { generation: channel.generation, eventId: event.id, status: 'accepted', statementPhotoRefs: refs });
       await f.session.capture(reply);
-      assert.equal((await f.receive()).data.event.statementOrderId, undefined, context);
+      const answer = (await f.receive()).data.event;
+      assert.equal(answer.statementOrderId, reason ? undefined : orderId, context);
+      assert.equal(answer.statementReason, reason ?? undefined, context);
+      if (!reason) assert.deepEqual(answer.statementCachedPhotos.map(row => row.photoRef), refs, context);
+      await f.ack(answer.id);
+    } else {
+      assert.equal(event.statementOrderId, reason ? undefined : orderId, context);
+      assert.equal(event.statementReason, reason ?? undefined, context);
+      assert.equal(event.statementAlbum, undefined, context);
+      await f.ack(event.id);
     }
+    if (!reason) assert.deepEqual(calls.map(order => order.providerMessageId), [mode === 'caption' ? '101' : '103'], context);
     if (variant === 'third late') {
       await f.session.capture(photo(f, '104', { ...albumFrame(layout, 2, 3), caption: orderCaption }));
       await f.flush(); f.advance(3100);
-      assert.equal((await f.receive()).data.event.statementOrderId, undefined);
+      const late = (await f.receive()).data.event;
+      assert.equal(late.statementOrderId, undefined); assert.equal(late.statementReason, 'photo_count');
     }
-    assert.equal(calls.length, 0, context);
+    if (reason) assert.equal(calls.length, 0, context);
   }
+});
+
+test('Đợt 2: statementGroupIssue returns one closed reason and reads no album field except a self-declared total', () => {
+  const session = { id: 'active' };
+  const frame = (id, extra = {}) => ({ messageId: id, sentAt: 1, sourceNote: null, directCaption: '', session, state: 'ready',
+    bytes: Buffer.alloc(8), sha256: id.padStart(64, '0'), layout: null, idInGroup: null, declaredTotal: [], arrivedAt: 0, ...extra });
+  const issue = (photos, options = {}) => statementGroupIssue(photos, { session, settleMs: 3000, ...options });
+  assert.equal(issue([frame('1'), frame('2', { arrivedAt: 3000 })]), null);
+  assert.equal(issue([frame('1', { layout: 'L', idInGroup: 7 }), frame('2', { layout: 'L', arrivedAt: 60_000, declaredTotal: [2, 0, 1] })]), null);
+  const cases = [
+    [[frame('1')], 'photo_count'], [[frame('1'), frame('2'), frame('3')], 'photo_count'],
+    [[frame('1', { declaredTotal: [3] }), frame('2')], 'photo_count'],
+    [[frame('1', { sourceNote: '[Nội dung Zalo chuyển tiếp, ảnh 1. …]' }), frame('2')], 'forwarded'],
+    [[frame('1'), frame('2', { directCaption: null })], 'forwarded'],
+    [[frame('1'), frame('2', { session: { id: 'previous' } })], 'photo_conflict'],
+    [[frame('1'), frame('1', { sha256: '2'.padStart(64, '0') })], 'photo_conflict'],
+    [[frame('1'), frame('2', { state: 'error', bytes: null })], 'photo_failed'],
+    [[frame('1'), frame('2', { bytes: { length: STATEMENT_PHOTO_MAX_BYTES + 1 } })], 'photo_too_large'],
+    [[frame('1'), frame('2', { sha256: '1'.padStart(64, '0') })], 'duplicate_photos'],
+    [[frame('1'), frame('2', { arrivedAt: 3001 })], 'photos_apart'],
+    [[frame('1', { layout: 'L' }), frame('2', { layout: 'M', arrivedAt: 3001 })], 'photos_apart'],
+  ];
+  for (const [photos, reason] of cases) {
+    assert.equal(issue(photos), reason, reason);
+    assert.ok(STATEMENT_REASONS.includes(reason));
+  }
+  assert.equal(issue([frame('1'), frame('2')], { conflict: true }), 'photo_conflict');
+  assert.equal(issue([frame('1'), frame('2')], { session: null }), 'server_unavailable');
+  assert.equal(STATEMENT_PHOTO_COUNT, 2);
 });
 
 test('the same caption repeated on provider album frames registers one order; different captions register none', async t => {
@@ -495,7 +553,8 @@ test('a direct reply uses the actual author, ID and timestamp of its pending alb
 });
 
 test('a reply after ACK and restart restores only the confirmed album manifest once; expired or rejected receipts cannot authorize', async t => {
-  for (const variant of ['restart', 'expired', 'rejected', 'legacy manifest', 'repeated manifest slot', 'repeated manifest ID']) {
+  for (const variant of ['restart', 'expired', 'rejected', 'legacy v1 manifest', 'legacy v2 manifest', 'repeated manifest photo',
+    'repeated manifest ID', 'extra manifest key']) {
     const calls = [], registerStatementOrder = async order => { calls.push(order); return orderId; };
     const initial = await fixture(t, { serve: statementMedia, registerStatementOrder });
     await initial.receive();
@@ -511,10 +570,14 @@ test('a reply after ACK and restart restores only the confirmed album manifest o
     await initial.bridge.close();
     if (variant.includes('manifest')) {
       const journal = createNativeJournal(initial.config.stateRoot, channel), anchor = journal.get('inbound', album.id);
-      const rows = JSON.parse(anchor.text.slice('native.expense.album.v2 '.length));
-      if (variant === 'repeated manifest slot') rows[1].idInGroup = rows[0].idInGroup;
+      assert.ok(anchor.text.startsWith('native.expense.album.v3 '));
+      const rows = JSON.parse(anchor.text.slice('native.expense.album.v3 '.length));
+      if (variant === 'repeated manifest photo') rows[1].sha256 = rows[0].sha256;
       if (variant === 'repeated manifest ID') rows[1].messageId = rows[0].messageId;
-      const version = variant === 'legacy manifest' ? 1 : 2;
+      if (variant === 'extra manifest key') rows[0].layout = 'L1';
+      // v2 (Đợt 3) carried the provider album fields; after the upgrade it never grants again.
+      if (variant === 'legacy v2 manifest') rows.forEach((row, index) => Object.assign(row, { layout: 'L1', idInGroup: index, totalItemInGroup: 2 }));
+      const version = variant === 'legacy v1 manifest' ? 1 : variant === 'legacy v2 manifest' ? 2 : 3;
       const manifest = `native.expense.album.v${version} ` + JSON.stringify(rows);
       journal.update('inbound', anchor.id, { ...anchor, text: manifest, digest: nativeDigest([anchor.messageId, anchor.sentAt, manifest]) });
     }
@@ -528,7 +591,8 @@ test('a reply after ACK and restart restores only the confirmed album manifest o
     }
     const received = await reply('103');
     if (variant !== 'restart') {
-      assert.equal(received.statementOrderId, undefined); assert.deepEqual(calls, []); continue;
+      assert.equal(received.statementOrderId, undefined, variant); assert.deepEqual(calls, [], variant);
+      assert.equal(received.statementReason, 'photos_unavailable', variant); continue;
     }
     assert.equal(received.statementOrderId, orderId);
     assert.deepEqual(received.statementCachedPhotos, album.media.map(({ sha256, mime, bytes }, index) =>
@@ -555,9 +619,9 @@ const sqlDraft = async ({ providerMessageId: anchor, sentAt, text, messages }) =
     new Set(messages.map(value => value.messageId)).size === messages.length;
   return accepted ? draftId : null;
 };
-const looseFixture = async (t, { draft = sqlDraft, confirm, order, record, sendIds, config } = {}) => {
+const looseFixture = async (t, { draft = sqlDraft, confirm, order, record, sendIds, config, serve = statementMedia } = {}) => {
   const drafts = [], orders = [], confirms = [], records = [];
-  const f = await fixture(t, { config, serve: statementMedia, sendIds,
+  const f = await fixture(t, { config, serve, sendIds,
     registerStatementOrder: async value => { orders.push(value); return order === undefined ? orderId : order; },
     registerStatementDraft: async value => { drafts.push(value); return draft(value); },
     recordStatementPreview: async value => { records.push(value); return record ? record(value) : draftId; },
@@ -624,26 +688,42 @@ test('Đợt 3 TC2: loose text typed BEFORE the album waits for it and becomes o
   assert.ok(f.journal().every(record => record.status === 'accepted'));
 });
 
-test('Đợt 3 TC2: an intent text whose hold expires goes alone, and an album within five minutes still becomes a draft', async t => {
-  for (const gap of [60_000, 301_000]) {
+// Đợt 2: giữ 15 giây (không còn 60); chữ đã đi một mình thì nhóm ảnh tới trong 5 phút chỉ cần gom xong, không chờ 30 giây.
+test('Đợt 2/Đợt 3 TC2: an intent text whose 15-second hold expires goes alone; photos within five minutes only settle and become a draft', async t => {
+  const typed = 'làm phiếu chi bảng kê tháng này giúp anh';
+  for (const gap of [20_000, 301_000]) {
     const { f, drafts } = await looseFixture(t);
-    await f.session.capture(text(f, 't1', 'làm phiếu chi bảng kê tháng này giúp anh'));
-    f.advance(59_000);
-    assert.equal((await f.receive()).data.status, 'empty');
-    f.advance(1_000);
+    await f.session.capture(text(f, 't1', typed));
+    const typedAt = f.clock.at;
+    f.advance(14_999);
+    assert.equal((await f.receive()).data.status, 'empty', 'held while photos may follow');
+    f.advance(1);
     const alone = (await f.receive()).data.event;
     assert.equal(alone.messageId, 't1'); assert.equal(alone.statementOrderId, undefined);
+    assert.equal(alone.statementReason, 'no_photos');
+    assert.ok(f.faults.includes('native_statement_not_issued reason=no_photos photos=0 path=text_first merged=no'));
     await f.ack(alone.id);
-    f.advance(gap - 60_000);
+    f.advance(gap - 15_000);
     assert.equal((await f.receive()).data.status, 'empty', 'the adapter keeps declaring photos');
+    const photosAt = f.clock.at;
     await album(f);
-    f.advance(31_000);
-    const { event } = (await f.receive()).data;
+    f.advance(2_990);
+    assert.equal((await f.receive()).data.status, 'empty', 'the group settles first');
+    f.advance(10);
     if (gap <= 300_000) {
+      const { event } = (await f.receive()).data;
+      assert.equal(f.clock.at - typedAt, gap + 3_010, 'delivered once the group settled, not after the 30-second command wait');
       assert.equal(event.statementOrderId, draftId); assert.equal(event.statementConfirm, true);
-      assert.equal(event.text, 'làm phiếu chi bảng kê tháng này giúp anh');
-      assert.deepEqual(drafts[0].messages.map(row => row.messageId), ['t1']);
-    } else { assert.equal(event.statementOrderId, undefined); assert.deepEqual(drafts, []); }
+      assert.equal(event.text, typed); assert.equal(event.media.length, 2);
+      assert.deepEqual(drafts, [{ senderUid: channel.pairedUid, providerMessageId: '102', sentAt: photosAt + 10, text: typed,
+        photos: event.media.map(({ sha256, mime, bytes }) => ({ sha256, mime, bytes })), messages: [{ messageId: 't1', sentAt: typedAt }] }]);
+      assert.ok(f.faults.includes('native_statement_issued kind=draft photos=2 path=text_first merged=no'));
+    } else {
+      assert.equal((await f.receive()).data.status, 'empty', 'outside the window the group waits for a typed command');
+      f.advance(27_000);
+      const { event } = (await f.receive()).data;
+      assert.equal(event.statementOrderId, undefined); assert.equal(event.statementReason, undefined); assert.deepEqual(drafts, []);
+    }
   }
 });
 
@@ -743,6 +823,199 @@ test('Đợt 3 TC9: text without intent, negated, forwarded or quoted text with 
     assert.deepEqual(orders, [], variant);
     assert.equal(drafts.length, variant === 'draft refused' ? 1 : 0, variant);
   }
+});
+
+// ── Đợt 2 (09/12/2026): chữ và ảnh luôn đi cùng nhau; tư cách không phụ thuộc siêu dữ liệu album ──
+const intentLine = 'lập phiếu chi theo bảng kê này giúp anh';
+const incidentLayout = '1765181949008';
+const twoPhotos = async (f, frame = () => ({}), { gap = 1, forwardFirst = false, count = 2 } = {}) => {
+  for (let index = 0; index < count; index++) {
+    const message = photo(f, `10${index + 1}`, { ...frame(index), url: `https://photo-stal.zdn.vn/${['first', 'second', 'third'][index]}.jpg` });
+    if (forwardFirst && index === 0) message.data.fw = true;
+    await f.session.capture(message);
+    if (index < count - 1) f.advance(gap);
+  }
+  await f.flush();
+};
+
+test('Đợt 2 sự cố 08/12: intent text then two photos 0.7 s later is ONE event with a draft, with no, string or standard album fields', async t => {
+  const variants = {
+    'no album metadata': () => ({}),
+    'string counters': index => ({ layout: incidentLayout, extra: { groupLayoutId: incidentLayout, isGroupLayout: '1',
+      idInGroup: String(index), totalItemInGroup: '2' } }),
+    'standard frames': index => albumFrame(incidentLayout, index),
+  };
+  for (const [variant, frame] of Object.entries(variants)) {
+    const { f, drafts, orders } = await looseFixture(t);
+    await f.session.capture(text(f, 't1', intentLine));
+    const typedAt = f.clock.at;
+    f.advance(700);
+    await twoPhotos(f, frame);
+    f.advance(2_999);
+    assert.equal((await f.receive()).data.status, 'empty', variant + ': the text never leaves without the settling photos');
+    f.advance(1);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.text, intentLine, variant); assert.equal(event.parts, 3, variant); assert.equal(event.media.length, 2, variant);
+    assert.equal(event.statementOrderId, draftId, variant); assert.equal(event.statementConfirm, true, variant);
+    assert.equal(event.statementReason, undefined, variant);
+    assert.deepEqual(orders, [], variant);
+    assert.deepEqual(drafts, [{ senderUid: channel.pairedUid, providerMessageId: '102', sentAt: typedAt + 701, text: intentLine,
+      photos: event.media.map(({ sha256, mime, bytes }) => ({ sha256, mime, bytes })), messages: [{ messageId: 't1', sentAt: typedAt }] }], variant);
+    assert.equal(new Set(drafts[0].photos.map(row => row.sha256)).size, 2);
+    assert.deepEqual(f.faults.filter(code => code.startsWith('native_statement_')),
+      ['native_statement_issued kind=draft photos=2 path=text_first merged=yes'], variant);
+    // One shape line per received photo: field kinds only — never a value, UID, URL or text.
+    const shapes = f.faults.filter(code => code.startsWith('native_photo_shape '));
+    assert.equal(shapes.length, 2, variant);
+    assert.doesNotMatch(shapes.join('\n'), new RegExp(`${incidentLayout}|zdn|http|${channel.pairedUid}|${channel.ownUid}|phiếu|\\bx[0-9]`), variant);
+    const kind = { 'no album metadata': 'absent', 'string counters': 'string', 'standard frames': 'number' }[variant];
+    assert.match(shapes[0], new RegExp(`^native_photo_shape group=\\{groupLayoutId:(absent|string),isGroupLayout:(absent|string|number),` +
+      `idInGroup:${kind},totalItemInGroup:${kind}\\} data=\\{`), variant);
+    assert.match(shapes[0], variant === 'no album metadata' ? / extraData=absent / : / extraData=json\{groupMediaMsg:\{groupLayoutId:string\}\} /, variant);
+    await f.ack(event.id);
+    assert.equal((await f.receive()).data.status, 'empty', variant + ': nothing else is delivered');
+  }
+});
+
+test('Đợt 2: an ineligible group still travels in ONE event with the intent text, one closed reason, no order and one log line', async t => {
+  const cases = { forwarded: 'forwarded', 'one photo': 'photo_count', 'three photos': 'photo_count', 'same image': 'duplicate_photos',
+    'download failed': 'photo_failed', 'photos apart': 'photos_apart', 'registrar throws': 'server_unavailable', 'registrar refuses': 'server_refused' };
+  for (const [variant, reason] of Object.entries(cases)) {
+    const serve = url => variant === 'download failed' && String(url).includes('second') ? () => new Response(null, { status: 404 })
+      : statementMedia(variant === 'same image' ? 'first' : url);
+    const draft = variant === 'registrar throws' ? async () => { throw new Error('registrar down'); }
+      : variant === 'registrar refuses' ? async () => null : sqlDraft;
+    const { f, drafts, orders } = await looseFixture(t, { serve, draft });
+    await f.session.capture(text(f, 't1', intentLine));
+    f.advance(700);
+    const count = variant === 'one photo' ? 1 : variant === 'three photos' ? 3 : 2;
+    await twoPhotos(f, () => ({}), { count, gap: variant === 'photos apart' ? 5_000 : 1, forwardFirst: variant === 'forwarded' });
+    f.advance(3_000);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.media.length, count, variant);
+    assert.ok(event.text.endsWith(intentLine), variant);
+    assert.equal(event.statementOrderId, undefined, variant); assert.equal(event.statementConfirm, undefined, variant);
+    assert.equal(event.statementAlbum, undefined, variant);
+    assert.equal(event.statementReason, reason, variant);
+    assert.deepEqual(orders, [], variant);
+    assert.equal(drafts.length, variant.startsWith('registrar') ? 1 : 0, variant);
+    assert.deepEqual(f.faults.filter(code => /^native_statement_(not_)?issued /.test(code)),
+      [`native_statement_not_issued reason=${reason} photos=${count} path=text_first merged=yes`], variant);
+    if (variant === 'registrar throws') assert.ok(f.faults.includes('native_statement_draft_unavailable'));
+    await f.ack(event.id);
+    assert.equal((await f.receive()).data.status, 'empty', variant + ': the text is not delivered a second time');
+  }
+});
+
+test('Đợt 2: photos first, the intent text typed within 30 seconds joins the same event and draft', async t => {
+  const { f, drafts } = await looseFixture(t);
+  await twoPhotos(f);
+  const photosAt = f.clock.at;
+  f.advance(20_000);
+  assert.equal((await f.receive()).data.status, 'empty');
+  await f.session.capture(text(f, 't2', intentLine));
+  f.advance(3_000);
+  const { event } = (await f.receive()).data;
+  assert.equal(event.text, intentLine); assert.equal(event.statementOrderId, draftId); assert.equal(event.statementConfirm, true);
+  assert.deepEqual(drafts.map(row => [row.providerMessageId, row.sentAt, row.messages]), [['102', photosAt, [{ messageId: 't2', sentAt: photosAt + 20_000 }]]]);
+  assert.ok(f.faults.includes('native_statement_issued kind=draft photos=2 path=photo_first merged=yes'));
+});
+
+test('Đợt 2 mục 3: photos already delivered alone, then an intent text within 2 minutes gets a draft for THAT group, once', async t => {
+  const refs = ['zimg_' + 'c'.repeat(32), 'zimg_' + 'd'.repeat(32)];
+  for (const variant of ['issued', 'race', 'text between', 'too old', 'no photo refs', 'ineligible group', 'restart']) {
+    const { f, drafts } = await looseFixture(t, { serve: variant === 'ineligible group' ? () => statementMedia('first') : statementMedia });
+    await twoPhotos(f);
+    f.advance(30_000);
+    const { event: photos } = (await f.receive()).data;
+    assert.equal(photos.statementOrderId, undefined, variant); assert.equal(photos.statementReason, undefined, variant);
+    assert.equal(photos.statementAlbum, variant === 'ineligible group' ? undefined : true, variant);
+    const anchorAt = photos.sentAt + 1;
+    await f.request('/v1/ack', { generation: channel.generation, eventId: photos.id, status: 'accepted',
+      ...(variant === 'no photo refs' ? {} : { statementPhotoRefs: refs }) });
+    if (variant === 'text between') {
+      await f.session.capture(text(f, 't1', 'phòng 101 hư vòi nước'));
+      await f.ack((await f.receive()).data.event.id);
+    }
+    f.advance(variant === 'too old' ? 121_000 : 5_000);
+    let g = f, written = drafts;
+    if (variant === 'restart') {
+      // RAM only: after a restart the group is no longer linked to a later text (the reply path still works).
+      await f.bridge.close();
+      ({ f: g, drafts: written } = await looseFixture(t, { config: f.config }));
+    }
+    await g.session.capture(text(g, 't2', intentLine));
+    const typedAt = g.clock.at;
+    if (variant === 'race') {
+      const answers = await Promise.all([g.receive(), g.receive()]);
+      assert.deepEqual(answers.map(answer => answer.data.status).sort(), ['empty', 'message']);
+    }
+    let reply = variant === 'race' ? null : (await g.receive()).data;
+    if (variant === 'too old' || variant === 'restart' || variant === 'text between') {
+      assert.equal(reply.status, 'empty', variant + ': nothing usable before it, so the text waits for new photos');
+      g.advance(15_000);
+      reply = (await g.receive()).data;
+    }
+    if (variant === 'issued' || variant === 'race') {
+      assert.equal(drafts.length, 1, variant);
+      assert.deepEqual(drafts[0], { senderUid: channel.pairedUid, providerMessageId: '102', sentAt: anchorAt, text: intentLine,
+        photos: photos.media.map(({ sha256, mime, bytes }) => ({ sha256, mime, bytes })), messages: [{ messageId: 't2', sentAt: typedAt }] });
+      assert.ok(f.faults.includes('native_statement_issued kind=draft photos=2 path=photo_first merged=no'), variant);
+      if (variant === 'issued') {
+        assert.equal(reply.event.statementOrderId, draftId); assert.equal(reply.event.statementConfirm, true);
+        assert.deepEqual(reply.event.statementCachedPhotos, photos.media.map(({ sha256, mime, bytes }, index) => ({ photoRef: refs[index], sha256, mime, bytes })));
+        await f.ack(reply.event.id);
+        // The receipt is spent: a second intent text cannot issue a second order for the same photos.
+        await f.session.capture(text(f, 't3', intentLine));
+        assert.equal((await f.receive()).data.status, 'empty');
+        f.advance(15_000);
+        const again = (await f.receive()).data.event;
+        assert.equal(again.statementOrderId, undefined); assert.equal(again.statementReason, 'no_photos');
+        assert.equal(drafts.length, 1);
+      }
+      continue;
+    }
+    const reason = { 'text between': 'text_between', 'too old': 'photos_too_old', 'no photo refs': 'photos_unavailable',
+      'ineligible group': 'duplicate_photos', restart: 'no_photos' }[variant];
+    assert.equal(reply.event.messageId, 't2', variant);
+    assert.equal(reply.event.statementOrderId, undefined, variant); assert.equal(reply.event.statementReason, reason, variant);
+    assert.deepEqual(written, [], variant);
+    const path = variant === 'no photo refs' || variant === 'ineligible group' ? 'photo_first' : 'text_first';
+    assert.ok(g.faults.includes(`native_statement_not_issued reason=${reason} photos=${path === 'photo_first' ? 2 : 0} path=${path} merged=no`), variant);
+  }
+});
+
+test('Đợt 2: a racing poll, a listener restart or a worker restart never issues a second order for one photo group', async t => {
+  const { f, drafts } = await looseFixture(t);
+  await f.session.capture(text(f, 't1', intentLine));
+  f.advance(700);
+  await twoPhotos(f);
+  f.advance(3_000);
+  const answers = await Promise.all([f.receive(), f.receive(), f.receive()]);
+  assert.deepEqual(answers.map(answer => answer.data.status).sort(), ['empty', 'empty', 'message']);
+  assert.equal(drafts.length, 1);
+  const { event } = answers.find(answer => answer.data.status === 'message').data;
+  assert.equal(event.statementOrderId, draftId);
+  // Zalo re-delivers the same messages to a re-attached listener (new connection) before and after the ACK.
+  const again = f.reattach();
+  const replay = async session => {
+    await session.capture(text(f, 't1', intentLine));
+    await session.capture(photo(f, '101', {}));
+    await session.capture(photo(f, '102', { url: 'https://photo-stal.zdn.vn/second.jpg' }));
+    await f.flush(); f.advance(31_000);
+    assert.equal((await f.receive()).data.status, 'empty');
+  };
+  await replay(again);
+  await f.ack(event.id);
+  await replay(again);
+  await f.bridge.close();
+  const restart = await looseFixture(t, { config: f.config });
+  await restart.f.session.capture(text(restart.f, 't1', intentLine));
+  await restart.f.session.capture(photo(restart.f, '101', {}));
+  await restart.f.session.capture(photo(restart.f, '102', { url: 'https://photo-stal.zdn.vn/second.jpg' }));
+  await restart.f.flush(); restart.f.advance(31_000);
+  assert.equal((await restart.f.receive()).data.status, 'empty');
+  assert.equal(drafts.length + restart.drafts.length, 1);
 });
 
 // Đợt 3 C1/N2/N3: tin xem trước (có dòng xác nhận do máy chủ dựng, mô hình chép nguyên văn) được worker ghi nhận lúc gửi;

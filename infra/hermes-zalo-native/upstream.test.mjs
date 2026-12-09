@@ -1,5 +1,6 @@
 import { createNativeBridge } from '../../worker/lib/hermes-native-bridge.js';
 import { stripImageMetadata } from '../../worker/lib/hermes-native-media.js';
+import { STATEMENT_PHOTO_COUNT, STATEMENT_REASONS } from '../../worker/lib/hermes-native-statement.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -201,12 +202,13 @@ async function withMediaFixture(run, proxyOptions) {
   const channel = { accountId: '11111111-1111-4111-8111-111111111111', ownUid: '100', pairedUid: '200', mainUid: '200',
     profile: 'native-fixture', generation: '22222222-2222-4222-8222-222222222222', token: 'hzn_' + 'a'.repeat(64) };
   const journalRoot = path.join(root, 'journal');
-  const bridge = createNativeBridge({ config: { stateRoot: journalRoot, channels: [channel] }, media: { settleMs: 20, waitMs: 150 },
+  const bridge = createNativeBridge({ config: { stateRoot: journalRoot, channels: [channel] }, media: { settleMs: 20, waitMs: 150, intentHoldMs: 150 },
     fetchMedia: async url => url.includes('gone') ? new Response(null, { status: 404 })
       : new Response(url.includes('second-bill') ? SECOND_PHOTO : PHOTO, { headers: { 'content-type': 'image/jpeg' } }) });
   const sent = [];
   const session = bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => true,
     registerStatementOrder: async () => '33333333-3333-4333-8333-333333333333',
+    registerStatementDraft: async () => '44444444-4444-4444-8444-444444444444',
     api: { async sendMessage(...args) { sent.push(args); return { message: { msgId: 987654 }, attachment: [] }; } } });
   let proxy = null;
   try {
@@ -222,6 +224,7 @@ async function withMediaFixture(run, proxyOptions) {
       const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: root, TEMP: root, TMP: root,
         PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1', HERMES_HOME: profile, PROBE_UPSTREAM: upstream,
         PROBE_PLUGIN: path.resolve('infra/hermes-zalo-native'), PROBE_MODE: mode,
+        PROBE_STATEMENT_PHOTO_COUNT: String(STATEMENT_PHOTO_COUNT), PROBE_STATEMENT_REASONS: STATEMENT_REASONS.join(','),
         HERMES_ZALO_BRIDGE_URL: url, HERMES_ZALO_BRIDGE_TOKEN: channel.token, HERMES_ZALO_PROFILE: channel.profile,
         HERMES_ZALO_PAIRED_UID: channel.pairedUid, HERMES_ZALO_GENERATION: channel.generation };
       const child = spawn(process.env.HERMES_TEST_PYTHON, ['infra/hermes-zalo-native/upstream-probe.py'], { env, windowsHide: true });
@@ -322,6 +325,30 @@ test('real upstream adapter reuses both cached files when a direct reply selects
       }
     });
     assert.deepEqual(result, { restored: true, sameRefs: true, sameFiles: true });
+  });
+});
+
+// Đợt 2: ảnh không có siêu dữ liệu album đã giao một mình, chữ có ý gõ sau ⇒ lệnh chờ xác nhận khôi phục đúng hai file; chữ có ý
+// không còn ảnh nào ⇒ một dòng lý do và lời nhắc «chưa lập lệnh».
+test('real upstream adapter restores photos delivered alone for a later intent text and explains a refused intent in one line', upstreamRequired, async () => {
+  await withMediaFixture(async ({ probe, session, photo, message, journal, profile }) => {
+    fs.writeFileSync(path.join(profile, 'config.yaml'), JSON.stringify({ mcp_servers: { ihomecrm: {
+      url: 'http://127.0.0.1:3000/mcp', headers: { Authorization: 'Bearer hc_' + 'x'.repeat(43) } } } }));
+    const result = await probe('media-statement-after', async line => {
+      if (line === 'READY') {
+        await session.capture(photo('201', 'bill'));
+        await session.capture(photo('202', 'second-bill'));
+      }
+      if (line === 'GOT 1') {
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline && journal().some(([,status]) => status !== 'accepted'))
+          await new Promise(resolve => setTimeout(resolve, 25));
+        assert.deepEqual(journal(), [['201', 'accepted'], ['202', 'accepted']]);
+        await session.capture(message('203', 'webchat', 'lập phiếu chi theo bảng kê này giúp anh'));
+      }
+      if (line === 'GOT 2') await session.capture(message('204', 'webchat', 'lập phiếu chi theo bảng kê này giúp anh'));
+    });
+    assert.deepEqual(result, { restored: true, draftLine: true, reasonLine: true, prompts: true });
   });
 });
 

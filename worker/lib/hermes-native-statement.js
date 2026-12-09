@@ -1,6 +1,59 @@
 import { nativeId } from './hermes-native-config.js';
 
-// The capability is issued for a complete, directly captioned provider album.
+// Số ảnh của MỘT lệnh bảng kê. SQL (app_private.hermes_statement_photos_ok_v1) và connector (expense.statement_create) đang đòi đúng số
+// này; adapter giữ một bản sao (_STATEMENT_PHOTO_COUNT; upstream.test.mjs truyền số này cho probe đối chiếu, cùng tập STATEMENT_REASONS).
+// Đổi số ảnh: đổi ở đây, adapter, SQL, connector.
+export const STATEMENT_PHOTO_COUNT = 2;
+// Trần mỗi ảnh của lệnh (SQL hermes_statement_photos_ok_v1, /mcp/voucher-photo).
+export const STATEMENT_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+// Chữ gõ SAU ảnh làm chứng cứ của lệnh chờ xác nhận: SQL hermes_zalo_expense_statement_draft_v1 nhận mảnh chữ tới 2 phút sau ảnh neo.
+export const STATEMENT_TEXT_AFTER_PHOTOS_MS = 120_000;
+
+// Đợt 2 (09/12/2026, sự cố Zalo PC 08/12): tư cách mang lệnh bảng kê của một nhóm ảnh KHÔNG còn dựa vào siêu dữ liệu album của Zalo
+// (groupLayoutId / idInGroup / totalItemInGroup / isGroupLayout chỉ dùng để gom và xếp thứ tự; thiếu hay lệch kiểu không làm trượt).
+// Nhóm do worker tự gom (cùng khoá album, hoặc đến sát nhau trong settleMs) đủ tư cách khi: đúng STATEMENT_PHOTO_COUNT ảnh, mọi ảnh do
+// chính người đã ghép gửi TRỰC TIẾP trong phiên đang hoạt động (không chuyển tiếp / trích dẫn), tải xong, mỗi ảnh ≤ 5 MiB, sha256 khác nhau.
+// Trả mã lý do đóng (STATEMENT_REASONS) hoặc null. Một album tự khai tổng số ảnh khác (đọc được, ≥ 2) là album chưa đủ ⇒ photo_count.
+export const STATEMENT_REASONS = Object.freeze([
+  'photo_count',        // nhóm không đúng số ảnh (kể cả album tự khai số ảnh khác)
+  'forwarded',          // có ảnh chuyển tiếp / trích dẫn
+  'photo_conflict',     // ảnh nhận lặp không khớp (thời điểm, nguồn) hoặc phiên Zalo đổi giữa chừng
+  'photo_failed',       // có ảnh tải về lỗi
+  'photo_too_large',    // có ảnh quá STATEMENT_PHOTO_MAX_BYTES
+  'duplicate_photos',   // hai ảnh trùng sha256
+  'photos_apart',       // các ảnh không gửi cùng lúc (không cùng album, cách nhau quá settleMs)
+  'text_unclear',       // chữ không rõ ý lập phiếu (phủ định, hoãn, chú thích khác nhau, lẫn chữ chuyển tiếp)
+  'text_too_long',      // chữ vượt ngân sách một sự kiện
+  'no_photos',          // chữ có ý nhưng không có ảnh nào đi cùng
+  'text_between',       // có tin khác chen giữa lệnh và ảnh
+  'photos_too_old',     // ảnh đã giao quá xa trước lệnh (SQL chỉ nhận chữ ≤ 2 phút sau ảnh)
+  'photos_unavailable', // kênh không còn giữ bằng chứng của nhóm ảnh đã giao
+  'server_refused',     // CRM không cấp lệnh
+  'server_unavailable', // không tới được CRM / phiên Zalo không dùng được
+]);
+export function statementGroupIssue(photos, { session, settleMs, conflict = false } = {}) {
+  if (!Array.isArray(photos) || photos.length !== STATEMENT_PHOTO_COUNT ||
+      photos.some(photo => Array.isArray(photo?.declaredTotal) && photo.declaredTotal.some(total => total >= 2 && total !== photos.length))) return 'photo_count';
+  if (photos.some(photo => photo.sourceNote !== null || typeof photo.directCaption !== 'string')) return 'forwarded';
+  if (!session) return 'server_unavailable';
+  if (conflict || photos.some(photo => photo.session !== session || !nativeId(photo.messageId)) ||
+      new Set(photos.map(photo => photo.messageId)).size !== photos.length) return 'photo_conflict';
+  if (photos.some(photo => photo.state !== 'ready' || !photo.bytes)) return 'photo_failed';
+  if (photos.some(photo => photo.bytes.length > STATEMENT_PHOTO_MAX_BYTES)) return 'photo_too_large';
+  if (new Set(photos.map(photo => photo.sha256)).size !== photos.length) return 'duplicate_photos';
+  if (photos.some((photo, index) => index > 0 && !(photo.layout && photo.layout === photos[index - 1].layout) &&
+      !(Number.isFinite(settleMs) && photo.arrivedAt - photos[index - 1].arrivedAt <= settleMs))) return 'photos_apart';
+  return null;
+}
+
+// Ảnh neo của lệnh: ảnh gửi sau cùng (thời điểm nhà cung cấp); trùng thời điểm ⇒ vị trí album lớn hơn khi cả hai đọc được và khác
+// nhau, không thì ảnh đến sau. Mọi tin chữ / chú thích khác neo là chứng cứ đi kèm (SQL đòi khác neo).
+export function statementAnchor(photos) {
+  return photos.reduce((latest, photo) => !latest || photo.sentAt > latest.sentAt || photo.sentAt === latest.sentAt &&
+    !(Number.isInteger(photo.idInGroup) && Number.isInteger(latest.idInGroup) && photo.idInGroup < latest.idInGroup) ? photo : latest, null);
+}
+
+// The capability is issued for a directly sent photo group of the paired person.
 // Ordinary chat/media coalescing also accepts nearby text for convenience; its
 // temporal proximity is insufficient to authorize a financial write.
 // Closed grammar for a personal instruction: a create clause alone, or paired with
@@ -140,35 +193,36 @@ export const validStatementOrderId = value => typeof value === 'string' && value
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 
 export const STATEMENT_ALBUM_TTL_MS = 24 * 3600_000;
-// Version 1 kept two locally observed photos and had no provider count or
-// frame positions. A reply after an upgrade must not acquire authority from it.
-const albumPrefix = 'native.expense.album.v2 ';
+// Bằng chứng nhóm ảnh đã giao (ghi vào sổ lúc ACK, dùng MỘT lần, hết hạn sau 24 giờ). v1 thiếu số lượng / vị trí; v2 chỉ cấp cho album có
+// đủ siêu dữ liệu Zalo. v3 (Đợt 2) ghi đúng ảnh của nhóm đủ tư cách theo statementGroupIssue. Bản cũ không bao giờ cấp lệnh sau khi nâng.
+const albumPrefix = 'native.expense.album.v3 ';
+export const isStatementAlbumReceipt = text => typeof text === 'string' && text.startsWith('native.expense.album.');
 export const validPhotoRef = ref => typeof ref === 'string' && ref.length === 37 && /^zimg_[0-9a-f]{32}$/.test(ref);
+const MANIFEST_KEYS = ['messageId', 'sentAt', 'photoRef', 'sha256', 'mime', 'bytes'];
 
-export function completeStatementAlbum(photos) {
-  if (!Array.isArray(photos) || photos.length !== 2) return false;
-  const [first, second] = photos;
-  return photos.every(photo => photo && nativeId(photo.messageId) && nativeId(photo.layout) && photo.totalItemInGroup === 2 &&
-    (photo.idInGroup === 0 || photo.idInGroup === 1)) && first.layout === second.layout &&
-    first.idInGroup !== second.idInGroup && first.messageId !== second.messageId;
+// photos: nhóm đã qua statementGroupIssue (bridge kiểm trước khi đánh dấu); refs: mã ảnh cache adapter trả trong ACK, cùng thứ tự.
+export function encodeStatementAlbum(photos, refs) {
+  if (!Array.isArray(photos) || photos.length !== STATEMENT_PHOTO_COUNT || !photos.every(photo => photo?.state === 'ready' && photo.bytes) ||
+      !Array.isArray(refs) || refs.length !== STATEMENT_PHOTO_COUNT || !refs.every(validPhotoRef) || new Set(refs).size !== refs.length) return null;
+  const rows = photos.map((row, index) => ({ messageId: row.messageId, sentAt: row.sentAt, photoRef: refs[index], sha256: row.sha256,
+    mime: row.mime, bytes: row.bytes.length }));
+  return validManifest(rows) ? albumPrefix + JSON.stringify(rows) : null;
 }
 
-export function encodeStatementAlbum(photos, refs) {
-  if (!completeStatementAlbum(photos) || !Array.isArray(refs) || refs.length !== 2 || !refs.every(validPhotoRef) || refs[0] === refs[1]) return null;
-  return albumPrefix + JSON.stringify(photos.map((row, index) => ({
-    messageId: row.messageId, sentAt: row.sentAt, layout: row.layout, idInGroup: row.idInGroup, totalItemInGroup: row.totalItemInGroup,
-    photoRef: refs[index], sha256: row.sha256, mime: row.mime, bytes: row.bytes.length,
-  })));
+function validManifest(rows) {
+  return Array.isArray(rows) && rows.length === STATEMENT_PHOTO_COUNT && rows.every(row => row !== null && typeof row === 'object' &&
+      !Array.isArray(row) && Object.keys(row).length === MANIFEST_KEYS.length && MANIFEST_KEYS.every(key => Object.hasOwn(row, key)) &&
+      nativeId(row.messageId) && Number.isSafeInteger(row.sentAt) && row.sentAt > 0 && validPhotoRef(row.photoRef) &&
+      typeof row.sha256 === 'string' && /^[0-9a-f]{64}$/.test(row.sha256) && ['image/jpeg', 'image/png', 'image/webp'].includes(row.mime) &&
+      Number.isInteger(row.bytes) && row.bytes > 0 && row.bytes <= STATEMENT_PHOTO_MAX_BYTES) &&
+    ['messageId', 'sha256', 'photoRef'].every(key => new Set(rows.map(row => row[key])).size === rows.length);
 }
 
 export function decodeStatementAlbum(record) {
   if (record?.status !== 'accepted' || typeof record.text !== 'string' || !record.text.startsWith(albumPrefix)) return null;
   try {
     const rows = JSON.parse(record.text.slice(albumPrefix.length));
-    if (completeStatementAlbum(rows) && rows[0].messageId === record.messageId && rows.every(row =>
-        Number.isSafeInteger(row.sentAt) && validPhotoRef(row.photoRef) && typeof row.sha256 === 'string' && /^[0-9a-f]{64}$/.test(row.sha256) &&
-        ['image/jpeg','image/png','image/webp'].includes(row.mime) && Number.isInteger(row.bytes) && row.bytes > 0 && row.bytes <= 5 * 1024 * 1024) &&
-        rows[0].sha256 !== rows[1].sha256 && rows[0].photoRef !== rows[1].photoRef) return rows;
+    if (validManifest(rows) && rows[0].messageId === record.messageId) return rows;
   } catch { /* A malformed receipt cannot establish any authority. */ }
   return null;
 }

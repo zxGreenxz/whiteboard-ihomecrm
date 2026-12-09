@@ -31,22 +31,23 @@ export function providerTextReceipt(value) {
 }
 
 // Redacted shape for an operator fault: key names (bounded charset/length) and
-// value kinds only, two levels deep. Never a value, text or ID.
+// value kinds only, two levels deep. Never a value, text or ID. maxKeys bounds
+// each level (the photo shape line of the native bridge lists more keys).
 const KEY = /^[A-Za-z0-9_$-]{1,32}$/;
-export function describeReceiptShape(value, depth = 0) {
+export function describeReceiptShape(value, depth = 0, maxKeys = 12) {
   try {
     if (value === null) return 'null';
     if (Array.isArray(value)) return `array(${Number(Object.getOwnPropertyDescriptor(value, 'length')?.value) || 0})`;
     if (typeof value !== 'object') return typeof value;
     if (depth >= 2) return 'object';
     const keys = Reflect.ownKeys(value);
-    const parts = keys.slice(0, 12).map(key => {
+    const parts = keys.slice(0, maxKeys).map(key => {
       const property = Object.getOwnPropertyDescriptor(value, key);
-      const kind = !property ? 'missing' : !Object.hasOwn(property, 'value') ? 'accessor' : describeReceiptShape(property.value, depth + 1);
+      const kind = !property ? 'missing' : !Object.hasOwn(property, 'value') ? 'accessor' : describeReceiptShape(property.value, depth + 1, maxKeys);
       // An all-digit key is likely an ID (a map keyed by message/user ID): mask it.
       const name = typeof key !== 'string' || !KEY.test(key) ? '?' : /^\d+$/.test(key) ? '#' : key;
       return `${name}:${kind}`;
     });
-    return `{${parts.join(',')}${keys.length > 12 ? ',...' : ''}}`;
+    return `{${parts.join(',')}${keys.length > maxKeys ? ',...' : ''}}`;
   } catch { return 'unreadable'; }
 }
