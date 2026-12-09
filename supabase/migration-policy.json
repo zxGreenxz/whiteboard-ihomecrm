@@ -912,6 +912,23 @@
       "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
     },
     {
+      "file": "20261205153000_hermes_statement_income_v1.sql",
+      "sha256": "35c34104a8b06ec634bfb95988407e4ddfa83ea4f2d9e5c05588ba4db754817f",
+      "expectedSqlState": "P0001",
+      "expectedMessage": "hermes_statement_income_body_drift",
+      "appliedEvidencePath": "docs/generated/schema-change-evidence/20261205153000_hermes_statement_income_v1.json",
+      "supersededBy": {
+        "file": "20261209083407_hermes_statement_auto_write_v1.sql",
+        "sha256": "fe67bb4954a4827f2ca730a867d6b8bf6a076d0205c994f6e4acae47ea7fba99",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261209083407_hermes_statement_auto_write_v1.json"
+      },
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/609",
+      "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
+      "why": "File 20261205153000 ghim md5 thân hàm (plan / write / bind bảng kê và vỏ hermes_expense_statement_v1) mà 20261209083407 (bảng kê tự ghi khi khớp, Đợt 3a, #609) thay. Chạy lại file gốc trên trạng thái production gặp thân mới nên khối kiểm ném đúng thiết kế. Đo production 09/12 bằng check-forward-migration-idempotent (ROLLBACK).",
+      "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 09/12 13:26:56Z); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
+      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+    },
+    {
       "file": "20261111015658_hermes_learning_digest_window_v1.sql",
       "sha256": "f825adf53305ac313458df30b27f25a8fd95437f73b8c272c77d2398e1f54ca3",
       "expectedSqlState": "P0001",

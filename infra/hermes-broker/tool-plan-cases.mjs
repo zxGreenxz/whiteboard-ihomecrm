@@ -126,7 +126,9 @@ export const ACTION_PLAN_CASES = Object.freeze([
     match: /action_outcome_unknown: crm_action_status cùng requestId, không gọi lại/ },
   { when: 'confirmation_required', next: 'không tự gọi lượt 2', source: 'confirmation_required', match: /chỉ khi họ đồng ý rõ ràng SAU khi xem/ },
   // Đợt 1 xác nhận bằng mã (09/12/2026): lượt xác nhận chỉ gửi action + confirmToken. Review #606 N1: params gửi kèm mà lệch ⇒ token huỷ, lượt
-  // đó là bản xem trước MỚI ⇒ đọc lại, xin đồng ý lại; N2: thao tác tiền / không lùi được chỉ một bản xem trước còn hiệu lực mỗi lúc.
+  // đó là bản xem trước MỚI ⇒ đọc lại, xin đồng ý lại; N2 (sửa ở Đợt 3a theo lượt 2 của review): MỌI thao tác dùng confirmToken chỉ một bản xem
+  // trước còn hiệu lực mỗi (kết nối, thao tác), trừ thao tác khai đích (xem dưới). Bảng kê expense.statement_create không dùng confirmToken nên
+  // không theo luật này: nó đi theo orderId do kênh cấp, kế hoạch giữ ở SQL, «ok» do kênh ghi nhận.
   { when: 'người dùng đồng ý bản xem trước', next: 'crm_action_run chỉ action + confirmToken', source: 'confirmation_required',
     match: /CHỈ với action \+ confirmToken, KHÔNG gửi lại params/ },
   { when: 'confirmation_required sau lượt gửi params lệch kèm token (bản xem trước mới)', next: 'đọc lại, xin đồng ý lại; đồng ý ⇒ chỉ action + confirmToken mới',

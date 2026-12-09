@@ -51,10 +51,12 @@ export function createActionReads({ catalog, voucherPhotos, statementOrders, ...
         p_request_id: input.requestId, p_params: input.params, p_resolved: input.resolved ?? null, p_expected_basis: input.basis ?? null };
       const name = catalog.get(input.action).rpc;
       const statement = input.action === 'expense.statement_create';
-      let grant;
+      let grant, params = input.params, stored = false;
       if (statement) {
         if (!statementOrders || !voucherPhotos) throw actionRejected('action_disabled');
         if (input.phase !== 'auto' || input.params.orderId !== input.requestId) fail('invalid_request');
+        // Đợt 3a: params CHỈ {orderId} (sau «ok» / gọi lại) ⇒ hàm gắn dùng kế hoạch đã gắn của lệnh và trả nó về (params).
+        stored = Object.keys(input.params).length === 1;
         // Only the connector's restricted database login can bind these params to the paired DM registered by the worker.
         const order = await statementOrders.call('bindExpenseStatement', {
           binding: value.binding, requestId: input.requestId, params: input.params,
@@ -63,22 +65,37 @@ export function createActionReads({ catalog, voucherPhotos, statementOrders, ...
             ['not_allowed', 'request_conflict', 'evidence_required', 'invalid_params'].includes(order.reason))
           return { kind: 'rejected', reason: order.reason };
         // 04/12/2026: a table voucherDate / period that the latest command does not state comes back with its closed facts.
+        // Đợt 3a: {orderId} khi lệnh chưa có kế hoạch nào ⇒ facts {field:'plan', why:'missing'}.
         if (domainExact(order, ['outcome', 'reason', 'facts']) && order.outcome === 'rejected' && order.reason === 'invalid_params' &&
             actionFacts(order.reason, order.facts) !== undefined)
           return { kind: 'rejected', reason: order.reason, facts: actionFacts(order.reason, order.facts) };
-        if (!(domainExact(order, ['grant']) || (domainExact(order, ['grant', 'replay']) && typeof order.replay === 'boolean')) ||
+        if (!(stored ? domainExact(order, ['grant', 'replay', 'params']) && plain(order.params) && order.params.orderId === input.requestId
+          : domainExact(order, ['grant']) || domainExact(order, ['grant', 'replay'])) ||
+            !(order.replay === undefined || typeof order.replay === 'boolean') ||
             typeof order.grant !== 'string' || !/^[0-9a-f]{64}$/.test(order.grant)) fail('backend_unavailable');
         grant = order.grant;
+        if (stored) { params = order.params; args.p_params = params; }
+        // Kết quả của lượt {orderId} kèm kế hoạch SQL vừa áp để runtime kiểm khuôn bản xem trước / biên nhận như lượt đủ kế hoạch.
+        const withPlan = outcome => stored && plain(outcome) ? { ...outcome, statementPlan: params } : outcome;
         if (order.replay === true) {
           // Re-read under the actor's JWT. No staged bytes or fresh Storage objects are needed after restart.
           const status = await rpc('hermes_action_status_v1', value.accessToken,
             { p_binding: value.binding, p_request_id: input.requestId }, callOptions, { action: true });
           if (status?.kind !== 'status' || status.action !== input.action || status.outcome !== 'applied' || !plain(status.result))
             fail('backend_unavailable');
-          return { kind: 'applied', result: status.result };
+          return withPlan({ kind: 'applied', result: status.result });
         }
+        if (!Array.isArray(params.photos)) fail('backend_unavailable');
+        const photos = params.photos.map(image => voucherPhotos.resolve(value.binding, image));
+        if (new Set(photos.map(photo => photo.meta.sha256)).size !== photos.length) fail('invalid_request');
+        return withPlan(await options.dependencyScope.track(() => applyVoucherPhoto({ ...options, photos, requestId: input.requestId,
+          accessToken: value.accessToken, signal: callOptions.signal }, (uploadId, dispatchUpload, rejectUpload) =>
+          rpc(name, value.accessToken, { ...args, p_upload_id: uploadId, p_grant: grant }, {
+            ...callOptions, onDispatch() { dispatchUpload(); callOptions.onDispatch(); },
+            onRejected() { rejectUpload(); callOptions.onRejected(); },
+          }, { write: true, action: true }))));
       }
-      const batch = statement || input.action === 'expense.attach_photos';
+      const batch = input.action === 'expense.attach_photos';
       if (batch || input.action === 'expense.add_photo') {
         if (!voucherPhotos) throw actionRejected('action_disabled');
         const images = batch ? input.params.photos : [input.params];
@@ -87,7 +104,7 @@ export function createActionReads({ catalog, voucherPhotos, statementOrders, ...
         if (input.phase === 'apply' || (batch && input.phase === 'auto')) {
           return options.dependencyScope.track(() => applyVoucherPhoto({ ...options, photos, requestId: input.requestId,
             accessToken: value.accessToken, signal: callOptions.signal }, (uploadId, dispatchUpload, rejectUpload) =>
-            rpc(name, value.accessToken, { ...args, p_upload_id: uploadId, ...(statement ? { p_grant: grant } : {}) }, {
+            rpc(name, value.accessToken, { ...args, p_upload_id: uploadId }, {
               ...callOptions, onDispatch() { dispatchUpload(); callOptions.onDispatch(); },
               onRejected() { rejectUpload(); callOptions.onRejected(); },
             }, { write: true, action: true })));

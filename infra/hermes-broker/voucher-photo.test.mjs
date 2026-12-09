@@ -163,6 +163,53 @@ test('bảng kê chỉ ghi sau grant nội bộ của đúng order, kết nối 
   }
 });
 
+// Đợt 3a (20261209083407): lượt chỉ {orderId} ⇒ hàm gắn trả kế hoạch đã gắn (params); ảnh lấy theo photoRef của kế hoạch đó, bước ghi nhận đúng
+// kế hoạch đó (không phải {orderId}); mọi kết quả sau khi gắn kèm statementPlan. Khuôn trả lệch (thiếu params, params của lệnh khác, lượt đủ kế
+// hoạch mà có params) ⇒ backend_unavailable; lệnh chưa có kế hoạch ⇒ facts plan/missing.
+test('bảng kê lượt {orderId}: kế hoạch đã gắn đi xuống bước ghi và về runtime; khuôn trả của hàm gắn bị kiểm', async () => {
+  const secondBytes = Buffer.from('second synthetic proof');
+  const second = { ...photo, data: secondBytes, meta: { ...metadata, photoRef: 'zimg_' + 'f'.repeat(32), sha256: hash(secondBytes), bytes: secondBytes.length } };
+  const stored = { orderId: id, items: [{ sourceRow: 1, buildingName: 'Tòa thử', amount: 10000, content: 'Vệ sinh máy' }],
+    photos: [metadata, second.meta], totals: { count: 1, expense: 10001, offset: 0, paid: 10000 } };
+  const input = { op: 'run', action: 'expense.statement_create', requestId: id, phase: 'auto', params: { orderId: id } };
+  const hooks = { signal: AbortSignal.timeout(4000), onDispatch(){}, onRejected(){} };
+  const grant = 'e'.repeat(64);
+  for (const mode of ['fresh', 'replay', 'missing', 'noParams', 'otherOrder']) {
+    const calls = [];
+    const reads = createActionReads({ ...storageConfig, catalog: expenseCatalog(), dependencyScope: { track: fn => fn() },
+      statementOrders: { async call(op, args) {
+        assert.deepEqual([op, args], ['bindExpenseStatement', { binding, requestId: id, params: { orderId: id } }]);
+        calls.push('bind');
+        if (mode === 'missing') return { outcome: 'rejected', reason: 'invalid_params', facts: { field: 'plan', why: 'missing' } };
+        if (mode === 'noParams') return { grant, replay: false };
+        return { grant, replay: mode === 'replay', params: mode === 'otherOrder' ? { ...stored, orderId: metadata.photoRef } : stored };
+      } },
+      voucherPhotos: { resolve(actor, image) {
+        assert.equal(mode, 'fresh'); calls.push('resolve:' + image.photoRef);
+        return [photo, second].find(item => item.meta.sha256 === image.sha256);
+      } },
+      fetch: async (url, opts) => {
+        if (opts.method === 'DELETE') { calls.push('delete'); return Response.json(JSON.parse(opts.body).prefixes.map(name => ({ name }))); }
+        if (!url.includes('/rpc/')) { calls.push('upload'); return new Response(null, { status: 200 }); }
+        const args = JSON.parse(opts.body);
+        if (url.endsWith('/rpc/hermes_action_status_v1')) { calls.push('status'); return Response.json({ kind: 'status', outcome: 'applied', action: input.action, result: { voucherCount: 1 } }); }
+        calls.push('apply'); assert.deepEqual([args.p_params, args.p_grant], [stored, grant], 'bước ghi nhận kế hoạch đã gắn');
+        return Response.json({ kind: 'preview', preview: { voucherCount: 1 } });
+      } });
+    const operation = reads.execute('run', { binding, accessToken, input }, hooks);
+    if (mode === 'fresh') assert.deepEqual(await operation, { kind: 'preview', preview: { voucherCount: 1 }, statementPlan: stored });
+    else if (mode === 'replay') assert.deepEqual(await operation, { kind: 'applied', result: { voucherCount: 1 }, statementPlan: stored });
+    else if (mode === 'missing') assert.deepEqual(await operation, { kind: 'rejected', reason: 'invalid_params', facts: { field: 'plan', why: 'missing' } });
+    else await assert.rejects(operation, { code: 'backend_unavailable' }, mode);
+    assert.deepEqual(calls, { fresh: ['bind', 'resolve:' + metadata.photoRef, 'resolve:' + second.meta.photoRef, 'upload', 'upload', 'apply', 'delete'],
+      replay: ['bind', 'status'], missing: ['bind'], noParams: ['bind'], otherOrder: ['bind'] }[mode], mode);
+  }
+  // Lượt đủ kế hoạch mà hàm gắn trả params ⇒ khuôn lệch (chỉ lượt {orderId} mới nhận kế hoạch từ SQL).
+  const full = createActionReads({ ...storageConfig, catalog: expenseCatalog(), dependencyScope: { track: fn => fn() },
+    statementOrders: { async call() { return { grant, replay: false, params: stored }; } }, voucherPhotos: { resolve: assert.fail }, fetch: assert.fail });
+  await assert.rejects(full.execute('run', { binding, accessToken, input: { ...input, params: stored } }, hooks), { code: 'backend_unavailable' });
+});
+
 test('batch uses one RPC with the caller JWT after uploading both distinct photos; a failed second upload cleans the first', async () => {
   const second = { ...photo, data: Buffer.from('another fixture'), meta: { ...metadata,
     photoRef: 'zimg_'+'e'.repeat(32), sha256: hash(Buffer.from('another fixture')) } };

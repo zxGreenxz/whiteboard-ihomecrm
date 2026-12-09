@@ -105,49 +105,57 @@ const STATEMENT_ROWS_MAX = 30;
 const vnd = value => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 export const STATEMENT_TOTALS_DETAIL = 'Đối chiếu số thứ tự dòng, số khoản, tổng chi, khoản thu hồi và số thực chuyển với bảng kê và chứng từ.';
 // Amounts are integer VND from the table and transfer evidence. Never repair a discrepancy by changing a row.
-// null = khớp; chuỗi = câu tĩnh nói ĐÚNG chỗ lệch (Đợt 4: tổng dòng thu hồi khác −totals.offset, quá 30 dòng, số dòng trùng / lùi).
+// Đợt 3a (09/12/2026, phương án A): chỉ còn lỗi CẤU TRÚC bị từ chối trước SQL (số dòng trùng / lùi, quá 30 dòng cả hai loại, khoản thu hồi
+// dương, thực trả âm). Số ĐỌC trên ảnh lệch hay thiếu (null) không bị từ chối: SQL so với tổng các dòng, chưa khớp ⇒ bản xem trước nêu đúng
+// chỗ lệch (expenseStatementTotalsGaps) + «ok». null = qua; chuỗi = câu tĩnh nói ĐÚNG lỗi.
+const sumRows = rows => rows.reduce((sum, row) => sum + BigInt(row.amount), 0n);
+const readNumber = value => value === undefined || value === null || Number.isSafeInteger(value);
 export function expenseStatementTotalsProblem(params) {
   if (!plain(params) || !Array.isArray(params.items) || !plain(params.totals)) return STATEMENT_TOTALS_DETAIL;
   const { count, expense, offset, paid } = params.totals;
-  if (![count, expense, offset, paid].every(Number.isSafeInteger) ||
-      count !== params.items.length || count < 1 || count > STATEMENT_ROWS_MAX || offset > 0) return STATEMENT_TOTALS_DETAIL;
+  if (!Number.isSafeInteger(count) || count < 1 || ![expense, offset, paid].every(readNumber) || params.items.length < 1 ||
+      params.items.length > STATEMENT_ROWS_MAX || (Number.isSafeInteger(offset) && offset > 0)) return STATEMENT_TOTALS_DETAIL;
   let previous = 0;
-  let total = 0n;
   for (const row of params.items) {
     if (!plain(row) || !Number.isSafeInteger(row.sourceRow) || row.sourceRow <= previous ||
         !Number.isSafeInteger(row.amount) || row.amount <= 0) return STATEMENT_TOTALS_DETAIL;
     previous = row.sourceRow;
-    total += BigInt(row.amount);
   }
-  if (total !== BigInt(expense) || total + BigInt(offset) !== BigInt(paid)) return STATEMENT_TOTALS_DETAIL;
-  // Review #588 Nit 2: thu hồi lớn hơn chi (thực trả âm) — số đã khớp nhau nhưng bot không lập bảng này (mặc định của điều phối 05/12/2026,
-  // chờ chủ chốt): nói đúng lý do, không bảo đối chiếu lại số.
-  if (paid < 0) {
-    return `Tổng thu hồi của bảng (${vnd(-offset)} đ) lớn hơn tổng chi (${vnd(expense)} đ) nên thực trả âm; bot chỉ lập bảng kê có thực trả `
-      + 'từ 0 đ trở lên. Bảng này lập trên web, không sửa số hay bỏ dòng cho khớp. Chưa lập phiếu nào.';
-  }
-  if (params.incomes === undefined) return null;
-  const incomes = params.incomes;
-  if (!Array.isArray(incomes) || incomes.length < 1) return STATEMENT_TOTALS_DETAIL;
+  const incomes = params.incomes === undefined ? [] : params.incomes;
+  if (!Array.isArray(incomes) || (params.incomes !== undefined && incomes.length < 1)) return STATEMENT_TOTALS_DETAIL;
   if (params.items.length + incomes.length > STATEMENT_ROWS_MAX) {
     return `Bảng kê có ${params.items.length} dòng chi và ${incomes.length} dòng thu hồi; một lệnh tối đa ${STATEMENT_ROWS_MAX} dòng cả hai loại. `
       + 'Lập phần còn lại trên web, không gộp hay bỏ dòng cho vừa.';
   }
   const expenseRows = new Set(params.items.map(row => row.sourceRow));
   let last = 0;
-  let recovered = 0n;
   for (const row of incomes) {
     if (!plain(row) || !Number.isSafeInteger(row.amount) || row.amount <= 0) return STATEMENT_TOTALS_DETAIL;
     if (!Number.isSafeInteger(row.sourceRow) || row.sourceRow <= last || expenseRows.has(row.sourceRow)) {
       return 'Số thứ tự dòng (sourceRow) của các dòng thu hồi phải tăng dần, đúng số dòng trên bảng kê và không trùng số dòng chi nào.';
     }
     last = row.sourceRow;
-    recovered += BigInt(row.amount);
   }
-  if (recovered !== -BigInt(offset)) {
-    return `Tổng các dòng thu hồi (incomes) là ${vnd(recovered)} đ nhưng khoản thu hồi của bảng (totals.offset) là ${vnd(-BigInt(offset))} đ. `
-      + 'Đọc lại từng dòng thu hồi và ô tổng trên bảng kê; không sửa số cho khớp. Chưa ghi phiếu nào.';
+  // Review #588 Nit 2: thu hồi lớn hơn chi (thực trả âm, theo các dòng hay theo số đọc trên ảnh) — bot không lập bảng này (mặc định của điều
+  // phối 05/12/2026, chờ chủ chốt): nói đúng lý do, không bảo đối chiếu lại số.
+  const spent = sumRows(params.items), recovered = sumRows(incomes);
+  if (spent < recovered || (Number.isSafeInteger(paid) && paid < 0)) {
+    return `Tổng thu hồi của bảng (${vnd(recovered > 0n ? recovered : -BigInt(offset ?? 0))} đ) lớn hơn tổng chi (${vnd(spent)} đ) nên thực trả `
+      + 'âm; bot chỉ lập bảng kê có thực trả từ 0 đ trở lên. Bảng này lập trên web, không sửa số hay bỏ dòng cho khớp. Chưa lập phiếu nào.';
   }
   return null;
 }
-export const expenseStatementTotalsMatch = params => expenseStatementTotalsProblem(params) === null;
+
+/** Đợt 3a: chỗ lệch giữa số ĐỌC trên ảnh (totals) và tổng của chính các dòng — [{key, read, rows}] theo thứ tự count, expense, offset, paid
+ * (read = null khi mô hình đọc không được). Rỗng = KHỚP (đúng điều kiện tự ghi số 2 của SQL 20261209083407). Kế hoạch đã qua
+ * expenseStatementTotalsProblem. */
+export function expenseStatementTotalsGaps(params) {
+  const incomes = Array.isArray(params.incomes) ? params.incomes : [];
+  const spent = sumRows(params.items), recovered = sumRows(incomes);
+  const rows = { count: BigInt(params.items.length), expense: spent, offset: -recovered, paid: spent - recovered };
+  return ['count', 'expense', 'offset', 'paid'].flatMap(key => {
+    const read = params.totals[key];
+    return Number.isSafeInteger(read) && BigInt(read) === rows[key] ? [] : [{ key, read: Number.isSafeInteger(read) ? read : null, rows: Number(rows[key]) }];
+  });
+}
+export const expenseStatementTotalsMatch = params => expenseStatementTotalsProblem(params) === null && expenseStatementTotalsGaps(params).length === 0;

@@ -61,44 +61,36 @@ _STATEMENT_PHOTO_COUNT = 2
 
 # Selected by the adapter only for the worker-issued order and verified
 # files. Keep the authoritative ID out of model-selected/user-supplied routing.
-_STATEMENT_ORDER_PROMPT = (
-    "Chủ cuộc trò chuyện đã yêu cầu lập toàn bộ phiếu chi cho bảng kê kèm {photos} ảnh. "
-    "Mã lệnh do kênh xác minh là {order_id}. Đọc {photos} ảnh trong lượt này, giữ số dòng gốc, đối chiếu tổng chi, khoản bù trừ "
-    "và số đã thanh toán. Chuẩn bị từng ảnh bằng zalo_stage_voucher_photo với đúng {photos} mã zimg_ của lượt này. "
-    "Dùng crm_action_run với expense.statement_create một lần cho toàn bộ dòng chi và {photos} ảnh, dùng mã lệnh này làm orderId và requestId; "
-    "dòng bù trừ / thu hồi (số âm, thợ mua lại đồ cũ) đi vào incomes, không vào items. "
-    "Nếu một dòng hoặc số tiền còn mơ hồ, hỏi đúng chỗ cần làm rõ trước khi ghi. Kết quả awaiting_reply là CHƯA ghi: có tinXemTruoc thì "
-    "gửi đúng MỘT tin là tinXemTruoc chép NGUYÊN VĂN; không có thì gửi bản xem trước theo huongDan, dòng CUỐI là dongXacNhan nguyên văn. "
-    "Khi kết quả chưa rõ, tra crm_action_status theo requestId. Báo số phiếu, số ảnh, trạng thái duyệt theo kết quả CRM đã xác minh."
-)
-
-# Đợt 3: lệnh do kênh cấp từ chữ lỏng (không đúng mẫu) chỉ được xem trước; CRM chỉ ghi sau khi chính người gửi
-# trả lời «ok» vào ĐÚNG tin xem trước (tin có dòng xác nhận kèm mã do CRM dựng) và kênh ghi nhận tin đó. Mô hình không có
-# cách tự xác nhận: kênh chỉ ghi nhận tin bot đã gửi thật có dòng xác nhận, và chỉ «ok» gắn vào tin đó.
-_STATEMENT_DRAFT_PROMPT = (
-    "Chủ cuộc trò chuyện muốn lập phiếu chi theo bảng kê kèm {photos} ảnh; lệnh này CẦN XÁC NHẬN. "
+# Đợt 3a (09/12/2026, phương án A): CRM tự ghi ngay khi số đọc trên ảnh khớp các dòng và mọi dòng rõ ràng, kể cả lệnh từ chữ lỏng; thiếu
+# điều nào thì CRM hỏi đúng một lần (needs_input gom mọi chỗ, hoặc bản xem trước + «ok» do kênh ghi nhận). Mô hình không tự xác nhận được:
+# «ok» chỉ do kênh ghi nhận. totals là số IN trên ảnh (đọc không được ⇒ null), không phải số mô hình tự cộng. Review #609: CRM đã báo cho
+# lệnh số lệch / nghi trùng / thiếu quyền phiếu thu ⇒ mọi kế hoạch sau của lệnh chỉ ghi sau «ok» (luật dính, tới khi có tin lệnh mới); bảng
+# vừa vướng tên vừa lệch số ⇒ hai vòng (câu hỏi nêu cả chỗ lệch số, rồi bản xem trước + «ok»).
+_STATEMENT_BODY = (
     "Mã lệnh do kênh xác minh là {order_id}. Đọc {photos} ảnh và toàn bộ chữ người gửi trong lượt này (hạng mục, ngày lập hoặc kỳ họ nói), "
-    "giữ số dòng gốc, đối chiếu tổng chi, khoản bù trừ và số đã thanh toán; dòng bù trừ / thu hồi đi vào incomes, không vào items. "
-    "Chuẩn bị từng ảnh bằng zalo_stage_voucher_photo với đúng {photos} "
-    "mã zimg_ của lượt này, rồi gọi crm_action_run expense.statement_create một lần, orderId và requestId là mã lệnh này. "
-    "Kết quả awaiting_reply là CHƯA ghi: có tinXemTruoc thì gửi đúng MỘT tin là tinXemTruoc chép NGUYÊN VĂN; không có thì gửi đúng MỘT "
-    "tin xem trước theo huongDan (số phiếu, tổng chi, ngày lập, sổ, hạng mục từng dòng, dòng nghi trùng nếu có), dòng CUỐI của tin là "
-    "dongXacNhan chép NGUYÊN VĂN (kể cả mã XT-). Không gọi lại cho tới khi kênh báo "
-    "người gửi đã xác nhận; «ok» mà kênh không báo đã xác nhận thì gọi lại để lấy bản xem trước rồi gửi lại, không ghi."
+    "giữ số dòng gốc; dòng bù trừ / thu hồi (số âm, thợ mua lại đồ cũ) đi vào incomes, không vào items. totals là các số IN trên ảnh "
+    "(số dòng, tổng chi, khoản bù trừ, số đã thanh toán) chép đúng như ảnh, không tự cộng cho khớp; số nào không đọc được thì để null. "
+    "Chuẩn bị từng ảnh bằng zalo_stage_voucher_photo với đúng {photos} mã zimg_ của lượt này, rồi gọi crm_action_run "
+    "expense.statement_create MỘT lần cho toàn bộ bảng, orderId và requestId là mã lệnh này. Kết quả applied là ĐÃ ghi: gửi đúng MỘT tin "
+    "là result.tinKetQua chép NGUYÊN VĂN. needs_input: hỏi người gửi ĐÚNG MỘT tin gộp mọi chỗ CRM nêu (CRM nêu cả chỗ lệch số thì "
+    "hỏi luôn và nói trước: trả lời xong sẽ có bản xem trước cần «ok»), rồi gọi lại với kế hoạch đã sửa. "
+    "awaiting_reply là CHƯA ghi: gửi đúng MỘT tin là tinXemTruoc chép NGUYÊN VĂN (dòng cuối là dongXacNhan, kể cả mã XT-); không gọi "
+    "lại cho tới khi kênh báo người gửi đã xác nhận. Lệnh đã có bản xem trước thì CRM chỉ ghi sau «ok» kênh ghi nhận, kể cả khi kế "
+    "hoạch gửi lại đã khớp; «ok» mà kênh không báo thì không ghi. Kết quả chưa rõ thì tra crm_action_status theo requestId."
 )
-# Đợt 2 (09/12/2026): sau «ok» CRM ghi theo kế hoạch đã lưu của lệnh; mô hình chỉ gửi mã lệnh. Kế hoạch đầy đủ (kèm ảnh đã chuẩn
-# bị lại, ảnh chuẩn bị chỉ dùng được ít phút) chỉ gửi khi connector trả needs_input đòi đủ, để tương thích connector cũ.
+_STATEMENT_ORDER_PROMPT = "Chủ cuộc trò chuyện đã yêu cầu lập toàn bộ phiếu chi cho bảng kê kèm {photos} ảnh. " + _STATEMENT_BODY
+_STATEMENT_DRAFT_PROMPT = "Chủ cuộc trò chuyện muốn lập phiếu chi theo bảng kê kèm {photos} ảnh. " + _STATEMENT_BODY
+# Đợt 2 / Đợt 3a: sau «ok» CRM ghi theo kế hoạch đã gắn của lệnh (giữ ở CRM, không ở connector); mô hình chỉ gửi mã lệnh. Ảnh chuẩn bị chỉ
+# dùng được ít phút ⇒ báo ảnh hết hạn thì chuẩn bị lại rồi vẫn chỉ gửi mã lệnh. Kế hoạch đầy đủ chỉ gửi khi CRM báo chưa giữ kế hoạch nào.
 _STATEMENT_CONFIRMED_PROMPT = (
     "Kênh đã ghi nhận chính người gửi trả lời «ok» vào tin xem trước của lệnh lập phiếu chi theo bảng kê {order_id}. "
     "Gọi crm_action_run một lần với action \"expense.statement_create\", requestId là mã lệnh này và params CHỈ gồm "
-    "{{\"orderId\": \"{order_id}\"}}; CRM ghi theo đúng kế hoạch đã xem trước. Chỉ khi kết quả là needs_input đòi đủ kế hoạch: "
-    "chuẩn bị lại từng ảnh bằng zalo_stage_voucher_photo với đúng {photos} mã zimg_ của bảng kê đó rồi gọi lại với ĐÚNG kế hoạch "
-    "đã xem trước (cùng dòng chi, dòng thu hồi, số tiền, hạng mục, ngày lập), cùng orderId và requestId. CRM trả bản xem trước mới "
-    "(mã mới) thì kế hoạch, ngày lập, quyền lập phiếu thu hoặc dòng nghi trùng đã đổi: gửi lại bản xem trước (tinXemTruoc nguyên văn "
-    "nếu có) với dòng xác nhận mới, không tự ghi. Kết quả chưa rõ thì tra crm_action_status theo requestId. Báo số phiếu chi, số "
-    "phiếu thu, số ảnh, trạng thái duyệt theo kết quả CRM đã xác minh."
+    "{{\"orderId\": \"{order_id}\"}}; CRM ghi theo đúng kế hoạch đã xem trước. Báo ảnh hết hạn (photo_unavailable) thì chuẩn bị lại "
+    "từng ảnh bằng zalo_stage_voucher_photo với đúng {photos} mã zimg_ của bảng kê đó rồi gọi lại vẫn CHỈ với orderId. Chỉ khi kết quả "
+    "là needs_input nói CRM chưa giữ kế hoạch nào: đọc lại {photos} ảnh, chuẩn bị lại ảnh rồi gọi với ĐẦY ĐỦ kế hoạch, cùng orderId và "
+    "requestId. CRM trả bản xem trước mới (mã mới) thì gửi lại tinXemTruoc nguyên văn, không tự ghi. Kết quả applied thì gửi đúng MỘT "
+    "tin là result.tinKetQua chép NGUYÊN VĂN. Kết quả chưa rõ thì tra crm_action_status theo requestId."
 )
-
 # Đợt 2: người gửi có ý lập phiếu chi theo bảng kê nhưng kênh không cấp mã lệnh; worker gửi một mã lý do trong tập đóng này,
 # adapter viết một dòng lý do. Lý do chỉ cấm expense.statement_create (cần mã lệnh của kênh); luồng phiếu chi thường
 # (expense.create rồi expense.attach_photos) vẫn mở như mọi tin khác.
@@ -206,7 +198,7 @@ def _statement_order_line(raw, refs):
     if len(raw["media"]) != _STATEMENT_PHOTO_COUNT or len(refs) != _STATEMENT_PHOTO_COUNT or any(not ref for _, ref, _ in refs):
         return None
     if raw.get("statementConfirm") is True:
-        return f"[Lệnh lập phiếu chi theo bảng kê, cần xác nhận: orderId={order_id}]"
+        return f"[Lệnh lập phiếu chi theo bảng kê (lệnh lỏng): orderId={order_id}]"
     return f"[Lệnh lập phiếu chi theo bảng kê: orderId={order_id}]"
 
 

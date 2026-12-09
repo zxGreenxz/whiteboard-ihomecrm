@@ -27,6 +27,7 @@ import { createPublicTextGuard, splitConfirmToken } from './public-text-guard.mj
 import { POLICY_CANCEL_AUDIT_ACTION, createPolicyCancelGuard, splitPolicyCancelFields } from './policy-cancel-guard.mjs';
 import { ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
 import { EXPENSE_CREATE_MAX_ITEMS } from './expense-actions-contract.mjs';
+import { STATEMENT_PLAN_MISSING } from './expense-statement-plans.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const KEY = /^[a-z][a-z0-9_.:-]{0,127}$/;
@@ -179,6 +180,8 @@ function periodLockedText(f) {
 // Bảng kê: ngày lập / kỳ chung bị từ chối ở bind (SQL 20261204065232, 20261205093000): chưa nói sau cụm chỉ ý lập / ghi sổ, sau hôm nay, hoặc
 // lùi quá 12 tháng. Câu nêu đúng các cụm SQL nhận và một câu mẫu để bot hỏi lại người dùng (hợp đồng tool không đổi).
 function statementDateText(f) {
+  // Đợt 3a (20261209083407): lượt chỉ {orderId} mà lệnh chưa có kế hoạch nào được gắn.
+  if (f.field === 'plan') return STATEMENT_PLAN_MISSING;
   if (f.why === 'future') return `${f.field === 'period' ? 'Kỳ chung (period)' : 'Ngày lập chung (voucherDate)'} không được sau hôm nay (giờ Việt `
     + 'Nam); năm không ghi là năm gần nhất không ở tương lai. Bỏ trường này để lập với ngày hôm nay, hoặc hỏi lại người dùng ngày lập / kỳ đúng rồi '
     + 'nhờ họ gửi lại lệnh kèm hai ảnh.';
@@ -215,7 +218,7 @@ const ACTION_REJECT_FACTS = Object.freeze({
   period_locked: { required: ['lock', 'unit', 'month', 'building', 'rows'], optional: ['cashbook', 'through', 'otherRows', 'today'],
     test: { lock: /^(profit|profit_period|cashbook)$/, unit: /^(item|row)$/, month: FACT_MONTH, building: FACT_ROOM, rows: FACT_ROWS,
       cashbook: FACT_ROOM, through: FACT_DAY, otherRows: FACT_ROWS, today: /^locked$/ }, whole: true, text: periodLockedText },
-  invalid_params: { required: ['field', 'why'], test: { field: /^(voucherDate|period)$/, why: /^(not_said|future|too_old)$/ }, whole: true,
+  invalid_params: { required: ['field', 'why'], test: { field: /^(voucherDate|period|plan)$/, why: /^(not_said|future|too_old|missing)$/ }, whole: true,
     text: statementDateText },
   period_closed: { required: ['month'], test: { month: FACT_MONTH }, text: f => ` Tháng đã chốt: ${f.month.slice(5)}/${f.month.slice(0, 4)}.` },
   adjust_below_collected: { required: ['collected'], optional: ['totalAfter'], test: { collected: FACT_VND, totalAfter: FACT_VND },

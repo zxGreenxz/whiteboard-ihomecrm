@@ -240,32 +240,29 @@ export function withReplacedNotice(result) {
 // Đợt 3: lệnh bảng kê Zalo chờ xác nhận. Không có confirmToken: chỉ tin «ok» thật của người gửi, gắn vào đúng tin xem trước có
 // dòng xác nhận (mã) của máy chủ, do worker ghi nhận, mở được lần ghi; mô hình gọi lại với đúng kế hoạch sau khi kênh báo đã xác nhận.
 // Đợt 1 xác nhận bằng mã (09/12/2026; sự cố 08/12: lượt ghi sau «ok» phải gõ lại y nguyên mọi dòng, lệch một chữ là bản xem trước mới):
-// connector giữ kế hoạch đã xem theo (kết nối, orderId) — expense-statement-plans.mjs ⇒ lượt ghi chỉ gửi orderId. Ảnh đã chuẩn bị sống 5 phút
-// (voucher-photo.mjs) nên vẫn chuẩn bị lại hai ảnh trước lượt ghi (cùng ảnh Zalo ⇒ cùng photoRef / sha256 như kế hoạch đã giữ).
-const STATEMENT_ORDER_ONLY = 'khi đó chuẩn bị lại hai ảnh bằng zalo_stage_voucher_photo rồi gọi lại với params CHỈ {"orderId"} (connector giữ đúng '
-  + 'kế hoạch đã xem trước, không gõ lại các dòng); ';
-export const STATEMENT_REPLY_GUIDANCE = 'CHƯA ghi phiếu nào. Gửi người dùng ĐÚNG MỘT tin xem trước: số phiếu, tổng chi, ngày lập (dd/mm/yyyy), '
-  + 'toà, sổ và hạng mục từng dòng. Có duplicates thì nêu từng dòng (số dòng bảng kê, kèm mã phiếu cũ và ngày lập phiếu cũ nếu có) và câu '
-  + '"trả lời ok là vẫn lập cả các dòng này". Dòng CUỐI của tin phải là dongXacNhan chép NGUYÊN VĂN (không sửa chữ, dấu, mã); thiếu dòng này '
-  + 'thì «ok» không có hiệu lực. Không gọi lại thao tác này cho tới khi kênh báo người gửi đã xác nhận; ' + STATEMENT_ORDER_ONLY
-  + 'người dùng sửa nội dung thì gọi lại với kế hoạch đã sửa để lấy bản xem trước và dòng xác nhận mới.';
-// Đợt 4 (05/12/2026): kế hoạch có dòng thu hồi ⇒ connector dựng sẵn cả tin xem trước (tinXemTruoc: phiếu chi và phiếu thu tách riêng,
-// thực trả, sổ và hạng mục từng dòng, nghi trùng, dòng xác nhận CUỐI) từ bản xem trước đã kiểm khuôn; mô hình gửi NGUYÊN VĂN như tin
-// learning.digest. preview chỉ còn phần tóm tắt (số phiếu, tổng, ngày lập, nghi trùng) để giữ kết quả gọn.
-export const STATEMENT_INCOME_REPLY_GUIDANCE = 'CHƯA ghi phiếu nào. Gửi người dùng ĐÚNG MỘT tin: tinXemTruoc chép NGUYÊN VĂN, không thêm, bớt '
+// lượt ghi chỉ gửi orderId. Đợt 3a (09/12/2026, phương án A): bản giữ kế hoạch chuyển xuống SQL (hàm gắn, 20261209083407) — params chỉ
+// {orderId} ⇒ SQL áp đúng kế hoạch đã gắn; ảnh lấy theo photoRef của kế hoạch đó (ảnh đã chuẩn bị sống 5 phút — voucher-photo.mjs ⇒ báo
+// photo_unavailable thì chuẩn bị lại hai ảnh rồi gọi lại vẫn CHỈ {orderId}).
+const STATEMENT_ORDER_ONLY = 'khi đó gọi lại với params CHỈ {"orderId"} (CRM giữ đúng kế hoạch đã xem trước, không gõ lại các dòng; báo ảnh hết '
+  + 'hạn thì chuẩn bị lại hai ảnh bằng zalo_stage_voucher_photo rồi gọi lại vẫn chỉ {"orderId"}); ';
+// Đợt 4 (05/12/2026) + Đợt 3a: connector dựng sẵn cả tin xem trước (tinXemTruoc: phiếu chi và phiếu thu tách riêng, thực trả, sổ và hạng mục
+// từng dòng, chỗ số đọc trên ảnh lệch các dòng, nghi trùng, dòng xác nhận CUỐI) từ bản xem trước đã kiểm khuôn — cả khi không có dòng thu hồi;
+// mô hình gửi NGUYÊN VĂN như tin learning.digest. preview chỉ còn phần tóm tắt (số phiếu, số đọc, ngày lập, nghi trùng) để giữ kết quả gọn.
+export const STATEMENT_REPLY_GUIDANCE = 'CHƯA ghi phiếu nào. Gửi người dùng ĐÚNG MỘT tin: tinXemTruoc chép NGUYÊN VĂN, không thêm, bớt '
   + 'hay sửa chữ, số, dấu, mã (dòng cuối là dongXacNhan; thiếu hoặc sửa dòng này thì «ok» không có hiệu lực). Không gọi lại thao tác này cho tới '
   + 'khi kênh báo người gửi đã xác nhận; ' + STATEMENT_ORDER_ONLY + 'người dùng sửa nội dung thì gọi lại với kế hoạch đã sửa để lấy bản xem trước '
   + 'và dòng xác nhận mới.';
 export function statementAwaitingReply({ action, requestId, preview, text }) {
-  const { line, ...shown } = preview;
-  if (preview.incomes === undefined) {
-    return { outcome: 'awaiting_reply', applied: false, action, requestId, preview: shown, dongXacNhan: line, huongDan: STATEMENT_REPLY_GUIDANCE };
-  }
-  const { voucherCount, totals, voucherDate, duplicates, incomes, incomeTotal, incomeMode } = shown;
+  const { voucherCount, totals, voucherDate, duplicates, incomes, incomeTotal, incomeMode, line } = preview;
   return { outcome: 'awaiting_reply', applied: false, action, requestId,
-    preview: { voucherCount, incomeCount: incomes.length, incomeMode, totals, incomeTotal, voucherDate, duplicates },
-    tinXemTruoc: text, dongXacNhan: line, huongDan: STATEMENT_INCOME_REPLY_GUIDANCE };
+    preview: { voucherCount, ...(incomes === undefined ? {} : { incomeCount: incomes.length, incomeMode, incomeTotal }), totals, voucherDate, duplicates },
+    tinXemTruoc: text, dongXacNhan: line, huongDan: STATEMENT_REPLY_GUIDANCE };
 }
+// Đợt 3a: tên / hạng mục / sổ của NHIỀU dòng bảng kê chưa giải ⇒ SQL gom mọi chỗ vào problems ⇒ MỘT câu hỏi cho người gửi.
+export const STATEMENT_PROBLEMS_HEAD = n => `Bảng kê còn ${n} chỗ chưa tự giải được; CHƯA ghi phiếu nào. Hỏi người gửi ĐÚNG MỘT tin gộp mọi chỗ dưới `
+  + 'đây (không hỏi từng chỗ một), rồi gọi lại với kế hoạch đã sửa theo câu trả lời:';
+// Đợt 3a: kết quả đã ghi kèm tinKetQua (máy chủ dựng) ⇒ gửi nguyên văn.
+export const STATEMENT_APPLIED_GUIDANCE = 'ĐÃ ghi. Gửi người dùng ĐÚNG MỘT tin: result.tinKetQua chép NGUYÊN VĂN (không thêm, bớt hay sửa chữ, số).';
 
 export const NAME_FIELDS = Object.freeze(['building', 'room', 'jobType', 'customer', 'person', 'voucher', 'invoice', 'category', 'cashbook', 'job',
   'recurrence']);

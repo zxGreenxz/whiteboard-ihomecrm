@@ -63,8 +63,9 @@ test('bảng kê dùng đúng orderId Zalo, chứng từ và quyền; không nh�
   assert.equal(listing.items.find(item => item.action === 'expense.create').confirm, 'always');
   for (const extra of [{ consentText: 'Đồng ý' }, { confirmToken: 'cf_'+'a'.repeat(43) }, { requestId: id('3') }])
     await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action, params, ...extra }), { code: 'invalid_request' });
-  const mismatch = await env.call({ action, params: { ...params, totals: { ...totals, paid: 160000 } } });
-  assert.equal(mismatch.outcome, 'needs_input');
+  // Đợt 3a: số đọc trên ảnh lệch / thiếu đi tiếp xuống SQL (bản xem trước nêu chỗ lệch); chỉ lỗi cấu trúc bị chặn trước SQL.
+  for (const bad of [{ ...totals, offset: 5 }, { ...totals, paid: -1 }, { ...totals, count: 0 }])
+    assert.equal((await env.call({ action, params: { ...params, totals: bad } })).outcome, 'needs_input', JSON.stringify(bad));
   assert.equal(env.requests.length, 0);
   for (const key of keys) {
     const denied = setup(t, { action: keys.filter(grant => grant !== key), respond: assert.fail });
@@ -110,12 +111,15 @@ test('bảng kê chờ xác nhận: bản xem trước không token, nêu dòng 
   duplicates: [{ sourceRow: 2, code: 'PCTHU01', voucherDate: '2026-11-20' }], line };
   const env = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: shown }) });
   const out = await env.call({ action, params });
-  assert.deepEqual(Object.keys(out).sort(), ['action', 'applied', 'dongXacNhan', 'huongDan', 'outcome', 'preview', 'requestId']);
+  assert.deepEqual(Object.keys(out).sort(), ['action', 'applied', 'dongXacNhan', 'huongDan', 'outcome', 'preview', 'requestId', 'tinXemTruoc']);
   assert.deepEqual([out.outcome, out.applied, out.action, out.requestId], ['awaiting_reply', false, action, orderId]);
-  const { line: _line, ...visible } = shown;
+  const { line: _line, rows: _rows, ...visible } = shown;
   assert.deepEqual([out.preview, out.dongXacNhan], [visible, line], 'dòng xác nhận của máy chủ đi riêng, mô hình chép nguyên văn');
-  assert.match(out.huongDan, /ĐÚNG MỘT tin xem trước/); assert.match(out.huongDan, /trả lời ok là vẫn lập cả các dòng này/);
-  assert.match(out.huongDan, /dongXacNhan chép NGUYÊN VĂN/);
+  // Đợt 3a: tin xem trước luôn do connector dựng (cả khi không có dòng thu hồi); dòng xác nhận đứng cuối.
+  assert.match(out.huongDan, /ĐÚNG MỘT tin: tinXemTruoc chép NGUYÊN VĂN/); assert.match(out.tinXemTruoc, /trả lời ok là vẫn lập cả các dòng này/);
+  assert.match(out.huongDan, /dòng cuối là dongXacNhan/); assert.equal(out.tinXemTruoc.split('\n').at(-1), line);
+  assert.match(out.tinXemTruoc, /\n- Dòng 2: Nạp gas máy lạnh · 250\.000 đ · Toà Thử \/ phòng 201 · hạng mục Điện lạnh · sổ Sổ thử\n/);
+  assert.doesNotMatch(out.tinXemTruoc, /chưa khớp/, 'số đọc khớp các dòng ⇒ không câu lệch');
   // Nit 6: người gửi không được xem phiếu cũ ⇒ dòng nghi trùng chỉ còn số dòng.
   const hidden = { ...shown, duplicates: [{ sourceRow: 2 }] };
   const masked = await setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: hidden }) }).call({ action, params });
@@ -167,11 +171,8 @@ test('Đợt 4: dòng thu hồi của bảng kê thành phiếu thu sau bản xe
   const shown = { voucherCount: 2, totals, voucherDate: '2026-12-05', rows, duplicates: [{ sourceRow: 3, code: 'PTTHU01', voucherDate: '2026-11-20' }],
     incomes: incomeRows, incomeTotal: 300000, incomeMode: 'create', line };
   const env = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: shown }) });
-  // Tổng lệch / quá 30 dòng / số dòng trùng ⇒ hỏi lại đúng chỗ, chưa tới SQL.
+  // Đợt 3a: chỉ lỗi cấu trúc (số dòng trùng / lùi, quá 30 dòng, thực trả âm) bị hỏi lại trước SQL; số đọc lệch đi xuống SQL (bản xem trước).
   for (const [bad, detail] of [
-    [{ ...params, incomes: [{ ...incomes[0], amount: 290000 }] }, /^Tổng các dòng thu hồi \(incomes\) là 290\.000 đ nhưng khoản thu hồi của bảng \(totals\.offset\) là 300\.000 đ\./],
-    [{ ...params, totals: { ...totals, offset: 0, paid: 410000 } }, /^Tổng các dòng thu hồi \(incomes\) là 300\.000 đ nhưng khoản thu hồi của bảng \(totals\.offset\) là 0 đ\./],
-    [{ ...params, totals: { ...totals, paid: 120000 } }, /^Đối chiếu số thứ tự dòng, số khoản, tổng chi, khoản thu hồi và số thực chuyển/],
     [{ ...params, incomes: [{ ...incomes[0], sourceRow: 2 }] }, /^Số thứ tự dòng \(sourceRow\) của các dòng thu hồi phải tăng dần/],
     [{ ...params, incomes: [{ ...incomes[0], amount: 150000 }, { ...incomes[0], sourceRow: 3, amount: 150000 }] }, /^Số thứ tự dòng \(sourceRow\)/],
     [{ ...params, incomes: Array.from({ length: 29 }, (_, i) => ({ ...incomes[0], sourceRow: 3 + i, amount: i ? 1 : 300000 - 28 })) },
@@ -225,6 +226,15 @@ test('Đợt 4: dòng thu hồi của bảng kê thành phiếu thu sau bản xe
     const broken = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: bad }) });
     await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' }, JSON.stringify(bad).slice(0, 120));
   }
+  // Số đọc lệch các dòng (thu hồi 290.000 mà offset −300.000; thực trả 120.000) ⇒ tới SQL; bản xem trước nêu đúng chỗ lệch.
+  const gapParams = { ...params, totals: { ...totals, paid: 120000 } };
+  const gapped = await setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: { ...shown, totals: gapParams.totals } }) }).call({ action, params: gapParams });
+  assert.match(gapped.tinXemTruoc, /\nSố trên bảng kê chưa khớp với các dòng: thực trả trên ảnh 120\.000 đ, theo các dòng 110\.000 đ\. Kiểm lại ảnh; trả lời ok là lập theo đúng các dòng trên\.\n/);
+  const offParams = { ...params, incomes: [{ ...incomes[0], amount: 290000 }] };
+  const offRows = { ...shown, incomes: [{ ...incomeRows[0], amount: 290000 }], incomeTotal: 290000,
+    line: line.replace('tổng 300.000 đ, thực trả 110.000 đ', 'tổng 290.000 đ, thực trả 120.000 đ') };
+  const off = await setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: offRows }) }).call({ action, params: offParams });
+  assert.match(off.tinXemTruoc, /chưa khớp với các dòng: khoản thu hồi trên ảnh 300\.000 đ, theo các dòng 290\.000 đ; thực trả trên ảnh 110\.000 đ, theo các dòng 120\.000 đ\./);
   // Kế hoạch không có dòng thu hồi mà SQL trả phần thu ⇒ khuôn lệch.
   const { incomes: _incomes, ...plainParams } = params;
   const plainTotals = { ...totals, offset: -300000 };
@@ -268,9 +278,14 @@ test('Đợt 4: dòng thu hồi của bảng kê thành phiếu thu sau bản xe
     const broken = setup(t, { action: keys, respond: (_req, hooks) => { hooks.onDispatch(); return { kind: 'applied', result: bad }; } });
     await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'action_outcome_unknown', requestId: orderId });
   }
-  // Lượt tra (crm_action_status) không có kế hoạch để so: tổng phiếu thu vẫn phải bằng −offset, số dòng không trùng dòng chi.
+  // Lượt tra (crm_action_status) không có kế hoạch để so: số dòng phiếu thu không trùng dòng chi. Đợt 3a: số đọc trên ảnh (totals) có thể lệch các
+  // phiếu khi người gửi đã «ok» bản xem trước nêu chỗ lệch ⇒ biên nhận không còn đòi khớp; tin kết quả nêu tổng theo các phiếu.
   assert.equal(statementReceipt(result).incomeVouchers.length, 1);
-  for (const bad of [{ ...result, incomeVouchers: [{ ...incomeVouchers[0], amount: 299999 }] }, { ...result, incomeVouchers: [{ ...incomeVouchers[0], sourceRow: 2 }] }]) {
+  assert.match(statementReceipt({ ...result, incomeVouchers: [{ ...incomeVouchers[0], amount: 299999 }] }).tinKetQua, /tổng 299\.999 đ; thực trả 110\.001 đ\./);
+  assert.equal(statementReceipt(result).tinKetQua, ['Đã lập 2 phiếu chi, tổng 410.000 đ; 1 phiếu thu cho khoản thu hồi, tổng 300.000 đ; thực trả 110.000 đ.',
+    'Vào sổ ngay: 2 phiếu; chờ duyệt: 1 phiếu.', 'Mỗi phiếu gắn 2 ảnh bảng kê.'].join('\n'));
+  for (const bad of [{ ...result, incomeVouchers: [{ ...incomeVouchers[0], sourceRow: 2 }] }, { ...result, cashbooks: [] }, { ...result, askedRows: [3, 2] },
+    { ...result, askedRows: [0] }, { ...result, totals: { ...totals, count: 0 } }]) {
     assert.throws(() => statementReceipt(bad), /invalid_expense_statement_receipt/, JSON.stringify(bad.incomeVouchers));
   }
   // TC10: expense.create không có tham số / trường nào cho phiếu thu — chặn trước SQL.
@@ -528,89 +543,160 @@ test('Review #606 ca 2: "ok nhưng sửa 600k" — token 500k + params 600k ⇒ 
   assert.deepEqual(env.requests.filter(request => request.phase === 'apply').map(request => request.params.items[0].amount), [600_000]);
 });
 
-// Đợt 1 xác nhận bằng mã (i): bảng kê không có token. Lượt đủ kế hoạch được SQL trả bản xem trước ⇒ connector giữ params đã chuẩn hoá
-// theo (kết nối, orderId) (expense-statement-plans.mjs); sau «ok» chỉ gửi params {orderId} ⇒ SQL nhận đúng kế hoạch đã xem.
-test('Đợt 1 (i) bảng kê: đủ kế hoạch ⇒ bản xem trước + giữ kế hoạch; chỉ orderId ⇒ SQL nhận đúng kế hoạch đã xem; chưa giữ / kết nối khác ⇒ needs_input', async t => {
+// Đợt 3a (09/12/2026): bảng kê không có token; kế hoạch được GẮN ở SQL (hàm gắn, 20261209083407) mỗi lượt đủ kế hoạch. Sau «ok» (hoặc gọi lại)
+// mô hình chỉ gửi params {orderId} ⇒ connector gửi nguyên {orderId} xuống; adapter kèm kế hoạch SQL vừa áp (statementPlan) ⇒ runtime kiểm khuôn
+// bản xem trước / biên nhận / câu hỏi theo đúng kế hoạch đó. Connector không giữ gì (khởi động lại không mất kế hoạch).
+test('Đợt 3a bảng kê: chỉ {orderId} ⇒ gửi nguyên {orderId}; SQL trả kế hoạch đã gắn ⇒ kiểm khuôn theo kế hoạch đó; chưa gắn ⇒ hỏi gửi đủ kế hoạch', async t => {
   const action = 'expense.statement_create', orderId = id('7');
   const keys = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
   const items = [{ sourceRow: 1, content: 'Vệ sinh máy lạnh', buildingName: 'Toà Thử', amount: 160000 },
     { sourceRow: 2, content: 'Nạp gas máy lạnh', buildingName: 'Toà Thử', roomName: '201', amount: 250000 }];
   const photos = ['a', 'b'].map(digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 100 }));
-  const totals = { count: 2, expense: 410000, offset: 0, paid: 410000 };
+  const totals = { count: 2, expense: 410001, offset: 0, paid: 410000 };
   const params = { orderId, items, photos, totals };
   const shown = { voucherCount: 2, totals, voucherDate: '2026-12-05', duplicates: [], rows: [
     { sourceRow: 1, building: 'Toà Thử', amount: 160000, content: 'Vệ sinh máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' },
     { sourceRow: 2, building: 'Toà Thử', room: '201', amount: 250000, content: 'Nạp gas máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' }],
   line: 'Trả lời "ok" vào tin này để lập 2 phiếu chi, tổng 410.000 đ, ngày lập 05/12/2026 · mã XT-ACDE34' };
   const result = { vouchers: items.map((item, index) => ({ sourceRow: item.sourceRow, amount: item.amount, voucherId: id(String(5 + index)),
-    code: `PCXT0${index + 1}`, photoCount: 2, approvalStatus: 'UNAPPROVED', postingStatus: 'PENDING' })), photoCount: 2, voucherCount: 2, totals, uploadId: id('4') };
-  let reply = 'preview';
-  const env = setup(t, { action: keys, respond: () => reply === 'preview' ? { kind: 'preview', preview: shown } : { kind: 'applied', result } });
-  // Chưa có bản giữ (connector vừa khởi động lại / chưa xem trước) ⇒ hỏi gửi lại đủ kế hoạch, không gọi SQL.
+    code: `PCXT0${index + 1}`, photoCount: 2, approvalStatus: 'UNAPPROVED', postingStatus: 'UNPOSTED' })), photoCount: 2, voucherCount: 2, totals,
+    cashbooks: ['Sổ thử'], askedRows: [2], uploadId: id('4') };
+  let reply = { kind: 'rejected', reason: 'invalid_params', facts: { field: 'plan', why: 'missing' } };
+  const env = setup(t, { action: keys, respond: () => reply });
+  // Chưa có kế hoạch nào được gắn ⇒ SQL trả facts plan/missing ⇒ câu hỏi gửi lại đủ kế hoạch.
   const missing = await env.call({ action, params: { orderId } });
   assert.deepEqual([missing.outcome, missing.reason, missing.applied, missing.detail], ['needs_input', 'invalid_params', false, STATEMENT_PLAN_MISSING]);
-  assert.match(missing.detail, /gửi lại|ĐẦY ĐỦ kế hoạch như bản đã xem trước/);
-  assert.equal(env.requests.length, 0);
-  // Đủ kế hoạch (dòng 1 khác) rồi đủ kế hoạch đã sửa ⇒ hai bản xem trước; bản giữ là bản xem trước MỚI NHẤT.
-  const older = await env.call({ action, params: { ...params, items: [{ ...items[0], content: 'Vệ sinh máy lạnh tầng 2' }, items[1]] } });
-  const out = await env.call({ action, params });
-  for (const shownOut of [older, out]) assert.deepEqual([shownOut.outcome, shownOut.requestId], ['awaiting_reply', orderId]);
-  assert.match(out.huongDan, /gọi lại với params CHỈ \{"orderId"\}/);
-  assert.match(out.huongDan, /chuẩn bị lại hai ảnh bằng zalo_stage_voucher_photo/);
-  // Kết nối khác không dùng được bản giữ; token / câu đồng ý / requestId khác vẫn bị từ chối với lượt chỉ orderId.
-  const other = await env.call({ action, params: { orderId } }, 'crm_action_run', TOKEN_OTHER);
-  assert.deepEqual([other.outcome, other.detail], ['needs_input', STATEMENT_PLAN_MISSING]);
+  assert.deepEqual(env.requests[0], { op: 'run', action, phase: 'auto', requestId: orderId, params: { orderId } }, 'gửi nguyên {orderId}, không đoán kế hoạch');
   for (const extra of [{ consentText: 'ok' }, { confirmToken: 'cf_' + 'a'.repeat(43) }, { requestId: id('3') }])
     await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action, params: { orderId }, ...extra }), { code: 'invalid_request' }, Object.keys(extra)[0]);
-  assert.equal(env.requests.length, 2);
-  // «ok» đã có: chỉ orderId ⇒ SQL nhận y hệt lượt đủ kế hoạch mới nhất (phase auto, requestId = orderId, params đã chuẩn hoá).
-  reply = 'applied';
-  const applied = await env.call({ action, params: { orderId }, requestId: orderId });
-  assert.deepEqual([applied.outcome, applied.result.voucherCount], ['applied', 2]);
-  assert.deepEqual(env.requests[2], env.requests[1], 'SQL nhận đúng kế hoạch của bản xem trước mới nhất');
-  assert.equal(env.requests[2].params.items[0].content, 'Vệ sinh máy lạnh');
-  // Đã ghi ⇒ bỏ bản giữ (lệnh không ghi được lần hai; tra lại bằng crm_action_status).
-  assert.equal((await env.call({ action, params: { orderId } })).detail, STATEMENT_PLAN_MISSING);
-  assert.equal(env.requests.length, 3);
-  // Kết nối khác tự xem trước thì có bản giữ riêng của nó.
-  reply = 'preview';
-  assert.equal((await env.call({ action, params }, 'crm_action_run', TOKEN_OTHER)).outcome, 'awaiting_reply');
-  assert.equal((await env.call({ action, params: { orderId } }, 'crm_action_run', TOKEN_OTHER)).outcome, 'awaiting_reply');
-  assert.deepEqual(env.requests[4], env.requests[3]);
+  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action, params: { orderId: 'XT-ACDE34' } }), { code: 'invalid_request' });
+  assert.equal(env.requests.length, 1);
+  // Bản xem trước của lượt {orderId}: kiểm theo kế hoạch SQL trả về; tin xem trước nêu chỗ số đọc lệch các dòng.
+  reply = { kind: 'preview', preview: shown, statementPlan: params };
+  const again = await env.call({ action, params: { orderId }, requestId: orderId });
+  assert.deepEqual([again.outcome, again.dongXacNhan], ['awaiting_reply', shown.line]);
+  assert.match(again.tinXemTruoc, /tổng chi trên ảnh 410\.001 đ, theo các dòng 410\.000 đ/);
+  assert.match(again.huongDan, /gọi lại với params CHỈ \{"orderId"\}/);
+  // Đã ghi: biên nhận kiểm theo kế hoạch đã gắn; kết quả kèm tin kết quả dựng sẵn + hướng dẫn gửi nguyên văn.
+  reply = { kind: 'applied', result, statementPlan: params };
+  const applied = await env.call({ action, params: { orderId } });
+  assert.deepEqual([applied.outcome, applied.result.voucherCount, applied.result.askedRows, applied.result.cashbooks], ['applied', 2, [2], ['Sổ thử']]);
+  assert.equal(applied.result.tinKetQua, ['Đã lập 2 phiếu chi, tổng 410.000 đ.', 'Vào sổ ngay: 0 phiếu; chờ duyệt: 2 phiếu.', 'Sổ quỹ: Sổ thử.',
+    'Mỗi phiếu gắn 2 ảnh bảng kê.', 'Dòng vừa hỏi thêm: dòng 2.'].join('\n'));
+  assert.match(applied.huongDan, /result\.tinKetQua chép NGUYÊN VĂN/);
+  // Câu hỏi của lượt {orderId}: số khoản dòng thu hồi tính theo kế hoạch đã gắn.
+  const withIncome = { ...params, incomes: [{ sourceRow: 3, content: 'Thợ mua lại máy cũ', buildingName: 'Toà Thử', amount: 50000 }],
+    totals: { count: 2, expense: 410000, offset: -50000, paid: 360000 } };
+  reply = { kind: 'needs_input', reason: 'name_unresolved', field: 'category', wanted: '', why: 'unspecified', candidates: [{ name: 'Thu khác' }], more: false,
+    item: 3, statementPlan: withIncome };
+  assert.match((await env.call({ action, params: { orderId } })).detail, /^Dòng thu hồi incomes#1: /);
+  // Khuôn lệch: thiếu kế hoạch, kế hoạch của lệnh khác / sai khuôn, biên nhận lệch kế hoạch, lượt đủ kế hoạch mà có statementPlan.
+  for (const [label, bad, code] of [['preview thiếu kế hoạch', { kind: 'preview', preview: shown }, 'backend_unavailable'],
+    ['kế hoạch lệnh khác', { kind: 'preview', preview: shown, statementPlan: { ...params, orderId: id('8') } }, 'backend_unavailable'],
+    ['kế hoạch sai khuôn', { kind: 'preview', preview: shown, statementPlan: { ...params, confirmed: true } }, 'backend_unavailable'],
+    ['kế hoạch thực trả âm', { kind: 'preview', preview: shown, statementPlan: { ...params, totals: { ...totals, paid: -1 } } }, 'backend_unavailable'],
+    ['bản xem trước khác kế hoạch', { kind: 'preview', preview: { ...shown, voucherCount: 1, rows: [shown.rows[0]] }, statementPlan: params }, 'backend_unavailable'],
+    ['biên nhận lệch kế hoạch', { kind: 'applied', result: { ...result, vouchers: [result.vouchers[0], { ...result.vouchers[1], amount: 1 }] }, statementPlan: params },
+      'action_outcome_unknown'],
+    ['đã ghi mà thiếu kế hoạch', { kind: 'applied', result }, 'action_outcome_unknown']]) {
+    const broken = setup(t, { action: keys, respond: (_req, hooks) => { if (bad.kind === 'applied') hooks.onDispatch(); return bad; } });
+    await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params: { orderId } }), { code }, label);
+  }
+  const fullWithPlan = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: shown, statementPlan: params }) });
+  await assert.rejects(fullWithPlan.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' }, 'lượt đủ kế hoạch không bao giờ nhận statementPlan');
 });
 
-// Review #606 M8: chỉ giữ kế hoạch SAU khi SQL trả bản xem trước. Lượt đủ kế hoạch bị SQL trả needs_input hay từ chối là kế hoạch người dùng CHƯA
-// xem ⇒ không được thay bản giữ; lượt chỉ orderId vẫn gửi đúng kế hoạch SQL đã xem trước gần nhất (hoặc hỏi gửi lại khi chưa có bản nào).
-test('Đợt 1 (i) bảng kê M8: lượt đủ kế hoạch bị SQL trả needs_input / từ chối không được giữ ⇒ chỉ orderId dùng bản đã xem trước gần nhất', async t => {
+// Đợt 3a: câu hỏi gom — SQL trả problems (mọi chỗ vướng tên / hạng mục / sổ của bảng) ⇒ MỘT needs_input liệt kê đủ, đánh dấu dòng chi / dòng thu hồi.
+test('Đợt 3a bảng kê: problems ⇒ một câu hỏi liệt kê mọi chỗ; khuôn problems lệch ⇒ backend_unavailable', async t => {
   const action = 'expense.statement_create', orderId = id('7');
   const keys = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
-  const row = content => ({ sourceRow: 1, content, buildingName: 'Toà Thử', amount: 160000 });
+  const items = [1, 2, 3].map(sourceRow => ({ sourceRow, content: 'Vệ sinh máy lạnh ' + sourceRow, buildingName: 'Toà Thử', amount: 100000 }));
   const photos = ['a', 'b'].map(digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 100 }));
-  const totals = { count: 1, expense: 160000, offset: 0, paid: 160000 };
-  const plan = content => ({ orderId, items: [row(content)], photos, totals });
-  const shown = { voucherCount: 1, totals, voucherDate: '2026-12-05', duplicates: [], rows: [
-    { sourceRow: 1, building: 'Toà Thử', amount: 160000, content: 'Vệ sinh máy lạnh', category: 'Điện lạnh', cashbook: 'Sổ thử' }],
-  line: 'Trả lời "ok" vào tin này để lập 1 phiếu chi, tổng 160.000 đ, ngày lập 05/12/2026 · mã XT-ACDE34' };
-  const result = { vouchers: [{ sourceRow: 1, amount: 160000, voucherId: id('5'), code: 'PCXT01', photoCount: 2, approvalStatus: 'UNAPPROVED',
-    postingStatus: 'PENDING' }], photoCount: 2, voucherCount: 1, totals, uploadId: id('4') };
-  let reply = 'needs';
-  const env = setup(t, { action: keys, respond: () => ({ needs: { kind: 'needs_input', reason: 'invalid_params' }, preview: { kind: 'preview', preview: shown },
-    rejected: { kind: 'rejected', reason: 'state_changed' }, applied: { kind: 'applied', result } })[reply] });
-  // Chưa từng có bản xem trước: lượt đủ kế hoạch bị SQL trả needs_input ⇒ không giữ gì.
-  assert.equal((await env.call({ action, params: plan('Vệ sinh máy lạnh nháp') })).outcome, 'needs_input');
-  assert.equal((await env.call({ action, params: { orderId } })).detail, STATEMENT_PLAN_MISSING);
-  assert.equal(env.requests.length, 1, 'chỉ orderId không tới SQL');
-  reply = 'preview';
-  assert.equal((await env.call({ action, params: plan('Vệ sinh máy lạnh') })).outcome, 'awaiting_reply');
-  const seen = env.requests.at(-1);
-  reply = 'needs';
-  assert.equal((await env.call({ action, params: plan('Vệ sinh máy lạnh tầng 3') })).outcome, 'needs_input');
-  reply = 'rejected';
-  await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action, params: plan('Vệ sinh máy lạnh tầng 4') }), { code: 'action_rejected' });
-  reply = 'applied';
-  assert.equal((await env.call({ action, params: { orderId } })).outcome, 'applied');
-  assert.deepEqual(env.requests.at(-1), seen, 'SQL nhận đúng kế hoạch của bản xem trước gần nhất, không phải lượt bị từ chối');
-  assert.equal(env.requests.at(-1).params.items[0].content, 'Vệ sinh máy lạnh');
+  const params = { orderId, items, photos, incomes: [{ sourceRow: 4, content: 'khoản lạ', buildingName: 'Toà Thử', amount: 20000 }],
+    totals: { count: 3, expense: 300000, offset: -20000, paid: 280000 } };
+  const problems = [{ field: 'building', wanted: 'Toà Lạ', why: 'not_visible', candidates: [], more: false, item: 2 },
+    { field: 'room', wanted: 'P999', why: 'not_visible', candidates: [{ name: 'P101' }], more: false, item: 3 },
+    { field: 'category', wanted: '', why: 'unspecified', candidates: [{ name: 'Bán đồ cũ' }, { name: 'Thu khác' }], more: false, item: 4 }];
+  const out = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problems[0], problems }) })
+    .call({ action, params });
+  assert.deepEqual([out.outcome, out.reason, out.candidates], ['needs_input', 'name_unresolved', undefined]);
+  const lines = out.detail.split('\n');
+  assert.match(lines[0], /^Bảng kê còn 3 chỗ chưa tự giải được; CHƯA ghi phiếu nào\. Hỏi người gửi ĐÚNG MỘT tin gộp mọi chỗ/);
+  assert.match(lines[1], /^- Mục #2: .*'Toà Lạ'/); assert.match(lines[2], /^- Mục #3: .*'P999'/); assert.match(lines[3], /^- Dòng thu hồi incomes#1: /);
+  assert.equal(lines.length, 4);
+  // Một chỗ ⇒ như câu một chỗ (kèm ứng viên).
+  const single = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problems[1], problems: [problems[1]] }) })
+    .call({ action, params });
+  assert.deepEqual(single.candidates, [{ name: 'P101' }]); assert.match(single.detail, /^Mục #3: /);
+  for (const bad of [[], [{ ...problems[0], extra: 1 }], [{ ...problems[0], item: 31 }], [{ ...problems[0], field: 'contract' }], 'x',
+    Array.from({ length: 32 }, () => problems[0])]) {
+    const broken = setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problems[0], problems: bad }) });
+    await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' }, JSON.stringify(bad).slice(0, 60));
+  }
+  const otherAction = setup(t, { respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problems[0], problems }) });
+  await assert.rejects(otherAction.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', params: { items: [ITEM] } }), { code: 'backend_unavailable' },
+    'problems chỉ cho bảng kê');
+});
+
+// Review #609 N2 (ca gộp): bảng vừa vướng tên vừa lệch số ⇒ SQL kèm gaps (đã bật dấu dính) ⇒ câu hỏi nêu luôn chỗ lệch số và báo trước vòng sau
+// là bản xem trước cần «ok». gaps phải ĐÚNG bằng chỗ lệch connector tự tính từ kế hoạch (vừa gửi / đã gắn); lệch ⇒ khuôn lệch.
+// Review #609 lượt 2 (L2-2): adapter thật gọi onDispatch trước khi SQL trả lời (action-adapter.mjs), nên ở production khuôn gaps lệch ra
+// action_outcome_unknown kèm requestId («chưa rõ kết quả», 0 phiếu) — ca cuối. Các ca không onDispatch giữ làm ca tầng thấp (backend_unavailable).
+test('Review #609 N2 bảng kê: needs_input kèm gaps ⇒ câu hỏi nêu chỗ lệch số + báo trước bản xem trước; gaps lệch kế hoạch ⇒ production action_outcome_unknown', async t => {
+  const action = 'expense.statement_create', orderId = id('7');
+  const keys = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
+  const items = [1, 2, 3].map(sourceRow => ({ sourceRow, content: 'Vệ sinh máy lạnh ' + sourceRow, buildingName: 'Toà Thử', amount: 100000 }));
+  const photos = ['a', 'b'].map(digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 100 }));
+  const params = { orderId, items, photos, incomes: [{ sourceRow: 4, content: 'khoản lạ', buildingName: 'Toà Thử', amount: 20000 }],
+    totals: { count: 3, expense: 300001, offset: -20000 } };
+  const gaps = [{ key: 'expense', read: 300001, rows: 300000 }, { key: 'paid', read: null, rows: 280000 }];
+  const problem = { field: 'building', wanted: 'Toà Lạ', why: 'not_visible', candidates: [], more: false, item: 2 };
+  const ask = 'Số in trên bảng kê cũng chưa khớp với các dòng: tổng chi trên ảnh 300.001 đ, theo các dòng 300.000 đ; thực trả chưa đọc được trên '
+    + 'ảnh, theo các dòng 280.000 đ. Hỏi luôn trong CÙNG tin: nhờ người gửi kiểm lại các số này (đọc sai số nào thì nói số đúng). Nói trước '
+    + 'với người gửi: trả lời xong, CRM sẽ gửi bản xem trước; chỉ lập phiếu khi người gửi trả lời «ok» vào bản xem trước đó.';
+  const single = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps }) }).call({ action, params });
+  assert.deepEqual([single.outcome, single.reason, single.applied], ['needs_input', 'name_unresolved', false]);
+  const [first, second, ...rest] = single.detail.split('\n');
+  assert.match(first, /^Mục #2: .*'Toà Lạ'/); assert.equal(second, ask); assert.deepEqual(rest, []);
+  // Nhiều chỗ (problems) ⇒ dòng nêu chỗ lệch số đứng cuối câu hỏi gom.
+  const problems = [problem, { field: 'room', wanted: 'P999', why: 'not_visible', candidates: [{ name: 'P101' }], more: false, item: 3 }];
+  const many = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, problems, gaps }) })
+    .call({ action, params });
+  const lines = many.detail.split('\n');
+  assert.match(lines[0], /^Bảng kê còn 2 chỗ/); assert.match(lines[1], /^- Mục #2: /); assert.match(lines[2], /^- Mục #3: /);
+  assert.deepEqual(lines.slice(3), [ask]);
+  // Lượt {orderId}: chỗ lệch tính theo kế hoạch ĐÃ GẮN SQL trả về.
+  const stored = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps, statementPlan: params }) })
+    .call({ action, params: { orderId } });
+  assert.equal(stored.detail.split('\n')[1], ask);
+  // Không gaps ⇒ không câu lệch số (khuôn cũ).
+  const plainAsk = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem }) }).call({ action, params });
+  assert.ok(!plainAsk.detail.includes('chưa khớp'), plainAsk.detail);
+  const matchedPlan = { ...params, totals: { count: 3, expense: 300000, offset: -20000, paid: 280000 } };
+  const malformed = [['gaps rỗng', [], params], ['số theo dòng sai', [{ ...gaps[0], rows: 1 }, gaps[1]], params],
+    ['thiếu một chỗ', [gaps[0]], params], ['thừa một chỗ', [...gaps, { key: 'count', read: 4, rows: 3 }], params],
+    ['số đọc lệch', [{ ...gaps[0], read: 300002 }, gaps[1]], params], ['số đọc null thay số', [{ ...gaps[0], read: null }, gaps[1]], params],
+    ['khoá lạ', [{ ...gaps[0], note: 'x' }, gaps[1]], params], ['sai thứ tự', [gaps[1], gaps[0]], params],
+    ['kế hoạch đã khớp', gaps, matchedPlan], ['không phải mảng', 'x', params]];
+  // Tầng thấp (dịch vụ giả không gọi onDispatch): khuôn lệch ⇒ backend_unavailable.
+  for (const [label, bad, sent] of malformed) {
+    const broken = setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps: bad }) });
+    await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params: sent }), { code: 'backend_unavailable' }, label);
+  }
+  // Như production: lệnh ghi đã gửi (onDispatch) rồi SQL trả gaps lệch ⇒ action_outcome_unknown kèm requestId, không thành câu hỏi.
+  for (const [label, bad, sent] of malformed) {
+    const broken = setup(t, { action: keys, respond: (_req, hooks) => { hooks.onDispatch(); return { kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps: bad }; } });
+    await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params: sent }),
+      error => error.code === 'action_outcome_unknown' && typeof error.requestId === 'string' && error.requestId.length > 0, 'onDispatch: ' + label);
+  }
+  const dispatched = await setup(t, { action: keys, respond: (_req, hooks) => { hooks.onDispatch(); return { kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps }; } })
+    .call({ action, params });
+  assert.deepEqual([dispatched.outcome, dispatched.detail.split('\n')[1]], ['needs_input', ask], 'onDispatch + gaps đúng ⇒ vẫn là câu hỏi kèm câu lệch số');
+  const otherReason = setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'invalid_params', gaps }) });
+  await assert.rejects(otherReason.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' }, 'gaps chỉ đi với name_unresolved');
+  const otherAction = setup(t, { respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps }) });
+  await assert.rejects(otherAction.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.create', params: { items: [ITEM] } }), { code: 'backend_unavailable' },
+    'gaps chỉ cho bảng kê');
 });
 
 test('expense.create: 30 khoản có biên nhận dài vẫn trả đủ mã khi ghi và khi tra lại', async t => {
