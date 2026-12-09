@@ -1,6 +1,6 @@
 import { createNativeBridge } from '../../worker/lib/hermes-native-bridge.js';
 import { stripImageMetadata } from '../../worker/lib/hermes-native-media.js';
-import { STATEMENT_PHOTO_COUNT, STATEMENT_REASONS } from '../../worker/lib/hermes-native-statement.js';
+import { STATEMENT_PHOTO_COUNT, STATEMENT_REASONS, STATEMENT_SOFT_REASONS } from '../../worker/lib/hermes-native-statement.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -225,6 +225,7 @@ async function withMediaFixture(run, proxyOptions) {
         PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1', HERMES_HOME: profile, PROBE_UPSTREAM: upstream,
         PROBE_PLUGIN: path.resolve('infra/hermes-zalo-native'), PROBE_MODE: mode,
         PROBE_STATEMENT_PHOTO_COUNT: String(STATEMENT_PHOTO_COUNT), PROBE_STATEMENT_REASONS: STATEMENT_REASONS.join(','),
+        PROBE_STATEMENT_SOFT_REASONS: STATEMENT_SOFT_REASONS.join(','),
         HERMES_ZALO_BRIDGE_URL: url, HERMES_ZALO_BRIDGE_TOKEN: channel.token, HERMES_ZALO_PROFILE: channel.profile,
         HERMES_ZALO_PAIRED_UID: channel.pairedUid, HERMES_ZALO_GENERATION: channel.generation };
       const child = spawn(process.env.HERMES_TEST_PYTHON, ['infra/hermes-zalo-native/upstream-probe.py'], { env, windowsHide: true });

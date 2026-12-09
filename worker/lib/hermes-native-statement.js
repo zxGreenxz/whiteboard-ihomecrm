@@ -39,6 +39,11 @@ export const STATEMENT_REASONS = Object.freeze([
   'too_many_texts',     // quá STATEMENT_MAX_MESSAGES tin chữ làm nên lệnh (SQL p_messages 0..10)
   'text_apart',         // có tin chữ gõ quá 6 phút trước hoặc quá 2 phút sau ảnh neo
 ]);
+// Lý do có thể «mềm»: tin phiếu chi thường, không phải bảng kê hỏng. Worker quyết từng sự kiện (cờ statementReasonSoft, vì chỉ worker
+// biết số ảnh thật của nhóm và tổng album tự khai): no_photos (lượt chỉ có chữ); photo_count khi nhóm ảnh có đúng một ảnh và ảnh đó
+// không tự khai album ≥ 2 ảnh (cùng sự kiện, hay giao một mình rồi chữ có ý / Trả lời). Adapter chỉ coi là mềm khi có cờ VÀ mã thuộc
+// tập này (_STATEMENT_SOFT_REASONS, probe đối chiếu).
+export const STATEMENT_SOFT_REASONS = Object.freeze(['no_photos', 'photo_count']);
 export function statementGroupIssue(photos, { session, settleMs, waitMs, conflict = false } = {}) {
   if (!Array.isArray(photos) || photos.length !== STATEMENT_PHOTO_COUNT ||
       photos.some(photo => Array.isArray(photo?.declaredTotal) && photo.declaredTotal.some(total => total >= 2 && total !== photos.length))) return 'photo_count';

@@ -350,12 +350,16 @@ async def media_probe(mode):
             tail = unissued[len(adapter_module._SALE_NOTICE_PROMPT):]
             assert 'Không gọi expense.statement_create.' in tail and 'expense.create, sau khi ghi thì expense.attach_photos' in tail
             assert set(adapter_module._STATEMENT_REASONS) == set(os.environ['PROBE_STATEMENT_REASONS'].split(','))
-            hard = [adapter_module._statement_reason_line({'statementReason': code, 'media': [{}] * count})
-                    for code in adapter_module._STATEMENT_REASONS if code != 'no_photos']
+            assert set(adapter_module._STATEMENT_SOFT_REASONS) == set(os.environ['PROBE_STATEMENT_SOFT_REASONS'].split(','))
+            # Không có cờ mềm của worker thì mọi mã đều có dòng lý do (kể cả no_photos, photo_count một ảnh).
+            hard = [adapter_module._statement_reason_line({'statementReason': code, 'media': [{}]}) for code in adapter_module._STATEMENT_REASONS]
             assert all(line.startswith('[Lượt này chưa có lệnh bảng kê vì ') and line.endswith('. Không gọi expense.statement_create.]')
                        and 'expense.create' not in line and 'expense.attach_photos' not in line for line in hard), hard
-            assert adapter_module._statement_reason_line({'statementReason': 'no_photos'}) is None
-            assert adapter_module._statement_reason_line({'statementReason': 'photo_count', 'media': [{}]}) is None
+            # Cờ mềm chỉ có hiệu lực với mã mềm.
+            assert all(adapter_module._statement_reason_line({'statementReason': code, 'statementReasonSoft': True}) is None
+                       for code in adapter_module._STATEMENT_SOFT_REASONS)
+            assert adapter_module._statement_reason_line({'statementReason': 'text_between', 'statementReasonSoft': True})
+            assert adapter_module._statement_reason_line({'statementReason': 'no_photos', 'statementReasonSoft': 'true'})
             assert adapter_module._statement_reason_line({'statementReason': 'made_up'}) is None
             assert adapter_module._statement_reason_line({'statementReason': 'text_between', 'statementOrderId': order_id}) is None
             confirmed = adapter_module._STATEMENT_CONFIRMED_PROMPT.format(order_id=order_id, photos=count)

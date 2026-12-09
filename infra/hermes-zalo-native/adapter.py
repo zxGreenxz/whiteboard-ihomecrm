@@ -121,6 +121,8 @@ _STATEMENT_REASONS = {
     "too_many_texts": "quá nhiều tin chữ đi kèm (tối đa 10 tin)",
     "text_apart": "câu lệnh gõ cách ảnh quá xa (trước ảnh quá 6 phút hoặc sau ảnh quá 2 phút)",
 }
+# Bản sao STATEMENT_SOFT_REASONS của worker (probe media-statement-after đối chiếu).
+_STATEMENT_SOFT_REASONS = {"no_photos", "photo_count"}
 _STATEMENT_UNISSUED_PROMPT = _SALE_NOTICE_PROMPT + " " + (
     "Lượt này chưa có lệnh bảng kê; lý do ở dòng [Lượt này chưa có lệnh bảng kê vì …]. Không gọi expense.statement_create. "
     "Nếu người gửi muốn lập phiếu chi thì đi luồng thường theo hướng dẫn ihome-crm-thu-chi (expense.create, sau khi ghi thì "
@@ -217,9 +219,10 @@ def _statement_confirmed_line(raw):
 
 
 def _soft_statement_reason(raw, reason):
-    """Chữ có ý mà không có ảnh, hoặc chỉ một ảnh: tin phiếu chi thường, mô hình xử lý như mọi tin (không dòng lý do, không báo
-    lỗi); worker vẫn tự lập lệnh nếu đủ ảnh tới ngay sau."""
-    return reason == "no_photos" or reason == "photo_count" and len(raw.get("media") or []) < _STATEMENT_PHOTO_COUNT
+    """Worker đánh dấu (statementReasonSoft) lượt chỉ có chữ, hoặc nhóm đúng một ảnh không thuộc album tự khai ≥ 2 ảnh: tin phiếu chi
+    thường, mô hình xử lý như mọi tin (không dòng lý do, không báo lỗi). Chỉ worker biết số ảnh thật và tổng album tự khai, nên
+    adapter không tự suy từ số ảnh của sự kiện; cờ chỉ có hiệu lực với mã trong _STATEMENT_SOFT_REASONS."""
+    return raw.get("statementReasonSoft") is True and reason in _STATEMENT_SOFT_REASONS
 
 
 def _statement_reason_line(raw):
