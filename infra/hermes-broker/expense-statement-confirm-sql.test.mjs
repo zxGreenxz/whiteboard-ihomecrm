@@ -994,7 +994,8 @@ test('Đợt 3: lệnh chờ xác nhận, bản xem trước có mã, «ok» g�
         if (m[1]!=='text') calls.push(`${name.slice(15)}:${m[1]}`); // 'text' = chữ ký trong to_regprocedure / danh sách hàm
       }
     }
-    assert.deepEqual(calls.filter(c=>!c.endsWith(":'EXPENSE'")),["hermes_statement_income_v1.sql:'INCOME'"],calls.join('\n'));
+    // Đợt 3a (20261209083407) thay thân đúng bước ghi đó: vẫn một chỗ, hai tệp (thân cũ đã áp + thân mới).
+    assert.deepEqual(calls.filter(c=>!c.endsWith(":'EXPENSE'")),["hermes_statement_income_v1.sql:'INCOME'","hermes_statement_auto_write_v1.sql:'INCOME'"],calls.join('\n'));
     // Quyền: bộ giải và tập hạng mục THU dùng được chỉ authenticated (qua vỏ); hai hàm kiểm không ai gọi thẳng được; vai người dùng không gọi
     // thẳng được bước ghi (không có USAGE).
     for (const [sig,allowed] of [['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])','authenticated'],
@@ -1091,7 +1092,9 @@ test('Đợt 3: lệnh chờ xác nhận, bản xem trước có mã, «ok» g�
   });
 
   await task('Đợt 4: dòng xác nhận dài nhất (30 dòng, tiền 15 chữ số, kỳ, 30 dòng nghi trùng) vẫn qua bộ nhận dòng của worker và hàm ghi nhận tin xem trước của SQL', async () => {
+    // Đợt 3a: tổng trong dòng xác nhận là tổng CÁC DÒNG (không phải số đọc trên ảnh) ⇒ 15 dòng cộng đúng 999.999.999.999.999.
     const longest=mode=>statementConfirmLine({voucherCount:15,totals:{count:15,expense:999999999999999,offset:-499999999999999,paid:500000000000000},
+      rows:[...Array.from({length:14},()=>({amount:1})),{amount:999999999999985}],
       voucherDate:'2026-12-31',duplicates:Array.from({length:30},(_,i)=>({sourceRow:i+1})),incomes:Array.from({length:15},()=>({})),
       incomeTotal:499999999999999,incomeMode:mode},'2026-12','XT-ACDEFH');
     for (const mode of ['create','skipped']) {

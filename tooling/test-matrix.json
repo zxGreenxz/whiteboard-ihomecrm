@@ -1607,6 +1607,22 @@
         "infra/hermes-broker/learning-action-sql.test.mjs",
         "infra/hermes-broker/learning-action.test.mjs",
         "infra/hermes-broker/expense-statement-confirm-sql.test.mjs",
+        "infra/hermes-broker/expense-statement-auto-sql.test.mjs",
+        "infra/hermes-broker/official-skills.test.mjs",
+        "scripts/__tests__/hermes-durable-schema.test.mjs"
+      ]
+    },
+    {
+      "id": "hermes-expense-statement-sql",
+      "$comment": "Bảng kê phiếu chi Zalo (Đợt 3 / 4 / 3a): đổi migration chuỗi bảng kê ⇒ chạy hai test SQL bảng kê (thân Đợt 3 / 4 và thân tự ghi Đợt 3a, kể cả ca cửa sổ phát hành với connector bản trước), ghim thân hàm và skill chính thức.",
+      "sourcePaths": [
+        "supabase/migrations/*_hermes_statement_*.sql",
+        "supabase/migrations/*_hermes_zalo_expense_statement_*.sql"
+      ],
+      "suiteId": "node-native",
+      "testPatterns": [
+        "infra/hermes-broker/expense-statement-confirm-sql.test.mjs",
+        "infra/hermes-broker/expense-statement-auto-sql.test.mjs",
         "infra/hermes-broker/official-skills.test.mjs",
         "scripts/__tests__/hermes-durable-schema.test.mjs"
       ]

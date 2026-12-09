@@ -338,7 +338,7 @@ async def media_probe(mode):
             assert len(set(refs)) == count and len(first.media_urls) == count and 'orderId=' not in first.text
             assert draft.message_type == MessageType.PHOTO and draft.media_urls == first.media_urls
             assert re.findall(r'zimg_[0-9a-f]{32}', draft.text) == refs
-            assert f'[Lệnh lập phiếu chi theo bảng kê, cần xác nhận: orderId={order_id}]' in draft.text, draft.text
+            assert f'[Lệnh lập phiếu chi theo bảng kê (lệnh lỏng): orderId={order_id}]' in draft.text, draft.text
             assert draft.channel_prompt == adapter_module._STATEMENT_DRAFT_PROMPT.format(order_id=order_id, photos=count)
             assert single.message_type == MessageType.PHOTO and len(single.media_urls) == 1 and 'orderId=' not in single.text
             assert 'Lượt này chưa có lệnh bảng kê' not in single.text and single.channel_prompt == adapter_module._SALE_NOTICE_PROMPT

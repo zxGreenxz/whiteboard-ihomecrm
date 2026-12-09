@@ -13,7 +13,8 @@
 //     token HUỶ, lượt đó là lượt xem trước MỚI với params vừa gửi (review #606 N1: không bao giờ ghi theo token cũ); khớp ⇒ phase 'apply'
 //     gửi đúng bản đã giải + expectedBasis xuống SQL (không giải tên lần hai); SQL tính lại basis, lệch ⇒ state_changed. Mọi lớp: bản
 //     xem trước mới thay mọi bản cũ cùng kết nối + thao tác, trừ thao tác khai đích ở PREVIEW_TARGETS (review #606 N2 + lượt 2).
-//   Bảng kê (expense.statement_create, không token): sau «ok» chỉ gửi params {orderId} ⇒ thay bằng kế hoạch đã giữ (expense-statement-plans.mjs).
+//   Bảng kê (expense.statement_create, không token): sau «ok» chỉ gửi params {orderId} ⇒ SQL áp kế hoạch đã gắn của lệnh (Đợt 3a,
+//     20261209083407) và trả nó về cùng kết quả (statementPlan) để connector kiểm khuôn bản xem trước / biên nhận như lượt đủ kế hoạch.
 //   Mất phản hồi sau khi gửi lệnh ghi ⇒ action_outcome_unknown + requestId (broker), mô hình tra crm_action_status. Cờ "chưa
 //     rõ" chỉ tắt khi phản hồi ĐỦ KHUÔN (mục 12.1): lệnh ghi đã gửi mà phản hồi lệch khuôn vẫn là action_outcome_unknown, không
 //     bao giờ là lỗi chung (mô hình sẽ gọi lại với requestId mới ⇒ ghi trùng). Kết cục applied (đã ghi) KHÔNG tắt cờ: lỗi của
@@ -28,9 +29,10 @@ import { expenseStatementTotalsProblem, normalizeExpenseStatementInput } from '.
 import { statementPreview, statementPreviewText, statementReceipt } from './expense-statement-receipt.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
 import { ACTION_TOOL_SHAPE, CONFIRM_INVALID_DETAILS, NAME_FIELDS, NAME_WHYS, RequestIdShapeError, actionEnvelope, actionToolRoute, actionTools,
-  confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail, statementAwaitingReply, withReplacedNotice } from './action-contract.mjs';
+  confirmationRequired, listedActionTools, nameUnresolvedDetail, needsInput, requestIdShapeDetail, statementAwaitingReply, withReplacedNotice,
+  STATEMENT_APPLIED_GUIDANCE, STATEMENT_PROBLEMS_HEAD } from './action-contract.mjs';
 import { confirmBinding, createConfirmStore, splitConfirmField } from './confirm-guard.mjs';
-import { STATEMENT_PLAN_MISSING, createStatementPlans, statementOrderOnly } from './expense-statement-plans.mjs';
+import { statementOrderOnly } from './expense-statement-plans.mjs';
 import { PLAIN_REPLY_CONSENT, consentAuditText, consentClear, consentRequired } from './consent-guard.mjs';
 import { applyDatePhrases } from './vn-relative-date.mjs';
 import { collectGuard, unpaidNoteDetail } from './collect-guard.mjs';
@@ -137,7 +139,6 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
   const anyUsable = effective => catalog.ids.some(id => usable(effective, id));
   const definitions = Object.freeze(actionTools(catalog, shape));
   const confirms = createConfirmStore({ clock });
-  const statementPlans = createStatementPlans({ clock });
   // Khoá binding của token: [kết nối, thao tác, params chuẩn hoá (chuỗi canonicalJson), requestId lúc cấp] — như trước Đợt 1. Lượt xác nhận
   // dựng lại khoá từ params + requestId CỦA BẢN GHI CHỜ và kết nối + thao tác của lượt này ⇒ khớp đúng khi token là của chính kết nối +
   // thao tác này (params mô hình gửi lại, nếu có, chỉ để so — confirmFromToken). Phạm vi (scope) cho confirm-guard issue — luật ở PREVIEW_TARGETS:
@@ -218,20 +219,40 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
   function needsFromOutcome(plan, outcome) {
     // item (Công việc Mốc 4, lô task.create_batch): số mục 1–20 của MỤC ĐẦU TIÊN chưa ổn; câu chi tiết nêu "Mục #n: …".
     // rooms (Công việc lượt 14, perRoom): số phòng thật của toà khi batch_too_large — chỉ đi với lý do đó.
-    if (!exact(outcome, ['kind', 'reason'], ['field', 'wanted', 'why', 'candidates', 'more', 'item', 'rooms']) || !ACTION_INPUT_REASONS.includes(outcome.reason) ||
+    // problems (Đợt 3a, chỉ bảng kê + name_unresolved): MỌI chỗ vướng tên / hạng mục / sổ của bảng (mỗi chỗ cùng khuôn một chỗ) ⇒ MỘT câu hỏi.
+    if (!exact(outcome, ['kind', 'reason'], ['field', 'wanted', 'why', 'candidates', 'more', 'item', 'rooms', 'problems']) || !ACTION_INPUT_REASONS.includes(outcome.reason) ||
         !(outcome.item === undefined || validOutcomeItem(plan.action, outcome.item)) ||
         !(outcome.rooms === undefined || outcome.reason === 'batch_too_large' && Number.isSafeInteger(outcome.rooms) && outcome.rooms > 20 && outcome.rooms <= 100_000)) fail('backend_unavailable');
-    // Đợt 4: bảng kê đánh số dòng thu hồi tiếp sau các dòng chi (item = số dòng chi + k) ⇒ câu nêu đúng incomes#k.
-    const income = statementIncomeNo(plan, outcome.item);
-    const mark = text => outcome.item === undefined ? text
-      : income !== undefined ? `Dòng thu hồi incomes#${income}: ${text}` : `Mục #${outcome.item}: ${text}`;
+    if (outcome.problems !== undefined) {
+      if (plan.action !== 'expense.statement_create' || outcome.reason !== 'name_unresolved' || !Array.isArray(outcome.problems) ||
+          outcome.problems.length < 1 || outcome.problems.length > EXPENSE_CREATE_MAX_ITEMS + 1 ||
+          !outcome.problems.every(problem => exact(problem, ['field', 'wanted'], ['why', 'candidates', 'more', 'item']) &&
+            (problem.item === undefined || validOutcomeItem(plan.action, problem.item)))) fail('backend_unavailable');
+      const asks = outcome.problems.map(problem => nameNeeds(plan, problem));
+      if (asks.length === 1) return needsInput({ action: plan.action, reason: 'name_unresolved', candidates: asks[0].candidates, detail: asks[0].detail });
+      return needsInput({ action: plan.action, reason: 'name_unresolved',
+        detail: [STATEMENT_PROBLEMS_HEAD(asks.length), ...asks.map(ask => `- ${ask.detail}`)].join('\n') });
+    }
     if (outcome.rooms !== undefined) {
       return needsInput({ action: plan.action, reason: 'batch_too_large',
         detail: `Toà có ${outcome.rooms} phòng; tối đa 20 việc một lần — chia lô (vd theo tầng, gửi items từng phòng) hoặc tạo trên web.` });
     }
     if (outcome.reason !== 'name_unresolved') {
-      return needsInput({ action: plan.action, reason: outcome.reason, ...(outcome.item === undefined ? {} : { detail: mark(ACTION_REASONS[outcome.reason].text) }) });
+      const income = statementIncomeNo(plan, outcome.item);
+      const text = ACTION_REASONS[outcome.reason].text;
+      return needsInput({ action: plan.action, reason: outcome.reason, ...(outcome.item === undefined ? {} : {
+        detail: income !== undefined ? `Dòng thu hồi incomes#${income}: ${text}` : `Mục #${outcome.item}: ${text}` }) });
     }
+    const ask = nameNeeds(plan, outcome);
+    return needsInput({ action: plan.action, reason: 'name_unresolved', candidates: ask.candidates, detail: ask.detail });
+  }
+
+  // Một chỗ vướng tên ⇒ { detail, candidates } (khuôn đã kiểm ở trên: field, wanted, why, candidates, more, item).
+  function nameNeeds(plan, outcome) {
+    // Đợt 4: bảng kê đánh số dòng thu hồi tiếp sau các dòng chi (item = số dòng chi + k) ⇒ câu nêu đúng incomes#k.
+    const income = statementIncomeNo(plan, outcome.item);
+    const mark = text => outcome.item === undefined ? text
+      : income !== undefined ? `Dòng thu hồi incomes#${income}: ${text}` : `Mục #${outcome.item}: ${text}`;
     // Khuôn kết quả "unresolved" của hermes_write_name_resolve_v1 (field, wanted, why, candidates ≤ 8, more).
     // why unspecified (Công việc, Q31): trường chưa được nêu ⇒ wanted rỗng; mọi why khác phải nhắc lại đúng chuỗi người dùng nói.
     if (!NAME_FIELDS.includes(outcome.field) || !(outcome.why === 'unspecified' ? outcome.wanted === '' : shortText(outcome.wanted, 200)) ||
@@ -245,30 +266,30 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     if (plan.action === 'expense.statement_create' && outcome.field === 'voucher' && outcome.why === 'ambiguous' && candidates.length) {
       const codes = candidates.map(candidate => candidate.name).join(', ');
       // Đợt 3: nghi trùng không còn chặn cứng; lối ra là bản xem trước nêu dòng này + «ok» của người gửi (không gửi lại lệnh).
-      return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
+      return { candidates,
         detail: mark(`CRM đã có phiếu ${codes} khớp với khoản “${outcome.wanted}”. Chưa ghi phiếu nào từ bảng kê này. Không nhờ người dùng gửi lại lệnh: `
-          + 'nêu dòng này cùng mã phiếu cũ trong bản xem trước; người gửi trả lời «ok» là vẫn lập cả dòng này.') });
+          + 'nêu dòng này cùng mã phiếu cũ trong bản xem trước; người gửi trả lời «ok» là vẫn lập cả dòng này.') };
     }
     // Đợt 4: có dòng thu hồi mà các dòng chi ở nhiều sổ ⇒ SQL hỏi MỘT sổ cho cả bảng (phiếu thu vào cùng sổ với phiếu chi).
     if (plan.action === 'expense.statement_create' && outcome.field === 'cashbook' && outcome.why === 'unspecified' && outcome.item === undefined &&
         Array.isArray(plan.params?.incomes)) {
-      return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
+      return { candidates,
         detail: `Các dòng chi của bảng kê đang ở nhiều sổ quỹ${candidates.length ? ` (${candidates.map(candidate => candidate.name).join(', ')})` : ''} `
           + 'nên chưa biết lập phiếu thu cho dòng thu hồi vào sổ nào. Chưa ghi phiếu nào. Hỏi người gửi một sổ cho cả bảng rồi gọi lại với '
-          + 'cashbook đó trên MỌI dòng chi.' });
+          + 'cashbook đó trên MỌI dòng chi.' };
     }
     if (plan.action === 'expense.attach_photos' && outcome.field === 'voucher' && candidates.length &&
         (outcome.why === undefined || outcome.why === 'ambiguous')) {
-      return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
+      return { candidates,
         detail: mark('Mã phiếu trùng. Giữ mã gốc trong voucherCode và điền tòa người gửi chọn vào buildingName. ' +
-          'Nếu cùng tòa vẫn trùng mã, tra báo cáo expense_vouchers và dùng voucherId của đúng dòng làm voucherCode.') });
+          'Nếu cùng tòa vẫn trùng mã, tra báo cáo expense_vouchers và dùng voucherId của đúng dòng làm voucherCode.') };
     }
     const listParam = action === null || action.class === 'reversible' ? undefined : Object.entries(action.params)
       .find(([, spec]) => spec.kind === 'list' && spec.item.kind === 'name' && spec.item.of === outcome.field)?.[0];
     // Review #595: learning.propose DẠY quy tắc cho cả công ty, ứng viên SQL xếp theo thứ tự danh mục ⇒ hạng mục chưa nêu thì hỏi người dùng.
-    return needsInput({ action: plan.action, reason: 'name_unresolved', candidates,
+    return { candidates,
       detail: mark(nameUnresolvedDetail({ field: outcome.field, wanted: outcome.wanted, why: outcome.why, candidates, more: outcome.more === true, listParam,
-        ask: plan.action === 'learning.propose' })) });
+        ask: plan.action === 'learning.propose' })) };
   }
 
   return Object.freeze({
@@ -335,18 +356,19 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         plan.replaced = true;
         plan.confirmToken = undefined; plan.consentText = undefined; plan.requestId = undefined; delete plan.requestIdMalformed;
       }
-      let supplied = plan.params;
-      // Đợt 1: sau «ok», lượt ghi bảng kê chỉ gửi params {orderId} ⇒ thay bằng kế hoạch connector giữ từ lượt SQL trả bản xem trước
-      // (expense-statement-plans.mjs); SQL vẫn tự quyết ghi hay trả lại bản xem trước. Không có bản giữ ⇒ hỏi gửi lại đủ kế hoạch.
-      if (statement && statementOrderOnly(supplied)) {
-        if (plan.confirmToken !== undefined || plan.consentText !== undefined) fail('invalid_request');
-        supplied = statementPlans.get(identity.row.id, supplied.orderId);
-        if (supplied === null) {
-          plan.immediate = needsInput({ action: action.id, reason: 'invalid_params', detail: STATEMENT_PLAN_MISSING });
-          return Object.freeze({});
-        }
+      // Đợt 1 + Đợt 3a: sau «ok» (hoặc gọi lại), lượt ghi bảng kê chỉ gửi params {orderId} ⇒ gửi nguyên {orderId} xuống: hàm gắn SQL dùng kế
+      // hoạch ĐÃ GẮN của lệnh (20261209083407) và trả nó về cùng kết quả (statementPlan, kiểm ở finish); SQL vẫn tự quyết ghi hay trả lại bản
+      // xem trước. Lệnh chưa có kế hoạch nào ⇒ SQL trả invalid_params facts {field:'plan', why:'missing'} (câu STATEMENT_PLAN_MISSING).
+      if (statement && statementOrderOnly(plan.params)) {
+        const { orderId } = plan.params;
+        if (!UUID.test(orderId) || plan.confirmToken !== undefined || plan.consentText !== undefined ||
+            (plan.requestId !== undefined && plan.requestId !== orderId)) fail('invalid_request');
+        plan.params = { orderId }; plan.stored = true; plan.requestId = orderId; plan.sqlParams = plan.params; plan.dateNotes = []; plan.phase = 'auto';
+        const receipt = await service.prepareAction(token, Object.freeze({ op: 'run', action: action.id, phase: 'auto', requestId: orderId, params: plan.params }), { signal });
+        if (!emptyReceipt(receipt)) fail('backend_unavailable');
+        return receipt;
       }
-      const checked = validateActionParams(action, supplied);
+      const checked = validateActionParams(action, plan.params);
       // Lượt 13 Công việc: danh sách khai overflow dài quá ⇒ lý do riêng (vd batch_too_large "chia lô") kèm số mục đã gửi, không phải
       // invalid_params chung (mô hình đọc thành "thiếu tham số" rồi thử lại y như cũ).
       if (!checked.ok) {
@@ -360,7 +382,8 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       if (statement) {
         if (!UUID.test(plan.params.orderId) || plan.confirmToken !== undefined || plan.consentText !== undefined ||
             (plan.requestId !== undefined && plan.requestId !== plan.params.orderId)) fail('invalid_request');
-        // Đợt 4: có dòng thu hồi (incomes) ⇒ tổng các dòng = −totals.offset, chi − thu = totals.paid; lệch ⇒ hỏi lại đúng chỗ, chưa tới SQL.
+        // Đợt 3a: chỉ lỗi cấu trúc (số dòng, trần 30 dòng, khoản thu hồi dương, thực trả âm) bị từ chối ở đây; số đọc trên ảnh lệch / thiếu
+        // đi tiếp xuống SQL (bản xem trước nêu chỗ lệch + «ok»).
         const totalsProblem = expenseStatementTotalsProblem(plan.params);
         if (totalsProblem !== null) {
           plan.immediate = needsInput({ action: action.id, reason: 'invalid_params', detail: totalsProblem });
@@ -417,13 +440,22 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       // Review #606 N1: lượt thay (token đã huỷ) ra needs_input ⇒ câu "khác bản xem trước, CHƯA ghi, token cũ đã huỷ" đứng đầu huongDan.
       const noted = value => plan.replaced === true && value.outcome === 'needs_input' ? withReplacedNotice(value) : value;
       if (plan.immediate) return content(noted(plan.immediate));
-      const outcome = await service.finalizeAction(token, receipt, { signal,
+      let outcome = await service.finalizeAction(token, receipt, { signal,
         onDispatch() { plan.uncertain = true; }, onRejected() { plan.uncertain = false; } });
       // Cờ "chưa rõ" chỉ tắt khi phản hồi đủ khuôn (known / rejected dưới đây). Lệnh ghi đã gửi mà khuôn lệch giữ cờ ⇒ broker
       // trả action_outcome_unknown + requestId, không phải backend_unavailable (mô hình sẽ gọi lại với requestId mới ⇒ ghi trùng).
       const known = value => { plan.uncertain = false; return value; };
       const rejected = (reason, ...extras) => { plan.uncertain = false; return actionRejected(reason, ...extras); };
       if (!data(outcome) || typeof outcome.kind !== 'string') fail('backend_unavailable');
+      // Đợt 3a: lượt bảng kê chỉ {orderId} ⇒ adapter kèm kế hoạch đã gắn mà SQL vừa áp (statementPlan): kiểm lại đúng khuôn của thao tác rồi dùng
+      // làm bản đối chiếu cho bản xem trước / biên nhận / câu hỏi (như lượt gửi đủ kế hoạch). Thiếu / lệch khuôn / khác lệnh ⇒ khuôn lệch.
+      if (plan.op === 'run' && plan.stored === true && Object.hasOwn(outcome, 'statementPlan')) {
+        const { statementPlan, ...rest } = outcome;
+        const checked = validateActionParams(catalog.get(plan.action), statementPlan);
+        const params = checked.ok ? normalizeExpenseStatementInput(checked.value) : null;
+        if (params === null || params.orderId !== plan.requestId || expenseStatementTotalsProblem(params) !== null) fail('backend_unavailable');
+        plan.params = params; outcome = rest;
+      } else if (Object.hasOwn(outcome, 'statementPlan') || (plan.stored === true && ['preview', 'applied'].includes(outcome.kind))) fail('backend_unavailable');
       if (plan.op === 'status') {
         if (outcome.kind !== 'status' || !exact(outcome, ['kind', 'outcome'], ['action', 'result', 'reason']) ||
             !['applied', 'rejected', 'not_found', 'unknown'].includes(outcome.outcome)) fail('backend_unavailable');
@@ -464,10 +496,9 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
           if (!exact(outcome, ['kind', 'preview'])) fail('backend_unavailable');
           let preview;
           try { preview = statementPreview(outcome.preview, plan.params); } catch { fail('backend_unavailable'); }
-          // Đợt 1 xác nhận bằng mã: giữ đúng kế hoạch vừa được xem trước ⇒ sau «ok» mô hình chỉ gửi params {orderId}.
-          statementPlans.keep(identity.row.id, plan.params.orderId, plan.params);
-          // Đợt 4: có dòng thu hồi ⇒ kèm tin xem trước dựng tất định (gửi nguyên văn).
-          const text = preview.incomes === undefined ? undefined : statementPreviewText(preview, plan.params.period);
+          // Đợt 3a: kế hoạch vừa xem trước đã gắn ở SQL (hàm gắn) ⇒ sau «ok» mô hình chỉ gửi params {orderId}. Tin xem trước dựng tất định
+          // (gửi nguyên văn), cả khi không có dòng thu hồi.
+          const text = statementPreviewText(preview, plan.params.period);
           return known(content(statementAwaitingReply({ action: plan.action, requestId: plan.requestId, preview, text })));
         }
         if (plan.phase === 'apply' || !exact(outcome, ['kind', 'preview', 'basis', 'resolved', 'confirm'], ['warnings']) || !data(outcome.preview) ||
@@ -495,11 +526,13 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         // SQL ĐÃ GHI: KHÔNG tắt cờ "chưa rõ" (khác mọi nhánh trên) — broker còn có thể hỏng SAU finalize (quá cỡ, hết giờ đúng
         // lúc trả); khi đó vẫn phải là action_outcome_unknown + requestId để mô hình tra crm_action_status thay vì gọi lại với
         // requestId mới ⇒ ghi trùng (như họ phiếu chi cũ, broker.mjs). Kết quả quá cỡ ⇒ applied gọn.
-        // Đợt 1: bảng kê đã ghi ⇒ bỏ bản giữ (lệnh không ghi được lần hai; tra lại bằng crm_action_status).
-        if (plan.action === 'expense.statement_create') statementPlans.drop(identity.row.id, plan.requestId);
-        const result = present(plan.action, outcome.result, plan.params), fits = fitsApplied(result);
+        // Đợt 3a: bảng kê đã ghi ⇒ kết quả kèm tinKetQua (máy chủ dựng) và hướng dẫn gửi nguyên văn; biên nhận quá cỡ ⇒ giữ tinKetQua.
+        const statement = plan.action === 'expense.statement_create';
+        let result = present(plan.action, outcome.result, plan.params), fits = fitsApplied(result);
+        if (!fits && statement) { result = { voucherCount: result.voucherCount, tinKetQua: result.tinKetQua }; fits = fitsApplied(result); }
         return content({ outcome: 'applied', applied: true, action: plan.action, requestId: plan.requestId, result: fits ? result : null,
-          ...(fits ? {} : { resultOmitted: true }), link: outcome.link ?? null, ...(plan.dateNotes?.length ? { notes: plan.dateNotes } : {}) });
+          ...(fits ? {} : { resultOmitted: true }), link: outcome.link ?? null, ...(plan.dateNotes?.length ? { notes: plan.dateNotes } : {}),
+          ...(statement ? { huongDan: STATEMENT_APPLIED_GUIDANCE } : {}) });
       }
       fail('backend_unavailable');
     },

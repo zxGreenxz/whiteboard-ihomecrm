@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-09T00:27:21.158Z",
+  "generatedAt": "2026-12-09T10:05:23.508Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -8,7 +8,7 @@
   "counts": {
     "ledger-applied": 1023,
     "unknown": 84,
-    "catalog-proven": 217,
+    "catalog-proven": 218,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15306,6 +15306,18 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-09T00:27:03.598Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261209083407_hermes_statement_auto_write_v1.sql",
+      "version": "20261209083407",
+      "name": "hermes_statement_auto_write_v1",
+      "scheme": "timestamp14",
+      "sha256": "436ca2f0ff266e7ef0a5b0c0b62e2140abe8736a40cb791aefb5a01cba3ae584",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.hermes_statement_plan_v1",
+        "catalog:function:app_private.hermes_store_bind_expense_statement_v1"
       ]
     },
     {
