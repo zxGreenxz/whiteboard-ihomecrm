@@ -52,6 +52,9 @@ async def composition_probe():
         assert not denied.success and not denied.retryable
         proactive = await adapter.send('200', 'Fresh proactive reply')
         assert proactive.success
+        # Đợt 5: bridge nhận chữ đã bỏ ký hiệu markdown (zalo_text.py nạp được trong plugin thật).
+        plain = await adapter.send('200', '**Đã lập** `PC-2612-0101`', reply_to='m2')
+        assert plain.success
     finally:
         await adapter.disconnect()
     print(json.dumps({'registration': True, 'upstreamBaseAdmission': True, 'receive': True, 'send': True, 'dedup': True, 'foreignDenied': True}))
@@ -437,7 +440,7 @@ async def media_probe(mode):
         assert photo.text == 'chi 350k sửa vòi\n' + crm_off, photo.text
         assert photo.source.profile == 'native-fixture' and photo.allow_gateway_control is True
         assert album.message_type == MessageType.PHOTO and len(album.media_urls) == 1
-        assert album.text == crm_off + '\n[Ảnh 2/2 không nhận được: link Zalo đã hết hạn]', album.text
+        assert album.text == crm_off + '\n[Ảnh 2/2 không nhận được: ảnh trên Zalo đã hết hạn tải, gửi lại ảnh]', album.text
         assert notice.message_type == MessageType.TEXT and not notice.media_urls
         assert notice.text.startswith('[Người dùng vừa gửi 2 tệp qua Zalo. Kênh Zalo của bot chưa nhận loại này'), notice.text
         cached = [Path(path) for path in photo.media_urls + album.media_urls]

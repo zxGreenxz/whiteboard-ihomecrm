@@ -44,7 +44,8 @@ try {
   assert.equal(code, 0, `Upstream probe failed: ${stderr}`);
   const result = JSON.parse(stdout.trim());
   assert.deepEqual(result, { registration: true, upstreamBaseAdmission: true, receive: true, send: true, dedup: true, foreignDenied: true });
-  assert.deepEqual(sent, [[{ msg: 'Phòng trống – native reply' }, '200', 0], [{ msg: 'Fresh proactive reply' }, '200', 0]]);
+  assert.deepEqual(sent, [[{ msg: 'Phòng trống – native reply' }, '200', 0], [{ msg: 'Fresh proactive reply' }, '200', 0],
+    [{ msg: 'Đã lập PC-2612-0101' }, '200', 0]]);
 } finally { await bridge.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 

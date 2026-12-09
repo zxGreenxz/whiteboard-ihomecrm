@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2088,
-  "soFileDocBangFs": 530,
-  "tongLoiGoi": 1461,
-  "khongPhanLoaiDuoc": 636,
+  "tongSoFileTest": 2089,
+  "soFileDocBangFs": 531,
+  "tongLoiGoi": 1463,
+  "khongPhanLoaiDuoc": 637,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -155,6 +155,15 @@
       "khongPhanLoaiDuoc": 13
     },
     {
+      "file": "infra/hermes-fleet/fleet-helpers.test.mjs",
+      "soGoi": 14,
+      "loai": {
+        "manifest": 7,
+        "tai-lieu": 1
+      },
+      "khongPhanLoaiDuoc": 6
+    },
+    {
       "file": "scripts/__tests__/generate-repository-inventory.test.mjs",
       "soGoi": 14,
       "loai": {
@@ -164,15 +173,6 @@
         "powershell": 1
       },
       "khongPhanLoaiDuoc": 4
-    },
-    {
-      "file": "infra/hermes-fleet/fleet-helpers.test.mjs",
-      "soGoi": 13,
-      "loai": {
-        "manifest": 6,
-        "tai-lieu": 1
-      },
-      "khongPhanLoaiDuoc": 6
     },
     {
       "file": "scripts/__tests__/check-external-controls.test.mjs",
@@ -2603,6 +2603,12 @@
     },
     {
       "file": "infra/hermes-zalo-native/profile-provisioning.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "infra/hermes-zalo-native/zalo-text.test.mjs",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
