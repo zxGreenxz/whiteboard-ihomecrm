@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Phone, Mail, MapPin, Building2, Edit, ArrowRight, Trash2, Eye, UserPlus, Users, Search as SearchIcon } from "lucide-react";
 import type { LeadWithRelations } from "@/hooks/useLeads";
-import { formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/formatDate";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 

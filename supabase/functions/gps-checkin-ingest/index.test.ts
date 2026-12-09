@@ -193,6 +193,125 @@ Deno.test('chẩn đoán sai hợp đồng bị từ chối trước khi chạm 
   assert.equal(calls,0);
 });
 
+// --- Nhật ký cuộc gọi (`call.log`) ---
+const callId='e'.repeat(64);
+const callEvent=(overrides:JsonObject={},call:JsonObject={}):JsonObject=>({schemaVersion:1,event:'call.log',id:callId,deviceId,recordedAt:'2026-01-05T01:30:07Z',
+  call:{startedAt:'2026-01-05T01:20:00Z',type:'incoming',durationSec:42,number:'+84 901 234 567',...call},...overrides});
+const callRequest=(payload:unknown)=>request(payload,`Bearer ${token}`,callId);
+const callReceipt=(status='accepted')=>({status,externalId:callId,acceptedAt:'2026-01-05T01:30:09.000+00:00',settings:{...settings,callLog:{enabled:true}}});
+
+Deno.test('nhật ký cuộc gọi: xuống hàm riêng, chỉ gửi SHA-256 của bearer, băm theo thứ tự khoá cố định',async()=>{
+  let name='';let saved:JsonObject={};
+  const handler=createHandler({rpc:async(n,args)=>{name=n;saved=args;return {data:callReceipt(),error:null};}});
+  const response=await handler(callRequest(callEvent()));
+  assert.equal(response.status,201);
+  assert.equal(name,'staff_call_log_ingest_v1');
+  assert.equal(saved.p_digest,await sha256(token));
+  assert.equal(JSON.stringify(saved).includes(token),false);
+  assert.deepEqual(Object.keys(saved).sort(),['p_digest','p_event','p_payload_hash']);
+  assert.equal(JSON.stringify(saved.p_event),JSON.stringify(callEvent()));
+  assert.equal(saved.p_payload_hash,await sha256(JSON.stringify(callEvent())));
+  const body=await response.json();
+  assert.deepEqual(body.data.settings.callLog,{enabled:true});
+  assert.equal(body.data.acceptedAt,'2026-01-05T01:30:09.000Z');
+
+  // App ghi khoá theo thứ tự khác, deviceId chữ hoa: sự kiện xuống SQL và chuỗi băm vẫn như bản chuẩn.
+  const shuffled={call:{number:'+84 901 234 567',durationSec:42,type:'incoming',startedAt:'2026-01-05T01:20:00Z'},
+    recordedAt:'2026-01-05T01:30:07Z',deviceId:deviceId.toUpperCase(),id:callId,event:'call.log',schemaVersion:1};
+  assert.equal((await handler(callRequest(shuffled))).status,201);
+  assert.equal(JSON.stringify(saved.p_event),JSON.stringify(callEvent()));
+  assert.equal(saved.p_payload_hash,await sha256(JSON.stringify(callEvent())));
+});
+
+Deno.test('nhật ký cuộc gọi: trùng và bị bỏ qua trả 200, nhận mới trả 201',async()=>{
+  for(const [status,code] of [['accepted',201],['duplicate',200],['ignored_disabled',200],['ignored_too_old',200]] as const){
+    const handler=createHandler({rpc:async()=>({data:callReceipt(status),error:null})});
+    const response=await handler(callRequest(callEvent()));
+    assert.equal(response.status,code,status);
+    assert.equal((await response.json()).data.status,status);
+  }
+});
+
+Deno.test('nhật ký cuộc gọi ở biên hợp lệ: đủ 8 loại, 0 và 86400 giây, số ẩn, số đúng 64 ký tự in được',async()=>{
+  let calls=0;
+  const handler=createHandler({rpc:async()=>{calls++;return {data:callReceipt(),error:null};}});
+  const valid:JsonObject[]=[
+    ...['incoming','outgoing','missed','rejected','blocked','voicemail','answered_elsewhere','other'].map(type=>callEvent({},{type})),
+    callEvent({},{durationSec:0}),callEvent({},{durationSec:86_400}),
+    callEvent({},{number:null}),callEvent({},{number:'~'.repeat(64)}),callEvent({},{number:' '}),callEvent({},{number:'*31#'}),
+    callEvent({},{startedAt:'2026-01-05T08:20:00.123+07:00'}),
+  ];
+  for(const item of valid)assert.equal((await handler(callRequest(item))).status,201,JSON.stringify(item));
+  assert.equal(calls,valid.length);
+});
+
+Deno.test('nhật ký cuộc gọi sai hợp đồng bị từ chối trước khi chạm DB',async()=>{
+  let calls=0;
+  const handler=createHandler({rpc:async()=>{calls++;return {data:callReceipt(),error:null};}});
+  const base=callEvent();
+  const call=base.call as JsonObject;
+  const invalid:unknown[]=[
+    without(base,'call'),{...base,call:null},{...base,call:[]},{...base,call:'incoming'},
+    without(base,'recordedAt'),{...base,device},{...base,organizationId:'forged'},{...base,schemaVersion:2},
+    {...base,deviceId:'not-a-uuid'},{...base,recordedAt:'2026-02-30T01:02:03Z'},
+    {...base,call:without(call,'number')},{...base,call:without(call,'type')},{...base,call:{...call,name:'Anh A'}},
+    {...base,call:{...call,recordingUrl:'x'}},
+    {...base,call:JSON.parse('{"__proto__":"x","startedAt":"2026-01-05T01:20:00Z","type":"incoming","durationSec":1}')},
+    callEvent({},{type:'video'}),callEvent({},{type:null}),callEvent({},{type:'INCOMING'}),
+    callEvent({},{durationSec:-1}),callEvent({},{durationSec:86_401}),callEvent({},{durationSec:1.5}),
+    callEvent({},{durationSec:'42'}),callEvent({},{durationSec:null}),
+    callEvent({},{number:''}),callEvent({},{number:'1'.repeat(65)}),callEvent({},{number:'Số'}),
+    callEvent({},{number:'0901\n234'}),callEvent({},{number:901234567}),callEvent({},{number:['0901']}),
+    callEvent({},{startedAt:'yesterday'}),callEvent({},{startedAt:'2026-02-30T00:00:00Z'}),callEvent({},{startedAt:null}),
+  ];
+  for(const item of invalid){
+    const response=await handler(callRequest(item));
+    assert.equal(response.status,400,JSON.stringify(item));
+    assert.deepEqual(await response.json(),{error:'invalid_payload'});
+  }
+  // id lệch khoá luỹ đẳng.
+  assert.equal((await handler(request(base,`Bearer ${token}`,'d'.repeat(64)))).status,400);
+  assert.equal(calls,0);
+});
+
+Deno.test('nhật ký cuộc gọi: ánh xạ lỗi SQL sang mã HTTP như các sự kiện khác',async()=>{
+  for(const [code,status] of [['28000',401],['42501',403],['PT409',409],['PT429',429],['22023',400],['22007',400],['XX000',503]] as const){
+    const handler=createHandler({rpc:async()=>({data:null,error:{code}})});
+    assert.equal((await handler(callRequest(callEvent()))).status,status,code);
+  }
+});
+
+Deno.test('biên nhận sai loại sự kiện trả 502: cổng cuộc gọi không nhận trạng thái của điểm danh và ngược lại',async()=>{
+  for(const status of ['state','paired','ignored_off_day','ignored_out_of_window']){
+    const handler=createHandler({rpc:async()=>({data:callReceipt(status),error:null})});
+    assert.equal((await handler(callRequest(callEvent()))).status,502,status);
+  }
+  for(const status of ['ignored_disabled','ignored_too_old']){
+    const handler=createHandler({rpc:async()=>({data:receipt(status),error:null})});
+    assert.equal((await handler(request(ping()))).status,502,status);
+  }
+});
+
+Deno.test('khối tình trạng máy nhận thêm callLog: on, off, denied; giá trị khác bị từ chối',async()=>{
+  let calls=0;let saved:JsonObject={};
+  const handler=createHandler({rpc:async(_name,args)=>{calls++;saved=args;return {data:receipt('state'),error:null};}});
+  for(const callLog of ['on','off','denied']){
+    assert.equal((await handler(request(state({device:{...device,callLog}})))).status,200,callLog);
+    assert.equal(((saved.p_event as JsonObject).device as JsonObject).callLog,callLog);
+  }
+  assert.equal((await handler(request(ping({device:{...device,callLog:'denied'}})))).status,200);
+  assert.equal(calls,4);
+  for(const callLog of ['yes','ON',true,null,1]){
+    const response=await handler(request(state({device:{...device,callLog}})));
+    assert.equal(response.status,400,String(callLog));
+  }
+  assert.equal(calls,4);
+  // App cũ không gửi khoá này: sự kiện và chuỗi băm giữ nguyên như trước.
+  await handler(request(state()));
+  assert.equal(JSON.stringify(saved.p_event),JSON.stringify(state()));
+  assert.equal(saved.p_payload_hash,await sha256(JSON.stringify(state())));
+});
+
 Deno.test('chẩn đoán chỉ đi kèm dấu vị trí: ở ghép nối và báo tình trạng nó là khoá lạ',async()=>{
   let calls=0;
   const handler=createHandler({rpc:async()=>{calls++;return {data:receipt('state'),error:null};}});

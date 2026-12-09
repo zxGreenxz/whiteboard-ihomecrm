@@ -24,6 +24,7 @@ import {
   StaffReportPage,
   GpsCheckinPage,
   GpsCheckinSettingsPage,
+  CallLogPage,
   PersonalTasksPage,
   OwnerDashboardV5,
   QuickEntryPage,
@@ -76,6 +77,8 @@ export const financeWorkRoutes = (
     <Route path="/my-day" element={<ProtectedRoute><MyDayPage /></ProtectedRoute>} />
     {/* Điểm danh tự động của chính quản lý; máy chủ tự trả "không áp dụng" cho người khác. */}
     <Route path="/my-day/diem-danh" element={<ProtectedRoute><GpsCheckinPage /></ProtectedRoute>} />
+    {/* Nhật ký cuộc gọi: ai cũng mở được; staff_call_logs_v1 tự giao phạm vi (chủ/super admin cả công ty, người khác của mình). */}
+    <Route path="/my-day/cuoc-goi" element={<ProtectedRoute><CallLogPage /></ProtectedRoute>} />
     {/* Chủ công ty/super admin xem theo từng quản lý. Hàng rào thật ở các hàm staff_day_* và gps_checkin_*. */}
     <Route path="/my-day/diem-danh/cai-dat" element={<ProtectedRoute><StaffDayViewerRoute><GpsCheckinSettingsPage /></StaffDayViewerRoute></ProtectedRoute>} />
     <Route path="/my-day/team" element={<ProtectedRoute><StaffDayViewerRoute><TeamDayPage /></StaffDayViewerRoute></ProtectedRoute>} />

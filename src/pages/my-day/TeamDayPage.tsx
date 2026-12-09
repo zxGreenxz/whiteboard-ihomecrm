@@ -1,6 +1,6 @@
 // Màn 1 — «Ngày hôm nay» của cả đội, cho Chủ công ty/super admin.
 import { Link } from "react-router-dom";
-import { AlertTriangle, BarChart3, ChevronRight, Clock, MapPin, Settings2 } from "lucide-react";
+import { AlertTriangle, BarChart3, ChevronRight, Clock, MapPin, PhoneCall, Settings2 } from "lucide-react";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { Card, CardTitle, PersonAvatar, StaffHeader, StaffShell, StatTile, StatusPill } from "@/components/staff-day/StaffShell";
 import { PersonPicker } from "@/components/staff-day/PersonPicker";
@@ -150,6 +150,11 @@ export default function TeamDayPage() {
           <Link to="/my-day/diem-danh/cai-dat" className="flex items-center gap-2.5 rounded-xl border bg-white px-3.5 py-3 text-[13px] font-semibold">
             <Settings2 className="h-[18px] w-[18px] text-primary" aria-hidden="true" />
             Cài đặt điểm danh tự động
+            <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
+          </Link>
+          <Link to="/my-day/cuoc-goi" className="flex items-center gap-2.5 rounded-xl border bg-white px-3.5 py-3 text-[13px] font-semibold">
+            <PhoneCall className="h-[18px] w-[18px] text-primary" aria-hidden="true" />
+            Nhật ký cuộc gọi
             <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
           </Link>
           <p className="text-center text-[11px] text-muted-foreground">Tự làm mới 30 giây/lần</p>
