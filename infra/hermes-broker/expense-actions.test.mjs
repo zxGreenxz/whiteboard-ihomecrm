@@ -640,7 +640,9 @@ test('Đợt 3a bảng kê: problems ⇒ một câu hỏi liệt kê mọi chỗ
 
 // Review #609 N2 (ca gộp): bảng vừa vướng tên vừa lệch số ⇒ SQL kèm gaps (đã bật dấu dính) ⇒ câu hỏi nêu luôn chỗ lệch số và báo trước vòng sau
 // là bản xem trước cần «ok». gaps phải ĐÚNG bằng chỗ lệch connector tự tính từ kế hoạch (vừa gửi / đã gắn); lệch ⇒ khuôn lệch.
-test('Review #609 N2 bảng kê: needs_input kèm gaps ⇒ câu hỏi nêu chỗ lệch số + báo trước bản xem trước; gaps lệch kế hoạch ⇒ backend_unavailable', async t => {
+// Review #609 lượt 2 (L2-2): adapter thật gọi onDispatch trước khi SQL trả lời (action-adapter.mjs), nên ở production khuôn gaps lệch ra
+// action_outcome_unknown kèm requestId («chưa rõ kết quả», 0 phiếu) — ca cuối. Các ca không onDispatch giữ làm ca tầng thấp (backend_unavailable).
+test('Review #609 N2 bảng kê: needs_input kèm gaps ⇒ câu hỏi nêu chỗ lệch số + báo trước bản xem trước; gaps lệch kế hoạch ⇒ production action_outcome_unknown', async t => {
   const action = 'expense.statement_create', orderId = id('7');
   const keys = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
   const items = [1, 2, 3].map(sourceRow => ({ sourceRow, content: 'Vệ sinh máy lạnh ' + sourceRow, buildingName: 'Toà Thử', amount: 100000 }));
@@ -671,12 +673,25 @@ test('Review #609 N2 bảng kê: needs_input kèm gaps ⇒ câu hỏi nêu chỗ
   const plainAsk = await setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem }) }).call({ action, params });
   assert.ok(!plainAsk.detail.includes('chưa khớp'), plainAsk.detail);
   const matchedPlan = { ...params, totals: { count: 3, expense: 300000, offset: -20000, paid: 280000 } };
-  for (const [label, bad, sent] of [['gaps rỗng', [], params], ['số theo dòng sai', [{ ...gaps[0], rows: 1 }, gaps[1]], params],
-    ['thiếu một chỗ', [gaps[0]], params], ['khoá lạ', [{ ...gaps[0], note: 'x' }, gaps[1]], params], ['sai thứ tự', [gaps[1], gaps[0]], params],
-    ['kế hoạch đã khớp', gaps, matchedPlan], ['không phải mảng', 'x', params]]) {
+  const malformed = [['gaps rỗng', [], params], ['số theo dòng sai', [{ ...gaps[0], rows: 1 }, gaps[1]], params],
+    ['thiếu một chỗ', [gaps[0]], params], ['thừa một chỗ', [...gaps, { key: 'count', read: 4, rows: 3 }], params],
+    ['số đọc lệch', [{ ...gaps[0], read: 300002 }, gaps[1]], params], ['số đọc null thay số', [{ ...gaps[0], read: null }, gaps[1]], params],
+    ['khoá lạ', [{ ...gaps[0], note: 'x' }, gaps[1]], params], ['sai thứ tự', [gaps[1], gaps[0]], params],
+    ['kế hoạch đã khớp', gaps, matchedPlan], ['không phải mảng', 'x', params]];
+  // Tầng thấp (dịch vụ giả không gọi onDispatch): khuôn lệch ⇒ backend_unavailable.
+  for (const [label, bad, sent] of malformed) {
     const broken = setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps: bad }) });
     await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params: sent }), { code: 'backend_unavailable' }, label);
   }
+  // Như production: lệnh ghi đã gửi (onDispatch) rồi SQL trả gaps lệch ⇒ action_outcome_unknown kèm requestId, không thành câu hỏi.
+  for (const [label, bad, sent] of malformed) {
+    const broken = setup(t, { action: keys, respond: (_req, hooks) => { hooks.onDispatch(); return { kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps: bad }; } });
+    await assert.rejects(broken.broker.callTool(TOKEN, 'crm_action_run', { action, params: sent }),
+      error => error.code === 'action_outcome_unknown' && typeof error.requestId === 'string' && error.requestId.length > 0, 'onDispatch: ' + label);
+  }
+  const dispatched = await setup(t, { action: keys, respond: (_req, hooks) => { hooks.onDispatch(); return { kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps }; } })
+    .call({ action, params });
+  assert.deepEqual([dispatched.outcome, dispatched.detail.split('\n')[1]], ['needs_input', ask], 'onDispatch + gaps đúng ⇒ vẫn là câu hỏi kèm câu lệch số');
   const otherReason = setup(t, { action: keys, respond: () => ({ kind: 'needs_input', reason: 'invalid_params', gaps }) });
   await assert.rejects(otherReason.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' }, 'gaps chỉ đi với name_unresolved');
   const otherAction = setup(t, { respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', ...problem, gaps }) });

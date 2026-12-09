@@ -502,6 +502,86 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
     const [w]=await first(base,{installed:false}); assert.equal(w.kind,'applied',JSON.stringify(w).slice(0,300)); assert.deepEqual(await counts(),[2,0]);
   });
 
+  // Review #609 lượt 2 (L2-N1): ba ca của reviewer — «ok» của bản A không cho qua kế hoạch sạch B (S9), thiếu quyền phiếu thu phát hiện ở lượt bị
+  // khoá kỳ vẫn bật dấu (S5a), gắn lại cùng kế hoạch với mã ảnh mới không gỡ dấu (S7e).
+  const misBuilding = (p, k = 2) => ({ ...p, items: p.items.map(r => r.sourceRow === k ? { ...r, buildingName: 'toà không có' } : r) });
+
+  await task('L2-K [N1] «ok» cho bản A (lệch số) rồi mô hình gửi kế hoạch B SẠCH trước lượt {orderId} ⇒ bản xem trước mã mới, «ok» cũ bị xoá, 0 phiếu', async () => {
+    const {orderId}=await order('l2k'); const base=build(orderId,2);
+    const [pv]=await first({...base,totals:{...base.totals,expense:base.totals.expense+1}}); assert.equal(pv.kind,'preview');
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId}); assert.ok((await row(orderId)).consented_at,'đã có «ok» cho bản A');
+    const b=await bind(base); const w=await apply(base,b.grant);
+    assert.equal(w.kind,'preview','«ok» của bản A không dùng cho kế hoạch B: '+JSON.stringify(w).slice(0,200));
+    assert.notEqual(codeOf(w.preview.line),codeOf(pv.preview.line)); assert.equal((await row(orderId)).consented_at,null,'«ok» cũ bị xoá');
+    assert.deepEqual(await counts(),[0,0]);
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const [written]=await applyStored(orderId); assert.equal(written.kind,'applied',JSON.stringify(written).slice(0,300)); assert.deepEqual(await counts(),[2,0]);
+  });
+
+  await task('L2-M [N1] thiếu quyền phiếu thu phát hiện ở lượt bị từ chối vì kỳ đã chốt ⇒ bật dấu; mở khoá + cấp quyền, gửi lại ĐÚNG kế hoạch ⇒ vẫn bản xem trước', async () => {
+    await db.query('INSERT INTO public.fixture_income_deny VALUES($1)',[BUILDING]);
+    await db.query('INSERT INTO public.profit_monthly VALUES($1,$2::date,now())',[BUILDING,day.m0+'-01']);
+    const {orderId}=await order('l2m'); const q=withIncomes(build(orderId,2),[recovered(3)]);
+    const [out,grant]=await first(q); assert.deepEqual([out.kind,out.reason],['rejected','period_locked'],JSON.stringify(out).slice(0,200));
+    assert.equal((await row(orderId)).review_required,true,'phát hiện thiếu quyền phiếu thu ⇒ bật dấu, dù lượt này từ chối cứng');
+    await db.query('DELETE FROM public.profit_monthly WHERE building_id=$1',[BUILDING]);
+    await db.query('DELETE FROM public.fixture_income_deny WHERE building_id=$1',[BUILDING]);
+    const w=await apply(q,grant);
+    assert.equal(w.kind,'preview','luật dính: đã phát hiện thiếu quyền phiếu thu ⇒ không tự ghi: '+JSON.stringify(w).slice(0,200)); assert.deepEqual(await counts(),[0,0]);
+  });
+
+  await task('L2-N [N1] như L2-M nhưng gửi lại cùng kế hoạch với mã ảnh (photoRef) MỚI (ảnh chuẩn bị lại) ⇒ gắn lại không gỡ dấu ⇒ vẫn bản xem trước', async () => {
+    await db.query('INSERT INTO public.fixture_income_deny VALUES($1)',[BUILDING]);
+    await db.query('INSERT INTO public.profit_monthly VALUES($1,$2::date,now())',[BUILDING,day.m0+'-01']);
+    const {orderId}=await order('l2n'); const q=withIncomes(build(orderId,2),[recovered(3)]);
+    const [out]=await first(q); assert.equal(out.reason,'period_locked');
+    await db.query('DELETE FROM public.profit_monthly WHERE building_id=$1',[BUILDING]);
+    await db.query('DELETE FROM public.fixture_income_deny WHERE building_id=$1',[BUILDING]);
+    const fresh={...q,photos:q.photos.map((f,i)=>({...f,photoRef:'zimg_'+['e','f'][i].repeat(32)}))};
+    const b=await bind(fresh); const w=await apply(fresh,b.grant);
+    assert.equal(w.kind,'preview','mã ảnh mới không gỡ dấu: '+JSON.stringify(w).slice(0,200)); assert.deepEqual(await counts(),[0,0]);
+    assert.equal((await row(orderId)).review_required,true);
+  });
+
+  // Review #609 lượt 2 (L2-1): làm mới lệnh qua order_v1 (tin lệnh ĐÚNG MẪU mới, cùng hai ảnh) với luật dính. order_v1 chỉ làm mới khi lệnh đang
+  // needs_resolution hoặc hết hạn, và chỉ xoá bound_params (không xoá preview_* / «ok») ⇒ review_required gỡ ở lần gắn đầu sau đó, preview_code thì còn.
+  await task('L2-1 (a) order_v1 làm mới lệnh CHỈ mang review_required (câu hỏi + gaps, chưa có bản xem trước) ⇒ kế hoạch sạch tự ghi', async () => {
+    const {orderId}=await order('l2a-1'); const base=build(orderId,2);
+    const [ask]=await first({...misBuilding(base),totals:{...base.totals,expense:base.totals.expense+1}});
+    assert.deepEqual([ask.kind,ask.gaps?.map(g=>g.key)],['needs_input',['expense']],JSON.stringify(ask).slice(0,200));
+    let r=await row(orderId); assert.deepEqual([r.review_required,r.needs_resolution,r.preview_code],[true,true,null]);
+    const again=await order('l2a-2'); assert.equal(again?.orderId,orderId,'cùng ảnh ⇒ cùng lệnh');
+    r=await row(orderId); assert.deepEqual([r.bound_params,r.review_required,r.preview_code],[null,true,null],'order_v1 xoá bound_params; dấu gỡ ở lần gắn đầu');
+    const [w]=await first(base,{installed:false}); assert.equal(w.kind,'applied',JSON.stringify(w).slice(0,300)); assert.deepEqual(await counts(),[2,0]);
+  });
+
+  await task('L2-1 (b) order_v1 làm mới lệnh ĐÃ có bản xem trước (lượt hỏi sau đó đặt needs_resolution) ⇒ kế hoạch sạch vẫn bản xem trước; «ok» xong mới ghi', async () => {
+    const {orderId}=await order('l2b-1'); const base=build(orderId,2);
+    const [pv]=await first({...base,totals:{...base.totals,expense:base.totals.expense+1}}); assert.equal(pv.kind,'preview');
+    const b1=await bind(misBuilding(base)); const ask=await apply(misBuilding(base),b1.grant); assert.equal(ask.kind,'needs_input',JSON.stringify(ask).slice(0,200));
+    assert.equal((await row(orderId)).needs_resolution,true);
+    const again=await order('l2b-2'); assert.equal(again?.orderId,orderId);
+    let r=await row(orderId); assert.deepEqual([r.bound_params,r.preview_code],[null,codeOf(pv.preview.line)],'order_v1 làm mới nhưng giữ preview_code');
+    const [w]=await first(base,{installed:false});
+    assert.equal(w.kind,'preview','preview_code còn ⇒ vẫn dính: '+JSON.stringify(w).slice(0,200)); assert.notEqual(codeOf(w.preview.line),codeOf(pv.preview.line));
+    assert.deepEqual(await counts(),[0,0]);
+    const [early]=await applyStored(orderId); assert.equal(early.kind,'preview','{orderId} chưa «ok» ⇒ không ghi'); assert.deepEqual(await counts(),[0,0]);
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const [done]=await applyStored(orderId); assert.equal(done.kind,'applied',JSON.stringify(done).slice(0,300)); assert.deepEqual(await counts(),[2,0]);
+  });
+
+  await task('L2-1 (c) bản xem trước đang hiệu lực (không cần làm rõ, chưa hết hạn) ⇒ order_v1 KHÔNG làm mới ⇒ kế hoạch sạch vẫn bản xem trước; «ok» xong mới ghi', async () => {
+    const {orderId}=await order('l2c-1'); const base=build(orderId,2);
+    const [pv]=await first({...base,totals:{...base.totals,expense:base.totals.expense+1}}); assert.equal(pv.kind,'preview');
+    const before=await row(orderId);
+    const again=await order('l2c-2'); assert.equal(again?.orderId,orderId);
+    const r=await row(orderId);
+    assert.deepEqual([r.bound_params,r.preview_code,r.review_required],[before.bound_params,before.preview_code,true],'không làm mới: kế hoạch đã gắn, bản xem trước, dấu giữ nguyên');
+    const [w]=await first(base,{installed:false}); assert.equal(w.kind,'preview',JSON.stringify(w).slice(0,200)); assert.deepEqual(await counts(),[0,0]);
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const [done]=await applyStored(orderId); assert.equal(done.kind,'applied',JSON.stringify(done).slice(0,300)); assert.deepEqual(await counts(),[2,0]);
+  });
+
   await task('R7 [N2] vướng toà + tổng chi lệch ⇒ MỘT câu hỏi kèm gaps (bật dấu); trả lời sửa CẢ tên lẫn số ⇒ vẫn bản xem trước + «ok» (hai vòng)', async () => {
     const {orderId}=await order('r7'); const base=build(orderId,2);
     const bad={...base,items:base.items.map(r=>r.sourceRow===2?{...r,buildingName:'toà không có'}:r),totals:{...base.totals,expense:base.totals.expense+1}};
