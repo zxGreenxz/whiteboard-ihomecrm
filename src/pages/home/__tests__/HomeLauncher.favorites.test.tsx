@@ -81,12 +81,14 @@ describe("HomeLauncher — dải «Hay dùng»", () => {
     io.notify.mockReset();
   });
 
-  it("chưa chọn lần nào: hiện bộ mặc định 2 hàng × 4 ô, đứng TRƯỚC hai thẻ số liệu", () => {
+  it("chưa chọn lần nào: hiện bộ mặc định 2 hàng × 4 ô, đứng ngay SAU hai thẻ số liệu và trước lưới phân mục", () => {
     const { container } = renderLauncher();
     expect(tenO()).toEqual(MAC_DINH);
     const body = container.querySelector(".home-body");
     const con = Array.from(body?.children ?? []);
-    expect(con.indexOf(dai())).toBeLessThan(con.findIndex((el) => el.classList.contains("hero")));
+    const viTriDai = con.indexOf(dai());
+    expect(viTriDai).toBe(con.findIndex((el) => el.classList.contains("hero")) + 1);
+    expect(viTriDai).toBeLessThan(con.findIndex((el) => el.classList.contains("lsec")));
     // Đủ 8 ô thì không còn ô «Thêm».
     expect(screen.queryByRole("button", { name: "Thêm mục hay dùng" })).toBeNull();
   });

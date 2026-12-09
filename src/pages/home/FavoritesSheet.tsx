@@ -108,7 +108,7 @@ const FavoritesEditor = ({
           </Dialog.Close>
         </div>
         <Dialog.Description className="fav-sheet-desc">
-          Chọn tối đa {HOME_FAVORITES_MAX} mục để vào nhanh từ đầu trang chủ. Mục xếp trên đứng trước.
+          Chọn tối đa {HOME_FAVORITES_MAX} mục để vào nhanh từ trang chủ. Mục xếp trên đứng trước.
         </Dialog.Description>
       </div>
 
