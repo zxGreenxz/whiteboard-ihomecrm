@@ -110,6 +110,8 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
   const auto = file('hermes_statement_auto_write_v1'); await db.exec(auto); await db.exec(auto);
   // Đợt 3b (20261209144613): mọi ca của Đợt 3a chạy trên thân MỚI NHẤT (1–6 ảnh, tách dòng thu hồi, mã đợt / huỷ đợt), áp hai lần.
   const cancel = file('hermes_statement_batch_cancel_v1'); await db.exec(cancel); await db.exec(cancel);
+  // Review #612 Nit A (20261210012808): bảng một dòng chi, không dòng thu hồi, luôn xem trước — cũng là thân MỚI NHẤT của bước ghi, áp hai lần.
+  const singleRow = file('hermes_statement_single_row_preview_v1'); await db.exec(singleRow); await db.exec(singleRow);
   // Hàm ghi port nhận phiếu THU như production (phiếu THU sinh đã duyệt, mã PT; quyền toà qua hàm cộng tác) — như expense-statement-confirm-sql.
   const port = WEB.match(/CREATE OR REPLACE FUNCTION public\.create_income_expense_v1\([\s\S]*?\$w\$;/)[0];
   const patched = [
@@ -231,6 +233,94 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
     const twin={sourceRow:1,buildingName:'toa a',roomName:'P101',amount:45000,content:'thay bóng đèn',category:'Sửa chữa'};
     const [out]=await first({orderId,items:[twin,{...twin,sourceRow:2}],photos,totals:{count:2,expense:90000,offset:0,paid:90000}});
     assert.equal(out.kind,'applied',JSON.stringify(out)); assert.deepEqual(await counts(),[2,0]);
+  });
+
+  // ===== Review #612 Nit A (20261210012808): bảng kê chỉ có MỘT dòng chi và không có dòng thu hồi (một hoá đơn lẻ 2–6 ảnh mà mô hình đi nhầm
+  // sang bảng kê rồi tự điền totals) ⇒ KHÔNG tự ghi: luôn bản xem trước + «ok» thật, bất kể số ảnh (3 / 6 ảnh: expense-statement-cancel-sql)
+  // và totals. Từ hai dòng chi khớp số vẫn tự ghi (hai ca ngay trên); một dòng chi KÈM dòng thu hồi khớp số vẫn tự ghi (ca cuối khối này).
+  for (const [label, issue] of [['lệnh đúng mẫu', order], ['lệnh lỏng kèm album', draft]]) {
+    await task(`[#612 Nit A] một dòng chi, 2 ảnh, đủ bốn số khớp (${label}) ⇒ bản xem trước không nêu chỗ lệch, 0 phiếu; «ok» thật ⇒ lượt {orderId} ghi đúng kế hoạch đã gắn`, async () => {
+      const {orderId}=await issue('single-'+(issue===order?'direct':'loose')); const p=build(orderId,1);
+      const [out,grant]=await first(p);
+      assert.equal(out.kind,'preview','một dòng chi khớp số KHÔNG được tự ghi: '+JSON.stringify(out).slice(0,300)); assert.deepEqual(await counts(),[0,0]);
+      // Khuôn bản xem trước: bộ kiểm của connector đang chạy (2c1e732e8 — thay đổi này không sửa connector) và khuôn của connector trước Đợt 3a.
+      const preview=statementPreview(out.preview,p); assert.deepEqual(preview,out.preview); oldPreview(out,p);
+      assert.deepEqual([out.preview.duplicates,expenseStatementTotalsGaps({items:out.preview.rows,totals:out.preview.totals})],[[],[]],'không nghi trùng, không chỗ lệch');
+      const text=statementPreviewText(preview);
+      assert.match(text,/^Xem trước bảng kê — CHƯA lập phiếu nào\.\nPhiếu chi: 1 phiếu, tổng 30\.000 đ\.\n- Dòng 1: /); assert.doesNotMatch(text,/chưa khớp|Nghi trùng/);
+      assert.match(out.preview.line,/^Trả lời "ok" vào tin này để lập 1 phiếu chi, tổng 30\.000 đ, ngày lập \d{2}\/\d{2}\/\d{4} · mã XT-/);
+      assert.equal(statementPreviewLine(text),out.preview.line,'worker nhận đúng dòng xác nhận ở cuối tin');
+      const before=await row(orderId);
+      assert.deepEqual([before.preview_code,before.confirm_required,before.review_required],[codeOf(out.preview.line),true,null],
+        'dấu dính là chính bản xem trước (preview_code); không bật review_required');
+      // Chưa «ok»: lượt {orderId} và lượt gửi lại ĐỦ kế hoạch đều trả lại đúng bản xem trước (cùng mã), 0 phiếu.
+      const [early,stored0]=await applyStored(orderId); assert.deepEqual([early,stored0.params],[out,p]);
+      assert.deepEqual(await apply(p,oldBind(await bind(p),false)),out); assert.deepEqual(await counts(),[0,0]);
+      assert.deepEqual((await shown(orderId)).out,{orderId}); assert.deepEqual(await consent(orderId),{orderId});
+      const [written,stored]=await applyStored(orderId);
+      const after=await row(orderId);
+      assert.deepEqual([stored.params,after.bound_params,after.bound_input],[p,before.bound_params,before.bound_input],
+        'kế hoạch đã gắn không lệch qua bản xem trước + «ok»');
+      assert.equal(written.kind,'applied',JSON.stringify(written).slice(0,300)); assert.deepEqual(await counts(),[1,0]);
+      assert.deepEqual([written.result.voucherCount,written.result.totals],[1,p.totals]);
+      assert.deepEqual(await attachments(written.result.vouchers.map(v=>v.voucherId)),[2]);
+      assert.equal(statementReceipt(written.result,p).vouchers.length,1);
+      assert.deepEqual(await apply(p,grant),written,'gọi lại bằng kế hoạch đầy đủ chỉ phát lại biên nhận'); assert.deepEqual(await counts(),[1,0]);
+    });
+  }
+
+  await task('[#612 Nit A] cửa sổ phát hành: connector trước Đợt 3a gửi lại ĐỦ kế hoạch sau «ok» của bảng một dòng ⇒ ghi đúng một lần, biên nhận khuôn cũ', async () => {
+    const {orderId}=await order('single-old-connector'); const p=build(orderId,1);
+    const [out]=await first(p); oldPreview(out,p); assert.deepEqual(await counts(),[0,0]);
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const written=await apply(p,oldBind(await bind(p),false)); oldReceipt(written,p); assert.deepEqual(await counts(),[1,0]);
+    assert.deepEqual(await apply(p,oldBind(await bind(p),true)),written); assert.deepEqual(await counts(),[1,0]);
+  });
+
+  await task('[#612 Nit A] một dòng chi vướng tên toà ⇒ một câu hỏi; sửa xong (số khớp) ⇒ vẫn bản xem trước, không tự ghi; gửi lại HAI dòng khớp ⇒ bản xem trước mã mới (luật dính), «ok» ⇒ ghi hai phiếu', async () => {
+    const {orderId}=await order('single-asked'); const p=build(orderId,1);
+    const [asked]=await first({...p,items:[{...p.items[0],buildingName:'toà không có'}]});
+    assert.deepEqual([asked.kind,asked.reason,asked.field,asked.item],['needs_input','name_unresolved','building',1],JSON.stringify(asked));
+    assert.deepEqual([(await row(orderId)).preview_code,await counts()],[null,[0,0]]);
+    const b=await bind(p); const out=await apply(p,b.grant);
+    assert.equal(out.kind,'preview','trả lời xong câu hỏi tên, bảng một dòng vẫn phải chờ «ok»: '+JSON.stringify(out).slice(0,300));
+    assert.deepEqual(statementPreview(out.preview,p),out.preview); assert.deepEqual(await counts(),[0,0]);
+    const two=build(orderId,2); const b2=await bind(two); const again=await apply(two,b2.grant);
+    assert.equal(again.kind,'preview',JSON.stringify(again).slice(0,300)); assert.notEqual(codeOf(again.preview.line),codeOf(out.preview.line),'ảnh chụp đổi ⇒ mã mới');
+    assert.deepEqual(await counts(),[0,0]);
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const [written,stored]=await applyStored(orderId); assert.deepEqual(stored.params,two);
+    assert.equal(written.kind,'applied',JSON.stringify(written).slice(0,300)); assert.deepEqual(await counts(),[2,0]);
+  });
+
+  await task('[#612 Nit A] một dòng chi vướng tên, sửa bằng kế hoạch HAI dòng khớp khi lệnh chưa có bản xem trước nào ⇒ tự ghi như cũ (luật xét theo kế hoạch đang gửi)', async () => {
+    const {orderId}=await order('single-then-two'); const p=build(orderId,1);
+    const [asked]=await first({...p,items:[{...p.items[0],buildingName:'toà không có'}]});
+    assert.deepEqual([asked.kind,asked.field],['needs_input','building'],JSON.stringify(asked));
+    const two=build(orderId,2); const b=await bind(two); const written=await apply(two,b.grant);
+    assert.equal(written.kind,'applied',JSON.stringify(written).slice(0,300)); assert.deepEqual(await counts(),[2,0]);
+  });
+
+  await task('[#612 Nit A] một dòng chi KÈM một dòng thu hồi, số khớp ⇒ vẫn tự ghi (bảng kê có khấu trừ, không phải hoá đơn lẻ)', async () => {
+    const {orderId}=await order('single-income'); const p=withIncomes(build(orderId,1),[recovered(2,{amount:10000})]);
+    const [out]=await first(p);
+    assert.equal(out.kind,'applied',JSON.stringify(out).slice(0,300)); assert.deepEqual(await counts(),[1,1]);
+    assert.deepEqual([out.result.voucherCount,out.result.incomeMode,out.result.incomeVouchers.length,(await row(orderId)).preview_code],[1,'create',1,null]);
+  });
+
+  // Review độc lập 10/12/2026 (Nit): luật không phụ thuộc khoá nào khác của kế hoạch — ngày lập / kỳ do người gửi nêu không mở lại đường tự ghi.
+  await task('[#612 Nit A] một dòng chi kèm ngày lập + kỳ người gửi nêu, số khớp ⇒ vẫn bản xem trước, 0 phiếu; «ok» ⇒ ghi một phiếu đúng ngày đó', async () => {
+    const day=(await db.query(`SELECT to_char(d-1,'YYYY-MM-DD') yesterday,to_char(date_trunc('month',d),'YYYY-MM') m0
+      FROM (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date d) t`)).rows[0];
+    const [,m,d]=day.yesterday.split('-');
+    const {orderId}=await draft('single-dated',{text:`lập phiếu chi theo bảng kê giúp anh, ngày lập ${d}/${m}, kỳ tháng ${+day.m0.slice(5)}`});
+    const p={...build(orderId,1),voucherDate:day.yesterday,period:day.m0};
+    const [out]=await first(p);
+    assert.equal(out.kind,'preview','một dòng chi kèm ngày lập / kỳ KHÔNG được tự ghi: '+JSON.stringify(out).slice(0,300)); assert.deepEqual(await counts(),[0,0]);
+    assert.deepEqual([out.preview.voucherDate,statementPreview(out.preview,p)],[day.yesterday,out.preview]);
+    await shown(orderId); assert.deepEqual(await consent(orderId),{orderId});
+    const [written,stored]=await applyStored(orderId); assert.deepEqual(stored.params,p);
+    assert.equal(written.kind,'applied',JSON.stringify(written).slice(0,300)); assert.deepEqual(await counts(),[1,0]);
   });
 
   // ===== Thiếu một điều kiện ⇒ đúng MỘT câu hỏi hoặc MỘT bản xem trước, 0 phiếu.

@@ -151,6 +151,32 @@ test('bảng kê chờ xác nhận: bản xem trước không token, nêu dòng 
   await assert.rejects(tokenShaped.broker.callTool(TOKEN, 'crm_action_run', { action, params }), { code: 'backend_unavailable' });
 });
 
+// Review #612 Nit A (SQL 20261210012808): bảng kê MỘT dòng chi, đủ bốn số khớp, không nghi trùng ⇒ SQL trả bản xem trước KHÔNG có lý do nào
+// (không chỗ lệch, không dòng nghi trùng, không dòng thu hồi). Connector không đổi trong thay đổi này: bộ kiểm khuôn nhận bản xem trước đó,
+// tin xem trước dựng tất định và kết bằng dòng xác nhận; vẫn không có đường nào để mô hình tự xác nhận.
+test('Review #612 Nit A: bản xem trước của bảng một dòng chi khớp số (không lý do nào) ⇒ awaiting_reply, tin xem trước không nêu chỗ lệch', async t => {
+  const action = 'expense.statement_create', orderId = id('7');
+  const keys = ['income_expenses.statement_create', 'income_expenses.create', 'income_expenses.add_photo'];
+  const items = [{ sourceRow: 1, content: 'Sửa máy bơm', buildingName: 'Toà Thử', roomName: '201', amount: 350000 }];
+  const totals = { count: 1, expense: 350000, offset: 0, paid: 350000 };
+  const line = 'Trả lời "ok" vào tin này để lập 1 phiếu chi, tổng 350.000 đ, ngày lập 10/12/2026 · mã XT-ACDE34';
+  const shown = { voucherCount: 1, totals, voucherDate: '2026-12-10', duplicates: [], line,
+    rows: [{ sourceRow: 1, building: 'Toà Thử', room: '201', amount: 350000, content: 'Sửa máy bơm', category: 'Sửa chữa', cashbook: 'Sổ thử' }] };
+  for (const count of [2, 3, 6]) {
+    const photos = Array.from('abcdef').slice(0, count).map(digit => ({ photoRef: 'zimg_' + digit.repeat(32), sha256: digit.repeat(64), mime: 'image/jpeg', bytes: 100 }));
+    const params = { orderId, items, photos, totals };
+    const env = setup(t, { action: keys, respond: () => ({ kind: 'preview', preview: shown }) });
+    const out = await env.call({ action, params });
+    assert.deepEqual([out.outcome, out.applied, out.requestId, out.dongXacNhan], ['awaiting_reply', false, orderId, line], count + ' ảnh');
+    assert.deepEqual(env.requests.map(request => [request.phase, request.params.totals]), [['auto', totals]], 'đủ bốn số đi xuống SQL khi có từ 2 ảnh');
+    assert.equal(out.tinXemTruoc, ['Xem trước bảng kê — CHƯA lập phiếu nào.', 'Phiếu chi: 1 phiếu, tổng 350.000 đ.',
+      '- Dòng 1: Sửa máy bơm · 350.000 đ · Toà Thử / phòng 201 · hạng mục Sửa chữa · sổ Sổ thử', 'Thực trả: 350.000 đ. Ngày lập: 10/12/2026.', line].join('\n'));
+    assert.equal(JSON.stringify(out).includes('confirmToken'), false);
+    await assert.rejects(env.broker.callTool(TOKEN, 'crm_action_run', { action, params, consentText: 'ok' }), { code: 'invalid_request' });
+    assert.equal(env.requests.length, 1, 'câu đồng ý do mô hình gửi không tới SQL');
+  }
+});
+
 // Đợt 4 (05/12/2026, TC2, TC5, TC10 ở tầng hợp đồng công cụ): dòng thu hồi (incomes) của bảng kê ⇒ phiếu THU trong cùng lệnh. Tổng lệch ⇒ hỏi
 // lại đúng chỗ trước SQL; bản xem trước luôn có (không token), tách phiếu chi / phiếu thu / thực trả, connector dựng sẵn tin xem trước để gửi
 // nguyên văn; khuôn lệch ⇒ backend_unavailable; biên nhận nêu riêng phiếu thu; expense.create không có đường nào nhận phiếu thu.

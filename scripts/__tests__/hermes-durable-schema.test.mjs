@@ -203,6 +203,8 @@ const TABLES = ['capabilities', 'assistants', 'org_policies', 'sessions', 'conne
 // Photos-ok, plan, bind and write bodies are the 09/12/2026 batch revision (20261209144613_hermes_statement_batch_cancel_v1: 1–6 photos, recovered
 // rows split by building, batch code + snapshot, sticky mark on the first duplicate); it adds the batch-cancel reason text (INVOKER, no grant), the
 // batch-cancel step (DEFINER, authenticated via the wrapper OID) and the SQL-standard batch-cancel wrapper (INVOKER, authenticated).
+// The write body is the 10/12/2026 single-row revision (20261210012808_hermes_statement_single_row_preview_v1, review #612 Nit A: a plan with
+// one expense row and no recovered rows never writes at once — always a preview + «ok», whatever the photo count and totals); grants unchanged.
 // Entries are [signature, sha, role]: the digest stays before the role so no line reads like "<role>', '<digest>" to secret scanners.
 const STATEMENT_SURFACES = [
   ['app_private.hermes_statement_photos_ok_v1(jsonb)', '74f423846b7d7eb6a4e317f300137370066bc721d41b585e6a6b6031ff296c24', null],
@@ -223,7 +225,7 @@ const STATEMENT_SURFACES = [
   ['app_private.hermes_statement_income_types_v1(uuid)', 'bd02b80da4c3265cd9cda69b277ec4ccdb6347f17b92c63e792daf44a3812c2e', 'authenticated'],
   ['app_private.hermes_statement_income_right_v1(uuid,uuid,uuid,uuid[])', 'da9122056c96534d704afe9fb291c2723d153691573a760a5ded1358486f359c', null],
   ['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])', '7301b2678f36e2f200d4bc5947f421d0cf0d45f1a295405ddecd0521739d8bba', 'authenticated'],
-  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', '0cd92c337902729d282092a7791db233576aed91788830b4212fa03815e19940', 'authenticated'],
+  ['app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)', '144951b81b4cc6ff10069a426c0f1e438b8296ceb805d0e29cbed901d435e835', 'authenticated'],
   ['public.hermes_expense_statement_v1(jsonb,text,text,uuid,jsonb,jsonb,text,uuid,text)', '786ae99f5de89257a7823d218e50fc3a1617750394f2bc1f74df1b8116be8ccb', 'authenticated'],
   ['app_private.hermes_statement_cancel_why_v1(text)', '898a15d51d1f948530d7a7d457ace7d6e8b86e0d290b9f9789ef5039d26e9702', null],
   ['app_private.hermes_statement_cancel_v1(jsonb,text,text,uuid,jsonb,jsonb,text,jsonb)', '2c7ad582fa8bb18d21b8c8fb6fb57dfc3884e21819b0993d0228ef70abc6f837', 'authenticated'],

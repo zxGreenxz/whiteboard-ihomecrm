@@ -140,3 +140,6 @@ public/ocr-assets/
 /.cache/gate-receipts/
 /.gate-evidence/
 /.gate-receipts/
+
+# Bộ nhớ đệm bytecode Python của plugin bot Zalo (sinh khi chạy test adapter trên máy dev; review #612).
+infra/hermes-zalo-native/__pycache__/
