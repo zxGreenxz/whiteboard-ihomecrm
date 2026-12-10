@@ -89,6 +89,8 @@ test('Đợt 3b: 1–6 ảnh, dòng thu hồi chia theo toà, mã đợt và hu�
   const auto = file('hermes_statement_auto_write_v1'); await db.exec(auto); await db.exec(auto);
   // Đợt 3b: áp hai lần (md5 ghim nhận thân của chính file).
   const batchCancel = file('hermes_statement_batch_cancel_v1'); await db.exec(batchCancel); await db.exec(batchCancel);
+  // Review #612 Nit A (10/12/2026): bảng một dòng chi luôn xem trước — áp hai lần (md5 ghim nhận thân của chính file).
+  const singleRow = file('hermes_statement_single_row_preview_v1'); await db.exec(singleRow); await db.exec(singleRow);
   const port = WEB.match(/CREATE OR REPLACE FUNCTION public\.create_income_expense_v1\([\s\S]*?\$w\$;/)[0];
   const patched = [
     ["NOT app_private.authorize_income_expense_on_building(app_private.current_uid_v1(),v_org,'create',p_building_id)",
@@ -207,6 +209,33 @@ test('Đợt 3b: 1–6 ảnh, dòng thu hồi chia theo toà, mã đợt và hu�
     assert.deepEqual([out.result.photoCount, out.result.vouchers.every(v => v.photoCount === 6)], [6, true]);
     assert.deepEqual(await attachments(ids), [6, 6]);
     assert.equal(statementReceipt(out.result, p).photoCount, 6);
+  });
+
+  // Review #612 Nit A (20261210012808): hoá đơn lẻ 2–6 ảnh mà mô hình đi nhầm sang bảng kê rồi tự điền đủ bốn số (2 ảnh, lệnh lỏng, câu hỏi
+  // tên, luật dính: expense-statement-auto-sql.test.mjs). Ca 6 ảnh hai dòng ngay trên giữ luật cũ: từ hai dòng chi khớp số vẫn tự ghi.
+  await task('[#612 Nit A] MỘT dòng chi kèm 3 / 6 ảnh, đủ bốn số khớp ⇒ bản xem trước + «ok», KHÔNG tự ghi; sau «ok» phiếu gắn đủ số ảnh, có mã đợt, kế hoạch gắn không đổi', async () => {
+    for (const [k, n] of [[2, 3], [3, 6]]) {
+      const files = mediaSet(k, n);
+      const { orderId } = await order('single-row-' + n, files);
+      const p = build(orderId, files, { count: 1, tag: 'single' + n, k });
+      assert.deepEqual([p.items.length, p.photos.length, p.totals], [1, n, { count: 1, expense: 41000, offset: 0, paid: 41000 }]);
+      const [out] = await first(p, files);
+      assert.equal(out.kind, 'preview', n + ' ảnh, một dòng chi khớp số KHÔNG được tự ghi: ' + JSON.stringify(out).slice(0, 300));
+      assert.deepEqual(await counts(), { pc: n === 3 ? 0 : 1, pt: 0, cancelled: 0 });
+      const text = statementPreviewText(statementPreview(out.preview, p));
+      assert.doesNotMatch(text, /chưa khớp|Nghi trùng/); assert.equal(text.split('\n').at(-1), out.preview.line);
+      assert.match(out.preview.line, /^Trả lời "ok" vào tin này để lập 1 phiếu chi, tổng 41\.000 đ, /);
+      const before = await row(orderId);
+      await shown(orderId); assert.deepEqual(await consent(orderId), { orderId });
+      const done = await applyStored(orderId);
+      assert.equal(done.kind, 'applied', JSON.stringify(done).slice(0, 300));
+      assert.deepEqual([done.result.photoCount, done.result.voucherCount], [n, 1]); assert.match(done.result.batchCode, BATCH);
+      assert.deepEqual(await attachments(done.result.vouchers.map(v => v.voucherId)), [n]);
+      assert.equal(statementReceipt(done.result, p).photoCount, n);
+      const after = await row(orderId);
+      assert.deepEqual([after.bound_params, after.bound_input], [before.bound_params, before.bound_input], 'kế hoạch đã gắn không lệch qua bản xem trước + «ok»');
+    }
+    assert.deepEqual(await counts(), { pc: 2, pt: 0, cancelled: 0 });
   });
 
   await task('7 ảnh ⇒ worker không lập được lệnh (hàm nhận lệnh trả NULL), kế hoạch 7 ảnh bị hàm gắn từ chối; 0 phiếu', async () => {
@@ -628,6 +657,12 @@ test('Đợt 3b: 1–6 ảnh, dòng thu hồi chia theo toà, mã đợt và hu�
     const policy = (await db.query("SELECT capability,crm_permission,action_class,confirm,private_only FROM app_private.hermes_action_policies WHERE action=$1", [cancelAction])).rows;
     // Review #612 Q1: khoá Hermes của huỷ phiếu (như expense.cancel).
     assert.deepEqual(policy, [{ capability: 'income_expenses.cancel', crm_permission: 'income_expenses.create', action_class: 'irreversible', confirm: 'always', private_only: true }]);
-    await db.exec(batchCancel);
+    // Review #612 Nit A: thân bước ghi đang chạy là thân của 20261210012808 (cổng một dòng chi) ⇒ tệp đó áp lại được; tệp Đợt 3b ghim thân
+    // CŨ của bước ghi nên không áp lại được nữa (body_drift — đúng cơ chế «supersededBy» của sổ chạy lại migration).
+    const gate = (await db.query(`SELECT position('(n_items=1 AND NOT has_incomes)' IN p.prosrc)>0 single_row FROM pg_proc p
+      WHERE p.oid='app_private.hermes_statement_write_v1(jsonb,uuid,jsonb,uuid,jsonb,jsonb)'::regprocedure`)).rows;
+    assert.deepEqual(gate, [{ single_row: true }]);
+    await db.exec(singleRow);
+    await assert.rejects(db.exec(batchCancel), /hermes_statement_batch_cancel_body_drift/);
   });
 });

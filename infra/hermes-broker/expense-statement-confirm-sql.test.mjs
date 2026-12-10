@@ -994,9 +994,10 @@ test('Đợt 3: lệnh chờ xác nhận, bản xem trước có mã, «ok» g�
         if (m[1]!=='text') calls.push(`${name.slice(15)}:${m[1]}`); // 'text' = chữ ký trong to_regprocedure / danh sách hàm
       }
     }
-    // Đợt 3a (20261209083407) rồi Đợt 3b (20261209144613) thay thân đúng bước ghi đó: vẫn một chỗ, ba tệp (các thân cũ đã áp + thân mới).
+    // Đợt 3a (20261209083407), Đợt 3b (20261209144613) rồi review #612 Nit A (20261210012808) thay thân đúng bước ghi đó: vẫn một chỗ, bốn
+    // tệp (các thân cũ đã áp + thân mới).
     assert.deepEqual(calls.filter(c=>!c.endsWith(":'EXPENSE'")),["hermes_statement_income_v1.sql:'INCOME'","hermes_statement_auto_write_v1.sql:'INCOME'",
-      "hermes_statement_batch_cancel_v1.sql:'INCOME'"],calls.join('\n'));
+      "hermes_statement_batch_cancel_v1.sql:'INCOME'","hermes_statement_single_row_preview_v1.sql:'INCOME'"],calls.join('\n'));
     // Quyền: bộ giải và tập hạng mục THU dùng được chỉ authenticated (qua vỏ); hai hàm kiểm không ai gọi thẳng được; vai người dùng không gọi
     // thẳng được bước ghi (không có USAGE).
     for (const [sig,allowed] of [['app_private.hermes_statement_income_resolve_v1(uuid,uuid[],jsonb,jsonb,uuid[])','authenticated'],

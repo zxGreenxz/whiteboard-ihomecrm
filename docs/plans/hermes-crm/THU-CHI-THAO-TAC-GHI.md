@@ -1536,3 +1536,30 @@ Nhánh `claude/bot-bang-ke-huy-dot`, cắt từ `487032dcb` (sau #609). Migratio
 5. Đợt ghi TRƯỚC khi áp migration này không có mã đợt (`batch_code` NULL) ⇒ bot không huỷ cả đợt được; huỷ từng phiếu trên web (Thu chi).
 6. Khoá huỷ đợt là `income_expenses.cancel`: kết nối / công ty chưa bật khoá này thì không có thao tác huỷ đợt và tin kết quả không in dòng huỷ.
 7. Phát hành SAU Đợt 4 (#611): luật tách phiếu lẻ / bảng kê dặn mô hình dùng `expense.create` kèm `photos`, tham số chỉ có từ Đợt 4.
+
+## 37. Bảng kê một dòng chi luôn xem trước — ba việc còn lại của review #612 (10/12/2026)
+
+Nhánh `worktree-bot-bang-ke-mot-dong-xem-truoc`, cắt từ `2c1e732e8` (sau #612). Migration `20261210012808_hermes_statement_single_row_preview_v1`.
+
+### 37.1 Đổi gì
+
+- **Nit A — một dòng chi ⇒ luôn bản xem trước + «ok».** Kênh cấp mã lệnh bảng kê cho mọi tin lập phiếu chi kèm 1–6 ảnh; một hoá đơn lẻ 2–6 ảnh mà mô hình đi nhầm sang `expense.statement_create` rồi tự điền đủ `totals` (kể cả `totals.paid`) thì thân `20261209144613` coi là khớp và ghi ngay. Bước ghi `app_private.hermes_statement_write_v1` thêm đúng MỘT điều kiện ở cổng xem trước: kế hoạch có `items` dài 1 và không có `incomes` ⇒ không tự ghi, bất kể số ảnh và `totals`; ghi sau «ok» do worker ghi nhận cho đúng ảnh chụp hiện tại (đường «ok» của Đợt 3 / 3a, không đổi). Luật xét theo kế hoạch đang gửi và không bật `review_required`: bản xem trước vừa dựng đã là dấu dính (`preview_code`). Từ hai dòng chi, hoặc một dòng chi kèm dòng thu hồi, khớp số ⇒ tự ghi như cũ. Không đổi điều kiện khớp, câu hỏi tên, khoá kỳ, nghi trùng, quyền, kế hoạch gắn, khuôn bản xem trước / biên nhận, mã đợt, huỷ đợt.
+- **Connector, worker, adapter không đổi.** Connector không tự quyết tự ghi; bản xem trước của bảng một dòng cùng khuôn mọi bản xem trước khác (không chỗ lệch, không dòng nghi trùng), tin xem trước dựng tất định, worker ghi nhận «ok» như cũ. Skill Thu chi thêm lý do này vào câu `awaiting_reply`.
+- **Nit B — chỉ test.** `FACT_LINE` / `FACT_LIST` (`broker.mjs`) chặn mọi ký tự điều khiển C0 và DEL trong dữ kiện huỷ đợt (`summary`, `blocked`, `batches`); trước đây không ca nào canh.
+- **Giới hạn của Nit A (đúng đề bài, chủ nên biết).** Luật chỉ đóng dáng «một dòng chi, không dòng thu hồi». Hoá đơn lẻ mà mô hình tách thành từ hai dòng chi, hoặc đưa dòng giảm giá / chiết khấu vào `incomes`, vẫn đi theo luật khớp số của bảng kê (tự ghi khi khớp).
+- **N1 — không sửa, đưa chủ quyết.** Khe «tin kích hoạt chính là "ok" thuần ⇒ xem trước rồi huỷ đợt trong cùng lượt» không đóng được ở riêng connector: connector chỉ thấy lời gọi MCP, và tin thường của kênh bot không để lại dấu nào trong SQL. Đóng được mà KHÔNG đổi `worker/` bằng cách cho bản xem trước HUỶ đợt đi cùng kênh «tin xem trước + ok» của Đợt 3: worker chỉ so khuôn dòng `Trả lời "ok" vào tin này để lập … · mã XT-…` rồi giao cho hai RPC SQL (`hermes_zalo_expense_statement_preview_sent_v1`, `…_consent_v1`), nên SQL quyết lệnh nào nhận dòng đó; lượt huỷ thật chỉ chạy khi có «ok» worker thấy SAU tin xem trước (tin kích hoạt «ok» luôn tới trước tin xem trước nên không bao giờ đủ điều kiện). Giá: đổi ba thân SQL đang ghim (bước huỷ đợt, hai RPC của worker) + cột mới, connector (tin xem trước huỷ dựng tất định), skill; chữ dòng xác nhận bị ép bắt đầu «để lập …» (regex của worker). Không rẻ ⇒ không làm ở lượt này (review độc lập 10/12 chỉ ra hướng này, mới đọc mã, chưa dựng thử). Test ghim hành vi hiện tại để lượt sửa sau đổi có chủ ý.
+
+### 37.2 Kiểm
+
+- `expense-statement-auto-sql.test.mjs` (50 ca, thân mới nhất): một dòng chi 2 ảnh đủ bốn số khớp, lệnh đúng mẫu và lệnh lỏng ⇒ bản xem trước không nêu chỗ lệch, 0 phiếu, `{orderId}` / gửi lại đủ kế hoạch trước «ok» ⇒ cùng bản xem trước, «ok» ⇒ ghi đúng kế hoạch đã gắn (`bound_params` / `bound_input` không đổi); connector trước Đợt 3a gửi lại đủ kế hoạch sau «ok»; một dòng vướng tên ⇒ hỏi, sửa xong vẫn xem trước, gửi lại hai dòng ⇒ luật dính; một dòng chi kèm dòng thu hồi ⇒ vẫn tự ghi; một dòng chi kèm ngày lập + kỳ người gửi nêu ⇒ vẫn xem trước. 43 ca cũ của Đợt 3a không đổi kỳ vọng nào.
+- `expense-statement-cancel-sql.test.mjs` (27 ca): một dòng chi kèm 3 / 6 ảnh ⇒ xem trước + «ok», phiếu gắn đủ số ảnh, có mã đợt; tệp Đợt 3b áp lại sau tệp này ⇒ `hermes_statement_batch_cancel_body_drift` (đúng), tệp này áp lại được.
+- `expense-actions.test.mjs`: connector nhận bản xem trước không lý do nào của bảng một dòng (2 / 3 / 6 ảnh) ⇒ `awaiting_reply`. `expense-statement-cancel.test.mjs`: Nit B và N1.
+- Đột biến: cổng SQL 7 (bỏ luật; áp cả hai dòng; bỏ vế dòng thu hồi; chỉ khi 2 ảnh; tối đa 3 ảnh; chỉ lệnh đúng mẫu; trừ khi có ngày lập / kỳ) — chết cả 7 bằng hành vi; `FACT_LINE` / `FACT_LIST` 9 — chết cả 9; bỏ sàn câu đáp thuần của huỷ đợt, token sống quá 10 phút — chết cả 2.
+- Review độc lập một lượt trên diff (10/12): đạt kèm Nit, không Critical; 9 ca dò đường lọt của Nit A đều không lọt. Các Nit đã sửa trong cùng commit (ca ngày lập / kỳ, ca N1 bỏ vế luôn đúng, câu kết luận N1, một câu của skill).
+
+### 37.3 Phát hành
+
+1. Áp `20261210012808` SAU `20261209144613`. `$requires$` nhận thân của `20261209144613` hoặc của chính file (áp lại được). Chỉ thay thân một hàm; không cột, không dữ liệu, không ERRCODE mới.
+2. Chỉ cần migration: SQL mới chạy đúng với connector / worker / adapter đang chạy (`2c1e732e8`). Skill Thu chi đưa lên VPS khi tiện (bản cũ chỉ thiếu một lý do trong ngoặc; bot vẫn làm theo `huongDan` của kết quả).
+3. Rollback: không áp lại `20261209144613` (khối ghim ném `hermes_statement_batch_cancel_body_drift`); lùi = migration tiến mới dựng lại thân `20261209144613` của bước ghi. Lệnh đã có bản xem trước theo luật này vẫn chờ «ok» sau khi lùi.
+4. Việc sau áp: `idempotencyExceptions` cho `20261209144613` (`supersededBy` = `20261210012808`), `catalog:capture` + evidence, provenance `ledger-applied`.
