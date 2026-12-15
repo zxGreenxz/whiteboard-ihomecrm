@@ -5,7 +5,7 @@ export const collectionKeys = [
   'unpaid-invoices', 'invoice-collectors', 'first-invoice-details', 'excess-amount', 'contract-deposit-vouchers',
   'income-expenses', 'accounts-with-balance', 'handover-vouchers', 'invoice-rounding-report',
   'can-reverse-collection', 'income-cancel-eligibility', 'profit-close-preview',
-  'profit-post-lock', 'profit-close-state', 'contract-receipt-review',
+  'profit-post-lock', 'profit-close-state', 'contract-receipt-review', 'receipt-undo-preview',
 ] as const;
 
 export function refreshCollection(client: QueryClient) {

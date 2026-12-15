@@ -122,12 +122,13 @@ DECLARE
   line jsonb; child jsonb; result jsonb; parts jsonb:='[]'; methods jsonb:='[]';
   gross numeric; change numeric; due numeric; retained numeric; taken numeric:=0;
   cash numeric; explicit_change boolean; net numeric; child_args jsonb; part_key text;
+  membership uuid; book uuid;
   locked boolean; origin date; months date[]:=ARRAY[date_trunc('month',day_received)::date];
   seq int:=0; inv record; last_part boolean; total_gross numeric:=0; total_change numeric:=0;
 BEGIN
   SELECT * INTO receipt FROM app_private.contract_receipts r
     WHERE r.organization_id=org AND ((r.actor_id=actor AND r.request_key=collect_contract_v1.request_key)
-      OR (r.review_owner=actor AND r.approved_xid=pg_current_xact_id() AND 'review-'||r.id=collect_contract_v1.request_key))
+      OR (r.actor_id=actor AND r.approved_xid=pg_current_xact_id() AND 'review-'||r.id=collect_contract_v1.request_key))
     ORDER BY r.approved_xid IS NULL LIMIT 1 FOR UPDATE;
   IF FOUND AND receipt.approved_xid=pg_current_xact_id() AND receipt.request_hash=payload THEN
     NULL;
@@ -172,12 +173,16 @@ BEGIN
     OR (explicit_change AND action<>'REFUND') OR (retained>due AND action<>'CREDIT') THEN
     RAISE EXCEPTION 'Kiểm tra tiền nhận, tiền thối và khoản giữ hộ.' USING ERRCODE='22023';
   END IF;
+  IF bank IS NOT NULL AND EXISTS (SELECT FROM app_private.contract_receipts r
+    WHERE r.organization_id=org AND r.id IS DISTINCT FROM receipt.id AND r.bank_ref=bank AND r.reversed_at IS NULL) THEN
+    RAISE EXCEPTION 'Mã giao dịch đã ghi hoặc đang chờ đối chiếu.' USING ERRCODE='23505';
+  END IF;
   IF EXISTS (SELECT FROM app_private.contract_receipts r WHERE r.contract_id=contract
       AND r.id IS DISTINCT FROM receipt.id AND r.received_on=day_received AND r.gross=collect_contract_v1.gross AND r.reversed_at IS NULL)
      OR EXISTS (SELECT FROM public.invoice_payment_collections c WHERE c.contract_id=contract
        AND c.collection_date=day_received AND c.gross_amount=gross AND c.status='ACTIVE'
        AND NOT EXISTS (SELECT FROM app_private.receipt_parts x WHERE x.collection_id=c.id)) THEN
-    IF bank IS NULL AND (tenders->0->'duplicate_confirmed') IS DISTINCT FROM 'true'::jsonb THEN
+    IF (tenders->0->'duplicate_confirmed') IS DISTINCT FROM 'true'::jsonb THEN
       RAISE EXCEPTION 'Trùng hợp đồng, ngày và số tiền. Xác minh giao dịch khác trước khi thu.' USING ERRCODE='PT409';
     END IF;
   END IF;
@@ -196,6 +201,21 @@ BEGIN
     received_on,gross,bank_ref,writing_xid)
     VALUES (org,contract,actor,request_key,payload,day_received,gross,bank,pg_current_xact_id()) RETURNING * INTO receipt;
     IF locked THEN
+      -- Chưa ghi phiếu nhưng vẫn kiểm sổ theo người thu. V5 kiểm lại khi xác nhận ghi.
+      FOR line IN SELECT value FROM jsonb_array_elements(tenders) LOOP
+        SELECT m.id INTO membership FROM public.organization_memberships m
+          WHERE m.organization_id=org AND m.user_id=actor AND m.status='ACTIVE';
+        book:=nullif(line->>'account_id','')::uuid;
+        IF membership IS NULL OR book IS NULL OR NOT EXISTS (SELECT FROM public.accounts a
+             WHERE a.organization_id=org AND a.id=book AND a.deleted_at IS NULL AND NOT a.is_virtual)
+           OR NOT EXISTS (SELECT FROM app_private.authorize_tenant_action_v3(actor,org,'thu_tien.collect',
+              anchor.building_id,book) WHERE allowed)
+           OR NOT coalesce(app_private.ie_has_cashbook_possession_v1(org,book,membership),false) THEN
+          RAISE EXCEPTION 'Kiểm tra quyền nhận tiền vào sổ được chọn.' USING ERRCODE='42501';
+        END IF;
+        PERFORM app_private.assert_receiving_cashbook_v1(org,anchor.building_id,
+          (line->>'payment_method')::public.payment_method::text,membership,book);
+      END LOOP;
       result:=jsonb_build_object('pending_review_id',receipt.id);
       UPDATE app_private.contract_receipts SET result=collect_contract_v1.result,writing_xid=NULL,
         review_request=jsonb_build_object('invoice',anchor.id,'tenders',tenders,'action',action,'rounding',rounding,
@@ -686,6 +706,37 @@ END $$;
 CREATE OR REPLACE TRIGGER credit_recognition AFTER INSERT OR UPDATE OF reversed_at ON public.customer_credit_applications
   FOR EACH ROW EXECUTE FUNCTION app_private.credit_recognition_v1();
 
+
+-- Phần tiền dư chỉ được tính khi hoá đơn đã duyệt. Khoá nguồn chốt đã gồm invoices và các khoản cấn.
+CREATE OR REPLACE FUNCTION app_private.protect_credit_period_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+BEGIN
+  IF TG_TABLE_NAME='profit_monthly' THEN
+    IF NEW.locked_at IS NOT NULL AND EXISTS (
+      SELECT FROM app_private.profit_parts x
+      JOIN public.customer_credit_applications a ON a.id=x.application_id
+      LEFT JOIN public.invoices i ON i.id=a.invoice_id
+      WHERE x.building_id=NEW.building_id AND x.period_month=NEW.period_month
+        AND a.application_kind='INVOICE_DISCOUNT' AND a.reversed_at IS NULL
+        AND (i.id IS NULL OR i.deleted_at IS NOT NULL OR i.status NOT IN ('APPROVED','PAID','PARTIAL_PAID','OVERDUE'))
+    ) THEN
+      RAISE EXCEPTION 'Còn tiền dư cấn trên hoá đơn chưa duyệt. Duyệt hoặc huỷ hoá đơn trước khi chốt.' USING ERRCODE='PT409';
+    END IF;
+  ELSIF (OLD.deleted_at IS NULL AND OLD.status IN ('APPROVED','PAID','PARTIAL_PAID','OVERDUE'))
+     IS DISTINCT FROM (NEW.deleted_at IS NULL AND NEW.status IN ('APPROVED','PAID','PARTIAL_PAID','OVERDUE'))
+     AND EXISTS (SELECT FROM app_private.profit_parts x JOIN public.customer_credit_applications a ON a.id=x.application_id
+       WHERE x.invoice_id=OLD.id AND a.application_kind='INVOICE_DISCOUNT' AND a.reversed_at IS NULL
+         AND app_private.profit_month_locked_v1(x.building_id,x.period_month)) THEN
+    RAISE EXCEPTION 'Khoản cấn trên hoá đơn đã chốt. Mở kỳ trước khi đổi trạng thái.' USING ERRCODE='PT409';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER protect_credit_at_close BEFORE INSERT OR UPDATE OF locked_at ON public.profit_monthly
+  FOR EACH ROW EXECUTE FUNCTION app_private.protect_credit_period_v1();
+CREATE OR REPLACE TRIGGER protect_credit_on_invoice AFTER UPDATE ON public.invoices
+  FOR EACH ROW EXECUTE FUNCTION app_private.protect_credit_period_v1();
+REVOKE ALL ON FUNCTION app_private.protect_credit_period_v1() FROM PUBLIC,anon,authenticated;
+
 -- API đọc chung, giữ quyền xem phiếu của người gọi khi truy cập qua PostgREST.
 CREATE OR REPLACE FUNCTION public.profit_non_cash_parts_v1(p_start date, p_end date, p_buildings uuid[])
 RETURNS TABLE(part_id uuid,voucher_id uuid,invoice_id uuid,building_id uuid,month date,amount numeric,
@@ -969,13 +1020,13 @@ BEGIN
 END $edit$;
 
 -- Hồ sơ chưa ghi sổ. Chỉ chủ kỳ được duyệt sau khi mở kỳ thực nhận, hoặc bác kèm lý do.
-CREATE OR REPLACE FUNCTION public.contract_receipt_review_v1(p_building uuid)
+CREATE OR REPLACE FUNCTION public.contract_receipt_queue_v1(p_building uuid)
 RETURNS TABLE(review_id uuid,received_on date,gross numeric,bank_ref text,room_name text,
-  invoice_number text,can_decide boolean,evidence text,notes text)
+  invoice_number text,can_decide boolean,evidence text,notes text,is_collector boolean,reviewed boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
   SELECT r.id,r.received_on,r.gross,r.bank_ref,rm.name::text,i.invoice_number::text,
     public.authorize_v2('shareholder_profit.lock',r.organization_id,'ORGANIZATION',NULL),
-    r.review_request->>'image',r.review_request->>'notes'
+    r.review_request->>'image',r.review_request->>'notes',r.actor_id=auth.uid(),r.review_owner IS NOT NULL
     FROM app_private.contract_receipts r
     JOIN public.invoices i ON i.id=(r.review_request->>'invoice')::uuid
     LEFT JOIN public.rooms rm ON rm.id=i.room_id
@@ -987,29 +1038,43 @@ $$;
 CREATE OR REPLACE FUNCTION public.contract_receipt_decide_v1(p_review uuid,p_post boolean,p_reason text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 DECLARE r app_private.contract_receipts; q jsonb; decision_time timestamptz:=clock_timestamp();
+  actor uuid:=auth.uid(); manager boolean;
 BEGIN
   SELECT * INTO r FROM app_private.contract_receipts WHERE id=p_review AND review_request IS NOT NULL;
-  IF r.id IS NULL OR auth.uid() IS NULL OR NOT coalesce(public.can_access_building(r.review_building)
-    AND public.authorize_v2('shareholder_profit.lock',r.organization_id,'ORGANIZATION',NULL),false) THEN
-    RAISE EXCEPTION 'Cần quyền chốt kỳ của công ty.' USING ERRCODE='42501';
+  IF r.id IS NULL OR actor IS NULL OR public.can_access_building(r.review_building) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Không truy cập được hồ sơ.' USING ERRCODE='42501';
   END IF;
   PERFORM 1 FROM public.contracts WHERE id=r.contract_id FOR UPDATE;
   SELECT * INTO STRICT r FROM app_private.contract_receipts WHERE id=p_review FOR UPDATE;
+  manager:=public.authorize_v2('shareholder_profit.lock',r.organization_id,'ORGANIZATION',NULL) IS TRUE;
+  IF NOT manager AND NOT (actor=r.actor_id AND r.review_owner IS NOT NULL AND p_post IS TRUE) THEN
+    RAISE EXCEPTION 'Cần quyền chốt kỳ hoặc xác nhận của người thu sau khi được duyệt.' USING ERRCODE='42501';
+  END IF;
   IF r.decided_at IS NOT NULL OR p_post IS NULL OR coalesce(length(btrim(p_reason)),0) NOT BETWEEN 8 AND 1000 THEN
     RAISE EXCEPTION 'Hồ sơ đã xử lý hoặc thiếu lý do 8–1000 ký tự.' USING ERRCODE='PT409';
   END IF;
-  UPDATE app_private.contract_receipts SET decision=btrim(p_reason),review_owner=auth.uid(),
-    decided_at=decision_time,reversed_at=CASE WHEN NOT p_post THEN decision_time END,
-    approved_xid=CASE WHEN p_post THEN pg_current_xact_id() END WHERE id=r.id;
-  IF NOT p_post THEN RETURN jsonb_build_object('dismissed',true); END IF;
+  IF NOT p_post THEN
+    UPDATE app_private.contract_receipts SET decision=btrim(p_reason),review_owner=actor,
+      decided_at=decision_time,reversed_at=decision_time WHERE id=r.id;
+    RETURN jsonb_build_object('dismissed',true);
+  END IF;
   PERFORM app_private.assert_profit_month_open_v2(r.review_building,r.received_on,'ghi nhận phiếu sau đối chiếu');
+  IF r.review_owner IS NULL THEN
+    UPDATE app_private.contract_receipts SET decision=btrim(p_reason),review_owner=actor,
+      review_request=review_request||jsonb_build_object('reviewed_at',decision_time) WHERE id=r.id;
+  END IF;
+  IF actor<>r.actor_id THEN
+    RETURN jsonb_build_object('awaiting_collector',true);
+  END IF;
+  UPDATE app_private.contract_receipts SET decided_at=decision_time,approved_xid=pg_current_xact_id(),
+    review_request=review_request||jsonb_build_object('collector_confirmation',btrim(p_reason)) WHERE id=r.id;
   q:=r.review_request;
   RETURN public.record_invoice_collection_v5((q->>'invoice')::uuid,r.received_on,q->'tenders',q->>'action',
     (q->>'rounding')::boolean,q->>'notes',q->>'image',(q->>'expected')::numeric,'review-'||r.id);
 END $$;
-REVOKE ALL ON FUNCTION public.contract_receipt_review_v1(uuid), public.contract_receipt_decide_v1(uuid,boolean,text)
+REVOKE ALL ON FUNCTION public.contract_receipt_queue_v1(uuid), public.contract_receipt_decide_v1(uuid,boolean,text)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.contract_receipt_review_v1(uuid), public.contract_receipt_decide_v1(uuid,boolean,text)
+GRANT EXECUTE ON FUNCTION public.contract_receipt_queue_v1(uuid), public.contract_receipt_decide_v1(uuid,boolean,text)
   TO authenticated;
 
 DO $edit$
@@ -1196,6 +1261,42 @@ CREATE OR REPLACE TRIGGER guard_termination_voucher BEFORE UPDATE ON public.inco
   EXECUTE FUNCTION app_private.guard_termination_file_v1();
 REVOKE ALL ON FUNCTION app_private.bind_termination_file_v1(),app_private.guard_termination_file_v1()
   FROM PUBLIC,anon,authenticated;
+
+-- Cùng một bản xem trước cho Thu chi và Thu tiền. Chỉ trả số liệu cho người có thể đảo lần thu.
+CREATE OR REPLACE FUNCTION public.receipt_undo_preview_v1(p_collection uuid,p_voucher uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE target uuid:=p_collection; group_id uuid; preview jsonb;
+BEGIN
+  IF (p_collection IS NULL)=(p_voucher IS NULL) OR auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Chọn một lần thu hoặc một phiếu thu.' USING ERRCODE='22023';
+  END IF;
+  IF p_voucher IS NOT NULL THEN
+    SELECT v.payment_collection_id INTO target FROM public.income_expenses v WHERE v.id=p_voucher
+      AND EXISTS (SELECT FROM public.can_cancel_income_voucher_v1(ARRAY[v.id]) e WHERE e.eligible AND e.mode='COLLECTION');
+  END IF;
+  IF target IS NULL OR NOT EXISTS (SELECT FROM public.can_reverse_collection_v1(ARRAY[target]) e
+      WHERE e.collection_id=target AND e.mode='IN_PLACE_CANCEL') THEN
+    RAISE EXCEPTION 'Chưa xác minh được quyền huỷ hoặc trạng thái lần thu.' USING ERRCODE='42501';
+  END IF;
+  SELECT receipt_id INTO group_id FROM app_private.receipt_parts WHERE collection_id=target;
+  SELECT jsonb_build_object('retained',sum(c.retained_amount),'invoices',jsonb_agg(
+    jsonb_build_object('id',i.id,'number',coalesce(i.invoice_number::text,i.billing_month::text),
+       'month',i.billing_month,'applied',c.applied_amount,'credit',c.credit_amount,'rounding',c.rounding_amount)
+    ORDER BY x.seq))
+  INTO preview FROM public.invoice_payment_collections c
+    JOIN public.invoices i ON i.id=c.invoice_id AND i.organization_id=c.organization_id
+    LEFT JOIN app_private.receipt_parts x ON x.collection_id=c.id
+    WHERE (c.id=target OR x.receipt_id=group_id) AND c.status='ACTIVE'
+      AND EXISTS (SELECT FROM public.can_reverse_collection_v1(ARRAY[c.id]) e WHERE e.mode='IN_PLACE_CANCEL');
+  IF jsonb_array_length(preview->'invoices') IS DISTINCT FROM
+    (SELECT greatest(count(*),1)::int FROM app_private.receipt_parts WHERE receipt_id=group_id) THEN
+    RAISE EXCEPTION 'Thiếu dữ liệu các hoá đơn trong lần thu. Tải lại trước khi huỷ.' USING ERRCODE='PT409';
+  END IF;
+  RETURN preview;
+END $$;
+REVOKE ALL ON FUNCTION public.receipt_undo_preview_v1(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.receipt_undo_preview_v1(uuid,uuid) TO authenticated;
+
 
 DO $permissions$
 DECLARE f regprocedure;

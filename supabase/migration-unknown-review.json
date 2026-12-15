@@ -1130,7 +1130,7 @@
       ]
     },
     "supabase/migrations/20261215120607_thu_theo_hop_dong_va_ky_loi_nhuan.sql": {
-      "sha256": "5c56cfa7dc4aeb1a6e8e4ef918555da9a9dd8ca7c060e6fa63a7d6cef3a3a002",
+      "sha256": "8d082c7eefc30f32a6af602a75e1051e11da4c1f3aec82b31b27f7ab9cc5f78b",
       "missingObjects": [
         "table:app_private.contract_receipts",
         "table:app_private.receipt_parts",

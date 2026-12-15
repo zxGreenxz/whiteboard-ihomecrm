@@ -18,6 +18,10 @@ await withTestLock(context, async lease => {
     const session = await signInTest(context, actors.FLEET_EMAIL_CHUNHA, actors.FLEET_PASS_CHUNHA);
     const { sub, role, aal } = JSON.parse(Buffer.from(session.access_token.split('.')[1], 'base64url').toString());
     if (sub !== actors.FLEET_USER_ID_CHUNHA || role !== 'authenticated') throw Error('Sai chủ công ty TEST');
+    const staff = await signInTest(context, actors.FLEET_EMAIL_DEPOSIT_MAKER, actors.FLEET_PASS_DEPOSIT_MAKER);
+    if (staff.user.id !== actors.FLEET_USER_ID_DEPOSIT_MAKER || staff.user.id === sub) throw Error('Sai nhân viên TEST');
+    const asStaff = `SET LOCAL ROLE authenticated;
+      SELECT set_config('request.jwt.claims',${lit(JSON.stringify({sub:staff.user.id,role,aal}))},true);`;
     const asOwner = `SET LOCAL ROLE authenticated;
       SELECT set_config('request.jwt.claims',${lit(JSON.stringify({sub,role,aal}))},true);`;
     await assertTestLease(lease, test);
@@ -25,8 +29,10 @@ await withTestLock(context, async lease => {
       const result = psql(test, `BEGIN;
         SET LOCAL lock_timeout='8s';
         SET LOCAL statement_timeout='60s';
+        SET LOCAL client_min_messages='warning';
         ${ddl}
         ${ddl}
+        SET LOCAL client_min_messages='notice';
         SELECT set_config('qa.org',${lit(org)},true),set_config('qa.building',${lit(building)},true),
           set_config('qa.owner',${lit(sub)},true),set_config('qa.current',${lit(id)},true),
           set_config('qa.book',${lit(actors.FLEET_CI_FINANCE_CASHBOOK)},true);
@@ -88,6 +94,91 @@ await withTestLock(context, async lease => {
       res jsonb; second uuid; receipt uuid; total numeric; report numeric; claimed numeric; `;
     run(`
       SAVEPOINT termination;
+      RESET ROLE;
+      DO $staff_setup$
+      DECLARE org uuid:=current_setting('qa.org')::uuid; member uuid; book uuid;
+      BEGIN
+        SELECT id INTO STRICT member FROM public.organization_memberships WHERE organization_id=org AND user_id=${lit(staff.user.id)};
+        INSERT INTO public.accounts(organization_id,user_id,name,is_virtual)
+          VALUES(org,${lit(staff.user.id)},'QA nhân viên',false) RETURNING id INTO book;
+        INSERT INTO public.authorization_scopes(organization_id,scope_type,cashbook_id) VALUES(org,'CASHBOOK',book);
+        INSERT INTO public.cashbook_possession_bindings(organization_id,membership_id,cashbook_id,possession_kind,reason,valid_from)
+          VALUES(org,member,book,'CUSTODIAN','QA nhân viên',now());
+        INSERT INTO app_private.personal_cash_books(organization_id,membership_id,account_id,created_by)
+          VALUES(org,member,book,${lit(sub)});
+        UPDATE public.buildings SET default_account_id_tk=current_setting('qa.book')::uuid WHERE id=current_setting('qa.building')::uuid;
+        WITH granted AS (INSERT INTO public.member_permission_overrides(organization_id,membership_id,permission_key,effect,reason,scope_mode)
+          SELECT org,member,key,'ALLOW','QA nhân viên','SCOPED' FROM unnest(ARRAY['thu_tien.collect','thu_tien.view','invoices.view','invoices.record_payment']) key
+          RETURNING id,permission_key)
+        INSERT INTO public.member_override_scopes(organization_id,override_id,scope_id)
+          SELECT org,g.id,s.id FROM granted g CROSS JOIN public.authorization_scopes s WHERE s.organization_id=org
+          AND (s.scope_type='BUILDING' OR (s.scope_type='CASHBOOK' AND g.permission_key='thu_tien.collect'));
+        IF NOT app_private.ie_has_cashbook_possession_v1(org,book,member) THEN RAISE EXCEPTION 'TEST không thấy sổ TM của nhân viên'; END IF;
+        PERFORM set_config('qa.staff_cash',book::text,true);
+      END $staff_setup$;
+      ${asOwner}
+      DO $lock$ ${vars} BEGIN
+        FOREACH m IN ARRAY ARRAY[prior,m] LOOP
+          res:=public.profit_close_preview_v2(org,m,ARRAY[building],'[]');
+          PERFORM public.profit_close_v2(org,m,res->>'source_hash','QA khoá trước thu','qa-two-close-'||m,ARRAY[building],'[]');
+        END LOOP;
+      END $lock$;
+      ${asStaff}
+      DO $send$ ${vars} BEGIN
+        lines:=jsonb_set(lines,'{1,payment_method}','"TK"');
+        BEGIN
+          PERFORM public.record_invoice_collection_v5(a,today,lines,'REJECT',false,NULL,NULL,0,'qa-wrong-user-001');
+          RAISE EXCEPTION 'Sai sổ vẫn được gửi';
+        EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+        lines:=jsonb_set(lines,'{0,account_id}',to_jsonb(current_setting('qa.staff_cash')));
+        res:=public.record_invoice_collection_v5(a,today,lines,'REJECT',false,NULL,NULL,0,'qa-collector-001');
+        receipt:=(res->>'pending_review_id')::uuid;
+        PERFORM set_config('qa.review',receipt::text,true);
+        BEGIN
+          PERFORM public.contract_receipt_decide_v1(receipt,true,'QA tự duyệt');
+          RAISE EXCEPTION 'Nhân viên tự duyệt';
+        EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+        RAISE NOTICE 'QA-PASS chặn sổ sai và tự duyệt trước ghi';
+      END $send$;
+      ${asOwner}
+      DO $approve$ ${vars} BEGIN
+        PERFORM public.profit_unlock_v2(org,m,'QA mở cho nhân viên','qa-owner-unlock-001',ARRAY[building],NULL);
+        res:=public.contract_receipt_decide_v1(current_setting('qa.review')::uuid,true,'QA chủ kỳ duyệt');
+        IF res->>'awaiting_collector' IS DISTINCT FROM 'true' OR EXISTS (SELECT FROM public.invoices WHERE id IN(a,b) AND paid_amount>0)
+          THEN RAISE EXCEPTION 'Chủ kỳ ghi thay'; END IF;
+        BEGIN
+          res:=public.profit_close_preview_v2(org,m,ARRAY[building],'[]');
+          PERFORM public.profit_close_v2(org,m,res->>'source_hash','QA chặn chờ ghi','qa-collector-lock-01',ARRAY[building],'[]');
+          RAISE EXCEPTION 'Đã chốt khi chờ nhân viên';
+        EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM NOT LIKE 'Còn giao dịch chờ%' THEN RAISE; END IF; END;
+        RAISE NOTICE 'QA-PASS duyệt khác người chưa ghi và chặn chốt';
+      END $approve$;
+      ${asStaff}
+      DO $post$ ${vars} BEGIN
+        receipt:=current_setting('qa.review')::uuid;
+        IF NOT EXISTS (SELECT FROM public.contract_receipt_queue_v1(building) WHERE review_id=receipt AND reviewed AND is_collector AND NOT can_decide)
+          THEN RAISE EXCEPTION 'Thiếu thông tin xác nhận'; END IF;
+        res:=public.contract_receipt_decide_v1(receipt,true,'QA nhân viên ghi');
+        IF (res->>'applied_amount')::numeric IS DISTINCT FROM 80000 THEN RAISE EXCEPTION 'Sai tiền ghi'; END IF;
+        BEGIN
+          PERFORM public.contract_receipt_decide_v1(receipt,true,'QA nhân viên ghi lại');
+          RAISE EXCEPTION 'Ghi sau duyệt lần hai';
+        EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+      END $post$;
+      RESET ROLE;
+      DO $ledger$ ${vars} BEGIN
+        SELECT sum(t.retained_amount) FILTER(WHERE t.payment_method='TM' AND t.account_id=current_setting('qa.staff_cash')::uuid),
+          sum(t.retained_amount) FILTER(WHERE t.payment_method='TK' AND t.account_id=current_setting('qa.book')::uuid)
+          INTO total,report FROM app_private.contract_receipts r JOIN app_private.receipt_parts x ON x.receipt_id=r.id
+          JOIN public.invoice_payment_collections c ON c.id=x.collection_id
+          JOIN public.invoice_payment_tenders t ON t.collection_id=c.id
+          JOIN public.income_expenses v ON v.id=t.voucher_id
+          WHERE r.id=current_setting('qa.review')::uuid AND r.review_owner=${lit(sub)} AND r.actor_id=${lit(staff.user.id)}
+            AND c.actor_id=r.actor_id AND v.approved_by=r.actor_id AND v.profit_recognition_month=m;
+        IF total IS DISTINCT FROM 30000 OR report IS DISTINCT FROM 50000 THEN RAISE EXCEPTION 'Sai sổ người thu % %',total,report; END IF;
+        RAISE NOTICE 'QA-PASS đúng người thu sổ TM riêng và TK chung sau duyệt';
+      END $ledger$;
+      ROLLBACK TO termination;
       DO $move$ ${vars} BEGIN
         res:=public.terminate_contract_move_out(contract,today,0,0,0,5299000,'QA trả phòng','[]','PAID',current_setting('qa.book')::uuid,'[]');
         SELECT sum(revenue) INTO total FROM public.fa_monthly_pnl_accrual(prior,m,ARRAY[building]);
@@ -126,6 +217,9 @@ await withTestLock(context, async lease => {
         RAISE NOTICE 'QA-PASS làm tròn một lần cuối';
       END $round$;
       ROLLBACK TO termination;
+      RESET ROLE;
+      UPDATE public.organization_invoice_settings SET auto_approve_invoice=false WHERE organization_id=current_setting('qa.org')::uuid;
+      ${asOwner}
       DO $credit$ ${vars} BEGIN
         lines:=jsonb_set(lines,'{1,gross_amount}','5279000');
         res:=public.record_invoice_collection_v5(a,today,lines,'CREDIT',false,NULL,NULL,0,'qa-credit-0001');
@@ -137,12 +231,28 @@ await withTestLock(context, async lease => {
           '[{"type":"RENT","accounting_class":"REVENUE","description":"QA cấn tiền dư","unit_price":30000,"quantity":1,"coefficient":1,"amount":30000,"sort_order":1}]',
           'qa-credit-next-001',p_applied_credit=>6000);
         receipt:=(res->>'invoice_id')::uuid;
-        IF EXISTS (SELECT FROM public.invoices WHERE id=receipt AND status='DRAFT') THEN
-          PERFORM public.approve_invoice_v1(receipt);
-        END IF;
+        IF NOT EXISTS (SELECT FROM public.invoices WHERE id=receipt AND status='DRAFT') THEN RAISE EXCEPTION 'Thiếu nháp'; END IF;
+        BEGIN
+          res:=public.profit_close_preview_v2(org,(m+interval '1 month')::date,ARRAY[building],'[]');
+          PERFORM public.profit_close_v2(org,(m+interval '1 month')::date,res->>'source_hash','QA chặn nháp','qa-credit-lock-0001',ARRAY[building],'[]');
+          RAISE EXCEPTION 'Đã chốt khi có nháp';
+        EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM NOT LIKE 'Còn tiền dư cấn%' THEN RAISE; END IF; END;
+        RAISE NOTICE 'QA-PASS chặn chốt khi còn cấn trên nháp';
+        IF public.bulk_approve_invoices_v1(ARRAY[receipt])<>1 THEN RAISE EXCEPTION 'Duyệt nháp'; END IF;
         SELECT sum(revenue) INTO total FROM public.fa_monthly_pnl_accrual(prior,(m+interval '1 month')::date,ARRAY[building]);
         IF total IS DISTINCT FROM 5305000 THEN RAISE EXCEPTION 'Dùng dư % %',total,(SELECT status FROM public.invoices WHERE id=receipt); END IF;
         RAISE NOTICE 'QA-PASS dùng một phần tiền dư';
+        BEGIN
+          res:=public.profit_close_preview_v2(org,(m+interval '1 month')::date,ARRAY[building],'[]');
+          IF (res->'buildings'->0->>'source_revenue')::numeric IS DISTINCT FROM 6000 THEN RAISE EXCEPTION 'Thiếu cấn đã duyệt'; END IF;
+          PERFORM public.profit_close_v2(org,(m+interval '1 month')::date,res->>'source_hash','QA chốt đã duyệt','qa-credit-lock-0002',ARRAY[building],'[]');
+          BEGIN
+            PERFORM public.unapprove_invoice_v1(receipt);
+            RAISE EXCEPTION 'Cho bỏ duyệt sau chốt';
+          EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM NOT LIKE 'Khoản cấn trên%' THEN RAISE; END IF; END;
+          RAISE NOTICE 'QA-PASS chốt đủ tiền cấn và chặn bỏ duyệt';
+          RAISE SQLSTATE 'Q0001';
+        EXCEPTION WHEN SQLSTATE 'Q0001' THEN NULL; END;
         PERFORM public.cancel_invoice_with_credit_v1(receipt,'qa-credit-cancel-01');
         SELECT sum(revenue) INTO total FROM public.fa_monthly_pnl_accrual(prior,(m+interval '1 month')::date,ARRAY[building]);
         IF total IS DISTINCT FROM 5299000 THEN RAISE EXCEPTION 'Huỷ hoá đơn dư %',total; END IF;
@@ -181,6 +291,11 @@ await withTestLock(context, async lease => {
           PERFORM public.record_invoice_collection_v5(b,today,lines,'REJECT',false,NULL,NULL,20000,'qa-duplicate-0002');
           RAISE EXCEPTION 'Đã nhận trùng mã ngân hàng';
         EXCEPTION WHEN unique_violation THEN NULL; END;
+        BEGIN
+          PERFORM public.record_invoice_collection_v5(b,today,jsonb_set(lines,'{0,bank_ref}','"QAOTHER"'),'REJECT',false,NULL,NULL,20000,'qa-other-ref-0001');
+          RAISE EXCEPTION 'Đổi mã bỏ qua xác minh';
+        EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM NOT LIKE 'Trùng hợp đồng%' THEN RAISE; END IF; END;
+        RAISE NOTICE 'QA-PASS khác mã vẫn hỏi khi trùng tổng đợt';
         lines:=lines#-'{0,bank_ref}';
         BEGIN
           PERFORM public.record_invoice_collection_v5(b,today,lines,'REJECT',false,NULL,NULL,20000,'qa-duplicate-0003');
@@ -236,6 +351,12 @@ await withTestLock(context, async lease => {
         IF (SELECT mode FROM public.can_reverse_collection_v1(ARRAY[second])) IS DISTINCT FROM 'IN_PLACE_CANCEL'
           OR (SELECT eligible FROM public.can_cancel_income_voucher_v1(ARRAY[receipt])) IS NOT TRUE THEN
           RAISE EXCEPTION 'Hai cửa huỷ khác nhau'; END IF;
+        res:=public.receipt_undo_preview_v1(second,NULL);
+        IF (res->>'retained')::numeric IS DISTINCT FROM 80000 OR jsonb_array_length(res->'invoices')<>2
+          OR (res->'invoices'->0->>'applied')::numeric IS DISTINCT FROM 60000
+          OR (res->'invoices'->1->>'applied')::numeric IS DISTINCT FROM 20000
+          OR res IS DISTINCT FROM public.receipt_undo_preview_v1(NULL,receipt) THEN RAISE EXCEPTION 'Thiếu nhóm huỷ %',res; END IF;
+        RAISE NOTICE 'QA-PASS cùng tổng và hai hoá đơn ở hai cửa huỷ';
         PERFORM public.cancel_income_voucher_v1(receipt,'QA huỷ cả hai kỳ');
         PERFORM public.cancel_income_voucher_v1(receipt,'QA huỷ cả hai kỳ');
         IF EXISTS(SELECT FROM public.invoices WHERE id IN(a,b) AND paid_amount<>0)
@@ -267,7 +388,7 @@ await withTestLock(context, async lease => {
         PERFORM public.profit_close_v2(org,m,res->>'source_hash','QA chốt cả hai','qa-profit-005',ARRAY[building],'[]');
         res:=public.record_invoice_collection_v5(a,today,lines,'REJECT',false,NULL,NULL,0,'qa-collect-0003');
         receipt:=(res->>'pending_review_id')::uuid;
-        IF receipt IS NULL OR NOT EXISTS (SELECT FROM public.contract_receipt_review_v1(building) WHERE review_id=receipt AND can_decide)
+        IF receipt IS NULL OR NOT EXISTS (SELECT FROM public.contract_receipt_queue_v1(building) WHERE review_id=receipt AND can_decide)
           OR EXISTS(SELECT FROM public.invoices WHERE id IN(a,b) AND paid_amount>0) THEN RAISE EXCEPTION 'Mất hồ sơ chờ'; END IF;
         RAISE NOTICE 'QA-PASS cả hai kỳ chốt chỉ lưu hồ sơ';
         PERFORM public.profit_unlock_v2(org,m,'QA duyệt khoản thực nhận','qa-profit-006',ARRAY[building],NULL);

@@ -79,7 +79,7 @@ export interface VoucherActionsOptions {
  * tổng (phiếu con không nằm trong trang danh sách nên trang không hỏi hộ được; thiếu câu trả lời
  * thì nút Huỷ rơi về luật quyền chung và ẩn với người lập phiếu không có quyền huỷ).
  */
-export function useVoucherCancelEligibility(vouchers: readonly IncomeExpenseWithRelations[]) {
+export function useVoucherCancelEligibility(vouchers: readonly IncomeExpenseWithRelations[], extraIncomeId?: string | null) {
   // Đợt 4 — can_flex_cancel_v1. Danh sách id phải dựng bằng useMemo: queryKey băm từ mảng đã
   // sort, mảng mới mỗi render vẫn cùng key nhưng effect của react-query thì chạy lại vô ích.
   const flexCancelIds = useMemo(
@@ -91,8 +91,12 @@ export function useVoucherCancelEligibility(vouchers: readonly IncomeExpenseWith
   // ĐỢT A: phiếu THU hỏi reader riêng (can_cancel_income_voucher_v1) — nó biết cả thứ tự LIFO
   // của đợt thu lẫn tiền thừa đã cấn đi đâu, những thứ reader của phiếu chi không có khái niệm.
   const incomeCancelIds = useMemo(
-    () => vouchers.filter((v) => v.type === "INCOME" && v.approval_status !== "CANCELLED").map((v) => v.id),
-    [vouchers],
+    () => {
+      const ids = vouchers.filter((v) => v.type === "INCOME" && v.approval_status !== "CANCELLED").map((v) => v.id);
+      if (extraIncomeId && !ids.includes(extraIncomeId)) ids.push(extraIncomeId);
+      return ids;
+    },
+    [vouchers, extraIncomeId],
   );
   const { data: incomeCancelEligibility } = useIncomeCancelEligibility(incomeCancelIds);
   return { cancelEligibility, incomeCancelEligibility };
@@ -224,7 +228,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
     return () => { approvalState.current.id = undefined; };
   }, [approveTarget?.id, approveLedgerReason, postLedgerReason]);
 
-  const { cancelEligibility, incomeCancelEligibility } = useVoucherCancelEligibility(vouchers);
+
 
   // Phiếu đang huỷ có ĐÃ GHI SỔ không (đổi lời cảnh báo + ô lý do).
   const cancelTargetVoucher = cancelTarget ? vouchers.find((v) => v.id === cancelTarget) ?? null : null;
@@ -234,9 +238,8 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   const restoreNeedsReason = !!restoreTarget && (!restoreTargetVoucher || isCommissionVoucher(restoreTargetVoucher));
   const cancelTargetPosted = cancelTargetVoucher?.posting_status === "POSTED";
   const cancelTargetIsIncome = (cancelTargetVoucher?.type ?? cancelTargetType) === "INCOME";
-  // Hộp thoại xác nhận cũng phải tôn trọng câu trả lời của server: phiếu mở từ chi tiết/đợt có
-  // thể không nằm trong trang hiện tại ⇒ không có dòng ⇒ gate mặc định "cho bấm", writer là chốt
-  // chặn cuối.
+  // Phiếu mở từ chi tiết hoặc đợt có thể nằm ngoài trang hiện tại.
+  const { cancelEligibility, incomeCancelEligibility } = useVoucherCancelEligibility(vouchers, cancelTargetIsIncome ? cancelTarget : null);
   const cancelTargetGate = voucherCancelDecision({
     type: cancelTargetVoucher?.type ?? cancelTargetType,
     income: cancelTarget ? incomeCancelEligibility?.[cancelTarget] : undefined,

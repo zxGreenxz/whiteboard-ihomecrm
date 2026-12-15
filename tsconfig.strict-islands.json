@@ -2082,6 +2082,7 @@
     "src/components/reports/ProfitAlertsMobile.tsx",
     "src/components/reports/__tests__/ProfitAlertsMobile.test.tsx",
     "src/components/invoices/ContractPaymentDialog.tsx",
+    "src/components/invoices/ReceiptUndoPreview.tsx",
     "src/components/thu-tien/ReceiptReview.tsx",
     "src/lib/collectionInvalidation.ts",
     "src/lib/contractCollection.ts",

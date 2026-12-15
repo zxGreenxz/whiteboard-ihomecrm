@@ -440,6 +440,8 @@ export const useAccrualMonthReport = (
         pushRow(voucher, { id: voucher.id, income_expense_type: NOITEM_TYPE }, amt, null, null);
       }
       for (const x of split) {
+        // Khi xem toàn bộ phiếu, tiền dư đã nằm ở lần nhận gốc. Cấn dư không sinh thêm tiền.
+        if (!businessResultOnly && !x.replaces_voucher) continue;
         if (filters.room_ids?.length ? !filters.room_ids.includes(x.room_id)
           : filters.room_id && x.room_id !== filters.room_id) continue;
         if (filters.building_ids?.length && !filters.building_ids.includes(x.building_id)) continue;

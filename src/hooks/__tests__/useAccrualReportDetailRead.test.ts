@@ -39,7 +39,7 @@ const full = (id = 'v1') => ({ ...base(id), building_name: '950NK',
     is_deposit: false, accounting_class: 'PNL', amount: 900, quantity: 1, unit_price: 900,
     start_date: '2026-09-01', end_date: '2026-09-30' }] });
 
-const run = () => (accrualQueryOptions('2026-09', {}) as unknown as {
+const run = (businessResultOnly = false) => (accrualQueryOptions('2026-09', {}, { businessResultOnly }) as unknown as {
   queryFn: () => Promise<{ totalExpense: number; rows: { typeName: string; buildingName: string | null }[] }>;
 }).queryFn();
 
@@ -54,8 +54,13 @@ beforeEach(() => {
 describe('báo cáo dùng chi tiết phiếu đầy đủ', () => {
   it('không cộng cả phiếu thanh lý và phần phân bổ của cùng phiếu', async () => {
     mocks.rows.invoice = [{ ...base(), has_profit_parts:true, profit_recognition_month:'2026-09-01' }];
-    mocks.split = [{ part_id:'p1', voucher_id:'v1', amount:42, month:'2026-09-01', label:'Cấn cọc' }];
+    mocks.split = [{ part_id:'p1', replaces_voucher:true, voucher_id:'v1', amount:42, month:'2026-09-01', label:'Cấn cọc' }];
     expect((await run()).rows).toMatchObject([{ typeName:'Cấn cọc', income:42 }]);
+  });
+  it('chỉ thêm phần cấn tiền dư khi xem riêng kết quả kinh doanh', async () => {
+    mocks.split = [{ part_id:'p2', replaces_voucher:false, voucher_id:'v1', amount:6000, month:'2026-09-01', label:'Cấn tiền dư' }];
+    expect((await run()).rows).toHaveLength(0);
+    expect((await run(true)).rows).toMatchObject([{ typeName:'Cấn tiền dư', income:6000 }]);
   });
   it('lỗi tải danh sách phải báo chưa đủ dữ liệu', async () => {
     mocks.transportError = true;
