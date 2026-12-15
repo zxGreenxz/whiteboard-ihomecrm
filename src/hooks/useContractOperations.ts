@@ -1,3 +1,4 @@
+import { refreshCollection } from '@/lib/collectionInvalidation';
 import {z} from 'zod';
 import {useRef} from 'react';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
@@ -271,6 +272,7 @@ export const useTerminateForfeit = () => {
       );
     },
     onSuccess: () => {
+      refreshCollection(queryClient);
       queryClient.invalidateQueries({ queryKey: ["contracts"] });
       queryClient.invalidateQueries({ queryKey: ["rooms"] });
       queryClient.invalidateQueries({ queryKey: ["excess-amount"] });
@@ -339,6 +341,7 @@ export const useTerminateMoveOut = () => {
       );
     },
     onSuccess: () => {
+      refreshCollection(queryClient);
       queryClient.invalidateQueries({ queryKey: ["contracts"] });
       queryClient.invalidateQueries({ queryKey: ["rooms"] });
       queryClient.invalidateQueries({ queryKey: ["excess-amount"] });

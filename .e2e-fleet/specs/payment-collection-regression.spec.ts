@@ -5,7 +5,7 @@ import { ciFixtureId } from '../support/financial-browser-room';
 import { uuidLiteral } from '../../scripts/lib/v5-collection-harness.mjs';
 
 // A dedicated TEST tenant owns both postings and retains their reversal history.
-test('invoice partial collection -> Thu tiền keypad completes the same invoice', async ({ page }) => {
+test('invoice partial collection -> Thu tiền contract form completes the same invoice', async ({ page }) => {
   test.setTimeout(240_000);
   const org = ciFixtureId('FLEET_CI_FINANCE_ORG_ID');
   const fixture = JSON.parse(process.env.FLEET_KEYPAD_INVOICE ?? '{}') as {
@@ -82,9 +82,9 @@ test('invoice partial collection -> Thu tiền keypad completes the same invoice
   const cell = page.locator('.icell').filter({ has: page.getByText(fixture.room, { exact: true }) });
   await expect(cell).toHaveCount(1);
   await cell.getByRole('button', { name: 'THU', exact: true }).click();
-  await expect(page.locator('.kp-amt')).toContainText('2.000.000');
+  await expect(dialog.locator('#amount')).toHaveValue(/^2[.,]?000[.,]?000$/);
   const second = collectResponse(page);
-  await page.getByRole('button', { name: /^Thu đủ 2tr$/ }).click();
+  await dialog.getByRole('button', { name: 'Ghi nhận thanh toán', exact: true }).click();
   await assertResponse(second);
   expect(await state(fixture.id)).toMatchObject({ paid_amount: 5239000, remaining_amount: 0, status: 'PAID', active: 2 });
   expect(errors, `Browser errors: ${errors.join(' | ')}`).toEqual([]);

@@ -1128,6 +1128,28 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
+    },
+    "supabase/migrations/20261215120607_thu_theo_hop_dong_va_ky_loi_nhuan.sql": {
+      "sha256": "5c56cfa7dc4aeb1a6e8e4ef918555da9a9dd8ca7c060e6fa63a7d6cef3a3a002",
+      "missingObjects": [
+        "table:app_private.contract_receipts",
+        "table:app_private.receipt_parts",
+        "table:app_private.first_profit_close",
+        "table:app_private.settlement_debts",
+        "table:app_private.profit_parts"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Migration mới của phương án A chỉ được thử trên project TEST. Chưa áp dụng production trong khi chờ duyệt và đối chiếu từng kỳ. Các bảng riêng giữ liên kết lần thu, kỳ ghi nhận và cấn trừ thanh lý.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261215120607_thu_theo_hop_dong_va_ky_loi_nhuan.sql",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.contract_receipts ("
+        },
+        {
+          "duong_dan": "scripts/test-env/contract-receipt-check.mjs",
+          "trich_doan": "ROLLBACK;"
+        }
+      ]
     }
   }
 }

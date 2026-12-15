@@ -55,6 +55,9 @@ export interface RecordInvoiceCollectionInput {
   notes?: string | null;
   receipt_image_url?: string | null;
   expected_paid_amount: number;
+  contract_plan?: [string, number, number][];
+  bank_ref?: string;
+  duplicate_confirmed?: boolean;
 }
 
 export interface RecordInvoiceCollectionRpcArgs {
@@ -155,7 +158,12 @@ export function buildRecordInvoiceCollectionRpcArgs(
   return {
     p_invoice_id: normalized.invoice_id,
     p_collection_date: normalized.collection_date,
-    p_tenders: normalized.tenders as unknown as Json,
+    p_tenders: normalized.tenders.map((row, index) => index === 0 ? {
+      ...row,
+      ...(input.contract_plan && { contract_plan: input.contract_plan }),
+      ...(input.bank_ref?.trim() && { bank_ref: input.bank_ref.trim() }),
+      ...(input.duplicate_confirmed && { duplicate_confirmed: true }),
+    } : row) as unknown as Json,
     p_overpay_action: normalized.overpay_action,
     p_allow_rounding: normalized.allow_rounding,
     p_notes: normalized.notes ?? null,
@@ -182,6 +190,9 @@ export async function recordInvoiceCollectionV5(
   try {
     const canonical = await rpc("record_invoice_collection_v5", args);
     if (canonical.error) throw canonical.error;
+    if (canonical.data && typeof canonical.data === 'object' && 'pending_review_id' in canonical.data) {
+      throw Object.assign(new Error('Hai kỳ chưa thể ghi sổ. Đã lưu hồ sơ tại Thu tiền để chủ kỳ đối chiếu. Chưa trừ nợ, không thu lại.'), { code: 'PT409' });
+    }
     return canonical.data;
   } finally {
     measureCollectionRpc(start);

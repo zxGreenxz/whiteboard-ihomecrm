@@ -20,6 +20,9 @@ rules.push({message:'Hóa đơn không gắn hợp đồng nên không thể gi�
 export function collectionFailureMessage(error:unknown):string {
   if(error instanceof PendingCollectionError||error instanceof CollectionStorageError||error instanceof PriorCollectionSettledError)return error.message;
   if(voucherOutcomeUnknown(error)) return 'Chưa xác nhận được kết quả thu tiền. Hãy tải lại hoá đơn và đối chiếu các khoản thu trước khi thực hiện tiếp.';
+  const rejection = error as { code?: string; message?: string };
+  if (rejection?.code === 'PT409' && rejection.message) return rejection.message;
+  if (rejection?.code === '23505') return 'Mã thu hoặc mã ngân hàng đã dùng. Kiểm tra giao dịch trước khi thu lại.';
   const feedback=friendlyError(error,'Không thể ghi nhận thu tiền',{operation:'ghi nhận thu tiền',financial:true,rules});
   return feedback.description;
 }
@@ -36,6 +39,10 @@ export function collectionSuccessMessage(value:unknown):string {
   const amount=Number(result.applied_amount);
   const remaining=invoice.remaining_amount==null?null:Number(invoice.remaining_amount);
   const money=(n:number)=>n.toLocaleString('vi-VN')+' đ';
+  if (Array.isArray(result.parts) && result.parts.length > 1) {
+    return `Đã gạch nợ ${money(amount)} cho ${result.parts.length} hoá đơn. Hợp đồng còn ${money(Number(result.remaining_contract))}.`;
+  }
+  if (result.recovered) return 'Đã xác nhận lần thu trước, không tạo khoản thu mới. Xem toàn bộ các phần tại Thu chi.';
   const label=typeof invoice.invoice_number==='string'?`hoá đơn ${invoice.invoice_number}`:'hoá đơn';
-  return `${result.recovered?'Đã đối chiếu và xác nhận lần thu trước. Không tạo khoản thu mới. ':''}${Number.isFinite(amount)?`Đã ghi nhận ${money(amount)} vào ${label}.`:`Đã ghi nhận khoản thu cho ${label}.`}${remaining!==null&&Number.isFinite(remaining)?` Còn phải thu ${money(Math.max(remaining,0))}.`:' Tải lại hoá đơn để xem số còn phải thu.'}`;
+  return `${Number.isFinite(amount)?`Đã ghi nhận ${money(amount)} vào ${label}.`:`Đã ghi nhận khoản thu cho ${label}.`}${remaining!==null&&Number.isFinite(remaining)?` Còn phải thu ${money(Math.max(remaining,0))}.`:' Tải lại hoá đơn để xem số còn phải thu.'}`;
 }

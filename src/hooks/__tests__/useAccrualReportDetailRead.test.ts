@@ -5,22 +5,24 @@ import { useAccrualMonthReport as accrualQueryOptions } from '../useAccrualRepor
 const mocks = vi.hoisted(() => ({
   load: vi.fn(),
   rows: { nonInvoice: [] as Record<string, unknown>[], invoice: [] as Record<string, unknown>[], noItem: [] as Record<string, unknown>[] },
+  split: [] as Record<string, unknown>[],
   cap: 1000,
   transportError: false,
 }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: (options: unknown) => options }));
 vi.mock('@/hooks/income-expenses/detailRead', () => ({ loadIncomeExpenseDetails: mocks.load }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
+  rpc: () => ({ order: () => ({ range: async (from: number, to: number) => ({ data: mocks.split.slice(from, to + 1), error: null }) }) }),
   from: () => {
-    let selected = '';
+    let selected = ''; let assigned = false;
     const builder = {
       select: (value: string) => { selected = value; return builder; },
-      is: () => builder, or: () => builder, in: () => builder, eq: () => builder,
+      is: () => builder, or: () => builder, in: () => builder, eq: (column: string) => { if (column === 'profit_recognition_month') assigned = true; return builder; },
       not: () => builder, gte: () => builder, lte: () => builder, order: () => builder,
       range: async (from: number, to: number) => {
         if (mocks.transportError) return { data: null, error: new Error('Network unavailable') };
         const source = selected.includes('items:income_expense_items!inner') ? mocks.rows.nonInvoice
-          : selected.includes('invoice:invoices') ? mocks.rows.invoice : mocks.rows.noItem;
+          : selected.includes('invoice:invoices') ? mocks.rows.invoice.filter(v => !!v.profit_recognition_month === assigned) : mocks.rows.noItem;
         return { data: source.slice(from, Math.min(to + 1, from + mocks.cap)), error: null };
       },
     };
@@ -43,12 +45,18 @@ const run = () => (accrualQueryOptions('2026-09', {}) as unknown as {
 
 beforeEach(() => {
   mocks.rows = { nonInvoice: [], invoice: [], noItem: [] };
+  mocks.split = [];
   mocks.cap = 1000;
   mocks.transportError = false;
   mocks.load.mockReset().mockImplementation(async (_org: string, ids: string[]) => ids.map(id => full(id)));
 });
 
 describe('báo cáo dùng chi tiết phiếu đầy đủ', () => {
+  it('không cộng cả phiếu thanh lý và phần phân bổ của cùng phiếu', async () => {
+    mocks.rows.invoice = [{ ...base(), has_profit_parts:true, profit_recognition_month:'2026-09-01' }];
+    mocks.split = [{ part_id:'p1', voucher_id:'v1', amount:42, month:'2026-09-01', label:'Cấn cọc' }];
+    expect((await run()).rows).toMatchObject([{ typeName:'Cấn cọc', income:42 }]);
+  });
   it('lỗi tải danh sách phải báo chưa đủ dữ liệu', async () => {
     mocks.transportError = true;
     await expect(run()).rejects.toThrow('Network unavailable');

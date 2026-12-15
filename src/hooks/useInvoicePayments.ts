@@ -1,3 +1,4 @@
+import { refreshCollection } from '@/lib/collectionInvalidation';
 import {useRef} from 'react';
 import {useOrganization} from '@/contexts/OrganizationContext';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
@@ -49,6 +50,9 @@ export const useRecordPaymentRPC = () => {
         notes: data.notes ?? null,
         receipt_image_url: data.receipt_image_url ?? null,
         expected_paid_amount: data.expected_paid_amount,
+        contract_plan: data.contract_plan,
+        bank_ref: data.bank_ref,
+        duplicate_confirmed: data.duplicate_confirmed,
       };
       planInvoiceCollection(data);
       const idempotencyKey = data.idempotency_key ?? `collect-${crypto.randomUUID()}`;
@@ -72,29 +76,14 @@ export const useRecordPaymentRPC = () => {
       return confirmedCollection(result);
     },
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['invoices'] });
-      queryClient.invalidateQueries({ queryKey: ['invoice-rounding-report'] });
-      queryClient.invalidateQueries({ queryKey: ['invoice'] });
-      // Thẻ Thanh toán & phiếu thu ở chi tiết hoá đơn đọc phiếu qua key này —
-      // không làm mới thì lần thu vừa ghi hiện "Chưa nối phiếu thu" suốt staleTime.
-      queryClient.invalidateQueries({ queryKey: ['invoice-vouchers'] });
-      queryClient.invalidateQueries({ queryKey: ['payments'] });
-      queryClient.invalidateQueries({ queryKey: ['invoice-statistics'] });
-      queryClient.invalidateQueries({ queryKey: ['excess-amount'] });
-      queryClient.invalidateQueries({ queryKey: ['income-expenses'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts-with-balance'] });
-      queryClient.invalidateQueries({ queryKey: ['first-invoice-details'] });
-      queryClient.invalidateQueries({ queryKey: ['invoice-payments-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['contract-deposit-vouchers'] });
-      queryClient.invalidateQueries({ queryKey: ['invoice-collectors'] });
-      queryClient.invalidateQueries({ queryKey: ['handover-vouchers'] });
-
+      refreshCollection(queryClient);
       toast({
         title: 'Đã ghi nhận thu tiền',
         description: collectionSuccessMessage(result),
       });
     },
     onError: (error: Error) => {
+      void queryClient.invalidateQueries({ queryKey: ['contract-receipt-review'] });
       // Đối chiếu kết luận lần thu trước đã ghi (còn hiệu lực hoặc đã hoàn tác): hoá đơn trên màn đang cũ.
       if (error instanceof PriorCollectionSettledError) {
         for (const queryKey of [['invoices'], ['invoice'], ['payments'], ['invoice-payments-summary'], ['invoice-vouchers']]) queryClient.invalidateQueries({ queryKey });

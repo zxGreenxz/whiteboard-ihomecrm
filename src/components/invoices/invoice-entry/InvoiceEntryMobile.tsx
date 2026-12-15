@@ -305,7 +305,7 @@ export function InvoiceEntryMobile(props: InvoiceEntryProps) {
               </div>
               {creditBalance > 0 && <div className="ien-adj-sub">Tiền nợ khách hiện có: {formatVndSuffix(creditBalance)}</div>}
               <div className="ien-adj-row debt">
-                <b>Nợ cũ kỳ trước</b>
+                <b>{v.previous_debt ? 'Nợ chuyển trước đây' : 'Nợ cũ giữ ở hoá đơn gốc'}</b>
                 <span aria-label="Nợ cũ kỳ trước" className="ien-mono" style={{ marginLeft: 'auto', fontWeight: 700, color: '#c0392f' }}>{formatVndSuffix(v.previous_debt)}</span>
                 {!debt.locked && (
                   <button type="button" className="ien-btn reload" aria-label="Tải lại nợ cũ" onClick={debt.onReload} disabled={!debt.canReload || debt.loading}>

@@ -1030,7 +1030,7 @@ export const useContractsLegacy = (
 // từ trang chi tiết HĐ thành no-op âm thầm. Dùng RenewDialog/TerminateDialog (RPC
 // renew_contract / terminate_contract_*) trong src/hooks/useContractOperations.ts.
 
-/** @deprecated */
+/** Mọi kỳ còn nợ của hợp đồng, theo thứ tự phân bổ ở máy chủ. */
 export const useUnpaidInvoices = (contractId?: string) => {
   return useQuery({
     queryKey: ["unpaid-invoices", contractId],
@@ -1045,7 +1045,7 @@ export const useUnpaidInvoices = (contractId?: string) => {
         .eq("contract_id", contractId)
         .in("status", ["APPROVED", "OVERDUE", "PARTIAL_PAID"])
         .is("deleted_at", null)
-        .order("id", { ascending: true })
+        .order("billing_month").order("created_at").order("id")
         .range(from, to), { label: "contracts.unpaid-invoices" });
       return financialReadRows(data).map(invoice=>({...invoice,
         total_amount:financialReadNumber(invoice.total_amount),paid_amount:financialReadNumber(invoice.paid_amount),remaining_amount:financialReadNumber(invoice.remaining_amount),

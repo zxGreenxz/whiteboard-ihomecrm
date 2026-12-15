@@ -1,3 +1,4 @@
+import { refreshCollection } from '@/lib/collectionInvalidation';
 import {financialReadNumber} from '@/lib/financialReadValidation';
 import {runDurableCollection,reconcilePendingCollection,PriorCollectionSettledError} from '@/lib/pendingCollection';
 import {lookupPendingCollection} from '@/lib/collectionRecovery';
@@ -48,6 +49,7 @@ export interface BulkPaymentItem {
   rounding_account_id?: string | null;
   /** Caller-owned stable key. The hook also caches one when omitted. */
   idempotency_key?: string;
+  duplicate_confirmed?: boolean;
 }
 
 export interface BulkPaymentParams {
@@ -256,6 +258,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
               allow_rounding: allowRounding,
               notes: item.notes?.trim() || null,
               receipt_image_url: item.receipt_image_url ?? null,
+              duplicate_confirmed: item.duplicate_confirmed,
               expected_paid_amount: paidAmount,
               invoice_total_amount: totalAmount,
               deposit_due: deriveInvoiceDepositDue(invoice),
@@ -306,19 +309,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
       return { ok, failures, voucherIds };
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['invoices'] });
-      queryClient.invalidateQueries({ queryKey: ['invoice-rounding-report'] });
-      queryClient.invalidateQueries({ queryKey: ['invoice'] });
-      queryClient.invalidateQueries({ queryKey: ['payments'] });
-      queryClient.invalidateQueries({ queryKey: ['invoice-statistics'] });
-      queryClient.invalidateQueries({ queryKey: ['excess-amount'] });
-      queryClient.invalidateQueries({ queryKey: ['income-expenses'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts-with-balance'] });
-      queryClient.invalidateQueries({ queryKey: ['invoice-collectors'] });
-      queryClient.invalidateQueries({ queryKey: ['handover-vouchers'] });
-      queryClient.invalidateQueries({ queryKey: ['first-invoice-details'] });
-      queryClient.invalidateQueries({ queryKey: ['invoice-payments-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['contract-deposit-vouchers'] });
+      refreshCollection(queryClient);
     },
     onSuccess: (result) => {
       if (options?.silentFeedback) return;
@@ -333,6 +324,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
       }
     },
     onError: (error: Error) => {
+      void queryClient.invalidateQueries({ queryKey: ['contract-receipt-review'] });
       if (options?.silentFeedback) return;
       toast({ variant: 'destructive', title: 'Chưa hoàn tất thu tiền', description: collectionFailureMessage(error) });
     },

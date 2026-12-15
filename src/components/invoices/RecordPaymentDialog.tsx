@@ -1,3 +1,4 @@
+import { allocateContractDebt, contractSnapshot, dueOn, type ContractDebt } from '@/lib/contractCollection';
 import { focusFirstError } from '@/lib/formErrors';
 import { collectionFailureMessage } from '@/lib/collectionFeedback';
 import { PriorCollectionSettledError } from '@/lib/pendingCollection';
@@ -68,6 +69,7 @@ interface RecordPaymentDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   invoice: InvoiceWithRelations | null;
+  debts?: ContractDebt[];
 }
 
 const paymentLineSchema = z.object({
@@ -103,7 +105,11 @@ const loiDoc = (error: unknown, fallback: string): string => {
   return typeof msg === 'string' && msg.trim() ? msg.replace(/^\[[A-Z_]+\]\s*/, '') : fallback;
 };
 
-const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialogProps) => {
+const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts }: RecordPaymentDialogProps) => {
+  const [bankRef, setBankRef] = useState('');
+  const multi = !!debts && debts.length > 1;
+  const plan = debts && contractSnapshot(debts);
+  const allowContractRounding = (applied: number) => !multi || allocateContractDebt(debts!, applied).at(-1)!.applied > 0;
   const recordMutation = useRecordPaymentRPC();
   const { data: accounts = [] } = useAccounts();
   const { data: currentUser } = useAuth();
@@ -180,9 +186,8 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     0,
   );
 
-  const outstandingAmount = invoice
-    ? Math.max((invoice.total_amount || 0) - (invoice.paid_amount || 0), 0)
-    : 0;
+  const outstandingAmount = debts ? debts.reduce((sum, row) => sum + dueOn(row), 0)
+    : invoice ? Math.max((invoice.total_amount || 0) - (invoice.paid_amount || 0), 0) : 0;
 
   // Sổ nhận tiền theo hình thức do MÁY CHỦ quyết (đợt 1 sửa phiếu, 25/09/2026):
   // TM = sổ tiền mặt riêng của người đang thu; TK/TT = danh sách sổ của toà (mặc
@@ -491,7 +496,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
         return;
       }
 
-      const depositDue = deriveInvoiceDepositDue(invoice as any);
+      const depositDue = multi ? 0 : deriveInvoiceDepositDue(invoice as any);
       const appliedAmount = Math.min(totalAcrossLines - actualChange, outstandingAmount);
       const residualAfter = outstandingAmount - appliedAmount;
       const revenueDue = Math.max((invoice.total_amount || 0) - depositDue, 0);
@@ -509,6 +514,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       const applyRounding =
         residualAfter > 0 &&
         residualAfter < ROUNDING_THRESHOLD &&
+        allowContractRounding(appliedAmount) &&
         totalAcrossLines > 0 &&
         !roundingWouldSkipDeposit;
       if (applyRounding && !roundingAccountId) {
@@ -525,6 +531,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
         : null;
       const fingerprint = JSON.stringify({
         invoice_id: invoice.id,
+        plan, bankRef,
         payment_lines: data.payment_lines,
         payment_date: data.payment_date,
         keep_as_credit: keepAsCredit,
@@ -553,7 +560,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       if (!retryingSameAttempt && duplicateAckRef.current !== fingerprint) {
         let question: string | null = null;
         try {
-          const recent = await fetchRecentInvoiceCollections([invoice.id]);
+          const recent = await fetchRecentInvoiceCollections(debts?.map(row => row.id) ?? [invoice.id]);
           const dup = findRecentDuplicateCollection(recent, totalAcrossLines, Date.now());
           if (dup) question = duplicateCollectionQuestion(dup);
         } catch (error) {
@@ -579,6 +586,9 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
         const lastLineIndex = data.payment_lines.length - 1;
         attempt.request = {
           invoice_id: invoice.id,
+          contract_plan: plan,
+          bank_ref: bankRef,
+          duplicate_confirmed: duplicateAckRef.current === fingerprint,
           collection_date: data.payment_date,
           tenders: data.payment_lines.map((line, index) => ({
             payment_method: line.payment_method,
@@ -606,7 +616,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
           notes: data.notes?.trim() || null,
           receipt_image_url: receiptImageUrl,
           expected_paid_amount: invoice.paid_amount || 0,
-          invoice_total_amount: invoice.total_amount || 0,
+          invoice_total_amount: (invoice.paid_amount || 0) + outstandingAmount,
           deposit_due: depositDue,
           has_contract: !!invoice.contract_id,
           idempotency_key: `collect-${crypto.randomUUID()}`,
@@ -622,8 +632,14 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       handleClose();
       timing.feedbackShown();
     } catch (error) {
-      console.error('Payment error:', error);
-      const started=!!collectionAttemptRef.current?.started;
+      const rejection = error as { code?: string; message?: string };
+      if (rejection?.code === 'PT409' && rejection.message?.startsWith('Trùng hợp đồng') && collectionAttemptRef.current) {
+        setDuplicateAsk({ question: rejection.message, fingerprint: collectionAttemptRef.current.fingerprint });
+        collectionAttemptRef.current = null;
+        return;
+      }
+      if (rejection?.code === 'PT409' || rejection?.code === '23505') collectionAttemptRef.current = null;
+      const started=!!collectionAttemptRef.current?.started || rejection?.code === 'PT409' || rejection?.code === '23505';
       setSubmitError(started ? collectionFailureMessage(error) : 'Chưa gửi lệnh thu tiền. Kiểm tra kết nối và chứng từ đã chọn; dữ liệu đã nhập vẫn được giữ.');
       // Lần thu trước còn hiệu lực (đối chiếu kết luận đã ghi): khoá hộp như khi chưa rõ kết quả để không thu thêm.
       if (started && (voucherOutcomeUnknown(error) || (error instanceof PriorCollectionSettledError && !error.reversed))) setReconcileRequired(true);
@@ -648,12 +664,12 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     changeAmount: watchedKeepAsCredit ? undefined : previewActualChange });
   const previewError = previewPlan.ok === false && totalPaid > 0 ? previewPlan.error : null;
   const previewAppliedAmount = Math.max(0, Math.min(totalPaid - previewActualChange, outstandingAmount));
-  const newPaidAmount = (invoice.paid_amount || 0) + previewAppliedAmount;
-  const newOutstanding = (invoice.total_amount || 0) - newPaidAmount;
+  const newPaidAmount = (multi ? 0 : invoice.paid_amount || 0) + previewAppliedAmount;
+  const newOutstanding = outstandingAmount - previewAppliedAmount;
   // Áp dụng làm tròn tự động: residual > 0 và < 10K → coi như đã thanh toán
   // đủ; phần thiếu được ghi nhận vào sổ "Làm tròn tiền thiếu" (metadata).
   const ROUNDING_THRESHOLD = 10000;
-  const previewDepositDue = deriveInvoiceDepositDue(invoice as any);
+  const previewDepositDue = multi ? 0 : deriveInvoiceDepositDue(invoice as any);
   const previewRevenueDue = Math.max((invoice.total_amount || 0) - previewDepositDue, 0);
   const previewDepositAfter = Math.max(
     Math.min(
@@ -670,6 +686,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     newOutstanding > 0 &&
     newOutstanding < ROUNDING_THRESHOLD &&
     totalPaid > 0 &&
+    allowContractRounding(previewAppliedAmount) &&
     !roundingBlockedByDeposit;
   const roundingAmount = willRound ? newOutstanding : 0;
   const willBePaid = !previewError && (newOutstanding <= 0 || willRound);
@@ -775,10 +792,10 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <DollarSign className="h-5 w-5 text-green-600" />
-            Ghi nhận thanh toán
+            {multi ? 'Thu theo hợp đồng' : 'Ghi nhận thanh toán'}
           </DialogTitle>
           <DialogDescription>
-            Hóa đơn: {invoice.invoice_number}
+            {multi ? 'Ưu tiên hoá đơn cũ nhất. Huỷ sẽ đảo toàn bộ đợt thu.' : 'Hóa đơn ' + invoice.invoice_number}
           </DialogDescription>
         </DialogHeader>
 
@@ -789,6 +806,14 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
               <span className="text-gray-600">Khách hàng:</span>
               <span className="font-medium">{invoice.tenant?.full_name}</span>
             </div>
+            {multi ? <div className="space-y-2">
+              {allocateContractDebt(debts!, previewAppliedAmount).map(row => (
+                <div key={row.id} className="border-t pt-2">
+                  <div className="flex justify-between font-medium"><span>{row.billing_month} · {row.invoice_number}</span><span>{formatCurrency(row.due)}</span></div>
+                  <div className="flex justify-between text-xs"><span>Gạch nợ {formatCurrency(row.applied)}</span><span>Còn {formatCurrency(row.remaining)}</span></div>
+                </div>
+              ))}
+            </div> : <>
             <div className="flex justify-between">
               <span className="text-gray-600">Kỳ thanh toán:</span>
               <span className="font-medium">
@@ -805,11 +830,15 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
               <span className="text-gray-600">Đã thanh toán:</span>
               <span className="font-medium text-green-600">{formatCurrency(invoice.paid_amount || 0)}</span>
             </div>
+            </>}
             <div className="flex justify-between border-t pt-2">
               <span className="text-gray-900 font-medium">Còn lại:</span>
               <span className="font-bold text-orange-600">{formatCurrency(outstandingAmount)}</span>
             </div>
           </div>
+          {debts && <label className="block text-sm">Mã giao dịch ngân hàng (nếu có)
+            <Input value={bankRef} maxLength={120} onChange={e => setBankRef(e.target.value)} disabled={isProcessing} />
+          </label>}
 
           {fields.length === 1 ? (
             <>

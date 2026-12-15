@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-09T20:24:07.146Z",
+  "generatedAt": "2026-12-15T12:48:26.801Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1026,
-    "unknown": 84,
+    "unknown": 85,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15339,6 +15339,22 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-09T18:38:24.015Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261215120607_thu_theo_hop_dong_va_ky_loi_nhuan.sql",
+      "version": "20261215120607",
+      "name": "thu_theo_hop_dong_va_ky_loi_nhuan",
+      "scheme": "timestamp14",
+      "sha256": "5c56cfa7dc4aeb1a6e8e4ef918555da9a9dd8ca7c060e6fa63a7d6cef3a3a002",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.contract_receipts",
+        "table:app_private.receipt_parts",
+        "table:app_private.first_profit_close",
+        "table:app_private.settlement_debts",
+        "table:app_private.profit_parts"
       ]
     },
     {

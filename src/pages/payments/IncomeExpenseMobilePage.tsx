@@ -427,6 +427,7 @@ export default function IncomeExpenseMobilePage() {
               <h1>Thu chi</h1>
               <p>Tài chính → Thu chi</p>
             </div>
+            {canUse(perms, "thu_tien", "collect") && <button type="button" className="mtop-btn" onClick={() => navigate("/thu-tien")}>Thu HĐ</button>}
             {canCreate && (
               <div className="mtop-act">
                 <button className="mtop-btn" onClick={() => setCreateOpen(true)}>

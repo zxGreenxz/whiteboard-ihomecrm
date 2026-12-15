@@ -1,3 +1,4 @@
+import { refreshCollection } from '@/lib/collectionInvalidation';
 import {useRef} from 'react';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
 import {useOrganization} from '@/contexts/OrganizationContext';
@@ -243,6 +244,7 @@ export const useDeletePayment = () => {
       selectedOrganizationId??undefined);
     },
     onSuccess: (result) => {
+      refreshCollection(queryClient);
       // Đợt 5: huỷ tại chỗ đổi TRẠNG THÁI phiếu thu gốc và rút tiền khỏi sổ
       // quỹ ngay, nên mọi màn hình đọc sổ quỹ / dòng tiền / phân tích tài chính
       // phải được kéo lại — thiếu là người dùng nhìn hai con số khác nhau cho

@@ -7,6 +7,7 @@ import { ArrowLeft, HandCoins, History, Plug, Repeat } from 'lucide-react';
 import './thu-tien.css';
 import { useThuTienBuildings } from '@/hooks/useThuTienBuildings';
 import { useThuTienInvoices } from '@/hooks/useCollectionReport';
+import ContractPaymentDialog from '@/components/invoices/ContractPaymentDialog';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import {
@@ -22,6 +23,7 @@ import {
 import type { InvoiceWithRelations } from '@/types/invoice';
 
 import { BuildingPills } from '@/components/thu-tien/BuildingPills';
+import ReceiptReview from '@/components/thu-tien/ReceiptReview';
 import { CollectSummaryBar } from '@/components/thu-tien/CollectSummaryBar';
 import { TimeFilter, type TimeFilterValue } from '@/components/thu-tien/TimeFilter';
 import { DatePanel, type CollectDateRange } from '@/components/thu-tien/DatePanel';
@@ -63,6 +65,7 @@ const ThuTien = () => {
   const [statusFilter, setStatusFilter] = usePersistedState<StatusFilterValue>('flt:thu-tien:status', 'all');
 
   // Sheet/dialog/report: giữ DOM + toggle .show để chạy animation translateY.
+  const [paying, setPaying] = useState<InvoiceWithRelations | null>(null);
   const [drawer, setDrawer] = useState<{ id: string | null; mode: 'view' | 'keypad'; show: boolean }>({
     id: null,
     mode: 'view',
@@ -178,6 +181,21 @@ const ThuTien = () => {
   }, [allRooms, timeFilter, lo, hi]);
   // hermes-parity:end thu-tien-collection
 
+  const breakdown = useMemo(() => {
+    let settled = 0, fromCustomer = 0, outstanding = 0, dueRooms = 0;
+    for (const inv of allRooms) {
+      for (const p of inv.payments ?? []) {
+        if (timeFilter !== 'all' && (p.payment_date < lo || p.payment_date > hi)) continue;
+        if (p.payment_method === 'CT') settled += Number(p.amount);
+        else fromCustomer += Number(p.amount);
+      }
+      const balance = timeFilter === 'date' ? remainingAsOf(inv, hi) : Math.max(0, remainingOf(inv));
+      outstanding += balance;
+      if (balance > 0) dueRooms += 1;
+    }
+    return { settled, fromCustomer, outstanding, dueRooms };
+  }, [allRooms, timeFilter, lo, hi]);
+
   const timeCounts = useMemo(() => {
     const today = todayISO();
     return {
@@ -219,7 +237,10 @@ const ThuTien = () => {
     requestAnimationFrame(() => setDrawer((d) => ({ ...d, show: true })));
   }, []);
   const openCellView = useCallback((inv: InvoiceWithRelations) => openRoom(inv, 'view'), [openRoom]);
-  const openCellKeypad = useCallback((inv: InvoiceWithRelations) => openRoom(inv, 'keypad'), [openRoom]);
+  const openCellKeypad = useCallback((inv: InvoiceWithRelations) => {
+    if (inv.contract_id && canRecordPayment) setPaying(inv);
+    else openRoom(inv, 'keypad');
+  }, [openRoom, canRecordPayment]);
   const closeDrawer = () => {
     setDrawer((d) => ({ ...d, show: false }));
     window.setTimeout(() => setDrawer((d) => ({ ...d, id: null })), 320);
@@ -418,10 +439,15 @@ const ThuTien = () => {
             <CollectSummaryBar
               collectedSum={summary.collectedSum}
               paidRooms={summary.paidRooms}
-              remainingSum={summary.remainingSum}
-              dueRooms={summary.dueRooms}
+              remainingSum={breakdown.outstanding}
+              dueRooms={breakdown.dueRooms}
               onOpenReport={openReport}
             />
+            <p className="mb-2 text-xs text-muted-foreground">
+              Hoá đơn kỳ này · Khách trả {breakdown.fromCustomer.toLocaleString('vi-VN')} đ
+              {' · '}Cấn trừ {breakdown.settled.toLocaleString('vi-VN')} đ. Xem tiền thực nhận theo ngày tại Thu chi.
+            </p>
+            {buildingId && <ReceiptReview buildingId={buildingId} />}
             <TimeFilter value={timeFilter} counts={timeCounts} onChange={setTimeFilter} />
             <InvoiceRoundingReportButton billingMonth={billingMonth} buildingId={buildingId} className="mb-3 w-full" />
             {timeFilter === 'date' && (
@@ -456,7 +482,10 @@ const ThuTien = () => {
           </div>
         </div>
 
+        {paying && sourcesVerified && canRecordPayment && <ContractPaymentDialog open invoice={paying}
+          onOpenChange={open => { if (!open) setPaying(null); }} />}
         <CollectDrawer
+          onContractPayment={openInvoice?.contract_id ? () => { setPaying(openInvoice); closeDrawer(); } : undefined}
           invoice={openInvoice}
           show={drawer.show}
           mode={drawer.mode}

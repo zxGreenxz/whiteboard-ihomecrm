@@ -29,6 +29,7 @@ export interface IeTypeCatalogFields {
 
 /** Hạng mục người dùng được chọn khi lập phiếu tay (Thu chi, phiếu tổng, tạo nhanh). */
 export function isPickableIeType(t: IeTypeCatalogFields): boolean {
+  if (t.name?.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/đ/g, "d").trim().replace(/\s+/g, " ") === "thu tien hoa don") return false;
   return !t.archived_at && !t.system_only && !t.manual_hidden;
 }
 

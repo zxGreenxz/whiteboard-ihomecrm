@@ -1,3 +1,4 @@
+import { collectionKeys } from '@/lib/collectionInvalidation';
 import type { SyncEntry } from "./types";
 
 /** Mỗi tên là một prefix độc lập, không phải các phần của cùng một query key. */
@@ -41,6 +42,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
   {
     table: "invoices",
     keys: queryPrefixes([
+      ...collectionKeys,
       "shareholder-forecast",
       "invoices",
       "invoice", // chi tiết 1 hoá đơn (số ít ≠ "invoices")
@@ -70,6 +72,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
   {
     table: "income_expenses",
     keys: queryPrefixes([
+      ...collectionKeys,
       "fee-config-matrix",
       "spend-engine",
       "shareholder-forecast",
@@ -191,6 +194,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
   {
     table: "payments",
     keys: queryPrefixes([
+      ...collectionKeys,
       "invoice-payments-summary",
       "invoices",
       "payments",
@@ -206,6 +210,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
   {
     table: "income_expense_items",
     keys: queryPrefixes([
+      ...collectionKeys,
       "fee-config-matrix",
       "spend-engine",
       "shareholder-forecast",

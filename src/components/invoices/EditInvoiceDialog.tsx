@@ -20,7 +20,6 @@ import type {
   PreviousDebtSource,
 } from '@/types/invoice';
 import { getInvoiceEditMode } from '@/lib/invoiceUtils';
-import { computePreviousDebt } from '@/lib/invoiceHelpers';
 import {
   buildInvoiceItems,
   decomposeInvoice,
@@ -76,7 +75,6 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
   const { toast } = useToast();
   const [meterId, setMeterId] = useState<string | null>(null);
   const [debtSources, setDebtSources] = useState<PreviousDebtSource[]>(() => initialDebtSources(invoice));
-  const [isLoadingDebt, setIsLoadingDebt] = useState(false);
 
   const decomposed = useMemo(() => decomposeInvoice(invoice), [invoice]);
 
@@ -84,7 +82,7 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
     resolver: zodResolver(invoiceEntrySchema) as Resolver<InvoiceEntryValues>,
     defaultValues: decomposed.values,
   });
-  const { handleSubmit, reset, setValue, formState: { errors } } = form;
+  const { handleSubmit, reset, formState: { errors } } = form;
 
   // Reset when invoice prop changes
   useEffect(() => {
@@ -94,24 +92,6 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
     setDebtSources(initialDebtSources(invoice));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invoice.id]);
-
-  // Tính lại nợ cũ từ các HĐ cũ chưa tất toán (loại chính HĐ đang sửa).
-  const handleReloadPreviousDebt = async () => {
-    if (!invoice.contract_id) return;
-    setIsLoadingDebt(true);
-    try {
-      const { total, sources } = await computePreviousDebt(invoice.contract_id, {
-        excludeInvoiceId: invoice.id,
-      });
-      setValue('previous_debt', total, { shouldDirty: true });
-      setValue('previous_debt_overridden', false);
-      setDebtSources(sources);
-    } catch(error) {
-      setSubmitError(invoiceFailureMessage(error,"tính lại nợ cũ"));
-    } finally {
-      setIsLoadingDebt(false);
-    }
-  };
 
   const servicesQuery = useBuildingServices(invoice.building_id);
   const bldSvc = servicesQuery.data;
@@ -198,10 +178,10 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
       applied_credit: isSupport ? support.credit : 0,
       electricity_prev_overridden: !!data.prev_reading_overridden,
       prepaid_amount: invoice.prepaid_amount || 0,
-      previous_debt: data.previous_debt || 0,
+      previous_debt: invoice.previous_debt || 0,
       // User chỉnh tay → clear sources để DB trigger KHÔNG cascade-paid sai
       // (amount không còn khớp tổng sources). Cùng quy ước với flow tạo HĐ.
-      previous_debt_sources: data.previous_debt_overridden ? [] : debtSources,
+      previous_debt_sources: debtSources,
       items,
     };
 
@@ -245,9 +225,7 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
       meterId={meterId}
       debt={{
         sources: debtSources,
-        loading: isLoadingDebt,
-        canReload: !!invoice.contract_id,
-        onReload: handleReloadPreviousDebt,
+        locked: true, loading: false, canReload: false, onReload: () => {},
       }}
       creditBalance={creditBalance}
       defaultDepositAmount={0}
