@@ -670,7 +670,7 @@ describe('độ trễ như thật: lịch đúng giờ không bị hoãn dây ch
     expect(maxLate).toBeLessThanOrEqual(9_000); // = #614: 8,3 giây
   });
 
-  it('3 nhóm × 10 phòng (96 tin, trong trần 120 tin/ngày), tải về 2 s / lên 5 s: tick bị album giữ quá 10 giây thì giãn, không dồn chuỗi, trễ không quá gấp đôi bản cũ', async () => {
+  it('3 nhóm × 10 phòng (96 tin, trong trần 120 tin/ngày), tải về 2 s / lên 5 s: không chuỗi WAITING_PREVIOUS, cặp ≥ nửa nhịp, trễ không quá gấp đôi bản cũ', async () => {
     const { maxLate, minPair } = await run(groupsOf(3, 'ABCDEFGHIJ'), { download: 2_000, upload: 5_000 });
     // Bản sửa lượt 3: 131 lượt hoãn, tin trễ nhất 263 giây. #614: 0 lượt, trễ 28,5 giây, cặp ngắn nhất 9,0 giây.
     expect(fake.state.deferrals.filter(d => /^WAITING_PREVIOUS:/.test(d.reason))).toEqual([]);

@@ -72,8 +72,9 @@ const ORDER_WAIT_MAX_MS = 300_000;
 const PICKUP_JITTER_MS = 10_000;
 export const lateAfter = gapMs => Math.max(gapMs / 2, PICKUP_JITTER_MS);
 // Muộn hơn một phút so với giờ hẹn: worker đang tồn việc (tắt lâu, recover xếp lại,
-// tick quá tải), không còn là trễ do thứ tự trong tick (đúng lịch thì dưới 30 giây
-// kể cả 3 nhóm × 30 phòng có ảnh). Từ đó mỗi tin cách lần gọi Zalo trước một nhịp.
+// tick quá tải), không còn là trễ do thứ tự trong tick (trong giả lập, đợt mà bản cũ
+// còn chạy kịp lịch trễ dưới 40 giây). Từ đó mỗi tin cách lần gọi Zalo trước một nhịp.
+// Worker ngừng dưới một phút thì chỉ luật «dồn» (lateAfter) canh phần quá hạn.
 export const BACKLOG_AFTER_MS = 60_000;
 // Trần gapBetweenRoomMsgsSec (automation-config.js): lần gọi cũ hơn không còn ảnh hưởng nhịp.
 const PACE_LOOKBACK_MS = 600_000;
@@ -133,7 +134,9 @@ async function holdBehind(db, job, blockers, now) {
     // after a restart.
     const gap = knownGap.get(job.organization_id) ?? await roomMessageGap(db, job);
     // A head that fell due counts from its own due time, not from now, so the
-    // wait behind it never adds up along the group (at worst one more check).
+    // wait behind it never adds up along the group (at worst one more check: a
+    // head overdue long enough gives a time already past, so this job is checked
+    // again at the next tick).
     const until = Math.max(latest, head + blockers.length * gap);
     // Held (catching up, a full gap per provider request at release): this job
     // was deferred before, woken, or is part of a backlog (more than
