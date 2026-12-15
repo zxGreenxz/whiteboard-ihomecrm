@@ -28,6 +28,7 @@ import { LOCK_NOTICE_GAP_MS, lockNoticeKey } from './room-lock-notice.js';
 import { finalizeSend, sendReceipt } from './send-finalization.js';
 import { deliverSaleAdvice } from './sale-advice-channel.js';
 import { finishObsoletePresence, nextSessionWait, presenceDeadline, wakeSessionJobs } from './queue-session.js';
+import { saleBatchGate } from './sale-batch-guard.js';
 
 async function jobDone(jobId, extra = {}) {
   const { data, error } = await sb.from('zalo_send_queue')
@@ -53,9 +54,9 @@ async function jobFail(job, message, { claimed = true, unknown = false, receiptI
   }
 }
 
-async function deferJob(job, reason, claimed = false) {
+async function deferJob(job, reason, claimed = false, until = Date.now() + 15_000) {
   let query = sb.from('zalo_send_queue').update({
-    not_before: new Date(Date.now() + 15_000).toISOString(), last_error: reason,
+    not_before: new Date(until).toISOString(), last_error: reason,
     ...(claimed ? { status: 'queued', processing_instance_id: null, processing_started_at: null } : {}),
   }).eq('id', job.id).eq('status', claimed ? 'processing' : 'queued');
   if (claimed) query = query.eq('processing_instance_id', INSTANCE_ID).is('provider_started_at', null);
@@ -333,6 +334,13 @@ export async function processJob(job) {
       if (automation.restartBatch) { await stopStaleBatch(job); return; }
       if (lockNoticeKey(job.payload) && automation.reason.startsWith('AUTOMATION_UNVERIFIED:')) await deferJob(job, automation.reason);
       else await jobFail(job, automation.reason, { claimed: false });
+      return;
+    }
+    // Sale-batch order and auto-stop (sale-batch-guard.js): a restart must not let a
+    // later room overtake an earlier one, nor keep sending fragments to other groups.
+    const batchGate = await saleBatchGate(sb, job);
+    if (batchGate) {
+      if (batchGate.defer) await deferJob(job, batchGate.reason, false, batchGate.until);
       return;
     }
     if (!await roomPartReady(job)) return;
