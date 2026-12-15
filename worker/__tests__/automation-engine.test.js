@@ -35,6 +35,7 @@ let locCapNhat = [];
 let finishResult = null;
 let recoveryPlan = null;
 let recoveryResult = null;
+let haltRuns = [];
 let roomsForLock = [];
 let priorGroupLocks = [];
 
@@ -47,6 +48,7 @@ function taoQuery(bang) {
     like: (c, v) => { ctx.loc[c] = v; return q; },
     in: () => q,
     is: (c, v) => { ctx.loc[c] = v; return q; },
+    gte: () => q,
     order: () => q,
     limit: () => q,
     maybeSingle: () => {
@@ -72,6 +74,10 @@ function ketQua(ctx) {
       && row.organization === ctx.loc.organization_id && row.cycle + ':%' === ctx.loc['payload->>automation_request_key']), error: null };
   }
   if (ctx.bang === 'zalo_automations') return { data: duLieuAutomations, error: null };
+  if (ctx.bang === 'zalo_automation_runs') {
+    return { data: haltRuns.filter(r => Object.entries(ctx.loc).every(([c, v]) =>
+      String(c.startsWith('detail->>') ? r.detail[c.slice(9)] : r[c]) === String(v))), error: null };
+  }
   if (ctx.bang === 'zalo_conversations') return { data: duLieuConversations, error: null };
   return { data: [], error: null };
 }
@@ -158,7 +164,7 @@ const sbGia = {
       return { ...taoQuery(bang), insert: (row) => { daChen.queue.push(row); return Promise.resolve({ error: null }); } };
     }
     if (bang === 'zalo_automation_runs') {
-      return { insert: (row) => { daChen.runs.push(row); return Promise.resolve({ error: null }); } };
+      return { ...taoQuery(bang), insert: (row) => { daChen.runs.push(row); return Promise.resolve({ error: null }); } };
     }
     if (bang === 'zalo_automations') {
       const q = taoQuery(bang);
@@ -244,7 +250,7 @@ beforeEach(() => {
   hermesRun = () => ({ data: { status: 'already_run' }, error: null });
   hermesSweep = SWEEP_OK; hermesProbe = () => ({ data: { status: 'healthy' }, error: null });
   workerLogs = [];
-  recoveryPlan = null; recoveryResult = null;
+  recoveryPlan = null; recoveryResult = null; haltRuns = [];
   roomsForLock = [];
   priorGroupLocks = [];
   rpcFailureFor = () => null;
@@ -290,6 +296,25 @@ describe('engine broadcast — xếp hàng', () => {
     await tickTuDongHoa(['org-1']);
     expect(rpcCalls.map(row => row.args.p_request_key)).toEqual(keys);
     expect(recoveryResult).toContain('xếp lại 4 tin');
+  });
+
+  it('đợt đã tự dừng vì lỗi mạng (sale-batch-guard) thu hồi xong thì không dựng lại, không gửi lại cả đợt', async () => {
+    const rebuilding = { phase: 'rebuilding', org: 'org-1', run_key: 'refresh:batch', mode: 'full', remaining: 40,
+      recipients: ['c1', 'c2'], config: { recipients: ['c1', 'c2'], template: { blocks: ['room_details'] } } };
+    // Dấu dừng của đợt khác hoặc dòng nhật ký không phải tự dừng: vẫn dựng lại như thường.
+    haltRuns = [
+      { organization_id: 'org-1', kind: 'broadcast_vacant', mode: 'failed', detail: { sale_batch: 'batch-khac', auto_halt: true } },
+      { organization_id: 'org-1', kind: 'broadcast_vacant', mode: 'failed', detail: { sale_batch: 'batch' } },
+    ];
+    recoveryPlan = rebuilding;
+    await tickTuDongHoa(['org-1']);
+    expect(rpcCalls.length).toBeGreaterThan(0);
+    rpcCalls = []; recoveryResult = null;
+    haltRuns.push({ organization_id: 'org-1', kind: 'broadcast_vacant', mode: 'failed', detail: { sale_batch: 'batch', auto_halt: true } });
+    recoveryPlan = { ...rebuilding, run_key: 'refresh:batch-2' };
+    await tickTuDongHoa(['org-1']);
+    expect(rpcCalls).toEqual([]);
+    expect(recoveryResult).toMatch(/^Không gửi lại: đợt đã tự dừng/);
   });
 
   it('báo từng lần phòng đang đăng bị lock, kể cả phòng cuối và khi nhóm rớt phiên', async () => {
@@ -849,6 +874,17 @@ describe('engine broadcast — lượt gửi một lần', () => {
     await tickTuDongHoa();
     expect(rpcCalls.map(c=>c.args.p_request_key)).toEqual(keys);
     expect(finishCalls()[0].args.p_ok).toBe(true);
+  });
+
+  it('lượt một lần tạo lại từ đợt đã tự dừng vì lỗi mạng thì không gửi lại cả đợt', async () => {
+    duLieuAutomations = [];
+    haltRuns = [{ organization_id: 'org-1', kind: 'broadcast_vacant', mode: 'failed', detail: { sale_batch: 'old', auto_halt: true } }];
+    oneshotClaims = [claimOf({ result: { sale_refresh_parent: 'old' } })];
+    await tickTuDongHoa(['org-1']);
+    expect(rpcCalls).toEqual([]);
+    expect(finishCalls()).toHaveLength(1);
+    expect(finishCalls()[0].args).toMatchObject({ p_ok: false, p_result: { code: 'dot_truoc_tu_dung' } });
+    expect(daChen.runs[0]).toMatchObject({ mode: 'failed', reason: expect.stringContaining('Không gửi lại: đợt đã tự dừng') });
   });
 
   it('chế độ GỌN chỉ gửi link + ảnh bảng', async () => {
