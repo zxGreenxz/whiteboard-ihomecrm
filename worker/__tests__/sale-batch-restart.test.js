@@ -6,7 +6,10 @@ vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 
 const fake = vi.hoisted(() => {
   const tables = { zalo_send_queue: [], zalo_messages: [], zalo_automation_runs: [] };
-  const state = { admitted: [], admittedAt: [], validated: [], reads: [], failProvider: null, failSelect: null, failUpdate: null };
+  const state = { admitted: [], admittedAt: [], validated: [], reads: [], deferrals: [], failProvider: null, failSelect: null, failUpdate: null,
+    latency: {}, advance: null };
+  // Độ trễ giả (ms) của từng lượt đọc/ghi, RPC, tải ảnh từ storage và lượt kiểm nội dung: đồng hồ giả chạy theo.
+  const pause = ms => { if (ms > 0) state.advance(ms); };
   const col = (row, key) => {
     const json = /^(\w+)->>(.+)$/.exec(key);
     if (json) {
@@ -30,10 +33,31 @@ const fake = vi.hoisted(() => {
     const da = Date.parse(a), dbb = Date.parse(b);
     return Number.isFinite(da) && Number.isFinite(dbb) ? da - dbb : String(a).localeCompare(String(b));
   };
+  // Nhánh của .or() PostgREST: `cột.phép.giá trị`, giá trị có thể trong ngoặc kép hoặc (a,b).
+  const orTests = expr => {
+    const parts = [];
+    let depth = 0, quoted = false, current = '';
+    for (const ch of expr) {
+      if (ch === '"') quoted = !quoted;
+      else if (!quoted && ch === '(') depth++;
+      else if (!quoted && ch === ')') depth--;
+      if (!quoted && !depth && ch === ',') { parts.push(current); current = ''; } else current += ch;
+    }
+    parts.push(current);
+    return parts.map(part => {
+      const [, key, op, raw] = /^(.+?)\.(in|gte|is)\.(.+)$/.exec(part) ?? [];
+      if (!key) throw new Error(`.or() ngoài kịch bản: ${part}`);
+      const value = raw.replace(/^"(.*)"$/, '$1');
+      if (op === 'in') { const values = value.slice(1, -1).split(','); return { key, test: row => values.includes(String(col(row, key))) }; }
+      if (op === 'is') return { key, test: row => col(row, key) === (value === 'null' ? null : value) };
+      return { key, test: row => col(row, key) !== null && cmp(col(row, key), value) >= 0 };
+    });
+  };
   const from = table => {
     const q = { op: 'select', filters: [], orders: [], limit: null, patch: null, rows: null, returning: false, keys: [] };
     const filter = (key, test) => { q.keys.push(key); q.filters.push(row => test(col(row, key))); return api; };
     const run = () => {
+      pause(q.op === 'select' ? state.latency.read : state.latency.write);
       const all = (tables[table] ??= []);
       if (q.op === 'select') {
         const error = state.failSelect?.(table, q.keys);
@@ -50,6 +74,9 @@ const fake = vi.hoisted(() => {
         const error = state.failUpdate?.(table, q.patch);
         if (error) return { data: null, error: { message: error } };
         for (const row of rows) Object.assign(row, structuredClone(q.patch));
+        if (table === 'zalo_send_queue' && q.patch.not_before && typeof q.patch.last_error === 'string') {
+          state.deferrals.push(...rows.map(row => ({ id: row.id, reason: q.patch.last_error })));
+        }
         return { data: q.returning ? structuredClone(rows) : null, error: null };
       }
       rows = [...rows].sort((a, b) => {
@@ -78,6 +105,12 @@ const fake = vi.hoisted(() => {
       lt: (key, value) => filter(key, v => v !== null && cmp(v, value) < 0),
       gte: (key, value) => filter(key, v => v !== null && cmp(v, value) >= 0),
       like: (key, pattern) => filter(key, v => v !== null && likeRe(pattern).test(v)),
+      or: expr => {
+        const tests = orTests(expr);
+        q.keys.push(...tests.map(t => t.key));
+        q.filters.push(row => tests.some(t => t.test(row)));
+        return api;
+      },
       order: (key, { ascending = true } = {}) => { q.orders.push([key, ascending]); return api; },
       limit: n => { q.limit = n; return api; },
       maybeSingle: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; },
@@ -87,6 +120,7 @@ const fake = vi.hoisted(() => {
   };
   const queueRow = id => tables.zalo_send_queue.find(row => row.id === id);
   const rpc = async (name, args) => {
+    pause(state.latency.rpc);
     const row = queueRow(args.p_job_id);
     const now = new Date().toISOString();
     if (name === 'zalo_worker_claim_job_v1') {
@@ -101,6 +135,21 @@ const fake = vi.hoisted(() => {
       state.admittedAt.push(Date.now());
       return { data: true, error: null };
     }
+    if (name === 'zalo_worker_recover_jobs_v1') {
+      // = SQL: tin của instance khác chưa gọi Zalo ⇒ queued + last_error NULL; đã gọi ⇒ UNKNOWN_EFFECT.
+      let requeued = 0, unknown = 0;
+      for (const job of tables.zalo_send_queue.filter(r => r.status === 'processing' && r.processing_instance_id !== args.p_instance_id)) {
+        if (job.processing_started_at && !job.provider_started_at) {
+          Object.assign(job, { status: 'queued', processing_started_at: null, processing_instance_id: null, last_error: null });
+          requeued++;
+        } else {
+          Object.assign(job, { status: 'failed', processed_at: now, last_error: 'UNKNOWN_EFFECT: worker dừng khi chưa xác nhận kết quả; không gửi lại tự động',
+            result: { outcome: 'unknown', requires_reconciliation: true } });
+          unknown++;
+        }
+      }
+      return { data: { requeued, unknown }, error: null };
+    }
     if (name === 'zalo_worker_finalize_send_v1') {
       if (row?.status !== 'processing') return { data: { ok: false, reason: 'not_processing' }, error: null };
       Object.assign(row, { status: 'sent', last_error: null, processed_at: now, result: { outcome: 'sent' } });
@@ -108,7 +157,7 @@ const fake = vi.hoisted(() => {
     }
     throw new Error(`RPC ngoài kịch bản: ${name}`);
   };
-  const storage = { from: () => ({ download: async () => ({ data: new Blob(['jpeg']), error: null }) }) };
+  const storage = { from: () => ({ download: async () => { pause(state.latency.download); return { data: new Blob(['jpeg']), error: null }; } }) };
   return { tables, state, db: { from, rpc, storage }, sessions: new Map() };
 });
 
@@ -126,12 +175,14 @@ vi.mock('../lib/scope-guard.js', () => ({
 // Cấu hình/khung giờ/nội dung đã có test riêng (automation-delivery.test.js).
 vi.mock('../lib/automation-delivery.js', () => ({ validateAutomationDelivery: async job => {
   fake.state.validated.push(job.id);
-  return { ok: true };
+  if (fake.state.latency.validate) fake.state.advance(fake.state.latency.validate);
+  // Như bản thật: tin của đợt nhận kèm nhịp gapBetweenRoomMsgsSec vừa đọc (mặc định 20 giây).
+  return job.payload?.sale_batch_id ? { ok: true, roomGapMs: 20_000 } : { ok: true };
 } }));
 
-import { processJob } from '../lib/queue.js';
+import { processJob, recoverInterruptedJobs } from '../lib/queue.js';
 import { wakeSessionJobs } from '../lib/queue-session.js';
-import { HALT_FAILURES, isTransportFailure } from '../lib/sale-batch-guard.js';
+import { HALT_FAILURES, PICKUP_SLACK_MS, PREP_SLACK_MS, forgetKnownGaps, isTransportFailure, paceDefer } from '../lib/sale-batch-guard.js';
 
 const START = Date.parse('2026-12-15T00:30:00.000Z'); // 07:30 giờ Việt Nam
 const BATCH = '3e812c92-0000-4000-8000-000000000001';
@@ -175,10 +226,17 @@ const dead = (id, last_error, minute, extra = {}) => Object.assign(row(id), {
   status: 'failed', last_error, processed_at: new Date(START + minute * 60_000).toISOString(), ...extra,
 });
 const RECOVERED = 'UNKNOWN_EFFECT: worker dừng khi chưa xác nhận kết quả; không gửi lại tự động';
+// Khoảng cách giữa hai lần gọi Zalo liên tiếp của các tin `ids` (cùng một nhóm), theo thứ tự đã gửi.
+const gapsOf = ids => {
+  const at = fake.state.admitted.map((id, i) => [id, fake.state.admittedAt[i]]).filter(([id]) => ids.includes(id)).map(([, t]) => t);
+  return at.slice(1).map((t, i) => t - at[i]);
+};
 
-function connect() {
+// `upload`: thời gian zca tải album lên trước khi trả kết quả (tick đứng chờ trong lúc đó).
+function connect({ upload = 0 } = {}) {
   const api = {
     sendMessage: vi.fn(async content => {
+      if (content.attachments && upload) vi.setSystemTime(Date.now() + upload);
       if (fake.state.failProvider?.(content)) throw new Error('fetch failed');
       return content.attachments ? { attachment: content.attachments.map((_, i) => ({ msgId: `zalo-${seq}-${i}` })) } : { msgId: `zalo-${seq}` };
     }),
@@ -213,8 +271,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   for (const rows of Object.values(fake.tables)) rows.length = 0;
   fake.sessions.clear();
-  Object.assign(fake.state, { admitted: [], admittedAt: [], validated: [], reads: [], failProvider: null, failSelect: null, failUpdate: null });
+  Object.assign(fake.state, { admitted: [], admittedAt: [], validated: [], reads: [], deferrals: [], failProvider: null, failSelect: null, failUpdate: null,
+    latency: {}, advance: ms => vi.setSystemTime(Date.now() + ms) });
   seq = 0;
+  forgetKnownGaps();
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -237,10 +297,8 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
     await drain();
     expect(fake.state.admitted).toEqual(ids);
     expect(ids.map(id => row(id).status)).toEqual(Array(ids.length).fill('sent'));
-    // Phần dồn sau tin đầu ra theo nhịp 20 giây của nhóm. Lệnh đánh thức xoá last_error nên ba tin
-    // đầu đi liền nhau như bắt kịp lịch ở origin/main (có sẵn, ngoài phạm vi); không đánh thức thì cả ba cũng giãn.
-    const at = fake.state.admittedAt.slice(wake ? 2 : 0);
-    expect(Math.min(...at.slice(1).map((t, i) => t - at[i]))).toBeGreaterThanOrEqual(20_000);
+    // Cả phần dồn ra theo nhịp 20 giây của nhóm, kể cả ba tin đầu vừa được đánh thức (lệnh này xoá last_error).
+    expect(Math.min(...gapsOf(ids))).toBeGreaterThanOrEqual(20_000);
   });
 
   it('tin phải chờ được dời giờ, không chiếm chỗ trong 10 tin của tick nên tin người gõ vẫn đi ngay', async () => {
@@ -358,6 +416,18 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
     expect(fake.state.reads.some(read => read.table === 'zalo_automations')).toBe(false);
   });
 
+  it('không quyết trên danh sách bị cắt: quá 200 tin trước của đợt trong một hội thoại thì hoãn, không gửi', async () => {
+    // Không xảy ra với cấu hình thật (tối đa 92 tin mỗi hội thoại mỗi đợt); nếu xảy ra, tin chặn hay lần gọi gần nhất có thể bị cắt mất.
+    vi.setSystemTime(START + 30 * 60_000);
+    const earlier = Array.from({ length: 200 }, (_, i) => enqueue('group-1', `old-${i}`));
+    for (const id of earlier) Object.assign(row(id), { status: 'sent', provider_started_at: new Date(Date.now() - 300_000).toISOString() });
+    const job = enqueue('group-1', 'room:Z', { at: Date.now() });
+    connect();
+    await processJob(structuredClone(row(job)));
+    expect(row(job)).toMatchObject({ status: 'queued', last_error: expect.stringMatching(/^WAITING_DATABASE: quá nhiều tin trước/) });
+    expect(fake.state.admitted).toEqual([]);
+  });
+
   it('tin trước kẹt «processing» của chính worker, chưa gọi Zalo: xếp lại lên trước, không làm đói tick', async () => {
     const ids = groupPost('group-1', ['A', 'B', 'C', 'D']);
     // finalize/jobFail cùng rớt mạng: tin nằm processing của instance đang chạy, recover không nhận.
@@ -387,6 +457,159 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
     // Album/vạch ngăn phòng A hỏng theo dây chuyền như luật phòng sẵn có; các phòng sau đi tiếp.
     expect([ids[1], ids[2]].map(id => row(id).last_error)).toEqual(Array(2).fill('Chưa gửi đủ nội dung trước đó của phòng.'));
     expect(fake.state.admitted).toEqual(ids.slice(3));
+  });
+});
+
+describe('đợt bắt kịp lịch: mọi tin của đợt trong một nhóm cách lần gọi Zalo trước một nhịp', () => {
+  const T = START + 30 * 60_000;
+  const onTime = { not_before: new Date(T - 1_000).toISOString(), last_error: null };
+  it.each([
+    ['chưa có lần gọi nào của đợt trong nhóm', onTime, null, null],
+    ['tin trước đi đúng giờ hẹn: tin sau tới giờ hẹn của mình là đi', onTime, { slot: T - 21_000, claimed: T - 20_000, started: T - 16_000 }, null],
+    ['tin trước đúng giờ nhưng tải album lâu: không hoãn tin sau', onTime, { slot: T - 21_000, claimed: T - 20_000, started: T - 10_001 }, null],
+    ['tin trước được dời giờ hẹn (nhóm đã lùi): giữ nhịp theo giờ đó', onTime, { slot: T - 5_000, claimed: T - 4_000, started: T - 3_000 }, ['PACE_SLOT', T + 15_000]],
+    ['tin trước chiếm trễ quá độ rung (tick nghẽn): một nhịp sau lần gọi Zalo', onTime, { slot: T - 30_000, claimed: T - 30_000 + PICKUP_SLACK_MS + 1, started: T - 19_000 }, ['PACE_SLOT', T + 1_000]],
+    ['tin trước tải ảnh quá lâu: một nhịp sau lần gọi Zalo', onTime, { slot: T - 30_000, claimed: T - 30_000, started: T - 30_000 + PREP_SLACK_MS + 1 }, ['PACE_SLOT', T + 1]],
+    ['tin trước vừa được đánh thức (mất giờ hẹn): một nhịp sau lần gọi Zalo', onTime, { slot: NaN, claimed: T - 2_000, started: T - 1_000 }, ['PACE_SLOT', T + 19_000]],
+    ['tin từng bị hoãn: một nhịp sau lần gọi Zalo, không theo giờ hẹn', { ...onTime, last_error: 'WAITING_PREVIOUS: 15s — chờ 1 tin trước' },
+      { slot: T - 21_000, claimed: T - 20_000, started: T - 16_000 }, ['WAITING_PACE', T + 4_000]],
+    ['tin vừa được đánh thức (mất giờ hẹn): một nhịp sau lần gọi Zalo', { not_before: null, last_error: null },
+      { slot: T - 21_000, claimed: T - 20_000, started: T - 16_000 }, ['WAITING_PACE', T + 4_000]],
+    ['tin quá hạn (worker tắt lâu, recover xếp lại): một nhịp sau lần gọi Zalo', { not_before: new Date(T - 240_000).toISOString(), last_error: null },
+      { slot: T - 260_000, claimed: T - 2_000, started: T - 1_000 }, ['WAITING_PACE', T + 19_000]],
+    ['tin quá hạn, tin trước đã xa hơn một nhịp: đi ngay', { not_before: new Date(T - 240_000).toISOString(), last_error: null },
+      { slot: T - 260_000, claimed: T - 260_000, started: T - 20_000 }, null],
+    ['tin «giữ nhịp» tới giờ: không bị coi là từng bị hoãn', { ...onTime, last_error: 'PACE_SLOT: giữ nhịp 20s theo tin trước' },
+      { slot: T - 21_000, claimed: T - 20_000, started: T - 16_000 }, null],
+  ])('paceDefer: %s', (_, job, previous, expected) => {
+    expect(paceDefer(job, previous, 20_000, T)).toEqual(expected === null ? null
+      : { defer: true, until: expected[1], reason: expect.stringMatching(new RegExp(`^${expected[0]}: `)) });
+  });
+
+  it('paceDefer: tin nhặt đúng giờ không thành «trễ» chỉ vì các lượt đọc sau lúc nhặt', () => {
+    const job = { not_before: new Date(T - 4_000).toISOString(), last_error: null };
+    const previous = { slot: T - 24_000, claimed: T - 23_000, started: T - 15_000 }; // tin trước đúng giờ, gọi Zalo trễ 9 s (tải album)
+    expect(paceDefer(job, previous, 20_000, T + 2_000, T)).toBeNull();
+    expect(paceDefer(job, previous, 20_000, T + 2_000)).toMatchObject({ until: T + 5_000, reason: expect.stringMatching(/^WAITING_PACE: /) });
+  });
+
+  it('paceDefer: nhịp ngắn thì độ rung cho phép cũng ngắn theo (một phần tư nhịp)', () => {
+    const job = { not_before: new Date(T).toISOString(), last_error: null };
+    const previous = { slot: T - 5_000, claimed: T - 5_000 + 1_300, started: T - 3_000 };
+    expect(paceDefer(job, previous, 5_000, T)).toMatchObject({ defer: true, until: T + 2_000 });
+    expect(paceDefer(job, { ...previous, claimed: T - 5_000 + 1_200 }, 5_000, T)).toBeNull();
+    expect(paceDefer({ ...job, not_before: new Date(T - 1_300).toISOString() }, { ...previous, claimed: T - 5_000 + 1_200 }, 5_000, T))
+      .toMatchObject({ defer: true, until: T + 2_000, reason: expect.stringMatching(/^WAITING_PACE: /) });
+  });
+
+  it('worker bật lại sau 30 phút, phiên lên chậm, wakeSessionJobs đánh thức cả phần dồn (xoá dấu chờ)', async () => {
+    const ids = groupPost('group-1', ['A', 'B']);
+    vi.setSystemTime(START + 30 * 60_000);
+    await tick(); // tài khoản 'connected' nhưng chưa có phiên RAM: cả 8 tin quá hạn đều WAITING_SESSION
+    expect(ids.map(id => row(id).last_error)).toEqual(Array(ids.length).fill(expect.stringMatching(/^WAITING_SESSION:/)));
+    connect();
+    expect((await wakeSessionJobs(fake.db, 'account', 'org')).error).toBeNull();
+    expect(ids.every(id => row(id).last_error === null && row(id).not_before === null)).toBe(true);
+    await drain(400, 2_000);
+    expect(fake.state.admitted).toEqual(ids);
+    const gaps = gapsOf(ids);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(20_000);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(26_000); // giãn đúng một nhịp, không chờ thêm
+  });
+
+  it('worker chết giữa đợt, lần khởi động sau recover xếp lại tin dở dang (last_error = NULL) cùng phần quá hạn', async () => {
+    const ids = groupPost('group-1', ['A', 'B', 'C'], { start: START });
+    // Instance cũ gửi đúng lịch ba tin đầu, đã chiếm tin thứ tư (chưa gọi Zalo) thì chết.
+    ids.slice(0, 3).forEach((id, i) => Object.assign(row(id), { status: 'sent', processed_at: new Date(START + i * 20_000 + 500).toISOString(),
+      provider_started_at: new Date(START + i * 20_000).toISOString() }));
+    Object.assign(row(ids[3]), { status: 'processing', processing_instance_id: 'instance-cu',
+      processing_started_at: new Date(START + 60_000).toISOString(), last_error: 'WAITING_PACE: giãn 20s sau tin trước của đợt trong hội thoại này' });
+    connect();
+    // Container dựng lại sau 4 phút (vòng khởi động lại 15/12): bảy tin còn lại đã quá hạn.
+    vi.setSystemTime(START + 4 * 60_000);
+    await recoverInterruptedJobs();
+    expect(row(ids[3])).toMatchObject({ status: 'queued', last_error: null });
+    await drain(400, 2_000);
+    expect(fake.state.admitted).toEqual(ids.slice(3));
+    expect(fake.state.admittedAt[0]).toBeLessThanOrEqual(START + 4 * 60_000 + 2_000); // tin đầu không phải chờ
+    const gaps = gapsOf(ids.slice(3));
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(20_000);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(26_000);
+  });
+
+  it('tick nghẽn vì album tải lâu: tin dồn sau album vẫn cách một nhịp, nhóm chỉ lùi theo thời gian nghẽn', async () => {
+    // Hai nhóm theo lịch rải thật; nhóm sau bắt đầu sau 180 giây = 9 nhịp nên album hai nhóm trùng giờ.
+    // Mỗi album tải 40 giây = hai nhịp: tick đứng chờ, tin của cả hai nhóm tới hạn trong lúc đó dồn lại.
+    const UPLOAD = 40_000;
+    const groups = ['group-0', 'group-1'].map((conv, i) => groupPost(conv, ['A', 'B', 'C', 'D'], { start: START + i * 180_000 }));
+    connect({ upload: UPLOAD });
+    vi.setSystemTime(START);
+    // Tick mỗi giây khi rảnh: phần đúng lịch cách đúng 20 giây, chênh lệch chỉ còn do nghẽn.
+    while (live() && Date.now() < START + 3_600_000) { await tick(); vi.setSystemTime(Date.now() + 1_000); }
+    expect(queue().every(job => job.status === 'sent')).toBe(true);
+    for (const ids of groups) {
+      expect(fake.state.admitted.filter(id => ids.includes(id))).toEqual(ids);
+      expect(Math.min(...gapsOf(ids))).toBeGreaterThanOrEqual(20_000);
+    }
+    // Lùi có giới hạn: cả đợt xong muộn hơn lịch không quá tổng thời gian tick bị album giữ. Giả lập này không có
+    // độ trễ đọc/ghi; khi có (describe «độ trễ như thật»), tin đang bắt kịp còn cộng độ trễ xử lý của chính nó.
+    const albums = groups.flat().filter(id => row(id).payload.attachments).length;
+    const scheduledLast = START + 180_000 + 13 * 20_000;
+    expect(Math.max(...fake.state.admittedAt) - scheduledLast).toBeLessThanOrEqual(albums * UPLOAD);
+  });
+});
+
+// Độ trễ như production (review lượt 1): mỗi lượt đọc 0,3 s, ghi 0,1 s, RPC 0,2 s,
+// kiểm nội dung 0,5 s; tick 2 s (POLL_MS) cộng 1 s rải giữa hai tin của một lượt.
+describe('độ trễ như thật: lịch đúng giờ không bị hoãn dây chuyền', () => {
+  const REAL = { read: 300, write: 100, rpc: 200, validate: 500 };
+  const GAP = 20_000;
+  async function run(groups, upload) {
+    const slots = new Map(groups.flat().map(id => [id, Date.parse(row(id).not_before)]));
+    connect({ upload });
+    vi.setSystemTime(START);
+    while (live() && Date.now() < START + 3_600_000) { await tick(); vi.setSystemTime(Date.now() + 2_000); }
+    expect(queue().every(job => job.status === 'sent')).toBe(true);
+    for (const ids of groups) expect(fake.state.admitted.filter(id => ids.includes(id))).toEqual(ids);
+    // Mỗi tin kiểm nội dung đúng hai lần như trước (trước khi chiếm, ngay trước lúc gọi Zalo):
+    // tin chưa tới nhịp được hoãn ngay ở cổng thứ tự, trước lượt đọc nội dung sale.
+    expect(groups.flat().map(id => fake.state.validated.filter(v => v === id).length)).toEqual(Array(groups.flat().length).fill(2));
+    const sentAt = id => fake.state.admittedAt[fake.state.admitted.indexOf(id)];
+    return { sentAt, late: id => sentAt(id) - slots.get(id) };
+  }
+
+  it('một nhóm, album tải về từ storage 4 s rồi tải lên Zalo 5 s: không hoãn tin nào, không đọc thêm, trễ không dồn', async () => {
+    const ids = groupPost('group-1', ['A', 'B', 'C', 'D', 'E'], { start: START });
+    Object.assign(fake.state.latency, REAL, { download: 4_000 });
+    const { late } = await run([ids], 5_000);
+    // Bản sửa đầu (mốc là lần gọi Zalo, dung sai 3 s) hoãn 24 lượt ở đây, tin cuối trễ hơn 50 giây.
+    expect(fake.state.deferrals).toEqual([]);
+    expect(fake.state.reads.some(read => read.table === 'zalo_automations')).toBe(false);
+    // Trễ so với giờ hẹn chỉ là độ trễ của chính tin đó (tick, đọc, tải album), không lớn dần dọc nhóm.
+    expect(Math.max(...ids.map(late))).toBeLessThanOrEqual(9_000);
+  });
+
+  it('ba nhóm, album tải lên 10 s giữ tick: tin sau một tin đi trễ cách nó một nhịp, tin đúng giờ giữ nhịp giờ hẹn', async () => {
+    const groups = ['group-0', 'group-1', 'group-2'].map((conv, i) => groupPost(conv, ['A', 'B', 'C', 'D', 'E'], { start: START + i * 180_000 }));
+    Object.assign(fake.state.latency, REAL, { download: 2_000 });
+    const { sentAt } = await run(groups, 10_000);
+    const slack = Math.min(PICKUP_SLACK_MS, GAP / 4);
+    for (const ids of groups) {
+      for (let i = 1; i < ids.length; i++) {
+        const [prev, next] = [row(ids[i - 1]), row(ids[i])];
+        const claimed = Date.parse(prev.processing_started_at), slot = Date.parse(prev.not_before);
+        if (claimed - slot <= slack && sentAt(prev.id) - claimed <= PREP_SLACK_MS) {
+          expect(Date.parse(next.processing_started_at)).toBeGreaterThanOrEqual(slot + GAP);
+        } else {
+          expect(sentAt(next.id) - sentAt(prev.id)).toBeGreaterThanOrEqual(GAP);
+        }
+      }
+      // Bản cũ: tin dồn sau album của nhóm khác chỉ cách tin trước 9 giây.
+      expect(Math.min(...ids.slice(1).map((id, i) => sentAt(id) - sentAt(ids[i])))).toBeGreaterThanOrEqual(GAP - slack);
+    }
+    // Giữ nhịp không vòng lặp: mỗi tin bị giãn vì nhịp nhiều nhất một lần.
+    const paced = fake.state.deferrals.filter(d => /^(WAITING_PACE|PACE_SLOT):/.test(d.reason)).map(d => d.id);
+    expect(new Set(paced).size).toBe(paced.length);
   });
 });
 
@@ -515,7 +738,10 @@ describe('tự dừng đợt khi hỏng liên tiếp', () => {
     await drain();
     expect(fake.tables.zalo_automation_runs).toEqual([]);
     expect(queue().some(job => job.last_error?.startsWith('SALE_BATCH_HALTED'))).toBe(false);
-    expect(fake.state.admitted).toEqual([...ids.slice(9), other, typed]);
+    // Phần quá hạn của group-1 giãn theo nhịp nên tin của nhóm khác và tin người gõ đi xen giữa.
+    expect(fake.state.admitted.filter(id => ids.includes(id))).toEqual(ids.slice(9));
+    expect(fake.state.admitted).toEqual(expect.arrayContaining([other, typed]));
+    expect(fake.state.admitted).toHaveLength(ids.length - 9 + 2);
   });
 
   it('lỗi cũ đã bị mười tin gửi được đẩy khỏi cửa sổ 10 tin thì không dừng', async () => {

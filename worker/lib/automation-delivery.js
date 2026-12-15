@@ -86,5 +86,7 @@ export async function validateAutomationDelivery(job, db = sb, now = new Date())
   const window = trongKhungGio(now, config.antiSpam);
   if (!window.trong) return reject(`EXPIRED_AUTOMATION: ${window.lyDo}`);
   if (scheduledAt > now) return reject('AUTOMATION_NOT_DUE: chưa tới giờ gửi');
-  return validateSaleContent(job, db, config.template, conv.thread_type === 'group' ? config.groupBuildings[conv.thread_id] : null);
+  const content = await validateSaleContent(job, db, config.template, conv.thread_type === 'group' ? config.groupBuildings[conv.thread_id] : null);
+  // The sale-batch pace (sale-batch-guard.js) reuses this read instead of a second one.
+  return content.ok && job.payload.sale_batch_id ? { ...content, roomGapMs: config.antiSpam.gapBetweenRoomMsgsSec * 1000 } : content;
 }
