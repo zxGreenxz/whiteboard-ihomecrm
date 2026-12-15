@@ -182,7 +182,7 @@ vi.mock('../lib/automation-delivery.js', () => ({ validateAutomationDelivery: as
 
 import { processJob, recoverInterruptedJobs } from '../lib/queue.js';
 import { wakeSessionJobs } from '../lib/queue-session.js';
-import { HALT_FAILURES, PICKUP_SLACK_MS, PREP_SLACK_MS, forgetKnownGaps, isTransportFailure, paceDefer } from '../lib/sale-batch-guard.js';
+import { HALT_FAILURES, forgetKnownGaps, isTransportFailure, lateAfter, paceDefer } from '../lib/sale-batch-guard.js';
 
 const START = Date.parse('2026-12-15T00:30:00.000Z'); // 07:30 giờ Việt Nam
 const BATCH = '3e812c92-0000-4000-8000-000000000001';
@@ -463,14 +463,20 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
 describe('đợt bắt kịp lịch: mọi tin của đợt trong một nhóm cách lần gọi Zalo trước một nhịp', () => {
   const T = START + 30 * 60_000;
   const onTime = { not_before: new Date(T - 1_000).toISOString(), last_error: null };
+  const LATE = lateAfter(20_000); // nửa nhịp
   it.each([
     ['chưa có lần gọi nào của đợt trong nhóm', onTime, null, null],
     ['tin trước đi đúng giờ hẹn: tin sau tới giờ hẹn của mình là đi', onTime, { slot: T - 21_000, claimed: T - 20_000, started: T - 16_000 }, null],
-    ['tin trước đúng giờ nhưng tải album lâu: không hoãn tin sau', onTime, { slot: T - 21_000, claimed: T - 20_000, started: T - 10_001 }, null],
+    ['tin trước chiếm đúng giờ, tải album lâu: tin sau theo giờ hẹn như trước', onTime, { slot: T - 21_000, claimed: T - 19_000, started: T - 3_000 }, null],
     ['tin trước được dời giờ hẹn (nhóm đã lùi): giữ nhịp theo giờ đó', onTime, { slot: T - 5_000, claimed: T - 4_000, started: T - 3_000 }, ['PACE_SLOT', T + 15_000]],
-    ['tin trước chiếm trễ quá độ rung (tick nghẽn): một nhịp sau lần gọi Zalo', onTime, { slot: T - 30_000, claimed: T - 30_000 + PICKUP_SLACK_MS + 1, started: T - 19_000 }, ['PACE_SLOT', T + 1_000]],
-    ['tin trước tải ảnh quá lâu: một nhịp sau lần gọi Zalo', onTime, { slot: T - 30_000, claimed: T - 30_000, started: T - 30_000 + PREP_SLACK_MS + 1 }, ['PACE_SLOT', T + 1]],
-    ['tin trước vừa được đánh thức (mất giờ hẹn): một nhịp sau lần gọi Zalo', onTime, { slot: NaN, claimed: T - 2_000, started: T - 1_000 }, ['PACE_SLOT', T + 19_000]],
+    ['tin trước bị chiếm trễ (tick nghẽn), gọi Zalo trong vòng nửa nhịp trước lượt tin này: một nhịp sau lần gọi đó', onTime,
+      { slot: T - 21_000, claimed: T - 21_000 + LATE + 1, started: T - LATE + 1 }, ['PACE_SLOT', T + LATE + 1]],
+    ['tin trước bị chiếm trễ nhưng đã gọi Zalo trước lượt tin này quá nửa nhịp: theo giờ hẹn, không hoãn', onTime,
+      { slot: T - 21_000, claimed: T - 21_000 + LATE + 1, started: T - LATE }, null],
+    ['tin trước không có giờ chiếm, gọi Zalo sát lượt tin này: một nhịp sau lần gọi đó', onTime,
+      { slot: T - 21_000, claimed: NaN, started: T - 5_000 }, ['PACE_SLOT', T + 15_000]],
+    ['tin trước vừa được đánh thức (mất giờ hẹn): nhóm đang bắt kịp, một nhịp sau lần gọi Zalo', onTime,
+      { slot: NaN, claimed: T - 2_000, started: T - 1_000 }, ['WAITING_PACE', T + 19_000]],
     ['tin từng bị hoãn: một nhịp sau lần gọi Zalo, không theo giờ hẹn', { ...onTime, last_error: 'WAITING_PREVIOUS: 15s — chờ 1 tin trước' },
       { slot: T - 21_000, claimed: T - 20_000, started: T - 16_000 }, ['WAITING_PACE', T + 4_000]],
     ['tin vừa được đánh thức (mất giờ hẹn): một nhịp sau lần gọi Zalo', { not_before: null, last_error: null },
@@ -479,6 +485,10 @@ describe('đợt bắt kịp lịch: mọi tin của đợt trong một nhóm c�
       { slot: T - 260_000, claimed: T - 2_000, started: T - 1_000 }, ['WAITING_PACE', T + 19_000]],
     ['tin quá hạn, tin trước đã xa hơn một nhịp: đi ngay', { not_before: new Date(T - 240_000).toISOString(), last_error: null },
       { slot: T - 260_000, claimed: T - 260_000, started: T - 20_000 }, null],
+    ['tin bị nhặt trễ quá nửa nhịp (tick nghẽn): một nhịp sau lần gọi Zalo', { not_before: new Date(T - LATE - 2_000).toISOString(), last_error: null },
+      { slot: T - LATE - 22_000, claimed: T - LATE - 21_000, started: T - 15_000 }, ['WAITING_PACE', T + 5_000]],
+    ['nhóm đã lùi: tin tới giờ hẹn gốc khi tin trước vừa lùi không bị coi là trễ', { not_before: new Date(T - 15_000).toISOString(), last_error: null },
+      { slot: T - 10_000, claimed: T - 9_000, started: T - 8_000 }, ['PACE_SLOT', T + 10_000]],
     ['tin «giữ nhịp» tới giờ: không bị coi là từng bị hoãn', { ...onTime, last_error: 'PACE_SLOT: giữ nhịp 20s theo tin trước' },
       { slot: T - 21_000, claimed: T - 20_000, started: T - 16_000 }, null],
   ])('paceDefer: %s', (_, job, previous, expected) => {
@@ -487,19 +497,42 @@ describe('đợt bắt kịp lịch: mọi tin của đợt trong một nhóm c�
   });
 
   it('paceDefer: tin nhặt đúng giờ không thành «trễ» chỉ vì các lượt đọc sau lúc nhặt', () => {
-    const job = { not_before: new Date(T - 4_000).toISOString(), last_error: null };
-    const previous = { slot: T - 24_000, claimed: T - 23_000, started: T - 15_000 }; // tin trước đúng giờ, gọi Zalo trễ 9 s (tải album)
+    const job = { not_before: new Date(T - 9_000).toISOString(), last_error: null };
+    const previous = { slot: T - 29_000, claimed: T - 28_000, started: T - 17_000 }; // tin trước đúng giờ, gọi Zalo sau 11 s (tải album)
     expect(paceDefer(job, previous, 20_000, T + 2_000, T)).toBeNull();
-    expect(paceDefer(job, previous, 20_000, T + 2_000)).toMatchObject({ until: T + 5_000, reason: expect.stringMatching(/^WAITING_PACE: /) });
+    expect(paceDefer(job, previous, 20_000, T + 2_000)).toMatchObject({ until: T + 3_000, reason: expect.stringMatching(/^WAITING_PACE: /) });
   });
 
-  it('paceDefer: nhịp ngắn thì độ rung cho phép cũng ngắn theo (một phần tư nhịp)', () => {
+  it('paceDefer: nhịp ngắn thì ngưỡng «trễ» cũng ngắn theo (nửa nhịp)', () => {
     const job = { not_before: new Date(T).toISOString(), last_error: null };
-    const previous = { slot: T - 5_000, claimed: T - 5_000 + 1_300, started: T - 3_000 };
-    expect(paceDefer(job, previous, 5_000, T)).toMatchObject({ defer: true, until: T + 2_000 });
-    expect(paceDefer(job, { ...previous, claimed: T - 5_000 + 1_200 }, 5_000, T)).toBeNull();
-    expect(paceDefer({ ...job, not_before: new Date(T - 1_300).toISOString() }, { ...previous, claimed: T - 5_000 + 1_200 }, 5_000, T))
-      .toMatchObject({ defer: true, until: T + 2_000, reason: expect.stringMatching(/^WAITING_PACE: /) });
+    const previous = { slot: T - 5_000, claimed: T - 5_000 + 2_501, started: T - 2_499 };
+    expect(paceDefer(job, previous, 5_000, T)).toMatchObject({ defer: true, until: T + 2_501, reason: expect.stringMatching(/^PACE_SLOT: /) });
+    expect(paceDefer(job, { ...previous, claimed: T - 5_000 + 2_500 }, 5_000, T)).toBeNull();
+    expect(paceDefer({ ...job, not_before: new Date(T - 2_501).toISOString() }, { slot: T - 7_501, claimed: T - 7_500, started: T - 2_500 }, 5_000, T))
+      .toMatchObject({ defer: true, until: T + 2_500, reason: expect.stringMatching(/^WAITING_PACE: /) });
+  });
+
+  it('tin đứng sau tin vừa lùi để giữ nhịp thì xếp hàng theo nhịp (PACE_SLOT), kể cả khi tin đó tới hạn giữa lượt tick', async () => {
+    const ids = groupPost('group-1', ['A'], { start: START });
+    connect();
+    vi.setSystemTime(START + 25_000);
+    // Tin đầu vừa lùi giữ nhịp tới START + 30 s, tin thứ hai tới giờ hẹn gốc START + 20 s.
+    Object.assign(row(ids[0]), { not_before: new Date(START + 30_000).toISOString(), last_error: 'PACE_SLOT: giữ nhịp 20s theo tin trước' });
+    await processJob(structuredClone(row(ids[1])));
+    expect(row(ids[1])).toMatchObject({ status: 'queued', last_error: expect.stringMatching(/^PACE_SLOT: theo giờ hẹn của tin đầu/),
+      not_before: new Date(START + 50_000).toISOString() });
+    // Tin đầu đã tới hạn nhưng tick đang bận (album nhóm khác): vẫn bám giờ hẹn của nó, không giãn 15 giây như tin kẹt.
+    vi.setSystemTime(START + 38_000);
+    Object.assign(row(ids[1]), { not_before: new Date(START + 38_000).toISOString(), last_error: null });
+    await processJob(structuredClone(row(ids[1])));
+    expect(row(ids[1])).toMatchObject({ last_error: expect.stringMatching(/^PACE_SLOT: theo giờ hẹn của tin đầu/),
+      not_before: new Date(START + 50_000).toISOString() });
+    // Tin chính nó đã quá hạn sau một tin đầu đang bắt kịp (bị hoãn): vẫn là bị hoãn, ra theo lần gọi Zalo thật.
+    Object.assign(row(ids[0]), { last_error: 'WAITING_SESSION: chưa có phiên' });
+    Object.assign(row(ids[1]), { not_before: new Date(START + 20_000).toISOString(), last_error: null });
+    await processJob(structuredClone(row(ids[1])));
+    expect(row(ids[1]).last_error).toMatch(/^WAITING_PREVIOUS: theo giờ hẹn của tin đầu/);
+    expect(fake.state.admitted).toEqual([]);
   });
 
   it('worker bật lại sau 30 phút, phiên lên chậm, wakeSessionJobs đánh thức cả phần dồn (xoá dấu chờ)', async () => {
@@ -559,57 +592,71 @@ describe('đợt bắt kịp lịch: mọi tin của đợt trong một nhóm c�
   });
 });
 
-// Độ trễ như production (review lượt 1): mỗi lượt đọc 0,3 s, ghi 0,1 s, RPC 0,2 s,
+// Độ trễ như production (review lượt 1 và 2): mỗi lượt đọc 0,3 s, ghi 0,1 s, RPC 0,2 s,
 // kiểm nội dung 0,5 s; tick 2 s (POLL_MS) cộng 1 s rải giữa hai tin của một lượt.
+// Lịch thật: nhóm sau bắt đầu sau 180 giây = 9 nhịp nên hai nhóm luôn có tin (và album) cùng giây.
 describe('độ trễ như thật: lịch đúng giờ không bị hoãn dây chuyền', () => {
   const REAL = { read: 300, write: 100, rpc: 200, validate: 500 };
   const GAP = 20_000;
-  async function run(groups, upload) {
+  const groupsOf = (n, rooms) => Array.from({ length: n }, (_, i) => groupPost(`group-${i}`, rooms.split(''), { start: START + i * 180_000 }));
+  async function run(groups, { download = 0, upload = 0 } = {}) {
     const slots = new Map(groups.flat().map(id => [id, Date.parse(row(id).not_before)]));
+    Object.assign(fake.state.latency, REAL, { download });
     connect({ upload });
     vi.setSystemTime(START);
-    while (live() && Date.now() < START + 3_600_000) { await tick(); vi.setSystemTime(Date.now() + 2_000); }
+    while (live() && Date.now() < START + 7_200_000) { await tick(); vi.setSystemTime(Date.now() + 2_000); }
     expect(queue().every(job => job.status === 'sent')).toBe(true);
     for (const ids of groups) expect(fake.state.admitted.filter(id => ids.includes(id))).toEqual(ids);
     // Mỗi tin kiểm nội dung đúng hai lần như trước (trước khi chiếm, ngay trước lúc gọi Zalo):
     // tin chưa tới nhịp được hoãn ngay ở cổng thứ tự, trước lượt đọc nội dung sale.
     expect(groups.flat().map(id => fake.state.validated.filter(v => v === id).length)).toEqual(Array(groups.flat().length).fill(2));
+    // Không vòng hoãn: mỗi tin bị giãn vì nhịp nhiều nhất một lần (xếp hàng sau tin trước là cổng thứ tự, đếm riêng).
+    const paced = fake.state.deferrals.filter(d => /^(WAITING_PACE: giãn|PACE_SLOT: giữ nhịp) /.test(d.reason)).map(d => d.id);
+    expect(new Set(paced).size).toBe(paced.length);
     const sentAt = id => fake.state.admittedAt[fake.state.admitted.indexOf(id)];
-    return { sentAt, late: id => sentAt(id) - slots.get(id) };
+    return {
+      maxLate: Math.max(...groups.flat().map(id => sentAt(id) - slots.get(id))),
+      minPair: Math.min(...groups.flatMap(ids => gapsOf(ids))),
+    };
   }
 
-  it('một nhóm, album tải về từ storage 4 s rồi tải lên Zalo 5 s: không hoãn tin nào, không đọc thêm, trễ không dồn', async () => {
-    const ids = groupPost('group-1', ['A', 'B', 'C', 'D', 'E'], { start: START });
-    Object.assign(fake.state.latency, REAL, { download: 4_000 });
-    const { late } = await run([ids], 5_000);
-    // Bản sửa đầu (mốc là lần gọi Zalo, dung sai 3 s) hoãn 24 lượt ở đây, tin cuối trễ hơn 50 giây.
+  it('cấu hình mặc định (7 nhóm × 5 phòng = 119 tin), album không trễ: không hoãn, không đọc thêm, trễ như bản cũ', async () => {
+    const { maxLate } = await run(groupsOf(7, 'ABCDE'));
+    // Bản sửa lượt 2 hoãn 60 lượt ở đây, tin trễ nhất 18,8 giây.
     expect(fake.state.deferrals).toEqual([]);
     expect(fake.state.reads.some(read => read.table === 'zalo_automations')).toBe(false);
-    // Trễ so với giờ hẹn chỉ là độ trễ của chính tin đó (tick, đọc, tải album), không lớn dần dọc nhóm.
-    expect(Math.max(...ids.map(late))).toBeLessThanOrEqual(9_000);
+    expect(maxLate).toBeLessThanOrEqual(9_000); // = #614: 8,3 giây
   });
 
-  it('ba nhóm, album tải lên 10 s giữ tick: tin sau một tin đi trễ cách nó một nhịp, tin đúng giờ giữ nhịp giờ hẹn', async () => {
-    const groups = ['group-0', 'group-1', 'group-2'].map((conv, i) => groupPost(conv, ['A', 'B', 'C', 'D', 'E'], { start: START + i * 180_000 }));
-    Object.assign(fake.state.latency, REAL, { download: 2_000 });
-    const { sentAt } = await run(groups, 10_000);
-    const slack = Math.min(PICKUP_SLACK_MS, GAP / 4);
-    for (const ids of groups) {
-      for (let i = 1; i < ids.length; i++) {
-        const [prev, next] = [row(ids[i - 1]), row(ids[i])];
-        const claimed = Date.parse(prev.processing_started_at), slot = Date.parse(prev.not_before);
-        if (claimed - slot <= slack && sentAt(prev.id) - claimed <= PREP_SLACK_MS) {
-          expect(Date.parse(next.processing_started_at)).toBeGreaterThanOrEqual(slot + GAP);
-        } else {
-          expect(sentAt(next.id) - sentAt(prev.id)).toBeGreaterThanOrEqual(GAP);
-        }
-      }
-      // Bản cũ: tin dồn sau album của nhóm khác chỉ cách tin trước 9 giây.
-      expect(Math.min(...ids.slice(1).map((id, i) => sentAt(id) - sentAt(ids[i])))).toBeGreaterThanOrEqual(GAP - slack);
-    }
-    // Giữ nhịp không vòng lặp: mỗi tin bị giãn vì nhịp nhiều nhất một lần.
-    const paced = fake.state.deferrals.filter(d => /^(WAITING_PACE|PACE_SLOT):/.test(d.reason)).map(d => d.id);
-    expect(new Set(paced).size).toBe(paced.length);
+  it('nhóm nào cũng tối đa 3 nhóm chồng giờ (4 nhóm × 6 phòng), album không trễ: không hoãn', async () => {
+    await run(groupsOf(4, 'ABCDEF'));
+    expect(fake.state.deferrals).toEqual([]);
+  });
+
+  it.each([4_000, 10_000, 15_000])('một nhóm, album tải về %i ms, tải lên 5 s: không hoãn tin nào, trễ chỉ là độ trễ của chính tin', async download => {
+    const { maxLate } = await run(groupsOf(1, 'ABCDE'), { download, upload: 5_000 });
+    // Bản sửa lượt 1 hoãn 24 lượt ở tải về 4 s; lượt 2 hoãn 27 lượt, tin trễ nhất 108,7 giây ở tải về 10 s.
+    expect(fake.state.deferrals).toEqual([]);
+    expect(maxLate).toBeLessThanOrEqual(download + 5_000);
+  });
+
+  it('cấu hình mặc định, album tải về 2 s rồi tải lên 5 s: không hoãn dây chuyền, không cặp nào dưới nửa nhịp', async () => {
+    const { maxLate, minPair } = await run(groupsOf(7, 'ABCDE'), { download: 2_000, upload: 5_000 });
+    // Bản sửa lượt 2: 174 lượt hoãn (90 WAITING_PREVIOUS), tin trễ nhất 164,6 giây. #614: 0 lượt, trễ nhất 17,2 giây, cặp ngắn nhất 12,8 giây.
+    expect(fake.state.deferrals.filter(d => /^WAITING_PREVIOUS:/.test(d.reason))).toEqual([]);
+    expect(fake.state.deferrals.length).toBeLessThanOrEqual(40);
+    expect(maxLate).toBeLessThanOrEqual(30_000);
+    expect(minPair).toBeGreaterThanOrEqual(GAP / 2);
+  });
+
+  it('tick nghẽn vì album tải lên 40 s (độ trễ như thật): mọi cặp tin liên tiếp trong nhóm cách nhau ≥ một nhịp', async () => {
+    const groups = groupsOf(2, 'ABCD');
+    const { maxLate, minPair } = await run(groups, { download: 2_000, upload: 40_000 });
+    // #614: cặp ngắn nhất 3,5 giây (12 cặp dưới 10 giây).
+    expect(minPair).toBeGreaterThanOrEqual(GAP);
+    // Lùi có giới hạn: không quá tổng thời gian tick bị album giữ (tải về + tải lên).
+    const albums = groups.flat().filter(id => row(id).payload.attachments).length;
+    expect(maxLate).toBeLessThanOrEqual(albums * 42_000);
   });
 });
 

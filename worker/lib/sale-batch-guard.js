@@ -9,28 +9,35 @@
 //    có phiên Zalo, chưa đọc được database…) thì các tin sau trong cùng lượt
 //    từng được gửi trước nó. Tin phải chờ được dời `not_before` nên không đứng
 //    chiếm chỗ trong 10 tin của tick (tin người gõ vẫn đi): tin đầu còn giờ hẹn
-//    thì xếp hàng sau nó, mỗi tin trước một nhịp gapBetweenRoomMsgsSec; tin đầu
-//    quá hạn hoặc kẹt thì giãn dần 15 s → 300 s. Không kẹt vĩnh viễn: tin chặn có
+//    (kể cả đã tới hạn mà tick chưa nhặt) thì xếp hàng sau nó, mỗi tin trước một
+//    nhịp gapBetweenRoomMsgsSec — WAITING_PREVIOUS khi chính tin này từng bị
+//    hoãn, mất giờ hẹn, hoặc đã quá hạn sau một tin đầu bị hoãn (phần dồn sau khởi
+//    động lại); còn lại PACE_SLOT (giữ nhịp, không tính là bị hoãn). Tin đầu mất
+//    giờ hẹn hoặc kẹt thì giãn dần 15 s → 300 s. Không kẹt vĩnh viễn: tin chặn có
 //    created_at nhỏ hơn nên tới lượt trước và tự kết thúc — gửi được, hỏng,
 //    hoặc hết khung giờ.
 //
 // 2. NHỊP TRONG HỘI THOẠI (saleBatchPace). Mốc là tin trước của đợt trong hội
-//    thoại đó đã gọi Zalo.
+//    thoại đó đã gọi Zalo; «trễ» = quá NỬA NHỊP (lateAfter).
+//    - Nhịp của nhóm: giờ hẹn tin trước + một nhịp gapBetweenRoomMsgsSec. Độ trễ
+//      riêng của tin trước sau lúc được chiếm (kiểm nội dung, tải album) không
+//      làm cả nhóm lùi. Tin trước bị chiếm trễ (tick bị album giữ, nhiều nhóm
+//      cùng giây) mà gọi Zalo chưa được nửa nhịp, hoặc tin trước mất giờ hẹn:
+//      một nhịp sau lần gọi Zalo của nó.
 //    - Tin đang bắt kịp lịch — từng bị hoãn (WAITING_… bất kỳ), mất giờ hẹn vì
-//      wakeSessionJobs, hoặc được nhặt trễ quá PICKUP_SLACK_MS (worker tắt lâu,
-//      recover xếp lại, tick nghẽn vì album tải lâu): đi sau LẦN GỌI ZALO của tin
-//      trước đúng một nhịp gapBetweenRoomMsgsSec.
-//    - Tin còn đúng giờ hẹn: tin trước được nhặt đúng giờ (chiếm trễ không quá
-//      PICKUP_SLACK_MS, gọi Zalo trong PREP_SLACK_MS kể từ lúc chiếm) thì giữ nhịp
-//      theo GIỜ HẸN của nó; tin trước đi trễ thì cũng một nhịp sau lần gọi Zalo.
-//    Lịch rải đúng giờ vì thế không bao giờ bị hoãn ở đây, dù tải ảnh hay tick
-//    chậm vài giây. Sau một tin đi trễ, phần còn đúng giờ của nhóm lùi theo đúng
-//    khoảng trễ đó (PACE_SLOT, không tính là bị hoãn) thay vì dồn sát tin trước,
-//    và giữ nhịp giờ hẹn mới nên độ trễ nhặt tin không cộng dồn. Tin đang bắt kịp
-//    thì chờ đúng lần gọi Zalo thật của tin trước nên mỗi tin cộng thêm độ trễ xử
-//    lý của chính nó: đợt bị nghẽn nhiều (album nhiều nhóm tải lâu) xong muộn hơn
-//    lịch, đổi lại không có hai tin nào cách nhau dưới một nhịp. Dữ liệu tin trước
-//    đến từ chính truy vấn của cổng thứ tự, nhịp từ cấu hình
+//      wakeSessionJobs, hoặc được nhặt trễ quá nửa nhịp so với cả giờ hẹn của nó
+//      lẫn nhịp theo giờ hẹn tin trước (worker tắt lâu, recover xếp lại, tick
+//      nghẽn): đi sau LẦN GỌI ZALO của tin trước đúng một nhịp (WAITING_PACE).
+//    - Tin còn đúng lịch: không đi trước nhịp của nhóm (PACE_SLOT, không tính là
+//      bị hoãn).
+//    Lịch rải đúng giờ — kể cả nhiều nhóm có tin cùng giây, album tải về lâu —
+//    không bị hoãn ở đây, như trước. Sau một lần tick bị giữ, phần còn lại của
+//    nhóm lùi theo và giữ nhịp giờ hẹn mới (mỗi tin một lượt PACE_SLOT, hoãn ngay
+//    ở cổng thứ tự; tin phải xếp hàng sau tin vừa lùi cũng là PACE_SLOT): độ trễ
+//    nhặt tin không cộng dồn dọc nhóm. Tin đang bắt kịp chờ lần gọi Zalo thật nên
+//    cộng thêm độ trễ xử lý của chính nó. Khi tick quá tải (album tải lên lâu,
+//    nhiều nhóm chồng giờ), cả đợt xong muộn hơn lịch thay vì dồn tin. Dữ liệu
+//    tin trước đến từ chính truy vấn của cổng thứ tự, nhịp từ cấu hình
 //    validateAutomationDelivery vừa đọc; worker nhớ nhịp đó theo công ty để hoãn
 //    tin chưa tới nhịp ngay ở cổng thứ tự, trước lượt đọc nội dung sale. Tin đúng
 //    lịch không tốn thêm lượt đọc nào.
@@ -55,11 +62,9 @@ import { chuanHoaBroadcast } from './automation-config.js';
 
 export const ORDER_WAIT_MS = 15_000;
 const ORDER_WAIT_MAX_MS = 300_000;
-// Tick 2 s, vài tin đứng trước trong cùng lượt và các lượt đọc trước khi chiếm
-// tin: tin đúng lịch được chiếm muộn vài giây (trần một phần tư nhịp).
-export const PICKUP_SLACK_MS = 5_000;
-// Từ lúc chiếm tới lúc gọi Zalo: kiểm lại nội dung, tải album từ storage.
-export const PREP_SLACK_MS = 10_000;
+// Tin đúng lịch vẫn được chiếm muộn vài giây: tick 2 s, tin của nhóm khác cùng giây
+// đứng trước trong lượt, các lượt đọc. Muộn quá nửa nhịp mới tính là trễ.
+export const lateAfter = gapMs => gapMs / 2;
 // Trần gapBetweenRoomMsgsSec (automation-config.js): lần gọi cũ hơn không còn ảnh hưởng nhịp.
 const PACE_LOOKBACK_MS = 600_000;
 // Một hội thoại nhận tối đa 92 tin mỗi đợt (maxRoomsPerRun ≤ 30): không chạm tới.
@@ -108,13 +113,27 @@ async function holdBehind(db, job, blockers, now) {
   // Never due before the latest blocker: it must be processed first anyway.
   const latest = Math.max(0, ...blockers.map(row => Date.parse(row.not_before)).filter(Number.isFinite));
   const waiting = `chờ ${blockers.length} tin trước của đợt trong hội thoại này`;
-  if (head > now) {
-    // The head keeps its own due time: wake at this job's turn behind it, one
-    // room-message gap per earlier job, not all together. No backoff step.
-    const until = Math.max(latest, head + blockers.length * await roomMessageGap(db, job));
-    return { defer: true, reason: `WAITING_PREVIOUS: theo giờ hẹn của tin đầu — ${waiting}`, until: Math.min(until, now + ORDER_WAIT_MAX_MS) };
+  // A queued head with a due time keeps it, even when it fell due a while ago:
+  // it only waits for a tick (one held by album uploads can run long).
+  if (head > now || (blockers[0].status === 'queued' && Number.isFinite(head))) {
+    // Wake at this job's turn behind it, one room-message gap per earlier job,
+    // not all together. No backoff step.
+    const gap = await roomMessageGap(db, job);
+    // A head that fell due counts from its own due time, not from now, so the
+    // wait behind it never adds up along the group (at worst one more check).
+    const until = Math.max(latest, head + blockers.length * gap);
+    // Held (catching up, a full gap per provider request at release): this job
+    // was deferred before or woken, or it is itself overdue behind a held head
+    // (backlog after a restart). Otherwise queueing behind earlier jobs is rhythm
+    // (PACE_SLOT, not a hold): at release it keeps their slots, so pickup latency
+    // never adds up along the rest of the group.
+    const slot = Date.parse(job.not_before);
+    const held = HELD.test(job.last_error ?? '') || !Number.isFinite(slot)
+      || (now - slot > lateAfter(gap) && blockers.some(row => HELD.test(row.last_error ?? '')));
+    return { defer: true, reason: `${held ? 'WAITING_PREVIOUS' : 'PACE_SLOT'}: theo giờ hẹn của tin đầu — ${waiting}`,
+      until: Math.min(until, now + ORDER_WAIT_MAX_MS) };
   }
-  // The head is overdue or held by a dead worker: back off.
+  // The head has no due time (woken) or a dead worker holds it: back off.
   const previous = /^WAITING_PREVIOUS: (\d+)s\b/.exec(job.last_error ?? '');
   const seconds = previous ? Math.min(ORDER_WAIT_MAX_MS / 1000, Math.max(15, Number(previous[1]) * 2)) : ORDER_WAIT_MS / 1000;
   return { defer: true, reason: `WAITING_PREVIOUS: ${seconds}s — ${waiting}`,
@@ -163,7 +182,7 @@ export async function saleBatchOrderGate(db, job, now = Date.now()) {
   // whose provider request began recently (the pace reference). A batch never
   // spans two days; the status list and that bound keep it on (status, created_at).
   let query = db.from('zalo_send_queue')
-    .select('id,status,not_before,processing_instance_id,processing_started_at,provider_started_at,message_id,payload,organization_id,account_id,conversation_id')
+    .select('id,status,last_error,not_before,processing_instance_id,processing_started_at,provider_started_at,message_id,payload,organization_id,account_id,conversation_id')
     .eq('organization_id', job.organization_id).eq('account_id', job.account_id)
     .eq('conversation_id', job.conversation_id).eq('payload->>sale_batch_id', batchId)
     .in('status', ['queued', 'processing', 'sent', 'failed'])
@@ -198,8 +217,10 @@ export async function saleBatchOrderGate(db, job, now = Date.now()) {
     }
   }
   // With the gap this worker last read for the organization, a job that is not
-  // due by the pace yet waits here, before the content reads. The check after
-  // validateAutomationDelivery, with the gap it has just read, has the last word.
+  // due by the pace yet waits here, before the content reads; the check after
+  // validateAutomationDelivery uses the gap it has just read. A job is never let
+  // through early this way, but if the owner lowers the gap mid-batch, one job
+  // per conversation may still wait the old one.
   return paceDefer(job, previous, knownGap.get(job.organization_id), now) ?? { previous, at: now };
 }
 
@@ -211,24 +232,31 @@ export async function saleBatchOrderGate(db, job, now = Date.now()) {
  */
 export function paceDefer(job, previous, gapMs, now = Date.now(), pickedAt = now) {
   if (!Number.isFinite(previous?.started) || !Number.isFinite(gapMs) || gapMs <= 0) return null;
-  const slack = Math.min(PICKUP_SLACK_MS, gapMs / 4);
-  // Catching up: deferred before, woken (no slot) or picked up late. One full gap
-  // after the previous provider request, as a held job always got. Judged at
-  // pickup, so the reads in between never turn an on-time job into a late one.
+  const late = lateAfter(gapMs);
+  const full = previous.started + gapMs;
+  // The group's rhythm: one gap after the previous job's slot, whatever its own
+  // latency after pickup (content check, album download). No slot (woken): one
+  // gap after its request.
+  const beat = previous.slot + gapMs;
+  let rhythm = Number.isFinite(beat) ? beat : full;
+  // Previous job picked up late (tick held by uploads, several groups due at
+  // once; no claim time compares as NaN): if its request went out less than half
+  // a gap ago, one full gap after it instead. (Picked up that late, its request
+  // is always less than half a gap before the beat, so now is what decides.)
+  if (!(previous.claimed - previous.slot <= late) && now - previous.started < late) rhythm = full;
+  // Catching up: deferred before, woken (no slot), or picked up more than half a
+  // gap after both its slot and the beat of the previous slot (worker down,
+  // recovered, tick held by uploads; a group that moved is not late): one full
+  // gap after the previous provider request, as a held job always got. Judged at
+  // pickup, so the reads in between never make it late.
   const slot = Date.parse(job.not_before);
-  if (HELD.test(job.last_error ?? '') || !(pickedAt - slot <= slack)) {
-    const until = previous.started + gapMs;
-    return now >= until ? null : { defer: true, reason: `WAITING_PACE: giãn ${gapMs / 1000}s sau tin trước của đợt trong hội thoại này`, until };
+  if (HELD.test(job.last_error ?? '') || !(pickedAt - Math.max(slot, beat) <= late)) {
+    return now >= full ? null : { defer: true, reason: `WAITING_PACE: giãn ${gapMs / 1000}s sau tin trước của đợt trong hội thoại này`, until: full };
   }
-  // On its own schedule. Previous job picked up and sent on time: keep its slot's
-  // rhythm, so pickup and upload latency neither defers this job nor adds up
-  // along the group. Previous job late (no slot or claim time compares as NaN):
-  // one full gap after its provider request.
-  const onSlot = previous.claimed - previous.slot <= slack && previous.started - previous.claimed <= PREP_SLACK_MS;
-  const until = (onSlot ? previous.slot : previous.started) + gapMs;
-  // Not a hold: at its new slot the job is on schedule again, so the rest of the
-  // group keeps that rhythm instead of waiting for each provider request.
-  return now >= until ? null : { defer: true, reason: `PACE_SLOT: giữ nhịp ${gapMs / 1000}s theo tin trước của đợt trong hội thoại này`, until };
+  // On its own schedule: not before the rhythm. Deferred it is not a hold: the
+  // rest of a group that moved keeps the new slots and pickup latency never adds
+  // up along it.
+  return now >= rhythm ? null : { defer: true, reason: `PACE_SLOT: giữ nhịp ${gapMs / 1000}s theo tin trước của đợt trong hội thoại này`, until: rhythm };
 }
 
 /**
