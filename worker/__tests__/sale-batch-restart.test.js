@@ -6,11 +6,11 @@ vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 
 const fake = vi.hoisted(() => {
   const tables = { zalo_send_queue: [], zalo_messages: [], zalo_automation_runs: [] };
-  const state = { admitted: [], reads: [], failProvider: null, failSelect: null };
+  const state = { admitted: [], admittedAt: [], validated: [], reads: [], failProvider: null, failSelect: null, failUpdate: null };
   const col = (row, key) => {
-    const json = /^payload->>(.+)$/.exec(key);
+    const json = /^(\w+)->>(.+)$/.exec(key);
     if (json) {
-      const value = row.payload?.[json[1]];
+      const value = row[json[1]]?.[json[2]];
       return value === undefined || value === null ? null : String(value);
     }
     return row[key] ?? null;
@@ -47,6 +47,8 @@ const fake = vi.hoisted(() => {
       }
       let rows = all.filter(row => q.filters.every(test => test(row)));
       if (q.op === 'update') {
+        const error = state.failUpdate?.(table, q.patch);
+        if (error) return { data: null, error: { message: error } };
         for (const row of rows) Object.assign(row, structuredClone(q.patch));
         return { data: q.returning ? structuredClone(rows) : null, error: null };
       }
@@ -96,6 +98,7 @@ const fake = vi.hoisted(() => {
       if (row?.status !== 'processing' || row.processing_instance_id !== args.p_instance_id) return { data: false, error: null };
       row.provider_started_at = now;
       state.admitted.push(row.id);
+      state.admittedAt.push(Date.now());
       return { data: true, error: null };
     }
     if (name === 'zalo_worker_finalize_send_v1') {
@@ -121,11 +124,14 @@ vi.mock('../lib/scope-guard.js', () => ({
   formatScopeRejection: value => value.reason, logScopeRejection: vi.fn(), clampHistoryCount: value => value,
 }));
 // Cấu hình/khung giờ/nội dung đã có test riêng (automation-delivery.test.js).
-vi.mock('../lib/automation-delivery.js', () => ({ validateAutomationDelivery: async () => ({ ok: true }) }));
+vi.mock('../lib/automation-delivery.js', () => ({ validateAutomationDelivery: async job => {
+  fake.state.validated.push(job.id);
+  return { ok: true };
+} }));
 
 import { processJob } from '../lib/queue.js';
 import { wakeSessionJobs } from '../lib/queue-session.js';
-import { HALT_FAILURES } from '../lib/sale-batch-guard.js';
+import { HALT_FAILURES, isTransportFailure } from '../lib/sale-batch-guard.js';
 
 const START = Date.parse('2026-12-15T00:30:00.000Z'); // 07:30 giờ Việt Nam
 const BATCH = '3e812c92-0000-4000-8000-000000000001';
@@ -153,13 +159,22 @@ function enqueue(conv, key, { batch = BATCH, image = false, payload = {}, at } =
 }
 
 // Một nhóm đúng khuôn đợt đăng phòng: mỗi phòng chữ → album → vạch ngăn, cuối nhóm ảnh bảng + link.
-function groupPost(conv, rooms = ['A', 'B']) {
+// `start` cho lịch rải thật: tin cách nhau 20 giây; mặc định mọi tin đã tới hạn.
+function groupPost(conv, rooms = ['A', 'B'], { start = null, gap = 20_000 } = {}) {
+  let n = 0;
+  const at = () => (start === null ? undefined : start + gap * n++);
   const ids = rooms.flatMap(room => [
-    enqueue(conv, `room:${room}`), enqueue(conv, `room:${room}:album`, { image: true }), enqueue(conv, `room:${room}:divider`),
+    enqueue(conv, `room:${room}`, { at: at() }), enqueue(conv, `room:${room}:album`, { image: true, at: at() }),
+    enqueue(conv, `room:${room}:divider`, { at: at() }),
   ]);
-  ids.push(enqueue(conv, 'table_image', { image: true }), enqueue(conv, 'link'));
+  ids.push(enqueue(conv, 'table_image', { image: true, at: at() }), enqueue(conv, 'link', { at: at() }));
   return ids;
 }
+const live = () => queue().some(job => job.status === 'queued' || job.status === 'processing');
+const dead = (id, last_error, minute, extra = {}) => Object.assign(row(id), {
+  status: 'failed', last_error, processed_at: new Date(START + minute * 60_000).toISOString(), ...extra,
+});
+const RECOVERED = 'UNKNOWN_EFFECT: worker dừng khi chưa xác nhận kết quả; không gửi lại tự động';
 
 function connect() {
   const api = {
@@ -186,11 +201,11 @@ async function tick({ afterJob } = {}) {
   return due.length;
 }
 
-async function drain(maxTicks = 40) {
+async function drain(maxTicks = 80, step = 16_000) {
   for (let i = 0; i < maxTicks; i++) {
     await tick();
-    if (!queue().some(job => job.status === 'queued' || job.status === 'processing')) return;
-    vi.setSystemTime(Date.now() + 16_000);
+    if (!live()) return;
+    vi.setSystemTime(Date.now() + step);
   }
 }
 
@@ -198,7 +213,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   for (const rows of Object.values(fake.tables)) rows.length = 0;
   fake.sessions.clear();
-  Object.assign(fake.state, { admitted: [], reads: [], failProvider: null, failSelect: null });
+  Object.assign(fake.state, { admitted: [], admittedAt: [], validated: [], reads: [], failProvider: null, failSelect: null, failUpdate: null });
   seq = 0;
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -222,6 +237,10 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
     await drain();
     expect(fake.state.admitted).toEqual(ids);
     expect(ids.map(id => row(id).status)).toEqual(Array(ids.length).fill('sent'));
+    // Phần dồn sau tin đầu ra theo nhịp 20 giây của nhóm. Lệnh đánh thức xoá last_error nên ba tin
+    // đầu đi liền nhau như bắt kịp lịch ở origin/main (có sẵn, ngoài phạm vi); không đánh thức thì cả ba cũng giãn.
+    const at = fake.state.admittedAt.slice(wake ? 2 : 0);
+    expect(Math.min(...at.slice(1).map((t, i) => t - at[i]))).toBeGreaterThanOrEqual(20_000);
   });
 
   it('tin phải chờ được dời giờ, không chiếm chỗ trong 10 tin của tick nên tin người gõ vẫn đi ngay', async () => {
@@ -234,6 +253,7 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
     const waiting = ids.slice(1, 10).map(row);
     expect(waiting.every(job => job.status === 'queued' && /^WAITING_PREVIOUS:/.test(job.last_error)
       && Date.parse(job.not_before) > Date.now())).toBe(true);
+    expect(fake.state.validated).toEqual([]); // tin phải chờ không tốn lượt đọc nội dung sale
     // Lượt tick kế tiếp: đầu đợt chưa tới hạn, các tin chờ đã ra khỏi cửa sổ ⇒ tin người gõ được lấy.
     vi.setSystemTime(Date.now() + 2_000);
     await tick();
@@ -287,35 +307,118 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
     await drain();
     expect(fake.state.admitted).toEqual(ids);
   });
+  it('tin chờ lâu được hoãn giãn dần 15 → 30 → 60 giây, không dội lại mỗi 15 giây', async () => {
+    const ids = groupPost('group-1');
+    connect();
+    vi.setSystemTime(START + 30 * 60_000);
+    // Lúc đầu tin trước còn giờ hẹn: tin sau bám theo giờ đó, không tính bậc giãn.
+    Object.assign(row(ids[0]), { not_before: new Date(Date.now() + 250_000).toISOString(), last_error: 'WAITING_DATABASE: chưa xác minh được phạm vi' });
+    await processJob(structuredClone(row(ids[1])));
+    expect(row(ids[1]).last_error).toMatch(/^WAITING_PREVIOUS: theo giờ hẹn/);
+    expect(Date.parse(row(ids[1]).not_before) - Date.now()).toBe(270_000);
+    vi.setSystemTime(Date.parse(row(ids[1]).not_before));
+    // Rồi tin trước bị instance khác giữ (chưa tới lượt recover): không còn giờ hẹn để bám, giãn dần lại từ 15 giây.
+    Object.assign(row(ids[0]), { status: 'processing', processing_instance_id: 'instance-khac', not_before: new Date(START).toISOString() });
+    const waits = [];
+    for (let i = 0; i < 3; i++) {
+      await processJob(structuredClone(row(ids[1])));
+      waits.push((Date.parse(row(ids[1]).not_before) - Date.now()) / 1000);
+      vi.setSystemTime(Date.parse(row(ids[1]).not_before));
+    }
+    expect(waits).toEqual([15, 30, 60]);
+    expect(row(ids[1]).last_error).toMatch(/^WAITING_PREVIOUS: 60s/);
+    expect(fake.state.admitted).toEqual([]);
+  });
+
+  it('thả phần dồn lại theo nhịp 20 giây/tin của nhóm, xếp hàng sau giờ hẹn của tin đầu chứ không đợi giãn dần', async () => {
+    const ids = groupPost('group-1', ['A', 'B', 'C', 'D']);
+    connect();
+    vi.setSystemTime(START + 30 * 60_000);
+    // Tin đầu đợt bị hoãn 40 giây (chưa xác minh được phạm vi), 13 tin sau đã quá hạn.
+    const head = Date.now() + 40_000;
+    Object.assign(row(ids[0]), { not_before: new Date(head).toISOString(), last_error: 'WAITING_DATABASE: chưa xác minh được phạm vi' });
+    await tick();
+    // Mười tin trong cửa sổ tick xếp hàng sau tin đầu, mỗi tin trước một nhịp, không cùng một giờ.
+    expect(ids.slice(1, 11).map(id => Date.parse(row(id).not_before) - head)).toEqual(ids.slice(1, 11).map((_, i) => (i + 1) * 20_000));
+    await drain(400, 2_000);
+    expect(fake.state.admitted).toEqual(ids);
+    const gaps = fake.state.admittedAt.slice(1).map((at, i) => at - fake.state.admittedAt[i]);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(20_000);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(26_000); // không chờ thêm tới 300 giây khi tin chặn đã xong
+    expect(fake.state.admittedAt[0]).toBeLessThanOrEqual(head + 2_000);
+  });
+
+  it('đúng lịch rải thì cổng thứ tự không hoãn thêm và không đọc cấu hình nhịp', async () => {
+    const ids = groupPost('group-1', ['A', 'B'], { start: START });
+    connect();
+    vi.setSystemTime(START);
+    while (live() && Date.now() < START + 600_000) { await tick(); vi.setSystemTime(Date.now() + 2_000); }
+    expect(fake.state.admitted).toEqual(ids);
+    expect(fake.state.admittedAt.map((at, i) => at - (START + i * 20_000)).every(late => late >= 0 && late <= 2_000)).toBe(true);
+    expect(fake.state.reads.some(read => read.table === 'zalo_automations')).toBe(false);
+  });
+
+  it('tin trước kẹt «processing» của chính worker, chưa gọi Zalo: xếp lại lên trước, không làm đói tick', async () => {
+    const ids = groupPost('group-1', ['A', 'B', 'C', 'D']);
+    // finalize/jobFail cùng rớt mạng: tin nằm processing của instance đang chạy, recover không nhận.
+    Object.assign(row(ids[0]), { status: 'processing', processing_instance_id: 'instance', processing_started_at: new Date(START).toISOString() });
+    const typed = enqueue('khach-1', 'typed', { batch: null });
+    connect();
+    vi.setSystemTime(START + 30 * 60_000);
+    await drain(400, 2_000); // tick mỗi 2 giây như POLL_MS
+    expect(fake.state.admitted.filter(id => id !== typed)).toEqual(ids);
+    expect(fake.state.admitted.indexOf(typed)).toBe(1); // ngay sau tin vừa được xếp lại
+    // Mười tin chờ cùng giãn 15 giây rồi cùng tới hạn: vẫn ra từng tin một, cách nhau một nhịp.
+    const sentAt = ids.map(id => fake.state.admittedAt[fake.state.admitted.indexOf(id)]);
+    expect(Math.min(...sentAt.slice(1).map((at, i) => at - sentAt[i]))).toBeGreaterThanOrEqual(20_000);
+  });
+
+  it('tin trước kẹt «processing» đã gọi Zalo: ghi UNKNOWN_EFFECT như lúc recover, không gửi lại, phòng sau vẫn đi', async () => {
+    const ids = groupPost('group-1', ['A', 'B', 'C']);
+    Object.assign(row(ids[0]), { status: 'processing', processing_instance_id: 'instance',
+      processing_started_at: new Date(START).toISOString(), provider_started_at: new Date(START).toISOString() });
+    connect();
+    vi.setSystemTime(START + 30 * 60_000);
+    await drain();
+    expect(row(ids[0])).toMatchObject({ status: 'failed', last_error: expect.stringMatching(/^UNKNOWN_EFFECT:/),
+      result: { requires_reconciliation: true } });
+    expect(fake.tables.zalo_messages.find(m => m.id === row(ids[0]).message_id).status).toBe('failed');
+    expect(fake.state.admitted).not.toContain(ids[0]);
+    // Album/vạch ngăn phòng A hỏng theo dây chuyền như luật phòng sẵn có; các phòng sau đi tiếp.
+    expect([ids[1], ids[2]].map(id => row(id).last_error)).toEqual(Array(2).fill('Chưa gửi đủ nội dung trước đó của phòng.'));
+    expect(fake.state.admitted).toEqual(ids.slice(3));
+  });
 });
 
 describe('tự dừng đợt khi hỏng liên tiếp', () => {
-  it('mất album hàng loạt: dừng cả đợt, huỷ tin chờ ở mọi nhóm, ghi nhật ký, không gửi thêm mảnh vụn', async () => {
-    const first = groupPost('group-1', ['A', 'B', 'C', 'D', 'E', 'F', 'G']);
-    const second = groupPost('group-2', ['A', 'B']);
+  it('lịch rải thật, album rớt mạng: dừng sau lỗi thứ 5, nhóm chưa tới lượt không nhận mảnh nào', async () => {
+    // Như sáng 15/12: nhóm sau bắt đầu sau nhóm trước 180 giây, mỗi tin cách 20 giây; chữ tới, ảnh rớt.
+    const groups = ['group-0', 'group-1', 'group-2', 'group-3']
+      .map((conv, i) => groupPost(conv, ['A', 'B', 'C', 'D'], { start: START + i * 180_000 }));
     connect();
-    vi.setSystemTime(START + 30 * 60_000);
-    fake.state.failProvider = content => Boolean(content.attachments); // chữ tới nơi, ảnh rớt mạng
-    await drain();
-    const failedAlbums = first.filter(id => row(id).last_error?.startsWith('UNKNOWN_EFFECT'));
-    expect(failedAlbums).toHaveLength(HALT_FAILURES);
-    const halted = queue().filter(job => job.last_error?.startsWith('SALE_BATCH_HALTED'));
-    expect(halted.length).toBeGreaterThan(0);
-    expect(halted.every(job => job.status === 'failed' && job.provider_started_at === null
-      && job.result.sale_batch_unreserved === true)).toBe(true);
-    // Nhóm thứ hai chưa nhận gì thì không nhận mảnh nào.
-    expect(fake.state.admitted.some(id => second.includes(id))).toBe(false);
-    expect(second.every(id => row(id).status === 'failed')).toBe(true);
-    expect(queue().some(job => job.status === 'queued')).toBe(false);
-    const haltedMessages = new Set(halted.map(job => job.message_id));
-    expect(fake.tables.zalo_messages.filter(m => haltedMessages.has(m.id)).every(m => m.status === 'failed')).toBe(true);
+    vi.setSystemTime(START);
+    fake.state.failProvider = content => Boolean(content.attachments);
+    while (live() && Date.now() < START + 1_800_000) { await tick(); vi.setSystemTime(Date.now() + 2_000); }
+    const [log] = fake.tables.zalo_automation_runs;
     expect(fake.tables.zalo_automation_runs).toEqual([expect.objectContaining({
       organization_id: 'org', kind: 'broadcast_vacant', mode: 'failed',
       reason: expect.stringContaining('Tự dừng đợt đăng phòng trống'),
-      detail: expect.objectContaining({ sale_batch: BATCH, auto_halt: true, so_loi: HALT_FAILURES, so_tin_huy: halted.length, so_hoi_thoai: 2 }),
+      detail: expect.objectContaining({ sale_batch: BATCH, auto_halt: true, so_loi: HALT_FAILURES }),
     })]);
-    // Tin chưa rõ kết quả giữ nguyên để đối soát.
-    expect(failedAlbums.every(id => row(id).result?.requires_reconciliation === true)).toBe(true);
+    const failedAlbums = groups.flat().filter(id => row(id).last_error?.startsWith('UNKNOWN_EFFECT'));
+    expect(failedAlbums).toHaveLength(HALT_FAILURES);
+    expect(failedAlbums.every(id => row(id).result?.requires_reconciliation === true)).toBe(true); // giữ để đối soát
+    // Không gửi gì sau lúc dừng; hai nhóm chưa tới giờ bắt đầu không nhận mảnh nào.
+    expect(Math.max(...fake.state.admittedAt)).toBeLessThanOrEqual(Date.parse(log.created_at));
+    expect(fake.state.admitted.some(id => [...groups[2], ...groups[3]].includes(id))).toBe(false);
+    const halted = queue().filter(job => job.last_error?.startsWith('SALE_BATCH_HALTED'));
+    expect(halted.length).toBe(log.detail.so_tin_huy);
+    expect(log.detail.so_hoi_thoai).toBe(4);
+    expect(halted.every(job => job.status === 'failed' && job.provider_started_at === null
+      && job.result.sale_batch_unreserved === true)).toBe(true);
+    const haltedMessages = new Set(halted.map(job => job.message_id));
+    expect(fake.tables.zalo_messages.filter(m => haltedMessages.has(m.id)).every(m => m.status === 'failed')).toBe(true);
+    expect(live()).toBe(false);
   });
 
   it('đếm cả tin dở dang do worker chết ở các lần khởi động trước', async () => {
@@ -323,14 +426,72 @@ describe('tự dừng đợt khi hỏng liên tiếp', () => {
     connect();
     vi.setSystemTime(START + 30 * 60_000);
     // Năm lần khởi động lại, mỗi lần zalo_worker_recover_jobs_v1 ghi một tin đang gửi dở là UNKNOWN_EFFECT.
-    for (const [i, id] of ids.slice(0, HALT_FAILURES).entries()) {
-      Object.assign(row(id), { status: 'failed', processed_at: new Date(START + i * 60_000).toISOString(),
-        last_error: 'UNKNOWN_EFFECT: worker dừng khi chưa xác nhận kết quả; không gửi lại tự động', result: { outcome: 'unknown' } });
-    }
+    ids.slice(0, HALT_FAILURES).forEach((id, i) => dead(id, RECOVERED, i, { result: { outcome: 'unknown' } }));
     await tick();
     expect(fake.state.admitted).toEqual([]);
     expect(ids.slice(HALT_FAILURES).every(id => row(id).last_error?.startsWith('SALE_BATCH_HALTED'))).toBe(true);
     expect(fake.tables.zalo_automation_runs).toHaveLength(1);
+  });
+
+  it('dừng là dừng hẳn: tin cùng đợt xuất hiện sau đó cũng bị huỷ, nhật ký không ghi trùng', async () => {
+    const ids = groupPost('group-1', ['A', 'B', 'C', 'D']);
+    connect();
+    vi.setSystemTime(START + 30 * 60_000);
+    ids.slice(0, HALT_FAILURES).forEach((id, i) => dead(id, RECOVERED, i));
+    // Một tin instance cũ đã chiếm nhưng chưa gọi Zalo: lệnh dừng không đụng tin đang được chiếm.
+    Object.assign(row(ids[13]), { status: 'processing', processing_instance_id: 'instance-cu', processing_started_at: new Date().toISOString() });
+    await tick();
+    expect(row(ids[13]).status).toBe('processing');
+    // Lần khởi động sau, recover đưa nó về queued; lượt theo lịch chạy lại cùng khoá xếp thêm tin cho nhóm khác.
+    Object.assign(row(ids[13]), { status: 'queued', processing_instance_id: null, processing_started_at: null });
+    const late = groupPost('group-2', ['A']);
+    vi.setSystemTime(Date.now() + 60_000);
+    await drain();
+    expect(fake.state.admitted).toEqual([]);
+    expect([ids[13], ...late].every(id => row(id).last_error?.startsWith('SALE_BATCH_HALTED'))).toBe(true);
+    expect(fake.tables.zalo_automation_runs).toHaveLength(1);
+  });
+
+  it('lệnh dừng rớt mạng giữa chừng thì làm lại cho xong: một dòng nhật ký, tin chờ đều đánh dấu hỏng', async () => {
+    const ids = groupPost('group-1', ['A', 'B', 'C', 'D']);
+    connect();
+    vi.setSystemTime(START + 30 * 60_000);
+    ids.slice(0, HALT_FAILURES).forEach((id, i) => dead(id, RECOVERED, i));
+    let failures = 1;
+    fake.state.failUpdate = table => (table === 'zalo_messages' && failures-- > 0 ? 'fetch failed' : null);
+    await drain();
+    expect(fake.state.admitted).toEqual([]);
+    expect(fake.tables.zalo_automation_runs).toHaveLength(1);
+    expect(ids.slice(HALT_FAILURES).every(id => row(id).last_error?.startsWith('SALE_BATCH_HALTED'))).toBe(true);
+    const cancelled = new Set(ids.slice(HALT_FAILURES).map(id => row(id).message_id));
+    expect(fake.tables.zalo_messages.filter(m => cancelled.has(m.id)).every(m => m.status === 'failed')).toBe(true);
+  });
+
+  it.each([
+    ['UNKNOWN_EFFECT: worker dừng khi chưa xác nhận kết quả; không gửi lại tự động', true],
+    ['UNKNOWN_EFFECT: PROVIDER_TIMEOUT: chưa xác nhận kết quả sau 180 giây', true],
+    ['UNKNOWN_EFFECT: worker chưa ghi được kết quả sau khi đã gọi Zalo; không gửi lại tự động', true],
+    ['Không ghi nhận được biên nhận gửi: TypeError: fetch failed', true],
+    ['Không ghi nhận được kết quả job: claim đã đổi chủ', true],
+    ['PROVIDER_NOT_ADMITTED: fetch failed', true],
+    ['Không ghi nhận được biên nhận gửi: Biên nhận không khớp phạm vi gửi', false],
+    ['PROVIDER_NOT_ADMITTED: lease, tài khoản hoặc job đã thay đổi', false],
+    ['UNKNOWN_EFFECT: cần đối soát, không tự gửi lại. Chỉ trưởng và phó nhóm được gửi tin', false],
+    ['SALE_BATCH_HALTED: đợt đã tự dừng vì nhiều tin hỏng do mạng, database hoặc worker khởi động lại giữa chừng', false],
+  ])('phân loại lỗi hạ tầng: %s ⇒ %s', (last_error, expected) => {
+    expect(isTransportFailure({ status: 'failed', last_error })).toBe(expected);
+  });
+
+  it('lỗi Zalo từ chối (không do mạng) không làm dừng đợt dù mang tiền tố UNKNOWN_EFFECT', async () => {
+    const ids = groupPost('group-1', ['A', 'B', 'C', 'D']);
+    connect();
+    vi.setSystemTime(START + 30 * 60_000);
+    ids.slice(0, 6).forEach((id, i) => dead(id, i % 2
+      ? 'PROVIDER_NOT_ADMITTED: lease, tài khoản hoặc job đã thay đổi'
+      : 'UNKNOWN_EFFECT: cần đối soát, không tự gửi lại. Chỉ trưởng và phó nhóm được gửi tin', i));
+    await drain();
+    expect(fake.tables.zalo_automation_runs).toEqual([]);
+    expect(fake.state.admitted).toEqual(ids.slice(6));
   });
 
   it('không dừng khi lỗi mạng chưa đủ ngưỡng hay lỗi không do mạng, không đụng đợt khác và tin người gõ', async () => {

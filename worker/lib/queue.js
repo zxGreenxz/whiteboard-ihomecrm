@@ -28,7 +28,7 @@ import { LOCK_NOTICE_GAP_MS, lockNoticeKey } from './room-lock-notice.js';
 import { finalizeSend, sendReceipt } from './send-finalization.js';
 import { deliverSaleAdvice } from './sale-advice-channel.js';
 import { finishObsoletePresence, nextSessionWait, presenceDeadline, wakeSessionJobs } from './queue-session.js';
-import { saleBatchGate } from './sale-batch-guard.js';
+import { saleBatchHealthGate, saleBatchOrderGate } from './sale-batch-guard.js';
 
 async function jobDone(jobId, extra = {}) {
   const { data, error } = await sb.from('zalo_send_queue')
@@ -329,6 +329,10 @@ export async function processJob(job) {
       }
       return;
     }
+    // Sale-batch order (sale-batch-guard.js): a restart must not let a later room
+    // overtake an earlier one. Checked before the costly content validation.
+    const order = await saleBatchOrderGate(sb, job);
+    if (order) { await deferJob(job, order.reason, false, order.until); return; }
     const automation = await validateAutomationDelivery(job);
     if (!automation.ok) {
       if (automation.restartBatch) { await stopStaleBatch(job); return; }
@@ -336,11 +340,11 @@ export async function processJob(job) {
       else await jobFail(job, automation.reason, { claimed: false });
       return;
     }
-    // Sale-batch order and auto-stop (sale-batch-guard.js): a restart must not let a
-    // later room overtake an earlier one, nor keep sending fragments to other groups.
-    const batchGate = await saleBatchGate(sb, job);
-    if (batchGate) {
-      if (batchGate.defer) await deferJob(job, batchGate.reason, false, batchGate.until);
+    // Sale-batch auto-stop: many infrastructure failures must not keep sending
+    // fragments to the groups that have not received the batch yet.
+    const health = await saleBatchHealthGate(sb, job);
+    if (health) {
+      if (health.defer) await deferJob(job, health.reason, false, health.until);
       return;
     }
     if (!await roomPartReady(job)) return;
