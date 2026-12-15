@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useCreateInvoice, useExcessAmount } from '@/hooks/useInvoices';
-import type { InvoiceFormData, PreviousDebtSource } from '@/types/invoice';
+import type { InvoiceFormData } from '@/types/invoice';
 import { isContractInEffect } from '@/types/contract';
 import { useContracts } from '@/hooks/useContracts';
 import { useVehicles } from '@/hooks/useVehicles';
@@ -25,7 +25,7 @@ import { useBuildingServices } from '@/hooks/useBuildingServices';
 import { supabase } from '@/integrations/supabase/client';
 import { getSessionUser } from "@/lib/authSession";
 import { useToast } from '@/hooks/use-toast';
-import { computePreviousDebt, getContractDiscountSlot } from '@/lib/invoiceHelpers';
+import { getContractDiscountSlot } from '@/lib/invoiceHelpers';
 import { useInvoiceRentSupport } from '@/hooks/invoices/useInvoiceRentSupport';
 import { useRoomTransferInvoiceRents } from '@/hooks/invoices/useRoomTransferInvoiceRents';
 import { transferRentMismatch } from '@/lib/roomTransferInvoiceRent';
@@ -108,7 +108,6 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
   const [filterRoomId, setFilterRoomId] = useState<string>('');
   const [meterId, setMeterId] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<InvoiceEntryValues>(() => initialValues());
-  const [debtSources, setDebtSources] = useState<PreviousDebtSource[]>([]);
 
   const createMutation = useCreateInvoice({silent:true});
   const [submitError,setSubmitError]=useState<string|null>(null);
@@ -341,33 +340,6 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
   });
   const {data:existingInvoice}=existingQuery;
 
-  // Nợ cũ — auto-fill khi đổi contract; user chỉnh tay sẽ set overridden, không ghi đè.
-  const debtQuery = useQuery({
-    meta:{errorDisplay:"inline",label:"nợ cũ của hợp đồng"},
-    queryKey: ['compute-previous-debt', watchedContractId],
-    enabled: !!watchedContractId,
-    queryFn: () => computePreviousDebt(watchedContractId),
-    staleTime: 5_000,
-  });
-  const {data:previousDebtBreakdown,isFetching:isLoadingDebt,refetch:refetchDebt}=debtQuery;
-
-  useEffect(() => {
-    if (!watchedContractId) return;
-    if (!previousDebtBreakdown) return;
-    if (watch('previous_debt_overridden')) return;
-    seed({ previous_debt: previousDebtBreakdown.total });
-    setDebtSources(previousDebtBreakdown.sources);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchedContractId, previousDebtBreakdown]);
-
-  const handleReloadPreviousDebt = async () => {
-    const { data } = await refetchDebt();
-    if (data) {
-      seed({ previous_debt: data.total, previous_debt_overridden: false });
-      setDebtSources(data.sources);
-    }
-  };
-
   // Credit auto-fill discount + Khuyến mãi HĐ (tháng X/Y).
   const creditQuery=useExcessAmount(watchedContractId);
   const {data:creditBalance=0}=creditQuery;
@@ -380,7 +352,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
   });
 
   const {data:discountSlot}=discountQuery;
-  const sources=[contractsQuery,buildingsQuery,roomsQuery,...(watchedContractId?[servicesQuery,vehiclesQuery,existingQuery,debtQuery,creditQuery,discountQuery,transferRents]:[])];
+  const sources=[contractsQuery,buildingsQuery,roomsQuery,...(watchedContractId?[servicesQuery,vehiclesQuery,existingQuery,creditQuery,discountQuery,transferRents]:[])];
   const sourcesUnavailable=sources.some(query=>query.isError||query.isLoading||query.data===undefined)||transferRents.isFetching||!!rentError||meterLoading||!!meterError;
 
   useEffect(() => {
@@ -417,7 +389,6 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
   const handleClose = () => {
     reset(initialValues());
     setBaseline(initialValues());
-    setDebtSources([]);
     setFilterBuildingId('');
     setFilterRoomId('');
     setMeterId(null);
@@ -449,8 +420,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
       billing_month: data.billing_month, issue_date: data.issue_date, due_date: data.due_date,
       notes: data.notes || null, discount_amount: discountAmount, discount_notes: data.discount_notes?.trim() || null,
       applied_credit: appliedCredit, electricity_prev_overridden: !!data.prev_reading_overridden,
-      prepaid_amount: 0, previous_debt: data.previous_debt || 0,
-      previous_debt_sources: data.previous_debt_overridden ? [] : debtSources, items,
+      prepaid_amount: 0, previous_debt: 0, previous_debt_sources: [], items,
     };
     try {
       const prepared = await support.prepare(invoiceFormData, { readbackOnly: reconcileRequired || sourcesUnavailable });
@@ -655,12 +625,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
       }
       pricing={pricing}
       meterId={meterId}
-      debt={{
-        sources: debtSources,
-        loading: isLoadingDebt,
-        canReload: !!watchedContractId,
-        onReload: handleReloadPreviousDebt,
-      }}
+      debt={{ sources: [], locked: true, loading: false, canReload: false, onReload: () => {} }}
       creditBalance={watchedContractId ? creditBalance : 0}
       defaultDepositAmount={Number(selectedContract?.total_deposit) || 0}
       ready={!!selectedContract}

@@ -9,7 +9,6 @@
 
 import { supabase } from '@/integrations/supabase/client';
 import { generateInvoiceNumber } from './codeGenerator';
-import type { PreviousDebtSource } from '@/types/invoice';
 import { readInvoiceRentSupportPlan } from './invoiceRentSupport';
 import { buildCustomerSupportMonths } from './rentSupport';
 import { withOrg } from './orgPayload';
@@ -238,119 +237,6 @@ export function allocateDepositPortion(opts: {
   const revenuePortion = Math.min(paymentAmount, revenueRemaining);
   const depositPortion = paymentAmount - revenuePortion;
   return { depositPortion, revenuePortion };
-}
-
-export interface PreviousDebtBreakdown {
-  total: number;
-  sources: PreviousDebtSource[];
-}
-
-export interface ComputePreviousDebtOptions {
-  /** Khi edit HĐ hiện có, loại trừ chính HĐ đó khỏi nguồn nợ. */
-  excludeInvoiceId?: string;
-}
-
-/**
- * Tính nợ cũ cho một hợp đồng = Remaining của các HĐ APPROVED/PARTIAL_PAID/
- * OVERDUE (loại bỏ residual < ngưỡng).
- *
- * LƯU Ý: KHÔNG còn gộp "cọc còn thiếu" vào nợ cũ (đường rò rỉ cũ → cọc lọt
- * vào KQKD khi thu hoá đơn). Cọc thiếu theo dõi ở contracts.deposit_remaining.
- *
- * Trả về breakdown để UI hiển thị tooltip + lưu vào invoices.previous_debt_sources.
- */
-export async function computePreviousDebt(
-  contractId: string,
-  opts: ComputePreviousDebtOptions = {},
-): Promise<PreviousDebtBreakdown> {
-  if (!contractId) return { total: 0, sources: [] };
-
-  const sources: PreviousDebtSource[] = [];
-
-  // 1) HĐ cũ chưa tất toán — fetch kèm items/room/building/notes/previous_debt_sources
-  // để build title khớp + tránh double-count.
-  const { getInvoiceTitle } = await import('./invoiceUtils');
-  let invoicesQuery = (supabase
-    .from('invoices') as any)
-    .select(`
-      id, invoice_number, billing_month, total_amount, paid_amount, status, notes,
-      previous_debt, previous_debt_sources,
-      room:rooms!invoices_room_id_fkey (id, name),
-      building:buildings!invoices_building_id_fkey (id, name),
-      invoice_items (id, type, description)
-    `)
-    .eq('contract_id', contractId)
-    .is('deleted_at', null)
-    .in('status', ['APPROVED', 'PARTIAL_PAID', 'OVERDUE']);
-  if (opts.excludeInvoiceId) {
-    invoicesQuery = invoicesQuery.neq('id', opts.excludeInvoiceId);
-  }
-  const { data: oldInvoices, error:oldInvoicesError } = await invoicesQuery;
-  if(oldInvoicesError) throw oldInvoicesError;
-
-  // Build set "đã được HĐ khác carry-over" để không cộng đúp:
-  //  - carriedInvoiceIds: HĐ X xuất hiện trong previous_debt_sources của HĐ Y
-  //    (mở) → HĐ X không tính riêng nữa.
-  //  - Fallback: nếu HĐ Y có previous_debt > 0 nhưng previous_debt_sources rỗng
-  //    (legacy hoặc user chỉnh tay) → coi tất cả HĐ cũ hơn Y (billing_month < Y)
-  //    đã bị carry bởi Y, tránh double-count.
-  const carriedInvoiceIds = new Set<string>();
-  const allInvs = (oldInvoices ?? []) as any[];
-  for (const inv of allInvs) {
-    const srcs = Array.isArray(inv.previous_debt_sources) ? inv.previous_debt_sources : [];
-    for (const s of srcs) {
-      if (s?.type === 'invoice' && s?.id) carriedInvoiceIds.add(String(s.id));
-    }
-  }
-  // Fallback dedup: HĐ có previous_debt > 0 nhưng sources rỗng → suy luận
-  // tất cả HĐ cùng contract có billing_month nhỏ hơn đã được carry.
-  for (const inv of allInvs) {
-    const prevDebt = Number(inv.previous_debt) || 0;
-    const srcs = Array.isArray(inv.previous_debt_sources) ? inv.previous_debt_sources : [];
-    if (prevDebt > 0 && srcs.length === 0) {
-      for (const older of allInvs) {
-        if (older.id !== inv.id && (older.billing_month ?? '') < (inv.billing_month ?? '')) {
-          carriedInvoiceIds.add(String(older.id));
-        }
-      }
-    }
-  }
-
-  for (const inv of allInvs) {
-    if (carriedInvoiceIds.has(String(inv.id))) continue;
-    const remaining = (Number(inv.total_amount) || 0) - (Number(inv.paid_amount) || 0);
-    if (remaining < PREVIOUS_DEBT_ROUND_THRESHOLD) continue;
-    const label = getInvoiceTitle(inv);
-    sources.push({
-      type: 'invoice',
-      id: inv.id,
-      amount: remaining,
-      label,
-    });
-  }
-
-  // 2) Cọc còn thiếu — KHÔNG còn đẩy vào "Nợ cũ" của hoá đơn doanh thu.
-  // (Đường rò rỉ cũ: cọc gộp vào hoá đơn → khi thu bị tính nhầm vào KQKD.)
-  // Cọc thiếu nay theo dõi ở contracts.deposit_remaining + trang /deposits;
-  // thu cọc bằng phiếu thu cọc riêng (hạng mục "Tiền cọc", is_deposit).
-
-  const total = sources.reduce((sum, s) => sum + (s.amount || 0), 0);
-  return { total, sources };
-}
-
-/**
- * Get previous debt for a contract (legacy wrapper)
- *
- * @param _userId - User ID (deprecated, kept for backward compat)
- * @param contractId - Contract ID
- * @returns Previous debt amount
- */
-export async function getPreviousDebt(
-  _userId: string,
-  contractId: string
-): Promise<number> {
-  const { total } = await computePreviousDebt(contractId);
-  return total;
 }
 
 // =============================================

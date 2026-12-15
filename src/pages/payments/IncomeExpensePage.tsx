@@ -3,7 +3,9 @@ import { QuickExpenseFeedback, QuickExpenseToolbar } from '@/components/income-e
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
 import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { canUse } from "@/lib/permissionPages";
+import { Link, useSearchParams } from "react-router-dom";
 import MainLayout from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,6 +58,7 @@ const EMPTY_FILTERS: IncomeExpenseFilters = EMPTY_INCOME_EXPENSE_FILTERS;
 const FILTERS_STORAGE_KEY = "flt:income-expense:filters";
 
 const IncomeExpenseDesktopPage = () => {
+  const { data: permissions } = useMyPermissions();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Giữ qua F5 (sessionStorage); param trên URL vẫn THẮNG nhờ effect deep-link.
@@ -355,6 +358,9 @@ const IncomeExpenseDesktopPage = () => {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56">
+              {canUse(permissions, "thu_tien", "collect") && <DropdownMenuItem asChild>
+                <Link to="/thu-tien">Thu hoá đơn theo hợp đồng</Link>
+              </DropdownMenuItem>}
               <DropdownMenuItem onClick={handleAddVoucher}>
                 <FileText className="h-4 w-4 mr-2" />
                 Thêm phiếu lẻ

@@ -1,3 +1,4 @@
+import { refreshCollection } from '@/lib/collectionInvalidation';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
 import {FinancialWorkflowError,workflowErrorMessage} from '@/lib/financialWorkflow';
 import {financialReadRows} from '@/lib/financialReadValidation';
@@ -231,6 +232,7 @@ export const useCancelIncomeVoucher = () => {
       return data as unknown as CancelIncomeVoucherResult;
     },async()=>({outcome:'not-written',serverDedupesRequestKey:true})),
     onSuccess: (data) => {
+      refreshCollection(queryClient);
       for (const key of INVALIDATE_KEYS) {
         queryClient.invalidateQueries({ queryKey: key as unknown as string[] });
       }

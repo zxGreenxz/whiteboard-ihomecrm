@@ -210,6 +210,7 @@ export default function ProfitLockTab({ organizations }: ProfitLockTabProps) {
   const [selectionError, setSelectionError] = useState("");
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [overallReasonError, setOverallReasonError] = useState<string | null>(null);
+  const [confirmedScope, setConfirmedScope] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetGuard, setResetGuard] = useState<{
@@ -461,6 +462,8 @@ export default function ProfitLockTab({ organizations }: ProfitLockTabProps) {
     checks: lockChecks.checks,
   });
   const precheckSignature = lockPrecheckSignature(targetBuildingIds, lockChecks.checks, precheck.status);
+  const closeScope = JSON.stringify([organizationId, period, targetBuildingIds, preview?.source_hash, precheckSignature]);
+  const changes = preview?.changes?.filter(row => targetBuildingIds.includes(row.building_id)) ?? [];
   const precheckAcked = !precheck.needsAck || precheckAck === precheckSignature;
   const closeAction = useMemo(
     () => resolveCloseAction(selectedRows),
@@ -837,10 +840,16 @@ export default function ProfitLockTab({ organizations }: ProfitLockTabProps) {
     }
     // Mỗi lần mở hộp phải tick lại "đã xem" cảnh báo chi cố định (không nhớ từ lượt trước).
     setPrecheckAck(null);
+    setConfirmedScope(closeScope);
     setConfirmOpen(true);
   };
 
   const confirmClose = async () => {
+    if (confirmedScope !== closeScope || previewInputPending || previewQuery.isFetching || previewStale) {
+      setConfirmOpen(false);
+      toast.info("Nguồn hoặc phạm vi đã đổi. Xem lại trước khi chốt.");
+      return;
+    }
     if (!preview || sourceUnavailable) return;
     // Lưới mềm F20: đang dò thì chờ; còn cảnh báo thì phải tick "đã xem" (không chặn cứng).
     if (precheck.blocksConfirm || !precheckAcked) return;
@@ -1939,6 +1948,18 @@ export default function ProfitLockTab({ organizations }: ProfitLockTabProps) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {/* Rà 21/10 F20: dò chi cố định cho đúng các nhà sắp chốt — lưới MỀM, tick là chốt được. */}
+          {changes.length > 0 && <details className="text-sm">
+            <summary className="cursor-pointer font-medium">So với bản chốt gần nhất · {changes.length} dòng</summary>
+            <p>Chi trong tháng là phiếu đã duyệt theo ngày chi. Đối chiếu lương và kỳ đã trả trước khi chi phần chênh lệch.</p>
+            <ul className="max-h-52 space-y-2 overflow-auto py-2">
+              {changes.map(change => <li key={[change.building_id, change.kind, change.ref].join('/')}>
+                {previewRows.find(r => r.building_id === change.building_id)?.building_name} · {change.kind} · {change.caption}
+                <small className="block break-all">{change.ref}</small>
+                {change.kind !== "Chi trong tháng" && <>{formatCurrency(change.prior)} → </>}
+                {formatCurrency(change.current_value)}
+              </li>)}
+            </ul>
+          </details>}
           <div className="space-y-2 text-sm" data-testid="profit-lock-precheck">
             {precheck.status === "loading" && (
               <p className="text-muted-foreground">Đang dò chi cố định của các nhà sắp chốt…</p>

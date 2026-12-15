@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
-// Mode Excel: cột «Thu thêm» (một dòng «Khoản thu thêm» như form lẻ) và ô «Nợ cũ» chỉ do máy tính.
+// Thu thêm là một dòng mới, nợ cũ giữ nguyên trên hoá đơn nguồn.
 // Án lệ 12/2026: ô Nợ cũ gõ tay được ⇒ khoản thu thêm bị nhét vào nợ cũ ⇒ hoá đơn không thu được tiền.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ExcelInvoiceDialog from '../ExcelInvoiceDialog';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const api = vi.hoisted(() => ({ load: vi.fn(), debt: vi.fn(), create: vi.fn(), toast: vi.fn() }));
+const api = vi.hoisted(() => ({ load: vi.fn(), create: vi.fn(), toast: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: async () => ({ data: {}, error: null }) } }));
-vi.mock('@/hooks/invoices/useExcelInvoiceData', async original => ({ ...await original<typeof import('@/hooks/invoices/useExcelInvoiceData')>(), fetchExcelInvoiceSource: api.load, fetchPreviousDebtForContract: api.debt }));
+vi.mock('@/hooks/invoices/useExcelInvoiceData', async original => ({ ...await original<typeof import('@/hooks/invoices/useExcelInvoiceData')>(), fetchExcelInvoiceSource: api.load }));
 vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: () => ({ mutateAsync: api.create, isPending: false }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org1' }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [{ id: 'b1', name: 'Toà A' }, { id: 'b2', name: 'Toà B' }] }) }));
@@ -26,7 +26,7 @@ const oldInvoice = (amount: number) => ({ type: 'invoice', id: 'old-1', amount, 
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 beforeEach(() => {
-  api.load.mockReset(); api.debt.mockReset(); api.create.mockReset().mockResolvedValue({ id: 'created' }); api.toast.mockClear();
+  api.load.mockReset(); api.create.mockReset().mockResolvedValue({ id: 'created' }); api.toast.mockClear();
   vi.stubGlobal('PointerEvent', MouseEvent); HTMLElement.prototype.scrollIntoView = vi.fn(); HTMLElement.prototype.hasPointerCapture = vi.fn(() => false); HTMLElement.prototype.releasePointerCapture = vi.fn();
 });
 
@@ -44,13 +44,12 @@ async function load(building: string, room: string) {
 const rowOf = (room: string) => screen.getByText(room).closest('tr')!;
 const money = (text: string | null | undefined) => Number((text ?? '').replace(/\D/g, ''));
 const rowTotal = (room: string) => money(rowOf(room).querySelector('td:last-child span')?.textContent);
-const debtShown = (room: string) => screen.getByLabelText(`Nợ cũ phòng ${room}`).textContent;
 
 it('đặt cột Thu thêm sau Phí Dịch Vụ, trước Giảm trừ', async () => {
   api.load.mockResolvedValue(source('P101', 'c1'));
   open(); await load('Toà A', 'P101');
   const headers = Array.from(document.querySelectorAll('thead th')).map(th => th.textContent);
-  expect(headers.slice(headers.indexOf('Phí Dịch Vụ'), headers.indexOf('Phí Dịch Vụ') + 4)).toEqual(['Phí Dịch Vụ', 'Thu thêm', 'Giảm trừ', 'Nợ cũ']);
+  expect(headers.slice(headers.indexOf('Phí Dịch Vụ'), headers.indexOf('Phí Dịch Vụ') + 4)).toEqual(['Phí Dịch Vụ', 'Thu thêm', 'Giảm trừ', 'Tổng']);
   expect(rowOf('P101').children).toHaveLength(headers.length);
 });
 
@@ -72,46 +71,22 @@ it('thu thêm cộng vào tổng, thiếu nội dung thì báo tại dòng và k
   expect(items.filter(item => item.type === 'OTHER')).toEqual([expect.objectContaining({ type: 'OTHER', accounting_class: 'REVENUE', description: 'Phí gửi xe', unit_price: 700_000, quantity: 1, coefficient: 1 })]);
 });
 
-it('ô Nợ cũ không gõ được; chỉ bỏ khỏi hoá đơn (về 0, nguồn rỗng) hoặc lấy lại số máy tính', async () => {
-  const debt = { total: 500_000, sources: [oldInvoice(500_000)] };
-  api.load.mockResolvedValue(source('P101', 'c1', debt));
-  api.debt.mockResolvedValue(debt);
+it.each([500_000, 400_000])('không mang nợ kỳ cũ sang từ bộ nhớ cũ, kể cả khi nguồn ghi %s', async amount => {
+  api.load.mockResolvedValue(source('P101', 'c1', { total: 500_000, sources: [oldInvoice(amount)] }));
   open(); await load('Toà A', 'P101');
-  expect(money(debtShown('P101'))).toBe(500_000);
-  expect(screen.getByLabelText('Nợ cũ phòng P101').closest('td')!.querySelector('input')).toBeNull();
-  fireEvent.click(screen.getByLabelText('Bỏ nợ cũ khỏi hoá đơn phòng P101'));
-  expect(money(debtShown('P101'))).toBe(0);
-  expect(within(rowOf('P101')).getByText('Đã bỏ khỏi hoá đơn này')).toBeTruthy();
-  fireEvent.click(screen.getByLabelText('Lấy lại nợ cũ máy tính phòng P101'));
-  await waitFor(() => expect(money(debtShown('P101'))).toBe(500_000));
-  expect(api.debt).toHaveBeenCalledWith('c1');
-  expect(within(rowOf('P101')).queryByText('Đã bỏ khỏi hoá đơn này')).toBeNull();
-  fireEvent.click(screen.getByLabelText('Bỏ nợ cũ khỏi hoá đơn phòng P101'));
+  expect(screen.queryByLabelText('Nợ cũ phòng P101')).toBeNull();
+  expect(screen.queryByLabelText('Lấy lại nợ cũ máy tính phòng P101')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Tạo 1 hoá đơn' }));
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
   expect(api.create.mock.calls[0][0]).toMatchObject({ previous_debt: 0, previous_debt_sources: [] });
 });
 
-it('nợ cũ lệch nguồn bị chặn khi dựng dữ liệu; biên nhận của dòng nói đúng lý do, không phải câu chung', async () => {
-  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-  api.load.mockResolvedValue(source('P101', 'c1', { total: 500_000, sources: [oldInvoice(400_000)] }));
-  open(); await load('Toà A', 'P101');
-  fireEvent.click(screen.getByRole('button', { name: 'Tạo 1 hoá đơn' }));
-  const receipt = await screen.findByText(/P101: Nợ cũ .* không khớp các khoản nợ máy tính/);
-  expect(receipt.closest('[role="status"]')).toBeTruthy();
-  expect(within(rowOf('P101')).getByText(/không khớp các khoản nợ máy tính/)).toBeTruthy();
-  expect(document.body.textContent).not.toContain('Chưa xác định được nguyên nhân');
-  expect(api.create).not.toHaveBeenCalled();
-  errors.mockRestore();
-});
-
-it('nợ cũ tải lại về muộn sau khi đổi toà không ghi nhầm vào dòng của toà mới', async () => {
-  api.load.mockImplementation(async (building: string) => building === 'b1' ? source('A-101', 'cA') : source('B-101', 'cB'));
-  let finish!: (value: Debt) => void;
-  api.debt.mockReturnValue(new Promise<Debt>(done => { finish = done; }));
+it('đổi toà không kéo khoản nợ của toà khác vào hoá đơn mới', async () => {
+  api.load.mockImplementation(async (building: string) => building === 'b1'
+    ? source('A-101', 'cA', { total: 999_000, sources: [oldInvoice(999_000)] }) : source('B-101', 'cB'));
   open(); await load('Toà A', 'A-101');
-  fireEvent.click(screen.getByLabelText('Lấy lại nợ cũ máy tính phòng A-101'));
   await load('Toà B', 'B-101');
-  await act(async () => finish({ total: 999_000, sources: [oldInvoice(999_000)] }));
-  expect(money(debtShown('B-101'))).toBe(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo 1 hoá đơn' }));
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.create.mock.calls[0][0]).toMatchObject({ contract_id: 'cB', previous_debt: 0, previous_debt_sources: [] });
 });

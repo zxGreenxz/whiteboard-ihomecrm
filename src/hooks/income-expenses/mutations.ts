@@ -1,3 +1,4 @@
+import { refreshCollection } from '@/lib/collectionInvalidation';
 import {recordDepositIncome} from '@/lib/depositIncomeRpc';
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -268,6 +269,7 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
       return compat.data;
     },
     onSuccess: (data) => {
+      refreshCollection(queryClient);
       queryClient.invalidateQueries({ queryKey: ["income-expenses"] });
       for (const key of ['deposit-income-hold','room-reservations','orphan-deposit-vouchers','reservation-deposits','reservation-hold-deadlines','rooms','sale-room-inventory','phong-trong']) {
         void queryClient.invalidateQueries({queryKey:[key]});

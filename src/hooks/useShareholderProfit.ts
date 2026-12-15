@@ -109,6 +109,9 @@ export interface ProfitClosePreviewRow {
 }
 
 export interface ProfitClosePreview {
+  changes?: Array<{
+    building_id: string; kind: string; ref: string; caption: string; prior: number; current_value: number;
+  }>;
   organization_id: string;
   period_month: string;
   source_hash: string;

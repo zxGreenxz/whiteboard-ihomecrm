@@ -28,7 +28,7 @@ export function CollectSummaryBar({
     <button type="button" className="cs clickable" onClick={onOpenReport}>
       <div className="cs-item">
         <span className="cs-dot" style={{ background: 'var(--c-paid)' }} />
-        <span className="cs-k">Đã thu</span>
+        <span className="cs-k">Đã trả</span>
         {loading ? <VachSo /> : <span className="cs-v paid">{fmtShort(collectedSum)}</span>}
         {loading ? <VachPhong /> : <span className="cs-p">· {paidRooms}P</span>}
       </div>

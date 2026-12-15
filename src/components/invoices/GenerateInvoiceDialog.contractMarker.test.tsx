@@ -17,7 +17,7 @@ vi.mock('@/hooks/useVehicles', () => ({ useVehicles: () => ({ data: { data: [] }
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org1' }) }));
-vi.mock('@/lib/invoiceHelpers', () => ({ computePreviousDebt: async () => ({ total: 0, sources: [] }),
+vi.mock('@/lib/invoiceHelpers', () => ({
   getContractDiscountSlot: async () => ({ applicable: false, amountPerMonth: 0, supportRevision: null }) }));
 vi.mock('@/components/ui/select', async original => {
   const actual = await original<typeof import('@/components/ui/select')>();

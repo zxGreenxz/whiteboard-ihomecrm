@@ -45,6 +45,7 @@ import {
   useInvoiceTenders,
   type ChangeCollectionMethodTender,
 } from '@/hooks/useCollectionTenders';
+import { ReceiptUndoPreview, useReceiptUndoPreview } from './ReceiptUndoPreview';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
 import { useIsSuperAdmin } from '@/hooks/useIsAdmin';
@@ -257,7 +258,7 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
       void focusFirstError({undoReason:message},{root:undoRoot.current});
       return;
     }
-    if (confirmTarget?.collection_id && (eligibilityQuery.isError || !confirmEligibility)) return;
+    if (confirmTarget?.collection_id && (eligibilityQuery.isError || !confirmEligibility || !undoPreview.data)) return;
     setReasonError(null); setUndoError(null);
     const target = (payments ?? []).find((payment) => payment.id === confirmDeleteId);
     if (!target) return;
@@ -304,15 +305,6 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
 
   const confirmTarget = (payments ?? []).find((p) => p.id === confirmDeleteId);
   const confirmIdx = (payments ?? []).findIndex((p) => p.id === confirmDeleteId);
-  const confirmCollectionPayments = confirmTarget?.collection_id
-    ? (payments ?? []).filter((payment) => payment.collection_id === confirmTarget.collection_id)
-    : confirmTarget
-      ? [confirmTarget]
-      : [];
-  const confirmAmount = confirmCollectionPayments.reduce(
-    (sum, payment) => sum + payment.collected_amount,
-    0,
-  );
 
   // Đợt 5: hỏi server TRƯỚC để hộp xác nhận nói đúng chuyện sắp xảy ra — huỷ
   // tại chỗ (không sinh phiếu) hay sinh phiếu đối ứng — và để chặn ngay tại
@@ -325,7 +317,7 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
     ? reversalEligibility?.[confirmTarget.collection_id]
     : undefined;
   const confirmBlocked = confirmEligibility?.mode === 'BLOCKED';
-  const confirmInPlace = confirmEligibility?.mode === 'IN_PLACE_CANCEL';
+  const undoPreview = useReceiptUndoPreview('collection', confirmBlocked ? null : confirmTarget?.collection_id);
 
   if (!invoice) return null;
 
@@ -713,19 +705,18 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
             <AlertDialogDescription>
               {confirmBlocked ? (
                 COLLECTION_BLOCK_TEXT[confirmEligibility?.reason_code ?? 'UNKNOWN']
+              ) : confirmTarget?.collection_id ? (
+                <>
+                  <ReceiptUndoPreview preview={undoPreview} />
+                  {undoPreview.data && <span className="mt-1 block">
+                    Hoá đơn đang xem có {(payments ?? []).filter(p => p.collection_id === confirmTarget.collection_id).length} dòng TM/TK/TT trong lần thu này.
+                  </span>}
+                </>
               ) : confirmTarget ? (
                 <>
-                  Bạn sắp hoàn tác {confirmTarget.collection_id ? 'toàn bộ lần thu chứa phiếu' : 'phiếu thanh toán cũ'}
-                  {confirmIdx >= 0 ? ` #${confirmIdx + 1}` : ''}{' '}
-                  <span className="font-semibold text-emerald-700">
-                    {fmtVND(confirmAmount)}
-                  </span>{' '}
-                  {confirmTarget.collection_id
-                    ? `tiền đã thu giữ (${confirmCollectionPayments.length} dòng TM/TK/TT). `
-                    : `(${confirmTarget.payment_method}). `}
-                  {confirmInPlace
-                    ? 'Phiếu thu sẽ chuyển sang ĐÃ HUỶ và tiền trừ thẳng khỏi sổ quỹ — không sinh thêm phiếu đối ứng nào trong danh sách thu chi.'
-                    : 'Hệ thống sẽ tạo phiếu chi đối ứng, giữ nguyên lịch sử gốc và tính lại số đã thu của hóa đơn.'}
+                  Bạn sắp hoàn tác phiếu thanh toán cũ
+                  {confirmIdx >= 0 ? ` #${confirmIdx + 1}` : ''} {fmtVND(confirmTarget.collected_amount)}
+                  {' '}({confirmTarget.payment_method}). Hệ thống sẽ tạo phiếu chi đối ứng và tính lại số đã thu của hoá đơn.
                 </>
               ) : (
                 'Hệ thống sẽ hoàn tác khoản thu và tính lại số đã thu của hóa đơn.'
@@ -765,7 +756,7 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
                   e.preventDefault();
                   handleConfirmDelete();
                 }}
-                disabled={deletePayment.isPending || uncertainIds.has(confirmDeleteId??"") || (!!confirmTarget?.collection_id && (eligibilityQuery.isError || !confirmEligibility))}
+                disabled={deletePayment.isPending || uncertainIds.has(confirmDeleteId??"") || (!!confirmTarget?.collection_id && (eligibilityQuery.isError || !confirmEligibility || !undoPreview.data))}
                 className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
               >
                 {deletePayment.isPending ? (

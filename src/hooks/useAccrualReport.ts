@@ -76,6 +76,10 @@ export interface AccrualReportResult {
   pendingCount: number;
 }
 
+type PartsReader = (name: 'profit_non_cash_parts_v1', args: {
+  p_start: string; p_end: string; p_buildings: string[] | null;
+}) => { order(column: string): { range(from: number, to: number): PromiseLike<unknown> } };
+
 type AccrualFilters = Pick<
   IncomeExpenseFilters,
   | "building_id"
@@ -105,7 +109,7 @@ const EMPTY: AccrualReportResult = {
 // LƯU Ý: `!inner` cũng loại phiếu KHÔNG có item nào → bù lại bằng truy vấn (3)
 // (ACCRUAL_SELECT_NOITEM) để không thất thoát total_amount của phiếu trống item.
 const ACCRUAL_SELECT = `
-  id, organization_id, updated_at, name, type, voucher_date, approval_status, counts_in_business_result, business_result_accounting, building_id, room_id, invoice_id,
+  id, organization_id, updated_at, name, type, voucher_date, has_profit_parts, approval_status, counts_in_business_result, business_result_accounting, building_id, room_id, invoice_id,
   building:buildings!income_expenses_building_id_fkey ( id, name ),
   room:rooms!income_expenses_room_id_fkey ( id, name ),
   items:income_expense_items!inner (
@@ -114,13 +118,9 @@ const ACCRUAL_SELECT = `
   )
 `;
 
-// Phiếu THU/CHI gắn hoá đơn: doanh thu ghi nhận theo KỲ CỦA HOÁ ĐƠN
-// (invoices.billing_month) — không theo ngày thu tiền. Lọc parent theo
-// billing_month qua embedded inner-join (1 giá trị → tránh `.in([hàng trăm id])`
-// như cách gom invoice_id). items KHÔNG `!inner`/không lọc kỳ → lấy mọi hạng mục
-// của phiếu (kỳ của item = ngày thu, không dùng để xếp tháng ở nhánh này).
+// Phiếu cũ theo tháng hoá đơn. Phiếu mới theo kỳ đã đóng dấu khi duyệt.
 const ACCRUAL_SELECT_INV = `
-  id, organization_id, updated_at, name, type, voucher_date, approval_status, counts_in_business_result, business_result_accounting, building_id, room_id, invoice_id, total_amount,
+  id, organization_id, updated_at, name, type, voucher_date, has_profit_parts, approval_status, counts_in_business_result, business_result_accounting, building_id, room_id, invoice_id, total_amount,
   building:buildings!income_expenses_building_id_fkey ( id, name ),
   room:rooms!income_expenses_room_id_fkey ( id, name ),
   invoice:invoices!income_expenses_invoice_id_fkey!inner ( billing_month ),
@@ -136,7 +136,7 @@ const ACCRUAL_SELECT_INV = `
 // (khớp nhánh b_noitem của fa_accrual_allocations). Chỉ cần items(id) để biết
 // rỗng hay không — phiếu có item đã được nhánh (1) xử lý.
 const ACCRUAL_SELECT_NOITEM = `
-  id, organization_id, updated_at, name, type, voucher_date, approval_status, counts_in_business_result, business_result_accounting, building_id, room_id, invoice_id, total_amount,
+  id, organization_id, updated_at, name, type, voucher_date, has_profit_parts, approval_status, counts_in_business_result, business_result_accounting, building_id, room_id, invoice_id, total_amount,
   building:buildings!income_expenses_building_id_fkey ( id, name ),
   room:rooms!income_expenses_room_id_fkey ( id, name ),
   items:income_expense_items ( id )
@@ -218,15 +218,13 @@ export const useAccrualMonthReport = (
           .range(from, to);
       };
 
-      // (2) Phiếu GẮN hoá đơn: xếp tháng theo billing_month của HOÁ ĐƠN (kỳ
-      // doanh thu) — KHÔNG theo ngày thu tiền. `invoice!inner` đã ràng invoice_id
-      // not null; lọc 1 giá trị billing_month.
-      const buildInvoice = (from: number, to: number) => {
+      const buildInvoice = (assigned: boolean) => (from: number, to: number) => {
         let q = supabase
           .from("income_expenses" as any)
           .select(ACCRUAL_SELECT_INV)
-          .is("deleted_at", null)
-          .eq("invoice.billing_month", month);
+          .is("deleted_at", null);
+        q = assigned ? q.eq("profit_recognition_month", firstOfMonth)
+          : q.is("profit_recognition_month", null).eq("invoice.billing_month", month);
         q = applyFilters(q);
         return q
           .order("voucher_date", { ascending: false })
@@ -262,11 +260,21 @@ export const useAccrualMonthReport = (
         return out;
       };
 
-      const candidates = await Promise.all([
-        fetchAll(buildNonInvoice),
-        fetchAll(buildInvoice),
+      // Phần quyết toán thay thế dòng phiếu tổng. Tiền giữ hộ chỉ vào KQKD khi được dùng.
+      const [plain, legacy, assigned, empty, split] = await Promise.all([
+        fetchAll(buildNonInvoice), fetchAll(buildInvoice(false)), fetchAll(buildInvoice(true)),
         fetchAll(buildNonInvoiceNoItem),
+        filters.type === 'EXPENSE' || filters.approval_status === 'UNAPPROVED' || filters.approval_status === 'CANCELLED'
+          ? [] : fetchAll((from, to) => (supabase.rpc as unknown as PartsReader)('profit_non_cash_parts_v1', {
+            p_start: firstOfMonth, p_end: firstOfMonth,
+            p_buildings: filters.building_id ? [filters.building_id] : filters.building_ids?.length ? filters.building_ids : null,
+          }).order('part_id').range(from, to)),
       ]);
+      const candidates = [plain, [...legacy, ...assigned], empty].map(group =>
+        group.filter(v => !v.has_profit_parts));
+      if (new Set([...legacy, ...assigned].map(v => v.id)).size !== legacy.length + assigned.length) {
+        throw new Error('Kỳ ghi nhận vừa đổi. Tải lại báo cáo.');
+      }
 
       // Quan hệ nhúng chỉ chọn ứng viên trong phạm vi hiện tại. Dùng cùng
       // reader với màn phiếu để không hiểu item bị ẩn/cắt thành item không tồn tại.
@@ -397,8 +405,7 @@ export const useAccrualMonthReport = (
         }
       }
 
-      // (2) Phiếu GẮN hoá đơn: doanh thu nhận TRỌN vào tháng kỳ hoá đơn
-      // (billing_month đã lọc = month), bất kể ngày thu. Kỳ hiển thị = tháng HĐ.
+      // Đã chọn theo kỳ được hưởng ở máy chủ.
       for (const voucher of inv) {
         const items = (voucher.items ?? []) as any[];
         for (const it of items) {
@@ -431,6 +438,21 @@ export const useAccrualMonthReport = (
         const amt = Number(voucher.total_amount);
         if (!amt) continue;
         pushRow(voucher, { id: voucher.id, income_expense_type: NOITEM_TYPE }, amt, null, null);
+      }
+      for (const x of split) {
+        // Khi xem toàn bộ phiếu, tiền dư đã nằm ở lần nhận gốc. Cấn dư không sinh thêm tiền.
+        if (!businessResultOnly && !x.replaces_voucher) continue;
+        if (filters.room_ids?.length ? !filters.room_ids.includes(x.room_id)
+          : filters.room_id && x.room_id !== filters.room_id) continue;
+        if (filters.building_ids?.length && !filters.building_ids.includes(x.building_id)) continue;
+        if (!x.part_id || !x.voucher_id || x.month !== firstOfMonth || !Number.isFinite(Number(x.amount)) || Number(x.amount) <= 0) {
+          throw new Error('Dòng phân bổ không hợp lệ. Cần đối chiếu trước khi chốt.');
+        }
+        pushRow({id:x.voucher_id, name:x.label, code:x.code, type:'INCOME', invoice_id:x.invoice_id,
+          room_id:x.room_id, room:{name:x.room_name}, building_id:x.building_id, building:{name:x.building_name},
+          voucher_date:x.voucher_date, approval_status:'APPROVED'},
+          { id:x.part_id, accounting_class:'PNL', income_expense_type:{name:x.label,category:null} },
+          Number(x.amount), firstOfMonth, lastOfMonth);
       }
 
       // §2.3: tách phần thuộc phiếu Chờ duyệt (đã nằm TRONG tổng) để hiển thị

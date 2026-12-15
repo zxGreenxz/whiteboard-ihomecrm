@@ -6,7 +6,7 @@ import ExcelInvoiceDialog from '../ExcelInvoiceDialog';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 const source = vi.hoisted(() => ({ load: vi.fn(), submit: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: async () => ({ data: {}, error: null }) } }));
-vi.mock('@/hooks/invoices/useExcelInvoiceData', () => ({ fetchExcelInvoiceSource: source.load, fetchPreviousDebtForContract: vi.fn(), useSubmitExcelInvoices: () => ({ submit: source.submit, isPending: false }) }));
+vi.mock('@/hooks/invoices/useExcelInvoiceData', () => ({ fetchExcelInvoiceSource: source.load, useSubmitExcelInvoices: () => ({ submit: source.submit, isPending: false }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [{ id: 'b1', name: 'Building' }] }) }));
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: [], isLoading: false, isError: false }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
@@ -111,9 +111,7 @@ it('keeps batch receipts with their rows and explains locked rooms across batche
   expectLockedReasons();
   expect(row('P103').textContent).not.toContain('Lỗi P103');
   expect(boxes()).toEqual(['false khoá', 'false khoá', 'true', 'false khoá']);
-  // Lỗi phụ của bảng cũ (tải lại nợ cũ hỏng) bị xoá khi tải lại thành công.
-  fireEvent.click(row('P103').querySelector('button[title="Tải lại nợ cũ tự động"]')!);
-  await waitFor(() => expect(dialogAlert()).not.toBeNull());
+  expect(row('P103').querySelector('button[title="Tải lại nợ cũ tự động"]')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Tải dữ liệu' }));
   await waitFor(() => expect(dialogAlert()).toBeNull());
   expectLockedReasons();

@@ -32,7 +32,7 @@ import InvoiceListToolbar from '@/components/invoices/InvoiceListToolbar';
 import InvoiceListTable from '@/components/invoices/InvoiceListTable';
 import { useInvoiceColumnVisibility } from '@/components/invoices/invoiceListColumns';
 import GenerateInvoiceDialog from '@/components/invoices/GenerateInvoiceDialog';
-import RecordPaymentDialog from '@/components/invoices/RecordPaymentDialog';
+import RecordPaymentDialog from '@/components/invoices/ContractPaymentDialog';
 import RecordRefundDialog from '@/components/invoices/RecordRefundDialog';
 import EditInvoiceDialog from '@/components/invoices/EditInvoiceDialog';
 import ExcelInvoiceDialog from '@/components/invoices/ExcelInvoiceDialog';

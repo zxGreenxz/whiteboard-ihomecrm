@@ -58,6 +58,7 @@ import { useConfirmContractReturn, useFinalizeContractExitCase, useUpdateContrac
 import type { ContractExitCase, ExitKind, ExitSettlementInput } from '@/lib/contractExitCases';
 import { ContractReturnStep } from './ContractReturnStep';
 import type { MeterBoundaryInput } from '@/lib/contractMeterBoundaries';
+import { hasTransferredDebt } from '@/lib/contractCollection';
 import { useUnpaidInvoices } from "@/hooks/useContracts";
 import { useExcessAmount } from "@/hooks/useInvoices";
 import { useAccounts } from "@/hooks/useAccounts";
@@ -149,7 +150,8 @@ export function TerminateDialog({
   const creditQuery = useExcessAmount(
     step === 2 ? contract.id : undefined
   );
-  const financeUnavailable = step === 2 && (
+  const needsReconciliation = invoiceQuery.data?.some(hasTransferredDebt);
+  const financeUnavailable = step === 2 && (needsReconciliation ||
     invoiceQuery.isPending || invoiceQuery.isError || creditQuery.isPending || creditQuery.isError ||
     invoiceQuery.data === undefined || creditQuery.data === undefined
   );
@@ -407,7 +409,9 @@ export function TerminateDialog({
         {earlyUnavailable && (earlyQuery.isError
           ? <p role="alert" className="text-sm text-destructive">Không tải được trường hợp trả phòng trước hạn. Đóng và mở lại hồ sơ để thử lại.</p>
           : <LoadingState label="trường hợp trả phòng" variant="inline" />)}
-        {financeUnavailable && (invoiceQuery.isError || creditQuery.isError
+        {financeUnavailable && (needsReconciliation
+          ? <p role="alert" className="text-red-700">Hợp đồng có nợ chuyển kỳ. Đối chiếu nợ gốc và giảm trừ trước khi thanh lý.</p>
+          : invoiceQuery.isError || creditQuery.isError
           ? <p role="alert" className="text-sm text-destructive">Không tải được công nợ và số dư khách hàng. Vui lòng tải lại trước khi quyết toán.</p>
           : <LoadingState label="công nợ và số dư khách hàng" rows={5} />)}
 

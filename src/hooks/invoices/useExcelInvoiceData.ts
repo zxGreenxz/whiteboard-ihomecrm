@@ -15,17 +15,14 @@ import { getSessionUser } from "@/lib/authSession";
 import { useCreateInvoice } from "@/hooks/useInvoices";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg } from "@/lib/orgPayload";
-import { computePreviousDebt } from "@/lib/invoiceHelpers";
 import {
   buildCreditByContract,
   buildInvoiceCountByContract,
   buildLastReadingByMeter,
-  buildPreviousDebtByContract,
   buildInvoiceFormData,
   dedupeContractsByRoom,
   type ExcelRowData,
   type RawContract,
-  type RawOldInvoice,
   type SubmitContext,
 } from "@/lib/excelInvoiceRows";
 import type { PreviousDebtSource } from "@/types/invoice";
@@ -149,26 +146,6 @@ export async function fetchExcelInvoiceSource(buildingId: string, period?: { mon
     invoiceCountByContract = buildInvoiceCountByContract(financialReadRows(allInvoices) as never);
   }
 
-  // 5) Nợ cũ per contract (carry-over 2 pass — logic trong lib).
-  let previousDebtByContract = new Map<string, { total: number; sources: PreviousDebtSource[] }>();
-  if (contractIds.length > 0) {
-    const { data: oldInvoices, error: e6 } = await supabase
-      .from("invoices")
-      .select(`
-        id, invoice_number, billing_month, total_amount, paid_amount, contract_id, status, notes,
-        previous_debt, previous_debt_sources,
-        room:rooms!invoices_room_id_fkey (id, name),
-        building:buildings!invoices_building_id_fkey (id, name),
-        invoice_items (id, type, description)
-      `)
-      .in("contract_id", contractIds)
-      .in("status", ["APPROVED", "PARTIAL_PAID", "OVERDUE"])
-      .is("deleted_at", null);
-    if (e6) throw e6;
-    previousDebtByContract = buildPreviousDebtByContract(
-      financialReadRows(oldInvoices) as unknown as RawOldInvoice[],
-    );
-  }
 
   return {
     billingSourcesByContract,
@@ -178,14 +155,10 @@ export async function fetchExcelInvoiceSource(buildingId: string, period?: { mon
     lastReading,
     creditByContract,
     invoiceCountByContract,
-    previousDebtByContract,
+    previousDebtByContract: new Map(),
   };
 }
 
-/** Re-fetch nợ cũ cho 1 contract (nút ↻ trên dòng). */
-export async function fetchPreviousDebtForContract(contractId: string) {
-  return computePreviousDebt(contractId);
-}
 
 export interface SubmitExcelResult {
   ok: number;

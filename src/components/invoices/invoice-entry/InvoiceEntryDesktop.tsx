@@ -526,7 +526,7 @@ export function InvoiceEntryDesktop(props: InvoiceEntryProps) {
             </div>
             <div className="rounded-[9px] border border-red-200 bg-red-50 px-[11px] py-[9px]">
               <div className="flex items-center gap-[9px]">
-                <span className="whitespace-nowrap text-[12.5px] font-semibold text-red-800">Nợ cũ kỳ trước</span>
+                <span className="whitespace-nowrap text-[12.5px] font-semibold text-red-800">{v.previous_debt ? 'Nợ chuyển trước đây' : 'Nợ cũ giữ ở hoá đơn gốc'}</span>
                 <div className="flex-1" />
                 {/* Nợ cũ do máy tính từ hoá đơn cũ chưa tất toán — không nhập tay (13/09). */}
                 <span

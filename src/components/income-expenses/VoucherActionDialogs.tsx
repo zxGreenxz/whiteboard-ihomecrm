@@ -1,6 +1,7 @@
 // Hộp xác nhận + form của MỘT bộ thao tác phiếu (useVoucherActions). Dời nguyên từ
 // IncomeExpensePage (28/10/2026) để Thu chi máy tính, Thu chi điện thoại và Báo cáo lợi nhuận
 // dùng chung đúng một bản — trước đó hai trang Thu chi mỗi trang một bản chép đã lệch nhau.
+import { VoucherReceiptUndo } from "@/components/invoices/ReceiptUndoPreview";
 import { CommissionReasonField } from "@/components/income-expenses/CommissionReasonField";
 import { RevisionComparison } from "@/components/income-expenses/RevisionSummary";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,18 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
   const approveTarget = approve.target;
   const postApprovedTarget = postApproved.target;
   const reverseTarget = reverse.target;
+  const cancelFooter = (ready: boolean) => (
+    <AlertDialogFooter>
+      <AlertDialogCancel>Đóng</AlertDialogCancel>
+      <AlertDialogAction
+        onClick={(event) => { event.preventDefault(); if (ready) void cancel.confirm(); }}
+        disabled={!ready || d.blockedVoucherId === cancel.target || !cancel.gate.canCancel || cancel.pending}
+        className="bg-red-600 hover:bg-red-700"
+      >
+        {cancel.posted ? "Huỷ phiếu và cập nhật sổ quỹ" : "Huỷ phiếu"}
+      </AlertDialogAction>
+    </AlertDialogFooter>
+  );
 
   return (
     <>
@@ -75,7 +88,9 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Xác nhận huỷ phiếu</AlertDialogTitle>
             <AlertDialogDescription>
-              {cancel.posted ? (
+              {cancel.isIncome && !cancel.gate.mode ? "Chưa xác minh được phạm vi huỷ. Tải lại phiếu trước khi tiếp tục."
+                : cancel.gate.mode === "COLLECTION" ? "Kiểm tra tất cả hoá đơn và sổ quỹ của lần thu trước khi huỷ."
+                : cancel.posted ? (
                 <>
                   Phiếu này <b>đã {cancel.isIncome ? "thu" : "chi"} tiền
                   thật</b>. Huỷ sẽ <b>trừ thẳng khoản này khỏi tồn quỹ</b> ngay,
@@ -91,16 +106,6 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {/* ĐỢT A: phiếu THU đi cửa riêng, huỷ CẢ ĐỢT THU nếu lần thu đó gồm nhiều phiếu (bộ
-              đếm toàn vẹn định nghĩa bất biến ở mức đợt thu, huỷ lẻ một phiếu sẽ kẹt cổng an
-              toàn của hệ thống). */}
-          {cancel.isIncome && cancel.gate.mode === "COLLECTION" && (
-            <p className="rounded-md bg-blue-50 px-2 py-1.5 text-xs text-blue-800">
-              Đây là khoản thu của một hoá đơn. Huỷ sẽ gỡ <b>cả lần thu đó</b>{" "}
-              (kể cả khi lần thu gồm nhiều phiếu ở nhiều sổ quỹ) và{" "}
-              <b>mở lại nợ trên hoá đơn</b> để thu lại.
-            </p>
-          )}
           {cancel.isIncome && cancel.gate.mode === "FORFEIT_PAIR" && (
             <p className="rounded-md bg-blue-50 px-2 py-1.5 text-xs text-blue-800">
               Phiếu này là một chân của cặp cấn cọc bỏ cọc — huỷ sẽ lật{" "}
@@ -147,16 +152,9 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
             </p>
           </div>
           {d.actionError && <p role="alert" className="text-sm text-destructive">{d.actionError}</p>}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Đóng</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(event) => { event.preventDefault(); void cancel.confirm(); }}
-              disabled={d.blockedVoucherId === cancel.target || !cancel.gate.canCancel || cancel.pending}
-              className="bg-red-600 hover:bg-red-700"
-            >
-              {cancel.posted ? "Huỷ phiếu và cập nhật sổ quỹ" : "Huỷ phiếu"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
+          {cancel.isIncome && cancel.gate.mode === "COLLECTION" && cancel.target && cancel.gate.canCancel
+            ? <VoucherReceiptUndo id={cancel.target}>{cancelFooter}</VoucherReceiptUndo>
+            : cancelFooter(!cancel.isIncome || !!cancel.gate.mode)}
         </AlertDialogContent>
       </AlertDialog>
 

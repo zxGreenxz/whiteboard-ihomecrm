@@ -712,6 +712,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
           rounding_amount: willRoundRow ? residualAfter : 0,
           rounding_account_id:
             willRoundRow && roundingAccountId ? roundingAccountId : null,
+          duplicate_confirmed: bulkDupAckRef.current === ackKey,
           idempotency_key: attemptMap.get(r.invoice_id)?.idempotencyKey,
         };
       });

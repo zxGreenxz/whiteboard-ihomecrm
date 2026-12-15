@@ -65,6 +65,7 @@ interface Props {
   canUndo?: boolean;
   prev: InvoiceWithRelations | null;
   next: InvoiceWithRelations | null;
+  onContractPayment?: () => void;
   onClose: () => void;
   onNavigate: (inv: InvoiceWithRelations) => void;
 }
@@ -78,6 +79,7 @@ export function CollectDrawer({
   canUndo = canRecordPayment,
   prev,
   next,
+  onContractPayment,
   onClose,
   onNavigate,
 }: Props) {
@@ -480,7 +482,7 @@ export function CollectDrawer({
             {invoiceError && <p role="alert">Chưa tải được hóa đơn. Đóng và mở lại để thử lại.</p>}
           </div>}
 
-          {canRecordPayment && st !== 'paid' && (
+          {canRecordPayment && !onContractPayment && st !== 'paid' && (
             <>
               <div className="is-note">
                 <div className="ib-lbl">{getInvoiceEditMode(invoice) === 'draft' && canEditInvoice ? 'Ghi chú hóa đơn nháp' : 'Ghi chú khoản thu'}</div>
@@ -531,6 +533,7 @@ export function CollectDrawer({
                     onChange={(e) => setUndoReason(e.target.value)}
                     disabled={deletePayment.isPending}
                   />
+                  <p>Hoàn tác cả lần thu, gồm mọi hoá đơn và sổ nhận liên quan.</p>
                   {undoReasonError && <p id="collect-undo-reason-error" role="alert" className="pf-hint err">{undoReasonError}</p>}
                   <div className="ho-acts">
                     <button
@@ -584,6 +587,8 @@ export function CollectDrawer({
               <Check />
               Đã thu đủ
             </button>
+          ) : onContractPayment ? (
+            <button type="button" className="btn-collect" disabled={!canRecordPayment || busy} onClick={onContractPayment}>Thu theo hợp đồng</button>
           ) : (
             <button
               type="button"
