@@ -1,12 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
   parseJobQuickInput,
+  formatDeadlineLabel,
   type BuildingRef,
   type RoomRef,
   type JobTypeRef,
 } from "../jobQuickInput";
 
-const today = new Date(2026, 4, 15); // 2026-05-15 (month is 0-indexed)
+const today = new Date("2026-05-15T00:00:00+07:00");
 
 const buildings: BuildingRef[] = [
   { id: "b-1", name: "1392QT", code: "1392qt, QT, 1392" },
@@ -25,6 +26,36 @@ const jobTypes: JobTypeRef[] = [
 ];
 
 describe("parseJobQuickInput", () => {
+  it.each([
+    ["2026-12-31T16:59:59Z", "0", "2026-12-31", "31/12/2026"],
+    ["2026-12-31T17:00:00Z", "0", "2027-01-01", "01/01/2027"],
+    ["2026-12-31T17:00:00Z", "2/1", "2027-01-02", "02/01/2027"],
+    ["2028-02-28T17:00:00Z", "1", "2028-03-01", "01/03/2028"],
+  ])(
+    "tính hạn tại %s với cú pháp %s theo giờ Việt Nam",
+    (now, token, key, label) => {
+      const result = parseJobQuickInput(
+        "201 1392qt sửa cửa " + token,
+        new Date(now),
+        buildings,
+        rooms,
+        jobTypes,
+      );
+      expect(result.deadline.toISOString()).toBe(key + "T16:59:59.999Z");
+      expect(formatDeadlineLabel(result.deadline)).toBe(label);
+    },
+  );
+  it.each(["31/02", "999999999999"])("chặn hạn sai %s", (token) => {
+    expect(
+      parseJobQuickInput(
+        "201 1392qt sửa cửa " + token,
+        today,
+        buildings,
+        rooms,
+        jobTypes,
+      ).hasAnyError,
+    ).toBe(true);
+  });
   it("parses example 1: no date → defaults to tomorrow end-of-day", () => {
     const r = parseJobQuickInput(
       "201 1392qt sửa vòi nước",
@@ -38,9 +69,7 @@ describe("parseJobQuickInput", () => {
     expect(r.jobTypeId).toBe("t-1");
     expect(r.descriptionText).toBe("vòi nước");
     expect(r.deadlineSource).toBe("default-tomorrow");
-    expect(r.deadline.getDate()).toBe(16);
-    expect(r.deadline.getMonth()).toBe(4);
-    expect(r.deadline.getHours()).toBe(23);
+    expect(r.deadline.toISOString()).toBe("2026-05-16T16:59:59.999Z");
     expect(r.hasAnyError).toBe(false);
   });
 
@@ -54,8 +83,7 @@ describe("parseJobQuickInput", () => {
     );
     expect(r.descriptionText).toBe("vòi nước");
     expect(r.deadlineSource).toBe("offset");
-    expect(r.deadline.getDate()).toBe(17);
-    expect(r.deadline.getMonth()).toBe(4);
+    expect(r.deadline.toISOString()).toBe("2026-05-17T16:59:59.999Z");
   });
 
   it("parses trailing offset '0' as today end-of-day", () => {
@@ -67,9 +95,7 @@ describe("parseJobQuickInput", () => {
       jobTypes,
     );
     expect(r.deadlineSource).toBe("offset");
-    expect(r.deadline.getDate()).toBe(15);
-    expect(r.deadline.getMonth()).toBe(4);
-    expect(r.deadline.getHours()).toBe(23);
+    expect(r.deadline.toISOString()).toBe("2026-05-15T16:59:59.999Z");
   });
 
   it("parses dd/m date", () => {
@@ -81,9 +107,7 @@ describe("parseJobQuickInput", () => {
       jobTypes,
     );
     expect(r.deadlineSource).toBe("date");
-    expect(r.deadline.getDate()).toBe(17);
-    expect(r.deadline.getMonth()).toBe(4);
-    expect(r.deadline.getFullYear()).toBe(2026);
+    expect(r.deadline.toISOString()).toBe("2026-05-17T16:59:59.999Z");
   });
 
   it("parses dd/mm date with leading zero", () => {
@@ -95,8 +119,7 @@ describe("parseJobQuickInput", () => {
       jobTypes,
     );
     expect(r.deadlineSource).toBe("date");
-    expect(r.deadline.getDate()).toBe(17);
-    expect(r.deadline.getMonth()).toBe(4);
+    expect(r.deadline.toISOString()).toBe("2026-05-17T16:59:59.999Z");
   });
 
   it("flags structure error when fewer than 4 tokens", () => {
@@ -206,8 +229,18 @@ describe("parseJobQuickInput", () => {
   it.each(["vp", "VP", "chung", "Chung"])(
     "khớp Kho Văn Phòng Chung bằng mã %s, việc cho cả toà",
     (ma) => {
-      const kho: BuildingRef = { id: "b-kho", name: "Kho Văn Phòng Chung", code: "Chung, VP" };
-      const r = parseJobQuickInput(`tn ${ma} sửa bóng đèn`, today, [...buildings, kho], rooms, jobTypes);
+      const kho: BuildingRef = {
+        id: "b-kho",
+        name: "Kho Văn Phòng Chung",
+        code: "Chung, VP",
+      };
+      const r = parseJobQuickInput(
+        `tn ${ma} sửa bóng đèn`,
+        today,
+        [...buildings, kho],
+        rooms,
+        jobTypes,
+      );
       expect(r.buildingId).toBe("b-kho");
       expect(r.isBuildingWide).toBe(true);
       expect(r.roomId).toBeNull();
