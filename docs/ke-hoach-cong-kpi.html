@@ -29,15 +29,15 @@ button{font:inherit;background:white;border:1px solid #bbd2dc;border-radius:10px
 <main>
 <header><span class="tag">ĐỀ XUẤT THỬ 4 TUẦN · CHƯA ÁP DỤNG VÀO LƯƠNG</span>
 <h1>Một bảng việc, hai quyết định cuối kỳ</h1>
-<p>Ngày nào đủ căn cứ ghi công? Phần việc đến hạn trong kỳ được giải quyết đến đâu? Quản lý tự xếp lịch. Chủ tập trung vào việc trễ, việc cần duyệt và các ngày thiếu căn cứ.</p>
+<p>Ngày nào đủ căn cứ ghi công? Phần việc đến hạn trong kỳ được giải quyết đến đâu? Quản lý tự xếp lịch. Chủ tập trung vào việc trễ, việc có vướng mắc và các ngày thiếu căn cứ.</p>
 <button onclick="window.print()">In phương án</button></header>
 <section>
 <h2>01 · Một ngày vận hành</h2>
 <div class="flow">
 <article><b>1 · Đầu ca</b>Hôm nay gom phiếu đến hạn, lịch lặp, việc tồn và chủ giao. Quản lý thêm hẹn khách, lịch đi tòa, buổi tối. Xác nhận đủ đầu việc.</article>
 <article><b>2 · Tự xếp tuyến</b>Chốt giờ hẹn trước, nhóm tòa gần nhau sau. Giao vệ sinh hoặc chọn thợ. Quản lý vẫn chịu trách nhiệm theo dõi và nghiệm thu.</article>
-<article><b>3 · Làm đến đâu ghi đến đó</b>Tick việc thường. Phiếu sửa chữa theo luồng ảnh. Việc chủ giao phải báo kết quả. Nếu vướng, ghi lý do và mốc hẹn mới.</article>
-<article><b>4 · Cuối ca</b>Đối chiếu lịch với phiếu, phiên ghé, kết quả và tồn. Chủ duyệt hoặc trả làm lại. Việc trễ giữ hạn gốc để rà soát.</article>
+<article><b>3 · Làm đến đâu ghi đến đó</b>Tick việc thường. Phiếu sửa chữa theo luồng ảnh. Với việc được giao, ghi kết quả và bấm Đã xử lý. Nếu vướng, ghi lý do và mốc hẹn mới.</article>
+<article><b>4 · Cuối ca</b>Đối chiếu lịch với phiếu, phiên ghé, kết quả và tồn. Nếu kết quả chưa đạt, chỉ người giao được ghi yêu cầu bổ sung và bấm Xử lý tiếp. Việc trở về Đang làm. Việc trễ giữ hạn gốc để rà soát.</article>
 </div>
 <div class="split">
 <div><h3>A · Ghi công theo ngày</h3><p>CRM v5 đang có thể ghi công từ một sự kiện đủ điều kiện. Ví dụ gồm hoàn thành phiếu đạt chuẩn, kiểm tra nhà đầy đủ hoặc kiểm tra sau thu tiền. GPS là dữ liệu đối chiếu. Xác nhận kế hoạch và tick việc tự ghi không cấp thêm công.</p><b>Đề xuất khi chốt</b> — đối chiếu ngày làm đã xác nhận với kết quả. Thiếu minh chứng, làm văn phòng, hỏng máy hoặc đi ca tối thì chuyển chủ xem xét. Chỉ cộng một lần mỗi ngày. Nghỉ có duyệt theo cấu hình hiện hành.</div>
@@ -91,8 +91,8 @@ button{font:inherit;background:white;border:1px solid #bbd2dc;border-radius:10px
 </main>
 <script>
 const items=[
-[40,"Đúng hạn","Tổng trọng số việc được nghiệm thu đúng hạn / việc đến hạn, gồm cả tồn chưa xong. Dùng giờ nộp bản đạt, tránh tính trễ do chủ chậm duyệt.",36,40],
-[25,"Chất lượng","Số việc đạt ngay lần đầu / số việc đã được nghiệm thu, kể cả việc trả lại.",18,20],
+[40,"Đúng hạn","Tổng trọng số việc đã xử lý đúng hạn / việc đến hạn, gồm cả tồn chưa xong. So giờ báo xong cuối cùng với hạn gốc. Việc được trả lại chỉ tính một lần.",36,40],
+[25,"Chất lượng","Số việc đã xử lý ngay lần đầu, chưa từng bị trả lại / số việc đã báo xong ít nhất một lần.",18,20],
 [20,"Phủ lịch tòa","Lượt kiểm tra hoặc vệ sinh đúng lịch có chứng cứ / lượt đến hạn. Mỗi tòa và lần hẹn chỉ tính một lần.",14,16],
 [15,"Điều phối","Số ngày có kế hoạch đầy đủ và đã xử lý hoặc báo vướng đúng hạn / ngày được phân công. Loại nghỉ đã duyệt.",21,24]
 ];

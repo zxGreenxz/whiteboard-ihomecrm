@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   workRows,
+  isOverdue,
+  type WorkDay,
+  type Item,
   reviewTicket,
   monthBounds,
   type Ticket,
@@ -101,5 +104,82 @@ describe("Công việc và Hôm nay dùng cùng phiếu", () => {
       reviewTicket({ ...row, job_types: { ...row.job_types, is_repair: true } })
         .flags,
     ).toEqual([]);
+  });
+});
+
+describe("Hai trạng thái giao nhận", () => {
+  const schedule = (state: Item["state"], date = day): WorkDay => ({
+    today: day,
+    who: "staff",
+    owner: false,
+    contacts: [],
+    members: [],
+    confirmed: null,
+    summary: null,
+    rules: [
+      {
+        id: "plan",
+        author: "owner",
+        assignee: "staff",
+        title: "Kiểm tra",
+        starts: date,
+        freq: "once",
+        contact: null,
+        urgent: false,
+        first_min: 480,
+        slot: 1,
+        times: 1,
+        gap: 10,
+        step: 1,
+        revision: 0,
+        paused_from: null,
+        stopped_from: null,
+      },
+    ],
+    items: [
+      {
+        id: "plan",
+        day: date,
+        state,
+        seq: 2,
+        happened: date + "T10:00:00+07:00",
+        note: "Ghi chú",
+      },
+    ],
+  });
+  it.each(["reported", "approved", "done"] as const)(
+    "kết quả %s đã xử lý ở cả hai vai",
+    (state) => {
+      for (const who of ["owner", "staff"]) {
+        const rows = workRows(
+          schedule(state),
+          [],
+          who,
+          day,
+          day,
+          who === "owner",
+        );
+        expect(rows).toHaveLength(1);
+        expect(rows[0].finished).toBe(true);
+        expect(isOverdue(rows[0], day, 1100)).toBe(false);
+      }
+    },
+  );
+  it.each(["open", "blocked", "redo"] as const)(
+    "%s ở Đang làm dù quá giờ",
+    (state) => {
+      const rows = workRows(schedule(state), [], "staff", day, day, false);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].finished).toBe(false);
+      expect(isOverdue(rows[0], day, 1100)).toBe(true);
+    },
+  );
+  it("kết quả cũ không còn trong việc tồn, giữ đúng ngày hẹn và ngày báo", () => {
+    const prev = "2026-12-31";
+    const data = schedule("reported", prev);
+    expect(workRows(data, [], "staff", day, day, false)).toHaveLength(0);
+    expect(workRows(data, [], "staff", prev, day, false)).toHaveLength(1);
+    data.items[0].happened = "2026-12-31T17:15:00Z";
+    expect(workRows(data, [], "staff", day, day, false)).toHaveLength(1);
   });
 });

@@ -50,14 +50,13 @@ const MonthJobs = lazy(() => import("./MonthJobs"));
 const DayJob = lazy(() => import("./DayJob"));
 const DayQuickEntry = lazy(() => import("./DayQuickEntry"));
 type Panel = "period" | "repeat" | "add" | "book" | "action" | "confirm" | null;
-type Next = "blocked" | "reported" | "done" | "redo" | "cancelled" | "approved";
+type Next = "blocked" | "reported" | "done" | "redo" | "cancelled";
 const prompts: Record<Next, string> = {
   blocked: "Ghi lý do vướng và hẹn xử lý",
-  reported: "Báo kết quả cho người giao",
+  reported: "Kết quả xử lý",
   done: "Xác nhận đã kiểm tra kết quả",
-  redo: "Nội dung cần làm lại",
+  redo: "Nội dung cần bổ sung",
   cancelled: "Lý do hủy lần này",
-  approved: "Duyệt kết quả",
 };
 const spin = "rounded-xl bg-slate-50 p-3 text-sm text-slate-500";
 
@@ -188,8 +187,11 @@ export default function DayBoard({
         date: row.day,
         note: text,
       }))
-    )
+    ) {
       open(null);
+      if (op === "reported") toast.success("Đã xử lý");
+      if (op === "redo") toast.success("Đã chuyển về Đang làm");
+    }
   };
   const inspect = (row: WorkRow, quick = false) => {
     if (row.ticket) {
@@ -238,14 +240,16 @@ export default function DayBoard({
   const person =
     active?.rule && data?.contacts.find((c) => c.id === active.rule?.contact);
   const canAct =
-    active?.rule?.assignee === me &&
-    active.day <= today &&
-    !active.finished &&
-    active.item?.state !== "reported";
-  const canReview =
+    active?.rule?.assignee === me && active.day <= today && !active.finished;
+  const canReturn =
+    data?.owner &&
     active?.rule?.author === me &&
-    active.item?.state === "reported" &&
-    data?.owner;
+    active.rule.assignee !== me &&
+    active.day <= today &&
+    (active.item?.state === "reported" || active.item?.state === "approved");
+  const reportNow = canAct && active.group === "received" && data?.confirmed;
+  const formAction =
+    action ?? (canReturn ? "redo" : reportNow ? "reported" : undefined);
   const waitingForPlan = self && date === today && !data?.confirmed;
   const hasPlan = !!data?.items.some(
     (i) =>
@@ -703,25 +707,52 @@ export default function DayBoard({
                 {shortDate(vnDateOf(active.item.happened))} {active.item.note}
               </p>
             )}
-            {action ? (
+            {formAction ? (
               <>
                 <label className="block font-medium">
-                  {prompts[action]}
+                  {prompts[formAction]}
                   <textarea
-                    autoFocus
+                    autoFocus={formAction !== "redo"}
+                    rows={2}
+                    placeholder={
+                      formAction === "redo"
+                        ? "Ghi rõ phần chưa đạt để trả lại người làm"
+                        : undefined
+                    }
                     maxLength={500}
                     className={input + " mt-2"}
                     value={note}
                     onChange={(e) => write(e.target.value)}
                   />
                 </label>
-                <button
-                  className={primary + " w-full"}
-                  disabled={!note.trim() || busy}
-                  onClick={() => void doAction(active, action, note.trim())}
-                >
-                  Lưu kết quả
-                </button>
+                <div className="flex gap-2">
+                  {reportNow && (
+                    <button
+                      disabled={busy}
+                      className={outline}
+                      onClick={() =>
+                        act(formAction === "blocked" ? "reported" : "blocked")
+                      }
+                    >
+                      {formAction === "blocked" ? "Quay lại" : "Báo vướng"}
+                    </button>
+                  )}
+                  <button
+                    className={primary + " flex-1"}
+                    disabled={!note.trim() || busy}
+                    onClick={() =>
+                      void doAction(active, formAction, note.trim())
+                    }
+                  >
+                    {formAction === "redo"
+                      ? "Xử lý tiếp"
+                      : formAction === "reported"
+                        ? "Đã xử lý"
+                        : formAction === "blocked"
+                          ? "Lưu lý do"
+                          : "Lưu kết quả"}
+                  </button>
+                </div>
               </>
             ) : (
               <div className="flex flex-wrap gap-2">
@@ -736,18 +767,10 @@ export default function DayBoard({
                         disabled={busy}
                         className={primary}
                         onClick={() =>
-                          active.group === "received"
-                            ? act("reported")
-                            : person
-                              ? act("done")
-                              : void doAction(active, "done")
+                          person ? act("done") : void doAction(active, "done")
                         }
                       >
-                        {active.group === "received"
-                          ? "Báo xong"
-                          : person
-                            ? "Nghiệm thu"
-                            : "Hoàn thành"}
+                        {person ? "Nghiệm thu" : "Đã xử lý"}
                       </button>
                     )}
                     <button className={outline} onClick={() => act("blocked")}>
@@ -755,24 +778,9 @@ export default function DayBoard({
                     </button>
                   </>
                 )}
-                {canReview && (
-                  <>
-                    <button
-                      className={primary}
-                      disabled={busy}
-                      onClick={() => void doAction(active, "approved")}
-                    >
-                      Duyệt
-                    </button>
-                    <button className={outline} onClick={() => act("redo")}>
-                      Yêu cầu làm lại
-                    </button>
-                  </>
-                )}
                 {active.rule.author === me &&
                   !active.finished &&
-                  active.day <= today &&
-                  active.item.state !== "reported" && (
+                  active.day <= today && (
                     <button
                       className="px-1 text-xs text-amber-800"
                       onClick={() => act("cancelled")}

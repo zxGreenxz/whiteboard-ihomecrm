@@ -88,7 +88,7 @@ it("chặn sai tổ chức, ghi thẳng và tự giao cho đồng nghiệp", asy
   );
   await expect(call(staff, { ...base, first_min: 1430 })).rejects.toThrow();
 });
-it("chủ giao hai bản riêng, chỉ người giao duyệt và sửa lịch, giữ kết quả cũ", async () => {
+it("báo kết quả là xong, chỉ người giao được trả lại đúng lần việc", async () => {
   const { ids } = await call(boss, { ...base, targets: [staff, other, staff] });
   expect(ids).toHaveLength(2);
   const { items } = await call(staff, read);
@@ -120,20 +120,40 @@ it("chủ giao hai bản riêng, chỉ người giao duyệt và sửa lịch, g
   ).rejects.toMatchObject({ code: "PT409" });
   const seen = async () => (await call(boss, { ...read, who: staff })).items[0];
   expect((await seen()).state).toBe("reported");
-  await call(boss, {
-    ...item,
-    op: "redo",
-    seq: (await seen()).seq,
-    note: "Bổ sung",
-  });
+  const sent = (await seen()).seq;
+  const followUp = { ...item, op: "redo", seq: sent, note: "Bổ sung" };
+  for (const actor of [staff, other])
+    await expect(call(actor, followUp)).rejects.toMatchObject({
+      code: "42501",
+    });
+  await expect(
+    call(boss, { ...followUp, op: "approved" }),
+  ).rejects.toMatchObject({ code: "42501" });
+  await expect(call(boss, { ...followUp, note: "" })).rejects.toThrow(
+    /note_required/,
+  );
+  await db.exec("set test.today='2028-02-01'");
+  expect((await call(staff, { op: "read" })).items).toHaveLength(0);
+  expect((await call(boss, { op: "read", who: staff })).items).toHaveLength(0);
+  await call(boss, followUp);
+  await expect(call(boss, followUp)).rejects.toMatchObject({ code: "PT409" });
+  expect((await call(staff, { op: "read" })).items).toEqual([
+    expect.objectContaining({
+      state: "redo",
+      id: item.id,
+      day: date,
+      note: "Bổ sung",
+    }),
+  ]);
+  await db.exec("set test.today='2028-01-31'");
   await call(staff, {
     ...item,
     op: "reported",
     seq: (await seen()).seq,
     note: "Đã bổ sung",
   });
-  await call(boss, { ...item, op: "approved", seq: (await seen()).seq });
-  expect((await seen()).state).toBe("approved");
+  expect(await seen()).toMatchObject({ state: "reported", note: "Đã bổ sung" });
+  await expect(call(boss, followUp)).rejects.toMatchObject({ code: "PT409" });
 
   expect((await call(boss, { ...read, who: staff })).confirmed).toBeTruthy();
   await expect(call(staff, { op: "confirm", date })).rejects.toThrow();
@@ -151,7 +171,7 @@ it("chủ giao hai bản riêng, chỉ người giao duyệt và sửa lịch, g
   ).rejects.toThrow();
   await call(boss, { ...item, op: "resume", revision: 1 });
   await call(boss, { ...item, op: "stop", revision: 2 });
-  expect((await seen()).state).toBe("approved");
+  expect((await seen()).state).toBe("reported");
 });
 it("mỗi hai tuần đúng thứ, không làm trước, giữ tồn và lý do", async () => {
   const {
@@ -171,7 +191,7 @@ it("mỗi hai tuần đúng thứ, không làm trước, giữ tồn và lý do"
   expect(rows).toHaveLength(2);
   expect(rows.find((x) => x.day === d)?.state).toBe("blocked");
 });
-it("chạy lại migration, lập và duyệt kế hoạch giữ nguyên phiếu cũ và ngày công", async () => {
+it("chạy lại migration, báo xong và trả việc giữ nguyên phiếu cũ và ngày công", async () => {
   await db.exec("reset role");
   const jobs = await db.query(
     "select id,status,extract(epoch from completion_time)::bigint::text as epoch from public.jobs order by id",

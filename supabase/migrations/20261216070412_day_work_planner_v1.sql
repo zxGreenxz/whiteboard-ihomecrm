@@ -133,7 +133,8 @@ BEGIN
         ORDER BY z.seq DESC LIMIT 1
       ) e ON true
       WHERE app_private.day_due_v1(a,a.starts+n)
-        AND (a.starts+n=d OR coalesce(e.state,'open') NOT IN ('approved','done','cancelled')
+        -- Báo kết quả kết thúc lần việc ngay. Chỉ việc được trả lại mới trở thành việc tồn.
+        AND (a.starts+n=d OR coalesce(e.state,'open') NOT IN ('reported','approved','done','cancelled')
              OR (e.happened AT TIME ZONE 'Asia/Ho_Chi_Minh')::date=d)
     )
     SELECT jsonb_build_object(
@@ -213,13 +214,13 @@ BEGIN
     SELECT 1 FROM app_private.day_actions z WHERE z.actor=me AND z.organization_id=p_org AND z.work_day=today AND z.plan IS NULL
   ) THEN RAISE EXCEPTION 'day_confirm_first' USING ERRCODE='PT409'; END IF;
   SELECT * INTO prev FROM app_private.day_actions z WHERE z.plan=r.id AND z.work_day=d ORDER BY z.seq DESC LIMIT 1;
-  IF prev.seq IS DISTINCT FROM (p->>'seq')::bigint OR prev.state IN ('approved','done','cancelled') THEN
+  IF prev.seq IS DISTINCT FROM (p->>'seq')::bigint OR prev.state IN ('done','cancelled') THEN
     RAISE EXCEPTION 'day_stale' USING ERRCODE='PT409';
   END IF;
   IF NOT coalesce((
     (me=r.assignee AND coalesce(prev.state,'open') IN ('open','blocked','redo') AND
       (op='blocked' OR (op='done' AND r.author=me) OR (op='reported' AND r.author<>me)))
-    OR (me=r.author AND owner_ok AND me<>r.assignee AND prev.state='reported' AND op IN ('approved','redo'))
+    OR (me=r.author AND owner_ok AND me<>r.assignee AND prev.state IN ('reported','approved') AND op='redo')
     OR (me=r.author AND op='cancelled' AND coalesce(prev.state,'open') IN ('open','blocked','redo'))
   ),false) THEN RAISE EXCEPTION 'day_denied' USING ERRCODE='42501'; END IF;
   IF (op IN ('blocked','reported','redo','cancelled') OR (op='done' AND r.contact IS NOT NULL)) AND memo='' THEN

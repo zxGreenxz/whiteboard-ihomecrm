@@ -75,7 +75,7 @@ export type Change =
     } & Schedule)
   | { op: "pause" | "stop" | "resume"; id: string; revision: number }
   | {
-      op: "done" | "reported" | "approved" | "cancelled" | "blocked" | "redo";
+      op: "done" | "reported" | "cancelled" | "blocked" | "redo";
       id: string;
       date: string;
       seq: number | null;
@@ -112,12 +112,12 @@ export const labels = {
   sent: "Tôi đã giao",
 } as const;
 export const states = {
-  open: "Cần làm",
-  reported: "Chờ duyệt",
-  approved: "Đã duyệt",
-  done: "Đã xong",
-  redo: "Làm lại",
-  blocked: "Đang vướng",
+  open: "Đang làm",
+  reported: "Đã xử lý",
+  approved: "Đã xử lý",
+  done: "Đã xử lý",
+  redo: "Đang làm",
+  blocked: "Đang làm",
   cancelled: "Đã hủy",
 };
 export type Group = keyof typeof labels;
@@ -138,7 +138,6 @@ export type WorkRow = {
 export function isOverdue(r: WorkRow, today: string, minute: number) {
   return (
     !r.finished &&
-    r.item?.state !== "reported" &&
     (r.day < today || (!r.ticket && r.day === today && r.time < minute))
   );
 }
@@ -156,6 +155,14 @@ export function workRows(
   for (const i of data?.items ?? []) {
     const r = rules.get(i.id);
     if (!r) throw new Error("Thiếu lịch gốc");
+    // API cũ có thể trả cả kết quả đã báo từ các ngày trước như việc tồn.
+    if (
+      i.state === "reported" &&
+      i.day !== date &&
+      i.happened &&
+      vnDateOf(i.happened) !== date
+    )
+      continue;
     const contact = data?.contacts.find((c) => c.id === r.contact);
     const group =
       r.assignee !== who
@@ -185,7 +192,7 @@ export function workRows(
       day: i.day,
       time: r.first_min,
       urgent: r.urgent,
-      finished: ["approved", "done", "cancelled"].includes(i.state),
+      finished: ["reported", "approved", "done", "cancelled"].includes(i.state),
       rule: r,
       item: i,
     });

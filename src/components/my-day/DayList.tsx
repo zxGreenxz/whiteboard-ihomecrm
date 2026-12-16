@@ -111,27 +111,30 @@ function TaskLine({
   const late = isOverdue(r, today, minute);
   const state = r.item?.state;
   const who = r.group;
-  const status =
-    state === "reported" && who === "sent"
-      ? "Duyệt"
-      : state && state !== "open"
-        ? states[state]
-        : r.ticket
-          ? r.finished
-            ? "Đã xong"
-            : "Phiếu"
-          : who === "received" && !late
-            ? "Báo kết quả"
-            : clockText(r.time);
+  const status = r.finished
+    ? state === "cancelled"
+      ? states.cancelled
+      : "Đã xử lý"
+    : who === "sent"
+      ? "Đang làm"
+      : r.ticket
+        ? "Phiếu"
+        : who === "received" && !late
+          ? "Báo kết quả"
+          : clockText(r.time);
   const detail = [
     r.detail,
     !r.ticket && r.day !== today ? shortDate(r.day) : "",
     !r.ticket && status !== clockText(r.time) ? clockText(r.time) : "",
-    state === "open" && who === "outside"
-      ? "Chờ kiểm"
-      : r.rule?.freq === "once" && who === "mine"
-        ? "Lịch hẹn"
-        : "",
+    state === "blocked"
+      ? "Đang vướng"
+      : state === "redo"
+        ? "Cần xử lý tiếp"
+        : state === "open" && who === "outside"
+          ? "Chờ kiểm"
+          : r.rule?.freq === "once" && who === "mine"
+            ? "Lịch hẹn"
+            : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -146,7 +149,7 @@ function TaskLine({
         className={
           "grid min-h-11 w-10 shrink-0 place-items-center " + styles[who][0]
         }
-        aria-label={"Xử lý " + r.title}
+        aria-label={(r.finished ? "Xem kết quả " : "Xử lý ") + r.title}
         onClick={() => inspect(r, true)}
       >
         {r.finished ? (
@@ -275,68 +278,49 @@ export function AssignmentList({
   data,
   ...props
 }: Props & { data: WorkDay }) {
-  const [filter, set] = useState("Tất cả");
+  const [finished, showFinished] = useState(false);
   const [member, choose] = useState("");
-  const [section, change] = useState("Tôi đã giao");
+  const [section, change] = useState<Group | "all">("sent");
   const id = (r: WorkRow) => r.rule?.assignee ?? r.ticket?.assignee_id ?? "";
   const person = (r: WorkRow) =>
+    (r.group === "received" ? "Tôi" : undefined) ??
     data.members.find((m) => m.id === id(r))?.name ??
     r.ticket?.assignee_name ??
     "Giao ngoài";
-  const late = (r: WorkRow) => isOverdue(r, props.today, props.minute);
-  const waiting = (r: WorkRow) => r.item?.state === "reported";
-  const filtered = rows.filter((r) => !member || id(r) === member);
-  const areas: Record<string, (r: WorkRow) => boolean> = {
-    "Cần xử lý": (r) => waiting(r) || late(r) || r.item?.state === "blocked",
-    "Tôi đã giao": (r) => r.group === "sent",
-    "Tất cả": () => true,
-    "Giao ngoài": (r) => r.group === "outside",
-  };
-  const scope = filtered.filter(areas[section]);
-  const status: Record<string, (r: WorkRow) => boolean> = {
-    "Tất cả": () => true,
-    "Đang làm": (r) => !r.finished && !waiting(r) && !late(r),
-    "Chờ duyệt": waiting,
-    "Quá giờ": late,
-    "Đã xử lý": (r) => r.finished,
-  };
-  const selected = scope.filter(status[filter]);
+  const scope = rows.filter(
+    (r) =>
+      (!member || id(r) === member) &&
+      (section === "all" ||
+        (section === "outside"
+          ? r.group === "outside" || !!r.rule?.contact
+          : r.group === section)),
+  );
+  const selected = scope.filter((r) => r.finished === finished);
   const actor = (r: WorkRow) =>
     r.item?.state === "approved" || r.item?.state === "redo"
       ? "Chủ"
       : person(r);
   const stamp = (r: WorkRow) => r.item?.happened ?? r.ticket?.completion_time;
-  const activity = rows
+  const activity = scope
     .filter((r) => stamp(r))
     .sort((a, b) => Date.parse(stamp(b)!) - Date.parse(stamp(a)!))
     .slice(0, 6);
   return (
     <>
       <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-2">
-        <div className="flex flex-wrap gap-1.5">
-          {Object.keys(areas).map((a) => (
-            <button
-              key={a}
-              aria-pressed={a === section}
-              className={
-                "rounded-full border px-3 py-2 text-xs font-semibold " +
-                (a === section
-                  ? "border-emerald-600 bg-emerald-600 text-white"
-                  : "bg-white")
-              }
-              onClick={() => {
-                change(a);
-                set("Tất cả");
-              }}
-            >
-              {a}
-              {a === "Cần xử lý" && " " + filtered.filter(areas[a]).length}
-            </button>
-          ))}
-        </div>
-        <div className="space-y-3 rounded-xl border bg-white p-3 shadow-sm">
+        <div className="space-y-2 rounded-xl border bg-white p-3 shadow-sm">
           <div className="flex items-center justify-between gap-2">
-            <b>{section}</b>
+            <select
+              aria-label="Nhóm giao nhận"
+              className="h-9 min-w-0 rounded-lg border bg-white px-2 text-xs font-semibold"
+              value={section}
+              onChange={(e) => change(e.target.value as Group | "all")}
+            >
+              <option value="sent">Tôi đã giao</option>
+              <option value="received">Được giao</option>
+              <option value="outside">Giao ngoài</option>
+              <option value="all">Tất cả nhóm</option>
+            </select>
             <select
               aria-label="Lọc người nhận"
               className="h-9 max-w-[52%] rounded-lg border bg-white px-2 text-xs"
@@ -351,27 +335,30 @@ export function AssignmentList({
               ))}
             </select>
           </div>
-          <div className="flex flex-wrap gap-1">
-            {Object.entries(status).map(([key, test]) => (
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+            {[false, true].map((done) => (
               <button
+                key={String(done)}
+                aria-pressed={finished === done}
+                onClick={() => showFinished(done)}
                 className={
-                  "rounded-md px-2 py-2 text-xs font-medium " +
-                  (key === filter
-                    ? "bg-emerald-800 text-white"
-                    : "bg-slate-100 text-slate-600")
+                  "flex min-h-9 items-center justify-center gap-2 rounded-lg text-[13px] font-semibold " +
+                  (finished === done
+                    ? "bg-emerald-700 text-white shadow-sm"
+                    : "text-slate-600")
                 }
-                aria-pressed={key === filter}
-                key={key}
-                onClick={() => set(key)}
               >
-                {key} {scope.filter(test).length}
+                {done ? "Đã xử lý" : "Đang làm"}{" "}
+                <span className="rounded-full bg-white/20 px-1.5 text-xs">
+                  {scope.filter((r) => r.finished === done).length}
+                </span>
               </button>
             ))}
           </div>
         </div>
         {selected.length === 0 && (
           <p className="p-2 text-sm text-slate-500">
-            Chưa có việc trong bộ lọc này.
+            {finished ? "Chưa có việc đã xử lý." : "Không còn việc đang làm."}
           </p>
         )}
         {[...new Set(selected.map(id))].map((key) => {
@@ -384,8 +371,7 @@ export function AssignmentList({
                 </span>
                 {person(lines[0])}
                 <span className="ml-auto text-xs font-normal text-slate-500">
-                  Đã xử lý {lines.filter((r) => r.finished).length}/
-                  {lines.length}
+                  {lines.length} việc
                 </span>
               </h3>
               {lines.map((r) => (
@@ -414,7 +400,7 @@ export function AssignmentList({
             <span className="block text-xs text-slate-500">
               {actor(r)} · {vnTime(stamp(r)!)}
             </span>
-            <b>{r.item ? states[r.item.state] : "Đã xong"}</b> · {r.title}
+            <b>{r.item ? states[r.item.state] : "Đã xử lý"}</b> · {r.title}
           </button>
         ))}
       </aside>
