@@ -1,13 +1,20 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { DayList, AssignmentList, type Visit } from "./DayList";
+import {
+  type ReactNode,
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   CalendarDays,
   Check,
   ChevronDown,
-  ChevronRight,
-  ClipboardList,
+  CheckSquare,
+  ArrowLeftRight,
   Clock3,
-  Flag,
   LockKeyhole,
   Phone,
   Plus,
@@ -18,7 +25,7 @@ import { toast } from "sonner";
 import { useDayWork } from "@/hooks/staff-day/useDayWork";
 import {
   clockText,
-  labels,
+  isOverdue,
   minuteOf,
   pattern,
   reminders,
@@ -27,7 +34,6 @@ import {
   type Change,
   type Rule,
   type WorkRow,
-  type Group,
   type Ticket,
 } from "@/lib/dayWork";
 import { dayTitle, shortDate, vnDateOf, vnTime } from "@/lib/staffDay";
@@ -42,12 +48,7 @@ import {
 
 const MonthJobs = lazy(() => import("./MonthJobs"));
 const DayJob = lazy(() => import("./DayJob"));
-const tones: Record<Group, string> = {
-  mine: "bg-emerald-50 text-emerald-800",
-  received: "bg-sky-50 text-sky-800",
-  outside: "bg-amber-50 text-amber-900",
-  sent: "bg-violet-50 text-violet-800",
-};
+const DayQuickEntry = lazy(() => import("./DayQuickEntry"));
 type Panel = "period" | "repeat" | "add" | "book" | "action" | "confirm" | null;
 type Next = "blocked" | "reported" | "done" | "redo" | "cancelled" | "approved";
 const prompts: Record<Next, string> = {
@@ -62,8 +63,22 @@ const spin = "rounded-xl bg-slate-50 p-3 text-sm text-slate-500";
 
 export default function DayBoard({
   me,
+  myName,
   onJobChange,
+  visits,
+  header,
+  account,
+  route,
+  attendance,
+  notice,
 }: {
+  myName?: string;
+  visits: Visit[];
+  header: ReactNode;
+  account: ReactNode;
+  route: ReactNode;
+  attendance: ReactNode;
+  notice: ReactNode;
   me: string;
   onJobChange: () => void;
 }) {
@@ -87,9 +102,9 @@ export default function DayBoard({
     today,
   );
   const data = planner.data;
-  const [exchange, changeTab] = useState(false);
+  const [exchange, changeTab] = useState(params.get("giao") === "1");
   const [panel, open] = useState<Panel>(null);
-  const [job, setJob] = useState<Ticket | "new" | null>(null);
+  const [job, setJob] = useState<Ticket | null>(null);
   const [rule, edit] = useState<Rule>();
   const [contact, pick] = useState<string>();
   const [repeat, setRepeat] = useState(false);
@@ -97,7 +112,6 @@ export default function DayBoard({
   const [action, act] = useState<Next>();
   const [note, write] = useState("");
   const [stopping, stop] = useState("");
-  const [collapsed, toggle] = useState<Partial<Record<Group, boolean>>>({});
   const notified = useRef(new Set<string>());
   const busy = save.isPending;
   const context = [org, me, who].join("/");
@@ -119,15 +133,20 @@ export default function DayBoard({
     today,
     exchange,
   );
-  const groups: Group[] = exchange
-    ? ["received", "sent", "outside"]
-    : ["received", "mine", "outside"];
-  const finished = rows.filter((x) => x.finished).length;
-  const due = rows.filter((x) => !x.finished && x.day < today).length;
+  const currentVisits = self && !exchange && date === today ? visits : [];
+  const team = !!data?.owner && self && exchange;
+  const total = rows.length + currentVisits.length;
+  const cancelled = rows.filter((r) => r.item?.state === "cancelled").length;
+  const finished =
+    rows.filter((x) => x.finished).length +
+    currentVisits.filter((v) => !v.start).length;
   const mine =
     data?.rules.filter((r) => r.freq !== "once" && !r.stopped_from) ?? [];
-  const viewerName = data?.members.find((m) => m.id === who)?.name;
+  const viewerName = self
+    ? myName || (data?.owner ? "Chủ" : "Tôi")
+    : data?.members.find((m) => m.id === who)?.name;
   const currentMinute = minuteOf(vnTime(now.toISOString()));
+  const due = rows.filter((r) => isOverdue(r, today, currentMinute)).length;
   const close = () => {
     if (!busy) {
       open(null);
@@ -236,7 +255,18 @@ export default function DayBoard({
   );
   const confirmDay = () => {
     choose("");
-    write("");
+    write(
+      hasPlan
+        ? ""
+        : [
+            ...visits.filter((v) => v.start).map((v) => v.title),
+            ...workRows(data, tickets.data ?? [], me, today, today, false)
+              .filter((r) => r.ticket && !r.finished)
+              .map((r) => r.title),
+          ]
+            .join(", ")
+            .slice(0, 500),
+    );
     open("confirm");
   };
   const retry = (text: string, fn: () => void) => (
@@ -250,26 +280,30 @@ export default function DayBoard({
       </button>
     </div>
   );
+  const saved = (day: string, sent: boolean) => {
+    choose(day === today ? "" : day);
+    changeTab(sent && self);
+  };
+  const chip =
+    "inline-flex min-h-9 items-center justify-center gap-1 whitespace-nowrap rounded-xl border bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:px-3";
+  const listProps = { rows, today, minute: currentMinute, busy, inspect };
   return (
     <section
       aria-label="Bảng công việc"
-      className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-3 text-sm text-slate-900 shadow-sm sm:p-4"
+      className="min-w-0 space-y-2 text-sm text-slate-900 sm:space-y-3"
     >
-      <div className="flex items-center gap-1">
-        <div className="mr-auto min-w-0">
-          <h2 className="truncate text-base font-bold">
-            {self ? "Công việc" : (viewerName ?? "Kế hoạch quản lý")}
-          </h2>
-          <button
-            className="text-xs font-medium text-emerald-700"
-            onClick={() => choose("")}
-          >
-            {date === today ? "Hôm nay · " + shortDate(today) : "Về hôm nay"}
-          </button>
-        </div>
-        <label className={outline + " relative !px-2"} title="Chọn ngày">
-          <CalendarDays size={17} />
-          <span className="hidden sm:inline">{dayTitle(date)}</span>
+      <div className="flex items-center gap-1.5">
+        {header}
+        <h1 className="truncate text-[17px] font-bold sm:text-xl">
+          {!self ? (viewerName ?? "Kế hoạch") : team ? "Cả đội" : "Hôm nay"}
+        </h1>
+        <label className={chip + " relative"} title="Chọn ngày">
+          <CalendarDays size={15} />
+          <span className="sm:hidden">{shortDate(date)}</span>
+          <span className="hidden sm:inline">
+            {dayTitle(date)}/{date.slice(0, 4)}
+          </span>
+          <ChevronDown size={12} />
           <input
             aria-label="Chọn ngày"
             type="date"
@@ -281,62 +315,97 @@ export default function DayBoard({
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           />
         </label>
-        <button
-          className={outline + " !px-2.5"}
-          title="Quản lý định kỳ"
-          aria-label="Quản lý định kỳ"
-          disabled={!data}
-          onClick={() => open("repeat")}
-        >
-          <Clock3 size={18} />
-        </button>
-        <button
-          className={outline + " !px-2.5"}
-          title="Danh bạ thợ"
-          aria-label="Danh bạ thợ"
-          disabled={!data}
-          onClick={() => open("book")}
-        >
-          <Wrench size={17} />
-        </button>
-        {data && (
-          <button
-            aria-label="Thêm việc"
-            className={primary + " !px-2.5"}
-            onClick={() => add()}
-          >
-            <Plus size={18} />
-            <span className="hidden sm:block">Thêm</span>
-          </button>
-        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {self && !team && account}
+          {self && viewerName && (
+            <span className="inline-flex items-center gap-1 text-xs">
+              <b className="grid size-6 place-items-center rounded-full bg-emerald-600 text-white">
+                {viewerName.slice(0, 1)}
+              </b>
+              <span className="hidden max-w-14 truncate sm:max-w-40 min-[375px]:inline">
+                {viewerName}
+              </span>
+            </span>
+          )}
+        </div>
       </div>
+      {notice}
       {!self && (
         <button
-          className="text-sm font-medium text-emerald-700"
-          onClick={() => setParams({})}
+          className="text-xs font-semibold text-emerald-700"
+          onClick={() => {
+            const next = new URLSearchParams(params);
+            next.delete("ke-hoach");
+            setParams(next);
+          }}
         >
           ← Về việc của tôi
         </button>
       )}
-      <div className="grid grid-cols-[0.85fr_1.15fr] rounded-xl bg-slate-100 p-1 text-[13px] font-semibold">
-        {["Của tôi", "Giao Nhận Việc"].map((text, index) => (
+      <div className="flex flex-col gap-1.5 min-[760px]:flex-row-reverse min-[760px]:items-center min-[760px]:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+          {self &&
+            (!team ? (
+              attendance
+            ) : (
+              <Link
+                className={chip + " !bg-emerald-50 !text-emerald-800"}
+                to="/my-day/team"
+              >
+                Công &amp; KPI →
+              </Link>
+            ))}
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+            <button
+              className={chip}
+              title="Danh bạ thợ"
+              aria-label="Danh bạ thợ"
+              disabled={!data}
+              onClick={() => open("book")}
+            >
+              <Wrench size={15} />
+              <span className="hidden sm:inline">Danh bạ</span>Thợ
+            </button>
+            {self && date === today && !team && route}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {["Của tôi", "Giao Nhận Việc"].map((label, i) => (
+            <button
+              key={label}
+              aria-pressed={exchange === !!i}
+              onClick={() => changeTab(!!i)}
+              className={
+                "inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-xs font-semibold sm:px-4 sm:text-[13px] " +
+                (exchange === !!i
+                  ? "border-emerald-600 bg-emerald-600 text-white"
+                  : "bg-white")
+              }
+            >
+              {i ? <ArrowLeftRight size={14} /> : <CheckSquare size={14} />}
+              {label}
+            </button>
+          ))}
           <button
-            key={text}
-            aria-pressed={exchange === !!index}
-            className={
-              "min-h-10 rounded-lg " +
-              (exchange === !!index
-                ? "bg-white text-emerald-700 shadow-sm"
-                : "text-slate-500")
-            }
-            onClick={() => changeTab(!!index)}
+            className={chip + " ml-auto"}
+            title="Quản lý định kỳ"
+            aria-label="Quản lý định kỳ"
+            disabled={!data}
+            onClick={() => open("repeat")}
           >
-            {!self && !index ? "Của quản lý" : text}
+            <Clock3 size={16} />
+            <span className="hidden min-[340px]:inline">Định kỳ</span>
           </button>
-        ))}
+        </div>
       </div>
       {date !== today && (
         <div className={spin}>
+          <button
+            className="mr-3 font-semibold text-emerald-700"
+            onClick={() => choose("")}
+          >
+            ← Về hôm nay
+          </button>{" "}
           Đang xem {dayTitle(date)}/{date.slice(0, 4)} ·{" "}
           {date < today ? "Theo hạn và ngày xong" : "Việc sắp tới"}
         </div>
@@ -360,169 +429,98 @@ export default function DayBoard({
             (view && tickets.isLoading)) && (
             <div className={spin}>Đang tải việc…</div>
           )}
-          {data && !exchange && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-slate-500">
-                <b className="text-slate-800">
-                  {finished}/{rows.length}
-                </b>{" "}
-                đã xử lý{" "}
-                {due > 0 && <b className="text-amber-700"> · {due} tồn</b>}
-              </span>
-              {data.confirmed ? (
-                <span className="text-emerald-700">
-                  Đã lên kế hoạch · {vnTime(data.confirmed)}
-                </span>
-              ) : waitingForPlan ? (
-                <button
-                  className="rounded-lg bg-emerald-50 px-2 py-2 font-semibold text-emerald-800"
-                  onClick={confirmDay}
-                >
-                  Xác nhận kế hoạch
-                </button>
-              ) : (
-                date <= today && <span>Chưa xác nhận kế hoạch</span>
-              )}
-              {data.summary && (
-                <p className="w-full break-words text-slate-600">
-                  {data.summary}
-                </p>
-              )}
-            </div>
-          )}
-          {groups.map((g) => {
-            const list = rows.filter((r) => r.group === g);
-            const remaining = list.filter((x) => !x.finished).length;
-            const folded = collapsed[g] ?? false;
-            if (!list.length && (!data || (view && !tickets.data))) return null;
-            return (
-              <section key={g}>
-                <button
-                  aria-expanded={!folded}
-                  onClick={() => toggle({ ...collapsed, [g]: !folded })}
-                  className={
-                    "flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] font-bold " +
-                    tones[g]
-                  }
-                >
-                  {labels[g]}
-                  <span className="rounded-md bg-white/80 px-1.5 text-xs">
-                    {remaining}
-                  </span>
-                  <span className="ml-auto text-xs font-normal">
-                    {remaining !== list.length
-                      ? "Xong " + (list.length - remaining) + "/" + list.length
-                      : ""}
-                  </span>
-                  {folded ? (
-                    <ChevronRight size={16} />
-                  ) : (
-                    <ChevronDown size={16} />
-                  )}
-                </button>
-                {!folded &&
-                  list.map((row) => {
-                    const late = !row.finished && row.day < today;
-                    const state = row.item?.state;
-                    const when = row.ticket ? "Phiếu" : clockText(row.time);
-                    return (
-                      <div
-                        className="flex items-center border-b border-slate-100 last:border-none"
-                        key={row.key}
-                      >
-                        <button
-                          disabled={busy}
-                          className="grid min-h-11 w-10 shrink-0 place-items-center"
-                          aria-label={"Xử lý " + row.title}
-                          onClick={() => inspect(row, true)}
-                        >
-                          {row.ticket ? (
-                            <ClipboardList
-                              size={19}
-                              className={
-                                row.finished
-                                  ? "text-emerald-600"
-                                  : "text-sky-700"
-                              }
-                            />
-                          ) : (
-                            <span
-                              className={
-                                "grid size-5 place-items-center rounded-md border-2 " +
-                                (row.finished
-                                  ? "border-emerald-600 bg-emerald-600 text-white"
-                                  : "border-slate-300")
-                              }
-                            >
-                              {row.finished && <Check size={14} />}
-                            </span>
-                          )}
-                        </button>
-                        <button
-                          className="min-w-0 flex-1 py-3 pr-1 text-left"
-                          onClick={() => inspect(row)}
-                        >
-                          <span
-                            className={
-                              "block break-words font-semibold " +
-                              (row.finished ? "text-slate-500" : "")
-                            }
-                          >
-                            {row.urgent && (
-                              <Flag
-                                className="mr-1 inline text-amber-600"
-                                size={14}
-                              />
-                            )}
-                            {row.title}
-                          </span>
-                          <span className="block break-words text-xs leading-5 text-slate-500">
-                            {late && (
-                              <b className="text-amber-700">
-                                Tồn {shortDate(row.day)} ·{" "}
-                              </b>
-                            )}
-                            {row.detail}
-                            {state && state !== "open" && (
-                              <b className="text-emerald-700">
-                                {" "}
-                                {states[state]}
-                              </b>
-                            )}
-                            {row.ticket && row.finished ? " · Đã xong" : ""}
-                          </span>
-                        </button>
-                        <button
-                          onClick={() => inspect(row)}
-                          className="flex min-h-10 shrink-0 items-center gap-0.5 pl-1 text-xs font-semibold text-slate-600"
-                        >
-                          {when}
-                          <ChevronRight size={14} />
-                        </button>
-                      </div>
-                    );
-                  })}
-              </section>
-            );
-          })}
         </>
       )}
-      <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-        {data && (
-          <button className={primary + " flex-1"} onClick={() => add()}>
-            <Plus size={16} />
-            {exchange ? "Giao việc" : "Thêm việc"}
-          </button>
+      <div
+        className={
+          team
+            ? "grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:gap-x-5"
+            : "space-y-2"
+        }
+      >
+        {org && (data || create) && (self || data?.owner) && (
+          <div className="min-w-0">
+            <Suspense
+              fallback={<div className={spin}>Đang mở ô nhập nhanh…</div>}
+            >
+              <DayQuickEntry
+                key={context}
+                {...{ me, who, data, today, date, busy, onJobChange }}
+                canCreate={create}
+                save={submit}
+                onSaved={saved}
+              />
+            </Suspense>
+          </div>
         )}
-        {create && self && (
-          <button className={outline + " flex-1"} onClick={() => setJob("new")}>
-            <ClipboardList size={16} />
-            Tạo phiếu
-          </button>
+        {team && data ? (
+          <AssignmentList {...listProps} data={data} />
+        ) : (
+          <>
+            {!exchange && (
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center justify-between gap-1">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <b>Còn {total - finished} việc</b>
+                      {due > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                          <Clock3 size={13} />
+                          {due} quá giờ
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xs text-slate-500">
+                      Xong {finished - cancelled}/{total - cancelled}
+                      {cancelled > 0 ? " · " + cancelled + " đã hủy" : ""}
+                    </span>
+                  </div>
+                  {data?.confirmed ? (
+                    <span className="text-xs text-emerald-700">
+                      Đã xác nhận · {vnTime(data.confirmed)}
+                    </span>
+                  ) : data && waitingForPlan ? (
+                    <button
+                      className={
+                        primary + " !min-h-9 !rounded-lg !px-2.5 !text-xs"
+                      }
+                      onClick={confirmDay}
+                    >
+                      <Check size={14} />
+                      Xác nhận đủ việc
+                    </button>
+                  ) : null}
+                </div>
+                <div className="h-1 overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    className="h-full bg-emerald-600"
+                    style={{
+                      width:
+                        (100 * (finished - cancelled)) /
+                          Math.max(1, total - cancelled) +
+                        "%",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+            <DayList
+              key={context + date + exchange}
+              {...listProps}
+              groups={
+                exchange
+                  ? ["received", "sent", "outside"]
+                  : ["mine", "received", "outside"]
+              }
+              visits={currentVisits}
+            />
+          </>
         )}
-        {view && (
+      </div>
+      {view && (
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs font-semibold text-emerald-700">
           <Link
-            className="px-1 py-2 text-xs font-semibold text-emerald-700"
+            className="py-2"
             to={{
               pathname: "/my-day",
               search: "?" + new URLSearchParams([...params, ["phieu", "1"]]),
@@ -530,15 +528,12 @@ export default function DayBoard({
           >
             Tất cả phiếu →
           </Link>
-        )}
-      </div>
-      {view && org && data && (
-        <button
-          className="w-full rounded-xl bg-slate-50 py-2 text-xs font-semibold text-slate-600"
-          onClick={() => open("period")}
-        >
-          Đối chiếu phiếu theo kỳ lương →
-        </button>
+          {org && data && (
+            <button className="py-2" onClick={() => open("period")}>
+              Đối chiếu phiếu theo kỳ lương →
+            </button>
+          )}
+        </div>
       )}
       {view && org && data && panel === "period" && (
         <Suspense fallback={<div className={spin}>Đang mở…</div>}>
@@ -547,17 +542,7 @@ export default function DayBoard({
       )}
       {job && view && (
         <Suspense fallback={<div className={spin}>Đang mở phiếu…</div>}>
-          <DayJob
-            job={job}
-            close={() => setJob(null)}
-            refresh={onJobChange}
-            created={(deadline, recipient) => {
-              const next = vnDateOf(deadline);
-              choose(next === today ? "" : next);
-              changeTab(!!recipient && recipient !== me);
-              toggle({});
-            }}
-          />
+          <DayJob job={job} close={() => setJob(null)} refresh={onJobChange} />
         </Suspense>
       )}
       {data && panel === "add" && (

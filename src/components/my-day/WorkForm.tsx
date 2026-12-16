@@ -234,6 +234,8 @@ export function WorkForm({
   existing,
   initialContact,
   initialWho,
+  initialTitle,
+  initialMinute,
   onSaved,
 }: Props & {
   date: string;
@@ -241,6 +243,8 @@ export function WorkForm({
   existing?: Rule;
   initialContact?: string;
   initialWho?: string;
+  initialTitle?: string;
+  initialMinute?: number;
   onSaved: (date: string, sent: boolean) => void;
 }) {
   const min = existing ? addDays(data.today, 1) : data.today;
@@ -252,7 +256,7 @@ export function WorkForm({
       ? min
       : date;
   const [day, setDay] = useState(initialDate);
-  const [title, setTitle] = useState(existing?.title ?? "");
+  const [title, setTitle] = useState(existing?.title ?? initialTitle ?? "");
   const [urgent, setUrgent] = useState(existing?.urgent ?? false);
   const [targets, setTargets] = useState<string[]>(
     initialWho ? [initialWho] : [],
@@ -275,7 +279,7 @@ export function WorkForm({
           freq: repeat ? "daily" : "once",
           slot: 1,
           step: 1,
-          first_min: 480,
+          first_min: initialMinute ?? 480,
           times: repeat ? 3 : 1,
           gap: 10,
         },
@@ -318,12 +322,12 @@ export function WorkForm({
   };
   return (
     <WorkModal
-      title={existing ? "Sửa các lần sắp tới" : "Thêm công việc"}
+      title={existing ? "Sửa các lần sắp tới" : "Hẹn giờ và phân công"}
       close={close}
     >
       <p className="mb-2 text-xs text-slate-500">
-        Lịch theo dõi không tự sinh thưởng. Với việc cần tính lương, hãy dùng
-        Tạo phiếu.
+        Lịch theo dõi không tự sinh thưởng. Nhập đúng cú pháp phòng, tòa và loại
+        việc ở ô nhập nhanh để lập phiếu CRM.
       </p>
       <form
         onSubmit={(e) => {
@@ -578,7 +582,7 @@ export function WorkForm({
                 ? "Tạo lịch lặp"
                 : targets.length
                   ? "Giao việc"
-                  : "Thêm việc"}
+                  : "Lưu lịch"}
           </button>
         </div>
       </form>

@@ -135,6 +135,13 @@ export type WorkRow = {
   ticket?: Ticket;
 };
 
+export function isOverdue(r: WorkRow, today: string, minute: number) {
+  return (
+    !r.finished &&
+    r.item?.state !== "reported" &&
+    (r.day < today || (!r.ticket && r.day === today && r.time < minute))
+  );
+}
 export function workRows(
   data: WorkDay | undefined,
   jobs: Ticket[],
