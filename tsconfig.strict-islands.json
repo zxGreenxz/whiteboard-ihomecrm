@@ -1911,6 +1911,8 @@
     "src/components/landlord-settlement/SettlementHero.tsx",
     "src/components/landlord-settlement/SettlementTabBar.tsx",
     "src/components/landlord-settlement/SettlementCashTab.tsx",
+    "src/components/landlord-settlement/SettlementVoucherReview.tsx",
+    "src/components/landlord-settlement/__tests__/SettlementVoucherReview.test.tsx",
     "src/components/landlord-settlement/SettlementHandoverTab.tsx",
     "src/components/landlord-settlement/SettlementScreen.tsx",
     "src/components/landlord-settlement/__tests__/SettlementScreen.test.tsx",
