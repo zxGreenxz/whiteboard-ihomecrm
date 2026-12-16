@@ -1,22 +1,23 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 // "NGÀY HÔM NAY CỦA TÔI" (/my-day) — màn trung tâm vòng lặp v5 phía nhân viên (Ch.7 spec).
-// Mobile-first 1 cột (desktop bó 480px giữa). GAIN-FRAMING tuyệt đối:
+// Mobile một cột, desktop đặt tuyến bên cạnh bảng việc. GAIN-FRAMING tuyệt đối:
 // không màu đỏ phía nhân viên, không chữ "−/mất/trừ"; mọi số tiền realtime = "TẠM TÍNH".
 // Khối: A trạng thái ngày → D nhắc treo check-sau-thu → B tuyến gợi ý → C việc đến hạn
 //        → F tiến trình tiền/chuỗi → xin nghỉ phép (một hoặc nhiều ngày một đơn — LeaveRequestForm).
 import { lazy, Suspense, useMemo, useState } from "react";
 import { dayAttendanceView } from '@/lib/taskFeedback';
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 import {
   ArrowLeft, Banknote, Building2, CalendarClock, CheckCircle2, ChevronRight,
-  ClipboardList, Crosshair, Flame, Route, Shield, Sun,
+  Crosshair, Flame, Route, Shield, Sun,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import RoutePlannerSheet, { MissionVisitHistory } from "@/components/my-day/RoutePlannerSheet";
 import { PersonPicker } from "@/components/staff-day/PersonPicker";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
 import { useGpsMyStatus } from "@/hooks/gps-checkin/useGpsCheckin";
-import { useJobs } from "@/hooks/useJobs";
+import DayBoard from "@/components/my-day/DayBoard";
 import { useAuth } from "@/hooks/useAuth";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -56,7 +57,17 @@ export function useBuildingCoords(ids: string[]) {
   });
 }
 
+const Archive = lazy(() => import("@/pages/TaskManagementPage"));
+
 export default function MyDayPage() {
+  const [search, setSearch] = useSearchParams();
+  const archive = search.get("phieu") === "1";
+  const backToDay = () => {
+    const next = new URLSearchParams(search);
+    next.delete("job");
+    next.delete("phieu");
+    setSearch(next, { replace: true });
+  };
   const { data: authUser } = useAuth();
   const summaryQ = useMyDaySummary();
   const missionsQ = useMyMissions();
@@ -121,11 +132,6 @@ export default function MyDayPage() {
     },
   ].filter((group) => group.missions.length > 0), [activeMissions, completedToday]);
 
-  // time_range "all": việc ĐANG MỞ giao cho mình phải thấy hết kể cả tạo >90
-  // ngày trước (cửa sổ mặc định của useJobs chỉ dành cho trang danh sách).
-  const jobsQ = useJobs({ assignee_id: authUser?.id ?? undefined, status: "IN_PROGRESS", time_range: "all" } as any);
-  const myJobs: any[] = Array.isArray(jobsQ.data) ? (jobsQ.data as any[]).slice(0, 5) : [];
-
   const coordIds = useMemo(() => {
     const ids = new Set<string>();
     for (const m of missions) ids.add(m.building_id);
@@ -162,14 +168,22 @@ export default function MyDayPage() {
     setRunner({ buildingId: m.building_id, buildingName: m.building_name ?? "toà", type });
 
   return (
-    <div className="min-h-dvh bg-slate-50">
-      <div className="mx-auto max-w-[480px] px-4 pb-24 pt-4">
+    <>
+    {archive && (
+      <RequirePermission module="tasks" fallbackPath="/my-day">
+        <Suspense fallback={<div className="p-4">Đang mở danh sách phiếu…</div>}>
+          <Archive onBack={backToDay} />
+        </Suspense>
+      </RequirePermission>
+    )}
+    <div hidden={archive} className="min-h-dvh bg-slate-50">
+      <div className="mx-auto max-w-[1080px] px-2.5 sm:px-4 pb-24 pt-4">
         {/* Header */}
         <div className="mb-3 flex items-center gap-2">
           <Link to="/" className="rounded-full p-2 hover:bg-slate-200">
             <ArrowLeft className="h-5 w-5" />
           </Link>
-          <h1 className="text-lg font-semibold">Ngày hôm nay của tôi</h1>
+          <h1 className="text-lg font-semibold">Hôm nay</h1>
           <button
             className="ml-auto rounded-full px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-200"
             onClick={() => { setLeaveOpen((v) => !v); }}
@@ -191,7 +205,12 @@ export default function MyDayPage() {
           )}
         </div>
 
-        <QueryRegion label="Ngày công, công việc và phiên kiểm tra" skeleton="list" rows={4} queries={[summaryQ,missionsQ,preferencesQuery,jobsQ,...(s?.today.date && authUser?.id ? [openSessQ] : []),...(coordIds.length ? [coordsQ] : [])]}>
+        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
+          {authUser?.id&&<DayBoard key={authUser.id} me={authUser.id} onJobChange={()=>{void summaryQ.refetch();void missionsQ.refetch();}}/>}
+        </div>
+        <div className="min-w-0">
+        <QueryRegion label="Ngày công, công việc và phiên kiểm tra" skeleton="list" rows={4} queries={[summaryQ,missionsQ,preferencesQuery,...(s?.today.date && authUser?.id ? [openSessQ] : []),...(coordIds.length ? [coordsQ] : [])]}>
         {/* Onboarding "Tôi đã hiểu" — bắt buộc trước khi bật tiền (US-6.5) */}
         {needAck && (
           <div className="mb-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm shadow-sm">
@@ -416,30 +435,6 @@ export default function MyDayPage() {
           )}
         </div>
 
-        {/* KHỐI C — việc đang mở của tôi */}
-        <div className="mb-3 rounded-2xl bg-white p-4 shadow-sm">
-          <div className="mb-2 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <ClipboardList className="h-4 w-4 text-violet-600" /> Việc của tôi
-            </div>
-            <Link to="/tasks" className="text-xs text-sky-600">Tất cả →</Link>
-          </div>
-          {Array.isArray(myJobs) && myJobs.length > 0 ? (
-            myJobs.map((j: any) => (
-              <Link
-                key={j.id}
-                to="/tasks"
-                className="mb-1.5 flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
-              >
-                <span className="truncate pr-2">{j.title}</span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-              </Link>
-            ))
-          ) : (
-            <p className="text-sm text-slate-500">Không có việc đang mở — kiểm tra nhà là việc-mặc-định hôm nay.</p>
-          )}
-        </div>
-
         {/* KHỐI F — tiến trình tiền + chuỗi (TẠM TÍNH) */}
         {s && (
           <div className="mb-3 rounded-2xl bg-white p-4 shadow-sm">
@@ -494,6 +489,8 @@ export default function MyDayPage() {
           Số tiền hiển thị là TẠM TÍNH — chốt khi khoá sổ cuối tháng.
         </p>
         </QueryRegion>
+        </div>
+        </div>
       </div>
 
       <RoutePlannerSheet
@@ -521,5 +518,6 @@ export default function MyDayPage() {
         </Suspense>
       )}
     </div>
+    </>
   );
 }

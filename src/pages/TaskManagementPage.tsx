@@ -1,6 +1,6 @@
 import { actionErrorMessage } from '@/lib/actionFeedback';
 import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import MainLayout from "@/components/layout/MainLayout";
 import { ClipboardList, Plus, SlidersHorizontal, Search, AlertTriangle } from "lucide-react";
@@ -43,19 +43,26 @@ type StatusFilter = "IN_PROGRESS" | "COMPLETED" | null;
 
 // Mobile (≤767px): màn hình app full-screen riêng (TasksMobilePage), khởi tạo
 // đồng bộ để không nháy/không mount query desktop. Desktop giữ nguyên bên dưới.
-export default function TaskManagementPage() {
+export default function TaskManagementPage({ onBack }: { onBack?: () => void }) {
+  const [params] = useSearchParams();
   const isPhone = usePhoneViewport();
+  // /tasks và mọi thông báo cũ đều mở đúng danh sách bên trong Hôm nay.
+  if (!onBack) {
+    const next = new URLSearchParams(params);
+    next.set("phieu", "1");
+    return <Navigate replace to={`/my-day?${next}`} />;
+  }
   if (isPhone) {
     return (
       <Suspense fallback={null}>
-        <TasksMobilePage />
+        <TasksMobilePage onBack={onBack} />
       </Suspense>
     );
   }
-  return <TaskManagementDesktopPage />;
+  return <TaskManagementDesktopPage onBack={onBack} />;
 }
 
-function TaskManagementDesktopPage() {
+function TaskManagementDesktopPage({ onBack }: { onBack: () => void }) {
   const { data: authUser } = useAuth();
   const isMobile = useIsMobile();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -336,10 +343,11 @@ function TaskManagementDesktopPage() {
   // ============== DESKTOP LAYOUT ==============
   return (
     <MainLayout
-      title="Công việc"
-      subtitle="Quản lý công việc vận hành"
+      title="Hôm nay · Tất cả phiếu"
+      subtitle="Tra cứu, lọc và xử lý công việc"
       icon={ClipboardList}
     >
+      <Button variant="outline" className="mb-3" onClick={onBack}>← Về bảng Hôm nay</Button>
       {/* Tabs — match Resident "Tất cả / Việc của tôi / Đang theo dõi" */}
       <div className="flex items-center gap-1 mb-4 border-b">
         {([

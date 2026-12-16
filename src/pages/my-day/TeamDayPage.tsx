@@ -83,6 +83,7 @@ function MemberCard({ member, todayKey }: { member: StaffTeamMember; todayKey: s
         </div>
       ) : null}
 
+      <Link to={`/my-day?ke-hoach=${member.user.id}`} className={`${linkBase} bg-emerald-50 text-emerald-800`}>Kế hoạch & giao việc</Link>
       <div className="flex gap-2">
         <Link to={route} className={`${linkBase} bg-primary text-primary-foreground`}>Hiện tại</Link>
         <Link to={`${route}/hanh-trinh`} className={`${linkBase} border bg-white`}>Hành trình</Link>

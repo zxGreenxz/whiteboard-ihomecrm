@@ -44,6 +44,7 @@ interface TaskCreateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  onCreated?: (deadline: string, assignee: string | null) => void;
 }
 
 const PLACEHOLDER = `Ví dụ:  201 1392qt sửa vòi nước
@@ -55,6 +56,7 @@ export default function TaskCreateDialog({
   open,
   onOpenChange,
   onSuccess,
+  onCreated,
 }: TaskCreateDialogProps) {
   const { data: authUser } = useAuth();
   // Kèm toà ảo để giao được việc cho Kho Văn Phòng Chung (gõ mã "vp" hoặc "chung").
@@ -229,6 +231,7 @@ export default function TaskCreateDialog({
       return;
     }
     toast.success(`Đã tạo công việc “${title}”${cleanMaterials.length ? ' và lưu vật tư sử dụng' : ''}.`);
+    onCreated?.(parsed.deadline.toISOString(), assignee_id);
     onOpenChange(false);
     onSuccess();
   };

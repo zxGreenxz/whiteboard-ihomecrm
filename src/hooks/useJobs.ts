@@ -45,7 +45,7 @@ const daysAgoISO = (n: number): string => {
 // kéo về theo list. buildings cần latitude/longitude cho geo-fence khi hoàn
 // thành (JobCaptureCamera); địa chỉ watermark lấy từ reverse-geocode nên không
 // cần cột địa chỉ. Đổi cột ở đây nhớ sửa Job/JobBuildingRef trong types/jobs.ts.
-const JOB_LIST_SELECT = `
+export const JOB_LIST_SELECT = `
   id, code, title, description, building_id, room_id, job_type_id, priority,
   assignee_id, assignee_name, deadline, status, attachments,
   completion_time, completion_description, created_at,
