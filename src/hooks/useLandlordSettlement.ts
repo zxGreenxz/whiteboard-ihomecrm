@@ -353,7 +353,7 @@ export const useCreateLandlordShareLink = () => {
     meta: { handlesFeedback: true },
     mutationFn: async (input: { buildingId: string; label: string | null } | { buildingId: string; accountantName: string }) => {
       if ('accountantName' in input) {
-        const { data, error } = await goiRpcQuyetToan('landlord_accountant_link_create_v1', {
+        const { data, error } = await supabase.rpc('landlord_accountant_link_create_v1', {
           p_building_id: input.buildingId, p_name: input.accountantName,
         });
         if (error) throw error;
@@ -377,7 +377,7 @@ export function useCheckLandlordVoucher() {
   return useMutation({
     meta: { handlesFeedback: true },
     mutationFn: async (input: { token: string; month: string; key: string; checked: boolean }) => {
-      const { data, error } = await goiRpcQuyetToan('landlord_voucher_check_v1', {
+      const { data, error } = await supabase.rpc('landlord_voucher_check_v1', {
         p_token: input.token, p_month: input.month, p_key: input.key, p_checked: input.checked,
       });
       if (error) throw error;

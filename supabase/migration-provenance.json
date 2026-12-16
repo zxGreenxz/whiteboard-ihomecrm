@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-16T06:50:53.229Z",
+  "generatedAt": "2026-12-16T07:25:35.077Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1026,
-    "unknown": 85,
+    "ledger-applied": 1027,
+    "unknown": 84,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15347,14 +15347,9 @@
       "name": "quyet_toan_ke_toan_kiem_thu_chi",
       "scheme": "timestamp14",
       "sha256": "a0d49fdf33ae56c220965b98917d75af3b10e8c7166e40a795a7085ef758d9f6",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.landlord_voucher_checks",
-        "function:public.landlord_accountant_link_create_v1",
-        "function:app_private.landlord_checked_statement_v1",
-        "function:public.landlord_voucher_check_v1",
-        "index:app_private.landlord_voucher_checks_active"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-16T07:24:43.438Z|bien-nhan-backup"
       ]
     },
     {
