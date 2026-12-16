@@ -112,6 +112,12 @@ test('My Day shows every due building and persists a manually reordered route', 
 
   await loginAt(page);
 
+  await page.route(RPC('day_work_v1'), async (route) => {
+    const { p } = route.request().postDataJSON();
+    expect(p.op).toBe('read');
+    await fulfillJson(route, { today: p.date, who: p.who, owner: false, contacts: [],
+      members: [], items: [], rules: [], confirmed: null, summary: null, followups: [] });
+  });
   await page.route(RPC('get_my_day_summary'), (route) => fulfillJson(route, summary));
   await page.route(RPC('v5_route_candidates_self'), (route) => fulfillJson(route, missions));
   await page.route(RPC('set_my_ui_preference'), async (route) => {
@@ -132,18 +138,23 @@ test('My Day shows every due building and persists a manually reordered route', 
   await context.setGeolocation({ latitude: 10.775, longitude: 106.700 });
 
   await page.goto(`${APP_URL}/my-day`);
-  await expect(page.getByRole('heading', { name: 'Ngày hôm nay của tôi' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hôm nay', exact: true })).toBeVisible();
 
-  // Regression: no top-3 cap; every 4-day building stays visible together.
-  await expect(page.getByText('512TC', { exact: true })).toBeVisible();
-  await expect(page.getByText('403PVB', { exact: true })).toBeVisible();
-  await expect(page.getByText('44TL', { exact: true })).toBeVisible();
-  await expect(page.getByText('Đến nhịp kiểm tra FULL · 1')).toBeVisible();
-  await expect(page.getByText('Nên ghé hôm nay · 3')).toBeVisible();
-  await expect(page.getByText('Sắp đến nhịp · 2')).toBeVisible();
-  await expect(page.getByText('Đã ghé hôm nay · 1')).toBeVisible();
-  await expect(page.getByText('FULL 8 ngày · ghé 5 ngày')).toBeVisible();
-  const fullDue = page.getByRole('region', { name: 'Đến nhịp kiểm tra FULL · 1' });
+  // Mỗi tòa hiện ngay trong Cần làm. Tòa đã ghé được thu gọn cùng việc đã xử lý.
+  for (const name of ['512TC', '403PVB', '44TL']) {
+    await expect(page.getByText('Kiểm tra ' + name, {exact: true})).toBeVisible();
+  }
+  await expect(page.getByText('Đến nhịp FULL', {exact: true})).toHaveCount(1);
+  await expect(page.getByText('Nên ghé hôm nay', {exact: true})).toHaveCount(3);
+  await expect(page.getByText('Sắp đến nhịp', {exact: true})).toHaveCount(2);
+  await page.getByRole('button', {name: /^Đã xử lý\s*\d+$/}).click();
+  await expect(page.getByText('Đã ghé hôm nay', {exact: true})).toHaveCount(1);
+  await expect(page.getByText('Kiểm tra 32PVC', {exact:true})).toBeVisible();
+  const toggle = page.getByRole('button', { name: /Kiểm tra 1392QT/ });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const fullDue = toggle.locator('..');
+  await expect(fullDue.getByText('8 ngày chưa FULL · 5 ngày chưa ghé')).toBeVisible();
   await expect(fullDue.getByRole('definition')).toHaveText([
     'Thứ Năm, 16/07/2026',
     'Thứ Hai, 13/07/2026 · Demo Quản lý',

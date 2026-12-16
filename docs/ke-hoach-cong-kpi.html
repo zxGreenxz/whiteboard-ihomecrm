@@ -36,8 +36,8 @@ button{font:inherit;background:white;border:1px solid #bbd2dc;border-radius:10px
 <div class="flow">
 <article><b>1 · Đầu ca</b>Hôm nay gom phiếu đến hạn, lịch lặp, việc tồn và chủ giao. Quản lý thêm hẹn khách, lịch đi tòa, buổi tối. Xác nhận đủ đầu việc.</article>
 <article><b>2 · Tự xếp tuyến</b>Chốt giờ hẹn trước, nhóm tòa gần nhau sau. Giao vệ sinh hoặc chọn thợ. Quản lý vẫn chịu trách nhiệm theo dõi và nghiệm thu.</article>
-<article><b>3 · Làm đến đâu ghi đến đó</b>Tick việc thường. Phiếu sửa chữa theo luồng ảnh. Với việc được giao, ghi kết quả và bấm Đã xử lý. Nếu vướng, ghi lý do và mốc hẹn mới.</article>
-<article><b>4 · Cuối ca</b>Đối chiếu lịch với phiếu, phiên ghé, kết quả và tồn. Nếu kết quả chưa đạt, chỉ người giao được ghi yêu cầu bổ sung và bấm Xử lý tiếp. Việc trở về Đang làm. Việc trễ giữ hạn gốc để rà soát.</article>
+<article><b>3 · Làm đến đâu ghi đến đó</b>Tick việc thường. Phiếu sửa chữa theo luồng ảnh. Việc được giao có thể bấm Đã hoàn thành ngay. Bấm tên việc để ghi chú hoặc gửi ảnh trước khi chốt. Nếu vướng, ghi lý do và mốc hẹn mới.</article>
+<article><b>4 · Cuối ca</b>Đối chiếu lịch với phiếu, phiên ghé, kết quả và tồn. Người giao có thể lưu nhận xét mà việc vẫn ở Đã xử lý. Chỉ người giao được ghi yêu cầu bổ sung và bấm Xử lý tiếp. Việc trở về Đang làm, giữ hạn gốc và lịch sử.</article>
 </div>
 <div class="split">
 <div><h3>A · Ghi công theo ngày</h3><p>CRM v5 đang có thể ghi công từ một sự kiện đủ điều kiện. Ví dụ gồm hoàn thành phiếu đạt chuẩn, kiểm tra nhà đầy đủ hoặc kiểm tra sau thu tiền. GPS là dữ liệu đối chiếu. Xác nhận kế hoạch và tick việc tự ghi không cấp thêm công.</p><b>Đề xuất khi chốt</b> — đối chiếu ngày làm đã xác nhận với kết quả. Thiếu minh chứng, làm văn phòng, hỏng máy hoặc đi ca tối thì chuyển chủ xem xét. Chỉ cộng một lần mỗi ngày. Nghỉ có duyệt theo cấu hình hiện hành.</div>
@@ -77,6 +77,7 @@ button{font:inherit;background:white;border:1px solid #bbd2dc;border-radius:10px
 <ul>
 <li><b>Chuyên cần mô phỏng</b> = quỹ × min(ngày duyệt / ngày chuẩn, 1). Nếu ngày chuẩn bằng 0, chuyển đối soát. Khi chốt thật lấy số từ v5, vì hệ thống còn có cấu hình ngưỡng, trần và thưởng chuỗi. Chỉ cộng từng khoản một lần.</li>
 <li><b>Thưởng KPI</b> = trần thưởng × điểm / 100. Dùng điểm chưa làm tròn, làm tròn số tiền đến đồng. Phần cố định lấy từ kỳ lương đã đối chiếu. Loại phần thưởng sản lượng trùng với khoản đã có theo phiếu trước khi quyết định quỹ.</li>
+<li><b>Việc làm lại</b> — Hôm nay hiển thị yêu cầu xử lý tiếp trên cùng mã phiếu. Giữ nguyên ảnh, ngày công và mốc tính lương của lần nghiệm thu gốc. Ghi kết quả bổ sung không tạo thưởng lần hai. Khi chốt kỳ, đối chiếu riêng các phiếu còn yêu cầu xử lý.</li>
 <li><b>Phân việc công bằng</b> — so tỷ lệ trên nghĩa vụ của từng người. Gán trọng số trước khi làm, 1 cho việc chuẩn và 2 cho việc phức tạp đã duyệt. Việc tự tách nhỏ, cuộc gọi và tick nhắc lịch không tăng mẫu số. Người giao thợ hưởng điểm điều phối khi có kết quả nghiệm thu. Thợ và vệ sinh theo hợp đồng, ca hoặc đơn riêng.</li>
 <li><b>Thu tiền buổi tối</b> — lọc lịch đã hẹn theo người, tòa và khung giờ thực tế. Ghép phiếu thu tiền mặt với giờ thu, phiên kiểm tra sau thu và hành trình cùng tòa. Chuyển khoản chỉ xác nhận thanh toán. Đếm số tối có chứng cứ theo ngày riêng biệt, liệt kê buổi chưa khớp để hỏi lại. Không suy ra ai nghỉ làm từ một mốc GPS.</li>
 <li><b>Ca văn phòng</b> — chấp nhận kết quả có thể kiểm như phiếu đối soát, lịch khách đã xử lý hoặc hồ sơ đã duyệt. Ca đổi, sự cố thiết bị và nghỉ có phép có luồng giải trình. Chủ hoặc người được cấp quyền xem chứng từ và phản hồi trước khi khóa kỳ.</li>

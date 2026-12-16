@@ -1,3 +1,4 @@
+import DayResult, { DayHistory } from "./DayResult";
 import { DayList, AssignmentList, type Visit } from "./DayList";
 import {
   type ReactNode,
@@ -24,6 +25,8 @@ import {
 import { toast } from "sonner";
 import { useDayWork } from "@/hooks/staff-day/useDayWork";
 import {
+  canFinish,
+  canReopen,
   clockText,
   isOverdue,
   minuteOf,
@@ -50,12 +53,10 @@ const MonthJobs = lazy(() => import("./MonthJobs"));
 const DayJob = lazy(() => import("./DayJob"));
 const DayQuickEntry = lazy(() => import("./DayQuickEntry"));
 type Panel = "period" | "repeat" | "add" | "book" | "action" | "confirm" | null;
-type Next = "blocked" | "reported" | "done" | "redo" | "cancelled";
+type Next = "blocked" | "done" | "cancelled";
 const prompts: Record<Next, string> = {
   blocked: "Ghi lý do vướng và hẹn xử lý",
-  reported: "Kết quả xử lý",
   done: "Xác nhận đã kiểm tra kết quả",
-  redo: "Nội dung cần bổ sung",
   cancelled: "Lý do hủy lần này",
 };
 const spin = "rounded-xl bg-slate-50 p-3 text-sm text-slate-500";
@@ -103,6 +104,8 @@ export default function DayBoard({
   const data = planner.data;
   const [exchange, changeTab] = useState(params.get("giao") === "1");
   const [panel, open] = useState<Panel>(null);
+  const [completeJob, setCompleteJob] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [job, setJob] = useState<Ticket | null>(null);
   const [rule, edit] = useState<Rule>();
   const [contact, pick] = useState<string>();
@@ -112,11 +115,12 @@ export default function DayBoard({
   const [note, write] = useState("");
   const [stopping, stop] = useState("");
   const notified = useRef(new Set<string>());
-  const busy = save.isPending;
+  const busy = save.isPending || uploading;
   const context = [org, me, who].join("/");
   useEffect(() => {
     open(null);
     setJob(null);
+    setUploading(false);
     select(undefined);
     edit(undefined);
     pick(undefined);
@@ -177,25 +181,46 @@ export default function DayBoard({
       );
     }
   };
-  const doAction = async (row: WorkRow, op: Next, text = "") => {
+  const doAction = async (
+    row: WorkRow,
+    op: Next | "reported" | "redo" | "review",
+    text = "",
+    files?: string[],
+  ) => {
     if (
       row.item &&
       (await submit({
         op,
         id: row.item.id,
         seq: row.item.seq,
-        date: row.day,
+        date: row.item.day,
+        files,
+        ...(row.ticket
+          ? {
+              job_id: row.ticket.id,
+              completed: row.ticket.completion_time ?? undefined,
+              assignee: row.ticket.assignee_id ?? undefined,
+              author: row.ticket.user_id,
+            }
+          : {}),
         note: text,
       }))
     ) {
       open(null);
-      if (op === "reported") toast.success("Đã xử lý");
+      if (op === "reported") toast.success("Đã hoàn thành");
+      if (op === "review") toast.success("Đã lưu nhận xét");
       if (op === "redo") toast.success("Đã chuyển về Đang làm");
     }
   };
   const inspect = (row: WorkRow, quick = false) => {
-    if (row.ticket) {
+    const finish = quick && canFinish(row, me, today);
+    if (row.ticket && !row.item) {
+      setCompleteJob(finish);
       setJob(row.ticket);
+      return;
+    }
+    if (finish) {
+      void doAction(row, "reported");
       return;
     }
     const simple =
@@ -241,15 +266,8 @@ export default function DayBoard({
     active?.rule && data?.contacts.find((c) => c.id === active.rule?.contact);
   const canAct =
     active?.rule?.assignee === me && active.day <= today && !active.finished;
-  const canReturn =
-    data?.owner &&
-    active?.rule?.author === me &&
-    active.rule.assignee !== me &&
-    active.day <= today &&
-    (active.item?.state === "reported" || active.item?.state === "approved");
-  const reportNow = canAct && active.group === "received" && data?.confirmed;
-  const formAction =
-    action ?? (canReturn ? "redo" : reportNow ? "reported" : undefined);
+  const canReturn = active && canReopen(active, me, !!data?.owner);
+  const reportNow = active && canFinish(active, me, today);
   const waitingForPlan = self && date === today && !data?.confirmed;
   const hasPlan = !!data?.items.some(
     (i) =>
@@ -290,7 +308,7 @@ export default function DayBoard({
   };
   const chip =
     "inline-flex min-h-9 items-center justify-center gap-1 whitespace-nowrap rounded-xl border bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:px-3";
-  const listProps = { rows, today, minute: currentMinute, busy, inspect };
+  const listProps = { me, rows, today, minute: currentMinute, busy, inspect };
   return (
     <section
       aria-label="Bảng công việc"
@@ -546,7 +564,12 @@ export default function DayBoard({
       )}
       {job && view && (
         <Suspense fallback={<div className={spin}>Đang mở phiếu…</div>}>
-          <DayJob job={job} close={() => setJob(null)} refresh={onJobChange} />
+          <DayJob
+            complete={completeJob}
+            job={job}
+            close={() => setJob(null)}
+            refresh={onJobChange}
+          />
         </Suspense>
       )}
       {data && panel === "add" && (
@@ -686,11 +709,15 @@ export default function DayBoard({
           </div>
         </WorkModal>
       )}
-      {panel === "action" && active?.item && active.rule && (
+      {panel === "action" && active?.item && (
         <WorkModal title={active.title} close={close}>
           <div className="space-y-3 pb-4">
             <div className="break-words text-slate-600">
-              {dayTitle(active.day)} · {clockText(active.time)} ·{" "}
+              {!active.ticket && (
+                <>
+                  {dayTitle(active.day)} · {clockText(active.time)} ·{" "}
+                </>
+              )}
               {states[active.item.state]}
               <br />
               {active.detail}
@@ -701,58 +728,49 @@ export default function DayBoard({
                 {person.name} · {person.phone}
               </a>
             )}
-            {active.item.happened && (
-              <p className="break-words rounded-xl bg-slate-50 p-3">
-                {vnTime(active.item.happened)} ·{" "}
-                {shortDate(vnDateOf(active.item.happened))} {active.item.note}
-              </p>
+            <DayHistory row={active} me={me} />
+            {active.ticket && (
+              <button
+                className="text-xs font-semibold text-emerald-800 underline"
+                onClick={() => {
+                  setCompleteJob(false);
+                  setJob(active.ticket!);
+                }}
+              >
+                Xem phiếu gốc · {active.ticket.code}
+              </button>
             )}
-            {formAction ? (
+            {canReturn || reportNow ? (
+              <DayResult
+                me={me}
+                busy={save.isPending}
+                sender={!!canReturn}
+                uploading={uploading}
+                onUploading={setUploading}
+                save={(op, text, files) =>
+                  void doAction(active, op, text, files)
+                }
+              />
+            ) : action ? (
               <>
                 <label className="block font-medium">
-                  {prompts[formAction]}
+                  {prompts[action]}
                   <textarea
-                    autoFocus={formAction !== "redo"}
+                    autoFocus
                     rows={2}
-                    placeholder={
-                      formAction === "redo"
-                        ? "Ghi rõ phần chưa đạt để trả lại người làm"
-                        : undefined
-                    }
                     maxLength={500}
                     className={input + " mt-2"}
                     value={note}
                     onChange={(e) => write(e.target.value)}
                   />
                 </label>
-                <div className="flex gap-2">
-                  {reportNow && (
-                    <button
-                      disabled={busy}
-                      className={outline}
-                      onClick={() =>
-                        act(formAction === "blocked" ? "reported" : "blocked")
-                      }
-                    >
-                      {formAction === "blocked" ? "Quay lại" : "Báo vướng"}
-                    </button>
-                  )}
-                  <button
-                    className={primary + " flex-1"}
-                    disabled={!note.trim() || busy}
-                    onClick={() =>
-                      void doAction(active, formAction, note.trim())
-                    }
-                  >
-                    {formAction === "redo"
-                      ? "Xử lý tiếp"
-                      : formAction === "reported"
-                        ? "Đã xử lý"
-                        : formAction === "blocked"
-                          ? "Lưu lý do"
-                          : "Lưu kết quả"}
-                  </button>
-                </div>
+                <button
+                  className={primary + " w-full"}
+                  disabled={!note.trim() || busy}
+                  onClick={() => void doAction(active, action, note.trim())}
+                >
+                  {action === "blocked" ? "Lưu lý do" : "Lưu kết quả"}
+                </button>
               </>
             ) : (
               <div className="flex flex-wrap gap-2">
@@ -778,7 +796,7 @@ export default function DayBoard({
                     </button>
                   </>
                 )}
-                {active.rule.author === me &&
+                {active.rule?.author === me &&
                   !active.finished &&
                   active.day <= today && (
                     <button

@@ -20,6 +20,7 @@
     "src/hooks/staff-day/useDayWork.ts",
     "src/components/my-day/DayBoard.tsx",
     "src/components/my-day/DayList.tsx",
+    "src/components/my-day/DayResult.tsx",
     "src/components/my-day/DayQuickEntry.tsx",
     "src/components/tasks/JobMaterials.tsx",
     "src/components/my-day/WorkForm.tsx",

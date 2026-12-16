@@ -161,6 +161,7 @@ it("tòa cần ghé nằm cùng danh sách, xem lịch sử không bắt đầu 
   const start = vi.fn();
   render(
     <DayList
+      me="u"
       rows={[]}
       groups={["mine", "received", "outside"]}
       busy={false}
@@ -187,4 +188,62 @@ it("tòa cần ghé nằm cùng danh sách, xem lịch sử không bắt đầu 
   expect(start).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Bắt đầu"));
   expect(start).toHaveBeenCalledOnce();
+});
+it("người nhận có thể chốt ngay việc trễ hoặc mở chi tiết để ghi kết quả", () => {
+  const inspect = vi.fn();
+  const row = {
+    key: "a",
+    title: "Bàn giao",
+    day,
+    time: 600,
+    finished: false,
+    urgent: false,
+    group: "received" as const,
+    detail: "Chủ giao",
+    rule: {
+      id: "a",
+      author: "boss",
+      assignee: "u",
+      title: "Bàn giao",
+      contact: null,
+      starts: day,
+      freq: "once" as const,
+      urgent: false,
+      step: 1,
+      slot: 1,
+      first_min: 600,
+      times: 1,
+      gap: 10,
+      revision: 0,
+      paused_from: null,
+      stopped_from: null,
+    },
+    item: {
+      id: "a",
+      seq: null,
+      day,
+      state: "open" as const,
+      note: null,
+      happened: null,
+    },
+  };
+  const renderList = (me: string) => (
+    <DayList
+      me={me}
+      rows={[row]}
+      groups={["received"]}
+      busy={false}
+      today={day}
+      inspect={inspect}
+      minute={900}
+      visits={[]}
+    />
+  );
+  const page = render(renderList("u"));
+  fireEvent.click(screen.getByText("Bàn giao"));
+  expect(inspect).toHaveBeenLastCalledWith(row);
+  fireEvent.click(screen.getByRole("button", { name: "Đã hoàn thành" }));
+  expect(inspect).toHaveBeenLastCalledWith(row, true);
+  page.rerender(renderList("boss"));
+  expect(screen.queryByText("Đã hoàn thành")).toBeNull();
 });

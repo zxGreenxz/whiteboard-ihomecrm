@@ -41,6 +41,7 @@ async function getTickets(
   who: string,
   day: string,
   today: string,
+  followups: string[],
 ) {
   const start = day + "T00:00:00+07:00";
   const end = addDays(day, 1) + "T00:00:00+07:00";
@@ -48,6 +49,7 @@ async function getTickets(
     (k) => `and(${k}.gte.${start},${k}.lt.${end})`,
   );
   if (day === today) parts.push("status.eq.IN_PROGRESS");
+  if (followups.length) parts.push("id.in.(" + followups.join(",") + ")");
   const rows = await fetchAllRows<unknown>(
     (from, to) =>
       supabase
@@ -94,10 +96,12 @@ export function useDayWork(
     retry: 1,
     refetchInterval: 60000,
   });
+  const followups =
+    planner.data?.followups?.map((entry) => entry.id).sort() ?? [];
   const tickets = useQuery({
-    queryKey: ["jobs", "day", org, me, who, day, today],
+    queryKey: ["jobs", "day", org, me, who, day, today, followups],
     enabled: !!org && !!me && view && (who === me || planner.data?.who === who),
-    queryFn: () => getTickets(org!, who, day, today),
+    queryFn: () => getTickets(org!, who, day, today, followups),
     retry: 1,
     refetchInterval: 60000,
   });

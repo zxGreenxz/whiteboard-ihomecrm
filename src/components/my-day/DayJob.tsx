@@ -7,15 +7,17 @@ import type { Ticket } from "@/lib/dayWork";
 
 export default function DayJob({
   job,
+  complete,
   close,
   refresh,
 }: {
   job: Ticket;
+  complete: boolean;
   close: () => void;
   refresh: () => void;
 }) {
   const [pane, setPane] = useState<"detail" | "complete" | "edit" | "notes">(
-    "detail",
+    complete ? "complete" : "detail",
   );
   const props = {
     open: true,

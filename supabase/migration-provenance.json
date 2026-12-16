@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-16T16:21:30.365Z",
+  "generatedAt": "2026-12-16T16:40:22.039Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -15357,7 +15357,7 @@
       "version": "20261216070412",
       "name": "day_work_planner_v1",
       "scheme": "timestamp14",
-      "sha256": "ebfc9d91aea438879ad4462a2347d6910aeddba8416a8df3757716f3a858b8c5",
+      "sha256": "d581ec9b7ed60727bf634b75bbe80efd43820c3abc0abd9cda18f8c3fb4ac344",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [

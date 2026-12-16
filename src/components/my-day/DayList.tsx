@@ -13,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import {
+  canFinish,
   clockText,
   isOverdue,
   labels,
@@ -95,6 +96,7 @@ function VisitLine({ v }: { v: Visit }) {
 }
 
 type Props = {
+  me: string;
   rows: WorkRow[];
   today: string;
   minute: number;
@@ -103,24 +105,26 @@ type Props = {
 };
 function TaskLine({
   row: r,
+  me,
   today,
   minute,
   busy,
   inspect,
 }: Omit<Props, "rows"> & { row: WorkRow }) {
+  const quick = canFinish(r, me, today);
   const late = isOverdue(r, today, minute);
   const state = r.item?.state;
   const who = r.group;
-  const status = r.finished
-    ? state === "cancelled"
-      ? states.cancelled
-      : "Đã xử lý"
-    : who === "sent"
-      ? "Đang làm"
-      : r.ticket
-        ? "Phiếu"
-        : who === "received" && !late
-          ? "Báo kết quả"
+  const status = quick
+    ? "Đã hoàn thành"
+    : r.finished
+      ? state === "cancelled"
+        ? states.cancelled
+        : "Đã xử lý"
+      : who === "sent"
+        ? "Đang làm"
+        : r.ticket
+          ? "Phiếu"
           : clockText(r.time);
   const detail = [
     r.detail,
@@ -149,7 +153,10 @@ function TaskLine({
         className={
           "grid min-h-11 w-10 shrink-0 place-items-center " + styles[who][0]
         }
-        aria-label={(r.finished ? "Xem kết quả " : "Xử lý ") + r.title}
+        aria-label={
+          (quick ? "Đã hoàn thành " : r.finished ? "Xem kết quả " : "Xử lý ") +
+          r.title
+        }
         onClick={() => inspect(r, true)}
       >
         {r.finished ? (
@@ -180,6 +187,9 @@ function TaskLine({
           <span className="block break-words text-[11px] leading-[18px] text-slate-500">
             {late && <b className="font-medium text-amber-700">Quá giờ · </b>}
             {detail || "Công việc"}
+            {quick && (r.item || !r.ticket) && (
+              <span className="text-blue-700"> · Ghi kết quả / ảnh</span>
+            )}
           </span>
           {r.item?.note && (
             <span className="line-clamp-2 break-words text-xs text-slate-600">
@@ -187,21 +197,35 @@ function TaskLine({
             </span>
           )}
         </span>
-        <span
+        {!quick && (
+          <span
+            className={
+              chip +
+              (late
+                ? "bg-amber-50 text-amber-800"
+                : who === "received"
+                  ? "bg-blue-50 text-blue-700"
+                  : who === "sent"
+                    ? "bg-emerald-50 text-emerald-800"
+                    : "bg-slate-100 text-slate-700")
+            }
+          >
+            {status}
+          </span>
+        )}
+      </button>
+      {quick && (
+        <button
           className={
             chip +
-            (late
-              ? "bg-amber-50 text-amber-800"
-              : who === "received"
-                ? "bg-blue-50 text-blue-700"
-                : who === "sent"
-                  ? "bg-emerald-50 text-emerald-800"
-                  : "bg-slate-100 text-slate-700")
+            "min-h-9 bg-blue-50 text-blue-800 hover:bg-blue-100 disabled:opacity-50"
           }
+          disabled={busy}
+          onClick={() => inspect(r, true)}
         >
           {status}
-        </span>
-      </button>
+        </button>
+      )}
     </div>
   );
 }
@@ -297,10 +321,15 @@ export function AssignmentList({
   );
   const selected = scope.filter((r) => r.finished === finished);
   const actor = (r: WorkRow) =>
-    r.item?.state === "approved" || r.item?.state === "redo"
-      ? "Chủ"
-      : person(r);
-  const stamp = (r: WorkRow) => r.item?.happened ?? r.ticket?.completion_time;
+    r.item?.history?.[0]?.state === "review"
+      ? "Tôi"
+      : r.item?.state === "approved" || r.item?.state === "redo"
+        ? "Chủ"
+        : person(r);
+  const stamp = (r: WorkRow) =>
+    r.item?.history?.[0]?.happened ??
+    r.item?.happened ??
+    r.ticket?.completion_time;
   const activity = scope
     .filter((r) => stamp(r))
     .sort((a, b) => Date.parse(stamp(b)!) - Date.parse(stamp(a)!))
@@ -400,7 +429,14 @@ export function AssignmentList({
             <span className="block text-xs text-slate-500">
               {actor(r)} · {vnTime(stamp(r)!)}
             </span>
-            <b>{r.item ? states[r.item.state] : "Đã xử lý"}</b> · {r.title}
+            <b>
+              {r.item?.history?.[0]?.state === "review"
+                ? "Đã nhận xét"
+                : r.item
+                  ? states[r.item.state]
+                  : "Đã xử lý"}
+            </b>{" "}
+            · {r.title}
           </button>
         ))}
       </aside>

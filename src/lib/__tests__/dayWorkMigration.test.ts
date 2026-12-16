@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
+import { dayResult } from "../dayWork";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
@@ -41,8 +42,12 @@ async function call(actor: string, p: object, tenant = org) {
 
 beforeAll(async () => {
   await db.exec(`
-    create table public.jobs(id int primary key,status text,completion_time timestamptz);
-    insert into public.jobs values (1,'IN_PROGRESS',null),(2,'COMPLETED','2027-12-31 17:00:00Z');
+    create table public.jobs(id uuid primary key,status text,completion_time timestamptz,
+      organization_id uuid default '${org}',user_id uuid default '${boss}',assignee_id uuid default '${staff}',building_id uuid,deadline timestamptz);
+    create function public.is_admin() returns bool language sql as $$select true$$;
+    create function public.can_access_building(uuid) returns bool language sql as $$select false$$;
+    create function public.can_access_org_entity(text,text) returns bool language sql as $$select true$$;
+    insert into public.jobs(id,status,completion_time) values ('${id(7)}','IN_PROGRESS',null),('${id(8)}','COMPLETED','2027-12-31 17:00:00Z');
     create table public.salary_attendance_day(id int primary key,status text);
     insert into public.salary_attendance_day values(1,'ticked');
     create role anon; create role authenticated; create role service_role;
@@ -109,17 +114,51 @@ it("báo kết quả là xong, chỉ người giao được trả lại đúng l
   await expect(
     call(other, { ...item, op: "reported", note: "x" }),
   ).rejects.toThrow();
-  await expect(
-    call(staff, { ...item, op: "reported", note: "Sớm" }),
-  ).rejects.toThrow(/confirm_first/);
+  await expect(call(boss, { ...item, op: "reported" })).rejects.toMatchObject({
+    code: "42501",
+  });
+  for (const files of [
+    [other + "/image.png"],
+    [staff + "/../a.png"],
+    Array(5).fill(staff + "/a.png"),
+  ]) {
+    await expect(
+      call(staff, { ...item, op: "reported", files }),
+    ).rejects.toThrow(/day_files/);
+  }
+  await call(staff, { ...item, op: "reported" });
+  const before = dayResult.parse(await call(staff, read));
+  expect(before.confirmed).toBeNull();
+  expect(before.items[0].history).toEqual([
+    expect.objectContaining({
+      actor: staff,
+      state: "reported",
+      note: "",
+      happened: expect.any(String),
+    }),
+  ]);
   await call(staff, { op: "confirm", date });
-  await expect(call(staff, { ...item, op: "reported" })).rejects.toThrow();
-  await call(staff, { ...item, op: "reported", note: "Xong" });
   await expect(
     call(staff, { ...item, op: "reported", note: "trùng" }),
   ).rejects.toMatchObject({ code: "PT409" });
   const seen = async () => (await call(boss, { ...read, who: staff })).items[0];
   expect((await seen()).state).toBe("reported");
+  const comment = {
+    ...item,
+    op: "review",
+    seq: (await seen()).seq,
+    note: "Đã xem",
+  };
+  await expect(call(staff, comment)).rejects.toMatchObject({ code: "42501" });
+  await call(boss, comment);
+  await expect(call(boss, { ...comment, op: "redo" })).rejects.toMatchObject({
+    code: "PT409",
+  });
+  expect(await seen()).toMatchObject({
+    state: "reported",
+    note: "",
+    happened: before.items[0].happened,
+  });
   const sent = (await seen()).seq;
   const followUp = { ...item, op: "redo", seq: sent, note: "Bổ sung" };
   for (const actor of [staff, other])
@@ -151,8 +190,18 @@ it("báo kết quả là xong, chỉ người giao được trả lại đúng l
     op: "reported",
     seq: (await seen()).seq,
     note: "Đã bổ sung",
+    files: [staff + "/photo.jpg"],
   });
-  expect(await seen()).toMatchObject({ state: "reported", note: "Đã bổ sung" });
+  expect(await seen()).toMatchObject({
+    state: "reported",
+    note: "Đã bổ sung",
+    history: [
+      { state: "reported", actor: staff, files: [staff + "/photo.jpg"] },
+      { state: "redo", actor: boss, note: "Bổ sung" },
+      { state: "review", actor: boss, note: "Đã xem" },
+      { state: "reported", actor: staff },
+    ],
+  });
   await expect(call(boss, followUp)).rejects.toMatchObject({ code: "PT409" });
 
   expect((await call(boss, { ...read, who: staff })).confirmed).toBeTruthy();
@@ -191,15 +240,72 @@ it("mỗi hai tuần đúng thứ, không làm trước, giữ tồn và lý do"
   expect(rows).toHaveLength(2);
   expect(rows.find((x) => x.day === d)?.state).toBe("blocked");
 });
+it("người giao trả phiếu gốc qua tháng, không phát sinh phiếu hay ngày công mới", async () => {
+  const ticket = {
+    job_id: id(8),
+    completed: "2027-12-31T17:00:00Z",
+    author: boss,
+    assignee: staff,
+    op: "review",
+    note: "Đã xem ảnh",
+  };
+  const get = async (actor = staff) =>
+    dayResult.parse(await call(actor, { op: "read" })).followups ?? [];
+  for (const actor of [staff, other]) {
+    await expect(call(actor, ticket)).rejects.toMatchObject({ code: "42501" });
+  }
+  await expect(
+    call(boss, { ...ticket, completed: "2028-01-01T00:00:00Z" }),
+  ).rejects.toMatchObject({ code: "PT409" });
+  await expect(call(boss, { ...ticket, job_id: id(7) })).rejects.toMatchObject({
+    code: "42501",
+  });
+  await call(boss, ticket);
+  expect(await get()).toEqual([]);
+  const atOrigin = dayResult.parse(
+    await call(boss, { op: "read", date: "2028-01-01" }),
+  ).followups![0];
+  const redo = {
+    ...ticket,
+    op: "redo",
+    note: "Chụp lại vị trí sửa",
+    seq: atOrigin.seq,
+  };
+  await expect(call(staff, redo)).rejects.toMatchObject({ code: "42501" });
+  await call(boss, redo);
+  await expect(call(boss, redo)).rejects.toMatchObject({ code: "PT409" });
+  expect(await get(other)).toEqual([]);
+  const pending = (await get())[0];
+  expect(pending).toMatchObject({
+    id: id(8),
+    history: [{ state: "redo" }, { state: "review" }],
+  });
+  const report = {
+    ...ticket,
+    op: "reported",
+    note: "Đã chụp lại",
+    files: [staff + "/123.jpg"],
+    seq: pending.seq,
+  };
+  await expect(call(boss, report)).rejects.toMatchObject({ code: "42501" });
+  await call(staff, report);
+  await expect(call(staff, report)).rejects.toMatchObject({ code: "PT409" });
+  expect(await get()).toEqual([]);
+  const history = dayResult.parse(
+    await call(boss, { op: "read", date: "2028-01-01" }),
+  ).followups![0].history;
+  expect(history.map((x) => x.state)).toEqual(["reported", "redo", "review"]);
+  expect((await call(staff, { op: "read" })).confirmed).toBeNull();
+});
 it("chạy lại migration, báo xong và trả việc giữ nguyên phiếu cũ và ngày công", async () => {
   await db.exec("reset role");
   const jobs = await db.query(
     "select id,status,extract(epoch from completion_time)::bigint::text as epoch from public.jobs order by id",
   );
   expect(jobs.rows).toEqual([
-    { id: 1, status: "IN_PROGRESS", epoch: null },
+    { id: id(7), status: "IN_PROGRESS", epoch: null },
     {
-      id: 2,
+      id: id(8),
       status: "COMPLETED",
       epoch: String(Date.parse("2027-12-31T17:00:00Z") / 1000),
     },

@@ -20,7 +20,32 @@ const rule = z.object({
   paused_from: z.string().nullable(),
   stopped_from: z.string().nullable(),
 });
+const event = z.object({
+  state: z.enum([
+    "reported",
+    "approved",
+    "done",
+    "redo",
+    "blocked",
+    "cancelled",
+    "review",
+  ]),
+  actor: z.string(),
+  note: z.string(),
+  happened: z.string(),
+  files: z.array(z.string()),
+});
+export type WorkEvent = z.infer<typeof event>;
+const followup = z.object({
+  id: z.string().uuid(),
+  author: z.string(),
+  assignee: z.string(),
+  completed: z.string(),
+  seq: z.number(),
+  history: z.array(event),
+});
 const item = z.object({
+  history: z.array(event).optional(),
   id: z.string(),
   day: z.string(),
   seq: z.number().nullable(),
@@ -53,6 +78,7 @@ export const dayResult = z.object({
   members: z.array(z.object({ id: z.string(), name: z.string() })),
   rules: z.array(rule),
   items: z.array(item),
+  followups: z.array(followup).optional(),
 });
 export type WorkDay = z.infer<typeof dayResult>;
 export type Rule = z.infer<typeof rule>;
@@ -75,7 +101,12 @@ export type Change =
     } & Schedule)
   | { op: "pause" | "stop" | "resume"; id: string; revision: number }
   | {
-      op: "done" | "reported" | "cancelled" | "blocked" | "redo";
+      op: "done" | "reported" | "cancelled" | "blocked" | "redo" | "review";
+      files?: string[];
+      job_id?: string;
+      assignee?: string;
+      author?: string;
+      completed?: string;
       id: string;
       date: string;
       seq: number | null;
@@ -134,6 +165,54 @@ export type WorkRow = {
   rule?: Rule;
   ticket?: Ticket;
 };
+
+export function canFinish(row: WorkRow, me: string, today: string) {
+  if (row.finished || row.group !== "received") return false;
+  if (row.ticket) return row.ticket.assignee_id === me;
+  return row.rule?.assignee === me && row.day <= today;
+}
+export function canReopen(row: WorkRow, me: string, owner: boolean) {
+  if (row.item?.state !== "reported" && row.item?.state !== "approved")
+    return false;
+  if (row.ticket)
+    return (
+      row.ticket.user_id === me &&
+      !!row.ticket.assignee_id &&
+      row.ticket.assignee_id !== me
+    );
+  return owner && row.rule?.author === me && row.rule.assignee !== me;
+}
+function ticketItem(
+  j: Ticket,
+  log: z.infer<typeof followup> | undefined,
+): Item | undefined {
+  if (
+    j.status !== "COMPLETED" ||
+    !j.completion_time ||
+    !j.assignee_id ||
+    j.assignee_id === j.user_id
+  )
+    return;
+  const valid =
+    log &&
+    log.author === j.user_id &&
+    log.assignee === j.assignee_id &&
+    Date.parse(log.completed) === Date.parse(j.completion_time);
+  const history = valid ? log.history : [];
+  const last = history.find((e) => e.state !== "review");
+  return {
+    id: j.id,
+    day: vnDateOf(j.completion_time),
+    seq: valid ? log.seq : null,
+    history,
+    state:
+      last?.state === "redo" || last?.state === "blocked"
+        ? last.state
+        : "reported",
+    note: last?.note ?? j.completion_description,
+    happened: last?.happened ?? j.completion_time,
+  };
+}
 
 export function isOverdue(r: WorkRow, today: string, minute: number) {
   return (
@@ -197,6 +276,7 @@ export function workRows(
       item: i,
     });
   }
+  const logs = new Map(data?.followups?.map((log) => [log.id, log]));
   for (const j of jobs) {
     const own = j.user_id === who;
     if (!own && j.assignee_id !== who) continue;
@@ -209,11 +289,20 @@ export function workRows(
           : "mine";
     if (exchange ? group === "mine" : group === "sent") continue;
     const due = j.deadline ? vnDateOf(j.deadline) : null;
-    const finished = j.status === "COMPLETED";
+    const item = ticketItem(j, logs.get(j.id));
+    const finished = item
+      ? item.state === "reported"
+      : j.status === "COMPLETED";
     const completed = j.completion_time ? vnDateOf(j.completion_time) : null;
     if (
       due !== date &&
       completed !== date &&
+      !(
+        item?.happened &&
+        item.state === "reported" &&
+        vnDateOf(item.happened) === date
+      ) &&
+      !(item && !finished && date === today) &&
       !(date === today && !finished && (exchange || !due || due < today))
     )
       continue;
@@ -238,6 +327,7 @@ export function workRows(
       urgent: j.priority === "URGENT",
       finished,
       ticket: j,
+      item,
     });
   }
   return rows.sort(

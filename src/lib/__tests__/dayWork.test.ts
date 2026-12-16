@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   workRows,
+  canFinish,
+  canReopen,
   isOverdue,
   type WorkDay,
   type Item,
@@ -174,6 +176,87 @@ describe("Hai trạng thái giao nhận", () => {
       expect(isOverdue(rows[0], day, 1100)).toBe(true);
     },
   );
+  it("chỉ người nhận chốt và chỉ người giao trả lại, cả khi xem lịch của người khác", () => {
+    const row = (state: Item["state"], date = day) =>
+      workRows(schedule(state, date), [], "staff", date, day, false)[0];
+    expect(canFinish(row("open"), "staff", day)).toBe(true);
+    expect(canFinish(row("open", "2027-01-02"), "staff", day)).toBe(false);
+    expect(canFinish(row("redo"), "owner", day)).toBe(false);
+    expect(canReopen(row("reported"), "owner", true)).toBe(true);
+    expect(canReopen(row("approved"), "owner", true)).toBe(true);
+    expect(canReopen(row("reported"), "staff", true)).toBe(false);
+    expect(canReopen(row("reported"), "other", true)).toBe(false);
+  });
+  it("phiếu qua tháng có yêu cầu làm lại vẫn hiện đúng một mã ở cả hai vai", () => {
+    const completed = "2026-12-29T16:59:59.123Z";
+    const original = job({ status: "COMPLETED", completion_time: completed });
+    const issue = {
+      state: "redo" as const,
+      actor: "owner",
+      note: "Xem lại",
+      files: [],
+      happened: day + "T01:00:00Z",
+    };
+    const log = {
+      id: original.id,
+      completed,
+      author: "owner",
+      assignee: "staff",
+      seq: 4,
+      history: [issue],
+    };
+    const data = {
+      ...schedule("reported"),
+      rules: [],
+      items: [],
+      followups: [log],
+    };
+    for (const who of ["staff", "owner"]) {
+      const rows = () =>
+        workRows(data, [original], who, day, day, who === "owner");
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]).toMatchObject({
+        key: "1",
+        finished: false,
+        item: { state: "redo", note: "Xem lại" },
+      });
+      expect(canFinish(rows()[0], who, day)).toBe(who === "staff");
+      const closed = {
+        ...log,
+        history: [
+          {
+            ...issue,
+            state: "reported" as const,
+            actor: "staff",
+            note: "Đã sửa",
+          },
+          issue,
+        ],
+      };
+      const finished = workRows(
+        { ...data, followups: [closed] },
+        [original],
+        who,
+        day,
+        day,
+        who === "owner",
+      );
+      expect(finished).toHaveLength(1);
+      expect(finished[0].finished).toBe(true);
+      expect(canReopen(finished[0], who, true)).toBe(who === "owner");
+      expect(
+        workRows(
+          { ...data, followups: [{ ...log, assignee: "other" }] },
+          [original],
+          who,
+          day,
+          day,
+          who === "owner",
+        ),
+      ).toHaveLength(0);
+    }
+    expect(original.completion_time).toBe(completed);
+  });
   it("kết quả cũ không còn trong việc tồn, giữ đúng ngày hẹn và ngày báo", () => {
     const prev = "2026-12-31";
     const data = schedule("reported", prev);
