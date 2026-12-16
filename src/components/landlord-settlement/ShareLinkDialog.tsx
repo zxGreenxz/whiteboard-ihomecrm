@@ -1,4 +1,4 @@
-// Link chỉ đọc cho chủ nhà: mở trên điện thoại, không cần đăng nhập, thu hồi được.
+// Link riêng cho chủ nhà và từng kế toán, thu hồi độc lập.
 import { crmWebOrigin } from '@/lib/mobileRuntime';
 import { useEffect, useState } from 'react';
 import { Copy, Link2, Plus, XCircle } from 'lucide-react';
@@ -38,19 +38,28 @@ export function ShareLinkDialog({
   const links = useLandlordShareLinks(buildingId, open);
   const create = useCreateLandlordShareLink();
   const revoke = useRevokeLandlordShareLink();
+  const [accountant, setAccountant] = useState(false);
   const [label, setLabel] = useState('');
   const [error, setError] = useState<string | null>(null);
   // thu hồi không lùi được: bấm lần đầu chỉ hỏi lại ngay trên nút
   const [confirmToken, setConfirmToken] = useState<string | null>(null);
   // đóng hộp bằng bất kỳ đường nào (nút Đóng, Escape, bấm ra ngoài) đều bỏ trạng thái chờ xác nhận thu hồi
-  useEffect(() => { if (!open) setConfirmToken(null); }, [open]);
+  useEffect(() => {
+    if (!open) {
+      setConfirmToken(null);
+      setAccountant(false);
+      setLabel('');
+      setError(null);
+    }
+  }, [open]);
   const origin = typeof window !== 'undefined' ? crmWebOrigin() : '';
 
   const onCreate = async () => {
     setError(null);
-    if (label.trim().length > 120) { setError('Nhãn tối đa 120 ký tự.'); return; }
+    const name = label.trim();
+    if (accountant && !name) { setError('Nhập tên kế toán để chủ nhà biết ai đã kiểm.'); return; }
     try {
-      const r = await create.mutateAsync({ buildingId, label: label.trim() || null });
+      const r = await create.mutateAsync(accountant ? { buildingId, accountantName: name } : { buildingId, label: name || null });
       setLabel('');
       await copyText(landlordShareUrl(origin, r.token));
     } catch (err) {
@@ -63,7 +72,7 @@ export function ShareLinkDialog({
     setConfirmToken(null);
     try {
       await revoke.mutateAsync({ token });
-      toast.success('Đã thu hồi link — chủ nhà mở lại sẽ báo link không còn hiệu lực');
+      toast.success('Đã thu hồi link quyết toán');
     } catch (err) {
       setError(landlordErrorMessage(err, 'Chưa thu hồi được link'));
     }
@@ -74,19 +83,44 @@ export function ShareLinkDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Link cho chủ nhà — {buildingName}</DialogTitle>
+          <DialogTitle>Chia sẻ quyết toán — {buildingName}</DialogTitle>
           <DialogDescription>
-            Ai có link đều xem được quyết toán của những tháng đã tích ở “Tháng cho chủ nhà”. Gửi riêng link cho chủ nhà.
+            Cả hai loại link đều xem được quyết toán các tháng đã chọn ở “Tháng cho chủ nhà”.
           </DialogDescription>
         </DialogHeader>
 
         <div className="min-w-0 space-y-4">
+          <div className="space-y-2">
+            <div role="group" aria-label="Người nhận link" className="grid grid-cols-2 rounded-lg bg-muted p-1">
+              {([false, true] as const).map((role) => (
+                <Button key={String(role)} type="button" variant="ghost" size="sm" aria-pressed={accountant === role}
+                  className={accountant === role ? 'bg-background shadow-sm' : 'text-muted-foreground'}
+                  disabled={create.isPending}
+                  onClick={() => {
+                    if (role === accountant) return;
+                    setAccountant(role);
+                    setLabel('');
+                    setError(null);
+                    setConfirmToken(null);
+                  }}>
+                  {role ? 'Kế toán' : 'Chủ nhà'}
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {accountant
+                ? 'Cấp riêng một link cho mỗi kế toán. Ai có link đều có thể đánh dấu thu chi dưới tên này. Link kế toán không thể xác nhận bàn giao.'
+                : 'Chủ nhà xem người đã kiểm từng khoản và xác nhận đã xem số liệu khi tháng đã chốt.'}
+            </p>
+          </div>
           <div className="flex items-end gap-2">
             <div className="min-w-0 flex-1 space-y-1.5">
-              <Label htmlFor="link-label">Nhãn (không bắt buộc)</Label>
-              <Input id="link-label" value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} placeholder="vd: gửi Zalo chủ nhà" />
+              <Label htmlFor="link-label">{accountant ? 'Tên kế toán' : 'Nhãn (không bắt buộc)'}</Label>
+              <Input id="link-label" value={label} required={accountant} maxLength={accountant ? 80 : 120}
+                onChange={(e) => { setLabel(e.target.value); setError(null); }} disabled={create.isPending}
+                placeholder={accountant ? 'Họ và tên người kiểm' : 'Ví dụ: gửi Zalo chủ nhà'} />
             </div>
             <Button type="button" onClick={onCreate} disabled={create.isPending}>
               <Plus className="mr-1 h-4 w-4" />{create.isPending ? 'Đang tạo…' : 'Tạo link'}
@@ -103,6 +137,12 @@ export function ShareLinkDialog({
                 const url = landlordShareUrl(origin, l.token);
                 return (
                   <div key={l.token} className="min-w-0 rounded-md border p-2">
+                    <div className="mb-1 flex min-w-0 items-center gap-2 text-sm font-semibold">
+                      <Badge variant={l.accountant_name ? 'default' : 'secondary'} className="shrink-0">
+                        {l.accountant_name ? 'Kế toán' : 'Chủ nhà'}
+                      </Badge>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{l.accountant_name ?? l.label}</span>
+                    </div>
                     <div className="flex min-w-0 items-center gap-2">
                       <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
                       <span className="min-w-0 flex-1 truncate font-mono text-xs" title={url}>{url}</span>
@@ -116,7 +156,7 @@ export function ShareLinkDialog({
                       </Button>
                     </div>
                     <p className="mt-1 pl-6 text-xs text-muted-foreground">
-                      {l.label ? `${l.label} · ` : ''}tạo {new Date(l.created_at).toLocaleString('vi-VN')}
+                      Tạo {new Date(l.created_at).toLocaleString('vi-VN')}
                     </p>
                   </div>
                 );

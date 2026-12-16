@@ -1107,6 +1107,32 @@
         }
       ]
     },
+    "supabase/migrations/20261216064313_quyet_toan_ke_toan_kiem_thu_chi.sql": {
+      "sha256": "a0d49fdf33ae56c220965b98917d75af3b10e8c7166e40a795a7085ef758d9f6",
+      "missingObjects": [
+        "table:app_private.landlord_voucher_checks",
+        "function:public.landlord_accountant_link_create_v1",
+        "function:app_private.landlord_checked_statement_v1",
+        "function:public.landlord_voucher_check_v1",
+        "index:app_private.landlord_voucher_checks_active"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Ngày 16/12/2026, catalog production chưa có các đối tượng đối soát từng phiếu. Migration đã chạy hai lượt trong giao dịch hoàn tác trên TEST. Bộ thử PostgreSQL nhúng kiểm riêng quyền cấp link, ghi nhận, thu hồi, ẩn tháng và bàn giao. Chờ review và triển khai qua forward lane.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261216064313_quyet_toan_ke_toan_kiem_thu_chi.sql",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.landlord_voucher_checks ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261216064313_quyet_toan_ke_toan_kiem_thu_chi.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.landlord_voucher_check_v1(p_token text, p_month date, p_key text, p_checked boolean)"
+        },
+        {
+          "duong_dan": "src/lib/__tests__/quyetToanVanHanhMigration.test.ts",
+          "trich_doan": "describe(\"link kế toán đối soát từng khoản thu chi\", () => {"
+        }
+      ]
+    },
     "supabase/migrations/20261203070952_hermes_zalo_expense_statement_v1.sql": {
       "sha256": "650d658c2fa6cea78b470aa48295cec6ed98eff218eb3e99007775b7d3d437c2",
       "missingObjects": [

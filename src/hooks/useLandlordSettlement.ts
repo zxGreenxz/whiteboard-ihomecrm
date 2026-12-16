@@ -1,6 +1,6 @@
 // =============================================================================
 // useLandlordSettlement — màn "Quyết toán vận hành" (toà vận hành cho chủ nhà,
-// chủ chốt 21/10/2026) và link chỉ đọc /qt/:token cho chủ nhà.
+// chủ chốt 21/10/2026) và link /qt/:token cho chủ nhà, kế toán.
 //
 // Mọi RPC quản trị chỉ chủ công ty / super admin gọi được — server là hàng rào thật
 // (42501); giao diện chỉ hiển thị. Lỗi thì THROW để màn báo, không nuốt thành rỗng.
@@ -10,7 +10,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import {
+  accountantLinkReceiptSchema,
   bookCodesReceiptSchema,
+  voucherCheckReceiptSchema,
   closeReceiptSchema,
   confirmReceiptSchema,
   landlordIhomeProfitSchema,
@@ -122,7 +124,7 @@ export const useLandlordSettlementOverview = (buildingId: string | null) =>
 
 export const useLandlordShareLinks = (buildingId: string | null, enabled = true) =>
   useQuery({
-    meta: { label: 'link cho chủ nhà', errorDisplay: 'inline' },
+    meta: { label: 'link quyết toán', errorDisplay: 'inline' },
     queryKey: landlordSettlementKeys.links(buildingId ?? ''),
     enabled: !!buildingId && enabled,
     queryFn: async () => {
@@ -150,7 +152,7 @@ export const useLandlordIhomeProfit = (from: string | null, to: string | null) =
   });
 
 /**
- * Link chỉ đọc của chủ nhà — không cần đăng nhập. `null` = link sai hoặc đã thu hồi
+ * Link chủ nhà hoặc kế toán — không cần đăng nhập. `null` = link sai hoặc đã thu hồi
  * (server trả NULL, không phân biệt hai trường hợp để không lộ link nào từng có).
  * month: 'YYYY-MM-01' hoặc null = tháng mới nhất.
  */
@@ -169,6 +171,7 @@ export const useLandlordSettlementPublic = (token: string, month: string | null)
     },
     // đổi tháng bằng nút ‹ › giữ trang (tab đang xem) thay vì nháy về khung chờ; isPlaceholderData báo đang đổi
     staleTime: 0,
+    refetchOnWindowFocus: true,
     placeholderData: (prev, query) => query?.queryKey[1] === token ? prev : undefined,
   });
 
@@ -348,7 +351,16 @@ export const useCreateLandlordShareLink = () => {
   const invalidate = useInvalidateLandlord();
   return useMutation({
     meta: { handlesFeedback: true },
-    mutationFn: async (input: { buildingId: string; label: string | null }) => {
+    mutationFn: async (input: { buildingId: string; label: string | null } | { buildingId: string; accountantName: string }) => {
+      if ('accountantName' in input) {
+        const { data, error } = await goiRpcQuyetToan('landlord_accountant_link_create_v1', {
+          p_building_id: input.buildingId, p_name: input.accountantName,
+        });
+        if (error) throw error;
+        const receipt = accountantLinkReceiptSchema.parse(data);
+        if (receipt.accountant_name !== input.accountantName) throw new TypeError('Chưa xác nhận được tên kế toán');
+        return receipt;
+      }
       const { data, error } = await goiRpcQuyetToan('landlord_share_link_create_v1', {
         p_building_id: input.buildingId,
         p_label: input.label,
@@ -359,6 +371,24 @@ export const useCreateLandlordShareLink = () => {
     onSuccess: () => invalidate(),
   });
 };
+
+export function useCheckLandlordVoucher() {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { handlesFeedback: true },
+    mutationFn: async (input: { token: string; month: string; key: string; checked: boolean }) => {
+      const { data, error } = await goiRpcQuyetToan('landlord_voucher_check_v1', {
+        p_token: input.token, p_month: input.month, p_key: input.key, p_checked: input.checked,
+      });
+      if (error) throw error;
+      const receipt = voucherCheckReceiptSchema.parse(data);
+      if (receipt.key !== input.key || receipt.checked !== input.checked) throw new TypeError('Chưa xác nhận được dấu kiểm');
+      return receipt;
+    },
+    // Kể cả khi mất phản hồi hoặc người khác vừa kiểm, đọc lại trạng thái của đúng link.
+    onSettled: (_data, _error, input) => qc.invalidateQueries({ queryKey: landlordSettlementKeys.publicAll(input.token) }),
+  });
+}
 
 export const useRevokeLandlordShareLink = () => {
   const invalidate = useInvalidateLandlord();
