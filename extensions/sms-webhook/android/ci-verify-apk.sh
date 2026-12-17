@@ -53,7 +53,8 @@ application_label="$(sed -n "s/^application: label='\([^']*\)'.*/\1/p" "$evidenc
   || fail "APK label differs: expected '$expected_label', found '$labels' and '$application_label'."
 
 # The merged manifest may only hold the approved list (RECEIVE_SMS for bank messages, plan 4.6 for
-# check-in) plus what androidx.work and androidx.core add. The list lives here and nowhere else.
+# check-in, READ_CALL_LOG for the call log) plus what androidx.work and androidx.core add. The list
+# lives here and nowhere else.
 "$aapt2" dump permissions "$apk" > "$evidence/apk-permissions.txt"
 sed -n "s/^uses-permission[^:]*: name='\([^']*\)'.*/\1/p" "$evidence/apk-permissions.txt" \
   | { grep -Fxv "$expected_package.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true; } \
@@ -67,6 +68,7 @@ android.permission.FOREGROUND_SERVICE
 android.permission.FOREGROUND_SERVICE_LOCATION
 android.permission.INTERNET
 android.permission.POST_NOTIFICATIONS
+android.permission.READ_CALL_LOG
 android.permission.RECEIVE_BOOT_COMPLETED
 android.permission.RECEIVE_SMS
 android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS

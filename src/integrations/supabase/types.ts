@@ -26509,6 +26509,19 @@ export type Database = {
         }
         Returns: Json
       }
+      hermes_expense_create_photos_v1: {
+        Args: {
+          p_action: string
+          p_binding: Json
+          p_expected_basis?: string
+          p_params: Json
+          p_phase: string
+          p_request_id: string
+          p_resolved?: Json
+          p_upload_id?: string
+        }
+        Returns: Json
+      }
       hermes_expense_photo_write_v1: {
         Args: {
           p_action: string
@@ -26519,6 +26532,18 @@ export type Database = {
           p_request_id: string
           p_resolved?: Json
           p_upload_id?: string
+        }
+        Returns: Json
+      }
+      hermes_expense_statement_cancel_v1: {
+        Args: {
+          p_action: string
+          p_binding: Json
+          p_expected_basis?: string
+          p_params: Json
+          p_phase: string
+          p_request_id: string
+          p_resolved?: Json
         }
         Returns: Json
       }
@@ -31478,6 +31503,22 @@ export type Database = {
         }[]
       }
       staff_building_scope: { Args: { owner_id: string }; Returns: string[] }
+      staff_call_log_ingest_v1: {
+        Args: { p_digest: string; p_event: Json; p_payload_hash: string }
+        Returns: Json
+      }
+      staff_call_log_settings_get_v1: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      staff_call_log_settings_set_v1: {
+        Args: { p_enabled: boolean }
+        Returns: Json
+      }
+      staff_call_logs_v1: {
+        Args: { p_from: string; p_to: string; p_user?: string }
+        Returns: Json
+      }
       staff_can: {
         Args: { _action: string; _owner: string; _table: string }
         Returns: boolean

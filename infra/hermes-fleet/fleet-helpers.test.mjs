@@ -37,6 +37,7 @@ test('gieo hồ sơ từ khuôn: ghi config/.env/SOUL/plugin một lần, không
   for (const [name, files] of Object.entries(PLUGINS)) for (const file of files)
     assert.equal(fs.readFileSync(path.join(profileDir, 'plugins', name, file), 'utf8'), `# ${name}/${file} của hồ sơ khuôn\n`);
   assert(fs.existsSync(path.join(profileDir, SEED_MARKER)));
+  assert.equal(yaml.load(fs.readFileSync(path.join(profileDir, 'config.yaml'), 'utf8')).display.busy_ack_enabled, false);
   if (process.platform !== 'win32') {
     assert.equal(fs.statSync(profileDir).mode & 0o777, 0o700);
     for (const file of ['config.yaml', '.env']) assert.equal(fs.statSync(path.join(profileDir, file)).mode & 0o777, 0o600);
@@ -80,6 +81,8 @@ test('hồ sơ vừa gieo qua được bộ ghi mã có sẵn: chỉ thêm Autho
     assert.equal(config.mcp_servers[serverKey].url, url);
     assert.equal(config.mcp_servers[serverKey].headers.Authorization, `Bearer ${CREDENTIAL}`);
     assert.deepEqual(config.platforms, { zalo_personal: { enabled: true } });
+    // Bộ ghi mã đọc rồi ghi lại cả config.yaml (yaml.dump: mất chú thích) nhưng giữ khối display của khuôn (Đợt 5: tắt câu báo bận).
+    assert.deepEqual(config.display, { busy_input_mode: 'queue', busy_ack_enabled: false });
     assert.equal(fs.readFileSync(path.join(profileDir, '.env'), 'utf8'), env);
     assert(!env.includes(CREDENTIAL) && env.includes(CHANNEL_TOKEN) && env.includes(PROVIDER_KEY));
     // Sai nick ghép so với .env đã gieo ⇒ bộ ghi mã từ chối (công cụ không tự "sửa" danh tính kênh).

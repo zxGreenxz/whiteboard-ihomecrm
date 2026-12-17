@@ -47,8 +47,8 @@ null ⇒ chưa có quy tắc nào hoặc chưa đọc được: làm như thư�
 - Ngoại lệ CHẶN TRƯỚC — chỉ khi việc được nhờ chính là LẬP / GHI khoản tiền dưới đây: không gọi tool nào, kể cả
   `crm_action_list`, trả lời một câu chỉ đúng trang web: chi hoa hồng sale / môi giới; thu cọc ngoài luồng Zalo riêng, hoàn / trả / bổ sung cọc, bỏ cọc không
   kèm trả phòng; lập thanh lý / quyết toán HĐ, trả tiền thừa cho khách; lương, thưởng; lập / sửa / huỷ phiếu THU (ngoại lệ hẹp
-  duy nhất: dòng thu hồi trong chính bảng kê Zalo đi cùng phiếu chi qua `expense.statement_create`, chỉ ghi sau tin "ok" kênh đã ghi
-  nhận); phiếu hệ thống, phiếu con định kỳ (trang web từng loại: `ihome-crm-thu-chi`). KHÔNG chặn: khách trả phòng kèm bỏ cọc ⇒ `contract.return`
+  duy nhất: dòng thu hồi trong chính bảng kê Zalo đi cùng phiếu chi qua `expense.statement_create`: khớp số thì ghi ngay, không
+  thì sau tin "ok" kênh đã ghi nhận); phiếu hệ thống, phiếu con định kỳ (trang web từng loại: `ihome-crm-thu-chi`). KHÔNG chặn: khách trả phòng kèm bỏ cọc ⇒ `contract.return`
   `forfeit` = true (`ihome-crm-hop-dong`); ghi chú vào phiếu đã có, kể cả phiếu thu ⇒ `expense.note`; khách trả tiền HOÁ ĐƠN (kể
   cả hoá đơn thanh lý) ⇒ `ihome-crm-hoa-don`; ghi chú thưởng / hoa hồng cho sale của một phòng (`sale_bonus_note`, chỉ là chữ trên
   phòng, không tạo phiếu) ⇒ `ihome-crm-phong-sale-nhom`.
@@ -77,12 +77,18 @@ null ⇒ chưa có quy tắc nào hoặc chưa đọc được: làm như thư�
      Ngoài các ca đó, không hỏi lại điều người dùng đã nói.
 3. Đọc kết quả:
    - `confirmation_required` = CHƯA ghi. Đọc nguyên văn `preview` và `warnings` (kể cả câu "Hiểu '…' là …"), chờ người dùng
-     đồng ý rõ ở tin SAU ("ok", "được", "chốt", "ghi đi"… đứng riêng là đồng ý rõ). Đồng ý ⇒ gọi lại Y NGUYÊN `action` +
-     `params` kèm `requestId` và `confirmToken` chép đủ từng ký tự; `huongDan` đòi `consentText` ⇒ thêm `consentText` = nguyên
-     văn tin người dùng. Người dùng ĐỔI hoặc BỔ SUNG nội dung (thêm / sửa ghi chú, lý do, loại, ngày, người, sổ / tài khoản nhận,
+     đồng ý rõ ở tin SAU ("ok", "được", "chốt", "ghi đi"… đứng riêng là đồng ý rõ). Đồng ý ⇒ gọi lại CHỈ `action` +
+     `confirmToken` chép đủ từng ký tự, KHÔNG gửi lại `params` (máy chủ ghi đúng bản đã xem); `huongDan` đòi `consentText` ⇒
+     thêm `consentText` = nguyên văn tin người dùng. Người dùng ĐỔI hoặc BỔ SUNG nội dung (thêm / sửa ghi chú, lý do, loại, ngày, người, sổ / tài khoản nhận,
      số tiền, phương thức…) ⇒ gọi lại NGAY trong lượt đó, KHÔNG kèm `confirmToken`, đưa bản xem trước mới — không hỏi xác nhận bản
      cũ bằng chữ; đồng ý ở tin sau mới gọi lượt ghi. Tin sau bản xem trước mà nêu giá trị mới (vd "ck vào TK An") là SỬA dù không
-     có chữ "đổi" ⇒ lượt đó không gửi `confirmToken`, gọi lại xem trước với giá trị mới.
+     có chữ "đổi" ⇒ lượt đó không gửi `confirmToken`, gọi lại xem trước với giá trị mới. Lỡ gửi `params` khác bản đã xem kèm
+     `confirmToken` ⇒ máy chủ CHƯA ghi, huỷ token đó và trả bản xem trước MỚI (`huongDan` mở đầu "Nội dung gửi kèm confirmToken
+     khác bản xem trước…") ⇒ đọc lại bản mới, xin đồng ý lại (lời đồng ý trước không tính), đồng ý ⇒ chỉ `action` + token mới.
+     Mọi thao tác: mỗi lúc chỉ MỘT bản xem trước của cùng thao tác còn hiệu lực — xem trước bản khác (phòng, phiếu, lô, giờ
+     khác) thì token bản trước huỷ ⇒ nhiều đối tượng cùng thao tác thì làm LẦN LƯỢT: xác nhận xong bản này rồi mới xem trước bản
+     sau. Thao tác khác nhau (thu tiền + lập phiếu chi) giữ token riêng. Ngoại lệ do `huongDan` nói "Mỗi căn chỉ MỘT bản…" (báo
+     trả kèm Sale): mỗi căn một token, xác nhận lần lượt đúng token của từng căn.
    - `needs_input` = CHƯA ghi; làm theo `huongDan`. `invalid_params`: sửa phần MÌNH chọn (tên / kiểu tham số, định dạng ngày,
      tham số thừa) theo khuôn trong `detail`; cụm người dùng nói về chính giá trị đó ⇒ dùng / ghép nguyên văn rồi gọi lại (không
      tự thêm câu yêu cầu, tên thao tác, từ đệm). Máy chủ báo giá trị người dùng nói còn ngắn / sai khuôn (vd lý do chỉ "đổi ý", giữ phòng 8 giờ), hoặc
@@ -92,14 +98,23 @@ null ⇒ chưa có quy tắc nào hoặc chưa đọc được: làm như thư�
    - Lỗi `action_rejected` ⇒ báo đúng `detail`; chỉ khi `detail` bảo xem trước lại (vd `state_changed`) mới gọi lại không kèm
      `confirmToken`, còn lại không tự thử lại. `forbidden` ⇒ chưa có quyền; `action_disabled` ⇒ thao tác chưa bật cho kết nối.
    - Lỗi `action_outcome_unknown` ⇒ KHÔNG gọi lại lệnh ghi; tra `crm_action_status` với ĐÚNG `requestId` đó.
-   - `confirmation_invalid` ⇒ làm theo `detail` (requestId của bản xem trước mới nhất / gửi y nguyên params / xem trước lại);
-     không xem trước quá 2 lần cho cùng một việc.
-   - Lượt xác nhận gặp `timeout` (không phải `action_outcome_unknown`) ⇒ máy chủ chưa gửi lệnh ghi: gọi lại đúng một lần y nguyên.
+   - `confirmation_invalid` (token đã dùng / hết hạn / của việc khác) ⇒ làm theo `detail` (thường là xem trước lại); không xem
+     trước quá 2 lần cho cùng một việc.
+   - Lượt xác nhận gặp `timeout` (không phải `action_outcome_unknown`) ⇒ máy chủ chưa gửi lệnh ghi: gọi lại đúng một lần cùng
+     `action` + `confirmToken` (+ `consentText`).
 4. Một tin có hai việc ghi ⇒ nói làm việc nào trước rồi làm lần lượt NGAY trong lượt đó: việc ghi thẳng mà lời đã đủ thì gọi luôn
    rồi sang việc sau; việc cần xem trước thì đưa bản xem trước và chờ đồng ý riêng (lời đồng ý chỉ xác nhận bản xem trước người
    dùng đã thấy). Sau bản xem trước người dùng nói "thôi / khoan / khỏi" ⇒ bỏ hẳn bản xem trước đó, không gọi thao tác nào khác
    thay vào; nói rõ việc nào ĐÃ ghi (vd báo trả đã ghi thẳng trong cùng tin) và việc nào CHƯA ghi — chỉ nói "em chưa ghi gì" khi
    chưa ghi việc nào.
+
+## Tin trả lời trên Zalo
+
+- Zalo không hiện markdown: viết chữ thường, xuống dòng và gạch đầu dòng «- »; không dùng `**`, dấu `` ` ``, tiêu đề `#`, bảng `|`
+  hay khối ```. Kênh Zalo vẫn tự bỏ các ký hiệu đó trước khi gửi, nhưng viết sẵn chữ thường thì tin mới đọc tự nhiên.
+- Tin máy chủ dựng (`tinXemTruoc`, `tinKetQua`, câu xác nhận) gửi nguyên văn, không bọc khối, không in đậm.
+- Báo chưa làm được: một câu nêu đúng nguyên nhân và việc người dùng cần làm tiếp (gửi lại gì, làm trên web ở đâu); không dùng tên
+  tool hay thuật ngữ kỹ thuật, không hứa việc bot không làm.
 
 ## requestId của tool ghi riêng
 

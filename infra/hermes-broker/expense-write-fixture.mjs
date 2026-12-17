@@ -259,6 +259,36 @@ export const WEB4 = `ALTER TABLE public.income_expenses ADD COLUMN IF NOT EXISTS
       INSERT INTO public.fixture_cancellations VALUES(p_voucher,v_kind,p_reason);
       RETURN jsonb_build_object('id',p_voucher,'changed',true,'cancellation_kind',v_kind);
     END $f$;
+  -- Review #612 N2: «một cửa huỷ phiếu THU» public.cancel_income_voucher_v1 (chủ chốt 01/08; thân thật 20260915145252 + bản vá khoá phòng
+  -- 20261125133852) — BẢN PORT nhánh phiếu thu lập tay (NHÁNH 3): lý do ≥ 8 ký tự, khoá phiếu, chỉ INCOME, luật #8 (chỉ người đã thu; chủ /
+  -- super không dựng), đã huỷ ⇒ changed false, khoá kỳ (fixture_writer.reject_name 'cancel-income'), KHÔNG có STRICT_MODE (cửa thu bỏ hai
+  -- chế độ — reject_name 'cancel' của cửa chi không chạm cửa này), vào sổ ⇒ bút toán đảo. Sổ huỷ ghi kind kèm '/income' (test thấy đúng cửa).
+  CREATE FUNCTION public.cancel_income_voucher_v1(p_voucher uuid,p_reason text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path=pg_catalog,public,app_private AS $f$
+    DECLARE v public.income_expenses; w public.fixture_writer; v_kind text:='CANCELLED_UNPOSTED';
+    BEGIN
+      IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Chưa đăng nhập' USING ERRCODE='42501'; END IF;
+      IF char_length(btrim(COALESCE(p_reason,'')))<8 THEN
+        RAISE EXCEPTION 'Phải ghi lý do huỷ (ít nhất 8 ký tự) để còn đối soát về sau.' USING ERRCODE='22023'; END IF;
+      SELECT * INTO v FROM public.income_expenses WHERE id=p_voucher AND deleted_at IS NULL FOR UPDATE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Phiếu không tồn tại' USING ERRCODE='P0002'; END IF;
+      IF v.type<>'INCOME' THEN
+        RAISE EXCEPTION 'Đây là phiếu CHI — huỷ ở luồng phiếu chi, cửa này chỉ dành cho phiếu thu.' USING ERRCODE='P0001'; END IF;
+      IF v.user_id IS DISTINCT FROM auth.uid() THEN
+        RAISE EXCEPTION 'Chỉ người đã thu khoản này (hoặc chủ tổ chức) mới huỷ được. Nhờ người thu hoặc chủ tổ chức thực hiện.' USING ERRCODE='42501'; END IF;
+      IF v.approval_status='CANCELLED' THEN RETURN jsonb_build_object('id',p_voucher,'changed',false,'reason','đã huỷ trước đó'); END IF;
+      SELECT * INTO w FROM public.fixture_writer;
+      IF w.rejected_message IS NOT NULL AND w.reject_name='cancel-income' THEN RAISE EXCEPTION '%',w.rejected_message USING ERRCODE=COALESCE(w.reject_state,'P0001'); END IF;
+      IF COALESCE(v.posting_status,'UNPOSTED')='POSTED' THEN
+        PERFORM 1 FROM public.accounts a WHERE a.id=v.account_id FOR KEY SHARE;
+        INSERT INTO public.fixture_postings VALUES(p_voucher,'REVERSAL',v.total_amount); v_kind:='CANCELLED_AFTER_POSTING'; END IF;
+      UPDATE public.income_expenses SET approval_status='CANCELLED',posting_status=CASE WHEN v_kind='CANCELLED_AFTER_POSTING' THEN 'REVERSED' ELSE posting_status END,
+        approval_version=approval_version+1,posting_version=posting_version+CASE WHEN v_kind='CANCELLED_AFTER_POSTING' THEN 1 ELSE 0 END WHERE id=p_voucher;
+      INSERT INTO public.fixture_cancellations VALUES(p_voucher,v_kind||'/income',p_reason);
+      RETURN jsonb_build_object('id',p_voucher,'changed',true,'cancellation_kind',v_kind,'reversal_posting_id',NULL,'mode','MANUAL');
+    END $f$;
+  REVOKE ALL ON FUNCTION public.cancel_income_voucher_v1(uuid,text) FROM PUBLIC,anon;
+  GRANT EXECUTE ON FUNCTION public.cancel_income_voucher_v1(uuid,text) TO authenticated;
   INSERT INTO public.income_expense_types(id,organization_id,type,name,rule_key,keywords,sort_order) VALUES
     ('00000000-0000-4000-8000-000000000605','${ORG}','expense','Trả lại tiền thừa cho khách','tra_tien_thua_khach',ARRAY['thối tiền','khách đóng dư'],40);`;
 

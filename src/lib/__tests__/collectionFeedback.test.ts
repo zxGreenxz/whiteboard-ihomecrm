@@ -1,5 +1,49 @@
-import {expect,it} from 'vitest';
+import {describe,expect,it} from 'vitest';
 import {collectionFailureMessage,collectionSuccessMessage,confirmedCollection} from '../collectionFeedback';
+import {quickCollectFailureMessage} from '../quickCollectFeedback';
+import {invoiceFailureMessage} from '../invoiceFeedback';
+import {voucherFailureMessage} from '../voucherFeedback';
+import {friendlyError,INVOICE_COMPONENT_MISMATCH_MESSAGE} from '../friendlyError';
+
+// Trigger app_private.pin_invoice_collection_manifest_v2 (migration 20261112120719) — nguyên văn máy chủ.
+const mismatch={code:'55000',message:'Phân bổ kế toán chưa khớp hóa đơn; cần đối soát bằng điều chỉnh hóa đơn trước khi thu tiền',hint:'INVOICE_COMPONENT_MISMATCH',details:null};
+describe('thu tiền bị chặn vì cơ cấu hoá đơn không khớp (55000 INVOICE_COMPONENT_MISMATCH)',()=>{
+ it.each([
+  ['lỗi máy chủ đầy đủ',mismatch],
+  ['chỉ có HINT',{code:'55000',message:'khác',hint:'INVOICE_COMPONENT_MISMATCH'}],
+  ['chỉ có câu máy chủ',{code:'55000',message:mismatch.message}],
+  ['bọc trong error',{error:mismatch}],
+ ])('mọi cửa thu nói lý do thật và cách gỡ làm được: %s',(_name,error)=>{
+  for(const shown of [collectionFailureMessage(error),quickCollectFailureMessage(error),invoiceFailureMessage(error,'ghi nhận thu tiền')]){
+   expect(shown).toBe(INVOICE_COMPONENT_MISMATCH_MESSAGE);
+  }
+  // Cửa phiếu (đổi hình thức thu) giữ khuôn «tiêu đề. mô tả» của nó.
+  expect(voucherFailureMessage(error,'đổi hình thức thu')).toBe(`Không thể đổi hình thức thu. ${INVOICE_COMPONENT_MISMATCH_MESSAGE}`);
+ });
+ it('lời báo không phải câu chung, không khuyên điều chỉnh hoá đơn, chỉ đúng chỗ nhập khoản thu thêm',()=>{
+  expect(INVOICE_COMPONENT_MISMATCH_MESSAGE).not.toMatch(/Chưa xác định được nguyên nhân/);
+  expect(INVOICE_COMPONENT_MISMATCH_MESSAGE).not.toMatch(/điều chỉnh/i);
+  expect(INVOICE_COMPONENT_MISMATCH_MESSAGE).toMatch(/huỷ hoá đơn/);
+  expect(INVOICE_COMPONENT_MISMATCH_MESSAGE).toMatch(/Thu thêm/);
+  expect(INVOICE_COMPONENT_MISMATCH_MESSAGE).toMatch(/Khoản thu thêm/);
+  expect(friendlyError(mismatch,'Không thể ghi nhận thu tiền',{operation:'ghi nhận thu tiền',financial:true})).toMatchObject({title:'Không thể ghi nhận thu tiền',code:'55000',outcome:'failure'});
+ });
+ it.each([
+  ['55000 khác không kèm HINT',{code:'55000',message:'Hóa đơn chưa sẵn sàng'}],
+  ['HINT khác',{code:'55000',message:'Hóa đơn chưa sẵn sàng',hint:'OTHER_REASON'}],
+  ['câu tương tự nhưng mã khác',{code:'P0001',message:mismatch.message}],
+ ])('không nuốt lỗi khác: %s',(_name,error)=>{
+  expect(collectionFailureMessage(error)).not.toBe(INVOICE_COMPONENT_MISMATCH_MESSAGE);
+ });
+ it.each([
+  [{code:'55000',message:'RENT_SUPPORT_WRITERS_DISABLED'},'chưa được bật'],
+  [{code:'55000',message:'Phòng đang có hợp đồng hiệu lực'},'Phòng đang có hợp đồng hiệu lực'],
+  [{code:'55000',message:'canonical income expense 401f14e3 is frozen (update rejected)'},'Một phiếu liên quan đang bị khóa'],
+ ])('các luật 55000 cũ giữ nguyên: %j',(error,expected)=>{
+  expect(friendlyError(error).description).toContain(expected);
+  expect(collectionFailureMessage(error)).toContain(expected);
+ });
+});
 it('D05 chỉ dùng số tiền và dư máy chủ xác nhận',()=>{
  expect(collectionSuccessMessage({collection_id:'c1',invoice_id:'i1',applied_amount:'500000',invoice:{invoice_number:'HD01',remaining_amount:'100000'}})).toBe('Đã ghi nhận 500.000 đ vào hoá đơn HD01. Còn phải thu 100.000 đ.');
 });

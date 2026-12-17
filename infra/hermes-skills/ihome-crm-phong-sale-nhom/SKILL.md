@@ -50,7 +50,7 @@ Nếu người dùng chỉ hỏi phòng nào sắp trống thì đọc danh sác
 - Sau xác nhận, chỉ ghi các căn đã duyệt. Nếu có chỉnh giá hoặc nội thất thì dùng room_patch đúng trường người dùng đổi với
   expectedRevision vừa đối chiếu; hoàn tất xác nhận công cụ nếu được yêu cầu. Nếu đổi chưa thành công, dừng báo trả của căn đó.
   Giữ nguyên dữ liệu đã duyệt thì bỏ qua room_patch. Gọi `crm_action_run` với `contract.notice_set`
-  lần lượt cho từng căn, y nguyên params có saleRevision, confirmToken của căn đó và consentText nguyên văn tin đồng ý.
+  lần lượt cho từng căn: chỉ `action`, confirmToken của căn đó và consentText nguyên văn tin đồng ý (không gửi lại params).
   Nếu token hết hạn hoặc giá, nội thất hay ngày thay đổi, trình bản mới và chờ đồng ý lại. Nếu kết quả một lần ghi chưa rõ, tra `crm_action_status` với
   chính requestId của lần đó trước khi thử lại.
 - Báo kết quả riêng cho từng căn. Sau khi CRM ghi nhận, đọc `crm_available_rooms` và đối chiếu đúng roomId, trạng thái và ngày

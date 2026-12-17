@@ -136,7 +136,7 @@ test('skill Thu chi giải riêng tòa và phòng, gợi ý hạng mục cho nh�
   assert.match(expenses, /“Mua đồ điện máy” là hạng mục mua sắm/);
   // 04/12/2026 (bot lấy ngày làm dịch vụ trên ảnh làm ngày phiếu): ngày lập mặc định hôm nay; ngày / kỳ chung chỉ khi tin lệnh nói; khoá kỳ đọc nguyên detail.
   assert.match(expenses, /Ngày lập phiếu mặc định là HÔM NAY \(giờ Việt Nam\)[^\n]*không gửi ngày hay kỳ trên từng dòng[^\n]*chỉ ghi vào `content`[^\n]*chính tin lệnh[^\n]*`voucherDate` \/ `period` ở cấp bảng/);
-  assert.match(expenses, /Bị từ chối vì kỳ đã chốt ⇒ đọc nguyên văn `detail`[^\n]*gửi lại lệnh kèm đúng hai ảnh/);
+  assert.match(expenses, /Bị từ chối vì kỳ đã chốt ⇒ đọc nguyên văn `detail`[^\n]*gửi lại lệnh kèm đúng các ảnh/);
   assert.match(expenses, /ngày in trên hoá đơn, ảnh chứng từ là ngày làm việc/);
 });
 

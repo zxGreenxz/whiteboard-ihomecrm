@@ -16,7 +16,8 @@ import {
 } from '@/lib/profitLedger/ownerLedgerView';
 import { profitLedgerRouteState, type ProfitLedgerRoute } from '@/lib/profitLedger/route';
 import { cancelTargetFromLedgerEntry, type ProfitPayoutCancelTarget } from '@/lib/profitLedger/vouchers';
-import { cn, formatDate, formatVND } from '@/lib/utils';
+import { cn, formatVND } from '@/lib/utils';
+import { formatDate } from '@/lib/formatDate';
 import { formatISODateVN } from '@/lib/vnDate';
 import { ProfitPayoutCancelDialog } from './ProfitPayoutCancelDialog';
 import { ProfitLedgerReadError, ProfitLedgerRouteBanner } from './ProfitLedgerRouteBanner';

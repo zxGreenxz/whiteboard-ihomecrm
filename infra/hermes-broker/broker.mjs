@@ -27,6 +27,7 @@ import { createPublicTextGuard, splitConfirmToken } from './public-text-guard.mj
 import { POLICY_CANCEL_AUDIT_ACTION, createPolicyCancelGuard, splitPolicyCancelFields } from './policy-cancel-guard.mjs';
 import { ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
 import { EXPENSE_CREATE_MAX_ITEMS } from './expense-actions-contract.mjs';
+import { STATEMENT_PLAN_MISSING } from './expense-statement-plans.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const KEY = /^[a-z][a-z0-9_.:-]{0,127}$/;
@@ -179,20 +180,22 @@ function periodLockedText(f) {
 // Bảng kê: ngày lập / kỳ chung bị từ chối ở bind (SQL 20261204065232, 20261205093000): chưa nói sau cụm chỉ ý lập / ghi sổ, sau hôm nay, hoặc
 // lùi quá 12 tháng. Câu nêu đúng các cụm SQL nhận và một câu mẫu để bot hỏi lại người dùng (hợp đồng tool không đổi).
 function statementDateText(f) {
+  // Đợt 3a (20261209083407): lượt chỉ {orderId} mà lệnh chưa có kế hoạch nào được gắn.
+  if (f.field === 'plan') return STATEMENT_PLAN_MISSING;
   if (f.why === 'future') return `${f.field === 'period' ? 'Kỳ chung (period)' : 'Ngày lập chung (voucherDate)'} không được sau hôm nay (giờ Việt `
     + 'Nam); năm không ghi là năm gần nhất không ở tương lai. Bỏ trường này để lập với ngày hôm nay, hoặc hỏi lại người dùng ngày lập / kỳ đúng rồi '
-    + 'nhờ họ gửi lại lệnh kèm hai ảnh.';
+    + 'nhờ họ gửi lại lệnh kèm ảnh bảng kê.';
   if (f.why === 'too_old') return `${f.field === 'period' ? 'Kỳ chung (period)' : 'Ngày lập chung (voucherDate)'} lùi quá 12 tháng so với hôm nay `
     + '(giờ Việt Nam) nên không nhận. Bỏ trường này để lập với ngày hôm nay, hoặc hỏi lại người dùng ngày lập / kỳ đúng rồi nhờ họ gửi lại lệnh '
-    + 'kèm hai ảnh.';
+    + 'kèm ảnh bảng kê.';
   return f.field === 'period'
     ? 'Bảng kê chỉ nhận kỳ chung (period) khi chính tin lệnh của người dùng nêu kỳ ngay sau "kỳ tháng", "tính vào tháng", "ghi vào tháng", "thuộc '
       + 'tháng" hoặc dạng "kỳ 11/2026" (vd "kỳ tháng 11", "tính vào tháng trước"); ngày làm dịch vụ, ngày in trên ảnh chứng từ không tính. Bỏ trường '
-      + 'này để tính vào tháng hiện tại, hoặc hỏi người dùng muốn tính vào kỳ nào rồi nhờ họ gửi lại lệnh kèm hai ảnh, vd "lập lại, kỳ tháng 11".'
+      + 'này để tính vào tháng hiện tại, hoặc hỏi người dùng muốn tính vào kỳ nào rồi nhờ họ gửi lại lệnh kèm ảnh bảng kê, vd "lập lại, kỳ tháng 11".'
     : 'Bảng kê chỉ nhận ngày lập chung (voucherDate) khi chính tin lệnh của người dùng nêu ngày ngay sau "ngày lập", "ngày lập phiếu", "ngày '
       + 'phiếu", "ngày chi", "ngày hạch toán", "ngày ghi sổ", "lập ngày", "lập phiếu ngày", "ghi ngày", "ghi sổ ngày" hoặc "lấy ngày" (vd "ngày lập '
       + '03/12", "lập ngày hôm qua"); ngày làm dịch vụ, ngày in trên ảnh chứng từ không tính. Bỏ trường này để lập với ngày hôm nay (ngày làm '
-      + 'dịch vụ ghi vào nội dung), hoặc hỏi người dùng muốn lập ngày nào rồi nhờ họ gửi lại lệnh kèm hai ảnh, vd "lập lại, ngày lập 03/12".';
+      + 'dịch vụ ghi vào nội dung), hoặc hỏi người dùng muốn lập ngày nào rồi nhờ họ gửi lại lệnh kèm ảnh bảng kê, vd "lập lại, ngày lập 03/12".';
 }
 // Đợt 5 (quy tắc công ty, 20261205153214): số đề xuất "#N" (một số) hay danh sách "#1, #3" (lô learning.decide ≤ 20 số).
 const FACT_PROPOSAL = /^#[1-9]\d{0,6}$/, FACT_PROPOSALS = /^#[1-9]\d{0,6}(, #[1-9]\d{0,6}){0,19}$/;
@@ -204,8 +207,21 @@ const DUPLICATE_TEXT = Object.freeze({
   keyword: () => ' Cụm này đã là từ khoá của đúng hạng mục đó: gợi ý đã chạy cho mọi người, không cần đề xuất.',
 });
 const proposalsText = f => f.numbers === undefined ? '' : ` Đề xuất vướng: ${f.numbers}.`;
+// Đợt 3b: huỷ cả đợt bảng kê — mã đợt, tóm tắt số phiếu / tổng tiền và danh sách phiếu vướng do SQL dựng (20261209144613), không ký tự điều khiển.
+const FACT_BATCH = /^BK-[ACDEFHJKMNPQRTUVWXY34679]{6}$/, FACT_LINE = /^[^\x00-\x1f\x7f]{1,300}$/, FACT_LIST = /^[^\x00-\x1f\x7f]{1,1200}$/;
+// Đợt 4 bot Zalo (review #611 N4): expense.create kèm ảnh — phiếu và ảnh ghi cùng MỘT lần, nên hỏng tải / dọn ảnh nghĩa là CHƯA lập phiếu nào
+// (khác expense.attach_photos: phiếu đã có, ảnh chưa gắn). Adapter gắn facts {stage:'create'} ⇒ câu riêng thay câu tĩnh; câu khuôn Đợt 5.
+export const EXPENSE_CREATE_PHOTO_FAILURE_TEXTS = Object.freeze({
+  photo_upload_failed: 'Chưa tải được ảnh vào kho chứng từ nên chưa lập phiếu nào, chưa gắn ảnh nào; sau ít phút chuẩn bị lại ảnh bằng '
+    + 'zalo_stage_voucher_photo rồi gọi expense.create kèm photos để xem trước lại',
+  photo_cleanup_failed: 'Chưa lập phiếu nào, chưa gắn ảnh nào nhưng việc dọn tệp ảnh đã gửi tới kho chứng từ chưa được xác minh; sau ít phút '
+    + 'chuẩn bị lại ảnh bằng zalo_stage_voucher_photo rồi gọi expense.create kèm photos để xem trước lại',
+});
+const CREATE_PHOTO_FACTS = code => ({ required: ['stage'], test: { stage: /^create$/ }, whole: true, text: () => EXPENSE_CREATE_PHOTO_FAILURE_TEXTS[code] });
 // whole: câu ghép THAY câu tĩnh (mã dạng needs_input mà SQL trả qua kind 'rejected'); không thì câu tĩnh + câu ghép.
 const ACTION_REJECT_FACTS = Object.freeze({
+  photo_upload_failed: CREATE_PHOTO_FACTS('photo_upload_failed'),
+  photo_cleanup_failed: CREATE_PHOTO_FACTS('photo_cleanup_failed'),
   learning_rule_duplicate: { required: ['state'], optional: ['number'], test: { state: /^(pending|rejected|active|retired|keyword)$/, number: FACT_PROPOSAL },
     text: f => (f.state !== 'keyword' && f.number === undefined ? '' : DUPLICATE_TEXT[f.state](f.number)) },
   learning_rule_conflict: { required: [], optional: ['numbers'], test: { numbers: FACT_PROPOSALS }, text: proposalsText },
@@ -215,8 +231,18 @@ const ACTION_REJECT_FACTS = Object.freeze({
   period_locked: { required: ['lock', 'unit', 'month', 'building', 'rows'], optional: ['cashbook', 'through', 'otherRows', 'today'],
     test: { lock: /^(profit|profit_period|cashbook)$/, unit: /^(item|row)$/, month: FACT_MONTH, building: FACT_ROOM, rows: FACT_ROWS,
       cashbook: FACT_ROOM, through: FACT_DAY, otherRows: FACT_ROWS, today: /^locked$/ }, whole: true, text: periodLockedText },
-  invalid_params: { required: ['field', 'why'], test: { field: /^(voucherDate|period)$/, why: /^(not_said|future|too_old)$/ }, whole: true,
+  invalid_params: { required: ['field', 'why'], test: { field: /^(voucherDate|period|plan)$/, why: /^(not_said|future|too_old|missing)$/ }, whole: true,
     text: statementDateText },
+  statement_batch_ambiguous: { required: ['batches'], test: { batches: FACT_LIST }, whole: true,
+    text: f => `Có nhiều đợt bảng kê của anh/chị ghi trong 24 giờ qua ở cuộc trò chuyện này: ${f.batches}. Hỏi người gửi MỘT câu huỷ đợt nào (nêu mã BK-), `
+      + 'rồi gọi lại expense.statement_cancel với params {"batchCode": "<mã đã chọn>"}. Chưa huỷ gì.' },
+  statement_batch_expired: { required: ['batch'], test: { batch: FACT_BATCH }, whole: true,
+    text: f => `Đợt ${f.batch} ghi quá 24 giờ nên bot không huỷ cả đợt được; huỷ từng phiếu trên web (Thu chi). Chưa huỷ gì.` },
+  statement_cancelled: { required: ['batch'], test: { batch: FACT_BATCH }, whole: true,
+    text: f => `Đợt ${f.batch} đã huỷ trước đó; không huỷ thêm phiếu nào. Muốn lập lại thì gửi lại bảng kê (là đợt mới).` },
+  statement_cancel_blocked: { required: ['batch', 'summary', 'blocked'], test: { batch: FACT_BATCH, summary: FACT_LINE, blocked: FACT_LIST }, whole: true,
+    text: f => `Không huỷ phiếu nào của đợt ${f.batch} (${f.summary}): huỷ đợt là huỷ tất cả hoặc không huỷ gì. Phiếu vướng: ${f.blocked}. `
+      + 'Cách xử lý: huỷ từng phiếu còn huỷ được trên web (Thu chi), hoặc nhờ người có quyền xử lý phiếu vướng rồi nhắn lại «huỷ đợt».' },
   period_closed: { required: ['month'], test: { month: FACT_MONTH }, text: f => ` Tháng đã chốt: ${f.month.slice(5)}/${f.month.slice(0, 4)}.` },
   adjust_below_collected: { required: ['collected'], optional: ['totalAfter'], test: { collected: FACT_VND, totalAfter: FACT_VND },
     text: f => ` Đã thu ${vndFact(f.collected)}${f.totalAfter === undefined ? '' : `; tổng sau điều chỉnh ${vndFact(f.totalAfter)}`}.` },
