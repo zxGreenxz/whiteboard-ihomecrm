@@ -31,6 +31,7 @@ import { v5Copy } from "@/lib/v5Copy";
 import {
   applySavedRouteOrder,
   isActiveRouteCandidate,
+  fullAction,
   normalizePriorityBucket,
 } from "@/lib/v5Routing";
 import {
@@ -240,37 +241,77 @@ function MyDayContent({ archive }: { archive: boolean }) {
     seen.add(visit.id);
     visits.push(visit);
   };
-  for (const o of openSessions)
-    pushVisit({
-      id: o.building_id,
-      kind: o.type,
-      title: "Kiểm tra " + (o.building_name ?? "tòa"),
-      detail:
-        (o.type === "FULL" ? "Kiểm tra dở" : "Kiểm tra nhanh") +
-        " · " +
-        o.photos_count +
-        " ảnh · tới 23:59",
-      action: "Làm tiếp",
-      start: () => openRunner(o, o.type),
-    });
-  for (const p of s?.pending_checks ?? [])
-    pushVisit({
-      id: p.building_id,
-      kind: "QUICK",
-      title: "Kiểm tra " + (p.building_name ?? "tòa"),
-      detail: "Sau thu tiền · 3–5 phút",
-      action: "Kiểm nhanh",
-      start: () => openRunner(p, "QUICK"),
-    });
   const showRoute = !isRestDay || showRouteOnRest;
-  const ordered = showRoute
-    ? applySavedRouteOrder(
-        activeMissions,
-        s?.today.date ?? "",
-        uiPreferences?.v5_route_plan,
-      )
-    : [];
-  for (const m of [...ordered, ...completedToday]) {
+  const ordered = applySavedRouteOrder(
+    activeMissions,
+    s?.today.date ?? "",
+    uiPreferences?.v5_route_plan,
+  );
+  // Một nghĩa vụ theo tòa, kể cả Chủ nhật và khi đang có phiên QUICK sau thu tiền.
+  // Không tự mở phiên hay chạy đồng hồ trước khi người dùng bấm bắt đầu.
+  for (const m of ordered) {
+    const full = fullAction(m);
+    if (!full) continue;
+    const session = openSessions.find(
+      (o) => o.building_id === m.building_id && o.type === "FULL",
+    );
+    const linked = s?.pending_checks.some(
+      (p) => p.building_id === m.building_id,
+    );
+    pushVisit({
+      id: m.building_id,
+      kind: "FULL",
+      full: { ...full, last: m.last_full_date, name: m.building_name },
+      title: "Kiểm tra " + m.building_name,
+      detail:
+        full.label +
+        (session
+          ? " · " + session.photos_count + " ảnh"
+          : linked
+            ? " · Sau thu tiền"
+            : ""),
+      action: session ? "Làm tiếp" : "Bắt đầu FULL",
+      start: () => openRunner(m, "FULL"),
+      history: (
+        <>
+          <p className="pt-2">{m.reason}</p>
+          <MissionVisitHistory mission={m} />
+          <p>
+            Nhịp ghé {m.touch_sla_days} ngày · FULL mỗi {m.full_interval_days}{" "}
+            ngày
+          </p>
+        </>
+      ),
+    });
+  }
+  for (const o of openSessions)
+    if (!visits.some((v) => v.id === o.building_id && v.full))
+      pushVisit({
+        id: o.building_id,
+        kind: o.type,
+        title: "Kiểm tra " + (o.building_name ?? "tòa"),
+        detail:
+          (o.type === "FULL" ? "Kiểm tra dở" : "Kiểm tra nhanh") +
+          " · " +
+          o.photos_count +
+          " ảnh · tới 23:59",
+        action: "Làm tiếp",
+        start: () => openRunner(o, o.type),
+      });
+  for (const p of s?.pending_checks ?? [])
+    if (
+      !visits.some((v) => v.id === p.building_id && v.full && !v.full.tomorrow)
+    )
+      pushVisit({
+        id: p.building_id,
+        kind: "QUICK",
+        title: "Kiểm tra " + (p.building_name ?? "tòa"),
+        detail: "Sau thu tiền · 3–5 phút",
+        action: "Kiểm nhanh",
+        start: () => openRunner(p, "QUICK"),
+      });
+  for (const m of [...(showRoute ? ordered : []), ...completedToday]) {
+    if (fullAction(m)) continue;
     const bucket = normalizePriorityBucket(m.priority_bucket);
     const done = m.checked_today || bucket === 4;
     pushVisit({
@@ -282,7 +323,9 @@ function MyDayContent({ archive }: { archive: boolean }) {
           ? "Đến nhịp FULL"
           : bucket === 1
             ? "Nên ghé hôm nay"
-            : "Sắp đến nhịp",
+            : m.priority_label === "full_upcoming"
+              ? "Ưu tiên FULL · hạn ngày mai"
+              : "Sắp đến nhịp",
       action: done ? "Đã ghé" : "Bắt đầu",
       start: done ? undefined : () => openRunner(m, "FULL"),
       history: (
@@ -385,6 +428,11 @@ function MyDayContent({ archive }: { archive: boolean }) {
                 <>
                   <PersonPicker active="me" />
                   <LeaveApprovalCard />
+                  {missions.some(m => m.priority_label === "full_tomorrow") && (
+                    <p className="my-2 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
+                      FULL đã hẹn ngày mai · {missions.filter(m => m.priority_label === "full_tomorrow").map(m => m.building_name).join(", ")}
+                    </p>
+                  )}
                   <QueryRegion
                     label="Ngày công, công việc và phiên kiểm tra"
                     skeleton="list"

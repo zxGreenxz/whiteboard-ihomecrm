@@ -137,6 +137,7 @@ export default function TaskCompleteDialog({
       ]);
       void queryClient.invalidateQueries({ queryKey: ["notifications"] });
       void queryClient.invalidateQueries({ queryKey: ["v5-my-day-summary"] });
+      void queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       const missing = followups.flatMap((result, index) => result.status === 'rejected' ? [index === 0 ? 'thưởng' : 'ngày công'] : []);
       if (missing.length) {
         setOutcomeBlocked(true);

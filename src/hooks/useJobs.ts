@@ -170,6 +170,7 @@ export const useCreateJob = (options: { silent?: boolean } = {}) => {
     },
     onSuccess: (_data, job) => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       if (!options.silent) toast.success(`Đã tạo công việc “${job.title}”.`);
     },
     onError: (error) => {

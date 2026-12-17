@@ -67,6 +67,7 @@ export const dayResult = z.object({
   owner: z.boolean(),
   confirmed: z.string().nullable(),
   summary: z.string().nullable(),
+  full_notes: z.array(z.object({ building: z.string(), note: z.string() })).optional(),
   contacts: z.array(
     z.object({
       id: z.string(),
@@ -113,6 +114,7 @@ export type Change =
       note: string;
     }
   | { op: "contact"; name: string; phone: string; trade: string }
+  | { op: "full_note"; date: string; building: string; last_full: string | null; note: string }
   | { op: "confirm"; date: string; note: string };
 
 export const clockText = (m: number) =>

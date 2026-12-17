@@ -69,6 +69,17 @@ function MemberCard({ member, todayKey }: { member: StaffTeamMember; todayKey: s
         />
       </div>
 
+      {member.full_required != null && (
+        <Link to={route} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+          <b className={member.full_required ? "text-red-700" : "text-emerald-700"}>FULL bắt buộc còn {member.full_required}</b>
+          <span className="text-blue-700">Ghép FULL {member.full_combined ?? 0} →</span>
+        </Link>
+      )}
+      {member.full_notes?.map((n,i) => (
+        <p key={i} className="break-words rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+          <b>{n.building} · {n.early ? "Đã xin hẹn FULL ngày mai" : "Đã báo vướng FULL"}</b> · {n.note}
+        </p>
+      ))}
       {mock ? (
         <div className="flex items-center gap-2 text-[13px] font-medium text-red-700">
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />

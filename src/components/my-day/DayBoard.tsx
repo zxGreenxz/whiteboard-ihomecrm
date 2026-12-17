@@ -52,7 +52,15 @@ import {
 const MonthJobs = lazy(() => import("./MonthJobs"));
 const DayJob = lazy(() => import("./DayJob"));
 const DayQuickEntry = lazy(() => import("./DayQuickEntry"));
-type Panel = "period" | "repeat" | "add" | "book" | "action" | "confirm" | null;
+type Panel =
+  | "period"
+  | "repeat"
+  | "add"
+  | "book"
+  | "action"
+  | "confirm"
+  | "full"
+  | null;
 type Next = "blocked" | "done" | "cancelled";
 const prompts: Record<Next, string> = {
   blocked: "Ghi lý do vướng và hẹn xử lý",
@@ -104,6 +112,7 @@ export default function DayBoard({
   const data = planner.data;
   const [exchange, changeTab] = useState(params.get("giao") === "1");
   const [panel, open] = useState<Panel>(null);
+  const [reportId, setReportId] = useState("");
   const [completeJob, setCompleteJob] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [job, setJob] = useState<Ticket | null>(null);
@@ -136,7 +145,27 @@ export default function DayBoard({
     today,
     exchange,
   );
-  const currentVisits = self && !exchange && date === today ? visits : [];
+  const currentVisits: Visit[] =
+    self && !exchange && date === today
+      ? visits.map((v) =>
+          !v.full
+            ? v
+            : {
+                ...v,
+                note: data?.full_notes?.find((n) => n.building === v.id)?.note,
+                report:
+                  data && v.full.report
+                    ? () => {
+                        setReportId(v.id);
+                        write("");
+                        open("full");
+                      }
+                    : undefined,
+              },
+        )
+      : [];
+  const reportVisit = currentVisits.find((v) => v.id === reportId);
+  const requiredCount = currentVisits.filter((v) => v.full?.required).length;
   const team = !!data?.owner && self && exchange;
   const total = rows.length + currentVisits.length;
   const cancelled = rows.filter((r) => r.item?.state === "cancelled").length;
@@ -485,6 +514,11 @@ export default function DayBoard({
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <b>Còn {total - finished} việc</b>
+                      {requiredCount > 0 && (
+                        <span className="text-xs font-semibold text-red-700">
+                          {requiredCount} FULL bắt buộc
+                        </span>
+                      )}
                       {due > 0 && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                           <Clock3 size={13} />
@@ -673,6 +707,53 @@ export default function DayBoard({
               )}
             </div>
           ))}
+        </WorkModal>
+      )}
+      {panel === "full" && (
+        <WorkModal title={reportVisit?.title ?? "Kiểm tra FULL"} close={close}>
+          {reportVisit?.full && reportVisit.full.report && !reportVisit.note ? (
+            <>
+              <p className="mb-3 text-sm">
+                {reportVisit.full.required
+                  ? "Báo cho chủ biết lý do. FULL vẫn bắt buộc hôm nay và giữ nguyên hạn."
+                  : "Báo chủ và hẹn kiểm tra vào ngày mai. Chỉ hẹn một lần trong chu kỳ."}
+              </p>
+              <textarea
+                className={input}
+                rows={3}
+                value={note}
+                maxLength={300}
+                aria-label="Lý do báo chủ"
+                placeholder="Lý do chưa thể kiểm tra…"
+                onChange={(e) => write(e.target.value)}
+              />
+              <button
+                className={primary + " mt-3 w-full"}
+                disabled={busy || !note.trim()}
+                onClick={async () => {
+                  if (!reportVisit.full) return;
+                  if (
+                    await submit({
+                      op: "full_note",
+                      date,
+                      building: reportVisit.id,
+                      last_full: reportVisit.full.last,
+                      note: note.trim(),
+                    })
+                  ) {
+                    toast.success("Đã báo chủ trên màn hình Cả đội.");
+                    open(null);
+                  }
+                }}
+              >
+                {reportVisit.full.required
+                  ? "Báo chủ, giữ nguyên hạn"
+                  : "Hẹn ngày mai và báo chủ"}
+              </button>
+            </>
+          ) : (
+            <p>Lịch đã thay đổi. Đóng để xem lại.</p>
+          )}
         </WorkModal>
       )}
       {data && panel === "confirm" && (
