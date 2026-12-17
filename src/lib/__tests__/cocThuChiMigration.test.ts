@@ -17,6 +17,9 @@ vi.setConfig({ testTimeout: 120_000 });
 const FILE = 'supabase/migrations/20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.sql';
 const DOT2 = 'supabase/migrations/20261125034429_sale_phong_theo_cong_ty.sql';
 const PR499 = 'supabase/migrations/20261125133852_unified_deposit_voucher_workflow.sql';
+// Link công khai đo trên định nghĩa SỐNG: «Phòng trống» đợt 3 (phòng đã thuê rút gọn, không cụm quản lý), chạy cả file
+// (tiền kiểm nhận thân đợt 2, hậu kiểm hình payload) sau file đợt 3 Sale.
+const PHONG_TRONG = 'supabase/migrations/20261206133450_phong_trong_cong_khai_rut_gon.sql';
 const sql = readFileSync(FILE, 'utf8').replace(/\r\n/g, '\n');
 // Ca hành vi chạy file KHÔNG có hậu kiểm md5 (đột biến thân hàm phải làm đỏ ca hành vi, không chỉ ca md5); hậu kiểm chạy
 // riêng ở ca «chạy lại CẢ FILE».
@@ -350,6 +353,7 @@ let db: PGlite;
 beforeAll(async () => {
   db = await productionLikeDb();
   await db.exec(behaviourSql);
+  await db.exec(readFileSync(PHONG_TRONG, 'utf8').replace(/\r\n/g, '\n'));
 }, 120_000);
 afterAll(async () => { await db?.close(); });
 beforeEach(async () => { await db.exec('RESET ROLE'); });

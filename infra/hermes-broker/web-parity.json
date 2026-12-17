@@ -2563,7 +2563,7 @@
       "sql": [
         {
           "function": "public.get_public_available_rooms",
-          "sha256": "01ede68ba6bb01033e59024572154b89535d5dc20b8e334cb54e81a025cc4def"
+          "sha256": "fa80e4a757e9fb012d6316ebb8e8c66bae0e702fad465026f7784007a1a5f375"
         }
       ],
       "hermes": [
@@ -2590,7 +2590,7 @@
           "contains": "hermes_available_rooms_page_v1"
         }
       ],
-      "notes": "Bản chép thứ tư của trang Sale (R1 thiết kế B3); hướng sạch dài hạn là trích lõi dùng chung và đổi get_public_available_rooms thành wrapper (PR riêng). Khối admission so với FAST và các vị từ chép từ get_public_available_rooms ở infra/hermes-broker/available-rooms-page-parity.test.mjs; parity với oracle thật trên PG17 ở infra/hermes-broker/available-rooms-page-sql.test.mjs. LỆCH ĐÃ BIẾT (R7): tìm tên tòa SQL dùng lower() theo lc_ctype của database, connector legacy dùng toLowerCase() Unicode; chưa đo trên production. Timed policy 21/10: forward migration 20261021072345 chỉ đổi sale_note bằng canonical active text [start,end), giữ bound 241; admission/filter/sort/page giữ nguyên từng byte. Actual local PG so public/legacy/page và production JS projection ACTIVE/SCHEDULED/EXPIRED/CANCELLED, long text, scope/revoke: scripts/test-hermes-sale-policy-parity-local.mjs. Display vẫn rút gọn 240 ký tự, không hứa đầy đủ toàn văn."
+      "notes": "Bản chép thứ tư của trang Sale (R1 thiết kế B3); hướng sạch dài hạn là trích lõi dùng chung và đổi get_public_available_rooms thành wrapper (PR riêng). Khối admission so với FAST và các vị từ chép từ get_public_available_rooms ở infra/hermes-broker/available-rooms-page-parity.test.mjs; parity với oracle thật trên PG17 ở infra/hermes-broker/available-rooms-page-sql.test.mjs. LỆCH ĐÃ BIẾT (R7): tìm tên tòa SQL dùng lower() theo lc_ctype của database, connector legacy dùng toLowerCase() Unicode; chưa đo trên production. Timed policy 21/10: forward migration 20261021072345 chỉ đổi sale_note bằng canonical active text [start,end), giữ bound 241; admission/filter/sort/page giữ nguyên từng byte. Actual local PG so public/legacy/page và production JS projection ACTIVE/SCHEDULED/EXPIRED/CANCELLED, long text, scope/revoke: scripts/test-hermes-sale-policy-parity-local.mjs. Display vẫn rút gọn 240 ký tự, không hứa đầy đủ toàn văn. «Phòng trống» đợt 3 (06/12/2026, 20261206133450): get_public_available_rooms chỉ rút gọn phòng ĐÃ THUÊ (khoá sơ đồ tầng), bỏ areas/area_ids và không ghép lớp chính sách cho phòng đã thuê; vị từ chọn trang và phòng còn chào giữ nguyên từng khoá ⇒ hàm trang Hermes không đổi, chỉ ghi lại hash."
     },
     {
       "id": "receivables-fast-read",
