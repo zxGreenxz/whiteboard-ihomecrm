@@ -60,6 +60,19 @@ export function isSelfApproveOverThreshold(error: unknown): boolean {
   return String(record.code ?? '').trim() === '42501'
     && String(record.hint ?? '').trim() === SELF_APPROVE_OVER_THRESHOLD_REASON;
 }
+/**
+ * Trigger thu tiền `app_private.pin_invoice_collection_manifest_v2` (migration 20261112120719) từ chối MỌI lần thu của
+ * hoá đơn có cơ cấu tiền không đối soát được bằng 55000 + HINT 'INVOICE_COMPONENT_MISMATCH' — thường do ô Nợ cũ bị gõ tay
+ * nên nợ cũ ≠ tổng nguồn nợ. Câu máy chủ khuyên «điều chỉnh hoá đơn» là đường cụt (adjust_invoice_v2 giữ nguyên nợ cũ rồi
+ * cũng từ chối), nên mọi cửa thu nói cách gỡ làm được. Một hằng dùng chung cho mọi cửa.
+ */
+export const INVOICE_COMPONENT_MISMATCH_REASON = 'INVOICE_COMPONENT_MISMATCH';
+export const INVOICE_COMPONENT_MISMATCH_MESSAGE = 'Hoá đơn này chưa thu được vì cơ cấu tiền không khớp sổ kế toán, thường do ô Nợ cũ bị nhập tay lúc lập hoá đơn. Cách gỡ: huỷ hoá đơn (khi chưa thu đồng nào) rồi lập lại; khoản thu thêm nhập ở cột Thu thêm (Mode Excel) hoặc mục Khoản thu thêm (hoá đơn lẻ). Hoá đơn đã thu một phần thì báo quản trị viên đối soát.';
+export function isInvoiceComponentMismatch(error: unknown): boolean {
+  const record = details(error);
+  return String(record.hint ?? '').trim() === INVOICE_COMPONENT_MISMATCH_REASON
+    || (String(record.code ?? '').trim() === '55000' && String(record.message ?? '').trim().startsWith('Phân bổ kế toán chưa khớp hóa đơn'));
+}
 const LEGACY_REASONS: Record<string, readonly string[]> = {
   '42501': ['Sổ quỹ cọc không thuộc tổ chức', 'Không có quyền tạo hợp đồng', 'Không có quyền ghi tiền cọc vào sổ đã chọn', 'Khách hàng không thuộc tổ chức'],
   '55000': ['Phiếu cọc được chọn không hợp lệ hoặc đã được dùng', 'Số tiền cọc phải lớn hơn 0', 'Phòng đang có hợp đồng hiệu lực',
@@ -80,6 +93,7 @@ export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hi�
   const result = (change: Partial<FriendlyError>): FriendlyError => ({ ...base, ...change });
   if(error instanceof FinancialWorkflowError)return result({description:workflowFeedbackDescription(error),outcome:error.outcome,recovery:error.outcome==='failure'?'reload':'reconcile'});
   if (code === '55000' && raw.includes('RENT_SUPPORT_WRITERS_DISABLED')) return result({ description: 'Chức năng lưu lịch hỗ trợ tiền thuê chưa được bật. Nội dung đang nhập vẫn được giữ; chưa ghi nhận thay đổi.' });
+  if (isInvoiceComponentMismatch(error)) return result({ description: INVOICE_COMPONENT_MISMATCH_MESSAGE, recovery: 'correct-fields' });
   if (status === 401 || ['PGRST301','PGRST302','JWT_EXPIRED'].includes(code) || /jwt.*expired|not authenticated|unauthorized|refresh token.*(invalid|not found)/i.test(raw)) {
     return result({ title: 'Phiên đăng nhập đã hết hạn', description: 'Đăng nhập lại để tiếp tục.', recovery: 'sign-in' });
   }

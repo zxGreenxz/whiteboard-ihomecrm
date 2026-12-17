@@ -17,7 +17,7 @@ export const SEEDING_MARKER = '.ihome-fleet-seeding';
  * bản ĐANG CÀI ở hồ sơ khuôn (trợ lý của chủ). Lệch thì dừng: mọi trợ lý phải chạy cùng một bản, và mã chép sang người khác không bao giờ
  * lấy từ thư mục mà một trợ lý ghi được. Muốn nâng plugin: nâng ở hồ sơ khuôn bằng bản của bản phát hành trước. */
 export const PLUGIN_SOURCES = Object.freeze({ 'ihome-zalo-native': 'hermes-zalo-native', 'ihome-session-reset': 'hermes-session-reset' });
-export const PLUGIN_FILES = Object.freeze({ 'ihome-zalo-native': Object.freeze(['plugin.yaml', '__init__.py', 'adapter.py', 'voucher_photo.py']),
+export const PLUGIN_FILES = Object.freeze({ 'ihome-zalo-native': Object.freeze(['plugin.yaml', '__init__.py', 'adapter.py', 'voucher_photo.py', 'zalo_text.py']),
   'ihome-session-reset': Object.freeze(['plugin.yaml', '__init__.py', 'policy.py', 'hook.py']) });
 export const PLUGIN_FILE_MAX_BYTES = 262144;
 export const CONTAINER_HOME = '/home/hermes';

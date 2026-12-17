@@ -85,6 +85,7 @@ Với hoá đơn âm hoặc khách đã trả dư, nút thu đổi thành **Hoà
 | **Số đã thu vừa thay đổi; vui lòng tải lại hóa đơn** | Có người vừa thu hoá đơn này. Đóng hộp, tải lại rồi thu theo số còn lại mới. |
 | Báo lợi nhuận tháng **đã chốt** | Tháng của khoản thu đã khoá lợi nhuận và chia cho cổ đông. Không sửa/hoàn tác khoản thu của tháng đó; lập điều chỉnh ở tháng hiện tại hoặc nhờ chủ tổ chức mở khoá tháng. |
 | Nút **Đổi hình thức thu** bị mờ | Bạn không phải người đã thu và không phải chủ công ty. |
+| Báo **Hoá đơn này chưa thu được vì cơ cấu tiền không khớp sổ kế toán…** | Thường do ô Nợ cũ của hoá đơn từng bị gõ tay lúc lập, nên mọi lần thu bị từ chối; điều chỉnh hoá đơn không gỡ được. Nếu hoá đơn chưa thu đồng nào: huỷ rồi lập lại, khoản thu thêm nhập ở cột **Thu thêm** (Mode Excel) hoặc mục **Khoản thu thêm** (hoá đơn lẻ). Đã thu một phần thì báo quản trị viên đối soát. |
 
 ## Thử trực tiếp trên sandbox
 

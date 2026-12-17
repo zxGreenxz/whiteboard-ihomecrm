@@ -6,7 +6,7 @@ import {readRecord} from '@/lib/accountProfitReadModels';
 // Mỗi key là một tuỳ chọn nhỏ (vd 'pd_hideStatCards'). Ghi merge từng key để
 // không đè các key khác. Cập nhật lạc quan (optimistic) cho phản hồi tức thì.
 // =============================================================================
-import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useMutationState, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import { getSessionUserId } from '@/lib/authSession';
@@ -51,6 +51,24 @@ export const useUiPrefBool = (key: string, fallback = false): boolean => {
   const v = data?.[key];
   return typeof v === 'boolean' ? v : fallback;
 };
+
+/**
+ * Các lệnh ghi MỘT key còn dang dở, mỗi phần tử là «đang nằm chờ mạng hay không».
+ * Đọc từ kho mutation chung nên thấy cả lệnh phát từ một màn đã rời đi rồi quay
+ * lại; `isPending` của useSetUiPreference chỉ biết lệnh của đúng lần mount đó.
+ */
+export const usePendingUiPreferenceSaves = (key: string): boolean[] =>
+  useMutationState({
+    filters: {
+      mutationKey: MUTATION_KEY,
+      status: 'pending',
+      predicate: (mutation) => {
+        const variables: unknown = mutation.state.variables;
+        return readRecord(variables) && variables.key === key;
+      },
+    },
+    select: (mutation) => mutation.state.isPaused,
+  });
 
 /** Ghi atomic 1 key qua RPC để hai thiết bị không ghi đè các preference khác. */
 export const useSetUiPreference = (options: {inlineError?:boolean} = {}) => {

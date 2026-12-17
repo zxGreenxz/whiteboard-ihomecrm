@@ -11,12 +11,18 @@ import java.util.List;
 
 import vn.ihome.smsgateway.BuildConfig;
 
-/** Encrypted outbox: a record is written here before any attempt to send it. */
+/**
+ * Encrypted outbox: a record is written here before any attempt to send it. Check-in slots and the
+ * calls of the call log (vn.ihome.cuocgoi) share it; each keeps its own history of sent records.
+ */
 public final class QueueStore {
     private static final Object LOCK = new Object();
-    private static final int KEEP_SENT = 300;
+    /** Sent records kept per kind of event, for the status screens. */
+    static final int KEEP_SENT = 300;
     /** The server refuses records older than 14 days, so nothing older is worth keeping. */
     private static final long MAX_AGE_MS = 15L * 24L * 60L * 60L * 1000L;
+    /** Receipt statuses of a call the CRM keeps; ignored_disabled and ignored_too_old end it unkept. */
+    private static final String STORED_CALL = "('accepted', 'duplicate')";
     private static Database sharedDatabase;
 
     private final Database database;
@@ -30,8 +36,11 @@ public final class QueueStore {
 
     public static final class Stats {
         public int pending;
+        /** Confirmed; for calls only those the CRM stored (accepted or duplicate). */
         public int sent;
         public int failed;
+        /** Calls only: done, but the CRM kept nothing (company switched off, or too old). */
+        public int ignored;
     }
 
     static final class Pending {
@@ -101,6 +110,18 @@ public final class QueueStore {
         }
     }
 
+    /**
+     * One call is one record, so a call read twice is a no-op. {@code slot_at} holds when the call
+     * began, on the corrected clock; the check-in screen never reads call records.
+     */
+    public void enqueueCall(CheckinSettings.State state, String id, String wire, long startedMs) throws Exception {
+        ContentValues values = baseValues(state, id, wire, CheckinPolicy.EVENT_CALL);
+        values.put("slot_at", startedMs);
+        synchronized (LOCK) {
+            database.getWritableDatabase().insertWithOnConflict("outbox", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+        }
+    }
+
     private ContentValues baseValues(CheckinSettings.State state, String id, String wire, String event) throws Exception {
         long now = System.currentTimeMillis();
         ContentValues values = new ContentValues();
@@ -115,18 +136,40 @@ public final class QueueStore {
     }
 
     List<Pending> pending(int limit) {
+        return pending(limit, true);
+    }
+
+    /**
+     * Records waiting to be sent: the health report first, then check-in slots, then the calls of
+     * the call log, each oldest first (in the order written, within one millisecond), so a long
+     * line of calls never holds a slot back.
+     */
+    List<Pending> pending(int limit, boolean withCalls) {
         List<Pending> result = new ArrayList<>();
         synchronized (LOCK) {
             try (Cursor cursor = database.getReadableDatabase().query("outbox",
-                    new String[]{"id", "destination_hash", "event", "payload"}, "state = ?",
-                    new String[]{"pending"}, null, null,
-                    "(event = '" + CheckinPolicy.EVENT_STATE + "') DESC, created_at ASC", Integer.toString(limit))) {
+                    new String[]{"id", "destination_hash", "event", "payload"},
+                    withCalls ? "state = ?" : "state = ? AND event != ?",
+                    withCalls ? new String[]{"pending"} : new String[]{"pending", CheckinPolicy.EVENT_CALL},
+                    null, null,
+                    "CASE event WHEN '" + CheckinPolicy.EVENT_STATE + "' THEN 0 WHEN '" + CheckinPolicy.EVENT_CALL
+                            + "' THEN 2 ELSE 1 END, created_at ASC, rowid ASC", Integer.toString(limit))) {
                 while (cursor.moveToNext()) {
                     result.add(new Pending(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3)));
                 }
             }
         }
         return result;
+    }
+
+    /** A check-in record (anything but a call) waits to be sent. */
+    boolean hasPendingCheckin() {
+        synchronized (LOCK) {
+            try (Cursor cursor = database.getReadableDatabase().query("outbox", new String[]{"id"},
+                    "state = ? AND event != ?", new String[]{"pending", CheckinPolicy.EVENT_CALL}, null, null, null, "1")) {
+                return cursor.moveToFirst();
+            }
+        }
     }
 
     boolean isPending(String id) {
@@ -161,8 +204,16 @@ public final class QueueStore {
                 values.put("updated_at", System.currentTimeMillis());
                 db.update("outbox", values, "id = ?", new String[]{id});
                 db.delete("outbox", "state = ? AND event = ?", new String[]{"sent", CheckinPolicy.EVENT_STATE});
-                db.execSQL("DELETE FROM outbox WHERE state = 'sent' AND id NOT IN "
-                        + "(SELECT id FROM outbox WHERE state = 'sent' ORDER BY updated_at DESC LIMIT " + KEEP_SENT + ")");
+                // Trimmed per kind: a busy phone line must not push the recent slots off the check-in screen.
+                List<String> events = new ArrayList<>();
+                try (Cursor cursor = db.rawQuery("SELECT DISTINCT event FROM outbox WHERE state = 'sent'", null)) {
+                    while (cursor.moveToNext()) events.add(cursor.getString(0));
+                }
+                for (String event : events) {
+                    db.execSQL("DELETE FROM outbox WHERE state = 'sent' AND event = ? AND id NOT IN "
+                            + "(SELECT id FROM outbox WHERE state = 'sent' AND event = ? ORDER BY updated_at DESC LIMIT "
+                            + KEEP_SENT + ")", new Object[]{event, event});
+                }
                 db.setTransactionSuccessful();
             } finally {
                 db.endTransaction();
@@ -188,17 +239,30 @@ public final class QueueStore {
         }
     }
 
+    /** Check-in slots only. */
     public Stats stats() {
+        return statsOf(CheckinPolicy.EVENT_PING);
+    }
+
+    /** Calls of the call log only; a call the CRM answered but did not keep counts as ignored, not sent. */
+    public Stats callStats() {
+        return statsOf(CheckinPolicy.EVENT_CALL);
+    }
+
+    private Stats statsOf(String event) {
         Stats result = new Stats();
         synchronized (LOCK) {
             try (Cursor cursor = database.getReadableDatabase().rawQuery(
-                    "SELECT state, COUNT(*) FROM outbox WHERE event = ? GROUP BY state",
-                    new String[]{CheckinPolicy.EVENT_PING})) {
+                    "SELECT CASE WHEN state = 'sent' AND event = ? AND COALESCE(receipt_status, '') NOT IN "
+                            + STORED_CALL + " THEN 'ignored' ELSE state END AS kind, COUNT(*) "
+                            + "FROM outbox WHERE event = ? GROUP BY kind",
+                    new String[]{CheckinPolicy.EVENT_CALL, event})) {
                 while (cursor.moveToNext()) {
                     switch (cursor.getString(0)) {
                         case "pending": result.pending = cursor.getInt(1); break;
                         case "sent": result.sent = cursor.getInt(1); break;
                         case "failed": result.failed = cursor.getInt(1); break;
+                        case "ignored": result.ignored = cursor.getInt(1); break;
                         default: break;
                     }
                 }
@@ -224,14 +288,42 @@ public final class QueueStore {
         return rows;
     }
 
+    /** When the most recent call that the CRM stored began, or 0 when there is none. */
+    public long lastSentCallMs() {
+        synchronized (LOCK) {
+            try (Cursor cursor = database.getReadableDatabase().rawQuery(
+                    "SELECT MAX(slot_at) FROM outbox WHERE event = ? AND state = ? AND receipt_status IN " + STORED_CALL,
+                    new String[]{CheckinPolicy.EVENT_CALL, "sent"})) {
+                return cursor.moveToFirst() && !cursor.isNull(0) ? cursor.getLong(0) : 0L;
+            }
+        }
+    }
+
+    /** Check-in records only; the call screen retries its own. */
     public void retryFailed() {
+        retry("event != ?", CheckinPolicy.EVENT_CALL);
+    }
+
+    public void retryFailedCalls() {
+        retry("event = ?", CheckinPolicy.EVENT_CALL);
+    }
+
+    private void retry(String eventClause, String event) {
         ContentValues values = new ContentValues();
         values.put("state", "pending");
         values.putNull("reason");
         values.put("updated_at", System.currentTimeMillis());
         synchronized (LOCK) {
             database.getWritableDatabase().update("outbox", values,
-                    "state = ? AND payload IS NOT NULL", new String[]{"failed"});
+                    "state = ? AND payload IS NOT NULL AND " + eventClause, new String[]{"failed", event});
+        }
+    }
+
+    /** Turning the call log off: calls not yet confirmed are deleted, never sent later. */
+    public int dropUnsentCalls() {
+        synchronized (LOCK) {
+            return database.getWritableDatabase().delete("outbox", "event = ? AND state != ?",
+                    new String[]{CheckinPolicy.EVENT_CALL, "sent"});
         }
     }
 
