@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "48b96faad5edf6d211e0664391a2d34588e7c920",
+  "fleetTree": "919f1c78e7bc9ac953be95b9a32360be55e6ecf7",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "48b96faad5edf6d211e0664391a2d34588e7c920",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "88535e05bad343755b92d0bb538bae65533beebd33c4a58f5a0fa7fd0259faf2",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "9a26ef43-59da-497c-80a9-8de2f606efc6",
+  "startedAt": "2026-12-17T15:06:49.314Z",
+  "completedAt": "2026-12-17T15:09:40.464Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/my-day-route.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/task-edit-attachments.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

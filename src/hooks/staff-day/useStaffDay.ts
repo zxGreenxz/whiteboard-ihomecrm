@@ -1,6 +1,7 @@
 // Dữ liệu các màn «xem theo người». Mọi lời gọi đi qua hàm có cổng quyền ở máy chủ.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import { supabase } from "@/integrations/supabase/client";
 import {
   calendarSchema, journeySchema, reportSchema, routeSchema, summarySchema, teamSchema,
@@ -25,10 +26,15 @@ const HISTORY = { staleTime: 60_000 } as const;
 
 /** `background`: bộ chọn người ở đầu màn; lỗi ở đây không được bật thông báo chung. */
 export function useStaffDayTeam(date?: string, enabled = true, background = false) {
+  const { selectedOrganizationId: org } = useOrganization();
   return useQuery({
-    queryKey: ["staff-day", "team", date ?? "today"],
-    enabled,
-    queryFn: () => read(db.rpc("staff_day_team_v1", omitEmpty({ p_date: date })), teamSchema),
+    queryKey: ["staff-day", "team", date ?? "today", org],
+    enabled: enabled && !!org,
+    queryFn: async () => {
+      const team = await read(db.rpc("staff_day_team_v1", omitEmpty({ p_date: date, p_org: org })), teamSchema);
+      if (team.organization_id !== org) throw new Error("Sai công ty");
+      return team;
+    },
     ...(date ? HISTORY : LIVE),
     meta: background ? { silent: true } : undefined,
   });

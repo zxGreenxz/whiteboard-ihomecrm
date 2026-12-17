@@ -20,8 +20,8 @@ import { Button } from "@/components/ui/button";
 import RoutePlannerSheet, {
   MissionVisitHistory,
 } from "@/components/my-day/RoutePlannerSheet";
-import { PersonPicker } from "@/components/staff-day/PersonPicker";
-import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
+import { useStaffViewer } from "@/hooks/staff-day/useStaffViewer";
+import SupervisorDay from "./SupervisorDay";
 import { useGpsMyStatus } from "@/hooks/gps-checkin/useGpsCheckin";
 import DayBoard from "@/components/my-day/DayBoard";
 import { useAuth } from "@/hooks/useAuth";
@@ -113,6 +113,15 @@ export default function MyDayPage() {
 }
 
 function MyDayContent({ archive }: { archive: boolean }) {
+  const viewer = useStaffViewer();
+  if (viewer.isLoading) return <p className="p-4 text-sm" role="status">Đang mở công việc…</p>;
+  if (viewer.isError) return <button className="m-4 rounded-xl border p-3" onClick={viewer.refetch}>Chưa xác định được vai trò. Thử lại</button>;
+  if (viewer.canView) return <SupervisorDay archive={archive} owner={viewer.isOwner} />;
+  return <ManagerDay archive={archive} />;
+}
+
+// Chỉ quản lý vận hành mới tải ngày công và danh sách kiểm tra của chính mình.
+function ManagerDay({ archive }: { archive: boolean }) {
   const { data: authUser } = useAuth();
   const summaryQ = useMyDaySummary();
   const missionsQ = useMyMissions();
@@ -426,8 +435,6 @@ function MyDayContent({ archive }: { archive: boolean }) {
               }
               notice={
                 <>
-                  <PersonPicker active="me" />
-                  <LeaveApprovalCard />
                   {missions.some(m => m.priority_label === "full_tomorrow") && (
                     <p className="my-2 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
                       FULL đã hẹn ngày mai · {missions.filter(m => m.priority_label === "full_tomorrow").map(m => m.building_name).join(", ")}
