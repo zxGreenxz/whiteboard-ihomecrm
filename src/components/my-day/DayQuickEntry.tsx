@@ -129,7 +129,10 @@ export default function DayQuickEntry({
               disabled={blocked || me !== who}
               value={recipient}
               onChange={(e) => pick(e.target.value)}
-              className="h-9 min-w-0 max-w-[5rem] rounded-lg border bg-white px-1 text-xs sm:max-w-28"
+              className={
+                "h-9 min-w-0 max-w-[5rem] rounded-lg border bg-white px-1 text-xs sm:max-w-28" +
+                (me === who ? "" : " hidden sm:block")
+              }
             >
               <option value={me}>Tôi</option>
               {data.members
@@ -155,7 +158,12 @@ export default function DayQuickEntry({
           )}
           <button
             type="button"
-            title="Thêm việc"
+            title={
+              me === who
+                ? "Thêm việc"
+                : "Giao cho " +
+                  (data?.members.find((m) => m.id === who)?.name ?? "quản lý")
+            }
             aria-label="Thêm việc"
             onClick={() => void send()}
             disabled={disabled}

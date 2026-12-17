@@ -28,7 +28,6 @@ import {
   canFinish,
   canReopen,
   clockText,
-  isOverdue,
   minuteOf,
   pattern,
   reminders,
@@ -39,6 +38,8 @@ import {
   type WorkRow,
   type Ticket,
 } from "@/lib/dayWork";
+import { journeyLink, selectedWorkDate, workProgress } from "@/lib/teamWork";
+import { Route } from "lucide-react";
 import { dayTitle, shortDate, vnDateOf, vnTime } from "@/lib/staffDay";
 import {
   WorkModal,
@@ -79,7 +80,13 @@ export default function DayBoard({
   route,
   attendance,
   notice,
+  supervisor,
 }: {
+  supervisor?: {
+    owner: boolean;
+    person?: { id: string; name: string };
+    loadingVisits: boolean;
+  };
   myName?: string;
   visits: Visit[];
   header: ReactNode;
@@ -97,20 +104,26 @@ export default function DayBoard({
     return () => clearInterval(interval);
   }, []);
   const today = vnDateOf(now);
-  const [chosen, choose] = useState("");
-  const date = chosen || today;
-  const candidate = params.get("ke-hoach") ?? "";
-  const who = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(candidate)
-    ? candidate
-    : me;
+  const date = selectedWorkDate(params.get("ngay"), today);
+  const who = supervisor?.person?.id ?? me;
+  const ticketsOnly = !!supervisor && !supervisor.owner;
+  const exchange = params.get("giao") === "1";
+  const choose = (day: string, tab = exchange) => {
+    const next = new URLSearchParams(params);
+    if (day && day !== today) next.set("ngay", day);
+    else next.delete("ngay");
+    if (tab) next.set("giao", "1");
+    else next.delete("giao");
+    setParams(next, { replace: true });
+  };
   const { org, planner, tickets, save, view, create, permissions } = useDayWork(
     me,
     who,
     date,
     today,
+    ticketsOnly,
   );
-  const data = planner.data;
-  const [exchange, changeTab] = useState(params.get("giao") === "1");
+  const data = ticketsOnly ? undefined : planner.data;
   const [panel, open] = useState<Panel>(null);
   const [reportId, setReportId] = useState("");
   const [completeJob, setCompleteJob] = useState(false);
@@ -146,39 +159,50 @@ export default function DayBoard({
     exchange,
   );
   const currentVisits: Visit[] =
-    self && !exchange && date === today
-      ? visits.map((v) =>
-          !v.full
-            ? v
-            : {
-                ...v,
-                note: data?.full_notes?.find((n) => n.building === v.id)?.note,
-                report:
-                  data && v.full.report
-                    ? () => {
-                        setReportId(v.id);
-                        write("");
-                        open("full");
-                      }
-                    : undefined,
-              },
-        )
-      : [];
+    !self && !exchange && date === today
+      ? visits
+      : self && !exchange && date === today
+        ? visits.map((v) =>
+            !v.full
+              ? v
+              : {
+                  ...v,
+                  note: data?.full_notes?.find((n) => n.building === v.id)
+                    ?.note,
+                  report:
+                    data && v.full.report
+                      ? () => {
+                          setReportId(v.id);
+                          write("");
+                          open("full");
+                        }
+                      : undefined,
+                },
+          )
+        : [];
   const reportVisit = currentVisits.find((v) => v.id === reportId);
   const requiredCount = currentVisits.filter((v) => v.full?.required).length;
   const team = !!data?.owner && self && exchange;
-  const total = rows.length + currentVisits.length;
-  const cancelled = rows.filter((r) => r.item?.state === "cancelled").length;
-  const finished =
-    rows.filter((x) => x.finished).length +
-    currentVisits.filter((v) => !v.start).length;
+
   const mine =
     data?.rules.filter((r) => r.freq !== "once" && !r.stopped_from) ?? [];
   const viewerName = self
     ? myName || (data?.owner ? "Chủ" : "Tôi")
-    : data?.members.find((m) => m.id === who)?.name;
+    : supervisor?.person?.name;
   const currentMinute = minuteOf(vnTime(now.toISOString()));
-  const due = rows.filter((r) => isOverdue(r, today, currentMinute)).length;
+  const { total, finished, cancelled, due } = workProgress(
+    rows,
+    currentVisits,
+    today,
+    currentMinute,
+  );
+  const countsReady =
+    !supervisor ||
+    (org &&
+      !supervisor.loadingVisits &&
+      (data || ticketsOnly) &&
+      permissions.isSuccess &&
+      (!view || tickets.isSuccess));
   const close = () => {
     if (!busy) {
       open(null);
@@ -191,6 +215,19 @@ export default function DayBoard({
     setRepeat(repeated);
     open("add");
   };
+  // Lối tắt Giao việc từ Cả đội, chỉ mở khi máy chủ đã xác nhận đúng người nhận.
+  const startAssignment =
+    params.get("them") === "1" &&
+    !self &&
+    data?.owner &&
+    data.members.some((m) => m.id === who);
+  useEffect(() => {
+    if (!startAssignment) return;
+    open("add");
+    const next = new URLSearchParams(params);
+    next.delete("them");
+    setParams(next, { replace: true });
+  }, [startAssignment, params, setParams]);
   const submit = async (c: Change) => {
     if (busy) return;
     try {
@@ -297,7 +334,8 @@ export default function DayBoard({
     active?.rule?.assignee === me && active.day <= today && !active.finished;
   const canReturn = active && canReopen(active, me, !!data?.owner);
   const reportNow = active && canFinish(active, me, today);
-  const waitingForPlan = self && date === today && !data?.confirmed;
+  const waitingForPlan =
+    !supervisor && self && date === today && !data?.confirmed;
   const hasPlan = !!data?.items.some(
     (i) =>
       i.day === today &&
@@ -332,8 +370,7 @@ export default function DayBoard({
     </div>
   );
   const saved = (day: string, sent: boolean) => {
-    choose(day === today ? "" : day);
-    changeTab(sent && self);
+    choose(day, sent && self);
   };
   const chip =
     "inline-flex min-h-9 items-center justify-center gap-1 whitespace-nowrap rounded-xl border bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:px-3";
@@ -381,20 +418,17 @@ export default function DayBoard({
         </div>
       </div>
       {notice}
-      {!self && (
-        <button
-          className="text-xs font-semibold text-emerald-700"
-          onClick={() => {
-            const next = new URLSearchParams(params);
-            next.delete("ke-hoach");
-            setParams(next);
-          }}
-        >
-          ← Về việc của tôi
-        </button>
-      )}
+
       <div className="flex flex-col gap-1.5 min-[760px]:flex-row-reverse min-[760px]:items-center min-[760px]:justify-between">
         <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+          {!self && date <= today && (
+            <Link
+              className={chip + " !bg-emerald-50 !text-emerald-800"}
+              to={journeyLink(who, date, exchange)}
+            >
+              <Route size={15} /> Xem hành trình
+            </Link>
+          )}
           {self &&
             (!team ? (
               attendance
@@ -407,46 +441,52 @@ export default function DayBoard({
               </Link>
             ))}
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
-            <button
-              className={chip}
-              title="Danh bạ thợ"
-              aria-label="Danh bạ thợ"
-              disabled={!data}
-              onClick={() => open("book")}
-            >
-              <Wrench size={15} />
-              <span className="hidden sm:inline">Danh bạ</span>Thợ
-            </button>
+            {!ticketsOnly && (
+              <button
+                className={chip}
+                title="Danh bạ thợ"
+                aria-label="Danh bạ thợ"
+                disabled={!data}
+                onClick={() => open("book")}
+              >
+                <Wrench size={15} />
+                <span className="hidden sm:inline">Danh bạ</span>Thợ
+              </button>
+            )}
             {self && date === today && !team && route}
           </div>
         </div>
         <div className="flex items-center gap-1.5">
-          {["Của tôi", "Giao Nhận Việc"].map((label, i) => (
+          {[self ? "Của tôi" : "Công việc", "Giao Nhận Việc"].map(
+            (label, i) => (
+              <button
+                key={label}
+                aria-pressed={exchange === !!i}
+                onClick={() => choose(date, !!i)}
+                className={
+                  "inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-xs font-semibold sm:px-4 sm:text-[13px] " +
+                  (exchange === !!i
+                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    : "bg-white")
+                }
+              >
+                {i ? <ArrowLeftRight size={14} /> : <CheckSquare size={14} />}
+                {label}
+              </button>
+            ),
+          )}
+          {!ticketsOnly && (
             <button
-              key={label}
-              aria-pressed={exchange === !!i}
-              onClick={() => changeTab(!!i)}
-              className={
-                "inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-xs font-semibold sm:px-4 sm:text-[13px] " +
-                (exchange === !!i
-                  ? "border-emerald-600 bg-emerald-600 text-white"
-                  : "bg-white")
-              }
+              className={chip + " ml-auto"}
+              title="Quản lý định kỳ"
+              aria-label="Quản lý định kỳ"
+              disabled={!data}
+              onClick={() => open("repeat")}
             >
-              {i ? <ArrowLeftRight size={14} /> : <CheckSquare size={14} />}
-              {label}
+              <Clock3 size={16} />
+              <span className="hidden min-[340px]:inline">Định kỳ</span>
             </button>
-          ))}
-          <button
-            className={chip + " ml-auto"}
-            title="Quản lý định kỳ"
-            aria-label="Quản lý định kỳ"
-            disabled={!data}
-            onClick={() => open("repeat")}
-          >
-            <Clock3 size={16} />
-            <span className="hidden min-[340px]:inline">Định kỳ</span>
-          </button>
+          )}
         </div>
       </div>
       {date !== today && (
@@ -467,7 +507,13 @@ export default function DayBoard({
         <>
           {permissions.isError &&
             retry("Chưa tải được quyền công việc.", permissions.refetch)}
-          {planner.isError &&
+          {ticketsOnly && (
+            <p className="text-xs text-slate-500">
+              Chỉ hiển thị phiếu và lịch kiểm tra trong phạm vi được xem.
+            </p>
+          )}
+          {!ticketsOnly &&
+            planner.isError &&
             retry(
               "Chưa tải được kế hoạch, lịch lặp và danh bạ.",
               planner.refetch,
@@ -475,7 +521,7 @@ export default function DayBoard({
           {view &&
             tickets.isError &&
             retry("Chưa tải được phiếu công việc.", tickets.refetch)}
-          {((!planner.isError && planner.isPending) ||
+          {((!ticketsOnly && !planner.isError && planner.isPending) ||
             permissions.isPending ||
             (view && tickets.isLoading)) && (
             <div className={spin}>Đang tải việc…</div>
@@ -489,7 +535,7 @@ export default function DayBoard({
             : "space-y-2"
         }
       >
-        {org && (data || create) && (self || data?.owner) && (
+        {org && !ticketsOnly && (data || create) && (self || data?.owner) && (
           <div className="min-w-0">
             <Suspense
               fallback={<div className={spin}>Đang mở ô nhập nhanh…</div>}
@@ -508,7 +554,7 @@ export default function DayBoard({
           <AssignmentList {...listProps} data={data} />
         ) : (
           <>
-            {!exchange && (
+            {!exchange && countsReady && (
               <div className="space-y-2 pt-1">
                 <div className="flex items-center justify-between gap-1">
                   <div>
@@ -527,11 +573,11 @@ export default function DayBoard({
                       )}
                     </div>
                     <span className="text-xs text-slate-500">
-                      Xong {finished - cancelled}/{total - cancelled}
+                      Xong {finished}/{total}
                       {cancelled > 0 ? " · " + cancelled + " đã hủy" : ""}
                     </span>
                   </div>
-                  {data?.confirmed ? (
+                  {(!supervisor || !self) && data?.confirmed ? (
                     <span className="text-xs text-emerald-700">
                       Đã xác nhận · {vnTime(data.confirmed)}
                     </span>
@@ -551,10 +597,7 @@ export default function DayBoard({
                   <div
                     className="h-full bg-emerald-600"
                     style={{
-                      width:
-                        (100 * (finished - cancelled)) /
-                          Math.max(1, total - cancelled) +
-                        "%",
+                      width: (100 * finished) / Math.max(1, total) + "%",
                     }}
                   />
                 </div>
@@ -586,7 +629,7 @@ export default function DayBoard({
           >
             Tất cả phiếu →
           </Link>
-          {org && data && (
+          {org && data && (!supervisor || team) && (
             <button className="py-2" onClick={() => open("period")}>
               Đối chiếu phiếu theo kỳ lương →
             </button>
@@ -601,6 +644,7 @@ export default function DayBoard({
       {job && view && (
         <Suspense fallback={<div className={spin}>Đang mở phiếu…</div>}>
           <DayJob
+            readOnly={!self}
             complete={completeJob}
             job={job}
             close={() => setJob(null)}
@@ -616,8 +660,7 @@ export default function DayBoard({
           initialWho={self ? undefined : who}
           onSaved={(day, sent) => {
             open(null);
-            choose(day === today ? "" : day);
-            changeTab(sent && self);
+            choose(day, sent && self);
             toast.success(
               rule
                 ? "Đã lưu thay đổi cho các lần sau."
@@ -761,7 +804,9 @@ export default function DayBoard({
       {data && panel === "confirm" && (
         <WorkModal title="Xác nhận kế hoạch hôm nay" close={close}>
           <p className="mb-3 text-slate-600">
-            Đã ghi đủ lịch hẹn, việc được giao, giao ngoài và các tòa cần ghé?
+            {supervisor
+              ? "Xác nhận danh sách việc cá nhân để lưu kết quả?"
+              : "Đã ghi đủ lịch hẹn, việc được giao, giao ngoài và các tòa cần ghé?"}{" "}
             Việc phát sinh vẫn thêm được trong ngày.
           </p>
           <textarea

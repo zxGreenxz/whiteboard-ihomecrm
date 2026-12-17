@@ -258,3 +258,61 @@ test('FULL ngày 4, hạn ngày 6 và báo vướng khi đã có công, vừa th
   }
   expect(consoleErrors).toEqual([]);
 });
+
+test('Chủ mở thẳng việc của từng quản lý, qua Hành trình và trở về đúng ngày', async ({ page }) => {
+  const consoleErrors = trackConsoleErrors(page);
+  const actor = credentials('testchu');
+  await page.goto(APP_URL+'/login');
+  await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(actor.email);
+  await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(actor.pass);
+  await page.getByRole('button', { name: 'Đăng nhập' }).click();
+  await page.waitForURL(url => !url.pathname.startsWith('/login'), { timeout: 45_000 });
+
+  const selfRequests: string[] = [];
+  page.on('request', req => {
+    if (/\/rpc\/(get_my_day_summary|v5_route_candidates_self)\b/.test(req.url())) selfRequests.push('attendance');
+  });
+  await page.goto(APP_URL+'/my-day');
+  const people = page.getByRole('navigation', {name:'Chọn người để xem'});
+  const staff = people.locator('a[href*="ke-hoach="]');
+  await expect(staff.nth(1)).toBeVisible();
+  await expect(page.getByLabel('Nhập việc nhanh')).toBeVisible();
+  await expect(page.getByText(/Chưa có công|Đã có công|Xếp tuyến|Xin phép|Xác nhận đủ việc/)).toHaveCount(0);
+  const first = await staff.first().getAttribute('href');
+  const second = await staff.nth(1).getAttribute('href');
+  const a = new URL(first!, APP_URL).searchParams.get('ke-hoach');
+  const b = new URL(second!, APP_URL).searchParams.get('ke-hoach');
+  expect(a).toBeTruthy();
+  expect(b).toBeTruthy();
+  expect(a).not.toBe(b);
+  await staff.first().click();
+  await expect(page.getByRole('button',{name:'Công việc',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByLabel('Giao cho',{exact:true})).toHaveValue(a!);
+  await expect(page.getByText('Cần làm',{exact:false}).first()).toBeVisible();
+  await expect(page.getByRole('button',{name:'Bắt đầu FULL'})).toHaveCount(0);
+  await staff.nth(1).click();
+  await expect(page.getByLabel('Giao cho',{exact:true})).toHaveValue(b!);
+  const date = page.getByLabel('Chọn ngày',{exact:true});
+  const today = await date.inputValue();
+  const yesterday = new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
+  await date.fill(yesterday);
+  await page.getByRole('link',{name:'Xem hành trình', exact:true}).click();
+  await expect(page).toHaveURL(new RegExp('/nguoi/'+b+'/hanh-trinh\\?ngay='+yesterday+'$'));
+  await page.getByRole('link',{name:'Quay lại công việc',exact:true}).click();
+  await expect(date).toHaveValue(yesterday);
+  await expect(page.getByLabel('Giao cho',{exact:true})).toHaveValue(b!);
+  await people.getByRole('link',{name:'Cả đội',exact:true}).click();
+  const cards = page.getByRole('region',{name:/^Việc của /});
+  await expect(cards.nth(1)).toBeVisible();
+  await expect(cards.first().getByText('Được giao',{exact:true})).toBeVisible();
+  await expect(cards.nth(1).getByText('Giao ngoài',{exact:true})).toBeVisible();
+  for (const width of [320,390,1280]) {
+    await page.setViewportSize({width,height:844});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
+  await cards.nth(1).getByRole('link',{name:'Giao việc',exact:true}).click();
+  await expect(page.getByText('Hẹn giờ và phân công',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('Giao cho',{exact:true})).toHaveValue(b!);
+  expect(selfRequests).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});

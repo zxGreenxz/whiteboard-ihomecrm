@@ -63,6 +63,7 @@ export function useDayWork(
   who: string,
   day: string,
   today: string,
+  ticketsOnly = false,
 ) {
   const { selectedOrganizationId: org } = useOrganization();
   const permissions = useMyPermissions();
@@ -73,7 +74,7 @@ export function useDayWork(
   const scope = ["day-work", org, me];
   const planner = useQuery({
     queryKey: [...scope, who, day, today],
-    enabled: !!org && !!me,
+    enabled: !!org && !!me && !ticketsOnly,
     queryFn: async () => {
       const data = dayResult.parse(
         await dayCall(org!, { op: "read", date: day, who }),
@@ -84,11 +85,16 @@ export function useDayWork(
     retry: 1,
     refetchInterval: 60000,
   });
-  const followups =
-    planner.data?.followups?.map((entry) => entry.id).sort() ?? [];
+  const followups = ticketsOnly
+    ? []
+    : (planner.data?.followups?.map((entry) => entry.id).sort() ?? []);
   const tickets = useQuery({
     queryKey: ["jobs", "day", org, me, who, day, today, followups],
-    enabled: !!org && !!me && view && (who === me || planner.data?.who === who),
+    enabled:
+      !!org &&
+      !!me &&
+      view &&
+      (ticketsOnly || who === me || planner.data?.who === who),
     queryFn: () => getTickets(org!, who, day, today, followups),
     retry: 1,
     refetchInterval: 60000,
@@ -112,11 +118,12 @@ export function useDayWork(
       return receipt;
     },
     retry: false,
-    onSettled: () => Promise.all([
-      qc.invalidateQueries({ queryKey: scope }),
-      qc.invalidateQueries({ queryKey: ["v5-my-missions"] }),
-      qc.invalidateQueries({ queryKey: ["staff-day"] }),
-    ]),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: scope }),
+        qc.invalidateQueries({ queryKey: ["v5-my-missions"] }),
+        qc.invalidateQueries({ queryKey: ["staff-day"] }),
+      ]),
   });
   return { org, planner, tickets, save, view, create, permissions };
 }
