@@ -1,5 +1,6 @@
 // Màn 3 — Hành trình một ngày: bản đồ, dòng thời gian, tổng kết.
 import { useMemo } from "react";
+import { selectedWorkDate, workLink } from "@/lib/teamWork";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { QueryRegion } from "@/components/errors/QueryRegion";
@@ -18,7 +19,8 @@ export default function StaffJourneyPage() {
   const [params, setParams] = useSearchParams();
   const today = vnDateOf();
   const raw = params.get("ngay");
-  const day = raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw <= today ? raw : today;
+  const day = raw && raw <= today ? selectedWorkDate(raw, today) : today;
+  const back = workLink(userId, day, params.get("giao") === "1");
   const isToday = day === today;
   const query = useStaffJourney(userId, day, isToday);
   const data = query.data;
@@ -32,17 +34,19 @@ export default function StaffJourneyPage() {
   const name = data?.user.name ?? "Quản lý";
   const go = (delta: number) => {
     const next = addDays(day, delta);
-    setParams(next === today ? {} : { ngay: next }, { replace: true });
+    const search = new URLSearchParams(params);
+    search.set("ngay", next);
+    setParams(search, { replace: true });
   };
   const gps = data?.gps;
 
   return (
     <StaffShell>
       <StaffHeader
-        backTo={`/my-day/nguoi/${userId}`}
-        backLabel="Quay lại"
+        backTo={back}
+        backLabel="Về công việc"
         title={`Hành trình · ${name}`}
-        sub="dấu chân theo giờ · ảnh · GPS"
+        sub={<Link className="font-semibold text-emerald-800 hover:underline" to={back}>Quay lại công việc</Link>}
         right={
           <Link to={`/my-day/nguoi/${userId}/lich?thang=${day.slice(0, 7)}`} aria-label="Mở lịch tháng" className="flex h-10 w-10 items-center justify-center rounded-full border bg-white text-primary">
             <CalendarDays className="h-5 w-5" aria-hidden="true" />

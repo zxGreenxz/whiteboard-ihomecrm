@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { workLink } from "@/lib/teamWork";
 import { Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStaffDayTeam } from "@/hooks/staff-day/useStaffDay";
@@ -17,17 +18,17 @@ const DOT: Record<string, string> = {
 };
 
 /** `active`: "team", "me" hoặc id người đang xem. Chỉ hiện với Chủ công ty/super admin. */
-export function PersonPicker({ active }: { active: string }) {
+export function PersonPicker({ active, day }: { active: string; day?: string }) {
   const viewer = useStaffViewer();
   const team = useStaffDayTeam(undefined, viewer.canView, true);
   if (!viewer.canView) return null;
 
   return (
-    <nav aria-label="Chọn người để xem" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5">
+    <nav aria-label="Chọn người để xem" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5 max-[390px]:[&>a]:px-2 sm:gap-2">
       <Link to="/my-day/team" aria-current={active === "team" ? "page" : undefined} className={cn(chip, active === "team" ? chipOn : chipOff)}>
         <Users className="h-4 w-4" aria-hidden="true" /> Cả đội
       </Link>
-      <Link to="/my-day" aria-current={active === "me" ? "page" : undefined} className={cn(chip, active === "me" ? chipOn : chipOff)}>
+      <Link to={workLink(undefined, day)} aria-current={active === "me" ? "page" : undefined} className={cn(chip, active === "me" ? chipOn : chipOff)}>
         Tôi
       </Link>
       {(team.data?.members ?? []).map((member) => {
@@ -35,7 +36,7 @@ export function PersonPicker({ active }: { active: string }) {
         return (
           <Link
             key={member.user.id}
-            to={`/my-day/nguoi/${member.user.id}`}
+            to={workLink(member.user.id, day)}
             aria-current={on ? "page" : undefined}
             className={cn(chip, on ? chipOn : chipOff)}
           >

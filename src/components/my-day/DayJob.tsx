@@ -7,17 +7,19 @@ import type { Ticket } from "@/lib/dayWork";
 
 export default function DayJob({
   job,
+  readOnly,
   complete,
   close,
   refresh,
 }: {
   job: Ticket;
+  readOnly: boolean;
   complete: boolean;
   close: () => void;
   refresh: () => void;
 }) {
   const [pane, setPane] = useState<"detail" | "complete" | "edit" | "notes">(
-    complete ? "complete" : "detail",
+    !readOnly && complete ? "complete" : "detail",
   );
   const props = {
     open: true,
@@ -29,6 +31,7 @@ export default function DayJob({
       close();
     },
   };
+  if (readOnly) return <TaskDetailDialog open readOnly onOpenChange={props.onOpenChange} job={job} />;
   if (pane === "complete") return <TaskCompleteDialog {...props} job={job} />;
   if (pane === "edit") return <TaskEditDialog {...props} job={job} />;
   if (pane === "notes") return <TaskNotesDialog {...props} job={job} />;
