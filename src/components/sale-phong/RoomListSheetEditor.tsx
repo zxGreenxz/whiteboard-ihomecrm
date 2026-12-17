@@ -8,6 +8,7 @@ import { autoStatusLines, buildRoomListTable, GROUP_BG, samePhone, type LiftKind
 import type { Building, Room } from "@/pages/phong-trong/sampleData";
 import { SALE_POLICY_MAX } from "@/lib/publicRoomFeedback";
 import { sheetKey } from "@/hooks/useSaveRoomListSheet";
+import { SaleBonusInPromoHint } from "./SaleBonusInPromoHint";
 import {
   amenitiesFallback, formatPriceInput, ownPhone, parseTypeCell, priceEditable, roomCellValue,
   ROOM_AMENITIES_MAX, ROOM_POLICY_MAX, ROOM_STATUS_MAX, ROOM_TYPE_MAX,
@@ -257,6 +258,8 @@ export default function RoomListSheetEditor(props: RoomListSheetEditorProps) {
                       className={`${INPUT} resize-none font-bold text-[#c00000]`}
                     />
                     {errorText(policyName)}
+                    {/* Bảng này không có ô Thưởng sale: chỉ cảnh báo, sửa ở Sửa nhanh. */}
+                    <SaleBonusInPromoHint text={edits.policies[row.roomId] ?? room?.saleNote ?? ""} className="mt-1 text-left" />
                     {props.activePolicies[row.roomId] && <div className="mt-2 border-t border-green-700/30 pt-1 text-left text-xs text-green-900" aria-label={`Chương trình đang áp dụng phòng ${row.code}`}>
                       <b>Chương trình đang áp dụng</b><p className="whitespace-pre-line">{props.activePolicies[row.roomId]}</p>
                     </div>}

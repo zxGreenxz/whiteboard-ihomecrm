@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { Building, Room } from '../sampleData';
 const h=vi.hoisted(()=>({query:{data:[] as Building[],isLoading:false,isError:false,error:null,refetch:vi.fn(),readFresh:vi.fn()},download:vi.fn()}));
 vi.mock('../usePhongTrong',()=>({usePhongTrong:()=>h.query}));
-vi.mock('../exportRoomListImage',()=>({downloadRoomListImage:h.download}));
+vi.mock('../exportRoomListImage',()=>({createRoomListImageFile:h.download}));
 vi.mock('@/hooks/useAuth',()=>({useSession:()=>({data:null})}));
 vi.mock('@/hooks/useMyPermissions',()=>({useMyPermissions:()=>({data:null})}));
 vi.mock('../QuickDepositModal',()=>({QuickDepositModal:()=>null}));
@@ -15,7 +15,7 @@ import PhongTrongPage from '../PhongTrongPage';
 const room:Room={id:'r',no:101,code:'101',buildingId:'b',buildingName:'Tòa A',buildingArea:'',buildingAddr:'',floor:1,type:'Studio',price:3,area:20,status:'free',amenities:[],availDate:null,imgCount:0,phClass:'',x:0,y:0,w:1,h:1,saleNote:'Ưu đãi cũ'};
 const buildings:Building[]=[{id:'b',code:'b',name:'Tòa A',area:'',district:'Q1',address:'',manager:'',phone:'',lift:false,policy:'',floors:[],rooms:[room],freeCount:1,total:1}];
 const fresh:Building[]=[{...buildings[0]!,rooms:[{...room,saleNote:'Ghi chú nền'}]}];
-beforeEach(()=>{vi.clearAllMocks();h.query.data=buildings;h.query.readFresh.mockResolvedValue(fresh);h.download.mockResolvedValue(1);localStorage.clear();sessionStorage.clear();});
+beforeEach(()=>{vi.clearAllMocks();h.query.data=buildings;h.query.readFresh.mockResolvedValue(fresh);h.download.mockResolvedValue({file:new File(['png'],'danh-sach.png',{type:'image/png'}),rooms:1});localStorage.clear();sessionStorage.clear();});
 afterEach(cleanup);
 const open=(props:Parameters<typeof PhongTrongPage>[0])=>render(<MemoryRouter><PhongTrongPage {...props}/></MemoryRouter>);
 it('C10 public image export reads fresh policy state before drawing',async()=>{

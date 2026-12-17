@@ -104,7 +104,7 @@ describe('khoá exit_hold của reader trong app', () => {
 describe('thẻ chi tiết phòng đang giữ', () => {
   const [b] = mapPayloadToBuildings(payload, { includeInternal: true });
   const sheet = (room: Room, extra: Partial<Parameters<typeof DetailSheet>[0]> = {}) => render(
-    <DetailSheet room={room} show onClose={vi.fn()} onToast={vi.fn()} saved={[]} toggleSave={vi.fn()} onGo={vi.fn()} buildings={[b]} {...extra} />);
+    <DetailSheet room={room} show onClose={vi.fn()} onToast={vi.fn()} onGo={vi.fn()} buildings={[b]} {...extra} />);
 
   it('còn hạn: nhãn, khách cũ, trường hợp, người ghi, hạn giữ; vẫn tạo cọc, không Lock tạm; hai nút gọi đúng phòng', () => {
     const held = roomOf(b, 'held');

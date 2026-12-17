@@ -765,3 +765,18 @@ it('U42 — Quản lý: phòng còn khách ở mà có phiếu cọc treo (ca 10
   expect(screen.getByRole('button', { name: 'Báo sắp trống' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Báo pass' })).toBeTruthy();
 });
+
+it('U35 — Quản lý: gõ thưởng sale vào ô Khuyến mãi (gửi khách) thì được cảnh báo và chuyển đúng mệnh đề sang ô Thưởng sale', async () => {
+  render(<QuickRoomBoard />); openFirst();
+  const promo = screen.getByLabelText('Khuyến mãi / chính sách gửi khách') as HTMLTextAreaElement;
+  expect(screen.queryByText('Thưởng sale nhập ở ô Thưởng sale — ô Khuyến mãi được gửi cho khách')).toBeNull();
+  fireEvent.change(promo, { target: { value: 'Giảm 200k tháng đầu, thưởng sale 500k' } });
+  expect(screen.getByRole('alert').textContent).toContain('ô Khuyến mãi được gửi cho khách');
+  fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang ô Thưởng sale' }));
+  expect(promo.value).toBe('Giảm 200k tháng đầu');
+  expect((screen.getByLabelText('Thưởng sale · chỉ nội bộ') as HTMLTextAreaElement).value).toBe('Thưởng nội bộ\nthưởng sale 500k');
+  expect(screen.queryByRole('button', { name: 'Chuyển sang ô Thưởng sale' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
+  expect(state.save.mock.calls[0][0].patch).toEqual({ sale_note: 'Giảm 200k tháng đầu', sale_bonus_note: 'Thưởng nội bộ\nthưởng sale 500k' });
+});

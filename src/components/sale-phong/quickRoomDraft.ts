@@ -144,6 +144,64 @@ export function quickRoomPriceWarning(price: string): string | null {
   return null;
 }
 
+/**
+ * Ô «Khuyến mãi» (sale_note) được GỬI CHO KHÁCH (tin Chia sẻ, link công khai, ảnh danh sách).
+ * Thưởng/hoa hồng cho sale gõ nhầm vào đây là lộ chính sách nội bộ — chủ chốt 06/12/2026:
+ * thưởng sale chỉ nằm ở ô «Thưởng sale» (sale_bonus_note, chỉ hiện trong app).
+ */
+export const SALE_BONUS_IN_PROMO_RE = /th(ư|u)(ở|o)ng\s*sale|hoa\s*h(ồ|o)ng/i;
+
+export const SALE_BONUS_IN_PROMO_WARNING = 'Thưởng sale nhập ở ô Thưởng sale — ô Khuyến mãi được gửi cho khách';
+
+export function promoMentionsSaleBonus(text: string | null | undefined): boolean {
+  return SALE_BONUS_IN_PROMO_RE.test((text ?? '').normalize('NFC'));
+}
+
+// Ranh giới mệnh đề: xuống dòng, ; • |, gạch có khoảng trắng hai bên, dấu chấm kết câu,
+// dấu phẩy không đứng giữa hai chữ số ("1,5tr" vẫn là một mệnh đề).
+const CLAUSE_SPLIT = /(\r?\n|;|•|\||\s[-–—]\s|\.(?=\s|$)|,(?!\d))/;
+
+/**
+ * Tách các mệnh đề nhắc thưởng sale / hoa hồng ra khỏi ô Khuyến mãi.
+ * null khi không có mệnh đề nào khớp. `promo` giữ nguyên các mệnh đề còn lại và dấu ngăn của
+ * chúng; `bonus` nối các mệnh đề đã tách bằng "; ".
+ */
+export function splitSaleBonusClauses(promo: string): { promo: string; bonus: string } | null {
+  const text = promo.normalize('NFC');
+  if (!SALE_BONUS_IN_PROMO_RE.test(text)) return null;
+  const parts = text.split(CLAUSE_SPLIT);
+  // parts xen kẽ: [mệnh đề, dấu ngăn, mệnh đề, dấu ngăn, ...]
+  const kept: string[] = [];
+  const moved: string[] = [];
+  let dropped = false;
+  for (let i = 0; i < parts.length; i += 2) {
+    const clause = parts[i] ?? '';
+    const sep = parts[i + 1] ?? '';
+    if (SALE_BONUS_IN_PROMO_RE.test(clause)) {
+      if (clause.trim()) moved.push(clause.trim());
+      dropped = true;
+      continue; // bỏ luôn dấu ngăn theo sau mệnh đề bị tách
+    }
+    // Nối vào dấu ngăn đã có khoảng trắng (" - ") thì bỏ khoảng trắng đầu mệnh đề để khỏi hai dấu cách.
+    const prevSep = kept[kept.length - 1] ?? '';
+    kept.push(dropped && /\s$/.test(prevSep) ? clause.trimStart() : clause, sep);
+    dropped = false;
+  }
+  if (!moved.length) return null;
+  let rest = kept.join('');
+  // Dọn dấu ngăn mồ côi ở đầu/cuối và khoảng trắng thừa.
+  rest = rest.replace(/^[\s;,•|.–—-]+/, '').replace(/[\s;,•|–—-]+$/, '').trim();
+  return { promo: rest, bonus: moved.join('; ') };
+}
+
+/** Ô Thưởng sale sau khi nhận thêm phần tách ra (nối dòng mới, không lặp lại nội dung đã có). */
+export function mergeSaleBonus(current: string, moved: string): string {
+  const base = current.trim();
+  if (!base) return moved;
+  if (base.includes(moved)) return base;
+  return `${base}\n${moved}`;
+}
+
 /** Persist only well-shaped drafts from this actor/org session, never trust stored JSON. */
 export function readQuickRoomDrafts(key: string): Record<string, QuickRoomDraft> {
   try {

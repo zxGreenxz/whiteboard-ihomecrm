@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it } from 'vitest';
-import { newQuickRoomDraft, quickRoomChanges, quickRoomDraftDirty, quickRoomPriceWarning, readQuickRoomDrafts, roomSearchMatches } from '../quickRoomDraft';
+import {
+  mergeSaleBonus, newQuickRoomDraft, promoMentionsSaleBonus, quickRoomChanges, quickRoomDraftDirty, quickRoomPriceWarning, readQuickRoomDrafts,
+  roomSearchMatches, splitSaleBonusClauses,
+} from '../quickRoomDraft';
 
 const values = {
   rentPrice: 3_000_000, area: 24.5, roomType: 'Studio', amenities: ['Máy lạnh'],
@@ -118,4 +121,33 @@ it('matches every typed word in any order, ignoring accents and display separato
     expect(roomSearchMatches(label, query)).toBe(true);
   }
   for (const query of ['anh duong 102', 'binh', 'p101x']) expect(roomSearchMatches(label, query)).toBe(false);
+});
+
+// Ô Khuyến mãi được gửi cho khách: thưởng sale / hoa hồng gõ nhầm vào đây phải được cảnh báo và tách được
+// đúng mệnh đề sang ô Thưởng sale (06/12/2026).
+it('flags promo text that mentions a sale bonus, with or without accents, any case or Unicode form', () => {
+  for (const text of ['Thưởng sale 500k', 'thuong sale 1tr', 'THƯỞNG SALE 300k', 'Hoa hồng 1 tháng', 'hoa hong 50%', 'Thưởng  sale', 'Thưởng sale'.normalize('NFD')]) {
+    expect(promoMentionsSaleBonus(text), text).toBe(true);
+  }
+  for (const text of ['Giảm 200k tháng đầu', 'Tặng wifi', 'Sale off 10%', '', null, undefined]) {
+    expect(promoMentionsSaleBonus(text), String(text)).toBe(false);
+  }
+});
+
+it('moves only the sale-bonus clauses out of the promo field', () => {
+  expect(splitSaleBonusClauses('Giảm 200k tháng đầu, thưởng sale 500k')).toEqual({ promo: 'Giảm 200k tháng đầu', bonus: 'thưởng sale 500k' });
+  expect(splitSaleBonusClauses('Thưởng sale 500k. Giảm 200k tháng đầu.')).toEqual({ promo: 'Giảm 200k tháng đầu.', bonus: 'Thưởng sale 500k' });
+  expect(splitSaleBonusClauses('Hoa hồng 1,5tr\nTặng 1 tháng wifi')).toEqual({ promo: 'Tặng 1 tháng wifi', bonus: 'Hoa hồng 1,5tr' });
+  expect(splitSaleBonusClauses('Giảm 500.000đ - hoa hồng 300k; tặng xe đạp; thưởng sale thêm 200k')).toEqual({
+    promo: 'Giảm 500.000đ - tặng xe đạp', bonus: 'hoa hồng 300k; thưởng sale thêm 200k',
+  });
+  expect(splitSaleBonusClauses('Tặng wifi, thưởng sale 500k, giảm 100k')).toEqual({ promo: 'Tặng wifi, giảm 100k', bonus: 'thưởng sale 500k' });
+  expect(splitSaleBonusClauses('Thưởng sale 500k')).toEqual({ promo: '', bonus: 'Thưởng sale 500k' });
+  expect(splitSaleBonusClauses('Giảm 200k tháng đầu')).toBeNull();
+});
+
+it('appends the moved clause to the sale-bonus field without duplicating it', () => {
+  expect(mergeSaleBonus('', 'thưởng sale 500k')).toBe('thưởng sale 500k');
+  expect(mergeSaleBonus('Thưởng 1 tháng', 'thưởng sale 500k')).toBe('Thưởng 1 tháng\nthưởng sale 500k');
+  expect(mergeSaleBonus('Đã có: thưởng sale 500k', 'thưởng sale 500k')).toBe('Đã có: thưởng sale 500k');
 });

@@ -30,9 +30,10 @@ import { depositHoldLines, depositHoldStale, hasPrecontractDeposit, isDepositHel
 import { roomSaleDepositLabel } from '@/lib/roomSaleFacts';
 import { salePolicyTimeLabel } from '@/lib/saleRoomPolicyTypes';
 import {
-  newQuickRoomDraft, quickRoomChanges, quickRoomDraftDirty, quickRoomDraftTextChanged, quickRoomPriceWarning, readQuickRoomDrafts, roomSearchMatches, roomSearchWords,
-  type QuickRoomDraft,
+  mergeSaleBonus, newQuickRoomDraft, quickRoomChanges, quickRoomDraftDirty, quickRoomDraftTextChanged, quickRoomPriceWarning, readQuickRoomDrafts, roomSearchMatches, roomSearchWords,
+  splitSaleBonusClauses, type QuickRoomDraft,
 } from './quickRoomDraft';
+import { SaleBonusInPromoHint } from './SaleBonusInPromoHint';
 
 type StatusFilter = 'all' | 'open' | Room['status'] | 'preparing' | 'exit-hold' | 'deposit-hold' | 'missing-images' | 'draft';
 const SaleRoomBatchPanel = lazy(() => import('./SaleRoomBatchPanel'));
@@ -186,6 +187,15 @@ function QuickRoomBoardContent({ mobile, storageKey, organizationId, actorId, on
     if (!selected || !draft || unknown || update.isPending) return;
     setDrafts(current => ({ ...current, [selected.room.id]: { ...draft, [field]: value } }));
     setErrors(current => ({ ...current, [field]: '' }));
+    setWriteError('');
+  };
+  // Chuyển mệnh đề thưởng sale / hoa hồng gõ nhầm ở ô Khuyến mãi (gửi khách) sang ô Thưởng sale (nội bộ).
+  const moveSaleBonus = () => {
+    if (!selected || !draft || unknown || update.isPending) return;
+    const split = splitSaleBonusClauses(draft.saleNote);
+    if (!split) return;
+    setDrafts(current => ({ ...current, [selected.room.id]: { ...draft, saleNote: split.promo, saleBonusNote: mergeSaleBonus(draft.saleBonusNote, split.bonus) } }));
+    setErrors(current => ({ ...current, saleNote: '', saleBonusNote: '' }));
     setWriteError('');
   };
   const removeDraft = (id: string) => setDrafts(current => {
@@ -409,7 +419,8 @@ function QuickRoomBoardContent({ mobile, storageKey, organizationId, actorId, on
             <div className="space-y-1.5"><Label htmlFor="quick-type">Loại phòng</Label><Input id="quick-type" name="roomType" value={draft.roomType} onChange={event => change('roomType', event.target.value)} />{fieldError('roomType')}</div>
             <div className="space-y-1.5"><Label htmlFor="quick-description">Mô tả phòng gửi khách</Label><Textarea id="quick-description" name="description" rows={3} value={draft.description} onChange={event => change('description', event.target.value)} />{fieldError('description')}</div>
             <div className="space-y-1.5"><Label htmlFor="quick-amenities">Nội thất · mỗi dòng một mục</Label><Textarea id="quick-amenities" name="amenities" rows={4} value={draft.amenities} onChange={event => change('amenities', event.target.value)} />{fieldError('amenities')}</div>
-            <div className="space-y-1.5"><Label htmlFor="quick-policy">Khuyến mãi / chính sách gửi khách</Label><Textarea id="quick-policy" name="saleNote" rows={3} value={draft.saleNote} onChange={event => change('saleNote', event.target.value)} />{fieldError('saleNote')}</div>
+            <div className="space-y-1.5"><Label htmlFor="quick-policy">Khuyến mãi / chính sách gửi khách</Label><Textarea id="quick-policy" name="saleNote" rows={3} value={draft.saleNote} onChange={event => change('saleNote', event.target.value)} />{fieldError('saleNote')}
+              <SaleBonusInPromoHint text={draft.saleNote} onMove={selected.capabilities.edit ? moveSaleBonus : undefined} /></div>
             {selected.capabilities.edit && <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50/40 p-3"><Label htmlFor="quick-bonus">Thưởng sale · chỉ nội bộ</Label><Textarea id="quick-bonus" name="saleBonusNote" rows={2} value={draft.saleBonusNote} onChange={event => change('saleBonusNote', event.target.value)} />{fieldError('saleBonusNote')}<p className="text-xs text-muted-foreground">Không xuất vào nội dung gửi khách hoặc link công khai.</p></div>}
           </fieldset>
           {selected.capabilities.images && <div className="space-y-2 border-t pt-4"><h3 className="flex items-center gap-2 font-medium"><ImagePlus className="h-4 w-4" />Ảnh phòng</h3>
