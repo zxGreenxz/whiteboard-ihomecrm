@@ -75,13 +75,19 @@ test('one appliance definition covers service, parts and gas, and excludes buyin
   assert.equal(quickText('  950/65\tNguyễn--Kiệm  '), ' 950/65 nguyễn kiệm ');
 });
 
+// Đợt 3a (09/12/2026): khớp = số ĐỌC trên ảnh bằng đúng tổng các dòng (điều kiện tự ghi số 2 của SQL 20261209083407). Bảng có khoản bù trừ
+// mà không gửi dòng thu hồi nào ⇒ tổng thu hồi theo các dòng là 0 ⇒ CHƯA khớp (bản xem trước), không còn "khoản thu hồi lập trên web" ngầm.
 test('checks each positive row, order, count and exact signed reconciliation without merging equal amounts', () => {
-  assert.equal(expenseStatementTotalsMatch(ledger), true);
-  for (const edit of [{ count: 3 }, { offset: 50000 }, { expense: 200000 }, { paid: 300000 }]) {
-    assert.equal(expenseStatementTotalsMatch({ ...ledger, totals: { ...ledger.totals, ...edit } }), false);
+  const plain = { ...ledger, totals: { count: 2, expense: 300000, offset: 0, paid: 300000 } };
+  assert.equal(expenseStatementTotalsMatch(plain), true);
+  assert.equal(expenseStatementTotalsMatch(ledger), false, 'offset −50.000 mà không có dòng thu hồi');
+  assert.equal(expenseStatementTotalsProblem(ledger), null, 'không phải lỗi cấu trúc: đi tiếp xuống SQL, ra bản xem trước');
+  for (const edit of [{ count: 3 }, { offset: 50000 }, { expense: 200000 }, { paid: 300001 }, { expense: null }, { paid: null }, { offset: null }]) {
+    assert.equal(expenseStatementTotalsMatch({ ...plain, totals: { ...plain.totals, ...edit } }), false, JSON.stringify(edit));
   }
+  assert.equal(expenseStatementTotalsProblem({ ...plain, totals: { ...plain.totals, offset: 50000 } }), STATEMENT_TOTALS_DETAIL, 'offset dương là lỗi cấu trúc');
   for (const edit of [{ sourceRow: 6 }, { sourceRow: 3 }, { amount: 0 }, { amount: '150000' }]) {
-    assert.equal(expenseStatementTotalsMatch({ ...ledger, items: [ledger.items[0], { ...ledger.items[1], ...edit }] }), false);
+    assert.equal(expenseStatementTotalsMatch({ ...plain, items: [plain.items[0], { ...plain.items[1], ...edit }] }), false);
   }
   assert.equal(expenseStatementTotalsMatch({ items: [], totals: { count: 0, expense: 0, paid: 0, offset: 0 } }), false);
 });
@@ -102,7 +108,7 @@ test('Đợt 4: dòng thu hồi tách mã phòng / toà, không nhận hạng m�
 
 // Review #588 Nit 2 (ca R5): thu hồi lớn hơn chi (thực trả âm, số khớp nhau) — bot giữ từ chối (mặc định của điều phối, chờ chủ chốt) nhưng nói
 // ĐÚNG lý do: tổng thu hồi lớn hơn tổng chi, bot chỉ lập bảng có thực trả ≥ 0, lập trên web — không bảo đối chiếu lại số thứ tự dòng.
-test('Nit 2: thu hồi lớn hơn chi ⇒ từ chối với đúng lý do; thu hồi bằng chi (thực trả 0) vẫn nhận; số lệch vẫn câu đối chiếu', () => {
+test('Nit 2: thu hồi lớn hơn chi ⇒ từ chối với đúng lý do; thu hồi bằng chi (thực trả 0) vẫn nhận; số lệch không đổi lý do', () => {
   const items = [row(1, 'Toà Thử', 'Vệ sinh máy lạnh', 30000)];
   const over = { items, incomes: [row(2, 'Toà Thử', 'thợ mua lại máy lạnh cũ', 30001)], totals: { count: 1, expense: 30000, offset: -30001, paid: -1 } };
   const detail = expenseStatementTotalsProblem(over);
@@ -112,6 +118,7 @@ test('Nit 2: thu hồi lớn hơn chi ⇒ từ chối với đúng lý do; thu h
   // Không có dòng thu hồi (khoản thu hồi lập trên web) mà offset vượt chi ⇒ cùng lý do.
   assert.match(expenseStatementTotalsProblem({ items, totals: { count: 1, expense: 30000, offset: -40000, paid: -10000 } }), /^Tổng thu hồi của bảng \(40\.000 đ\) lớn hơn tổng chi/);
   assert.equal(expenseStatementTotalsProblem({ ...over, incomes: [row(2, 'Toà Thử', 'thợ mua lại', 30000)], totals: { count: 1, expense: 30000, offset: -30000, paid: 0 } }), null);
-  // Thực trả âm nhưng số không khớp ⇒ vẫn câu đối chiếu chung (lệch số đi trước).
-  assert.equal(expenseStatementTotalsProblem({ ...over, totals: { ...over.totals, paid: -2 } }), STATEMENT_TOTALS_DETAIL);
+  // Đợt 3a: số đọc lệch không còn là lỗi trước SQL ⇒ thực trả âm (theo dòng hoặc theo ảnh) luôn ra đúng câu thực trả âm.
+  assert.match(expenseStatementTotalsProblem({ ...over, totals: { ...over.totals, paid: -2 } }), /^Tổng thu hồi của bảng \(30\.001 đ\) lớn hơn tổng chi/);
+  assert.match(expenseStatementTotalsProblem({ ...over, totals: { ...over.totals, paid: null } }), /^Tổng thu hồi của bảng \(30\.001 đ\) lớn hơn tổng chi/);
 });

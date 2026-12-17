@@ -8,7 +8,8 @@ import { useNavigate } from "react-router-dom";
 import { useRoom } from "@/hooks/useRooms";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
+import { formatDate } from "@/lib/formatDate";
 import {
   Home,
   DollarSign,

@@ -22,7 +22,7 @@ const id = n => `${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-$
 const TOKEN = `hc_${'A'.repeat(43)}`;
 const KEYS = ['contracts.terminate', 'sale_phong.lock_room', 'contracts.renew', 'contracts.edit', 'contracts.create'];
 
-function setup(t, { action = KEYS, respond, audits } = {}) {
+function setup(t, { action = KEYS, respond, audits, previewTargets } = {}) {
   const scope = createDependencyScope(); t.after(() => scope.close());
   const requests = [];
   const identity = () => ({ row: { id: id('a'), assistantId: id('b'), userId: id('c'), organizationId: id('d'), expiresAt: Date.now() + 86_400_000,
@@ -34,7 +34,8 @@ function setup(t, { action = KEYS, respond, audits } = {}) {
     async prepareAction(_token, request) { requests.push(structuredClone(request)); return Object.freeze({}); },
     async finalizeAction(_token, _receipt, hooks) { hooks.onDispatch?.(); return respond(requests.at(-1)); },
   };
-  const runtime = createActionRuntime({ catalog: createActionCatalog([...CONTRACT_ACTIONS]), service, mintRequestId: () => id(String(++next)) });
+  const runtime = createActionRuntime({ catalog: createActionCatalog([...CONTRACT_ACTIONS]), service, mintRequestId: () => id(String(++next)),
+    ...(previewTargets ? { previewTargets } : {}) });
   const broker = createBroker({ authority: { identifyConnection: async () => ({ connectionId: id('a') }), resolve: async () => identity(), checkUnchanged: async () => {} },
     dependencyScope: scope, audit: async event => { audits?.push(structuredClone(event)); }, actions: runtime });
   const call = async (name, args) => { const result = await broker.callTool(TOKEN, name, args); assert.equal(result.isError, false); return JSON.parse(result.content[0].text); };
@@ -154,11 +155,98 @@ test('đăng Sale gắn xác nhận với ngày và phiên bản giá/nội th�
     requestId: first.requestId, confirmToken: first.confirmToken, consentText });
   assert.equal((await confirm('chưa ghi')).reason, 'consent_unclear');
   assert.equal((await confirm('ok, đổi giá 4 triệu')).reason, 'consent_unclear');
-  await assert.rejects(confirm('ok', { saleRevision: 'c'.repeat(32) }), { code: 'confirmation_invalid' });
-  assert.equal(env.requests.filter(r => r.phase === 'apply').length, 0);
-  first = await env.call('crm_action_run', { action, params });
-  assert.equal((await confirm('đồng ý')).outcome, 'applied');
+  // Review #606 (N1 + Nit 2): đọc lại room_observe thấy revision mới, lỡ gửi revision mới kèm token cũ ⇒ token cũ HUỶ, lượt đó là bản xem trước
+  // mới của revision mới (câu "ok" của lượt đó không tính); token cũ không ghi được bản Sale cũ.
+  const changed = await confirm('ok', { saleRevision: 'c'.repeat(32) });
+  assert.deepEqual([changed.outcome, changed.applied], ['confirmation_required', false]);
+  assert.match(changed.huongDan, /^Nội dung gửi kèm confirmToken khác bản xem trước trước đó nên CHƯA ghi gì; token cũ đã huỷ\. Đây là bản xem trước MỚI/);
+  assert.deepEqual([env.requests.at(-1).phase, env.requests.at(-1).requestId], ['preview', changed.requestId]);
+  await assert.rejects(env.call('crm_action_run', { action, confirmToken: first.confirmToken, consentText: 'đồng ý' }), { code: 'confirmation_invalid' });
+  assert.equal(env.requests.filter(r => r.phase === 'apply').length, 0, 'không ghi theo bản Sale cũ');
+  first = changed;
+  // Lượt xác nhận chỉ action + confirmToken: báo trả kèm Sale vẫn đòi lời đồng ý (cờ theo bản ghi chờ, không theo params mô hình gửi lại).
+  assert.equal((await env.call('crm_action_run', { action, confirmToken: first.confirmToken })).reason, 'consent_unclear');
+  assert.equal((await env.call('crm_action_run', { action, confirmToken: first.confirmToken, consentText: 'đồng ý' })).outcome, 'applied');
   assert.equal(env.requests.filter(r => r.phase === 'apply').length, 1);
+  assert.deepEqual(env.requests.at(-1).params, { buildingName: 'Toà A', roomName: '301', date: '2027-01-03' }, 'saleRevision không xuống SQL');
+});
+
+// Review #606 N2 + lượt 2: báo trả kèm Sale nhiều căn (ihome-crm-phong-sale-nhom: xem trước từng căn rồi xác nhận lần lượt) — contract.notice_set
+// khai đích toà + phòng (action-runtime.mjs PREVIEW_TARGETS) ⇒ mỗi căn một bản: nhiều token của CÁC CĂN KHÁC NHAU cùng sống, xác nhận theo thứ tự
+// bất kỳ đều ghi đúng căn của token. Đích lấy từ resolved mà hermes_contract_action_v1 trả (buildingId + roomId đã giải, như SQL thật).
+const ROOM_IDS = { 301: id('1'), P301: id('1'), 302: id('2'), 303: id('3') };
+const SALE_SQL = request => request.phase === 'preview'
+  ? { kind: 'preview', preview: { text: `Căn ${request.params.roomName} ngày ${request.params.date}` }, basis: `${request.params.roomName}`.padEnd(32, 'f'),
+    resolved: { buildingId: id('f'), roomId: ROOM_IDS[request.params.roomName], roomName: request.params.roomName.replace(/^P/, '') }, confirm: 'not_required' }
+  : { kind: 'applied', result: { text: 'Đã ghi báo trả' }, link: '/contracts' };
+const TARGET_NOTE = /Mỗi căn chỉ MỘT bản xem trước của thao tác này còn hiệu lực: xem trước lại cùng căn thì token cũ của căn đó huỷ[^]*xác nhận lần lượt đúng token của từng căn/;
+test('đăng Sale nhiều căn: ba bản xem trước contract.notice_set cùng sống; xác nhận lần lượt (không theo thứ tự xem) ghi đúng căn, ngày, bản đã giải của từng token', async t => {
+  const env = setup(t, { action: ['contracts.terminate'], respond: SALE_SQL });
+  const action = 'contract.notice_set';
+  const units = [['301', '2027-01-03', 'b'], ['302', '2027-01-05', 'c'], ['303', '2027-01-07', 'd']];
+  const previews = [];
+  for (const [roomName, date, rev] of units) {
+    const preview = await env.call('crm_action_run', { action, params: { buildingName: 'Toà A', roomName, date, saleRevision: rev.repeat(32) } });
+    assert.equal(preview.outcome, 'confirmation_required', roomName);
+    assert.match(preview.huongDan, TARGET_NOTE, `${roomName}: khai đích ⇒ câu "mỗi căn một bản"`);
+    assert.doesNotMatch(preview.huongDan, /Mỗi lúc chỉ MỘT bản xem trước/, `${roomName}: không nói "một bản cho cả thao tác"`);
+    previews.push(preview);
+  }
+  for (const index of [2, 0, 1]) {
+    const done = await env.call('crm_action_run', { action, confirmToken: previews[index].confirmToken, consentText: 'đồng ý' });
+    assert.deepEqual([done.outcome, done.requestId], ['applied', previews[index].requestId], units[index][0]);
+    const [roomName, date] = units[index];
+    assert.deepEqual(env.requests.at(-1), { op: 'run', action, phase: 'apply', requestId: previews[index].requestId,
+      params: { buildingName: 'Toà A', roomName, date }, resolved: { buildingId: id('f'), roomId: ROOM_IDS[roomName], roomName }, basis: roomName.padEnd(32, 'f') }, roomName);
+  }
+  assert.deepEqual(env.requests.filter(r => r.phase === 'apply').map(r => r.params.roomName), ['303', '301', '302']);
+});
+
+// Review #606 lượt 2 (b): cùng căn mà xem trước lại (đổi ngày, đổi saleRevision sau khi đọc lại room_observe, hay gõ tên phòng khác cách — "P301" giải
+// ra cùng roomId) ⇒ bản mới thay bản cũ: token cũ confirmation_invalid, không ghi ngày / bản Sale cũ. Căn khác không bị chạm. resolved thiếu định
+// danh đích ⇒ về mặc định chặt (một bản cho cả thao tác).
+test('Review #606 lượt 2 (b): contract.notice_set CÙNG căn — đổi ngày / đổi saleRevision / tên phòng gõ khác ⇒ token cũ huỷ; căn khác vẫn sống', async t => {
+  const env = setup(t, { action: ['contracts.terminate'], respond: SALE_SQL });
+  const action = 'contract.notice_set', base = { buildingName: 'Toà A', roomName: '301', date: '2027-01-03', saleRevision: 'b'.repeat(32) };
+  const other = await env.call('crm_action_run', { action, params: { ...base, roomName: '302', date: '2027-01-05' } });
+  const first = await env.call('crm_action_run', { action, params: base });
+  const dateChanged = await env.call('crm_action_run', { action, params: { ...base, date: '2027-01-04' } });
+  const revisionChanged = await env.call('crm_action_run', { action, params: { ...base, date: '2027-01-04', saleRevision: 'c'.repeat(32) } });
+  const alias = await env.call('crm_action_run', { action, params: { ...base, roomName: 'P301', date: '2027-01-06', saleRevision: 'c'.repeat(32) } });
+  for (const [label, dead] of [['đổi ngày', first], ['đổi saleRevision', dateChanged], ['tên phòng gõ khác', revisionChanged]])
+    await assert.rejects(env.call('crm_action_run', { action, confirmToken: dead.confirmToken, consentText: 'đồng ý' }), { code: 'confirmation_invalid' }, label);
+  assert.equal(env.requests.filter(r => r.phase === 'apply').length, 0, 'không ghi bản cũ nào');
+  for (const preview of [alias, other])
+    assert.equal((await env.call('crm_action_run', { action, confirmToken: preview.confirmToken, consentText: 'đồng ý' })).outcome, 'applied');
+  assert.deepEqual(env.requests.filter(r => r.phase === 'apply').map(r => [r.params.roomName, r.params.date]), [['P301', '2027-01-06'], ['302', '2027-01-05']]);
+  // resolved thiếu roomId (khuôn lạ) ⇒ không đoán đích theo tên: phạm vi mặc định, bản sau thay bản trước dù khác căn.
+  const bare = setup(t, { action: ['contracts.terminate'], respond: request => ({ ...SALE_SQL(request), ...(request.phase === 'preview'
+    ? { resolved: { roomName: request.params.roomName } } : {}) }) });
+  const a = await bare.call('crm_action_run', { action, params: base });
+  const b = await bare.call('crm_action_run', { action, params: { ...base, roomName: '302' } });
+  assert.match(b.huongDan, /Mỗi lúc chỉ MỘT bản xem trước của thao tác này còn hiệu lực/);
+  await assert.rejects(bare.call('crm_action_run', { action, confirmToken: a.confirmToken, consentText: 'đồng ý' }), { code: 'confirmation_invalid' });
+});
+
+// Review #606 lượt 2: bảng khai đích chỉ ở runtime — tools/list và crm_action_list y hệt khi bỏ bảng; bảng khai thao tác money / irreversible bị từ chối;
+// bỏ bảng ⇒ notice_set về mặc định chặt (ba căn không cùng sống được).
+test('Review #606 lượt 2: khai đích không lọt ra tools/list / crm_action_list; khai money / irreversible bị từ chối; bỏ khai ⇒ mặc định chặt', async t => {
+  const declared = setup(t, { respond: SALE_SQL }), bare = setup(t, { respond: SALE_SQL, previewTargets: {} });
+  assert.deepEqual(await declared.broker.listTools(TOKEN), await bare.broker.listTools(TOKEN));
+  const listing = async env => { const { fetchedAt, ...rest } = await env.call('crm_action_list', {}); assert.equal(typeof fetchedAt, 'string'); return rest; };
+  assert.deepEqual(await listing(declared), await listing(bare));
+  const service = { prepareAction: async () => Object.freeze({}), finalizeAction: async () => ({}) };
+  for (const actionId of ['contract.renew', 'contract.return', 'contract.renew_batch'])
+    assert.throws(() => createActionRuntime({ catalog: createActionCatalog([...CONTRACT_ACTIONS]), service,
+      previewTargets: { [actionId]: { resolved: ['roomId'], label: 'căn' } } }), /invalid_action_runtime/, actionId);
+  for (const spec of [{ resolved: ['roomName'], label: 'căn' }, { resolved: [], label: 'căn' }, { resolved: ['roomId'] }, { resolved: ['roomId'], label: 'căn', extra: 1 }])
+    assert.throws(() => createActionRuntime({ catalog: createActionCatalog([...CONTRACT_ACTIONS]), service,
+      previewTargets: { 'contract.notice_set': spec } }), /invalid_action_runtime/, JSON.stringify(spec));
+  const action = 'contract.notice_set';
+  const env = setup(t, { action: ['contracts.terminate'], respond: SALE_SQL, previewTargets: {} });
+  const first = await env.call('crm_action_run', { action, params: { buildingName: 'Toà A', roomName: '301', date: '2027-01-03', saleRevision: 'b'.repeat(32) } });
+  await env.call('crm_action_run', { action, params: { buildingName: 'Toà A', roomName: '302', date: '2027-01-05', saleRevision: 'c'.repeat(32) } });
+  await assert.rejects(env.call('crm_action_run', { action, confirmToken: first.confirmToken, consentText: 'đồng ý' }), { code: 'confirmation_invalid' });
 });
 
 test('PS-K03 khoá tạm qua danh mục thật: 8 giờ ⇒ hỏi chọn mức, không gửi SQL; 12 giờ ⇒ xem trước, lời đồng ý rõ mới khoá; bỏ khoá vẫn ghi thẳng', async t => {

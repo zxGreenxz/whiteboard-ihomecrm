@@ -69,6 +69,13 @@ for(const spec of [
   sourcePath:'supabase/migrations/20261129101324_hermes_voucher_photo_batch_v1.sql',
   statementSha256:'7c468c96e29423e0bffcf34a0fa379403c7e0b09883e50194f74727c4cbdc603',
  },
+ // Bot Zalo Đợt 4 (09/12/2026): phiếu chi lẻ kèm ảnh — vỏ INVOKER gắn OID phạm vi Thu chi, lõi giải tên (chỉ ở lượt xem trước, trên params
+ // bỏ photos) và bước DEFINER app_private.hermes_expense_create_photos_step_v1 lúc tạo.
+ {
+  name:'public.hermes_expense_create_photos_v1',
+  sourcePath:'supabase/migrations/20261209145315_hermes_expense_create_photos_v1.sql',
+  statementSha256:'cb5918f1e373774788ea95616aab468e45b5b430b7d7c5e6c3bfc7471939ffb3',
+ },
  {
   name:'public.hermes_expense_statement_v1',
   sourcePath:'supabase/migrations/20261203070952_hermes_zalo_expense_statement_v1.sql',
@@ -80,6 +87,20 @@ for(const spec of [
   name:'public.hermes_expense_statement_v1',
   sourcePath:'supabase/migrations/20261205153000_hermes_statement_income_v1.sql',
   statementSha256:'3b92b84c7dea63ad0d14d13cb1f6ab019cfdc01af4717856802efd1702dc671b',
+ },
+ // Bảng kê Zalo Đợt 3a (09/12/2026): vỏ dựng lại từ vỏ Đợt 4, thêm bước gom mọi chỗ vướng (CTE q: bản giải cả bảng chưa xong ⇒ giải lại TỪNG
+ // dòng chi / thu hồi bằng đúng hai bộ giải INVOKER và hàm tập hạng mục THU đã có) trước bước ghi để hỏi một lần; mọi OID gắn lúc tạo như cũ.
+ {
+  name:'public.hermes_expense_statement_v1',
+  sourcePath:'supabase/migrations/20261209083407_hermes_statement_auto_write_v1.sql',
+  statementSha256:'a2a994ef40203c870296a5b02d856c785b9ef71aa3b8ccd4bd07871e0c0600e8',
+ },
+ // Bảng kê Zalo Đợt 3b (09/12/2026): vỏ INVOKER mới của huỷ cả đợt (expense.statement_cancel), chữ ký chung của khung thao tác; gắn OID
+ // app_private.hermes_expense_scope_v1 và bước DEFINER app_private.hermes_statement_cancel_v1 lúc tạo.
+ {
+  name:'public.hermes_expense_statement_cancel_v1',
+  sourcePath:'supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql',
+  statementSha256:'7629cf3b963a840254303ed7454ea9f37faa655b58eb911fefbecf317811b205',
  },
  // Đợt 2b Công việc (CV-M1): vỏ INVOKER gắn OID guard / lõi giải tên / người quản lý toà / ba tầng chuẩn bị-ghi-chốt lúc tạo.
  {

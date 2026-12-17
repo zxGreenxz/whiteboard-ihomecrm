@@ -78,7 +78,8 @@ test('back sau khi vào từ trong app thì LÙI đúng 1 bước (về Home, kh
   await login(page, 'chunha');
   await page.goto('/');
 
-  await page.locator('a[href="/thanh-toan"]').click();
+  // Khoanh vào lưới phân mục: dải «Hay dùng» ở đầu trang có thể có thêm một ô cùng đích.
+  await page.locator('section.lsec a[href="/thanh-toan"]').click();
   await expect(page).toHaveURL(/\/thanh-toan$/);
   await expect(page.locator('.tt-phone-col .ptt-sheet')).toBeVisible();
 
@@ -86,8 +87,9 @@ test('back sau khi vào từ trong app thì LÙI đúng 1 bước (về Home, kh
   await page.locator('.tt-phone-col .ptt-m-head .rp-x').click();
 
   // Vào từ Home thì back về Home, KHÔNG rơi cứng về /thu-tien.
-  await expect(page).toHaveURL(/localhost:\d+\/$|ptcrm\.vercel\.app\/$/);
-  await expect(page.locator('a[href="/thanh-toan"]')).toBeVisible();
+  // Chỉ soi đường dẫn gốc, không soi tên máy: bộ chạy biên nhận phục vụ bản dựng ở 127.0.0.1.
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/);
+  await expect(page.locator('section.lsec a[href="/thanh-toan"]')).toBeVisible();
 });
 
 test('scrim bị bỏ trên page: bấm mép ngoài sheet không văng khỏi /thanh-toan', async ({ page }) => {
@@ -128,7 +130,8 @@ test('ô "Thanh toán" hiện ở mục Tài chính của Home launcher và tr�
   await login(page, 'chunha');
   await page.goto('/');
 
-  const tile = page.locator('a[href="/thanh-toan"]');
+  // Ô ở lưới phân mục (dải «Hay dùng» có thể lặp lại ô này nếu người dùng tự chọn).
+  const tile = page.locator('section.lsec a[href="/thanh-toan"]');
   await expect(tile).toBeVisible();
   await expect(tile).toContainText('Thanh toán');
 
