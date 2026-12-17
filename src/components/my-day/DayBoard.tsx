@@ -560,8 +560,10 @@ export default function DayBoard({
                 </div>
               </div>
             )}
+            {/* Chỉ giữ trạng thái đóng/mở khi mã công ty tải sau danh sách tòa.
+                Dữ liệu và quyền vẫn lấy theo org, mỗi tòa có key riêng. */}
             <DayList
-              key={context + date + exchange}
+              key={[me, who, date, exchange].join("/")}
               {...listProps}
               groups={
                 exchange
