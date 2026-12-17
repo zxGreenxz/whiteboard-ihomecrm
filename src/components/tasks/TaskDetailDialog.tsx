@@ -21,15 +21,23 @@ import type { JobWithRelations } from "@/types/jobs";
 import { getStatusColor, getStatusLabel } from "@/lib/jobValidation";
 import { JobMaterials } from "./JobMaterials";
 
-interface TaskDetailDialogProps {
+type TaskDetailDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   job: JobWithRelations | null;
+} & ({
+  readOnly: true;
+  onComplete?: never;
+  onEdit?: never;
+  onAddNotes?: never;
+  onDelete?: never;
+} | {
+  readOnly?: false;
   onComplete: () => void;
   onEdit: () => void;
   onAddNotes: () => void;
   onDelete?: () => void;
-}
+});
 
 const isPdf = (url: string) =>
   url.toLowerCase().endsWith(".pdf") || url.includes(".pdf");
@@ -56,6 +64,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 
 export default function TaskDetailDialog({
   open,
+  readOnly,
   onOpenChange,
   job,
   onComplete,
@@ -388,7 +397,7 @@ export default function TaskDetailDialog({
                   )}
                 </div>
 
-                <JobMaterials id={job.id} />
+                {!readOnly && <JobMaterials id={job.id} />}
 
                 {attachments.length > 0 && (
                   <div>
@@ -420,7 +429,7 @@ export default function TaskDetailDialog({
                   </div>
                 )}
               </div>
-              <DialogFooter className="shrink-0 px-4 py-3 border-t flex flex-col gap-2 bg-background">
+              {!readOnly && <DialogFooter className="shrink-0 px-4 py-3 border-t flex flex-col gap-2 bg-background">
                 {isInProgress && (
                   <>
                     <Button
@@ -455,7 +464,7 @@ export default function TaskDetailDialog({
                     Xoá phiếu
                   </Button>
                 )}
-              </DialogFooter>
+              </DialogFooter>}
             </>
           ) : (
             <>
@@ -497,7 +506,7 @@ export default function TaskDetailDialog({
                 )}
               </div>
 
-              <div className="mt-3"><JobMaterials id={job.id} /></div>
+              {!readOnly && <div className="mt-3"><JobMaterials id={job.id} /></div>}
 
               {attachments.length > 0 && (
                 <div className="mt-3">
@@ -528,7 +537,7 @@ export default function TaskDetailDialog({
                 </div>
               )}
 
-              <DialogFooter className="mt-4">
+              {!readOnly && <DialogFooter className="mt-4">
                 {isInProgress && (
                   <>
                     <Button variant="outline" onClick={onEdit}>
@@ -550,7 +559,7 @@ export default function TaskDetailDialog({
                     Ghi chú đánh giá
                   </Button>
                 )}
-              </DialogFooter>
+              </DialogFooter>}
             </>
           )}
         </DialogContent>

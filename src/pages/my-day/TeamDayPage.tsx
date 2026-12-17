@@ -1,104 +1,380 @@
-// Màn 1 — «Ngày hôm nay» của cả đội, cho Chủ công ty/super admin.
 import { Link } from "react-router-dom";
-import { AlertTriangle, BarChart3, ChevronRight, Clock, MapPin, PhoneCall, Settings2 } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  BarChart3,
+  ChevronDown,
+  ChevronRight,
+  Clock3,
+  ListChecks,
+  PhoneCall,
+  Plus,
+  Route,
+  Settings2,
+} from "lucide-react";
 import { QueryRegion } from "@/components/errors/QueryRegion";
-import { Card, CardTitle, PersonAvatar, StaffHeader, StaffShell, StatTile, StatusPill } from "@/components/staff-day/StaffShell";
+import {
+  Card,
+  PersonAvatar,
+  StaffHeader,
+  StatusPill,
+} from "@/components/staff-day/StaffShell";
 import { PersonPicker } from "@/components/staff-day/PersonPicker";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
-import { useStaffDayTeam } from "@/hooks/staff-day/useStaffDay";
+import { useAuth } from "@/hooks/useAuth";
+import { useStaffViewer } from "@/hooks/staff-day/useStaffViewer";
 import {
-  addDays, dayBadge, dayTitle, eventRow, gpsCountsText, gpsMockText, minutesBetween, shortDate, vnDateOf, vnTime, type StaffTeamMember,
+  useStaffDayTeam,
+  useStaffDayRoute,
+} from "@/hooks/staff-day/useStaffDay";
+import { useDayWork } from "@/hooks/staff-day/useDayWork";
+import {
+  clockText,
+  isOverdue,
+  labels,
+  minuteOf,
+  workRows,
+} from "@/lib/dayWork";
+import {
+  dayBadge,
+  dayTitle,
+  gpsMockText,
+  vnDateOf,
+  vnTime,
+  type StaffTeamMember,
+  type StaffTeam,
 } from "@/lib/staffDay";
+import {
+  journeyLink,
+  workLink,
+  workProgress,
+  workVisits,
+} from "@/lib/teamWork";
 
-const linkBase = "flex h-10 flex-1 items-center justify-center rounded-lg text-[13px] font-semibold";
+const action =
+  "inline-flex min-h-10 items-center justify-center gap-1 rounded-xl px-3 text-[13px] font-semibold";
+const small =
+  "flex min-h-10 items-center justify-between gap-2 rounded-lg px-2 py-2 text-[13px] font-medium hover:bg-slate-50";
 
-function lastEventText(member: StaffTeamMember, todayKey: string) {
-  const event = member.last_event;
-  if (!event) return null;
-  const eventDay = vnDateOf(event.at);
-  const when = eventDay === todayKey ? vnTime(event.at)
-    : eventDay === addDays(todayKey, -1) ? `hôm qua ${vnTime(event.at)}`
-      : `${shortDate(eventDay)} ${vnTime(event.at)}`;
-  return { when, title: eventRow(event, eventDay).title };
-}
-
-function MemberCard({ member, todayKey }: { member: StaffTeamMember; todayKey: string }) {
-  const badge = dayBadge(member.day);
-  const last = lastEventText(member, todayKey);
-  const gpsOn = member.gps.enabled && member.gps.paired;
-  const expected = member.gps.counts.ok + member.gps.counts.stationary + member.gps.counts.missing;
-  const route = `/my-day/nguoi/${member.user.id}`;
-  const quietToday = !member.now && member.visited_today === 0 && member.jobs_done === 0;
+function MemberCard({
+  member,
+  day,
+  me,
+  owner,
+  overdue,
+}: {
+  member: StaffTeamMember;
+  day: string;
+  me: string;
+  owner: boolean;
+  overdue: StaffTeam["overdue_buildings"];
+}) {
+  const { id, name } = member.user;
+  const work = useDayWork(me, id, day, day, !owner);
+  const { permissions, view, planner, tickets } = work;
+  const route = useStaffDayRoute(id);
+  const plan = owner ? planner.data : undefined;
+  const date = new Date(day + "T12:00Z");
+  const rows = workRows(
+    plan,
+    view ? (tickets.data ?? []) : [],
+    id,
+    day,
+    day,
+    false,
+  );
+  const visits = workVisits(route.data?.items ?? [], date.getUTCDay() === 0);
+  const minute = minuteOf(vnTime(new Date().toISOString()));
+  const { total, finished, remaining, due } = workProgress(
+    rows,
+    visits,
+    day,
+    minute,
+  );
+  const open = rows.filter((row) => !row.finished);
+  const blocked = open.filter((row) => row.item?.state === "blocked");
+  const late = open.filter((row) => isOverdue(row, day, minute));
+  const focus = [
+    ...new Set([
+      ...blocked,
+      ...late,
+      ...open.filter((row) => row.urgent),
+      ...open,
+    ]),
+  ].slice(0, 2);
+  const full = visits.filter((v) => v.full?.required);
+  const combined = visits.filter(
+    (v) => v.full && !v.full.required && !v.full.tomorrow,
+  );
+  const missed = full.filter((v) => v.full?.late);
+  const assigned = new Set(route.data?.items.map((item) => item.building_id));
+  const overdueVisits = overdue.filter(
+    (o) => o.kind === "touch" && assigned.has(o.building_id),
+  );
+  const onLeave = member.day.status === "leave_approved";
+  const leaveBadge =
+    onLeave || member.day.status === "pending_leave"
+      ? dayBadge(member.day)
+      : null;
   const mock = gpsMockText(member.gps.counts);
+  const list = workLink(id);
+  const failed =
+    permissions.isError ||
+    (owner && planner.isError) ||
+    (view && tickets.isError) ||
+    route.isError;
+  const ready =
+    !!work.org &&
+    permissions.isSuccess &&
+    (!owner || !!plan) &&
+    (!view || tickets.isSuccess) &&
+    route.isSuccess;
+  const retry = () => {
+    if (permissions.isError) void permissions.refetch();
+    if (owner && planner.isError) void planner.refetch();
+    if (view && tickets.isError) void tickets.refetch();
+    if (route.isError) void route.refetch();
+  };
   return (
-    <Card label={`${member.user.name} hôm nay`}>
-      <div className="flex items-center gap-2.5">
-        <PersonAvatar name={member.user.name} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[15px] font-bold">{member.user.name}</div>
-          <div className="truncate text-xs text-muted-foreground">{member.user.role_title ?? "Quản lý"} · {member.buildings_assigned} toà phụ trách</div>
-        </div>
-        <StatusPill tone={badge.tone}>{badge.label}</StatusPill>
-      </div>
-
-      {member.now ? (
-        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
-          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-emerald-600 ring-4 ring-emerald-500/20" />
-          <div className="min-w-0 flex-1 text-[13px]">
-            <div className="truncate font-semibold text-emerald-800">Đang kiểm tra {member.now.building_name} · {member.now.type === "FULL" ? "FULL" : "nhanh"}</div>
-            <div className="text-muted-foreground">bắt đầu {vnTime(member.now.started_at)} · đã {minutesBetween(member.now.started_at)} phút · {member.now.photos_count} ảnh</div>
+    <Card label={"Việc của " + name} className="min-w-0 gap-3 p-3.5 sm:p-4">
+      <div className="flex items-center gap-2">
+        <Link
+          to={list}
+          className="flex min-w-0 flex-1 items-center gap-2.5"
+          aria-label={"Công việc của " + name}
+        >
+          <PersonAvatar name={name} />
+          <div className="min-w-0">
+            <h2 className="truncate text-[15px] font-bold">{name}</h2>
+            <div className="text-xs text-muted-foreground">
+              {member.buildings_assigned} tòa phụ trách
+            </div>
           </div>
-        </div>
-      ) : quietToday ? (
-        <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-800">
-          <Clock className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-          <div className="min-w-0 flex-1">
-            <div className="font-semibold">Chưa có dấu chân nào hôm nay</div>
-            {gpsOn ? <div>{member.gps.last_ok ? `dấu GPS gần nhất ${vnTime(member.gps.last_ok.at)}` : "chưa có dấu GPS"} · mất tín hiệu {member.gps.counts.missing}/{expected} mốc</div> : null}
-          </div>
-        </div>
-      ) : null}
-
-      <div className="grid grid-cols-3 gap-2">
-        <StatTile label="Toà đã ghé" value={member.visited_today} of={member.visited_today + member.due_remaining} />
-        <StatTile label="Việc xong" value={member.jobs_done} />
-        <StatTile
-          label={member.gps.interval_min ? `Điểm danh ${member.gps.interval_min}′` : "Điểm danh"}
-          value={gpsOn && expected > 0 ? gpsCountsText(member.gps.counts) : "—"}
-          alert={gpsOn && expected > 0 && member.gps.counts.missing > expected / 2}
-        />
-      </div>
-
-      {member.full_required != null && (
-        <Link to={route} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
-          <b className={member.full_required ? "text-red-700" : "text-emerald-700"}>FULL bắt buộc còn {member.full_required}</b>
-          <span className="text-blue-700">Ghép FULL {member.full_combined ?? 0} →</span>
         </Link>
+        {leaveBadge ? (
+          <StatusPill tone={leaveBadge.tone}>{leaveBadge.label}</StatusPill>
+        ) : owner && plan ? (
+          <StatusPill tone={plan.confirmed ? "success" : "warning"}>
+            {plan.confirmed
+              ? "Đã xác nhận · " + vnTime(plan.confirmed)
+              : "Chưa xác nhận"}
+          </StatusPill>
+        ) : null}
+      </div>
+
+      {failed ? (
+        <button
+          onClick={retry}
+          className="rounded-lg bg-amber-50 p-3 text-left text-sm text-amber-900"
+        >
+          Chưa tải đủ công việc · Thử lại
+        </button>
+      ) : !ready ? (
+        <div role="status" className="rounded-lg bg-slate-50 p-3 text-sm">
+          Đang tải công việc…
+        </div>
+      ) : (
+        <>
+          <Link
+            to={list}
+            className="space-y-2"
+            aria-label={"Xem tiến độ của " + name}
+          >
+            <div className="flex items-center justify-between gap-2 text-[13px]">
+              <b className="text-[15px]">
+                {total === 0
+                  ? "Chưa có việc"
+                  : remaining
+                    ? "Còn " + remaining + " việc"
+                    : "Đã xử lý hết"}
+              </b>
+              <span className="text-slate-600">
+                Đã xử lý{" "}
+                <b className="tabular-nums text-emerald-800">
+                  {finished}/{total}
+                </b>
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-emerald-600"
+                style={{ width: (100 * finished) / Math.max(1, total) + "%" }}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(["mine", "received", "outside"] as const).map((g, i) => (
+                <div
+                  className={
+                    "rounded-lg px-2 py-1.5 " +
+                    [
+                      "bg-emerald-50 text-emerald-900",
+                      "bg-blue-50 text-blue-800",
+                      "bg-amber-50 text-amber-900",
+                    ][i]
+                  }
+                  key={g}
+                >
+                  <div className="text-[11px] font-medium">{labels[g]}</div>
+                  <b className="text-base tabular-nums">
+                    {open.filter((r) => r.group === g).length +
+                      (i === 0 ? visits.filter((v) => !v.done).length : 0)}
+                  </b>
+                </div>
+              ))}
+            </div>
+          </Link>
+          {!owner || !view ? (
+            <p className="text-xs text-muted-foreground">
+              Chỉ tính các mục trong phạm vi được xem.
+            </p>
+          ) : null}
+          {onLeave && remaining > 0 && (
+            <p className="rounded-lg bg-sky-50 px-2.5 py-2 text-xs font-medium text-sky-900">
+              Đang nghỉ phép · Xem việc cần người hỗ trợ
+            </p>
+          )}
+          {(due > 0 ||
+            blocked.length > 0 ||
+            full.length > 0 ||
+            combined.length > 0) && (
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold">
+              {due > 0 && (
+                <Link
+                  to={list}
+                  className="flex items-center gap-1 text-red-700"
+                >
+                  <Clock3 size={14} />
+                  {due} quá giờ
+                </Link>
+              )}
+              {blocked.length > 0 && (
+                <Link to={list} className="text-amber-800">
+                  {blocked.length} đang vướng
+                </Link>
+              )}
+              {full.length > 0 && (
+                <Link to={list} className="text-red-700">
+                  {full.length} FULL bắt buộc
+                  {missed.length ? " · " + missed.length + " quá hạn" : ""}
+                </Link>
+              )}
+              {combined.length > 0 && (
+                <Link to={list} className="text-blue-700">
+                  {combined.length} ghép FULL
+                </Link>
+              )}
+            </div>
+          )}
+          {focus.length > 0 && (
+            <div className="divide-y divide-slate-100">
+              {focus.map((row) => (
+                <Link to={list} className={small + " px-0"} key={row.key}>
+                  <span className="min-w-0 truncate">{row.title}</span>
+                  <span
+                    className={
+                      "shrink-0 text-xs " +
+                      (isOverdue(row, day, minute)
+                        ? "text-red-700"
+                        : "text-slate-500")
+                    }
+                  >
+                    {row.item?.state === "blocked"
+                      ? "Đang vướng"
+                      : row.day < day
+                        ? "Quá hạn"
+                        : row.ticket
+                          ? labels[row.group]
+                          : clockText(row.time)}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+          {full.length + combined.length + overdueVisits.length > 0 && (
+            <details className="group rounded-lg bg-slate-50 px-2.5 text-xs">
+              <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1 font-medium text-slate-700">
+                <ListChecks size={15} /> Tòa cần chú ý
+                <ChevronDown
+                  className="ml-auto group-open:rotate-180"
+                  size={14}
+                />
+              </summary>
+              {[...full, ...combined].map((v) => (
+                <Link key={v.id} to={list} className={small}>
+                  <b>{v.full?.name}</b>
+                  <span>{v.detail}</span>
+                </Link>
+              ))}
+              {overdueVisits
+                .filter(
+                  (o) =>
+                    ![...full, ...combined].some((v) => v.id === o.building_id),
+                )
+                .map((o) => (
+                  <Link key={o.building_id} className={small} to={list}>
+                    {o.building_name}
+                    <span>Quá hạn ghé</span>
+                  </Link>
+                ))}
+            </details>
+          )}
+        </>
       )}
-      {member.full_notes?.map((n,i) => (
-        <p key={i} className="break-words rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
-          <b>{n.building} · {n.early ? "Đã xin hẹn FULL ngày mai" : "Đã báo vướng FULL"}</b> · {n.note}
+      {member.full_notes?.map((n, i) => (
+        <p
+          key={i}
+          className="break-words rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-900"
+        >
+          <b>
+            {n.building} · {n.early ? "Hẹn FULL ngày mai" : "Đã báo vướng FULL"}
+          </b>{" "}
+          · {n.note}
         </p>
       ))}
-      {mock ? (
-        <div className="flex items-center gap-2 text-[13px] font-medium text-red-700">
-          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Điểm danh hôm nay: {mock}</span>
-        </div>
-      ) : null}
-
-      {last ? (
-        <div className="flex items-start gap-2 text-[13px] text-muted-foreground">
-          <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Dấu chân gần nhất <b className="text-foreground">{last.when}</b> · {last.title}</span>
-        </div>
-      ) : null}
-
-      <Link to={`/my-day?ke-hoach=${member.user.id}`} className={`${linkBase} bg-emerald-50 text-emerald-800`}>Kế hoạch & giao việc</Link>
-      <div className="flex gap-2">
-        <Link to={route} className={`${linkBase} bg-primary text-primary-foreground`}>Hiện tại</Link>
-        <Link to={`${route}/hanh-trinh`} className={`${linkBase} border bg-white`}>Hành trình</Link>
-        <Link to={`${route}/lich`} className={`${linkBase} border bg-white`}>Lịch</Link>
+      {(member.now || mock) && (
+        <Link
+          to={"/my-day/nguoi/" + id}
+          className="flex flex-wrap items-center gap-1 text-xs text-slate-600"
+        >
+          {member.now && (
+            <span>
+              Đang kiểm tra {member.now.building_name} · {member.now.type}
+            </span>
+          )}
+          {mock && (
+            <span className="text-red-700">
+              <AlertTriangle className="inline" size={14} /> {mock}
+            </span>
+          )}
+          <ChevronRight size={14} />
+        </Link>
+      )}
+      <div className="mt-auto flex gap-1.5">
+        <Link
+          className={action + " flex-1 bg-primary text-primary-foreground"}
+          to={list}
+        >
+          Xem việc
+        </Link>
+        {owner && (
+          <Link
+            className={
+              action +
+              " flex-1 border border-emerald-200 bg-emerald-50 text-emerald-800"
+            }
+            to={list + "&them=1"}
+          >
+            <Plus size={15} /> Giao việc
+          </Link>
+        )}
+        <Link
+          className={action + " border bg-white"}
+          to={journeyLink(id, day)}
+          aria-label={"Xem hành trình " + name}
+        >
+          <Route size={16} />
+          <span className="hidden min-[375px]:inline">Hành trình</span>
+        </Link>
       </div>
     </Card>
   );
@@ -106,73 +382,99 @@ function MemberCard({ member, todayKey }: { member: StaffTeamMember; todayKey: s
 
 export default function TeamDayPage() {
   const query = useStaffDayTeam();
+  const { data: user } = useAuth();
+  const viewer = useStaffViewer();
   const data = query.data;
-  const todayKey = data?.date ?? vnDateOf();
-  const overdue = data?.overdue_buildings ?? [];
-  const month = Number(todayKey.slice(5, 7));
-
+  const day = data?.date ?? vnDateOf();
   return (
-    <StaffShell>
-      <StaffHeader
-        backTo="/"
-        backLabel="Về trang chủ"
-        title="Ngày hôm nay"
-        sub={`${dayTitle(todayKey)} · xem với quyền chủ`}
-        right={
-          <Link to="/my-day/bao-cao" aria-label="Báo cáo đánh giá" className="flex h-10 w-10 items-center justify-center rounded-full border bg-white text-primary">
-            <BarChart3 className="h-5 w-5" aria-hidden="true" />
-          </Link>
-        }
-      />
-      <PersonPicker active="team" />
-      <Link className="block rounded-xl border bg-white p-3 text-sm font-semibold text-emerald-800" to="/my-day?giao=1">Giao nhận việc và xem kết quả →</Link>
-      <LeaveApprovalCard />
-
-      <QueryRegion label="việc của cả đội" skeleton="list" rows={4} queries={[query]}>
-        {data && data.members.length === 0 ? (
-          <Card label="Chưa có quản lý"><p className="text-sm text-muted-foreground">Chưa có quản lý nào đang chấm công v5 trong công ty này.</p></Card>
-        ) : null}
-        <div className="space-y-3">
-          {data?.members.map((member) => <MemberCard key={member.user.id} member={member} todayKey={todayKey} />)}
-
-          {overdue.length > 0 ? (
-            <Card label="Toà quá hạn ghé hôm nay">
-              <CardTitle icon={<AlertTriangle className="h-[18px] w-[18px] text-red-700" aria-hidden="true" />} right="chỉ chủ thấy">
-                Toà quá hạn ghé · {overdue.length}
-              </CardTitle>
-              <div className="flex flex-col gap-1.5">
-                {overdue.slice(0, 8).map((item) => (
-                  <div key={item.building_id} className="flex items-center gap-2.5 rounded-[10px] border px-2.5 py-2">
-                    <span className="min-w-0 flex-1 truncate font-semibold">{item.building_name}</span>
-                    <span className="max-w-[35%] truncate text-xs text-muted-foreground">{item.managers.join(", ")}</span>
-                    <StatusPill tone={item.kind === "touch" ? "danger" : "warning"}>
-                      {item.days == null ? (item.kind === "touch" ? "chưa ghé lần nào" : "chưa FULL lần nào") : `${item.kind === "full" ? "FULL " : ""}${item.days} ngày`}
-                    </StatusPill>
-                  </div>
-                ))}
-                {overdue.length > 8 ? <p className="text-center text-xs text-muted-foreground">và {overdue.length - 8} toà khác — xem ở báo cáo</p> : null}
-              </div>
-            </Card>
-          ) : null}
-
-          <Link to="/my-day/bao-cao" className="flex items-center gap-2.5 rounded-xl bg-emerald-100/70 px-3.5 py-3 text-[13px] font-semibold text-emerald-900">
-            <BarChart3 className="h-[18px] w-[18px]" aria-hidden="true" />
-            Báo cáo đánh giá tháng {month}
-            <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
-          </Link>
-          <Link to="/my-day/diem-danh/cai-dat" className="flex items-center gap-2.5 rounded-xl border bg-white px-3.5 py-3 text-[13px] font-semibold">
-            <Settings2 className="h-[18px] w-[18px] text-primary" aria-hidden="true" />
-            Cài đặt điểm danh tự động
-            <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
-          </Link>
-          <Link to="/my-day/cuoc-goi" className="flex items-center gap-2.5 rounded-xl border bg-white px-3.5 py-3 text-[13px] font-semibold">
-            <PhoneCall className="h-[18px] w-[18px] text-primary" aria-hidden="true" />
-            Nhật ký cuộc gọi
-            <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
-          </Link>
-          <p className="text-center text-[11px] text-muted-foreground">Tự làm mới 30 giây/lần</p>
+    <div className="min-h-dvh bg-slate-50">
+      <div className="mx-auto max-w-[1080px] space-y-3 px-3 pb-20 pt-3 sm:px-4 sm:pt-5">
+        <StaffHeader
+          backTo="/my-day"
+          backLabel="Về việc của tôi"
+          title="Cả đội"
+          sub={dayTitle(day) + "/" + day.slice(0, 4)}
+          right={
+            <Link
+              to="/my-day/bao-cao"
+              aria-label="Báo cáo KPI"
+              className={action + " border bg-white text-primary"}
+            >
+              <BarChart3 size={17} /> KPI
+            </Link>
+          }
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <PersonPicker active="team" />
+          </div>
+          {viewer.isOwner && (
+            <Link
+              className={
+                action + " border bg-white text-emerald-800 max-sm:w-full"
+              }
+              to={workLink(undefined, undefined, true)}
+            >
+              <ArrowLeftRight size={16} /> Giao nhận việc và xem kết quả
+            </Link>
+          )}
         </div>
-      </QueryRegion>
-    </StaffShell>
+        <LeaveApprovalCard />
+        <QueryRegion
+          label="việc của cả đội"
+          skeleton="list"
+          rows={4}
+          queries={[query]}
+        >
+          {!data?.members.length && (
+            <p className="rounded-xl border bg-white p-4 text-sm">
+              Chưa có quản lý trong danh sách hôm nay.
+            </p>
+          )}
+          <div className="grid gap-3 md:grid-cols-2">
+            {user &&
+              data?.members.map((m) => (
+                <MemberCard
+                  key={m.user.id}
+                  member={m}
+                  day={day}
+                  me={user.id}
+                  owner={viewer.isOwner}
+                  overdue={data.overdue_buildings}
+                />
+              ))}
+          </div>
+          <details className="group rounded-xl border bg-white px-3.5 text-sm">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-[13px] font-medium text-slate-700">
+              <Settings2 size={16} /> Theo dõi hoạt động và cài đặt
+              <ChevronDown
+                size={15}
+                className="ml-auto group-open:rotate-180"
+              />
+            </summary>
+            <div className="grid gap-1 pb-2 sm:grid-cols-2">
+              {data?.members.map((m) => (
+                <Link
+                  className={small}
+                  key={m.user.id}
+                  to={"/my-day/nguoi/" + m.user.id}
+                >
+                  {m.user.name} · Hoạt động hiện tại
+                  <ChevronRight size={15} />
+                </Link>
+              ))}
+              <Link className={small} to="/my-day/diem-danh/cai-dat">
+                Cài đặt điểm danh tự động
+                <Settings2 size={15} />
+              </Link>
+              <Link className={small} to="/my-day/cuoc-goi">
+                Nhật ký cuộc gọi
+                <PhoneCall size={15} />
+              </Link>
+            </div>
+          </details>
+        </QueryRegion>
+      </div>
+    </div>
   );
 }

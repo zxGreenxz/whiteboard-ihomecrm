@@ -32,6 +32,7 @@ export type Visit = {
   detail: string;
   action: string;
   start?: () => void;
+  done?: boolean;
   history?: ReactNode;
   full?: NonNullable<ReturnType<typeof fullAction>> & {
     last: string | null;
@@ -81,7 +82,11 @@ function VisitLine({ v }: { v: Visit }) {
         onClick={() => (v.history ? set(!expand) : v.start?.())}
       >
         <span className="mx-2 grid size-7 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-800">
-          {v.start ? <Building2 size={16} /> : <Check size={16} />}
+          {v.done === false || v.start ? (
+            <Building2 size={16} />
+          ) : (
+            <Check size={16} />
+          )}
         </span>
         <span className="min-w-0">
           <b className="block break-words font-semibold">{v.title}</b>
@@ -100,18 +105,28 @@ function VisitLine({ v }: { v: Visit }) {
           </span>
         </span>
       </button>
-      <button
-        className={
-          chip +
-          (v.start
-            ? "bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-            : "text-emerald-700")
-        }
-        disabled={!v.start}
-        onClick={v.start}
-      >
-        {v.action}
-      </button>
+      {v.done != null ? (
+        <span
+          className={
+            chip + (v.done ? "text-emerald-700" : "bg-slate-50 text-slate-600")
+          }
+        >
+          {v.action}
+        </span>
+      ) : (
+        <button
+          className={
+            chip +
+            (v.start
+              ? "bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+              : "text-emerald-700")
+          }
+          disabled={!v.start}
+          onClick={v.start}
+        >
+          {v.action}
+        </button>
+      )}
       {expand && (
         <div className="w-full border-t px-3 pb-2 text-xs text-slate-500">
           {v.history}
@@ -297,9 +312,10 @@ export function DayList({
         const lines = rows.filter((r) =>
           done ? r.finished : !r.finished && r.group === g,
         );
-        const buildings = visits.filter((v) =>
-          done ? !v.start : g === "mine" && v.start,
-        );
+        const buildings = visits.filter((v) => {
+          const complete = v.done ?? !v.start;
+          return done ? complete : g === "mine" && !complete;
+        });
         const count = lines.length + buildings.length;
         if (!count && done) return null;
         const folded = closed[g] ?? done;
