@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, it, expect, vi } from "vitest";
+import { WorkForm } from "./WorkForm";
 import { DayList } from "./DayList";
 import DayQuickEntry from "./DayQuickEntry";
 import { vnDateOf } from "@/lib/staffDay";
@@ -246,4 +247,47 @@ it("người nhận có thể chốt ngay việc trễ hoặc mở chi tiết đ
   expect(inspect).toHaveBeenLastCalledWith(row, true);
   page.rerender(renderList("boss"));
   expect(screen.queryByText("Đã hoàn thành")).toBeNull();
+});
+it("lưu liên hệ chỉ chọn thợ và giữ nguyên việc cho đến khi người dùng lưu lịch", async () => {
+  m.save.mockResolvedValueOnce({ id: "worker" });
+  render(
+    <WorkForm
+      data={sample}
+      date={day}
+      repeat={false}
+      initialTitle="Kiểm tra máy lạnh"
+      save={m.save}
+      busy={false}
+      close={vi.fn()}
+      onSaved={m.saved}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Giao ngoài" }));
+  fireEvent.click(screen.getByRole("button", { name: "Thêm liên hệ" }));
+  for (const [field, value] of [
+    ["Họ tên", "Thợ mẫu"],
+    ["Điện nước, máy lạnh, vệ sinh…", "Máy lạnh"],
+    ["Số điện thoại", "0000 000 000"],
+  ] as const) {
+    fireEvent.change(screen.getByPlaceholderText(field), { target: { value } });
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Lưu và chọn" }));
+  await screen.findByRole("button", { name: "Bỏ chọn" });
+  expect(m.save).toHaveBeenCalledExactlyOnceWith({
+    op: "contact",
+    name: "Thợ mẫu",
+    trade: "Máy lạnh",
+    phone: "0000000000",
+  });
+  expect(m.saved).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("Kiểm tra máy lạnh")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Lưu lịch" }));
+  await waitFor(() => expect(m.saved).toHaveBeenCalledWith(day, false));
+  expect(m.save).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      op: "create",
+      contact: "worker",
+      title: "Kiểm tra máy lạnh",
+    }),
+  );
 });

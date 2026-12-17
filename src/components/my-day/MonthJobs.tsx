@@ -59,9 +59,9 @@ export default function MonthJobs({
           )}
         </div>
         <p className="text-xs leading-5 text-slate-600">
-          Lọc theo giờ hoàn thành tại Việt Nam, kể cả việc tạo từ kỳ trước. Chỉ
-          gồm phiếu bạn được xem. Cần kiểm thêm ảnh, quy tắc thưởng và sổ lương
-          trước khi chốt.
+          Kỳ lương theo lần nghiệm thu gốc (giờ Việt Nam), kể cả phiếu tạo từ kỳ
+          trước. Yêu cầu xử lý tiếp giữ nguyên kỳ, không cộng thưởng lần hai.
+          Kiểm tra các việc còn bổ sung, ảnh và sổ lương trước khi chốt.
         </p>
         {q.isError ? (
           <button className={outline} onClick={() => void q.refetch()}>

@@ -1,7 +1,7 @@
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { WorkModal } from "@/components/my-day/WorkForm";
 import type { Visit } from "@/components/my-day/DayList";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { dayAttendanceView } from "@/lib/taskFeedback";
 import { Link, useSearchParams } from "react-router-dom";
 import { RequirePermission } from "@/components/auth/RequirePermission";
@@ -89,6 +89,29 @@ export default function MyDayPage() {
     next.delete("phieu");
     setSearch(next, { replace: true });
   };
+  // Mở thẳng liên kết phiếu không tải bảng công việc nền. Khi đi từ Hôm nay,
+  // giữ lại phần đã nhập và ngày đang xem cho đến khi quay về.
+  const [opened, setOpened] = useState(!archive);
+  useEffect(() => {
+    if (!archive) setOpened(true);
+  }, [archive]);
+  return (
+    <>
+      {archive && (
+        <RequirePermission module="tasks" fallbackPath="/my-day">
+          <Suspense
+            fallback={<div className="p-4">Đang mở danh sách phiếu…</div>}
+          >
+            <Archive onBack={backToDay} />
+          </Suspense>
+        </RequirePermission>
+      )}
+      {(!archive || opened) && <MyDayContent archive={archive} />}
+    </>
+  );
+}
+
+function MyDayContent({ archive }: { archive: boolean }) {
   const { data: authUser } = useAuth();
   const summaryQ = useMyDaySummary();
   const missionsQ = useMyMissions();
@@ -289,15 +312,6 @@ export default function MyDayPage() {
               : "Chưa có công";
   return (
     <>
-      {archive && (
-        <RequirePermission module="tasks" fallbackPath="/my-day">
-          <Suspense
-            fallback={<div className="p-4">Đang mở danh sách phiếu…</div>}
-          >
-            <Archive onBack={backToDay} />
-          </Suspense>
-        </RequirePermission>
-      )}
       <div hidden={archive} className="min-h-dvh bg-slate-50">
         <div className="mx-auto max-w-[1080px] px-3 pb-20 pt-3 sm:px-4 sm:pt-5">
           {authUser?.id && (

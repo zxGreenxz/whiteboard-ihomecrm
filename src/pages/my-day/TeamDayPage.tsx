@@ -114,7 +114,7 @@ export default function TeamDayPage() {
         }
       />
       <PersonPicker active="team" />
-      <Link className="block rounded-xl border bg-white p-3 text-sm font-semibold text-emerald-800" to="/my-day?giao=1">Giao nhận việc và duyệt kết quả →</Link>
+      <Link className="block rounded-xl border bg-white p-3 text-sm font-semibold text-emerald-800" to="/my-day?giao=1">Giao nhận việc và xem kết quả →</Link>
       <LeaveApprovalCard />
 
       <QueryRegion label="việc của cả đội" skeleton="list" rows={4} queries={[query]}>

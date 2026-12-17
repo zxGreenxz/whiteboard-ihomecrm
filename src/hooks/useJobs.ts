@@ -273,11 +273,11 @@ export const useCompleteJob = (options: { silent?: boolean } = {}) => {
           completion_lng: input.completion_lng ?? null,
           completion_distance_m: input.completion_distance_m ?? null,
           completion_geofence_status: input.completion_geofence_status ?? null,
-          // `completion_captured_at` chưa có trong types.ts sinh tự động
-          // (không regen để tránh vỡ build — xem CLAUDE.md).
           completion_address: input.completion_address ?? null,
-        } as any)
+        })
         .eq("id", input.id)
+        // Máy thứ hai không được ghi đè ảnh hoặc kích hoạt thưởng lần nữa.
+        .eq("status", "IN_PROGRESS")
         .select()
         .single();
 

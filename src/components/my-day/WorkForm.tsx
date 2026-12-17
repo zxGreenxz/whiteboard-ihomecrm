@@ -428,16 +428,6 @@ export function WorkForm({
             </button>
           )}
         </div>
-        {directory && (
-          <Directory
-            {...{ data, busy, save }}
-            close={() => setDirectory(false)}
-            pick={(v) => {
-              setContact(v);
-              setDirectory(false);
-            }}
-          />
-        )}
         {isRepeat && (
           <>
             <div className="grid grid-cols-3 rounded-xl bg-slate-100 p-1">
@@ -586,6 +576,16 @@ export function WorkForm({
           </button>
         </div>
       </form>
+      {directory && (
+        <Directory
+          {...{ data, busy, save }}
+          close={() => setDirectory(false)}
+          pick={(v) => {
+            setContact(v);
+            setDirectory(false);
+          }}
+        />
+      )}
     </WorkModal>
   );
 }
