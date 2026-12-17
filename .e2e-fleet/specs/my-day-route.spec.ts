@@ -214,3 +214,47 @@ test('My Day shows every due building and persists a manually reordered route', 
   await expect(page.getByText('Đã tối ưu GPS')).toBeVisible();
   expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
 });
+
+test('FULL ngày 4, hạn ngày 6 và báo vướng khi đã có công, vừa thu tiền', async ({ page }) => {
+  const consoleErrors = trackConsoleErrors(page);
+  await loginAt(page);
+  const paired = mission(1, 'A12', 1, 4, 0, 10.7, 106.7, {full_interval_days:6,priority_label:'full_bundle'});
+  const due = mission(2, 'B34', 0, 6, 0, 10.7, 106.7, {full_interval_days:6,priority_label:'mandatory_full'});
+  const late = mission(3, 'C56', 0, 7, 0, 10.7, 106.7, {full_interval_days:6,priority_label:'mandatory_full'});
+  const notes: {building:string;note:string}[]=[];
+  await page.route(RPC('day_work_v1'),async route=>{
+    const {p}=route.request().postDataJSON();
+    if(p.op==='full_note'){
+      expect(p.building).toBe(due.building_id);
+      notes.push({building:p.building,note:p.note});
+      await fulfillJson(route,{saved:true});
+      return;
+    }
+    expect(p.op).toBe('read');
+    await fulfillJson(route,{today:p.date,who:p.who,owner:false,members:[],contacts:[],items:[],rules:[],confirmed:null,summary:null,followups:[],full_notes:notes});
+  });
+  await page.route(RPC('get_my_day_summary'),route=>fulfillJson(route,{...summary,today:{...summary.today,status:'ticked',tick_source:'JOB'},pending_checks:[{building_id:due.building_id,building_name:due.building_name}]}));
+  await page.route(RPC('v5_route_candidates_self'),route=>fulfillJson(route,[late,due,paired]));
+  await page.route('**/rest/v1/inspection_sessions?*',route=>fulfillJson(route,[]));
+  await page.goto(APP_URL+'/my-day');
+  await expect(page.getByText('2 FULL bắt buộc',{exact:true})).toBeVisible();
+  await expect(page.getByText('Ghép FULL · còn 2 ngày')).toBeVisible();
+  await expect(page.getByText('FULL quá hạn 1 ngày')).toBeVisible();
+  const target=page.getByRole('button',{name:/Kiểm tra B34/});
+  await expect(target).toHaveCount(1);
+  await expect(target).toContainText('FULL bắt buộc · Sau thu tiền');
+  await target.click();
+  await expect(page.getByRole('button',{name:'Hẹn ngày mai'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Báo vướng',exact:true}).click();
+  await page.getByLabel('Lý do báo chủ').fill('Khách đổi giờ');
+  await page.getByRole('button',{name:'Báo chủ, giữ nguyên hạn'}).click();
+  await expect(page.getByText('Đã báo chủ · Khách đổi giờ')).toBeVisible();
+  await expect(page.getByText('2 FULL bắt buộc',{exact:true})).toBeVisible();
+  for (const width of [390,1280]){
+    await page.setViewportSize({width,height:844});
+    await expect(page.getByRole('button',{name:'Bắt đầu FULL'})).toHaveCount(3);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    await test.info().attach('FULL '+width,{body:await target.locator('..').screenshot(),contentType:'image/png'});
+  }
+  expect(consoleErrors).toEqual([]);
+});

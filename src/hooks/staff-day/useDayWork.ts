@@ -112,7 +112,11 @@ export function useDayWork(
       return receipt;
     },
     retry: false,
-    onSettled: () => qc.invalidateQueries({ queryKey: scope }),
+    onSettled: () => Promise.all([
+      qc.invalidateQueries({ queryKey: scope }),
+      qc.invalidateQueries({ queryKey: ["v5-my-missions"] }),
+      qc.invalidateQueries({ queryKey: ["staff-day"] }),
+    ]),
   });
   return { org, planner, tickets, save, view, create, permissions };
 }

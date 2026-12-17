@@ -23,6 +23,7 @@ import {
   type WorkDay,
 } from "@/lib/dayWork";
 import { shortDate, vnTime } from "@/lib/staffDay";
+import type { fullAction } from "@/lib/v5Routing";
 
 export type Visit = {
   id: string;
@@ -32,6 +33,12 @@ export type Visit = {
   action: string;
   start?: () => void;
   history?: ReactNode;
+  full?: NonNullable<ReturnType<typeof fullAction>> & {
+    last: string | null;
+    name: string;
+  };
+  note?: string;
+  report?: () => void;
 };
 const styles = {
   mine: [
@@ -57,7 +64,17 @@ const chip = "shrink-0 mr-2 rounded-lg px-2 py-1.5 text-[11px] font-semibold ";
 function VisitLine({ v }: { v: Visit }) {
   const [expand, set] = useState(false);
   return (
-    <div className={card + "flex-wrap border-l-emerald-500/70"}>
+    <div
+      className={
+        card +
+        "flex-wrap " +
+        (v.full?.required
+          ? "border-l-red-500"
+          : v.full
+            ? "border-l-blue-500"
+            : "border-l-emerald-500/70")
+      }
+    >
       <button
         className="flex min-w-0 flex-1 items-center py-1.5 text-left"
         aria-expanded={v.history ? expand : undefined}
@@ -68,7 +85,16 @@ function VisitLine({ v }: { v: Visit }) {
         </span>
         <span className="min-w-0">
           <b className="block break-words font-semibold">{v.title}</b>
-          <span className="flex items-center gap-1 text-[11px] text-slate-500">
+          <span
+            className={
+              "flex items-center gap-1 text-[11px] " +
+              (v.full?.required
+                ? "font-semibold text-red-700"
+                : v.full
+                  ? "text-blue-700"
+                  : "text-slate-500")
+            }
+          >
             {v.detail}
             {v.history && <ChevronDown size={12} />}
           </span>
@@ -89,6 +115,26 @@ function VisitLine({ v }: { v: Visit }) {
       {expand && (
         <div className="w-full border-t px-3 pb-2 text-xs text-slate-500">
           {v.history}
+          {v.full && (
+            <p className="mt-1">
+              Chỉ FULL đạt mới tính lại chu kỳ. Ghé tòa và kiểm nhanh vẫn giữ
+              hạn FULL.
+            </p>
+          )}
+          {v.note ? (
+            <p className="mt-1 break-words text-amber-800">
+              Đã báo chủ · {v.note}
+            </p>
+          ) : (
+            v.report && (
+              <button
+                className="mt-1 min-h-10 rounded-lg bg-amber-50 px-3 font-semibold text-amber-900"
+                onClick={v.report}
+              >
+                {v.full?.report}
+              </button>
+            )
+          )}
         </div>
       )}
     </div>
@@ -105,12 +151,13 @@ type Props = {
 };
 function TaskLine({
   row: r,
+  paired,
   me,
   today,
   minute,
   busy,
   inspect,
-}: Omit<Props, "rows"> & { row: WorkRow }) {
+}: Omit<Props, "rows"> & { row: WorkRow; paired?: Visit }) {
   const quick = canFinish(r, me, today);
   const late = isOverdue(r, today, minute);
   const state = r.item?.state;
@@ -187,6 +234,12 @@ function TaskLine({
           <span className="block break-words text-[11px] leading-[18px] text-slate-500">
             {late && <b className="font-medium text-amber-700">Quá giờ · </b>}
             {detail || "Công việc"}
+            {paired && (
+              <span className="font-semibold text-blue-700">
+                {" "}
+                · {paired.full?.label}
+              </span>
+            )}
             {quick && (r.item || !r.ticket) && (
               <span className="text-blue-700"> · Ghi kết quả / ảnh</span>
             )}
@@ -257,7 +310,36 @@ export function DayList({
           (r) => !isOverdue(r, props.today, props.minute) && !r.urgent,
         );
         const at = split < 0 ? lines.length : split;
-        const row = (r: WorkRow) => <TaskLine key={r.key} row={r} {...props} />;
+        const row = (r: WorkRow) => {
+          const paired =
+            !done &&
+            visits.find(
+              (v) =>
+                v.full &&
+                (r.ticket
+                  ? r.ticket.building_id === v.id
+                  : (
+                      " " +
+                      r.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ") +
+                      " "
+                    ).includes(
+                      " " +
+                        v.full.name
+                          .trim()
+                          .toLowerCase()
+                          .replace(/[^\p{L}\p{N}]+/gu, " ") +
+                        " ",
+                    )),
+            );
+          return (
+            <TaskLine
+              key={r.key}
+              row={r}
+              paired={paired || undefined}
+              {...props}
+            />
+          );
+        };
         return (
           <section key={g} className="space-y-1">
             <button

@@ -1,9 +1,9 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2100,
-  "soFileDocBangFs": 533,
-  "tongLoiGoi": 1467,
+  "tongSoFileTest": 2101,
+  "soFileDocBangFs": 534,
+  "tongLoiGoi": 1468,
   "khongPhanLoaiDuoc": 638,
   "theoLoai": {
     "ma-nguon": {
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 235,
+      "soFile": 236,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -3579,6 +3579,14 @@
     },
     {
       "file": "src/lib/__tests__/financeV2WriterMigration.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/fullVisitCycle.test.ts",
       "soGoi": 1,
       "loai": {
         "sql": 1
