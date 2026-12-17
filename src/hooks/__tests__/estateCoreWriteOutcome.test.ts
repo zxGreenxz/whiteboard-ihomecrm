@@ -22,13 +22,27 @@ it('new customer without a contract is a walk-in, not an asserted current renter
 });
 // Đợt 9 (luật 5): tạo tòa không còn giữ dấu chặn lần sau. Thiếu biên nhận vẫn là chưa rõ (hàng rào giữ nguyên); lần sau gửi lại
 // ĐÚNG mã tòa cũ (khoá chính chặn tòa thứ hai). Trước đợt 9: «building create needs an ID and blocks uncertain repeat across remount».
-it.each([['building',useCreateBuilding,{name:'Tòa A'}]])('%s create needs an ID and repeats the uncertain create with the same client ID across remount',async(_label,hook,input)=>{
+// Đợt 1b (06/12/2026): tạo tòa bắt buộc «Khu vực (quận cũ)» ở lớp ghi ⇒ đầu vào thử phải có `district`.
+it.each([['building',useCreateBuilding,{name:'Tòa A',district:'Quận Gò Vấp'}]])('%s create needs an ID and repeats the uncertain create with the same client ID across remount',async(_label,hook,input)=>{
  const writer=chain({data:null,error:null});io.from.mockReturnValue(writer);
  await expect((hook() as unknown as Mutation).mutationFn(input)).rejects.toMatchObject({outcome:'unknown'});
  await expect((hook() as unknown as Mutation).mutationFn(input)).rejects.toMatchObject({outcome:'unknown'});
  expect(writer.insert).toHaveBeenCalledTimes(2);
  expect(writer.insert.mock.calls[1][0].id).toBe(writer.insert.mock.calls[0][0].id);
  expect(Object.keys(localStorage).filter(key=>key.startsWith('ihome:financial-pending:'))).toEqual([]);
+});
+// Đợt 1b: tạo nhanh / thiết lập ban đầu từng ghi `district` rỗng (toà rơi khỏi bộ lọc link phòng trống). Lớp ghi từ chối rõ
+// trước khi chạm database; sửa một phần không gửi `district` thì không bị chặn.
+it('building create/update refuses an empty Khu vực before any database call',async()=>{
+ const {BuildingDistrictMissingError}=await import('@/lib/buildingDistrict');
+ const create=useCreateBuilding() as unknown as Mutation;
+ for(const district of [undefined,'','   '])
+  await expect(create.mutationFn({name:'Tòa A',district})).rejects.toBeInstanceOf(BuildingDistrictMissingError);
+ await expect((useUpdateBuilding() as unknown as Mutation).mutationFn({id:'b1',updates:{name:'Tòa A',district:' '}})).rejects.toBeInstanceOf(BuildingDistrictMissingError);
+ expect(io.from).not.toHaveBeenCalled();
+ const writer=chain({data:{id:'b1'},error:null});io.from.mockReturnValue(writer);
+ await (useUpdateBuilding() as unknown as Mutation).mutationFn({id:'b1',updates:{public_contact_name:'An'}});
+ expect(writer.update).toHaveBeenCalledWith({public_contact_name:'An'});
 });
 // Đợt 4: tạo khách không còn khoá chung. Thiếu biên nhận vẫn là chưa rõ; lần sau gửi lại ĐÚNG mã khách cũ (khoá chính
 // chặn khách thứ hai) thay vì bị chặn mãi.

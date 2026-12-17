@@ -337,8 +337,10 @@ const BuildingDetailPage = () => {
                   <span className="font-medium">{building.ward || '-'}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Quận/Huyện:</span>
-                  <span className="font-medium">{building.district || '-'}</span>
+                  <span className="text-muted-foreground">Khu vực (quận cũ):</span>
+                  {building.district?.trim()
+                    ? <span className="font-medium">{building.district}</span>
+                    : <span className="font-medium text-amber-700">Chưa chọn — bấm Chỉnh sửa để chọn</span>}
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Tỉnh/Thành phố:</span>

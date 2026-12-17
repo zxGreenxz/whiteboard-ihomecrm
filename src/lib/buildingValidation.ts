@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { buildingDistrictSchema } from '@/lib/buildingDistrict';
 
 export const commissionTierSchema = z.object({
   min_months: z.number().min(0),
@@ -17,7 +18,8 @@ export const buildingSchema = z.object({
   name: z.string().min(1, 'Tên toà nhà không được để trống'),
   code: z.string().optional().or(z.literal('')),
   province: z.string().min(1, 'Tỉnh/Thành phố không được để trống'),
-  district: z.string().min(1, 'Quận/Huyện không được để trống'),
+  // «Khu vực (quận cũ)» — bắt buộc, độc lập với địa chỉ hành chính 2 cấp mới (xem @/lib/buildingDistrict).
+  district: buildingDistrictSchema,
   ward: z.string().min(1, 'Xã/Phường không được để trống'),
   street_address: z.string().min(1, 'Địa chỉ chi tiết không được để trống'),
   latitude: z.number().min(-90).max(90).nullable().optional(),

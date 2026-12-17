@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const io = vi.hoisted(() => ({
   setting: vi.fn(), oldSetting: vi.fn(), building: vi.fn(), room: vi.fn(), service: vi.fn(),
@@ -36,6 +36,16 @@ async function mount() {
 }
 function next() { fireEvent.click(screen.getByRole('button', { name: 'Bước tiếp' })); }
 function create() { fireEvent.click(screen.getByRole('button', { name: 'Tạo & Tiếp tục' })); }
+function chooseKhuVuc(option: string) {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: /Khu vực \(quận cũ\)/ }), { key: 'ArrowDown' });
+  fireEvent.keyDown(screen.getByRole('option', { name: option }), { key: 'Enter' });
+}
+beforeAll(() => {
+  // Radix Select cần các API bố cục mà jsdom không có.
+  HTMLElement.prototype.scrollIntoView = () => undefined;
+  HTMLElement.prototype.hasPointerCapture = () => false;
+  HTMLElement.prototype.releasePointerCapture = () => undefined;
+});
 
 describe('onboarding feedback and completion receipt', () => {
   it('keeps the flag false and dialog open while the completion receipt is pending', async () => {
@@ -107,12 +117,28 @@ describe('onboarding feedback and completion receipt', () => {
     expect((price as HTMLInputElement).value).toBe('abc');
     expect(document.activeElement).toBe(price);
   });
+  // Đợt 1b (06/12/2026): toà đầu tiên phải có «Khu vực (quận cũ)» — trước đây ghi `district` rỗng.
+  it('requires Khu vực (quận cũ) before creating the first building and sends the chosen name', async () => {
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu' }));
+    fireEvent.change(screen.getByLabelText(/Tên toà nhà/), { target: { value: 'Nhà A' } });
+    create();
+    const khuVuc = screen.getByRole('combobox', { name: /Khu vực \(quận cũ\)/ });
+    await waitFor(() => expect(khuVuc.getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByRole('alert').textContent).toContain('Chọn Khu vực (quận cũ)');
+    expect(io.building).not.toHaveBeenCalled();
+    chooseKhuVuc('Quận Gò Vấp');
+    create();
+    await waitFor(() => expect(io.building).toHaveBeenCalledTimes(1));
+    expect(io.building.mock.calls[0]![0]).toMatchObject({ name: 'Nhà A', district: 'Quận Gò Vấp' });
+  });
   it('does not advance or erase the building draft after a create rejection', async () => {
     io.building.mockRejectedValue({ code: '42501' });
     await mount();
     fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu' }));
     const name = screen.getByLabelText(/Tên toà nhà/);
     fireEvent.change(name, { target: { value: 'Nhà A' } });
+    chooseKhuVuc('Quận Gò Vấp');
     create();
     await waitFor(() => expect(io.building).toHaveBeenCalledTimes(1));
     expect((name as HTMLInputElement).value).toBe('Nhà A');
