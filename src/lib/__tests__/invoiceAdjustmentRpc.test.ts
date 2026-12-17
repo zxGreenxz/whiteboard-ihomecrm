@@ -53,3 +53,11 @@ it('does not expose a raw permission or network error to the user', async () => 
   rpc.mockRejectedValueOnce(new TypeError('Failed to fetch internal URL'));
   await expect(adjustInvoice(request)).rejects.toMatchObject({ kind: 'internal' });
 });
+// Cửa «Điều chỉnh hoá đơn» với hoá đơn lệch cơ cấu (55000 của adjust_invoice_v2): KHÔNG rơi về câu chung
+// «Chưa xác định được nguyên nhân» — lỗi mang nguyên câu nghiệp vụ của máy chủ (form còn chặn trước bằng
+// adjustmentBlockerMessage 'debt_source_mismatch'). Chốt hành vi này để thay đổi về sau phải có chủ ý.
+it('keeps the specific reconciliation reason for an unreconciled invoice instead of the generic fallback', async () => {
+  const message = 'Cơ cấu hóa đơn chưa đối soát; cần kiểm tra kế toán trước khi điều chỉnh';
+  rpc.mockResolvedValue({ data: null, error: { code: '55000', message } });
+  await expect(adjustInvoice(request)).rejects.toMatchObject({ kind: 'constraint', message });
+});

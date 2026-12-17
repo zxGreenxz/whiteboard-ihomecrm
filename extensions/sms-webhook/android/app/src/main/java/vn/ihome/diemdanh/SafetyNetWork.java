@@ -14,6 +14,8 @@ import org.json.JSONObject;
 
 import java.util.concurrent.TimeUnit;
 
+import vn.ihome.cuocgoi.CallFeature;
+
 /** Periodic repair: re-arms a lost alarm and tells the server how this phone is doing. */
 public final class SafetyNetWork extends Worker {
     private static final String TAG = "DiemDanhSafetyNet";
@@ -42,6 +44,8 @@ public final class SafetyNetWork extends Worker {
             SlotScheduler.ensureArmed(context);
             new QueueStore(context).prune();
             reportDeviceState(context, state);
+            // Catches up on calls a missed trigger left behind; it never throws, so check-in is unaffected.
+            CallFeature.heal(context);
             return Result.success();
         } catch (Exception error) {
             Log.w(TAG, "safety net failed: " + error.getClass().getSimpleName());
@@ -49,9 +53,10 @@ public final class SafetyNetWork extends Worker {
         }
     }
 
-    static void reportDeviceState(Context context, CheckinSettings.State state) throws Exception {
+    /** Public for the call screen, which reports the moment the person turns the call log on or off. */
+    public static void reportDeviceState(Context context, CheckinSettings.State state) throws Exception {
         String recordedAt = CheckinPolicy.formatInstant(state.correctedNow());
-        JSONObject event = CheckinPolicy.stateEvent(state.deviceId, recordedAt, DeviceHealth.snapshot(context, state.paused));
+        JSONObject event = CheckinPolicy.stateEvent(state.deviceId, recordedAt, DeviceHealth.snapshot(context, state));
         new QueueStore(context).enqueueDeviceState(state, event.getString("id"), event.toString());
         DeliveryWork.schedule(context);
     }

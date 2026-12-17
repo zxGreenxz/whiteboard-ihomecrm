@@ -33,6 +33,7 @@ import {
   PARTS_GRID,
 } from '@/components/reports/IncomeBreakdown';
 import { Eyebrow, SectionCard } from './SettlementParts';
+import { ReviewSummary, VoucherReview } from './SettlementVoucherReview';
 import { VoucherBreakdown, type GroupKey } from './VoucherBreakdown';
 
 type Side = SettlementVoucher['side'];
@@ -162,10 +163,11 @@ function VoucherRow({ v, mode, periodMonth, bookCodes, layout }: {
   // Ngày và mã phiếu thu nằm ở tooltip. Sổ thu hiển thị trực tiếp dưới dòng.
   const accountLabel = incomeAccountLabel(v.account_name, mode === 'admin' ? v.account_code : null);
   const rowTitle = income ? `${mode === 'admin' ? (v.name ?? name) : name} — ${meta} · ${accountLabel}` : undefined;
-  const accountEl = income && (
-    <p className="text-[11.5px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-      Sổ thu · {accountLabel}
-    </p>
+  const accountEl = (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
+      {income ? <span>Sổ thu · {accountLabel}</span> : <span>{meta}<SideBadge side={v.side} /></span>}
+      <VoucherReview review={v.review} label={`${v.code ?? name} · ${formatVND(v.amount)}`} />
+    </div>
   );
   // giảm trừ / nợ cũ của hoá đơn: ngay dưới tổng tiền, chỉ số gọn (chủ nhắn 26/10/2026)
   const adjust = v.parts ? invoiceAdjustmentsText(v.parts) : '';
@@ -224,9 +226,6 @@ function VoucherRow({ v, mode, periodMonth, bookCodes, layout }: {
       {amount}
       <div className="col-span-2 col-start-2 min-w-0">
         {accountEl}
-        {!income && (
-          <p className="text-[11.5px] text-muted-foreground">{meta}<SideBadge side={v.side} /></p>
-        )}
         {linesEl}
         {noteEl && <div className="mt-0.5">{noteEl}</div>}
       </div>
@@ -468,6 +467,7 @@ export function SettlementCashTab({ st, mode, narrow, roomData = null, bookCodes
 
   return (
     <div className="flex flex-col gap-3">
+      <ReviewSummary rows={pnl} />
       {narrow && (
         <div className="flex gap-2" role="group" aria-label="Chọn danh sách">
           {(['INCOME', 'EXPENSE'] as const).map((k) => {

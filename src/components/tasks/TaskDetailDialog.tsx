@@ -19,7 +19,7 @@ import { TestMediaPlaceholder } from '@/components/ui/test-media-placeholder';
 import { StorageImage } from "@/components/ui/storage-image";
 import type { JobWithRelations } from "@/types/jobs";
 import { getStatusColor, getStatusLabel } from "@/lib/jobValidation";
-import MaterialUsageSection from "@/components/materials/MaterialUsageSection";
+import { JobMaterials } from "./JobMaterials";
 
 interface TaskDetailDialogProps {
   open: boolean;
@@ -388,7 +388,7 @@ export default function TaskDetailDialog({
                   )}
                 </div>
 
-                <MaterialUsageSection jobId={job.id} />
+                <JobMaterials id={job.id} />
 
                 {attachments.length > 0 && (
                   <div>
@@ -497,7 +497,7 @@ export default function TaskDetailDialog({
                 )}
               </div>
 
-              <MaterialUsageSection jobId={job.id} className="mt-3" />
+              <div className="mt-3"><JobMaterials id={job.id} /></div>
 
               {attachments.length > 0 && (
                 <div className="mt-3">

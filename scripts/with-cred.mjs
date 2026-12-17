@@ -14,6 +14,8 @@
 // AN TOÀN
 //   - Giá trị chỉ vào env của tiến trình con; không in, không ghi file, không lên argv.
 //   - Biến đã có trong env THẮNG vault (CI chỉ có env — hành vi không đổi).
+//   - GH_TOKEN=@gh-cli dùng phiên github.com cho ci:wait và promote:production.
+//     Các lệnh gh dùng trực tiếp kho của CLI. Lệnh khác không nhận token của CLI.
 //   - Thư mục làm việc giữ nguyên (gọi qua npm thì là thư mục đã gõ lệnh: INIT_CWD).
 //   - Mã thoát của lệnh con được trả lại nguyên vẹn.
 //   - Thiếu biến nào thì chỉ in TÊN ra stderr.
@@ -24,12 +26,12 @@
 //   cách, `%`, `&`, `^` riêng lẻ đều qua đúng (có test). Cần chắc chắn thì gọi thẳng
 //   `node <script>` thay vì qua shim .cmd.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { credentialChoTienTrinhCon } from './lib/vault.mjs';
+import { credentialChoTienTrinhCon, REPO_ROOT } from './lib/vault.mjs';
 
 // cmd.exe: ký tự đặc biệt phải thoát bằng `^` (cùng thuật toán với cross-spawn).
 const KY_TU_DAC_BIET_CMD = /([()\][%!^"`<>&|;, *?])/g;
@@ -108,6 +110,38 @@ export function maThoat(code, signal) {
   return so ? 128 + so : 1;
 }
 
+// Hai script này gọi REST bằng fetch và cần GH_TOKEN trong env của tiến trình con.
+function canTokenGitHub([lenh, arg, ten, tiep], env) {
+  const cwd = thuMucLamViec(env);
+  if (['npm', 'npm.cmd'].includes(lenh)) {
+    // Không cấp token cho package khác qua INIT_CWD hoặc --prefix.
+    return resolve(cwd) === REPO_ROOT && ['run', 'run-script'].includes(arg) &&
+      ['ci:wait', 'promote:production'].includes(ten) && (tiep === undefined || tiep === '--');
+  }
+  if (!['node', 'node.exe', process.execPath].includes(lenh) || !arg) return false;
+  const script = resolve(cwd, arg);
+  return ['ci-wait.mjs', 'promote-to-production.mjs'].some((file) => script === join(REPO_ROOT, 'scripts', file));
+}
+
+export function credentialChoLenh(argv, { env = process.env, run = spawnSync } = {}) {
+  const ketQua = credentialChoTienTrinhCon({ env });
+  const { them } = ketQua;
+  if (them.GH_TOKEN !== '@gh-cli') return ketQua;
+  delete them.GH_TOKEN;
+  if (!canTokenGitHub(argv, env)) return ketQua;
+
+  const r = run('gh', ['auth', 'token', '--hostname', 'github.com'], {
+    env: { ...env, GH_PROMPT_DISABLED: '1' }, encoding: 'utf8', timeout: 10_000,
+    stdio: ['ignore', 'pipe', 'ignore'], shell: false, windowsHide: true,
+  });
+  const token = r.stdout?.trim();
+  if (r.status !== 0 || !token || /\s/.test(token)) {
+    throw new Error('Không lấy được GH_TOKEN từ GitHub CLI. Kiểm tra gh auth login --hostname github.com.');
+  }
+  them.GH_TOKEN = token;
+  return ketQua;
+}
+
 export function chay(argv, { env = process.env } = {}) {
   if (argv.length === 0 || argv[0] === '--help' || argv[0] === '-h') {
     console.error('Cách dùng: npm run with-cred -- <lệnh> [đối số…]');
@@ -115,7 +149,14 @@ export function chay(argv, { env = process.env } = {}) {
     console.error('từ vault vào env của lệnh con (biến đã có trong env được giữ nguyên).');
     return Promise.resolve(2);
   }
-  const { them, thieu } = credentialChoTienTrinhCon({ env });
+  let credentials;
+  try {
+    credentials = credentialChoLenh(argv, { env });
+  } catch (error) {
+    console.error(`with-cred: ${error.message}`);
+    return Promise.resolve(3);
+  }
+  const { them, thieu } = credentials;
   if (thieu.length) console.error(`with-cred: không có trong env lẫn vault: ${thieu.join(', ')}`);
   const cwd = thuMucLamViec(env);
   const envCon = { ...env, ...them };

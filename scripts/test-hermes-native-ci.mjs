@@ -15,8 +15,10 @@ process.umask(0o077);
 for (const file of [
   'worker/deploy/native-deployment.test.mjs',
   ...['bridge.test.mjs', 'bridge-media.test.mjs', 'journal.test.mjs', 'operator.test.mjs', 'operator-reconcile.test.mjs',
-    'quarantine-release.test.mjs', 'upstream.test.mjs']
+    'quarantine-release.test.mjs', 'upstream.test.mjs', 'adapter-statement.test.mjs']
     .map(name => `infra/hermes-zalo-native/${name}`),
+  // Bot Zalo Đợt 4: tin phiếu chi lẻ chữ + ảnh đi cùng một sự kiện.
+  'infra/hermes-zalo-native/bridge-expense-photos.test.mjs',
 ]) {
   const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-timeout=120000',
     file], { encoding: 'utf8', timeout: 180000, maxBuffer: 1024 * 1024 });

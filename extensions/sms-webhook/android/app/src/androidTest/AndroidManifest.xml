@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      Test APK only, never the app. Where the shell user may not write the emulator's call log
+      (seen on Android 10: `content insert` leaves no row), CuocGoiDeviceTest adds its synthetic
+      rows through CallLogSeeder, which runs in this package's own process with this permission.
+    -->
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
+
+    <application>
+        <provider
+            android:name="vn.ihome.cuocgoi.CallLogSeeder"
+            android:authorities="${applicationId}.callseed"
+            android:exported="true" />
+    </application>
+</manifest>

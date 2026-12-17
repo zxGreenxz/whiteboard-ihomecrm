@@ -78,6 +78,8 @@ Bí mật chỉ đi từ stdout của helper này vào stdin của helper kia qu
 
 Hồ sơ mới nhận: `config.yaml` từ khuôn [`khuon/config.yaml`](khuon/config.yaml) (không có bí mật); `SOUL.md` chép từ hồ sơ khuôn **đang cài trên máy chủ**. Hai plugin (`ihome-zalo-native`, `ihome-session-reset`) lấy từ **bản phát hành đang chạy công cụ** (thư mục của root, không trợ lý nào ghi được), nhưng chỉ khi trùng từng byte với bản đang cài ở hồ sơ khuôn; lệch thì `them-nguoi` dừng với `plugin_lech_khuon`. Như vậy mọi trợ lý chạy cùng một bản với trợ lý của chủ, và mã chép sang người khác không bao giờ lấy từ thư mục mà một trợ lý ghi được. Muốn nâng plugin: chép bản của bản phát hành vào hồ sơ khuôn trước (rồi tạo lại container của chủ), sau đó mới thêm người; các home đã có phải chép tay (chưa có lệnh riêng). Trong `.env` chỉ có khoá dùng chung nêu ở `template.sharedEnvKeys` (khoá nhà cung cấp model) và năm biến kênh của chính người đó. Mã CRM và token kênh của hồ sơ khuôn không bao giờ được chép sang.
 
+Đổi khuôn không chạm hồ sơ đã gieo: `helper-home.mjs seed` chỉ ghi `config.yaml` một lần (có dấu `.ihome-fleet-seeded` thì bỏ qua), `tao-lai-sidecar` chỉ dựng lại container, bộ ghi mã và `deploy.sh` giữ các khoá khác của `config.yaml`. Hồ sơ dựng trước khi khuôn có `display.busy_ack_enabled: false` (tắt câu báo bận tiếng Anh, Đợt 5 09/12/2026) phải thêm tay dòng `  busy_ack_enabled: false` ngay dưới `display:` trong `config.yaml` của hồ sơ rồi khởi động lại container của hồ sơ đó; `go-nguoi` rồi `them-nguoi` lại sẽ gieo từ khuôn mới.
+
 ## Chuẩn bị một lần trên máy chủ
 
 1. Bản phát hành connector chứa `infra/hermes-fleet` đã chuyển `current` (theo runbook phát hành hiện có).

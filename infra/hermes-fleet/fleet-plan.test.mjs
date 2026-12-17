@@ -137,6 +137,8 @@ test('khuôn trong repo: cửa nội bộ được đặt sẵn server không m�
   assert.equal(internal.gateway.standalone, true);
   assert.deepEqual(internal.plugins.enabled, ['ihome-session-reset', 'ihome-zalo-native']);
   assert.equal(internal.skills, undefined);                                        // khối skills do deploy.sh nối
+  // Đợt 5 lời thoại: tin đến lúc bận xếp hàng, không gửi câu báo bận tiếng Anh (boolean false, qua được bộ đọc JSON_SCHEMA).
+  assert.deepEqual(internal.display, { busy_input_mode: 'queue', busy_ack_enabled: false });
   const external = yaml.load(renderProfileConfig(template(), { route: mcpRoute('https://crm-hermes.example.test/mcp') }));
   assert.equal(external.mcp_servers, undefined);                                   // đường https: bộ ghi mã tự tạo server `crm`
   const route = mcpRoute('http://172.17.0.1:8740/mcp');

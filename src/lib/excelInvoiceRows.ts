@@ -17,6 +17,7 @@ import type { InvoiceFormData, PreviousDebtSource } from "@/types/invoice";
 import { previewInvoiceRentSupport, invoiceRentSupportContextSchema } from './invoiceRentSupport';
 import type { SupportCustomerSchedule } from './rentSupport';
 import { isCaptureBackedSource, meterSourceReference, type MeterBillingSource } from './meter-capture/types';
+import { FinancialWorkflowError } from './financialWorkflowError';
 
 // ── Kiểu dữ liệu ─────────────────────────────────────────────────────────────
 export interface ExcelRowData {
@@ -58,9 +59,15 @@ export interface ExcelRowData {
   discount_notes: string;
   applied_credit: number;
   credit_balance: number;
+  /** Nợ cũ do máy tính (tổng `previous_debt_sources`); không gõ tay. */
   previous_debt: number;
   previous_debt_sources: PreviousDebtSource[];
+  /** Người lập đã bỏ nợ cũ khỏi hoá đơn này: nợ cũ về 0 và gửi nguồn rỗng (nguồn máy tính vẫn giữ để xem lại). */
   previous_debt_overridden: boolean;
+  /** Khoản thu thêm của kỳ (đồng, ≥ 0): một dòng «Khoản thu thêm» như form lẻ, không chia theo ngày. Quản lý tự gõ mỗi tháng. */
+  extra_amount: number;
+  /** Nội dung khoản thu thêm — bắt buộc khi có số tiền. */
+  extra_note: string;
   period_start_date: string | null;
   period_end_date: string | null;
   selected: boolean;
@@ -351,6 +358,8 @@ export function buildExcelRows(args: {
         previous_debt: previousDebt,
         previous_debt_sources: previousDebtSources,
         previous_debt_overridden: false,
+        extra_amount: 0,
+        extra_note: "",
         period_start_date: null,
         period_end_date: null,
         selected: true,
@@ -386,12 +395,63 @@ export function reresolveRowPricing(
 }
 
 // ── 9. Tổng tiền preview 1 dòng (prorate nếu có period) ──────────────────────
+/** Số thu thêm được cộng vào tổng/dòng hoá đơn; số không hợp lệ không cộng (đã báo ở excelExtraChargeError). */
+export function excelExtraAmount(r: Pick<ExcelRowData, "extra_amount">): number {
+  const amount = r.extra_amount ?? 0;
+  return Number.isSafeInteger(amount) && amount > 0 ? amount : 0;
+}
+
 export function computeExcelRowTotal(r: ExcelRowData): number {
   const days = calcProratedDays(r.period_start_date, r.period_end_date);
   const rent = r.transferPeriodRent ?? (days > 0 ? prorateAmount(r.rent_price, days) : r.rent_price);
   const water = days > 0 ? prorateAmount(r.water_amount, days) : r.water_amount;
   const pdv = days > 0 ? prorateAmount(r.pdv_amount, days) : r.pdv_amount;
-  return rent + r.electric_amount + water + pdv - r.discount + (r.previous_debt || 0);
+  // Thu thêm không chia theo ngày (cùng luật dòng «Khoản thu thêm» của form lẻ).
+  return rent + r.electric_amount + water + pdv + excelExtraAmount(r) - r.discount + (r.previous_debt || 0);
+}
+
+// ── 9b. Chốt chặn đầu vào trước khi tạo hoá đơn ──────────────────────────────
+/** Lỗi của cột Thu thêm (hiện ngay tại dòng; chặn tạo dòng đó). */
+export function excelExtraChargeError(r: Pick<ExcelRowData, "extra_amount" | "extra_note">): string | undefined {
+  const amount = r.extra_amount ?? 0;
+  if (!Number.isSafeInteger(amount) || amount < 0) return "Số tiền thu thêm phải là số nguyên đồng, không âm.";
+  if (amount > 0 && !(r.extra_note ?? "").trim()) return "Nhập nội dung thu thêm (VD: phí gửi xe).";
+  return undefined;
+}
+
+const DEBT_SOURCE_AMOUNT_TEXT = /^[-+]?[0-9]+([.][0-9]+)?$/;
+/**
+ * Tổng nguồn nợ cũ theo ĐÚNG `app_private.invoice_component_basis_v1` (migration 20261112120719): chỉ cộng nguồn
+ * `invoice`/`deposit`; nguồn có loại khác, số tiền không phải số hoặc âm là không hợp lệ (trả null). Số JSON hữu hạn luôn
+ * thành số ở máy chủ; chuỗi phải đúng dạng số thập phân. Nguồn thiếu loại không hỏng nhưng không được cộng (như máy chủ).
+ */
+export function previousDebtSourceTotal(sources: readonly unknown[]): number | null {
+  let total = 0;
+  for (const source of sources) {
+    if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+    const { type, amount } = source as { type?: unknown; amount?: unknown };
+    const value = typeof amount === "number" ? (Number.isFinite(amount) ? amount : null)
+      : typeof amount === "string" && DEBT_SOURCE_AMOUNT_TEXT.test(amount) ? Number(amount) : null;
+    const kind = type == null ? null : typeof type === "string" ? type : JSON.stringify(type);
+    if (value === null || value < 0 || (kind !== null && kind !== "invoice" && kind !== "deposit")) return null;
+    if (kind !== null) total += value;
+  }
+  return total;
+}
+
+/**
+ * Nợ cũ gửi đi phải khớp nguồn gửi đi (sai số dưới 0,01), không thì máy chủ ghi hoá đơn với cơ cấu bất thường
+ * (PREVIOUS_DEBT_SOURCES_DO_NOT_RECONCILE) và trigger thu tiền từ chối mọi lần thu (55000 INVOICE_COMPONENT_MISMATCH).
+ */
+export function previousDebtReconcileError(r: Pick<ExcelRowData, "previous_debt" | "previous_debt_sources" | "previous_debt_overridden">): string | undefined {
+  const debt = Number(r.previous_debt) || 0;
+  const total = previousDebtSourceTotal(r.previous_debt_overridden ? [] : (r.previous_debt_sources ?? []));
+  if (total === null) return "Nguồn nợ cũ của phòng không hợp lệ nên hoá đơn tạo ra sẽ không thu được tiền. Bấm ↻ ở ô Nợ cũ để tải lại nợ cũ máy tính.";
+  if (Math.abs(total - debt) >= 0.01) {
+    const money = (n: number) => `${n.toLocaleString("vi-VN")}đ`;
+    return `Nợ cũ ${money(debt)} không khớp các khoản nợ máy tính (${money(total)}) nên hoá đơn tạo ra sẽ không thu được tiền. Bấm ↻ ở ô Nợ cũ để lấy lại số máy tính; thiếu tiền kỳ trước thì thêm ở cột Thu thêm.`;
+  }
+  return undefined;
 }
 
 /** Replace only the support portion when month/revenue changes; preserve edits. */
@@ -501,10 +561,44 @@ export function buildInvoiceItems(
       sort_order: order++,
     });
   }
+  // Thu thêm = đúng dạng dòng «Khoản thu thêm» của form lẻ (useInvoiceEntry: OTHER + REVENUE, SL 1, đơn giá = số tiền),
+  // không chia theo ngày, không gắn kỳ.
+  const extraAmount = excelExtraAmount(row);
+  if (extraAmount > 0) {
+    items.push({
+      service_id: null,
+      type: "OTHER",
+      accounting_class: "REVENUE",
+      description: (row.extra_note ?? "").trim(),
+      unit_price: extraAmount,
+      quantity: 1,
+      coefficient: 1,
+      sort_order: order++,
+    });
+  }
   return items;
 }
 
+/**
+ * Payload tạo hoá đơn của một dòng, KÈM chốt chặn đầu vào: thiếu nội dung thu thêm, hoặc nợ cũ không khớp nguồn
+ * theo công thức máy chủ ⇒ ném lỗi tiếng Việt (FinancialWorkflowError để biên nhận dòng hiện đúng câu) thay vì tạo
+ * hoá đơn không thu được.
+ */
 export function buildInvoiceFormData(
+  row: ExcelRowData,
+  ctx: SubmitContext,
+  requestId?: string,
+): InvoiceFormData {
+  const inputError = excelExtraChargeError(row) ?? previousDebtReconcileError(row);
+  if (inputError) throw new FinancialWorkflowError(inputError, "failure", []);
+  return buildInvoiceFormDataForQuote(row, ctx, requestId);
+}
+
+/**
+ * Như buildInvoiceFormData nhưng chưa qua chốt chặn đầu vào — CHỈ để báo giá hỗ trợ khi người dùng đang gõ (ví dụ
+ * đã gõ số thu thêm, chưa gõ nội dung). Không dùng để ghi.
+ */
+export function buildInvoiceFormDataForQuote(
   row: ExcelRowData,
   ctx: SubmitContext,
   requestId?: string,
@@ -534,8 +628,7 @@ export function buildInvoiceFormData(
     electricity_prev_overridden: row.prev_reading_overridden,
     prepaid_amount: 0,
     previous_debt: row.previous_debt || 0,
-    // Nếu user đã chỉnh tay → clear sources để DB trigger KHÔNG cascade-paid
-    // sai (amount không còn khớp tổng sources). User tự đánh dấu HĐ cũ nếu muốn.
+    // Người lập bỏ nợ cũ khỏi hoá đơn này (về 0) → gửi nguồn rỗng để DB trigger KHÔNG cascade-paid hoá đơn cũ.
     previous_debt_sources: row.previous_debt_overridden ? [] : (row.previous_debt_sources ?? []),
     notes: null,
     items: buildInvoiceItems(row, ctx),

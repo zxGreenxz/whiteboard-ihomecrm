@@ -1,6 +1,6 @@
 // Màn 1 — «Ngày hôm nay» của cả đội, cho Chủ công ty/super admin.
 import { Link } from "react-router-dom";
-import { AlertTriangle, BarChart3, ChevronRight, Clock, MapPin, Settings2 } from "lucide-react";
+import { AlertTriangle, BarChart3, ChevronRight, Clock, MapPin, PhoneCall, Settings2 } from "lucide-react";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { Card, CardTitle, PersonAvatar, StaffHeader, StaffShell, StatTile, StatusPill } from "@/components/staff-day/StaffShell";
 import { PersonPicker } from "@/components/staff-day/PersonPicker";
@@ -69,6 +69,17 @@ function MemberCard({ member, todayKey }: { member: StaffTeamMember; todayKey: s
         />
       </div>
 
+      {member.full_required != null && (
+        <Link to={route} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+          <b className={member.full_required ? "text-red-700" : "text-emerald-700"}>FULL bắt buộc còn {member.full_required}</b>
+          <span className="text-blue-700">Ghép FULL {member.full_combined ?? 0} →</span>
+        </Link>
+      )}
+      {member.full_notes?.map((n,i) => (
+        <p key={i} className="break-words rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+          <b>{n.building} · {n.early ? "Đã xin hẹn FULL ngày mai" : "Đã báo vướng FULL"}</b> · {n.note}
+        </p>
+      ))}
       {mock ? (
         <div className="flex items-center gap-2 text-[13px] font-medium text-red-700">
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -83,6 +94,7 @@ function MemberCard({ member, todayKey }: { member: StaffTeamMember; todayKey: s
         </div>
       ) : null}
 
+      <Link to={`/my-day?ke-hoach=${member.user.id}`} className={`${linkBase} bg-emerald-50 text-emerald-800`}>Kế hoạch & giao việc</Link>
       <div className="flex gap-2">
         <Link to={route} className={`${linkBase} bg-primary text-primary-foreground`}>Hiện tại</Link>
         <Link to={`${route}/hanh-trinh`} className={`${linkBase} border bg-white`}>Hành trình</Link>
@@ -113,6 +125,7 @@ export default function TeamDayPage() {
         }
       />
       <PersonPicker active="team" />
+      <Link className="block rounded-xl border bg-white p-3 text-sm font-semibold text-emerald-800" to="/my-day?giao=1">Giao nhận việc và xem kết quả →</Link>
       <LeaveApprovalCard />
 
       <QueryRegion label="việc của cả đội" skeleton="list" rows={4} queries={[query]}>
@@ -150,6 +163,11 @@ export default function TeamDayPage() {
           <Link to="/my-day/diem-danh/cai-dat" className="flex items-center gap-2.5 rounded-xl border bg-white px-3.5 py-3 text-[13px] font-semibold">
             <Settings2 className="h-[18px] w-[18px] text-primary" aria-hidden="true" />
             Cài đặt điểm danh tự động
+            <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
+          </Link>
+          <Link to="/my-day/cuoc-goi" className="flex items-center gap-2.5 rounded-xl border bg-white px-3.5 py-3 text-[13px] font-semibold">
+            <PhoneCall className="h-[18px] w-[18px] text-primary" aria-hidden="true" />
+            Nhật ký cuộc gọi
             <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
           </Link>
           <p className="text-center text-[11px] text-muted-foreground">Tự làm mới 30 giây/lần</p>

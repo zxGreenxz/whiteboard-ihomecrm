@@ -12,6 +12,7 @@ import android.os.PowerManager;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import vn.ihome.cuocgoi.CallFeature;
 import vn.ihome.smsgateway.BuildConfig;
 
 /** Reads the device conditions that decide whether a slot can be captured. */
@@ -58,8 +59,11 @@ final class DeviceHealth {
         return value < 0 || value > 100 ? null : Integer.valueOf(value);
     }
 
-    /** The "device" block of location.ping and device.state. */
-    static JSONObject snapshot(Context context, boolean paused) throws JSONException {
+    /**
+     * The "device" block of location.ping and device.state. The call log adds its optional key only
+     * when the stored settings show a server that knows it; an older server gets the 2.0.0 block.
+     */
+    static JSONObject snapshot(Context context, CheckinSettings.State state) throws JSONException {
         PowerManager power = context.getSystemService(PowerManager.class);
         BatteryManager battery = context.getSystemService(BatteryManager.class);
         Integer percent = batteryPct(context);
@@ -72,7 +76,8 @@ final class DeviceHealth {
         block.put("locationPermission", locationPermission(context));
         block.put("batteryOptimizationIgnored", batteryOptimizationIgnored(context));
         block.put("exactAlarmAllowed", exactAlarmAllowed(context));
-        block.put("paused", paused);
+        block.put("paused", state.paused);
+        CallFeature.describeDevice(context, state, block);
         return block;
     }
 

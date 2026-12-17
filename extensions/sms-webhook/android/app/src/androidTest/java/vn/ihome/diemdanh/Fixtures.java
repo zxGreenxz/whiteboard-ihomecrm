@@ -94,14 +94,19 @@ final class Fixtures {
      * while the screen is still blank, and the app's own files vanish when AGP uninstalls it.
      */
     static void screenshot(UiAutomation automation, String name) throws IOException {
+        screenshotFile(automation, "diemdanh-" + name);
+    }
+
+    /** {@code file} is the whole name without .png, as ci-device.sh lists it. */
+    static void screenshotFile(UiAutomation automation, String file) throws IOException {
         long deadline = SystemClock.uptimeMillis() + 15_000L;
         boolean drawn = screenHasContent(automation);
         while (!drawn && SystemClock.uptimeMillis() < deadline) {
             SystemClock.sleep(200L);
             drawn = screenHasContent(automation);
         }
-        assertTrue("Nothing was drawn on screen for " + name, drawn);
-        shell(automation, "screencap -p /data/local/tmp/diemdanh-" + name + ".png");
+        assertTrue("Nothing was drawn on screen for " + file, drawn);
+        shell(automation, "screencap -p /data/local/tmp/" + file + ".png");
     }
 
     private static boolean screenHasContent(UiAutomation automation) {

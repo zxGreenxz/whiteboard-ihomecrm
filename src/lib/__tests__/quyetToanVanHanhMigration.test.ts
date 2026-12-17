@@ -830,6 +830,126 @@ describe("thanh toán và số còn lại", () => {
   });
 });
 
+describe("link kế toán đối soát từng khoản thu chi", () => {
+  const jan = "2025-01-01", feb = "2025-02-01";
+  const create = "public.landlord_accountant_link_create_v1($1,$2)";
+  const check = "public.landlord_voucher_check_v1($1,$2::date,$3,$4)";
+  const visible = "public.landlord_set_month_visible_v1($1,$2::date,$3)";
+  const page = "public.landlord_settlement_public_v1($1,$2::date)";
+  const read = async (token: string, month = jan) => settlementPublicSchema.parse(await rpc(page, [token, month]));
+  async function setup() {
+    await asUser(CHU_A);
+    const { token: owner } = await rpc<{ token: string }>("public.landlord_share_link_create_v1($1, 'Kế toán')", [TOA_A]);
+    await asPostgres();
+    for (const file of [
+      "20261203100406_quyet_toan_thu_theo_so_quy.sql",
+      "20261203142609_quyet_toan_link_ten_so_thu.sql",
+      "20261204015245_chon_thang_quyet_toan_cho_chu_nha.sql",
+      "20261216064313_quyet_toan_ke_toan_kiem_thu_chi.sql",
+    ]) {
+      const sql = readFileSync(join(MIG_DIR, file), "utf8").replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
+      await chay(sql);
+      await chay(sql);
+    }
+    await asUser(CHU_A);
+    await rpc(visible, [TOA_A, jan, true]);
+    await rpc(visible, [TOA_A, feb, true]);
+    const { token } = await rpc<{ token: string }>(create, [TOA_A, "  Mai  "]);
+    return { token, owner };
+  }
+
+  it("phân quyền cấp link, kiểm phiếu và xác nhận bàn giao kể cả tháng đã chốt", async () => {
+    await trongGiaoDich(async () => {
+      const { token, owner } = await setup();
+      await expectLoi(`SELECT ${create}`, [TOA_A, "  "], "22023");
+      const links = shareLinksSchema.parse(await rpc("public.landlord_share_links_v1($1)", [TOA_A]));
+      expect(links.find(l => l.token === token)?.accountant_name).toBe("Mai");
+      expect(links.find(l => l.token === owner)?.accountant_name).toBeNull();
+      await chot(feb);
+      for (const actor of [NHAN_VIEN_A, CHU_B, null]) {
+        await asUser(actor);
+        await expectLoi(`SELECT ${create}`, [TOA_A, "B"], "42501");
+        await expectLoi("SELECT * FROM app_private.landlord_voucher_checks", [], "42501");
+      }
+      const overview = await read(token, feb);
+      const key = overview.month!.statement!.vouchers[0].review!.key;
+      await expectLoi(`SELECT ${check}`, [owner, feb, key, true], "42501");
+      await expectLoi(`SELECT ${XAC_NHAN}`, [token, feb, 1, null], "P0002");
+      await rpc(check, [token, feb, key, true]);
+      const result = await read(owner, feb);
+      expect(result.month!.statement!.vouchers[0].review!.checked?.name).toBe("Mai");
+      expect(result.month!.statement!.totals).toEqual(overview.month!.statement!.totals);
+      expect(result.month!.confirmation).toBeNull();
+      expect((await rpc(XAC_NHAN, [owner, feb, 1, null])).status).toBe("CONFIRMED");
+    });
+  });
+
+  it("giữ đúng người kiểm thu và chi trên link cũ và PIN, không ghi đè khi trùng tên", async () => {
+    await trongGiaoDich(async () => {
+      const { token, owner } = await setup();
+      const { token: other } = await rpc<{ token: string }>(create, [TOA_A, "Mai"]);
+      const { phien } = await linkVaPhien();
+      const data = await read(token);
+      expect(data.accountant).toEqual({ name: "Mai", own_keys: [] });
+      const rows = data.month!.statement!.vouchers;
+      expect(rows.filter(v => v.status !== "APPROVED" || v.group !== "PNL").every(v => !v.review)).toBe(true);
+      const keys = ["INCOME", "EXPENSE"].map(type => rows.find(v => v.type === type && v.review)!.review!.key);
+      for (const key of keys) {
+        expect(await rpc(check, [token, jan, key, true])).toEqual({ key, checked: true });
+        await rpc(check, [token, jan, key, true]);
+        for (const value of [true, false]) await expectLoi(`SELECT ${check}`, [other, jan, key, value], "PT409");
+      }
+      expect((await read(token)).accountant!.own_keys.sort()).toEqual([...keys].sort());
+      expect((await read(other)).accountant!.own_keys).toEqual([]);
+      const publicPage = await read(owner);
+      expect(publicPage.accountant).toBeNull();
+      const portal = portalPayloadSchema.parse(await rpc(TRANG, ["agiang", phien, null, jan]));
+      for (const p of [publicPage, portal]) {
+        const checked = p.month!.statement!.vouchers.filter(v => v.review?.checked);
+        expect(checked.map(v => v.review?.checked?.name)).toEqual(["Mai", "Mai"]);
+        expect(JSON.stringify(p)).not.toContain(token);
+        expect(checked.every(v => !v.id)).toBe(true);
+      }
+      await rpc(check, [token, jan, keys[0], false]);
+      expect((await read(token)).accountant!.own_keys).toEqual([keys[1]]);
+      await asUser(CHU_A);
+      await rpc("public.landlord_share_link_revoke_v1($1)", [token]);
+      await asUser(null);
+      await expectLoi(`SELECT ${check}`, [token, jan, keys[1], false], "42501");
+      expect(await rpc(page, [token, jan])).toBeNull();
+      expect((await read(owner)).month!.statement!.vouchers.filter(v => v.review?.checked)).toHaveLength(1);
+    });
+  });
+
+  it("chặn tháng ẩn, sai kỳ, sai toà và dòng đã đổi tiền. Dấu cũ không chuyển sang số mới", async () => {
+    await trongGiaoDich(async () => {
+      const { token } = await setup();
+      await asUser(null);
+      const key = (await read(token, feb)).month!.statement!.vouchers.find(v => v.type === "EXPENSE")!.review!.key;
+      await expectLoi(`SELECT ${check}`, [token, jan, key, true], "PT409");
+      await rpc(check, [token, feb, key, true]);
+      await asPostgres();
+      await db.query("UPDATE public.income_expense_items SET amount = amount + 100 WHERE income_expense_id = $1", [PHIEU_LO_CHI]);
+      await db.query("UPDATE public.income_expenses SET total_amount = total_amount + 100 WHERE id = $1", [PHIEU_LO_CHI]);
+      await asUser(null);
+      await expectLoi(`SELECT ${check}`, [token, feb, key, true], "PT409");
+      const changed = (await read(token, feb)).month!.statement!.vouchers.find(v => v.type === "EXPENSE")!.review!;
+      expect(changed.key).not.toBe(key);
+      expect(changed.checked).toBeNull();
+      await asUser(CHU_A);
+      await rpc(visible, [TOA_A, feb, false]);
+      await rpc("public.landlord_operation_upsert_v1($1, 'Chủ nhà C', 20, '2025-01-01'::date, $2::uuid[], null, true)",
+        [TOA_C, [SO_CHU_NHA_C]]);
+      await rpc(visible, [TOA_C, feb, true]);
+      const { token: other } = await rpc<{ token: string }>(create, [TOA_C, "Hà"]);
+      await asUser(null);
+      expect((await read(token, feb)).month?.period_month).toBe(jan);
+      await expectLoi(`SELECT ${check}`, [token, feb, changed.key, true], "42501");
+      await expectLoi(`SELECT ${check}`, [other, feb, changed.key, true], "PT409");
+    });
+  });
+});
+
 describe("link công khai cho chủ nhà", () => {
   it("chọn tháng cho chủ nhà áp dụng với token, PIN, thống kê và xác nhận", async () => {
     await trongGiaoDich(async () => {

@@ -1,16 +1,17 @@
 // =============================================================================
-// /qt/:token — quyết toán vận hành CHỈ ĐỌC cho chủ nhà (không cần đăng nhập).
+// /qt/:token — quyết toán vận hành cho chủ nhà và kế toán (không cần đăng nhập).
 //
 // Token do chủ công ty tạo ở màn Quyết toán vận hành, thu hồi được. Server trả
 // NULL cho link sai hoặc đã thu hồi (không phân biệt), và bỏ id nội bộ khỏi gói.
 // Giao diện v3 (23/10/2026): khung chung với màn quản trị; chủ nhà xác nhận đã xem số liệu tháng đã chốt
-// ở tab Bàn giao (thao tác ghi DUY NHẤT của link, gắn với lần chốt đang hiện).
+// ở tab Bàn giao. Link kế toán chỉ được đánh dấu các phiếu ở tab Thu chi.
 // =============================================================================
 import { useEffect, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { LinkIcon, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SkeletonBar } from '@/components/loading/LoadingState';
+import { AccountantReviewProvider } from '@/components/landlord-settlement/SettlementVoucherReview';
 import { SettlementScreen } from '@/components/landlord-settlement/SettlementScreen';
 import { useLandlordSettlementPublic } from '@/hooks/useLandlordSettlement';
 import {
@@ -68,25 +69,34 @@ function PublicSettlementView({ token }: { token: string }) {
     );
   }
 
+  const screen = (
+    <SettlementScreen
+      mode="public"
+      buildingName={data?.overview.building_name ?? null}
+      landlordName={data?.overview.landlord_name ?? null}
+      month={detail}
+      overview={data?.overview ?? null}
+      months={months}
+      selectedMonth={selected}
+      onSelectMonth={setMonth}
+      // nạp lại hỏng mà vẫn còn số cũ: báo + nút tải lại, giữ số đang xem
+      notice={q.isError && data ? errorBlock : undefined}
+      emptyBody={emptyBody}
+      loading={q.isLoading}
+      isFetching={q.isFetching && !q.isLoading}
+      busy={q.isPlaceholderData}
+      token={data?.accountant ? undefined : token}
+    />
+  );
+
   return (
     <div className="min-h-screen bg-muted/30">
-      <SettlementScreen
-        mode="public"
-        buildingName={data?.overview.building_name ?? null}
-        landlordName={data?.overview.landlord_name ?? null}
-        month={detail}
-        overview={data?.overview ?? null}
-        months={months}
-        selectedMonth={selected}
-        onSelectMonth={setMonth}
-        // nạp lại hỏng mà vẫn còn số cũ: báo + nút tải lại, giữ số đang xem
-        notice={q.isError && data ? errorBlock : undefined}
-        emptyBody={emptyBody}
-        loading={q.isLoading}
-        isFetching={q.isFetching && !q.isLoading}
-        busy={q.isPlaceholderData}
-        token={token}
-      />
+      {data?.accountant && detail ? (
+        <AccountantReviewProvider token={token} month={detail.period_month} accountant={data.accountant}
+          disabled={q.isPlaceholderData || q.isError || detail.is_stale}>
+          {screen}
+        </AccountantReviewProvider>
+      ) : screen}
     </div>
   );
 }

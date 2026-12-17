@@ -128,6 +128,9 @@ export const teamSchema = z.object({
     now: teamNowSchema.nullable().optional(),
     visited_today: count,
     due_remaining: count,
+    full_required: count.nullish(),
+    full_combined: count.nullish(),
+    full_notes: z.array(z.object({ building: z.string(), note: z.string(), early: z.boolean() })).optional(),
     jobs_done: count,
     payments: count,
     last_event: staffEventSchema.nullable().optional(),
@@ -223,6 +226,7 @@ export type StaffCalendarDay = StaffCalendar["days"][number];
 const metricsSchema = z.object({
   ticked_days: count, n_chuan: count, best_streak: count.nullable(), breaks_no_leave: count.nullable(),
   leave_days: count, full_passed: count, full_presence: count, full_expired: count,
+  full_late_cycles: count.nullish(),
   avg_dwell_seconds: z.number().nullable(), photos_total: count, photos_out_of_range: count, photos_gps_denied: count,
   jobs_total: count, jobs_on_time: count, payments_total: count, payments_gps_ok: count,
   gps_ok: count, gps_stationary: count, gps_missing: count, gps_paused: count, gps_mock: count, flagged: count,

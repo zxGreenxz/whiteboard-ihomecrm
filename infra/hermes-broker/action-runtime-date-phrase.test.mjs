@@ -17,7 +17,7 @@ const TASK = defineAction({ id: 'task.create', page: 'task', key: 'tasks.create'
   params: { content: param.text(1, 200), deadline: param.date({ optional: true }), deadlineTime: param.time({ optional: true }),
     deadlinePhrase: param.text(1, 80, { optional: true }) } });
 
-function setup(t, { factory = createActionRuntime } = {}) {
+function setup(t, { factory = createActionRuntime, clock = { now: SUNDAY } } = {}) {
   const scope = createDependencyScope(); t.after(() => scope.close());
   const requests = [];
   const identity = () => ({ row: { id: id('a'), assistantId: id('b'), userId: id('c'), organizationId: id('d'), expiresAt: SUNDAY + 86_400_000,
@@ -34,9 +34,9 @@ function setup(t, { factory = createActionRuntime } = {}) {
           confirm: 'required', warnings: ['Việc mới'] };
     },
   };
-  const runtime = factory({ catalog: createActionCatalog([TASK], { keys: ['tasks.create'] }), service, clock: () => SUNDAY, mintRequestId: () => id(String(++next)) });
+  const runtime = factory({ catalog: createActionCatalog([TASK], { keys: ['tasks.create'] }), service, clock: () => clock.now, mintRequestId: () => id(String(++next)) });
   const broker = createBroker({ authority: { identifyConnection: async () => ({ connectionId: id('a') }), resolve: async () => identity(), checkUnchanged: async () => {} },
-    dependencyScope: scope, audit: async () => {}, clock: () => SUNDAY, actions: runtime });
+    dependencyScope: scope, audit: async () => {}, clock: () => clock.now, actions: runtime });
   const call = async args => { const result = await broker.callTool(TOKEN, 'crm_action_run', args); assert.equal(result.isError, false); return JSON.parse(result.content[0].text); };
   return { requests, call };
 }
@@ -70,4 +70,24 @@ test('không có cụm ⇒ như cũ (ngày mô hình gửi xuống SQL nguyên v
   const preview = await call({ action: 'task.create', params: { content: 'Sửa vòi', deadline: '2026-10-28' } });
   assert.equal(requests[0].params.deadline, '2026-10-28');
   assert.deepEqual(preview.warnings, ['Việc mới']);
+});
+
+// Đợt 1 xác nhận bằng mã (h): cụm ngày tính theo đồng hồ LÚC XEM TRƯỚC và lưu trong bản ghi chờ. Xem trước 23:55 Chủ nhật (giờ VN), người dùng
+// đáp «ok» sau nửa đêm ⇒ ghi đúng ngày đã đọc cho họ ("mai" = thứ Hai 26/10), không tính lại thành thứ Ba 27/10 — cả khi lượt xác nhận chỉ
+// có token lẫn khi mô hình vẫn gửi lại y nguyên params có cụm ngày.
+test('Đợt 1 (h): xem trước trước nửa đêm, xác nhận sau nửa đêm ⇒ ghi đúng ngày đã xem (chỉ token / gửi lại y nguyên)', async t => {
+  const clock = { now: Date.parse('2026-10-25T16:55:00.000Z') }; // 23:55 giờ VN, Chủ nhật 25/10
+  const { requests, call } = setup(t, { clock });
+  const params = { content: 'Thay bóng đèn hành lang', deadlinePhrase: 'mai' };
+  for (const resend of [false, true]) {
+    clock.now = Date.parse('2026-10-25T16:55:00.000Z');
+    const preview = await call({ action: 'task.create', params });
+    assert.equal(requests.at(-1).params.deadline, '2026-10-26');
+    assert.match(preview.warnings[0], /^Hiểu "mai" là thứ Hai 26\/10\/2026/);
+    clock.now += 8 * 60_000; // 00:03 thứ Hai 26/10 — "mai" lúc này là 27/10
+    const applied = await call({ action: 'task.create', ...(resend ? { params, requestId: preview.requestId } : {}), confirmToken: preview.confirmToken });
+    assert.equal(applied.outcome, 'applied', String(resend));
+    assert.deepEqual([requests.at(-1).phase, requests.at(-1).params], ['apply', { content: 'Thay bóng đèn hành lang', deadline: '2026-10-26' }], String(resend));
+    assert.match(applied.notes[0], /thứ Hai 26\/10\/2026/, 'câu đọc lại là câu của bản xem trước');
+  }
 });

@@ -1,9 +1,10 @@
 import { useQueries } from '@tanstack/react-query';
-import { buildInvoiceFormData, type ExcelRowData, type SubmitContext } from '@/lib/excelInvoiceRows';
+import { buildInvoiceFormDataForQuote, type ExcelRowData, type SubmitContext } from '@/lib/excelInvoiceRows';
 import { quoteInvoiceRentSupport } from '@/lib/invoiceRentSupport';
 
 export function useExcelInvoiceSupportQuotes(rows: ExcelRowData[], ctx: SubmitContext | null) {
-  const requests = rows.map(row => ctx && row.support_plan_revision && !row.support_error ? buildInvoiceFormData(row, ctx, '00000000-0000-4000-8000-000000000001') : null);
+  // Báo giá trong lúc gõ: chưa áp chốt chặn đầu vào (thiếu nội dung thu thêm…), chốt chặn chạy khi tạo hoá đơn.
+  const requests = rows.map(row => ctx && row.support_plan_revision && !row.support_error ? buildInvoiceFormDataForQuote(row, ctx, '00000000-0000-4000-8000-000000000001') : null);
   const quotes = useQueries({ queries: rows.map((row, index) => {
     const request = requests[index];
     return {

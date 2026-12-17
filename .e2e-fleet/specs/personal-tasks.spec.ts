@@ -32,7 +32,8 @@ test('mobile launcher, lịch hẹn, hoàn thành, trả lại, lưu offline và
   const errors = trackConsoleErrors(page);
   await login(page);
   await page.goto('/');
-  await page.getByRole('link', { name: 'Việc của tôi', exact: true }).click();
+  // Khoanh vào lưới phân mục: dải «Hay dùng» ở đầu trang có thể có thêm một ô cùng tên.
+  await page.locator('section.lsec').getByRole('link', { name: 'Việc của tôi', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Việc của tôi', exact: true })).toBeVisible();
   // Start from a fresh route so Home's existing heavy-page prefetch is not counted as task traffic.
   await page.reload();

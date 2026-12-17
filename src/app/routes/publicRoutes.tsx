@@ -74,7 +74,7 @@ export const publicRoutes = (
       }
     />
 
-    {/* Quyết toán vận hành CHỈ ĐỌC cho chủ nhà (21/10/2026). Token do chủ công ty
+    {/* Quyết toán vận hành cho chủ nhà và kế toán. Token do chủ công ty
         tạo ở /reports/finance/quyet-toan-van-hanh, thu hồi được; RPC trả NULL khi
         token sai/thu hồi và không lộ id nội bộ. KHÔNG bọc ProtectedRoute. */}
     <Route

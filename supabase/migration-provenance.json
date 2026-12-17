@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-07T17:23:54.247Z",
+  "generatedAt": "2026-12-17T06:20:18.820Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1022,
+    "ledger-applied": 1029,
     "unknown": 84,
     "catalog-proven": 217,
     "superseded": 15
@@ -15295,6 +15295,83 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-07T17:23:24.801Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261208161102_staff_call_log_v1.sql",
+      "version": "20261208161102",
+      "name": "staff_call_log_v1",
+      "scheme": "timestamp14",
+      "sha256": "4e3fef5e4ae412f33da74cbdd3b0c6390707101a5d26712d9abc8d42ed84d185",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-09T00:27:03.598Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261209083407_hermes_statement_auto_write_v1.sql",
+      "version": "20261209083407",
+      "name": "hermes_statement_auto_write_v1",
+      "scheme": "timestamp14",
+      "sha256": "fe67bb4954a4827f2ca730a867d6b8bf6a076d0205c994f6e4acae47ea7fba99",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-09T13:26:56.431Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261209144613_hermes_statement_batch_cancel_v1.sql",
+      "version": "20261209144613",
+      "name": "hermes_statement_batch_cancel_v1",
+      "scheme": "timestamp14",
+      "sha256": "1db4caeaf7d96b8692d0f4fdfbc3f777def78bd1fe64c17517292e15d0c3391c",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-09T20:23:15.581Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261209145315_hermes_expense_create_photos_v1.sql",
+      "version": "20261209145315",
+      "name": "hermes_expense_create_photos_v1",
+      "scheme": "timestamp14",
+      "sha256": "afa06238cd6850d0f499b40bd8fa1de078367dd979e9e80bc67a4d08b18c577f",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-09T18:38:24.015Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261216064313_quyet_toan_ke_toan_kiem_thu_chi.sql",
+      "version": "20261216064313",
+      "name": "quyet_toan_ke_toan_kiem_thu_chi",
+      "scheme": "timestamp14",
+      "sha256": "a0d49fdf33ae56c220965b98917d75af3b10e8c7166e40a795a7085ef758d9f6",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-16T07:24:43.438Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261216070412_day_work_planner_v1.sql",
+      "version": "20261216070412",
+      "name": "day_work_planner_v1",
+      "scheme": "timestamp14",
+      "sha256": "d581ec9b7ed60727bf634b75bbe80efd43820c3abc0abd9cda18f8c3fb4ac344",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-17T02:15:56.985Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261217050059_full_visit_six_days.sql",
+      "version": "20261217050059",
+      "name": "full_visit_six_days",
+      "scheme": "timestamp14",
+      "sha256": "c86aec1143123c3a00ba29a2be4ce60ede07941906837a9f1934b939ae6a522f",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-17T06:19:35.801Z|bien-nhan-backup"
       ]
     },
     {

@@ -8,6 +8,7 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 
+import vn.ihome.cuocgoi.CallFeature;
 import vn.ihome.smsgateway.BuildConfig;
 
 /** Trades a one-time code for this phone's credential; the code never leaves this exchange. */
@@ -69,6 +70,9 @@ final class Pairing {
         settings.completePairing(token, receipt.settings, startedMs, finishedMs, receipt.userName);
         SlotScheduler.ensureArmed(app);
         SafetyNetWork.schedule(app);
+        // The call log was turned on by whoever held the earlier pairing: it is off again for the new
+        // one, its unsent calls are deleted and its trigger stops now rather than at the next look.
+        CallFeature.heal(app);
         return new Result(true, receipt.userName.isEmpty() ? "Đã ghép nối." : "Đã ghép nối với " + receipt.userName + ".");
     }
 

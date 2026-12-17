@@ -1,6 +1,8 @@
 // Cổng nhận dữ liệu của app «iHome Điểm danh» trên máy quản lý.
 // Máy xác thực bằng bearer do chính app sinh; máy chủ chỉ nhận SHA-256 của nó (kiểm trong DB),
 // nên `verify_jwt = false`. Hợp đồng dữ liệu: plan 2026-11-09, Phụ lục A.
+// Sự kiện `call.log` (nhật ký cuộc gọi, 08/12/2026) đi chung cổng và chung xác thực máy, nhưng
+// xuống hàm riêng `staff_call_log_ingest_v1`; xem docs/he-thong/27.
 import {bearer,boundedText,Dependencies,failed,HASH,JsonObject,object,readJson,reply,RequestError,rpcError,runtimeRpc,sha256,UUID,validTimestamp} from './http.ts';
 
 const TOKEN=/^[a-f0-9]{64}$/;
@@ -8,6 +10,13 @@ const PAIR_CODE=/^[A-HJ-NP-Z2-9]{10}$/;
 const COMMON=['schemaVersion','event','id','deviceId','recordedAt'];
 const REASONS=['permission_denied','location_off','timeout','paused'];
 const STATUSES=['paired','accepted','duplicate','state','ignored_out_of_window','ignored_off_day'];
+// Biên nhận của `call.log`: công ty đang tắt hoặc cuộc gọi quá 14 ngày thì máy chủ không lưu gì.
+const CALL_STATUSES=['accepted','duplicate','ignored_disabled','ignored_too_old'];
+const CALL_KEYS=['startedAt','type','durationSec','number'];
+const CALL_TYPES=['incoming','outgoing','missed','rejected','blocked','voicemail','answered_elsewhere','other'];
+// Số đúng như máy báo: ASCII in được, 1–64 ký tự; máy giấu số thì gửi null.
+const PHONE=/^[\x20-\x7E]{1,64}$/;
+const CALL_LOG_STATES=['on','off','denied'];
 const LOCATION_PERMISSIONS=['always','while_in_use','denied'];
 const DIAG_KEYS=['v','path','end','alarmLateMs','startMs','captureMs','awakeMs','procAgeMs','screenOn','bucket','foreground','lastKnownAgeMs','sources'];
 const DIAG_PATHS=['service','direct'];
@@ -38,6 +47,8 @@ function device(value:unknown):JsonObject{
     batteryOptimizationIgnored:v=>typeof v==='boolean',
     exactAlarmAllowed:v=>typeof v==='boolean',
     paused:v=>typeof v==='boolean',
+    // Công tắc nhật ký cuộc gọi trên máy: bật, tắt, hoặc đã bật mà bị từ chối quyền.
+    callLog:v=>CALL_LOG_STATES.includes(v as string),
   };
   const input=value as JsonObject;
   for(const [key,item] of Object.entries(input))if(!Object.hasOwn(rules,key)||!rules[key](item))invalid();
@@ -88,6 +99,20 @@ function diag(value:unknown):JsonObject{
   return input;
 }
 
+/**
+ * Một cuộc gọi trong nhật ký máy: đúng 4 khoá — giờ bắt đầu, loại, số giây, số điện thoại.
+ * Không tên danh bạ, không ghi âm. Dựng lại theo thứ tự khoá cố định để chuỗi băm không phụ thuộc
+ * thứ tự app ghi.
+ */
+function call(value:unknown):JsonObject{
+  if(!object(value))invalid();
+  const input=value as JsonObject;
+  if(!exactly(input,CALL_KEYS)||!validTimestamp(input.startedAt)||!CALL_TYPES.includes(input.type as string)
+    ||!intBetween(input.durationSec,0,86_400)
+    ||!(input.number===null||(typeof input.number==='string'&&PHONE.test(input.number))))invalid();
+  return Object.fromEntries(CALL_KEYS.map(k=>[k,input[k]]));
+}
+
 export function validateEvent(value:unknown,key:string):JsonObject{
   if(!object(value))invalid();
   const input=value as JsonObject;
@@ -96,11 +121,15 @@ export function validateEvent(value:unknown,key:string):JsonObject{
   // `diag` tuỳ chọn và đứng cuối: dấu của app 1.0.0 không có khoá này nên vẫn băm ra đúng chuỗi cũ.
   else if(input.event==='location.ping')keys=[...COMMON,'slotAt','settingsVersion','fix','reason','device',...(Object.hasOwn(input,'diag')?['diag']:[])];
   else if(input.event==='device.state')keys=[...COMMON,'device'];
+  // Nhật ký cuộc gọi không kèm khối `device`: tình trạng máy đã đi theo `device.state`.
+  else if(input.event==='call.log')keys=[...COMMON,'call'];
   else throw new RequestError(400,'invalid_event_type');
   if(!exactly(input,keys)
     ||input.schemaVersion!==1||typeof input.id!=='string'||!HASH.test(input.id)||input.id!==key
     ||typeof input.deviceId!=='string'||!UUID.test(input.deviceId)||!validTimestamp(input.recordedAt))invalid();
-  const out:JsonObject={...input,deviceId:(input.deviceId as string).toLowerCase(),device:device(input.device)};
+  const out:JsonObject={...input,deviceId:(input.deviceId as string).toLowerCase()};
+  if(input.event==='call.log')out.call=call(input.call);
+  else out.device=device(input.device);
   if(input.event==='device.pair'){
     if(typeof input.pairCode!=='string'||!PAIR_CODE.test(input.pairCode))invalid();
   }
@@ -135,10 +164,12 @@ export function createHandler(deps:Dependencies={}){
           p_fingerprint:`sha256:${digest.slice(0,12)}`,
           p_event:Object.fromEntries(Object.entries(event).filter(([k])=>k!=='pairCode')),
         })
-        :await rpc('gps_checkin_ingest_v1',{p_digest:digest,p_event:event,p_payload_hash:await sha256(JSON.stringify(event))});
+        :await rpc(event.event==='call.log'?'staff_call_log_ingest_v1':'gps_checkin_ingest_v1',
+          {p_digest:digest,p_event:event,p_payload_hash:await sha256(JSON.stringify(event))});
       if(result.error)throw rpcError(result.error.code);
       const receipt=result.data;
-      if(!object(receipt)||!STATUSES.includes(String(receipt.status))||receipt.externalId!==event.id
+      const statuses=event.event==='call.log'?CALL_STATUSES:STATUSES;
+      if(!object(receipt)||!statuses.includes(String(receipt.status))||receipt.externalId!==event.id
         ||!validTimestamp(receipt.acceptedAt)||!object(receipt.settings))throw new RequestError(502,'invalid_storage_receipt');
       const created=receipt.status==='accepted'||receipt.status==='paired';
       return reply(created?201:200,{schemaVersion:1,ok:true,data:{...receipt,acceptedAt:new Date(String(receipt.acceptedAt)).toISOString()}});

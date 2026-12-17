@@ -367,8 +367,12 @@ test('đăng ký kiểm học tập hỏng giữa hai lần ghi: thêm thì làm
 test('bản phát hành có đủ file plugin ở đúng chỗ công cụ đọc, dưới trần kích thước', async () => {
   const { realSystem } = await import('./fleet-host.mjs');
   const sys = realSystem({ log() {} }), files = Object.entries(PLUGIN_FILES).flatMap(([plugin, names]) => names.map(name => path.join(SCRIPTS.release, 'infra', PLUGIN_SOURCES[plugin], name)));
-  assert.equal(files.length, 8);
-  assert.ok(PLUGIN_FILES['ihome-zalo-native'].includes('voucher_photo.py'));
+  assert.equal(files.length, 9);
+  // Mỗi mô-đun cùng thư mục mà adapter.py nhập phải được chép sang hồ sơ mới: thiếu một tệp thì plugin không nạp được (kênh Zalo ngừng).
+  const adapter = sys.read(path.join(SCRIPTS.release, 'infra', 'hermes-zalo-native', 'adapter.py'), PLUGIN_FILE_MAX_BYTES);
+  const local = [...adapter.matchAll(/^[ \t]*from \.(\w+) import /gm)].map(match => `${match[1]}.py`);  // kể cả nhập trong try (zalo_text)
+  assert.deepEqual(local, ['voucher_photo.py', 'zalo_text.py']);
+  for (const file of local) assert.ok(PLUGIN_FILES['ihome-zalo-native'].includes(file), file);
   for (const file of files) { const text = sys.read(file, PLUGIN_FILE_MAX_BYTES); assert(typeof text === 'string' && text.length > 0, file); }
 });
 

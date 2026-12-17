@@ -1,6 +1,7 @@
 // Màn 7 — Điểm danh tự động, phía quản lý: tình trạng máy, các mốc hôm nay, ghép máy.
 import { useState } from "react";
-import { CheckCircle2, Clock, Crosshair, Download, ShieldCheck, XCircle } from "lucide-react";
+import { Link } from "react-router-dom";
+import { CheckCircle2, ChevronRight, Clock, Crosshair, Download, PhoneCall, ShieldCheck, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { QueryRegion } from "@/components/errors/QueryRegion";
@@ -206,6 +207,12 @@ export default function GpsCheckinPage() {
           </div>
         ) : null}
       </QueryRegion>
+
+      <Link to="/my-day/cuoc-goi" className="flex items-center gap-2.5 rounded-xl border bg-white px-3.5 py-3 text-[13px] font-semibold">
+        <PhoneCall className="h-[18px] w-[18px] text-primary" aria-hidden="true" />
+        Nhật ký cuộc gọi
+        <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
+      </Link>
     </StaffShell>
   );
 }

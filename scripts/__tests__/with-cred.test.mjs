@@ -8,9 +8,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { dungLoiGoi, maThoat, thoatDoiSoCmd, thuMucLamViec, timLenh } from '../with-cred.mjs';
+import { credentialChoLenh, dungLoiGoi, maThoat, thoatDoiSoCmd, thuMucLamViec, timLenh } from '../with-cred.mjs';
 
 const SCRIPT = resolve(import.meta.dirname, '..', 'with-cred.mjs');
 const PAT_GIA = 'sbp_' + 'f'.repeat(40);
@@ -45,6 +45,75 @@ function envThu(vaultText, them = {}) {
 function chay(args, env) {
   return spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: 'utf8', timeout: 60_000 });
 }
+
+describe('with-cred — GH_TOKEN từ GitHub CLI', () => {
+  const cauHinh = '# GitHub\r\nGH_TOKEN=@gh-cli\r\n';
+  const ci = ['npm', 'run', 'ci:wait', '--', '--sha', 'main'];
+
+  it.each([
+    [ci],
+    [['npm.cmd', 'run', 'promote:production']],
+    [['node', 'scripts/ci-wait.mjs']],
+    [['node', './scripts/promote-to-production.mjs']],
+  ])('chỉ nạp vào env con khi script cần token, gọi gh cho github.com (%j)', (argv) => {
+    const env = envThu(cauHinh);
+    const run = vi.fn(() => ({ status: 0, stdout: GH_GIA + '\r\n' }));
+    const { them, thieu } = credentialChoLenh(argv, { env, run });
+    expect(run).toHaveBeenCalledWith('gh', ['auth', 'token', '--hostname', 'github.com'],
+      expect.objectContaining({ stdio: ['ignore', 'pipe', 'ignore'], shell: false }));
+    expect(them.GH_TOKEN).toBe(GH_GIA);
+    expect(thieu).not.toContain('GH_TOKEN');
+    expect(env.GH_TOKEN).toBeUndefined();
+  });
+
+  it('gh tự đăng nhập, lệnh khác không nhận token hay chuỗi cấu hình', () => {
+    const env = envThu(cauHinh);
+    const run = vi.fn();
+    for (const argv of [['gh', 'run', 'list'], ['node', '-e', ''], ['npm', 'run', 'dev'], ['node', 'other/ci-wait.mjs']]) {
+      const { them, thieu } = credentialChoLenh(argv, { env, run });
+      expect(them).not.toHaveProperty('GH_TOKEN');
+      expect(thieu).not.toContain('GH_TOKEN');
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('chỉ dẫn rõ ràng thắng token cũ trong phần ghi chú, không cấp cho npm ở dự án khác', () => {
+    const env = envThu('Ghi chú cũ ' + GH_GIA + '\n' + cauHinh, {
+      npm_lifecycle_event: 'with-cred', INIT_CWD: thuMuc(),
+    });
+    const run = vi.fn();
+    expect(credentialChoLenh(['gh', 'run', 'list'], { env, run }).them).not.toHaveProperty('GH_TOKEN');
+    expect(credentialChoLenh(ci, { env, run }).them).not.toHaveProperty('GH_TOKEN');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('thiếu gh thì thoát 3 trước khi chạy lệnh cần token', () => {
+    const env = envThu(cauHinh);
+    env[khoaPath(env)] = thuMuc();
+    const r = chay(ci, env);
+    expect(r.status).toBe(3);
+    expect(r.stderr).toContain('gh auth login');
+    expect(r.stdout + r.stderr).not.toContain('@gh-cli');
+  });
+
+  it('env và PAT cũ vẫn dùng được, không tự lấy phiên khi chưa cấu hình', () => {
+    const run = vi.fn();
+    for (const k of ['GH_TOKEN', 'GITHUB_TOKEN']) {
+      const env = envThu(cauHinh, { [k]: 'tu-env' });
+      expect(credentialChoLenh(ci, { env, run }).them).not.toHaveProperty('GH_TOKEN');
+    }
+    expect(credentialChoLenh(ci, { env: envThu('GH_TOKEN=' + GH_GIA), run }).them.GH_TOKEN).toBe(GH_GIA);
+    expect(credentialChoLenh(ci, { env: envThu(''), run }).thieu).toContain('GH_TOKEN');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('gh thiếu, chưa đăng nhập hoặc trả rỗng đều dừng, không lộ đầu ra', () => {
+    const env = envThu(cauHinh);
+    for (const res of [{ status: null }, { status: 1, stdout: GH_GIA, stderr: GH_GIA }, { status: 0, stdout: '  ' }]) {
+      expect(() => credentialChoLenh(ci, { env, run: () => res })).toThrow(/^Không lấy được GH_TOKEN.*gh auth login.*github\.com\.$/);
+    }
+  });
+});
 
 describe('with-cred — chạy thật', () => {
   it('nạp PAT cho cả hai tên, env có sẵn thắng vault, không in giá trị', () => {

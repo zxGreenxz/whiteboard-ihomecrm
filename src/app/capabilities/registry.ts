@@ -536,7 +536,7 @@ export const CAPABILITIES: readonly CapabilityDefinition[] = [
     label: "Công việc",
     release: { enabled: true, runtimeModule: null },
     permission: { module: "tasks", action: "view" },
-    surfaces: { desktopNav: true, mobileLauncher: true, permissionPage: "/tasks" },
+    surfaces: { desktopNav: false, mobileLauncher: false, permissionPage: "/tasks" },
     docs: {
       systemDoc: "docs/he-thong/11-cong-viec-su-co.md",
       userDoc: "docs/huong-dan-su-dung/03-quan-ly-van-hanh/cong-viec/index.md",
