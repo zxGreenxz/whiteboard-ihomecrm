@@ -145,7 +145,7 @@ export default function LandlordSettlementPage() {
         <SharedMonthPicker key={buildingId} buildingId={buildingId} buildingName={operation.building_name} overview={overview.data} />
       )}
       <HeroButton onClick={() => setShareOpen(true)} disabled={!buildingId}>
-        <Link2 className="h-3.5 w-3.5 text-white/55" aria-hidden />Link cho chủ nhà
+        <Link2 className="h-3.5 w-3.5 text-white/55" aria-hidden />Link chủ nhà / kế toán
       </HeroButton>
       <HeroButton onClick={() => setPortalOpen(true)}>
         <Globe className="h-3.5 w-3.5 text-white/55" aria-hidden />Link tên miền
@@ -235,7 +235,7 @@ export default function LandlordSettlementPage() {
       )}
       {buildingId && operation && (
         <>
-          <ShareLinkDialog open={shareOpen} onOpenChange={setShareOpen} buildingId={buildingId} buildingName={operation.building_name} />
+          <ShareLinkDialog key={buildingId} open={shareOpen} onOpenChange={setShareOpen} buildingId={buildingId} buildingName={operation.building_name} />
           <PaymentDialog open={payOpen} onOpenChange={setPayOpen} buildingId={buildingId} buildingName={operation.building_name}
             suggestedDirection={balance < 0 ? 'MANAGER_TO_LANDLORD' : 'LANDLORD_TO_MANAGER'} />
           <VoidPaymentDialog payment={voidTarget} onOpenChange={(open) => { if (!open) setVoidTarget(null); }} />

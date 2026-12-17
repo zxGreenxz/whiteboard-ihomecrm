@@ -22,8 +22,11 @@ const def = (key: string): MetricDef => {
 };
 
 describe("chỉ số báo cáo", () => {
-  it("có đủ 12 chỉ số, không chỉ số nào quy ra tiền", () => {
-    expect(METRICS).toHaveLength(12);
+  it("có đủ 13 chỉ số, không chỉ số nào quy ra tiền", () => {
+    expect(METRICS).toHaveLength(13);
+    expect(def("fullLate").value(member("A"))).toBe("—");
+    expect(def("fullLate").value(member("A", { full_late_cycles: 0 }))).toBe("0");
+    expect(def("fullLate").score(member("A", { full_late_cycles: 2 }))).toBe(2);
     expect(METRICS.map((m) => m.label).join(" ")).not.toMatch(/đồng|lương|thưởng/i);
   });
 

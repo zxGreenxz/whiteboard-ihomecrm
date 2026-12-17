@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-const m = vi.hoisted(() => ({ reply: vi.fn(), upload: vi.fn(), remove: vi.fn(), success: vi.fn(), warning: vi.fn(), lastPatch: null as unknown }));
+const m = vi.hoisted(() => ({ eq: vi.fn(), reply: vi.fn(), upload: vi.fn(), remove: vi.fn(), success: vi.fn(), warning: vi.fn(), lastPatch: null as unknown }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor-a' }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'actor-a' } }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a' }) }));
@@ -12,7 +12,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
  storage: { from: () => ({ upload: m.upload, remove: m.remove, getPublicUrl: () => ({ data: { publicUrl: 'https://storage.test/avatars/actor-a/avatar.png' } }) }) },
  from: (table: string) => {
   let operation = 'read'; let patch: unknown;
-  const builder = { order: () => builder, limit: () => builder, select: () => builder, eq: () => builder, delete:()=>{operation='delete';return builder;}, insert: (value: unknown) => { operation = 'insert'; patch = value; return builder; }, upsert: (value: unknown) => { operation = 'upsert'; patch = value; return builder; }, update: (value: unknown) => { operation = 'update'; patch = value; m.lastPatch = value; return builder; },
+  const builder = { order: () => builder, limit: () => builder, select: () => builder, eq: (key: string, value: unknown) => {m.eq(key, value);return builder;}, delete:()=>{operation='delete';return builder;}, insert: (value: unknown) => { operation = 'insert'; patch = value; return builder; }, upsert: (value: unknown) => { operation = 'upsert'; patch = value; return builder; }, update: (value: unknown) => { operation = 'update'; patch = value; m.lastPatch = value; return builder; },
    single: () => m.reply(table, operation, patch), then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve().then(() => m.reply(table, operation, patch)).then(resolve, reject) };
   return builder;
  }
@@ -117,4 +117,15 @@ it('create template exact receipt dùng tên/code/ID thật', async () => {
 it.each([null,[{code:'INVALID'}]])('template code source malformed không đoán MHD000001 rồi insert: %j', async codes => {
  m.reply.mockImplementation((_table,operation,patch)=>Promise.resolve({data: operation==='read'?codes:{id:'template-a',...patch},error:null}));const hook=renderHook(useCreateDocumentTemplate,{wrapper:Wrapper});
  await act(async()=>{await expect(hook.result.current.mutateAsync(createTemplateInput())).rejects.toMatchObject({uploadedUrl:'https://storage.test/avatars/actor-a/avatar.png'});});expect(m.reply.mock.calls.some(([,op])=>op==='insert')).toBe(false);expect(m.remove).not.toHaveBeenCalled();expect(m.success).not.toHaveBeenCalled();
+});
+it('nghiệm thu chỉ ghi vào phiếu còn đang làm, không báo thành công khi máy khác đã chốt', async () => {
+  m.reply.mockResolvedValueOnce({data:null, error:{code:'PGRST116',message:'No matching job'}});
+  const hook=renderHook(() => useCompleteJob({silent:true}), {wrapper:Wrapper});
+  await act(async()=>{
+    await expect(hook.result.current.mutateAsync({id:'j1',completion_captured_at:'2026-12-01T02:00:00Z',completion_attachments:['result.jpg']}))
+      .rejects.toMatchObject({code:'PGRST116'});
+  });
+  expect(m.eq).toHaveBeenCalledWith('id','j1');
+  expect(m.eq).toHaveBeenCalledWith('status','IN_PROGRESS');
+  expect(m.success).not.toHaveBeenCalled();
 });

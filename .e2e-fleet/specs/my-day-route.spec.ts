@@ -112,6 +112,12 @@ test('My Day shows every due building and persists a manually reordered route', 
 
   await loginAt(page);
 
+  await page.route(RPC('day_work_v1'), async (route) => {
+    const { p } = route.request().postDataJSON();
+    expect(p.op).toBe('read');
+    await fulfillJson(route, { today: p.date, who: p.who, owner: false, contacts: [],
+      members: [], items: [], rules: [], confirmed: null, summary: null, followups: [] });
+  });
   await page.route(RPC('get_my_day_summary'), (route) => fulfillJson(route, summary));
   await page.route(RPC('v5_route_candidates_self'), (route) => fulfillJson(route, missions));
   await page.route(RPC('set_my_ui_preference'), async (route) => {
@@ -132,18 +138,23 @@ test('My Day shows every due building and persists a manually reordered route', 
   await context.setGeolocation({ latitude: 10.775, longitude: 106.700 });
 
   await page.goto(`${APP_URL}/my-day`);
-  await expect(page.getByRole('heading', { name: 'Ngày hôm nay của tôi' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hôm nay', exact: true })).toBeVisible();
 
-  // Regression: no top-3 cap; every 4-day building stays visible together.
-  await expect(page.getByText('512TC', { exact: true })).toBeVisible();
-  await expect(page.getByText('403PVB', { exact: true })).toBeVisible();
-  await expect(page.getByText('44TL', { exact: true })).toBeVisible();
-  await expect(page.getByText('Đến nhịp kiểm tra FULL · 1')).toBeVisible();
-  await expect(page.getByText('Nên ghé hôm nay · 3')).toBeVisible();
-  await expect(page.getByText('Sắp đến nhịp · 2')).toBeVisible();
-  await expect(page.getByText('Đã ghé hôm nay · 1')).toBeVisible();
-  await expect(page.getByText('FULL 8 ngày · ghé 5 ngày')).toBeVisible();
-  const fullDue = page.getByRole('region', { name: 'Đến nhịp kiểm tra FULL · 1' });
+  // Mỗi tòa hiện ngay trong Cần làm. Tòa đã ghé được thu gọn cùng việc đã xử lý.
+  for (const name of ['512TC', '403PVB', '44TL']) {
+    await expect(page.getByText('Kiểm tra ' + name, {exact: true})).toBeVisible();
+  }
+  await expect(page.getByText('Đến nhịp FULL', {exact: true})).toHaveCount(1);
+  await expect(page.getByText('Nên ghé hôm nay', {exact: true})).toHaveCount(3);
+  await expect(page.getByText('Sắp đến nhịp', {exact: true})).toHaveCount(2);
+  await page.getByRole('button', {name: /^Đã xử lý\s*\d+$/}).click();
+  await expect(page.getByText('Đã ghé hôm nay', {exact: true})).toHaveCount(1);
+  await expect(page.getByText('Kiểm tra 32PVC', {exact:true})).toBeVisible();
+  const toggle = page.getByRole('button', { name: /Kiểm tra 1392QT/ });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const fullDue = toggle.locator('..');
+  await expect(fullDue.getByText('8 ngày chưa FULL · 5 ngày chưa ghé')).toBeVisible();
   await expect(fullDue.getByRole('definition')).toHaveText([
     'Thứ Năm, 16/07/2026',
     'Thứ Hai, 13/07/2026 · Demo Quản lý',
@@ -202,4 +213,48 @@ test('My Day shows every due building and persists a manually reordered route', 
   await page.getByRole('button', { name: /Tối ưu từ vị trí này/ }).click();
   await expect(page.getByText('Đã tối ưu GPS')).toBeVisible();
   expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+});
+
+test('FULL ngày 4, hạn ngày 6 và báo vướng khi đã có công, vừa thu tiền', async ({ page }) => {
+  const consoleErrors = trackConsoleErrors(page);
+  await loginAt(page);
+  const paired = mission(1, 'A12', 1, 4, 0, 10.7, 106.7, {full_interval_days:6,priority_label:'full_bundle'});
+  const due = mission(2, 'B34', 0, 6, 0, 10.7, 106.7, {full_interval_days:6,priority_label:'mandatory_full'});
+  const late = mission(3, 'C56', 0, 7, 0, 10.7, 106.7, {full_interval_days:6,priority_label:'mandatory_full'});
+  const notes: {building:string;note:string}[]=[];
+  await page.route(RPC('day_work_v1'),async route=>{
+    const {p}=route.request().postDataJSON();
+    if(p.op==='full_note'){
+      expect(p.building).toBe(due.building_id);
+      notes.push({building:p.building,note:p.note});
+      await fulfillJson(route,{saved:true});
+      return;
+    }
+    expect(p.op).toBe('read');
+    await fulfillJson(route,{today:p.date,who:p.who,owner:false,members:[],contacts:[],items:[],rules:[],confirmed:null,summary:null,followups:[],full_notes:notes});
+  });
+  await page.route(RPC('get_my_day_summary'),route=>fulfillJson(route,{...summary,today:{...summary.today,status:'ticked',tick_source:'JOB'},pending_checks:[{building_id:due.building_id,building_name:due.building_name}]}));
+  await page.route(RPC('v5_route_candidates_self'),route=>fulfillJson(route,[late,due,paired]));
+  await page.route('**/rest/v1/inspection_sessions?*',route=>fulfillJson(route,[]));
+  await page.goto(APP_URL+'/my-day');
+  await expect(page.getByText('2 FULL bắt buộc',{exact:true})).toBeVisible();
+  await expect(page.getByText('Ghép FULL · còn 2 ngày')).toBeVisible();
+  await expect(page.getByText('FULL quá hạn 1 ngày')).toBeVisible();
+  const target=page.getByRole('button',{name:/Kiểm tra B34/});
+  await expect(target).toHaveCount(1);
+  await expect(target).toContainText('FULL bắt buộc · Sau thu tiền');
+  await target.click();
+  await expect(page.getByRole('button',{name:'Hẹn ngày mai'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Báo vướng',exact:true}).click();
+  await page.getByLabel('Lý do báo chủ').fill('Khách đổi giờ');
+  await page.getByRole('button',{name:'Báo chủ, giữ nguyên hạn'}).click();
+  await expect(page.getByText('Đã báo chủ · Khách đổi giờ')).toBeVisible();
+  await expect(page.getByText('2 FULL bắt buộc',{exact:true})).toBeVisible();
+  for (const width of [390,1280]){
+    await page.setViewportSize({width,height:844});
+    await expect(page.getByRole('button',{name:'Bắt đầu FULL'})).toHaveCount(3);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    await test.info().attach('FULL '+width,{body:await target.locator('..').screenshot(),contentType:'image/png'});
+  }
+  expect(consoleErrors).toEqual([]);
 });

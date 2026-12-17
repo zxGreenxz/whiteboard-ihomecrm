@@ -111,6 +111,8 @@ export function useMyDaySummary() {
 export function useMyMissions() {
   return useQuery({
     queryKey: ["v5-my-missions"],
+    refetchInterval: 30_000,
+    refetchOnMount: "always",
     queryFn: async (): Promise<Mission[]> => {
       const { data, error } = await rpc("v5_route_candidates_self");
       if (error) throw error;
@@ -434,6 +436,9 @@ export function useCompleteInspection() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["v5-my-day-summary"] });
       qc.invalidateQueries({ queryKey: ["v5-my-missions"] });
+      qc.invalidateQueries({ queryKey: ["staff-day"] });
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+      qc.invalidateQueries({ queryKey: ["v5-open-inspections"] });
       qc.invalidateQueries({ queryKey: ["notifications"] });
     },
   });

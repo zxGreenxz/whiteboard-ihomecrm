@@ -24983,6 +24983,7 @@ export type Database = {
         Args: { p_search: string }
         Returns: string[]
       }
+      day_work_v1: { Args: { p: Json; p_org: string }; Returns: Json }
       decide_financial_request_v2: {
         Args: { p_decision: string; p_reason?: string; p_request_id: string }
         Returns: Json
@@ -27914,6 +27915,10 @@ export type Database = {
         }[]
       }
       json_number_v1: { Args: { p_value: Json }; Returns: Json }
+      landlord_accountant_link_create_v1: {
+        Args: { p_building_id: string; p_name: string }
+        Returns: Json
+      }
       landlord_ihome_profit_v1: {
         Args: { p_from: string; p_to: string }
         Returns: Json
@@ -28067,6 +28072,15 @@ export type Database = {
       }
       landlord_share_links_v1: {
         Args: { p_building_id: string }
+        Returns: Json
+      }
+      landlord_voucher_check_v1: {
+        Args: {
+          p_checked: boolean
+          p_key: string
+          p_month: string
+          p_token: string
+        }
         Returns: Json
       }
       lifecycle_reminder_claim_v1: { Args: { p_limit?: number }; Returns: Json }

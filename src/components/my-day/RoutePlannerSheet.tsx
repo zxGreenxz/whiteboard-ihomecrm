@@ -53,6 +53,7 @@ import {
   coerceSavedRoutePlan,
   hasRouteCoordinates,
   isActiveRouteCandidate,
+  fullAction,
   normalizePriorityBucket,
   optimizeActiveRouteByPriority,
   reconcileRouteOrder,
@@ -207,7 +208,7 @@ function SortableMission({
             </span>
             <h3 className="min-w-0 truncate text-sm font-semibold text-slate-900">{mission.building_name}</h3>
             <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", bucket.className)}>
-              {bucket.label}
+              {fullAction(mission)?.label ?? (mission.priority_label === "full_upcoming" ? "Ưu tiên FULL · hạn ngày mai" : bucket.label)}
             </span>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-600">{mission.reason}</p>
