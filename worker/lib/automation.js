@@ -33,6 +33,7 @@ import { tickHermesSchedules } from './hermes-schedule.js';
 import { INSTANCE_ID } from './lease.js';
 import { broadcastHotline, saleContentGuard } from './automation-content-guard.js';
 import { processRoomLocks } from './room-lock-notice.js';
+import { HALT_NO_REBUILD, saleBatchHalted } from './sale-batch-guard.js';
 
 /** Nhịp chạy engine. Lịch tính theo phút nên 60s là đủ mịn. */
 export const AUTOMATION_MS = 60_000;
@@ -671,6 +672,19 @@ async function chayMotHenGio(claim, now) {
     });
   };
 
+  // A replacement shot of an auto-halted batch (sale-batch-guard.js) would post
+  // the whole batch again: the halt stands until someone sends by hand.
+  const parent = shot.result?.sale_refresh_parent;
+  if (parent) {
+    let halted;
+    try { halted = await saleBatchHalted(sb, orgId, String(parent), now.getTime() - 2 * 86_400_000); }
+    catch (e) {
+      if (await retryReplacementShot(claim)) return;
+      return thatBai('khong_doc_duoc_dau_dung', `Chưa đọc được trạng thái tự dừng của đợt trước: ${e?.message || e}`);
+    }
+    if (halted) return thatBai('dot_truoc_tu_dung', HALT_NO_REBUILD);
+  }
+
   const nhan = Array.isArray(shot.recipients) ? shot.recipients.map(String) : [];
   const { data: convsTho, error } = await sb.from('zalo_conversations')
     .select('id, user_id, organization_id, account_id, peer_name, thread_type, thread_id, is_sale_partner')
@@ -827,6 +841,12 @@ async function tickSaleBatchRecovery(orgs, now) {
         continue;
       }
       if (plan.phase !== 'rebuilding') continue;
+      // An auto-halted batch stays stopped: recalling its stale posts is fine,
+      // posting the whole batch again is not. A batch never outlives its day.
+      if (await saleBatchHalted(sb, plan.org, id, now.getTime() - 2 * 86_400_000)) {
+        await advance(HALT_NO_REBUILD);
+        continue;
+      }
       const finish = await rebuildSaleBatch(plan, now);
       if (finish) await advance(finish);
     } catch (error) { log('automation: chưa chốt đợt thu hồi', id, error.message); }

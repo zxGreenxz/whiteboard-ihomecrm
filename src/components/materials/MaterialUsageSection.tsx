@@ -17,9 +17,10 @@ import MaterialUsageItemsEditor, {
 interface Props {
   jobId: string;
   className?: string;
+  onState?: (state:"saved"|"draft"|"saving")=>void;
 }
 
-export default function MaterialUsageSection({ jobId, className }: Props) {
+export default function MaterialUsageSection({ jobId, className, onState }: Props) {
   const root=useRef<HTMLDivElement|null>(null);
   const usageQuery = useMaterialUsageByJob(jobId);
   const usage = usageQuery.data;
@@ -32,6 +33,8 @@ export default function MaterialUsageSection({ jobId, className }: Props) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [rootError, setRootError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(()=>{onState?.(saving?"saving":dirty?"draft":"saved");},[onState,saving,dirty]);
 
   // Đợt 8: lưu vật tư công việc ghi lặp lại được nên lỗi không khoá form. Sau một lần lưu hỏng, giữ nguyên các dòng đang
   // nhập để bấm «Lưu vật tư» lại. Đợt 10b: một hàm máy chủ thay cả bộ dòng trong một giao dịch (hoặc chưa ghi gì, hoặc đủ).
@@ -105,7 +108,7 @@ export default function MaterialUsageSection({ jobId, className }: Props) {
       </div>
       {rootError && <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">{rootError}</p>}
       {(usageQuery.isError || materialsQuery.isError) && <Button type="button" variant="outline" onClick={() => { void usageQuery.refetch(); void materialsQuery.refetch(); }}>Tải lại vật tư</Button>}
-      <fieldset disabled={saving || upsert.isPending}>
+      <fieldset disabled={saving || upsert.isPending || usageQuery.isPending || usageQuery.isError || materialsQuery.isPending || materialsQuery.isError}>
       <MaterialUsageItemsEditor
         items={items} errors={errors}
         onItemsChange={(next) => {
@@ -117,7 +120,7 @@ export default function MaterialUsageSection({ jobId, className }: Props) {
       </fieldset>
       {dirty && (
         <div className="flex justify-end mt-2">
-          <Button size="sm" onClick={onSave} disabled={saving || upsert.isPending || usageQuery.isPending || usageQuery.isError || materialsQuery.isPending || materialsQuery.isError}>
+          <Button type="button" size="sm" onClick={onSave} disabled={saving || upsert.isPending || usageQuery.isPending || usageQuery.isError || materialsQuery.isPending || materialsQuery.isError}>
             {upsert.isPending ? 'Đang lưu…' : 'Lưu vật tư'}
           </Button>
         </div>

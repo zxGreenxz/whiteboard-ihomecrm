@@ -20,7 +20,7 @@ export function SharedMonthPicker({ buildingId, buildingName, overview }: {
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 p-3" aria-label={`Tháng hiển thị cho chủ nhà · ${buildingName}`}>
         <p className="font-semibold">{buildingName}</p>
-        <p className="mb-2 text-xs text-muted-foreground">Tích tháng để hiển thị trên các link của chủ nhà.</p>
+        <p className="mb-2 text-xs text-muted-foreground">Tích tháng để chia sẻ với chủ nhà và kế toán.</p>
         <div className="max-h-[min(18rem,48vh)] overflow-y-auto">
           {months.map((m) => (
             <label key={m.period_month} className="flex min-h-9 cursor-pointer items-center gap-2 rounded px-1 text-sm hover:bg-muted">

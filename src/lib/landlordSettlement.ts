@@ -42,7 +42,14 @@ export const settlementVoucherInvoiceSchema = z.object({
   is_extra: z.boolean(),
 });
 
+const checkKeySchema = z.string().regex(/^[a-f0-9]{64}$/);
+const accountantNameSchema = z.string().trim().min(1).max(80);
+
 export const settlementVoucherSchema = z.object({
+  review: z.object({
+    key: checkKeySchema,
+    checked: z.object({ name: accountantNameSchema, at: z.string().min(1) }).nullable(),
+  }).optional(),
   id: z.string().guid().optional(),
   code: z.string().nullable(),
   voucher_date: isoDate,
@@ -451,6 +458,7 @@ export function sharedSettlementSelection(
 }
 
 export const settlementPublicSchema = z.object({
+  accountant: z.object({ name: accountantNameSchema, own_keys: z.array(checkKeySchema) }).nullish(),
   overview: settlementOverviewSchema,
   month: settlementMonthSchema.nullable(),
 });
@@ -541,6 +549,7 @@ export const landlordOperationOptionsSchema = z.object({
 export type LandlordOperationOptions = z.infer<typeof landlordOperationOptionsSchema>;
 
 export const shareLinksSchema = z.array(z.object({
+  accountant_name: accountantNameSchema.nullish(),
   token: z.string().regex(/^[A-Za-z0-9_-]{32,64}$/),
   label: z.string().nullable(),
   created_at: z.string(),
@@ -570,6 +579,8 @@ export const reopenReceiptSchema = z.object({
 export const paymentReceiptSchema = z.object({ id: z.string().guid(), status: z.enum(['CREATED', 'REPLAYED']) });
 export const voidReceiptSchema = z.object({ id: z.string().guid(), status: z.enum(['VOIDED', 'ALREADY_VOIDED']) });
 export const linkCreateReceiptSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{32,64}$/) });
+export const accountantLinkReceiptSchema = linkCreateReceiptSchema.extend({ accountant_name: accountantNameSchema });
+export const voucherCheckReceiptSchema = z.object({ key: checkKeySchema, checked: z.boolean() });
 export const linkRevokeReceiptSchema = z.object({ status: z.enum(['REVOKED', 'ALREADY_REVOKED']) });
 /** landlord_settlement_note_update_v1 — sửa ghi chú bàn giao của lần chốt `revision`. */
 export const noteUpdateReceiptSchema = z.object({

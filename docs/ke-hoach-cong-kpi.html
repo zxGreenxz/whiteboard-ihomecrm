@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hôm nay · Phương án công và thưởng</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fa;color:#192637;font:15px/1.53 system-ui,sans-serif}
+main{max-width:1050px;margin:auto;padding:30px 18px 64px}header{padding:0 0 14px}small,.hint{font-size:13px;color:#536477}
+h1,h2,h3,p{margin:0 0 10px}h1{font-size:clamp(25px,4vw,35px);line-height:1.2;letter-spacing:-.7px}h2{font-size:20px}h3{font-size:16px}
+section{background:white;padding:22px;margin-top:16px;border-radius:19px;border:1px solid #dfe8ee}
+.tag{font-weight:700;color:#01634e;background:#dcfce9;padding:5px 10px;font-size:12px;display:inline-block;border-radius:10px;margin-bottom:12px}
+.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:16px 0}
+.flow article{position:relative;background:#eef6ff;border-radius:12px;padding:14px;font-size:14px}
+.flow article:not(:last-child):after{content:"→";color:#667e96;position:absolute;right:-19px;top:43%;font-size:18px}
+.flow b{display:block;color:#174e84;margin-bottom:5px}.flow article:last-child{background:#e5f8ef}.flow article:last-child b{color:#066549}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:15px}.split>div{padding:14px;border-radius:12px;background:#f4f7fa}
+.line{display:grid;grid-template-columns:1fr 78px 78px 75px;gap:10px;border-bottom:1px solid #e2e8f0;padding:9px 0;align-items:center}
+.line strong{font-size:14px}.line small{display:block}.line>span:not(:first-child),.line output{text-align:right;font-variant-numeric:tabular-nums}
+input{min-width:0;max-width:100%;width:100%;font:inherit;font-weight:600;color:#122944;background:white;border:1px solid #bed1df;border-radius:9px;text-align:right;padding:8px}
+input:invalid{border-color:#c0621d}input:focus{outline:2px solid #05a176}label{display:block;font-size:13px;font-weight:550}
+.inputs{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}label input{margin-top:5px;font-size:15px}
+.result{margin:18px 0 12px;background:#075d50;border-radius:14px;padding:17px;color:white;display:grid;grid-template-columns:repeat(3,1fr);gap:12px;font-size:13px}
+.result b{display:block;font-size:21px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+button{font:inherit;background:white;border:1px solid #bbd2dc;border-radius:10px;padding:8px 15px;cursor:pointer}
+#why{color:#934311;font-weight:600}li{margin:6px 0}ul,ol{margin:0;padding-left:21px}
+@media(max-width:700px){main{padding:17px 9px}section{padding:14px}.flow,.split,.result{grid-template-columns:1fr}.flow article:not(:last-child):after{content:"↓";right:50%;top:calc(100% - 4px)}.inputs{grid-template-columns:1fr 1fr}.line{grid-template-columns:minmax(0,1fr) 52px 52px 50px;gap:4px;font-size:13px}.line input{padding:7px 3px}.line small{font-size:12px}.line strong{font-size:13px}}
+@media print{body{background:white;font-size:12px}main{padding:0}section{break-inside:avoid;padding:12px}button{display:none}.result{background:#eee;color:#132}}
+</style>
+<main>
+<header><span class="tag">ĐỀ XUẤT THỬ 4 TUẦN · CHƯA ÁP DỤNG VÀO LƯƠNG</span>
+<h1>Một bảng việc, hai quyết định cuối kỳ</h1>
+<p>Ngày nào đủ căn cứ ghi công? Phần việc đến hạn trong kỳ được giải quyết đến đâu? Quản lý tự xếp lịch. Chủ tập trung vào việc trễ, việc có vướng mắc và các ngày thiếu căn cứ.</p>
+<button onclick="window.print()">In phương án</button></header>
+<section>
+<h2>01 · Một ngày vận hành</h2>
+<div class="flow">
+<article><b>1 · Đầu ca</b>Hôm nay gom phiếu đến hạn, lịch lặp, việc tồn và chủ giao. Quản lý thêm hẹn khách, lịch đi tòa, buổi tối. Xác nhận đủ đầu việc.</article>
+<article><b>2 · Tự xếp tuyến</b>Chốt giờ hẹn trước, nhóm tòa gần nhau sau. Giao vệ sinh hoặc chọn thợ. Quản lý vẫn chịu trách nhiệm theo dõi và nghiệm thu.</article>
+<article><b>3 · Làm đến đâu ghi đến đó</b>Tick việc thường. Phiếu sửa chữa theo luồng ảnh. Việc được giao có thể bấm Đã hoàn thành ngay. Bấm tên việc để ghi chú hoặc gửi ảnh trước khi chốt. Nếu vướng, ghi lý do và mốc hẹn mới.</article>
+<article><b>4 · Cuối ca</b>Đối chiếu lịch với phiếu, phiên ghé, kết quả và tồn. Người giao có thể lưu nhận xét mà việc vẫn ở Đã xử lý. Chỉ người giao được ghi yêu cầu bổ sung và bấm Xử lý tiếp. Việc trở về Đang làm, giữ hạn gốc và lịch sử.</article>
+</div>
+<div class="split">
+<div><h3>A · Ghi công theo ngày</h3><p>CRM v5 đang có thể ghi công từ một sự kiện đủ điều kiện. Ví dụ gồm hoàn thành phiếu đạt chuẩn, kiểm tra nhà đầy đủ hoặc kiểm tra sau thu tiền. GPS là dữ liệu đối chiếu. Xác nhận kế hoạch và tick việc tự ghi không cấp thêm công.</p><b>Đề xuất khi chốt</b> — đối chiếu ngày làm đã xác nhận với kết quả. Thiếu minh chứng, làm văn phòng, hỏng máy hoặc đi ca tối thì chuyển chủ xem xét. Chỉ cộng một lần mỗi ngày. Nghỉ có duyệt theo cấu hình hiện hành.</div>
+<div><h3>B · Đánh giá theo tháng</h3><p>Chốt tập việc có hạn trong tháng. Mỗi nghĩa vụ có một mã gốc, một người chịu trách nhiệm, hạn và kết quả. Nếu đã có phiếu thì sử dụng ngay phiếu đó. Không nhập lại vào checklist để nhân điểm.</p><b>Đề xuất khi chốt</b> — chủ duyệt các ngoại lệ trước. Việc khách đổi lịch có bằng chứng được chuyển kỳ một lần. Thợ trễ vẫn cần quản lý báo và hẹn lại. Giữ cả hạn cũ, giờ báo và quyết định.</div>
+</div>
+</section>
+<section>
+<h2>02 · Thử một kỳ lương</h2>
+<p>Nhập số liệu minh họa của một người. Mọi số tiền tính bằng đồng. Các ô chỉ chạy trên thiết bị, không đọc hoặc ghi bảng lương.</p>
+<form id="calc">
+<div class="inputs">
+<label>Lương cố định đã xác định<input name="fixed" type="number" value="10000000"></label>
+<label>Ngày chuẩn sau duyệt phép<input name="norm" type="number" value="24" max="31"></label>
+<label>Ngày công được duyệt<input name="days" type="number" value="22" max="31"></label>
+<label>Quỹ chuyên cần<input name="pool" type="number" value="1200000"></label>
+<label>Thưởng chuỗi đã chốt<input name="chain" type="number" value="300000"></label>
+<label>Phụ cấp, khoản khác đã duyệt<input name="extra" type="number" value="0"></label>
+<label>Trần thưởng KPI<input name="cap" type="number" value="1500000"></label>
+</div>
+<h3>Điểm tháng theo trách nhiệm</h3>
+<div class="line"><span>Chỉ tiêu và trọng số</span><span>Đạt</span><span>Tổng</span><span>Điểm</span></div>
+<div id="metrics"></div>
+<p class="hint">Trọng số là đề xuất. Tổng bằng 0 chỉ dùng khi thực sự không phát sinh và chủ đã duyệt loại. Chỉ tiêu đó được bỏ khỏi mẫu số, các trọng số còn lại quy đổi về 100. Thiếu dữ liệu thì chờ đối soát.</p>
+<p><label><input type="checkbox" name="hold" style="width:auto"> Có khoản chưa xác minh hoặc chưa duyệt ngoại lệ</label></p>
+<div class="result" aria-live="polite">
+<div>Chuyên cần mô phỏng<b id="att"></b></div>
+<div>Điểm KPI<b id="score"></b></div>
+<div>Thưởng KPI<b id="reward"></b></div>
+<div style="grid-column:1/-1">Tổng các khoản trước khấu trừ<b id="total"></b></div></div>
+<p id="why" role="status"></p>
+<p class="hint" id="explain"></p>
+<button type="reset">Khôi phục ví dụ</button>
+</form>
+</section>
+<section>
+<h2>03 · Quy tắc chốt và xử lý tranh chấp</h2>
+<ul>
+<li><b>Chuyên cần mô phỏng</b> = quỹ × min(ngày duyệt / ngày chuẩn, 1). Nếu ngày chuẩn bằng 0, chuyển đối soát. Khi chốt thật lấy số từ v5, vì hệ thống còn có cấu hình ngưỡng, trần và thưởng chuỗi. Chỉ cộng từng khoản một lần.</li>
+<li><b>Thưởng KPI</b> = trần thưởng × điểm / 100. Dùng điểm chưa làm tròn, làm tròn số tiền đến đồng. Phần cố định lấy từ kỳ lương đã đối chiếu. Loại phần thưởng sản lượng trùng với khoản đã có theo phiếu trước khi quyết định quỹ.</li>
+<li><b>Việc làm lại</b> — Hôm nay hiển thị yêu cầu xử lý tiếp trên cùng mã phiếu. Giữ nguyên ảnh, ngày công và mốc tính lương của lần nghiệm thu gốc. Ghi kết quả bổ sung không tạo thưởng lần hai. Khi chốt kỳ, đối chiếu riêng các phiếu còn yêu cầu xử lý.</li>
+<li><b>Phân việc công bằng</b> — so tỷ lệ trên nghĩa vụ của từng người. Gán trọng số trước khi làm, 1 cho việc chuẩn và 2 cho việc phức tạp đã duyệt. Việc tự tách nhỏ, cuộc gọi và tick nhắc lịch không tăng mẫu số. Người giao thợ hưởng điểm điều phối khi có kết quả nghiệm thu. Thợ và vệ sinh theo hợp đồng, ca hoặc đơn riêng.</li>
+<li><b>Thu tiền buổi tối</b> — lọc lịch đã hẹn theo người, tòa và khung giờ thực tế. Ghép phiếu thu tiền mặt với giờ thu, phiên kiểm tra sau thu và hành trình cùng tòa. Chuyển khoản chỉ xác nhận thanh toán. Đếm số tối có chứng cứ theo ngày riêng biệt, liệt kê buổi chưa khớp để hỏi lại. Không suy ra ai nghỉ làm từ một mốc GPS.</li>
+<li><b>Ca văn phòng</b> — chấp nhận kết quả có thể kiểm như phiếu đối soát, lịch khách đã xử lý hoặc hồ sơ đã duyệt. Ca đổi, sự cố thiết bị và nghỉ có phép có luồng giải trình. Chủ hoặc người được cấp quyền xem chứng từ và phản hồi trước khi khóa kỳ.</li>
+</ul>
+</section>
+<section><h2>04 · Kế hoạch thử bốn tuần</h2>
+<ol><li>Tuần 1 — xác nhận danh sách tòa, lịch định kỳ và người chịu trách nhiệm. Gộp việc trùng. Thống nhất thế nào là đạt trước khi đo.</li>
+<li>Tuần 2 — quản lý tự lập lịch mỗi ngày, thử một lịch tối và một ca văn phòng. Chủ kiểm hằng ngày các việc quá hạn, làm lại, báo vướng và chưa có kết quả.</li>
+<li>Tuần 3 — đối chiếu ngẫu nhiên từng nhóm với phiếu và nhật ký. Rà lại tải giữa các cụm tòa bằng số việc có trọng số và thời gian di chuyển. Điều chỉnh phân công cho kỳ sau.</li>
+<li>Tuần 4 — chạy song song cách cũ và bảng thử, từng quản lý xem chi tiết và giải trình. Chốt quy tắc bằng văn bản trước kỳ áp dụng, không tính hồi tố bằng công thức thử.</li></ol>
+<p class="hint">Bản hiện thực đưa việc vào Hôm nay và giữ sổ công hiện hành. Đối chiếu ngoại lệ, ghép chứng từ ca tối, trọng số và bảng tính trên là phương án vận hành thử. Chưa có tự động ghi lương từ mô hình này.</p></section>
+</main>
+<script>
+const items=[
+[40,"Đúng hạn","Tổng trọng số việc đã xử lý đúng hạn / việc đến hạn, gồm cả tồn chưa xong. So giờ báo xong cuối cùng với hạn gốc. Việc được trả lại chỉ tính một lần.",36,40],
+[25,"Chất lượng","Số việc đã xử lý ngay lần đầu, chưa từng bị trả lại / số việc đã báo xong ít nhất một lần.",18,20],
+[20,"Phủ lịch tòa","Lượt kiểm tra hoặc vệ sinh đúng lịch có chứng cứ / lượt đến hạn. Mỗi tòa và lần hẹn chỉ tính một lần.",14,16],
+[15,"Điều phối","Số ngày có kế hoạch đầy đủ và đã xử lý hoặc báo vướng đúng hạn / ngày được phân công. Loại nghỉ đã duyệt.",21,24]
+];
+const $=id=>document.getElementById(id);
+const f=$("calc");
+items.forEach(([w,title,hint,a,b],i)=>{
+const row=document.createElement("div");row.className="line";
+row.innerHTML='<div><strong>'+w+'% · '+title+'</strong><small>'+hint+'</small></div><input aria-label="'+title+' đạt" type="number" name="a'+i+'" value="'+a+'"><input aria-label="'+title+' tổng" type="number" name="b'+i+'" value="'+b+'"><output id="p'+i+'"></output>';
+$("metrics").append(row);
+});
+for(const x of f.querySelectorAll('[type="number"]')){x.required=true;x.min=0;x.step=1;if(!x.max)x.max=100000000000;}
+const n=k=>f.elements.namedItem(k).valueAsNumber;
+const money=x=>x.toLocaleString("vi-VN")+" đ";
+function update(){
+let w=0,points=0,invalid=!f.checkValidity();
+items.forEach(([weight],i)=>{
+const a=n("a"+i),b=n("b"+i);if(a>b)invalid=true;
+$("p"+i).textContent=b>0&&a<=b?(weight*a/b).toFixed(2):"—";
+if(b>0){w+=weight;points+=weight*a/b;}
+});
+const message=invalid?"Kiểm tra ô trống, số âm hoặc số đạt lớn hơn tổng.":!n("norm")?"Chưa có ngày chuẩn. Cần chủ xác nhận.":!w?"Chưa có chỉ tiêu đủ dữ liệu.":f.elements.namedItem("hold").checked?"Chờ đối soát các khoản còn thiếu.":"";
+$("why").textContent=message;
+if(message){for(const key of ["att","score","reward","total"])$(key).textContent="—";$("explain").textContent="";return;}
+const att=Math.round(n("pool")*Math.min(1,n("days")/n("norm")));
+const reward=Math.round(n("cap")*points/w);
+const amounts=[n("fixed"),att,n("chain"),n("extra"),reward];
+$("att").textContent=money(att);
+$("score").textContent=(points/w*100).toFixed(2)+" / 100";
+$("reward").textContent=money(reward);
+$("total").textContent=money(amounts.reduce((a,b)=>a+b,0));
+$("explain").textContent="Cố định + chuyên cần + chuỗi + khoản khác + KPI = "+amounts.map(money).join(" + ")+".";
+}
+f.oninput=update;f.onsubmit=e=>e.preventDefault();f.onreset=()=>setTimeout(update);update();
+</script>
+</html>
