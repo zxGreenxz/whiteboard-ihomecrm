@@ -16,22 +16,10 @@ import {
   type Ticket,
 } from "@/lib/dayWork";
 
-type DayRpc = (
-  name: "day_work_v1",
-  args: {
-    p_org: string;
-    p: Change | { op: "read"; date: string; who: string };
-  },
-) => PromiseLike<{
-  data: unknown;
-  error: { code: string; message: string } | null;
-}>;
+type DayRequest = Change | { op: "read"; date: string; who: string };
 
-async function dayCall(org: string, p: Parameters<DayRpc>[1]["p"]) {
-  const { data, error } = await (supabase.rpc as unknown as DayRpc)(
-    "day_work_v1",
-    { p_org: org, p },
-  );
+async function dayCall(org: string, p: DayRequest) {
+  const { data, error } = await supabase.rpc("day_work_v1", { p_org: org, p });
   if (error) throw error;
   return data;
 }
