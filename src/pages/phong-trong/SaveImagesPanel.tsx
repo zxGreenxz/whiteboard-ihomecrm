@@ -3,7 +3,7 @@
  * không còn vòng «Ảnh đã sẵn sàng — bấm lần nữa». Logic quyết định ở roomImageShare.ts. */
 import React from "react";
 import { Icon } from "./icons";
-import { chunkLots, lotButtonLabel, partialMessage, preparingMessage, type ImageAction } from "./roomImageShare";
+import { chunkLots, formatMB, lotButtonLabel, partialMessage, preparingMessage, type ImageAction } from "./roomImageShare";
 
 export type LotsPanelState =
   | { phase: "preparing"; done: number; total: number }
@@ -76,6 +76,67 @@ export function LotsPanel({
   );
 }
 
+export type VideoPanelState =
+  | { phase: "preparing"; loaded: number; total: number | null }
+  | { phase: "ready"; file: File }
+  /** Không gửi được tệp (quá lớn / tải lỗi / máy từ chối): gửi hoặc sao chép LINK video. */
+  | { phase: "link"; note: string };
+
+/**
+ * Bảng «Gửi video» riêng của thẻ phòng: video không bao giờ nằm trong lô ảnh 10 tệp.
+ * Tải xong mới hiện nút «Gửi video» (một cú chạm mới cho navigator.share); video lớn hoặc
+ * máy không gửi được tệp thì chỉ còn gửi / sao chép link — câu báo không nói «đã tải».
+ */
+export function VideoPanel({
+  state, canShareLink, onShareFile, onShareLink, onCopyLink, onClose,
+}: {
+  state: VideoPanelState;
+  /** navigator.share có (gửi link qua bảng chia sẻ). */
+  canShareLink: boolean;
+  onShareFile: (file: File) => void;
+  onShareLink: () => void;
+  onCopyLink: () => void;
+  onClose: () => void;
+}) {
+  const title = "Gửi video phòng";
+  return (
+    <div className="ip-overlay" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
+      <div className="ip-card" onClick={(e) => e.stopPropagation()}>
+        <div className="ip-head">
+          <b>{title}</b>
+          <button type="button" className="ip-x" onClick={onClose} aria-label="Đóng"><Icon.Close /></button>
+        </div>
+        {state.phase === "preparing" && (
+          <div className="ip-body" aria-live="polite">
+            <p className="ip-msg">Đang chuẩn bị video {formatMB(state.loaded)}{state.total ? ` / ${formatMB(state.total)}` : ""}</p>
+            <div className="ip-bar" role="progressbar" aria-valuemin={0} aria-valuemax={state.total ?? undefined} aria-valuenow={state.loaded}>
+              <i style={{ width: `${state.total ? Math.min(100, Math.round((state.loaded / state.total) * 100)) : 15}%` }} />
+            </div>
+          </div>
+        )}
+        {state.phase === "ready" && (
+          <div className="ip-body">
+            <p className="ip-msg">Video đã sẵn sàng ({formatMB(state.file.size)}).</p>
+            <div className="ip-lots">
+              <button type="button" className="ip-lot" onClick={() => onShareFile(state.file)}><Icon.Share />Gửi video</button>
+            </div>
+            <button type="button" className="ip-link" onClick={onCopyLink}>Sao chép link video</button>
+          </div>
+        )}
+        {state.phase === "link" && (
+          <div className="ip-body">
+            <p className="ip-msg"><span className="ip-warn">{state.note}</span></p>
+            <div className="ip-lots">
+              {canShareLink && <button type="button" className="ip-lot" onClick={onShareLink}><Icon.Share />Gửi link video</button>}
+              <button type="button" className={"ip-lot" + (canShareLink ? " secondary" : "")} onClick={onCopyLink}><Icon.Copy />Sao chép link video</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export interface SaveViewAction {
   label: string;
   onClick: () => void;
@@ -92,7 +153,8 @@ export function SaveImagesView({
 }: {
   title: string;
   hint: string;
-  images: { src: string; alt: string }[];
+  /** `download`: link tải từng ảnh qua Worker `/file?dl=1` — Worker cũ chỉ mở ảnh, không hỏng. */
+  images: { src: string; alt: string; download?: { href: string; name: string } }[];
   actions: SaveViewAction[];
   note?: string | null;
   onClose: () => void;
@@ -117,7 +179,14 @@ export function SaveImagesView({
         )}
         <div className="ip-grid">
           {images.map((img, i) => (
-            <img key={img.src + i} className="ip-img" src={img.src} alt={img.alt} loading={i < 2 ? "eager" : "lazy"} decoding="async" />
+            <figure key={img.src + i} className="ip-fig">
+              <img className="ip-img" src={img.src} alt={img.alt} loading={i < 2 ? "eager" : "lazy"} decoding="async" />
+              {img.download && (
+                <a className="ip-dl" href={img.download.href} download={img.download.name} target="_blank" rel="noopener noreferrer">
+                  <Icon.Download />Tải ảnh này
+                </a>
+              )}
+            </figure>
           ))}
         </div>
       </div>

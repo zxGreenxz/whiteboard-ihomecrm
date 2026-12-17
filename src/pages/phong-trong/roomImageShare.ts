@@ -148,8 +148,8 @@ export function readDeviceEnv(): DeviceEnv {
 
 /** Web Share API level 2 (chia sẻ kèm File[]). */
 export type ShareNavigator = Navigator & {
-  canShare?: (d: { files?: File[]; text?: string; title?: string }) => boolean;
-  share?: (d: { title?: string; text?: string; files?: File[] }) => Promise<void>;
+  canShare?: (d: { files?: File[]; text?: string; title?: string; url?: string }) => boolean;
+  share?: (d: { title?: string; text?: string; files?: File[]; url?: string }) => Promise<void>;
 };
 
 export interface NetworkHint { saveData?: boolean; effectiveType?: string }
@@ -233,6 +233,90 @@ export async function fetchImageFiles(urls: readonly string[], opts: FetchImages
   await Promise.all(Array.from({ length: total ? lanes : 0 }, () => worker()));
   const files = slots.filter((f): f is File => !!f);
   return { files, total, failed: total - files.length };
+}
+
+/* ---- Video phòng: lựa chọn RIÊNG, không trộn vào lô ảnh 10 tệp ---- */
+
+/** Trần dung lượng video tải về để chia sẻ thành tệp. Lớn hơn → gửi / sao chép link video. */
+export const MAX_VIDEO_SHARE_BYTES = 40 * 1024 * 1024;
+
+export type VideoDelivery =
+  /** Máy tính: mở link tải qua Worker `/file?dl=1` (Worker cũ chỉ mở video — không hỏng). */
+  | "download_link"
+  /** Điện thoại chia sẻ được tệp: tải video thành File rồi một nút «Gửi video» (cú chạm mới). */
+  | "share_file"
+  /** Webview / máy không chia sẻ tệp: gửi link video bằng bảng chia sẻ, không được thì sao chép link. */
+  | "share_link";
+
+export function pickVideoDelivery(env: DeviceEnv): VideoDelivery {
+  if (isDesktopEnv(env)) return "download_link";
+  if (env.canShareFiles) return "share_file";
+  return "share_link";
+}
+
+/** "12,3 MB" — dùng trong câu tiến độ / câu báo video quá lớn. */
+export function formatMB(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
+
+export type FetchVideoResult =
+  | { kind: "file"; file: File }
+  | { kind: "too_big"; bytes: number | null }
+  | { kind: "failed"; code: string };
+
+/**
+ * Tải MỘT video qua Worker `/file` (có CORS) thành File, báo tiến độ theo byte. Dừng sớm khi
+ * `content-length` hoặc số byte đã nhận vượt `maxBytes` (→ gửi link thay vì gửi tệp).
+ */
+export async function fetchVideoFile(url: string, opts: {
+  fileName: (ext: string) => string;
+  maxBytes?: number;
+  signal?: AbortSignal;
+  onProgress?: (loaded: number, total: number | null) => void;
+  fetchImpl?: typeof fetch;
+}): Promise<FetchVideoResult> {
+  const maxBytes = opts.maxBytes ?? MAX_VIDEO_SHARE_BYTES;
+  const doFetch = opts.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const local = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const onOuterAbort = () => local?.abort();
+  opts.signal?.addEventListener("abort", onOuterAbort);
+  try {
+    if (!url || isUnavailableTestMedia(url)) return { kind: "failed", code: "video_unavailable" };
+    const res = await doFetch(corsFetchUrl(url), local ? { signal: local.signal } : undefined);
+    if (!res.ok) return { kind: "failed", code: `video_http_${res.status}` };
+    const declared = Number(res.headers.get("content-length") || "");
+    const total = Number.isFinite(declared) && declared > 0 ? declared : null;
+    if (total != null && total > maxBytes) { local?.abort(); return { kind: "too_big", bytes: total }; }
+    const mime = (res.headers.get("content-type") || "").split(";")[0]!.trim().toLowerCase() || "video/mp4";
+    if (!mime.startsWith("video/") && mime !== "application/octet-stream") return { kind: "failed", code: `video_not_video:${mime}` };
+    let blob: Blob;
+    const reader = res.body?.getReader?.();
+    if (reader) {
+      const parts: Uint8Array[] = [];
+      let loaded = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        loaded += value.byteLength;
+        if (loaded > maxBytes) { local?.abort(); return { kind: "too_big", bytes: total ?? loaded }; }
+        parts.push(value);
+        opts.onProgress?.(loaded, total);
+      }
+      blob = new Blob(parts as BlobPart[], { type: mime });
+    } else {
+      blob = await res.blob();
+      if (blob.size > maxBytes) return { kind: "too_big", bytes: blob.size };
+      opts.onProgress?.(blob.size, total ?? blob.size);
+    }
+    const type = mime.startsWith("video/") ? mime : "video/mp4";
+    const ext = type === "video/quicktime" ? "mov" : (type.split("/")[1] || "mp4").split("+")[0] || "mp4";
+    return { kind: "file", file: new File([blob], opts.fileName(ext), { type }) };
+  } catch (e) {
+    return { kind: "failed", code: `video_fetch_${errorName(e) || "error"}` };
+  } finally {
+    opts.signal?.removeEventListener("abort", onOuterAbort);
+  }
 }
 
 /* ---- Sao chép chữ ---- */

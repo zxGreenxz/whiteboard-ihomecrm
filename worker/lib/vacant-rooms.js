@@ -56,8 +56,12 @@ function ngayNgan(d) {
   return m ? `${Number(m[3])}/${Number(m[2])}` : String(d);
 }
 
+/**
+ * Số để SẮP XẾP phòng (khớp roomSortNo của web, 06/12/2026): chữ số của MÃ phòng trước, rồi
+ * của tên. Bản cũ lấy tên trước nên toà 950NK (tên «PARIS 5», mã «503») xếp như phòng 5.
+ */
 function soPhong(r, duPhong) {
-  const so = String(r.name ?? r.code ?? '').replace(/\D/g, '');
+  const so = String(r.code ?? '').replace(/\D/g, '') || String(r.name ?? '').replace(/\D/g, '');
   return so ? Number(so) : duPhong;
 }
 
@@ -80,11 +84,10 @@ export function mapPayloadSangToa(payload) {
     phongTheoToa.set(r.building_id, arr);
   }
 
-  const tenKhuTheoId = new Map((payload.areas ?? []).map((a) => [a.id, a.name]));
-
   return payload.buildings.map((b) => {
-    const tenKhu = (b.area_ids ?? []).map((id) => tenKhuTheoId.get(id)).find(Boolean);
-    const quan = b.district || tenKhu || b.ward || 'Khác';
+    // Khu vực chỉ theo địa lý (khớp supabaseData.ts): KHÔNG lùi về `payload.areas` — đó là cụm
+    // quản lý nội bộ (HUY, JOEY, NATHAN…), toà trống quận từng hiện «JOEY» cho khách. Không lấy phường.
+    const quan = String(b.district ?? '').trim() || 'Khác';
     const diaChi = b.address || quan;
     const tho = phongTheoToa.get(b.id) ?? [];
 

@@ -3,13 +3,12 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "rea
 import { useParams } from "react-router-dom";
 import "./phongTrong.css";
 import { Icon } from "./icons";
-import { FilterBar, FloorPlan, ListView, OverviewView, PRICE_BANDS } from "./PhongTrongParts";
+import { FloorPlan, ListView, OverviewView, PRICE_BANDS, PriceBandSelect, priceBandLabel } from "./PhongTrongParts";
 import { DetailSheet, Toast } from "./PhongTrongSheet";
 import { type Building, type Room } from "./sampleData";
 import { PublicRoomLinkError } from "./supabaseData";
 import { usePhongTrong } from "./usePhongTrong";
-import { QuickDepositModal } from "./QuickDepositModal";
-import { LockRoomModal, type SaleLockAction } from "./LockRoomModal";
+import type { SaleLockAction } from "./LockRoomModal";
 import { useSession } from "@/hooks/useAuth";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
@@ -23,8 +22,13 @@ import { useChipRail } from "./useChipRail";
 import { roomLabel } from "./roomLabel";
 import { classifyShareError, copyText, isDesktopEnv, isInAppBrowser, readDeviceEnv, type ShareNavigator } from "./roomImageShare";
 import { SaveImagesView, type SaveViewAction } from "./SaveImagesPanel";
-// Chỉ nhân viên trong app mở hộp thoại này; link công khai không tải mã hộp thoại và hook ghi.
+import { useCollapsingHeader } from "./useCollapsingHeader";
+// Hộp thoại chỉ dành cho nhân viên (tạo cọc, Lock tạm, giữ phòng sang nhượng) tải RIÊNG khi có quyền
+// và được mở: link công khai không kéo mã biểu mẫu tiền, lịch, sổ quỹ và hook ghi (đo 06/12/2026 bản
+// build cục bộ: 62 tệp JS / 411 KB nén → 30 tệp / 326 KB). Cọc + Lock đi chung một điểm `staffDialogs`.
 const ExitHoldDialog = lazy(() => import("@/components/sale-phong/ExitHoldDialog"));
+const QuickDepositModal = lazy(() => import("./staffDialogs").then((m) => ({ default: m.QuickDepositModal })));
+const LockRoomModal = lazy(() => import("./staffDialogs").then((m) => ({ default: m.LockRoomModal })));
 /** Nhân viên vẫn thấy phòng đang giữ cho khách sang nhượng (máy chủ che "rented" như Lock). */
 const shownInList = (r: Room) => r.status !== "rented" || !!hasPrecontractDeposit(r) || isExitHeld(r);
 
@@ -123,6 +127,8 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
   // Thanh Khu vực / Toà nhà: kéo chuột, lăn dọc ⇒ ngang, mũi tên cho chuột, tự đưa chip đang chọn vào giữa.
   const districtRail = useChipRail(district, districts.join("|"));
   const propRail = useChipRail(isOverview ? OVERVIEW : building?.id ?? "", visibleBuildings.map((b) => b.id).join("|"));
+  // Đầu trang cuộn cùng danh sách; cuộn xuống thì còn một dòng tóm tắt bộ lọc (chạm để mở lại).
+  const header = useCollapsingHeader();
 
   const pickDistrict = (d: string) => {
     tracker.track("building_select", { metadata: { kind: "district", district: d } });
@@ -159,6 +165,10 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
         : { building_id: building.id, building_name: building.name });
     }
   };
+
+  // Dòng tóm tắt khi đầu trang thu gọn: «102LVT · Quận Gò Vấp · < 4tr · 3 trống».
+  const shownCount = isOverview ? overview.rooms : building ? offerableInBand(building, bandTest) : 0;
+  const filterSummary = `${isOverview ? "Tổng hợp" : building?.name ?? ""} · ${district === "all" ? "Mọi khu vực" : district} · ${priceBandLabel(band)} · ${shownCount} trống`;
 
   const listRooms = useMemo(() => {
     if (!building) return [] as Room[];
@@ -343,7 +353,7 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
     return (
       <div id="stage"><div className="app"><div className="empty" style={{ marginTop: 80 }}>
         <p>Chưa tải được danh sách phòng. Vui lòng thử lại.</p>
-        <button type="button" onClick={() => void refetch()}>Thử lại</button>
+        <button type="button" className="empty-retry" onClick={() => void refetch()}>Thử lại</button>
       </div></div></div>
     );
   }
@@ -359,76 +369,89 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
     <TrackingProvider tracker={tracker}>
     <div id="stage" className={isEmbedded ? "embed" : undefined}>
       <div className="app">
-        <div className="hdr">
-          {!isEmbedded && (
-            <div className="hdr-top">
-              <div className="brand-mark"><span>R</span></div>
-              <div className="brand-txt">
-                <div className="brand-name">Phòng trống</div>
-                <div className="brand-sub">Bảng phòng trực tiếp cho Sale</div>
-              </div>
-              <button
-                type="button"
-                className="hdr-dl"
-                onClick={exportImage}
-                disabled={exporting}
-                title="Tải ảnh danh sách phòng trống"
-              >
-                <Icon.Download /><span>{exporting ? "Đang tạo…" : "Tải ảnh"}</span>
-              </button>
-              <div className="live"><i className="dot" />Live · {hh}</div>
-            </div>
-          )}
-
-          <div className="seg">
-            <button className={view === "list" ? "on" : ""} onClick={() => changeView("list")}>
-              <Icon.Photo />Danh sách
-            </button>
-            <button className={view === "map" ? "on" : ""} onClick={() => changeView("map")}>
-              <Icon.Grid />Sơ đồ
+        <div className={"scroll" + (header.collapsed ? " collapsed" : "")} ref={header.scrollRef}>
+          {/* Dòng tóm tắt dính trên cùng (chiều cao 0 trong luồng): chỉ hiện khi đầu trang đã cuộn khỏi màn. */}
+          <div className="hdr-mini-wrap">
+            <button type="button" className={"hdr-mini" + (header.collapsed ? " show" : "")} onClick={header.expand}
+              tabIndex={header.collapsed ? 0 : -1} aria-hidden={!header.collapsed}
+              aria-label={`Bộ lọc: ${filterSummary}. Chạm để mở bộ lọc`}>
+              <Icon.Filter />
+              <span className="hm-text"><b>{isOverview ? "Tổng hợp" : building?.name}</b> · {district === "all" ? "Mọi khu vực" : district} · {priceBandLabel(band)}</span>
+              <span className="hm-count">{shownCount} trống</span>
+              <Icon.Chevron className="hm-chev" />
             </button>
           </div>
 
-          <div className="sel-lbl">Khu vực</div>
-          <div className="chip-rail">
-            <div className="districts" ref={districtRail.ref}>
-              {districts.map((d) => (
-                <button key={d} className={"dist-chip" + (district === d ? " on" : "")} data-chip-on={district === d ? "true" : undefined} onClick={() => pickDistrict(d)}>
-                  {d === "all" ? "Tất cả" : d}
+          <div className="hdr" ref={header.headerRef}>
+            <div className={"hdr-top" + (isEmbedded ? " embed" : "")}>
+              {!isEmbedded && (
+                <>
+                  <div className="brand-mark"><span>R</span></div>
+                  <div className="brand-txt">
+                    <div className="brand-name">Phòng trống</div>
+                    <div className="live"><i className="dot" />Live · {hh}</div>
+                  </div>
+                </>
+              )}
+              <div className="seg" role="group" aria-label="Chế độ xem">
+                <button type="button" className={view === "list" ? "on" : ""} aria-pressed={view === "list"} onClick={() => changeView("list")}>
+                  <Icon.List />Danh sách
                 </button>
-              ))}
+                <button type="button" className={view === "map" ? "on" : ""} aria-pressed={view === "map"} onClick={() => changeView("map")}>
+                  <Icon.Grid />Sơ đồ
+                </button>
+              </div>
+              {isEmbedded && <PriceBandSelect band={band} setBand={pickBand} />}
+              {!isEmbedded && (
+                <button
+                  type="button"
+                  className="hdr-dl"
+                  onClick={exportImage}
+                  disabled={exporting}
+                  title="Tải ảnh danh sách phòng trống"
+                >
+                  <Icon.Download /><span className="hdr-dl-text">{exporting ? "Đang tạo…" : "Tải ảnh"}</span>
+                </button>
+              )}
             </div>
-            {districtRail.showLeft && <button type="button" className="rail-arrow left" aria-label="Cuộn khu vực sang trái" onClick={() => districtRail.scrollByPage(-1)}><Icon.Chevron /></button>}
-            {districtRail.showRight && <button type="button" className="rail-arrow right" aria-label="Cuộn khu vực sang phải" onClick={() => districtRail.scrollByPage(1)}><Icon.Chevron /></button>}
+
+            <div className="hdr-row">
+              <div className="chip-rail grow" role="group" aria-label="Khu vực">
+                <div className="districts" ref={districtRail.ref}>
+                  {districts.map((d) => (
+                    <button key={d} type="button" className={"dist-chip" + (district === d ? " on" : "")} aria-pressed={district === d} data-chip-on={district === d ? "true" : undefined} onClick={() => pickDistrict(d)}>
+                      <span className="chip-face">{d === "all" ? "Mọi khu vực" : d}</span>
+                    </button>
+                  ))}
+                </div>
+                {districtRail.showLeft && <button type="button" className="rail-arrow left" aria-label="Cuộn khu vực sang trái" onClick={() => districtRail.scrollByPage(-1)}><Icon.Chevron /></button>}
+                {districtRail.showRight && <button type="button" className="rail-arrow right" aria-label="Cuộn khu vực sang phải" onClick={() => districtRail.scrollByPage(1)}><Icon.Chevron /></button>}
+              </div>
+              {!isEmbedded && <PriceBandSelect band={band} setBand={pickBand} />}
+            </div>
+
+            <div className="chip-rail" role="group" aria-label="Tòa nhà">
+              <div className="props" ref={propRail.ref}>
+                <button type="button" className={"prop-chip" + (isOverview ? " on" : "") + (overview.rooms ? "" : " dim")} aria-pressed={isOverview} data-chip-on={isOverview ? "true" : undefined} onClick={() => selectBuilding(OVERVIEW)}>
+                  <span className="pc-name">Tổng hợp</span>
+                  <span className="pc-meta">{overview.towers} tòa · {overview.rooms} trống</span>
+                </button>
+                {visibleBuildings.map((p) => {
+                  const on = !isOverview && p.id === building?.id;
+                  const n = offerableInBand(p, bandTest);
+                  return (
+                    <button key={p.id} type="button" className={"prop-chip" + (on ? " on" : "") + (n ? "" : " dim")} aria-pressed={on} data-chip-on={on ? "true" : undefined} onClick={() => selectBuilding(p.id)}>
+                      <span className="pc-name">{p.name}</span>
+                      <span className="pc-meta">{p.area} · {n} trống</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {propRail.showLeft && <button type="button" className="rail-arrow left" aria-label="Cuộn toà nhà sang trái" onClick={() => propRail.scrollByPage(-1)}><Icon.Chevron /></button>}
+              {propRail.showRight && <button type="button" className="rail-arrow right" aria-label="Cuộn toà nhà sang phải" onClick={() => propRail.scrollByPage(1)}><Icon.Chevron /></button>}
+            </div>
           </div>
 
-          <div className="sel-lbl">Tòa nhà</div>
-          <div className="chip-rail">
-            <div className="props" ref={propRail.ref}>
-              <button className={"prop-chip" + (isOverview ? " on" : "") + (overview.rooms ? "" : " dim")} data-chip-on={isOverview ? "true" : undefined} onClick={() => selectBuilding(OVERVIEW)}>
-                <span className="pc-name">Tổng hợp</span>
-                <span className="pc-meta">{overview.towers} tòa · {overview.rooms} trống</span>
-              </button>
-              {visibleBuildings.map((p) => {
-                const on = !isOverview && p.id === building?.id;
-                const n = offerableInBand(p, bandTest);
-                return (
-                  <button key={p.id} className={"prop-chip" + (on ? " on" : "") + (n ? "" : " dim")} data-chip-on={on ? "true" : undefined} onClick={() => selectBuilding(p.id)}>
-                    <span className="pc-name">{p.name}</span>
-                    <span className="pc-meta">{p.area} · {n} trống</span>
-                  </button>
-                );
-              })}
-            </div>
-            {propRail.showLeft && <button type="button" className="rail-arrow left" aria-label="Cuộn toà nhà sang trái" onClick={() => propRail.scrollByPage(-1)}><Icon.Chevron /></button>}
-            {propRail.showRight && <button type="button" className="rail-arrow right" aria-label="Cuộn toà nhà sang phải" onClick={() => propRail.scrollByPage(1)}><Icon.Chevron /></button>}
-          </div>
-
-          <div className="sel-lbl">Khoảng giá</div>
-          <FilterBar band={band} setBand={pickBand} />
-        </div>
-
-        <div className="scroll">
           {view === "map"
             ? (isOverview
                 ? visibleBuildings.map((b) => (
@@ -451,10 +474,14 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
             danh sách sổ quỹ" giữa trang công khai. Không có quyền thì depositRoom
             luôn null nên bỏ mount cũng không mất chức năng gì. */}
         {depositRoom && canQuickDeposit(depositRoom) && (
-          <QuickDepositModal room={depositRoom} onClose={() => setDepositRoom(null)} onDone={showToast} />
+          <Suspense fallback={null}>
+            <QuickDepositModal room={depositRoom} onClose={() => setDepositRoom(null)} onDone={showToast} />
+          </Suspense>
         )}
         {lockAction && (lockAction.mode === "lock" ? canLock(lockAction.room) : canReleaseLock(lockAction.room)) && (
-          <LockRoomModal action={lockAction} onClose={() => setLockAction(null)} onDone={showToast} />
+          <Suspense fallback={null}>
+            <LockRoomModal action={lockAction} onClose={() => setLockAction(null)} onDone={showToast} />
+          </Suspense>
         )}
         {holdAction && session?.user && (
           <Suspense fallback={null}>

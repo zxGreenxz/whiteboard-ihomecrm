@@ -4,15 +4,16 @@ import { Icon, amenIcon } from "./icons";
 import { STATUS_META, fmtPrice, genInfoLines, type Room, type Building } from "./sampleData";
 import { useTrack } from "./useTracking";
 import { testMediaSource } from '@/lib/storage/testMedia';
+import { corsDownloadUrl, r2ThumbUrl } from '@/lib/storage/r2Config';
 import { saleLockRemaining } from "@/lib/roomSaleLockRpc";
 import { EXIT_HOLD_STATUS_LABEL, exitHoldLines, isExitHeld } from "./exitHold";
 import { buildShareText } from "./shareText";
 import {
-  MAX_SHARE_FILES, anchorDoneMessage, classifyShareError, copyText, fetchImageFiles, isDesktopEnv, isInAppBrowser,
-  partialMessage, pickImageDelivery, readDeviceEnv, shouldPrefetchImages,
+  MAX_SHARE_FILES, anchorDoneMessage, classifyShareError, copyText, fetchImageFiles, fetchVideoFile, formatMB, isDesktopEnv, isInAppBrowser,
+  partialMessage, pickImageDelivery, pickVideoDelivery, readDeviceEnv, shouldPrefetchImages,
   type FetchImagesResult, type ImageAction, type NetworkHint, type ShareNavigator,
 } from "./roomImageShare";
-import { LotsPanel, SaveImagesView, type LotsPanelState, type SaveViewAction } from "./SaveImagesPanel";
+import { LotsPanel, SaveImagesView, VideoPanel, type LotsPanelState, type SaveViewAction, type VideoPanelState } from "./SaveImagesPanel";
 import { roomLabel } from "./roomLabel";
 
 import { isRoomVideo, roomAlbum } from '@/lib/roomMedia';
@@ -42,6 +43,9 @@ function useDragScroll(ref: React.RefObject<HTMLDivElement>) {
   }, [ref]);
 }
 
+/** Bề ngang ảnh nhỏ trong hàng ảnh của thẻ phòng (ô ~84% của 400px, màn mật độ 2x). */
+const GALLERY_THUMB_PX = 720;
+
 function Gallery({ images, onZoom }: { images: string[]; onZoom: (i: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useDragScroll(ref);
@@ -50,7 +54,8 @@ function Gallery({ images, onZoom }: { images: string[]; onZoom: (i: number) => 
       {images.map((src, i) => (
         <div className="gimg" key={src} onClick={() => { if (!isRoomVideo(src)) onZoom(i); }}>
           {/* Chỉ ảnh đầu tải ngay; còn lại lazy để không kéo 14 ảnh cùng lúc trên mobile. */}
-          {isRoomVideo(src) ? <video src={testMediaSource(src)} controls playsInline preload="metadata" aria-label={`Video phòng ${i + 1}`} /> : <img src={testMediaSource(src)} alt={"Ảnh " + (i + 1)} draggable={false}
+          {/* Ảnh nhỏ (r2ThumbUrl — chỉ khi bật VITE_R2_IMAGE_RESIZE); khung xem lớn và ảnh tải/chia sẻ luôn dùng ảnh gốc. */}
+          {isRoomVideo(src) ? <video src={testMediaSource(src)} controls playsInline preload="metadata" aria-label={`Video phòng ${i + 1}`} /> : <img src={testMediaSource(r2ThumbUrl(src, GALLERY_THUMB_PX))} alt={"Ảnh " + (i + 1)} draggable={false}
                loading={i === 0 ? "eager" : "lazy"} decoding="async" />}
         </div>
       ))}
@@ -140,17 +145,23 @@ export function DetailSheet({
   const track = useTrack();
   const [lb, setLb] = useState<number | null>(null);
   const [panel, setPanel] = useState<ImagePanel | null>(null);
+  // Bảng «Gửi video» riêng — video không bao giờ vào lô ảnh 10 tệp.
+  const [video, setVideo] = useState<{ url: string; state: VideoPanelState } | null>(null);
+  const videoJob = useRef<AbortController | null>(null);
+  const closeVideo = () => { videoJob.current?.abort(); videoJob.current = null; setVideo(null); };
   // Mỗi lần mở/đóng bảng tăng số này; kết quả tải ảnh về muộn của bảng cũ bị bỏ qua.
   const panelSeq = useRef(0);
   const closePanel = () => { panelSeq.current++; setPanel(null); };
   const rid = room ? room.id : null;
-  useEffect(() => { setLb(null); panelSeq.current++; setPanel(null); }, [rid]);
-  useEffect(() => { if (!show) { panelSeq.current++; setPanel(null); } }, [show]);
+  useEffect(() => { setLb(null); panelSeq.current++; setPanel(null); videoJob.current?.abort(); videoJob.current = null; setVideo(null); }, [rid]);
+  useEffect(() => { if (!show) { panelSeq.current++; setPanel(null); videoJob.current?.abort(); videoJob.current = null; setVideo(null); } }, [show]);
+  useEffect(() => () => { videoJob.current?.abort(); }, []);
 
   // Esc: đóng bảng lưu ảnh / khung xem ảnh trước, rồi mới đóng thẻ phòng.
   const escRef = useRef<() => void>(() => {});
   escRef.current = () => {
-    if (panel) closePanel();
+    if (video) closeVideo();
+    else if (panel) closePanel();
     else if (lb != null) setLb(null);
     else onClose();
   };
@@ -211,6 +222,8 @@ export function DetailSheet({
   const r = room;
   const images = roomAlbum(r.images ?? []);
   const photos = roomImages(r);
+  const videos = (r.images ?? []).filter(isRoomVideo);
+  const videoLabel = isDesktopEnv(readDeviceEnv()) ? "Tải video" : "Gửi video";
   const label = roomLabel(r);
 
   // Phong cung toa (con trong) de chuyen nhanh truoc/sau
@@ -406,10 +419,117 @@ export function DetailSheet({
   const doDownload = () => startImages("download");
   const doShare = () => startImages("share");
 
+  // «Thử lại» đi lại ĐÚNG đường của lần mở đầu: máy tính bấm Tải ảnh thì tải về (<a download>),
+  // không ra bảng lô chia sẻ (lỗi Đợt 1: luôn truyền anchor=false).
   const retryLots = () => {
     if (!panel) return;
     filesCache.current = null;
-    openLots(panel.action, ensureFiles(r), false);
+    const anchor = pickImageDelivery(panel.action, readDeviceEnv()) === "anchor";
+    openLots(panel.action, ensureFiles(r), anchor);
+  };
+
+  /* ---- Video: nút riêng «Tải video» (máy tính) / «Gửi video» (điện thoại) ---- */
+  const videoName = (i: number, ext: string) =>
+    `${r.buildingName}-${r.code}-video${videos.length > 1 ? `-${i + 1}` : ""}.${ext}`;
+  const toVideoLink = (note: string) => setVideo((v) => v && { ...v, state: { phase: "link", note } });
+
+  const startVideo = (url: string, i: number) => {
+    const src = String(testMediaSource(url) ?? "");
+    const delivery = pickVideoDelivery(readDeviceEnv());
+    if (delivery === "download_link") {
+      // Worker `/file?dl=1` trả tệp đính kèm; Worker cũ chỉ mở video ở thẻ mới — câu báo nói rõ cả hai.
+      const a = document.createElement("a");
+      a.href = corsDownloadUrl(src, videoName(i, "mp4"));
+      a.download = videoName(i, "mp4");
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      trackRoom("download", { kind: "video", mode: "link" });
+      onToast("Đã mở link tải video — nếu trình duyệt chỉ phát video, bấm chuột phải → Lưu video");
+      return;
+    }
+    if (delivery === "share_link") {
+      setVideo({ url: src, state: { phase: "link", note: "Máy này không gửi được tệp video — gửi link video cho khách." } });
+      return;
+    }
+    videoJob.current?.abort();
+    const job = typeof AbortController !== "undefined" ? new AbortController() : null;
+    videoJob.current = job;
+    setVideo({ url: src, state: { phase: "preparing", loaded: 0, total: null } });
+    void fetchVideoFile(src, {
+      fileName: (ext) => videoName(i, ext),
+      signal: job?.signal,
+      onProgress: (loaded, total) => {
+        if (videoJob.current !== job) return;
+        setVideo((v) => v && v.state.phase === "preparing" ? { ...v, state: { phase: "preparing", loaded, total } } : v);
+      },
+    }).then((res) => {
+      if (videoJob.current !== job) return;
+      if (res.kind === "file") { setVideo((v) => v && { ...v, state: { phase: "ready", file: res.file } }); return; }
+      if (res.kind === "too_big") {
+        reportError("share", "video_too_big");
+        toVideoLink(`Video${res.bytes ? ` ${formatMB(res.bytes)}` : ""} quá lớn để gửi thành tệp — gửi link video cho khách.`);
+        return;
+      }
+      reportError("share", res.code);
+      toVideoLink("Không tải được video — gửi link video cho khách.");
+    });
+  };
+
+  /** Tệp video đã sẵn → navigator.share ngay trong cú chạm «Gửi video». */
+  const shareVideoFile = (file: File) => {
+    const nav = navigator as ShareNavigator;
+    let allowed = false;
+    try { allowed = !!nav.share && !!nav.canShare && nav.canShare({ files: [file] }); } catch { allowed = false; }
+    if (!allowed || !nav.share) {
+      reportError("share", "video_cannot_share");
+      toVideoLink("Máy không gửi được tệp video — gửi link video cho khách.");
+      return;
+    }
+    let pending: Promise<void>;
+    try { pending = nav.share({ files: [file] }); } catch (e) { pending = Promise.reject(e); }
+    pending.then(() => {
+      trackRoom("share", { kind: "video", mode: "share_files", files: 1, bytes: file.size });
+      closeVideo();
+    }, (e: unknown) => {
+      const c = classifyShareError(e, { ready: true, files: 1 });
+      if (c.kind === "aborted") return;
+      reportError("share", "video_" + c.code);
+      toVideoLink("Máy từ chối gửi tệp video — gửi link video cho khách.");
+    });
+  };
+
+  const shareVideoLink = () => {
+    const v = video;
+    const nav = navigator as ShareNavigator;
+    if (!v || !nav.share) return;
+    let pending: Promise<void>;
+    try { pending = nav.share({ title: shareTitle, text: `Video phòng ${label} · ${r.buildingName}`, url: v.url }); } catch (e) { pending = Promise.reject(e); }
+    pending.then(() => {
+      trackRoom("share", { kind: "video", mode: "share_link" });
+      closeVideo();
+    }, (e: unknown) => {
+      const c = classifyShareError(e, { ready: true, files: 0 });
+      if (c.kind === "aborted") return;
+      reportError("share", "video_link_" + c.code);
+      onToast("Không mở được bảng chia sẻ — bấm «Sao chép link video»");
+    });
+  };
+
+  const copyVideoLink = () => {
+    const v = video;
+    if (!v) return;
+    void copyText(v.url).then((ok) => {
+      if (ok) {
+        trackRoom("share", { kind: "video", mode: "clipboard" });
+        onToast("Đã sao chép link video — dán vào Zalo để gửi khách");
+      } else {
+        reportError("share", "video_clipboard_failed");
+        onToast("Không sao chép được link video");
+      }
+    });
   };
 
   const saveActions = (action: ImageAction): SaveViewAction[] => {
@@ -434,6 +554,16 @@ export function DetailSheet({
         <div className="sheet-grab" onClick={onClose} />
         <div className="sheet-scroll">
           {images.length ? show && <Gallery key={r.id} images={images} onZoom={(i) => { trackRoom("image_view", { index: i }); setLb(i); }} /> : <div className="empty">Chưa có ảnh phòng</div>}
+          {videos.length > 0 && (
+            <div className="video-row">
+              {videos.map((v, i) => (
+                <button key={v} type="button" className="video-btn" onClick={() => startVideo(v, i)}>
+                  <Icon.Video />{videoLabel}{videos.length > 1 ? ` ${i + 1}` : ""}
+                </button>
+              ))}
+              <span className="video-hint">Video gửi riêng, không kèm lô ảnh</span>
+            </div>
+          )}
 
           <div className="sheet-body">
             <div className="sh-head">
@@ -579,12 +709,21 @@ export function DetailSheet({
           onSaveView={() => openSaveView(panel.action, null)}
           onShareLot={(i, files, lots) => shareLot(panel.action, i, files, lots, panel.state.phase === "ready" ? panel.state.total : files.length)} />
       )}
+      {show && video && (
+        <VideoPanel state={video.state} canShareLink={typeof navigator !== "undefined" && !!(navigator as ShareNavigator).share}
+          onShareFile={shareVideoFile} onShareLink={shareVideoLink} onCopyLink={copyVideoLink} onClose={closeVideo} />
+      )}
       {show && panel?.view === "save" && (
         <SaveImagesView
           title={`Lưu ảnh · ${r.buildingName} · Phòng ${label}`}
           hint="Nhấn giữ từng ảnh → chọn «Lưu ảnh» (hoặc «Thêm vào Ảnh»)."
           note={panel.note}
-          images={photos.map((src, i) => ({ src: testMediaSource(src), alt: `Ảnh ${i + 1}` }))}
+          images={photos.map((src, i) => {
+            const original = String(testMediaSource(src) ?? "");
+            const name = `${r.buildingName}-${r.code}-${String(i + 1).padStart(2, "0")}.jpg`;
+            const href = corsDownloadUrl(original, name);
+            return { src: original, alt: `Ảnh ${i + 1}`, download: href !== original ? { href, name } : undefined };
+          })}
           actions={saveActions(panel.action)}
           onClose={closePanel} />
       )}

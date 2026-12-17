@@ -28,12 +28,13 @@ const view=()=>render(<MemoryRouter>
 beforeEach(()=>{h.signedIn=true;h.perms={};localStorage.clear();sessionStorage.clear();});
 afterEach(cleanup);
 describe('quick deposit authority matches canonical writer',()=>{
-  it('shows and opens quick deposit only within deposits.create building scope',()=>{
+  it('shows and opens quick deposit only within deposits.create building scope',async()=>{
     h.perms={deposits:{create:{org_wide:false,building_ids:['building-a']}}};
     view();
     expect(screen.getAllByTitle('Tạo cọc giữ phòng')).toHaveLength(1);
     fireEvent.click(screen.getByTitle('Tạo cọc giữ phòng'));
-    expect(screen.getByTestId('quick-deposit').textContent).toBe('room-building-a');
+    // Hộp thoại tạo cọc tải riêng (lazy) khi có quyền và được mở — không nằm trong gói trang công khai.
+    expect((await screen.findByTestId('quick-deposit')).textContent).toBe('room-building-a');
   });
   it('legacy sale_phong.create_deposit alone cannot mount a money dialog',()=>{
     h.perms={sale_phong:{create_deposit:true}};
@@ -45,9 +46,10 @@ describe('quick deposit authority matches canonical writer',()=>{
     h.signedIn=false;h.perms={deposits:{create:true}};
     view();expect(screen.queryByTitle('Tạo cọc giữ phòng')).toBeNull();
   });
-  it('revoking building authority removes an already opened modal on rerender',()=>{
+  it('revoking building authority removes an already opened modal on rerender',async()=>{
     h.perms={deposits:{create:true}};
     const mounted=view();fireEvent.click(screen.getAllByTitle('Tạo cọc giữ phòng')[0]);
+    expect(await screen.findByTestId('quick-deposit')).toBeTruthy();
     h.perms={deposits:{create:{org_wide:false,building_ids:['building-b']}}};
     mounted.rerender(<MemoryRouter><PhongTrongPage embedded buildings={buildings}/></MemoryRouter>);
     expect(screen.queryByTestId('quick-deposit')).toBeNull();
