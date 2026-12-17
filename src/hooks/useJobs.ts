@@ -45,7 +45,7 @@ const daysAgoISO = (n: number): string => {
 // kéo về theo list. buildings cần latitude/longitude cho geo-fence khi hoàn
 // thành (JobCaptureCamera); địa chỉ watermark lấy từ reverse-geocode nên không
 // cần cột địa chỉ. Đổi cột ở đây nhớ sửa Job/JobBuildingRef trong types/jobs.ts.
-const JOB_LIST_SELECT = `
+export const JOB_LIST_SELECT = `
   id, code, title, description, building_id, room_id, job_type_id, priority,
   assignee_id, assignee_name, deadline, status, attachments,
   completion_time, completion_description, created_at,
@@ -273,11 +273,11 @@ export const useCompleteJob = (options: { silent?: boolean } = {}) => {
           completion_lng: input.completion_lng ?? null,
           completion_distance_m: input.completion_distance_m ?? null,
           completion_geofence_status: input.completion_geofence_status ?? null,
-          // `completion_captured_at` chưa có trong types.ts sinh tự động
-          // (không regen để tránh vỡ build — xem CLAUDE.md).
           completion_address: input.completion_address ?? null,
-        } as any)
+        })
         .eq("id", input.id)
+        // Máy thứ hai không được ghi đè ảnh hoặc kích hoạt thưởng lần nữa.
+        .eq("status", "IN_PROGRESS")
         .select()
         .single();
 

@@ -106,7 +106,8 @@ describe("HomeLauncher — dải «Hay dùng»", () => {
     renderLauncher();
     expect(tenO()).not.toContain("Hoá đơn");
     expect(tenO()).toHaveLength(8);
-    expect(tenO()).toContain("Công việc");
+    expect(tenO()).toContain("Thu chi");
+    expect(tenO().filter(t => t === "Hôm nay")).toHaveLength(1);
   });
 
   it("đã lưu: đúng mục, đúng thứ tự; bỏ id lạ và mục mất quyền; còn chỗ thì có ô «Thêm»", () => {
@@ -280,7 +281,7 @@ describe("HomeLauncher — dải «Hay dùng»", () => {
     renderLauncher();
     const tam = await moTam();
     expect(within(tam).queryByText("Hoá đơn")).toBeNull();
-    expect(within(tam).getByRole("button", { name: "Thêm Thu chi vào mục hay dùng" })).toBeTruthy();
+    expect(within(tam).getByRole("button", { name: "Bỏ Thu chi khỏi mục hay dùng" })).toBeTruthy();
   });
 
   it("mạng rớt trước khi đọc xong lựa chọn: nói rõ đang tạm hiện bộ mặc định, KHÔNG cho sửa đè", () => {

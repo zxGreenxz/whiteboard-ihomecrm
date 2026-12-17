@@ -73,7 +73,9 @@ describe("Mục hay dùng — chọn ô hiện trên dải", () => {
       "profit-report", "personal-wallet", "bank-events", "settings", "account",
     ];
     const catalog = new Set(LAUNCHER_SECTIONS.flatMap((s) => s.items.map((t) => t.id)));
-    expect(daPhatHanh.filter((id) => !catalog.has(id))).toEqual([]);
+    // Ô Công việc đã gộp vào Hôm nay. Đọc cấu hình cũ chuyển id ngay cả khi người dùng chưa lưu lại.
+    expect(readSavedFavoriteIds(["tasks", "rooms", "my-day"])).toEqual(["my-day", "rooms"]);
+    expect(readSavedFavoriteIds(daPhatHanh)?.filter((id) => !catalog.has(id))).toEqual([]);
   });
 });
 

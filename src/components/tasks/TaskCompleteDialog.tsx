@@ -1,3 +1,4 @@
+import { JobMaterials } from "./JobMaterials";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { actionErrorMessage } from '@/lib/actionFeedback';
 import { useEffect, useState } from "react";
@@ -66,6 +67,7 @@ export default function TaskCompleteDialog({
   const { data: geofence } = geofenceQuery;
   const [nowTick, setNowTick] = useState(() => new Date());
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [finished,setFinished]=useState(false);
   const [processing, setProcessing] = useState(false);
   const [savedPhoto, setSavedPhoto] = useState<string | null>(null);
   const [outcomeMessage, setOutcomeMessage] = useState<string | null>(null);
@@ -73,6 +75,7 @@ export default function TaskCompleteDialog({
 
   useEffect(() => {
     if (open) {
+      setFinished(false);
       setNowTick(new Date());
       setCameraOpen(false);
       setProcessing(false);
@@ -96,7 +99,7 @@ export default function TaskCompleteDialog({
   // Chụp ảnh xong (xác nhận "Dùng ảnh này") → upload + HOÀN THÀNH luôn.
   // Đây là con đường DUY NHẤT để hoàn thành: chưa chụp ảnh thì không xong được.
   const handleCaptured = async (result: JobCaptureResult) => {
-    if (outcomeBlocked || processing) return;
+    if (finished || outcomeBlocked || processing) return;
     setProcessing(true);
     setOutcomeMessage(null);
     let url: string;
@@ -126,7 +129,8 @@ export default function TaskCompleteDialog({
         completion_geofence_status: result.status,
         completion_address: result.address,
       });
-      onSuccess();
+      setFinished(true);
+      setCameraOpen(false);
       const followups = await Promise.allSettled([
         awardAndNotifyJobBonus(job.id, { throwOnError: true }),
         v5TickFromJob(job.id, { throwOnError: true }),
@@ -140,7 +144,6 @@ export default function TaskCompleteDialog({
         return;
       }
       toast.success(`Đã ghi nhận hoàn thành công việc ${job.code || job.title}.`);
-      onOpenChange(false);
     } catch (error) {
       setOutcomeBlocked(true);
       setOutcomeMessage(`Ảnh đã tải lên. Chưa xác nhận được kết quả hoàn thành công việc ${job.code || job.id}. Kiểm tra trạng thái công việc trước khi thao tác tiếp; không chụp và gửi lại chỉ vì chưa thấy phản hồi.`);
@@ -154,6 +157,22 @@ export default function TaskCompleteDialog({
     if (!o && processing) return;
     onOpenChange(o);
   };
+
+  if(finished){
+    const close=()=>{if(!processing){onSuccess();onOpenChange(false);}};
+    return <Dialog open={open} onOpenChange={v=>{if(!v)close();}}>
+      <DialogContent aria-describedby={undefined} className="w-[calc(100%-1rem)] max-w-md rounded-xl">
+        <DialogTitle>Đã hoàn thành công việc</DialogTitle>
+        <p className="break-words text-sm">{job.code} · {job.title}</p>
+        {processing&&<p role="status" className="text-xs">Đang cập nhật ngày công và thưởng…</p>}
+        {outcomeMessage&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{outcomeMessage}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <JobMaterials id={job.id} disabled={processing}/>
+          <Button type="button" onClick={close} disabled={processing}>Xong</Button>
+        </div>
+      </DialogContent>
+    </Dialog>;
+  }
 
   const formBody = (
     <>

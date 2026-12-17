@@ -83,6 +83,7 @@ function MemberCard({ member, todayKey }: { member: StaffTeamMember; todayKey: s
         </div>
       ) : null}
 
+      <Link to={`/my-day?ke-hoach=${member.user.id}`} className={`${linkBase} bg-emerald-50 text-emerald-800`}>Kế hoạch & giao việc</Link>
       <div className="flex gap-2">
         <Link to={route} className={`${linkBase} bg-primary text-primary-foreground`}>Hiện tại</Link>
         <Link to={`${route}/hanh-trinh`} className={`${linkBase} border bg-white`}>Hành trình</Link>
@@ -113,6 +114,7 @@ export default function TeamDayPage() {
         }
       />
       <PersonPicker active="team" />
+      <Link className="block rounded-xl border bg-white p-3 text-sm font-semibold text-emerald-800" to="/my-day?giao=1">Giao nhận việc và xem kết quả →</Link>
       <LeaveApprovalCard />
 
       <QueryRegion label="việc của cả đội" skeleton="list" rows={4} queries={[query]}>

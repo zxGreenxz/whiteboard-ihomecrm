@@ -30,7 +30,6 @@ export const DEFAULT_FAVORITE_IDS: readonly string[] = [
   'rooms',
   'customers',
   'chi-tieu',
-  'tasks',
   'cashbook',
   'sale-phong',
   'personal-tasks',
@@ -47,7 +46,7 @@ export function readSavedFavoriteIds(raw: unknown): string[] | null {
   if (!Array.isArray(raw)) return null;
   const seen = new Set<string>();
   for (const item of raw) {
-    if (typeof item === 'string' && item) seen.add(item);
+    if (typeof item === 'string' && item) seen.add(item === 'tasks' ? 'my-day' : item);
   }
   return [...seen];
 }
