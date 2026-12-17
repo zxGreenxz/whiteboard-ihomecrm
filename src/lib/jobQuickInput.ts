@@ -1,3 +1,4 @@
+import { addDays, vnDateOf } from "./staffDay";
 import {
   BUILDING_WIDE_TOKENS,
   eqInsensitive,
@@ -39,7 +40,7 @@ export type ParsedJobInput = {
 };
 
 const STRUCTURE_HINT =
-  'Cần ít nhất 4 phần: (phòng) (tòa nhà) (loại công việc) (mô tả). Ví dụ: 201 1392qt sửa vòi nước';
+  "Cần ít nhất 4 phần: (phòng) (tòa nhà) (loại công việc) (mô tả). Ví dụ: 201 1392qt sửa vòi nước";
 
 export function parseJobQuickInput(
   raw: string,
@@ -48,6 +49,7 @@ export function parseJobQuickInput(
   rooms: RoomRef[],
   jobTypes: JobTypeRef[],
 ): ParsedJobInput {
+  const date = vnDateOf(today);
   const tokens = raw.trim().split(/\s+/).filter(Boolean);
 
   const empty: ParsedJobInput = {
@@ -59,7 +61,7 @@ export function parseJobQuickInput(
     buildingToken: "",
     jobTypeToken: "",
     descriptionText: "",
-    deadline: endOfDay(addDays(today, 1)),
+    deadline: endOfDay(addDays(date, 1)),
     deadlineSource: "default-tomorrow",
     isBuildingWide: false,
     hasAnyError: true,
@@ -69,7 +71,7 @@ export function parseJobQuickInput(
   if (tokens.length < 4) return empty;
 
   let dateTokens = 1;
-  let deadline = endOfDay(addDays(today, 1));
+  let deadline = endOfDay(addDays(date, 1));
   let deadlineSource: ParsedJobInput["deadlineSource"] = "default-tomorrow";
 
   const last = tokens[tokens.length - 1];
@@ -78,13 +80,23 @@ export function parseJobQuickInput(
 
   if (offsetMatch) {
     const offset = parseInt(offsetMatch[1], 10);
-    deadline = endOfDay(addDays(today, offset));
+    // Mẫu ngày của phiếu là YYYY-MM-DD.
+    const maxOffset = (Date.UTC(9999, 11, 31) - Date.parse(date)) / 86400000;
+    if (!Number.isSafeInteger(offset) || offset > maxOffset)
+      return { ...empty, errors: { structure: "Số ngày hẹn không hợp lệ." } };
+    deadline = endOfDay(addDays(date, offset));
     deadlineSource = "offset";
   } else if (dateMatch) {
     const day = parseInt(dateMatch[1], 10);
     const month = parseInt(dateMatch[2], 10);
-    const year = today.getFullYear();
-    deadline = new Date(year, month - 1, day, 23, 59, 59, 999);
+    const key = [
+      date.slice(0, 4),
+      String(month).padStart(2, "0"),
+      String(day).padStart(2, "0"),
+    ].join("-");
+    deadline = endOfDay(key);
+    if (!Number.isFinite(deadline.getTime()) || vnDateOf(deadline) !== key)
+      return { ...empty, errors: { structure: "Ngày hẹn không hợp lệ." } };
     deadlineSource = "date";
   } else {
     dateTokens = 0;
@@ -97,7 +109,9 @@ export function parseJobQuickInput(
 
   const [roomToken, buildingToken, jobTypeToken, ...descTokens] = headTokens;
   const descriptionText = descTokens.join(" ");
-  const isBuildingWide = BUILDING_WIDE_TOKENS.includes(normalizeLoose(roomToken));
+  const isBuildingWide = BUILDING_WIDE_TOKENS.includes(
+    normalizeLoose(roomToken),
+  );
 
   const buildingMatch = buildings.find(
     (b) =>
@@ -119,9 +133,7 @@ export function parseJobQuickInput(
     }
   }
 
-  const jobTypeMatch = jobTypes.find((t) =>
-    eqLoose(t.name, jobTypeToken),
-  );
+  const jobTypeMatch = jobTypes.find((t) => eqLoose(t.name, jobTypeToken));
 
   const errors: ParsedJobInput["errors"] = {};
   if (!buildingMatch) {
@@ -151,21 +163,10 @@ export function parseJobQuickInput(
   };
 }
 
-function addDays(d: Date, days: number): Date {
-  const r = new Date(d);
-  r.setDate(r.getDate() + days);
-  return r;
+// Cùng mốc với Hôm nay và kỳ đối chiếu, kể cả khi thiết bị đặt múi giờ khác.
+function endOfDay(key: string): Date {
+  return new Date(key + "T23:59:59.999+07:00");
 }
-
-function endOfDay(d: Date): Date {
-  const r = new Date(d);
-  r.setHours(23, 59, 59, 999);
-  return r;
-}
-
 export function formatDeadlineLabel(d: Date): string {
-  const day = d.getDate().toString().padStart(2, "0");
-  const month = (d.getMonth() + 1).toString().padStart(2, "0");
-  const year = d.getFullYear();
-  return `${day}/${month}/${year}`;
+  return vnDateOf(d).split("-").reverse().join("/");
 }

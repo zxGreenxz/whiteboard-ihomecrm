@@ -51,6 +51,11 @@ export const METRICS: readonly MetricDef[] = [
     score: (m) => m.metrics.full_passed,
   },
   {
+    key: "fullLate", label: "Chu kỳ FULL quá hạn", sub: "Lần sang ngày 7 từ 18/12/2026 · theo tòa đang phụ trách",
+    value: (m) => m.metrics.full_late_cycles == null ? "—" : String(m.metrics.full_late_cycles),
+    score: (m) => m.metrics.full_late_cycles ?? null, lowerIsBetter: true,
+  },
+  {
     key: "dwell", label: "Thời gian ở toà TB", sub: "phiên FULL đạt",
     value: (m) => m.metrics.avg_dwell_seconds == null ? "—" : `${Math.round(m.metrics.avg_dwell_seconds / 60)} phút`,
     score: (m) => m.metrics.avg_dwell_seconds, neutral: true,

@@ -73,7 +73,7 @@ const shortName = (n: string) => {
  * overlay. Quy trình trạng thái THỰC TẾ chỉ IN_PROGRESS ↔ COMPLETED (không phải
  * 4 bước của mock). CSS scope riêng (.cm-stage/.cm-app), ngoài MainLayout.
  */
-export default function TasksMobilePage() {
+export default function TasksMobilePage({ onBack }: { onBack?: () => void }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: authUser } = useAuth();
@@ -207,11 +207,11 @@ export default function TasksMobilePage() {
       <div className="cm-app">
         <div className="route route-anim">
           <div className="mtop">
-            <button className="mback" onClick={() => navigate('/')} aria-label="Về trang chủ">
+            <button className="mback" onClick={onBack ?? (() => navigate('/my-day'))} aria-label="Về bảng Hôm nay">
               <ArrowLeft />
             </button>
             <div className="mtitle">
-              <h1>Công việc</h1>
+              <h1>Hôm nay · Tất cả phiếu</h1>
               <p>Quản lý công việc vận hành</p>
             </div>
             {canCreate && (

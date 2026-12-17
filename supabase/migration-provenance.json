@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-10T08:47:14.462Z",
+  "generatedAt": "2026-12-17T14:38:38.121Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1026,
+    "ledger-applied": 1029,
     "unknown": 84,
     "catalog-proven": 218,
     "superseded": 15
@@ -15350,6 +15350,39 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-09T18:38:24.015Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261216064313_quyet_toan_ke_toan_kiem_thu_chi.sql",
+      "version": "20261216064313",
+      "name": "quyet_toan_ke_toan_kiem_thu_chi",
+      "scheme": "timestamp14",
+      "sha256": "a0d49fdf33ae56c220965b98917d75af3b10e8c7166e40a795a7085ef758d9f6",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-16T07:24:43.438Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261216070412_day_work_planner_v1.sql",
+      "version": "20261216070412",
+      "name": "day_work_planner_v1",
+      "scheme": "timestamp14",
+      "sha256": "d581ec9b7ed60727bf634b75bbe80efd43820c3abc0abd9cda18f8c3fb4ac344",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-17T02:15:56.985Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261217050059_full_visit_six_days.sql",
+      "version": "20261217050059",
+      "name": "full_visit_six_days",
+      "scheme": "timestamp14",
+      "sha256": "c86aec1143123c3a00ba29a2be4ce60ede07941906837a9f1934b939ae6a522f",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-17T06:19:35.801Z|bien-nhan-backup"
       ]
     },
     {

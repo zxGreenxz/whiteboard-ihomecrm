@@ -1,3 +1,4 @@
+import { JobMaterials } from "./JobMaterials";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { focusFirstError } from '@/lib/formErrors';
@@ -75,6 +76,7 @@ export default function TaskEditDialog({
   const [deadlineLocal, setDeadlineLocal] = useState<string>("");
   const [attachments, setAttachments] = useState<string[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [failedUpload,setFailedUpload]=useState(false);
   const isBusy = isUploading || updateJob.isPending;
 
   const roomsForBuildingQuery = useRooms(buildingId ?? undefined);
@@ -109,7 +111,7 @@ export default function TaskEditDialog({
   };
 
   const handleSubmit = async () => {
-    if (isBusy) return;
+    if (isBusy||failedUpload) return;
     if (!title.trim()) {setTitleError("Nhập tiêu đề công việc.");void focusFirstError({title:"Nhập tiêu đề công việc."});return;}
     setTitleError("");setServerError("");
     const originalAttachments = job.attachments ?? [];
@@ -169,7 +171,7 @@ export default function TaskEditDialog({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__none__">-- Chọn --</SelectItem>
-              {buildings.map((b: any) => (
+              {buildings.map((b) => (
                 <SelectItem key={b.id} value={b.id}>
                   {b.name}
                 </SelectItem>
@@ -190,7 +192,7 @@ export default function TaskEditDialog({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__none__">Toàn tòa nhà</SelectItem>
-              {roomsForBuilding.map((r: any) => (
+              {roomsForBuilding.map((r) => (
                 <SelectItem key={r.id} value={r.id}>
                   {r.name}
                 </SelectItem>
@@ -212,7 +214,7 @@ export default function TaskEditDialog({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__none__">-- Chọn --</SelectItem>
-              {jobTypes.map((t: any) => (
+              {jobTypes.map((t) => (
                 <SelectItem key={t.id} value={t.id}>
                   {t.name}
                 </SelectItem>
@@ -253,7 +255,7 @@ export default function TaskEditDialog({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__none__">-- Chọn --</SelectItem>
-              {profiles.map((p: any) => (
+              {profiles.map((p) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.full_name}
                 </SelectItem>
@@ -275,6 +277,7 @@ export default function TaskEditDialog({
       <div className="space-y-2">
         <h3 className="text-[13px] font-medium">Ảnh đính kèm</h3>
         <AttachmentUpload
+          onFailuresChange={setFailedUpload}
           key={job.id}
           attachments={attachments}
           onChange={setAttachments}
@@ -285,6 +288,7 @@ export default function TaskEditDialog({
           onUploadingChange={setIsUploading}
         />
       </div>
+      <JobMaterials id={job.id} disabled={isBusy}/>
     </>
   );
 
@@ -324,7 +328,7 @@ export default function TaskEditDialog({
             <DialogFooter className="shrink-0 px-4 py-3 border-t flex flex-col gap-2 bg-background">
               <Button
                 className="bg-blue-600 hover:bg-blue-700 text-white w-full h-11"
-                disabled={isBusy || buildingsQuery.isError || jobTypesQuery.isError || profilesQuery.isError || roomsForBuildingQuery.isError}
+                disabled={failedUpload || isBusy || buildingsQuery.isError || jobTypesQuery.isError || profilesQuery.isError || roomsForBuildingQuery.isError}
                 onClick={handleSubmit}
               >
                 {isUploading ? "Đang tải ảnh..." : updateJob.isPending ? "Đang lưu..." : "Lưu"}
@@ -355,7 +359,7 @@ export default function TaskEditDialog({
               </Button>
               <Button
                 className="bg-blue-600 hover:bg-blue-700 text-white"
-                disabled={isBusy || buildingsQuery.isError || jobTypesQuery.isError || profilesQuery.isError || roomsForBuildingQuery.isError}
+                disabled={failedUpload || isBusy || buildingsQuery.isError || jobTypesQuery.isError || profilesQuery.isError || roomsForBuildingQuery.isError}
                 onClick={handleSubmit}
               >
                 {isUploading ? "Đang tải ảnh..." : updateJob.isPending ? "Đang lưu..." : "Lưu"}

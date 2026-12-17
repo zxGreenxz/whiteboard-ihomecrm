@@ -1,5 +1,4 @@
 import { validateInputDrafts } from "@/lib/inputDraftValidation";
-import { validateMaterialUsageRows } from '@/lib/materialUsageValidation';
 import { focusFirstError } from '@/lib/formErrors';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { toast } from 'sonner';
@@ -24,14 +23,6 @@ import { useCreateJob, useProfiles } from "@/hooks/useJobs";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
 import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
-import { Package } from "lucide-react";
-import MaterialUsageItemsEditor, {
-  type UsageItemRow,
-  newUsageItemRow,
-} from "@/components/materials/MaterialUsageItemsEditor";
-import { useUpsertJobMaterialUsage } from "@/hooks/useMaterialUsages";
-import { useMaterials } from "@/hooks/useMaterials";
-import { todayISO } from '@/lib/collect';
 import {
   parseJobQuickInput,
   formatDeadlineLabel,
@@ -40,10 +31,22 @@ import {
   type JobTypeRef,
 } from "@/lib/jobQuickInput";
 
+export interface InlineJobDraft {
+  value: string;
+  onValue: (raw:string)=>void;
+  assignee: string;
+  render: (draft: {
+    valid:boolean; error:string; locked:boolean; pending:boolean; ready:boolean; hasFiles:boolean;
+    photos:(render:(buttons:React.ReactNode)=>React.ReactNode)=>React.ReactNode;
+    preview:string; submit:()=>Promise<void>; isJob:boolean; uncertain:boolean;
+  })=>React.ReactNode;
+}
 interface TaskCreateDialogProps {
+  inline?: InlineJobDraft;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  onCreated?: (deadline: string, assignee: string | null) => void;
 }
 
 const PLACEHOLDER = `Ví dụ:  201 1392qt sửa vòi nước
@@ -55,6 +58,8 @@ export default function TaskCreateDialog({
   open,
   onOpenChange,
   onSuccess,
+  onCreated,
+  inline,
 }: TaskCreateDialogProps) {
   const { data: authUser } = useAuth();
   // Kèm toà ảo để giao được việc cho Kho Văn Phòng Chung (gõ mã "vp" hoặc "chung").
@@ -68,35 +73,33 @@ export default function TaskCreateDialog({
   const { data: profiles = [] } = peopleQuery;
   const createJob = useCreateJob({ silent: true });
   const createJobType = useCreateJobType();
-  const upsertJobMaterials = useUpsertJobMaterialUsage({ silent: true });
-  const materialsQuery = useMaterials({});
-  const { data: allMaterials = [] } = materialsQuery;
   const isMobile = useIsMobile();
 
   const dialogRoot = useRef<HTMLDivElement>(null);
-  const [materialErrors, setMaterialErrors] = useState<Record<string,string>>({});
+  const [uploading, setUploading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [pickerKey, resetPicker] = useState(0);
+  const submitting = useRef(false);
   const [saveOutcome, setSaveOutcome] = useState<JobSaveOutcome | null>(null);
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [rawInput, setRawInput] = useState("");
+  const [localInput, setRawInput] = useState("");
+  const rawInput=inline?.value ?? localInput;
   const [attachments, setAttachments] = useState<string[]>([]);
   const [assigneeText, setAssigneeText] = useState("");
   const [creatingType, setCreatingType] = useState(false);
-  const [materialItems, setMaterialItems] = useState<UsageItemRow[]>([
-    newUsageItemRow(),
-  ]);
   const assigneeInitedRef = useRef(false);
   const assigneeClearedOnFocusRef = useRef(false);
 
   useEffect(() => {
     if (open) {
       setSaveOutcome(null);
-      setMaterialErrors({});
+      setUploading(false);
+      setFailed(false);
       setRawInput("");
       setSubmitted(false);
       setAttachments([]);
       setCreatingType(false);
-      setMaterialItems([newUsageItemRow()]);
       assigneeInitedRef.current = false;
       assigneeClearedOnFocusRef.current = false;
       setAssigneeText("");
@@ -106,7 +109,7 @@ export default function TaskCreateDialog({
   useEffect(() => {
     if (!open || assigneeInitedRef.current) return;
     if (!authUser?.id || profiles.length === 0) return;
-    const current = (profiles as any[]).find((p) => p.id === authUser.id);
+    const current = profiles.find((p) => p.id === authUser.id);
     setAssigneeText(current?.full_name ?? "");
     assigneeInitedRef.current = true;
   }, [open, authUser?.id, profiles]);
@@ -119,7 +122,7 @@ export default function TaskCreateDialog({
 
   const buildingRefs = useMemo<BuildingRef[]>(
     () =>
-      buildings.map((b: any) => ({
+      buildings.map((b) => ({
         id: b.id,
         name: b.name,
         code: b.code,
@@ -129,7 +132,7 @@ export default function TaskCreateDialog({
 
   const roomRefs = useMemo<RoomRef[]>(
     () =>
-      allRooms.map((r: any) => ({
+      allRooms.map((r) => ({
         id: r.id,
         name: r.name,
         code: r.code ?? null,
@@ -139,7 +142,7 @@ export default function TaskCreateDialog({
   );
 
   const jobTypeRefs = useMemo<JobTypeRef[]>(
-    () => jobTypes.map((t: any) => ({ id: t.id, name: t.name })),
+    () => jobTypes.map((t) => ({ id: t.id, name: t.name })),
     [jobTypes],
   );
 
@@ -156,8 +159,8 @@ export default function TaskCreateDialog({
   );
 
   const hasInput = rawInput.trim().length > 0;
-  const canAttemptSubmit = !saveOutcome && !saving && !createJob.isPending
-    && ![buildingsQuery, roomsQuery, typesQuery, peopleQuery, materialsQuery].some(query => query.isError || query.isLoading);
+  const canAttemptSubmit = !saveOutcome && !saving && !uploading && !failed && !createJob.isPending
+    && ![buildingsQuery, roomsQuery, typesQuery, peopleQuery].some(query => query.isError || query.isLoading);
   const inputError = !hasInput ? 'Nhập phòng (hoặc tn), tòa nhà, loại và mô tả công việc theo cú pháp bên dưới.'
     : parsed.errors.structure || parsed.errors.buildingNotFound || parsed.errors.roomNotFound
       || parsed.errors.jobTypeNotFound || (!parsed.descriptionText.trim() ? 'Nhập phần mô tả công việc sau loại công việc.' : '');
@@ -178,9 +181,10 @@ export default function TaskCreateDialog({
     assignee_id: string | null;
     assignee_name: string | null;
   } => {
+    if(inline) return {assignee_id:inline.assignee,assignee_name:null};
     const text = assigneeText.trim();
     if (!text) return { assignee_id: null, assignee_name: null };
-    const match = (profiles as any[]).find(
+    const match = profiles.find(
       (p) => p.full_name?.trim().toLowerCase() === text.toLowerCase(),
     );
     if (match) return { assignee_id: match.id, assignee_name: null };
@@ -188,21 +192,14 @@ export default function TaskCreateDialog({
   };
 
   const handleSubmit = async () => {
-    if (!canAttemptSubmit || !validateInputDrafts(dialogRoot.current)) return;
+    if (!canAttemptSubmit || submitting.current || (!inline && !validateInputDrafts(dialogRoot.current))) return;
     setSubmitted(true);
     if (inputError) { void focusFirstError({rawInput:inputError}); return; }
-    const errors = validateMaterialUsageRows(materialItems,{optional:true});
-    setMaterialErrors(errors);
-    if (Object.keys(errors).length) { void focusFirstError(errors); return; }
     const matchedType = jobTypeRefs.find((t) => t.id === parsed.jobTypeId);
     const titleType = matchedType?.name ?? parsed.jobTypeToken;
     const title = `${titleType} ${parsed.descriptionText}`.trim();
     const { assignee_id, assignee_name } = resolveAssignee();
-    const cleanMaterials = materialItems.every(row => !row.material_id && !row.quantity.trim()) ? [] : materialItems.map((r) => ({
-      material_id: r.material_id ?? "",
-      quantity: Number(r.quantity) || 0,
-      unit_cost_at_usage: Number(allMaterials.find((m) => m.id === r.material_id)?.avg_unit_cost ?? 0),
-    }));
+    submitting.current=true;
     setSaving(true);
     const result = await saveJobAndMaterials(
       () => createJob.mutateAsync({
@@ -220,15 +217,18 @@ export default function TaskCreateDialog({
         status: "IN_PROGRESS",
         started_at: new Date().toISOString(),
       }),
-      cleanMaterials.length ? (jobId) => upsertJobMaterials.mutateAsync({ job_id: jobId, usage_date: todayISO(), notes: null, items: cleanMaterials }) : undefined,
     );
+    submitting.current=false;
     setSaving(false);
     if (result.status !== 'complete') {
       setSaveOutcome(result);
-      onSuccess();
       return;
     }
-    toast.success(`Đã tạo công việc “${title}”${cleanMaterials.length ? ' và lưu vật tư sử dụng' : ''}.`);
+    toast.success(`Đã tạo công việc “${title}”.`);
+    setAttachments([]);
+    resetPicker(k=>k+1);
+    inline?.onValue("");
+    onCreated?.(parsed.deadline.toISOString(), assignee_id);
     onOpenChange(false);
     onSuccess();
   };
@@ -241,12 +241,22 @@ export default function TaskCreateDialog({
     return label;
   }, [parsed.deadline, parsed.deadlineSource]);
 
+  const photos=(renderPicker?:(buttons:React.ReactNode)=>React.ReactNode)=>(
+    <AttachmentUpload key={pickerKey} jobPhotos renderPicker={renderPicker} attachments={attachments}
+      onChange={setAttachments} onUploadingChange={setUploading} onFailuresChange={setFailed}
+      disabled={saving||!!saveOutcome} userId={authUser?.id??""} bucket="job-attachments" />
+  );
+  if(inline) return <>{inline.render({
+    valid:!inputError,error:inputError,locked:saving||uploading||!!saveOutcome,
+    pending:uploading||failed,ready:canAttemptSubmit,hasFiles:attachments.length>0,
+    photos,submit:handleSubmit,uncertain:!!saveOutcome,
+    isJob: !!parsed.buildingId || /^(tn|[a-z]?\d+[\w.-]*)\s/i.test(rawInput.trim()),
+    preview: [parsed.roomToken,parsed.buildingToken,parsed.jobTypeToken,deadlineLabel].filter(Boolean).join(" · ")
+  })}</>;
   const formBody = (
-    <QueryRegion label="danh mục tạo công việc" queries={[buildingsQuery, roomsQuery, typesQuery, peopleQuery, materialsQuery]} skeleton="detail" rows={5}>
+    <QueryRegion label="danh mục tạo công việc" queries={[buildingsQuery, roomsQuery, typesQuery, peopleQuery]} skeleton="detail" rows={5}>
       {saveOutcome && <div role="alert" tabIndex={-1} className="rounded border border-amber-500 p-3 text-sm">
-        {saveOutcome.status === 'partial'
-          ? `Đã tạo công việc. Mã công việc: ${saveOutcome.jobId}. Chưa xác nhận được toàn bộ vật tư đã lưu. Giữ thông tin này và kiểm tra phiếu vật tư trước khi thao tác tiếp; không tạo lại công việc.`
-          : 'Chưa xác nhận được kết quả tạo công việc. Kiểm tra danh sách công việc trước khi gửi lại để tránh tạo trùng.'}
+        Chưa xác nhận được kết quả tạo công việc. Kiểm tra danh sách công việc trước khi gửi lại để tránh tạo trùng.
       </div>}
       {/* Mô tả nhanh */}
       <div className="space-y-1">
@@ -349,43 +359,18 @@ export default function TaskCreateDialog({
           autoComplete="off"
         />
         <datalist id="assignee-suggestions">
-          {(profiles as any[]).map((p) => (
-            <option key={p.id} value={p.full_name} />
+          {profiles.map((p) => (
+            <option key={p.id} value={p.full_name ?? ""} />
           ))}
         </datalist>
       </div>
 
-      {/* Vật tư sử dụng */}
-      <div className="space-y-1">
-        <label className="text-[13px] font-medium flex items-center gap-1.5">
-          <Package className="h-3.5 w-3.5" />
-          Vật tư sử dụng cho công việc
-          <span className="text-muted-foreground font-normal text-[11px]">
-            (tuỳ chọn — sẽ tự trừ kho khi lưu)
-          </span>
-        </label>
-        <MaterialUsageItemsEditor
-          items={materialItems}
-          errors={materialErrors}
-          onItemsChange={setMaterialItems}
-        />
-      </div>
-
-      {/* Đính kèm */}
-      <div className="space-y-1">
-        <label className="text-[13px] font-medium block">Đính kèm</label>
-        <AttachmentUpload
-          attachments={attachments}
-          onChange={setAttachments}
-          userId={authUser?.id ?? ""}
-          bucket="job-attachments"
-        />
-      </div>
+      {photos()}
     </QueryRegion>
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={o=>{if(!saving&&!uploading)onOpenChange(o)}}>
       <DialogContent
         ref={dialogRoot}
         className={
@@ -420,7 +405,7 @@ export default function TaskCreateDialog({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => onOpenChange(false)}
+                disabled={saving||uploading} onClick={() => onOpenChange(false)}
                 className="w-full h-11"
               >
                 Huỷ
@@ -440,7 +425,7 @@ export default function TaskCreateDialog({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => onOpenChange(false)}
+                disabled={saving||uploading} onClick={() => onOpenChange(false)}
               >
                 Huỷ
               </Button>

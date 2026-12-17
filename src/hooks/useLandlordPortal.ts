@@ -53,6 +53,7 @@ export const useLandlordPortal = (slug: string, session: string | null, building
     queryKey: landlordPortalKeys.page(slug, session, building, month),
     enabled: !!session,
     staleTime: 0,
+    refetchOnWindowFocus: true,
     // Chỉ giữ tháng trước trong cùng phiên và cùng toà.
     placeholderData: (prev, prevQuery) =>
       prevQuery?.queryKey[2] === slug && prevQuery.queryKey[3] === session && prevQuery.queryKey[4] === building

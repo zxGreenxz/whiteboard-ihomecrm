@@ -184,7 +184,7 @@ export function SettlementHandoverTab({ month, mode, buildingId, token, onConfir
               <p className="text-[12.5px] leading-relaxed text-muted-foreground">
                 Tháng đang tạm tính, số liệu còn thay đổi. Chủ nhà xác nhận sau khi bên quản lý chốt tháng.
               </p>
-              {mode === 'public' && <Button type="button" variant="outline" size="lg" disabled>Xác nhận đã xem số liệu</Button>}
+              {mode === 'public' && submitConfirm && <Button type="button" variant="outline" size="lg" disabled>Xác nhận đã xem số liệu</Button>}
             </div>
           ) : conf ? (
             <div className="flex items-start gap-2.5 rounded-[9px] border border-green-500/30 bg-green-50 px-3 py-2.5 text-green-800 dark:bg-green-950/40 dark:text-green-300"

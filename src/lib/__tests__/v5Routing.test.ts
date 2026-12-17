@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import {
   applySavedRouteOrder,
+  fullAction,
   buildGoogleMapsLegUrl,
   buildGoogleMapsRouteChunks,
   coerceSavedRoutePlan,
@@ -18,6 +19,27 @@ import {
   type RouteCoordinates,
   type V5RouteStop,
 } from "../v5Routing";
+
+describe("ghép kiểm tra nhà", () => {
+  const check = (age: number | null, priority_label = "full_bundle", full_interval_days = 6) =>
+    fullAction({days_since_full:age,priority_label,full_interval_days});
+  it("chỉ hẹn một lần khi có lịch ghép ngày 4–5", () => {
+    expect(check(3)).toBeUndefined();
+    expect(check(4,"fresh")).toBeUndefined();
+    expect(check(4)?.report).toBe("Hẹn ngày mai");
+    expect(check(5,"full_return")?.report).toBe("");
+    expect(check(5,"full_tomorrow")?.tomorrow).toBe(true);
+  });
+  it("ngày 6 không cho hẹn. Quá hạn từ ngày 7", () => {
+    expect(check(6,"mandatory_full")).toMatchObject({required:true,late:false,report:"Báo vướng"});
+    expect(check(7,"mandatory_full")).toMatchObject({required:true,late:true});
+    expect(check(null,"mandatory_full")?.required).toBe(true);
+    expect(check(7,"full_overdue",6)).toBeUndefined();
+    expect(check(null,"never_full",6)).toBeUndefined();
+    expect(check(0,"checked_today")).toBeUndefined();
+    expect(check(6,"due_soon",7)).toBeUndefined();
+  });
+});
 
 type Stop = V5RouteStop & { name: string };
 
