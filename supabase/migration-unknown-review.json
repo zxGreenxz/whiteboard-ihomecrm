@@ -1107,21 +1107,6 @@
         }
       ]
     },
-    "supabase/migrations/20261217050059_full_visit_six_days.sql": {
-      "sha256": "c86aec1143123c3a00ba29a2be4ce60ede07941906837a9f1934b939ae6a522f",
-      "missingObjects": [
-        "table:app_private.full_visit_notes",
-        "policy:app_private.full_visit_notes.full_visit_notes_hide_sandbox_admin"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Catalog production ngày 17/12/2026 chưa có bảng báo vướng FULL. Đã chạy thử và hoàn tác trên TEST lẫn production. Chờ review trước khi áp dụng theo forward lane.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261217050059_full_visit_six_days.sql:3",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.full_visit_notes ("
-        }
-      ]
-    },
     "supabase/migrations/20261203070952_hermes_zalo_expense_statement_v1.sql": {
       "sha256": "650d658c2fa6cea78b470aa48295cec6ed98eff218eb3e99007775b7d3d437c2",
       "missingObjects": [
