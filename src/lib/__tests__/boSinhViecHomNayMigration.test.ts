@@ -1015,7 +1015,8 @@ describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () =
       alter view public.building_coverage set (security_invoker = true);
     `);
     for (const sig of Object.keys(FNS)) before[sig] = await body(sig);
-  });
+    // Gate chạy song song: dựng view + năm thân đo 10–12 s (quá hookTimeout mặc định 10 s).
+  }, 60_000);
 
   it("ca dựng đúng thân production: năm hàm và view lần ghé", async () => {
     for (const [sig, [prod]] of Object.entries(FNS)) {
@@ -1035,7 +1036,7 @@ describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () =
       await db.exec("rollback");
     }
     expect(await viewMd5()).toBe("33b69c32764eda6ef42716ba1001f9a8");
-  });
+  }, 30_000);
 
   it("áp và chạy lại: mỗi hàm chỉ thêm đúng một điều kiện system_close_reason IS NULL; view giữ security_invoker", async () => {
     // Toà riêng của ca: lần ghé duy nhất là việc này.
@@ -1073,5 +1074,5 @@ describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () =
     expect(await coverage(T)).toEqual({ last_touch_date: null, jobs_30d: 0 });
     await db.query("delete from public.jobs where id = $1", [closedJob]);
     await db.query("delete from public.buildings where id = $1", [T]);
-  });
+  }, 60_000);
 });
