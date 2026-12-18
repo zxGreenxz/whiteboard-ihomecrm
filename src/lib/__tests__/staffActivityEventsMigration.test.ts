@@ -436,5 +436,6 @@ describe("migration", () => {
     } finally {
       await other.close();
     }
-  });
+    // Dựng thêm một PGlite và chạy migration hai lần: gate chạy song song đo được 5,6 s, quá mức 5 s mặc định.
+  }, 30_000);
 });

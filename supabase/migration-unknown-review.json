@@ -1128,6 +1128,50 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
+    },
+    "supabase/migrations/20261218092102_chup_luong_thang_cu_va_bai_so.sql": {
+      "sha256": "75c8d88bf641b911f89b23fa33976fb8913c92da737827cdf271b90404f27896",
+      "missingObjects": [
+        "table:app_private.salary_month_snapshot_runs",
+        "table:app_private.salary_month_snapshots",
+        "function:app_private.salary_snapshot_append_only_v1",
+        "function:app_private.salary_snapshot_people_v1",
+        "function:app_private.salary_snapshot_calc_md5_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Bản phát hành đang chờ chủ cho áp (bảng chụp lương tháng cũ và bài so, dự án Hôm nay mục 4.1). Đối chiếu catalog production ngày 18/12/2026: cả hai bảng và sáu hàm mới đều chưa có; năm hàm tính lương mà hàm chụp gọi vẫn đúng md5 thân trong repo. Migration đã chạy hai lượt trong ROLLBACK (gate idempotent, dry-run migrate:forward trên production), chạy trên TEST trong ROLLBACK, và chạy thân hàm trên PGlite. Dùng forward lane đã review khi chủ đồng ý.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218092102_chup_luong_thang_cu_va_bai_so.sql:66",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.salary_month_snapshot_runs ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218092102_chup_luong_thang_cu_va_bai_so.sql:84",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.salary_month_snapshots ("
+        }
+      ]
+    },
+    "supabase/migrations/20261218092103_ghi_nguoi_thao_tac_hd_phong_khach.sql": {
+      "sha256": "004823cb9e1db49200a4920093fe3a9c14f5d7d573f0c907a35f9eca327b824b",
+      "missingObjects": [
+        "table:public.staff_activity_events",
+        "function:public.staff_activity_reader_org_ids_v1",
+        "function:app_private.staff_activity_append_only_v1",
+        "function:app_private.staff_activity_capture_v1",
+        "index:public.staff_activity_events_once_per_minute"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Bản phát hành đang chờ chủ cho áp (ghi người thao tác ở hợp đồng, phòng, khách, dự án Hôm nay mục 4.3). Đối chiếu catalog production ngày 18/12/2026: bảng, chỉ mục và ba hàm mới đều chưa có; ba bảng contracts, rooms, customers là bảng thường, chưa có trigger nào dùng bảng chuyển tiếp. Migration đã chạy hai lượt trong ROLLBACK (gate idempotent, dry-run migrate:forward trên production), chạy trên TEST trong ROLLBACK với chồng trigger thật, và chạy trên PGlite. Dùng forward lane đã review khi chủ đồng ý.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218092103_ghi_nguoi_thao_tac_hd_phong_khach.sql:89",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS public.staff_activity_events ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218092103_ghi_nguoi_thao_tac_hd_phong_khach.sql:202",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.staff_activity_capture_v1()"
+        }
+      ]
     }
   }
 }
