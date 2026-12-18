@@ -508,6 +508,7 @@
     "src/lib/imageCompress.ts",
     "src/lib/incomeExpenseTypeErrors.ts",
     "src/lib/incomeExpenseValidation.ts",
+    "src/lib/inspectionStart.ts",
     "src/lib/invoiceHelpers.ts",
     "src/lib/invoiceUtils.ts",
     "src/lib/jobTypeValidation.ts",

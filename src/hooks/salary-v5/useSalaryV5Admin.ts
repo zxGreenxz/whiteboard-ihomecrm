@@ -258,6 +258,7 @@ export function useV5SetConfig() {
         ? !!actual && typeof actual === 'object' && Object.entries(expected).every(([key,value])=>matches((actual as Record<string,unknown>)[key],value))
         : actual === expected;
       if (patch.system_v5 && !matches(data.system_v5,patch.system_v5)) throw new TypeError('Unconfirmed salary configuration change');
+      if (patch.coverage_v5 && !matches((data as Record<string,unknown>).coverage_v5,patch.coverage_v5)) throw new TypeError('Unconfirmed salary configuration change');
       return data;
     },
     onSuccess: () => {

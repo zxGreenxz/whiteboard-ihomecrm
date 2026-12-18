@@ -20,6 +20,8 @@ import {
   useV5SetConfig, useV5Verdict, useV5ApplyLock, useV5RunJob,
   type InspectionSessionRow, type InspectionPhotoRow,
 } from "@/hooks/salary-v5/useSalaryV5Admin";
+import { fullOverrides, fullOverrideText, fullTierSummary, type FullOverride } from "@/lib/inspectionStart";
+import { useBuildings } from "@/hooks/useBuildings";
 
 const fmt = (n: number) => Math.round(Number(n) || 0).toLocaleString("vi-VN") + "đ";
 // Đọc theo giờ LOCAL, không qua toISOString(): toISOString đổi sang UTC nên trước
@@ -222,6 +224,8 @@ export default function OwnerDashboardV5() {
   const runJob = useV5RunJob();
 
   const flags = cfgQ.data?.system_v5?.feature_flags ?? {};
+  const fullTiers = fullTierSummary(cfgQ.data?.coverage_v5);
+  const fullOverrideList = fullOverrides(cfgQ.data?.coverage_v5);
   const dColor = (d: number | null) =>
     d == null ? "bg-red-500" : d > 6 ? "bg-red-500" : d > 4 ? "bg-red-400" : d > 3 ? "bg-amber-400" : "bg-emerald-500";
 
@@ -523,6 +527,43 @@ export default function OwnerDashboardV5() {
               </p>
             </div>
 
+            <div className="rounded-xl border p-4" data-testid="full-inspection-settings">
+              <div className="mb-2 text-sm font-semibold">Kiểm tra nhà FULL</div>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-1 pr-2 font-medium">Cỡ toà</th>
+                    <th className="py-1 pr-2 text-right font-medium">Việc</th>
+                    <th className="py-1 pr-2 text-right font-medium">Ảnh</th>
+                    <th className="py-1 text-right font-medium">Phút</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fullTiers.tiers.map((t) => (
+                    <tr key={t.label} className="border-t">
+                      <td className="py-1 pr-2">{t.label}</td>
+                      <td className="py-1 pr-2 text-right tabular-nums">{t.items}</td>
+                      <td className="py-1 pr-2 text-right tabular-nums">{t.photos}</td>
+                      <td className="py-1 text-right tabular-nums">{t.minutes}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                Việc = hành lang từng tầng + sân thượng + nhà xe; thiếu thì bù mục ngẫu nhiên xoay vòng (ít nhất {fullTiers.randomMin}).
+                Phòng trống thêm ngoài số trên. Đổi mức chỉ áp cho phiên mở sau đó.
+              </p>
+              {fullOverrideList.length > 0 && <FullOverrideList overrides={fullOverrideList} />}
+              <div className="mt-2 flex items-center justify-between gap-3 py-1.5">
+                <span className="min-w-0 text-sm">Chỉ bắt đầu FULL khi đang ở toà (<code>full_start_gps_required</code>)</span>
+                <Switch aria-label="Chỉ bắt đầu FULL khi đang ở toà" disabled={setCfg.isPending || cfgQ.isError || voucherOutcomeUnknown(setCfg.error)} checked={fullTiers.gpsRequired}
+                  onCheckedChange={(v) => setCfg.mutate({ coverage_v5: { full_start_gps_required: v } })} />
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Bật sau khi mọi máy đã tải bản web gửi vị trí. Phiên mở trước lúc bật vẫn chấm theo luật lúc mở; nhân viên đứng tại toà mà định vị kém sẽ không bắt đầu được, khi đó tắt tạm ở đây.
+              </p>
+            </div>
+
             <div className="rounded-xl border p-4">
               <div className="mb-2 text-sm font-semibold">Jobs (chạy lại thủ công — idempotent)</div>
               <div className="flex flex-wrap gap-2">
@@ -547,5 +588,25 @@ export default function OwnerDashboardV5() {
         </TabsContent>
       </Tabs>
     </MainLayout>
+  );
+}
+
+/** Toà có mức kiểm tra FULL riêng (`coverage_v5.building_overrides`), chỉ đọc; tên toà lấy từ danh sách toà. */
+function FullOverrideList({ overrides }: { overrides: FullOverride[] }) {
+  const buildingsQ = useBuildings();
+  const nameOf = (id: string) => buildingsQ.data?.find((b) => b.id === id)?.name ?? `Toà ${id.slice(0, 8)}`;
+  return (
+    <div className="mt-2 text-[11px] text-muted-foreground" data-testid="full-inspection-overrides">
+      <div className="font-medium text-foreground">Toà có mức riêng</div>
+      <QueryRegion label="tên toà có mức riêng" queries={[buildingsQ]} rows={overrides.length}>
+        <ul className="mt-0.5 space-y-0.5">
+          {overrides.map((o) => (
+            <li key={o.buildingId} className="break-words">
+              <span className="font-medium text-foreground">{nameOf(o.buildingId)}</span>: {fullOverrideText(o)}
+            </li>
+          ))}
+        </ul>
+      </QueryRegion>
+    </div>
   );
 }
