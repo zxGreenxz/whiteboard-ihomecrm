@@ -5,7 +5,7 @@
 --
 -- Kiểm trên ĐỦ chồng trigger thật của jobs (set_user_id_from_auth, autofill_org_strict, sinh mã, đóng dấu giờ xong,
 -- z95 thông báo, khoá org) và RLS thật: bốn đường tạo việc ra đúng source_kind, ghim khi sửa, sổ nguồn giành khoá hai lần
--- ra một việc, loại việc hệ thống của DEMO, quyền client. Mọi thứ ROLLBACK.
+-- ra một việc, loại việc hệ thống của DEMO, quyền client, việc định kỳ thật. Mọi thứ ROLLBACK.
 --
 -- T1.3 (hai phiên cùng lúc) KHÔNG nằm trong file này — cần hai kết nối psql, xem cuối file.
 SET LOCAL statement_timeout = '120s';
@@ -20,6 +20,7 @@ DECLARE
   j2 uuid;
   r record;
   r2 record;
+  v_rule uuid;
   k text;
   n int;
   pass int := 0;
@@ -165,8 +166,24 @@ BEGIN
   END IF;
   pass := pass + 1;
 
-  RAISE NOTICE 'SO NGUON VIEC PASS %/8', pass;
-  IF pass <> 8 THEN RAISE EXCEPTION 'Thiếu ca: %/8', pass; END IF;
+  -- S9 — việc định kỳ thật (hermes_task_recurrence_generate_v1, đường cron job-recurrence-daily, không JWT): quy tắc do chủ
+  --      lập, giao nhân viên ⇒ việc sinh ra OWNER, original_deadline = deadline. TEST/production hiện chưa có quy tắc nào.
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
+  INSERT INTO public.job_recurrence_rules (organization_id, building_id, job_type_id, title, assignee_id, frequency, created_by)
+  VALUES (org, bld, t_check, '[QA so nguon] dinh ky', u_staff, 'daily', u_owner)
+  RETURNING id INTO v_rule;
+  PERFORM app_private.hermes_task_recurrence_generate_v1(public.org_today_v1(org));
+  SELECT j.source_kind, j.original_deadline, j.deadline INTO r
+    FROM public.job_recurrence_occurrences o JOIN public.jobs j ON j.id = o.job_id
+   WHERE o.rule_id = v_rule;
+  IF NOT FOUND OR r.source_kind <> 'OWNER' OR r.original_deadline IS DISTINCT FROM r.deadline THEN
+    RAISE EXCEPTION 'S9: việc định kỳ ra % / % / %', r.source_kind, r.original_deadline, r.deadline;
+  END IF;
+  pass := pass + 1;
+
+  RAISE NOTICE 'SO NGUON VIEC PASS %/9', pass;
+  IF pass <> 9 THEN RAISE EXCEPTION 'Thiếu ca: %/9', pass; END IF;
 END
 $test$;
 
