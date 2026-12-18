@@ -56,7 +56,8 @@ const missions = [
     open_jobs: 0,
     score: 10,
     priority_bucket: 0,
-    priority_label: 'full_overdue',
+    // Màn Hôm nay (DayBoard) chỉ hiện nút «Bắt đầu FULL» cho toà FULL bắt buộc.
+    priority_label: 'mandatory_full',
     touch_sla_days: 4,
     full_interval_days: 7,
     checked_today: false,
@@ -111,11 +112,11 @@ async function mockInspection(page: Page, geo: 'ok' | 'gps_denied' | 'out_of_ran
   );
 }
 
-/** Mở phiên Kiểm tra nhà từ màn "Ngày hôm nay của tôi". */
+/** Mở phiên Kiểm tra nhà từ màn Hôm nay (/my-day): dòng toà + nút «Bắt đầu FULL». */
 async function openRunner(page: Page) {
   await page.goto(`${APP_URL}/my-day`);
-  await expect(page.getByRole('heading', { name: 'Ngày hôm nay của tôi' })).toBeVisible();
-  await page.getByRole('button', { name: new RegExp(`Kiểm tra ${BUILDING.name}`) }).click();
+  await expect(page.getByRole('button', { name: new RegExp(`Kiểm tra ${BUILDING.name}`) })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Bắt đầu FULL', exact: true }).click();
   await expect(page.getByRole('heading', { name: new RegExp(`Kiểm tra nhà · ${BUILDING.name}`) })).toBeVisible();
 }
 
