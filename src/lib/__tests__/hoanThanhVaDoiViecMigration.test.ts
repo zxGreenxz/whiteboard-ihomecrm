@@ -11,6 +11,7 @@
 //
 // Không ghim ngày theo đồng hồ: «hôm nay» đọc test.today (org_today_v1 / vn_local_date giả), bộ sinh nhận p_now. Mọi id,
 // tên, toạ độ ở đây là giả (toạ độ quanh 0,0).
+import { requireAccountWriteReceipt } from "@/lib/accountSettingsWriteReceipt";
 import { PGlite } from "@electric-sql/pglite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -208,13 +209,15 @@ async function webComplete(uid: string, id: string, photos = ["https://example.i
 }
 // Bản web đang chạy (TaskEditDialog / useUpdateJob): gửi cả hạn.
 async function webEdit(uid: string, id: string, patch: { title?: string; deadline?: string | null }) {
-  return asUser(uid, () =>
+  const result = await asUser(uid, () =>
     db.query(
       `update public.jobs set title = coalesce($2, title), deadline = case when $4 then $3::timestamptz else deadline end
-        where id = $1 returning id`,
+        where id = $1 returning id, title, deadline::text`,
       [id, patch.title ?? null, patch.deadline ?? null, "deadline" in patch],
     ),
   );
+  requireAccountWriteReceipt(result.rows[0], patch);
+  return result;
 }
 async function webDelete(uid: string, id: string) {
   return asUser(uid, () => db.query("delete from public.jobs where id = $1 returning id", [id]));
@@ -625,7 +628,7 @@ describe("công tắc tắt (mặc định): mọi đường cũ y như trước
     const self = await webCreate(MGR_A, MGR_A, "2027-03-10T17:00:00+07:00");
     expect((await job(self)).source_kind).toBe("SELF");
     const owned = await newJob({ creator: OWNER, assignee: MGR_A, deadline: "2027-03-09T17:00:00+07:00", type: decor });
-    const sys = await newJob({ creator: OWNER, assignee: MGR_A, deadline: "2027-03-09T17:00:00+07:00", type: await typeId(ORG, "kiem_tra_nha"), system: true });
+    const sys = await newJob({ creator: OWNER, assignee: MGR_A, deadline: "2027-03-09T17:00:00+07:00", type: await typeId(ORG, "hoi_gia_han"), system: true });
     expect((await job(owned)).source_kind).toBe("OWNER");
     expect((await job(sys)).source_kind).toBe("SYSTEM");
 
@@ -649,6 +652,13 @@ describe("công tắc tắt (mặc định): mọi đường cũ y như trước
     const sys2 = await newJob({ creator: OWNER, assignee: MGR_A, deadline: "2027-03-01T17:00:00+07:00", system: true });
     const own2 = await newJob({ creator: OWNER, assignee: MGR_A, deadline: "2027-03-30T17:00:00+07:00" });
     for (const id of [due, sys2, own2]) expect((await webDelete(MGR_A, id)).rows).toHaveLength(1);
+  });
+
+  it("b5: tắt Dời vẫn chặn Xong kiểm tra qua bản web cũ và RPC", async () => {
+    const id = await newJob({ creator: OWNER, assignee: MGR_A, deadline: null, type: await typeId(ORG, "kiem_tra_nha"), system: true });
+    expect(await fail(webComplete(MGR_A, id))).toMatchObject({ hint: "job_rule:inspection_only" });
+    expect(await fail(complete(MGR_A, id, []))).toMatchObject({ hint: "job_rule:inspection_only" });
+    expect((await job(id)).status).toBe("IN_PROGRESS");
   });
 
   it("không JWT (cron, hàm máy chủ): sửa hạn, xong, xoá thẳng vẫn được; Hermes sửa hạn và huỷ việc như cũ", async () => {
@@ -869,7 +879,7 @@ describe("chặn Xong thẳng khi đã bật (2a.1)", () => {
 });
 
 describe("đường máy chủ của đợt 1 vẫn chạy khi bật Dời", () => {
-  it("bộ sinh, tự xong kiểm tra nhà, chủ đóng việc giữ, dời ngày lễ, đóng SOURCE_GONE; việc kiem_tra_nha xong qua complete_job_v1, không dời được (T2.6)", async () => {
+  it("bộ sinh, tự xong kiểm tra nhà, chủ đóng việc giữ, dời ngày lễ, đóng SOURCE_GONE; việc kiem_tra_nha từ chối complete_job_v1, không dời được (T2.6)", async () => {
     await flags(ORG, { autogen: true, inspection_jobs: true, postpone: true });
     await today("2026-12-21");
     expect((await run(ORG, at("2026-12-21"))).INSPECTION_DUE).toMatchObject({ created: 3 });
@@ -879,10 +889,14 @@ describe("đường máy chủ của đợt 1 vẫn chạy khi bật Dời", () 
     await fullDone(B.A1, "2026-12-21");
     expect((await inspectionJob(B.A1))[0].status).toBe("COMPLETED");
 
-    // Người nhận bấm Xong qua máy chủ (kiem_tra_nha không chia bước: 1 ảnh).
+    // Không nhận ảnh thay cho lượt FULL, kể cả khi loại bị đổi trước đó.
     const [b3] = await inspectionJob(B.B3);
     const k = await upload(MGR_B, photoKey(MGR_B, b3.id, "kiem.jpg"));
-    expect(await complete(MGR_B, b3.id, [{ path: k }])).toMatchObject({ status: "COMPLETED" });
+    await db.query("update public.jobs set job_type_id=null where id=$1", [b3.id]);
+    expect(await fail(complete(MGR_B, b3.id, [{ path: k }]))).toMatchObject({ hint: "job_rule:inspection_only" });
+    expect(await fail(postpone(MGR_B, b3.id, "2026-12-22"))).toMatchObject({ hint: "job_rule:postpone_inspection" });
+    expect(await scalar("select state as v from public.job_sources where job_id=$1", [b3.id])).toBe("OPEN");
+    await fullDone(B.B3, "2026-12-21");
 
     // Chủ đóng việc đang giữ (UNASSIGNED).
     const [none] = await inspectionJob(B.NONE);
@@ -915,6 +929,23 @@ describe("2a.2 dời việc", () => {
   let j1 = "";
   let j2 = "";
   let j3 = "";
+
+  it("b2/b3: không hạ Gấp hay đổi loại để bỏ qua bước ảnh", async () => {
+    for (const system of [false, true]) {
+      const id = await newJob({ creator: OWNER, assignee: MGR_A, deadline: D10, priority: "URGENT", type: await typeId(ORG, "decor"), system });
+      for (const field of ["priority='NORMAL'", "job_type_id=null"]) {
+        const patch = asUser(MGR_A, () => db.query(`update public.jobs set ${field} where id=$1`, [id]));
+        expect(await fail(patch)).toMatchObject({ hint: "job_rule:assignment_locked" });
+      }
+    }
+  });
+
+  it("b1: Xong việc máy giao khác đóng đúng sổ nguồn", async () => {
+    const id = await newJob({ creator: OWNER, assignee: MGR_A, deadline: D10, type: await typeId(ORG, "hoi_gia_han"), system: true });
+    await db.query("insert into public.job_sources (organization_id,job_id,source_type,source_key,state) values ($1,$2,'RENEWAL_ASK','contract:test','OPEN')", [ORG,id]);
+    await complete(MGR_A,id,[]);
+    expect(await scalar("select state as v from public.job_sources where job_id=$1", [id])).toBe("DONE");
+  });
 
   it("T2.1: hạn thứ Tư 10/03/2027 dời sang thứ Sáu 12/03 ⇒ hạn gốc giữ 10/03, lần dời 1, một dòng lịch sử", async () => {
     await today("2027-03-10");
@@ -1004,7 +1035,8 @@ describe("2a.2 dời việc", () => {
     const p = await postpone(MGR_A, j3, "2027-03-17", "Thợ hẹn lại");
     await ownerSet(OWNER, j3, "2027-03-18T09:30:00+07:00", "Chủ đặt lại");
     expect(await fail(decide(OWNER, p.change_id as string, true))).toMatchObject({ code: "PT409", hint: "job_rule:stale" });
-    expect(await decide(OWNER, p.change_id as string, false)).toMatchObject({ status: "REJECTED" });
+    expect(await fail(decide(OWNER, p.change_id as string, false))).toMatchObject({ code: "PT409" });
+    expect(await scalar("select count(*)::int as v from public.job_deadline_changes where job_id=$1 and status='PENDING_OWNER'", [j3])).toBe(0);
   });
 
   it("T2.5 việc Gấp, việc chưa có hạn, thiếu lý do, người không nhận việc, công ty khác ⇒ từ chối", async () => {
@@ -1013,7 +1045,7 @@ describe("2a.2 dời việc", () => {
     const noDeadline = await webCreate(MGR_A, MGR_A, null);
     expect(await fail(postpone(MGR_A, noDeadline, "2027-03-11"))).toMatchObject({ code: "P0001", hint: "job_rule:postpone_no_deadline" });
     const j = await webCreate(MGR_A, MGR_A, D10);
-    for (const reason of [null, "", "   "]) {
+    for (const reason of [null, "", "   ", "\t\n\u00a0"]) {
       expect(await fail(postpone(MGR_A, j, "2027-03-11", reason))).toMatchObject({ code: "22023", hint: "job_rule:postpone_reason_required" });
     }
     expect(await fail(postpone(MGR_A, j, "2027-03-11", "ok", undefined, "nhóm lạ"))).toMatchObject({ code: "22023" });
@@ -1032,9 +1064,10 @@ describe("2a.2 dời việc", () => {
       });
     }
     expect(await fail(webEdit(MGR_A, j2, { deadline: null }))).toMatchObject({ code: "P0001" });
-    // Bản web cũ sửa tiêu đề: hạn gửi lại đã cắt tới phút.
+    // Bản cũ gửi lại hạn cắt tới phút, biên nhận lệch. Bản mới chỉ gửi tiêu đề.
     const exact = await newJob({ creator: MGR_A, assignee: MGR_A, deadline: "2027-03-10T23:59:59.999+07:00" });
-    expect((await webEdit(MGR_A, exact, { title: "Tên mới", deadline: "2027-03-10T23:59:00+07:00" })).rows).toHaveLength(1);
+    await expect(webEdit(MGR_A, exact, { title: "Tên cũ", deadline: "2027-03-10T23:59:00+07:00" })).rejects.toThrow("Chưa xác nhận");
+    expect((await webEdit(MGR_A, exact, { title: "Tên mới" })).rows).toHaveLength(1);
     expect((await job(exact)).title).toBe("Tên mới");
     expect(iso((await job(exact)).deadline)).toBe("2027-03-10T16:59:59.999Z");
     // Hạn đang trống ⇒ đặt lần đầu được (hạn gốc = hạn đó); đặt rồi thì không đổi thẳng được nữa.
