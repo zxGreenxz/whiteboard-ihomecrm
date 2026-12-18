@@ -452,6 +452,27 @@ describe("migration", () => {
   });
 });
 
+// Review 18/12, S6: lượt nền chịu thua người dùng khi tranh khoá. PGlite chỉ có một phiên nên không dựng được tranh khoá
+// thật; ca này khoá cấu hình (lock_timeout, khoá thử, SKIP LOCKED) và giữ nguyên đường của người dùng.
+describe("khoá chéo giữa lượt nền và người dùng (S6)", () => {
+  const src = (sig: string) => scalar<string>("select prosrc as v from pg_proc where oid = $1::regprocedure", [sig]);
+  it("lượt nền: lock_timeout 200ms, khoá công ty kiểu thử; vòng quét nền SKIP LOCKED; trigger FULL vẫn đợi khoá", async () => {
+    expect(
+      await scalar<string[]>("select proconfig as v from pg_proc where oid = 'app_private.job_autogen_run_v1(uuid,timestamptz)'::regprocedure"),
+    ).toContain("lock_timeout=200ms");
+    const run = await src("app_private.job_autogen_run_v1(uuid,timestamptz)");
+    expect(run).toContain("pg_try_advisory_xact_lock");
+    expect(run).not.toMatch(/pg_advisory_xact_lock\(/);
+    expect((await src("app_private.job_leave_sweep_v1(uuid,timestamptz)")).match(/SKIP LOCKED/g)).toHaveLength(2);
+    expect(await src("app_private.job_holiday_shift_v1(uuid,timestamptz)")).toContain("SKIP LOCKED");
+    expect((await src("app_private.job_autogen_inspection_due_v1(uuid,timestamptz)")).match(/SKIP LOCKED/g)).toHaveLength(2);
+    // Dùng chung với trigger z50_inspection_full_done_jobs (complete_inspection): không đổi.
+    expect(await src("app_private.inspection_jobs_complete_v1(uuid,uuid)")).not.toContain("SKIP LOCKED");
+    // Ngoài lượt nền, phiên không mang lock_timeout ngắn.
+    expect(await scalar<string>("select current_setting('lock_timeout') as v")).not.toBe("200ms");
+  });
+});
+
 describe("luật đến hạn = tuyến v5_route_candidates (bucket 0)", () => {
   it("từng ngày 14/12–31/12, kể cả Chủ nhật và một ngày lễ thử, hai công ty, nhịp 6 và 7", async () => {
     await db.query("insert into public.salary_holidays(organization_id, user_id, holiday_date) values ($1, $2, '2026-12-29')", [

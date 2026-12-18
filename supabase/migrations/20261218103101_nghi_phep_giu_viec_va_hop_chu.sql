@@ -147,7 +147,7 @@ BEGIN
        AND (j.assignee_id IS NULL OR j.deadline IS NULL
             OR NOT app_private.staff_on_leave_v1(j.assignee_id, (j.deadline AT TIME ZONE v_tz)::date))
      ORDER BY j.id
-       FOR UPDATE OF j
+       FOR UPDATE OF j SKIP LOCKED
   LOOP
     UPDATE public.jobs SET held_reason = NULL, held_at = NULL WHERE id = r.id;
     v_released := v_released + 1;
@@ -168,7 +168,7 @@ BEGIN
          AND NOT app_private.staff_on_leave_v1(j.assignee_id, v_day)
          AND app_private.org_active_member_v1(p_org, j.assignee_id)
        ORDER BY j.id
-         FOR UPDATE OF j
+         FOR UPDATE OF j SKIP LOCKED
     LOOP
       PERFORM app_private.job_deadline_shift_v1(
         r.id, app_private.job_deadline_on_day_v1(p_org, r.deadline, v_day), 'LEAVE_DEFER', NULL, 'LEAVE',
@@ -258,6 +258,7 @@ BEGIN
        AND j.deadline >= (v_day::timestamp AT TIME ZONE v_tz)
        AND j.deadline < ((v_day + 400)::timestamp AT TIME ZONE v_tz)
      ORDER BY j.id
+       FOR UPDATE OF j SKIP LOCKED
   LOOP
     IF NOT COALESCE(app_private.org_is_workday_v1(p_org, r.d), true) THEN
       v_next := app_private.org_next_workday_v1(p_org, r.d);

@@ -8,7 +8,12 @@
 --     INSPECTION_DUE  nguồn kiểm tra nhà đến hạn (file 2/4)                                    — flags.inspection_jobs
 --     LEAVE           giữ / trả việc theo phép (file 3/4)                                       — luôn chạy
 --     MORNING_DIGEST  tin «Hôm nay bạn có N việc», một tin / người / ngày                        — flags.morning_digest
---   Khoá advisory theo công ty (giao dịch): hai lượt chồng nhau thì lượt sau đợi rồi chạy, khoá sổ nguồn chặn trùng.
+--   Khoá advisory theo công ty (giao dịch), lấy kiểu THỬ: lượt chồng nhau thì lượt sau bỏ qua công ty đó ('skipped':
+--   'busy'), lượt 15 phút sau làm; khoá sổ nguồn chặn trùng. Lượt nền chạy với lock_timeout 200ms (thuộc tính hàm, ngắn
+--   hơn deadlock_timeout 1s): gặp dòng người dùng đang khoá (vd complete_inspection → trigger z50_inspection_full_done_jobs
+--   khoá jobs rồi job_sources) thì lượt nền chịu thua trước — bước đó lỗi 55P03, ghi sổ lỗi, lượt sau làm; các vòng quét
+--   chỉ của lượt nền dùng FOR UPDATE … SKIP LOCKED (bỏ qua dòng đang bị khoá). Đường của người dùng không đổi (review
+--   18/12, S6).
 --   Trả jsonb số việc sinh / xong / đóng / giữ theo từng bước. `p_now` truyền vào (test không ghim ngày).
 -- app_private.job_autogen_tick_v1(p_now)  chạy run_v1 cho mọi công ty chưa đóng đang bật flags.autogen (đọc cài đặt qua
 --   helper không cần JWT của D1A); mỗi công ty một khối bắt lỗi; dọn sổ lỗi quá 30 ngày.
@@ -150,6 +155,7 @@ LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
 SET search_path = ''
+SET lock_timeout = '200ms'
 AS $fn$
 DECLARE
   v_out jsonb;
@@ -164,8 +170,10 @@ BEGIN
   IF NOT app_private.org_work_flag_v1(p_org, 'autogen') THEN
     RETURN jsonb_build_object('organization_id', p_org, 'enabled', false);
   END IF;
-  -- Một lượt / công ty tại một thời điểm (lượt chồng thì đợi; khoá sổ nguồn vẫn chặn trùng).
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('job_autogen_v1:' || p_org::text, 0));
+  -- Một lượt / công ty tại một thời điểm: lượt khác đang chạy ⇒ bỏ qua công ty này, lượt sau làm (không đợi).
+  IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('job_autogen_v1:' || p_org::text, 0)) THEN
+    RETURN jsonb_build_object('organization_id', p_org, 'enabled', true, 'skipped', 'busy');
+  END IF;
   v_out := jsonb_build_object('organization_id', p_org, 'enabled', true,
     'day', (p_now AT TIME ZONE app_private.org_timezone_v1(p_org))::date);
 

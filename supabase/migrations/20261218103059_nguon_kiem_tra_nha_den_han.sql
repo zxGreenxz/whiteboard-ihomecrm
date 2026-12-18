@@ -274,7 +274,7 @@ BEGIN
             OR COALESCE(b.is_virtual, false) OR b.status::text IS DISTINCT FROM 'ACTIVE'
             OR app_private.building_excluded_v1(b.id))
      ORDER BY j.id
-       FOR UPDATE OF s, j
+       FOR UPDATE OF s, j SKIP LOCKED
   LOOP
     UPDATE public.jobs
        SET status = 'COMPLETED', held_reason = NULL, held_at = NULL, exclude_from_salary = true,
@@ -293,7 +293,7 @@ BEGIN
      WHERE s.organization_id = p_org AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
        AND j.status = 'IN_PROGRESS' AND j.held_reason = 'UNASSIGNED' AND j.assignee_id IS NULL
      ORDER BY j.id
-       FOR UPDATE OF j
+       FOR UPDATE OF j SKIP LOCKED
   LOOP
     v_mgr := (SELECT d.manager_user_id FROM public.building_duties d WHERE d.building_id = r.bid AND NOT d.excluded);
     IF v_mgr IS NOT NULL AND app_private.org_active_member_v1(p_org, v_mgr) THEN
