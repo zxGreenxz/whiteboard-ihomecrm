@@ -62,6 +62,11 @@ const SUPER = u(5);
 const OWNER2 = u(6);
 const MGR2 = u(7);
 const OUTSIDER = u(8);
+const VIEWALL = u(9); // tài khoản thấy mọi toà: staff_assignments không toà, không khu vực (theo buildings.user_id)
+const LANDLORD = u(10);
+// Ba loại tài khoản không phụ trách toà nào: chủ (gán thẳng toà), cổ đông ngoài đội, thấy mọi toà; cộng người không có gì.
+const NO_DUTY = [OWNER, PARTNER, VIEWALL, OUTSIDER];
+const EVERYONE = [MGR_A, MGR_B, ...NO_DUTY];
 
 const B = {
   LVT: bid(1), // 102LVT  — A (cùng chủ trong staff_assignments)
@@ -159,6 +164,7 @@ type DutyList = {
 
 const beforeRoute: Record<string, RouteRow[]> = {};
 const afterRoute: Record<string, RouteRow[]> = {};
+let beforeMd5 = "";
 
 beforeAll(async () => {
   await db.exec(`
@@ -206,7 +212,7 @@ beforeAll(async () => {
     create table public.contracts(room_id uuid, status text, deleted_at timestamptz, end_date date);
     create table public.rooms(id uuid, building_id uuid, deleted_at timestamptz, organization_id uuid);
     create table public.jobs(id uuid default gen_random_uuid(), building_id uuid, organization_id uuid, assignee_id uuid,
-      status text, deadline timestamptz, completion_time timestamptz);
+      status text, deadline timestamptz, completion_time timestamptz, system_close_reason text);
     create table public.inspection_sessions(id uuid, building_id uuid, user_id uuid, session_date date, type text,
       status text, started_at timestamptz, ended_at timestamptz);
     create table public.profiles(id uuid, full_name text);
@@ -234,10 +240,10 @@ beforeAll(async () => {
   // Dữ liệu: hai công ty, chủ, hai quản lý trong đội, cổ đông, super admin.
   await db.exec(`
     insert into public.organizations values ('${ORG}'), ('${ORG2}');
-    insert into auth.users select unnest(array['${OWNER}','${MGR_A}','${MGR_B}','${PARTNER}','${SUPER}','${OWNER2}','${MGR2}','${OUTSIDER}'])::uuid;
+    insert into auth.users select unnest(array['${OWNER}','${MGR_A}','${MGR_B}','${PARTNER}','${SUPER}','${OWNER2}','${MGR2}','${OUTSIDER}','${VIEWALL}'])::uuid;
     insert into public.organization_memberships(organization_id, user_id, status) values
       ('${ORG}','${OWNER}','ACTIVE'), ('${ORG}','${MGR_A}','ACTIVE'), ('${ORG}','${MGR_B}','ACTIVE'),
-      ('${ORG}','${PARTNER}','ACTIVE'), ('${ORG}','${SUPER}','ACTIVE'),
+      ('${ORG}','${PARTNER}','ACTIVE'), ('${ORG}','${SUPER}','ACTIVE'), ('${ORG}','${VIEWALL}','ACTIVE'),
       ('${ORG2}','${OWNER2}','ACTIVE'), ('${ORG2}','${MGR2}','ACTIVE');
     insert into public.super_admins values ('${SUPER}');
     insert into app_private.test_owners values ('${ORG}','${OWNER}'), ('${ORG2}','${OWNER2}');
@@ -260,6 +266,8 @@ beforeAll(async () => {
       ('${MGR_A}','${B.NK}',null), ('${MGR_B}','${B.NK}',null),
       ('${OWNER}','${B.TTT}',null), ('${PARTNER}','${B.TTT}',null),
       ('${MGR2}','${B.X1}',null);
+    insert into public.staff_assignments(staff_id, user_id) values ('${VIEWALL}','${LANDLORD}');
+    update public.buildings set user_id = '${LANDLORD}' where organization_id = '${ORG}';
     insert into public.building_coverage(building_id, building_name, vacant_rooms, rooms_total)
       select b.id, b.name, 0, 12 from public.buildings b where not b.is_virtual and b.deleted_at is null;
   `);
@@ -274,7 +282,10 @@ beforeAll(async () => {
   await cover(B.NK, "2026-12-15");
   await cover(B.VL, null);
   await cover(B.TTT, "2026-12-10");
-  for (const who of [MGR_A, MGR_B]) beforeRoute[who] = await route(who);
+  for (const who of EVERYONE) beforeRoute[who] = await route(who);
+  beforeMd5 = await scalar<string>(
+    "select md5(replace(prosrc, chr(13), '')) as v from pg_proc where oid = 'public.v5_route_candidates(uuid)'::regprocedure",
+  );
 
   // Chạy hai lượt: migration phải idempotent.
   for (let i = 0; i < 2; i++) {
@@ -282,7 +293,7 @@ beforeAll(async () => {
     await db.exec(DUTY);
     await db.exec(ROUTE);
   }
-  for (const who of [MGR_A, MGR_B]) afterRoute[who] = await route(who);
+  for (const who of EVERYONE) afterRoute[who] = await route(who);
 }, 60000);
 
 afterAll(async () => {
@@ -302,7 +313,9 @@ describe("thân gốc dựng lại khớp production", () => {
       await scalar<string>(
         "select md5(replace(prosrc, chr(13), '')) as v from pg_proc where oid = 'public.v5_route_candidates(uuid)'::regprocedure",
       ),
-    ).toBe("d304fbc8741c8259ad8c8e1655cfb3ca");
+    ).toBe("881e148f910a33eaf8c5b5ebd4c8f657");
+    // Ảnh chụp «trước» chạy trên đúng thân production (md5 đọc 18/12/2026).
+    expect(beforeMd5).toBe("3b07d555e6de5acf2d22a2396d276a2a");
     expect(
       await scalar<string>(
         "select md5(replace(prosrc, chr(13), '')) as v from pg_proc where oid = 'public.v5_route_candidates_self()'::regprocedure",
@@ -571,6 +584,29 @@ describe("RPC người phụ trách — quyền và phiên bản", () => {
     expect((await duty(B.VL)).manager_user_id).toBe(MGR_B);
   });
 
+  it("bên vệ sinh đã ngừng: chỉ chặn khi chọn mới; giữ bên đang gắn thì đổi người, bỏ/thôi loại trừ vẫn được", async () => {
+    const vs1 = await crewId("VS-1");
+    await db.query("update public.cleaning_crews set is_active = false where id = $1", [vs1]);
+    try {
+      const d = await duty(B.PHI); // đang gắn VS-1
+      expect(d.cleaning_crew_id).toBe(vs1);
+      // Đổi người phụ trách, giữ VS-1 đã ngừng ⇒ được.
+      expect((await asUser(OWNER, () => setDuty(B.PHI, MGR_B, vs1, false, null, d.version))).rows[0].v).toMatchObject({ changed: true });
+      // Bỏ toà ra ngoài giữ VS-1 ⇒ được; thôi loại trừ ⇒ vẫn VS-1.
+      await asUser(OWNER, () => setDuty(B.PHI, null, vs1, true, "Thử loại trừ", d.version + 1));
+      await asUser(OWNER, () => setDuty(B.PHI, MGR_A, vs1, false, null, d.version + 2));
+      expect(await duty(B.PHI)).toMatchObject({ cleaning_crew_id: vs1, excluded: false, manager_user_id: MGR_A });
+      // Chọn MỚI một bên đã ngừng cho toà khác ⇒ 22023.
+      const t = await duty(B.TL);
+      expect(await code(asUser(OWNER, () => setDuty(B.TL, MGR_A, vs1, false, null, t.version)))).toBe("22023");
+      // Bên của công ty khác ⇒ 22023 như cũ.
+      expect(await code(asUser(OWNER, () => setDuty(B.TL, MGR_A, u(99), false, null, t.version)))).toBe("22023");
+      expect((await duty(B.TL)).cleaning_crew_id).not.toBe(vs1);
+    } finally {
+      await db.query("update public.cleaning_crews set is_active = true where id = $1", [vs1]);
+    }
+  });
+
   it("toà tạo sau migration: phiên bản 0, lần ghi đầu tạo dòng", async () => {
     const NEW = bid(20);
     await db.query("insert into public.buildings(id, organization_id, name, status, is_virtual) values ($1, $2, '15KV', 'ACTIVE', false)", [NEW, ORG]);
@@ -633,17 +669,29 @@ describe("tuyến kiểm tra đọc người phụ trách (5.12)", () => {
     expect(byId(afterRoute[MGR_A], B.VL)).toBeUndefined();
   });
 
-  it("toà loại trừ không ra lượt kiểm tra của ai, kể cả khi có staff_assignments (T1.11)", async () => {
+  it("tài khoản không phụ trách toà nào (chủ, cổ đông ngoài đội, thấy mọi toà, người không có gì): y như thân production", () => {
+    // Review 18/12: bản đầu bỏ phạm vi cũ của toà đã giao ⇒ chủ và tài khoản thấy mọi toà mất sạch tuyến.
+    // Nhịp ngoài đội là 7 (cấu hình), hạn của các toà trong ca không rơi Chủ nhật ⇒ mọi cột phải trùng.
+    expect(beforeRoute[OWNER].map((r) => r.building_id).sort()).toEqual([B.LVT, B.PVC, B.TTT].sort());
+    expect(beforeRoute[PARTNER].map((r) => r.building_id).sort()).toEqual([B.PHI, B.PVC, B.TTT].sort());
+    expect(beforeRoute[VIEWALL]).toHaveLength(8);
+    expect(beforeRoute[OUTSIDER]).toHaveLength(0);
+    for (const who of NO_DUTY) expect(afterRoute[who]).toEqual(beforeRoute[who]);
+  });
+
+  it("toà loại trừ không ra lượt kiểm tra của người phụ trách, kể cả khi có staff_assignments (T1.11)", async () => {
     await today("2026-12-22");
     await db.query("insert into public.staff_assignments(staff_id, building_id) values ($1, $2)", [MGR_A, B.TTT]);
-    for (const who of [MGR_A, MGR_B, OWNER, PARTNER]) expect(byId(await route(who), B.TTT)).toBeUndefined();
+    for (const who of [MGR_A, MGR_B]) expect(byId(await route(who), B.TTT)).toBeUndefined();
+    // Người không phụ trách toà nào giữ phạm vi cũ (review 18/12): thấy như hôm nay, không có việc nào được sinh.
+    for (const who of [OWNER, PARTNER, VIEWALL]) expect(byId(await route(who), B.TTT)).toBeTruthy();
     await db.query("delete from public.staff_assignments where staff_id = $1 and building_id = $2", [MGR_A, B.TTT]);
   });
 
   it("toà đã giao chỉ ra ở tuyến người phụ trách; đổi người thì đổi tuyến", async () => {
     await today("2026-12-22");
-    // Chủ có staff_assignments ở 102LVT nhưng toà đã giao A.
-    expect(byId(await route(OWNER), B.LVT)).toBeUndefined();
+    // Chủ có staff_assignments ở 102LVT, toà đã giao A; chủ không phụ trách toà nào nên vẫn thấy như hôm nay.
+    expect(byId(await route(OWNER), B.LVT)).toBeTruthy();
     const v = (await duty(B.LVT)).version;
     await asUser(OWNER, () =>
       db.query("select public.set_building_duty_v1($1, $2, null, false, null, $3)", [B.LVT, MGR_B, v]),
@@ -654,6 +702,41 @@ describe("tuyến kiểm tra đọc người phụ trách (5.12)", () => {
       db.query("select public.set_building_duty_v1($1, $2, null, false, null, $3)", [B.LVT, MGR_A, v + 1]),
     );
     expect(byId(await route(MGR_A), B.LVT)).toBeTruthy();
+    expect(byId(await route(OWNER), B.LVT)).toBeTruthy();
+  });
+
+  it("người đang phụ trách thì tuyến theo building_duties; hết phụ trách thì về phạm vi cũ", async () => {
+    await today("2026-12-22");
+    // Giao 224VL (không ai có staff_assignments) cho người thấy mọi toà là không được (ngoài đội) ⇒ thử với cổ đông
+    // bằng cách giả lập: thêm một dòng phụ trách trực tiếp rồi bỏ.
+    await db.query("update public.building_duties set manager_user_id = $1 where building_id = $2", [PARTNER, B.VL]);
+    try {
+      const r = await route(PARTNER);
+      expect(byId(r, B.VL)).toBeTruthy(); // toà mình phụ trách
+      expect(byId(r, B.PHI)).toBeUndefined(); // toà đã giao A ⇒ không còn ở tuyến cổ đông
+      expect(byId(r, B.TTT)).toBeUndefined(); // toà loại trừ
+    } finally {
+      await db.query("update public.building_duties set manager_user_id = null where building_id = $1", [B.VL]);
+    }
+    expect(await route(PARTNER)).toEqual(beforeRoute[PARTNER]);
+  });
+
+  it("ghép FULL bỏ việc máy/chủ đóng trong ngày", async () => {
+    await today("2026-12-22");
+    await cover(B.TL, "2026-12-18"); // d_full 4 ⇒ trong cửa sổ ghép
+    const base = byId(await route(MGR_A), B.TL)!;
+    await db.query(
+      `insert into public.jobs(building_id, organization_id, assignee_id, status, completion_time, system_close_reason)
+       values ($1, $2, $3, 'COMPLETED', '2026-12-22 03:00:00+00', 'OWNER_CLOSED')`,
+      [B.TL, ORG, MGR_A],
+    );
+    try {
+      expect(byId(await route(MGR_A), B.TL)).toEqual(base);
+      await db.query("update public.jobs set system_close_reason = null where building_id = $1", [B.TL]);
+      expect(byId(await route(MGR_A), B.TL)!.priority_label).not.toBe(base.priority_label);
+    } finally {
+      await db.query("delete from public.jobs where building_id = $1", [B.TL]);
+    }
   });
 
   it("hạn FULL rơi Chủ nhật 20/12/2026 ⇒ Chủ nhật không bắt, thứ Hai 21/12 bắt và không báo trễ (T1.4)", async () => {

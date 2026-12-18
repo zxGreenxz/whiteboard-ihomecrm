@@ -189,7 +189,8 @@ describe('v5_run_digest — một nhân viên lỗi không hỏng cả bản tin
       has_function_privilege('service_role', 'public.v5_run_digest()', 'EXECUTE') svc,
       has_function_privilege('authenticated', 'public.v5_run_digest()', 'EXECUTE') auth`);
     expect(acl.rows[0]).toEqual({ svc: true, auth: false });
-  });
+    // Dựng thêm một PGlite: gate chạy song song đo được 5,4–8,1 s, quá mức 5 s mặc định (như ca D4A ở 2b8d2404e).
+  }, 30_000);
 
   it('STAFF_LOI ném ⇒ chỉ bỏ bản tin của người đó (WARNING); STAFF vẫn nhận chuông đúng công ty của toà', async () => {
     await db.query("DELETE FROM public.notifications WHERE metadata->>'v5' = 'digest'");

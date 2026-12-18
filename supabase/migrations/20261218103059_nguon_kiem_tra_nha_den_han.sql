@@ -6,7 +6,7 @@
 -- (chưa FULL lại) thì cùng khoá ⇒ chạy lại bao nhiêu lần, bao nhiêu ngày cũng chỉ một việc. Không giới hạn số việc
 -- một ngày; toà lâu chưa FULL nhất xếp trước.
 --
--- «ĐẾN HẠN» = đúng luật của public.v5_route_candidates bản D1A (20261218092728, md5 d304fbc8741c8259ad8c8e1655cfb3ca):
+-- «ĐẾN HẠN» = đúng luật của public.v5_route_candidates bản D1A (20261218092728, md5 881e148f910a33eaf8c5b5ebd4c8f657):
 --   nhịp  = toà ở công ty có chu kỳ đội vận hành (mã công ty #620) và người phụ trách thuộc đội ngày đó
 --           ⇒ LEAST(6, coverage_v5.full_interval_days hoặc 6); còn lại ⇒ full_interval_days hoặc 7;
 --   hạn kỳ = GREATEST(nhịp, org_next_workday_v1(ngày FULL gần nhất + nhịp) − ngày FULL gần nhất) (hạn rơi ngày nghỉ
@@ -274,7 +274,7 @@ BEGIN
             OR COALESCE(b.is_virtual, false) OR b.status::text IS DISTINCT FROM 'ACTIVE'
             OR app_private.building_excluded_v1(b.id))
      ORDER BY j.id
-       FOR UPDATE OF s, j
+       FOR UPDATE OF s, j SKIP LOCKED
   LOOP
     UPDATE public.jobs
        SET status = 'COMPLETED', held_reason = NULL, held_at = NULL, exclude_from_salary = true,
@@ -293,7 +293,7 @@ BEGIN
      WHERE s.organization_id = p_org AND s.source_type = 'INSPECTION_DUE' AND s.state = 'OPEN'
        AND j.status = 'IN_PROGRESS' AND j.held_reason = 'UNASSIGNED' AND j.assignee_id IS NULL
      ORDER BY j.id
-       FOR UPDATE OF j
+       FOR UPDATE OF j SKIP LOCKED
   LOOP
     v_mgr := (SELECT d.manager_user_id FROM public.building_duties d WHERE d.building_id = r.bid AND NOT d.excluded);
     IF v_mgr IS NOT NULL AND app_private.org_active_member_v1(p_org, v_mgr) THEN

@@ -100,6 +100,11 @@ describe("dữ liệu hộp chờ quyết", () => {
     expect(hiddenFromDay({ held_reason: null, source_kind: "MANUAL", sys_type: null }, false)).toBe(false);
     // Nơi chưa áp migration: không có cột ⇒ không ẩn gì.
     expect(hiddenFromDay({ id: "x" }, false)).toBe(false);
+    // Việc chủ đóng / máy đóng: COMPLETED nhưng không phải việc nhân viên làm xong (S2) — ẩn cả ở Hôm nay của chủ.
+    for (const reason of ["OWNER_CLOSED", "SOURCE_GONE"]) {
+      expect(hiddenFromDay({ held_reason: null, source_kind: "MANUAL", system_close_reason: reason, sys_type: null }, true)).toBe(true);
+    }
+    expect(hiddenFromDay({ held_reason: null, source_kind: "MANUAL", system_close_reason: null, sys_type: null }, true)).toBe(false);
   });
 });
 

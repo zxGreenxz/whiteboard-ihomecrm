@@ -20,11 +20,15 @@ import { StorageImage } from "@/components/ui/storage-image";
 import type { JobWithRelations } from "@/types/jobs";
 import { getStatusColor, getStatusLabel } from "@/lib/jobValidation";
 import { JobMaterials } from "./JobMaterials";
+import { AutoInspectionNotice } from "./AutoInspectionNotice";
+import { isAutoInspectionJob } from "@/lib/autoInspectionJob";
 
 type TaskDetailDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   job: JobWithRelations | null;
+  /** Trang việc (/tasks): việc kiểm tra nhà máy sinh không có nút Hoàn thành, chỉ đường sang lượt kiểm tra. */
+  gateAutoInspection?: boolean;
 } & ({
   readOnly: true;
   onComplete?: never;
@@ -67,11 +71,13 @@ export default function TaskDetailDialog({
   readOnly,
   onOpenChange,
   job,
+  gateAutoInspection = false,
   onComplete,
   onEdit,
   onAddNotes,
   onDelete,
 }: TaskDetailDialogProps) {
+  const autoInspection = gateAutoInspection && isAutoInspectionJob(job);
   const isMobile = useIsMobile();
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
@@ -432,12 +438,16 @@ export default function TaskDetailDialog({
               {!readOnly && <DialogFooter className="shrink-0 px-4 py-3 border-t flex flex-col gap-2 bg-background">
                 {isInProgress && (
                   <>
-                    <Button
-                      className="bg-green-600 hover:bg-green-700 text-white w-full h-11"
-                      onClick={onComplete}
-                    >
-                      Hoàn thành
-                    </Button>
+                    {autoInspection ? (
+                      <AutoInspectionNotice />
+                    ) : (
+                      <Button
+                        className="bg-green-600 hover:bg-green-700 text-white w-full h-11"
+                        onClick={onComplete}
+                      >
+                        Hoàn thành
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       onClick={onEdit}
@@ -540,15 +550,18 @@ export default function TaskDetailDialog({
               {!readOnly && <DialogFooter className="mt-4">
                 {isInProgress && (
                   <>
+                    {autoInspection && <AutoInspectionNotice className="sm:mr-auto sm:max-w-sm" />}
                     <Button variant="outline" onClick={onEdit}>
                       Sửa phiếu
                     </Button>
-                    <Button
-                      className="bg-green-600 hover:bg-green-700 text-white"
-                      onClick={onComplete}
-                    >
-                      Hoàn thành
-                    </Button>
+                    {!autoInspection && (
+                      <Button
+                        className="bg-green-600 hover:bg-green-700 text-white"
+                        onClick={onComplete}
+                      >
+                        Hoàn thành
+                      </Button>
+                    )}
                   </>
                 )}
                 {isCompleted && (

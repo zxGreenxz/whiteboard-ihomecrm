@@ -415,6 +415,7 @@ export default function TasksMobilePage({ onBack }: { onBack?: () => void }) {
         open={isDetailOpen}
         onOpenChange={(open) => { setIsDetailOpen(open); if (!open) setSelectedJob(null); }}
         job={selectedJob}
+        gateAutoInspection
         onComplete={() => { if (selectedJob) setCompleteTarget(selectedJob); }}
         onEdit={() => { if (selectedJob) { setIsDetailOpen(false); setIsEditOpen(true); } }}
         onAddNotes={() => { if (selectedJob) { setIsDetailOpen(false); setIsNotesOpen(true); } }}

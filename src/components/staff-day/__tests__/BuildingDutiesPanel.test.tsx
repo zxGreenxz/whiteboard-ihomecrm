@@ -85,7 +85,7 @@ describe("BuildingDutiesPanel", () => {
     });
   });
 
-  it("bỏ toà ra ngoài: chưa ghi lý do thì không gửi; có lý do thì gửi không người, không bên vệ sinh", () => {
+  it("bỏ toà ra ngoài: chưa ghi lý do thì không gửi; có lý do thì gửi không người, giữ bên vệ sinh cũ", () => {
     render(<BuildingDutiesPanel />);
     fireEvent.click(screen.getByRole("button", { name: "Đổi người phụ trách Toà B2" }));
     fireEvent.click(screen.getByRole("checkbox"));
@@ -94,7 +94,21 @@ describe("BuildingDutiesPanel", () => {
     fireEvent.change(screen.getByLabelText("Lý do bỏ toà Toà B2 ra ngoài"), { target: { value: "Đang sửa toàn toà" } });
     fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
     expect(m.setDuty.mock.calls[0][0]).toEqual({
-      buildingId: B2, managerUserId: null, crewId: null, excluded: true, reason: "Đang sửa toàn toà", expectedVersion: 1,
+      buildingId: B2, managerUserId: null, crewId: VS4, excluded: true, reason: "Đang sửa toàn toà", expectedVersion: 1,
+    });
+  });
+
+  it("thôi loại trừ: toà về đúng bên vệ sinh đang gắn, không về trống", () => {
+    m.duties = loaded({
+      ...data,
+      buildings: data.buildings.map((b) => (b.building_id === B3 ? { ...b, cleaning_crew_id: VS1 } : b)),
+    });
+    render(<BuildingDutiesPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Đổi người phụ trách Toà C3" }));
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    expect(m.setDuty.mock.calls[0][0]).toEqual({
+      buildingId: B3, managerUserId: null, crewId: VS1, excluded: false, reason: null, expectedVersion: 1,
     });
   });
 

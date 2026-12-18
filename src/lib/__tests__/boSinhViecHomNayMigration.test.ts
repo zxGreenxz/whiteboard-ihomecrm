@@ -452,6 +452,27 @@ describe("migration", () => {
   });
 });
 
+// Review 18/12, S6: lượt nền chịu thua người dùng khi tranh khoá. PGlite chỉ có một phiên nên không dựng được tranh khoá
+// thật; ca này khoá cấu hình (lock_timeout, khoá thử, SKIP LOCKED) và giữ nguyên đường của người dùng.
+describe("khoá chéo giữa lượt nền và người dùng (S6)", () => {
+  const src = (sig: string) => scalar<string>("select prosrc as v from pg_proc where oid = $1::regprocedure", [sig]);
+  it("lượt nền: lock_timeout 200ms, khoá công ty kiểu thử; vòng quét nền SKIP LOCKED; trigger FULL vẫn đợi khoá", async () => {
+    expect(
+      await scalar<string[]>("select proconfig as v from pg_proc where oid = 'app_private.job_autogen_run_v1(uuid,timestamptz)'::regprocedure"),
+    ).toContain("lock_timeout=200ms");
+    const run = await src("app_private.job_autogen_run_v1(uuid,timestamptz)");
+    expect(run).toContain("pg_try_advisory_xact_lock");
+    expect(run).not.toMatch(/pg_advisory_xact_lock\(/);
+    expect((await src("app_private.job_leave_sweep_v1(uuid,timestamptz)")).match(/SKIP LOCKED/g)).toHaveLength(2);
+    expect(await src("app_private.job_holiday_shift_v1(uuid,timestamptz)")).toContain("SKIP LOCKED");
+    expect((await src("app_private.job_autogen_inspection_due_v1(uuid,timestamptz)")).match(/SKIP LOCKED/g)).toHaveLength(2);
+    // Dùng chung với trigger z50_inspection_full_done_jobs (complete_inspection): không đổi.
+    expect(await src("app_private.inspection_jobs_complete_v1(uuid,uuid)")).not.toContain("SKIP LOCKED");
+    // Ngoài lượt nền, phiên không mang lock_timeout ngắn.
+    expect(await scalar<string>("select current_setting('lock_timeout') as v")).not.toBe("200ms");
+  });
+});
+
 describe("luật đến hạn = tuyến v5_route_candidates (bucket 0)", () => {
   it("từng ngày 14/12–31/12, kể cả Chủ nhật và một ngày lễ thử, hai công ty, nhịp 6 và 7", async () => {
     await db.query("insert into public.salary_holidays(organization_id, user_id, holiday_date) values ($1, $2, '2026-12-29')", [
@@ -830,6 +851,59 @@ describe("lưới an toàn của lượt quét phép", () => {
   });
 });
 
+// Review 18/12, S4 — MẶC ĐỊNH TẠM chờ chủ xác nhận, sau công tắc flags.leave_auto_return (mặc định tắt).
+describe("máy trả việc giữ vì phép khi người nghỉ đi làm lại (S4)", () => {
+  it("tắt: việc vẫn giữ; bật: ngày làm đầu tiên sau kỳ nghỉ trả về, hạn hôm đó (giữ giờ), một dòng LEAVE_DEFER máy ghi, không tăng số lần dời", async () => {
+    expect(await scalar<boolean>("select app_private.org_work_settings_defaults_v1()->'flags'->'leave_auto_return' = 'false'::jsonb as v")).toBe(true);
+    const j1 = await manualJob(ORG, MGR_B, "B việc 05/01", "2027-01-05T10:00:00+07:00");
+    const j2 = await manualJob(ORG, MGR_B, "B việc 06/01", "2027-01-06T15:00:00+07:00");
+    for (const d of ["2027-01-05", "2027-01-06"]) {
+      await db.query(
+        "insert into public.salary_attendance_day(user_id, work_date, status, organization_id) values ($1, $2, 'leave_approved', $3)",
+        [MGR_B, d, ORG],
+      );
+    }
+    const state = (id: string) =>
+      db
+        .query<{ held_reason: string | null; deadline: string; postpone_count: number }>(
+          "select held_reason, deadline::text, postpone_count from public.jobs where id = $1",
+          [id],
+        )
+        .then((r) => ({ ...r.rows[0], deadline: iso(r.rows[0].deadline) }));
+    const changes = (id: string) =>
+      db
+        .query("select kind, seq, actor_id, reason_group from public.job_deadline_changes where job_id = $1 order by seq", [id])
+        .then((r) => r.rows);
+    try {
+      expect((await state(j1)).held_reason).toBe("LEAVE");
+      expect((await state(j2)).held_reason).toBe("LEAVE");
+      // Công tắc tắt: đi làm lại 07/01 mà chủ chưa xử lý ⇒ vẫn giữ (hành vi đợt 1 như cũ).
+      expect((await run(ORG, at("2027-01-07"))).LEAVE).toMatchObject({ returned: 0 });
+      expect((await state(j1)).held_reason).toBe("LEAVE");
+
+      await flags(ORG, { leave_auto_return: true });
+      // Còn nghỉ hôm nay ⇒ chưa trả.
+      expect((await run(ORG, at("2027-01-06"))).LEAVE).toMatchObject({ returned: 0 });
+      expect((await state(j1)).held_reason).toBe("LEAVE");
+
+      expect((await run(ORG, at("2027-01-07"))).LEAVE).toMatchObject({ returned: 2 });
+      expect(await state(j1)).toEqual({ held_reason: null, deadline: "2027-01-07T03:00:00.000Z", postpone_count: 0 });
+      expect(await state(j2)).toEqual({ held_reason: null, deadline: "2027-01-07T08:00:00.000Z", postpone_count: 0 });
+      const one = [{ kind: "LEAVE_DEFER", seq: 1, actor_id: null, reason_group: "LEAVE" }];
+      expect(await changes(j1)).toEqual(one);
+      expect(await changes(j2)).toEqual(one);
+      // Chạy lại cùng ngày: không trả lần hai, không thêm dòng.
+      expect((await run(ORG, at("2027-01-07", "00:30"))).LEAVE).toMatchObject({ returned: 0 });
+      expect(await changes(j1)).toEqual(one);
+    } finally {
+      await flags(ORG, { leave_auto_return: false });
+      await db.query("delete from public.salary_attendance_day where user_id = $1 and work_date in ('2027-01-05', '2027-01-06')", [MGR_B]);
+      await db.query("delete from public.job_deadline_changes where job_id in ($1, $2)", [j1, j2]);
+      await db.query("delete from public.jobs where id in ($1, $2)", [j1, j2]);
+    }
+  });
+});
+
 describe("tin tóm tắt buổi sáng", () => {
   it("chỉ chạy khi bật morning_digest; 07:00–11:00 ngày làm; một tin / người / ngày; bỏ người nghỉ, người tắt thông báo việc", async () => {
     await db.exec("delete from public.notifications");
@@ -896,4 +970,109 @@ describe("tin tóm tắt buổi sáng", () => {
       await db.query("delete from app_private.test_gate");
     }
   });
+});
+
+// Review đợt 1, S2: việc chủ đóng / máy đóng (system_close_reason) mang status COMPLETED nhưng không ai làm — không được
+// tính là việc xong, không làm mới lần ghé toà. Migration 20261218123927 dựng từ thân production (md5 ghim).
+describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () => {
+  const S2 = mig("20261218123927_viec_may_dong_khong_tinh_xong");
+  const S2_BODY = S2.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
+  // [md5 thân production (đọc 18/12/2026), md5 thân sau migration]
+  const FNS: Record<string, [string, string]> = {
+    "app_private.staff_day_events_v1(uuid,date,uuid[])": ["2e7dc7dcccf0468ed34b80686675b3f3", "6bec5394813254364a7c9f6d2254585a"],
+    "public.staff_day_team_v1(date,uuid)": ["e98711a9bfca2a4d19c44c30819c5f89", "f3fcec90c1337c00214b65e3e48f6e09"],
+    "public.staff_day_calendar_v1(uuid,date)": ["bfd8cc5c808c4773e4c38a8157473498", "518272400c308a73ab93926c064b3b53"],
+    "app_private.staff_period_overdue_v1(jsonb,date,date)": ["1c4003a8cd89725c93d3b2bc0582336f", "ad9b9576176268c3c3f2b674e81b942a"],
+    "public.staff_period_report_v1(date,date,uuid)": ["51436b98531d47a7eac90b6b3c57866a", "ce506eb83f9e6990972dea7a12c76b40"],
+  };
+  const body = (sig: string) =>
+    scalar<string>("select replace(prosrc, chr(13), '') as v from pg_proc where oid = $1::regprocedure", [sig]);
+  const viewMd5 = () => scalar<string>("select md5(pg_get_viewdef('public.building_coverage'::regclass)) as v");
+  const coverage = (b: string) =>
+    db
+      .query<{ last_touch_date: string | null; jobs_30d: number }>(
+        "select last_touch_date::text, jobs_30d::int from public.building_coverage where building_id = $1",
+        [b],
+      )
+      .then((r) => r.rows[0]);
+  const before: Record<string, string> = {};
+
+  beforeAll(async () => {
+    // Hai hàm LANGUAGE sql tham chiếu bảng ngoài ca này: tắt kiểm thân lúc tạo như pg_dump (production có đủ bảng).
+    await db.exec("set check_function_bodies = off");
+    const view = mig("20260703000001_v5_foundation");
+    const start = view.indexOf("CREATE OR REPLACE VIEW public.building_coverage AS");
+    const end = view.indexOf("LEFT JOIN jobs30 j30 ON j30.building_id = b.id;", start);
+    await db.exec(`
+      ${liveBeforeFix("app_private.staff_day_events_v1")}
+      ${liveBeforeFix("public.staff_day_calendar_v1")}
+      ${liveBeforeFix("app_private.staff_period_overdue_v1")}
+      drop view public.building_coverage;
+      create type public.room_status as enum ('AVAILABLE', 'OCCUPIED');
+      alter table public.rooms alter column status type public.room_status using null;
+      alter table public.buildings add column if not exists cluster_id uuid;
+      ${view.slice(start, end) + "LEFT JOIN jobs30 j30 ON j30.building_id = b.id;"}
+      alter view public.building_coverage set (security_invoker = true);
+    `);
+    for (const sig of Object.keys(FNS)) before[sig] = await body(sig);
+    // Gate chạy song song: dựng view + năm thân đo 10–12 s (quá hookTimeout mặc định 10 s).
+  }, 60_000);
+
+  it("ca dựng đúng thân production: năm hàm và view lần ghé", async () => {
+    for (const [sig, [prod]] of Object.entries(FNS)) {
+      expect(await scalar<string>("select md5($1) as v", [before[sig]]), sig).toBe(prod);
+    }
+    expect(await viewMd5()).toBe("33b69c32764eda6ef42716ba1001f9a8");
+  });
+
+  it("thân lạ ⇒ dừng 55000, không đổi gì", async () => {
+    await db.exec("begin");
+    try {
+      await db.exec(
+        "create or replace function public.staff_day_calendar_v1(p_user uuid, p_month date default null) returns jsonb language sql as $$ select '{}'::jsonb $$",
+      );
+      await expect(db.exec(S2_BODY)).rejects.toMatchObject({ code: "55000" });
+    } finally {
+      await db.exec("rollback");
+    }
+    expect(await viewMd5()).toBe("33b69c32764eda6ef42716ba1001f9a8");
+  }, 30_000);
+
+  it("áp và chạy lại: mỗi hàm chỉ thêm đúng một điều kiện system_close_reason IS NULL; view giữ security_invoker", async () => {
+    // Toà riêng của ca: lần ghé duy nhất là việc này.
+    const T = bid(30);
+    await db.query("insert into public.buildings(id, organization_id, name, status, is_virtual) values ($1, $2, 'Toà S2', 'ACTIVE', false)", [T, ORG]);
+    const closedJob = await scalar<string>(
+      `insert into public.jobs(user_id, organization_id, title, assignee_id, building_id, status, completion_time, attachments)
+       values ($1, $2, 'Sửa vòi', $3, $4, 'COMPLETED', now() - interval '2 days', '["a.jpg"]'::jsonb) returning id as v`,
+      [OWNER, ORG, MGR_A, T],
+    );
+    const plain = await coverage(T);
+    await db.exec(S2);
+    await db.exec(S2);
+    for (const [sig, [prod, next]] of Object.entries(FNS)) {
+      const now = await body(sig);
+      expect(await scalar<string>("select md5($1) as v", [now]), sig).toBe(next);
+      expect(now.replace(/\n\s*AND j\.system_close_reason IS NULL/, ""), sig).toBe(before[sig]);
+      expect(await scalar<string>("select md5($1) as v", [before[sig]])).toBe(prod);
+    }
+    expect(await viewMd5()).toBe("47f1d8d3fb6faf21f02fb938fb2e52ff");
+    expect(
+      await scalar<string[]>("select reloptions as v from pg_class where oid = 'public.building_coverage'::regclass"),
+    ).toContain("security_invoker=true");
+    // Cờ tắt (không dòng nào mang system_close_reason): view cho đúng số như thân production.
+    expect(await coverage(T)).toEqual(plain);
+    expect(plain.jobs_30d).toBe(1);
+    expect(plain.last_touch_date).not.toBeNull();
+
+    // Chủ đóng việc đó: không còn là lần ghé, không còn trong số việc 30 ngày.
+    await db.query("update public.jobs set system_close_reason = 'OWNER_CLOSED', system_closed_at = now(), exclude_from_salary = true where id = $1", [
+      closedJob,
+    ]);
+    expect(await coverage(T)).toEqual({ last_touch_date: null, jobs_30d: 0 });
+    await db.query("update public.jobs set system_close_reason = 'SOURCE_GONE' where id = $1", [closedJob]);
+    expect(await coverage(T)).toEqual({ last_touch_date: null, jobs_30d: 0 });
+    await db.query("delete from public.jobs where id = $1", [closedJob]);
+    await db.query("delete from public.buildings where id = $1", [T]);
+  }, 60_000);
 });

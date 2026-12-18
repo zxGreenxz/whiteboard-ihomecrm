@@ -12,6 +12,9 @@
 --     xét công tắc). Trigger nuốt lỗi (ghi sổ lỗi bộ sinh) — không bao giờ làm hỏng duyệt phép.
 --   - Lượt quét của bộ sinh (app_private.job_leave_sweep_v1, gọi mỗi lượt 15 phút): giữ việc hạn hôm nay của người nghỉ
 --     hôm nay; trả việc đang giữ vì LEAVE mà người nhận không còn nghỉ vào ngày hạn (lưới an toàn).
+--   - MẶC ĐỊNH TẠM, chờ chủ xác nhận (review 18/12, S4), sau công tắc flags.leave_auto_return (mặc định tắt): tới ngày
+--     làm đầu tiên người nghỉ đi làm lại mà chủ chưa xử lý việc giữ, lượt quét trả việc về người đó — hạn là hôm nay
+--     (giữ giờ), ghi một dòng LEAVE_DEFER (người ghi NULL = máy), không tăng postpone_count.
 -- NGÀY LỄ NHẬP SAU (app_private.job_holiday_shift_v1, mỗi lượt): việc máy sinh (SYSTEM) còn mở có hạn từ hôm nay trở đi
 --   rơi vào ngày nghỉ của công ty ⇒ dời sang ngày làm kế tiếp (giữ giờ), ghi job_deadline_changes HOLIDAY_SHIFT, không
 --   tăng postpone_count.
@@ -121,6 +124,7 @@ DECLARE
   r record;
   v_held integer := 0;
   v_released integer := 0;
+  v_returned integer := 0;
 BEGIN
   FOR r IN
     SELECT DISTINCT a.user_id
@@ -143,13 +147,38 @@ BEGIN
        AND (j.assignee_id IS NULL OR j.deadline IS NULL
             OR NOT app_private.staff_on_leave_v1(j.assignee_id, (j.deadline AT TIME ZONE v_tz)::date))
      ORDER BY j.id
-       FOR UPDATE OF j
+       FOR UPDATE OF j SKIP LOCKED
   LOOP
     UPDATE public.jobs SET held_reason = NULL, held_at = NULL WHERE id = r.id;
     v_released := v_released + 1;
   END LOOP;
 
-  RETURN jsonb_build_object('held', v_held, 'released', v_released);
+  -- Người nghỉ đã đi làm lại (hôm nay là ngày làm, không nghỉ) mà việc hạn trong kỳ nghỉ vẫn đang giữ ⇒ trả về, hạn hôm nay.
+  IF app_private.org_work_flag_v1(p_org, 'leave_auto_return')
+    AND COALESCE(app_private.org_is_workday_v1(p_org, v_day), true) THEN
+    FOR r IN
+      SELECT j.id, j.deadline
+        FROM public.jobs j
+       WHERE j.organization_id = p_org
+         AND j.status = 'IN_PROGRESS'
+         AND j.held_reason = 'LEAVE'
+         AND j.assignee_id IS NOT NULL
+         AND j.deadline IS NOT NULL
+         AND (j.deadline AT TIME ZONE v_tz)::date < v_day
+         AND NOT app_private.staff_on_leave_v1(j.assignee_id, v_day)
+         AND app_private.org_active_member_v1(p_org, j.assignee_id)
+       ORDER BY j.id
+         FOR UPDATE OF j SKIP LOCKED
+    LOOP
+      PERFORM app_private.job_deadline_shift_v1(
+        r.id, app_private.job_deadline_on_day_v1(p_org, r.deadline, v_day), 'LEAVE_DEFER', NULL, 'LEAVE',
+        'Máy trả việc về khi người nghỉ đi làm lại ngày ' || pg_catalog.to_char(v_day, 'DD/MM/YYYY') || ' (chủ chưa xử lý).');
+      UPDATE public.jobs SET held_reason = NULL, held_at = NULL WHERE id = r.id;
+      v_returned := v_returned + 1;
+    END LOOP;
+  END IF;
+
+  RETURN jsonb_build_object('held', v_held, 'released', v_released, 'returned', v_returned);
 END
 $fn$;
 
@@ -229,6 +258,7 @@ BEGIN
        AND j.deadline >= (v_day::timestamp AT TIME ZONE v_tz)
        AND j.deadline < ((v_day + 400)::timestamp AT TIME ZONE v_tz)
      ORDER BY j.id
+       FOR UPDATE OF j SKIP LOCKED
   LOOP
     IF NOT COALESCE(app_private.org_is_workday_v1(p_org, r.d), true) THEN
       v_next := app_private.org_next_workday_v1(p_org, r.d);

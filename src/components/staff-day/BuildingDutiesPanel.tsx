@@ -43,7 +43,8 @@ function ManagerEditor({
           {
             buildingId: duty.building_id,
             managerUserId: excluded ? null : manager || null,
-            crewId: excluded ? null : duty.cleaning_crew_id,
+            // Giữ bên vệ sinh đang gắn cả khi bỏ toà ra ngoài: thôi loại trừ thì toà về đúng bên cũ, không về trống.
+            crewId: duty.cleaning_crew_id,
             excluded,
             reason: excluded ? reason : null,
             expectedVersion: duty.version,

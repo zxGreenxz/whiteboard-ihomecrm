@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T12:35:12.765Z",
+  "generatedAt": "2026-12-18T13:53:08.135Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -8,7 +8,7 @@
   "counts": {
     "ledger-applied": 1033,
     "unknown": 95,
-    "catalog-proven": 218,
+    "catalog-proven": 219,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15480,7 +15480,7 @@
       "version": "20261218092726",
       "name": "nguoi_phu_trach_toa_va_ben_ve_sinh",
       "scheme": "timestamp14",
-      "sha256": "bb8e36dbdb33012036c9d1f6d145c749af84b59bde06bb788b5a1e6453069e1b",
+      "sha256": "9464b283641b1a1c9922caae151a0f85eee5322a6a4accb75fe79a79a77592c7",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -15496,7 +15496,7 @@
       "version": "20261218092728",
       "name": "tuyen_kiem_tra_doc_nguoi_phu_trach",
       "scheme": "timestamp14",
-      "sha256": "082e429edb325711fac99c79eba46ed631b8ccd5fdc5206f695190816915324a",
+      "sha256": "1912e101efcc51b05d170ae7d44caa1659d8f3a8473ed9f819ebbc3dca89dc7f",
       "state": "catalog-proven",
       "evidence": [
         "catalog:function:public.v5_route_candidates"
@@ -15507,7 +15507,7 @@
       "version": "20261218103057",
       "name": "bo_sinh_viec_lich_su_doi_han",
       "scheme": "timestamp14",
-      "sha256": "c9152dc0f1810e43c5a9f1e7fb92926bb5d05ffb5bbec5fd854c926083490f4c",
+      "sha256": "fdd1818e3b8ccaa15d846f75c47c7be66097365c036af57d7e501dac86874803",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -15523,7 +15523,7 @@
       "version": "20261218103059",
       "name": "nguon_kiem_tra_nha_den_han",
       "scheme": "timestamp14",
-      "sha256": "eaa586f38132a1914c819f18b248a9d44cedbbe8edf8f8453f7caed09db2d83a",
+      "sha256": "66e25067d360638771635a2da78eaf9bdeedd7a2c10e71e90cb34c14614b1559",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -15539,7 +15539,7 @@
       "version": "20261218103101",
       "name": "nghi_phep_giu_viec_va_hop_chu",
       "scheme": "timestamp14",
-      "sha256": "6891aff3c2c1f369bd9cb2bf5c80408578a60bf5b90a46e683e1f7acf144d072",
+      "sha256": "7f4d7a8f2d369b3065fabe11177f4571fad877f50431376dd9ed5ebce2254e7f",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -15555,7 +15555,7 @@
       "version": "20261218103103",
       "name": "bo_sinh_viec_chay_15_phut",
       "scheme": "timestamp14",
-      "sha256": "da870ceac5d99d53361df9dc3782b66462de3a813b8cf715c35371905c55860a",
+      "sha256": "8b03d3ab42ab109f0908f86cd925f8f02b9649fe4e931576d1c3cb8a81736416",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -15595,6 +15595,17 @@
         "function:app_private.jobs_deadline_guard_v1",
         "function:app_private.jobs_delete_guard_v1",
         "function:public.postpone_job_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218123927_viec_may_dong_khong_tinh_xong.sql",
+      "version": "20261218123927",
+      "name": "viec_may_dong_khong_tinh_xong",
+      "scheme": "timestamp14",
+      "sha256": "ddea716af2e26d8712bf0810ebb416eb468bf9335221632b7a270fa68b702d69",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:view:public.building_coverage"
       ]
     },
     {

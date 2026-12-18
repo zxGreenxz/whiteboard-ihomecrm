@@ -26,10 +26,11 @@ async function dayCall(org: string, p: DayRequest) {
 
 // Cột sổ nguồn việc (migration 20261218092556). Máy chủ lên trước màn hình; nơi chưa áp migration (thiếu cột / thiếu
 // quan hệ) thì đọc như cũ, không làm hỏng Hôm nay.
-const SOURCE_SELECT = "held_reason, source_kind, sys_type:job_types(system_key)";
+const SOURCE_SELECT = "held_reason, source_kind, system_close_reason, sys_type:job_types(system_key)";
 const sourceMeta = z.object({
   held_reason: z.string().nullable().optional(),
   source_kind: z.string().nullable().optional(),
+  system_close_reason: z.string().nullable().optional(),
   sys_type: z.object({ system_key: z.string().nullable() }).nullable().optional(),
 });
 const missingSourceColumns = (error: unknown) =>
@@ -38,13 +39,15 @@ const missingSourceColumns = (error: unknown) =>
 /**
  * Việc không hiện thành thẻ ở Hôm nay:
  * - việc máy đang giữ (nghỉ phép / chưa có người nhận) — nằm ở hộp chờ quyết của chủ;
+ * - việc chủ đóng (OWNER_CLOSED) hoặc máy đóng vì hết nguồn (SOURCE_GONE) — trạng thái COMPLETED nhưng không ai làm,
+ *   không được tính là việc xong của nhân viên (review đợt 1, S2);
  * - việc «kiểm tra nhà» máy sinh — lượt ghé toà đã có thẻ tuyến, việc này chỉ để đếm. Trừ khi chủ xem Hôm nay của
  *   chính mình (chủ bấm «Tôi xử lý» thì việc về tay chủ, chủ không có thẻ tuyến).
  */
 export function hiddenFromDay(row: unknown, showAutoInspection: boolean) {
   const meta = sourceMeta.safeParse(row);
   if (!meta.success) return false;
-  if (meta.data.held_reason) return true;
+  if (meta.data.held_reason || meta.data.system_close_reason) return true;
   return (
     !showAutoInspection &&
     meta.data.source_kind === "SYSTEM" &&
