@@ -1195,7 +1195,7 @@
       ]
     },
     "supabase/migrations/20261218092726_nguoi_phu_trach_toa_va_ben_ve_sinh.sql": {
-      "sha256": "bb8e36dbdb33012036c9d1f6d145c749af84b59bde06bb788b5a1e6453069e1b",
+      "sha256": "9464b283641b1a1c9922caae151a0f85eee5322a6a4accb75fe79a79a77592c7",
       "missingObjects": [
         "table:public.cleaning_crews",
         "table:public.building_duties",
@@ -1213,7 +1213,7 @@
       ]
     },
     "supabase/migrations/20261218103057_bo_sinh_viec_lich_su_doi_han.sql": {
-      "sha256": "c9152dc0f1810e43c5a9f1e7fb92926bb5d05ffb5bbec5fd854c926083490f4c",
+      "sha256": "fdd1818e3b8ccaa15d846f75c47c7be66097365c036af57d7e501dac86874803",
       "missingObjects": [
         "table:public.job_deadline_changes",
         "table:app_private.job_autogen_errors",
@@ -1231,7 +1231,7 @@
       ]
     },
     "supabase/migrations/20261218103059_nguon_kiem_tra_nha_den_han.sql": {
-      "sha256": "eaa586f38132a1914c819f18b248a9d44cedbbe8edf8f8453f7caed09db2d83a",
+      "sha256": "66e25067d360638771635a2da78eaf9bdeedd7a2c10e71e90cb34c14614b1559",
       "missingObjects": [
         "function:app_private.inspection_full_interval_v1",
         "function:app_private.inspection_full_days_v1",
@@ -1249,7 +1249,7 @@
       ]
     },
     "supabase/migrations/20261218103101_nghi_phep_giu_viec_va_hop_chu.sql": {
-      "sha256": "6891aff3c2c1f369bd9cb2bf5c80408578a60bf5b90a46e683e1f7acf144d072",
+      "sha256": "7f4d7a8f2d369b3065fabe11177f4571fad877f50431376dd9ed5ebce2254e7f",
       "missingObjects": [
         "table:app_private.job_hold_actions",
         "function:app_private.job_leave_hold_v1",
@@ -1261,13 +1261,13 @@
       "lyLe": "Hôm nay đợt 1 (D1C) — giữ việc khi nghỉ phép và hộp chờ quyết của chủ; chưa áp production có chủ ý, chờ chủ duyệt áp cả đợt 1. Đã chạy hai lượt trên PGlite và trong bài ghép đợt 1 chạy ROLLBACK trên TEST (PASS 8/8). Đối chiếu catalog production ngày 18/12/2026 (bộ sinh provenance): các object này chưa có. Dùng forward lane đã review khi chủ duyệt áp.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261218103101_nghi_phep_giu_viec_va_hop_chu.sql:55",
+          "duong_dan": "supabase/migrations/20261218103101_nghi_phep_giu_viec_va_hop_chu.sql:58",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.job_leave_hold_v1(p_org uuid, p_user uuid, p_day date)"
         }
       ]
     },
     "supabase/migrations/20261218103103_bo_sinh_viec_chay_15_phut.sql": {
-      "sha256": "da870ceac5d99d53361df9dc3782b66462de3a813b8cf715c35371905c55860a",
+      "sha256": "8b03d3ab42ab109f0908f86cd925f8f02b9649fe4e931576d1c3cb8a81736416",
       "missingObjects": [
         "function:app_private.job_morning_digest_v1",
         "function:app_private.job_autogen_run_v1",
@@ -1278,7 +1278,7 @@
       "lyLe": "Hôm nay đợt 1 (D1C) — bộ sinh việc chạy 15 phút và tin tóm tắt buổi sáng (mọi cờ mặc định tắt); chưa áp production có chủ ý, chờ chủ duyệt áp cả đợt 1. Đã chạy hai lượt trên PGlite và trong bài ghép đợt 1 chạy ROLLBACK trên TEST (PASS 8/8). Đối chiếu catalog production ngày 18/12/2026 (bộ sinh provenance): các object này chưa có. Dùng forward lane đã review khi chủ duyệt áp.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261218103103_bo_sinh_viec_chay_15_phut.sql:147",
+          "duong_dan": "supabase/migrations/20261218103103_bo_sinh_viec_chay_15_phut.sql:152",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.job_autogen_run_v1(p_org uuid, p_now timestamptz DEFAULT now())"
         }
       ]
