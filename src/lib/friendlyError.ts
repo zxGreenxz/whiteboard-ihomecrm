@@ -61,6 +61,20 @@ export function isSelfApproveOverThreshold(error: unknown): boolean {
     && String(record.hint ?? '').trim() === SELF_APPROVE_OVER_THRESHOLD_REASON;
 }
 /**
+ * Loại việc hệ thống (migration 20261218092556): trigger trên job_types từ chối xoá bằng 42501 + HINT
+ * 'job_types_system_undeletable'. Không phải thiếu quyền — chủ công ty cũng không xoá được, vì máy sinh việc dùng loại này.
+ */
+export const JOB_TYPE_SYSTEM_UNDELETABLE_REASON = 'job_types_system_undeletable';
+export const JOB_TYPE_SYSTEM_UNDELETABLE_FEEDBACK = {
+  title: 'Không xoá được loại việc hệ thống',
+  description: 'Máy sinh việc dùng loại này. Đổi tên hoặc thời gian chuẩn thì được, nhưng không xoá.',
+} as const;
+export function isJobTypeSystemUndeletable(error: unknown): boolean {
+  const record = details(error);
+  return String(record.code ?? '').trim() === '42501'
+    && String(record.hint ?? '').trim() === JOB_TYPE_SYSTEM_UNDELETABLE_REASON;
+}
+/**
  * Trigger thu tiền `app_private.pin_invoice_collection_manifest_v2` (migration 20261112120719) từ chối MỌI lần thu của
  * hoá đơn có cơ cấu tiền không đối soát được bằng 55000 + HINT 'INVOICE_COMPONENT_MISMATCH' — thường do ô Nợ cũ bị gõ tay
  * nên nợ cũ ≠ tổng nguồn nợ. Câu máy chủ khuyên «điều chỉnh hoá đơn» là đường cụt (adjust_invoice_v2 giữ nguyên nợ cũ rồi
@@ -99,6 +113,7 @@ export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hi�
   }
   if (isSystemOnlyManualBlocked(error)) return result({ ...SYSTEM_ONLY_MANUAL_BLOCKED_FEEDBACK, recovery: 'correct-fields' });
   if (isSelfApproveOverThreshold(error)) return result({ ...SELF_APPROVE_OVER_THRESHOLD_FEEDBACK, recovery: 'contact-admin' });
+  if (isJobTypeSystemUndeletable(error)) return result({ ...JOB_TYPE_SYSTEM_UNDELETABLE_FEEDBACK, recovery: 'reload' });
   if (options.operation) {
     const rule = options.rules?.find(item => (!item.code || item.code === code) &&
       (typeof item.message === 'string' ? item.message === raw : new RegExp(item.message.source, item.message.flags.replace('g', '')).test(raw)));
