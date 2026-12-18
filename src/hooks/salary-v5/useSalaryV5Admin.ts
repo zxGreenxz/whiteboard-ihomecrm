@@ -55,6 +55,12 @@ export interface InspectionPhotoRow {
   distance_m: number | null;
   geofence_status: string | null;
   exif_time: string | null;
+  /** Giờ máy chủ nhận ảnh. */
+  created_at?: string | null;
+  /** Kết quả so giờ chụp (migration 20261218092123); thiếu khi máy chủ chưa lên bản đó. */
+  time_check?: string | null;
+  time_suspect?: boolean | null;
+  time_skew_seconds?: number | null;
 }
 
 export interface LockAssertRow {
@@ -179,9 +185,11 @@ export function useV5SessionPhotos(sessionId: string, enabled: boolean) {
     meta:{label:"vận hành lương",errorDisplay:"inline"},
     enabled,
     queryFn: async (): Promise<InspectionPhotoRow[]> => {
+      // `*` thay cho danh sách cột: cột giờ chụp mới (time_check…) có thì lấy, máy chủ chưa lên bản
+      // có cột đó thì không lỗi 400 — màn vẫn hiện ảnh như cũ.
       const { data, error } = await supabase
         .from("inspection_photos")
-        .select("id, slot, storage_path, lat, lng, distance_m, geofence_status, exif_time")
+        .select("*")
         .eq("session_id", sessionId)
         .order("slot");
       if (error) throw error;

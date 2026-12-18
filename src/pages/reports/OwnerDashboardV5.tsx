@@ -21,6 +21,7 @@ import {
   type InspectionSessionRow, type InspectionPhotoRow,
 } from "@/hooks/salary-v5/useSalaryV5Admin";
 import { fullOverrides, fullOverrideText, fullTierSummary, type FullOverride } from "@/lib/inspectionStart";
+import { inspectionPhotoTimeNote } from "@/lib/inspectionPhotoTime";
 import { useBuildings } from "@/hooks/useBuildings";
 
 const fmt = (n: number) => Math.round(Number(n) || 0).toLocaleString("vi-VN") + "đ";
@@ -70,6 +71,7 @@ export function InspPhoto({ p }: { p: InspectionPhotoRow }) {
   const geo = p.geofence_status as string | null;
   const geoColor =
     geo === "ok" ? "text-emerald-600" : geo === "out_of_range" ? "text-red-600" : "text-muted-foreground";
+  const time = inspectionPhotoTimeNote(p);
   return (
     <QueryRegion label={`ảnh kiểm tra ${p.slot}`} queries={[source]} loading={
       <div role="status">
@@ -89,6 +91,8 @@ export function InspPhoto({ p }: { p: InspectionPhotoRow }) {
         <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
           {p.slot}{p.distance_m != null ? ` · ${p.distance_m}m` : ""} · <span className={geoColor}>{geo ?? "—"}</span>
         </div>
+        <div className="text-[10px] text-muted-foreground">{time.kind} {hhmm(time.at)}</div>
+        {time.warning && <div className="text-[10px] font-medium leading-tight text-amber-700">{time.warning}</div>}
       </div>
     </QueryRegion>
   );
