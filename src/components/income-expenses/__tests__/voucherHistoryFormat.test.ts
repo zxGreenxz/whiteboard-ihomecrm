@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 
 import type { VoucherChangeLogEntry } from "@/hooks/income-expenses/flexMutations";
 import {
+  COORDINATE_RECORDED_TEXT,
   EMPTY_VALUE_TEXT,
+  GEOFENCE_OK_UNMEASURED_TEXT,
   cancellationKindText,
   formatCellValue,
   formatMoney,
@@ -182,6 +184,74 @@ describe("humanizeChangeEntry — dữ liệu thật từ prod", () => {
     expect(humanizeChangeLog(null)).toEqual([]);
     expect(humanizeChangeLog(undefined)).toEqual([]);
     expect(humanizeChangeLog([PROD_ENTRY_LIFECYCLE, PROD_ENTRY_EDIT])).toHaveLength(2);
+  });
+});
+
+// record_payment_gps ghi bốn cột collect_* một lần sau khi lập phiếu thu; trigger z99 ghi
+// một dòng UPDATE đúng bốn cột đó (updated_at bị bỏ). Toạ độ dưới đây là số giả.
+const GPS_ENTRY = (after: Record<string, unknown>): VoucherChangeLogEntry => ({
+  at: "2026-12-18T02:00:05+00:00",
+  op: "UPDATE",
+  cols: Object.keys(after),
+  before: Object.fromEntries(Object.keys(after).map((k) => [k, null])),
+  after,
+  scope: "VOUCHER",
+  actor_id: "9a803710-c530-4a2e-9fb8-373b07ae4f03",
+  actor_name: "DEMO Quản Lý",
+});
+
+describe("humanizeChangeEntry — vị trí lúc thu tiền", () => {
+  it("đo được: trạng thái và khoảng cách bằng chữ, toạ độ gộp một dòng xếp cuối, không in số thô", () => {
+    const e = humanizeChangeEntry(
+      GPS_ENTRY({
+        collect_lat: 1.234567,
+        collect_lng: 2.345678,
+        collect_distance_m: 35,
+        collect_geofence_status: "ok",
+      }),
+    );
+    expect(e.changes.map((c) => [c.label, c.before, c.after])).toEqual([
+      ["Cách toà nhà", EMPTY_VALUE_TEXT, "35 m"],
+      ["Vị trí lúc thu tiền", EMPTY_VALUE_TEXT, "Tại toà nhà"],
+      ["Toạ độ lúc thu", EMPTY_VALUE_TEXT, COORDINATE_RECORDED_TEXT],
+    ]);
+    expect(e.changes.every((c) => !c.technical)).toBe(true);
+    const shown = e.changes.map((c) => [c.label, c.before, c.after].join(" ")).join(" | ");
+    expect(shown).not.toMatch(/1[.,]23|2[.,]34|collect_/);
+  });
+
+  it("ngoài phạm vi / máy từ chối vị trí ra chữ người đọc", () => {
+    const far = humanizeChangeEntry(
+      GPS_ENTRY({
+        collect_lat: 1.234567,
+        collect_lng: 2.345678,
+        collect_distance_m: 1250,
+        collect_geofence_status: "out_of_range",
+      }),
+    );
+    const byLabel = Object.fromEntries(far.changes.map((c) => [c.label, c.after]));
+    expect(byLabel["Vị trí lúc thu tiền"]).toBe("Ngoài phạm vi toà");
+    expect(byLabel["Cách toà nhà"]).toBe("1.250 m");
+
+    const denied = humanizeChangeEntry(GPS_ENTRY({ collect_geofence_status: "gps_denied" }));
+    expect(denied.changes.map((c) => [c.label, c.after])).toEqual([
+      ["Vị trí lúc thu tiền", "Máy không cho lấy vị trí"],
+    ]);
+  });
+
+  it("'ok' mà không có khoảng cách (toà chưa có toạ độ) không được nói là Tại toà nhà", () => {
+    const e = humanizeChangeEntry(
+      GPS_ENTRY({ collect_lat: 1.234567, collect_lng: 2.345678, collect_geofence_status: "ok" }),
+    );
+    const status = e.changes.find((c) => c.column === "collect_geofence_status");
+    expect(status?.after).toBe(GEOFENCE_OK_UNMEASURED_TEXT);
+    expect(status?.after).not.toContain("Tại toà nhà");
+  });
+
+  it("toạ độ gọi lẻ qua formatCellValue cũng không lộ số", () => {
+    expect(formatCellValue("collect_lat", 1.234567)).toBe(COORDINATE_RECORDED_TEXT);
+    expect(formatCellValue("collect_lng", "2.345678")).toBe(COORDINATE_RECORDED_TEXT);
+    expect(formatCellValue("collect_lat", null)).toBe(EMPTY_VALUE_TEXT);
   });
 });
 

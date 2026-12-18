@@ -1073,7 +1073,7 @@
         "removedFunctions": 30,
         "removedTriggers": 3,
         "retainedTriggers": 2,
-        "forwardSuccessions": 8
+        "forwardSuccessions": 9
       },
       "witness": {
         "functions": [
@@ -1685,6 +1685,29 @@
                 "md5": "951c24f3d555907cfeec88cfcf79df7a",
                 "owner": "postgres",
                 "acl": "{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}"
+              }
+            }
+          ]
+        },
+        {
+          "file": "20261217163218_ghi_vi_tri_thu_tien_qua_cua_hep.sql",
+          "sha256": "6f97c0a173a7f0d1019afe7c6280935bf9252276031121fe0334f790fdd16c94",
+          "appliedEvidencePath": "docs/generated/schema-change-evidence/20261217163218_ghi_vi_tri_thu_tien_qua_cua_hep.json",
+          "expectedCounts": {
+            "functions": 1
+          },
+          "functions": [
+            {
+              "signature": "app_private.guard_income_expense_owned_payload()",
+              "before": {
+                "md5": "fb01ae8c9de7b283d19ade8195eba726",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              },
+              "after": {
+                "md5": "645ec1709fd65d4a982af0eddba87c89",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
               }
             }
           ]

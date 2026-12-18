@@ -154,7 +154,31 @@ const FIELD_LABELS: Record<string, string> = {
   verified_at: 'Đối soát lúc',
   verified_by: 'Người đối soát',
   verified_note: 'Ghi chú đối soát',
+  // Vị trí lúc thu tiền (record_payment_gps ghi một lần sau khi lập phiếu thu).
+  collect_geofence_status: 'Vị trí lúc thu tiền',
+  collect_distance_m: 'Cách toà nhà',
+  // collect_lng gộp vào dòng này (FIELD_ALIAS) — không in toạ độ thô.
+  collect_lat: 'Toạ độ lúc thu',
 };
+
+/** Trường gộp vào một dòng chung: kinh độ đi cùng vĩ độ. */
+const FIELD_ALIAS: Record<string, string> = { collect_lng: 'collect_lat' };
+/** Trường có nhãn nhưng ít giá trị đối soát — xếp cuối bảng diff. */
+const LATE_FIELDS = new Set(['collect_lat']);
+const COLLECT_FIELDS = new Set([
+  'collect_lat',
+  'collect_lng',
+  'collect_distance_m',
+  'collect_geofence_status',
+]);
+
+const GEOFENCE_LABEL: Record<string, string> = {
+  ok: 'Tại toà nhà',
+  out_of_range: 'Ngoài phạm vi toà',
+  gps_denied: 'Máy không cho lấy vị trí',
+};
+/** "ok" khi toà chưa có toạ độ: có vị trí người thu nhưng không đo được khoảng cách. */
+const GEOFENCE_OK_UNMEASURED = 'Đã lấy vị trí — toà chưa có toạ độ để đối chiếu';
 
 interface FormatCtx {
   accounts: Map<string, string>;
@@ -166,6 +190,18 @@ const shortId = (v: string) => `${v.slice(0, 8)}…`;
 const formatValue = (field: string, value: unknown, ctx: FormatCtx): string => {
   if (value === null || value === undefined || value === '') return '—';
   const { entry, accounts } = ctx;
+  if (field === 'collect_lat' || field === 'collect_lng') return 'Đã ghi';
+  if (field === 'collect_distance_m') {
+    const n = Number(value);
+    if (Number.isFinite(n)) return `${n.toLocaleString('vi-VN')} m`;
+  }
+  if (field === 'collect_geofence_status' && typeof value === 'string') {
+    const side = entry.after?.collect_geofence_status === value ? entry.after : entry.before;
+    if (value === 'ok' && (side?.collect_distance_m ?? null) === null) {
+      return GEOFENCE_OK_UNMEASURED;
+    }
+    return GEOFENCE_LABEL[value] ?? value;
+  }
   if (field === 'status' && typeof value === 'string') {
     return STATUS_LABEL[value] ?? value;
   }
@@ -361,6 +397,11 @@ const deriveEvent = (e: InvoiceAuditEntry): DerivedEvent => {
         snapshotFields: ['total_amount', 'account_id', 'approval_status'],
       };
     }
+    const changed = e.changed_fields ?? [];
+    if (changed.length > 0 && changed.every((f) => COLLECT_FIELDS.has(f))) {
+      // Ghi vị trí vài giây sau khi lập phiếu: điểm thấp để "Lập phiếu thu" vẫn đứng đầu nhóm.
+      return { title: 'Ghi vị trí lúc thu tiền', tone: 'status', score: 20, summary, snapshotFields: [] };
+    }
     if (has(e, 'deleted_at')) {
       return val(a, 'deleted_at')
         ? { title: `Xoá ${kind}`, tone: 'delete', score: 75, summary, snapshotFields: [] }
@@ -482,8 +523,13 @@ const DiffTable = ({
   entry: InvoiceAuditEntry;
   ctx: FormatCtx;
 }) => {
-  const fields = (entry.changed_fields ?? []).filter((f) => FIELD_LABELS[f]);
-  const hidden = (entry.changed_fields ?? []).length - fields.length;
+  const changed = entry.changed_fields ?? [];
+  const labelled = [...new Set(changed.map((f) => FIELD_ALIAS[f] ?? f))].filter((f) => FIELD_LABELS[f]);
+  const fields = [
+    ...labelled.filter((f) => !LATE_FIELDS.has(f)),
+    ...labelled.filter((f) => LATE_FIELDS.has(f)),
+  ];
+  const hidden = changed.filter((f) => !FIELD_LABELS[FIELD_ALIAS[f] ?? f]).length;
   if (fields.length === 0 && hidden === 0) return null;
   return (
     <div className="mt-1.5">
