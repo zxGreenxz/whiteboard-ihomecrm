@@ -75,6 +75,9 @@ describe('InspectionRunner — bắt đầu FULL theo vị trí', () => {
     expect(screen.getByRole('region', { name: 'Mục ngẫu nhiên hôm nay' })).toBeTruthy();
     expect(screen.getByTestId('full-start-note').textContent).toContain('chưa có toạ độ');
     expect(screen.getByText(/Cần ≥7 ảnh/)).toBeTruthy();
+    // Danh sách theo tầng dài hơn màn điện thoại: hộp phải tự cuộn để còn bấm được Hoàn tất.
+    expect(screen.getByRole('dialog').className).toEqual(expect.stringMatching(/(^|\s)max-h-\[90dvh\](\s|$)/));
+    expect(screen.getByRole('dialog').className).toEqual(expect.stringMatching(/(^|\s)overflow-y-auto(\s|$)/));
   });
 
   it('Thử lại đo vị trí mới: không dùng lại toạ độ trình duyệt còn giữ từ lần bấm trước', async () => {

@@ -270,7 +270,9 @@ export default function InspectionRunner({
   return (
     <>
       <Dialog open={open && !cameraSlot} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-md">
+        {/* Danh sách FULL theo tầng dài hơn màn điện thoại (11 mục ở toà 10–19 phòng ≈ 1.160 px) — hộp phải cuộn,
+            nếu không tiêu đề và nút Hoàn tất nằm ngoài màn, không bấm được. */}
+        <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {type === "FULL" ? "Kiểm tra nhà" : "Check nhanh"} · {buildingName}
