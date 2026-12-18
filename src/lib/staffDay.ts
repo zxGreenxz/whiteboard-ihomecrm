@@ -163,6 +163,8 @@ export const summarySchema = z.object({
     items: z.array(z.object({
       id: z.string(), code: z.string(), title: z.string(),
       building_id: text, building_name: text, deadline: stamp.nullable().optional(), priority: z.string(),
+      // Có từ migration 20261218123927 (B1); máy chủ chưa áp thì vắng.
+      held_reason: z.string().nullable().optional(),
     })),
   }),
   recent_events: z.array(staffEventSchema),
@@ -264,6 +266,21 @@ const WEEKDAYS = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ N
 
 export function vnTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: VN_TZ });
+}
+
+/** Nhãn của một «Việc đang mở» ở màn ngày của một người. Việc đang giữ (nằm ở hộp chờ quyết của chủ — nghỉ phép,
+ * chưa có người phụ trách) không phải việc trễ của người đó. */
+export function openJobTag(
+  job: { deadline?: string | null; held_reason?: string | null },
+  todayKey: string,
+): { tone: "neutral" | "danger" | "warning"; label: string } | null {
+  if (job.held_reason === "LEAVE") return { tone: "neutral", label: "giữ vì nghỉ phép" };
+  if (job.held_reason) return { tone: "neutral", label: "chờ chủ xử lý" };
+  if (job.deadline == null) return null;
+  const due = vnDateOf(job.deadline);
+  if (due < todayKey) return { tone: "danger", label: "trễ hạn" };
+  if (due === todayKey) return { tone: "warning", label: "hạn hôm nay" };
+  return null;
 }
 
 export function vnDateOf(iso: string | Date = new Date()): string {

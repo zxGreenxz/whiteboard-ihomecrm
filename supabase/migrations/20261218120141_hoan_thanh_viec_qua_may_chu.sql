@@ -118,6 +118,16 @@ COMMENT ON TABLE public.job_photos IS
   'Ảnh xong việc (plan 5.6). Chỉ complete_job_v1 ghi; client chỉ đọc, không sửa/xoá. Khoảng cách tới toà do máy chủ tính.';
 
 -- ---------------------------------------------------------------------------
+-- Nguồn kiểm tra vẫn có giá trị nếu loại đã bị đổi trên phiên bản trước.
+CREATE OR REPLACE FUNCTION app_private.job_is_inspection_v1(p_job uuid, p_org uuid, p_type uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
+AS $fn$
+  SELECT EXISTS (SELECT 1 FROM public.job_sources s WHERE s.organization_id=p_org
+    AND s.job_id=p_job AND s.source_type='INSPECTION_DUE')
+    OR EXISTS (SELECT 1 FROM public.job_types t WHERE t.id=p_type AND t.system_key='kiem_tra_nha');
+$fn$;
+REVOKE ALL ON FUNCTION app_private.job_is_inspection_v1(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;
+
 -- 2. Bấm Xong qua máy chủ
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.complete_job_v1(
@@ -188,6 +198,10 @@ BEGIN
   IF v_job.status IS DISTINCT FROM 'IN_PROGRESS' OR v_job.updated_at IS DISTINCT FROM p_expected_updated_at THEN
     RAISE EXCEPTION 'Việc này vừa đổi ở nơi khác. Tải lại rồi xem lại.' USING ERRCODE = 'PT409', HINT = 'job_rule:stale';
   END IF;
+  IF app_private.job_is_inspection_v1(p_job, v_job.organization_id, v_job.job_type_id) THEN
+    RAISE EXCEPTION 'Hãy hoàn tất lượt kiểm tra nhà để xong việc này.'
+      USING ERRCODE = 'P0001', HINT = 'job_rule:inspection_only';
+  END IF;
   IF v_note IS NOT NULL AND char_length(v_note) > 2000 THEN
     RAISE EXCEPTION 'Ghi chú dài quá 2000 ký tự.' USING ERRCODE = '22023', HINT = 'job_rule:invalid';
   END IF;
@@ -230,6 +244,10 @@ BEGIN
     END IF;
 
     v_step := NULLIF(v_photo->>'step_key', '');
+    IF v_step IS NOT NULL AND v_step !~ '^[a-z0-9_]{1,40}$' THEN
+      RAISE EXCEPTION 'Mã bước chụp ảnh không hợp lệ. Báo chủ kiểm tra loại việc.'
+        USING ERRCODE = '22023', HINT = 'job_rule:photos_invalid';
+    END IF;
     IF v_steps IS NULL THEN
       IF v_step IS NOT NULL THEN
         RAISE EXCEPTION 'Việc này không chia bước.' USING ERRCODE = '22023', HINT = 'job_rule:photos_invalid';
@@ -312,7 +330,7 @@ BEGIN
     INSERT INTO public.job_photos (organization_id, job_id, step_key, storage_path, captured_at, lat, lng, accuracy_m,
                                    distance_m, geofence_status, actor_id)
     VALUES (v_job.organization_id, p_job, v_photo->>'step', v_photo->>'key', (v_photo->>'at')::timestamptz, v_plat,
-            v_plng, CASE WHEN p_accuracy_m >= 0 THEN p_accuracy_m END, v_pdist, v_pstatus, v_uid);
+            v_plng, CASE WHEN p_accuracy_m >= 0 AND p_accuracy_m < 'Infinity'::double precision THEN p_accuracy_m END, v_pdist, v_pstatus, v_uid);
     v_refs := v_refs || to_jsonb(v_base || (v_photo->>'key'));
   END LOOP;
   SELECT max((r.value->>'at')::timestamptz) INTO v_captured FROM jsonb_array_elements(v_rows) r;
@@ -333,6 +351,11 @@ BEGIN
          held_reason = NULL,
          held_at = NULL
    WHERE id = p_job;
+
+  IF v_job.source_kind = 'SYSTEM' THEN
+    UPDATE public.job_sources SET state = 'DONE'
+     WHERE organization_id = v_job.organization_id AND job_id = p_job AND state = 'OPEN';
+  END IF;
 
   SELECT j.status, j.updated_at, j.completion_time INTO v_after FROM public.jobs j WHERE j.id = p_job;
   RETURN jsonb_build_object(
@@ -364,6 +387,20 @@ SECURITY DEFINER
 SET search_path = ''
 AS $fn$
 BEGIN
+  IF OLD.source_kind = 'SYSTEM'
+     AND app_private.job_is_inspection_v1(OLD.id, OLD.organization_id, OLD.job_type_id)
+     AND (NEW.status IS DISTINCT FROM OLD.status OR NEW.job_type_id IS DISTINCT FROM OLD.job_type_id) THEN
+    RAISE EXCEPTION 'Hãy hoàn tất lượt kiểm tra nhà để xong việc này.'
+      USING ERRCODE = 'P0001', HINT = 'job_rule:inspection_only';
+  END IF;
+  IF (OLD.priority IS DISTINCT FROM NEW.priority OR OLD.job_type_id IS DISTINCT FROM NEW.job_type_id)
+     AND app_private.org_work_flag_v1(OLD.organization_id, 'postpone')
+     AND (OLD.source_kind IN ('OWNER','SYSTEM') OR (OLD.job_type_id IS DISTINCT FROM NEW.job_type_id
+       AND EXISTS (SELECT 1 FROM public.job_types t WHERE t.id=OLD.job_type_id
+                    AND jsonb_typeof(t.steps)='array' AND jsonb_array_length(t.steps)>0))) THEN
+    RAISE EXCEPTION 'Không thể đổi loại hoặc độ ưu tiên của việc đã giao.'
+      USING ERRCODE = 'P0001', HINT = 'job_rule:assignment_locked';
+  END IF;
   IF NEW.status IS DISTINCT FROM 'COMPLETED' OR OLD.status IS NOT DISTINCT FROM 'COMPLETED' THEN
     RETURN NEW;
   END IF;
@@ -385,7 +422,7 @@ REVOKE ALL ON FUNCTION app_private.jobs_complete_guard_v1() FROM PUBLIC, anon, a
 
 DROP TRIGGER IF EXISTS z20_jobs_complete_guard ON public.jobs;
 CREATE TRIGGER z20_jobs_complete_guard
-  BEFORE UPDATE OF status ON public.jobs FOR EACH ROW
+  BEFORE UPDATE OF status, priority, job_type_id ON public.jobs FOR EACH ROW
   WHEN (current_user IN ('authenticated', 'anon')) EXECUTE FUNCTION app_private.jobs_complete_guard_v1();
 
 -- ---------------------------------------------------------------------------

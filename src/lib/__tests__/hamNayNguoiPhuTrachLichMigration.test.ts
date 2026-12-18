@@ -174,7 +174,7 @@ beforeAll(async () => {
     create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable
       as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-    create table public.organizations(id uuid primary key);
+    create table public.organizations(id uuid primary key, status text default 'ACTIVE');
     create table public.organization_memberships(id uuid primary key default gen_random_uuid(), organization_id uuid,
       user_id uuid, status text, valid_from timestamptz, valid_to timestamptz);
     create table public.super_admins(user_id uuid primary key);
@@ -282,6 +282,7 @@ beforeAll(async () => {
   await cover(B.NK, "2026-12-15");
   await cover(B.VL, null);
   await cover(B.TTT, "2026-12-10");
+  await db.exec(read("scripts/tests/fixture-duty-permissions.sql"));
   for (const who of EVERYONE) beforeRoute[who] = await route(who);
   beforeMd5 = await scalar<string>(
     "select md5(replace(prosrc, chr(13), '')) as v from pg_proc where oid = 'public.v5_route_candidates(uuid)'::regprocedure",
@@ -313,7 +314,7 @@ describe("thân gốc dựng lại khớp production", () => {
       await scalar<string>(
         "select md5(replace(prosrc, chr(13), '')) as v from pg_proc where oid = 'public.v5_route_candidates(uuid)'::regprocedure",
       ),
-    ).toBe("881e148f910a33eaf8c5b5ebd4c8f657");
+    ).toBe("ce144cb9b6ad55eb0508f83184ffb2bf");
     // Ảnh chụp «trước» chạy trên đúng thân production (md5 đọc 18/12/2026).
     expect(beforeMd5).toBe("3b07d555e6de5acf2d22a2396d276a2a");
     expect(
@@ -560,6 +561,44 @@ describe("RPC người phụ trách — quyền và phiên bản", () => {
     expect(await code(asUser(MGR_A, () => list(ORG)))).toBe("42501");
     expect(await code(asUser(OWNER2, () => list(ORG)))).toBe("42501");
     expect(await code(asUser(SUPER, () => list(ORG2)))).toBe("42501");
+  });
+
+  it("B3: kiểm quyền của người nhận, giữ nguyên chủ ghi và ẩn toà nếu bị thu quyền", async () => {
+    await db.exec("begin");
+    try {
+      await db.query("insert into app_private.denied values ($1,$2)", [MGR_A, B.NK]);
+      await db.query("select set_config('request.jwt.claim.sub', $1, true)", [OWNER]);
+      await expect(setDuty(B.NK, MGR_A, null, false, null, 1)).rejects.toMatchObject({
+        code: "22023", hint: "building_duty_invalid", message: expect.stringContaining("quyền xem"),
+      });
+    } finally {
+      await db.exec("rollback");
+    }
+    await db.exec("begin");
+    try {
+      await db.query("insert into app_private.denied values ($1,$2)", [MGR_A, B.LVT]);
+      expect(byId(await route(MGR_A), B.LVT)).toBeUndefined();
+      await asUser(OWNER, async () => {
+        await setDuty(B.NK, MGR_B, null, false, null, 1);
+        expect(await scalar("select current_setting('request.jwt.claim.sub') as v")).toBe(OWNER);
+      });
+      expect(await scalar("select updated_by as v from public.building_duties where building_id=$1", [B.NK])).toBe(OWNER);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
+  it("C3: phụ trách thêm toà ở công ty khác không làm đổi phạm vi tuyến hiện tại", async () => {
+    await db.exec("begin");
+    try {
+      for (const user of [PARTNER, MGR_A]) {
+        const before = await route(user);
+        await db.query("update public.building_duties set manager_user_id=$1 where building_id=$2", [user, B.X1]);
+        expect(await route(user)).toEqual(before);
+      }
+    } finally {
+      await db.exec("rollback");
+    }
   });
 
   it("ghi: chỉ chủ; sai phiên bản ⇒ PT409; kiểm người, bên vệ sinh, lý do", async () => {
