@@ -1,3 +1,4 @@
+import WorkAIEntry from "@/components/my-day/WorkAIEntry";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { WorkModal } from "@/components/my-day/WorkForm";
 import type { Visit } from "@/components/my-day/DayList";
@@ -372,6 +373,7 @@ function ManagerDay({ archive }: { archive: boolean }) {
     <>
       <div hidden={archive} className="min-h-dvh bg-slate-50">
         <div className="mx-auto max-w-[1080px] px-3 pb-20 pt-3 sm:px-4 sm:pt-5">
+          <WorkAIEntry />
           {authUser?.id && (
             <DayBoard
               key={authUser.id}

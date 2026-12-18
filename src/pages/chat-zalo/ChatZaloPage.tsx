@@ -17,6 +17,8 @@ import ConnectZaloDialog from '@/components/chat-zalo/ConnectZaloDialog';
 import BroadcastDialog from '@/components/chat-zalo/BroadcastDialog';
 import ForwardMediaDialog from '@/components/chat-zalo/ForwardMediaDialog';
 import ComposeNewDialog from '@/components/chat-zalo/ComposeNewDialog';
+import { Link } from 'react-router-dom';
+import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
 import LinkCustomerDialog from '@/components/chat-zalo/LinkCustomerDialog';
 import TemplateManagerDialog from '@/components/chat-zalo/TemplateManagerDialog';
 import SyncGroupsButton from '@/components/chat-zalo/SyncGroupsButton';
@@ -47,6 +49,7 @@ export default function ChatZaloPage() {
 }
 
 function ChatZaloWorkspace() {
+  const { data: isWorkOwner } = useIsCompanyOwner();
   const convQuery = useZaloConversations();
   const conversations = convQuery.data ?? [];
   const { data: automations = { broadcastOn: false, autoReplyOn: false } } = useZaloAutomations();
@@ -303,6 +306,7 @@ function ChatZaloWorkspace() {
         <SyncGroupsButton key={selectedAccounts[0].id} account={selectedAccounts[0]} />
         {!active && canManageAutomation && <button type="button" className="px-2 py-1 text-xs text-emerald-700" onClick={() => setSettingsOpen(true)}>Cài đặt chi tiết</button>}
       </div>}
+    {isWorkOwner && <Link to="/my-day/ai?tab=settings" className="flex min-h-10 items-center px-3 text-xs font-semibold text-teal-800">Gán nick cho quản lý và cài AI →</Link>}
     <ZaloWorkerBanner status={workerStatus} accounts={selectedAccounts} onReconnect={(id) => { void onReconnect(id); }} />
     </QueryRegion>
   );
