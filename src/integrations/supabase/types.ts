@@ -19658,6 +19658,43 @@ export type Database = {
           },
         ]
       }
+      staff_activity_events: {
+        Row: {
+          actor_id: string
+          id: number
+          indirect: boolean
+          minute_bucket: number
+          occurred_at: string
+          op: string
+          organization_id: string
+          row_id: string
+          table_name: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          id?: never
+          indirect?: boolean
+          minute_bucket: number
+          occurred_at?: string
+          op: string
+          organization_id: string
+          row_id: string
+          table_name: string
+        }
+        Update: {
+          actor_id?: string
+          id?: never
+          indirect?: boolean
+          minute_bucket?: number
+          occurred_at?: string
+          op?: string
+          organization_id?: string
+          row_id?: string
+          table_name?: string
+        }
+        Relationships: []
+      }
       staff_assignments: {
         Row: {
           area_id: string | null
@@ -30870,6 +30907,10 @@ export type Database = {
         }
         Returns: Json
       }
+      salary_snapshot_check_v1: {
+        Args: { p_month: string; p_org?: string }
+        Returns: Json
+      }
       salary_staff_months: { Args: Record<PropertyKey, never>; Returns: Json }
       salary_work_ledger: {
         Args: { p_period_month: string; p_staff_id?: string }
@@ -31515,6 +31556,10 @@ export type Database = {
           voucher_id: string
           writer: string
         }[]
+      }
+      staff_activity_reader_org_ids_v1: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
       }
       staff_building_scope: { Args: { owner_id: string }; Returns: string[] }
       staff_call_log_ingest_v1: {
