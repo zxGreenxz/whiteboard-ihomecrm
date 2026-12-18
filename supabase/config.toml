@@ -39,3 +39,7 @@ verify_jwt = false
 [functions.meter-capture-worker]
 # Worker uses a dedicated bearer; user routes forward their JWT to scoped SQL RPCs.
 verify_jwt = false
+
+[functions.ai-review-worker]
+# Gọi bằng pg_net. Nhận mã ngẫu nhiên dùng một lần từ lịch nội bộ, kiểm qua RPC chỉ dành cho service_role.
+verify_jwt = false

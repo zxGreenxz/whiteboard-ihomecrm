@@ -1,21 +1,21 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3442,
-    "catalogFunctions": 1761,
+    "sourceCallSites": 3448,
+    "catalogFunctions": 1766,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 464,
+    "calledRpcs": 467,
     "byRisk": {
-      "normal": 357,
+      "normal": 360,
       "financial": 106,
       "infrastructure": 1
     },
-    "securityDefiner": 433
+    "securityDefiner": 436
   },
   "missingOnServer": [],
   "rpcs": {
@@ -8534,6 +8534,63 @@
       ],
       "callers": [
         "src/lib/rentSupportApi.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_ai_action_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_action text, p_options jsonb DEFAULT '{}'::jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workAI.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_ai_board_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_day date, p_days integer DEFAULT 7",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workAI.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_ai_unread_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid",
+          "returns": "integer",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workAI.ts"
       ],
       "risk": "normal"
     },

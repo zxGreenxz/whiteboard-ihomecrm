@@ -41,6 +41,7 @@ import { RequirePermission } from "../../components/auth/RequirePermission";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 
+const WorkAIPage = lazyWithRetry(() => import("../../pages/my-day/WorkAIPage"));
 const RequireSuperAdmin = lazyWithRetry(() => import("../../components/auth/RequireSuperAdmin").then(module => ({ default: module.RequireSuperAdmin })));
 const AdminOnlyRoute = lazyWithRetry(() => import("../../components/auth/AdminOnlyRoute").then(module => ({ default: module.AdminOnlyRoute })));
 
@@ -76,6 +77,7 @@ export const financeWorkRoutes = (
 
     {/* === CÔNG VIỆC === */}
     <Route path="/tasks" element={<ProtectedRoute><RequirePermission module="tasks"><TaskManagementPage /></RequirePermission></ProtectedRoute>} />
+    <Route path="/my-day/ai" element={<ProtectedRoute><WorkAIPage /></ProtectedRoute>} />
     <Route path="/my-day" element={<ProtectedRoute><MyDayPage /></ProtectedRoute>} />
     {/* Điểm danh tự động của chính quản lý; máy chủ tự trả "không áp dụng" cho người khác. */}
     <Route path="/my-day/diem-danh" element={<ProtectedRoute><GpsCheckinPage /></ProtectedRoute>} />

@@ -33163,6 +33163,20 @@ export type Database = {
         }
         Returns: Json
       }
+      work_ai_action_v1: {
+        Args: { p_action: string; p_options?: Json; p_org: string }
+        Returns: Json
+      }
+      work_ai_board_v1: {
+        Args: { p_day: string; p_days?: number; p_org: string }
+        Returns: Json
+      }
+      work_ai_claim_v1: { Args: { p_nonce: string }; Returns: Json }
+      work_ai_finish_v1: {
+        Args: { p_id: string; p_lease: string; p_reply: Json }
+        Returns: boolean
+      }
+      work_ai_unread_v1: { Args: { p_org: string }; Returns: number }
       zalo_authorized_org_ids: { Args: { p_action: string }; Returns: string[] }
       zalo_backfill_crm_links: {
         Args: { p_account_id?: string }

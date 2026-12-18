@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import Page from "../WorkAIPage";
+
+const api = vi.hoisted(() => ({ rpc: vi.fn() }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: api }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "m" } }) }));
+vi.mock("@/contexts/OrganizationContext", () => ({
+  useOrganization: () => ({ selectedOrganizationId: "org" }),
+}));
+vi.mock("@/lib/storage", () => ({ createSignedUrlFromStored: async () => "/fake.png" }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+const board = (owner: boolean) => ({
+  owner,
+  revision: 4,
+  settings: { timeline: true, photos: true, zalo: true },
+  people: [{ id: "m", name: "An" }],
+  buildings: [{ id: "b", name: "Toà A" }],
+  accounts: [{ id: "a-001122", name: "Ihome", status: "connected", mine: true, manager: "m" }],
+  reviews: [
+    {
+      id: "r",
+      kind: "photo",
+      name: "An",
+      actor: "m",
+      day: "2026-12-17",
+      building: "Toà A",
+      area: "hanh_lang_1",
+      state: "done",
+      answer: { verdict: "redo", note: "Có thùng chắn lối." },
+      image: "stored",
+      feedback: null,
+      redo: null,
+      metrics: null,
+    },
+    {
+      id: "d",
+      kind: "day",
+      name: "An",
+      actor: "m",
+      day: "2026-12-17",
+      building: null,
+      area: null,
+      state: "done",
+      answer: { verdict: "attention", note: "Còn một việc chưa xong." },
+      image: null,
+      feedback: null,
+      redo: null,
+      metrics: { due: 3, done: 2, urgent: 1, events: [["09:30", "job_done"]], plan: [] },
+    },
+  ],
+  suggestions: [
+    {
+      id: "s",
+      title: "Sửa quạt",
+      reason: "Quạt phòng 401 bị hỏng",
+      account: "Ihome",
+      state: "new",
+      job: null,
+      source_day: "2026-12-17",
+    },
+  ],
+  stats: [],
+});
+function open(owner: boolean, tab = "zalo") {
+  api.rpc.mockImplementation(async (fn) => ({
+    data: fn === "work_ai_board_v1" ? board(owner) : { ok: true, revision: 5, job: "j" },
+    error: null,
+  }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/my-day/ai?tab=" + tab]}>
+        <Page />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+const called = (action: string) => api.rpc.mock.calls.filter((x) => x[1]?.p_action === action);
+beforeEach(() => {
+  api.rpc.mockReset();
+});
+afterEach(cleanup);
+describe("Gợi ý và đánh giá", () => {
+  it("nhân viên xem việc của mình, xác nhận trước khi tạo, không hiện cài đặt kể cả qua liên kết", async () => {
+    open(false, "settings");
+    fireEvent.click(await screen.findByText("Tạo việc"));
+    expect(screen.queryByText("Cài đặt")).toBeNull();
+    expect(called("create")).toHaveLength(0);
+    fireEvent.click(screen.getByText("Xác nhận tạo việc"));
+    await waitFor(() => expect(called("create")[0]?.[1].p_options.id).toBe("s"));
+  });
+  it("chủ bỏ gán đúng nick theo mã và phiên bản", async () => {
+    open(true, "settings");
+    fireEvent.change(await screen.findByLabelText("Quản lý Ihome 001122"), { target: { value: "" } });
+    await waitFor(() =>
+      expect(called("assign")[0]?.[1].p_options).toEqual({ manager: null, account: "a-001122", revision: 4 }),
+    );
+  });
+  it("bỏ qua cần lý do", async () => {
+    open(false);
+    fireEvent.click(await screen.findByText("Bỏ qua"));
+    const button = screen.getByText("Xác nhận bỏ qua") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Lý do bỏ qua"), { target: { value: "Trùng việc" } });
+    fireEvent.click(button);
+    await waitFor(() => expect(called("ignored")[0]?.[1].p_options.reason).toBe("Trùng việc"));
+  });
+  it("chủ phản hồi ảnh sai không tự tạo việc làm lại", async () => {
+    open(true, "photo");
+    fireEvent.click(await screen.findByText("AI sai"));
+    await waitFor(() => expect(called("wrong")).toHaveLength(1));
+    expect(called("redo")).toHaveLength(0);
+  });
+  it("lịch trình chỉ hiển thị dữ liệu thực trả về", async () => {
+    open(false, "day");
+    expect(await screen.findByText("Còn một việc chưa xong.")).toBeTruthy();
+    expect(screen.getByText(/Đã xong đến cuối ngày 2\/3/)).toBeTruthy();
+    expect(screen.getByText("09:30")).toBeTruthy();
+  });
+  it("đọc ngay có ngày được chọn và không tự tạo việc", async () => {
+    open(false);
+    fireEvent.click(await screen.findByText("Đọc tin ngay"));
+    await waitFor(() => expect(called("zalo")[0]?.[1].p_options.day).toMatch(/^\d{4}-\d\d-\d\d$/));
+    expect(called("create")).toHaveLength(0);
+  });
+});

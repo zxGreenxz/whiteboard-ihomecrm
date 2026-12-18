@@ -6,6 +6,7 @@
 // tế" (ai đó seed dữ liệu, hay shim cấp thừa quyền), và là chiều dễ bị cắt
 // nhất khi ai đó "đơn giản hoá" phép so về "có lỗi / không có lỗi".
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong } from "../dien-tap-forward-lane.mjs";
@@ -33,6 +34,28 @@ describe("current lifecycle scheduler environment expectation", () => {
     const result = doiChieuKyVong([{ ten: name, ok: true, stderr: "" }], expected);
     expect(result.dat).toBe(false);
     expect(result.dong[0].trangThai).toBe("LECH");
+  });
+});
+
+describe("work AI scheduler on plain PostgreSQL", () => {
+  const name = "20261218163344_hom_nay_ai_va_phan_cong_zalo.sql";
+  const ledger = JSON.parse(readFileSync(new URL("../../supabase/baseline/forward-lane-expectations.json", import.meta.url), "utf8"));
+  const expected = { [name]: ledger.expectations[name] };
+  const measured = 'psql:<stdin>:332: ERROR:  schema "cron" does not exist';
+  const check = (ok, stderr) => doiChieuKyVong([{ ten: name, ok, stderr }], expected);
+
+  it("matches only the measured platform stop at the immutable scheduling block", () => {
+    const source = readFileSync(new URL("../../supabase/migrations/" + name, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    expect(createHash("sha256").update(source).digest("hex")).toBe("947b918813caa07193867f9152449bcb455f98c7398661b4387e8ab8de1a8901");
+    expect(source.split("\n")[331]).toBe("END $cron$;");
+    expect(check(false, measured).dat).toBe(true);
+  });
+
+  it("rejects another statement, a different schema, missing function or a stale expectation", () => {
+    expect(check(false, measured.replace("332", "316")).dat).toBe(false);
+    expect(check(false, measured.replace("cron", "app_private")).dat).toBe(false);
+    expect(check(false, "psql:<stdin>:332: ERROR:  function cron.schedule does not exist").dat).toBe(false);
+    expect(check(true, "").dat).toBe(false);
   });
 });
 
