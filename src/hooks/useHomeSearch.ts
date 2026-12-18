@@ -41,7 +41,7 @@ function group<Row>(
   result: { data: Row[]; count: number } | undefined,
   source: { isError: boolean; refetch: () => unknown },
 ): HomeSearchGroup<Row> {
-  const status = !allowed || !wanted ? "idle" : result ? "ready" : source.isError ? "error" : "loading";
+  const status = !allowed || !wanted ? "idle" : source.isError ? "error" : result ? "ready" : "loading";
   return {
     allowed,
     status,
@@ -54,17 +54,20 @@ function group<Row>(
 /** Dùng các nguồn và khóa cache của ba trang đích. Phòng khớp tại chỗ, khách và hoá đơn chờ ngừng gõ. */
 export function useHomeSearch(text: string, query: string) {
   const permissions = useMyPermissions();
-  const canRooms = canUse(permissions.data, "rooms", "view");
-  const canCustomers = canUse(permissions.data, "customers", "view");
-  const canInvoices = canUse(permissions.data, "invoices", "view");
+  // TanStack có thể giữ dữ liệu cũ sau khi tải lại thất bại. Cùng quy tắc với RequirePermission.
+  const perms = permissions.isError ? undefined : permissions.data;
+  const canRooms = canUse(perms, "rooms", "view");
+  const canCustomers = canUse(perms, "customers", "view");
+  const canInvoices = canUse(perms, "invoices", "view");
   const typed = text.trim();
   const settled = typed === query.trim();
 
   // Trang Hoá đơn cũng dùng danh sách phòng làm bộ lọc, kể cả khi không hiện nhóm Phòng.
   const rooms = useRooms(undefined, { enabled: !!typed && (canRooms || canInvoices) });
-  const index = useMemo(() => buildRoomSearchIndex(rooms.data ?? []), [rooms.data]);
+  const roomData = rooms.isError ? undefined : rooms.data;
+  const index = useMemo(() => buildRoomSearchIndex(roomData ?? []), [roomData]);
   const matched = useMemo(() => matchRooms(index, typed), [index, typed]);
-  const roomPage = rooms.data && {
+  const roomPage = roomData && {
     data: matched.matches.map(({ room }) => room),
     count: matched.total,
   };
@@ -79,18 +82,18 @@ export function useHomeSearch(text: string, query: string) {
 
   // Chờ phòng về để phân biệt số phòng và số hoá đơn. Nếu danh sách phòng lỗi,
   // vẫn tìm được theo chữ. Lỗi tra phòng cần hiện cả với tài khoản chỉ xem hoá đơn.
-  const waitingRooms = !rooms.data && !rooms.isError;
+  const waitingRooms = !roomData && !rooms.isError;
   const plan = canInvoices && !waitingRooms ? planInvoiceSearch(typed, matched.bestTierRoomIds) : null;
   const askInvoices = settled && plan !== null;
   const invoices = useQuery({
     ...invoicesListQuery(askInvoices ? plan : undefined, INVOICE_PAGE),
     enabled: askInvoices,
   });
-  const roomFilterFailed = !canRooms && rooms.isError && !rooms.data && !plan;
+  const roomFilterFailed = !canRooms && rooms.isError && !plan;
 
   return {
     permissionsLoading: permissions.isLoading,
-    permissionsError: permissions.isError && !permissions.data,
+    permissionsError: permissions.isError,
     retryPermissions: () => void permissions.refetch(),
     rooms: group<RoomWithRelations>(canRooms, !!typed, roomPage, rooms),
     // useCustomers giữ trang cũ cho bảng phân trang. Không cho bấm khách của từ khoá trước.

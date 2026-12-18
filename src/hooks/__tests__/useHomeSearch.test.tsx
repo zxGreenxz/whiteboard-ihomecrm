@@ -246,6 +246,41 @@ describe("useHomeSearch", () => {
     expect(io.invoiceCalls[0]?.filters).toEqual({ room_ids: ["tl-101"] });
   });
 
+  it("tải lại quyền thất bại thì bỏ quyền cũ và ngừng hỏi cả ba nhóm", () => {
+    io.permsState = { isLoading: false, isError: true, refetch: vi.fn() };
+    const { result } = setup("44TL 101", "44TL 101");
+    expect(result.current.permissionsError).toBe(true);
+    expect(result.current.rooms).toMatchObject({ allowed: false, rows: [] });
+    expect(result.current.customers.allowed).toBe(false);
+    expect(result.current.invoices.allowed).toBe(false);
+    expect(io.roomsOptions).toEqual([{ enabled: false }]);
+    expect(lastCustomerCall()?.options).toEqual({ enabled: false });
+    expect(io.invoiceCalls).toEqual([]);
+    result.current.retryPermissions();
+    expect(io.permsState.refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("tải lại phòng và khách lỗi thì không dùng hàng cũ hay lọc hoá đơn theo phòng cũ", async () => {
+    io.rooms.isError = true;
+    io.customers = { ...io.customers, data: { data: [{ id: "c1" }], count: 1 }, isError: true };
+    const { result } = setup("44TL 101", "44TL 101");
+    expect(result.current.rooms).toMatchObject({ status: "error", rows: [], total: 0 });
+    expect(result.current.customers).toMatchObject({ status: "error", rows: [], total: 0 });
+    await waitFor(() => expect(result.current.invoices.status).toBe("ready"));
+    expect(io.invoiceCalls[0]?.filters).toEqual({ search: "44TL 101" });
+  });
+
+  it("hoá đơn từng có kết quả nhưng tải lại lỗi thì hiển thị lỗi và cho thử lại", async () => {
+    io.invoiceFetch = () => Promise.resolve({ data: [{ id: "i1" }], count: 1 });
+    const { result } = setup("101", "101");
+    await waitFor(() => expect(result.current.invoices.status).toBe("ready"));
+    io.invoiceFetch = () => Promise.reject(new Error("mất kết nối"));
+    result.current.invoices.retry();
+    await waitFor(() => expect(result.current.invoices.status).toBe("error"));
+    expect(result.current.invoices.rows).toEqual([]);
+    expect(result.current.invoices.total).toBe(0);
+  });
+
   it("bảng quyền hỏng khác với «không có quyền»", () => {
     io.perms = undefined;
     io.permsState = { isLoading: false, isError: true, refetch: () => undefined };
