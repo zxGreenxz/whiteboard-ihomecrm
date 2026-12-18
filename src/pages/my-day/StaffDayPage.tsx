@@ -11,7 +11,7 @@ import { SlotLegend, SlotStrip } from "@/components/staff-day/SlotStrip";
 import { StaffPhotoGallery } from "@/components/staff-day/StaffThumb";
 import { useStaffDayRoute, useStaffDaySummary } from "@/hooks/staff-day/useStaffDay";
 import {
-  dayTitle, eventRow, formatDistance, gpsReasonLabel, minutesBetween, photoCounts, tickSourceLabel, vnDateOf, vnTime,
+  dayTitle, eventRow, formatDistance, gpsReasonLabel, minutesBetween, openJobTag, photoCounts, tickSourceLabel, vnDateOf, vnTime,
   type StaffRouteItem, type StaffSummary,
 } from "@/lib/staffDay";
 
@@ -191,12 +191,11 @@ export default function StaffDayPage() {
                   Việc đang mở · {summary.open_jobs.total}
                 </CardTitle>
                 {summary.open_jobs.items.map((job) => {
-                  const late = job.deadline != null && vnDateOf(job.deadline) < todayKey;
-                  const dueToday = job.deadline != null && vnDateOf(job.deadline) === todayKey;
+                  const tag = openJobTag(job, todayKey);
                   return (
                     <div key={job.id} className="flex items-center gap-2.5 rounded-[10px] border px-2.5 py-2">
                       <span className="min-w-0 flex-1 truncate text-[13px]"><b>{job.title}</b>{job.building_name ? <span className="text-muted-foreground"> · {job.building_name}</span> : null}</span>
-                      {late ? <StatusPill tone="danger">trễ hạn</StatusPill> : dueToday ? <StatusPill tone="warning">hạn hôm nay</StatusPill> : null}
+                      {tag ? <StatusPill tone={tag.tone}>{tag.label}</StatusPill> : null}
                     </div>
                   );
                 })}

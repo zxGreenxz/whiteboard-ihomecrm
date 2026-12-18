@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2120,
   "soFileDocBangFs": 544,
-  "tongLoiGoi": 1480,
+  "tongLoiGoi": 1482,
   "khongPhanLoaiDuoc": 647,
   "theoLoai": {
     "ma-nguon": {
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 238,
+      "soFile": 240,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -1947,6 +1947,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/boSinhViecHomNayMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/businessPerformanceRealtimeSourcesMigration.test.ts",
       "soGoi": 2,
       "loai": {},
@@ -2043,6 +2051,14 @@
         "sql": 2
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/hoanThanhVaDoiViecMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/ieGuardHandoverScopeMigration.test.ts",
@@ -3204,12 +3220,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/lib/__tests__/boSinhViecHomNayMigration.test.ts",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
       "file": "src/lib/__tests__/businessPerformanceBreakEvenMigration.test.ts",
       "soGoi": 1,
       "loai": {
@@ -3685,12 +3695,6 @@
     },
     {
       "file": "src/lib/__tests__/hoaDonQuetQuaHanMigration.test.ts",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/hoanThanhVaDoiViecMigration.test.ts",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1

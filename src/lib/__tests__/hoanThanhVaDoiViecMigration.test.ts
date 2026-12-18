@@ -513,6 +513,7 @@ beforeAll(async () => {
   await today("2026-12-18");
   await db.exec(D1B);
   await db.exec(LICH);
+  await db.exec(readFileSync("scripts/tests/fixture-duty-permissions.sql", "utf8"));
   await db.exec(DUTY);
   await db.exec(ROUTE);
   await db.exec(`

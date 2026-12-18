@@ -16,7 +16,7 @@
 --      supabase/migrations/<tên đó>.sql; sinh lại provenance như migration thường.
 --   2. TEST: npm run test-env:thu-sql -- supabase/migrations/<tên>.sql (ROLLBACK) rồi theo lane TEST.
 --   3. Production qua migrate:forward như migration thường; chụp lại tuyến bằng tuyen-kiem-tra-truoc-sau.sql.
--- $requires$ chỉ nhận thân D1A (881e148f…, bản đã sửa sau review 18/12) hoặc thân production cũ (3b07d555…, chạy lại = không đổi); thân khác ⇒ dừng.
+-- $requires$ chỉ nhận thân D1A (ce144cb9…, bản đã sửa sau review 18/12) hoặc thân production cũ (3b07d555…, chạy lại = không đổi); thân khác ⇒ dừng.
 -- Idempotent (CREATE OR REPLACE, quyền khẳng định lại).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -36,7 +36,7 @@ BEGIN
   END IF;
   SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_proc p
    WHERE p.oid = 'public.v5_route_candidates(uuid)'::regprocedure;
-  IF v_md5 <> ALL (ARRAY['881e148f910a33eaf8c5b5ebd4c8f657', '3b07d555e6de5acf2d22a2396d276a2a']) THEN
+  IF v_md5 <> ALL (ARRAY['ce144cb9b6ad55eb0508f83184ffb2bf', '3b07d555e6de5acf2d22a2396d276a2a']) THEN
     RAISE EXCEPTION 'v5_route_candidates khác thân D1A và thân production cũ — dừng, đọc lại thân đang chạy (md5 %)', v_md5
       USING ERRCODE = '55000';
   END IF;
