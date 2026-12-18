@@ -40,6 +40,7 @@ import {
   useUiPreferences,
 } from "@/hooks/useUiPreferences";
 import {
+  useLeaveWorkdays,
   useMyDaySummary,
   useMyMissions,
   useMyOpenInspections,
@@ -188,12 +189,16 @@ function ManagerDay({ archive }: { archive: boolean }) {
   const ticked = dayView === "ticked";
   const leaveToday =
     s?.today.status === "leave_approved" || s?.today.status === "pending_leave";
-  // Chủ nhật = ngày nghỉ (dùng ngày VN từ summary, khớp "hôm nay" của hệ thống)
+  // Ngày nghỉ = Chủ nhật hoặc ngày lễ của công ty (dùng ngày VN từ summary, khớp "hôm nay" của hệ thống).
+  // Ngày lễ: hôm nay không có trong ngày làm của tháng (vn_workdays — cùng lịch với ngày công chuẩn).
+  // Chưa tải được lịch thì chỉ xét Chủ nhật, không chặn ngày làm.
+  const workdaysQ = useLeaveWorkdays(s?.today.date ?? "", s?.today.date ?? "");
   const isRestDay = useMemo(() => {
     if (!s?.today.date) return false;
     const [y, m, d] = s.today.date.split("-").map(Number);
-    return new Date(y, m - 1, d).getDay() === 0; // 0 = Chủ nhật
-  }, [s?.today.date]);
+    if (new Date(y, m - 1, d).getDay() === 0) return true; // 0 = Chủ nhật
+    return !!workdaysQ.data && !workdaysQ.data.includes(s.today.date);
+  }, [s?.today.date, workdaysQ.data]);
 
   // Onboarding "Tôi đã hiểu" (US-6.5): bắt buộc trước khi bật tiền — hiện từ chặng shadow_money.
   const v5Acked = useUiPrefBool("v5_onboarding_ack", false);
@@ -256,9 +261,10 @@ function ManagerDay({ archive }: { archive: boolean }) {
     s?.today.date ?? "",
     uiPreferences?.v5_route_plan,
   );
-  // Một nghĩa vụ theo tòa, kể cả Chủ nhật và khi đang có phiên QUICK sau thu tiền.
+  // Một nghĩa vụ theo tòa, kể cả khi đang có phiên QUICK sau thu tiền. Chủ nhật và ngày lễ không hiện lượt
+  // kiểm tra theo tuyến (trừ khi tự bấm «Xem tuyến»); phiên đang dở và kiểm nhanh sau thu tiền vẫn hiện.
   // Không tự mở phiên hay chạy đồng hồ trước khi người dùng bấm bắt đầu.
-  for (const m of ordered) {
+  for (const m of showRoute ? ordered : []) {
     const full = fullAction(m);
     if (!full) continue;
     const session = openSessions.find(

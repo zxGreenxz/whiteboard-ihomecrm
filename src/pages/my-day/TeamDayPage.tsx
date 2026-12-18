@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeftRight,
   BarChart3,
+  Building2,
   ChevronDown,
   ChevronRight,
   Clock3,
@@ -21,6 +23,7 @@ import {
 } from "@/components/staff-day/StaffShell";
 import { PersonPicker } from "@/components/staff-day/PersonPicker";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
+import { BuildingDutiesPanel } from "@/components/staff-day/BuildingDutiesPanel";
 import { useAuth } from "@/hooks/useAuth";
 import { useStaffViewer } from "@/hooks/staff-day/useStaffViewer";
 import {
@@ -384,6 +387,8 @@ export default function TeamDayPage() {
   const query = useStaffDayTeam();
   const { data: user } = useAuth();
   const viewer = useStaffViewer();
+  // Bảng người phụ trách chỉ tải khi chủ mở mục.
+  const [dutiesOpen, setDutiesOpen] = useState(false);
   const data = query.data;
   const day = data?.date ?? vnDateOf();
   return (
@@ -474,6 +479,25 @@ export default function TeamDayPage() {
             </div>
           </details>
         </QueryRegion>
+        {viewer.isOwner && (
+          <details
+            className="group rounded-xl border bg-white px-3.5 text-sm"
+            onToggle={(e) => setDutiesOpen(e.currentTarget.open)}
+          >
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-[13px] font-medium text-slate-700">
+              <Building2 size={16} /> Người phụ trách và bên vệ sinh theo toà
+              <ChevronDown
+                size={15}
+                className="ml-auto group-open:rotate-180"
+              />
+            </summary>
+            {dutiesOpen && (
+              <div className="pb-3">
+                <BuildingDutiesPanel />
+              </div>
+            )}
+          </details>
+        )}
       </div>
     </div>
   );
