@@ -2,6 +2,7 @@
 // Đợt 1 có một loại mục: việc máy đang giữ (người nhận nghỉ phép / toà chưa có người phụ trách) — bấm vào mở màn
 // /my-day/nghi-phep. Lỗi đọc thì báo lỗi, không giả là «không có gì».
 import { AlertCircle, ChevronRight, PauseCircle, UserX } from "lucide-react";
+import { useOwnerPostponeQueue, useWorkSwitches } from "@/hooks/staff-day/useJobRules";
 import { Link } from "react-router-dom";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { useOwnerReviewQueue } from "@/hooks/staff-day/useOwnerReviewQueue";
@@ -9,15 +10,21 @@ import { groupHeldJobs, heldGroupLine, heldPageLink, UNASSIGNED_KEY } from "@/li
 
 export function OwnerReviewCard({ isOwner }: { isOwner: boolean }) {
   const query = useOwnerReviewQueue(isOwner);
+  const { postpone } = useWorkSwitches();
+  const review = useOwnerPostponeQueue(isOwner && postpone);
   if (!isOwner) return null;
   // Không phải chủ của công ty đang chọn (chủ ở công ty khác): máy chủ từ chối ⇒ không hiện khối.
   if ((query.error as { code?: string } | null)?.code === "42501") return null;
   const groups = groupHeldJobs(query.data?.held_jobs ?? []);
-  if (!query.isError && groups.length === 0) return null;
-  const total = groups.reduce((n, g) => n + g.jobs.length, 0);
+  const showQueue = postpone && (review.error as { code?: string } | null)?.code !== "42501";
+  const items = showQueue ? review.data?.items ?? [] : [];
+  const requests = items.filter((row) => row.review_state === "FOURTH_REQUEST").length;
+  const reasons = items.filter((row) => row.review_state === "WAITING_REVIEW").length;
+  if (!query.isError && !(showQueue && review.isError) && !groups.length && !requests && !reasons) return null;
+  const total = groups.reduce((n, g) => n + g.jobs.length, requests + reasons);
   return (
-    <QueryRegion label="mục cần bạn xem" queries={[query]} skeleton="none">
-      {groups.length > 0 ? (
+    <QueryRegion label="mục cần bạn xem" queries={showQueue ? [query, review] : [query]} skeleton="none">
+      {total > 0 ? (
         <section
           aria-label="Cần bạn xem"
           className="flex flex-col gap-1.5 rounded-2xl border border-amber-300 bg-white p-3 shadow-sm"
@@ -29,6 +36,12 @@ export function OwnerReviewCard({ isOwner }: { isOwner: boolean }) {
               {total}
             </span>
           </div>
+          {requests + reasons > 0 && (
+            <Link to="/my-day/ly-do-doi" className="flex min-h-14 items-center justify-between rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-950">
+              <span>{[requests ? `Xin dời thêm · ${requests}` : "", reasons ? `Lý do dời chờ chấm · ${reasons}` : ""].filter(Boolean).join("  /  ")}</span>
+              <ChevronRight size={18} aria-hidden />
+            </Link>
+          )}
           {groups.map((group) => {
             const line = heldGroupLine(group);
             const Icon = group.key === UNASSIGNED_KEY ? UserX : PauseCircle;

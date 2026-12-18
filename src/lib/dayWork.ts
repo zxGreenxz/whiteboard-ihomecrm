@@ -88,7 +88,13 @@ export type Schedule = Pick<
   Rule,
   "freq" | "step" | "slot" | "first_min" | "times" | "gap"
 >;
-export type Ticket = JobWithRelations & { user_id: string };
+export type Ticket = JobWithRelations & {
+  user_id: string;
+  updated_at?: string;
+  source_kind?: string | null;
+  postpone_count?: number | null;
+  sys_type?: { system_key: string | null } | null;
+};
 export type Change =
   | ({
       op: "create" | "replace";
@@ -168,7 +174,11 @@ export type WorkRow = {
   ticket?: Ticket;
 };
 
-export function canFinish(row: WorkRow, me: string, today: string) {
+export function canFinish(row: WorkRow, me: string, today: string, todayList = false) {
+  if (todayList && row.ticket) {
+    return !row.finished && row.ticket.assignee_id === me && !row.item &&
+      row.ticket.sys_type?.system_key !== "kiem_tra_nha";
+  }
   if (row.finished || row.group !== "received") return false;
   if (row.ticket) return row.ticket.assignee_id === me;
   return row.rule?.assignee === me && row.day <= today;

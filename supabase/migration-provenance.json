@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T16:11:09.421Z",
+  "generatedAt": "2026-12-18T16:30:29.336Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1044,
-    "unknown": 84,
+    "unknown": 90,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15529,6 +15529,38 @@
       ]
     },
     {
+      "path": "supabase/migrations/20261218120141_hoan_thanh_viec_qua_may_chu.sql",
+      "version": "20261218120141",
+      "name": "hoan_thanh_viec_qua_may_chu",
+      "scheme": "timestamp14",
+      "sha256": "1e64a54c207ed03f5c82f9e5e3c64a6d8aeb2b13fbedd5a187497637d5c972b7",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:public.job_photos",
+        "function:app_private.job_is_inspection_v1",
+        "function:public.complete_job_v1",
+        "function:app_private.jobs_complete_guard_v1",
+        "index:public.job_photos_org_idx"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218120143_doi_viec_co_ly_do.sql",
+      "version": "20261218120143",
+      "name": "doi_viec_co_ly_do",
+      "scheme": "timestamp14",
+      "sha256": "38193e7b14b5209789b952c29bd360d7649787452c42c3ebcf139ee77ff0d156",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.job_deadline_writer_xids",
+        "function:app_private.job_deadline_write_v1",
+        "function:app_private.jobs_deadline_guard_v1",
+        "function:app_private.jobs_delete_guard_v1",
+        "function:app_private.job_expire_postpone_v1"
+      ]
+    },
+    {
       "path": "supabase/migrations/20261218123927_viec_may_dong_khong_tinh_xong.sql",
       "version": "20261218123927",
       "name": "viec_may_dong_khong_tinh_xong",
@@ -15537,6 +15569,67 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-18T16:10:46.153Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql",
+      "version": "20261218142914",
+      "name": "viec_ve_sinh_khi_thanh_ly",
+      "scheme": "timestamp14",
+      "sha256": "85a06f791a64604371e2e7140bd23842df7894feaeb039c74cf7abe74ef58b27",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.turnover_pending_events",
+        "function:app_private.turnover_due_v1",
+        "function:app_private.turnover_close_source_v1",
+        "function:app_private.turnover_clean_open_v1",
+        "function:app_private.turnover_ask_open_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218142915_viec_ve_sinh_bao_tra_chuyen_phong.sql",
+      "version": "20261218142915",
+      "name": "viec_ve_sinh_bao_tra_chuyen_phong",
+      "scheme": "timestamp14",
+      "sha256": "c19a6abc5c59fead6b37cda5f4d3e7c650a2937ce947b772200d3fdde0a63145",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.turnover_notice_sync_v1",
+        "function:app_private.turnover_transfer_ensure_v1",
+        "function:app_private.turnover_event_jobs_v1",
+        "function:app_private.job_autogen_turnover_v1",
+        "trigger:public.contract_move_out_notice_events.z60_turnover_notice_jobs"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql",
+      "version": "20261218142917",
+      "name": "huy_thanh_ly_nham",
+      "scheme": "timestamp14",
+      "sha256": "b2b300ec518630a40938676202e295c12fec767d3e1bff30477ddc3e87456978",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.contract_exit_pre_states",
+        "table:app_private.contract_exit_cancellations",
+        "table:app_private.contract_exit_cancel_gate",
+        "function:app_private.keep_exit_cancellation_v1",
+        "function:app_private.turnover_before_exit_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218160933_bao_vuong_viec_hom_nay.sql",
+      "version": "20261218160933",
+      "name": "bao_vuong_viec_hom_nay",
+      "scheme": "timestamp14",
+      "sha256": "d8ed93ab08586220dbd522fbce314dafcc0f2387a9f6be10ce279e48c0bbe7f7",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.job_block_reports",
+        "function:public.report_job_blocked_v1"
       ]
     },
     {

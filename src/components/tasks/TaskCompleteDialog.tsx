@@ -25,6 +25,9 @@ import JobCaptureCamera, {
 import { awardAndNotifyJobBonus } from "@/lib/salaryBonusNotify";
 import { jsonProp } from "@/lib/jsonValue";
 import { v5TickFromJob } from "@/hooks/useV5TickFromJob";
+import { useJobFacts, useWorkSwitches } from "@/hooks/staff-day/useJobRules";
+import { needsServerComplete } from "@/lib/jobRules";
+import JobStepCapture from "@/components/tasks/JobStepCapture";
 import type { JobWithRelations } from "@/types/jobs";
 
 interface TaskCompleteDialogProps {
@@ -72,6 +75,10 @@ export default function TaskCompleteDialog({
   const [savedPhoto, setSavedPhoto] = useState<string | null>(null);
   const [outcomeMessage, setOutcomeMessage] = useState<string | null>(null);
   const [outcomeBlocked, setOutcomeBlocked] = useState(false);
+  // Đợt 2a: công tắc bật ⇒ việc máy giao / loại việc có bước bấm Xong qua máy chủ. Công tắc tắt ⇒ không đọc gì thêm.
+  const switches = useWorkSwitches();
+  const facts = useJobFacts(job?.id, open && switches.postpone);
+  const serverMode = switches.postpone ? (facts.data ? needsServerComplete(facts.data) : null) : false;
 
   useEffect(() => {
     if (open) {
@@ -95,6 +102,26 @@ export default function TaskCompleteDialog({
   if (!job) return null;
 
   const existingAttachments = job.attachments ?? [];
+
+  // Sau khi máy chủ nhận Xong (đường cũ hay complete_job_v1): thưởng rồi ngày công, đúng thứ tự cũ để lương không đổi.
+  const afterCompleted = async () => {
+    setFinished(true);
+    setCameraOpen(false);
+    const followups = await Promise.allSettled([
+      awardAndNotifyJobBonus(job.id, { throwOnError: true }),
+      v5TickFromJob(job.id, { throwOnError: true }),
+    ]);
+    void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    void queryClient.invalidateQueries({ queryKey: ["v5-my-day-summary"] });
+    void queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
+    const missing = followups.flatMap((result, index) => result.status === 'rejected' ? [index === 0 ? 'thưởng' : 'ngày công'] : []);
+    if (missing.length) {
+      setOutcomeBlocked(true);
+      setOutcomeMessage(`Đã ghi nhận hoàn thành công việc ${job.code || job.id} và lưu ảnh. Chưa xác nhận được ${missing.join(' và ')}. Kiểm tra bảng lương/ngày công; không hoàn thành lại công việc.`);
+      return;
+    }
+    toast.success(`Đã ghi nhận hoàn thành công việc ${job.code || job.title}.`);
+  };
 
   // Chụp ảnh xong (xác nhận "Dùng ảnh này") → upload + HOÀN THÀNH luôn.
   // Đây là con đường DUY NHẤT để hoàn thành: chưa chụp ảnh thì không xong được.
@@ -129,22 +156,14 @@ export default function TaskCompleteDialog({
         completion_geofence_status: result.status,
         completion_address: result.address,
       });
-      setFinished(true);
-      setCameraOpen(false);
-      const followups = await Promise.allSettled([
-        awardAndNotifyJobBonus(job.id, { throwOnError: true }),
-        v5TickFromJob(job.id, { throwOnError: true }),
-      ]);
-      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      void queryClient.invalidateQueries({ queryKey: ["v5-my-day-summary"] });
-      void queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
-      const missing = followups.flatMap((result, index) => result.status === 'rejected' ? [index === 0 ? 'thưởng' : 'ngày công'] : []);
-      if (missing.length) {
-        setOutcomeBlocked(true);
-        setOutcomeMessage(`Đã ghi nhận hoàn thành công việc ${job.code || job.id} và lưu ảnh. Chưa xác nhận được ${missing.join(' và ')}. Kiểm tra bảng lương/ngày công; không hoàn thành lại công việc.`);
-        return;
-      }
-      toast.success(`Đã ghi nhận hoàn thành công việc ${job.code || job.title}.`);
+    } catch (error) {
+      setOutcomeBlocked(true);
+      setOutcomeMessage(`Ảnh đã tải lên. Chưa xác nhận được kết quả hoàn thành công việc ${job.code || job.id}. Kiểm tra trạng thái công việc trước khi thao tác tiếp; không chụp và gửi lại chỉ vì chưa thấy phản hồi.`);
+      setProcessing(false);
+      return;
+    }
+    try {
+      await afterCompleted();
     } catch (error) {
       setOutcomeBlocked(true);
       setOutcomeMessage(`Ảnh đã tải lên. Chưa xác nhận được kết quả hoàn thành công việc ${job.code || job.id}. Kiểm tra trạng thái công việc trước khi thao tác tiếp; không chụp và gửi lại chỉ vì chưa thấy phản hồi.`);
@@ -222,6 +241,36 @@ export default function TaskCompleteDialog({
     </>
   );
 
+  // Đợt 2a (công tắc bật): đọc việc xong mới biết đi đường nào; việc máy giao / có bước ⇒ chụp theo bước rồi bấm Xong.
+  const serverBody = serverMode === false ? null : (
+    <QueryRegion label="việc cần bấm Xong" queries={[facts]} skeleton="inline">
+      {facts.data && serverMode ? (
+        <>
+          <div className="text-[12px] text-muted-foreground">
+            {job.code} — {job.title}
+          </div>
+          <JobStepCapture
+            job={job}
+            facts={facts.data}
+            userId={authUser?.id ?? "anon"}
+            geofence={geofence}
+            onCompleted={async () => {
+              setProcessing(true);
+              try {
+                await afterCompleted();
+              } finally {
+                setProcessing(false);
+              }
+            }}
+            onStale={() => void facts.refetch()}
+            onCancel={() => onOpenChange(false)}
+            onBusyChange={setProcessing}
+          />
+        </>
+      ) : null}
+    </QueryRegion>
+  );
+
   // Nút chính: mở camera; chụp xong tự hoàn thành.
   const primaryButton = (className: string) => (
     <Button
@@ -263,9 +312,9 @@ export default function TaskCompleteDialog({
                 </DialogTitle>
               </DialogHeader>
               <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-                {formBody}
+                {serverBody ?? formBody}
               </div>
-              <DialogFooter className="shrink-0 px-4 py-3 border-t flex flex-col gap-2 bg-background">
+              {!serverBody && <DialogFooter className="shrink-0 px-4 py-3 border-t flex flex-col gap-2 bg-background">
                 {primaryButton("w-full h-11")}
                 <Button
                   type="button"
@@ -276,7 +325,7 @@ export default function TaskCompleteDialog({
                 >
                   Huỷ
                 </Button>
-              </DialogFooter>
+              </DialogFooter>}
             </>
           ) : (
             <>
@@ -285,8 +334,8 @@ export default function TaskCompleteDialog({
                   Hoàn thành công việc
                 </DialogTitle>
               </DialogHeader>
-              <div className="space-y-4">{formBody}</div>
-              <DialogFooter>
+              <div className="space-y-4">{serverBody ?? formBody}</div>
+              {!serverBody && <DialogFooter>
                 <Button
                   type="button"
                   variant="outline"
@@ -296,7 +345,7 @@ export default function TaskCompleteDialog({
                   Huỷ
                 </Button>
                 {primaryButton("")}
-              </DialogFooter>
+              </DialogFooter>}
             </>
           )}
         </DialogContent>

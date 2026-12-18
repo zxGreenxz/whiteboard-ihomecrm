@@ -1128,6 +1128,135 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
+    },
+    "supabase/migrations/20261218120141_hoan_thanh_viec_qua_may_chu.sql": {
+      "sha256": "1e64a54c207ed03f5c82f9e5e3c64a6d8aeb2b13fbedd5a187497637d5c972b7",
+      "missingObjects": [
+        "table:public.job_photos",
+        "function:app_private.job_is_inspection_v1",
+        "function:public.complete_job_v1",
+        "function:app_private.jobs_complete_guard_v1",
+        "index:public.job_photos_org_idx"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay đợt 2a (D2A máy chủ) — Xong việc qua máy chủ: bảng job_photos, RPC complete_job_v1, trigger chặn Xong thẳng việc máy giao / việc chia bước (chỉ chạy khi công ty bật flags.postpone, mặc định tắt); chưa áp production có chủ ý, chờ chủ duyệt áp sau đợt 1. Đã chạy hai lượt trên PGlite (31 ca, 12 đột biến đều bắt được) và trong bài ghép đợt 1 + D2A chạy ROLLBACK trên TEST (scripts/tests/test-hom-nay-d2a-live.sql PASS 14/14, bài đợt 1 PASS 8/8 khi Dời bật). Đối chiếu catalog production ngày 18/12/2026 (bộ sinh provenance): các object này chưa có. Dùng forward lane đã review khi chủ duyệt áp.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218120141_hoan_thanh_viec_qua_may_chu.sql:79",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS public.job_photos ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218120141_hoan_thanh_viec_qua_may_chu.sql:133",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.complete_job_v1("
+        }
+      ]
+    },
+    "supabase/migrations/20261218120143_doi_viec_co_ly_do.sql": {
+      "sha256": "38193e7b14b5209789b952c29bd360d7649787452c42c3ebcf139ee77ff0d156",
+      "missingObjects": [
+        "table:app_private.job_deadline_writer_xids",
+        "function:app_private.job_deadline_write_v1",
+        "function:app_private.jobs_deadline_guard_v1",
+        "function:app_private.jobs_delete_guard_v1",
+        "function:app_private.job_expire_postpone_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay đợt 2a (D2A máy chủ) — Dời việc có lý do: cửa hẹp đổi hạn, postpone_job_v1, decide_job_postpone_v1, set_job_deadline_owner_v1, owner_postpone_queue_v1, trigger khoá hạn / khoá xoá (chỉ chạy khi công ty bật flags.postpone, mặc định tắt); chưa áp production có chủ ý, chờ chủ duyệt áp sau đợt 1. Đã chạy hai lượt trên PGlite (31 ca, 12 đột biến đều bắt được) và trong bài ghép đợt 1 + D2A chạy ROLLBACK trên TEST (scripts/tests/test-hom-nay-d2a-live.sql PASS 14/14, bài đợt 1 PASS 8/8 khi Dời bật). Đối chiếu catalog production ngày 18/12/2026 (bộ sinh provenance): các object này chưa có. Dùng forward lane đã review khi chủ duyệt áp.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218120143_doi_viec_co_ly_do.sql:110",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.job_deadline_writer_xids ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218120143_doi_viec_co_ly_do.sql:258",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.postpone_job_v1("
+        }
+      ]
+    },
+    "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql": {
+      "sha256": "85a06f791a64604371e2e7140bd23842df7894feaeb039c74cf7abe74ef58b27",
+      "missingObjects": [
+        "table:app_private.turnover_pending_events",
+        "function:app_private.turnover_due_v1",
+        "function:app_private.turnover_close_source_v1",
+        "function:app_private.turnover_clean_open_v1",
+        "function:app_private.turnover_ask_open_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay, máy chủ Đợt 3. Thêm sổ riêng giữ sự kiện ngày nghỉ để không giao hai lần sau nghỉ dài. Đủ hàm sinh, hỏi Có và Không theo hồ sơ. Cần cờ autogen và turnover. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-d3-live.sql.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql:85",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.turnover_pending_events ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql:95",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.turnover_due_v1(p_org uuid, p_base date, p_days integer)"
+        }
+      ]
+    },
+    "supabase/migrations/20261218142915_viec_ve_sinh_bao_tra_chuyen_phong.sql": {
+      "sha256": "c19a6abc5c59fead6b37cda5f4d3e7c650a2937ce947b772200d3fdde0a63145",
+      "missingObjects": [
+        "function:app_private.turnover_notice_sync_v1",
+        "function:app_private.turnover_transfer_ensure_v1",
+        "function:app_private.turnover_event_jobs_v1",
+        "function:app_private.job_autogen_turnover_v1",
+        "trigger:public.contract_move_out_notice_events.z60_turnover_notice_jobs"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay, máy chủ Đợt 3. Lập lịch báo trả, việc vệ sinh khi chuyển phòng và quét bù trong job_autogen_run_v1. Chưa có hai hàm đối chiếu, đã ghim mã hàm quét trước khi thay đổi. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-d3-live.sql.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218142915_viec_ve_sinh_bao_tra_chuyen_phong.sql:5",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.turnover_notice_sync_v1(p_contract uuid)"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218142915_viec_ve_sinh_bao_tra_chuyen_phong.sql:48",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.turnover_transfer_ensure_v1(p_transfer uuid, p_now timestamptz)"
+        }
+      ]
+    },
+    "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql": {
+      "sha256": "b2b300ec518630a40938676202e295c12fec767d3e1bff30477ddc3e87456978",
+      "missingObjects": [
+        "table:app_private.contract_exit_pre_states",
+        "table:app_private.contract_exit_cancellations",
+        "table:app_private.contract_exit_cancel_gate",
+        "function:app_private.keep_exit_cancellation_v1",
+        "function:app_private.turnover_before_exit_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay, máy chủ Đợt 3. Huỷ thanh lý nhầm chỉ dành cho chủ và ca chưa quyết toán. Chưa có sổ trạng thái, sổ lưu bằng chứng hay RPC. Kiểm phiên bản và quyền, không thay chứng từ. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-d3-live.sql.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql:5",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.contract_exit_pre_states ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql:19",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.contract_exit_cancellations ("
+        }
+      ]
+    },
+    "supabase/migrations/20261218160933_bao_vuong_viec_hom_nay.sql": {
+      "sha256": "d8ed93ab08586220dbd522fbce314dafcc0f2387a9f6be10ce279e48c0bbe7f7",
+      "missingObjects": [
+        "table:app_private.job_block_reports",
+        "function:public.report_job_blocked_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay, máy chủ Đợt 2a. Báo vướng cho người nhận việc, không đổi hạn và không ghi đè nội dung. Thiếu bảng lưu nội bộ và hàm báo vướng, kiểm công tắc postpone và quyền theo công ty. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-d2a-live.sql.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218160933_bao_vuong_viec_hom_nay.sql:4",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.job_block_reports ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218160933_bao_vuong_viec_hom_nay.sql:18",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.report_job_blocked_v1("
+        }
+      ]
     }
   }
 }

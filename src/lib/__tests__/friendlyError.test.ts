@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { friendlyError, isJobTypeSystemUndeletable, isSelfApproveOverThreshold, isSystemOnlyManualBlocked } from "../friendlyError";
+import {
+  friendlyError,
+  isJobTypeSystemUndeletable,
+  isSelfApproveOverThreshold,
+  isSystemOnlyManualBlocked,
+  jobRuleReason,
+} from "../friendlyError";
 
 describe("friendlyError — hạng mục hệ thống bị chặn lập tay (danh mục chi chuẩn 03/10/2026)", () => {
   const blocked = {
@@ -180,5 +186,30 @@ describe("friendlyError — loại việc hệ thống không xoá được (mig
   it("42501 không kèm HINT vẫn là lỗi quyền như cũ", () => {
     expect(isJobTypeSystemUndeletable({ code: "42501", message: blocked.message })).toBe(false);
     expect(friendlyError({ code: "42501", message: "permission denied for table job_types" }).title).toBe("Không đủ quyền");
+  });
+});
+
+describe("friendlyError — luật việc Hôm nay: HINT job_rule:* (migration 20261218120141 / 20261218120143)", () => {
+  // Đúng mã + HINT + câu mà các RPC / trigger của đợt 2a ném.
+  const window = { code: "P0001", message: "Không dời về ngày đã qua.", hint: "job_rule:postpone_window" };
+  const stale = { code: "PT409", message: "Việc này vừa đổi ở nơi khác. Tải lại rồi xem lại.", hint: "job_rule:stale" };
+  const notAssignee = { code: "42501", message: "Chỉ người nhận việc mới dời được việc này.", hint: "job_rule:not_assignee" };
+  const deadline = { code: "P0001", message: "Hạn việc chỉ đổi bằng nút Dời trên app.", hint: "job_rule:deadline_postpone_only" };
+
+  it("hiện nguyên câu máy chủ, không thay bằng câu chung", () => {
+    expect(friendlyError(window, "Chưa dời được việc")).toMatchObject({ title: "Chưa dời được việc", description: window.message, recovery: "correct-fields" });
+    expect(friendlyError(deadline).description).toBe(deadline.message);
+    expect(friendlyError({ cause: stale })).toMatchObject({ description: stale.message, recovery: "reload" });
+    // 42501 của luật việc không phải «Không đủ quyền» chung chung.
+    expect(friendlyError(notAssignee)).toMatchObject({ title: "Chưa thực hiện được thao tác", description: notAssignee.message, recovery: "contact-admin" });
+    expect(jobRuleReason(window)).toBe("postpone_window");
+  });
+
+  it("HINT lạ, mã lạ hoặc câu rỗng giữ cách báo cũ", () => {
+    expect(jobRuleReason({ code: "P0001", message: "x", hint: "khac" })).toBeNull();
+    expect(jobRuleReason({ code: "XX000", message: "x", hint: "job_rule:stale" })).toBeNull();
+    expect(jobRuleReason({ code: "P0001", message: "  ", hint: "job_rule:stale" })).toBeNull();
+    expect(jobRuleReason({ code: "P0001", message: "x", hint: "job_rule:Stale; drop" })).toBeNull();
+    expect(friendlyError({ code: "42501", message: "permission denied for table jobs" }).title).toBe("Không đủ quyền");
   });
 });

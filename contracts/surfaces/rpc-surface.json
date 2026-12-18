@@ -1,7 +1,7 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3426,
+    "sourceCallSites": 3442,
     "catalogFunctions": 1753,
     "schemas": [
       "public",
@@ -9,15 +9,52 @@
     ]
   },
   "counts": {
-    "calledRpcs": 457,
+    "calledRpcs": 458,
     "byRisk": {
-      "normal": 350,
+      "normal": 351,
       "financial": 106,
       "infrastructure": 1
     },
-    "securityDefiner": 426
+    "securityDefiner": 427
   },
-  "missingOnServer": [],
+  "missingOnServer": [
+    {
+      "name": "complete_job_v1",
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ]
+    },
+    {
+      "name": "decide_job_postpone_v1",
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ]
+    },
+    {
+      "name": "owner_postpone_queue_v1",
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ]
+    },
+    {
+      "name": "postpone_job_v1",
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ]
+    },
+    {
+      "name": "report_job_blocked_v1",
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ]
+    },
+    {
+      "name": "set_job_deadline_owner_v1",
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ]
+    }
+  ],
   "rpcs": {
     "accept_organization_invitation_v1": {
       "definitions": [
@@ -3142,6 +3179,26 @@
       ],
       "callers": [
         "src/lib/notifications/settingsRpc.ts"
+      ],
+      "risk": "normal"
+    },
+    "get_org_work_settings_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
       ],
       "risk": "normal"
     },
