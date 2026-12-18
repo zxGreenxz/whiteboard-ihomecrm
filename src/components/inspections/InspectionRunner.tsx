@@ -93,7 +93,8 @@ export default function InspectionRunner({
       let location: StartLocation | null = null;
       if (type === "FULL") {
         setLocating(true);
-        const job = locateForFullStart({ maxCacheAgeMs: startAttempt > 0 ? 0 : START_GPS_CACHE_MS });
+        // Thử lại: bỏ cả toạ độ app đang nhớ lẫn toạ độ trình duyệt còn giữ, đo lại tại chỗ.
+        const job = locateForFullStart(startAttempt > 0 ? { maxCacheAgeMs: 0, maximumAgeMs: 0 } : { maxCacheAgeMs: START_GPS_CACHE_MS });
         cancelLocate = job.cancel;
         location = await job.promise;
         if (cancelled) return;

@@ -71,6 +71,11 @@ export interface AcquireGpsOptions {
   now?: () => number;
   /** Bỏ qua cache (mặc định dùng cache 2 phút). */
   maxCacheAgeMs?: number;
+  /**
+   * Tuổi tối đa của toạ độ trình duyệt còn giữ (maximumAge) cho cả hai vòng.
+   * Mặc định 30 giây / 5 phút; truyền 0 khi cần toạ độ đo lại ngay lúc này.
+   */
+  maximumAgeMs?: number;
 }
 
 function toFix(pos: GeolocationPosition, now: () => number): GpsFix {
@@ -142,7 +147,7 @@ export function acquireGpsFix(
         // Vòng thô cũng chết: giữ nguyên fix cũ nếu có, không thì báo hết đường.
         onUpdate(best, best ? 'ok' : err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable');
       },
-      COARSE_OPTS,
+      opts.maximumAgeMs === undefined ? COARSE_OPTS : { ...COARSE_OPTS, maximumAge: opts.maximumAgeMs },
     );
   };
 
@@ -160,7 +165,7 @@ export function acquireGpsFix(
       // → hạ chuẩn sang định vị wifi/cell, chấp nhận fix cũ tới 5 phút.
       startCoarse();
     },
-    HIGH_ACCURACY_OPTS,
+    opts.maximumAgeMs === undefined ? HIGH_ACCURACY_OPTS : { ...HIGH_ACCURACY_OPTS, maximumAge: opts.maximumAgeMs },
   );
 
   return () => {

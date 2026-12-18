@@ -83,6 +83,11 @@ const session = {
   slot_counts: {},
 };
 
+// Bản dựng thử của fleet chỉ cho gọi TEST (CSP connect-src), còn production cho hai dịch vụ đổi
+// toạ độ → địa chỉ in lên ảnh; app đã tự bỏ qua khi không gọi được, nên lỗi CSP đó không phải lỗi app.
+const GEOCODER = /photon\.komoot\.io|nominatim\.openstreetmap\.org/;
+const appErrors = (errors: string[]) => errors.filter((e) => !GEOCODER.test(e));
+
 async function fulfillJson(route: Route, value: unknown) {
   await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(value) });
 }
@@ -104,8 +109,12 @@ async function mockInspection(page: Page, geo: 'ok' | 'gps_denied' | 'out_of_ran
   await page.route(RPC('submit_inspection_photo'), (r) =>
     fulfillJson(r, { accepted: true, geofence_status: geo, distance_m: geo === 'out_of_range' ? 480 : null }),
   );
+  // Đếm ảnh có vị trí đọc Content-Range; khác origin nên phải mở header này như PostgREST thật.
   await page.route('**/rest/v1/inspection_photos*', (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', headers: { 'content-range': '*/0' }, body: '[]' }),
+    r.fulfill({
+      status: 200, contentType: 'application/json',
+      headers: { 'content-range': '*/0', 'access-control-expose-headers': 'Content-Range' }, body: '[]',
+    }),
   );
   await page.route('**/storage/v1/object/job-attachments/**', (r) =>
     fulfillJson(r, { Key: 'job-attachments/mock.jpg', path: 'mock.jpg' }),
@@ -148,7 +157,7 @@ test('không bắt được vị trí: cảnh báo NGAY ở camera và ở phiê
   await expect(page.getByRole('button', { name: 'Chụp ảnh có vị trí' })).toBeVisible();
   await expect(page.getByRole('button', { name: /GPS trục trặc/ })).toBeVisible();
 
-  expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+  expect(appErrors(consoleErrors), `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
 });
 
 test('có vị trí trong bán kính: phiên hiện "1 ảnh có vị trí ✓", không cảnh báo', async ({ page, context }) => {
@@ -169,7 +178,7 @@ test('có vị trí trong bán kính: phiên hiện "1 ảnh có vị trí ✓",
   await expect(page.getByText('1 ảnh có vị trí ✓')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText('Còn thiếu 1 ảnh có vị trí tại toà')).toHaveCount(0);
 
-  expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+  expect(appErrors(consoleErrors), `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
 });
 
 // Bắt đầu FULL phải đứng tại toà (migration 20261217163902, cờ full_start_gps_required bật).
@@ -234,5 +243,5 @@ test('bắt đầu FULL ở xa: bị chặn, nói còn cách bao xa; tới toà 
     const overflow = await page.getByRole('dialog').evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow, `tràn ngang ở ${width}px`).toBeLessThanOrEqual(0);
   }
-  expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+  expect(appErrors(consoleErrors), `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
 });
