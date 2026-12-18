@@ -3,6 +3,8 @@ import { __resetGpsCache, rememberGpsFix } from '@/lib/gpsFix';
 import {
   fullStartBlock,
   fullStartBlockCopy,
+  fullOverrideText,
+  fullOverrides,
   fullTierSummary,
   groupChecklist,
   isMissingStartSignature,
@@ -188,5 +190,27 @@ describe('fullTierSummary', () => {
       ['Đến 10 phòng', 5, 5, 8], ['11–20 phòng', 8, 8, 12], ['Từ 21 phòng', 10, 10, 15]]);
     expect(custom).toMatchObject({ randomMin: 0, gpsRequired: true });
     expect(fullTierSummary({ full_start_gps_required: 'true', items_min: [1, 'x', 3] }).gpsRequired).toBe(false);
+  });
+});
+
+describe('fullOverrides', () => {
+  it('liệt kê toà có mức riêng, cùng luật đọc với máy chủ', () => {
+    const list = fullOverrides({ building_overrides: {
+      a: { items_min: 3, photos_min: 3, skip: ['nha_xe', 'san_thuong'] },
+      b: { dwell_min_minutes: 40, photos_min: -2, items_min: 2.6 },
+      c: { items_min: '3', skip: 'nha_xe' },
+      d: 'x',
+      e: { skip: [1, 'khu_phoi'] },
+    } });
+    expect(list).toEqual([
+      { buildingId: 'a', items: 3, photos: 3, minutes: null, skip: ['nha_xe', 'san_thuong'] },
+      { buildingId: 'b', items: 3, photos: 0, minutes: 15, skip: [] },
+      { buildingId: 'e', items: null, photos: null, minutes: null, skip: ['khu_phoi'] },
+    ]);
+    expect(fullOverrideText(list[0]!)).toBe('3 việc · 3 ảnh · phút theo cỡ toà · bỏ nhà xe, sân thượng');
+    expect(fullOverrideText(list[2]!)).toBe('việc theo cỡ toà · ảnh theo cỡ toà · phút theo cỡ toà · bỏ khu_phoi');
+    expect(fullOverrides({})).toEqual([]);
+    expect(fullOverrides({ building_overrides: [] })).toEqual([]);
+    expect(fullOverrides(null)).toEqual([]);
   });
 });

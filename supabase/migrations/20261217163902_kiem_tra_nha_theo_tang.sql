@@ -26,6 +26,10 @@
 --      đòi mỗi mục bắt buộc có ít nhất 1 ảnh của chính mục đó, chụp từ giờ bắt đầu phiên. Đo production
 --      17/12: 1.852/1.852 ảnh cũ đúng thư mục, không mục lạ, không đường dẫn lặp; 1.459 mục đã ✓ đều có
 --      ảnh ⇒ phiên đang mở và web đang chạy không bị kẹt.
+--   5. Mức riêng của toà (chủ chốt 18/12): `building_overrides.<building_id>` nhận thêm `items_min`,
+--      `photos_min`, `dwell_min_minutes` (đều tuỳ chọn, là số; kẹp ≥ 0, phút vẫn kẹp 15). Chỉ đọc ở
+--      `v5_building_reqs`, kể cả `skip`, để mọi đường cùng ra một số; kết quả có `override` = true khi toà
+--      dùng mức riêng. Khoá thiếu hoặc sai kiểu dùng mức theo cỡ toà. File này đặt mức riêng cho 481NVK.
 --
 -- KHÔNG ĐÁNH GIÁ LẠI. Mỗi phiên FULL chụp mức tối thiểu vào cột `reqs` lúc mở; `complete_inspection` chấm
 -- theo bản chụp đó. Phiên FULL đang dở lúc áp file được chụp theo luật cũ (cùng công thức thân cũ). Phiên
@@ -73,8 +77,8 @@ BEGIN
   FOR v_check IN SELECT * FROM (VALUES
     ('public.start_inspection(uuid,text,uuid)', 'a4bb117cc3f05cf3d45ac622eefd1de3'),
     ('public.start_inspection(uuid,text,uuid,double precision,double precision,double precision,text)', 'b981eaa8dfa958a6f42a9259084b3bb7'),
-    ('public.v5_checklist_for_building(uuid,date,text)', '15631061a44ec67a9a89b82f4383e34c|4ace2bb1bf84e253ccb5e045750b6d46'),
-    ('public.v5_building_reqs(uuid)', 'c4144a7b106a567062faae17a0702fb3|c524771775902eff8679d3411cca2ce7'),
+    ('public.v5_checklist_for_building(uuid,date,text)', '15631061a44ec67a9a89b82f4383e34c|d3bec0e5221904695827f28d5da7f6e2'),
+    ('public.v5_building_reqs(uuid)', 'c4144a7b106a567062faae17a0702fb3|d9dfac407b083bfc5ff74da01d1bd2e1'),
     ('public.complete_inspection(uuid,text)', '2e9fefa4912be51dbdb916201619b672|73163255d7274a4bc7c809f21caab6ed'),
     ('public.submit_inspection_photo(uuid,text,text,text,numeric,numeric,timestamp with time zone)',
       '4ab7830512ccd38f7ab32b80b4c4be4b|fa34ae3d046861dd96b719c578cbfbd5')
@@ -315,6 +319,9 @@ DECLARE
   v_items INT := (ARRAY[7, 10, 12])[1];
   v_minutes NUMERIC := (ARRAY[10, 12, 15])[1];
   v_random INT := 1;
+  v_ov JSONB;
+  v_override BOOLEAN := false;
+  v_skip JSONB := '[]'::jsonb;
 BEGIN
   -- Phòng đang có (bỏ phòng đã xoá mềm), cùng cách đếm với danh sách việc.
   SELECT COUNT(*) INTO v_rooms FROM public.rooms WHERE building_id = p_building AND deleted_at IS NULL;
@@ -330,6 +337,29 @@ BEGIN
   IF jsonb_typeof(v_cov->'dwell_min_minutes'->v_idx) = 'number' THEN v_minutes := (v_cov->'dwell_min_minutes'->>v_idx)::numeric; END IF;
   IF jsonb_typeof(v_cov->'random_min') = 'number' THEN v_random := (v_cov->>'random_min')::numeric::int; END IF;
 
+  -- Mức riêng của toà (`building_overrides.<toà>`): khoá nào là số thì thay mức theo cỡ toà, khoá thiếu
+  -- hay sai kiểu giữ mức theo cỡ. Chỉ đọc ở đây để danh sách việc, mức chụp lúc mở phiên, chấm phiên và
+  -- nâng QUICK lên FULL cùng ra một số. Kẹp [0, 1000] trước khi đổi sang số nguyên; phút vẫn kẹp 15.
+  v_ov := v_cov->'building_overrides'->p_building::text;
+  IF jsonb_typeof(v_ov) = 'object' THEN
+    IF jsonb_typeof(v_ov->'items_min') = 'number' THEN
+      v_items := LEAST(GREATEST((v_ov->>'items_min')::numeric, 0), 1000)::int;
+      v_override := true;
+    END IF;
+    IF jsonb_typeof(v_ov->'photos_min') = 'number' THEN
+      v_photos := LEAST(GREATEST((v_ov->>'photos_min')::numeric, 0), 1000)::int;
+      v_override := true;
+    END IF;
+    IF jsonb_typeof(v_ov->'dwell_min_minutes') = 'number' THEN
+      v_minutes := LEAST(GREATEST((v_ov->>'dwell_min_minutes')::numeric, 0), 1000);
+      v_override := true;
+    END IF;
+    IF jsonb_typeof(v_ov->'skip') = 'array' THEN
+      SELECT COALESCE(jsonb_agg(e), '[]'::jsonb) INTO v_skip
+      FROM jsonb_array_elements(v_ov->'skip') e WHERE jsonb_typeof(e) = 'string';
+    END IF;
+  END IF;
+
   RETURN jsonb_build_object(
     'rooms', v_rooms, 'size_idx', v_idx,
     'photos_min', GREATEST(v_photos, 0),
@@ -337,6 +367,8 @@ BEGIN
     'dwell_min_seconds', LEAST(GREATEST((v_minutes * 60)::int, 0), 900),
     'items_min', GREATEST(v_items, 0),
     'random_min', GREATEST(v_random, 0),
+    'override', v_override,
+    'skip', v_skip,
     'start_gps_required', COALESCE(jsonb_typeof(v_cov->'full_start_gps_required') = 'boolean'
       AND (v_cov->>'full_start_gps_required')::boolean, false)
   );
@@ -353,8 +385,7 @@ CREATE OR REPLACE FUNCTION public.v5_checklist_for_building(p_building uuid, p_d
 AS $function$
 DECLARE
   v_reqs JSONB;
-  v_override JSONB;
-  v_skip TEXT[] := '{}';
+  v_skip TEXT[];
 BEGIN
   IF p_type = 'QUICK' THEN
     RETURN jsonb_build_array(
@@ -363,11 +394,9 @@ BEGIN
     );
   END IF;
 
+  -- Mức và mục bỏ của toà đều lấy từ v5_building_reqs (nơi duy nhất đọc `building_overrides`).
   v_reqs := public.v5_building_reqs(p_building);
-  v_override := public.get_salary_v5_config()->'coverage_v5'->'building_overrides'->p_building::text;
-  IF jsonb_typeof(v_override->'skip') = 'array' THEN
-    v_skip := ARRAY(SELECT jsonb_array_elements_text(v_override->'skip'));
-  END IF;
+  v_skip := ARRAY(SELECT jsonb_array_elements_text(COALESCE(v_reqs->'skip', '[]'::jsonb)));
 
   RETURN app_private.v5_full_checklist_v2(
     p_building, p_date, (v_reqs->>'items_min')::int, (v_reqs->>'random_min')::int, v_skip);
@@ -815,6 +844,10 @@ GRANT EXECUTE ON FUNCTION public.submit_inspection_photo(uuid, text, text, text,
 
 -- ---------------------------------------------------------------------------
 -- 8. Cấu hình: mức chủ chốt 17/12, cờ chặn vị trí TẮT. Chỉ ghi khi chưa có `items_min` (chạy lại không đổi).
+--    Mức riêng chủ chốt 18/12 cho 481NVK (một tầng, không sân thượng, không nhà xe): hành lang tầng + 2 mục
+--    ngẫu nhiên = 3 việc, 3 ảnh; số phút theo cỡ toà. Tìm toà theo tên trong đúng công ty của bộ luật (không
+--    ghi cứng mã toà production vào repo), chỉ đặt khi khớp đúng MỘT toà đang dùng; gộp vào `building_overrides`
+--    sẵn có, không đụng toà khác. Cùng một lần tăng `config_version` và một dòng nhật ký với mức chung.
 -- ---------------------------------------------------------------------------
 UPDATE public.salary_bonus_rules r
 SET rules = jsonb_set(
@@ -833,15 +866,45 @@ SET rules = jsonb_set(
       to_jsonb(COALESCE((r.rules->'system_v5'->>'config_version')::int, 1) + 1)
     ),
     updated_at = now()
-FROM (SELECT jsonb_build_object(
-        'size_breaks', jsonb_build_array(9, 19),
-        'dwell_min_minutes', jsonb_build_array(10, 12, 15),
-        'photos_min', jsonb_build_array(7, 10, 12),
-        'items_min', jsonb_build_array(7, 10, 12),
-        'random_min', 1,
-        'full_start_gps_required', false
-      ) AS patch) p
-WHERE r.rules ? 'system_v5'
+FROM (
+  SELECT r2.id,
+         jsonb_build_object(
+           'size_breaks', jsonb_build_array(9, 19),
+           'dwell_min_minutes', jsonb_build_array(10, 12, 15),
+           'photos_min', jsonb_build_array(7, 10, 12),
+           'items_min', jsonb_build_array(7, 10, 12),
+           'random_min', 1,
+           'full_start_gps_required', false
+         ) || CASE WHEN t.building_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
+           'building_overrides', t.overrides || jsonb_build_object(t.building_id::text,
+             t.current || jsonb_build_object(
+               'items_min', 3,
+               'photos_min', 3,
+               'skip', (SELECT jsonb_agg(DISTINCT k ORDER BY k) FROM (
+                 SELECT e #>> '{}' AS k
+                 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.current->'skip') = 'array'
+                   THEN t.current->'skip' ELSE '[]'::jsonb END) e
+                 WHERE jsonb_typeof(e) = 'string'
+                 UNION SELECT unnest(ARRAY['san_thuong', 'nha_xe'])) ks)))) END AS patch
+  FROM public.salary_bonus_rules r2
+  LEFT JOIN LATERAL (
+    SELECT o.building_id,
+           CASE WHEN jsonb_typeof(r2.rules->'coverage_v5'->'building_overrides') = 'object'
+             THEN r2.rules->'coverage_v5'->'building_overrides' ELSE '{}'::jsonb END AS overrides,
+           CASE WHEN jsonb_typeof(r2.rules->'coverage_v5'->'building_overrides'->o.building_id::text) = 'object'
+             THEN r2.rules->'coverage_v5'->'building_overrides'->o.building_id::text ELSE '{}'::jsonb END AS current
+    FROM (
+      SELECT (array_agg(b.id))[1] AS building_id
+      FROM public.buildings b
+      WHERE b.organization_id = r2.organization_id
+        AND b.deleted_at IS NULL
+        AND upper(regexp_replace(b.name, '\s', '', 'g')) = '481NVK'
+      HAVING count(*) = 1
+    ) o
+  ) t ON true
+) p
+WHERE p.id = r.id
+  AND r.rules ? 'system_v5'
   AND jsonb_typeof(r.rules->'coverage_v5') = 'object'
   AND NOT (r.rules->'coverage_v5' ? 'items_min');
 

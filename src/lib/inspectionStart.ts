@@ -223,3 +223,39 @@ export function fullTierSummary(coverage: unknown): FullTierSummary {
     gpsRequired: c.full_start_gps_required === true,
   };
 }
+
+/** Mức riêng của một toà; `null` = khoá đó theo mức của cỡ toà. */
+export interface FullOverride { buildingId: string; items: number | null; photos: number | null; minutes: number | null; skip: string[] }
+
+/**
+ * Toà có mức riêng trong `coverage_v5.building_overrides`, đọc cùng luật với `v5_building_reqs`: khoá là
+ * số mới tính (kẹp 0–1000, phút kẹp 15), `skip` chỉ lấy chuỗi; toà không có khoá hợp lệ nào thì bỏ.
+ * Chỉ để hiển thị; máy chủ vẫn là nơi chấm.
+ */
+export function fullOverrides(coverage: unknown): FullOverride[] {
+  const c = coverage && typeof coverage === 'object' ? coverage as Record<string, unknown> : {};
+  const map = c.building_overrides && typeof c.building_overrides === 'object' && !Array.isArray(c.building_overrides)
+    ? c.building_overrides as Record<string, unknown> : {};
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? Math.min(Math.max(v, 0), 1000) : null;
+  return Object.entries(map).flatMap(([buildingId, raw]) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+    const o = raw as Record<string, unknown>;
+    const items = num(o.items_min);
+    const photos = num(o.photos_min);
+    const minutes = num(o.dwell_min_minutes);
+    const skip = Array.isArray(o.skip) ? o.skip.filter((k): k is string => typeof k === 'string') : [];
+    if (items === null && photos === null && minutes === null && skip.length === 0) return [];
+    return [{ buildingId, items: items === null ? null : Math.round(items), photos: photos === null ? null : Math.round(photos),
+      minutes: minutes === null ? null : Math.min(minutes, 15), skip }];
+  });
+}
+
+const SKIP_LABEL: Record<string, string> = { san_thuong: 'sân thượng', nha_xe: 'nhà xe' };
+
+/** "3 việc · 3 ảnh · phút theo cỡ toà · bỏ nhà xe, sân thượng" */
+export function fullOverrideText(o: FullOverride): string {
+  const part = (value: number | null, unit: string) => value === null ? `${unit} theo cỡ toà` : `${value} ${unit}`;
+  const parts = [part(o.items, 'việc'), part(o.photos, 'ảnh'), part(o.minutes, 'phút')];
+  if (o.skip.length) parts.push(`bỏ ${o.skip.map((k) => SKIP_LABEL[k] ?? k).join(', ')}`);
+  return parts.join(' · ');
+}

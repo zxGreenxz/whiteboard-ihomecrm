@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T01:29:52.978Z",
+  "generatedAt": "2026-12-18T03:50:51.338Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -15390,7 +15390,7 @@
       "version": "20261217163902",
       "name": "kiem_tra_nha_theo_tang",
       "scheme": "timestamp14",
-      "sha256": "75552ba1f6bd3f02d72a8684980d4a04ff8677376cd59dd65c9b0c33ef17eec6",
+      "sha256": "6ed4b6ff5d5ee73268f629da81f6216314b7d2de8d2caae26d37770d584b4e5e",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [

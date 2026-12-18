@@ -1130,15 +1130,15 @@
       ]
     },
     "supabase/migrations/20261217163902_kiem_tra_nha_theo_tang.sql": {
-      "sha256": "75552ba1f6bd3f02d72a8684980d4a04ff8677376cd59dd65c9b0c33ef17eec6",
+      "sha256": "6ed4b6ff5d5ee73268f629da81f6216314b7d2de8d2caae26d37770d584b4e5e",
       "missingObjects": [
         "function:app_private.v5_full_checklist_v2"
       ],
       "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Bản phát hành đang chờ triển khai (luật kiểm tra nhà FULL theo tầng, chủ chốt 17/12/2026). Đối chiếu catalog production ngày 17–18/12/2026: hàm mới chưa có, năm hàm được thay vẫn đúng md5 thân gốc ghi trong khối $requires$. Migration đã chạy hai lượt trong ROLLBACK trên TEST và chạy thân hàm trên PGlite. Dùng forward lane đã review khi đủ điều kiện phát hành.",
+      "lyLe": "Bản phát hành đang chờ triển khai (luật kiểm tra nhà FULL theo tầng, chủ chốt 17/12/2026; mức riêng 481NVK chủ chốt 18/12/2026). Đối chiếu catalog production ngày 17–18/12/2026: hàm mới chưa có, năm hàm được thay vẫn đúng md5 thân gốc ghi trong khối $requires$. Migration đã chạy hai lượt trong ROLLBACK trên TEST và chạy thân hàm trên PGlite. Dùng forward lane đã review khi đủ điều kiện phát hành.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261217163902_kiem_tra_nha_theo_tang.sql:166",
+          "duong_dan": "supabase/migrations/20261217163902_kiem_tra_nha_theo_tang.sql:170",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.v5_full_checklist_v2("
         }
       ]

@@ -22,19 +22,27 @@ interface Item { key: string; label: string; required: boolean; done: boolean; k
 interface Reqs {
   rooms: number; size_idx: number; photos_min: number; dwell_min_seconds: number; items_min?: number;
   random_min?: number; items_required?: number; items_core?: number; random_count?: number; items_short?: number;
-  start_gps_required?: boolean; rules?: string;
+  start_gps_required?: boolean; rules?: string; override?: boolean; skip?: string[];
 }
 interface Started { session_id: string; type: string; status: string; checklist: Item[]; reqs: Reqs; started_at: string;
   start_check: { status: string; distance_m: number | null; enforced: boolean } | null }
 interface PgError { message: string; detail?: string; hint?: string }
 
+interface Rules { coverage_v5: Record<string, unknown> & { building_overrides: Record<string, unknown> };
+  system_v5: { config_version: number; audit: unknown[] } }
+// Mức riêng đã khai sẵn của một toà khác: migration phải giữ nguyên khi thêm 481NVK.
+const KEPT = "22222222-2200-4000-8000-0000000000aa";
+let nvk481 = "";
+let afterMigration: Rules;
+
 let seq = 0;
 async function building(opts: { rooms: number; floors?: number[]; deleted?: number; vacant?: number; coords?: boolean;
-  floorNames?: Record<number, string> }): Promise<string> {
+  floorNames?: Record<number, string>; name?: string; orgId?: string; removed?: boolean }): Promise<string> {
   seq += 1;
   const id = `22222222-2200-4000-8000-${String(seq).padStart(12, "0")}`;
   const coords = opts.coords === false ? "null,null" : `${LAT},${LNG}`;
-  await db.exec(`insert into buildings(id,organization_id,name,latitude,longitude) values ('${id}','${org}','T${seq}',${coords})`);
+  await db.exec(`insert into buildings(id,organization_id,name,latitude,longitude,deleted_at) values ('${id}','${opts.orgId ?? org}',
+    '${opts.name ?? `T${seq}`}',${coords},${opts.removed ? "now()" : "null"})`);
   const floors = opts.floors ?? [];
   for (let i = 0; i < opts.rooms; i += 1) {
     const floor = floors.length ? floors[i % floors.length] : 1;
@@ -98,7 +106,8 @@ beforeAll(async () => {
    updated_at timestamptz,created_at timestamptz default now());
  insert into salary_bonus_rules(organization_id,rules) values ('${org}', jsonb_build_object(
    'coverage_v5', jsonb_build_object('size_breaks','[10,20]'::jsonb,'dwell_min_minutes','[8,12,15]'::jsonb,
-     'photos_min','[4,5,7]'::jsonb,'building_overrides','{}'::jsonb,'full_interval_days',7),
+     'photos_min','[4,5,7]'::jsonb,'building_overrides',jsonb_build_object('${KEPT}',jsonb_build_object('skip','["nha_xe"]'::jsonb)),
+     'full_interval_days',7),
    'system_v5', jsonb_build_object('config_version',12,'audit','[]'::jsonb)));
  create function app_private.v5_salary_org_of_user_v1(uuid) returns uuid language sql as $$select '${org}'::uuid$$;
  create function app_private.v5_salary_config_for_org_v1(p uuid) returns jsonb language sql stable as
@@ -114,7 +123,8 @@ beforeAll(async () => {
    ELSE ROUND(6371000 * 2 * asin(sqrt(power(sin(radians(lat2 - lat1) / 2), 2) +
      cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lng2 - lng1) / 2), 2))))::int END $$;
  create function public.v5_tick_attendance(uuid,date,text,uuid,text) returns jsonb language sql as $$select '{"ticked":true}'::jsonb$$;
- create table buildings(id uuid primary key,organization_id uuid,name text,latitude double precision,longitude double precision);
+ create table buildings(id uuid primary key,organization_id uuid,name text,latitude double precision,longitude double precision,
+   deleted_at timestamptz);
  create table rooms(id uuid default gen_random_uuid(),building_id uuid,floor int,status text,deleted_at timestamptz);
  create table floors(id uuid default gen_random_uuid(),building_id uuid,floor_number int,name text,status text,
    created_at timestamptz default now());
@@ -140,8 +150,13 @@ beforeAll(async () => {
   await db.exec(`insert into inspection_sessions(id,user_id,building_id,type,status,session_date,checklist)
     values ('33333333-2200-4000-8000-000000000001','${me}','${legacy}','FULL','open',public.vn_local_date(now()),
     '[{"key":"tu_dien","label":"Tủ điện tổng / CB","required":true,"done":true}]')`);
+  // 481NVK: một toà đang dùng trong công ty của bộ luật; bản đã xoá mềm và toà cùng tên ở công ty khác không tính.
+  nvk481 = await building({ rooms: 10, floors: [1], name: "481NVK" });
+  await building({ rooms: 2, floors: [1], name: "481NVK", removed: true });
+  await building({ rooms: 2, floors: [1], name: "481 nvk", orgId: "bbbb0000-0000-4000-8000-000000000001" });
   await db.exec(migration);
   await db.exec(migration);
+  afterMigration = (await db.query<{ r: Rules }>("select rules r from salary_bonus_rules")).rows[0]!.r;
 }, 60_000);
 afterAll(async () => {
   await db.close();
@@ -158,7 +173,7 @@ describe("mức tối thiểu theo số phòng đang có", () => {
     for (const [rooms, idx, items, photos, dwell] of cases) {
       const b = await building({ rooms, floors: [1, 2], deleted: 3 });
       expect(await reqsOf(b)).toMatchObject({ rooms, size_idx: idx, items_min: items, photos_min: photos,
-        dwell_min_seconds: dwell, random_min: 1, start_gps_required: false });
+        dwell_min_seconds: dwell, random_min: 1, start_gps_required: false, override: false, skip: [] });
     }
   });
 
@@ -474,5 +489,116 @@ describe("ảnh nộp theo mục và thư mục của phiên", () => {
   it("phiên mở trước khi áp vẫn nộp được theo khoá mục cũ của nó", async () => {
     const legacy = "33333333-2200-4000-8000-000000000001";
     expect(await submit(legacy, "tu_dien", pathOf(legacy, "1-tu_dien.jpg"), "legacy-1")).toMatchObject({ accepted: true });
+  });
+});
+
+describe("mức riêng của toà (building_overrides)", () => {
+  const nvkOverride = () => afterMigration.coverage_v5.building_overrides[nvk481];
+  const useMigratedOverrides = () => setCoverage({ building_overrides: afterMigration.coverage_v5.building_overrides });
+  const keys = (items: Item[], kind: string) => items.filter((i) => i.kind === kind).map((i) => i.key);
+  const complete = async (id: string) =>
+    (await db.query<{ r: { status: string; missing?: string[] } }>("select public.complete_inspection($1) r", [id])).rows[0]!.r;
+  async function tick(s: Started, key: string) {
+    await photo(s.session_id, key, "ok");
+    await db.query(`update inspection_sessions set checklist=(select jsonb_agg(case when c->>'key'=$2 then c||'{"done":true}' else c end)
+      from jsonb_array_elements(checklist) c), photos_count=photos_count+1 where id=$1`, [s.session_id, key]);
+  }
+
+  it("migration đặt mức riêng cho đúng một 481NVK của công ty, giữ mức riêng toà khác, chạy lại không đổi", () => {
+    expect(nvkOverride()).toEqual({ items_min: 3, photos_min: 3, skip: ["nha_xe", "san_thuong"] });
+    expect(afterMigration.coverage_v5.building_overrides[KEPT]).toEqual({ skip: ["nha_xe"] });
+    // Toà đã xoá mềm và toà cùng tên ở công ty khác không được gắn.
+    expect(Object.keys(afterMigration.coverage_v5.building_overrides).sort()).toEqual([KEPT, nvk481].sort());
+    expect(afterMigration.system_v5.config_version).toBe(13);
+    expect(afterMigration.system_v5.audit).toHaveLength(1);
+  });
+
+  it("481NVK: hành lang tầng 1 + 2 mục ngẫu nhiên, 3 ảnh, phút theo cỡ toà; đủ 3 ảnh đúng mục thì đạt", async () => {
+    await useMigratedOverrides();
+    expect(await reqsOf(nvk481)).toMatchObject({ rooms: 10, size_idx: 1, items_min: 3, photos_min: 3, dwell_min_seconds: 720,
+      override: true, skip: ["nha_xe", "san_thuong"] });
+    const s = await start(nvk481, "FULL", NEAR);
+    expect(keys(s.checklist, "floor")).toEqual(["hanh_lang_t1"]);
+    expect(keys(s.checklist, "fixed")).toEqual([]);
+    expect(keys(s.checklist, "random")).toHaveLength(2);
+    expect(s.checklist).toHaveLength(3);
+    expect(s.reqs).toMatchObject({ items_min: 3, photos_min: 3, items_required: 3, items_core: 3, items_short: 0, override: true });
+
+    await db.query("update inspection_sessions set started_at=now()-interval '13 minutes' where id=$1", [s.session_id]);
+    const [first, second, third] = s.checklist;
+    await tick(s, first!.key);
+    await tick(s, second!.key);
+    const r = await complete(s.session_id);
+    expect(r.status).toBe("presence");
+    expect(r.missing).toEqual([third!.label, "Còn 1 ảnh nữa"]);
+    await tick(s, third!.key);
+    expect(await complete(s.session_id)).toMatchObject({ status: "passed" });
+  });
+
+  it("mức riêng có phòng trống: mục phòng trống thêm ngoài, số ảnh theo số mục bắt buộc", async () => {
+    const b = await building({ rooms: 10, floors: [1], vacant: 1 });
+    await setCoverage({ building_overrides: { [b]: { items_min: 3, photos_min: 3, skip: ["san_thuong", "nha_xe"] } } });
+    const s = await start(b, "FULL", NEAR);
+    expect(s.checklist.map((i) => i.kind)).toEqual(["floor", "random", "random", "vacant"]);
+    expect(s.reqs).toMatchObject({ photos_min: 4, items_required: 4 });
+  });
+
+  it("nâng QUICK lên FULL ở toà có mức riêng ra cùng mức", async () => {
+    await useMigratedOverrides();
+    const quick = await start(nvk481, "QUICK", "legacy");
+    expect(quick.reqs).toMatchObject({ items_min: 3, photos_min: 3, override: true });
+    const full = await start(nvk481, "FULL", NEAR);
+    expect(full.session_id).toBe(quick.session_id);
+    expect(full.checklist).toHaveLength(3);
+    expect(full.reqs).toMatchObject({ photos_min: 3, items_required: 3, override: true });
+    await db.query("delete from inspection_photos where session_id=$1", [full.session_id]);
+    await db.query("delete from inspection_sessions where id=$1", [full.session_id]);
+  });
+
+  it("chỉ ghi phút thì việc và ảnh theo cỡ toà; toà không có mức riêng không đổi", async () => {
+    const b = await building({ rooms: 12, floors: [1, 2] });
+    const plain = await building({ rooms: 12, floors: [1, 2] });
+    await setCoverage({ building_overrides: { [b]: { dwell_min_minutes: 5 } } });
+    expect(await reqsOf(b)).toMatchObject({ items_min: 10, photos_min: 10, dwell_min_seconds: 300, override: true, skip: [] });
+    expect(await reqsOf(plain)).toMatchObject({ items_min: 10, photos_min: 10, dwell_min_seconds: 720, override: false, skip: [] });
+  });
+
+  it("khoá sai kiểu bị bỏ qua; số kẹp ≥ 0, quá lớn không tràn, phút vẫn kẹp 15", async () => {
+    const b = await building({ rooms: 12, floors: [1, 2] });
+    await setCoverage({ building_overrides: { [b]: { items_min: "3", photos_min: null, dwell_min_minutes: [5], skip: "nha_xe" } } });
+    expect(await reqsOf(b)).toMatchObject({ items_min: 10, photos_min: 10, dwell_min_seconds: 720, override: false, skip: [] });
+    expect(keys(await checklistOf(b), "fixed")).toEqual(["san_thuong", "nha_xe"]);
+
+    await setCoverage({ building_overrides: { [b]: { items_min: -4, photos_min: 1e12, dwell_min_minutes: 99, skip: [1, "nha_xe", null] } } });
+    expect(await reqsOf(b)).toMatchObject({ items_min: 0, photos_min: 1000, dwell_min_seconds: 900, override: true, skip: ["nha_xe"] });
+    // items_min 0 vẫn giữ mọi mục bắt buộc và ít nhất random_min mục ngẫu nhiên.
+    const items = await checklistOf(b);
+    expect(keys(items, "fixed")).toEqual(["san_thuong"]);
+    expect(keys(items, "random")).toHaveLength(1);
+
+    await setCoverage({ building_overrides: { [b]: "3" } });
+    expect(await reqsOf(b)).toMatchObject({ items_min: 10, override: false });
+  });
+
+  it("migration không gắn mức riêng khi tên 481NVK khớp 0 hoặc 2 toà đang dùng", async () => {
+    const block = migration.match(/UPDATE public\.salary_bonus_rules r\n[\s\S]*?\? 'items_min'\);/)![0];
+    const saved = (await db.query<{ r: unknown }>("select rules r from salary_bonus_rules")).rows[0]!.r;
+    const reset = () => db.query(`update salary_bonus_rules set rules=jsonb_set(rules,'{coverage_v5}',
+      (rules->'coverage_v5') - 'items_min' || '{"building_overrides":{}}'::jsonb)`);
+    const overrides = async () => (await db.query<{ o: Record<string, unknown> }>(
+      "select rules->'coverage_v5'->'building_overrides' o from salary_bonus_rules")).rows[0]!.o;
+    const twin = await building({ rooms: 3, floors: [1], name: " 481nvk " });
+    try {
+      await reset();
+      await db.exec(block);
+      expect(await overrides()).toEqual({});
+      await db.query("update buildings set deleted_at=now() where id=$1 or id=$2", [twin, nvk481]);
+      await reset();
+      await db.exec(block);
+      expect(await overrides()).toEqual({});
+    } finally {
+      await db.query("update buildings set deleted_at=null where id=$1", [nvk481]);
+      await db.query("update salary_bonus_rules set rules=$1::jsonb", [JSON.stringify(saved)]);
+    }
   });
 });
