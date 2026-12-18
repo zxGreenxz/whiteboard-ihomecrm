@@ -1128,41 +1128,6 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
-    },
-    "supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql": {
-      "sha256": "64eec859f63f828e6a4dcf08794d4dbb96662be985fd53f41030623fdead5927",
-      "missingObjects": [
-        "table:app_private.work_sale_marks",
-        "table:app_private.work_decor_seed",
-        "table:app_private.work_room_state",
-        "table:app_private.work_crew_link",
-        "table:app_private.work_crew_file"
-      ],
-      "ketLuan": "Chưa áp",
-      "lyLe": "Bản mới có trong nhánh này, chờ sao lưu và migrate:forward. TEST đã nạp hai lần và chạy kịch bản trong ROLLBACK. Chỉ đánh dấu đã áp sau khi khớp biên nhận và catalog.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql:44",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.work_sale_marks ("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql:47",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.work_decor_seed ("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql:50",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.work_room_state ("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql:344",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.work_crew_link ("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql:348",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.work_crew_file ("
-        }
-      ],
-      "anhHuongThat": "Thiếu bảng mới trên production đến khi phát hành. Chưa chọn nhân viên hoặc khởi tạo quy tắc lương."
     }
   }
 }

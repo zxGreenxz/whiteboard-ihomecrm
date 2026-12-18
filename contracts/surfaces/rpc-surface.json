@@ -2,47 +2,22 @@
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
     "sourceCallSites": 3459,
-    "catalogFunctions": 1766,
+    "catalogFunctions": 1770,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 470,
+    "calledRpcs": 474,
     "byRisk": {
-      "normal": 363,
+      "normal": 367,
       "financial": 106,
       "infrastructure": 1
     },
-    "securityDefiner": 439
+    "securityDefiner": 443
   },
-  "missingOnServer": [
-    {
-      "name": "crew_link_v1",
-      "callers": [
-        "src/lib/workBook.ts"
-      ]
-    },
-    {
-      "name": "crew_work_v1",
-      "callers": [
-        "src/lib/workBook.ts"
-      ]
-    },
-    {
-      "name": "work_book_v1",
-      "callers": [
-        "src/lib/workBook.ts"
-      ]
-    },
-    {
-      "name": "work_record_v1",
-      "callers": [
-        "src/lib/workBook.ts"
-      ]
-    }
-  ],
+  "missingOnServer": [],
   "rpcs": {
     "accept_organization_invitation_v1": {
       "definitions": [
@@ -1869,6 +1844,46 @@
       ],
       "callers": [
         "src/hooks/useSaleBonus.ts"
+      ],
+      "risk": "normal"
+    },
+    "crew_link_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_crew uuid, p_issue boolean",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workBook.ts"
+      ],
+      "risk": "normal"
+    },
+    "crew_work_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_token text, p_action text, p_job uuid DEFAULT NULL::uuid, p_path text DEFAULT NULL::text, p_note text DEFAULT NULL::text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "anon",
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workBook.ts"
       ],
       "risk": "normal"
     },
@@ -8675,6 +8690,44 @@
       ],
       "callers": [
         "src/lib/workAI.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_book_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_day date, p_user uuid DEFAULT NULL::uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workBook.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_record_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_action text, p_data jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workBook.ts"
       ],
       "risk": "normal"
     },
