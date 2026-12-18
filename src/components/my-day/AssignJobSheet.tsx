@@ -1,11 +1,12 @@
+import { timeLeft, type Book } from "@/lib/workBook";
 import { useState } from "react";
 import { useBuildingDuties } from "@/hooks/staff-day/useBuildingDuties";
 import { useCreateJob } from "@/hooks/useJobs";
 import { BottomSheet } from "./BottomSheet";
 
-type Props = { person: string; name: string; day: string; onClose: () => void };
+type Props = { workload?: Book["load"]; person: string; name: string; day: string; onClose: () => void };
 
-export function AssignJobSheet({ person, name, day, onClose }: Props) {
+export function AssignJobSheet({ person, name, day, onClose, workload }: Props) {
   const duties = useBuildingDuties(true);
   const create = useCreateJob();
   const [title, setTitle] = useState("");
@@ -16,6 +17,7 @@ export function AssignJobSheet({ person, name, day, onClose }: Props) {
   const ready = !!title.trim() && allowed && !create.isPending;
   return (
     <BottomSheet open title={"Giao việc cho " + name} busy={create.isPending} onClose={onClose}>
+      {workload && <p className="mx-4 rounded-lg bg-teal-50 p-3 text-sm text-teal-900">{timeLeft(workload.minutes,workload)} theo định mức · {workload.stops} toà · {workload.open} việc đang mở</p>}
       <form className="space-y-4 p-4" onSubmit={(event) => {
         event.preventDefault();
         if (!ready) return;

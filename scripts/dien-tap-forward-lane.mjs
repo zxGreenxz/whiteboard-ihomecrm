@@ -126,6 +126,26 @@ export function chonFileForwardLane(tenTrenDia, cutoff) {
     .sort();
 }
 
+export const workAIFile = "20261218163344_hom_nay_ai_va_phan_cong_zalo.sql";
+// Chỉ trên đích diễn tập đã qua chanProduction. Đo lỗi thật trước, sau đó replay
+// nguyên file với marker TEST trong một DB rỗng để có đủ bảng cho các bản kế tiếp.
+export function workAIFixture(source, stop, ledger) {
+  const sql = source.replaceAll("\r\n", "\n");
+  const sha = createHash("sha256").update(sql).digest("hex");
+  if (sha !== "947b918813caa07193867f9152449bcb455f98c7398661b4387e8ab8de1a8901"
+      || stop.ten !== workAIFile || stop.ok || !ledger[workAIFile]
+      || !doiChieuKyVong([stop], { [workAIFile]: ledger[workAIFile] }).dat)
+    throw Error("Sai nguồn hoặc điểm dừng AI");
+  return [
+    "CREATE SCHEMA test_env;",
+    "CREATE TABLE test_env.danh_dau(ref text);",
+    sql,
+    "DROP TABLE test_env.danh_dau;",
+    "DROP SCHEMA test_env;",
+    "DO $$ BEGIN IF to_regclass('app_private.work_ai_queue') IS NULL OR to_regprocedure('app_private.work_ai_day_v1(uuid,uuid,date)') IS NULL THEN RAISE EXCEPTION 'Thiếu dữ liệu nền AI'; END IF; END $$;",
+  ].join("\n");
+}
+
 function dauLoi(stderr) {
   const dong = String(stderr || "").split(/\r?\n/).find((l) => /ERROR|FATAL/.test(l));
   return (dong || String(stderr || "").trim().split(/\r?\n/)[0] || "(không có stderr)").slice(0, 220);
@@ -331,7 +351,19 @@ function main(argv) {
       console.error(`❌ Migration dựng đầu vào scenario phải chạy sạch, kể cả ngoài --moc: ${ten}: ${dauLoi(r.stderr)}`);
       return 1;
     }
-    ketQua.push({ ten, ok: r.status === 0, stderr: String(r.stderr || "") });
+    const stop = { ten, ok: r.status === 0, stderr: String(r.stderr || "") };
+    ketQua.push(stop);
+    if (ten === workAIFile && !stop.ok) {
+      try {
+        const input = workAIFixture(readFileSync(join(MIGRATIONS, ten), "utf8"), stop, kyVong);
+        const rebuilt = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], { ...psqlOptions, input });
+        if (rebuilt.status !== 0) throw Error(dauLoi(rebuilt.stderr));
+        console.log("→ AI giữ nguyên lỗi thiếu cron. Replay lần hai theo chế độ TEST đã dựng bảng và hàm, không tạo lịch.");
+      } catch (error) {
+        console.error("❌ Không dựng lại được AI sau lỗi cron", error.message);
+        return 1;
+      }
+    }
   }
 
   const { dat, dong } = doiChieuKyVong(ketQua, kyVong, phamVi);

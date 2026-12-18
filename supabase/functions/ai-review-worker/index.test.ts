@@ -122,3 +122,11 @@ Deno.test("Một vé nội bộ nhận đúng một việc, kết quả không g
   );
   check(calls.length === 3 && r.status === 204 && (await r.text()) === "");
 });
+
+Deno.test("Lý do dời giới hạn ba mức và không có trường quyết định hộ chủ", () => {
+  for (const verdict of ["hop_ly", "can_xem", "khong_hop_ly"]) {
+    const result=validate("reason",{verdict, note:"Cần ngày hẹn",owner_decision:"REJECTED"},{});
+    check(result.verdict===verdict && !("owner_decision" in result));
+  }
+  rejects(()=>validate("reason",{verdict:"pass",note:"Không đúng loại"},{}));
+});
