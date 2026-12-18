@@ -21,6 +21,7 @@ DECLARE
   m date;
   pass int := 0;
   err text;
+  pair record;
 BEGIN
   IF to_regclass('test_env.danh_dau') IS NULL OR NOT EXISTS (
     SELECT 1 FROM public.organizations WHERE id = org AND is_demo
@@ -42,6 +43,21 @@ BEGIN
    WHERE b.organization_id = org AND b.deleted_at IS NULL AND NOT COALESCE(b.is_virtual, false) AND b.status = 'ACTIVE'
      AND bc.rooms_total > 0
    ORDER BY b.name LIMIT 1;
+
+  -- B3. So quyền từng cặp người và toà với hàm gốc trên cùng bản TEST.
+  IF has_function_privilege('authenticated','app_private.duty_can_view_v1(uuid,uuid)','EXECUTE')
+     OR has_function_privilege('anon','app_private.duty_can_view_v1(uuid,uuid)','EXECUTE') THEN
+    RAISE EXCEPTION 'B3: helper nội bộ bị cấp quyền'; END IF;
+  FOR pair IN SELECT m.user_id, b.id FROM public.organization_memberships m
+    JOIN public.buildings b ON b.organization_id=m.organization_id
+    WHERE app_private.org_active_member_v1(m.organization_id,m.user_id) AND b.deleted_at IS NULL
+  LOOP
+    PERFORM set_config('request.jwt.claim.sub',pair.user_id::text,true);
+    PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',pair.user_id,'role','authenticated')::text,true);
+    IF app_private.duty_can_view_v1(pair.user_id,pair.id) IS DISTINCT FROM public.can_access_building(pair.id) THEN
+      RAISE EXCEPTION 'B3: lệch quyền xem toà';
+    END IF;
+  END LOOP;
 
   -- L1. Lịch ngày làm khớp vn_workdays_for_org_v1 trên 24 tháng, cho DEMO và mọi công ty có ngày lễ.
   FOR m IN SELECT generate_series(date '2026-01-01', date '2027-12-01', interval '1 month')::date LOOP

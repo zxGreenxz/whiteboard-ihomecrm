@@ -42,6 +42,7 @@ BEGIN
     OR to_regprocedure('app_private.ie_actor_is_company_owner_v1(uuid,uuid)') IS NULL
     OR to_regprocedure('app_private.org_active_member_v1(uuid,uuid)') IS NULL
     OR to_regprocedure('public.vn_local_date(timestamp with time zone)') IS NULL
+    OR to_regprocedure('public.can_access_building(uuid)') IS NULL
     OR to_regprocedure('public.is_super_admin()') IS NULL THEN
     RAISE EXCEPTION 'nguoi_phu_trach_toa_requires_missing' USING ERRCODE = '55000';
   END IF;
@@ -109,6 +110,121 @@ GRANT SELECT ON public.building_duty_events TO service_role;
 -- ---------------------------------------------------------------------------
 -- 2. Helper cho bộ sinh việc (không cần JWT)
 -- ---------------------------------------------------------------------------
+-- can_access_building (1ededbc6) cho đích nhận, không thay JWT của người gọi.
+-- is_admin = is_super_admin. Nhánh thường giữ nguyên truy vấn can_v3 (78cccfe4) với
+-- p_manager thay cho auth.uid(). Kiểm lại đối chiếu khi đổi luật (test-nguoi-phu-trach-lich-live).
+CREATE OR REPLACE FUNCTION app_private.duty_can_view_v1(p_manager uuid, p_building uuid)
+RETURNS boolean
+LANGUAGE plpgsql STABLE STRICT SECURITY INVOKER
+SET search_path = ''
+AS $fn$
+DECLARE
+  p_permission_key constant text := 'buildings.view';
+  p_cashbook constant uuid := NULL;
+BEGIN
+  -- Lấy đúng công ty của toà. Tư cách thành viên đang hiệu lực cũng bao gồm điều kiện sandbox.
+  IF NOT EXISTS (SELECT 1 FROM public.buildings b WHERE b.id = p_building
+      AND app_private.org_active_member_v1(b.organization_id, p_manager)) THEN RETURN false; END IF;
+  IF EXISTS (SELECT 1 FROM public.super_admins WHERE user_id = p_manager) THEN
+    RETURN NOT EXISTS (SELECT 1 FROM public.buildings b WHERE b.id = p_building
+                       AND b.user_id = ANY (public.demo_user_ids()));
+  END IF;
+  RETURN (
+    select exists (
+      select 1
+        from public.permission_definitions pd
+        join public.organization_memberships m
+          on m.user_id = p_manager
+         and m.status = 'ACTIVE'
+         and coalesce(m.valid_from, '-infinity'::timestamptz) <= now()
+         and (m.valid_to is null or m.valid_to > now())
+        join public.organizations o
+          on o.id = m.organization_id and o.status = 'ACTIVE'
+       where pd.key = p_permission_key
+         and pd.permission_domain = 'TENANT'
+         and pd.is_active
+         and not ('BUILDING' = any(pd.required_dimensions) and p_building is null)
+         and not ('CASHBOOK' = any(pd.required_dimensions) and p_cashbook is null)
+         and (p_building is null or exists (
+               select 1 from public.buildings b
+                where b.id = p_building and b.organization_id = m.organization_id))
+         and (p_cashbook is null or exists (
+               select 1 from public.accounts a
+                where a.id = p_cashbook and a.organization_id = m.organization_id
+                  and a.deleted_at is null))
+         and not exists (
+           select 1 from app_private.tenant_emergency_denies d
+            where d.organization_id = m.organization_id
+              and (d.permission_key is null or d.permission_key = p_permission_key)
+              and d.active_from <= now()
+              and (d.expires_at is null or d.expires_at > now()))
+         and not exists (
+           select 1
+             from public.member_permission_overrides ov
+             join public.member_override_scopes mos on mos.override_id = ov.id
+             join public.authorization_scopes s on s.id = mos.scope_id
+            where ov.membership_id = m.id and ov.permission_key = p_permission_key
+              and ov.effect = 'DENY' and ov.revoked_at is null
+              and (ov.expires_at is null or ov.expires_at > now())
+              and app_private.scope_covers_v3(s.scope_type, s.building_id, s.cashbook_id, s.area_id,
+                                              m.organization_id, p_building, p_cashbook))
+         and not exists (
+           select 1
+             from public.role_bindings rb
+             join public.role_permissions rp
+               on rp.role_id = rb.role_id and rp.organization_id = rb.organization_id
+              and rp.permission_key = p_permission_key and rp.effect = 'DENY'
+             join public.role_binding_scopes rbs on rbs.role_binding_id = rb.id
+             join public.authorization_scopes s on s.id = rbs.scope_id
+            where rb.membership_id = m.id and rb.valid_to is null
+              and app_private.scope_covers_v3(s.scope_type, s.building_id, s.cashbook_id, s.area_id,
+                                              m.organization_id, p_building, p_cashbook))
+         and (not pd.requires_cashbook_possession or (
+               p_cashbook is not null and exists (
+                 select 1 from public.cashbook_possession_bindings cp
+                  where cp.membership_id = m.id and cp.cashbook_id = p_cashbook
+                    and cp.possession_kind = any(pd.accepted_possession_kinds)
+                    and cp.valid_from <= now()
+                    and (cp.valid_to is null or cp.valid_to > now()))))
+         and (
+           exists (
+             select 1
+               from public.member_permission_overrides ov
+               join public.member_override_scopes mos on mos.override_id = ov.id
+               join public.authorization_scopes s on s.id = mos.scope_id
+              where ov.membership_id = m.id and ov.permission_key = p_permission_key
+                and ov.effect = 'ALLOW' and ov.revoked_at is null
+                and (ov.expires_at is null or ov.expires_at > now())
+                and s.scope_type = any(pd.scope_kinds)
+                and case when pd.requires_cashbook_possession
+                         then s.scope_type = 'CASHBOOK' and s.cashbook_id = p_cashbook
+                         else app_private.scope_covers_v3(s.scope_type, s.building_id, s.cashbook_id,
+                                s.area_id, m.organization_id, p_building, p_cashbook) end)
+           or exists (
+             select 1
+               from public.role_bindings rb
+               join public.role_permissions rp
+                 on rp.role_id = rb.role_id and rp.organization_id = rb.organization_id
+                and rp.permission_key = p_permission_key and rp.effect = 'ALLOW'
+               join public.organization_roles orl
+                 on orl.id = rb.role_id and coalesce(orl.status,'ACTIVE') = 'ACTIVE'
+               join public.role_binding_scopes rbs on rbs.role_binding_id = rb.id
+               join public.authorization_scopes s on s.id = rbs.scope_id
+              where rb.membership_id = m.id
+                and coalesce(rb.valid_from, '-infinity'::timestamptz) <= now()
+                and (rb.valid_to is null or rb.valid_to > now())
+                and s.scope_type = any(pd.scope_kinds)
+                and case when pd.requires_cashbook_possession
+                         then s.scope_type = 'CASHBOOK' and s.cashbook_id = p_cashbook
+                         else app_private.scope_covers_v3(s.scope_type, s.building_id, s.cashbook_id,
+                                s.area_id, m.organization_id, p_building, p_cashbook) end)
+         )
+    )
+  );
+END
+$fn$;
+REVOKE ALL ON FUNCTION app_private.duty_can_view_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Người phụ trách toà. NULL khi chưa giao, toà loại trừ hoặc chưa có dòng.
 CREATE OR REPLACE FUNCTION app_private.building_manager_v1(p_building uuid)
 RETURNS uuid
@@ -118,7 +234,9 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $fn$
   SELECT d.manager_user_id FROM public.building_duties d
-  WHERE d.building_id = p_building AND NOT d.excluded;
+  WHERE d.building_id = p_building AND NOT d.excluded
+    AND app_private.org_active_member_v1(d.organization_id, d.manager_user_id)
+    AND app_private.duty_can_view_v1(d.manager_user_id, d.building_id);
 $fn$;
 
 -- Toà loại trừ: không sinh việc nào, không ra lượt kiểm tra.
@@ -186,7 +304,8 @@ WITH real_building AS (
   INSERT INTO public.building_duties AS d
     (building_id, organization_id, manager_user_id, cleaning_crew_id, excluded, excluded_reason, version)
   SELECT r.id, r.organization_id,
-         CASE WHEN e.building_id IS NULL THEN c.only_user END,
+         CASE WHEN e.building_id IS NULL AND app_private.duty_can_view_v1(c.only_user, r.id)
+              THEN c.only_user END,
          CASE WHEN e.building_id IS NOT NULL THEN NULL
               ELSE (SELECT k.id FROM crew k WHERE k.organization_id = r.organization_id AND k.code =
                       CASE WHEN r.code IN ('331PHI', '111PVC') THEN 'VS-1'
@@ -304,6 +423,10 @@ BEGIN
   END IF;
   IF p_manager IS NOT NULL AND NOT app_private.org_active_member_v1(v_org, p_manager) THEN
     RAISE EXCEPTION 'Người phụ trách phải là thành viên đang làm của công ty' USING ERRCODE = '22023', HINT = 'building_duty_invalid';
+  END IF;
+  IF p_manager IS NOT NULL AND NOT app_private.duty_can_view_v1(p_manager, p_building) THEN
+    RAISE EXCEPTION 'Người được chọn chưa có quyền xem toà này. Hãy cấp quyền hoặc chọn người khác.'
+      USING ERRCODE = '22023', HINT = 'building_duty_invalid';
   END IF;
   IF p_crew IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM public.cleaning_crews c WHERE c.id = p_crew AND c.organization_id = v_org) THEN

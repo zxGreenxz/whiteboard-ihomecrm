@@ -6,7 +6,7 @@
 -- (chưa FULL lại) thì cùng khoá ⇒ chạy lại bao nhiêu lần, bao nhiêu ngày cũng chỉ một việc. Không giới hạn số việc
 -- một ngày; toà lâu chưa FULL nhất xếp trước.
 --
--- «ĐẾN HẠN» = đúng luật của public.v5_route_candidates bản D1A (20261218092728, md5 881e148f910a33eaf8c5b5ebd4c8f657):
+-- «ĐẾN HẠN» = đúng luật của public.v5_route_candidates bản D1A (20261218092728, md5 ce144cb9b6ad55eb0508f83184ffb2bf):
 --   nhịp  = toà ở công ty có chu kỳ đội vận hành (mã công ty #620) và người phụ trách thuộc đội ngày đó
 --           ⇒ LEAST(6, coverage_v5.full_interval_days hoặc 6); còn lại ⇒ full_interval_days hoặc 7;
 --   hạn kỳ = GREATEST(nhịp, org_next_workday_v1(ngày FULL gần nhất + nhịp) − ngày FULL gần nhất) (hạn rơi ngày nghỉ
@@ -118,7 +118,7 @@ BEGIN
   WITH base AS (
     SELECT b.id AS bid,
            b.name::text AS bname,
-           (SELECT d.manager_user_id FROM public.building_duties d WHERE d.building_id = b.id) AS duty_manager,
+           app_private.building_manager_v1(b.id) AS duty_manager,
            (SELECT max(s.session_date) FROM public.inspection_sessions s
              WHERE s.building_id = b.id AND s.type = 'FULL' AND s.status = 'passed' AND s.session_date <= p_day) AS last_full
       FROM public.buildings b
@@ -295,7 +295,7 @@ BEGIN
      ORDER BY j.id
        FOR UPDATE OF j SKIP LOCKED
   LOOP
-    v_mgr := (SELECT d.manager_user_id FROM public.building_duties d WHERE d.building_id = r.bid AND NOT d.excluded);
+    v_mgr := app_private.building_manager_v1(r.bid);
     IF v_mgr IS NOT NULL AND app_private.org_active_member_v1(p_org, v_mgr) THEN
       v_hold := CASE WHEN r.deadline IS NOT NULL
                        AND app_private.staff_on_leave_v1(v_mgr, (r.deadline AT TIME ZONE v_tz)::date) THEN 'LEAVE' END;

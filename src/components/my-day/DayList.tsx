@@ -173,18 +173,19 @@ type Props = {
 function TaskLine({
   row: r,
   paired,
+  todayMode = false,
   me,
   today,
   minute,
   busy,
   inspect,
-}: Omit<Props, "rows"> & { row: WorkRow; paired?: Visit }) {
+}: Omit<Props, "rows"> & { row: WorkRow; paired?: Visit; todayMode?: boolean }) {
   const quick = canFinish(r, me, today) && r.ticket?.sys_type?.system_key !== "kiem_tra_nha";
   const late = isOverdue(r, today, minute);
   const state = r.item?.state;
   const who = r.group;
   const status = quick
-    ? "Đã hoàn thành"
+    ? todayMode ? "Xong" : "Đã hoàn thành"
     : r.finished
       ? state === "cancelled"
         ? states.cancelled
@@ -222,7 +223,7 @@ function TaskLine({
           "grid min-h-11 w-10 shrink-0 place-items-center " + styles[who][0]
         }
         aria-label={
-          (quick ? "Đã hoàn thành " : r.finished ? "Xem kết quả " : "Xử lý ") +
+          (quick ? (todayMode ? "Đánh dấu xong " : "Đã hoàn thành ") : r.finished ? "Xem kết quả " : "Xử lý ") +
           r.title
         }
         onClick={() => inspect(r, true)}
@@ -337,7 +338,7 @@ export function TodayList({ rows, visits, max, ...props }: Props & { visits: Vis
       .filter(Boolean).join(" · ");
     return <div key={r.key}>
       {label && <p className={"mb-1 text-xs font-semibold " + (r.urgent ? "text-rose-700" : "text-slate-600")}>{label}</p>}
-      <TaskLine row={r} {...props} inspect={inspect} />
+      <TaskLine row={r} todayMode {...props} inspect={inspect} />
     </div>;
   };
   const canAct = selected?.ticket && canFinish(selected, props.me, props.today) && selected.ticket.sys_type?.system_key !== "kiem_tra_nha";

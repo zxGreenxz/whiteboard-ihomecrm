@@ -3,13 +3,13 @@
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "serverVersion": "17.6",
-  "capturedAt": "2026-12-18T10:53:42.019Z",
-  "catalogFingerprint": "fea59a04a16018b94eae9da7032a36da6fd864755ffbf3a866557ad394999c1d",
+  "capturedAt": "2026-12-18T15:12:59.187Z",
+  "catalogFingerprint": "8ba81ac739b4d07408b28c073dd714efd941271ca181b6dff9084b4b7fdf9b2b",
   "counts": {
     "logicalTables": 296,
     "childPartitions": 92,
     "views": 12,
-    "functions": 3047,
+    "functions": 3048,
     "securityDefinerFunctions": 2202,
     "enums": 30,
     "realtimeTables": 29

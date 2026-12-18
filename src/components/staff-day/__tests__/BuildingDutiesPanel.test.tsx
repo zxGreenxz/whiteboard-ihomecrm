@@ -138,6 +138,8 @@ describe("useBuildingDuties — module thật", () => {
     const real = await vi.importActual<typeof import("@/hooks/staff-day/useBuildingDuties")>(
       "@/hooks/staff-day/useBuildingDuties",
     );
+    const denied = { code: "22023", hint: "building_duty_invalid", message: "Chưa có quyền xem toà." };
+    expect(real.buildingDutyErrorMessage(denied, "x")).toBe(denied.message);
     expect(real.buildingDutyErrorMessage({ code: "PT409" }, "x")).toContain("tải lại");
     expect(real.buildingDutyErrorMessage({ code: "42501" }, "x")).toContain("Chỉ chủ công ty");
     expect(real.buildingDutiesSchema.parse(data).buildings).toHaveLength(3);

@@ -236,6 +236,24 @@ CREATE TRIGGER z20_jobs_delete_guard BEFORE DELETE ON public.jobs FOR EACH ROW
 -- ---------------------------------------------------------------------------
 -- 5. Người nhận việc dời việc
 -- ---------------------------------------------------------------------------
+-- Huỷ yêu cầu đã mất hiệu lực. Không ghi giả quyết định của chủ.
+CREATE OR REPLACE FUNCTION app_private.job_expire_postpone_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $fn$
+BEGIN
+  UPDATE public.job_deadline_changes
+     SET status='REJECTED'
+   WHERE job_id=NEW.id AND organization_id=NEW.organization_id AND status='PENDING_OWNER';
+  RETURN NULL;
+END
+$fn$;
+REVOKE ALL ON FUNCTION app_private.job_expire_postpone_v1() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS z30_job_expire_postpone ON public.jobs;
+CREATE TRIGGER z30_job_expire_postpone AFTER UPDATE OF status, deadline, assignee_id ON public.jobs
+  FOR EACH ROW WHEN (OLD.deadline IS DISTINCT FROM NEW.deadline OR OLD.status IS DISTINCT FROM NEW.status
+                    OR OLD.assignee_id IS DISTINCT FROM NEW.assignee_id)
+  EXECUTE FUNCTION app_private.job_expire_postpone_v1();
+
 CREATE OR REPLACE FUNCTION public.postpone_job_v1(
   p_job uuid,
   p_to date,
@@ -257,7 +275,7 @@ DECLARE
   v_tz text;
   v_today date;
   v_cur date;
-  v_reason text := NULLIF(pg_catalog.btrim(COALESCE(p_reason, '')), '');
+  v_reason text := NULLIF(pg_catalog.regexp_replace(COALESCE(p_reason, ''), '^[[:space:] ]+|[[:space:] ]+$', '', 'g'), '');
   v_group text := COALESCE(NULLIF(pg_catalog.btrim(COALESCE(p_reason_group, '')), ''), 'OTHER');
   v_new timestamptz;
   v_seq integer;
@@ -268,9 +286,9 @@ BEGIN
     RAISE EXCEPTION 'Cần đăng nhập để dời việc.' USING ERRCODE = '42501', HINT = 'job_rule:not_signed_in';
   END IF;
   SELECT j.id, j.organization_id, j.assignee_id, j.status, j.updated_at, j.priority, j.deadline, j.postpone_count,
-         t.system_key
+         j.job_type_id
     INTO v_job
-    FROM public.jobs j LEFT JOIN public.job_types t ON t.id = j.job_type_id
+    FROM public.jobs j
    WHERE j.id = p_job FOR UPDATE OF j;
   IF NOT FOUND OR v_job.assignee_id IS DISTINCT FROM v_uid OR v_job.organization_id IS NULL
      OR NOT app_private.org_active_member_v1(v_job.organization_id, v_uid) THEN
@@ -289,7 +307,7 @@ BEGIN
     RAISE EXCEPTION 'Việc gấp không dời được. Làm trong hôm nay, hoặc gửi chủ xem để chủ đổi hạn.'
       USING ERRCODE = 'P0001', HINT = 'job_rule:postpone_urgent';
   END IF;
-  IF v_job.system_key = 'kiem_tra_nha' THEN
+  IF app_private.job_is_inspection_v1(p_job, v_job.organization_id, v_job.job_type_id) THEN
     RAISE EXCEPTION 'Việc kiểm tra nhà không dời được. Không làm được thì bấm Báo vướng.'
       USING ERRCODE = 'P0001', HINT = 'job_rule:postpone_inspection';
   END IF;
@@ -391,6 +409,9 @@ DECLARE
   v_status text;
   v_decision text;
 BEGIN
+  -- Cùng thứ tự khoá với trigger hết hiệu lực (việc trước, lịch sử sau).
+  PERFORM 1 FROM public.jobs j JOIN public.job_deadline_changes c ON c.job_id=j.id AND c.organization_id=j.organization_id
+    WHERE c.id=p_change AND app_private.ie_actor_is_company_owner_v1(j.organization_id, v_uid) FOR UPDATE OF j;
   SELECT c.id, c.organization_id, c.job_id, c.kind, c.status, c.old_deadline, c.new_deadline, c.owner_decision
     INTO v_c FROM public.job_deadline_changes c WHERE c.id = p_change FOR UPDATE;
   IF v_uid IS NULL OR NOT FOUND
@@ -405,6 +426,9 @@ BEGIN
   END IF;
   IF v_note IS NOT NULL AND char_length(v_note) > 500 THEN
     RAISE EXCEPTION 'Ghi chú dài quá 500 ký tự.' USING ERRCODE = '22023', HINT = 'job_rule:invalid';
+  END IF;
+  IF v_c.status = 'REJECTED' AND v_c.owner_decision IS NULL THEN
+    RAISE EXCEPTION 'Yêu cầu dời đã hết hiệu lực. Tải lại để xem.' USING ERRCODE='PT409', HINT='job_rule:stale';
   END IF;
   IF v_c.owner_decision IS NOT NULL OR v_c.status = 'REJECTED' THEN
     RAISE EXCEPTION 'Lần dời này đã được quyết. Tải lại để xem.' USING ERRCODE = 'PT409', HINT = 'job_rule:postpone_decided';
@@ -462,7 +486,7 @@ AS $fn$
 DECLARE
   v_uid uuid := auth.uid();
   v_job record;
-  v_reason text := NULLIF(pg_catalog.btrim(COALESCE(p_reason, '')), '');
+  v_reason text := NULLIF(pg_catalog.regexp_replace(COALESCE(p_reason, ''), '^[[:space:] ]+|[[:space:] ]+$', '', 'g'), '');
   v_seq integer;
   v_change uuid;
   v_after record;
@@ -542,7 +566,7 @@ BEGIN
              j.original_deadline, j.postpone_count, j.assignee_id, j.building_id, j.room_id,
              b.name AS building_name, r.name AS room_name, pa.full_name AS actor_name,
              (SELECT count(*) FROM public.job_deadline_changes c2
-               WHERE c2.job_id = c.job_id AND c2.kind = 'POSTPONE' AND c2.seq <= c.seq) AS postpone_no,
+               WHERE c2.job_id = c.job_id AND c2.kind = 'POSTPONE' AND (c2.seq = c.seq OR (c2.seq < c.seq AND c2.status = 'APPLIED'))) AS postpone_no,
              CASE WHEN c.status = 'PENDING_OWNER' THEN 'FOURTH_REQUEST'
                   WHEN c.status = 'APPLIED' AND c.owner_decision IS NULL AND c.ai_verdict IS NULL THEN 'WAITING_REVIEW'
                   ELSE 'DONE' END AS review_state

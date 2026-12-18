@@ -390,6 +390,7 @@ beforeAll(async () => {
   await today("2026-12-18");
   await db.exec(D1B);
   await db.exec(LICH);
+  await db.exec(readFileSync("scripts/tests/fixture-duty-permissions.sql", "utf8"));
   await db.exec(DUTY);
   await db.exec(ROUTE);
   // Người phụ trách theo ca thử (ghi thẳng như chủ đã chọn trên màn).
@@ -973,8 +974,9 @@ describe("tin tóm tắt buổi sáng", () => {
 });
 
 // Review đợt 1, S2: việc chủ đóng / máy đóng (system_close_reason) mang status COMPLETED nhưng không ai làm — không được
-// tính là việc xong, không làm mới lần ghé toà. Migration 20261218123927 dựng từ thân production (md5 ghim).
-describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () => {
+// tính là việc xong, không làm mới lần ghé toà. Review lượt 2, B1: việc đang giữ (held_reason) không tính trễ, không nhắc
+// người nhận. Migration 20261218123927 dựng từ thân production (md5 ghim).
+describe("việc máy/chủ đóng không tính xong (S2), việc đang giữ không tính trễ (B1) — 20261218123927", () => {
   const S2 = mig("20261218123927_viec_may_dong_khong_tinh_xong");
   const S2_BODY = S2.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
   // [md5 thân production (đọc 18/12/2026), md5 thân sau migration]
@@ -983,8 +985,19 @@ describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () =
     "public.staff_day_team_v1(date,uuid)": ["e98711a9bfca2a4d19c44c30819c5f89", "f3fcec90c1337c00214b65e3e48f6e09"],
     "public.staff_day_calendar_v1(uuid,date)": ["bfd8cc5c808c4773e4c38a8157473498", "518272400c308a73ab93926c064b3b53"],
     "app_private.staff_period_overdue_v1(jsonb,date,date)": ["1c4003a8cd89725c93d3b2bc0582336f", "ad9b9576176268c3c3f2b674e81b942a"],
-    "public.staff_period_report_v1(date,date,uuid)": ["51436b98531d47a7eac90b6b3c57866a", "ce506eb83f9e6990972dea7a12c76b40"],
+    "public.staff_period_report_v1(date,date,uuid)": ["51436b98531d47a7eac90b6b3c57866a", "1c6f331163015d72f65abb14c0c2ef29"],
+    "public.staff_day_summary_v1(uuid,date)": ["f9eb2c6ee4c23cc41f47aba6654ebca1", "ff58e6ff6e32a1e6d6b812b3a409c43d"],
+    "app_private.task_reminder_jobs_v1(uuid,uuid,text,date,integer)": [
+      "f56377d49d6ae10d2db9a9843661876f",
+      "f34290f29f7e016b769ca3b5e9e36ea5",
+    ],
   };
+  // Đúng các đoạn migration thêm vào (bỏ đi thì phải ra lại thân production từng ký tự).
+  const strip = (src: string) =>
+    src
+      .replace(/\n\s*AND j\.(system_close_reason|held_reason) IS NULL/g, "")
+      .replace(" AND j.held_reason IS NULL", "")
+      .replace(", 'held_reason', j.held_reason", "");
   const body = (sig: string) =>
     scalar<string>("select replace(prosrc, chr(13), '') as v from pg_proc where oid = $1::regprocedure", [sig]);
   const viewMd5 = () => scalar<string>("select md5(pg_get_viewdef('public.building_coverage'::regclass)) as v");
@@ -1007,6 +1020,8 @@ describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () =
       ${liveBeforeFix("app_private.staff_day_events_v1")}
       ${liveBeforeFix("public.staff_day_calendar_v1")}
       ${liveBeforeFix("app_private.staff_period_overdue_v1")}
+      ${liveBeforeFix("public.staff_day_summary_v1")}
+      ${liveBeforeFix("app_private.task_reminder_jobs_v1")}
       drop view public.building_coverage;
       create type public.room_status as enum ('AVAILABLE', 'OCCUPIED');
       alter table public.rooms alter column status type public.room_status using null;
@@ -1015,10 +1030,10 @@ describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () =
       alter view public.building_coverage set (security_invoker = true);
     `);
     for (const sig of Object.keys(FNS)) before[sig] = await body(sig);
-    // Gate chạy song song: dựng view + năm thân đo 10–12 s (quá hookTimeout mặc định 10 s).
+    // Gate chạy song song: dựng view + bảy thân đo 10–12 s (quá hookTimeout mặc định 10 s).
   }, 60_000);
 
-  it("ca dựng đúng thân production: năm hàm và view lần ghé", async () => {
+  it("ca dựng đúng thân production: bảy hàm và view lần ghé", async () => {
     for (const [sig, [prod]] of Object.entries(FNS)) {
       expect(await scalar<string>("select md5($1) as v", [before[sig]]), sig).toBe(prod);
     }
@@ -1038,7 +1053,7 @@ describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () =
     expect(await viewMd5()).toBe("33b69c32764eda6ef42716ba1001f9a8");
   }, 30_000);
 
-  it("áp và chạy lại: mỗi hàm chỉ thêm đúng một điều kiện system_close_reason IS NULL; view giữ security_invoker", async () => {
+  it("áp và chạy lại: mỗi hàm chỉ thêm đúng các điều kiện system_close_reason / held_reason; view giữ security_invoker", async () => {
     // Toà riêng của ca: lần ghé duy nhất là việc này.
     const T = bid(30);
     await db.query("insert into public.buildings(id, organization_id, name, status, is_virtual) values ($1, $2, 'Toà S2', 'ACTIVE', false)", [T, ORG]);
@@ -1053,7 +1068,8 @@ describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () =
     for (const [sig, [prod, next]] of Object.entries(FNS)) {
       const now = await body(sig);
       expect(await scalar<string>("select md5($1) as v", [now]), sig).toBe(next);
-      expect(now.replace(/\n\s*AND j\.system_close_reason IS NULL/, ""), sig).toBe(before[sig]);
+      expect(now, sig).not.toBe(before[sig]);
+      expect(strip(now), sig).toBe(before[sig]);
       expect(await scalar<string>("select md5($1) as v", [before[sig]])).toBe(prod);
     }
     expect(await viewMd5()).toBe("47f1d8d3fb6faf21f02fb938fb2e52ff");
@@ -1074,5 +1090,130 @@ describe("việc máy/chủ đóng không tính xong (S2, 20261218123927)", () =
     expect(await coverage(T)).toEqual({ last_touch_date: null, jobs_30d: 0 });
     await db.query("delete from public.jobs where id = $1", [closedJob]);
     await db.query("delete from public.buildings where id = $1", [T]);
+  }, 60_000);
+
+  // B1: chạy thật báo cáo kỳ và tin nhắc việc trên thân production rồi trên thân mới. Các phụ thuộc khác của báo cáo
+  // (tuyến, ảnh, GPS, chuỗi ngày) là bản giả trả rỗng: không đụng tới jobs_total / jobs_on_time.
+  it("B1: cờ tắt lệch 0; việc giữ vì nghỉ phép không tính trễ trong báo cáo kỳ, không vào tin nhắc việc", async () => {
+    const ensure = async (sig: string, ddl: string) => {
+      if (!(await scalar<string | null>("select to_regprocedure($1)::text as v", [sig]))) await db.exec(ddl);
+    };
+    await ensure(
+      "app_private.staff_day_viewer_org_v1(uuid)",
+      `create function app_private.staff_day_viewer_org_v1(p uuid) returns uuid language sql as $$ select coalesce(p, '${ORG}'::uuid) $$`,
+    );
+    await ensure(
+      "public.accessible_building_ids()",
+      "create function public.accessible_building_ids() returns setof uuid language sql as $$ select id from public.buildings $$",
+    );
+    await ensure(
+      "app_private.staff_day_user_v1(uuid)",
+      "create function app_private.staff_day_user_v1(p uuid) returns jsonb language sql as $$ select jsonb_build_object('id', p) $$",
+    );
+    await ensure(
+      "app_private.staff_day_route_items_v1(uuid,date,uuid[])",
+      "create function app_private.staff_day_route_items_v1(u uuid, d date, b uuid[]) returns jsonb language sql as $$ select '[]'::jsonb $$",
+    );
+    await ensure(
+      "app_private.gps_checkin_day_v1(uuid,uuid,date)",
+      `create function app_private.gps_checkin_day_v1(o uuid, u uuid, d date) returns jsonb language sql as $$ select '{"counts":{}}'::jsonb $$`,
+    );
+    await ensure(
+      "app_private.staff_day_kinds_v1(uuid,uuid,date,date,date)",
+      "create function app_private.staff_day_kinds_v1(u uuid, o uuid, a date, b date, f date) returns table(d date, kind text) language sql as $$ select null::date, null::text where false $$",
+    );
+    await db.exec(`
+      create table if not exists public.inspection_photos(session_id uuid, geofence_status text);
+      create table if not exists public.salary_streak_state(user_id uuid, period_month date, best_streak int, breaks_no_leave int,
+        current_streak int, updated_at timestamptz);
+      create table if not exists app_private.staff_period_reviews(organization_id uuid, user_id uuid, period_from date,
+        period_to date, rating int, note text, updated_at timestamptz);
+      alter table public.inspection_sessions add column if not exists dwell_seconds int, add column if not exists fail_reasons jsonb;
+      alter table public.invoice_payment_collections add column if not exists created_at timestamptz;
+    `);
+    const REPORT = "public.staff_period_report_v1(date,date,uuid)";
+    const REMIND = "app_private.task_reminder_jobs_v1(uuid,uuid,text,date,integer)";
+    // Trả thân production (prosrc chụp ở beforeAll), kiểm md5, rồi mới đo.
+    const restore = async () => {
+      for (const sig of [REPORT, REMIND]) {
+        const def = await scalar<string>("select pg_get_functiondef($1::regprocedure) as v", [sig]);
+        await db.exec(def.replace(await body(sig), before[sig]));
+        expect(await scalar<string>("select md5($1) as v", [await body(sig)]), sig).toBe(FNS[sig][0]);
+      }
+    };
+    const day = await scalar<string>("select ((now() at time zone 'Asia/Ho_Chi_Minh')::date)::text as v");
+    await today(day);
+    // Cả ca trong một giao dịch ROLLBACK. «Cờ tắt» = không dòng nào mang system_close_reason / held_reason: các ca trước
+    // đã đóng / giữ vài việc nên xoá dấu đó trong giao dịch này.
+    await db.exec("begin");
+    try {
+      await db.exec(
+        "update public.jobs set system_close_reason = null, system_closed_at = null, held_reason = null, held_at = null where system_close_reason is not null or held_reason is not null",
+      );
+      const T = bid(31);
+      await db.query("insert into public.buildings(id, organization_id, name, status, is_virtual) values ($1, $2, 'Toà B1', 'ACTIVE', false)", [T, ORG]);
+      const job = (title: string, deadline: string) =>
+        scalar<string>(
+          `insert into public.jobs(user_id, organization_id, title, assignee_id, building_id, status, deadline)
+           values ($1, $2, $3, $4, $5, 'IN_PROGRESS', now() - $6::interval) returning id as v`,
+          [OWNER, ORG, title, MGR_A, T, deadline],
+        );
+      const late = await job("Việc trễ thật", "1 day");
+      const held = await job("Việc giữ vì nghỉ phép", "2 days");
+      const mine = async () => {
+        await db.query("select set_config('request.jwt.claim.sub', $1, false)", [OWNER]);
+        try {
+          const r = await scalar<{ members: { user: { id: string }; metrics: Json }[] }>(
+            `select public.staff_period_report_v1($1::date - 6, $1::date, $2) as v`,
+            [day, ORG],
+          );
+          const m = r.members.find((x) => x.user.id === MGR_A)?.metrics;
+          return { all: r.members, total: Number(m?.jobs_total), onTime: Number(m?.jobs_on_time) };
+        } finally {
+          await db.query("select set_config('request.jwt.claim.sub', '', false)");
+        }
+      };
+      const remind = () =>
+        db
+          .query<{ job_id: string }>("select job_id from app_private.task_reminder_jobs_v1($1, $2, 'overdue', $3::date, 3) order by 1", [
+            ORG,
+            MGR_A,
+            day,
+          ])
+          .then((r) => r.rows.map((x) => x.job_id));
+      const hold = (on: boolean) =>
+        db.query(
+          on
+            ? "update public.jobs set held_reason = 'LEAVE', held_at = now() where id = $1"
+            : "update public.jobs set held_reason = null, held_at = null where id = $1",
+          [held],
+        );
+
+      await restore();
+      const p0 = await mine();
+      const r0 = await remind();
+      expect(r0).toEqual(expect.arrayContaining([late, held]));
+      await hold(true);
+      const p0h = await mine();
+      // Thân production: việc giữ vẫn là một việc trễ của người nghỉ, vẫn vào tin nhắc.
+      expect(p0h.total).toBe(p0.total);
+      expect(await remind()).toEqual(r0);
+      await hold(false);
+
+      await db.exec(S2_BODY);
+      // Cờ tắt (không dòng nào mang held_reason): báo cáo và tin nhắc y như thân production.
+      const p1 = await mine();
+      expect(p1.all).toEqual(p0.all);
+      expect(await remind()).toEqual(r0);
+      await hold(true);
+      const p1h = await mine();
+      expect(p1h.total).toBe(p0.total - 1);
+      expect(p1h.onTime).toBe(p0.onTime);
+      expect(await remind()).toEqual(r0.filter((id) => id !== held));
+      expect(await remind()).toContain(late);
+    } finally {
+      await db.exec("rollback");
+      await today("2026-12-18");
+    }
   }, 60_000);
 });

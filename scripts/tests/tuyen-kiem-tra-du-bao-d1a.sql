@@ -3,7 +3,7 @@
 --   npm run -s db:query -- --env test --file scripts/tests/tuyen-kiem-tra-du-bao-d1a.sql   (TEST: chỉ đúng khi TEST chạy
 --     thân production 3b07d555…; TEST đang chạy thân thử 29/11 4ab7b0c2… nên phải thay thân trong ROLLBACK trước)
 -- Không tạo, không thay object nào. Gọi hàm đang chạy public.v5_route_candidates (thân production md5 3b07d555…) rồi áp
--- ĐÚNG các chỗ thân mới (md5 881e148f…) khác thân đang chạy — đọc bằng diff hai thân, không có chỗ khác:
+-- ĐÚNG các chỗ thân mới (md5 ce144cb9…) khác thân đang chạy — đọc bằng diff hai thân, không có chỗ khác:
 --   1. Phạm vi — chỉ với người đang phụ trách ít nhất một toà: toà đã giao chỉ ra ở tuyến người phụ trách, toà loại
 --      trừ không ra, toà trống / chưa có dòng giữ phạm vi cũ. Người không phụ trách toà nào giữ nguyên phạm vi cũ.
 --      building_duties chưa có trên production ⇒ CTE `duty` dựng lại ĐÚNG câu điền dữ liệu đầu của 20261218092726
@@ -14,6 +14,7 @@
 -- Ngày làm = không phải Chủ nhật và không có trong salary_holidays theo organization_id (app_private.org_is_workday_v1).
 -- Tài khoản: MỌI người có staff_assignments + đội quản lý của mọi công ty (cùng tập với tuyen-kiem-tra-truoc-sau.sql).
 -- Người hiện bằng 6 ký tự đầu md5 (không in tên, không in mã người dùng).
+-- Dự báo phạm vi theo công ty. Quyền xem từng cặp giao kiểm riêng trong giao dịch ROLLBACK trên TEST.
 WITH mem AS (
   SELECT DISTINCT app_private.v5_salary_org_of_user_v1(p.user_id) AS org, p.user_id
   FROM (
@@ -64,22 +65,22 @@ WITH mem AS (
   ) x ON x.staff_id IN (SELECT app_private.staff_day_member_ids_v1(r.organization_id, public.vn_local_date(now())))
   GROUP BY r.id
 ), duty AS (
-  SELECT r.id AS building_id,
+  SELECT r.id AS building_id, r.organization_id,
          CASE WHEN e.building_id IS NULL THEN c.only_user END AS manager_user_id,
          e.building_id IS NOT NULL AS excluded
   FROM real_building r
   JOIN candidate c ON c.building_id = r.id
   LEFT JOIN excluded_one e ON e.building_id = r.id
 ), has_duty AS (
-  SELECT DISTINCT d.manager_user_id AS user_id FROM duty d WHERE d.manager_user_id IS NOT NULL AND NOT d.excluded
+  SELECT DISTINCT d.manager_user_id AS user_id FROM duty d JOIN mem m ON m.user_id=d.manager_user_id AND m.org=d.organization_id WHERE d.manager_user_id IS NOT NULL AND NOT d.excluded
 ), new_scope AS (
   SELECT l.user_id, l.building_id FROM legacy l WHERE l.user_id NOT IN (SELECT user_id FROM has_duty)
   UNION
-  SELECT m.user_id, d.building_id FROM mem m JOIN duty d ON d.manager_user_id = m.user_id AND NOT d.excluded
+  SELECT m.user_id, d.building_id FROM mem m JOIN duty d ON d.organization_id=m.org AND d.manager_user_id = m.user_id AND NOT d.excluded
   UNION
   SELECT l.user_id, l.building_id FROM legacy l
   WHERE l.user_id IN (SELECT user_id FROM has_duty)
-    AND NOT EXISTS (SELECT 1 FROM duty d WHERE d.building_id = l.building_id AND (d.excluded OR d.manager_user_id IS NOT NULL))
+    AND NOT EXISTS (SELECT 1 FROM duty d WHERE d.organization_id=app_private.v5_salary_org_of_user_v1(l.user_id) AND d.building_id = l.building_id AND (d.excluded OR d.manager_user_id IS NOT NULL))
 ), them AS (
   SELECT n.user_id, count(*) AS so_toa FROM (SELECT * FROM new_scope EXCEPT SELECT * FROM legacy) n GROUP BY 1
 ), du_bao AS (

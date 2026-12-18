@@ -23,13 +23,14 @@ it("xếp việc gấp, tuyến, giờ, gia hạn và chỉ hiện nút hợp l�
   const content = container.textContent ?? "";
   expect(content).toMatch(/Còn phải làm · 6.*Chữa cháy.*Toà A.*Sửa đèn.*Cuộc gọi.*Phát thư.*Nhắn khách gia hạn · 1.*Gia hạn/);
   expect(content).toContain("Máy giao · Đã dời 1/3");
+  expect(screen.getAllByRole("button", { name: "Xong" })).toHaveLength(5);
   fireEvent.click(screen.getByText("Sửa đèn"));
   fireEvent.click(screen.getByRole("button", { name: "Dời việc" }));
   expect(screen.getByText("Đang dời")).toBeTruthy();
 });
 it("không cho hoàn thành tay một việc kiểm tra nhà chưa có thẻ tuyến", () => {
   render(<TodayList {...props} rows={[row("Kiểm nhà", 600, "kiem_tra_nha")]} visits={[]} />);
-  expect(screen.queryByText("Đã hoàn thành")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Xong" })).toBeNull();
   fireEvent.click(screen.getByText("Kiểm nhà"));
   expect(screen.queryByText("Xong")).toBeNull();
   expect(screen.queryByText("Dời việc")).toBeNull();
