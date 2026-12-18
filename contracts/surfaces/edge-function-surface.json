@@ -1,12 +1,13 @@
 {
   "$comment": "BỀ MẶT EDGE FUNCTION. Thư mục trong repo KHÔNG có nghĩa là hàm đang chạy — deploy là thao tác riêng, không gắn với git push. Sinh từ BA nguồn: thư mục supabase/functions/*, Management API (trạng thái đang chạy), và call site functions.invoke(). Sinh bởi scripts/generate-edge-surface.mjs; kiểm bởi scripts/check-edge-surface.mjs.",
   "counts": {
-    "source": 17,
+    "source": 18,
     "deployed": 16,
     "invoked": 4,
     "publiclyCallable": 7
   },
   "sourceWithoutDeployment": [
+    "ai-review-worker",
     "network-watchdog"
   ],
   "deploymentWithoutSource": [],
@@ -26,6 +27,14 @@
       "status": "ACTIVE",
       "version": 5,
       "verifyJwt": true,
+      "callers": []
+    },
+    "ai-review-worker": {
+      "hasSource": true,
+      "deployed": false,
+      "status": null,
+      "version": null,
+      "verifyJwt": null,
       "callers": []
     },
     "ai-routing": {

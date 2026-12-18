@@ -1,3 +1,4 @@
+import WorkAIEntry from "@/components/my-day/WorkAIEntry";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -49,6 +50,7 @@ export default function SupervisorDay({
   return (
     <div hidden={archive} className="min-h-dvh bg-slate-50">
       <div className="mx-auto max-w-[1080px] px-3 pb-20 pt-3 sm:px-4 sm:pt-5">
+          <WorkAIEntry />
         {other && !member ? (
           <div className="space-y-3 text-sm">
             {picker}
