@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T09:28:30.228Z",
+  "generatedAt": "2026-12-18T09:30:55.200Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1031,
-    "unknown": 85,
+    "unknown": 86,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15410,6 +15410,22 @@
         "function:app_private.salary_snapshot_append_only_v1",
         "function:app_private.salary_snapshot_people_v1",
         "function:app_private.salary_snapshot_calc_md5_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092103_ghi_nguoi_thao_tac_hd_phong_khach.sql",
+      "version": "20261218092103",
+      "name": "ghi_nguoi_thao_tac_hd_phong_khach",
+      "scheme": "timestamp14",
+      "sha256": "61bb9fa995916259b8c40e64537cfc2234a7df5d1d6edbfd944888348d012b7d",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:public.staff_activity_events",
+        "function:public.staff_activity_reader_org_ids_v1",
+        "function:app_private.staff_activity_append_only_v1",
+        "function:app_private.staff_activity_capture_v1",
+        "index:public.staff_activity_events_once_per_minute"
       ]
     },
     {
