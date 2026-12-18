@@ -1282,6 +1282,50 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.job_autogen_run_v1(p_org uuid, p_now timestamptz DEFAULT now())"
         }
       ]
+    },
+    "supabase/migrations/20261218120141_hoan_thanh_viec_qua_may_chu.sql": {
+      "sha256": "58768eb8a55da18938b2aac7a2d04a54b492ef5b3baabaf541482d3a20ae7575",
+      "missingObjects": [
+        "table:public.job_photos",
+        "function:public.complete_job_v1",
+        "function:app_private.jobs_complete_guard_v1",
+        "index:public.job_photos_org_idx",
+        "policy:public.job_photos.job_photos_org_boundary"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay đợt 2a (D2A máy chủ) — Xong việc qua máy chủ: bảng job_photos, RPC complete_job_v1, trigger chặn Xong thẳng việc máy giao / việc chia bước (chỉ chạy khi công ty bật flags.postpone, mặc định tắt); chưa áp production có chủ ý, chờ chủ duyệt áp sau đợt 1. Đã chạy hai lượt trên PGlite (31 ca, 12 đột biến đều bắt được) và trong bài ghép đợt 1 + D2A chạy ROLLBACK trên TEST (scripts/tests/test-hom-nay-d2a-live.sql PASS 14/14, bài đợt 1 PASS 8/8 khi Dời bật). Đối chiếu catalog production ngày 18/12/2026 (bộ sinh provenance): các object này chưa có. Dùng forward lane đã review khi chủ duyệt áp.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218120141_hoan_thanh_viec_qua_may_chu.sql:79",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS public.job_photos ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218120141_hoan_thanh_viec_qua_may_chu.sql:123",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.complete_job_v1("
+        }
+      ]
+    },
+    "supabase/migrations/20261218120143_doi_viec_co_ly_do.sql": {
+      "sha256": "2104eb5d8d4f966ed571e4b60370b5a83f6ca085bc96750ae5c3154cc8e47412",
+      "missingObjects": [
+        "table:app_private.job_deadline_writer_xids",
+        "function:app_private.job_deadline_write_v1",
+        "function:app_private.jobs_deadline_guard_v1",
+        "function:app_private.jobs_delete_guard_v1",
+        "function:public.postpone_job_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay đợt 2a (D2A máy chủ) — Dời việc có lý do: cửa hẹp đổi hạn, postpone_job_v1, decide_job_postpone_v1, set_job_deadline_owner_v1, owner_postpone_queue_v1, trigger khoá hạn / khoá xoá (chỉ chạy khi công ty bật flags.postpone, mặc định tắt); chưa áp production có chủ ý, chờ chủ duyệt áp sau đợt 1. Đã chạy hai lượt trên PGlite (31 ca, 12 đột biến đều bắt được) và trong bài ghép đợt 1 + D2A chạy ROLLBACK trên TEST (scripts/tests/test-hom-nay-d2a-live.sql PASS 14/14, bài đợt 1 PASS 8/8 khi Dời bật). Đối chiếu catalog production ngày 18/12/2026 (bộ sinh provenance): các object này chưa có. Dùng forward lane đã review khi chủ duyệt áp.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218120143_doi_viec_co_ly_do.sql:110",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.job_deadline_writer_xids ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218120143_doi_viec_co_ly_do.sql:239",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.postpone_job_v1("
+        }
+      ]
     }
   }
 }

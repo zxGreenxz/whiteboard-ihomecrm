@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T11:42:26.116Z",
+  "generatedAt": "2026-12-18T12:35:12.765Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1033,
-    "unknown": 93,
+    "unknown": 95,
     "catalog-proven": 218,
     "superseded": 15
   },
@@ -15563,6 +15563,38 @@
         "function:app_private.job_autogen_run_v1",
         "function:app_private.job_autogen_tick_v1",
         "index:public.uq_notif_morning_jobs"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218120141_hoan_thanh_viec_qua_may_chu.sql",
+      "version": "20261218120141",
+      "name": "hoan_thanh_viec_qua_may_chu",
+      "scheme": "timestamp14",
+      "sha256": "58768eb8a55da18938b2aac7a2d04a54b492ef5b3baabaf541482d3a20ae7575",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:public.job_photos",
+        "function:public.complete_job_v1",
+        "function:app_private.jobs_complete_guard_v1",
+        "index:public.job_photos_org_idx",
+        "policy:public.job_photos.job_photos_org_boundary"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218120143_doi_viec_co_ly_do.sql",
+      "version": "20261218120143",
+      "name": "doi_viec_co_ly_do",
+      "scheme": "timestamp14",
+      "sha256": "2104eb5d8d4f966ed571e4b60370b5a83f6ca085bc96750ae5c3154cc8e47412",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.job_deadline_writer_xids",
+        "function:app_private.job_deadline_write_v1",
+        "function:app_private.jobs_deadline_guard_v1",
+        "function:app_private.jobs_delete_guard_v1",
+        "function:public.postpone_job_v1"
       ]
     },
     {
