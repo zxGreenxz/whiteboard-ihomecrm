@@ -1,6 +1,7 @@
 import { ConfirmedDepositIncome } from '@/lib/depositIncomeRpc';
 import {DepositScheduleFields,emptyDepositSchedule} from '@/components/deposits/DepositScheduleFields';
 import {useDepositIncomeHold} from '@/hooks/useDepositIncomeHold';
+import { useDepositPassNotice } from '@/hooks/useDepositPassNotice';
 import {createVoucherFromForm,pendingCreateElsewhere,voucherFormCreateKey} from '@/hooks/income-expenses/formCreatePending';
 import {FinancialPendingError} from '@/lib/financialPending';
 import {useOrganization} from '@/contexts/OrganizationContext';
@@ -628,6 +629,9 @@ const IncomeExpenseFormInner = ({
   const holdQuery=useDepositIncomeHold(selectedRoomId, open && isDepositIncome && !selectedContractId);
   const [schedule,setSchedule]=useState(emptyDepositSchedule);
   const [depositTargetChoice,setDepositTargetChoice]=useState<string|null>(null);
+  const needsDepositChoice = roomContracts.some(c => c.status === 'ACTIVE' || c.status === 'EXTENDED') && depositTargetChoice !== '__none__';
+  const pass = useDepositPassNotice(needsDepositChoice || selectedContractId ? null : holdQuery.occupancy, schedule.moveIn);
+  const [showPassError, setShowPassError] = useState(false);
   const scheduleSource=useRef<string|null>(null);
   const scheduleRevision=useRef<number|undefined>(undefined);
   useEffect(()=>{
@@ -635,6 +639,7 @@ const IncomeExpenseFormInner = ({
     scheduleRevision.current=undefined;
     setSchedule(emptyDepositSchedule);
     setDepositTargetChoice(null);
+    setShowPassError(false);
   },[selectedRoomId,open,isDepositIncome]);
   useEffect(()=>{
     if(!open||!isDepositIncome||!holdQuery.data||scheduleSource.current===holdQuery.data.id)return;
@@ -832,11 +837,13 @@ const IncomeExpenseFormInner = ({
         if(isDepositIncome){
           if(!data.contract_id){
             if(holdQuery.destinationChanged){setSubmitError('Lượt giữ chỗ đã đổi. Mở lại phiếu để chọn đúng lượt thu.');return;}
-    if(!selectedRoomId || holdQuery.isLoading || holdQuery.isError){setSubmitError('Chưa tải được đợt giữ chỗ của phòng.');return;}
-            if(roomContracts.some(c=>c.status==='ACTIVE'||c.status==='EXTENDED') && depositTargetChoice!=='__none__'){
+            if(!selectedRoomId || holdQuery.isLoading || holdQuery.isError){setSubmitError('Chưa tải được đợt giữ chỗ của phòng.');return;}
+            if(needsDepositChoice){
               setSubmitError('Chọn bổ sung cho hợp đồng đang thuê hoặc giữ chỗ cho lượt thuê kế tiếp.');return;
             }
+            if(pass.error){setShowPassError(true);return;}
             data.deposit_terms={expected_hold:scheduleSource.current,...(scheduleRevision.current?{expected_revision:scheduleRevision.current}:{}),
+              ...(pass.notice ? {pass_notice:pass.notice} : {}),
               hold_until:schedule.holdUntil||null,intended_move_in_on:schedule.moveIn||null,topup_due_on:schedule.topup||null};
           } else data.deposit_terms={};
         }
@@ -864,7 +871,8 @@ const IncomeExpenseFormInner = ({
       }
       // Lỗi đã được hook báo (toast). Riêng lệch phiên bản: phiếu vừa bị người
       // khác sửa/duyệt — khoá nút Lưu, bảo người dùng mở lại phiếu.
-      if (isStaleVersionError(error)) setStaleVersion(true);
+      if (isEditing && isStaleVersionError(error)) setStaleVersion(true);
+      if (isDepositIncome && !data.contract_id && isStaleVersionError(error)) void holdQuery.refetch();
       // Tạo mới chưa rõ kết quả (rớt mạng): KHÔNG khoá nút Lưu. Lần bấm sau đi qua đối chiếu của createVoucherFromForm,
       // gửi lại đúng mã nên máy chủ không lập phiếu thứ hai. Sửa phiếu vẫn khoá như cũ (đợt 5).
       const retryCreate = !isEditing && voucherOutcomeUnknown(error) && !(error instanceof FinancialPendingError);
@@ -1024,6 +1032,7 @@ const IncomeExpenseFormInner = ({
     <>
       <Dialog open={open} onOpenChange={(next) => { if (!next && advanceActive && advanceSaving) return; onOpenChange(next); }}>
         <DialogContent
+          aria-describedby={undefined}
           className={
             isMobile
               ? "max-w-full w-full h-[100dvh] !top-0 !left-0 !translate-x-0 !translate-y-0 rounded-none p-4 overflow-y-auto"
@@ -1106,7 +1115,7 @@ const IncomeExpenseFormInner = ({
               void focusFirstError(errors, { root: formRef.current });
             })} className={advanceActive ? "hidden" : "space-y-4"}>
               <QueryRegion label="danh mục lập phiếu" queries={requiredSources} skeleton="none"><></></QueryRegion>
-              {submitError && !staleVersion && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
+              {submitError && !staleVersion && !isDepositIncome && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
               {postLockBlock.kind === 'BLOCKED' && (
                 <p role="alert" className="text-sm text-destructive" data-testid="ie-form-profit-locked">{postLockBlock.message}</p>
               )}
@@ -1294,6 +1303,7 @@ const IncomeExpenseFormInner = ({
                           // effect auto-link không được phép gỡ nữa.
                           autoLinkedContractIdRef.current = null;
                           setDepositTargetChoice(v);
+                          setShowPassError(false);
                           field.onChange(v === '__none__' ? null : v);
                         }}
                         value={field.value ?? (isDepositIncome && !depositTargetChoice ? '' : '__none__')}
@@ -1336,8 +1346,8 @@ const IncomeExpenseFormInner = ({
               )}
 
               {isDepositIncome && !selectedContractId && selectedRoomId && (
-                <DepositScheduleFields destinationChanged={holdQuery.destinationChanged} targetHold={holdQuery.data} key={holdQuery.data?.id??selectedRoomId} voucherDate={form.watch('voucher_date')}
-                  value={schedule} onChange={setSchedule} disabled={!canEdit || holdQuery.isLoading}/>
+                <DepositScheduleFields pass={pass} destinationChanged={holdQuery.destinationChanged} targetHold={holdQuery.data} key={holdQuery.data?.id??selectedRoomId} voucherDate={form.watch('voucher_date')}
+                  value={schedule} onChange={setSchedule} disabled={!canEdit || holdQuery.isLoading || isPending}/>
               )}
               {/* Row 2: Người gửi (INCOME) / Tên người nhận (EXPENSE) + Ngày — luôn cùng 1 dòng */}
               <div className="grid grid-cols-2 gap-3">
@@ -1904,6 +1914,9 @@ const IncomeExpenseFormInner = ({
 
               {detailBlocked && <div role="alert" className="text-sm text-destructive">Chưa tải đủ chi tiết phiếu. <button type="button" onClick={() => detail.refetch()}>Thử lại</button></div>}
               {detailConflict && <div role="alert" className="text-sm text-destructive">Phiếu đã thay đổi. Đóng và mở lại để tải bản mới trước khi lưu.</div>}
+              {isDepositIncome && (submitError || (showPassError && pass.error)) && (
+                <p role="alert" className="rounded border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{submitError || pass.error}</p>
+              )}
               {staleVersion && (
                 <p
                   role="alert"

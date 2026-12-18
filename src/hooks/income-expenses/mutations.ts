@@ -267,7 +267,11 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
       if (!(compat.data as {id?:string} | null)?.id) throw viaCompat(new TypeError("Missing voucher creation confirmation"));
       return compat.data;
     },
-    onSuccess: (data) => {
+    onSuccess: (data, input) => {
+      if (input?.deposit_terms?.pass_notice) {
+        for (const key of ['contracts', 'contract-history', 'my-available-rooms'])
+          void queryClient.invalidateQueries({queryKey:[key]});
+      }
       queryClient.invalidateQueries({ queryKey: ["income-expenses"] });
       for (const key of ['deposit-income-hold','room-reservations','orphan-deposit-vouchers','reservation-deposits','reservation-hold-deadlines','rooms','sale-room-inventory','phong-trong']) {
         void queryClient.invalidateQueries({queryKey:[key]});

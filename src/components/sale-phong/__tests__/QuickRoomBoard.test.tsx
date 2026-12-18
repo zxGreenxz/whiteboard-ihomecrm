@@ -357,6 +357,13 @@ it('U21 — Chủ công ty: phòng bị thu hồi phạm vi giữa lúc sửa kh
   expect(state.save).not.toHaveBeenCalled();
 });
 
+it('mở cọc cho phòng đang pass khi có quyền nhận cọc', () => {
+  state.query.data!.rooms = [room('room-a', 'building-a', 'pass')];
+  render(<QuickRoomBoard />);
+  fireEvent.click(screen.getByRole('button', {name:'Cọc'}));
+  expect(screen.getByRole('dialog', {name:'Cọc room-a'})).toBeTruthy();
+});
+
 it('U22 — Chủ trọ: phòng khách pass hiển thị giá pass riêng và không làm lẫn với giá niêm yết khi sửa', () => {
   const pass = room('room-a', 'building-a', 'pass'); pass.room.price = 2.5;
   state.query.data!.rooms = [pass]; render(<QuickRoomBoard />);

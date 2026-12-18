@@ -54,6 +54,17 @@ describe('nút lock trong thẻ chi tiết phòng', () => {
   const sheet = (room: Room, extra: Partial<Parameters<typeof DetailSheet>[0]> = {}) => render(
     <DetailSheet room={room} show onClose={vi.fn()} onToast={vi.fn()} saved={[]} toggleSave={vi.fn()} onGo={vi.fn()} buildings={[b]} {...extra} />);
 
+  it('phòng pass chỉ có nút nhận cọc khi được cấp thao tác', () => {
+    const passRoom: Room = { ...freeRoom, status: 'pass' };
+    sheet(passRoom);
+    expect(screen.queryByRole('button', { name: 'Tạo cọc giữ phòng' })).toBeNull();
+    cleanup();
+    const onQuickDeposit = vi.fn();
+    sheet(passRoom, {onQuickDeposit});
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo cọc giữ phòng' }));
+    expect(onQuickDeposit).toHaveBeenCalledWith(passRoom);
+  });
+
   it('a free room offers "Lock tạm" only to staff allowed to lock', () => {
     const onLock = vi.fn();
     sheet(freeRoom, { onLock });

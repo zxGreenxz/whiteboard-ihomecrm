@@ -1,5 +1,6 @@
 import { ConfirmedDepositIncome } from '@/lib/depositIncomeRpc';
 import {useDepositIncomeHold} from '@/hooks/useDepositIncomeHold';
+import { useDepositPassNotice } from '@/hooks/useDepositPassNotice';
 import { DepositScheduleFields } from './DepositScheduleFields';
 import {runFinancialPending} from '@/lib/financialPendingAction';
 import {FinancialPendingError,financialPending} from '@/lib/financialPending';
@@ -214,6 +215,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
   // ── Giá phòng: mặc định hệ thống, sửa tay thì đánh dấu ────────────────────
   const selectedRoomId = form.watch("room_id");
   const holdQuery=useDepositIncomeHold(selectedRoomId,open);
+  const pass=useDepositPassNotice(holdQuery.occupancy,form.watch('intended_move_in_on') || '');
   const loadedHold=useRef<string|null>(null);
   const loadedRevision=useRef<number|undefined>(undefined);
   useEffect(()=>{
@@ -289,6 +291,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
     if (submitting || completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading) return;
     if(holdQuery.destinationChanged){setSubmitError('Lượt giữ chỗ đã đổi. Mở lại phiếu để chọn đúng lượt thu.');return;}
     if(holdQuery.isLoading||holdQuery.isError){setSubmitError('Chưa tải được đợt giữ chỗ của phòng.');return;}
+    if(pass.error){setSubmitError(pass.error);return;}
     setSubmitError(null);
     setSubmitting(true);
     try {
@@ -325,6 +328,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
       const itemDesc = extras.length ? extras.join(" · ") : null;
 
       const input:Omit<CreateRoomReservationInput,'idempotencyKey'>={
+        ...(pass.notice ? {passNotice:pass.notice} : {}),
         roomId:data.room_id,expectedHoldId:loadedHold.current,expectedRevision:loadedRevision.current,customerHint:data.customer_hint,holdUntil:data.hold_until||null,
         intendedMoveInOn:data.intended_move_in_on||null,topupDueOn:data.topup_due_date||null,depositTarget:data.deposit_target??null,notes:data.notes||null,
         receipt:{amount:data.amount,accountId:accId,voucherDate:data.deposit_date,name,description:itemDesc,attachments:depositAttachments},
@@ -580,7 +584,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                 />
 
               </div>
-              <DepositScheduleFields destinationChanged={holdQuery.destinationChanged} targetHold={selectedRoomId ? holdQuery.data : undefined} key={(selectedRoomId??'') + (holdQuery.data?.id??'')} voucherDate={depositDate}
+              <DepositScheduleFields pass={pass} destinationChanged={holdQuery.destinationChanged} targetHold={selectedRoomId ? holdQuery.data : undefined} key={(selectedRoomId??'') + (holdQuery.data?.id??'')} voucherDate={depositDate}
                 value={{holdUntil:holdUntil || '',moveIn:form.watch('intended_move_in_on') || '',topup:topupDue || ''}}
                 onChange={next=>{
                   form.setValue('hold_until',next.holdUntil,{shouldDirty:true});

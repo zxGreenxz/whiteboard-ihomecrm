@@ -208,7 +208,7 @@ export function OverviewView({
               </div>
               <div className="ov-quick">
                 {rooms.slice(0, QUICK).map((r) => {
-                  const depositable = !!onQuickDeposit && (r.status === "free" || hasPrecontractDeposit(r)) && (canQuickDeposit?.(r) ?? true);
+                  const depositable = !!onQuickDeposit && (r.status === "free" || r.status === "pass" || hasPrecontractDeposit(r)) && (canQuickDeposit?.(r) ?? r.status !== "pass");
                   return (
                     <span
                       className={"ovq" + (depositable ? " ovq-dep" : "")}
