@@ -2,59 +2,22 @@
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
     "sourceCallSites": 3442,
-    "catalogFunctions": 1753,
+    "catalogFunctions": 1761,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 458,
+    "calledRpcs": 464,
     "byRisk": {
-      "normal": 351,
+      "normal": 357,
       "financial": 106,
       "infrastructure": 1
     },
-    "securityDefiner": 427
+    "securityDefiner": 433
   },
-  "missingOnServer": [
-    {
-      "name": "complete_job_v1",
-      "callers": [
-        "src/hooks/staff-day/useJobRules.ts"
-      ]
-    },
-    {
-      "name": "decide_job_postpone_v1",
-      "callers": [
-        "src/hooks/staff-day/useJobRules.ts"
-      ]
-    },
-    {
-      "name": "owner_postpone_queue_v1",
-      "callers": [
-        "src/hooks/staff-day/useJobRules.ts"
-      ]
-    },
-    {
-      "name": "postpone_job_v1",
-      "callers": [
-        "src/hooks/staff-day/useJobRules.ts"
-      ]
-    },
-    {
-      "name": "report_job_blocked_v1",
-      "callers": [
-        "src/hooks/staff-day/useJobRules.ts"
-      ]
-    },
-    {
-      "name": "set_job_deadline_owner_v1",
-      "callers": [
-        "src/hooks/staff-day/useJobRules.ts"
-      ]
-    }
-  ],
+  "missingOnServer": [],
   "rpcs": {
     "accept_organization_invitation_v1": {
       "definitions": [
@@ -1022,6 +985,26 @@
       ],
       "risk": "normal"
     },
+    "complete_job_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_photos jsonb, p_lat double precision DEFAULT NULL::double precision, p_lng double precision DEFAULT NULL::double precision, p_accuracy_m double precision DEFAULT NULL::double precision, p_note text DEFAULT NULL::text, p_expected_updated_at timestamp with time zone DEFAULT NULL::timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ],
+      "risk": "normal"
+    },
     "confirm_cancel_handover": {
       "definitions": [
         {
@@ -1880,6 +1863,26 @@
       ],
       "callers": [
         "src/hooks/staff-day/useDayWork.ts"
+      ],
+      "risk": "normal"
+    },
+    "decide_job_postpone_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_change uuid, p_accept boolean, p_note text DEFAULT NULL::text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
       ],
       "risk": "normal"
     },
@@ -4973,6 +4976,26 @@
       ],
       "risk": "normal"
     },
+    "owner_postpone_queue_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_days integer DEFAULT 14",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ],
+      "risk": "normal"
+    },
     "owner_review_queue_v1": {
       "definitions": [
         {
@@ -5152,6 +5175,26 @@
         "src/hooks/personal-finance/usePersonalFinance.ts"
       ],
       "risk": "financial"
+    },
+    "postpone_job_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_to date, p_reason_group text, p_reason text, p_expected_updated_at timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ],
+      "risk": "normal"
     },
     "pra_by_token": {
       "definitions": [
@@ -6373,6 +6416,25 @@
       ],
       "risk": "normal"
     },
+    "report_job_blocked_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_note text, p_expected_updated_at timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ],
+      "risk": "normal"
+    },
     "request_cancel_handover": {
       "definitions": [
         {
@@ -7228,6 +7290,26 @@
       ],
       "callers": [
         "src/hooks/useSpendEngine.ts"
+      ],
+      "risk": "normal"
+    },
+    "set_job_deadline_owner_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_deadline timestamp with time zone, p_reason text, p_expected_updated_at timestamp with time zone DEFAULT NULL::timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
       ],
       "risk": "normal"
     },
