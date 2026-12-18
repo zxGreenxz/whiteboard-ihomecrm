@@ -3,7 +3,7 @@
 // ⇒ trả SWITCHES_OFF và màn hình chạy y như trước. Hàm của đợt 2a chỉ được gọi khi công tắc BẬT.
 import { useContext } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { OrganizationContext, useOrganization } from "@/contexts/OrganizationContext";
+import { OrganizationContext } from "@/contexts/OrganizationContext";
 import { supabase } from "@/integrations/supabase/client";
 import {
   SWITCHES_OFF,
@@ -186,7 +186,7 @@ export function useSetJobDeadlineOwner() {
 
 /** Hộp duyệt lý do dời của chủ. `enabled`: chủ công ty + công tắc bật. */
 export function useOwnerPostponeQueue(enabled: boolean) {
-  const { selectedOrganizationId: org } = useOrganization();
+  const org = useContext(OrganizationContext)?.selectedOrganizationId ?? null;
   return useQuery({
     queryKey: jobRuleKeys.queue(org),
     enabled: enabled && !!org,

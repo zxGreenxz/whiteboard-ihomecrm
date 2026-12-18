@@ -1,5 +1,6 @@
 import DayResult, { DayHistory } from "./DayResult";
-import { DayList, AssignmentList, type Visit } from "./DayList";
+import { useWorkSwitches } from "@/hooks/staff-day/useJobRules";
+import { DayList, AssignmentList, TodayList, type Visit } from "./DayList";
 import {
   type ReactNode,
   lazy,
@@ -119,13 +120,15 @@ export default function DayBoard({
   };
   // Việc «kiểm tra nhà» máy sinh chỉ hiện thành thẻ khi chủ xem Hôm nay của chính mình (xem hiddenFromDay).
   const companyOwner = useIsCompanyOwner();
+  const switches = useWorkSwitches();
+  const todayList = switches.postpone && who === me && !exchange && !supervisor && !ticketsOnly && date === today;
   const { org, planner, tickets, save, view, create, permissions } = useDayWork(
     me,
     who,
     date,
     today,
     ticketsOnly,
-    who === me && companyOwner.data === true,
+    todayList || (who === me && companyOwner.data === true),
   );
   const data = ticketsOnly ? undefined : planner.data;
   const [panel, open] = useState<Panel>(null);
@@ -154,7 +157,7 @@ export default function DayBoard({
     notified.current.clear();
   }, [context]);
   const self = who === me;
-  const rows = workRows(
+  const work = workRows(
     data,
     view ? (tickets.data ?? []) : [],
     who,
@@ -184,6 +187,9 @@ export default function DayBoard({
                 },
           )
         : [];
+  // Chỉ gộp khi có thẻ tuyến cùng toà, để không mất việc nếu tuyến chưa tải hoặc chủ nhận thay.
+  const rows = todayList ? work.filter(({ ticket }) => !(ticket?.source_kind === "SYSTEM" &&
+    ticket.sys_type?.system_key === "kiem_tra_nha" && currentVisits.some((v) => v.id === ticket.building_id))) : work;
   const reportVisit = currentVisits.find((v) => v.id === reportId);
   const requiredCount = currentVisits.filter((v) => v.full?.required).length;
   const team = !!data?.owner && self && exchange;
@@ -559,7 +565,7 @@ export default function DayBoard({
         ) : (
           <>
             {!exchange && countsReady && (
-              <div className="space-y-2 pt-1">
+              <div className={todayList ? "space-y-3 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4" : "space-y-2 pt-1"}>
                 <div className="flex items-center justify-between gap-1">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -609,7 +615,7 @@ export default function DayBoard({
             )}
             {/* Chỉ giữ trạng thái đóng/mở khi mã công ty tải sau danh sách tòa.
                 Dữ liệu và quyền vẫn lấy theo org, mỗi tòa có key riêng. */}
-            <DayList
+            {todayList ? <TodayList key={context + date} {...listProps} visits={currentVisits} max={switches.postponeMax} /> : <DayList
               key={[me, who, date, exchange].join("/")}
               {...listProps}
               groups={
@@ -618,7 +624,7 @@ export default function DayBoard({
                   : ["mine", "received", "outside"]
               }
               visits={currentVisits}
-            />
+            />}
           </>
         )}
       </div>

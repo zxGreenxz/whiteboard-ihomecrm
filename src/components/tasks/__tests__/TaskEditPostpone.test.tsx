@@ -117,15 +117,25 @@ describe("công tắc tắt hoặc máy chủ chưa có hàm ⇒ ô hạn như c
     ["thiếu hàm đọc cài đặt", () => (h.settingsMissing = true)],
   ])("%s", async (_name, setup) => {
     setup();
-    const { container } = openEdit();
+    const { container } = openEdit({ ...job, deadline: "2026-12-18T16:59:59.999Z" });
     await waitFor(() => expect(h.rpc).toHaveBeenCalledWith("get_org_work_settings_v1", { p_org: ORG }));
     expect(container.ownerDocument.querySelector('input[type="datetime-local"]')).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Dời" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
     await waitFor(() => expect(h.save).toHaveBeenCalledOnce());
-    expect(h.save.mock.calls[0][0].patch).toHaveProperty("deadline");
+    expect(h.save.mock.calls[0][0].patch).not.toHaveProperty("deadline");
     expect(rpcCall("postpone_job_v1")).toBeUndefined();
   });
+});
+
+it("tắt Dời, vẫn gửi hạn khi chọn giờ khác", async () => {
+  h.postpone = false;
+  const { container } = openEdit();
+  const input = container.ownerDocument.querySelector('input[type="datetime-local"]')!;
+  fireEvent.change(input, { target: { value: "2026-12-19T14:30" } });
+  fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
+  await waitFor(() => expect(h.save).toHaveBeenCalledOnce());
+  expect(h.save.mock.calls[0][0].patch.deadline).toBe(new Date("2026-12-19T14:30").toISOString());
 });
 
 describe("công tắc bật", () => {
@@ -227,7 +237,7 @@ describe("công tắc bật", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Đổi hạn" }));
     expect(screen.queryByRole("button", { name: "Dời" })).toBeNull();
     const save = await screen.findByRole("button", { name: "Lưu hạn mới" });
-    await waitFor(() => expect(h.factsReads).toBe(1));
+    await waitFor(() => expect(h.factsReads).toBeGreaterThan(0));
     expect((save as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Lý do đổi hạn (bắt buộc)"), { target: { value: "Khách hẹn tuần sau" } });
     await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));

@@ -31,7 +31,7 @@ import { useAuth } from "@/hooks/useAuth";
 import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
 import { PostponeSheet } from "@/components/my-day/PostponeSheet";
 import OwnerDeadlineForm from "@/components/tasks/OwnerDeadlineForm";
-import { useWorkSwitches } from "@/hooks/staff-day/useJobRules";
+import { useJobFacts, useWorkSwitches } from "@/hooks/staff-day/useJobRules";
 import { useStaffViewer } from "@/hooks/staff-day/useStaffViewer";
 import { JOB_PRIORITIES, PRIORITY_LABELS, type JobWithRelations, type JobPriority } from "@/types/jobs";
 
@@ -89,6 +89,9 @@ export default function TaskEditDialog({
   const switches = useWorkSwitches();
   const viewer = useStaffViewer();
   const deadlineLocked = switches.postpone;
+  const facts = useJobFacts(job?.id, open && switches.postpone);
+  const assignmentLocked = switches.postpone && (!facts?.data || ["OWNER", "SYSTEM"].includes(facts.data.source_kind ?? ""));
+  const typeLocked = assignmentLocked || (switches.postpone && !!facts?.data?.job_type?.steps?.length);
   const [postponeOpen, setPostponeOpen] = useState(false);
   const [ownerDeadlineOpen, setOwnerDeadlineOpen] = useState(false);
 
@@ -139,10 +142,10 @@ export default function TaskEditDialog({
           description: description.trim() || null,
           building_id: buildingId,
           room_id: roomId,
-          job_type_id: jobTypeId,
-          priority,
+          ...(typeLocked ? {} : { job_type_id: jobTypeId }),
+          ...(assignmentLocked ? {} : { priority }),
           assignee_id: assigneeId,
-          ...(deadlineLocked ? {} : { deadline: deadlineLocal ? new Date(deadlineLocal).toISOString() : null }),
+          ...(deadlineLocked || deadlineLocal === toDatetimeLocal(job.deadline) ? {} : { deadline: deadlineLocal ? new Date(deadlineLocal).toISOString() : null }),
           ...(attachmentsChanged
             ? { attachments: attachments.length ? attachments : null }
             : {}),
@@ -219,6 +222,7 @@ export default function TaskEditDialog({
         <div className="space-y-1">
           <label className="text-[13px] font-medium block">Loại công việc</label>
           <Select
+            disabled={typeLocked}
             value={jobTypeId ?? "__none__"}
             onValueChange={(v) => setJobTypeId(v === "__none__" ? null : v)}
           >
@@ -239,6 +243,7 @@ export default function TaskEditDialog({
         <div className="space-y-1">
           <label className="text-[13px] font-medium block">Mức độ ưu tiên</label>
           <Select
+            disabled={assignmentLocked}
             value={priority}
             onValueChange={(v) => setPriority(v as JobPriority)}
           >
@@ -349,6 +354,7 @@ export default function TaskEditDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
+        aria-describedby={undefined}
         className={
           isMobile
             ? "max-w-full w-full h-[100dvh] !top-auto !bottom-0 !left-0 !translate-x-0 !translate-y-0 rounded-t-2xl rounded-b-none flex flex-col p-0 gap-0 data-[state=open]:!slide-in-from-bottom data-[state=closed]:!slide-out-to-bottom"

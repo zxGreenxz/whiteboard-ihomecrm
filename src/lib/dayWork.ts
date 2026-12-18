@@ -88,7 +88,12 @@ export type Schedule = Pick<
   Rule,
   "freq" | "step" | "slot" | "first_min" | "times" | "gap"
 >;
-export type Ticket = JobWithRelations & { user_id: string };
+export type Ticket = JobWithRelations & {
+  user_id: string;
+  source_kind?: string | null;
+  postpone_count?: number | null;
+  sys_type?: { system_key: string | null } | null;
+};
 export type Change =
   | ({
       op: "create" | "replace";
