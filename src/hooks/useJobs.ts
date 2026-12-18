@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
 import { fetchAllRows } from "@/lib/supabaseFetchAll";
+import { JOB_SOURCE_SELECT, missingJobSourceColumns } from "@/lib/autoInspectionJob";
 import { toast } from "sonner";
 import { TaskFilters, JobWithRelations, OPEN_JOB_STATUSES } from "@/types/jobs";
 import type { Database } from "@/integrations/supabase/types";
@@ -77,8 +78,8 @@ export const jobsQuery = (filters?: TaskFilters) => ({
       // trang (qua nửa đêm) sẽ làm lệch tập kết quả khi phân trang.
       const windowFrom = `${daysAgoISO(DEFAULT_WINDOW_DAYS)}T00:00:00+07:00`;
 
-      const build = (from: number, to: number) => {
-        let query = supabase.from("jobs").select(JOB_LIST_SELECT);
+      const build = (select: string) => (from: number, to: number) => {
+        let query = supabase.from("jobs").select(select);
 
         if (filters?.building_id) {
           query = query.eq("building_id", filters.building_id);
@@ -130,7 +131,15 @@ export const jobsQuery = (filters?: TaskFilters) => ({
       // fetchAllRows phân trang tới hết: trong cửa sổ có >1000 job vẫn đủ, và
       // nhánh "Toàn bộ lịch sử" không dính cap 1000 của PostgREST (trước đây
       // vượt cap là job cũ BIẾN MẤT ÂM THẦM khỏi trang Quản lý công việc).
-      const rows = await fetchAllRows<any>(build, { label: "jobs.list" });
+      // Kèm cột sổ nguồn việc (20261218092556) để trang việc nhận ra việc kiểm tra nhà máy sinh; máy chủ chưa có
+      // cột / quan hệ thì đọc như cũ.
+      let rows: unknown[] | null;
+      try {
+        rows = await fetchAllRows<unknown>(build(`${JOB_LIST_SELECT}, ${JOB_SOURCE_SELECT}`), { label: "jobs.list" });
+      } catch (error) {
+        if (!missingJobSourceColumns(error)) throw error;
+        rows = await fetchAllRows<unknown>(build(JOB_LIST_SELECT), { label: "jobs.list" });
+      }
 
       if (rows === null) {
         // KHÔNG nuốt lỗi: throw để vào isError + retry (trước trả [] làm hiện
