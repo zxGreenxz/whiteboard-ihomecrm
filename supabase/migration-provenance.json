@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T10:23:29.061Z",
+  "generatedAt": "2026-12-18T10:49:54.134Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1031,
-    "unknown": 89,
+    "unknown": 93,
     "catalog-proven": 218,
     "superseded": 15
   },
@@ -15478,6 +15478,69 @@
       "state": "catalog-proven",
       "evidence": [
         "catalog:function:public.v5_route_candidates"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103057_bo_sinh_viec_lich_su_doi_han.sql",
+      "version": "20261218103057",
+      "name": "bo_sinh_viec_lich_su_doi_han",
+      "scheme": "timestamp14",
+      "sha256": "c9152dc0f1810e43c5a9f1e7fb92926bb5d05ffb5bbec5fd854c926083490f4c",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:public.job_deadline_changes",
+        "table:app_private.job_autogen_errors",
+        "function:app_private.job_autogen_log_error_v1",
+        "function:app_private.job_deadline_shift_v1",
+        "function:app_private.job_deadline_on_day_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103059_nguon_kiem_tra_nha_den_han.sql",
+      "version": "20261218103059",
+      "name": "nguon_kiem_tra_nha_den_han",
+      "scheme": "timestamp14",
+      "sha256": "eaa586f38132a1914c819f18b248a9d44cedbbe8edf8f8453f7caed09db2d83a",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.inspection_full_interval_v1",
+        "function:app_private.inspection_full_days_v1",
+        "function:app_private.inspection_due_buildings_v1",
+        "function:app_private.inspection_jobs_complete_v1",
+        "function:app_private.inspection_session_full_done_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103101_nghi_phep_giu_viec_va_hop_chu.sql",
+      "version": "20261218103101",
+      "name": "nghi_phep_giu_viec_va_hop_chu",
+      "scheme": "timestamp14",
+      "sha256": "6891aff3c2c1f369bd9cb2bf5c80408578a60bf5b90a46e683e1f7acf144d072",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.job_hold_actions",
+        "function:app_private.job_leave_hold_v1",
+        "function:app_private.job_leave_release_v1",
+        "function:app_private.job_leave_sweep_v1",
+        "function:app_private.salary_attendance_leave_jobs_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103103_bo_sinh_viec_chay_15_phut.sql",
+      "version": "20261218103103",
+      "name": "bo_sinh_viec_chay_15_phut",
+      "scheme": "timestamp14",
+      "sha256": "da870ceac5d99d53361df9dc3782b66462de3a813b8cf715c35371905c55860a",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.job_morning_digest_v1",
+        "function:app_private.job_autogen_run_v1",
+        "function:app_private.job_autogen_tick_v1",
+        "index:public.uq_notif_morning_jobs"
       ]
     },
     {
