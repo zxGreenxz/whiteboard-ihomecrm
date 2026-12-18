@@ -7,6 +7,7 @@ import { batBuoc } from "@/lib/queryGuard";
 import { z } from 'zod';
 import { financialReadRows } from '@/lib/financialReadValidation';
 import { leaveMonths, leaveWorkDays } from '@/lib/leaveDates';
+import { isMissingStartSignature, startInspectionArgs, type StartCheck, type StartLocation } from '@/lib/inspectionStart';
 
 const dayCount = z.number().int().nonnegative();
 const dayAmount = z.number().finite();
@@ -24,11 +25,14 @@ const daySummaryReceipt = z.object({
   pending_checks:z.array(z.object({building_id:z.string().min(1),building_name:z.string().nullable()})),
   leave:z.object({quota:dayCount,used:dayCount,left:dayCount}),stage:z.string().min(1),
 });
+// Khoá mới (kind, items_*, start_check) đều tuỳ chọn: máy chủ trước migration 20261217163902 không trả.
 const inspectionStartReceipt = z.object({
   session_id:z.string().min(1),type:z.enum(['FULL','QUICK']),status:z.string().min(1),session_date:dayDate,
-  checklist:z.array(z.object({key:z.string().min(1),label:z.string(),required:z.boolean(),done:z.boolean(),floor:z.number().optional(),random:z.boolean().optional()})),
-  reqs:z.object({rooms:dayCount,size_idx:dayCount,photos_min:dayCount,dwell_min_seconds:dayCount}),
+  checklist:z.array(z.object({key:z.string().min(1),label:z.string(),required:z.boolean(),done:z.boolean(),floor:z.number().optional(),random:z.boolean().optional(),kind:z.string().optional()})),
+  reqs:z.object({rooms:dayCount,size_idx:dayCount,photos_min:dayCount,dwell_min_seconds:dayCount,
+    items_required:dayCount.optional(),random_count:dayCount.optional(),items_short:dayCount.optional(),start_gps_required:z.boolean().optional()}),
   photos_count:dayCount,dwell_seconds:dayCount,started_at:dayTime.optional(),slot_counts:z.record(z.string(), dayCount).optional(),
+  start_check:z.object({status:z.string().min(1),distance_m:z.number().nullable(),accuracy_m:z.number().nullable(),enforced:z.boolean()}).nullable().optional(),
 });
 const inspectionPhotoReceipt = z.union([
   z.object({accepted:z.literal(false),reason:z.string().min(1),message:z.string().optional()}),
@@ -314,6 +318,8 @@ export function useApproveLeaveBatch() {
 export interface InspectionChecklistItem {
   key: string; label: string; required: boolean; done: boolean;
   floor?: number; random?: boolean;
+  /** Nhóm do máy chủ ghi: floor (hành lang từng tầng), fixed, random, vacant. Danh sách cũ không có. */
+  kind?: string;
 }
 export interface InspectionSessionState {
   session_id: string;
@@ -321,13 +327,18 @@ export interface InspectionSessionState {
   status: string;
   session_date: string;
   checklist: InspectionChecklistItem[];
-  reqs: { rooms: number; size_idx: number; photos_min: number; dwell_min_seconds: number };
+  reqs: {
+    rooms: number; size_idx: number; photos_min: number; dwell_min_seconds: number;
+    items_required?: number; random_count?: number; items_short?: number; start_gps_required?: boolean;
+  };
   photos_count: number;
   dwell_seconds: number;
   /** Lúc bấm "Kiểm tra" lần đầu trong ngày — đồng hồ dwell chạy từ đây (server trả). */
   started_at?: string;
   /** Số ảnh đã chụp theo từng mục (resume phiên dở hiển thị đúng). */
   slot_counts?: Record<string, number>;
+  /** Kết quả máy chủ kiểm vị trí lúc bắt đầu FULL (null với QUICK/phiên cũ). */
+  start_check?: StartCheck | null;
 }
 
 /** Phiên kiểm tra ĐANG DỞ hôm nay (open/presence) — để mở lại app còn thấy mà làm tiếp. */
@@ -369,12 +380,12 @@ export function useMyOpenInspections(today?: string, userId?: string) {
 export function useStartInspection() {
   return useMutation({
     meta: {handlesFeedback:true},
-    mutationFn: async (args: { buildingId: string; type: "FULL" | "QUICK"; pairedIncomeExpenseId?: string }) => {
-      const { data, error } = await rpc("start_inspection", {
-        p_building: args.buildingId,
-        p_type: args.type,
-        p_paired_income_expense_id: args.pairedIncomeExpenseId ?? null,
-      });
+    mutationFn: async (args: { buildingId: string; type: "FULL" | "QUICK"; pairedIncomeExpenseId?: string; location?: StartLocation | null }) => {
+      let { data, error } = await rpc("start_inspection", startInspectionArgs(args));
+      // Máy chủ chưa áp migration nhận vị trí: gọi lại đúng ba tham số cũ.
+      if (error && args.location && isMissingStartSignature(error)) {
+        ({ data, error } = await rpc("start_inspection", startInspectionArgs({ ...args, location: null })));
+      }
       if (error) throw error;
       const result = inspectionStartReceipt.parse(data) as InspectionSessionState;
       if(result.type!==args.type)throw new TypeError("Chưa xác nhận được đúng loại phiên kiểm tra.");
@@ -389,6 +400,8 @@ export function useSubmitInspectionPhoto() {
     mutationFn: async (args: {
       sessionId: string; slot: string; storagePath: string; sha256: string;
       lat: number | null; lng: number | null;
+      /** Giờ bấm chụp (cùng mốc in trên watermark); thiếu thì gửi giờ nộp như trước. */
+      capturedAt?: string | null;
     }) => {
       const { data, error } = await rpc("submit_inspection_photo", {
         p_session: args.sessionId,
@@ -397,7 +410,7 @@ export function useSubmitInspectionPhoto() {
         p_sha256: args.sha256,
         p_lat: args.lat,
         p_lng: args.lng,
-        p_exif_time: new Date().toISOString(),
+        p_exif_time: args.capturedAt ?? new Date().toISOString(),
       });
       if (error) throw error;
       return inspectionPhotoReceipt.parse(data) as {accepted:boolean;reason?:string;message?:string;geofence_status?:'ok'|'out_of_range'|'gps_denied';distance_m?:number|null};

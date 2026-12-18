@@ -11,7 +11,7 @@ import { StorageImage } from '@/components/ui/storage-image';
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Camera, Check, ShieldAlert, Wrench } from "lucide-react";
+import { Camera, Check, MapPin, RefreshCw, ShieldAlert, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import JobCaptureCamera, { type JobCaptureResult } from "@/components/tasks/JobCaptureCamera";
 import { useAcceptanceGeofenceConfig } from "@/hooks/useAcceptanceGeofence";
@@ -19,6 +19,16 @@ import { uploadFile } from "@/lib/storage";
 import { useAuth } from "@/hooks/useAuth";
 import { getSessionUserId } from "@/lib/authSession";
 import { v5Copy } from "@/lib/v5Copy";
+import {
+  fullStartBlock,
+  fullStartBlockCopy,
+  groupChecklist,
+  locateForFullStart,
+  START_GPS_CACHE_MS,
+  startCheckNote,
+  type FullStartBlock,
+  type StartLocation,
+} from "@/lib/inspectionStart";
 import {
   fetchGeoOkCount,
   type InspectionSessionState,
@@ -68,21 +78,48 @@ export default function InspectionRunner({
   const [uploadedPhoto, setUploadedPhoto] = useState<string | null>(null);
   const [unknownOutcome, setUnknownOutcome] = useState(false);
   const [noteError, setNoteError] = useState(false);
+  /** FULL: đang lấy vị trí trước khi gửi lệnh bắt đầu (máy chủ tự đo khoảng cách tới toà). */
+  const [locating, setLocating] = useState(false);
+  /** Máy chủ từ chối bắt đầu FULL vì vị trí — lỗi xác định, không phải "chưa rõ kết quả". */
+  const [startBlock, setStartBlock] = useState<FullStartBlock | null>(null);
+  /** Tăng khi bấm Thử lại: lấy vị trí mới (bỏ toạ độ cũ) rồi gửi lại. */
+  const [startAttempt, setStartAttempt] = useState(0);
 
   useEffect(() => {
-    if (!open) { setSess(null); setSlotCounts({}); setMissing(null); setHasIssue(false); setIssueNote(""); setGeoOkCount(null); setFeedback(""); setUploadedPhoto(null); setUnknownOutcome(false); setNoteError(false); return; }
-    startM.mutateAsync({ buildingId, type, pairedIncomeExpenseId })
-      .then(async (s) => {
+    if (!open) { setSess(null); setSlotCounts({}); setMissing(null); setHasIssue(false); setIssueNote(""); setGeoOkCount(null); setFeedback(""); setUploadedPhoto(null); setUnknownOutcome(false); setNoteError(false); setLocating(false); setStartBlock(null); setStartAttempt(0); return; }
+    let cancelled = false;
+    let cancelLocate = () => {};
+    const run = async () => {
+      let location: StartLocation | null = null;
+      if (type === "FULL") {
+        setLocating(true);
+        const job = locateForFullStart({ maxCacheAgeMs: startAttempt > 0 ? 0 : START_GPS_CACHE_MS });
+        cancelLocate = job.cancel;
+        location = await job.promise;
+        if (cancelled) return;
+        setLocating(false);
+      }
+      try {
+        const s = await startM.mutateAsync({ buildingId, type, pairedIncomeExpenseId, location });
+        if (cancelled) return;
+        setStartBlock(null);
         setSess(s);
         setSlotCounts(s.slot_counts ?? {});
         setGeoOkCount(await fetchGeoOkCount(s.session_id).catch(() => {
           // null means unverified: the persistent alert below offers a read-only retry; it never means zero photos.
           return null;
         })); // resume phiên dở: biết ngay còn thiếu vị trí không
-      })
-      .catch((error) => { setFeedback(actionErrorMessage(error, "Chưa xác nhận được kết quả mở phiên kiểm tra")); setUnknownOutcome(true); });
+      } catch (error) {
+        if (cancelled) return;
+        const block = fullStartBlock(error);
+        if (block) setStartBlock(block);
+        else { setFeedback(actionErrorMessage(error, "Chưa xác nhận được kết quả mở phiên kiểm tra")); setUnknownOutcome(true); }
+      }
+    };
+    void run();
+    return () => { cancelled = true; cancelLocate(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, buildingId, type]);
+  }, [open, buildingId, type, startAttempt]);
 
   // Đồng hồ dwell live: tick 15s để "đã ở X phút / còn Y phút" tự chạy, không cần bấm lại
   useEffect(() => {
@@ -95,6 +132,9 @@ export default function InspectionRunner({
     () => (sess?.checklist ?? []).filter((c) => c.done).length,
     [sess],
   );
+  const checklistGroups = useMemo(() => groupChecklist(sess?.checklist ?? []), [sess]);
+  const startNote = startCheckNote(sess?.start_check ?? undefined);
+  const blockCopy = startBlock ? fullStartBlockCopy(startBlock) : null;
 
   // Dwell hiển thị = max(dwell server đã chốt, now - started_at) — khớp cách server chấm
   const dwellLiveSec = useMemo(() => {
@@ -136,10 +176,12 @@ export default function InspectionRunner({
       const hash = await sha256File(result.file);
       const res = await photoM.mutateAsync({
         sessionId: sess.session_id, slot: cameraSlot, storagePath: url, sha256: hash,
-        lat: result.lat, lng: result.lng,
+        lat: result.lat, lng: result.lng, capturedAt: result.capturedAt,
       });
       if (!res.accepted) {
-        toast.warning(res.reason === "duplicate_hash" ? "Ảnh này đã dùng hôm nay. Chụp ảnh mới tại chỗ để tiếp tục." : "Ảnh này chưa được chấp nhận cho phiên kiểm tra. Chụp ảnh mới để tiếp tục.");
+        toast.warning(res.reason === "duplicate_hash" ? "Ảnh này đã dùng hôm nay. Chụp ảnh mới tại chỗ để tiếp tục."
+          : res.reason === "unknown_slot" ? "Mục này không còn trong danh sách kiểm tra của phiên. Đóng rồi mở lại phiên để tải danh sách mới."
+            : "Ảnh này chưa được chấp nhận cho phiên kiểm tra. Chụp ảnh mới để tiếp tục.");
       } else {
         const slot = cameraSlot;
         setSlotCounts((c) => ({ ...c, [slot]: (c[slot] ?? 0) + 1 }));
@@ -238,11 +280,29 @@ export default function InspectionRunner({
           {feedback && <p role="alert" className="rounded border border-amber-500 p-3 text-sm">{feedback}</p>}
           {uploadedPhoto && <div><p className="text-xs">Ảnh đã tải lên</p><StorageImage value={uploadedPhoto} className="h-20 w-20 rounded object-cover" /></div>}
           {!sess ? (
-            unknownOutcome
+            blockCopy ? (
+              <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm" data-testid="full-start-block">
+                <div className="flex items-start gap-2 font-medium"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" /><span className="min-w-0">{blockCopy.title}</span></div>
+                {blockCopy.body && <p className="mt-1 break-words">{blockCopy.body}</p>}
+                <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
+                  {blockCopy.steps.map((step) => <li key={step}>{step}</li>)}
+                </ul>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => { setStartBlock(null); setStartAttempt((n) => n + 1); }}>
+                    <RefreshCw className="mr-1 h-3.5 w-3.5" /> Thử lại
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => onOpenChange(false)}>Đóng</Button>
+                </div>
+              </div>
+            ) : unknownOutcome
               ? <div className="py-8 text-center text-sm text-muted-foreground">Chưa xác nhận được phiên kiểm tra.</div>
               // Chờ mở/nối lại phiên: khối xám đúng chỗ danh sách mục kiểm, không chữ
-              // "Đang mở phiên…" — chủ chốt 02/10/2026.
-              : <LoadingState label="phiên kiểm tra" variant="lines" rows={5} className="py-6" />
+              // "Đang mở phiên…" — chủ chốt 02/10/2026. Riêng bước lấy vị trí có thể mất
+              // tới 15 giây nên nói rõ đang chờ gì.
+              : <>
+                  {locating && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><MapPin className="h-3.5 w-3.5 shrink-0" /> Đang lấy vị trí để xác nhận bạn đang ở toà…</p>}
+                  <LoadingState label="phiên kiểm tra" variant="lines" rows={5} className="py-6" />
+                </>
           ) : (
             <div className="space-y-3">
               <div className="text-xs text-muted-foreground">
@@ -273,8 +333,18 @@ export default function InspectionRunner({
                 </div>
               )}
 
-              <div className="space-y-2">
-                {sess.checklist.map((item) => (
+              {startNote && <p className="text-xs text-muted-foreground" data-testid="full-start-note">{startNote}</p>}
+
+              <div className="space-y-3">
+                {checklistGroups.map((group) => (
+                  <section key={group.kind} aria-label={group.title || undefined} className="space-y-2">
+                    {group.title && (
+                      <div className="flex items-baseline justify-between gap-2 text-xs font-medium text-muted-foreground">
+                        <span className="min-w-0">{group.title}</span>
+                        <span className="shrink-0 tabular-nums">{group.done}/{group.items.length}</span>
+                      </div>
+                    )}
+                {group.items.map((item) => (
                   <button
                     key={item.key}
                     className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left text-sm ${
@@ -283,7 +353,7 @@ export default function InspectionRunner({
                     disabled={busy || unknownOutcome}
                     onClick={() => setCameraSlot(item.key)}
                   >
-                    <span className="flex-1 pr-2">
+                    <span className="min-w-0 flex-1 break-words pr-2">
                       {item.label}
                       {(slotCounts[item.key] ?? 0) > 0 && (
                         <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
@@ -300,6 +370,8 @@ export default function InspectionRunner({
                       <Camera className="h-4 w-4 shrink-0 text-muted-foreground" />
                     )}
                   </button>
+                ))}
+                  </section>
                 ))}
               </div>
               <p className="-mt-1 text-[11px] text-muted-foreground">

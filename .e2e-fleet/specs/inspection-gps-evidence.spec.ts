@@ -170,3 +170,68 @@ test('có vị trí trong bán kính: phiên hiện "1 ảnh có vị trí ✓",
 
   expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
 });
+
+// Bắt đầu FULL phải đứng tại toà (migration 20261217163902, cờ full_start_gps_required bật).
+// Máy chủ tự đo khoảng cách; ở đây giả lời từ chối của máy chủ để kiểm phần màn hình.
+const sessionFloors = {
+  ...session,
+  checklist: [
+    { key: 'hanh_lang_t1', label: 'Hành lang tầng 1', required: true, done: false, floor: 1, kind: 'floor' },
+    { key: 'hanh_lang_t2', label: 'Hành lang tầng 2', required: true, done: false, floor: 2, kind: 'floor' },
+    { key: 'hanh_lang_t3', label: 'Hành lang tầng 3', required: true, done: false, floor: 3, kind: 'floor' },
+    { key: 'san_thuong', label: 'Sân thượng / mái', required: true, done: false, kind: 'fixed' },
+    { key: 'nha_xe', label: 'Nhà xe / chỗ để xe', required: true, done: false, kind: 'fixed' },
+    { key: 'pccc', label: 'PCCC — bình + lối thoát', required: true, done: false, random: true, kind: 'random' },
+    { key: 'dong_ho_dien', label: 'Đồng hồ điện từng phòng', required: true, done: false, random: true, kind: 'random' },
+    { key: 'phong_trong', label: 'Vào trong phòng trống', required: true, done: false, kind: 'vacant' },
+  ],
+  reqs: { rooms: 8, size_idx: 0, photos_min: 8, dwell_min_seconds: 600, items_required: 8, random_count: 2, items_short: 0, start_gps_required: true },
+  start_check: { status: 'ok', distance_m: 12, accuracy_m: 8, enforced: true },
+};
+
+test('bắt đầu FULL ở xa: bị chặn, nói còn cách bao xa; tới toà bấm Thử lại thì mở được', async ({ page, context }) => {
+  const consoleErrors = trackConsoleErrors(page);
+  await loginAt(page);
+  await mockInspection(page, 'ok');
+  const bodies: Record<string, unknown>[] = [];
+  await page.route(RPC('start_inspection'), async (route) => {
+    bodies.push(route.request().postDataJSON() as Record<string, unknown>);
+    if (bodies.length === 1) {
+      await route.fulfill({
+        status: 400, contentType: 'application/json',
+        body: JSON.stringify({ code: 'P0001', hint: 'full_start_location',
+          message: 'Bạn đang cách toà 1112 m. Cần đứng trong 70 m quanh toà mới bắt đầu kiểm tra FULL được.',
+          details: JSON.stringify({ reason: 'out_of_range', distance_m: 1112, radius_m: 70, accuracy_m: 15 }) }),
+      });
+      return;
+    }
+    await fulfillJson(route, sessionFloors);
+  });
+  await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
+  await context.setGeolocation({ latitude: BUILDING.lat + 0.01, longitude: BUILDING.lng, accuracy: 15 });
+
+  await openRunner(page);
+  const block = page.getByTestId('full-start-block');
+  await expect(block).toContainText('Bạn chưa ở toà', { timeout: 30_000 });
+  await expect(block).toContainText('cách toà 1112 m');
+  await expect(page.getByRole('button', { name: 'Hoàn tất' })).toHaveCount(0);
+  expect(bodies[0]).toMatchObject({ p_type: 'FULL', p_gps_state: 'ok' });
+  expect(Number(bodies[0]!.p_lat)).toBeCloseTo(BUILDING.lat + 0.01, 5);
+
+  await context.setGeolocation({ latitude: BUILDING.lat, longitude: BUILDING.lng, accuracy: 8 });
+  await block.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByRole('button', { name: 'Hoàn tất' })).toBeVisible({ timeout: 30_000 });
+  expect(Number(bodies[1]!.p_lat)).toBeCloseTo(BUILDING.lat, 5);
+  const floors = page.getByRole('region', { name: 'Hành lang từng tầng' });
+  await expect(floors.getByRole('button')).toHaveText(['Hành lang tầng 1', 'Hành lang tầng 2', 'Hành lang tầng 3']);
+  await expect(floors).toContainText('0/3');
+  await expect(page.getByRole('region', { name: 'Mục ngẫu nhiên hôm nay' })).toContainText('Đồng hồ điện từng phòng');
+
+  // Không tràn ngang ở khổ hẹp nhất đang hỗ trợ.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const overflow = await page.getByRole('dialog').evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow, `tràn ngang ở ${width}px`).toBeLessThanOrEqual(0);
+  }
+  expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+});

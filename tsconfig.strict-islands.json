@@ -1435,6 +1435,7 @@
     "src/lib/incomeExpenseDetailRead.ts",
     "src/lib/incomeExpenseDetailRpc.ts",
     "src/lib/incomeExpensePostingValidation.ts",
+    "src/lib/inspectionStart.ts",
     "src/lib/incomeExpenseQuickInput.ts",
     "src/lib/incomeExpenseRevision.ts",
     "src/lib/incomeExpenseStatCards.ts",
