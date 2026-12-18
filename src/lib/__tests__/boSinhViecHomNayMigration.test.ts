@@ -830,6 +830,59 @@ describe("lưới an toàn của lượt quét phép", () => {
   });
 });
 
+// Review 18/12, S4 — MẶC ĐỊNH TẠM chờ chủ xác nhận, sau công tắc flags.leave_auto_return (mặc định tắt).
+describe("máy trả việc giữ vì phép khi người nghỉ đi làm lại (S4)", () => {
+  it("tắt: việc vẫn giữ; bật: ngày làm đầu tiên sau kỳ nghỉ trả về, hạn hôm đó (giữ giờ), một dòng LEAVE_DEFER máy ghi, không tăng số lần dời", async () => {
+    expect(await scalar<boolean>("select app_private.org_work_settings_defaults_v1()->'flags'->'leave_auto_return' = 'false'::jsonb as v")).toBe(true);
+    const j1 = await manualJob(ORG, MGR_B, "B việc 05/01", "2027-01-05T10:00:00+07:00");
+    const j2 = await manualJob(ORG, MGR_B, "B việc 06/01", "2027-01-06T15:00:00+07:00");
+    for (const d of ["2027-01-05", "2027-01-06"]) {
+      await db.query(
+        "insert into public.salary_attendance_day(user_id, work_date, status, organization_id) values ($1, $2, 'leave_approved', $3)",
+        [MGR_B, d, ORG],
+      );
+    }
+    const state = (id: string) =>
+      db
+        .query<{ held_reason: string | null; deadline: string; postpone_count: number }>(
+          "select held_reason, deadline::text, postpone_count from public.jobs where id = $1",
+          [id],
+        )
+        .then((r) => ({ ...r.rows[0], deadline: iso(r.rows[0].deadline) }));
+    const changes = (id: string) =>
+      db
+        .query("select kind, seq, actor_id, reason_group from public.job_deadline_changes where job_id = $1 order by seq", [id])
+        .then((r) => r.rows);
+    try {
+      expect((await state(j1)).held_reason).toBe("LEAVE");
+      expect((await state(j2)).held_reason).toBe("LEAVE");
+      // Công tắc tắt: đi làm lại 07/01 mà chủ chưa xử lý ⇒ vẫn giữ (hành vi đợt 1 như cũ).
+      expect((await run(ORG, at("2027-01-07"))).LEAVE).toMatchObject({ returned: 0 });
+      expect((await state(j1)).held_reason).toBe("LEAVE");
+
+      await flags(ORG, { leave_auto_return: true });
+      // Còn nghỉ hôm nay ⇒ chưa trả.
+      expect((await run(ORG, at("2027-01-06"))).LEAVE).toMatchObject({ returned: 0 });
+      expect((await state(j1)).held_reason).toBe("LEAVE");
+
+      expect((await run(ORG, at("2027-01-07"))).LEAVE).toMatchObject({ returned: 2 });
+      expect(await state(j1)).toEqual({ held_reason: null, deadline: "2027-01-07T03:00:00.000Z", postpone_count: 0 });
+      expect(await state(j2)).toEqual({ held_reason: null, deadline: "2027-01-07T08:00:00.000Z", postpone_count: 0 });
+      const one = [{ kind: "LEAVE_DEFER", seq: 1, actor_id: null, reason_group: "LEAVE" }];
+      expect(await changes(j1)).toEqual(one);
+      expect(await changes(j2)).toEqual(one);
+      // Chạy lại cùng ngày: không trả lần hai, không thêm dòng.
+      expect((await run(ORG, at("2027-01-07", "00:30"))).LEAVE).toMatchObject({ returned: 0 });
+      expect(await changes(j1)).toEqual(one);
+    } finally {
+      await flags(ORG, { leave_auto_return: false });
+      await db.query("delete from public.salary_attendance_day where user_id = $1 and work_date in ('2027-01-05', '2027-01-06')", [MGR_B]);
+      await db.query("delete from public.job_deadline_changes where job_id in ($1, $2)", [j1, j2]);
+      await db.query("delete from public.jobs where id in ($1, $2)", [j1, j2]);
+    }
+  });
+});
+
 describe("tin tóm tắt buổi sáng", () => {
   it("chỉ chạy khi bật morning_digest; 07:00–11:00 ngày làm; một tin / người / ngày; bỏ người nghỉ, người tắt thông báo việc", async () => {
     await db.exec("delete from public.notifications");

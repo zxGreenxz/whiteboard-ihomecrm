@@ -42,7 +42,7 @@ BEGIN
   SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_catalog.pg_proc p
    WHERE p.oid = 'app_private.org_work_settings_defaults_v1()'::regprocedure;
   -- Bản D1A, hoặc chính thân dưới đây (chạy lại).
-  IF v_md5 <> ALL (ARRAY['fb073f6a4b7ba1e76e28fa78fef5a862', '4a27e3777c2df74bf0d54993d97d7d08']) THEN
+  IF v_md5 <> ALL (ARRAY['fb073f6a4b7ba1e76e28fa78fef5a862', '0aa1f391f63b69cffad6b737bcd42409']) THEN
     RAISE EXCEPTION 'org_work_settings_defaults_v1 khác bản D1A đã rà — dừng (md5 %)', v_md5 USING ERRCODE = '55000';
   END IF;
 END $requires$;
@@ -203,7 +203,8 @@ AS $fn$
 $fn$;
 
 -- ---------------------------------------------------------------------------
--- 4. Công tắc tin tóm tắt buổi sáng (mặc định tắt). Thân D1A + một khoá `morning_digest`.
+-- 4. Công tắc tin tóm tắt buổi sáng và công tắc máy trả việc giữ vì phép (review 18/12, S4) — đều mặc định tắt.
+--    Thân D1A + hai khoá `morning_digest`, `leave_auto_return`.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app_private.org_work_settings_defaults_v1()
 RETURNS jsonb
@@ -216,6 +217,7 @@ AS $fn$
       'autogen', false,
       'inspection_jobs', false,
       'morning_digest', false,
+      'leave_auto_return', false,
       'postpone', false,
       'renewal_ask', false,
       'overdue_close', false,
@@ -256,6 +258,9 @@ DO $verify$
 BEGIN
   IF app_private.org_work_settings_defaults_v1()->'flags'->'morning_digest' IS DISTINCT FROM 'false'::jsonb THEN
     RAISE EXCEPTION 'morning_digest phải mặc định tắt' USING ERRCODE = '55000';
+  END IF;
+  IF app_private.org_work_settings_defaults_v1()->'flags'->'leave_auto_return' IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'leave_auto_return phải mặc định tắt' USING ERRCODE = '55000';
   END IF;
   IF has_table_privilege('authenticated', 'public.job_deadline_changes', 'INSERT')
     OR has_table_privilege('authenticated', 'public.job_deadline_changes', 'UPDATE')
