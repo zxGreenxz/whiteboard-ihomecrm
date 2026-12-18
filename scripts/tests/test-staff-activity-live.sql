@@ -4,7 +4,8 @@
 --
 -- Kiểm trigger ghi người thao tác trên ĐỦ chồng trigger thật của contracts / rooms / customers: sửa dưới vai
 -- authenticated bằng JWT như PostgREST, không JWT như cron; quyền đọc của quản lý / Chủ công ty / người công ty khác;
--- và đo thời gian một lượt cập nhật hàng loạt bảng phòng không JWT có và không có trigger. Chỉ in số đếm và mili giây.
+-- đo thời gian một lượt cập nhật cả bảng phòng (không JWT có / không trigger, có JWT) và số giao dịch con của phiên.
+-- Chỉ in số đếm và mili giây.
 -- Mọi thứ ROLLBACK.
 SET LOCAL statement_timeout = '120s';
 DO $test$
@@ -22,6 +23,11 @@ DECLARE
   ms_on numeric;
   ms_off numeric;
   ms_jwt numeric;
+  sx_a int;
+  sx_b int;
+  sx_c int;
+  sx_d int;
+  ov_d boolean;
   rows_upd int;
   pass int := 0;
 BEGIN
@@ -90,7 +96,7 @@ BEGIN
   RESET ROLE;
   IF rows_upd <> 1 THEN RAISE EXCEPTION 'Tiền đề S2: người thử không sửa được khách đã chọn (RLS)'; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.staff_activity_events e WHERE e.actor_id = ql AND e.table_name = 'customers'
-                  AND e.row_id = khach AND e.op = 'UPDATE' AND NOT e.via_trigger AND e.organization_id = demo) THEN
+                  AND e.row_id = khach AND e.op = 'UPDATE' AND NOT e.indirect AND e.organization_id = demo) THEN
     RAISE EXCEPTION 'S2: sửa khách không ghi dấu';
   END IF;
   -- Phòng và hợp đồng: thử như web; guard thật của bảng chặn thì ghi nhận mã lỗi, không tính là lỗi của trigger
@@ -184,31 +190,76 @@ BEGIN
   PERFORM set_config('request.jwt.claims', '', true);
   pass := pass + 1;
 
-  -- S6 — đường hàng loạt không JWT (khuôn cron đổi trạng thái phòng): đo cùng một UPDATE mọi phòng khi trigger dấu
-  --      bật và khi tắt; lần chạy nóng đầu bỏ đi. Có JWT: đo để biết, số dòng dấu = số phòng.
+  -- S6 — UPDATE mọi phòng (khuôn đường hàng loạt), cùng một câu, lần chạy nóng đầu bỏ đi:
+  --      (a) không JWT, có trigger dấu: hàm không chạy nhưng PostgreSQL vẫn chép bảng chuyển tiếp;
+  --      (b) không JWT, đã DROP trigger UPDATE của phòng (DISABLE vẫn chép bảng chuyển tiếp nên không dùng được làm mốc);
+  --      (c) có JWT: số dòng dấu = số phòng, và số giao dịch con của phiên tăng không quá 1 so với (a).
   UPDATE public.rooms SET updated_at = updated_at;
+  PERFORM pg_stat_clear_snapshot();
+  SELECT s.subxact_count INTO sx_a FROM pg_stat_get_backend_idset() b, pg_stat_get_backend_subxact(b) s
+   WHERE pg_stat_get_backend_pid(b) = pg_backend_pid();
   t0 := clock_timestamp();
   UPDATE public.rooms SET updated_at = updated_at;
   GET DIAGNOSTICS rows_upd = ROW_COUNT;
   ms_on := extract(epoch FROM clock_timestamp() - t0) * 1000;
-  ALTER TABLE public.rooms DISABLE TRIGGER zz_staff_activity_capture;
+  PERFORM pg_stat_clear_snapshot();
+  SELECT s.subxact_count INTO sx_b FROM pg_stat_get_backend_idset() b, pg_stat_get_backend_subxact(b) s
+   WHERE pg_stat_get_backend_pid(b) = pg_backend_pid();
+  DROP TRIGGER zz_staff_activity_upd ON public.rooms;
   t0 := clock_timestamp();
   UPDATE public.rooms SET updated_at = updated_at;
   ms_off := extract(epoch FROM clock_timestamp() - t0) * 1000;
-  ALTER TABLE public.rooms ENABLE TRIGGER zz_staff_activity_capture;
+  CREATE TRIGGER zz_staff_activity_upd AFTER UPDATE ON public.rooms
+    REFERENCING NEW TABLE AS staff_activity_new_rows
+    FOR EACH STATEMENT
+    WHEN (COALESCE(current_setting('request.jwt.claim.sub', true), '') <> ''
+          OR COALESCE(current_setting('request.jwt.claims', true), '') <> '')
+    EXECUTE FUNCTION app_private.staff_activity_capture_v1();
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', ql, 'role', 'authenticated')::text, true);
   SELECT count(*) INTO n FROM public.staff_activity_events WHERE actor_id = ql AND table_name = 'rooms';
+  PERFORM pg_stat_clear_snapshot();
+  SELECT s.subxact_count INTO sx_c FROM pg_stat_get_backend_idset() b, pg_stat_get_backend_subxact(b) s
+   WHERE pg_stat_get_backend_pid(b) = pg_backend_pid();
   t0 := clock_timestamp();
   UPDATE public.rooms SET updated_at = updated_at;
   ms_jwt := extract(epoch FROM clock_timestamp() - t0) * 1000;
   PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM pg_stat_clear_snapshot();
+  SELECT s.subxact_count, s.subxact_overflowed INTO sx_d, ov_d FROM pg_stat_get_backend_idset() b, pg_stat_get_backend_subxact(b) s
+   WHERE pg_stat_get_backend_pid(b) = pg_backend_pid();
   SELECT count(*) INTO n2 FROM public.staff_activity_events WHERE actor_id = ql AND table_name = 'rooms';
-  RAISE NOTICE 'S6: UPDATE % phòng không JWT: có trigger % ms, tắt trigger % ms; có JWT % ms (+% dòng dấu)',
+  RAISE NOTICE 'S6: UPDATE % phòng: không JWT có trigger % ms, không trigger % ms; có JWT % ms (+% dòng dấu)',
     rows_upd, round(ms_on, 1), round(ms_off, 1), round(ms_jwt, 1), n2 - n;
+  RAISE NOTICE 'S6: giao dịch con của phiên: không JWT +%, có JWT +% (đang có %, tràn: %)',
+    sx_b - sx_a, sx_d - sx_c, sx_d, ov_d;
   IF n2 - n < rows_upd - 1 THEN RAISE EXCEPTION 'S6: có JWT mà thiếu dấu (% / %)', n2 - n, rows_upd; END IF;
+  IF (sx_d - sx_c) > (sx_b - sx_a) + 1 THEN
+    RAISE EXCEPTION 'S6: trigger dấu mở % giao dịch con cho một câu lệnh', (sx_d - sx_c) - (sx_b - sx_a);
+  END IF;
   pass := pass + 1;
 
-  RAISE NOTICE 'STAFF ACTIVITY PASS %/6', pass;
-  IF pass <> 6 THEN RAISE EXCEPTION 'Thiếu ca: %/6', pass; END IF;
+  -- S7 — UPDATE không trúng dòng nào: không ghi; và đúng sáu trigger mức câu lệnh có bảng chuyển tiếp.
+  SELECT count(*) INTO n FROM public.staff_activity_events;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', ql, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  UPDATE public.contracts SET updated_at = updated_at WHERE false;
+  UPDATE public.customers SET full_name = full_name WHERE false;
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claims', '', true);
+  IF (SELECT count(*) FROM public.staff_activity_events) <> n THEN
+    RAISE EXCEPTION 'S7: UPDATE không trúng dòng nào mà vẫn ghi dấu';
+  END IF;
+  IF (SELECT count(*) FROM pg_trigger t
+       WHERE NOT t.tgisinternal AND t.tgname IN ('zz_staff_activity_ins', 'zz_staff_activity_upd')
+         AND (t.tgtype & 1) = 0 AND t.tgnewtable = 'staff_activity_new_rows'
+         AND t.tgrelid IN ('public.contracts'::regclass, 'public.rooms'::regclass, 'public.customers'::regclass)) <> 6 THEN
+    RAISE EXCEPTION 'S7: thiếu trigger mức câu lệnh';
+  END IF;
+  SELECT count(*) FILTER (WHERE indirect), count(*) INTO n, n2 FROM public.staff_activity_events WHERE actor_id = ql;
+  RAISE NOTICE 'S7: dấu của người thử trong lượt này: % dòng, % dòng gián tiếp (indirect)', n2, n;
+  pass := pass + 1;
+
+  RAISE NOTICE 'STAFF ACTIVITY PASS %/7', pass;
+  IF pass <> 7 THEN RAISE EXCEPTION 'Thiếu ca: %/7', pass; END IF;
 END
 $test$;

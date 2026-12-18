@@ -39,7 +39,7 @@ const B = "1b000000-0000-4000-8000-000000000003"; // quản lý ORG
 const OWNER2 = "1b000000-0000-4000-8000-000000000004"; // Chủ công ty ORG2
 const ADMIN = "1b000000-0000-4000-8000-000000000005"; // super admin, thành viên ORG và SANDBOX
 
-type Ev = { actor_id: string; table_name: string; row_id: string; op: string; via_trigger: boolean; organization_id: string };
+type Ev = { actor_id: string; table_name: string; row_id: string; op: string; indirect: boolean; organization_id: string };
 
 /** Một request PostgREST: claims JWT cục bộ trong giao dịch, vai authenticated. uid null = cron/bot. */
 async function request<T = unknown>(uid: string | null, sql: string, params: unknown[] = [], claims?: Record<string, unknown>) {
@@ -55,7 +55,7 @@ async function request<T = unknown>(uid: string | null, sql: string, params: unk
 }
 async function events(where = "true", params: unknown[] = []) {
   const { rows } = await db.query<Ev>(
-    `select actor_id, table_name, row_id, op, via_trigger, organization_id from public.staff_activity_events where ${where} order by id`,
+    `select actor_id, table_name, row_id, op, indirect, organization_id from public.staff_activity_events where ${where} order by id`,
     params,
   );
   return rows;
@@ -135,12 +135,12 @@ describe("trigger ghi dấu", () => {
     const id = await newContract(A);
     const ev = await events("row_id = $1", [id]);
     expect(ev).toEqual([
-      { actor_id: A, table_name: "contracts", row_id: id, op: "INSERT", via_trigger: false, organization_id: ORG },
+      { actor_id: A, table_name: "contracts", row_id: id, op: "INSERT", indirect: false, organization_id: ORG },
     ]);
     const { rows } = await db.query<{ c: string }>(
       "select string_agg(column_name, ',' order by ordinal_position) as c from information_schema.columns where table_name = 'staff_activity_events'",
     );
-    expect(rows[0].c).toBe("id,organization_id,actor_id,table_name,row_id,op,via_trigger,occurred_at,minute_bucket");
+    expect(rows[0].c).toBe("id,organization_id,actor_id,table_name,row_id,op,indirect,occurred_at,minute_bucket");
   });
 
   it("không JWT (cron, bot, lane): không ghi gì", async () => {
@@ -190,7 +190,7 @@ describe("trigger ghi dấu", () => {
     expect(await count("row_id = $1 and actor_id = $2", [id, A])).toBe(2);
   });
 
-  it("phòng, khách: ghi như hợp đồng; phòng đổi do trigger của hợp đồng có via_trigger = true", async () => {
+  it("phòng, khách: ghi như hợp đồng; phòng đổi do trigger của hợp đồng có indirect = true", async () => {
     const [{ id: room }] = await request<{ id: string }>(
       A,
       "insert into public.rooms(organization_id, status) values ($1, 'AVAILABLE') returning id",
@@ -203,12 +203,12 @@ describe("trigger ghi dấu", () => {
     );
     await request(A, "update public.customers set full_name = 'Khách QA 2' where id = $1", [cust]);
     expect(await events("row_id = $1", [cust])).toEqual([
-      { actor_id: A, table_name: "customers", row_id: cust, op: "INSERT", via_trigger: false, organization_id: ORG },
+      { actor_id: A, table_name: "customers", row_id: cust, op: "INSERT", indirect: false, organization_id: ORG },
     ]);
-    // B tạo hợp đồng ở phòng này: phòng đổi trạng thái do trigger ⇒ dòng phòng của B đánh dấu via_trigger.
+    // B tạo hợp đồng ở phòng này: phòng đổi trạng thái do trigger ⇒ dòng phòng của B có indirect = true.
     await newContract(B, ORG, room);
     expect(await events("row_id = $1 and actor_id = $2", [room, B])).toEqual([
-      { actor_id: B, table_name: "rooms", row_id: room, op: "UPDATE", via_trigger: true, organization_id: ORG },
+      { actor_id: B, table_name: "rooms", row_id: room, op: "UPDATE", indirect: true, organization_id: ORG },
     ]);
   });
 
@@ -237,6 +237,57 @@ describe("trigger ghi dấu", () => {
     } finally {
       await db.exec("alter table public.staff_activity_events drop constraint qa_boom");
     }
+  });
+
+  it("UPDATE không trúng dòng nào: không ghi, không lỗi", async () => {
+    const before = await count();
+    const rows = await request(A, "update public.contracts set status = 'X' where id = $1 returning id", [
+      "1f000000-0000-4000-8000-0000000000ff",
+    ]);
+    expect(rows).toEqual([]);
+    expect(await count()).toBe(before);
+  });
+
+  it("một câu lệnh sửa nhiều dòng: mỗi dòng một dấu; thêm-hoặc-sửa (upsert) ghi đúng thao tác", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) ids.push(await newContract(null));
+    await request(B, "update public.contracts set status = 'NHIEU' where id = any($1::uuid[])", [ids]);
+    expect((await events("row_id = any($1::uuid[])", [ids])).map((e) => [e.actor_id, e.op])).toEqual([
+      [B, "UPDATE"],
+      [B, "UPDATE"],
+      [B, "UPDATE"],
+    ]);
+    const fresh = "1f000000-0000-4000-8000-000000000001";
+    const upsert = `insert into public.customers(id, organization_id, full_name) values ($1, $2, 'Khách upsert')
+                    on conflict (id) do update set full_name = excluded.full_name`;
+    await request(A, upsert, [fresh, ORG]);
+    await request(B, upsert, [fresh, ORG]);
+    expect((await events("row_id = $1", [fresh])).map((e) => [e.actor_id, e.op])).toEqual([
+      [A, "INSERT"],
+      [B, "UPDATE"],
+    ]);
+  });
+
+  it("sửa 200 phòng trong một câu lệnh có JWT: cả câu chỉ một giao dịch con, không tràn 64", async () => {
+    await db.exec(`insert into public.rooms(organization_id, status) select '${ORG}', 'GT' from generate_series(1, 200)`);
+    const stat = await db.transaction(async (tx) => {
+      await tx.query("select set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: A, role: "authenticated" }),
+      ]);
+      await tx.query("set local role authenticated");
+      await tx.query("update public.rooms set status = 'GT2' where status = 'GT'");
+      await tx.query("reset role");
+      await tx.query("select pg_stat_clear_snapshot()");
+      return (
+        await tx.query<{ subxact_count: number; subxact_overflowed: boolean }>(
+          `select s.subxact_count, s.subxact_overflowed
+             from pg_stat_get_backend_idset() b, pg_stat_get_backend_subxact(b) s
+            where pg_stat_get_backend_pid(b) = pg_backend_pid()`,
+        )
+      ).rows[0];
+    });
+    expect(await count("table_name = 'rooms' and actor_id = $1 and row_id in (select id from public.rooms where status = 'GT2')", [A])).toBe(200);
+    expect(stat).toEqual({ subxact_count: 1, subxact_overflowed: false });
   });
 });
 
@@ -317,12 +368,14 @@ describe("đường ghi hàng loạt", () => {
       await request(uid, "update public.rooms set status = $1 where status <> 'RENTED'", [status]);
       return Math.round(performance.now() - t0);
     };
+    await timeUpdate(null, "S0"); // lượt nóng, bỏ
     const before = await count();
     const noJwtWithTrigger = await timeUpdate(null, "S1");
     expect(await count()).toBe(before);
-    await db.exec("alter table public.rooms disable trigger zz_staff_activity_capture");
+    // Tắt trigger (DISABLE) vẫn để PostgreSQL chép bảng chuyển tiếp ⇒ phải DROP mới đo được mốc không trigger.
+    await db.exec("drop trigger zz_staff_activity_upd on public.rooms");
     const noTrigger = await timeUpdate(null, "S2");
-    await db.exec("alter table public.rooms enable trigger zz_staff_activity_capture");
+    await db.exec(migration); // chạy lại migration dựng lại trigger thiếu
     const withJwt = await timeUpdate(A, "S3");
     const n = await count("table_name = 'rooms' and actor_id = $1 and op = 'UPDATE'", [A]);
     expect(n).toBeGreaterThanOrEqual(5000);
@@ -333,15 +386,55 @@ describe("đường ghi hàng loạt", () => {
 });
 
 describe("migration", () => {
-  it("chạy lượt hai không lỗi, không tạo trigger trùng, dấu cũ còn nguyên", async () => {
+  it("chạy lượt hai không lỗi, đủ sáu trigger mức câu lệnh có bảng chuyển tiếp, dấu cũ còn nguyên", async () => {
     const before = await count();
     await expect(db.exec(migration)).resolves.toBeDefined();
-    const { rows } = await db.query<{ n: number }>(
-      "select count(*)::int as n from pg_trigger where tgname = 'zz_staff_activity_capture' and not tgisinternal",
+    const { rows } = await db.query<{ tbl: string; tgname: string; per_row: boolean; newtable: string | null }>(
+      `select tgrelid::regclass::text as tbl, tgname, (tgtype & 1) = 1 as per_row, tgnewtable as newtable
+         from pg_trigger where tgname like 'zz_staff_activity%' and not tgisinternal order by 1, 2`,
     );
-    expect(rows[0].n).toBe(3);
+    expect(rows).toEqual(
+      ["contracts", "customers", "rooms"].flatMap((t) =>
+        ["zz_staff_activity_ins", "zz_staff_activity_upd"].map((g) => ({
+          tbl: t,
+          tgname: g,
+          per_row: false,
+          newtable: "staff_activity_new_rows",
+        })),
+      ),
+    );
     expect(await count()).toBe(before);
     const id = await newContract(A);
     expect(await count("row_id = $1", [id])).toBe(1);
+  });
+
+  it("bảng phân vùng hoặc bảng con kế thừa: migration dừng 55000 trước khi tạo gì", async () => {
+    const other = new PGlite();
+    try {
+      await other.exec(`
+        create role anon; create role authenticated; create role service_role;
+        create schema app_private; create schema auth;
+        create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+        create function app_private.ie_actor_is_company_owner_v1(uuid, uuid) returns boolean language sql as $$ select false $$;
+        create function public.is_super_admin() returns boolean language sql as $$ select false $$;
+        create function public.sandbox_org_ids() returns uuid[] language sql as $$ select '{}'::uuid[] $$;
+        create table public.organization_memberships(organization_id uuid, user_id uuid, status text);
+        create table public.contracts(id uuid, organization_id uuid) partition by hash (id);
+        create table public.rooms(id uuid primary key, organization_id uuid);
+        create table public.customers(id uuid primary key, organization_id uuid);`);
+      await expect(other.exec(migration)).rejects.toMatchObject({ code: "55000", message: expect.stringContaining("bang thuong") });
+      await other.exec("rollback");
+      // contracts thành bảng thường; customers thành bảng con kế thừa.
+      await other.exec(`
+        drop table public.contracts; create table public.contracts(id uuid primary key, organization_id uuid);
+        drop table public.customers; create table public.customers_goc(id uuid, organization_id uuid);
+        create table public.customers(id uuid primary key, organization_id uuid) inherits (public.customers_goc);`);
+      await expect(other.exec(migration)).rejects.toMatchObject({ code: "55000", message: expect.stringContaining("bang thuong") });
+      await other.exec("rollback");
+      const { rows } = await other.query("select 1 from pg_class where relname = 'staff_activity_events'");
+      expect(rows).toEqual([]);
+    } finally {
+      await other.close();
+    }
   });
 });
