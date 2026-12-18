@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useRooms } from "@/hooks/useRooms";
 import { useJobTypes, useCreateJobType } from "@/hooks/useJobTypes";
+import { selectableJobTypes } from "@/lib/jobTypeValidation";
 import { useCreateJob, useProfiles } from "@/hooks/useJobs";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -68,7 +69,9 @@ export default function TaskCreateDialog({
   const roomsQuery = useRooms();
   const { data: allRooms = [] } = roomsQuery;
   const typesQuery = useJobTypes();
-  const { data: jobTypes = [] } = typesQuery;
+  const { data: allJobTypes = [] } = typesQuery;
+  // Loại máy sinh chưa bật không vào ô chọn tay (công tắc đợt chưa bật thì danh sách y như trước).
+  const jobTypes = useMemo(() => selectableJobTypes(allJobTypes), [allJobTypes]);
   const peopleQuery = useProfiles();
   const { data: profiles = [] } = peopleQuery;
   const createJob = useCreateJob({ silent: true });
