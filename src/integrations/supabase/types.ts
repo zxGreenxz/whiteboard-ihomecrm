@@ -9087,8 +9087,15 @@ export type Database = {
           paired_income_expense_id: string | null
           photos_count: number
           random_item_key: string | null
+          reqs: Json | null
           session_date: string
           spawned_job_id: string | null
+          start_accuracy_m: number | null
+          start_checked_at: string | null
+          start_distance_m: number | null
+          start_geofence_status: string | null
+          start_lat: number | null
+          start_lng: number | null
           started_at: string
           status: string
           type: string
@@ -9112,8 +9119,15 @@ export type Database = {
           paired_income_expense_id?: string | null
           photos_count?: number
           random_item_key?: string | null
+          reqs?: Json | null
           session_date: string
           spawned_job_id?: string | null
+          start_accuracy_m?: number | null
+          start_checked_at?: string | null
+          start_distance_m?: number | null
+          start_geofence_status?: string | null
+          start_lat?: number | null
+          start_lng?: number | null
           started_at?: string
           status?: string
           type: string
@@ -9136,8 +9150,15 @@ export type Database = {
           paired_income_expense_id?: string | null
           photos_count?: number
           random_item_key?: string | null
+          reqs?: Json | null
           session_date?: string
           spawned_job_id?: string | null
+          start_accuracy_m?: number | null
+          start_checked_at?: string | null
+          start_distance_m?: number | null
+          start_geofence_status?: string | null
+          start_lat?: number | null
+          start_lng?: number | null
           started_at?: string
           status?: string
           type?: string
@@ -31619,7 +31640,11 @@ export type Database = {
       }
       start_inspection: {
         Args: {
+          p_accuracy_m?: number
           p_building: string
+          p_gps_state?: string
+          p_lat?: number
+          p_lng?: number
           p_paired_income_expense_id?: string
           p_type?: string
         }
