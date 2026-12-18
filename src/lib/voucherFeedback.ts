@@ -14,6 +14,11 @@ export function voucherOutcomeUnknown(error: unknown): boolean {
 }
 
 const depositMessages=new Set([
+  'Tin pass, hợp đồng hoặc lượt giữ chỗ đã thay đổi. Tải lại phòng để xác nhận.',
+  'Bạn không có quyền xác nhận chuyển đi tại tòa này.',
+  'Kiểm tra xác nhận chuyển đi và ngày vào của khách mới.',
+  'Chưa xác nhận được đích của phiếu thu cọc',
+  'Lịch hoặc mức cọc đã thay đổi. Tải lại trước khi sửa.',
   'Phòng còn lượt giữ chỗ cũ đang hiệu lực. Kiểm tra lượt giữ chỗ của phòng.',
   'Phòng đang được nhân viên khác khóa tạm. Kiểm tra khóa phòng trước khi tiếp tục.',
   'Lượt giữ chỗ không thuộc phòng được chọn.',
@@ -27,7 +32,6 @@ const depositMessages=new Set([
   'Phòng có lượt giữ chỗ đang mở. Ký từ form Hợp đồng để nhận đúng nguồn cọc.',
   'Đợt giữ chỗ của phòng đã đổi. Tải lại và chọn đúng lượt thu.',
   'Hồ sơ giữ chỗ đã thay đổi. Tải lại trước khi bổ sung.',
-  'Phòng đang thuê. Chọn hợp đồng hiện tại hoặc ngày vào của lượt thuê kế tiếp sau ngày báo trả.',
   'Phòng chưa sẵn sàng để giữ chỗ',
   'Đã có phiếu cho khách hẹn này. Mở lại để đối chiếu.',
   'Đã ghi giữ chỗ bằng mã yêu cầu này. Mở lại phiếu đã lưu để đối chiếu.',
@@ -41,6 +45,10 @@ const depositMessages=new Set([
 export function depositBusinessMessage(error:unknown):string|null {
   const message=record(error).message;
   if(typeof message!=='string')return null;
+  if (message === 'Phòng đang thuê. Chọn hợp đồng hiện tại hoặc ngày vào của lượt thuê kế tiếp sau ngày báo trả.')
+    return 'Phòng đang thuê. Để giữ chỗ cho khách mới, cần báo ngày chuyển đi của khách cũ và chọn ngày vào từ ngày đó trở đi.';
+  if (message === 'Invalid notice date or reason') return 'Kiểm tra ngày chuyển đi. Ngày này không được trước ngày bắt đầu hợp đồng.';
+  if (message === 'Notice snapshot changed; reload' || message === 'Contract is no longer current') return 'Hợp đồng đã thay đổi. Tải lại phòng để xác nhận ngày chuyển đi.';
   if (message === 'cashbook possession is not permitted') return 'Chọn sổ quỹ bạn được giao để lập phiếu này.';
   if(depositMessages.has(message)||/^Phiếu [A-Za-z0-9_-]{1,48} đã nối vào đợt giữ chỗ\. Hủy phiếu ghi sai rồi lập phiếu thay thế cho đúng đợt\.$/.test(message))return message;
   return null;
@@ -54,6 +62,7 @@ export function voucherFailureMessage(error: unknown, action: string): string {
   if (error instanceof VoucherPartialError) return error.message;
   if (voucherOutcomeUnknown(error)) return `Chưa xác nhận được kết quả ${action}. Hãy tải lại danh sách và kiểm tra trạng thái phiếu trước khi thực hiện tiếp.`;
   const raw = String(record(error).message ?? '');
+  if (record(error).code === 'PT409' && (action === 'tạo phiếu' || action === 'lập phiếu')) return 'Dữ liệu đã thay đổi. Kiểm tra lại thông tin trước khi tạo phiếu.';
   if (record(error).code === 'PT409' || /approval_version mismatch/i.test(raw)) return action === 'duyệt phiếu' ? 'Phiếu vừa được sửa — tải lại để xem thay đổi trước khi duyệt.' : 'Phiếu vừa được người khác thay đổi — hãy tải lại phiếu để kiểm tra.';
   if (/frozen/i.test(raw) && action === 'bỏ duyệt phiếu') return 'Phiếu này không hỗ trợ bỏ duyệt. Hãy kiểm tra phiếu trước khi chọn Huỷ phiếu hoặc Tạo bản sao.';
   if (/frozen/i.test(raw) && action === 'khôi phục phiếu') return 'Phiếu đã huỷ không hỗ trợ khôi phục. Có thể dùng Tạo bản sao để lập phiếu mới sau khi kiểm tra.';

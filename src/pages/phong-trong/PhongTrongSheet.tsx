@@ -330,7 +330,7 @@ export function DetailSheet({
             )}
 
             {/* Phòng đang giữ cho khách sang nhượng: người khác vẫn cọc được (máy chủ quyết định). */}
-            {onQuickDeposit && (r.status !== "rented" || hasPrecontractDeposit(r) || isExitHeld(r)) && r.status !== "pass" && (
+            {onQuickDeposit && (r.status !== "rented" || hasPrecontractDeposit(r) || isExitHeld(r)) && (
               <button className="qd-trigger" onClick={() => onQuickDeposit(r)}>
                 <Icon.Money />{r.status === "locked" ? "Tạo phiếu cọc" : "Tạo cọc giữ phòng"}
               </button>
