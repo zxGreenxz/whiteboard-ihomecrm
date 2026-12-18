@@ -298,7 +298,12 @@ function ChatZaloWorkspace() {
       onAll={() => setSelectedIds(null)}
       onConnectNew={onConnectNew}
       onReconnect={onReconnect}
-      onDisconnect={(id) => disconnect.mutate(id)}
+      showAssignment={!!isWorkOwner}
+      onDisconnect={canSend ? async (id) => {
+        await disconnect.mutateAsync(id);
+        const result = await accountsQuery.refetch();
+        return !result.isError && result.data?.some(a => a.id === id && a.status === 'disconnected') === true;
+      } : undefined}
       workerOffline={workerStatus ? !workerStatus.online : false}
     />
     {selectedAccounts.length === 1 && selectedAccounts[0] && (canSend || canManageAutomation) &&
