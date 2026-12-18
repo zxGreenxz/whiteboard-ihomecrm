@@ -2,53 +2,22 @@
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
     "sourceCallSites": 3426,
-    "catalogFunctions": 1746,
+    "catalogFunctions": 1753,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 452,
+    "calledRpcs": 457,
     "byRisk": {
-      "normal": 345,
+      "normal": 350,
       "financial": 106,
       "infrastructure": 1
     },
-    "securityDefiner": 421
+    "securityDefiner": 426
   },
-  "missingOnServer": [
-    {
-      "name": "list_building_duties_v1",
-      "callers": [
-        "src/hooks/staff-day/useBuildingDuties.ts"
-      ]
-    },
-    {
-      "name": "owner_handle_held_job_v1",
-      "callers": [
-        "src/hooks/staff-day/useOwnerReviewQueue.ts"
-      ]
-    },
-    {
-      "name": "owner_review_queue_v1",
-      "callers": [
-        "src/hooks/staff-day/useOwnerReviewQueue.ts"
-      ]
-    },
-    {
-      "name": "rename_cleaning_crew_v1",
-      "callers": [
-        "src/hooks/staff-day/useBuildingDuties.ts"
-      ]
-    },
-    {
-      "name": "set_building_duty_v1",
-      "callers": [
-        "src/hooks/staff-day/useBuildingDuties.ts"
-      ]
-    }
-  ],
+  "missingOnServer": [],
   "rpcs": {
     "accept_organization_invitation_v1": {
       "definitions": [
@@ -4079,6 +4048,26 @@
       ],
       "risk": "normal"
     },
+    "list_building_duties_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useBuildingDuties.ts"
+      ],
+      "risk": "normal"
+    },
     "list_cashbook_closings_v1": {
       "definitions": [
         {
@@ -4904,6 +4893,46 @@
       ],
       "callers": [
         "src/hooks/reports/useOccupancyDashboard.ts"
+      ],
+      "risk": "normal"
+    },
+    "owner_handle_held_job_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_action text, p_note text DEFAULT NULL::text, p_expected_updated_at timestamp with time zone DEFAULT NULL::timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useOwnerReviewQueue.ts"
+      ],
+      "risk": "normal"
+    },
+    "owner_review_queue_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useOwnerReviewQueue.ts"
       ],
       "risk": "normal"
     },
@@ -6115,6 +6144,26 @@
       ],
       "risk": "normal"
     },
+    "rename_cleaning_crew_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_crew uuid, p_display_name text, p_expected_version bigint",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useBuildingDuties.ts"
+      ],
+      "risk": "normal"
+    },
     "renew_contract_with_notice_v1": {
       "definitions": [
         {
@@ -6948,6 +6997,26 @@
       ],
       "callers": [
         "src/hooks/useUtilityBills.ts"
+      ],
+      "risk": "normal"
+    },
+    "set_building_duty_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_building uuid, p_manager uuid, p_crew uuid, p_excluded boolean, p_reason text, p_expected_version bigint",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useBuildingDuties.ts"
       ],
       "risk": "normal"
     },

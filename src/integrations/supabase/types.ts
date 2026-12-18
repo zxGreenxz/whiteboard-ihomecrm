@@ -1905,6 +1905,120 @@ export type Database = {
           },
         ]
       }
+      building_duties: {
+        Row: {
+          building_id: string
+          cleaning_crew_id: string | null
+          excluded: boolean
+          excluded_reason: string | null
+          manager_user_id: string | null
+          organization_id: string
+          updated_at: string
+          updated_by: string | null
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          building_id: string
+          cleaning_crew_id?: string | null
+          excluded?: boolean
+          excluded_reason?: string | null
+          manager_user_id?: string | null
+          organization_id: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Update: {
+          building_id?: string
+          cleaning_crew_id?: string | null
+          excluded?: boolean
+          excluded_reason?: string | null
+          manager_user_id?: string | null
+          organization_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "building_duties_building_id_fkey"
+            columns: ["building_id"]
+            isOneToOne: true
+            referencedRelation: "building_coverage"
+            referencedColumns: ["building_id"]
+          },
+          {
+            foreignKeyName: "building_duties_building_id_fkey"
+            columns: ["building_id"]
+            isOneToOne: true
+            referencedRelation: "buildings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "building_duties_cleaning_crew_id_fkey"
+            columns: ["cleaning_crew_id"]
+            isOneToOne: false
+            referencedRelation: "cleaning_crews"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "building_duties_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      building_duty_events: {
+        Row: {
+          actor: string | null
+          after_state: NonNullable<Json>
+          before_state: Json | null
+          building_id: string
+          created_at: string
+          id: string
+          organization_id: string
+          reason: string | null
+          source: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          actor?: string | null
+          after_state: NonNullable<Json>
+          before_state?: Json | null
+          building_id: string
+          created_at?: string
+          id?: string
+          organization_id: string
+          reason?: string | null
+          source: string
+          version: number
+        }
+        Update: {
+          actor?: string | null
+          after_state?: NonNullable<Json>
+          before_state?: Json | null
+          building_id?: string
+          created_at?: string
+          id?: string
+          organization_id?: string
+          reason?: string | null
+          source?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "building_duty_events_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       building_fee_accounts: {
         Row: {
           account_holder: string | null
@@ -3000,6 +3114,51 @@ export type Database = {
           },
           {
             foreignKeyName: "cashbook_reconciliations_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cleaning_crews: {
+        Row: {
+          code: string | null
+          created_at: string
+          display_name: string
+          id: string
+          is_active: boolean
+          organization_id: string
+          updated_at: string
+          updated_by: string | null
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          code?: string | null
+          created_at?: string
+          display_name: string
+          id?: string
+          is_active?: boolean
+          organization_id: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Update: {
+          code?: string | null
+          created_at?: string
+          display_name?: string
+          id?: string
+          is_active?: boolean
+          organization_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cleaning_crews_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -9023,6 +9182,9 @@ export type Database = {
           sha256_hash: string
           slot: string
           storage_path: string
+          time_check: string | null
+          time_skew_seconds: number | null
+          time_suspect: boolean | null
         }
         ComputedFields: never
         Insert: {
@@ -9038,6 +9200,9 @@ export type Database = {
           sha256_hash: string
           slot: string
           storage_path: string
+          time_check?: string | null
+          time_skew_seconds?: number | null
+          time_suspect?: boolean | null
         }
         Update: {
           created_at?: string
@@ -9052,6 +9217,9 @@ export type Database = {
           sha256_hash?: string
           slot?: string
           storage_path?: string
+          time_check?: string | null
+          time_skew_seconds?: number | null
+          time_suspect?: boolean | null
         }
         Relationships: [
           {
@@ -10476,6 +10644,91 @@ export type Database = {
           },
         ]
       }
+      job_deadline_changes: {
+        Row: {
+          actor_id: string | null
+          ai_at: string | null
+          ai_model: string | null
+          ai_note: string | null
+          ai_prompt_version: string | null
+          ai_verdict: string | null
+          created_at: string
+          id: string
+          job_id: string
+          kind: string
+          new_deadline: string
+          old_deadline: string | null
+          organization_id: string
+          owner_decided_at: string | null
+          owner_decided_by: string | null
+          owner_decision: string | null
+          reason_group: string | null
+          reason_text: string | null
+          seq: number
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id?: string | null
+          ai_at?: string | null
+          ai_model?: string | null
+          ai_note?: string | null
+          ai_prompt_version?: string | null
+          ai_verdict?: string | null
+          created_at?: string
+          id?: string
+          job_id: string
+          kind: string
+          new_deadline: string
+          old_deadline?: string | null
+          organization_id: string
+          owner_decided_at?: string | null
+          owner_decided_by?: string | null
+          owner_decision?: string | null
+          reason_group?: string | null
+          reason_text?: string | null
+          seq: number
+          status?: string
+        }
+        Update: {
+          actor_id?: string | null
+          ai_at?: string | null
+          ai_model?: string | null
+          ai_note?: string | null
+          ai_prompt_version?: string | null
+          ai_verdict?: string | null
+          created_at?: string
+          id?: string
+          job_id?: string
+          kind?: string
+          new_deadline?: string
+          old_deadline?: string | null
+          organization_id?: string
+          owner_decided_at?: string | null
+          owner_decided_by?: string | null
+          owner_decision?: string | null
+          reason_group?: string | null
+          reason_text?: string | null
+          seq?: number
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_deadline_changes_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_deadline_changes_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       job_groups: {
         Row: {
           color: string | null
@@ -10674,6 +10927,67 @@ export type Database = {
           },
         ]
       }
+      job_sources: {
+        Row: {
+          close_reason: string | null
+          created_at: string
+          id: string
+          job_id: string | null
+          meta: NonNullable<Json>
+          organization_id: string
+          planned_on: string | null
+          source_key: string
+          source_ref_id: string | null
+          source_type: string
+          state: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          close_reason?: string | null
+          created_at?: string
+          id?: string
+          job_id?: string | null
+          meta?: NonNullable<Json>
+          organization_id: string
+          planned_on?: string | null
+          source_key: string
+          source_ref_id?: string | null
+          source_type: string
+          state?: string
+          updated_at?: string
+        }
+        Update: {
+          close_reason?: string | null
+          created_at?: string
+          id?: string
+          job_id?: string | null
+          meta?: NonNullable<Json>
+          organization_id?: string
+          planned_on?: string | null
+          source_key?: string
+          source_ref_id?: string | null
+          source_type?: string
+          state?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_sources_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_sources_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       job_types: {
         Row: {
           acceptance_deadline: number | null
@@ -10693,7 +11007,12 @@ export type Database = {
           is_repair: boolean
           job_group_id: string | null
           name: string
+          on_site: boolean | null
           organization_id: string | null
+          photo_required: boolean | null
+          standard_minutes: number | null
+          steps: Json | null
+          system_key: string | null
           updated_at: string
           user_id: string
         }
@@ -10718,7 +11037,12 @@ export type Database = {
           is_repair?: boolean
           job_group_id?: string | null
           name: string
+          on_site?: boolean | null
           organization_id?: string | null
+          photo_required?: boolean | null
+          standard_minutes?: number | null
+          steps?: Json | null
+          system_key?: string | null
           updated_at?: string
           user_id: string
         }
@@ -10742,7 +11066,12 @@ export type Database = {
           is_repair?: boolean
           job_group_id?: string | null
           name?: string
+          on_site?: boolean | null
           organization_id?: string | null
+          photo_required?: boolean | null
+          standard_minutes?: number | null
+          steps?: Json | null
+          system_key?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -10794,13 +11123,20 @@ export type Database = {
           deadline: string | null
           description: string | null
           exclude_from_salary: boolean
+          held_at: string | null
+          held_reason: string | null
           id: string
           job_type_id: string | null
           organization_id: string | null
+          original_deadline: string | null
+          postpone_count: number
           priority: string
           room_id: string | null
+          source_kind: string
           started_at: string | null
           status: string
+          system_close_reason: string | null
+          system_closed_at: string | null
           title: string
           updated_at: string | null
           user_id: string
@@ -10830,13 +11166,20 @@ export type Database = {
           deadline?: string | null
           description?: string | null
           exclude_from_salary?: boolean
+          held_at?: string | null
+          held_reason?: string | null
           id?: string
           job_type_id?: string | null
           organization_id?: string | null
+          original_deadline?: string | null
+          postpone_count?: number
           priority?: string
           room_id?: string | null
+          source_kind?: string
           started_at?: string | null
           status?: string
+          system_close_reason?: string | null
+          system_closed_at?: string | null
           title: string
           updated_at?: string | null
           user_id: string
@@ -10865,13 +11208,20 @@ export type Database = {
           deadline?: string | null
           description?: string | null
           exclude_from_salary?: boolean
+          held_at?: string | null
+          held_reason?: string | null
           id?: string
           job_type_id?: string | null
           organization_id?: string | null
+          original_deadline?: string | null
+          postpone_count?: number
           priority?: string
           room_id?: string | null
+          source_kind?: string
           started_at?: string | null
           status?: string
+          system_close_reason?: string | null
+          system_closed_at?: string | null
           title?: string
           updated_at?: string | null
           user_id?: string
@@ -14945,6 +15295,81 @@ export type Database = {
             foreignKeyName: "notifications_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      org_work_setting_events: {
+        Row: {
+          actor: string | null
+          after_settings: NonNullable<Json>
+          before_settings: NonNullable<Json>
+          created_at: string
+          id: string
+          organization_id: string
+          patch: NonNullable<Json>
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          actor?: string | null
+          after_settings: NonNullable<Json>
+          before_settings: NonNullable<Json>
+          created_at?: string
+          id?: string
+          organization_id: string
+          patch: NonNullable<Json>
+          version: number
+        }
+        Update: {
+          actor?: string | null
+          after_settings?: NonNullable<Json>
+          before_settings?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          organization_id?: string
+          patch?: NonNullable<Json>
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "org_work_setting_events_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      org_work_settings: {
+        Row: {
+          organization_id: string
+          settings: NonNullable<Json>
+          updated_at: string
+          updated_by: string | null
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          organization_id: string
+          settings?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Update: {
+          organization_id?: string
+          settings?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "org_work_settings_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
             referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
@@ -26107,6 +26532,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string
       }
+      get_org_work_settings_v1: { Args: { p_org: string }; Returns: Json }
       get_organization_profile_v1: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -28176,6 +28602,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      list_building_duties_v1: { Args: { p_org: string }; Returns: Json }
       list_cashbook_closings_v1: {
         Args: { p_cashbook?: string }
         Returns: Json
@@ -29346,6 +29773,16 @@ export type Database = {
         }[]
       }
       org_today_v1: { Args: { p_organization_id?: string }; Returns: string }
+      owner_handle_held_job_v1: {
+        Args: {
+          p_action: string
+          p_expected_updated_at?: string
+          p_job: string
+          p_note?: string
+        }
+        Returns: Json
+      }
+      owner_review_queue_v1: { Args: { p_org: string }; Returns: Json }
       pass_listing_form_rooms: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -30333,6 +30770,14 @@ export type Database = {
         Args: { p_lock_id: string; p_organization_id: string }
         Returns: Json
       }
+      rename_cleaning_crew_v1: {
+        Args: {
+          p_crew: string
+          p_display_name: string
+          p_expected_version: number
+        }
+        Returns: Json
+      }
       renew_contract: {
         Args: {
           p_contract_id: string
@@ -31070,6 +31515,17 @@ export type Database = {
           unit_price: number
         }[]
       }
+      set_building_duty_v1: {
+        Args: {
+          p_building: string
+          p_crew: string
+          p_excluded: boolean
+          p_expected_version: number
+          p_manager: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       set_building_receiving_cashbooks_v1: {
         Args: {
           p_building_id: string
@@ -31242,6 +31698,10 @@ export type Database = {
           p_quiet_end: number
           p_quiet_start: number
         }
+        Returns: Json
+      }
+      set_org_work_settings_v1: {
+        Args: { p_expected_version: number; p_org: string; p_patch: Json }
         Returns: Json
       }
       set_personal_cash_book_v1: {
