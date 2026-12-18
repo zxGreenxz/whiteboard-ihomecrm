@@ -3,6 +3,8 @@
 // Mỗi việc ba nút: Tôi xử lý · Hoãn lại cho người nghỉ (chỉ việc giữ vì nghỉ phép) · Đóng (bắt ghi lý do).
 // Bấm xong việc rời hộp (máy chủ là nguồn đúng); màn giữ một dòng kết quả tại chỗ cho tới khi rời màn. Máy chủ chưa có
 // thao tác «đổi lại», nên màn không vẽ nút đó (khác hình mẫu).
+import { useDeferredSend } from "@/hooks/useDeferredSend";
+import { useWorkSwitches } from "@/hooks/staff-day/useJobRules";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { CheckCircle2, ClipboardList, Home, Info } from "lucide-react";
@@ -249,7 +251,7 @@ export default function HeldJobsPage() {
     : "Việc chờ bạn quyết";
   const denied = (query.error as { code?: string } | null)?.code === "42501";
 
-  const onAction = (job: HeldJob, action: HeldJobAction, note?: string) => {
+  const send = (job: HeldJob, action: HeldJobAction, note?: string) => {
     handle.mutate(
       { jobId: job.job_id, action, note, expectedUpdatedAt: job.updated_at },
       {
@@ -257,6 +259,15 @@ export default function HeldJobsPage() {
           setHandled((prev) => ({ ...prev, [job.job_id]: { job, done: { action, returnDay: result.return_day } } })),
       },
     );
+  };
+
+  const switches = useWorkSwitches();
+  const deferred = useDeferredSend(({ job, action, note }: { job: HeldJob; action: HeldJobAction; note?: string }) =>
+    send(job, action, note),
+  );
+  const onAction = (job: HeldJob, action: HeldJobAction, note?: string) => {
+    if (switches.postpone) deferred.schedule(job.job_id, { job, action, note });
+    else send(job, action, note);
   };
 
   return (
@@ -288,12 +299,18 @@ export default function HeldJobsPage() {
                   focused={!!focus}
                   today={today}
                   done={done}
-                  busy={handle.isPending}
+                  busy={handle.isPending || deferred.waiting.length > 0}
                   working={handle.isPending && handle.variables ? { jobId: handle.variables.jobId, action: handle.variables.action } : null}
                   onAction={onAction}
                 />
               ))
             )}
+            {deferred.waiting.map((id) => (
+              <div key={id} role="status" className="sticky bottom-3 z-10 flex items-center justify-between rounded-xl bg-slate-900 px-4 text-sm text-white">
+                Sẽ gửi quyết định sau 5 giây
+                <button className="min-h-12 font-semibold underline" onClick={() => deferred.undo(id)}>Đổi lại</button>
+              </div>
+            ))}
           </QueryRegion>
         )}
       </div>
