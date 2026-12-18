@@ -15,6 +15,10 @@
 --     lane, máy chủ không có JWT ⇒ không xếp sự kiện trigger nào, không tốn gì.
 --   * Có JWT mà auth.uid() vẫn NULL (service_role) ⇒ bỏ qua.
 --   * Mọi lỗi trong trigger bị nuốt: mất một dòng dấu vết rẻ hơn mất một lần lưu hợp đồng.
+--     Giá phải trả: khối EXCEPTION mở một subtransaction cho MỖI dòng có JWT. Một lệnh web
+--     sửa hơn 64 dòng trong một giao dịch sẽ tràn bộ nhớ đệm subxid của giao dịch đó (chỉ
+--     trong lúc nó còn mở). Đo 30 ngày production: thao tác web nhiều nhất 69 phòng/phút;
+--     đo TEST 18/12: UPDATE 701 phòng có JWT 902 ms so với 746–792 ms không JWT.
 --   * Chống ghi dày: một người, một dòng, một phút (theo phút đồng hồ) chỉ một dòng — chỉ
 --     mục duy nhất + ON CONFLICT DO NOTHING. Thêm rồi sửa trong cùng phút giữ dòng INSERT.
 --   * `via_trigger` = dòng bị đổi do trigger khác (pg_trigger_depth() > 1), ví dụ lưu hợp
@@ -23,7 +27,9 @@
 --
 -- ĐỌC. Nhân viên đọc dòng của chính mình; Chủ công ty (hoặc super admin là thành viên) đọc
 -- mọi dòng của công ty mình; công ty khác không đọc được. Không ai sửa, xoá (kể cả
--- service_role): trigger chặn UPDATE/DELETE/TRUNCATE.
+-- service_role): trigger chặn UPDATE/DELETE/TRUNCATE. Trên TEST (và production) event
+-- trigger org_boundary tự gắn thêm policy RESTRICTIVE `staff_activity_events_org_boundary`
+-- (organization_id thuộc my_org_ids()): người đã rời công ty không đọc lại dấu của mình.
 --
 -- LƯỢNG GHI ƯỚC TÍNH (production, chỉ đọc, 18/12/2026): 30 ngày qua contracts có 48 dòng
 -- được sửa + 17 dòng tạo, customers 63 + 27, rooms 226 (186 dòng trong 5 phút hàng loạt).
