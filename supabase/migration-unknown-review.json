@@ -1129,20 +1129,6 @@
         }
       ]
     },
-    "supabase/migrations/20261217163902_kiem_tra_nha_theo_tang.sql": {
-      "sha256": "6ed4b6ff5d5ee73268f629da81f6216314b7d2de8d2caae26d37770d584b4e5e",
-      "missingObjects": [
-        "function:app_private.v5_full_checklist_v2"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Bản phát hành đang chờ triển khai (luật kiểm tra nhà FULL theo tầng, chủ chốt 17/12/2026; mức riêng 481NVK chủ chốt 18/12/2026). Đối chiếu catalog production ngày 17–18/12/2026: hàm mới chưa có, năm hàm được thay vẫn đúng md5 thân gốc ghi trong khối $requires$. Migration đã chạy hai lượt trong ROLLBACK trên TEST và chạy thân hàm trên PGlite. Dùng forward lane đã review khi đủ điều kiện phát hành.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261217163902_kiem_tra_nha_theo_tang.sql:170",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.v5_full_checklist_v2("
-        }
-      ]
-    },
     "supabase/migrations/20261218092123_khoa_anh_kiem_tra_va_gio_chup.sql": {
       "sha256": "d808f3a687bd77ca19d76382135637fdbc965f1ed147e30246f5e9a631b7e155",
       "missingObjects": [
@@ -1324,6 +1310,72 @@
         {
           "duong_dan": "supabase/migrations/20261218120143_doi_viec_co_ly_do.sql:257",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.postpone_job_v1("
+        }
+      ]
+    },
+    "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql": {
+      "sha256": "416c2ef0b68650577ad72c262ce68de870a53514ec195ff346851fe7b01d5bf5",
+      "missingObjects": [
+        "function:app_private.turnover_due_v1",
+        "function:app_private.turnover_close_source_v1",
+        "function:app_private.turnover_clean_open_v1",
+        "function:app_private.turnover_ask_open_v1",
+        "function:app_private.turnover_exit_ensure_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay, máy chủ Đợt 3. Việc dọn và hỏi có cần dọn theo hồ sơ trả phòng. Thiếu hàm sinh và đóng nguồn. Tắt theo cờ autogen và turnover. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-d3-live.sql.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql:85",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.turnover_due_v1(p_org uuid, p_base date, p_days integer)"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql:118",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.turnover_close_source_v1("
+        }
+      ]
+    },
+    "supabase/migrations/20261218142915_viec_ve_sinh_bao_tra_chuyen_phong.sql": {
+      "sha256": "2373bd640f48721dcdb17ea3d4645973ca0ff76dc478f56caea4061660797b8a",
+      "missingObjects": [
+        "function:app_private.turnover_notice_sync_v1",
+        "function:app_private.turnover_transfer_ensure_v1",
+        "function:app_private.turnover_event_jobs_v1",
+        "function:app_private.job_autogen_turnover_v1",
+        "function:app_private.job_autogen_run_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay, máy chủ Đợt 3. Lập lịch báo trả, việc vệ sinh khi chuyển phòng và quét bù trong job_autogen_run_v1. Chưa có hai hàm đối chiếu, đã ghim mã hàm quét trước khi thay đổi. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-d3-live.sql.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218142915_viec_ve_sinh_bao_tra_chuyen_phong.sql:5",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.turnover_notice_sync_v1(p_contract uuid)"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218142915_viec_ve_sinh_bao_tra_chuyen_phong.sql:41",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.turnover_transfer_ensure_v1(p_transfer uuid, p_now timestamptz)"
+        }
+      ]
+    },
+    "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql": {
+      "sha256": "6216675afc16d24e81a7f9799f5420d03e5838be29bdfa98450c74b0366dde1c",
+      "missingObjects": [
+        "table:app_private.contract_exit_pre_states",
+        "table:app_private.contract_exit_cancellations",
+        "table:app_private.contract_exit_cancel_gate",
+        "function:app_private.keep_exit_cancellation_v1",
+        "function:app_private.turnover_before_exit_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay, máy chủ Đợt 3. Huỷ thanh lý nhầm chỉ dành cho chủ và ca chưa quyết toán. Chưa có sổ trạng thái, sổ lưu bằng chứng hay RPC. Kiểm phiên bản và quyền, không thay chứng từ. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-d3-live.sql.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql:5",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.contract_exit_pre_states ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql:19",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.contract_exit_cancellations ("
         }
       ]
     }

@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T15:18:55.754Z",
+  "generatedAt": "2026-12-18T15:40:30.657Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1033,
-    "unknown": 94,
-    "catalog-proven": 220,
+    "ledger-applied": 1034,
+    "unknown": 97,
+    "catalog-proven": 219,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15391,10 +15391,9 @@
       "name": "kiem_tra_nha_theo_tang",
       "scheme": "timestamp14",
       "sha256": "6ed4b6ff5d5ee73268f629da81f6216314b7d2de8d2caae26d37770d584b4e5e",
-      "state": "catalog-proven",
+      "state": "ledger-applied",
       "evidence": [
-        "catalog:function:app_private.v5_full_checklist_v2",
-        "catalog:function:public.v5_building_reqs"
+        "receipt:2026-12-18T15:12:52.346Z|bien-nhan-backup"
       ]
     },
     {
@@ -15606,6 +15605,54 @@
       "state": "catalog-proven",
       "evidence": [
         "catalog:view:public.building_coverage"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql",
+      "version": "20261218142914",
+      "name": "viec_ve_sinh_khi_thanh_ly",
+      "scheme": "timestamp14",
+      "sha256": "416c2ef0b68650577ad72c262ce68de870a53514ec195ff346851fe7b01d5bf5",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.turnover_due_v1",
+        "function:app_private.turnover_close_source_v1",
+        "function:app_private.turnover_clean_open_v1",
+        "function:app_private.turnover_ask_open_v1",
+        "function:app_private.turnover_exit_ensure_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218142915_viec_ve_sinh_bao_tra_chuyen_phong.sql",
+      "version": "20261218142915",
+      "name": "viec_ve_sinh_bao_tra_chuyen_phong",
+      "scheme": "timestamp14",
+      "sha256": "2373bd640f48721dcdb17ea3d4645973ca0ff76dc478f56caea4061660797b8a",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.turnover_notice_sync_v1",
+        "function:app_private.turnover_transfer_ensure_v1",
+        "function:app_private.turnover_event_jobs_v1",
+        "function:app_private.job_autogen_turnover_v1",
+        "function:app_private.job_autogen_run_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql",
+      "version": "20261218142917",
+      "name": "huy_thanh_ly_nham",
+      "scheme": "timestamp14",
+      "sha256": "6216675afc16d24e81a7f9799f5420d03e5838be29bdfa98450c74b0366dde1c",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.contract_exit_pre_states",
+        "table:app_private.contract_exit_cancellations",
+        "table:app_private.contract_exit_cancel_gate",
+        "function:app_private.keep_exit_cancellation_v1",
+        "function:app_private.turnover_before_exit_v1"
       ]
     },
     {
