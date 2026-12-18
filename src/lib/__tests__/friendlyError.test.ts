@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { friendlyError, isSelfApproveOverThreshold, isSystemOnlyManualBlocked } from "../friendlyError";
+import { friendlyError, isJobTypeSystemUndeletable, isSelfApproveOverThreshold, isSystemOnlyManualBlocked } from "../friendlyError";
 
 describe("friendlyError — hạng mục hệ thống bị chặn lập tay (danh mục chi chuẩn 03/10/2026)", () => {
   const blocked = {
@@ -159,5 +159,26 @@ describe("friendlyError — các nhánh cũ không đổi", () => {
     expect(friendlyError(null, "Không lưu được hợp đồng").title).toBe(
       "Không lưu được hợp đồng",
     );
+  });
+});
+
+describe("friendlyError — loại việc hệ thống không xoá được (migration 20261218092556)", () => {
+  // Đúng mã + HINT mà trigger app_private.job_types_system_guard_v1 ném khi web xoá loại hệ thống.
+  const blocked = {
+    code: "42501",
+    message: "Loại việc hệ thống không xoá được (máy sinh việc dùng loại này).",
+    hint: "job_types_system_undeletable",
+  };
+
+  it("nói rõ là loại hệ thống, không báo 'Không đủ quyền'", () => {
+    const fe = friendlyError(blocked, "Chưa xác nhận được kết quả thao tác loại công việc");
+    expect(fe.title).toBe("Không xoá được loại việc hệ thống");
+    expect(fe.description).toContain("Máy sinh việc dùng loại này");
+    expect(isJobTypeSystemUndeletable({ cause: blocked })).toBe(true);
+  });
+
+  it("42501 không kèm HINT vẫn là lỗi quyền như cũ", () => {
+    expect(isJobTypeSystemUndeletable({ code: "42501", message: blocked.message })).toBe(false);
+    expect(friendlyError({ code: "42501", message: "permission denied for table job_types" }).title).toBe("Không đủ quyền");
   });
 });
