@@ -246,6 +246,11 @@
       "tu": "20260813110000_zalo_gui_media_va_idempotency.sql",
       "thongDiep": "Expected the existing zalo-media bucket to support 32 MiB room videos",
       "why": "Restore Drill 44742760619 dừng đúng thông báo này. Giao dịch 20260813110000 tạo bucket rồi cuộn lại ở bước tạo policy vì thiếu helper, nên bản diễn tập rỗng không có dòng zalo-media. Migration dung lượng chỉ cập nhật bucket hiện hữu. Kiểm PostgreSQL riêng trong test-platform-storage-shim phát lại cùng SQL trên bucket private 25 MiB và kiểm giới hạn 32 MiB sau hai lượt."
+    },
+    "20261218163344_hom_nay_ai_va_phan_cong_zalo.sql": {
+      "kyVong": "dung-vi-moi-truong",
+      "thongDiep": "psql:<stdin>:332: ERROR:  schema \"cron\" does not exist",
+      "why": "Restore Drill 50349357270, job 155322253045, 13c70da3b. PostgreSQL 17.6 trần thiếu pg_cron. Đúng dòng 332 kết thúc khối đăng ký work-ai-dispatch thì giao dịch bị cuộn lại, nên bản diễn tập này không có 6 bảng, 10 hàm và 3 chính sách AI. Không giả lập lịch hoặc sửa SQL đã áp. Bản kiểm riêng trên Supabase TEST với dấu TEST chặn đăng ký lịch đã nạp hai lần, thử quyền, phân công lại, tạo việc, lịch trình và ảnh trong ROLLBACK. Production đã có biên nhận cho đúng mã SHA-256, khớp 10/10 hàm, 6 bảng có RLS, 3 chính sách và lịch đã chạy thành công khi cờ tắt. Bài kiểm cố định digest và vị trí khối. Lỗi ở dòng khác hoặc chạy sạch phải kiểm lại sổ."
     }
   }
 }
