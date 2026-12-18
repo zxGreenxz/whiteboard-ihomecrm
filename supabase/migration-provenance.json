@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T03:34:42.105Z",
+  "generatedAt": "2026-12-18T09:28:30.228Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1031,
-    "unknown": 84,
+    "unknown": 85,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15394,6 +15394,22 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-18T03:34:15.137Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092102_chup_luong_thang_cu_va_bai_so.sql",
+      "version": "20261218092102",
+      "name": "chup_luong_thang_cu_va_bai_so",
+      "scheme": "timestamp14",
+      "sha256": "75c8d88bf641b911f89b23fa33976fb8913c92da737827cdf271b90404f27896",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.salary_month_snapshot_runs",
+        "table:app_private.salary_month_snapshots",
+        "function:app_private.salary_snapshot_append_only_v1",
+        "function:app_private.salary_snapshot_people_v1",
+        "function:app_private.salary_snapshot_calc_md5_v1"
       ]
     },
     {
