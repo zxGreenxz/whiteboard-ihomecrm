@@ -138,7 +138,7 @@ BEGIN
     UPDATE public.jobs
        SET status = 'COMPLETED', held_reason = NULL, held_at = NULL, exclude_from_salary = true,
            system_close_reason = p_job_reason, system_closed_at = pg_catalog.now()
-     WHERE id = s.job_id AND status = 'IN_PROGRESS' AND source_kind = 'SYSTEM';
+     WHERE id = s.job_id AND organization_id = s.organization_id AND status = 'IN_PROGRESS' AND source_kind = 'SYSTEM';
     v_closed := FOUND;
   END IF;
   IF s.state IN ('PLANNED', 'OPEN') OR v_closed THEN
@@ -189,6 +189,8 @@ BEGIN
     END IF;
   END IF;
 
+  -- Hai lượt trả phòng sát nhau không được nhận cùng một việc tự tạo.
+  PERFORM pg_advisory_xact_lock(hashtextextended('turnover:room:' || p_room::text,0));
   -- Việc dọn nhân viên tự tạo cho đúng phòng trong 2 ngày gần đây, chưa gắn sổ nào ⇒ gắn sổ vào đó.
   SELECT j.id, j.status INTO v_staff
     FROM public.jobs j
@@ -197,7 +199,7 @@ BEGIN
      AND j.created_at >= p_now - interval '2 days'
      AND NOT EXISTS (SELECT 1 FROM public.job_sources x WHERE x.job_id = j.id)
    ORDER BY j.created_at DESC, j.id
-   LIMIT 1;
+   LIMIT 1 FOR UPDATE OF j;
   IF FOUND THEN
     UPDATE public.job_sources
        SET job_id = v_staff.id, state = CASE WHEN v_staff.status = 'COMPLETED' THEN 'DONE' ELSE 'OPEN' END,
@@ -295,7 +297,7 @@ DECLARE
   v_ask public.job_sources%ROWTYPE;
   v_out text;
 BEGIN
-  SELECT * INTO e FROM public.contract_exit_cases WHERE id = p_case;
+  SELECT * INTO e FROM public.contract_exit_cases WHERE id = p_case FOR SHARE;
   IF NOT FOUND THEN
     RETURN 'gone';
   END IF;
@@ -303,6 +305,7 @@ BEGIN
           AND app_private.org_work_flag_v1(e.organization_id, 'turnover')) THEN
     RETURN 'off';
   END IF;
+  IF e.state NOT IN ('PENDING','FINALIZED') THEN RETURN 'ignored'; END IF;
   IF app_private.building_excluded_v1(e.building_id) THEN
     RETURN 'excluded';
   END IF;
