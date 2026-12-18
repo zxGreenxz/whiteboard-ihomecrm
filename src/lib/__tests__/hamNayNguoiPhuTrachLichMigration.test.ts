@@ -584,6 +584,29 @@ describe("RPC người phụ trách — quyền và phiên bản", () => {
     expect((await duty(B.VL)).manager_user_id).toBe(MGR_B);
   });
 
+  it("bên vệ sinh đã ngừng: chỉ chặn khi chọn mới; giữ bên đang gắn thì đổi người, bỏ/thôi loại trừ vẫn được", async () => {
+    const vs1 = await crewId("VS-1");
+    await db.query("update public.cleaning_crews set is_active = false where id = $1", [vs1]);
+    try {
+      const d = await duty(B.PHI); // đang gắn VS-1
+      expect(d.cleaning_crew_id).toBe(vs1);
+      // Đổi người phụ trách, giữ VS-1 đã ngừng ⇒ được.
+      expect((await asUser(OWNER, () => setDuty(B.PHI, MGR_B, vs1, false, null, d.version))).rows[0].v).toMatchObject({ changed: true });
+      // Bỏ toà ra ngoài giữ VS-1 ⇒ được; thôi loại trừ ⇒ vẫn VS-1.
+      await asUser(OWNER, () => setDuty(B.PHI, null, vs1, true, "Thử loại trừ", d.version + 1));
+      await asUser(OWNER, () => setDuty(B.PHI, MGR_A, vs1, false, null, d.version + 2));
+      expect(await duty(B.PHI)).toMatchObject({ cleaning_crew_id: vs1, excluded: false, manager_user_id: MGR_A });
+      // Chọn MỚI một bên đã ngừng cho toà khác ⇒ 22023.
+      const t = await duty(B.TL);
+      expect(await code(asUser(OWNER, () => setDuty(B.TL, MGR_A, vs1, false, null, t.version)))).toBe("22023");
+      // Bên của công ty khác ⇒ 22023 như cũ.
+      expect(await code(asUser(OWNER, () => setDuty(B.TL, MGR_A, u(99), false, null, t.version)))).toBe("22023");
+      expect((await duty(B.TL)).cleaning_crew_id).not.toBe(vs1);
+    } finally {
+      await db.query("update public.cleaning_crews set is_active = true where id = $1", [vs1]);
+    }
+  });
+
   it("toà tạo sau migration: phiên bản 0, lần ghi đầu tạo dòng", async () => {
     const NEW = bid(20);
     await db.query("insert into public.buildings(id, organization_id, name, status, is_virtual) values ($1, $2, '15KV', 'ACTIVE', false)", [NEW, ORG]);

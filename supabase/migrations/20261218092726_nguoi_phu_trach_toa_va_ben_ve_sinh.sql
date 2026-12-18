@@ -306,8 +306,8 @@ BEGIN
     RAISE EXCEPTION 'Người phụ trách phải là thành viên đang làm của công ty' USING ERRCODE = '22023', HINT = 'building_duty_invalid';
   END IF;
   IF p_crew IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM public.cleaning_crews c WHERE c.id = p_crew AND c.organization_id = v_org AND c.is_active) THEN
-    RAISE EXCEPTION 'Bên vệ sinh không thuộc công ty hoặc đã ngừng' USING ERRCODE = '22023', HINT = 'building_duty_invalid';
+    SELECT 1 FROM public.cleaning_crews c WHERE c.id = p_crew AND c.organization_id = v_org) THEN
+    RAISE EXCEPTION 'Bên vệ sinh không thuộc công ty' USING ERRCODE = '22023', HINT = 'building_duty_invalid';
   END IF;
 
   INSERT INTO public.building_duties (building_id, organization_id, version)
@@ -317,6 +317,12 @@ BEGIN
     RAISE EXCEPTION 'Người phụ trách toà vừa được đổi ở nơi khác — tải lại rồi sửa tiếp'
       USING ERRCODE = 'PT409', HINT = 'building_duty_stale',
             DETAIL = format('version %s, expected %s', v_row.version, p_expected_version);
+  END IF;
+  -- Chỉ từ chối khi CHỌN MỚI một bên đã ngừng; giữ nguyên bên đang gắn (kể cả đã ngừng) khi đổi người phụ trách
+  -- hoặc bỏ/thôi loại trừ thì không chặn.
+  IF p_crew IS DISTINCT FROM v_row.cleaning_crew_id AND p_crew IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.cleaning_crews c WHERE c.id = p_crew AND c.is_active) THEN
+    RAISE EXCEPTION 'Bên vệ sinh đã ngừng — chọn bên khác' USING ERRCODE = '22023', HINT = 'building_duty_invalid';
   END IF;
 
   v_excluded_reason := CASE WHEN p_excluded THEN COALESCE(v_reason, v_row.excluded_reason) END;
