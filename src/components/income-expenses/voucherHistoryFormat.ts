@@ -52,6 +52,11 @@ const COLUMN_LABELS: Record<string, string> = {
   shareholder_id: "Cổ đông",
   system_source: "Nguồn hệ thống",
   has_restricted_item: "Có hạng mục hạn chế",
+  // Vị trí lúc thu tiền: record_payment_gps ghi MỘT lần ngay sau khi lập phiếu thu.
+  collect_geofence_status: "Vị trí lúc thu tiền",
+  collect_distance_m: "Cách toà nhà",
+  // collect_lng gộp vào dòng này (COLUMN_ALIAS) — không in toạ độ thô.
+  collect_lat: "Toạ độ lúc thu",
   // income_expense_items
   income_expense_type_id: "Hạng mục",
   description: "Diễn giải",
@@ -87,6 +92,23 @@ const TIMESTAMP_COLUMNS = new Set([
   "cancelled_at",
 ]);
 
+/** Cột gộp vào một dòng chung: kinh độ đi cùng vĩ độ thành "Toạ độ lúc thu". */
+const COLUMN_ALIAS: Record<string, string> = { collect_lng: "collect_lat" };
+
+/** Toạ độ người thu: chỉ nói đã ghi hay chưa, không đưa số thô lên màn kế toán. */
+const COORDINATE_COLUMNS = new Set(["collect_lat", "collect_lng"]);
+export const COORDINATE_RECORDED_TEXT = "Đã ghi";
+
+/** Cột có nhãn nhưng ít giá trị đối soát — xếp sau các cột có nhãn khác. */
+const LATE_COLUMNS = new Set(["collect_lat"]);
+
+/**
+ * "ok" của record_payment_gps có hai nghĩa: đã đo và nằm trong bán kính toà, HOẶC toà
+ * chưa có toạ độ nên không đo được (khoảng cách trống). Nghĩa sau không được nói là
+ * "Tại toà nhà".
+ */
+export const GEOFENCE_OK_UNMEASURED_TEXT = "Đã lấy vị trí — toà chưa có toạ độ để đối chiếu";
+
 /** Giá trị enum → chữ hiển thị (khớp badge trạng thái đang dùng ở danh sách). */
 const ENUM_LABELS: Record<string, Record<string, string>> = {
   type: { INCOME: "Phiếu thu", EXPENSE: "Phiếu chi" },
@@ -111,6 +133,11 @@ const ENUM_LABELS: Record<string, Record<string, string>> = {
   cancellation_kind: {
     CANCELLED_UNPOSTED: "Huỷ khi chưa ghi sổ",
     CANCELLED_AFTER_POSTING: "Huỷ sau khi đã ghi sổ",
+  },
+  collect_geofence_status: {
+    ok: "Tại toà nhà",
+    out_of_range: "Ngoài phạm vi toà",
+    gps_denied: "Máy không cho lấy vị trí",
   },
   repeat_cycle: {
     NONE: "Không lặp",
@@ -162,6 +189,8 @@ export const formatCellValue = (column: string, raw: unknown): string => {
 
   if (typeof raw === "object") return JSON.stringify(raw);
 
+  if (COORDINATE_COLUMNS.has(column)) return COORDINATE_RECORDED_TEXT;
+
   const text = String(raw);
   if (text === "") return EMPTY_VALUE_TEXT;
 
@@ -171,6 +200,10 @@ export const formatCellValue = (column: string, raw: unknown): string => {
   if (MONEY_COLUMNS.has(column)) {
     const n = Number(text);
     if (Number.isFinite(n)) return formatMoney(n);
+  }
+  if (column === "collect_distance_m") {
+    const n = Number(text);
+    if (Number.isFinite(n)) return `${n.toLocaleString("vi-VN")} m`;
   }
   if (DATE_COLUMNS.has(column)) return formatDateOnly(text);
   if (TIMESTAMP_COLUMNS.has(column)) return formatTimestamp(text);
@@ -212,11 +245,34 @@ const OP_VERBS: Record<string, string> = {
 const CREATED_MARKER = "*created*";
 const DELETED_MARKER = "*deleted*";
 
-const labelOf = (column: string) => COLUMN_LABELS[column];
+const labelOf = (column: string) => COLUMN_LABELS[COLUMN_ALIAS[column] ?? column];
+
+const rankOf = (c: FieldChange) => (c.technical ? 2 : LATE_COLUMNS.has(c.column) ? 1 : 0);
 
 const sortChanges = (a: FieldChange, b: FieldChange) => {
-  if (a.technical !== b.technical) return a.technical ? 1 : -1;
+  if (rankOf(a) !== rankOf(b)) return rankOf(a) - rankOf(b);
   return a.label.localeCompare(b.label, "vi");
+};
+
+/** Giá trị một vế (trước/sau) cần nhìn cả dòng: toạ độ gộp đôi, "ok" chưa đo khoảng cách. */
+const formatSide = (
+  column: string,
+  row: Record<string, unknown> | null | undefined,
+): string => {
+  const value = row?.[column] ?? null;
+  if (column === "collect_lat") {
+    return value === null && (row?.collect_lng ?? null) === null
+      ? EMPTY_VALUE_TEXT
+      : COORDINATE_RECORDED_TEXT;
+  }
+  if (
+    column === "collect_geofence_status" &&
+    value === "ok" &&
+    (row?.collect_distance_m ?? null) === null
+  ) {
+    return GEOFENCE_OK_UNMEASURED_TEXT;
+  }
+  return formatCellValue(column, value);
 };
 
 /** Dịch một dòng nhật ký thô thành cấu trúc để render. */
@@ -234,24 +290,21 @@ export const humanizeChangeEntry = (
   // INSERT/DELETE ghi NGUYÊN dòng: liệt kê hết là một bức tường cột kỹ thuật.
   // Chỉ nêu những cột có nhãn và có giá trị — đủ để hiểu "đã thêm/xoá cái gì".
   const source = isCreate ? entry.after : isDelete ? entry.before : null;
-  const columns =
+  const rawColumns =
     source !== null
       ? Object.keys(source).filter(
           (c) => labelOf(c) !== undefined && source[c] !== null && source[c] !== "",
         )
       : cols.filter((c) => c !== CREATED_MARKER && c !== DELETED_MARKER);
+  const columns = [...new Set(rawColumns.map((c) => COLUMN_ALIAS[c] ?? c))];
 
   const changes: FieldChange[] = columns.map((column) => {
     const label = labelOf(column);
     return {
       column,
       label: label ?? column,
-      before: isCreate
-        ? EMPTY_VALUE_TEXT
-        : formatCellValue(column, entry.before?.[column] ?? null),
-      after: isDelete
-        ? EMPTY_VALUE_TEXT
-        : formatCellValue(column, entry.after?.[column] ?? null),
+      before: isCreate ? EMPTY_VALUE_TEXT : formatSide(column, entry.before),
+      after: isDelete ? EMPTY_VALUE_TEXT : formatSide(column, entry.after),
       technical: label === undefined,
     };
   });
