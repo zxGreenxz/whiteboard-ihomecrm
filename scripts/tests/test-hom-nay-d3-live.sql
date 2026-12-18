@@ -13,6 +13,8 @@ DECLARE
  v_key text;
  s public.job_sources%ROWTYPE;
  d date;
+ ask public.jobs%ROWTYPE;
+ needed boolean;
 BEGIN
  IF NOT EXISTS (SELECT 1 FROM test_env.danh_dau WHERE ref='hzulujxgonszuleqticb') THEN RAISE EXCEPTION 'Chỉ TEST'; END IF;
  SELECT user_id INTO STRICT owner_id FROM public.organization_memberships m JOIN auth.users u ON m.user_id=u.id WHERE m.organization_id=org
@@ -56,6 +58,39 @@ BEGIN
    WHERE x.organization_id=org AND x.source_key='transfer:'||tid AND j.room_id=rid AND j.held_reason='UNASSIGNED') THEN RAISE EXCEPTION 'Chuyển phòng không dọn phòng cũ'; END IF;
  IF app_private.turnover_transfer_ensure_v1(tid,now())<>'clean_exists' THEN RAISE EXCEPTION 'Trùng việc chuyển'; END IF;
  RAISE NOTICE 'Đạt chuyển phòng và gọi lặp';
+ FOREACH needed IN ARRAY ARRAY[true,false] LOOP
+  BEGIN
+   PERFORM public.confirm_contract_return_v2(org,c.id,c.updated_at,'qa:'||gen_random_uuid(),d,'EARLY_RETURN','DEFERRED',NULL,NULL,
+     'QA sang nhượng, chỉ trong ROLLBACK','{"early_reason":"SELF_FOUND"}'::jsonb);
+   SET CONSTRAINTS z60_turnover_exit_jobs IMMEDIATE;
+   SELECT * INTO STRICT e FROM public.contract_exit_cases WHERE contract_id=c.id;
+   IF EXISTS (SELECT 1 FROM public.job_sources WHERE id=s.id AND job_id IS NOT NULL) THEN RAISE EXCEPTION 'Dọn khi chưa hỏi'; END IF;
+   UPDATE public.jobs j SET assignee_id=owner_id,held_reason=NULL,held_at=NULL
+    FROM public.job_sources x WHERE x.source_type='ASK_CLEAN_PASS' AND x.source_ref_id=e.id AND x.job_id=j.id
+      AND x.state='OPEN' RETURNING j.* INTO STRICT ask;
+   BEGIN
+    UPDATE public.jobs SET status='COMPLETED' WHERE id=ask.id;
+    RAISE EXCEPTION 'Không chặn Xong thiếu câu trả lời';
+   EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+   BEGIN
+    PERFORM public.decide_turnover_clean_v1(ask.id,needed,ask.updated_at-interval '1 second');
+    RAISE EXCEPTION 'Không chặn phiên bản cũ';
+   EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+   PERFORM public.decide_turnover_clean_v1(ask.id,needed,ask.updated_at);
+   PERFORM app_private.turnover_exit_ensure_v1(e.id,now());
+   IF NOT EXISTS (SELECT 1 FROM public.job_sources x JOIN public.jobs j ON j.id=x.job_id
+     WHERE x.job_id=ask.id AND x.state='DONE' AND j.status='COMPLETED' AND (x.meta->>'needs_cleaning')::boolean=needed)
+     OR NOT EXISTS (SELECT 1 FROM public.job_sources WHERE id=s.id AND
+       ((needed AND state='OPEN' AND job_id IS NOT NULL) OR (NOT needed AND state='CANCELLED' AND job_id IS NULL)))
+     THEN RAISE EXCEPTION 'Sai kết quả sang nhượng %',needed; END IF;
+   BEGIN
+    PERFORM public.decide_turnover_clean_v1(ask.id,NOT needed,ask.updated_at);
+    RAISE EXCEPTION 'Cho trả lời hai lần';
+   EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+   RAISE EXCEPTION 'Bỏ dữ liệu mô phỏng' USING ERRCODE='Z0010';
+  EXCEPTION WHEN SQLSTATE 'Z0010' THEN NULL; END;
+ END LOOP;
+ RAISE NOTICE 'Đạt sang nhượng, trả lời Có và Không, không dọn sớm, không đóng tay';
  PERFORM public.confirm_contract_return_v1(org,c.id,c.updated_at,'qa:'||gen_random_uuid(),d,'NATURAL_EXPIRY','DEFERRED',NULL,NULL,'QA kiểm trả phòng, chỉ trong ROLLBACK');
  SET CONSTRAINTS z60_turnover_exit_jobs IMMEDIATE;
  SELECT * INTO STRICT e FROM public.contract_exit_cases WHERE contract_id=c.id;
@@ -96,6 +131,10 @@ BEGIN
    PERFORM public.cancel_contract_exit_case_v1(e.id,e.version,'Phải từ chối sau khi sửa');
    RAISE EXCEPTION 'Nhận nhầm hồ sơ đã đổi';
  EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+ BEGIN
+   UPDATE public.contract_exit_cases SET state='CANCELLED',version=version+1 WHERE id=e.id;
+   RAISE EXCEPTION 'Cho đổi sang CANCELLED trực tiếp';
+ EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
  BEGIN
    DELETE FROM public.contract_exit_cases WHERE id=e.id;
    RAISE EXCEPTION 'Cho xoá trực tiếp';

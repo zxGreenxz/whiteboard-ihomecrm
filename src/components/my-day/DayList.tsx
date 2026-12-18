@@ -1,5 +1,7 @@
+import { useReportJobBlocked } from "@/hooks/staff-day/useJobRules";
+import { toast } from "sonner";
 import { useDayWork } from "@/hooks/staff-day/useDayWork";
-import { postponedLabel, sourceLabel } from "@/lib/jobRules";
+import { postponedLabel, sourceLabel, serverRuleMessage } from "@/lib/jobRules";
 import { addDays } from "@/lib/staffDay";
 import { workRows } from "@/lib/dayWork";
 import { BottomSheet } from "./BottomSheet";
@@ -180,7 +182,7 @@ function TaskLine({
   busy,
   inspect,
 }: Omit<Props, "rows"> & { row: WorkRow; paired?: Visit; todayMode?: boolean }) {
-  const quick = canFinish(r, me, today) && r.ticket?.sys_type?.system_key !== "kiem_tra_nha";
+  const quick = canFinish(r, me, today, todayMode) && r.ticket?.sys_type?.system_key !== "kiem_tra_nha";
   const late = isOverdue(r, today, minute);
   const state = r.item?.state;
   const who = r.group;
@@ -313,12 +315,35 @@ function Yesterday({ me, today }: { me: string; today: string }) {
   return rows.length ? <p className="text-xs text-slate-600">Hôm qua xong {rows.filter((r) => r.finished).length}/{rows.length} phiếu</p> : null;
 }
 
+function BlockedReport({ jobId, version, close }: { jobId: string; version: string; close: () => void }) {
+  const [note, writeNote] = useState("");
+  const report = useReportJobBlocked();
+  return (
+    <BottomSheet open title="Báo vướng" onClose={close} busy={report.isPending}>
+      <div className="space-y-3 p-4">
+        <p className="text-sm text-slate-600">Người giao hoặc chủ sẽ nhận thông báo trong ứng dụng. Hạn việc vẫn giữ nguyên.</p>
+        <label className="block text-sm font-semibold">Bạn đang vướng gì?
+          <textarea className="mt-2 w-full rounded-xl border p-3 text-base font-normal" rows={4} maxLength={500}
+            value={note} onChange={(e) => writeNote(e.target.value)} disabled={report.isPending} />
+        </label>
+        {report.isError && <p role="alert" className="text-sm text-red-700">{serverRuleMessage(report.error, "Chưa gửi được. Hãy kiểm tra lại.")}</p>}
+        <button className="min-h-12 w-full rounded-xl bg-blue-700 font-semibold text-white disabled:opacity-50"
+          disabled={!note.trim() || report.isPending} onClick={() => report.mutate(
+            { jobId, note: note.trim(), expectedUpdatedAt: version },
+            { onSuccess: () => { toast.success("Đã báo vướng. Hạn việc không đổi."); close(); } },
+          )}>{report.isPending ? "Đang gửi…" : "Gửi báo vướng"}</button>
+      </div>
+    </BottomSheet>
+  );
+}
+
 export function TodayList({ rows, visits, max, ...props }: Props & { visits: Visit[]; max: number }) {
   const [selectedKey, select] = useState<string>();
   const selected = rows.find((row) => row.key === selectedKey && !row.finished);
   const [postpone, setPostpone] = useState(false);
+  const [report, setReport] = useState<string>();
   const [expanded, show] = useState(false);
-  const close = () => { select(undefined); setPostpone(false); };
+  const close = () => { select(undefined); setPostpone(false); setReport(undefined); };
   const done = rows.filter((r) => r.finished);
   const open = rows.filter((r) => !r.finished);
   const completed = visits.filter((v) => v.done ?? !v.start);
@@ -341,7 +366,7 @@ export function TodayList({ rows, visits, max, ...props }: Props & { visits: Vis
       <TaskLine row={r} todayMode {...props} inspect={inspect} />
     </div>;
   };
-  const canAct = selected?.ticket && canFinish(selected, props.me, props.today) && selected.ticket.sys_type?.system_key !== "kiem_tra_nha";
+  const canAct = selected?.ticket && canFinish(selected, props.me, props.today, true);
   return <div className="space-y-3">
     <Yesterday me={props.me} today={props.today} />
     <h2 className="text-sm font-bold">Còn phải làm · {open.length + active.length}</h2>
@@ -358,7 +383,8 @@ export function TodayList({ rows, visits, max, ...props }: Props & { visits: Vis
       </button>
       {expanded && <>{done.map(line)}{completed.map((v) => <VisitLine key={v.id} v={v} />)}</>}
     </>}
-    {selected?.ticket && (postpone ?
+    {selected?.ticket && (report && canAct ?
+      <BlockedReport jobId={selected.ticket.id} version={report} close={close} /> : postpone ?
       <PostponeSheet jobId={selected.ticket.id} title={selected.title} open onClose={close} onChanged={close} /> :
       <BottomSheet open onClose={close} title={selected.title} sub={selected.detail}>
         <div className="space-y-3 p-4">
@@ -367,6 +393,10 @@ export function TodayList({ rows, visits, max, ...props }: Props & { visits: Vis
             <button className="min-h-12 flex-1 rounded-xl bg-emerald-700 font-semibold text-white" onClick={() => { close(); props.inspect(selected, true); }}>Xong</button>
             <button className="min-h-12 flex-1 rounded-xl border font-semibold" onClick={() => setPostpone(true)}>Dời việc</button>
           </div>}
+          {canAct && selected.ticket.updated_at && (
+            <button className="min-h-11 w-full rounded-xl border border-amber-300 bg-amber-50 font-semibold text-amber-900"
+              onClick={() => setReport(selected.ticket?.updated_at)}>Báo vướng</button>
+          )}
           <button className="min-h-11 w-full text-sm font-semibold text-blue-700" onClick={() => { close(); props.inspect(selected); }}>Xem chi tiết</button>
         </div>
       </BottomSheet>)}

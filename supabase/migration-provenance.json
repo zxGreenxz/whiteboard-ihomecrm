@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T15:40:30.657Z",
+  "generatedAt": "2026-12-18T16:18:01.205Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1034,
-    "unknown": 97,
-    "catalog-proven": 219,
+    "unknown": 90,
+    "catalog-proven": 227,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15435,11 +15435,10 @@
       "name": "khoa_anh_kiem_tra_va_gio_chup",
       "scheme": "timestamp14",
       "sha256": "d808f3a687bd77ca19d76382135637fdbc965f1ed147e30246f5e9a631b7e155",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "policy:storage.objects.job_attachments_evidence_no_delete",
-        "policy:storage.objects.job_attachments_evidence_no_update"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:public.submit_inspection_photo",
+        "catalog:policy:storage.objects.job_attachments_evidence_no_delete"
       ]
     },
     {
@@ -15448,14 +15447,14 @@
       "name": "so_nguon_viec_va_loai_viec_he_thong",
       "scheme": "timestamp14",
       "sha256": "c621ec3f992c4d21b5a6f77af124b1aef5af2979885acd2f38fb6aa3cab9a404",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:public.job_sources",
-        "function:app_private.jobs_source_guard_v1",
-        "function:app_private.job_types_system_guard_v1",
-        "function:app_private.job_system_actor_v1",
-        "function:app_private.job_source_claim_v1"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:table:public.job_sources",
+        "catalog:function:app_private.jobs_source_guard_v1",
+        "catalog:function:app_private.job_types_system_guard_v1",
+        "catalog:index:public.job_sources_job_idx",
+        "catalog:policy:public.job_sources.job_sources_org_boundary",
+        "catalog:trigger:public.jobs.z10_jobs_source_kind_api"
       ]
     },
     {
@@ -15464,14 +15463,13 @@
       "name": "lich_ngay_lam_va_cai_dat_cong_ty",
       "scheme": "timestamp14",
       "sha256": "b7e530e7104c83131f36974f6c1189423c466ec4ad85a32703d88059af37da37",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:public.org_work_settings",
-        "table:public.org_work_setting_events",
-        "function:app_private.org_is_workday_v1",
-        "function:app_private.org_next_workday_v1",
-        "function:app_private.staff_on_leave_v1"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:table:public.org_work_settings",
+        "catalog:table:public.org_work_setting_events",
+        "catalog:function:app_private.org_is_workday_v1",
+        "catalog:function:app_private.org_next_workday_v1",
+        "catalog:index:public.org_work_setting_events_org_idx"
       ]
     },
     {
@@ -15480,14 +15478,13 @@
       "name": "nguoi_phu_trach_toa_va_ben_ve_sinh",
       "scheme": "timestamp14",
       "sha256": "eb10384df3070c6d7e212ab12832883382ec1153e909f662e475ec8c3f36c8c9",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:public.cleaning_crews",
-        "table:public.building_duties",
-        "table:public.building_duty_events",
-        "function:app_private.duty_can_view_v1",
-        "function:app_private.building_manager_v1"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:table:public.cleaning_crews",
+        "catalog:table:public.building_duties",
+        "catalog:function:app_private.duty_can_view_v1",
+        "catalog:function:app_private.building_manager_v1",
+        "catalog:index:public.building_duties_manager_idx"
       ]
     },
     {
@@ -15507,14 +15504,14 @@
       "name": "bo_sinh_viec_lich_su_doi_han",
       "scheme": "timestamp14",
       "sha256": "fdd1818e3b8ccaa15d846f75c47c7be66097365c036af57d7e501dac86874803",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:public.job_deadline_changes",
-        "table:app_private.job_autogen_errors",
-        "function:app_private.job_autogen_log_error_v1",
-        "function:app_private.job_deadline_shift_v1",
-        "function:app_private.job_deadline_on_day_v1"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:table:public.job_deadline_changes",
+        "catalog:table:app_private.job_autogen_errors",
+        "catalog:function:app_private.job_autogen_log_error_v1",
+        "catalog:function:app_private.job_deadline_shift_v1",
+        "catalog:index:public.job_deadline_changes_org_idx",
+        "catalog:policy:public.job_deadline_changes.job_deadline_changes_org_boundary"
       ]
     },
     {
@@ -15523,14 +15520,11 @@
       "name": "nguon_kiem_tra_nha_den_han",
       "scheme": "timestamp14",
       "sha256": "49931a58ce7e231a1ad13e87482f9276da7d101a81ed284ba89b3213ba523b86",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.inspection_full_interval_v1",
-        "function:app_private.inspection_full_days_v1",
-        "function:app_private.inspection_due_buildings_v1",
-        "function:app_private.inspection_jobs_complete_v1",
-        "function:app_private.inspection_session_full_done_v1"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.inspection_full_interval_v1",
+        "catalog:function:app_private.inspection_full_days_v1",
+        "catalog:trigger:public.inspection_sessions.z50_inspection_full_done_jobs"
       ]
     },
     {
@@ -15539,14 +15533,13 @@
       "name": "nghi_phep_giu_viec_va_hop_chu",
       "scheme": "timestamp14",
       "sha256": "7f4d7a8f2d369b3065fabe11177f4571fad877f50431376dd9ed5ebce2254e7f",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.job_hold_actions",
-        "function:app_private.job_leave_hold_v1",
-        "function:app_private.job_leave_release_v1",
-        "function:app_private.job_leave_sweep_v1",
-        "function:app_private.salary_attendance_leave_jobs_v1"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:table:app_private.job_hold_actions",
+        "catalog:function:app_private.job_leave_hold_v1",
+        "catalog:function:app_private.job_leave_release_v1",
+        "catalog:index:app_private.job_hold_actions_job_idx",
+        "catalog:trigger:public.salary_attendance_day.z50_leave_hold_jobs"
       ]
     },
     {
@@ -15555,13 +15548,11 @@
       "name": "bo_sinh_viec_chay_15_phut",
       "scheme": "timestamp14",
       "sha256": "8b03d3ab42ab109f0908f86cd925f8f02b9649fe4e931576d1c3cb8a81736416",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.job_morning_digest_v1",
-        "function:app_private.job_autogen_run_v1",
-        "function:app_private.job_autogen_tick_v1",
-        "index:public.uq_notif_morning_jobs"
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.job_morning_digest_v1",
+        "catalog:function:app_private.job_autogen_run_v1",
+        "catalog:index:public.uq_notif_morning_jobs"
       ]
     },
     {
@@ -15569,7 +15560,7 @@
       "version": "20261218120141",
       "name": "hoan_thanh_viec_qua_may_chu",
       "scheme": "timestamp14",
-      "sha256": "42d3c250597a681d0aac1202332b3ac3d0448caac90ce16196eb5c8c587564e4",
+      "sha256": "1e64a54c207ed03f5c82f9e5e3c64a6d8aeb2b13fbedd5a187497637d5c972b7",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -15612,7 +15603,7 @@
       "version": "20261218142914",
       "name": "viec_ve_sinh_khi_thanh_ly",
       "scheme": "timestamp14",
-      "sha256": "416c2ef0b68650577ad72c262ce68de870a53514ec195ff346851fe7b01d5bf5",
+      "sha256": "2a6711f855192f8be5a6ace9b5fc0921221bef49ee985387bd0a196b1c5ccc6e",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -15636,7 +15627,7 @@
         "function:app_private.turnover_transfer_ensure_v1",
         "function:app_private.turnover_event_jobs_v1",
         "function:app_private.job_autogen_turnover_v1",
-        "function:app_private.job_autogen_run_v1"
+        "trigger:public.contract_move_out_notice_events.z60_turnover_notice_jobs"
       ]
     },
     {
@@ -15644,7 +15635,7 @@
       "version": "20261218142917",
       "name": "huy_thanh_ly_nham",
       "scheme": "timestamp14",
-      "sha256": "6216675afc16d24e81a7f9799f5420d03e5838be29bdfa98450c74b0366dde1c",
+      "sha256": "b2b300ec518630a40938676202e295c12fec767d3e1bff30477ddc3e87456978",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -15653,6 +15644,19 @@
         "table:app_private.contract_exit_cancel_gate",
         "function:app_private.keep_exit_cancellation_v1",
         "function:app_private.turnover_before_exit_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218160933_bao_vuong_viec_hom_nay.sql",
+      "version": "20261218160933",
+      "name": "bao_vuong_viec_hom_nay",
+      "scheme": "timestamp14",
+      "sha256": "d8ed93ab08586220dbd522fbce314dafcc0f2387a9f6be10ce279e48c0bbe7f7",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.job_block_reports",
+        "function:public.report_job_blocked_v1"
       ]
     },
     {

@@ -141,6 +141,18 @@ BEGIN
   VALUES (u_owner, org, '[QA d2a] decor', u_mgr, pg_temp.d2a_at(d0 + 1, '17:00'), bld, t_decor) RETURNING id INTO j_decor;
   PERFORM pg_temp.d2a_as(u_owner);
   SET LOCAL ROLE authenticated;
+  IF NOT EXISTS (SELECT 1 FROM public.jobs_board_v1(org,ARRAY[bld],true,'OVERDUE') x WHERE x.job_id=j_del AND x.overdue)
+    THEN RAISE EXCEPTION 'B1: thiếu việc quá hạn'; END IF;
+  RESET ROLE;
+  UPDATE public.jobs SET held_reason='LEAVE',held_at=now() WHERE id=j_del;
+  SET LOCAL ROLE authenticated;
+  IF NOT EXISTS (SELECT 1 FROM public.jobs_board_v1(org,ARRAY[bld],true) x WHERE x.job_id=j_del AND NOT x.overdue AND x.overdue_days IS NULL)
+    OR EXISTS (SELECT 1 FROM public.jobs_board_v1(org,ARRAY[bld],true,'OVERDUE') x WHERE x.job_id=j_del)
+    THEN RAISE EXCEPTION 'B1: còn tính trễ việc giữ'; END IF;
+  RESET ROLE;
+  UPDATE public.jobs SET held_reason=NULL,held_at=NULL WHERE id=j_del;
+  RAISE NOTICE 'Đạt jobs_board_v1 khi giữ việc';
+  SET LOCAL ROLE authenticated;
   UPDATE public.jobs SET deadline = pg_temp.d2a_at(d0 + 3, '17:00') WHERE id = j_sys;
   UPDATE public.jobs SET status = 'COMPLETED', completion_attachments = '["https://example.invalid/qa-d2a.jpg"]'::jsonb
    WHERE id IN (j_sys, j_decor) AND status = 'IN_PROGRESS';
@@ -199,6 +211,35 @@ BEGIN
   RESET ROLE;
   IF NOT app_private.org_work_flag_v1(org, 'postpone') THEN RAISE EXCEPTION 'Bật Dời việc không ăn'; END IF;
 
+  -- YC-01.e. Báo vướng từ việc tự tạo về chủ, gửi lặp không tạo hai thông báo.
+  SELECT updated_at INTO STRICT v FROM public.jobs WHERE id=j_p;
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    PERFORM public.report_job_blocked_v1(j_p,'QA',v);
+    RAISE EXCEPTION 'Báo vướng thay người khác';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  RESET ROLE;
+  PERFORM pg_temp.d2a_as(u_mgr);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    PERFORM public.report_job_blocked_v1(j_p,'QA',v - interval '1 second');
+    RAISE EXCEPTION 'Nhận sai phiên bản';
+  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+  BEGIN
+    PERFORM public.report_job_blocked_v1(j_p,E' \n ',v);
+    RAISE EXCEPTION 'Nhận ghi chú trống';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
+  r:=public.report_job_blocked_v1(j_p,'QA chờ thợ',v);
+  IF r IS DISTINCT FROM public.report_job_blocked_v1(j_p,'QA chờ thợ',v) THEN RAISE EXCEPTION 'Gửi trùng'; END IF;
+  RESET ROLE;
+  IF NOT EXISTS (SELECT 1 FROM public.jobs WHERE id=j_p AND updated_at=v AND status='IN_PROGRESS'
+        AND deadline=pg_temp.d2a_at(d0+1,'17:00'))
+     OR (SELECT count(*) FROM public.notifications WHERE organization_id=org
+         AND user_id=app_private.job_system_actor_v1(org) AND app_private.ie_actor_is_company_owner_v1(org,user_id)
+         AND metadata->>'report_id'=r->>'report_id' AND metadata->>'event'='JOB_BLOCKED')<>1 THEN
+    RAISE EXCEPTION 'Sai kết quả báo vướng'; END IF;
+  RAISE NOTICE 'Đạt báo vướng, giữ nguyên việc, không báo trùng';
+  PERFORM pg_temp.d2a_as(u_owner);
   -- ===== B. complete_job_v1 =====
   INSERT INTO public.jobs (user_id, organization_id, title, assignee_id, deadline, building_id, job_type_id)
   VALUES (u_owner, org, '[QA d2a] decor bat', u_mgr, pg_temp.d2a_at(d0 + 1, '17:00'), bld, t_decor) RETURNING id INTO j_decor;

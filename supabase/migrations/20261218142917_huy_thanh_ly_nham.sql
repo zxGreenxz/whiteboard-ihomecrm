@@ -88,7 +88,7 @@ $fn$;
 DO $check$
 BEGIN
  IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid='app_private.guard_contract_exit_case_v1()'::regprocedure)
-    NOT IN ('20e339733de163a4d236c639435bc218','c653f7d61f8e05d64f307bc63748e0d5') THEN
+    NOT IN ('20e339733de163a4d236c639435bc218','bcde4ab7cbc366d87711e91b3f72e0cf') THEN
    RAISE EXCEPTION 'guard_contract_exit_case_v1 đã đổi' USING ERRCODE='55000';
  END IF;
 END
@@ -100,9 +100,18 @@ CREATE OR REPLACE FUNCTION app_private.guard_contract_exit_case_v1()
 AS $function$
 BEGIN
 
-  IF TG_OP='DELETE' AND OLD.state='PENDING' AND OLD.settlement_mode='DEFERRED'
+  IF TG_OP='DELETE' AND OLD.state='CANCELLED' AND OLD.settlement_mode='DEFERRED'
      AND app_private.exit_cancel_allowed_v1(OLD.id,OLD.contract_id,NULL) THEN
     RETURN OLD;
+  END IF;
+  IF TG_OP='UPDATE' AND OLD.state='CANCELLED' THEN
+    RAISE EXCEPTION 'Hồ sơ đã huỷ' USING ERRCODE='55000';
+  END IF;
+  IF TG_OP IN ('INSERT','UPDATE') AND NEW.state='CANCELLED' THEN
+    IF TG_OP<>'UPDATE' OR OLD.state<>'PENDING' OR OLD.settlement_mode<>'DEFERRED'
+       OR NOT app_private.exit_cancel_allowed_v1(OLD.id,OLD.contract_id,NULL) THEN
+      RAISE EXCEPTION 'Chỉ huỷ qua thao tác của chủ' USING ERRCODE='42501';
+    END IF;
   END IF;
 
   IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Exit cases cannot be deleted' USING ERRCODE='42501'; END IF;
@@ -183,7 +192,32 @@ BEGIN
  RAISE EXCEPTION 'Residence evidence is immutable' USING ERRCODE='55000';
  END $function$;
 
--- Giữ CANCELLED trong sổ huỷ, không mở rộng miền trạng thái của bảng nghiệp vụ.
+-- Chỉ mở rộng đúng hai ràng buộc đã đối chiếu. Không đổi điều kiện quyết toán.
+DO $state$
+DECLARE
+  h1 text;
+  h2 text;
+BEGIN
+  SELECT md5(pg_get_constraintdef(oid)) INTO STRICT h1 FROM pg_constraint
+   WHERE conrelid='public.contract_exit_cases'::regclass AND conname='contract_exit_cases_state_check';
+  SELECT md5(pg_get_constraintdef(oid)) INTO STRICT h2 FROM pg_constraint
+   WHERE conrelid='public.contract_exit_cases'::regclass AND conname='contract_exit_cases_check';
+  IF h1='eebc65b84b2fbd4088d8befc19de5c64' AND h2='e1f4b983655e01e0f195ed67c4129d9f' THEN
+    ALTER TABLE public.contract_exit_cases
+     DROP CONSTRAINT contract_exit_cases_state_check,
+     DROP CONSTRAINT contract_exit_cases_check,
+     ADD CONSTRAINT contract_exit_cases_state_check CHECK (state IN ('PENDING','FINALIZED','CANCELLED')),
+     ADD CONSTRAINT contract_exit_cases_check CHECK (
+       (state IN ('PENDING','CANCELLED') AND settlement_result IS NULL AND legacy_termination_id IS NULL AND finalized_at IS NULL)
+       OR (state='FINALIZED' AND settlement_result IS NOT NULL AND legacy_termination_id IS NOT NULL
+           AND settlement_actor IS NOT NULL AND settlement_idempotency_key IS NOT NULL AND settlement_payload_hash IS NOT NULL
+           AND finalized_at IS NOT NULL));
+  ELSIF h1<>'e0b2f7986a0a37eef89ed8584f03d59a' OR h2<>'43fd9e5b4c770b45f91c79ebf56b52f1' THEN
+    RAISE EXCEPTION 'Ràng buộc hồ sơ trả phòng đã thay đổi % %',h1,h2 USING ERRCODE='55000';
+  END IF;
+END
+$state$;
+-- Chuyển PENDING sang CANCELLED trong giao dịch huỷ, giữ bản gốc và trạng thái huỷ ở sổ bất biến.
 -- Hợp đồng không còn hồ sơ đang hiệu lực, nên các bộ đọc cũ vẫn cho trả lại sau này.
 CREATE OR REPLACE FUNCTION public.cancel_contract_exit_case_v1(p_case uuid,p_expected_version bigint,p_reason text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s'
@@ -286,11 +320,15 @@ BEGIN
     'before_exit',to_jsonb(before_exit),'meter_set',to_jsonb(meter),'residents',residents,
     'boundaries',(SELECT coalesce(jsonb_agg(to_jsonb(b)),'[]') FROM public.contract_meter_boundaries b WHERE b.set_id=meter.id)));
  INSERT INTO app_private.contract_exit_cancel_gate VALUES(txid_current(),e.id,c.id,meter.id);
+ UPDATE public.contract_exit_cases SET state='CANCELLED',version=version+1,updated_at=clock_timestamp()
+   WHERE id=e.id AND version=p_expected_version AND state='PENDING';
+ IF NOT FOUND THEN RAISE EXCEPTION 'Hồ sơ vừa thay đổi.' USING ERRCODE='PT409'; END IF;
  DELETE FROM app_private.customer_residence_events WHERE contract_id=c.id AND organization_id=org
     AND source_key LIKE 'contract_exit_cases:'||e.id||':%';
  DELETE FROM public.contract_meter_boundaries WHERE set_id=meter.id;
  DELETE FROM public.contract_meter_boundary_sets WHERE id=meter.id;
- DELETE FROM public.contract_exit_cases WHERE id=e.id;
+ DELETE FROM public.contract_exit_cases WHERE id=e.id AND state='CANCELLED';
+ IF NOT FOUND THEN RAISE EXCEPTION 'Chưa huỷ được hồ sơ.' USING ERRCODE='55000'; END IF;
  DELETE FROM app_private.contract_exit_cancel_gate WHERE txid=txid_current();
  DELETE FROM app_private.contract_exit_pre_states WHERE case_id=e.id;
  UPDATE public.contracts SET status=before_exit.contract_state, actual_end_date=NULL,updated_at=clock_timestamp() WHERE id=c.id;

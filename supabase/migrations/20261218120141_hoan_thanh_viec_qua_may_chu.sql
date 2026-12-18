@@ -33,8 +33,8 @@
 --          và chính complete_job_v1. Vì vậy không cần cửa hẹp (khuôn ie_flex_writer_xids) cho Xong; cửa hẹp dùng cho hạn
 --          việc ở migration kế (20261218120143), nơi trigger chạy với mọi vai.
 --
--- CHỖ CÒN HỞ (ghi ở hồ sơ tiến độ): việc OWNER/OTHER có loại có bước — người sửa được việc đổi loại sang loại không bước
--- rồi bấm Xong đường cũ. Việc SYSTEM không hở (source_kind bị ghim, trigger xét cả loại cũ lẫn loại mới).
+-- Khi bật Dời việc, giữ độ ưu tiên và loại của việc OWNER/SYSTEM, chặn đổi khỏi loại có bước.
+-- Việc máy kiểm tra nhà chỉ hoàn thành theo lượt kiểm tra, kể cả khi Dời việc đang tắt.
 --
 -- Không đổi thân hàm nào đang chạy. Không DROP bảng/cột. Không ghi bảng tiền. Idempotent.
 -- =============================================================================
@@ -450,5 +450,24 @@ BEGIN
     RAISE EXCEPTION 'hoan_thanh_viec_verify: thiếu trigger hoặc RLS' USING ERRCODE = '55000';
   END IF;
 END $verify$;
+
+-- B1. Cả ba đường đọc bảng việc (cờ, số ngày, bộ lọc) cùng bỏ việc đang giữ.
+DO $jobs_board$
+DECLARE
+  fn regprocedure := 'public.jobs_board_v1(uuid,uuid[],boolean,text,text,date,date,text,uuid,uuid)'::regprocedure;
+  before_md5 constant text := 'ffaeebcef88c8f9a1c2f5f96967ef636';
+  after_md5 constant text := 'b66190cc1c0a04d18c3f74caeb0c0428';
+  body_hash text;
+BEGIN
+  SELECT md5(replace(prosrc,chr(13),'')) INTO STRICT body_hash FROM pg_proc WHERE oid=fn;
+  IF body_hash=before_md5 THEN
+    EXECUTE replace(pg_get_functiondef(fn),'j.deadline<v_now','j.held_reason IS NULL AND j.deadline<v_now');
+    SELECT md5(replace(prosrc,chr(13),'')) INTO STRICT body_hash FROM pg_proc WHERE oid=fn;
+  END IF;
+  IF body_hash IS DISTINCT FROM after_md5 THEN
+    RAISE EXCEPTION 'jobs_board_v1 đã thay đổi (%)',body_hash USING ERRCODE='55000';
+  END IF;
+END
+$jobs_board$;
 
 COMMIT;

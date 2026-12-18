@@ -289,7 +289,7 @@ export default function DayBoard({
     }
   };
   const inspect = (row: WorkRow, quick = false) => {
-    const finish = quick && canFinish(row, me, today);
+    const finish = quick && canFinish(row, me, today, todayList);
     if (row.ticket && !row.item) {
       setCompleteJob(finish);
       setJob(row.ticket);

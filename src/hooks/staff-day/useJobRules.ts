@@ -1,6 +1,7 @@
 // Cửa gọi máy chủ cho luật việc Hôm nay đợt 2a (Xong theo ảnh, Dời việc, chủ duyệt lý do dời, chủ đổi hạn).
 // Mọi màn đọc công tắc qua useWorkSwitches(): TẮT, thiếu hàm đọc cài đặt, không phải thành viên, hay máy chủ chưa áp đợt 2a
 // ⇒ trả SWITCHES_OFF và màn hình chạy y như trước. Hàm của đợt 2a chỉ được gọi khi công tắc BẬT.
+import { z } from "zod";
 import { useContext } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { OrganizationContext } from "@/contexts/OrganizationContext";
@@ -221,4 +222,20 @@ export async function decideJobPostpone(args: DecideArgs) {
 
 export function refreshPostponeQueue(qc: QueryClient) {
   return Promise.all([qc.invalidateQueries({ queryKey: ["owner-postpone"] }), refreshJobs(qc)]);
+}
+
+export function useReportJobBlocked() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (args: { jobId: string; note: string; expectedUpdatedAt: string }) => {
+      const { data, error } = await db.rpc("report_job_blocked_v1", {
+        p_job: args.jobId,
+        p_note: args.note.trim(),
+        p_expected_updated_at: args.expectedUpdatedAt,
+      });
+      if (error) throw error;
+      return z.object({ job_id: z.literal(args.jobId), report_id: z.string().uuid() }).parse(data);
+    },
+    onSettled: () => refreshJobs(qc),
+  });
 }

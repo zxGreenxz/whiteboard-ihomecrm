@@ -4,13 +4,15 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { WorkRow } from "@/lib/dayWork";
 import { TodayList } from "../DayList";
 
+const report = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/staff-day/useJobRules", () => ({ useReportJobBlocked: () => ({ mutate: report }) }));
 vi.mock("@/hooks/staff-day/useDayWork", () => ({ useDayWork: () => ({ view: false }) }));
 vi.mock("../PostponeSheet", () => ({ PostponeSheet: () => <p>Đang dời</p> }));
 afterEach(cleanup);
 const today = "2026-12-31";
 const row = (key: string, time: number, system_key = "", building_id = ""): WorkRow => ({
   key, title: key, detail: "", time, day: today, group: "received", finished: false, urgent: key === "Chữa cháy",
-  ticket: { id: key, source_kind: "SYSTEM", assignee_id: "me", sys_type: { system_key }, building_id,
+  ticket: { id: key, updated_at: "stamp", source_kind: "SYSTEM", assignee_id: "me", sys_type: { system_key }, building_id,
     postpone_count: key === "Sửa đèn" ? 1 : 0 } as WorkRow["ticket"],
 });
 
@@ -35,4 +37,21 @@ it("không cho hoàn thành tay một việc kiểm tra nhà chưa có thẻ tuy
   expect(screen.queryByText("Xong")).toBeNull();
   expect(screen.queryByText("Dời việc")).toBeNull();
   expect(screen.getByText("Xem chi tiết")).toBeTruthy();
+});
+
+it("việc tự giao có Xong, Dời, Báo vướng và chỉ gửi khi ghi nội dung", () => {
+  const job = row("Liên hệ thợ", 600);
+  job.group = "mine";
+  const inspect = vi.fn();
+  render(<TodayList {...props} inspect={inspect} rows={[job]} visits={[]} />);
+  fireEvent.click(screen.getByText("Xong"));
+  expect(inspect).toHaveBeenCalledWith(job, true);
+  fireEvent.click(screen.getByText("Liên hệ thợ"));
+  expect(screen.getByText("Dời việc")).toBeTruthy();
+  fireEvent.click(screen.getByText("Báo vướng"));
+  fireEvent.click(screen.getByText("Gửi báo vướng"));
+  expect(report).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "  Chờ thợ  " } });
+  fireEvent.click(screen.getByText("Gửi báo vướng"));
+  expect(report).toHaveBeenCalledWith({ jobId: "Liên hệ thợ", note: "Chờ thợ", expectedUpdatedAt: "stamp" }, expect.anything());
 });

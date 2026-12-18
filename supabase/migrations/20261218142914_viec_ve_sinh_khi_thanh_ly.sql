@@ -11,8 +11,7 @@
 --     vào meta.cleaning_crew_id của dòng sổ (không thêm cột jobs.cleaning_crew_id ở lượt này — app vệ sinh 3.3 đọc sổ).
 --   • sang nhượng (`contract_exit_early_terms.early_reason` ∈ SALE_ASSISTED, SELF_FOUND — đúng isTransferReason của web)
 --     ⇒ không dọn ngay; sổ ASK_CLEAN_PASS + `exit_case:<id>`, việc `hoi_can_don` giao người phụ trách toà, hạn cuối ngày
---     làm đầu tiên từ hôm bấm. Dòng PLANNED của báo trả giữ nguyên chờ quản lý trả lời (phần trả lời Có/Không làm cùng
---     màn hình, chưa có ở lượt này).
+--     làm đầu tiên từ hôm bấm. Dòng PLANNED của báo trả giữ nguyên chờ quản lý trả lời qua decide_turnover_clean_v1.
 --   • phòng đã có việc dọn do nhân viên tự tạo trong 2 ngày gần đây (loại cùng system_key `ve_sinh`, cùng room_id, chưa
 --     gắn sổ nào) ⇒ gắn sổ vào việc đó, không tạo thêm.
 --   • toà loại trừ (`building_duties.excluded`) ⇒ không sinh gì.
@@ -376,6 +375,91 @@ CREATE CONSTRAINT TRIGGER z60_turnover_exit_jobs
   AFTER INSERT ON public.contract_exit_cases
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION app_private.turnover_exit_case_jobs_v1();
+
+-- Không cho hoàn thành câu hỏi bằng đường Xong chung, kể cả hàm DEFINER.
+-- Khi hệ thống đóng vì nguồn mất, thao tác đó có system_close_reason riêng.
+CREATE OR REPLACE FUNCTION app_private.turnover_require_answer_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $fn$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.job_sources s WHERE s.job_id=OLD.id AND s.organization_id=OLD.organization_id
+             AND s.source_type='ASK_CLEAN_PASS' AND s.state='OPEN') THEN
+    RAISE EXCEPTION 'Hãy chọn Có hoặc Không để xác nhận có cần dọn phòng.' USING ERRCODE='55000';
+  END IF;
+  RETURN NEW;
+END
+$fn$;
+ALTER FUNCTION app_private.turnover_require_answer_v1() OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.turnover_require_answer_v1() FROM PUBLIC, anon, authenticated, service_role;
+DROP TRIGGER IF EXISTS z25_turnover_require_answer ON public.jobs;
+CREATE TRIGGER z25_turnover_require_answer BEFORE UPDATE OF status ON public.jobs
+  FOR EACH ROW WHEN (OLD.source_kind='SYSTEM' AND OLD.status='IN_PROGRESS' AND NEW.status='COMPLETED'
+                    AND NEW.system_close_reason IS NULL) EXECUTE FUNCTION app_private.turnover_require_answer_v1();
+
+CREATE OR REPLACE FUNCTION public.decide_turnover_clean_v1(
+  p_job uuid, p_needed boolean, p_expected_updated_at timestamptz)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  v_actor uuid := auth.uid();
+  e public.contract_exit_cases%ROWTYPE;
+  s public.job_sources%ROWTYPE;
+  j public.jobs%ROWTYPE;
+  v_result text;
+  v_key text;
+BEGIN
+  IF p_needed IS NULL THEN RAISE EXCEPTION 'Cần chọn Có hoặc Không.' USING ERRCODE='22023'; END IF;
+  SELECT x.* INTO e FROM public.contract_exit_cases x
+    JOIN public.job_sources a ON a.source_ref_id=x.id AND a.organization_id=x.organization_id
+    JOIN public.jobs b ON b.id=a.job_id AND b.organization_id=x.organization_id
+   WHERE a.job_id=p_job AND a.source_type='ASK_CLEAN_PASS' AND b.assignee_id=v_actor
+     AND x.organization_id=ANY(public.my_org_ids()) AND x.state IN ('PENDING','FINALIZED') FOR SHARE OF x;
+  IF NOT FOUND OR v_actor IS NULL OR NOT coalesce(app_private.org_active_member_v1(e.organization_id,v_actor),false)
+     OR NOT coalesce(app_private.duty_can_view_v1(v_actor,e.building_id),false)
+     OR app_private.building_excluded_v1(e.building_id)
+     OR NOT coalesce(app_private.org_work_flag_v1(e.organization_id,'autogen')
+                 AND app_private.org_work_flag_v1(e.organization_id,'turnover'),false) THEN
+    RAISE EXCEPTION 'Không thể trả lời việc này.' USING ERRCODE='42501';
+  END IF;
+  PERFORM 1 FROM public.contract_exit_early_terms t WHERE t.exit_case_id=e.id
+    AND t.early_reason IN ('SALE_ASSISTED','SELF_FOUND') FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Hồ sơ đã thay đổi.' USING ERRCODE='PT409'; END IF;
+  SELECT * INTO s FROM public.job_sources WHERE organization_id=e.organization_id
+    AND source_type='ASK_CLEAN_PASS' AND source_key='exit_case:'||e.id AND job_id=p_job FOR UPDATE;
+  SELECT * INTO j FROM public.jobs WHERE id=p_job AND organization_id=e.organization_id
+    AND assignee_id=v_actor AND source_kind='SYSTEM' AND held_reason IS NULL
+    AND room_id=e.room_at_handover_id AND building_id=e.building_id FOR UPDATE;
+  IF NOT FOUND OR s.state IS DISTINCT FROM 'OPEN' OR j.status IS DISTINCT FROM 'IN_PROGRESS'
+     OR p_expected_updated_at IS NULL OR j.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+    RAISE EXCEPTION 'Việc vừa thay đổi. Tải lại rồi thử lại.' USING ERRCODE='PT409';
+  END IF;
+  v_key := 'contract:'||e.contract_id;
+  IF p_needed THEN
+    v_result := app_private.turnover_clean_open_v1(e.organization_id,v_key,e.contract_id,e.room_at_handover_id,
+      e.building_id,public.org_today_v1(e.organization_id),now(),
+      s.meta || jsonb_build_object('building_id',e.building_id),'Quản lý xác nhận cần dọn sau sang nhượng.');
+    IF v_result NOT IN ('clean_created','clean_attached') THEN
+      RAISE EXCEPTION 'Chưa mở được việc vệ sinh.' USING ERRCODE='55000';
+    END IF;
+  ELSE
+    UPDATE public.job_sources SET state='CANCELLED',close_reason='Không cần dọn sau sang nhượng'
+     WHERE organization_id=e.organization_id AND source_type='CLEAN_ROOM' AND source_key=v_key
+       AND job_id IS NULL AND state='PLANNED';
+    IF EXISTS(SELECT 1 FROM public.job_sources WHERE organization_id=e.organization_id
+             AND source_type='CLEAN_ROOM' AND source_key=v_key AND job_id IS NOT NULL) THEN
+      RAISE EXCEPTION 'Phòng đã có việc vệ sinh.' USING ERRCODE='PT409';
+    END IF;
+  END IF;
+  UPDATE public.job_sources SET state='DONE',meta=meta || jsonb_build_object(
+      'needs_cleaning',p_needed,'decided_by',v_actor,'decided_at',now()) WHERE id=s.id;
+  UPDATE public.jobs SET status='COMPLETED',completion_time=NULL,
+    completion_description=CASE WHEN p_needed THEN 'Cần dọn phòng' ELSE 'Không cần dọn phòng' END WHERE id=j.id;
+  RETURN jsonb_build_object('job_id',j.id,'needs_cleaning',p_needed,'status','COMPLETED');
+END
+$fn$;
+ALTER FUNCTION public.decide_turnover_clean_v1(uuid,boolean,timestamptz) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.decide_turnover_clean_v1(uuid,boolean,timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.decide_turnover_clean_v1(uuid,boolean,timestamptz) TO authenticated;
 
 ALTER FUNCTION app_private.turnover_due_v1(uuid, date, integer) OWNER TO postgres;
 ALTER FUNCTION app_private.turnover_close_source_v1(uuid, text, text, text) OWNER TO postgres;

@@ -1270,7 +1270,7 @@
       ]
     },
     "supabase/migrations/20261218120141_hoan_thanh_viec_qua_may_chu.sql": {
-      "sha256": "42d3c250597a681d0aac1202332b3ac3d0448caac90ce16196eb5c8c587564e4",
+      "sha256": "1e64a54c207ed03f5c82f9e5e3c64a6d8aeb2b13fbedd5a187497637d5c972b7",
       "missingObjects": [
         "table:public.job_photos",
         "function:app_private.job_is_inspection_v1",
@@ -1314,7 +1314,7 @@
       ]
     },
     "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql": {
-      "sha256": "416c2ef0b68650577ad72c262ce68de870a53514ec195ff346851fe7b01d5bf5",
+      "sha256": "2a6711f855192f8be5a6ace9b5fc0921221bef49ee985387bd0a196b1c5ccc6e",
       "missingObjects": [
         "function:app_private.turnover_due_v1",
         "function:app_private.turnover_close_source_v1",
@@ -1326,11 +1326,11 @@
       "lyLe": "Hôm nay, máy chủ Đợt 3. Việc dọn và hỏi có cần dọn theo hồ sơ trả phòng. Thiếu hàm sinh và đóng nguồn. Tắt theo cờ autogen và turnover. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-d3-live.sql.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql:85",
+          "duong_dan": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql:84",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.turnover_due_v1(p_org uuid, p_base date, p_days integer)"
         },
         {
-          "duong_dan": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql:118",
+          "duong_dan": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql:117",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.turnover_close_source_v1("
         }
       ]
@@ -1342,7 +1342,7 @@
         "function:app_private.turnover_transfer_ensure_v1",
         "function:app_private.turnover_event_jobs_v1",
         "function:app_private.job_autogen_turnover_v1",
-        "function:app_private.job_autogen_run_v1"
+        "trigger:public.contract_move_out_notice_events.z60_turnover_notice_jobs"
       ],
       "ketLuan": "chua-ap-dung-cho-y",
       "lyLe": "Hôm nay, máy chủ Đợt 3. Lập lịch báo trả, việc vệ sinh khi chuyển phòng và quét bù trong job_autogen_run_v1. Chưa có hai hàm đối chiếu, đã ghim mã hàm quét trước khi thay đổi. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-d3-live.sql.",
@@ -1358,7 +1358,7 @@
       ]
     },
     "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql": {
-      "sha256": "6216675afc16d24e81a7f9799f5420d03e5838be29bdfa98450c74b0366dde1c",
+      "sha256": "b2b300ec518630a40938676202e295c12fec767d3e1bff30477ddc3e87456978",
       "missingObjects": [
         "table:app_private.contract_exit_pre_states",
         "table:app_private.contract_exit_cancellations",
@@ -1376,6 +1376,25 @@
         {
           "duong_dan": "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql:19",
           "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.contract_exit_cancellations ("
+        }
+      ]
+    },
+    "supabase/migrations/20261218160933_bao_vuong_viec_hom_nay.sql": {
+      "sha256": "d8ed93ab08586220dbd522fbce314dafcc0f2387a9f6be10ce279e48c0bbe7f7",
+      "missingObjects": [
+        "table:app_private.job_block_reports",
+        "function:public.report_job_blocked_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hôm nay, máy chủ Đợt 2a. Báo vướng cho người nhận việc, không đổi hạn và không ghi đè nội dung. Thiếu bảng lưu nội bộ và hàm báo vướng, kiểm công tắc postpone và quyền theo công ty. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-d2a-live.sql.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261218160933_bao_vuong_viec_hom_nay.sql:4",
+          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.job_block_reports ("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261218160933_bao_vuong_viec_hom_nay.sql:18",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.report_job_blocked_v1("
         }
       ]
     }

@@ -527,6 +527,7 @@ beforeAll(async () => {
   await db.exec(C2);
   await db.exec(C3);
   await db.exec(C4);
+  await db.exec(liveBeforeFix("public.jobs_board_v1"));
   // Hai lượt: D2A phải idempotent.
   for (let i = 0; i < 2; i++) {
     await db.exec(XONG);

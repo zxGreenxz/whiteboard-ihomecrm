@@ -26,8 +26,9 @@ async function dayCall(org: string, p: DayRequest) {
 
 // Cột sổ nguồn việc (migration 20261218092556). Máy chủ lên trước màn hình; nơi chưa áp migration (thiếu cột / thiếu
 // quan hệ) thì đọc như cũ, không làm hỏng Hôm nay.
-const SOURCE_SELECT = "held_reason, source_kind, postpone_count, system_close_reason, sys_type:job_types(system_key)";
+const SOURCE_SELECT = "updated_at, held_reason, source_kind, postpone_count, system_close_reason, sys_type:job_types(system_key)";
 const sourceMeta = z.object({
+  updated_at: z.string().optional(),
   held_reason: z.string().nullable().optional(),
   postpone_count: z.number().nullable().optional(),
   source_kind: z.string().nullable().optional(),
@@ -98,6 +99,7 @@ async function getTickets(
     return {
       ...row,
       user_id: z.object({ user_id: z.string() }).parse(shown[i]).user_id,
+      updated_at: meta.updated_at,
       source_kind: meta.source_kind,
       postpone_count: meta.postpone_count,
       sys_type: meta.sys_type ? { system_key: meta.sys_type.system_key ?? null } : null,
