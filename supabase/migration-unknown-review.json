@@ -1128,28 +1128,6 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
-    },
-    "supabase/migrations/20261218163344_hom_nay_ai_va_phan_cong_zalo.sql": {
-      "sha256": "947b918813caa07193867f9152449bcb455f98c7398661b4387e8ab8de1a8901",
-      "missingObjects": [
-        "table:app_private.work_ai_settings",
-        "table:app_private.work_ai_accounts",
-        "table:app_private.work_ai_queue",
-        "table:app_private.work_ai_seen",
-        "table:app_private.work_ai_suggestions"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Hôm nay, máy chủ AI. Bảng và hàm riêng cho hàng đợi đánh giá, gán nick Chat Zalo theo công ty và xem gợi ý. Chưa bật mặc định. Nhận việc qua một mã dùng một lần, quyền máy chủ và người trong công ty được kiểm riêng. Chưa áp trên production. Đã kiểm giao dịch ROLLBACK trên TEST trong scripts/tests/test-hom-nay-ai-live.sql.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261218163344_hom_nay_ai_va_phan_cong_zalo.sql:3",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.work_ai_settings ("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261218163344_hom_nay_ai_va_phan_cong_zalo.sql:12",
-          "trich_doan": "CREATE TABLE IF NOT EXISTS app_private.work_ai_accounts ("
-        }
-      ]
     }
   }
 }
