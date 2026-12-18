@@ -162,6 +162,7 @@ function HeldRow({
 
 function GroupSection({
   group,
+  focused,
   today,
   done,
   busy,
@@ -169,6 +170,8 @@ function GroupSection({
   onAction,
 }: {
   group: HeldGroup;
+  /** Màn đang chỉ xem nhóm này (tên người đã ở tiêu đề màn). */
+  focused: boolean;
   today: string;
   done: Record<string, Done>;
   busy: boolean;
@@ -188,10 +191,11 @@ function GroupSection({
         </span>
       </div>
       <div className="flex items-baseline gap-2">
-        <h2 className="text-[15px] font-bold">
-          {leave ? "Việc phát sinh khi " + group.name + " nghỉ" : "Việc chưa có người nhận"} · {group.jobs.length}
+        <h2 className="min-w-0 text-[15px] font-bold">
+          {leave ? (focused ? "Việc phát sinh khi nghỉ" : group.name + " nghỉ phép") : "Việc chưa có người nhận"} ·{" "}
+          {group.jobs.length}
         </h2>
-        <span className="ml-auto text-xs text-muted-foreground">còn {left} việc chờ bạn</span>
+        <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-muted-foreground">còn {left} việc chờ bạn</span>
       </div>
       <section
         aria-label={leave ? "Việc phát sinh trong ngày nghỉ của " + group.name : "Việc chưa có người nhận"}
@@ -281,6 +285,7 @@ export default function HeldJobsPage() {
                 <GroupSection
                   key={group.key}
                   group={group}
+                  focused={!!focus}
                   today={today}
                   done={done}
                   busy={handle.isPending}
