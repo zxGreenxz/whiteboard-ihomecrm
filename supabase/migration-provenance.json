@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T04:06:15.521Z",
+  "generatedAt": "2026-12-18T09:38:40.621Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1031,
-    "unknown": 85,
-    "catalog-proven": 217,
+    "unknown": 87,
+    "catalog-proven": 218,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15406,6 +15406,49 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-18T03:34:15.137Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092724_lich_ngay_lam_va_cai_dat_cong_ty.sql",
+      "version": "20261218092724",
+      "name": "lich_ngay_lam_va_cai_dat_cong_ty",
+      "scheme": "timestamp14",
+      "sha256": "b7e530e7104c83131f36974f6c1189423c466ec4ad85a32703d88059af37da37",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:public.org_work_settings",
+        "table:public.org_work_setting_events",
+        "function:app_private.org_is_workday_v1",
+        "function:app_private.org_next_workday_v1",
+        "function:app_private.staff_on_leave_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092726_nguoi_phu_trach_toa_va_ben_ve_sinh.sql",
+      "version": "20261218092726",
+      "name": "nguoi_phu_trach_toa_va_ben_ve_sinh",
+      "scheme": "timestamp14",
+      "sha256": "bb8e36dbdb33012036c9d1f6d145c749af84b59bde06bb788b5a1e6453069e1b",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:public.cleaning_crews",
+        "table:public.building_duties",
+        "table:public.building_duty_events",
+        "function:app_private.building_manager_v1",
+        "function:app_private.building_excluded_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092728_tuyen_kiem_tra_doc_nguoi_phu_trach.sql",
+      "version": "20261218092728",
+      "name": "tuyen_kiem_tra_doc_nguoi_phu_trach",
+      "scheme": "timestamp14",
+      "sha256": "082e429edb325711fac99c79eba46ed631b8ccd5fdc5206f695190816915324a",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:public.v5_route_candidates"
       ]
     },
     {
