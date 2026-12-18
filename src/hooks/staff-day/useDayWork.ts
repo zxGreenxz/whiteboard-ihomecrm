@@ -24,12 +24,44 @@ async function dayCall(org: string, p: DayRequest) {
   return data;
 }
 
+// Cột sổ nguồn việc (migration 20261218092556). Máy chủ lên trước màn hình; nơi chưa áp migration (thiếu cột / thiếu
+// quan hệ) thì đọc như cũ, không làm hỏng Hôm nay.
+const SOURCE_SELECT = "held_reason, source_kind, system_close_reason, sys_type:job_types(system_key)";
+const sourceMeta = z.object({
+  held_reason: z.string().nullable().optional(),
+  source_kind: z.string().nullable().optional(),
+  system_close_reason: z.string().nullable().optional(),
+  sys_type: z.object({ system_key: z.string().nullable() }).nullable().optional(),
+});
+const missingSourceColumns = (error: unknown) =>
+  ["42703", "PGRST200"].includes((error as { code?: string } | null)?.code ?? "");
+
+/**
+ * Việc không hiện thành thẻ ở Hôm nay:
+ * - việc máy đang giữ (nghỉ phép / chưa có người nhận) — nằm ở hộp chờ quyết của chủ;
+ * - việc chủ đóng (OWNER_CLOSED) hoặc máy đóng vì hết nguồn (SOURCE_GONE) — trạng thái COMPLETED nhưng không ai làm,
+ *   không được tính là việc xong của nhân viên (review đợt 1, S2);
+ * - việc «kiểm tra nhà» máy sinh — lượt ghé toà đã có thẻ tuyến, việc này chỉ để đếm. Trừ khi chủ xem Hôm nay của
+ *   chính mình (chủ bấm «Tôi xử lý» thì việc về tay chủ, chủ không có thẻ tuyến).
+ */
+export function hiddenFromDay(row: unknown, showAutoInspection: boolean) {
+  const meta = sourceMeta.safeParse(row);
+  if (!meta.success) return false;
+  if (meta.data.held_reason || meta.data.system_close_reason) return true;
+  return (
+    !showAutoInspection &&
+    meta.data.source_kind === "SYSTEM" &&
+    meta.data.sys_type?.system_key === "kiem_tra_nha"
+  );
+}
+
 async function getTickets(
   org: string,
   who: string,
   day: string,
   today: string,
   followups: string[],
+  showAutoInspection: boolean,
 ) {
   const start = day + "T00:00:00+07:00";
   const end = addDays(day, 1) + "T00:00:00+07:00";
@@ -38,23 +70,32 @@ async function getTickets(
   );
   if (day === today) parts.push("status.eq.IN_PROGRESS");
   if (followups.length) parts.push("id.in.(" + followups.join(",") + ")");
-  const rows = await fetchAllRows<unknown>(
-    (from, to) =>
-      supabase
-        .from("jobs")
-        .select(`${JOB_LIST_SELECT}, user_id`)
-        .eq("organization_id", org)
-        .or(`assignee_id.eq.${who},user_id.eq.${who}`)
-        .or(parts.join(","))
-        .order("id")
-        .range(from, to),
-    { label: "jobs.day" },
-  );
+  const read = (select: string) =>
+    fetchAllRows<unknown>(
+      (from, to) =>
+        supabase
+          .from("jobs")
+          .select(select)
+          .eq("organization_id", org)
+          .or(`assignee_id.eq.${who},user_id.eq.${who}`)
+          .or(parts.join(","))
+          .order("id")
+          .range(from, to),
+      { label: "jobs.day" },
+    );
+  let rows: unknown[] | null;
+  try {
+    rows = await read(`${JOB_LIST_SELECT}, user_id, ${SOURCE_SELECT}`);
+  } catch (error) {
+    if (!missingSourceColumns(error)) throw error;
+    rows = await read(`${JOB_LIST_SELECT}, user_id`);
+  }
   if (!rows) throw new Error("Chưa tải được công việc");
-  return readJobs(rows).map(
+  const shown = rows.filter((row) => !hiddenFromDay(row, showAutoInspection));
+  return readJobs(shown).map(
     (row, i): Ticket => ({
       ...row,
-      user_id: z.object({ user_id: z.string() }).parse(rows[i]).user_id,
+      user_id: z.object({ user_id: z.string() }).parse(shown[i]).user_id,
     }),
   );
 }
@@ -64,6 +105,7 @@ export function useDayWork(
   day: string,
   today: string,
   ticketsOnly = false,
+  showAutoInspection = false,
 ) {
   const { selectedOrganizationId: org } = useOrganization();
   const permissions = useMyPermissions();
@@ -89,13 +131,14 @@ export function useDayWork(
     ? []
     : (planner.data?.followups?.map((entry) => entry.id).sort() ?? []);
   const tickets = useQuery({
-    queryKey: ["jobs", "day", org, me, who, day, today, followups],
+    queryKey: ["jobs", "day", org, me, who, day, today, followups, showAutoInspection],
     enabled:
       !!org &&
       !!me &&
       view &&
       (ticketsOnly || who === me || planner.data?.who === who),
-    queryFn: () => getTickets(org!, who, day, today, followups),
+    queryFn: () =>
+      getTickets(org!, who, day, today, followups, showAutoInspection),
     retry: 1,
     refetchInterval: 60000,
   });

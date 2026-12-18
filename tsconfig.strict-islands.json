@@ -46,6 +46,9 @@
     "src/lib/__tests__/gpsCheckin.test.ts",
     "src/hooks/staff-day/useStaffDay.ts",
     "src/hooks/staff-day/useStaffViewer.ts",
+    "src/hooks/staff-day/useBuildingDuties.ts",
+    "src/components/staff-day/BuildingDutiesPanel.tsx",
+    "src/components/staff-day/__tests__/BuildingDutiesPanel.test.tsx",
     "src/hooks/gps-checkin/useGpsCheckin.ts",
     "src/components/auth/StaffDayViewerRoute.tsx",
     "src/components/auth/__tests__/StaffDayViewerRoute.test.tsx",
@@ -2099,7 +2102,15 @@
     "src/lib/profitMobileAlerts.ts",
     "src/lib/__tests__/profitMobileAlerts.test.ts",
     "src/components/reports/ProfitAlertsMobile.tsx",
-    "src/components/reports/__tests__/ProfitAlertsMobile.test.tsx"
+    "src/components/reports/__tests__/ProfitAlertsMobile.test.tsx",
+    "src/lib/inspectionPhotoTime.ts",
+    "src/lib/heldJobs.ts",
+    "src/hooks/staff-day/useOwnerReviewQueue.ts",
+    "src/components/staff-day/OwnerReviewCard.tsx",
+    "src/pages/my-day/HeldJobsPage.tsx",
+    "src/lib/autoInspectionJob.ts",
+    "src/components/tasks/AutoInspectionNotice.tsx",
+    "src/components/tasks/__tests__/AutoInspectionGate.test.tsx"
   ],
   "$comment3": "LÔ 100 — nở 1025 → 1145 file sau khi gỡ ba chỗ chặn cuối: khối \"Ghi chú\" ở Room/BuildingDetailPage đọc cột notes không tồn tại (ánh xạ sang description), fixture useOccupancyDashboard khoá payload ở null (đổi sang undefined), và OrganizationContext tự hết khi sinh lại types.ts. CÒN LẠI ngoài đảo: chỉ 40 file thuộc bao đóng-ngược của HAI file openclaw-zalo — cấm đụng theo yêu cầu user, nên đó là trần thật của đảo lúc này."
 }

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -159,6 +159,21 @@ describe('v5_route_candidates — digest dưới service_role', () => {
     const self = await voi(SOLO, '{"role":"authenticated"}', () => db.query<{ cfg: { org: string } }>('SELECT * FROM public.v5_route_candidates($1)', [SOLO]));
     expect(self.rows[0].cfg).toEqual({ org: ORG_A });
   });
+
+  it('định nghĩa ĐANG SỐNG vẫn đọc bộ luật theo công ty của p_user (không quay lại 42501 dưới service_role)', () => {
+    // Bản vá trên chỉ còn là lịch sử: thân sống được viết lại toàn bộ ở file dưới. Có file mới hơn định nghĩa lại
+    // hàm thì phép kiểm này đỏ, buộc người viết đọc lại tính chất này trên thân mới.
+    const LIVE_ROUTE_FILE = 'supabase/migrations/20261218092728_tuyen_kiem_tra_doc_nguoi_phu_trach.sql';
+    const dir = 'supabase/migrations';
+    const later = readdirSync(dir)
+      .filter((f) => f.endsWith('.sql') && `${dir}/${f}` > LIVE_ROUTE_FILE)
+      .filter((f) => /create\s+(?:or\s+replace\s+)?function\s+public\.v5_route_candidates\s*\(/i.test(readFileSync(`${dir}/${f}`, 'utf8')));
+    expect(later).toEqual([]);
+    const live = readFileSync(LIVE_ROUTE_FILE, 'utf8');
+    expect(live).toContain('v_org uuid := app_private.v5_salary_org_of_user_v1(p_user);');
+    expect(live).toContain('v_cfg JSONB := public.get_salary_v5_config(v_org);');
+    expect(live.split(ANCHOR)).toHaveLength(1);
+  });
 });
 
 describe('v5_run_digest — một nhân viên lỗi không hỏng cả bản tin', () => {
@@ -174,7 +189,8 @@ describe('v5_run_digest — một nhân viên lỗi không hỏng cả bản tin
       has_function_privilege('service_role', 'public.v5_run_digest()', 'EXECUTE') svc,
       has_function_privilege('authenticated', 'public.v5_run_digest()', 'EXECUTE') auth`);
     expect(acl.rows[0]).toEqual({ svc: true, auth: false });
-  });
+    // Dựng thêm một PGlite: gate chạy song song đo được 5,4–8,1 s, quá mức 5 s mặc định (như ca D4A ở 2b8d2404e).
+  }, 30_000);
 
   it('STAFF_LOI ném ⇒ chỉ bỏ bản tin của người đó (WARNING); STAFF vẫn nhận chuông đúng công ty của toà', async () => {
     await db.query("DELETE FROM public.notifications WHERE metadata->>'v5' = 'digest'");

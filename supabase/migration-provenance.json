@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T15:12:56.375Z",
+  "generatedAt": "2026-12-18T16:11:09.421Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1034,
+    "ledger-applied": 1044,
     "unknown": 84,
     "catalog-proven": 217,
     "superseded": 15
@@ -15427,6 +15427,116 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-18T10:51:53.239Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092123_khoa_anh_kiem_tra_va_gio_chup.sql",
+      "version": "20261218092123",
+      "name": "khoa_anh_kiem_tra_va_gio_chup",
+      "scheme": "timestamp14",
+      "sha256": "d808f3a687bd77ca19d76382135637fdbc965f1ed147e30246f5e9a631b7e155",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:43:51.353Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092556_so_nguon_viec_va_loai_viec_he_thong.sql",
+      "version": "20261218092556",
+      "name": "so_nguon_viec_va_loai_viec_he_thong",
+      "scheme": "timestamp14",
+      "sha256": "c621ec3f992c4d21b5a6f77af124b1aef5af2979885acd2f38fb6aa3cab9a404",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:47:33.886Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092724_lich_ngay_lam_va_cai_dat_cong_ty.sql",
+      "version": "20261218092724",
+      "name": "lich_ngay_lam_va_cai_dat_cong_ty",
+      "scheme": "timestamp14",
+      "sha256": "b7e530e7104c83131f36974f6c1189423c466ec4ad85a32703d88059af37da37",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:50:07.615Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092726_nguoi_phu_trach_toa_va_ben_ve_sinh.sql",
+      "version": "20261218092726",
+      "name": "nguoi_phu_trach_toa_va_ben_ve_sinh",
+      "scheme": "timestamp14",
+      "sha256": "eb10384df3070c6d7e212ab12832883382ec1153e909f662e475ec8c3f36c8c9",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:52:43.845Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092728_tuyen_kiem_tra_doc_nguoi_phu_trach.sql",
+      "version": "20261218092728",
+      "name": "tuyen_kiem_tra_doc_nguoi_phu_trach",
+      "scheme": "timestamp14",
+      "sha256": "3cbcd8107a78e9f152a812f50a7fb44331d984ef4cfaef119926524dbc021718",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:55:35.376Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103057_bo_sinh_viec_lich_su_doi_han.sql",
+      "version": "20261218103057",
+      "name": "bo_sinh_viec_lich_su_doi_han",
+      "scheme": "timestamp14",
+      "sha256": "fdd1818e3b8ccaa15d846f75c47c7be66097365c036af57d7e501dac86874803",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:58:06.410Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103059_nguon_kiem_tra_nha_den_han.sql",
+      "version": "20261218103059",
+      "name": "nguon_kiem_tra_nha_den_han",
+      "scheme": "timestamp14",
+      "sha256": "49931a58ce7e231a1ad13e87482f9276da7d101a81ed284ba89b3213ba523b86",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:02:21.436Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103101_nghi_phep_giu_viec_va_hop_chu.sql",
+      "version": "20261218103101",
+      "name": "nghi_phep_giu_viec_va_hop_chu",
+      "scheme": "timestamp14",
+      "sha256": "7f4d7a8f2d369b3065fabe11177f4571fad877f50431376dd9ed5ebce2254e7f",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:05:43.310Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103103_bo_sinh_viec_chay_15_phut.sql",
+      "version": "20261218103103",
+      "name": "bo_sinh_viec_chay_15_phut",
+      "scheme": "timestamp14",
+      "sha256": "8b03d3ab42ab109f0908f86cd925f8f02b9649fe4e931576d1c3cb8a81736416",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:08:04.678Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218123927_viec_may_dong_khong_tinh_xong.sql",
+      "version": "20261218123927",
+      "name": "viec_may_dong_khong_tinh_xong",
+      "scheme": "timestamp14",
+      "sha256": "7cc75189ac019baa80d0fb7edc56846b9cecc4c5c963619b673c4256620c8fcd",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:10:46.153Z|bien-nhan-backup"
       ]
     },
     {

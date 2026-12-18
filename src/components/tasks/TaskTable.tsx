@@ -1,12 +1,14 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Eye, Trash2, ClipboardList, CheckCircle2, Pencil, MessageSquarePlus } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Eye, Trash2, ClipboardList, CheckCircle2, Pencil, MessageSquarePlus, Home } from "lucide-react";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { calculatePaginationInfo } from "@/hooks/usePagination";
 import { format } from "date-fns";
 import type { JobWithRelations } from "@/types/jobs";
 import { getStatusColor, getStatusLabel, isOverdue } from "@/lib/jobValidation";
+import { AUTO_INSPECTION_NOTE, INSPECTION_ENTRY_PATH, isAutoInspectionJob } from "@/lib/autoInspectionJob";
 
 function getRowTint(job: JobWithRelations): string {
   if (job.status === "COMPLETED") return "bg-green-50/50 hover:bg-green-50";
@@ -100,15 +102,29 @@ export default function TaskTable({
                       </Button>
                       {job.status === "IN_PROGRESS" && (
                         <>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-9 w-9 text-green-600 hover:text-green-700 hover:bg-green-50"
-                            onClick={() => onComplete(job)}
-                            title="Hoàn thành"
-                          >
-                            <CheckCircle2 className="h-[18px] w-[18px]" />
-                          </Button>
+                          {isAutoInspectionJob(job) ? (
+                            // Việc kiểm tra nhà máy sinh: tự xong khi hoàn tất lượt kiểm tra, không bấm tay.
+                            <Button
+                              asChild
+                              size="icon"
+                              variant="ghost"
+                              className="h-9 w-9 text-sky-700 hover:text-sky-800 hover:bg-sky-50"
+                            >
+                              <Link to={INSPECTION_ENTRY_PATH} title={AUTO_INSPECTION_NOTE} aria-label={AUTO_INSPECTION_NOTE}>
+                                <Home className="h-[18px] w-[18px]" />
+                              </Link>
+                            </Button>
+                          ) : (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-9 w-9 text-green-600 hover:text-green-700 hover:bg-green-50"
+                              onClick={() => onComplete(job)}
+                              title="Hoàn thành"
+                            >
+                              <CheckCircle2 className="h-[18px] w-[18px]" />
+                            </Button>
+                          )}
                           <Button
                             size="icon"
                             variant="ghost"
