@@ -63,7 +63,8 @@ export function useBuildingDuties(enabled: boolean) {
 }
 
 export function buildingDutyErrorMessage(error: unknown, fallback: string): string {
-  const code = (error as { code?: string } | null)?.code;
+  const { code, hint, message } = (error ?? {}) as { code?: string; hint?: string; message?: unknown };
+  if (code === "22023" && hint === "building_duty_invalid" && typeof message === "string" && message.trim()) return message;
   if (code === "PT409") return "Vừa có người đổi mục này ở nơi khác. Đã tải lại bản mới — kiểm lại rồi lưu lần nữa.";
   if (code === "42501") return "Chỉ chủ công ty được đổi người phụ trách và bên vệ sinh.";
   return actionErrorMessage(error, fallback);

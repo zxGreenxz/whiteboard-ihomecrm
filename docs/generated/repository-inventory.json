@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2119,
   "soFileDocBangFs": 543,
-  "tongLoiGoi": 1479,
+  "tongLoiGoi": 1480,
   "khongPhanLoaiDuoc": 646,
   "theoLoai": {
     "ma-nguon": {
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 238,
+      "soFile": 239,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -1947,6 +1947,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/boSinhViecHomNayMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/businessPerformanceRealtimeSourcesMigration.test.ts",
       "soGoi": 2,
       "loai": {},
@@ -3202,12 +3210,6 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/lib/__tests__/boSinhViecHomNayMigration.test.ts",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/businessPerformanceBreakEvenMigration.test.ts",

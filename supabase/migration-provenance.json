@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T12:52:33.955Z",
+  "generatedAt": "2026-12-18T14:56:33.274Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -15480,15 +15480,15 @@
       "version": "20261218092726",
       "name": "nguoi_phu_trach_toa_va_ben_ve_sinh",
       "scheme": "timestamp14",
-      "sha256": "9464b283641b1a1c9922caae151a0f85eee5322a6a4accb75fe79a79a77592c7",
+      "sha256": "eb10384df3070c6d7e212ab12832883382ec1153e909f662e475ec8c3f36c8c9",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
         "table:public.cleaning_crews",
         "table:public.building_duties",
         "table:public.building_duty_events",
-        "function:app_private.building_manager_v1",
-        "function:app_private.building_excluded_v1"
+        "function:app_private.duty_can_view_v1",
+        "function:app_private.building_manager_v1"
       ]
     },
     {
@@ -15496,7 +15496,7 @@
       "version": "20261218092728",
       "name": "tuyen_kiem_tra_doc_nguoi_phu_trach",
       "scheme": "timestamp14",
-      "sha256": "1912e101efcc51b05d170ae7d44caa1659d8f3a8473ed9f819ebbc3dca89dc7f",
+      "sha256": "3cbcd8107a78e9f152a812f50a7fb44331d984ef4cfaef119926524dbc021718",
       "state": "catalog-proven",
       "evidence": [
         "catalog:function:public.v5_route_candidates"
@@ -15523,7 +15523,7 @@
       "version": "20261218103059",
       "name": "nguon_kiem_tra_nha_den_han",
       "scheme": "timestamp14",
-      "sha256": "66e25067d360638771635a2da78eaf9bdeedd7a2c10e71e90cb34c14614b1559",
+      "sha256": "49931a58ce7e231a1ad13e87482f9276da7d101a81ed284ba89b3213ba523b86",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -15570,7 +15570,7 @@
       "version": "20261218123927",
       "name": "viec_may_dong_khong_tinh_xong",
       "scheme": "timestamp14",
-      "sha256": "ddea716af2e26d8712bf0810ebb416eb468bf9335221632b7a270fa68b702d69",
+      "sha256": "7cc75189ac019baa80d0fb7edc56846b9cecc4c5c963619b673c4256620c8fcd",
       "state": "catalog-proven",
       "evidence": [
         "catalog:view:public.building_coverage"

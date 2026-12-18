@@ -11,7 +11,7 @@
 --   v5_route_candidates_self()             3c25426193eb78b840725b603518ab51  (production = TEST; KHÔNG đổi —
 --               chỉ gọi v5_route_candidates(auth.uid()) nên nhận thay đổi theo)
 -- PR #623 không đổi hai hàm này. Thân phải là một trong các bản trên hoặc chính bản của file này (chạy lại,
--- md5 881e148f910a33eaf8c5b5ebd4c8f657). Thân production dựng lại được từ các migration trong repo
+-- md5 ce144cb9b6ad55eb0508f83184ffb2bf). Thân production dựng lại được từ các migration trong repo
 -- (20260721140000 + vá 20261021171252 + 20261217050059) ra đúng md5 trên — test PGlite dùng cách đó.
 --
 -- ĐỔI GÌ (giữ nguyên chữ ký, kiểu trả về, quyền, nhịp FULL 6 ngày của đội vận hành, luật ghép #620):
@@ -42,6 +42,7 @@ BEGIN
   IF to_regprocedure('public.v5_route_candidates(uuid)') IS NULL
     OR to_regprocedure('public.v5_route_candidates_self()') IS NULL
     OR to_regclass('public.building_duties') IS NULL
+    OR to_regprocedure('app_private.duty_can_view_v1(uuid,uuid)') IS NULL
     OR to_regprocedure('app_private.org_is_workday_v1(uuid,date)') IS NULL
     OR to_regprocedure('app_private.org_next_workday_v1(uuid,date)') IS NULL
     OR to_regclass('app_private.full_visit_notes') IS NULL
@@ -55,7 +56,7 @@ BEGIN
   SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_proc p
    WHERE p.oid = 'public.v5_route_candidates(uuid)'::regprocedure;
   IF v_md5 <> ALL (ARRAY['3b07d555e6de5acf2d22a2396d276a2a', '4ab7b0c27f8c4d8cbc5529a6270f0788',
-                         '881e148f910a33eaf8c5b5ebd4c8f657']) THEN
+                         'ce144cb9b6ad55eb0508f83184ffb2bf']) THEN
     RAISE EXCEPTION 'v5_route_candidates khác bản đã rà — dừng, đọc lại thân đang chạy (md5 %)', v_md5
       USING ERRCODE = '55000';
   END IF;
@@ -88,7 +89,7 @@ DECLARE
   v_workday boolean := COALESCE(app_private.org_is_workday_v1(v_org, public.vn_local_date(now())), true);
   -- Người đang phụ trách ít nhất một toà (không loại trừ) thì tuyến theo building_duties; ai không phụ trách toà nào
   -- (chủ, tài khoản thấy mọi toà, người ngoài đội) giữ ĐÚNG phạm vi cũ của thân production.
-  v_has_duty boolean := EXISTS (SELECT 1 FROM public.building_duties d WHERE d.manager_user_id = p_user AND NOT d.excluded);
+  v_has_duty boolean := EXISTS (SELECT 1 FROM public.building_duties d WHERE d.organization_id = v_org AND d.manager_user_id = p_user AND NOT d.excluded);
 BEGIN
   RETURN QUERY
   WITH legacy_scope AS (
@@ -119,8 +120,10 @@ BEGIN
     SELECT d.building_id
     FROM public.building_duties d
     WHERE v_has_duty
+      AND d.organization_id = v_org
       AND d.manager_user_id = p_user
       AND NOT d.excluded
+      AND app_private.duty_can_view_v1(p_user, d.building_id)
     UNION
     -- Người phụ trách, toà chưa giao hoặc chưa có dòng: giữ phạm vi cũ. Toà loại trừ hoặc đã giao người khác: bỏ.
     SELECT l.building_id
@@ -128,7 +131,7 @@ BEGIN
     WHERE v_has_duty
       AND NOT EXISTS (
       SELECT 1 FROM public.building_duties d
-      WHERE d.building_id = l.building_id
+      WHERE d.organization_id = v_org AND d.building_id = l.building_id
         AND (d.excluded OR d.manager_user_id IS NOT NULL))
   ), base AS (
     SELECT
