@@ -79,7 +79,7 @@ describe('InspectionRunner — bắt đầu FULL theo vị trí', () => {
 
   it('Thử lại đo vị trí mới: không dùng lại toạ độ trình duyệt còn giữ từ lần bấm trước', async () => {
     // Máy giả: lần đo đầu ở xa; trình duyệt chỉ đo lại khi maximumAge = 0, không thì trả toạ độ cũ.
-    let here = { latitude: 10.855786, longitude: 106.649803, accuracy: 15 };
+    let here = { latitude: 10.51, longitude: 106.5, accuracy: 15 };
     const asked: PositionOptions[] = [];
     let last: typeof here | null = null;
     const geolocation = {
@@ -98,11 +98,11 @@ describe('InspectionRunner — bắt đầu FULL theo vị trí', () => {
       routeRpc(() => (++calls === 1 ? { data: null, error: far } : { data: session, error: null }));
       render(<InspectionRunner open onOpenChange={h.close} buildingId="building-demo" buildingName="Toà Demo" type="FULL" />, { wrapper });
       const block = await screen.findByTestId('full-start-block');
-      here = { latitude: 10.845786, longitude: 106.649803, accuracy: 8 };
+      here = { latitude: 10.5, longitude: 106.5, accuracy: 8 };
       fireEvent.click(within(block).getByRole('button', { name: /Thử lại/ }));
       await screen.findByRole('button', { name: 'Hoàn tất' });
       const starts = h.rpc.mock.calls.filter((c) => c[0] === 'start_inspection').map((c) => c[1] as Record<string, unknown>);
-      expect(starts.map((a) => a.p_lat)).toEqual([10.855786, 10.845786]);
+      expect(starts.map((a) => a.p_lat)).toEqual([10.51, 10.5]);
       expect(asked.at(-1)).toMatchObject({ maximumAge: 0 });
     } finally {
       Reflect.deleteProperty(navigator, 'geolocation');
