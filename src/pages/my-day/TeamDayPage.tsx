@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock3,
   ListChecks,
+  PauseCircle,
   PhoneCall,
   Plus,
   Route,
@@ -23,6 +24,7 @@ import {
 } from "@/components/staff-day/StaffShell";
 import { PersonPicker } from "@/components/staff-day/PersonPicker";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
+import { OwnerReviewCard } from "@/components/staff-day/OwnerReviewCard";
 import { BuildingDutiesPanel } from "@/components/staff-day/BuildingDutiesPanel";
 import { useAuth } from "@/hooks/useAuth";
 import { useStaffViewer } from "@/hooks/staff-day/useStaffViewer";
@@ -31,6 +33,8 @@ import {
   useStaffDayRoute,
 } from "@/hooks/staff-day/useStaffDay";
 import { useDayWork } from "@/hooks/staff-day/useDayWork";
+import { useOwnerReviewQueue } from "@/hooks/staff-day/useOwnerReviewQueue";
+import { heldPageLink } from "@/lib/heldJobs";
 import {
   clockText,
   isOverdue,
@@ -65,12 +69,15 @@ function MemberCard({
   me,
   owner,
   overdue,
+  held = 0,
 }: {
   member: StaffTeamMember;
   day: string;
   me: string;
   owner: boolean;
   overdue: StaffTeam["overdue_buildings"];
+  /** Số việc máy đang giữ vì người này nghỉ phép (chỉ chủ đọc được). */
+  held?: number;
 }) {
   const { id, name } = member.user;
   const work = useDayWork(me, id, day, day, !owner);
@@ -236,6 +243,19 @@ function MemberCard({
               Đang nghỉ phép · Xem việc cần người hỗ trợ
             </p>
           )}
+          {held > 0 && (
+            <Link
+              to={heldPageLink(id)}
+              className="flex min-h-11 items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900"
+            >
+              <PauseCircle size={18} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <b className="block text-[13px]">{held} việc đang hoãn vì nghỉ phép</b>
+                <span className="block text-xs">Chờ bạn xử lý hoặc hoãn lại.</span>
+              </span>
+              <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
+            </Link>
+          )}
           {(due > 0 ||
             blocked.length > 0 ||
             full.length > 0 ||
@@ -387,6 +407,13 @@ export default function TeamDayPage() {
   const query = useStaffDayTeam();
   const { data: user } = useAuth();
   const viewer = useStaffViewer();
+  // Cùng khoá truy vấn với khối «Cần bạn xem» ⇒ một lần gọi.
+  const review = useOwnerReviewQueue(viewer.isOwner);
+  const heldBy = new Map<string, number>();
+  for (const job of review.data?.held_jobs ?? []) {
+    if (job.held_reason === "LEAVE" && job.assignee_id)
+      heldBy.set(job.assignee_id, (heldBy.get(job.assignee_id) ?? 0) + 1);
+  }
   // Bảng người phụ trách chỉ tải khi chủ mở mục.
   const [dutiesOpen, setDutiesOpen] = useState(false);
   const data = query.data;
@@ -424,6 +451,7 @@ export default function TeamDayPage() {
             </Link>
           )}
         </div>
+        <OwnerReviewCard isOwner={viewer.isOwner} />
         <LeaveApprovalCard />
         <QueryRegion
           label="việc của cả đội"
@@ -446,6 +474,7 @@ export default function TeamDayPage() {
                   me={user.id}
                   owner={viewer.isOwner}
                   overdue={data.overdue_buildings}
+                  held={heldBy.get(m.user.id) ?? 0}
                 />
               ))}
           </div>

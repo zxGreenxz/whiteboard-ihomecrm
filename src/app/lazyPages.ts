@@ -122,6 +122,7 @@ export const TaskTypesPage = lazy(() => import("../pages/settings/categories/Tas
 export const TaskManagementPage = lazy(() => import("../pages/TaskManagementPage"));
 export const MyDayPage = lazy(() => import("../pages/my-day/MyDayPage"));
 export const TeamDayPage = lazy(() => import("../pages/my-day/TeamDayPage"));
+export const HeldJobsPage = lazy(() => import("../pages/my-day/HeldJobsPage"));
 export const StaffDayPage = lazy(() => import("../pages/my-day/StaffDayPage"));
 export const StaffJourneyPage = lazy(() => import("../pages/my-day/StaffJourneyPage"));
 export const StaffCalendarPage = lazy(() => import("../pages/my-day/StaffCalendarPage"));

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useDayWork } from "@/hooks/staff-day/useDayWork";
+import { useIsCompanyOwner } from "@/hooks/useIsCompanyOwner";
 import {
   canFinish,
   canReopen,
@@ -116,12 +117,15 @@ export default function DayBoard({
     else next.delete("giao");
     setParams(next, { replace: true });
   };
+  // Việc «kiểm tra nhà» máy sinh chỉ hiện thành thẻ khi chủ xem Hôm nay của chính mình (xem hiddenFromDay).
+  const companyOwner = useIsCompanyOwner();
   const { org, planner, tickets, save, view, create, permissions } = useDayWork(
     me,
     who,
     date,
     today,
     ticketsOnly,
+    who === me && companyOwner.data === true,
   );
   const data = ticketsOnly ? undefined : planner.data;
   const [panel, open] = useState<Panel>(null);
