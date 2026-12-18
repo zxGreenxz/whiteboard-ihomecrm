@@ -29,6 +29,10 @@
 --     Mỗi công ty còn hoạt động có 8 loại hệ thống: kiem_tra_nha, hoi_gia_han, chot_hd_qua_han, ve_sinh, decor, bao_sale,
 --     hoi_can_don (máy sinh, bonus_amount = 0) và sua_chua (nhận loại sửa chữa is_repair đang có, GIỮ bonus_amount).
 --     Loại cùng tên đang có (một loại, không thưởng, không phải sửa chữa/hợp đồng) thì nhận làm loại hệ thống thay vì tạo trùng.
+--     Loại TẠO MỚI để is_active = false (công tắc đợt chưa bật thì người dùng không thấy gì đổi): ô chọn loại khi tạo/sửa
+--     việc tay, màn Loại công việc (web lọc loại có system_key mà đang tắt) và phần đoán/khớp loại của Hermes (vốn chỉ xét
+--     loại đang bật) cho ra đúng danh sách như trước. Loại NHẬN LẠI giữ nguyên is_active. Tên loại vẫn hiện ở mọi màn
+--     hiện việc (nhúng job_types theo khoá ngoại, không lọc is_active); job_create_system_v1 không đòi loại đang bật.
 --     Vai API không đặt/sửa được system_key, không sửa steps/on_site/photo_required của loại hệ thống, không xoá loại hệ thống.
 --  7. KHÔNG ẩn loại việc nào ở đây. app_private.job_types_hide_v1 có sẵn để migration sau ẩn theo id khi chủ đã chọn; hàm
 --     không đổi job_type_id của việc cũ (thưởng đã tính giữ nguyên).
@@ -471,6 +475,8 @@ $fn$;
 --             nhiều hơn một ⇒ bỏ qua, báo lại cho chủ chọn.
 --   loại khác: đúng một loại đang dùng cùng tên (không phân hoa thường), không thưởng, không phải sửa chữa/hợp đồng ⇒ gắn
 --             khoá; có loại cùng tên nhưng không nhận được ⇒ bỏ qua (không tạo tên trùng); không có ⇒ tạo mới thưởng 0.
+--   Loại tạo mới luôn is_active = false: không vào ô chọn tay / phần đoán loại của Hermes cho tới khi đợt sau quyết bật.
+--   Loại nhận lại giữ is_active như cũ (vẫn chọn được như hôm nay).
 -- Trả {created:[…], adopted:[…], skipped:{khoá: lý do}}.
 CREATE OR REPLACE FUNCTION app_private.job_types_ensure_system_v1(p_org uuid)
 RETURNS jsonb
@@ -559,7 +565,7 @@ BEGIN
     INSERT INTO public.job_types (user_id, organization_id, name, description, bonus_amount, is_repair, is_contract,
                                   is_active, system_key, standard_minutes, on_site, photo_required, steps)
     VALUES (v_actor, p_org, c.name, v_note, 0, c.system_key = 'sua_chua', false,
-            true, c.system_key, c.standard_minutes, c.on_site, c.photo_required, c.steps);
+            false, c.system_key, c.standard_minutes, c.on_site, c.photo_required, c.steps);
     v_created := v_created || c.system_key;
   END LOOP;
 
@@ -641,13 +647,22 @@ DO $seed$
 DECLARE
   o record;
   r jsonb;
+  v_bat_truoc uuid[];
+  v_bat_sau uuid[];
 BEGIN
+  -- Ô chọn loại phải y như trước khi áp: tập loại đang bật không được đổi.
+  v_bat_truoc := ARRAY(SELECT t.id FROM public.job_types t WHERE COALESCE(t.is_active, true) ORDER BY t.id);
   FOR o IN SELECT org.id, org.slug FROM public.organizations org WHERE org.status <> 'CLOSED' ORDER BY org.created_at, org.id LOOP
     r := app_private.job_types_ensure_system_v1(o.id);
     IF r->'created' <> '[]'::jsonb OR r->'adopted' <> '[]'::jsonb OR r->'skipped' <> '{}'::jsonb THEN
       RAISE NOTICE 'loai viec he thong %: %', o.slug, r;
     END IF;
   END LOOP;
+  v_bat_sau := ARRAY(SELECT t.id FROM public.job_types t WHERE COALESCE(t.is_active, true) ORDER BY t.id);
+  IF v_bat_sau IS DISTINCT FROM v_bat_truoc THEN
+    RAISE EXCEPTION 'so_nguon_viec_check: tap loai viec dang bat bi doi (% -> % loai)',
+      cardinality(v_bat_truoc), cardinality(v_bat_sau);
+  END IF;
 END $seed$;
 
 DO $check$

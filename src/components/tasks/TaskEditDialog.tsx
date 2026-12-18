@@ -24,6 +24,7 @@ import {
 import { useBuildings } from "@/hooks/useBuildings";
 import { useRooms } from "@/hooks/useRooms";
 import { useJobTypes } from "@/hooks/useJobTypes";
+import { selectableJobTypes } from "@/lib/jobTypeValidation";
 import { useProfiles, useUpdateJob } from "@/hooks/useJobs";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/hooks/useAuth";
@@ -58,7 +59,9 @@ export default function TaskEditDialog({
   const buildingsQuery = useBuildings({ includeVirtual: true });
   const {data: buildings = []} = buildingsQuery;
   const jobTypesQuery = useJobTypes();
-  const {data: jobTypes = []} = jobTypesQuery;
+  const {data: allJobTypes = []} = jobTypesQuery;
+  // Loại máy sinh chưa bật không vào ô chọn tay; việc đang sửa mang loại đó thì vẫn giữ để ô hiện đúng tên.
+  const jobTypes = selectableJobTypes(allJobTypes, job?.job_type_id);
   const profilesQuery = useProfiles();
   const {data: profiles = []} = profilesQuery;
   const updateJob = useUpdateJob();

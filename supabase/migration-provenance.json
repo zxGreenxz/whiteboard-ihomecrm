@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T09:50:31.869Z",
+  "generatedAt": "2026-12-18T10:17:16.521Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
@@ -15413,7 +15413,7 @@
       "version": "20261218092556",
       "name": "so_nguon_viec_va_loai_viec_he_thong",
       "scheme": "timestamp14",
-      "sha256": "38ec37a9a1a9054788c85cb9b122d425b131da0a91984362a45cffb39e708fe2",
+      "sha256": "c621ec3f992c4d21b5a6f77af124b1aef5af2979885acd2f38fb6aa3cab9a404",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [

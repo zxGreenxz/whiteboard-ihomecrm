@@ -23,7 +23,7 @@ import {
 } from "@/hooks/useJobTypes";
 import { useJobGroups, useCreateJobGroup } from "@/hooks/useJobGroups";
 import { usePagination } from "@/hooks/usePagination";
-import { filterJobTypesBySearch, paginateJobTypes } from "@/lib/jobTypeValidation";
+import { filterJobTypesBySearch, paginateJobTypes, selectableJobTypes } from "@/lib/jobTypeValidation";
 import TaskTypeTable from "@/components/task-types/TaskTypeTable";
 import TaskTypeFormDialog from "@/components/task-types/TaskTypeFormDialog";
 import type { JobTypeWithRelations } from "@/types/jobTypes";
@@ -49,8 +49,8 @@ export default function TaskTypesPage() {
   const deleteJobType = useDeleteJobType();
   const createJobGroup = useCreateJobGroup();
 
-  // Filter and paginate
-  const filtered = filterJobTypesBySearch(jobTypes as JobTypeWithRelations[], searchQuery);
+  // Filter and paginate. Loại máy sinh chưa bật không hiện (công tắc đợt chưa bật thì màn này y như trước).
+  const filtered = filterJobTypesBySearch(selectableJobTypes(jobTypes as JobTypeWithRelations[]), searchQuery);
   const { data: paginatedData, totalCount } = paginateJobTypes(filtered, pagination.page, pagination.pageSize);
 
   // Handlers

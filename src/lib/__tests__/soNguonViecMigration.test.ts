@@ -11,6 +11,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { selectableJobTypes } from "../jobTypeValidation";
 
 const db = new PGlite();
 const read = (path: string) => readFileSync(path, "utf8").replace(/\r/g, "");
@@ -121,11 +122,20 @@ const job = (jobId: string) =>
 const iso = (v: string | null) => (v === null ? null : new Date(v).toISOString());
 const systemTypes = (org: string) =>
   db
-    .query<{ system_key: string; name: string; bonus_amount: string; on_site: boolean | null; is_repair: boolean }>(
-      "select system_key, name, bonus_amount::text, on_site, is_repair from public.job_types where organization_id = $1 and system_key is not null order by system_key",
+    .query<{ system_key: string; name: string; bonus_amount: string; on_site: boolean | null; is_repair: boolean; is_active: boolean }>(
+      "select system_key, name, bonus_amount::text, on_site, is_repair, is_active from public.job_types where organization_id = $1 and system_key is not null order by system_key",
       [org],
     )
     .then((r) => r.rows);
+// Loại đang bật (thứ ô chọn tay / Hermes xét) ngay trước và ngay sau khi áp migration.
+const activeTypes = () =>
+  db
+    .query<{ id: string; organization_id: string }>(
+      "select id, organization_id from public.job_types where coalesce(is_active, true) order by id",
+    )
+    .then((r) => r.rows);
+let activeBefore: Array<{ id: string; organization_id: string }> = [];
+let activeAfter: Array<{ id: string; organization_id: string }> = [];
 
 beforeAll(async () => {
   await db.exec(`
@@ -262,7 +272,9 @@ beforeAll(async () => {
   await db.exec("alter table public.jobs enable trigger trigger_jobs_updated_at");
   await db.exec("delete from public.test_notifications");
 
+  activeBefore = await activeTypes();
   await db.exec(migration);
+  activeAfter = await activeTypes();
 }, 60_000);
 
 afterAll(async () => {
@@ -580,6 +592,10 @@ describe("loại việc hệ thống", () => {
     for (const x of t.filter((x) => !["sua_chua", "decor"].includes(x.system_key))) expect(Number(x.bonus_amount)).toBe(0);
     expect(t.find((x) => x.system_key === "hoi_gia_han")?.on_site).toBe(false);
     expect(t.find((x) => x.system_key === "kiem_tra_nha")?.on_site).toBe(true);
+    // Loại nhận lại giữ is_active (vẫn chọn được như cũ); loại tạo mới đang tắt (không vào ô chọn tay / Hermes).
+    expect(Object.fromEntries(t.map((x) => [x.system_key, x.is_active]))).toEqual({
+      chot_hd_qua_han: false, decor: true, hoi_can_don: false, hoi_gia_han: false, kiem_tra_nha: false, sua_chua: true, ve_sinh: false,
+    });
     // Loại trùng/rác không bị đụng; khoá trùng tên với loại có thưởng bị bỏ qua, báo lại.
     expect(await count("select 1 from public.job_types where id in ($1, $2) and system_key is null and is_active", [T_VE, T_VESINH])).toBe(2);
     const again = await one<{ r: { skipped: Record<string, string> } }>("select app_private.job_types_ensure_system_v1($1) as r", [ORG]);
@@ -628,6 +644,8 @@ describe("loại việc hệ thống", () => {
     const repair = t.find((y) => y.system_key === "sua_chua");
     expect(repair?.is_repair).toBe(true);
     expect(Number(repair?.bonus_amount)).toBe(0);
+    // Công ty chưa có loại nào: cả 8 loại tạo mới đều tắt ⇒ ô chọn tay của công ty này vẫn trống như trước.
+    expect(t.every((y) => y.is_active === false)).toBe(true);
     const owner = await one<{ n: number }>("select count(*)::int as n from public.job_types where organization_id = $1 and user_id <> $2", [ORG_LATER, OWNER_L]);
     expect(owner.n).toBe(0);
   });
@@ -678,9 +696,56 @@ describe("loại việc hệ thống", () => {
   });
 });
 
+describe("công tắc đợt chưa bật: ô chọn loại y như trước khi áp", () => {
+  it("tập loại đang bật (thứ ô chọn tay và Hermes xét) sau migration = trước migration, mọi công ty", () => {
+    expect(activeBefore.length).toBeGreaterThan(0);
+    expect(activeAfter).toEqual(activeBefore);
+  });
+
+  it("web: danh sách useJobTypes đọc được qua selectableJobTypes = đúng danh sách trước khi áp; «sửa», «decor» vẫn chọn được", async () => {
+    const rows = await asApi(STAFF, () =>
+      db.query<{ id: string; name: string; system_key: string | null; is_active: boolean | null }>(
+        "select * from public.job_types order by created_at desc",
+      ).then((r) => r.rows),
+    );
+    // Không lọc thì loại máy tạo mới lọt vào (để chắc phép lọc là thứ làm việc).
+    expect(rows.some((r) => r.name === "Kiểm tra nhà" || r.system_key === "kiem_tra_nha")).toBe(true);
+    const picker = selectableJobTypes(rows);
+    const before = activeBefore.filter((x) => x.organization_id === ORG).map((x) => x.id).sort();
+    expect(picker.map((r) => r.id).sort()).toEqual(before);
+    expect(picker.map((r) => r.id)).toEqual(expect.arrayContaining([T_REPAIR, T_DECOR]));
+    for (const key of ["kiem_tra_nha", "hoi_gia_han", "chot_hd_qua_han", "ve_sinh", "hoi_can_don"]) {
+      expect(picker.some((r) => r.system_key === key), key).toBe(false);
+    }
+  });
+
+  it("việc máy sinh mang loại đang tắt: tên loại vẫn đọc được qua khoá ngoại; ô sửa việc giữ đúng loại đó", async () => {
+    const typeId = (await one<{ id: string }>("select app_private.job_system_type_id_v1($1, 've_sinh') as id", [ORG])).id;
+    const r = await one<{ o_job_id: string }>(
+      "select * from app_private.job_source_spawn_v1($1, 'CLEAN_ROOM', 'room:qa-ve-sinh:2026-12-18', $2, 'Vệ sinh QA', p_assignee_id => $3, p_deadline => $4)",
+      [ORG, typeId, STAFF, D1],
+    );
+    expect(r.o_job_id).not.toBeNull();
+    // Như job_types(id, name) nhúng trong JOB_LIST_SELECT: nhân viên đọc tên loại của việc.
+    const shown = await asApi(STAFF, () =>
+      one<{ name: string; is_active: boolean }>(
+        "select t.name, t.is_active from public.jobs j join public.job_types t on t.id = j.job_type_id where j.id = $1",
+        [r.o_job_id],
+      ),
+    );
+    expect(shown).toEqual({ name: "Vệ sinh", is_active: false });
+    const rows = await asApi(STAFF, () =>
+      db.query<{ id: string; system_key: string | null; is_active: boolean | null }>("select * from public.job_types").then((x) => x.rows),
+    );
+    expect(selectableJobTypes(rows).some((x) => x.id === typeId)).toBe(false);
+    expect(selectableJobTypes(rows, typeId).some((x) => x.id === typeId)).toBe(true);
+  });
+});
+
 describe("ẩn loại việc trùng/rác (helper có sẵn, migration KHÔNG gọi)", () => {
-  it("migration không ẩn loại nào", async () => {
-    expect(await count("select 1 from public.job_types where is_active = false")).toBe(0);
+  it("migration không ẩn loại nào đang có: loại đang tắt chỉ là loại máy tạo mới", async () => {
+    expect(await count("select 1 from public.job_types where is_active = false and system_key is null")).toBe(0);
+    expect(await count("select 1 from public.job_types where id in ($1, $2, $3, $4) and is_active", [T_VE, T_VESINH, T_REPAIR, T_DECOR])).toBe(4);
   });
 
   it("T1.6: ẩn theo id — việc cũ giữ job_type_id, thưởng của loại không đổi; loại hệ thống / id công ty khác bị từ chối", async () => {
@@ -719,8 +784,10 @@ describe("migration", () => {
     const types = await count("select 1 from public.job_types");
     const sources = await count("select 1 from public.job_sources");
     const snapshot = await db.query("select id, source_kind, original_deadline, updated_at from public.jobs order by id");
+    const active = await activeTypes();
     await db.exec(migration);
     expect(await count("select 1 from public.job_types")).toBe(types);
+    expect(await activeTypes()).toEqual(active);
     expect(await count("select 1 from public.job_sources")).toBe(sources);
     expect((await db.query("select id, source_kind, original_deadline, updated_at from public.jobs order by id")).rows).toEqual(snapshot.rows);
     expect(await count("select 1 from public.test_notifications where kind = 'z95_notify_job_assigned_upd'")).toBe(0);

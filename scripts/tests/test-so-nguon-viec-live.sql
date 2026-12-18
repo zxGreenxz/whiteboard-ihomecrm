@@ -5,7 +5,8 @@
 --
 -- Kiểm trên ĐỦ chồng trigger thật của jobs (set_user_id_from_auth, autofill_org_strict, sinh mã, đóng dấu giờ xong,
 -- z95 thông báo, khoá org) và RLS thật: bốn đường tạo việc ra đúng source_kind, ghim khi sửa, sổ nguồn giành khoá hai lần
--- ra một việc, loại việc hệ thống của DEMO, quyền client, việc định kỳ thật. Mọi thứ ROLLBACK.
+-- ra một việc, loại việc hệ thống của DEMO (loại tạo mới đang tắt, tên vẫn đọc được qua khoá ngoại), quyền client, việc
+-- định kỳ thật. Mọi thứ ROLLBACK.
 --
 -- T1.3 (hai phiên cùng lúc) KHÔNG nằm trong file này — cần hai kết nối psql, xem cuối file.
 SET LOCAL statement_timeout = '120s';
@@ -16,6 +17,8 @@ DECLARE
   u_staff uuid;    -- demo.quanly: thành viên thường
   bld uuid;
   t_check uuid;
+  t_plain uuid;
+  j_sys uuid;
   j uuid;
   j2 uuid;
   r record;
@@ -61,14 +64,22 @@ BEGIN
   END IF;
   pass := pass + 1;
 
-  -- S2 — loại việc hệ thống của DEMO: đủ 8 khoá, loại máy sinh thưởng 0.
+  -- S2 — loại việc hệ thống của DEMO: đủ 8 khoá, loại máy sinh thưởng 0. Loại TẠO MỚI (mang ghi chú của migration) đều
+  --      đang tắt: ô chọn loại tay và phần đoán loại của Hermes y như trước khi áp (công tắc đợt chưa bật).
   SELECT count(*) INTO n FROM public.job_types WHERE organization_id = org AND system_key IN
     ('kiem_tra_nha', 'hoi_gia_han', 'chot_hd_qua_han', 've_sinh', 'decor', 'bao_sale', 'hoi_can_don', 'sua_chua');
   IF n <> 8 OR EXISTS (SELECT 1 FROM public.job_types WHERE organization_id = org AND system_key IS NOT NULL
                         AND system_key <> 'sua_chua' AND bonus_amount <> 0) THEN
     RAISE EXCEPTION 'S2: DEMO có % loại hệ thống (cần 8, thưởng 0): %', n, app_private.job_types_ensure_system_v1(org);
   END IF;
+  IF EXISTS (SELECT 1 FROM public.job_types WHERE system_key IS NOT NULL AND COALESCE(is_active, true)
+              AND description = 'Loại việc hệ thống: máy sinh việc dùng loại này. Đổi tên, thời gian chuẩn được; không xoá được.') THEN
+    RAISE EXCEPTION 'S2: có loại hệ thống tạo mới đang bật (sẽ hiện ở ô chọn tay / Hermes)';
+  END IF;
   t_check := app_private.job_system_type_id_v1(org, 'kiem_tra_nha');
+  -- Loại thường đang bật (DEMO chưa có loại nào): cho việc định kỳ S9 và đối chứng S10.
+  INSERT INTO public.job_types (user_id, organization_id, name) VALUES (u_owner, org, '[QA so nguon] loai thuong')
+  RETURNING id INTO t_plain;
   pass := pass + 1;
 
   -- S3 — web, chủ giao cho nhân viên: OWNER; client gửi source_kind/held/postpone bị bỏ; thông báo giao việc vẫn bắn.
@@ -124,6 +135,7 @@ BEGIN
      OR coalesce(current_setting('app.job_source_kind', true), '') <> '' THEN
     RAISE EXCEPTION 'S6: spawn hai lần sai (% / %)', r, r2;
   END IF;
+  j_sys := r.o_job_id;
   pass := pass + 1;
 
   -- S7 — quyền client: không gọi helper, không ghi sổ; nhân viên thấy dòng sổ của việc giao mình.
@@ -171,7 +183,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', '', true);
   PERFORM set_config('request.jwt.claims', '', true);
   INSERT INTO public.job_recurrence_rules (organization_id, building_id, job_type_id, title, assignee_id, frequency, created_by)
-  VALUES (org, bld, t_check, '[QA so nguon] dinh ky', u_staff, 'daily', u_owner)
+  VALUES (org, bld, t_plain, '[QA so nguon] dinh ky', u_staff, 'daily', u_owner)
   RETURNING id INTO v_rule;
   PERFORM app_private.hermes_task_recurrence_generate_v1(public.org_today_v1(org));
   SELECT j.source_kind, j.original_deadline, j.deadline INTO r
@@ -182,8 +194,28 @@ BEGIN
   END IF;
   pass := pass + 1;
 
-  RAISE NOTICE 'SO NGUON VIEC PASS %/9', pass;
-  IF pass <> 9 THEN RAISE EXCEPTION 'Thiếu ca: %/9', pass; END IF;
+  -- S10 — việc máy sinh mang loại đang tắt (việc S6): tên loại đọc qua khoá ngoại như job_types(id, name) của web, cùng quyền
+  --       với loại đang bật (loại tắt không làm mất tên ở Hôm nay / Cả đội / chi tiết việc).
+  FOREACH j IN ARRAY ARRAY[u_owner, u_staff] LOOP
+    PERFORM set_config('request.jwt.claim.sub', j::text, true);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', j, 'role', 'authenticated')::text, true);
+    SET LOCAL ROLE authenticated;
+    SELECT (SELECT t.name FROM public.jobs x JOIN public.job_types t ON t.id = x.job_type_id WHERE x.id = j_sys) AS ten,
+           EXISTS (SELECT 1 FROM public.job_types WHERE id = t_plain) AS thay_loai_thuong,
+           EXISTS (SELECT 1 FROM public.jobs WHERE id = j_sys) AS thay_viec
+      INTO r2;
+    RESET ROLE;
+    IF r2.thay_viec AND r2.thay_loai_thuong AND r2.ten IS DISTINCT FROM 'Kiểm tra nhà' THEN
+      RAISE EXCEPTION 'S10: % thấy việc và loại thường mà tên loại máy ra %', j, r2.ten;
+    END IF;
+    IF NOT (r2.thay_viec AND r2.thay_loai_thuong) THEN
+      RAISE NOTICE 'S10: % không thấy việc hoặc loại thường (% / %) — quyền sẵn có, không do loại tắt', j, r2.thay_viec, r2.thay_loai_thuong;
+    END IF;
+  END LOOP;
+  pass := pass + 1;
+
+  RAISE NOTICE 'SO NGUON VIEC PASS %/10', pass;
+  IF pass <> 10 THEN RAISE EXCEPTION 'Thiếu ca: %/10', pass; END IF;
 END
 $test$;
 

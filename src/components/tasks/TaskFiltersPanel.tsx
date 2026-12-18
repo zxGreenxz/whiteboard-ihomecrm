@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useRooms } from "@/hooks/useRooms";
 import { useJobTypes } from "@/hooks/useJobTypes";
+import { selectableJobTypes } from "@/lib/jobTypeValidation";
 import { useProfiles } from "@/hooks/useJobs";
 import {
   TaskFilters,
@@ -104,7 +105,8 @@ export function TaskFiltersPanel({
           placeholder="Loại công việc"
           options={[
             { value: "ALL", label: "Loại công việc" },
-            ...(jobTypes || []).map((t) => ({ value: t.id, label: t.name })),
+            // Loại máy sinh chưa bật không vào ô lọc (trừ loại đang lọc, để ô vẫn hiện đúng tên).
+            ...selectableJobTypes(jobTypes || [], filters.job_type_id).map((t) => ({ value: t.id, label: t.name })),
           ]}
         />
 
