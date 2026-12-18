@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-18T10:49:54.134Z",
+  "generatedAt": "2026-12-18T11:42:26.116Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1031,
+    "ledger-applied": 1033,
     "unknown": 93,
     "catalog-proven": 218,
     "superseded": 15
@@ -15406,6 +15406,28 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-18T03:34:15.137Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092102_chup_luong_thang_cu_va_bai_so.sql",
+      "version": "20261218092102",
+      "name": "chup_luong_thang_cu_va_bai_so",
+      "scheme": "timestamp14",
+      "sha256": "75c8d88bf641b911f89b23fa33976fb8913c92da737827cdf271b90404f27896",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T10:48:49.464Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092103_ghi_nguoi_thao_tac_hd_phong_khach.sql",
+      "version": "20261218092103",
+      "name": "ghi_nguoi_thao_tac_hd_phong_khach",
+      "scheme": "timestamp14",
+      "sha256": "004823cb9e1db49200a4920093fe3a9c14f5d7d573f0c907a35f9eca327b824b",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T10:51:53.239Z|bien-nhan-backup"
       ]
     },
     {
