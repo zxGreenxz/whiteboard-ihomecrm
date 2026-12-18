@@ -1,5 +1,6 @@
 import { ConfirmedDepositIncome } from '@/lib/depositIncomeRpc';
 import {useDepositIncomeHold} from '@/hooks/useDepositIncomeHold';
+import { useDepositPassNotice } from '@/hooks/useDepositPassNotice';
 import { DepositScheduleFields } from '@/components/deposits/DepositScheduleFields';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {CurrencyInput} from '@/components/ui/currency-input';
@@ -27,6 +28,7 @@ export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room
  useEffect(()=>{if(!accountId&&defaultAccount)setAccountId(defaultAccount.id);},[defaultAccount,accountId]);
  useEffect(()=>{setAmount(0);setHoldUntil('');setMoveInDate('');setTopupDate('');setHint('');setError('');setFieldErrors({});intent.current=null;},[room?.id]);
  const holdQuery=useDepositIncomeHold(room?.id);
+ const pass=useDepositPassNotice(holdQuery.occupancy,moveInDate);
  const loadedHold=useRef<string|null>(null);
  const loadedRevision=useRef<number|undefined>(undefined);
  useEffect(()=>{loadedHold.current=null;loadedRevision.current=undefined;},[room?.id]);
@@ -39,6 +41,7 @@ export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room
  if(!room)return null;const label=room.code||String(room.no);
  async function submit(){
   if(submitting||!room||blockedReason)return;
+  if(pass.error){setError(pass.error);return;}
   if(holdQuery.destinationChanged){setError('Lượt giữ chỗ đã đổi. Mở lại phiếu để chọn đúng lượt thu.');return;}
     if(holdQuery.isLoading||holdQuery.isError){setError('Chưa tải được đợt giữ chỗ của phòng.');return;}
   const money=amount,name=hint.trim();const errors:typeof fieldErrors={};
@@ -50,6 +53,7 @@ export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room
   if(Object.keys(errors).length){const refs={customer:customerRef,amount:amountRef,accountId:accountRef};const first=(['customer','amount','accountId'] as const).find(field=>errors[field]);if(first)refs[first].current?.focus();return;}
   if(!validateInputDrafts(modalRef.current))return;
   const input:Omit<CreateRoomReservationInput,'idempotencyKey'>={roomId:room.id,channel:'sale',expectedHoldId:loadedHold.current,expectedRevision:loadedRevision.current,customerHint:name,holdUntil:holdUntil||null,intendedMoveInOn:moveInDate||null,topupDueOn:topupDate||null,
+   ...(pass.notice ? {passNotice:pass.notice} : {}),
    receipt:{amount:money,accountId,voucherDate:todayISO(),name:`Cọc phòng ${label} tòa ${room.buildingName}`}};
   const fingerprint=JSON.stringify(input);if(intent.current?.fingerprint!==fingerprint)intent.current={fingerprint,key:`room-reservation-${crypto.randomUUID()}`};
   setSubmitting(true);setError('');try{
@@ -68,7 +72,7 @@ export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room
    <label className="qd-field"><span className="qd-field-lbl">Số tiền cọc</span><CurrencyInput ref={amountRef} aria-label="Số tiền cọc" className={`qd-input ${fieldErrors.amount?"border-destructive":""}`} value={amount} aria-invalid={!!fieldErrors.amount} aria-describedby={fieldErrors.amount?"quick-amount-error":undefined} onChange={value=>{setAmount(value);clearField("amount");}} disabled={submitting}/>{fieldErrors.amount&&<p id="quick-amount-error" role="alert" className="text-sm text-destructive">{fieldErrors.amount}</p>}</label>
    <label className="qd-field"><span className="qd-field-lbl">Sổ quỹ nhận cọc</span><select aria-label="Sổ quỹ nhận cọc" ref={accountRef} className={`qd-input ${fieldErrors.accountId?"border-destructive":""}`} value={accountId} aria-invalid={!!fieldErrors.accountId} aria-describedby={fieldErrors.accountId?"quick-account-error":undefined} onChange={e=>{setAccountId(e.target.value);clearField("accountId");}} disabled={submitting}><option value="">Chọn sổ quỹ</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>{fieldErrors.accountId&&<p id="quick-account-error" role="alert" className="text-sm text-destructive">{fieldErrors.accountId}</p>}</label>
    <p className="qd-hint">Phiếu cọc theo trạng thái duyệt/nhận tiền hiện tại; chờ duyệt chưa tính là đã nhận.</p>
-   <DepositScheduleFields destinationChanged={holdQuery.destinationChanged} targetHold={holdQuery.data} key={holdQuery.data?.id??room.id} voucherDate={todayISO()} value={{holdUntil,moveIn:moveInDate,topup:topupDate}}
+   <DepositScheduleFields pass={pass} destinationChanged={holdQuery.destinationChanged} targetHold={holdQuery.data} key={holdQuery.data?.id??room.id} voucherDate={todayISO()} value={{holdUntil,moveIn:moveInDate,topup:topupDate}}
     disabled={submitting} onChange={next=>{setHoldUntil(next.holdUntil);setMoveInDate(next.moveIn);setTopupDate(next.topup);}}/>
    <p className="qd-hint">Quá hạn chỉ nhắc xử lý, phòng vẫn giữ cho khách này đến khi hủy hoặc ký hợp đồng.</p>{error&&<p role="alert" className="qd-err">{error}</p>}{blockedReason&&<p role="alert" className="qd-err">{blockedReason}</p>}
   </div><div className="qd-actions"><button className="qd-btn qd-cancel" onClick={onClose} disabled={submitting}>Hủy</button><button className="qd-btn qd-submit" onClick={submit} disabled={submitting||!!blockedReason}>{submitting?'Đang lưu…':'Lưu cọc & giữ phòng'}</button></div>

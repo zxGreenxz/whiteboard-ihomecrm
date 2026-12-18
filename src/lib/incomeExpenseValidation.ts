@@ -1,3 +1,4 @@
+import { depositPassNoticeSchema } from './depositPassNotice';
 import { z } from 'zod';
 
 /**
@@ -65,6 +66,7 @@ const incomeExpenseFormBase = z.object({
   building_id: z.string().min(1, 'Chọn toà nhà cho phiếu.'),
   room_id: z.string().nullable().optional(),
   deposit_terms: z.object({
+    pass_notice: depositPassNoticeSchema.optional(),
     expected_hold:z.string().uuid().nullable().optional(), expected_revision:z.number().int().optional(),
     hold_until:z.string().nullable().optional(), intended_move_in_on:z.string().nullable().optional(),
     topup_due_on:z.string().nullable().optional(),

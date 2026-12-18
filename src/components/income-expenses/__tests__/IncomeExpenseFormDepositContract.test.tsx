@@ -25,7 +25,8 @@ vi.mock('@/hooks/income-expenses/formCreatePending', () => ({
   pendingCreateElsewhere: () => null,
   voucherFormCreateKey: () => 'k',
 }));
-vi.mock('@/hooks/useDepositIncomeHold', () => ({ useDepositIncomeHold: () => ({ data: null, isLoading: false, isError: false }) }));
+const hold = vi.hoisted(() => ({ occupancy: null as import('@/lib/depositPassNotice').DepositOccupancy | null, refetch: vi.fn() }));
+vi.mock('@/hooks/useDepositIncomeHold', () => ({ useDepositIncomeHold: () => ({ ...hold, data: null, isLoading: false, isError: false }) }));
 vi.mock('@/hooks/income-expenses/revisions', () => ({ useReviseIncomeExpense: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/income-expenses/forfeitKqkd', () => ({ useSetForfeitVoucherKqkd: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({ useMyCashbookAccessV2: () => ({ data: undefined }) }));
@@ -52,10 +53,6 @@ vi.mock('@/hooks/useVoucherSlotWarning', () => ({
 vi.mock('@/hooks/useProfitPostLock', () => ({ useProfitLockedMonthsForForm: () => ({ data: undefined }) }));
 vi.mock('../IncomeExpenseItemSelector', () => ({ default: () => null }));
 vi.mock('../AttachmentUpload', () => ({ default: () => null }));
-vi.mock('@/components/deposits/DepositScheduleFields', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/components/deposits/DepositScheduleFields')>(),
-  DepositScheduleFields: () => null,
-}));
 // Ô chọn thay bằng <select> thật để bấm được trong jsdom.
 vi.mock('@/components/ui/searchable-select', () => ({
   SearchableSelect: ({ options, onValueChange, value }: { options: { value: string; label: string }[]; onValueChange: (v: string) => void; value?: string }) => (
@@ -118,12 +115,93 @@ const nutLuu = () => screen.getByTestId('ie-form-save') as HTMLButtonElement;
 const daLuu = () => h.save.mock.calls.at(-1)?.[0] as { contract_id: string | null } | undefined;
 
 beforeEach(() => {
+  hold.occupancy = null;
+  hold.refetch.mockClear();
   h.save.mockReset().mockResolvedValue({ id: 'v-moi' });
   h.toastError.mockReset();
   h.contracts = [HD_CU];
   h.detail = null;
 });
 afterEach(cleanup);
+
+const passRoom = {
+  contract_id:'hd-411', contract_updated_at:'2026-12-10T02:00:00.123456Z',
+  listing_id:'pass-1', listing_updated_at:'2026-12-11T02:00:00.345678Z', avail_date:'2027-01-01',
+  expected_move_out_date:null, can_confirm:true,
+};
+const chooseNext = () => fireEvent.change(oHopDong(), {target: {value: '__none__'}});
+const confirmBox = () => screen.getByRole('checkbox', {name:/Xác nhận khách cũ/}) as HTMLInputElement;
+
+it('khách mới phải xác nhận rõ, gửi ngày và phiên bản cùng phiếu, đổi ngày phải xác nhận lại', async () => {
+  hold.occupancy = passRoom;
+  moFormTao(); chonSo();
+  expect(screen.queryByLabelText('Ngày dự kiến chuyển đi')).toBeNull();
+  chooseNext();
+  const date = screen.getByLabelText('Ngày dự kiến chuyển đi') as HTMLInputElement;
+  expect(date.value).toBe('01/01/2027');
+  expect(confirmBox().checked).toBe(false);
+  fireEvent.click(nutLuu());
+  await screen.findByText(/Xác nhận ngày chuyển đi của khách đang thuê/);
+  expect(h.save).not.toHaveBeenCalled();
+  fireEvent.click(confirmBox());
+  fireEvent.change(date, {target:{value:'02/01/2027'}});
+  expect(confirmBox().checked).toBe(false);
+  fireEvent.click(confirmBox());
+  fireEvent.click(nutLuu());
+  await waitFor(() => expect(nutLuu().disabled).toBe(false));
+  expect(h.save).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Ngày dự kiến vào'), {target:{value:'03/01/2027'}});
+  fireEvent.click(nutLuu());
+  await waitFor(()=>expect(h.save).toHaveBeenCalledOnce());
+  expect(daLuu()).toMatchObject({contract_id:null,deposit_terms:{
+    expected_hold:null,intended_move_in_on:'2027-01-03',
+    pass_notice:{confirmed:true,move_out_on:'2027-01-02',contract_id:'hd-411',listing_id:'pass-1',
+      contract_updated_at:passRoom.contract_updated_at,listing_updated_at:passRoom.listing_updated_at},
+  }});
+});
+
+it('đổi về HĐ cũ loại bỏ xác nhận, chuyển lại phải xác nhận mới', async () => {
+  hold.occupancy=passRoom;
+  moFormTao(); chonSo(); chooseNext(); fireEvent.click(confirmBox());
+  const old = () => fireEvent.change(oHopDong(),{target:{value:'hd-411'}});
+  old(); chooseNext();
+  expect(confirmBox().checked).toBe(false);
+  old(); fireEvent.click(nutLuu());
+  await waitFor(()=>expect(h.save).toHaveBeenCalledOnce());
+  expect(daLuu()).toMatchObject({contract_id:'hd-411'});
+  expect(h.save.mock.calls[0][0].deposit_terms).toEqual({});
+});
+
+it('lỗi PT409 lúc tạo báo đúng lý do, không khoá Lưu như sửa phiếu', async () => {
+  hold.occupancy=passRoom;
+  h.save.mockRejectedValueOnce({code:'PT409',message:'Phòng đang thuê. Chọn hợp đồng hiện tại hoặc ngày vào của lượt thuê kế tiếp sau ngày báo trả.'});
+  moFormTao(); chonSo(); chooseNext(); fireEvent.click(confirmBox()); fireEvent.click(nutLuu());
+  await screen.findByText(/Phòng đang thuê. Để giữ chỗ/);
+  expect(screen.queryByText(/người khác sửa hoặc duyệt/)).toBeNull();
+  expect(hold.refetch).toHaveBeenCalledOnce();
+  await waitFor(()=>expect(nutLuu().disabled).toBe(false));
+  fireEvent.click(nutLuu());
+  await waitFor(()=>expect(h.save).toHaveBeenCalledTimes(2));
+});
+
+it.each([{...passRoom,can_confirm:false},{...passRoom,listing_id:null}])('không cho báo trả khi thiếu quyền hoặc thiếu tin pass',async occupancy=>{
+  hold.occupancy=occupancy;
+  moFormTao(); chonSo(); chooseNext();
+  expect(screen.queryByLabelText('Ngày dự kiến chuyển đi')).toBeNull();
+  fireEvent.click(nutLuu());
+  await screen.findByRole('alert');
+  expect(h.save).not.toHaveBeenCalled();
+});
+
+it('ngày đã báo trả có ưu tiên, không ghi đè ngày này bằng ngày tin pass', async()=>{
+  hold.occupancy={...passRoom,expected_move_out_date:'2027-01-04'};
+  moFormTao(); chonSo(); chooseNext();
+  expect(screen.queryByLabelText('Ngày dự kiến chuyển đi')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Ngày dự kiến vào'), {target:{value:'04/01/2027'}});
+  fireEvent.click(nutLuu());
+  await waitFor(()=>expect(h.save).toHaveBeenCalledOnce());
+  expect(h.save.mock.calls[0][0].deposit_terms.pass_notice).toBeUndefined();
+});
 
 describe('Phiếu cọc phải có số tiền lớn hơn 0 (chặn ở trình duyệt)', () => {
   it('dòng Tiền Cọc 0 đ ⇒ không lưu, ô Số tiền báo đúng câu của hộp Cọc trang Sale', async () => {

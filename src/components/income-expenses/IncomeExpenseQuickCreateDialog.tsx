@@ -5,6 +5,8 @@ import { getSessionUser } from '@/lib/authSession';
 import { voucherFailureMessage } from '@/lib/voucherFeedback';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useDepositIncomeHold } from '@/hooks/useDepositIncomeHold';
+import { useDepositPassNotice } from '@/hooks/useDepositPassNotice';
+import { validateInputDrafts } from '@/lib/inputDraftValidation';
 import { DepositScheduleFields,emptyDepositSchedule } from '@/components/deposits/DepositScheduleFields';
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -89,6 +91,7 @@ const IncomeExpenseQuickCreateDialog = ({
   const [newCategory, setNewCategory] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const caretToEndRef = useRef(false);
 
   const { data: buildings = [] } = useIncomeExpenseFormBuildings();
@@ -265,6 +268,7 @@ const IncomeExpenseQuickCreateDialog = ({
   const isDeposit=mode==='INCOME' && !!parsed.typeId && depositTypeIdSet(typeRows).has(parsed.typeId);
   const hold=useDepositIncomeHold(parsed.roomId,open && isDeposit);
   const [schedule,setSchedule]=useState(emptyDepositSchedule);
+  const pass=useDepositPassNotice(hold.occupancy,schedule.moveIn);
   const [payer,setPayer]=useState('');
   const seen=useRef<{id:string|null;revision?:number}>({id:null});
   const [saveError,setSaveError]=useState('');
@@ -287,7 +291,8 @@ const IncomeExpenseQuickCreateDialog = ({
     !createIE.isPending;
 
   const handleSubmit = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || !validateInputDrafts(dialogRef.current)) return;
+    if (isDeposit && pass.error) { setSaveError(pass.error); return; }
     const d = today();
     const note = parsed.noteText.trim();
     const name = note || parsed.typeName || raw.trim();
@@ -301,6 +306,7 @@ const IncomeExpenseQuickCreateDialog = ({
         contract_id: null,
         payer_name: isDeposit?payer.trim()||null:null,
         ...(isDeposit?{deposit_terms:{expected_hold:seen.current.id,expected_revision:seen.current.revision,
+          ...(pass.notice ? {pass_notice:pass.notice} : {}),
           hold_until:schedule.holdUntil||null,intended_move_in_on:schedule.moveIn||null,topup_due_on:schedule.topup||null}}:{}),
         account_id: accountId,
         voucher_date: d,
@@ -348,7 +354,7 @@ const IncomeExpenseQuickCreateDialog = ({
       {saveError && <p role="alert">{saveError}</p>}
       {isDeposit&&parsed.roomId&&<div className="space-y-2">
         <label className="block text-sm">Người gửi<input className="block w-full rounded border p-2" value={payer} onChange={e=>setPayer(e.target.value)}/></label>
-        <DepositScheduleFields destinationChanged={hold.destinationChanged} targetHold={hold.data} key={hold.data?.id??parsed.roomId} voucherDate={today()} value={schedule} onChange={setSchedule}/>
+        <DepositScheduleFields pass={pass} disabled={createIE.isPending} destinationChanged={hold.destinationChanged} targetHold={hold.data} key={hold.data?.id??parsed.roomId} voucherDate={today()} value={schedule} onChange={setSchedule}/>
         {hold.isError&&<button type="button" onClick={()=>void hold.refetch()}>Tải lại đợt giữ chỗ</button>}
       </div>}
       {/* Dòng 1: Thu / Chi */}
@@ -574,6 +580,7 @@ const IncomeExpenseQuickCreateDialog = ({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={dialogRef}
         className={
           isMobile
             ? "max-w-full w-full h-[100dvh] !top-auto !bottom-0 !left-0 !translate-x-0 !translate-y-0 rounded-t-2xl rounded-b-none flex flex-col p-0 gap-0 data-[state=open]:!slide-in-from-bottom data-[state=closed]:!slide-out-to-bottom"
