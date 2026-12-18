@@ -10662,6 +10662,7 @@ export type Database = {
           owner_decided_at: string | null
           owner_decided_by: string | null
           owner_decision: string | null
+          owner_note: string | null
           reason_group: string | null
           reason_text: string | null
           seq: number
@@ -10685,6 +10686,7 @@ export type Database = {
           owner_decided_at?: string | null
           owner_decided_by?: string | null
           owner_decision?: string | null
+          owner_note?: string | null
           reason_group?: string | null
           reason_text?: string | null
           seq: number
@@ -10707,6 +10709,7 @@ export type Database = {
           owner_decided_at?: string | null
           owner_decided_by?: string | null
           owner_decision?: string | null
+          owner_note?: string | null
           reason_group?: string | null
           reason_text?: string | null
           seq?: number
@@ -10767,6 +10770,70 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "job_groups_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_photos: {
+        Row: {
+          accuracy_m: number | null
+          actor_id: string
+          captured_at: string | null
+          distance_m: number | null
+          geofence_status: string | null
+          id: string
+          job_id: string
+          lat: number | null
+          lng: number | null
+          organization_id: string
+          step_key: string | null
+          storage_path: string
+          uploaded_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          accuracy_m?: number | null
+          actor_id: string
+          captured_at?: string | null
+          distance_m?: number | null
+          geofence_status?: string | null
+          id?: string
+          job_id: string
+          lat?: number | null
+          lng?: number | null
+          organization_id: string
+          step_key?: string | null
+          storage_path: string
+          uploaded_at?: string
+        }
+        Update: {
+          accuracy_m?: number | null
+          actor_id?: string
+          captured_at?: string | null
+          distance_m?: number | null
+          geofence_status?: string | null
+          id?: string
+          job_id?: string
+          lat?: number | null
+          lng?: number | null
+          organization_id?: string
+          step_key?: string | null
+          storage_path?: string
+          uploaded_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_photos_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_photos_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -23600,6 +23667,10 @@ export type Database = {
         Args: { p_reason: string; p_request: string }
         Returns: Json
       }
+      cancel_contract_exit_case_v1: {
+        Args: { p_case: string; p_expected_version: number; p_reason: string }
+        Returns: Json
+      }
       cancel_contract_transfer_link_v1: {
         Args: {
           p_expected_version: number
@@ -23981,6 +24052,18 @@ export type Database = {
       }
       complete_inspection: {
         Args: { p_condition_note?: string; p_session: string }
+        Returns: Json
+      }
+      complete_job_v1: {
+        Args: {
+          p_accuracy_m?: number
+          p_expected_updated_at?: string
+          p_job: string
+          p_lat?: number
+          p_lng?: number
+          p_note?: string
+          p_photos: Json
+        }
         Returns: Json
       }
       compute_first_billing_month_v2: {
@@ -25480,12 +25563,24 @@ export type Database = {
         }
         Returns: Json
       }
+      decide_job_postpone_v1: {
+        Args: { p_accept: boolean; p_change: string; p_note?: string }
+        Returns: Json
+      }
       decide_owned_income_expense_v2: {
         Args: {
           p_decision: string
           p_idempotency_key: string
           p_reason: string
           p_voucher: string
+        }
+        Returns: Json
+      }
+      decide_turnover_clean_v1: {
+        Args: {
+          p_expected_updated_at: string
+          p_job: string
+          p_needed: boolean
         }
         Returns: Json
       }
@@ -29782,6 +29877,10 @@ export type Database = {
         }
         Returns: Json
       }
+      owner_postpone_queue_v1: {
+        Args: { p_days?: number; p_org: string }
+        Returns: Json
+      }
       owner_review_queue_v1: { Args: { p_org: string }; Returns: Json }
       pass_listing_form_rooms: {
         Args: Record<PropertyKey, never>
@@ -29885,6 +29984,16 @@ export type Database = {
       }
       phone_digits: { Args: { p: string }; Returns: string }
       post_approved_income_expense_v2: { Args: { input: Json }; Returns: Json }
+      postpone_job_v1: {
+        Args: {
+          p_expected_updated_at: string
+          p_job: string
+          p_reason: string
+          p_reason_group: string
+          p_to: string
+        }
+        Returns: Json
+      }
       pra_by_token: {
         Args: {
           p_building_ids?: string[]
@@ -30868,6 +30977,10 @@ export type Database = {
         Args: { p_reason: string; p_session: string }
         Returns: Json
       }
+      report_job_blocked_v1: {
+        Args: { p_expected_updated_at: string; p_job: string; p_note: string }
+        Returns: Json
+      }
       report_text_v1: {
         Args: { p_max: number; p_text: string }
         Returns: string
@@ -31647,6 +31760,15 @@ export type Database = {
           p_fee_category?: string
           p_spend_mode: string
           p_type_id: string
+        }
+        Returns: Json
+      }
+      set_job_deadline_owner_v1: {
+        Args: {
+          p_deadline: string
+          p_expected_updated_at?: string
+          p_job: string
+          p_reason: string
         }
         Returns: Json
       }

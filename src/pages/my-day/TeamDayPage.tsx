@@ -1,3 +1,5 @@
+import { AssignJobSheet } from "@/components/my-day/AssignJobSheet";
+import { useWorkSwitches } from "@/hooks/staff-day/useJobRules";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -70,6 +72,7 @@ function MemberCard({
   owner,
   overdue,
   held = 0,
+  quickAssign,
 }: {
   member: StaffTeamMember;
   day: string;
@@ -78,8 +81,10 @@ function MemberCard({
   overdue: StaffTeam["overdue_buildings"];
   /** Số việc máy đang giữ vì người này nghỉ phép (chỉ chủ đọc được). */
   held?: number;
+  quickAssign: boolean;
 }) {
   const { id, name } = member.user;
+  const [assign, setAssign] = useState(false);
   const work = useDayWork(me, id, day, day, !owner);
   const { permissions, view, planner, tickets } = work;
   const route = useStaffDayRoute(id);
@@ -379,7 +384,12 @@ function MemberCard({
         >
           Xem việc
         </Link>
-        {owner && (
+        {owner && (quickAssign ? <>
+          <button type="button" className={action + " flex-1 border border-emerald-200 bg-emerald-50 text-emerald-800"} onClick={() => setAssign(true)}>
+            <Plus size={15} /> Giao việc
+          </button>
+          {assign && <AssignJobSheet person={id} name={name} day={day} onClose={() => setAssign(false)} />}
+        </> :
           <Link
             className={
               action +
@@ -405,6 +415,7 @@ function MemberCard({
 
 export default function TeamDayPage() {
   const query = useStaffDayTeam();
+  const switches = useWorkSwitches();
   const { data: user } = useAuth();
   const viewer = useStaffViewer();
   // Cùng khoá truy vấn với khối «Cần bạn xem» ⇒ một lần gọi.
@@ -473,6 +484,7 @@ export default function TeamDayPage() {
                   day={day}
                   me={user.id}
                   owner={viewer.isOwner}
+                  quickAssign={switches.postpone && day === vnDateOf()}
                   overdue={data.overdue_buildings}
                   held={heldBy.get(m.user.id) ?? 0}
                 />

@@ -8,7 +8,7 @@
 import { z } from "zod";
 
 /** Cột sổ nguồn việc ghép thêm vào câu chọn việc. */
-export const JOB_SOURCE_SELECT = "source_kind, sys_type:job_types(system_key)";
+export const JOB_SOURCE_SELECT = "held_reason, source_kind, sys_type:job_types(system_key)";
 
 const sourceMeta = z.object({
   source_kind: z.string().nullable().optional(),

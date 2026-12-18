@@ -10,8 +10,13 @@ const m = vi.hoisted(() => ({
   queue: {} as Record<string, unknown>,
   handle: vi.fn(),
   owner: true,
+  postpone: false,
 }));
 
+vi.mock("@/hooks/staff-day/useJobRules", () => ({
+  useWorkSwitches: () => ({ postpone: m.postpone }),
+  useOwnerPostponeQueue: () => ({}),
+}));
 vi.mock("@/hooks/staff-day/useOwnerReviewQueue", () => ({
   useOwnerReviewQueue: (enabled: boolean) => (enabled ? m.queue : { ...m.queue, data: undefined }),
   useHandleHeldJob: () => ({ mutate: m.handle, isPending: false, variables: undefined }),
@@ -72,6 +77,7 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   m.owner = true;
+  m.postpone = false;
   m.queue = loaded({ organization_id: ORG, version: 1, today: "2026-12-23", held_jobs: jobs, later_key: [] });
 });
 
@@ -151,6 +157,16 @@ describe("màn việc đang giữ", () => {
     expect(within(list).getByText("Máy giao")).toBeTruthy();
     expect(screen.queryByText("Kiểm tra nhà Toà mới")).toBeNull();
     expect(screen.getByText(/Quản lý A đi làm lại Thứ Năm 24\/12/)).toBeTruthy();
+  });
+
+  it("Đổi lại trong 5 giây hủy quyết định trước khi gửi", () => {
+    m.postpone = true;
+    const view = page();
+    fireEvent.click(screen.getByRole("button", { name: "Tôi xử lý: Sửa máy lạnh" }));
+    expect(m.handle).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Đổi lại" }));
+    view.unmount();
+    expect(m.handle).not.toHaveBeenCalled();
   });
 
   it("Tôi xử lý / Hoãn lại gửi đúng thao tác và updated_at đang xem; xong thì hiện dòng kết quả", () => {

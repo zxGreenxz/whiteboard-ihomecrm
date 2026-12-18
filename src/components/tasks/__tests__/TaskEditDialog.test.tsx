@@ -25,6 +25,12 @@ vi.mock('@/components/ui/storage-image', () => ({
   StorageImage: ({ value, alt }: { value: string; alt: string }) => <img src={value} alt={alt} />,
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+// Đợt 2a: công tắc Dời tắt ⇒ hộp sửa y như cũ (ca bật nằm ở TaskEditPostpone.test.tsx).
+vi.mock('@/hooks/staff-day/useJobRules', () => ({
+  useWorkSwitches: () => ({ postpone: false, postponeMax: 3, windowDays: 5, ready: true }),
+  useJobFacts: vi.fn(), usePostponeJob: vi.fn(), useSetJobDeadlineOwner: vi.fn(),
+}));
+vi.mock('@/hooks/staff-day/useStaffViewer', () => ({ useStaffViewer: () => ({ isOwner: false }) }));
 
 const OLD_IMAGE = 'https://storage.test/job-attachments/old.png';
 const NEW_IMAGE = 'https://storage.test/job-attachments/new.png';

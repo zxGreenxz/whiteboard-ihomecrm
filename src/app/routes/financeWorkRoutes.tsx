@@ -19,6 +19,7 @@ import {
   MyDayPage,
   TeamDayPage,
   HeldJobsPage,
+  PostponeReviewPage,
   StaffDayPage,
   StaffJourneyPage,
   StaffCalendarPage,
@@ -83,6 +84,7 @@ export const financeWorkRoutes = (
     {/* Chủ công ty/super admin xem theo từng quản lý. Hàng rào thật ở các hàm staff_day_* và gps_checkin_*. */}
     <Route path="/my-day/diem-danh/cai-dat" element={<ProtectedRoute><StaffDayViewerRoute><GpsCheckinSettingsPage /></StaffDayViewerRoute></ProtectedRoute>} />
     <Route path="/my-day/team" element={<ProtectedRoute><StaffDayViewerRoute><TeamDayPage /></StaffDayViewerRoute></ProtectedRoute>} />
+    <Route path="/my-day/ly-do-doi" element={<ProtectedRoute><StaffDayViewerRoute><PostponeReviewPage /></StaffDayViewerRoute></ProtectedRoute>} />
     <Route path="/my-day/nghi-phep" element={<ProtectedRoute><StaffDayViewerRoute><HeldJobsPage /></StaffDayViewerRoute></ProtectedRoute>} />
     <Route path="/my-day/bao-cao" element={<ProtectedRoute><StaffDayViewerRoute><StaffReportPage /></StaffDayViewerRoute></ProtectedRoute>} />
     <Route path="/my-day/nguoi/:userId" element={<ProtectedRoute><StaffDayViewerRoute><StaffDayPage /></StaffDayViewerRoute></ProtectedRoute>} />

@@ -75,6 +75,19 @@ export function isJobTypeSystemUndeletable(error: unknown): boolean {
     && String(record.hint ?? '').trim() === JOB_TYPE_SYSTEM_UNDELETABLE_REASON;
 }
 /**
+ * Luật việc Hôm nay (migration 20261218120141 / 20261218120143: Xong theo ảnh, Dời việc, khoá hạn, khoá xoá): máy chủ từ chối
+ * bằng HINT 'job_rule:<mã>' và câu tiếng Việt viết sẵn cho người dùng ở message. Trả mã (vd 'postpone_window') hoặc null.
+ * Chỉ nhận đúng các mã lỗi mà các hàm đó dùng, để HINT lạ không làm lộ câu kỹ thuật.
+ */
+const JOB_RULE_CODES = ['P0001', '22023', '42501', 'PT409'] as const;
+export function jobRuleReason(error: unknown): string | null {
+  const record = details(error);
+  const hint = String(record.hint ?? '').trim();
+  const reason = /^job_rule:([a-z_]{1,40})$/.exec(hint)?.[1];
+  if (!reason || !(JOB_RULE_CODES as readonly string[]).includes(String(record.code ?? '').trim())) return null;
+  return String(record.message ?? '').trim() ? reason : null;
+}
+/**
  * Trigger thu tiền `app_private.pin_invoice_collection_manifest_v2` (migration 20261112120719) từ chối MỌI lần thu của
  * hoá đơn có cơ cấu tiền không đối soát được bằng 55000 + HINT 'INVOICE_COMPONENT_MISMATCH' — thường do ô Nợ cũ bị gõ tay
  * nên nợ cũ ≠ tổng nguồn nợ. Câu máy chủ khuyên «điều chỉnh hoá đơn» là đường cụt (adjust_invoice_v2 giữ nguyên nợ cũ rồi
@@ -114,6 +127,9 @@ export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hi�
   if (isSystemOnlyManualBlocked(error)) return result({ ...SYSTEM_ONLY_MANUAL_BLOCKED_FEEDBACK, recovery: 'correct-fields' });
   if (isSelfApproveOverThreshold(error)) return result({ ...SELF_APPROVE_OVER_THRESHOLD_FEEDBACK, recovery: 'contact-admin' });
   if (isJobTypeSystemUndeletable(error)) return result({ ...JOB_TYPE_SYSTEM_UNDELETABLE_FEEDBACK, recovery: 'reload' });
+  if (jobRuleReason(error)) {
+    return result({ description: raw, recovery: code === 'PT409' ? 'reload' : code === '42501' ? 'contact-admin' : 'correct-fields' });
+  }
   if (options.operation) {
     const rule = options.rules?.find(item => (!item.code || item.code === code) &&
       (typeof item.message === 'string' ? item.message === raw : new RegExp(item.message.source, item.message.flags.replace('g', '')).test(raw)));
