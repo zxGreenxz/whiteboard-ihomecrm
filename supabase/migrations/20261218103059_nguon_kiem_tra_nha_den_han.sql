@@ -6,7 +6,7 @@
 -- (chưa FULL lại) thì cùng khoá ⇒ chạy lại bao nhiêu lần, bao nhiêu ngày cũng chỉ một việc. Không giới hạn số việc
 -- một ngày; toà lâu chưa FULL nhất xếp trước.
 --
--- «ĐẾN HẠN» = đúng luật của public.v5_route_candidates bản D1A (20261218092728, md5 d304fbc8741c8259ad8c8e1655cfb3ca):
+-- «ĐẾN HẠN» = đúng luật của public.v5_route_candidates bản D1A (20261218092728, md5 881e148f910a33eaf8c5b5ebd4c8f657):
 --   nhịp  = toà ở công ty có chu kỳ đội vận hành (mã công ty #620) và người phụ trách thuộc đội ngày đó
 --           ⇒ LEAST(6, coverage_v5.full_interval_days hoặc 6); còn lại ⇒ full_interval_days hoặc 7;
 --   hạn kỳ = GREATEST(nhịp, org_next_workday_v1(ngày FULL gần nhất + nhịp) − ngày FULL gần nhất) (hạn rơi ngày nghỉ

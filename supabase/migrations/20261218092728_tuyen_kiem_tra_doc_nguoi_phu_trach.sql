@@ -11,15 +11,18 @@
 --   v5_route_candidates_self()             3c25426193eb78b840725b603518ab51  (production = TEST; KHÔNG đổi —
 --               chỉ gọi v5_route_candidates(auth.uid()) nên nhận thay đổi theo)
 -- PR #623 không đổi hai hàm này. Thân phải là một trong các bản trên hoặc chính bản của file này (chạy lại,
--- md5 d304fbc8741c8259ad8c8e1655cfb3ca). Thân production dựng lại được từ các migration trong repo
+-- md5 881e148f910a33eaf8c5b5ebd4c8f657). Thân production dựng lại được từ các migration trong repo
 -- (20260721140000 + vá 20261021171252 + 20261217050059) ra đúng md5 trên — test PGlite dùng cách đó.
 --
 -- ĐỔI GÌ (giữ nguyên chữ ký, kiểu trả về, quyền, nhịp FULL 6 ngày của đội vận hành, luật ghép #620):
---   1. PHẠM VI TOÀ. Toà đã có người phụ trách trong `building_duties` chỉ ra ở tuyến của người đó. Toà loại
---      trừ không ra ở tuyến ai. Toà CHƯA GIAO (quản lý NULL) hoặc chưa có dòng: giữ phạm vi cũ theo
---      `staff_assignments` — không làm mất lượt kiểm tra đang chạy. Đo production 18/12: dữ liệu đầu giao
---      đúng 16 toà cho đúng người đang có trong staff_assignments thuộc đội, nên tuyến của hai quản lý không
---      đổi; 224VL, 950NK không ai có trong staff_assignments nên như hôm nay vẫn không ra ở tuyến ai.
+--   1. PHẠM VI TOÀ — CHỈ cho người đang phụ trách ít nhất một toà trong `building_duties`: toà đã giao chỉ ra ở
+--      tuyến người phụ trách; toà loại trừ không ra; toà CHƯA GIAO (quản lý NULL) hoặc chưa có dòng giữ phạm vi
+--      cũ theo `staff_assignments`. Người KHÔNG phụ trách toà nào (chủ công ty, tài khoản thấy mọi toà, người
+--      ngoài đội) giữ NGUYÊN phạm vi cũ của thân production — kể cả toà đã giao người khác và toà loại trừ —
+--      để áp xong tuyến của mọi tài khoản y như trước (review 18/12: bản đầu làm tuyến của tài khoản không phụ
+--      trách toà nào mất sạch). Đo production 18/12: dữ liệu đầu giao đúng 16 toà cho đúng người đang có trong
+--      staff_assignments thuộc đội, nên tuyến của hai quản lý không đổi; 224VL, 950NK không ai phụ trách.
+--   1b. Ghép FULL với việc xong trong ngày: bỏ việc máy/chủ đóng (`system_close_reason` khác NULL).
 --   2. NGÀY NGHỈ (Chủ nhật, ngày lễ của công ty — app_private.org_is_workday_v1): không toà nào «đến hạn»
 --      (bucket 0) hay «nên ghé hôm nay» (bucket 1); toà đó hạ xuống «sắp đến nhịp» (bucket 2), không gợi ý
 --      ghép FULL. Phiên đang mở và kiểm tra sau thu tiền không đi qua hàm này nên không bị ảnh hưởng.
@@ -44,13 +47,15 @@ BEGIN
     OR to_regclass('app_private.full_visit_notes') IS NULL
     OR to_regclass('app_private.day_plans') IS NULL
     OR to_regprocedure('app_private.staff_day_member_ids_v1(uuid,date)') IS NULL
-    OR to_regprocedure('app_private.v5_salary_org_of_user_v1(uuid)') IS NULL THEN
+    OR to_regprocedure('app_private.v5_salary_org_of_user_v1(uuid)') IS NULL
+    OR NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.jobs'::regclass
+                     AND a.attname = 'system_close_reason' AND NOT a.attisdropped) THEN
     RAISE EXCEPTION 'tuyen_kiem_tra_requires_missing' USING ERRCODE = '55000';
   END IF;
   SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_proc p
    WHERE p.oid = 'public.v5_route_candidates(uuid)'::regprocedure;
   IF v_md5 <> ALL (ARRAY['3b07d555e6de5acf2d22a2396d276a2a', '4ab7b0c27f8c4d8cbc5529a6270f0788',
-                         'd304fbc8741c8259ad8c8e1655cfb3ca']) THEN
+                         '881e148f910a33eaf8c5b5ebd4c8f657']) THEN
     RAISE EXCEPTION 'v5_route_candidates khác bản đã rà — dừng, đọc lại thân đang chạy (md5 %)', v_md5
       USING ERRCODE = '55000';
   END IF;
@@ -81,6 +86,9 @@ DECLARE
   v_today DATE := public.vn_local_date(now());
   -- Chủ nhật, ngày lễ của công ty: không toà nào đến hạn trong ngày.
   v_workday boolean := COALESCE(app_private.org_is_workday_v1(v_org, public.vn_local_date(now())), true);
+  -- Người đang phụ trách ít nhất một toà (không loại trừ) thì tuyến theo building_duties; ai không phụ trách toà nào
+  -- (chủ, tài khoản thấy mọi toà, người ngoài đội) giữ ĐÚNG phạm vi cũ của thân production.
+  v_has_duty boolean := EXISTS (SELECT 1 FROM public.building_duties d WHERE d.manager_user_id = p_user AND NOT d.excluded);
 BEGIN
   RETURN QUERY
   WITH legacy_scope AS (
@@ -102,16 +110,23 @@ BEGIN
       AND sa.building_id IS NULL
       AND sa.area_id IS NULL
   ), scope AS (
+    -- Không phụ trách toà nào: phạm vi cũ nguyên vẹn.
+    SELECT l.building_id
+    FROM legacy_scope l
+    WHERE NOT v_has_duty
+    UNION
     -- Toà đã giao: chỉ người phụ trách (building_duties, cùng nguồn với app_private.building_manager_v1).
     SELECT d.building_id
     FROM public.building_duties d
-    WHERE d.manager_user_id = p_user
+    WHERE v_has_duty
+      AND d.manager_user_id = p_user
       AND NOT d.excluded
     UNION
-    -- Toà chưa giao hoặc chưa có dòng: giữ phạm vi cũ. Toà loại trừ hoặc đã giao người khác: bỏ.
+    -- Người phụ trách, toà chưa giao hoặc chưa có dòng: giữ phạm vi cũ. Toà loại trừ hoặc đã giao người khác: bỏ.
     SELECT l.building_id
     FROM legacy_scope l
-    WHERE NOT EXISTS (
+    WHERE v_has_duty
+      AND NOT EXISTS (
       SELECT 1 FROM public.building_duties d
       WHERE d.building_id = l.building_id
         AND (d.excluded OR d.manager_user_id IS NOT NULL))
@@ -214,7 +229,8 @@ BEGIN
             SELECT 1 FROM public.jobs j WHERE j.organization_id=v_org AND j.building_id=x.building_id
               AND j.assignee_id=p_user AND (
                 (j.status='IN_PROGRESS' AND (j.deadline IS NULL OR public.vn_local_date(j.deadline)<=v_today))
-                OR (j.status='COMPLETED' AND public.vn_local_date(j.completion_time)=v_today))
+                OR (j.status='COMPLETED' AND j.system_close_reason IS NULL
+                    AND public.vn_local_date(j.completion_time)=v_today))
           ) OR EXISTS (
             SELECT 1 FROM app_private.day_plans a
             WHERE a.organization_id=v_org AND a.assignee=p_user
