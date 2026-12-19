@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong } from "../dien-tap-forward-lane.mjs";
+import { workAIFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong } from "../dien-tap-forward-lane.mjs";
 
 const CUTOFF = "20260805120000";
 
@@ -48,6 +48,11 @@ describe("work AI scheduler on plain PostgreSQL", () => {
     const source = readFileSync(new URL("../../supabase/migrations/" + name, import.meta.url), "utf8").replaceAll("\r\n", "\n");
     expect(createHash("sha256").update(source).digest("hex")).toBe("947b918813caa07193867f9152449bcb455f98c7398661b4387e8ab8de1a8901");
     expect(source.split("\n")[331]).toBe("END $cron$;");
+    const stop = {ten:name,ok:false,stderr:measured};
+    expect(workAIFixture(source,stop,expected)).toContain(source);
+    expect(() => workAIFixture(source + " ",stop,expected)).toThrow();
+    expect(() => workAIFixture(source,{ ...stop, ok:true },expected)).toThrow();
+    expect(() => workAIFixture(source,{ ...stop, stderr:measured.replace("332","333") },expected)).toThrow();
     expect(check(false, measured).dat).toBe(true);
   });
 

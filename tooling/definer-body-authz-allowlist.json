@@ -27,6 +27,10 @@
     {
       "function": "public.camera_shares_v1",
       "reason": "Danh sách lượt chia sẻ camera của MỘT toà (migration 20261110070438_network_center_camera_share_v1). Quyền được kiểm trước mọi SELECT qua hàm phụ app_private.camera_share_actor_can_v1(org, toà): auth.uid() khác NULL, can_access_building, can_do_on_building('network_center','view') và luật ẩn org sandbox với super admin; không qua thì RAISE 42501. Bộ kiểm chỉ đọc thân hàm này nên không thấy các lời gọi nằm trong hàm phụ. Bảng profiles chỉ được đọc tên/email NGƯỜI TẠO của các lượt thuộc đúng toà đó. Proof scripts/__tests__/network-center-camera-share.test.mjs có ca người không quyền, toà khác và org khác đều bị từ chối."
+    },
+    {
+      "function": "public.crew_work_v1",
+      "reason": "Cổng vệ sinh theo link, cùng phạm vi cho anon và người đăng nhập. Hàm lấy công ty và đội từ mã băm còn hạn khi đội hoạt động và cổng bật. Truy vấn contracts chỉ lấy ngày trả dự kiến trong 7 ngày theo toà được phân công, hoặc loại phòng đang có khách. Không trả khách, tiền hoặc số điện thoại. Chỉ service_role được cấp đường ảnh. Khi ghi, khoá nguồn, việc và phân công rồi kiểm work_crew_job_v1 và ảnh đúng mã, đội, việc, công ty. TEST ROLLBACK trong scripts/tests/test-hom-nay-46.sql kiểm sai phòng, sai vai, thu hồi và gọi lại."
     }
   ],
   "chuaVa": [

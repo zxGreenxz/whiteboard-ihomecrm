@@ -32,12 +32,13 @@ import { isCommissionReasonValid, COMMISSION_REASON_MESSAGE, COMMISSION_REASON_M
 import { fetchRenewalEndDate, RENEWAL_QUICK_MONTHS } from '@/lib/contractRenewalEndDate';
 
 interface RenewDialogProps {
+  lockPrice?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   contract: ContractWithRelations;
 }
 
-export function RenewDialog({ open, onOpenChange, contract }: RenewDialogProps) {
+export function RenewDialog({ open, onOpenChange, contract, lockPrice = false }: RenewDialogProps) {
   const renewContract = useRenewContract();
   const [noticeChoice,setNoticeChoice]=useState<''|'KEEP'|'CANCEL'>('');
   const noticeRequest=useRef<{intent:string;id:string}|null>(null);
@@ -73,7 +74,7 @@ export function RenewDialog({ open, onOpenChange, contract }: RenewDialogProps) 
     if(!noticeChoice) return;
     if(!isCommissionReasonValid(data.notes)){form.setError('notes',{type:'validation',message:COMMISSION_REASON_MESSAGE});form.setFocus('notes');return;}
     const params={contractId:contract.id,expectedUpdatedAt:contract.updated_at,newEndDate:data.new_end_date,
-      newRentPrice:data.new_rent_price,newDeposit:data.new_deposit,notes:data.notes,noticeChoice,
+      newRentPrice:lockPrice?contract.rent_price:data.new_rent_price,newDeposit:lockPrice?contract.total_deposit:data.new_deposit,notes:data.notes,noticeChoice,
       noticeReason:data.notes!.trim()};
     const intent=JSON.stringify(params);if(noticeRequest.current?.intent!==intent)noticeRequest.current={intent,id:crypto.randomUUID()};
     renewContract.mutate(
@@ -161,6 +162,7 @@ export function RenewDialog({ open, onOpenChange, contract }: RenewDialogProps) 
                   <FormLabel>Giá thuê mới</FormLabel>
                   <FormControl>
                     <CurrencyInput
+                      disabled={lockPrice}
                       placeholder="Giữ nguyên nếu không thay đổi"
                       value={field.value}
                       onChange={field.onChange}
@@ -182,6 +184,7 @@ export function RenewDialog({ open, onOpenChange, contract }: RenewDialogProps) 
                   <FormLabel>Tiền cọc mới</FormLabel>
                   <FormControl>
                     <CurrencyInput
+                      disabled={lockPrice}
                       placeholder="Giữ nguyên nếu không thay đổi"
                       value={field.value}
                       onChange={field.onChange}

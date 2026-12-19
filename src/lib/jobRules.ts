@@ -220,6 +220,8 @@ const queueItemSchema = z.object({
   reason_group: z.string().nullable(),
   reason_text: z.string().nullable(),
   status: z.string(),
+  ai_verdict: z.string().nullish(),
+  ai_note: z.string().nullish(),
   review_state: z.enum(["FOURTH_REQUEST", "WAITING_REVIEW", "DONE"]),
   owner_decision: z.string().nullable(),
   created_at: z.string(),

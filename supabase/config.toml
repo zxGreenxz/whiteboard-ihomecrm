@@ -43,3 +43,7 @@ verify_jwt = false
 [functions.ai-review-worker]
 # Gọi bằng pg_net. Nhận mã ngẫu nhiên dùng một lần từ lịch nội bộ, kiểm qua RPC chỉ dành cho service_role.
 verify_jwt = false
+
+[functions.cleaning-portal-upload]
+# Link được xác minh ở máy chủ với mã việc, bên được giao và thời hạn.
+verify_jwt = false

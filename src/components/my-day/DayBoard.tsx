@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   CalendarDays,
   Check,
@@ -99,6 +99,7 @@ export default function DayBoard({
   me: string;
   onJobChange: () => void;
 }) {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -289,6 +290,10 @@ export default function DayBoard({
     }
   };
   const inspect = (row: WorkRow, quick = false) => {
+    if (row.ticket && !row.finished && who === me && ["hoi_gia_han","chot_hd_qua_han","hoi_can_don"].includes(row.ticket.sys_type?.system_key ?? "")) {
+      navigate("/my-day/so-ngay?job=" + encodeURIComponent(row.ticket.id));
+      return;
+    }
     const finish = quick && canFinish(row, me, today, todayList);
     if (row.ticket && !row.item) {
       setCompleteJob(finish);

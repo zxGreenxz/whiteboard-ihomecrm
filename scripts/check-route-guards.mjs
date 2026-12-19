@@ -141,6 +141,7 @@ export const PUBLIC_ROUTES = new Map([
   ["/forgot-password", "quên mật khẩu"],
   ["/reset-password", "đặt lại mật khẩu qua link email"],
   ["/auth/callback", "OAuth callback"],
+  ["/vs", "Cổng vệ sinh theo link riêng từng đội, kiểm bằng crew_work_v1"],
   ["/c/:code", "link hoá đơn hợp đồng công khai gửi khách"],
   ["/r/:token", "trang Phòng trống công khai (token)"],
   ["/phongtrong", "alias thương hiệu của /r/:token"],

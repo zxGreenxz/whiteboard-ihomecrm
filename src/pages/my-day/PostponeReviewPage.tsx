@@ -27,7 +27,8 @@ export default function PostponeReviewPage() {
   const { postpone, ready } = useWorkSwitches();
   const query = useOwnerPostponeQueue(isOwner && postpone);
   const qc = useQueryClient();
-  const [all, setAll] = useState(false);
+  const [view, setView] = useState<"pending" | "ai" | "all">("pending");
+  const all = view === "all";
   const [sending, setSending] = useState<string[]>([]);
   const { schedule, undo, waiting } = useDeferredSend<DecideArgs>(async (args) => {
     setSending((old) => [...old, args.changeId]);
@@ -45,7 +46,8 @@ export default function PostponeReviewPage() {
   const items = query.data?.items ?? [];
   const pending = [...items.filter((x) => x.review_state === "FOURTH_REQUEST"),
     ...items.filter((x) => x.review_state === "WAITING_REVIEW")];
-  const rows = all ? items : pending;
+  const ai = pending.filter((x) => x.ai_verdict === "can_xem" || x.ai_verdict === "khong_hop_ly");
+  const rows = all ? items : view === "ai" ? ai : pending;
   return (
     <main className="min-h-dvh bg-slate-50">
       <div className="mx-auto flex max-w-[720px] flex-col gap-3 px-3 pb-20 pt-3 sm:px-4">
@@ -53,10 +55,10 @@ export default function PostponeReviewPage() {
         {denied ? <p>Chỉ chủ công ty được duyệt lý do dời việc.</p>
           : !postpone ? <p>{ready ? "Công ty chưa bật Dời việc." : "Đang tải cài đặt…"}</p>
           : <QueryRegion label="lý do dời việc" queries={[query]} skeleton="list" rows={3}>
-            <div className="grid grid-cols-2 rounded-xl bg-slate-200/70 p-1">
-              {[false, true].map((v) => <button key={String(v)} type="button" aria-pressed={all === v} onClick={() => setAll(v)}
-                className={"min-h-11 rounded-lg text-sm font-semibold " + (all === v ? "bg-white shadow-sm" : "text-slate-600")}>
-                {v ? `Tất cả · ${items.length}` : `Chờ bạn chấm · ${pending.length}`}
+            <div className="flex flex-wrap gap-1 rounded-xl bg-slate-200/70 p-1">
+              {(["pending", "ai", "all"] as const).map(v => <button key={v} type="button" aria-pressed={view === v}
+                onClick={() => setView(v)} className={"min-h-11 flex-1 rounded-lg px-2 text-sm " + (view === v ? "bg-white font-semibold shadow-sm" : "text-slate-700")}>
+                {v === "all" ? `Tất cả · ${items.length}` : v === "ai" ? `AI thấy chưa rõ · ${ai.length}` : `Chờ bạn chấm · ${pending.length}`}
               </button>)}
             </div>
             {!rows.length && <p className="py-8 text-center text-sm text-slate-600">{all ? "Chưa có lần dời nào." : "Không còn lý do nào chờ bạn chấm."}</p>}
@@ -78,6 +80,9 @@ export default function PostponeReviewPage() {
                   <strong>{reasonLabel(row.reason_group) || "Lý do"}</strong>
                   <p className="whitespace-pre-wrap break-words">{row.reason_text}</p>
                 </div>
+                {row.ai_verdict && <p className="rounded-lg bg-teal-50 p-3 text-sm">
+                  AI · {row.ai_verdict === "hop_ly" ? "Hợp lý" : row.ai_verdict === "can_xem" ? "Cần xem" : "Không hợp lý"} · {row.ai_note}
+                </p>}
                 {waiting.includes(key) ? <div className="flex items-center justify-between text-sm" role="status">
                   Sẽ gửi sau 5 giây
                   <button className="flex min-h-11 items-center gap-1 px-2 font-semibold text-blue-700" onClick={() => undo(key)}><Undo2 size={16}/>Hoàn tác</button>

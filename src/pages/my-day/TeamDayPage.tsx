@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { workRPC, workBook, timeLeft, type Book } from "@/lib/workBook";
 import { AssignJobSheet } from "@/components/my-day/AssignJobSheet";
 import { useWorkSwitches } from "@/hooks/staff-day/useJobRules";
 import { useState } from "react";
@@ -73,6 +76,7 @@ function MemberCard({
   overdue,
   held = 0,
   quickAssign,
+  workload,
 }: {
   member: StaffTeamMember;
   day: string;
@@ -82,6 +86,7 @@ function MemberCard({
   /** Số việc máy đang giữ vì người này nghỉ phép (chỉ chủ đọc được). */
   held?: number;
   quickAssign: boolean;
+  workload?: Book["load"];
 }) {
   const { id, name } = member.user;
   const [assign, setAssign] = useState(false);
@@ -377,6 +382,10 @@ function MemberCard({
           <ChevronRight size={14} />
         </Link>
       )}
+      {workload && <p className="rounded-lg bg-teal-50 p-2 text-sm text-teal-900">
+        {timeLeft(workload.minutes,workload)} · {workload.done} xong · {workload.delayed} dời · {workload.gap} phút trống
+        {workload.previous && <span className="block">Hôm qua bỏ dở {workload.previous.abandoned}/{workload.previous.jobs}</span>}
+      </p>}
       <div className="mt-auto flex gap-1.5">
         <Link
           className={action + " flex-1 bg-primary text-primary-foreground"}
@@ -388,7 +397,7 @@ function MemberCard({
           <button type="button" className={action + " flex-1 border border-emerald-200 bg-emerald-50 text-emerald-800"} onClick={() => setAssign(true)}>
             <Plus size={15} /> Giao việc
           </button>
-          {assign && <AssignJobSheet person={id} name={name} day={day} onClose={() => setAssign(false)} />}
+          {assign && <AssignJobSheet workload={workload} person={id} name={name} day={day} onClose={() => setAssign(false)} />}
         </> :
           <Link
             className={
@@ -429,6 +438,14 @@ export default function TeamDayPage() {
   const [dutiesOpen, setDutiesOpen] = useState(false);
   const data = query.data;
   const day = data?.date ?? vnDateOf();
+  const { selectedOrganizationId: org } = useOrganization();
+  const load = useQuery({
+    queryKey: ["work-book", org, user?.id, user?.id, day],
+    enabled: !!org && !!user?.id && viewer.isOwner && day === vnDateOf(),
+    retry: false,
+    staleTime: 60000,
+    queryFn: async () => workBook.parse(await workRPC("work_book_v1", {p_org:org,p_day:day,p_user:user?.id})),
+  });
   return (
     <div className="min-h-dvh bg-slate-50">
       <div className="mx-auto max-w-[1080px] space-y-3 px-3 pb-20 pt-3 sm:px-4 sm:pt-5">
@@ -475,12 +492,14 @@ export default function TeamDayPage() {
               Chưa có quản lý trong danh sách hôm nay.
             </p>
           )}
+          {viewer.isOwner && <Link className="block rounded-xl bg-teal-800 p-3 text-center font-semibold text-white" to="/my-day/so-ngay">Điểm ngày, giải trình và cài đặt việc →</Link>}
           <div className="grid gap-3 md:grid-cols-2">
             {user &&
               data?.members.map((m) => (
                 <MemberCard
                   key={m.user.id}
                   member={m}
+                  workload={load.data?.people.find(x => x.id === m.user.id)?.load}
                   day={day}
                   me={user.id}
                   owner={viewer.isOwner}

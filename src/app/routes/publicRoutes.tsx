@@ -18,7 +18,7 @@
 //   được bằng giao diện. Đường tạo tài khoản duy nhất là edge function
 //   `admin-create-user` (có org + vai). Đừng thêm lại route này.
 import { Route } from "react-router-dom";
-import { Suspense } from "react";
+import { lazy, Suspense } from "react";
 import PublicRoute from "../../components/auth/PublicRoute";
 import Login from "../../pages/auth/Login";
 import {
@@ -33,8 +33,10 @@ import {
   QuaySoScreenPage,
 } from "../lazyPages";
 
+const CleaningPage = lazy(() => import("../../pages/my-day/CleaningPage"));
 export const publicRoutes = (
   <>
+    <Route path="/vs" element={<Suspense fallback={null}><CleaningPage /></Suspense>} />
     {/* ========================================
         PUBLIC ROUTES - Only for unauthenticated users
         ======================================== */}

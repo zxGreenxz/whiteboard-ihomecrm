@@ -142,6 +142,14 @@ describe("mọi url thông báo do SQL/edge phát ra phải resolve được (NO
   });
 });
 
+describe("Thông báo khung giờ Hôm nay", () => {
+  it("mở sổ cá nhân và bỏ tham số người khác", () => {
+    expect(resolveNotificationUrl("/my-day/so-ngay", NONE)).toBe("/my-day/so-ngay");
+    expect(resolveNotificationUrl("/my-day/so-ngay?person=x", ALL)).toBe("/my-day/so-ngay");
+    expect(resolveNotificationUrl("/my-day/so-ngay/x", ALL)).toBeNull();
+  });
+});
+
 describe("resolveNotificationUrl — cảnh báo Zalo mất kết nối", () => {
   it("/chat-zalo đi qua, bỏ param lạ; thiếu quyền chat_zalo thì về đích dự phòng", () => {
     expect(resolveNotificationUrl("/chat-zalo", ALL)).toBe("/chat-zalo");

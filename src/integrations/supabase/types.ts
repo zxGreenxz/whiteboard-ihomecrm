@@ -25479,6 +25479,20 @@ export type Database = {
         }
         Returns: Json
       }
+      crew_link_v1: {
+        Args: { p_crew: string; p_issue: boolean; p_org: string }
+        Returns: Json
+      }
+      crew_work_v1: {
+        Args: {
+          p_action: string
+          p_job?: string
+          p_note?: string
+          p_path?: string
+          p_token: string
+        }
+        Returns: Json
+      }
       current_profit_manager_id: {
         Args: Record<PropertyKey, never>
         Returns: string
@@ -33177,6 +33191,14 @@ export type Database = {
         Returns: boolean
       }
       work_ai_unread_v1: { Args: { p_org: string }; Returns: number }
+      work_book_v1: {
+        Args: { p_day: string; p_org: string; p_user?: string }
+        Returns: Json
+      }
+      work_record_v1: {
+        Args: { p_action: string; p_data: Json; p_org: string }
+        Returns: Json
+      }
       zalo_authorized_org_ids: { Args: { p_action: string }; Returns: string[] }
       zalo_backfill_crm_links: {
         Args: { p_account_id?: string }

@@ -96,6 +96,8 @@ export interface NotificationRoute {
 export const NOTIFICATION_URL_ALLOWLIST: readonly NotificationRoute[] = [
   // Ngày của tôi — App.tsx:380, KHÔNG bọc RequirePermission ⇒ đích dự phòng an toàn.
   { path: "/my-day", module: null },
+  // Mở sổ của người đang đăng nhập. Máy chủ kiểm lại quyền xem từng ngày.
+  { path: "/my-day/so-ngay", module: null },
   // Ba đích dưới chỉ ProtectedRoute. Thêm 21/10/2026 vì bấm push giờ cũng điều hướng
   // SPA qua bảng này (cầu nối service worker): thiếu chúng thì "Gửi thông báo thử"
   // (url '/') và nhắc "Việc của tôi" (url '/viec-cua-toi') bấm vào không đi đâu.

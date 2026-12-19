@@ -163,13 +163,16 @@ describe('v5_route_candidates — digest dưới service_role', () => {
   it('định nghĩa ĐANG SỐNG vẫn đọc bộ luật theo công ty của p_user (không quay lại 42501 dưới service_role)', () => {
     // Bản vá trên chỉ còn là lịch sử: thân sống được viết lại toàn bộ ở file dưới. Có file mới hơn định nghĩa lại
     // hàm thì phép kiểm này đỏ, buộc người viết đọc lại tính chất này trên thân mới.
-    const LIVE_ROUTE_FILE = 'supabase/migrations/20261218092728_tuyen_kiem_tra_doc_nguoi_phu_trach.sql';
+    const LIVE_ROUTE_FILE = 'supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql';
     const dir = 'supabase/migrations';
     const later = readdirSync(dir)
       .filter((f) => f.endsWith('.sql') && `${dir}/${f}` > LIVE_ROUTE_FILE)
       .filter((f) => /create\s+(?:or\s+replace\s+)?function\s+public\.v5_route_candidates\s*\(/i.test(readFileSync(`${dir}/${f}`, 'utf8')));
     expect(later).toEqual([]);
-    const live = readFileSync(LIVE_ROUTE_FILE, 'utf8');
+    const live = readFileSync(LIVE_ROUTE_FILE, 'utf8')
+      .split('CREATE OR REPLACE FUNCTION public.v5_route_candidates(p_user uuid)')[1].split('$function$;')[0];
+    expect(live).toContain("wk.on_site IS FALSE");
+    expect(live).toContain("j.held_reason IS NULL");
     expect(live).toContain('v_org uuid := app_private.v5_salary_org_of_user_v1(p_user);');
     expect(live).toContain('v_cfg JSONB := public.get_salary_v5_config(v_org);');
     expect(live.split(ANCHOR)).toHaveLength(1);
