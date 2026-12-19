@@ -67,12 +67,15 @@ const RoomDetailPage = () => {
   const assetsQuery=useRoomDetailAssets(id||'');
   const {data:assets=[]}=assetsQuery;
 
+  // Dùng cùng nguồn khách với thẻ hợp đồng. Khách bị ẩn không được thay bằng tên cũ trên hoá đơn.
+  const tenantNames = new Map(contractsQuery.isError ? [] : contracts.map(c => [c.id, c.tenant?.full_name]));
+
   if (isPhone) {
     return (
       <Suspense fallback={<LoadingState label="chi tiết căn hộ" variant="detail" rows={8} />}>
         <RoomDetailMobilePage key={id} onBack={goBack} roomQuery={roomQuery}
           contractsQuery={contractsQuery} tenantsQuery={tenantsQuery}
-          invoicesQuery={invoicesQuery} assetsQuery={assetsQuery} />
+          invoicesQuery={invoicesQuery} tenantNames={tenantNames} assetsQuery={assetsQuery} />
       </Suspense>
     );
   }
@@ -589,7 +592,7 @@ const RoomDetailPage = () => {
                         <TableCell className="font-medium">
                           {invoice.invoice_number || invoice.id.slice(0, 8)}
                         </TableCell>
-                        <TableCell>{invoice.contract?.tenant?.full_name || '-'}</TableCell>
+                        <TableCell>{(invoice.contract && tenantNames.get(invoice.contract.id)) || '-'}</TableCell>
                         <TableCell>{formatDate(invoice.due_date)}</TableCell>
                         <TableCell>{formatCurrency(invoice.total_amount)}</TableCell>
                         <TableCell>{getInvoiceStatusBadge(invoice.status)}</TableCell>

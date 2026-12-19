@@ -34,7 +34,7 @@ vi.mock("@/hooks/usePropertyDetailQueries", () => ({
   useRoomDetailAssets: () => query([{ id: "a1", name: "Bàn", quantity: 1, value: 0 }]),
   useRoomDetailInvoices: () => query([{
     id: "i1", invoice_number: "INV01", due_date: "2026-03-10", total_amount: 90000,
-    status: "PARTIAL_PAID", contract: { id: "c1" },
+    status: "PARTIAL_PAID", contract: { id: "c1", tenant: { full_name: "Tên cũ" } },
   }]),
 }));
 vi.mock("@/components/layout/MainLayout", () => ({ default: () => null }));
@@ -121,4 +121,7 @@ it("keeps basic details but hides contract, tenant and status if contract access
   await screen.findByRole("alert");
   expect(document.body.textContent).not.toMatch(/Trống|Đang thuê|HD01|Khách A/);
   expect(screen.getByText("25 m²")).toBeTruthy();
+  select("Hoá đơn");
+  const invoice = screen.getByRole("link", { name: /INV01/ });
+  expect(invoice.textContent).not.toMatch(/Tên cũ|Khách A/);
 });

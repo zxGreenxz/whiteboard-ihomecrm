@@ -21,10 +21,7 @@ export type RoomDetailInvoice = {
   due_date: string;
   total_amount: number;
   status: string;
-  contract: {
-    id: string;
-    tenant: { full_name: string } | null;
-  } | null;
+  contract: { id: string } | null;
 };
 
 export type RoomDetailTenant = {
@@ -120,7 +117,7 @@ export function useRoomDetailTenants(id: string) {
 // hermes-parity:end w2d-room-detail
 export function useRoomDetailInvoices(id:string){return useQuery({
  queryKey:['room-detail-invoices',id],enabled:!!id,meta:{feedback:'inline'},queryFn:async()=>{
- const {data,error}=await supabase.from('invoices').select('id,invoice_number,due_date,total_amount,status,contract:contracts!inner(id,room_id,tenant:tenants(full_name))').eq('contract.room_id',id).is('deleted_at',null).order('created_at',{ascending:false}).limit(50);
+ const {data,error}=await supabase.from('invoices').select('id,invoice_number,due_date,total_amount,status,contract:contracts!inner(id,room_id)').eq('contract.room_id',id).is('deleted_at',null).order('created_at',{ascending:false}).limit(50);
  if(error)throw error;return rows<RoomDetailInvoice>(data);
  }});}
 export function useRoomDetailAssets(id:string){return useQuery({

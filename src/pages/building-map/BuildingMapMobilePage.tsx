@@ -67,6 +67,7 @@ type EnrichedRoom = {
 export default function BuildingMapMobilePage() {
   const navigate = useNavigate();
   const { state } = useLocation();
+  const fromRoom = typeof state?.roomBuildingId === "string";
 
   const [selectedBuildingId, setSelectedBuildingId] = usePersistedState<string>("flt:building-map:buildingId", "");
   const [selectedFloor, setSelectedFloor] = usePersistedState<string>("flt:building-map:floor", "all");
@@ -165,7 +166,8 @@ export default function BuildingMapMobilePage() {
       <div className="cm-app">
         <div className="route route-anim">
           <div className="mtop">
-            <button className="mback" onClick={() => navigate("/")} aria-label="Về trang chủ">
+            <button className="mback" onClick={() => fromRoom ? navigate(-1) : navigate("/")}
+              aria-label={fromRoom ? "Quay lại căn hộ" : "Về trang chủ"}>
               <ArrowLeft />
             </button>
             <div className="mtitle">

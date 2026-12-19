@@ -35,6 +35,7 @@ interface Props {
   tenantsQuery: ReturnType<typeof useRoomDetailTenants>;
   assetsQuery: ReturnType<typeof useRoomDetailAssets>;
   invoicesQuery: ReturnType<typeof useRoomDetailInvoices>;
+  tenantNames: ReadonlyMap<string, string | undefined>;
 }
 
 const sections = [
@@ -88,7 +89,7 @@ function ContractPeriod({ contract }: { contract: RoomDetailContract }) {
 }
 
 export default function RoomDetailMobilePage({
-  roomQuery, contractsQuery, tenantsQuery, assetsQuery, invoicesQuery, onBack,
+  roomQuery, contractsQuery, tenantsQuery, assetsQuery, invoicesQuery, tenantNames, onBack,
 }: Props) {
   const [editing, setEditing] = useState(false);
   const { data: permissions } = useMyPermissions();
@@ -102,7 +103,6 @@ export default function RoomDetailMobilePage({
   const amenities = Array.isArray(room?.amenities)
     ? room.amenities.filter((a): a is string => typeof a === "string" && !!a.trim()) : [];
   const building = room?.building;
-  const names = new Map(contractsQuery.isError ? [] : contracts.map(c => [c.id, c.tenant?.full_name]));
   const showTitle = room && !roomQuery.isError;
 
   return <div className="cm-stage">
@@ -225,7 +225,7 @@ export default function RoomDetailMobilePage({
                     <strong className="cd-citem-code">{i.invoice_number || i.id.slice(0, 8)}</strong>
                     <span className="rd-tag" data-status={i.status}>{statuses[i.status] ?? i.status}</span>
                   </div>
-                  {i.contract && <p className="cd-citem-room">{names.get(i.contract.id) ?? i.contract.tenant?.full_name}</p>}
+                  {i.contract && tenantNames.get(i.contract.id) && <p className="cd-citem-room">{tenantNames.get(i.contract.id)}</p>}
                   <div className="cd-citem-range"><CalendarDays size={14} />Hạn trả {date(i.due_date)}</div>
                   <p className="cd-citem-price">{money(i.total_amount)}</p>
                 </Link>)}
