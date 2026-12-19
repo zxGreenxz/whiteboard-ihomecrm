@@ -60,6 +60,6 @@ export async function validateSaleContent(job, db, template, buildingId = null) 
   const batch = job.payload.sale_batch_fingerprint;
   const matchesBatch = batch == null || batch === (buildingId ? saleContentGuard(phong, template) : current).fingerprint;
   return current.fingerprint === guard.fingerprint && matchesBatch ? { ok: true } : {
-    ok: false, restartBatch: true, reason: 'STALE_SALE_CONTENT: phòng hoặc nội dung sale đã thay đổi; dừng và thu hồi đợt cũ',
+    ok: false, restartBatch: true, reason: 'STALE_SALE_CONTENT: phòng hoặc nội dung sale đã thay đổi; tạm dừng để đối chiếu từng tin',
   };
 }

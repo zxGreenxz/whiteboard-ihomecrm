@@ -122,6 +122,25 @@ describe('queue admission and delivery outcomes', () => {
     expect(state.writes[0].patch).toMatchObject({ last_error: 'PRESENCE_EXPIRED', result: { outcome: 'skipped' } });
     expect(state.calls).toEqual([]);
   });
+  it('chặn lệnh thu hồi tự động cũ, giữ lệnh thủ công và lệnh đã đối chiếu', async () => {
+    const api = connect();
+    api.undo = vi.fn();
+    const recall = { action: 'recall', target_msg_id: 'post' };
+    await processJob({ ...makeJob({ ...recall, sale_recall_batch: 'old' }), message_id: null });
+    expect(api.undo).not.toHaveBeenCalled();
+    expect(state.writes[0].patch.last_error).toContain('CANCELLED_AUTOMATION');
+    await processJob(makeJob({ ...recall, sale_recall_batch: 'new', sale_edit_v1: true }));
+    await processJob(makeJob(recall));
+    expect(api.undo).toHaveBeenCalledTimes(2);
+  });
+
+  it('gửi vạch ngăn sau phần chữ đã giữ lại và album mới', async () => {
+    const api = connect();
+    state.priorJobs = [{ status: 'sent' }];
+    await processJob(makeJob({ tu_dong: true, automation_request_key: 'refresh:b:conv:room:r1:divider',
+      sale_retained_parts: ['room:r1'] }));
+    expect(api.sendMessage).toHaveBeenCalledOnce();
+  });
   it.each([false,true])('dừng cả đợt khi danh sách đổi, cả sau khi chiếm tin (%s)', async claimed => {
     const api = connect();
     state.automationResults = [...(claimed ? [{ ok: true }] : []), { ok: false, restartBatch: true, reason: 'STALE_SALE_CONTENT' }];
