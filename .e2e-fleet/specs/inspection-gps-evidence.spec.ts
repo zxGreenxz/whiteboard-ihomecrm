@@ -248,6 +248,12 @@ test('bắt đầu FULL ở xa: bị chặn, nói còn cách bao xa; tới toà 
 
 // Mạng di động mất phản hồi sau khi đã nhận thân ảnh. Chỉ đăng nhập TEST thật.
 // Phiếu, tệp, ghi thưởng và ngày công bên dưới đều là dữ liệu giả của trình duyệt.
+test.afterEach(async ({ page }, info) => {
+  if (info.status !== info.expectedStatus && !page.isClosed()) {
+    await info.attach('Màn hình khi lỗi', { body: await page.screenshot(), contentType: 'image/png' });
+  }
+});
+
 for (const width of [390, 1280]) {
   test(`hoàn thành phiếu ở ${width}px: còn ảnh sau lỗi, gửi lại đúng ảnh, chỉ ghi một lần`, async ({ page, context }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -301,8 +307,12 @@ for (const width of [390, 1280]) {
       return fulfillJson(r, { Key: key });
     });
     await page.goto(APP_URL + '/tasks?job=' + job.id);
-    await page.getByRole('button', { name: 'Hoàn thành', exact: true }).click({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Chụp ảnh & hoàn thành' }).click();
+    const detail = page.getByRole('dialog').filter({ hasText: job.title });
+    await expect(detail).toBeVisible({ timeout: 30_000 });
+    await detail.getByRole('button', { name: 'Hoàn thành', exact: true }).click();
+    const capture = page.getByRole('button', { name: 'Chụp ảnh & hoàn thành' });
+    await expect(capture).toBeVisible();
+    await capture.click();
     await expect(page.getByText(/Trong phạm vi/)).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Chụp ảnh', exact: true }).click();
     const preview = page.getByAltText('Ảnh vừa chụp');
