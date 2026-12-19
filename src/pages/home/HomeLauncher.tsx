@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bell, Search, TrendingUp, Wallet, Building2 } from 'lucide-react';
+import { Bell, Search, TrendingUp, Wallet, Building2, X } from 'lucide-react';
 import { prefetchOnIntent } from '@/lib/prefetchIntent';
 import './homeLauncher.css';
 import { hideAppSplash } from '@/lib/appSplash';
@@ -17,20 +17,14 @@ import { usePrefetchHeavyPages } from '@/hooks/usePrefetchHeavyPages';
 import { useUnreadNotificationsCount } from '@/hooks/useNotifications';
 import { canUse } from '@/lib/permissionPages';
 import LauncherFavorites from './LauncherFavorites';
+import { lazyWithRetry } from '@/lib/lazyWithRetry';
+import { fmtShort } from './homeFormat';
+import { useHomeSearchState } from './useHomeSearchState';
+
+const HomeSearchPanel = lazyWithRetry(() => import('./HomeSearchPanel'));
 
 /** Số trên nút chuông trang chủ: cùng quy ước với chuông desktop (99+). */
 const nhanSoChuaDoc = (n: number): string => (n > 99 ? '99+' : String(n));
-
-// Rút gọn tiền cho ô hero: 18.4tr · 84.5tr · 1.2 tỷ (đồng bộ style Space Mono
-// của Thu tiền). Số nhỏ < 1.000 thì để nguyên.
-const fmtShort = (n: number): string => {
-  const x = Number(n) || 0;
-  const v = Math.abs(x);
-  if (v >= 1_000_000_000) return (x / 1_000_000_000).toFixed(1).replace(/\.0$/, '') + ' tỷ';
-  if (v >= 1_000_000) return (x / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'tr';
-  if (v >= 1_000) return Math.round(x / 1_000) + 'k';
-  return String(x);
-};
 
 const greetByHour = (): string => {
   const h = new Date().getHours();
@@ -91,13 +85,40 @@ const HomeLauncher = () => {
   const { data: user } = useAuth();
   const { data: profile } = useProfile();
   const { data: stats } = useDashboardStats(null);
-  const { data: perms, isLoading: permsLoading } = useMyPermissions();
+  const { data: perms, isLoading: permsLoading, isError: permsError } = useMyPermissions();
   const [animateIn] = useState(() => !enteredOnce());
   const superAdmin = useIsSuperAdmin();
   // Chuông chỉ hiện khi vào được /notifications (route bọc RequirePermission
   // notifications.view — thiếu quyền thì bấm vào bị đá ngược về chính trang này).
   const xemThongBao = !permsLoading && canUse(perms, 'notifications', 'view');
   const { data: soChuaDoc } = useUnreadNotificationsCount();
+
+  const search = useHomeSearchState();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const coNhomTimDuoc = permsLoading || permsError
+    || canUse(perms, 'rooms', 'view')
+    || canUse(perms, 'customers', 'view')
+    || canUse(perms, 'invoices', 'view');
+  const hienOTim = search.isOpen || coNhomTimDuoc;
+  const haBanPhim = () => searchInput.current?.blur();
+  const dongTim = () => {
+    haBanPhim();
+    search.close();
+  };
+
+  // Màn tìm đóng bằng nút Back/vuốt-back trong lúc ô còn focus: hạ bàn phím theo, nếu không
+  // bàn phím đứng trơ trên trang chủ và gõ thêm một phím lại mở màn tìm.
+  useEffect(() => {
+    if (!search.isOpen) searchInput.current?.blur();
+  }, [search.isOpen]);
+
+  // Thân trang chủ bị ẩn (display: none) trong lúc tìm, và trình duyệt bỏ vị trí cuộn của vùng bị
+  // ẩn. Ghi lại vị trí lúc còn hiện, trả lại ngay khi hiện lại — đóng màn tìm là về đúng chỗ cũ.
+  const homeBody = useRef<HTMLDivElement>(null);
+  const homeScrollTop = useRef(0);
+  useLayoutEffect(() => {
+    if (!search.isOpen && homeBody.current) homeBody.current.scrollTop = homeScrollTop.current;
+  }, [search.isOpen]);
 
   // Ẩn splash tức thì ngay khi launcher mount (skeleton bên dưới lo phần dữ liệu).
   useEffect(() => {
@@ -149,7 +170,7 @@ const HomeLauncher = () => {
     <div className="hl-stage">
       <div className="hl-app">
         <div className={animateIn ? 'route route-anim' : 'route'}>
-          <header className="home-hdr">
+          <header className={search.isOpen ? 'home-hdr is-search' : 'home-hdr'}>
             <div className="hh-top">
               <div className="hh-mark"><Building2 /></div>
               <div className="hh-greet">
@@ -172,13 +193,80 @@ const HomeLauncher = () => {
                 </Link>
               </div>
             </div>
-            <div className="hh-search">
-              <Search />
-              <span>Tìm phòng, khách, hoá đơn…</span>
-            </div>
+            {hienOTim ? (
+              <form
+                className="hh-searchbar"
+                role="search"
+                onSubmit={(e) => {
+                  // Kết quả đã hiện theo từng phím; «Tìm» trên bàn phím chỉ còn việc hạ bàn phím.
+                  e.preventDefault();
+                  haBanPhim();
+                }}
+              >
+                <div className="hh-search">
+                  <label htmlFor="home-search"><Search aria-hidden="true" /></label>
+                  <input
+                    id="home-search"
+                    ref={searchInput}
+                    type="search"
+                    inputMode="search"
+                    enterKeyHint="search"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={80}
+                    aria-label="Tìm phòng, khách, hoá đơn"
+                    placeholder="Tìm phòng, khách, hoá đơn…"
+                    value={search.text}
+                    onChange={(e) => { search.open(); search.setText(e.target.value); }}
+                    onFocus={search.open}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+                      e.preventDefault();
+                      dongTim();
+                    }}
+                  />
+                  {search.text !== '' ? (
+                    <button
+                      type="button"
+                      className="hh-search-clear"
+                      aria-label="Xoá chữ đang tìm"
+                      onClick={() => {
+                        search.setText('');
+                        searchInput.current?.focus();
+                      }}
+                    >
+                      <X />
+                    </button>
+                  ) : null}
+                </div>
+                {search.isOpen ? (
+                  <button type="button" className="hh-search-cancel" onClick={dongTim}>Huỷ</button>
+                ) : null}
+              </form>
+            ) : null}
           </header>
 
-          <div className="home-body">
+          {search.isOpen ? (
+            <Suspense fallback={<div className="hs-panel" aria-busy="true" />}>
+              <HomeSearchPanel
+                text={search.text}
+                query={search.query}
+                onDismissKeyboard={haBanPhim}
+                onNavigate={search.saveBeforeLeaving}
+              />
+            </Suspense>
+          ) : null}
+
+          <div
+            className="home-body"
+            ref={homeBody}
+            hidden={search.isOpen}
+            onScroll={(e) => {
+              if (!e.currentTarget.hidden) homeScrollTop.current = e.currentTarget.scrollTop;
+            }}
+          >
             <InstallHint />
             <div className="hero">
               <div className="hero-card rev">

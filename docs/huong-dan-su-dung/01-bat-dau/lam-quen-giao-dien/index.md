@@ -63,7 +63,9 @@ Menu được lọc theo capability chính xác, ví dụ `buildings.view`, `roo
 
 ## Giao diện điện thoại
 
-Trang `/` trên điện thoại là màn hình chính: lời chào và tên bạn, nút chuông và ảnh đại diện (mở Tài khoản), ô tìm kiếm **Tìm phòng, khách, hoá đơn…**, hai thẻ **THU THÁNG NÀY** và **CÔNG NỢ**, rồi lưới ô chức năng chia nhóm.
+Trang `/` trên điện thoại là màn hình chính: lời chào và tên bạn, nút chuông và ảnh đại diện (mở Tài khoản), ô tìm kiếm **Tìm phòng, khách, hoá đơn…**, hai thẻ **THU THÁNG NÀY** và **CÔNG NỢ**, mục **Hay dùng** và lưới ô chức năng chia nhóm.
+
+Chạm **Tìm phòng, khách, hoá đơn…** rồi gõ số phòng (ví dụ `101`), tên hoặc số điện thoại khách, hay mã hoá đơn. Nếu nhiều toà có cùng số phòng, gõ thêm tên toà. Kết quả hiện theo quyền xem của bạn. Chạm một dòng để mở chi tiết, dùng nút quay lại của trình duyệt để trở về kết quả, hoặc chạm **Huỷ** để đóng tìm kiếm.
 
 ![Màn hình chính điện thoại: thẻ Thu tháng này, Công nợ và nhóm Vận hành, Khách hàng & Hợp đồng](./images/buoc-03-mobile-home.webp)
 
