@@ -8,7 +8,7 @@ import { StorageImage } from '@/components/ui/storage-image';
 // — không fork pipeline (US-2.1). Gate chấm TẠI TOÀ, fail = gain-framing.
 // Dwell = đồng hồ THẬT từ lúc bấm Kiểm tra (server chốt, FE hiển thị live);
 // mỗi mục chụp KHÔNG giới hạn ảnh — mục đã ✓ vẫn bấm chụp bổ sung được.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Camera, Check, MapPin, RefreshCw, ShieldAlert, Wrench } from "lucide-react";
@@ -21,10 +21,8 @@ import {
   fullStartBlockCopy,
   groupChecklist,
   locateForFullStart,
-  START_GPS_CACHE_MS,
   startCheckNote,
   type FullStartBlock,
-  type StartLocation,
 } from "@/lib/inspectionStart";
 import {
   fetchGeoOkCount,
@@ -74,38 +72,44 @@ export default function InspectionRunner({
   const [uploadedPhoto, setUploadedPhoto] = useState<string | null>(null);
   const [unknownOutcome, setUnknownOutcome] = useState(false);
   const [noteError, setNoteError] = useState(false);
-  /** FULL: đang lấy vị trí trước khi gửi lệnh bắt đầu (máy chủ tự đo khoảng cách tới toà). */
+  const finishJob = useRef<ReturnType<typeof locateForFullStart> | null>(null);
+  const [finishError, setFinishError] = useState("");
+  const [clockBase, setClockBase] = useState(0);
+  /** Đang lấy vị trí trước khi gửi lệnh bắt đầu (máy chủ tự đo khoảng cách tới toà). */
   const [locating, setLocating] = useState(false);
-  /** Máy chủ từ chối bắt đầu FULL vì vị trí — lỗi xác định, không phải "chưa rõ kết quả". */
+  /** Máy chủ từ chối bắt đầu vì vị trí — lỗi xác định, không phải "chưa rõ kết quả". */
   const [startBlock, setStartBlock] = useState<FullStartBlock | null>(null);
   /** Tăng khi bấm Thử lại: lấy vị trí mới (bỏ toạ độ cũ) rồi gửi lại. */
   const [startAttempt, setStartAttempt] = useState(0);
 
   useEffect(() => {
-    if (!open) { setSess(null); setSlotCounts({}); setMissing(null); setHasIssue(false); setIssueNote(""); setGeoOkCount(null); setFeedback(""); setUploadedPhoto(null); setUnknownOutcome(false); setNoteError(false); setLocating(false); setStartBlock(null); setStartAttempt(0); return; }
+    setFinishError("");
+    setBusy(false);
+    setSess(null);
+    if (!open) { setSlotCounts({}); setMissing(null); setHasIssue(false); setIssueNote(""); setGeoOkCount(null); setFeedback(""); setUploadedPhoto(null); setUnknownOutcome(false); setNoteError(false); setLocating(false); setStartBlock(null); setStartAttempt(0); return; }
     let cancelled = false;
     let cancelLocate = () => {};
     const run = async () => {
-      let location: StartLocation | null = null;
-      if (type === "FULL") {
-        setLocating(true);
-        // Thử lại: bỏ cả toạ độ app đang nhớ lẫn toạ độ trình duyệt còn giữ, đo lại tại chỗ.
-        const job = locateForFullStart(startAttempt > 0 ? { maxCacheAgeMs: 0, maximumAgeMs: 0 } : { maxCacheAgeMs: START_GPS_CACHE_MS });
-        cancelLocate = job.cancel;
-        location = await job.promise;
-        if (cancelled) return;
-        setLocating(false);
-      }
+      setLocating(true);
+      const job = locateForFullStart({ maxCacheAgeMs: 0, maximumAgeMs: 0 });
+      cancelLocate = job.cancel;
+      const location = await job.promise;
+      if (cancelled) return;
+      setLocating(false);
       try {
         const s = await startM.mutateAsync({ buildingId, type, pairedIncomeExpenseId, location });
         if (cancelled) return;
         setStartBlock(null);
+        const received = Date.now();
+        setClockBase(received);
+        setNowTs(received);
         setSess(s);
         setSlotCounts(s.slot_counts ?? {});
-        setGeoOkCount(await fetchGeoOkCount(s.session_id).catch(() => {
+        const count = await fetchGeoOkCount(s.session_id).catch(() => {
           // null means unverified: the persistent alert below offers a read-only retry; it never means zero photos.
           return null;
-        })); // resume phiên dở: biết ngay còn thiếu vị trí không
+        });
+        if (!cancelled) setGeoOkCount(count);
       } catch (error) {
         if (cancelled) return;
         const block = fullStartBlock(error);
@@ -114,14 +118,19 @@ export default function InspectionRunner({
       }
     };
     void run();
-    return () => { cancelled = true; cancelLocate(); };
+    return () => {
+      cancelled = true;
+      cancelLocate();
+      finishJob.current?.cancel();
+      finishJob.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, buildingId, type, startAttempt]);
 
-  // Đồng hồ dwell live: tick 15s để "đã ở X phút / còn Y phút" tự chạy, không cần bấm lại
+  // Đồng hồ dwell live: tick mỗi giây để "đã ở X phút / còn Y phút" tự chạy, không cần bấm lại
   useEffect(() => {
     if (!open || !sess || sess.type !== "FULL") return;
-    const t = setInterval(() => setNowTs(Date.now()), 15_000);
+    const t = setInterval(() => setNowTs(Date.now()), 1_000);
     return () => clearInterval(t);
   }, [open, sess]);
 
@@ -133,12 +142,8 @@ export default function InspectionRunner({
   const startNote = startCheckNote(sess?.start_check ?? undefined);
   const blockCopy = startBlock ? fullStartBlockCopy(startBlock) : null;
 
-  // Dwell hiển thị = max(dwell server đã chốt, now - started_at) — khớp cách server chấm
-  const dwellLiveSec = useMemo(() => {
-    if (!sess) return 0;
-    const fromStart = sess.started_at ? Math.floor((nowTs - new Date(sess.started_at).getTime()) / 1000) : 0;
-    return Math.min(Math.max(sess.dwell_seconds, fromStart, 0), 900);
-  }, [sess, nowTs]);
+  // Lấy số giây từ máy chủ làm gốc, tránh lệch đồng hồ giữa điện thoại và máy chủ.
+  const dwellLiveSec = (sess?.dwell_seconds ?? 0) + Math.max(0, Math.floor((nowTs - clockBase) / 1000));
   const dwellRemainMin = sess ? Math.max(0, Math.ceil((sess.reqs.dwell_min_seconds - dwellLiveSec) / 60)) : 0;
 
   // Banner "còn thiếu" cập nhật LIVE theo việc vừa làm: dwell đếm lùi theo giờ
@@ -209,15 +214,24 @@ export default function InspectionRunner({
   };
 
   const handleComplete = async () => {
-    if (!sess || unknownOutcome) return;
+    if (!sess || unknownOutcome || busy || finishJob.current) return;
     if (hasIssue && !issueNote.trim()) { setNoteError(true); void focusFirstError({issueNote:"Mô tả vấn đề cần sửa chữa."}); return; }
     setNoteError(false);
+    setFinishError("");
     setBusy(true);
+    const job = locateForFullStart({ maxCacheAgeMs: 0, maximumAgeMs: 0 });
+    finishJob.current = job;
+    setLocating(true);
     try {
+      const location = await job.promise;
+      if (finishJob.current !== job) return;
+      setLocating(false);
       const res = await completeM.mutateAsync({
+        location,
         sessionId: sess.session_id,
         conditionNote: hasIssue && issueNote.trim() ? issueNote.trim() : "OK",
       });
+      if (finishJob.current !== job) return;
       if (res.status === "passed" || res.status === "quick_done") {
         const t = res.tick;
         if (res.message === 'Phiên đã đóng trước đó') {
@@ -230,22 +244,33 @@ export default function InspectionRunner({
                 : `Đã hoàn tất kiểm tra tòa ${buildingName} và ghi nhận ngày công.`
             : res.status === 'quick_done' ? v5Copy.quickCheckDone
               : `Đã hoàn tất kiểm tra tòa ${buildingName}. Chưa xác nhận thêm ngày công từ phiên này.`;
-          toast.success(res.spawned_job_id ? `${resultMessage} Đã tạo công việc sửa chữa ${res.spawned_job_id}.` : resultMessage, {duration:6000});
+          const namedResult = resultMessage.includes(buildingName) ? resultMessage : `${buildingName} · ${resultMessage}`;
+          toast.success(res.spawned_job_id ? `${namedResult} Đã tạo công việc sửa chữa ${res.spawned_job_id}.` : namedResult, {duration:6000});
         }
         onDone?.();
         onOpenChange(false);
       } else if (res.status === "presence") {
         setMissing(res.missing ?? []);
-        toast.info(v5Copy.presenceSaved, { duration: 6000 });
+        toast.info(`${buildingName} · ${v5Copy.presenceSaved}`, { duration: 6000 });
       } else {
         setFeedback("Chưa xác nhận được trạng thái hoàn tất của phiên kiểm tra. Giữ phiên này và kiểm tra ngày công trước khi thao tác tiếp.");
         setUnknownOutcome(true);
       }
     } catch (error) {
+      if (finishJob.current !== job) return;
+      const block = fullStartBlock(error);
+      if (block) {
+        setFinishError(block.message || fullStartBlockCopy(block).body);
+        return;
+      }
       setFeedback(actionErrorMessage(error, "Chưa xác nhận được kết quả hoàn tất phiên kiểm tra"));
       setUnknownOutcome(true);
     } finally {
-      setBusy(false);
+      if (finishJob.current === job) {
+        finishJob.current = null;
+        setBusy(false);
+        setLocating(false);
+      }
     }
   };
 
@@ -267,7 +292,7 @@ export default function InspectionRunner({
         <DialogContent aria-describedby={undefined} className="max-w-md max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
-              {type === "FULL" ? "Kiểm tra nhà" : "Check nhanh"} · {buildingName}
+              {type === "FULL" ? "Kiểm tra nhà" : "Kiểm tra nhanh"} · {buildingName}
             </DialogTitle>
           </DialogHeader>
 
@@ -302,7 +327,9 @@ export default function InspectionRunner({
             <div className="space-y-3">
               <div className="text-xs text-muted-foreground">
                 Cần ≥{type === "QUICK" ? 2 : sess.reqs.photos_min} ảnh
-                {type === "FULL" && <> · tại toà ≥{Math.round(sess.reqs.dwell_min_seconds / 60)} phút (đã ở {Math.floor(dwellLiveSec / 60)}p)</>}
+                {type === "FULL" && <> · tại toà ≥{Math.round(sess.reqs.dwell_min_seconds / 60)} phút (đã ở {Math.floor(dwellLiveSec / 60)} phút {dwellLiveSec % 60} giây)</>}
+                {type === "QUICK" && " · Không cần chờ"}
+                <p>Hãy ở đúng tòa khi bấm Hoàn tất để xác nhận vị trí.</p>
                 {" · "}đã chụp {sess.photos_count} ảnh · {doneCount}/{sess.checklist.length} mục
                 {geoOkCount !== null && geoOkCount > 0 && <> · <span className="text-emerald-600">{geoOkCount} ảnh có vị trí ✓</span></>}
               </div>
@@ -424,9 +451,14 @@ export default function InspectionRunner({
                 </div>
               )}
 
+              {finishError && (
+                <p role="alert" data-testid="finish-location-error" className="rounded-lg border border-amber-400 p-3 text-sm">
+                  <strong>{buildingName} · Chưa hoàn tất.</strong> {finishError} Ảnh đã ghi nhận vẫn được giữ.
+                </p>
+              )}
               <div className="flex items-center gap-2 pt-1">
                 <Button className="flex-1" disabled={busy || unknownOutcome} onClick={handleComplete}>
-                  Hoàn tất
+                  {locating ? "Đang kiểm tra vị trí…" : "Hoàn tất"}
                 </Button>
                 <Button variant="ghost" size="sm" disabled={busy || unknownOutcome} onClick={reportDevice} title="GPS/máy trục trặc">
                   <ShieldAlert className="h-4 w-4" />

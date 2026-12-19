@@ -24051,7 +24051,14 @@ export type Database = {
         Returns: Json
       }
       complete_inspection: {
-        Args: { p_condition_note?: string; p_session: string }
+        Args: {
+          p_accuracy_m?: number
+          p_condition_note?: string
+          p_gps_state?: string
+          p_lat?: number
+          p_lng?: number
+          p_session: string
+        }
         Returns: Json
       }
       complete_job_v1: {

@@ -10,9 +10,9 @@ describe('day and inspection feedback source',()=>{
  it.each([['day',useMyDaySummary],['missions',useMyMissions],['pending leaves',usePendingLeaveRequests],['open inspections',()=>useMyOpenInspections('2026-09-30','u')]])('rejects an unconfirmed %s source instead of empty or pending',async(_,hook)=>{await expect(read(hook())).rejects.toThrow();});
  it('does not convert a missing exact photo count to zero',async()=>{await expect(fetchGeoOkCount('s')).rejects.toThrow();});
  it.each([
-  ['start',useStartInspection,{buildingId:'b',type:'FULL'}],
+  ['start',useStartInspection,{buildingId:'b',type:'FULL',location:{state:'denied',fix:null}}],
   ['photo',useSubmitInspectionPhoto,{sessionId:'s',slot:'gps',storagePath:'path',sha256:'hash',lat:null,lng:null}],
-  ['complete',useCompleteInspection,{sessionId:'s',conditionNote:'OK'}],
+  ['complete',useCompleteInspection,{sessionId:'s',conditionNote:'OK',location:{state:'denied',fix:null}}],
   ['device report',useReportDeviceIssue,{sessionId:'s',reason:'GPS'}],
   ['leave request',useRequestLeaveRange,{from:'2026-11-20',to:'2026-11-23'}],
   ['leave batch decision',useApproveLeaveBatch,{user:'u',dates:['2026-11-20'],approve:true}],
@@ -85,7 +85,7 @@ it('still rejects a negative Sunday point balance',async()=>{
 });
 it('preserves a confirmed completion without claiming a new day tick from a closed-session replay',async()=>{
  m.rpc.mockResolvedValue({data:{status:'passed',message:'Phiên đã đóng trước đó'},error:null});
- expect(await mutate(useCompleteInspection(),{sessionId:'s',conditionNote:'OK'})).toMatchObject({status:'passed',message:'Phiên đã đóng trước đó'});
+ expect(await mutate(useCompleteInspection(),{sessionId:'s',conditionNote:'OK',location:{state:'denied',fix:null}})).toMatchObject({status:'passed',message:'Phiên đã đóng trước đó'});
 });
 
 it.each([useStartInspection,useSubmitInspectionPhoto,useCompleteInspection,useReportDeviceIssue,useRequestLeaveRange,useApproveLeaveBatch])('form-owned day mutation suppresses the global fallback notification',hook=>{expect((hook() as unknown as {meta?:{handlesFeedback:boolean}}).meta?.handlesFeedback).toBe(true);});

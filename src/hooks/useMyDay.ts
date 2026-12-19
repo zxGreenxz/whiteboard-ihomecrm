@@ -7,7 +7,7 @@ import { batBuoc } from "@/lib/queryGuard";
 import { z } from 'zod';
 import { financialReadRows } from '@/lib/financialReadValidation';
 import { leaveMonths, leaveWorkDays } from '@/lib/leaveDates';
-import { isMissingStartSignature, startInspectionArgs, type StartCheck, type StartLocation } from '@/lib/inspectionStart';
+import { inspectionLocationArgs, startInspectionArgs, type StartCheck, type StartLocation } from '@/lib/inspectionStart';
 
 const dayCount = z.number().int().nonnegative();
 const dayAmount = z.number().finite();
@@ -333,11 +333,11 @@ export interface InspectionSessionState {
   };
   photos_count: number;
   dwell_seconds: number;
-  /** Lúc bấm "Kiểm tra" lần đầu trong ngày — đồng hồ dwell chạy từ đây (server trả). */
+  /** Lúc máy chủ xác nhận vị trí bắt đầu — đồng hồ dwell chạy từ đây (server trả). */
   started_at?: string;
   /** Số ảnh đã chụp theo từng mục (resume phiên dở hiển thị đúng). */
   slot_counts?: Record<string, number>;
-  /** Kết quả máy chủ kiểm vị trí lúc bắt đầu FULL (null với QUICK/phiên cũ). */
+  /** Kết quả máy chủ kiểm vị trí lúc bắt đầu (null với phiên cũ). */
   start_check?: StartCheck | null;
 }
 
@@ -380,12 +380,8 @@ export function useMyOpenInspections(today?: string, userId?: string) {
 export function useStartInspection() {
   return useMutation({
     meta: {handlesFeedback:true},
-    mutationFn: async (args: { buildingId: string; type: "FULL" | "QUICK"; pairedIncomeExpenseId?: string; location?: StartLocation | null }) => {
-      let { data, error } = await rpc("start_inspection", startInspectionArgs(args));
-      // Máy chủ chưa áp migration nhận vị trí: gọi lại đúng ba tham số cũ.
-      if (error && args.location && isMissingStartSignature(error)) {
-        ({ data, error } = await rpc("start_inspection", startInspectionArgs({ ...args, location: null })));
-      }
+    mutationFn: async (args: { buildingId: string; type: "FULL" | "QUICK"; pairedIncomeExpenseId?: string; location: StartLocation }) => {
+      const { data, error } = await rpc("start_inspection", startInspectionArgs(args));
       if (error) throw error;
       const result = inspectionStartReceipt.parse(data) as InspectionSessionState;
       if(result.type!==args.type)throw new TypeError("Chưa xác nhận được đúng loại phiên kiểm tra.");
@@ -438,10 +434,11 @@ export function useCompleteInspection() {
   const qc = useQueryClient();
   return useMutation({
     meta: {handlesFeedback:true},
-    mutationFn: async (args: { sessionId: string; conditionNote: string }) => {
+    mutationFn: async (args: { sessionId: string; conditionNote: string; location: StartLocation }) => {
       const { data, error } = await rpc("complete_inspection", {
         p_session: args.sessionId,
         p_condition_note: args.conditionNote,
+        ...inspectionLocationArgs(args.location),
       });
       if (error) throw error;
       return inspectionCompleteReceipt.parse(data);

@@ -76,7 +76,7 @@ const session = {
     { key: 'tu_dien', label: 'Tủ điện tổng / CB', required: true, done: false },
     { key: 'pccc', label: 'PCCC — bình + lối thoát', required: true, done: false },
   ],
-  reqs: { rooms: 12, size_idx: 1, photos_min: 5, dwell_min_seconds: 720 },
+  reqs: { rooms: 12, size_idx: 1, photos_min: 5, dwell_min_seconds: 600 },
   photos_count: 0,
   dwell_seconds: 0,
   started_at: new Date().toISOString(),
@@ -92,10 +92,10 @@ async function fulfillJson(route: Route, value: unknown) {
   await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(value) });
 }
 
-async function loginAt(page: Page) {
-  const user = credentials('quanly');
+async function loginAt(page: Page, who: 'quanly' | 'sysadmin' = 'quanly') {
+  const user = credentials(who);
   await page.goto(`${APP_URL}/login`);
-  await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(process.env.FLEET_EMAIL_QUANLY || user.email);
+  await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(user.email);
   await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(user.pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 45_000 });
@@ -181,7 +181,7 @@ test('có vị trí trong bán kính: phiên hiện "1 ảnh có vị trí ✓",
   expect(appErrors(consoleErrors), `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
 });
 
-// Bắt đầu FULL phải đứng tại toà (migration 20261217163902, cờ full_start_gps_required bật).
+// Khi mở và khi bấm hoàn tất phải lấy vị trí mới. Mọi lệnh ghi đều mô phỏng.
 // Máy chủ tự đo khoảng cách; ở đây giả lời từ chối của máy chủ để kiểm phần màn hình.
 const sessionFloors = {
   ...session,
@@ -237,13 +237,67 @@ test('bắt đầu FULL ở xa: bị chặn, nói còn cách bao xa; tới toà 
   await expect(floors).toContainText('0/3');
   await expect(page.getByRole('region', { name: 'Mục ngẫu nhiên hôm nay' })).toContainText('Đồng hồ điện từng phòng');
 
+  await expect(page.getByText(/tại toà ≥10 phút/)).toBeVisible();
+  const finishes: Record<string, unknown>[] = [];
+  await page.route(RPC('complete_inspection'), async (route) => {
+    finishes.push(route.request().postDataJSON() as Record<string, unknown>);
+    if (finishes.length === 1) {
+      await route.fulfill({
+        status: 400, contentType: 'application/json',
+        body: JSON.stringify({ code: 'P0001', hint: 'full_start_location',
+          message: 'Bạn đang cách tòa 1112 m. Hãy đến trong phạm vi 70 m rồi thử lại.',
+          details: JSON.stringify({ reason: 'out_of_range', distance_m: 1112, radius_m: 70, accuracy_m: 12 }) }),
+      });
+      return;
+    }
+    await fulfillJson(route, { status: 'presence', missing: ['Ở lại thêm 10 phút nữa'] });
+  });
+  await context.setGeolocation({ latitude: BUILDING.lat + 0.01, longitude: BUILDING.lng, accuracy: 12 });
+  const finish = page.getByRole('button', { name: 'Hoàn tất', exact: true });
+  await finish.click();
+  await expect(page.getByTestId('finish-location-error')).toContainText(BUILDING.name);
+  await expect(page.getByTestId('finish-location-error')).toContainText('1112 m');
+  expect(finishes[0]).toMatchObject({ p_session: sessionFloors.session_id, p_gps_state: 'ok', p_accuracy_m: 12 });
+  expect(Number(finishes[0]!.p_lat)).toBeCloseTo(BUILDING.lat + 0.01, 5);
+
   // Không tràn ngang ở khổ hẹp nhất đang hỗ trợ.
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 800 });
     const overflow = await page.getByRole('dialog').evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow, `tràn ngang ở ${width}px`).toBeLessThanOrEqual(0);
   }
+  await context.setGeolocation({ latitude: BUILDING.lat, longitude: BUILDING.lng, accuracy: 9 });
+  await finish.click();
+  await expect(page.getByTestId('finish-location-error')).toHaveCount(0);
+  await expect(page.getByText(/Ở lại thêm 10 phút nữa/)).toBeVisible();
+  expect(finishes).toHaveLength(2);
+  expect(Number(finishes[1]!.p_lat)).toBeCloseTo(BUILDING.lat, 5);
+  expect(bodies).toHaveLength(2);
   expect(appErrors(consoleErrors), `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+});
+
+test('chủ xem đúng thời gian, GPS và lượt cũ mở từ xa trên điện thoại và máy tính', async ({ page }) => {
+  const errors = trackConsoleErrors(page);
+  await loginAt(page, 'sysadmin');
+  await page.route('**/rest/v1/inspection_sessions?*', (route) => fulfillJson(route, [{
+    ...session, id: session.session_id, status: 'presence', start_geofence_status: 'out_of_range',
+    dwell_seconds: 900, buildings: { name: 'Tòa mẫu GPS' }, building_id: BUILDING_ID, user_id: null,
+  }]));
+  await page.goto(`${APP_URL}/reports/coverage`);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.getByRole('tab', { name: 'Nhật ký KT' }).click();
+    const old = page.getByRole('button', { name: /Tòa mẫu GPS/ });
+    await expect(old).toContainText('Chưa xác nhận có mặt');
+    await expect(old).not.toContainText('ở 15:00');
+    await page.getByRole('tab', { name: 'Cài đặt v5' }).click();
+    const panel = page.getByTestId('full-inspection-settings');
+    await expect(panel).toContainText('Kiểm tra nhanh không cần chờ');
+    await expect(panel.locator('tbody tr td:last-child')).toHaveText(['10', '10', '10']);
+    await expect(panel.getByRole('switch')).toHaveCount(0);
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  expect(appErrors(errors)).toEqual([]);
 });
 
 // Mạng di động mất phản hồi sau khi đã nhận thân ảnh. Chỉ đăng nhập TEST thật.

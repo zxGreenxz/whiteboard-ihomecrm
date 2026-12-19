@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2139,
   "soFileDocBangFs": 544,
-  "tongLoiGoi": 1485,
+  "tongLoiGoi": 1487,
   "khongPhanLoaiDuoc": 648,
   "theoLoai": {
     "ma-nguon": {
@@ -1320,6 +1320,14 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "src/lib/__tests__/inspectionFloorRules.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 3
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/invoiceRentSupportMigration.test.ts",
@@ -3750,14 +3758,6 @@
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/inspectionFloorRules.test.ts",
-      "soGoi": 1,
-      "loai": {
-        "sql": 1
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/inspectionPhotoLockMigration.test.ts",

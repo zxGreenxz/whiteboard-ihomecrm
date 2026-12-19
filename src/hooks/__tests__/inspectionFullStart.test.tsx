@@ -119,26 +119,41 @@ describe('InspectionRunner — bắt đầu FULL theo vị trí', () => {
     expect(screen.queryByTestId('full-start-block')).toBeNull();
   });
 
-  it('QUICK không gửi vị trí và không chờ định vị', async () => {
+  it('QUICK gửi cả trạng thái khi không có GPS', async () => {
     routeRpc(() => ({ data: { ...session, type: 'QUICK', checklist: [{ key: 'pccc', label: 'PCCC', required: true, done: false }], start_check: null }, error: null }));
     render(<InspectionRunner open onOpenChange={h.close} buildingId="building-demo" buildingName="Toà Demo" type="QUICK" />, { wrapper });
     await screen.findByRole('button', { name: 'Hoàn tất' });
     const startCall = h.rpc.mock.calls.find((c) => c[0] === 'start_inspection')!;
-    expect(startCall[1]).toEqual({ p_building: 'building-demo', p_type: 'QUICK', p_paired_income_expense_id: null });
+    expect(startCall[1]).toMatchObject({ p_building: 'building-demo', p_type: 'QUICK', p_gps_state: 'unavailable', p_lat: null });
   });
 });
 
 describe('useStartInspection qua màn kiểm tra', () => {
-  it('máy chủ chưa nhận tham số vị trí (PGRST202) thì gọi lại đúng ba tham số cũ', async () => {
-    let calls = 0;
-    routeRpc((args) => (++calls === 1 ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }
-      : ('p_lat' in args ? { data: null, error: { code: 'PGRST202' } } : { data: session, error: null })));
+  it('không tự thử lại bằng lệnh không có vị trí khi máy chủ báo PGRST202', async () => {
+    routeRpc(() => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }));
     render(<InspectionRunner open onOpenChange={h.close} buildingId="building-demo" buildingName="Toà Demo" type="FULL" />, { wrapper });
-    await screen.findByRole('button', { name: 'Hoàn tất' });
-    const starts = h.rpc.mock.calls.filter((c) => c[0] === 'start_inspection').map((c) => c[1] as Record<string, unknown>);
-    expect(starts).toHaveLength(2);
-    expect(starts[0]).toHaveProperty('p_gps_state', 'unavailable');
-    expect(starts[1]).toEqual({ p_building: 'building-demo', p_type: 'FULL', p_paired_income_expense_id: null });
+    await screen.findByText('Chưa xác nhận được phiên kiểm tra.');
+    expect(h.rpc.mock.calls.filter((c) => c[0] === 'start_inspection')).toHaveLength(1);
+  });
+  it.each(['FULL', 'QUICK'] as const)('%s đo lại khi hoàn tất và cho thử lại sau lỗi GPS', async (type) => {
+    const calls: Record<string, unknown>[] = [];
+    h.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'start_inspection') return { data: { ...session, type }, error: null };
+      if (fn === 'complete_inspection') {
+        calls.push(args);
+        return { data: null, error: far };
+      }
+      return { data: { enabled: true, radius_m: 70 }, error: null };
+    });
+    render(<InspectionRunner open onOpenChange={h.close} buildingId="building-demo" buildingName="Toà Demo" type={type} />, { wrapper });
+    const button = await screen.findByRole('button', { name: 'Hoàn tất' });
+    for (const n of [1, 2]) {
+      fireEvent.click(button);
+      expect((await screen.findByTestId('finish-location-error')).textContent).toContain('Toà Demo');
+      expect(calls).toHaveLength(n);
+      expect(calls[n-1]).toMatchObject({ p_gps_state: 'unavailable', p_lat: null, p_lng: null });
+      expect(h.close).not.toHaveBeenCalled();
+    }
   });
 });
 

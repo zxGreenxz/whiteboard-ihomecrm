@@ -55,7 +55,7 @@ export function getCachedGpsFix(
   maxAgeMs: number = GPS_CACHE_MAX_AGE_MS,
   now: number = Date.now(),
 ): GpsFix | null {
-  if (!lastFix) return null;
+  if (!lastFix || maxAgeMs <= 0) return null;
   return now - lastFix.at <= maxAgeMs ? lastFix : null;
 }
 

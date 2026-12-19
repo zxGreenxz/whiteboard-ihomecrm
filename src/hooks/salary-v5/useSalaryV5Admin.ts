@@ -38,6 +38,7 @@ export interface InspectionSessionRow {
   session_date: string;
   started_at: string | null;
   ended_at: string | null;
+  start_geofence_status: string | null;
   dwell_seconds: number | null;
   condition_note: string | null;
   fail_reasons: string[] | null;
@@ -154,7 +155,7 @@ export function useV5InspectionLog(dateFrom: string, dateTo: string) {
       const { data, error } = await supabase
         .from("inspection_sessions")
         .select(
-          "id, user_id, building_id, type, status, session_date, started_at, ended_at, dwell_seconds, condition_note, fail_reasons, photos_count, buildings(name)",
+          "id, user_id, building_id, type, status, session_date, started_at, ended_at, start_geofence_status, dwell_seconds, condition_note, fail_reasons, photos_count, buildings(name)",
         )
         .gte("session_date", dateFrom)
         .lte("session_date", dateTo)
