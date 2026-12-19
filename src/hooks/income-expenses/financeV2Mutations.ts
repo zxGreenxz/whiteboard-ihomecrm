@@ -301,6 +301,10 @@ export async function uploadFinanceEvidence(
       : voucherFailureMessage(up.error, `tải chứng từ “${file.name}”`));
     return null;
   }
+  // storage-js tạo path từ đầu vào. Chỉ fullPath đến từ Key trong phản hồi máy chủ.
+  if (up.data?.path !== object_name || up.data.fullPath !== bucket_id + '/' + object_name) {
+    throw new TypeError('Chưa xác nhận đúng đường dẫn chứng từ.');
+  }
   const fin = await rpc("finalize_finance_evidence_v2", { p_evidence_id: evidence_id });
   if (fin.error) {
     toast.error(voucherFailureMessage(fin.error, `xác nhận chứng từ “${file.name}”`));

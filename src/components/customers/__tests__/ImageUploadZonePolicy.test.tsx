@@ -39,11 +39,11 @@ describe('ImageUploadZone upload policy', () => {
 
     await waitFor(() => expect(boundary.uploadFile).toHaveBeenCalledOnce());
     expect(boundary.uploadFile.mock.calls[0][3]).toEqual({
-      imagePolicy: 'identity-original', resilient: { onProgress: expect.any(Function) },
+      imagePolicy: 'identity-original', maxBytes: 10 * 1024 * 1024, resilient: { signal: expect.any(AbortSignal), onProgress: expect.any(Function) },
     });
   });
 
-  it('keeps legacy ImageUploadZone consumers on the optionless default call', async () => {
+  it('ảnh thường cũng báo tiến độ và cho phép huỷ khi đóng', async () => {
     const view = render(<ImageUploadZone label="Ảnh phòng" onChange={vi.fn()} />);
     const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File(['image'], 'room.png', { type: 'image/png' });
@@ -51,7 +51,7 @@ describe('ImageUploadZone upload policy', () => {
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(() => expect(boundary.uploadFile).toHaveBeenCalledOnce());
-    expect(boundary.uploadFile.mock.calls[0]).toHaveLength(3);
+    expect(boundary.uploadFile.mock.calls[0][3].resilient).toMatchObject({ onProgress: expect.any(Function), signal: expect.any(AbortSignal) });
   });
 
   const ROOM_ACCEPT = 'image/png,image/jpeg,image/jpg,image/webp';
@@ -83,14 +83,17 @@ describe('ImageUploadZone upload policy', () => {
     await waitFor(() => expect(boundary.uploadFile).toHaveBeenCalledOnce());
   });
 
-  it('ảnh phòng vẫn chặn định dạng ngoài danh sách (HEIC) và ảnh quá 10 MB', async () => {
+  it('ảnh phòng cho phép đổi HEIC và nén trước khi kiểm 5 MB, giới hạn nguồn 25 MB', async () => {
     const view = render(<ImageUploadZone label="Thêm ảnh" bucket="room-sale-images" accept={ROOM_ACCEPT} maxSizeMB={5} onChange={vi.fn()} />);
-    pick(view, new File(['x'], 'iphone.heic', { type: 'image/heic' }));
-    expect((await view.findByRole('alert')).textContent).toContain('Chỉ chấp nhận file PNG, JPG, JPEG, WEBP');
+    const photo = new File(['x'], 'iphone.heic', { type: 'image/heic' });
+    Object.defineProperty(photo, 'size', { value: 6 * 1024 * 1024 });
+    pick(view, photo);
+    await waitFor(() => expect(boundary.uploadFile).toHaveBeenCalledOnce());
+    expect(boundary.uploadFile.mock.calls[0][3].maxBytes).toBe(5 * 1024 * 1024);
     const big = new File(['x'], 'big.webp', { type: 'image/webp' });
-    Object.defineProperty(big, 'size', { value: 6 * 1024 * 1024 });
+    Object.defineProperty(big, 'size', { value: 26 * 1024 * 1024 });
     pick(view, big);
-    await waitFor(() => expect(view.getByRole('alert').textContent).toContain('big.webp: Kích thước file tối đa 5MB'));
-    expect(boundary.uploadFile).not.toHaveBeenCalled();
+    await waitFor(() => expect(view.getByRole('alert').textContent).toContain('Ảnh gốc tối đa 25MB'));
+    expect(boundary.uploadFile).toHaveBeenCalledOnce();
   });
 });

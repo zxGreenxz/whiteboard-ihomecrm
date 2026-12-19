@@ -5,7 +5,7 @@ import { compressImage } from "./imageCompress";
 import { isR2Bucket, isR2PublicBucket, parseR2Ref } from "./storage/r2Config";
 import { uploadToR2, signR2 } from "./storage/r2Client";
 import { uploadResilient, type ResilientUploadOptions } from "./storage/resilientUpload";
-import { isAbortError, uploadAbortError, uploadDeadlineMs, UploadRejectedError, UploadTimeoutError, UploadTooLargeError } from "./uploadDeadline";
+import { isAbortError, uploadAbortError, patientUploadDeadlineMs, uploadDeadlineMs, UploadRejectedError, UploadTimeoutError, UploadTooLargeError } from "./uploadDeadline";
 import { isUnavailableTestMedia, TEST_MEDIA_DETAIL, TEST_MEDIA_MESSAGE, testMediaSource } from './storage/testMedia';
 import { toast } from 'sonner';
 
@@ -22,7 +22,7 @@ export interface UploadFileOptions {
   imagePolicy?: UploadImagePolicy;
   /**
    * Có truyền = tải bằng đường chịu mạng chập chờn (báo %, tự tải lại khi mạng
-   * đứng, huỷ thật được) — chỉ áp cho bucket Supabase, bucket R2 đi như cũ.
+   * đứng, huỷ thật được) — dùng được với cả ảnh R2.
    */
   resilient?: ResilientUploadOptions;
   /** Cỡ tối đa SAU khi nén; vượt thì ném UploadTooLargeError trước khi gửi. */
@@ -67,13 +67,13 @@ export async function uploadToStorageWithDeadline(
   fileOptions: { cacheControl?: string; contentType?: string; upsert?: boolean },
 ) {
   const request = supabase.storage.from(bucket).upload(key, body, fileOptions);
-  const ms = uploadDeadlineMs(body.size);
+  const ms = body.type.startsWith('image/') ? patientUploadDeadlineMs(body.size) : uploadDeadlineMs(body.size);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<{ data: null; error: UploadTimeoutError }>((resolve) => {
     timer = setTimeout(() => {
       void request
         .then(async ({ data }) => {
-          if (!data?.path) return;
+          if (fileOptions.upsert || data?.path !== key) return;
           // remove() báo lỗi qua `error`, không ném — phải đọc mới biết xoá hỏng.
           const { error } = await supabase.storage.from(bucket).remove([data.path]);
           if (error) console.warn("[storage] không xoá được file tải xong sau hạn:", error.message);
@@ -151,12 +151,17 @@ export async function uploadFileDetailed(
     ? identityOriginal(file)
     : await compressImage(file, {
         ...(options.imagePolicy === 'evidence' ? { profile: 'evidence' as const } : {}),
+        // Giữ độ phân giải của chứng từ, chỉ hạ chất lượng ảnh thông thường.
+        ...(options.imagePolicy === 'evidence' ? {} : { targetBytes: 420 * 1024 }),
         signal: options.resilient?.signal,
       });
   const compressMs = Date.now() - compressStarted;
   // Ảnh đã bị gỡ trong lúc chờ nén: hàng đợi trả nguyên ảnh gốc — dừng ở đây, đừng
   // báo nhầm "sau khi nén vẫn quá 5 MB" cho ảnh người dùng đã bỏ.
   if (options.resilient?.signal?.aborted) throw uploadAbortError();
+  if (options.imagePolicy !== 'meter-original' && /^image\/(heic|heif)$/i.test(toUpload.type)) {
+    throw new FinancialWorkflowError('Không đọc được ảnh HEIC trên máy này. Hãy chọn ảnh JPG hoặc PNG.', 'failure', []);
+  }
   if (options.maxBytes !== undefined && toUpload.size > options.maxBytes) {
     throw new UploadTooLargeError(toUpload.size, options.maxBytes);
   }
@@ -170,15 +175,14 @@ export async function uploadFileDetailed(
   // Bucket đã chuyển sang R2 → upload qua Worker (egress $0). Còn lại: Supabase.
   try {
     if (isR2Bucket(bucket)) {
-      const url = await uploadToR2(bucket, key, toUpload);
+      const url = await uploadToR2(bucket, key, toUpload, options.resilient);
       if (typeof url !== 'string' || !url.trim()) throw new Error('Missing upload receipt');
       return { ...stored, url, path: key };
     }
 
     if (options.resilient) {
-      // Ảnh giấy tờ gửi nguyên byte nặng hơn ảnh đã nén nhiều lần: đi đường kiên nhẫn, không
-      // cắt lần gửi còn đang nhích byte trên mạng chậm (xem storage/resilientUpload.ts).
-      const transport = options.imagePolicy === 'identity-original'
+      // iPhone có thể giao hết ảnh cho bộ đệm trước khi máy chủ nhận đủ.
+      const transport = toUpload.type.startsWith('image/') || options.imagePolicy === 'identity-original'
         ? { ...options.resilient, patient: true }
         : options.resilient;
       const done = await uploadResilient(bucket, key, toUpload, transport);
@@ -206,13 +210,13 @@ export async function uploadFileDetailed(
     // nhận, chọn tải lại (tên mới) là an toàn — không phải ca "kết quả chưa rõ".
     if (options.resilient && error instanceof UploadTimeoutError) {
       throw new FinancialWorkflowError(
-        `Mạng chậm — quá ${Math.round((error.ms ?? 0) / 1000)} giây chưa tải xong tệp. Tệp chưa được lưu; bấm Thử lại khi mạng ổn hơn.`,
+        `Mạng chậm — quá ${Math.round((error.ms ?? 0) / 1000)} giây chưa tải xong tệp. Chưa xác nhận được tệp. Bấm Thử lại khi mạng ổn hơn.`,
         'failure', [], error);
     }
     // Máy chủ lưu trữ lỗi cả 3 lượt: lần gửi dở đã được dọn, tải lại (tên mới) an toàn.
     if (options.resilient && error instanceof UploadRejectedError && error.statusCode >= 500) {
       throw new FinancialWorkflowError(
-        'Máy chủ lưu trữ đang lỗi — tệp chưa được lưu. Bấm Thử lại sau ít phút.',
+        'Máy chủ lưu trữ đang lỗi — chưa xác nhận được tệp. Bấm Thử lại sau ít phút.',
         'failure', [], error);
     }
     const status = error && typeof error === 'object' && 'statusCode' in error ? Number(error.statusCode) : null;

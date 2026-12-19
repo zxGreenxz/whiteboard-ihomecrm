@@ -12,7 +12,9 @@ export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_IMAGE_SOURCE_BYTES = 25 * 1024 * 1024;
 
 /** Chọn nhiều ảnh thì tải cùng lúc tối đa chừng này tấm. */
-export const PARALLEL_UPLOADS = 3;
+// Safari không luôn báo tốc độ mạng. Trên thiết bị cảm ứng gửi từng ảnh để
+// không chia đường truyền di động giữa ba tệp chụp cùng lúc.
+export const PARALLEL_UPLOADS = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 1 : 3;
 
 /**
  * Chạy `worker` cho từng phần tử, tối đa `limit` việc cùng lúc; kết quả giữ đúng
@@ -24,11 +26,10 @@ export async function runLimited<T, R>(
   worker: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
-  let next = 0;
+  const pending = items.entries();
   const lane = async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await worker(items[index], index);
+    for (const [index, item] of pending) {
+      results[index] = await worker(item, index);
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));

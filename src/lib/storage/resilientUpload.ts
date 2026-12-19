@@ -243,7 +243,7 @@ interface AttemptWatch {
   /** Chờ byte đầu tiên. */
   connectMs: number | null;
   /** Chờ lần nhích byte kế tiếp, theo nhịp đã thấy và thời gian đã gửi của chính lần gửi này. */
-  stallMs: (seen: { longestGapMs: number; sendingMs: number }) => number | null;
+  stallMs: (seen: { longestGapMs: number; sendingMs: number; loaded: number }) => number | null;
   /** Chờ trả lời sau khi đã giao hết byte, theo thời gian lần này đã gửi. */
   responseMs: (sendingMs: number) => number | null;
 }
@@ -283,8 +283,11 @@ function attemptWatch(input: {
     // báo càng xa nhau — và (b) công đã bỏ ra: lần gửi đã chạy N giây thì chờ thêm tới N giây
     // rồi mới bỏ, vì cắt là gửi lại từ byte 0. Lần gửi mới chạy vài giây thì cắt sớm như đường
     // thường: gửi lại gần như không mất gì.
-    stallMs: ({ longestGapMs, sendingMs }) =>
-      Math.min(PATIENT_STALL_MAX_MS, Math.max(STALL_MS, PATIENT_GAP_FACTOR * longestGapMs, sendingMs)),
+    // WebKit có thể giao hàng trăm KB cho bộ đệm ngay lập tức, rồi im lặng
+    // trong lúc đẩy dần qua mạng. Đừng bỏ lượt này sau đúng 6 giây.
+    stallMs: ({ longestGapMs, sendingMs, loaded }) =>
+      Math.min(PATIENT_STALL_MAX_MS, Math.max(loaded >= 64 * 1024 ? 15_000 : STALL_MS,
+        PATIENT_GAP_FACTOR * longestGapMs, sendingMs)),
     // Gửi mất bao lâu thì đẩy nốt phần còn trong bộ đệm của máy cũng cỡ đó. Mốc này chỉ cắt MỘT
     // lần trong cả lượt tải: lần trước đã bị cắt ở đây thì hoặc mạng chậm hơn mức giả định (cắt
     // lại ở cùng mốc chỉ hỏng y hệt rồi hết hạn), hoặc tệp đã lên mà mất trả lời (lần này kho
@@ -293,8 +296,23 @@ function attemptWatch(input: {
   };
 }
 
+function multipart(file: File) {
+  const body = new FormData();
+  body.append('cacheControl', '31536000');
+  body.append('', file);
+  return body;
+}
+
+export interface PutTransport {
+  put: (file: File, token: string | null, signal: AbortSignal, onActivity: SendRequest['onActivity']) => Promise<SendResult>;
+  matches: (receipt: unknown) => boolean;
+  storedSize: UploadDeps['storedSize'];
+}
+
+type Transport = UploadDeps | (PutTransport & Pick<UploadDeps, 'getToken' | 'isOnline' | 'waitOnline'>);
+
 async function attemptOnce(
-  deps: UploadDeps,
+  deps: Transport,
   url: string,
   file: File,
   token: string | null,
@@ -304,7 +322,7 @@ async function attemptOnce(
   outer: AbortSignal,
   deadlineAt: number,
   onProgress: ((progress: UploadProgress) => void) | undefined,
-  expectedKey?: string,
+  expectedKey: string,
 ): Promise<AttemptOutcome> {
   // Listener gắn lên signal ĐÃ huỷ không bao giờ chạy ⇒ phải kiểm trước.
   if (outer.aborted) throw uploadAbortError();
@@ -328,36 +346,35 @@ async function attemptOnce(
   };
   arm(watch.connectMs);
 
-  const body = new FormData();
-  body.append('cacheControl', '31536000');
-  body.append('', file);
-
   try {
-    const result = await deps.send({
-      url,
-      headers: {
-        apikey: deps.apiKey,
-        Authorization: `Bearer ${token ?? deps.apiKey}`,
-        'x-upsert': 'false',
-      },
-      body,
-      signal: controller.signal,
-      onActivity: ({ loaded, total, done }) => {
-        if (controller.signal.aborted || (!done && loaded <= sentBytes)) return;
-        sentBytes = loaded;
-        if (done) bodySent = true;
-        const now = Date.now();
-        longestGap = Math.max(longestGap, now - lastTick);
-        lastTick = now;
-        onProgress?.({ loaded, total: total || file.size, attempt, phase: done ? 'waiting' : 'sending' });
-        const sendingMs = now - sendStarted;
-        arm(done ? watch.responseMs(sendingMs) : watch.stallMs({ longestGapMs: longestGap, sendingMs }));
-      },
-    });
+    const onActivity = ({ loaded, total, done }: SendActivity) => {
+      if (controller.signal.aborted || (!done && loaded <= sentBytes)) return;
+      sentBytes = loaded;
+      if (done) bodySent = true;
+      const now = Date.now();
+      longestGap = Math.max(longestGap, now - lastTick);
+      lastTick = now;
+      onProgress?.({ loaded, total: total || file.size, attempt, phase: done ? 'waiting' : 'sending' });
+      const sendingMs = now - sendStarted;
+      arm(done ? watch.responseMs(sendingMs) : watch.stallMs({ longestGapMs: longestGap, sendingMs, loaded }));
+    };
+    const signal = controller.signal;
+    const result = 'put' in deps
+      ? await deps.put(file, token, signal, onActivity)
+      : await deps.send({
+          url, signal, onActivity,
+          headers: {
+            apikey: deps.apiKey,
+            Authorization: `Bearer ${token ?? deps.apiKey}`,
+            'x-upsert': 'false',
+          },
+          body: multipart(file),
+        });
     if (result.status >= 200 && result.status < 300) {
-      // Ảnh công việc: cần biên nhận Storage đúng đường dẫn. Phản hồi rỗng hoặc
-      // không phải JSON sẽ đi qua nhánh mất phản hồi ở dưới.
-      if (expectedKey && JSON.parse(result.text)?.Key !== expectedKey) return { kind: 'retry', status: null };
+      // HTTP 200 rỗng, HTML hoặc biên nhận của khoá khác không xác nhận được tệp.
+      const receipt = JSON.parse(result.text);
+      const matches = 'put' in deps ? deps.matches(receipt) : receipt?.Key === expectedKey;
+      if (!matches) return { kind: 'retry', status: null };
       return { kind: 'ok' };
     }
     const failure = parseFailure(result);
@@ -417,7 +434,7 @@ async function sendWithRetries(
   key: string,
   file: File,
   options: ResilientUploadOptions,
-  deps: UploadDeps,
+  deps: Transport,
   photo?: { uncertain: boolean },
 ): Promise<ResilientUploadResult> {
   const started = Date.now();
@@ -431,12 +448,13 @@ async function sendWithRetries(
     sawBytes = true;
     report?.(progress);
   };
-  const url = objectUrl(deps.baseUrl, bucket, key);
+  const url = 'put' in deps ? '' : objectUrl(deps.baseUrl, bucket, key);
+  const state = photo ?? { uncertain: false };
   if (outer.aborted) throw uploadAbortError();
 
   /** Dọn khoá của lần gửi dở — hỏng thì chỉ để lại một tệp rác, không chặn người dùng. */
   const cleanup = () => {
-    if (photo) return;
+    if (photo || 'put' in deps || bucket === 'meter-capture-media') return;
     void deps.remove(bucket, key).catch((error: unknown) => {
       console.warn('[tai-anh] không dọn được lần gửi dở:', key, error);
     });
@@ -480,17 +498,17 @@ async function sendWithRetries(
       });
       // Trên điện thoại, XHR có thể báo đã gửi hết vào bộ đệm trong khi ảnh
       // vẫn đang truyền. Đã gặp lượt 242 KB tới kho ở giây 31.
-      if (photo && !waitedOut && attempt < MAX_ATTEMPTS) {
+      if (patient && !waitedOut && attempt < MAX_ATTEMPTS) {
         const responseMs = watch.responseMs;
         watch.responseMs = ms => Math.max(35_000, responseMs(ms) ?? 0);
       }
       const outcome = await attemptOnce(deps, url, file, token, sends, watch, outer, deadlineAt, reportSend,
-        photo ? `${bucket}/${key}` : undefined);
+        `${bucket}/${key}`);
       if (outcome.kind === 'ok') return { path: key, attempts: sends, elapsedMs: Date.now() - started };
       if (outcome.kind === 'reject') throw outcome.error;
       if (outcome.kind === 'conflict') {
         // Lần gửi ĐẦU TIÊN mà trùng khoá (có đuôi ngẫu nhiên) là chuyện lạ: không nhận vơ.
-        if (photo ? !photo.uncertain : sends === 1) throw new UploadRejectedError(409, 'Không xác nhận được tệp trùng tên trong kho');
+        if (!state.uncertain) throw new UploadRejectedError(409, 'Không xác nhận được tệp trùng tên trong kho');
         // Từ lần gửi thứ 2: trùng nghĩa là CHÍNH tệp này đã lên ở lần trước mà mất trả lời.
         // Kho chỉ cho đọc sau khi gắn hồ sơ thì chưa hỏi được cỡ: khoá mang đuôi ngẫu nhiên
         // của riêng lần tải này và kho chỉ ghi nhận tệp khi đã nhận trọn thân, nên tệp đã nằm
@@ -511,8 +529,8 @@ async function sendWithRetries(
         }
         throw new UploadRejectedError(409, 'Đã có tệp khác cùng tên trong kho');
       }
-      if (photo && (outcome.status === null || outcome.status >= 500 || outcome.status === 408)) {
-        photo.uncertain = true;
+      if (outcome.status === null || outcome.status >= 500 || outcome.status === 408) {
+        state.uncertain = true;
       }
       lastStatus = outcome.status;
       if (outcome.cutWaiting) waitedOut = true;
@@ -543,7 +561,7 @@ async function sendWithRetries(
 
 // ── Bản chạy trên trình duyệt ────────────────────────────────────────────────
 
-function xhrSend(request: SendRequest): Promise<SendResult> {
+export function xhrSend(request: SendRequest | (Omit<SendRequest, 'body'> & { body: File; method: 'PUT' })): Promise<SendResult> {
   return new Promise((resolve, reject) => {
     if (request.signal.aborted) {
       reject(uploadAbortError());
@@ -557,7 +575,7 @@ function xhrSend(request: SendRequest): Promise<SendResult> {
     };
     const settle = () => request.signal.removeEventListener('abort', onAbort);
     request.signal.addEventListener('abort', onAbort, { once: true });
-    xhr.open('POST', request.url, true);
+    xhr.open('method' in request ? request.method : 'POST', request.url, true);
     for (const [name, value] of Object.entries(request.headers)) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => {
       last = { loaded: event.loaded, total: event.lengthComputable ? event.total : 0 };
@@ -617,6 +635,12 @@ export async function storedObjectSize(bucket: string, key: string, waitMs: numb
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Ảnh phòng dùng PUT nguyên tệp và biên nhận riêng, chung đồng hồ và cách chờ mạng. */
+export function uploadWithPut(bucket: string, key: string, file: File, options: ResilientUploadOptions, target: PutTransport) {
+  const { getToken, isOnline, waitOnline } = browserDeps();
+  return sendWithRetries(bucket, key, file, { ...options, patient: true }, { getToken, isOnline, waitOnline, ...target });
 }
 
 function browserDeps(): UploadDeps {

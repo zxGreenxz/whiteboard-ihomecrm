@@ -11,6 +11,8 @@ import { useCreateIncomeExpense } from "@/hooks/income-expenses/mutations";
 import type { CreateIncomeExpenseInput } from "@/hooks/income-expenses/types";
 import { usePersonalFinanceMutation } from '@/hooks/personal-finance/usePersonalFinance';
 import { PersonalFinanceError } from '@/lib/personalFinance/service';
+import { withAuthBootstrapTimeout } from "@/lib/authBootstrap";
+import { MAX_ATTACHMENT_BYTES } from "@/lib/evidenceUpload";
 import { getSessionUser } from "@/lib/authSession";
 import { uploadFileDetailed } from "@/lib/storage";
 import { hasUnconfirmedResponse } from "@/lib/operationOutcome";
@@ -48,10 +50,12 @@ export function useQuickEntrySave(organizationId: string | null = null) {
   const createWalletVoucher = useCreateCompanyWalletVoucher(organizationId);
 
   const uploadPhoto = async (file: File, draftId: string): Promise<string> => {
-    const user = await getSessionUser();
+    const user = await withAuthBootstrapTimeout(getSessionUser());
     if (!user) throw new Error("Phiên đăng nhập đã hết, hãy đăng nhập lại.");
     const ext = EXT[file.type] ?? ".jpg";
-    const stored = await uploadFileDetailed(ATTACHMENT_BUCKET, `${user.id}/${Date.now()}-qe-${draftId}${ext}`, file);
+    const stored = await uploadFileDetailed(ATTACHMENT_BUCKET, `${user.id}/${Date.now()}-qe-${draftId}-${crypto.randomUUID()}${ext}`, file, {
+      imagePolicy: 'evidence', maxBytes: MAX_ATTACHMENT_BYTES, resilient: {},
+    });
     return stored.url;
   };
 

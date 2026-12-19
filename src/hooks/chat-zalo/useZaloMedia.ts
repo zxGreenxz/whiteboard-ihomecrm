@@ -33,10 +33,10 @@ function withStoredExtension(name: string, storedPath: string): string {
 }
 
 async function uploadOne(accountId: string, conversationId: string, a: OutgoingAttachment) {
-  const key = `${accountId}/${conversationId}/${Date.now()}_${sanitizeStorageFileName(a.file.name || 'file.bin')}`;
+  const key = `${accountId}/${conversationId}/${Date.now()}-${crypto.randomUUID()}_${sanitizeStorageFileName(a.file.name || 'file.bin')}`;
   // Nén ảnh có thể đổi đuôi key: worker tải ĐÚNG `path` của job (worker/lib/media.js),
   // nên job phải mang đường dẫn/định dạng/cỡ của file thật, không phải key tự tính.
-  const stored = await uploadFileDetailed(BUCKET, key, a.file);
+  const stored = await uploadFileDetailed(BUCKET, key, a.file, a.file.type.startsWith('image/') ? { resilient: {} } : {});
   return {
     bucket: BUCKET,
     path: stored.path,

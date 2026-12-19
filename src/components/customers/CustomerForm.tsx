@@ -41,6 +41,9 @@ interface CustomerFormProps {
  */
 export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: CustomerFormProps) {
   const queryClient = useQueryClient();
+  // Mặt trước và mặt sau có thể đang tải đồng thời.
+  const [pendingImages, setPendingImages] = useState(0);
+  const trackImage = (active: boolean) => setPendingImages(n => n + (active ? 1 : -1));
   const [saving, setSaving] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const submitting = useRef(false);
@@ -58,7 +61,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
   });
 
   const submit = async (data: CustomerFormData) => {
-    if (submitting.current || blocked || isSubmitting) return;
+    if (submitting.current || blocked || isSubmitting || pendingImages > 0) return;
     submitting.current = true; setSaving(true); form.clearErrors('root.server');
     try { await onSubmit(data); }
     catch (error) {
@@ -214,6 +217,8 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
           <h3 className="text-sm font-semibold text-gray-700">Hình ảnh</h3>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <ImageUploadZone
+              key={customerType}
+              onUploadingChange={trackImage}
               label={isOrganization ? 'Đăng ký kinh doanh' : 'CCCD mặt trước'}
               value={form.watch('id_images')?.front}
               onChange={(url) => {
@@ -226,6 +231,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
             {!isOrganization && (
               <>
                 <ImageUploadZone
+                  onUploadingChange={trackImage}
                   label="CCCD mặt sau"
                   value={form.watch('id_images')?.back}
                   onChange={(url) => {
@@ -236,6 +242,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
                   imagePolicy="identity-original"
                 />
                 <ImageUploadZone
+                  onUploadingChange={trackImage}
                   label="Hộ chiếu"
                   value={form.watch('id_images')?.passport}
                   onChange={(url) => {
@@ -357,7 +364,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
 
         {/* Submit */}
         <div className="flex justify-end gap-3">
-          <Button type="submit" disabled={isSubmitting || saving || blocked} className="bg-green-600 hover:bg-green-700">
+          <Button type="submit" disabled={isSubmitting || saving || blocked || pendingImages > 0} className="bg-green-600 hover:bg-green-700">
             {isSubmitting ? 'Đang lưu...' : 'Lưu'}
           </Button>
         </div>

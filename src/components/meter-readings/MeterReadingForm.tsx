@@ -251,6 +251,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
   // --------------------------------------------------------------------------
   const handleImageUpload = async (index: number, file: File) => {
     try {
+      const meterId = form.getValues(`readings.${index}.meter_id`);
       setUploadingIndex(index);
       // Thư mục gốc PHẢI là uid của chính người upload — policy RESTRICTIVE
       // storage_pii_org_isolation_insert chặn ghi vào thư mục người/tổ chức khác.
@@ -258,8 +259,12 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
         toast.error('Phiên đăng nhập đã hết hạn, hãy đăng nhập lại');
         return;
       }
-      const path = `${currentUser.id}/readings/${Date.now()}_${sanitizeStorageFileName(file.name)}`;
-      const url = await uploadFile(STORAGE_BUCKET, path, file);
+      const path = `${currentUser.id}/readings/${Date.now()}-${crypto.randomUUID()}_${sanitizeStorageFileName(file.name)}`;
+      const url = await uploadFile(STORAGE_BUCKET, path, file, { resilient: {} });
+      if (!meterId || form.getValues(`readings.${index}.meter_id`) !== meterId) {
+        toast.error('Danh sách công tơ đã thay đổi. Hãy chọn đúng công tơ rồi tải lại ảnh.');
+        return;
+      }
       form.setValue(`readings.${index}.meter_image_url`, url);
       setImageErrors(previous => { const next = { ...previous }; delete next[index]; return next; });
     } catch (error) {
@@ -315,7 +320,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
   // Submit handler
   // --------------------------------------------------------------------------
   const onSubmit = async (data: MeterReadingFormValues) => {
-    if (busy.current || bulkCreate.isPending || updateReading.isPending || sourceBlocked || (!isEditing && (unrecordedQuery.isLoading || unrecordedQuery.isError || !unrecordedQuery.data)) || !validateInputDrafts(formRef.current)) return;
+    if (busy.current || uploadingIndex !== null || bulkCreate.isPending || updateReading.isPending || sourceBlocked || (!isEditing && (unrecordedQuery.isLoading || unrecordedQuery.isError || !unrecordedQuery.data)) || !validateInputDrafts(formRef.current)) return;
     if (!validateReadings()) return;
 
     busy.current=true;setSubmitFailure('');
@@ -387,7 +392,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
               {submitFailure && <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">{submitFailure}</p>}
               {!isEditing && unrecordedQuery.isError && <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">Không tải được công tơ chưa chốt. Dữ liệu đã nhập được giữ nguyên. <Button type="button" variant="link" onClick={() => void unrecordedQuery.refetch()}>Tải lại công tơ</Button></p>}
               {sourceBlocked && <div role="alert" className="text-destructive">Chưa tải đủ toà nhà hoặc phòng. <Button type="button" variant="outline" onClick={()=>{void buildingsQuery.refetch();void roomsQuery.refetch();}}>Tải lại dữ liệu</Button></div>}
-              <fieldset disabled={isPending || sourceBlocked} className="space-y-4">
+              <fieldset disabled={isPending || sourceBlocked || uploadingIndex !== null} className="space-y-4">
               {/* Row 1: Tòa nhà + Phòng */}
               <div className="grid grid-cols-2 gap-4">
                 <FormField
@@ -672,6 +677,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
                                     className="hidden"
                                     onChange={(e) => {
                                       const file = e.target.files?.[0];
+                                      e.currentTarget.value = '';
                                       if (file) handleImageUpload(index, file);
                                     }}
                                     disabled={uploadingIndex !== null}

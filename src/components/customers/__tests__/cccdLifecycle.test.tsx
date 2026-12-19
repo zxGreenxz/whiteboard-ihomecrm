@@ -27,7 +27,7 @@ interface AddressProps {
 const b = vi.hoisted(() => ({
   callbacks: [] as ScanCallback[],
   taskStarts: [] as Array<(taskId: number) => void>,
-  imageZones: [] as Array<{ label: string; imagePolicy?: string }>,
+  imageZones: [] as Array<{ label: string; imagePolicy?: string; onUploadingChange?: (active: boolean) => void }>,
   lookup: vi.fn(),
   writes: vi.fn(),
 }));
@@ -53,13 +53,13 @@ vi.mock("@/hooks/useCustomers", () => ({
 }));
 vi.mock("../ImageUploadZone", () => ({
   default: (props: { label: string; imagePolicy?: string }) => {
-    b.imageZones.push({ label: props.label, imagePolicy: props.imagePolicy });
+    b.imageZones.push(props);
     return null;
   },
 }));
 vi.mock("@/components/customers/ImageUploadZone", () => ({
   default: (props: { label: string; imagePolicy?: string }) => {
-    b.imageZones.push({ label: props.label, imagePolicy: props.imagePolicy });
+    b.imageZones.push(props);
     return null;
   },
 }));
@@ -141,6 +141,18 @@ describe("actual CCCD component lifecycle", () => {
     };
   });
   afterEach(cleanup);
+  it("chờ cả hai mặt CCCD tải xong trước khi mở nút lưu", () => {
+    const view = renderForm();
+    const button = view.container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const front = b.imageZones.find(zone => zone.label === 'CCCD mặt trước')!.onUploadingChange!;
+    const back = b.imageZones.find(zone => zone.label === 'CCCD mặt sau')!.onUploadingChange!;
+    act(() => { front(true); back(true); });
+    expect(button.disabled).toBe(true);
+    act(() => front(false));
+    expect(button.disabled).toBe(true);
+    act(() => back(false));
+    expect(button.disabled).toBe(false);
+  });
   it("opts only individual CCCD image fields into original-byte storage", () => {
     renderForm();
     expect(new Set(b.imageZones.filter((zone) => zone.imagePolicy === "identity-original").map((zone) => zone.label)))

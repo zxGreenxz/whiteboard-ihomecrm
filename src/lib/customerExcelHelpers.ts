@@ -4,6 +4,9 @@
  * Uses XLSX (SheetJS) for Excel operations
  */
 
+import { withAuthBootstrapTimeout } from './authBootstrap';
+import { runLimited } from './evidenceUpload';
+import { uploadResilient } from './storage/resilientUpload';
 import { supabase } from '@/integrations/supabase/client';
 import type { Customer, CustomerFilters } from '@/types/customer';
 
@@ -501,23 +504,18 @@ async function downloadAndUploadImage(
   externalUrl: string,
   storagePath: string
 ): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90_000);
   try {
-    // Fetch the image (works if the source server allows CORS, e.g. s3.resident.vn)
-    const response = await fetch(externalUrl, { mode: 'cors' });
+    const response = await fetch(externalUrl, { mode: 'cors', signal: controller.signal });
     if (!response.ok) return null;
-
     const blob = await response.blob();
-    const ext = externalUrl.split('.').pop()?.split('?')[0] ?? 'jpg';
-    const contentType = blob.type || `image/${ext}`;
-
-    const { error } = await supabase.storage
-      .from('customer-images')
-      .upload(storagePath, blob, { contentType, upsert: true });
-
-    if (error) {
-      console.warn('Upload failed:', storagePath, error.message);
-      return null;
-    }
+    clearTimeout(timer);
+    const name = storagePath.split('/').pop() || 'image.jpg';
+    const contentType = blob.type || 'image/' + name.split('.').pop();
+    const file = new File([blob], name, { type: contentType });
+    // Giấy tờ nhập từ Excel cần giữ nguyên byte để đọc QR.
+    await uploadResilient('customer-images', storagePath, file, { patient: true });
 
     const { data } = supabase.storage
       .from('customer-images')
@@ -525,8 +523,10 @@ async function downloadAndUploadImage(
 
     return data.publicUrl ?? null;
   } catch (err) {
-    console.warn('downloadAndUploadImage error:', externalUrl, err);
+    console.warn('Chưa sao chép được ảnh giấy tờ từ Excel', err instanceof Error ? err.name : 'unknown');
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -550,21 +550,16 @@ export async function uploadIdImagesFromUrls(
 
   // Thư mục gốc PHẢI là uid của người đang nhập — policy RESTRICTIVE
   // storage_pii_org_isolation_insert chặn ghi vào thư mục người/tổ chức khác.
-  const { data: { session } } = await supabase.auth.getSession();
+  const { data: { session } } = await withAuthBootstrapTimeout(supabase.auth.getSession());
   const uid = session?.user?.id;
   if (!uid) return result;
 
-  await Promise.all(
-    urls.map(async (url, idx) => {
-      const key = keys[idx] ?? `extra_${idx}`;
-      const ext = url.split('.').pop()?.split('?')[0] ?? 'jpg';
-      const storagePath = `${uid}/id-cards/${customerId}/${key}.${ext}`;
-
-      const uploadedUrl = await downloadAndUploadImage(url, storagePath);
-      // Use uploaded URL if successful, otherwise keep original URL as fallback
-      result[key] = uploadedUrl ?? url;
-    })
-  );
+  await runLimited(urls, 2, async (url, idx) => {
+    const key = keys[idx] ?? `extra_${idx}`;
+    const ext = /\.([a-z0-9]{1,8})$/i.exec(url.split(/[?#]/)[0])?.[1] || 'jpg';
+    const storagePath = `${uid}/id-cards/${customerId}/${key}-${crypto.randomUUID()}.${ext}`;
+    result[key] = (await downloadAndUploadImage(url, storagePath)) ?? url;
+  });
 
   return result;
 }

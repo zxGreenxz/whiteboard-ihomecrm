@@ -29,12 +29,12 @@ it.each([null,{evidence_ids:[null],skipped:[]}])('nhận chứng từ thiếu re
 
 it.each([null,{evidence_id:'other',state:'FINALIZED'},{evidence_id:'e1',state:'UPLOADED'}])('upload finalize thiếu/sai receipt không trả ID cho ghi sổ: %s',async data=>{
  h.rpc.mockResolvedValueOnce({data:{evidence_id:'e1',bucket_id:'documents',object_name:'u1/file.png'},error:null}).mockResolvedValueOnce({data,error:null});
- h.upload.mockResolvedValue({data:{path:'u1/file.png'},error:null});
+ h.upload.mockResolvedValue({data:{path:'u1/file.png',fullPath:'documents/u1/file.png'},error:null});
  await expect(uploadFinanceEvidence(new File(['x'],'receipt.png'),'o1')).resolves.toBeNull();
 });
 it('finalize đúng evidence và FINALIZED cho phép dùng đúng ID',async()=>{
  h.rpc.mockResolvedValueOnce({data:{evidence_id:'e1',bucket_id:'documents',object_name:'u1/file.png'},error:null}).mockResolvedValueOnce({data:{evidence_id:'e1',state:'FINALIZED'},error:null});
- h.upload.mockResolvedValue({data:{path:'u1/file.png'},error:null});
+ h.upload.mockResolvedValue({data:{path:'u1/file.png',fullPath:'documents/u1/file.png'},error:null});
  await expect(uploadFinanceEvidence(new File(['x'],'receipt.png'),'o1')).resolves.toBe('e1');
 });
 it.each([()=>useFlexCancelEligibility(['v1']),()=>useIncomeCancelEligibility(['v1'])])('reason_code lạ không mở đường hủy từ dữ liệu chưa rõ',async hook=>{h.rpc.mockResolvedValue({data:[{id:'v1',eligible:false,reason_code:'FUTURE',mode:'MANUAL',blocking_voucher_code:null}],error:null});await expect((hook() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();});

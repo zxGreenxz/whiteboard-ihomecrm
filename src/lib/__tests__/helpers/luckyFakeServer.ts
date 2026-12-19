@@ -83,7 +83,7 @@ export function luckyWorld(): LuckyWorld {
         if (world.stored.includes(path)) return { ok: false, status: 409, json: async () => ({}) };
         world.stored.push(path);
         if (failure === 'drop-after') throw new TypeError('Failed to fetch');
-        return { ok: true, status: 200, json: async () => ({ Key: path }) };
+        return { ok: true, status: 200, json: async () => ({ Key: 'lucky-proofs/' + path }) };
       }
       // Cùng cổng `rpc` của máy chủ giả (ghi nhật ký lời gọi, rớt mạng theo `failNext`); tên hàm lấy từ đường dẫn REST.
       const { rpc: send } = server;

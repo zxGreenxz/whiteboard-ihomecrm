@@ -44,7 +44,7 @@ beforeEach(() => {
   localStorage.clear(); localStorage.setItem('ihomecrm.selectedOrganizationId', 'org');
   h.storage.mockImplementation(() => ({ download: h.download, upload: h.upload }));
   h.download.mockResolvedValue({ data: new Blob([bytes], { type: 'image/png' }), error: null });
-  h.upload.mockImplementation(async (objectName: string) => ({ data: { path: objectName }, error: null }));
+  h.upload.mockImplementation(async (objectName: string) => ({ data: { path: objectName, fullPath: bucket + '/' + objectName }, error: null }));
   h.rpc.mockImplementation(async (fn: string) => {
     if (fn === 'adopt_voucher_attachments_as_evidence_v2') return adopted();
     if (fn === 'create_finance_evidence_upload_intent_v2') return { data: { evidence_id: 'copy-1', bucket_id: bucket, object_name: 'v2/org/actor/copy-1' }, error: null };
