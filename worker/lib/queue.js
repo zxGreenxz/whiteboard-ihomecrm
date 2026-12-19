@@ -174,7 +174,8 @@ async function roomPartReady(job) {
       .eq('organization_id', job.organization_id).eq('account_id', job.account_id).eq('conversation_id', job.conversation_id)
       .like('payload->>automation_request_key', key.slice(0, -'contact'.length) + 'room:%');
     if (error) throw new Error(`Chưa kiểm được tin phòng trước khi tag nhóm: ${error.message}`);
-    if (!data.length || data.some(row => row.status === 'failed')) {
+    const keptRooms = job.payload.sale_retained_parts?.some(part => part.startsWith('room:'));
+    if ((!data.length && !keptRooms) || data.some(row => row.status === 'failed')) {
       await jobFail(job, 'Chưa gửi đủ phòng của tòa để báo nhóm.', { claimed: false });
       return false;
     }
@@ -189,7 +190,9 @@ async function roomPartReady(job) {
     .eq('conversation_id', job.conversation_id).in('payload->>automation_request_key', keys)
     .lt('created_at', job.created_at);
   if (error) throw new Error(`Chưa kiểm được kết quả gửi phòng: ${error.message}`);
-  if ((kind === 'divider' && data.length !== keys.length) || data.some(row => row.status === 'failed')) {
+  const kept = job.payload.sale_retained_parts ?? [];
+  const missing = keys.filter(k => !kept.includes(k.split(':' + job.conversation_id + ':')[1]));
+  if ((kind === 'divider' && data.length !== missing.length) || data.some(row => row.status === 'failed')) {
     await jobFail(job, 'Chưa gửi đủ nội dung trước đó của phòng.', { claimed: false });
     return false;
   }
@@ -297,6 +300,12 @@ export async function processJob(job) {
   let claimed = false;
   const delivery = { started: false, receiptIds: [] };
   try {
+    // A legacy batch may still be draining during the rollout. Only execute
+    // automatic recalls explicitly selected by the per-message comparison.
+    if (job.payload?.action === 'recall' && job.payload.sale_recall_batch && job.payload.sale_edit_v1 !== true) {
+      await jobFail(job, 'CANCELLED_AUTOMATION: không thu hồi hàng loạt', { claimed: false });
+      return;
+    }
     const initialSession = sessions.get(job.account_id);
     const scope = await validateZaloCommandScope(job);
     if (!scope.ok) {
