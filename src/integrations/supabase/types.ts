@@ -26804,6 +26804,10 @@ export type Database = {
           trusted: boolean
         }[]
       }
+      get_room_sale_albums_v1: {
+        Args: { p_organization_id: string; p_room_id: string }
+        Returns: Json
+      }
       get_salary_progress_v5: { Args: { p_month?: string }; Returns: Json }
       get_salary_v5_config: { Args: { p_org?: string }; Returns: Json }
       get_sale_room_inventory_v1: {
@@ -28922,6 +28926,10 @@ export type Database = {
           voucher_name: string
           voucher_type: string
         }[]
+      }
+      list_notification_members_v1: {
+        Args: { p_organization_id: string }
+        Returns: Json
       }
       list_organization_members_v1: {
         Args: Record<PropertyKey, never>
@@ -31584,6 +31592,15 @@ export type Database = {
         }
         Returns: Json
       }
+      save_room_sale_albums_v1: {
+        Args: {
+          p_albums: Json
+          p_expected_revision: string
+          p_organization_id: string
+          p_room_id: string
+        }
+        Returns: Json
+      }
       save_room_sale_policy_v1: {
         Args: {
           p_expected_revision: string
@@ -31805,6 +31822,15 @@ export type Database = {
           p_organization_id?: string
           p_service_kind: string
           p_standard_amount?: number
+        }
+        Returns: Json
+      }
+      set_member_notification_preferences_v1: {
+        Args: {
+          p_expected: Json
+          p_organization_id: string
+          p_prefs: Json
+          p_user_id: string
         }
         Returns: Json
       }

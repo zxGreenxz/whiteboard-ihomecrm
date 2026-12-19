@@ -29,15 +29,17 @@ export default function SaleImageManager({
   const removeAt = (i: number) => onChange(imgs.filter((_, idx) => idx !== i));
   const move = (i: number, dir: -1 | 1) => {
     const j = i + dir;
-    if (j < 0 || j >= imgs.length) return;
+    const from = imgs[i], to = imgs[j];
+    if (from === undefined || to === undefined) return;
     const next = [...imgs];
-    [next[i], next[j]] = [next[j], next[i]];
+    [next[i], next[j]] = [to, from];
     onChange(next);
   };
   const toFront = (i: number) => {
     if (i === 0) return;
     const next = [...imgs];
     const [x] = next.splice(i, 1);
+    if (x === undefined) return;
     next.unshift(x);
     onChange(next);
   };
