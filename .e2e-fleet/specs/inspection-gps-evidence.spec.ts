@@ -287,7 +287,7 @@ for (const width of [390, 1280]) {
       checks++;
       return r.fulfill({ status: 404, json: { error: 'Not found' } });
     });
-    await page.route('**/storage/v1/object/job-attachments/**', r => {
+    await page.route('**/storage/v1/object/job-attachments/**', async r => {
       const req = r.request();
       expect(req.method()).toBe('POST');
       expect(req.headers()['x-upsert']).toBe('false');
