@@ -8,7 +8,7 @@
 
 import { supabase } from '@/integrations/supabase/client';
 import { STORAGE_GATEWAY, r2PublicUrl } from './r2Config';
-import { CONNECT_MS, uploadWithPut, xhrSend, type ResilientUploadOptions } from './resilientUpload';
+import { uploadWithPut, xhrSend, type ResilientUploadOptions } from './resilientUpload';
 import { uploadDeadlineMs, UploadTimeoutError } from '../uploadDeadline';
 
 async function authHeader(): Promise<Record<string, string>> {
@@ -39,19 +39,13 @@ export async function uploadToR2(bucket: string, path: string, file: File, optio
       matches: receipt => typeof receipt === 'object' && receipt !== null && 'ok' in receipt && receipt.ok === true
         && 'url' in receipt && receipt.url === url,
       // Chỉ chạy khi mất phản hồi rồi nhận 409. /file là đường GET công khai có CORS.
-      storedSize: async () => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), CONNECT_MS);
-        try {
-          const response = await fetch(STORAGE_GATEWAY + '/file' + query, { signal: controller.signal, cache: 'no-store' });
-          if (!response.ok) return null;
-          const bytes = new Uint8Array(await response.arrayBuffer());
-          if (bytes.length !== file.size) return bytes.length;
-          const original = new Uint8Array(await file.arrayBuffer());
-          return original.every((byte, i) => byte === bytes[i]) ? file.size : -1;
-        } finally {
-          clearTimeout(timer);
-        }
+      verify: async signal => {
+        const response = await fetch(STORAGE_GATEWAY + '/file' + query, { signal, cache: 'no-store' });
+        if (!response.ok) return null;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.length !== file.size) return false;
+        const original = new Uint8Array(await file.arrayBuffer());
+        return original.every((byte, i) => byte === bytes[i]);
       },
     });
     return url;

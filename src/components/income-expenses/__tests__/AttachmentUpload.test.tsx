@@ -9,6 +9,7 @@
 // =============================================================================
 
 import { useState } from 'react';
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -84,6 +85,38 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('AttachmentUpload — X chỉ xoá file tải lên trong lần mở này (E1)', () => {
+  it('chặn lưu đến khi mọi vùng đính kèm đã tải xong, xử lý lỗi hoặc gỡ dòng', async () => {
+    function Form({ second }: { second: boolean }) {
+      const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
+      const props = { attachments: [], onChange: vi.fn(), userId: USER, onPendingChange: trackAttachment };
+      return <>
+        <AttachmentUpload {...props} />
+        {second && <AttachmentUpload {...props} />}
+        <button disabled={attachmentsBlocked}>Lưu phiếu</button>
+      </>;
+    }
+    const view = render(<Form second />);
+    const save = screen.getByText('Lưu phiếu') as HTMLButtonElement;
+    const inputs = document.querySelectorAll('input[type=file]');
+    let finish!: (url: string) => void;
+    H.taiLen.mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve; }));
+    const choose = (i: number, file: File) => fireEvent.change(inputs[i]!, { target: { files: [file] } });
+    const invalid = new File(['x'], 'test.exe', { type: 'application/octet-stream' });
+    choose(0, new File(['a'], 'a.png', { type: 'image/png' }));
+    expect(save.disabled).toBe(true);
+    choose(1, invalid);
+    await screen.findByText('Bỏ khỏi danh sách chờ');
+    await act(async () => finish('a.png'));
+    expect(save.disabled).toBe(true);
+    fireEvent.click(screen.getByText('Bỏ khỏi danh sách chờ'));
+    expect(save.disabled).toBe(false);
+    choose(1, invalid);
+    await screen.findByText('Bỏ khỏi danh sách chờ');
+    expect(save.disabled).toBe(true);
+    view.rerender(<Form second={false} />);
+    expect(save.disabled).toBe(false);
+  });
+
   it('giữ tệp và lỗi có tên khi xóa kho thất bại', async () => {
     render(<Khung dau={[]} />);
     const { url } = await taiAnhMoi();

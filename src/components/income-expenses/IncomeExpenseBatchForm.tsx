@@ -1,3 +1,4 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { useState, useEffect, useRef } from 'react';
 import { useForm, type FieldErrors, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -291,6 +292,7 @@ const IncomeExpenseBatchForm = ({
   const { data: authUser } = useAuth();
   const isMobile = useIsMobile();
 
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const [isItemSelectorOpen, setIsItemSelectorOpen] = useState(false);
   const [itemRows, setItemRows] = useState<BatchItemRow[]>([]);
 
@@ -420,7 +422,7 @@ const IncomeExpenseBatchForm = ({
   };
 
   const onSubmit = async (data: IncomeExpenseBatchFormValues) => {
-    if (reconcileRequired) return;
+    if (attachmentsBlocked || reconcileRequired) return;
     setSubmitError(null);
     try {
       await createMutation.mutateAsync(data);
@@ -713,6 +715,7 @@ const IncomeExpenseBatchForm = ({
                     </FormLabel>
                     <FormControl>
                       <AttachmentUpload
+                        onPendingChange={trackAttachment}
                         attachments={field.value ?? []}
                         onChange={field.onChange}
                         userId={authUser?.id ?? ''}
@@ -751,7 +754,7 @@ const IncomeExpenseBatchForm = ({
                 </Button>
                 <Button
                   type="submit"
-                  disabled={isPending || reconcileRequired}
+                  disabled={attachmentsBlocked || isPending || reconcileRequired}
                   className={isMobile ? 'flex-1' : ''}
                 >
                   {submitLabel}

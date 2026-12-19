@@ -25,6 +25,7 @@ interface AttachmentUploadProps {
   disabled?: boolean;
   userId: string;
   bucket?: string;
+  onPendingChange?: (pending: boolean) => void;
   onUploadingChange?: (uploading: boolean) => void;
   maxFiles?: number;
   jobPhotos?: boolean;
@@ -71,6 +72,7 @@ export default function AttachmentUpload({
   disabled = false,
   userId,
   bucket = DEFAULT_BUCKET,
+  onPendingChange,
   onUploadingChange,
   maxFiles = Infinity,
   jobPhotos = false,
@@ -86,6 +88,13 @@ export default function AttachmentUpload({
   const errorId = useId();
   const [failures, setFailures] = useState<Array<{ file: File; reason: string; retryable: boolean }>>([]);
   useEffect(()=>onFailuresChange?.(failures.length>0),[failures.length,onFailuresChange]);
+  // Chờ đủ cả lô. Tệp lỗi phải được thử lại hoặc chủ động bỏ trước khi lưu phiếu.
+  const pending = isUploading || failures.length > 0;
+  useEffect(() => {
+    if (!pending || !onPendingChange) return;
+    onPendingChange(true);
+    return () => onPendingChange(false);
+  }, [pending, onPendingChange]);
   const [summary, setSummary] = useState('');
   const [removeError, setRemoveError] = useState('');
   /** % của cả lượt đang tải (tổng byte đã gửi / tổng byte), null = chưa có số. */

@@ -306,7 +306,7 @@ function multipart(file: File) {
 export interface PutTransport {
   put: (file: File, token: string | null, signal: AbortSignal, onActivity: SendRequest['onActivity']) => Promise<SendResult>;
   matches: (receipt: unknown) => boolean;
-  storedSize: UploadDeps['storedSize'];
+  verify: (signal: AbortSignal) => Promise<boolean | null>;
 }
 
 type Transport = UploadDeps | (PutTransport & Pick<UploadDeps, 'getToken' | 'isOnline' | 'waitOnline'>);
@@ -509,6 +509,26 @@ async function sendWithRetries(
       if (outcome.kind === 'conflict') {
         // Lần gửi ĐẦU TIÊN mà trùng khoá (có đuôi ngẫu nhiên) là chuyện lạ: không nhận vơ.
         if (!state.uncertain) throw new UploadRejectedError(409, 'Không xác nhận được tệp trùng tên trong kho');
+        if ('put' in deps) {
+          // R2 phải đọc lại toàn bộ ảnh, có thể lâu ngang lúc gửi. Sau 409 chỉ
+          // thử đọc lại, không PUT thêm. Cả hai chiều dùng chung hạn theo cỡ ảnh.
+          for (let read = 0; read < 2 && Date.now() < deadlineAt; read++) {
+            if (read) await sleep(Math.min(1_500, deadlineAt - Date.now()), outer);
+            if (!deps.isOnline()) await deps.waitOnline(deadlineAt - Date.now(), outer);
+            if (Date.now() >= deadlineAt) break;
+            const controller = new AbortController();
+            report?.({ loaded: file.size, total: file.size, attempt: sends, phase: 'waiting' });
+            try {
+              const match = await within(deps.verify(controller.signal).catch((): null => null), deadlineAt - Date.now(), outer);
+              if (match === true) return { path: key, attempts: sends, elapsedMs: Date.now() - started };
+              if (match === false) throw new UploadRejectedError(409, 'Đã có tệp khác cùng tên trong kho');
+            } finally {
+              controller.abort();
+            }
+          }
+          lastStatus = null;
+          break;
+        }
         // Từ lần gửi thứ 2: trùng nghĩa là CHÍNH tệp này đã lên ở lần trước mà mất trả lời.
         // Kho chỉ cho đọc sau khi gắn hồ sơ thì chưa hỏi được cỡ: khoá mang đuôi ngẫu nhiên
         // của riêng lần tải này và kho chỉ ghi nhận tệp khi đã nhận trọn thân, nên tệp đã nằm

@@ -1,3 +1,4 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import {focusFirstError} from '@/lib/formErrors';
 import {voucherFailureMessage} from '@/lib/voucherFeedback';
@@ -395,6 +396,7 @@ export function CommissionVoucherModal({
 
   const defaultBrokerAmount = prefill ? defaultCommissionAmount(prefill.rent_price, prefill.matched_tier?.rate_percent) : null;
 
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const [submitting, setSubmitting] = useState(false);
   const activeSubmission = useRef<symbol>();
   useEffect(() => {
@@ -439,7 +441,7 @@ export function CommissionVoucherModal({
   const handleSubmit = async () => {
     if (!validateInputDrafts(modalRef.current)) return;
     if (!prefill) return;
-    if (submitting || activeSubmission.current) return;
+    if (attachmentsBlocked || submitting || activeSubmission.current) return;
     if (checkingVouchers || checkFailed || !canCreate || supportUnavailable || supportPlan?.kind === 'V2') return;
     if (replacement && replacementLoaded !== replacement.requestId) return;
 
@@ -862,6 +864,7 @@ export function CommissionVoucherModal({
                         Ảnh chứng từ hoa hồng MG
                       </Label>
                       <AttachmentUpload
+                        onPendingChange={trackAttachment}
                         attachments={brokerAttachments}
                         onChange={setBrokerAttachments}
                         userId={authUser.id}
@@ -985,6 +988,7 @@ export function CommissionVoucherModal({
                         Ảnh chứng từ thưởng nóng
                       </Label>
                       <AttachmentUpload
+                        onPendingChange={trackAttachment}
                         attachments={saleAttachments}
                         onChange={setSaleAttachments}
                         userId={authUser.id}
@@ -1015,7 +1019,7 @@ export function CommissionVoucherModal({
             className="bg-green-600 hover:bg-green-700"
             onClick={handleSubmit}
             disabled={
-              isPending || !prefill || checkingVouchers || checkFailed || !canCreate || supportUnavailable || (replacement != null && replacementLoaded !== replacement.requestId) || (!brokerEditable && !saleEditable)
+              attachmentsBlocked || isPending || !prefill || checkingVouchers || checkFailed || !canCreate || supportUnavailable || (replacement != null && replacementLoaded !== replacement.requestId) || (!brokerEditable && !saleEditable)
             }
           >
             {isPending

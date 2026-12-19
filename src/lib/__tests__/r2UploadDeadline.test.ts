@@ -114,6 +114,37 @@ describe('R2 ảnh phòng qua PUT', () => {
     expect(read).toHaveBeenCalledOnce();
   });
 
+  it('đọc lại ảnh chậm 31 giây sau 409, lỗi đọc chỉ thử GET và không PUT thêm', async () => {
+    const { uploadToR2 } = await loadR2();
+    vi.useFakeTimers();
+    const calls = setup([[0, {}], [409, {}]]);
+    const read = vi.fn().mockRejectedValueOnce(new TypeError('offline')).mockImplementation(async () => {
+      await new Promise(resolve => setTimeout(resolve, 31_000));
+      return new Response('abc');
+    });
+    vi.stubGlobal('fetch', read);
+    const done = uploadToR2(bucket, key, file);
+    await vi.advanceTimersByTimeAsync(34_000);
+    await expect(done).resolves.toBe(url);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('gỡ ảnh khi đang đối chiếu thì huỷ luôn lệnh đọc', async () => {
+    const { uploadToR2 } = await loadR2();
+    vi.useFakeTimers();
+    const calls = setup([[0, {}], [409, {}]]);
+    const cancel = new AbortController();
+    const read = vi.fn((_url: string, _options: RequestInit) => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', read);
+    const done = uploadToR2(bucket, key, file, { signal: cancel.signal }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(2_000);
+    cancel.abort();
+    await expect(done).resolves.toMatchObject({ name: 'AbortError' });
+    expect(read.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+    expect(calls).toHaveLength(2);
+  });
+
   it('không chấp nhận URL sai, 200 rỗng, hoặc trùng ngay lần đầu', async () => {
     const { uploadToR2 } = await loadR2();
     vi.useFakeTimers();

@@ -1,3 +1,4 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { ConfirmedDepositIncome } from '@/lib/depositIncomeRpc';
 import {DepositScheduleFields,emptyDepositSchedule} from '@/components/deposits/DepositScheduleFields';
 import {useDepositIncomeHold} from '@/hooks/useDepositIncomeHold';
@@ -253,6 +254,7 @@ const IncomeExpenseFormInner = ({
   // revise_pending_income_expense_v1 — có lưu vết, lý do khi đổi trục tiền, và
   // kiểm phiên bản (approval_version lúc MỞ form) để không đè lên người khác.
   const [revisionReason, setRevisionReason] = useState('');
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const [reasonError, setReasonError] = useState(false);
   const [staleVersion, setStaleVersion] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -784,7 +786,7 @@ const IncomeExpenseFormInner = ({
   };
 
   const onSubmit = async (data: IncomeExpenseFormValues) => {
-    if (submitInFlight.current || detailBlocked || detailConflict || reconcileRequired || cashbookAccessError || sourceUnavailable) return;
+    if (attachmentsBlocked || submitInFlight.current || detailBlocked || detailConflict || reconcileRequired || cashbookAccessError || sourceUnavailable) return;
     // F06: tháng đã chốt LN (khối lỗi đỏ đã hiện, nút Lưu đã mờ) — chặn cả Enter.
     if (postLockBlock.kind === 'BLOCKED') return;
     setSubmitError(null);
@@ -1874,6 +1876,7 @@ const IncomeExpenseFormInner = ({
                     <FormLabel>Đính kèm</FormLabel>
                     <FormControl>
                       <AttachmentUpload
+                        onPendingChange={trackAttachment}
                         attachments={field.value ?? []}
                         onChange={field.onChange}
                         disabled={!canEdit}
@@ -1955,7 +1958,7 @@ const IncomeExpenseFormInner = ({
                     // rồi thì phải có lý do — cùng ngưỡng với server để người
                     // dùng không bấm rồi mới ăn 22023.
                     disabled={
-                      cashbookAccessError || sourceUnavailable || reconcileRequired || isPending ||
+                      attachmentsBlocked || cashbookAccessError || sourceUnavailable || reconcileRequired || isPending ||
                       staleVersion || detailBlocked || detailConflict ||
                       postLockBlock.kind === 'BLOCKED' ||
                       (forfeitKqkdMode && !forfeitKqkdChanged)
