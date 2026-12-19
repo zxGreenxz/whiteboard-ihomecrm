@@ -71,16 +71,31 @@ it('hội thoại không còn khả dụng chặn gửi, đổi tài khoản b�
   expect(props.onSend).not.toHaveBeenCalled();
 });
 
+it('kết nối lại cùng mã với Zalo khác phải chọn lại người nhận', () => {
+  const props = propsFor(2);
+  const first = { ...props.accounts[0], zaloUid: 'user-1' };
+  const ui = render(<BroadcastDialog {...props} accounts={[first]} />);
+  click('Chọn 2 đang hiện');
+  click('Xem lại 2 hội thoại');
+  fireEvent.click(screen.getByRole('checkbox'));
+  ui.rerender(<BroadcastDialog {...props} accounts={[{ ...first, name: 'Đổi tên hiển thị' }]} />);
+  expect(screen.getByText('Gửi tới 2')).toHaveProperty('disabled', false);
+  ui.rerender(<BroadcastDialog {...props} accounts={[{ ...first, zaloUid: 'user-2' }]} />);
+  expect(screen.getByText('Xem lại 0 hội thoại')).toBeTruthy();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
 it.each(['thiếu', 'mất'])('phản hồi %s khóa đợt, không được tự gửi lại', async scenario => {
   const props = propsFor(2);
   if (scenario === 'thiếu') props.onSend.mockResolvedValue(1);
   else props.onSend.mockRejectedValue(new Error('Mất phản hồi'));
-  render(<BroadcastDialog {...props} />);
+  const ui = render(<BroadcastDialog {...props} />);
   click('Chọn 2 đang hiện');
   click('Xem lại 2 hội thoại');
   fireEvent.click(screen.getByRole('checkbox'));
   click('Gửi tới 2');
   await screen.findByRole('alert');
+  ui.rerender(<BroadcastDialog {...props} accounts={props.accounts.map(a => ({ ...a, zaloUid: 'user-2' }))} />);
   expect(screen.getAllByText(/Cần đối chiếu/)).toHaveLength(2);
   expect(screen.queryByText('Kết thúc đợt và soạn tin mới')).toBeNull();
   expect(props.onSend).toHaveBeenCalledTimes(1);

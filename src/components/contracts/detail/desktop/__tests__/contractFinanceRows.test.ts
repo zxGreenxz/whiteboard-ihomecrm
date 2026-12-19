@@ -340,3 +340,16 @@ it("đối chiếu riêng phần hoàn cọc và khoản chi khác, không đòi
   expect(dungBangTaiChinh({ ...input, terminationInfo: { ...input.terminationInfo, posted_other_refund: 75 } }).tong.chuaHoanKhach).toBe(125);
   expect(dungBangTaiChinh({ ...input, terminationInfo: { ...input.terminationInfo, posted_refund: 900, posted_other_refund: 300 } }).tong.chuaHoanKhach).toBe(100);
 });
+
+it("âm phần cọc nhưng đã trả đủ khoản ngoài cọc thì không báo lệch tiền cọc", () => {
+  const result = dungBangTaiChinh({
+    contract: { ...COC, total_deposit: 1_000_000, deposit_paid: 1_000_000, status: "TERMINATED" },
+    depositVouchers: [], invoices: [],
+    terminationInfo: { ...QUYET_TOAN, refund_amount: -200_000, outstanding_debt: 1_200_000,
+      rent_refund_amount: 300_000, expected_other_refund: 100_000, posted_other_refund: 100_000,
+      posted_refund: 0, posted_refund_count: 1, posted_refund_codes: ["PC-01"] },
+  });
+  const group = result.nhom.find(n => n.khoa === "QUYET_TOAN");
+  expect(group?.canhBao).toBeNull();
+  expect(group?.dong.find(r => r.id === "qt-khac")).toMatchObject({ daThu: 100_000, conNo: 0 });
+});

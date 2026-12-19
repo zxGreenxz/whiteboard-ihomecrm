@@ -289,7 +289,7 @@ function nhomQuyetToan(qt: QuyetToanChoBang): NhomTien {
   // chiều. Nói thẳng con số lệch, và nói rõ là phải rà tay — tuyệt đối không
   // tự sửa số cho khớp.
   let canhBao: string | null = null;
-  if (!boCoc && lech !== 0 && (net > 0 || qt.posted_refund_count > 0)) {
+  if (!boCoc && lech !== 0 && (net > 0 || daHoan > 0)) {
     canhBao =
       qt.posted_refund_count > 0
         ? `Phiếu hoàn đã vào sổ: ${qt.posted_refund_codes.join(", ")} — lệch ${formatAmount(Math.abs(lech))} so với hồ sơ, cần rà tay.`

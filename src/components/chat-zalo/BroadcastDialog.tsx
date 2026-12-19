@@ -58,7 +58,7 @@ export default function BroadcastDialog(props: Props) {
           <DialogDescription>{batch ? 'Đối chiếu đợt vừa gửi trước khi soạn tin mới.' : 'Chọn hội thoại rồi xem lại danh sách và nội dung trước khi gửi.'}</DialogDescription>
         </DialogHeader>
         {batch ? <BatchResult batch={batch} finish={() => { setFresh(true); setBatch(null); }} /> : open && (
-          <Composer key={accounts?.map(a => a.id).sort().join(',')} {...props} initialMessage={fresh ? '' : props.initialMessage} submit={submit} />
+          <Composer key={accounts?.map(a => JSON.stringify([a.id, a.zaloUid ?? null])).sort().join(',')} {...props} initialMessage={fresh ? '' : props.initialMessage} submit={submit} />
         )}
       </DialogContent>
     </Dialog>

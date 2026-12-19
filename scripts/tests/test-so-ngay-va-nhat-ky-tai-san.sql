@@ -197,3 +197,61 @@ BEGIN
     WHEN OTHERS THEN RAISE EXCEPTION 'QL % thất bại [%] %',step,SQLSTATE,SQLERRM;
   END;
 END $qa$;
+
+-- QL-03. Giữa hai lần quét, giờ nghỉ trưa làm tổng trống xuống dưới 120 phút.
+DO $qa$
+DECLARE
+  o constant uuid:='dddd0000-0000-4000-8000-000000000001'; boss uuid; u uuid;
+  d date; v bigint; j integer; new_plan uuid; step text; n int; m int;
+BEGIN
+  IF NOT EXISTS(SELECT 1 FROM test_env.danh_dau) OR NOT EXISTS(SELECT 1 FROM public.organizations WHERE id=o AND is_demo)
+    THEN RAISE EXCEPTION 'Yêu cầu TEST và DEMO'; END IF;
+  SELECT user_id INTO boss FROM public.organization_memberships WHERE organization_id=o AND status='ACTIVE' AND app_private.ie_actor_is_company_owner_v1(o,user_id) LIMIT 1;
+  SELECT user_id INTO u FROM public.organization_memberships om WHERE organization_id=o AND status='ACTIVE' AND NOT app_private.ie_actor_is_company_owner_v1(o,user_id)
+    ORDER BY (SELECT count(*) FROM public.jobs j WHERE j.organization_id=o AND j.assignee_id=om.user_id AND j.status='IN_PROGRESS' AND j.deadline IS NOT NULL) LIMIT 1;
+  IF boss IS NULL OR u IS NULL THEN RAISE EXCEPTION 'QL no demo actor'; END IF;
+  PERFORM set_config('request.jwt.claim.sub',boss::text,true),set_config('request.jwt.claims',jsonb_build_object('sub',boss,'role','authenticated')::text,true);
+  IF to_regprocedure('app_private.work_gaps_v1(uuid,uuid,date,timestamp with time zone)') IS NULL THEN RAISE EXCEPTION 'QL work_gaps missing on TEST'; END IF;
+
+  BEGIN
+    SELECT coalesce(max(rev),0)+1 INTO v FROM app_private.work_rules WHERE org=o;
+    step:='live_rule'; d:='2027-03-01';
+    INSERT INTO app_private.work_rules(org,rev,first_day,mode,people,threshold,actor) VALUES(o,v,d,'live',ARRAY[u],60,boss);
+    SELECT d+k INTO STRICT d FROM generate_series(0,6) k WHERE app_private.org_is_workday_v1(o,d+k) AND NOT app_private.staff_on_leave_v1(u,d+k) ORDER BY k LIMIT 1;
+    step:='day_plans';
+    FOR j IN SELECT i FROM generate_series(540,1005,15) i WHERE i IN (570,615) OR i>=720 LOOP
+      INSERT INTO app_private.day_plans(organization_id,author,assignee,title,starts,freq,step,slot,first_min,times,gap)
+      VALUES(o,u,u,'QA gap '||j,d,'once',1,1,j,1,15) RETURNING id INTO new_plan;
+      INSERT INTO app_private.day_actions(organization_id,actor,plan,work_day,state,happened)
+      VALUES(o,u,new_plan,d,'done',(d::timestamp+make_interval(mins=>j)) AT TIME ZONE 'Asia/Ho_Chi_Minh');
+    END LOOP;
+
+    step:='first_scan';
+    PERFORM app_private.work_gaps_v1(o,u,d,(d+time '11:30') AT TIME ZONE 'Asia/Ho_Chi_Minh');
+    SELECT count(*) INTO n FROM app_private.work_gaps WHERE org=o AND person=u AND day=d AND minutes>0;
+    IF n<>3 THEN RAISE EXCEPTION 'expected 3 gaps, got %',n; END IF;
+    UPDATE app_private.work_gaps SET choice='office',note='DEMO',accepted=NULL WHERE org=o AND person=u AND day=d AND minute=540 AND minutes=30;
+    IF NOT FOUND THEN RAISE EXCEPTION '09:00 gap missing'; END IF;
+    step:='second_scan';
+    PERFORM app_private.work_gaps_v1(o,u,d,(d+time '12:00') AT TIME ZONE 'Asia/Ho_Chi_Minh');
+    SELECT count(*) INTO n FROM app_private.work_gaps WHERE org=o AND person=u AND day=d AND minutes>0 AND choice='office';
+    SELECT count(*) INTO m FROM app_private.work_blocks_v1(o,u,d,(d+time '12:00') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+     AS b WHERE b.m=540 AND kind='gap' AND span=30 AND explanation='office';
+    RAISE NOTICE 'QL03 at noon pending_visible=% score_source=%',n,m;
+    IF n<>1 OR m<>1 THEN RAISE EXCEPTION 'QL03 pending review disappeared'; END IF;
+    IF EXISTS (SELECT FROM app_private.work_gaps WHERE org=o AND person=u AND day=d AND minute IN (585,630) AND minutes>0)
+      THEN RAISE EXCEPTION 'Unexpected pending earlier gap or lunch'; END IF;
+    step:='add_proof';
+    INSERT INTO app_private.day_plans(organization_id,author,assignee,title,starts,freq,step,slot,first_min,times,gap)
+      VALUES(o,u,u,'QA work',d,'once',1,1,540,1,15) RETURNING id INTO new_plan;
+    INSERT INTO app_private.day_actions(organization_id,actor,plan,work_day,state,happened)
+      VALUES(o,u,new_plan,d,'done',(d+time '09:00') AT TIME ZONE 'Asia/Ho_Chi_Minh');
+    PERFORM app_private.work_gaps_v1(o,u,d,(d+time '12:00') AT TIME ZONE 'Asia/Ho_Chi_Minh');
+    IF EXISTS (SELECT FROM app_private.work_gaps WHERE org=o AND person=u AND day=d AND minute=540 AND minutes>0)
+      THEN RAISE EXCEPTION 'Gap retained despite evidence'; END IF;
+    RAISE NOTICE 'QL03 passed lunch, then evidence';
+    RAISE SQLSTATE 'ZA001';
+  EXCEPTION WHEN SQLSTATE 'ZA001' THEN RAISE NOTICE 'Đã hoàn tác toàn bộ ca QL';
+    WHEN OTHERS THEN RAISE EXCEPTION 'QL % thất bại [%] %',step,SQLSTATE,SQLERRM;
+  END;
+END $qa$;

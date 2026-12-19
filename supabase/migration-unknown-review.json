@@ -1173,7 +1173,7 @@
       ]
     },
     "supabase/migrations/20261219152558_so_ngay_phieu_con_nguon_va_nhat_ky_tai_san.sql": {
-      "sha256": "1d5785599c26ccb3f317dec75a28b8a6043af271ffe2dcc50c77069294b66125",
+      "sha256": "6db805877ee1ae54c3f122402f9b63ebb650e2afb9f7e6531dc1c4600dc5c5f2",
       "missingObjects": [
         "function:public.staff_period_review_set_v2",
         "function:app_private.asset_movement_validate_v1",

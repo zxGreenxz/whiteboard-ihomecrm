@@ -1,6 +1,4 @@
-// Data layer cho ContractDetailView (Phase 9B) — gom 6 nhóm query phụ của trang
-// chi tiết HĐ về 1 chỗ. GIỮ NGUYÊN query key các query có sẵn; 2 query mới
-// (services/history — trước là useEffect + state thủ công) đặt key mới.
+// Các truy vấn phụ của trang chi tiết hợp đồng.
 // KHÁC HÀNH VI CŨ CÓ CHỦ Ý: lỗi fetch được THROW để UI hiện error state,
 // không console.error rồi giả thành []/null nữa (4 chỗ nuốt lỗi cũ).
 import { financialReadNumber, financialReadRows } from "@/lib/financialReadValidation";
@@ -43,7 +41,8 @@ function contractVouchers() {
 // Giữ dòng huỷ/chưa duyệt để tra cứu, không cộng chúng vào cột đã thu.
 export function useContractDepositVouchers(contractId: string) {
   return useQuery({
-    queryKey: ["contract-deposit-vouchers", contractId],
+    // Hóa đơn chỉ lấy phiếu thu độc lập có ảnh. Lịch sử còn có phiếu chi và cấn cọc.
+    queryKey: ["contract-deposit-vouchers", contractId, "history"],
     enabled: !!contractId,
     queryFn: async (): Promise<ContractDepositVoucher[]> => {
       type Row = NonNullable<Awaited<ReturnType<typeof contractVouchers>>["data"]>[number];

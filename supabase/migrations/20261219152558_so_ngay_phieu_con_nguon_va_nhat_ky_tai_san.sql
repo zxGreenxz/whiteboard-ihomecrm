@@ -93,7 +93,7 @@ BEGIN
  FOR x IN SELECT b.*,sum(b.span) OVER () AS total_gap
    FROM app_private.work_blocks_v1(o,u,d,as_of) b WHERE b.kind='gap' LOOP
    IF x.explanation IS NULL OR x.accepted IS FALSE THEN missing:=missing+x.span; END IF;
-   IF x.span>=v OR x.total_gap>=120 THEN
+   IF x.span>=v OR x.total_gap>=120 OR x.explanation IS NOT NULL THEN
     active:=array_append(active,x.m);
     INSERT INTO app_private.work_gaps(org,person,day,minute,minutes) VALUES(o,u,d,x.m,x.span)
      ON CONFLICT(org,person,day,minute) DO UPDATE SET minutes=excluded.minutes;

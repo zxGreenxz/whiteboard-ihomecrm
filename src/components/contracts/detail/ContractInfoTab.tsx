@@ -8,6 +8,7 @@ import {
   type ContractDisplayStatus,
 } from '@/types/contract';
 import type { ContractServiceItem, ContractDepositVoucher } from './types';
+import { deriveFinanceQueryState } from '@/lib/financeQueryState';
 import { depositVoucherLabel, unpaidDeposit } from './depositVoucherLabel';
 import { ContractDetailRegion, type ContractDetailQueries } from './ContractDetailRegions';
 
@@ -60,6 +61,8 @@ export function ContractInfoTab({
   const depPaid = contract.deposit_paid || 0;
   const depLeft = unpaidDeposit({ ...contract, deposit_remaining: contract.deposit_remaining ?? depTotal - depPaid }, depositVouchers);
   const terminated = contract.status === 'TERMINATED';
+  const canShowRemaining = !terminated || !queryStates || (queryStates.deposits.data !== undefined &&
+    deriveFinanceQueryState(queryStates.deposits).canRenderData);
 
   return (
     <>
@@ -131,7 +134,9 @@ export function ContractInfoTab({
         <div className="cd-money">
           <div className="cd-money-row"><span>Tổng tiền cọc</span><b>{fmtNum(depTotal)} ₫</b></div>
           <div className="cd-money-row"><span>{terminated ? 'Còn giữ' : 'Đã thu'}</span><b className="pos">{fmtNum(depPaid)} ₫</b></div>
-          <div className="cd-money-row total"><span>Còn lại</span><b style={{ color: depLeft > 0 ? '#d6453f' : 'var(--ink)' }}>{fmtNum(depLeft)} ₫</b></div>
+          {canShowRemaining && (
+            <div className="cd-money-row total"><span>Còn lại</span><b style={{ color: depLeft > 0 ? '#d6453f' : 'var(--ink)' }}>{fmtNum(depLeft)} ₫</b></div>
+          )}
         </div>
         {!terminated && <div className={'cd-banner ' + (depLeft > 0 ? 'warn' : 'ok')}>
           {depLeft > 0 ? <AlertCircle size={15} /> : <CheckCircle size={15} />}
