@@ -58,6 +58,37 @@ BEGIN
  b:=public.work_ai_board_v1(org_id,d,7);
  IF public.work_ai_unread_v1(org_id)<>1 OR jsonb_array_length(b->'suggestions')<>1 OR (b->>'owner')::boolean THEN RAISE EXCEPTION 'Trùng gợi ý'; END IF;
  suggestion:=(b#>>'{suggestions,0,id}')::uuid;
+ -- Chỉ xác nhận gợi ý. Không tạo thêm phiếu, không đổi trạng thái việc, bấm lại không ghi trùng.
+ BEGIN
+   RESET ROLE;
+   SELECT count(*) INTO x FROM public.jobs WHERE organization_id=org_id;
+   SET LOCAL ROLE authenticated;
+   IF public.work_ai_action_v1(org_id,'confirmed',jsonb_build_object('id',suggestion))->>'confirmed' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Thiếu xác nhận'; END IF;
+   IF public.work_ai_unread_v1(org_id)<>0 THEN RAISE EXCEPTION 'Vẫn còn chờ'; END IF;
+   IF public.work_ai_action_v1(org_id,'confirmed',jsonb_build_object('id',suggestion))->>'confirmed' IS DISTINCT FROM 'true'
+      THEN RAISE EXCEPTION 'Xác nhận lần hai'; END IF;
+   BEGIN
+     PERFORM public.work_ai_action_v1(org_id,'create',jsonb_build_object('id',suggestion));
+     RAISE EXCEPTION 'Tạo sau khi xác nhận thủ công';
+   EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+   RESET ROLE;
+   IF (SELECT count(*) FROM public.jobs WHERE organization_id=org_id)<>x OR NOT EXISTS(
+      SELECT 1 FROM app_private.work_ai_suggestions WHERE id=suggestion AND state='confirmed'
+        AND actor=m AND job IS NULL AND decided_at IS NOT NULL) THEN RAISE EXCEPTION 'Xác nhận đã tạo thêm việc'; END IF;
+   RAISE EXCEPTION 'Quay lại' USING ERRCODE='Z0010';
+ EXCEPTION WHEN SQLSTATE 'Z0010' THEN NULL; END;
+ RAISE NOTICE 'Đạt xác nhận thủ công, lặp an toàn và chặn tạo lại';
+ BEGIN
+   RESET ROLE;
+   UPDATE public.zalo_messages SET hidden_at=now() WHERE id=(SELECT source FROM app_private.work_ai_suggestions WHERE id=suggestion);
+   SET LOCAL ROLE authenticated;
+   PERFORM public.work_ai_action_v1(org_id,'confirmed',jsonb_build_object('id',suggestion));
+   RAISE EXCEPTION 'Xác nhận từ tin ẩn';
+ EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+ BEGIN
+   PERFORM public.work_ai_action_v1(gen_random_uuid(),'confirmed',jsonb_build_object('id',suggestion));
+   RAISE EXCEPTION 'Xác nhận qua công ty khác';
+ EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
  BEGIN
    PERFORM public.work_ai_action_v1(org_id,'ignored',jsonb_build_object('id',suggestion));
    RAISE EXCEPTION 'Bỏ qua không lý do';
@@ -74,11 +105,19 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',owner_id::text,true),set_config('request.jwt.claims',jsonb_build_object('sub',owner_id,'role','authenticated')::text,true);
  SET LOCAL ROLE authenticated;
  IF jsonb_array_length(public.work_ai_board_v1(org_id,d,7)->'suggestions')<>0 THEN RAISE EXCEPTION 'Chủ thấy nội dung người khác'; END IF;
+ BEGIN
+   PERFORM public.work_ai_action_v1(org_id,'confirmed',jsonb_build_object('id',suggestion));
+   RAISE EXCEPTION 'Chủ xác nhận thay quản lý';
+ EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
  r:=public.work_ai_action_v1(org_id,'assign',jsonb_build_object('account',a,'manager',owner_id,'revision',r->'revision'));
  RESET ROLE;
  BEGIN
    PERFORM set_config('request.jwt.claim.sub',m::text,true),set_config('request.jwt.claims',jsonb_build_object('sub',m,'role','authenticated')::text,true);
    IF public.work_ai_unread_v1(org_id)<>0 OR app_private.work_ai_can_read_v1(org_id,a) OR jsonb_array_length(public.work_ai_board_v1(org_id,d,7)->'suggestions')>0 THEN RAISE EXCEPTION 'Còn xem nick cũ'; END IF;
+   BEGIN
+     PERFORM public.work_ai_action_v1(org_id,'confirmed',jsonb_build_object('id',suggestion));
+     RAISE EXCEPTION 'Xác nhận từ gợi ý cũ';
+   EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
    PERFORM public.work_ai_action_v1(org_id,'create',jsonb_build_object('id',suggestion));
    RAISE EXCEPTION 'Tạo từ gợi ý cũ';
  EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
@@ -99,6 +138,10 @@ BEGIN
  suggestion:=(b#>>'{suggestions,0,id}')::uuid;
  r:=public.work_ai_action_v1(org_id,'create',jsonb_build_object('id',suggestion));
  IF r->>'job' IS NULL OR public.work_ai_action_v1(org_id,'create',jsonb_build_object('id',suggestion))->>'job' IS DISTINCT FROM r->>'job' THEN RAISE EXCEPTION 'Tạo việc không lặp an toàn'; END IF;
+ BEGIN
+   PERFORM public.work_ai_action_v1(org_id,'confirmed',jsonb_build_object('id',suggestion));
+   RAISE EXCEPTION 'Ghi đè tạo nhanh';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  RESET ROLE;
  IF NOT EXISTS(SELECT 1 FROM public.jobs WHERE id=(r->>'job')::uuid AND organization_id=org_id AND assignee_id=owner_id AND source_kind='SELF') THEN
    RAISE EXCEPTION 'Sai người hoặc nguồn tự tạo'; END IF;

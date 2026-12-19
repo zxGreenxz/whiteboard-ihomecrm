@@ -43,7 +43,7 @@ export async function upload(request: Request, send: typeof fetch = fetch,
     if (image.size < 100 || signature[0] !== 255 || signature[1] !== 216 || signature[2] !== 255 ||
       tail[0] !== 255 || tail[1] !== 217) return response(400);
     const permit = await send(base + "/rest/v1/rpc/crew_work_v1", {
-      method: "POST", redirect: "error", headers: { ...headers, "Content-Type": "application/json" },
+      method: "POST", redirect: "error", headers: { ...headers, "Content-Type": "application/json", "Content-Profile": "public" },
       signal: AbortSignal.timeout(8000),
       body: JSON.stringify({ p_token: link, p_job: job, p_action: "photo" }),
     });

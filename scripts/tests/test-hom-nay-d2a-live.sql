@@ -55,6 +55,7 @@ DECLARE
   j_del uuid;
   j_h uuid;
   j_p uuid;
+  first_due date;
   j_p2 uuid;
   j_urg uuid;
   j_insp uuid;
@@ -165,14 +166,18 @@ BEGIN
   END IF;
   pass := pass + 1;
 
+  first_due := d0 + CASE extract(isodow FROM d0)::int WHEN 6 THEN 3 WHEN 7 THEN 2 ELSE 1 END;
   -- A3. RPC Dời từ chối khi chưa bật; anon không gọi được; Hermes sửa hạn như cũ.
   INSERT INTO public.jobs (user_id, organization_id, title, assignee_id, deadline, building_id)
-  VALUES (u_mgr, org, '[QA d2a] doi viec', u_mgr, pg_temp.d2a_at(d0 + 1, '17:00'), bld) RETURNING id INTO j_p;
+  -- Chọn hạn thứ Ba đến thứ Bảy để năm ngày tiếp theo luôn có Chủ nhật, kể cả khi chạy vào cuối tuần.
+  VALUES (u_mgr, org, '[QA d2a] doi viec', u_mgr,
+    pg_temp.d2a_at(first_due, '17:00'), bld)
+    RETURNING id INTO j_p;
   SELECT updated_at INTO v FROM public.jobs WHERE id = j_p;
   PERFORM pg_temp.d2a_as(u_mgr);
   SET LOCAL ROLE authenticated;
   BEGIN
-    r := public.postpone_job_v1(j_p, d0 + 2, NULL, 'QA', v);
+    r := public.postpone_job_v1(j_p, first_due + 1, NULL, 'QA', v);
     err := 'ok';
   EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS err = RETURNED_SQLSTATE, hint = PG_EXCEPTION_HINT;
   END;
@@ -181,7 +186,7 @@ BEGIN
   PERFORM pg_temp.d2a_as(NULL);
   SET LOCAL ROLE anon;
   BEGIN
-    r := public.postpone_job_v1(j_p, d0 + 2, NULL, 'QA', v);
+    r := public.postpone_job_v1(j_p, first_due + 1, NULL, 'QA', v);
     err := 'ok';
   EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS err = RETURNED_SQLSTATE;
   END;
@@ -233,7 +238,7 @@ BEGIN
   IF r IS DISTINCT FROM public.report_job_blocked_v1(j_p,'QA chờ thợ',v) THEN RAISE EXCEPTION 'Gửi trùng'; END IF;
   RESET ROLE;
   IF NOT EXISTS (SELECT 1 FROM public.jobs WHERE id=j_p AND updated_at=v AND status='IN_PROGRESS'
-        AND deadline=pg_temp.d2a_at(d0+1,'17:00'))
+        AND deadline=pg_temp.d2a_at(first_due,'17:00'))
      OR (SELECT count(*) FROM public.notifications WHERE organization_id=org
          AND user_id=app_private.job_system_actor_v1(org) AND app_private.ie_actor_is_company_owner_v1(org,user_id)
          AND metadata->>'report_id'=r->>'report_id' AND metadata->>'event'='JOB_BLOCKED')<>1 THEN
@@ -348,7 +353,7 @@ BEGIN
   t := pg_temp.d2a_next(org, u_mgr, dl);
   IF t IS NULL THEN RAISE EXCEPTION 'Fixture: không có ngày làm nào trong 5 ngày sau %', dl; END IF;
   PERFORM pg_temp.d2a_as(u_mgr);
-  -- T2.3 (một phần): Chủ nhật trong khung 5 ngày ⇒ không phải ngày làm (khung không có Chủ nhật khi hạn rơi Chủ nhật — báo NOTICE).
+  -- T2.3. Chủ nhật nằm trong khung 5 ngày vẫn không phải ngày làm.
   t := (SELECT min(d)::date FROM generate_series(dl + 1, dl + 5, interval '1 day') g(d) WHERE extract(isodow FROM d) = 7);
   IF t IS NOT NULL THEN
     SET LOCAL ROLE authenticated;
@@ -360,7 +365,7 @@ BEGIN
     RESET ROLE;
     IF err <> 'P0001' OR hint <> 'job_rule:postpone_not_workday' THEN RAISE EXCEPTION 'T2.3: % %', err, hint; END IF;
   ELSE
-    RAISE NOTICE 'T2.3: khung 5 ngày không có Chủ nhật — bỏ qua ca này';
+    RAISE EXCEPTION 'T2.3 thiếu Chủ nhật trong khung 5 ngày';
   END IF;
   t := pg_temp.d2a_next(org, u_mgr, dl);
   SET LOCAL ROLE authenticated;
@@ -449,7 +454,7 @@ BEGIN
   IF r->>'status' <> 'APPLIED' OR err <> 'PT409' OR NOT EXISTS (
        SELECT 1 FROM public.jobs j WHERE j.id = j_p AND j.postpone_count = 4
          AND j.deadline = app_private.job_deadline_on_day_v1(org, dd, t)
-         AND j.original_deadline = pg_temp.d2a_at(d0 + 1, '17:00')) THEN
+         AND j.original_deadline = pg_temp.d2a_at(first_due, '17:00')) THEN
     RAISE EXCEPTION 'T2.4: chủ cho dời sai (% / %)', r, err;
   END IF;
   pass := pass + 1;

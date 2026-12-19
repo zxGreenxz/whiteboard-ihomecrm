@@ -98,6 +98,9 @@ Deno.test("Một vé nội bộ nhận đúng một việc, kết quả không g
     new Request(base, { method: "POST", headers: { "x-work-dispatch": id } }),
     async (url, init) => {
       calls.push(String(url));
+      if (String(url).includes("/rest/v1/rpc/")) {
+        check(new Headers(init?.headers).get("Content-Profile") === "public", "RPC phải chỉ rõ public");
+      }
       if (String(url).endsWith("claim_v1"))
         return Response.json({
           id,
