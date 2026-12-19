@@ -73,6 +73,20 @@ export async function awardAndNotifyJobBonus(jobId: string, options: { throwOnEr
 
   if (rows.length === 0) return rows;
 
+  // Dòng thưởng vẫn được giữ để chống trùng. Chỉ hiện/gửi khi đã xác nhận đúng
+  // những dòng vừa tạo và máy chủ không chặn kênh đó. Lỗi đọc không đổi kết quả thưởng.
+  let pushAllowed = false;
+  try {
+    const { data, error } = await supabase.from('notifications').select('id,status,push_state')
+      .eq('type', 'SALARY_BONUS').in('id', rows.map(row => row.notif_id));
+    if (error) throw error;
+    if (!data || !rows.every(row => data.some(n => n.id === row.notif_id && n.status === 'PENDING'))) return rows;
+    pushAllowed = data.every(n => n.push_state === null);
+  } catch {
+    console.warn('[bonus] Không đọc được trạng thái thông báo thưởng');
+    return rows;
+  }
+
   const total = rows.reduce((sum, r) => sum + Number(r.amount || 0), 0);
   const isCombo = rows.length >= 2;
   // Đơn: chọn skin theo ngữ cảnh thời gian (ngoài giờ/CN/Lễ) — combo giữ thẻ vàng.
@@ -85,6 +99,7 @@ export async function awardAndNotifyJobBonus(jobId: string, options: { throwOnEr
     { duration: isCombo ? 4500 : 4000, position: 'top-center', unstyled: true },
   );
 
+  if (!pushAllowed) return rows;
   // Một Web Push (thanh trạng thái) — nuốt lỗi êm (chưa bật push → sent:0).
   const pushTitle = `🎉 ${formatBonusK(total)}${isCombo ? ' COMBO' : ' thưởng'}`;
   const pushBody = isCombo
