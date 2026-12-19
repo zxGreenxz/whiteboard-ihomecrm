@@ -61,7 +61,11 @@ export const LEGACY_NOTIFICATION_EVENT_KEYS = ["E1", "E2", "E3", "E4", "E5", "E6
  * 3 họ nhắc chuyển lên máy chủ (plan B5/B8: lane lifecycle mở rộng). Máy chủ chưa áp migration
  * thì phong bì chưa có các khoá này — dòng tương ứng hiện "máy chủ chưa hỗ trợ", không vỡ cả ma trận.
  */
-export const SERVER_REMINDER_EVENT_KEYS = ["BILLING", "CONTRACT_EXPIRY", "DEPOSIT"] as const;
+export const ADDITIONAL_NOTIFICATION_KEYS = [
+  "JOB_BLOCKED", "ROUTE", "CHECK", "DEVICE", "LEAVE", "ATTENDANCE", "BONUS",
+  "EXIT_HOLD", "CAMERA", "HERMES_SCHEDULE", "ZALO",
+] as const;
+export const SERVER_REMINDER_EVENT_KEYS = ["BILLING", "CONTRACT_EXPIRY", "DEPOSIT", ...ADDITIONAL_NOTIFICATION_KEYS] as const;
 export const NOTIFICATION_EVENT_KEYS = [...LEGACY_NOTIFICATION_EVENT_KEYS, ...SERVER_REMINDER_EVENT_KEYS] as const;
 export type LegacyNotificationEventKey = (typeof LEGACY_NOTIFICATION_EVENT_KEYS)[number];
 export type ServerReminderEventKey = (typeof SERVER_REMINDER_EVENT_KEYS)[number];
@@ -73,7 +77,7 @@ export type NotificationEventKey = (typeof NOTIFICATION_EVENT_KEYS)[number];
  * giao gì ⇒ UI khoá công tắc Đẩy. Không đổi phép đọc ở máy chủ: hook so biên nhận từng trường.
  * Lane lifecycle (LIFECYCLE + 3 họ nhắc) tách push khỏi dòng hộp thư nên không khoá.
  */
-export const PUSH_FOLLOWS_IN_APP_KEYS: ReadonlySet<NotificationEventKey> = new Set<NotificationEventKey>(["E1", "E2", "E3", "E4", "E5", "E6"]);
+export const PUSH_FOLLOWS_IN_APP_KEYS: ReadonlySet<NotificationEventKey> = new Set<NotificationEventKey>(["E1", "E2", "E3", "E4", "E5", "E6", ...ADDITIONAL_NOTIFICATION_KEYS]);
 
 /**
  * Ô ngưỡng tiền chỉ có nghĩa ở họ THÔNG TIN có truyền số tiền (NOTIF-SETTINGS-9): E1/E4 truyền
@@ -103,8 +107,19 @@ export const NOTIFICATION_EVENT_LABELS: Record<
     title: "Việc được giao & nhắc việc",
     // NOTIF-SETTINGS-13: cổng E4 điều khiển cả 7 loại nhắc việc Hermes (due, overdue,
     // overdue_report, done, progress, cancelled, deleted), có loại gửi cho NGƯỜI GIAO.
-    desc: "Việc mới gán cho bạn; nhắc việc sắp tới hạn / quá hạn; báo người giao khi việc xong, có tiến độ, bị huỷ hoặc quá hạn chưa xong.",
+    desc: "Việc được giao, bản tin sáng, sổ ngày và nhắc việc sắp tới hạn / quá hạn. Hermes cũng báo tiến độ, hoàn tất và huỷ việc.",
   },
+  JOB_BLOCKED: { title: "Báo vướng công việc", desc: "Nhân viên báo có trở ngại cần hỗ trợ." },
+  ROUTE: { title: "Tuyến kiểm tra hôm nay", desc: "Danh sách các toà nên ghé trong ngày." },
+  CHECK: { title: "Kiểm tra nhà sau thu tiền", desc: "Nhắc hoàn tất lượt kiểm tra để chốt ngày công." },
+  DEVICE: { title: "Sự cố thiết bị khi kiểm tra", desc: "Báo sự cố và kết quả duyệt lượt kiểm tra nhà." },
+  LEAVE: { title: "Nghỉ phép", desc: "Đơn xin nghỉ có lương và kết quả duyệt phép." },
+  ATTENDANCE: { title: "Xem xét ngày công", desc: "Yêu cầu xem lại bằng chứng, kháng nghị và kết luận." },
+  BONUS: { title: "Thưởng công việc", desc: "Thưởng và phụ cấp khi hoàn thành việc. Tắt thông báo vẫn giữ nguyên tiền thưởng." },
+  EXIT_HOLD: { title: "Hết hạn giữ phòng", desc: "Hết thời gian giữ phòng chờ khách nhận sang nhượng." },
+  CAMERA: { title: "Cảnh báo camera", desc: "Sự cố, khôi phục và bản tin từ Trung tâm mạng. Đẩy về máy còn phụ thuộc cài đặt camera." },
+  HERMES_SCHEDULE: { title: "Lịch gửi của Hermes", desc: "Lịch gửi gặp lỗi hoặc hoạt động trở lại." },
+  ZALO: { title: "Giám sát kết nối Zalo", desc: "Cảnh báo dịch vụ Zalo và tình trạng khôi phục." },
   E5: {
     title: "Bàn giao tiền mặt chờ tôi xác nhận",
     desc: "Ai đó bàn giao quỹ và đang đợi bạn nhận.",
@@ -156,6 +171,8 @@ export interface NotificationPreferenceRow {
   in_app: boolean;
   push: boolean;
   cadence: NotificationCadence;
+  companyEnabled?: boolean;
+  updatedAt?: string | null;
 }
 
 export type NotificationPreferenceMap = Record<LegacyNotificationEventKey, NotificationPreferenceRow>
@@ -179,11 +196,16 @@ function readPreference(key: NotificationEventKey, raw: unknown): NotificationPr
   const pref = asRecord(raw);
   if (!pref || typeof pref.in_app !== "boolean" || typeof pref.push !== "boolean" || !CADENCES.includes(String(pref.cadence)))
     throw new NotificationSettingsReceiptError();
-  return { event_key: key, in_app: pref.in_app, push: pref.push, cadence: pref.cadence as NotificationCadence };
+  const at = pref.updated_at;
+  if ((at != null && (typeof at !== "string" || !Number.isFinite(Date.parse(at))))
+    || (pref.company_enabled !== undefined && typeof pref.company_enabled !== "boolean"))
+    throw new NotificationSettingsReceiptError();
+  return { event_key: key, in_app: pref.in_app, push: pref.push, cadence: pref.cadence as NotificationCadence,
+    companyEnabled: pref.company_enabled as boolean | undefined, updatedAt: at as string | null | undefined };
 }
 
 // Phong bì phải đúng người, đúng công ty và đủ 7 khoá cũ. Khoá nhắc mới: có thì phải đúng hình dạng.
-function parseNotificationPreferences(data: unknown, organizationId: string, actorId: string): MyNotificationPreferences {
+export function parseNotificationPreferences(data: unknown, organizationId: string, actorId: string): MyNotificationPreferences {
   const row = asRecord(data);
   const bag = asRecord(row?.preferences);
   if (!row || row.organization_id !== organizationId || row.user_id !== actorId || !bag) throw new NotificationSettingsReceiptError();
@@ -270,6 +292,8 @@ export function useSetNotificationOrgConfig(organizationId: string | null) {
     },
     onSuccess: (saved) => {
       qc.setQueryData(NOTIFICATION_ORG_CONFIG_KEY(organizationId), saved);
+      void qc.invalidateQueries({ queryKey: MY_NOTIFICATION_PREFS_KEY(organizationId) });
+      void qc.invalidateQueries({ queryKey: ["notification-members", organizationId] });
       toast.success("Đã lưu cấu hình thông báo của công ty");
     },
     onError: async (e: Error) => {
@@ -311,14 +335,29 @@ export function useMyNotificationPreferences(organizationId: string | null) {
   });
 }
 
-export interface NotificationPreferenceChange {
+export type NotificationPreferenceChange = {
+  changes: NotificationPreferencePatch;
+} | {
   key: NotificationEventKey;
   field: "in_app" | "push";
   value: boolean;
 }
 
+export type NotificationPreferencePatch = Partial<Record<NotificationEventKey, { in_app?: boolean; push?: boolean }>>;
+export function preferencePatch(change: NotificationPreferenceChange): NotificationPreferencePatch {
+  return "changes" in change ? change.changes : { [change.key]: { [change.field]: change.value } };
+}
+export function verifyPreferences(saved: MyNotificationPreferences, patch: NotificationPreferencePatch) {
+  for (const [key, values] of Object.entries(patch)) {
+    const row = saved.prefs[key as NotificationEventKey];
+    if (!row || (values.in_app !== undefined && row.in_app !== values.in_app)
+      || (values.push !== undefined && row.push !== values.push)) throw new NotificationSettingsReceiptError();
+  }
+  return saved;
+}
+
 /**
- * Ghi ĐÚNG một khoá × một trường: `{[key]:{[field]:value}}`. Máy chủ (`notification_prefs_normalize_v1`)
+ * Mỗi công tắc ghi đúng một trường, thao tác nhóm chỉ gửi các trường khác biệt: `{[key]:{[field]:value}}`. Máy chủ (`notification_prefs_normalize_v1`)
  * phát `null` cho trường vắng và setter giữ giá trị cũ, nên các khoá/trường khác không bị đụng.
  * Phong bì trả về là trạng thái ĐẦY ĐỦ mới nhất ⇒ ghi thẳng vào cache, các công tắc khác cũng
  * bắt kịp thay đổi từ máy khác.
@@ -332,12 +371,11 @@ export function useSetMyNotificationPreference(organizationId: string | null) {
       const actorId = await requireActor();
       const { data, error } = await supabase.rpc(
         "set_my_notification_preferences_v1",
-        { p_organization_id: organizationId, p_prefs: { [change.key]: { [change.field]: change.value } } },
+        { p_organization_id: organizationId, p_prefs: preferencePatch(change) },
       );
       if (error) throw error;
       const saved = parseNotificationPreferences(data, organizationId, actorId);
-      if (saved.prefs[change.key]?.[change.field] !== change.value) throw new NotificationSettingsReceiptError();
-      return saved;
+      return verifyPreferences(saved, preferencePatch(change));
     },
     onSuccess: (saved) => {
       qc.setQueryData(MY_NOTIFICATION_PREFS_KEY(organizationId), saved);

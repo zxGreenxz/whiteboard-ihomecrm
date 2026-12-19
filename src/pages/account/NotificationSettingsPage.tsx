@@ -1,13 +1,4 @@
-// Trang "Cài đặt thông báo" `/account/notifications` (plan 21/10/2026, gói D).
-//
-// Gom về MỘT chỗ thứ trước đây rải ở 3 nơi (Hồ sơ desktop, Tài khoản mobile, tab Thông báo của
-// Cài đặt chung) cộng một khoá ẩn: thiết bị này, thiết bị đã đăng ký, loại thông báo, giờ yên
-// cá nhân, nhắc cục bộ của "Việc của tôi", và — chỉ với người có `settings.view` — cấu hình
-// công ty + sức khoẻ giao thông báo.
-//
-// Route chỉ bọc ProtectedRoute: mọi thành viên phải tự chỉnh được thông báo CỦA MÌNH (đa số
-// người nhận không có `settings.view`). Theo khuôn trang tài khoản: điện thoại dựng vỏ app
-// toàn màn hình `.cm-app` như AccountMobilePage, máy tính dùng MainLayout như ProfilePage.
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, BellRing, ListTodo } from "lucide-react";
 import "@/styles/mobileApp.css";
@@ -19,6 +10,8 @@ import { usePhoneViewport } from "@/hooks/use-mobile";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import NotificationMembers from "@/components/notifications/NotificationMembers";
 import PushNotificationSettings from "@/components/notifications/PushNotificationSettings";
 import PushDevicesCard from "@/components/notifications/PushDevicesCard";
 import NotificationPreferencesCard from "@/components/notifications/NotificationPreferencesCard";
@@ -51,24 +44,30 @@ function DeviceRemindersCard() {
   );
 }
 
-function SectionTitle({ children }: { children: string }) {
-  return <h2 className="pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{children}</h2>;
-}
-
 export function NotificationSettingsContent() {
   const { selectedOrganizationId, organization, isLoading: orgLoading, isError: orgError, isMultiOrg, refetchOrganizations } = useOrganization();
   const { data: perms } = useMyPermissions();
   const canView = canUse(perms, "settings", "view");
   const canEdit = canUse(perms, "settings", "edit");
 
-  return (
-    <div className="grid gap-4">
-      <SectionTitle>Trên thiết bị</SectionTitle>
-      <PushNotificationSettings />
-      <PushDevicesCard />
-      <DeviceRemindersCard />
+  const org = !orgLoading && !orgError && selectedOrganizationId;
+  const showAdmin = canView && !!org;
+  // Chỉ mở dữ liệu quản trị khi người dùng yêu cầu, giữ bản nháp khi đổi mục.
+  const [openedOrg, setOpenedOrg] = useState<string | null>(null);
 
-      <SectionTitle>Thông báo của tôi</SectionTitle>
+  return (
+    <Tabs key={selectedOrganizationId} defaultValue="mine" onValueChange={value => { if (value === "org") setOpenedOrg(selectedOrganizationId); }} className="min-w-0 space-y-4">
+      <TabsList aria-label="Phạm vi thông báo" className="flex h-auto w-full flex-wrap justify-start gap-1 sm:w-fit">
+        <TabsTrigger value="mine" className="min-h-10 grow px-2 text-xs sm:px-4 sm:text-sm">Của tôi</TabsTrigger>
+        {showAdmin && <TabsTrigger value="people" className="min-h-10 grow px-2 text-xs sm:px-4 sm:text-sm">Thành viên</TabsTrigger>}
+        {showAdmin && <TabsTrigger value="org" className="min-h-10 grow px-2 text-xs sm:px-4 sm:text-sm">Công ty</TabsTrigger>}
+        <TabsTrigger value="device" className="min-h-10 grow px-2 text-xs sm:px-4 sm:text-sm">Thiết bị</TabsTrigger>
+      </TabsList>
+      <TabsContent value="device" className="max-w-3xl space-y-4">
+        <PushNotificationSettings />
+        <PushDevicesCard />
+        <DeviceRemindersCard />
+      </TabsContent>
       {orgLoading ? (
         <LoadingState label="công ty đang chọn" variant="cards" rows={2} onRetry={() => void refetchOrganizations()} />
       ) : orgError ? (
@@ -78,25 +77,26 @@ export function NotificationSettingsContent() {
         </CardContent></Card>
       ) : (
         <>
-          {organization && (
-            <p className="text-sm text-muted-foreground">
-              Áp dụng cho công ty <b className="text-foreground">{organization.name}</b>
-              {isMultiOrg ? ". Đổi công ty đang chọn để chỉnh thông báo của công ty khác." : "."}
-            </p>
-          )}
-          <NotificationPreferencesCard organizationId={selectedOrganizationId} />
-          <NotificationQuietHoursCard organizationId={selectedOrganizationId} />
+          {organization && <p className="text-sm text-muted-foreground">
+            Áp dụng cho <b className="text-foreground">{organization.name}</b>
+            {isMultiOrg ? ". Đổi công ty đang chọn để chỉnh thông báo của công ty khác." : "."}
+          </p>}
+          <TabsContent forceMount value="mine" className="max-w-3xl space-y-4 data-[state=inactive]:hidden">
+            <NotificationPreferencesCard organizationId={selectedOrganizationId} />
+            <NotificationQuietHoursCard organizationId={selectedOrganizationId} />
+          </TabsContent>
+          {showAdmin && org && <>
+            <TabsContent value="people">
+              <NotificationMembers organizationId={org} canEdit={canEdit} />
+            </TabsContent>
+            <TabsContent forceMount={openedOrg === org ? true : undefined} value="org" className="max-w-3xl space-y-4 data-[state=inactive]:hidden">
+              <NotificationOrgConfigCard organizationId={org} organizationName={organization?.name ?? null} canEdit={canEdit} />
+              <NotificationDeliveryHealthCard organizationId={org} />
+            </TabsContent>
+          </>}
         </>
       )}
-
-      {canView && selectedOrganizationId && !orgLoading && (
-        <>
-          <SectionTitle>Công ty</SectionTitle>
-          <NotificationOrgConfigCard organizationId={selectedOrganizationId} organizationName={organization?.name ?? null} canEdit={canEdit} />
-          <NotificationDeliveryHealthCard organizationId={selectedOrganizationId} />
-        </>
-      )}
-    </div>
+    </Tabs>
   );
 }
 
@@ -127,7 +127,7 @@ function NotificationSettingsMobile() {
             </button>
             <div className="mtitle">
               <h1>Cài đặt thông báo</h1>
-              <p>Thiết bị nhận · loại thông báo · giờ yên</p>
+              <p>Theo chức năng và người nhận</p>
             </div>
           </div>
           <div className="mbody">
@@ -143,8 +143,8 @@ export default function NotificationSettingsPage() {
   const isPhone = usePhoneViewport();
   if (isPhone) return <NotificationSettingsMobile />;
   return (
-    <MainLayout title="Cài đặt thông báo" subtitle="Thiết bị nhận, loại thông báo và giờ yên của bạn" icon={BellRing}>
-      <div className="max-w-3xl">
+    <MainLayout title="Cài đặt thông báo" subtitle="Chọn người nhận và kênh theo từng nhóm chức năng" icon={BellRing}>
+      <div className="max-w-5xl">
         <NotificationSettingsContent />
       </div>
     </MainLayout>

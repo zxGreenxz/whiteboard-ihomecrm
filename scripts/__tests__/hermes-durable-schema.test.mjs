@@ -95,6 +95,13 @@ const STORE = ['activate', 'read_connection', 'restrict_connection', 'renew_conn
   'dispatch_refresh', 'stage_refresh', 'publish_refresh', 'reconnect_session', 'revoke_session', 'release_refresh',
   'claim_private_command', 'dispatch_private_command', 'finish_private_command', 'fail_private_command', 'prune_private_commands',
   'prune_work_memories', 'connection_settings'];
+// The notification migration patches Hermes schedule delivery. Only the two CRM
+// endpoints are callable by an authenticated user. Delivery helpers stay private.
+const NOTIFICATION_MEMBER_CALLER = [
+  'public.list_notification_members_v1(uuid)',
+  'public.set_member_notification_preferences_v1(uuid,uuid,jsonb,jsonb)',
+];
+
 // Học có kiểm duyệt (20261031041523): job nạp đề xuất trên host dùng vai NOLOGIN riêng hermes_learning_ingest (không phải kho
 // bền connector); vai này chỉ được USAGE app_private và EXECUTE đúng một hàm nạp.
 const LEARNING_INGEST = ['app_private.hermes_store_learning_ingest_v1(jsonb)'];
@@ -986,7 +993,7 @@ function securityContract(sql = all, registry = functions) {
     ['anon', new Set([guestPage])],
     ['authenticated', new Set([...PUBLIC.map(name => `public.${name}`), ...TASK_FUNCTIONS.filter(spec => spec.authenticated).map(spec => spec.signature),
       ...CUSTOMER_ACTION_ACL.targets.filter(([, role]) => role === 'authenticated').map(([target]) => target), ...TASK_FOLLOW_STEPS,
-      ...ZALO_ONESHOT_CALLER, ...W2_CALLER, ...INHERITED_CRM_ACL.map(spec => spec.signature),
+      ...ZALO_ONESHOT_CALLER, ...W2_CALLER, ...NOTIFICATION_MEMBER_CALLER, ...INHERITED_CRM_ACL.map(spec => spec.signature),
       // CRM-only reconciliation in the migration that retires Hermes customer assignment.
       'public.reconcile_deposit_income_hold_v1(uuid,uuid,uuid,bigint,numeric,numeric)',
       ...FORWARD_ACL_BLOCKS.find(block => block.name === 'shared-read').targets.map(([target]) => target),
@@ -1173,6 +1180,14 @@ function revokeContract(registry = functions) {
 }
 
 test('private owner, capability role, table RLS and exact execute grants stay closed', () => securityContract());
+
+test('notification settings require authenticated callers and keep membership checks private', () => {
+  for (const target of NOTIFICATION_MEMBER_CALLER) {
+    assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + target + ' TO service_role'), /cannot execute/);
+    assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + target + ' FROM authenticated'), /effective execute ACL/);
+  }
+  assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION app_private.notification_members_v1(uuid) TO authenticated'), /cannot execute/);
+});
 
 test('statement surfaces reject altered role, owner, RLS, overload and function body', () => {
   const table = STATEMENT_TABLES[0];

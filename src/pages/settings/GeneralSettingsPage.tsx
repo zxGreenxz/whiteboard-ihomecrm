@@ -772,9 +772,7 @@ const GeneralSettingsPage = () => {
               <CardHeader>
                 <CardTitle>Cấu hình thông báo</CardTitle>
                 <CardDescription>
-                  Bật/tắt từng loại thông báo cho cả công ty, giờ yên của công ty và sức khoẻ giao
-                  thông báo nay nằm ở trang Cài đặt thông báo — cùng chỗ với thiết bị nhận và tuỳ
-                  chọn riêng của từng người.
+                  Chọn thành viên, bật tắt thông báo theo nhóm chức năng và đặt giờ yên cho công ty.
                 </CardDescription>
               </CardHeader>
               <CardContent>

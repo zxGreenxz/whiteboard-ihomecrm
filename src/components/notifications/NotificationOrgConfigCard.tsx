@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { CurrencyInput } from "@/components/ui/currency-input";
+import { notificationGroups } from "@/lib/notifications/groups";
 import { Building2 } from "lucide-react";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { actionErrorMessage } from "@/lib/actionFeedback";
@@ -117,13 +118,12 @@ export default function NotificationOrgConfigCard({ organizationId, organization
   return (
     <Card ref={root}>
       <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
+        <CardTitle className="flex items-center gap-2 text-lg">
           <Building2 className="h-5 w-5" />
           Cấu hình công ty{name ? ` · ${name}` : ""}
         </CardTitle>
         <CardDescription>
-          Bật/tắt từng loại thông báo cho TOÀN công ty. Đây là van tổng — tắt ở đây thì không ai
-          nhận, kể cả người đã bật trong "Loại thông báo" của họ.
+          Tắt một loại ở đây sẽ dừng gửi cho cả công ty. Khi bật lại, hệ thống dùng lựa chọn riêng của từng người.
         </CardDescription>
       </CardHeader>
 
@@ -144,7 +144,22 @@ export default function NotificationOrgConfigCard({ organizationId, organization
         ) : (
           <>
             <div className="divide-y">
-              {NOTIFICATION_EVENT_KEYS.map((k) => {
+              {notificationGroups.map(({ title, icon: Icon, keys }) => {
+                const available = keys.filter(k => NOTIFICATION_EVENT_KEYS.includes(k) && events[k]);
+                if (!available.length) return null;
+                return <section key={title} aria-label={title} className="divide-y">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/60 p-3">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold"><Icon className="h-4 w-4 text-primary" />{title}</h3>
+                    <div className="flex gap-1">
+                      {[true, false].map(enabled => <Button key={String(enabled)} type="button" variant="outline" size="sm"
+                        disabled={locked || available.every(k => events[k]?.enabled === enabled)}
+                        aria-label={(enabled ? "Bật nhóm " : "Tắt nhóm ") + title}
+                        onClick={() => available.forEach(k => setEvent(k, { enabled }))}>
+                        {enabled ? "Bật nhóm" : "Tắt nhóm"}
+                      </Button>)}
+                    </div>
+                  </div>
+                  {available.map((k) => {
                 const config = events[k];
                 if (!config) return null; // Máy chủ chưa quản lý khoá này ở cấp công ty.
                 const label = NOTIFICATION_EVENT_LABELS[k];
@@ -179,6 +194,8 @@ export default function NotificationOrgConfigCard({ organizationId, organization
                     />
                   </div>
                 );
+                  })}
+                </section>;
               })}
             </div>
 
@@ -204,7 +221,7 @@ export default function NotificationOrgConfigCard({ organizationId, organization
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t bg-card py-3">
               <Button size="sm" disabled={locked || !hasChanges} onClick={onSave}>
                 {save.isPending ? "Đang lưu…" : "Lưu cấu hình"}
               </Button>
