@@ -32,6 +32,7 @@ import { chuanBiAnhPhong } from './automation-room-image.js';
 import { tickHermesSchedules } from './hermes-schedule.js';
 import { INSTANCE_ID } from './lease.js';
 import { broadcastHotline, saleContentGuard } from './automation-content-guard.js';
+import { changedPosts, pendingPost, roomParts, ROOM_DIVIDER } from './sale-edits.js';
 import { processRoomLocks } from './room-lock-notice.js';
 import { HALT_NO_REBUILD, saleBatchHalted } from './sale-batch-guard.js';
 
@@ -39,7 +40,6 @@ import { HALT_NO_REBUILD, saleBatchHalted } from './sale-batch-guard.js';
 export const AUTOMATION_MS = 60_000;
 
 const BUCKET = 'zalo-media';
-const ROOM_DIVIDER = '\\--------------------------------/';
 
 /** Danh sách phòng = trang Sale Phòng; không có link chia sẻ còn hiệu lực ≠ hết phòng. */
 const KHONG_CO_TRANG_SALE = 'Công ty chưa có link chia sẻ trang Sale phòng còn hiệu lực nên không có danh sách phòng đang đăng để gửi (không phải hết phòng). Tạo hoặc bật lại link ở trang Sale phòng.';
@@ -172,13 +172,15 @@ async function xepLo({ convs, plans, config, tranConLai, runKey, now, oneshotId,
   let soNguoiNhan = 0;
   let soBoQuaKhungGio = 0;
   let soKhongXepDuoc = 0;
+  let skippedAlbums = 0;
+  const detailIds = new Set();
   let lyDoTuChoi = '';
   const ngayLuot = gioVietNam(now).ngay;
   let duKien = 0;
   let activeRecipients = 0;
 
   for (const conv of convs) {
-    const { khoi, anhBang, vanBanMoDau, tinPhong, chiTietBiCat, contentGuard, buildingId } = plans.get(conv.id);
+    const { khoi, anhBang, vanBanMoDau, tinPhong, chiTietBiCat, contentGuard, buildingId, hasDetails } = plans.get(conv.id);
     const expected = (khoi.includes('link') && vanBanMoDau ? 1 : 0) + (khoi.includes('table_image') ? 1 : 0)
       + tinPhong.reduce((sum, room) => sum + room.soTinDuKien, 0);
     if (!expected) continue;
@@ -218,7 +220,7 @@ async function xepLo({ convs, plans, config, tranConLai, runKey, now, oneshotId,
       if (k === 'link' && vanBanMoDau) {
         // A final @all line opts this group into a native mention, only on a complete batch.
         const expectedBeforeLink = expected - 1;
-        const dayDu = khoi.at(-1) === 'link' && (buildingId ? tinPhong.length > 0 : khoi.includes('table_image'))
+        const dayDu = khoi.at(-1) === 'link' && (buildingId ? (hasDetails ?? tinPhong.length > 0) : khoi.includes('table_image'))
           && soTin - batDauNguoiNhan === expectedBeforeLink && !tinPhong.some(t => t.loiAnh);
         const body = dayDu && !chiTietBiCat && conv.thread_type === 'group' ? vanBanMoDau : vanBanMoDau.replace(/(?:^|\n)@all\s*$/, '').trim();
         if (body && (!buildingId || dayDu)) await xep(buildingId ? 'contact' : 'link', { body });
@@ -227,17 +229,15 @@ async function xepLo({ convs, plans, config, tranConLai, runKey, now, oneshotId,
         else soKhongXepDuoc++;
       } else if (k === 'room_details') {
         for (const t of tinPhong) {
-          if (t.loiAnh) { soKhongXepDuoc += t.soTinDuKien; continue; }
+          if (t.loiAnh) {
+            if (t.oversized) skippedAlbums += t.soTinDuKien;
+            else soKhongXepDuoc += t.soTinDuKien;
+            continue;
+          }
           // Reserve room-sized space before starting: never deliberately cut
           // off its photos or final divider at a quota boundary.
           if (soTin + t.soTinDuKien > tranConLai) break;
-          const messages = [
-            { key: `room:${t.roomId}`, body: t.body },
-            ...(t.anh.length ? [
-              { key: `room:${t.roomId}:album`, anh: t.anh },
-              { key: `room:${t.roomId}:divider`, body: ROOM_DIVIDER },
-            ] : []),
-          ];
+          const messages = t.parts ?? roomParts(t);
           if (messages.some((_, index) => {
             const due = new Date(bayGio + (offset + index * gapTin) * 1000);
             return gioVietNam(due).ngay !== ngayLuot || !trongKhungGio(due, config.antiSpam).trong;
@@ -252,15 +252,17 @@ async function xepLo({ convs, plans, config, tranConLai, runKey, now, oneshotId,
               soKhongXepDuoc += messages.length - j - 1;
               break;
             }
+            if (key === 'room:' + t.roomId) detailIds.add(t.roomId);
           }
         }
       }
     }
     if (daGuiChoNguoiNay) soNguoiNhan++;
   }
-  return { soTin, soNguoiNhan, soBoQuaKhungGio, soKhongXepDuoc, lyDoTuChoi, nextScheduledStart,
+  return { soTin, soNguoiNhan, soBoQuaKhungGio, soKhongXepDuoc: soKhongXepDuoc + skippedAlbums,
+    skippedAlbums, detailIds: [...detailIds], lyDoTuChoi, nextScheduledStart,
     soChuaXep: Math.max(0, duKien - soTin),
-    soBoQuaTran: Math.max(0, duKien - soTin - soBoQuaKhungGio - soKhongXepDuoc) };
+    soBoQuaTran: Math.max(0, duKien - soTin - soBoQuaKhungGio - soKhongXepDuoc - skippedAlbums) };
 }
 
 /** Render ảnh bảng + upload lên bucket zalo-media. Trả null nếu không dựng được. */
@@ -508,7 +510,7 @@ function congSoTin(stats, ngay, them) {
  * @param {boolean} p.chiChiTiet lượt bổ sung: chỉ gửi chi tiết phòng mới
  * @param {string}  [p.oneshotId] lượt gửi MỘT LẦN: xếp qua cổng SQL của lượt đó
  */
-async function prepareRoomPost({ config, phong, accountId, orgId, now, day, chiChiTiet, buildingId }) {
+async function prepareRoomPost({ config, phong, accountId, orgId, now, day, chiChiTiet, buildingId, priorityRooms }) {
   const khoiCai = config.template.blocks;
   const rooms = buildingId ? phong.rooms.filter(room => room.buildingId === buildingId) : phong.rooms;
   const khoi = buildingId ? (rooms.length ? ['room_details', 'link'] : []) : chiChiTiet
@@ -537,7 +539,14 @@ async function prepareRoomPost({ config, phong, accountId, orgId, now, day, chiC
     // Prepare once per room, then reuse the account-scoped copy for recipients
     // in this organization. All room photos share one native Zalo album job;
     // the room information precedes it and the divider closes the room.
-    for (const r of rooms.slice(0, config.antiSpam.maxRoomsPerRun)) {
+    const priority = new Set(priorityRooms);
+    const ordered = priority.size ? [...rooms].sort((a, b) => Number(priority.has(b.id)) - Number(priority.has(a.id))) : rooms;
+    for (const r of ordered.slice(0, config.antiSpam.maxRoomsPerRun)) {
+      if ((r.images ?? []).filter(value => typeof value === 'string' && value.trim()).length > 12) {
+        log('automation: album quá 12 ảnh, bỏ qua phòng và không thử lại trong đợt', r.id);
+        tinPhong.push({ roomId: r.id, loiAnh: true, oversized: true, soTinDuKien: 3 });
+        continue;
+      }
       try {
         const anh = await chuanBiAnhPhong(r, { accountId, orgId });
         if (anh.length > 12) throw new Error('Album vượt giới hạn 12 ảnh của hàng đợi; chưa gửi phòng, không cắt bớt ảnh');
@@ -565,7 +574,13 @@ function groupContactText(intro, hotline) {
   return [...contact, '@all'].join('\n');
 }
 
-export async function guiLo({ convs, config, phong, accountId, orgId, now, day, chiChiTiet, tranConLai, runKey, oneshotId, earliestStart }) {
+function groupSender(convs, thread, history) {
+  const aliases = convs.filter(c => c.thread_type === 'group' && c.thread_id === thread)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return aliases.find(c => history?.some(row => row.conv === c.id)) ?? aliases[0];
+}
+
+export async function guiLo({ convs, config, phong, accountId, orgId, now, day, chiChiTiet, tranConLai, runKey, oneshotId, earliestStart, retained, priorityRooms }) {
   const registration = await sb.rpc('zalo_worker_register_sale_batch_v1', {
     p_instance: INSTANCE_ID, p_org: orgId, p_key: runKey, p_mode: chiChiTiet ? 'event' : day ? 'full' : 'compact',
     p_recipients: convs.map(conv => conv.id), p_event_rooms: chiChiTiet ? phong.rooms.map(room => room.id) : null,
@@ -581,21 +596,21 @@ export async function guiLo({ convs, config, phong, accountId, orgId, now, day, 
     if (buildingId) {
       if (handled.has(conv.thread_id)) continue;
       handled.add(conv.thread_id);
-      const aliases = convs.filter(c => c.thread_type === 'group' && c.thread_id === conv.thread_id)
-        .sort((a, b) => a.id.localeCompare(b.id));
       // A retry keeps the sender that already owns this group's room receipts.
       const { data, error } = await sb.from('zalo_send_queue').select('conversation_id,conv:zalo_conversations!inner(thread_id)')
         .eq('organization_id', orgId).eq('conv.thread_id', conv.thread_id).eq('payload->>tu_dong', 'true')
         .like('payload->>automation_request_key', runKey + ':group:%').order('created_at').limit(1);
       if (error) throw new Error("Chưa xác minh được nhóm đã nhận bài: " + error.message);
-      conv = data.length ? aliases.find(c => c.id === data[0].conversation_id) : aliases[0];
+      conv = data.length ? convs.find(c => c.id === data[0].conversation_id && c.thread_id === conv.thread_id && c.thread_type === 'group')
+        : groupSender(convs, conv.thread_id, retained);
       if (!conv) continue;
     }
     recipients.push(conv);
     const sender = conv.account_id || accountId;
     const key = JSON.stringify([sender, buildingId ?? null]);
-    if (!byScope.has(key)) byScope.set(key, await prepareRoomPost({ config, phong, accountId: sender, orgId, now, day, chiChiTiet, buildingId }));
-    plans.set(conv.id, byScope.get(key));
+    if (!byScope.has(key)) byScope.set(key, await prepareRoomPost({ config, phong, accountId: sender, orgId, now, day, chiChiTiet, buildingId, priorityRooms }));
+    const post = byScope.get(key);
+    plans.set(conv.id, retained ? pendingPost(post, retained, conv.id) : post);
   }
   const result = await xepLo({ convs: recipients, plans, config, tranConLai, runKey, now, oneshotId, earliestStart });
   const batches = [...byScope.values()];
@@ -725,9 +740,10 @@ async function chayMotHenGio(claim, now) {
 
   const ketQua = await guiLo({
     convs, config, phong, accountId, orgId, now,
+    retained: shot.result?.retained, priorityRooms: shot.result?.priority_rooms,
     runKey: `oneshot:${shot.id}`, day: mode === 'full', tranConLai, oneshotId: shot.id, earliestStart: shot.result?.earliest_start,
   });
-  if (ketQua.soKhongXepDuoc && !ketQua.lyDoTuChoi && await retryReplacementShot(claim)) return;
+  if (ketQua.soKhongXepDuoc > ketQua.skippedAlbums && !ketQua.lyDoTuChoi && await retryReplacementShot(claim)) return;
   const detail = {
     oneshot_id: shot.id, luot_mot_lan: true, nguon: shot.origin, che_do: mode,
     so_phong: phong.rooms.length,
@@ -792,7 +808,65 @@ async function xuLyHenGio(orgFilter, now) {
   }
 }
 
-// Rebuild with the same audience and mode after all provider recalls have receipts.
+// Compare only delivered posts in the original audience. A missing conversation,
+// disconnected account or unreadable album never implies "withdraw everything".
+async function compareSalePosts(plan, now) {
+  const config = chuanHoaBroadcast(plan.config);
+  const ids = plan.recipients.filter(id => plan.oneshot || config.recipients.includes(id));
+  if (!ids.length) return { stop: true };
+  const { data, error } = await sb.from('zalo_conversations')
+    .select('id,organization_id,account_id,thread_type,thread_id,is_sale_partner')
+    .eq('organization_id', plan.org).in('id', ids);
+  if (error) throw new Error(error.message);
+  const phong = await docPhongTrong(plan.org);
+  if (!phong.rooms.length || !phong.trangSale) return { stop: true };
+  const fingerprint = saleContentGuard(phong, config.template).fingerprint;
+  if (plan.reviewed === fingerprint) return { replace: [], fingerprint };
+  const currentRoomIds = new Set(phong.rooms.map(r => r.id));
+  if (plan.mode === 'event') {
+    const scope = new Set(plan.rooms);
+    phong.rooms = phong.rooms.filter(r => scope.has(r.id));
+  }
+  const scopes = new Map();
+  const replace = [];
+  let needed = 0, recipients = 0, last = 0, undoCount = 0;
+  const { gapBetweenRecipientsSec, gapBetweenRoomMsgsSec } = config.antiSpam;
+  const seen = new Set();
+  const eligible = ids.map(id => data.find(c => c.id === id)).filter(c => c && c.organization_id === plan.org
+    && (!plan.oneshot || (c.thread_type === 'group' && c.is_sale_partner)));
+  for (let conv of eligible) {
+    const buildingId = conv.thread_type === 'group' ? config.groupBuildings[conv.thread_id] : null;
+    if (buildingId) {
+      if (seen.has(conv.thread_id)) continue;
+      seen.add(conv.thread_id);
+      conv = groupSender(eligible, conv.thread_id, plan.posted);
+    }
+    if (!sessions.has(conv.account_id)) return null;
+    const key = JSON.stringify([conv.account_id, buildingId ?? null]);
+    if (!scopes.has(key)) scopes.set(key, await prepareRoomPost({
+      config, phong, accountId: conv.account_id, orgId: plan.org, now, priorityRooms: plan.priority_rooms,
+      day: plan.mode !== 'compact', chiChiTiet: plan.mode === 'event', buildingId,
+    }));
+    const post = scopes.get(key);
+    if (post.khoi.includes('table_image') && !post.anhBang) return null;
+    const posted = plan.posted.filter(row => row.conv === conv.id);
+    const changes = new Set(changedPosts(posted, conv, post, currentRoomIds));
+    replace.push(...changes);
+    for (const prior of posted) if (changes.has(prior.id)) undoCount += prior.paths?.length || 1;
+    const fresh = pendingPost(post, posted.filter(row => !changes.has(row.id)), conv.id);
+    const count = Number(fresh.khoi.includes('table_image')) + Number(fresh.khoi.includes('link') && !!fresh.vanBanMoDau)
+      + fresh.tinPhong.reduce((sum, room) => sum + (room.loiAnh ? 0 : room.soTinDuKien), 0);
+    if (count) {
+      last = Math.max(last, recipients++ * gapBetweenRecipientsSec + (count - 1) * gapBetweenRoomMsgsSec);
+      needed += count;
+    }
+  }
+  if (fingerprint !== saleContentGuard(await docPhongTrong(plan.org), config.template).fingerprint) return null;
+  // Include time to process the undo queue and wait for the next recovery tick.
+  return { replace, fingerprint, needed, duration: Math.min(86400, last + 60 + 3 * undoCount) };
+}
+
+// Rebuild with the same audience and mode after the selected recalls have receipts.
 async function rebuildSaleBatch(plan, now) {
   const config = chuanHoaBroadcast(plan.config);
   const ids = plan.recipients.filter(id => config.recipients.includes(id));
@@ -810,11 +884,23 @@ async function rebuildSaleBatch(plan, now) {
   }
   if (!phong.rooms.length) return 'Danh sách mới không còn phòng để gửi.';
   const result = await guiLo({ config, phong, orgId: plan.org, accountId: convs[0].account_id, convs, now,
-    runKey: plan.run_key, earliestStart: plan.earliest_start, day: plan.mode !== 'compact', chiChiTiet: plan.mode === 'event', tranConLai: plan.remaining });
+    retained: plan.retained, priorityRooms: plan.priority_rooms, runKey: plan.run_key, earliestStart: plan.earliest_start, day: plan.mode !== 'compact', chiChiTiet: plan.mode === 'event', tranConLai: plan.remaining });
+  // Absorb rooms already covered by the replacement into the scheduled
+  // snapshot so the event timer does not post their details a second time.
+  if (plan.mode === 'full' && result.detailIds.length) {
+    const { data: auto, error } = await sb.from('zalo_automations').select('id,stats')
+      .eq('organization_id', plan.org).eq('kind', 'broadcast_vacant').maybeSingle();
+    if (error) throw new Error(error.message);
+    if (auto?.stats) {
+      const covered = new Set([...(auto.stats.knownRoomIds ?? []), ...result.detailIds]);
+      const allKnown = phong.rooms.every(r => covered.has(r.id));
+      await luuSo(auto.id, { ...auto.stats, knownRoomIds: [...covered], ...(allKnown ? { pendingSince: null } : {}) });
+    }
+  }
   if (result.lyDoTuChoi) return `Đợt mới xếp được ${result.soTin} tin. ${result.lyDoTuChoi}`;
-  if (result.soKhongXepDuoc) return null;
+  if (result.soKhongXepDuoc > result.skippedAlbums) return null;
   if (result.soChuaXep) return `Đợt mới xếp được ${result.soTin} tin, còn ${result.soChuaXep} tin chưa xếp.`;
-  return `Đã thu hồi xong và xếp lại ${result.soTin} tin theo danh sách mới.`;
+  return `Đã đối chiếu và xếp lại ${result.soTin} tin theo danh sách mới.`;
 }
 
 async function tickSaleBatchRecovery(orgs, now) {
@@ -830,7 +916,12 @@ async function tickSaleBatchRecovery(orgs, now) {
       return response.data;
     };
     try {
-      const plan = await advance();
+      let plan = await advance();
+      if (plan.phase === 'comparing') {
+        const review = await compareSalePosts(plan, now);
+        if (!review) continue;
+        plan = await advance('select-v1:' + JSON.stringify(review));
+      }
       if (plan.phase === 'watching') {
         if (!currentLists.has(plan.org)) currentLists.set(plan.org, await docPhongTrong(plan.org));
         const current = saleContentGuard(currentLists.get(plan.org), chuanHoaBroadcast(plan.config).template);

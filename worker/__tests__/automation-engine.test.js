@@ -269,6 +269,64 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 /* -------------------------------------------------------------------- test */
 
 describe('engine broadcast — xếp hàng', () => {
+  it('chỉ chọn tin chữ đã sửa và bảng tổng, không chọn tin phòng còn đúng', async () => {
+    recoveryPlan = { phase: 'comparing', org: 'org-1', mode: 'full', recipients: ['c1','c2'],
+      config: { recipients: ['c1','c2'], template: { blocks: ['room_details','table_image'], roomTemplate: '{ma_phong}' } },
+      posted: [
+        { id: 'old', conv: 'c1', account: 'acc-1', part: 'room:r1', body: 'giá cũ' },
+        { id: 'kept', conv: 'c1', account: 'acc-1', part: 'room:r2', body: 'r2\nChờ cập nhật ảnh\n\\--------------------------------/' },
+        { id: 'table', conv: 'c1', account: 'acc-1', part: 'table_image' },
+        { id: 'unknown', conv: 'c2', account: 'acc-1', part: 'room:r1', uncertain: true },
+      ] };
+    await tickTuDongHoa(['org-1']);
+    expect(recoveryResult).toMatch(/^select-v1:/);
+    expect(JSON.parse(recoveryResult.slice(10))).toEqual({ replace: ['old','table'], needed: 4, duration: 266, fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(rpcCalls).toEqual([]);
+    trangSaleGia = 0;
+    await tickTuDongHoa(['org-1']);
+    expect(JSON.parse(recoveryResult.slice(10))).toEqual({ stop: true });
+  });
+
+  it('nhóm đã nhận chỉ được tin sửa và phòng mới trước bảng tổng, nhóm đang chờ nhận đủ', async () => {
+    phongGia.push(phong('r3'));
+    recoveryPlan = { phase: 'rebuilding', org: 'org-1', mode: 'full', run_key: 'refresh:batch', remaining: 40,
+      recipients: ['c1','c2'], retained: [{conv:'c1',part:'room:r2'}, {conv:'c1',part:'link'}],
+      config: { recipients: ['c1','c2'], template: { blocks: ['link','table_image','room_details'] } } };
+    await tickTuDongHoa(['org-1']);
+    expect(rpcCalls.map(r => r.args.p_request_key.replace('refresh:batch:', ''))).toEqual([
+      'c1:room:r1','c1:room:r3','c1:table_image',
+      'c2:room:r1','c2:room:r2','c2:room:r3','c2:table_image','c2:link',
+    ]);
+    expect(rpcCalls.at(-1).args.p_body).toContain('3 phòng');
+  });
+
+  it('giữ chỗ cho phòng vừa sửa khi bị đẩy khỏi giới hạn, chốt lượt có album quá lớn', async () => {
+    phongGia.unshift(phong('new'),phong('large',{images:Array(18).fill('https://example.invalid/photo.jpg')}));
+    recoveryPlan = { phase: 'rebuilding', org: 'org-1', mode: 'full', run_key: 'refresh:batch', remaining: 40,
+      recipients: ['c1'], retained: [], priority_rooms:['r2'],
+      config: { recipients: ['c1'], antiSpam:{maxRoomsPerRun:3}, template: { blocks: ['room_details','table_image'] } } };
+    await tickTuDongHoa(['org-1']);
+    expect(rpcCalls.map(r => r.args.p_request_key)).toEqual([
+      'refresh:batch:c1:room:r2','refresh:batch:c1:room:new','refresh:batch:c1:table_image',
+    ]);
+    expect(recoveryResult).toContain('còn 3 tin chưa xếp');
+  });
+
+  it('so sánh và đăng lại bằng chính tài khoản đang giữ tin dù nhóm có hai tài khoản', async () => {
+    duLieuConversations = ['c2','c1'].map(id => ({ ...conv(id,id), thread_id:'shared' }));
+    for (const id of ['c1','c2']) phienDangSong.set(id,{api:{}});
+    phongGia.forEach(r => { r.buildingId = 'b1'; });
+    const plan = { org:'org-1',mode:'full',recipients:['c2','c1'],config:{
+      recipients:['c2','c1'],groupBuildings:{shared:'b1'},template:{roomTemplate:'{ma_phong}'},
+    } };
+    recoveryPlan = { ...plan,phase:'comparing',posted:[{id:'changed',conv:'c1',account:'c1',part:'room:r1',body:'cũ'}] };
+    await tickTuDongHoa(['org-1']);
+    expect(JSON.parse(recoveryResult.slice(10)).replace).toEqual(['changed']);
+    recoveryPlan = { ...plan,phase:'rebuilding',retained:[{conv:'c2',part:'room:r2'}],run_key:'refresh:batch',remaining:40 };
+    await tickTuDongHoa(['org-1']);
+    expect(rpcCalls.map(c=>c.args.p_conversation_id)).toEqual(['c2','c2']);
+  });
+
   it('kiểm lại đợt đang gửi trong khoảng chờ giữa hai nhóm', async () => {
     recoveryPlan = { phase: 'watching', org: 'org-1', job: 'pending', fingerprint: 'a'.repeat(64), config: {} };
     await tickTuDongHoa(['org-1']);
