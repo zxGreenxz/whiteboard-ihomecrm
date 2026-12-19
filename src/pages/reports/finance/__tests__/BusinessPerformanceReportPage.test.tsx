@@ -91,6 +91,7 @@ const harness = vi.hoisted(() => ({
   documentBody: {} as object,
   activeElement: null as object | null,
   animationFrameCallbacks: [] as Array<(timestamp: number) => void>,
+  selectTab: undefined as ((value: string) => void) | undefined,
   setSearchParams: vi.fn(),
   setPersistedValue: vi.fn(),
   refetchOrganizations: vi.fn(),
@@ -277,7 +278,10 @@ vi.mock("@/components/ui/tabs", async () => {
   const Wrapper = ({ children }: TestComponentProps) =>
     React.createElement("div", null, children);
   return {
-    Tabs: Wrapper,
+    Tabs: ({ children, onValueChange }: TestComponentProps) => {
+      harness.selectTab = onValueChange as typeof harness.selectTab;
+      return React.createElement("div", null, children);
+    },
     TabsContent: Wrapper,
     TabsList: Wrapper,
     TabsTrigger: Wrapper,
@@ -457,6 +461,7 @@ describe("BusinessPerformanceReportPage organization roster authorization", () =
     harness.documentBody = {};
     harness.activeElement = null;
     harness.animationFrameCallbacks = [];
+    harness.selectTab = undefined;
     harness.setSearchParams.mockReset();
     harness.setPersistedValue.mockReset();
     harness.refetchOrganizations.mockReset();
@@ -711,6 +716,20 @@ describe("BusinessPerformanceReportPage organization roster authorization", () =
       "org=org-a&tab=occupancy-vacancy",
     );
     expect(options).toEqual({ replace: true });
+  });
+
+  test("pushes only once when a tab receives both mouse down and focus before navigation", () => {
+    renderPage();
+    harness.selectTab?.("occupancy-vacancy");
+    expect(harness.setSearchParams).not.toHaveBeenCalled();
+    harness.selectTab?.("data-definitions");
+    harness.selectTab?.("data-definitions");
+    expect(harness.setSearchParams).toHaveBeenCalledTimes(1);
+    expect(harness.setSearchParams.mock.calls[0][0].toString()).toBe(
+      "org=org-a&tab=data-definitions",
+    );
+    harness.selectTab?.("occupancy-vacancy");
+    expect(harness.setSearchParams).toHaveBeenCalledTimes(2);
   });
 
   test("pushes an explicit organization change into history and resets the building selection", () => {

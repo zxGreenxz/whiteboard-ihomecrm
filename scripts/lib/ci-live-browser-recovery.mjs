@@ -12,6 +12,7 @@ const idFields = {
   'contract-finance-org': ['buildingId','cashbookId','ownerId','makerId'],
   'personal-finance': [],
   'draft-delete': ['overrideId'],
+  'business-performance': ['managerOverrideId','accountantOverrideId'],
   'draft-sign': ['draftId','roomId','customerId','templateId','ownerId','buildingId'],
   'deferred-return': ['contractId','roomId'],
   'profit-ledger': ['workflowId','buildingId','virtualBuildingId','monthId','allocationId','shareholderId','otherShareholderId','advanceAccountId','payoutAccountId'],
