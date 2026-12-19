@@ -126,6 +126,38 @@ export function chonFileForwardLane(tenTrenDia, cutoff) {
     .sort();
 }
 
+const lifecycleFile = "20261021171251_nhac_viec_server_lifecycle_v1.sql";
+const invoiceFile = "20261021183549_invoice_effective_outstanding_v1.sql";
+const windowFile = "20261219105635_thong_bao_hang_loat_va_khung_gio.sql";
+
+// Tên file xếp nhắc việc trước công thức nợ, ngược thứ tự đã áp. Giữ nguyên
+// lần dừng đầu trong sổ. Chỉ chạy lại SQL gốc khi công thức vừa chạy sạch.
+export function lifecycleFixture(source, invoice, results, ledger) {
+  const sql = source.replaceAll("\r\n", "\n");
+  if (sha256(sql) !== "fe3daf8710d213b85724bd87d272fc9680d503875d234b1d0d799fbc767478cc"
+      || sha256(invoice.replaceAll("\r\n", "\n")) !== "19865fa07bd85ecac87b4b3c978e41a71e651d009aa8240ad0c0a389da026734")
+    throw Error("Sai nguồn nhắc việc hoặc công thức nợ");
+  const stop = results.find(r => r.ten === lifecycleFile);
+  const prerequisite = results.at(-1);
+  const expected = ledger[lifecycleFile];
+  if (stop?.ok !== false || prerequisite?.ten !== invoiceFile || prerequisite.ok !== true
+      || expected?.kyVong !== "dung-vi-thu-tu-ap"
+      || expected.thongDiep !== "cần công thức nợ chung 20261021183549_invoice_effective_outstanding_v1"
+      || !doiChieuKyVong([stop], { [lifecycleFile]: expected }).dat)
+    throw Error("Sai điểm dừng nhắc việc hoặc chưa áp công thức nợ");
+  return sql + `
+DO $check_lifecycle$
+BEGIN
+  IF (SELECT md5(replace(prosrc, chr(13), '')) FROM pg_proc
+      WHERE oid = to_regprocedure('public.lifecycle_reminder_claim_v1(integer)'))
+        IS DISTINCT FROM '55f995dbbcb3adcc9d0bbea92289bf49'
+     OR to_regprocedure('app_private.lifecycle_family_event_v1(text)') IS NULL THEN
+    RAISE EXCEPTION 'Sai phiên bản nhắc việc sau khi phục hồi';
+  END IF;
+END $check_lifecycle$;
+`;
+}
+
 export const workAIFile = "20261218163344_hom_nay_ai_va_phan_cong_zalo.sql";
 // Chỉ trên đích diễn tập đã qua chanProduction. Đo lỗi thật trước, sau đó replay
 // nguyên file với marker TEST trong một DB rỗng để có đủ bảng cho các bản kế tiếp.
@@ -252,6 +284,9 @@ function main(argv) {
     // This fixture is for a disposable, local drill only, never a remote DB.
     if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(dich).hostname)) throw Error("drill ACL fixture requires a local disposable database");
     fixtureSql = taoFixtureAcl(readFileSync(ACL_FIXTURE, "utf8"), ACL_FIXTURE_SHA256, restoreGroup);
+    for (const file of [lifecycleFile, invoiceFile, windowFile]) {
+      if (!files.includes(file)) throw Error("Thiếu file diễn tập nhắc việc: " + file);
+    }
     if (!files.includes(HERMES_RESTORE_BEFORE)) throw Error("Hermes restore boundary missing");
     hermesFixtureSql = buildHermesRestoreFixture(Object.fromEntries(Object.keys(HERMES_RESTORE_SOURCES).map(file => {
       if (!files.includes(file) || file >= HERMES_RESTORE_BEFORE) throw Error(`Hermes restore source outside lane: ${file}`);
@@ -353,6 +388,23 @@ function main(argv) {
     }
     const stop = { ten, ok: r.status === 0, stderr: String(r.stderr || "") };
     ketQua.push(stop);
+    if (ten === invoiceFile) {
+      try {
+        const input = lifecycleFixture(readFileSync(join(MIGRATIONS, lifecycleFile), "utf8"),
+          readFileSync(join(MIGRATIONS, invoiceFile), "utf8"), ketQua, kyVong);
+        const rebuilt = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], { ...psqlOptions, input });
+        if (rebuilt.status !== 0) throw Error(dauLoi(rebuilt.stderr));
+        console.log("→ Giữ lần dừng nhắc việc, chạy lại sau công thức nợ và xác nhận đúng phiên bản hàm.");
+      } catch (error) {
+        console.error("❌ Không khôi phục được nhắc việc", error.message);
+        return 1;
+      }
+    }
+    // Bản cài giờ đẩy sử dụng trực tiếp hàm vừa phục hồi, phải chạy sạch cả ngoài --moc.
+    if (ten === windowFile && !stop.ok) {
+      console.error("❌ Không áp được khung giờ thông báo sau phục hồi", dauLoi(stop.stderr));
+      return 1;
+    }
     if (ten === workAIFile && !stop.ok) {
       try {
         const input = workAIFixture(readFileSync(join(MIGRATIONS, ten), "utf8"), stop, kyVong);
