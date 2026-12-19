@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-19T01:15:57.694Z",
+  "generatedAt": "2026-12-19T01:35:29.233Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1052,
-    "unknown": 85,
-    "catalog-proven": 218,
+    "ledger-applied": 1054,
+    "unknown": 84,
+    "catalog-proven": 217,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15633,9 +15633,9 @@
       "name": "hom_nay_xac_nhan_da_tu_tao",
       "scheme": "timestamp14",
       "sha256": "ac1ed14dedb3724e4f195759e8c3407852478156156a8d369393d6467f1ebd08",
-      "state": "catalog-proven",
+      "state": "ledger-applied",
       "evidence": [
-        "catalog:function:public.work_ai_action_v1"
+        "receipt:2026-12-19T01:31:48.490Z|bien-nhan-backup"
       ]
     },
     {
@@ -15644,10 +15644,9 @@
       "name": "hom_nay_go_phieu_ba_nguon_da_tat",
       "scheme": "timestamp14",
       "sha256": "dd62419b37e4a6fcac18be08960c6fee057a6d0d51418d0d78854c07b304f496",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "(file không CREATE object nào — chỉ ALTER/DML)"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T01:34:48.578Z|bien-nhan-backup"
       ]
     },
     {
