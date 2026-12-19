@@ -1,5 +1,7 @@
 // Only show a lookup route verified for that exact field, never a guessed ID.
 export const WEB_ID_SOURCES = Object.freeze({
+  'web_cashbooks.edit': { id: { tool: 'crm_read_report', report: 'cashbooks', key: 'cashbookId' } },
+  'web_cashbooks.delete': { id: { tool: 'crm_read_report', report: 'cashbooks', key: 'cashbookId' } },
   'web_chat_zalo.manage_templates': { id: { tool: 'lookup', key: 'id' } },
   'web_auto_debt.edit': { id: { tool: 'lookup', key: 'id' } },
   'web_auto_debt.delete': { id: { tool: 'lookup', key: 'id' } },

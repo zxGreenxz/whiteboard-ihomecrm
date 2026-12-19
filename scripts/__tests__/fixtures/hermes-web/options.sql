@@ -34,7 +34,7 @@ insert into app_private.hermes_capabilities(capability,mode)
  select capability,'action' from app_private.hermes_action_policies union all
  select 'rooms.edit','action' union all
  select k,'read' from unnest(array['areas.view','buildings.view','deposits.view','notifications.view','rooms.view','vehicles.view','warehouses.view',
-   'task_types.view','tasks.view','categories.view','assets.view','contracts.view','templates.view','settings.view','sale_phong.view','dashboard.view','dashboard.view_finance','thu_tien.report','auto_debt.view']) k;
+   'task_types.view','tasks.view','categories.view','assets.view','contracts.view','templates.view','settings.view','sale_phong.view','dashboard.view','dashboard.view_finance','thu_tien.report','auto_debt.view','users.view','sale_phong.view_analytics']) k;
 create table mock_rights(k text primary key,org_wide boolean,building_ids uuid[]);
 insert into mock_rights select k,true,'{}'::uuid[] from (
  select crm_permission k from app_private.hermes_action_policies union select capability from app_private.hermes_capabilities where mode='read'

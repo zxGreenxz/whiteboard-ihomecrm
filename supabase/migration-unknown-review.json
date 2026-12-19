@@ -1130,7 +1130,7 @@
       ]
     },
     "supabase/migrations/20261219153054_hermes_web_actions_v1.sql": {
-      "sha256": "69a71f7569a374d20f3a8699590705d51b927f0aff568475a7ed15c5d4ccf2c8",
+      "sha256": "18c37f38f538d51f3c7ca4765a2eeb81791f3aba82ef671896c1525f2aac96b3",
       "missingObjects": [
         "function:app_private.hermes_web_catalog_v1",
         "function:app_private.hermes_directory_apply_v1",
@@ -1142,91 +1142,99 @@
       "lyLe": "Các hàm Hermes v11 là định nghĩa mới đang chờ quy trình phát hành có sao lưu. Chạy thử trên đích đã ROLLBACK. Các mã mới mặc định tắt. Migration kích hoạt tách riêng để cập nhật connector và ứng dụng trước. Phải sinh lại hồ sơ sau khi triển khai.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:84",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:88",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_web_catalog_v1()"
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:157",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:163",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_directory_apply_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:544",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:550",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_operations_apply_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:786",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:792",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_property_apply_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1072",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1078",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_building_apply_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1282",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1288",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_extra_apply_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1395",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1401",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_more_apply_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1564",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1570",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_forms_apply_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1731",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1737",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_next_tasks_apply_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1855",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1861",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_next_directory_apply_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1951",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:1957",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_next_work_apply_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2011",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2018",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_cashbook_target_v1("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2061",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_cashbook_apply_v1("
+        },
+        {
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2125",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_web_lookup_v1("
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2177",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2291",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_web_action_step_v1(p_binding jsonb,p_action text,p_phase text,p_request_id uuid,"
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2365",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2483",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_web_action_v1(p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb,"
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2405",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2525",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_forms_read_v1(p_binding jsonb,p_permission text,p_search text)"
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2518",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2698",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_web_read_v1(p_binding jsonb,p_permission text,p_search text)"
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2570",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2750",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_web_requirements_v1(p_permission text)"
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2607",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2787",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_web_options_v1(base jsonb,kind text)"
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2758",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2938",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_org_policy_options_v11(p_org uuid)"
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2761",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2941",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_connection_options_v11(p_org uuid)"
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2764",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2944",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_connection_context_v11(p_connection_id uuid)"
         },
         {
-          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2779",
+          "duong_dan": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql:2959",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_web_capabilities_v1(p_organization_id uuid)"
         }
       ]

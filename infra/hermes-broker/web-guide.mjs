@@ -28,6 +28,8 @@ export function webGuide(page, available, read) {
     'thu_tien.report': 'Khoản bỏ qua khi thu tiền theo kỳ hóa đơn tháng hiện tại của một tòa.',
   };
   const hint = key => choices[key] ? choices[key] + ' Dùng search là UUID tòa từ crm_read_report buildings.' :
+    key === 'users.view' ? 'Tìm thành viên hoạt động theo tên hoặc để trống. Tối đa 20 tên và mã thành viên, không phải mã tài khoản.' :
+    key === 'sale_phong.view_analytics' ? 'Để search rỗng. Tổng tương tác của công ty trong 7 ngày tính cả hôm nay, giờ Việt Nam. Không tách theo tòa. Mở hộp cọc chưa có nghĩa là đặt cọc.' :
     key === 'templates.view' ? 'Tìm tên hoặc mã mẫu, tối đa 20 kết quả.' :
     key === 'areas.view' ? 'Tìm khu vực theo tên, tối đa 20 kết quả.' :
     key === 'auto_debt.view' ? 'Để search rỗng để đếm cấu hình và số đang bật.' :
@@ -36,6 +38,8 @@ export function webGuide(page, available, read) {
     ...(choices[key] ? { requiredField:'search', source:'crm_read_report / buildings / buildingId' } : { search:'' }),hint:hint(key) });
   return { title, route, huongDan: instructions,
     ...(allowed(filter) && canReadWeb(read,filter) ? {lookup:lookup(filter,page)} : {}),
+    ...(page==='web:sale_phong' && canReadWeb(read,'sale_phong.view_analytics') ?
+      {analyticsLookup:lookup('sale_phong.view_analytics','web:sale_phong:analytics')} : {}),
     ...(page==='web:dashboard' && canReadWeb(read,'dashboard.view_finance') ?
       {financeLookup:lookup('dashboard.view_finance','web:dashboard:finance')} : {}),
     ...(page==='web:reports_finance' && read.includes('deposits.view') ?

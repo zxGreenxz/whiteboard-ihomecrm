@@ -233,6 +233,9 @@ export function validateActionParams(action, raw) {
   if (checked.unknown) return refuse('Có tham số không nhận.');
   if (checked.duplicate) return refuse(`Tham số ${checked.duplicate} gửi hai lần.`);
   if (checked.wrong.length) return refuse(`Thiếu hoặc sai: ${checked.wrong.map(entry => `${entry.path} (${entry.hint})`).join('; ')}.`);
+  if (action.id === 'web_cashbooks.edit' && !/^[a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]+([ -][a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]+)*$/u.test(checked.value.name)) {
+    return refuse('Tên sổ chỉ dùng chữ tiếng Việt, khoảng trắng hoặc gạch nối.');
+  }
   return { ok: true, value: checked.value };
 }
 

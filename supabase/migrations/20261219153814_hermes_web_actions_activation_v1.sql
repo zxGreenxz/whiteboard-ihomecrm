@@ -73,6 +73,8 @@ BEGIN
     ('chat_zalo.manage_templates','action'),
     ('auto_debt.edit','action'),
     ('auto_debt.delete','action'),
+    ('cashbooks.edit','action'),
+    ('cashbooks.delete','action'),
     ('areas.view','read'),
     ('templates.view','read'),
     ('settings.view','read'),
@@ -80,8 +82,10 @@ BEGIN
     ('dashboard.view','read'),
     ('dashboard.view_finance','read'),
     ('thu_tien.report','read'),
-    ('auto_debt.view','read'))
-      SELECT count(*) FROM wanted w JOIN app_private.hermes_capabilities h USING(capability,mode))<>73
+    ('auto_debt.view','read'),
+    ('users.view','read'),
+    ('sale_phong.view_analytics','read'))
+      SELECT count(*) FROM wanted w JOIN app_private.hermes_capabilities h USING(capability,mode))<>77
     THEN RAISE EXCEPTION 'hermes_web_missing'; END IF;
   INSERT INTO app_private.hermes_action_policies(action,capability,crm_permission,action_class,confirm,private_only) VALUES
     ('web_warehouses.create','warehouses.create','warehouses.create','reversible','always',true),
@@ -148,7 +152,9 @@ BEGIN
     ('web_tasks.approve','tasks.approve','tasks.approve','reversible','always',true),
     ('web_chat_zalo.manage_templates','chat_zalo.manage_templates','chat_zalo.manage_templates','reversible','always',true),
     ('web_auto_debt.edit','auto_debt.edit','auto_debt.edit','reversible','always',true),
-    ('web_auto_debt.delete','auto_debt.delete','auto_debt.delete','irreversible','always',true)
+    ('web_auto_debt.delete','auto_debt.delete','auto_debt.delete','irreversible','always',true),
+    ('web_cashbooks.edit','cashbooks.edit','cashbooks.edit','reversible','always',true),
+    ('web_cashbooks.delete','cashbooks.delete','cashbooks.delete','irreversible','always',true)
   ON CONFLICT(action) DO NOTHING;
   IF (SELECT count(*) FROM app_private.hermes_action_policies
       WHERE (action,capability,crm_permission,action_class,confirm,private_only) IN (VALUES
@@ -216,8 +222,10 @@ BEGIN
     ('web_tasks.approve','tasks.approve','tasks.approve','reversible','always',true),
     ('web_chat_zalo.manage_templates','chat_zalo.manage_templates','chat_zalo.manage_templates','reversible','always',true),
     ('web_auto_debt.edit','auto_debt.edit','auto_debt.edit','reversible','always',true),
-    ('web_auto_debt.delete','auto_debt.delete','auto_debt.delete','irreversible','always',true)
-      ))<>65 OR EXISTS(
+    ('web_auto_debt.delete','auto_debt.delete','auto_debt.delete','irreversible','always',true),
+    ('web_cashbooks.edit','cashbooks.edit','cashbooks.edit','reversible','always',true),
+    ('web_cashbooks.delete','cashbooks.delete','cashbooks.delete','irreversible','always',true)
+      ))<>67 OR EXISTS(
       SELECT 1 FROM app_private.hermes_action_policies p JOIN jsonb_each(app_private.hermes_web_catalog_v1()) x
         ON x.value->>'key'=p.capability WHERE p.action<>x.key
     ) THEN RAISE EXCEPTION 'hermes_web_policy_mismatch'; END IF;
@@ -287,6 +295,8 @@ BEGIN
     ('chat_zalo.manage_templates','action'),
     ('auto_debt.edit','action'),
     ('auto_debt.delete','action'),
+    ('cashbooks.edit','action'),
+    ('cashbooks.delete','action'),
     ('areas.view','read'),
     ('templates.view','read'),
     ('settings.view','read'),
@@ -294,7 +304,9 @@ BEGIN
     ('dashboard.view','read'),
     ('dashboard.view_finance','read'),
     ('thu_tien.report','read'),
-    ('auto_debt.view','read'))
+    ('auto_debt.view','read'),
+    ('users.view','read'),
+    ('sale_phong.view_analytics','read'))
   UPDATE app_private.hermes_capabilities h SET enabled=true FROM wanted w
     WHERE h.capability=w.capability AND h.mode=w.mode AND NOT h.enabled;
 END $activate$;

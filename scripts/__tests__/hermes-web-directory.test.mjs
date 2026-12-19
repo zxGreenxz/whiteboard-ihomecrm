@@ -232,7 +232,7 @@ test('Hermes v11 options — preserve v10 projections and intersect CRM, company
   const legacy = ['deposits.edit', 'rooms.edit'];
   const self = [...legacy, 'notifications.edit'];
   const orgReads = ['areas.view', 'templates.view', 'settings.view', 'sale_phong.view',
-    'dashboard.view', 'dashboard.view_finance', 'thu_tien.report', 'auto_debt.view'];
+    'dashboard.view', 'dashboard.view_finance', 'thu_tien.report', 'auto_debt.view', 'users.view', 'sale_phong.view_analytics'];
   const buildings = [...legacy, 'assets.create', 'buildings.edit', 'contracts.handover', 'deposits.delete', 'deposits.reschedule',
     'notifications.edit', 'rooms.delete', 'tasks.approve', 'vehicles.delete'];
   const all = [...legacy, ...[...buildings.slice(2), 'areas.delete', 'areas.edit', 'categories.edit', 'task_types.create',
@@ -353,7 +353,8 @@ test('Hermes v11 options — preserve v10 projections and intersect CRM, company
     await check("UPDATE mock_base SET doc=jsonb_set(doc,'{restrictions,read}',(doc#>'{restrictions,read}')-'" + key + "') WHERE kind='context'", async () => {
       const effective = (await result('context')).effective;
       assert.deepEqual(effective.read.filter(k => orgReads.includes(k)), orgReads.filter(k => k !== key));
-      assert(!effective.action.some(k => k.split('.')[0] === key.split('.')[0]));
+      if (key === 'sale_phong.view_analytics') assert.deepEqual(effective.action, all, 'analytics has no effect on managing settings');
+      else assert(!effective.action.some(k => k.split('.')[0] === key.split('.')[0]));
     });
   }
   // rooms.edit is a Sale capability, absent from hermes_action_policies even when enabled.

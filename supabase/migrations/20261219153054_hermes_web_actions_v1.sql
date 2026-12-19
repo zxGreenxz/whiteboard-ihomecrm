@@ -69,6 +69,8 @@ WITH wanted(capability,mode) AS (VALUES
     ('chat_zalo.manage_templates','action'),
     ('auto_debt.edit','action'),
     ('auto_debt.delete','action'),
+    ('cashbooks.edit','action'),
+    ('cashbooks.delete','action'),
     ('areas.view','read'),
     ('templates.view','read'),
     ('settings.view','read'),
@@ -76,7 +78,9 @@ WITH wanted(capability,mode) AS (VALUES
     ('dashboard.view','read'),
     ('dashboard.view_finance','read'),
     ('thu_tien.report','read'),
-    ('auto_debt.view','read'))
+    ('auto_debt.view','read'),
+    ('users.view','read'),
+    ('sale_phong.view_analytics','read'))
 INSERT INTO app_private.hermes_capabilities(capability,mode,enabled)
   SELECT capability,mode,false FROM wanted ON CONFLICT (capability) DO NOTHING;
 
@@ -148,7 +152,9 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog
     "web_tasks.approve": {"id":"tasks.approve","handler":"next_tasks","scope":"building","title":"Chủ công ty duyệt hoặc từ chối yêu cầu xin dời hạn đang chờ","link":"/my-day/ly-do-doi","fields":{"id":["uuid",true,"Mã công việc đang xin dời hạn"],"decision":["oneOf",true,"Chấp nhận hoặc từ chối xin dời, không dùng để nghiệm thu",["ACCEPT","REJECT"]]},"key":"tasks.approve"},
     "web_chat_zalo.manage_templates": {"id":"chat_zalo.manage_templates","handler":"next_directory","scope":"organization_scope","title":"Tạo, sửa, bật hoặc tắt mẫu tin soạn nhanh dùng chung trong công ty","link":"/chat-zalo","fields":{"operation":["oneOf",true,"CREATE để tạo mẫu, EDIT để sửa hoặc bật/tắt mẫu thường. Không gửi tin, không ZNS",["CREATE","EDIT"]],"id":["uuid",false,"Mã mẫu soạn nhanh, bắt buộc khi EDIT, bỏ khi CREATE"],"title":["text",false,"Tiêu đề mẫu, bắt buộc khi CREATE",100],"body":["text",false,"Nội dung mẫu soạn nhanh, bắt buộc khi CREATE. Chỉ dùng nội dung người dùng đã cung cấp",2000],"color":["text",false,"Màu dạng #rrggbb",7],"isActive":["boolean",false,"Đưa mẫu vào danh sách soạn nhanh. Mặc định bật khi tạo"]},"key":"chat_zalo.manage_templates"},
     "web_auto_debt.edit": {"id":"auto_debt.edit","handler":"next_work","scope":"organization_scope","title":"Bật hoặc tắt cấu hình gạch nợ toàn công ty đã có, giữ nguyên tài khoản","link":"/settings/categories/auto-debt","fields":{"id":["uuid",true,"Mã cấu hình gạch nợ đã có. Tra theo trạng thái hoặc ngày tạo, không nhập số tài khoản"],"enabled":["boolean",true,"Bật hoặc tắt cấu hình"]},"key":"auto_debt.edit"},
-    "web_auto_debt.delete": {"id":"auto_debt.delete","handler":"next_work","scope":"organization_scope","title":"Xóa vĩnh viễn cấu hình gạch nợ toàn công ty đang tắt và không có quy tắc","link":"/settings/categories/auto-debt","fields":{"id":["uuid",true,"Mã cấu hình đang tắt. Tra theo ngày tạo hoặc trạng thái, không nhập số tài khoản"]},"key":"auto_debt.delete"}
+    "web_auto_debt.delete": {"id":"auto_debt.delete","handler":"next_work","scope":"organization_scope","title":"Xóa vĩnh viễn cấu hình gạch nợ toàn công ty đang tắt và không có quy tắc","link":"/settings/categories/auto-debt","fields":{"id":["uuid",true,"Mã cấu hình đang tắt. Tra theo ngày tạo hoặc trạng thái, không nhập số tài khoản"]},"key":"auto_debt.delete"},
+    "web_cashbooks.edit": {"id":"cashbooks.edit","handler":"cashbook","scope":"organization_scope","title":"Đổi tên sổ quỹ, giữ nguyên số dư và người phụ trách","link":"/finance/cashbooks","fields":{"id":["uuid",true,"Mã sổ từ cashbooks.cashbookId, không dùng số tài khoản"],"name":["text",true,"Tên chỉ gồm chữ tiếng Việt, khoảng trắng hoặc gạch nối. Không đưa số tài khoản",80]},"key":"cashbooks.edit"},
+    "web_cashbooks.delete": {"id":"cashbooks.delete","handler":"cashbook","scope":"organization_scope","title":"Lưu trữ sổ quỹ trống chưa có phiếu hoặc giao dịch","link":"/finance/cashbooks","fields":{"id":["uuid",true,"Mã sổ từ cashbooks.cashbookId, không dùng số tài khoản"]},"key":"cashbooks.delete"}
   }$spec$::jsonb
 $fn$;
 
@@ -2006,6 +2012,114 @@ BEGIN
 EXCEPTION WHEN lock_not_available THEN RAISE serialization_failure;
 END $next_work$;
 
+-- Mandatory wrapper: authenticated private invocation, organization-wide CRM
+-- and connection + policy scope, cashbooks.view, action, consent, CAS, receipt.
+-- Only a generated TK code may leave the database as a target.
+CREATE OR REPLACE FUNCTION app_private.hermes_cashbook_target_v1(
+  p_org uuid,p_actor uuid,p_action text,p_id uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public,app_private AS $target$
+DECLARE
+  a record;
+  k text;
+  mid uuid;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'authenticated' OR p_org IS NULL OR p_actor IS NULL
+    OR p_actor IS DISTINCT FROM auth.uid() OR p_id IS NULL OR p_action IS NULL
+    OR p_action NOT IN ('cashbooks.edit','cashbooks.delete')
+    OR NOT coalesce(p_org=ANY(public.my_org_ids()),false)
+    OR app_private.org_active_member_v1(p_org,p_actor) IS DISTINCT FROM true
+    OR (public.is_super_admin() AND coalesce(p_org=ANY(public.sandbox_org_ids()),false))
+    THEN RAISE insufficient_privilege; END IF;
+  PERFORM app_private.lock_org_for_decision_v1(p_org);
+  SELECT m.id INTO mid FROM public.organization_memberships m WHERE m.user_id=p_actor AND m.organization_id=p_org
+    AND m.status='ACTIVE' AND m.revoked_at IS NULL AND m.valid_from<=now()
+    AND (m.valid_to IS NULL OR m.valid_to>now()) FOR SHARE NOWAIT;
+  IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
+  FOREACH k IN ARRAY ARRAY['cashbooks.view',p_action] LOOP
+    IF NOT EXISTS(SELECT FROM app_private.authorized_scope_v3(k,p_org) s WHERE s.org_wide)
+      OR NOT EXISTS(SELECT FROM app_private.authorize_tenant_action_v3(p_actor,p_org,k,NULL,p_id) d WHERE d.allowed)
+      THEN RAISE insufficient_privilege; END IF;
+  END LOOP;
+  SELECT b.code,b.xmin::text AS version,b.quick_default_building_id AS building_id,b.lock_date,b.is_default,
+         b.initial_amount=0 AS zero_opening
+    INTO a FROM public.accounts b
+    WHERE b.id=p_id AND b.organization_id=p_org AND b.deleted_at IS NULL AND NOT b.is_virtual
+      AND b.code COLLATE "C" ~ '^TK[0-9]{6}$'
+      AND (b.user_id=p_actor OR b.id IN (SELECT app_private.my_possessed_cashbook_ids_v1())
+        OR p_org IN (SELECT app_private.my_company_owner_org_ids_v1()))
+      AND NOT ((public.is_admin() OR public.is_super_admin()) AND coalesce(b.user_id=ANY(public.demo_user_ids()),false))
+    FOR UPDATE NOWAIT;
+  IF NOT FOUND OR NOT EXISTS(SELECT FROM public.list_cashbook_visibility_v2() v WHERE v.cashbook_id=p_id
+    AND CASE p_action WHEN 'cashbooks.edit' THEN v.can_manage ELSE v.can_delete END)
+    THEN RAISE insufficient_privilege; END IF;
+  RETURN jsonb_build_object('code',a.code,'version',a.version,'membership',mid,'building',a.building_id,
+    'locked',a.lock_date IS NOT NULL,'default',a.is_default,'zero',a.zero_opening);
+END $target$;
+
+
+
+CREATE OR REPLACE FUNCTION app_private.hermes_cashbook_apply_v1(
+  p_org uuid,p_actor uuid,p_buildings uuid[],p_action text,p_params jsonb,p_write boolean)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public,app_private AS $book$
+DECLARE
+  target uuid;
+  rec jsonb;
+  result jsonb;
+  label text;
+  proposed text:=p_params->>'name';
+BEGIN
+  IF p_write IS NULL OR p_buildings IS NULL OR p_action IS NULL OR p_action NOT IN ('cashbooks.edit','cashbooks.delete')
+    OR jsonb_typeof(p_params) IS DISTINCT FROM 'object' OR jsonb_typeof(p_params->'id') IS DISTINCT FROM 'string'
+    OR (p_action='cashbooks.delete' AND p_params-'id'<>'{}')
+    OR (p_action='cashbooks.edit' AND (p_params-ARRAY['id','name']<>'{}'
+      OR jsonb_typeof(p_params->'name') IS DISTINCT FROM 'string' OR length(proposed)>80
+      OR proposed COLLATE "C" !~ '^[a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]+([ -][a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]+)*$'))
+    THEN RAISE invalid_parameter_value; END IF;
+  target:=(p_params->>'id')::uuid;
+  rec:=app_private.hermes_cashbook_target_v1(p_org,p_actor,p_action,target);
+  label:='Sổ quỹ '||(rec->>'code');
+  IF EXISTS(SELECT FROM app_private.cashbook_closure_requests r WHERE r.cashbook_id=target AND r.status='PENDING')
+    THEN RAISE insufficient_privilege; END IF;
+  IF p_action='cashbooks.delete' THEN
+    IF rec->'default'<>'false' OR rec->'locked'<>'false' OR rec->'zero'<>'true' OR rec->>'building' IS NOT NULL
+      OR app_private.evaluate_feature_route('cashbook.archive.v1',p_org) IS DISTINCT FROM 'CANONICAL'
+      OR EXISTS(SELECT FROM public.income_expenses t WHERE t.account_id=target OR t.change_account_id=target OR t.rounding_account_id=target)
+      OR EXISTS(SELECT FROM public.income_expense_postings t WHERE t.account_id=target)
+      OR EXISTS(SELECT FROM public.income_expense_posting_lines t WHERE t.account_id=target)
+      OR EXISTS(SELECT FROM public.invoice_payment_tenders t WHERE t.account_id=target OR t.change_account_id=target OR t.rounding_account_id=target)
+      OR EXISTS(SELECT FROM public.cash_handovers t WHERE t.from_account_id=target OR t.to_account_id=target)
+      OR EXISTS(SELECT FROM public.cashbook_reconciliations t WHERE t.account_id=target)
+      OR EXISTS(SELECT FROM app_private.cashbook_closures t WHERE t.cashbook_id=target)
+      OR EXISTS(SELECT FROM app_private.termination_forfeit_authorizations t WHERE t.account_id=target)
+      OR EXISTS(SELECT FROM app_private.finance_execution_scopes t WHERE t.assigned_cashbook_id=target)
+      OR EXISTS(SELECT FROM app_private.personal_cash_books t WHERE t.account_id=target)
+      OR EXISTS(SELECT FROM app_private.building_receiving_cashbooks t WHERE t.account_id=target)
+      OR EXISTS(SELECT FROM public.buildings t WHERE t.default_account_id_tk=target OR t.default_account_id_tt=target)
+      OR EXISTS(SELECT FROM public.building_fee_accounts t WHERE t.default_account_id=target)
+      OR EXISTS(SELECT FROM public.company_wallets t WHERE t.account_id=target)
+      OR EXISTS(SELECT FROM app_private.house_pool_returns t WHERE t.account_id=target)
+      THEN RAISE insufficient_privilege; END IF;
+  ELSIF EXISTS(SELECT FROM public.accounts a WHERE a.id=target AND a.name=proposed)
+    THEN RAISE invalid_parameter_value;
+  END IF;
+  IF NOT p_write THEN RETURN jsonb_build_object('title',label,'before',rec); END IF;
+  IF p_action='cashbooks.edit' THEN
+    -- Unlike other nulls in this RPC a null quick-default building CLEARS the
+    -- existing association. Replay precisely the original id under row lock.
+    result:=public.update_cashbook_metadata_v1(target,proposed,NULL,NULL,NULL,(rec->>'building')::uuid,NULL,NULL)::jsonb;
+  ELSE
+    result:=public.archive_cashbook_v1(target)::jsonb;
+  END IF;
+  IF (result->>'cashbook_id')::uuid IS DISTINCT FROM target
+    OR (p_action='cashbooks.delete' AND result->'archived' IS DISTINCT FROM 'true'::jsonb)
+    OR NOT EXISTS(SELECT FROM public.accounts a WHERE a.id=target AND a.organization_id=p_org
+      AND CASE WHEN p_action='cashbooks.delete' THEN a.deleted_at IS NOT NULL
+        ELSE a.deleted_at IS NULL AND a.name=proposed AND a.quick_default_building_id IS NOT DISTINCT FROM (rec->>'building')::uuid END)
+    THEN RAISE serialization_failure; END IF;
+  RETURN jsonb_build_object('id',target,'title',label);
+EXCEPTION WHEN lock_not_available THEN RAISE serialization_failure;
+END $book$;
+
 -- Called only after the web step narrows the connection and policy overlays.
 -- p_action is the CRM permission (deposits.edit, not deposits.reschedule).
 CREATE OR REPLACE FUNCTION app_private.hermes_web_lookup_v1(
@@ -2297,6 +2411,9 @@ BEGIN
       ELSE false END,false) THEN RAISE invalid_parameter_value; END IF;
   END LOOP;
 
+  -- Validate cashbook labels before durable receipt creation.
+  IF perm='cashbooks.edit' AND (p_params->>'name') COLLATE "C" !~ '^[a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]+([ -][a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]+)*$'
+    THEN RAISE invalid_parameter_value; END IF;
   IF p_phase='apply' THEN
     receipt:=app_private.hermes_action_receipt_begin_v1(p_binding,p_action,p_request_id,
       jsonb_build_object('params',p_params,'basis',p_expected_basis));
@@ -2321,6 +2438,7 @@ BEGIN
         WHEN 'next_tasks' THEN current_step:=app_private.hermes_next_tasks_apply_v1(org,actor,bd,perm,p_params,writing);
         WHEN 'next_directory' THEN current_step:=app_private.hermes_next_directory_apply_v1(org,actor,bd,perm,p_params,writing);
         WHEN 'next_work' THEN current_step:=app_private.hermes_next_work_apply_v1(org,actor,bd,perm,p_params,writing);
+        WHEN 'cashbook' THEN current_step:=app_private.hermes_cashbook_apply_v1(org,actor,bd,perm,p_params,writing);
         ELSE RAISE invalid_parameter_value;
       END CASE;
       IF NOT writing THEN
@@ -2369,6 +2487,8 @@ BEGIN ATOMIC
   SELECT app_private.hermes_web_action_step_v1(p_binding,p_action,p_phase,p_request_id,p_params,p_resolved,p_expected_basis);
 END;
 
+ALTER FUNCTION app_private.hermes_cashbook_target_v1(uuid,uuid,text,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.hermes_cashbook_target_v1(uuid,uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
 ALTER FUNCTION app_private.hermes_web_catalog_v1() OWNER TO postgres;
 REVOKE ALL ON FUNCTION app_private.hermes_web_catalog_v1() FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
 ALTER FUNCTION app_private.hermes_web_lookup_v1(uuid,uuid,uuid[],text,text,text) OWNER TO postgres;
@@ -2393,6 +2513,8 @@ ALTER FUNCTION app_private.hermes_next_directory_apply_v1(uuid,uuid,uuid[],text,
 REVOKE ALL ON FUNCTION app_private.hermes_next_directory_apply_v1(uuid,uuid,uuid[],text,jsonb,boolean) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
 ALTER FUNCTION app_private.hermes_next_work_apply_v1(uuid,uuid,uuid[],text,jsonb,boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION app_private.hermes_next_work_apply_v1(uuid,uuid,uuid[],text,jsonb,boolean) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
+ALTER FUNCTION app_private.hermes_cashbook_apply_v1(uuid,uuid,uuid[],text,jsonb,boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.hermes_cashbook_apply_v1(uuid,uuid,uuid[],text,jsonb,boolean) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
 ALTER FUNCTION app_private.hermes_web_action_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION app_private.hermes_web_action_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
 GRANT EXECUTE ON FUNCTION app_private.hermes_web_action_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text) TO authenticated;
@@ -2400,8 +2522,6 @@ ALTER FUNCTION public.hermes_web_action_v1(jsonb,text,text,uuid,jsonb,jsonb,text
 REVOKE ALL ON FUNCTION public.hermes_web_action_v1(jsonb,text,text,uuid,jsonb,jsonb,text) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
 GRANT EXECUTE ON FUNCTION public.hermes_web_action_v1(jsonb,text,text,uuid,jsonb,jsonb,text) TO authenticated;
 
--- Validate the live connection and every dependency in the private guard.
--- Invoker projections below must retain the end user's row policies.
 CREATE OR REPLACE FUNCTION app_private.hermes_forms_read_v1(p_binding jsonb,p_permission text,p_search text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path=pg_catalog AS $read_forms$
@@ -2413,6 +2533,7 @@ DECLARE
   actor uuid := auth.uid();
   org uuid;
   bid uuid;
+  day_vn date := (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date;
   required_keys text[] := ARRAY[p_permission];
   k text;
   state jsonb;
@@ -2422,11 +2543,15 @@ BEGIN
   IF auth.role() IS DISTINCT FROM 'authenticated' OR actor IS NULL OR app_private.is_actor_offboarded_v1() IS DISTINCT FROM false
   THEN RAISE insufficient_privilege; END IF;
   IF p_permission IS NULL OR p_permission NOT IN ('templates.view','settings.view','sale_phong.view','areas.view',
-       'dashboard.view','dashboard.view_finance','thu_tien.report','auto_debt.view')
+       'dashboard.view','dashboard.view_finance','thu_tien.report','auto_debt.view','users.view','sale_phong.view_analytics')
      OR p_search IS NULL OR length(p_search)>100 OR p_search ~ '[[:cntrl:]]'
-     OR (p_permission IN ('settings.view','sale_phong.view','auto_debt.view') AND p_search<>'')
+     OR (p_permission IN ('settings.view','sale_phong.view','auto_debt.view','sale_phong.view_analytics') AND p_search<>'')
      THEN RAISE invalid_parameter_value; END IF;
-  IF p_permission IN ('dashboard.view','dashboard.view_finance','thu_tien.report') THEN
+  IF p_permission='users.view' AND (length(p_search)>80 OR p_search COLLATE "C" ~ '[^A-Za-zÀ-ÖØ-öø-ÿĂăĐđĨĩŨũƠơƯưẠ-ỹ ''-]')
+    THEN RAISE invalid_parameter_value; END IF;
+  IF p_permission='sale_phong.view_analytics' THEN
+    required_keys:=required_keys||ARRAY['sale_phong.view'];
+  ELSIF p_permission IN ('dashboard.view','dashboard.view_finance','thu_tien.report') THEN
     IF p_search !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' THEN RAISE invalid_parameter_value; END IF;
     bid:=p_search::uuid;
     required_keys:=required_keys||CASE p_permission
@@ -2476,6 +2601,61 @@ BEGIN
        AND b.deleted_at IS NULL AND public.can_access_building(b.id)
        AND NOT (public.is_super_admin() AND b.id=ANY(public.demo_building_ids())))
     THEN RAISE insufficient_privilege; END IF;
+
+  IF p_permission='users.view' THEN
+    -- The web RPC chooses its own admin organization. Never use another
+    -- membership's directory or fall back to an e-mail/handle for a name.
+    IF app_private.current_admin_org_v1() IS DISTINCT FROM org THEN RAISE insufficient_privilege; END IF;
+    state:=public.list_organization_members_v1();
+    IF state->>'organizationId' IS DISTINCT FROM org::text OR jsonb_typeof(state->'members') IS DISTINCT FROM 'array'
+      THEN RAISE insufficient_privilege; END IF;
+    SELECT coalesce(jsonb_agg(jsonb_build_object('membershipId',s.id,'name',s.name)
+        ORDER BY lower(s.name),s.id),'[]'::jsonb) INTO rows_found
+    FROM (
+      SELECT m.id,r.item->>'fullName' AS name
+      FROM jsonb_array_elements(state->'members') r(item)
+      JOIN public.organization_memberships m ON m.id=(r.item->>'membershipId')::uuid AND m.organization_id=org
+        AND m.user_id=(r.item->>'userId')::uuid AND m.status='ACTIVE'
+      WHERE r.item->>'status'='ACTIVE' AND app_private.org_active_member_v1(org,m.user_id)
+        AND (m.valid_from IS NULL OR m.valid_from<=now()) AND (m.valid_to IS NULL OR m.valid_to>now())
+        AND NOT ((public.is_admin() OR public.is_super_admin()) AND m.user_id=ANY(public.demo_user_ids()))
+        AND jsonb_typeof(r.item->'fullName')='string' AND length(r.item->>'fullName') BETWEEN 3 AND 80
+        AND (r.item->>'fullName') COLLATE "C" ~ '^[A-Za-zÀ-ÖØ-öø-ÿĂăĐđĨĩŨũƠơƯưẠ-ỹ]+([ ''-][A-Za-zÀ-ÖØ-öø-ÿĂăĐđĨĩŨũƠơƯưẠ-ỹ]+)+$'
+        AND (term='' OR strpos(lower(r.item->>'fullName'),lower(term))>0)
+      ORDER BY lower(r.item->>'fullName'),m.id LIMIT 20
+    ) s;
+    RETURN jsonb_build_object('organizationId',org,'permission',p_permission,'items',rows_found);
+  ELSIF p_permission='sale_phong.view_analytics' THEN
+    -- Only additive event counts from the CRM RPC. A session can touch many
+    -- buildings or links, so do not expose session totals or per-building slices.
+    -- Materialize the eligible tokens and the scope check in the same snapshot.
+    WITH links AS MATERIALIZED (
+      SELECT DISTINCT e.token FROM public.public_room_events e
+       WHERE e.organization_id=org AND e.created_at >= ((day_vn-6)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+         AND e.created_at < ((day_vn+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+       LIMIT 51
+    ), checked AS MATERIALIZED (
+      SELECT l.token FROM links l JOIN public.public_room_share_tokens t ON t.token=l.token AND t.organization_id=org
+       WHERE (SELECT count(*) FROM links)<=50
+         AND app_private.pra_can_view_analytics_v1(t.owner_id)
+         AND app_private.org_active_member_v1(org,t.owner_id)
+         AND NOT ((public.is_admin() OR public.is_super_admin()) AND t.owner_id=ANY(public.demo_user_ids()))
+         AND NOT EXISTS (SELECT FROM public.public_room_events other WHERE other.token=l.token
+           AND other.created_at >= ((day_vn-6)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+           AND other.created_at < ((day_vn+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+           AND (other.organization_id IS DISTINCT FROM org OR other.owner_id IS DISTINCT FROM t.owner_id))
+    ), summaries AS MATERIALIZED (
+      SELECT p.room_opens,p.impressions,p.contact_clicks,p.favorites,p.deposit_dialogs
+       FROM checked l CROSS JOIN LATERAL public.pra_summary(day_vn-6,day_vn,l.token,NULL::uuid[],false) p
+    )
+    SELECT CASE WHEN count(*)=(SELECT count(*) FROM links)
+      THEN jsonb_build_array(jsonb_build_object('fromDate',day_vn-6,'toDate',day_vn,
+        'roomOpens',coalesce(sum(room_opens),0),'impressions',coalesce(sum(impressions),0),
+        'contactClicks',coalesce(sum(contact_clicks),0),'favorites',coalesce(sum(favorites),0),
+        'depositDialogs',coalesce(sum(deposit_dialogs),0))) END INTO rows_found FROM summaries;
+    IF rows_found IS NULL THEN RAISE insufficient_privilege; END IF;
+    RETURN jsonb_build_object('organizationId',org,'permission',p_permission,'items',rows_found);
+  END IF;
 
   -- Report queries must run as the authenticated caller in the public invoker.
   IF p_permission NOT IN ('templates.view','settings.view','sale_phong.view') THEN
@@ -2650,7 +2830,7 @@ BEGIN
   read_path:=array_replace(path,'action','read');
   -- Organization-wide read options missing from v10. Do not reuse an offer
   -- for a different key whose authorization or connection ceiling is narrower.
-  FOREACH required_key IN ARRAY ARRAY['areas.view','templates.view','settings.view','sale_phong.view','dashboard.view','dashboard.view_finance','thu_tien.report','auto_debt.view'] LOOP
+  FOREACH required_key IN ARRAY ARRAY['areas.view','templates.view','settings.view','sale_phong.view','dashboard.view','dashboard.view_finance','thu_tien.report','auto_debt.view','users.view','sale_phong.view_analytics'] LOOP
     IF NOT EXISTS(SELECT FROM app_private.hermes_capabilities c WHERE c.capability=required_key AND c.mode='read' AND c.enabled)
       THEN CONTINUE; END IF;
     IF kind<>'org' THEN
@@ -2800,7 +2980,7 @@ BEGIN
   END IF;
   scope_ok:=EXISTS(SELECT FROM public.authorization_scopes a WHERE a.organization_id=org AND a.id=ANY(policy.scope_ids)
     AND a.scope_type='ORGANIZATION' AND a.building_id IS NULL AND a.area_id IS NULL AND a.cashbook_id IS NULL);
-  FOREACH required_key IN ARRAY ARRAY['areas.view','templates.view','settings.view','sale_phong.view','dashboard.view','dashboard.view_finance','thu_tien.report','auto_debt.view'] LOOP
+  FOREACH required_key IN ARRAY ARRAY['areas.view','templates.view','settings.view','sale_phong.view','dashboard.view','dashboard.view_finance','thu_tien.report','auto_debt.view','users.view','sale_phong.view_analytics'] LOOP
     offers:=COALESCE(policy.enabled AND required_key=ANY(policy.read_capabilities),false) AND EXISTS(
       SELECT FROM app_private.hermes_capabilities h WHERE h.capability=required_key AND h.mode='read' AND h.enabled);
     allowed:=offers AND scope_ok AND EXISTS(SELECT FROM app_private.authorized_scope_v3(required_key,org) s WHERE s.org_wide);

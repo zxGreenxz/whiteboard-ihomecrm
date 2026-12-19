@@ -28,6 +28,8 @@ const LABELS: Readonly<Record<string, string>> = Object.freeze({
   'assistant.learning_propose': 'Đề xuất quy tắc chung cho cả công ty qua Zalo (Hermes, luôn xem trước; chỉ áp dụng sau khi quản trị duyệt ở tab Bài học)',
 });
 const HINTS: Readonly<Record<string, string>> = Object.freeze({
+  'users.view': 'Hermes: tra tên và mã thành viên đang hoạt động, tối đa 20 kết quả',
+  'sale_phong.view_analytics': 'Hermes: thống kê tương tác Sale của công ty trong bảy ngày',
   'dashboard.view': 'Hermes: tóm tắt phòng và hợp đồng theo một tòa được phép xem',
   'dashboard.view_finance': 'Hermes: các chỉ số hóa đơn của một tòa được phép xem',
   'thu_tien.report': 'Hermes: báo cáo làm tròn của một tòa trong tháng hiện tại',

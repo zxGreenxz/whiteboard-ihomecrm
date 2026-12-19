@@ -8,6 +8,8 @@ const reads = Object.freeze({
   'web:dashboard:finance': 'dashboard.view_finance',
   'web:thu_tien': 'thu_tien.report',
   'web:auto_debt': 'auto_debt.view',
+  'web:users': 'users.view',
+  'web:sale_phong:analytics': 'sale_phong.view_analytics',
 });
 export const WEB_ORG_READ_KEYS = Object.freeze(Object.values(reads));
 export const webReadKey = page => typeof page === 'string' && Object.hasOwn(reads, page) ? reads[page] : undefined;
@@ -19,9 +21,11 @@ const subscriptions = Object.freeze({
   'thu_tien.report': Object.freeze(['buildings.view','thu_tien.view','invoices.view']),
 });
 export const canReadWeb = (read, key) => Array.isArray(read) && isWebRead(key) &&
-  read.includes(key) && (subscriptions[key] ?? []).every(extra => read.includes(extra));
+  read.includes(key) && (key !== 'sale_phong.view_analytics' || read.includes('sale_phong.view')) &&
+  (subscriptions[key] ?? []).every(extra => read.includes(extra));
 export const webSearch = (key, value) => isWebRead(key) && typeof value === 'string' &&
-  [...value].length <= 100 && !/[\p{Cc}]/u.test(value) && (subscriptions[key] ? uuid(value) :
+  [...value].length <= 100 && !/[\p{Cc}]/u.test(value) && (key === 'users.view' ?
+    /^[A-Za-zÀ-ÖØ-öø-ÿĂăĐđĨĩŨũƠơƯưẠ-ỹ '-]{0,80}$/u.test(value) : subscriptions[key] ? uuid(value) :
     ['templates.view','areas.view'].includes(key) || value === '');
 
 const fields = (item, keys) => item !== null && typeof item === 'object' && !Array.isArray(item) &&
@@ -31,9 +35,22 @@ const templates = ['deposit_contract', 'lease_contract', 'handover_report', 'inv
 
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const month = m => typeof m === 'string' && /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(m);
+const validWeek = (from,to) => {
+  const valid = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+  return valid(from) && valid(to) && Date.parse(to)-Date.parse(from) === 6*86400000;
+};
 export function validWebRead(data, key, organizationId, search) {
   if (!fields(data, ['organizationId', 'permission', 'items']) || data.organizationId !== organizationId ||
       data.permission !== key || !Array.isArray(data.items)) return false;
+  if (key === 'users.view') return data.items.length <= 20 && data.items.every(row =>
+    fields(row,['membershipId','name']) && uuid(row.membershipId) && short(row.name,80) &&
+    /^[A-Za-zÀ-ÖØ-öø-ÿĂăĐđĨĩŨũƠơƯưẠ-ỹ]+([ '-][A-Za-zÀ-ÖØ-öø-ÿĂăĐđĨĩŨũƠơƯưẠ-ỹ]+)+$/u.test(row.name));
+  if (key === 'sale_phong.view_analytics') {
+    const [r] = data.items;
+    return data.items.length === 1 && fields(r,['fromDate','toDate','roomOpens','impressions','contactClicks','favorites','depositDialogs']) &&
+      validWeek(r.fromDate,r.toDate) && [r.roomOpens,r.impressions,r.contactClicks,r.favorites,r.depositDialogs].every(count);
+  }
   if (key === 'templates.view') return data.items.length <= 20 && data.items.every(row =>
     fields(row, ['id', 'code', 'name', 'type', 'isDefault']) && typeof row.id === 'string' &&
     /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(row.id) && short(row.code, 50) && short(row.name, 120) &&

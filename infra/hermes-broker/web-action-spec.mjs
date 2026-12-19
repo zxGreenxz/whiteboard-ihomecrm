@@ -417,6 +417,15 @@ export const WEB_ACTIONS_SPEC = Object.freeze([
     title: "Xóa vĩnh viễn cấu hình gạch nợ toàn công ty đang tắt và không có quy tắc", link: "/settings/categories/auto-debt", fields: {
       id: ["uuid",true,"Mã cấu hình đang tắt. Tra theo ngày tạo hoặc trạng thái, không nhập số tài khoản"],
     } },
+  { id: "cashbooks.edit", handler: "cashbook", scope: "organization_scope",
+    title: "Đổi tên sổ quỹ, giữ nguyên số dư và người phụ trách", link: "/finance/cashbooks", fields: {
+      id: ["uuid",true,"Mã sổ từ cashbooks.cashbookId, không dùng số tài khoản"],
+      name: ["text",true,"Tên chỉ gồm chữ tiếng Việt, khoảng trắng hoặc gạch nối. Không đưa số tài khoản",80],
+    } },
+  { id: "cashbooks.delete", handler: "cashbook", scope: "organization_scope",
+    title: "Lưu trữ sổ quỹ trống chưa có phiếu hoặc giao dịch", link: "/finance/cashbooks", fields: {
+      id: ["uuid",true,"Mã sổ từ cashbooks.cashbookId, không dùng số tài khoản"],
+    } },
 ].map(row => {
   row.key = row.id === 'deposits.edit' ? 'deposits.reschedule' : row.id;
   for (const field of Object.values(row.fields)) {
