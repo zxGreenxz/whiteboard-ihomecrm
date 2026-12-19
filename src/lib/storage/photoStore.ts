@@ -123,18 +123,20 @@ function restore(item: Packed | Entry): Entry {
   if (item.kind === 'crew') return { ...item, file, voice: item.voice && unpack(item.voice) };
   return { ...item, file, capture: item.capture && { ...item.capture, file: unpack(item.capture.file) } };
 }
-function writeEntries(items: (Entry | Packed)[]) {
+function writeEntries(items: (Entry | Packed)[], signal?: AbortSignal) {
   return transaction('readwrite', store => {
+    // Có thể vừa đăng xuất trong khi WebKit mở DB hoặc chuyển File thành ArrayBuffer.
+    if (signal?.aborted) throw new DOMException('Đã đổi phiên', 'AbortError');
     for (const item of items) store.put(item);
     return () => undefined;
   });
 }
 let needsBuffers = false;
-export async function savePhotos(items: Entry[]) {
+export async function savePhotos(items: Entry[], signal?: AbortSignal) {
   if (!needsBuffers) {
-    try { return await writeEntries(items); }
+    try { return await writeEntries(items, signal); }
     catch (error) {
-      if (!globalThis.indexedDB || (error instanceof DOMException && error.name === 'QuotaExceededError')) throw error;
+      if (signal?.aborted || !globalThis.indexedDB || (error instanceof DOMException && error.name === 'QuotaExceededError')) throw error;
     }
   }
   // Xử lý từng tệp để không đưa cả lô ảnh gốc lên RAM cùng lúc.
@@ -144,7 +146,7 @@ export async function savePhotos(items: Entry[]) {
       ? { ...item, file, voice: item.voice && await binary(item.voice) }
       : { ...item, file, capture: item.capture && { ...item.capture,
         file: item.capture.file === item.file ? file : await binary(item.capture.file) } };
-    await writeEntries([packed]);
+    await writeEntries([packed], signal);
     needsBuffers = true;
   }
 }

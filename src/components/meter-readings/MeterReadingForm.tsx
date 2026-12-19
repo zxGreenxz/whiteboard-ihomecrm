@@ -705,7 +705,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
                                   )}
                                 </label>
                               </div>
-                              {uploadingIndex === null && <RecoveredPicker bucket={STORAGE_BUCKET} field={'reading:' + field.meter_id + ':' + watchMonth}
+                              {uploadingIndex === null && <RecoveredPicker onBusyChange={next => setUploadingIndex(next ? index : null)} bucket={STORAGE_BUCKET} field={'reading:' + field.meter_id + ':' + watchMonth}
                                 onUse={url => {
                                   if (form.getValues(`readings.${index}.meter_id`) !== field.meter_id || form.getValues('settlement_month') !== watchMonth) return;
                                   form.setValue(`readings.${index}.meter_image_url`, url, { shouldDirty: true });

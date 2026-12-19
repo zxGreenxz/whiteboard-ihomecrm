@@ -16,9 +16,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const H = vi.hoisted(() => ({
   taiLen: vi.fn(),
   xoaFile: vi.fn(),
+  list: vi.fn(),
+  take: vi.fn(),
 }));
 
+vi.mock('@/lib/storage/photoStore', () => ({
+  listPhotos: H.list, takeSavedPhoto: H.take,
+  purgePhotos: async () => {}, savePhotos: async () => {}, removePhotos: async () => {},
+}));
 vi.mock('@/lib/storage', () => ({
+  getPublicUrl: (bucket: string, path: string) => 'https://kho.test/storage/v1/object/public/' + bucket + '/' + path,
   uploadFile: (...a: unknown[]) => H.taiLen(...a),
   deleteFile: (...a: unknown[]) => H.xoaFile(...a),
 }));
@@ -30,6 +37,8 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: v
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('@/lib/storage/resilientUpload', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/storage/resilientUpload')>(), warmUploadConnection: vi.fn() }));
 
+import { resumePhotos, startPhotoOwner } from '@/lib/storage/photoResume';
+import type { SavedPhoto } from '@/lib/storage/photoStore';
 import AttachmentUpload, { validateAttachmentFile } from '../AttachmentUpload';
 
 const BUCKET = 'income-expense-attachments';
@@ -274,4 +283,48 @@ describe('AttachmentUpload — tải nhanh, chịu mạng chập chờn', () => 
     unmount();
     expect(tin?.aborted).toBe(true);
   });
+});
+
+it('đang lấy ảnh đã khôi phục thì khoá lưu, nhận ảnh xong bỏ lỗi cũ và không cho gắn hai lần', async () => {
+  H.taiLen.mockRejectedValueOnce(new Error('offline'));
+  const busy = vi.fn();
+  const change = vi.fn();
+  const close = startPhotoOwner(USER, 'org');
+  const original = URL.createObjectURL;
+  const revoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:mock';
+  URL.revokeObjectURL = vi.fn();
+  const warn = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    render(<AttachmentUpload userId={USER} attachments={[]} onChange={change} onUploadingChange={busy} />);
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: {
+      files: [new File(['a'], 'loi.png', { type: 'image/png' })],
+    } });
+    await screen.findByRole('button', { name: 'Thử lại loi.png' });
+    const ticket = H.taiLen.mock.calls[0][3].ticket as SavedPhoto;
+    const ready = { ...ticket, ready: true };
+    vi.stubGlobal('indexedDB', {});
+    H.list.mockResolvedValueOnce([ready]);
+    let accept!: () => void;
+    H.take.mockImplementationOnce(() => new Promise<SavedPhoto>(resolve => { accept = () => resolve(ready); }));
+    await act(async () => { await resumePhotos(); });
+    fireEvent.click(screen.getByRole('button', { name: 'Dùng ảnh đã tải' }));
+    await waitFor(() => expect(H.take).toHaveBeenCalledOnce());
+    expect(busy).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByText('Dùng ảnh đã tải')).toBeNull();
+    expect(change).not.toHaveBeenCalled();
+    await act(async () => { accept(); });
+    expect(busy).toHaveBeenLastCalledWith(false);
+    expect(change).toHaveBeenCalledOnce();
+    expect(change).toHaveBeenCalledWith([KHO + ticket.path]);
+    expect(screen.queryByRole('button', { name: 'Thử lại loi.png' })).toBeNull();
+    expect(H.taiLen).toHaveBeenCalledOnce();
+  } finally {
+    cleanup();
+    close?.();
+    vi.unstubAllGlobals();
+    warn.mockRestore();
+    URL.createObjectURL = original;
+    URL.revokeObjectURL = revoke;
+  }
 });

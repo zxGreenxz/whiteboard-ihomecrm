@@ -1,5 +1,5 @@
 import { holdUploadScreen } from '@/lib/storage/uploadScreen';
-import { finishBatch, stagePhotos } from '@/lib/storage/photoResume';
+import { failedPhotoMatches, finishBatch, stagePhotos } from '@/lib/storage/photoResume';
 import { RecoveredPicker } from '@/components/PhotoRecovery';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { financialPending } from '@/lib/financialPending';
@@ -254,7 +254,19 @@ export default function ImageUploadZone({
     <div className="space-y-1.5">
       <label className="text-sm font-medium text-gray-700">{label}</label>
       {!value && !isUploading && !disabled && <RecoveredPicker bucket={bucket} field={label} policy={imagePolicy}
-        onUse={url => multiple && onAddMany ? onAddMany([url]) : onChange(url)} />}
+        onBusyChange={next => {
+          busy.current = next;
+          setIsUploading(next);
+          onUploadingChange?.(next);
+          setProgressText(next ? 'Đang gắn ảnh…' : '');
+        }}
+        onUse={(url, item) => {
+          const remaining = failedFiles.filter(file => !failedPhotoMatches(file, item));
+          setFailedFiles(remaining);
+          setError(remaining.length ? 'Còn ' + remaining.length + ' ảnh chưa tải được.' : null);
+          if (multiple && onAddMany) onAddMany([url]);
+          else onChange(url);
+        }} />}
       {value ? (
         <div className="relative group w-full h-32 rounded-lg border overflow-hidden">
           <StorageImage

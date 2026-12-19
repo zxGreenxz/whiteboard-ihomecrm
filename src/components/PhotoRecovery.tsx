@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { claimPhoto, currentPhotoOwner, forgetPhoto, recoveredPhotos, restoringPhoto, resumePhotos, subscribePhotos } from '@/lib/storage/photoResume';
 import type { SavedPhoto } from '@/lib/storage/photoStore';
@@ -26,16 +27,28 @@ function Thumbnail({ file, download }: { file: File; download?: boolean }) {
   return download ? <a className="shrink-0 text-xs underline" href={src} download={file.name}>{image}Lưu về máy</a> : image;
 }
 
-export function RecoveredPicker({ bucket, field, policy, onUse }: {
+export function RecoveredPicker({ bucket, field, policy, onUse, onBusyChange }: {
+  onBusyChange: (busy: boolean) => void;
   bucket: string; field: string; policy?: SavedPhoto['policy']; onUse: (url: string, photo: SavedPhoto) => void;
 }) {
+  const claiming = useRef(false);
   const photos = useRecoveredPhotos().filter(p => p.ready && !p.unverified && !p.capture && p.owner === currentPhotoOwner() &&
     p.bucket === bucket && p.field === field && (field === 'attachment' || p.policy === policy));
   if (!photos.length) return null;
   const attachRestored = async (photo: SavedPhoto) => {
-    const { getPublicUrl } = await import('@/lib/storage');
-    const item = await claimPhoto(photo);
-    if (item) onUse(isR2Bucket(bucket) ? r2PublicUrl(bucket, item.path) : getPublicUrl(bucket, item.path), item);
+    if (claiming.current) return;
+    claiming.current = true;
+    onBusyChange(true);
+    try {
+      const { getPublicUrl } = await import('@/lib/storage');
+      const item = await claimPhoto(photo);
+      if (item) onUse(isR2Bucket(bucket) ? r2PublicUrl(bucket, item.path) : getPublicUrl(bucket, item.path), item);
+    } catch {
+      toast.error('Chưa gắn được ảnh. Kiểm tra biểu mẫu trước khi lưu.');
+    } finally {
+      claiming.current = false;
+      onBusyChange(false);
+    }
   };
   return <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-sm text-emerald-950">
     <p>Kiểm tra ảnh trước khi gắn vào mục này.</p>

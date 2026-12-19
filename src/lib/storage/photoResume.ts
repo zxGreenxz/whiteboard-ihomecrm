@@ -34,13 +34,16 @@ function warn() {
   toast.warning('Máy không giữ được ảnh tạm. Hãy giữ màn hình này mở đến khi tải xong.');
 }
 
-export function abortPhotoOwner(logout = false) {
+export function abortPhotoOwner(logout = false, userId?: string) {
   const previous = owner;
   owner = undefined;
   previous?.controller.abort();
   active.clear();
   publish([]);
-  if (previous && logout) void purgePhotos(previous.userId).catch(() => toast.warning('Chưa xoá được ảnh tạm trên máy. Hãy xoá dữ liệu trang nếu dùng chung thiết bị.'));
+  const id = previous?.userId ?? userId;
+  if (id && logout) return purgePhotos(id).catch(() => {
+    toast.warning('Chưa xoá được ảnh tạm trên máy. Hãy xoá dữ liệu trang nếu dùng chung thiết bị.');
+  });
 }
 
 // Một khoá sống theo tab. Trang mới chỉ tiếp quản ảnh khi tab cũ không
@@ -107,7 +110,7 @@ export async function stagePhotos(files: (Start | undefined)[]): Promise<(SavedP
   const records = items.filter((item): item is SavedPhoto => !!item);
   if (!records.length) return items;
   try {
-    await savePhotos(records);
+    await savePhotos(records, scope.controller.signal);
   } catch {
     warn();
     records.forEach(item => active.delete(item.id));
@@ -120,6 +123,11 @@ export async function stagePhotos(files: (Start | undefined)[]): Promise<(SavedP
     throw uploadAbortError();
   }
   return items;
+}
+
+// IndexedDB trả bản sao, chỉ mã lần tải khớp ảnh gốc trong biểu mẫu còn mở.
+export function failedPhotoMatches(file: File, photo: SavedPhoto) {
+  return failed.get(file)?.id === photo.id;
 }
 
 export function discardFailedPhoto(file: File) {
@@ -142,7 +150,7 @@ export async function persistPhoto(item: SavedPhoto) {
   const scope = assertPhotoOwner(item);
   if (discarded.has(item)) return false;
   try {
-    await savePhotos([item]);
+    await savePhotos([item], scope.controller.signal);
   } catch {
     // Nếu không lưu được bản nén thì bỏ bản thô, tránh tạo byte khác khi tải lại.
     await forgetPhoto(item);
@@ -220,6 +228,8 @@ export async function resumePhotos() {
 }
 
 export async function claimPhoto(item: SavedPhoto) {
+  if (active.has(item.id)) return;
+  active.add(item.id);
   try {
     const scope = assertPhotoOwner(item);
     const saved = await takeSavedPhoto(item.id, scope.key);
@@ -231,5 +241,7 @@ export async function claimPhoto(item: SavedPhoto) {
   } catch {
     toast.warning('Ảnh tạm đã được dùng hoặc không còn trên máy.');
     return;
+  } finally {
+    active.delete(item.id);
   }
 }

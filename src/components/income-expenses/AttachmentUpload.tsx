@@ -1,5 +1,5 @@
 import { holdUploadScreen } from '@/lib/storage/uploadScreen';
-import { discardFailedPhoto, finishBatch, stagePhotos } from '@/lib/storage/photoResume';
+import { discardFailedPhoto, failedPhotoMatches, finishBatch, stagePhotos } from '@/lib/storage/photoResume';
 import { RecoveredPicker } from '@/components/PhotoRecovery';
 import { useState, useCallback, useRef, useEffect, useId } from 'react';
 import { Upload, X, FileText, Loader2, Camera, ImagePlus } from 'lucide-react';
@@ -211,7 +211,7 @@ export default function AttachmentUpload({
         const newUrls = results.filter((url): url is string => typeof url === 'string');
 
         if (newUrls.length > 0) {
-          onChange([...attachments, ...newUrls]);
+          onChange([...new Set([...attachments, ...newUrls])]);
         }
         setFailures(previous => [...previous.filter(item => !fileArray.includes(item.file)), ...failed]);
         setSummary(`Đã tải ${newUrls.length}/${fileArray.length} tệp. ${failed.length ? `${failed.length} tệp chưa tải được.` : 'Các tệp đã được thêm vào biểu mẫu.'}`);
@@ -318,7 +318,13 @@ export default function AttachmentUpload({
   return (
     <div className={jobPhotos?"min-w-0 space-y-2":"space-y-3"}>
       {!disabled && !isUploading && attachments.length < maxFiles && (
-        <RecoveredPicker bucket={BUCKET} field="attachment" onUse={url => {
+        <RecoveredPicker bucket={BUCKET} field="attachment" onBusyChange={busy => {
+          uploadActive.current = busy;
+          setIsUploading(busy);
+          onUploadingChange?.(busy);
+        }} onUse={(url, item) => {
+          setFailures(current => current.filter(entry => !failedPhotoMatches(entry.file, item)));
+          setSummary('Đã gắn ảnh khôi phục.');
           if (!attachments.includes(url)) onChange([...attachments, url]);
         }} />
       )}

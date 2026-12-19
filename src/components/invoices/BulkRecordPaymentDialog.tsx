@@ -623,6 +623,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
   };
 
   const handleSubmit = async () => {
+    if (submitting) return;
     const timing = startCollectionTiming('bulk');
     if (!validateBeforeSubmit()) return;
     const selected = rows.filter(
@@ -1167,6 +1168,8 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
                     )}
                     <BulkPaymentImageCell
                       invoiceId={r.invoice_id}
+                      recovering={submitting}
+                      onBusyChange={setSubmitting}
                       previewUrl={r.receipt_preview_url}
                       onFile={(file) => handleFileSelect(i, file)}
                       onRemove={() => handleRemoveImage(i)}
@@ -1383,6 +1386,8 @@ function RowBookCell({ label, books, value, locked, onChange }: RowBookCellProps
 }
 
 interface BulkPaymentImageCellProps {
+  recovering: boolean;
+  onBusyChange: (busy: boolean) => void;
   invoiceId: string;
   previewUrl: string | null;
   onFile: (file: File | null) => void;
@@ -1391,6 +1396,8 @@ interface BulkPaymentImageCellProps {
 }
 
 function BulkPaymentImageCell({
+  recovering,
+  onBusyChange,
   invoiceId,
   previewUrl,
   onFile,
@@ -1409,7 +1416,7 @@ function BulkPaymentImageCell({
       title={previewUrl ? undefined : 'Hover rồi Ctrl+V để dán ảnh'}
       {...pasteHandlers}
     >
-      {!previewUrl && <RecoveredPicker bucket="payment-receipts" field={'invoice:' + invoiceId} policy="evidence"
+      {!previewUrl && !recovering && <RecoveredPicker onBusyChange={onBusyChange} bucket="payment-receipts" field={'invoice:' + invoiceId} policy="evidence"
         onUse={(url, item) => onFile(restoredReceipt(url, item))} />}
       {previewUrl ? (
         <div className="relative inline-block">

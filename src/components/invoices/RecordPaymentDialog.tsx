@@ -424,6 +424,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     setError(name,{type:'manual',message});void focusFirstError({[name]:message},{root:formRef.current});
   };
   const onSubmit = async (data: PaymentFormData) => {
+    if (isUploading || recordMutation.isPending) return;
     if (!invoice) return;
     const timing = startCollectionTiming('invoice');
 
@@ -1172,7 +1173,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
               Upload ảnh chuyển khoản, biên lai hoặc ảnh nhận tiền mặt (tùy chọn)
             </p>
 
-            {!receiptPreview && <RecoveredPicker bucket="payment-receipts" field={'invoice:' + invoice.id} policy="evidence"
+            {!receiptPreview && !isProcessing && <RecoveredPicker onBusyChange={setIsUploading} bucket="payment-receipts" field={'invoice:' + invoice.id} policy="evidence"
               onUse={(url, item) => acceptReceiptFile(restoredReceipt(url, item))} />}
             {!receiptPreview ? (
               <div
