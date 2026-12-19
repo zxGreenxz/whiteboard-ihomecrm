@@ -109,8 +109,7 @@ scripts/.backfill-deposit-plan.json
 # Cache incremental cua gate typecheck:baseline (scripts/check-ts-baseline.mjs)
 .tscache/
 
-# Cookie mo khoa preview Vercel (_vercel_jwt) do .e2e-fleet/global-setup.ts sinh ra.
-# Day la CHUNG CHI mo duoc moi deployment preview cua project — khong bao gio commit.
+# Protected preview browser state.
 .e2e-fleet/.auth/
 
 # Reproducible, hash-verified self-hosted OpenCV artifacts from pinned npm packages
@@ -140,3 +139,7 @@ public/ocr-assets/
 /.cache/gate-receipts/
 /.gate-evidence/
 /.gate-receipts/
+
+# Workers Build Output v1 and local bindings
+.cloudflare/
+.dev.vars*

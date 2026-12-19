@@ -9,7 +9,7 @@ test.use({ serviceWorkers: 'block' });
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-async function findVoucher(page: Page, text: string, mobile: boolean) {
+async function findVoucher(page: Page, text: string, mobile: boolean, voucherId: string) {
   await page.goto('/income-expense');
   if (process.env.FLEET_EXPECT_BUILD_SHA) await expect(page.locator('meta[name="build-sha"]')).toHaveAttribute('content', process.env.FLEET_EXPECT_BUILD_SHA);
   await page.getByPlaceholder(mobile ? 'Theo mã phòng, mã phiếu, tên, số tiền…' : 'Tìm mã phòng, tên/mã phiếu hoặc số tiền (±5.000đ)...').fill(text);
@@ -17,7 +17,8 @@ async function findVoucher(page: Page, text: string, mobile: boolean) {
   else {
     const results = page.getByTitle('Xem chi tiết', { exact: true });
     await expect(results).toHaveCount(1);
-    await results.click();
+    // A previous search can also have exactly one result during debounce.
+    await page.getByTestId(`voucher-row-${voucherId}`).getByTitle('Xem chi tiết', { exact: true }).click();
   }
 }
 
@@ -38,18 +39,25 @@ for (const mobile of [false, true]) test(`DEMO append-only voucher evidence (${m
   try {
     const fixture = await createReservationLiveFixture(marker, room);
     await login(page, 'chunha');
-    await findVoucher(page, marker, mobile);
+    await findVoucher(page, marker, mobile, fixture.voucher_id);
     await expect(page.getByRole('button', { name: 'Bổ sung chứng từ / ghi chú', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Xử lý bỏ cọc', exact: true }).click();
     const settleDialog = page.getByRole('dialog', { name: 'Xử lý bỏ cọc', exact: true });
     await settleDialog.getByLabel('Hoàn lại khách', { exact: true }).fill('1000000');
     await settleDialog.getByLabel('Sổ quỹ đã chi', { exact: true }).selectOption(fixture.account_id);
     await settleDialog.getByRole('checkbox', { name: 'Xác nhận đã trả tiền cho khách', exact: true }).check();
+    const proofUploaded = page.waitForResponse(response =>
+      response.request().method() === 'POST' &&
+      response.url().includes('/storage/v1/object/income-expense-attachments/') &&
+      response.url().includes(room));
     await settleDialog.locator('input[type="file"]').setInputFiles({ name: `e2e-reservation-proof-${room}.png`, mimeType: 'image/png', buffer: png });
+    expect((await proofUploaded).ok()).toBe(true);
+    await expect(settleDialog.getByRole('button', { name: 'Gỡ tệp đính kèm', exact: true })).toHaveCount(1);
     await expect(settleDialog.getByRole('button', { name: 'Xác nhận xử lý', exact: true })).toBeEnabled();
     const settledResponse = page.waitForResponse(r => r.url().endsWith('/rpc/settle_reservation_deposit_v1'));
     await settleDialog.getByRole('button', { name: 'Xác nhận xử lý', exact: true }).click();
     const settleResponse = await settledResponse; expect(settleResponse.status()).toBe(200);
+    expect(settleResponse.request().postDataJSON().p_input.refundAttachments).toHaveLength(1);
     const settled = await settleResponse.json();
     await page.goto(`/income-expense/voucher/${settled.refundVoucherId}`);
     await expect(page.getByRole('button', { name: 'Bổ sung chứng từ / ghi chú', exact: true })).toBeVisible();
@@ -59,24 +67,26 @@ for (const mobile of [false, true]) test(`DEMO append-only voucher evidence (${m
     const before = await snapshotReservationFinancialRows(marker, room);
     if (!mobile) {
       observerContext = await browser.newContext({ baseURL: new URL(page.url()).origin });
-      await observerContext.addCookies((await page.context().cookies()).filter(cookie => cookie.name === '_vercel_jwt'));
+      await observerContext.addCookies((await page.context().cookies()).filter(cookie => cookie.name === '__Host-ihome-preview'));
       observer = await observerContext.newPage();
       await login(observer, 'ketoan');
       await observer.goto(`/income-expense/voucher/${settled.refundVoucherId}`);
       await expect(observer.getByText(refundCode, { exact: true })).toBeVisible();
       await expect(observer.getByTestId('voucher-supplement-note')).toHaveCount(0);
     }
-    await findVoucher(page, refundCode, mobile);
+    await findVoucher(page, refundCode, mobile, settled.refundVoucherId);
     await page.getByRole('button', { name: 'Bổ sung chứng từ / ghi chú', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'BỔ SUNG CHỨNG TỪ / GHI CHÚ', exact: true });
     await expect(dialog.getByRole('textbox')).toHaveValue('');
     await expect(dialog.getByRole('combobox')).toHaveCount(0);
+    await expect(dialog.getByText(refundCode, { exact: true })).toBeVisible();
     const original = dialog.getByRole('region', { name: 'Nội dung đã có' });
     await expect(original.getByRole('button', { name: 'Xem chứng từ đã có 1', exact: true })).toBeVisible();
     await expect(original.getByRole('button', { name: /Xóa|Xoá|Gỡ/ })).toHaveCount(0);
     const oldNote = await original.textContent();
     await dialog.getByRole('textbox').fill(note);
     await dialog.locator('input[type="file"]').setInputFiles({ name: `e2e-reservation-proof-${room}-supp.png`, mimeType: 'image/png', buffer: png });
+    await expect(dialog.getByRole('button', { name: 'Gỡ tệp đính kèm', exact: true })).toHaveCount(1);
     await expect(dialog.getByRole('button', { name: 'Lưu bổ sung' })).toBeEnabled();
     const saving = page.waitForResponse(r => r.url().endsWith('/rpc/append_income_expense_supplement_v1'));
     await dialog.getByRole('button', { name: 'Lưu bổ sung' }).click();
@@ -86,7 +96,7 @@ for (const mobile of [false, true]) test(`DEMO append-only voucher evidence (${m
     await expect(dialog).not.toBeVisible();
     if (observer) await expect(observer.getByTestId('voucher-supplement-note')).toContainText(note);
     expect(await snapshotReservationFinancialRows(marker, room)).toEqual(before);
-    await findVoucher(page, refundCode, mobile);
+    await findVoucher(page, refundCode, mobile, settled.refundVoucherId);
     await expect(page.getByTestId('voucher-supplement-note')).toContainText(note);
     await expect(page.getByTestId('voucher-supplement-note')).toContainText('Người bổ sung:');
     await expect(async () => {

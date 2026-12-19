@@ -42,7 +42,7 @@ function napBackground() {
     },
   };
   new Function('chrome', SRC)(chrome);
-  const goiNgoai = (msg: unknown, sender: { origin?: string } = { origin: 'https://ptcrm.vercel.app' }) =>
+  const goiNgoai = (msg: unknown, sender: { origin?: string } = { origin: 'https://chillhome.io.vn' }) =>
     new Promise<Record<string, unknown>>((done) => { nghe.ngoai!(msg, sender, (r) => done(r as Record<string, unknown>)); });
   return { goiNgoai, tabMo, session };
 }
@@ -107,7 +107,7 @@ describe('background.js — nhận gói từ CRM', () => {
     const bg = napBackground();
     const tuChoi = { ok: false, error: 'Trang gửi không được phép.' };
     expect(await bg.goiNgoai(tin(goiXoa), { origin: 'https://evil.example' })).toEqual(tuChoi);
-    expect(await bg.goiNgoai(tin(goiXoa), { origin: 'https://ptcrm.vercel.app.evil.example' })).toEqual(tuChoi);
+    expect(await bg.goiNgoai(tin(goiXoa), { origin: 'https://chillhome.io.vn.evil.example' })).toEqual(tuChoi);
     expect(await bg.goiNgoai(tin(goiXoa), { origin: 'http://localhost.evil.example' })).toEqual(tuChoi);
     expect(await bg.goiNgoai(tin(goiXoa), {})).toEqual(tuChoi); // không có origin
     expect(bg.tabMo).toEqual([]);

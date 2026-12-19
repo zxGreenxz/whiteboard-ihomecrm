@@ -1,0 +1,65 @@
+# Phát hành iHomeCRM trên Cloudflare
+
+GitHub giữ mã và kiểm thử. Supabase giữ Auth, dữ liệu và Edge Functions. Worker web
+phục vụ Vite và API cùng tên miền. Worker tài liệu yêu cầu mật khẩu cả khi đọc ảnh.
+Dự án R2 hiện có vẫn dùng cấu hình riêng trong `infra/cloudflare-worker`.
+
+| Nhánh | Worker | Tên miền | Phạm vi |
+| --- | --- | --- | --- |
+| main | ihomecrm-preview | preview.chillhome.io.vn | Supabase TEST, không lịch và API thật |
+| test-env | ihomecrm-test | test.chillhome.io.vn | Supabase TEST, không lịch và API thật |
+| production | ihomecrm | chillhome.io.vn, agiang.chillhome.io.vn, cgiang.chillhome.io.vn | CRM, cổng chủ nhà và lịch lương |
+| production | ihomecrm-docs | docs.chillhome.io.vn | Tài liệu nội bộ |
+
+## Chuẩn bị
+
+- Kiểm tra tài khoản và vùng bằng `npm run with-cred -- cf auth whoami --profile ihomecrm-web` và
+  `npm run with-cred -- cf zones list --name chillhome.io.vn --profile ihomecrm-web`.
+  Phiên OAuth cục bộ không dùng làm khóa cho GitHub.
+- GitHub Actions dùng Secrets `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WEB_TOKEN`,
+  `CLOUDFLARE_PREVIEW_TOKEN`, `CLOUDFLARE_READ_TOKEN`. Giới hạn token theo đúng
+  tài khoản, vùng và quyền cần thiết. Token kiểm soát chỉ đọc Workers.
+- Cấu hình `PREVIEW_PASSWORD`, `PREVIEW_AUTOMATION_KEY` và biến
+  `TEST_SUPABASE_PUBLISHABLE_KEY` cho bản thử. Đăng nhập HTTP Basic với tên
+  `preview`. Dùng `FLEET_BASE_URL=https://test.chillhome.io.vn` cho kiểm thử TEST.
+- Cấu hình `GOONG_API_KEY`, `HERMES_UPSTREAM_ORIGIN`, `CRON_SECRET`, `DOCS_PASSWORD`
+  và `DEMO_RESET_SECRET` trong GitHub Secrets. Hermes phải chấp nhận origin
+  `https://chillhome.io.vn`. Khóa demo và lịch phải khớp với Supabase.
+  Không đưa khóa vào biến Vite. Worker docs nhận HTTP Basic với tên `docs`.
+- Bật `CLOUDFLARE_WEB_ENABLED=true` để chạy workflow. Kiểm tra
+  bản thử trước khi thay đổi tên miền chính. Mọi giá trị của tệp
+  `.cloudflare/keys.env` đều để trống, cf lấy giá trị từ môi trường của bước phát hành.
+- Kiểm tra R2 cho phép origin mới và Supabase Auth Site URL, Redirect URLs
+  cho đường dẫn phục hồi của từng môi trường. Kiểm tra giới hạn request của gói
+  Workers vì mọi yêu cầu, kể cả tài sản tĩnh, đều qua Worker để gắn tiêu đề.
+  Cập nhật tiện ích tạm trú, bản iOS và các liên kết đã chia sẻ.
+  Tên miền thuộc vercel.app chỉ hoạt động khi giữ dịch vụ cũ.
+
+## Chuyển chính thức
+
+1. Kiểm tra DNS, lưu phiên bản web, docs, cấu hình R2 và đích DNS trước thay đổi. Không thay bản ghi
+   của dịch vụ ảnh, lưu trữ, Hermes hoặc Tiệm Charme. Xử lý xung đột bản ghi cũ trước khi gắn Custom Domain.
+2. Chạy `npm run gate:truoc-push`, review độc lập trên PR, chờ CI của đúng commit trên main.
+   Dùng `npm run promote:production -- --sha <sha>` kiểm tra trước khi phát hành.
+3. Ngoài khung 06:45 và 07:00 giờ Việt Nam, dừng hai lịch cũ, đối chiếu lần chạy gần nhất.
+   Tắt tích hợp Git cũ cho cả hai project. Hai tệp vercel.json chỉ chặn tự triển khai.
+   Chỉ đặt `CLOUDFLARE_SALARY_CRON=enabled` sau khi xác nhận lịch cũ đã tắt.
+   Không chạy bù nếu chưa đối chiếu kết quả trong Supabase.
+4. Phát hành theo Project Contract bằng `npm run promote:production -- --sha <sha> --apply`.
+   Workflow kiểm tra lại commit, chạy workerd và `cf deploy --prebuilt --dry-run` trước khi tải lên.
+   Kiểm tra `npm run release:verify -- --sha <sha>`, khóa tài liệu, deep links,
+   đăng nhập, tải tệp, chức năng OCR, trang chủ nhà, Hermes và hai Cron Triggers.
+   Quan sát lượt thực tế kế tiếp. Không kích hoạt job thật trong smoke test.
+5. Đặt `IHOME_CF_PROFILE=ihomecrm-web` khi kiểm tra ở máy. Chạy
+   `npm run with-cred -- npm run check:external-controls`. Chỉ ghi lại mốc so sánh
+   bằng `--write` khi đã xác minh được các Worker và workflow trên production.
+   Gỡ origin cũ ở R2 sau khi người dùng hoàn tất chuyển đổi.
+
+## Khôi phục
+
+Dừng workflow phát hành, xác định phiên bản gần nhất đã kiểm bằng
+`cf workers deployments list --worker ihomecrm` và lệnh tương ứng cho docs.
+Khôi phục phiên bản đã xác minh, kiểm tra lại DNS, biến, lịch và SHA trên cả hai tên miền.
+Nếu phải quay về nhà cung cấp cũ, dừng lịch Cloudflare trước khi bật lại đúng một lịch
+cho mỗi job, khôi phục DNS đã lưu và đối chiếu khóa đang hiệu lực với Supabase.
+Không khôi phục schema hay dữ liệu nghiệp vụ khi quay lại bản web.

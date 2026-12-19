@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { credentials, trackConsoleErrors } from './auth';
 
-const APP_URL = (process.env.FLEET_BASE_URL || 'https://ptcrm.vercel.app').replace(/\/$/, '');
+const APP_URL = (process.env.FLEET_BASE_URL || 'https://chillhome.io.vn').replace(/\/$/, '');
 const RPC = (name: string) => `**/rest/v1/rpc/${name}*`;
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -310,9 +310,21 @@ test('Chủ mở thẳng việc của từng quản lý, qua Hành trình và tr
     await page.setViewportSize({width,height:844});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
-  await cards.nth(1).getByRole('link',{name:'Giao việc',exact:true}).click();
-  await expect(page.getByText('Hẹn giờ và phân công',{exact:true})).toBeVisible();
-  await expect(page.getByLabel('Giao cho',{exact:true})).toHaveValue(b!);
+  const target = cards.nth(1);
+  const targetName = (await target.getByRole('heading', {level:2}).innerText()).trim();
+  const targetLink = await target.getByRole('link', {name:'Công việc của '+targetName, exact:true}).getAttribute('href');
+  expect(new URL(targetLink!, APP_URL).searchParams.get('ke-hoach')).toBe(b);
+  const quick = target.getByRole('button',{name:'Giao việc',exact:true});
+  if (await quick.isVisible()) {
+    await quick.click();
+    const sheet = page.getByRole('dialog',{name:'Giao việc cho '+targetName, exact:true});
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('button',{name:'Giao việc',exact:true})).toBeDisabled();
+  } else {
+    await target.getByRole('link',{name:'Giao việc',exact:true}).click();
+    await expect(page.getByText('Hẹn giờ và phân công',{exact:true})).toBeVisible();
+    await expect(page.getByLabel('Giao cho',{exact:true})).toHaveValue(b!);
+  }
   expect(selfRequests).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });

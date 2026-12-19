@@ -10,7 +10,7 @@ const props = defineProps<{
   viewOnly?: boolean     // trang read-only: không bài tập, không nút reset
 }>()
 
-const APP = 'https://ptcrm.vercel.app'
+const APP = 'https://chillhome.io.vn'
 const copied = ref(false)
 function copy() {
   navigator.clipboard?.writeText(props.account)

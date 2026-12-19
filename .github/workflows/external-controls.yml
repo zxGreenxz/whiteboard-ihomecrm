@@ -31,7 +31,8 @@ jobs:
 
       - name: Kiểm soát ngoài repo
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_READ_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
         run: node scripts/check-external-controls.mjs --so-ban-commit --write --output "$RUNNER_TEMP/external-controls.json"
 

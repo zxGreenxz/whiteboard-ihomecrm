@@ -34,6 +34,12 @@
   ],
   "workflows": [
     {
+      "path": ".github/workflows/cloudflare-web.yml",
+      "node": "24.22.0",
+      "deno": null,
+      "note": "Cloudflare CLI 1.1.0. main và test-env chỉ dùng Supabase TEST, production phải qua promote."
+    },
+    {
       "path": ".github/workflows/ios-testflight-public.yml",
       "node": "24.18.0",
       "deno": null,

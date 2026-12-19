@@ -146,7 +146,7 @@
         "worker/.dockerignore",
         "services/**",
         ".github/workflows/**",
-        "vercel.json",
+        "web-headers.json",
         "scripts/apply-*.mjs",
         "scripts/lib/migration-target.mjs",
         "scripts/backup-before-schema.mjs",

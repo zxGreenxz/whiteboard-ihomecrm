@@ -19,7 +19,7 @@ const TRUONG_AUTH = [
 const TRUONG_POSTGREST = ["db_schema", "max_rows", "db_extra_search_path", "db_pool"];
 
 /** URL web của môi trường TEST (alias Vercel của nhánh test-env). */
-export const WEB_TEST = "https://ihomecrm-git-test-env-zxgreenxzs-projects.vercel.app";
+export const WEB_TEST = "https://test.chillhome.io.vn";
 
 export async function cauHinhProjectTest(cred) {
   if (!cred.testPat) {

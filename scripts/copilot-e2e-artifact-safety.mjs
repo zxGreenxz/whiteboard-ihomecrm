@@ -4,7 +4,7 @@ import { pipeline, Transform } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 
-const SECRET_NAME = /^(?:FLEET_PASS_|COPILOT_E2E_PIN$|VERCEL_AUTOMATION_BYPASS_SECRET$)/;
+const SECRET_NAME = /^(?:FLEET_PASS_|COPILOT_E2E_PIN$|PREVIEW_AUTOMATION_KEY$)/;
 const JWT_SOURCE = String.raw`(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])`;
 export const AUTHORIZATION_REDACTION_MARKER = '[REDACTED_AUTHORIZATION]';
 // Logs are unstructured: commas, quotes and escapes can all belong to credentials.

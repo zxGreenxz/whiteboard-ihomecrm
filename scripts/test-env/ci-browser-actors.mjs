@@ -6,7 +6,7 @@ import {lit,psql,psqlJson} from './lib.mjs';
 const demo = 'dddd0000-0000-4000-8000-000000000001';
 const defaultRoles = ['chunha','ketoan','quanly','quanly2'];
 
-function attachMembership(test, sourceEmail, id, email) {
+function attachMembership(test, sourceEmail, id, email, reportReader) {
   // Copy only current assignments belonging to this demo organization. All writes are scoped to the new actor.
   psql(test, `BEGIN;
     DO $actor$
@@ -44,13 +44,38 @@ function attachMembership(test, sourceEmail, id, email) {
       INSERT INTO public.cashbook_possession_bindings(organization_id,membership_id,cashbook_id,possession_kind,valid_from,valid_to,reason)
         SELECT demo_org,member_id,cashbook_id,possession_kind,now(),valid_to,'CI TEST fixture' FROM public.cashbook_possession_bindings
         WHERE membership_id=reference.id AND organization_id=demo_org AND valid_from<=now() AND (valid_to IS NULL OR valid_to>now());
+      IF ${reportReader ? 'TRUE' : 'FALSE'} THEN
+        -- New TEST members only. Preserve their building scope and keep restricted finance denied.
+        IF EXISTS (SELECT FROM public.member_permission_overrides WHERE membership_id=member_id
+                   AND permission_key='reports_finance.analysis') THEN
+          RAISE EXCEPTION 'Unexpected report override in DEMO template';
+        END IF;
+        INSERT INTO public.member_permission_overrides(organization_id,membership_id,permission_key,effect,scope_mode,reason,expires_at)
+          VALUES (demo_org,member_id,'reports_finance.analysis','ALLOW','SCOPED','CI TEST report reader',now()+interval '30 minutes')
+          RETURNING id INTO new_override;
+        INSERT INTO public.member_override_scopes(organization_id,override_id,scope_id)
+          SELECT DISTINCT demo_org,new_override,s.id FROM public.role_bindings b
+          JOIN public.role_binding_scopes rs ON rs.organization_id=b.organization_id AND rs.role_binding_id=b.id
+          JOIN public.authorization_scopes allowed ON allowed.organization_id=b.organization_id AND allowed.id=rs.scope_id
+          JOIN public.authorization_scopes s ON s.organization_id=b.organization_id AND s.scope_type='BUILDING'
+            AND (allowed.scope_type='ORGANIZATION' OR allowed.id=s.id)
+          JOIN public.buildings building ON building.organization_id=s.organization_id AND building.id=s.building_id
+            AND NOT building.is_virtual AND building.deleted_at IS NULL
+          WHERE b.membership_id=member_id AND b.organization_id=demo_org;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Missing DEMO scope for report reader'; END IF;
+      END IF;
     END $actor$;
     COMMIT;`);
 }
 
-export async function withDemoBrowserActors(context,lease,run,{profitOwner=false,contractOrganization}={}) {
+export async function withDemoBrowserActors(context,lease,run,{profitOwner=false,contractOrganization,reportReaders=false}={}) {
   const {cred,test,url} = context;
   const organization = contractOrganization ?? demo;
+  if (reportReaders) {
+    assert.equal(cred.testRef,'hzulujxgonszuleqticb');
+    assert.equal(url,'https://'+cred.testRef+'.supabase.co');
+    assert.ok(!contractOrganization && !profitOwner);
+  }
   if (contractOrganization) {
     assert.equal(cred.testRef,'hzulujxgonszuleqticb');
     assert.equal(url,'https://' + cred.testRef + '.supabase.co');
@@ -70,7 +95,7 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
     markTestCleanupRequired(lease,test,actorCleanup,()=>({
       kind:'demo-actors',project:cred.testRef,organizationId:organization,users:[...created],
     }));
-    const roles = contractOrganization ? ['chunha','deposit_maker'] : profitOwner ? [...defaultRoles,'profit_owner'] : defaultRoles;
+    const roles = reportReaders ? ['ketoan','quanly'] : contractOrganization ? ['chunha','deposit_maker'] : profitOwner ? [...defaultRoles,'profit_owner'] : defaultRoles;
     for (const role of roles) {
       await assertTestLease(lease,test);
       const email = prefix+role+'@example.invalid';
@@ -85,7 +110,7 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
       assert.match(id,/^[a-f0-9-]{36}$/);
       created.set(email,id);
       const sourceRole = role==='profit_owner' ? 'chunha' : role;
-      if (!contractOrganization) attachMembership(test,'demo.'+sourceRole+'@username.ihomecrm.local',id,email);
+      if (!contractOrganization) attachMembership(test,'demo.'+sourceRole+'@username.ihomecrm.local',id,email,reportReaders);
       const key = role.toUpperCase();
       env['FLEET_EMAIL_'+key]=email;
       env['FLEET_PASS_'+key]=password;
@@ -112,6 +137,15 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
         assert.equal(users.length,1);
         if (id) assert.equal(users[0].id,id);
         const owned = lit(users[0].id);
+        if (reportReaders) {
+          const where = "x.membership_id=m.id AND m.user_id="+owned+" AND x.organization_id="+lit(demo)+
+            " AND m.organization_id=x.organization_id AND x.reason='CI TEST report reader' AND x.permission_key='reports_finance.analysis'";
+          await runSql(`WITH removed AS (
+            DELETE FROM public.member_override_scopes s USING public.member_permission_overrides x, public.organization_memberships m
+            WHERE s.override_id=x.id AND s.organization_id=x.organization_id AND ${where}
+          ) DELETE FROM public.member_permission_overrides x USING public.organization_memberships m WHERE ${where};`);
+          assert.deepEqual(await rows('SELECT x.id FROM public.member_permission_overrides x, public.organization_memberships m WHERE '+where),[]);
+        }
         // A single statement revokes every grant atomically on the leased session.
         await runSql(`WITH memberships AS MATERIALIZED (
             SELECT id FROM public.organization_memberships WHERE organization_id=${lit(organization)} AND user_id=${owned}
