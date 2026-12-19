@@ -11,6 +11,7 @@ import { sortBuildingsByName } from "@/lib/roomSort";
 import { useRooms } from "@/hooks/useRooms";
 import SaleSheet from "./SaleSheet";
 import MobileImageGrid from "./MobileImageGrid";
+import RoomSaleAlbums from "../RoomSaleAlbums";
 import { confirmSaleInfoSwitch, useSaleInfoDraftGuard } from "../useSaleInfoDraftGuard";
 
 const toStrArr = (v: unknown): string[] =>
@@ -107,8 +108,9 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
     const savedIds: string[] = [];
     try {
       const mainPatch = { amenities: amenities.length > 0 ? amenities : null, images: rImages };
-      const { data: main, error: e1 } = await supabase.from("rooms")
-        .update(mainPatch).eq("id", room.id).select("id,images,amenities").single();
+      const write = supabase.from("rooms").update(mainPatch);
+      if (room.updated_at) write.eq("updated_at", room.updated_at);
+      const { data: main, error: e1 } = await write.eq("id", room.id).select("id,images,amenities").single();
       if (e1) throw e1;
       requireAccountWriteReceipt(main, { id: room.id, ...mainPatch });
       savedIds.push(room.id);
@@ -131,6 +133,8 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
         ? "Đã lưu phòng " + room.name + " và xác nhận đồng bộ ảnh cho " + savedIds.length + " phòng."
         : "Đã lưu thông tin phòng " + room.name + ".");
       qc.invalidateQueries({ queryKey: ["rooms"] });
+      qc.invalidateQueries({ queryKey: ["sale-room-inventory"] });
+      qc.invalidateQueries({ queryKey: ["phong-trong"] });
       qc.invalidateQueries({ queryKey: ["buildings"] });
       qc.invalidateQueries({ queryKey: ["my-available-rooms"] });
     } catch (error) {
@@ -222,6 +226,9 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
 
               <div className="sp-card">
                 <div className="sp-card-t" style={{ marginBottom: 11 }}>Ảnh phòng</div>
+              <RoomSaleAlbums options={[{value: room.id, label: building?.name + ' · Phòng ' + room.name}]}
+                disabled={busy || roomGuard.dirty} />
+              <p className="py-1 text-xs text-muted-foreground">Đang sửa bộ mặc định. Đồng bộ chỉ áp dụng cho bộ này. Lưu bản nháp trước khi chuyển bộ.</p>
                 <MobileImageGrid allowRoomVideo value={rImages} onChange={setRImages} disabled={savingRoom || updateBuilding.isPending} onUploadingChange={setUploading} />
                 <button className="sp-rowcard" style={{ margin: "12px 0 0", borderRadius: 12, borderStyle: "dashed", padding: "11px 13px" }} onClick={() => setSimilarSheet(true)}>
                   <span className="ic brand"><Images size={18} /></span>

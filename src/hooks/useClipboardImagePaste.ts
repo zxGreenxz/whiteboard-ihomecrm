@@ -32,12 +32,9 @@ export function useClipboardImagePaste({ onFiles, enabled = true, multiple = fal
       // items khi files trống (trình duyệt cũ).
       const collected: File[] = [];
       if (e.clipboardData.files.length > 0) {
-        for (let i = 0; i < e.clipboardData.files.length; i++) {
-          collected.push(e.clipboardData.files[i]);
-        }
+        collected.push(...Array.from(e.clipboardData.files));
       } else {
-        for (let i = 0; i < e.clipboardData.items.length; i++) {
-          const item = e.clipboardData.items[i];
+        for (const item of Array.from(e.clipboardData.items)) {
           if (item.kind === 'file') {
             const f = item.getAsFile();
             if (f) collected.push(f);

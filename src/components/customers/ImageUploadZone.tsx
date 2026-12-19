@@ -146,8 +146,7 @@ export default function ImageUploadZone({
         if(!user){failed.push(...valid);messages.push(noSession);}
         else{
           boDauChoCu(user.id,bucket,label);
-          for(let i=0;i<valid.length;i++){
-            const file=valid[i];
+          for (const [i, file] of valid.entries()) {
             try{
               const prefix = valid.length > 1 ? `${i + 1}/${valid.length} · ` : '';
               setProgressText(prefix + 'Đang chuẩn bị…');
@@ -176,7 +175,11 @@ export default function ImageUploadZone({
             }
           }
         }
-        if(urls.length){if(multiple&&onAddMany)onAddMany(urls);else onChange(urls[0]);}
+        const first = urls[0];
+        if (first) {
+          if (multiple && onAddMany) onAddMany(urls);
+          else onChange(first);
+        }
         setFailedFiles(failed);
         setError(messages.length?`${picked.length>1?`Đã tải ${urls.length}/${picked.length} ảnh. `:''}${messages.join(' ')}`:null);
         if(messages.length)zoneRef.current?.focus();

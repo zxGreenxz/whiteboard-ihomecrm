@@ -20,6 +20,7 @@ import { QuickDepositModal } from '@/pages/phong-trong/QuickDepositModal';
 import type { Room } from '@/pages/phong-trong/sampleData';
 import '@/pages/phong-trong/phongTrong.css';
 import SaleImageManager from './SaleImageManager';
+import RoomSaleAlbums from './RoomSaleAlbums';
 import { SaleRoomNoticeDialog } from './SaleRoomNoticeDialog';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
@@ -413,7 +414,9 @@ function QuickRoomBoardContent({ mobile, storageKey, organizationId, actorId, on
             {selected.capabilities.edit && <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50/40 p-3"><Label htmlFor="quick-bonus">Thưởng sale · chỉ nội bộ</Label><Textarea id="quick-bonus" name="saleBonusNote" rows={2} value={draft.saleBonusNote} onChange={event => change('saleBonusNote', event.target.value)} />{fieldError('saleBonusNote')}<p className="text-xs text-muted-foreground">Không xuất vào nội dung gửi khách hoặc link công khai.</p></div>}
           </fieldset>
           {selected.capabilities.images && <div className="space-y-2 border-t pt-4"><h3 className="flex items-center gap-2 font-medium"><ImagePlus className="h-4 w-4" />Ảnh phòng</h3>
-            <p className="text-xs text-muted-foreground">Ảnh mới được thêm vào cuối. Chọn ảnh bìa hoặc gỡ ảnh rồi bấm Lưu thay đổi.</p>
+            <RoomSaleAlbums options={[{ value: selected.room.id, label: selected.buildingName + ' · Phòng ' + selected.name }]}
+              disabled={blocked || dirty || stale || unknown} />
+            <p className="text-xs text-muted-foreground">Danh sách dưới đây là bộ mặc định. Lưu thay đổi đang sửa trước khi chuyển bộ.</p>
             <SaleImageManager allowRoomVideo key={selected.room.id} value={draft.images} onChange={images => change('images', images)} disabled={update.isPending || turnoverBusy || turnoverEditing || unknown} onUploadingChange={setUploading} />
             {fieldError('images')}{uploading && <p role="status" className="text-sm text-muted-foreground">Đang tải ảnh. Chờ tải xong trước khi lưu hoặc chuyển phòng.</p>}
           </div>}

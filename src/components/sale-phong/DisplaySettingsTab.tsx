@@ -1,4 +1,5 @@
 import { Download } from "lucide-react";
+import { AlbumSettings } from "./RoomSaleAlbums";
 import {QueryRegion} from "@/components/errors/QueryRegion";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,10 @@ export default function DisplaySettingsTab({ onBusyChange }: { onBusyChange?: (b
   return (
     <div ref={root}><QueryRegion label="cài đặt hiển thị" queries={sheet.canManageSettings ? [settings] : []} skeleton="detail" rows={4}><Card>
       <CardHeader>
-        <CardTitle>Bảng phòng trống — điền như Excel</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <CardTitle>Bảng phòng trống — điền như Excel</CardTitle>
+          <AlbumSettings rooms={rooms.isError ? undefined : rooms.data?.rooms} disabled={sheet.busy} />
+        </div>
         <CardDescription>
           Cùng nguồn dữ liệu với bảng cập nhật nhanh. Chỉ sửa được phòng và cài đặt thuộc quyền được giao.
         </CardDescription>
