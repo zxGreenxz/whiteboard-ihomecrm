@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Search, Boxes, X } from "lucide-react";
 import { differenceInDays } from "date-fns";
 import "@/styles/mobileApp.css";
@@ -66,6 +66,8 @@ type EnrichedRoom = {
  */
 export default function BuildingMapMobilePage() {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const fromRoom = typeof state?.roomBuildingId === "string";
 
   const [selectedBuildingId, setSelectedBuildingId] = usePersistedState<string>("flt:building-map:buildingId", "");
   const [selectedFloor, setSelectedFloor] = usePersistedState<string>("flt:building-map:floor", "all");
@@ -82,13 +84,22 @@ export default function BuildingMapMobilePage() {
   const { data: floors = [] } = useFloors(selectedBuildingId || undefined);
   const { data: roomsWithContracts = [] } = useRoomsWithActiveContracts(selectedBuildingId || undefined);
 
+  // Từ chi tiết căn hộ, mở đúng toà kể cả khi sơ đồ đã lưu bộ lọc khác.
+  useEffect(() => {
+    if (typeof state?.roomBuildingId !== "string") return;
+    setSelectedBuildingId(state.roomBuildingId);
+    setSelectedFloor("all");
+    setSelectedStatus("all");
+    setSearch("");
+  }, [state, setSelectedBuildingId, setSelectedFloor, setSelectedStatus, setSearch]);
+
   // Auto-chọn toà đầu tiên (đồng bộ desktop) — trong effect, KHÔNG setState
   // giữa thân render (gây double render toàn trang).
   useEffect(() => {
-    if (!selectedBuildingId && buildings.length > 0) {
+    if (!state?.roomBuildingId && !selectedBuildingId && buildings.length > 0) {
       setSelectedBuildingId(buildings[0].id);
     }
-  }, [selectedBuildingId, buildings]);
+  }, [selectedBuildingId, buildings, state?.roomBuildingId]);
 
   const contractByRoomId = useMemo(() => {
     const map = new Map<string, (typeof roomsWithContracts)[number]>();
@@ -155,7 +166,8 @@ export default function BuildingMapMobilePage() {
       <div className="cm-app">
         <div className="route route-anim">
           <div className="mtop">
-            <button className="mback" onClick={() => navigate("/")} aria-label="Về trang chủ">
+            <button className="mback" onClick={() => fromRoom ? navigate(-1) : navigate("/")}
+              aria-label={fromRoom ? "Quay lại căn hộ" : "Về trang chủ"}>
               <ArrowLeft />
             </button>
             <div className="mtitle">

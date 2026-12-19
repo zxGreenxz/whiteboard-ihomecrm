@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { roomDetailLink } from '@/lib/roomNavigation';
 import { memo } from 'react';
 import { TableCell, TableHead, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
@@ -44,7 +46,7 @@ const RoomRow = memo(function RoomRow({
   return (
     <TableRow ref={measureRef} data-index={index}>
       <TableCell className="font-medium">
-        {room.name}
+        <Link className="text-primary hover:underline" {...roomDetailLink(room.id, 'list')}>{room.name}</Link>
         {room.code && (
           <span className="text-sm text-muted-foreground ml-2">
             ({room.code})

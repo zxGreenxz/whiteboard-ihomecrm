@@ -1,0 +1,91 @@
+/* Dùng lại thanh tiêu đề, thẻ chi tiết khách hàng và màu trạng thái của Danh mục căn hộ. */
+.cm-app.rd { overflow-wrap: anywhere; }
+.cm-app.rd .mback { width: 44px; height: 44px; }
+.cm-app.rd .mtop-btn { height: 44px; }
+.cm-app.rd .mtitle p, .cm-app.rd .cd-kv-l, .cm-app.rd .cd-citem-range,
+.cm-app.rd .cd-citem-room, .cm-app.rd .cd-citem-per { color: var(--ink-2); }
+.cm-app.rd .rd-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  flex: none;
+  gap: 2px;
+  height: auto;
+  padding: 6px 8px;
+  background: var(--surface);
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+.cm-app.rd .rd-tabs [role="tab"] {
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 0;
+  border-radius: 11px;
+  min-height: 54px;
+  color: var(--ink-2);
+  font: 600 clamp(10px, 3vw, 12px)/1.25 var(--font);
+  white-space: normal;
+  letter-spacing: -.2px;
+}
+.cm-app.rd .rd-tabs [data-state="active"] {
+  background: var(--brand-50);
+  color: var(--brand-600);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--brand-100);
+}
+.cm-app.rd [role="tabpanel"] { margin: 0; min-height: 0; }
+.cm-app.rd [role="tabpanel"][data-state="inactive"] { display: none; }
+.cm-app.rd .rd-muted { font-size: 12px; color: var(--ink-2); }
+.cm-app.rd .rd-price .cd-kv-v { font-family: var(--mono); font-size: clamp(14px, 4.3vw, 18px); letter-spacing: -.6px; }
+.cm-app.rd .rd-price .cd-kv:first-child .cd-kv-v { color: var(--brand-600); }
+.cm-app.rd .rd-current { margin-top: 12px; border-top: 1px solid var(--line-2); }
+.cm-app.rd .rd-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 46px;
+  padding: 6px 0;
+}
+.cm-app.rd .rd-link svg, .cm-app.rd .cd-card-h svg, .cm-app.rd .cd-citem-h svg { flex-shrink: 0; color: var(--brand-600); }
+.cm-app.rd .rd-link > svg:last-child { margin-left: auto; color: var(--ink-3); }
+.cm-app.rd .rd-link + .rd-link { border-top: 1px solid var(--line-2); padding: 11px 0 0; }
+.cm-app.rd .rd-map, .cm-app.rd .rd-building a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  color: var(--brand-600);
+  min-height: 44px;
+}
+.cm-app.rd .rd-map { margin: -8px 0 -8px auto; font-size: 12px; white-space: nowrap; }
+.cm-app.rd .rd-building {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  background: var(--surface-2);
+  padding: 0 12px;
+  border-radius: var(--r);
+  margin: 0 0 14px;
+  font-size: 13px;
+  min-height: 44px;
+}
+.cm-app.rd .rd-building span { color: var(--ink-2); font: 600 12px var(--mono); margin-left: auto; }
+.cm-app.rd .rd-extras { margin-top: 14px; font-size: 13px; white-space: pre-line; }
+.cm-app.rd .rd-extras .cdh-room { margin: 5px 5px 0 0; max-width: 100%; }
+.cm-app.rd .rd-operations > section, .cm-app.rd .rd-operations > div {
+  margin-bottom: 14px;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  border-color: var(--line);
+  box-shadow: var(--sh-1);
+}
+.cm-app.rd .rd-operations :is(input, select, button) { max-width: 100%; white-space: normal; }
+.cm-app.rd .cd-citem { min-width: 0; font-size: 14px; }
+.cm-app.rd div.cd-citem { cursor: default; }
+.cm-app.rd .cd-citem-h { flex-wrap: wrap; gap: 6px; }
+.cm-app.rd .cd-citem-range { font-variant-numeric: tabular-nums; font-family: var(--font); }
+.cm-app.rd .rd-tag { color: var(--ink-2); font-weight: 600; font-size: 12px; }
+.cm-app.rd .rd-tag[data-status="PAID"] { color: var(--brand-600); }
+.cm-app.rd .rd-tag[data-status="OVERDUE"] { color: var(--c-unpaid); }

@@ -5,6 +5,7 @@ export interface Room {
   building_id: string;
   name: string;
   code: string | null;
+  room_type?: string | null;
   floor: number;
   status: RoomStatus;
   area: number | null;
