@@ -7,6 +7,7 @@ import {
   compactSearchText,
   customerSearchText,
   matchRooms,
+  matchesCustomerNameEnd,
   planInvoiceSearch,
   shouldSearchCustomers,
   type SearchableRoom,
@@ -257,10 +258,28 @@ describe('matchRooms — tính chất', () => {
   });
 });
 
+describe('matchesCustomerNameEnd', () => {
+  it('tên gọi khớp ở cuối theo cả từ hoặc cụm từ, có dấu và không dấu', () => {
+    for (const query of ['hùng', 'HUNG', 'Minh  Hung', ' NGUYỄN MINH HÙNG ']) {
+      expect(matchesCustomerNameEnd('Nguyễn Minh Hùng'.normalize('NFD'), query)).toBe(true);
+    }
+    expect(matchesCustomerNameEnd('Lê Minh-Đức', 'duc')).toBe(true);
+    expect(matchesCustomerNameEnd('Lê Như Ý', 'y')).toBe(true);
+  });
+
+  it('họ, tên đệm, khớp một phần và số phòng không phải tên gọi khớp trọn', () => {
+    for (const name of ['An Minh', 'Trần An Kỳ', 'Lê Anh', 'Nguyễn Lan', 'Phan']) {
+      expect(matchesCustomerNameEnd(name, 'An')).toBe(false);
+    }
+    expect(matchesCustomerNameEnd('Căn 101', '101')).toBe(false);
+    expect(matchesCustomerNameEnd('Lê An', ' ')).toBe(false);
+  });
+});
+
 describe('shouldSearchCustomers / customerSearchText', () => {
   it('1–3 chữ số là số phòng, chưa hỏi danh sách khách', () => {
-    for (const query of ['', ' ', 'a', '1', '10', '101']) expect(shouldSearchCustomers(query), query).toBe(false);
-    for (const query of ['an', 'lan', '0903', 'a1', '1012']) expect(shouldSearchCustomers(query), query).toBe(true);
+    for (const query of ['', ' ', '-', '.', '1', '10', '101']) expect(shouldSearchCustomers(query), query).toBe(false);
+    for (const query of ['a', 'Ý', 'Y', 'an', 'lan', '0903', 'a1', '1012']) expect(shouldSearchCustomers(query), query).toBe(true);
   });
 
   it('số điện thoại gõ có dấu ngăn được gom thành liền số', () => {
@@ -269,7 +288,8 @@ describe('shouldSearchCustomers / customerSearchText', () => {
     expect(customerSearchText('+84 901 234 567')).toBe('84901234567');
   });
 
-  it('chuỗi không phải số điện thoại được giữ nguyên (chỉ cắt khoảng trắng hai đầu)', () => {
+  it('chuẩn hoá Unicode và khoảng trắng nhưng giữ dấu để xếp theo đúng tên', () => {
+    expect(customerSearchText('  Minh    Hùng '.normalize('NFD'))).toBe('Minh Hùng');
     expect(customerSearchText('  Nguyễn Văn A ')).toBe('Nguyễn Văn A');
     expect(customerSearchText('lan 0903')).toBe('lan 0903');
     expect(customerSearchText('1 2')).toBe('1 2');

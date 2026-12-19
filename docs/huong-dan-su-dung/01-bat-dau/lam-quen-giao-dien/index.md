@@ -67,6 +67,8 @@ Trang `/` trên điện thoại là màn hình chính: lời chào và tên bạ
 
 Chạm **Tìm phòng, khách, hoá đơn…** rồi gõ số phòng (ví dụ `101`), tên hoặc số điện thoại khách, hay mã hoá đơn. Nếu nhiều toà có cùng số phòng, gõ thêm tên toà. Kết quả hiện theo quyền xem của bạn. Chạm một dòng để mở chi tiết, dùng nút quay lại của trình duyệt để trở về kết quả, hoặc chạm **Huỷ** để đóng tìm kiếm.
 
+Để tìm khách, bạn chỉ cần gõ tên gọi, chẳng hạn `Hùng` hoặc `Hung`. Khách có tên ở cuối họ tên khớp trọn từ được ưu tiên hơn khách chỉ có từ đó trong họ, tên đệm hoặc một phần tên. Nếu nhiều người trùng tên, gõ thêm tên đệm như `Minh Hùng`.
+
 Chạm một căn hộ trong kết quả tìm kiếm hoặc trong danh sách **Căn hộ** đều mở cùng một màn hình. Chọn **Tổng quan**, **Khách**, **Hợp đồng**, **Tài sản** hoặc **Hoá đơn** để xem từng mục. Mũi tên **Quay lại** đưa bạn về kết quả đang tìm hoặc danh sách đã lọc.
 
 ![Màn hình chính điện thoại: thẻ Thu tháng này, Công nợ và nhóm Vận hành, Khách hàng & Hợp đồng](./images/buoc-03-mobile-home.webp)

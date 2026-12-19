@@ -253,24 +253,36 @@ function looksLikePhone(text: string): boolean {
   return digits.length >= MIN_PHONE_DIGITS && (text.startsWith("+") || digits.startsWith("0"));
 }
 
-/** Gõ 1–3 chữ số là đang gõ số phòng: SĐT/CCCD cần từ 4 số mới đáng hỏi máy chủ. */
+/** Tên gọi có thể chỉ là một chữ (Ý, Y). Vẫn dành 1–3 chữ số cho số phòng. */
 export function shouldSearchCustomers(query: string): boolean {
-  const text = query.trim();
-  if (text.length < MIN_SERVER_TEXT_LENGTH) return false;
+  const text = query.trim().normalize("NFC");
+  if (text.length < MIN_SERVER_TEXT_LENGTH) return /^\p{L}$/u.test(text);
   return !/^\d{1,3}$/.test(text);
 }
 
 /**
  * Chuỗi gửi cho customer_list_v1. SĐT trong hệ thống lưu liền số, nên «0901 234 567» hay
- * «0901.234.567» phải bỏ dấu ngăn trước khi so; chuỗi khác giữ nguyên (máy chủ tự bỏ dấu tiếng Việt).
+ * «0901.234.567» phải bỏ dấu ngăn trước khi so; giữ dấu tên để máy chủ ưu tiên đúng chính tả trước các biến thể không dấu.
  */
 export function customerSearchText(query: string): string {
-  const text = query.trim();
+  const text = query.trim().normalize("NFC").replace(/\s+/g, " ");
   if (PHONE_LIKE.test(text)) {
     const digits = text.replace(/\D+/g, "");
     if (digits.length >= 4) return digits;
   }
   return text;
+}
+
+/**
+ * customer_list_v1 xếp hạng trên toàn bộ kết quả trước khi lấy 5 khách (đúng họ tên,
+ * đúng tên cuối có dấu, đúng tên cuối bỏ dấu, từ khác, khớp một phần). Giữ nguyên thứ tự đó.
+ * Chỉ đưa nhóm Khách lên trên Phòng khi khớp trọn tên gọi, kể cả tên ghép như «Minh An».
+ */
+export function matchesCustomerNameEnd(fullName: string, query: string): boolean {
+  const suffix = normalizeLoose(query).replace(/[\s-]+/g, " ");
+  if (!/\p{L}/u.test(suffix)) return false;
+  const name = normalizeLoose(fullName).replace(/[\s-]+/g, " ");
+  return name === suffix || name.endsWith(` ${suffix}`);
 }
 
 /**
