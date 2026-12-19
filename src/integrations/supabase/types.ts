@@ -26975,6 +26975,10 @@ export type Database = {
         Args: { p_connection_id: string }
         Returns: Json
       }
+      hermes_connection_context_v11: {
+        Args: { p_connection_id: string }
+        Returns: Json
+      }
       hermes_connection_context_v2: {
         Args: { p_connection_id: string }
         Returns: Json
@@ -27009,6 +27013,7 @@ export type Database = {
       }
       hermes_connection_options_v1: { Args: { p_org: string }; Returns: Json }
       hermes_connection_options_v10: { Args: { p_org: string }; Returns: Json }
+      hermes_connection_options_v11: { Args: { p_org: string }; Returns: Json }
       hermes_connection_options_v2: { Args: { p_org: string }; Returns: Json }
       hermes_connection_options_v3: { Args: { p_org: string }; Returns: Json }
       hermes_connection_options_v4: { Args: { p_org: string }; Returns: Json }
@@ -27254,6 +27259,7 @@ export type Database = {
       hermes_name_fold_v1: { Args: { p_text: string }; Returns: string }
       hermes_org_policy_options_v1: { Args: { p_org: string }; Returns: Json }
       hermes_org_policy_options_v10: { Args: { p_org: string }; Returns: Json }
+      hermes_org_policy_options_v11: { Args: { p_org: string }; Returns: Json }
       hermes_org_policy_options_v2: { Args: { p_org: string }; Returns: Json }
       hermes_org_policy_options_v3: { Args: { p_org: string }; Returns: Json }
       hermes_org_policy_options_v4: { Args: { p_org: string }; Returns: Json }
@@ -27457,6 +27463,26 @@ export type Database = {
       }
       hermes_w2_read_v1: {
         Args: { p_binding: Json; p_domain: string; p_input: Json }
+        Returns: Json
+      }
+      hermes_web_action_v1: {
+        Args: {
+          p_action: string
+          p_binding: Json
+          p_expected_basis?: string
+          p_params: Json
+          p_phase: string
+          p_request_id: string
+          p_resolved?: Json
+        }
+        Returns: Json
+      }
+      hermes_web_capabilities_v1: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      hermes_web_read_v1: {
+        Args: { p_binding: Json; p_permission: string; p_search: string }
         Returns: Json
       }
       hermes_work_memory_capabilities_v1: {
