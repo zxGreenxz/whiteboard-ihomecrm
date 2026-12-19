@@ -356,3 +356,42 @@ for (const width of [390, 1280]) {
     expect(appErrors(errors)).toEqual([]);
   });
 }
+
+test('trùng tên ngay lần đầu: yêu cầu chụp lại, không gắn nhầm ảnh vào phiên', async ({ page, context }) => {
+  const errors = trackConsoleErrors(page);
+  await loginAt(page);
+  await mockInspection(page, 'ok');
+  await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
+  await context.setGeolocation({ latitude: BUILDING.lat, longitude: BUILDING.lng });
+  const sent: string[] = [];
+  let accepted = 0;
+  await page.route(RPC('submit_inspection_photo'), r => {
+    accepted++;
+    return fulfillJson(r, { accepted: true, geofence_status: 'ok', distance_m: 0 });
+  });
+  await page.route('**/storage/v1/object/job-attachments/**', r => {
+    const key = new URL(r.request().url()).pathname.split('/object/')[1];
+    sent.push(key);
+    if (sent.length === 1) return r.fulfill({ status: 400, json: { statusCode: 409 } });
+    return fulfillJson(r, { Key: key });
+  });
+  await openRunner(page);
+  await page.getByRole('button', { name: /Tủ điện tổng/ }).click();
+  await expect(page.getByText(/Trong phạm vi/)).toBeVisible({ timeout: 20_000 });
+  const shutter = page.getByRole('button', { name: 'Chụp ảnh', exact: true });
+  const confirm = page.getByRole('button', { name: 'Dùng ảnh này' });
+  await shutter.click();
+  await confirm.click();
+  await expect(page.getByText(/Ảnh trong kho không khớp/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gửi lại ảnh' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Đóng', exact: true })).toHaveCount(1);
+  expect(accepted).toBe(0);
+  await page.getByRole('button', { name: 'Chụp lại' }).click();
+  await shutter.click();
+  await confirm.click();
+  await expect(page.getByText('1 ảnh có vị trí ✓')).toBeVisible();
+  expect(accepted).toBe(1);
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).not.toBe(sent[1]);
+  expect(appErrors(errors)).toEqual([]);
+});

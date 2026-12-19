@@ -130,7 +130,7 @@ export default function JobCaptureCamera({
   const sending = useRef<AbortController | null>(null);
   const pending = useRef<ReturnType<typeof createJobPhotoSender> | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<{ message: string; retakeOnly?: boolean } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [camState, setCamState] = useState<CamState>('starting');
@@ -399,11 +399,13 @@ export default function JobCaptureCamera({
     } catch (error) {
       if (controller.signal.aborted) return;
       const status = error instanceof UploadRejectedError ? error.statusCode : 0;
-      setUploadError(status === 401 || status === 403
-        ? 'Chưa có quyền lưu ảnh. Kiểm tra tài khoản hoặc liên hệ quản lý.'
-        : status === 409
-          ? 'Ảnh trong kho không khớp. Hãy chụp ảnh mới.'
-          : 'Chưa xác nhận được ảnh. Khi mạng ổn, bấm Gửi lại ảnh. Bạn không cần chụp lại.');
+      if (status === 409) {
+        setUploadError({ message: 'Ảnh trong kho không khớp. Hãy chụp ảnh mới.', retakeOnly: true });
+      } else {
+        setUploadError({ message: status === 401 || status === 403
+          ? 'Chưa có quyền lưu ảnh. Kiểm tra tài khoản hoặc liên hệ quản lý.'
+          : 'Chưa xác nhận được ảnh. Khi mạng ổn, bấm Gửi lại ảnh. Bạn không cần chụp lại.' });
+      }
       return;
     } finally {
       if (sending.current === controller) {
@@ -444,6 +446,7 @@ export default function JobCaptureCamera({
   return (
     <Dialog open={open} onOpenChange={value => { if (!sending.current) onOpenChange(value); }}>
       <DialogContent
+        hideClose
         aria-describedby={undefined}
         className="max-w-full w-screen h-[100dvh] p-0 gap-0 border-0 rounded-none !top-0 !left-0 !translate-x-0 !translate-y-0 bg-black"
         onInteractOutside={(e) => e.preventDefault()}
@@ -502,7 +505,7 @@ export default function JobCaptureCamera({
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="absolute top-4 right-4 h-10 w-10 rounded-full bg-black/60 text-white flex items-center justify-center backdrop-blur-sm hover:bg-black/80"
+            className="absolute top-4 right-4 size-12 rounded-full bg-black/60 text-white disabled:opacity-40 flex items-center justify-center backdrop-blur-sm hover:bg-black/80"
             disabled={!!progress}
             aria-label="Đóng"
           >
@@ -541,24 +544,26 @@ export default function JobCaptureCamera({
                       sending.current?.abort();
                       sending.current = null;
                       setProgress(null);
-                      setUploadError('Đã dừng gửi. Ảnh vẫn còn ở đây.');
+                      setUploadError({ message: 'Đã dừng gửi. Ảnh vẫn còn ở đây.' });
                     }}>
                     Dừng gửi
                   </Button>
                 </>
               ) : (
                 <>
-                  {uploadError && <p role="alert" className="text-base font-medium text-amber-200">{uploadError}</p>}
+                  {uploadError && <p role="alert" className="text-base font-medium text-amber-200">{uploadError.message}</p>}
                   <div className="flex flex-wrap gap-3">
                     <Button type="button" variant="outline"
                       className="min-h-12 flex-1 border-white/50 bg-white/10 text-base text-white hover:bg-white/20 hover:text-white"
                       onClick={handleRetake}>
                       <RotateCcw className="size-5" /> Chụp lại
                     </Button>
-                    <Button type="button" className="min-h-12 flex-1 bg-green-700 text-base text-white hover:bg-green-800"
-                      onClick={() => void handleConfirm()}>
-                      <Check className="size-5" /> {uploadError ? 'Gửi lại ảnh' : 'Dùng ảnh này'}
-                    </Button>
+                    {!uploadError?.retakeOnly && (
+                      <Button type="button" className="min-h-12 flex-1 bg-green-700 text-base text-white hover:bg-green-800"
+                        onClick={() => void handleConfirm()}>
+                        <Check className="size-5" /> {uploadError ? 'Gửi lại ảnh' : 'Dùng ảnh này'}
+                      </Button>
+                    )}
                   </div>
                 </>
               )}
