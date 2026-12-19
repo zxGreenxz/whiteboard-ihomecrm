@@ -1,5 +1,19 @@
-import { useEffect, useState } from "react";
-import { vnToday, dateLabel, crewAction as call } from "@/lib/workBook";
+import { useEffect, useRef, useState } from "react";
+import { crewAction as call, vnToday } from "@/lib/workBook";
+import {
+  ArrowLeft,
+  Building2,
+  CalendarClock,
+  CalendarDays,
+  Camera,
+  CheckCircle2,
+  Images,
+  RefreshCw,
+  Send,
+  Trash2,
+  Wrench,
+} from "lucide-react";
+import { CrewRecorder, useLocalMedia, voiceTag } from "@/components/my-day/CrewAudio";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -23,9 +37,7 @@ export async function jpeg(file: File) {
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
     canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const image = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.83),
-    );
+    const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.83));
     if (!image || image.size > 5 * 1024 * 1024) throw Error();
     return image;
   } finally {
@@ -33,191 +45,429 @@ export async function jpeg(file: File) {
   }
 }
 
+const days = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+export function crewDate(value: string) {
+  const d = new Date(value.slice(0, 10) + "T00:00:00Z");
+  return Number.isNaN(d.getTime())
+    ? "Chưa có ngày"
+    : days[d.getUTCDay()] + ", ngày " + d.getUTCDate() + " tháng " + (d.getUTCMonth() + 1);
+}
+type Draft = { photo?: File; voice?: Blob; note: string; upload?: { path: string; at: number } };
+const empty = (): Draft => ({ note: "" });
+const action =
+  "inline-flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl px-3 py-3 text-xl font-bold leading-tight disabled:opacity-60";
 function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s: string) => void }) {
-  const [issue, setIssue] = useState(false),
-    [note, setNote] = useState(""),
-    [busy, setBusy] = useState(false),
-    [file, setFile] = useState<File>(),
-    [error, setError] = useState("");
-  const [path, setPath] = useState("");
-  async function send() {
-    if (
-      !file ||
-      busy ||
-      !window.confirm((issue ? "Báo hư " : "Xác nhận đã dọn ") + item.building + " · " + item.room + "?")
-    )
+  const [issue, setIssue] = useState(false);
+  const [clean, setClean] = useState<Draft>(empty);
+  const [damage, setDamage] = useState<Draft>(empty);
+  const value = issue ? damage : clean, update = issue ? setDamage : setClean;
+  const [busy, setBusy] = useState(false), [recording, setRecording] = useState(false);
+  const [error, setError] = useState("");
+  const camera = useRef<HTMLInputElement>(null), gallery = useRef<HTMLInputElement>(null);
+  const confirm = useRef<HTMLDialogElement>(null), top = useRef<HTMLElement>(null);
+  const preview = useLocalMedia(value.photo);
+  const today = vnToday();
+  const canSend = !!value.photo && (!issue || !!value.voice || value.note.trim().length >= 2);
+  const verb = issue ? "Gửi báo hư" : "Xác nhận đã dọn";
+  const changeMode = (next: boolean) => {
+    setIssue(next);
+    setError("");
+    top.current?.scrollIntoView?.({ block: "start" });
+  };
+  function choose(input: HTMLInputElement) {
+    const chosen = input.files?.[0];
+    input.value = "";
+    if (!chosen) return;
+    if (!chosen.type.startsWith("image/") || chosen.size > 20 * 1024 * 1024) {
+      setError("Hãy chọn ảnh dưới 20 MB hoặc chụp ảnh khác.");
       return;
+    }
+    setError("");
+    update((old) => ({ ...old, photo: chosen, upload: undefined }));
+  }
+  const sending = useRef(false);
+  async function send() {
+    confirm.current?.close();
+    if (!canSend || !value.photo || sending.current || recording) return;
+    sending.current = true;
     setBusy(true);
     setError("");
     try {
-      let key = path;
-      if (!key) {
-        const blob = await jpeg(file);
-        const response = await supabase.functions.invoke("cleaning-portal-upload", {
-          body: blob,
-          headers: { "x-crew-job": item.id, "x-crew-link": token, "Content-Type": "image/jpeg" },
-        });
+      let saved = value.upload;
+      if (!saved || Date.now() - saved.at > 13 * 60 * 1000) {
+        let photo: Blob;
+        try {
+          photo = await jpeg(value.photo);
+        } catch {
+          setError("Không đọc được ảnh. Xin chụp lại hoặc chọn ảnh khác.");
+          return;
+        }
+        const headers: Record<string, string> = { "x-crew-job": item.id, "x-crew-link": token };
+        let body: Blob | FormData = photo;
+        if (issue && value.voice) {
+          body = new FormData();
+          body.append("photo", photo, "phong.jpg");
+          body.append("voice", value.voice, "bao-hu");
+        } else headers["Content-Type"] = "image/jpeg";
+        const response = await supabase.functions.invoke("cleaning-portal-upload", { body, headers });
         if (response.error) throw Error();
-        key = z.object({ path: z.string().min(1) }).parse(response.data).path;
-        setPath(key);
+        saved = { path: z.object({ path: z.string().min(1) }).parse(response.data).path, at: Date.now() };
+        update((old) => ({ ...old, upload: saved }));
       }
+      const note = [value.note.trim(), value.voice ? voiceTag : ""].filter(Boolean).join(" ");
       z.object({ ok: z.literal(true) }).parse(
-        await call(token, issue ? "issue" : "finish", item.id, key, issue ? note.trim() : undefined),
+        await call(token, issue ? "issue" : "finish", item.id, saved.path, issue ? note : undefined),
       );
-      refresh((issue ? "Đã báo hư phòng " : "Đã dọn phòng ") + item.room);
+      if (issue) {
+        setDamage(empty());
+        setIssue(false);
+      } else setClean(empty());
+      refresh((issue ? "Đã báo hư phòng " : "Đã dọn phòng ") + item.room + " · Tòa " + item.building);
     } catch {
-      setError("Chưa xác nhận được. Kiểm tra mạng, chọn lại ảnh hoặc xin link mới rồi thử lại.");
+      setError("Chưa gửi được. Kiểm tra mạng rồi bấm gửi lại. Nếu vẫn lỗi, xin đường dẫn mới.");
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
+
   return (
-    <section className="space-y-3 rounded-2xl border bg-white p-4 shadow-sm">
-      <h2 className="text-2xl font-bold">
-        {item.building} · {item.room}
-      </h2>
-      <p>
-        {item.due === vnToday() ? "Hạn hôm nay" : item.due ? "Hạn " + dateLabel(item.due) : "Chưa hẹn"}
-      </p>
-      <fieldset disabled={busy} className="space-y-4">
-        <label className="flex min-h-12 items-center gap-2">
-          <input
-            className="size-6"
-            checked={issue}
-            type="checkbox"
-            onChange={(e) => {
-              setIssue(e.target.checked);
-              setPath("");
-            }}
-          />
-          Báo món hư cần sửa
-        </label>
+    <article
+      ref={top}
+      className={"scroll-mt-3 overflow-hidden rounded-[26px] border-2 bg-white shadow-[0_5px_16px_rgba(10,50,55,0.09)] " +
+        (issue ? "border-orange-400" : "border-teal-700/25")}
+    >
+      <div
+        className={"space-y-2 border-b px-5 py-4 " +
+          (issue ? "border-orange-200 bg-orange-50" : "border-teal-100 bg-teal-50")}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2 break-all text-xl font-bold">
+            <Building2 aria-hidden /> Tòa {item.building}
+          </span>
+          {item.due && item.due <= today && (
+            <span
+              className={"rounded-xl px-3 py-1 font-bold text-white " +
+                (item.due === today ? "bg-teal-800" : "bg-red-700")}
+            >
+              {item.due === today ? "Hôm nay" : "Quá hạn"}
+            </span>
+          )}
+        </div>
+        <h3 className="break-words text-[36px] font-extrabold leading-tight tracking-tight text-slate-950">
+          Phòng {item.room}
+        </h3>
+        <p className="flex items-start gap-2 font-semibold">
+          <CalendarDays className="mt-0.5 shrink-0" aria-hidden />
+          {item.due ? crewDate(item.due) : "Chưa hẹn ngày dọn"}
+        </p>
+      </div>
+      <fieldset disabled={busy} className="min-w-0 space-y-4 p-4">
+        {issue
+          ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={recording}
+                className="flex min-h-12 items-center gap-1 font-bold text-teal-800"
+                onClick={() => changeMode(false)}
+              >
+                <ArrowLeft /> Về phần dọn phòng
+              </button>
+              <h4 className="flex items-center gap-2 text-2xl font-extrabold text-orange-900">
+                <Wrench /> Báo món hư cần sửa
+              </h4>
+              <p>Chụp rõ chỗ bị hư, rồi ghi âm hoặc viết lời nhắn.</p>
+            </div>
+          )
+          : <p className="font-semibold">Dọn xong, gửi ảnh phòng ở đây.</p>}
+        {preview && (
+          <div className="space-y-2">
+            <img
+              src={preview}
+              className="max-h-64 w-full rounded-2xl bg-slate-100 object-contain"
+              alt={issue ? "Ảnh món hư" : "Ảnh phòng đã dọn"}
+            />
+            <button
+              type="button"
+              disabled={recording}
+              className="flex min-h-12 items-center gap-2 font-bold text-red-800"
+              onClick={() => update((old) => ({ ...old, photo: undefined, upload: undefined }))}
+            >
+              <Trash2 size={22} /> Bỏ ảnh này
+            </button>
+          </div>
+        )}
+        <input
+          hidden
+          ref={camera}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          aria-label="Máy ảnh"
+          onChange={(e) => choose(e.currentTarget)}
+        />
+        <input
+          hidden
+          ref={gallery}
+          type="file"
+          accept="image/*"
+          aria-label="Thư viện ảnh"
+          onChange={(e) => choose(e.currentTarget)}
+        />
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            disabled={recording}
+            onClick={() => camera.current?.click()}
+            className={action + " flex-col bg-teal-800 text-white"}
+          >
+            <Camera size={33} aria-hidden />Chụp Ảnh
+          </button>
+          <button
+            type="button"
+            disabled={recording}
+            onClick={() => gallery.current?.click()}
+            className={action + " flex-col border-2 border-teal-700 bg-teal-50 text-teal-900"}
+          >
+            <Images size={33} aria-hidden />Chọn Ảnh
+          </button>
+        </div>
+        <p className="text-slate-600">Tránh chụp người và giấy tờ.</p>
         {issue && (
-          <textarea
-            className="w-full rounded-xl border p-3"
-            aria-label="Vướng mắc"
-            placeholder="Mô tả món hư"
-            maxLength={400}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
+          <div className="space-y-3 rounded-2xl bg-orange-50 p-3">
+            <p className="text-xl font-bold">Nói món gì bị hư</p>
+            <p>Ghi âm tối đa 1 phút. Có thể nghe lại trước khi gửi.</p>
+            <CrewRecorder
+              voice={value.voice}
+              onChange={(voice) => setDamage((old) => ({ ...old, voice, upload: undefined }))}
+              onBusy={setRecording}
+            />
+            <label className="block font-semibold">
+              Hoặc viết lời nhắn
+              <textarea
+                disabled={recording}
+                className="mt-2 block w-full resize-y rounded-xl border-2 border-orange-200 bg-white px-3 py-2 !text-lg font-normal placeholder:text-slate-500"
+                placeholder="Ví dụ, vòi nước bị rò"
+                rows={2}
+                maxLength={380}
+                value={value.note}
+                onChange={(e) => {
+                  const note = e.target.value;
+                  setDamage((old) => ({ ...old, note }));
+                }}
+              />
+            </label>
+            {value.voice && !value.photo && <p>Thêm ảnh món hư để gửi.</p>}
+          </div>
         )}
-        <label className="block rounded-xl bg-slate-100 p-3">
-          Chụp ảnh phòng, tránh người và giấy tờ
-          <input
-            className="mt-2 block min-h-12 w-full text-base"
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={(e) => {
-              setFile(e.currentTarget.files?.[0]);
-              setPath("");
-              setError("");
-            }}
-          />
-        </label>
-        {error && (
-          <p role="alert" className="text-red-700">
-            {error}
-          </p>
+        {error && <p role="alert" className="rounded-xl bg-red-50 p-3 font-bold text-red-800">{error}</p>}
+        {(issue || value.photo) && (
+          <button
+            type="button"
+            disabled={!canSend || recording || busy}
+            onClick={() => confirm.current?.showModal()}
+            className={action + (issue ? " bg-orange-800" : " bg-teal-800") + " text-white"}
+          >
+            {issue ? <Send /> : <CheckCircle2 />}
+            {busy ? "Đang gửi…" : verb}
+          </button>
         )}
-        <button
-          className="min-h-16 w-full rounded-xl bg-teal-800 text-xl font-bold text-white disabled:opacity-50"
-          disabled={!file || busy || (issue && note.trim().length < 2)}
-          onClick={() => void send()}
-        >
-          {busy ? "Đang gửi…" : issue ? "Gửi báo hư" : "Xác nhận đã dọn"}
-        </button>
+        {!issue && (
+          <div className="border-t-2 border-slate-100 pt-4">
+            <button
+              type="button"
+              className={action + " border-2 border-orange-300 bg-orange-50 text-orange-900"}
+              onClick={() => changeMode(true)}
+            >
+              <Wrench className="shrink-0" aria-hidden /> Báo món hư cần sửa
+            </button>
+          </div>
+        )}
       </fieldset>
-    </section>
+      <dialog
+        ref={confirm}
+        aria-label={verb}
+        className="m-auto w-[92vw] max-w-md rounded-3xl p-6 text-lg text-slate-900 shadow-2xl backdrop:bg-slate-950/60"
+      >
+        <h3 className="text-2xl font-bold">{verb}?</h3>
+        <p className="my-4 text-2xl font-semibold">Tòa {item.building} · Phòng {item.room}</p>
+        {issue && <p className="mb-4">Sau khi báo hư, vẫn cần xác nhận khi đã dọn xong.</p>}
+        <button type="button" className={action + " bg-teal-800 text-white"} onClick={send}>
+          Đồng ý gửi
+        </button>
+        <button
+          type="button"
+          className={action + " mt-3 bg-slate-100"}
+          onClick={() => confirm.current?.close()}
+        >
+          Quay lại
+        </button>
+      </dialog>
+    </article>
+  );
+}
+
+function CrewList({ token }: { token: string }) {
+  const [items, setItems] = useState<Work[]>();
+  const [future, setFuture] = useState<z.infer<typeof upcoming>>([]);
+  const [error, setError] = useState(false), [futureError, setFutureError] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState("");
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(false);
+    setFutureError(false);
+    if (token.length !== 72) {
+      setError(true);
+      setLoading(false);
+      return;
+    }
+    void call(token, "upcoming").then((result) => {
+      if (active) setFuture(upcoming.parse(result));
+    }).catch(() => {
+      if (active) {
+        setFuture([]);
+        setFutureError(true);
+      }
+    });
+    void call(token, "list").then((result) => {
+      if (active) setItems(tasks.parse(result));
+    }).catch(() => {
+      if (active) {
+        setItems(undefined);
+        setError(true);
+      }
+    })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, tick]);
+  const refresh = (s: string) => {
+    setMessage(s);
+    setTick((t) => t + 1);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+  const grouped = new Map<string, z.infer<typeof upcoming>>();
+  for (const r of future) {
+    const rows = grouped.get(r.due) ?? [];
+    rows.push(r);
+    grouped.set(r.due, rows);
+  }
+  return (
+    <main lang="vi" className="min-h-screen bg-[#eef5f4] pb-12 text-[18px] leading-[1.5] text-slate-900">
+      <header className="bg-[#064c47] text-white">
+        <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-2 px-4 py-5">
+          <h1 className="text-[28px] font-extrabold leading-tight">Đội vệ sinh</h1>
+          <button
+            className="flex min-h-12 items-center gap-2 rounded-2xl border border-teal-300/60 px-3 font-bold"
+            disabled={loading}
+            onClick={() =>
+              refresh("")}
+          >
+            <RefreshCw size={21} aria-hidden className={loading ? "animate-spin" : ""} />Tải lại
+          </button>
+        </div>
+      </header>
+      <div className="mx-auto max-w-xl px-3.5 pt-5">
+        {message && (
+          <div
+            role="status"
+            className="mb-4 rounded-2xl border-2 border-teal-600 bg-teal-100 p-4 text-xl font-bold text-teal-950"
+          >
+            <CheckCircle2 size={28} className="mb-2" />
+            {message}
+            {message.startsWith("Đã báo hư") && (
+              <p className="mt-1 text-lg font-medium">Dọn xong, nhớ gửi ảnh xác nhận.</p>
+            )}
+          </div>
+        )}
+        {error
+          ? (
+            <div role="alert" className="space-y-4 rounded-3xl border-2 border-orange-200 bg-white p-5">
+              <h2 className="text-2xl font-bold">Chưa mở được danh sách</h2>
+              <p>
+                Kiểm tra mạng rồi bấm “Tải lại”. Nếu vẫn chưa mở được, hãy xin đường dẫn mới từ người phụ
+                trách.
+              </p>
+            </div>
+          )
+          : !items
+          ? <p role="status">Đang tải danh sách phòng…</p>
+          : (
+            <>
+              <section aria-label="Phòng cần dọn">
+                <h2 className="mb-4 flex flex-wrap items-center gap-3 text-[26px] font-extrabold leading-tight text-teal-950">
+                  Phòng cần dọn{" "}
+                  <span className="flex min-h-10 min-w-10 items-center justify-center rounded-2xl bg-teal-800 px-3 text-2xl text-white">
+                    {items.length}
+                  </span>
+                </h2>
+                {items.length
+                  ? (
+                    <div className="space-y-7">
+                      {items.map((item) => (
+                        <Room key={item.id} token={token} item={item} refresh={refresh} />
+                      ))}
+                    </div>
+                  )
+                  : (
+                    <p className="rounded-3xl border-2 border-teal-100 bg-white p-5 text-xl font-semibold">
+                      Hiện chưa có phòng cần dọn.
+                    </p>
+                  )}
+              </section>
+              {(future.length > 0 || futureError) && (
+                <section aria-label="Sắp tới" className="mt-9 overflow-hidden rounded-[26px] border-2 border-indigo-200 bg-indigo-50">
+                  <div className="space-y-2 bg-indigo-900 px-5 py-5 text-white">
+                    <h2 className="flex items-center gap-3 text-[28px] font-extrabold">
+                      <CalendarClock size={32} /> Sắp tới
+                    </h2>
+                    <p className="text-xl font-bold">Chờ giao phòng rồi mới dọn.</p>
+                    <p>Lịch dự kiến trong 7 ngày.</p>
+                  </div>
+                  {futureError
+                    ? <p className="p-4">Chưa xem được lịch. Xin bấm “Tải lại”.</p>
+                    : (
+                      <div className="space-y-6 px-3 pb-5 pt-4">
+                        {Array.from(grouped, ([date, rows]) => (
+                          <div key={date} className="space-y-3">
+                            <h3 className="px-1 text-xl font-bold text-indigo-950">{crewDate(date)}</h3>
+                            {rows.map((r, i) => (
+                              <div
+                                key={i}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-indigo-200 bg-white px-4 py-4 text-indigo-950"
+                              >
+                                <strong className="break-all text-2xl font-extrabold">
+                                  Phòng {r.room}
+                                </strong>
+                                <span className="break-all text-xl font-bold">Tòa {r.building}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                </section>
+              )}
+            </>
+          )}
+      </div>
+    </main>
   );
 }
 
 export default function CleaningPage() {
   const [token, setToken] = useState(() => location.hash.slice(1));
-  const [future, setFuture] = useState<z.infer<typeof upcoming>>([]);
-  const [items, setItems] = useState<Work[]>(),
-    [error, setError] = useState(false),
-    [message, setMessage] = useState(""),
-    [tick, setTick] = useState(0);
   useEffect(() => {
-    const change = () => {
-      if (location.hash.slice(1) === token) return;
-      setToken(location.hash.slice(1));
-      setItems(undefined);
-      setMessage("");
-    };
+    const change = () => setToken(location.hash.slice(1));
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
-  }, [token]);
-  useEffect(() => {
-    let active = true;
-    setError(false);
-    setItems(undefined);
-    if (token.length !== 72) {
-      setError(true);
-      return;
-    }
-    setFuture([]);
-    void call(token, "upcoming")
-      .then((x) => {
-        if (active) setFuture(upcoming.parse(x));
-      })
-      .catch(() => {
-        if (active) setFuture([]);
-      });
-    void call(token, "list")
-      .then((value) => {
-        if (active) setItems(tasks.parse(value));
-      })
-      .catch(() => {
-        if (active) setError(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [tick, token]);
-  const refresh = (s: string) => {
-    setMessage(s);
-    setTick((t) => t + 1);
-  };
-  return (
-    <main className="min-h-screen bg-slate-50 text-lg text-slate-900">
-      <div className="mx-auto max-w-lg space-y-4 p-4">
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold">Phòng cần dọn</h1>
-          <button className="min-h-14 font-semibold text-teal-800" onClick={() => refresh("")}>
-            Tải lại
-          </button>
-        </div>
-        {message && (
-          <p role="status" className="rounded-xl bg-teal-100 p-4">
-            {message}
-          </p>
-        )}
-        {error ? (
-          <p role="alert">
-            Không mở được danh sách. Kiểm tra mạng hoặc xin lại link từ người phụ trách.
-          </p>
-        ) : !items ? (
-          <p>Đang tải…</p>
-        ) : !items.length ? (
-          <p>Hiện chưa có phòng cần dọn.</p>
-        ) : (
-          items.map((x) => <Room key={x.id} token={token} item={x} refresh={refresh} />)
-        )}
-        {!error && !!items && future.length > 0 && (
-          <section className="space-y-2 rounded-xl bg-white p-4">
-            <h2 className="text-xl font-semibold">Sắp tới</h2>
-            <p className="text-base">Lịch dự kiến trong 7 ngày. Chờ giao phòng rồi mới dọn.</p>
-            {future.map((x, i) => (
-              <p className="border-t py-2" key={i}>
-                {x.building} · {x.room} · {dateLabel(x.due)}
-              </p>
-            ))}
-          </section>
-        )}
-      </div>
-    </main>
-  );
+  }, []);
+  return <CrewList key={token} token={token} />;
 }

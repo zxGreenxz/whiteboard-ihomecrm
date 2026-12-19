@@ -1,3 +1,4 @@
+import { CrewPlayback, useLocalMedia, voiceTag } from "./CrewAudio";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -340,17 +341,35 @@ function Crew({ c, item }: { c: Controls; item: Book["crews"][number] }) {
     </div>
   );
 }
+function CrewVoiceReport({ name }: { name: string }) {
+  const [file, setFile] = useState<Blob>();
+  const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
+  const url = useLocalMedia(file);
+  if (url) return <div className="flex flex-wrap gap-2"><CrewPlayback url={url} /></div>;
+  return <button type="button" className={btn} disabled={status === "loading"} onClick={async () => {
+    setStatus("loading");
+    try {
+      const {data,error} = await supabase.storage.from("cleaning-evidence").download(name + ".voice");
+      if(error || !data) throw Error();
+      setFile(data);
+      setStatus("idle");
+    } catch {
+      setStatus("failed");
+    }
+  }}>{status==="loading"?"Đang tải ghi âm…":status==="failed"?"Tải lại ghi âm":"Mở ghi âm báo hư"}</button>;
+}
 function Photo({ item }: { item: Book["photos"][number] }) {
   const [url, setUrl] = useState(""),
     [error, setError] = useState(false);
   return (
     <div className="space-y-2 border-t py-3">
       <b>
-        {item.action === "issue" ? "Báo vướng" : "Đã dọn"} · {item.title}
+        {item.action === "issue" ? "Báo hư" : "Đã dọn"} · {item.title}
       </b>
       <p>
-        {dateLabel(item.date)} {item.note}
+        {dateLabel(item.date)} {item.note?.replace(voiceTag, "").trim()}
       </p>
+      {item.action === "issue" && item.note?.endsWith(voiceTag) && <CrewVoiceReport name={item.name} />}
       {url ? (
         <img
           referrerPolicy="no-referrer"
@@ -394,7 +413,7 @@ export function CrewSection({ c }: { c: Controls }) {
         ))}
       </section>
       <section className={box}>
-        <h2 className="font-bold">Ảnh trong 7 ngày</h2>
+        <h2 className="font-bold">Ảnh và ghi âm trong 7 ngày</h2>
         {!c.book.photos.length && <p>Chưa nhận ảnh.</p>}
         {c.book.photos.map((x) => (
           <Photo key={x.name} item={x} />

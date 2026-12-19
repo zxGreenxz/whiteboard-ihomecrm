@@ -1707,6 +1707,7 @@
     "src/components/my-day/BookScores.tsx",
     "src/components/my-day/BookTasks.tsx",
     "src/components/my-day/WorkSettings.tsx",
+    "src/components/my-day/CrewAudio.tsx",
     "src/components/my-day/bookControls.ts",
     "src/lib/workAI.ts",
     "src/components/my-day/WorkAIEntry.tsx",
