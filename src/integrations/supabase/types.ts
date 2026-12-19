@@ -29798,6 +29798,15 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      notification_member_history_v1: {
+        Args: {
+          p_before?: Json
+          p_filter?: string
+          p_organization_id: string
+          p_user_id?: string
+        }
+        Returns: Json
+      }
       notifications_inbox_v1: {
         Args: {
           p_limit?: number
@@ -31635,6 +31644,10 @@ export type Database = {
         Returns: undefined
       }
       seed_default_settings: { Args: { p_user_id: string }; Returns: undefined }
+      send_member_test_notification_v1: {
+        Args: { p_organization_id: string; p_user_id: string }
+        Returns: Json
+      }
       service_quotas_list_v1: {
         Args: { p_organization_id: string }
         Returns: {
@@ -31853,6 +31866,10 @@ export type Database = {
       }
       set_my_ui_preference: {
         Args: { p_key: string; p_value: Json }
+        Returns: Json
+      }
+      set_notification_batch_v1: {
+        Args: { p_changes: Json; p_organization_id: string }
         Returns: Json
       }
       set_notification_org_config_v1: {
