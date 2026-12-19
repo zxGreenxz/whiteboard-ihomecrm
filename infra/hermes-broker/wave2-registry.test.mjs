@@ -90,7 +90,11 @@ test('khoá đợt 2: 35 khoá đọc trong capability contract (không trùng k
   for (const key of ['shareholder_profit.view', 'personal_finance.view', 'assistant.bank_events.read', 'salary.view', 'assistant.salary.self',
     'reports_finance.profit_distribution', 'cashbooks.view', 'network_center.view', 'reports_real_estate.vacant_rooms', 'reports_real_estate.expense_ratio'])
     assert.ok(W2_READ_KEY_LIST.includes(key), `chủ chốt 17/10: ${key}`);
-  for (const key of ['shareholder_profit.lock', 'reports_finance.reconcile', 'network_center.execute', 'salary.lock', 'personal_finance.create'])
+  for (const key of ['personal_finance.create', 'personal_finance.edit', 'personal_finance.delete']) {
+    assert.equal(W2_READ_KEY_LIST.includes(key), false);
+    assert.deepEqual(HERMES_CAPABILITIES[key], { mode: 'action', resource: 'self' });
+  }
+  for (const key of ['shareholder_profit.lock', 'reports_finance.reconcile', 'network_center.execute', 'salary.lock'])
     assert.equal(Object.hasOwn(HERMES_CAPABILITIES, key), false, `không mở khoá ghi/quản trị: ${key}`);
 });
 

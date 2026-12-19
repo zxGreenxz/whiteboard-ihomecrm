@@ -1,3 +1,4 @@
+import { fitsAuthorization } from './authorization-size.mjs';
 import { TASK_TOOLS } from './task-contract.mjs';
 import { TASK_RETIRED_BY } from './task-actions-contract.mjs';
 import { TASK_INPUT_TOOLS,TASK_OPTIONS_HINTS,taskActionOperation,taskActionInput,mayUseTaskAction,taskOptionsHint,taskOptionsCompanyWide,taskOptionsRetry } from './task-input-contract.mjs';
@@ -391,7 +392,7 @@ function authorityIdentity(value, now) {
     if (!KEY.test(key) || !exactRecord(scope, ['buildingIds', 'cashbookIds'])) fail('backend_unavailable');
     authorityList(scope.buildingIds, canonicalId); authorityList(scope.cashbookIds, canonicalId);
   }
-  if (Buffer.byteLength(JSON.stringify(value)) > 131_072) fail('backend_unavailable');
+  if (!fitsAuthorization(value)) fail('backend_unavailable');
   return structuredClone(value);
 }
 

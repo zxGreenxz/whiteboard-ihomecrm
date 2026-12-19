@@ -79,7 +79,7 @@ test('one backend sign-in creates an independently verified session, then primar
 test('caller cannot submit existing session pairs, actor, endpoint, operation ids, unsupported actions or malformed credentials', async t => {
   for (const mutate of [input => { input.userId = ids.other; }, input => { input.password = ''; },
     input => { input.endpoint = 'https://foreign.invalid'; }, input => { input.operationId = ids.other; },
-    input => { input.restrictions.read.push('future.unsupported_read'); }, input => { input.restrictions.action.push('rooms.delete'); },
+    input => { input.restrictions.read.push('future.unsupported_read'); }, input => { input.restrictions.action.push('future.unsupported_delete'); },
     input => { input.scopeIds = new Array(1); }, input => { input.scopeIds.push(ids.scope); },
     input => { input.assistantSession = { accessToken: 'OWNED_ACCESS', refreshToken: 'OWNED_REFRESH' }; },
     input => { input.refreshToken = 'OWNED_REFRESH'; }, input => { input.email = 'invalid'; },

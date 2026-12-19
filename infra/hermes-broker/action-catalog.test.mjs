@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ACTION_PAGES, ATTACHMENTS_READY, canonicalJson, createActionCatalog, defineAction, param, previewFirst, validateActionParams } from './action-catalog.mjs';
 import { PROBE_CONFIRM, PROBE_KEY, PROBE_NOTE, probeCatalog } from './action-probe-contract.mjs';
 import { consentRequired } from './consent-guard.mjs';
+import { WEB_ACTION_PAGES } from './web-action-spec.mjs';
 
 // Sổ danh mục thao tác ghi dùng chung (NEN-CHUNG-THAO-TAC-GHI.md mục 5): kiểm khi nạp, kiểm params ở connector với gợi ý
 // TĨNH dựng từ khuôn (không nhắc lại giá trị mô hình gửi), JSON chuẩn hoá cho khoá binding xác nhận.
@@ -11,7 +12,7 @@ const base = { id: 'probe.sample', page: 'probe', key: PROBE_KEY, class: 'money'
 test('defineAction từ chối khai sai: mã, trang, lớp, khoá, tiêu đề, khuôn, lý do ngoài danh sách đóng, tham số ảnh khi chưa có luồng ảnh', () => {
   assert.ok(Object.isFrozen(defineAction(base)));
   // learning: đợt 3 học có kiểm duyệt (learning-action-contract.mjs), chỉ nạp khi host bật actionPages ["learning"].
-  assert.deepEqual([...ACTION_PAGES], ['expense', 'invoice', 'contract', 'task', 'learning', 'probe']);
+  assert.deepEqual([...ACTION_PAGES], ['expense', 'invoice', 'contract', 'task', 'learning', 'probe', ...WEB_ACTION_PAGES]);
   for (const bad of [{ id: 'Probe.x' }, { id: 'probe' }, { id: 'probe.x' }, { id: 'contract.sample' }, { page: 'payroll', id: 'payroll.sample' }, { class: 'cheap' }, { key: 'Bad Key' },
     { title: '' }, { title: 'a\nb' }, { params: { 'bad-name': param.bool() } }, { params: { ok: { kind: 'text' } } }, { reasons: ['nope'] },
     { reasons: ['state_changed', 'state_changed'] }, { extra: true }])
