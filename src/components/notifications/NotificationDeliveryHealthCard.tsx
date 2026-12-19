@@ -101,7 +101,7 @@ export default function NotificationDeliveryHealthCard({ organizationId }: { org
             {!!danhGia?.deferredQuiet && (
               <p className="flex items-start gap-2 text-sm text-muted-foreground">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
-                {danhGia.deferredQuiet} thông báo đang hoãn vì giờ yên — sẽ gửi khi hết giờ yên.
+                {danhGia.deferredQuiet} thông báo đang hoãn vì giờ yên hoặc ngoài khung giờ đẩy.
               </p>
             )}
 
