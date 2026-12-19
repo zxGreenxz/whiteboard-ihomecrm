@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 const state = vi.hoisted(() => ({
   contract: { data: { id: 'contract', contract_number: 'DEMO', status: 'TERMINATED', start_date: '2026-01-01', end_date: '2026-12-31', contract_customers: [], total_deposit: 2_000, deposit_paid: 2_000, deposit_remaining: 0 }, isLoading: false, isFetching: false, isError: false, error: null as unknown, refetch: vi.fn() },
   invoices: { data: [] as unknown[], isLoading: false, isFetching: false, isError: false },
+  outstanding: { data: [] as { id: string; amount_due: number }[], isLoading: false, isFetching: false, isError: false },
   deposits: { data: [], isLoading: false, isFetching: false, isError: false },
   pending: { data: { refund: 0, forfeit: 0 }, isLoading: false, isFetching: false, isError: false },
   termination: { data: null as ContractTerminationInfo | null, isLoading: false, isFetching: false, isError: false },
@@ -24,7 +25,7 @@ vi.mock('@/hooks/useContractCommissionFollowup', () => ({
 vi.mock('@/hooks/useCommissionVoucher', () => ({ useRetryCommissionVoucher: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({ useContractExitEarlyTerms: () => ({ data: [], isLoading: false, isError: false, refetch: vi.fn() }) }));
-vi.mock('@/hooks/useContracts', () => ({ useContract: () => state.contract }));
+vi.mock('@/hooks/useContracts', () => ({ useContract: () => state.contract, useUnpaidInvoices: () => state.outstanding }));
 vi.mock('@/hooks/useInvoices', () => ({ useInvoicesLegacy: () => state.invoices }));
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: [], isLoading: false }) }));
 vi.mock('@/hooks/contracts/useContractDetailData', () => ({
@@ -60,6 +61,7 @@ beforeEach(() => {
   viewport.mobile = true;
   state.contract.error = null;
   state.invoices.data = [];
+  state.outstanding.data = [];
   state.pending.data = { refund: 0, forfeit: 0 };
   for (const query of Object.values(state)) { query.isLoading = false; query.isFetching = false; query.isError = false; }
   state.termination.data = { termination_type: 'MOVE_OUT', actual_move_out_date: '2026-09-28',
@@ -104,7 +106,8 @@ it('đặt nội dung thanh lý bên trong vùng cuộn mobile để không bị
   expect(note.closest('.cdt-app .mbody')).not.toBeNull();
 });
 it('maps actual View reader data and both pending counts into the real mobile status', () => {
-  state.invoices.data = [{ id: 'invoice', total_amount: 1_000, paid_amount: 0 }];
+  state.outstanding.data = [{ id: 'invoice', amount_due: 1_000 }];
+  state.invoices.data = [{ id: 'invoice', status: 'APPROVED', total_amount: 1_000, paid_amount: 0 }];
   state.termination.data!.posted_refund = 0;
   state.pending.data = { refund: 1, forfeit: 2 };
   const status = show();
@@ -113,19 +116,19 @@ it('maps actual View reader data and both pending counts into the real mobile st
   expect(status.getByText('Phiếu hoàn chờ xử lý (1)')).toBeTruthy();
   expect(status.getByText('Phiếu bỏ cọc chờ xử lý (2)')).toBeTruthy();
 });
-it.each(['invoices', 'deposits', 'pending', 'termination'] as const)('maps %s loading before displaying completion', key => {
+it.each(['invoices', 'outstanding', 'deposits', 'pending', 'termination'] as const)('maps %s loading before displaying completion', key => {
   state[key].isLoading = true;
   const status = show();
   expect(status.getByRole('status').textContent).toContain('Đang tải trạng thái thanh lý');
   expect(status.queryByText('Không còn khoản nào treo')).toBeNull();
 });
-it.each(['invoices', 'deposits', 'pending', 'termination'] as const)('maps %s reader errors instead of a completed state', key => {
+it.each(['invoices', 'outstanding', 'deposits', 'pending', 'termination'] as const)('maps %s reader errors instead of a completed state', key => {
   state[key].isError = true;
   const status = show();
   expect(status.getByRole('alert').textContent).toContain('Không tải được');
   expect(status.queryByText('Không còn khoản nào treo')).toBeNull();
 });
-it.each(['invoices', 'deposits', 'pending', 'termination'] as const)('waits for %s refresh even when cached totals are settled', key => {
+it.each(['invoices', 'outstanding', 'deposits', 'pending', 'termination'] as const)('waits for %s refresh even when cached totals are settled', key => {
   state[key].isFetching = true;
   const status = show();
   expect(status.getByRole('status').textContent).toContain('Đang tải trạng thái thanh lý');

@@ -3,7 +3,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { DateInput } from "@/components/ui/date-input";
 import { Textarea } from "@/components/ui/textarea";
@@ -12,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { useCreateAssetMovement } from "@/hooks/useAssets";
 import { useAssets } from "@/hooks/useAssets";
 import { useRooms } from "@/hooks/useRooms";
-import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
 import { todayISO } from '@/lib/collect';
 import { focusFirstError } from "@/lib/formErrors";
@@ -22,9 +20,12 @@ const movementSchema = z.object({
   asset_id: z.string().min(1, "Phải chọn tài sản"),
   from_room_id: z.string().optional(),
   to_room_id: z.string().min(1, "Phải chọn căn hộ đích"),
-  quantity: z.number().min(1, "Số lượng phải >= 1"),
+  quantity: z.number().int("Số lượng phải là số nguyên").min(1, "Số lượng phải >= 1"),
   movement_date: z.string().min(1, "Ngày di chuyển là bắt buộc"),
   reason: z.string().optional(),
+}).refine((row) => !row.from_room_id || row.from_room_id !== row.to_room_id, {
+  path: ["to_room_id"],
+  message: "Phòng đích phải khác phòng nguồn",
 });
 
 type MovementFormValues = z.infer<typeof movementSchema>;
@@ -49,7 +50,7 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
     resolver: zodResolver(movementSchema),
     defaultValues: {
       asset_id: "",
-      from_room_id: undefined,
+      from_room_id: "",
       to_room_id: "",
       quantity: 1,
       movement_date: todayISO(),
@@ -63,7 +64,16 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
   const onSubmit = async (data: MovementFormValues) => {
     if(sourceBlocked)return;
     form.clearErrors('root.server');
-    form.clearErrors('root.server');
+    const source = rooms.find((room) => room.id === data.from_room_id);
+    const destination = rooms.find((room) => room.id === data.to_room_id);
+    if (!selectedAsset || !destination || (data.from_room_id && !source)) {
+      form.setError("root.server", { message: "Dữ liệu tài sản hoặc phòng đã đổi. Vui lòng chọn lại." });
+      return;
+    }
+    if (selectedAsset.quantity != null && data.quantity > selectedAsset.quantity) {
+      form.setError("quantity", { message: `Tài sản này có tổng cộng ${selectedAsset.quantity} đơn vị.` });
+      return;
+    }
     try {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
@@ -74,8 +84,8 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
         to_room_id: data.to_room_id,
         quantity: data.quantity,
         movement_date: data.movement_date,
-        from_location: selectedAsset?.room?.name || null,
-        to_location: rooms.find(r => r.id === data.to_room_id)?.name || null,
+        from_location: source?.name ?? null,
+        to_location: destination.name,
         reason: data.reason || null,
         user_id: user.id,
       });
@@ -92,7 +102,7 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
       <DialogContent aria-describedby={undefined} className="max-w-2xl max-md:max-h-[92dvh] max-md:overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Di chuyển tài sản</DialogTitle>
-          <DialogDescription>Ghi nhận di chuyển tài sản giữa các căn hộ</DialogDescription>
+          <DialogDescription>Chỉ ghi lịch sử di chuyển. Để đổi vị trí hiện tại, hãy sửa thông tin tài sản.</DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit, errors => { void focusFirstError(errors); })} className="space-y-4">
@@ -105,7 +115,13 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Tài sản *</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
+                  <Select onValueChange={(id) => {
+                    field.onChange(id);
+                    const asset = assets.find((a) => a.id === id);
+                    form.setValue("from_room_id", asset?.room_id ?? "");
+                    form.setValue("to_room_id", "");
+                    form.clearErrors(["quantity", "to_room_id"]);
+                  }} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
                         <SelectValue placeholder="Chọn tài sản" />
@@ -132,13 +148,14 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Từ căn hộ</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value}>
+                    <Select onValueChange={(id) => field.onChange(id === "warehouse" ? "" : id)} value={field.value || "warehouse"}>
                       <FormControl>
                         <SelectTrigger>
-                          <SelectValue placeholder={selectedAsset?.room?.name || "Kho/Khác"} />
+                          <SelectValue placeholder="Chọn phòng nguồn" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
+                        <SelectItem value="warehouse">Kho/Khác</SelectItem>
                         {rooms.map((room) => (
                           <SelectItem key={room.id} value={room.id}>
                             {room.building?.name} - {room.name}
@@ -183,7 +200,7 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
                 name="quantity"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Số lượng *</FormLabel>
+                    <FormLabel>Số lượng *{selectedAsset?.quantity != null && ` (tổng ${selectedAsset.quantity})`}</FormLabel>
                     <FormControl>
                       <NumberInput
                         min={1}

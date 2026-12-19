@@ -38,6 +38,8 @@ describe("Sổ ngày", () => {
       { ...task, site: "d", result: "DONE" },
     ]);
     expect(items).toEqual(["a", "b"]);
+    expect(selections([task, { ...task, site: "b", deadline: "2027-03-01T17:00:00Z" },
+      { ...task, site: "c", deadline: "2027-03-01T16:59:00Z" }], "2027-03-01")).toEqual(["a", "c"]);
     expect(moveStop(items, 1, -1)).toEqual(["b", "a"]);
     expect(moveStop(items, 1, 1)).toBe(items);
     expect(toggle(items, "a")).toEqual(["b"]);
@@ -45,6 +47,7 @@ describe("Sổ ngày", () => {
   });
   it("390 phút sau nghỉ trưa, báo cả thời gian vượt", () => {
     expect(timeLeft(390, { start: 555, end: 1065 })).toBe("Còn 30 phút");
+    expect(timeLeft(15, { start: 540, end: 900 })).toBe("Còn 255 phút");
     expect(timeLeft(390)).toBe("Còn 0 phút");
     expect(timeLeft(405)).toBe("Vượt 15 phút");
     expect(timeLabel(555)).toBe("09:15");

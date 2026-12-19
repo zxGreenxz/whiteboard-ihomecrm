@@ -15,7 +15,7 @@ import { Camera, Check, MapPin, RefreshCw, ShieldAlert, Wrench } from "lucide-re
 import { toast } from "sonner";
 import JobCaptureCamera, { type JobCaptureResult } from "@/components/tasks/JobCaptureCamera";
 import { useAcceptanceGeofenceConfig } from "@/hooks/useAcceptanceGeofence";
-import { v5Copy } from "@/lib/v5Copy";
+import { attendanceReceiptMessage, v5Copy } from "@/lib/v5Copy";
 import {
   fullStartBlock,
   fullStartBlockCopy,
@@ -237,13 +237,9 @@ export default function InspectionRunner({
         if (res.message === 'Phiên đã đóng trước đó') {
           toast.info(`Phiên kiểm tra tòa ${buildingName} đã hoàn tất trước đó.`);
         } else {
-          const resultMessage = t?.ticked && typeof t.day_rate === 'number'
-            ? t.streak?.next
-              ? v5Copy.tickedToast(t.day_rate, t.streak.current, t.streak.next.days_to_go, t.streak.next.delta)
-              : t.streak ? v5Copy.tickedToastNoNext(t.day_rate, t.streak.current)
-                : `Đã hoàn tất kiểm tra tòa ${buildingName} và ghi nhận ngày công.`
-            : res.status === 'quick_done' ? v5Copy.quickCheckDone
-              : `Đã hoàn tất kiểm tra tòa ${buildingName}. Chưa xác nhận thêm ngày công từ phiên này.`;
+          const resultMessage = attendanceReceiptMessage(t)
+            ?? (res.status === 'quick_done' ? v5Copy.quickCheckDone
+              : `Đã hoàn tất kiểm tra tòa ${buildingName}. Chưa xác nhận thêm ngày công từ phiên này.`);
           const namedResult = resultMessage.includes(buildingName) ? resultMessage : `${buildingName} · ${resultMessage}`;
           toast.success(res.spawned_job_id ? `${namedResult} Đã tạo công việc sửa chữa ${res.spawned_job_id}.` : namedResult, {duration:6000});
         }

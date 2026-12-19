@@ -52,7 +52,8 @@ Luồng hiện hành — trang **Tài chính → Sổ quỹ** (cả desktop lẫ
 1. **Người đang giữ sổ** bấm *Chốt sổ & bàn giao quỹ*: hệ liệt kê rào chặn (phiếu chờ duyệt, phiếu đã duyệt chưa ghi sổ, phiên bàn giao đang treo…), rồi nhập **số đếm thật trong két** — sổ ngân hàng thì nhập **số dư trên sao kê** — chọn người ký, gõ `CHOT SO`. Bước này **chưa khoá gì cả**.
 2. **Người nhận** (Chủ sở hữu tổ chức hoặc Kế toán) thấy đề nghị trong hộp thư đầu trang Sổ quỹ + thông báo `E6b`, đếm lại, **gõ lại con số** rồi ký. Lúc này kỳ mới khoá.
 3. Lệch số → hệ tự lập phiếu **"Thừa quỹ / Thiếu quỹ khi chốt sổ"** (`system_source = cashbook.closing.diff`, ngoài KQKD nên không đụng số đã chia cho cổ đông) và ghi **biên bản in được** (`/finance/cashbooks/closure/<id>`).
-4. **Khoá là VĨNH VIỄN** — không ai mở lại, kể cả chủ. Sai sót phát hiện sau xử lý bằng phiếu điều chỉnh ở kỳ hiện tại. Vẫn bổ sung được ảnh chứng từ + ghi chú cho phiếu cũ.
+4. **Xử lý sai sót sau chốt.** Vẫn bổ sung được ảnh chứng từ và ghi chú cho phiếu cũ. Nếu cần mở lại kỳ đã chốt, chỉ **chủ của tổ chức sở hữu sổ** được mở khóa. Xử lý đề nghị chốt đang chờ trước, kiểm tra ngày khóa và ghi lý do từ 10 đến 1.000 ký tự. Nếu trạng thái đã thay đổi, tải lại và đối chiếu trước khi tiếp tục.
+5. **Sau khi mở khóa**, kiểm tra lịch sử mở khóa (người thực hiện, thời điểm, ngày khóa cũ, lý do) và biên bản chốt cũ. Quyền trên phiếu, khóa tháng lợi nhuận và khóa phiên bàn giao vẫn có hiệu lực. Đối chiếu lại các phiếu, số dư và tiền thực tế hoặc sao kê, rồi chốt lại theo quy trình trên.
 
 - Người ký phải **khác** người đề nghị (CHECK ở tầng bảng). Sổ nào chỉ một người dính líu thì phải gán ai đó vào vai trò **Kế toán** (Cài đặt → Thành viên, phạm vi *toàn tổ chức*) mới chốt được.
 - **KHÔNG bao giờ** sửa phiếu quá khứ hay `initial_amount` để "ép" số dư — `a00_accounts_closed_book_guard` chặn cứng sau khi sổ đã chốt.

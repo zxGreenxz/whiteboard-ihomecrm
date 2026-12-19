@@ -58,7 +58,7 @@ import { useConfirmContractReturn, useFinalizeContractExitCase, useUpdateContrac
 import type { ContractExitCase, ExitKind, ExitSettlementInput } from '@/lib/contractExitCases';
 import { ContractReturnStep } from './ContractReturnStep';
 import type { MeterBoundaryInput } from '@/lib/contractMeterBoundaries';
-import { useUnpaidInvoices } from "@/hooks/useContracts";
+import { useUnpaidInvoices, type ContractDebtRow } from "@/hooks/useContracts";
 import { useExcessAmount } from "@/hooks/useInvoices";
 import { useAccounts } from "@/hooks/useAccounts";
 import {
@@ -545,7 +545,7 @@ function StepForfeit({
 }: {
   contract: ContractWithRelations;
   creditBalance: number;
-  unpaidInvoices: any[];
+  unpaidInvoices: ContractDebtRow[];
   onBack: () => void;
   onClose: () => void;
   isPending: boolean;
@@ -599,11 +599,7 @@ function StepForfeit({
   // Tổng "còn nợ" của các hoá đơn sẽ bị huỷ.
   const totalRemaining = useMemo(
     () =>
-      unpaidInvoices.reduce((sum: number, inv: any) => {
-        const total = Number(inv.total_amount) || 0;
-        const paid = Number(inv.paid_amount) || 0;
-        return sum + (total - paid);
-      }, 0),
+      unpaidInvoices.reduce((sum, inv) => sum + inv.amount_due, 0),
     [unpaidInvoices]
   );
 
@@ -654,17 +650,17 @@ function StepForfeit({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {unpaidInvoices.map((inv: any) => {
+                  {unpaidInvoices.map((inv) => {
                     const total = Number(inv.total_amount) || 0;
                     const paid = Number(inv.paid_amount) || 0;
-                    const remaining = total - paid;
+                    const remaining = inv.amount_due;
                     return (
                       <TableRow key={inv.id}>
                         <TableCell className="text-xs">
                           {inv.invoice_number || inv.id?.slice(0, 8)}
                         </TableCell>
                         <TableCell className="text-xs">
-                          {inv.billing_month || inv.billing_period || "—"}
+                          {inv.billing_month || "—"}
                         </TableCell>
                         <TableCell className="text-xs text-right">
                           {formatVND(total)}
@@ -674,6 +670,9 @@ function StepForfeit({
                         </TableCell>
                         <TableCell className="text-xs text-right font-medium text-red-600">
                           {formatVND(remaining)}
+                          {remaining < total - paid && (
+                            <div className="text-xs font-normal text-muted-foreground">Đã loại nợ trùng kỳ</div>
+                          )}
                         </TableCell>
                       </TableRow>
                     );
@@ -836,7 +835,7 @@ function StepMoveOut({
   contract: ContractWithRelations;
   customerName: string;
   locationDisplay: string;
-  unpaidInvoices: any[];
+  unpaidInvoices: ContractDebtRow[];
   creditBalance: number;
   onBack: () => void;
   onClose: () => void;
@@ -940,11 +939,7 @@ function StepMoveOut({
 
   // Calculate outstanding debt from unpaid invoices
   const outstandingDebt = useMemo(() => {
-    return unpaidInvoices.reduce((sum: number, inv: any) => {
-      const total = Number(inv.total_amount) || 0;
-      const paid = Number(inv.paid_amount) || 0;
-      return sum + Math.max(total - paid, 0);
-    }, 0);
+    return unpaidInvoices.reduce((sum, inv) => sum + inv.amount_due, 0);
   }, [unpaidInvoices]);
 
   // Phép quyết toán nằm ở lib/terminationSettlement — MỘT nguồn sự thật, có
@@ -1105,17 +1100,17 @@ function StepMoveOut({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {unpaidInvoices.map((inv: any) => {
+                  {unpaidInvoices.map((inv) => {
                     const total = Number(inv.total_amount) || 0;
                     const paid = Number(inv.paid_amount) || 0;
-                    const remaining = total - paid;
+                    const remaining = inv.amount_due;
                     return (
                       <TableRow key={inv.id}>
                         <TableCell className="text-xs">
                           {inv.invoice_number || inv.id?.slice(0, 8)}
                         </TableCell>
                         <TableCell className="text-xs">
-                          {inv.billing_period || "—"}
+                          {inv.billing_month || "—"}
                         </TableCell>
                         <TableCell className="text-xs text-right">
                           {formatVND(total)}
@@ -1125,6 +1120,9 @@ function StepMoveOut({
                         </TableCell>
                         <TableCell className="text-xs text-right font-medium text-red-600">
                           {formatVND(remaining)}
+                          {remaining < total - paid && (
+                            <div className="text-xs font-normal text-muted-foreground">Đã loại nợ trùng kỳ</div>
+                          )}
                         </TableCell>
                       </TableRow>
                     );

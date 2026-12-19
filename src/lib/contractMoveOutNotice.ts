@@ -76,7 +76,15 @@ export async function invokeMoveOutNotice(rpc: MoveOutNoticeRpcInvoker, args: Mo
   return snapshot;
 }
 
+export function paidHoldConflictMessage(error: unknown): string | null {
+  if (typeof error !== 'object' || !error || !('code' in error) || error.code !== 'PT409' ||
+      !('message' in error) || typeof error.message !== 'string' || !error.message.startsWith('[NOTICE_PAID_HOLD]')) return null;
+  return 'Lịch báo trả xung đột với lượt giữ phòng có phiếu cọc. Giữ ngày trả không muộn hơn ngày vào của khách mới hoặc xử lý lượt giữ trước.';
+}
+
 export function moveOutNoticeErrorMessage(error: unknown): string {
+  const conflict = paidHoldConflictMessage(error);
+  if (conflict) return conflict;
   switch (classifyDbError(error)) {
     case 'permission': return 'Bạn không có quyền báo trả phòng cho hợp đồng này hoặc phiên đăng nhập đã hết hạn.';
     case 'conflict': return 'Hợp đồng đã thay đổi. Vui lòng tải lại trước khi sửa báo trả phòng.';

@@ -1,3 +1,4 @@
+import { resolveBuildingDefaults } from "@/lib/buildingPriceDefaults";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, Building2, Zap, Sparkles } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -67,29 +68,7 @@ export function TerminationExtraCharges({
   const { data: bldSvc } = useBuildingServices(buildingId);
 
   // Đơn giá toà (giống GenerateInvoiceDialog) → resolveInvoicePricing theo HĐ.
-  const defaults = useMemo(() => {
-    let elec = 3500;
-    let water = 100000;
-    let pdv = 150000;
-    let elecServiceId: string | null = null;
-    let waterServiceId: string | null = null;
-    let pdvServiceId: string | null = null;
-    for (const bs of (bldSvc ?? []).filter((b: any) => b.is_active)) {
-      const name = bs.service?.name?.toLowerCase() ?? "";
-      const price = bs.unit_price_override ?? bs.service?.unit_price ?? 0;
-      if (name.includes("điện")) {
-        elec = Number(price) || elec;
-        elecServiceId = bs.service_id;
-      } else if (name.includes("nước")) {
-        water = Number(price) || water;
-        waterServiceId = bs.service_id;
-      } else if (name.includes("dịch vụ") || name.includes("phí")) {
-        pdv = Number(price) || pdv;
-        pdvServiceId = bs.service_id;
-      }
-    }
-    return { elec, water, pdv, elecServiceId, waterServiceId, pdvServiceId };
-  }, [bldSvc]);
+  const defaults = useMemo(() => resolveBuildingDefaults(bldSvc), [bldSvc]);
 
   const pricing = useMemo(
     () => resolveInvoicePricing(contract.contract_services, defaults),

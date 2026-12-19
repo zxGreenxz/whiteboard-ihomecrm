@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useOrganization } from '@/contexts/OrganizationContext';
 import { Button } from '@/components/ui/button';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { useContractExitCases } from '@/hooks/useContractExitCases';
@@ -21,6 +23,7 @@ const vnd = (value: number) => new Intl.NumberFormat('vi-VN').format(value);
 
 export function ContractExitCasePanel({ contract }: { contract: ContractWithRelations }) {
   const query = useContractExitCases({ contractId: contract.id, limit: 1 });
+  const { organization, selectedOrganizationId } = useOrganization();
   const { data: permissions } = useMyPermissions();
   const [open, setOpen] = useState(false);
   const [resumeDraft, setResumeDraft] = useState(false);
@@ -52,6 +55,12 @@ export function ContractExitCasePanel({ contract }: { contract: ContractWithRela
         </div>
       </div>}
     </div>
+    {exitCase.state === 'PENDING' && (
+      organization?.memberType === 'OWNER' && organization.id === selectedOrganizationId && organization.id === exitCase.organization_id
+        ? <Link className="inline-block text-sm font-semibold text-teal-800 underline"
+            to={`/my-day/so-ngay?tab=crews&org=${organization.id}&exit=${exitCase.id}`}>Kiểm tra thanh lý nhầm</Link>
+        : <p className="text-xs text-muted-foreground">Nếu ghi nhầm trả phòng, liên hệ chủ công ty để kiểm tra trước khi quyết toán.</p>
+    )}
     <div className="text-sm"><p>Loại ban đầu: <strong>{EXIT_KIND_LABELS[exitCase.initial_kind]}</strong></p>
       <p>Loại hiện tại: <strong>{EXIT_KIND_LABELS[exitCase.current_kind]}</strong></p>
       {earlyTerms && <p>Trường hợp: <strong>{EARLY_REASON_LABELS[earlyTerms.early_reason]}</strong>

@@ -188,7 +188,7 @@ export function ContractTopBar({
                 <span
                   className={`h-[5px] w-[5px] rounded-full ${chip.xanh ? 'bg-[#34d399]' : 'bg-[#9ca3af]'}`}
                 />
-                {chip.nhan}
+                {chip.nhan}{isActive && daysRemaining < 0 && ' · Quá hạn'}
               </span>
               {/* Hoá đơn còn đang tải: vạch xám đúng chỗ chip công nợ, không báo "chưa
                   xác minh" khi chỉ là đang chờ (chủ chốt 02/10/2026). */}

@@ -84,6 +84,18 @@ const InvoiceStatsSummary = ({
     deposit_collected: stats?.deposit_collected ?? 0,
   };
 
+  const scope = (
+    <div className="px-3 py-2 text-xs text-muted-foreground space-y-1">
+      {activeMethod && <p>Bộ lọc phương thức chỉ áp dụng cho danh sách. Các thẻ vẫn gồm mọi phương thức.</p>}
+      {filters?.status === 'OVERDUE' && <p>Chỉ gồm trạng thái Quá hạn. Xem thêm các hóa đơn thu một phần đã qua ngày hẹn ở nhóm Thanh toán một phần.</p>}
+      <details>
+        <summary className="cursor-pointer">Cách đọc số liệu</summary>
+        <p>Đã thanh toán trên hóa đơn gồm cả nợ chuyển kỳ đã tất toán. Tiền theo biên lai gồm các biên lai còn hiệu lực, kể cả cấn trừ. Dư có là phần âm của số dư hóa đơn, chưa xác nhận đã chi hoàn.</p>
+        {!hideAggregateRow && <p>Điện, nước và phí dịch vụ được nhóm theo mô tả. Dòng gộp điện nước có thể nằm ở cả hai nhóm, phí dịch vụ có thể gồm khoản cọc. Đối chiếu chi tiết trước khi cộng các thẻ.</p>}
+      </details>
+    </div>
+  );
+
   if (isMobile) {
     return (
       <QueryRegion label="thống kê hóa đơn" queries={[invoiceStatisticsQuery]} skeleton="cards" rows={4}><MobileStats
@@ -94,7 +106,7 @@ const InvoiceStatsSummary = ({
         onMethodClick={onMethodClick}
         onShowChange={onShowChange}
         onShowDeposit={onShowDeposit}
-      /></QueryRegion>
+      />{scope}</QueryRegion>
     );
   }
 
@@ -107,7 +119,7 @@ const InvoiceStatsSummary = ({
       onMethodClick={onMethodClick}
       onShowChange={onShowChange}
       onShowDeposit={onShowDeposit}
-    /></QueryRegion>
+    />{scope}</QueryRegion>
   );
 };
 
@@ -151,7 +163,7 @@ const MobileStats = ({
   onShowDeposit?: () => void;
 }) => {
   if (isLoading) {
-    const skeletonCount = hideAggregateRow ? 7 : 12;
+    const skeletonCount = hideAggregateRow ? 10 : 15;
     return (
       <div className="grid grid-cols-2 gap-2 px-3 pt-3">
         {Array.from({ length: skeletonCount }).map((_, i) => (
@@ -172,9 +184,10 @@ const MobileStats = ({
           <ColoredMobileCard label="PDV" value={s.pdv_amount} Icon={Wrench} iconColor="text-purple-500" valueColor="text-purple-600" />
         </>
       )}
-      <ColoredMobileCard label="Đã Thu" value={s.total_paid} Icon={Banknote} iconColor="text-blue-500" valueColor="text-blue-600" />
+      <ColoredMobileCard label="Đã trả trên HĐ" value={s.total_paid} Icon={Banknote} iconColor="text-blue-500" valueColor="text-blue-600" />
       <ColoredMobileCard label="Phải thu" value={s.total_remaining} Icon={TrendingDown} iconColor="text-orange-500" valueColor="text-orange-600" />
-      <ColoredMobileCard label="Tiền Hoàn" value={s.total_refunded} Icon={RefreshCcw} iconColor="text-red-500" valueColor="text-red-600" />
+      <ColoredMobileCard label="Dư có trên HĐ" value={s.total_refunded} Icon={RefreshCcw} iconColor="text-red-500" valueColor="text-red-600" />
+      <ColoredMobileCard label="Theo biên lai" value={s.total_collected} Icon={Banknote} iconColor="text-blue-500" valueColor="text-blue-600" />
       <PlainMobileCard label="TM" value={s.payment_tm} method="TM" activeMethod={activeMethod} onMethodClick={onMethodClick} />
       <PlainMobileCard label="TK" value={s.payment_tk} method="TK" activeMethod={activeMethod} onMethodClick={onMethodClick} />
       <PlainMobileCard label="TT" value={s.payment_tt} method="TT" activeMethod={activeMethod} onMethodClick={onMethodClick} />
@@ -303,11 +316,17 @@ const DesktopStats = ({
     },
   ];
 
-  // Hàng 2 (3 cột): Đã thu | Phải thu | Tiền Hoàn
-  // (Bỏ "Tổng tiền thu" vì = "Đã thu" khi không có overpayment.)
   const row2: StatCard[] = [
     {
-      label: 'Đã thu',
+      label: 'Theo biên lai',
+      value: s.total_collected,
+      icon: Banknote,
+      iconColor: 'text-blue-600',
+      iconBg: 'bg-blue-100',
+      valueColor: 'text-blue-600',
+    },
+    {
+      label: 'Đã trả trên HĐ',
       value: s.total_paid,
       icon: Banknote,
       iconColor: 'text-blue-600',
@@ -323,7 +342,7 @@ const DesktopStats = ({
       valueColor: 'text-orange-600',
     },
     {
-      label: 'Tiền Hoàn',
+      label: 'Dư có trên HĐ',
       value: s.total_refunded,
       icon: RefreshCcw,
       iconColor: 'text-red-600',
@@ -404,7 +423,7 @@ const DesktopStats = ({
       {!hideAggregateRow && (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">{row1.map(renderCard)}</div>
       )}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">{row2.map(renderCard)}</div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{row2.map(renderCard)}</div>
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">{row3.map(renderPlainCard)}</div>
     </div>
   );

@@ -14,6 +14,7 @@ import {
   useAssets,
   useAssetMovements,
   useAssetMaintenance,
+  useUpdateAssetMaintenance,
   filterAssets,
   summarizeAssets,
   type AssetWithRelations,
@@ -30,6 +31,7 @@ import { AssetHandoverDialog } from "@/components/assets/AssetHandoverDialog";
 import { AssetMovementDialog } from "@/components/assets/AssetMovementDialog";
 import { AssetMaintenanceDialog } from "@/components/assets/AssetMaintenanceDialog";
 import { formatCurrency } from "@/lib/utils";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import { usePersistedState } from "@/hooks/usePersistedState";
@@ -120,13 +122,40 @@ const MovementRow = memo(function MovementRow({ m, index, measureRef }: Movement
   );
 });
 
+function MaintenanceStatus({ rec }: { rec: AssetMaintenanceWithRelations }) {
+  const { selectedOrganizationId } = useOrganization();
+  const update = useUpdateAssetMaintenance();
+  const status = MAINTENANCE_STATUS_CONFIG[rec.status ?? ""];
+  if (selectedOrganizationId !== rec.organization_id || !selectedOrganizationId || !rec.status || !status) {
+    return <span>{status?.label ?? rec.status ?? "—"}</span>;
+  }
+  return (
+    <select
+      aria-label={`Trạng thái bảo trì ${rec.asset?.name ?? ""} ${rec.maintenance_date}`}
+      className="rounded-md border bg-background px-2 py-2 text-sm"
+      disabled={update.isPending}
+      value={rec.status}
+      onChange={(event) => {
+        const next = event.currentTarget.value;
+        if (!rec.status || !window.confirm(`Đổi trạng thái phiếu bảo trì sang “${MAINTENANCE_STATUS_CONFIG[next].label}”?`)) return;
+        update.mutate({ id: rec.id, status: next, previousStatus: rec.status });
+      }}
+    >
+      {Object.entries(MAINTENANCE_STATUS_CONFIG).map(([value, item]) => (
+        <option key={value} value={value}>{item.label}</option>
+      ))}
+    </select>
+  );
+}
+
 interface MaintenanceRowProps {
+  canUpdate: boolean;
   rec: AssetMaintenanceWithRelations;
   index: number;
   measureRef: MeasureRef | undefined;
 }
 
-const MaintenanceRow = memo(function MaintenanceRow({ rec, index, measureRef }: MaintenanceRowProps) {
+const MaintenanceRow = memo(function MaintenanceRow({ rec, index, measureRef, canUpdate }: MaintenanceRowProps) {
   const status = MAINTENANCE_STATUS_CONFIG[rec.status as string];
   return (
     <TableRow ref={measureRef} data-index={index}>
@@ -139,7 +168,9 @@ const MaintenanceRow = memo(function MaintenanceRow({ rec, index, measureRef }: 
       <TableCell>{rec.assigned_profile?.full_name || "-"}</TableCell>
       <TableCell>{rec.cost ? formatCurrency(rec.cost) : "-"}</TableCell>
       <TableCell>
-        <Badge className={status?.color || ""}>{status?.label || rec.status}</Badge>
+        {canUpdate ? <MaintenanceStatus rec={rec} /> : (
+          <Badge className={status?.color || ""}>{status?.label || rec.status}</Badge>
+        )}
       </TableCell>
       <TableCell className="max-w-[150px] truncate">{rec.notes || "-"}</TableCell>
     </TableRow>
@@ -378,6 +409,7 @@ const AssetsPage = () => {
             </CardHeader>
             <CardContent className="max-md:p-3 max-md:pt-0">
               <QueryRegion label="lịch sử di chuyển tài sản" queries={[movementsQuery]} skeleton="table" rows={5}>
+              <p className="mb-2 text-sm text-muted-foreground">Tổng cộng {movements.length} bản ghi</p>
               <VirtualTable phoneCards
                 rows={movements}
                 header={
@@ -414,6 +446,7 @@ const AssetsPage = () => {
             </CardHeader>
             <CardContent className="max-md:p-3 max-md:pt-0">
               <QueryRegion label="lịch sử sửa chữa tài sản" queries={[maintenanceQuery]} skeleton="table" rows={5}>
+              <p className="mb-2 text-sm text-muted-foreground">Tổng cộng {maintenanceRecords.length} bản ghi</p>
               <VirtualTable phoneCards
                 rows={maintenanceRecords}
                 header={
@@ -435,7 +468,7 @@ const AssetsPage = () => {
                   </TableRow>
                 }
                 renderRow={(rec, index, measureRef) => (
-                  <MaintenanceRow key={rec.id} rec={rec} index={index} measureRef={measureRef} />
+                  <MaintenanceRow key={rec.id} canUpdate={canUse(perms, "assets", "edit") && canUse(perms, "assets", "maintain")} rec={rec} index={index} measureRef={measureRef} />
                 )}
               />
               </QueryRegion>

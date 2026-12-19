@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useCreateAsset } from "@/hooks/useAssets";
+import { useSuppliersList, supplierUnavailable } from '@/hooks/useSuppliersList';
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
@@ -60,20 +61,11 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
     enabled: open,
   });
 
-  const suppliersQuery = useQuery({
-    queryKey: ["suppliers"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("suppliers").select("*").order("name");
-      if (error) throw error;
-      if(!Array.isArray(data))throw new Error('Chưa xác nhận được danh mục tài sản. Tải lại trước khi lưu.');
-      return data;
-    },
-    enabled: open,
-  });
+  const suppliersQuery = useSuppliersList(open);
 
   const {data:categories=[]}=categoriesQuery;const {data:suppliers=[]}=suppliersQuery;
   const sources=[buildingsQuery,roomsQuery,categoriesQuery,suppliersQuery];
-  const sourceBlocked=sources.some(query=>query.isError||query.isLoading);
+  const sourceBlocked = suppliersQuery.isPending || suppliersQuery.isFetching || sources.some(query => query.isError || query.isLoading);
 
   const form = useForm<AssetFormValues>({
     resolver: zodResolver(assetSchema),
@@ -94,6 +86,10 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
 
   const onSubmit = async (data: AssetFormValues) => {
     if(sourceBlocked)return;
+    if (supplierUnavailable(suppliers, data.supplier_id)) {
+      form.setError('supplier_id', { message: 'Nhà cung cấp không còn trong danh sách. Hãy chọn lại hoặc bỏ chọn.' });
+      return;
+    }
     form.clearErrors('root.server');
     form.clearErrors('root.server');
     try {
@@ -148,7 +144,17 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
                   <FormItem><FormLabel>Loại tài sản *</FormLabel><Select onValueChange={field.onChange} value={field.value}><FormControl><SelectTrigger><SelectValue placeholder="Chọn loại" /></SelectTrigger></FormControl><SelectContent>{categories.map((cat) => (<SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>))}</SelectContent></Select><FormMessage /></FormItem>
                 )} />
                 <FormField control={form.control} name="supplier_id" render={({ field }) => (
-                  <FormItem><FormLabel>Nhà cung cấp</FormLabel><Select onValueChange={field.onChange} value={field.value}><FormControl><SelectTrigger><SelectValue placeholder="Chọn NCC" /></SelectTrigger></FormControl><SelectContent>{suppliers.map((sup) => (<SelectItem key={sup.id} value={sup.id}>{sup.name}</SelectItem>))}</SelectContent></Select><FormMessage /></FormItem>
+                  <FormItem>
+                    <FormLabel>Nhà cung cấp</FormLabel>
+                    <Select onValueChange={value => field.onChange(value === '__none__' ? '' : value)} value={field.value || '__none__'}>
+                      <FormControl><SelectTrigger><SelectValue placeholder="Chọn NCC" /></SelectTrigger></FormControl>
+                      <SelectContent>
+                        <SelectItem value="__none__">Không chọn</SelectItem>
+                        {suppliers.map(sup => <SelectItem key={sup.id} value={sup.id}>{sup.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
                 )} />
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

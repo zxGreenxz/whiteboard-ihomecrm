@@ -178,6 +178,18 @@ const ThuTien = () => {
   }, [allRooms, timeFilter, lo, hi]);
   // hermes-parity:end thu-tien-collection
 
+  // Các nhóm theo ngày loại trừ nhau. Hiện riêng phần còn lại của nhóm đã thu
+  // để không gọi "thu xong" khi phòng mới nộp một phần.
+  const partialBalance = useMemo(() => {
+    if (timeFilter === 'all') return 0;
+    return allRooms.reduce((sum, invoice) => {
+      if (!paymentsInRange(invoice, lo, hi).has) return sum;
+      return sum + (timeFilter === 'today'
+        ? (collectStatus(invoice) === 'paid' ? 0 : Math.max(0, remainingOf(invoice)))
+        : remainingAsOf(invoice, hi));
+    }, 0);
+  }, [allRooms, timeFilter, lo, hi]);
+
   const timeCounts = useMemo(() => {
     const today = todayISO();
     return {
@@ -284,7 +296,7 @@ const ThuTien = () => {
     window.setTimeout(() => setLifecycle({ mounted: false, show: false }), 320);
   };
 
-  const emptyIcon = statusFilter === 'paid' || allRooms.length === 0 ? '🔍' : '🎉';
+  const emptyIcon = partialBalance > 0 || statusFilter === 'paid' || allRooms.length === 0 ? '🔍' : '🎉';
   const emptyMessage =
     allRooms.length === 0
       ? 'Không có hoá đơn nào trong kỳ này.'
@@ -294,9 +306,11 @@ const ThuTien = () => {
           : timeFilter === 'date'
             ? 'Không có khoản thu nào trong ngày đã chọn.'
             : 'Chưa thu phòng nào trong kỳ này.'
-        : timeFilter === 'date'
-          ? 'Đến hết ngày này đã thu xong toàn bộ.'
-          : 'Đã thu xong toàn bộ tòa này!';
+        : partialBalance > 0
+          ? 'Còn phòng thu một phần. Chọn Đã thu để xem số còn lại.'
+          : timeFilter === 'date'
+            ? 'Đến hết ngày này đã thu xong toàn bộ.'
+            : 'Đã thu xong toàn bộ tòa này!';
 
   const buildingOpts = buildings.map((b: any) => ({ id: b.id, name: b.name }));
 
@@ -420,8 +434,14 @@ const ThuTien = () => {
               paidRooms={summary.paidRooms}
               remainingSum={summary.remainingSum}
               dueRooms={summary.dueRooms}
+              byDate={timeFilter !== 'all'}
               onOpenReport={openReport}
             />
+            {partialBalance > 0 && (
+              <p className="mb-2 text-xs text-muted-foreground">
+                Nhóm đã thu một phần còn <b>{fmtShort(partialBalance)}</b> ngoài mục Chưa thu.
+              </p>
+            )}
             <TimeFilter value={timeFilter} counts={timeCounts} onChange={setTimeFilter} />
             <InvoiceRoundingReportButton billingMonth={billingMonth} buildingId={buildingId} className="mb-3 w-full" />
             {timeFilter === 'date' && (

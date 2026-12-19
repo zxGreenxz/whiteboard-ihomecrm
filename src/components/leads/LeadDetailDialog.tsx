@@ -1,6 +1,7 @@
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -8,8 +9,11 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Phone, Mail, Building2, MapPin, Calendar, FileText } from "lucide-react";
 import type { LeadWithRelations } from "@/hooks/useLeads";
+import { LeadReceipt } from "./LeadReceipt";
+import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { canUse } from "@/lib/permissionPages";
 import { LeadActivityTimeline } from "./LeadActivityTimeline";
-import { formatDate } from "@/lib/formatDate";
+import { appointmentLabel } from "@/lib/leadAppointment";
 
 interface LeadDetailDialogProps {
   open: boolean;
@@ -36,6 +40,7 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 export function LeadDetailDialog({ open, onOpenChange, lead }: LeadDetailDialogProps) {
+  const { data: permissions } = useMyPermissions();
   const statusInfo = STATUS_LABELS[lead.status || "B1_LEAD"] || STATUS_LABELS.B1_LEAD;
 
   return (
@@ -46,10 +51,12 @@ export function LeadDetailDialog({ open, onOpenChange, lead }: LeadDetailDialogP
             Chi tiết khách hẹn: {lead.customer_name}
             <Badge className={statusInfo.color}>{statusInfo.label}</Badge>
           </DialogTitle>
+          <DialogDescription className="sr-only">Thông tin khách, lịch hẹn và lịch sử tư vấn.</DialogDescription>
         </DialogHeader>
 
         <ScrollArea className="max-h-[calc(90vh-120px)] pr-4">
           <div className="space-y-6">
+            {open && canUse(permissions, "leads", "convert") && <LeadReceipt leadId={lead.id} />}
             {/* Thông tin cơ bản */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-3">
@@ -88,7 +95,7 @@ export function LeadDetailDialog({ open, onOpenChange, lead }: LeadDetailDialogP
                 {lead.appointment_date && (
                   <div className="flex items-center gap-2 text-sm">
                     <Calendar className="w-4 h-4 text-muted-foreground" />
-                    <span>Hẹn: {formatDate(lead.appointment_date)}</span>
+                    <span>Hẹn: {appointmentLabel(lead.appointment_date)}</span>
                   </div>
                 )}
               </div>

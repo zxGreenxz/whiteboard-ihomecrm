@@ -1,4 +1,4 @@
-import { parsePublicInvoice, type PublicPayload } from '@/lib/publicInvoicePayload';
+import { parsePublicInvoice, publicInvoiceOverdue, type PublicPayload } from '@/lib/publicInvoicePayload';
 import { PublicRequestError, publicFailure } from '@/lib/publicFeedback';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -13,8 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { LoadingState, SkeletonBar } from '@/components/loading/LoadingState';
 import { Receipt, AlertCircle, CheckCircle, Building2, WifiOff } from 'lucide-react';
-import { format } from 'date-fns';
-import { vi } from 'date-fns/locale';
+import { formatISODateVN } from '@/lib/vnDate';
 
 const formatCurrency = (n: number | null | undefined) =>
   new Intl.NumberFormat('vi-VN', {
@@ -27,9 +26,6 @@ const formatBillingMonth = (bm: string | null | undefined) => {
   const [y, m] = bm.split('-');
   return m && y ? `${parseInt(m, 10)}/${y}` : bm;
 };
-
-const formatDate = (d: string | null | undefined) =>
-  d ? format(new Date(d), 'dd/MM/yyyy', { locale: vi }) : '';
 
 /** Tách phần "(...)" cuối description thành note để hiển thị xuống dòng dưới
  *  (vd "Tiền điện (8794 → 9200)" → title "Tiền điện", note "8794 → 9200"). */
@@ -217,11 +213,10 @@ export default function PublicContractInvoicePage() {
   }
 
   const billingLabel = formatBillingMonth(invoice.billing_month);
-  const stat = statusLabel(invoice.status);
-  const isOverdue =
-    invoice.status !== 'PAID' &&
-    invoice.due_date &&
-    new Date(invoice.due_date) < new Date();
+  const isOverdue = publicInvoiceOverdue(invoice);
+  // Không hiện hai thông tin trái ngược khi đợt quét quá hạn chưa chạy hoặc hạn vừa thay đổi.
+  const stat = statusLabel(invoice.status === 'PARTIAL_PAID' ? invoice.status : isOverdue
+    ? 'OVERDUE' : invoice.status === 'OVERDUE' ? 'APPROVED' : invoice.status);
   const outstanding =
     (invoice.total_amount || 0) - (invoice.paid_amount || 0);
 
@@ -267,6 +262,10 @@ export default function PublicContractInvoicePage() {
                 <div className="text-blue-600 text-xs">Kỳ thanh toán</div>
                 <div className="font-medium">{billingLabel || 'N/A'}</div>
               </div>
+              {invoice.due_date && <div>
+                <div className="text-gray-500 text-xs">Hạn thanh toán</div>
+                <div className="font-medium">{formatISODateVN(invoice.due_date)}</div>
+              </div>}
             </div>
           </CardContent>
         </Card>

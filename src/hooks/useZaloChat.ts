@@ -737,6 +737,7 @@ export function useZaloLabels() {
 export function useBroadcast() {
   const qc = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: async (v: { conversationIds: string[]; body: string }): Promise<number> => {
       const { data, error } = await db.rpc('zalo_broadcast', { p_conversation_ids: v.conversationIds, p_body: v.body });
       if (error) throw error;

@@ -452,6 +452,9 @@ const IncomeExpenseDesktopPage = () => {
                 </TabsTrigger>
                 <TabsTrigger value="ALL">Tất cả</TabsTrigger>
               </TabsList>
+              {(filters.layer === undefined || filters.layer === 'CASH') && (
+                <p className="mt-1 text-xs text-muted-foreground">Phiếu đã duyệt trên sổ thật, loại trừ nguồn nội bộ. Kiểm tra trạng thái ghi sổ khi đối chiếu.</p>
+              )}
             </Tabs>
           )}
           <div className="relative flex-1 max-w-md ml-auto">

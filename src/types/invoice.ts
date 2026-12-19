@@ -142,6 +142,8 @@ export interface Payment {
   user_id: string;
   invoice_id: string;
   receipt_number: string | null;
+  reversed_at?: string | null;
+  reversal?: { reversal_date: string | null; reversal_reason: string | null } | null;
   amount: number;
   payment_method: PaymentMethod;
   payment_date: string; // DATE

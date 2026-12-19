@@ -8,6 +8,8 @@ import {
   type ContractDisplayStatus,
 } from '@/types/contract';
 import type { ContractServiceItem, ContractDepositVoucher } from './types';
+import { deriveFinanceQueryState } from '@/lib/financeQueryState';
+import { depositVoucherLabel, unpaidDeposit } from './depositVoucherLabel';
 import { ContractDetailRegion, type ContractDetailQueries } from './ContractDetailRegions';
 
 const fmtNum = (n: number) => new Intl.NumberFormat('vi-VN').format(Math.round(n || 0));
@@ -57,7 +59,10 @@ export function ContractInfoTab({
   // Tiền cọc
   const depTotal = contract.total_deposit || 0;
   const depPaid = contract.deposit_paid || 0;
-  const depLeft = contract.deposit_remaining ?? depTotal - depPaid;
+  const depLeft = unpaidDeposit({ ...contract, deposit_remaining: contract.deposit_remaining ?? depTotal - depPaid }, depositVouchers);
+  const terminated = contract.status === 'TERMINATED';
+  const canShowRemaining = !terminated || !queryStates || (queryStates.deposits.data !== undefined &&
+    deriveFinanceQueryState(queryStates.deposits).canRenderData);
 
   return (
     <>
@@ -128,24 +133,29 @@ export function ContractInfoTab({
         <div className="cd-card-h"><span className="cd-card-t"><Coins size={16} />Tiền cọc</span></div>
         <div className="cd-money">
           <div className="cd-money-row"><span>Tổng tiền cọc</span><b>{fmtNum(depTotal)} ₫</b></div>
-          <div className="cd-money-row"><span>Đã thu</span><b className="pos">{fmtNum(depPaid)} ₫</b></div>
-          <div className="cd-money-row total"><span>Còn lại</span><b style={{ color: depLeft > 0 ? '#d6453f' : 'var(--ink)' }}>{fmtNum(depLeft)} ₫</b></div>
+          <div className="cd-money-row"><span>{terminated ? 'Còn giữ' : 'Đã thu'}</span><b className="pos">{fmtNum(depPaid)} ₫</b></div>
+          {canShowRemaining && (
+            <div className="cd-money-row total"><span>Còn lại</span><b style={{ color: depLeft > 0 ? '#d6453f' : 'var(--ink)' }}>{fmtNum(depLeft)} ₫</b></div>
+          )}
         </div>
-        <div className={'cd-banner ' + (depLeft > 0 ? 'warn' : 'ok')}>
+        {!terminated && <div className={'cd-banner ' + (depLeft > 0 ? 'warn' : 'ok')}>
           {depLeft > 0 ? <AlertCircle size={15} /> : <CheckCircle size={15} />}
           {depLeft > 0 ? `Còn thiếu ${fmtNum(depLeft)}₫ tiền cọc` : 'Đã thu đủ tiền cọc'}
-        </div>
+        </div>}
         <ContractDetailRegion label="phiếu cọc của hợp đồng" queries={[queryStates?.deposits]} skeleton="lines" rows={2}>
         {depositVouchers.length > 0 && (
           <>
-            <div className="cd-rcpt-h">Phiếu thu cọc đã ghi nhận</div>
+            <div className="cd-rcpt-h">Lịch sử tiền cọc</div>
             {depositVouchers.map((r) => (
               <div className="cd-rcpt" key={r.id}>
                 <div className="cd-rcpt-l">
                   <span className="lrow-code">{r.code || r.id.slice(0, 8)}</span>
                   <span className="cd-rcpt-sub">{fmtDate(r.voucher_date)}{r.account?.name ? ` · ${r.account.name}` : ''}</span>
+                  <span className="cd-rcpt-sub">{depositVoucherLabel(r)}</span>
                 </div>
-                <span className="cd-rcpt-amt">{fmtNum(r.total_amount)} ₫</span>
+                {r.approval_status === 'APPROVED'
+                  ? <span className="cd-rcpt-amt">{fmtNum(r.deposit_amount)} ₫</span>
+                  : <span className="text-sm text-muted-foreground">{fmtNum(r.deposit_amount)} ₫ · Chưa tính</span>}
               </div>
             ))}
           </>

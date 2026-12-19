@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { todayISO } from "@/lib/collect";
 import type { SalAdjustment, SalAdvanceItem, SalManager } from "@/lib/managerSalary";
-import { profitDeductionsOf, profitOffsetFor, salaryProfitPayoutBlock, type SalaryPayoutChoice } from "@/lib/salaryProfit";
+import { profitDeductionsOf, profitOffsetFor, salaryProfitPayoutBlock, salaryVoucherTotal, type SalaryPayoutChoice } from "@/lib/salaryProfit";
 import type { EditableLine } from "./SalaryAmountEditDialog";
 import { INCOME_GROUP as GROUP, incomeItemsOf as itemsOf, type IncomeGroupKey as GroupKey, type IncomeItem as Item } from "./salaryIncomeItems";
 import type { PendingPayout } from "@/hooks/useSalaryFund";
@@ -144,6 +144,7 @@ function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, justPaid
     ? Math.max(0, m.calc.gross - advance - m.roomRent - m.calc.takehome)
     : chosen.reduce((s, i) => s + (i.paidElsewhere ?? 0), 0);
   // Chọn đủ mọi khoản ⇒ tiền chuyển = thực nhận − đã trả, đúng số của bảng lương cũ.
+  const rentOffset = salaryVoucherTotal(0, m.roomRentInvoice);
   const cash = lockedPay && m.calc
     ? Math.max(0, m.calc.takehome - m.paid)
     : Math.max(0, totalOb - advance - m.roomRent - paidOut - m.paid);
@@ -245,7 +246,17 @@ function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, justPaid
         {m.roomRent > 0 && (
           <div style={{ fontSize: 12, background: "hsl(var(--muted) / .5)", border: "1px solid hsl(var(--border))", borderRadius: 8, padding: "10px 12px" }}>
             <b>Trừ tiền phòng {salFmt(m.roomRent)}</b><br />
-            <span style={{ color: MUTED }}>{m.roomRentInvoice ? "Trừ thẳng vào hóa đơn phòng, không chuyển khoản phần này." : "Chưa có hóa đơn phòng tháng kế — trừ theo mức cố định trong cấu hình."}</span>
+            {m.roomRentInvoice ? (
+              <>
+                <span style={{ color: MUTED }}>Dư nợ hóa đơn {salFmt(m.roomRentInvoice.remaining)} · Dự kiến cấn {salFmt(rentOffset)}</span>
+                {m.roomRent > rentOffset && (
+                  <div role="note" style={{ color: "hsl(var(--status-warning-fg))", marginTop: 6 }}>
+                    Khoản trừ lương cao hơn số có thể cấn {salFmt(m.roomRent - rentOffset)}.
+                    Kiểm tra người đã nộp và khoản bù trước khi chi.
+                  </div>
+                )}
+              </>
+            ) : <span style={{ color: MUTED }}>Chưa có hóa đơn phòng tháng kế — trừ theo mức cố định trong cấu hình.</span>}
           </div>
         )}
         <div {...feedback.field("amount")} tabIndex={-1} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderTop: "2px solid hsl(var(--border))", paddingTop: 10 }}>

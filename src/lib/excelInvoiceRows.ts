@@ -1,3 +1,4 @@
+import { previousDebtSourceTotal } from './previousDebtSourceTotal';
 // Pure transform cho ExcelInvoiceDialog (Phase 9C) — TRÍCH NGUYÊN VĂN logic
 // inline cũ của dialog, không đổi công thức. Characterization test:
 // src/lib/__tests__/excelInvoiceRows.test.ts (chốt hành vi trước khi di chuyển).
@@ -109,36 +110,7 @@ export interface RawOldInvoice {
 // ── 1. Đơn giá mặc định theo toà (từ building_services đang BẬT) ─────────────
 // Chỉ xét dịch vụ is_active — tránh bug nhiều dịch vụ điện cùng tên ghi đè nhau
 // và lấy phải cái đã tắt.
-export function resolveBuildingDefaults(
-  bldSvc: Array<{
-    is_active?: boolean;
-    service_id: string;
-    unit_price_override?: number | null;
-    service?: { name?: string | null; unit_price?: number | null } | null;
-  }> | null | undefined,
-): BuildingPriceDefaults {
-  let elec = 3500;
-  let water = 100000;
-  let pdv = 150000;
-  let elecServiceId: string | null = null;
-  let waterServiceId: string | null = null;
-  let pdvServiceId: string | null = null;
-  for (const bs of (bldSvc ?? []).filter((b) => b.is_active)) {
-    const name = bs.service?.name?.toLowerCase() ?? "";
-    const price = bs.unit_price_override ?? bs.service?.unit_price ?? 0;
-    if (name.includes("điện")) {
-      elec = Number(price) || elec;
-      elecServiceId = bs.service_id;
-    } else if (name.includes("nước")) {
-      water = Number(price) || water;
-      waterServiceId = bs.service_id;
-    } else if (name.includes("dịch vụ") || name.includes("phí")) {
-      pdv = Number(price) || pdv;
-      pdvServiceId = bs.service_id;
-    }
-  }
-  return { elec, water, pdv, elecServiceId, waterServiceId, pdvServiceId };
-}
+export { resolveBuildingDefaults } from './buildingPriceDefaults';
 
 // ── 2. Gom HĐ theo phòng: 1 phòng 1 HĐ (dữ liệu lỗi >1 HĐ ACTIVE → giữ HĐ
 // mới nhất theo start_date desc, tie-break created_at desc) ──────────────────
@@ -419,25 +391,7 @@ export function excelExtraChargeError(r: Pick<ExcelRowData, "extra_amount" | "ex
   return undefined;
 }
 
-const DEBT_SOURCE_AMOUNT_TEXT = /^[-+]?[0-9]+([.][0-9]+)?$/;
-/**
- * Tổng nguồn nợ cũ theo ĐÚNG `app_private.invoice_component_basis_v1` (migration 20261112120719): chỉ cộng nguồn
- * `invoice`/`deposit`; nguồn có loại khác, số tiền không phải số hoặc âm là không hợp lệ (trả null). Số JSON hữu hạn luôn
- * thành số ở máy chủ; chuỗi phải đúng dạng số thập phân. Nguồn thiếu loại không hỏng nhưng không được cộng (như máy chủ).
- */
-export function previousDebtSourceTotal(sources: readonly unknown[]): number | null {
-  let total = 0;
-  for (const source of sources) {
-    if (!source || typeof source !== "object" || Array.isArray(source)) return null;
-    const { type, amount } = source as { type?: unknown; amount?: unknown };
-    const value = typeof amount === "number" ? (Number.isFinite(amount) ? amount : null)
-      : typeof amount === "string" && DEBT_SOURCE_AMOUNT_TEXT.test(amount) ? Number(amount) : null;
-    const kind = type == null ? null : typeof type === "string" ? type : JSON.stringify(type);
-    if (value === null || value < 0 || (kind !== null && kind !== "invoice" && kind !== "deposit")) return null;
-    if (kind !== null) total += value;
-  }
-  return total;
-}
+export { previousDebtSourceTotal };
 
 /**
  * Nợ cũ gửi đi phải khớp nguồn gửi đi (sai số dưới 0,01), không thì máy chủ ghi hoá đơn với cơ cấu bất thường

@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-19T11:23:28.588Z",
+  "generatedAt": "2026-12-19T16:21:25.355Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1060,
-    "unknown": 84,
+    "unknown": 89,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15713,6 +15713,71 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-19T11:22:21.741Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219151943_chot_no_thanh_ly_khong_lap_nguon.sql",
+      "version": "20261219151943",
+      "name": "chot_no_thanh_ly_khong_lap_nguon",
+      "scheme": "timestamp14",
+      "sha256": "2150d3ce8a42eaab60ed54aa7f6741b8d0ff1987a8b02f50b7196cd1d78c9355",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219152338_ly_do_hoan_va_ngay_han_hoa_don.sql",
+      "version": "20261219152338",
+      "name": "ly_do_hoan_va_ngay_han_hoa_don",
+      "scheme": "timestamp14",
+      "sha256": "e9bf562095d00d1e3823f730ba1430ddbd10d97f96022b0ff0f4d1f44bbf0b2a",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.reserve_invoice_refund_with_reason_v2"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219152545_bao_tra_va_khach_hen.sql",
+      "version": "20261219152545",
+      "name": "bao_tra_va_khach_hen",
+      "scheme": "timestamp14",
+      "sha256": "4bf1230574ea9aea9191ecc5c06bfaffd899219ac8254057eee8ea8b81d1dbe1",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.assert_notice_before_paid_hold_v1",
+        "function:app_private.validate_lead_room_building_v1",
+        "policy:public.leads.leads_update_live_rows",
+        "trigger:public.leads.check_lead_room_building"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219152558_so_ngay_phieu_con_nguon_va_nhat_ky_tai_san.sql",
+      "version": "20261219152558",
+      "name": "so_ngay_phieu_con_nguon_va_nhat_ky_tai_san",
+      "scheme": "timestamp14",
+      "sha256": "6db805877ee1ae54c3f122402f9b63ebb650e2afb9f7e6531dc1c4600dc5c5f2",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.staff_period_review_set_v2",
+        "function:app_private.asset_movement_validate_v1",
+        "trigger:public.asset_movements.z90_asset_movement_validate"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219153034_bo_nhap_khoi_thu_tien.sql",
+      "version": "20261219153034",
+      "name": "bo_nhap_khoi_thu_tien",
+      "scheme": "timestamp14",
+      "sha256": "410b27aa59ee519112e81f857a4da273a85b4c81fbb7e51c4a78b602abca6134",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
       ]
     },
     {

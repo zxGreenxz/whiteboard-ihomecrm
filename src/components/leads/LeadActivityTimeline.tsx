@@ -2,8 +2,7 @@ import {QueryRegion} from '@/components/errors/QueryRegion';
 import {recordWriteMessage} from '@/lib/recordWriteOutcome';
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import { useRef, useState } from "react";
-import { format } from "date-fns";
-import { vi } from "date-fns/locale";
+import { appointmentInstant, appointmentLabel } from "@/lib/leadAppointment";
 import {
   Phone,
   Mail,
@@ -84,7 +83,7 @@ export function LeadActivityTimeline({ leadId }: LeadActivityTimelineProps) {
     if(scheduledAt && !Number.isFinite(Date.parse(scheduledAt))){setFailure('Nhập lịch hẹn hợp lệ.');root.current?.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.focus();return;}
     busy.current=true;
     try{
-      await createActivity.mutateAsync({lead_id:leadId,activity_type:activityType,description:description || null,notes:notes || null,scheduled_at:scheduledAt || null,completed_at:scheduledAt ? null : new Date().toISOString()});
+      await createActivity.mutateAsync({lead_id:leadId,activity_type:activityType,description:description || null,notes:notes || null,scheduled_at:appointmentInstant(scheduledAt),completed_at:scheduledAt ? null : new Date().toISOString()});
       setAddDialogOpen(false);setDescription('');setNotes('');setScheduledAt('');setActivityType('NOTE');setFailure('');
     }catch(error){setFailure(recordWriteMessage(error,'thêm hoạt động khách hẹn'));}
     finally{busy.current=false;}
@@ -174,10 +173,11 @@ export function LeadActivityTimeline({ leadId }: LeadActivityTimelineProps) {
                               "{activity.notes}"
                             </p>
                           )}
+                          {activity.scheduled_at && <p className="mt-1 text-sm font-medium">
+                            Hẹn {appointmentLabel(activity.scheduled_at)}
+                          </p>}
                           <p className="text-xs text-muted-foreground mt-1">
-                            {format(new Date(activity.created_at), "dd/MM/yyyy HH:mm", {
-                              locale: vi,
-                            })}
+                            Tạo lúc {appointmentLabel(activity.created_at)}
                           </p>
                         </div>
                         <Button
