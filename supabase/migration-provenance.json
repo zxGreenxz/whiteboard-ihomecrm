@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-19T11:23:28.588Z",
+  "generatedAt": "2026-12-19T16:31:56.134Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1060,
-    "unknown": 84,
+    "unknown": 86,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15713,6 +15713,34 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-19T11:22:21.741Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql",
+      "version": "20261219153054",
+      "name": "hermes_web_actions_v1",
+      "scheme": "timestamp14",
+      "sha256": "69a71f7569a374d20f3a8699590705d51b927f0aff568475a7ed15c5d4ccf2c8",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.hermes_web_catalog_v1",
+        "function:app_private.hermes_directory_apply_v1",
+        "function:app_private.hermes_operations_apply_v1",
+        "function:app_private.hermes_property_apply_v1",
+        "function:app_private.hermes_building_apply_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219153814_hermes_web_actions_activation_v1.sql",
+      "version": "20261219153814",
+      "name": "hermes_web_actions_activation_v1",
+      "scheme": "timestamp14",
+      "sha256": "2a95cb8fcf030348d0ff088b19d8379ff9b05a4396a156e4da2662a93142ec84",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
       ]
     },
     {

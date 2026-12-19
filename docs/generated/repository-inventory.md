@@ -14,8 +14,8 @@ Một test đọc `src/App.tsx` rồi khẳng định trên VĂN BẢN của nó
 nó kiểm cách viết. Refactor không đổi hành vi vẫn làm nó đỏ; và refactor CÓ đổi hành
 vi vẫn để nó xanh nếu chuỗi được tìm còn nguyên.
 
-- **2149** file test, **545** file đọc file bằng fs (1489 lời gọi)
-- **649** lời gọi **KHÔNG phân loại được** — đường dẫn dựng lúc chạy.
+- **2162** file test, **555** file đọc file bằng fs (1499 lời gọi)
+- **659** lời gọi **KHÔNG phân loại được** — đường dẫn dựng lúc chạy.
   Đây là giới hạn của phép đo, không phải "không có gì". Bộ kiểm kê không dùng AST
   (để chạy được ở mọi runner không cần parser TypeScript), nên nó phải nói ra chỗ mình mù.
 

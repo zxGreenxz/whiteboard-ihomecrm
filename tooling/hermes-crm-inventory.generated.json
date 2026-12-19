@@ -92,7 +92,7 @@
     },
     {
       "path": "src/copilot/safeControls.ts",
-      "sha256": "beadb0dcb0e7cd811dc39eeb2402c69eee700e45c92143da0c694f396bab1a8d"
+      "sha256": "adee09af0a66d990169ec742b84c64651a514dee888521711acdd39f6bf56b27"
     },
     {
       "path": "src/copilot/safetyGuard.ts",
@@ -20388,7 +20388,7 @@
         "id": "safe_click",
         "source": {
           "path": "src/copilot/safeControls.ts",
-          "line": 268
+          "line": 275
         },
         "operation": "click",
         "disposition": "retain_ui",
@@ -20401,7 +20401,7 @@
           "declaration": {
             "source": {
               "path": "src/copilot/safeControls.ts",
-              "line": 268
+              "line": 275
             },
             "expression": "clickSchema"
           },
@@ -20431,7 +20431,7 @@
           "kind": "DOM mutation acknowledgement",
           "source": {
             "path": "src/copilot/safeControls.ts",
-            "line": 268
+            "line": 275
           }
         },
         "consent": {
@@ -20466,7 +20466,7 @@
         "id": "safe_input",
         "source": {
           "path": "src/copilot/safeControls.ts",
-          "line": 269
+          "line": 276
         },
         "operation": "input",
         "disposition": "retain_ui",
@@ -20479,7 +20479,7 @@
           "declaration": {
             "source": {
               "path": "src/copilot/safeControls.ts",
-              "line": 269
+              "line": 276
             },
             "expression": "inputSchema"
           },
@@ -20517,7 +20517,7 @@
           "kind": "DOM mutation acknowledgement",
           "source": {
             "path": "src/copilot/safeControls.ts",
-            "line": 269
+            "line": 276
           }
         },
         "consent": {
@@ -20552,7 +20552,7 @@
         "id": "safe_select",
         "source": {
           "path": "src/copilot/safeControls.ts",
-          "line": 270
+          "line": 277
         },
         "operation": "select",
         "disposition": "retain_ui",
@@ -20565,7 +20565,7 @@
           "declaration": {
             "source": {
               "path": "src/copilot/safeControls.ts",
-              "line": 270
+              "line": 277
             },
             "expression": "inputSchema"
           },
@@ -20603,7 +20603,7 @@
           "kind": "DOM mutation acknowledgement",
           "source": {
             "path": "src/copilot/safeControls.ts",
-            "line": 270
+            "line": 277
           }
         },
         "consent": {

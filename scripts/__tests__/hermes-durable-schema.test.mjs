@@ -1006,6 +1006,9 @@ function securityContract(sql = all, registry = functions) {
       // R2d (20261021063452): the fast reader's DEFINER count, reachable only through its bound OID (no app_private USAGE).
       'app_private.hermes_customers_without_contract_v1(uuid,uuid[],uuid[])',
       // Shared write foundation: SQL-standard INVOKER wrappers bind these app_private OIDs at creation (no app_private USAGE).
+      'app_private.hermes_web_action_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
+      'public.hermes_web_action_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
+      'app_private.hermes_forms_read_v1(jsonb,text,text)', 'public.hermes_web_read_v1(jsonb,text,text)', 'public.hermes_web_capabilities_v1(uuid)', 'public.hermes_connection_context_v11(uuid)', 'public.hermes_connection_options_v11(uuid)', 'public.hermes_org_policy_options_v11(uuid)',
       ...WRITE_FOUNDATION_CALLER, ...CONTRACT_ACTION_CALLER, ...TASK_ACTION_CALLER, ...LEARNING_ACTION_CALLER, guestPage, readyRoomWriter, ...saleCompanyCaller])],
     ['hermes_store_executor', new Set([...STORE.map(name => `app_private.hermes_store_${name}_v1(jsonb)`),
       ...['hermes_zalo_provisioning_v1', 'hermes_zalo_provisioning_work_v1', 'hermes_zalo_provisioning_ack_v1'].map(name => `app_private.${name}(jsonb)`)])],
@@ -1302,9 +1305,9 @@ test('all reviewed forward migrations and their latest definitions remain covere
   // ai, 4 RPC DEFINER chỉ authenticated; bước trang Bài học dựng lại, thân 20261111015658 thành ghim superseded; lõi quyết định dựng lại,
   // thân 20261031041523 thành ghim superseded). File bật 20261205164035 chỉ có khối DO dữ liệu, không khai hàm nào.
   // Bot Zalo Đợt 4 (09/12): phiếu chi lẻ kèm ảnh 20261209145315 (+1 file, +2 tên mới: bước DEFINER + vỏ INVOKER, không thay thân nào).
-  assert.equal(paths.length, 79);
-  assert.equal(FORWARD_FUNCTIONS.length, 173);
-  assert.equal(FORWARD_BY_NAME.size, 173, 'one live definition per reviewed name');
+  assert.equal(paths.length, 80);
+  assert.equal(FORWARD_FUNCTIONS.length, 195);
+  assert.equal(FORWARD_BY_NAME.size, 195, 'one live definition per reviewed name');
   const version = path => path.slice('supabase/migrations/'.length, 'supabase/migrations/'.length + 14);
   for (const item of FORWARD_SUPERSEDED) {
     const live = FORWARD_BY_NAME.get(item.name);

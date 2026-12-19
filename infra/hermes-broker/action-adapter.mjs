@@ -1,3 +1,4 @@
+import { WEB_ORG_READ_KEYS, canReadWeb, isWebRead, webSearch } from './web-read.mjs';
 // Adapter SQL của thao tác ghi dùng chung (Đợt 1 nền chung, Mốc 6; NEN-CHUNG-THAO-TAC-GHI.md mục 9, 11). Cùng khuôn với
 // expense-action-adapter.mjs: transport bound-user-rpc (JWT người dùng, chỉ các tên RPC đã khai), lớp quyền mở rộng
 // (capabilities ⇒ khoá Action + phạm vi toà), cổng prepare/finalize của bound-user-operation.
@@ -37,6 +38,10 @@ export function actionRequest(catalog, operation, request) {
   const bad = () => { throw new TypeError('invalid_action_request'); };
   if (!plain(request) || request.op !== operation) bad();
   if (operation === 'status') { if (!domainExact(request, ['op', 'requestId']) || !UUID.test(request.requestId)) bad(); return request; }
+  if (isWebRead(operation) && catalog.rpcs?.includes('hermes_web_action_v1')) {
+    if (!domainExact(request, ['op', 'search']) || !webSearch(operation, request.search)) bad();
+    return request;
+  }
   if (operation !== 'run') bad();
   const apply = request.phase === 'apply';
   if (!domainExact(request, apply ? ['op', 'action', 'phase', 'requestId', 'params', 'resolved', 'basis'] : ['op', 'action', 'phase', 'requestId', 'params']) ||
@@ -48,11 +53,22 @@ export function actionRequest(catalog, operation, request) {
 export function createActionReads({ catalog, voucherPhotos, statementOrders, ...options } = {}) {
   if (!catalog || !Array.isArray(catalog.rpcs)) throw new TypeError('invalid_action_reads');
   const createPhotos = typeof catalog.get === 'function' && catalog.get('expense.create') !== null ? [EXPENSE_CREATE_PHOTOS_RPC] : [];
-  const rpc = createBoundUserRpcTransport({ ...options, allowedNames: [...ACTION_RPCS, ...catalog.rpcs, ...createPhotos] });
+  const capabilitiesRpc = catalog.rpcs.includes('hermes_web_action_v1') ? 'hermes_web_capabilities_v1' : 'hermes_action_capabilities_v1';
+  const rpc = createBoundUserRpcTransport({ ...options, allowedNames: [...new Set([...ACTION_RPCS, capabilitiesRpc]), ...catalog.rpcs, ...createPhotos, ...(capabilitiesRpc === 'hermes_web_capabilities_v1' ? ['hermes_web_read_v1'] : [])] });
   return Object.freeze({
     async capabilities({ accessToken, organizationId }, callOptions) {
       if (!domainId(organizationId)) fail('invalid_request');
-      return rpc('hermes_action_capabilities_v1', accessToken, { p_organization_id: organizationId }, callOptions, { optional: true });
+      const args = { p_organization_id: organizationId };
+      const result = await rpc(capabilitiesRpc, accessToken, args, callOptions, { optional: true });
+      if (result !== null || capabilitiesRpc !== 'hermes_web_capabilities_v1') return result;
+      // Only exact PGRST202 negotiates v1. Suppress web actions even if the
+      // registry has been activated while the new projection is unavailable.
+      const prior = await rpc('hermes_action_capabilities_v1', accessToken, args, callOptions, { optional: true });
+      if (!plain(prior?.actions) || !plain(prior.permissions)) return prior;
+      const rows = Object.entries(prior.actions);
+      const excluded = new Set([...WEB_ORG_READ_KEYS, ...rows.filter(([id]) => id.startsWith('web_')).map(([, entry]) => entry?.capability)]);
+      return { ...prior, actions: Object.fromEntries(rows.filter(([id]) => !id.startsWith('web_'))),
+        permissions: Object.fromEntries(Object.entries(prior.permissions).filter(([key]) => !excluded.has(key))) };
     },
     async execute(operation, value, callOptions) {
       if (!domainExact(value, ['accessToken', 'binding', 'input']) || !domainExact(value.binding, BINDING_KEYS) || !domainId(value.binding.connectionId) ||
@@ -60,6 +76,8 @@ export function createActionReads({ catalog, voucherPhotos, statementOrders, ...
           ['expectedEpoch', 'expectedAuthorizationVersion', 'expectedSessionRevision'].some(key => !positive(value.binding[key])) ||
           !(value.binding.expectedPolicyVersion === 0 || positive(value.binding.expectedPolicyVersion))) fail('invalid_request');
       let input; try { input = actionRequest(catalog, operation, value.input); } catch { fail('invalid_request'); }
+      if (isWebRead(operation)) return rpc('hermes_web_read_v1', value.accessToken,
+        { p_binding: value.binding, p_permission: operation, p_search: input.search }, callOptions, { action: true, write: false });
       if (operation === 'status') return rpc('hermes_action_status_v1', value.accessToken, { p_binding: value.binding, p_request_id: input.requestId }, callOptions, { action: true });
       const args = { p_binding: value.binding, p_action: input.action, p_phase: input.phase,
         p_request_id: input.requestId, p_params: input.params, p_resolved: input.resolved ?? null, p_expected_basis: input.basis ?? null };
@@ -195,8 +213,9 @@ export function createActionAuth({ baseAuth, reads, catalog, live, borrowedKeys 
         cap.organizationId !== input.organizationId || cap.userId !== input.userId || cap.membershipId !== current.membership.membershipId ||
         cap.authorizationVersion !== current.membership.authorizationVersion || cap.isSuperadmin !== current.isSuperadmin ||
         !(cap.policyVersion === 0 || positive(cap.policyVersion)) || !plain(cap.permissions) || !plain(cap.actions)) fail('context_changed');
-    const granted = [], ceilings = [], scopes = {};
-    for (const key of KEYS) {
+    const granted = [], ceilings = [], scopes = {}, read = [], readCeilings = [];
+    const web = catalog.rpcs?.includes('hermes_web_action_v1');
+    for (const key of web ? [...KEYS, ...WEB_ORG_READ_KEYS] : KEYS) {
       // Khoá danh mục biết mà SQL chưa khai (bản migration cũ hơn) ⇒ không cấp.
       if (!Object.hasOwn(cap.permissions, key)) continue;
       const permission = cap.permissions[key];
@@ -204,12 +223,18 @@ export function createActionAuth({ baseAuth, reads, catalog, live, borrowedKeys 
           permission.allowed && !permission.companyEnabled || !Array.isArray(permission.buildingIds) || permission.buildingIds.length > 256 ||
           permission.buildingIds.some(value => !domainId(value)) || new Set(permission.buildingIds).size !== permission.buildingIds.length ||
           !permission.allowed && permission.buildingIds.length) fail('context_changed');
+      if (WEB_ORG_READ_KEYS.includes(key)) {
+        if (permission.buildingIds.length || current.permissions.read.includes(key) || current.companyCeilings.read.includes(key)) fail('context_changed');
+        if (permission.companyEnabled) readCeilings.push(key);
+        if (permission.allowed) { read.push(key); scopes[key] = { buildingIds: [], cashbookIds: [] }; }
+        continue;
+      }
       if (permission.companyEnabled) ceilings.push(key);
       if (permission.allowed) { granted.push(key); scopes[key] = { buildingIds: [...permission.buildingIds], cashbookIds: [] }; }
     }
     live?.observe(cap.actions);
-    return { ...current, permissions: { ...current.permissions, action: [...current.permissions.action, ...granted] },
-      companyCeilings: { ...current.companyCeilings, action: [...current.companyCeilings.action, ...ceilings] },
+    return { ...current, permissions: { ...current.permissions, read: [...current.permissions.read, ...read], action: [...current.permissions.action, ...granted] },
+      companyCeilings: { ...current.companyCeilings, read: [...current.companyCeilings.read, ...readCeilings], action: [...current.companyCeilings.action, ...ceilings] },
       scopesByPermission: { ...current.scopesByPermission, ...scopes }, epoch: createHash('sha256').update(JSON.stringify({ base: current.epoch, cap })).digest('hex') };
   } });
 }
@@ -218,10 +243,11 @@ export function createActionAuth({ baseAuth, reads, catalog, live, borrowedKeys 
 export function createActionService({ authority, connectionStore, crypto, auth, supabase, dependencyScope, fetch, clock = Date.now, catalog, voucherPhotos, statementOrders } = {}) {
   const reads = createActionReads({ ...supabase, dependencyScope, fetch, catalog, voucherPhotos, statementOrders });
   const service = createBoundUserOperationService({ authority, connectionStore, crypto, auth, reads, clock,
-    mayUse: (effective, operation) => ['run', 'status'].includes(operation) && catalog.any(effective),
+    mayUse: (effective, operation) => isWebRead(operation) ? canReadWeb(effective.read,operation)
+      : ['run', 'status'].includes(operation) && catalog.any(effective),
     validateInput: (operation, request) => actionRequest(catalog, operation, request),
     // Khuôn chi tiết của kết quả do action-runtime.mjs kiểm; ở đây chỉ chặn thứ không phải object dữ liệu.
-    validateResult: (_operation, result) => { if (!plain(result) || typeof result.kind !== 'string') throw new TypeError('invalid_action_result'); return result; } });
+    validateResult: (operation, result) => { if (!plain(result) || (!isWebRead(operation) && typeof result.kind !== 'string')) throw new TypeError('invalid_action_result'); return result; } });
   return Object.freeze({
     prepareAction: (token, request, options) => service.prepare(token, request?.op, request, options),
     finalizeAction: (token, receipt, options) => service.finalize(token, receipt, options),

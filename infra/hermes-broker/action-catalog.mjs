@@ -7,9 +7,11 @@
 import { ACTION_INPUT_REASONS, ACTION_REASON_CODES } from './action-reasons.mjs';
 import { HERMES_ACTION_CAPABILITIES } from './capability-contract.mjs';
 import { CONSENT_HINT, consentRequired } from './consent-guard.mjs';
+import { webDependenciesGranted } from './web-access.mjs';
+import { WEB_ACTION_PAGES } from './web-action-spec.mjs';
 
 // learning (đợt 3 học có kiểm duyệt, learning-action-contract.mjs): trang chỉ nạp khi host bật actionPages ["learning"].
-export const ACTION_PAGES = Object.freeze(['expense', 'invoice', 'contract', 'task', 'learning', 'probe']);
+export const ACTION_PAGES = Object.freeze(['expense', 'invoice', 'contract', 'task', 'learning', 'probe', ...WEB_ACTION_PAGES]);
 // money / irreversible: sàn xác nhận nằm trong mã (D2) — cấu hình chỉ siết được. reversible: theo chính sách DB, TRỪ thao tác
 // khai `confirm: 'always'` (sàn xem trước + lời đồng ý trong mã cho riêng thao tác đó — vd contract.room_lock; chính sách DB không nới được).
 export const ACTION_CLASSES = Object.freeze(['money', 'irreversible', 'reversible']);
@@ -50,6 +52,7 @@ const hintOf = (custom, fallback) => {
   return custom;
 };
 export const param = Object.freeze({
+  uuid: ({ optional = false, hint } = {}) => spec('uuid', optional, hintOf(hint, 'UUID đã tra trong CRM')),
   text: (min, max, { optional = false, hint } = {}) => {
     if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 1 || max < min || max > 4000) fail();
     return spec('text', optional, hintOf(hint, `chữ ${min}–${max} ký tự`), { min, max });
@@ -108,7 +111,7 @@ export const param = Object.freeze({
     return spec('list', optional, `danh sách ${min}–${max} mục, mỗi mục ${item.hint}`, { item, min, max, ...(overflow ? { overflow } : {}), ...(unique ? { unique } : {}) });
   },
 });
-const KINDS = Object.freeze(['text', 'name', 'int', 'vnd', 'date', 'month', 'time', 'oneOf', 'bool', 'attachments', 'list', 'record']);
+const KINDS = Object.freeze(['text', 'name', 'int', 'vnd', 'date', 'month', 'time', 'oneOf', 'bool', 'uuid', 'attachments', 'list', 'record']);
 
 /** Khai một thao tác. reasons = lý do riêng của trang (phải có trong danh sách đóng action-reasons.mjs).
  * confirm: 'always' (chỉ nhận cho class reversible) = sàn xác nhận trong mã: lượt gọi không token luôn chạy phase preview, không bao
@@ -162,7 +165,7 @@ export function createActionCatalog(actions, { keys = HERMES_ACTION_CAPABILITIES
   const ids = Object.freeze(Object.keys(byId));
   const actionKeys = Object.freeze([...new Set(ids.map(id => byId[id].key))].sort());
   const get = id => typeof id === 'string' && Object.hasOwn(byId, id) ? byId[id] : null;
-  const granted = (effective, action) => Array.isArray(effective?.action) && effective.action.includes(action.key);
+  const granted = (effective, action) => Array.isArray(effective?.action) && effective.action.includes(action.key) && webDependenciesGranted(effective, action.id);
   return Object.freeze({
     actions: byId, ids, keys: actionKeys, get,
     get empty() { return ids.length === 0; },
@@ -193,6 +196,8 @@ const integerOf = value => typeof value === 'string' && /^\d{1,16}$/.test(value.
 
 function checkValue(spec, raw) {
   switch (spec.kind) {
+    case 'uuid': return typeof raw === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(raw)
+      ? raw.toLowerCase() : undefined;
     case 'text': case 'name': {
       if (typeof raw !== 'string') return undefined;
       const value = raw.trim();

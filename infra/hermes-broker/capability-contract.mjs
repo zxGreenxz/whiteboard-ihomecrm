@@ -1,3 +1,4 @@
+import { WEB_ORG_READ_KEYS } from './web-read.mjs';
 import { ZALO_DEPOSIT_KEY } from './zalo-deposit-contract.mjs';
 import { TASK_ACTION } from './task-contract.mjs';
 import { ROOM_PASS_ACTION } from './room-pass-contract.mjs';
@@ -6,6 +7,7 @@ import { CUSTOMER_ACTIONS } from './customer-action-contract.mjs';
 import { SALE_ACTIONS, SALE_DEPOSIT_RECEIPT_KEY } from './sale-action-contract.mjs';
 import { SALE_POLICY_CAPABILITIES } from './sale-policy-contract.mjs';
 import { W2_READ_KEYS } from './wave2-registry.mjs';
+import { WEB_ACTIONS_SPEC } from './web-action-spec.mjs';
 // Implemented CRM capabilities only. This is a mode/resource contract, never a
 // role grant map. Current grants come exclusively from the CRM resolver; the
 // durable authority intersects them with the persisted Hermes overlay.
@@ -71,7 +73,13 @@ const BEFORE_W2 = Object.freeze({
 // Một khoá chỉ có một mode/resource: khoá đợt 2 trùng khoá đã khai ⇒ lỗi khi nạp module.
 const duplicate = Object.keys(W2_READ_KEYS).find(key => Object.hasOwn(BEFORE_W2, key));
 if (duplicate) throw new TypeError(`hermes_capability_duplicate:${duplicate}`);
-export const HERMES_CAPABILITIES = Object.freeze({ ...BEFORE_W2,
+// The legacy Sale deposits.edit grant cannot authorize a schedule change.
+const webActions = Object.fromEntries(WEB_ACTIONS_SPEC.map(({ key: id, scope }) => {
+  if (Object.hasOwn(W2_READ_KEYS, id) || Object.hasOwn(BEFORE_W2, id)) throw new TypeError('web_action_collision');
+  return [id, Object.freeze({ mode: 'action', resource: scope })];
+}));
+export const HERMES_CAPABILITIES = Object.freeze({ ...webActions, ...BEFORE_W2,
+  ...Object.fromEntries(WEB_ORG_READ_KEYS.map(key => [key, Object.freeze({ mode: 'read', resource: 'organization_scope' })])),
   ...Object.fromEntries(Object.entries(W2_READ_KEYS).map(([key, resource]) => [key, Object.freeze({ mode: 'read', resource })])) });
 export const HERMES_READ_CAPABILITIES = Object.freeze(Object.keys(HERMES_CAPABILITIES).filter(key => HERMES_CAPABILITIES[key].mode === 'read'));
 export const HERMES_ACTION_CAPABILITIES = Object.freeze(Object.keys(HERMES_CAPABILITIES).filter(key => HERMES_CAPABILITIES[key].mode === 'action'));
