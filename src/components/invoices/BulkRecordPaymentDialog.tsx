@@ -60,7 +60,7 @@ import { changeAccountOptions, ownChangeAccountName } from '@/lib/changeAccounts
 import { collectionClock, findRecentDuplicateCollection } from '@/lib/duplicateCollection';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
-import { uploadReceiptToStorage } from '@/lib/receiptUpload';
+import { uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
 import { startCollectionTiming } from '@/lib/collectionTiming';
 import {
   useBulkRecordPayment,
@@ -402,12 +402,9 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
 
   const handleFileSelect = (idx: number, file: File | null) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      toast({ variant: 'destructive', title: 'Chỉ chấp nhận file ảnh' });
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      toast({ variant: 'destructive', title: 'File quá 5MB' });
+    const invalid = validateReceiptFile(file);
+    if (invalid) {
+      toast({ variant: 'destructive', title: invalid });
       return;
     }
     const previewUrl = URL.createObjectURL(file);

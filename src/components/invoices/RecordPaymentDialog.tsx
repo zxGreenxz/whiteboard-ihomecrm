@@ -54,7 +54,7 @@ import { duplicateCollectionQuestion, findRecentDuplicateCollection } from '@/li
 import { useAuth } from '@/hooks/useAuth';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import { DollarSign, CheckCircle, Upload, X, Image, Loader2, Plus, Minus } from 'lucide-react';
-import { uploadReceiptToStorage } from '@/lib/receiptUpload';
+import { uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
 import { startCollectionTiming } from '@/lib/collectionTiming';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
@@ -388,12 +388,9 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   };
 
   const acceptReceiptFile = (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      alert('Vui lòng chọn file ảnh (jpg, png, gif...)');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      alert('Kích thước file không được vượt quá 5MB');
+    const invalid = validateReceiptFile(file);
+    if (invalid) {
+      alert(invalid);
       return;
     }
     setReceiptImage(file);
@@ -1192,7 +1189,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                   Click để chọn ảnh, kéo thả hoặc Ctrl+V để dán
                 </p>
                 <p className="text-xs text-gray-400 mt-1">
-                  Hỗ trợ: JPG, PNG, GIF (tối đa 5MB)
+                  Ảnh tối đa 5MB sau khi nén
                 </p>
               </div>
             ) : (

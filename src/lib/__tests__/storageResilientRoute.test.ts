@@ -2,12 +2,13 @@
 // chập chờn thay cho lệnh storage-js một phát. Kiểm chỗ nối: đúng đường, đúng khoá
 // sau nén, lỗi huỷ không bị bọc thành lỗi giao dịch, quá hạn sau khi đã tự tải lại
 // thì mời tải lại (không bảo "đừng tải lại"), và 5 MB tính SAU khi nén.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ resilient: vi.fn(), storageUpload: vi.fn() }));
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'u' } } } }) },
     storage: {
       from: () => ({
         upload: h.storageUpload,
@@ -20,8 +21,10 @@ vi.mock('../signedUrlBatcher', () => ({ createSignedUrlBatched: vi.fn() }));
 vi.mock('../storage/r2Client', () => ({ uploadToR2: vi.fn(), signR2: vi.fn() }));
 vi.mock('../storage/resilientUpload', () => ({ uploadResilient: h.resilient }));
 // Ảnh nhỏ (dưới mức bỏ qua) nên không qua bước nén — chỉ kiểm phần đi đường tải.
-vi.mock('../imageCompress', () => ({ compressImage: async (f: File) => f }));
+vi.mock('../imageCompress', async importOriginal => ({ ...await importOriginal<typeof import('../imageCompress')>(), compressImage: async (f: File) => f }));
 
+import { uploadIdImagesFromUrls } from '../customerExcelHelpers';
+import { validateReceiptFile, uploadReceiptToStorage } from '../receiptUpload';
 import { uploadFileDetailed } from '../storage';
 import { FinancialWorkflowError } from '../financialWorkflowError';
 import { UploadTimeoutError, UploadTooLargeError } from '../uploadDeadline';
@@ -42,13 +45,13 @@ describe('uploadFileDetailed — đường chịu mạng chập chờn', () => {
       resilient: { signal },
     });
     expect(h.storageUpload).not.toHaveBeenCalled();
-    expect(h.resilient).toHaveBeenCalledWith('income-expense-attachments', 'u/k-bill.png', expect.any(File), { signal });
+    expect(h.resilient).toHaveBeenCalledWith('income-expense-attachments', 'u/k-bill.png', expect.any(File), { signal, patient: true });
     expect(out).toMatchObject({ url: 'https://kho.test/public/u/k-bill.png', path: 'u/k-bill.png', stats: { attempts: 2, uploadMs: 640 } });
   });
 
   // 04/12/2026: ảnh giấy tờ gửi nguyên byte (hồ sơ tạm trú, CCCD) nặng hơn ảnh đã nén nhiều lần;
   // trên mạng 20–190 KB/giây phải đi đường không cắt lượt còn nhích byte.
-  it('ảnh giấy tờ gửi nguyên byte (`identity-original`) đi đường kiên nhẫn; ảnh đã nén thì đi đường thường', async () => {
+  it('ảnh giấy tờ gửi nguyên byte (`identity-original`) đi đường kiên nhẫn; ảnh đã nén cũng chờ được phản hồi muộn', async () => {
     const onProgress = vi.fn();
     const cccd = new File([new Uint8Array(10)], 'cccd.jpg', { type: 'image/jpeg' });
     h.resilient.mockResolvedValue({ path: 'u/cccd.jpg', attempts: 1, elapsedMs: 10 });
@@ -58,7 +61,7 @@ describe('uploadFileDetailed — đường chịu mạng chập chờn', () => {
 
     h.resilient.mockResolvedValue({ path: 'u/k-bill.png', attempts: 1, elapsedMs: 10 });
     await uploadFileDetailed('income-expense-attachments', 'u/k-bill.png', anh(), { imagePolicy: 'evidence', resilient: { onProgress } });
-    expect(h.resilient).toHaveBeenLastCalledWith('income-expense-attachments', 'u/k-bill.png', expect.any(File), { onProgress });
+    expect(h.resilient).toHaveBeenLastCalledWith('income-expense-attachments', 'u/k-bill.png', expect.any(File), { onProgress, patient: true });
   });
 
   it('gửi lại nhận 409 ở kho chưa cho đọc tệp: đưa cờ `unverified` ra cho nơi gọi đối chiếu', async () => {
@@ -90,7 +93,7 @@ describe('uploadFileDetailed — đường chịu mạng chập chờn', () => {
     const loi = await uploadFileDetailed('b', 'u/a.png', anh(), { resilient: {} }).catch((e: unknown) => e);
     expect(loi).toBeInstanceOf(FinancialWorkflowError);
     expect(loi).toMatchObject({ outcome: 'failure' });
-    expect((loi as FinancialWorkflowError).message).toMatch(/quá 27 giây chưa tải xong tệp\. Tệp chưa được lưu; bấm Thử lại/);
+    expect((loi as FinancialWorkflowError).message).toMatch(/quá 27 giây chưa tải xong tệp\. Chưa xác nhận được tệp\. Bấm Thử lại/);
     expect((loi as FinancialWorkflowError).message).not.toMatch(/không tải lại/);
     expect((loi as FinancialWorkflowError).cause).toBeInstanceOf(UploadTimeoutError);
   });
@@ -132,4 +135,37 @@ describe('uploadFileDetailed — đường chịu mạng chập chờn', () => {
     expect(loi).toBeInstanceOf(UploadTooLargeError);
     expect(h.resilient).not.toHaveBeenCalled();
   });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('cho ảnh hoá đơn 8MB qua bước nén, từ chối nếu sau nén vẫn quá 5MB', async () => {
+  const raw = anh(8 * 1024 * 1024);
+  expect(validateReceiptFile(raw)).toBeNull();
+  expect(validateReceiptFile(anh(26 * 1024 * 1024))).toMatch(/25MB/);
+  await expect(uploadReceiptToStorage(raw)).rejects.toBeInstanceOf(UploadTooLargeError);
+  expect(h.resilient).not.toHaveBeenCalled();
+});
+
+it('HEIC chưa đổi được sang JPEG thì không gửi nhầm byte dưới đuôi jpg', async () => {
+  const file = new File(['heic'], 'a.heic', { type: 'image/heic' });
+  await expect(uploadFileDetailed('avatars', 'u/a.jpg', file, { resilient: {} })).rejects.toThrow(/HEIC/);
+  expect(h.resilient).not.toHaveBeenCalled();
+});
+
+it('Excel giữ nguyên byte, đường dẫn nhận diện mặt thẻ, không ghi đè khi nhập lại', async () => {
+  const bytes = new Uint8Array([255, 216, 255, 0, 1, 2]);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(bytes, { headers: { 'Content-Type': 'image/jpeg' } })));
+  const urls = ['https://example.test/a.jpg?size=large', 'https://example.test/b.jpg'];
+  const first = await uploadIdImagesFromUrls('c', urls);
+  expect(first.front).toContain('/u/id-cards/c/front-');
+  expect(first.back).toContain('/u/id-cards/c/back-');
+  expect(first.front).toMatch(/\.jpg$/);
+  const again = await uploadIdImagesFromUrls('c', urls);
+  expect(again.front).not.toBe(first.front);
+  expect(h.resilient).toHaveBeenCalledTimes(4);
+  for (const [, , file, options] of h.resilient.mock.calls) {
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+    expect(options.patient).toBe(true);
+  }
 });

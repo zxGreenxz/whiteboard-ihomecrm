@@ -3,7 +3,7 @@
 // Resize cạnh dài ≤ MAX_EDGE, xuất WebP chất lượng QUALITY (giữ alpha, nhỏ hơn
 // JPEG/PNG nhiều). Mục đích: giảm dung lượng kho + băng thông egress, tải nhanh
 // hơn cho sale/khách. An toàn tuyệt đối: mọi lỗi / ảnh đã nhỏ / định dạng không
-// nén được (gif/svg/heic) → trả lại file gốc nguyên vẹn.
+// nén được (gif/svg) → trả lại file gốc nguyên vẹn.
 //
 // Safari trên iPhone KHÔNG mã hoá được WebP: xin `image/webp` thì nó lặng lẽ trả
 // PNG (đo 30/09/2026: `IMG_2758.webp` trong kho thực chất là PNG 740×1600). Hàm
@@ -16,6 +16,8 @@ const MAX_EDGE = 1600;              // cạnh dài tối đa (px)
 const QUALITY = 0.82;              // chất lượng WebP/JPEG
 const MIN_BYTES = 200 * 1024;     // < 200KB coi như đã đủ nhỏ, bỏ qua
 const COMPRESSIBLE = /^image\/(jpeg|jpg|png|webp)$/i;
+export const isHeic = (type: string) => /^image\/(heic|heif)$/i.test(type);
+export const canCompressPhoto = (type: string) => COMPRESSIBLE.test(type) || isHeic(type);
 
 /**
  * Ảnh CHỨNG TỪ là ảnh chụp màn hình điện thoại (bill chuyển khoản): chữ app ngân
@@ -79,6 +81,8 @@ export interface CompressOpts {
    * chỉ nhận jpg/png/pdf/tiff) thì xin thẳng JPEG.
    */
   format?: OutType;
+  /** Cổng vệ sinh yêu cầu mã hoá lại JPEG cả với ảnh nhỏ. */
+  reencodeJpeg?: boolean;
   /** Tệp không lớn hơn mức này thì giữ nguyên. Mặc định 200 KB (chứng từ: 48 KB). */
   minBytes?: number;
   /**
@@ -113,29 +117,39 @@ export function compressImage(file: File, opts: CompressOpts = {}): Promise<File
 /** Hạn nén tính từ lúc tới lượt, không tính thời gian xếp hàng. */
 async function compressWithTimeout(file: File, opts: CompressOpts): Promise<File> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  opts.signal?.addEventListener('abort', stop, { once: true });
   const giveUp = new Promise<File>((resolve) => {
-    timer = setTimeout(() => resolve(file), opts.timeoutMs ?? COMPRESS_TIMEOUT_MS);
+    controller.signal.addEventListener('abort', () => resolve(file), { once: true });
+    timer = setTimeout(stop, opts.timeoutMs ?? COMPRESS_TIMEOUT_MS);
   });
   try {
-    return await Promise.race([compressNow(file, opts), giveUp]);
+    return await Promise.race([compressNow(file, { ...opts, signal: controller.signal }), giveUp]);
   } finally {
     clearTimeout(timer);
+    opts.signal?.removeEventListener('abort', stop);
   }
 }
 
 async function compressNow(file: File, opts: CompressOpts): Promise<File> {
   try {
     if (typeof document === 'undefined' && typeof OffscreenCanvas === 'undefined') return file;
-    if (!file || !COMPRESSIBLE.test(file.type)) return file;       // gif/svg/heic… giữ nguyên
+    if (!file || !file.type.startsWith('image/')) return file;
+    const convert = opts.reencodeJpeg || isHeic(file.type);
+    if (!convert && !COMPRESSIBLE.test(file.type)) return file;
     const evidence = opts.profile === 'evidence';
-    if (file.size <= (opts.minBytes ?? (evidence ? EVIDENCE_MIN_BYTES : MIN_BYTES))) return file; // đã nhỏ
+    if (!convert && file.size <= (opts.minBytes ?? (evidence ? EVIDENCE_MIN_BYTES : MIN_BYTES))) return file; // đã nhỏ
 
-    const outType: OutType = opts.format ?? ((await canEncode('image/webp')) ? 'image/webp' : 'image/jpeg');
+    const outType: OutType = convert ? 'image/jpeg' : opts.format ?? ((await canEncode('image/webp')) ? 'image/webp' : 'image/jpeg');
 
+    if (opts.signal?.aborted) return file;
     const bitmap = await decodeUpright(file);
     if (!bitmap) return file;
     let canvas: AnyCanvas | null = null;
+    let released = false;
     try {
+      if (opts.signal?.aborted) return file;
       const { width, height } = bitmap;
       const screenshot = evidence
         && (opts.touchDevice ?? onTouchDevice())
@@ -156,22 +170,25 @@ async function compressNow(file: File, opts: CompressOpts): Promise<File> {
         ctx.fillRect(0, 0, w, h);
       }
       ctx.drawImage(bitmap, 0, 0, w, h);
+      // Trả ảnh camera 12–48 MP trước khi mã hoá (canvas đã có bản thu nhỏ).
+      bitmap.close?.();
+      released = true;
 
       let blob = await canvasToBlob(canvas, outType, quality);
       for (const lower of TARGET_QUALITY_STEPS) {
-        if (opts.targetBytes === undefined || !blob || blob.type !== outType || blob.size <= opts.targetBytes) break;
+        if (opts.signal?.aborted || opts.targetBytes === undefined || !blob || blob.type !== outType || blob.size <= opts.targetBytes) break;
         if (lower >= quality) continue;
         const smaller = await canvasToBlob(canvas, outType, lower);
         if (smaller && smaller.type === outType && smaller.size < blob.size) blob = smaller;
       }
       // Chỉ nhận đúng định dạng đã xin — không bao giờ dán nhãn WebP lên byte PNG.
-      if (!blob || blob.type !== outType || blob.size >= file.size) return file;
+      if (!blob || blob.type !== outType || (!convert && blob.size >= file.size)) return file;
 
       const base = file.name.replace(/\.[^./]+$/, '') || 'image';
       const ext = outType === 'image/webp' ? 'webp' : 'jpg';
       return new File([blob], `${base}.${ext}`, { type: outType, lastModified: file.lastModified });
     } finally {
-      bitmap.close?.();
+      if (!released) bitmap.close?.();
       if (canvas) releaseCanvas(canvas);
     }
   } catch {
@@ -196,7 +213,7 @@ async function decodeUpright(file: File): Promise<ImageBitmap | null> {
     (error: unknown) => ({ bitmap: null, error }),
   );
   if (upright.bitmap) return upright.bitmap;
-  const mayCarryExifRotation = /^image\/jpe?g$/i.test(file.type);
+  const mayCarryExifRotation = /^image\/jpe?g$/i.test(file.type) || isHeic(file.type);
   if (!(upright.error instanceof TypeError) || mayCarryExifRotation) return null;
   return createImageBitmap(file);
 }

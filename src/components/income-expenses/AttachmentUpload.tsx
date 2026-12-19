@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useId } from 'react';
 import { Upload, X, FileText, Loader2, Camera, ImagePlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { uploadFile, deleteFile } from '@/lib/storage';
-import { warmUploadConnection } from '@/lib/storage/resilientUpload';
+import { warmUploadConnection, uploadProgressText } from '@/lib/storage/resilientUpload';
 import { isAbortError, UploadTooLargeError } from '@/lib/uploadDeadline';
 import {
   MAX_ATTACHMENT_BYTES,
@@ -25,6 +25,7 @@ interface AttachmentUploadProps {
   disabled?: boolean;
   userId: string;
   bucket?: string;
+  onPendingChange?: (pending: boolean) => void;
   onUploadingChange?: (uploading: boolean) => void;
   maxFiles?: number;
   jobPhotos?: boolean;
@@ -53,7 +54,7 @@ export function validateAttachmentFile(
     compressFirst?: boolean;
   } = {},
 ): string | null {
-  if (!ACCEPTED_TYPES.includes(file.type)) {
+  if (!ACCEPTED_TYPES.includes(file.type) && !(options.compressFirst && /^image\/(heic|heif)$/i.test(file.type))) {
     return 'Chỉ chấp nhận file JPG, PNG, PDF';
   }
   if (options.compressFirst && file.type.startsWith('image/')) {
@@ -71,6 +72,7 @@ export default function AttachmentUpload({
   disabled = false,
   userId,
   bucket = DEFAULT_BUCKET,
+  onPendingChange,
   onUploadingChange,
   maxFiles = Infinity,
   jobPhotos = false,
@@ -86,19 +88,21 @@ export default function AttachmentUpload({
   const errorId = useId();
   const [failures, setFailures] = useState<Array<{ file: File; reason: string; retryable: boolean }>>([]);
   useEffect(()=>onFailuresChange?.(failures.length>0),[failures.length,onFailuresChange]);
+  // Chờ đủ cả lô. Tệp lỗi phải được thử lại hoặc chủ động bỏ trước khi lưu phiếu.
+  const pending = isUploading || failures.length > 0;
+  useEffect(() => {
+    if (!pending || !onPendingChange) return;
+    onPendingChange(true);
+    return () => onPendingChange(false);
+  }, [pending, onPendingChange]);
   const [summary, setSummary] = useState('');
   const [removeError, setRemoveError] = useState('');
   /** % của cả lượt đang tải (tổng byte đã gửi / tổng byte), null = chưa có số. */
   const [percent, setPercent] = useState<number | null>(null);
-  /** Lệnh tải đang chạy — đóng form thì huỷ thật, không để tải nốt thành tệp mồ côi. */
-  const controllers = useRef(new Set<AbortController>());
-  useEffect(() => {
-    const running = controllers.current;
-    return () => {
-      for (const controller of running) controller.abort();
-      running.clear();
-    };
-  }, []);
+  // Huỷ cả lượt khi đóng form, kể cả tệp còn đang xếp hàng.
+  const batch = useRef<AbortController | null>(null);
+  const [phase, setPhase] = useState('');
+  useEffect(() => () => batch.current?.abort(), []);
 
   /**
    * URL do CHÍNH lần mở form/hộp này tải lên — chỉ những file này X mới được xoá
@@ -116,11 +120,6 @@ export default function AttachmentUpload({
   }, []);
 
   const BUCKET = bucket;
-  /**
-   * Kho ảnh thu chi (chứng từ tiền): đi đường tải chịu mạng chập chờn, nén kiểu
-   * chứng từ, 5 MB tính sau khi nén (03/10/2026). Kho khác (ảnh công việc…) giữ
-   * nguyên đường cũ cho tới khi được kiểm riêng.
-   */
   const evidenceStore = BUCKET === DEFAULT_BUCKET;
 
   const handleUpload = useCallback(
@@ -136,6 +135,9 @@ export default function AttachmentUpload({
       setIsUploading(true);
       setPercent(null);
       onUploadingChange?.(true);
+      const controller = new AbortController();
+      batch.current = controller;
+      const { signal } = controller;
 
       try {
         const failed: typeof failures = [];
@@ -151,36 +153,33 @@ export default function AttachmentUpload({
           if (total > 0) setPercent(Math.min(99, Math.round((loaded / total) * 100)));
         };
 
-        // Kho ảnh thu chi: tải cùng lúc tối đa PARALLEL_UPLOADS tệp. Kho khác vẫn đi đường
-        // cũ có hạn cứng 20 giây MỖI lệnh — chia băng thông là dễ quá hạn ⇒ giữ lần lượt.
-        // Danh sách giữ đúng thứ tự đã chọn.
         const limit = evidenceStore ? PARALLEL_UPLOADS : 1;
         const results = await runLimited(fileArray, limit, async (file, index): Promise<string | null> => {
-          const error = validateAttachmentFile(file, { compressFirst: evidenceStore || jobPhotos });
+          if (signal.aborted) return null;
+          const error = validateAttachmentFile(file, { compressFirst: true });
           if (error) {
             failed.push({ file, reason: error, retryable: false });
             return null;
           }
-          const controller = new AbortController();
-          controllers.current.add(controller);
           try {
             const safeName = file.name.replace(/[^\w.-]+/g, '_');
             const path = `${userId}/${Date.now()}-${uploadToken()}-${safeName}`;
-            const publicUrl = evidenceStore
-              ? await uploadFile(BUCKET, path, file, {
-                  imagePolicy: 'evidence',
-                  maxBytes: MAX_ATTACHMENT_BYTES,
-                  resilient: {
-                    signal: controller.signal,
-                    onProgress: ({ loaded, total }) => {
-                      sent.set(index, { loaded, total });
-                      report();
-                    },
-                  },
-                })
-              : jobPhotos
-                ? await uploadFile(BUCKET, path, file, { maxBytes: MAX_ATTACHMENT_BYTES })
-                : await uploadFile(BUCKET, path, file);
+            const publicUrl = await uploadFile(BUCKET, path, file, {
+              imagePolicy: evidenceStore ? 'evidence' : 'default',
+              maxBytes: MAX_ATTACHMENT_BYTES,
+              resilient: {
+                signal,
+                onProgress: progress => {
+                  sent.set(index, progress);
+                  report();
+                  if ((limit === 1 || fileArray.length === 1) && file.type.startsWith('image/')) {
+                    const prefix = fileArray.length > 1 ? `${index + 1}/${fileArray.length} · ` : '';
+                    setPhase(prefix + uploadProgressText(progress));
+                  }
+                },
+              },
+            });
+            if (signal.aborted) return null;
             sessionUploads.current.add(publicUrl);
             return publicUrl;
           } catch (err: unknown) {
@@ -193,10 +192,9 @@ export default function AttachmentUpload({
             const feedback = friendlyError(err, `Chưa tải được tệp ${file.name}`, { operation: 'tải chứng từ' });
             failed.push({ file, reason: feedback.description, retryable: true });
             return null;
-          } finally {
-            controllers.current.delete(controller);
           }
         });
+        if (signal.aborted) return;
         const newUrls = results.filter((url): url is string => typeof url === 'string');
 
         if (newUrls.length > 0) {
@@ -205,13 +203,15 @@ export default function AttachmentUpload({
         setFailures(previous => [...previous.filter(item => !fileArray.includes(item.file)), ...failed]);
         setSummary(`Đã tải ${newUrls.length}/${fileArray.length} tệp. ${failed.length ? `${failed.length} tệp chưa tải được.` : 'Các tệp đã được thêm vào biểu mẫu.'}`);
       } finally {
+        batch.current = null;
+        setPhase('');
         uploadActive.current = false;
         setIsUploading(false);
         setPercent(null);
         onUploadingChange?.(false);
       }
     },
-    [attachments, disabled, onChange, userId, BUCKET, evidenceStore, jobPhotos, maxFiles, onUploadingChange]
+    [attachments, disabled, onChange, userId, BUCKET, evidenceStore, maxFiles, onUploadingChange]
   );
 
   const handleRemove = useCallback(
@@ -301,6 +301,7 @@ export default function AttachmentUpload({
   return (
     <div className={jobPhotos?"min-w-0 space-y-2":"space-y-3"}>
       {jobPhotos && (renderPicker ? renderPicker(picker) : <div className="flex items-center gap-2">{picker}<span className="text-xs text-slate-500">Chọn tệp hoặc chụp ảnh</span></div>)}
+      {jobPhotos && isUploading && <p role="status" className="text-xs tabular-nums">{phase || 'Đang tải lên…'}</p>}
       {/* Drop zone */}
       {!jobPhotos && !disabled && (
         <div
@@ -328,13 +329,13 @@ export default function AttachmentUpload({
           {isUploading ? (
             <div className="flex flex-col items-center gap-1 text-muted-foreground">
               <Loader2 className="h-6 w-6 animate-spin" />
-              <span className="text-xs tabular-nums">{percent === null ? 'Đang tải lên...' : `Đang tải lên... ${percent}%`}</span>
+              <span className="text-xs tabular-nums">{phase || (percent === null ? 'Đang tải lên...' : `Đang tải lên... ${percent}%`)}</span>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-1 text-muted-foreground">
               <Upload className="h-6 w-6" />
               <span className="text-xs">Kéo thả, click hoặc Ctrl+V để chọn file</span>
-              <span className="text-[10px]">{evidenceStore ? 'Ảnh JPG, PNG tự nén; PDF tối đa 5MB' : 'JPG, PNG, PDF — tối đa 5MB'}</span>
+              <span className="text-[10px]">Ảnh tự nén và PDF tối đa 5MB mỗi tệp</span>
             </div>
           )}
         </div>

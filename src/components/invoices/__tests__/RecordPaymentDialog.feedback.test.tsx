@@ -2,7 +2,9 @@
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import {cleanup,render,screen,fireEvent,waitFor} from '@testing-library/react';
 const receiptUpload = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/receiptUpload', () => ({ uploadReceiptToStorage: receiptUpload }));
+vi.mock('@/lib/receiptUpload', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/receiptUpload')>(), uploadReceiptToStorage: receiptUpload,
+}));
 const h=vi.hoisted(()=>({record:vi.fn(),recent:vi.fn(),close:vi.fn(),accounts:[{id:'book',name:'Sổ thu',is_virtual:false,organization_id:'org'}],books:{collectorUserId:'u1',personalCashBook:{id:'book',name:'Sổ thu'},TK:[],TT:[]}}));
 vi.mock('@/hooks/useInvoicePayments',()=>({useRecordPaymentRPC:()=>({mutateAsync:h.record,isPending:false})}));
 vi.mock('@/hooks/useAccounts',()=>({useAccounts:()=>({data:h.accounts})}));

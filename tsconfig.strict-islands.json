@@ -992,6 +992,7 @@
     "src/hooks/useAssets.ts",
     "src/hooks/useAssignablePeople.ts",
     "src/hooks/useAiRouting.ts",
+    "src/hooks/useAttachmentGuard.ts",
     "src/hooks/useAuth.ts",
     "src/hooks/useAutoDebtConfig.ts",
     "src/hooks/useBuildingLegalOwnerForm.ts",

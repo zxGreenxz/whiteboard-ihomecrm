@@ -6,9 +6,10 @@ import {beforeEach,it,expect,vi} from 'vitest';
 vi.mock('@/integrations/supabase/client',()=>({supabase:{}}));
 import {uploadLuckyProof} from '../luckyDrawApi';
 beforeEach(()=>vi.unstubAllGlobals());
+const success = async (url: string) => ({ ok: true, status: 200, json: async () => ({ Key: url.split('/object/')[1] }) });
 const sentPaths=(fetchMock:ReturnType<typeof vi.fn>)=>fetchMock.mock.calls.map(([url])=>String(url).split('/lucky-proofs/')[1]);
 it('a lost transport response throws, and the retry uploads a NEW object (no planned marker blocks it)',async()=>{
- const fetchMock=vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({ok:true,status:200});
+ const fetchMock=vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockImplementationOnce(success);
  vi.stubGlobal('fetch',fetchMock);
  await expect(uploadLuckyProof('event',new File(['a'],'a.png'))).rejects.toThrow();
  const proof=await uploadLuckyProof('event',new File(['a'],'a.png'));
@@ -22,10 +23,17 @@ it('a known storage permission rejection throws with its status',async()=>{
  await expect(uploadLuckyProof('event',new File(['a'],'a.png'))).rejects.toMatchObject({status:403});
 });
 it('a storage server error throws and the next attempt is a new upload',async()=>{
- const fetchMock=vi.fn().mockResolvedValueOnce({ok:false,status:500}).mockResolvedValueOnce({ok:true,status:200});
+ const fetchMock=vi.fn().mockResolvedValueOnce({ok:false,status:500}).mockImplementationOnce(success);
  vi.stubGlobal('fetch',fetchMock);
  await expect(uploadLuckyProof('event',new File(['a'],'a.png'))).rejects.toMatchObject({status:500});
  await uploadLuckyProof('event',new File(['a'],'a.png'));
  const [first,second]=sentPaths(fetchMock);
  expect(second).not.toBe(first);
+});
+
+it('không gắn giấy cọc nếu kho trả biên nhận sai và không tự gửi lại', async () => {
+ const send=vi.fn().mockResolvedValue({ok:true,json:async()=>({Key:'lucky-proofs/other'})});
+ vi.stubGlobal('fetch',send);
+ await expect(uploadLuckyProof('event',new File(['abc'],'a.png'))).rejects.toThrow(/đường dẫn/);
+ expect(send).toHaveBeenCalledOnce();
 });

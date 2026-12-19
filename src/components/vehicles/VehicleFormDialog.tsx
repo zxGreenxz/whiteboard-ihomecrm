@@ -137,6 +137,7 @@ export default function VehicleFormDialog({
   const {data:selectedCustomer}=selectedCustomerQuery;
   const sourceError=buildingsQuery.isError || roomsQuery.isError || customersQuery.isError || (!!selectedCustomerId && !selectedInList && selectedCustomerQuery.isError);
   const sourcePending=buildingsQuery.isLoading || roomsQuery.isLoading || customersQuery.isLoading || (!!selectedCustomerId && !selectedInList && selectedCustomerQuery.isLoading);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const busy=useRef(false);
   const draftKey=useRef<string>();
   const formRef=useRef<HTMLFormElement>(null);
@@ -233,7 +234,7 @@ export default function VehicleFormDialog({
   }, [selectedBuildingId]);
 
   const onSubmit = async (data: VehicleFormValues) => {
-    if(busy.current || sourceError || sourcePending || createVehicle.isPending || updateVehicle.isPending)return;
+    if(busy.current || uploadingImage || sourceError || sourcePending || createVehicle.isPending || updateVehicle.isPending)return;
     busy.current=true;
     form.clearErrors('root.server');
     try {
@@ -285,6 +286,7 @@ export default function VehicleFormDialog({
                       label="Ảnh phương tiện"
                       value={field.value}
                       onChange={field.onChange}
+                      onUploadingChange={setUploadingImage}
                       bucket="vehicle-images"
                     />
                     <FormMessage />
@@ -519,7 +521,7 @@ export default function VehicleFormDialog({
                 >
                   Huỷ
                 </Button>
-                <Button type="submit" disabled={isPending || sourceError || sourcePending} className="bg-green-600 hover:bg-green-700">
+                <Button type="submit" disabled={isPending || uploadingImage || sourceError || sourcePending} className="bg-green-600 hover:bg-green-700">
                   {isPending
                     ? (isEditMode ? 'Đang cập nhật...' : 'Đang tạo...')
                     : (isEditMode ? 'Cập nhật' : 'Thêm phương tiện')}

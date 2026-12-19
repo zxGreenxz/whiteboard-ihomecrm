@@ -143,7 +143,8 @@ describe("useQuickEntrySave — ảnh chứng từ", () => {
     expect(url).toBe("https://cdn.test/u1/x.jpg");
     const [bucket, path] = h.upload.mock.calls[0];
     expect(bucket).toBe("income-expense-attachments");
-    expect(path).toMatch(new RegExp(`^u1/\\d+-qe-${ID}\\.jpg$`));
+    expect(path).toMatch(new RegExp(`^u1/\\d+-qe-${ID}-[a-f0-9-]{36}\\.jpg$`));
+    expect(h.upload.mock.calls[0][3]).toMatchObject({ imagePolicy: 'evidence', maxBytes: 5 * 1024 * 1024, resilient: {} });
   });
 
   it("ảnh chụp màn hình PNG/WebP ⇒ đuôi đường dẫn theo đúng loại ảnh (nén không lợi thì giữ file gốc)", async () => {

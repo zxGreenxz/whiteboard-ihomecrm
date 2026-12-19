@@ -1,3 +1,4 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { ConfirmedDepositIncome } from '@/lib/depositIncomeRpc';
 import {useDepositIncomeHold} from '@/hooks/useDepositIncomeHold';
 import { useDepositPassNotice } from '@/hooks/useDepositPassNotice';
@@ -151,6 +152,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
   const stuckInput=useRef<Omit<CreateRoomReservationInput,'idempotencyKey'>|null>(null);
   useEffect(() => { if (!open){stuckRoom.current=null;stuckInput.current=null;} }, [open]);
   const [completed, setCompleted] = useState<{reservationId:string|null;voucherIds:string[]}|null>(null);
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const [submitting, setSubmitting] = useState(false);
   const [myUserId, setMyUserId] = useState<string | null>(null);
   // Ảnh chứng từ giữ ngoài react-hook-form: AttachmentUpload đã tự quản lý
@@ -288,7 +290,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
     !!topupDue && !!holdUntil && (diffDaysISO(topupDue, holdUntil) ?? 0) > 0;
 
   const onSubmit = async (data: DepositFormValues) => {
-    if (submitting || completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading) return;
+    if (attachmentsBlocked || submitting || completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading) return;
     if(holdQuery.destinationChanged){setSubmitError('Lượt giữ chỗ đã đổi. Mở lại phiếu để chọn đúng lượt thu.');return;}
     if(holdQuery.isLoading||holdQuery.isError){setSubmitError('Chưa tải được đợt giữ chỗ của phòng.');return;}
     if(pass.error){setSubmitError(pass.error);return;}
@@ -756,6 +758,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                   </span>
                 </div>
                 <AttachmentUpload
+                  onPendingChange={trackAttachment}
                   attachments={depositAttachments}
                   onChange={setDepositAttachments}
                   userId={myUserId ?? ""}
@@ -898,6 +901,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                     </span>
                   </div>
                   <AttachmentUpload
+                    onPendingChange={trackAttachment}
                     attachments={bonusAttachments}
                     onChange={setBonusAttachments}
                     userId={myUserId ?? ""}
@@ -920,7 +924,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                 >
                   Hủy
                 </Button>
-                <Button type="submit" disabled={submitting || !!completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading}>
+                <Button type="submit" disabled={attachmentsBlocked || submitting || !!completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading}>
                   {submitting ? "Đang tạo..." : "Tạo cọc & giữ chỗ"}
                 </Button>
               </div>

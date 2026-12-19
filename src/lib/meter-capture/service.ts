@@ -77,7 +77,7 @@ export async function submitMeterCapture(input: SubmitMeterCaptureInput): Promis
   }
   await uploadFileDetailed(started.bucket, started.uploadPath, file, {
     imagePolicy: 'meter-original', maxBytes: 100 * 1024 * 1024,
-    resilient: onProgress ? { onProgress: (progress) => onProgress(progress.total ? progress.loaded / progress.total * 100 : 0) } : {},
+    resilient: onProgress ? { onProgress: (progress) => onProgress(progress.total ? Math.min(99, progress.loaded / progress.total * 100) : 0) } : {},
   });
   const done = z.object({ capture: meterCaptureSchema }).parse(await gateway({ action: 'finalize', organizationId: orgId, captureId: started.capture.id }));
   if (!done.capture.mediaReceived || !receiptMatches(done.capture)) throw new Error('Chưa xác minh được ảnh trên máy chủ; vẫn giữ bản trên điện thoại.');
@@ -96,7 +96,7 @@ export async function saveMeterCaptureProfile(input: SaveMeterCaptureProfileInpu
   const { orgId, referenceFile, ...profile } = input;
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) throw error ?? new Error('Cần đăng nhập.');
-  const reference = await uploadFileDetailed('meter-capture-media', `${orgId}/profiles/${input.meterId}/${data.user.id}/${crypto.randomUUID()}`, referenceFile, { imagePolicy: 'meter-original', maxBytes: 20 * 1024 * 1024 });
+  const reference = await uploadFileDetailed('meter-capture-media', `${orgId}/profiles/${input.meterId}/${data.user.id}/${crypto.randomUUID()}`, referenceFile, { imagePolicy: 'meter-original', resilient: {}, maxBytes: 20 * 1024 * 1024 });
   return z.object({ qrText: z.string() }).parse(await call(orgId, 'profile', { ...profile, expectedVersion: input.expectedVersion ?? 0, referencePath: reference.path }));
 }
 export async function revokeMeterCaptureQr(orgId: string, meterId: string, expectedVersion: number, reason = 'Thu hồi tem đồng hồ') {

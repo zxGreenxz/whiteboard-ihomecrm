@@ -1,3 +1,5 @@
+import { compressImage } from "@/lib/imageCompress";
+import { patientUploadDeadlineMs, UploadTimeoutError } from "@/lib/uploadDeadline";
 import { useEffect, useRef, useState } from "react";
 import { crewAction as call, vnToday } from "@/lib/workBook";
 import {
@@ -30,18 +32,29 @@ type Work = z.infer<typeof tasks>[number];
 
 export async function jpeg(file: File) {
   if (!file.type.startsWith("image/") || file.size > 20 * 1024 * 1024) throw Error();
-  const bitmap = await createImageBitmap(file);
+  const image = await compressImage(file, { reencodeJpeg: true, quality: 0.83, targetBytes: 420 * 1024 });
+  if (image === file || !image.size || image.type !== "image/jpeg" || image.size > 5 * 1024 * 1024) throw Error();
+  return image;
+}
+
+// Edge cấp đường dẫn mới cho từng lượt. Giữ ảnh và ghi âm trong biểu mẫu, không tự gửi lần hai.
+async function uploadCleaning(body: Blob | FormData, headers: Record<string, string>, bytes: number) {
+  const controller = new AbortController();
+  const ms = patientUploadDeadlineMs(bytes);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new UploadTimeoutError(ms));
+    }, ms);
+  });
   try {
-    const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.83));
-    if (!image || image.size > 5 * 1024 * 1024) throw Error();
-    return image;
+    return await Promise.race([
+      supabase.functions.invoke("cleaning-portal-upload", { body, headers, signal: controller.signal }),
+      deadline,
+    ]);
   } finally {
-    bitmap.close();
+    clearTimeout(timer);
   }
 }
 
@@ -92,6 +105,7 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
     sending.current = true;
     setBusy(true);
     setError("");
+    let submitted = false;
     try {
       let saved = value.upload;
       if (!saved || Date.now() - saved.at > 13 * 60 * 1000) {
@@ -109,12 +123,13 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
           body.append("photo", photo, "phong.jpg");
           body.append("voice", value.voice, "bao-hu");
         } else headers["Content-Type"] = "image/jpeg";
-        const response = await supabase.functions.invoke("cleaning-portal-upload", { body, headers });
+        const response = await uploadCleaning(body, headers, photo.size + (value.voice?.size ?? 0));
         if (response.error) throw Error();
-        saved = { path: z.object({ path: z.string().min(1) }).parse(response.data).path, at: Date.now() };
+        saved = { path: z.object({ path: z.string().regex(/^[a-f0-9-]{36}\/[a-f0-9-]{36}\.jpg$/i) }).parse(response.data).path, at: Date.now() };
         update((old) => ({ ...old, upload: saved }));
       }
       const note = [value.note.trim(), value.voice ? voiceTag : ""].filter(Boolean).join(" ");
+      submitted = true;
       z.object({ ok: z.literal(true) }).parse(
         await call(token, issue ? "issue" : "finish", item.id, saved.path, issue ? note : undefined),
       );
@@ -124,7 +139,9 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
       } else setClean(empty());
       refresh((issue ? "Đã báo hư phòng " : "Đã dọn phòng ") + item.room + " · Tòa " + item.building);
     } catch {
-      setError("Chưa gửi được. Kiểm tra mạng rồi bấm gửi lại. Nếu vẫn lỗi, xin đường dẫn mới.");
+      setError(submitted
+        ? "Chưa xác nhận được kết quả. Kiểm tra với quản lý trước khi gửi lại."
+        : "Chưa tải xong. Ảnh và ghi âm vẫn được giữ ở đây. Kiểm tra mạng rồi bấm gửi lại.");
     } finally {
       sending.current = false;
       setBusy(false);

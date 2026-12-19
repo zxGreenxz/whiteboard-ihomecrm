@@ -1,3 +1,5 @@
+import { uploadFile } from '@/lib/storage';
+import { withAuthBootstrapTimeout } from '@/lib/authBootstrap';
 import { requireAccountWriteReceipt } from "@/lib/accountSettingsWriteReceipt";
 import { AvatarProfilePartialError } from '@/lib/accountFeedback';
 import { notifyActionError } from '@/lib/actionFeedback';
@@ -116,37 +118,28 @@ export const useUploadAvatar = () => {
 
   return useMutation({
     mutationFn: async (file: File) => {
-      const user = await getSessionUser();
+      const user = await withAuthBootstrapTimeout(getSessionUser());
       if (!user) throw new Error('Not authenticated');
 
-      const fileExt = file.name.split('.').pop();
-      const filePath = `${user.id}/avatar.${fileExt}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(filePath, file, { cacheControl: '3600', upsert: true });
-
-      if (uploadError) throw uploadError;
-
-      const { data: urlData } = supabase.storage
-        .from('avatars')
-        .getPublicUrl(filePath);
+      const ext = file.name.split('.').pop()?.replace(/[^a-z0-9]/gi, '') || 'jpg';
+      const key = `${user.id}/avatar-${crypto.randomUUID()}.${ext}`;
+      const publicUrl = await uploadFile('avatars', key, file, { resilient: {}, maxBytes: 2 * 1024 * 1024 });
 
       try {
         const { data: profile, error: updateError } = await supabase
           .from('profiles')
-          .update({ avatar_url: urlData.publicUrl })
+          .update({ avatar_url: publicUrl })
           .eq('id', user.id)
           .select('id, avatar_url')
           .single();
         if (updateError) throw updateError;
-        if (!profile || profile.id !== user.id || profile.avatar_url !== urlData.publicUrl) {
+        if (!profile || profile.id !== user.id || profile.avatar_url !== publicUrl) {
           throw new TypeError('Unconfirmed avatar profile receipt');
         }
       } catch (cause) {
-        throw new AvatarProfilePartialError(urlData.publicUrl, cause, user.id);
+        throw new AvatarProfilePartialError(publicUrl, cause, user.id);
       }
-      return urlData.publicUrl;
+      return publicUrl;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['profile'] });

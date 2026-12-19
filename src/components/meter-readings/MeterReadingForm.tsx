@@ -38,7 +38,7 @@ import {
 } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { uploadProgressText } from '@/lib/storage/resilientUpload';
 import {
   Table,
   TableBody,
@@ -121,6 +121,9 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
   // UI state
   const [showUnrecordedOnly, setShowUnrecordedOnly] = useState(true);
   const [showMetersTable, setShowMetersTable] = useState(false);
+  const upload = useRef<AbortController | null>(null);
+  const [uploadStatus, setUploadStatus] = useState('');
+  useEffect(() => () => { upload.current?.abort(); }, [open, reading?.id]);
   const [uploadingIndex, setUploadingIndex] = useState<number | null>(null);
   const [validationErrors, setValidationErrors] = useState<Record<number, string>>({});
   const [imageErrors, setImageErrors] = useState<Record<number, string>>({});
@@ -250,7 +253,12 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
   // Image upload
   // --------------------------------------------------------------------------
   const handleImageUpload = async (index: number, file: File) => {
+    if (upload.current) return;
+    const controller = new AbortController();
+    upload.current = controller;
+    setUploadStatus('Đang chuẩn bị ảnh…');
     try {
+      const meterId = form.getValues(`readings.${index}.meter_id`);
       setUploadingIndex(index);
       // Thư mục gốc PHẢI là uid của chính người upload — policy RESTRICTIVE
       // storage_pii_org_isolation_insert chặn ghi vào thư mục người/tổ chức khác.
@@ -258,16 +266,26 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
         toast.error('Phiên đăng nhập đã hết hạn, hãy đăng nhập lại');
         return;
       }
-      const path = `${currentUser.id}/readings/${Date.now()}_${sanitizeStorageFileName(file.name)}`;
-      const url = await uploadFile(STORAGE_BUCKET, path, file);
+      const path = `${currentUser.id}/readings/${Date.now()}-${crypto.randomUUID()}_${sanitizeStorageFileName(file.name)}`;
+      const url = await uploadFile(STORAGE_BUCKET, path, file, {
+        resilient: { signal: controller.signal, onProgress: progress => setUploadStatus(uploadProgressText(progress)) },
+      });
+      if (controller.signal.aborted) return;
+      if (!meterId || form.getValues(`readings.${index}.meter_id`) !== meterId) {
+        toast.error('Danh sách công tơ đã thay đổi. Hãy chọn đúng công tơ rồi tải lại ảnh.');
+        return;
+      }
       form.setValue(`readings.${index}.meter_image_url`, url);
       setImageErrors(previous => { const next = { ...previous }; delete next[index]; return next; });
     } catch (error) {
+      if (controller.signal.aborted) return;
       console.error('Image upload error:', error);
       setImageErrors(previous => ({ ...previous, [index]: 'Không tải được ảnh công tơ. Chọn lại ảnh trước khi lưu.' }));
       toast.error('Không thể tải lên ảnh công tơ');
       void focusFirstError({ [`readings.${index}.meter_image_url`]: 'Không tải được ảnh' }, { root: formRef.current });
     } finally {
+      upload.current = null;
+      setUploadStatus('');
       setUploadingIndex(null);
     }
   };
@@ -315,7 +333,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
   // Submit handler
   // --------------------------------------------------------------------------
   const onSubmit = async (data: MeterReadingFormValues) => {
-    if (busy.current || bulkCreate.isPending || updateReading.isPending || sourceBlocked || (!isEditing && (unrecordedQuery.isLoading || unrecordedQuery.isError || !unrecordedQuery.data)) || !validateInputDrafts(formRef.current)) return;
+    if (busy.current || uploadingIndex !== null || bulkCreate.isPending || updateReading.isPending || sourceBlocked || (!isEditing && (unrecordedQuery.isLoading || unrecordedQuery.isError || !unrecordedQuery.data)) || !validateInputDrafts(formRef.current)) return;
     if (!validateReadings()) return;
 
     busy.current=true;setSubmitFailure('');
@@ -381,13 +399,13 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
           </DialogTitle>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[calc(90vh-120px)] pr-4">
+        <div className="min-w-0 max-h-[calc(90dvh-120px)] overflow-y-auto sm:pr-4">
           <Form {...form}>
             <form ref={formRef} onSubmit={form.handleSubmit(onSubmit, errors => { void focusFirstError(errors, { root: formRef.current }); })} className="space-y-4">
               {submitFailure && <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">{submitFailure}</p>}
               {!isEditing && unrecordedQuery.isError && <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">Không tải được công tơ chưa chốt. Dữ liệu đã nhập được giữ nguyên. <Button type="button" variant="link" onClick={() => void unrecordedQuery.refetch()}>Tải lại công tơ</Button></p>}
               {sourceBlocked && <div role="alert" className="text-destructive">Chưa tải đủ toà nhà hoặc phòng. <Button type="button" variant="outline" onClick={()=>{void buildingsQuery.refetch();void roomsQuery.refetch();}}>Tải lại dữ liệu</Button></div>}
-              <fieldset disabled={isPending || sourceBlocked} className="space-y-4">
+              <fieldset disabled={isPending || sourceBlocked || uploadingIndex !== null} className="min-w-0 space-y-4">
               {/* Row 1: Tòa nhà + Phòng */}
               <div className="grid grid-cols-2 gap-4">
                 <FormField
@@ -459,7 +477,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
               </div>
 
               {/* Row 2: Loại công tơ + Tháng chốt + Ngày chốt */}
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                 <FormField
                   control={form.control}
                   name="meter_type"
@@ -561,14 +579,14 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
               {/* Meters table */}
               {showMetersTable && fields.length > 0 && (
                 <div className="border rounded-lg">
-                  <Table>
+                  <Table className="max-sm:table-fixed max-sm:[&_th]:px-1 max-sm:[&_td]:px-1 max-sm:[&_td]:break-words">
                     <TableHeader>
                       <TableRow>
                         <TableHead>Tên công tơ</TableHead>
                         <TableHead className="text-right">Chỉ số đầu</TableHead>
-                        <TableHead className="text-right">Chỉ số mới</TableHead>
+                        <TableHead className="text-right max-sm:w-24">Chỉ số mới</TableHead>
                         <TableHead className="hidden sm:table-cell">Ghi chú</TableHead>
-                        <TableHead>Hình ảnh</TableHead>
+                        <TableHead className="max-sm:w-14">Hình ảnh</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -595,7 +613,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
                                   control={form.control}
                                   name={`readings.${index}.current_reading`}
                                   render={({ field: inputField }) => (
-                                    <FormItem className="w-32">
+                                    <FormItem className="w-full sm:w-32">
                                       <FormControl>
                                         <NumberInput
                                           aria-label={`Chỉ số mới ${getMeterName(field.meter_id)}`}
@@ -651,7 +669,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
                             {/* Hình ảnh (upload) */}
                             <TableCell>
                               <div className="flex flex-col gap-1">
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-col items-center gap-1 sm:flex-row sm:gap-2">
                                 {form.watch(
                                   `readings.${index}.meter_image_url`
                                 ) ? (
@@ -663,15 +681,17 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
                                     className="h-10 w-10 rounded object-cover"
                                   />
                                 ) : null}
-                                <label className={`cursor-pointer ${imageErrors[index] ? 'rounded ring-2 ring-destructive' : ''}`}
+                                <label className={`flex h-11 w-11 cursor-pointer items-center justify-center rounded border border-dashed ${imageErrors[index] ? 'rounded ring-2 ring-destructive' : ''}`}
                                   data-field-name={`readings.${index}.meter_image_url`} tabIndex={0}
                                   aria-invalid={Boolean(imageErrors[index])}>
                                   <input
                                     type="file"
+                                    aria-label={`Chọn ảnh công tơ ${getMeterName(field.meter_id)}`}
                                     accept="image/*"
                                     className="hidden"
                                     onChange={(e) => {
                                       const file = e.target.files?.[0];
+                                      e.currentTarget.value = '';
                                       if (file) handleImageUpload(index, file);
                                     }}
                                     disabled={uploadingIndex !== null}
@@ -703,6 +723,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
 
               </fieldset>
               {/* Actions */}
+              {uploadStatus && <p role="status" className="text-sm text-muted-foreground">{uploadStatus}</p>}
               <div className="flex justify-end gap-3 pt-4">
                 <Button
                   type="button"
@@ -727,7 +748,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
               </div>
             </form>
           </Form>
-        </ScrollArea>
+        </div>
       </DialogContent>
     </Dialog>
   );

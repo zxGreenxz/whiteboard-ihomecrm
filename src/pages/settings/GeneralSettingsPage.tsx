@@ -1,3 +1,4 @@
+import { MAX_IMAGE_SOURCE_BYTES } from '@/lib/evidenceUpload';
 import { testMediaSource } from '@/lib/storage/testMedia';
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import { QueryRegion, refetchStartedSources } from '@/components/errors/QueryRegion';
@@ -536,8 +537,8 @@ const GeneralSettingsPage = () => {
     const file = e.target.files?.[0];
     if (!file || logoBusy) return;
     setLogoError('');
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 2 * 1024 * 1024) {
-      setLogoError('Chọn ảnh PNG, JPG hoặc WEBP không quá 2 MB.');
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > MAX_IMAGE_SOURCE_BYTES) {
+      setLogoError('Chọn ảnh PNG, JPG hoặc WEBP không quá 25 MB.');
       void focusFirstError({ company_logo: 'invalid' });
       return;
     }
@@ -660,7 +661,7 @@ const GeneralSettingsPage = () => {
                         Tải lên logo
                       </Button>
                       <p className="text-xs text-muted-foreground">
-                        Định dạng: PNG, JPG, WEBP. Kích thước tối đa: 2 MB
+                        PNG, JPG, WEBP tối đa 2 MB sau nén
                       </p>
                       <input
                         ref={logoInputRef}

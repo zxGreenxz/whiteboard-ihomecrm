@@ -4,7 +4,8 @@
 // đọc qua signed URL; quyền do RLS quyết định (customers.print / buildings.edit).
 import { supabase } from '@/integrations/supabase/client';
 import { deleteFile, getPublicUrl, sanitizeStorageFileName, uploadFileDetailed, type StoredUpload } from '@/lib/storage';
-import { compressImage } from './imageCompress';
+import { MAX_IMAGE_SOURCE_BYTES } from './evidenceUpload';
+import { compressImage, isHeic } from './imageCompress';
 import { getSessionUser } from '@/lib/authSession';
 import { withAuthBootstrapTimeout } from './authBootstrap';
 import { storedObjectSize, type UploadProgress } from './storage/resilientUpload';
@@ -201,8 +202,12 @@ export async function uploadDossierFile(input: {
 }): Promise<ResidenceDossierFile> {
   const { kind, buildingId, customerId, contractId, file } = input;
   // Cổng DVC không nhận WebP nên chỉ cho JPG/PNG ngay từ đây, thay vì để cổng từ chối sau.
-  if (!IMAGE_TYPES.has(file.type)) throw new DossierFileRejectedError('Cổng DVC chỉ nhận ảnh JPG hoặc PNG.');
-  if (file.size > MAX_BYTES) throw new DossierFileRejectedError('Ảnh tối đa 10MB.');
+  const original = kind === 'OWNERSHIP';
+  if (!IMAGE_TYPES.has(file.type) && (original || !isHeic(file.type))) {
+    throw new DossierFileRejectedError('Cổng DVC chỉ nhận ảnh JPG hoặc PNG.');
+  }
+  if (original && file.size > MAX_BYTES) throw new DossierFileRejectedError('Ảnh tối đa 10MB.');
+  if (file.size > MAX_IMAGE_SOURCE_BYTES) throw new DossierFileRejectedError('Ảnh gốc tối đa 25MB.');
   if (kind !== 'OWNERSHIP' && !customerId) throw new DossierFileError('Thiếu khách hàng cho ảnh này.');
   // Thu nhỏ ảnh chạy song song với các truy vấn bên dưới (không ném, tự có hạn 12 giây).
   const dangNen = kind === 'OWNERSHIP' ? Promise.resolve(file) : nenAnhHoSo(file);
@@ -228,6 +233,8 @@ export async function uploadDossierFile(input: {
   const daCo = Array.isArray(daCoRaw) ? daCoRaw.filter((f) => f.kind === kind) : [];
   // Tệp THẬT SỰ gửi đi: tên, định dạng và cỡ ghi vào hồ sơ đều theo tệp này, không theo ảnh gốc.
   const prepared = await dangNen;
+  if (!IMAGE_TYPES.has(prepared.type)) throw new DossierFileRejectedError('Không chuyển được ảnh sang JPG. Hãy chọn JPG hoặc PNG.');
+  if (prepared.size > MAX_BYTES) throw new DossierFileRejectedError('Ảnh sau nén vượt 10MB.');
   const displayName = tenTepHoSo({
     kind, index: daCo.length + 1, ext: EXT_THEO_MIME[prepared.type] ?? 'jpg',
     buildingName: input.buildingName ?? building.name ?? undefined,

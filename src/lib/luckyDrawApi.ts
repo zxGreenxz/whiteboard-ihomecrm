@@ -1,3 +1,4 @@
+import { patientUploadDeadlineMs } from './uploadDeadline';
 import { crmWebOrigin } from '@/lib/mobileRuntime';
 import { parseLuckyState, parseLuckyAdminState, PublicRequestError } from './publicFeedback';
 import { z } from 'zod';
@@ -313,7 +314,7 @@ export async function uploadLuckyProof(
   const url = `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/${PROOF_BUCKET}/${path}`;
   const apikey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 60_000);
+  const timer = setTimeout(() => controller.abort(), patientUploadDeadlineMs(file.size));
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -328,6 +329,10 @@ export async function uploadLuckyProof(
       signal: controller.signal,
     });
     if (!res.ok) throw new PublicRequestError(res.status);
+    const receipt: unknown = await res.json();
+    if (!receipt || typeof receipt !== 'object' || !('Key' in receipt) || receipt.Key !== PROOF_BUCKET + '/' + path) {
+      throw new Error('Chưa xác nhận được đường dẫn giấy cọc.');
+    }
     return proof;
   } finally {
     clearTimeout(timer);

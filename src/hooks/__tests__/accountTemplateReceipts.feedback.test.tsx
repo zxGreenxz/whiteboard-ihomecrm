@@ -17,6 +17,10 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   return builder;
  }
 } }));
+vi.mock('@/lib/storage/resilientUpload', () => ({ uploadResilient: async (bucket: string, path: string, file: File) => {
+ await m.upload(path, file, { bucket });
+ return { path, attempts: 1, elapsedMs: 1 };
+} }));
 import { useUploadAvatar } from '../useProfile';
 import { useUpdateCompanyInfo, useUpdateGeneralSetting, useUpdateIndividualSetting } from '../useSettings';
 import { useCreateJob, useUpdateJob, useUpdateJobStatus, useCompleteJob, useDeleteJob } from '../useJobs';

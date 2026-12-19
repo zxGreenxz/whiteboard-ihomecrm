@@ -1,3 +1,4 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 // Hộp xác nhận + form của MỘT bộ thao tác phiếu (useVoucherActions). Dời nguyên từ
 // IncomeExpensePage (28/10/2026) để Thu chi máy tính, Thu chi điện thoại và Báo cáo lợi nhuận
 // dùng chung đúng một bản — trước đó hai trang Thu chi mỗi trang một bản chép đã lệch nhau.
@@ -32,6 +33,7 @@ import { ProfitPayoutCancelDialog } from "@/components/shareholders/ProfitPayout
 import { ProfitLedgerApprovalNote } from "@/components/approvals/ProfitLedgerApprovalNote";
 
 export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const d = actions.dialogs;
   const { cancel, profitCancel, restore, unapprove, approve, approveAndPost, postApproved, reverse, cancelBatch, posting } = d;
   const approveTarget = approve.target;
@@ -285,6 +287,7 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
             <div className="space-y-2">
               <Label>Hình ảnh đính kèm</Label>
               <AttachmentUpload
+                onPendingChange={trackAttachment}
                 attachments={approve.attachments}
                 onChange={approve.setAttachments}
                 userId={d.authUserId ?? approveTarget?.user_id ?? ""}
@@ -304,7 +307,7 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
               <Button
                 variant="outline"
                 className="border-blue-600 text-blue-700 hover:bg-blue-50"
-                disabled={approve.pending || approveAndPost.pending || approve.selfGate.blocked || approve.selfChecking || approve.ledger.blocked}
+                disabled={attachmentsBlocked || approve.pending || approveAndPost.pending || approve.selfGate.blocked || approve.selfChecking || approve.ledger.blocked}
                 aria-describedby={approve.selfGate.blocked ? "ie-self-approve-note" : approve.ledger.viewerReason ? "ie-ledger-approve-note" : undefined}
                 onClick={() => { void approve.openApproveAndPost(); }}
               >
@@ -317,7 +320,7 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
                 void approve.confirm();
               }}
               disabled={
-                approve.pending ||
+                attachmentsBlocked || approve.pending ||
                 (!approve.v2ApproveOnly && approve.isShareholderPayout && !approve.accountId) ||
                 d.blockedVoucherId === approveTarget?.id ||
                 approve.selfGate.blocked ||

@@ -17,7 +17,7 @@ vi.mock('@/lib/storage', () => ({
   sanitizeStorageFileName: (n: string) => n.replace(/[^a-zA-Z0-9._-]/g, '_'),
 }));
 vi.mock('../storage/resilientUpload', () => ({ storedObjectSize: boundary.storedObjectSize }));
-vi.mock('../imageCompress', () => ({ compressImage: boundary.compressImage }));
+vi.mock('../imageCompress', async importOriginal => ({ ...await importOriginal<typeof import('../imageCompress')>(), compressImage: boundary.compressImage }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: boundary.getSessionUser }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: boundary.from } }));
 

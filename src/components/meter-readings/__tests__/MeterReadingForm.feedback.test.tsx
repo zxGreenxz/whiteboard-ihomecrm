@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { uploadFile } from '@/lib/storage';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 const io=vi.hoisted(()=>({save:vi.fn(),sourceError:false,retry:vi.fn(),meters:[{meter_id:'m1',meter_code:'M1',meter_name:'Điện P1',room_name:'P1',meter_type_value:'ELECTRICITY',last_reading:5,last_reading_date:null}]}));
@@ -38,4 +39,27 @@ it('tháng đã có chỉ số: hàm ghi từ chối cả lô ⇒ form nêu lỗ
   expect(screen.getAllByText(/P1 \(M1\): đã có chỉ số tháng này \(140\); mở dòng đó để sửa/).length).toBeGreaterThanOrEqual(2);
   // Từ chối đã xác nhận: không khoá form như kết quả chưa rõ, sửa xong lưu lại được.
   fireEvent.click(screen.getByRole('button',{name:'Lưu'}));await waitFor(()=>expect(io.save).toHaveBeenCalledTimes(2));
+});
+
+it('chờ ảnh công tơ trước khi lưu, đóng form thì huỷ lần tải đang dở', async () => {
+  const props = { onOpenChange: vi.fn(), reading };
+  const { rerender } = render(<MeterReadingForm {...props} open />);
+  let signal: AbortSignal | undefined;
+  vi.mocked(uploadFile).mockImplementationOnce((_bucket, _key, _file, options) => {
+    signal = options?.resilient?.signal;
+    return new Promise<string>((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new DOMException('Đã huỷ', 'AbortError')));
+    });
+  });
+  fireEvent.change(screen.getByLabelText(/Chọn ảnh công tơ/), {
+    target: { files: [new File(['ảnh'], 'test.jpg', { type: 'image/jpeg' })] },
+  });
+  await screen.findByText('Đang chuẩn bị ảnh…');
+  const save = screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.submit(save.form!);
+  expect(signal?.aborted).toBe(false);
+  rerender(<MeterReadingForm {...props} open={false} />);
+  await waitFor(() => expect(signal?.aborted).toBe(true));
+  expect(io.save).not.toHaveBeenCalled();
 });

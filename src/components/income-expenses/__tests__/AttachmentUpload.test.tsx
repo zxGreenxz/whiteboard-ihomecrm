@@ -9,6 +9,7 @@
 // =============================================================================
 
 import { useState } from 'react';
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,7 +27,8 @@ vi.mock('@/components/ui/storage-image', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 
-vi.mock('@/lib/storage/resilientUpload', () => ({ warmUploadConnection: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+vi.mock('@/lib/storage/resilientUpload', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/storage/resilientUpload')>(), warmUploadConnection: vi.fn() }));
 
 import AttachmentUpload, { validateAttachmentFile } from '../AttachmentUpload';
 
@@ -83,6 +85,38 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('AttachmentUpload — X chỉ xoá file tải lên trong lần mở này (E1)', () => {
+  it('chặn lưu đến khi mọi vùng đính kèm đã tải xong, xử lý lỗi hoặc gỡ dòng', async () => {
+    function Form({ second }: { second: boolean }) {
+      const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
+      const props = { attachments: [], onChange: vi.fn(), userId: USER, onPendingChange: trackAttachment };
+      return <>
+        <AttachmentUpload {...props} />
+        {second && <AttachmentUpload {...props} />}
+        <button disabled={attachmentsBlocked}>Lưu phiếu</button>
+      </>;
+    }
+    const view = render(<Form second />);
+    const save = screen.getByText('Lưu phiếu') as HTMLButtonElement;
+    const inputs = document.querySelectorAll('input[type=file]');
+    let finish!: (url: string) => void;
+    H.taiLen.mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve; }));
+    const choose = (i: number, file: File) => fireEvent.change(inputs[i]!, { target: { files: [file] } });
+    const invalid = new File(['x'], 'test.exe', { type: 'application/octet-stream' });
+    choose(0, new File(['a'], 'a.png', { type: 'image/png' }));
+    expect(save.disabled).toBe(true);
+    choose(1, invalid);
+    await screen.findByText('Bỏ khỏi danh sách chờ');
+    await act(async () => finish('a.png'));
+    expect(save.disabled).toBe(true);
+    fireEvent.click(screen.getByText('Bỏ khỏi danh sách chờ'));
+    expect(save.disabled).toBe(false);
+    choose(1, invalid);
+    await screen.findByText('Bỏ khỏi danh sách chờ');
+    expect(save.disabled).toBe(true);
+    view.rerender(<Form second={false} />);
+    expect(save.disabled).toBe(false);
+  });
+
   it('giữ tệp và lỗi có tên khi xóa kho thất bại', async () => {
     render(<Khung dau={[]} />);
     const { url } = await taiAnhMoi();
@@ -158,12 +192,12 @@ describe('AttachmentUpload — tải nhanh, chịu mạng chập chờn', () => 
     expect(validateAttachmentFile({ type: 'image/jpeg', size: 8 * 1024 * 1024 }, nenTruoc)).toBeNull();
     expect(validateAttachmentFile({ type: 'image/jpeg', size: 26 * 1024 * 1024 }, nenTruoc)).toBe('Ảnh gốc tối đa 25MB');
     expect(validateAttachmentFile({ type: 'application/pdf', size: 6 * 1024 * 1024 }, nenTruoc)).toBe('Kích thước file tối đa 5MB');
-    expect(validateAttachmentFile({ type: 'image/heic', size: 1 }, nenTruoc)).toBe('Chỉ chấp nhận file JPG, PNG, PDF');
+    expect(validateAttachmentFile({ type: 'image/heic', size: 1 }, nenTruoc)).toBeNull();
     // Kho khác (ảnh công việc…) giữ luật cũ: 5 MB trên tệp gốc.
     expect(validateAttachmentFile({ type: 'image/jpeg', size: 8 * 1024 * 1024 })).toBe('Kích thước file tối đa 5MB');
   });
 
-  it('kho khác (ảnh công việc): vẫn đi đường cũ, không đổi tham số tải, tải LẦN LƯỢT như cũ', async () => {
+  it('ảnh công việc cũng chịu mạng chậm và giữ thứ tự', async () => {
     const xong: Array<() => void> = [];
     H.taiLen.mockImplementation((_b: string, path: string) =>
       new Promise<string>((r) => { xong.push(() => r(`${KHO}${path}`)); }));
@@ -172,9 +206,9 @@ describe('AttachmentUpload — tải nhanh, chịu mạng chập chờn', () => 
     );
     chon([anh('cua.png'), anh('tuong.png')]);
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
-    expect(H.taiLen.mock.calls[0]).toHaveLength(3);
+    expect(H.taiLen.mock.calls[0][3]).toMatchObject({ imagePolicy: 'default', resilient: { signal: expect.any(AbortSignal) } });
     await act(() => new Promise((r) => setTimeout(r, 30)));
-    expect(H.taiLen).toHaveBeenCalledTimes(1); // đường cũ có hạn cứng mỗi lệnh: không chia băng thông
+    expect(H.taiLen).toHaveBeenCalledTimes(1);
     act(() => xong[0]());
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(2));
     act(() => xong[1]());
@@ -201,7 +235,7 @@ describe('AttachmentUpload — tải nhanh, chịu mạng chập chờn', () => 
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
     expect(H.taiLen.mock.calls[0][3]).toMatchObject({ imagePolicy: 'evidence', maxBytes: 5 * 1024 * 1024 });
     act(() => bao?.({ loaded: 30, total: 100, attempt: 1, phase: 'sending' }));
-    await screen.findByText('Đang tải lên... 30%');
+    await screen.findByText('Đang gửi ảnh 30%…');
     act(() => xong(''));
     await waitFor(() => expect(danhSach()).not.toBe(''));
   });

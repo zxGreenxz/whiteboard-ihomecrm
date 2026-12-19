@@ -74,7 +74,8 @@ describe('bổ sung ảnh khi sửa công việc', () => {
     await screen.findByRole('img', { name: 'Đính kèm' });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(success).toHaveBeenCalledOnce());
-    expect(mocks.upload).toHaveBeenCalledWith('job-attachments', expect.stringMatching(/^user-1\//), expect.any(File));
+    expect(mocks.upload).toHaveBeenCalledWith('job-attachments', expect.stringMatching(/^user-1\//), expect.any(File),
+      expect.objectContaining({ resilient: expect.objectContaining({ signal: expect.any(AbortSignal) }) }));
     expect(mocks.save).toHaveBeenCalledWith({ id: job.id, patch: expect.objectContaining({ attachments: [NEW_IMAGE], title: job.title }) });
     expect(close).toHaveBeenCalledWith(false);
   });

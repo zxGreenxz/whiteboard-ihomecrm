@@ -1,3 +1,4 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import { lazy, Suspense, useEffect, useState, useRef } from 'react';
 import { toast } from 'sonner';
@@ -94,6 +95,7 @@ export function ContractFormDialog({
   const canExport = (canExportProp ?? true) && canUse(permissions, 'contracts', 'print', state.selectedBuildingId || undefined);
   const canSign = canUse(permissions, 'contracts', 'create', state.selectedBuildingId || undefined);
   const canSaveDraft = !state.readonlySupportSchedule && canUse(permissions, 'contracts', editor.current ? 'edit' : 'create', state.selectedBuildingId || undefined);
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [signing, setSigning] = useState<{ draft: ContractDraft; prepared?: PreparedSigningCreation }>();
   const [printBeforeSigning, setPrintBeforeSigning] = useState<{ draft: ContractDraft; prepared?: PreparedSigningCreation }>();
@@ -150,6 +152,7 @@ export function ContractFormDialog({
           <Form {...form}>
             <form ref={formRoot}
               onSubmit={event => {
+                if (attachmentsBlocked) { event.preventDefault(); return; }
                 if (isEditMode) { void form.handleSubmit(onSubmit, onInvalid)(event); return; }
                 event.preventDefault(); setChoiceOpen(true);
               }}
@@ -180,7 +183,7 @@ export function ContractFormDialog({
               </fieldset>
 
               {/* ===== Section 3: Tiền thuê & Tiền cọc ===== */}
-              <RentDepositSection {...state} />
+              <RentDepositSection {...state} onAttachmentPending={trackAttachment} />
               <fieldset disabled={!!state.readonlySupportSchedule} className="space-y-6">
               {isEditMode && contract && hasCommissionBasisChange(contract, {
                 room_id: form.watch('room_id'), rent_price: form.watch('rent_price'),
@@ -197,7 +200,7 @@ export function ContractFormDialog({
               </fieldset>
 
               {/* ===== Footer buttons ===== */}
-              <ContractFormFooter {...state} isPending={pending} sourceBlocked={state.sourceIssues.length > 0} onOpenChange={onOpenChange} onSaveDraft={canSaveDraft ? () => void saveDraft() : undefined} />
+              <ContractFormFooter {...state} isPending={pending} sourceBlocked={attachmentsBlocked || state.sourceIssues.length > 0} onOpenChange={onOpenChange} onSaveDraft={canSaveDraft ? () => void saveDraft() : undefined} />
             </form>
           </Form>
         </ScrollArea>
@@ -225,8 +228,8 @@ export function ContractFormDialog({
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">Lưu nháp chưa giữ phòng và chưa ghi nhận thu tiền.</p>
           <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" disabled={pending || !canSaveDraft || state.sourceIssues.length > 0} onClick={() => void saveDraft()}>Lưu nháp</Button>
-            <Button type="button" disabled={pending || !canSign || state.sourceIssues.length > 0} onClick={() => {
+            <Button type="button" variant="outline" disabled={pending || attachmentsBlocked || !canSaveDraft || state.sourceIssues.length > 0} onClick={() => void saveDraft()}>Lưu nháp</Button>
+            <Button type="button" disabled={pending || attachmentsBlocked || !canSign || state.sourceIssues.length > 0} onClick={() => {
               setChoiceOpen(false);
               if (state.readonlySupportSchedule && editor.current) {
                 if (compatibleDraftDocument(editor.current)) setSigning({ draft: editor.current });

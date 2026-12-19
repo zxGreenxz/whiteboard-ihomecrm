@@ -1,3 +1,4 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { registerRentSupportParty, quoteContractRentSupport, readRentSupportDepositCandidate, verifyRentSupportDepositPayee, type SupportRead, type VerifyDepositPayeeInput } from '@/lib/rentSupportApi';
@@ -152,7 +153,9 @@ export function RentSupportPayoutForm({ organizationId, contractId, plan, prefil
   const depositFingerprint = JSON.stringify(deposit.data);
   const fingerprint = JSON.stringify([organizationId, contractId, onlyKind, replacement, plan.revision, financial, context, deposit.data, query.data?.quote_hash, query.data?.payload_hash]);
   const latest = useRef({ fingerprint, ready, revision: plan.revision, depositFingerprint, verificationFingerprint }); latest.current = { fingerprint, ready, revision: plan.revision, depositFingerprint, verificationFingerprint };
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const run = async (action: 'submit' | 'retry' | 'read') => {
+    if (action === 'submit' && attachmentsBlocked) return;
     if (active.current || payout.isPending || retrying || verificationPending) return;
     const submission = Symbol('payout preflight'); active.current = submission;
     const current = () => mounted.current && active.current === submission;
@@ -316,7 +319,7 @@ export function RentSupportPayoutForm({ organizationId, contractId, plan, prefil
           </div>
           <CommissionAmountReview kind={kind} amount={form.amount} defaultAmount={kind === 'broker' ? defaultBrokerAmount : null}
             reason={form.reason} onReason={reason => update(kind, { reason })} gross requireReason={replacement?.kind === kind} />
-          {userId && <AttachmentUpload userId={userId} attachments={form.attachments} onChange={attachments => update(kind, { attachments })} />}
+          {userId && <AttachmentUpload onPendingChange={trackAttachment} userId={userId} attachments={form.attachments} onChange={attachments => update(kind, { attachments })} />}
         </section>;
       })}
     </fieldset>
@@ -340,6 +343,6 @@ export function RentSupportPayoutForm({ organizationId, contractId, plan, prefil
       {recovered && <p>Đã tìm thấy kết quả yêu cầu trước. Nội dung đang nhập chưa được gửi thêm.</p>}
       {payout.receipt.sources.map(source => <p key={source.source_id}>{source.status === 'SETTLED_BY_SUPPORT' ? 'Đã xử lý bằng hỗ trợ tiền thuê; không tạo phiếu chi 0.' : `Đã có phiếu ${source.code ?? ''}; duyệt không đồng nghĩa đã thanh toán.`} Theo thỏa thuận: {vnd(source.gross)}; khấu trừ: {vnd(source.withheld)}; thực nhận: {vnd(source.net)}.</p>)}
     </div>}
-    {!payout.pending && !payout.receipt && <Button disabled={!ready || preflighting || payout.isPending || retrying} onClick={() => void run('submit')}>Tạo phiếu ròng</Button>}
+    {!payout.pending && !payout.receipt && <Button disabled={attachmentsBlocked || !ready || preflighting || payout.isPending || retrying} onClick={() => void run('submit')}>Tạo phiếu ròng</Button>}
   </div>;
 }

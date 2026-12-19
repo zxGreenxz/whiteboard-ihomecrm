@@ -1,3 +1,4 @@
+import { MAX_IMAGE_SOURCE_BYTES } from '@/lib/evidenceUpload';
 import { focusFirstError } from '@/lib/formErrors';
 import { passwordFieldErrors, AvatarProfilePartialError } from '@/lib/accountFeedback';
 import { actionErrorMessage } from '@/lib/actionFeedback';
@@ -80,10 +81,12 @@ export default function AccountMobilePage() {
 
   const onAvatarPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.currentTarget.value = "";
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      setAvatarError("Chọn ảnh không quá 2MB.");
-      void focusFirstError({ avatar: "Chọn ảnh không quá 2MB." });
+    if (uploadAvatar.isPending) return;
+    if (!file.type.startsWith('image/') || file.size > MAX_IMAGE_SOURCE_BYTES) {
+      setAvatarError("Chọn ảnh không quá 25MB.");
+      void focusFirstError({ avatar: "Chọn ảnh không quá 25MB." });
       return;
     }
     setAvatarError("");
@@ -140,7 +143,8 @@ export default function AccountMobilePage() {
               <button className="acc-cam" type="button" aria-label="Đổi ảnh" onClick={() => fileRef.current?.click()}>
                 <Camera />
               </button>
-              <input ref={fileRef} type="file" accept="image/*" className="hidden" style={{ display: "none" }} onChange={onAvatarPick} />
+              {uploadAvatar.isPending && <span role="status">Đang tải ảnh…</span>}
+              <input ref={fileRef} disabled={uploadAvatar.isPending} type="file"  accept="image/*" className="hidden" style={{ display: "none" }} onChange={onAvatarPick} />
             </div>
 
             <AccountOrganizationCard variant="mobile" />

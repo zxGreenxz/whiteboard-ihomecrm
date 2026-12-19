@@ -1,3 +1,4 @@
+import { MAX_IMAGE_SOURCE_BYTES } from '@/lib/evidenceUpload';
 import { focusFirstError } from '@/lib/formErrors';
 import { passwordFieldErrors, AvatarProfilePartialError } from '@/lib/accountFeedback';
 import { actionErrorMessage, notifyActionError } from '@/lib/actionFeedback';
@@ -56,9 +57,10 @@ function ProfileDesktop() {
   };
 
   const acceptAvatarFile = (file: File) => {
-    if (file.size > 2 * 1024 * 1024) {
-      setAvatarError("Chọn ảnh không quá 2MB.");
-      void focusFirstError({ avatar: "Chọn ảnh không quá 2MB." });
+    if (uploadAvatar.isPending) return;
+    if (!file.type.startsWith('image/') || file.size > MAX_IMAGE_SOURCE_BYTES) {
+      setAvatarError("Chọn ảnh không quá 25MB.");
+      void focusFirstError({ avatar: "Chọn ảnh không quá 25MB." });
       return;
     }
     setAvatarError("");
@@ -67,6 +69,7 @@ function ProfileDesktop() {
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.currentTarget.value = "";
     if (file) acceptAvatarFile(file);
   };
 
@@ -134,7 +137,7 @@ function ProfileDesktop() {
             </div>
             <div>
               <p className="text-sm text-muted-foreground">
-                Nhấn vào ảnh hoặc hover + Ctrl+V để thay đổi. JPG, PNG. Tối đa 2MB.
+                Nhấn vào ảnh hoặc hover + Ctrl+V để thay đổi. JPG, PNG tối đa 2MB sau nén.
               </p>
               {uploadAvatar.isPending && (
                 <p className="text-sm text-primary flex items-center gap-1 mt-1">
