@@ -15,6 +15,7 @@ import { useBuildings, useUpdateBuilding } from "@/hooks/useBuildings";
 import { sortBuildingsByName } from "@/lib/roomSort";
 import { useRooms } from "@/hooks/useRooms";
 import SaleImageManager from "./SaleImageManager";
+import RoomSaleAlbums from "./RoomSaleAlbums";
 import { confirmSaleInfoSwitch, useSaleInfoDraftGuard, type SaleInfoDraftState } from "./useSaleInfoDraftGuard";
 
 /** jsonb images/amenities (string[] | null | gì khác) → string[]. */
@@ -138,8 +139,9 @@ function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: strin
     const savedIds: string[] = [];
     try {
       const mainPatch = { amenities: amenities.length > 0 ? amenities : null, images: images };
-      const { data: main, error: e1 } = await supabase.from("rooms")
-        .update(mainPatch).eq("id", room.id).select("id,images,amenities").single();
+      const write = supabase.from("rooms").update(mainPatch);
+      if (room.updated_at) write.eq("updated_at", room.updated_at);
+      const { data: main, error: e1 } = await write.eq("id", room.id).select("id,images,amenities").single();
       if (e1) throw e1;
       requireAccountWriteReceipt(main, { id: room.id, ...mainPatch });
       savedIds.push(room.id);
@@ -162,6 +164,8 @@ function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: strin
         ? "Đã lưu phòng " + room.name + " và xác nhận đồng bộ ảnh cho " + savedIds.length + " phòng."
         : "Đã lưu thông tin phòng " + room.name + ".");
       qc.invalidateQueries({ queryKey: ["rooms"] });
+      qc.invalidateQueries({ queryKey: ["sale-room-inventory"] });
+      qc.invalidateQueries({ queryKey: ["phong-trong"] });
       qc.invalidateQueries({ queryKey: ["buildings"] });
       qc.invalidateQueries({ queryKey: ["my-available-rooms"] });
     } catch (error) {
@@ -203,6 +207,9 @@ function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: strin
 
             <div className="space-y-3 pt-4 border-t">
               <Label>Ảnh phòng</Label>
+              <RoomSaleAlbums options={[{value: room.id, label: buildingName + ' · Phòng ' + room.name}]}
+                disabled={saving || uploading || guard.dirty} />
+              <p className="py-1 text-xs text-muted-foreground">Đang sửa bộ mặc định. Đồng bộ chỉ áp dụng cho bộ này. Lưu bản nháp trước khi chuyển bộ.</p>
               <SaleImageManager allowRoomVideo value={images} onChange={setImages} disabled={saving} onUploadingChange={setUploading} />
 
               {/* Đồng bộ ảnh sang các phòng cùng mẫu */}

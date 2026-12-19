@@ -1,7 +1,7 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3481,
+    "sourceCallSites": 3485,
     "catalogFunctions": 1774,
     "schemas": [
       "public",
@@ -9,13 +9,13 @@
     ]
   },
   "counts": {
-    "calledRpcs": 476,
+    "calledRpcs": 478,
     "byRisk": {
-      "normal": 369,
+      "normal": 371,
       "financial": 106,
       "infrastructure": 1
     },
-    "securityDefiner": 445
+    "securityDefiner": 447
   },
   "missingOnServer": [],
   "rpcs": {
@@ -3558,6 +3558,25 @@
       ],
       "callers": [
         "src/hooks/useContractLifecycle.ts"
+      ],
+      "risk": "normal"
+    },
+    "get_room_sale_albums_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_room_id uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/roomSaleAlbums.ts"
       ],
       "risk": "normal"
     },
@@ -7175,6 +7194,25 @@
       ],
       "callers": [
         "src/hooks/usePublicRoomSettings.ts"
+      ],
+      "risk": "normal"
+    },
+    "save_room_sale_albums_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_room_id uuid, p_expected_revision text, p_albums jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/roomSaleAlbums.ts"
       ],
       "risk": "normal"
     },

@@ -14,6 +14,7 @@ import {
 } from "../roomListSheetDraft";
 import { useRoomListSheetDraft } from "../useRoomListSheetDraft";
 import SaleSheet from "./SaleSheet";
+import { AlbumSettings } from "../RoomSaleAlbums";
 import type { HeaderAction } from "./types";
 import SheetDraftStatus from '../SheetDraftStatus';
 
@@ -184,6 +185,7 @@ export default function MobileDisplaySettings({ onHeaderAction, onBusyChange }: 
   return (
     <div style={{ padding: "14px 16px 28px" }}><QueryRegion label="cài đặt hiển thị" queries={sheet.canManageSettings ? [settings] : []} skeleton="detail" rows={4}>
       {!onHeaderAction && sheet.canManageSettings && <button type="button" className="mb-3 inline-flex items-center gap-2 rounded border px-3 py-2 text-sm" onClick={() => setOpen('settings')} disabled={sheet.busy}><Settings size={16} />Cài đặt chung</button>}
+      <AlbumSettings rooms={rooms.isError ? undefined : rooms.data?.rooms} disabled={sheet.busy} />
       <div className="sp-sec">Từng nhà &amp; phòng<span className="cnt">{table.groups.length} nhà · {roomCount} phòng</span></div>
       <p className="sp-hint" style={{ margin: "0 0 12px", padding: "0 2px" }}>
         Bấm nút điện thoại ở mỗi nhà để đặt SĐT riêng, không đặt thì dùng hotline chung. Chạm 2 lần vào giá để sửa.

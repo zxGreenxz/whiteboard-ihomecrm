@@ -2,7 +2,7 @@
 
 > Sinh bằng máy — `node scripts/build-org-boundary-inventory.mjs --write`. Đừng sửa tay.
 
-Chụp lúc 2026-11-26T03:30:13.462Z · DA_CO_BOUNDARY=269 · EXEMPT=1 · NO_ORG_COLUMN=23
+Chụp lúc 2026-12-19T08:28:18.220Z · DA_CO_BOUNDARY=278 · EXEMPT=1 · NO_ORG_COLUMN=25
 
 | Bảng | Nhóm | Giai đoạn | Có cột org | Biên giới | authenticated đọc | Realtime | Dòng trong plan |
 |---|---|---|---|---|---|---|---|
@@ -10,11 +10,13 @@ Chụp lúc 2026-11-26T03:30:13.462Z · DA_CO_BOUNDARY=269 · EXEMPT=1 · NO_ORG
 | accounting_integrity_exceptions | DA_CO_BOUNDARY | — | có | accounting_integrity_exceptions_org_boundary | có | không | — |
 | accounting_repair_audit | DA_CO_BOUNDARY | — | có | accounting_repair_audit_org_boundary | có | không | — |
 | accounts | DA_CO_BOUNDARY | — | có | accounts_org_boundary | có | có | — |
+| ai_application_routes | NO_ORG_COLUMN | — | không | — | không | không | — |
 | ai_chat_messages | DA_CO_BOUNDARY | — | có | ai_chat_messages_org_boundary | có | không | 706 |
 | ai_chat_threads | DA_CO_BOUNDARY | — | có | ai_chat_threads_org_boundary | có | không | 706 |
 | ai_copilot_entitlements | DA_CO_BOUNDARY | — | có | ai_copilot_entitlements_org_boundary | có | không | 706 |
 | ai_copilot_settings | DA_CO_BOUNDARY | — | có | ai_copilot_settings_org_boundary | có | không | 706 |
 | ai_providers | DA_CO_BOUNDARY | — | có | ai_providers_org_boundary | có | không | 706 |
+| ai_route_catalogs | NO_ORG_COLUMN | — | không | — | không | không | — |
 | ai_usage_logs | DA_CO_BOUNDARY | — | có | ai_usage_logs_org_boundary | có | không | 706 |
 | ai_user_memory | DA_CO_BOUNDARY | — | có | ai_user_memory_org_boundary | có | không | — |
 | ai_write_audit | DA_CO_BOUNDARY | — | có | ai_write_audit_org_boundary | có | không | — |
@@ -39,6 +41,8 @@ Chụp lúc 2026-11-26T03:30:13.462Z · DA_CO_BOUNDARY=269 · EXEMPT=1 · NO_ORG
 | authorization_scopes | DA_CO_BOUNDARY | — | có | authorization_scopes_org_boundary | có | không | — |
 | auto_debt_config | DA_CO_BOUNDARY | — | có | auto_debt_config_org_boundary | có | không | — |
 | building_common_names | DA_CO_BOUNDARY | — | có | building_common_names_org_boundary | có | không | — |
+| building_duties | DA_CO_BOUNDARY | — | có | building_duties_org_boundary | không | không | — |
+| building_duty_events | DA_CO_BOUNDARY | — | có | building_duty_events_org_boundary | không | không | — |
 | building_fee_accounts | DA_CO_BOUNDARY | — | có | building_fee_accounts_org_boundary | có | có | 823 |
 | building_legal_owners | DA_CO_BOUNDARY | — | có | building_legal_owners_org_boundary | có | không | — |
 | building_services | DA_CO_BOUNDARY | — | có | building_services_org_boundary | có | không | — |
@@ -52,6 +56,7 @@ Chụp lúc 2026-11-26T03:30:13.462Z · DA_CO_BOUNDARY=269 · EXEMPT=1 · NO_ORG
 | cash_handovers | DA_CO_BOUNDARY | — | có | cash_handovers_org_boundary | có | có | — |
 | cashbook_possession_bindings | DA_CO_BOUNDARY | — | có | cashbook_possession_bindings_org_boundary | không | không | — |
 | cashbook_reconciliations | DA_CO_BOUNDARY | — | có | cashbook_reconciliations_org_boundary | có | không | — |
+| cleaning_crews | DA_CO_BOUNDARY | — | có | cleaning_crews_org_boundary | không | không | — |
 | code_sequences | DA_CO_BOUNDARY | — | có | code_sequences_org_boundary | có | không | — |
 | company_wallet_requests | DA_CO_BOUNDARY | — | có | company_wallet_requests_org_boundary | có | không | — |
 | company_wallet_voucher_origins | DA_CO_BOUNDARY | — | có | company_wallet_voucher_origins_org_boundary | có | không | — |
@@ -136,9 +141,12 @@ Chụp lúc 2026-11-26T03:30:13.462Z · DA_CO_BOUNDARY=269 · EXEMPT=1 · NO_ORG
 | issue_phase_history | DA_CO_BOUNDARY | — | có | issue_phase_history_org_boundary | có | không | — |
 | issue_status_history | DA_CO_BOUNDARY | — | có | issue_status_history_org_boundary | có | không | — |
 | issues | DA_CO_BOUNDARY | — | có | issues_org_boundary | có | không | — |
+| job_deadline_changes | DA_CO_BOUNDARY | — | có | job_deadline_changes_org_boundary | có | không | — |
 | job_groups | DA_CO_BOUNDARY | — | có | job_groups_org_boundary | có | không | 780 |
+| job_photos | DA_CO_BOUNDARY | — | có | job_photos_org_boundary | có | không | — |
 | job_recurrence_occurrences | DA_CO_BOUNDARY | — | có | job_recurrence_occurrences_org_boundary | có | không | — |
 | job_recurrence_rules | DA_CO_BOUNDARY | — | có | job_recurrence_rules_org_boundary | có | không | — |
+| job_sources | DA_CO_BOUNDARY | — | có | job_sources_org_boundary | có | không | — |
 | job_types | DA_CO_BOUNDARY | — | có | job_types_org_boundary | có | không | 776 |
 | jobs | DA_CO_BOUNDARY | — | có | jobs_org_boundary | có | có | 776 |
 | lead_activities | DA_CO_BOUNDARY | — | có | lead_activities_org_boundary | có | không | — |
@@ -198,6 +206,8 @@ Chụp lúc 2026-11-26T03:30:13.462Z · DA_CO_BOUNDARY=269 · EXEMPT=1 · NO_ORG
 | notification_quiet_hours | DA_CO_BOUNDARY | — | có | notification_quiet_hours_org_boundary | có | không | — |
 | notification_templates | DA_CO_BOUNDARY | — | có | notification_templates_org_boundary | có | không | — |
 | notifications | DA_CO_BOUNDARY | — | có | notifications_org_boundary | có | có | 823 |
+| org_work_setting_events | DA_CO_BOUNDARY | — | có | org_work_setting_events_org_boundary | không | không | — |
+| org_work_settings | DA_CO_BOUNDARY | — | có | org_work_settings_org_boundary | không | không | — |
 | organization_invitations | DA_CO_BOUNDARY | — | có | organization_invitations_org_boundary | có | không | — |
 | organization_invoice_settings | DA_CO_BOUNDARY | — | có | organization_invoice_settings_org_boundary | có | không | — |
 | organization_memberships | DA_CO_BOUNDARY | — | có | organization_memberships_org_boundary | có | không | — |
@@ -273,6 +283,7 @@ Chụp lúc 2026-11-26T03:30:13.462Z · DA_CO_BOUNDARY=269 · EXEMPT=1 · NO_ORG
 | signature_templates | DA_CO_BOUNDARY | — | có | signature_templates_org_boundary | có | không | — |
 | sla_configs | DA_CO_BOUNDARY | — | có | sla_configs_org_boundary | có | không | 780 |
 | special_fee_claims | DA_CO_BOUNDARY | — | có | special_fee_claims_org_boundary | có | không | 713 |
+| staff_activity_events | DA_CO_BOUNDARY | — | có | staff_activity_events_org_boundary | có | không | — |
 | staff_assignments | DA_CO_BOUNDARY | — | có | staff_assignments_org_boundary | có | không | — |
 | subscription_plans | DA_CO_BOUNDARY | — | có | subscription_plans_org_boundary | có | không | — |
 | super_admins | DA_CO_BOUNDARY | — | có | super_admins_org_boundary | có | không | 866 |
