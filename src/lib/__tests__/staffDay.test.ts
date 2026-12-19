@@ -130,6 +130,19 @@ describe("điểm dừng và quãng đường", () => {
   it("không lấy toạ độ của mốc mất tín hiệu", () => {
     expect(journeyPath([], [slot("09:00", "missing", { lat: 10.2, lng: 106.2 })])).toEqual([]);
   });
+  it("không lẫn ảnh, thời gian và kết quả khi mở hai tòa cùng lúc", () => {
+    const photos = staffEventSchema.parse({ ...open, kind: "session_photos", building_name: "32PVC", photos: [photo("ok")] });
+    const other = staffEventSchema.parse({ ...done, status: "presence", session_id: "s2", building_name: "158PVC",
+      counted: false, dwell_seconds: 900, location_unverified: true, start_unverified: true });
+    expect(eventRow(photos, "2026-11-07").title).toContain("ảnh theo mục · 32PVC");
+    expect(eventRow(other, "2026-11-07").title).toBe("158PVC · Chưa xác nhận có mặt");
+    expect(journeyTotals([photos, other]).dwellMinutes).toBe(0);
+    const opened = staffEventSchema.parse({ ...open, session_id: "s2", building_name: "158PVC", start_unverified: true });
+    expect(journeyStops([opened, photos, other]).map((s) => s.name)).toEqual(["32PVC"]);
+    expect(eventRow(done, "2026-11-07").title).toContain("Toà A");
+    const quick = staffEventSchema.parse({ ...done, type: "QUICK", status: "quick_done", dwell_seconds: 599 });
+    expect(eventRow(quick, "2026-11-07").title).toContain("Toà A · Kiểm tra nhanh xong · 9 phút");
+  });
   it("điểm ảnh ngoài bán kính chỉ tính ảnh có toạ độ", () => {
     const event: StaffEvent = {
       kind: "session_photos", at: at("08:47"), session_id: "s1", building_id: "b1", building_name: "x", lat: 1, lng: 1,

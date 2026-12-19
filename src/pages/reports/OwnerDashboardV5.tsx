@@ -101,7 +101,10 @@ export function InspPhoto({ p }: { p: InspectionPhotoRow }) {
 function InspSessionCard({ s }: { s: InspectionSessionRow }) {
   const [open, setOpen] = useState(false);
   const photos = useV5SessionPhotos(s.id, open);
-  const stat = STATUS_META[s.status] ?? { label: s.status, cls: "bg-slate-100 text-slate-600" };
+  const verifiedStart = s.start_geofence_status === "ok";
+  const stat = !verifiedStart && s.status === "presence"
+    ? { label: s.photos_count ? "Chưa xác minh lúc bắt đầu" : "Chưa xác nhận có mặt", cls: "bg-amber-100 text-amber-700" }
+    : STATUS_META[s.status] ?? { label: s.status, cls: "bg-slate-100 text-slate-600" };
   // Buộc vào const: `Array.isArray(s.fail_reasons)` thu hẹp được ngay tại chỗ, nhưng
   // kết quả cất vào biến boolean thì TS không mang thu hẹp đó xuống chỗ gọi .join().
   const failReasons = Array.isArray(s.fail_reasons) ? s.fail_reasons : [];
@@ -125,7 +128,7 @@ function InspSessionCard({ s }: { s: InspectionSessionRow }) {
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {hhmm(s.started_at)}
-            {s.ended_at ? `–${hhmm(s.ended_at)}` : ""} · ở {fmtDwell(s.dwell_seconds)} · {s.photos_count} ảnh
+            {s.ended_at ? `–${hhmm(s.ended_at)}` : ""}{verifiedStart && ` · ở ${fmtDwell(s.dwell_seconds)}`} · {s.photos_count} ảnh
           </div>
           {s.condition_note && s.condition_note !== "OK" && (
             <div className="mt-1 text-xs">
@@ -240,7 +243,7 @@ export default function OwnerDashboardV5() {
         <Link to="/my-day/bao-cao" className="inline-flex h-9 items-center rounded-md border bg-white px-3 text-sm font-medium">Báo cáo đánh giá</Link>
       </div>
       <Tabs defaultValue="coverage" className="w-full">
-        <TabsList className="flex-wrap">
+        <TabsList className="grid h-auto grid-cols-2 gap-1 sm:flex sm:flex-wrap sm:justify-start [&>button]:min-h-10">
           <TabsTrigger value="coverage">Coverage</TabsTrigger>
           <TabsTrigger value="insplog">Nhật ký KT</TabsTrigger>
           <TabsTrigger value="fraud">Nghi án {flagged.data?.length ? `(${flagged.data.length})` : ""}</TabsTrigger>
@@ -484,7 +487,7 @@ export default function OwnerDashboardV5() {
               <p className="mb-2 text-[11px] text-muted-foreground">
                 Cả hai cùng tính song song. Bật cái nào thì trang <b>Bảng lương</b> (/finance/salary) hiển thị &amp; chốt theo cái đó.
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {[
                   { key: "legacy", label: "Lương cũ (v4)" },
                   { key: "v5", label: "Lương v5 (chuyên cần + chuỗi)" },
@@ -531,7 +534,7 @@ export default function OwnerDashboardV5() {
               </p>
             </div>
 
-            <div className="rounded-xl border p-4" data-testid="full-inspection-settings">
+            <div className="min-w-0 rounded-xl border p-3 sm:p-4" data-testid="full-inspection-settings">
               <div className="mb-2 text-sm font-semibold">Kiểm tra nhà FULL</div>
               <table className="w-full text-xs">
                 <thead>
@@ -558,13 +561,9 @@ export default function OwnerDashboardV5() {
                 Phòng trống thêm ngoài số trên. Đổi mức chỉ áp cho phiên mở sau đó.
               </p>
               {fullOverrideList.length > 0 && <FullOverrideList overrides={fullOverrideList} />}
-              <div className="mt-2 flex items-center justify-between gap-3 py-1.5">
-                <span className="min-w-0 text-sm">Chỉ bắt đầu FULL khi đang ở toà (<code>full_start_gps_required</code>)</span>
-                <Switch aria-label="Chỉ bắt đầu FULL khi đang ở toà" disabled={setCfg.isPending || cfgQ.isError || voucherOutcomeUnknown(setCfg.error)} checked={fullTiers.gpsRequired}
-                  onCheckedChange={(v) => setCfg.mutate({ coverage_v5: { full_start_gps_required: v } })} />
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Bật sau khi mọi máy đã tải bản web gửi vị trí. Phiên mở trước lúc bật vẫn chấm theo luật lúc mở; nhân viên đứng tại toà mà định vị kém sẽ không bắt đầu được, khi đó tắt tạm ở đây.
+              <p className="mt-3 text-sm">
+                Cả kiểm tra đầy đủ và kiểm tra nhanh đều phải ở đúng tòa khi bắt đầu, mở lại và hoàn tất.
+                Kiểm tra đầy đủ cần tối thiểu 10 phút ở mọi tòa. Kiểm tra nhanh không cần chờ.
               </p>
             </div>
 

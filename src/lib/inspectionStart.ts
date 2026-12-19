@@ -1,12 +1,5 @@
-// =============================================================================
-// inspectionStart.ts — vị trí lúc bấm Bắt đầu kiểm tra FULL và lỗi chặn từ máy chủ.
-//
-// Máy chủ (`start_inspection`) tự đo khoảng cách bằng toạ độ toà và bán kính
-// nghiệm thu; web chỉ gửi toạ độ đọc được, hoặc lý do không có toạ độ. Khi cờ
-// `coverage_v5.full_start_gps_required` bật, máy chủ từ chối với
-// HINT = 'full_start_location' và DETAIL = JSON {reason, distance_m, radius_m,
-// accuracy_m}. Không phụ thuộc React để test bằng vitest (geolocation tiêm vào).
-// =============================================================================
+// Máy chủ đo khoảng cách tại lúc mở, mở lại và hoàn tất cả hai loại kiểm tra.
+// Giữ HINT full_start_location để các máy đang mở bản cũ vẫn hiểu lỗi vị trí.
 import { acquireGpsFix, type AcquireGpsOptions, type GpsFix } from '@/lib/gpsFix';
 
 /** Trạng thái vị trí gửi kèm `p_gps_state`. */
@@ -21,9 +14,6 @@ export interface StartLocation {
 export const START_GPS_WAIT_MS = 15_000;
 /** Có toạ độ sai số trong mức này thì gửi ngay, không chờ thêm. */
 export const START_GPS_GOOD_ACCURACY_M = 50;
-/** Lần bấm đầu được dùng toạ độ vừa lấy trong 30 giây; bấm Thử lại thì lấy mới. */
-export const START_GPS_CACHE_MS = 30_000;
-
 export interface LocateOptions extends AcquireGpsOptions {
   waitMs?: number;
   goodAccuracyM?: number;
@@ -32,7 +22,7 @@ export interface LocateOptions extends AcquireGpsOptions {
 }
 
 /**
- * Lấy toạ độ cho lần bắt đầu FULL: trả ngay khi có toạ độ đủ tốt, hết giờ chờ thì
+ * Lấy toạ độ cho một lần xác nhận: trả ngay khi có toạ độ đủ tốt, hết giờ chờ thì
  * trả toạ độ tốt nhất đã có, không có thì `timeout`. Quyền vị trí bị chặn hoặc
  * máy không có định vị thì trả ngay.
  */
@@ -65,28 +55,26 @@ export function locateForFullStart(opts: LocateOptions = {}): { promise: Promise
   return { promise, cancel: () => { if (!done) { done = true; if (timer !== null) clearTimer(timer); stop(); } } };
 }
 
-/** Tham số gửi `start_inspection`; QUICK và bản gọi không vị trí giữ nguyên ba tham số cũ. */
-export function startInspectionArgs(args: {
-  buildingId: string; type: 'FULL' | 'QUICK'; pairedIncomeExpenseId?: string; location?: StartLocation | null;
-}): Record<string, unknown> {
-  const base = { p_building: args.buildingId, p_type: args.type, p_paired_income_expense_id: args.pairedIncomeExpenseId ?? null };
-  if (args.type !== 'FULL' || !args.location) return base;
-  const fix = args.location.fix;
+export function inspectionLocationArgs(location: StartLocation) {
+  const fix = location.fix;
   return {
-    ...base,
     p_lat: fix?.lat ?? null,
     p_lng: fix?.lng ?? null,
     p_accuracy_m: fix ? Math.round(fix.accuracy * 10) / 10 : null,
-    p_gps_state: args.location.state,
+    p_gps_state: location.state,
   };
 }
 
-/** Máy chủ chưa nhận tham số vị trí (chưa áp migration): PostgREST báo không có hàm khớp. */
-export function isMissingStartSignature(error: unknown): boolean {
-  return !!error && typeof error === 'object' && (error as { code?: unknown }).code === 'PGRST202';
+export function startInspectionArgs(args: {
+  buildingId: string; type: 'FULL' | 'QUICK'; pairedIncomeExpenseId?: string; location: StartLocation;
+}): Record<string, unknown> {
+  return {
+    p_building: args.buildingId, p_type: args.type, p_paired_income_expense_id: args.pairedIncomeExpenseId ?? null,
+    ...inspectionLocationArgs(args.location),
+  };
 }
 
-export type FullStartBlockReason = 'out_of_range' | 'no_gps' | 'not_sent';
+export type FullStartBlockReason = 'out_of_range' | 'no_gps' | 'not_sent' | 'no_coords' | 'inaccurate' | 'reopen';
 
 export interface FullStartBlock {
   reason: FullStartBlockReason;
@@ -99,7 +87,7 @@ export interface FullStartBlock {
 const num = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 
-/** Lỗi chặn bắt đầu FULL vì vị trí; lỗi khác trả null để màn hình xử lý như cũ. */
+/** Lỗi chặn kiểm tra vì vị trí; lỗi khác trả null để màn hình xử lý như cũ. */
 export function fullStartBlock(error: unknown): FullStartBlock | null {
   if (!error || typeof error !== 'object') return null;
   const e = error as { hint?: unknown; details?: unknown; message?: unknown };
@@ -112,7 +100,8 @@ export function fullStartBlock(error: unknown): FullStartBlock | null {
     detail = {};
   }
   const reason: FullStartBlockReason =
-    detail.reason === 'out_of_range' || detail.reason === 'not_sent' ? detail.reason : 'no_gps';
+    detail.reason === 'out_of_range' || detail.reason === 'not_sent' || detail.reason === 'no_coords'
+    || detail.reason === 'inaccurate' || detail.reason === 'reopen' ? detail.reason : 'no_gps';
   return {
     reason,
     message: typeof e.message === 'string' ? e.message : '',
@@ -124,11 +113,17 @@ export function fullStartBlock(error: unknown): FullStartBlock | null {
 
 /** Chữ hiển thị cho khối bị chặn: tiêu đề, câu chính, các bước làm tiếp. */
 export function fullStartBlockCopy(block: FullStartBlock): { title: string; body: string; steps: string[] } {
+  if (block.reason === 'no_coords' || block.reason === 'inaccurate' || block.reason === 'reopen') {
+    return {
+      title: block.reason === 'no_coords' ? 'Tòa chưa có tọa độ' : block.reason === 'reopen' ? 'Cần mở lại lượt kiểm tra' : 'Vị trí chưa đủ chính xác',
+      body: block.message, steps: [],
+    };
+  }
   if (block.reason === 'out_of_range') {
     const accuracy = block.accuracyM !== null ? ` (sai số ±${Math.round(block.accuracyM)} m)` : '';
     return {
       title: 'Bạn chưa ở toà',
-      body: `Máy báo bạn đang cách toà ${block.distanceM ?? '?'} m${accuracy}. Cần đứng trong ${block.radiusM ?? '?'} m quanh toà mới bắt đầu kiểm tra FULL được.`,
+      body: `Máy báo bạn đang cách toà ${block.distanceM ?? '?'} m${accuracy}. Cần đứng trong ${block.radiusM ?? '?'} m quanh toà để kiểm tra.`,
       steps: [
         'Đến toà rồi bấm Thử lại.',
         'Đang đứng tại toà mà vẫn báo xa: ra chỗ thoáng (sân, vỉa hè), đợi vài giây rồi bấm Thử lại.',
@@ -140,7 +135,7 @@ export function fullStartBlockCopy(block: FullStartBlock): { title: string; body
   }
   return {
     title: 'Chưa lấy được vị trí',
-    body: 'Cần vị trí của bạn để xác nhận đang ở toà trước khi bắt đầu kiểm tra FULL.',
+    body: 'Cần vị trí của bạn để xác nhận đang ở toà khi kiểm tra.',
     steps: [
       'Bật định vị (GPS) của điện thoại.',
       'Cho phép ứng dụng hoặc trình duyệt dùng vị trí (biểu tượng ổ khoá cạnh địa chỉ trang, hoặc Cài đặt ứng dụng).',
@@ -204,7 +199,7 @@ export interface FullTierSummary { tiers: FullTier[]; randomMin: number; gpsRequ
 
 /**
  * Mức FULL theo cỡ toà đọc từ `coverage_v5`, cùng mặc định và cùng cách so `<=` với
- * `v5_building_reqs` (số phút kẹp 15). Chỉ để hiển thị; máy chủ vẫn là nơi chấm.
+ * `v5_building_reqs` (mọi tòa đều 10 phút). Chỉ để hiển thị; máy chủ vẫn là nơi chấm.
  */
 export function fullTierSummary(coverage: unknown): FullTierSummary {
   const c = coverage && typeof coverage === 'object' ? coverage as Record<string, unknown> : {};
@@ -215,21 +210,20 @@ export function fullTierSummary(coverage: unknown): FullTierSummary {
     ? [c.size_breaks[0] as number, c.size_breaks[1] as number] : [9, 19];
   const items = triple(c.items_min, [7, 10, 12]);
   const photos = triple(c.photos_min, [7, 10, 12]);
-  const minutes = triple(c.dwell_min_minutes, [10, 12, 15]).map((m) => Math.min(m, 15));
   const labels = [`Đến ${breaks[0]} phòng`, `${breaks[0]! + 1}–${breaks[1]} phòng`, `Từ ${breaks[1]! + 1} phòng`];
   return {
-    tiers: labels.map((label, i) => ({ label, items: items[i]!, photos: Math.max(photos[i]!, items[i]!), minutes: minutes[i]! })),
+    tiers: labels.map((label, i) => ({ label, items: items[i]!, photos: Math.max(photos[i]!, items[i]!), minutes: 10 })),
     randomMin: typeof c.random_min === 'number' ? c.random_min : 1,
-    gpsRequired: c.full_start_gps_required === true,
+    gpsRequired: true,
   };
 }
 
 /** Mức riêng của một toà; `null` = khoá đó theo mức của cỡ toà. */
-export interface FullOverride { buildingId: string; items: number | null; photos: number | null; minutes: number | null; skip: string[] }
+export interface FullOverride { buildingId: string; items: number | null; photos: number | null; skip: string[] }
 
 /**
  * Toà có mức riêng trong `coverage_v5.building_overrides`, đọc cùng luật với `v5_building_reqs`: khoá là
- * số mới tính (kẹp 0–1000, phút kẹp 15), `skip` chỉ lấy chuỗi; toà không có khoá hợp lệ nào thì bỏ.
+ * số mới tính (kẹp 0–1000), `skip` chỉ lấy chuỗi; toà không có khoá hợp lệ nào thì bỏ.
  * Chỉ để hiển thị; máy chủ vẫn là nơi chấm.
  */
 export function fullOverrides(coverage: unknown): FullOverride[] {
@@ -242,20 +236,19 @@ export function fullOverrides(coverage: unknown): FullOverride[] {
     const o = raw as Record<string, unknown>;
     const items = num(o.items_min);
     const photos = num(o.photos_min);
-    const minutes = num(o.dwell_min_minutes);
     const skip = Array.isArray(o.skip) ? o.skip.filter((k): k is string => typeof k === 'string') : [];
-    if (items === null && photos === null && minutes === null && skip.length === 0) return [];
+    if (items === null && photos === null && skip.length === 0) return [];
     return [{ buildingId, items: items === null ? null : Math.round(items), photos: photos === null ? null : Math.round(photos),
-      minutes: minutes === null ? null : Math.min(minutes, 15), skip }];
+      skip }];
   });
 }
 
 const SKIP_LABEL: Record<string, string> = { san_thuong: 'sân thượng', nha_xe: 'nhà xe' };
 
-/** "3 việc · 3 ảnh · phút theo cỡ toà · bỏ nhà xe, sân thượng" */
+/** "3 việc · 3 ảnh · 10 phút · bỏ nhà xe, sân thượng" */
 export function fullOverrideText(o: FullOverride): string {
   const part = (value: number | null, unit: string) => value === null ? `${unit} theo cỡ toà` : `${value} ${unit}`;
-  const parts = [part(o.items, 'việc'), part(o.photos, 'ảnh'), part(o.minutes, 'phút')];
+  const parts = [part(o.items, 'việc'), part(o.photos, 'ảnh'), '10 phút'];
   if (o.skip.length) parts.push(`bỏ ${o.skip.map((k) => SKIP_LABEL[k] ?? k).join(', ')}`);
   return parts.join(' · ');
 }

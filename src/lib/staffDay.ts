@@ -68,7 +68,7 @@ export type SessionPhoto = z.infer<typeof sessionPhotoSchema>;
 
 const sessionOpenSchema = z.object({
   kind: z.literal("session_open"), ...place, session_id: z.string(),
-  type: z.enum(["FULL", "QUICK"]), status: z.string(), prev_full_date: dateKey.nullable().optional(),
+  type: z.enum(["FULL", "QUICK"]), status: z.string(), start_unverified: z.boolean().optional(), prev_full_date: dateKey.nullable().optional(),
 });
 const sessionPhotosSchema = z.object({
   kind: z.literal("session_photos"), ...place, session_id: z.string(), photos: z.array(sessionPhotoSchema),
@@ -76,6 +76,7 @@ const sessionPhotosSchema = z.object({
 const sessionDoneSchema = z.object({
   kind: z.literal("session_done"), ...place, session_id: z.string(),
   type: z.enum(["FULL", "QUICK"]), status: z.string(), dwell_seconds: z.number(),
+  start_unverified: z.boolean().optional(), location_unverified: z.boolean().optional(),
   condition_note: text, fail_reasons: z.array(z.string()).nullable().optional(),
   spawned_job_id: text, counted: z.boolean(),
 });
@@ -422,26 +423,28 @@ export function eventRow(event: StaffEvent, dayKey: string): TimelineRow {
       }
       return {
         ...base, key: `open-${event.session_id}`, tone: open ? "open" : "inspect", strong: true, sub,
-        title: `Bắt đầu kiểm tra nhà ${typeWord(event.type)} · ${building}${open ? " — đang làm" : ""}`,
+        title: `${event.start_unverified ? "Đã mở" : "Bắt đầu"} kiểm tra nhà ${typeWord(event.type)} · ${building}${open ? " — đang làm" : ""}`,
       };
     }
     case "session_photos":
       return {
         ...base, key: `photos-${event.session_id}`, tone: "inspect",
-        title: `Chụp ${event.photos.length} ảnh theo mục`,
+        title: `Chụp ${event.photos.length} ảnh theo mục · ${building}`,
         sub: photoSummary(event.photos) || null,
         photos: event.photos,
       };
     case "session_done": {
-      const minutes = Math.round(event.dwell_seconds / 60);
+      const minutes = Math.floor(event.dwell_seconds / 60);
       const note = event.condition_note && event.condition_note.trim().toUpperCase() !== "OK" ? event.condition_note.trim() : null;
       const fails = event.fail_reasons?.length ? `thiếu: ${event.fail_reasons.join(", ")}` : null;
       const spawned = event.spawned_job_id ? "tự sinh việc sửa" : null;
-      const title = event.status === "passed"
-        ? `Hoàn tất — ĐẠT · ${minutes} phút tại toà`
-        : event.status === "quick_done"
-          ? `Check nhanh xong · ${minutes} phút tại toà`
-          : `Có mặt, chưa đủ điều kiện · ${minutes} phút tại toà`;
+      const result = event.status === "passed" ? "Hoàn tất — ĐẠT"
+        : event.status === "quick_done" ? "Kiểm tra nhanh xong"
+        : event.location_unverified ? "Chưa xác nhận có mặt"
+        : "Có mặt, chưa đủ điều kiện";
+      const duration = event.start_unverified || event.location_unverified ? ""
+        : ` · ${minutes === 0 ? "dưới 1" : minutes} phút tại toà`;
+      const title = `${building} · ${result}${duration}`;
       return {
         ...base, key: `done-${event.session_id}`, tone: event.status === "presence" ? "warn" : "inspect", strong: true, title,
         sub: [note, fails, spawned].filter(Boolean).join(" · ") || null,
@@ -588,6 +591,10 @@ export function journeyStops(events: readonly StaffEvent[]): JourneyStop[] {
   const stops: JourneyStop[] = [];
   for (const event of events) {
     if (event.lat == null || event.lng == null) continue;
+    // Không vẽ đường vòng qua tòa chỉ vì nhân viên đã mở phiên cũ từ xa.
+    if (event.kind === "session_open" && event.start_unverified) continue;
+    if (event.kind === "session_done" && event.location_unverified) continue;
+    if (event.kind === "session_photos" && !event.photos.some((p) => p.geofence_status === "ok")) continue;
     const buildingId = event.building_id ?? null;
     const state: JourneyStop["state"] =
       event.kind === "payment" ? "payment"
@@ -647,7 +654,7 @@ export function journeyTotals(events: readonly StaffEvent[]) {
     payments: events.filter((e) => e.kind === "payment").length,
     jobs: events.filter((e) => e.kind === "job_done").length,
     photosNoGps: photos.filter((p) => p.geofence_status === "gps_denied").length,
-    dwellMinutes: Math.round(done.reduce((sum, e) => sum + e.dwell_seconds, 0) / 60),
+    dwellMinutes: Math.floor(done.reduce((sum, e) => sum + (e.start_unverified || e.location_unverified ? 0 : e.dwell_seconds), 0) / 60),
   };
 }
 

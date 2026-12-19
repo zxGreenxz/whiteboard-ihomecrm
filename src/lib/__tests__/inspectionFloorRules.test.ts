@@ -602,3 +602,80 @@ describe("mức riêng của toà (building_overrides)", () => {
     }
   });
 });
+
+describe("GPS bắt buộc cả hai đầu, chỉ FULL cần 10 phút", () => {
+  const finish = async (id: string, gps = NEAR) =>
+    (await db.query<{ r: { status: string; missing?: string[]; dwell_total_seconds: number } }>(
+      "select public.complete_inspection($1,'OK',$2,$3,12,'ok') r", [id, gps.lat, gps.lng])).rows[0]!.r;
+  const backdate = (id: string, seconds: number) => db.query(
+    "update inspection_sessions set started_at=now()-$2*interval '1 second', start_checked_at=now()-$2*interval '1 second' where id=$1",
+    [id, seconds]);
+  beforeAll(async () => {
+    // Bộ dữ liệu tối thiểu thiếu bảng hóa đơn mà hàm hành trình tham chiếu.
+    const previous = readFileSync("supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql", "utf8").replace(/\r/g, "");
+    const dayEvents = previous.match(/CREATE OR REPLACE FUNCTION app_private\.staff_day_events_v1\([\s\S]*?\$function\$;/)![0];
+    const sql = readFileSync("supabase/migrations/20261219061630_kiem_tra_dung_toa_muoi_phut.sql", "utf8").replace(/\r/g, "");
+    await db.exec("SET check_function_bodies=off;" + dayEvents + sql + sql + "SET check_function_bodies=on;");
+  });
+
+  it.each(["FULL", "QUICK"] as const)("%s từ chối ở xa, mất GPS, mở lại ở xa và chốt ở xa", async (type) => {
+    const b = await building({ rooms: 12 });
+    await expect(start(await building({ rooms: 2, coords: false }), type, NEAR)).rejects.toThrow(/tọa độ/);
+    for (const gps of [FAR, "denied", "legacy", { lat: 0, lng: 0 }] as const) {
+      await expect(start(b, type, gps)).rejects.toMatchObject({ hint: "full_start_location" });
+    }
+    await expect(db.query("select start_inspection($1,$2,null,$3,$4,210,'ok')", [b, type, LAT, LNG])).rejects.toThrow(/chính xác/);
+    const s = await start(b, type, NEAR);
+    expect(s.start_check).toMatchObject({ status: "ok", enforced: true });
+    expect(s.reqs.dwell_min_seconds).toBe(type === "FULL" ? 600 : 0);
+    await expect(start(b, type, FAR)).rejects.toThrow(/cách tòa/);
+    await expect(finish(s.session_id, FAR)).rejects.toThrow(/cách tòa/);
+    await expect(db.query("select complete_inspection($1)", [s.session_id])).rejects.toThrow(/tải lại/);
+    await expect(db.query("select complete_inspection($1,'OK',null,null,null,'denied')", [s.session_id])).rejects.toThrow(/định vị/);
+    expect((await db.query("select status,dwell_seconds from inspection_sessions where building_id=$1", [b])).rows)
+      .toEqual([{ status: "open", dwell_seconds: 0 }]);
+    if (type === "QUICK") {
+      await photo(s.session_id, "a", "ok");
+      await photo(s.session_id, "b", "ok");
+      expect(await finish(s.session_id)).toMatchObject({ status: "quick_done", dwell_total_seconds: 0 });
+    }
+  });
+  it("cả ba cỡ và mức riêng đều 600 giây, 599,9 giây chưa đạt dù có phiên khác", async () => {
+    for (const rooms of [3, 13, 23]) {
+      const b = await building({ rooms });
+      await setCoverage({ building_overrides: { [b]: { dwell_min_minutes: rooms } } });
+      const quick = await start(b, "QUICK", NEAR);
+      await backdate(quick.session_id, 900);
+      await photo(quick.session_id, "a", "ok");
+      await photo(quick.session_id, "b", "ok");
+      expect((await finish(quick.session_id)).status).toBe("quick_done");
+      const s = await start(b, "FULL", NEAR);
+      expect(s.reqs.dwell_min_seconds).toBe(600);
+      for (const item of s.checklist.filter((i) => i.required)) {
+        expect(await submit(s.session_id, item.key, pathOf(s.session_id, item.key + ".jpg"), s.session_id + item.key)).toMatchObject({ accepted: true });
+      }
+      await db.exec("BEGIN");
+      try {
+        await backdate(s.session_id, 599.9);
+        expect(await finish(s.session_id)).toMatchObject({ status: "presence", dwell_total_seconds: 599, missing: ["Ở lại thêm 1 phút nữa"] });
+        await backdate(s.session_id, 600);
+        expect((await start(b, "FULL", NEAR)).session_id).toBe(s.session_id);
+        expect(await finish(s.session_id)).toMatchObject({ status: "passed", dwell_total_seconds: 600 });
+      } finally { await db.exec("ROLLBACK"); }
+    }
+  });
+  it("nâng QUICK và xác minh lại phiên cũ mở từ xa đều bắt đầu lại đồng hồ", async () => {
+    const b = await building({ rooms: 6 });
+    const q = await start(b, "QUICK", NEAR);
+    await backdate(q.session_id, 1000);
+    await photo(q.session_id, "a", "ok", "now()-interval '12 minutes'");
+    const s = await start(b, "FULL", NEAR);
+    expect(s.session_id).toBe(q.session_id);
+    expect((await finish(s.session_id)).dwell_total_seconds).toBe(0);
+    await backdate(s.session_id, 1000);
+    await db.query("update inspection_sessions set start_geofence_status='out_of_range', dwell_seconds=900 where id=$1", [s.session_id]);
+    await expect(finish(s.session_id)).rejects.toThrow(/mở lại/);
+    await start(b, "FULL", NEAR);
+    expect((await finish(s.session_id)).dwell_total_seconds).toBe(0);
+  });
+});

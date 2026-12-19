@@ -7,7 +7,6 @@ import {
   fullOverrides,
   fullTierSummary,
   groupChecklist,
-  isMissingStartSignature,
   locateForFullStart,
   startCheckNote,
   startInspectionArgs,
@@ -101,10 +100,9 @@ describe('locateForFullStart', () => {
 });
 
 describe('startInspectionArgs', () => {
-  it('QUICK và lần gọi không vị trí giữ ba tham số cũ', () => {
+  it('QUICK gửi cả vị trí mới', () => {
     const base = { p_building: 'b', p_type: 'QUICK', p_paired_income_expense_id: null };
-    expect(startInspectionArgs({ buildingId: 'b', type: 'QUICK', location: { state: 'ok', fix: { lat: 1, lng: 2, accuracy: 3, at: 0 } } })).toEqual(base);
-    expect(startInspectionArgs({ buildingId: 'b', type: 'FULL' })).toEqual({ ...base, p_type: 'FULL' });
+    expect(startInspectionArgs({ buildingId: 'b', type: 'QUICK', location: { state: 'ok', fix: { lat: 1, lng: 2, accuracy: 3, at: 0 } } })).toEqual({ ...base, p_lat: 1, p_lng: 2, p_accuracy_m: 3, p_gps_state: "ok" });
   });
 
   it('FULL gửi toạ độ, sai số và trạng thái vị trí', () => {
@@ -115,11 +113,7 @@ describe('startInspectionArgs', () => {
       .toMatchObject({ p_lat: null, p_lng: null, p_accuracy_m: null, p_gps_state: 'denied' });
   });
 
-  it('nhận ra máy chủ chưa có tham số vị trí', () => {
-    expect(isMissingStartSignature({ code: 'PGRST202' })).toBe(true);
-    expect(isMissingStartSignature({ code: 'P0001' })).toBe(false);
-    expect(isMissingStartSignature(null)).toBe(false);
-  });
+
 });
 
 describe('lỗi chặn bắt đầu FULL', () => {
@@ -137,7 +131,7 @@ describe('lỗi chặn bắt đầu FULL', () => {
   it('chữ hiển thị nói còn cách bao xa và cách làm tiếp', () => {
     const copy = fullStartBlockCopy(fullStartBlock(far)!);
     expect(copy.title).toBe('Bạn chưa ở toà');
-    expect(copy.body).toBe('Máy báo bạn đang cách toà 1112 m (sai số ±15 m). Cần đứng trong 70 m quanh toà mới bắt đầu kiểm tra FULL được.');
+    expect(copy.body).toBe('Máy báo bạn đang cách toà 1112 m (sai số ±15 m). Cần đứng trong 70 m quanh toà để kiểm tra.');
     expect(copy.steps.join(' ')).toContain('Thử lại');
     const noGps = fullStartBlockCopy({ reason: 'no_gps', message: '', distanceM: null, radiusM: 70, accuracyM: null });
     expect(noGps.title).toBe('Chưa lấy được vị trí');
@@ -179,17 +173,17 @@ describe('fullTierSummary', () => {
     expect(fullTierSummary({})).toEqual({
       tiers: [
         { label: 'Đến 9 phòng', items: 7, photos: 7, minutes: 10 },
-        { label: '10–19 phòng', items: 10, photos: 10, minutes: 12 },
-        { label: 'Từ 20 phòng', items: 12, photos: 12, minutes: 15 },
+        { label: '10–19 phòng', items: 10, photos: 10, minutes: 10 },
+        { label: 'Từ 20 phòng', items: 12, photos: 12, minutes: 10 },
       ],
-      randomMin: 1, gpsRequired: false,
+      randomMin: 1, gpsRequired: true,
     });
     const custom = fullTierSummary({ size_breaks: [10, 20], items_min: [5, 8, 10], photos_min: [4, 5, 7],
       dwell_min_minutes: [8, 12, 18], random_min: 0, full_start_gps_required: true });
     expect(custom.tiers.map((t) => [t.label, t.items, t.photos, t.minutes])).toEqual([
-      ['Đến 10 phòng', 5, 5, 8], ['11–20 phòng', 8, 8, 12], ['Từ 21 phòng', 10, 10, 15]]);
+      ['Đến 10 phòng', 5, 5, 10], ['11–20 phòng', 8, 8, 10], ['Từ 21 phòng', 10, 10, 10]]);
     expect(custom).toMatchObject({ randomMin: 0, gpsRequired: true });
-    expect(fullTierSummary({ full_start_gps_required: 'true', items_min: [1, 'x', 3] }).gpsRequired).toBe(false);
+    expect(fullTierSummary({ full_start_gps_required: 'true', items_min: [1, 'x', 3] }).gpsRequired).toBe(true);
   });
 });
 
@@ -200,15 +194,16 @@ describe('fullOverrides', () => {
       b: { dwell_min_minutes: 40, photos_min: -2, items_min: 2.6 },
       c: { items_min: '3', skip: 'nha_xe' },
       d: 'x',
+      f: { dwell_min_minutes: 5 },
       e: { skip: [1, 'khu_phoi'] },
     } });
     expect(list).toEqual([
-      { buildingId: 'a', items: 3, photos: 3, minutes: null, skip: ['nha_xe', 'san_thuong'] },
-      { buildingId: 'b', items: 3, photos: 0, minutes: 15, skip: [] },
-      { buildingId: 'e', items: null, photos: null, minutes: null, skip: ['khu_phoi'] },
+      { buildingId: 'a', items: 3, photos: 3, skip: ['nha_xe', 'san_thuong'] },
+      { buildingId: 'b', items: 3, photos: 0, skip: [] },
+      { buildingId: 'e', items: null, photos: null, skip: ['khu_phoi'] },
     ]);
-    expect(fullOverrideText(list[0]!)).toBe('3 việc · 3 ảnh · phút theo cỡ toà · bỏ nhà xe, sân thượng');
-    expect(fullOverrideText(list[2]!)).toBe('việc theo cỡ toà · ảnh theo cỡ toà · phút theo cỡ toà · bỏ khu_phoi');
+    expect(fullOverrideText(list[0]!)).toBe('3 việc · 3 ảnh · 10 phút · bỏ nhà xe, sân thượng');
+    expect(fullOverrideText(list[2]!)).toBe('việc theo cỡ toà · ảnh theo cỡ toà · 10 phút · bỏ khu_phoi');
     expect(fullOverrides({})).toEqual([]);
     expect(fullOverrides({ building_overrides: [] })).toEqual([]);
     expect(fullOverrides(null)).toEqual([]);
