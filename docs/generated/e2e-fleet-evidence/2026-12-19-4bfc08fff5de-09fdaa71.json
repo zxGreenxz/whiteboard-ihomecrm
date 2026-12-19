@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "4bfc08fff5decaa602c87dd9a8c0b1cfef7a7c0e",
+  "fleetTree": "6c4916d258565b07ba4138136f4acd08d737649e",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "4bfc08fff5decaa602c87dd9a8c0b1cfef7a7c0e",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "581391647104a25efc1aad29a1fb945704ba4854e525912bab6b191ad1e39e93",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "09fdaa71-95e4-4b7d-86ab-3a0504aaefcb",
+  "startedAt": "2026-12-19T11:17:05.747Z",
+  "completedAt": "2026-12-19T11:19:57.104Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/thanh-toan-page.spec.ts",
+      "tests": 10,
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}
