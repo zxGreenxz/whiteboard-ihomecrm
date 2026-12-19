@@ -608,12 +608,19 @@ function AuthorizedBusinessPerformanceReportPage({
     visibleSelectedBuildingIds,
   ]);
 
+  // Radix can select the same tab on both mouse down and focus before the
+  // router commits. Push just one history entry for that activation.
+  const pendingTab = useRef<string>();
+  useEffect(() => {
+    pendingTab.current = undefined;
+  }, [searchParams]);
+
   const selectTab = (value: string) => {
+    const tab = resolveBusinessPerformanceTab(value, canViewRestrictedFinance);
+    if (tab === (pendingTab.current ?? rawTab)) return;
+    pendingTab.current = tab;
     const next = new URLSearchParams(searchParams);
-    next.set(
-      "tab",
-      resolveBusinessPerformanceTab(value, canViewRestrictedFinance),
-    );
+    next.set("tab", tab);
     setSearchParams(next);
   };
 

@@ -138,10 +138,10 @@ interface RuntimeSignals {
       requestPageUrl: string;
       requestReferer: string | null;
       navigationAbortCandidate: boolean;
+      completedNotificationCount?: boolean;
     }
   >;
   navigationAbortSourceUrl: string | null;
-  postCommitNotificationAbortWindow: boolean;
   trackingPaused: boolean;
 }
 
@@ -1084,14 +1084,28 @@ function belongsToNavigationSource(
   );
 }
 
-function isNotificationProbe(request: Request) {
-  const requestUrl = new URL(request.url());
-  return (
-    request.method() === "HEAD" &&
-    SUPABASE_HOST_PATTERN.test(requestUrl.hostname) &&
-    requestUrl.pathname === "/rest/v1/notifications"
-  );
+// Chrome có thể phát requestfailed sau khi Supabase trả đủ header HEAD.
+// Chỉ xem là đã đếm được khi chính request đó trả 2xx kèm tổng xác định.
+function completedNotificationCount(
+  method: string, url: string, status: number, range: string | undefined,
+) {
+  const target = new URL(url);
+  return method === "HEAD" && target.protocol === "https:" &&
+    SUPABASE_HOST_PATTERN.test(target.hostname) &&
+    target.pathname === "/rest/v1/notifications" &&
+    status >= 200 && status < 300 && /^(?:\*|\d+-\d+)\/\d+$/.test(range ?? "");
 }
+
+test("only a completed notification HEAD with a numeric total can explain a late abort", () => {
+  const url = "https://example.supabase.co/rest/v1/notifications";
+  expect(completedNotificationCount("HEAD", url, 200, "*/0")).toBe(true);
+  expect(completedNotificationCount("HEAD", url, 206, "0-9/53")).toBe(true);
+  expect(completedNotificationCount("GET", url, 200, "*/0")).toBe(false);
+  expect(completedNotificationCount("HEAD", url, 403, "*/0")).toBe(false);
+  expect(completedNotificationCount("HEAD", url, 200, undefined)).toBe(false);
+  expect(completedNotificationCount("HEAD", url, 200, "*/*")).toBe(false);
+  expect(completedNotificationCount("HEAD", url + "_other", 200, "*/0")).toBe(false);
+});
 
 function rpcRequestPayload(request: Request): unknown {
   try {
@@ -1226,7 +1240,6 @@ function trackRuntimeSignals(page: Page): RuntimeSignals {
     networkRequestFailures: [],
     pendingNetworkRequests: new Map(),
     navigationAbortSourceUrl: null,
-    postCommitNotificationAbortWindow: false,
     trackingPaused: false,
   };
 
@@ -1272,6 +1285,11 @@ function trackRuntimeSignals(page: Page): RuntimeSignals {
     const request = response.request();
     const networkRequest = signals.pendingNetworkRequests.get(request);
     if (networkRequest) {
+      if (request.method() === "HEAD") {
+        networkRequest.completedNotificationCount = completedNotificationCount(
+          request.method(), request.url(), response.status(), response.headers()["content-range"],
+        );
+      }
       if (!response.ok()) {
         signals.networkResponseFailures.push(
           `${response.status()} ${request.method()} ${networkRequest.label}`,
@@ -1298,17 +1316,9 @@ function trackRuntimeSignals(page: Page): RuntimeSignals {
     let expectedNavigationAbort = false;
     if (networkRequest) {
       signals.pendingNetworkRequests.delete(request);
-      const expectedPostCommitNotificationAbort =
-        signals.postCommitNotificationAbortWindow &&
-        isNotificationProbe(request) &&
-        failureText === "net::ERR_ABORTED";
       expectedNavigationAbort =
         failureText === "net::ERR_ABORTED" &&
-        (networkRequest.navigationAbortCandidate ||
-          expectedPostCommitNotificationAbort);
-      if (expectedPostCommitNotificationAbort) {
-        signals.postCommitNotificationAbortWindow = false;
-      }
+        (networkRequest.navigationAbortCandidate || networkRequest.completedNotificationCount === true);
       if (!expectedNavigationAbort) {
         signals.networkRequestFailures.push(
           `${request.method()} ${networkRequest.label}: ${failureText}`,
@@ -1376,7 +1386,6 @@ async function expectCapturedRpcBuildingScopes(
 function beginNavigationBoundary(page: Page, signals: RuntimeSignals) {
   clearRuntimeSignals(signals);
   signals.navigationAbortSourceUrl = page.url();
-  signals.postCommitNotificationAbortWindow = false;
   for (const networkRequest of signals.pendingNetworkRequests.values()) {
     networkRequest.navigationAbortCandidate = belongsToNavigationSource(
       networkRequest.requestPageUrl,
@@ -1396,7 +1405,6 @@ async function runHardNavigationBoundary<T>(
   navigate: () => Promise<T>,
 ) {
   signals.navigationAbortSourceUrl = page.url();
-  signals.postCommitNotificationAbortWindow = false;
   markPendingNavigationAborts(signals);
   const sourceUrl = signals.navigationAbortSourceUrl;
   const endAtCommit = (frame: ReturnType<Page["mainFrame"]>) => {
@@ -1404,7 +1412,6 @@ async function runHardNavigationBoundary<T>(
     if (signals.navigationAbortSourceUrl === sourceUrl) {
       endNavigationBoundary(signals);
     }
-    signals.postCommitNotificationAbortWindow = true;
   };
   page.on("framenavigated", endAtCommit);
 
@@ -1415,7 +1422,6 @@ async function runHardNavigationBoundary<T>(
     if (signals.navigationAbortSourceUrl === sourceUrl) {
       endNavigationBoundary(signals);
     }
-    signals.postCommitNotificationAbortWindow = true;
   }
 }
 
@@ -1733,6 +1739,8 @@ async function openRestrictedReport(
       message: `restricted bare URL should canonicalize to ?tab=${RESTRICTED_VIEWS[0].id}`,
     })
     .toBe(RESTRICTED_VIEWS[0].id);
+  await expectCapturedRpcBuildingScopes(signals, "restricted roster");
+  expect([...signals.buildingOrganizations.values()]).toEqual([DEMO_ORGANIZATION_ID]);
   return currentOrgParam(page)!;
 }
 
@@ -1893,7 +1901,6 @@ async function expectRuntimeClean(
     .toBe(0);
   await expectCapturedRpcBuildingScopes(signals, context);
   expectOnlyCurrentBusinessPerformanceRpcs(signals, context);
-  signals.postCommitNotificationAbortWindow = false;
   expect(
     consoleErrors,
     `${context} console errors: ${consoleErrors.join(" | ")}`,
@@ -2546,12 +2553,9 @@ test.describe("Trung tâm Tài chính & Hiệu quả kinh doanh", () => {
     );
 
     expect(new URL(page.url()).pathname).toBe(PROFIT_HUB_ROUTE);
-    await expect(
-      page.locator("main").getByRole("button", {
-        name: "Báo cáo Lợi Nhuận",
-        exact: true,
-      }),
-    ).toBeVisible();
+    const brand = page.locator("main .ph-brand__title");
+    await expect(brand).toBeVisible();
+    await expect(brand).toHaveText("Báo cáo Lợi Nhuận");
     const legacyReportTab = page.getByRole("tab", {
       name: "BC Doanh Thu Chi Phí",
       exact: true,
@@ -2584,6 +2588,25 @@ test.describe("Trung tâm Tài chính & Hiệu quả kinh doanh", () => {
     }
     await expectRestrictedContentNeverMounted(page);
     await expectRuntimeClean(consoleErrors, runtimeSignals, "legacy Profit Hub");
+  });
+
+  test("staff without report access see no views and request no report data", async ({ page }) => {
+    const consoleErrors = trackConsoleErrors(page);
+    const signals = trackRuntimeSignals(page);
+    await installRestrictedContentMountTracker(page);
+    signals.trackingPaused = true;
+    await login(page, "quanly2");
+    beginNavigationBoundary(page, signals);
+    await runHardNavigationBoundary(page, signals, () => page.goto(ROUTE));
+    signals.trackingPaused = false;
+    await selectOrganizationIfNeeded(page);
+    await expect(page.getByTestId("business-performance-auth-empty")).toBeVisible();
+    await expect(page.getByRole("heading", { name: PAGE_TITLE, exact: true })).toHaveCount(0);
+    await expect(page.getByTestId("business-performance-view-picker")).toHaveCount(0);
+    await expectRuntimeClean(consoleErrors, signals, "no report access");
+    expect([...new Set(signals.rpcRequests)]).toEqual([ORGANIZATIONS_RPC_NAME]);
+    expect(signals.buildingOrganizations.size).toBe(0);
+    await expectRestrictedContentNeverMounted(page);
   });
 
   for (const restrictedUser of RESTRICTED_ACCESS_USERS) {
