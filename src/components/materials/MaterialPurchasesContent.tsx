@@ -74,10 +74,10 @@ export default function MaterialPurchasesContent() {
       <Card>
         <CardContent className="p-0">
           <QueryRegion label="danh sách phiếu nhập vật tư" queries={[purchasesQuery]} skeleton="table" rows={6}>
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-8" />
+                <TableHead data-label="Chi tiết" className="w-8" />
                 <TableHead>Mã phiếu</TableHead>
                 <TableHead>Ngày nhập</TableHead>
                 <TableHead>Nhà cung cấp</TableHead>
@@ -160,7 +160,7 @@ export default function MaterialPurchasesContent() {
                               Chi tiết phiếu nhập
                             </div>
                             <div className="overflow-x-auto border rounded bg-background">
-                              <Table>
+                              <Table phoneCards>
                                 <TableHeader>
                                   <TableRow>
                                     <TableHead>Vật tư</TableHead>

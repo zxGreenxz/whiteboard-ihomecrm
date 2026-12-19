@@ -53,7 +53,7 @@ export default function TaskTypeTable({
 
       {/* Table */}
       <div className="rounded-md border">
-        <Table>
+        <Table phoneCards>
           <TableHeader>
             <TableRow>
               <TableHead className="w-[100px]">Thao tác</TableHead>

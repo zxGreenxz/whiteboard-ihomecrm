@@ -54,7 +54,7 @@ export function BackupsTab({ site, controller }: { site: NetworkBuilding; contro
       {error ? <p className="nc-form-error" role="alert">{error}</p> : null}
       {result ? <p role="status">{result}</p> : null}
       <div className="nc-backup-summary"><NetworkStatus kind={site.backupStatus} label={site.backupAgeHours < 0 ? "Chưa có bản sao lưu" : `Bản mới nhất ${backupAgeText(site.backupAgeHours)}`} /><span><CheckCircle2 /> Mã băm và nội dung so sánh chỉ dùng dữ liệu đã làm sạch.</span></div>
-      <Table>
+      <Table phoneCards>
         <TableCaption className="sr-only">Các bản cấu hình đã làm sạch</TableCaption>
         <TableHeader><TableRow><TableHead scope="col">Bản cấu hình</TableHead><TableHead scope="col">Thời điểm</TableHead><TableHead scope="col">Nguồn</TableHead><TableHead scope="col">SHA-256</TableHead><TableHead scope="col">Thay đổi</TableHead></TableRow></TableHeader>
         <TableBody>{site.revisions.map((revision) => (

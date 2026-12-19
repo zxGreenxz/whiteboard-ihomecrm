@@ -82,6 +82,8 @@ describe("AssetsPage · danh sách dài", () => {
     console.log(`[đo DOM] AssetsPage 500 tài sản → ${soDong} <tr> trong tbody`);
     expect(soDong, `tbody đang chứa ${soDong} dòng`).toBeLessThan(50);
     expect(soDong).toBeGreaterThan(0);
+    // Tiêu đề bị đưa ra ngoài luồng trên điện thoại. Khung cuộn phải tự có chiều cao.
+    expect(container.querySelector(".crm-virtual-cards > div > table[data-phone-cards]")).not.toBeNull();
   });
 
   it("tổng số / tổng giá trị tính trên TOÀN BỘ danh sách, không chỉ cửa sổ", () => {
@@ -117,5 +119,6 @@ describe("AssetsPage · danh sách dài", () => {
     fx.assets = Array.from({ length: 20 }, (_, i) => taiSan(i));
     const { container } = render(<AssetsPage />);
     expect(demDongTrongBang(container)).toBe(20);
+    expect(container.querySelector(".crm-virtual-cards")).toBeNull();
   });
 });

@@ -116,14 +116,14 @@ const LeadsPage = () => {
     <MainLayout>
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between max-md:flex-col max-md:items-stretch max-md:gap-3">
           <div>
-            <h1 className="text-3xl font-bold">Quản lý Khách hẹn</h1>
-            <p className="text-muted-foreground mt-1">
+            <h1 className="max-md:sr-only text-3xl font-bold">Quản lý Khách hẹn</h1>
+            <p className="text-muted-foreground md:mt-1 max-md:text-sm">
               Theo dõi tiến trình khách hàng tiềm năng
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="crm-actions flex gap-2">
             {canExportLeads && (
               <Button variant="outline" onClick={() => setExportDialogOpen(true)}>
                 <Download className="w-4 h-4 mr-2" />
@@ -187,7 +187,7 @@ const LeadsPage = () => {
                       {status.label} ({statusLeads.length})
                     </h3>
                   </div>
-                  <div className="space-y-3 min-h-[400px]">
+                  <div className="space-y-3 md:min-h-[400px]">
                     {visible.map((lead) => (
                       <MemoLeadCard
                         key={lead.id}
@@ -263,13 +263,13 @@ const LeadsPage = () => {
 /** Năm thẻ số theo trạng thái; `null` = chưa có số — khung thẻ hiện, ô số là vạch xám. */
 function LeadStatusCards({ counts }: { counts: Record<string, LeadWithRelations[]> | null }) {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+    <div className="grid grid-cols-2 md:grid-cols-5 gap-2 md:gap-4 max-md:[&>*:last-child]:col-span-2">
       {LEAD_STATUSES.map((status) => (
         <Card key={status.value}>
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-2 max-md:p-3 max-md:pb-1">
             <CardTitle className="text-sm font-medium">{status.label}</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="max-md:p-3 max-md:pt-0">
             <div className="text-2xl font-bold">
               {counts ? (counts[status.value] ?? []).length : <InlineSkeleton label={`số khách ${status.label.toLowerCase()}`} width="2.5rem" />}
             </div>

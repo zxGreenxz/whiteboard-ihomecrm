@@ -109,7 +109,7 @@ export function AssetMaintenanceDialog({ open, onOpenChange }: AssetMaintenanceD
 
   return (
     <Dialog open={open} onOpenChange={value=>{if(!form.formState.isSubmitting)onOpenChange(value);}}>
-      <DialogContent aria-describedby={undefined} className="max-w-2xl">
+      <DialogContent aria-describedby={undefined} className="max-w-2xl max-md:max-h-[92dvh] max-md:overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Tạo phiếu bảo trì</DialogTitle>
           <DialogDescription>Ghi nhận yêu cầu bảo trì/sửa chữa tài sản</DialogDescription>
@@ -163,7 +163,7 @@ export function AssetMaintenanceDialog({ open, onOpenChange }: AssetMaintenanceD
               )}
             />
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <FormField
                 control={form.control}
                 name="maintenance_date"

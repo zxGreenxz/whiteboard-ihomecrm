@@ -140,7 +140,7 @@ export default function ExpenseRatioReport() {
     }) ?? [];
 
   const filters = (
-    <div className="flex flex-wrap gap-4">
+    <div className="crm-filters flex flex-wrap gap-4">
       <div className="w-[200px]">
         <SearchableSelect
           value={buildingId || "all"}
@@ -296,7 +296,7 @@ export default function ExpenseRatioReport() {
               </CardHeader>
               <CardContent>
                 <div className="rounded-md border overflow-x-auto">
-                  <Table>
+                  <Table phoneCards>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Tháng</TableHead>

@@ -110,6 +110,7 @@ function SpacerRow({ height }: { height: number }) {
 }
 
 export interface VirtualTableProps<T> {
+  phoneCards?: boolean;
   rows: readonly T[];
   /** `<TableRow>` chứa các `<TableHead>`; được đặt trong `<TableHeader>`. */
   header: ReactNode;
@@ -122,7 +123,7 @@ export interface VirtualTableProps<T> {
   className?: string;
 }
 
-export function VirtualTable<T>({ rows, header, emptyRow, renderRow, options = {}, className }: VirtualTableProps<T>) {
+export function VirtualTable<T>({ rows, header, emptyRow, renderRow, options = {}, className, phoneCards }: VirtualTableProps<T>) {
   const virt = useVirtualRows(rows, options);
 
   let body: ReactNode;
@@ -144,8 +145,12 @@ export function VirtualTable<T>({ rows, header, emptyRow, renderRow, options = {
   }
 
   return (
-    <div className={cn(virt.enabled && "[&>div]:max-h-[70vh]", className)}>
-      <Table ref={virt.tableRef}>
+    <div className={cn(
+      virt.enabled && "[&>div]:max-h-[70vh]",
+      virt.enabled && phoneCards && "crm-virtual-cards",
+      className,
+    )}>
+      <Table ref={virt.tableRef} phoneCards={phoneCards}>
         <TableHeader className={virt.enabled ? "sticky top-0 z-10 bg-card" : undefined}>{header}</TableHeader>
         <TableBody>{body}</TableBody>
       </Table>

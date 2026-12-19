@@ -128,7 +128,7 @@ export default function BanGiaoCycleReport() {
             <CardTitle className="text-base">Chu kỳ theo mốc bàn giao</CardTitle>
           </CardHeader>
           <CardContent className="overflow-x-auto">
-            <Table>
+            <Table phoneCards>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
                   <TableHead className="border-r font-semibold">Mốc</TableHead>
@@ -181,7 +181,7 @@ export default function BanGiaoCycleReport() {
             <CardTitle className="text-base">Công nợ theo tòa ({buildings.length})</CardTitle>
           </CardHeader>
           <CardContent className="overflow-x-auto">
-            <Table>
+            <Table phoneCards>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
                   <TableHead className="border-r font-semibold">Tòa</TableHead>

@@ -102,7 +102,7 @@ export default function ShareTokensTab() {
               Chưa có link chia sẻ nào. Bấm "Tạo link mới" để bắt đầu.
             </div>
           ) : (
-            <Table>
+            <Table phoneCards>
               <TableHeader>
                 <TableRow>
                   <TableHead>Nhãn</TableHead>

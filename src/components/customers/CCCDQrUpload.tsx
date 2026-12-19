@@ -86,14 +86,14 @@ export default function CCCDQrUpload({ onParsed, onTaskStart }: CCCDQrUploadProp
       <div className="flex items-center gap-2 flex-wrap">
         <QrCode className="h-4 w-4 text-green-600" />
         <h3 className="text-sm font-semibold text-gray-700">Đọc CCCD</h3>
-        <span className="text-xs text-muted-foreground flex-1 min-w-[120px]">
+        <span className="hidden md:inline text-xs text-muted-foreground flex-1 min-w-[120px]">
           Camera/upload/Ctrl+V để tự động điền thông tin
         </span>
         <Button
           type="button"
           size="sm"
           variant="outline"
-          className="h-7 gap-1.5 text-xs"
+          className="h-7 gap-1.5 text-xs max-md:ml-auto max-md:h-11"
           onClick={() => { qr.reset(); qr.disposeScanner(); setCameraOpen(true); }}
         >
           <Camera className="h-3.5 w-3.5" />
@@ -108,6 +108,13 @@ export default function CCCDQrUpload({ onParsed, onTaskStart }: CCCDQrUploadProp
         tabIndex={0}
         role="button"
         aria-label="Chọn hoặc dán ảnh QR CCCD"
+        onKeyDown={event => {
+          if (event.target !== event.currentTarget || event.repeat) return;
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            inputRef.current?.click();
+          }
+        }}
         onMouseEnter={qr.onMouseEnter}
         onMouseLeave={qr.onMouseLeave}
         onDrop={handleDrop}
@@ -118,7 +125,7 @@ export default function CCCDQrUpload({ onParsed, onTaskStart }: CCCDQrUploadProp
           inputRef.current?.click();
         }}
         className={cn(
-          'w-full min-h-28 rounded-lg border-2 border-dashed cursor-pointer transition-colors',
+          'w-full min-h-12 md:min-h-28 rounded-lg border-2 border-dashed cursor-pointer transition-colors',
           isDragOver ? 'border-green-500 bg-green-50' : 'border-gray-300 hover:border-gray-400 bg-gray-50',
         )}
       >
@@ -160,9 +167,10 @@ export default function CCCDQrUpload({ onParsed, onTaskStart }: CCCDQrUploadProp
             </div>
           </div>
         ) : (
-          <div className="flex h-28 flex-col items-center justify-center">
+          <div className="flex min-h-12 gap-2 md:gap-0 md:h-28 md:flex-col items-center justify-center">
             <QrCode className="h-6 w-6 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground mt-1">
+            <span className="md:hidden text-sm">Chọn ảnh mã QR trên CCCD</span>
+            <span className="hidden md:inline text-xs text-muted-foreground mt-1">
               Kéo thả, click hoặc Ctrl+V ảnh chứa mã QR CCCD
             </span>
             {cameraSuccess && (

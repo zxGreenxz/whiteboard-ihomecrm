@@ -97,7 +97,7 @@ export default function ServiceQuotasPage() {
             <Plus className="h-4 w-4 mr-1" />
             Thêm
           </Button>
-          <Button size="sm" variant="outline" onClick={handleRefresh}>
+          <Button size="sm" variant="outline" aria-label="Làm mới danh sách" onClick={handleRefresh}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
@@ -108,17 +108,19 @@ export default function ServiceQuotasPage() {
           <LoadingState label="danh sách định mức dịch vụ" variant="table" rows={6} />
         ) : (
           <div className="rounded-md border">
-            <Table>
+            <Table phoneCards>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-10">
+                  <TableHead data-label="Chọn" className="w-10">
                     <Checkbox
                       checked={
                         paginatedQuotas.length > 0 &&
                         selectedIds.size === paginatedQuotas.length
                       }
+                      aria-label="Chọn tất cả định mức trên trang"
                       onCheckedChange={toggleSelectAll}
                     />
+                    <span className="md:hidden">Chọn tất cả trên trang</span>
                   </TableHead>
                   <TableHead>Tên định mức</TableHead>
                   <TableHead className="text-center">Số bậc</TableHead>
@@ -141,6 +143,7 @@ export default function ServiceQuotasPage() {
                     <TableRow key={quota.id}>
                       <TableCell>
                         <Checkbox
+                          aria-label={`Chọn ${quota.name}`}
                           checked={selectedIds.has(quota.id)}
                           onCheckedChange={() => toggleSelect(quota.id)}
                         />
@@ -185,7 +188,7 @@ export default function ServiceQuotasPage() {
         )}
 
         {/* Pagination */}
-        <div className="flex items-center justify-between text-sm">
+        <div className="crm-pager flex items-center justify-between text-sm">
           <div className="flex items-center gap-2">
             <span>Số bản ghi:</span>
             <Select

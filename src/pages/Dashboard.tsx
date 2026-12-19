@@ -368,7 +368,7 @@ const Dashboard = () => {
                 ))}
               </div>
             ) : vacantRooms && vacantRooms.length > 0 ? (
-              <Table>
+              <Table phoneCards>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Tòa nhà</TableHead>

@@ -93,7 +93,7 @@ export function CT01FamilyMembersTable({ control }: CT01FamilyMembersTableProps)
   return (
     <div className="space-y-2">
       <div className="rounded-md border overflow-x-auto">
-        <Table>
+        <Table phoneCards>
           <TableHeader>
             <TableRow>
               <TableHead className="w-12 text-center">STT</TableHead>

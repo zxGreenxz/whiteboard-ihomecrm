@@ -30,9 +30,9 @@ export default function MaterialsPage() {
 
   return (
     <MainLayout>
-      <div className="p-4 md:p-6 space-y-4">
+      <div className="md:p-6 space-y-4">
         <div>
-          <h1 className="text-xl md:text-2xl font-semibold">Kho vật tư</h1>
+          <h1 className="max-md:sr-only text-xl md:text-2xl font-semibold">Kho vật tư</h1>
           <p className="text-sm text-muted-foreground">
             Quản lý vòi nước, bóng đèn, ống nước, v.v. — tồn cập nhật tự động khi
             nhập/xuất theo phiếu công việc.
@@ -40,7 +40,7 @@ export default function MaterialsPage() {
         </div>
 
         <Tabs value={tab} onValueChange={(v) => navigate(TAB_TO_PATH[v as TabKey])}>
-          <TabsList>
+          <TabsList className="max-md:grid max-md:grid-cols-2">
             <TabsTrigger value="list" className="gap-1.5">
               <Package className="h-4 w-4" />
               Vật tư

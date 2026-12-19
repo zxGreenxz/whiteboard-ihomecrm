@@ -211,7 +211,7 @@ export function TypeBreakdownSection({
         height={200}
       >
         <div className="overflow-x-auto -mx-6 px-6">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Loại {noun}</TableHead>
@@ -268,7 +268,7 @@ export function TypeBreakdownSection({
 
       <ChartCard title={`${sideLabel} theo toà nhà — ${monthTitle(ym)}`} height={200}>
         <div className="overflow-x-auto -mx-6 px-6">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Toà nhà</TableHead>

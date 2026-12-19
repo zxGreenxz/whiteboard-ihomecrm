@@ -165,7 +165,7 @@ export default function CategoryCrudPage<T>({
   return (
     <MainLayout title={title} subtitle={subtitle} icon={icon}>
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             to="/settings/categories"
             className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
@@ -191,7 +191,7 @@ export default function CategoryCrudPage<T>({
                 Chưa có dữ liệu. Hãy thêm mới.
               </div>
             ) : (
-              <Table>
+              <Table phoneCards>
                 <TableHeader>
                   <TableRow>
                     {columns.map((col) => (
@@ -235,7 +235,7 @@ export default function CategoryCrudPage<T>({
 
       {/* Create/Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={(open) => { if (!saving) setDialogOpen(open); }}>
-        <DialogContent>
+        <DialogContent className="max-md:max-h-[92dvh] max-md:overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingItem ? "Cập nhật" : "Thêm mới"}</DialogTitle>
             <DialogDescription>Nhập thông tin {title.toLocaleLowerCase('vi')}. Các mục có dấu * cần được điền.</DialogDescription>

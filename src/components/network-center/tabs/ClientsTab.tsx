@@ -7,7 +7,7 @@ export function ClientsTab({ site, isDemo = true }: { site: NetworkBuilding; isD
   return (
     <section className="nc-panel">
       <div className="nc-panel-heading"><div><p className="nc-eyebrow">Ảnh chụp kết nối</p><h3>Thiết bị kết nối</h3></div><strong>{site.clients.length} dòng mẫu / {site.activeClients} client</strong></div>
-      <Table>
+      <Table phoneCards>
         <TableCaption className="sr-only">Danh sách mẫu thiết bị đang kết nối</TableCaption>
         <TableHeader><TableRow><TableHead scope="col">Thiết bị</TableHead><TableHead scope="col">Người dùng / phiên{isDemo ? " demo" : ""}</TableHead><TableHead scope="col">Địa chỉ{isDemo ? " mô phỏng" : ""}</TableHead><TableHead scope="col">MAC{isDemo ? " mô phỏng" : ""}</TableHead><TableHead scope="col">Kiểu</TableHead><TableHead scope="col">Gợi ý khu</TableHead><TableHead scope="col">RX / TX</TableHead><TableHead scope="col">Cảnh báo</TableHead></TableRow></TableHeader>
         <TableBody>{site.clients.map((client) => (

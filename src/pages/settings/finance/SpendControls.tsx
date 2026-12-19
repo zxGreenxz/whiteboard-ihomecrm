@@ -157,7 +157,7 @@ export function RulesTab({ orgId, fee }: { orgId: string; fee?: SpendFeeKey }) {
       <QueryRegion label="quy tắc hạng mục chi" queries={[types]} skeleton="table" rows={6}>
       {types.isLoading ? <Skeleton className="h-48 w-full" /> : (
         <div className="rounded-md border">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Hạng mục chi</TableHead>
@@ -260,7 +260,7 @@ export function SwitchesTab({ orgId, route, cell }: { orgId: string; route?: str
       </div>
       {q.isLoading ? <Skeleton className="h-24 w-full" /> : (
         <div className="rounded-md border">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow><TableHead>Hạng mục</TableHead><TableHead>Toà</TableHead><TableHead>Từ</TableHead><TableHead>Tới</TableHead><TableHead /></TableRow>
             </TableHeader>
@@ -318,7 +318,7 @@ export function ShadowTab({ orgId }: { orgId: string }) {
       <QueryRegion label="kết quả đối chiếu duyệt chi" queries={[q]} skeleton="table" rows={6}>
       {q.isLoading ? <Skeleton className="h-48 w-full" /> : (
         <div className="overflow-x-auto rounded-md border">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Ngày</TableHead><TableHead>Mã</TableHead><TableHead>Toà</TableHead><TableHead>Cửa</TableHead>
@@ -380,7 +380,7 @@ export function SelfApprovedTab({ orgId }: { orgId: string }) {
       <QueryRegion label="phiếu tự duyệt" queries={[q]} skeleton="table" rows={6}>
       {q.isLoading ? <Skeleton className="h-48 w-full" /> : (
         <div className="overflow-x-auto rounded-md border">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Ngày</TableHead><TableHead>Mã</TableHead><TableHead>Toà</TableHead><TableHead>Loại</TableHead>

@@ -1,3 +1,4 @@
+import { routeLabels } from "../../components/layout/routeLabels";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement, Fragment, type ReactNode } from "react";
@@ -63,7 +64,6 @@ const financialAnalysis = readSource(
 const profitHub = readSource(
   "src/pages/reports/finance/ProfitHubPage.tsx",
 );
-const breadcrumbs = readSource("src/components/layout/Breadcrumbs.tsx");
 
 type OrganizationStatus = "success" | "empty" | "loading" | "error";
 
@@ -220,12 +220,8 @@ describe("business performance navigation", () => {
     expect(financeReports).toContain('path: "/reports/finance/profit-distribution"');
     expect(financeReports).not.toContain("useMyPermissions");
 
-    expect(breadcrumbs).toContain(
-      "'/reports/finance/business-performance': 'Trung t\u00e2m T\u00e0i ch\u00ednh & Hi\u1ec7u qu\u1ea3'",
-    );
-    expect(breadcrumbs).toContain(
-      "'/reports/finance/analysis': 'Ph\u00e2n t\u00edch t\u00e0i ch\u00ednh'",
-    );
+    expect(routeLabels["/reports/finance/business-performance"]).toBe("Trung tâm Tài chính & Hiệu quả");
+    expect(routeLabels["/reports/finance/analysis"]).toBe("Phân tích tài chính");
 
     // Ba khẳng định route dưới đây từng so NGUYÊN VĂN một dòng JSX trong App.tsx.
     // Chúng đỏ ngay khi nhóm route tài chính được tách sang src/app/routes/ — dù

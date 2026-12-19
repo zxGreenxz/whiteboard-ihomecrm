@@ -42,7 +42,7 @@ export function AuditTab({ site, isDemo = true }: { site: NetworkBuilding; isDem
       </section>
       <section className="nc-panel">
         <div className="nc-panel-heading"><div><p className="nc-eyebrow">{isDemo ? "Nhật ký mô phỏng theo trình tự" : "Nhật ký bất biến theo trình tự"}</p><h3>Nhật ký & Bảo mật</h3></div><span><LockKeyhole /> Không chứa dữ liệu bí mật hoặc lệnh CLI gốc</span></div>
-        <Table>
+        <Table phoneCards>
           <TableCaption className="sr-only">Nhật ký thao tác và kiểm tra bảo mật</TableCaption>
           <TableHeader><TableRow><TableHead scope="col">Thời điểm</TableHead><TableHead scope="col">Người thực hiện</TableHead><TableHead scope="col">Hành động</TableHead><TableHead scope="col">Mục tiêu</TableHead><TableHead scope="col">Chi tiết</TableHead><TableHead scope="col">Kết quả</TableHead></TableRow></TableHeader>
           <TableBody>{site.audit.map((record) => (

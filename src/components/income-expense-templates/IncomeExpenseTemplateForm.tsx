@@ -119,7 +119,7 @@ const IncomeExpenseTemplateForm = ({ open, onOpenChange, template }: IncomeExpen
 
   return (
     <Dialog open={open} onOpenChange={next=>{if(!isPending && !busy.current) onOpenChange(next);}}>
-      <DialogContent aria-describedby={undefined} className="sm:max-w-[480px]">
+      <DialogContent aria-describedby={undefined} className="sm:max-w-[480px] max-md:max-h-[92dvh] max-md:overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditing ? 'Sửa mẫu in thu chi' : 'Thêm mẫu in thu chi'}

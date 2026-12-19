@@ -67,7 +67,7 @@ export default function MaterialUsageItemsEditor({
         </Button>
       </div>
       <div className="border rounded-md divide-y">
-        <div className="grid grid-cols-12 gap-2 px-2 py-1.5 bg-muted/40 text-xs font-medium text-muted-foreground">
+        <div className="hidden md:grid grid-cols-12 gap-2 px-2 py-1.5 bg-muted/40 text-xs font-medium text-muted-foreground">
           <div className="col-span-7">Vật tư</div>
           <div className="col-span-3 text-right">Số lượng</div>
           <div className="col-span-2" />
@@ -81,7 +81,7 @@ export default function MaterialUsageItemsEditor({
           const quantityError = errors[`materials.${index}.quantity`];
           return (
             <div key={r.key} className="grid grid-cols-12 gap-2 px-2 py-1.5 items-center">
-              <div className="col-span-7" data-field-name={`materials.${index}.material_id`}>
+              <div className="col-span-12 min-w-0 md:col-span-7" data-field-name={`materials.${index}.material_id`}>
                 <MaterialPicker
                   value={r.material_id}
                   onChange={(id) => updateItem(r.key, { material_id: id })}
@@ -90,8 +90,10 @@ export default function MaterialUsageItemsEditor({
                 />
                 {materialError && <p role="alert" className="text-xs text-destructive">{materialError}</p>}
               </div>
-              <div className="col-span-3" data-field-name={`materials.${index}.quantity`}>
+              <div className="col-span-7 md:col-span-3" data-field-name={`materials.${index}.quantity`}>
+                <span className="mb-1 block text-xs text-muted-foreground md:hidden">Số lượng</span>
                 <Input
+                  aria-label="Số lượng"
                   type="number"
                   aria-invalid={!!quantityError}
                   min={0}
@@ -103,12 +105,13 @@ export default function MaterialUsageItemsEditor({
                 />
                 {quantityError && <p role="alert" className="text-xs text-destructive">{quantityError}</p>}
               </div>
-              <div className="col-span-2 flex justify-end gap-1">
+              <div className="col-span-5 md:col-span-2 flex justify-end gap-1">
                 <Button
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="h-7 w-7 text-red-600 hover:text-red-700"
+                  className="h-7 w-7 max-md:h-10 max-md:w-10 text-red-600 hover:text-red-700"
+                  aria-label={`Xóa vật tư dòng ${index + 1}`}
                   onClick={() => removeItem(r.key)}
                   disabled={items.length === 1 && !r.material_id}
                 >

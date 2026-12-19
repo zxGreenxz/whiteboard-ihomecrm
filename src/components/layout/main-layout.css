@@ -1,0 +1,63 @@
+/* Chỉ khung MainLayout. Các màn có thanh điều hướng riêng không dùng crm-content. */
+@media screen and (max-width: 767px) {
+  .crm-mobile-bar {
+    padding-top: env(safe-area-inset-top, 0px);
+    border-color: #e7e3da;
+    color: #1b1813;
+    box-shadow: 0 2px 8px rgb(27 24 19 / 4%);
+  }
+
+  .crm-content {
+    padding: 14px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+    background: #f5f3ee;
+    min-height: calc(100dvh - 4rem - env(safe-area-inset-top, 0px));
+  }
+
+  .crm-heading { margin-bottom: 12px; }
+  .crm-heading:not(:has(p, button)) { margin-bottom: 0; }
+  .crm-content h1 { font-size: 1.125rem; line-height: 1.4; }
+
+  .crm-content .crm-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 12px;
+  }
+
+  .crm-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .crm-content .crm-actions:empty { display: none; }
+  .crm-content [role="tablist"] {
+    width: 100%;
+    height: auto;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .crm-content [role="tablist"] > [role="tab"],
+  .crm-content .crm-actions > button {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    height: auto;
+    padding: 6px 8px;
+    white-space: normal;
+    line-height: 1.35;
+  }
+
+  .crm-content .crm-actions > button > svg { flex-shrink: 0; }
+  .crm-content [role="combobox"] { min-width: 0; max-width: 100%; }
+  .crm-content .crm-pager { flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .crm-pager > div { flex-wrap: wrap; justify-content: center; }
+  .crm-pager button { min-height: 40px; }
+
+  .crm-content .crm-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+    gap: 10px;
+  }
+  .crm-content .crm-filters > *,
+  .crm-content .crm-filters > div > :is(input, button, select) {
+    min-width: 0;
+    width: 100%;
+  }
+  .crm-content .crm-filters :is(button, input, select) { min-height: 44px; }
+}

@@ -161,7 +161,7 @@ export function ExpenseTab({ filters }: Props) {
         }
       >
         <div className="overflow-x-auto -mx-6 px-6">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Ngày</TableHead>

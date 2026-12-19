@@ -75,7 +75,7 @@ export function AssetHandoverDialog({ open, onOpenChange }: AssetHandoverDialogP
 
   return (
     <Dialog open={open} onOpenChange={value=>{if(!form.formState.isSubmitting)onOpenChange(value);}}>
-      <DialogContent aria-describedby={undefined} className="max-w-2xl">
+      <DialogContent aria-describedby={undefined} className="max-w-2xl max-md:max-h-[92dvh] max-md:overflow-y-auto">
         <DialogHeader><DialogTitle>Biên bản bàn giao tài sản</DialogTitle></DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit, errors => { void focusFirstError(errors); })} className="space-y-4">
@@ -85,7 +85,7 @@ export function AssetHandoverDialog({ open, onOpenChange }: AssetHandoverDialogP
             <FormField control={form.control} name="contract_id" render={({ field }) => (
               <FormItem><FormLabel>Hợp đồng *</FormLabel><Select onValueChange={field.onChange} value={field.value}><FormControl><SelectTrigger><SelectValue placeholder="Chọn hợp đồng" /></SelectTrigger></FormControl><SelectContent>{contracts.map((c) => (<SelectItem key={c.id} value={c.id}>{c.contract_number}</SelectItem>))}</SelectContent></Select><FormMessage /></FormItem>
             )} />
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <FormField control={form.control} name="handover_type" render={({ field }) => (
                 <FormItem><FormLabel>Loại *</FormLabel><Select onValueChange={field.onChange} value={field.value}><FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl><SelectContent><SelectItem value="CHECK_IN">Nhận căn hộ</SelectItem><SelectItem value="CHECK_OUT">Trả căn hộ</SelectItem></SelectContent></Select><FormMessage /></FormItem>
               )} />

@@ -92,7 +92,7 @@ export default function TaskTypesPage() {
   // Thanh trên (quay lại + Thêm) dùng cho cả lúc chờ: khung trang hiện ngay, nút Thêm
   // chỉ khoá trong lúc chờ (form cần nhóm/bộ phận) — chủ chốt 02/10/2026.
   const topBar = (waiting: boolean) => (
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex flex-wrap gap-2 items-center justify-between mb-4">
         <Link
           to="/settings/categories"
           className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"

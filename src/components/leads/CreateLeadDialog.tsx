@@ -115,7 +115,7 @@ export function CreateLeadDialog({ open, onOpenChange }: CreateLeadDialogProps) 
 
   return (
     <Dialog open={open} onOpenChange={next=>{if(!busy.current && !createLead.isPending)onOpenChange(next);}}>
-      <DialogContent className="max-w-2xl max-h-[90vh]">
+      <DialogContent className="max-w-2xl max-h-[90vh] max-md:max-h-[92dvh] max-md:overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Tạo khách hẹn mới</DialogTitle>
           <DialogDescription>
@@ -130,7 +130,7 @@ export function CreateLeadDialog({ open, onOpenChange }: CreateLeadDialogProps) 
               {sourceBlocked && <div role="alert" className="text-destructive">Chưa tải đủ toà nhà hoặc căn hộ. <Button type="button" variant="outline" onClick={()=>{void buildingsQuery.refetch();void roomsQuery.refetch();}}>Tải lại dữ liệu</Button></div>}
               <fieldset disabled={createLead.isPending || sourceBlocked} className="space-y-4">
               {/* Tên & SĐT */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <FormField
                   control={form.control}
                   name="customer_name"
@@ -176,7 +176,7 @@ export function CreateLeadDialog({ open, onOpenChange }: CreateLeadDialogProps) 
               />
 
               {/* Nguồn & Trạng thái */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <FormField
                   control={form.control}
                   name="source"
@@ -231,7 +231,7 @@ export function CreateLeadDialog({ open, onOpenChange }: CreateLeadDialogProps) 
               </div>
 
               {/* Toà nhà & Căn hộ quan tâm */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <FormField
                   control={form.control}
                   name="building_id"
@@ -299,7 +299,7 @@ export function CreateLeadDialog({ open, onOpenChange }: CreateLeadDialogProps) 
               />
 
               {/* Người giới thiệu / CTV / Người tìm khách (theo Resident) */}
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <FormField
                   control={form.control}
                   name="referrer_name"

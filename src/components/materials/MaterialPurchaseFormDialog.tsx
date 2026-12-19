@@ -166,7 +166,7 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
           {rootError && <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">{rootError}</p>}
           {suppliersQuery.isError && <Button type="button" variant="outline" onClick={() => void suppliersQuery.refetch()}>Tải lại nhà cung cấp</Button>}
           <fieldset disabled={isSubmitting} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label>Ngày nhập *</Label>
               <Input data-field-name="purchase_date" aria-invalid={!!errors.purchase_date} type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} />
@@ -199,7 +199,7 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
             </div>
 
             <div className="border rounded-md divide-y">
-              <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-muted/40 text-xs font-medium text-muted-foreground">
+              <div className="hidden md:grid grid-cols-12 gap-2 px-3 py-2 bg-muted/40 text-xs font-medium text-muted-foreground">
                 <div className="col-span-5">Vật tư</div>
                 <div className="col-span-2 text-right">Số lượng</div>
                 <div className="col-span-2 text-right">Đơn giá</div>
@@ -210,7 +210,7 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
                 const lineTotal = (Number(r.quantity) || 0) * (Number(r.unit_price) || 0);
                 return (
                   <div key={r.key} className="grid grid-cols-12 gap-2 px-3 py-2 items-center">
-                    <div className="col-span-5" data-field-name={`materials.${index}.material_id`} aria-invalid={!!errors[`materials.${index}.material_id`]}>
+                    <div className="col-span-12 min-w-0 md:col-span-5" data-field-name={`materials.${index}.material_id`} aria-invalid={!!errors[`materials.${index}.material_id`]}>
                       <MaterialPicker
                         value={r.material_id}
                         onChange={(id) => updateItem(r.key, { material_id: id })}
@@ -219,8 +219,10 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
                       />
                       {errors[`materials.${index}.material_id`] && <p role="alert" className="text-xs text-destructive">{errors[`materials.${index}.material_id`]}</p>}
                     </div>
-                    <div className="col-span-2">
+                    <div className="col-span-6 min-w-0 md:col-span-2">
+                      <span className="mb-1 block text-xs text-muted-foreground md:hidden">Số lượng</span>
                       <Input
+                        aria-label="Số lượng"
                         type="number"
                         min={0}
                         step="any"
@@ -230,8 +232,10 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
                       />
                       {errors[`materials.${index}.quantity`] && <p role="alert" className="text-xs text-destructive">{errors[`materials.${index}.quantity`]}</p>}
                     </div>
-                    <div className="col-span-2">
+                    <div className="col-span-6 min-w-0 md:col-span-2">
+                      <span className="mb-1 block text-xs text-muted-foreground md:hidden">Đơn giá</span>
                       <Input
+                        aria-label="Đơn giá"
                         type="number"
                         min={0}
                         step="any"
@@ -241,16 +245,18 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
                       />
                       {errors[`materials.${index}.unit_price`] && <p role="alert" className="text-xs text-destructive">{errors[`materials.${index}.unit_price`]}</p>}
                     </div>
-                    <div className="col-span-2 text-right font-mono text-sm">
+                    <div className="col-span-9 md:col-span-2 text-right font-mono text-sm">
+                      <span className="mr-2 font-sans text-muted-foreground md:hidden">Thành tiền</span>
                       {lineTotal.toLocaleString('vi-VN')}
                     </div>
-                    <div className="col-span-1 flex justify-end">
+                    <div className="col-span-3 md:col-span-1 flex justify-end">
                       <Button
                         type="button"
                         size="icon"
                         variant="ghost"
-                        className="h-7 w-7 text-red-600 hover:text-red-700"
+                        className="h-7 w-7 max-md:h-10 max-md:w-10 text-red-600 hover:text-red-700"
                         disabled={items.length === 1}
+                        aria-label={`Xóa vật tư dòng ${index + 1}`}
                         onClick={() => removeItem(r.key)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
