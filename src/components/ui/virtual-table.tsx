@@ -145,7 +145,11 @@ export function VirtualTable<T>({ rows, header, emptyRow, renderRow, options = {
   }
 
   return (
-    <div className={cn(virt.enabled && "[&>div]:max-h-[70vh]", className)}>
+    <div className={cn(
+      virt.enabled && "[&>div]:max-h-[70vh]",
+      virt.enabled && phoneCards && "crm-virtual-cards",
+      className,
+    )}>
       <Table ref={virt.tableRef} phoneCards={phoneCards}>
         <TableHeader className={virt.enabled ? "sticky top-0 z-10 bg-card" : undefined}>{header}</TableHeader>
         <TableBody>{body}</TableBody>

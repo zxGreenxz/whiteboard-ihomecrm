@@ -43,6 +43,16 @@
   }
 
   [data-phone-cards] > tbody > tr + tr:not([aria-hidden="true"]) { margin-top: 10px; }
+  /* Tiêu đề thẻ nằm ngoài luồng. Cần có chiều cao ngay khi chưa dựng hàng đầu
+     để bộ ảo hoá đo được vùng cuộn. Khoảng cách nằm trong kích thước hàng. */
+  .crm-virtual-cards > div { height: 70vh; }
+  .crm-virtual-cards > div > [data-phone-cards] > tbody > tr:not([aria-hidden="true"]) {
+    margin-top: 0;
+    border: 0;
+    border-bottom: 8px solid hsl(var(--muted));
+    border-radius: 0;
+  }
+
   [data-phone-cards] > tbody > tr[data-state="selected"] { background-color: hsl(var(--accent)); }
 
   [data-phone-cards] > tbody > tr:not([aria-hidden="true"]) > :is(td, th) {

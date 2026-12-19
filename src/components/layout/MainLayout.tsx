@@ -77,13 +77,13 @@ const MainLayout = ({ children, title, subtitle, icon: Icon, onIconClick, fullBl
   const toggleMobileMenu = () => setMobileMenuOpen((prev) => !prev);
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className={fullBleed ? 'flex h-[100dvh] flex-col bg-background lg:h-screen' : 'min-h-screen bg-background'}>
       {/* Header — chỉ còn trên mobile (desktop đã dồn hết vào sidebar) */}
-      <div className={hideMobileHeader ? 'hidden' : 'sticky top-0 z-40 lg:hidden'}>
+      <div className={hideMobileHeader ? 'hidden' : 'sticky top-0 z-40 shrink-0 lg:hidden'}>
         <Header pageTitle={title} menuOpen={mobileMenuOpen} onMenuClick={toggleMobileMenu} showNotifications={!desktop} />
       </div>
 
-      <div className="flex">
+      <div className={fullBleed ? 'flex min-h-0 flex-1' : 'flex'}>
         {/*
           Ô giữ chỗ trong luồng bố cục: rộng đúng bằng phần sidebar CHIẾM CHỖ.
           Khi chỉ mở tạm bằng chuột, ô này vẫn là 72px nên bảng phía sau đứng yên
@@ -123,15 +123,14 @@ const MainLayout = ({ children, title, subtitle, icon: Icon, onIconClick, fullBl
         <main
           className={
             fullBleed
-              ? 'flex h-[calc(100vh-4rem)] min-w-0 flex-1 flex-col overflow-x-hidden lg:h-screen'
+              ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden'
               : 'min-w-0 flex-1 overflow-x-hidden'
           }
         >
           {/* Dải cảnh báo khi cập nhật tự động gián đoạn (plan mục A6) — hàng trong luồng. */}
           <RealtimeSyncBanner />
           {fullBleed ? (
-            /* Full-height: không breadcrumbs/padding. <main> cố định = viewport (desktop)
-               hoặc viewport - header mobile; khối này lấy phần còn lại sau dải cảnh báo. */
+            /* Flex trừ chiều cao thực của thanh điều hướng, vùng an toàn và dải cảnh báo. */
             <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
           ) : (
             /* Page Content (breadcrumbs removed) */
