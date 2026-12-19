@@ -53,10 +53,108 @@ export function prompt(kind: Kind, input: Obj) {
       basePrompt +
       ' Đánh giá lịch trình 09–17 giờ, đối chiếu lịch dự kiến plan (phút từ nửa đêm), các mốc hoạt động và số việc đến hạn. Một khoảng nghỉ linh động 90 phút, tối đi thu có thể về sớm. Nêu giờ có bằng chứng và khoảng chưa đủ dữ liệu, không mặc định là nghỉ sai. Thiếu chứng cứ, nghỉ phép hay ngày nghỉ dùng insufficient. Không tự chấm điểm lương. {"verdict":"on_track|attention|insufficient","note":"nhận xét cụ thể trong tối đa 4 câu","action":"gợi ý tiếp theo"}'
     );
-  return (
-    basePrompt +
-    ' Rà từng tin công việc, tách các cuộc trò chuyện theo thread. in là khách, out là nhân viên. Chỉ đề xuất việc nhân viên này còn cần làm, giữ mã toà và phòng nếu biết. Bỏ quảng cáo, phát tin hàng loạt, xã giao, đã xử lý hoặc trùng existing. Không tự trả lời, không bịa. Mỗi đề xuất ghi i của tin nguồn. Không có trả items rỗng. {"items":[{"i":1,"title":"việc cụ thể","why":"lý do ngắn"}]}'
+  return basePrompt + " " + zaloInstructions;
+}
+
+// Hẹn với khách là gợi ý từ tin đã được phân quyền. Không dùng ngày đến hạn
+// hoặc số dư của hoá đơn làm bằng chứng hẹn. Giữ nguyên kênh duyệt thủ công.
+const zaloInstructions = [
+  "Đọc theo từng thread và thứ tự tin. in là khách, out là nhân viên. Chỉ đưa việc còn phải làm của chính nhân viên đó.",
+  "task cho việc thông thường. payment_visit cho lời hẹn thu tiền, khách hứa đóng/chuyển tiền, khất tới một mốc, hoặc hai bên chốt nhân viên tới thu. visit cho hẹn xem, gặp, bàn giao, sửa chữa, gọi lại với khách.",
+  "Chỉ dùng lời đã hẹn hoặc cam kết trong hội thoại. Thông báo hóa đơn, số dư, nhắc nợ, sắp đến hạn, đến hạn hay quá hạn không phải lời hẹn, kể cả khi có ngày giờ. Không biến chúng thành task.",
+  "Ví dụ 'Mai em chuyển tiền phòng 201' là payment_visit, 'Đã hẹn xem phòng 302 lúc 14h' là visit. 'Hạn nộp ngày 20', 'Đã nhận tiền' và câu hỏi chưa chốt đều bỏ.",
+  "Chỉ lấy lịch cuối đã thống nhất trong cùng thread. Bỏ lịch cũ khi dời, đã hủy, đã trả tiền hoặc đã xong. Bỏ quảng cáo, phát hàng loạt, xã giao và trùng existing. Không ghép chứng cứ khác thread.",
+  "i là số của tin nguồn chứa mốc hẹn. when chỉ chép nguyên cụm thời gian ngắn từ tin i (ví dụ 'mai 18h'), không tính từ hôm nay, không suy từ hạn. Để rỗng nếu đã hẹn nhưng cần hỏi giờ. Khi chốt qua nhiều tin, chọn tin có mốc giờ và đọc phản hồi sau để xác nhận.",
+  "title ghi việc, mã tòa và phòng nếu có. Với hẹn, bỏ tiền tố, ngày giờ, tên và số tiền khỏi title. why nêu lý do ngắn, tránh thông tin riêng. Không tự trả lời, không tạo việc. Không có thì items rỗng.",
+  '{"items":[{"i":1,"kind":"task|payment_visit|visit","when":"","title":"việc cụ thể","why":"lý do"}]}',
+].join(" ");
+
+function folded(s: string) {
+  return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/đ/g, "d").replace(/\s+/g, " ")
+    .trim();
+}
+
+const paymentWords =
+  /\b(?:thu tien|thu no|dong tien|tien (?:phong|nha|thue|coc|dien|nuoc)|(?:tra|gui|dua|lay|chuyen|nop) tien|chuyen khoan|ck|thanh toan|(?:qua|ghe) thu)\b/;
+const collectAction =
+  /^(?:(?:hen )?(?:thu|doi|nhac|don doc|yeu cau|theo doi) (?:khach )?(?:nop |dong |chuyen |tra |thu )?(?:tien|no|thanh toan|cong no)|(?:lien he|goi) (?:khach )?(?:de )?(?:thu|nhac) (?:tien|no|thanh toan)|hen (?:thu tien|khach))\b/;
+const deadlineNotice =
+  /\b(?:hoa don|den han|qua han|toi han|han (?:nop|dong|thu|tra|chuyen|thanh toan)|nhac no|nhac phi|con no|cong no|du no|thong bao tien)\b/;
+const commitment =
+  /\b(?:hen|khat|hua|chot|doi lich|(?:se|em|anh|chi|minh|toi) (?:tra|dong|chuyen|nop|gui|dua|ck|thanh toan)|(?:ghe|qua|den) (?:lay|nhan|thu))\b/;
+const cancelled = /\b(?:(?:huy|bo|khong|khoi|dung) (?:cuoc |lich |can )?(?:hen|qua|ghe|thu)|khong hen nua)\b/;
+const paid = /\bda (?:nhan|chuyen|tra|dong|thanh toan|ck)(?: du)? (?:tien|xong|roi)\b/;
+const timePart =
+  /^(?:hom|nay|mai|mot|sang|trua|chieu|toi|dem|ngay|thang|tuan|cuoi|luc|vao|khoang|thu|hai|ba|tu|nam|sau|bay|chu|nhat|cn|gio|phut|ruoi|[0-9]{1,2}(?:[hg][0-9]{0,2}|:[0-9]{2}|[/.-][0-9]{1,2}(?:[/.-][0-9]{2,4})?)?)$/;
+const timeMarker =
+  /\b(?:hom nay|mai|mot|sang|trua|chieu|toi nay|dem|ngay [0-9]{1,2}|tuan|cuoi thang|thu (?:[2-7]|hai|ba|tu|nam|sau|bay)|chu nhat|cn|[0-9]{1,2}(?:[hg][0-9]{0,2}|:[0-9]{2}|[/.-][0-9]{1,2}| gio))\b/;
+
+// Giờ/ngày được chép từ đúng tin, không lấy một phần của số phòng hoặc mốc khác.
+function sourceTime(when: string, body: string) {
+  const literal = folded(when);
+  if (
+    when.length > 44 || !timeMarker.test(literal) || !literal.split(" ").every((part) => timePart.test(part))
+  ) return false;
+  const source = body.toLowerCase().normalize("NFC").replace(/\s+/g, " ");
+  const exact = when.toLowerCase().normalize("NFC");
+  for (let at = source.indexOf(exact); at >= 0; at = source.indexOf(exact, at + 1)) {
+    if (/(?:[\p{L}\d]|\d[.:/-])$/u.test(source.slice(0, at))) continue;
+    if (!/^(?:[\p{L}\d]|[.:/-]\d)/u.test(source.slice(at + exact.length))) return true;
+  }
+  return false;
+}
+
+function zaloSuggestion(item: Obj, message: Obj, messages: Obj[], title: string, why: string) {
+  const body = clean(string(message.body));
+  const source = folded(body);
+  const kind = item.kind ?? "task";
+  const label = folded(title);
+  const due = deadlineNotice.test(source);
+  if (kind === "task") {
+    if (
+      collectAction.test(label) ||
+      (due && /^(?:thu |nhac |doi (?!soat)|don doc |lien he |goi |theo doi )/.test(label))
+    ) return null;
+    return { i: item.i, title, why };
+  }
+  if (kind !== "visit" && kind !== "payment_visit") return null;
+  const payment = kind === "payment_visit";
+  const expressed = commitment.test(source);
+  if (!source || cancelled.test(source) || (due && !expressed)) return null;
+  if (!payment && collectAction.test(label)) return null;
+  const thread = messages.filter((line) =>
+    line === message || (message.thread != null && line.thread === message.thread)
   );
+  const index = thread.indexOf(message);
+  const later = thread.slice(index + 1).map((line) => folded(string(line.body)));
+  if (later.some((line) => cancelled.test(line) || /\bdoi (?:lich|hen) sang\b/.test(line))) return null;
+  if (payment) {
+    if (paid.test(source) || later.some((line) => paid.test(line))) return null;
+    // “Mai 9h nhé” có thể là câu trả lời ngay sau khi hỏi giờ qua thu.
+    const previous = folded(string(thread[index - 1]?.body));
+    const reply = paymentWords.test(previous) && !deadlineNotice.test(previous) &&
+      !cancelled.test(previous) &&
+      !paid.test(previous) && !/\b(?:xem phong|xem nha|sua chua)\b/.test(source);
+    if (!paymentWords.test(source) && !reply) return null;
+    if (!expressed && !reply && !/\b(?:nhe|chuyen khoan|thanh toan|ck|qua thu|ghe thu)\b/.test(source)) {
+      return null;
+    }
+    if (
+      /\b(?:nho|vui long|de nghi|nhac) (?:anh |chi |em )?(?:dong|tra|chuyen|nop|thanh toan)\b/.test(source)
+    ) return null;
+  }
+  const when = string(item.when).trim().replace(/\s+/g, " ");
+  if (!when && !expressed) return null;
+  if (when && !sourceTime(when, body)) return null;
+  if (source.includes("?") && !later.some((line) => /^(?:ok|duoc|da vang|vang|chot|dong y)\b/.test(line))) {
+    return null;
+  }
+  const prefix = kind === "payment_visit" ? "Hẹn thu tiền" : "Hẹn khách";
+  const suffix = when || "Cần chốt thời gian";
+  const name = title.replace(/^hẹn (?:thu tiền|khách)\s*[·:–-]?\s*/iu, "").trim();
+  if (!name) return null;
+  const short = Array.from(name).slice(0, 160 - prefix.length - suffix.length - 6).join("").trimEnd();
+  return { i: item.i, title: [prefix, short, suffix].join(" · "), why };
 }
 
 export function validate(kind: Kind, v: unknown, input: Obj): Obj {
@@ -64,16 +162,26 @@ export function validate(kind: Kind, v: unknown, input: Obj): Obj {
   if (kind === "zalo") {
     if (!Array.isArray(v.items) || v.items.length > 50) throw Error("invalid_list");
     const messages = Array.isArray(input.messages) ? input.messages.filter(isObject) : [];
-    return {
-      items: v.items.map((item) => {
-        if (!isObject(item) || !messages.some((line) => line.i === item.i)) throw Error("unknown_source");
-        const title = clean(string(item.title)).trim(),
-          why = clean(string(item.why)).trim();
-        if (title.length < 3 || title.length > 160 || why.length < 2 || why.length > 240)
-          throw Error("bad_item");
-        return { i: item.i, title, why };
-      }),
-    };
+    const items = [];
+    const existing = Array.isArray(input.existing) ? input.existing : [];
+    const seen = new Set(existing.map((name) => string(name).trim().toLowerCase()));
+    for (const item of v.items) {
+      if (!isObject(item)) throw Error("unknown_source");
+      const msg = messages.find((line) => line.i === item.i);
+      if (!msg) throw Error("unknown_source");
+      const title = clean(string(item.title)).trim(),
+        why = clean(string(item.why)).trim();
+      if (title.length < 3 || title.length > 160 || why.length < 2 || why.length > 240) {
+        throw Error("bad_item");
+      }
+      const row = zaloSuggestion(item, msg, messages, title, why);
+      if (!row) continue;
+      const key = row.title.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(row);
+    }
+    return { items };
   }
   const verdict = string(v.verdict),
     note = clean(string(v.note)).trim();
