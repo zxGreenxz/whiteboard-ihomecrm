@@ -1,3 +1,4 @@
+import { holdUploadScreen } from '@/lib/storage/uploadScreen';
 import { patientUploadDeadlineMs } from './uploadDeadline';
 import { crmWebOrigin } from '@/lib/mobileRuntime';
 import { parseLuckyState, parseLuckyAdminState, PublicRequestError } from './publicFeedback';
@@ -314,6 +315,7 @@ export async function uploadLuckyProof(
   const url = `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/${PROOF_BUCKET}/${path}`;
   const apikey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
   const controller = new AbortController();
+  const release = holdUploadScreen();
   const timer = setTimeout(() => controller.abort(), patientUploadDeadlineMs(file.size));
   try {
     const res = await fetch(url, {
@@ -336,6 +338,7 @@ export async function uploadLuckyProof(
     return proof;
   } finally {
     clearTimeout(timer);
+    release();
   }
 }
 

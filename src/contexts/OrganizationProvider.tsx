@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { abortPhotoOwner, startPhotoOwner } from '@/lib/storage/photoResume';
+import { PhotoRecovery } from '@/components/PhotoRecovery';
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -44,12 +46,17 @@ export default function OrganizationProviderImplementation({ children }: { child
   // Nhật ký tự gỡ khoá chưa lên được máy chủ ở lần trước: đẩy nốt khi mở ứng dụng. Đặt ở đây (gói nạp lười chạy
   // cho mọi phiên đã đăng nhập) chứ không ở gốc ứng dụng, để gói tải đầu không phình.
   usePendingValveLogFlushOnOpen(userId);
+  useLayoutEffect(() => {
+    if (!userId || !selectedOrganizationId || isError || isLoading) return;
+    return startPhotoOwner(userId, selectedOrganizationId);
+  }, [userId, selectedOrganizationId, isLoading, isError]);
 
   // Synchronous auth fence: never await Supabase inside this callback.
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       const next = session?.user.id ?? null;
       if (identity.current !== next) {
+        abortPhotoOwner(_event === 'SIGNED_OUT');
         identity.current = next;
         controller.current?.dispose();
         syncActiveCompany(null, null);
@@ -141,6 +148,7 @@ export default function OrganizationProviderImplementation({ children }: { child
   return (
     <OrganizationContext.Provider value={value}>
       {children}
+      {userId && selectedOrganizationId && <PhotoRecovery key={userId + selectedOrganizationId} />}
     </OrganizationContext.Provider>
   );
 }

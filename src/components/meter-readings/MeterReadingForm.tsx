@@ -1,3 +1,4 @@
+import { RecoveredPicker } from '@/components/PhotoRecovery';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   mapMeterToReading,
@@ -268,6 +269,7 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
       }
       const path = `${currentUser.id}/readings/${Date.now()}-${crypto.randomUUID()}_${sanitizeStorageFileName(file.name)}`;
       const url = await uploadFile(STORAGE_BUCKET, path, file, {
+        field: 'reading:' + meterId + ':' + form.getValues('settlement_month'),
         resilient: { signal: controller.signal, onProgress: progress => setUploadStatus(uploadProgressText(progress)) },
       });
       if (controller.signal.aborted) return;
@@ -703,6 +705,12 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
                                   )}
                                 </label>
                               </div>
+                              {uploadingIndex === null && <RecoveredPicker bucket={STORAGE_BUCKET} field={'reading:' + field.meter_id + ':' + watchMonth}
+                                onUse={url => {
+                                  if (form.getValues(`readings.${index}.meter_id`) !== field.meter_id || form.getValues('settlement_month') !== watchMonth) return;
+                                  form.setValue(`readings.${index}.meter_image_url`, url, { shouldDirty: true });
+                                  setImageErrors(previous => { const next = { ...previous }; delete next[index]; return next; });
+                                }} />}
                               {imageErrors[index] && <p role="alert" className="text-xs text-destructive">{imageErrors[index]}</p>}
                               </div>
                             </TableCell>

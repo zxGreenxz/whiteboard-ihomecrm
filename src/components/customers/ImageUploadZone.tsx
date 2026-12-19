@@ -1,3 +1,6 @@
+import { holdUploadScreen } from '@/lib/storage/uploadScreen';
+import { finishBatch, stagePhotos } from '@/lib/storage/photoResume';
+import { RecoveredPicker } from '@/components/PhotoRecovery';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { financialPending } from '@/lib/financialPending';
 import { recordWriteBlocked, recordWriteMessage } from '@/lib/recordWriteOutcome';
@@ -139,6 +142,8 @@ export default function ImageUploadZone({
       const controller = new AbortController();
       active.current = controller;
       const { signal } = controller;
+      const release = holdUploadScreen();
+      let tickets: Awaited<ReturnType<typeof stagePhotos>> = [];
       try {
         let user:Awaited<ReturnType<typeof getSessionUser>>=null;let noSession='Phiên đăng nhập đã hết. Đăng nhập lại trước khi tải ảnh.';
         try{user=await withAuthBootstrapTimeout(getSessionUser());}catch(error){noSession=recordWriteMessage(error,'đọc phiên đăng nhập');}
@@ -146,13 +151,22 @@ export default function ImageUploadZone({
         if(!user){failed.push(...valid);messages.push(noSession);}
         else{
           boDauChoCu(user.id,bucket,label);
+          const uid = user.id;
+          const paths = valid.map(file => {
+            const ext = file.name.split('.').pop()?.replace(/[^a-z0-9]/gi, '') || 'jpg';
+            return uid + '/' + Date.now() + '-' + crypto.randomUUID() + '.' + ext;
+          });
+          tickets = await stagePhotos(valid.map((file, i) => ({
+            bucket, path: paths[i]!, file, policy: imagePolicy, limit: maxBytes, field: label,
+          })));
           for (const [i, file] of valid.entries()) {
+            if (signal.aborted) return;
             try{
               const prefix = valid.length > 1 ? `${i + 1}/${valid.length} · ` : '';
               setProgressText(prefix + 'Đang chuẩn bị…');
-              const ext = file.name.split('.').pop()?.replace(/[^a-z0-9]/gi, '') || 'jpg';
-              const path = `${user.id}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
+              const path = paths[i]!;
               const saved = await uploadFile(bucket, path, file, file.type === 'video/mp4' ? {} : {
+                ...(tickets[i] && { ticket: tickets[i] }),
                 imagePolicy, maxBytes,
                 resilient: { signal, onProgress: p => setProgressText(prefix + uploadProgressText(p)) },
               });
@@ -183,7 +197,9 @@ export default function ImageUploadZone({
         setFailedFiles(failed);
         setError(messages.length?`${picked.length>1?`Đã tải ${urls.length}/${picked.length} ảnh. `:''}${messages.join(' ')}`:null);
         if(messages.length)zoneRef.current?.focus();
-      }finally{active.current=null;busy.current=false;setIsUploading(false);onUploadingChange?.(false);setUploadingCount(0);setProgressText('');}
+      } catch {
+        if (!signal.aborted) setError('Chưa thể tải ảnh. Kiểm tra ảnh đang khôi phục trước khi thử lại.');
+      }finally{release();finishBatch(tickets,valid,signal.aborted);active.current=null;busy.current=false;setIsUploading(false);onUploadingChange?.(false);setUploadingCount(0);setProgressText('');}
 
     },
     [bucket, label, maxBytes, maxSizeMB, imagePolicy, multiple, onAddMany, onChange, validateFile, disabled, onUploadingChange]
@@ -237,6 +253,8 @@ export default function ImageUploadZone({
   return (
     <div className="space-y-1.5">
       <label className="text-sm font-medium text-gray-700">{label}</label>
+      {!value && !isUploading && !disabled && <RecoveredPicker bucket={bucket} field={label} policy={imagePolicy}
+        onUse={url => multiple && onAddMany ? onAddMany([url]) : onChange(url)} />}
       {value ? (
         <div className="relative group w-full h-32 rounded-lg border overflow-hidden">
           <StorageImage

@@ -1,3 +1,6 @@
+import { holdUploadScreen } from '@/lib/storage/uploadScreen';
+import { discardFailedPhoto, finishBatch, stagePhotos } from '@/lib/storage/photoResume';
+import { RecoveredPicker } from '@/components/PhotoRecovery';
 import { useState, useCallback, useRef, useEffect, useId } from 'react';
 import { Upload, X, FileText, Loader2, Camera, ImagePlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -139,7 +142,17 @@ export default function AttachmentUpload({
       batch.current = controller;
       const { signal } = controller;
 
+      const release = holdUploadScreen();
+      let tickets: Awaited<ReturnType<typeof stagePhotos>> = [];
       try {
+        const paths = fileArray.map(file => {
+          const safeName = file.name.replace(/[^\w.-]+/g, '_');
+          return `${userId}/${Date.now()}-${uploadToken()}-${safeName}`;
+        });
+        tickets = await stagePhotos(fileArray.map((file, i) => validateAttachmentFile(file, { compressFirst: true }) ? undefined : {
+          bucket: BUCKET, path: paths[i]!, file, field: 'attachment', limit: MAX_ATTACHMENT_BYTES,
+          policy: evidenceStore ? 'evidence' : 'default',
+        }));
         const failed: typeof failures = [];
         // Byte đã gửi của từng tệp — gộp lại thành một % cho cả lượt.
         const sent = new Map<number, { loaded: number; total: number }>();
@@ -162,9 +175,9 @@ export default function AttachmentUpload({
             return null;
           }
           try {
-            const safeName = file.name.replace(/[^\w.-]+/g, '_');
-            const path = `${userId}/${Date.now()}-${uploadToken()}-${safeName}`;
+            const path = paths[index]!;
             const publicUrl = await uploadFile(BUCKET, path, file, {
+              ...(tickets[index] && { ticket: tickets[index] }),
               imagePolicy: evidenceStore ? 'evidence' : 'default',
               maxBytes: MAX_ATTACHMENT_BYTES,
               resilient: {
@@ -202,7 +215,11 @@ export default function AttachmentUpload({
         }
         setFailures(previous => [...previous.filter(item => !fileArray.includes(item.file)), ...failed]);
         setSummary(`Đã tải ${newUrls.length}/${fileArray.length} tệp. ${failed.length ? `${failed.length} tệp chưa tải được.` : 'Các tệp đã được thêm vào biểu mẫu.'}`);
+      } catch (error) {
+        if (!signal.aborted && !isAbortError(error)) setSummary('Chưa thể tải ảnh. Kiểm tra ảnh đang khôi phục trước khi thử lại.');
       } finally {
+        release();
+        finishBatch(tickets, fileArray, signal.aborted);
         batch.current = null;
         setPhase('');
         uploadActive.current = false;
@@ -300,6 +317,11 @@ export default function AttachmentUpload({
   );
   return (
     <div className={jobPhotos?"min-w-0 space-y-2":"space-y-3"}>
+      {!disabled && !isUploading && attachments.length < maxFiles && (
+        <RecoveredPicker bucket={BUCKET} field="attachment" onUse={url => {
+          if (!attachments.includes(url)) onChange([...attachments, url]);
+        }} />
+      )}
       {jobPhotos && (renderPicker ? renderPicker(picker) : <div className="flex items-center gap-2">{picker}<span className="text-xs text-slate-500">Chọn tệp hoặc chụp ảnh</span></div>)}
       {jobPhotos && isUploading && <p role="status" className="text-xs tabular-nums">{phase || 'Đang tải lên…'}</p>}
       {/* Drop zone */}
@@ -359,7 +381,7 @@ export default function AttachmentUpload({
               <p>Chưa tải được tệp {file.name}. {reason}</p>
               <div className="flex gap-3">
                 {retryable && <button type="button" disabled={disabled || isUploading} className="underline" aria-label={`Thử lại ${file.name}`} onClick={() => void handleUpload([file])}>Thử lại tệp này</button>}
-                <button type="button" disabled={isUploading} className="underline" onClick={() => setFailures(current => current.filter(item => item.file !== file))}>Bỏ khỏi danh sách chờ</button>
+                <button type="button" disabled={isUploading} className="underline" onClick={() => { discardFailedPhoto(file); setFailures(current => current.filter(item => item.file !== file)); }}>Bỏ khỏi danh sách chờ</button>
               </div>
             </div>
           ))}

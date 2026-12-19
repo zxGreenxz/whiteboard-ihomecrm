@@ -69,6 +69,59 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('uploadResilient', () => {
+  it('mở lại trang đối chiếu được ảnh đã lưu thì không gửi thêm lần nào', async () => {
+    const { d, sent } = deps([], { storedSize: async () => FILE.size });
+    const result = await uploadResilient('job-attachments', KEY, FILE, { patient: true, resume: true }, d);
+    expect(result).toMatchObject({ path: KEY, attempts: 0 });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('khôi phục từ máy không nhận nhầm ảnh khác và không dọn khoá cũ', async () => {
+    const { d, sent } = deps([], { storedSize: async () => FILE.size + 1 });
+    await expect(uploadResilient('job-attachments', KEY, FILE, { resume: true }, d)).rejects.toMatchObject({ statusCode: 409 });
+    expect(sent).toHaveLength(0);
+    expect(d.remove).not.toHaveBeenCalled();
+  });
+
+  it('chuyển ứng dụng ba phút, quay lại chỉ gửi tiếp đúng khoá khi lần đầu bị ngắt', async () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    vi.stubGlobal('document', page);
+    try {
+      const { d, sent } = deps([dungIm, ok]);
+      const result = uploadResilient('job-attachments', KEY, FILE, { patient: true }, d);
+      await vi.advanceTimersByTimeAsync(100);
+      page.visibilityState = 'hidden';
+      page.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(sent).toHaveLength(1);
+      page.visibilityState = 'visible';
+      page.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(result).resolves.toMatchObject({ path: KEY, attempts: 2 });
+      expect(sent[1].url).toBe(sent[0].url);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('kho đã nhận ảnh khi iPhone tắt màn hình thì mở lại chỉ đọc biên nhận', async () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    vi.stubGlobal('document', page);
+    try {
+      const { d, sent } = deps([dungIm], { storedSize: vi.fn(async () => FILE.size) });
+      const result = uploadResilient('job-attachments', KEY, FILE, { patient: true }, d);
+      await vi.advanceTimersByTimeAsync(100);
+      page.visibilityState = 'hidden';
+      page.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(sent).toHaveLength(1);
+      page.visibilityState = 'visible';
+      page.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(result).resolves.toMatchObject({ path: KEY, attempts: 1 });
+      expect(sent).toHaveLength(1);
+      expect(d.storedSize).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('gửi đúng multipart như storage-js: khoá, phiên, x-upsert=false; báo % và xong ngay lần đầu', async () => {
     const { d, sent } = deps([ok]);
     const tien: UploadProgress[] = [];

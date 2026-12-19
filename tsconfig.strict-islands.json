@@ -18,7 +18,11 @@
   "files": [
     "src/components/ui/usePhoneCards.ts",
     "src/components/layout/routeLabels.ts",
+    "src/components/PhotoRecovery.tsx",
     "src/lib/dayWork.ts",
+    "src/lib/storage/photoResume.ts",
+    "src/lib/storage/photoStore.ts",
+    "src/lib/storage/uploadScreen.ts",
     "src/lib/teamWork.ts",
     "src/lib/__tests__/teamWork.test.ts",
     "src/hooks/staff-day/useDayWork.ts",

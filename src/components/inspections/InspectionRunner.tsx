@@ -476,6 +476,7 @@ export default function InspectionRunner({
       <JobCaptureCamera
         key={sess?.session_id}
         open={open && !!cameraSlot && !!sess}
+        photoScope={JSON.stringify(['inspection', sess?.session_id, cameraSlot])}
         pathForPhoto={uid => `${uid}/inspections/${sess!.session_id}/${Date.now()}-${cameraSlot}.jpg`}
         onOpenChange={(o) => { if (!o) setCameraSlot(null); }}
         building={buildingCoords ?? null}

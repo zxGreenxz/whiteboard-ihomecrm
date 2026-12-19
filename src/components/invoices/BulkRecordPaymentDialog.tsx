@@ -1,3 +1,4 @@
+import { RecoveredPicker } from '@/components/PhotoRecovery';
 import {invoiceFailureMessage} from '@/lib/invoiceFeedback';
 import { voucherOutcomeUnknown } from "@/lib/voucherFeedback";
 import { collectionFailureMessage } from '@/lib/collectionFeedback';
@@ -60,7 +61,7 @@ import { changeAccountOptions, ownChangeAccountName } from '@/lib/changeAccounts
 import { collectionClock, findRecentDuplicateCollection } from '@/lib/duplicateCollection';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
-import { uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
+import { restoredReceipt, uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
 import { startCollectionTiming } from '@/lib/collectionTiming';
 import {
   useBulkRecordPayment,
@@ -662,7 +663,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
 
           let receiptUrl: string | null = null;
           if (r.receipt_image) {
-            receiptUrl = await uploadReceiptToStorage(r.receipt_image);
+            receiptUrl = await uploadReceiptToStorage(r.receipt_image, r.invoice_id);
             if (!receiptUrl) throw new Error('Không tải được chứng từ');
             uploadedReceipt = true;
           }
@@ -1165,6 +1166,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
                       </>
                     )}
                     <BulkPaymentImageCell
+                      invoiceId={r.invoice_id}
                       previewUrl={r.receipt_preview_url}
                       onFile={(file) => handleFileSelect(i, file)}
                       onRemove={() => handleRemoveImage(i)}
@@ -1381,6 +1383,7 @@ function RowBookCell({ label, books, value, locked, onChange }: RowBookCellProps
 }
 
 interface BulkPaymentImageCellProps {
+  invoiceId: string;
   previewUrl: string | null;
   onFile: (file: File | null) => void;
   onRemove: () => void;
@@ -1388,6 +1391,7 @@ interface BulkPaymentImageCellProps {
 }
 
 function BulkPaymentImageCell({
+  invoiceId,
   previewUrl,
   onFile,
   onRemove,
@@ -1405,6 +1409,8 @@ function BulkPaymentImageCell({
       title={previewUrl ? undefined : 'Hover rồi Ctrl+V để dán ảnh'}
       {...pasteHandlers}
     >
+      {!previewUrl && <RecoveredPicker bucket="payment-receipts" field={'invoice:' + invoiceId} policy="evidence"
+        onUse={(url, item) => onFile(restoredReceipt(url, item))} />}
       {previewUrl ? (
         <div className="relative inline-block">
           <img

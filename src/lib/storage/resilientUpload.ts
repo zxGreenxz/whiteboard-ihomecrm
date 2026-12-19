@@ -1,3 +1,4 @@
+import { holdUploadScreen } from '@/lib/storage/uploadScreen';
 // =============================================================================
 // resilientUpload — tải MỘT tệp lên Supabase Storage chịu được mạng điện thoại
 // chập chờn (chủ chốt 03/10/2026, "làm sao upload nhanh nhất").
@@ -87,6 +88,10 @@ export function uploadProgressText(progress: UploadProgress): string {
 }
 
 export interface ResilientUploadOptions {
+  /** Chỉ dành cho lần gửi đã lưu đúng byte, đúng khoá trên máy. */
+  resume?: boolean;
+  ownerId?: string;
+  keepForRetry?: boolean;
   onProgress?: (progress: UploadProgress) => void;
   /**
    * Tệp gửi nguyên byte trên mạng chậm (ảnh giấy tờ): hạn tổng dài hơn và không cắt lần gửi
@@ -404,9 +409,14 @@ export async function uploadResilient(
   key: string,
   file: File,
   options: ResilientUploadOptions = {},
-  deps: UploadDeps = browserDeps(),
+  deps: UploadDeps = browserDeps(options.ownerId),
 ): Promise<ResilientUploadResult> {
-  return sendWithRetries(bucket, key, file, options, deps);
+  const release = file.type.startsWith('image/') ? holdUploadScreen() : undefined;
+  try {
+    return await sendWithRetries(bucket, key, file, options, deps);
+  } finally {
+    release?.();
+  }
 }
 
 /**
@@ -414,7 +424,8 @@ export async function uploadResilient(
  * Ảnh /jobs/ và /inspections/ không được xoá hoặc ghi đè. Nếu lạc phản hồi,
  * hỏi kho trước khi gửi lại. Không nhận tệp trùng ngay lần đầu.
  */
-export function createJobPhotoSender(key: string, file: File, deps: UploadDeps = browserDeps()) {
+export function createJobPhotoSender(key: string, file: File, injected?: UploadDeps, ownerId?: string) {
+  const deps = injected ?? browserDeps(ownerId);
   const bucket = 'job-attachments';
   const photo = { uncertain: false };
   return async (onProgress: (progress: UploadProgress) => void, signal: AbortSignal) => {
@@ -439,7 +450,7 @@ async function sendWithRetries(
 ): Promise<ResilientUploadResult> {
   const started = Date.now();
   const patient = options.patient === true;
-  const deadlineAt = started + (patient ? patientUploadDeadlineMs(file.size) : resilientUploadDeadlineMs(file.size));
+  let deadlineAt = started + (patient ? patientUploadDeadlineMs(file.size) : resilientUploadDeadlineMs(file.size));
   const outer = options.signal ?? new AbortController().signal;
   const report = options.onProgress;
   /** Trình duyệt đã báo được byte nào chưa — lượt cuối của đường kiên nhẫn dựa vào đây. */
@@ -449,15 +460,37 @@ async function sendWithRetries(
     report?.(progress);
   };
   const url = 'put' in deps ? '' : objectUrl(deps.baseUrl, bucket, key);
-  const state = photo ?? { uncertain: false };
+  const state = photo ?? { uncertain: options.resume === true };
   if (outer.aborted) throw uploadAbortError();
 
   /** Dọn khoá của lần gửi dở — hỏng thì chỉ để lại một tệp rác, không chặn người dùng. */
   const cleanup = () => {
-    if (photo || 'put' in deps || bucket === 'meter-capture-media') return;
+    if (options.keepForRetry || photo || 'put' in deps || bucket === 'meter-capture-media') return;
     void deps.remove(bucket, key).catch((error: unknown) => {
       console.warn('[tai-anh] không dọn được lần gửi dở:', key, error);
     });
+  };
+
+  // iOS có thể ngắt kết nối sau khi kho đã nhận tệp. Dùng chung bước
+  // đối chiếu khi quay lại ứng dụng và khi mở lại trang từ bản tạm.
+  let checkOnReturn = options.resume === true;
+  const alreadyStored = async () => {
+    if (options.readableBeforeAttach === false) return false;
+    const remaining = deadlineAt - Date.now();
+    if ('put' in deps) {
+      const check = new AbortController();
+      try {
+        const same = await within(deps.verify(check.signal).catch((): null => null), remaining, outer);
+        if (same === false) throw new UploadRejectedError(409, 'Ảnh trong kho không khớp');
+        return same === true;
+      } finally {
+        check.abort();
+      }
+    }
+    const size = await within(deps.storedSize(bucket, key).catch((): null => null), Math.min(CONNECT_MS, remaining), outer);
+    if (typeof size !== 'number') return false;
+    if (size !== file.size) throw new UploadRejectedError(409, 'Ảnh trong kho khác kích thước');
+    return true;
   };
 
   let lastStatus: number | null = null;
@@ -469,8 +502,28 @@ async function sendWithRetries(
   let sends = 0;
   /** Đã có lần gửi bị cắt khi đang chờ trả lời — xem `attemptWatch`. */
   let waitedOut = false;
+  // iOS có thể đóng băng JS dù tệp đang đi trên mạng. Chỉ trừ thời gian
+  // nền, không tạo thêm lệnh gửi khi yêu cầu cũ chưa có kết quả.
+  const page = patient && typeof document !== 'undefined' ? document : null;
+  let hiddenAt: number | undefined;
+  let resume: (() => void) | undefined;
+  const visibility = () => {
+    if (page?.visibilityState === 'hidden') {
+      hiddenAt ??= Date.now();
+      if (sends > 0) checkOnReturn = true;
+    } else if (hiddenAt !== undefined) {
+      deadlineAt += Math.min(Date.now() - hiddenAt, 86_400_000);
+      hiddenAt = undefined;
+      resume?.();
+    }
+  };
+  page?.addEventListener('visibilitychange', visibility);
   try {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      if (hiddenAt !== undefined) {
+        await within(new Promise<void>(resolve => { resume = resolve; }), 86_400_000, outer);
+        resume = undefined;
+      }
       if (Date.now() >= deadlineAt) break;
       if (sends > 0) {
         report?.({ loaded: 0, total: file.size, attempt: sends + 1, phase: 'retrying' });
@@ -482,6 +535,11 @@ async function sendWithRetries(
       }
       if (Date.now() >= deadlineAt) break;
 
+      if (checkOnReturn && state.uncertain && deps.isOnline()) {
+        checkOnReturn = false;
+        if (await alreadyStored()) return { path: key, attempts: sends, elapsedMs: Date.now() - started };
+        if (Date.now() >= deadlineAt) break;
+      }
       const token = await within(deps.getToken(), Math.min(CONNECT_MS, deadlineAt - Date.now()), outer);
       if (token === TIMED_OUT) {
         lastStatus = null; // lấy phiên kẹt: tính như một lượt đứng mạng
@@ -569,6 +627,8 @@ async function sendWithRetries(
       cleanup();
     }
     throw error;
+  } finally {
+    page?.removeEventListener('visibilitychange', visibility);
   }
 
   // Hết lượt: dọn nếu lần sau dùng tên mới. Ảnh công việc còn giữ khoá để đối chiếu.
@@ -659,15 +719,16 @@ export async function storedObjectSize(bucket: string, key: string, waitMs: numb
 
 /** Ảnh phòng dùng PUT nguyên tệp và biên nhận riêng, chung đồng hồ và cách chờ mạng. */
 export function uploadWithPut(bucket: string, key: string, file: File, options: ResilientUploadOptions, target: PutTransport) {
-  const { getToken, isOnline, waitOnline } = browserDeps();
+  const { getToken, isOnline, waitOnline } = browserDeps(options.ownerId);
   return sendWithRetries(bucket, key, file, { ...options, patient: true }, { getToken, isOnline, waitOnline, ...target });
 }
 
-function browserDeps(): UploadDeps {
+function browserDeps(ownerId?: string): UploadDeps {
   return {
     send: xhrSend,
     getToken: async () => {
       const { data } = await supabase.auth.getSession();
+      if (ownerId && data.session?.user.id !== ownerId) throw new UploadRejectedError(401, 'Phiên tải ảnh đã thay đổi');
       return data.session?.access_token ?? null;
     },
     storedSize: storedObjectSize,

@@ -1,3 +1,6 @@
+import { holdUploadScreen } from '@/lib/storage/uploadScreen';
+import type { JobCaptureResult, SavedPhoto } from '@/lib/storage/photoStore';
+import { recoveredPhotos, subscribePhotos, assertPhotoOwner, claimPhoto, forgetPhoto, persistPhoto, stagePhotos } from '@/lib/storage/photoResume';
 // =============================================================================
 // JobCaptureCamera — chụp ảnh TRỰC TIẾP (không cho chọn từ thư viện) cho bước
 // "Hoàn thành công việc". Burn watermark ngày/giờ/thứ + ĐỊA CHỈ QUY ĐỔI TỪ GPS
@@ -5,7 +8,7 @@
 // độ + khoảng cách tới tòa lúc bấm chụp. Không bao giờ CHẶN — chỉ ghi audit.
 // =============================================================================
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useAuth } from '@/hooks/useAuth';
 import { compressImage } from '@/lib/imageCompress';
@@ -28,22 +31,7 @@ export interface JobCaptureBuilding {
   longitude?: number | null;
 }
 
-export interface JobCaptureResult {
-  file: File;
-  lat: number | null;
-  lng: number | null;
-  distanceM: number | null;
-  status: GeofenceStatus;
-  /** Địa chỉ reverse-geocode từ GPS (null nếu chưa lấy được). */
-  address: string | null;
-  /**
-   * Moc bam nut CHUP — CÙNG biến `at` đã vẽ vào watermark, nên ảnh và cột DB
-   * khớp nhau by construction. Chỉ để ĐỐI CHIẾU/audit: đây là đồng hồ thiết bị,
-   * giả mạo được. Tiền luôn tính theo `jobs.completion_time` do server đóng dấu
-   * (trigger jobs_stamp_completion_time — migration 20260720181000).
-   */
-  capturedAt: string;
-}
+export type { JobCaptureResult } from '@/lib/storage/photoStore';
 
 interface JobCaptureCameraProps {
   open: boolean;
@@ -51,6 +39,7 @@ interface JobCaptureCameraProps {
   building?: JobCaptureBuilding | null;
   geofenceEnabled: boolean;
   radiusM: number;
+  photoScope?: string;
   pathForPhoto: (userId: string) => string;
   onCaptured: (result: JobCaptureResult, stored: { path: string; url: string }) => void;
 }
@@ -123,12 +112,15 @@ export default function JobCaptureCamera({
   geofenceEnabled,
   radiusM,
   pathForPhoto,
+  photoScope,
   onCaptured,
 }: JobCaptureCameraProps) {
   const { data: authUser } = useAuth();
   const capturing = useRef<AbortController | null>(null);
   const sending = useRef<AbortController | null>(null);
-  const pending = useRef<ReturnType<typeof createJobPhotoSender> | null>(null);
+  const saved = useRef<SavedPhoto | undefined>(undefined);
+  const restored = useSyncExternalStore(subscribePhotos, recoveredPhotos).find(p => photoScope && p.field === photoScope && p.capture && p.ready);
+  const pending = useRef<{ send: ReturnType<typeof createJobPhotoSender>; file: File; path: string } | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<{ message: string; retakeOnly?: boolean } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -141,7 +133,7 @@ export default function JobCaptureCamera({
   const [geoAddress, setGeoAddress] = useState<string | null>(null);
   const [addrLoading, setAddrLoading] = useState(false);
   const lastGeoRef = useRef<{ lat: number; lng: number } | null>(null);
-  const [preview, setPreview] = useState<{ url: string; result: JobCaptureResult } | null>(null);
+  const [preview, setPreview] = useState<{ url: string; result: JobCaptureResult; restored?: SavedPhoto } | null>(null);
   /** Tăng lên để bắt lại vị trí từ đầu (nút "Thử lấy vị trí lại"). */
   const [retryGeoTick, setRetryGeoTick] = useState(0);
   /** Đã bấm chụp 1 lần khi chưa có vị trí → lần bấm sau mới cho chụp (không CHẶN). */
@@ -219,6 +211,8 @@ export default function JobCaptureCamera({
       sending.current?.abort();
       sending.current = null;
       pending.current = null;
+      if (saved.current) void forgetPhoto(saved.current);
+      saved.current = undefined;
       const stream = streamRef.current;
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
@@ -369,6 +363,9 @@ export default function JobCaptureCamera({
   const handleRetake = () => {
     if (sending.current) return;
     pending.current = null;
+    if (saved.current) void forgetPhoto(saved.current);
+    saved.current = undefined;
+    if (preview?.restored) void forgetPhoto(preview.restored);
     setUploadError(null);
     setPreview(null);
   };
@@ -379,27 +376,72 @@ export default function JobCaptureCamera({
     sending.current = controller;
     setUploadError(null);
     setProgress('Đang chuẩn bị ảnh…');
+    const release = holdUploadScreen();
+    const cancel = () => controller.abort();
+    let session: AbortSignal | undefined;
     let stored: { path: string; url: string };
     try {
+      if (preview.restored) {
+        const photo = await claimPhoto(preview.restored);
+        if (!photo || controller.signal.aborted || photo.field !== photoScope || !photo.capture) {
+          setPreview(null);
+          return;
+        }
+        setPreview(null);
+        onCaptured(photo.capture, { path: photo.path, url: getPublicUrl('job-attachments', photo.path) });
+        onOpenChange(false);
+        return;
+      }
       if (!pending.current) {
         const uid = authUser?.id;
         if (!uid) throw new UploadRejectedError(401, 'Thiếu phiên đăng nhập');
+        const key = pathForPhoto(uid);
+        if (photoScope && !saved.current) {
+          const [item] = await stagePhotos([{ bucket: 'job-attachments', path: key, field: photoScope,
+            file: preview.result.file, capture: preview.result }]);
+          if (controller.signal.aborted) { if (item) void forgetPhoto(item); return; }
+          saved.current = item;
+        }
         // Giữ ảnh gốc để đối chiếu giờ chụp, GPS và mã ảnh kiểm tra nhà.
         // Nén một lần. Giữ cạnh dài 1.600 px để vẫn đọc được chữ trên ảnh.
         const file = await compressImage(preview.result.file, {
           minBytes: 160 * 1024, targetBytes: 160 * 1024, signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        const path = pathForPhoto(uid).replace(/\.jpg$/, file.type === 'image/webp' ? '.webp' : '.jpg');
-        pending.current = createJobPhotoSender(path, file);
+        const path = (saved.current?.path ?? key).replace(/\.jpg$/, file.type === 'image/webp' ? '.webp' : '.jpg');
+        if (saved.current) {
+          Object.assign(saved.current, { path, file, prepared: true });
+          await persistPhoto(saved.current);
+          if (controller.signal.aborted) return;
+        }
+        pending.current = { send: createJobPhotoSender(path, file, undefined, uid), file, path };
+      } else if (photoScope && !saved.current) {
+        // Sau khi người dùng dừng rồi chọn gửi lại, vẫn dùng chính khoá và byte cũ.
+        const { path, file } = pending.current;
+        const [item] = await stagePhotos([{ bucket: 'job-attachments', path, field: photoScope,
+          file, capture: preview.result, prepared: true }]);
+        if (controller.signal.aborted) { if (item) void forgetPhoto(item); return; }
+        saved.current = item;
       }
-      const { path } = await pending.current(p => setProgress(uploadProgressText(p)), controller.signal);
+      if (saved.current) {
+        session = assertPhotoOwner(saved.current).controller.signal;
+        session.addEventListener('abort', cancel, { once: true });
+      }
+      const { path } = await pending.current.send(p => setProgress(uploadProgressText(p)), controller.signal);
       if (controller.signal.aborted) return;
+      if (saved.current) {
+        assertPhotoOwner(saved.current);
+        await forgetPhoto(saved.current);
+        saved.current = undefined;
+        if (controller.signal.aborted) return;
+      }
       stored = { path, url: getPublicUrl('job-attachments', path) };
     } catch (error) {
       if (controller.signal.aborted) return;
       const status = error instanceof UploadRejectedError ? error.statusCode : 0;
       if (status === 409) {
+        if (saved.current) void forgetPhoto(saved.current);
+        saved.current = undefined;
         setUploadError({ message: 'Ảnh trong kho không khớp. Hãy chụp ảnh mới.', retakeOnly: true });
       } else {
         setUploadError({ message: status === 401 || status === 403
@@ -408,6 +450,8 @@ export default function JobCaptureCamera({
       }
       return;
     } finally {
+      session?.removeEventListener('abort', cancel);
+      release();
       if (sending.current === controller) {
         sending.current = null;
         setProgress(null);
@@ -531,6 +575,15 @@ export default function JobCaptureCamera({
             </div>
           )}
 
+          {!preview && restored?.capture && (
+            <button type="button" className="absolute inset-x-4 bottom-32 z-10 rounded-xl bg-emerald-700 p-3 text-base text-white"
+              onClick={() => {
+                if (capturing.current || !restored.capture) return;
+                setPreview({ url: URL.createObjectURL(restored.capture.file), result: restored.capture, restored });
+              }}>
+              Xem ảnh đã khôi phục · {new Date(restored.capture.capturedAt).toLocaleString('vi-VN')}
+            </button>
+          )}
           {/* Thanh hành động dưới cùng */}
           {preview ? (
             <div className="absolute inset-x-0 bottom-0 space-y-3 bg-black/90 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-white">
@@ -541,6 +594,8 @@ export default function JobCaptureCamera({
                   </div>
                   <Button type="button" variant="outline" className="min-h-12 w-full bg-transparent text-base text-white"
                     onClick={() => {
+                      if (saved.current) void forgetPhoto(saved.current);
+                      saved.current = undefined;
                       sending.current?.abort();
                       sending.current = null;
                       setProgress(null);
