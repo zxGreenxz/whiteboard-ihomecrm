@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-19T17:16:57.318Z",
+  "generatedAt": "2026-12-19T17:44:02.064Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1061,
-    "unknown": 85,
+    "ledger-applied": 1062,
+    "unknown": 84,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15732,10 +15732,9 @@
       "name": "hermes_web_actions_activation_v1",
       "scheme": "timestamp14",
       "sha256": "e5002cf746ecb8537d0bfa169ab0266e9da64c96af3538e91f76affecda522d5",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "(file không CREATE object nào — chỉ ALTER/DML)"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T17:40:52.350Z|bien-nhan-backup"
       ]
     },
     {
