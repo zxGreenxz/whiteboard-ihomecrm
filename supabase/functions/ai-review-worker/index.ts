@@ -196,7 +196,7 @@ export async function handle(request: Request, send: typeof fetch = fetch, confi
   const rpc = async (fn: string, data: Obj) => {
     const res = await send(base + "/rest/v1/rpc/" + fn, {
       method: "POST",
-      headers,
+      headers: { ...headers, "Content-Profile": "public" },
       body: JSON.stringify(data),
       redirect: "error",
       signal: AbortSignal.timeout(9000),

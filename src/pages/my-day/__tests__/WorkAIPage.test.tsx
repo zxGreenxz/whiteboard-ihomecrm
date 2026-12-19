@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { toast } from "sonner";
+import WorkAIEntry from "@/components/my-day/WorkAIEntry";
 import Page from "../WorkAIPage";
 
 const api = vi.hoisted(() => ({ rpc: vi.fn() }));
@@ -11,7 +13,9 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "m" } }) }));
 vi.mock("@/contexts/OrganizationContext", () => ({
   useOrganization: () => ({ selectedOrganizationId: "org" }),
 }));
-vi.mock("@/lib/storage", () => ({ createSignedUrlFromStored: async () => "/fake.png" }));
+vi.mock("@/lib/storage", () => ({
+  createSignedUrlFromStored: async () => "/fake.png",
+}));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 const board = (owner: boolean) => ({
@@ -20,7 +24,15 @@ const board = (owner: boolean) => ({
   settings: { timeline: true, photos: true, zalo: true },
   people: [{ id: "m", name: "An" }],
   buildings: [{ id: "b", name: "Toà A" }],
-  accounts: [{ id: "a-001122", name: "Ihome", status: "connected", mine: true, manager: "m" }],
+  accounts: [
+    {
+      id: "a-001122",
+      name: "Ihome",
+      status: "connected",
+      mine: true,
+      manager: "m",
+    },
+  ],
   reviews: [
     {
       id: "r",
@@ -50,7 +62,13 @@ const board = (owner: boolean) => ({
       image: null,
       feedback: null,
       redo: null,
-      metrics: { due: 3, done: 2, urgent: 1, events: [["09:30", "job_done"]], plan: [] },
+      metrics: {
+        due: 3,
+        done: 2,
+        urgent: 1,
+        events: [["09:30", "job_done"]],
+        plan: [],
+      },
     },
   ],
   suggestions: [
@@ -71,7 +89,9 @@ function open(owner: boolean, tab = "zalo") {
     data: fn === "work_ai_board_v1" ? board(owner) : { ok: true, revision: 5, job: "j" },
     error: null,
   }));
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/my-day/ai?tab=" + tab]}>
@@ -80,25 +100,136 @@ function open(owner: boolean, tab = "zalo") {
     </QueryClientProvider>,
   );
 }
+function renderEntry() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <WorkAIEntry />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
 const called = (action: string) => api.rpc.mock.calls.filter((x) => x[1]?.p_action === action);
 beforeEach(() => {
+  vi.clearAllMocks();
   api.rpc.mockReset();
 });
 afterEach(cleanup);
 describe("Gợi ý và đánh giá", () => {
-  it("nhân viên xem việc của mình, xác nhận trước khi tạo, không hiện cài đặt kể cả qua liên kết", async () => {
+  it("nhân viên chỉ tạo khi bấm Tạo nhanh và không thấy cài đặt qua liên kết", async () => {
     open(false, "settings");
-    fireEvent.click(await screen.findByText("Tạo việc"));
+    const quick = await screen.findByRole("button", { name: "Tạo nhanh" });
     expect(screen.queryByText("Cài đặt")).toBeNull();
     expect(called("create")).toHaveLength(0);
-    fireEvent.click(screen.getByText("Xác nhận tạo việc"));
-    await waitFor(() => expect(called("create")[0]?.[1].p_options.id).toBe("s"));
+    fireEvent.change(screen.getByLabelText("Chọn toà nếu có"), {
+      target: { value: "b" },
+    });
+    expect(called("create")).toHaveLength(0);
+    fireEvent.click(quick);
+    await waitFor(() =>
+      expect(called("create")[0]?.[1].p_options).toEqual({
+        id: "s",
+        building: "b",
+      }),
+    );
+    expect(called("confirmed")).toHaveLength(0);
+  });
+  it("xác nhận tự tạo không tạo thêm, không ghi là đã giải quyết", async () => {
+    open(false);
+    fireEvent.click(await screen.findByText("Xác nhận đã tạo"));
+    fireEvent.click(screen.getByText("Quay lại"));
+    expect(called("confirmed")).toHaveLength(0);
+    fireEvent.click(screen.getByText("Xác nhận đã tạo"));
+    api.rpc.mockResolvedValueOnce({
+      data: { ok: true, confirmed: true },
+      error: null,
+    });
+    fireEvent.click(screen.getByText("Đúng, tôi đã tạo"));
+    await waitFor(() => expect(called("confirmed")[0]?.[1].p_options).toEqual({ id: "s" }));
+    expect(called("create")).toHaveLength(0);
+    expect(called("resolved")).toHaveLength(0);
+  });
+  it("phải có biên nhận xác nhận từ máy chủ, không tự chuyển thành tạo nhanh", async () => {
+    open(false);
+    fireEvent.click(await screen.findByText("Xác nhận đã tạo"));
+    api.rpc.mockResolvedValueOnce({ data: { ok: true }, error: null });
+    fireEvent.click(screen.getByText("Đúng, tôi đã tạo"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Chưa xác nhận/)));
+    expect(called("create")).toHaveLength(0);
+  });
+  it("khóa các nút trong khi chờ lưu rồi chỉ hiện lịch sử đã tự tạo", async () => {
+    open(false);
+    fireEvent.click(await screen.findByText("Xác nhận đã tạo"));
+    let finish!: () => void;
+    api.rpc.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ data: { ok: true, confirmed: true }, error: null });
+        }),
+    );
+    const submit = screen.getByText("Đúng, tôi đã tạo");
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit.closest("fieldset")?.disabled).toBe(true));
+    expect(called("confirmed")).toHaveLength(1);
+    const after = board(false);
+    after.suggestions[0]!.state = "confirmed";
+    api.rpc.mockResolvedValueOnce({ data: after, error: null });
+    finish();
+    expect(await screen.findByText("Đã tự tạo · Sửa quạt")).toBeTruthy();
+    expect(screen.queryByText("Tạo nhanh")).toBeNull();
+  });
+  it("hiện ba gợi ý chờ đầu tiên trên Hôm nay và tạo nhanh đúng dòng đã bấm", async () => {
+    const result = board(false);
+    const original = result.suggestions[0]!;
+    result.suggestions = ["confirmed", "new", "new", "new", "new"].map((state, i) => ({
+      ...original,
+      state,
+      title: "Việc " + i,
+      id: "s" + i,
+    }));
+    api.rpc.mockImplementation(async (fn) => ({
+      error: null,
+      data: fn === "work_ai_unread_v1" ? 4 : fn === "work_ai_board_v1" ? result : { ok: true, job: "j" },
+    }));
+    renderEntry();
+    expect(await screen.findByText("Việc 3")).toBeTruthy();
+    expect(screen.queryByText("Việc 4")).toBeNull();
+    expect(screen.queryByText("Việc 0")).toBeNull();
+    expect(screen.getByText("Xem tất cả").closest("a")?.getAttribute("href")).toBe("/my-day/ai?tab=zalo");
+    expect(called("create")).toHaveLength(0);
+    fireEvent.click(within(screen.getByRole("article", { name: "Việc 2" })).getByText("Tạo nhanh"));
+    await waitFor(() =>
+      expect(called("create")[0]?.[1].p_options).toEqual({
+        id: "s2",
+        building: null,
+      }),
+    );
+  });
+  it("không tải nội dung khi chưa có gợi ý", async () => {
+    api.rpc.mockResolvedValue({ error: null, data: 0 });
+    renderEntry();
+    await waitFor(() =>
+      expect(api.rpc).toHaveBeenCalledWith("work_ai_unread_v1", {
+        p_org: "org",
+      }),
+    );
+    expect(api.rpc.mock.calls.some((x) => x[0] === "work_ai_board_v1")).toBe(false);
+    expect(screen.queryByText("Tạo nhanh")).toBeNull();
   });
   it("chủ bỏ gán đúng nick theo mã và phiên bản", async () => {
     open(true, "settings");
-    fireEvent.change(await screen.findByLabelText("Quản lý Ihome 001122"), { target: { value: "" } });
+    fireEvent.change(await screen.findByLabelText("Quản lý Ihome 001122"), {
+      target: { value: "" },
+    });
     await waitFor(() =>
-      expect(called("assign")[0]?.[1].p_options).toEqual({ manager: null, account: "a-001122", revision: 4 }),
+      expect(called("assign")[0]?.[1].p_options).toEqual({
+        manager: null,
+        account: "a-001122",
+        revision: 4,
+      }),
     );
   });
   it("bỏ qua cần lý do", async () => {
@@ -106,7 +237,9 @@ describe("Gợi ý và đánh giá", () => {
     fireEvent.click(await screen.findByText("Bỏ qua"));
     const button = screen.getByText("Xác nhận bỏ qua") as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Lý do bỏ qua"), { target: { value: "Trùng việc" } });
+    fireEvent.change(screen.getByLabelText("Lý do bỏ qua"), {
+      target: { value: "Trùng việc" },
+    });
     fireEvent.click(button);
     await waitFor(() => expect(called("ignored")[0]?.[1].p_options.reason).toBe("Trùng việc"));
   });

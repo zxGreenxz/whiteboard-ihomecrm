@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Sparkles } from "lucide-react";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useAuth } from "@/hooks/useAuth";
+import { MorningSuggestions } from "./MorningSuggestions";
 import { countWorkAI } from "@/lib/workAI";
 
 export default function WorkAIEntry() {
@@ -25,15 +26,19 @@ export default function WorkAIEntry() {
         Sổ ngày · Việc và khung giờ <span aria-hidden="true">→</span>
       </Link>
       <Link
-        to="/my-day/ai"
+        to="/my-day/ai?tab=zalo"
         className="mb-2 flex min-h-11 items-center gap-2 rounded-xl border border-teal-100 bg-white px-4 text-sm font-semibold text-teal-800"
       >
         <Sparkles size={16} />
         <span className="flex-1">
-          {query.data ? query.data + " gợi ý việc từ Zalo" : "Gợi ý và đánh giá AI"}
+          {query.data ? "Gợi ý buổi sáng · " + query.data + " đang chờ" : "Gợi ý buổi sáng và đánh giá AI"}
         </span>
+        {!!query.data && <span className="text-xs">Xem tất cả</span>}
         <span aria-hidden="true">→</span>
       </Link>
+      {org && user?.id && !query.isError && !!query.data && (
+        <MorningSuggestions key={org + user.id} org={org} actor={user.id} count={query.data} />
+      )}
     </>
   );
 }

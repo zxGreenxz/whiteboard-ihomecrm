@@ -90,7 +90,12 @@ BEGIN
    BEGIN
     UPDATE public.jobs SET status='COMPLETED' WHERE id=ask.id;
     RAISE EXCEPTION 'Không chặn Xong thiếu câu trả lời';
-   EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+   EXCEPTION
+    WHEN SQLSTATE '55000' THEN
+     IF to_regprocedure('app_private.work_action_guard_v1()') IS NOT NULL THEN RAISE; END IF;
+    WHEN SQLSTATE 'PT409' THEN
+     IF SQLERRM <> 'Mở Sổ ngày để xử lý đúng nghiệp vụ' THEN RAISE; END IF;
+   END;
    BEGIN
     PERFORM public.decide_turnover_clean_v1(ask.id,needed,ask.updated_at-interval '1 second');
     RAISE EXCEPTION 'Không chặn phiên bản cũ';

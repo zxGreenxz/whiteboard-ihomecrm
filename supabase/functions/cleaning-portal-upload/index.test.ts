@@ -18,6 +18,7 @@ Deno.test("Chỉ gửi JPEG sau khi máy chủ xác nhận phòng và cấp đư
  calls.push(String(url));
  if(calls.length===1){
  check(String(url).endsWith("/rpc/crew_work_v1"));
+ check(new Headers(init?.headers).get("Content-Profile")==="public");
  check(JSON.parse(String(init?.body)).p_job===uuid);
  return Response.json({path:mode==="invalid"?"invalid":path},{status:mode==="denied"?403:200});
  }
