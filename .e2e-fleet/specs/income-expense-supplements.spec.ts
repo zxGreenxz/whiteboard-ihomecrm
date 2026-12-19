@@ -45,7 +45,12 @@ for (const mobile of [false, true]) test(`DEMO append-only voucher evidence (${m
     await settleDialog.getByLabel('Hoàn lại khách', { exact: true }).fill('1000000');
     await settleDialog.getByLabel('Sổ quỹ đã chi', { exact: true }).selectOption(fixture.account_id);
     await settleDialog.getByRole('checkbox', { name: 'Xác nhận đã trả tiền cho khách', exact: true }).check();
+    const proofUploaded = page.waitForResponse(response =>
+      response.request().method() === 'POST' &&
+      response.url().includes('/storage/v1/object/income-expense-attachments/') &&
+      response.url().includes(room));
     await settleDialog.locator('input[type="file"]').setInputFiles({ name: `e2e-reservation-proof-${room}.png`, mimeType: 'image/png', buffer: png });
+    expect((await proofUploaded).ok()).toBe(true);
     await expect(settleDialog.getByRole('button', { name: 'Xác nhận xử lý', exact: true })).toBeEnabled();
     const settledResponse = page.waitForResponse(r => r.url().endsWith('/rpc/settle_reservation_deposit_v1'));
     await settleDialog.getByRole('button', { name: 'Xác nhận xử lý', exact: true }).click();
@@ -59,7 +64,7 @@ for (const mobile of [false, true]) test(`DEMO append-only voucher evidence (${m
     const before = await snapshotReservationFinancialRows(marker, room);
     if (!mobile) {
       observerContext = await browser.newContext({ baseURL: new URL(page.url()).origin });
-      await observerContext.addCookies((await page.context().cookies()).filter(cookie => cookie.name === '_vercel_jwt'));
+      await observerContext.addCookies((await page.context().cookies()).filter(cookie => cookie.name === '__Host-ihome-preview'));
       observer = await observerContext.newPage();
       await login(observer, 'ketoan');
       await observer.goto(`/income-expense/voucher/${settled.refundVoucherId}`);

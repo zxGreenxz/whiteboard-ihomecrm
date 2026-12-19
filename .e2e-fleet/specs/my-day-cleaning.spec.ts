@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
-const app = (process.env.FLEET_BASE_URL || "https://ptcrm.vercel.app").replace(/\/$/, "");
+const app = (process.env.FLEET_BASE_URL || "https://chillhome.io.vn").replace(/\/$/, "");
 const room = {
   building: "NHÀ A",
   room: "201",
@@ -31,7 +32,7 @@ test("Đội vệ sinh · ảnh riêng cho báo hư và dọn xong, chỉ giao p
   });
   await page.route("**/functions/v1/cleaning-portal-upload*", async (route) => {
     images.push(route.request().headers()["content-type"]);
-    await route.fulfill({ json: { path: "qa/" + images.length + ".jpg" } });
+    await route.fulfill({ json: { path: room.id + "/" + randomUUID() + ".jpg" } });
   });
   await page.goto(app + "/vs#" + "x".repeat(72), { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Phòng 201" })).toBeVisible();

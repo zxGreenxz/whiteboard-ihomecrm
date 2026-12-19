@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { basename, join } from 'node:path';
 import { readdirSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
+import { withDemoBrowserActors } from './test-env/ci-browser-actors.mjs';
 import { financialRoomSpecs, withFinancialBrowserRoom } from './test-env/financial-browser-room.mjs';
 import { withAccountingBrowserFixture } from './test-env/accounting-browser-fixture.mjs';
 import { withVoucherEvidenceBrowserFixture } from './test-env/voucher-evidence-browser-fixture.mjs';
@@ -89,7 +90,10 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
   const ordinary=[];
   for (const file of files) {
     const spec=basename(file);
-    if (financialRoomSpecs.has(spec)) {
+    if (spec==='business-performance.spec.ts') {
+      // The report uses two scoped readers. Their access ends with this one spec.
+      await withDemoBrowserActors(context,lease,readers=>run([file],readers),{reportReaders:true});
+    } else if (financialRoomSpecs.has(spec)) {
       await withFinancialBrowserRoom(base,spec,variables=>run([file],variables));
     } else if (spec==='accounting-chain.spec.ts' || spec==='invoice-collection-v5.spec.ts') {
       await withAccountingBrowserFixture(base,variables=>run([file],variables));

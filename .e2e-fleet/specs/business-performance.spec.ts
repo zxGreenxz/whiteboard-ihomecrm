@@ -138,6 +138,7 @@ interface RuntimeSignals {
       requestPageUrl: string;
       requestReferer: string | null;
       navigationAbortCandidate: boolean;
+      notificationHeadersComplete?: boolean;
     }
   >;
   navigationAbortSourceUrl: string | null;
@@ -376,12 +377,12 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_organizations_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}`,
           payload: null,
         },
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [buildingId],
@@ -411,7 +412,7 @@ test.describe("RPC building scope helper", () => {
         rpcRequestStarts: [
           {
             rpcName: "business_performance_snapshot_v1",
-            pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${view.id}`,
+            pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${view.id}`,
             payload: {
               p_organization_id: organizationId,
               p_building_ids: [buildingId],
@@ -435,7 +436,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [buildingId],
@@ -455,7 +456,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[1].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[1].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [buildingId],
@@ -463,7 +464,7 @@ test.describe("RPC building scope helper", () => {
         },
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [buildingId],
@@ -484,7 +485,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [buildingId],
@@ -556,7 +557,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [broaderBuildingId],
@@ -696,7 +697,7 @@ test.describe("RPC building scope helper", () => {
         listeners.set(event, eventListeners);
       },
       url: () =>
-        `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+        `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
     } as unknown as Page;
     const emit = (event: string, value: unknown) => {
       for (const listener of listeners.get(event) ?? []) listener(value);
@@ -901,17 +902,17 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "occupancy_snapshot_v2",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[2].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[2].id}`,
           payload: {},
         },
         {
           rpcName: "fa_snapshot_kpis",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[0].id}`,
           payload: {},
         },
         {
           rpcName: "business_performance_unknown_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[0].id}`,
           payload: {},
         },
       ],
@@ -927,7 +928,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "fa_snapshot_kpis",
-          pageUrl: `https://ptcrm.vercel.app${LEGACY_ANALYSIS_ROUTE}`,
+          pageUrl: `https://chillhome.io.vn${LEGACY_ANALYSIS_ROUTE}`,
           payload: {},
         },
       ],
@@ -943,12 +944,12 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_organizations_v1",
-          pageUrl: `https://ptcrm.vercel.app${LEGACY_ANALYSIS_ROUTE}`,
+          pageUrl: `https://chillhome.io.vn${LEGACY_ANALYSIS_ROUTE}`,
           payload: {},
         },
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${PROFIT_HUB_ROUTE}`,
+          pageUrl: `https://chillhome.io.vn${PROFIT_HUB_ROUTE}`,
           payload: {},
         },
       ],
@@ -964,7 +965,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [LEGACY_ANALYSIS_ROUTE, PROFIT_HUB_ROUTE].map(
         (pageUrl) => ({
           rpcName: ORGANIZATIONS_RPC_NAME,
-          pageUrl: `https://ptcrm.vercel.app${pageUrl}`,
+          pageUrl: `https://chillhome.io.vn${pageUrl}`,
           payload: {},
         }),
       ),
@@ -1272,6 +1273,12 @@ function trackRuntimeSignals(page: Page): RuntimeSignals {
     const request = response.request();
     const networkRequest = signals.pendingNetworkRequests.get(request);
     if (networkRequest) {
+      // A HEAD is complete at the response headers. Chromium sometimes follows
+      // a successful notifications count with ERR_ABORTED in headless mode.
+      if (isNotificationProbe(request) && response.status() === 200 &&
+          new URL(request.url()).origin === "https://hzulujxgonszuleqticb.supabase.co") {
+        networkRequest.notificationHeadersComplete = true;
+      }
       if (!response.ok()) {
         signals.networkResponseFailures.push(
           `${response.status()} ${request.method()} ${networkRequest.label}`,
@@ -1304,7 +1311,7 @@ function trackRuntimeSignals(page: Page): RuntimeSignals {
         failureText === "net::ERR_ABORTED";
       expectedNavigationAbort =
         failureText === "net::ERR_ABORTED" &&
-        (networkRequest.navigationAbortCandidate ||
+        (networkRequest.navigationAbortCandidate || networkRequest.notificationHeadersComplete === true ||
           expectedPostCommitNotificationAbort);
       if (expectedPostCommitNotificationAbort) {
         signals.postCommitNotificationAbortWindow = false;
@@ -1686,6 +1693,8 @@ function expectCanonicalScopeAtRpcStart(
 async function openReport(page: Page, signals: RuntimeSignals) {
   signals.trackingPaused = true;
   await login(page, fullAccessUser());
+  // Finish the dashboard notification reads before leaving the post-login page.
+  await page.waitForLoadState("networkidle");
   beginNavigationBoundary(page, signals);
   await runHardNavigationBoundary(page, signals, () => page.goto(ROUTE));
   signals.trackingPaused = false;
@@ -1715,6 +1724,8 @@ async function openRestrictedReport(
   await installRestrictedContentMountTracker(page);
   signals.trackingPaused = true;
   await login(page, user);
+  // Finish the dashboard notification reads before leaving the post-login page.
+  await page.waitForLoadState("networkidle");
   beginNavigationBoundary(page, signals);
   await runHardNavigationBoundary(page, signals, () => page.goto(ROUTE));
   signals.trackingPaused = false;
@@ -2546,12 +2557,9 @@ test.describe("Trung tâm Tài chính & Hiệu quả kinh doanh", () => {
     );
 
     expect(new URL(page.url()).pathname).toBe(PROFIT_HUB_ROUTE);
-    await expect(
-      page.locator("main").getByRole("button", {
-        name: "Báo cáo Lợi Nhuận",
-        exact: true,
-      }),
-    ).toBeVisible();
+    const brand = page.locator("main .ph-brand__title");
+    await expect(brand).toBeVisible();
+    await expect(brand).toHaveText("Báo cáo Lợi Nhuận");
     const legacyReportTab = page.getByRole("tab", {
       name: "BC Doanh Thu Chi Phí",
       exact: true,

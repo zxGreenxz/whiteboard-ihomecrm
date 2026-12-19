@@ -83,7 +83,7 @@ for (const mobile of [false, true]) test(`DEMO: refund proof and direct receipt 
       // A second staff login must sign and render the actual private proof too.
       const observer = await browser.newContext({ baseURL: new URL(page.url()).origin });
       try {
-        await observer.addCookies((await page.context().cookies()).filter((cookie) => cookie.name === '_vercel_jwt'));
+        await observer.addCookies((await page.context().cookies()).filter((cookie) => cookie.name === '__Host-ihome-preview'));
         const staffPage = await observer.newPage();
         await login(staffPage, 'ketoan');
         await staffPage.goto(`/income-expense/voucher/${settled.refundVoucherId}`);

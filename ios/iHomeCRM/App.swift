@@ -144,7 +144,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 }
 
 final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
-    private static let home = URL(string: "https://ptcrm.vercel.app/")!
+    private static let home = URL(string: "https://chillhome.io.vn/")!
     private let web: WKWebView
     private let popup: Bool
     private var fileDestinations: [ObjectIdentifier: URL] = [:]

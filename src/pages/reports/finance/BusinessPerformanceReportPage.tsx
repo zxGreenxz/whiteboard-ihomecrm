@@ -614,6 +614,10 @@ function AuthorizedBusinessPerformanceReportPage({
       "tab",
       resolveBusinessPerformanceTab(value, canViewRestrictedFinance),
     );
+    // Radix can fire both mousedown and focus before React re-renders. The
+    // browser already has the new URL after the first push.
+    if (typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).toString() === next.toString()) return;
     setSearchParams(next);
   };
 

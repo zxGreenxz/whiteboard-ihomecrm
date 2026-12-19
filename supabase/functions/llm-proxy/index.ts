@@ -47,7 +47,7 @@ const UPSTREAMS: Record<string, UpstreamDef> = {
   openrouter: {
     baseURL: 'https://openrouter.ai/api/v1',
     envKey: 'OPENROUTER_API_KEY',
-    extraHeaders: { 'HTTP-Referer': 'https://ptcrm.vercel.app', 'X-Title': 'ptcrm Copilot' },
+    extraHeaders: { 'HTTP-Referer': 'https://chillhome.io.vn', 'X-Title': 'ptcrm Copilot' },
   },
   groq: { baseURL: 'https://api.groq.com/openai/v1', envKey: 'GROQ_API_KEY' },
   gemini: {

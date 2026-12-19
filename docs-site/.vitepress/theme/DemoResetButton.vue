@@ -1,21 +1,16 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 
-const URL = 'https://tryymsxyyckgbrmmvozx.supabase.co/functions/v1/demo-reset'
-const SECRET = (import.meta.env.VITE_DEMO_RESET_SECRET as string | undefined) ?? ''
+const URL = '/api/demo-reset'
 
 const state = ref<'idle' | 'busy' | 'done' | 'cooldown' | 'error'>('idle')
 const wait = ref(0)
 
 async function reset() {
-  if (!SECRET) {
-    alert('Thiếu cấu hình secret (chỉ hoạt động trên bản deploy).')
-    return
-  }
   if (!confirm('Đưa TOÀN BỘ dữ liệu demo về trạng thái gốc?\nThao tác dở dang của người khác trên sandbox sẽ mất.')) return
   state.value = 'busy'
   try {
-    const r = await fetch(URL, { method: 'POST', headers: { 'x-demo-secret': SECRET } })
+    const r = await fetch(URL, { method: 'POST', headers: { 'x-demo-action': 'reset' } })
     if (r.status === 429) {
       wait.value = (await r.json()).retryAfterSec ?? 600
       state.value = 'cooldown'
