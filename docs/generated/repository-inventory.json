@@ -3,8 +3,8 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2147,
   "soFileDocBangFs": 545,
-  "tongLoiGoi": 1488,
-  "khongPhanLoaiDuoc": 648,
+  "tongLoiGoi": 1489,
+  "khongPhanLoaiDuoc": 649,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -868,6 +868,14 @@
       "khongPhanLoaiDuoc": 3
     },
     {
+      "file": "scripts/__tests__/dien-tap-forward-lane.test.mjs",
+      "soGoi": 4,
+      "loai": {
+        "manifest": 2
+      },
+      "khongPhanLoaiDuoc": 2
+    },
+    {
       "file": "scripts/__tests__/gate-plan.test.mjs",
       "soGoi": 4,
       "loai": {
@@ -1154,14 +1162,6 @@
         "manifest": 3
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "scripts/__tests__/dien-tap-forward-lane.test.mjs",
-      "soGoi": 3,
-      "loai": {
-        "manifest": 2
-      },
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/gen-supabase-types.test.ts",
