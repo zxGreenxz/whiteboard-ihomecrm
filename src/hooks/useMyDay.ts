@@ -40,7 +40,7 @@ const inspectionPhotoReceipt = z.union([
 ]);
 const inspectionCompleteReceipt = z.object({
   status:z.string().min(1),missing:z.array(z.string()).optional(),message:z.string().optional(),
-  tick:z.object({ticked:z.boolean(),day_rate:dayAmount.optional(),streak:z.object({current:dayCount,next:z.object({days_to_go:z.number().int(),delta:dayAmount}).nullable().optional()}).optional()}).nullable().optional(),
+  tick:z.object({ticked:z.boolean(),newly_ticked:z.boolean().optional(),attend_delta:dayAmount.optional(),day_rate:dayAmount.optional(),streak:z.object({current:dayCount,next:z.object({days_to_go:z.number().int(),delta:dayAmount}).nullable().optional()}).optional()}).nullable().optional(),
   spawned_job_id:z.string().min(1).nullable().optional(),
 }).refine(r=>r.status!=='presence'||Array.isArray(r.missing),'Unconfirmed inspection requirements');
 

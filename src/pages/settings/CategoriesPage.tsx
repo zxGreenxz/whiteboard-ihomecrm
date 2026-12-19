@@ -31,18 +31,18 @@ const CATEGORY_GROUPS: CategoryGroup[] = [
     title: "Tài sản",
     icon: Package,
     items: [
-      { title: "Nhà cung cấp", href: "/settings/categories/suppliers", description: "Quản lý nhà cung cấp" },
+      { title: "Nhà cung cấp", href: "/settings/categories/suppliers", description: "Tra cứu nhà cung cấp đang hoạt động" },
       { title: "Kho tài sản", href: "/settings/categories/warehouses", description: "Quản lý kho tài sản" },
-      { title: "Loại tài sản", href: "/settings/categories/asset-types", description: "Quản lý loại tài sản" },
-      { title: "Lịch sử di chuyển", href: "/settings/categories/asset-movements", description: "Xem lịch sử di chuyển tài sản" },
-      { title: "Lịch sử sửa chữa", href: "/settings/categories/asset-maintenance", description: "Xem lịch sử sửa chữa tài sản" },
+      { title: "Loại tài sản", href: "/settings/categories/asset-types", description: "Chưa hỗ trợ quản lý loại. Có thể chọn loại khi lập tài sản." },
+      { title: "Lịch sử di chuyển", href: "/assets", description: "Mở Tài sản và chọn Lịch sử di chuyển" },
+      { title: "Lịch sử sửa chữa", href: "/assets", description: "Mở Tài sản và chọn Lịch sử sửa chữa" },
     ],
   },
 ];
 
 const STANDALONE_ITEMS: CategoryItem[] = [
   { title: "Quản lý Hotline", href: "/settings/categories/hotlines", description: "Quản lý danh sách hotline" },
-  { title: "Danh mục chung", href: "/settings/categories/general", description: "Quản lý danh mục chung" },
+  { title: "Danh mục chung", href: "/settings/categories/general", description: "Chưa hỗ trợ quản lý danh mục chung" },
   { title: "Danh sách tầng", href: "/settings/categories/floors", description: "Quản lý danh sách tầng" },
   { title: "Loại công việc", href: "/settings/categories/task-types", description: "Quản lý loại công việc vận hành" },
 ];
@@ -71,7 +71,7 @@ export default function CategoriesPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {group.items.map((item) => (
                   <Link
-                    key={item.href}
+                    key={item.title}
                     to={item.href}
                     className="flex flex-col gap-1 rounded-lg border p-4 hover:bg-accent hover:text-accent-foreground transition-colors"
                   >

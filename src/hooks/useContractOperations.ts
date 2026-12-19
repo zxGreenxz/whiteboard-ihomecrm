@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import { paidHoldConflictMessage } from '@/lib/contractMoveOutNotice';
 import {useRef} from 'react';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
 import {FinancialAlreadyRecordedError,workflowErrorMessage} from '@/lib/financialWorkflow';
@@ -85,7 +86,7 @@ export const useRenewContract = () => {
     onError: (error: any) => {
       console.error("Error renewing contract:", error);
       if(error?.code==='PT409') queryClient.invalidateQueries({queryKey:['contracts']});
-      toast.error(workflowErrorMessage(error,'gia hạn hợp đồng'));
+      toast.error(paidHoldConflictMessage(error) ?? workflowErrorMessage(error,'gia hạn hợp đồng'));
     },
   });
 };

@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { useReadContractMoveOutNotice, useSaveContractMoveOutNotice } from '@/hooks/useContractMoveOutNotice';
 import { classifyDbError } from '@/lib/contracts/errors';
 import {
-  getMoveOutNoticeState, moveOutNoticeErrorMessage, moveOutNoticeFormSchema,
+  getMoveOutNoticeState, moveOutNoticeErrorMessage, paidHoldConflictMessage, moveOutNoticeFormSchema,
   type MoveOutNoticeFormData, type MoveOutNoticeSnapshot,
 } from '@/lib/contractMoveOutNotice';
 
@@ -73,7 +73,7 @@ export function MoveOutNoticeDialog({ open, onOpenChange, contract, roomLabel }:
   };
   const reload = () => setRevision(value => value + 1);
   const noticeState = snapshot ? getMoveOutNoticeState(snapshot.expected_move_out_date, snapshot.today) : 'none';
-  const stale = classifyDbError(saveError) === 'conflict';
+  const stale = classifyDbError(saveError) === 'conflict' && !paidHoldConflictMessage(saveError);
 
   return (
     <Dialog open={open && !!contract} onOpenChange={value => { if (!save.isPending) onOpenChange(value); }}>

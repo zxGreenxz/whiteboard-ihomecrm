@@ -34,11 +34,14 @@ export interface ContractVehicle {
   parking_fee: number | null;
 }
 
-// Phiếu thu cọc (IE INCOME có item is_deposit) — minh bạch nguồn deposit_paid.
+// Chiều thu, chi của riêng các dòng DEPOSIT, gồm cả chuyển cọc.
 export interface ContractDepositVoucher {
   id: string;
   code: string | null;
   total_amount: number;
+  deposit_amount: number;
+  posting_status?: string | null;
+  system_source?: string | null;
   voucher_date: string;
   approval_status?: string | null;
   account?: { name?: string | null } | null;

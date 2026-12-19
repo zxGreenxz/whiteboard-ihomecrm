@@ -199,3 +199,20 @@ describe("notificationRawUrl — loại nơi phát không gắn metadata.url", (
     expect(notificationRawUrl({ v5: "leave_request", url: "" })).toBe("/my-day");
   });
 });
+
+describe("Thông báo Sổ ngày", () => {
+  it("giữ ngày và người, kiểm tra ngày thật và bỏ tham số ngoài danh sách", () => {
+    const path = `/my-day/so-ngay?tab=timeline&day=2027-03-01&person=${BOOK}&org=${REQ}`;
+    expect(resolveNotificationUrl(path + "&admin=true", NONE)).toBe(path);
+    expect(resolveNotificationUrl("/my-day/so-ngay?tab=scores&day=2027-02-29&person=abc", NONE))
+      .toBe("/my-day/so-ngay?tab=scores");
+  });
+  it("mở đúng người khi rà nhân viên và đúng ngày thu tối với thông báo cũ", () => {
+    const old = { event: "WORK_DAY", url: "/my-day/so-ngay", work_day: "2027-03-01" };
+    const dest = "/my-day/so-ngay?tab=timeline&day=2027-03-01";
+    expect(resolveNotificationUrl(notificationRawUrl({ ...old, topic: "review:" + BOOK }), NONE)).toBe(dest + "&person=" + BOOK);
+    for (const topic of ["evening", "gap:540"]) {
+      expect(resolveNotificationUrl(notificationRawUrl({ ...old, topic }), NONE)).toBe(dest);
+    }
+  });
+});

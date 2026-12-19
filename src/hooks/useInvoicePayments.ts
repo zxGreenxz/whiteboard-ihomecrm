@@ -119,8 +119,6 @@ export const useRecordPaymentRPC = () => {
 export interface RecordRefundRPCData {
   invoice_id: string;
   amount: number;
-  payment_date: string;
-  account_id: string;
   notes?: string;
 }
 

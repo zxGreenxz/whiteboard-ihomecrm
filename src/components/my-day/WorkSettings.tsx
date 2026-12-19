@@ -1,6 +1,6 @@
 import { CrewPlayback, useLocalMedia, voiceTag } from "./CrewAudio";
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
@@ -399,6 +399,13 @@ function Photo({ item }: { item: Book["photos"][number] }) {
   );
 }
 export function CrewSection({ c }: { c: Controls }) {
+  const [params] = useSearchParams();
+  const exit = params.get("exit");
+  const review = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (exit) review.current?.scrollIntoView?.({ block: "start" });
+  }, [exit]);
+  const exits = exit ? c.book.exits.filter(item => item.id === exit) : c.book.exits;
   return (
     <>
       <section className={box}>
@@ -419,12 +426,14 @@ export function CrewSection({ c }: { c: Controls }) {
           <Photo key={x.name} item={x} />
         ))}
       </section>
-      <section className={box}>
+      <section className={box} ref={review}>
         <h2 className="font-bold">Kiểm tra thanh lý nhầm</h2>
         <p className={muted}>
           Chỉ có thể khôi phục khi phòng, hợp đồng và các việc liên quan còn đủ điều kiện.
         </p>
-        {c.book.exits.map((x) => (
+        {exit && !exits.length && <p role="status">Hồ sơ này không còn trong danh sách kiểm tra. Hãy mở lại hợp đồng để đối chiếu.</p>}
+        {exit && <Link to="/my-day/so-ngay?tab=crews" className="text-sm text-teal-800 underline">Xem tất cả hồ sơ</Link>}
+        {exits.map((x) => (
           <div key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2">
             {x.title} · {x.day && dateLabel(x.day)}
             <button

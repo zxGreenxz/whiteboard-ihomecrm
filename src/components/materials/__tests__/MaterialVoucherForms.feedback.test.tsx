@@ -6,6 +6,7 @@ vi.mock('@/hooks/useMaterialPurchases', () => ({ useCreateMaterialPurchase: () =
 vi.mock('@/hooks/useMaterialAdjustments', () => ({ useCreateMaterialAdjustment: () => ({ mutateAsync: state.createAdjustment, isPending: false }), useSetMaterialStock: () => ({ mutateAsync: state.setStock, isPending: false }) }));
 vi.mock('@/hooks/useMaterials', () => ({ useMaterials: () => ({ data: [{ id: 'm-1', name: 'Ống', on_hand: 1 }, { id: 'm-2', name: 'Đinh', on_hand: 2 }], isPending: false, isError: false, refetch: vi.fn() }) }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: [], isPending: false, isError: false, refetch: vi.fn() }) }));
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a' }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor' }) }));
 vi.mock('@/components/materials/MaterialPicker', () => ({ MaterialPicker: ({ value, onChange }: { value: string | null; onChange: (id: string) => void }) => <select aria-label="Vật tư" value={value ?? ''} onChange={e => onChange(e.target.value)}><option value=""/><option value="m-1">Ống</option><option value="m-2">Đinh</option></select> }));

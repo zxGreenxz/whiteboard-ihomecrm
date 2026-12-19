@@ -77,28 +77,36 @@ export function useUnlinkConversation() {
   });
 }
 
-// Tìm khách hàng theo tên/SĐT trong org (cho dialog gắn hồ sơ) — select cột
-// tường minh, limit chặt, chỉ chạy khi có từ khoá ≥2 ký tự.
-export interface CustomerHit { id: string; full_name: string; phone: string }
-export function useSearchCustomers(term: string, orgId: string | null) {
-  const q = term.trim();
+export type CrmSearchKind = 'all' | 'customer' | 'lead';
+export interface CustomerHit { kind: 'customer' | 'lead'; id: string; full_name: string; phone: string | null }
+
+export function useSearchCustomers(term: string, orgId: string | null, kind: CrmSearchKind = 'all') {
+  const q = term.trim().replace(/[%_*,()"\\]/g, '').trim();
   return useQuery({
-    queryKey: ['zalo', 'customer-search', orgId, q],
-    meta: {label:'khách hàng theo tên hoặc số điện thoại',errorDisplay:'inline'},
-    enabled: !!orgId && q.length >= 2,
+    queryKey: ['zalo', 'customer-search', orgId, q, kind],
+    meta: {label:'hồ sơ CRM theo tên hoặc số điện thoại',errorDisplay:'inline'},
+    enabled: !!orgId && term.trim().length >= 2,
     staleTime: 30_000,
     retry: 1,
     queryFn: async (): Promise<CustomerHit[]> => {
-      const { data, error } = await supabase
-        .from('customers')
-        .select('id, full_name, phone')
-        .eq('organization_id', orgId!)
-        .is('deleted_at', null)
-        .or(`full_name.ilike.%${q.replace(/[%,()]/g, '')}%,phone.ilike.%${q.replace(/[%,()]/g, '')}%`)
-        .order('updated_at', { ascending: false })
-        .limit(20);
-      if (error) throw error;
-      return (data || []) as CustomerHit[];
+      if (q.length < 2) return [];
+      const [customers, leads] = await Promise.all([
+        kind === 'lead' ? null : supabase.from('customers').select('id, full_name, phone')
+          .eq('organization_id', orgId!).is('deleted_at', null)
+          .or(`full_name.ilike.%${q}%,phone.ilike.%${q}%`)
+          .order('updated_at', { ascending: false }).order('id').limit(20),
+        kind === 'customer' ? null : supabase.from('leads').select('id, customer_name, phone')
+          .eq('organization_id', orgId!).is('deleted_at', null)
+          .or(`customer_name.ilike.%${q}%,phone.ilike.%${q}%`)
+          .order('updated_at', { ascending: false }).order('id').limit(20),
+      ]);
+      if (customers?.error) throw customers.error;
+      if (leads?.error) throw leads.error;
+      if ((customers && !customers.data) || (leads && !leads.data)) throw new Error('Chưa tải đủ hồ sơ CRM.');
+      return [
+        ...(customers?.data ?? []).map(row => ({ ...row, kind: 'customer' as const })),
+        ...(leads?.data ?? []).map(row => ({ id: row.id, full_name: row.customer_name, phone: row.phone, kind: 'lead' as const })),
+      ];
     },
   });
 }

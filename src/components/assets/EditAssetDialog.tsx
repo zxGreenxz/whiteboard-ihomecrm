@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useUpdateAsset, useDeleteAsset, type AssetWithRelations } from "@/hooks/useAssets";
+import { useSuppliersList, supplierUnavailable, historicalSupplierLabel } from '@/hooks/useSuppliersList';
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useBuildings } from "@/hooks/useBuildings";
@@ -70,20 +71,11 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
     enabled: open,
   });
 
-  const suppliersQuery = useQuery({
-    queryKey: ["suppliers"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("suppliers").select("*").order("name");
-      if (error) throw error;
-      if(!Array.isArray(data))throw new Error('Chưa xác nhận được danh mục tài sản. Tải lại trước khi lưu.');
-      return data;
-    },
-    enabled: open,
-  });
+  const suppliersQuery = useSuppliersList(open);
 
   const {data:categories=[]}=categoriesQuery;const {data:suppliers=[]}=suppliersQuery;
   const sources=[buildingsQuery,roomsQuery,categoriesQuery,suppliersQuery];
-  const sourceBlocked=sources.some(query=>query.isError||query.isLoading);
+  const sourceBlocked = suppliersQuery.isPending || suppliersQuery.isFetching || sources.some(query => query.isError || query.isLoading);
 
   const form = useForm<AssetFormValues>({
     resolver: zodResolver(assetSchema),
@@ -119,6 +111,10 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
 
   const onSubmit = async (data: AssetFormValues) => {
     if(blocked||sourceBlocked)return;
+    if (supplierUnavailable(suppliers, data.supplier_id, asset.supplier_id)) {
+      form.setError('supplier_id', { message: 'Nhà cung cấp không còn trong danh sách. Hãy chọn lại hoặc bỏ chọn.' });
+      return;
+    }
     form.clearErrors('root.server');
     try {
       await updateAsset.mutateAsync({
@@ -207,12 +203,11 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
                   <FormField control={form.control} name="supplier_id" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Nhà cung cấp</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
-                        <FormControl><SelectTrigger><SelectValue placeholder="Chọn NCC" /></SelectTrigger></FormControl>
+                      <Select onValueChange={value => field.onChange(value === '__none__' ? '' : value)} value={field.value || '__none__'}>
+                        <FormControl><SelectTrigger><SelectValue placeholder="Chọn NCC">{historicalSupplierLabel(suppliers, field.value, asset.supplier_id, asset.supplier)}</SelectValue></SelectTrigger></FormControl>
                         <SelectContent>
-                          {suppliers.map((sup) => (
-                            <SelectItem key={sup.id} value={sup.id}>{sup.name}</SelectItem>
-                          ))}
+                          <SelectItem value="__none__">Không chọn</SelectItem>
+                          {suppliers.map(sup => <SelectItem key={sup.id} value={sup.id}>{sup.name}</SelectItem>)}
                         </SelectContent>
                       </Select>
                       <FormMessage />

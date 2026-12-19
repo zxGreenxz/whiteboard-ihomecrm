@@ -49,6 +49,8 @@ export const workBook = z.object({
       detail: nullable,
     }),
   ),
+  week_locked: bool.optional(),
+  pending_gaps: z.array(z.object({ person: str, day: str, minute: num, minutes: num })).optional(),
   gaps: z.array(
     z.object({
       minute: num,
@@ -195,9 +197,11 @@ export const flagLabels: Record<string, string> = {
 };
 export const toggle = (ids: string[], id: string) =>
   ids.includes(id) ? ids.filter((v) => v !== id) : [...ids, id];
-export const selections = (items: WorkTask[]) =>
+export const selections = (items: WorkTask[], day = vnToday()) =>
   Array.from(
-    new Set(items.filter((t) => t.onsite && !t.result).flatMap((t) => (t.site ? [t.site] : []))),
+    new Set(items.filter((t) => t.onsite && !t.result &&
+      (!t.deadline || Date.parse(t.deadline) < Date.parse(day + "T00:00:00+07:00") + 86400000)
+    ).flatMap((t) => (t.site ? [t.site] : []))),
   );
 export function moveStop(ids: string[], index: number, delta: number) {
   const next = index + delta;

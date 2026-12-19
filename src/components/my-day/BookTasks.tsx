@@ -135,7 +135,7 @@ function Job({ t, c }: { t: WorkTask; c: Controls }) {
 }
 function Route({ c }: { c: Controls }) {
   const { book: b } = c;
-  const [order, set] = useState(() => selections(b.tasks)),
+  const [order, set] = useState(() => selections(b.tasks, b.day)),
     [note, reason] = useState("");
   const [night, choose] = useState(b.evening?.buildings ?? []);
   return (
@@ -188,7 +188,7 @@ function Route({ c }: { c: Controls }) {
             Tối nay đi thu {b.evening ? "· Đã đăng ký" : ""}
           </summary>
           <p className={muted}>
-            Chọn toà trước {timeLabel(b.load.end - 120)} để về sớm tối đa 2 giờ. Hệ thống đối chiếu mốc
+            Chọn toà trước {timeLabel(b.load.end - (b.evening ? 0 : 120))} để về sớm tối đa 2 giờ. Hệ thống đối chiếu mốc
             thu tối tại toà đã chọn.
           </p>
           {b.buildings.map((x) => (
@@ -247,7 +247,7 @@ export function BookTasks({
         <section className={box}>
           <h2 className="font-bold">Khối lượng công việc</h2>
           <p className={muted}>
-            Ước tính theo ca đã trừ giờ nghỉ, cộng 15 phút mỗi lần đổi toà. Việc tự tạo xong trong 5 phút
+            Tính việc đến hạn trong ngày, quá hạn và không có hạn. Ca đã trừ giờ nghỉ, cộng 15 phút mỗi lần đổi toà. Việc tự tạo xong trong 5 phút
             được ghi riêng để đối chiếu.
           </p>
           {b.people
@@ -276,7 +276,7 @@ export function BookTasks({
         </section>
       )}
       {b.person === c.me && b.day === vnToday() && (
-        <Route c={c} key={JSON.stringify([selections(b.tasks), b.evening])} />
+        <Route c={c} key={JSON.stringify([selections(b.tasks, b.day), b.evening])} />
       )}
       <section className={box}>
         <h2 className="text-lg font-bold">

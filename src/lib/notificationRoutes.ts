@@ -96,8 +96,17 @@ export interface NotificationRoute {
 export const NOTIFICATION_URL_ALLOWLIST: readonly NotificationRoute[] = [
   // Ngày của tôi — App.tsx:380, KHÔNG bọc RequirePermission ⇒ đích dự phòng an toàn.
   { path: "/my-day", module: null },
-  // Mở sổ của người đang đăng nhập. Máy chủ kiểm lại quyền xem từng ngày.
-  { path: "/my-day/so-ngay", module: null },
+  // Máy chủ kiểm quyền theo người xem, nhân viên và công ty.
+  {
+    path: "/my-day/so-ngay",
+    module: null,
+    params: [
+      ["tab", (v) => ["timeline", "scores", "tasks"].includes(v)],
+      ["day", (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v],
+      ["person", isUuid],
+      ["org", isUuid],
+    ],
+  },
   // Ba đích dưới chỉ ProtectedRoute. Thêm 21/10/2026 vì bấm push giờ cũng điều hướng
   // SPA qua bảng này (cầu nối service worker): thiếu chúng thì "Gửi thông báo thử"
   // (url '/') và nhắc "Việc của tôi" (url '/viec-cua-toi') bấm vào không đi đâu.
@@ -266,7 +275,14 @@ export function resolveNotificationUrl(
  */
 export function notificationRawUrl(metadata: unknown): unknown {
   if (!metadata || typeof metadata !== "object") return undefined;
-  const meta = metadata as { url?: unknown; v5?: unknown };
+  const meta = metadata as { url?: unknown; v5?: unknown; event?: unknown; work_day?: unknown; topic?: unknown };
+  // Dòng đã xếp hàng trước khi URL thông báo có ngày và người.
+  if (meta.event === "WORK_DAY" && meta.url === "/my-day/so-ngay" && typeof meta.work_day === "string" &&
+      typeof meta.topic === "string" && /^(review:|gap:|evening$)/.test(meta.topic)) {
+    const params = new URLSearchParams({ tab: "timeline", day: meta.work_day });
+    if (meta.topic.startsWith("review:")) params.set("person", meta.topic.slice(7));
+    return meta.url + "?" + params;
+  }
   if (meta.url !== undefined && meta.url !== null && meta.url !== "") return meta.url;
   if (meta.v5 === "leave_request") return "/my-day";
   return meta.url;

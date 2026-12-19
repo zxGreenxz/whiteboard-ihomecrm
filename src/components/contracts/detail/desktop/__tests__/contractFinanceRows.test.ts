@@ -14,6 +14,7 @@ const PHIEU_COC: PhieuCocChoBang[] = [
     id: "pt-1",
     code: "PT2608184",
     total_amount: 3_900_000,
+    deposit_amount: 3_900_000,
     voucher_date: "2026-08-20",
     approval_status: "APPROVED",
     account: { name: "Hiệp Thu" },
@@ -251,16 +252,15 @@ describe("dungBangTaiChinh — cấu trúc nhóm", () => {
     expect(paid.nhom.find(n => n.khoa === "QUYET_TOAN")?.canhBao).toContain("lệch 1.500");
   });
 
-  it("hoá đơn đã huỷ vẫn cộng vào tổng nhưng được đánh dấu", () => {
-    // Giữ NGUYÊN công thức outstandingAmount đang chạy (nó cộng mọi hoá đơn
-    // chưa xoá mềm). Đánh dấu để con số vẫn giải thích được.
+  it("hoá đơn đã huỷ chỉ còn trong lịch sử", () => {
     const kq = dungBangTaiChinh({
       contract: { ...COC, status: "ACTIVE" },
       depositVouchers: [],
       invoices: [{ ...HD_THANG_10, status: "CANCELLED" }],
       terminationInfo: null,
     });
-    expect(kq.tong.soTien).toBe(8_050_000);
+    expect(kq.tong.soTien).toBe(COC.total_deposit);
+    expect(kq.tong.noHoaDon).toBe(0);
     const dong = dongChinh(kq).find((d) => d.id === "inv-10");
     expect(dong?.daHuy).toBe(true);
   });
@@ -306,4 +306,37 @@ describe("dungBangTaiChinh — cấu trúc nhóm", () => {
     expect(kq.tong.conNo).toBe(0);
     expect(dongChinh(kq).find((d) => d.id === "inv-9")?.conNo).toBe(0);
   });
+});
+
+it("chỉ tính dư hiệu lực và giữ cả lịch sử hủy, nháp, chuyển nợ, đảo rồi thu lại", () => {
+  const { nhom, tong } = dungBangTaiChinh({ contract: { ...COC, status: "ACTIVE" }, terminationInfo: null,
+    depositVouchers: [], invoices: [
+      { id: "old", status: "APPROVED", total_amount: 500, amount_due: 0 },
+      { id: "new", status: "PARTIAL_PAID", total_amount: 1500, paid_amount: 400, amount_due: 1100,
+        payments: [
+          { id: "p1", amount: 400, payment_date: "2026-11-20", reversed_at: "2026-11-21T20:00:00Z",
+            reversal: { reversal_date: "2026-11-21", reversal_reason: "Nhầm sổ" } },
+          { id: "p2", amount: 400, payment_date: "2026-11-22" },
+        ] },
+      { id: "cancel", status: "CANCELLED", total_amount: 1200 },
+      { id: "draft", status: "DRAFT", total_amount: 800 },
+    ] });
+  expect(tong).toMatchObject({ soHoaDon: 4, noHoaDon: 1100, conNo: 1100 });
+  const rows = nhom[1]!.dong;
+  expect(rows.find(row => row.id === "tt-p1")).toMatchObject({ daThu: null, ghiChu: "Đã đảo 21/11/2026 · Nhầm sổ" });
+  expect(rows.filter(row => row.laDongCon && row.daThu)).toHaveLength(1);
+});
+
+it("đối chiếu riêng phần hoàn cọc và khoản chi khác, không đòi lại cọc đã hoàn", () => {
+  const input = {
+    contract: { status: "TERMINATED", total_deposit: 1000, deposit_paid: 0, deposit_remaining: 1000 },
+    depositVouchers: [{ ...PHIEU_COC[0]!, deposit_amount: -1000, total_amount: 1200, system_source: "termination.refund" }],
+    terminationInfo: { ...QUYET_TOAN, refund_amount: 1000, posted_refund: 1000, posted_other_refund: 200, expected_other_refund: 200 },
+    invoices: [],
+  };
+  const result = dungBangTaiChinh(input);
+  expect(result.tong).toMatchObject({ thieuCoc: 0, chuaHoanKhach: 0 });
+  expect(result.nhom[2]!.canhBao).toBeNull();
+  expect(dungBangTaiChinh({ ...input, terminationInfo: { ...input.terminationInfo, posted_other_refund: 75 } }).tong.chuaHoanKhach).toBe(125);
+  expect(dungBangTaiChinh({ ...input, terminationInfo: { ...input.terminationInfo, posted_refund: 900, posted_other_refund: 300 } }).tong.chuaHoanKhach).toBe(100);
 });

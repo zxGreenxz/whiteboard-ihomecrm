@@ -15,11 +15,11 @@ vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ sel
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor' }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => list([]) }));
-vi.mock('@/hooks/useRooms', () => ({ useRooms: () => list([{ id: 'phong-2', name: 'P2', building: { name: 'Toà A' } }]) }));
+vi.mock('@/hooks/useRooms', () => ({ useRooms: () => list(['1', '2', '3'].map(n => ({ id: 'phong-' + n, name: 'P' + n, building: { name: 'Toà A' } }))) }));
 vi.mock('@/hooks/useContracts', () => ({ useContracts: () => list([{ id: 'hd-1', contract_number: 'HĐ-01' }]) }));
 vi.mock('@/hooks/useAssets', async original => ({
   ...await original<typeof import('@/hooks/useAssets')>(),
-  useAssets: () => list([{ id: 'ts-1', name: 'Ghế', code: null, room: null }]),
+  useAssets: () => list([{ id: 'ts-1', name: 'Ghế', code: null, room: { name: 'P1' }, room_id: 'phong-1', quantity: 1 }]),
 }));
 vi.mock('@/components/ui/select', () => ({
   Select: (p: { children: ReactNode; value: string; onValueChange: (value: string) => void }) => <select value={p.value ?? ''} onChange={e => p.onValueChange(e.target.value)}><option value="" />{p.children}</select>,
@@ -108,5 +108,28 @@ describe.each(CASES)('%s', (_label, item) => {
     expect(rows(item.table)).toHaveLength(1);
     expect(sentIds(item.table)).toHaveLength(2);
     expect(new Set(sentIds(item.table)).size).toBe(1);
+  });
+});
+
+it("giữ đúng mã và tên phòng đã chọn, chặn vượt lượng và trùng phòng", async () => {
+  const close = vi.fn();
+  render(withClient(<AssetMovementDialog open onOpenChange={close} />));
+  const submit = () => fireEvent.click(screen.getByRole("button", { name: "Ghi nhận di chuyển" }));
+  fireEvent.change(combo(0), { target: { value: "ts-1" } });
+  expect(combo(1).value).toBe("phong-1");
+  fireEvent.change(combo(2), { target: { value: "phong-1" } });
+  submit();
+  await screen.findByText(/Phòng đích phải khác/);
+  fireEvent.change(combo(1), { target: { value: "phong-3" } });
+  const quantity = screen.getByLabelText(/Số lượng/);
+  fireEvent.change(quantity, { target: { value: "2" } });
+  submit();
+  await screen.findByText(/Tài sản này có tổng cộng/);
+  expect(sentIds("asset_movements")).toHaveLength(0);
+  fireEvent.change(quantity, { target: { value: "1" } });
+  submit();
+  await waitFor(() => expect(close).toHaveBeenCalledWith(false));
+  expect(rows("asset_movements")[0]).toMatchObject({
+    from_room_id: "phong-3", from_location: "P3", to_room_id: "phong-1", to_location: "P1", quantity: 1,
   });
 });

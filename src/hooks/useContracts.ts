@@ -1,3 +1,4 @@
+import { previousDebtSourceTotal } from '@/lib/previousDebtSourceTotal';
 import {reconcileResidenceMembers} from '@/lib/customerResidenceHistory';
 import {matchesContractMoneyReceipt} from '@/lib/contractMoneyReceipt';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
@@ -1030,7 +1031,18 @@ export const useContractsLegacy = (
 // từ trang chi tiết HĐ thành no-op âm thầm. Dùng RenewDialog/TerminateDialog (RPC
 // renew_contract / terminate_contract_*) trong src/hooks/useContractOperations.ts.
 
-/** @deprecated */
+type OpenInvoiceRow = Database["public"]["Tables"]["invoices"]["Row"];
+type EffectiveRow = Database["public"]["Functions"]["invoice_effective_outstanding_v1"]["Returns"][number];
+
+export type ContractDebtRow = OpenInvoiceRow & {
+  total_amount: number;
+  paid_amount: number;
+  remaining_amount: number;
+  effective_outstanding: number;
+  amount_due: number;
+};
+
+/** Giữ từng hóa đơn trong lịch sử, chỉ cộng một lần khoản kéo qua nhiều kỳ. */
 export const useUnpaidInvoices = (contractId?: string) => {
   return useQuery({
     queryKey: ["unpaid-invoices", contractId],
@@ -1039,7 +1051,7 @@ export const useUnpaidInvoices = (contractId?: string) => {
       const user = await getSessionUser();
       if (!user) throw new Error("Not authenticated");
 
-      const data = await fetchAllRows((from, to) => supabase
+      const data = await fetchAllRows<OpenInvoiceRow>((from, to) => supabase
         .from("invoices")
         .select("*")
         .eq("contract_id", contractId)
@@ -1047,9 +1059,44 @@ export const useUnpaidInvoices = (contractId?: string) => {
         .is("deleted_at", null)
         .order("id", { ascending: true })
         .range(from, to), { label: "contracts.unpaid-invoices" });
-      return financialReadRows(data).map(invoice=>({...invoice,
-        total_amount:financialReadNumber(invoice.total_amount),paid_amount:financialReadNumber(invoice.paid_amount),remaining_amount:financialReadNumber(invoice.remaining_amount),
+      const invoices = financialReadRows(data).map(invoice => ({
+        ...invoice,
+        total_amount: financialReadNumber(invoice.total_amount),
+        paid_amount: financialReadNumber(invoice.paid_amount),
+        remaining_amount: financialReadNumber(invoice.remaining_amount),
       }));
+      const open = invoices.filter(row => row.total_amount > row.paid_amount);
+      for (const row of open) {
+        const sources = row.previous_debt_sources ?? [];
+        const total = Array.isArray(sources) ? previousDebtSourceTotal(sources) : null;
+        if (total === null || Math.abs(total - financialReadNumber(row.previous_debt ?? 0)) >= 0.01) {
+          throw new Error("Công nợ chuyển kỳ thiếu hoặc lệch nguồn. Hãy đối chiếu trước khi quyết toán.");
+        }
+      }
+      const hasTransfer = open.some(row => Array.isArray(row.previous_debt_sources) &&
+        row.previous_debt_sources.some(src => src && typeof src === "object" && !Array.isArray(src) && src.type === "invoice"));
+      const owed = new Map<string, number>();
+      if (hasTransfer) {
+        // Gửi cả tập cho mỗi trang. Chia nhỏ đầu vào sẽ cắt liên kết nợ ở ranh giới trang.
+        const ids = open.map(row => row.id);
+        const rows = await fetchAllRows<EffectiveRow>((from, to) => supabase
+          .rpc("invoice_effective_outstanding_v1", { p_invoice_ids: ids })
+          .order("invoice_id").range(from, to), { label: "contracts.effective-debt" });
+        const index = new Map(open.map(row => [row.id, row]));
+        const mismatch = new Error("Công nợ đã thay đổi hoặc thiếu hóa đơn. Hãy tải lại trước khi quyết toán.");
+        if (!rows || index.size !== ids.length || rows.length !== ids.length) throw mismatch;
+        for (const row of rows) {
+          const invoice = index.get(row.invoice_id);
+          const amount = financialReadNumber(row.effective_outstanding);
+          if (!invoice || owed.has(row.invoice_id) || amount < 0 ||
+              financialReadNumber(row.remaining_amount) !== invoice.remaining_amount) throw mismatch;
+          owed.set(row.invoice_id, amount);
+        }
+      }
+      return invoices.map((invoice): ContractDebtRow => {
+        const amount = owed.get(invoice.id) ?? Math.max(0, invoice.total_amount - invoice.paid_amount);
+        return { ...invoice, effective_outstanding: amount, amount_due: amount };
+      });
     },
     enabled: !!contractId,
   });

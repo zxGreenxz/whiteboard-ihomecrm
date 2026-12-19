@@ -127,7 +127,7 @@ function ChatZaloWorkspace() {
     const recentIds = new Set(rows.map(c => c.id));
     return rows.concat((directory.data ?? []).filter(c => !recentIds.has(c.id)));
   }, [conversations, selIds, selectedIds, directory.data]);
-  const sendableConversations = useMemo(() => accountConversations.filter(c => c.accountId), [accountConversations]);
+  const sendableConversations = useMemo(() => accountConversations.filter(c => c.accountId && selectedAccounts.some(a => a.id === c.accountId)), [accountConversations, selectedAccounts]);
   const accountLabels = useMemo(() => labels.filter(l => selIds.includes(l.accountId)), [labels, selIds]);
   const [activeId, setActiveId] = useActiveConversation(accountConversations, zaloOrgId);
   const effectiveId = accountConversations.find(c => c.id === activeId)?.id ?? accountConversations[0]?.id ?? '';
@@ -483,8 +483,9 @@ function ChatZaloWorkspace() {
       />
 
       <BroadcastDialog
-        open={broadcastOpen}
+        open={broadcastOpen && canSend}
         onOpenChange={setBroadcastOpen}
+        accounts={selectedAccounts}
         conversations={sendableConversations}
         labels={accountLabels}
         initialMessage={broadcastInitial}

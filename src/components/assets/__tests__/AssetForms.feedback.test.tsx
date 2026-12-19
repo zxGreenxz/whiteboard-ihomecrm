@@ -6,6 +6,7 @@ vi.mock('@/hooks/useAssets',()=>({useUpdateAsset:()=>({mutateAsync:io.update,isP
 vi.mock('@/hooks/useBuildings',()=>({useBuildings:()=>({data:[],isLoading:false,isError:false,refetch:io.retry})}));
 vi.mock('@/hooks/useRooms',()=>({useRooms:()=>({data:[],isLoading:false,isError:false,refetch:io.retry})}));
 vi.mock('@tanstack/react-query',()=>({useQuery:(config:{queryKey:string[]})=>({data:[],isLoading:false,isError:io.sourceError&&config.queryKey[0]==='asset-categories',refetch:io.retry})}));
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a' }) }));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{}}));
 import {EditAssetDialog} from '../EditAssetDialog';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';

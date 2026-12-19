@@ -10,6 +10,7 @@ interface Props {
   onOpenReport: () => void;
   /** Chưa có số liệu: vạch xám thay số (không in 0đ) — chủ chốt 02/10/2026. */
   loading?: boolean;
+  byDate?: boolean;
 }
 
 const VachSo = () => <SkeletonBar className="inline-block h-4 self-center" style={{ width: '3.5rem' }} />;
@@ -23,6 +24,7 @@ export function CollectSummaryBar({
   dueRooms,
   onOpenReport,
   loading = false,
+  byDate = false,
 }: Props) {
   return (
     <button type="button" className="cs clickable" onClick={onOpenReport}>
@@ -35,7 +37,7 @@ export function CollectSummaryBar({
       <span className="cs-div" />
       <div className="cs-item">
         <span className="cs-dot" style={{ background: 'var(--c-unpaid)' }} />
-        <span className="cs-k">Phải thu</span>
+        <span className="cs-k">{byDate ? 'Chưa thu' : 'Phải thu'}</span>
         {loading ? <VachSo /> : <span className="cs-v due">{fmtShort(remainingSum)}</span>}
         {loading ? <VachPhong /> : <span className="cs-p">· {dueRooms}P</span>}
       </div>

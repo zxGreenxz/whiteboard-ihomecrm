@@ -68,6 +68,7 @@ export default function MaterialAdjustmentsContent() {
       <Card>
         <CardContent className="p-0">
           <QueryRegion label="danh sách phiếu kiểm kê vật tư" queries={[adjustmentsQuery]} skeleton="table" rows={6}>
+          <p className="px-4 py-2 text-sm text-muted-foreground">Tổng cộng {adjustments.length} phiếu kiểm kê</p>
           <Table phoneCards>
             <TableHeader>
               <TableRow>

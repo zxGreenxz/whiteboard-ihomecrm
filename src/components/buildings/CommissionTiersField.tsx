@@ -1,6 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { Label } from "@/components/ui/label";
 import type { CommissionTier } from "@/types/building";
@@ -31,8 +30,9 @@ export function CommissionTiersField({ value, onChange }: CommissionTiersFieldPr
         <div>
           <Label>Cấu hình hoa hồng môi giới</Label>
           <p className="text-xs text-muted-foreground mt-1">
-            % tiền phòng trả cho môi giới theo số tháng hợp đồng. Số tháng nằm
-            trong khoảng [Từ, Đến] sẽ áp dụng tỷ lệ tương ứng.
+            Phiếu hoa hồng gợi ý tỷ lệ trên tiền phòng theo số tháng tròn của hợp đồng,
+            tính cả hai đầu mốc. Vượt tháng cuối cùng vẫn dùng tỷ lệ của mốc có tháng kết thúc
+            lớn nhất. Dưới mốc đầu hoặc nằm giữa hai khoảng thì không có gợi ý.
           </p>
         </div>
         <Button type="button" size="sm" variant="outline" onClick={addTier}>

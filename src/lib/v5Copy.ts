@@ -75,3 +75,20 @@ export const v5Copy = {
 } as const;
 
 export type V5CopyKey = keyof typeof v5Copy;
+
+/** Máy chủ cũ chưa trả thay đổi của lần ghi này. Không suy số tăng từ đơn giá ngày. */
+export function attendanceReceiptMessage(tick?: {
+  ticked: boolean;
+  newly_ticked?: boolean;
+  attend_delta?: number;
+  streak?: { current: number; next?: { days_to_go: number; delta: number } | null };
+} | null): string | null {
+  if (!tick?.ticked) return null;
+  if (tick.newly_ticked === false) return "Đã bổ sung minh chứng cho ngày đã có công.";
+  const amount = tick.attend_delta;
+  if (tick.newly_ticked !== true || !amount || amount < 0 || !tick.streak) return "Đã ghi nhận ngày công.";
+  const { current, next } = tick.streak;
+  return next
+    ? v5Copy.tickedToast(amount, current, next.days_to_go, next.delta)
+    : v5Copy.tickedToastNoNext(amount, current);
+}

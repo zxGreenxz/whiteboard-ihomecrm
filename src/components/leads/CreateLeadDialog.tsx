@@ -1,3 +1,4 @@
+import { appointmentInstant } from "@/lib/leadAppointment";
 import {recordWriteMessage} from '@/lib/recordWriteOutcome';
 import { useRef } from 'react';
 import { useForm } from "react-hook-form";
@@ -91,6 +92,10 @@ export function CreateLeadDialog({ open, onOpenChange }: CreateLeadDialogProps) 
 
   const onSubmit = async (data: LeadFormValues) => {
     if(busy.current || createLead.isPending || sourceBlocked)return;
+    if (data.room_id && data.building_id && !filteredRooms.some(room => room.id === data.room_id)) {
+      form.setError("room_id", { message: "Căn hộ không còn thuộc tòa đã chọn. Vui lòng chọn lại." });
+      return;
+    }
     busy.current=true;form.clearErrors('root.server');
     try {
       await createLead.mutateAsync({
@@ -98,7 +103,7 @@ export function CreateLeadDialog({ open, onOpenChange }: CreateLeadDialogProps) 
         email: data.email || null,
         building_id: data.building_id || null,
         room_id: data.room_id || null,
-        appointment_date: data.appointment_date || null,
+        appointment_date: appointmentInstant(data.appointment_date),
         assigned_staff_id: data.assigned_staff_id || null,
         referrer_name: data.referrer_name || null,
         ctv_name: data.ctv_name || null,
@@ -220,11 +225,12 @@ export function CreateLeadDialog({ open, onOpenChange }: CreateLeadDialogProps) 
                           <SelectItem value="B1_LEAD">Mới</SelectItem>
                           <SelectItem value="B2_APPOINTMENT">Đã hẹn</SelectItem>
                           <SelectItem value="B3_CONSULTATION">Đang tư vấn</SelectItem>
-                          <SelectItem value="CONVERTED">Đã chuyển đổi</SelectItem>
+                          <SelectItem value="CONVERTED">Đã chuyển đổi (kết quả tư vấn)</SelectItem>
                           <SelectItem value="FAILED">Thất bại</SelectItem>
                         </SelectContent>
                       </Select>
-                      <FormMessage />
+                      {field.value === "CONVERTED" && <p className="text-xs text-muted-foreground">Chọn trạng thái này chỉ ghi kết quả tư vấn. Nếu cần lập phiếu, dùng thao tác Cọc trên thẻ trước khi chuyển đổi.</p>}
+                        <FormMessage />
                     </FormItem>
                   )}
                 />
@@ -238,7 +244,10 @@ export function CreateLeadDialog({ open, onOpenChange }: CreateLeadDialogProps) 
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Toà nhà</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={value => {
+                          if (value !== field.value) form.setValue("room_id", "", { shouldDirty: true, shouldValidate: true });
+                          field.onChange(value);
+                        }} value={field.value ?? ""}>
                         <FormControl>
                           <SelectTrigger>
                             <SelectValue placeholder="Chọn toà nhà" />
@@ -263,7 +272,7 @@ export function CreateLeadDialog({ open, onOpenChange }: CreateLeadDialogProps) 
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Căn hộ quan tâm</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={field.onChange} value={field.value ?? ""}>
                         <FormControl>
                           <SelectTrigger>
                             <SelectValue placeholder="Chọn căn hộ" />

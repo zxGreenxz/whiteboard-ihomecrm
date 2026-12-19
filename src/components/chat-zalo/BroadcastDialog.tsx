@@ -1,13 +1,12 @@
 import { focusFirstError } from '@/lib/formErrors';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Send, Loader2, Check } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { EMERALD } from './zaloTheme';
-import { labelColor } from './LabelFilter';
-import LabelFilter from './LabelFilter';
+import LabelFilter, { labelColor } from './LabelFilter';
 import ZaloAvatar from './ZaloAvatar';
-import type { ZaloConversation, ZaloLabel } from './types';
+import type { ZaloAccount, ZaloConversation, ZaloLabel } from './types';
 import { conversationHasLabel, zaloLabelKey } from './conversationState';
 
 interface Props {
@@ -15,118 +14,196 @@ interface Props {
   onOpenChange: (v: boolean) => void;
   conversations: ZaloConversation[];
   labels: ZaloLabel[];
+  accounts?: ZaloAccount[];
   initialMessage?: string;
   sending?: boolean;
   onSend: (ids: string[], body: string) => Promise<number>;
 }
 
-/** Dialog "Chia sẻ / Gửi hàng loạt": chọn nhiều hội thoại (lọc theo nhãn) + gửi 1 nội dung. */
-export default function BroadcastDialog({ open, onOpenChange, conversations, labels, initialMessage, sending, onSend }: Props) {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [search, setSearch] = useState('');
-  const [labelFilter, setLabelFilter] = useState<string | null>(null);
-  const [message, setMessage] = useState('');
-  const [errors, setErrors] = useState<Record<string,string>>({});
-  const [outcome, setOutcome] = useState('');
-  const [submittedRecipients,setSubmittedRecipients] = useState<{id:string;name:string}[]>([]);
+const PAGE_SIZE = 400;
+const placeholder = 'Nhập nội dung gửi tới các hội thoại đã chọn…';
+type Batch = { code: string; body: string; recipients: { id: string; name: string }[]; queued?: number | null };
 
-  // Mở dialog: nạp nội dung được chia sẻ (nếu có) + reset lựa chọn
-  useEffect(() => {
-    if (open && !outcome) { setSubmittedRecipients([]); setMessage(initialMessage || ''); setSelected(new Set()); setErrors({}); setOutcome(''); }
-  }, [open, initialMessage]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return conversations.filter((c) => {
-      if (!conversationHasLabel(c, labelFilter)) return false;
-      if (!q) return true;
-      return c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q) || c.sub.toLowerCase().includes(q);
-    });
-  }, [conversations, search, labelFilter]);
-
-  const toggle = (id: string) => setSelected((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const selectAllVisible = () => setSelected((p) => { const n = new Set(p); filtered.forEach((c) => n.add(c.id)); return n; });
-  const clearAll = () => setSelected(new Set());
-
-  const labelDots = (conversation: ZaloConversation) => (conversation.labelIds || []).slice(0, 3).map((id) => labels.find((l) => l.accountId === conversation.accountId && l.labelId === id)).filter(Boolean) as ZaloLabel[];
-
-  const submit = async () => {
-    if (outcome || sending) return;
-    const invalid: Record<string,string> = {};
-    if(!selected.size) invalid.conversations = 'Chọn ít nhất một hội thoại nhận tin.';
-    if(!message.trim()) invalid.message = 'Nhập nội dung muốn gửi.';
-    setErrors(invalid);
-    if(Object.keys(invalid).length) { await focusFirstError(invalid,{order:['conversations','message']}); return; }
-    setSubmittedRecipients([...selected].map(id=>({id,name:conversations.find(c=>c.id===id)?.name || id})));
+// Đặt kết quả ngoài form để đóng/mở hộp hoặc đổi tài khoản không làm mất cảnh báo gửi trùng.
+export default function BroadcastDialog(props: Props) {
+  const { open, onOpenChange, onSend, accounts, sending } = props;
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => { if (!open) setFresh(false); }, [open]);
+  const [batch, setBatch] = useState<Batch | null>(null);
+  const submitting = useRef(false);
+  const submit = async (request: Batch) => {
+    if (submitting.current || batch || sending) return;
+    submitting.current = true;
+    setBatch(request);
     try {
-      const queued = await onSend([...selected], message.trim());
-      if (queued === selected.size) onOpenChange(false);
-      else setOutcome(`Đã xếp ${queued}/${selected.size} hội thoại vào hàng đợi. Chưa xác định từng hội thoại còn lại; kiểm tra lịch sử gửi trước khi tạo đợt gửi tiếp. Nội dung và danh sách đang chọn vẫn được giữ.`);
+      const queued = await onSend(request.recipients.map(c => c.id), request.body);
+      if (queued === request.recipients.length) {
+        onOpenChange(false);
+        setBatch(null);
+      } else {
+        setBatch({ ...request, queued });
+      }
     } catch {
-      setOutcome('Chưa xác nhận được kết quả xếp hàng gửi. Kiểm tra lịch sử của các hội thoại đang chọn; không gửi lại toàn bộ danh sách để tránh trùng tin.');
+      setBatch({ ...request, queued: null });
+    } finally {
+      submitting.current = false;
     }
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[560px]">
+      <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[580px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Send className="h-5 w-5" style={{ color: EMERALD }} /> Chia sẻ / Gửi hàng loạt</DialogTitle>
-          <DialogDescription>Chọn hội thoại (lọc theo nhãn phân loại) rồi gửi cùng một nội dung tới tất cả.</DialogDescription>
+          <DialogDescription>{batch ? 'Đối chiếu đợt vừa gửi trước khi soạn tin mới.' : 'Chọn hội thoại rồi xem lại danh sách và nội dung trước khi gửi.'}</DialogDescription>
         </DialogHeader>
-
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          {/* modal: nằm trong Dialog — không thì khoá cuộn của Dialog nuốt cuộn danh sách nhãn. */}
-          <LabelFilter labels={labels} selectedLabel={labelFilter} onSelect={setLabelFilter} modal />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7, flex: '1 1 160px', minWidth: 0, height: 34, padding: '0 10px', background: 'hsl(210 20% 96%)', borderRadius: 8, color: 'hsl(210 10% 50%)' }}>
-            <Search size={14} />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm hội thoại…" style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', fontSize: 13, outline: 'none', fontFamily: 'inherit' }} />
-          </div>
-          <button disabled={sending || !!outcome} onClick={selectAllVisible} style={{ fontSize: 12, fontWeight: 600, color: EMERALD, background: 'none', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}>Chọn tất cả</button>
-        </div>
-
-        <div data-field-name="conversations" tabIndex={0} aria-invalid={!!errors.conversations} className="wz-scroll" style={{ outline: errors.conversations ? "2px solid hsl(var(--destructive))" : undefined, height: 260, overflowY: 'auto', border: '1px solid hsl(210 20% 90%)', borderRadius: 10 }}>
-          {filtered.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: 'hsl(210 10% 50%)', fontSize: 13 }}>Không có hội thoại phù hợp</div>
-          ) : filtered.slice(0, 400).map((c) => {
-            const on = selected.has(c.id);
-            return (
-              <button key={c.id} disabled={sending || !!outcome} onClick={() => toggle(c.id)} className="w-full" style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '8px 12px', border: 'none', borderBottom: '1px solid hsl(210 20% 95%)', background: on ? 'hsl(152 30% 96%)' : 'transparent', cursor: 'pointer', textAlign: 'left' }}>
-                <span style={{ width: 18, height: 18, borderRadius: 5, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', border: on ? 'none' : '1.5px solid hsl(210 20% 80%)', background: on ? EMERALD : '#fff' }}>{on && <Check size={13} color="#fff" strokeWidth={3} />}</span>
-                <ZaloAvatar url={c.avatarUrl} initials={c.initials} tone={c.tone} size={30} fontSize={12} />
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
-                  <span style={{ fontSize: 11, color: 'hsl(210 10% 50%)' }}>{c.sub || c.phone}</span>
-                </span>
-                <span style={{ display: 'flex', gap: 3, flex: 'none' }}>{labelDots(c).map((l) => <span key={zaloLabelKey(l)} title={l.name} style={{ width: 8, height: 8, borderRadius: 2, background: labelColor(l.color) }} />)}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {errors.conversations && <p role="alert" className="text-sm text-destructive">{errors.conversations}</p>}
-        <textarea disabled={sending || !!outcome} name="message" aria-invalid={!!errors.message} value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder="Nhập nội dung gửi tới các hội thoại đã chọn…" style={{ width: '100%', border: errors.message ? '1px solid hsl(var(--destructive))' : '1px solid hsl(210 20% 88%)', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, fontFamily: 'inherit', resize: 'none', outline: 'none' }} />
-
-        {errors.message && <p role="alert" className="text-sm text-destructive">{errors.message}</p>}
-        {outcome && <div role="alert" className="rounded border border-amber-500 p-3 text-sm">
-          <p>{outcome}</p>
-          <details className="mt-2"><summary>Danh sách trong yêu cầu này — chưa có kết quả từng hội thoại</summary>
-            <ul className="mt-2 list-disc pl-5">{submittedRecipients.map(recipient=><li key={recipient.id}>{recipient.name} · {recipient.id}</li>)}</ul>
-          </details>
-        </div>}
-        <div className="flex items-center justify-between">
-          <div style={{ fontSize: 12.5, color: 'hsl(210 10% 45%)' }}>
-            Đã chọn <b style={{ color: EMERALD }}>{selected.size}</b> hội thoại
-            {selected.size > 0 && <button disabled={sending || !!outcome} onClick={clearAll} style={{ marginLeft: 8, fontSize: 12, color: 'hsl(0 70% 50%)', background: 'none', border: 'none', cursor: 'pointer' }}>Bỏ chọn</button>}
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>Hủy</Button>
-            <Button onClick={submit} disabled={sending || !!outcome} style={{ background: EMERALD }}>
-              {sending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Send className="h-4 w-4 mr-1" />} Gửi tới {selected.size}
-            </Button>
-          </div>
-        </div>
+        {batch ? <BatchResult batch={batch} finish={() => { setFresh(true); setBatch(null); }} /> : open && (
+          <Composer key={accounts?.map(a => a.id).sort().join(',')} {...props} initialMessage={fresh ? '' : props.initialMessage} submit={submit} />
+        )}
       </DialogContent>
     </Dialog>
   );
+}
+
+function BatchResult({ batch, finish }: { batch: Batch; finish: () => void }) {
+  const { recipients, code, body, queued } = batch;
+
+  if (queued === undefined) return <p role="status" className="flex gap-2"><Loader2 className="h-5 w-5 animate-spin" /> Đang xếp hàng {recipients.length} hội thoại…</p>;
+  return <>
+    <div role="alert" className="rounded border border-amber-500 p-3 text-sm space-y-1">
+      <p>{queued === null ? 'Chưa xác nhận được kết quả xếp hàng gửi.' : `Đã xếp ${queued}/${recipients.length} hội thoại vào hàng đợi.`}</p>
+      <p>{queued === 0 ? 'Chưa có hội thoại nào được xếp hàng. Kiểm tra quyền và trạng thái hội thoại trước khi tạo đợt mới.' : 'Đợt này đã khóa để tránh trùng tin. Hãy đối chiếu từng hội thoại với lịch sử gửi.'}</p>
+      <p className="break-all">Mã đối chiếu trên máy này · {code}</p>
+    </div>
+    <textarea className="rounded-md border p-2 text-sm" disabled aria-label="Nội dung" value={body} placeholder={placeholder} />
+    <details className="text-sm min-w-0">
+      <summary className="cursor-pointer">{recipients.length} hội thoại · {queued === 0 ? 'chưa xếp hàng' : 'chưa có kết quả từng hội thoại'}</summary>
+      <ul className="max-h-52 overflow-auto divide-y">{recipients.map(c => (
+        <li key={c.id} className="break-words py-2">{c.name} · {queued === 0 ? 'Chưa xếp hàng' : 'Cần đối chiếu'}<small className="block break-all">{c.id}</small></li>
+      ))}</ul>
+    </details>
+    {queued === 0 && <Button className="whitespace-normal h-auto" onClick={finish}>Kết thúc đợt và soạn tin mới</Button>}
+  </>;
+}
+
+function Composer({ conversations, accounts, labels, sending, initialMessage, onOpenChange, submit }: Props & { submit: (batch: Batch) => void }) {
+  const [selected, setSelected] = useState(new Map<string, ZaloConversation>());
+  const [search, setSearch] = useState('');
+  const [labelFilter, setLabelFilter] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [checked, setChecked] = useState(false);
+  const [review, setReview] = useState(false);
+  const [message, setMessage] = useState(initialMessage || '');
+  const [errors, setErrors] = useState<Record<string,string>>({});
+  const accountNames = useMemo(() => new Map(accounts?.map(a => [a.id, a.name])), [accounts]);
+  const byId = useMemo(() => new Map(conversations.map(c => [c.id, c])), [conversations]);
+  const stale = [...selected.values()].filter(c => !byId.has(c.id) || c.accountId !== byId.get(c.id)?.accountId);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return [...(review ? selected : byId).values()].filter(c =>
+      (review || conversationHasLabel(c, labelFilter)) &&
+      (!q || [c.name, c.phone, c.sub, c.id, accountNames.get(c.accountId ?? '')].some(s => s?.toLowerCase().includes(q)))
+    );
+  }, [byId, selected, review, labelFilter, search, accountNames]);
+  const lastPage = Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1);
+  const currentPage = Math.min(lastPage, page);
+  const visible = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+  const outside = selected.size - visible.filter(c => selected.has(c.id)).length;
+  const toggle = (c: ZaloConversation) => {
+    setChecked(false);
+    setSelected(prev => {
+      const next = new Map(prev);
+      if (next.has(c.id)) next.delete(c.id);
+      else next.set(c.id, c);
+      return next;
+    });
+  };
+  const select = (rows: ZaloConversation[]) => setSelected(prev => {
+    const next = new Map(prev);
+    rows.forEach(c => next.set(c.id, c));
+    return next;
+  });
+  const changeStep = (next: boolean) => {
+    setReview(next);
+    setChecked(false);
+    setSearch('');
+    setPage(0);
+    setLabelFilter(null);
+  };
+  const proceed = async () => {
+    if (sending || stale.length) return;
+    const invalid: Record<string,string> = {};
+    if (!selected.size) invalid.conversations = 'Chọn ít nhất một hội thoại nhận tin.';
+    if (!message.trim()) invalid.message = 'Nhập nội dung muốn gửi.';
+    setErrors(invalid);
+    if (Object.keys(invalid).length) { await focusFirstError(invalid, { order: ['conversations', 'message'] }); return; }
+    if (!review) return changeStep(true);
+    if (!checked || search.trim()) return;
+    submit({
+      code: crypto.randomUUID(),
+      body: message.trim(),
+      recipients: [...selected.values()].map(c => ({ id: c.id, name: [c.name, accountNames.get(c.accountId ?? '')].filter(Boolean).join(' · ') })),
+    });
+  };
+
+  return <>
+    <div className="flex flex-wrap items-center gap-2 min-w-0">
+      {!review && <LabelFilter labels={labels} selectedLabel={labelFilter} onSelect={value => { setLabelFilter(value); setPage(0); }} modal />}
+      <label className="flex flex-1 min-w-[140px] items-center gap-2 text-sm rounded-md bg-muted px-2 py-1.5">
+        <Search size={14} />
+        <input value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} placeholder={review ? 'Tìm trong danh sách đã chọn…' : 'Tìm hội thoại…'} className="flex-1 min-w-0 bg-transparent" />
+      </label>
+    </div>
+    {!review && <div className="flex flex-wrap gap-2">
+      <Button size="sm" variant="outline" disabled={!visible.length} onClick={() => select(visible)}>Chọn {visible.length} đang hiện</Button>
+      {lastPage > 0 && <Button size="sm" variant="outline" onClick={() => select(filtered)}>Chọn toàn bộ {filtered.length} kết quả</Button>}
+    </div>}
+    <div data-field-name="conversations" tabIndex={0} aria-invalid={!!errors.conversations} key={JSON.stringify([currentPage, search, labelFilter, review])} className="wz-scroll h-60 overflow-y-auto rounded-lg border divide-y">
+      {!visible.length && <p className="p-6 text-center text-muted-foreground text-sm">Không có hội thoại phù hợp</p>}
+      {visible.map(c => {
+        const on = selected.has(c.id);
+        return (
+          <button key={c.id} aria-pressed={on} onClick={() => toggle(c)} className="flex w-full gap-2 items-center px-3 py-2 text-left aria-pressed:bg-emerald-50">
+            <span className="flex shrink-0 items-center justify-center w-5 h-5 rounded border" style={{ background: on ? EMERALD : undefined }}>{on && <Check size={13} color="#fff" strokeWidth={3} />}</span>
+            <ZaloAvatar url={c.avatarUrl} initials={c.initials} tone={c.tone} size={30} fontSize={12} />
+            <span className="flex-1 min-w-0">
+              <span className="block truncate text-sm font-semibold">{c.name}</span>
+              <span className="block truncate text-xs text-muted-foreground">{[accountNames.get(c.accountId ?? ''), c.sub || c.phone].filter(Boolean).join(' · ')}</span>
+              {review && <small className="block break-all text-muted-foreground">{c.id}</small>}
+            </span>
+            {review ? <span className="text-xs text-destructive">Bỏ chọn</span> : (c.labelIds || []).slice(0, 3).map(id => {
+              const l = labels.find(l => l.accountId === c.accountId && l.labelId === id);
+              return l && <span key={zaloLabelKey(l)} title={l.name} className="size-2 rounded-sm" style={{ background: labelColor(l.color) }} />;
+            })}
+          </button>
+        );
+      })}
+    </div>
+    {lastPage > 0 && <div className="flex items-center justify-between text-xs">
+      <Button size="sm" variant="outline" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Trang trước</Button>
+      {currentPage + 1} / {lastPage + 1}
+      <Button size="sm" variant="outline" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>Trang sau</Button>
+    </div>}
+    <div className="text-sm" aria-live="polite">
+      Đã chọn <b>{selected.size}</b> hội thoại{outside > 0 && <strong className="text-amber-800"> · {outside} ngoài danh sách đang hiện</strong>}
+      {!review && selected.size > 0 && <button className="ml-2 text-destructive" onClick={() => setSelected(new Map())}>Bỏ chọn tất cả</button>}
+    </div>
+    {stale.length > 0 && <p role="alert" className="text-sm text-destructive">Danh sách đã thay đổi. <button className="underline" onClick={() => {
+      const next = new Map(selected);
+      setChecked(false);
+      stale.forEach(c => next.delete(c.id));
+      setSelected(next);
+    }}>Bỏ {stale.length} hội thoại không còn khả dụng</button></p>}
+    {errors.conversations && <p role="alert" className="text-sm text-destructive">{errors.conversations}</p>}
+    <textarea readOnly={review} name="message" aria-label="Nội dung" aria-invalid={!!errors.message} value={message} onChange={e => setMessage(e.target.value)} rows={3} placeholder={placeholder} className="w-full rounded-lg border px-3 py-2 text-sm resize-none" />
+    {errors.message && <p role="alert" className="text-sm text-destructive">{errors.message}</p>}
+    {review && !search.trim() && <label className="flex gap-2 text-sm"><input type="checkbox" checked={checked} disabled={!selected.size || !!stale.length} onChange={e => setChecked(e.target.checked)} /> Tôi đã kiểm tra nội dung và {selected.size} hội thoại nhận tin</label>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variant="outline" onClick={() => review ? changeStep(false) : onOpenChange(false)}>{review ? 'Sửa danh sách' : 'Hủy'}</Button>
+      <Button onClick={proceed} disabled={sending || !!stale.length || (review && (!checked || !selected.size || !!search.trim()))} style={{ background: EMERALD }}>
+        {review ? `Gửi tới ${selected.size}` : `Xem lại ${selected.size} hội thoại`}
+      </Button>
+    </div>
+    {review && search.trim() && <button className="text-sm underline" onClick={() => setSearch('')}>Xóa tìm kiếm để kiểm tra toàn bộ trước khi gửi</button>}
+  </>;
 }

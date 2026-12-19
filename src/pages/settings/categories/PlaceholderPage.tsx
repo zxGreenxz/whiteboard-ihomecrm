@@ -8,9 +8,10 @@ interface PlaceholderPageProps {
   title: string;
   subtitle: string;
   icon: LucideIcon;
+  destination?: { href: string; label: string };
 }
 
-export default function PlaceholderPage({ title, subtitle, icon }: PlaceholderPageProps) {
+export default function PlaceholderPage({ title, subtitle, icon, destination }: PlaceholderPageProps) {
   return (
     <MainLayout title={title} subtitle={subtitle} icon={icon}>
       <div className="space-y-4">
@@ -24,10 +25,8 @@ export default function PlaceholderPage({ title, subtitle, icon }: PlaceholderPa
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
             <Construction className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-medium mb-2">Tính năng đang phát triển</h3>
-            <p className="text-sm text-muted-foreground">
-              Trang {title} sẽ sớm được hoàn thiện.
-            </p>
+            <h3 className="text-lg font-medium mb-2">{subtitle}</h3>
+            {destination && <Link to={destination.href} className="text-primary underline">{destination.label}</Link>}
           </CardContent>
         </Card>
       </div>

@@ -78,15 +78,22 @@ export function useStaffCalendar(userId: string | undefined, monthFirstDay: stri
 }
 
 export function useStaffPeriodReport(from: string | undefined, to: string | undefined) {
+  const { selectedOrganizationId: org } = useOrganization();
   return useQuery({
-    queryKey: ["staff-day", "report", from, to],
-    enabled: !!from && !!to,
-    queryFn: () => read(db.rpc("staff_period_report_v1", { p_from: from, p_to: to }), reportSchema),
+    queryKey: ["staff-day", "report", from, to, org],
+    enabled: !!from && !!to && !!org,
+    queryFn: async () => {
+      if (!org) throw new Error("Chọn công ty để xem báo cáo");
+      const report = await read(db.rpc("staff_period_report_v1", { p_org: org, p_from: from, p_to: to }), reportSchema);
+      if (report.organization_id !== org) throw new Error("Sai công ty");
+      return report;
+    },
     ...HISTORY,
   });
 }
 
 export interface StaffReviewInput {
+  organizationId: string;
   userId: string;
   from: string;
   to: string;
@@ -95,11 +102,14 @@ export interface StaffReviewInput {
 }
 
 export function useSaveStaffReview() {
+  const { selectedOrganizationId: org } = useOrganization();
   const client = useQueryClient();
   return useMutation({
     meta: { handlesFeedback: true },
     mutationFn: async (input: StaffReviewInput) => {
-      const { data, error } = await db.rpc("staff_period_review_set_v1", {
+      if (!org || input.organizationId !== org) throw new Error("Công ty đã đổi. Hãy tải lại báo cáo.");
+      const { data, error } = await db.rpc("staff_period_review_set_v2", {
+        p_org: org,
         p_user: input.userId,
         p_from: input.from,
         p_to: input.to,
@@ -107,11 +117,14 @@ export function useSaveStaffReview() {
         p_note: input.note,
       });
       if (error) throw error;
-      if (!data || typeof data !== "object") throw new TypeError("Chưa xác nhận được việc lưu nhận xét.");
+      if (!data || typeof data !== "object" || !("organization_id" in data) || data.organization_id !== org ||
+          !("user_id" in data) || data.user_id !== input.userId) {
+        throw new TypeError("Chưa xác nhận được người và công ty đã lưu nhận xét.");
+      }
       return data;
     },
     onSuccess: (_data, input) => {
-      void client.invalidateQueries({ queryKey: ["staff-day", "report", input.from, input.to] });
+      void client.invalidateQueries({ queryKey: ["staff-day", "report", input.from, input.to, input.organizationId] });
     },
   });
 }

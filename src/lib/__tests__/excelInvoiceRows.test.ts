@@ -57,6 +57,15 @@ const CTX: SubmitContext = {
 };
 
 describe("resolveBuildingDefaults", () => {
+  it("giữ giá 0, chỉ dùng giá chung khi bỏ trống và bỏ qua dịch vụ tắt", () => {
+    const defaults = resolveBuildingDefaults([
+      { is_active: true, service_id:"e", unit_price_override:0, service:{name:"Điện",unit_price:3500} },
+      { is_active: true, service_id:"w", unit_price_override:null, service:{name:"Nước",unit_price:0} },
+      { is_active: true, service_id:"p", unit_price_override:null, service:{name:"Phí dịch vụ",unit_price:80000} },
+      { is_active: false, service_id:"inactive", unit_price_override:5000, service:{name:"Điện"} },
+    ]);
+    expect(defaults).toMatchObject({elec:0,water:0,pdv:80000,elecServiceId:"e"});
+  });
   it("chỉ lấy dịch vụ is_active; ưu tiên unit_price_override; nhận diện điện/nước/PDV theo tên", () => {
     const d = resolveBuildingDefaults([
       { is_active: true, service_id: "e1", unit_price_override: 3800, service: { name: "Điện 3k8", unit_price: 3500 } },

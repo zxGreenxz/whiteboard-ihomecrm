@@ -5,7 +5,8 @@ export default function AssetMovementsPage() {
   return (
     <PlaceholderPage
       title="Lịch sử di chuyển tài sản"
-      subtitle="Xem lịch sử di chuyển tài sản"
+      subtitle="Trong Tài sản, chọn thẻ Lịch sử di chuyển."
+      destination={{ href: "/assets", label: "Mở Tài sản" }}
       icon={ArrowRightLeft}
     />
   );

@@ -1,3 +1,4 @@
+import { inventoryHistory } from '@/lib/inventoryHistory';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
 import {confirmedRecordId,recordWriteMessage,repeatableWrite} from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -454,41 +455,35 @@ export const useAssetMovements = (asset_id?: string) => {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
 
-      let query = supabase
-        .from("asset_movements")
-        .select(`
-          *,
-          asset:assets!asset_movements_asset_id_fkey (
-            id, name, code
-          ),
-          from_room:rooms!asset_movements_from_room_id_fkey (
-            id, name,
-            building:buildings!rooms_building_id_fkey (
-              id, name
+      return inventoryHistory<AssetMovementWithRelations>("lịch sử di chuyển tài sản", (from, to) => {
+        let query = supabase
+          .from("asset_movements")
+          .select(`
+            *,
+            asset:assets!asset_movements_asset_id_fkey (
+              id, name, code
+            ),
+            from_room:rooms!asset_movements_from_room_id_fkey (
+              id, name,
+              building:buildings!rooms_building_id_fkey (
+                id, name
+              )
+            ),
+            to_room:rooms!asset_movements_to_room_id_fkey (
+              id, name,
+              building:buildings!rooms_building_id_fkey (
+                id, name
+              )
             )
-          ),
-          to_room:rooms!asset_movements_to_room_id_fkey (
-            id, name,
-            building:buildings!rooms_building_id_fkey (
-              id, name
-            )
-          )
-        `)
-        .order("movement_date", { ascending: false });
+          `)
+          .order("movement_date", { ascending: false })
+          .order("id", { ascending: true });
 
-      if (asset_id) {
-        query = query.eq("asset_id", asset_id);
-      }
-
-      const { data, error } = await query;
-
-      if (error) {
-        toast.error("Không thể tải lịch sử di chuyển");
-        throw error;
-      }
-
-      if (!Array.isArray(data)) throw new Error('Chưa xác nhận được lịch sử di chuyển tài sản. Tải lại để kiểm tra.');
-      return data as AssetMovementWithRelations[];
+        if (asset_id) {
+          query = query.eq("asset_id", asset_id);
+        }
+        return query.range(from, to);
+      });
     },
   });
 };
@@ -537,35 +532,29 @@ export const useAssetMaintenance = (filters?: {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
 
-      let query = supabase
-        .from("asset_maintenance")
-        .select(`
-          *,
-          asset:assets!asset_maintenance_asset_id_fkey (
-            id, name, code
-          ),
-          assigned_profile:profiles!asset_maintenance_assigned_to_fkey (
-            id, full_name
-          )
-        `)
-        .order("maintenance_date", { ascending: false });
+      return inventoryHistory<AssetMaintenanceWithRelations>("lịch sử bảo trì tài sản", (from, to) => {
+        let query = supabase
+          .from("asset_maintenance")
+          .select(`
+            *,
+            asset:assets!asset_maintenance_asset_id_fkey (
+              id, name, code
+            ),
+            assigned_profile:profiles!asset_maintenance_assigned_to_fkey (
+              id, full_name
+            )
+          `)
+          .order("maintenance_date", { ascending: false })
+          .order("id", { ascending: true });
 
-      if (filters?.asset_id) {
-        query = query.eq("asset_id", filters.asset_id);
-      }
-      if (filters?.status) {
-        query = query.eq("status", filters.status);
-      }
-
-      const { data, error } = await query;
-
-      if (error) {
-        toast.error("Không thể tải lịch sử bảo trì");
-        throw error;
-      }
-
-      if (!Array.isArray(data)) throw new Error('Chưa xác nhận được lịch sử bảo trì tài sản. Tải lại để kiểm tra.');
-      return data as AssetMaintenanceWithRelations[];
+        if (filters?.asset_id) {
+          query = query.eq("asset_id", filters.asset_id);
+        }
+        if (filters?.status) {
+          query = query.eq("status", filters.status);
+        }
+        return query.range(from, to);
+      });
     },
   });
 };
@@ -605,18 +594,23 @@ export const useCreateAssetMaintenance = () => {
 // Update asset maintenance
 export const useUpdateAssetMaintenance = () => {
   const queryClient = useQueryClient();
+  const { selectedOrganizationId } = useOrganization();
 
   return useMutation({
-    mutationFn: async ({ id, ...data }: AssetMaintenanceUpdate & { id: string }) => {
-      const { data: maintenance, error } = await supabase
-        .from("asset_maintenance")
-        .update(data)
-        .eq("id", id)
-        .select()
-        .single();
+    meta: { handlesFeedback: true },
+    mutationFn: async ({ id, previousStatus, ...data }: AssetMaintenanceUpdate & { id: string; previousStatus?: string }) => {
+      if (!selectedOrganizationId) throw new Error("Chọn công ty để cập nhật phiếu bảo trì.");
+      let query = supabase.from("asset_maintenance").update(data)
+        .eq("id", id).eq("organization_id", selectedOrganizationId);
+      if (previousStatus) query = query.eq("status", previousStatus);
+      const { data: maintenance, error } = await query.select().single();
 
       if (error) throw error;
       confirmedRecordId(maintenance,'cập nhật phiếu bảo trì',id);
+      if (maintenance.organization_id !== selectedOrganizationId ||
+          (data.status !== undefined && maintenance.status !== data.status)) {
+        throw new Error("Chưa xác nhận được trạng thái phiếu bảo trì. Vui lòng tải lại.");
+      }
       return maintenance;
     },
     onSuccess: () => {

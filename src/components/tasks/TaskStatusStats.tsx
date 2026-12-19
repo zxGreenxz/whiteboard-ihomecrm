@@ -54,7 +54,7 @@ export function TaskStatusStats({
             <div className={`flex items-center gap-1.5 ${isMobile ? "mb-0.5" : "mb-2"}`}>
               <Icon className={isMobile ? "h-3.5 w-3.5" : "h-4 w-4"} />
               <span className={`font-medium ${isMobile ? "text-[12px]" : "text-sm"}`}>
-                {STATUS_LABELS[status]}
+                {status === "COMPLETED" ? "Đã đóng" : STATUS_LABELS[status]}
               </span>
               {isActive && (
                 <span className={`ml-auto text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-white/60 ${isMobile ? "" : "text-[11px]"}`}>

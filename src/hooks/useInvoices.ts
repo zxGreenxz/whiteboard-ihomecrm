@@ -16,6 +16,7 @@ import { invoiceFailureMessage, invoiceLabel, invoiceLifecycleFeedback, confirme
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
+import { fetchAllRows } from '@/lib/supabaseFetchAll';
 import { getSessionUser } from "@/lib/authSession";
 import { readContractCreditBalance } from '@/lib/contractCreditBalance';
 import { isCanonicalFallbackSignal } from '@/lib/canonicalFallback';
@@ -198,6 +199,12 @@ export const useInvoices = (
   });
 };
 
+// Chi tiết hợp đồng giữ cả lần đảo để tra cứu, không đổi projection dùng chung với Hermes.
+const CONTRACT_HISTORY_SELECT = INVOICE_LIST_SELECT.replace(
+  'collection_id, reversed_at)',
+  'collection_id, reversed_at, receipt_number, reversal:invoice_payment_collections!payments_reversed_by_collection_id_fkey(reversal_date, reversal_reason))',
+);
+
 // Legacy hook for backwards compatibility (returns array directly)
 export const useInvoicesLegacy = (filters?: {
   status?: string;
@@ -211,15 +218,17 @@ export const useInvoicesLegacy = (filters?: {
 
       let query = (supabase
         .from('invoices')
-        .select(INVOICE_LIST_SELECT) as any)
+        .select(filters?.contract_id ? CONTRACT_HISTORY_SELECT : INVOICE_LIST_SELECT))
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
 
       if (filters?.status) {
-        query = query.eq('status', filters.status);
+        query = query.eq('status', filters.status as InvoiceStatus);
       }
       if (filters?.contract_id && filters.contract_id !== 'create') {
-        query = query.eq('contract_id', filters.contract_id);
+        query = query.eq('contract_id', filters.contract_id).order('id');
+        const rows = await fetchAllRows<InvoiceWithRelations>((from, to) => query.range(from, to), { label: 'contracts.invoice-history' });
+        return financialReadRows(rows);
       }
 
       const { data, error } = await query;
@@ -227,7 +236,7 @@ export const useInvoicesLegacy = (filters?: {
         console.error('useInvoicesLegacy error:', error);
         throw error;
       }
-      return financialReadRows(data as InvoiceWithRelations[] | null);
+      return financialReadRows(data as unknown as InvoiceWithRelations[] | null);
     },
   });
 };

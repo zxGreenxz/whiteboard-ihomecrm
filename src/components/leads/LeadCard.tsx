@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Phone, Mail, MapPin, Building2, Edit, ArrowRight, Trash2, Eye, UserPlus, Users, Search as SearchIcon } from "lucide-react";
 import type { LeadWithRelations } from "@/hooks/useLeads";
-import { formatDate } from "@/lib/formatDate";
+import { appointmentLabel } from "@/lib/leadAppointment";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 
@@ -73,9 +73,12 @@ export function LeadCard({ lead, onEdit, onConvert, onDelete, onViewDetail }: Le
           </div>
         )}
 
+        {lead.status === "CONVERTED" && <p className="text-xs text-muted-foreground">
+          Kết quả tư vấn. Kiểm tra phiếu cọc trong chi tiết.
+        </p>}
         {lead.appointment_date && (
           <div className="text-xs text-muted-foreground mt-2 pt-2 border-t">
-            Hẹn: {formatDate(lead.appointment_date)}
+            Hẹn: {appointmentLabel(lead.appointment_date)}
           </div>
         )}
 

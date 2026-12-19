@@ -3,7 +3,7 @@
 // Chạy chính thân hàm trong migration trên PGlite với bảng giả tối thiểu. Khối $requires$ ghim md5 thân
 // production nên được bỏ ở đây (PGlite không có thân cũ); phép đo md5 thật làm trên TEST trước khi áp.
 import { PGlite } from "@electric-sql/pglite";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const db = new PGlite();
@@ -612,9 +612,18 @@ describe("GPS bắt buộc cả hai đầu, chỉ FULL cần 10 phút", () => {
     [id, seconds]);
   beforeAll(async () => {
     // Bộ dữ liệu tối thiểu thiếu bảng hóa đơn mà hàm hành trình tham chiếu.
-    const previous = readFileSync("supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql", "utf8").replace(/\r/g, "");
-    const dayEvents = previous.match(/CREATE OR REPLACE FUNCTION app_private\.staff_day_events_v1\([\s\S]*?\$function\$;/)![0];
-    const sql = readFileSync("supabase/migrations/20261219061630_kiem_tra_dung_toa_muoi_phut.sql", "utf8").replace(/\r/g, "");
+    // Dùng đúng thân hàm hành trình ngay trước bản nâng cấp cần kiểm.
+    // v5_tick_attendance ở đây là hàm giả của bộ kiểm vị trí.
+    const target = "20261219061630_kiem_tra_dung_toa_muoi_phut.sql";
+    const dir = "supabase/migrations";
+    let dayEvents: string | undefined;
+    for (const file of readdirSync(dir).filter(f => f.endsWith(".sql") && f < target).sort().reverse()) {
+      const source = readFileSync(dir + "/" + file, "utf8").replace(/\r/g, "");
+      dayEvents = source.match(/CREATE OR REPLACE FUNCTION app_private\.staff_day_events_v1\([\s\S]*?\$function\$;/gi)?.at(-1);
+      if (dayEvents) break;
+    }
+    if (!dayEvents) throw new Error("Thiếu hàm hành trình trước khi nâng cấp kiểm tra nhà");
+    const sql = readFileSync(dir + "/" + target, "utf8").replace(/\r/g, "");
     await db.exec("SET check_function_bodies=off;" + dayEvents + sql + sql + "SET check_function_bodies=on;");
   });
 

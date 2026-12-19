@@ -278,9 +278,9 @@ export function SettlementStatementCard({ month, mode, onRequestDepositHolder, h
         <button type="button" onClick={onGoHandover} data-testid="settlement-go-handover"
           className="flex items-center gap-2.5 rounded-xl border border-l-4 border-l-primary bg-card px-3.5 py-3 text-left hover:bg-muted/30">
           <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-bold">Số liệu đã đúng?</span>
+            <span className="block text-[13px] font-bold">{month.is_stale ? 'Bản cũ đang chờ chốt lại' : 'Bạn đã xem số liệu?'}</span>
             <span className="mt-px block text-[11.5px] text-muted-foreground">
-              Sang tab Bàn giao để xác nhận đã xem số liệu {monthLabel(month.period_month).toLowerCase()}.
+              Sang tab Bàn giao để xác nhận đã xem {month.is_stale ? 'bản cũ' : 'số liệu'} {monthLabel(month.period_month).toLowerCase()}.
             </span>
           </span>
           <ArrowRight className="h-[18px] w-[18px] shrink-0 text-primary" aria-hidden />

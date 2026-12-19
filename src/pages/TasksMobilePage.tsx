@@ -278,7 +278,7 @@ export default function TasksMobilePage({ onBack }: { onBack?: () => void }) {
                 onClick={() => setStatusFilter((p) => (p === 'COMPLETED' ? null : 'COMPLETED'))}
               >
                 <div className="tk2c-h">
-                  <span className="tk2c-l"><CheckCircle2 size={14} />Hoàn thành</span>
+                  <span className="tk2c-l"><CheckCircle2 size={14} />Đã đóng</span>
                   {statusFilter === 'COMPLETED' ? <span className="tk2c-flt">Đang lọc</span> : null}
                 </div>
                 <div className="tk2c-n">{isLoading ? soCho : done}</div>

@@ -156,11 +156,12 @@ body {
 .hdr-dl:disabled { opacity: .55; cursor: default; }
 /* Đã có .hdr-dl đẩy lề trái thì ô Live bám sát ngay sau nó */
 .hdr-dl + .live { margin-left: 0; }
-/* Máy hẹp: bỏ chữ, giữ icon để cả hàng vẫn nằm trên 1 dòng */
+/* Giữ phạm vi xuất ảnh trên cả màn hẹp. */
 @media (max-width: 430px) {
   .hdr-top { gap: 8px; }
   .hdr-dl { padding: 6px; }
-  .hdr-dl > span { display: none; }
+  .hdr-dl svg { display: none; }
+  .hdr-dl { font-size: 10px; }
 }
 
 .live {
@@ -224,6 +225,7 @@ body {
 /* ===== Filter bar ===== */
 .filters { display: flex; gap: 7px; padding: 0 0 13px; overflow-x: auto; scrollbar-width: none; }
 .filters::-webkit-scrollbar { display: none; }
+.filtered-summary { color: var(--ink-2); font-size: 12px; line-height: 1.5; padding: 0 0 9px; }
 .fchip {
   flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px;
   font-size: 12.5px; font-weight: 600; color: var(--ink-2);
