@@ -283,7 +283,11 @@ for (const width of [390, 1280]) {
     await page.route(RPC('v5_tick_from_job'), r => { ticks++; return fulfillJson(r, { ticked: false }); });
     await page.route(RPC('complete_job_v1'), r => r.abort());
     await page.route('**/rest/v1/jobs?*', r => {
-      if (r.request().method() === 'GET') return fulfillJson(r, [job]);
+      if (r.request().method() === 'GET') {
+        // fetchAllRows hỏi đến trang rỗng kể cả khi trang đầu chỉ có một phiếu.
+        const offset = Number(new URL(r.request().url()).searchParams.get('offset'));
+        return fulfillJson(r, offset === 0 ? [job] : []);
+      }
       if (r.request().method() !== 'PATCH') return r.abort();
       const body = r.request().postDataJSON();
       writes.push(body);
