@@ -178,10 +178,10 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
     <Form {...form}>
             <form onSubmit={form.handleSubmit(submit, errors => {void focusFirstError(errors);})} className="space-y-6">
         {form.formState.errors.root?.server?.message && <p role="alert" className="rounded border border-destructive p-3 text-sm text-destructive">{form.formState.errors.root.server.message}</p>}
-        <fieldset disabled={isSubmitting || saving || blocked} className="space-y-6">
+        <fieldset disabled={isSubmitting || saving || blocked} className="space-y-3 md:space-y-6 max-md:min-w-0">
         {/* Toggle Cá nhân / Tổ chức */}
-        <div className="bg-white rounded-lg border p-4">
-          <div className="flex gap-2">
+        <div className="bg-white rounded-lg border p-3 md:p-4">
+          <div className="flex gap-2 max-md:[&>button]:flex-1 max-md:[&>button]:min-h-11">
             <Button
               type="button"
               variant={!isOrganization ? 'default' : 'outline'}
@@ -203,7 +203,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
 
         {/* QR CCCD scan — chỉ áp dụng cho khách cá nhân */}
         {!isOrganization && (
-          <div className="bg-white rounded-lg border p-4">
+          <div className="bg-white rounded-lg border p-3 md:p-4">
             <CCCDQrUpload
               key={scannerGeneration}
               onParsed={scannerCallback}
@@ -213,9 +213,9 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
         )}
 
         {/* Image Upload Section */}
-        <div className="bg-white rounded-lg border p-4 space-y-3">
+        <div className="bg-white rounded-lg border p-3 md:p-4 space-y-3">
           <h3 className="text-sm font-semibold text-gray-700">Hình ảnh</h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-4 max-md:[&_[data-clipboard-image-paste-target=upload]]:h-14">
             <ImageUploadZone
               key={customerType}
               onUploadingChange={trackImage}
@@ -313,7 +313,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
           </div>
         </div>
 
-        <div className="bg-white rounded-lg border p-4">
+        <div className="bg-white rounded-lg border p-3 md:p-4">
           <CustomerAdministrativeAddress
             province={form.watch('province')}
             district={form.watch('district')}

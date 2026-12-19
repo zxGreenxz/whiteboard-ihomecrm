@@ -66,7 +66,7 @@ export default function BuildingServicesSection({
         </p>
       ) : (
         <div className="border rounded-lg overflow-hidden">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow className="bg-muted/50">
                 <TableHead className="w-[80px] text-center">Sử dụng</TableHead>

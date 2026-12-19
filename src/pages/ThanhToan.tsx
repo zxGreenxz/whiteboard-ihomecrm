@@ -80,6 +80,7 @@ const ThanhToan = () => {
     <div className="tt-stage">
       {canRecordPayment && (
         <div className="tt-batch-bar">
+          <h1 className="font-semibold lg:hidden">Thanh toán</h1>
           <Button size="sm" variant="outline" onClick={() => setBatchOpen(true)}>
             <Sparkles className="h-4 w-4 mr-1" />
             Sinh phiếu hàng loạt

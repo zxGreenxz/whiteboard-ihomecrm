@@ -162,7 +162,7 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
   return (
     <>
       <Dialog open={open} onOpenChange={value=>{if(!form.formState.isSubmitting)onOpenChange(value);}}>
-        <DialogContent aria-describedby={undefined} className="max-w-2xl max-h-[90vh]">
+        <DialogContent aria-describedby={undefined} className="max-w-2xl max-h-[90vh] max-md:max-h-[92dvh] max-md:overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Chỉnh sửa tài sản</DialogTitle>
           </DialogHeader>
@@ -172,7 +172,7 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
                 {form.formState.errors.root?.server?.message && <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.server.message}</p>}
                 {sourceBlocked && <div role="alert" className="rounded border border-destructive p-3 text-sm">Chưa tải đủ dữ liệu tài sản. Tải lại trước khi lưu.<Button type="button" variant="outline" onClick={()=>{for(const query of sources)void query.refetch();}}>Tải lại dữ liệu</Button></div>}
             <fieldset disabled={blocked || sourceBlocked || form.formState.isSubmitting} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FormField control={form.control} name="code" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Mã tài sản</FormLabel>
@@ -189,7 +189,7 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
                   )} />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FormField control={form.control} name="category_id" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Loại tài sản *</FormLabel>
@@ -220,7 +220,7 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
                   )} />
                 </div>
 
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <FormField control={form.control} name="quantity" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Số lượng *</FormLabel>
@@ -265,7 +265,7 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
                   </FormItem>
                 )} />
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FormField control={form.control} name="building_id" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Toà nhà</FormLabel>

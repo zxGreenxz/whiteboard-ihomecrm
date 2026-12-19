@@ -379,7 +379,7 @@ const BuildingDetailPage = () => {
             <CardContent>
               <QueryRegion label="phòng của tòa nhà" queries={[roomsQuery]} skeleton="table" rows={5}>
               {rooms && rooms.length > 0 ? (
-                <Table>
+                <Table phoneCards>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Tên căn hộ</TableHead>
@@ -430,7 +430,7 @@ const BuildingDetailPage = () => {
             <CardContent>
               <QueryRegion label="hợp đồng của tòa nhà" queries={[contractsQuery]} skeleton="table" rows={5}>
               {contracts.length > 0 ? (
-                <Table>
+                <Table phoneCards>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Mã HĐ</TableHead>
@@ -487,7 +487,7 @@ const BuildingDetailPage = () => {
             <CardContent>
               <QueryRegion label="hóa đơn của tòa nhà" queries={roomsQuery.data?.length===0?[roomsQuery]:[roomsQuery,invoicesQuery]} skeleton="table" rows={5}>
               {invoices.length > 0 ? (
-                <Table>
+                <Table phoneCards>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Mã hóa đơn</TableHead>

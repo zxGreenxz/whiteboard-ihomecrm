@@ -86,7 +86,7 @@ export default function DepositsReport() {
           <span className="text-foreground font-medium">Danh sách tiền cọc</span>
         </div>
 
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="crm-filters flex flex-wrap items-end gap-3">
           <SearchableSelect
             value={statusFilter}
             onValueChange={v=>{setStatusFilter(v);setPage(1);}}
@@ -113,7 +113,7 @@ export default function DepositsReport() {
         <div className="text-base font-semibold">{statusFilter==='all'?'Tiền cọc đang giữ':'Tổng theo phân loại'} · {formatCurrency(total)}</div>
 
         <div className="rounded-md border">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Tòa nhà</TableHead>
@@ -154,7 +154,7 @@ export default function DepositsReport() {
           </Table>
         </div>
 
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
+        <div className="crm-pager flex items-center justify-between text-sm text-muted-foreground">
           <div className="flex items-center gap-2">
             <span>Số bản ghi</span>
             <Select value={String(pageSize)} onValueChange={(v) => { setPageSize(parseInt(v, 10)); setPage(1); }}>
@@ -172,7 +172,7 @@ export default function DepositsReport() {
           <Button variant="outline" disabled={page*pageSize>=totalCount} onClick={()=>setPage(page+1)}>Trang sau</Button>
           <div>
             {totalCount === 0
-              ? "1 - 0 trên tổng số 0 bản ghi"
+              ? "0 bản ghi"
               : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, totalCount)} trên tổng số ${totalCount} bản ghi`}
           </div>
         </div>

@@ -232,7 +232,7 @@ export function CamerasTab({ site, controller }: {
         <p className="p-4 text-sm">Theo lần kiểm tra chỉ ghi nhận thay đổi đã quan sát. Luồng sự kiện ghi nhận thông báo đầu ghi gửi đến; không đảm bảo lấy lại mọi sự kiện trong thời gian mất kết nối.</p>
         {eventsQuery.isPending ? <LoadingState label="lịch sử camera" variant="table" rows={3} /> : null}
         {eventsQuery.isError ? <CameraError error={eventsQuery.error} retry={() => void eventsQuery.refetch()} /> : null}
-        {cameras.events.length > 0 ? <Table>
+        {cameras.events.length > 0 ? <Table phoneCards>
           <TableCaption className="sr-only">Lịch sử sự kiện camera của tòa nhà</TableCaption>
           <TableHeader><TableRow><TableHead scope="col">Thời điểm ghi nhận</TableHead><TableHead scope="col">Thiết bị</TableHead><TableHead scope="col">Sự kiện</TableHead></TableRow></TableHeader>
           <TableBody>{cameras.events.map((event) => <TableRow key={event.id}>

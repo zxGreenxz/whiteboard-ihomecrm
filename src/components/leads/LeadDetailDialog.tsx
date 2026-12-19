@@ -40,7 +40,7 @@ export function LeadDetailDialog({ open, onOpenChange, lead }: LeadDetailDialogP
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh]">
+      <DialogContent className="max-w-3xl max-h-[90vh] max-md:max-h-[92dvh] max-md:overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-3">
             Chi tiết khách hẹn: {lead.customer_name}
@@ -51,7 +51,7 @@ export function LeadDetailDialog({ open, onOpenChange, lead }: LeadDetailDialogP
         <ScrollArea className="max-h-[calc(90vh-120px)] pr-4">
           <div className="space-y-6">
             {/* Thông tin cơ bản */}
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-3">
                 {lead.phone && (
                   <div className="flex items-center gap-2 text-sm">

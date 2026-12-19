@@ -134,7 +134,7 @@ function TemplateList({ templateType, onEdit, onDelete }: TemplateListProps) {
       {/* Table */}
       <Card>
         <CardContent className="p-0">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[120px]">Mã</TableHead>
@@ -268,22 +268,22 @@ const TemplatesPage = () => {
 
   return (
     <MainLayout>
-      <div className="container mx-auto p-6 max-w-7xl">
+      <div className="container mx-auto max-md:p-0 md:p-6 max-w-7xl">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-6 max-md:flex-col max-md:items-stretch max-md:gap-3">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-lg bg-purple-100 flex items-center justify-center">
+            <div className="h-10 w-10 rounded-lg bg-purple-100 hidden md:flex items-center justify-center">
               <FileText className="h-5 w-5 text-purple-600" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold">Mẫu biểu</h1>
+              <h1 className="max-md:sr-only text-2xl font-bold">Mẫu biểu</h1>
               <p className="text-sm text-muted-foreground">
                 Quản lý 6 loại mẫu biểu: chữ ký, hợp đồng, biên bản, hóa đơn, thu chi
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="crm-actions flex items-center gap-2">
             <Button
               variant="outline"
               onClick={() => setCodesDialogOpen(true)}
@@ -303,7 +303,7 @@ const TemplatesPage = () => {
 
         {/* Tabs for 6 template types */}
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TemplateType)}>
-          <TabsList className="mb-4 flex flex-wrap h-auto gap-1">
+          <TabsList className="mb-4 flex flex-wrap h-auto gap-1 max-md:grid max-md:grid-cols-2">
             {TEMPLATE_TYPES.map((type) => (
               <TabsTrigger key={type} value={type} className="flex items-center gap-1.5">
                 {TAB_ICONS[type]}

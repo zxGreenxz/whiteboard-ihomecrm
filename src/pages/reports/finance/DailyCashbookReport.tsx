@@ -102,7 +102,7 @@ export default function DailyCashbookReport() {
           <span className="text-foreground font-medium">Tài khoản theo ngày</span>
         </div>
 
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="crm-filters flex flex-wrap items-end gap-3">
           <SearchableSelect
             value={buildingId}
             onValueChange={setBuildingId}
@@ -130,7 +130,7 @@ export default function DailyCashbookReport() {
 
         <QueryRegion label="sổ quỹ theo ngày" queries={[cashFlowByDayQuery, cashBookSummaryQuery, buildingsQuery, accountsQuery]} skeleton="table" rows={8}>
         <div className="rounded-md border bg-card">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40">
                 <TableHead className="border-r font-semibold">Ngày</TableHead>
@@ -184,7 +184,7 @@ export default function DailyCashbookReport() {
 
         {!isLoading && rows.length > 0 && (
           <div className="text-right text-sm text-muted-foreground">
-            1 - {rows.length} trên tổng số {rows.length} bản ghi
+            {rows.length === 0 ? "0 bản ghi" : `1 - ${rows.length} trên tổng số ${rows.length} bản ghi`}
           </div>
         )}
       </QueryRegion>

@@ -228,7 +228,7 @@ const AssetsPage = () => {
       icon={Package}
     >
       {/* Action Buttons */}
-      <div className="flex justify-end gap-2 mb-6">
+      <div className="crm-actions flex justify-end gap-2 mb-6">
         {canUse(perms, "assets", "move") && (
           <Button variant="outline" size="sm" onClick={() => setMovementDialogOpen(true)}>
             <ArrowRightLeft className="w-4 h-4 mr-2" />
@@ -269,7 +269,7 @@ const AssetsPage = () => {
 
       {/* Tabs: Danh sách, Lịch sử di chuyển, Lịch sử sửa chữa */}
       <Tabs defaultValue="list" className="space-y-4">
-        <TabsList>
+        <TabsList className="max-md:grid max-md:grid-cols-3">
           <TabsTrigger value="list">Danh sách tài sản</TabsTrigger>
           <TabsTrigger value="movements">Lịch sử di chuyển</TabsTrigger>
           <TabsTrigger value="maintenance">Lịch sử sửa chữa</TabsTrigger>
@@ -278,8 +278,8 @@ const AssetsPage = () => {
         {/* Tab: Danh sách tài sản */}
         <TabsContent value="list" className="space-y-4">
           {/* Filters */}
-          <div className="flex flex-wrap gap-4">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-wrap gap-4 max-md:grid max-md:grid-cols-2 max-md:gap-2">
+            <div className="relative flex-1 min-w-[200px] max-md:col-span-2">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
               <Input
                 placeholder="Tìm kiếm theo tên, mã, loại..."
@@ -291,7 +291,7 @@ const AssetsPage = () => {
             <SearchableSelect
               value={buildingFilter}
               onValueChange={(val) => { setBuildingFilter(val); setRoomFilter("ALL"); }}
-              className="w-[180px]"
+              className="w-full md:w-[180px]"
               disabled={buildingsLoading}
               placeholder={buildingsLoading ? <InlineSkeleton label="danh sách toà nhà" width="6rem" /> : "Toà nhà"}
               options={[
@@ -302,7 +302,7 @@ const AssetsPage = () => {
             <SearchableSelect
               value={roomFilter}
               onValueChange={setRoomFilter}
-              className="w-[180px]"
+              className="w-full md:w-[180px]"
               disabled={roomsLoading}
               placeholder={roomsLoading ? <InlineSkeleton label="danh sách căn hộ" width="6rem" /> : "Căn hộ"}
               options={[
@@ -313,7 +313,7 @@ const AssetsPage = () => {
             <SearchableSelect
               value={categoryFilter}
               onValueChange={setCategoryFilter}
-              className="w-[180px]"
+              className="w-full md:w-[180px]"
               disabled={categoriesLoading}
               placeholder={categoriesLoading ? <InlineSkeleton label="loại tài sản" width="6rem" /> : "Loại tài sản"}
               options={[
@@ -324,7 +324,7 @@ const AssetsPage = () => {
             <SearchableSelect
               value={conditionFilter}
               onValueChange={setConditionFilter}
-              className="w-[160px]"
+              className="w-full md:w-[160px]"
               placeholder="Tình trạng"
               options={[
                 { value: 'ALL', label: 'Tất cả' },
@@ -339,7 +339,7 @@ const AssetsPage = () => {
           {/* Assets Table — ảo hoá từ 50 dòng (VirtualTable) */}
           <QueryRegion label="danh sách tài sản" queries={[assetsQuery]} skeleton="table" rows={8}>
           <Card>
-            <VirtualTable
+            <VirtualTable phoneCards
               rows={filteredAssets}
               header={
                 <TableRow>
@@ -376,9 +376,9 @@ const AssetsPage = () => {
             <CardHeader>
               <CardTitle className="text-lg">Lịch sử di chuyển tài sản</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="max-md:p-3 max-md:pt-0">
               <QueryRegion label="lịch sử di chuyển tài sản" queries={[movementsQuery]} skeleton="table" rows={5}>
-              <VirtualTable
+              <VirtualTable phoneCards
                 rows={movements}
                 header={
                   <TableRow>
@@ -412,9 +412,9 @@ const AssetsPage = () => {
             <CardHeader>
               <CardTitle className="text-lg">Lịch sử sửa chữa tài sản</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="max-md:p-3 max-md:pt-0">
               <QueryRegion label="lịch sử sửa chữa tài sản" queries={[maintenanceQuery]} skeleton="table" rows={5}>
-              <VirtualTable
+              <VirtualTable phoneCards
                 rows={maintenanceRecords}
                 header={
                   <TableRow>
@@ -465,14 +465,14 @@ function AssetSummaryCards({ summary }: { summary: { total: number; value: strin
     { key: 'bad', title: 'Hỏng / Kém', cls: 'text-red-600', value: summary?.bad },
   ] as const;
   return (
-    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-4">
       {items.map((item) => (
         <Card key={item.key}>
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-2 max-md:p-3 max-md:pb-1">
             <CardTitle className="text-sm font-medium text-muted-foreground">{item.title}</CardTitle>
           </CardHeader>
-          <CardContent>
-            <div className={`text-2xl font-bold ${item.cls}`}>
+          <CardContent className="max-md:p-3 max-md:pt-0">
+            <div className={`text-lg md:text-2xl font-bold [overflow-wrap:anywhere] ${item.cls}`}>
               {summary ? item.value : <InlineSkeleton label={item.title.toLowerCase()} width={item.key === 'value' ? '7rem' : '2.5rem'} />}
             </div>
           </CardContent>

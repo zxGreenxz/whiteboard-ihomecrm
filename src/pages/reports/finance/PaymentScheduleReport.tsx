@@ -84,7 +84,7 @@ export default function PaymentScheduleReport() {
           <span className="text-foreground font-medium">Lịch thanh toán</span>
         </div>
 
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="crm-filters flex flex-wrap items-end gap-3">
           <BuildingFilterSelect
             value={buildingIds}
             onChange={(ids) => {
@@ -126,7 +126,7 @@ export default function PaymentScheduleReport() {
 
         <QueryRegion label="lịch thanh toán" queries={[paymentScheduleReportQuery]} skeleton="table" rows={8}>
         <div className="rounded-md border">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Tòa nhà</TableHead>
@@ -166,7 +166,7 @@ export default function PaymentScheduleReport() {
           </Table>
         </div>
 
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
+        <div className="crm-pager flex items-center justify-between text-sm text-muted-foreground">
           <div className="flex items-center gap-2">
             <span>Số bản ghi</span>
             <Select value={String(pageSize)} onValueChange={(v) => { setPageSize(parseInt(v, 10)); setPage(1); }}>
@@ -182,7 +182,7 @@ export default function PaymentScheduleReport() {
           </div>
           <div>
             {totalCount === 0
-              ? "1 - 0 trên tổng số 0 bản ghi"
+              ? "0 bản ghi"
               : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, totalCount)} trên tổng số ${totalCount} bản ghi`}
           </div>
         </div>

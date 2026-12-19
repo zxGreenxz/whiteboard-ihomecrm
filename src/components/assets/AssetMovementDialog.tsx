@@ -89,7 +89,7 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
 
   return (
     <Dialog open={open} onOpenChange={value=>{if(!form.formState.isSubmitting)onOpenChange(value);}}>
-      <DialogContent aria-describedby={undefined} className="max-w-2xl">
+      <DialogContent aria-describedby={undefined} className="max-w-2xl max-md:max-h-[92dvh] max-md:overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Di chuyển tài sản</DialogTitle>
           <DialogDescription>Ghi nhận di chuyển tài sản giữa các căn hộ</DialogDescription>
@@ -125,7 +125,7 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
               )}
             />
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <FormField
                 control={form.control}
                 name="from_room_id"
@@ -177,7 +177,7 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <FormField
                 control={form.control}
                 name="quantity"

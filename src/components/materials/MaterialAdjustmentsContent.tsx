@@ -68,10 +68,10 @@ export default function MaterialAdjustmentsContent() {
       <Card>
         <CardContent className="p-0">
           <QueryRegion label="danh sách phiếu kiểm kê vật tư" queries={[adjustmentsQuery]} skeleton="table" rows={6}>
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-8" />
+                <TableHead data-label="Chi tiết" className="w-8" />
                 <TableHead>Mã phiếu</TableHead>
                 <TableHead>Ngày</TableHead>
                 <TableHead>Loại</TableHead>
@@ -157,7 +157,7 @@ export default function MaterialAdjustmentsContent() {
                               Chi tiết
                             </div>
                             <div className="overflow-x-auto border rounded bg-background">
-                              <Table>
+                              <Table phoneCards>
                                 <TableHeader>
                                   <TableRow>
                                     <TableHead>Vật tư</TableHead>

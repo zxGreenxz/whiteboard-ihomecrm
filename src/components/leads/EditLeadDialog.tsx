@@ -165,7 +165,7 @@ export function EditLeadDialog({ open, onOpenChange, lead }: EditLeadDialogProps
   return (
     <>
       <Dialog open={open} onOpenChange={next=>{if(!busy.current && !updateLead.isPending)onOpenChange(next);}}>
-        <DialogContent className="max-w-2xl max-h-[90vh]">
+        <DialogContent className="max-w-2xl max-h-[90vh] max-md:max-h-[92dvh] max-md:overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Chỉnh sửa khách hẹn</DialogTitle>
             <DialogDescription>
@@ -180,7 +180,7 @@ export function EditLeadDialog({ open, onOpenChange, lead }: EditLeadDialogProps
               {sourceBlocked && <div role="alert" className="text-destructive">Chưa tải đủ toà nhà hoặc căn hộ. <Button type="button" variant="outline" onClick={()=>{void buildingsQuery.refetch();void roomsQuery.refetch();}}>Tải lại dữ liệu</Button></div>}
               <fieldset disabled={updateLead.isPending || sourceBlocked} className="space-y-4">
                 {/* Tên & SĐT */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FormField
                     control={form.control}
                     name="customer_name"
@@ -226,7 +226,7 @@ export function EditLeadDialog({ open, onOpenChange, lead }: EditLeadDialogProps
                 />
 
                 {/* Nguồn & Trạng thái */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FormField
                     control={form.control}
                     name="source"
@@ -281,7 +281,7 @@ export function EditLeadDialog({ open, onOpenChange, lead }: EditLeadDialogProps
                 </div>
 
                 {/* Toà nhà & Căn hộ quan tâm */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FormField
                     control={form.control}
                     name="building_id"
@@ -349,7 +349,7 @@ export function EditLeadDialog({ open, onOpenChange, lead }: EditLeadDialogProps
                 />
 
                 {/* Người giới thiệu / CTV / Người tìm khách */}
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <FormField
                     control={form.control}
                     name="referrer_name"

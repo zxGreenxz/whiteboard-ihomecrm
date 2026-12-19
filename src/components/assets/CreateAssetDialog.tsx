@@ -124,7 +124,7 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
 
   return (
     <Dialog open={open} onOpenChange={value=>{if(!form.formState.isSubmitting)onOpenChange(value);}}>
-      <DialogContent aria-describedby={undefined} className="max-w-2xl max-h-[90vh]">
+      <DialogContent aria-describedby={undefined} className="max-w-2xl max-h-[90vh] max-md:max-h-[92dvh] max-md:overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Tạo tài sản mới</DialogTitle>
           <DialogDescription>Thêm tài sản vào kho</DialogDescription>
@@ -135,7 +135,7 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
               {form.formState.errors.root?.server?.message && <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.server.message}</p>}
               {sourceBlocked && <div role="alert" className="rounded border border-destructive p-3 text-sm">Chưa tải đủ dữ liệu tài sản. Tải lại trước khi lưu.<Button type="button" variant="outline" onClick={()=>{for(const query of sources)void query.refetch();}}>Tải lại dữ liệu</Button></div>}
             <fieldset disabled={sourceBlocked || form.formState.isSubmitting} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <FormField control={form.control} name="code" render={({ field }) => (
                   <FormItem><FormLabel>Mã tài sản</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                 )} />
@@ -143,7 +143,7 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
                   <FormItem><FormLabel>Tên tài sản *</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                 )} />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <FormField control={form.control} name="category_id" render={({ field }) => (
                   <FormItem><FormLabel>Loại tài sản *</FormLabel><Select onValueChange={field.onChange} value={field.value}><FormControl><SelectTrigger><SelectValue placeholder="Chọn loại" /></SelectTrigger></FormControl><SelectContent>{categories.map((cat) => (<SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>))}</SelectContent></Select><FormMessage /></FormItem>
                 )} />
@@ -151,7 +151,7 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
                   <FormItem><FormLabel>Nhà cung cấp</FormLabel><Select onValueChange={field.onChange} value={field.value}><FormControl><SelectTrigger><SelectValue placeholder="Chọn NCC" /></SelectTrigger></FormControl><SelectContent>{suppliers.map((sup) => (<SelectItem key={sup.id} value={sup.id}>{sup.name}</SelectItem>))}</SelectContent></Select><FormMessage /></FormItem>
                 )} />
               </div>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <FormField control={form.control} name="quantity" render={({ field }) => (
                   <FormItem><FormLabel>Số lượng *</FormLabel><FormControl><NumberInput min={1} value={field.value} onChange={(v) => field.onChange(v || 1)} onBlur={field.onBlur} name={field.name} /></FormControl><FormMessage /></FormItem>
                 )} />
@@ -165,7 +165,7 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
               <FormField control={form.control} name="purchase_date" render={({ field }) => (
                 <FormItem><FormLabel>Ngày mua</FormLabel><FormControl><DateInput value={field.value || ''} onChange={field.onChange} onBlur={field.onBlur} name={field.name} /></FormControl><FormMessage /></FormItem>
               )} />
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <FormField control={form.control} name="building_id" render={({ field }) => (
                   <FormItem><FormLabel>Tòa nhà</FormLabel><Select onValueChange={field.onChange} value={field.value}><FormControl><SelectTrigger><SelectValue placeholder="Chọn tòa nhà" /></SelectTrigger></FormControl><SelectContent>{buildings.map((b) => (<SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>))}</SelectContent></Select><FormMessage /></FormItem>
                 )} />

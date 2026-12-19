@@ -300,7 +300,7 @@ function TopRoomsSection({ f }: { f: PraFilters }) {
 function RoomsTable({ rows }: { rows: PraTopRoomRow[] }) {
   return (
     <div className="max-h-[420px] overflow-auto">
-      <Table>
+      <Table phoneCards>
         <TableHeader>
           <TableRow>
             <TableHead>Phòng</TableHead>
@@ -420,7 +420,7 @@ function ByTokenSection({ f }: { f: PraFilters }) {
         action={<ExportButtons data={exportRows} filename={`thong-ke-link-${f.start}_${f.end}`} />}
       >
         <div className="max-h-[420px] overflow-auto">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Link chia sẻ</TableHead>

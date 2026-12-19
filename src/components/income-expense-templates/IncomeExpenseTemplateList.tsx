@@ -53,7 +53,7 @@ const IncomeExpenseTemplateList = ({
 
   return (
     <div className="bg-white rounded-lg border">
-      <Table>
+      <Table phoneCards>
         <TableHeader>
           <TableRow>
             <TableHead>Mã</TableHead>

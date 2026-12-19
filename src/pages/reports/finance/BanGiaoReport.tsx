@@ -118,7 +118,7 @@ export default function BanGiaoReport() {
 
         {/* Bảng theo sổ */}
         <div className="rounded-md border bg-card overflow-x-auto">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40">
                 <TableHead className="border-r font-semibold">Sổ quỹ</TableHead>
@@ -190,7 +190,7 @@ export default function BanGiaoReport() {
             {sessions.length === 0 ? (
               <p className="text-sm text-muted-foreground py-2">Chưa có phiên bàn giao nào hoàn tất trong kỳ.</p>
             ) : (
-              <Table>
+              <Table phoneCards>
                 <TableHeader>
                   <TableRow className="bg-muted/40 hover:bg-muted/40">
                     <TableHead className="border-r font-semibold">Mã</TableHead>

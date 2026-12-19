@@ -105,6 +105,17 @@ describe('CCCDQrUpload', () => {
     vi.unstubAllGlobals();
   });
 
+  it('mở bộ chọn ảnh bằng Enter và Space, bỏ qua phím được giữ', () => {
+    render(<CCCDQrUpload onParsed={vi.fn()} />);
+    const zone = screen.getByTestId('cccd-qr-zone');
+    const open = vi.spyOn(screen.getByTestId('cccd-qr-file-input'), 'click').mockImplementation(() => {});
+    fireEvent.keyDown(zone, { key: 'Enter' });
+    fireEvent.keyDown(zone, { key: ' ' });
+    fireEvent.keyDown(zone, { key: ' ', repeat: true });
+    fireEvent.keyDown(zone, { key: 'Tab' });
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
   it('uses the shared scanner and reports a successful autofill', async () => {
     const onParsed = vi.fn();
     render(<CCCDQrUpload onParsed={onParsed} />);

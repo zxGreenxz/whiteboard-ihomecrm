@@ -1,0 +1,94 @@
+/* Danh sách phẳng đã chọn chế độ thẻ. Bảng so sánh nhiều kỳ giữ nguyên cột. */
+@media screen and (max-width: 767px) {
+  table[data-phone-cards],
+  [data-phone-cards] > tbody {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* Giữ tiêu đề cho trình đọc màn hình, luôn hiện điều khiển chọn / sắp xếp. */
+  [data-phone-cards] > thead:not(:has(button, input, a, [role="button"])),
+  [data-phone-cards] > thead > tr > th:not(:has(button, input, a, [role="button"])) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  [data-phone-cards] > thead,
+  [data-phone-cards] > thead > tr {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  [data-phone-cards] > thead th:has([role="checkbox"]) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: auto;
+  }
+
+  [data-phone-cards] > tbody > tr:not([aria-hidden="true"]) {
+    display: block;
+    padding: 6px 12px;
+    border: 1px solid hsl(var(--border));
+    border-radius: 14px;
+    background-color: hsl(var(--card));
+  }
+
+  [data-phone-cards] > tbody > tr + tr:not([aria-hidden="true"]) { margin-top: 10px; }
+  [data-phone-cards] > tbody > tr[data-state="selected"] { background-color: hsl(var(--accent)); }
+
+  [data-phone-cards] > tbody > tr:not([aria-hidden="true"]) > :is(td, th) {
+    display: flow-root;
+    max-width: none;
+    width: auto;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+    padding: 8px 0;
+    border: 0;
+    line-height: 1.45;
+  }
+
+  [data-phone-cards] > tbody > tr > [data-label] { text-align: right; }
+  [data-phone-cards] > tbody > tr > [data-label]:has(input, [role="combobox"])::before {
+    float: none;
+    display: block;
+    max-width: none;
+    margin: 0 0 4px;
+  }
+  [data-phone-cards] > tbody > tr > [data-label] > :is(input, [role="combobox"]) {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  [data-phone-cards] > tbody > tr > [data-label]::before {
+    content: attr(data-label);
+    float: left;
+    max-width: 45%;
+    margin-right: 8px;
+    color: hsl(var(--muted-foreground));
+    font: 500 0.8125rem/1.5 system-ui, sans-serif;
+    text-align: left;
+  }
+
+  [data-phone-cards] > tbody > tr > [data-label] > .flex { flex-wrap: wrap; justify-content: flex-end; }
+  [data-phone-cards] > tbody > tr > [data-label] > .flex-col { align-items: flex-end; }
+  [data-phone-cards] > tbody > tr > [data-label] button:not([role]) {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  [data-phone-cards] [role="checkbox"] {
+    min-width: 24px;
+    min-height: 24px;
+  }
+}

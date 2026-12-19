@@ -584,7 +584,7 @@ const GeneralSettingsPage = () => {
   if (isLoading) {
     return (
       <MainLayout>
-        <div className="container mx-auto p-6 max-w-4xl">
+        <div className="container mx-auto max-md:p-0 md:p-6 max-w-4xl">
           {pageHeader}
           <LoadingState
             label="cài đặt"
@@ -601,7 +601,7 @@ const GeneralSettingsPage = () => {
 
   return (
     <MainLayout>
-      <div className="container mx-auto p-6 max-w-4xl">
+      <div className="container mx-auto max-md:p-0 md:p-6 max-w-4xl">
         {/* Header */}
         {pageHeader}
 

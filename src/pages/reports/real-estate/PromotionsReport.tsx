@@ -53,7 +53,7 @@ export default function PromotionsReport() {
   })) || [];
 
   const filters = (
-    <div className="flex flex-wrap gap-4">
+    <div className="crm-filters flex flex-wrap gap-4">
       <div className="w-[200px]">
         <SearchableSelect
           value={buildingId || "all"}
@@ -88,7 +88,7 @@ export default function PromotionsReport() {
               <div className="space-y-2">{[1, 2, 3].map(i => (<Skeleton key={i} className="h-12 w-full" />))}</div>
             ) : promotions && promotions.length > 0 ? (
               <div className="rounded-md border">
-                <Table>
+                <Table phoneCards>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Mã HĐ</TableHead>

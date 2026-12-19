@@ -289,7 +289,10 @@ export default function ImageUploadZone({
           ) : (
             <div className="flex flex-col items-center gap-1 text-muted-foreground">
               <ImageIcon className="h-6 w-6" />
-              <span className="text-xs text-center px-2">
+              <span className="text-xs text-center px-2 md:hidden">
+                {allowRoomVideo ? 'Chọn ảnh hoặc video MP4 (tối đa 32 MB/video)' : multiple ? 'Chọn nhiều ảnh' : 'Chọn ảnh'}
+              </span>
+              <span className="hidden md:inline text-xs text-center px-2">
                 {multiple
                   ? (allowRoomVideo ? 'Chọn ảnh hoặc video MP4 (tối đa 32 MB/video)' : 'Kéo thả, click hoặc Ctrl+V để tải nhiều ảnh')
                   : 'Kéo thả, click hoặc Ctrl+V để tải ảnh'}

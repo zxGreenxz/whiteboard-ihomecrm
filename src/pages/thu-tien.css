@@ -1345,5 +1345,28 @@
   z-index: 110;
 }
 @media (max-width: 1023px) {
-  .tt-stage .tt-batch-bar { top: 8px; right: 10px; }
+  /* Khi được sinh phiếu, dành một hàng riêng thay vì đè ô kỳ và nút đóng. */
+  .tt-stage:has(> .tt-batch-bar):not(.cs-full) {
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  .tt-stage .tt-batch-bar {
+    position: static;
+    z-index: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: min(100%, var(--app-w));
+    margin-inline: auto;
+    padding: 8px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .tt-batch-bar button { min-height: 40px; }
+  .tt-stage:has(> .tt-batch-bar):not(.cs-full) > .tt-phone-col { min-height: 0; }
+  .tt-stage:has(> .tt-batch-bar):not(.cs-full) > .tt-phone-col > .tt-page {
+    min-height: 0;
+    height: 100%;
+  }
 }

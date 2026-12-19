@@ -16,6 +16,8 @@
   },
   "include": [],
   "files": [
+    "src/components/ui/usePhoneCards.ts",
+    "src/components/layout/routeLabels.ts",
     "src/lib/dayWork.ts",
     "src/lib/teamWork.ts",
     "src/lib/__tests__/teamWork.test.ts",

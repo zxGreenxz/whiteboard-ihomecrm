@@ -8,7 +8,7 @@ export function InterfacesTab({ site, isDemo = true }: { site: NetworkBuilding; 
   return (
     <section className="nc-panel">
       <div className="nc-panel-heading"><div><p className="nc-eyebrow">MikroTik</p><h3>Cổng giao tiếp</h3></div><span>WAN/uplink được bảo vệ khỏi thao tác ghi</span></div>
-      <Table>
+      <Table phoneCards>
         <TableCaption className="sr-only">Trạng thái và lưu lượng từng cổng MikroTik</TableCaption>
         <TableHeader><TableRow><TableHead scope="col">Cổng</TableHead><TableHead scope="col">Vai trò</TableHead><TableHead scope="col">Link</TableHead><TableHead scope="col">RX / TX</TableHead><TableHead scope="col">Sử dụng</TableHead><TableHead scope="col">Error / Discard</TableHead><TableHead scope="col">Bảo vệ</TableHead></TableRow></TableHeader>
         <TableBody>{site.interfaces.map((item) => (

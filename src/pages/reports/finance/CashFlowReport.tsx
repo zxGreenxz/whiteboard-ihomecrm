@@ -135,7 +135,7 @@ export default function CashFlowReport() {
           <span className="text-foreground font-medium">Dòng tiền</span>
         </div>
 
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="crm-filters flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">Năm</span>
             <SearchableSelect
@@ -231,6 +231,9 @@ export default function CashFlowReport() {
           </div>
           {/* 10 cột (thêm "Trong đó: chi chia LN") ⇒ thu padding ngang để bảng vừa khung 1440, không phải cuộn ngang
               mới thấy cột "Chênh lệch" theo tháng (đo 16/11/2026: 1167px trong khung 1126px). Chỉ đổi khoảng cách. */}
+          <p className="px-3 pb-2 text-sm text-muted-foreground md:hidden">
+            Vuốt ngang để đối chiếu số liệu theo quý và theo tháng.
+          </p>
           <Table className={showProfitPayout ? "[&_th]:px-2 [&_td]:px-2" : undefined}>
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40">

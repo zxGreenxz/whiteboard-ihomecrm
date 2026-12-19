@@ -323,7 +323,7 @@ export function OverviewTab({ filters }: Props) {
         height={200}
       >
         <div className="overflow-x-auto -mx-6 px-6">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Toà nhà</TableHead>
