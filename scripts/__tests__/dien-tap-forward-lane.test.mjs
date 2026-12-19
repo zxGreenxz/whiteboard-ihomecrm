@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { workAIFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong } from "../dien-tap-forward-lane.mjs";
+import { lifecycleFixture, workAIFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong } from "../dien-tap-forward-lane.mjs";
 
 const CUTOFF = "20260805120000";
 
@@ -34,6 +34,45 @@ describe("current lifecycle scheduler environment expectation", () => {
     const result = doiChieuKyVong([{ ten: name, ok: true, stderr: "" }], expected);
     expect(result.dat).toBe(false);
     expect(result.dong[0].trangThai).toBe("LECH");
+  });
+});
+
+describe("khôi phục nhắc việc sau khi có công thức nợ", () => {
+  const name = "20261021171251_nhac_viec_server_lifecycle_v1.sql";
+  const invoice = "20261021183549_invoice_effective_outstanding_v1.sql";
+  const read = file => readFileSync(new URL("../../supabase/" + file, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const source = read("migrations/" + name);
+  const formula = read("migrations/" + invoice);
+  const ledger = JSON.parse(read("baseline/forward-lane-expectations.json")).expectations;
+  const stop = { ten: name, ok: false, stderr: "ERROR: nhac_viec_server_lifecycle_v1: cần công thức nợ chung 20261021183549_invoice_effective_outstanding_v1" };
+  const applied = { ten: invoice, ok: true, stderr: "" };
+  const results = [stop, applied];
+
+  it("giữ nguyên lần dừng, chạy lại nguyên SQL và xác nhận đúng hàm nhận thông báo", () => {
+    const input = lifecycleFixture(source.replaceAll("\n", "\r\n"), formula, results, ledger);
+    expect(input.startsWith(source)).toBe(true);
+    expect(input.slice(source.length)).toContain("55f995dbbcb3adcc9d0bbea92289bf49");
+    expect(input.slice(source.length)).toContain("app_private.lifecycle_family_event_v1(text)");
+    expect(doiChieuKyVong(results, { [name]: ledger[name] }).dat).toBe(true);
+  });
+
+  it("chặn khi một trong hai nguồn đã đổi hoặc sổ sai thông điệp", () => {
+    expect(() => lifecycleFixture(source + " ", formula, results, ledger)).toThrow(/nguồn/);
+    expect(() => lifecycleFixture(source, formula + " ", results, ledger)).toThrow(/nguồn/);
+    expect(() => lifecycleFixture(source, formula, results, {})).toThrow(/điểm dừng/);
+    const modified = { [name]: { ...ledger[name], thongDiep: "ERROR" } };
+    expect(() => lifecycleFixture(source, formula, results, modified)).toThrow(/điểm dừng/);
+  });
+
+  it.each([
+    ["thiếu lần dừng", [applied]],
+    ["chạy sạch bất ngờ", [{ ...stop, ok: true }, applied]],
+    ["dừng sai lỗi", [{ ...stop, stderr: "ERROR: thiếu bảng" }, applied]],
+    ["thiếu công thức", [stop]],
+    ["sai thứ tự", [applied, stop]],
+    ["công thức thất bại", [stop, { ...applied, ok: false }]],
+  ])("chặn khi %s", (_, measured) => {
+    expect(() => lifecycleFixture(source, formula, measured, ledger)).toThrow(/điểm dừng/);
   });
 });
 
