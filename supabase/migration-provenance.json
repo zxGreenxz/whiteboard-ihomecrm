@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-19T01:19:05.680Z",
+  "generatedAt": "2026-12-19T01:28:47.974Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1052,
-    "unknown": 85,
+    "ledger-applied": 1053,
+    "unknown": 84,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15633,12 +15633,9 @@
       "name": "zalo_cap_nhat_tung_tin_phong",
       "scheme": "timestamp14",
       "sha256": "e45315b229a907e18c700413baa7432883116523cfdbb47cbc25c454d456c13c",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.zalo_check_retained_parts",
-        "index:app_private.zalo_sale_replacement_key_idx",
-        "trigger:public.zalo_send_queue.zalo_check_retained_parts"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T01:28:36.967Z|bien-nhan-backup"
       ]
     },
     {
