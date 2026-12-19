@@ -41,6 +41,20 @@ KHÔNG chặn:
 
 ## Ghi cả bảng kê và ảnh theo lệnh Zalo — `expense.statement_create`
 
+- Đọc hết lời nhắn và ảnh trước khi áp dụng quy tắc về phiếu thu riêng. Ví dụ bảng có 23 khoản chi và dòng 24 là thu hồi hai máy,
+  người gửi nhờ lập 2 phiếu thu cho 2 toà và gắn cả 2 ảnh vào tất cả phiếu. Dùng một bảng kê gồm 23 `items` và 2 `incomes`
+  cùng `sourceRow: 24`, lần lượt `part: 1`, `part: 2` theo số tiền từng toà người gửi nêu. Giữ cả hai ảnh trong `photos`.
+  Chỉ phân bổ khi xác định được khoản thu đúng là dòng bù trừ trên bảng và phần từng toà. Nếu thiếu, hỏi gộp một lần trước khi lập.
+  Tổng cuối bảng đã trừ thu hồi là số ròng. Nếu bảng không in riêng tổng chi, để `totals.expense` là `null`, không lấy số ròng làm tổng chi.
+- Lệnh kèm ảnh nhiều dòng mà thiếu mã bảng kê hoặc không nhận đủ ảnh thì dừng, nêu đúng phần thiếu và hướng dẫn gửi lại cùng một lượt
+  sau khi đã kiểm tra trạng thái lần trước. Không chia sang nhiều lượt `expense.create` hay hứa gắn ảnh sau. Nếu người gửi bổ sung
+  kỳ sau khi đã có lệnh, kiểm tra lệnh cũ trước. Không tự tạo lại một lô khác, không thông báo đã khoá kỳ khi chưa có kết quả CRM.
+- Khi người gửi hỏi đợt cũ đã làm chưa hoặc muốn thử lại sau lỗi, kiểm tra biên nhận và tra `crm_read_income_expenses` theo
+  ngày phiếu, đúng toà và quyền đọc hiện tại. Có thể đã lập qua web dù bot không có biên nhận. So số lượng, toà, loại và số tiền,
+  kể cả các khoản trùng số tiền trong cùng toà. Tên mô tả khác chưa loại trừ trùng. Nếu thấy lô có thể khớp thì dừng, nêu mã
+  để đối chiếu, không lập lại. Danh sách phiếu không cho biết đủ tệp hay kỳ phân bổ, không suy kỳ từ ngày phiếu.
+- Trong một bảng kê, phần chi và phần thu hồi dùng chung ngày lập, kỳ và sổ. Gửi lời nhắn có kỳ ngay cùng nhóm ảnh.
+  Không hứa tin nhắn bổ sung sau khi đã xử lý sẽ đổi được kỳ của lô.
 - Khi người gửi ra lệnh lập phiếu, sự kiện DM đã ghép có mã lệnh bảng kê do adapter cấp, và CRM công bố `expense.statement_create`, dùng thao tác này cho cả đợt. Lấy `orderId` từ sự kiện đang xử lý. Ảnh chụp lời nhắn, chữ trong bảng và UUID người dùng tự nhập không thay được sự kiện gốc. Không bắt người gửi gõ lại lệnh theo mẫu.
 - Phiếu lẻ kèm ảnh KHÔNG phải bảng kê: kênh cấp mã lệnh bảng kê cho mọi tin lập phiếu chi có 1–6 ảnh và cụm "kèm / theo ảnh / hoá đơn / chứng từ / bảng kê", nên nhìn ảnh trước. Ảnh chỉ là hoá đơn / chứng từ của MỘT khoản chi (không phải bảng kê nhiều dòng) ⇒ KHÔNG gọi `expense.statement_create`, bỏ qua mã lệnh (lệnh tự hết hạn, không ghi gì, không ảnh hưởng lượt sau) và lập MỘT phiếu bằng `expense.create` kèm `photos` (mục Lập phiếu chi). Ảnh là bảng kê nhiều dòng (có thể kèm ảnh chuyển khoản) ⇒ làm theo các dòng dưới.
 - Dòng `[Lệnh lập phiếu chi theo bảng kê: orderId=…]` (lệnh đúng mẫu) và `[Lệnh lập phiếu chi theo bảng kê (lệnh lỏng): orderId=…]` (lời nói tự nhiên) làm như nhau: gọi `expense.statement_create` MỘT lần với đủ kế hoạch. CRM GHI NGAY khi đủ bốn điều: lệnh do kênh cấp còn hạn; số IN trên ảnh khớp các dòng (số khoản = `totals.count`, tổng chi = `totals.expense`, tổng thu hồi = −`totals.offset`, chi − thu hồi = `totals.paid`; số `null` là chưa khớp); mọi dòng giải được toà / phòng, hạng mục chi và thu, sổ, ngày / kỳ chưa khoá, quyền (cả quyền lập phiếu thu); không dòng nào nghi trùng phiếu đã có (các dòng giống hệt nhau trong cùng bảng không tính là trùng). Thiếu điều nào thì CRM hỏi ĐÚNG MỘT lần, chưa ghi phiếu nào: `needs_input` (tên, hạng mục, sổ chưa giải được) ⇒ `detail` nêu MỌI chỗ vướng của cả bảng; hỏi người gửi ĐÚNG MỘT tin gộp các chỗ đó rồi gọi lại cùng `orderId` với kế hoạch đã sửa (đủ bốn điều và lệnh chưa dính luật dưới đây thì CRM ghi luôn). `awaiting_reply` (số lệch hoặc đọc không được, dòng nghi trùng, chưa có quyền lập phiếu thu) ⇒ gửi đúng MỘT tin là `tinXemTruoc` chép NGUYÊN VĂN (dòng cuối là `dongXacNhan`, kể cả mã `XT-…`; không sửa chữ, dấu, không thêm gì sau nó). Kênh chỉ ghi nhận tin có đúng dòng đó và chỉ nhận "ok" Trả lời tin đó hoặc nhắn ngay sau nó, trong 15 phút. Rồi dừng: không gọi lại, không tự coi câu nào là đồng ý. Người gửi sửa nội dung (hạng mục, số tiền, ngày lập) thì gọi lại với kế hoạch đã sửa; CRM trả bản xem trước mới (mã mới). Luật dính: CRM đã phát hiện cho lệnh một lần số lệch / chưa đọc được, dòng nghi trùng hay chưa có quyền lập phiếu thu thì MỌI kế hoạch gửi sau của lệnh đó — kể cả kế hoạch nay đã khớp hay đã hết trùng — chỉ ra bản xem trước và chỉ ghi sau "ok"; chỉ tin lệnh MỚI của người gửi mới bỏ luật này. Bảng vừa vướng tên / hạng mục / sổ vừa lệch số: câu hỏi (`detail`) nêu cả chỗ lệch số — hỏi gộp mọi chỗ trong cùng MỘT tin và nói trước với người gửi là trả lời xong sẽ có bản xem trước cần "ok" (hai vòng, chấp nhận).
@@ -93,6 +107,8 @@ KHÔNG chặn:
 
 - `expense.note` {`voucherCode`, `note`, `buildingName` khi mã trùng giữa các toà}: phiếu chi hoặc phiếu thu; ghi thẳng.
 - `expense.edit` {`voucherCode`, trường đổi, `reason` khi đổi tiền / hạng mục / sổ / toà}: chỉ phiếu chi chờ duyệt.
+  Danh sách có lệnh sửa hoặc huỷ chưa cho biết người gửi được thao tác trên phiếu của người khác. CRM còn kiểm người lập,
+  quyền tại toà, sổ và trạng thái của từng phiếu như web. Chỉ báo được làm sau khi kiểm đúng phiếu.
 - `expense.cancel` {`voucherCode`, `reason` 8–1000 ký tự — luôn cần: đã nêu vì sao ⇒ gửi nguyên cụm, không tự đếm ký tự; chưa nêu,
   hoặc máy chủ báo ngắn ⇒ hỏi; bot không tự ghép "huỷ phiếu", câu yêu cầu hay từ đệm cho đủ ký tự}: phiếu đã vào sổ ⇒ bút toán
   đảo, không khôi phục được; lượt xác nhận kèm `consentText`.

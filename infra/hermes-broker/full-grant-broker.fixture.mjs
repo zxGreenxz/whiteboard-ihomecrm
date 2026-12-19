@@ -22,10 +22,10 @@ export const FULL_GRANT_ACTION = Object.freeze([...new Set([...HERMES_ACTION_CAP
 
 /** { broker, token, seen }: `t` đóng dependency scope khi test xong; `limits` như createBroker.
  * `actions` (Đợt 1 nền chung): lõi thao tác ghi dùng chung (action-runtime.mjs) + `actionKeys` cấp thêm cho kết nối;
- * `withoutAction`: khoá Action bỏ khỏi kết nối (vd khoá đang tắt ở registry production). */
-export function fullGrantBroker(t, limits = { maxResultBytes: 65_536 }, { actions, actionKeys = [], withoutAction = [] } = {}) {
+ * `withoutAction` / `withoutRead`: khoá ghi / đọc bỏ khỏi kết nối (vd khoá đang tắt ở registry production). */
+export function fullGrantBroker(t, limits = { maxResultBytes: 65_536 }, { actions, actionKeys = [], withoutAction = [], withoutRead = [] } = {}) {
   const scope = createDependencyScope(); t.after(() => scope.close());
-  const CONNECTION = fullGrantId('a'), read = [...FULL_GRANT_READ], seen = [];
+  const CONNECTION = fullGrantId('a'), read = FULL_GRANT_READ.filter(key => !withoutRead.includes(key)), seen = [];
   const action = [...new Set([...FULL_GRANT_ACTION, ...actionKeys])].filter(key => !withoutAction.includes(key));
   const identity = { row: { id: CONNECTION, assistantId: fullGrantId('b'), userId: fullGrantId('c'), organizationId: FULL_GRANT_ORGANIZATION,
     expiresAt: Date.now() + 600_000, epoch: 1, state: 'active', restrictions: { read, action } }, effective: { read, action }, isSuperadmin: false,

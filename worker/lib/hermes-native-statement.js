@@ -110,16 +110,51 @@ export function isDirectExpenseStatementOrder(text) {
 }
 
 // Đợt 3 (05/12/2026): "đường lỏng". Chữ người dùng có ý lập phiếu chi theo bảng kê / ảnh nhưng không khớp ngữ
-// pháp đóng ở trên chỉ được cấp lệnh CHỜ XÁC NHẬN (bản xem trước + tin «ok» do worker ghi nhận), không bao giờ ghi
-// thẳng. Mẫu tất định, so trên chữ đã gập dấu: cần (1) động từ lập / tạo / làm / ghi / nhập / lên, tối đa ba từ, rồi
+// pháp đóng ở trên đi qua draft. Từ Đợt 3a CRM có thể ghi ngay khi khớp nên chỉ nhận câu sai khiến rõ ràng.
+// Mẫu tất định, so trên chữ đã gập dấu: cần (1) động từ lập / tạo / làm / ghi / nhập / lên, tối đa ba từ, rồi
 // "phiếu chi"; (2) chỉ tới nguồn: "bảng kê", hoặc theo / kèm / gắn / đính / từ / trong + tối đa hai từ + ảnh / hình /
 // bảng / chứng từ; (3) không có dấu hỏi, ngoặc trích; phủ định / hoãn / điều kiện chỉ chặn khi tác động THẲNG lên động
 // từ lập ("đừng lập", "không cần lập", "chưa lập", "khoan lập", "nếu … thì lập"), hoặc là câu hoãn / huỷ ("đợi chút",
 // "thôi khỏi"). "dòng nào không rõ thì hỏi anh" không phải phủ định lệnh. Câu đúng ngữ pháp đóng cũng là có ý.
 const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/đ/g, 'd');
 const wordsOf = text => ' ' + fold(text).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+// Album không có bộ đếm Zalo vẫn phải khớp số ảnh người gửi nêu trong lệnh.
+export function statementPhotoCountIssue(text, count) {
+  const words = wordsOf(text);
+  for (const [, quantity] of words.matchAll(/ (?:kem|gan|theo|tu|dinh|trong) (?:ca )?([0-9]+|hai) (?:anh|hinh)(?= )/g)) {
+    if ((quantity === 'hai' ? 2 : Number(quantity)) !== count) return 'photo_count';
+  }
+  return null;
+}
+
 const INTENT_VERB = / (?:lap|tao|lam|ghi|nhap|len)(?: [a-z0-9]+){0,3} phieu chi /;
 const INTENT_SOURCE = / (?:bang ke|(?:theo|kem|gan|dinh kem|dinh|tu|trong)(?: [a-z0-9]+){0,2} (?:anh|hinh|bang|chung tu|hoa don)) /;
+// Người gửi ảnh thường gõ riêng "tạo phiếu chi hàng loạt", không nhắc lại chữ "ảnh".
+// Giới hạn cả câu, không nhận trích dẫn, lời kể, số tiền hay chỉ dẫn tách thu mơ hồ.
+// Bridge vẫn phải ghép đúng nhóm ảnh trực tiếp của người gửi và xin mã lệnh từ CRM.
+// Cụm kỳ theo hermes_statement_date_said_v1. "kỳ 11" thiếu năm, "ký" là ký tên.
+const batchMonth = '(?:0?[1-9]|1[0-2])';
+const batchPeriod = '(?:(?:tinh vao ky|ky|tinh vao|ghi vao|thuoc) thang (?:' +
+  batchMonth + '(?:(?:/| nam )20[0-9]{2})?|nay|truoc)|ky ' + batchMonth + '/20[0-9]{2})';
+const batchDate = '(?:ngay lap(?: phieu)?|ngay hach toan|lap ngay) ([0-9]{1,2})/([0-9]{1,2})/(20[0-9]{2})';
+const batchPhotos = '(?:theo|tu|kem|kem theo|dinh kem) (?:(?:[1-6]|hai) )?(?:anh|hinh)(?: nay)?';
+const batchSplit = '(?:(?:dong|khoan) )?thu hoi (?:chia|tach|phan bo) cho (?:[2-6]|hai) toa';
+// Mỗi cụm xuất hiện tối đa một lần. Dòng tiếp chỉ được bổ sung kỳ khi worker ghép chung lượt ảnh.
+const BATCH_REQUEST = new RegExp('^(?:(?:em|bot) )?(?:tao|lap|ghi|lam) (?:giup (?:anh|em|minh|toi) )?' +
+  '(?:phieu chi hang loat|hang loat phieu chi|phieu chi theo danh sach nay)' +
+  '(?: (?:theo|tu|kem) bang ke(?: nay)?)?(?:,? ' + batchPhotos + ')?(?:,? ' + batchSplit + ')?' +
+  '(?:,? (' + batchPeriod + '))?(?:,? ' + batchDate + ')?(?: (?:nhe|nha))?[.!]?' +
+  '(?:\\n(' + batchPeriod + ')[.!]?)?$');
+
+function isBatchRequest(text) {
+  const match = BATCH_REQUEST.exec(fold(text.trim().normalize('NFC').replace(/ký/giu, 'ki')).replace(/ +/g, ' '));
+  if (!match) return false;
+  const [, period, day, month, year, secondPeriod] = match;
+  if (period && secondPeriod) return false;
+  if (!year) return true;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  return date.getUTCMonth() + 1 === Number(month) && date.getUTCDate() === Number(day);
+}
 const INTENT_VERB_WORD = '(?:lap|tao|lam|ghi|nhap|len)';
 // Phủ định / hoãn đứng NGAY trước động từ lập (dấu phẩy chen giữa thì không: "không, lập phiếu chi …" là đính chính), cho phép
 // tối đa hai trợ từ: cần, phải, nên, được, có, muốn, vội, kịp, hãy, vô.
@@ -145,6 +180,14 @@ export function isExpenseStatementIntent(text) {
   const sentences = text.split(/[\n.!;]+/u).map(clauseWords);
   if (sentences.some(words => INTENT_NEGATED.test(words) || INTENT_CONDITIONAL.test(words) || INTENT_HOLD.test(words))) return false;
   const words = wordsOf(text);
+  // Không lấy lời kể, ví dụ, điều kiện hay đề nghị chỉ xem trước làm lệnh ghi.
+  // Giữ các câu như “dòng nào không rõ thì hỏi anh” nói về cách xử lý từng dòng.
+  if (/^ (?:hom qua|lan truoc|luc truoc|truoc day|da tung) /.test(words) ||
+      / (?:vi du|gia su|neu duoc|chi xem truoc|chua can ghi|khoan ghi) /.test(words)) return false;
+  // Câu hàng loạt phải khớp toàn bộ, kể cả khi có “theo ảnh” hoặc “bảng kê”.
+  // Nếu thử tiếp mẫu nguồn chung thì cả lời kể “hôm qua tạo ... theo ảnh bị lỗi” cũng lọt.
+  if (words.includes(' hang loat ') || words.includes(' phieu chi theo danh sach nay '))
+    return isBatchRequest(text);
   return text.split('\n').some(isDirectExpenseStatementOrder) || INTENT_VERB.test(words) && INTENT_SOURCE.test(words);
 }
 

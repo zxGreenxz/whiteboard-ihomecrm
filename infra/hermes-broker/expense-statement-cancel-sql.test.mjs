@@ -118,10 +118,10 @@ test('Đợt 3b: 1–6 ảnh, dòng thu hồi chia theo toà, mã đợt và hu�
     await heartbeat();
     return call(sourceRpc, [ACCOUNT,INSTANCE,GENERATION,'456',message,await nowMs(),directText,JSON.stringify(images)], { role: 'service_role' });
   };
-  const draft = async (message, images) => {
+  const draft = async (message, images, text = looseText) => {
     await heartbeat();
     const sent = await nowMs();
-    return call(draftRpc, [ACCOUNT,INSTANCE,GENERATION,'456',message,sent,looseText,JSON.stringify(images),JSON.stringify([{ messageId: message + '-text', sentAt: sent - 2000 }])], { role: 'service_role' });
+    return call(draftRpc, [ACCOUNT,INSTANCE,GENERATION,'456',message,sent,text,JSON.stringify(images),JSON.stringify([{ messageId: message + '-text', sentAt: sent - 2000 }])], { role: 'service_role' });
   };
   const row = id => db.query('SELECT * FROM app_private.hermes_expense_statement_orders WHERE order_id=$1', [id]).then(r => r.rows[0]);
   let workerAt = 1_900_000_000_000, seq = 0;
@@ -225,6 +225,42 @@ test('Đợt 3b: 1–6 ảnh, dòng thu hồi chia theo toà, mã đợt và hu�
   // ===== Phần 2: dòng thu hồi chia theo toà.
   const part = (k, buildingName, amount) => ({ sourceRow: 3, buildingName, roomName: /b\s*$/i.test(buildingName) ? 'P201' : 'P101', amount,
     content: 'thợ mua lại máy giặt hư', part: k });
+  await task('23 chi + thu hồi dòng 24 chia 2 toà, tổng chi không in riêng ⇒ xem trước, ok bằng mã, 25 phiếu × 2 ảnh, phát lại không trùng', async () => {
+    await openOtherBuilding();
+    const files = mediaSet(31);
+    // Ngày phiếu thuộc tháng này, còn kỳ phân bổ của cả đợt thuộc tháng trước.
+    const { day, start, end } = (await db.query(`SELECT m::text AS day, (m - interval '1 month')::date::text AS start,
+      (m - 1)::text AS end FROM (SELECT date_trunc('month', now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS m) d`)).rows[0];
+    const { orderId } = await draft('many-split', files, 'Tạo phiếu chi hàng loạt theo bảng kê kèm 2 ảnh, dòng thu hồi chia cho 2 tòa, ' +
+      'tính vào kỳ tháng ' + start.slice(5, 7) + '/' + start.slice(0, 4) + ', ngày lập ' + day.split('-').reverse().join('/'));
+    const p = withIncomes(build(orderId, files, { count: 23, tag: 'many' }),
+      [part(1, 'toa a', 12000), part(2, 'toa b', 12000)].map(item => ({ ...item, sourceRow: 24 })));
+    p.voucherDate = day;
+    p.period = start.slice(0, 7);
+    // Tổng ròng trên bảng và biên lai chuyển khoản không phải tổng chi trước bù trừ.
+    delete p.totals.expense;
+    const [preview] = await first(p, files);
+    assert.equal(preview.kind, 'preview');
+    assert.deepEqual(await counts(), { pc: 0, pt: 0, cancelled: 0 });
+    await shown(orderId);
+    assert.deepEqual(await consent(orderId), { orderId });
+    const done = await applyStored(orderId);
+    assert.equal(done.kind, 'applied');
+    const { vouchers, incomeVouchers } = done.result;
+    const ids = [...vouchers, ...incomeVouchers].map(v => v.voucherId);
+    assert.equal(new Set(ids).size, 25);
+    const periods = await db.query(`SELECT v.type, count(DISTINCT v.id)::int AS n
+      FROM public.income_expenses v JOIN public.income_expense_items it ON it.income_expense_id=v.id
+      WHERE v.id=ANY($1::uuid[]) AND v.voucher_date=$2::date AND it.start_date=$3::date AND it.end_date=$4::date
+      GROUP BY v.type ORDER BY v.type`, [ids, day, start, end]);
+    assert.deepEqual(periods.rows, [{ type: 'EXPENSE', n: 23 }, { type: 'INCOME', n: 2 }]);
+    assert.deepEqual(incomeVouchers.map(v => [v.sourceRow, v.part]), [[24, 1], [24, 2]]);
+    assert.deepEqual(await attachments(ids), Array(25).fill(2));
+    const receipt = statementReceipt(done.result, p);
+    assert.match(receipt.tinKetQua, /23 phiếu chi.*2 phiếu thu/);
+    assert.deepEqual(await applyStored(orderId), done);
+    assert.deepEqual(await counts(), { pc: 23, pt: 2, cancelled: 0 });
+  });
   await task('Dòng thu hồi chia hai toà, tổng khớp ⇒ tự ghi: 2 phiếu thu, khoá idempotency riêng từng phần, biên nhận qua bộ kiểm connector', async () => {
     await openOtherBuilding();
     const { out, p, ids } = await written(4, { incomes: [part(1, 'toa a', 12000), part(2, 'toa b', 8000)] });
