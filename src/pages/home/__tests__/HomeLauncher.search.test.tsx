@@ -134,6 +134,7 @@ describe("HomeLauncher — tìm kiếm trên điện thoại", () => {
     expect(body(container).hidden).toBe(true);
     expect(url()).toBe("/?from=app");
     expect(room.getAttribute("href")).toBe("/apartments/r1");
+    expect(container.querySelector(".hs-row")).toBe(room);
     expect(screen.getByRole("link", { name: /0901234567/ }).getAttribute("href")).toBe("/customers/c1");
     expect(screen.getByRole("link", { name: /Quá hạn/ }).getAttribute("href")).toBe("/invoices/i1");
     fireEvent.click(room);
@@ -146,6 +147,25 @@ describe("HomeLauncher — tìm kiếm trên điện thoại", () => {
     expect(body(container).hidden).toBe(false);
     expect(box().value).toBe("");
     expect(url()).toBe("/?from=app");
+  });
+
+  it.each(["Hùng", "hung", "Minh Hung"])("gõ %s ưu tiên nhóm Khách và giữ thứ tự khớp từ máy chủ", async (term) => {
+    const rows = ["Lê Minh Hùng", "Trần Hùng Vũ"].map((full_name, n) => ({
+      ...CUSTOMER_ROW, id: "name-" + n, full_name,
+    }));
+    io.search = () => ({ ...found(), customers: group({ status: "ready", rows, total: 8 }) }) as HomeSearchResult;
+    renderAt();
+    typeIn(term);
+    const first = await screen.findByRole("link", { name: /Lê Minh Hùng/ });
+    const links = screen.getAllByRole("link").filter(link => link.closest(".hs-panel"));
+    expect(links[0]).toBe(first);
+    expect(links[1].getAttribute("href")).toBe("/customers/name-1");
+    expect(links[2].getAttribute("href")).toBe("/apartments/r1");
+    expect(screen.getByText(/Còn 6 khách khác/)).toBeTruthy();
+    fireEvent.click(first);
+    expect(url()).toBe("/customers/name-0");
+    fireEvent.click(screen.getByText("probe-back"));
+    await waitFor(() => expect(box().value).toBe(term));
   });
 
   it("bấm xoá vẫn gõ tiếp được, Escape đóng và trả lại mục Hay dùng", async () => {

@@ -13,7 +13,7 @@ import {
   type HomeSearchCustomerRow,
   type HomeSearchGroup,
 } from "@/hooks/useHomeSearch";
-import { compactSearchText } from "@/lib/homeSearch";
+import { compactSearchText, matchesCustomerNameEnd } from "@/lib/homeSearch";
 import type { RoomWithRelations } from "@/types/room";
 import type { CustomerStatus } from "@/types/customer";
 import type { InvoiceStatus, InvoiceWithRelations } from "@/types/invoice";
@@ -239,7 +239,7 @@ const HomeSearchPanel = ({ text, query, onDismissKeyboard, onNavigate }: HomeSea
           ) : null}
           {search.customers.allowed ? (
             <li>
-              <b>Khách</b> — tên (không cần dấu) hoặc số điện thoại
+              <b>Khách</b> — gõ tên gọi có dấu hoặc không dấu (ví dụ Hùng hoặc Hung), họ tên hoặc số điện thoại
             </li>
           ) : null}
           {search.invoices.allowed ? (
@@ -276,47 +276,55 @@ const HomeSearchPanel = ({ text, query, onDismissKeyboard, onNavigate }: HomeSea
     );
   } else {
     announcement = busy ? "Đang tìm…" : failed && !found ? "" : `Có ${found} kết quả`;
-    body = (
-      <>
-        <Section<RoomWithRelations>
-          id="hs-rooms"
-          title="Phòng"
-          noun="danh sách phòng"
-          group={search.rooms}
-          more={(rest) => `Còn ${rest} phòng khác — gõ thêm số phòng hoặc tên toà để lọc`}
-          renderRow={(room) => (
+    const customersFirst = search.customers.rows.some(customer => matchesCustomerNameEnd(customer.full_name, typed));
+    const roomSection = (
+      <Section<RoomWithRelations>
+        key="rooms"
+        id="hs-rooms"
+        title="Phòng"
+        noun="danh sách phòng"
+        group={search.rooms}
+        more={(rest) => `Còn ${rest} phòng khác — gõ thêm số phòng hoặc tên toà để lọc`}
+        renderRow={(room) => (
+          <Row
+            key={room.id}
+            {...roomDetailLink(room.id, "search")}
+            icon={Home}
+            accent="#0d9488"
+            name={placeLabel(room.building?.name, room.name)}
+            onNavigate={onNavigate}
+          />
+        )}
+      />
+    );
+    const customerSection = (
+      <Section<HomeSearchCustomerRow>
+        key="customers"
+        id="hs-customers"
+        title="Khách"
+        noun="danh sách khách"
+        group={search.customers}
+        more={(rest) => `Còn ${rest} khách khác — gõ thêm để lọc`}
+        renderRow={(customer) => {
+          const place = placeLabel(customer.current_building_name, customer.current_room_name);
+          const where = place !== "" ? place : CUSTOMER_STATUS_LABEL[customer.status_v2];
+          return (
             <Row
-              key={room.id}
-              {...roomDetailLink(room.id, "search")}
-              icon={Home}
-              accent="#0d9488"
-              name={placeLabel(room.building?.name, room.name)}
+              key={customer.id}
+              to={`/customers/${customer.id}`}
+              icon={User}
+              accent="#7c3aed"
+              name={customer.full_name}
+              sub={[customer.phone, where].filter(Boolean).join(" · ")}
               onNavigate={onNavigate}
             />
-          )}
-        />
-        <Section<HomeSearchCustomerRow>
-          id="hs-customers"
-          title="Khách"
-          noun="danh sách khách"
-          group={search.customers}
-          more={(rest) => `Còn ${rest} khách khác — gõ thêm để lọc`}
-          renderRow={(customer) => {
-            const place = placeLabel(customer.current_building_name, customer.current_room_name);
-            const where = place !== "" ? place : CUSTOMER_STATUS_LABEL[customer.status_v2];
-            return (
-              <Row
-                key={customer.id}
-                to={`/customers/${customer.id}`}
-                icon={User}
-                accent="#7c3aed"
-                name={customer.full_name}
-                sub={[customer.phone, where].filter(Boolean).join(" · ")}
-                onNavigate={onNavigate}
-              />
-            );
-          }}
-        />
+          );
+        }}
+      />
+    );
+    body = (
+      <>
+        {customersFirst ? [customerSection, roomSection] : [roomSection, customerSection]}
         <Section<InvoiceWithRelations>
           id="hs-invoices"
           title="Hoá đơn"
