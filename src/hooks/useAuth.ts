@@ -6,6 +6,7 @@ import { User, Session } from '@supabase/supabase-js';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/hooks/use-toast';
 import { safeAuthRedirect } from '@/lib/authRedirect';
+import { abortPhotoOwner } from '@/lib/storage/photoResume';
 import { restartAtLogin } from '@/lib/accountBrowserState';
 import {
   isAuthBootstrapTimeoutError,
@@ -214,7 +215,10 @@ export const useLogout = () => {
     mutationFn: async () => {
       // Máy dùng chung: không để push của tài khoản vừa thoát tiếp tục hiện trên
       // màn khoá (xem disablePushForLogout trong src/lib/push.ts).
-      await goDangKyPushTruocKhiThoat();
+      // Không để chuyển trang ngắt giao dịch xoá ảnh. Khi chưa chọn công ty
+      // lấy người dùng từ cache phiên. IndexedDB có hạn chờ riêng 6 giây.
+      const userId = queryClient.getQueryData<User>(['auth', 'user'])?.id;
+      await Promise.all([goDangKyPushTruocKhiThoat(), abortPhotoOwner(true, userId)]);
       // scope 'local': chỉ đăng xuất thiết bị này. Mặc định 'global' thu hồi
       // session ở MỌI thiết bị — 1 phiên (tab khác / máy khác / phiên test)
       // đăng xuất là các phiên còn lại chết theo, lần đăng xuất sau dính

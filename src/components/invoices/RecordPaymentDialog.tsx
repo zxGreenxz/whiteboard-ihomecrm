@@ -1,3 +1,4 @@
+import { RecoveredPicker } from '@/components/PhotoRecovery';
 import { focusFirstError } from '@/lib/formErrors';
 import { collectionFailureMessage } from '@/lib/collectionFeedback';
 import { PriorCollectionSettledError } from '@/lib/pendingCollection';
@@ -54,7 +55,7 @@ import { duplicateCollectionQuestion, findRecentDuplicateCollection } from '@/li
 import { useAuth } from '@/hooks/useAuth';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import { DollarSign, CheckCircle, Upload, X, Image, Loader2, Plus, Minus } from 'lucide-react';
-import { uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
+import { restoredReceipt, uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
 import { startCollectionTiming } from '@/lib/collectionTiming';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
@@ -423,6 +424,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     setError(name,{type:'manual',message});void focusFirstError({[name]:message},{root:formRef.current});
   };
   const onSubmit = async (data: PaymentFormData) => {
+    if (isUploading || recordMutation.isPending) return;
     if (!invoice) return;
     const timing = startCollectionTiming('invoice');
 
@@ -571,7 +573,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       }
       const attempt = collectionAttemptRef.current!;
       if (!attempt.request) {
-        const receiptImageUrl = receiptImage ? await uploadReceiptToStorage(receiptImage) : null;
+        const receiptImageUrl = receiptImage ? await uploadReceiptToStorage(receiptImage, invoice.id) : null;
         if (receiptImage) timing.receiptReady();
         const lastLineIndex = data.payment_lines.length - 1;
         attempt.request = {
@@ -1171,6 +1173,8 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
               Upload ảnh chuyển khoản, biên lai hoặc ảnh nhận tiền mặt (tùy chọn)
             </p>
 
+            {!receiptPreview && !isProcessing && <RecoveredPicker onBusyChange={setIsUploading} bucket="payment-receipts" field={'invoice:' + invoice.id} policy="evidence"
+              onUse={(url, item) => acceptReceiptFile(restoredReceipt(url, item))} />}
             {!receiptPreview ? (
               <div
                 className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-primary hover:bg-gray-50 transition-colors"

@@ -188,6 +188,7 @@ export default function JobStepCapture({
         building={job.buildings}
         geofenceEnabled={geofence?.enabled ?? true}
         radiusM={geofence?.radiusM ?? 70}
+        photoScope={JSON.stringify(['step', job.id, facts.updated_at, camera?.step])}
         pathForPhoto={uid => jobPhotoPath(uid, job.id)}
         onCaptured={captured}
       />

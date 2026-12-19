@@ -1,3 +1,5 @@
+import { holdUploadScreen } from '@/lib/storage/uploadScreen';
+import { listPhotos, purgePhotos, removePhotos, savePhotos, type CrewPhoto } from '@/lib/storage/photoStore';
 import { compressImage } from "@/lib/imageCompress";
 import { patientUploadDeadlineMs, UploadTimeoutError } from "@/lib/uploadDeadline";
 import { useEffect, useRef, useState } from "react";
@@ -65,7 +67,11 @@ export function crewDate(value: string) {
     ? "Chưa có ngày"
     : days[d.getUTCDay()] + ", ngày " + d.getUTCDate() + " tháng " + (d.getUTCMonth() + 1);
 }
-type Draft = { photo?: File; voice?: Blob; note: string; upload?: { path: string; at: number } };
+type Draft = { photo?: File; voice?: Blob; note: string; upload?: { path: string; at: number }; waiting?: boolean };
+async function crewScope(token: string, job: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return 'crew:' + Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('') + ':' + job;
+}
 const empty = (): Draft => ({ note: "" });
 const action =
   "inline-flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl px-3 py-3 text-xl font-bold leading-tight disabled:opacity-60";
@@ -77,12 +83,48 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
   const [busy, setBusy] = useState(false), [recording, setRecording] = useState(false);
   const [error, setError] = useState("");
   const camera = useRef<HTMLInputElement>(null), gallery = useRef<HTMLInputElement>(null);
+  const [notice, setNotice] = useState('');
+  const touched = useRef(false);
+  const writes = useRef(Promise.resolve());
+  const remember = (draft: Draft, state: 'draft' | 'waiting' | 'uploading' | 'submitted') => {
+    const mode = issue ? ':issue' : ':clean';
+    writes.current = writes.current.then(async () => {
+      const owner = await crewScope(token, item.id);
+      const id = owner + mode;
+      if (!draft.photo) { await removePhotos([id]); return; }
+      await savePhotos([{
+        kind: 'crew', id, owner, createdAt: Date.now(), file: draft.photo, voice: draft.voice,
+        note: draft.note, upload: draft.upload, submitted: state === 'submitted',
+        confirmed: state === 'waiting', uploading: state === 'uploading',
+      }]);
+    }).catch(() => setNotice('Không giữ được ảnh tạm trên máy. Hãy giữ màn hình này mở khi gửi.'));
+    return writes.current;
+  };
+  useEffect(() => {
+    let live = true;
+    void crewScope(token, item.id).then(listPhotos).then(items => {
+      if (!live || touched.current) return;
+      const drafts = items.filter((row): row is CrewPhoto => row.kind === 'crew');
+      const latest = drafts.sort((a, b) => b.createdAt - a.createdAt)[0];
+      if (!latest) return;
+      for (const row of drafts) {
+        const restore = row.id.endsWith(':issue') ? setDamage : setClean;
+        restore({ photo: row.file, note: row.note, voice: row.voice, upload: row.upload, waiting: row.confirmed });
+      }
+      setIssue(latest.id.endsWith(':issue'));
+      setNotice(latest.submitted ? 'Đã giữ lại ảnh. Kiểm tra với quản lý trước khi gửi lại.'
+        : latest.uploading ? 'Đã giữ lại ảnh nhưng chưa nhận được xác nhận tải. Kiểm tra trước khi gửi lại.'
+        : 'Đã khôi phục ảnh của phòng này. Kiểm tra trước khi xác nhận.');
+    }).catch(() => { if (live) setNotice('Máy chưa đọc được ảnh tạm. Hãy giữ trang mở trong khi gửi.'); });
+    return () => { live = false; };
+  }, [token, item.id]);
   const confirm = useRef<HTMLDialogElement>(null), top = useRef<HTMLElement>(null);
   const preview = useLocalMedia(value.photo);
   const today = vnToday();
   const canSend = !!value.photo && (!issue || !!value.voice || value.note.trim().length >= 2);
   const verb = issue ? "Gửi báo hư" : "Xác nhận đã dọn";
   const changeMode = (next: boolean) => {
+    touched.current = true;
     setIssue(next);
     setError("");
     top.current?.scrollIntoView?.({ block: "start" });
@@ -96,17 +138,30 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
       return;
     }
     setError("");
-    update((old) => ({ ...old, photo: chosen, upload: undefined }));
+    touched.current = true;
+    setNotice('');
+    const next = { ...value, photo: chosen, upload: undefined, waiting: false };
+    update(next);
+    void remember(next, 'draft');
   }
   const sending = useRef(false);
-  async function send() {
+  async function send(onlyPhoto = false) {
     confirm.current?.close();
     if (!canSend || !value.photo || sending.current || recording) return;
     sending.current = true;
     setBusy(true);
     setError("");
     let submitted = false;
+    const release = holdUploadScreen();
     try {
+      if (!navigator.onLine) {
+        await remember(value, 'waiting');
+        update(old => ({ ...old, waiting: true }));
+        setNotice('Đang chờ có mạng để tải ảnh. Khi tải xong cần xác nhận lại.');
+        return;
+      }
+      update(old => ({ ...old, waiting: false }));
+      await remember(value, 'waiting');
       let saved = value.upload;
       if (!saved || Date.now() - saved.at > 13 * 60 * 1000) {
         let photo: Blob;
@@ -123,16 +178,24 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
           body.append("photo", photo, "phong.jpg");
           body.append("voice", value.voice, "bao-hu");
         } else headers["Content-Type"] = "image/jpeg";
+        await remember(value, 'uploading');
         const response = await uploadCleaning(body, headers, photo.size + (value.voice?.size ?? 0));
         if (response.error) throw Error();
         saved = { path: z.object({ path: z.string().regex(/^[a-f0-9-]{36}\/[a-f0-9-]{36}\.jpg$/i) }).parse(response.data).path, at: Date.now() };
         update((old) => ({ ...old, upload: saved }));
+      }
+      await remember({ ...value, upload: saved }, onlyPhoto ? 'draft' : 'submitted');
+      if (onlyPhoto) {
+        setNotice('Đã tải lại ảnh. Kiểm tra và xác nhận để gửi.');
+        return;
       }
       const note = [value.note.trim(), value.voice ? voiceTag : ""].filter(Boolean).join(" ");
       submitted = true;
       z.object({ ok: z.literal(true) }).parse(
         await call(token, issue ? "issue" : "finish", item.id, saved.path, issue ? note : undefined),
       );
+      await remember(empty(), 'draft');
+      setNotice('');
       if (issue) {
         setDamage(empty());
         setIssue(false);
@@ -143,10 +206,25 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
         ? "Chưa xác nhận được kết quả. Kiểm tra với quản lý trước khi gửi lại."
         : "Chưa tải xong. Ảnh và ghi âm vẫn được giữ ở đây. Kiểm tra mạng rồi bấm gửi lại.");
     } finally {
+      release();
       sending.current = false;
       setBusy(false);
     }
   }
+
+  const sendOnReconnect = useRef(send);
+  useEffect(() => { sendOnReconnect.current = send; });
+  useEffect(() => {
+    if (!value.waiting || !canSend || busy) return;
+    const resume = () => { if (navigator.onLine && document.visibilityState === 'visible') void sendOnReconnect.current(true); };
+    window.addEventListener('online', resume);
+    document.addEventListener('visibilitychange', resume);
+    resume();
+    return () => {
+      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [value.waiting, canSend, busy, issue]);
 
   return (
     <article
@@ -198,6 +276,7 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
             </div>
           )
           : <p className="font-semibold">Dọn xong, gửi ảnh phòng ở đây.</p>}
+        {notice && <p role="status" className="rounded-xl bg-teal-50 p-3 text-sm text-teal-900">{notice}</p>}
         {preview && (
           <div className="space-y-2">
             <img
@@ -209,7 +288,12 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
               type="button"
               disabled={recording}
               className="flex min-h-12 items-center gap-2 font-bold text-red-800"
-              onClick={() => update((old) => ({ ...old, photo: undefined, upload: undefined }))}
+              onClick={() => {
+                touched.current = true;
+                update(old => ({ ...old, photo: undefined, upload: undefined, waiting: false }));
+                setNotice('');
+                void remember(empty(), 'draft');
+              }}
             >
               <Trash2 size={22} /> Bỏ ảnh này
             </button>
@@ -257,7 +341,11 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
             <p>Ghi âm tối đa 1 phút. Có thể nghe lại trước khi gửi.</p>
             <CrewRecorder
               voice={value.voice}
-              onChange={(voice) => setDamage((old) => ({ ...old, voice, upload: undefined }))}
+              onChange={voice => {
+                const next = { ...damage, voice, upload: undefined, waiting: false };
+                setDamage(next);
+                if (next.photo) void remember(next, 'draft');
+              }}
               onBusy={setRecording}
             />
             <label className="block font-semibold">
@@ -310,7 +398,7 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
         <h3 className="text-2xl font-bold">{verb}?</h3>
         <p className="my-4 text-2xl font-semibold">Tòa {item.building} · Phòng {item.room}</p>
         {issue && <p className="mb-4">Sau khi báo hư, vẫn cần xác nhận khi đã dọn xong.</p>}
-        <button type="button" className={action + " bg-teal-800 text-white"} onClick={send}>
+        <button type="button" className={action + " bg-teal-800 text-white"} onClick={() => void send()}>
           Đồng ý gửi
         </button>
         <button
@@ -326,6 +414,7 @@ function Room({ token, item, refresh }: { token: string; item: Work; refresh: (s
 }
 
 function CrewList({ token }: { token: string }) {
+  useEffect(() => { void purgePhotos().catch(() => { /* Khi không có bộ nhớ, từng phòng hiển thị cảnh báo lưu tạm. */ }); }, []);
   const [items, setItems] = useState<Work[]>();
   const [future, setFuture] = useState<z.infer<typeof upcoming>>([]);
   const [error, setError] = useState(false), [futureError, setFutureError] = useState(false);

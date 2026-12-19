@@ -449,3 +449,58 @@ test('trùng tên ngay lần đầu: yêu cầu chụp lại, không gắn nhầ
   expect(sent[0]).not.toBe(sent[1]);
   expect(appErrors(errors)).toEqual([]);
 });
+
+test('mở lại trang khi mất phản hồi ảnh kiểm tra nhà chỉ khôi phục tệp, chờ xác nhận đúng mục', async ({ page, context }) => {
+  const errors = trackConsoleErrors(page);
+  await loginAt(page);
+  await mockInspection(page, 'ok');
+  await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
+  await context.setGeolocation({ latitude: BUILDING.lat, longitude: BUILDING.lng });
+  let sent = 0, checked = 0, recorded = 0, size = 0;
+  let key = '';
+  let end!: () => void;
+  const hold = new Promise<void>(resolve => { end = resolve; });
+  await page.route(RPC('submit_inspection_photo'), r => {
+    recorded++;
+    return fulfillJson(r, { accepted: true, geofence_status: 'ok', distance_m: 0 });
+  });
+  await page.route('**/storage/v1/object/job-attachments/**', async r => {
+    const req = r.request();
+    sent++;
+    key = new URL(req.url()).pathname.split('/object/')[1];
+    const body = new Response(new Uint8Array(req.postDataBuffer()!), { headers: { 'content-type': req.headers()['content-type'] } });
+    const file = [...(await body.formData()).values()].find(value => typeof value !== 'string');
+    size = file?.size ?? 0;
+    await hold;
+    await r.abort('aborted').catch(() => {});
+  });
+  await page.route('**/storage/v1/object/info/job-attachments/**', r => {
+    checked++;
+    expect(new URL(r.request().url()).pathname.split('/object/info/')[1]).toBe(key);
+    return fulfillJson(r, { size });
+  });
+  await openRunner(page);
+  const slot = page.getByRole('button', { name: /Tủ điện tổng/ });
+  await slot.click();
+  await expect(page.getByText(/Trong phạm vi/)).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Chụp ảnh', exact: true }).click();
+  const usePhoto = page.getByRole('button', { name: 'Dùng ảnh này' });
+  await usePhoto.click();
+  try {
+    await expect.poll(() => size).toBeGreaterThan(0);
+    await openRunner(page);
+  } finally { end(); }
+  await slot.click();
+  const restored = page.getByRole('button', { name: /Xem ảnh đã khôi phục/ });
+  await expect(restored).toBeVisible({ timeout: 20_000 });
+  expect(recorded).toBe(0);
+  expect(checked).toBe(1);
+  await restored.click();
+  await expect(page.getByAltText('Ảnh vừa chụp')).toBeVisible();
+  expect(recorded).toBe(0);
+  await usePhoto.click();
+  await expect(page.getByText('1 ảnh có vị trí ✓')).toBeVisible();
+  expect(recorded).toBe(1);
+  expect(sent).toBe(1);
+  expect(appErrors(errors)).toEqual([]);
+});

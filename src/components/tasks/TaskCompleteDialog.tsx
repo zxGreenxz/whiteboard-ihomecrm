@@ -338,6 +338,7 @@ export default function TaskCompleteDialog({
       <JobCaptureCamera
         key={job.id}
         open={open && cameraOpen}
+        photoScope={'complete:' + job.id}
         pathForPhoto={uid => jobPhotoPath(uid, job.id)}
         onOpenChange={setCameraOpen}
         building={job.buildings}
