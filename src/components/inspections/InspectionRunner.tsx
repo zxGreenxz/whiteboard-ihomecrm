@@ -15,9 +15,6 @@ import { Camera, Check, MapPin, RefreshCw, ShieldAlert, Wrench } from "lucide-re
 import { toast } from "sonner";
 import JobCaptureCamera, { type JobCaptureResult } from "@/components/tasks/JobCaptureCamera";
 import { useAcceptanceGeofenceConfig } from "@/hooks/useAcceptanceGeofence";
-import { uploadFile } from "@/lib/storage";
-import { useAuth } from "@/hooks/useAuth";
-import { getSessionUserId } from "@/lib/authSession";
 import { v5Copy } from "@/lib/v5Copy";
 import {
   fullStartBlock,
@@ -56,7 +53,6 @@ interface Props {
 export default function InspectionRunner({
   open, onOpenChange, buildingId, buildingName, buildingCoords, type, pairedIncomeExpenseId, onDone,
 }: Props) {
-  const { data: authUser } = useAuth();
   const geofenceQuery = useAcceptanceGeofenceConfig();
   const { data: geofence } = geofenceQuery;
   const startM = useStartInspection();
@@ -165,14 +161,10 @@ export default function InspectionRunner({
       .filter((m): m is string => !!m);
   }, [missing, dwellRemainMin, geoOkCount, sess]);
 
-  const handleCaptured = async (result: JobCaptureResult) => {
+  const handleCaptured = async (result: JobCaptureResult, { url }: { url: string }) => {
     if (!sess || !cameraSlot || unknownOutcome) return;
     setBusy(true);
     try {
-      const uid = authUser?.id ?? (await getSessionUserId()) ?? "anon";
-      const upload = () =>
-        uploadFile("job-attachments", `${uid}/inspections/${sess.session_id}/${Date.now()}-${cameraSlot}.jpg`, result.file);
-      const url = await upload();
       setUploadedPhoto(url);
       const hash = await sha256File(result.file);
       const res = await photoM.mutateAsync({
@@ -272,7 +264,7 @@ export default function InspectionRunner({
       <Dialog open={open && !cameraSlot} onOpenChange={onOpenChange}>
         {/* Danh sách FULL theo tầng dài hơn màn điện thoại (11 mục ở toà 10–19 phòng ≈ 1.160 px) — hộp phải cuộn,
             nếu không tiêu đề và nút Hoàn tất nằm ngoài màn, không bấm được. */}
-        <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
+        <DialogContent aria-describedby={undefined} className="max-w-md max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {type === "FULL" ? "Kiểm tra nhà" : "Check nhanh"} · {buildingName}
@@ -450,7 +442,9 @@ export default function InspectionRunner({
       </Dialog>
 
       <JobCaptureCamera
-        open={!!cameraSlot}
+        key={sess?.session_id}
+        open={open && !!cameraSlot && !!sess}
+        pathForPhoto={uid => `${uid}/inspections/${sess!.session_id}/${Date.now()}-${cameraSlot}.jpg`}
         onOpenChange={(o) => { if (!o) setCameraSlot(null); }}
         building={buildingCoords ?? null}
         geofenceEnabled={geofence?.enabled ?? true}

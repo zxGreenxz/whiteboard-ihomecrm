@@ -1,6 +1,5 @@
 import { JobMaterials } from "./JobMaterials";
 import { QueryRegion } from '@/components/errors/QueryRegion';
-import { actionErrorMessage } from '@/lib/actionFeedback';
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,11 +12,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Camera, Clock, Loader2, MapPin } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth } from "@/hooks/useAuth";
 import { useCompleteJob } from "@/hooks/useJobs";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAcceptanceGeofenceConfig } from "@/hooks/useAcceptanceGeofence";
-import { uploadFile } from "@/lib/storage";
 import { StorageImage } from "@/components/ui/storage-image";
 import JobCaptureCamera, {
   type JobCaptureResult,
@@ -26,7 +23,7 @@ import { awardAndNotifyJobBonus } from "@/lib/salaryBonusNotify";
 import { jsonProp } from "@/lib/jsonValue";
 import { v5TickFromJob } from "@/hooks/useV5TickFromJob";
 import { useJobFacts, useWorkSwitches } from "@/hooks/staff-day/useJobRules";
-import { needsServerComplete } from "@/lib/jobRules";
+import { jobPhotoPath, needsServerComplete } from "@/lib/jobRules";
 import JobStepCapture from "@/components/tasks/JobStepCapture";
 import type { JobWithRelations } from "@/types/jobs";
 
@@ -62,7 +59,6 @@ export default function TaskCompleteDialog({
   job,
   onSuccess,
 }: TaskCompleteDialogProps) {
-  const { data: authUser } = useAuth();
   const queryClient = useQueryClient();
   const completeJob = useCompleteJob({ silent: true });
   const isMobile = useIsMobile();
@@ -90,7 +86,7 @@ export default function TaskCompleteDialog({
       setOutcomeMessage(null);
       setOutcomeBlocked(false);
     }
-  }, [open]);
+  }, [open, job?.id]);
 
   // Đồng hồ chạy để mốc hiển thị không bị "đứng hình" khi dialog mở lâu.
   useEffect(() => {
@@ -123,26 +119,13 @@ export default function TaskCompleteDialog({
     toast.success(`Đã ghi nhận hoàn thành công việc ${job.code || job.title}.`);
   };
 
-  // Chụp ảnh xong (xác nhận "Dùng ảnh này") → upload + HOÀN THÀNH luôn.
+  // Camera đã nhận biên nhận tải ảnh. Lúc này mới gửi lệnh hoàn thành.
   // Đây là con đường DUY NHẤT để hoàn thành: chưa chụp ảnh thì không xong được.
-  const handleCaptured = async (result: JobCaptureResult) => {
+  const handleCaptured = async (result: JobCaptureResult, { url }: { url: string }) => {
     if (finished || outcomeBlocked || processing) return;
     setProcessing(true);
     setOutcomeMessage(null);
-    let url: string;
-    try {
-      const userId = authUser?.id ?? "anon";
-      url = await uploadFile(
-        "job-attachments",
-        `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`,
-        result.file,
-      );
-      setSavedPhoto(url);
-    } catch (error) {
-      setOutcomeMessage(actionErrorMessage(error, "Chưa tải được ảnh hoàn thành công việc"));
-      setProcessing(false);
-      return;
-    }
+    setSavedPhoto(url);
 
     try {
       const merged = [...existingAttachments, url];
@@ -252,7 +235,7 @@ export default function TaskCompleteDialog({
           <JobStepCapture
             job={job}
             facts={facts.data}
-            userId={authUser?.id ?? "anon"}
+            key={job.id}
             geofence={geofence}
             onCompleted={async () => {
               setProcessing(true);
@@ -295,6 +278,7 @@ export default function TaskCompleteDialog({
     <>
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
         <DialogContent
+          aria-describedby={undefined}
           className={
             isMobile
               ? "max-w-full w-full h-[100dvh] !top-auto !bottom-0 !left-0 !translate-x-0 !translate-y-0 rounded-t-2xl rounded-b-none flex flex-col p-0 gap-0 data-[state=open]:!slide-in-from-bottom data-[state=closed]:!slide-out-to-bottom"
@@ -352,7 +336,9 @@ export default function TaskCompleteDialog({
       </Dialog>
 
       <JobCaptureCamera
-        open={cameraOpen}
+        key={job.id}
+        open={open && cameraOpen}
+        pathForPhoto={uid => jobPhotoPath(uid, job.id)}
         onOpenChange={setCameraOpen}
         building={job.buildings}
         geofenceEnabled={geofence?.enabled ?? true}

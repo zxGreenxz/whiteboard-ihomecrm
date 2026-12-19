@@ -117,7 +117,7 @@ async function mockInspection(page: Page, geo: 'ok' | 'gps_denied' | 'out_of_ran
     }),
   );
   await page.route('**/storage/v1/object/job-attachments/**', (r) =>
-    fulfillJson(r, { Key: 'job-attachments/mock.jpg', path: 'mock.jpg' }),
+    fulfillJson(r, { Key: new URL(r.request().url()).pathname.split('/object/')[1] }),
   );
 }
 
@@ -244,4 +244,154 @@ test('bắt đầu FULL ở xa: bị chặn, nói còn cách bao xa; tới toà 
     expect(overflow, `tràn ngang ở ${width}px`).toBeLessThanOrEqual(0);
   }
   expect(appErrors(consoleErrors), `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+});
+
+// Mạng di động mất phản hồi sau khi đã nhận thân ảnh. Chỉ đăng nhập TEST thật.
+// Phiếu, tệp, ghi thưởng và ngày công bên dưới đều là dữ liệu giả của trình duyệt.
+test.afterEach(async ({ page }, info) => {
+  if (info.status !== info.expectedStatus && !page.isClosed()) {
+    await info.attach('Màn hình khi lỗi', { body: await page.screenshot(), contentType: 'image/png' });
+  }
+});
+
+for (const width of [390, 1280]) {
+  test(`hoàn thành phiếu ở ${width}px: còn ảnh sau lỗi, gửi lại đúng ảnh, chỉ ghi một lần`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const errors = trackConsoleErrors(page);
+    const job = {
+      id: '20000000-0000-4000-8000-000000000002', code: 'JOB-TEST-0001', title: 'Sửa phòng thử',
+      source_kind: 'OWNER', priority: 'NORMAL', status: 'IN_PROGRESS', created_at: new Date().toISOString(),
+      description: null, building_id: BUILDING_ID, room_id: null, job_type_id: null, assignee_id: null,
+      assignee_name: null, completion_description: null, deadline: null, completion_time: null,
+      attachments: [], rooms: null, job_types: null, profiles: null,
+      buildings: { id: BUILDING_ID, name: BUILDING.name, latitude: BUILDING.lat, longitude: BUILDING.lng },
+    };
+    await loginAt(page);
+    await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
+    await context.setGeolocation({ latitude: BUILDING.lat, longitude: BUILDING.lng });
+    const sent: string[] = [];
+    const stopByHand = width === 1280;
+    const beforeRetry = stopByHand ? 1 : 3;
+    let release!: () => void;
+    const slow = new Promise<void>(resolve => { release = resolve; });
+    const writes: Record<string, unknown>[] = [];
+    let checks = 0;
+    let awards = 0;
+    let ticks = 0;
+    await page.route(RPC('get_org_work_settings_v1'), r => fulfillJson(r, {}));
+    await page.route(RPC('award_job_bonus'), r => { awards++; return fulfillJson(r, []); });
+    await page.route(RPC('v5_tick_from_job'), r => { ticks++; return fulfillJson(r, { ticked: false }); });
+    await page.route(RPC('complete_job_v1'), r => r.abort());
+    await page.route('**/rest/v1/jobs?*', r => {
+      if (r.request().method() === 'GET') {
+        // fetchAllRows hỏi đến trang rỗng kể cả khi trang đầu chỉ có một phiếu.
+        const offset = Number(new URL(r.request().url()).searchParams.get('offset'));
+        return fulfillJson(r, offset === 0 ? [job] : []);
+      }
+      if (r.request().method() !== 'PATCH') return r.abort();
+      const body = r.request().postDataJSON();
+      writes.push(body);
+      return fulfillJson(r, { ...job, ...body });
+    });
+    await page.route('**/storage/v1/object/info/job-attachments/**', r => {
+      checks++;
+      return r.fulfill({ status: 404, json: { error: 'Not found' } });
+    });
+    await page.route('**/storage/v1/object/job-attachments/**', async r => {
+      const req = r.request();
+      expect(req.method()).toBe('POST');
+      expect(req.headers()['x-upsert']).toBe('false');
+      const key = new URL(req.url()).pathname.split('/object/')[1];
+      sent.push(key);
+      if (stopByHand && sent.length === 1) {
+        await slow;
+        return r.abort('aborted');
+      }
+      if (sent.length <= beforeRetry) return r.fulfill({ status: 503, json: { statusCode: 503 } });
+      return fulfillJson(r, { Key: key });
+    });
+    await page.goto(APP_URL + '/tasks?job=' + job.id);
+    const detail = page.getByRole('dialog').filter({ hasText: job.title });
+    await expect(detail).toBeVisible({ timeout: 30_000 });
+    await detail.getByRole('button', { name: 'Hoàn thành', exact: true }).click();
+    const capture = page.getByRole('button', { name: 'Chụp ảnh & hoàn thành' });
+    await expect(capture).toBeVisible();
+    await capture.click();
+    await expect(page.getByText(/Trong phạm vi/)).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Chụp ảnh', exact: true }).click();
+    const preview = page.getByAltText('Ảnh vừa chụp');
+    await expect(preview).toBeVisible();
+    const original = await preview.getAttribute('src');
+    await page.getByRole('button', { name: 'Dùng ảnh này' }).click();
+    if (stopByHand) {
+      try {
+        await expect.poll(() => sent.length).toBe(1);
+        await page.getByRole('button', { name: 'Dừng gửi' }).click();
+      } finally {
+        release();
+      }
+    } else {
+      await expect(page.getByText(/Đang thử tải lại/)).toBeVisible();
+    }
+    const retry = page.getByRole('button', { name: 'Gửi lại ảnh' });
+    await expect(retry).toBeVisible({ timeout: 15_000 });
+    expect(await preview.getAttribute('src')).toBe(original);
+    expect(sent).toHaveLength(beforeRetry);
+    expect(writes).toHaveLength(0);
+    expect([awards, ticks]).toEqual([0, 0]);
+    await test.info().attach('Ảnh giữ lại ' + width, { body: await page.screenshot(), contentType: 'image/png' });
+    await retry.click();
+    await expect(page.getByRole('heading', { name: 'Đã hoàn thành công việc' })).toBeVisible();
+    expect(checks).toBe(1);
+    expect(sent).toHaveLength(beforeRetry + 1);
+    expect(new Set(sent).size).toBe(1);
+    expect(sent[0]).toContain('/jobs/' + job.id + '/');
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      status: 'COMPLETED', completion_attachments: [expect.stringContaining(sent[0])],
+      completion_lat: BUILDING.lat, completion_lng: BUILDING.lng, completion_captured_at: expect.any(String),
+    });
+    expect(writes[0]).not.toHaveProperty('completion_time');
+    await expect.poll(() => [awards, ticks]).toEqual([1, 1]);
+    expect(appErrors(errors)).toEqual([]);
+  });
+}
+
+test('trùng tên ngay lần đầu: yêu cầu chụp lại, không gắn nhầm ảnh vào phiên', async ({ page, context }) => {
+  const errors = trackConsoleErrors(page);
+  await loginAt(page);
+  await mockInspection(page, 'ok');
+  await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
+  await context.setGeolocation({ latitude: BUILDING.lat, longitude: BUILDING.lng });
+  const sent: string[] = [];
+  let accepted = 0;
+  await page.route(RPC('submit_inspection_photo'), r => {
+    accepted++;
+    return fulfillJson(r, { accepted: true, geofence_status: 'ok', distance_m: 0 });
+  });
+  await page.route('**/storage/v1/object/job-attachments/**', r => {
+    const key = new URL(r.request().url()).pathname.split('/object/')[1];
+    sent.push(key);
+    if (sent.length === 1) return r.fulfill({ status: 400, json: { statusCode: 409 } });
+    return fulfillJson(r, { Key: key });
+  });
+  await openRunner(page);
+  await page.getByRole('button', { name: /Tủ điện tổng/ }).click();
+  await expect(page.getByText(/Trong phạm vi/)).toBeVisible({ timeout: 20_000 });
+  const shutter = page.getByRole('button', { name: 'Chụp ảnh', exact: true });
+  const confirm = page.getByRole('button', { name: 'Dùng ảnh này' });
+  await shutter.click();
+  await confirm.click();
+  await expect(page.getByText(/Ảnh trong kho không khớp/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gửi lại ảnh' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Đóng', exact: true })).toHaveCount(1);
+  expect(accepted).toBe(0);
+  await page.getByRole('button', { name: 'Chụp lại' }).click();
+  await shutter.click();
+  await confirm.click();
+  await expect(page.getByText('1 ảnh có vị trí ✓')).toBeVisible();
+  expect(accepted).toBe(1);
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).not.toBe(sent[1]);
+  expect(appErrors(errors)).toEqual([]);
 });

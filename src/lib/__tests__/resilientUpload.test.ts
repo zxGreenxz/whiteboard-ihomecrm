@@ -9,6 +9,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { storage: { from: 
 
 import {
   CONNECT_MS,
+  createJobPhotoSender,
   MAX_ATTEMPTS,
   PATIENT_STALL_MAX_MS,
   STALL_MS,
@@ -625,5 +626,122 @@ describe('storedObjectSize', () => {
   it('lỗi ngoài dự kiến của lệnh hỏi: để nổi lên, không nuốt thành null', async () => {
     kho.info.mockRejectedValueOnce(new TypeError('lỗi lập trình trong lớp kho'));
     await expect(storedObjectSize('residence-docs', KEY)).rejects.toThrow('lỗi lập trình trong lớp kho');
+  });
+});
+
+describe('ảnh công việc — giữ đúng một tệp cho tới khi kho xác nhận', () => {
+  const key = 'user/jobs/job/1790000000000-dau.jpg';
+  const file = new File([new Uint8Array(242_334)], 'anh.jpg', { type: 'image/jpeg' });
+  const receipt = traLoi(200, { Key: 'job-attachments/' + key });
+  const loi = traLoi(503, {});
+  const trung = traLoi(400, { statusCode: 409 });
+  const wait = async () => { await vi.runAllTimersAsync(); };
+
+  it('đường truyền vẫn nhích trong 31 giây: không cắt ở giây 20, chỉ gửi một lần', async () => {
+    const { d, sent } = deps([async req => {
+      for (let i = 1; i <= 8; i++) {
+        await new Promise(resolve => setTimeout(resolve, 3900));
+        req.onActivity({ loaded: Math.round(i * file.size / 8), total: file.size, done: i === 8 });
+      }
+      return receipt(req);
+    }]);
+    const report = vi.fn();
+    const upload = createJobPhotoSender(key, file, d);
+    const done = upload(report, new AbortController().signal);
+    await wait();
+    await expect(done).resolves.toMatchObject({ path: key });
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ phase: 'waiting' }));
+    expect(sent).toHaveLength(1);
+    expect(sent[0].signal.aborted).toBe(false);
+  });
+
+  it('đã gửi hết vào bộ đệm nhưng 31 giây sau mới có biên nhận: chỉ gửi một lần', async () => {
+    const { d, sent } = deps([async req => {
+      req.onActivity({ loaded: file.size, total: file.size, done: true });
+      await new Promise(resolve => setTimeout(resolve, 31_000));
+      return receipt(req);
+    }]);
+    const done = createJobPhotoSender(key, file, d)(vi.fn(), new AbortController().signal);
+    await wait();
+    await expect(done).resolves.toMatchObject({ path: key });
+    expect(sent[0].signal.aborted).toBe(false);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('không dùng phản hồi 200 rỗng hoặc sai khoá để xác nhận ảnh', async () => {
+    const { d } = deps([traLoi(200, {}), traLoi(200, { Key: 'khac' }), traLoi(200, {})]);
+    const failed = expect(createJobPhotoSender(key, file, d)(vi.fn(), new AbortController().signal)).rejects.toThrow();
+    await wait();
+    await failed;
+    expect(d.remove).not.toHaveBeenCalled();
+  });
+
+  it('mất phản hồi, kho báo trùng lần hai: đối chiếu cỡ rồi nhận đúng ảnh', async () => {
+    const { d, sent } = deps([dungIm, trung], { storedSize: vi.fn(async () => file.size) });
+    const done = createJobPhotoSender(key, file, d)(vi.fn(), new AbortController().signal);
+    await wait();
+    await expect(done).resolves.toMatchObject({ path: key });
+    expect(sent).toHaveLength(2);
+    expect(d.storedSize).toHaveBeenCalledWith('job-attachments', key);
+  });
+
+  it('hết lượt rồi kho mới thấy ảnh: bấm gửi lại chỉ đối chiếu, không xoá hoặc gửi thêm', async () => {
+    const { d, sent } = deps([loi, loi, loi]);
+    const upload = createJobPhotoSender(key, file, d);
+    const failed = expect(upload(vi.fn(), new AbortController().signal)).rejects.toThrow();
+    await wait();
+    await failed;
+    expect(d.remove).not.toHaveBeenCalled();
+    vi.mocked(d.storedSize).mockResolvedValue(file.size);
+    await expect(upload(vi.fn(), new AbortController().signal)).resolves.toMatchObject({ path: key });
+    expect(d.storedSize).toHaveBeenCalledWith('job-attachments', key);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('kho chưa thấy ảnh: bấm gửi lại dùng đúng đường dẫn và byte cũ, cấm ghi đè', async () => {
+    const { d, sent } = deps([dungIm, dungIm, dungIm, receipt]);
+    const upload = createJobPhotoSender(key, file, d);
+    const failed = expect(upload(vi.fn(), new AbortController().signal)).rejects.toThrow(UploadTimeoutError);
+    await wait();
+    await failed;
+    await expect(upload(vi.fn(), new AbortController().signal)).resolves.toMatchObject({ path: key });
+    expect(sent).toHaveLength(4);
+    expect(new Set(sent.map(r => r.url)).size).toBe(1);
+    for (const r of sent) {
+      expect(r.headers['x-upsert']).toBe('false');
+      expect(r.body.get('')).toBe(file);
+    }
+    expect(d.remove).not.toHaveBeenCalled();
+  });
+
+  it('không nhận tệp đã có ngay lần đầu, kể cả khi bấm lại và cùng cỡ', async () => {
+    const { d } = deps([trung, trung], { storedSize: vi.fn(async () => file.size) });
+    const upload = createJobPhotoSender(key, file, d);
+    for (let i = 0; i < 2; i++)
+      await expect(upload(vi.fn(), new AbortController().signal)).rejects.toMatchObject({ statusCode: 409 });
+    expect(d.storedSize).not.toHaveBeenCalled();
+  });
+
+  it('đối chiếu gặp lỗi bất thường: giữ ảnh, không gửi tiếp', async () => {
+    const { d, sent } = deps([loi, loi, loi]);
+    const upload = createJobPhotoSender(key, file, d);
+    const failed = expect(upload(vi.fn(), new AbortController().signal)).rejects.toThrow();
+    await wait();
+    await failed;
+    vi.mocked(d.storedSize).mockRejectedValue(new Error('Lỗi tra cứu'));
+    await expect(upload(vi.fn(), new AbortController().signal)).rejects.toThrow('Lỗi tra cứu');
+    expect(d.remove).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(3);
+  });
+
+  it('không nhận tệp khác cỡ khi thử lại, không xoá ảnh', async () => {
+    const { d } = deps([loi, loi, loi]);
+    const upload = createJobPhotoSender(key, file, d);
+    const failed = expect(upload(vi.fn(), new AbortController().signal)).rejects.toThrow();
+    await wait();
+    await failed;
+    vi.mocked(d.storedSize).mockResolvedValue(file.size - 1);
+    await expect(upload(vi.fn(), new AbortController().signal)).rejects.toMatchObject({ statusCode: 409 });
+    expect(d.remove).not.toHaveBeenCalled();
   });
 });

@@ -6,7 +6,6 @@ import { Camera, CheckCircle2, Loader2, Trash2 } from "lucide-react";
 import JobCaptureCamera, { type JobCaptureResult } from "@/components/tasks/JobCaptureCamera";
 import { StorageImage } from "@/components/ui/storage-image";
 import { useCompleteJobV1 } from "@/hooks/staff-day/useJobRules";
-import { actionErrorMessage } from "@/lib/actionFeedback";
 import { jobRuleReason } from "@/lib/friendlyError";
 import {
   jobPhotoPath,
@@ -16,7 +15,6 @@ import {
   type JobFacts,
   type TakenPhoto,
 } from "@/lib/jobRules";
-import { uploadFileDetailed } from "@/lib/storage";
 import type { JobWithRelations } from "@/types/jobs";
 
 const btn =
@@ -25,7 +23,6 @@ const btn =
 export default function JobStepCapture({
   job,
   facts,
-  userId,
   geofence,
   onCompleted,
   onStale,
@@ -34,7 +31,6 @@ export default function JobStepCapture({
 }: {
   job: JobWithRelations;
   facts: JobFacts;
-  userId: string;
   geofence: { enabled: boolean; radiusM: number } | undefined;
   /** Máy chủ đã nhận Xong: nơi gọi chạy thưởng + ngày công như đường cũ. */
   onCompleted: () => Promise<void>;
@@ -47,30 +43,19 @@ export default function JobStepCapture({
   const slots = photoSlots(facts.job_type);
   const [photos, setPhotos] = useState<TakenPhoto[]>([]);
   const [camera, setCamera] = useState<{ step: string | null } | null>(null);
-  const [uploading, setUploading] = useState<string | null | undefined>(undefined);
   const [message, setMessage] = useState<string | null>(null);
   const [unknown, setUnknown] = useState(false);
   const missing = photosMissing(slots, photos);
-  const busy = uploading !== undefined || complete.isPending;
+  const busy = complete.isPending;
 
-  const captured = async (result: JobCaptureResult) => {
+  const captured = (result: JobCaptureResult, stored: { path: string; url: string }) => {
     const step = camera?.step ?? null;
     setCamera(null);
     setMessage(null);
-    setUploading(step);
-    onBusyChange(true);
-    try {
-      const stored = await uploadFileDetailed("job-attachments", jobPhotoPath(userId, job.id), result.file);
-      setPhotos((prev) => [
-        ...prev,
-        { path: stored.path, url: stored.url, step, capturedAt: result.capturedAt, lat: result.lat, lng: result.lng },
-      ]);
-    } catch (error) {
-      setMessage(actionErrorMessage(error, "Chưa tải được ảnh. Chụp lại."));
-    } finally {
-      setUploading(undefined);
-      onBusyChange(false);
-    }
+    setPhotos((prev) => [
+      ...prev,
+      { ...stored, step, capturedAt: result.capturedAt, lat: result.lat, lng: result.lng },
+    ]);
   };
 
   const confirm = async () => {
@@ -171,12 +156,8 @@ export default function JobStepCapture({
                     onClick={() => setCamera({ step: slot.key })}
                     className={btn + " mt-2 w-full border bg-white text-slate-900"}
                   >
-                    {uploading === slot.key ? (
-                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Camera className="size-4" aria-hidden="true" />
-                    )}
-                    {uploading === slot.key ? "Đang tải ảnh…" : enough ? "Chụp thêm" : "Chụp ảnh"}
+                    <Camera className="size-4" aria-hidden="true" />
+                    {enough ? "Chụp thêm" : "Chụp ảnh"}
                   </button>
                 </li>
               );
@@ -207,7 +188,8 @@ export default function JobStepCapture({
         building={job.buildings}
         geofenceEnabled={geofence?.enabled ?? true}
         radiusM={geofence?.radiusM ?? 70}
-        onCaptured={(result) => void captured(result)}
+        pathForPhoto={uid => jobPhotoPath(uid, job.id)}
+        onCaptured={captured}
       />
     </div>
   );

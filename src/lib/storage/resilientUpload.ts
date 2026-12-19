@@ -304,6 +304,7 @@ async function attemptOnce(
   outer: AbortSignal,
   deadlineAt: number,
   onProgress: ((progress: UploadProgress) => void) | undefined,
+  expectedKey?: string,
 ): Promise<AttemptOutcome> {
   // Listener gắn lên signal ĐÃ huỷ không bao giờ chạy ⇒ phải kiểm trước.
   if (outer.aborted) throw uploadAbortError();
@@ -353,7 +354,12 @@ async function attemptOnce(
         arm(done ? watch.responseMs(sendingMs) : watch.stallMs({ longestGapMs: longestGap, sendingMs }));
       },
     });
-    if (result.status >= 200 && result.status < 300) return { kind: 'ok' };
+    if (result.status >= 200 && result.status < 300) {
+      // Ảnh công việc: cần biên nhận Storage đúng đường dẫn. Phản hồi rỗng hoặc
+      // không phải JSON sẽ đi qua nhánh mất phản hồi ở dưới.
+      if (expectedKey && JSON.parse(result.text)?.Key !== expectedKey) return { kind: 'retry', status: null };
+      return { kind: 'ok' };
+    }
     const failure = parseFailure(result);
     if (failure.status === 409) return { kind: 'conflict' };
     if (failure.status >= 500 || [408, 425, 429].includes(failure.status) || isExpiredToken(failure.status, failure.message)) {
@@ -383,6 +389,37 @@ export async function uploadResilient(
   options: ResilientUploadOptions = {},
   deps: UploadDeps = browserDeps(),
 ): Promise<ResilientUploadResult> {
+  return sendWithRetries(bucket, key, file, options, deps);
+}
+
+/**
+ * Một lần chụp giữ một khoá và đúng các byte đã nén, kể cả khi bấm «Gửi lại».
+ * Ảnh /jobs/ và /inspections/ không được xoá hoặc ghi đè. Nếu lạc phản hồi,
+ * hỏi kho trước khi gửi lại. Không nhận tệp trùng ngay lần đầu.
+ */
+export function createJobPhotoSender(key: string, file: File, deps: UploadDeps = browserDeps()) {
+  const bucket = 'job-attachments';
+  const photo = { uncertain: false };
+  return async (onProgress: (progress: UploadProgress) => void, signal: AbortSignal) => {
+    if (signal.aborted) throw uploadAbortError();
+    if (photo.uncertain) {
+      onProgress({ loaded: file.size, total: file.size, attempt: 1, phase: 'waiting' });
+      const size = await within(deps.storedSize(bucket, key), CONNECT_MS, signal);
+      if (size === file.size) return { path: key };
+      if (typeof size === 'number') throw new UploadRejectedError(409, 'Ảnh trong kho khác kích thước');
+    }
+    return sendWithRetries(bucket, key, file, { patient: true, onProgress, signal }, deps, photo);
+  };
+}
+
+async function sendWithRetries(
+  bucket: string,
+  key: string,
+  file: File,
+  options: ResilientUploadOptions,
+  deps: UploadDeps,
+  photo?: { uncertain: boolean },
+): Promise<ResilientUploadResult> {
   const started = Date.now();
   const patient = options.patient === true;
   const deadlineAt = started + (patient ? patientUploadDeadlineMs(file.size) : resilientUploadDeadlineMs(file.size));
@@ -399,6 +436,7 @@ export async function uploadResilient(
 
   /** Dọn khoá của lần gửi dở — hỏng thì chỉ để lại một tệp rác, không chặn người dùng. */
   const cleanup = () => {
+    if (photo) return;
     void deps.remove(bucket, key).catch((error: unknown) => {
       console.warn('[tai-anh] không dọn được lần gửi dở:', key, error);
     });
@@ -440,12 +478,19 @@ export async function uploadResilient(
         quietUntil: started + resilientUploadDeadlineMs(file.size),
         waitedOut,
       });
-      const outcome = await attemptOnce(deps, url, file, token, sends, watch, outer, deadlineAt, reportSend);
+      // Trên điện thoại, XHR có thể báo đã gửi hết vào bộ đệm trong khi ảnh
+      // vẫn đang truyền. Đã gặp lượt 242 KB tới kho ở giây 31.
+      if (photo && !waitedOut && attempt < MAX_ATTEMPTS) {
+        const responseMs = watch.responseMs;
+        watch.responseMs = ms => Math.max(35_000, responseMs(ms) ?? 0);
+      }
+      const outcome = await attemptOnce(deps, url, file, token, sends, watch, outer, deadlineAt, reportSend,
+        photo ? `${bucket}/${key}` : undefined);
       if (outcome.kind === 'ok') return { path: key, attempts: sends, elapsedMs: Date.now() - started };
       if (outcome.kind === 'reject') throw outcome.error;
       if (outcome.kind === 'conflict') {
         // Lần gửi ĐẦU TIÊN mà trùng khoá (có đuôi ngẫu nhiên) là chuyện lạ: không nhận vơ.
-        if (sends === 1) throw new UploadRejectedError(409, 'Không xác nhận được tệp trùng tên trong kho');
+        if (photo ? !photo.uncertain : sends === 1) throw new UploadRejectedError(409, 'Không xác nhận được tệp trùng tên trong kho');
         // Từ lần gửi thứ 2: trùng nghĩa là CHÍNH tệp này đã lên ở lần trước mà mất trả lời.
         // Kho chỉ cho đọc sau khi gắn hồ sơ thì chưa hỏi được cỡ: khoá mang đuôi ngẫu nhiên
         // của riêng lần tải này và kho chỉ ghi nhận tệp khi đã nhận trọn thân, nên tệp đã nằm
@@ -466,6 +511,9 @@ export async function uploadResilient(
         }
         throw new UploadRejectedError(409, 'Đã có tệp khác cùng tên trong kho');
       }
+      if (photo && (outcome.status === null || outcome.status >= 500 || outcome.status === 408)) {
+        photo.uncertain = true;
+      }
       lastStatus = outcome.status;
       if (outcome.cutWaiting) waitedOut = true;
       // Rớt mạng mà máy cũng báo đang mất mạng: chờ có mạng tới hết hạn tổng, KHÔNG tính
@@ -478,11 +526,14 @@ export async function uploadResilient(
     }
   } catch (error) {
     // Huỷ giữa chừng: lần gửi cuối có thể đã kịp lên — dọn cho khỏi rác.
-    if (sends > 0 && isAbortError(error)) cleanup();
+    if (sends > 0 && isAbortError(error)) {
+      if (photo) photo.uncertain = true;
+      cleanup();
+    }
     throw error;
   }
 
-  // Hết lượt: lần cuối có thể vẫn kịp lên sau khi bị huỷ — dọn, người dùng sẽ tải lại tên mới.
+  // Hết lượt: dọn nếu lần sau dùng tên mới. Ảnh công việc còn giữ khoá để đối chiếu.
   if (sends > 0) cleanup();
   if (lastStatus !== null && lastStatus >= 500) {
     throw new UploadRejectedError(lastStatus, 'Máy chủ lưu trữ đang lỗi');
