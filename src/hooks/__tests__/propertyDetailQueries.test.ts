@@ -19,3 +19,25 @@ it.each(sources.map((source,i)=>[i,source] as const))('allows confirmed empty pr
 });
 it('does not load building invoices until the room source is known',()=>{useBuildingDetailInvoices('b',undefined);expect(h.options[0].enabled).toBe(false);});
 it('a confirmed building with no rooms has no invoices without a writer/read request',async()=>{useBuildingDetailInvoices('b',[]);await expect(h.options[0].queryFn()).resolves.toEqual([]);});
+
+it('uses the representative, includes other occupants once and retains tenants on older contracts', async () => {
+  const representative = { id: 'a', full_name: 'Khách A' };
+  const other = { id: 'b', full_name: 'Khách B' };
+  const legacy = { id: 'c', full_name: 'Khách C' };
+  h.result.data = [
+    { id: 'modern', tenant: legacy, contract_customers: [
+      { customer: other, is_representative: false },
+      { customer: representative, is_representative: true },
+    ] },
+    { id: 'old', tenant: legacy, contract_customers: [] },
+    { id: 'again', tenant: null, contract_customers: [{ customer: other, is_representative: true }] },
+    { id: 'hidden', tenant: legacy, contract_customers: [{ customer: null, is_representative: true }] },
+  ];
+  useRoomDetailContracts('r');
+  useRoomDetailTenants('r');
+  await expect(h.options[0].queryFn()).resolves.toEqual([
+    { id: 'modern', tenant: representative }, { id: 'old', tenant: legacy },
+    { id: 'again', tenant: other }, { id: 'hidden', tenant: null },
+  ]);
+  await expect(h.options[1].queryFn()).resolves.toEqual([representative, other, legacy]);
+});

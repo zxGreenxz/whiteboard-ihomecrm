@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Plus, Search, Map as MapIcon, Pencil, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Plus, Search } from "lucide-react";
 import "@/styles/mobileApp.css";
 import "@/styles/financeMobile.css";
 import "@/styles/estateMobile.css";
@@ -9,6 +9,8 @@ import { RoomTurnoverQueue } from '@/components/rooms/RoomTurnoverQueue';
 import { useBuildings } from "@/hooks/useBuildings";
 import { useRoomsWithActiveContracts } from "@/hooks/useRoomsWithContracts";
 import { getRoomDisplayStatus, type RoomDisplayStatus } from "@/lib/roomStatus";
+import { roomDetailLink } from "@/lib/roomNavigation";
+import { roomMobileStatus } from "./roomMobileStatus";
 import { resolveRoomPrice } from "@/lib/roomPrice";
 import { compareBuildingThenRoom } from "@/lib/roomSort";
 import { usePersistedState } from "@/hooks/usePersistedState";
@@ -17,14 +19,6 @@ import { QueryRegion } from "@/components/errors/QueryRegion";
 import { InlineSkeleton } from "@/components/loading/LoadingState";
 import type { RoomWithRelations } from "@/types/room";
 import type { BuildingWithRelations } from "@/types/building";
-
-const ST: Record<RoomDisplayStatus, { cls: string; label: string; bar: string }> = {
-  OCCUPIED: { cls: "st-occ", label: "Đang thuê", bar: "#1f9d57" },
-  AVAILABLE: { cls: "st-free", label: "Trống", bar: "#dc2626" },
-  RESERVED: { cls: "st-res", label: "Đã cọc", bar: "#d97706" },
-  EXPIRING_SOON: { cls: "st-exp", label: "Sắp trống", bar: "#7c3aed" },
-  MAINTENANCE: { cls: "st-main", label: "Ngừng HĐ", bar: "#9ca3af" },
-};
 
 const TABS: { id: string; label: string }[] = [
   { id: "all", label: "Tất cả" },
@@ -35,25 +29,27 @@ const TABS: { id: string; label: string }[] = [
 ];
 
 const fmtTr = (n: number | null | undefined) => (!n ? "0" : (n / 1e6).toFixed(1).replace(/\.0$/, ""));
-const fmtVnd = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("vi-VN") + " đ");
+
+// .mbody cuộn độc lập với cửa sổ. Chỉ khôi phục khi quay lại cùng mục lịch sử.
+let lastList: { key: string; top: number } | undefined;
 
 /**
  * Căn hộ — màn hình app full-screen mobile (web-app). Dựng theo handoff Claude
  * Design (iHomeCRM Mobile.dc.html · 1d). Nối dữ liệu thật: useRooms + hợp đồng
- * hiệu lực (trạng thái hiển thị) + lọc như desktop. Thêm/sửa dùng lại
+ * hiệu lực (trạng thái hiển thị) + lọc như desktop. Thêm dùng lại
  * RoomFormDialog (desktop). Scope .cm-stage/.cm-app, ngoài MainLayout.
  */
 export default function RoomsMobilePage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const { key } = useLocation();
+  const body = useRef<HTMLDivElement>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const preselected = searchParams.get("building_id") || "";
 
   const [search, setSearch] = usePersistedState("flt:rooms:search", "");
   const [buildingId, setBuildingId] = usePersistedState<string>("flt:rooms-mb:building", preselected);
   const [status, setStatus] = usePersistedState<string>("flt:rooms-mb:status", "all");
-  const [detail, setDetail] = useState<RoomWithRelations | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [editRoom, setEditRoom] = useState<RoomWithRelations | null>(null);
 
   useEffect(() => {
     if (preselected) setBuildingId(preselected);
@@ -76,9 +72,22 @@ export default function RoomsMobilePage() {
   const countCell = (ready: boolean, failed: boolean, n: number, label: string) =>
     ready ? n : failed ? '—' : <InlineSkeleton label={label} width="1.75rem" />;
 
+  useLayoutEffect(() => {
+    if (statsReady && body.current && lastList?.key === key) body.current.scrollTop = lastList.top;
+  }, [key, statsReady]);
+
+  function selectBuilding(id: string) {
+    setBuildingId(id);
+    if (preselected) {
+      const params = new URLSearchParams(searchParams);
+      params.delete("building_id");
+      setSearchParams(params, { replace: true });
+    }
+  }
+
   const contractByRoom = useMemo(() => {
-    const map = new Map<string, { end?: string; tenant?: string; rent?: number | null }>();
-    roomsWithContracts.forEach((r) => map.set(r.id, { end: r.activeContract?.end_date, tenant: r.activeContract?.tenant?.full_name, rent: r.activeContract?.rent_price }));
+    const map = new Map<string, { end?: string; rent?: number | null }>();
+    roomsWithContracts.forEach((r) => map.set(r.id, { end: r.activeContract?.end_date, rent: r.activeContract?.rent_price }));
     return map;
   }, [roomsWithContracts]);
 
@@ -123,10 +132,6 @@ export default function RoomsMobilePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scoped, status, contractByRoom]);
 
-  const detailStatus = detail ? displayStatus(detail) : null;
-  const detailPrice = detail ? priceOf(detail) : null;
-  const detailTenant = detail ? contractByRoom.get(detail.id)?.tenant : undefined;
-
   return (
     <div className="cm-stage">
       <div className="cm-app">
@@ -150,7 +155,7 @@ export default function RoomsMobilePage() {
             </div>
           </div>
 
-          <div className="mbody">
+          <div className="mbody" ref={body}>
             <RoomTurnoverQueue buildingIds={buildingId ? [buildingId] : []} />
             <div className="lfilter">
               {TABS.map((t) => (
@@ -174,7 +179,7 @@ export default function RoomsMobilePage() {
               }
             >
               <div className="cm-filterbar">
-                <select className="cm-select" aria-label="Toà nhà" value={buildingId} onChange={(e) => setBuildingId(e.target.value)}>
+                <select className="cm-select" aria-label="Toà nhà" value={buildingId} onChange={(e) => selectBuilding(e.target.value)}>
                   <option value="">Tất cả toà</option>
                   {buildings.map((b) => (
                     <option key={b.id} value={b.id}>
@@ -223,14 +228,15 @@ export default function RoomsMobilePage() {
             ) : (
               <div className="rowlist">
                 {filtered.map((r) => {
-                  const s = ST[displayStatus(r)];
+                  const s = roomMobileStatus[displayStatus(r)];
                   const price = priceOf(r);
                   const b = r.building;
-                  const meta = [b?.code || b?.name, r.floor != null ? `Tầng ${r.floor}` : null, (r as any).room_type, (r as any).area ? `${(r as any).area}m²` : null]
+                  const meta = [b?.code || b?.name, r.floor != null ? `Tầng ${r.floor}` : null, r.room_type, r.area != null ? `${r.area}m²` : null]
                     .filter(Boolean)
                     .join(" · ");
                   return (
-                    <div className="lrow" key={r.id} onClick={() => setDetail(r)}>
+                    <Link className="lrow" key={r.id} {...roomDetailLink(r.id, "list")}
+                      onClick={() => { lastList = { key, top: body.current?.scrollTop ?? 0 }; }}>
                       <span className="lrow-bar" style={{ background: s.bar }} />
                       <div className="lrow-body">
                         <div className="lrow-l1">
@@ -248,94 +254,16 @@ export default function RoomsMobilePage() {
                           )}
                         </span>
                       </div>
-                    </div>
+                    </Link>
                   );
                 })}
               </div>
             )}
             </QueryRegion>
           </div>
-
-          {detail && detailStatus && detailPrice && (
-            <div className="sheet-ov" onClick={() => setDetail(null)}>
-              <div className="sheet" onClick={(e) => e.stopPropagation()}>
-                <div className="sheet-grab" />
-                <div className="vd-hd">
-                  <div className="vd-hd-t">CĂN HỘ · {detail.name}</div>
-                  <button className="sheet-x" onClick={() => setDetail(null)} aria-label="Đóng">
-                    <X size={18} />
-                  </button>
-                </div>
-
-                <div className="cdh" style={{ marginTop: 14 }}>
-                  <div className="cdh-body">
-                    <div className="cdh-name">Phòng {detail.name}</div>
-                    <div className="cdh-sub">
-                      <span className={`rst ${ST[detailStatus].cls}`}>{ST[detailStatus].label}</span>
-                      <span className="cdh-phone">
-                        {[detail.building?.code || detail.building?.name, detail.floor != null ? `Tầng ${detail.floor}` : null].filter(Boolean).join(" · ")}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="vd-sec"><div className="vd-sec-t">Thông tin căn hộ</div></div>
-                <div className="vd-table">
-                  <div className="vd-row"><div className="vd-row-l">Tiền thuê</div><div className="vd-row-v"><b>{fmtTr(detailPrice.primary)} tr</b> / tháng{detailPrice.listed != null && (<span className="vd-row-note">· niêm yết {fmtTr(detailPrice.listed)} tr</span>)}</div></div>
-                  <div className="vd-row"><div className="vd-row-l">Tiền cọc</div><div className="vd-row-v">{fmtVnd((detail as any).deposit)}</div></div>
-                  {((detail as any).room_type || (detail as any).area) && (
-                    <div className="vd-row">
-                      <div className="vd-row-l">Loại · Diện tích</div>
-                      <div className="vd-row-v">{[(detail as any).room_type, (detail as any).area ? `${(detail as any).area} m²` : null].filter(Boolean).join(" · ")}</div>
-                    </div>
-                  )}
-                  {(detail as any).max_occupancy != null && (
-                    <div className="vd-row"><div className="vd-row-l">Số khách tối đa</div><div className="vd-row-v">{(detail as any).max_occupancy} người</div></div>
-                  )}
-                </div>
-
-                {detailTenant && (
-                  <>
-                    <div className="vd-sec"><div className="vd-sec-t">Khách đang thuê</div></div>
-                    <div className="vd-table">
-                      <div className="vd-row"><div className="vd-row-l">Họ tên</div><div className="vd-row-v"><b>{detailTenant}</b></div></div>
-                    </div>
-                  </>
-                )}
-
-                <div className="sheet-acts">
-                  <button className="ghost" onClick={() => navigate("/building-map")}>
-                    <MapIcon />
-                    Sơ đồ
-                  </button>
-                  <button
-                    className="primary"
-                    onClick={() => {
-                      setEditRoom(detail);
-                      setDetail(null);
-                    }}
-                  >
-                    <Pencil />
-                    Sửa căn hộ
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </div>
-
-      {/* Thêm / sửa căn hộ — dùng lại dialog desktop */}
       <RoomFormDialog open={createOpen} onOpenChange={setCreateOpen} preselectedBuildingId={buildingId || undefined} />
-      {editRoom && (
-        <RoomFormDialog
-          open={!!editRoom}
-          onOpenChange={(o) => {
-            if (!o) setEditRoom(null);
-          }}
-          room={editRoom}
-        />
-      )}
     </div>
   );
 }

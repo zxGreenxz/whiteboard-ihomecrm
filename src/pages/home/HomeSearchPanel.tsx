@@ -1,3 +1,4 @@
+import { roomDetailLink } from "@/lib/roomNavigation";
 // Bảng kết quả của ô «Tìm phòng, khách, hoá đơn…» — thay phần thân trang chủ di động khi ô tìm mở.
 // Là chunk riêng (lazy ở HomeLauncher): trang chủ không gánh thêm mã khi chưa ai bấm tìm.
 //
@@ -88,6 +89,7 @@ const SkeletonRows = ({ count }: { count: number }) => (
 );
 
 interface RowProps {
+  state?: ReturnType<typeof roomDetailLink>["state"];
   to: string;
   icon: LucideIcon;
   accent: string;
@@ -97,9 +99,9 @@ interface RowProps {
   onNavigate: () => void;
 }
 
-const Row = ({ to, icon: Icon, accent, name, sub, end, onNavigate }: RowProps) => (
+const Row = ({ to, state, icon: Icon, accent, name, sub, end, onNavigate }: RowProps) => (
   <li>
-    <Link className="hs-row" to={to} onClick={onNavigate}>
+    <Link className="hs-row" to={to} state={state} onClick={onNavigate}>
       <span className="hs-ic" style={{ background: accent }} aria-hidden="true">
         <Icon />
       </span>
@@ -285,7 +287,7 @@ const HomeSearchPanel = ({ text, query, onDismissKeyboard, onNavigate }: HomeSea
           renderRow={(room) => (
             <Row
               key={room.id}
-              to={`/apartments/${room.id}`}
+              {...roomDetailLink(room.id, "search")}
               icon={Home}
               accent="#0d9488"
               name={placeLabel(room.building?.name, room.name)}

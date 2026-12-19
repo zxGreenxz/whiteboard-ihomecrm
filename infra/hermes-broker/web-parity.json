@@ -984,7 +984,7 @@
         {
           "path": "src/hooks/usePropertyDetailQueries.ts",
           "region": "w2d-room-detail",
-          "sha256": "b755dd38fa725c3928c1aaa151e7752131f1fbff544baef29d14c625ca421ab6"
+          "sha256": "ce7e80195bbb9fc80f141cacb3b40eb4e93d430d8144fcc397500f22adbab0aa"
         }
       ],
       "hermes": [
@@ -997,7 +997,7 @@
           "contains": "crm.room_tenancy_v1"
         }
       ],
-      "notes": "LỆCH ĐÃ BIẾT 18/10: web nhúng bảng tenants cũ cho HĐ và người đang ở, Hermes đọc khách từ contract_customers (đại diện trước); web liệt kê mọi HĐ của phòng, Hermes chỉ trả HĐ ACTIVE."
+      "notes": "Web và Hermes đọc contract_customers, ưu tiên người đại diện. Web còn hiển thị lịch sử hợp đồng và dùng tenants cho hợp đồng cũ chưa gắn khách. Hermes chỉ trả hợp đồng ACTIVE."
     },
     {
       "id": "w2d-floors",

@@ -1,6 +1,8 @@
 import {useRoomDetailContracts,useRoomDetailTenants,useRoomDetailInvoices,useRoomDetailAssets} from '@/hooks/usePropertyDetailQueries';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { usePhoneViewport } from '@/hooks/use-mobile';
+import { resolveRoomPrice } from '@/lib/roomPrice';
 import MainLayout from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -34,6 +36,7 @@ import { EditRoomDialog } from '@/components/rooms/EditRoomDialog';
 import { RoomTurnoverPanel } from '@/components/rooms/RoomTurnoverPanel';
 import { isContractInEffect } from '@/types/contract';
 
+const RoomDetailMobilePage = lazy(() => import('./RoomDetailMobilePage'));
 const RoomReservationPanel = lazy(() => import('@/components/deposits/RoomReservationPanel').then(module => ({ default: module.RoomReservationPanel })));
 
 /** Số trên tab: đang chờ thì vạch xám nhỏ (không in 0); nguồn hỏng giữ "…", lỗi hiện trong tab. */
@@ -46,6 +49,12 @@ function tabCount(query: { data: unknown; isError: boolean }, count: number, lab
 const RoomDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const isPhone = usePhoneViewport();
+  const goBack = () => {
+    if (state?.roomOrigin === 'list' || state?.roomOrigin === 'search') navigate(-1);
+    else navigate('/apartments', { replace: true });
+  };
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const roomQuery = useRoom(id || '');
   const {data:room,isLoading:loadingRoom}=roomQuery;
@@ -58,12 +67,22 @@ const RoomDetailPage = () => {
   const assetsQuery=useRoomDetailAssets(id||'');
   const {data:assets=[]}=assetsQuery;
 
+  if (isPhone) {
+    return (
+      <Suspense fallback={<LoadingState label="chi tiết căn hộ" variant="detail" rows={8} />}>
+        <RoomDetailMobilePage key={id} onBack={goBack} roomQuery={roomQuery}
+          contractsQuery={contractsQuery} tenantsQuery={tenantsQuery}
+          invoicesQuery={invoicesQuery} assetsQuery={assetsQuery} />
+      </Suspense>
+    );
+  }
+
   if (loadingRoom) {
     // Khung trang (quay lại + tiêu đề) hiện ngay, chi tiết là khối xám (chủ chốt 02/10/2026).
     return (
       <MainLayout title="Chi tiết Căn hộ" icon={Home}>
         <div className="mb-6">
-          <Button variant="outline" onClick={() => navigate('/rooms')}>
+          <Button variant="outline" onClick={goBack}>
             <ArrowLeft className="h-4 w-4 mr-2" />
             Quay lại
           </Button>
@@ -84,7 +103,7 @@ const RoomDetailPage = () => {
       <MainLayout title="Chi tiết Căn hộ" icon={Home}>
         <div className="flex flex-col items-center justify-center h-64 gap-4">
           <p className="text-muted-foreground">Không tìm thấy căn hộ</p>
-          <Button variant="outline" onClick={() => navigate('/rooms')}>
+          <Button variant="outline" onClick={goBack}>
             <ArrowLeft className="h-4 w-4 mr-2" />
             Quay lại danh sách
           </Button>
@@ -178,8 +197,8 @@ const RoomDetailPage = () => {
     return format(new Date(dateString), 'dd/MM/yyyy', { locale: vi });
   };
 
-  // Get active contract
   const activeContract = contracts.find(c => isContractInEffect(c.status));
+  const price = resolveRoomPrice({ roomRentPrice: room.rent_price, contractRentPrice: activeContract?.rent_price });
 
   return (
     <MainLayout
@@ -190,7 +209,7 @@ const RoomDetailPage = () => {
       <QueryRegion label="chi tiết phòng" queries={[roomQuery]} skeleton="detail">
       {/* Header Actions */}
       <div className="flex items-center justify-between mb-6">
-        <Button variant="outline" onClick={() => navigate('/rooms')}>
+        <Button variant="outline" onClick={goBack}>
           <ArrowLeft className="h-4 w-4 mr-2" />
           Quay lại
         </Button>
@@ -277,7 +296,7 @@ const RoomDetailPage = () => {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Giá thuê hiện tại:</span>
-                  <span className="font-medium">{formatCurrency(room.rent_price)}</span>
+                  <span className="font-medium">{contractsQuery.isError || !contractsQuery.data ? '—' : formatCurrency(price.primary)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Tiền cọc:</span>
@@ -355,7 +374,7 @@ const RoomDetailPage = () => {
                   <Button
                     variant="link"
                     className="p-0 h-auto font-medium"
-                    onClick={() => activeContract.tenant && navigate(`/tenants/${activeContract.tenant.id}`)}
+                    onClick={() => activeContract.tenant && navigate(`/customers/${activeContract.tenant.id}`)}
                   >
                     {activeContract.tenant?.full_name || '-'}
                   </Button>
@@ -421,7 +440,7 @@ const RoomDetailPage = () => {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => navigate(`/tenants/${tenant.id}`)}
+                            onClick={() => navigate(`/customers/${tenant.id}`)}
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
