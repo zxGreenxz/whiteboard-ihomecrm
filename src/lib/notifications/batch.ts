@@ -106,8 +106,12 @@ export function planChange(
         const current = person.prefs[key];
         const copied = source?.prefs[key];
         if (!current || current.companyEnabled === false || current.cadence === "OFF" || (source && !copied)) continue;
-        const app = copied?.in_app ?? mode !== "off";
-        const push = copied?.push ?? mode === "all";
+        // Cờ lưu có thể vẫn bật dù lịch đã chặn. Chỉ sao chép kênh mà người nguồn thực sự bật.
+        const enabled = copied?.companyEnabled !== false && copied?.cadence !== "OFF";
+        const app = copied ? enabled && copied.in_app : mode !== "off";
+        const push = copied
+          ? enabled && copied.cadence === "IMMEDIATE" && copied.push && (app || !PUSH_FOLLOWS_IN_APP_KEYS.has(key))
+          : mode === "all";
         const patch: { in_app?: boolean; push?: boolean } = {};
         if (app !== current.in_app) patch.in_app = app;
         if (!inAppOnly.has(key) && current.cadence === "IMMEDIATE" && current.push !== push) patch.push = push;

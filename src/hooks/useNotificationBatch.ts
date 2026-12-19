@@ -120,6 +120,7 @@ export function useNotificationHistory(
   return useQuery({
     queryKey: ["notification-history", org, actor, user, filter, before],
     enabled: !!actor && !!org,
+    staleTime: 0,
     retry: false,
     meta: { label: "lịch sử thông báo", errorDisplay: "inline" },
     queryFn: async () => {

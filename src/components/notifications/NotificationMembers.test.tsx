@@ -26,8 +26,8 @@ const row = (name: string, id: string) => ({
 const one = row("Đức Tâm", "2");
 const two = row("Mai", "3");
 const roster = { actor_id: h.actor, organization_id: "org", members: [one, two] };
-function mount(canEdit = true) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function mount(canEdit = true, staleTime = 0) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
   render(
     <QueryClientProvider client={client}>
       <NotificationMembers organizationId="org" canEdit={canEdit} />
@@ -197,4 +197,51 @@ it("giờ áp dụng cho một nhóm giữ nguyên các nhóm khác, không dùn
     expected: {},
     windows: { work: { start_min: null, end_min: null, expected: win.updated_at } },
   });
+});
+
+it("sao chép kênh hiệu lực của nguồn, giữ lịch đích và kênh đẩy độc lập", () => {
+  const source = { id: one.user_id, name: one.name, ...parseNotificationPreferences(one, "org", one.user_id) };
+  const target = { id: two.user_id, name: two.name, ...parseNotificationPreferences(two, "org", two.user_id) };
+  source.prefs.E1.cadence = "OFF";
+  source.prefs.E2.cadence = "DIGEST";
+  source.prefs.E3.in_app = false;
+  source.prefs.E4.push = false;
+  target.prefs.E4.cadence = "OFF";
+  source.prefs.LIFECYCLE.in_app = false;
+  const change = planChange(target, {}, source);
+  expect(change?.prefs).toEqual({
+    E1: { in_app: false, push: false },
+    E2: { push: false },
+    E3: { in_app: false, push: false },
+    LIFECYCLE: { in_app: false },
+  });
+  expect(target.prefs.E4.cadence).toBe("OFF");
+  target.prefs.E1.in_app = false;
+  target.prefs.E1.push = false;
+  expect(planChange(target, {}, source)?.prefs.E1).toBeUndefined();
+});
+
+it("làm mới từ trang sau tải lại trang đầu khi ứng dụng có cache 60 giây", async () => {
+  mount(true, 60_000);
+  const historyTab = await screen.findByText("Lịch sử");
+  const item = {
+    id: one.user_id,
+    user_id: one.user_id,
+    created_at: "2026-12-19T04:05:00Z",
+    event: "E1",
+    inbox: "PENDING",
+    push: "QUEUED",
+  };
+  const page = { actor_id: h.actor, organization_id: "org", has_more: false };
+  h.rpc
+    .mockResolvedValueOnce({ data: { ...page, has_more: true, items: [item] } })
+    .mockResolvedValueOnce({ data: { ...page, items: [{ ...item, event: "E2" }] } })
+    .mockResolvedValueOnce({ data: { ...page, items: [{ ...item, event: "ADMIN_TEST" }] } });
+  fireEvent.click(historyTab);
+  fireEvent.click(await screen.findByText("Trang sau"));
+  await screen.findByText("Phiếu của tôi được duyệt / bị từ chối");
+  fireEvent.click(screen.getByText("Làm mới"));
+  expect(await screen.findByText("Thông báo thử", { selector: "span" })).toBeTruthy();
+  expect(h.rpc.mock.calls.filter(([fn]) => fn === "notification_member_history_v1")).toHaveLength(3);
+  expect(h.rpc.mock.calls.at(-1)?.[1]).not.toHaveProperty("p_before");
 });
