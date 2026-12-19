@@ -166,7 +166,29 @@ export interface NotificationOrgConfig {
 
 export type NotificationCadence = "IMMEDIATE" | "DIGEST" | "OFF";
 
+export type PushWindow = { quiet_start: number; quiet_end: number; start_min: number | null; end_min: number | null; updated_at: string | null };
+
+function parseWindow(value: unknown): PushWindow | undefined {
+  if (value === undefined) return undefined;
+  const row = asRecord(value);
+  if (!row) throw new NotificationSettingsReceiptError();
+  const { start_min, end_min, updated_at, quiet_start, quiet_end } = row;
+  const minute = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n < 1440;
+  if (!(start_min === null && end_min === null || minute(start_min) && minute(end_min) && start_min !== end_min)
+      || updated_at !== null && (typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at))))
+    throw new NotificationSettingsReceiptError();
+  if (!minute(quiet_start) || quiet_start > 23 || !minute(quiet_end) || quiet_end > 23)
+    throw new NotificationSettingsReceiptError();
+  return {
+    start_min: typeof start_min === "number" ? start_min : null,
+    end_min: typeof end_min === "number" ? end_min : null,
+    updated_at: typeof updated_at === "string" ? updated_at : null,
+    quiet_start, quiet_end,
+  };
+}
+
 export interface NotificationPreferenceRow {
+  pushWindow?: PushWindow;
   event_key: NotificationEventKey;
   in_app: boolean;
   push: boolean;
@@ -200,7 +222,7 @@ function readPreference(key: NotificationEventKey, raw: unknown): NotificationPr
   if ((at != null && (typeof at !== "string" || !Number.isFinite(Date.parse(at))))
     || (pref.company_enabled !== undefined && typeof pref.company_enabled !== "boolean"))
     throw new NotificationSettingsReceiptError();
-  return { event_key: key, in_app: pref.in_app, push: pref.push, cadence: pref.cadence as NotificationCadence,
+  return { event_key: key, ...(pref.push_window === undefined ? {} : { pushWindow: parseWindow(pref.push_window) }), in_app: pref.in_app, push: pref.push, cadence: pref.cadence as NotificationCadence,
     companyEnabled: pref.company_enabled as boolean | undefined, updatedAt: at as string | null | undefined };
 }
 

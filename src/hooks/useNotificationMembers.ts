@@ -11,13 +11,13 @@ import {
 } from "./useNotificationSettings";
 
 export type NotificationMember = MyNotificationPreferences & { id: string; name: string };
-const memberKey = (org: string, actor: string) => ["notification-members", org, actor] as const;
+export const memberKey = (org: string, actor: string) => ["notification-members", org, actor] as const;
 const envelope = z.object({
   organization_id: z.string(), actor_id: z.string(),
   members: z.array(z.object({ user_id: z.string().uuid(), name: z.string().trim().min(1) }).passthrough()),
 });
 
-function readMember(data: unknown, org: string, id: string) {
+export function readMember(data: unknown, org: string, id: string) {
   const result = parseNotificationPreferences(data, org, id);
   if (NOTIFICATION_EVENT_KEYS.some(k => result.prefs[k]?.updatedAt === undefined
     || result.prefs[k]?.companyEnabled === undefined)) throw new NotificationSettingsReceiptError();

@@ -13,6 +13,7 @@ import {
   type NotificationEventKey, type NotificationPreferenceChange,
   type NotificationPreferencePatch, type MyNotificationPreferences,
 } from "@/hooks/useNotificationSettings";
+import { NotificationWindows } from "./NotificationWindows";
 import { MemberChangedError } from "@/hooks/useNotificationMembers";
 
 const isUncertain = (error: unknown) => error instanceof NotificationSettingsReceiptError
@@ -27,7 +28,10 @@ export default function NotificationPreferencesCard({ organizationId }: { organi
     <Button variant="outline" onClick={() => void refetch()}>Tải lại tùy chọn</Button>
   </Card>;
   if (isLoading || !data) return <LoadingState label="tùy chọn thông báo" variant="lines" rows={6} onRetry={() => void refetch()} />;
-  return <PreferenceEditor key={organizationId} data={data} save={save} refetch={refetch} />;
+  return <>
+    {data.prefs.E4?.pushWindow && <NotificationWindows org={organizationId} data={data}/>}
+    <PreferenceEditor key={organizationId} data={data} save={save} refetch={refetch} />
+  </>;
 }
 
 type EditorProps = {

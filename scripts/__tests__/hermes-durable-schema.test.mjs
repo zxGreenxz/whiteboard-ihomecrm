@@ -95,9 +95,12 @@ const STORE = ['activate', 'read_connection', 'restrict_connection', 'renew_conn
   'dispatch_refresh', 'stage_refresh', 'publish_refresh', 'reconnect_session', 'revoke_session', 'release_refresh',
   'claim_private_command', 'dispatch_private_command', 'finish_private_command', 'fail_private_command', 'prune_private_commands',
   'prune_work_memories', 'connection_settings'];
-// The notification migration patches Hermes schedule delivery. Only the two CRM
+// The notification migration patches Hermes schedule delivery. Only the listed CRM
 // endpoints are callable by an authenticated user. Delivery helpers stay private.
 const NOTIFICATION_MEMBER_CALLER = [
+  'public.set_notification_batch_v1(uuid,jsonb)',
+  'public.send_member_test_notification_v1(uuid,uuid)',
+  'public.notification_member_history_v1(uuid,uuid,text,jsonb)',
   'public.list_notification_members_v1(uuid)',
   'public.set_member_notification_preferences_v1(uuid,uuid,jsonb,jsonb)',
 ];
@@ -276,6 +279,7 @@ function statementObjectContract(statements, registry) {
 const TYPE = /^(?:[a-z_][a-z0-9_]*\.)?[a-z_][a-z0-9_]*(?:\[\])?$/;
 const REVIEWED_DEFAULTS = new Map([
   ...FORWARD_DEFAULTS,
+  ['public.notification_member_history_v1', [["p_filter text DEFAULT 'all'", 'p_filter text']]],
   // The deposit migration retires the Hermes customer-assignment operation and preserves this existing default.
   ['app_private.assert_room_reservation_legacy_sources_v1', [["p_allowed_vouchers uuid[] DEFAULT '{}'::uuid[]", 'p_allowed_vouchers uuid[]']]],
   ['public.hermes_room_schedule_due_v1', [["p_organization_ids uuid[] DEFAULT '{}'", 'p_organization_ids uuid[]']]],
@@ -1182,6 +1186,7 @@ function revokeContract(registry = functions) {
 test('private owner, capability role, table RLS and exact execute grants stay closed', () => securityContract());
 
 test('notification settings require authenticated callers and keep membership checks private', () => {
+  assert.throws(() => signature('public.notification_member_history_v1', "p_filter text DEFAULT 'other'", true), /reviewed argument grammar/);
   for (const target of NOTIFICATION_MEMBER_CALLER) {
     assert.throws(() => securityContract(all + '; GRANT EXECUTE ON FUNCTION ' + target + ' TO service_role'), /cannot execute/);
     assert.throws(() => securityContract(all + '; REVOKE EXECUTE ON FUNCTION ' + target + ' FROM authenticated'), /effective execute ACL/);
