@@ -7,6 +7,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { useAuth } from '@/hooks/useAuth';
+import { compressImage } from '@/lib/imageCompress';
+import { getPublicUrl } from '@/lib/storage';
+import { createJobPhotoSender, uploadProgressText, UploadRejectedError, warmUploadConnection } from '@/lib/storage/resilientUpload';
 import { Button } from '@/components/ui/button';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 import { Camera, X, MapPin, Loader2, RotateCcw, Check, AlertTriangle } from 'lucide-react';
@@ -47,7 +51,8 @@ interface JobCaptureCameraProps {
   building?: JobCaptureBuilding | null;
   geofenceEnabled: boolean;
   radiusM: number;
-  onCaptured: (result: JobCaptureResult) => void;
+  pathForPhoto: (userId: string) => string;
+  onCaptured: (result: JobCaptureResult, stored: { path: string; url: string }) => void;
 }
 
 type GeoState = GpsPhase;
@@ -117,8 +122,15 @@ export default function JobCaptureCamera({
   building,
   geofenceEnabled,
   radiusM,
+  pathForPhoto,
   onCaptured,
 }: JobCaptureCameraProps) {
+  const { data: authUser } = useAuth();
+  const capturing = useRef<AbortController | null>(null);
+  const sending = useRef<AbortController | null>(null);
+  const pending = useRef<ReturnType<typeof createJobPhotoSender> | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [camState, setCamState] = useState<CamState>('starting');
@@ -152,11 +164,14 @@ export default function JobCaptureCamera({
 
   // ---- Camera lifecycle ----
   useEffect(() => {
+    setPreview(null);
+    setProgress(null);
+    setUploadError(null);
     if (!open) return;
+    warmUploadConnection();
     let cancelled = false;
     setCamState('starting');
     setCamError('');
-    setPreview(null);
 
     (async () => {
       try {
@@ -199,6 +214,11 @@ export default function JobCaptureCamera({
 
     return () => {
       cancelled = true;
+      capturing.current?.abort();
+      capturing.current = null;
+      sending.current?.abort();
+      sending.current = null;
+      pending.current = null;
       const stream = streamRef.current;
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
@@ -269,7 +289,7 @@ export default function JobCaptureCamera({
   const gpsMissing = !gps && geofenceEnabled;
 
   // ---- Chụp ----
-  const handleCapture = useCallback(async () => {
+  const handleCapture = useCallback(async (signal: AbortSignal) => {
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) return;
     // Chưa có toạ độ: lần bấm ĐẦU chỉ cảnh báo + bắt lại vị trí, lần bấm sau vẫn
@@ -298,6 +318,7 @@ export default function JobCaptureCamera({
     let address = geoAddress;
     if (!address && frozenGps) {
       address = await reverseGeocode(frozenGps.lat, frozenGps.lng);
+      if (signal.aborted) return;
       if (address) setGeoAddress(address);
     }
 
@@ -317,7 +338,7 @@ export default function JobCaptureCamera({
     const blob: Blob | null = await new Promise((resolve) =>
       canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9),
     );
-    if (!blob) return;
+    if (signal.aborted || !blob) return;
     const file = new File([blob], `cong-viec-${Date.now()}.jpg`, { type: 'image/jpeg' });
     const url = URL.createObjectURL(blob);
     setPreview({
@@ -334,26 +355,73 @@ export default function JobCaptureCamera({
     });
   }, [gps, geoAddress, building, buildingHasCoords, geofenceEnabled, radiusM, gpsMissing, noGpsArmed]);
 
-  const handleRetake = useCallback(() => {
-    if (preview) URL.revokeObjectURL(preview.url);
-    setPreview(null);
-  }, [preview]);
+  const takePhoto = async () => {
+    if (capturing.current || preview) return;
+    const controller = new AbortController();
+    capturing.current = controller;
+    try {
+      await handleCapture(controller.signal);
+    } finally {
+      if (capturing.current === controller) capturing.current = null;
+    }
+  };
 
-  const handleConfirm = useCallback(() => {
-    if (!preview) return;
-    onCaptured(preview.result);
-    URL.revokeObjectURL(preview.url);
+  const handleRetake = () => {
+    if (sending.current) return;
+    pending.current = null;
+    setUploadError(null);
+    setPreview(null);
+  };
+
+  const handleConfirm = async () => {
+    if (!preview || sending.current) return;
+    const controller = new AbortController();
+    sending.current = controller;
+    setUploadError(null);
+    setProgress('Đang chuẩn bị ảnh…');
+    let stored: { path: string; url: string };
+    try {
+      if (!pending.current) {
+        const uid = authUser?.id;
+        if (!uid) throw new UploadRejectedError(401, 'Thiếu phiên đăng nhập');
+        // Giữ ảnh gốc để đối chiếu giờ chụp, GPS và mã ảnh kiểm tra nhà.
+        // Nén một lần. Giữ cạnh dài 1.600 px để vẫn đọc được chữ trên ảnh.
+        const file = await compressImage(preview.result.file, {
+          minBytes: 160 * 1024, targetBytes: 160 * 1024, signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        const path = pathForPhoto(uid).replace(/\.jpg$/, file.type === 'image/webp' ? '.webp' : '.jpg');
+        pending.current = createJobPhotoSender(path, file);
+      }
+      const { path } = await pending.current(p => setProgress(uploadProgressText(p)), controller.signal);
+      if (controller.signal.aborted) return;
+      stored = { path, url: getPublicUrl('job-attachments', path) };
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const status = error instanceof UploadRejectedError ? error.statusCode : 0;
+      setUploadError(status === 401 || status === 403
+        ? 'Chưa có quyền lưu ảnh. Kiểm tra tài khoản hoặc liên hệ quản lý.'
+        : status === 409
+          ? 'Ảnh trong kho không khớp. Hãy chụp ảnh mới.'
+          : 'Chưa xác nhận được ảnh. Khi mạng ổn, bấm Gửi lại ảnh. Bạn không cần chụp lại.');
+      return;
+    } finally {
+      if (sending.current === controller) {
+        sending.current = null;
+        setProgress(null);
+      }
+    }
+    // Chỉ nhánh đã có biên nhận mới được ghi nghiệp vụ. Không lặp lại bước này khi mạng lỗi.
+    pending.current = null;
+    onCaptured(preview.result, stored);
     setPreview(null);
     onOpenChange(false);
-  }, [preview, onCaptured, onOpenChange]);
+  };
 
-  // dọn object URL khi đóng
   useEffect(() => {
-    if (!open && preview) {
-      URL.revokeObjectURL(preview.url);
-      setPreview(null);
-    }
-  }, [open, preview]);
+    if (!preview) return;
+    return () => URL.revokeObjectURL(preview.url);
+  }, [preview]);
 
   const geoChip = (() => {
     if (geoState === 'locating')
@@ -374,8 +442,9 @@ export default function JobCaptureCamera({
   })();
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={value => { if (!sending.current) onOpenChange(value); }}>
       <DialogContent
+        aria-describedby={undefined}
         className="max-w-full w-screen h-[100dvh] p-0 gap-0 border-0 rounded-none !top-0 !left-0 !translate-x-0 !translate-y-0 bg-black"
         onInteractOutside={(e) => e.preventDefault()}
         onOpenAutoFocus={(e) => e.preventDefault()}
@@ -434,6 +503,7 @@ export default function JobCaptureCamera({
             type="button"
             onClick={() => onOpenChange(false)}
             className="absolute top-4 right-4 h-10 w-10 rounded-full bg-black/60 text-white flex items-center justify-center backdrop-blur-sm hover:bg-black/80"
+            disabled={!!progress}
             aria-label="Đóng"
           >
             <X className="h-5 w-5" />
@@ -460,22 +530,38 @@ export default function JobCaptureCamera({
 
           {/* Thanh hành động dưới cùng */}
           {preview ? (
-            <div className="absolute inset-x-0 bottom-0 p-4 pb-7 flex gap-3 bg-gradient-to-t from-black/85 to-transparent">
-              <Button
-                type="button"
-                variant="outline"
-                className="flex-1 h-12 bg-white/10 text-white border-white/30 hover:bg-white/20"
-                onClick={handleRetake}
-              >
-                <RotateCcw className="h-5 w-5 mr-1.5" /> Chụp lại
-              </Button>
-              <Button
-                type="button"
-                className="flex-1 h-12 bg-green-600 hover:bg-green-700 text-white"
-                onClick={handleConfirm}
-              >
-                <Check className="h-5 w-5 mr-1.5" /> Dùng ảnh này
-              </Button>
+            <div className="absolute inset-x-0 bottom-0 space-y-3 bg-black/90 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-white">
+              {progress ? (
+                <>
+                  <div role="status" className="flex min-h-12 items-center justify-center gap-2 text-center text-base font-semibold">
+                    <Loader2 className="size-5 shrink-0 animate-spin" /> {progress}
+                  </div>
+                  <Button type="button" variant="outline" className="min-h-12 w-full bg-transparent text-base text-white"
+                    onClick={() => {
+                      sending.current?.abort();
+                      sending.current = null;
+                      setProgress(null);
+                      setUploadError('Đã dừng gửi. Ảnh vẫn còn ở đây.');
+                    }}>
+                    Dừng gửi
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {uploadError && <p role="alert" className="text-base font-medium text-amber-200">{uploadError}</p>}
+                  <div className="flex flex-wrap gap-3">
+                    <Button type="button" variant="outline"
+                      className="min-h-12 flex-1 border-white/50 bg-white/10 text-base text-white hover:bg-white/20 hover:text-white"
+                      onClick={handleRetake}>
+                      <RotateCcw className="size-5" /> Chụp lại
+                    </Button>
+                    <Button type="button" className="min-h-12 flex-1 bg-green-700 text-base text-white hover:bg-green-800"
+                      onClick={() => void handleConfirm()}>
+                      <Check className="size-5" /> {uploadError ? 'Gửi lại ảnh' : 'Dùng ảnh này'}
+                    </Button>
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             camState === 'live' && (
@@ -487,7 +573,7 @@ export default function JobCaptureCamera({
                 )}
                 <button
                   type="button"
-                  onClick={handleCapture}
+                  onClick={() => void takePhoto()}
                   className={`pointer-events-auto rounded-full flex items-center justify-center active:scale-95 transition-transform shadow-lg ${
                     gpsMissing ? 'bg-amber-300 ring-4 ring-amber-400/40' : 'bg-white/95 ring-4 ring-white/40'
                   }`}

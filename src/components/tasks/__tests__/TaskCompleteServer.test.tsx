@@ -13,8 +13,6 @@ const h = vi.hoisted(() => ({
   complete: vi.fn(),
   bonus: vi.fn(),
   tick: vi.fn(),
-  upload: vi.fn(),
-  uploadOld: vi.fn(),
   settings: { flags: { postpone: true }, postpone_max: 3, postpone_window_days: 5 } as Record<string, unknown>,
   settingsError: null as unknown,
   probeError: null as unknown,
@@ -26,7 +24,9 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "nguoi-gia" } 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => true }));
 vi.mock("@/hooks/useJobs", () => ({ useCompleteJob: () => ({ mutateAsync: h.complete }) }));
 vi.mock("@/components/tasks/JobCaptureCamera", () => ({
-  default: ({ open, onCaptured }: { open: boolean; onCaptured: (v: unknown) => void }) =>
+  default: ({ open, onCaptured, pathForPhoto }: {
+    open: boolean; pathForPhoto: (uid: string) => string; onCaptured: (v: unknown, stored: unknown) => void;
+  }) =>
     open ? (
       <button
         onClick={() =>
@@ -38,14 +38,13 @@ vi.mock("@/components/tasks/JobCaptureCamera", () => ({
             status: "ok",
             address: null,
             capturedAt: "2026-12-18T02:00:00.000Z",
-          })
+          }, { path: pathForPhoto("nguoi-gia"), url: "https://kho.gia/anh.jpg" })
         }
       >
         Dùng ảnh thử
       </button>
     ) : null,
 }));
-vi.mock("@/lib/storage", () => ({ uploadFile: h.uploadOld, uploadFileDetailed: h.upload }));
 vi.mock("@/components/ui/storage-image", () => ({
   StorageImage: ({ value, alt }: { value: string; alt?: string }) => <img alt={alt ?? ""} src={value} />,
 }));
@@ -96,8 +95,6 @@ beforeEach(() => {
   h.from.mockImplementation((table: string) =>
     table === "jobs" ? chain({ data: h.facts, error: null }) : chain({ data: [], error: h.probeError }),
   );
-  h.upload.mockImplementation(async (_b: string, path: string) => ({ path, url: "https://kho.gia/" + path, type: "image/jpeg", size: 1 }));
-  h.uploadOld.mockResolvedValue("https://kho.gia/cu.jpg");
   h.complete.mockResolvedValue({});
   h.bonus.mockResolvedValue(undefined);
   h.tick.mockResolvedValue(undefined);
@@ -175,7 +172,6 @@ describe("công tắc bật, việc máy giao có bước", () => {
     const photos = call.p_photos as { path: string; step_key: string }[];
     expect(photos.map((p) => p.step_key)).toEqual(["truoc", "sau"]);
     for (const p of photos) expect(p.path).toMatch(new RegExp(`^nguoi-gia/jobs/${JOB}/[A-Za-z0-9._-]+$`));
-    expect(h.upload.mock.calls[0][0]).toBe("job-attachments");
     expect(h.complete).not.toHaveBeenCalled();
     expect(h.bonus).toHaveBeenCalledWith(JOB, { throwOnError: true });
     expect(h.bonus.mock.invocationCallOrder[0]).toBeLessThan(h.tick.mock.invocationCallOrder[0]);
