@@ -9,9 +9,12 @@ import { describeReceiptShape, providerTextReceipt } from './hermes-native-recei
 import { loadNativePhoto, NATIVE_PHOTO_ERRORS, NATIVE_PHOTO_MAX_BYTES } from './hermes-native-media.js';
 import { forwardSource } from './hermes-forward-reference.js';
 import { ownerVoiceTranscriber } from './hermes-native-voice.js';
+import { roomPhotoCommand } from './hermes-native-photo-command.js';
+import { brightenRoomPhoto } from './hermes-native-photo-light.js';
+import { roomAlbum, roomReceipt, roomReply } from './hermes-native-photo-reply.js';
 import { isDirectExpenseStatementOrder, isExpenseStatementIntent, isStatementConfirmation, validStatementOrderId, validPhotoRef,
   encodeStatementAlbum, decodeStatementAlbum, isStatementAlbumReceipt, statementPreviewLine, statementGroupIssue, statementAnchor,
-  statementMessagesIssue, statementPhotoCount, statementBatchLine, encodeStatementBatch, decodeStatementBatch, isStatementBatchRecord,
+  statementMessagesIssue, statementPhotoCountIssue, statementPhotoCount, statementBatchLine, encodeStatementBatch, decodeStatementBatch, isStatementBatchRecord,
   STATEMENT_ALBUM_TTL_MS, STATEMENT_BATCH_TTL_MS, STATEMENT_PHOTO_MAX, STATEMENT_SOFT_REASONS, STATEMENT_TEXT_AFTER_PHOTOS_MS,
   STATEMENT_TEXT_MAX } from './hermes-native-statement.js';
 
@@ -135,7 +138,8 @@ export const nativeTextReceipt = providerTextReceipt;
  * Without reconciliationFile (the operator ledger of the running config) an
  * outcome_unknown send keeps the channel quarantined permanently. */
 export function createNativeBridge({ config, reconciliationFile = null, now = Date.now, providerTimeoutMs = 60000, maxProviderPending = 8,
-  authorizeBinding = async () => false, onFault = () => {}, fetchMedia = (...args) => fetch(...args), transcribeOwnerVoice = null, media: mediaOverrides = {} }) {
+  authorizeBinding = async () => false, onFault = () => {}, fetchMedia = (...args) => fetch(...args), transcribeOwnerVoice = null,
+  brighten = brightenRoomPhoto, media: mediaOverrides = {} }) {
   if (!Number.isInteger(maxProviderPending) || maxProviderPending < 1 || maxProviderPending > 32 ||
       !Number.isInteger(providerTimeoutMs) || providerTimeoutMs < 1 || providerTimeoutMs > 60000) throw new Error('invalid_native_limits');
   const limits = { ...NATIVE_MEDIA_DEFAULTS, ...mediaOverrides };
@@ -167,7 +171,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // Review #612 N3: staleReplies = tin Trả lời một tin của bot KHÔNG còn mã đợt (không vượt hàng, chỉ gắn cờ statementBatchStale).
     return { channel, pending: new Set(), voices: new Set(), journal, lastStamp, lastAlbumSweep: 0, albumReplies: new Map(),
       confirmations: new Map(), lastIntent: null, lastPhotos: null, replyMisses: new Map(), accept: { photo: 0, notice: 0 }, items: [],
-      delivered: new Map(), previews: new Map(), recordings: new Set(), echoes: [], lastInboundAt: 0, consentPending: new Set(),
+      delivered: new Map(), room: null, roomJob: null, previews: new Map(), recordings: new Set(), echoes: [], lastInboundAt: 0, consentPending: new Set(),
       seq: 0, quietSeqs: new Set(), arrivals: new Map(), lastPhotoSeen: null, lastAlbum: null, batchReplies: new Map(), staleReplies: new Set() };
   });
   const stamp = entry => (entry.lastStamp = Math.max(now(), entry.lastStamp + 1));
@@ -200,6 +204,18 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       if (photo.bytes) { ramBytes -= photo.bytes.length; photo.bytes = null; }
     }
   };
+  // One recently accepted, captionless DM album per peer. Transfer ownership
+  // on ACK, never duplicate the buffer or extend /v1/media access after ACK.
+  const roomTTL = Math.min(120000, limits.deliveredMs);
+  function forgetRoom(entry) {
+    if (entry.room) release(entry.room);
+    entry.room = null;
+  }
+  function resetRoom(entry) {
+    forgetRoom(entry);
+    if (entry.roomJob) entry.roomJob.cancelled = true;
+    for (const group of entry.delivered.values()) group.keepRoom = false;
+  }
   const known = (entry, id) => !!entry.journal.get('inbound', id) ||
     entry.items.some(item => photosOf(item).some(part => part.id === id)) ||
     [...entry.delivered.values()].some(({ item }) => photosOf(item).some(part => part.id === id));
@@ -214,6 +230,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   function sweep() {
     const at = now();
     for (const entry of channels) {
+      if (entry.room && at - entry.room.lastAt > roomTTL) forgetRoom(entry);
       for (const [eventId, group] of entry.delivered) {
         if (at - group.dispatchedAt > limits.deliveredMs) { release(group.item); entry.delivered.delete(eventId); }
       }
@@ -247,7 +264,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     });
     pump();
   }
-  const pendingPhotos = entry => [...entry.items, ...[...entry.delivered.values()].map(({ item }) => item)]
+  const pendingPhotos = entry => [...entry.items, ...[...entry.delivered.values()].map(({ item }) => item), ...(entry.roomJob?.item ? [entry.roomJob.item] : [])]
     .reduce((count, item) => count + (item.photos ? item.photos.filter(photo => photo.state !== 'error').length : 0), 0);
   function capturePhoto(entry, data, part, forwarded, source, session, seq) {
     if (!accepts(entry, 'photo')) { fault('native_photo_dropped:not_declared'); return; }
@@ -276,6 +293,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         pending.statementFrameConflict = true;
       fault('native_photo_dropped:duplicate'); return;
     }
+    forgetRoom(entry);
     entry.lastPhotoSeen = seen;
     const at = seen.at;
     let group = entry.items.at(-1);
@@ -379,6 +397,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   }
   // B1: /new (phiên Hermes mới) cắt mọi đường tới ảnh gửi trước nó, kể cả bằng chứng v3 đã ACK (tiêu ngay, ghi sổ đồng bộ).
   function resetStatements(entry) {
+    resetRoom(entry);
     for (const item of entry.items) if (item.photos) item.statementReset = true;
     for (const group of entry.delivered.values()) group.statementAlbum = false;
     entry.lastPhotos = null; entry.lastIntent = null;
@@ -477,6 +496,40 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     statementNote('not_issued', { reason, ...fields });
   };
 
+  // Consume a narrow, typed request locally after durable admission. No
+  // Hermes turn, CRM tool, path, destination or image supplied by a model.
+  // Polling remains responsive while the provider is sending an album.
+  function handleRoom(entry, eventId, item, rows, selection, source, lastSeq) {
+    const { journal } = entry;
+    const claimed = journal.get('inbound', eventId);
+    const job = { cancelled: false, item };
+    // A new instruction (including "không gửi") before provider admission
+    // invalidates this turn. A duplicate of a known event is harmless.
+    const current = () => !job.cancelled && !!source && activeSource(entry.channel) === source &&
+      adjacent(entry, lastSeq, entry.seq + 1);
+    entry.roomJob = job;
+    entry.delivered.delete(eventId);
+    const run = async () => {
+      try {
+        const members = journal.values('inbound').filter(r => r.status === 'dispatch_unknown' && r.dispatchedAt === claimed.dispatchedAt);
+        journal.updateMany('inbound', members.map(({ text, ...record }) => ({ ...record, status: 'accepted', acknowledgedAt: now() })));
+        if (!current()) return;
+        const reply = await roomReply(rows, selection, brighten, current);
+        if (!reply || !current()) return;
+        const result = await sendNative(entry, { requestId: 'room_' + eventId, text: reply.text ?? '' },
+          { current, attachments: reply.attachments });
+        fault('native_room_photo:' + result.status);
+      } finally {
+        if (item) release(item);
+        entry.roomJob = null;
+      }
+    };
+    job.promise = run().catch(() => fault('native_room_photo:failed'));
+    return { status: 'empty' };
+  }
+  const typedRoom = (entry, record, source) =>
+    source && entry.arrivals.get(record.id)?.directSource === source.identity && roomPhotoCommand(record.text);
+
   async function deliver(entry, item, texts, leading = []) {
     // Claim first, synchronously, before a privileged or slow call. A racing
     // poll or a listener restart cannot register another order for this claim.
@@ -507,6 +560,18 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // Ảnh, chữ trước và chữ sau của sự kiện phải được nhận liền nhau (B1: nhãn dán, lệnh /…, tin bị bỏ hay «ok» chen giữa ⇒ không
     // còn là một lần gửi); ảnh gửi trước /new (phiên mới) không bao giờ mang lệnh. Cả hai vẫn đi chung một sự kiện, kèm mã lý do.
     const together = contiguous(entry, [...photos.map(photo => photo.seq), ...[...prior, ...texts].map(record => record.seq ?? seqOf(entry, record))]);
+    if (!remembered && taken.length === leading.length + texts.length && sameCaption) {
+      const selection = !taken.length && withCaption.length ? roomPhotoCommand(withCaption[0].directCaption) :
+        !withCaption.length && taken.length === 1 && typedRoom(entry, taken[0], source);
+      if (selection) {
+        const seqs = photos.map(p => p.seq);
+        const typedSeq = taken.length ? seqOf(entry, taken[0]) : null;
+        const ordered = !taken.length || (leading.length ? typedSeq < Math.min(...seqs) : typedSeq > Math.max(...seqs));
+        const rows = together && !item.statementReset && now() - item.lastAt <= roomTTL &&
+          ordered && (!taken.length || Math.abs(taken[0].sentAt - item.startedAt) <= roomTTL) ? roomAlbum(item, source, limits) : null;
+        return handleRoom(entry, event.id, item, rows, selection, source, Math.max(...seqs, typedSeq ?? 0));
+      }
+    }
     const issue = statementGroupIssue(photos, { session: source, settleMs: limits.settleMs, waitMs: limits.waitMs,
       conflict: !!item.statementFrameConflict, overflow: !!item.statementOverflow ||
         Number.isSafeInteger(item.statementSplit) && item.statementSplit + photos.length > STATEMENT_PHOTO_MAX,
@@ -517,6 +582,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     if (!wanted) {
       if (missed) markNotIssued(event, missed.reason, { photos: photos.length, path: 'reply', merged: 'yes' });
       const photosOnly = !texts.length && !leading.length && !withCaption.length;
+      if (photosOnly && together && roomAlbum(item, source, limits)) entry.delivered.get(event.id).keepRoom = true;
       // Nhóm ảnh đủ tư cách giao một mình: adapter ghi mã ảnh lúc ACK (bằng chứng v3) để lệnh gõ sau / Trả lời dùng MỘT lần.
       if (photosOnly && !issue && (source.registerStatementOrder || source.registerStatementDraft)) {
         event.statementAlbum = true;
@@ -531,7 +597,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const fields = { photos: photos.length, path: directOrder || !prior.length && !texts.length ? 'caption' : replyOrder ? 'reply'
       : prior.length ? 'text_first' : 'photo_first', merged: leading.length || texts.length || withCaption.length ? 'yes' : 'no' };
     const text = pieces.map(piece => piece.text).join('\n');
-    // Đợt 3: chữ lỏng (trước ảnh, chú thích, hoặc gõ sau trong waitMs) ⇒ chỉ lệnh CHỜ XÁC NHẬN; không bao giờ ghi thẳng.
+    // Cả hai đường có thể ghi ngay khi đủ điều kiện. Kiểm số ảnh trước khi xin mã ở cả hai.
     // Neo là ảnh gửi sau cùng (một lệnh cho một nhóm ảnh); mọi tin khác (chữ, chú thích trên ảnh kia) là chứng cứ.
     // Chú thích nằm trên chính ảnh neo là neo, không bao giờ là một tin riêng (N1).
     const anchor = statementAnchor(photos);
@@ -540,10 +606,10 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // B4: độ dài xét trước ngữ pháp (isExpenseStatementIntent từ chối chữ quá STATEMENT_TEXT_MAX, nên không thì luôn ra text_unclear).
     const direct = source?.registerStatementOrder && (directOrder || replyOrder);
     const reason = taken.length !== leading.length + texts.length ? 'text_too_long' : issue ? issue
-      : direct ? null
+      : direct ? statementPhotoCountIssue(text, photos.length)
         : text.length > STATEMENT_TEXT_MAX ? 'text_too_long'
           : !sameCaption || pieces.some(piece => !plainText(piece)) || !isExpenseStatementIntent(text) ? 'text_unclear'
-            : !source.registerStatementDraft ? 'server_unavailable' : statementMessagesIssue(anchor, messages);
+            : !source.registerStatementDraft ? 'server_unavailable' : statementMessagesIssue(anchor, messages) ?? statementPhotoCountIssue(text, photos.length);
     if (reason) { markNotIssued(event, reason, fields); return envelope; }
     const order = !direct ? null : directOrder ? { messageId: withCaption[0].messageId, sentAt: withCaption[0].sentAt,
       text: withCaption[0].directCaption } : texts[0];
@@ -581,6 +647,20 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // Review #612 N3: Trả lời một tin của bot không còn mã đợt ⇒ cờ (adapter nhắc: muốn huỷ đợt thì staleReply, CRM không tự chọn đợt khác).
     if (entry.staleReplies.delete(next.id)) event.statementBatchStale = true;
     const source = activeSource(channel), seq = seqOf(entry, next);
+    const selection = typedRoom(entry, next, source);
+    if (selection) {
+      journal.update('inbound', next.id, claimed);
+      const item = entry.room;
+      entry.room = null;
+      const rows = item && now() - item.lastAt <= roomTTL && photosBefore(entry, next, source) &&
+        adjacent(entry, Math.max(...item.photos.map(p => p.seq)), seq) ? roomAlbum(item, source, limits) : null;
+      return handleRoom(entry, next.id, item, rows, selection, source, seq);
+    }
+    // Ảnh đã ACK. Nếu tin tiếp theo (vd kỳ hoặc "chỉ xem trước") còn chờ, không cấp
+    // mã theo riêng tin đầu. Cả hai đường tiêu bằng chứng trước khi kiểm để không phát lại.
+    const cachedIssue = count => journal.values('inbound').some(record =>
+      record.status === 'queued' && (seqOf(entry, record) ?? Infinity) > (seq ?? -1))
+      ? 'text_between' : statementPhotoCountIssue(next.text, count);
     const wants = intentText(entry, next), usable = wants && photosBefore(entry, next, source);
     // B2: chữ có ý đi riêng TRƯỚC một nhóm ảnh đang chờ (tin vượt hàng hay tin khác tách hai bên) báo lý do một lần; ý này không còn
     // mang lệnh cho nhóm đó (một nhóm ảnh + một ý = một kết cục).
@@ -609,6 +689,11 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       // registrar times out after effect. Preserve the original tombstone.
       const { text: _manifest, ...spent } = cached.record;
       journal.updateMany('inbound', [claimed, spent]);
+      const mismatch = cachedIssue(cached.rows.length);
+      if (mismatch) {
+        markNotIssued(event, mismatch, fields);
+        return { status: 'message', ...publicChannel(channel), event };
+      }
       try {
         const orderId = await reply.source.registerStatementOrder({ senderUid: channel.pairedUid, providerMessageId: next.messageId,
           sentAt: next.sentAt, text: next.text, photos: cached.rows.map(({ sha256, mime, bytes }) => ({ sha256, mime, bytes })) });
@@ -644,6 +729,12 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     entry.lastPhotos = null;
     const reason = usable.issue || (!source.registerStatementDraft ? 'server_unavailable' : !cached ? 'photos_unavailable' : null);
     if (!reason) {
+      const mismatch = cachedIssue(cached.rows.length);
+      if (mismatch) {
+        // Nhóm đã giao thiếu / thừa ảnh: kết thúc lượt, không tự ghép lệnh với một nhóm mới.
+        markNotIssued(event, mismatch, fields);
+        return { status: 'message', ...publicChannel(channel), event };
+      }
       const anchor = statementAnchor(cached.rows);
       try {
         const orderId = await source.registerStatementDraft({ senderUid: channel.pairedUid, providerMessageId: anchor.messageId,
@@ -727,14 +818,15 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const candidates = channels.filter(({ channel: c }) => c.accountId === accountId);
     if (!candidates.length) return null;
     if (!nativeUid(ownUid) || candidates.some(({ channel: c }) => c.ownUid !== ownUid)) throw new Error('native_session_identity_mismatch');
-    const source = { ownUid, api, isActive, registerStatementOrder, registerStatementDraft, recordStatementPreview, confirmStatement, connectedAt: now() };
+    const source = { ownUid, api, isActive, registerStatementOrder, registerStatementDraft, recordStatementPreview, confirmStatement,
+      connectedAt: now(), identity: Symbol() };
     attached.set(accountId, source);
     // Đợt 3: phiên mới không thấy được tin chính tài khoản gửi lúc mất kết nối ⇒ bỏ mọi tin xem trước đã ghi nhận (an toàn).
     // Đợt 2 (B1): người gửi có thể đã nhắn trong lúc mất kết nối mà worker không thấy ⇒ chừa một số thứ tự, nên tin nhận trước và sau
     // lần gắn lại không bao giờ «liền nhau» (kể cả chữ có ý đang được giữ chờ ảnh).
-    for (const entry of candidates) { entry.previews.clear(); entry.seq++; }
+    for (const entry of candidates) { resetRoom(entry); entry.previews.clear(); entry.seq++; }
     return {
-      close() { if (attached.get(accountId) === source) attached.delete(accountId); },
+      close() { if (attached.get(accountId) === source) { attached.delete(accountId); candidates.forEach(resetRoom); } },
       async capture(event) {
         try {
           if (own(event, 'type') !== 0) return false;
@@ -842,7 +934,10 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
             const admitted = journal.admit(id, { id, messageId, text, sentAt, senderUid: channel.pairedUid,
               digest: nativeDigest([messageId, sentAt, text]), status: 'queued' });
             if (admitted === 'duplicate') quiet(entry, seq);
-            if (admitted === 'queued') { entry.arrivals.set(id, { seq, at: observedAt }); bounded(entry.arrivals); }
+            if (admitted === 'queued') {
+              entry.arrivals.set(id, { seq, at: observedAt, directSource: referenced ? null : source.identity });
+              bounded(entry.arrivals);
+            }
             // B1: /new (hay /reset) mở phiên Hermes mới: ảnh gửi trước nó không bao giờ mang lệnh bảng kê nữa (nhóm đang chờ, nhóm đã
             // giao chưa ACK, nhóm vừa giao một mình, bằng chứng v3 đã ACK cho Trả lời).
             if (admitted === 'queued' && !referenced && /^\s*\/(?:new|reset)(?:\s|$)/i.test(content)) resetStatements(entry);
@@ -883,7 +978,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     return unknown.every(record => nativeReconciliationFor(entries, channel, record) !== null);
   };
   async function dispatch(entry, route, body) {
-    const { channel, journal, pending } = entry;
+    const { channel, journal } = entry;
     if (closing) return { status: 'unavailable' };
     if (route === '/v1/channel' && exact(body, [])) return { ...publicChannel(channel), connected: !!activeSource(channel) };
     if (body.generation !== channel.generation) throw new Error('generation_mismatch');
@@ -897,11 +992,12 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       discard(entry, item => declared.includes(item.notice ? 'notice' : 'photo'), 'native_media_not_accepted');
       if (!activeSource(channel)) return { status: 'unavailable' };
       // N3: an admitted «ok» awaiting its consent RPC (≤ 5 s) holds every later message behind it.
-      if (entry.consentPending.size) return { status: 'empty' };
+      if (entry.consentPending.size || entry.roomJob) return { status: 'empty' };
       pruneAlbumReceipts(entry);
       if (managedChannel(channel) && (entry.items.length || journal.values('inbound').some(record => record.status === 'queued'))) {
         if (!(await authorizeBinding(channel)) || !activeSource(channel)) return { status: 'unavailable' };
       }
+      if (entry.roomJob) return { status: 'empty' };
       sweep();
       const inbound = journal.values('inbound');
       const barrier = entry.voices.size ? inbound.findIndex(record => entry.voices.has(record.id)) : -1;
@@ -921,6 +1017,15 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       // («ok», Trả lời, lệnh /…) đi TRƯỚC, không làm chữ có ý tách khỏi nhóm ảnh (không còn «chưa lập» rồi lại cấp lệnh); tin đó nằm
       // giữa chữ và ảnh theo thứ tự nhận thì sự kiện chung mang mã text_between (deliver, contiguous).
       const before = barrier >= 0 || !next ? [] : queued.filter(record => !item || record.sentAt < item.startedAt);
+      // A single edit instruction just ahead of an album may wait the same
+      // short interval. It is never remembered as a financial instruction.
+      if (before.length === 1 && before[0] === next && queued.length === 1 && typedRoom(entry, next, activeSource(channel))) {
+        const gap = (item?.photos?.[0].arrivedAt ?? now()) - entry.arrivals.get(next.id).at;
+        if (!item && gap < limits.intentHoldMs && !(entry.room && photosBefore(entry, next, activeSource(channel)))) return { status: 'empty' };
+        if (item?.photos && !item.caption.length && gap >= 0 && gap <= limits.intentHoldMs && seqOf(entry, next) < item.photos[0].seq) {
+          return ripe(item, true) ? deliver(entry, item, [], before) : { status: 'empty' };
+        }
+      }
       if (before.length && before.every(record => intentText(entry, record))) {
         const overtaking = queued.find(overtakes);
         if (overtaking) return deliverText(entry, overtaking);
@@ -981,13 +1086,28 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         const kept = receipt.id === event.id && manifest ? manifest : body.status === 'accepted' && decodeStatementAlbum({ ...receipt, text: previous }) ? previous : null;
         return kept ? { ...next, text: kept, digest: nativeDigest([receipt.messageId, receipt.sentAt, kept]) } : next;
       }));
-      if (group) { entry.delivered.delete(event.id); release(group.item); }
+      if (group) {
+        entry.delivered.delete(event.id);
+        if (group.keepRoom && body.status === 'accepted' && now() - group.item.lastAt <= roomTTL &&
+            entry.lastPhotos?.target.messageId === event.messageId && !entry.items.some(item => item.photos)) {
+          forgetRoom(entry);
+          entry.room = group.item;
+        } else release(group.item);
+      }
       return { status: body.status };
     }
     if (route === '/v1/send' && exact(body, ['generation', 'requestId', 'text']) &&
         nativeId(body.requestId) && validText(body.text, 32768)) {
+      return sendNative(entry, body);
+    }
+    throw new Error('invalid_native_request');
+  }
+  // Only handleRoom may supply attachments. The adapter HTTP protocol remains text-only.
+  async function sendNative(entry, body, room = null) {
+      const { channel, journal, pending } = entry;
       if (managedChannel(channel) && !(await authorizeBinding(channel))) return { status: 'unavailable' };
-      const digest = nativeDigest(body.text);
+      if (room && !room.current()) return { status: 'unavailable' };
+      const digest = room?.attachments ? nativeDigest(['room', body.requestId, room.attachments.map(a => a.filename)]) : nativeDigest(body.text);
       const prior = journal.get('outbound', body.requestId);
       if (prior) {
         if (prior.digest !== digest) throw new Error('request_id_conflict');
@@ -1016,10 +1136,10 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       let timer;
       try {
         const provider = Promise.resolve().then(() => {
-          if (activeSource(channel) !== source) throw new Error('native_session_changed');
-          return source.api.sendMessage({ msg: body.text }, channel.pairedUid, 0);
+          if (activeSource(channel) !== source || (room && !room.current())) throw new Error('native_session_changed');
+          return source.api.sendMessage(room?.attachments ? { msg: '', attachments: room.attachments } : { msg: body.text }, channel.pairedUid, 0);
         }).then(result => {
-          const messageId = nativeTextReceipt(result);
+          const messageId = room?.attachments ? roomReceipt(result, room.attachments.length) : nativeTextReceipt(result);
           // Unrecognized receipt stays outcome_unknown; the operator sees only a
           // redacted shape (key names and kinds), never text or IDs.
           if (!messageId) { fault(`native_receipt_unrecognized ${describeReceiptShape(result)}`); return { status: 'outcome_unknown' }; }
@@ -1042,8 +1162,6 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         ]);
       } catch { return { status: 'outcome_unknown' }; }
       finally { clearTimeout(timer); }
-    }
-    throw new Error('invalid_native_request');
   }
 
   const server = http.createServer(async (req, res) => {
@@ -1097,12 +1215,14 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         attached.clear();
         clearInterval(sweeper);
         for (const entry of channels) {
+          resetRoom(entry);
           entry.items.forEach(release); entry.items = [];
           for (const { item } of entry.delivered.values()) release(item);
           entry.delivered.clear();
         }
         closing = (async () => {
           await new Promise(resolve => server.close(resolve));
+          await Promise.allSettled(channels.map(entry => entry.roomJob?.promise));
           await Promise.allSettled([...providers]);
           if (nativeBridge === bridge) nativeBridge = null;
         })();

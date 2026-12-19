@@ -195,7 +195,7 @@ const channel = { accountId: '11111111-1111-4111-8111-111111111111', ownUid: '10
   profile: 'personal-fixture', generation: '22222222-2222-4222-8222-222222222222', token: 'hzn_' + 'a'.repeat(64) };
 const ACCEPT = ['photo', 'notice'];
 async function fixture(t, { config: supplied, media: limits, serve, profile = channel.profile, transcribeOwnerVoice, registerStatementOrder,
-  registerStatementDraft, recordStatementPreview, confirmStatement, sendIds = [] } = {}) {
+  registerStatementDraft, recordStatementPreview, confirmStatement, sendIds = [], brighten, sendMessage } = {}) {
   const root = supplied?.stateRoot || fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-native-media-'));
   const config = supplied || { stateRoot: root, channels: [{ ...channel, profile }] };
   const clock = { at: Date.now() };
@@ -205,10 +205,10 @@ async function fixture(t, { config: supplied, media: limits, serve, profile = ch
     const respond = serve?.(url);
     return respond ? respond() : new Response(jpeg(), { headers: { 'content-type': 'image/jpeg' } });
   };
-  const bridge = createNativeBridge({ config, now: () => clock.at, fetchMedia, media: limits, transcribeOwnerVoice, onFault: code => faults.push(code) });
+  const bridge = createNativeBridge({ config, now: () => clock.at, fetchMedia, media: limits, transcribeOwnerVoice, brighten, onFault: code => faults.push(code) });
   const hooks = { registerStatementOrder, registerStatementDraft, recordStatementPreview, confirmStatement };
   // sendIds: id tin lần lượt nhà cung cấp trả cho từng lần gửi (hết thì 987654).
-  const api = { sendMessage: async () => ({ message: { msgId: sendIds.length ? sendIds.shift() : 987654 }, attachment: [] }) };
+  const api = { sendMessage: sendMessage ?? (async () => ({ message: { msgId: sendIds.length ? sendIds.shift() : 987654 }, attachment: [] })) };
   // state.active: listener vẫn gắn nhưng tạm không hoạt động (mất lease).
   const state = { active: true };
   const reattach = () => bridge.attach({ accountId: channel.accountId, ownUid: '100', isActive: () => state.active, ...hooks, api });
@@ -335,6 +335,7 @@ test('photos reach only an adapter that declared them; text-only adapters behave
 });
 
 const orderCaption = 'Lập tất cả phiếu chi theo bảng kê này, gắn cả hai ảnh vào từng phiếu.';
+const anySizeCaption = 'Lập tất cả phiếu chi theo bảng kê này.';
 const orderId = '33333333-3333-4333-8333-333333333333';
 const statementMedia = url => () => new Response(jpeg({ width: String(url).includes('second') ? 641 : 640 }), { headers: { 'content-type': 'image/jpeg' } });
 
@@ -870,6 +871,264 @@ const twoPhotos = async (f, frame = () => ({}), { gap = 1, forwardFirst = false,
   await f.flush();
 };
 
+async function lightFixture(t, overrides = {}) {
+  const sent = [], input = [];
+  const f = await fixture(t, {
+    serve: distinctMedia,
+    brighten: async bytes => {
+      const { width } = imageDetails(bytes);
+      input.push(width);
+      return jpeg({ width: width + 100, orientation: 1 });
+    },
+    sendMessage: async (payload, to, type) => {
+      sent.push({ payload, to, type });
+      return payload.attachments ? { message: null, attachment: payload.attachments.map((_, i) => ({ msgId: String(801 + i) })) }
+        : { message: { msgId: 800 }, attachment: [] };
+    }, ...overrides,
+  });
+  await f.receive();
+  return { ...f, sent, input, outbound: () => createNativeJournal(f.config.stateRoot, channel).values('outbound'),
+    consume: async () => {
+      f.advance(3001);
+      assert.equal((await f.receive()).data.status, 'empty');
+      await f.flush();
+    } };
+}
+
+test('10 ảnh phòng, làm sáng 5 ảnh đầu trước hoặc sau ACK, chỉ gửi một album về đúng DM', async t => {
+  for (const afterAck of [true, false]) {
+    const f = await lightFixture(t);
+    await twoPhotos(f, i => albumFrame('999', 9 - i, 10), { count: 10 });
+    if (afterAck) {
+      f.advance(31000);
+      const { event } = (await f.receive()).data;
+      assert.equal(event.media.length, 10);
+      await f.ack(event.id);
+      assert.notEqual((await f.media(event.id)).status, 200);
+    }
+    const request = text(f, '299', 'Làm sáng đẹp giữ nguyên ảnh gốc cho tôi 5 ảnh');
+    await f.session.capture(request);
+    await f.consume();
+    await f.session.capture(request);
+    await f.consume();
+    assert.deepEqual(f.input, [650, 649, 648, 647, 646]);
+    assert.equal(f.sent.length, 1);
+    const [{ payload, to, type }] = f.sent;
+    assert.deepEqual([to, type, payload.msg], ['200', 0, '']);
+    assert.equal(payload.attachments.length, 5);
+    payload.attachments.forEach(({ filename, data, metadata }, i) => {
+      assert.equal(filename, 'anh-sang-' + (i + 1) + '.jpg');
+      assert.ok(Buffer.isBuffer(data));
+      assert.deepEqual(metadata, { width: 750 - i, height: 480, totalSize: data.length });
+    });
+    assert.equal(f.outbound()[0].messageId, '805');
+    assert.ok(f.journal().every(r => r.status === 'accepted' && !('text' in r)));
+  }
+});
+
+test('Gõ trước ảnh, chỉ giữ một lệnh làm sáng trong cửa sổ chờ', async t => {
+  const f = await lightFixture(t);
+  await f.session.capture(photo(f, '663'));
+  await f.flush();
+  f.advance(31000);
+  await f.ack((await f.receive()).data.event.id);
+  f.advance(121000);
+  await f.receive();
+  await f.session.capture(text(f, '171', 'Làm sáng 1 ảnh'));
+  await f.consume();
+  assert.equal(f.sent.length, 0);
+  await twoPhotos(f);
+  await f.consume();
+  assert.deepEqual(f.input, [641]);
+  assert.equal(f.sent.length, 1);
+});
+
+test('Tin đính chính sau yêu cầu làm sáng ảnh đã ACK không phát ảnh', async t => {
+  const f = await lightFixture(t);
+  await twoPhotos(f);
+  f.advance(31000);
+  await f.ack((await f.receive()).data.event.id);
+  await f.session.capture(text(f, '177', 'làm sáng ảnh'));
+  await f.session.capture(text(f, '178', 'không gửi'));
+  await f.consume();
+  assert.equal(f.sent.length, 0);
+  assert.equal((await f.receive()).data.event.text, 'không gửi');
+});
+
+test('Chú thích chọn đúng thứ tự ảnh, không mở API gửi tệp cho model', async t => {
+  const f = await lightFixture(t);
+  await twoPhotos(f, () => ({ caption: 'Làm sáng ảnh số 3, 1' }), { count: 3 });
+  await f.consume();
+  assert.deepEqual(f.input, [643, 641]);
+  assert.deepEqual(f.sent[0].payload.attachments.map(a => a.filename), ['anh-sang-3.jpg', 'anh-sang-1.jpg']);
+  assert.equal((await f.request('/v1/send', { generation: channel.generation, requestId: '123', text: 'a', attachments: [] })).status, 400);
+});
+
+test('Không gửi thiếu hoặc lấy ảnh cũ, chuyển tiếp, trích dẫn, ảnh lẫn hai lượt hay sau reset', async t => {
+  for (const mode of ['missing', 'partial', 'position', 'forward', 'split', 'expired', 'reset', 'sticker', 'session', 'rejected', 'quote']) {
+    const f = await lightFixture(t);
+    await twoPhotos(f, i => mode === 'partial' ? albumFrame('50', i, 3) : mode === 'position' ? albumFrame('51', 0, 2) :
+      mode === 'split' ? { layout: String(99 + i) } : mode === 'quote' ? { extra: { quote: { ownerId: '123' } } } : {},
+      { forwardFirst: mode === 'forward' });
+    f.advance(31000);
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id, mode === 'rejected' ? 'rejected' : 'accepted');
+    if (mode === 'expired') f.advance(100000);
+    if (mode === 'sticker') await f.session.capture(file(f, '777', 'chat.sticker'));
+    if (mode === 'reset') {
+      await f.session.capture(text(f, '778', '/reset'));
+      assert.equal((await f.receive()).data.event.text, '/reset');
+    }
+    const session = mode === 'session' ? f.reattach() : f.session;
+    await session.capture(text(f, '779', mode === 'missing' ? 'làm sáng 3 ảnh' : 'làm sáng ảnh'));
+    f.advance(15001);
+    await f.consume();
+    assert.equal(f.input.length, 0, mode);
+    assert.equal(f.sent.length, 1, mode);
+    assert.ok(f.sent[0].payload.msg && !f.sent[0].payload.attachments, mode);
+  }
+});
+
+test('Lỗi xử lý giữa bộ không gửi dở, mất phiên khi làm sáng không gửi qua phiên mới', async t => {
+  for (const change of [true, false]) {
+    let n = 0;
+    const f = await lightFixture(t, { brighten: async () => {
+      if (++n === 2) {
+        if (!change) throw new Error('private-decoder-error');
+        f.reattach();
+      }
+      return jpeg();
+    } });
+    await twoPhotos(f, () => ({ caption: 'làm sáng ảnh' }));
+    await f.consume();
+    assert.equal(n, 2);
+    assert.equal(f.sent.length, change ? 0 : 1);
+    if (!change) assert.match(f.sent[0].payload.msg, /chưa gửi ảnh nào/);
+    assert.doesNotMatch(JSON.stringify([f.sent, f.faults]), /private-decoder-error/);
+  }
+});
+
+test('Thiếu hoặc lặp mã biên nhận ảnh giữ chặn gửi lại kể cả với ID mới', async t => {
+  for (const ids of [['801'], ['801', '801'], ['801', 0]]) {
+    let calls = 0;
+    const f = await lightFixture(t, { sendMessage: async () => {
+      calls++;
+      return { attachment: ids.map(msgId => ({ msgId })) };
+    } });
+    await twoPhotos(f, () => ({ caption: 'làm sáng ảnh' }));
+    await f.consume();
+    assert.equal(f.outbound()[0].status, 'outcome_unknown');
+    assert.equal((await f.request('/v1/send', { generation: channel.generation, requestId: 'retry', text: 'a' })).data.status, 'outcome_unknown');
+    assert.equal(calls, 1);
+  }
+});
+
+test('Lệnh hàng loạt tiếng Việt kèm hai ảnh Zalo PC giữ nguyên chữ, chỉ cấp một mã cho cả đợt', async t => {
+  for (const line of ['Tạo phiếu chi hàng loạt', 'lap hang loat phieu chi nhe', 'lập giúp anh phiếu chi theo danh sách này',
+    'tạo phiếu chi hàng loạt tính vào kỳ tháng 11', 'lập phiếu chi hàng loạt kỳ 11/2026',
+    'Tạo phiếu chi hàng loạt tính vào tháng 11', 'tạo 23 phiếu chi kèm theo 2 ảnh này',
+    'tạo trước tất cả phiếu chi sau đó tạo 2 phiếu thu về tòa A và tòa B kèm 2 hình đính kèm vào tất cả phiếu thu chi']) {
+    const { f, drafts, orders } = await looseFixture(t);
+    await f.session.capture(text(f, 'cmd', line));
+    f.advance(700);
+    await twoPhotos(f, () => ({}));
+    f.advance(3000);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.text, line);
+    assert.equal(event.media.length, 2);
+    assert.equal(event.statementOrderId, draftId);
+    assert.deepEqual(drafts.map(d => d.text), [line]);
+    assert.deepEqual(orders, []);
+  }
+  for (const line of ['gửi ảnh để tạo phiếu chi hàng loạt', 'hôm qua tạo phiếu chi hàng loạt bị lỗi', 'tạo phiếu chi hàng loạt chưa?',
+    'chưa tạo phiếu chi hàng loạt', 'tạo phiếu chi hàng loạt nếu được', '“tạo phiếu chi hàng loạt”', 'tạo phiếu chi hàng loạt\nchỉ xem trước',
+    'tạo phiếu chi hàng loạt 500k', 'đừng lập hàng loạt phiếu chi', 'tạo phiếu thu hàng loạt', 'tạo phiếu chi hàng loạt kỳ 13',
+    'tạo phiếu chi hàng loạt ký tháng 11', 'tạo phiếu chi hàng loạt kỳ 11', 'lập phiếu chi hàng loạt kỳ 13/2026'])
+    assert.equal(isExpenseStatementIntent(line), false, line);
+});
+
+test('Lệnh hàng loạt có nguồn ảnh vẫn phải là câu sai khiến, chỉ nhận một kỳ rõ ràng', async t => {
+  for (const line of ['Hôm qua tạo phiếu chi hàng loạt theo ảnh bị lỗi', 'Tạo phiếu chi hàng loạt theo ảnh nếu được',
+    'tạo phiếu chi hàng loạt theo bảng kê, chỉ xem trước', 'ví dụ lập phiếu chi theo danh sách này kèm ảnh',
+    'tạo phiếu chi hàng loạt theo ảnh ký tháng 11', 'lập phiếu chi hàng loạt theo ảnh kỳ 13/2026',
+    'tạo phiếu chi hàng loạt theo ảnh kỳ tháng 11\nkỳ tháng 12', 'tạo phiếu chi hàng loạt\nchỉ xem trước',
+    'tạo phiếu chi hàng loạt theo bảng kê kèm 2 ảnh, nếu được chia cho 2 tòa', 'lập phiếu chi hàng loạt ngày lập 31/02/2026',
+    'lập phiếu chi hàng loạt kỳ 10/2026\nkỳ 11/2026', 'lập phiếu chi hàng loạt\nngày lập 03/12/2026',
+    'tạo phiếu chi hàng loạt\nkỳ 11/2026 nếu được', 'tạo phiếu chi hàng loạt\nkỳ 11', 'tạo phiếu chi hàng loạt\nký tháng 11'])
+    assert.equal(isExpenseStatementIntent(line), false, line);
+  for (const line of ['Lập phiếu chi hàng loạt theo ảnh, kỳ tháng 11 năm 2026', 'Tạo phiếu chi hàng loạt tính vào tháng trước',
+    'Tạo phiếu chi hàng loạt kèm 2 hình này kỳ tháng này', 'Tạo phiếu chi hàng loạt\nTính vào kỳ tháng 11',
+    'Tạo phiếu chi hàng loạt\nkỳ 11/2026', 'Lập hàng loạt phiếu chi, ngày lập 03/12/2026\nkỳ 11/2026',
+    'Tạo phiếu chi hàng loạt theo bảng kê kèm 2 ảnh, dòng thu hồi chia cho 2 tòa, tính vào kỳ tháng 11, ngày lập 03/12/2026']) {
+    const { f, drafts, orders } = await looseFixture(t);
+    await twoPhotos(f);
+    f.advance(700);
+    for (const [index, part] of line.split('\n').entries()) {
+      await f.session.capture(text(f, 'cmd' + index, part));
+      f.advance(100);
+    }
+    f.advance(3000);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.statementOrderId, draftId, line);
+    assert.equal(event.text, line);
+    assert.deepEqual(drafts.map(row => [row.text, row.messages.length]), [[line, line.split('\n').length]]);
+    assert.deepEqual(orders, []);
+  }
+});
+
+test('Lệnh nhiều phiếu không đọc lời kể, ví dụ, yêu cầu xem trước thành lệnh lập', () => {
+  for (const line of ['Hôm qua tạo 23 phiếu chi kèm theo 2 ảnh bị lỗi', 'ví dụ tạo trước tất cả phiếu chi rồi tạo 2 phiếu thu kèm 2 hình',
+    'tạo 23 phiếu chi kèm 2 ảnh, chỉ xem trước', 'tạo 23 phiếu chi theo ảnh nếu được', orderCaption + ' Khoan ghi.'])
+    assert.equal(isExpenseStatementIntent(line), false, line);
+});
+
+test('Chú thích hoặc Trả lời nêu hai ảnh, nhóm chỉ có một hoặc ba ảnh thì không cấp lệnh', async t => {
+  for (const count of [1, 3]) for (const path of ['caption', 'reply', 'cached']) {
+    const { f, drafts, orders } = await looseFixture(t, { serve: distinctMedia });
+    const firstSentAt = f.clock.at;
+    await twoPhotos(f, i => path === 'caption' && i === count - 1 ? { caption: orderCaption } : {}, { count });
+    if (path === 'cached') {
+      f.advance(30_000);
+      const { event } = (await f.receive()).data;
+      assert.equal((await f.request('/v1/ack', { generation: channel.generation, eventId: event.id, status: 'accepted', statementPhotoRefs: refsFor(count) })).status, 200);
+    }
+    if (path !== 'caption') {
+      const msg = text(f, 'cmd', orderCaption);
+      msg.data.quote = { ownerId: channel.pairedUid, globalMsgId: '101', ts: firstSentAt };
+      await f.session.capture(msg);
+    }
+    f.advance(3_000);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.statementReason, 'photo_count', path + count);
+    assert.equal(event.statementOrderId, undefined);
+    assert.equal(drafts.length + orders.length, 0);
+  }
+});
+
+test('Lệnh nhiều phiếu nêu số ảnh nhưng Zalo không có bộ đếm: đối chiếu cả nhóm đang chờ và đã ACK', async t => {
+  for (const line of ['Tạo phiếu chi hàng loạt kèm hai hình này', 'Tạo 23 phiếu chi kèm theo 2 ảnh này',
+    'Tạo trước tất cả phiếu chi sau đó tạo 2 phiếu thu về tòa A và tòa B kèm 2 hình đính kèm vào tất cả phiếu thu chi']) {
+    for (const [count, cached] of [[1, false], [3, false], [1, true], [2, true]]) {
+      const { f, drafts, orders } = await looseFixture(t, { serve: distinctMedia });
+      await twoPhotos(f, () => ({}), { count });
+      if (cached) {
+        f.advance(30_000);
+        const { event } = (await f.receive()).data;
+        await f.request('/v1/ack', { generation: channel.generation, eventId: event.id, status: 'accepted', statementPhotoRefs: refsFor(count) });
+      }
+      f.advance(700);
+      await f.session.capture(text(f, 'cmd', line));
+      f.advance(3_000);
+      const { event } = (await f.receive()).data;
+      assert.equal(event.statementOrderId, count === 2 ? draftId : undefined, line);
+      assert.equal(event.statementReason, count === 2 ? undefined : 'photo_count', line);
+      assert.equal(drafts.length, count === 2 ? 1 : 0);
+      assert.deepEqual(orders, []);
+      if (cached) assert.ok(!f.journal().some(record => isStatementAlbumReceipt(record.text)), 'do not reuse the receipt');
+    }
+  }
+});
+
 test('Đợt 2 sự cố 08/12: intent text then two photos 0.7 s later is ONE event with a draft, with no, string or standard album fields', async t => {
   const variants = {
     'no album metadata': () => ({}),
@@ -1110,6 +1369,40 @@ test('Đợt 2 A1 (P6): the same album key only bridges up to waitMs, by the Zal
     assert.equal(event.media.length, 2, variant);
     assert.equal(event.statementAlbum, eligible ? true : undefined, variant);
     assert.ok(f.faults.some(code => code.includes(` sameLayout=true sentGapMs=${sentGap} arrivedGapMs=${arrivedGap} `)), variant);
+  }
+});
+
+test('Ảnh đã ACK: tin sau còn chờ ngăn cấp mã từ riêng lệnh đầu hoặc Reply, vẫn giao đủ hai tin', async t => {
+  for (const reply of [false, true]) for (const extra of ['Tính vào kỳ tháng 11', 'chỉ xem trước']) {
+    const { f, drafts, orders } = await looseFixture(t);
+    const photos = await photosAlone(f);
+    f.advance(500);
+    const quote = { ownerId: channel.pairedUid, globalMsgId: '101', ts: photos.sentAt };
+    const command = text(f, 'first', reply ? orderCaption : 'Tạo phiếu chi hàng loạt');
+    if (reply) command.data.quote = quote;
+    await f.session.capture(command);
+    // Cùng ts, phân biệt bằng thứ tự worker nhận chứ không bằng đồng hồ Zalo.
+    await f.session.capture(text(f, 'extra', extra));
+    const first = (await f.receive()).data.event;
+    assert.equal(first.messageId, 'first');
+    assert.equal(first.statementOrderId, undefined);
+    assert.equal(first.statementReason, 'text_between');
+    assert.equal(first.statementCachedPhotos, undefined);
+    assert.ok(!f.journal().some(record => isStatementAlbumReceipt(record.text)));
+    assert.ok(f.journal().some(record => record.messageId === 'extra' && record.status === 'queued'));
+    await f.ack(first.id);
+    const second = (await f.receive()).data.event;
+    assert.equal(second.messageId, 'extra');
+    assert.equal(second.text, extra);
+    assert.equal(second.statementOrderId, undefined);
+    await f.ack(second.id);
+    const retry = text(f, 'retry', orderCaption);
+    retry.data.quote = quote;
+    await f.session.capture(retry);
+    const denied = (await f.receive()).data.event;
+    assert.equal(denied.statementOrderId, undefined);
+    assert.equal(denied.statementReason, 'photos_unavailable');
+    assert.deepEqual([drafts, orders], [[], []]);
   }
 });
 
@@ -1604,7 +1897,7 @@ test('Đợt 3b (thay B2): only a text without photos is soft; 1, 3 or 6 photos 
     assert.equal((await f.request('/v1/ack', { generation: channel.generation, eventId: photos.id, status: 'accepted',
       ...(eligible ? { statementPhotoRefs: refs } : {}) })).status, 200, label);
     f.advance(2_000);
-    const order = text(f, 't2', mode === 'intent' ? intentLine : orderCaption);
+    const order = text(f, 't2', mode === 'intent' ? intentLine : anySizeCaption);
     if (mode === 'reply') order.data.quote = { ownerId: channel.pairedUid, globalMsgId: '101', ts: photos.sentAt };
     await f.session.capture(order);
     const { event } = (await f.receive()).data;
@@ -2190,7 +2483,7 @@ test('Đợt 3b: 1, 2, 3 or 6 photos sent together gather into ONE event with ex
     const label = `${count} / ${path}`;
     const { f, drafts, orders } = await looseFixture(t, { serve: distinctMedia });
     if (path === 'text_first') { await f.session.capture(text(f, 't1', intentLine)); f.advance(700); }
-    await twoPhotos(f, index => path === 'caption' && index === count - 1 ? { caption: orderCaption } : {}, { count });
+    await twoPhotos(f, index => path === 'caption' && index === count - 1 ? { caption: anySizeCaption } : {}, { count });
     if (path === 'photo_first') { f.advance(1_000); await f.session.capture(text(f, 't2', intentLine)); }
     f.advance(3_000);
     const { event } = (await f.receive()).data;

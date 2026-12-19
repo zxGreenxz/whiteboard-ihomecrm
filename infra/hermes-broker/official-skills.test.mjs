@@ -116,6 +116,66 @@ test('skill chuẩn: mọi tên tool / mã thao tác / mã báo cáo nhắc tớ
   for (const dir of skillDirs().filter(name => name !== CORE_SKILL)) assert.match(texts[dir], /Hướng dẫn chuẩn, cùng connector; khác skill tự học thì theo đây/, dir);
 });
 
+test('Tra cứu: đủ mã theo đúng nhóm máy chủ, rút quyền nào thì chặn từng báo cáo dùng quyền đó', () => {
+  const sections = skillText(CORE_SKILL).split(/^### /m).slice(1);
+  const indexed = sections.flatMap(section => {
+    const [topic, ...lines] = section.split(/^## /m)[0].trim().split(/\r?\n/);
+    return lines.filter(line => line.startsWith('- ')).flatMap(line => line.split(' — ')[1].split(' ').map(report => [report, topic]));
+  });
+  const expected = Object.entries(W2.reports).map(([id, spec]) => [id, W2.topicOf(spec.package)]);
+  assert.ok(expected.length > 0);
+  assert.deepEqual(indexed.sort(), expected.sort());
+  for (const [report, spec] of Object.entries(W2.reports)) {
+    assert.equal(W2.reads.report.mayUse({ read: [spec.permission] }, { report }), true, report);
+    assert.equal(W2.reads.report.mayUse({ read: W2.permissions.filter(k => k !== spec.permission) }, { report }), false, report);
+  }
+});
+
+test('Mục lục báo cáo: đủ quyền đi tới cổng đọc, rút đúng quyền thì chặn trước cổng với từng mã', async t => {
+  let calls = 0;
+  const samples = { month: '2026-11', fromDate: '2026-11-01', toDate: '2026-11-30' };
+  const id = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+  for (const key of W2.permissions) {
+    const full = fullGrantBroker(t);
+    const denied = fullGrantBroker(t, undefined, { withoutRead: [key] });
+    for (const [report, spec] of Object.entries(W2.reports).filter(([, value]) => value.permission === key)) {
+      const params = Object.fromEntries(spec.required.map(k => [k, samples[k] ?? (k === 'toId' ? id.replace('f', 'e') : id)]));
+      const args = { report, params };
+      const result = await full.broker.callTool(full.token, 'crm_read_report', args);
+      assert.equal(result.isError, false, report);
+      assert.equal(full.seen.at(-1)[1].report, report);
+      await assert.rejects(denied.broker.callTool(denied.token, 'crm_read_report', args), err => err.code === 'forbidden', report);
+    }
+    assert.equal(denied.seen.length, 0, key);
+    calls += full.seen.length;
+  }
+  assert.equal(calls, Object.keys(W2.reports).length);
+});
+
+test('Mục lục thao tác từng trang: rút lần lượt mọi khóa, cả phụ thuộc của lập và hủy bảng kê', async t => {
+  const actions = [...PRODUCTION_ACTIONS, ...Object.values(ACTION_PAGE_CATALOGS).flat()];
+  const catalog = createActionCatalog(actions);
+  const extra = {
+    'expense.statement_create': ['income_expenses.create', 'income_expenses.add_photo'],
+    'expense.statement_cancel': ['income_expenses.create', 'income_expenses.add_photo', 'income_expenses.statement_create'],
+  };
+  const list = async withoutAction => {
+    const { broker, token } = fullGrantBroker(t, undefined, { actions: createActionRuntime({ catalog, service }), withoutAction });
+    const ids = [];
+    for (const page of catalog.pages) {
+      const result = await broker.callTool(token, 'crm_action_list', { page });
+      assert.equal(result.isError, false, page);
+      ids.push(...JSON.parse(result.content[0].text).items.map(item => item.action));
+    }
+    return ids.sort();
+  };
+  assert.deepEqual(await list([]), [...catalog.ids].sort());
+  for (const key of new Set(actions.map(a => a.key))) {
+    const expected = actions.filter(a => a.key !== key && !extra[a.id]?.includes(key));
+    assert.deepEqual(await list([key]), expected.map(a => a.id).sort(), key);
+  }
+});
+
 test('skill Thu chi giải riêng tòa và phòng, gợi ý hạng mục cho nhóm thiết bị theo danh mục CRM', () => {
   const expenses = skillText(PAGE_SKILLS.expense);
   assert.match(expenses, /`103-102lvt`[^\n]*`\{"roomName":"103","buildingName":"102LVT"\}`/i);
