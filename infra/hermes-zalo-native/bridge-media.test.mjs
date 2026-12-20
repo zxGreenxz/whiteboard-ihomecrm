@@ -2331,8 +2331,13 @@ test('List prompts keep only the first explicit drawing request, including paste
     '- Vẽ nhà. - Đính kèm', '* Vẽ nhà. * Đính kèm', '1. Vẽ nhà.\u20282. Đính kèm']) {
     assert.equal(imageCommand({ text: input + ' C:/private/scan.pdf' }), 'Vẽ nhà.');
   }
+  for (const sep of ['• Đính kèm', '- Đọc', '* Đọc', '2)2026', '2. Đọc', '2.Đọc']) {
+    const text = '1. Vẽ tranh kỹ thuật số ' + sep + ' C:/private/scan.pdf';
+    assert.equal(imageCommand({ text }), 'Vẽ tranh kỹ thuật số');
+  }
   assert.equal(imageCommand({ text: '1. Vẽ ngôi nhà số 2. Bên hồ.\n2. Đọc PDF' }), 'Vẽ ngôi nhà số 2. Bên hồ.');
   assert.equal(imageCommand({ text: '1. Vẽ nhà. 2. Đọc PDF\n3. Đọc Word' }), 'Vẽ nhà.');
+  assert.equal(imageCommand({ text: '1. Vẽ nhà, xem C:/private/scan.pdf' }), null);
   assert.equal(imageCommand({ text: '1. Vẽ 2.5 mét vải' }), 'Vẽ 2.5 mét vải');
   assert.equal(imageCommand({ text: 'Vẽ nhà\nCó cây xanh' }), 'Vẽ nhà\nCó cây xanh');
   for (const extra of [{ notice:'file' }, { media:[{}] }])
