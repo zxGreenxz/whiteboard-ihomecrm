@@ -1144,7 +1144,7 @@
       ]
     },
     "supabase/migrations/20261219152545_bao_tra_va_khach_hen.sql": {
-      "sha256": "4bf1230574ea9aea9191ecc5c06bfaffd899219ac8254057eee8ea8b81d1dbe1",
+      "sha256": "908f29ee03222ed5756d4402c9e837eb3b2aba9d1ad7a530c9b4b43ff9e8872b",
       "missingObjects": [
         "function:app_private.assert_notice_before_paid_hold_v1",
         "function:app_private.validate_lead_room_building_v1",
