@@ -26,13 +26,15 @@ const GIAO_KEO: Record<string, string[]> = {
   ],
   'src/components/assets/CreateAssetDialog.tsx': [
     'useBuildings({ enabled: open })',
-    'useRooms(undefined, { enabled: open })',
-    'enabled: open',
+    'useRooms(selectedBuildingId || undefined, { enabled: open && !!selectedBuildingId })',
+    'useAssetCatalog("asset_categories", open)',
+    'useAssetCatalog("suppliers", open)',
   ],
   'src/components/assets/EditAssetDialog.tsx': [
     'useBuildings({ enabled: open })',
-    'useRooms(buildingId, { enabled: open })',
-    'enabled: open',
+    'useRooms(selectedBuildingId || undefined, { enabled: open && !!selectedBuildingId })',
+    'useAssetCatalog("asset_categories", open)',
+    'useAssetCatalog("suppliers", open)',
   ],
   'src/components/buildings/BuildingFormDialog.tsx': [
     'useServices(undefined, { enabled: open })',
