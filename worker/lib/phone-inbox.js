@@ -109,7 +109,32 @@ export async function savePage({ db, account: a, api, guard, privateThread }, pa
   }
   const values = [...rows.values()];
   stats.messages = values.length;
-  for (const page of chunk(values.filter(r => r.zalo_msg_id), 150)) {
+  // A later scan can supply a global ID for a previously client-only
+  // message. Include hidden rows in this lookup and leave them untouched.
+  const globalRows = values.filter(r => r.zalo_msg_id);
+  const candidates = new Set(globalRows.filter(r => r.cli_msg_id).map(r =>
+    'phone:' + r.zalo_raw.uidFrom + ':' + r.cli_msg_id));
+  const fallback = new Set();
+  if (candidates.size) {
+    const conversations = [...new Set(globalRows.map(r => r.conversation_id))];
+    let cursor = null;
+    for (;;) {
+      check();
+      let query = scope(db.from('zalo_messages').select('id,conversation_id,client_dedup_key'))
+        .in('conversation_id', conversations).is('zalo_msg_id', null)
+        .like('client_dedup_key', 'phone:%').order('id').limit(1000);
+      if (cursor) query = query.gt('id', cursor);
+      const existing = await checked(query);
+      for (const r of existing) {
+        if (candidates.has(r.client_dedup_key)) fallback.add(r.conversation_id + '/' + r.client_dedup_key);
+      }
+      if (existing.length < 1000) break;
+      cursor = existing.at(-1).id;
+    }
+  }
+  const unmatched = globalRows.filter(r =>
+    !fallback.has(r.conversation_id + '/phone:' + r.zalo_raw.uidFrom + ':' + r.cli_msg_id));
+  for (const page of chunk(unmatched, 150)) {
     check();
     const added = await checked(db.from('zalo_messages').upsert(page, {
       onConflict: 'account_id,zalo_msg_id', ignoreDuplicates: true,

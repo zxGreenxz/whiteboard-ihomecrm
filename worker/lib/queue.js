@@ -22,6 +22,7 @@ import { syncDirectory, upsertMessagesForThread, emojiToZca } from './inbound.js
 import { sendMediaJob } from './media.js';
 import { sendForwardMediaJob } from './forward-media.js';
 import { validateZaloCommandScope, formatScopeRejection, logScopeRejection, clampHistoryCount } from './scope-guard.js';
+import { groupHistory } from './group-history.js';
 import { INSTANCE_ID } from './lease.js';
 import { validateAutomationDelivery } from './automation-delivery.js';
 import { LOCK_NOTICE_GAP_MS, lockNoticeKey } from './room-lock-notice.js';
@@ -383,9 +384,7 @@ export async function processJob(job) {
       log('recalled', job.id);
       await jobDone(job.id);
     } else if (p.action === 'load_history') {
-      const h = await s.api.getCloudMessage(threadId);
-      if (h.error) throw new Error('Zalo chưa trả được lịch sử nhóm');
-      const recent = (h.groupMsgs || []).sort((a, b) => Number(a.data.ts) - Number(b.data.ts)).slice(-clampHistoryCount(p.count));
+      const recent = await groupHistory(s.api, threadId, clampHistoryCount(p.count));
       const n = await upsertMessagesForThread(job.account_id, job.user_id, threadId, 'group', recent, s.api);
       log('history', job.id, '→', n, 'tin');
       await jobDone(job.id);

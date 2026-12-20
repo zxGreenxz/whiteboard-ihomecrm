@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { HISTORY_START, commitBatch, failed, finish, matchesJob, newHistory, nextBatch, plan, summary } from '../lib/phone-history.js';
 import { historyRow, savePage } from '../lib/phone-inbox.js';
+import { groupHistory } from '../lib/group-history.js';
 
 vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 vi.mock('../lib/ctx.js', () => ({
@@ -71,6 +72,7 @@ it('replays an interrupted commit against the account unique key without resetti
     let rows = [];
     const q = {
       eq: () => q, in: () => q, select: () => q,
+      is: () => q, like: () => q, order: () => q, limit: () => q,
       upsert: (values, options) => {
         expect(options).toEqual({ onConflict: 'account_id,zalo_msg_id', ignoreDuplicates: true });
         rows = values;
@@ -99,6 +101,38 @@ it('replays an interrupted commit against the account unique key without resetti
   expect(saved.get('333')).toEqual({ hidden_at: 'yesterday', status: 'seen' });
   expect(saved.get('12345')).toMatchObject({ body: 'fixture', direction: 'in', organization_id: 'org', account_id: 'account' });
   await expect(savePage({ ...ctx, privateThread: () => true }, [{ thread, rows: [msg] }])).rejects.toThrow('privacy');
+});
+
+it('does not reinsert a hidden client-only message after a global ID appears', async () => {
+  const old = historyRow(account, conv, { ...msg, globalId: '0' });
+  const db = { from: table => {
+    const q = {
+      eq: () => q, in: () => q, select: () => q,
+      is: (key, value) => { expect([key, value]).toEqual(['zalo_msg_id', null]); return q; },
+      like: () => q, order: () => q, limit: () => q,
+      abortSignal: async () => ({ data: table === 'zalo_conversations' ? [conv] : [{ ...old, hidden_at: 'yesterday' }] }),
+    };
+    return q;
+  } };
+  const result = await savePage({ db, account, guard: () => {}, privateThread: () => false }, [{ thread, rows: [msg] }]);
+  expect(result).toMatchObject({ messages: 1, inserted: 0 });
+});
+
+it('paginates 50 + 10 group messages and stops when the same cloud cursor repeats', async () => {
+  const getCloudMessage = vi.fn(async (_id, cursor) => ({
+    hasMore: 1, isOld: 1, lastMsgId: '50',
+    groupMsgs: Array.from({ length: cursor ? 11 : 50 }, (_, i) => {
+      const ts = (cursor ? 51 : 100) - i;
+      return { data: { ts, msgId: String(ts) } };
+    }),
+  }));
+  const rows = await groupHistory({ getCloudMessage }, 'group', 60);
+  expect(rows).toHaveLength(60);
+  expect(rows[0].data.ts).toBe(41);
+  expect(getCloudMessage).toHaveBeenLastCalledWith('group', '50', { isOld: true });
+  getCloudMessage.mockClear();
+  expect(await groupHistory({ getCloudMessage }, 'group', 200)).toHaveLength(60);
+  expect(getCloudMessage).toHaveBeenCalledTimes(2);
 });
 
 it('redacts link commands, avoids fabricating provider IDs and skips ambiguous, temporary or unsent messages', () => {
