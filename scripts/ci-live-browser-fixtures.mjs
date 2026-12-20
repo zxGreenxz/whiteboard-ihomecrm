@@ -19,6 +19,10 @@ import { withProfitLedgerBrowserFixture } from './test-env/profit-ledger-browser
 import { withRentSupportBrowserFixture } from './test-env/rent-support-browser-fixture.mjs';
 import { assertTestLease, markTestCleanupRequired, withTestCleanup } from './test-env/lock.mjs';
 
+export const isVoucherActorSpec = file => [
+  'finance-v2.spec.ts','ie-income-auto-approve.spec.ts','ie-deposit-all-buildings.spec.ts','income-voucher-cancel.spec.ts',
+].includes(basename(file));
+
 const meterSpec = '.e2e-fleet/specs/meter-capture-live.spec.ts';
 export const profitReportSpecs = new Set([
   '.e2e-fleet/specs/profit-ledger.spec.ts', '.e2e-fleet/specs/profit-hub-redesign.spec.ts',
@@ -69,8 +73,7 @@ export async function runFleetBrowserGroups(files, runGroup, prepareMeter) {
   }
   try {
     // Separate leases give each voucher role fresh credentials and retire its grants before the next file.
-    const isolated = files.filter(file => ['finance-v2.spec.ts','ie-income-auto-approve.spec.ts',
-      'ie-deposit-all-buildings.spec.ts'].includes(basename(file)));
+    const isolated = files.filter(isVoucherActorSpec);
     for (const file of isolated) await run([file]);
     let remaining = files.filter(file => file !== meterSpec && !isolated.includes(file));
     while (remaining.length) remaining = await run(remaining);

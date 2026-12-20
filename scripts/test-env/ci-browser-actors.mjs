@@ -48,7 +48,7 @@ function attachMembership(test, sourceEmail, id, email) {
     COMMIT;`);
 }
 
-export async function withDemoBrowserActors(context,lease,run,{profitOwner=false,contractOrganization}={}) {
+export async function withDemoBrowserActors(context,lease,run,{profitOwner=false,contractOrganization,voucherActors=false}={}) {
   const {cred,test,url} = context;
   const organization = contractOrganization ?? demo;
   if (contractOrganization) {
@@ -61,7 +61,13 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
   assert.ok(cred.testSecretKey,'TEST auth administrator key is required to provision disposable browser roles');
   const headers = {apikey:cred.testSecretKey,Authorization:'Bearer '+cred.testSecretKey,'Content-Type':'application/json'};
   const actorCleanup = Symbol('DEMO actor cleanup');
-  const prefix = 'ci-fleet-'+randomUUID()+'-';
+  // useAccounts only includes DEMO-coded accounts for a demo.* identity.
+  if (voucherActors) {
+    assert.equal(organization,demo);
+    assert.equal(cred.testRef,'hzulujxgonszuleqticb');
+    assert.equal(url,'https://'+cred.testRef+'.supabase.co');
+  }
+  const prefix = (voucherActors?'demo.':'')+'ci-fleet-'+randomUUID()+'-';
   const created = new Map();
   const env = {};
   let uncertainWrite = false;
@@ -122,7 +128,7 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
           ), end_voucher_grants AS (
             UPDATE public.member_permission_overrides SET revoked_at=clock_timestamp()
             WHERE organization_id=${lit(organization)} AND membership_id IN (SELECT id FROM memberships)
-              AND reason IN ('CI TEST hidden building','CI TEST voucher only') AND revoked_at IS NULL
+              AND reason='CI TEST voucher only' AND revoked_at IS NULL
           ), end_possession AS (
             UPDATE public.cashbook_possession_bindings SET valid_to=clock_timestamp()
             WHERE organization_id=${lit(organization)} AND membership_id IN (SELECT id FROM memberships)
@@ -130,10 +136,15 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
           )
           UPDATE public.organization_memberships SET status='REVOKED',revoked_at=clock_timestamp(),version=version+1
           WHERE id IN (SELECT id FROM memberships) AND status<>'REVOKED';`);
+        if (voucherActors && env.FLEET_USER_ID_CHUNHA) {
+          await runSql(`DELETE FROM public.roles WHERE organization_id=${lit(organization)}
+            AND user_id=${lit(env.FLEET_USER_ID_CHUNHA)} AND name='ci-voucher-'||${owned}
+            AND description='Disposable TEST voucher creator' AND NOT is_system`);
+        }
         const [remaining]=await rows(`SELECT count(*)::int AS active FROM public.member_permission_overrides x
           JOIN public.organization_memberships m ON m.id=x.membership_id
           WHERE m.user_id=${owned} AND m.organization_id=${lit(organization)}
-            AND x.reason IN ('CI TEST hidden building','CI TEST voucher only') AND x.revoked_at IS NULL`);
+            AND x.reason='CI TEST voucher only' AND x.revoked_at IS NULL`);
         assert.equal(remaining.active,0,'Temporary voucher grants must be revoked');
         // Keep the actor UUID of immutable meter evidence and accounting documents. GoTrue removes sign-in credentials.
         const response=await fetch(url+'/auth/v1/admin/users/'+users[0].id,{method:'DELETE',headers,redirect:'error',signal:AbortSignal.timeout(45_000),
@@ -155,35 +166,52 @@ export function configureVoucherActors({test,cred},env,files) {
   assert.equal(cred.testRef,'hzulujxgonszuleqticb');
   const requests=[
     ['finance-v2.spec.ts','KETOAN'],['ie-income-auto-approve.spec.ts','QUANLY'],
-    ['ie-deposit-all-buildings.spec.ts','QUANLY2'],
+    ['ie-deposit-all-buildings.spec.ts','QUANLY2'],['income-voucher-cancel.spec.ts','CHUNHA'],
+    ['ie-income-auto-approve.spec.ts','CHUNHA'],
   ];
   for(const [name,role] of requests) {
     if(!files.some(file=>file==='.e2e-fleet/specs/'+name))continue;
     assert.equal(files.length,1,'Voucher permissions require an isolated spec');
     const id=env['FLEET_USER_ID_'+role];
     const email=env['FLEET_EMAIL_'+role];
-    assert.match(email,/^ci-fleet-[a-f0-9-]{36}-(ketoan|quanly|quanly2)@example\.invalid$/);
+    assert.match(email,/^demo\.ci-fleet-[a-f0-9-]{36}-(chunha|ketoan|quanly|quanly2)@example\.invalid$/);
     assert.ok(email.endsWith('-'+role.toLowerCase()+'@example.invalid'));
+    const principal = env.FLEET_USER_ID_CHUNHA;
+    assert.equal(env.FLEET_EMAIL_CHUNHA,email.replace('-'+role.toLowerCase()+'@','-chunha@'));
     psql(test,`DO $fixture$
-    DECLARE org constant uuid := ${lit(demo)}; member_id uuid; book uuid; org_scope uuid;
+    DECLARE org constant uuid := ${lit(demo)}; member_id uuid; book uuid; org_scope uuid; legacy_role uuid;
     BEGIN
       SELECT m.id INTO STRICT member_id FROM public.organization_memberships m
         JOIN auth.users u ON u.id=m.user_id JOIN public.organizations o ON o.id=m.organization_id
         WHERE o.id=org AND o.is_demo AND u.id=${lit(id)} AND u.email=${lit(email)}
-          AND m.member_type='STAFF' AND m.status='ACTIVE' AND m.revoked_at IS NULL;
+          AND m.member_type=${lit(role==='CHUNHA'?'OWNER':'STAFF')} AND m.status='ACTIVE' AND m.revoked_at IS NULL;
+      IF NOT EXISTS(SELECT FROM public.organization_memberships m JOIN auth.users u ON u.id=m.user_id
+          WHERE m.organization_id=org AND m.status='ACTIVE' AND m.member_type='OWNER'
+            AND u.id=${lit(principal)} AND u.email=${lit(env.FLEET_EMAIL_CHUNHA)})
+        THEN RAISE EXCEPTION 'Missing temporary voucher owner'; END IF;
+      -- The canonical writer still requires a legacy building grant in addition to V3.
+      INSERT INTO public.roles(organization_id,user_id,name,description,permissions)
+        VALUES(org,${lit(principal)},'ci-voucher-'||${lit(id)},'Disposable TEST voucher creator',
+               '{"income_expenses":{"create":true}}') RETURNING id INTO legacy_role;
+      INSERT INTO public.staff_assignments(organization_id,user_id,staff_id,role_id,building_id)
+        SELECT org,${lit(principal)},${lit(id)},legacy_role,b.id FROM public.buildings b
+        WHERE b.organization_id=org AND b.deleted_at IS NULL
+          AND b.name=ANY(${role==='QUANLY2'?"ARRAY['DEMO Toà D']":role==='CHUNHA'?"ARRAY['DEMO Toà A','DEMO Toà B']":"ARRAY['DEMO Toà A']"});
+      IF NOT FOUND THEN RAISE EXCEPTION 'Missing TEST building'; END IF;
       SELECT id INTO STRICT book FROM public.accounts WHERE organization_id=org
         AND name='DEMO Quỹ tiền mặt' AND NOT is_virtual AND deleted_at IS NULL;
       INSERT INTO public.cashbook_possession_bindings(organization_id,membership_id,cashbook_id,possession_kind,reason)
         SELECT org,member_id,book,'CUSTODIAN','CI TEST voucher actor'
         WHERE NOT EXISTS(SELECT FROM public.cashbook_possession_bindings x WHERE x.membership_id=member_id
           AND x.cashbook_id=book AND x.valid_to IS NULL AND x.possession_kind='CUSTODIAN');
-      IF ${role==='QUANLY2'?'true':'false'} THEN
+      IF ${role==='QUANLY2'||role==='QUANLY'?'true':'false'} THEN
         SELECT id INTO STRICT org_scope FROM public.authorization_scopes
           WHERE organization_id=org AND scope_type='ORGANIZATION';
         WITH created AS (
           INSERT INTO public.member_permission_overrides(organization_id,membership_id,permission_key,effect,reason,scope_mode)
-            VALUES (org,member_id,'buildings.view','DENY','CI TEST hidden building','ORGANIZATION'),
-                   (org,member_id,'income_expenses.all_buildings','ALLOW','CI TEST voucher only','ORGANIZATION')
+            SELECT org,member_id,v.permission_key,v.effect,'CI TEST voucher only','ORGANIZATION'
+              FROM (VALUES ('categories.view','ALLOW'),('buildings.view','DENY'),('income_expenses.all_buildings','ALLOW')) v(permission_key,effect)
+              WHERE v.permission_key='categories.view' OR ${role==='QUANLY2'?'true':'false'}
             RETURNING id
         )
         INSERT INTO public.member_override_scopes(organization_id,override_id,scope_id)

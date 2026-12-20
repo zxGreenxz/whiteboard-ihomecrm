@@ -206,10 +206,10 @@ test('nguoi-khong-phai-nguoi-thu-bi-chan-voi-cau-tieng-viet', async ({ browser }
   );
   const [ieType] = await sbGet(
     authChu,
-    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.income&is_deposit=is.false&limit=1`,
+    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.income&is_deposit=is.false&system_only=is.false&is_restricted=is.false&archived_at=is.null&manual_hidden=is.false&internal_transfer=is.false&name=eq.thu%20chi%20kh%C3%A1c&limit=1`,
   );
   const stamp = Date.now();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());
   const made = await sbRpc(authChu, 'create_income_expense_v1', {
     p_type: 'INCOME',
     p_name: `E2E chan nguoi khac ${stamp}`,
@@ -264,10 +264,11 @@ test('nguoi-khong-phai-nguoi-thu-bi-chan-voi-cau-tieng-viet', async ({ browser }
       expect(denied.body, `lỗi rò chuỗi kỹ thuật "${needle}"`).not.toContain(needle);
     }
   } finally {
-    await sbRpc(authChu, 'cancel_income_voucher_v1', {
+    const cleanup = await sbRpc(authChu, 'cancel_income_voucher_v1', {
       p_voucher: voucherId,
       p_reason: 'E2E cleanup fixture',
-    }).catch(() => {});
+    });
+    expect(cleanup.status).toBe(200);
     await ctxKt.close().catch(() => {});
     await ctxChu.close().catch(() => {});
   }

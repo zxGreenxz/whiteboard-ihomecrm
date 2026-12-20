@@ -23,7 +23,7 @@ test('ie-deposit-on-all-buildings-only-building', async ({ page }) => {
   const sb = await captureSupabaseAuth(page);
   await nav;
   const hidden = await fetch(sb.base + '/rest/v1/buildings?select=id&name=eq.' + encodeURIComponent('DEMO Toà D'),
-    { headers: { apikey: sb.apikey, Authorization: sb.auth } });
+    { headers: { apikey: sb.apikey, Authorization: sb.auth,'Accept-Profile':'public' } });
   expect(hidden.status).toBe(200);
   expect(await hidden.json(), 'Tòa phải bị ẩn khi đọc trực tiếp qua RLS').toEqual([]);
 
@@ -65,7 +65,7 @@ test('ie-deposit-on-all-buildings-only-building', async ({ page }) => {
     expect(errs, `console: ${errs.join(' | ')}`).toEqual([]);
   } finally {
     const cleanup = await fetch(sb.base + '/rest/v1/rpc/cancel_income_voucher_v1', {
-      method:'POST',headers:{apikey:sb.apikey, Authorization:sb.auth, 'Content-Type':'application/json'},
+      method:'POST',headers:{apikey:sb.apikey, Authorization:sb.auth, 'Content-Profile':'public', 'Content-Type':'application/json'},
       body: JSON.stringify({p_voucher:row.id,p_reason:'E2E cleanup voucher'}),
     });
     expect(cleanup.status, 'Huỷ phiếu thu cọc do chính tài khoản TEST tạo').toBe(200);

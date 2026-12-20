@@ -97,7 +97,7 @@ test('thu-tien-coc-tu-duyet-ngay', async ({ page }) => {
     expect(errs, `console: ${errs.join(' | ')}`).toEqual([]);
   } finally {
     const cleanup = await fetch(auth.base + '/rest/v1/rpc/cancel_income_voucher_v1', {
-      method:'POST',headers:{apikey:auth.apikey, Authorization:auth.auth, 'Content-Type':'application/json'},
+      method:'POST',headers:{apikey:auth.apikey, Authorization:auth.auth, 'Content-Profile':'public', 'Content-Type':'application/json'},
       body: JSON.stringify({p_voucher:row.id,p_reason:'E2E cleanup voucher'}),
     });
     expect(cleanup.status, 'Huỷ phiếu thu cọc do chính tài khoản TEST tạo').toBe(200);
