@@ -21,5 +21,5 @@ SUPABASE_URL = "https://tryymsxyyckgbrmmvozx.supabase.co"
 # /auth/v1/user để xác thực token người dùng. KHÔNG phải secret.
 SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRyeXltc3h5eWNrZ2JybW12b3p4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjM0NDUzMzksImV4cCI6MjA3OTAyMTMzOX0.peeRgXEjf6Ap5qE9WmiE_SkKGWMAu5YiRbb-TJIjp7g"
 R2_PUBLIC_BASE = "https://img.chillhome.io.vn"
-ALLOWED_ORIGINS = "https://ptcrm.vercel.app,http://localhost:5173,http://localhost:8080,http://localhost:3000"
+ALLOWED_ORIGINS = "https://chillhome.io.vn,https://ptcrm.vercel.app,http://localhost:5173,http://localhost:8080,http://localhost:3000"
 # Secret (đặt qua `wrangler secret put SIGN_SECRET`): dùng cho presigned GET Phase 2.

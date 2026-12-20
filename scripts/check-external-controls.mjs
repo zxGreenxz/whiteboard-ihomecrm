@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Kiểm các kiểm soát nằm NGOÀI repo: visibility + secret scanning/push protection
-// của repo GitHub, ruleset + classic protection của `main` và `production`, Vercel
-// production branch, và scope env var.
+// của repo GitHub, ruleset + classic protection của `main` và `production`, Cloudflare Workers.
 //
 // Vì sao cần script thay vì ảnh chụp màn hình: một control có thể bị TẮT VỀ SAU.
 // Ảnh chụp chứng minh "lúc đó đã bật", không chứng minh "bây giờ vẫn bật" — mà
@@ -12,7 +11,7 @@
 //   node scripts/check-external-controls.mjs --write      # ghi docs/generated/external-controls.json
 //   --so-ban-commit --write --output <path>               # so bản chuẩn, ghi artifact riêng
 //
-// Credential: GH_TOKEN/GITHUB_TOKEN (hoặc `gh auth login`), VERCEL_TOKEN.
+// Credential: GH_TOKEN/GITHUB_TOKEN (hoặc `gh auth login`), IHOME_CF_PROFILE hoặc CLOUDFLARE_API_TOKEN.
 // THIẾU credential KHÔNG phải là pass — kết quả sẽ là "unverified", và
 // unverified được đối xử như chưa an toàn (§0.4 của plan kiến trúc).
 // Repo public (từ 07/10/2026): không có token thì vẫn đọc ẩn danh được visibility
@@ -20,7 +19,7 @@
 // admin, nên GITHUB_TOKEN của Actions chỉ cho "unverified" ở hai chỗ đó.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,15 +28,6 @@ const OUT = join(repoRoot, 'docs', 'generated', 'external-controls.json');
 
 const REPO = 'zxGreenxz/whiteboard-ihomecrm';
 
-/**
- * Nhánh mà Vercel ĐƯỢC PHÉP deploy production.
- *
- * Tách nhánh phát hành khỏi `main` là lớp chặn phát hành: push vào `main` chỉ ra
- * preview, muốn ra sản phẩm phải promote riêng. Ruleset GitHub chặn xoá và ghi đè
- * lịch sử, nhưng KHÔNG chặn một lần fast-forward vào `production` — nên nếu ai đó
- * gạt production branch về `main` trong dashboard Vercel thì lớp chặn phát hành
- * biến mất lặng lẽ, và đó chính là biến thể gate này từng bỏ lọt.
- */
 const NHANH_PHAT_HANH = 'production';
 
 /**
@@ -361,162 +351,50 @@ export async function readBranchControl(nhanh, request = ghApi) {
   return danhGiaNhanh(nhanh, rules, classic, bypass);
 }
 
-async function vercelProductionBranch() {
-  const token = process.env.VERCEL_TOKEN;
-  if (!token) {
-    return {
-      status: UNVERIFIED,
-      note: 'Không có VERCEL_TOKEN. Production branch trên Vercel là lớp chặn phát hành (push vào main chỉ ra preview), nên chưa xác minh được nghĩa là chưa yên tâm.',
-    };
-  }
-  const res = await fetch('https://api.vercel.com/v9/projects', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) return { status: UNVERIFIED, note: `Vercel API ${res.status}` };
-  const body = await res.json();
-  const projects = (body.projects ?? []).map((p) => ({
-    name: p.name,
-    // `id` cần cho việc đọc env/deployment ở bước sau. Không phải secret — nó là
-    // định danh công khai của project, không cấp quyền gì nếu không có token.
-    id: p.id,
-    // Cần repo để khoanh phạm vi: một tài khoản Vercel phục vụ nhiều repo, và
-    // repo này chỉ chịu trách nhiệm cho project deploy từ chính nó.
-    repo: p.link?.org && p.link?.repo ? `${p.link.org}/${p.link.repo}` : null,
-    productionBranch: p.link?.productionBranch ?? null,
-  }));
+const WEB_WORKFLOW = '.github/workflows/cloudflare-web.yml';
 
-  return danhGiaVercel(projects);
+export function assessWorker(name, deployments, secrets) {
+  const expected = name === 'ihomecrm' ? ['CRON_SECRET', 'GOONG_API_KEY', 'HERMES_UPSTREAM_ORIGIN'] :
+    name === 'ihomecrm-docs' ? ['DEMO_RESET_SECRET', 'DOCS_PASSWORD'] : null;
+  if (!expected || !Array.isArray(deployments) || !Array.isArray(secrets)) return { status: UNVERIFIED };
+  const versions = deployments[0]?.versions;
+  const names = secrets.map(s => s.name).sort();
+  const ok = versions?.length === 1 && versions[0].percentage === 100 && Boolean(versions[0].version_id)
+    && expected.every(key => names.includes(key));
+  return { status: ok ? 'checked' : 'failed', worker: name, secretNames: names,
+    note: ok ? 'Một phiên bản phục vụ 100% lưu lượng, đủ tên biến cần thiết.' : 'Worker thiếu triển khai toàn phần hoặc thiếu biến.' };
 }
 
-/**
- * Phán quyết trên danh sách project Vercel.
- *
- * Tách riêng để test được: bản đầu chôn phán quyết trong hàm gọi mạng nên không
- * cách nào kiểm bằng test, và nó sai suốt mà không ai thấy.
- */
-/**
- * Đọc env var và deployment production của project ihomecrm.
- *
- * CHỈ LẤY TÊN VÀ TARGET, KHÔNG BAO GIỜ LẤY GIÁ TRỊ. Vercel có endpoint trả giá trị
- * (`?decrypt=true`); cố ý không gọi. File bằng chứng này được commit — một lần lỡ
- * tay là secret nằm vĩnh viễn trong lịch sử git, và rotate xong vẫn còn đó.
- */
-async function vercelChiTiet(token, projects) {
-  const app = projects.find((p) => p.name === "ihomecrm");
-  if (!app?.id) return { status: UNVERIFIED, note: 'Không thấy project "ihomecrm" để đọc env/deployment.' };
-  const H = { Authorization: `Bearer ${token}` };
-
-  const ev = await fetch(`https://api.vercel.com/v9/projects/${app.id}/env`, { headers: H });
-  const envs = ev.ok
-    ? (((await ev.json()).envs ?? []).map((e) => ({ key: e.key, target: (e.target ?? []).join("+"), type: e.type })))
-    : null;
-
-  const dp = await fetch(
-    `https://api.vercel.com/v6/deployments?projectId=${app.id}&target=production&limit=1`,
-    { headers: H },
-  );
-  const d = dp.ok ? ((await dp.json()).deployments ?? [])[0] : null;
-  const sha = d?.meta?.githubCommitSha ?? null;
-  const ref = d?.meta?.githubCommitRef ?? null;
-  const state = d?.state ?? d?.readyState ?? null;
-
-  // PHÉP KIỂM THẬT: mã đang chạy production phải nằm trên main.
-  //
-  // Nếu không, production đang chạy thứ CHƯA từng qua CI của main — đúng kịch bản
-  // mà Contract §3 gọi là "phát hành mã chưa từng qua CI". Không kiểm được (SHA
-  // chưa fetch về) KHÔNG phải là đạt.
-  let treanMain = null;
-  let ghiChuSha = "";
-  if (sha) {
-    try {
-      execFileSync("git", ["cat-file", "-e", `${sha}^{commit}`], { cwd: repoRoot, stdio: "ignore" });
-      try {
-        execFileSync("git", ["merge-base", "--is-ancestor", sha, "origin/main"], { cwd: repoRoot, stdio: "ignore" });
-        treanMain = true;
-      } catch {
-        treanMain = false;
-      }
-    } catch {
-      ghiChuSha = " SHA chưa có trong clone này (chạy `git fetch --all`) — KHÔNG kiểm được nó có trên main hay không.";
-    }
+function cloudflareWorker(name) {
+  if (!process.env.CLOUDFLARE_API_TOKEN && !process.env.IHOME_CF_PROFILE) {
+    return { status: UNVERIFIED, note: 'Thiếu phiên cf hoặc token đọc Workers.' };
   }
-
-  const status = treanMain === false ? "failed" : treanMain === true ? "checked" : UNVERIFIED;
-  return {
-    status,
-    envVarNames: envs,
-    productionDeployment: sha ? { sha, ref, state, ancestorOfMain: treanMain } : null,
-    note:
-      (envs ? `${envs.length} env var (CHỈ tên + target, không lấy giá trị). ` : "Không đọc được env var. ") +
-      (sha
-        ? `Production đang chạy ${sha.slice(0, 12)} từ nhánh "${ref}", state ${state}. ` +
-          (treanMain === true
-            ? "SHA đó NẰM TRÊN origin/main — đúng hợp đồng."
-            : treanMain === false
-              ? "SHA đó KHÔNG nằm trên origin/main: production đang chạy mã chưa từng qua CI của main (Contract §3)."
-              : "")
-        : "Không đọc được deployment production. ") +
-      ghiChuSha,
-  };
+  const read = resource => JSON.parse(execFileSync(process.execPath,
+    [join(repoRoot, 'node_modules/cf/bin/cf'), 'workers', resource, 'list', '--worker', name,
+      ...(process.env.IHOME_CF_PROFILE ? ['--profile', process.env.IHOME_CF_PROFILE] : [])],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000 }));
+  try {
+    const latest = read('deployments');
+    return assessWorker(name, latest.deployments, read('secrets'));
+  } catch {
+    return { status: UNVERIFIED, note: 'Chưa đọc được Workers deployments và secrets cho ' + name };
+  }
 }
 
-export function danhGiaVercel(projects) {
-  // Danh sách RỖNG không phải là "đã kiểm". Token sai team trả 200 kèm 0 project,
-  // và bản đầu vẫn chấm 'checked' ✅ — soi đúng con số 0 rồi kết luận yên tâm.
-  if (projects.length === 0) {
-    return { status: UNVERIFIED, note: 'Vercel trả 0 project — token có thể sai team/scope. Không có project nào để đối chiếu thì không kiểm được gì.', projects };
-  }
-
-  // ĐÂY mới là phép kiểm. Bản đầu chấm 'checked' cho mọi phản hồi 200 rồi tự tay
-  // in ra "ihomecrm → production branch: main" như thể bình thường — trong khi
-  // đó chính là kịch bản control BỊ TẮT: mọi push vào main lại là một lần phát
-  // hành, đúng lớp chặn phát hành mà script này canh. Vì 'checked' được xếp
-  // vào ✅ và phần tổng kết chỉ đếm
-  // 'unverified'/'absent', thế giới nơi control bị tắt cho ra báo cáo SẠCH HƠN
-  // thế giới hiện tại.
-  // CHỈ phán trên project deploy TỪ REPO NÀY.
-  //
-  // Bản đầu phán trên MỌI project của tài khoản Vercel, và đo thật 08/08/2026 cho
-  // ra 'failed' vì `ihome-market` (repo zxGreenxz/ihome-market) và `n2store`
-  // (repo github-html-starter) deploy từ `main`. Hai project đó KHÔNG thuộc hợp
-  // đồng của repo này — repo này không quyết định được cấu hình của chúng, và
-  // không sửa được bằng bất kỳ commit nào ở đây.
-  //
-  // Một gate đỏ vì thứ nằm ngoài tầm với sẽ bị bỏ qua, rồi lần nó đỏ vì lý do
-  // THẬT cũng không ai nhìn. Nên: project của repo này ⇒ phán; project khác ⇒ ghi
-  // nhận để người đọc thấy toàn cảnh, không tính vào kết luận.
-  const cuaRepoNay = projects.filter((p) => p.repo === REPO);
-  const ngoaiPhamVi = projects.filter((p) => p.repo !== REPO);
-
-  if (cuaRepoNay.length === 0) {
-    return {
-      status: UNVERIFIED,
-      projects,
-      note: `Không project Vercel nào liên kết với ${REPO}. Token có thể sai team/scope — không có gì để đối chiếu thì không kiểm được.`,
-    };
-  }
-
-  const sai = cuaRepoNay.filter((p) => (p.productionBranch ?? 'main') !== NHANH_PHAT_HANH);
-  const ghiChuNgoai = ngoaiPhamVi.length
-    ? ` NGOÀI PHẠM VI (repo khác, không tính vào kết luận): ${ngoaiPhamVi.map((p) => `${p.name}[${p.repo}]→${p.productionBranch ?? 'main'}`).join(', ')}.`
-    : '';
-
-  if (sai.length > 0) {
-    return {
-      status: 'failed',
-      projects,
-      note:
-        `${sai.length}/${cuaRepoNay.length} project của ${REPO} deploy production từ nhánh KHÔNG PHẢI "${NHANH_PHAT_HANH}": ` +
-        `${sai.map((p) => `${p.name}→${p.productionBranch ?? 'main (mặc định)'}`).join(', ')}. ` +
-        'Mọi push vào nhánh đó là một lần phát hành thẳng ra sản phẩm.' +
-        ghiChuNgoai,
-    };
-  }
-  return {
-    status: 'checked',
-    projects,
-    note: `${cuaRepoNay.length} project của ${REPO} đều deploy production từ "${NHANH_PHAT_HANH}".` + ghiChuNgoai,
-  };
+async function cloudflareRelease() {
+  const file = join(repoRoot, WEB_WORKFLOW);
+  if (!existsSync(file)) return { status: UNVERIFIED, note: 'Thiếu workflow phát hành.' };
+  const sha = execFileSync('git', ['hash-object', WEB_WORKFLOW], { cwd: repoRoot, encoding: 'utf8' }).trim();
+  const result = await ghApi('repos/' + REPO + '/contents/' + WEB_WORKFLOW + '?ref=production');
+  if (!result.ok) return { status: UNVERIFIED, note: 'Chưa có workflow Cloudflare trên nhánh production.' };
+  const same = result.data.sha === sha;
+  const workflow = readFileSync(file, 'utf8');
+  const gated = workflow.includes('node scripts/check-production-promotion.mjs') &&
+    workflow.includes('node scripts/promote-to-production.mjs --sha') &&
+    workflow.includes("if: github.ref == 'refs/heads/production'") &&
+    workflow.includes('node scripts/release-verify.mjs --sha');
+  return { status: same && gated ? 'checked' : 'failed', branch: NHANH_PHAT_HANH, workflow: WEB_WORKFLOW,
+    note: same && gated ? 'Bản workflow phát hành trên GitHub khớp bản đã kiểm.' : 'Workflow phát hành khác hoặc thiếu bước kiểm.' };
 }
 
 /**
@@ -538,7 +416,7 @@ export function trangThaiNhanhPhatHanh(coNhanh) {
     ? { status: 'present', note: 'Nhánh origin/production tồn tại.' }
     : {
         status: 'absent',
-        note: 'CHƯA có nhánh origin/production — nghĩa là Vercel vẫn đang deploy từ main, và mọi push vào main là một lần phát hành.',
+        note: 'CHƯA có nhánh origin/production — không thể phát hành qua promote.',
       };
 }
 
@@ -642,10 +520,6 @@ async function main(argv) {
   const repoSecurity = await readRepoSecurity();
   const nhanh = {};
   for (const ten of NHANH_CAN_BAO_VE) nhanh[TEN_CONTROL_NHANH[ten]] = await readBranchControl(ten);
-  const vercel = await vercelProductionBranch();
-  const chiTiet = process.env.VERCEL_TOKEN
-    ? await vercelChiTiet(process.env.VERCEL_TOKEN, vercel.projects ?? [])
-    : { status: UNVERIFIED, note: "Không có VERCEL_TOKEN — không đọc được env var và deployment production." };
   const local = localRepoState();
 
   const report = {
@@ -657,8 +531,9 @@ async function main(argv) {
       githubRepoVisibility: repoSecurity.visibility,
       githubSecretScanning: repoSecurity.secretScanning,
       ...nhanh,
-      vercelProductionBranch: vercel,
-      vercelEnvAndDeployment: chiTiet,
+      cloudflareRelease: await cloudflareRelease(),
+      cloudflareApp: cloudflareWorker('ihomecrm'),
+      cloudflareDocs: cloudflareWorker('ihomecrm-docs'),
       productionBranchExists: trangThaiNhanhPhatHanh(local.hasProductionBranch),
     },
     localHead: local,

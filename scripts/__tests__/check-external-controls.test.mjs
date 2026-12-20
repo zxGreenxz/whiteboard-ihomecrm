@@ -22,7 +22,7 @@ import {
   readBranchControl,
   danhGiaNhanh,
   danhGiaRepo,
-  danhGiaVercel,
+  assessWorker,
   lyDoTuHttp,
   locPhanOnDinh,
   trangThaiNhanhPhatHanh,
@@ -89,14 +89,14 @@ describe("external-controls CLI evidence", () => {
     const run = (...args) => spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, script, ...args], {
       encoding: "utf8",
       timeout: 10_000,
-      env: { ...process.env, GH_TOKEN: "fixture-only", GITHUB_TOKEN: "", VERCEL_TOKEN: "" },
+      env: { ...process.env, GH_TOKEN: "fixture-only", GITHUB_TOKEN: "", CLOUDFLARE_API_TOKEN: "", IHOME_CF_PROFILE: "" },
     });
     // No token: the `gh` fallback is refused by the fixture, so only anonymous
     // reads of public endpoints remain.
     const runAnon = (...args) => spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, script, ...args], {
       encoding: "utf8",
       timeout: 10_000,
-      env: { ...process.env, GH_TOKEN: "", GITHUB_TOKEN: "", VERCEL_TOKEN: "" },
+      env: { ...process.env, GH_TOKEN: "", GITHUB_TOKEN: "", CLOUDFLARE_API_TOKEN: "", IHOME_CF_PROFILE: "" },
     });
     const first = run("--write");
     assert.equal(first.status, 0, first.stderr);
@@ -535,60 +535,17 @@ describe("interpretProtection — HTTP 200 không có nghĩa là đang bảo v�
   });
 });
 
-describe("danhGiaVercel — production branch bị gạt về main phải ĐỎ", () => {
-  // danhGiaVercel CHỈ phán trên project deploy TỪ REPO NÀY (đổi 11/08/2026, lô 26):
-  // tài khoản Vercel còn ihome-market và n2store thuộc repo khác, và repo này không
-  // sửa được cấu hình của chúng bằng bất kỳ commit nào. Fixture thiếu `repo` sẽ bị
-  // lọc hết ⇒ 0 project trong phạm vi ⇒ `unverified`, không phải `failed`.
-  const REPO = "zxGreenxz/whiteboard-ihomecrm";
-  it("production branch = main ⇒ failed", () => {
-    // Kịch bản thật: ai đó vào dashboard Vercel gạt production branch từ
-    // 'production' về 'main' ⇒ mọi push vào main lại là một lần phát hành.
-    const r = danhGiaVercel([{ name: "ihomecrm", repo: REPO, productionBranch: "main" }]);
-    assert.equal(r.status, "failed");
-  });
-
-  it("productionBranch null (mặc định = main) ⇒ failed", () => {
-    assert.equal(danhGiaVercel([{ name: "ihomecrm", repo: REPO, productionBranch: null }]).status, "failed");
-  });
-
-  it("production branch đúng ⇒ checked", () => {
-    assert.equal(
-      danhGiaVercel([{ name: "ihomecrm", repo: REPO, productionBranch: "production" }]).status,
-      "checked",
-    );
-  });
-
-  it("một project sai trong nhiều project ⇒ failed", () => {
-    const r = danhGiaVercel([
-      { name: "a", repo: REPO, productionBranch: "production" },
-      { name: "b", repo: REPO, productionBranch: "main" },
-    ]);
-    assert.equal(r.status, "failed");
-    assert.match(r.note, /b→main/);
-  });
-
-  it("project của repo KHÁC không kéo kết luận — ngoài phạm vi thì ngoài phạm vi", () => {
-    // Trước lô 26 hàm này phán trên MỌI project của tài khoản, và đo thật 08/08/2026
-    // cho ra 'failed' vì hai project thuộc repo khác deploy từ main. Một gate đỏ vì
-    // thứ nó không sửa được sẽ bị bỏ qua.
-    const r = danhGiaVercel([
-      { name: "ihomecrm", repo: REPO, productionBranch: "production" },
-      { name: "ihome-market", repo: "zxGreenxz/ihome-market", productionBranch: "main" },
-    ]);
-    assert.equal(r.status, "checked");
-  });
-
-  it("KHÔNG project nào thuộc repo này ⇒ unverified, KHÔNG phải checked", () => {
-    // Lọc quá tay cũng phải ồn ào: không còn gì để đối chiếu thì không kết luận được.
-    assert.equal(
-      danhGiaVercel([{ name: "khac", repo: "ai-do/khac", productionBranch: "main" }]).status,
-      UNVERIFIED,
-    );
-  });
-
-  it("0 project ⇒ unverified, KHÔNG phải checked (token sai team cũng trả 200)", () => {
-    assert.equal(danhGiaVercel([]).status, UNVERIFIED);
+describe("Cloudflare release controls", () => {
+  const full = [{ versions: [{ version_id: 'fixture', percentage: 100 }] }];
+  const docs = [{ name: 'DEMO_RESET_SECRET' }, { name: 'DOCS_PASSWORD' }];
+  it("requires a complete deployment and exact Worker bindings", () => {
+    assert.equal(assessWorker('ihomecrm-docs', full, docs).status, 'checked');
+    assert.equal(assessWorker('ihomecrm', full, docs).status, 'failed');
+    assert.equal(assessWorker('ihomecrm-docs', full, docs.slice(1)).status, 'failed');
+    assert.equal(assessWorker('ihomecrm-docs', [], docs).status, 'failed');
+    assert.equal(assessWorker('ihomecrm-docs', [{versions:[{version_id:'x',percentage:50}]}], docs).status, 'failed');
+    assert.equal(assessWorker('unknown', full, docs).status, UNVERIFIED);
+    assert.equal(assessWorker('ihomecrm-docs', undefined, docs).status, UNVERIFIED);
   });
 });
 
@@ -599,7 +556,7 @@ describe("trangThaiNhanhPhatHanh — ba trạng thái, không phải hai", () =>
 
   it("hỏi được và KHÔNG có nhánh ⇒ absent", () => {
     assert.equal(trangThaiNhanhPhatHanh(false).status, "absent");
-    assert.match(trangThaiNhanhPhatHanh(false).note, /mọi push vào main là một lần phát hành/);
+    assert.match(trangThaiNhanhPhatHanh(false).note, /không thể phát hành qua promote/);
   });
 
   it("HỎI KHÔNG ĐƯỢC ⇒ unverified, KHÔNG phải absent", () => {

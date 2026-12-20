@@ -7,13 +7,13 @@
   "permissions": ["storage", "tabs"],
   "host_permissions": ["https://tryymsxyyckgbrmmvozx.supabase.co/*"],
   "externally_connectable": {
-    "matches": ["https://ptcrm.vercel.app/*", "http://localhost/*"]
+    "matches": ["https://chillhome.io.vn/*", "http://localhost/*"]
   },
   "background": { "service_worker": "background.js" },
   "icons": { "128": "icons/icon128.png" },
   "content_scripts": [
     {
-      "matches": ["https://ptcrm.vercel.app/*", "http://localhost/*", "http://localhost:*/*"],
+      "matches": ["https://chillhome.io.vn/*", "http://localhost/*", "http://localhost:*/*"],
       "js": ["bridge.js"],
       "run_at": "document_start"
     },

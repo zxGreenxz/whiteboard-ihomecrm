@@ -68,7 +68,7 @@ export function gateway({ key, ownerKey, ownerSocket }, connect = (url, options)
       const url = new URL((owner ? 'http://localhost/v1' : destinations.get(provider)) + '/' + operation);
       const headers = { Authorization: owner ? 'Bearer crm' : bearer };
       if (body.length) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': body.length });
-      if (provider === 'openrouter') Object.assign(headers, { 'HTTP-Referer':'https://ptcrm.vercel.app', 'X-Title':'iHome CRM' });
+      if (provider === 'openrouter') Object.assign(headers, { 'HTTP-Referer':'https://chillhome.io.vn', 'X-Title':'iHome CRM' });
       const upstream = connect(url, { method: req.method, headers, ...(owner ? { socketPath: ownerSocket } : {}),
         signal: AbortSignal.timeout(180000) });
       res.on('close', () => upstream.destroy());

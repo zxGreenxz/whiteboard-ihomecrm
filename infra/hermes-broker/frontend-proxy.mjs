@@ -23,7 +23,7 @@ function origin(value) {
 function reply(response, status, body) {
   if (response.destroyed || response.writableEnded) return;
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store',
-    'cdn-cache-control': 'no-store', 'vercel-cdn-cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+    'cdn-cache-control': 'no-store', 'cloudflare-cdn-cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
   response.end(body);
 }
 function bytesFrom(stream, limit, signal, response = false) {

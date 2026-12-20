@@ -1,0 +1,93 @@
+name: Cloudflare Web
+on:
+  push:
+    branches: [main, test-env, production]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cloudflare-web-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: vars.CLOUDFLARE_WEB_ENABLED == 'true' && github.repository == 'zxGreenxz/whiteboard-ihomecrm'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.0'
+          cache: npm
+      - run: npm ci
+      - name: Require promoted commit and completed main gates
+        if: github.ref == 'refs/heads/production'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SALARY_CRON: ${{ vars.CLOUDFLARE_SALARY_CRON }}
+        run: |
+          test "$SALARY_CRON" = enabled
+          node scripts/check-production-promotion.mjs
+          node scripts/promote-to-production.mjs --sha "$GITHUB_SHA" --wait-seconds 420
+
+      - name: Build and verify protected TEST environment
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test-env'
+        env:
+          TEST_SUPABASE_PUBLISHABLE_KEY: ${{ vars.TEST_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          npm run cf:preview:build
+          if [ "$GITHUB_REF" = refs/heads/main ]; then stage=preview; else stage=test; fi
+          node infra/web-cloudflare/package-worker.mjs "$stage"
+          node infra/web-cloudflare/smoke.mjs
+          npx --no-install cf deploy --prebuilt --dry-run
+      - name: Publish protected TEST environment
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test-env'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_TOKEN }}
+          PREVIEW_PASSWORD: ${{ secrets.PREVIEW_PASSWORD }}
+          PREVIEW_AUTOMATION_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
+        run: node infra/web-cloudflare/deploy.mjs
+
+      - name: Build production web and private docs
+        if: github.ref == 'refs/heads/production'
+        env:
+          VITE_NETWORK_CENTER_MODE: production
+        run: |
+          npm run build
+          npm ci --prefix docs-site
+          npm run docs:build
+          node infra/web-cloudflare/package-worker.mjs docs
+          node infra/web-cloudflare/smoke.mjs
+          npx --no-install cf deploy --prebuilt --dry-run
+          mv .cloudflare/output .cloudflare/docs-output
+          SALARY_CRON=enabled node infra/web-cloudflare/package-worker.mjs production
+          node infra/web-cloudflare/smoke.mjs
+          npx --no-install cf deploy --prebuilt --dry-run
+      - name: Publish promoted web release
+        if: github.ref == 'refs/heads/production'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WEB_TOKEN }}
+          GOONG_API_KEY: ${{ secrets.GOONG_API_KEY }}
+          HERMES_UPSTREAM_ORIGIN: ${{ secrets.HERMES_UPSTREAM_ORIGIN }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: node infra/web-cloudflare/deploy.mjs
+      - name: Publish protected documentation
+        if: github.ref == 'refs/heads/production'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WEB_TOKEN }}
+          DOCS_PASSWORD: ${{ secrets.DOCS_PASSWORD }}
+          DEMO_RESET_SECRET: ${{ secrets.DEMO_RESET_SECRET }}
+        run: |
+          mv .cloudflare/output .cloudflare/web-output
+          mv .cloudflare/docs-output .cloudflare/output
+          node infra/web-cloudflare/deploy.mjs
+      - name: Verify deployed release
+        if: github.ref == 'refs/heads/production'
+        run: node scripts/release-verify.mjs --sha "$GITHUB_SHA" --wait-seconds 240

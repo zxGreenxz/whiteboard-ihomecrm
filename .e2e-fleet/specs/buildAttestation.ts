@@ -39,7 +39,7 @@ export async function xacMinhBanBuild(page: Page): Promise<string> {
   if (!thuc) {
     throw new Error(
       'Bản đang chạy KHÔNG khai build SHA (thiếu <meta name="build-sha">). Bản build được dựng mà ' +
-        'không có VITE_BUILD_SHA/VERCEL_GIT_COMMIT_SHA — không xác minh được nó dựng từ đâu.',
+        'không có VITE_BUILD_SHA/GITHUB_SHA — không xác minh được nó dựng từ đâu.',
     );
   }
 
@@ -66,7 +66,7 @@ export function chanChayTrenProduction(): void {
         'từ commit đang review. Mặc định của config là production — không nhận.',
     );
   }
-  if (/ptcrm\.vercel\.app/.test(base)) {
+  if (!/^https:\/\/(?:preview|test)\.chillhome\.io\.vn\/?$|^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/?$/.test(base)) {
     throw new Error(
       `FLEET_BASE_URL đang trỏ production (${base}). Spec ghi dữ liệu không chạy trên production ` +
         'trước khi phát hành.',

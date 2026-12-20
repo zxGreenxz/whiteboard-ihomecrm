@@ -12,7 +12,7 @@ const printPath = `/income-expense/print/${ORIGINAL_VOUCHER_ID}`;
 test.beforeAll(async () => {
   const base = process.env.FLEET_BASE_URL ?? '';
   expect(base, 'explicit TEST preview/local URL required').toMatch(
-    /^https?:\/\/(?:localhost(?::\d+)?|127\.0\.0\.1(?::\d+)?|ihomecrm-git-test-env-[a-z0-9-]+\.vercel\.app)\/?$/,
+    /^https?:\/\/(?:localhost(?::\d+)?|127\.0\.0\.1(?::\d+)?|test\.chillhome\.io\.vn)\/?$/,
   );
   connection = await testConnection();
   original = readOriginalVoucherFixture(connection);

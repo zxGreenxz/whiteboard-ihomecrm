@@ -120,8 +120,8 @@ describe("local E2E receipt satisfies only an exact, fully green fleet obligatio
   });
   it("rejects non-TEST targets, extra fields and malformed receipts", () => {
     for (const patch of [
-      { status: "failed" }, { environment: "PRODUCTION" }, { target: { kind: "loopback", origin: "https://ptcrm.vercel.app" } },
-      { target: { kind: "test-env-preview", origin: "https://ptcrm.vercel.app" } }, { token: "x" },
+      { status: "failed" }, { environment: "PRODUCTION" }, { target: { kind: "loopback", origin: "https://chillhome.io.vn" } },
+      { target: { kind: "test-env-preview", origin: "https://chillhome.io.vn" } }, { token: "x" },
       { schemaVersion: 3 }, { suiteId: "voucher-detail-read-test" }, { completedAt: "2026-10-20T00:00:00.000Z" },
       { runId: "local" }, { specs: [] }, { specs: [{ ...row(SPEC_A), title: "x" }] }, { specs: [row(SPEC_A), row(SPEC_A)] },
       { specs: [row("src/foo.spec.ts")] }, { runner: { node: "v22", playwright: "1", password: "x" } },
@@ -209,9 +209,9 @@ describe("runner helpers", () => {
     expect(JSON.stringify(rows)).not.toContain("secret");
   });
   it("accepts only TEST targets and keeps the origin only", () => {
-    expect(classifyTarget("https://ihomecrm-git-test-env-zxgreenxzs-projects.vercel.app/path?token=x")).toEqual({ kind: "test-env-preview", origin: "https://ihomecrm-git-test-env-zxgreenxzs-projects.vercel.app" });
+    expect(classifyTarget("https://test.chillhome.io.vn/path?token=x")).toEqual({ kind: "test-env-preview", origin: "https://test.chillhome.io.vn" });
     expect(classifyTarget("http://localhost:8080/")).toEqual({ kind: "loopback", origin: "http://localhost:8080" });
-    for (const url of ["https://ptcrm.vercel.app", "https://ihomecrm-git-test-env-other-team.vercel.app", "https://ihomecrm-git-main-x.vercel.app", "http://evil.test:80", undefined, "not a url"]) expect(classifyTarget(url)).toBeNull();
+    for (const url of ["https://chillhome.io.vn", "https://ihomecrm-git-test-env-other-team.vercel.app", "https://ihomecrm-git-main-x.vercel.app", "http://evil.test:80", undefined, "not a url"]) expect(classifyTarget(url)).toBeNull();
   });
   it("treats any modified, staged or untracked entry as a dirty worktree", () => {
     expect(dirtyEntries("")).toEqual([]);

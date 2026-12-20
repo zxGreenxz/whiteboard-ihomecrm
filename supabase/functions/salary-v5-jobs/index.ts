@@ -25,7 +25,7 @@ const CRON_SECRET = Deno.env.get("CRON_SECRET") ?? "";
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
-// CORS: nút "Chạy lại" gọi thẳng từ trình duyệt (ptcrm.vercel.app) → cần preflight.
+// CORS: nút "Chạy lại" gọi thẳng từ trình duyệt (chillhome.io.vn) → cần preflight.
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",

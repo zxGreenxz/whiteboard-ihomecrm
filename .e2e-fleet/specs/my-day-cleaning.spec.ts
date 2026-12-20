@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const app = (process.env.FLEET_BASE_URL || "https://ptcrm.vercel.app").replace(/\/$/, "");
+const app = (process.env.FLEET_BASE_URL || "https://chillhome.io.vn").replace(/\/$/, "");
 const room = {
   building: "NHÀ A",
   room: "201",
