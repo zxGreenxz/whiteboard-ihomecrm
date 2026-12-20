@@ -656,6 +656,7 @@
     "src/components/notifications/NotificationOrgConfigCard.tsx",
     "src/components/notifications/NotificationPreferencesCard.tsx",
     "src/components/notifications/PushNotificationSettings.tsx",
+    "src/components/notifications/PushSetupNotice.tsx",
     "src/components/notifications/HourSelect.tsx",
     "src/components/notifications/NotificationDeliveryHealthCard.tsx",
     "src/components/notifications/NotificationQuietHoursCard.tsx",

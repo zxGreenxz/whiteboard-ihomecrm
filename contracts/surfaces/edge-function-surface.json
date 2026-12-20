@@ -164,8 +164,7 @@
       "verifyJwt": true,
       "callers": [
         "src/lib/push.ts",
-        "src/lib/push/appleSubscription.ts",
-        "src/lib/salaryBonusNotify.ts"
+        "src/lib/push/appleSubscription.ts"
       ]
     },
     "zalo-owner-voice": {

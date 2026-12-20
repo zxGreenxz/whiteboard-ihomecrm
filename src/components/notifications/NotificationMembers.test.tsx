@@ -36,6 +36,22 @@ function mount(canEdit = true, staleTime = 0) {
 }
 beforeEach(() => h.rpc.mockReset().mockResolvedValue({ data: roster }));
 afterEach(cleanup);
+it("lọc người thiếu thiết bị, sao chép liên kết chung và kiểm tra lại sau đăng ký", async () => {
+  const deviceRoster = (active_devices: number) => ({ data: { ...roster, members: [{ ...one, active_devices }, { ...two, active_devices: 2 }] } });
+  h.rpc.mockResolvedValueOnce(deviceRoster(0)).mockResolvedValueOnce(deviceRoster(1));
+  mount();
+  expect(await screen.findByText("2 thiết bị")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Chưa có thiết bị (1)" }));
+  expect(screen.queryByText("Mai")).toBeNull();
+  fireEvent.click(screen.getByText(one.name));
+  fireEvent.click(screen.getByRole("button", { name: "Sao chép liên kết bật thông báo" }));
+  expect(await screen.findByText(location.origin + "/account/notifications?tab=device")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Kiểm tra lại thiết bị" }));
+  expect(await screen.findByText("1 thiết bị")).toBeTruthy();
+  expect(screen.queryByText("Chưa có thiết bị nhận thông báo đẩy")).toBeNull();
+  expect(screen.getByText("Mai")).toBeTruthy();
+  expect(h.rpc).toHaveBeenCalledTimes(2);
+});
 it("mỗi loại thuộc đúng một nhóm, tìm không dấu, ẩn kênh không có và khoá loại bị công ty tắt", async () => {
   expect(notificationGroups.flatMap((g) => g.keys).sort()).toEqual([...NOTIFICATION_EVENT_KEYS].sort());
   mount();
@@ -166,6 +182,10 @@ it("gửi thử phải xác nhận, báo chưa có thiết bị và lọc lịch
   expect(h.rpc.mock.calls.at(-1)?.[1].p_user_id).toBe(one.user_id);
   expect(await screen.findByText("Đã đọc", { selector: "span" })).toBeTruthy();
   expect(screen.getByText("Không có thiết bị", { selector: "span" })).toBeTruthy();
+  h.rpc.mockResolvedValueOnce({ data: { ...roster, has_more: false, items: [{ ...item, event: "BONUS", push: "UNCONFIRMED" }] } });
+  fireEvent.change(screen.getByLabelText("Lọc trạng thái"), { target: { value: "unconfirmed" } });
+  expect(await screen.findByText("Chưa có biên nhận", { selector: "span" })).toBeTruthy();
+  expect(h.rpc.mock.calls.at(-1)?.[1].p_filter).toBe("unconfirmed");
 });
 
 it("khung qua đêm và khoảng nằm trong giờ yên được phân biệt", () => {
