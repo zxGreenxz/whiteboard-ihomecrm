@@ -1,3 +1,4 @@
+import { withoutClientCopies } from './history-identity.js';
 // =============================================================
 // inbound.js — nghe tin từ Zalo → ghi DB. Port 4 bài học WEB2:
 //   §13.7  Tên hội thoại 1-1 không được nhiễm uid SHOP: tin isSelf tạo thread
@@ -310,7 +311,7 @@ export async function upsertMessagesForThread(accountId, ownerId, threadId, tt, 
     if (conv && tt === 'group' && api) fillGroupInfo(api, accountId, conv.id, threadId);
   }
   if (!conv) return 0;
-  const rows = msgs.map((m) => {
+  const candidates = msgs.map((m) => {
     const cm = classifyMessage(m);
     return {
       user_id: ownerId, organization_id: orgOf(accountId),
@@ -323,19 +324,20 @@ export async function upsertMessagesForThread(accountId, ownerId, threadId, tt, 
       status: m.isSelf ? 'sent' : 'delivered',
       created_at: m?.data?.ts ? new Date(Number(m.data.ts)).toISOString() : new Date().toISOString(),
     };
-  }).filter((r) => r.zalo_msg_id);
-  // History fills gaps only. Replaying an existing row must not replace owned
-  // Storage media with an expiring CDN URL, undo a recall, or regress seen→sent.
-  if (rows.length) {
-    const { error } = await sb.from('zalo_messages').upsert(rows, { onConflict: 'account_id,zalo_msg_id', ignoreDuplicates: true });
-    if (error) throw new Error(`Không ghi được lịch sử: ${error.message}`);
-  }
-  // cập nhật preview từ tin mới nhất (chỉ khi mới hơn)
-  const last = msgs[msgs.length - 1];
-  const lastTs = last?.data?.ts ? new Date(Number(last.data.ts)).toISOString() : null;
-  if (lastTs) {
-    const cmLast = classifyMessage(last);
-    await sb.from('zalo_conversations').update({ last_message_text: cmLast.body || '[Tin nhắn]', last_message_at: lastTs, last_message_dir: last.isSelf ? 'out' : 'in' }).eq('id', conv.id).lt('last_message_at', lastTs);
+  }).filter((r) => r.zalo_msg_id && r.zalo_msg_id !== '0');
+  const scope = q => q.eq('organization_id', orgOf(accountId)).eq('account_id', accountId);
+  const rows = await withoutClientCopies(sb, scope, candidates);
+  if (!rows.length) return 0;
+  const { data: added, error } = await sb.from('zalo_messages')
+    .upsert(rows, { onConflict: 'account_id,zalo_msg_id', ignoreDuplicates: true }).select('zalo_msg_id');
+  if (error) throw new Error('Không ghi được lịch sử: ' + error.message);
+  // Never put a replayed hidden or recalled message back in the preview.
+  const ids = new Set(added.map(row => row.zalo_msg_id));
+  const last = rows.filter(row => ids.has(row.zalo_msg_id)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (last) {
+    await scope(sb.from('zalo_conversations').update({
+      last_message_text: last.body || '[Tin nhắn]', last_message_at: last.created_at, last_message_dir: last.direction,
+    })).eq('id', conv.id).lt('last_message_at', last.created_at);
   }
   if (tt === 'group' && api) await refreshGroupMembers(api, accountId, conv.id, {
     senderIds: msgs.filter(m => !m.isSelf).map(m => String(m?.data?.uidFrom || '')),

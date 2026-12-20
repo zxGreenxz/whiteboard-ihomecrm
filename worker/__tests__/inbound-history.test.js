@@ -1,18 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
-const state = vi.hoisted(() => ({ rows: new Map() }));
+const state = vi.hoisted(() => ({ rows: new Map(), preview: vi.fn() }));
 vi.mock('../lib/ctx.js', () => ({
   log: () => {}, orgOf: () => 'org', notifyPush: vi.fn(), sessions: new Map(),
   chunk: (rows) => [rows],
   sb: { from: (table) => {
-    if (table === 'zalo_messages') return { upsert: async (rows, options) => {
+    if (table === 'zalo_messages') return { select: () => {
+      const q = { eq: () => q, in: () => q, is: () => q, like: () => q, order: () => q, limit: () => q,
+        abortSignal: async () => ({ data: [...state.rows.values()].filter(row => row.client_dedup_key) }) };
+      return q;
+    }, upsert: (rows, options) => {
+      const added = [];
       for (const row of rows) {
+        if (!state.rows.has(row.zalo_msg_id)) added.push(row);
         if (!state.rows.has(row.zalo_msg_id) || !options.ignoreDuplicates) state.rows.set(row.zalo_msg_id, row);
       }
-      return { error: null };
+      return { select: async () => ({ data: added, error: null }) };
     } };
     const query = { select: () => query, eq: () => query, lt: () => query,
-      update: () => query, then: resolve => Promise.resolve({ error: null }).then(resolve),
+      update: patch => { state.preview(patch); return query; }, then: resolve => Promise.resolve({ error: null }).then(resolve),
       maybeSingle: async () => ({ data: { id: 'conv' }, error: null }) };
     return query;
   } },
@@ -23,9 +29,17 @@ import { sessions } from '../lib/ctx.js';
 
 beforeEach(() => {
   state.rows.clear();
+  state.preview.mockClear();
   sessions.set('account', { hermesIngress: { privacy: async () => ({ status: 'shared' }) } });
 });
 describe('history sync', () => {
+  it('keeps the hidden phone copy hidden on group cloud and old message replays', async () => {
+    state.rows.set('client', { conversation_id: 'conv', hidden_at: 'yesterday', client_dedup_key: 'phone:567:785' });
+    const event = { data: { uidFrom: '567', cliMsgId: '785', msgId: '123', ts: 1000, msgType: 'webchat', content: 'hidden' } };
+    await upsertMessagesForThread('account', 'owner', 'thread', 'group', [event]);
+    expect(state.rows.size).toBe(1);
+    expect(state.preview).not.toHaveBeenCalled();
+  });
   it.each([
     ['chat.delete', 'Thông báo xóa tin nhắn'],
     ['chat.undo', 'Thông báo thu hồi tin nhắn'],
