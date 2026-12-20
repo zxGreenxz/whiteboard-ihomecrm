@@ -13,10 +13,10 @@ vi.mock('@/hooks/useCashHandovers',()=>({useCashHandoverList:()=>({actionCount:0
 vi.mock('@/hooks/usePersistedState',async()=>{const {useState}=await import('react');return {usePersistedState:(_key:string,value:unknown)=>useState(value)};});
 vi.mock('@/components/thu-tien/BuildingPills',()=>({BuildingPills:()=>null}));
 vi.mock('@/components/thu-tien/CollectSummaryBar',()=>({CollectSummaryBar:()=> <div>Tổng tiền theo dữ liệu</div>}));
-vi.mock('@/components/thu-tien/TimeFilter',()=>({TimeFilter:()=>null}));
+vi.mock('@/components/thu-tien/TimeFilter',()=>({TimeFilter:({onChange}:{onChange:(value:string)=>void})=><button onClick={()=>onChange('date')}>Chọn ngày</button>}));
 vi.mock('@/components/thu-tien/DatePanel',()=>({DatePanel:()=>null}));
 vi.mock('@/components/thu-tien/StatusFilter',()=>({StatusFilter:()=>null}));
-vi.mock('@/components/thu-tien/RoomCellGrid',()=>({RoomCellGrid:()=> <div>Danh sách thu tiền</div>}));
+vi.mock('@/components/thu-tien/RoomCellGrid',()=>({RoomCellGrid:({list,emptyMessage,emptyIcon}:{list:unknown[];emptyMessage:string;emptyIcon:string})=> <><div>Danh sách thu tiền</div>{list.length===0&&<p>{emptyIcon} {emptyMessage}</p>}</>}));
 vi.mock('@/components/thu-tien/CollectDrawer',()=>({CollectDrawer:()=>null}));
 vi.mock('@/components/thu-tien/CollectionReport',()=>({CollectionReport:()=>null}));
 vi.mock('@/components/thu-tien/HandoverSheet',()=>({HandoverSheet:()=>null}));
@@ -37,3 +37,17 @@ it.each(['invoices','buildings','collectors'] as const)('blocks incomplete total
  await waitFor(()=>expect(h[key].refetch).toHaveBeenCalled());
 });
 it('renders a genuinely empty month without requiring the disabled collectors query',()=>{h.collectors={...ready(undefined),status:'pending'};render(<ThuTien/>);expect(screen.getByText('Danh sách thu tiền')).toBeTruthy();expect(screen.queryByRole('alert')).toBeNull();});
+
+it('không báo đã thu đủ theo ngày khi hóa đơn kỳ trước chỉ được tất toán qua nợ chuyển kỳ', () => {
+  h.buildings = ready([{id:'b',name:'Tòa mẫu'}]);
+  h.invoices = ready([{
+    id:'nguon',building_id:'b',room:{ name: '101' },status:'PAID',
+    total_amount:500_000,paid_amount:500_000,remaining_amount:0,payments:[],
+  }]);
+  render(<ThuTien/>);
+  expect(screen.queryByText(/nợ chuyển kỳ/i)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Chọn ngày'}));
+  expect(screen.queryByText(/thu xong toàn bộ/i)).toBeNull();
+  expect(screen.getByText(/Không có hóa đơn khớp/)).toBeTruthy();
+  expect(screen.getByText(/nợ chuyển kỳ/i)).toBeTruthy();
+});

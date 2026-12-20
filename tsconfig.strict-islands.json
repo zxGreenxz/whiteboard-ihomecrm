@@ -710,6 +710,7 @@
     "src/components/salary/SalaryLedger.tsx",
     "src/components/salary/SalaryMonthly.tsx",
     "src/components/salary/SalaryRecurringRules.tsx",
+    "src/components/salary/SalaryRentNotice.tsx",
     "src/components/salary/SalarySelfItems.tsx",
     "src/components/salary/SalarySelfMore.tsx",
     "src/components/salary/SalarySelfView.tsx",

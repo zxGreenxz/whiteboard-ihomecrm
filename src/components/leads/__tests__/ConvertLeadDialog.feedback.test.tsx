@@ -4,8 +4,9 @@ import { cleanup,fireEvent,render,screen,waitFor } from '@testing-library/react'
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import type { LeadWithRelations } from '@/hooks/useLeads';
 import { ConvertLeadDialog } from '../ConvertLeadDialog';
-const io=vi.hoisted(()=>({mark:vi.fn(),rpc:vi.fn(),pending:vi.fn(),clear:vi.fn(),from:vi.fn(),report:vi.fn(),deposits:[] as {id:string;tenant_id:string}[]}));
-vi.mock('@/hooks/useLeads',()=>({useConvertLeadToDeposit:()=>({mutateAsync:io.mark,mutate:(id:string,options?:{onSuccess?:()=>void})=>{void Promise.resolve(io.mark(id)).then(()=>options?.onSuccess?.(),()=>undefined);},isPending:false})}));
+const io=vi.hoisted(()=>({receipt:vi.fn(),settlements:vi.fn(),mark:vi.fn(),rpc:vi.fn(),pending:vi.fn(),clear:vi.fn(),from:vi.fn(),report:vi.fn(),deposits:[] as {id:string;tenant_id:string}[]}));
+vi.mock('@/hooks/useReservationSettlement',()=>({useReservationSettlements:io.settlements}));
+vi.mock('@/hooks/useLeads',()=>({useLeadDepositReceipt:io.receipt,useConvertLeadToDeposit:()=>({mutateAsync:io.mark,mutate:(id:string,options?:{onSuccess?:()=>void})=>{void Promise.resolve(io.mark(id)).then(()=>options?.onSuccess?.(),()=>undefined);},isPending:false})}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'demo-org'})}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'actor'})}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{from:io.from,rpc:io.rpc}}));
@@ -26,7 +27,8 @@ function depositsTable(){
 const OLD=new Date(Date.now()-60*60_000).toISOString();
 const legacyPending=(completedIds:string[]=[])=>({namespace:'lead-conversion',userId:'actor',organizationId:'demo-org',businessKey:'lead',attemptId:'old',requestKey:'old',completedIds,startedAt:OLD});
 const trace=(value:Record<string,unknown>)=>localStorage.setItem('ihome:lead-conversion-trace:v1:old',JSON.stringify({leadId:'lead',...value}));
-beforeEach(()=>{vi.clearAllMocks();localStorage.clear();io.deposits=[];io.pending.mockReturnValue(null);io.clear.mockReturnValue(true);io.rpc.mockResolvedValue({data:null,error:null});io.mark.mockResolvedValue({});io.from.mockImplementation(()=>depositsTable());});
+const ready=(data:unknown)=>({data,status:'success',fetchStatus:'idle',isError:false,isLoading:false});
+beforeEach(()=>{vi.clearAllMocks();io.receipt.mockReturnValue(ready(null));io.settlements.mockReturnValue(ready(null));localStorage.clear();io.deposits=[];io.pending.mockReturnValue(null);io.clear.mockReturnValue(true);io.rpc.mockResolvedValue({data:null,error:null});io.mark.mockResolvedValue({});io.from.mockImplementation(()=>depositsTable());});
 afterEach(cleanup);
 it('uses the common receipt form and retries only the lead if its status update fails',async()=>{
   io.mark.mockRejectedValueOnce(new Error('status'));
@@ -41,6 +43,29 @@ it('recovers the confirmed receipt on another visit',async()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Hoàn tất chuyển đổi'}));
   await waitFor(()=>expect(io.mark).toHaveBeenCalledWith('lead'));
   expect(screen.queryByText('Người gửi · room · lead-income-lead')).toBeNull();
+});
+
+
+it.each([
+  ['CANCELLED', null, 'Đã huỷ'],
+  ['UNAPPROVED', null, 'Chờ duyệt'],
+  ['APPROVED', 'PAID', 'Đã hoàn cọc'],
+  ['APPROVED', 'PENDING', 'Chờ hoàn cọc'],
+  ['APPROVED', 'NOT_REQUIRED', 'Đã quyết toán, không phải hoàn'],
+] as const)('hiện tình trạng thực của phiếu %s / %s khi chỉ còn cập nhật khách hẹn',async(approval_status, refundState, expected)=>{
+  io.rpc.mockResolvedValue({data:'voucher',error:null});
+  io.receipt.mockReturnValue(ready({id:'voucher',code:'PT01',approval_status,deleted_at:null}));
+  io.settlements.mockReturnValue(ready({rows:refundState ? [{sourceVoucherId:'voucher',refundState}] : []}));
+  mount();
+  const btn=await screen.findByRole('button',{name:'Hoàn tất chuyển đổi'});
+  expect(screen.getByText(/chỉ cập nhật kết quả tư vấn/i)).toBeTruthy();
+  expect(screen.getByText('PT01')).toBeTruthy();
+  expect(screen.getByText(new RegExp(expected))).toBeTruthy();
+  expect(io.receipt).toHaveBeenCalledWith('lead');
+  expect(screen.queryByText('Người gửi · room · lead-income-lead')).toBeNull();
+  fireEvent.click(btn);
+  await waitFor(()=>expect(io.mark).toHaveBeenCalledWith('lead'));
+  expect(io.mark).toHaveBeenCalledTimes(1);
 });
 
 // Đợt 7: dấu `lead-conversion` của luồng bản trước không còn chặn hộp chuyển khách hẹn mãi.
