@@ -2,7 +2,7 @@ import {QueryRegion} from '@/components/errors/QueryRegion';
 import {recordWriteMessage} from '@/lib/recordWriteOutcome';
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import { useRef, useState } from "react";
-import { appointmentInstant, appointmentLabel } from "@/lib/leadAppointment";
+import { appointmentLabel } from "@/lib/leadAppointment";
 import {
   Phone,
   Mail,
@@ -56,6 +56,14 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   Plus,
 };
 
+// lead_activities dùng timestamp không có múi giờ. Giờ hẹn do người dùng
+// nhập theo giờ Việt Nam, còn giờ tạo do cơ sở dữ liệu ghi theo UTC.
+function activityTimeLabel(value: string, column: "scheduled_at" | "created_at") {
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  const zone = column === "scheduled_at" ? "+07:00" : "Z";
+  return appointmentLabel(hasZone ? value : value + zone);
+}
+
 interface LeadActivityTimelineProps {
   leadId: string;
 }
@@ -80,10 +88,10 @@ export function LeadActivityTimeline({ leadId }: LeadActivityTimelineProps) {
 
   const handleAddActivity = async () => {
     if(busy.current || createActivity.isPending || activitiesQuery.isError || activitiesQuery.isLoading || !validateInputDrafts(root.current))return;
-    if(scheduledAt && !Number.isFinite(Date.parse(scheduledAt))){setFailure('Nhập lịch hẹn hợp lệ.');root.current?.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.focus();return;}
+    if(scheduledAt && !Number.isFinite(Date.parse(scheduledAt + '+07:00'))){setFailure('Nhập lịch hẹn hợp lệ.');root.current?.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.focus();return;}
     busy.current=true;
     try{
-      await createActivity.mutateAsync({lead_id:leadId,activity_type:activityType,description:description || null,notes:notes || null,scheduled_at:appointmentInstant(scheduledAt),completed_at:scheduledAt ? null : new Date().toISOString()});
+      await createActivity.mutateAsync({lead_id:leadId,activity_type:activityType,description:description || null,notes:notes || null,scheduled_at:scheduledAt || null,completed_at:scheduledAt ? null : new Date().toISOString()});
       setAddDialogOpen(false);setDescription('');setNotes('');setScheduledAt('');setActivityType('NOTE');setFailure('');
     }catch(error){setFailure(recordWriteMessage(error,'thêm hoạt động khách hẹn'));}
     finally{busy.current=false;}
@@ -174,10 +182,10 @@ export function LeadActivityTimeline({ leadId }: LeadActivityTimelineProps) {
                             </p>
                           )}
                           {activity.scheduled_at && <p className="mt-1 text-sm font-medium">
-                            Hẹn {appointmentLabel(activity.scheduled_at)}
+                            Hẹn {activityTimeLabel(activity.scheduled_at, "scheduled_at")}
                           </p>}
                           <p className="text-xs text-muted-foreground mt-1">
-                            Tạo lúc {appointmentLabel(activity.created_at)}
+                            Tạo lúc {activityTimeLabel(activity.created_at, "created_at")}
                           </p>
                         </div>
                         <Button
