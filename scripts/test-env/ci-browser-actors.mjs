@@ -139,7 +139,7 @@ export async function withDemoBrowserActors(context,lease,run,{profitOwner=false
         if (voucherActors && env.FLEET_USER_ID_CHUNHA) {
           await runSql(`DELETE FROM public.roles WHERE organization_id=${lit(organization)}
             AND user_id=${lit(env.FLEET_USER_ID_CHUNHA)} AND name='ci-voucher-'||${owned}
-            AND description='Disposable TEST voucher creator' AND NOT is_system`);
+            AND description='Disposable TEST voucher creator' AND NOT is_system;`);
         }
         const [remaining]=await rows(`SELECT count(*)::int AS active FROM public.member_permission_overrides x
           JOIN public.organization_memberships m ON m.id=x.membership_id
@@ -204,14 +204,17 @@ export function configureVoucherActors({test,cred},env,files) {
         SELECT org,member_id,book,'CUSTODIAN','CI TEST voucher actor'
         WHERE NOT EXISTS(SELECT FROM public.cashbook_possession_bindings x WHERE x.membership_id=member_id
           AND x.cashbook_id=book AND x.valid_to IS NULL AND x.possession_kind='CUSTODIAN');
-      IF ${role==='QUANLY2'||role==='QUANLY'?'true':'false'} THEN
+      IF ${role!=='CHUNHA'?'true':'false'} THEN
         SELECT id INTO STRICT org_scope FROM public.authorization_scopes
           WHERE organization_id=org AND scope_type='ORGANIZATION';
         WITH created AS (
           INSERT INTO public.member_permission_overrides(organization_id,membership_id,permission_key,effect,reason,scope_mode)
             SELECT org,member_id,v.permission_key,v.effect,'CI TEST voucher only','ORGANIZATION'
-              FROM (VALUES ('categories.view','ALLOW'),('buildings.view','DENY'),('income_expenses.all_buildings','ALLOW')) v(permission_key,effect)
-              WHERE v.permission_key='categories.view' OR ${role==='QUANLY2'?'true':'false'}
+              FROM (VALUES ('categories.view','ALLOW'),('buildings.view','DENY'),
+                           ('income_expenses.all_buildings','ALLOW'),('income_expenses.approve','DENY')) v(permission_key,effect)
+              WHERE v.permission_key='categories.view'
+                 OR (v.permission_key='income_expenses.approve' AND ${role==='KETOAN'?'true':'false'})
+                 OR (v.permission_key IN ('buildings.view','income_expenses.all_buildings') AND ${role==='QUANLY2'?'true':'false'})
             RETURNING id
         )
         INSERT INTO public.member_override_scopes(organization_id,override_id,scope_id)

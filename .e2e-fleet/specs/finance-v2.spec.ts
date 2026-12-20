@@ -232,94 +232,15 @@ test('finance-v2-create-v1-pending-over-threshold', async ({ browser }) => {
       '&internal_transfer=is.false&order=name&limit=1',
   );
   const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());
-  const r = await fetch(`${auth.base}/rest/v1/rpc/create_income_expense_v1`, {
-    method: 'POST',
-    headers: {
-      apikey: auth.apikey,
-      Authorization: auth.auth,
-      'Content-Type': 'application/json',
-      'Content-Profile': 'public',
-    },
-    body: JSON.stringify({
-      p_type: 'EXPENSE',
-      p_name: name,
-      p_building_id: b.id,
-      p_room_id: null,
-      p_tenant_id: null,
-      p_contract_id: null,
-      p_payer_name: null,
-      p_receive_bank_account: null,
-      p_receive_bank_name: null,
-      p_account_id: acc.id,
-      p_attachments: [],
-      p_business_result_accounting: null,
-      p_notes: null,
-      p_voucher_date: today,
-      p_items: [
-        {
-          income_expense_type_id: t.id,
-          description: 'e2e over-threshold',
-          quantity: 1,
-          unit_price: 99_999_000, // vượt ngưỡng tự-duyệt → PHẢI sinh Chờ duyệt
-          start_date: today,
-          end_date: today,
-        },
-      ],
-      p_idempotency_key: `e2e-v1-pending-${Date.now()}`,
-    }),
-  });
-  expect(r.status, `create v1: ${await r.clone().text()}`).toBe(200);
-
-  const [v] = await sbGet(
-    auth,
-    `income_expenses?select=id,approval_status,source_payload_hash,birth_operation_id&name=eq.${encodeURIComponent(name)}&limit=1`,
-  );
-  expect(v.approval_status).toBe('UNAPPROVED');
-  expect(v.birth_operation_id).not.toBeNull();
-  // Hash writer phải ĐƯỢC GIỮ — không bị a86 đè bằng marker khai sinh.
-  const crypto = await import('node:crypto');
-  const birthHash = crypto.createHash('md5').update(`birth:${v.id}`).digest('hex');
-  expect(v.source_payload_hash).not.toBe(birthHash);
-
-  // Chỉ duyệt V2 trên CHÍNH phiếu v1 (tổ hợp gây 55000 "may only change
-  // lifecycle columns" prod 24/07 — hotfix 20260724090000 widen allowlist).
-  const ap = await fetch(`${auth.base}/rest/v1/rpc/approve_income_expense_v2`, {
-    method: 'POST',
-    headers: {
-      apikey: auth.apikey,
-      Authorization: auth.auth,
-      'Content-Type': 'application/json',
-      'Content-Profile': 'public',
-    },
-    body: JSON.stringify({
-      p_voucher: v.id,
-      p_expected_approval_version: 1,
-      p_idempotency_key: `e2e-v1-approve-${Date.now()}`,
-    }),
-  });
-  expect(ap.status, `approve v2 trên phiếu v1: ${await ap.clone().text()}`).toBe(200);
-  const [v2] = await sbGet(
-    auth,
-    `income_expenses?select=approval_status,posting_status&id=eq.${v.id}`,
-  );
-  expect(v2.approval_status).toBe('APPROVED');
-  // Duyệt-only KHÔNG được ghi sổ (§2.2).
-  expect(['UNPOSTED', null]).toContain(v2.posting_status);
-
-  // Cleanup: cancel v1 (đường maker) từ chối phiếu ĐÃ DUYỆT (409 — đúng) →
-  // dùng compat cancel (sau 7t allowlist đã nhận deleted_at/cancellation_kind).
-  const c = await fetch(`${auth.base}/rest/v1/rpc/cancel_income_expense_v1`, {
-    method: 'POST',
-    headers: {
-      apikey: auth.apikey,
-      Authorization: auth.auth,
-      'Content-Type': 'application/json',
-      'Content-Profile': 'public',
-    },
-    body: JSON.stringify({ p_voucher_id: v.id, p_reason: 'e2e cleanup' }),
-  });
-  if (c.status !== 200 && c.status !== 204) {
-    const cc = await fetch(`${auth.base}/rest/v1/rpc/ie_compat_cancel_v2`, {
+  const owner = await browser.newContext();
+  const pc = await owner.newPage();
+  await login(pc,'chunha');
+  const open = pc.goto('/income-expense');
+  const approver = await captureSupabaseAuth(pc);
+  await open;
+  let createdId: string | undefined;
+  try {
+    const r = await fetch(`${auth.base}/rest/v1/rpc/create_income_expense_v1`, {
       method: 'POST',
       headers: {
         apikey: auth.apikey,
@@ -327,11 +248,65 @@ test('finance-v2-create-v1-pending-over-threshold', async ({ browser }) => {
         'Content-Type': 'application/json',
         'Content-Profile': 'public',
       },
-      body: JSON.stringify({ p_ids: [v.id], p_reason: 'e2e cleanup' }),
+      body: JSON.stringify({
+        p_type: 'EXPENSE',
+        p_name: name,
+        p_building_id: b.id,
+        p_room_id: null,
+        p_tenant_id: null,
+        p_contract_id: null,
+        p_payer_name: null,
+        p_receive_bank_account: null,
+        p_receive_bank_name: null,
+        p_account_id: acc.id,
+        p_attachments: [],
+        p_business_result_accounting: null,
+        p_notes: null,
+        p_voucher_date: today,
+        p_items: [
+          {
+            income_expense_type_id: t.id,
+            description: 'e2e over-threshold',
+            quantity: 1,
+            unit_price: 99_999_000, // vượt ngưỡng tự-duyệt → PHẢI sinh Chờ duyệt
+            start_date: today,
+            end_date: today,
+          },
+        ],
+        p_idempotency_key: `e2e-v1-pending-${Date.now()}`,
+      }),
     });
-    expect(cc.status, `compat cancel: ${await cc.clone().text()}`).toBeLessThan(300);
+    expect(r.status, `create v1: ${await r.clone().text()}`).toBe(200);
+
+    createdId = ((await r.json()) as {id:string}).id;
+    expect(createdId).toBeTruthy();
+    const [v] = await sbGet(
+      auth,
+      `income_expenses?select=id,approval_status,source_payload_hash,birth_operation_id&name=eq.${encodeURIComponent(name)}&limit=1`,
+    );
+    expect(v.id).toBe(createdId);
+    expect(v.approval_status).toBe('UNAPPROVED');
+    expect(v.birth_operation_id).not.toBeNull();
+    // Hash writer phải ĐƯỢC GIỮ — không bị a86 đè bằng marker khai sinh.
+    const crypto = await import('node:crypto');
+    const birthHash = crypto.createHash('md5').update(`birth:${v.id}`).digest('hex');
+    expect(v.source_payload_hash).not.toBe(birthHash);
+
+    // Chỉ duyệt V2 trên CHÍNH phiếu v1 (tổ hợp gây 55000 "may only change
+    // lifecycle columns" prod 24/07 — hotfix 20260724090000 widen allowlist).
+    await approveVoucherRest(approver,v.id);
+    const [v2] = await sbGet(
+      auth,
+      `income_expenses?select=approval_status,posting_status&id=eq.${v.id}`,
+    );
+    expect(v2.approval_status).toBe('APPROVED');
+    // Duyệt-only KHÔNG được ghi sổ (§2.2).
+    expect(['UNPOSTED', null]).toContain(v2.posting_status);
+
+  } finally {
+    try { if (createdId) await cleanupVoucher(approver,createdId); }
+    finally { await Promise.all([ctx.close(),owner.close()]); }
   }
-  await ctx.close();
 });
 
 test('finance-v2-lifecycle', async ({ browser }) => {
@@ -434,11 +409,14 @@ test('finance-v2-lifecycle', async ({ browser }) => {
     // ---- 4. HUỶ PHIẾU ĐÃ CHI qua UI (hành vi owner yêu cầu 24/07): client tự
     // HOÀN TÁC (reversal — tiền trả về sổ, giữ dấu vết §2.2) rồi huỷ. Assert
     // bằng DB thật (REST) — không tin "row biến khỏi list" (từng false-positive).
-    await rowR.getByRole('button', { name: 'Huỷ phiếu' }).click();
+    await pc.reload();
+    const postedRow=await findVoucherRow(pc,name);
+    await expect(postedRow.getByText('Đã Chi',{exact:true})).toBeVisible();
+    await postedRow.getByRole('button', { name: 'Huỷ phiếu' }).click();
     await pc.getByRole('alertdialog').getByRole('textbox').fill('E2E huỷ phiếu chi đã ghi sổ');
     await pc
       .getByRole('alertdialog')
-      .getByRole('button', { name: /Huỷ phiếu|Xác nhận/ })
+      .getByRole('button', { name: 'Huỷ phiếu và cập nhật sổ quỹ',exact:true })
       .click();
     const [v] = await sbGet(
       authC,
