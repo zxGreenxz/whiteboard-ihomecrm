@@ -11,6 +11,7 @@ import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { mauNhanDang } from "./lib/vault.mjs";
 import { khopGlob } from "./check-risk-classifier.mjs";
 import { DAO } from "./check-strict-islands.mjs";
 import { isDeferredGate } from "./lib/deferred-modules.mjs";
@@ -194,7 +195,7 @@ export function selectLocalGates(plan, { full = false, live = false } = {}) {
  */
 export function credentialLive(env, vaultText = '') {
   const tuVault = (re) => re.exec(vaultText)?.[1] ?? null;
-  const pat = env.SUPABASE_PAT || tuVault(/\b(sbp_[a-f0-9]{40})\b/);
+  const pat = env.SUPABASE_PAT || tuVault(mauNhanDang("SUPABASE_PAT"));
   const them = {
     SUPABASE_PAT: pat,
     SUPABASE_ACCESS_TOKEN: env.SUPABASE_ACCESS_TOKEN || pat,

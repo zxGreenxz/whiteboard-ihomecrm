@@ -5,7 +5,7 @@
 // giả được ghép lúc chạy để không có chuỗi giống secret nằm trong mã nguồn.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -130,7 +130,24 @@ describe('vault — thứ tự env trước, vault sau', () => {
     expect(layPat({ env: { SUPABASE_ACCESS_TOKEN: 'tok' }, bien: ['SUPABASE_PAT'], repoRoot: r })).toBe(PAT_GIA);
   });
 
-  it('PAT trong vault phải đúng hình dạng của hợp đồng (40 hex)', () => {
+  it('keeps TEST tokens out of production and preserves the entire project-scoped token', () => {
+    const d = taoThuMuc();
+    const token = 'sbp_' + 'fc' + lap('a', 38) + '_Scoped-Example';
+    for (const testToken of [PAT_GIA, token]) {
+      writeFileSync(join(d, TEN_VAULT), [
+        'TEST_SUPABASE_PAT=' + testToken,
+        'TEST_SUPABASE_PAT="' + testToken + '"',
+        'TEST_SUPABASE_ACCESS_TOKEN: ' + testToken,
+        'SUPABASE_PAT=' + testToken + '.broken',
+      ].join('\r\n'));
+      expect(docPatVault({ env: {}, repoRoot: d, readFile: readFileSync })).toBeNull();
+    }
+    writeFileSync(join(d, TEN_VAULT), 'TEST_SUPABASE_PAT=' + PAT_GIA + '\nSUPABASE_PAT=' + token + '\n');
+    expect(docPatVault({ env: {}, repoRoot: d, readFile: readFileSync })).toBe(token);
+    expect(credentialChoTienTrinhCon({env: {}, repoRoot: d, readFile: readFileSync}).them.SUPABASE_PAT).toBe(token);
+  });
+
+  it('PAT TEST versioned không được nhận làm production', () => {
     const d = taoThuMuc();
     writeFileSync(join(d, TEN_VAULT), 'TEST_SUPABASE_PAT=sbp_v0_' + lap('c', 40) + '\n');
     expect(docPatVault({ env: {}, repoRoot: d })).toBeNull();
