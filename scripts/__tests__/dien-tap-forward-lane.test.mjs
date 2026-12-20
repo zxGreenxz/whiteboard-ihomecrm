@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { lifecycleFixture, workAIFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong } from "../dien-tap-forward-lane.mjs";
+import { publicInvoiceFixture, lifecycleFixture, workAIFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong } from "../dien-tap-forward-lane.mjs";
 
 const CUTOFF = "20260805120000";
 
@@ -230,5 +230,34 @@ describe("doiChieuKyVong — phamVi scoped theo diff (28/08/2026)", () => {
     const kq = doiChieuKyVong([{ ten: "b.sql", ok: false, stderr: "ERROR: DUNG vi thieu du lieu" }], kyVong, new Set(["b.sql"]));
     expect(kq.dat).toBe(true);
     expect(kq.dong[0].trangThai).toBe("dung-dung-ky-vong");
+  });
+});
+
+describe("Diễn tập hóa đơn công khai trước migration ngày hạn", () => {
+  const ten = "20260808100000_bo_sdt_khoi_payload_cong_khai.sql";
+  const source = readFileSync(new URL("../../supabase/migrations/" + ten, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const ledger = JSON.parse(readFileSync(new URL("../../supabase/baseline/forward-lane-expectations.json", import.meta.url), "utf8")).expectations;
+  const stop = { ten, ok: false, stderr: "ERROR: Không payload nào có full_name — phép nghiệm thu đang MÙ chứ không phải sạch. DỪNG." };
+
+  it("giữ DDL, kiểm cả tên và điện thoại rồi bỏ dữ liệu mẫu trước khi commit", () => {
+    const replay = publicInvoiceFixture(source.replaceAll("\n", "\r\n"), stop, ledger);
+    const start = source.indexOf("DO $nghiem_thu$");
+    const finish = source.indexOf("\nCOMMIT;");
+    expect(replay.startsWith(source.slice(0, start) + "SAVEPOINT sample_public_invoice;")).toBe(true);
+    expect(replay).toContain("payload #>> '{customer,full_name}' IS DISTINCT FROM 'Drill'");
+    expect(replay).toContain("payload->'customer' ? 'phone'");
+    expect(replay).toContain(source.slice(start, finish) + "\nROLLBACK TO SAVEPOINT sample_public_invoice;");
+    expect(replay.indexOf("ROLLBACK TO SAVEPOINT")).toBeLessThan(replay.indexOf("\nCOMMIT;"));
+    expect(replay).toContain("0f8fbd20bcceb7c7464cc487f69ea092");
+  });
+
+  it("dừng nếu nguồn, lỗi đo hoặc sổ kỳ vọng thay đổi", () => {
+    const wrong = { ...ledger, [ten]: { ...ledger[ten], thongDiep: "payload" } };
+    expect(() => publicInvoiceFixture(source + " ", stop, ledger)).toThrow();
+    expect(() => publicInvoiceFixture(source, { ...stop, ten: "other.sql" }, ledger)).toThrow();
+    expect(() => publicInvoiceFixture(source, { ...stop, ok: true }, ledger)).toThrow();
+    expect(() => publicInvoiceFixture(source, { ...stop, stderr: "ERROR: thiếu cột" }, ledger)).toThrow();
+    expect(() => publicInvoiceFixture(source, stop, {})).toThrow();
+    expect(() => publicInvoiceFixture(source, stop, wrong)).toThrow();
   });
 });
