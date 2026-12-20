@@ -67,7 +67,9 @@ export default function ConversationList({
             {choDuLieu ? (
               <span className="ld-appear" aria-hidden="true"><SkeletonBar className="h-4 rounded-lg" style={{ width: '1.75rem' }} /></span>
             ) : (
-              <span style={{ background: 'hsl(152 30% 94%)', color: 'hsl(152 69% 28%)', fontSize: 11.5, fontWeight: 700, padding: '2px 8px', borderRadius: 8 }}>{totalCount}</span>
+              <span style={{ background: 'hsl(152 30% 94%)', color: 'hsl(152 69% 28%)', fontSize: 11.5, fontWeight: 700, padding: '2px 8px', borderRadius: 8 }}>
+                {selectedLabel ? `${conversations.length}/${totalCount}` : totalCount}
+              </span>
             )}
           </div>
           <div style={{ display: 'flex', gap: 6 }}>

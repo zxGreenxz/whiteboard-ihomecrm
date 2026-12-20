@@ -18,7 +18,7 @@
 // =============================================================
 import { ThreadType } from 'zca-js';
 import { sb, log, sessions, orgOf, sleep } from './ctx.js';
-import { syncAccountGroups, upsertMessagesForThread, emojiToZca } from './inbound.js';
+import { syncDirectory, upsertMessagesForThread, emojiToZca } from './inbound.js';
 import { sendMediaJob } from './media.js';
 import { sendForwardMediaJob } from './forward-media.js';
 import { validateZaloCommandScope, formatScopeRejection, logScopeRejection, clampHistoryCount } from './scope-guard.js';
@@ -404,8 +404,8 @@ export async function processJob(job) {
       await s.api.sendTypingEvent(threadId, type);
       await jobDone(job.id);
     } else if (p.action === 'sync_groups') {
-      const groupCount = await syncAccountGroups(s.api, job.account_id, scope.account.user_id, job.organization_id);
-      await jobDone(job.id, { result: { group_count: groupCount } });
+      const result = await syncDirectory(s.api, job.account_id, scope.account.user_id, job.organization_id);
+      await jobDone(job.id, { result });
     } else if (p.action === 'find_user') {
       await findUserJob(s, job, p);
     } else if (p.action === 'sticker_list') {

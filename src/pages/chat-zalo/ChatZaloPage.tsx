@@ -307,8 +307,8 @@ function ChatZaloWorkspace() {
       workerOffline={workerStatus ? !workerStatus.online : false}
     />
     {selectedAccounts.length === 1 && selectedAccounts[0] && (canSend || canManageAutomation) &&
-      <div className="flex items-center justify-between px-3 pb-1">
-        <SyncGroupsButton key={selectedAccounts[0].id} account={selectedAccounts[0]} />
+      <div className="flex flex-wrap items-center justify-between px-3 pb-1">
+        <SyncGroupsButton key={selectedAccounts[0].id} account={selectedAccounts[0]} showLabels />
         {!active && canManageAutomation && <button type="button" className="px-2 py-1 text-xs text-emerald-700" onClick={() => setSettingsOpen(true)}>Cài đặt chi tiết</button>}
       </div>}
     {isWorkOwner && <Link to="/my-day/ai?tab=settings" className="flex min-h-10 items-center px-3 text-xs font-semibold text-teal-800">Gán nick cho quản lý và cài AI →</Link>}
