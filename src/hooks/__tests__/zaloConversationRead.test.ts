@@ -37,6 +37,16 @@ vi.mock('@/integrations/supabase/client', () => {
 });
 import { useZaloConversations, useZaloGroupDirectory, useZaloLabels } from '../useZaloChat';
 
+it('includes archived personal threads when viewing one large account, within its organization', async () => {
+  mock.rows = [
+    { id: 'private', thread_type: 'user', account_id: 'a' },
+    { id: 'other', thread_type: 'user', account_id: 'b' },
+    { id: 'other-org', organization_id: 'org-b', thread_type: 'user', account_id: 'a' },
+  ];
+  const query = useZaloGroupDirectory(['a'], true, true) as unknown as { queryFn: () => Promise<ZaloConversation[]> };
+  expect((await query.queryFn()).map(c => c.id)).toEqual(['private']);
+});
+
 it('keeps equal label IDs from separate accounts instead of deduplicating them together', async () => {
   mock.rows = [{ account_id: 'account-a', label_id: 7, name: 'Sale A' }, { account_id: 'account-b', label_id: 7, name: 'Sale B' }];
   const query = useZaloLabels() as unknown as { queryFn: () => Promise<ZaloLabel[]> };

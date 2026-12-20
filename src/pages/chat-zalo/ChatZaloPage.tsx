@@ -22,6 +22,7 @@ import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
 import LinkCustomerDialog from '@/components/chat-zalo/LinkCustomerDialog';
 import TemplateManagerDialog from '@/components/chat-zalo/TemplateManagerDialog';
 import SyncGroupsButton from '@/components/chat-zalo/SyncGroupsButton';
+import { HistoryStatus, SavedHistory } from '@/components/chat-zalo/SavedHistory';
 import AutomationSettingsDialog from '@/components/chat-zalo/automation/AutomationSettingsDialog';
 import type { FilterKey, RightTab, ZaloConversation, ZaloMessage } from '@/components/chat-zalo/types';
 import {
@@ -115,12 +116,13 @@ function ChatZaloWorkspace() {
   // InfoPanel được render hai lần (cột phải desktop + sheet mobile), để dialog
   // bên trong nó thì sẽ có hai bản cùng lúc, hai bộ state, hai lần nạp cấu hình.
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [archiveId, setArchiveId] = useState<string | null>(null);
   // Số tin chưa đọc CHỐT tại lúc mở thread — vẽ divider "Tin nhắn chưa đọc"
   const [unreadAtOpen, setUnreadAtOpen] = useState<Record<string, number>>({});
 
   const selIds = useMemo(() => selectedIds ?? accounts.map(a => a.id), [selectedIds, accounts]);
   const selectedAccounts = useMemo(() => accounts.filter(a => selIds.includes(a.id)), [accounts, selIds]);
-  const directory = useZaloGroupDirectory(selIds, conversations.length >= CONV_LIMIT);
+  const directory = useZaloGroupDirectory(selIds, conversations.length >= CONV_LIMIT, selectedAccounts.length === 1);
   const accountConversations = useMemo(() => {
     const selected = new Set(selIds);
     const rows = conversations.filter(c => c.accountId ? selected.has(c.accountId) : selectedIds === null);
@@ -311,6 +313,7 @@ function ChatZaloWorkspace() {
         <SyncGroupsButton key={selectedAccounts[0].id} account={selectedAccounts[0]} showLabels />
         {!active && canManageAutomation && <button type="button" className="px-2 py-1 text-xs text-emerald-700" onClick={() => setSettingsOpen(true)}>Cài đặt chi tiết</button>}
       </div>}
+    {selectedAccounts.length === 1 && <HistoryStatus account={selectedAccounts[0]} />}
     {isWorkOwner && <Link to="/my-day/ai?tab=settings" className="flex min-h-10 items-center px-3 text-xs font-semibold text-teal-800">Gán nick cho quản lý và cài AI →</Link>}
     <ZaloWorkerBanner status={workerStatus} accounts={selectedAccounts} onReconnect={(id) => { void onReconnect(id); }} />
     </QueryRegion>
@@ -347,6 +350,8 @@ function ChatZaloWorkspace() {
             : directory.isError ? errorBanner('Không tải được đầy đủ danh sách nhóm', () => directory.refetch()) : undefined}
         />
 
+        {active && archiveId === active.id && <SavedHistory key={active.id} conv={active} contacts={accountConversations}
+          account={recipientAccount} members={memberQuery.data} close={() => setArchiveId(null)} />}
         {active ? (
           <ChatThread
             className={cn('lg:flex', mobileView === 'thread' ? 'flex' : 'hidden')}
@@ -365,6 +370,7 @@ function ChatZaloWorkspace() {
             onBack={() => setMobileView('list')}
             onOpenInfo={() => setInfoOpen(true)}
             canLoadHistory={active.isGroup && !!active.accountId}
+            onHistory={active.accountId ? () => setArchiveId(active.id) : undefined}
             loadingHistory={loadHistoryMut.isPending}
             onLoadHistory={() => loadHistoryMut.mutate({ conversationId: active.id })}
             onReact={(id, emoji) => reactMut.mutate({ messageId: id, emoji, conversationId: active.id })}

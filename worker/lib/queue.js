@@ -383,8 +383,10 @@ export async function processJob(job) {
       log('recalled', job.id);
       await jobDone(job.id);
     } else if (p.action === 'load_history') {
-      const h = await s.api.getGroupChatHistory(threadId, clampHistoryCount(p.count));
-      const n = await upsertMessagesForThread(job.account_id, job.user_id, threadId, 'group', h?.groupMsgs || [], s.api);
+      const h = await s.api.getCloudMessage(threadId);
+      if (h.error) throw new Error('Zalo chưa trả được lịch sử nhóm');
+      const recent = (h.groupMsgs || []).sort((a, b) => Number(a.data.ts) - Number(b.data.ts)).slice(-clampHistoryCount(p.count));
+      const n = await upsertMessagesForThread(job.account_id, job.user_id, threadId, 'group', recent, s.api);
       log('history', job.id, '→', n, 'tin');
       await jobDone(job.id);
     } else if (p.action === 'delete_for_me') {

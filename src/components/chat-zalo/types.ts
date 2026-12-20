@@ -157,6 +157,11 @@ export interface ZaloAutomations {
 export type AccountStatus = 'connected' | 'disconnected' | 'error' | 'connecting' | 'waiting_scan';
 
 export interface ZaloAccount {
+  history?: {
+    state: 'queued' | 'running' | 'confirm' | 'retry' | 'paused' | 'partial' | 'done';
+    done: number; total: number; messages: number; at: number;
+    skipped: number; blocked: number; excluded: number; unresolved: number;
+  };
   id: string;
   name: string;
   kind: 'personal' | 'oa';

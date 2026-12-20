@@ -165,8 +165,16 @@ export function useZaloOrgId(): string | null {
   return organization?.id ?? null;
 }
 
+const historyStatus = schema.object({
+  state: schema.enum(['queued', 'running', 'confirm', 'retry', 'paused', 'partial', 'done']),
+  done: schema.number(), total: schema.number(), messages: schema.number(), at: schema.number(),
+  skipped: schema.number(), blocked: schema.number(), excluded: schema.number(), unresolved: schema.number(),
+});
+
 function mapAccount(r: any): ZaloAccount {
+  const history = historyStatus.safeParse(r.history);
   return {
+    history: history.success ? history.data : undefined,
     id: r.id, name: r.name, kind: r.kind, status: r.status,
     zaloUid: r.zalo_uid, avatarUrl: r.avatar_url, qrData: r.qr_data, lastError: r.last_error,
   };
@@ -263,17 +271,18 @@ export function useSyncZaloGroups(account: ZaloAccount) {
 }
 
 // Fill the account directory when newer conversations occupy the entire inbox window.
-export function useZaloGroupDirectory(accountIds: string[], needed: boolean) {
+export function useZaloGroupDirectory(accountIds: string[], needed: boolean, includePeople = false) {
   const org = useZaloOrgId();
   return useQuery({
-    queryKey: [...QK.conversations, org, 'groups', [...accountIds].sort()],
+    queryKey: [...QK.conversations, org, includePeople ? 'directory' : 'groups', [...accountIds].sort()],
     enabled: !!org && needed && accountIds.length > 0,
     queryFn: async (): Promise<ZaloConversation[]> => {
       const groups: ZaloConversation[] = [];
       let after = '';
       for (;;) {
         let query = db.from('zalo_conversations').select(CONV_COLS)
-          .eq('organization_id', org).eq('thread_type', 'group').in('account_id', accountIds).order('id');
+          .eq('organization_id', org).in('account_id', accountIds).order('id');
+        if (!includePeople) query = query.eq('thread_type', 'group');
         if (after) query = query.gt('id', after);
         const { data, error } = await query.range(0, 999);
         if (error) throw error;
@@ -304,6 +313,35 @@ export function useZaloMessages(convId?: string) {
         .limit(MSG_LIMIT);
       if (error) throw error;
       return (data || []).slice().reverse().map(mapMsg);
+    },
+  });
+}
+
+export type HistoryCursor = { at: string; id: string };
+export function useSavedHistory(conversation: ZaloConversation, day: string, before?: HistoryCursor) {
+  const org = useZaloOrgId();
+  return useQuery({
+    queryKey: [...QK.messages(conversation.id), 'archive', org, conversation.accountId, day, before],
+    enabled: !!org && !!conversation.accountId,
+    retry: 1,
+    gcTime: 0,
+    meta: { label: 'lịch sử Zalo', errorDisplay: 'inline' },
+    queryFn: async () => {
+      let query = db.from('zalo_messages').select(MSG_COLS)
+        .eq('organization_id', org).eq('account_id', conversation.accountId)
+        .eq('conversation_id', conversation.id).is('hidden_at', null);
+      if (before) {
+        query = query.or(`created_at.lt.${before.at},and(created_at.eq.${before.at},id.lt.${before.id})`);
+      } else if (day) {
+        query = query.lt('created_at', new Date(Date.parse(day + 'T00:00:00+07:00') + 86400000).toISOString());
+      }
+      const { data, error } = await query.order('created_at', { ascending: false })
+        .order('id', { ascending: false }).limit(101);
+      if (error) throw error;
+      const rows = data.slice(0, 100);
+      const edge = rows.at(-1);
+      const next: HistoryCursor | undefined = data.length > 100 ? { at: edge.created_at, id: edge.id } : undefined;
+      return { rows: rows.reverse().map(mapMsg) as ZaloMessage[], next };
     },
   });
 }
@@ -784,7 +822,7 @@ export function useZaloAccounts() {
     queryFn: async (): Promise<ZaloAccount[]> => {
       const { data, error } = await db
         .from('zalo_accounts')
-        .select('id, name, kind, status, zalo_uid, avatar_url, qr_data, last_error')
+        .select('id, name, kind, status, zalo_uid, avatar_url, qr_data, last_error, history:meta->history')
         .eq('organization_id', orgId)
         .order('created_at', { ascending: true });
       if (error) throw error;

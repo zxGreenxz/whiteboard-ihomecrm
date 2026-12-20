@@ -7,6 +7,21 @@ Web chỉ nói chuyện với Supabase; Realtime tự đẩy thay đổi sang tr
 > Bản production chạy trên **VPS** bằng Docker (mục "Chạy bằng Docker" bên dưới). Chạy local
 > chỉ để thử. **KHÔNG deploy lên Vercel.** Đây là project riêng (thư mục `worker/`).
 
+## Nhập lịch sử từ điện thoại
+
+Quản trị viên vận hành chỉ khởi chạy cho đúng công ty và nick đã được chủ tài khoản đồng ý. Lệnh chạy trong container đang giữ phiên. Điện thoại cần có mạng và có thể yêu cầu xác nhận **iHome CRM**.
+
+```bash
+docker exec ihome-zalo-worker node lib/phone-admin.js start <organization-uuid> <account-uuid>
+docker exec ihome-zalo-worker node lib/phone-admin.js status <organization-uuid> <account-uuid>
+```
+
+Lượt quét chốt thời gian từ 01/01/2021 giờ Việt Nam đến lúc bắt đầu. Trong Chat Zalo, chọn một nick để xem tiến độ. Bấm **Lịch sử đã lưu** trên đầu hội thoại để xem theo ngày. Ảnh và tệp phụ thuộc đường dẫn còn hiệu lực trên Zalo.
+
+Worker ghi mốc đã xử lý vào tệp mã hoá riêng trên volume phiên sau mỗi lô, không lưu nội dung tin vào tệp này. Khi rớt mạng hay khởi động lại, worker đọc lại lô chưa xác nhận. Tin trùng không thay đổi trạng thái, nội dung hay đường dẫn cũ. Số tin thêm mới là số đã nhận xác nhận và ghi mốc, có thể thấp hơn thực tế khi bị ngắt giữa hai thao tác. Đối chiếu số thực lưu bằng nguồn `zalo_raw.source = phone_history`.
+
+Sau khi người dùng từ chối, hết thời gian xác nhận hoặc máy báo hết dung lượng, dùng `resume` thay cho `start` sau khi người dùng sẵn sàng. Với kết quả `partial`, dùng `resume` để thử lại các hội thoại lỗi hoặc `rescan` để lập danh sách mới. Không nhập kênh riêng Hermes, tin tự huỷ, tin chưa gửi hoặc tin thiếu định danh tin/người gửi. Không suy ra điện thoại còn đủ lịch sử từ mốc bắt đầu.
+
 ## Chạy local
 
 ```bash
