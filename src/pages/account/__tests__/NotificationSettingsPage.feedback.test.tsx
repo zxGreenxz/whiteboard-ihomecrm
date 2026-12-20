@@ -19,6 +19,14 @@ import NotificationSettingsPage from '../NotificationSettingsPage';
 beforeEach(()=>{m.cards=[];m.phone=false;m.perms={};m.org={selectedOrganizationId:'org-a',organization:{id:'org-a',name:'Công ty A'},isLoading:false,isError:false,isMultiOrg:false,refetchOrganizations:vi.fn()};});
 afterEach(cleanup);
 const tab=(name:string)=>fireEvent.mouseDown(screen.getByRole('tab',{name}),{button:0});
+vi.mock('@/components/notifications/PushSetupNotice',()=>({PushSetupNotice:({openDevice}:{openDevice:()=>void})=><button onClick={openDevice}>Bật thông báo đẩy</button>}));
+it('mở mục thiết bị qua liên kết chia sẻ và nút ngay trong trang',()=>{
+ render(<MemoryRouter initialEntries={['/account/notifications?tab=device']}><NotificationSettingsPage/></MemoryRouter>);
+ expect(screen.getByRole('region',{name:'Thiết bị này'})).toBeTruthy();
+ tab('Của tôi');
+ fireEvent.click(screen.getByRole('button',{name:'Bật thông báo đẩy'}));
+ expect(screen.getByRole('tab',{name:'Thiết bị'}).getAttribute('aria-selected')).toBe('true');
+});
 const renderPage=()=>render(<MemoryRouter><NotificationSettingsPage/></MemoryRouter>);
 
 it('mọi thành viên thấy mục thiết bị, loại thông báo, giờ yên và nhắc cục bộ; không có settings.view thì không thấy mục công ty',()=>{

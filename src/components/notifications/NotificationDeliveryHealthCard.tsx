@@ -110,7 +110,7 @@ export default function NotificationDeliveryHealthCard({ organizationId }: { org
               <Stat label="Thiết bị đang nhận" value={h.activeDevices} />
               <Stat label="Đang chờ gửi" value={h.queue.queued} hint={h.queue.sending ? `${h.queue.sending} đang gửi` : undefined} />
               <Stat
-                label="Lượt gửi gần nhất"
+                label="Lần xử lý hàng đợi"
                 value={h.lastDrainAt ? new Date(h.lastDrainAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "—"}
                 hint={h.lastDrainAt
                   ? `${new Date(h.lastDrainAt).toLocaleDateString("vi-VN")}${danhGia?.latestDrainFailed ? " · lượt này lỗi" : ""}`
@@ -118,6 +118,7 @@ export default function NotificationDeliveryHealthCard({ organizationId }: { org
               />
             </div>
 
+            <p className="font-medium">Hàng đợi chung · 7 ngày</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Stat label="Đã đẩy (7 ngày)" value={h.last7d.sent} />
               <Stat label="Không có thiết bị" value={h.last7d.noDevice} />
@@ -146,7 +147,10 @@ export default function NotificationDeliveryHealthCard({ organizationId }: { org
                     ))}
                   </ul>
                 )}
-                <p className="text-xs text-muted-foreground">Gửi thành công gần nhất: {fmt(h.lifecycle.lastSuccessAt)}</p>
+                <div className="space-y-1 text-xs text-muted-foreground">
+                  <p>Quét nhắc việc gần nhất: {fmt(h.lifecycle.lastScanAt === undefined ? h.lifecycle.lastSuccessAt : h.lifecycle.lastScanAt)}</p>
+                  {h.lifecycle.lastScanAt !== undefined && <p>Đẩy thành công gần nhất: {fmt(h.lifecycle.lastSuccessAt)}</p>}
+                </div>
               </div>
             </div>
 

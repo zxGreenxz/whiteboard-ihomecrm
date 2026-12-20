@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { inAppOnly } from "@/lib/notifications/groups";
 import { RefreshCw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -24,9 +25,12 @@ const filters = {
   pending: "Đang chờ đẩy",
   no_device: "Không có thiết bị",
   failed: "Gửi lỗi",
+  unconfirmed: "Chưa có biên nhận",
 };
 const pushLabels: Record<string, string> = {
   SENT: "Đã gửi đẩy",
+  PARTIAL: "Đã gửi tới một số thiết bị",
+  UNCONFIRMED: "Chưa có biên nhận",
   FAILED: "Đẩy thất bại",
   SKIPPED: "Đã bỏ qua",
   DISABLED: "Đã tắt đẩy",
@@ -37,6 +41,9 @@ const pushLabels: Record<string, string> = {
 };
 const inboxLabels: Record<string, string> = {
   READ: "Đã đọc",
+  SUPERSEDED: "Đã thay bằng tin mới",
+  SOURCE_RESOLVED: "Đã xử lý",
+  PREFERENCE_DISABLED: "Đã tắt nhắc",
   PENDING: "Đã vào chuông · Chưa đọc",
   SENT: "Đã vào chuông",
   FAILED: "Ghi nhận lỗi",
@@ -203,7 +210,7 @@ export default function NotificationHistory({
       </div>
       <p className="text-xs leading-relaxed text-muted-foreground">
         Chỉ hiện loại và trạng thái. “Đã gửi đẩy” nghĩa là dịch vụ đẩy đã nhận yêu cầu thành công. Thiết bị có thể chưa
-        hiển thị tin. Một số kênh gửi trực tiếp không trả kết quả về đây.
+        hiển thị tin. “Chưa có biên nhận” nghĩa là chưa đủ dữ liệu để xác nhận kết quả, kể cả với tin thưởng và Zalo cũ.
       </p>
       {isError ? (
         <div role="alert" className="text-sm">
@@ -252,7 +259,7 @@ export default function NotificationHistory({
                           : "bg-muted text-muted-foreground")
                     }
                   >
-                    {row.push ? (pushLabels[row.push] ?? "Chưa rõ") : "Không có kết quả đẩy"}
+                    {row.push ? (pushLabels[row.push] ?? "Chưa rõ") : key && inAppOnly.has(key) ? "Chỉ trong app" : "Không có kết quả đẩy"}
                   </span>
                 </div>
               </div>

@@ -1,3 +1,4 @@
+import { PushSetupNotice } from "@/components/notifications/PushSetupNotice";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { SkeletonBar } from '@/components/loading/LoadingState';
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -322,6 +323,7 @@ export default function NotificationsMobilePage() {
           </div>
 
           <div className="mbody">
+            <PushSetupNotice />
             <div className="ntseg">
               <button className={"ntseg-b" + (tab === "all" ? " on" : "")} onClick={() => setTab("all")}>
                 Tất cả

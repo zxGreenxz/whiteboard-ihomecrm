@@ -41,8 +41,109 @@ beforeAll(async () => {
   const batch = docMigration("supabase/migrations/20261219105635_thong_bao_hang_loat_va_khung_gio.sql");
   await db.exec(batch);
   await db.exec(batch);
+  const receipts = docMigration("supabase/migrations/20261220021839_thong_bao_thiet_bi_va_bien_nhan.sql");
+  await db.exec(receipts);
+  await db.exec(receipts);
 }, 45000);
 afterAll(async () => { await db?.close(); });
+
+describe("Thiết bị và biên nhận", () => {
+  // Mỗi ca chạy trong giao dịch riêng để không thay đổi dữ liệu của các ca cũ.
+  async function isolated(run: () => Promise<void>) {
+    await db.exec("BEGIN");
+    try { await run(); } finally { await db.exec("ROLLBACK"); }
+  }
+  const health = () => voiVai(db, "authenticated", chu, () =>
+    db.query<{ value: { lifecycle: {last_success_at: string | null; last_scan_at: string | null} } }>(
+      "SELECT public.get_notification_delivery_health_v1($1) value", [org]).then(r => r.rows[0].value.lifecycle));
+  it("chỉ đếm thiết bị hoạt động của đúng người, không lộ endpoint", () => isolated(async () => {
+    await db.query("INSERT INTO public.push_subscriptions(user_id,endpoint,is_active) VALUES ($1,'secret',true),($1,'old',false),($2,'other',true)", [nhanVien,chu]);
+    const result = (await list(chu)).rows[0].result;
+    expect(result.members).toMatchObject([{ user_id: nhanVien, active_devices: 1 }]);
+    expect(JSON.stringify(result)).not.toContain("secret");
+    await db.query("UPDATE public.push_subscriptions SET is_active=false WHERE user_id=$1", [nhanVien]);
+    expect((await list(chu)).rows[0].result.members).toMatchObject([{active_devices:0}]);
+  }));
+  it("tách giờ quét thành công và lần gửi có biên nhận của đúng công ty", () => isolated(async () => {
+    await db.query("INSERT INTO app_private.lifecycle_reminder_runs(organization_id,status,finished_at) VALUES ($1,'OK',now())",[org]);
+    expect((await health()).last_success_at).toBeNull();
+    await db.query(`INSERT INTO app_private.lifecycle_reminder_deliveries(organization_id,user_id,source_family,reminder_day,push_status,delivered_at)
+      VALUES ($1,$2,'NOTICE',current_date,'SENT',now()-interval '6 hours'), ($3,$2,'NOTICE',current_date,'SENT',now())`,[org,chu,orgKhac]);
+    const value=await health();
+    expect(Date.parse(value.last_scan_at!) - Date.parse(value.last_success_at!)).toBe(6*3600_000);
+  }));
+  it("nhắc đã đọc bị bỏ cả trước và sau khi lấy lô, vẫn gửi khi chỉ bật đẩy", () => isolated(async () => {
+    await db.exec(`
+      INSERT INTO app_private.notification_org_config(organization_id,quiet_start,quiet_end) VALUES ('${org}',0,0);
+      UPDATE test_clock SET local_now=date_trunc('day',now()) + interval '9 hours';
+      INSERT INTO public.test_permissions VALUES ('${chu}','${org}','${ID.toa}','buildings.view',true),
+        ('${chu}','${org}','${ID.toa}','invoices.view',true), ('${chu}','${org}','${ID.toa}','contracts.view',true);
+      INSERT INTO public.push_subscriptions(user_id,endpoint) VALUES ('${chu}','ep');
+      INSERT INTO public.invoices(id,organization_id,building_id,room_id,status,due_date,total_amount,paid_amount) VALUES
+        (gen_random_uuid(),'${org}','${ID.toa}','${ID.phong}','OVERDUE',(SELECT local_now::date FROM test_clock)-5,100,0);
+      INSERT INTO public.contracts(id,organization_id,room_id,status,end_date,deposit_remaining,deposit_debt_mode) VALUES
+        (gen_random_uuid(),'${org}','${ID.phong}','ACTIVE',(SELECT local_now::date FROM test_clock)+10,0,null),
+        (gen_random_uuid(),'${org}','${ID.phong}','ACTIVE',(SELECT local_now::date FROM test_clock)+200,50000,null);
+      INSERT INTO public.notification_preferences(user_id,organization_id,event_key,in_app,push) VALUES ('${chu}','${org}','DEPOSIT',false,true);
+      SELECT public.lifecycle_reminder_sweep_v1('${org}');
+    `);
+    await db.query("UPDATE public.notifications SET status='READ' WHERE metadata->>'event'='BILLING'");
+    const claimed=(await db.query<{batch: {id:string;lease:string;notification_ids:string[]}[]}>(
+      "SELECT public.lifecycle_reminder_claim_v1(25) batch")).rows[0].batch;
+    expect(claimed).toHaveLength(2);
+    await db.query("UPDATE public.notifications SET status='READ' WHERE metadata->>'event'='CONTRACT_EXPIRY'");
+    const validate=async (withBell:boolean) => {
+      const task=claimed.find(r=>!!r.notification_ids.length===withBell)!;
+      return (await db.query("SELECT public.lifecycle_reminder_validate_v1($1,$2) value",[task.id,task.lease])).rows[0];
+    };
+    expect(await validate(true)).toEqual({value:null});
+    expect(await validate(false)).toMatchObject({value:{user_id:chu}});
+    expect((await db.query("SELECT source_family FROM app_private.lifecycle_reminder_deliveries WHERE push_status='SKIPPED' ORDER BY 1")).rows)
+      .toEqual([{source_family:"CONTRACT_EXPIRING"},{source_family:"INVOICE_OVERDUE"}]);
+  }));
+  it("khôi phục biên nhận đến muộn khi tin đã đọc và chưa đến hạn thử lại", () => isolated(async () => {
+    const {id}=(await db.query<{id:string}>(`INSERT INTO public.notifications(organization_id,user_id,type,channel,content,status)
+      VALUES ($1,$2,'CUSTOM','IN_APP','late','READ') RETURNING id`,[org,nhanVien])).rows[0];
+    await db.query(`INSERT INTO app_private.lifecycle_reminder_deliveries
+      (organization_id,user_id,source_family,reminder_day,notification_id,push_status,next_attempt_at,idempotency_key)
+      VALUES ($1,$2,'NOTICE',current_date,$3,'PENDING',now()+interval '5 minutes','late')`,[org,nhanVien,id]);
+    await db.query("INSERT INTO public.push_subscriptions(user_id,endpoint) VALUES ($1,'late')",[nhanVien]);
+    const status=async () => {
+      await db.query("SELECT public.lifecycle_reminder_claim_v1(25)");
+      return (await db.query("SELECT push_status FROM app_private.lifecycle_reminder_deliveries WHERE idempotency_key='late'")).rows[0];
+    };
+    expect(await status()).toEqual({push_status:"PENDING"});
+    await db.query("INSERT INTO public.push_send_log VALUES ('late',$1,'SENT',1,now())",[nhanVien]);
+    await db.query("UPDATE app_private.lifecycle_reminder_deliveries SET next_attempt_at=now() WHERE idempotency_key='late'");
+    expect(await status()).toEqual({push_status:"SENT"});
+  }));
+  it("thưởng mới có biên nhận và kiểm lại tuỳ chọn lúc đẩy dù không có bonus_kind", () => isolated(async () => {
+    expect((await insert({}, "SALARY_BONUS")).rows[0].push_state).toBe("QUEUED");
+    await save(chu,nhanVien,{BONUS:{push:false}},{BONUS:null});
+    await db.query("SELECT * FROM app_private.notify_claim_push_batch_v2(100)");
+    expect((await db.query("SELECT push_state,metadata->>'url' url FROM public.notifications WHERE type='SALARY_BONUS'")).rows)
+      .toEqual([{push_state:"SKIPPED",url:"/finance/salary"}]);
+  }));
+  it("đối chiếu tuyến, Zalo theo đúng khoá và người, không đoán biên nhận tin cũ", () => isolated(async () => {
+    await db.query("INSERT INTO app_private.notification_org_config(organization_id,quiet_start,quiet_end) VALUES ($1,0,0)",[org]);
+    await db.query(`INSERT INTO public.notifications(organization_id,user_id,type,channel,content,metadata,push_idem_key,created_at)
+      VALUES ($1,$2,'CUSTOM','IN_APP','private','{"v5":"digest"}',null,now()-interval '2 hours'),
+      ($1,$2,'CUSTOM','IN_APP','private','{"v5":"zalo_canh_gac"}','zalo-canh-gac:incident',now()-interval '2 hours'),
+      ($1,$2,'CUSTOM','IN_APP','private','{"v5":"zalo_canh_gac"}',null,now()-interval '2 hours')`,[org,nhanVien]);
+    await db.exec("UPDATE public.notifications SET metadata=metadata||jsonb_build_object('date',to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD')) WHERE metadata->>'v5'='digest'");
+    await db.exec(`INSERT INTO public.push_send_log(idempotency_key,user_id,outcome,sent)
+      SELECT 'v5-digest:'||(metadata->>'date')||':'||user_id::text,user_id,'NO_DEVICE',0 FROM public.notifications WHERE metadata->>'v5'='digest'`);
+    await db.query("INSERT INTO public.push_send_log VALUES ('zalo-canh-gac:incident',$1,'SENT',1,now())",[chu]);
+    const items=async (filter:string)=>(await history(chu,filter)).rows[0].r.items;
+    expect(await items("no_device")).toMatchObject([{event:"ROUTE",push:"NO_DEVICE"}]);
+    expect(await items("unconfirmed")).toHaveLength(2);
+    await db.query("UPDATE public.push_send_log SET user_id=$1,outcome='PARTIAL' WHERE idempotency_key='zalo-canh-gac:incident'",[nhanVien]);
+    expect(await items("sent")).toMatchObject([{event:"ZALO",push:"PARTIAL"}]);
+    await db.exec("UPDATE public.push_send_log SET outcome='ALL_FAILED',sent=0 WHERE idempotency_key='zalo-canh-gac:incident'");
+    expect(await items("failed")).toMatchObject([{event:"ZALO",push:"FAILED"}]);
+    expect(await items("unconfirmed")).toHaveLength(1);
+  }));
+});
 
 describe("Cài thông báo theo thành viên", () => {
   it("chỉ xem thành viên cùng công ty, không cho vai chỉ xem ghi hoặc ghi sang công ty khác", async () => {

@@ -14,6 +14,7 @@ import { matchNotification } from "@/lib/notifications/groups";
 import { isMissingRpcError, isPermissionError } from "@/lib/notifications/settingsRpc";
 import { PreferenceEditor } from "./NotificationPreferencesCard";
 
+import { DeviceCount, DeviceGuide } from "./PushSetupNotice";
 import NotificationMatrix from "./NotificationMatrix";
 import NotificationBatch from "./NotificationBatch";
 import NotificationHistory, { SendMemberTest } from "./NotificationHistory";
@@ -55,6 +56,7 @@ export default function NotificationMembers({
   const actor = user?.id ?? "";
   const { data, error, isError, refetch } = useNotificationMembers(org, actor);
   const [selected, select] = useState("");
+  const [onlyMissing, setOnlyMissing] = useState(false);
   const [search, setSearch] = useState("");
   const [view, setView] = useState<View>("people");
   const [from, setFrom] = useState("");
@@ -83,7 +85,8 @@ export default function NotificationMembers({
   const members = data.map((row) =>
     names.get(row.name) === 1 ? row : { ...row, name: row.name + " · " + row.id.slice(-6) },
   );
-  const matches = members.filter((m) => matchNotification(m.name, search));
+  const missing = members.filter((m) => m.activeDevices === 0);
+  const matches = (onlyMissing && missing.length ? missing : members).filter((m) => matchNotification(m.name, search));
   const member = members.find((m) => m.id === selected);
   const page = view === "batch" && !canEdit ? "people" : view;
   const history = () => {
@@ -126,6 +129,7 @@ export default function NotificationMembers({
           canEdit={canEdit}
           select={(id) => {
             select(id);
+            setOnlyMissing(false);
             setSearch("");
             setView("people");
           }}
@@ -141,6 +145,15 @@ export default function NotificationMembers({
               <UsersRound className="h-4 w-4" />
               Thành viên ({data.length})
             </h2>
+            {missing.length > 0 && (
+              <Button variant={onlyMissing ? "secondary" : "outline"} size="sm" className="w-full"
+                aria-pressed={onlyMissing} onClick={() => {
+                  if (!onlyMissing && member?.activeDevices !== 0) select("");
+                  setOnlyMissing(!onlyMissing);
+                }}>
+                Chưa có thiết bị ({missing.length})
+              </Button>
+            )}
             <div className="relative">
               <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
               <Input
@@ -167,7 +180,10 @@ export default function NotificationMembers({
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-muted font-medium text-foreground">
                     {m.name.split(/\s+/).at(-1)?.[0]}
                   </span>
-                  <span className="min-w-0 flex-1 break-words">{m.name}</span>
+                  <span className="min-w-0 flex-1 break-words">
+                    <span>{m.name}</span>
+                    <DeviceCount count={m.activeDevices} />
+                  </span>
                   {selected === m.id && <Check className="h-4 w-4 shrink-0" />}
                 </button>
               ))}
@@ -197,6 +213,7 @@ export default function NotificationMembers({
                 </Button>
                 {canEdit && <SendMemberTest org={org} actor={actor} member={member} history={history} />}
               </div>
+              {member.activeDevices === 0 && <DeviceGuide refresh={() => { setOnlyMissing(false); void refetch(); }} />}
               <NotificationWindows org={org} userId={member.id} data={member} readOnly={!canEdit} />
               <MemberEditor org={org} actor={actor} member={member} canEdit={canEdit} refetch={refetch} />
             </div>
