@@ -32,6 +32,7 @@ interface Props {
   canLoadHistory?: boolean;
   loadingHistory?: boolean;
   onLoadHistory?: () => void;
+  onHistory?: () => void;
   onReact?: (id: string, emoji: string) => void;
   onRecall?: (id: string) => void;
   onShare?: (m: ZaloMessage, album?: ZaloMessage[]) => void;
@@ -52,7 +53,7 @@ interface Props {
 /** Cột 2: header + (thanh tìm) + luồng tin + ô soạn; kéo-thả tệp vào để gửi. */
 export default function ChatThread({
   conv, messagesQuery, canSend = true, draft, showTyping, templates, onDraft, onSend, sending, sendBlocked, sendError, actionNotice, onClearUnconfirmed, onPickTemplate, onBack, onOpenInfo, className,
-  canLoadHistory, loadingHistory, onLoadHistory, onReact, onRecall, onShare, onReply, onDelete,
+  canLoadHistory, loadingHistory, onLoadHistory, onHistory, onReact, onRecall, onShare, onReply, onDelete,
   replyTo, onCancelReply, onSendMedia, mediaSending, onSendVoice, voiceSending, onSendSticker,
   unreadAtOpen, onTyping, onManageTemplates,
 }: Props) {
@@ -78,7 +79,7 @@ export default function ChatThread({
         if (files.length && onSendMedia && canSend) setDroppedFiles({ conversationId: conv.id, files });
       }}
     >
-      <ThreadHeader conv={conv} onBack={onBack} onOpenInfo={onOpenInfo} onSearch={() => setSearchOpen((v) => !v)} />
+      <ThreadHeader conv={conv} onBack={onBack} onOpenInfo={onOpenInfo} onHistory={onHistory} onSearch={() => setSearchOpen((v) => !v)} />
       {searchOpen && (
         <ThreadSearchBar
           key={conv.id}

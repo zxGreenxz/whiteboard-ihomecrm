@@ -34,6 +34,7 @@ import { tickTuDongHoa, AUTOMATION_MS } from './lib/automation.js';
 import { reconcileAccountSessions, stopAccountSession } from './lib/session-lifecycle.js';
 import { startNativeBridge } from './lib/hermes-native-bridge.js';
 import { createShutdownPolicy } from './lib/shutdown-policy.js';
+import { pollHistory } from './lib/phone-runner.js';
 
 // ── Fail-closed từ boot: thiếu credential/khoá là DỪNG, không chạy nửa vời ──
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
@@ -68,6 +69,7 @@ async function tick() {
     reconcileAccountSessions(accounts || [], sessions);
     for (const a of accounts || []) orgCache.set(a.id, a.organization_id);
     for (const a of accounts || []) {
+      pollHistory(a, () => shuttingDown);
       if (a.status === 'connecting' || a.status === 'waiting_scan') {
         startLoginQR(a);
       } else if ((a.status === 'connected' || a.status === 'error')

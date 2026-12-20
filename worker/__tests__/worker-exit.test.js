@@ -28,6 +28,7 @@ vi.mock('../lib/lease.js', () => ({
 }));
 vi.mock('../lib/login.js', () => ({ startLoginQR: state.startLoginQR, tryRelogin: state.tryRelogin, shouldRelogin: () => true }));
 vi.mock('../lib/watchdog.js', () => ({ watchdogTick: vi.fn(), WATCHDOG_MS: 90_000 }));
+vi.mock('../lib/phone-runner.js', () => ({ pollHistory: vi.fn() }));
 vi.mock('../lib/queue.js', () => ({ processJob: vi.fn(), recoverInterruptedJobs: async () => ({}) }));
 vi.mock('../lib/automation.js', () => ({ tickTuDongHoa: async () => {}, AUTOMATION_MS: 60_000 }));
 vi.mock('../lib/hermes-native-bridge.js', () => ({ startNativeBridge: async () => state.bridge }));
