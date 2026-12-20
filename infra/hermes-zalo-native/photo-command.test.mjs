@@ -9,6 +9,8 @@ test('Chỉnh sáng trong chat hiện tại: chọn N ảnh đầu, cả nhóm h
     ['Làm sáng 5 ảnh trên', 5, null],
     ['Làm sáng 5 ảnh này giữ nguyên ảnh gốc gửi lại cho anh', 5, null],
     ['làm sáng ảnh', null, null],
+    ['làm sáng đẹp ảnh tự nhiên không thay đổi chi tiết', null, null],
+    ['Làm sáng đẹp 3 ảnh đầu, tự nhiên, giữ nguyên chi tiết', 3, null],
     ['làm sáng tất cả ảnh', null, null],
     ['làm sáng ảnh số 1, 3, 5', null, [1, 3, 5]],
     ['chỉnh sáng đẹp tự nhiên giữ nguyên bố cục', null, null],
@@ -34,6 +36,8 @@ test('Không nhận lời kể, phủ định, trích dẫn, câu hỏi, gửi r
     'làm sáng ảnh, không gửi', 'Làm sáng ảnh\nchỉ xem trước', 'Làm sáng ảnh gửi cho khách',
     'Làm sáng ảnh gửi lại cho anh Nam', 'làm sáng ảnh gửi lại cho nhóm', 'Làm sáng ảnh đăng Sale',
     'Làm sáng ảnh rồi chuyển cho môi giới', 'Làm sáng ảnh và tạo phiếu chi', 'Tạo phiếu chi kèm ảnh',
+    'Làm sáng đẹp ảnh tự nhiên không thay đổi chi tiết gửi cho khách', 'Làm sáng ảnh không thay đổi chi tiết, không gửi',
+    'Làm sáng ảnh không thay đổi chi tiết và tạo phiếu chi', 'Làm sáng đẹp ảnh đẹp', 'Làm sáng tự nhiên ảnh tự nhiên',
     'Làm sáng ảnh đầu', 'Làm sáng ảnh 500k', 'Làm sáng ảnh xoá bản gốc', 'Làm sáng ảnh\u200b', 'Làm sáng ảnh' + ' '.repeat(300)])
     assert.equal(roomPhotoCommand(line), null, String(line));
 });

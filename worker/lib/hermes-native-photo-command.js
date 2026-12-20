@@ -4,8 +4,9 @@ const start = /^(?:(?:bot|nathan|em)(?: oi)? )?(?:lam|chinh) sang /;
 const sendBack = / (?:va )?gui lai(?: cho (?:toi|minh|anh|em)| (?:o day|vao day))?$/;
 const selection = /^(?:(?:anh|hinh|tam) (?:so|thu) ((?:10|[1-9])(?:(?:, ?| va )(?:10|[1-9])){0,9})|(?:(10|[1-9]) |(?:tat ca|toan bo|cac) )?(?:anh|hinh|tam(?: anh)?)(?: phong)?(?: nay| tren| dau(?: tien)?)?)(?=$| )/;
 const modifiers = {
-  style: /^(?:dep(?: tu nhien)?|tu nhien)(?=$| )/,
-  keep: /^giu nguyen (?:anh goc(?: va bo cuc)?|hinh goc|bo cuc)(?=$| )/,
+  pretty: /^dep(?=$| )/,
+  natural: /^tu nhien(?=$| )/,
+  keep: /^(?:giu nguyen (?:anh goc(?: va bo cuc)?|hinh goc|bo cuc|chi tiet)|khong thay doi chi tiet)(?=$| )/,
   help: /^(?:giup|cho) (?:toi|minh|anh|em)(?=$| )/,
   selection,
 };

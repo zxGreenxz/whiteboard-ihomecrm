@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { imageCommand } from '../../worker/lib/hermes-native-assistant.js';
 import { createNativeBridge } from '../../worker/lib/hermes-native-bridge.js';
 import { ownerVoiceTranscriber } from '../../worker/lib/hermes-native-voice.js';
 import { isDirectExpenseStatementOrder, isExpenseStatementIntent, isStatementConfirmation, registerZaloStatementOrder, registerZaloStatementDraft,
@@ -924,6 +925,23 @@ test('10 ảnh phòng, làm sáng 5 ảnh đầu trước hoặc sau ACK, chỉ 
     assert.equal(f.outbound()[0].messageId, '805');
     assert.ok(f.journal().every(r => r.status === 'accepted' && !('text' in r)));
   }
+});
+
+test('Làm sáng tự nhiên cả album bảy ảnh sau khi nhận, chỉ trả bản sao một lần cho người gửi', async t => {
+  const f = await lightFixture(t);
+  await twoPhotos(f, i => albumFrame('999', i, 7), { count: 7 });
+  f.advance(31000);
+  const { event } = (await f.receive()).data;
+  await f.ack(event.id);
+  const request = text(f, '299', 'làm sáng đẹp ảnh tự nhiên không thay đổi chi tiết');
+  await f.session.capture(request);
+  await f.consume();
+  await f.session.capture(request);
+  await f.consume();
+  assert.equal(f.input.length, 7);
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.sent[0].to, channel.pairedUid);
+  assert.equal(f.sent[0].payload.attachments.length, 7);
 });
 
 test('Gõ trước ảnh, chỉ giữ một lệnh làm sáng trong cửa sổ chờ', async t => {
@@ -2306,6 +2324,19 @@ test('download failures arrive as closed error codes without bytes', async t => 
   assert.equal((await f.media(event.id, 0)).status, 404);
   assert.equal((await f.media(event.id, 3)).status, 200);
   assert.equal(f.calls.some(url => url.includes('evil')), false);
+});
+
+test('List prompts keep only the first explicit drawing request, including pasted list separators', () => {
+  for (const input of ['1.Vẽ nhà. 2.Đính kèm', '1. Vẽ nhà. 2.\u00a0Đính kèm', '• Vẽ nhà. • Đính kèm',
+    '- Vẽ nhà. - Đính kèm', '* Vẽ nhà. * Đính kèm', '1. Vẽ nhà.\u20282. Đính kèm']) {
+    assert.equal(imageCommand({ text: input + ' C:/private/scan.pdf' }), 'Vẽ nhà.');
+  }
+  assert.equal(imageCommand({ text: '1. Vẽ ngôi nhà số 2. Bên hồ.\n2. Đọc PDF' }), 'Vẽ ngôi nhà số 2. Bên hồ.');
+  assert.equal(imageCommand({ text: '1. Vẽ nhà. 2. Đọc PDF\n3. Đọc Word' }), 'Vẽ nhà.');
+  assert.equal(imageCommand({ text: '1. Vẽ 2.5 mét vải' }), 'Vẽ 2.5 mét vải');
+  assert.equal(imageCommand({ text: 'Vẽ nhà\nCó cây xanh' }), 'Vẽ nhà\nCó cây xanh');
+  for (const extra of [{ notice:'file' }, { media:[{}] }])
+    assert.equal(imageCommand({ text: '1. Vẽ mèo', ...extra }), null);
 });
 
 test('Codex image ticket binds only a direct inbound prompt and delivers once to the paired DM', async t => {
