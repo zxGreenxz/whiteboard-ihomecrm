@@ -1,3 +1,4 @@
+import { PushSetupNotice } from "@/components/notifications/PushSetupNotice";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { useState } from 'react';
@@ -197,6 +198,7 @@ const NotificationBell = () => {
             )}
           </div>
         </DropdownMenuLabel>
+        <PushSetupNotice menu />
 
         <DropdownMenuSeparator />
 
