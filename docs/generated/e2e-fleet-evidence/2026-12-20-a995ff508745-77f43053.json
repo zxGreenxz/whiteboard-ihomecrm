@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "a995ff50874588c2fa0f7e5b461b05a0acd29ff9",
+  "fleetTree": "01c5cec228d8e84c5f0ecba0dfc1b704abe4561c",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "a995ff50874588c2fa0f7e5b461b05a0acd29ff9",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "1b10c09cf7d10971cfd8a255387344fef21dcca4562ef8541e55a92e0a330e8b",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "77f43053-4597-4682-8960-606b7db6d200",
+  "startedAt": "2026-12-20T04:12:50.971Z",
+  "completedAt": "2026-12-20T04:22:00.874Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/my-day-cleaning.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/my-day-route.spec.ts",
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}
