@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-20T09:42:59.405Z",
+  "generatedAt": "2026-12-20T16:44:23.926Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1070,
-    "unknown": 84,
-    "catalog-proven": 217,
+    "unknown": 85,
+    "catalog-proven": 218,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -15823,6 +15823,30 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-20T09:39:44.235Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261220164107_hermes_gioi_han_toa_theo_web.sql",
+      "version": "20261220164107",
+      "name": "hermes_gioi_han_toa_theo_web",
+      "scheme": "timestamp14",
+      "sha256": "ea29713fef4900e5e45f9c1edb823cf997ad0b76f1d0c624754784d375fb4d51",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:public.hermes_scope_buildings_v1",
+        "catalog:function:app_private.hermes_task_input_guard_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261220164122_ngung_phat_nhip_tim_network_center.sql",
+      "version": "20261220164122",
+      "name": "ngung_phat_nhip_tim_network_center",
+      "scheme": "timestamp14",
+      "sha256": "103a6aeefe947c6eae48c0c4b4835da354a6423617811974d87cb4f35c86c507",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
       ]
     },
     {

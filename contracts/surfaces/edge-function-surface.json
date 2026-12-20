@@ -16,7 +16,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 36,
+      "version": 37,
       "verifyJwt": true,
       "callers": []
     },
@@ -24,7 +24,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 5,
+      "version": 6,
       "verifyJwt": true,
       "callers": []
     },
@@ -32,7 +32,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 4,
+      "version": 5,
       "verifyJwt": false,
       "callers": []
     },
@@ -40,7 +40,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 7,
+      "version": 8,
       "verifyJwt": true,
       "callers": [
         "src/hooks/useAiRouting.ts"
@@ -50,7 +50,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 11,
+      "version": 12,
       "verifyJwt": true,
       "callers": [
         "src/lib/bank-events/service.ts"
@@ -60,7 +60,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 12,
+      "version": 13,
       "verifyJwt": false,
       "callers": []
     },
@@ -68,7 +68,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 3,
+      "version": 4,
       "verifyJwt": false,
       "callers": [
         "src/pages/my-day/CleaningPage.tsx"
@@ -78,7 +78,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 32,
+      "version": 33,
       "verifyJwt": false,
       "callers": []
     },
@@ -86,7 +86,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 8,
+      "version": 9,
       "verifyJwt": true,
       "callers": []
     },
@@ -94,7 +94,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 7,
+      "version": 8,
       "verifyJwt": false,
       "callers": []
     },
@@ -102,7 +102,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 14,
+      "version": 15,
       "verifyJwt": true,
       "callers": []
     },
@@ -110,7 +110,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 47,
+      "version": 48,
       "verifyJwt": true,
       "callers": []
     },
@@ -118,7 +118,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 6,
+      "version": 7,
       "verifyJwt": false,
       "callers": [
         "src/lib/meter-capture/service.ts"
@@ -128,7 +128,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 23,
+      "version": 24,
       "verifyJwt": false,
       "callers": []
     },
@@ -144,7 +144,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 18,
+      "version": 19,
       "verifyJwt": true,
       "callers": []
     },
@@ -152,7 +152,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 37,
+      "version": 38,
       "verifyJwt": false,
       "callers": []
     },
@@ -160,7 +160,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 39,
+      "version": 40,
       "verifyJwt": true,
       "callers": [
         "src/lib/push.ts",
@@ -171,7 +171,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 3,
+      "version": 4,
       "verifyJwt": false,
       "callers": []
     }
