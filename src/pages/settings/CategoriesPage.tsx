@@ -1,116 +1,76 @@
-import MainLayout from "@/components/layout/MainLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { List, Landmark, Package, Phone, FolderOpen, Layers, Wrench } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { ArrowRightLeft, Building2, Calculator, ChevronRight, ClipboardList, Gauge, Landmark, Layers, List, Package, Phone, Receipt, Search, Store, Tags, Wallet, Warehouse, Wrench, X, type LucideIcon } from "lucide-react";
+import MainLayout from "@/components/layout/MainLayout";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { normalizeVietnamese } from "@/lib/utils";
+import { canUse } from "@/lib/permissionCheck";
+import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { QueryRegion } from "@/components/errors/QueryRegion";
 
-interface CategoryItem {
-  title: string;
-  href: string;
-  description: string;
-}
-
-interface CategoryGroup {
-  title: string;
-  icon: React.ElementType;
-  items: CategoryItem[];
-}
-
-const CATEGORY_GROUPS: CategoryGroup[] = [
-  {
-    title: "Tài chính",
-    icon: Landmark,
-    items: [
-      { title: "Sổ quỹ", href: "/finance/cashbooks", description: "Quản lý sổ quỹ tiền mặt / ngân hàng / ví — đã chuyển sang VẬN HÀNH → Tài chính" },
-      { title: "Gạch nợ tự động", href: "/settings/categories/auto-debt", description: "Cấu hình gạch nợ tự động" },
-      { title: "Loại thu chi", href: "/settings/categories/income-expense-types", description: "Quản lý loại thu chi" },
-      { title: "Định mức dịch vụ", href: "/settings/categories/service-quotas", description: "Quản lý định mức dịch vụ" },
-      { title: "Đồng hồ công tơ", href: "/settings/meters", description: "Quản lý đồng hồ công tơ" },
-    ],
-  },
-  {
-    title: "Tài sản",
-    icon: Package,
-    items: [
-      { title: "Nhà cung cấp", href: "/settings/categories/suppliers", description: "Tra cứu nhà cung cấp đang hoạt động" },
-      { title: "Kho tài sản", href: "/settings/categories/warehouses", description: "Quản lý kho tài sản" },
-      { title: "Loại tài sản", href: "/settings/categories/asset-types", description: "Chưa hỗ trợ quản lý loại. Có thể chọn loại khi lập tài sản." },
-      { title: "Lịch sử di chuyển", href: "/assets", description: "Mở Tài sản và chọn Lịch sử di chuyển" },
-      { title: "Lịch sử sửa chữa", href: "/assets", description: "Mở Tài sản và chọn Lịch sử sửa chữa" },
-    ],
-  },
+type Item = [string, string, string, string, LucideIcon];
+const groups: { title: string; items: Item[] }[] = [
+  { title: "Tài chính", items: [
+    ["Sổ quỹ", "Xem và quản lý các quỹ", "/finance/cashbooks", "cashbooks", Wallet],
+    ["Tài khoản ngân hàng", "Sổ quỹ có thông tin ngân hàng", "/finance/cashbooks?tab=ngan-hang", "cashbooks", Landmark],
+    ["Gạch nợ tự động", "Thiết lập đối soát", "/settings/categories/auto-debt", "auto_debt", Calculator],
+    ["Loại thu chi", "Phân nhóm các khoản thu, chi", "/settings/income-expense-types", "categories", Receipt],
+    ["Định mức dịch vụ", "Quản lý hạn mức sử dụng", "/settings/categories/service-quotas", "service_quotas", Gauge],
+    ["Đồng hồ công tơ", "Quản lý các đồng hồ", "/settings/meters", "meters", Building2],
+  ] },
+  { title: "Tài sản", items: [
+    ["Nhà cung cấp", "Thông tin liên hệ và trạng thái", "/settings/categories/suppliers", "suppliers", Store],
+    ["Kho tài sản", "Quản lý kho lưu trữ", "/settings/categories/warehouses", "warehouses", Warehouse],
+    ["Loại tài sản", "Phân loại thiết bị và nội thất", "/settings/categories/asset-types", "asset_types", Tags],
+    ["Lịch sử di chuyển", "Nơi đi, nơi đến và số lượng", "/assets?tab=movements", "assets", ArrowRightLeft],
+    ["Lịch sử sửa chữa", "Tiến độ và chi phí bảo trì", "/assets?tab=maintenance", "assets", Wrench],
+  ] },
+  { title: "Vận hành", items: [
+    ["Quản lý Hotline", "Danh sách số liên hệ", "/settings/categories/hotlines", "hotline", Phone],
+    ["Danh sách tầng", "Các tầng của tòa nhà", "/settings/categories/floors", "categories", Layers],
+    ["Loại công việc", "Phân nhóm việc vận hành", "/settings/categories/task-types", "task_types", ClipboardList],
+  ] },
 ];
-
-const STANDALONE_ITEMS: CategoryItem[] = [
-  { title: "Quản lý Hotline", href: "/settings/categories/hotlines", description: "Quản lý danh sách hotline" },
-  { title: "Danh mục chung", href: "/settings/categories/general", description: "Chưa hỗ trợ quản lý danh mục chung" },
-  { title: "Danh sách tầng", href: "/settings/categories/floors", description: "Quản lý danh sách tầng" },
-  { title: "Loại công việc", href: "/settings/categories/task-types", description: "Quản lý loại công việc vận hành" },
-];
-
-const STANDALONE_ICONS: Record<string, React.ElementType> = {
-  "Quản lý Hotline": Phone,
-  "Danh mục chung": FolderOpen,
-  "Danh sách tầng": Layers,
-  "Loại công việc": Wrench,
-};
 
 export default function CategoriesPage() {
+  const permissions = useMyPermissions();
+  const [search, setSearch] = useState("");
+  const [group, setGroup] = useState("");
+  const words = normalizeVietnamese(search.trim()).split(/\s+/);
+  const available = groups.map(g => ({ ...g, items: g.items.filter(item => canUse(permissions.data, item[3], "view") &&
+    (item[3] !== "asset_types" || canUse(permissions.data, "assets", "view"))) }))
+    .filter(g => g.items.length > 0);
+  const active = available.some(g => g.title === group) ? group : "";
+  const visible = available.filter(g => !active || g.title === active).map(g => ({
+    ...g, items: g.items.filter(([name, detail]) => words.every(w => normalizeVietnamese([g.title, name, detail].join(" ")).includes(w))),
+  })).filter(g => g.items.length);
   return (
-    <MainLayout title="Danh mục khác" subtitle="Quản lý các danh mục phụ trong hệ thống" icon={List}>
-      <div className="space-y-6">
-        {/* Grouped categories */}
-        {CATEGORY_GROUPS.map((group) => (
-          <Card key={group.title}>
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <group.icon className="h-5 w-5" />
-                {group.title}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {group.items.map((item) => (
-                  <Link
-                    key={item.title}
-                    to={item.href}
-                    className="flex flex-col gap-1 rounded-lg border p-4 hover:bg-accent hover:text-accent-foreground transition-colors"
-                  >
-                    <span className="font-medium">{item.title}</span>
-                    <span className="text-sm text-muted-foreground">{item.description}</span>
-                  </Link>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-
-        {/* Standalone items */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-lg">Khác</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {STANDALONE_ITEMS.map((item) => {
-                const Icon = STANDALONE_ICONS[item.title] || FolderOpen;
-                return (
-                  <Link
-                    key={item.href}
-                    to={item.href}
-                    className="flex items-center gap-3 rounded-lg border p-4 hover:bg-accent hover:text-accent-foreground transition-colors"
-                  >
-                    <Icon className="h-5 w-5 text-muted-foreground" />
-                    <div className="flex flex-col gap-1">
-                      <span className="font-medium">{item.title}</span>
-                      <span className="text-sm text-muted-foreground">{item.description}</span>
-                    </div>
-                  </Link>
-                );
-              })}
+    <MainLayout title="Danh mục khác" subtitle="Tìm và mở các danh mục của công ty" icon={List}>
+      <QueryRegion queries={[permissions]} label="danh mục được phép xem" skeleton="list">
+        <div className="space-y-5">
+          <div className="relative max-w-xl">
+            <Search className="absolute left-3 top-3 size-5 text-muted-foreground" />
+            <Input type="search" aria-label="Tìm danh mục" placeholder="Tìm theo tên hoặc nhóm" className="h-11 pl-10 pr-10 text-base" value={search} onChange={e => setSearch(e.target.value)} />
+            {search && <Button variant="ghost" className="absolute right-0 top-0 size-11" onClick={() => setSearch("")} aria-label="Xóa tìm kiếm"><X /></Button>}
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Nhóm danh mục">
+            {["", ...available.map(g => g.title)].map(title => <Button key={title} aria-pressed={active === title} variant={active === title ? "default" : "outline"} className="h-11 rounded-full px-3 text-sm" onClick={() => setGroup(title)}>{title || "Tất cả"}</Button>)}
+          </div>
+          {visible.map(g => <section key={g.title}>
+            <h2 className="mb-2 text-base font-semibold">{g.title} <span className="ml-1 text-sm font-normal text-muted-foreground">{g.items.length}</span></h2>
+            <div className="grid grid-cols-1 overflow-hidden rounded-xl border bg-card max-md:divide-y md:grid-cols-2 md:gap-3 md:border-0 md:bg-transparent xl:grid-cols-3">
+              {g.items.map(([title, detail, href, , Icon]) => <Link key={href} to={href} className="flex min-w-0 items-center gap-3 bg-card p-3 transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary md:rounded-xl md:border md:p-4">
+                <span className="rounded-xl bg-primary/10 p-2.5 text-primary"><Icon className="size-5" /></span>
+                <span className="min-w-0 flex-1"><span className="block font-medium">{title}</span><span className="block text-sm text-muted-foreground">{detail}</span></span><ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </Link>)}
             </div>
-          </CardContent>
-        </Card>
-      </div>
+          </section>)}
+          {!visible.length && <div role="status" className="rounded-xl border bg-card p-6 text-center"><Package className="mx-auto mb-2 text-muted-foreground" />{available.length ? "Không tìm thấy danh mục phù hợp" : "Chưa có danh mục được cấp quyền"}
+            {available.length > 0 && <Button variant="link" className="mx-auto block" onClick={() => { setGroup(""); setSearch(""); }}>Xóa bộ lọc</Button>}
+          </div>}
+        </div>
+      </QueryRegion>
     </MainLayout>
   );
 }
