@@ -1,5 +1,6 @@
 import { ZaloActionUnknownError, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
 import { notifyActionError } from '@/lib/actionFeedback';
+import { z as schema } from 'zod';
 import { chuHienThi, docThe, linkMediaAnToan } from '@/lib/zaloContent';
 import { chuCuocGoi } from '../../worker/lib/call-summary.js';
 import messageNotices from '../../worker/lib/message-notices.json';
@@ -217,6 +218,13 @@ export function useZaloConversations() {
   });
 }
 
+const directoryReceipt = schema.object({
+  group_count: schema.number().int().nonnegative(),
+  label_count: schema.number().int().nonnegative(),
+  tagged_count: schema.number().int().nonnegative(),
+  missing_count: schema.number().int().nonnegative(),
+});
+
 export function useSyncZaloGroups(account: ZaloAccount) {
   const org = useZaloOrgId();
   const cache = useQueryClient();
@@ -231,18 +239,26 @@ export function useSyncZaloGroups(account: ZaloAccount) {
         const { data: job, error: readError } = await supabase.from('zalo_send_queue')
           .select('status,result,last_error').eq('id', jobId).eq('organization_id', org).eq('account_id', account.id).single();
         if (readError) throw readError;
-        if (job.status === 'failed') throw new Error(job.last_error || 'Không đồng bộ được nhóm');
+        if (job.status === 'failed') throw new Error(job.last_error || 'Không đồng bộ được nhóm và nhãn');
         if (job.status === 'sent') {
-          if (job.result && typeof job.result === 'object' && 'group_count' in job.result && typeof job.result.group_count === 'number') return job.result.group_count;
-          throw new Error('Chưa xác nhận được số nhóm đã đồng bộ');
+          const receipt = directoryReceipt.safeParse(job.result);
+          if (!receipt.success) throw new Error('Chưa xác nhận được kết quả đồng bộ nhãn Zalo');
+          return receipt.data;
         }
         await new Promise(resolve => setTimeout(resolve, 2000));
       }
       throw new Error('CRM đang chờ kết quả. Bấm đồng bộ lại để kiểm tra lượt đang chạy.');
     },
-    onSuccess: count => toast.success(`Đã đồng bộ ${count} nhóm của ${account.name}`),
-    onError: error => notifyActionError(error, 'Chưa đồng bộ được danh sách nhóm'),
-    onSettled: () => cache.invalidateQueries({ queryKey: [...QK.conversations, org] }),
+    onSuccess: result => {
+      const summary = `${account.name} · ${result.group_count} nhóm, ${result.label_count} nhãn, ${result.tagged_count} hội thoại có nhãn`;
+      if (result.missing_count) toast.warning(`${summary}. Còn ${result.missing_count} hội thoại chưa khớp.`);
+      else toast.success(`Đã đồng bộ ${summary}`);
+    },
+    onError: error => notifyActionError(error, 'Chưa đồng bộ được nhóm và nhãn Zalo'),
+    onSettled: async () => {
+      await Promise.all([QK.conversations, QK.labels].map(key =>
+        cache.invalidateQueries({ queryKey: [...key, org] })));
+    },
   });
 }
 
