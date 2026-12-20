@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/check-external-controls.mjs. \"unverified\" KHÔNG phải pass — control có thể bị tắt về sau, nên bằng chứng phải chạy lại được, không phải ảnh chụp một lần.",
-  "checkedAt": "2026-11-04T17:11:04.828Z",
+  "checkedAt": "2026-12-20T15:55:52.430Z",
   "repo": "zxGreenxz/whiteboard-ihomecrm",
   "controls": {
     "githubRepoVisibility": {
@@ -9,11 +9,11 @@
       "note": "Repo PUBLIC: mã, lịch sử commit, log Actions và artifact ai cũng đọc được. Không đưa secret, số tiền production hay dữ liệu cá nhân vào đó. Ruleset dùng được cho repo public ở gói Free."
     },
     "githubSecretScanning": {
-      "status": "unverified",
+      "status": "present",
       "visibility": "public",
-      "secretScanning": null,
-      "pushProtection": null,
-      "note": "Phản hồi không có security_and_analysis — GitHub chỉ trả khối này cho người có quyền admin (GITHUB_TOKEN của Actions không có). Chưa xác minh ≠ đang bật."
+      "secretScanning": "enabled",
+      "pushProtection": "enabled",
+      "note": "Secret scanning và push protection đều bật."
     },
     "githubBranchMain": {
       "status": "present",
@@ -45,98 +45,30 @@
       "bypassActors": [],
       "note": "production: chặn xoá nhánh + force-push. Chưa có required status check — khoảng trống ở known-gap required-checks-khong-cuong-che-duoc."
     },
-    "vercelProductionBranch": {
+    "cloudflareRelease": {
       "status": "checked",
-      "projects": [
-        {
-          "name": "ihomecrm",
-          "id": "prj_bepNXTay1wsEg7yberZqVY4iyaNk",
-          "repo": "zxGreenxz/whiteboard-ihomecrm",
-          "productionBranch": "production"
-        },
-        {
-          "name": "ptcrm-docs",
-          "id": "prj_hrMVUrVyRzgkqEblLfdAbGcim6wS",
-          "repo": "zxGreenxz/whiteboard-ihomecrm",
-          "productionBranch": "production"
-        },
-        {
-          "name": "bao-cao-950nk",
-          "id": "prj_ClgXEY8AWHugO0tLPA4Mc7vq36pj",
-          "repo": null,
-          "productionBranch": null
-        },
-        {
-          "name": "ihome-market",
-          "id": "prj_jpltKeIq8XTqyQDJb3UeZdLFX4pj",
-          "repo": "zxGreenxz/ihome-market",
-          "productionBranch": "main"
-        },
-        {
-          "name": "n2store",
-          "id": "prj_ekvRMzuVdvfjpneuqdaLIWIytGq8",
-          "repo": "zxGreenxz/github-html-starter",
-          "productionBranch": "main"
-        }
-      ],
-      "note": "2 project của zxGreenxz/whiteboard-ihomecrm đều deploy production từ \"production\". NGOÀI PHẠM VI (repo khác, không tính vào kết luận): bao-cao-950nk[null]→main, ihome-market[zxGreenxz/ihome-market]→main, n2store[zxGreenxz/github-html-starter]→main."
+      "branch": "production",
+      "workflow": ".github/workflows/cloudflare-web.yml",
+      "note": "Bản workflow phát hành trên GitHub khớp bản đã kiểm."
     },
-    "vercelEnvAndDeployment": {
+    "cloudflareApp": {
       "status": "checked",
-      "envVarNames": [
-        {
-          "key": "HERMES_CRM_ORIGIN",
-          "target": "production",
-          "type": "encrypted"
-        },
-        {
-          "key": "HERMES_UPSTREAM_ORIGIN",
-          "target": "production",
-          "type": "encrypted"
-        },
-        {
-          "key": "VITE_APP_ENV",
-          "target": "preview",
-          "type": "plain"
-        },
-        {
-          "key": "VITE_SUPABASE_URL",
-          "target": "preview",
-          "type": "plain"
-        },
-        {
-          "key": "VITE_SUPABASE_PUBLISHABLE_KEY",
-          "target": "preview",
-          "type": "plain"
-        },
-        {
-          "key": "VITE_SUPABASE_PUBLISHABLE_KEY",
-          "target": "preview+production",
-          "type": "plain"
-        },
-        {
-          "key": "VITE_SUPABASE_URL",
-          "target": "preview+production",
-          "type": "plain"
-        },
-        {
-          "key": "GOONG_API_KEY",
-          "target": "preview+production",
-          "type": "sensitive"
-        },
-        {
-          "key": "CRON_SECRET",
-          "target": "production",
-          "type": "sensitive"
-        }
+      "worker": "ihomecrm",
+      "secretNames": [
+        "CRON_SECRET",
+        "GOONG_API_KEY",
+        "HERMES_UPSTREAM_ORIGIN"
       ],
-      "productionDeployment": {
-        "sha": "f2473ba4a3258acd3ec27db6b073954073bf7c1f",
-        "ref": "production",
-        "state": "READY",
-        "ancestorOfMain": true
-      },
-      "note": "9 env var (CHỈ tên + target, không lấy giá trị). Production đang chạy f2473ba4a325 từ nhánh \"production\", state READY. SHA đó NẰM TRÊN origin/main — đúng hợp đồng."
+      "note": "Một phiên bản phục vụ 100% lưu lượng, đủ tên biến cần thiết."
+    },
+    "cloudflareDocs": {
+      "status": "checked",
+      "worker": "ihomecrm-docs",
+      "secretNames": [
+        "DEMO_RESET_SECRET",
+        "DOCS_PASSWORD"
+      ],
+      "note": "Một phiên bản phục vụ 100% lưu lượng, đủ tên biến cần thiết."
     },
     "productionBranchExists": {
       "status": "present",
@@ -144,8 +76,8 @@
     }
   },
   "localHead": {
-    "head": "f2473ba4a3258acd3ec27db6b073954073bf7c1f",
-    "branch": "claude/external-controls-snapshot-0511",
+    "head": "f8cb91885d6686d2da119c84d09d05fbb29447f9",
+    "branch": "codex/ihomecrm-cloudflare-controls-2012",
     "hasProductionBranch": true
   }
 }
