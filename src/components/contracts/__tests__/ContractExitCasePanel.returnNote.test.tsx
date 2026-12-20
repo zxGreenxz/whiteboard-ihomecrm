@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
+import { MemoryRouter } from 'react-router-dom';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractWithRelations } from '@/types/contract';
 import { ContractExitCasePanel } from '../ContractExitCasePanel';
 import { linkedExitTermsRow } from './exitEarlyTermsFixture';
 
-const state = vi.hoisted(() => ({ note: null as string | null, status: 'PENDING', kind:'EARLY_RETURN', result:null as unknown, loading: false, error: false }));
+const state = vi.hoisted(() => ({ owner: false, note: null as string | null, status: 'PENDING', kind:'EARLY_RETURN', result:null as unknown, loading: false, error: false }));
 const contractId = '00000000-0000-4000-8000-000000000002';
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org',
+  organization: { id:'org', memberType: state.owner ? 'OWNER' : 'STAFF' } }) }));
 vi.mock('@/hooks/useContractExitCases', () => ({ useContractExitCases: () => ({
-  data: { items: [{ id: 'exit', state: state.status, actual_move_out_on: '2026-09-29',
+  data: { items: [{ id: 'exit', organization_id: 'org', state: state.status, actual_move_out_on: '2026-09-29',
     contract_id:contractId, initial_kind: state.kind, current_kind: state.kind, settlement_result:state.result, kind_history: [], return_note: state.note }] },
   isLoading: state.loading, isError: state.error,
 }) }));
@@ -23,9 +26,9 @@ vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({
 vi.mock('../ExitCommissionForm', () => ({ ExitCommissionDialog: () => null }));
 vi.mock('../ContractMeterBoundaryPanel', () => ({ ContractMeterBoundaryPanel: () => null }));
 
-beforeEach(() => { early.data = []; state.note = null; state.status = 'PENDING'; state.kind='EARLY_RETURN';state.result=null;state.loading = false; state.error = false; });
+beforeEach(() => { state.owner = false; early.data = []; state.note = null; state.status = 'PENDING'; state.kind='EARLY_RETURN';state.result=null;state.loading = false; state.error = false; });
 afterEach(cleanup);
-const show = () => render(<ContractExitCasePanel contract={{ id: 'contract' } as ContractWithRelations} />);
+const show = () => render(<MemoryRouter><ContractExitCasePanel contract={{ id: 'contract' } as ContractWithRelations} /></MemoryRouter>);
 
 describe('nội dung thanh lý trong chi tiết hợp đồng', () => {
   it.each([
@@ -86,4 +89,16 @@ describe('trường hợp trả phòng trước hạn trong chi tiết hợp đ�
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('PC-0099')).toBeTruthy();
   });
+});
+
+it('chủ chỉ mở bước kiểm tra đúng hồ sơ chưa chốt', () => {
+  state.owner = true;
+  show();
+  expect(screen.getByRole('link', { name: 'Kiểm tra thanh lý nhầm' }).getAttribute('href')).toBe('/my-day/so-ngay?tab=crews&org=org&exit=exit');
+  expect(screen.queryByRole('button', { name: 'Huỷ thanh lý nhầm' })).toBeNull();
+});
+it('nhân viên chỉ thấy hướng dẫn', () => {
+  show();
+  expect(screen.getByText(/liên hệ chủ công ty/)).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Kiểm tra thanh lý nhầm' })).toBeNull();
 });

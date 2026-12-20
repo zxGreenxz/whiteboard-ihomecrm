@@ -47,8 +47,10 @@ it('broadcast filters and select-all retain only the account owning the selected
   fireEvent.click(screen.getByRole('button', { name: 'Phân loại' }));
   fireEvent.click(screen.getByRole('button', { name: /Sale A/ }));
   expect(screen.queryByRole('button', { name: /Khách B/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Chọn tất cả' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn 1 đang hiện' }));
   fireEvent.change(screen.getByPlaceholderText('Nhập nội dung gửi tới các hội thoại đã chọn…'), { target: { value: 'Test selected label' } });
+  fireEvent.click(screen.getByText('Xem lại 1 hội thoại'));
+  fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByRole('button', { name: 'Gửi tới 1' }));
   await waitFor(() => expect(send).toHaveBeenCalledWith(['A'], 'Test selected label'));
 });

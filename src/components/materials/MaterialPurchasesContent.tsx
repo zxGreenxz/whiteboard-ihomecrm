@@ -74,6 +74,7 @@ export default function MaterialPurchasesContent() {
       <Card>
         <CardContent className="p-0">
           <QueryRegion label="danh sách phiếu nhập vật tư" queries={[purchasesQuery]} skeleton="table" rows={6}>
+          <p className="px-4 py-2 text-sm text-muted-foreground">Tổng cộng {purchases.length} phiếu nhập</p>
           <Table phoneCards>
             <TableHeader>
               <TableRow>

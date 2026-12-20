@@ -107,3 +107,11 @@ it("hồi quy — nhân viên không phải cổ đông: không dòng mới, tr�
   await waitFor(() => expect(onPayout).toHaveBeenCalled());
   expect(onPayout).toHaveBeenCalledWith("s1", "Nhân viên A", 5_000_000 - 500_000, "acc", expect.any(String), expect.any(String), undefined);
 });
+
+it.each([0, 600_000, 1_000_000])("so sánh cấn phòng với số trừ lương khi dư nợ %s", remaining => {
+  view(manager(null, {roomRent: 1_000_000, roomRentInvoice: {
+    invoiceId: "i", roomId: "r", buildingId: "b", contractId: "c", amount: 1_000_000, remaining,
+  }}));
+  expect(screen.getByText(/Dự kiến cấn/)).toBeTruthy();
+  expect(!!screen.queryByText(/Kiểm tra người đã nộp/)).toBe(remaining < 1_000_000);
+});

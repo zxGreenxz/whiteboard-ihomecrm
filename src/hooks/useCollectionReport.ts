@@ -56,7 +56,7 @@ export const useThuTienInvoices = (billing_month: string) => {
     queryFn: async (): Promise<InvoiceWithRelations[]> => {
       if (!selectedOrganizationId || !buildingIds) throw new Error('Chưa xác nhận phạm vi thu tiền.');
       if (buildingIds.length === 0) return [];
-      // Filter y hệt useInvoices({billing_month}) mặc định: bỏ đã xoá + đã huỷ.
+      // Chỉ thu sau duyệt. Giữ cả hóa đơn đã thanh toán để xem lại theo ngày.
       // PAGED: nguồn DUY NHẤT của /thu-tien — vượt 1000 HĐ/kỳ mà không phân
       // trang là phòng biến mất khỏi grid + báo cáo cộng thiếu (bug cap-1000).
       // hermes-parity:begin thu-tien-collection — Hermes chép vùng này (public.thu_tien_collection_v1)
@@ -67,6 +67,7 @@ export const useThuTienInvoices = (billing_month: string) => {
             .select(THU_TIEN_SELECT) as any)
             .is('deleted_at', null)
             .neq('status', 'CANCELLED')
+            .neq('status', 'DRAFT')
             .eq('organization_id', selectedOrganizationId)
             .in('building_id', buildingIds)
             .eq('billing_month', billing_month)

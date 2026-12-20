@@ -178,7 +178,7 @@ export function InvoiceDetailMobile({
                   onClick={onRecordPayment}
                 >
                   <DollarSign size={16} />
-                  {payIsRefund ? "Hoàn trả khách" : "Ghi nhận thanh toán"}
+                  {payIsRefund ? (paid > 0 ? 'Hoàn trả khách' : 'Đối chiếu khoản hoàn') : 'Ghi nhận thanh toán'}
                 </button>
               )}
               {showQR && (

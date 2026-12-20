@@ -1,7 +1,9 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import type { ContractDetailQueries } from './ContractDetailRegions';
 import { Button } from '@/components/ui/button';
-import { useContract } from '@/hooks/useContracts';
+import { useContract, useUnpaidInvoices } from '@/hooks/useContracts';
+import { useContractExitCases } from '@/hooks/useContractExitCases';
+import { withExitSettlement } from './settlementBreakdown';
 import { contractDisplayStatusOn, isContractInEffect } from '@/types/contract';
 import { diffDaysISO, vnTodayISO } from '@/lib/vnDate';
 import { useInvoicesLegacy } from '@/hooks/useInvoices';
@@ -78,7 +80,12 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
   const invoicesQuery = useInvoicesLegacy({
     contract_id: id
   });
-  const {data:invoices,isLoading:invoicesLoading,isFetching:invoicesFetching,isError:invoicesError}=invoicesQuery;
+  const {isLoading:invoicesLoading,isFetching:invoicesFetching,isError:invoicesError}=invoicesQuery;
+
+  // Lịch sử gồm cả nháp, huỷ và nợ đã chuyển. Chỉ lấy phần còn thu được từ nguồn quyết toán.
+  const outstandingQ = useUnpaidInvoices(id);
+  const due = new Map(outstandingQ.data?.map(row => [row.id, row.amount_due]));
+  const invoices = invoicesQuery.data?.map(invoice => ({ ...invoice, amount_due: due.get(invoice.id) ?? 0 }));
 
   // Phiếu thu cọc (IE) đã link contract này — chứng minh deposit_paid khớp phiếu.
   const depositVouchersQ = useContractDepositVouchers(id);
@@ -91,7 +98,12 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
 
   // Quyết toán thanh lý (audit contract_terminations).
   const terminationInfoQ = useContractTerminationInfo(id, contract?.status);
-  const terminationInfo = terminationInfoQ.data;
+  const terminated = contract?.status === 'TERMINATED';
+  const exitCaseQ = useContractExitCases({ contractId: id, limit: 1 }, terminated);
+  const terminationInfo = withExitSettlement(terminationInfoQ.data, exitCaseQ.data?.items[0]);
+  const financeLoading = invoicesLoading || invoicesFetching || depositVouchersQ.isLoading || depositVouchersQ.isFetching
+    || outstandingQ.isLoading || outstandingQ.isFetching || pendingTerminationQ.isLoading || pendingTerminationQ.isFetching
+    || terminationInfoQ.isLoading || terminationInfoQ.isFetching || (terminated && (exitCaseQ.isLoading || exitCaseQ.isFetching));
 
   // Customers attached to this contract — read from contract.contract_customers
   // (đại diện đứng đầu, sau đó tới các khách còn lại)
@@ -125,7 +137,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
   const historyLoading = historyQ.isLoading;
 
   const queryStates: ContractDetailQueries = {
-    invoices: invoicesQuery, deposits: depositVouchersQ, pending: pendingTerminationQ,
+    invoices: invoicesQuery, outstanding: outstandingQ, exitCase: terminated ? exitCaseQ : undefined, deposits: depositVouchersQ, pending: pendingTerminationQ,
     termination: contract?.status === 'TERMINATED' ? terminationInfoQ : undefined,
     vehicles: customerIds.length ? contractVehiclesQ : undefined,
     services: servicesQ,
@@ -138,6 +150,8 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
     depositVouchersQ.isError && 'phiếu cọc',
     pendingTerminationQ.isError && 'phiếu thanh lý chờ xử lý',
     terminationInfoQ.isError && 'quyết toán thanh lý',
+    outstandingQ.isError && 'công nợ hoá đơn',
+    terminated && exitCaseQ.isError && 'hồ sơ trả phòng',
     contractVehiclesQ.isError && 'phương tiện',
     servicesQ.isError && 'dịch vụ',
     historyQ.isError && 'lịch sử hợp đồng',
@@ -147,6 +161,8 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
     depositVouchersQ.isError && 'phiếu cọc',
     pendingTerminationQ.isError && 'phiếu thanh lý chờ xử lý',
     terminationInfoQ.isError && 'quyết toán thanh lý',
+    outstandingQ.isError && 'công nợ hoá đơn',
+    terminated && exitCaseQ.isError && 'hồ sơ trả phòng',
   ].filter(Boolean) as string[];
 
   // Trang đã đi qua khung chờ (chưa có hợp đồng) thì lúc dữ liệu về KHÔNG chạy lại hiệu
@@ -203,10 +219,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
   const isExpired = displayStatus === 'EXPIRED';
   const isActive = isContractInEffect(contract.status);
 
-  // Calculate total paid and outstanding from invoices
-  const totalInvoiced = invoices?.reduce((sum, inv) => sum + (inv.total_amount || 0), 0) || 0;
-  const totalPaid = invoices?.reduce((sum, inv) => sum + (inv.paid_amount || 0), 0) || 0;
-  const outstandingAmount = totalInvoiced - totalPaid;
+  const outstandingAmount = outstandingQ.data?.reduce((sum, row) => sum + row.amount_due, 0) ?? null;
 
   // Dialog hành động — render chung cho cả mobile & desktop (state ở trên).
   const dialogs = (
@@ -248,8 +261,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
           terminationInfo={terminationInfo}
           pendingForfeitCount={pendingForfeitCount}
           pendingRefundCount={pendingRefundCount}
-          statusLoading={invoicesLoading || invoicesFetching || depositVouchersQ.isLoading || depositVouchersQ.isFetching
-            || pendingTerminationQ.isLoading || pendingTerminationQ.isFetching || terminationInfoQ.isLoading || terminationInfoQ.isFetching}
+          statusLoading={financeLoading}
           sideLoadErrors={mobileSettlementLoadErrors}
           perms={perms}
           customers={contractCustomers}
@@ -281,8 +293,9 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
         daysRemaining={daysRemaining}
         totalDays={totalDays}
         daysElapsed={daysElapsed}
-        outstandingAmount={invoicesError || invoices === undefined ? null : outstandingAmount}
-        outstandingPending={!invoicesError && invoices === undefined}
+        outstandingAmount={outstandingQ.isError ? null : outstandingAmount}
+        outstandingPending={!outstandingQ.isError && outstandingQ.data === undefined}
+        financeLoading={financeLoading}
         sideLoadErrors={sideLoadErrors}
         customers={contractCustomers}
         vehiclesByCustomer={vehiclesByCustomer}

@@ -20,6 +20,8 @@ const proof: Record<string, string> = {
   checkin: "Điểm danh",
   crm_action: "Thao tác CRM",
 };
+const isLocked = (b: Book) => b.week_locked ?? b.scores.some((s) => s.day === b.day && s.locked);
+
 function Gap({ g, c }: { g: Book["gaps"][number]; c: Controls }) {
   const b = c.book,
     [choice, set] = useState(g.choice ?? ""),
@@ -39,10 +41,12 @@ function Gap({ g, c }: { g: Book["gaps"][number]; c: Controls }) {
       {g.choice && (
         <p>
           {choices[g.choice]} {b.buildings.find((x) => x.id === g.building)?.name} · {g.note} ·{" "}
-          {g.accepted === null ? "Chờ xem" : g.accepted ? "Đã duyệt" : "Đã từ chối"}
+          {g.accepted === null
+            ? isLocked(b) ? "Chưa duyệt trước khi chốt" : "Chờ xem"
+            : g.accepted ? "Đã duyệt" : "Đã từ chối"}
         </p>
       )}
-      {g.accepted === null && b.person === c.me && b.day === vnToday() && (
+      {!isLocked(b) && g.accepted === null && b.person === c.me && b.day === vnToday() && (
         <>
           <select
             className={input}
@@ -95,7 +99,7 @@ function Gap({ g, c }: { g: Book["gaps"][number]; c: Controls }) {
           </button>
         </>
       )}
-      {g.choice && b.owner && g.accepted === null && (
+      {!isLocked(b) && g.choice && b.owner && g.accepted === null && (
         <>
           <button className={btn} onClick={() => review(true)}>
             Đồng ý
@@ -114,9 +118,10 @@ export function Timeline({ c }: { c: Controls }) {
     <section className={box}>
       <h2 className="text-lg font-bold">Khung giờ làm việc</h2>
       <p className={muted}>
-        Từ {timeLabel(b.load.start)} đến {timeLabel(b.load.end - (b.evening ? 120 : 0))}. Được nghỉ trưa
+        Từ {timeLabel(b.load.start)} đến {timeLabel(b.load.end)}. Được nghỉ trưa
         liên tục 90 phút. Chưa có ghi nhận không đồng nghĩa với bỏ việc. Bổ sung trước khi hết ngày.
       </p>
+      {isLocked(b) && <p>Tuần đã chốt</p>}
       {b.evening && (
         <p>
           Thu tối ·{" "}
@@ -124,7 +129,8 @@ export function Timeline({ c }: { c: Controls }) {
           {b.evening.checked === true ? "Đã đối chiếu" : (b.evening.answer ?? "Chờ đối chiếu")}
         </p>
       )}
-      {b.evening?.checked === false && !b.evening.answer && b.person === c.me && (
+      {!isLocked(b) && b.evening?.checked === false && !b.evening.answer && b.person === c.me &&
+        Date.parse(vnToday()) - Date.parse(b.day) === 86400000 && (
         <button
           className={btn}
           onClick={() => {
@@ -159,7 +165,8 @@ export function Timeline({ c }: { c: Controls }) {
     </section>
   );
 }
-function Score({ s, c, see }: { s: Book["scores"][number]; c: Controls; see: (day: string) => void }) {
+type See = (day: string, person?: string, target?: "timeline" | "tasks") => void;
+function Score({ s, c, see }: { s: Book["scores"][number]; c: Controls; see: See }) {
   const [note, set] = useState("");
   const appeal = !s.appeal && c.me === c.book.person && Date.now() < Date.parse(s.score_time) + 86400000;
   const respond = !!s.appeal && !s.reply && c.book.owner;
@@ -185,6 +192,11 @@ function Score({ s, c, see }: { s: Book["scores"][number]; c: Controls; see: (da
       </p>
       {s.abandoned > 0 && !s.forgiven && (
         <p className="text-rose-700">{s.mode === "live" ? "Đứt chuỗi" : "Nếu áp dụng sẽ đứt chuỗi"}</p>
+      )}
+      {s.abandoned > 0 && (
+        <button className={btn} onClick={() => see(s.day, c.book.person, "tasks")}>
+          Xem kết quả từng việc ngày {dateLabel(s.day)}
+        </button>
       )}
       {s.appeal && <p>Giải trình · {s.appeal}</p>}
       {s.reply && (
@@ -233,7 +245,7 @@ function Score({ s, c, see }: { s: Book["scores"][number]; c: Controls; see: (da
 }
 const money = (n: number | null | undefined) =>
   n == null ? "Chưa có" : n.toLocaleString("vi-VN") + " đ";
-export function BookScores({ c, see }: { c: Controls; see: (day: string) => void }) {
+export function BookScores({ c, see }: { c: Controls; see: See }) {
   const b = c.book;
   return (
     <>
@@ -241,7 +253,7 @@ export function BookScores({ c, see }: { c: Controls; see: (day: string) => void
         <h2 className="font-bold">Điểm trong 31 ngày</h2>
         <p className={muted}>
           Mỗi việc có trọng số như nhau. Hệ số ngày bằng tỷ lệ việc không bỏ dở. Thời lượng chỉ dùng để
-          báo cáo.
+          báo cáo. Một việc quá hạn còn tồn có thể được tính bỏ dở vào nhiều ngày.
         </p>
         {b.pay && (
           <div className="space-y-1 rounded-xl bg-teal-50 p-3">
@@ -256,7 +268,23 @@ export function BookScores({ c, see }: { c: Controls; see: (day: string) => void
           </div>
         )}
         {!b.scores.length && <p>Chưa có điểm trong thời gian này.</p>}
-        {b.owner && b.scores.length > 0 && (
+        {b.owner && !isLocked(b) && !!b.pending_gaps?.length && (
+          <div className="space-y-2 rounded-xl bg-amber-50 p-3">
+            <b>Còn {b.pending_gaps.length} giải thích chờ duyệt trong tuần</b>
+            <p>Sau khi chốt, bạn sẽ không thể duyệt hoặc từ chối các giải thích này.</p>
+            {b.pending_gaps.map((g) => (
+              <button
+                key={[g.day, g.person, g.minute].join("/")}
+                className={btn + " block w-full text-left"}
+                onClick={() => see(g.day, g.person)}
+              >
+                {b.people.find((p) => p.id === g.person)?.name ?? "Thành viên"} · {dateLabel(g.day)} ·{" "}
+                {timeLabel(g.minute)} – {timeLabel(g.minute + g.minutes)}
+              </button>
+            ))}
+          </div>
+        )}
+        {b.owner && !isLocked(b) && b.scores.length > 0 && (
           <button
             className={btn}
             onClick={() =>
@@ -265,7 +293,10 @@ export function BookScores({ c, see }: { c: Controls; see: (day: string) => void
                 { person: c.me },
                 "Chốt điểm cả công ty cho tuần chứa ngày " +
                   dateLabel(b.day) +
-                  "? Chỉ chốt sau hạn giải trình. Không thể sửa điểm tuần sau đó.",
+                  "? Chỉ chốt sau hạn giải trình. Không thể sửa điểm tuần sau đó." +
+                  (b.pending_gaps?.length
+                    ? ` Còn ${b.pending_gaps.length} giải thích chờ duyệt. Sau khi chốt sẽ không thể duyệt hoặc từ chối. Bạn vẫn muốn chốt?`
+                    : ""),
               )
             }
           >

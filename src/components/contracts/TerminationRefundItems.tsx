@@ -1,3 +1,4 @@
+import { resolveBuildingDefaults } from "@/lib/buildingPriceDefaults";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, CalendarMinus2, Undo2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -81,25 +82,7 @@ export function TerminationRefundItems({
   // Cùng cơ sở đơn giá với "Thu thêm" để hai mục soi gương nhau: cùng một ngày
   // mà bên thu và bên hoàn ra hai đơn giá khác nhau là dấu hiệu sai, không phải
   // tính năng.
-  const defaults = useMemo(() => {
-    let elec = 3500;
-    let water = 100000;
-    let pdv = 150000;
-    const danhSach = (bldSvc ?? []) as {
-      is_active?: boolean | null;
-      unit_price_override?: number | null;
-      service?: { name?: string | null; unit_price?: number | null } | null;
-    }[];
-    for (const bs of danhSach.filter((b) => b.is_active)) {
-      const name = bs.service?.name?.toLowerCase() ?? "";
-      const price = bs.unit_price_override ?? bs.service?.unit_price ?? 0;
-      if (name.includes("điện")) elec = Number(price) || elec;
-      else if (name.includes("nước")) water = Number(price) || water;
-      else if (name.includes("dịch vụ") || name.includes("phí"))
-        pdv = Number(price) || pdv;
-    }
-    return { elec, water, pdv, elecServiceId: null, waterServiceId: null, pdvServiceId: null };
-  }, [bldSvc]);
+  const defaults = useMemo(() => resolveBuildingDefaults(bldSvc), [bldSvc]);
 
   const pricing = useMemo(
     () => resolveInvoicePricing(contract.contract_services, defaults),

@@ -41,9 +41,9 @@ const invoke:ContractExitRpcInvoker=(name,args)=>{
     case 'list_contract_exit_cases_v1': return supabase.rpc('list_contract_exit_cases_v1',args as Functions['list_contract_exit_cases_v1']['Args']);
   }
 };
-export function useContractExitCases(filters:ContractExitCaseFilters={}) {
+export function useContractExitCases(filters:ContractExitCaseFilters={},enabled=true) {
   const {selectedOrganizationId}=useOrganization();
-  return useQuery({queryKey:['contract-exit-cases',selectedOrganizationId,filters],queryFn:()=>listContractExitCases(invoke,filters,selectedOrganizationId!),enabled:!!selectedOrganizationId,retry:false,refetchInterval:60_000,refetchIntervalInBackground:false});
+  return useQuery({queryKey:['contract-exit-cases',selectedOrganizationId,filters],queryFn:()=>listContractExitCases(invoke,filters,selectedOrganizationId!),enabled:enabled&&!!selectedOrganizationId,retry:false,refetchInterval:60_000,refetchIntervalInBackground:false});
 }
 export function useContractExitCase(caseId?:string|null) {
   const {selectedOrganizationId}=useOrganization();
@@ -64,7 +64,7 @@ function useExitMutation<Input>(mutationFn:(input:Input,organizationId:string)=>
     const credit = forfeitCreditReceiptText(result);
     if (credit) toast.success('Đã quyết toán',{description:credit});
     else toast.success(kindChange?'Đã cập nhật loại thanh lý':result.state==='PENDING'?'Đã trả phòng • Chờ quyết toán':'Đã quyết toán');
-    await Promise.all(['contract-exit-cases','contract-exit-case','contract-exit-early-terms','sale-room-inventory','contract-meter-boundaries','contract-meter-followups','contracts','contract','rooms','my-available-rooms','phong-trong','invoices','income-expenses','excess-amount','contract-pending-forfeit',...EXIT_SETTLEMENT_DRAFT_KEYS].map(key=>cache.invalidateQueries({queryKey:[key]})));
+    await Promise.all(['contract-exit-cases','contract-exit-case','contract-exit-early-terms','sale-room-inventory','contract-meter-boundaries','contract-meter-followups','contracts','contract','rooms','my-available-rooms','phong-trong','invoices','income-expenses','excess-amount','contract-pending-forfeit','contract-termination-info','invoices-legacy','unpaid-invoices','contract-history','contract-deposit-vouchers',...EXIT_SETTLEMENT_DRAFT_KEYS].map(key=>cache.invalidateQueries({queryKey:[key]})));
   }});
 }
 export function useConfirmContractReturn(){return useExitMutation((input:ConfirmContractReturnInput,org:string)=>confirmContractReturn(invoke,input,org));}

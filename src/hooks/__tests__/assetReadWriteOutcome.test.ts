@@ -12,8 +12,8 @@ import { useAssetHandovers, useAssetMovements, useAssetMaintenance, useCreateAss
 beforeEach(()=>{localStorage.clear();localStorage.setItem('ihomecrm.selectedOrganizationId','org-1');});
 afterEach(() => io.from.mockReset());
 it.each([['bàn giao', useAssetHandovers], ['di chuyển', useAssetMovements], ['bảo trì', useAssetMaintenance]])('không coi dữ liệu %s null là chưa có bản ghi', async (_label, hook) => {
-  const chain = { select: vi.fn(), order: vi.fn(), eq: vi.fn() };
-  chain.select.mockReturnValue(chain); chain.order.mockReturnValue(chain); chain.eq.mockReturnValue(chain);
+  const chain = { select: vi.fn(), order: vi.fn(), range: vi.fn(), eq: vi.fn() };
+  chain.select.mockReturnValue(chain); chain.order.mockReturnValue(chain); chain.range.mockReturnValue(chain); chain.eq.mockReturnValue(chain);
   Object.assign(chain, { then: (resolve: (value: unknown) => void) => resolve({ data: null, error: null }) });
   io.from.mockReturnValue(chain);
   await expect((hook() as unknown as { queryFn: () => Promise<unknown> }).queryFn()).rejects.toThrow('Chưa xác nhận');
@@ -46,4 +46,19 @@ it.each([
  const ids=writer.insert.mock.calls.map(call=>(call[0] as {id?:unknown}).id);
  expect(typeof ids[0]).toBe('string');expect(ids[1]).toBe(ids[0]);
  expect(localStorage.length).toBe(1);
+});
+it("đổi trạng thái bảo trì theo công ty và trạng thái trước đó, kiểm tra cả biên nhận", async () => {
+  const old = { id: "mt-1", organization_id: "org-1", status: "PENDING" };
+  const chain = { update: vi.fn(), eq: vi.fn(), select: vi.fn(), single: vi.fn() };
+  for (const fn of [chain.update, chain.eq, chain.select]) fn.mockReturnValue(chain);
+  io.from.mockReturnValue(chain);
+  const { mutationFn } = useUpdateAssetMaintenance() as unknown as { mutationFn: (x: unknown) => Promise<unknown> };
+  const input = { id: old.id, status: "COMPLETED", previousStatus: old.status };
+  chain.single.mockResolvedValueOnce({ data: old, error: null });
+  await expect(mutationFn(input)).rejects.toThrow("Chưa xác nhận");
+  expect(chain.update).toHaveBeenCalledWith({ status: input.status });
+  expect(chain.eq).toHaveBeenCalledWith("organization_id", old.organization_id);
+  expect(chain.eq).toHaveBeenCalledWith("status", old.status);
+  chain.single.mockResolvedValueOnce({ data: { ...old, status: "COMPLETED" }, error: null });
+  await expect(mutationFn(input)).resolves.toMatchObject({ status: "COMPLETED" });
 });

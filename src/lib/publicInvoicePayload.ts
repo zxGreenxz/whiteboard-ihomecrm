@@ -1,3 +1,4 @@
+import { diffDaysISO } from './vnDate';
 import { PublicRequestError } from './publicFeedback';
 type Item = {
   id: string;
@@ -19,6 +20,7 @@ type PublicInvoice = {
   billing_month: string | null;
   issue_date: string | null;
   due_date: string | null;
+  business_date?: string | null;
   status: string;
   subtotal: number | null;
   discount_amount: number | null;
@@ -57,6 +59,9 @@ export function parsePublicInvoice(value: unknown): PublicPayload | null {
     if (!object(invoice) || typeof invoice.id !== 'string' || typeof invoice.status !== 'string' || !nullableText(invoice.invoice_number) || !Array.isArray(invoice.items)) return invalid();
     if (['subtotal','discount_amount','total_amount','paid_amount','remaining_amount','previous_debt'].some(key => !numberOrNull(invoice[key]))) return invalid();
     if (['billing_month','issue_date','due_date'].some(key => !dateOrNull(invoice[key]))) return invalid();
+    if (invoice.business_date != null && (typeof invoice.business_date !== 'string'
+      || !/^\d{4}-\d{2}-\d{2}$/.test(invoice.business_date)
+      || diffDaysISO(invoice.business_date, invoice.business_date) === null)) return invalid();
     for (const item of invoice.items) {
       if (!object(item) || typeof item.id !== 'string' || !nullableText(item.description) || !nullableText(item.type)) return invalid();
       if (['unit_price','quantity','coefficient','amount','previous_reading','current_reading'].some(key => !numberOrNull(item[key]))) return invalid();
@@ -65,4 +70,13 @@ export function parsePublicInvoice(value: unknown): PublicPayload | null {
   }
   if (value.customer != null && (!object(value.customer) || typeof value.customer.full_name !== 'string')) return invalid();
   return value as PublicPayload;
+}
+
+// Ngày của tổ chức đến từ cùng phản hồi với hóa đơn. Bản RPC cũ chỉ có trạng thái.
+export function publicInvoiceOverdue(invoice: Pick<PublicInvoice, 'status' | 'due_date' | 'business_date' | 'total_amount' | 'paid_amount'>): boolean {
+  // Cùng điều kiện với public.is_overdue trên hóa đơn công khai đã phát hành.
+  if (!invoice.due_date || ['PAID', 'CANCELLED'].includes(invoice.status)
+    || (invoice.paid_amount ?? 0) >= (invoice.total_amount ?? 0)) return false;
+  if (!invoice.business_date) return invoice.status === 'OVERDUE';
+  return (diffDaysISO(invoice.business_date, invoice.due_date) ?? 0) > 0;
 }

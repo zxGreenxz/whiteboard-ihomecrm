@@ -833,12 +833,12 @@
     {
       "id": "w2d-suppliers",
       "kind": "mirrored",
-      "description": "Nhà cung cấp (useSuppliersList trong MaterialPurchaseFormDialog; CreateAssetDialog/EditAssetDialog cũng chỉ hiện tên): id + tên, chưa xoá, sắp tên (Hermes suppliers).",
+      "description": "Danh mục, phiếu nhập và tài sản dùng cùng danh sách nhà cung cấp đang hoạt động của công ty đã chọn.",
       "web": [
         {
-          "path": "src/components/materials/MaterialPurchaseFormDialog.tsx",
+          "path": "src/hooks/useSuppliersList.ts",
           "region": "w2d-suppliers",
-          "sha256": "d3bb73772bfa3b2425e8c6371f43ec793918eb05899bcecf7307edcce39b010a"
+          "sha256": "d2f506bc34ca07c91088482131e11414bfc4cfed43ad2ae77833beba946a1d7c"
         }
       ],
       "hermes": [
@@ -851,7 +851,7 @@
           "contains": "crm.suppliers_list_v1"
         }
       ],
-      "notes": "CreateAssetDialog.tsx/EditAssetDialog.tsx đọc select(*) không lọc deleted_at nhưng chỉ hiển thị tên; Hermes theo danh sách trắng id,name và bỏ NCC đã xoá như MaterialPurchaseFormDialog."
+      "notes": "Cùng lọc organization_id và deleted_at IS NULL, thứ tự name,id như public.suppliers_list_v1. Quan hệ lịch sử giữ tên đã lưu trên chứng từ."
     },
     {
       "id": "w2d-meters",
@@ -1229,7 +1229,7 @@
         {
           "path": "src/hooks/useMaterialPurchases.ts",
           "region": "w2c-material-purchases",
-          "sha256": "82c91531fe68cddb68dc4b05d58d939fd3665f2baaf0cd5bcc8c2c40e948e58b"
+          "sha256": "bc10dec35710dc2b05c3c9b0fe4c0f99b0d7a47367d805b1286cdb95735f8a03"
         }
       ],
       "hermes": [
@@ -1258,7 +1258,7 @@
         {
           "path": "src/hooks/useMaterialUsages.ts",
           "region": "w2c-material-usages",
-          "sha256": "1c10d59dcab718fd974a0e8749b1552cc37488d215f778111a48d9fd5abcb6b4"
+          "sha256": "4783b3cda6637500b483eb97e025d7aaf7d50b025038ba38aed50c4421a91700"
         },
         {
           "path": "src/components/materials/MaterialUsagesContent.tsx",
@@ -1292,7 +1292,7 @@
         {
           "path": "src/hooks/useMaterialAdjustments.ts",
           "region": "w2c-material-adjustments",
-          "sha256": "36f5b6c3d2e47acc194e6af00b11e6632ba29013bd0a68c81d999f5978c54301"
+          "sha256": "03d308b1b0fbfc27b372150eaf7dba95d0c1324e57fc0d2bddd0f19151155c4a"
         }
       ],
       "hermes": [
@@ -2142,7 +2142,7 @@
         {
           "path": "src/hooks/useCollectionReport.ts",
           "region": "thu-tien-collection",
-          "sha256": "6b5631eabf33cae85d22f50a26c0b8ae116b71aaf2d82e1647d4dd7479079b52"
+          "sha256": "012430171fff7bd5f3bf5b2429e561fff3f5d77f6ca49babf5e628d1a3ea96c3"
         },
         {
           "path": "src/pages/ThuTien.tsx",
@@ -2396,7 +2396,7 @@
         {
           "path": "src/pages/payments/RefundLogPage.tsx",
           "region": "cashbook-change-ledger",
-          "sha256": "bb0d52fe25402ccb0f452749db5adac2fe2e34692e15dde25b0618cd1347e498"
+          "sha256": "2f5a63a40fbd0b3e40d7a1e709ef1c28dff493c361bf52454d392d904edc8371"
         }
       ],
       "hermes": [

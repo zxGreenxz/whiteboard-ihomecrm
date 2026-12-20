@@ -43,13 +43,14 @@ const LeadsPage = () => {
   const [convertDialogOpen, setConvertDialogOpen] = useState(false);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
-  const [selectedLead, setSelectedLead] = useState<LeadWithRelations | null>(null);
+  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = usePersistedState("flt:leads:search", "");
   // Số thẻ đang hiện theo cột; cột chưa bấm "Xem thêm" dùng THE_MOI_TRANG.
   const [shown, setShown] = useState<Record<string, number>>({});
 
   const leadQuery = useLeads();
   const { data: leads = [] } = leadQuery;
+  const selectedLead = leads.find(lead => lead.id === selectedLeadId && !lead.deleted_at);
   const deleteMutation = useDeleteLead();
   const { data: perms } = useMyPermissions();
   const canCreateLead = canUse(perms, "leads", "create");
@@ -82,17 +83,17 @@ const LeadsPage = () => {
   }, [filteredLeads]);
 
   const handleEdit = useCallback((lead: LeadWithRelations) => {
-    setSelectedLead(lead);
+    setSelectedLeadId(lead.id);
     setEditDialogOpen(true);
   }, []);
 
   const handleConvert = useCallback((lead: LeadWithRelations) => {
-    setSelectedLead(lead);
+    setSelectedLeadId(lead.id);
     setConvertDialogOpen(true);
   }, []);
 
   const handleViewDetail = useCallback((lead: LeadWithRelations) => {
-    setSelectedLead(lead);
+    setSelectedLeadId(lead.id);
     setDetailDialogOpen(true);
   }, []);
 

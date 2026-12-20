@@ -40,6 +40,7 @@ export function ContractMobileSettlementStatus(props: ContractMobileSettlementSt
       : <div className="mt-2 space-y-1">
       {!props.terminationInfo && <p className="text-amber-800">Chưa chốt quyết toán</p>}
       {settlementWarning && <p role="alert" className="text-amber-800">{settlementWarning}</p>}
+      {!!props.terminationInfo?.posted_other_refund && <p>Đã hoàn ngoài cọc {formatCurrency(props.terminationInfo.posted_other_refund)}</p>}
       {tong.noHoaDon > 0 && <p className="font-medium text-red-700">Nợ hoá đơn {formatCurrency(tong.noHoaDon)}</p>}
       {tong.thieuCoc > 0 && <p className="font-medium text-orange-700">Thiếu cọc {formatCurrency(tong.thieuCoc)}</p>}
       {tong.chuaHoanKhach > 0 && <p className="font-medium text-rose-800">Chưa hoàn khách {formatCurrency(tong.chuaHoanKhach)}</p>}

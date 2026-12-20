@@ -16,6 +16,10 @@
 // chỉ có một trục số; dòng cảnh báo dưới nhóm là chỗ nói rõ chuyện đó.
 
 import { formatAmount } from "@/components/contracts/detail/formatCurrency";
+import type { ContractDepositVoucher } from "../types";
+import { depositVoucherLabel, unpaidDeposit } from "../depositVoucherLabel";
+import { reversalLabel } from "../paymentReversal";
+import type { Payment } from "@/types/invoice";
 import { nhanKyHoaDon } from "./invoicePeriodLabel";
 
 export interface DongTien {
@@ -27,7 +31,8 @@ export interface DongTien {
   daThu: number | null;
   conNo: number | null;
   laDongCon: boolean;
-  /** Hoá đơn đã huỷ — vẫn cộng vào tổng, chỉ nhuộm nhạt. */
+  /** Hoá đơn đã huỷ vẫn hiện để tra cứu. */
+  chiLichSu?: boolean;
   daHuy?: boolean;
   /** Chú thích nhỏ in sau tên (vd "cọc đầu kỳ (không vào sổ quỹ)"). */
   ghiChu?: string | null;
@@ -53,7 +58,7 @@ export interface TongTien {
   soHoaDon: number;
   soTien: number;
   daThu: number;
-  /** Hiệu số học của bảng (soTien − daThu). Dòng tfoot in số này. */
+  /** Tổng các phần còn treo trên dòng chính, đã loại nợ chuyển. */
   conNo: number;
   // ── Ba khoản dưới đây TÁCH RIÊNG vì CHIỀU TIỀN KHÁC NHAU ─────────────
   // `conNo` là một phép trừ, không phải một câu về nghĩa. Gộp chung rồi dán
@@ -68,15 +73,7 @@ export interface TongTien {
   chuaHoanKhach: number;
 }
 
-export interface PhieuCocChoBang {
-  id: string;
-  code: string | null;
-  total_amount: number | string | null;
-  voucher_date: string;
-  approval_status?: string | null;
-  posting_status?: string | null;
-  account?: { name?: string | null } | null;
-}
+export type PhieuCocChoBang = ContractDepositVoucher;
 
 export interface LanThanhToanChoBang {
   id: string;
@@ -85,6 +82,8 @@ export interface LanThanhToanChoBang {
   payment_method?: string | null;
   notes?: string | null;
   reversed_at?: string | null;
+  receipt_number?: string | null;
+  reversal?: Payment["reversal"];
 }
 
 export interface HoaDonChoBang {
@@ -94,6 +93,7 @@ export interface HoaDonChoBang {
   status?: string | null;
   total_amount?: number | string | null;
   paid_amount?: number | string | null;
+  amount_due?: number;
   invoice_items?: Array<{ from_date?: string | null; to_date?: string | null }> | null;
   payments?: LanThanhToanChoBang[] | null;
 }
@@ -106,6 +106,9 @@ export interface QuyetToanChoBang {
   early_termination_fee: number | null;
   refund_amount: number | null;
   posted_refund: number;
+  posted_other_refund?: number;
+  expected_other_refund?: number;
+  rent_refund_amount?: number;
   posted_refund_count: number;
   posted_refund_codes: string[];
 }
@@ -145,37 +148,29 @@ function nhomTienCoc(
   const dong: DongTien[] = [
     {
       id: "coc-chinh",
-      ten: "Tiền cọc theo hợp đồng",
+      ten: contract.status === "TERMINATED" ? "Cọc theo hợp đồng / còn giữ" : "Tiền cọc theo hợp đồng",
       ky: "Theo HĐ",
       soTien: phaiThu,
       daThu,
       // `deposit_remaining` là cột của DB; dùng nó thay vì tự trừ để không đẻ ra
       // số thứ hai cãi nhau với phần còn lại của app.
-      conNo: Math.max(n(contract.deposit_remaining), 0),
+      conNo: unpaidDeposit(contract, phieu),
       laDongCon: false,
     },
   ];
 
   for (const p of phieu) {
-    const chuThich: string[] = [];
-    if (p.approval_status && p.approval_status !== "APPROVED") {
-      chuThich.push(p.approval_status);
-    }
-    // Phiếu cọc đầu kỳ lên sổ ảo: tiền khách đóng TRƯỚC khi dùng phần mềm nên
-    // không hề chạy qua sổ quỹ. Nói rõ để không ai đi tìm dòng tiền trong két.
-    if (p.posting_status === "NOT_APPLICABLE") {
-      chuThich.push("cọc đầu kỳ (không vào sổ quỹ)");
-    }
+    const approved = p.approval_status === "APPROVED";
     dong.push({
       id: `coc-${p.id}`,
       ma: p.code,
       ten: p.account?.name ?? "",
       ky: ngayVn(p.voucher_date),
-      soTien: null,
-      daThu: n(p.total_amount),
+      soTien: approved ? null : p.deposit_amount,
+      daThu: approved ? p.deposit_amount : null,
       conNo: null,
       laDongCon: true,
-      ghiChu: chuThich.length > 0 ? chuThich.join(" · ") : null,
+      ghiChu: depositVoucherLabel(p),
     });
   }
 
@@ -191,22 +186,26 @@ function nhomHoaDon(
   for (const hd of hoaDon) {
     const tong = n(hd.total_amount);
     const daThu = n(hd.paid_amount);
+    const collectible = ["APPROVED", "PARTIAL_PAID", "OVERDUE"].includes(hd.status ?? "");
+    const history = !collectible && hd.status !== "PAID";
+    const due = collectible ? Math.max(hd.amount_due ?? tong - daThu, 0) : 0;
     dong.push({
       id: hd.id,
       ten: tenHoaDon(hd),
       ky: nhanKyHoaDon(hd),
       soTien: tong,
       daThu,
-      conNo: Math.max(tong - daThu, 0),
+      conNo: history ? null : due,
+      chiLichSu: history,
+      ghiChu: hd.status === "DRAFT" ? "Nháp" : hd.status === "PENDING_APPROVAL" ? "Chờ duyệt"
+        : collectible && due < tong - daThu ? "Đã loại nợ chuyển kỳ" : null,
       laDongCon: false,
       daHuy: hd.status === "CANCELLED",
       moHoaDonId: hd.id,
     });
 
     for (const tt of hd.payments ?? []) {
-      // Lần trả tiền đã bị đảo (reversed_at) không còn là tiền đã thu — bỏ khỏi
-      // danh sách thay vì hiện rồi để người đọc tự trừ.
-      if (tt.reversed_at) continue;
+      // Giữ ngày, lý do đảo và mệnh giá gốc ngoài cột đã thu.
       const chuThich = [
         tt.payment_method
           ? PHUONG_THUC[tt.payment_method] ?? tt.payment_method
@@ -218,9 +217,11 @@ function nhomHoaDon(
       dong.push({
         id: `tt-${tt.id}`,
         ten: chuThich || "Thanh toán",
+        ma: tt.receipt_number,
+        ghiChu: reversalLabel(tt),
         ky: ngayVn(tt.payment_date),
-        soTien: null,
-        daThu: n(tt.amount),
+        soTien: tt.reversed_at ? n(tt.amount) : null,
+        daThu: tt.reversed_at ? null : n(tt.amount),
         conNo: null,
         laDongCon: true,
       });
@@ -235,6 +236,10 @@ function nhomQuyetToan(qt: QuyetToanChoBang): NhomTien {
   const net = boCoc ? n(qt.early_termination_fee) : n(qt.refund_amount);
   const daHoan = n(qt.posted_refund);
   const lech = net - daHoan;
+  const otherPaid = n(qt.posted_other_refund);
+  // Với hồ sơ cũ, chỉ xác định được khoản hoàn tiền phòng khi cọc đã đủ cấn các khoản thu.
+  const otherDue = qt.expected_other_refund ?? (net >= 0 ? n(qt.rent_refund_amount) : 0);
+  const otherRemaining = Math.max(otherDue - otherPaid, 0);
 
   const dong: DongTien[] = [
     {
@@ -266,24 +271,34 @@ function nhomQuyetToan(qt: QuyetToanChoBang): NhomTien {
     },
     {
       id: "qt-net",
-      ten: boCoc ? "Cọc giữ làm doanh thu" : "Net quyết toán (hồ sơ)",
+      ten: boCoc ? "Cọc giữ làm doanh thu" : "Quyết toán cọc (hồ sơ)",
       ky: ngayVn(qt.actual_move_out_date),
       soTien: net,
       daThu: daHoan,
-      conNo: Math.max(lech, 0),
+      conNo: boCoc ? 0 : Math.max(lech, 0),
       laDongCon: false,
     },
   ];
+
+  if (otherPaid || otherDue) {
+    dong.push({ id: "qt-khac", ten: "Hoàn tiền phòng và tiền thừa", ky: "",
+      soTien: otherDue || null, daThu: otherPaid, conNo: otherRemaining, laDongCon: false });
+  }
 
   // Hồ sơ và tiền thật là HAI nguồn và trên prod chúng lệch nhau theo cả hai
   // chiều. Nói thẳng con số lệch, và nói rõ là phải rà tay — tuyệt đối không
   // tự sửa số cho khớp.
   let canhBao: string | null = null;
-  if (!boCoc && lech !== 0 && (net > 0 || qt.posted_refund_count > 0)) {
+  if (!boCoc && lech !== 0 && (net > 0 || daHoan > 0)) {
     canhBao =
       qt.posted_refund_count > 0
         ? `Phiếu hoàn đã vào sổ: ${qt.posted_refund_codes.join(", ")} — lệch ${formatAmount(Math.abs(lech))} so với hồ sơ, cần rà tay.`
         : `Chưa có phiếu hoàn nào vào sổ — hồ sơ ghi ${formatAmount(net)}, cần rà tay.`;
+  }
+  if (qt.expected_other_refund != null && otherPaid > otherDue) {
+    canhBao = [canhBao, "Khoản hoàn ngoài cọc đã chi vượt hồ sơ. Cần đối chiếu phiếu hoàn."].filter(Boolean).join(" ");
+  } else if (qt.expected_other_refund == null && (otherPaid > otherDue || (net < 0 && qt.rent_refund_amount))) {
+    canhBao = [canhBao, "Chưa đủ thông tin đối chiếu khoản hoàn ngoài cọc."].filter(Boolean).join(" ");
   }
   if (qt.posted_refund_count > 1) {
     canhBao = [`Có ${qt.posted_refund_count} phiếu hoàn đã vào sổ cho hợp đồng này — cần rà soát trùng trước khi chi thêm: ${qt.posted_refund_codes.join(", ")}.`, canhBao]
@@ -324,7 +339,7 @@ export function dungBangTaiChinh(args: {
     nhom.push(nhomQuyetToan(terminationInfo));
   }
 
-  const dongChinh = nhom.flatMap((g) => g.dong).filter((d) => !d.laDongCon);
+  const dongChinh = nhom.flatMap((g) => g.dong).filter((d) => !d.laDongCon && !d.chiLichSu);
   const soTien = dongChinh.reduce((s, d) => s + n(d.soTien), 0);
   const daThu = dongChinh.reduce((s, d) => s + n(d.daThu), 0);
 
@@ -334,10 +349,10 @@ export function dungBangTaiChinh(args: {
     .reduce((s, d) => s + n(d.conNo), 0);
 
   const nhomQt = nhom.find((g) => g.khoa === "QUYET_TOAN");
-  const dongNet = (nhomQt?.dong ?? []).find((d) => !d.laDongCon);
+  const refunds = (nhomQt?.dong ?? []).filter((d) => !d.laDongCon);
   const boCoc = terminationInfo?.termination_type === "FORFEIT";
   // Bỏ cọc thì không có gì phải hoàn — cọc chuyển thành doanh thu.
-  const chuaHoanKhach = nhomQt && !boCoc ? n(dongNet?.conNo) : 0;
+  const chuaHoanKhach = nhomQt && !boCoc ? refunds.reduce((sum, row) => sum + n(row.conNo), 0) : 0;
 
   return {
     nhom,
@@ -345,9 +360,9 @@ export function dungBangTaiChinh(args: {
       soHoaDon: invoices.length,
       soTien,
       daThu,
-      conNo: Math.max(soTien - daThu, 0),
+      conNo: dongChinh.reduce((sum, row) => sum + n(row.conNo), 0),
       noHoaDon,
-      thieuCoc: Math.max(n(contract.deposit_remaining), 0),
+      thieuCoc: unpaidDeposit(contract, depositVouchers),
       chuaHoanKhach,
     },
   };

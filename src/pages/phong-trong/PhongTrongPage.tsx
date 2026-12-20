@@ -192,6 +192,26 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
       .sort((a, b) => b.floor - a.floor || a.no - b.no);
   }, [building, bandTest]);
 
+  const exportCount = buildings.reduce((sum, b) => sum + b.freeCount, 0);
+  const filteredCounts = useMemo(() => {
+    const counts = { ready: 0, soon: 0, pass: 0, preparing: 0, confirm: 0 };
+    const rows = isOverview ? visibleBuildings.flatMap(b => b.rooms) : listRooms;
+    for (const room of rows) {
+      if (!bandTest(room.price)) continue;
+      if (room.status === 'pass') counts.pass++;
+      if (room.status === 'soon') {
+        if (room.saleFact?.kind === 'confirm_notice') counts.confirm++;
+        else counts.soon++;
+      }
+      if (room.status === 'free') {
+        if (room.saleFact?.kind === 'preparing') counts.preparing++;
+        else counts.ready++;
+      }
+    }
+    return counts;
+  }, [isOverview, visibleBuildings, listRooms, bandTest]);
+  const filteredTotal = Object.values(filteredCounts).reduce((a, b) => a + b, 0);
+
   // Đo thời gian xem chi tiết mỗi phòng: chốt dwell khi đóng / mở phòng khác / rời trang.
   const roomDwell = useRef<{ id: string; code: string; no: number; bid: string; bname: string; at: number } | null>(null);
   const emitRoomDwell = () => {
@@ -248,7 +268,8 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
       const freshBuildings = await refresh();
       const n = await downloadRoomListImage(freshBuildings);
       tracker.track("share", { metadata: { kind: "export_image", rooms: n } });
-      showToast(n ? `Đã tải ảnh ${n} phòng trống` : "Hiện chưa có phòng trống để xuất ảnh");
+      const changed = n !== exportCount ? `Danh sách đã đổi từ ${exportCount} còn ${n} phòng. ` : '';
+      showToast(changed + (n ? `Đã tải ảnh ${n} phòng trống, sắp trống và pass` : "Hiện chưa có phòng để xuất ảnh"));
     } catch {
       showToast("Chưa xác minh được danh sách mới nhất để tạo ảnh. Vui lòng thử lại.");
     } finally {
@@ -319,7 +340,7 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
                 disabled={exporting}
                 title="Tải ảnh danh sách phòng trống"
               >
-                <Icon.Download /><span>{exporting ? "Đang tạo…" : "Tải ảnh"}</span>
+                <Icon.Download /><span>{exporting ? "Đang tạo…" : `Tải ảnh tất cả ${exportCount} phòng`}</span>
               </button>
               <div className="live"><i className="dot" />Live · {hh}</div>
             </div>
@@ -343,22 +364,28 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
             ))}
           </div>
 
-          <div className="sel-lbl">Tòa nhà</div>
+          <div className="sel-lbl">Tòa nhà · Tổng trước khi lọc giá</div>
           <div className="props" ref={propsRef}>
             <button className={"prop-chip" + (isOverview ? " on" : "")} onClick={() => selectBuilding(OVERVIEW)}>
               <span className="pc-name">Tổng hợp</span>
-              <span className="pc-meta">{visibleBuildings.length} tòa · {totalFree} trống</span>
+              <span className="pc-meta">{visibleBuildings.length} tòa · {totalFree} đang chào</span>
             </button>
             {visibleBuildings.map((p) => (
               <button key={p.id} className={"prop-chip" + (p.id === propId ? " on" : "")} onClick={() => selectBuilding(p.id)}>
                 <span className="pc-name">{p.name}</span>
-                <span className="pc-meta">{p.area} · {p.freeCount} trống</span>
+                <span className="pc-meta">{p.area} · {p.freeCount} đang chào</span>
               </button>
             ))}
           </div>
 
           <div className="sel-lbl">Khoảng giá</div>
           <FilterBar band={band} setBand={pickBand} />
+          <div className="filtered-summary" aria-live="polite">
+            <strong>Theo bộ lọc · {filteredTotal} đang chào</strong>
+            {' · '}{filteredCounts.ready} trống sẵn · {filteredCounts.soon} sắp trống · {filteredCounts.pass} pass
+            {filteredCounts.preparing > 0 && <> · {filteredCounts.preparing} đang chuẩn bị</>}
+            {filteredCounts.confirm > 0 && <> · {filteredCounts.confirm} cần xác nhận ngày trống</>}
+          </div>
         </div>
 
         <div className="scroll">

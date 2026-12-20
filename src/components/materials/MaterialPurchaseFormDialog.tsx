@@ -12,8 +12,7 @@ import {
   useUpdateMaterialPurchase,
   type MaterialPurchaseWithItems,
 } from '@/hooks/useMaterialPurchases';
-import { supabase } from '@/integrations/supabase/client';
-import { useQuery } from '@tanstack/react-query';
+import { useSuppliersList, supplierUnavailable, historicalSupplierLabel } from '@/hooks/useSuppliersList';
 import { todayISO } from '@/lib/collect';
 import { validateMaterialUsageRows } from '@/lib/materialUsageValidation';
 import { focusFirstError } from '@/lib/formErrors';
@@ -44,29 +43,11 @@ const newRow = (): ItemRow => ({
 const NONE = '__none__';
 const NEW_DRAFT = '__new__';
 
-function useSuppliersList() {
-  return useQuery({
-    queryKey: ['suppliers', 'simple'],
-    queryFn: async (): Promise<{ id: string; name: string }[]> => {
-      // hermes-parity:begin w2d-suppliers — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
-      const { data, error } = await supabase
-        .from('suppliers' as any)
-        .select('id,name')
-        .is('deleted_at', null)
-        .order('name');
-      // hermes-parity:end w2d-suppliers
-      if (error) throw error;
-      if (!Array.isArray(data)) throw new Error('Chưa xác nhận được danh sách nhà cung cấp. Tải lại để kiểm tra.');
-      return (data ?? []) as unknown as { id: string; name: string }[];
-    },
-  });
-}
-
 export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing }: Props) {
   const root=useRef<HTMLDivElement|null>(null);
   const createMut = useCreateMaterialPurchase();
   const updateMut = useUpdateMaterialPurchase();
-  const suppliersQuery = useSuppliersList();
+  const suppliersQuery = useSuppliersList(open);
   const suppliers = suppliersQuery.data ?? [];
 
   const [purchaseDate, setPurchaseDate] = useState(() => todayISO());
@@ -139,7 +120,11 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
       void focusFirstError(rowErrors, { root: document.querySelector<HTMLElement>('[role="dialog"]'), order: ['purchase_date', 'materials'] });
       return;
     }
-    if (suppliersQuery.isPending || suppliersQuery.isError) { setRootError('Chưa tải được nhà cung cấp. Tải lại trước khi lưu phiếu nhập.'); return; }
+    if (suppliersQuery.isPending || suppliersQuery.isFetching || suppliersQuery.isError) { setRootError('Chưa tải được nhà cung cấp. Tải lại trước khi lưu phiếu nhập.'); return; }
+    if (supplierId !== NONE && supplierUnavailable(suppliers, supplierId, editing?.supplier_id)) {
+      setRootError('Nhà cung cấp không còn trong danh sách. Hãy chọn lại hoặc bỏ chọn.');
+      return;
+    }
     setErrors({}); setRootError(''); setSaving(true);
     const payload = { purchase_date: purchaseDate, supplier_id: supplierId === NONE ? null : supplierId, notes: notes.trim() || null,
       items: items.map(row => ({ material_id: row.material_id!, quantity: Number(row.quantity), unit_price: Number(row.unit_price) })) };
@@ -175,7 +160,7 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
               <Label>Nhà cung cấp</Label>
               <Select value={supplierId} onValueChange={setSupplierId}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Không chọn" />
+                  <SelectValue placeholder="Không chọn">{historicalSupplierLabel(suppliers, supplierId, editing?.supplier_id ?? null, editing?.supplier)}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NONE}>— Không chọn —</SelectItem>
@@ -288,7 +273,7 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
             Huỷ
           </Button>
-          <Button type="button" onClick={onSubmit} disabled={isSubmitting || suppliersQuery.isPending || suppliersQuery.isError}>
+          <Button type="button" onClick={onSubmit} disabled={isSubmitting || suppliersQuery.isPending || suppliersQuery.isFetching || suppliersQuery.isError}>
             {isSubmitting ? 'Đang lưu…' : isEditing ? 'Cập nhật' : 'Tạo phiếu nhập'}
           </Button>
         </DialogFooter>

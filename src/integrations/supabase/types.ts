@@ -32310,6 +32310,17 @@ export type Database = {
         }
         Returns: Json
       }
+      staff_period_review_set_v2: {
+        Args: {
+          p_from: string
+          p_note: string
+          p_org: string
+          p_rating: string
+          p_to: string
+          p_user: string
+        }
+        Returns: Json
+      }
       start_inspection: {
         Args: {
           p_accuracy_m?: number

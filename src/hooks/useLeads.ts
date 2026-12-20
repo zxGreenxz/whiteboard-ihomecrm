@@ -61,6 +61,7 @@ export const useLeads = (filters?: {
               )
             )
           `)
+          .is("deleted_at", null)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false });
 
@@ -79,7 +80,7 @@ export const useLeads = (filters?: {
         throw new Error("Không tải được danh sách khách hẹn. Hãy thử lại.");
       }
 
-      return rows;
+      return rows.filter(lead => !lead.deleted_at);
     },
   });
 };
@@ -106,7 +107,7 @@ export const useLead = (id: string) => {
             )
           )
         `)
-        .eq("id", id)
+        .eq("id", id).is("deleted_at", null)
         .single();
 
       if (error) {
@@ -114,7 +115,7 @@ export const useLead = (id: string) => {
         throw error;
       }
 
-      if(!data || data.id!==id) throw new Error('Chưa xác nhận được thông tin khách hẹn. Tải lại trước khi chỉnh sửa.');
+      if(!data || data.id!==id || data.deleted_at) throw new Error('Chưa xác nhận được thông tin khách hẹn. Tải lại trước khi chỉnh sửa.');
       return data as LeadWithRelations;
     },
     enabled: !!id,
@@ -191,7 +192,7 @@ export const useUpdateLead = () => {
         const { data: lead, error } = await supabase
           .from("leads")
           .update(data)
-          .eq("id", id)
+          .eq("id", id).is("deleted_at", null)
           .select()
           .single();
 
@@ -266,18 +267,18 @@ export const useConvertLeadToDeposit = (options: { silent?: boolean } = {}) => {
       const { data: lead, error: leadError } = await supabase
         .from("leads")
         .select("*")
-        .eq("id", leadId)
+        .eq("id", leadId).is("deleted_at", null)
         .single();
 
       if (leadError) throw leadError;
 
-      if(!lead || lead.id!==leadId) throw new FinancialWorkflowError('Chưa xác nhận được khách hẹn cần chuyển. Tải lại thông tin trước khi tiếp tục.','failure',[]);
+      if(!lead || lead.id!==leadId || lead.deleted_at) throw new FinancialWorkflowError('Chưa xác nhận được khách hẹn cần chuyển. Tải lại thông tin trước khi tiếp tục.','failure',[]);
       if(lead.status==='CONVERTED') return {lead};
       // Mark lead as converted
       const { data: converted, error: updateError } = await supabase
         .from("leads")
-        .update({ status: "CONVERTED" as any })
-        .eq("id", leadId).select().single();
+        .update({ status: "CONVERTED" })
+        .eq("id", leadId).is("deleted_at", null).select().single();
 
       if (updateError) throw updateError;
 
@@ -297,3 +298,25 @@ export const useConvertLeadToDeposit = (options: { silent?: boolean } = {}) => {
     },
   });
 };
+
+// Chỉ dùng khóa liên kết do writer cấp. Trạng thái tư vấn và số điện thoại
+// không chứng minh có tiền vào sổ.
+export function useLeadDepositReceipt(leadId: string) {
+  const { selectedOrganizationId: org } = useOrganization();
+  return useQuery({
+    queryKey: ["lead-receipt", org, leadId],
+    enabled: !!org && !!leadId,
+    staleTime: 0,
+    queryFn: async () => {
+      if (!org) throw new Error("Chưa chọn tổ chức.");
+      const { getLeadDepositIncomeId } = await import("@/lib/depositIncomeRpc");
+      const id = await getLeadDepositIncomeId(org, leadId);
+      if (!id) return null;
+      const { data, error } = await supabase.from("income_expenses")
+        .select("id, code, approval_status, deleted_at").eq("id", id).eq("organization_id", org).single();
+      if (error) throw error;
+      if (!data || data.id !== id) throw new Error("Chưa đọc được phiếu cọc.");
+      return data;
+    },
+  });
+}

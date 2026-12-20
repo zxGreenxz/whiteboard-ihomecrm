@@ -19,19 +19,26 @@ const tabs: Record<string, string> = {
 function Page({ org, me }: { org: string; me: string }) {
   const [params, setParams] = useSearchParams(),
     client = useQueryClient();
-  const [day, pick] = useState(vnToday),
-    [person, choose] = useState(me),
-    [msg, report] = useState(""),
+  const day = params.get("day") || vnToday();
+  const person = params.get("person") || me;
+  const wrongOrg = !!params.get("org") && params.get("org") !== org;
+  const [msg, report] = useState(""),
     [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const query = useQuery({
     queryKey: ["work-book", org, me, person, day],
-    queryFn: async () =>
-      workBook.parse(await workRPC("work_book_v1", { p_org: org, p_day: day, p_user: person })),
+    enabled: !wrongOrg,
+    queryFn: async () => {
+      const result = workBook.parse(await workRPC("work_book_v1", { p_org: org, p_day: day, p_user: person }));
+      if (result.day !== day || result.person !== person || (person !== me && !result.owner)) {
+        throw new Error("Sai ngày hoặc người xem");
+      }
+      return result;
+    },
     retry: false,
     refetchInterval: 180000,
   });
-  const b = query.data;
+  const b = wrongOrg ? undefined : query.data;
   const reload = () => {
     for (const key of [
       "work-book",
@@ -43,14 +50,11 @@ function Page({ org, me }: { org: string; me: string }) {
     ])
       void client.invalidateQueries({ queryKey: [key] });
   };
-  const change = (tab: string) => {
-    setParams({ tab }, { replace: true });
+  const change = (tab: string, date = day, employee = person) => {
+    setParams({ tab, day: date, person: employee, org }, { replace: true });
     report("");
   };
-  const select = (id: string) => {
-    choose(id);
-    change("tasks");
-  };
+  const select = (id: string) => change("tasks", day, id);
   const run = async (message: string, fn: () => Promise<unknown>) => {
     if (pending.current || (message && !window.confirm(message))) return;
     pending.current = true;
@@ -75,13 +79,15 @@ function Page({ org, me }: { org: string; me: string }) {
     tab = nav.find((k) => k === params.get("tab")) ?? "tasks";
   const loading = (
     <div className="rounded-xl bg-white p-4">
-      {query.isError ? (
+      {wrongOrg ? (
+        <p role="alert">Thông báo thuộc công ty khác. Hãy chọn đúng công ty để mở sổ ngày.</p>
+      ) : query.isError ? (
         <>
           <p role="alert">Chưa mở được sổ ngày. Kiểm tra quyền xem hoặc thử lại.</p>
           <button className={btn} onClick={() => void query.refetch()}>
             Thử lại
           </button>{" "}
-          <button className={btn} onClick={() => select(me)}>
+          <button className={btn} onClick={() => change("tasks", vnToday(), me)}>
             Về sổ của tôi
           </button>
         </>
@@ -129,8 +135,7 @@ function Page({ org, me }: { org: string; me: string }) {
               value={day}
               onChange={(e) => {
                 if (e.target.value && e.target.value <= vnToday()) {
-                  pick(e.target.value);
-                  report("");
+                  change(tab, e.target.value);
                 }
               }}
             />
@@ -189,10 +194,7 @@ function Page({ org, me }: { org: string; me: string }) {
                 {tab === "scores" && (
                   <BookScores
                     c={c}
-                    see={(d) => {
-                      pick(d);
-                      change("timeline");
-                    }}
+                    see={(d, id, target) => change(target ?? "timeline", d, id)}
                   />
                 )}
                 {tab === "crews" && <CrewSection c={c} />}

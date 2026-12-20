@@ -26,9 +26,6 @@ export default function ZaloContactInfo({ conv }: { conv: ZaloConversation }) {
           <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid hsl(210 20% 94%)', fontSize: 12.5, color: 'hsl(160 30% 22%)', lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>{p.desc}</div>
         ) : null}
       </InfoCard>
-      <div style={{ fontSize: 11.5, color: 'hsl(210 10% 55%)', textAlign: 'center', lineHeight: 1.5 }}>
-        Liên kết hồ sơ CRM (khách trọ / lead / môi giới) sẽ bổ sung sau để hiện hợp đồng, công nợ…
-      </div>
     </div>
   );
 }

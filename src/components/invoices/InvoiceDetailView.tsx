@@ -599,7 +599,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
                   onClick={() => setPaymentDialogOpen(true)}
                 >
                   <DollarSign className="mr-2 h-4 w-4" />
-                  {payIsRefund ? 'Hoàn trả khách' : 'Ghi nhận thanh toán'}
+                  {payIsRefund ? (paid > 0 ? 'Hoàn trả khách' : 'Đối chiếu khoản hoàn') : 'Ghi nhận thanh toán'}
                 </Button>
               )}
 

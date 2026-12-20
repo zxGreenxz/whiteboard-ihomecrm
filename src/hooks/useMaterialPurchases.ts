@@ -1,3 +1,4 @@
+import { inventoryHistory } from '@/lib/inventoryHistory';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -25,14 +26,18 @@ export const useMaterialPurchases = (filters: { from?: string; to?: string } = {
   queryKey: [...KEY, 'list', filters],
   queryFn: async (): Promise<MaterialPurchaseWithItems[]> => {
     // hermes-parity:begin w2c-material-purchases — Hermes chép vùng này (public.materials_purchases_v1)
-    let q = supabase.from('material_purchases' as any).select('*, supplier:suppliers(id,name), items:material_purchase_items(*, material:materials(id,name,unit))').order('purchase_date', { ascending: false }).order('created_at', { ascending: false });
-    if (filters.from) q = q.gte('purchase_date', filters.from);
-    if (filters.to) q = q.lte('purchase_date', filters.to);
+    const rows = await inventoryHistory<MaterialPurchaseWithItems>('danh sách phiếu nhập', (from, to) => {
+      let q = supabase.from('material_purchases')
+        .select('*, supplier:suppliers(id,name), items:material_purchase_items(*, material:materials(id,name,unit))')
+        .order('purchase_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true });
+      if (filters.from) q = q.gte('purchase_date', filters.from);
+      if (filters.to) q = q.lte('purchase_date', filters.to);
+      return q.range(from, to);
+    });
     // hermes-parity:end w2c-material-purchases
-    const { data, error } = await q;
-    if (error) throw error;
-    if (!Array.isArray(data)) throw new Error('Chưa xác nhận được danh sách phiếu nhập. Tải lại để kiểm tra.');
-    return data as unknown as MaterialPurchaseWithItems[];
+    return rows;
   },
 });
 export const useCreateMaterialPurchase = () => {

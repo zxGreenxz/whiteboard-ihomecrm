@@ -50,6 +50,9 @@ describe('Thu tiền remains assigned while operations become company-wide', () 
     const hook = renderHook(() => useThuTienInvoices('2026-11'), { wrapper: wrapper() });
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
     expect(mock.eq).toHaveBeenCalledWith('organization_id', 'org-a');
+    const read = mock.from.mock.results.at(-1)?.value;
+    expect(read.neq).toHaveBeenCalledWith('status', 'DRAFT');
+    expect(read.neq).toHaveBeenCalledWith('status', 'CANCELLED');
     expect(mock.in).toHaveBeenCalledWith('building_id', ['a']);
   });
   it('does not issue an unbounded request while permissions are loading or empty', async () => {
