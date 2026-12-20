@@ -927,6 +927,86 @@ test('10 ảnh phòng, làm sáng 5 ảnh đầu trước hoặc sau ACK, chỉ 
   }
 });
 
+// Zalo PC marks the copied images as forwards. The only instruction is the
+// sender's subsequent text, never the caption or the embedded reference.
+async function pcAlbum(f, { count = 7, change } = {}) {
+  for (let i = 0; i < count; i++) {
+    const params = { group_layout_id: 991, is_group_layout: 1, id_in_group: count - 1 - i, total_item_in_group: count };
+    const m = photo(f, 'frame' + i, { layout: 991, url: photoUrl(i),
+      extra: { reference: { type: 3, data: '{"msg":"Làm sáng ảnh số 1"}' } } });
+    change?.(m.data, params, i);
+    m.data.content.params = JSON.stringify(params);
+    await f.session.capture(m);
+    f.advance(2);
+  }
+  await f.flush();
+}
+
+test('Zalo PC: seven forwarded photos need a separate direct follow-up before or after ACK', async t => {
+  for (const afterAck of [false, true]) {
+    const f = await lightFixture(t);
+    await pcAlbum(f);
+    if (afterAck) {
+      f.advance(31000);
+      const { event } = (await f.receive()).data;
+      assert.equal(event.media.length, 7);
+      assert.equal(event.statementAlbum, undefined);
+      assert.match(event.text, /Tin forward/);
+      await f.ack(event.id);
+    } else f.advance(4000);
+    const request = text(f, '299', 'làm sáng đẹp ảnh tự nhiên không thay đổi chi tiết');
+    await f.session.capture(request);
+    await f.consume();
+    await f.session.capture(request);
+    await f.consume();
+    assert.deepEqual(f.input, [647, 646, 645, 644, 643, 642, 641]);
+    assert.equal(f.sent.length, 1);
+    assert.equal(f.sent[0].to, channel.pairedUid);
+    assert.equal(f.sent[0].payload.attachments.length, 7);
+    assert.equal(f.outbound()[0].messageId, '807');
+  }
+});
+
+test('Zalo PC: copies cannot grant authorisation from captions or mixed, incomplete or stale albums', async t => {
+  for (const mode of ['caption', 'textFirst', 'forwardedCommand', 'quote', 'mixed', 'missing', 'position', 'reset', 'stale']) {
+    const f = await lightFixture(t);
+    const ask = text(f,'299','làm sáng ảnh');
+    if (mode === 'textFirst') await f.session.capture(ask);
+    await pcAlbum(f, { count: 2, change(data, params, i) {
+      if (mode === 'caption') data.content.title = 'làm sáng ảnh';
+      if (mode === 'quote') data.quote = { ownerId: '333' };
+      if (mode === 'mixed' && i === 0) delete data.reference;
+      if (mode === 'missing') params.total_item_in_group = 3;
+      if (mode === 'position') params.id_in_group = 1;
+    } });
+    if (mode === 'reset') {
+      await f.session.capture(text(f,'reset','/reset'));
+      await f.receive();
+    }
+    if (mode === 'stale') f.advance(121000);
+    if (mode === 'forwardedCommand') ask.data.reference = { type: 3 };
+    if (!['caption', 'textFirst'].includes(mode)) await f.session.capture(ask);
+    f.advance(31000);
+    await f.receive();
+    await f.flush();
+    assert.equal(f.input.length, 0, mode);
+    assert.equal(f.sent.some(row => row.payload.attachments), false, mode);
+  }
+});
+
+test('Zalo PC: forwarded album still cannot be used as a CRM statement', async t => {
+  const orders = [];
+  const f = await lightFixture(t, { registerStatementOrder: async () => { orders.push(true); } });
+  await pcAlbum(f, { count: 2 });
+  await f.session.capture(text(f, 'order', intentLine));
+  f.advance(4000);
+  const { event } = (await f.receive()).data;
+  assert.equal(event.statementOrderId, undefined);
+  assert.equal(event.statementReason, 'forwarded');
+  assert.deepEqual(orders, []);
+  assert.equal(f.sent.length, 0);
+});
+
 test('Làm sáng tự nhiên cả album bảy ảnh sau khi nhận, chỉ trả bản sao một lần cho người gửi', async t => {
   const f = await lightFixture(t);
   await twoPhotos(f, i => albumFrame('999', i, 7), { count: 7 });

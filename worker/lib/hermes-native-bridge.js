@@ -268,7 +268,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   }
   const pendingPhotos = entry => [...entry.items, ...[...entry.delivered.values()].map(({ item }) => item), ...(entry.roomJob?.item ? [entry.roomJob.item] : [])]
     .reduce((count, item) => count + (item.photos ? item.photos.filter(photo => photo.state !== 'error').length : 0), 0);
-  function capturePhoto(entry, data, part, forwarded, source, session, seq) {
+  function capturePhoto(entry, data, part, forwarded, source, session, seq, copied) {
     if (!accepts(entry, 'photo')) { fault('native_photo_dropped:not_declared'); return; }
     const content = own(data, 'content');
     const params = parsed(own(content, 'params'));
@@ -317,6 +317,10 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     if (text) group.caption.push(text);
     const photo = { ...part, state: 'loading', sourceNote: forwarded ? sourceLabel(source, group.photos.length) : null,
       layout: key, idInGroup: position, declaredTotal, arrivedAt: at, seq,
+      // PC forwards the current photo with snake_case counters. Keep these
+      // hints local to brightness processing, never change statement evidence.
+      roomCopy: copied && (rawTitle == null || typeof rawTitle === 'string' && !rawTitle.trim()),
+      roomPosition: counter(own(params, 'id_in_group')), roomTotal: counter(own(params, 'total_item_in_group')),
       directCaption: forwarded ? null : typeof rawTitle === 'string' ? rawTitle : '', session };
     const busy = pendingPhotos(entry) >= limits.photosPerChannel;
     group.photos.push(photo);
@@ -579,7 +583,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         const typedSeq = taken.length ? seqOf(entry, taken[0]) : null;
         const ordered = !taken.length || (leading.length ? typedSeq < Math.min(...seqs) : typedSeq > Math.max(...seqs));
         const rows = together && !item.statementReset && now() - item.lastAt <= roomTTL &&
-          ordered && (!taken.length || Math.abs(taken[0].sentAt - item.startedAt) <= roomTTL) ? roomAlbum(item, source, limits) : null;
+          ordered && (!taken.length || Math.abs(taken[0].sentAt - item.startedAt) <= roomTTL)
+          ? roomAlbum(item, source, limits, { allowCopies: !leading.length && texts.length === 1 }) : null;
         return handleRoom(entry, event.id, item, rows, selection, source, Math.max(...seqs, typedSeq ?? 0));
       }
     }
@@ -593,7 +598,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     if (!wanted) {
       if (missed) markNotIssued(event, missed.reason, { photos: photos.length, path: 'reply', merged: 'yes' });
       const photosOnly = !texts.length && !leading.length && !withCaption.length;
-      if (photosOnly && together && roomAlbum(item, source, limits)) entry.delivered.get(event.id).keepRoom = true;
+      if (photosOnly && together && roomAlbum(item, source, limits, { allowCopies: true })) entry.delivered.get(event.id).keepRoom = true;
       // Nhóm ảnh đủ tư cách giao một mình: adapter ghi mã ảnh lúc ACK (bằng chứng v3) để lệnh gõ sau / Trả lời dùng MỘT lần.
       if (photosOnly && !issue && (source.registerStatementOrder || source.registerStatementDraft)) {
         event.statementAlbum = true;
@@ -664,7 +669,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       const item = entry.room;
       entry.room = null;
       const rows = item && now() - item.lastAt <= roomTTL && photosBefore(entry, next, source) &&
-        adjacent(entry, Math.max(...item.photos.map(p => p.seq)), seq) ? roomAlbum(item, source, limits) : null;
+        adjacent(entry, Math.max(...item.photos.map(p => p.seq)), seq) ? roomAlbum(item, source, limits, { allowCopies: true }) : null;
       return handleRoom(entry, next.id, item, rows, selection, source, seq);
     }
     // Ảnh đã ACK. Nếu tin tiếp theo (vd kỳ hoặc "chỉ xem trước") còn chờ, không cấp
@@ -963,7 +968,13 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
             if (admitted === 'queued' && consentCandidate) await confirmPreview(entry, source, { id, messageId, sentAt, content, observedAt }, consentCandidate);
           } else if (msgType === 'chat.voice' && channel.profile === 'owner' && transcribeOwnerVoice && !forwarded && !quoted) {
             await captureVoice(entry, { id, messageId, sentAt }, own(own(data, 'content'), 'href'), source, seq);
-          } else if (kind === 'photo') capturePhoto(entry, data, { id, messageId, sentAt }, forwarded || quoted, sourceRef, source, seq);
+          } else if (kind === 'photo') {
+            // Only the current attachment is eligible. An actual quote, or a
+            // generic forward flag without a typed reference, is not enough.
+            const copied = [3, '3'].includes(own(parsed(own(data, 'reference')), 'type')) &&
+              !flagged(data, ['quote', 'decorLog']) && !flagged(event, QUOTES);
+            capturePhoto(entry, data, { id, messageId, sentAt }, forwarded || quoted, sourceRef, source, seq, copied);
+          }
           else if (kind === 'notice') captureNotice(entry, NOTICES.get(msgType), { id, messageId, sentAt }, seq, own(data, 'content'), source);
           // Stickers and unknown kinds are swallowed: still never CRM inbox.
           return true;

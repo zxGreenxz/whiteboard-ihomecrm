@@ -3,28 +3,36 @@ import { providerTextReceipt } from './hermes-native-receipt.js';
 
 // A missing frame, another sender/session, or a second album must never shift
 // the meaning of "ảnh số 3". Without frame numbers use direct arrival order.
-export function roomAlbum(item, source, limits) {
+export function roomAlbum(item, source, limits, { allowCopies = false } = {}) {
   const rows = item.photos;
   if (!source || !rows?.length || rows.length > 10 || item.statementFrameConflict || item.statementOverflow ||
       item.statementReset || item.statementSplit || new Set(rows.map(p => p.layout).filter(Boolean)).size > 1) return null;
+  // A forwarded album is data only. Never accept a mixed group or let
+  // the original caption issue an instruction on behalf of this user.
+  const copies = rows.some(row => row.sourceNote !== null);
+  if (copies && (!allowCopies || !rows.every(row => row.roomCopy && row.sourceNote !== null &&
+      (rows.length === 1 || row.layout)))) return null;
   for (const [i, row] of rows.entries()) {
-    if (row.session !== source || row.sourceNote !== null || typeof row.directCaption !== 'string' ||
-        row.state !== 'ready' || !row.bytes || row.declaredTotal.some(n => n >= 2 && n !== rows.length)) return null;
+    if (row.session !== source || (!copies && typeof row.directCaption !== 'string') ||
+        row.state !== 'ready' || !row.bytes || row.declaredTotal.some(n => n >= 2 && n !== rows.length) ||
+        (row.roomTotal >= 2 && row.roomTotal !== rows.length) ||
+        (row.roomPosition != null && row.idInGroup !== null && row.roomPosition !== row.idInGroup)) return null;
     if (i) {
       const last = rows[i - 1];
       const gap = row.layout && row.layout === last.layout ? limits.waitMs : limits.settleMs;
       if (Math.abs(row.sentAt - last.sentAt) > gap || Math.abs(row.arrivedAt - last.arrivedAt) > gap) return null;
     }
   }
-  if (rows.every(row => row.idInGroup === null)) return rows;
-  if (rows.some(row => row.idInGroup === null)) return null;
-  const ordered = [...rows].sort((a, b) => a.idInGroup - b.idInGroup);
-  const first = ordered[0].idInGroup;
-  return first <= 1 && ordered.every((row, i) => row.idInGroup === first + i) ? ordered : null;
+  const position = row => row.idInGroup ?? row.roomPosition;
+  if (rows.every(row => position(row) == null)) return rows;
+  if (rows.some(row => position(row) == null)) return null;
+  const ordered = [...rows].sort((a, b) => position(a) - position(b));
+  const first = position(ordered[0]);
+  return first <= 1 && ordered.every((row, i) => position(row) === first + i) ? ordered : null;
 }
 
 export async function roomReply(rows, command, brighten, current) {
-  if (!rows) return { text: 'Em chưa có đủ ảnh cùng một lượt để làm sáng. Anh gửi trực tiếp tối đa 10 ảnh cùng lúc, kèm chú thích “Làm sáng ảnh” nhé.' };
+  if (!rows) return { text: 'Em chưa xác định được trọn bộ ảnh cần chỉnh. Anh gửi lại tối đa 10 ảnh cùng lúc, rồi nhắn riêng “Làm sáng ảnh” ngay sau đó nhé.' };
   const indices = command.indices ?? Array.from({ length: command.count ?? rows.length }, (_, i) => i + 1);
   if (indices.some(n => n > rows.length)) return { text: `Em chỉ nhận được ${rows.length} ảnh. Anh gửi lại đủ ảnh kèm yêu cầu làm sáng nhé.` };
   const attachments = [];
