@@ -1130,7 +1130,7 @@
       ]
     },
     "supabase/migrations/20261220051031_hermes_my_day_v1.sql": {
-      "sha256": "5f3847fe3f55d3211b051c626aef7f1e7f1f9aca3026729cd9a63ce058c77193",
+      "sha256": "d28b50ec85005ba10dea0401f8cdbc17392054b41a4207a1f56808ad98139c0e",
       "missingObjects": [
         "function:app_private.hermes_day_access_v1",
         "function:app_private.hermes_day_rows_v1",
@@ -1141,7 +1141,7 @@
       "bangChung": [
         {
           "duong_dan": "supabase/migrations/20261220051031_hermes_my_day_v1.sql",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_day_access_v1(p_binding jsonb, p_target uuid, p_staff boolean, p_caller text)"
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.hermes_day_access_v1(p_binding jsonb, p_target uuid, p_input jsonb, p_caller text)"
         },
         {
           "duong_dan": "supabase/migrations/20261220051031_hermes_my_day_v1.sql",

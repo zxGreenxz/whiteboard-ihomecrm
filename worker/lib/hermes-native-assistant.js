@@ -10,9 +10,10 @@ const titleOk = s => typeof s === 'string' && s.trim().length && s.length <= 120
 const fields = (v, names) => Object.keys(v).every(k => names.includes(k));
 export function validOperation(v) {
   if (!v || Object.getPrototypeOf(v) !== Object.prototype) return false;
-  if (v.action === 'read') return fields(v, ['action','ref','offset']) && typeof v.ref === 'string' && refPattern.test(v.ref) &&
+  if (v.action === 'read') return fields(v, ['action','ref','offset','page']) && typeof v.ref === 'string' && refPattern.test(v.ref) &&
+    (v.page === undefined || (!v.offset && Number.isInteger(v.page) && v.page >= 1 && v.page <= 150)) &&
     (v.offset === undefined || Number.isInteger(v.offset) && v.offset >= 0 && v.offset < 500000);
-  if (v.action === 'image') return fields(v,['action','prompt']) && typeof v.prompt === 'string' && v.prompt.trim().length > 0 && v.prompt.length <= 4000;
+  if (v.action === 'image') return fields(v,['action','prompt']) && (v.prompt === undefined || typeof v.prompt === 'string' && v.prompt.length <= 4000);
   if (v.action === 'card') return fields(v,['action','title','rows']) && titleOk(v.title) && Array.isArray(v.rows);
   if (!formats.includes(v.format) || !titleOk(v.title)) return false;
   if (v.action === 'convert') return fields(v,['action','ref','format','title']) && typeof v.ref === 'string' && refPattern.test(v.ref);
@@ -58,6 +59,22 @@ export async function generateImage(prompt, { request = fetch, key = process.env
   return { status: 'ready', data: stripImageMetadata(bytes), width, height };
 }
 
+// Image prompts only come from a direct, explicit command, never an AI rewrite,
+// a reference to CRM data or text extracted from an uploaded document.
+export function imageCommand(event) {
+  if (event.notice || event.media || typeof event.text !== 'string') return null;
+  const prompt = event.text.normalize('NFC').trim();
+  if (prompt.length > 4000 || !/^(?:(?:hermes|bot)[, ]+)?(?:hãy |giúp tôi |làm ơn )?(?:vẽ|ve|tạo (?:một )?(?:bức )?(?:ảnh|tranh|hình)|tạo cho (?:tôi|mình) (?:một )?(?:ảnh|tranh|hình)|\/image|draw|generate an image)[\s:]+[^\s:]/iu.test(prompt)) return null;
+  return prompt;
+}
+export function codexImage(png) {
+  if (typeof png !== 'string' || png.length > 4 * Math.ceil(limit/3)) throw new Error('invalid_image');
+  const raw = Buffer.from(png,'base64');
+  const { extension,width,height } = imageDetails(raw);
+  if (extension !== 'png' || !width || !height || width > 4096 || height > 4096 || raw.length > limit ||
+      raw.toString('base64') !== png) throw new Error('invalid_image');
+  return { status:'ready',data:stripImageMetadata(raw),width,height };
+}
 // Object identities are live channel/session instances, never caller-supplied profile IDs.
 export function createAssistant({ now = Date.now, fetchMedia, convert = officeJob, image = generateImage } = {}) {
   const files = new WeakMap(), attempts = new WeakMap();

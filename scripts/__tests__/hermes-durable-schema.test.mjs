@@ -1006,7 +1006,7 @@ function securityContract(sql = all, registry = functions) {
       // R2d (20261021063452): the fast reader's DEFINER count, reachable only through its bound OID (no app_private USAGE).
       'app_private.hermes_customers_without_contract_v1(uuid,uuid[],uuid[])',
       // Shared write foundation: SQL-standard INVOKER wrappers bind these app_private OIDs at creation (no app_private USAGE).
-      'app_private.hermes_day_access_v1(jsonb,uuid,boolean,text)', 'app_private.hermes_day_rows_v1(uuid,text,jsonb)',
+      'app_private.hermes_day_access_v1(jsonb,uuid,jsonb,text)', 'app_private.hermes_day_rows_v1(uuid,text,jsonb)',
       'public.hermes_my_day_v1(jsonb,text,jsonb)',
       'app_private.hermes_web_action_step_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',
       'public.hermes_web_action_v1(jsonb,text,text,uuid,jsonb,jsonb,text)',

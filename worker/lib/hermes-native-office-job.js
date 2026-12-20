@@ -15,7 +15,12 @@ process.once('message', async ({ input, operation }) => {
       source = { text };
     } else if (input) {
       const { extract } = await import('./hermes-native-office-reader.js');
-      source = await extract(input.format, input.data);
+      source = await extract(input.format, input.data, operation.page);
+      if (source.batch) {
+        if (operation.offset) throw new Error();
+        process.send({ status:'scan_pages', ...source });
+        return;
+      }
     }
     if (operation.action === 'read') {
       const start = operation.offset ?? 0, end = start + 8000;

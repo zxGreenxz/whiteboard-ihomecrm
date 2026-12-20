@@ -169,7 +169,7 @@ for(const spec of [
  {
   name:'public.hermes_my_day_v1',
   sourcePath:'supabase/migrations/20261220051031_hermes_my_day_v1.sql',
-  statementSha256:'46651c8a4bcc9b2efc9fe680460f9a830a285913b81def0cd85df4ac73f2ac20',
+  statementSha256:'d90f24b19262854995801f5cae5d3a65e9d9403b0e93f7bd3f71391acb891e74',
  },
 ])addExternal(spec);
 const sqlStandard=new Map([...standard,...externalStandard]);

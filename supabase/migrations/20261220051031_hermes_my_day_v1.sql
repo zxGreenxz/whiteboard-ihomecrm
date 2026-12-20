@@ -1,11 +1,14 @@
 -- Hôm nay: reuse the seven-field private read admission and the web reader of
 -- each section. No generic RPC forwarding. The outer function retains RLS.
-CREATE OR REPLACE FUNCTION app_private.hermes_day_access_v1(p_binding jsonb, p_target uuid, p_staff boolean, p_caller text)
+CREATE OR REPLACE FUNCTION app_private.hermes_day_access_v1(p_binding jsonb, p_target uuid, p_input jsonb, p_caller text)
 RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   me uuid := auth.uid();
   gate jsonb;
   org uuid;
+  section text := p_input->>'section';
+  day_key date;
+  month_key date;
 BEGIN
   IF me IS NULL OR p_caller IS DISTINCT FROM 'authenticated' OR p_target IS NULL THEN RAISE insufficient_privilege; END IF;
   gate := app_private.hermes_w2_scope_v1(p_binding,'report',
@@ -23,16 +26,37 @@ BEGIN
     OR NOT coalesce(app_private.org_active_member_v1(org,p_target),false)
     OR (p_target<>me AND NOT coalesce(app_private.ie_actor_is_company_owner_v1(org,me),false))
   THEN RAISE insufficient_privilege; END IF;
-  IF p_staff IS TRUE THEN
+  IF section IN ('overview','route','journey','gps','calendar') THEN
     IF NOT coalesce(app_private.staff_day_can_view_v1(p_target),false)
        OR app_private.v5_salary_org_of_user_v1(p_target) IS DISTINCT FROM org THEN RAISE insufficient_privilege; END IF;
+  END IF;
+  -- The older attendance helpers aggregate by person, even after a company change.
+  -- Check the full period as the definer so RLS cannot hide a conflicting row.
+  day_key := coalesce((p_input->>'date')::date,public.org_today_v1(org));
+  month_key := date_trunc('month',day_key)::date;
+  IF NOT isfinite(day_key) OR day_key > public.org_today_v1(org) THEN RAISE invalid_parameter_value; END IF;
+  IF section IN ('overview','calendar','journey') AND EXISTS (
+    SELECT FROM public.salary_attendance_day a WHERE a.user_id=p_target
+      AND a.work_date BETWEEN CASE WHEN section='journey' THEN day_key ELSE month_key END
+        AND CASE WHEN section='journey' THEN day_key ELSE (month_key+interval '1 month - 1 day')::date END
+      AND a.organization_id IS DISTINCT FROM org
+  ) THEN RAISE insufficient_privilege; END IF;
+  IF section='overview' AND EXISTS (SELECT FROM public.salary_streak_state s WHERE s.user_id=p_target
+    AND s.period_month=month_key AND s.organization_id IS DISTINCT FROM org) THEN RAISE insufficient_privilege; END IF;
+  IF section IN ('team','report') THEN
+    IF NOT coalesce(app_private.ie_actor_is_company_owner_v1(org,me),false) OR EXISTS (
+      SELECT FROM app_private.staff_day_member_ids_v1(org,day_key) m(user_id)
+      JOIN public.salary_attendance_day a ON a.user_id=m.user_id
+      WHERE a.work_date BETWEEN CASE WHEN section='team' THEN day_key ELSE month_key END AND day_key
+        AND a.organization_id IS DISTINCT FROM org
+    ) THEN RAISE insufficient_privilege; END IF;
   END IF;
   RETURN org;
 END;
 $$;
-ALTER FUNCTION app_private.hermes_day_access_v1(jsonb,uuid,boolean,text) OWNER TO postgres;
-REVOKE ALL ON FUNCTION app_private.hermes_day_access_v1(jsonb,uuid,boolean,text) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
-GRANT EXECUTE ON FUNCTION app_private.hermes_day_access_v1(jsonb,uuid,boolean,text) TO authenticated;
+ALTER FUNCTION app_private.hermes_day_access_v1(jsonb,uuid,jsonb,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.hermes_day_access_v1(jsonb,uuid,jsonb,text) FROM PUBLIC,anon,authenticated,service_role,hermes_store_executor;
+GRANT EXECUTE ON FUNCTION app_private.hermes_day_access_v1(jsonb,uuid,jsonb,text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION app_private.hermes_day_rows_v1(org uuid,p_domain text,p_input jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog AS $$
@@ -49,6 +73,7 @@ DECLARE
   page jsonb;
   answer jsonb;
   n integer;
+  buildings_in_scope uuid[];
 BEGIN
   IF p_domain IS DISTINCT FROM 'my_day' OR jsonb_typeof(p_input) IS DISTINCT FROM 'object'
     OR p_input - ARRAY['section','userId','date','limit','offset'] <> '{}'::jsonb
@@ -61,12 +86,20 @@ BEGIN
   d := coalesce((p_input->>'date')::date,today);
   IF today IS NULL OR NOT isfinite(d) OR d>today OR (part IN ('route','held','postponements') AND d<>today) THEN RAISE invalid_parameter_value; END IF;
 
+  IF part IN ('overview','route','journey','calendar') THEN
+    buildings_in_scope := ARRAY(SELECT b.id FROM public.buildings b
+      WHERE b.organization_id=org AND b.id IN (SELECT public.accessible_building_ids()));
+  END IF;
   IF part='overview' THEN
     doc := public.staff_day_summary_v1(target,d);
+    IF NOT coalesce((doc#>>'{now,building_id}')::uuid=ANY(buildings_in_scope),false) THEN doc:=doc-'now'; END IF;
     entries := jsonb_build_array(jsonb_build_object('name',doc#>>'{user,name}','attendance',doc#>>'{day,status}',
-      'source',doc#>>'{day,tick_source}','at',doc#>>'{day,ticked_at}','building',doc#>>'{day,building_name}',
+      'source',doc#>>'{day,tick_source}','at',doc#>>'{day,ticked_at}',
+      'building',(SELECT b.name FROM public.buildings b WHERE b.id=ANY(buildings_in_scope) AND b.name=doc#>>'{day,building_name}' LIMIT 1),
       'days',doc#>'{attend,ticked_days}','standard',doc#>'{attend,n_chuan}','streak',doc#>'{streak,current}',
-      'open',doc#>'{open_jobs,total}','pending',jsonb_array_length(doc->'pending_checks'),
+      'open',(SELECT count(*) FROM public.jobs j WHERE j.organization_id=org AND j.assignee_id=target
+        AND j.status='IN_PROGRESS' AND (j.building_id IS NULL OR j.building_id=ANY(buildings_in_scope))),
+      'pending',(SELECT count(*) FROM jsonb_array_elements(doc->'pending_checks') e WHERE (e->>'building_id')::uuid=ANY(buildings_in_scope)),
       'inspecting',doc#>>'{now,building_name}','checked',doc#>'{now,items_done}','required',doc#>'{now,items_total}',
       'gps_ok',doc#>'{gps,counts,ok}','gps_missing',doc#>'{gps,counts,missing}'));
   ELSIF part='team' THEN
@@ -115,12 +148,20 @@ BEGIN
           OR EXISTS(SELECT FROM jsonb_array_elements(doc->'followups') f WHERE f->>'id'=j.id::text));
     END IF;
   ELSIF part='route' THEN
-    entries := public.staff_day_route_v1(target)->'items';
+    SELECT coalesce(jsonb_agg(e ORDER BY pos),'[]') INTO entries
+      FROM jsonb_array_elements(public.staff_day_route_v1(target)->'items') WITH ORDINALITY a(e,pos)
+      WHERE (e->>'building_id')::uuid=ANY(buildings_in_scope);
     fields := ARRAY['building_id','building_name','priority_label','visited_today','reason','days_since_touch','days_since_full'];
   ELSIF part IN ('journey','gps') THEN
     doc := public.staff_day_journey_v1(target,d);
     IF part='journey' THEN
-      entries := doc->'events';
+      SELECT coalesce(jsonb_agg(e ORDER BY pos),'[]') INTO entries
+        FROM jsonb_array_elements(doc->'events') WITH ORDINALITY a(e,pos)
+        WHERE ((e->>'building_id')::uuid=ANY(buildings_in_scope)
+          OR (e->>'building_id' IS NULL AND e->>'kind'='job_done'))
+        AND (e->>'kind'<>'job_done' OR EXISTS (SELECT FROM public.jobs j
+          WHERE j.id=(e->>'job_id')::uuid AND j.assignee_id=target AND j.organization_id=org
+            AND j.building_id IS NOT DISTINCT FROM (e->>'building_id')::uuid));
       fields := ARRAY['kind','at','building_name','room_name','type','status','title','counted','photo_count','dwell_seconds','geofence_status','distance_m','start_unverified','location_unverified'];
     ELSE
       entries := doc#>'{gps,slots}';
@@ -128,7 +169,31 @@ BEGIN
     END IF;
   ELSIF part='calendar' THEN
     doc := public.staff_day_calendar_v1(target,date_trunc('month',d)::date);
-    entries := doc->'days';
+    -- A viewer can see buildings in multiple organizations. Rebuild the counts
+    -- on the connection's buildings instead of reusing viewer-wide totals.
+    WITH touches AS (
+      SELECT s.session_date AS on_day,s.building_id,'s' AS src FROM public.inspection_sessions s
+        WHERE s.user_id=target AND s.status<>'cancelled' AND s.building_id=ANY(buildings_in_scope)
+          AND s.session_date>=date_trunc('month',d)::date AND s.session_date<date_trunc('month',d)+interval '1 month'
+      UNION ALL
+      SELECT public.vn_local_date(j.completion_time),j.building_id,'j' FROM public.jobs j
+        WHERE j.organization_id=org AND j.assignee_id=target AND j.status='COMPLETED' AND j.system_close_reason IS NULL
+          AND j.building_id=ANY(buildings_in_scope) AND j.completion_time>=date_trunc('month',d::timestamp) AT TIME ZONE 'Asia/Ho_Chi_Minh'
+          AND j.completion_time<(date_trunc('month',d::timestamp)+interval '1 month') AT TIME ZONE 'Asia/Ho_Chi_Minh'
+    ), daily AS (
+      SELECT on_day,count(DISTINCT building_id) AS buildings,count(*) FILTER (WHERE src='s') AS sessions,
+        count(*) FILTER (WHERE src='j') AS jobs FROM touches GROUP BY on_day
+    ), pay AS (
+      SELECT public.vn_local_date(c.created_at) AS on_day,count(*) AS payments FROM public.invoice_payment_collections c
+        JOIN public.invoices i ON i.id=c.invoice_id WHERE c.actor_id=target AND c.status='ACTIVE' AND i.organization_id=org
+        AND i.building_id=ANY(buildings_in_scope) AND c.created_at>=date_trunc('month',d::timestamp) AT TIME ZONE 'Asia/Ho_Chi_Minh'
+        AND c.created_at<(date_trunc('month',d::timestamp)+interval '1 month') AT TIME ZONE 'Asia/Ho_Chi_Minh' GROUP BY 1
+    )
+    SELECT coalesce(jsonb_agg(jsonb_build_object('date',e->'date','kind',e->'kind','tick_source',e->'tick_source',
+      'buildings',coalesce(x.buildings,0),'sessions',coalesce(x.sessions,0),'jobs',coalesce(x.jobs,0),
+      'payments',coalesce(y.payments,0)) ORDER BY pos),'[]') INTO entries
+      FROM jsonb_array_elements(doc->'days') WITH ORDINALITY a(e,pos)
+      LEFT JOIN daily x ON x.on_day=(e->>'date')::date LEFT JOIN pay y ON y.on_day=(e->>'date')::date;
     fields := ARRAY['date','kind','tick_source','buildings','sessions','jobs','payments'];
   ELSIF part IN ('book','blocks','gaps','scores') THEN
     doc := public.work_book_v1(org,d,target);
@@ -199,7 +264,7 @@ RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,
 BEGIN ATOMIC
   SELECT app_private.hermes_day_rows_v1(
     app_private.hermes_day_access_v1(p_binding,coalesce((p_input->>'userId')::uuid,auth.uid()),
-      p_input->>'section' IN ('overview','route','journey','gps','calendar'),current_user::text),
+      p_input,current_user::text),
     p_domain,p_input);
 END;
 ALTER FUNCTION public.hermes_my_day_v1(jsonb,text,jsonb) OWNER TO postgres;

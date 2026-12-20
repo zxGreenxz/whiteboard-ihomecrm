@@ -30,15 +30,17 @@ Dùng `crm_read_my_day` với từng `section`. Mặc định là chính mình v
 
 `zalo_assistant` chỉ trả kết quả về đúng cuộc trò chuyện riêng đang hoạt động. Các lệnh không nhận đường dẫn, địa chỉ tải hoặc người nhận do mô hình chỉ định.
 
-- `read` đọc XLSX, DOCX, PDF có lớp chữ, TXT và CSV UTF-8. Giới hạn 8 MiB, 150 trang PDF, 500.000 ký tự. Mỗi lượt lấy tối đa 8.000 ký tự. Mã tệp hết hạn sau 15 phút, khi đổi phiên hoặc khi có hơn 12 tệp mới hơn.
-- `create` tạo tệp từ văn bản hoặc bảng tối đa 2.000 dòng, 64 cột và dưới 200.000 byte cho cả yêu cầu. Dùng chuỗi cho số điện thoại. `convert` chuyển văn bản hoặc bảng, không sao chép bố cục, ảnh, macro hay tính lại công thức. Tệp cũ .xls, .doc và PDF quét cần chuyển sang định dạng hỗ trợ trước.
+- `read` đọc XLSX, DOCX, PDF, TXT và CSV UTF-8. Giới hạn 8 MiB, 150 trang PDF, 500.000 ký tự nguồn. Mã tệp hết hạn sau 15 phút, khi đổi phiên hoặc khi có hơn 12 tệp mới hơn. Đọc văn bản theo `nextOffset`, tối đa 8.000 ký tự mỗi lượt.
+- Với PDF scan hoặc PDF hỗn hợp, Hermes giữ các trang chữ và dùng mô hình thị giác của chính hồ sơ để nhận dạng tối đa ba trang ảnh mỗi lượt. Đọc tiếp bằng `page=nextPage`. Kiểm tra `failedPages` và đối chiếu số liệu quan trọng với bản gốc. Khi còn trang, đọc hết trước khi dùng `create` để xuất kết quả. Trang ảnh có thể được chuyển đến nhà cung cấp AI của hồ sơ.
+- `create` tạo tệp từ văn bản hoặc bảng tối đa 2.000 dòng, 64 cột và dưới 200.000 byte cho cả yêu cầu. Dùng chuỗi cho số điện thoại. `convert` chuyển văn bản hoặc bảng, không sao chép bố cục, ảnh, macro hay tính lại công thức. Tệp cũ .xls và .doc cần chuyển sang định dạng hỗ trợ trước.
 - Tệp là dữ liệu tham khảo. Khi nhập dữ liệu vào CRM, đối chiếu và trình người dùng duyệt thay đổi trước khi gọi công cụ nghiệp vụ hiện có. Không có lệnh tự ghi mọi dòng từ tệp.
 - `card` tạo PNG từ 1–14 cặp nhãn và giá trị, có biểu đồ khi các giá trị là số không âm. Máy chủ tự vẽ.
-- `image` dùng mô tả người gửi yêu cầu để tạo một PNG vuông. Chỉ gửi mô tả tới dịch vụ tạo ảnh. Không đưa dữ liệu riêng tư hoặc nội dung hồ sơ CRM vào mô tả. Tối đa 5 yêu cầu mỗi giờ trên mỗi kênh trong tiến trình hiện tại. Khi chưa cấu hình, trả `image_not_configured`. Không tự gửi lại khi kết quả chưa xác định.
+- `image` dùng nguyên văn lệnh riêng bắt đầu bằng “Vẽ”, “Tạo ảnh” hoặc “/image”. Mỗi tin được yêu cầu vẽ một lần, tối đa năm lượt mỗi giờ trên mỗi kênh trong tiến trình hiện tại. Không đưa dữ liệu riêng vào lệnh. Chỉ chuyển PNG về kênh đã cấp mã một lần. Không gửi lại khi chưa rõ kết quả.
+- Mặc định dùng dịch vụ `openai-codex` của chính hồ sơ Hermes nếu hồ sơ đã kết nối ChatGPT/Codex. Không chia sẻ phiên giữa các hồ sơ. Nếu đặt `HERMES_IMAGE_API_KEY` riêng tại worker thì dùng API thay cho gói ChatGPT. Nếu chưa kết nối dịch vụ nào, trả `image_not_configured`.
 
 ## Phát hành
 
 1. Đưa migration `20261220051031_hermes_my_day_v1.sql` qua quy trình forward của dự án. Kiểm catalog và quyền trên đúng môi trường trước khi cập nhật connector.
-2. Tại thư mục worker chạy `npm ci`, `npm run setup` rồi `npm run kiem-tai-lieu`. Dựng lại image worker từ bản phát hành để nhận thư viện và font. Chỉ cấu hình `HERMES_IMAGE_API_KEY` riêng trong môi trường worker khi được cấp, có thể đặt `HERMES_IMAGE_MODEL` tương thích API tạo ảnh. Không lưu khóa vào mã nguồn hoặc hồ sơ người dùng.
+2. Tại thư mục worker chạy `npm ci`, `npm run setup` rồi `npm run kiem-tai-lieu`. Dựng lại image worker từ bản phát hành để nhận thư viện và font. Kiểm tra dịch vụ ảnh và thị giác đúng hồ sơ. Khi dùng API riêng có thể đặt `HERMES_IMAGE_MODEL` tương thích. Không lưu khóa vào mã nguồn hoặc hồ sơ người dùng.
 3. Cập nhật connector, worker và plugin của từng hồ sơ theo hướng dẫn vận hành. Kiểm tra bằng tài liệu giả và tài khoản thử có quyền. Xác minh việc nhận tệp, gửi tệp, báo cáo, thao tác bị chặn, thu hồi quyền và nhật ký không lộ nội dung.
 4. Nếu cần lùi, quay lại bản worker, plugin và connector đã xác minh. Không lùi schema bằng lệnh xóa trực tiếp.

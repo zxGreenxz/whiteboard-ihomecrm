@@ -1,7 +1,7 @@
 import { managedChannel, bindingAllowed } from './hermes-binding-guard.js';
 import http from 'node:http';
-import { createAssistant, validOperation } from './hermes-native-assistant.js';
-import { timingSafeEqual } from 'node:crypto';
+import { createAssistant, validOperation, codexImage, imageCommand } from './hermes-native-assistant.js';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createNativeJournal, nativeDigest } from './hermes-native-journal.js';
 import { nativeId, nativeUid, readNativeConfig } from './hermes-native-config.js';
 import { nativeReconciliationFile, nativeReconciliationFor, readNativeReconciliations } from './hermes-native-reconciliation.js';
@@ -990,17 +990,34 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   };
   async function handleAssistant(entry, body) {
     const { channel, journal } = entry;
-    const { messageId, operation } = body;
+    const { messageId } = body;
     const turn = entry.assistantTurns.get(messageId);
+    const isImage = body.operation?.action === 'image' || Object.hasOwn(body,'ticket');
     const current = () => !closing && !!turn && turn.source && turn.source === activeSource(channel) &&
       now() - turn.at < 900000 && ['dispatch_unknown', 'accepted'].includes(journal.get('inbound', turn.id)?.status);
     const authorized = async () => current() && (!managedChannel(channel) || await authorizeBinding(channel)) && current();
     if (!(await authorized())) return { status: 'unavailable' };
     // A turn may deliver several distinct formats, never a second copy on a retry.
+    if (isImage && !turn.prompt) return { status:'direct_image_request_required' };
+    const operation = isImage ? {action:'image',prompt:turn.prompt} : body.operation;
     const requestId = 'doc_' + nativeDigest([channel.generation, messageId, operation]);
     const prior = journal.get('outbound', requestId);
     if (prior) return { status: prior.status };
-    const result = await assistant.run(entry, turn.source, operation, current);
+    let result;
+    if (Object.hasOwn(body,'ticket')) {
+      if (!turn.ticket || body.ticket !== turn.ticket) return {status:'unavailable'};
+      delete turn.ticket;
+      result = codexImage(body.png);
+    } else {
+      if (isImage && turn.requested) return {status:'already_requested'};
+      if (isImage) turn.requested = true;
+      result = await assistant.run(entry, turn.source, operation, current);
+      if (isImage && result.status === 'busy') turn.requested = false;
+      if (isImage && result.status === 'image_not_configured' && await authorized()) {
+        turn.ticket = randomBytes(24).toString('hex');
+        return {status:'codex_image',ticket:turn.ticket,prompt:turn.prompt};
+      }
+    }
     if (!(await authorized())) return { status: 'unavailable' };
     if (result.status !== 'ready') return result;
     const data = result.data;
@@ -1016,6 +1033,10 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     if (closing) return { status: 'unavailable' };
     if (route === '/v1/channel' && exact(body, [])) return { ...publicChannel(channel), connected: !!activeSource(channel) };
     if (body.generation !== channel.generation) throw new Error('generation_mismatch');
+    if (route === '/v1/assistant-image' && exact(body,['generation','accountId','messageId','ticket','png']) &&
+        body.accountId === channel.accountId && nativeId(body.messageId) && typeof body.ticket === 'string') {
+      return handleAssistant(entry,body);
+    }
     if (route === '/v1/assistant' && exact(body, ['generation','accountId','messageId','operation']) &&
         body.accountId === channel.accountId && nativeId(body.messageId) && validOperation(body.operation)) {
       return handleAssistant(entry, body);
@@ -1140,7 +1161,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     }
     throw new Error('invalid_native_request');
   }
-  // Only local renderers may supply attachments. The adapter cannot supply paths, bytes or recipients.
+  // Local renderers or a validated single-use image ticket. No paths or recipient supplied by the model.
   async function sendNative(entry, body, room = null) {
       const { channel, journal, pending } = entry;
       if (managedChannel(channel) && !(await authorizeBinding(channel))) return { status: 'unavailable' };
@@ -1217,7 +1238,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       // framing so a UTF-8 character split across TCP chunks stays intact.
       for await (const part of req) {
         length += part.length;
-        if (length > 200000) throw new Error('body_too_large');
+        if (length > (req.url === '/v1/assistant-image' ? 11200000 : 200000)) throw new Error('body_too_large');
         parts.push(part);
       }
       const raw = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts));
@@ -1226,7 +1247,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       const result = await dispatch(entry, req.url, body);
       if (req.url === '/v1/receive' && result?.status === 'message' && result.event) {
         const { id, messageId } = result.event;
-        entry.assistantTurns.set(messageId, { id, at: now(), source: activeSource(entry.channel) });
+        entry.assistantTurns.set(messageId, { id, at: now(), source: activeSource(entry.channel), prompt:imageCommand(result.event) });
         bounded(entry.assistantTurns, 64);
       }
       const photo = result?.[BINARY];
