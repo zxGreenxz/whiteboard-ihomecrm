@@ -3,8 +3,8 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2176,
   "soFileDocBangFs": 557,
-  "tongLoiGoi": 1501,
-  "khongPhanLoaiDuoc": 663,
+  "tongLoiGoi": 1503,
+  "khongPhanLoaiDuoc": 664,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 68,
@@ -508,6 +508,14 @@
       "khongPhanLoaiDuoc": 6
     },
     {
+      "file": "scripts/__tests__/dien-tap-forward-lane.test.mjs",
+      "soGoi": 6,
+      "loai": {
+        "manifest": 3
+      },
+      "khongPhanLoaiDuoc": 3
+    },
+    {
       "file": "scripts/__tests__/network-center-disposable-supabase.test.mjs",
       "soGoi": 6,
       "loai": {
@@ -866,14 +874,6 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 3
-    },
-    {
-      "file": "scripts/__tests__/dien-tap-forward-lane.test.mjs",
-      "soGoi": 4,
-      "loai": {
-        "manifest": 2
-      },
-      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "scripts/__tests__/gate-plan.test.mjs",

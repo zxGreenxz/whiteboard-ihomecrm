@@ -158,6 +158,59 @@ END $check_lifecycle$;
 `;
 }
 
+const publicInvoiceFile = "20260808100000_bo_sdt_khoi_payload_cong_khai.sql";
+const refundFile = "20261219152338_ly_do_hoan_va_ngay_han_hoa_don.sql";
+
+// Lần chạy trên baseline rỗng vẫn phải dừng vì không có payload để đo.
+// Chạy lại đúng DDL và khối nghiệm thu với một khách mẫu, sau đó chỉ giữ DDL.
+// ROLLBACK TO loại cả dữ liệu phát sinh từ trigger trước COMMIT của file gốc.
+export function publicInvoiceFixture(source, stop, ledger) {
+  const sql = source.replaceAll("\r\n", "\n");
+  const expected = ledger[publicInvoiceFile];
+  if (sha256(sql) !== "ee6ce0e77688401244d8dc33dc05084a800103852cac4e6733d4eb8d1042c8e5"
+      || stop.ten !== publicInvoiceFile || stop.ok !== false
+      || expected?.kyVong !== "dung-vi-du-lieu" || expected.thongDiep !== "phép nghiệm thu đang MÙ"
+      || !doiChieuKyVong([stop], { [publicInvoiceFile]: expected }).dat)
+    throw Error("Sai nguồn hoặc điểm dừng hóa đơn công khai");
+  return sql.replace("DO $nghiem_thu$", () => `SAVEPOINT sample_public_invoice;
+DO $sample$
+DECLARE
+  org uuid := gen_random_uuid();
+  actor uuid := gen_random_uuid();
+  customer uuid;
+  contract uuid;
+  code text;
+  payload jsonb;
+BEGIN
+  IF EXISTS (SELECT FROM public.contracts) THEN
+    RAISE EXCEPTION 'Diễn tập hóa đơn cần database không có hợp đồng';
+  END IF;
+  INSERT INTO auth.users(id) VALUES (actor);
+  INSERT INTO public.organizations(id,slug,name) VALUES (org,'drill-invoice','Drill');
+  INSERT INTO public.customers(organization_id,user_id,full_name,phone)
+    VALUES (org,actor,'Drill','0000000000') RETURNING id INTO customer;
+  INSERT INTO public.contracts(organization_id,user_id,signed_date,start_date,end_date,rent_price)
+    VALUES (org,actor,current_date,current_date,current_date+1,0) RETURNING id,public_code INTO contract,code;
+  INSERT INTO public.contract_customers(organization_id,contract_id,customer_id,is_representative)
+    VALUES (org,contract,customer,true);
+  payload := public.get_public_latest_invoice_by_code(code);
+  IF payload #>> '{customer,full_name}' IS DISTINCT FROM 'Drill' OR payload->'customer' ? 'phone' THEN
+    RAISE EXCEPTION 'Mẫu hóa đơn không có tên hoặc còn số điện thoại';
+  END IF;
+END $sample$;
+DO $nghiem_thu$`).replace("\nCOMMIT;", () => `
+ROLLBACK TO SAVEPOINT sample_public_invoice;
+DO $verify_public_invoice$
+BEGIN
+  IF EXISTS (SELECT FROM public.contracts)
+     OR md5(replace(pg_get_functiondef('public.get_public_latest_invoice_by_contract(uuid)'::regprocedure),chr(13),''))
+        IS DISTINCT FROM '0f8fbd20bcceb7c7464cc487f69ea092' THEN
+    RAISE EXCEPTION 'Sai phiên bản hóa đơn sau khi bỏ dữ liệu diễn tập';
+  END IF;
+END $verify_public_invoice$;
+COMMIT;`);
+}
+
 export const workAIFile = "20261218163344_hom_nay_ai_va_phan_cong_zalo.sql";
 // Chỉ trên đích diễn tập đã qua chanProduction. Đo lỗi thật trước, sau đó replay
 // nguyên file với marker TEST trong một DB rỗng để có đủ bảng cho các bản kế tiếp.
@@ -284,8 +337,8 @@ function main(argv) {
     // This fixture is for a disposable, local drill only, never a remote DB.
     if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(dich).hostname)) throw Error("drill ACL fixture requires a local disposable database");
     fixtureSql = taoFixtureAcl(readFileSync(ACL_FIXTURE, "utf8"), ACL_FIXTURE_SHA256, restoreGroup);
-    for (const file of [lifecycleFile, invoiceFile, windowFile]) {
-      if (!files.includes(file)) throw Error("Thiếu file diễn tập nhắc việc: " + file);
+    for (const file of [lifecycleFile, invoiceFile, windowFile, publicInvoiceFile, refundFile]) {
+      if (!files.includes(file)) throw Error("Thiếu file diễn tập: " + file);
     }
     if (!files.includes(HERMES_RESTORE_BEFORE)) throw Error("Hermes restore boundary missing");
     hermesFixtureSql = buildHermesRestoreFixture(Object.fromEntries(Object.keys(HERMES_RESTORE_SOURCES).map(file => {
@@ -377,10 +430,10 @@ function main(argv) {
       }
       continue;
     }
-    const r = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(MIGRATIONS, ten)], {
-      encoding: "utf8",
-      timeout: 5 * 60 * 1000,
-      maxBuffer: 64 * 1024 * 1024,
+    // Docker đã dùng stdin. Dùng cùng đường đọc với psql cài trực tiếp
+    // để đối chiếu chính xác cả tiền tố psql:<stdin>:<dòng> trong sổ lỗi.
+    const r = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], {
+      ...psqlOptions, input: readFileSync(join(MIGRATIONS, ten), "utf8"),
     });
     if (r.status !== 0 && restoreGroup.migrations.some(m => m.file === ten)) {
       console.error(`❌ Migration dựng đầu vào scenario phải chạy sạch, kể cả ngoài --moc: ${ten}: ${dauLoi(r.stderr)}`);
@@ -388,6 +441,22 @@ function main(argv) {
     }
     const stop = { ten, ok: r.status === 0, stderr: String(r.stderr || "") };
     ketQua.push(stop);
+    if (ten === publicInvoiceFile) {
+      try {
+        const input = publicInvoiceFixture(readFileSync(join(MIGRATIONS, ten), "utf8"), stop, kyVong);
+        const rebuilt = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], { ...psqlOptions, input });
+        if (rebuilt.status !== 0) throw Error(dauLoi(rebuilt.stderr));
+        console.log("→ Hóa đơn công khai đã kiểm tên, loại số điện thoại và hoàn tác dữ liệu mẫu.");
+      } catch (error) {
+        console.error("❌ Không khôi phục được hàm hóa đơn công khai", error.message);
+        return 1;
+      }
+    }
+    // Khi chỉ đổi script diễn tập, --moc không chứa file SQL phụ thuộc này.
+    if (ten === refundFile && !stop.ok) {
+      console.error("❌ Không áp được ngày hạn và lý do hoàn sau phục hồi", dauLoi(stop.stderr));
+      return 1;
+    }
     if (ten === invoiceFile) {
       try {
         const input = lifecycleFixture(readFileSync(join(MIGRATIONS, lifecycleFile), "utf8"),
