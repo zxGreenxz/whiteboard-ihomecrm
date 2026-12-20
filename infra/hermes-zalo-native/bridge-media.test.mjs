@@ -2308,6 +2308,75 @@ test('download failures arrive as closed error codes without bytes', async t => 
   assert.equal(f.calls.some(url => url.includes('evil')), false);
 });
 
+test('Codex image ticket binds only a direct inbound prompt and delivers once to the paired DM', async t => {
+  const key = process.env.HERMES_IMAGE_API_KEY;
+  delete process.env.HERMES_IMAGE_API_KEY;
+  t.after(() => { if (key !== undefined) process.env.HERMES_IMAGE_API_KEY = key; });
+  const sent = [];
+  const f = await fixture(t, { sendMessage: async (body,uid) => {
+    sent.push({body,uid}); return { message:null,attachment:[{msgId:54321}] };
+  } });
+  await f.receive();
+  const turn = async (messageId,command) => {
+    await f.session.capture(text(f,messageId,command));
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id);
+    return { messageId, generation:channel.generation, accountId:channel.accountId };
+  };
+  const start = async scope => (await f.request('/v1/assistant',{ ...scope,operation:{ action:'image',prompt:'private model text' } })).data;
+  const other = await turn('m1','Xem tài liệu giúp tôi');
+  assert.equal((await start(other)).status,'direct_image_request_required');
+  const scope = await turn('m2','Vẽ một ngôi nhà');
+  const data = await start(scope);
+  assert.equal(data.status,'codex_image');
+  assert.equal(data.prompt,'Vẽ một ngôi nhà');
+  assert.equal((await start(scope)).status,'already_requested');
+  const upload = async (scope,ticket) => (await f.request('/v1/assistant-image',{...scope,ticket,png:png().toString('base64')})).data.status;
+  assert.equal(await upload(scope,'wrong'),'unavailable');
+  assert.notEqual(await upload(other,data.ticket),'sent');
+  assert.equal(sent.length,0);
+  assert.equal(await upload(scope,data.ticket),'sent');
+  assert.equal(await upload(scope,data.ticket),'sent');
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].uid,channel.pairedUid);
+  assert.deepEqual(sent[0].body.attachments[0].data,stripImageMetadata(png()));
+});
+
+test('documents use local opaque references and a single paired attachment receipt per request', async t => {
+  const sent = [];
+  const f = await fixture(t, {
+    serve: () => () => new Response('Họ tên,Số máy\nAn,001'),
+    sendMessage: async (body, uid, type) => {
+      sent.push({ body, uid, type });
+      return { message: null, attachment: [{ msgId: 54321 }] };
+    },
+  });
+  await f.receive();
+  await f.session.capture(base(f,{ msgId: 'doc1', msgType: 'share.file', content: { title: 'private.txt', href: 'https://f.zdn.vn/file' } }));
+  const { event } = (await f.receive()).data;
+  assert.doesNotMatch(JSON.stringify(event), /private|zdn/);
+  const { ref } = event.documents[0];
+  assert.match(ref, /^zdoc_[a-f0-9]{32}$/);
+  await f.ack(event.id);
+  const tool = (operation, other = {}) => f.request('/v1/assistant', { accountId: channel.accountId, generation: channel.generation,
+    messageId: event.messageId, operation, ...other });
+  const read = { action:'read', ref };
+  assert.equal((await tool(read,{ messageId:'unrelated' })).data.status,'unavailable');
+  assert.equal((await tool(read,{ accountId: channel.generation })).status,400);
+  assert.equal((await tool({ ...read, destination:'300' })).status,400);
+  assert.equal((await tool(read)).data.untrustedText,'Họ tên,Số máy\nAn,001');
+  const operation = { action:'create', text:'Bản đọc', format:'txt', title:'Báo cáo' };
+  assert.equal((await tool(operation)).data.status,'sent');
+  assert.equal((await tool(operation)).data.status,'sent');
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].uid,channel.pairedUid);
+  assert.equal(sent[0].type,0);
+  assert.equal(sent[0].body.attachments[0].filename,'Bao-cao.txt');
+  assert.equal(sent[0].body.attachments[0].data.toString(),'Bản đọc');
+  f.reattach();
+  assert.equal((await tool(read)).data.status,'unavailable');
+});
+
 test('files, voice and video get one notice per burst; stickers stay silent; notices need their own declaration', async t => {
   const f = await fixture(t);
   await f.receive(['photo']);

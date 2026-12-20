@@ -1,4 +1,4 @@
-// Frozen contracts for eighty forward migrations (eight of 20261019, the B2
+// Frozen contracts for eighty-one forward migrations (eight of 20261019, the B2
 // receivables fast read 20261020101836, the B5c receivables building name
 // 20261020171321, its step 2 for every list domain 20261020173818, the R2a
 // summary of every list read 20261020233934, the R2c largest voucher of each
@@ -144,6 +144,9 @@ export const FORWARD_DEFAULTS = [
 ];
 
 export const FORWARD_FUNCTIONS = [
+  {"name":"app_private.hermes_day_access_v1","sourcePath":"supabase/migrations/20261220051031_hermes_my_day_v1.sql","sha256":"6b8489702a712c5794ffca86885125eb913e2367ac0b612c49e330a936f1137c","args":"p_binding jsonb, p_target uuid, p_input jsonb, p_caller text"},
+  {"name":"app_private.hermes_day_rows_v1","sourcePath":"supabase/migrations/20261220051031_hermes_my_day_v1.sql","sha256":"c18a51bbaec63103afc8a073b97498bc99b6111b8bd43a7389b0f770e913f46e","args":"org uuid,p_domain text,p_input jsonb"},
+  {"name":"public.hermes_my_day_v1","sourcePath":"supabase/migrations/20261220051031_hermes_my_day_v1.sql","sha256":"1dfe66d0b06d7376ad5d23d7dd284527dc6f452d1aa2ec719fa64b773b55996a","args":"p_binding jsonb,p_domain text,p_input jsonb"},
   {"name":"app_private.hermes_web_catalog_v1","sourcePath":"supabase/migrations/20261219153054_hermes_web_actions_v1.sql","sha256":"cfe747145a4c1b9d5a344931eb46362d06f247eab5bf1829f278ee0fe90d0a0a","args":""},
   {"name":"app_private.hermes_directory_apply_v1","sourcePath":"supabase/migrations/20261219153054_hermes_web_actions_v1.sql","sha256":"365803b63e93c03ac0080a6e9f355da2c5b5e09a485811076e5e2e9433108cfc","args":" p_org uuid,p_actor uuid,p_buildings uuid[],p_action text,p_params jsonb,p_write boolean"},
   {"name":"app_private.hermes_operations_apply_v1","sourcePath":"supabase/migrations/20261219153054_hermes_web_actions_v1.sql","sha256":"7c4e330e8e1ad33688d0344b04fdbd946c5fc52501b7bd059ea1b6d958ca51bf","args":" p_org uuid, p_actor uuid, p_buildings uuid[], p_action text, p_params jsonb, p_write boolean "},

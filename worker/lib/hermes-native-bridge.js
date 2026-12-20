@@ -1,6 +1,7 @@
 import { managedChannel, bindingAllowed } from './hermes-binding-guard.js';
 import http from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { createAssistant, validOperation, codexImage, imageCommand } from './hermes-native-assistant.js';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createNativeJournal, nativeDigest } from './hermes-native-journal.js';
 import { nativeId, nativeUid, readNativeConfig } from './hermes-native-config.js';
 import { nativeReconciliationFile, nativeReconciliationFor, readNativeReconciliations } from './hermes-native-reconciliation.js';
@@ -149,6 +150,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   // reason ∈ STATEMENT_REASONS, path ∈ text_first | photo_first | caption | reply, merged = chữ và ảnh cùng một sự kiện.
   const statementNote = (outcome, fields) => fault(`native_statement_${outcome} ` +
     Object.entries(fields).map(([key, value]) => `${key}=${value}`).join(' '));
+  const assistant = createAssistant({ now, fetchMedia });
   const channels = config.channels.map(channel => {
     const journal = createNativeJournal(config.stateRoot, channel);
     // Every claim gets a dispatchedAt no other claim of this journal has, so the
@@ -169,7 +171,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // album, không bao giờ mang lệnh riêng); batchReplies = tin Trả lời vào tin kết quả bảng kê của bot (id tin → mã đợt) chờ giao. Mã đợt
     // của tin bot thì ghi bền trong sổ (recordStatementBatch), nên khởi động lại giữa lúc bot gửi và lúc người gửi Trả lời vẫn nhận mã.
     // Review #612 N3: staleReplies = tin Trả lời một tin của bot KHÔNG còn mã đợt (không vượt hàng, chỉ gắn cờ statementBatchStale).
-    return { channel, pending: new Set(), voices: new Set(), journal, lastStamp, lastAlbumSweep: 0, albumReplies: new Map(),
+    return { channel, assistantTurns: new Map(), pending: new Set(), voices: new Set(), journal, lastStamp, lastAlbumSweep: 0, albumReplies: new Map(),
       confirmations: new Map(), lastIntent: null, lastPhotos: null, replyMisses: new Map(), accept: { photo: 0, notice: 0 }, items: [],
       delivered: new Map(), room: null, roomJob: null, previews: new Map(), recordings: new Set(), echoes: [], lastInboundAt: 0, consentPending: new Set(),
       seq: 0, quietSeqs: new Set(), arrivals: new Map(), lastPhotoSeen: null, lastAlbum: null, batchReplies: new Map(), staleReplies: new Set() };
@@ -321,10 +323,14 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     if (busy) { photo.state = 'error'; photo.error = 'busy'; return; }
     download(photo, urls);
   }
-  function captureNotice(entry, notice, part, seq) {
+  function captureNotice(entry, notice, part, seq, file, source) {
     if (!accepts(entry, 'notice')) { fault('native_notice_dropped:not_declared'); return; }
     if (known(entry, part.id)) { quiet(entry, seq); fault('native_notice_dropped:duplicate'); return; }
     const last = entry.items.at(-1), at = now();
+    if (notice === 'file') {
+      const doc = assistant.remember(entry, source, file);
+      if (doc) part.document = doc;
+    }
     // A burst of the same kind becomes one reply.
     if (last?.notice === notice && last.entries.length < limits.photosPerEvent) { last.entries.push(part); last.lastAt = at; return; }
     if (entry.items.length >= limits.itemsPerChannel) { fault('native_media_busy'); return; }
@@ -539,7 +545,12 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const remembered = awaitedBy(entry, item);
     entry.lastIntent = null;
     const photos = item.photos;
-    if (!photos) return envelope;
+    if (!photos) {
+      if (item.notice === 'file' && item.entries.some(e => e.document)) {
+        event.documents = item.entries.map(e => e.document ?? null);
+      }
+      return envelope;
+    }
     // Đợt 3b: nhớ khoá album của nhóm vừa giao (kể cả phần đã giao trước của cùng album) để ảnh cùng khoá tới sau không mang lệnh riêng.
     const keys = photos.map(photo => photo.layout).filter(Boolean);
     if (keys.length) entry.lastAlbum = { keys: new Set(keys), at: now(),
@@ -953,7 +964,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
           } else if (msgType === 'chat.voice' && channel.profile === 'owner' && transcribeOwnerVoice && !forwarded && !quoted) {
             await captureVoice(entry, { id, messageId, sentAt }, own(own(data, 'content'), 'href'), source, seq);
           } else if (kind === 'photo') capturePhoto(entry, data, { id, messageId, sentAt }, forwarded || quoted, sourceRef, source, seq);
-          else if (kind === 'notice') captureNotice(entry, NOTICES.get(msgType), { id, messageId, sentAt }, seq);
+          else if (kind === 'notice') captureNotice(entry, NOTICES.get(msgType), { id, messageId, sentAt }, seq, own(data, 'content'), source);
           // Stickers and unknown kinds are swallowed: still never CRM inbox.
           return true;
         } catch { onFault('native_capture_failed'); return true; } // Never leak a personal DM into CRM.
@@ -977,11 +988,59 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     catch { onFault('native_reconciliation_unreadable'); return false; }
     return unknown.every(record => nativeReconciliationFor(entries, channel, record) !== null);
   };
+  async function handleAssistant(entry, body) {
+    const { channel, journal } = entry;
+    const { messageId } = body;
+    const turn = entry.assistantTurns.get(messageId);
+    const isImage = body.operation?.action === 'image' || Object.hasOwn(body,'ticket');
+    const current = () => !closing && !!turn && turn.source && turn.source === activeSource(channel) &&
+      now() - turn.at < 900000 && ['dispatch_unknown', 'accepted'].includes(journal.get('inbound', turn.id)?.status);
+    const authorized = async () => current() && (!managedChannel(channel) || await authorizeBinding(channel)) && current();
+    if (!(await authorized())) return { status: 'unavailable' };
+    // A turn may deliver several distinct formats, never a second copy on a retry.
+    if (isImage && !turn.prompt) return { status:'direct_image_request_required' };
+    const operation = isImage ? {action:'image',prompt:turn.prompt} : body.operation;
+    const requestId = 'doc_' + nativeDigest([channel.generation, messageId, operation]);
+    const prior = journal.get('outbound', requestId);
+    if (prior) return { status: prior.status };
+    let result;
+    if (Object.hasOwn(body,'ticket')) {
+      if (!turn.ticket || body.ticket !== turn.ticket) return {status:'unavailable'};
+      delete turn.ticket;
+      result = codexImage(body.png);
+    } else {
+      if (isImage && turn.requested) return {status:'already_requested'};
+      if (isImage) turn.requested = true;
+      result = await assistant.run(entry, turn.source, operation, current);
+      if (isImage && result.status === 'busy') turn.requested = false;
+      if (isImage && result.status === 'image_not_configured' && await authorized()) {
+        turn.ticket = randomBytes(24).toString('hex');
+        return {status:'codex_image',ticket:turn.ticket,prompt:turn.prompt};
+      }
+    }
+    if (!(await authorized())) return { status: 'unavailable' };
+    if (result.status !== 'ready') return result;
+    const data = result.data;
+    const filename = operation.action === 'image' ? 'minh-hoa.png' : operation.action === 'card' ? 'bao-cao.png' :
+      (operation.title.normalize('NFD').replace(/[Đđ]/g,'d').replace(/[\u0300-\u036f]/g,'')
+        .replace(/[^a-zA-Z0-9]+/g,'-').slice(0,60).replace(/^-|-$/g,'') || 'tai-lieu') + '.' + operation.format;
+    const metadata = { totalSize: data.length, ...(result.width ? { width: result.width, height: result.height } : {}) };
+    const receipt = await sendNative(entry, { text: '', requestId }, { current, attachments: [{ data, filename, metadata }] });
+    return { status: receipt.status, ...(receipt.status === 'sent' ? { filename } : {}) };
+  }
   async function dispatch(entry, route, body) {
     const { channel, journal } = entry;
     if (closing) return { status: 'unavailable' };
     if (route === '/v1/channel' && exact(body, [])) return { ...publicChannel(channel), connected: !!activeSource(channel) };
     if (body.generation !== channel.generation) throw new Error('generation_mismatch');
+    if (route === '/v1/assistant-image' && exact(body,['generation','accountId','messageId','ticket','png']) &&
+        body.accountId === channel.accountId && nativeId(body.messageId) && typeof body.ticket === 'string') {
+      return handleAssistant(entry,body);
+    }
+    if (route === '/v1/assistant' && exact(body, ['generation','accountId','messageId','operation']) &&
+        body.accountId === channel.accountId && nativeId(body.messageId) && validOperation(body.operation)) {
+      return handleAssistant(entry, body);
+    }
     if (route === '/v1/receive' && (exact(body, ['generation']) || exact(body, ['generation', 'accept']) &&
         Array.isArray(body.accept) && body.accept.length <= ACCEPT.length &&
         new Set(body.accept).size === body.accept.length && body.accept.every(kind => ACCEPT.includes(kind)))) {
@@ -1102,7 +1161,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     }
     throw new Error('invalid_native_request');
   }
-  // Only handleRoom may supply attachments. The adapter HTTP protocol remains text-only.
+  // Local renderers or a validated single-use image ticket. No paths or recipient supplied by the model.
   async function sendNative(entry, body, room = null) {
       const { channel, journal, pending } = entry;
       if (managedChannel(channel) && !(await authorizeBinding(channel))) return { status: 'unavailable' };
@@ -1179,13 +1238,18 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       // framing so a UTF-8 character split across TCP chunks stays intact.
       for await (const part of req) {
         length += part.length;
-        if (length > 200000) throw new Error('body_too_large');
+        if (length > (req.url === '/v1/assistant-image' ? 11200000 : 200000)) throw new Error('body_too_large');
         parts.push(part);
       }
       const raw = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts));
       const body = JSON.parse(raw || '{}');
       if (!body || Array.isArray(body) || typeof body !== 'object') throw new Error('invalid_request');
       const result = await dispatch(entry, req.url, body);
+      if (req.url === '/v1/receive' && result?.status === 'message' && result.event) {
+        const { id, messageId } = result.event;
+        entry.assistantTurns.set(messageId, { id, at: now(), source: activeSource(entry.channel), prompt:imageCommand(result.event) });
+        bounded(entry.assistantTurns, 64);
+      }
       const photo = result?.[BINARY];
       if (photo) {
         res.setHeader('Content-Type', 'application/octet-stream');

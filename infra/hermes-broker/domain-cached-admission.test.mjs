@@ -63,7 +63,7 @@ test('contract: the cached lane is every catalogued read outside the fast plan w
   const grantable = new Set(['assistant.context.read', 'rooms.view', ...ALL_DOMAIN_READ_CAPABILITIES]);
   for (const operation of CACHED_READ_OPERATIONS) {
     const definition = DOMAIN_READS[operation];
-    assert.ok(['v1', 'v2', 'v3', 'w2'].includes(definition.family), operation);
+    assert.ok(['v1', 'v2', 'v3', 'w2', 'my_day'].includes(definition.family), operation);
     for (const key of definition.family === 'w2' ? W2.permissions : [definition.permission]) assert.ok(grantable.has(key), `${operation}: ${key}`);
   }
   assert.ok(Object.isFrozen(CACHED_READ_OPERATIONS) && CACHED_READ_OPERATIONS.length === Object.keys(DOMAIN_READS).length - FAST_READ_OPERATIONS.length - 1);
@@ -169,6 +169,8 @@ test('domain mount under the host opt-in: fast plan, cached seven-key admission 
       ...(family === 'v2' ? { source: definition.source, fetchedAt } : {}), ...(family === 'v3' ? { fetchedAt } : {}) };
     if (name === 'hermes_domain_read_fast_v1') return Response.json({ authority: { organizationId: ORG, userId: USER, connectionId: CONNECTION,
       permission: definition.permission, buildingIds: [BUILDING], cashbookIds: [] }, result: envelope });
+    if (family === 'my_day') return Response.json({ organizationId: ORG, domain: 'my_day', userId: USER, fetchedAt,
+      section: 'jobs', date: '2026-12-20', items: [], total: 0, offset: 0, nextOffset: null });
     if (family === 'w2') return Response.json({ organizationId: ORG, domain: args.p_domain, fetchedAt, items: [] });
     if (args.p_domain === 'zalo_conversations') return Response.json({ organizationId: ORG, domain: args.p_domain, fetchedAt, report: 'list', source: 'crm.zalo_conversations',
       unavailable: 'organization_scope_required', summary: null, items: [], offset: 0, nextOffset: null, sourceCapped: false });
@@ -187,8 +189,8 @@ test('domain mount under the host opt-in: fast plan, cached seven-key admission 
   const live = () => ({ connectionId: CONNECTION, tokenDigest: DIGEST, expectedEpoch: f.snapshot.connection.epoch, expectedPolicyVersion: f.snapshot.policy.version,
     expectedMembershipId: MEMBER, expectedAuthorizationVersion: f.snapshot.membership.authorizationVersion, expectedSessionRevision: f.snapshot.session.revision });
   // One reviewed RPC per family, the seven live keys, the decrypted bearer; the catalog resolves once for all of them.
-  for (const operation of ['leads', 'income_expenses', 'occupancy', 'report_list']) {
-    assert.equal((await run(operation)).domain, operation);
+  for (const operation of ['leads', 'income_expenses', 'occupancy', 'report_list', 'my_day']) {
+    assert.equal((await run(operation, operation === 'my_day' ? { section: 'jobs' } : {})).domain, operation);
     const last = calls.at(-1);
     assert.equal(last.name, DOMAIN_FAMILIES[DOMAIN_READS[operation].family].readRpc, operation);
     assert.deepEqual(last.binding, live(), operation); assert.equal(last.bearer, `Bearer ${bearer}`);
