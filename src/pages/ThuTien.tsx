@@ -296,7 +296,7 @@ const ThuTien = () => {
     window.setTimeout(() => setLifecycle({ mounted: false, show: false }), 320);
   };
 
-  const emptyIcon = partialBalance > 0 || statusFilter === 'paid' || allRooms.length === 0 ? '🔍' : '🎉';
+  const emptyIcon = timeFilter === 'date' || partialBalance > 0 || statusFilter === 'paid' || allRooms.length === 0 ? '🔍' : '🎉';
   const emptyMessage =
     allRooms.length === 0
       ? 'Không có hoá đơn nào trong kỳ này.'
@@ -304,12 +304,12 @@ const ThuTien = () => {
         ? timeFilter === 'today'
           ? 'Chưa thu phòng nào hôm nay.'
           : timeFilter === 'date'
-            ? 'Không có khoản thu nào trong ngày đã chọn.'
+            ? 'Không có phiếu thu còn hiệu lực trong khoảng đã chọn.'
             : 'Chưa thu phòng nào trong kỳ này.'
         : partialBalance > 0
           ? 'Còn phòng thu một phần. Chọn Đã thu để xem số còn lại.'
           : timeFilter === 'date'
-            ? 'Đến hết ngày này đã thu xong toàn bộ.'
+            ? 'Không có hóa đơn khớp bộ lọc trong khoảng đã chọn.'
             : 'Đã thu xong toàn bộ tòa này!';
 
   const buildingOpts = buildings.map((b: any) => ({ id: b.id, name: b.name }));
@@ -456,6 +456,12 @@ const ThuTien = () => {
                   </>
                 }
               />
+            )}
+            {timeFilter === 'date' && (
+              <p className="mb-2 text-xs text-muted-foreground">
+                Số theo ngày chỉ tính phiếu thu còn hiệu lực. Khi có nợ chuyển kỳ hoặc phiếu đã đảo,
+                hãy đối chiếu các kỳ liên quan trước khi kết luận đã thu đủ.
+              </p>
             )}
             <StatusFilter value={statusFilter} counts={statusCounts} onChange={setStatusFilter} />
 

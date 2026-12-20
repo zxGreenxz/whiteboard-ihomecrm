@@ -4,6 +4,7 @@ import { useSalaryFormFeedback } from "./useSalaryFormFeedback";
 import React, { useState } from "react";
 import { todayISO } from "@/lib/collect";
 import { SAL_ICONS } from "./salaryIcons";
+import { SalaryRentNotice } from "./SalaryRentNotice";
 import { salFmt, salShort } from "./salaryFormat";
 import { ClickNum, Popover, Menu, Modal, Ring, useCountUp } from "./salaryCommon";
 import { BonusPop, InvestmentPop, CommissionPop, AdvancePop, RoomRentPop } from "./salaryPopovers";
@@ -99,6 +100,7 @@ export function PayoutDialog({ m, accounts, period, onClose, onSave }: {
         <button className="x" onClick={() => feedback.close(onClose)}><I.X size={18} /></button>
       </div>
       <div className="sal-modal-body">
+        <SalaryRentNotice manager={m} />
         <div className="sal-field"><label>Số tiền</label>
           <input className="sal-input mono" {...feedback.field("amount")} value={formatSalaryAmountInput(amount)} onChange={(e) => setAmount(typedSalaryAmount(amount, e))} inputMode="numeric" />{feedback.issue("amount")}</div>
         <div className="sal-field"><label>Chi từ sổ quỹ</label>
@@ -136,10 +138,13 @@ export function BulkPayoutDialog({ managers, accounts, period, onClose, onSave }
       </div>
       <div className="sal-modal-body">
         {rows.length === 0 ? <p style={{ color: "hsl(var(--muted-foreground))" }}>Tất cả đã được trả đủ.</p> : rows.map((r) => (
-          <div key={r.m.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: "1px solid hsl(var(--border) / .6)" }}>
-            <span className="sal-ava" style={{ width: 32, height: 32, fontSize: 13, background: `hsl(var(--${r.m.tone === "primary" ? "primary" : "status-info"}))` }}>{r.m.initials}</span>
-            <span style={{ flex: 1, fontWeight: 600, fontSize: 13.5 }}>{r.m.name}</span>
-            <span className="sal-num" style={{ fontWeight: 700 }}>{salFmt(r.remain)}</span>
+          <div key={r.m.id} style={{ padding: "10px 0", borderBottom: "1px solid hsl(var(--border) / .6)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span className="sal-ava" style={{ width: 32, height: 32, fontSize: 13, background: `hsl(var(--${r.m.tone === "primary" ? "primary" : "status-info"}))` }}>{r.m.initials}</span>
+              <span style={{ flex: 1, fontWeight: 600, fontSize: 13.5 }}>{r.m.name}</span>
+              <span className="sal-num" style={{ fontWeight: 700 }}>{salFmt(r.remain)}</span>
+            </div>
+            <SalaryRentNotice manager={r.m} compact />
           </div>
         ))}
         <div className="sal-field" style={{ marginTop: 6 }}><label>Chi từ sổ quỹ</label>

@@ -91,7 +91,9 @@ function HistoryRows({ rows, maintenance }: { rows: Row[]; maintenance: boolean 
               <strong>{row.cost == null ? "Chưa nhập chi phí" : formatCurrency(row.cost)}</strong>
             </div>
             <p>{row.issue_description}</p>
-            <p className="text-muted-foreground">Phụ trách · {row.assigned_profile?.full_name || "Chưa phân công"}</p>
+            <p className="text-muted-foreground">
+              Phụ trách · {row.assigned_profile?.full_name?.trim() || (row.assigned_to ? "Đã phân công (chưa hiển thị tên)" : "Chưa phân công")}
+            </p>
             {row.notes && <p className="whitespace-pre-line">{row.notes}</p>}
             {canUpdate(row) && <Button className="h-11" variant="outline" onClick={() => {
               setNextStatus(row.status === "PENDING" ? "IN_PROGRESS" : row.status === "IN_PROGRESS" ? "COMPLETED" : "");

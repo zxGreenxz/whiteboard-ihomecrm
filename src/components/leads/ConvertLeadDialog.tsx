@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { LeadReceipt } from './LeadReceipt';
 import { CreateDepositDialog } from '@/components/deposits/CreateDepositDialog';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -95,13 +96,18 @@ export function ConvertLeadDialog({open,onOpenChange,lead}: {
     onOpenChange(false);
   };
   const id=recorded??existing.data?.id;
+  // Liên kết theo mã khách hẹn vẫn tồn tại khi phiếu đã huỷ hoặc hoàn cọc.
+  // Dấu cọc cũ tra qua deposits có lời nhắc riêng, không trộn hai nguồn.
+  const showReceipt=!!id && !existing.isError && (!!recorded || !existing.data?.legacy);
   if(!open)return null;
   if(existing.isLoading||existing.isError||id){
     return <Dialog open onOpenChange={onOpenChange}><DialogContent>
       <DialogTitle>Chuyển khách hẹn sang đặt cọc</DialogTitle>
       <DialogDescription>{existing.isError ? (existing.error instanceof Error ? existing.error.message : 'Chưa đọc được chứng từ của khách hẹn.')
-        : id ? (recorded ? 'Đã có phiếu cọc. Hoàn tất cập nhật trạng thái khách hẹn.' : existing.data?.note ?? 'Đã có phiếu cọc. Hoàn tất cập nhật trạng thái khách hẹn.') : 'Đang kiểm tra phiếu đã ghi cho khách hẹn.'}</DialogDescription>
-      {convert.isError&&<p role="alert">Đã có phiếu cọc. Cập nhật trạng thái khách hẹn chưa thành công.</p>}
+        : showReceipt ? 'Hoàn tất chuyển đổi chỉ cập nhật kết quả tư vấn. Trạng thái phiếu cọc và lượt giữ phòng vẫn giữ nguyên.'
+        : existing.data?.note ?? 'Đang kiểm tra phiếu đã ghi cho khách hẹn.'}</DialogDescription>
+      {showReceipt && <LeadReceipt leadId={lead.id} />}
+      {convert.isError&&<p role="alert">Cập nhật trạng thái khách hẹn chưa thành công.</p>}
       {id?<Button disabled={convert.isPending} onClick={()=>convert.mutate(lead.id, { onSuccess: () => { settleLegacy(); onOpenChange(false); } })}>Hoàn tất chuyển đổi</Button>:
         existing.isError&&<Button onClick={()=>void existing.refetch()}>Tải lại</Button>}
       {id&&!recorded&&existing.data?.uncertain&&<Button variant="outline" onClick={()=>void existing.refetch()}>Tải lại</Button>}
