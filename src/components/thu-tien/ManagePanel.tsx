@@ -119,6 +119,7 @@ export function ManagePanel({
       : tSel === 'today'
         ? 'Hôm nay'
         : `Ngày ${day.split('-').reverse().slice(0, 2).join('/')}`;
+  const paidLabel = tSel === 'all' ? 'Đã trả trên hóa đơn' : 'Đã thu · ' + timeName;
   const showBuildingCol = bSel === 'all';
 
   const dueByBuilding = buildings
@@ -202,19 +203,19 @@ export function ManagePanel({
       >
       <div className="tm-kpis">
         <div className="tm-kpi">
-          <span className="tm-kpi-l">Đã thu · {timeName}</span>
+          <span className="tm-kpi-l">{paidLabel}</span>
           <span className="tm-kpi-v paid">{fmtFull(totalCollected)}</span>
-          <span className="tm-kpi-s">{collectedRows.length} phòng có phiếu thu</span>
+          <span className="tm-kpi-s">{collectedRows.length} {tSel === 'all' ? 'hóa đơn có số đã trả' : 'hóa đơn có phiếu thu'}</span>
         </div>
         <div className="tm-kpi">
-          <span className="tm-kpi-l">Còn phải thu</span>
+          <span className="tm-kpi-l">Còn phải thu hiện tại</span>
           <span className="tm-kpi-v due">{fmtFull(totalRemaining)}</span>
-          <span className="tm-kpi-s">{dueRows.length} phòng chưa thu đủ</span>
+          <span className="tm-kpi-s">{dueRows.length} hóa đơn chưa thu đủ</span>
         </div>
         <div className="tm-kpi">
           <span className="tm-kpi-l">Hoá đơn trong kỳ</span>
           <span className="tm-kpi-v">{filtered.length}</span>
-          <span className="tm-kpi-s">{filtered.length - dueRows.length} phòng đã thu đủ</span>
+          <span className="tm-kpi-s">{filtered.length - dueRows.length} hóa đơn đã thu đủ</span>
         </div>
         <div className="tm-kpi">
           <span className="tm-kpi-l">Tiến độ kỳ</span>
@@ -235,14 +236,14 @@ export function ManagePanel({
           <div className="tm-sec">
             <div className="tm-sec-head">
               <span className="tm-sec-title">Theo tòa nhà</span>
-              <span className="tm-sec-sub">Đã thu tính theo {timeName.toLowerCase()} · click 1 tòa để mở trên khung demo</span>
+              <span className="tm-sec-sub">{tSel === 'all' ? 'Số đã trả có thể gồm nợ chuyển kỳ.' : 'Tiền thu theo ngày, dư nợ tính ở hiện tại.'} Chọn một tòa để xem chi tiết.</span>
             </div>
             <table className="tm-table">
               <thead>
                 <tr>
                   <th>Tòa</th>
                   <th className="num">Phòng</th>
-                  <th className="num">Đã thu</th>
+                  <th className="num">{tSel === 'all' ? 'Đã trả' : 'Đã thu'}</th>
                   <th className="num">Còn phải thu</th>
                   <th className="bar">Tiến độ kỳ</th>
                 </tr>
@@ -277,8 +278,8 @@ export function ManagePanel({
           <div className="tm-cols">
             <div className="tm-sec">
               <div className="tm-sec-head">
-                <span className="tm-sec-title">Đã thu · {timeName}</span>
-                <span className="tm-sec-sub">{collectedRows.length} phòng · {fmtFull(totalCollected)}</span>
+                <span className="tm-sec-title">{paidLabel}</span>
+                <span className="tm-sec-sub">{collectedRows.length} hóa đơn · {fmtFull(totalCollected)}</span>
               </div>
               {collectedRows.length === 0 ? (
                 <div className="tm-empty">🧾 Chưa thu khoản nào trong phạm vi này.</div>
@@ -289,7 +290,7 @@ export function ManagePanel({
                       <th>Phòng</th>
                       {showBuildingCol && <th>Tòa</th>}
                       <th>Trạng thái</th>
-                      <th className="num">Đã thu</th>
+                      <th className="num">{tSel === 'all' ? 'Đã trả' : 'Đã thu'}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -315,8 +316,8 @@ export function ManagePanel({
 
             <div className="tm-sec">
               <div className="tm-sec-head">
-                <span className="tm-sec-title due">Chưa thu</span>
-                <span className="tm-sec-sub">{dueRows.length} phòng · {fmtFull(totalRemaining)}</span>
+                <span className="tm-sec-title due">Chưa thu đủ hiện tại</span>
+                <span className="tm-sec-sub">{dueRows.length} hóa đơn · {fmtFull(totalRemaining)}</span>
               </div>
               {dueRows.length === 0 ? (
                 <div className="tm-empty">🎉 Đã thu xong toàn bộ phạm vi này!</div>

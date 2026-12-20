@@ -80,8 +80,9 @@ export function CollectionReport({ show, onClose, buildings, defaultBuildingId, 
   // Đã thu trong phạm vi (thời gian + phương thức). Cả kỳ + mọi phương thức
   // dùng paid_amount (khớp hành vi cũ); còn lại cộng theo phiếu thu vì
   // paid_amount không tách được theo TM/TT/TK.
+  const byInvoice = tSel === 'all' && mSel === 'all';
   const collectedOf = (inv: InvoiceWithRelations): { sum: number; has: boolean } => {
-    if (tSel === 'all' && mSel === 'all') {
+    if (byInvoice) {
       const paid = inv.paid_amount ?? 0;
       return { sum: paid, has: paid > 0 };
     }
@@ -259,11 +260,11 @@ export function CollectionReport({ show, onClose, buildings, defaultBuildingId, 
         <div className="sheet-scroll rp-body">
           <div className="rp-total">
             <div className="rp-total-main">
-              <span className="rp-tl">Tổng đã thu</span>
+              <span className="rp-tl">{byInvoice ? 'Đã trả trên hóa đơn' : 'Tổng đã thu'}</span>
               <span className="rp-tv">{fmtFull(totalCollected)}</span>
             </div>
             <div className="rp-total-sub">
-              {collectedRows.length} phòng đã thu
+              {collectedRows.length} {byInvoice ? 'hóa đơn có số đã trả' : 'hóa đơn có phiếu thu'}
               {totalRemaining > 0 ? ` · còn phải thu ${fmtFull(totalRemaining)}` : ''}
             </div>
           </div>
@@ -277,7 +278,7 @@ export function CollectionReport({ show, onClose, buildings, defaultBuildingId, 
             <div className="rp-list">
               <div className="rp-lhead">
                 <span>Phòng</span>
-                <span>Đã thu</span>
+                <span>{byInvoice ? 'Đã trả' : 'Đã thu'}</span>
               </div>
               {collectedRows.map((r, i) => {
                 const full = collectStatus(r) === 'paid';
