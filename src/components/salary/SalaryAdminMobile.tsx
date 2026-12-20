@@ -15,6 +15,7 @@ import {
   Lock, Unlock, HandCoins, X, Check, Info, AlertTriangle, Plus, Minus, Gift,
   Wrench, CalendarCheck, FileText, Banknote, TrendingUp, Trophy, type LucideIcon,
 } from "lucide-react";
+import { SalaryRentNotice } from "./SalaryRentNotice";
 import { salFmt, salShort, bigNum } from "./salaryFormat";
 import { useCountUp } from "./salaryCommon";
 import SalaryConfig from "./SalaryConfig";
@@ -565,6 +566,7 @@ function PayoutSheet({ m, accounts, period, onClose, onSave }: {
         <button onClick={() => feedback.close(onClose)} className="w-8 h-8 rounded-[10px] grid place-items-center" style={{ background: "#17132A", border: "1px solid #322A55", color: "#9A8FC4" }}><X size={16} strokeWidth={2.5} /></button>
       </div>
       <div className="space-y-3">
+        <SalaryRentNotice manager={m} mobile />
         <div>
           <label className={fieldLabel}>Số tiền</label>
           <input style={{ ...darkInput, fontFamily: "'Space Mono',monospace" }} inputMode="numeric"
@@ -617,10 +619,13 @@ function BatchSheet({ managers, accounts, period, onClose, onSave }: {
           {rows.map((r) => {
             const t = avaTone(r.m);
             return (
-              <div key={r.m.id} className="flex items-center gap-3 py-2.5 border-b last:border-b-0" style={{ borderColor: "rgba(50,42,85,.6)" }}>
-                <span className="w-8 h-8 rounded-full grid place-items-center font-extrabold text-[12px] tabular-nums" style={{ background: t.bg, border: `2px solid ${t.border}`, color: t.fg }}>{r.m.initials}</span>
-                <span className="flex-1 text-[13px] font-semibold text-[#EDEAF7] truncate">{r.m.short}</span>
-                <span className="font-mono font-bold text-[13.5px]" style={{ color: "#7BE7AC" }}>{salFmt(r.remain)}</span>
+              <div key={r.m.id} className="py-2.5 border-b last:border-b-0" style={{ borderColor: "rgba(50,42,85,.6)" }}>
+                <div className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-full grid place-items-center font-extrabold text-[12px] tabular-nums" style={{ background: t.bg, border: `2px solid ${t.border}`, color: t.fg }}>{r.m.initials}</span>
+                  <span className="flex-1 text-[13px] font-semibold text-[#EDEAF7] truncate">{r.m.short}</span>
+                  <span className="font-mono font-bold text-[13.5px]" style={{ color: "#7BE7AC" }}>{salFmt(r.remain)}</span>
+                </div>
+                <SalaryRentNotice manager={r.m} compact mobile />
               </div>
             );
           })}

@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router-dom";
 import { salCalc, type SalManager } from "@/lib/managerSalary";
 import type { SalaryProfitStaff } from "@/lib/profitLedger/salaryReaders";
 import { withSalaryProfit } from "@/lib/salaryProfit";
+import { PayoutDialog, BulkPayoutDialog } from "../SalaryMonthly";
 import SalaryIncomePay from "../SalaryIncomePay";
 
 afterEach(cleanup);
@@ -114,4 +115,35 @@ it.each([0, 600_000, 1_000_000])("so sánh cấn phòng với số trừ lương
   }}));
   expect(screen.getByText(/Dự kiến cấn/)).toBeTruthy();
   expect(!!screen.queryByText(/Kiểm tra người đã nộp/)).toBe(remaining < 1_000_000);
+});
+
+const currentInvoice = {
+  invoiceId: "i", roomId: "r", buildingId: "b", contractId: "c", amount: 500_000, remaining: 500_000,
+};
+
+it.each([0, 100_000])("cảnh báo khi tiền phòng đã chốt %s thấp hơn khoản cấn hiện tại", roomRent => {
+  view(manager(null, { status: "LOCKED", roomRent, roomRentInvoice: currentInvoice }));
+  expect(screen.getByRole("note").textContent).toContain("Dự kiến cấn cao hơn khoản trừ lương");
+  expect(screen.getByText(/Dư nợ hóa đơn/).textContent).toContain("500.000₫");
+});
+
+it.each(["lẻ", "hàng loạt"])("cảnh báo cấn thiếu khi trả %s, giữ nguyên số chuyển", async kind => {
+  const m = manager(null, {
+    roomRent: 500_000, roomRentInvoice: { ...currentInvoice, remaining: 150_000 },
+    investment: 0, investmentBy: [],
+  });
+  const onSave = vi.fn();
+  const props = { accounts: [{ id: "a", name: "Sổ A" }], period: { label: "T11", year: 2026 }, onClose: vi.fn(), onSave };
+  render(<MemoryRouter>{kind === "lẻ"
+    ? <PayoutDialog m={m} {...props} />
+    : <BulkPayoutDialog managers={[m]} {...props} />}</MemoryRouter>);
+  expect(screen.getByRole("note").textContent).toContain("350.000₫");
+  fireEvent.click(screen.getByRole("button", { name: /Ghi .*phiếu chi/ }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  expect(kind === "lẻ" ? onSave.mock.calls[0][0] : onSave.mock.calls[0][0][0].amount).toBe(4_000_000);
+});
+
+it("kỳ đã chốt thiếu hóa đơn không mô tả nhầm thành mức cấu hình hiện tại", () => {
+  view(manager(null, {status: "LOCKED", roomRent: 500_000, roomRentInvoice: null}));
+  expect(screen.getByText(/giữ khoản trừ đã chốt/)).toBeTruthy();
 });
