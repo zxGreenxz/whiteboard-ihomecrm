@@ -6,15 +6,12 @@
 //      notifications (dedup), trả CHỈ các dòng MỚI kèm `icon`.
 //   2) GỘP tất cả dòng của 1 lần hoàn thành thành MỘT popup "combo": tổng to +
 //      phân rã từng khoản. ≥2 khoản → thẻ vàng/lửa/X2; 1 khoản → thẻ xanh.
-//   3) Một Web Push tới chính mình (send-push self-mode, qua JWT).
-//
-// Người nhận = assignee = chính user đang đăng nhập (luồng hoàn thành bắt buộc
-// chụp ảnh trực tiếp tại chỗ) nên self-push là đủ, không cần service role.
+//   3) Máy chủ xếp hàng đẩy và lưu biên nhận cho từng dòng. Web chỉ hiện popup.
 
 import { createElement } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import BonusToast, { formatBonusK } from '@/components/tasks/BonusToast';
+import BonusToast from '@/components/tasks/BonusToast';
 
 /** Ngữ cảnh thời gian hoàn thành việc — chọn skin popup đơn (combo bỏ qua). */
 export type BonusTimeContext = 'AFTER_HOURS' | 'SUNDAY' | 'HOLIDAY' | 'NORMAL';
@@ -49,7 +46,7 @@ function variantOf(ctx: BonusTimeContext | undefined): BonusVariant {
 
 /**
  * Award + thông báo thưởng cho 1 job vừa hoàn thành.
- * KHÔNG throw — mọi lỗi (RPC / push) đều nuốt êm để không chặn UI hoàn thành việc.
+ * Mặc định không chặn UI khi RPC lỗi. Người gọi có thể chọn nhận lỗi qua throwOnError.
  * Trả mảng các dòng thưởng MỚI (rỗng nếu job không thưởng / đã thưởng trước đó).
  */
 export async function awardAndNotifyJobBonus(jobId: string, options: { throwOnError?: boolean } = {}): Promise<AwardedBonus[]> {
@@ -73,15 +70,13 @@ export async function awardAndNotifyJobBonus(jobId: string, options: { throwOnEr
 
   if (rows.length === 0) return rows;
 
-  // Dòng thưởng vẫn được giữ để chống trùng. Chỉ hiện/gửi khi đã xác nhận đúng
+  // Dòng thưởng vẫn được giữ để chống trùng. Chỉ hiện popup khi đã xác nhận đúng
   // những dòng vừa tạo và máy chủ không chặn kênh đó. Lỗi đọc không đổi kết quả thưởng.
-  let pushAllowed = false;
   try {
-    const { data, error } = await supabase.from('notifications').select('id,status,push_state')
+    const { data, error } = await supabase.from('notifications').select('id,status')
       .eq('type', 'SALARY_BONUS').in('id', rows.map(row => row.notif_id));
     if (error) throw error;
     if (!data || !rows.every(row => data.some(n => n.id === row.notif_id && n.status === 'PENDING'))) return rows;
-    pushAllowed = data.every(n => n.push_state === null);
   } catch {
     console.warn('[bonus] Không đọc được trạng thái thông báo thưởng');
     return rows;
@@ -98,20 +93,6 @@ export async function awardAndNotifyJobBonus(jobId: string, options: { throwOnEr
     () => createElement(BonusToast, { items: rows, total, isCombo, variant }),
     { duration: isCombo ? 4500 : 4000, position: 'top-center', unstyled: true },
   );
-
-  if (!pushAllowed) return rows;
-  // Một Web Push (thanh trạng thái) — nuốt lỗi êm (chưa bật push → sent:0).
-  const pushTitle = `🎉 ${formatBonusK(total)}${isCombo ? ' COMBO' : ' thưởng'}`;
-  const pushBody = isCombo
-    ? rows
-        .map((r) => `${r.icon} ${r.label}${r.note ? ' ' + r.note : ''}: ${formatBonusK(r.amount)}`)
-        .join('\n')
-    : rows[0].content;
-  supabase.functions
-    .invoke('send-push', {
-      body: { title: pushTitle, body: pushBody, url: '/finance/salary', tag: `bonus-${jobId}` },
-    })
-    .catch((e) => console.warn('[bonus] send-push failed', e));
 
   return rows;
 }

@@ -1,3 +1,4 @@
+import { PushSetupNotice } from "@/components/notifications/PushSetupNotice";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState, SkeletonBar } from '@/components/loading/LoadingState';
 import { Suspense, lazy, useEffect, useMemo } from 'react';
@@ -270,6 +271,7 @@ const NotificationsDesktopPage = () => {
         </div>
       </div>
 
+      <PushSetupNotice />
       {/* Filters */}
       <div className="mb-6 space-y-4">
         {/* Tabs: All / Unread */}

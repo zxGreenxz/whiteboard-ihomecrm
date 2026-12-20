@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
+import { DeviceCount } from "./PushSetupNotice";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -69,10 +70,12 @@ export default function NotificationMatrix({
         {matches.map((person) => (
           <div key={person.id} className={grid + " py-2.5"}>
             <button
+              aria-label={person.name}
               onClick={() => select(person.id)}
               className="col-span-2 min-h-9 break-words text-left text-sm font-medium hover:underline lg:col-auto"
             >
-              {person.name}
+              <span>{person.name}</span>
+              <DeviceCount count={person.activeDevices} />
             </button>
             {notificationGroups.map((g) => {
               const id = person.id + g.id;

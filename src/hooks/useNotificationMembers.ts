@@ -10,11 +10,14 @@ import {
   type NotificationPreferenceChange,
 } from "./useNotificationSettings";
 
-export type NotificationMember = MyNotificationPreferences & { id: string; name: string };
+export type NotificationMember = MyNotificationPreferences & { id: string; name: string; activeDevices?: number };
 export const memberKey = (org: string, actor: string) => ["notification-members", org, actor] as const;
 const envelope = z.object({
   organization_id: z.string(), actor_id: z.string(),
-  members: z.array(z.object({ user_id: z.string().uuid(), name: z.string().trim().min(1) }).passthrough()),
+  members: z.array(z.object({
+    user_id: z.string().uuid(), name: z.string().trim().min(1),
+    active_devices: z.number().int().nonnegative().optional(),
+  }).passthrough()),
 });
 
 export function readMember(data: unknown, org: string, id: string) {
@@ -40,7 +43,7 @@ export function useNotificationMembers(org: string, actor: string) {
       return result.data.members.map(row => {
         if (seen.has(row.user_id)) throw new NotificationSettingsReceiptError();
         seen.add(row.user_id);
-        return { id: row.user_id, name: row.name, ...readMember(row, org, row.user_id) };
+        return { id: row.user_id, name: row.name, activeDevices: row.active_devices, ...readMember(row, org, row.user_id) };
       });
     },
   });

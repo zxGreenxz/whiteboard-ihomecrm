@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { PushSetupNotice } from "@/components/notifications/PushSetupNotice";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, BellRing, ListTodo } from "lucide-react";
 import "@/styles/mobileApp.css";
 import MainLayout from "@/components/layout/MainLayout";
@@ -53,10 +54,18 @@ export function NotificationSettingsContent() {
   const org = !orgLoading && !orgError && selectedOrganizationId;
   const showAdmin = canView && !!org;
   // Chỉ mở dữ liệu quản trị khi người dùng yêu cầu, giữ bản nháp khi đổi mục.
+  const location = useLocation();
+  const [current, setCurrent] = useState<{ org: string | null; key: string; tab: string } | null>(null);
+  const tab = current?.org === selectedOrganizationId && current?.key === location.key
+    ? current.tab : new URLSearchParams(location.search).get("tab") === "device" ? "device" : "mine";
+  const changeTab = (value: string) => {
+    if (value === "org") setOpenedOrg(selectedOrganizationId);
+    setCurrent({ org: selectedOrganizationId, key: location.key, tab: value });
+  };
   const [openedOrg, setOpenedOrg] = useState<string | null>(null);
 
   return (
-    <Tabs key={selectedOrganizationId} defaultValue="mine" onValueChange={value => { if (value === "org") setOpenedOrg(selectedOrganizationId); }} className="min-w-0 space-y-4">
+    <Tabs key={selectedOrganizationId} value={showAdmin || tab === "device" ? tab : "mine"} onValueChange={changeTab} className="min-w-0 space-y-4">
       <TabsList aria-label="Phạm vi thông báo" className="flex h-auto w-full flex-wrap justify-start gap-1 sm:w-fit">
         <TabsTrigger value="mine" className="min-h-10 grow px-2 text-xs sm:px-4 sm:text-sm">Của tôi</TabsTrigger>
         {showAdmin && <TabsTrigger value="people" className="min-h-10 grow px-2 text-xs sm:px-4 sm:text-sm">Thành viên</TabsTrigger>}
@@ -82,6 +91,7 @@ export function NotificationSettingsContent() {
             {isMultiOrg ? ". Đổi công ty đang chọn để chỉnh thông báo của công ty khác." : "."}
           </p>}
           <TabsContent forceMount value="mine" className="max-w-3xl space-y-4 data-[state=inactive]:hidden">
+            <PushSetupNotice openDevice={() => changeTab("device")} />
             <NotificationPreferencesCard organizationId={selectedOrganizationId} />
             <NotificationQuietHoursCard organizationId={selectedOrganizationId} />
           </TabsContent>

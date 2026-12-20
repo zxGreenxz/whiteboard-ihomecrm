@@ -11,8 +11,8 @@ describe('công việc đã xong nhưng bước thưởng/ngày công chưa xác
    ['CANCELLED','SKIPPED',0,0],
    ['PENDING','SKIPPED',1,0],
    ['PENDING','QUEUED',1,0],
-   ['PENDING',null,1,1],
- ] as const)('thưởng %s, push %s chỉ gửi kênh được bật',async(status,state,show,send)=>{
+   ['PENDING',null,1,0],
+ ] as const)('thưởng %s, push %s chỉ hiện popup khi được bật, không đẩy lặp từ web',async(status,state,show,send)=>{
    const rows=[{notif_id:'id',amount:1,content:'test'}];
    rpc.mockResolvedValue({data:rows});
    readBonus.mockResolvedValue({data:[{id:'id',status,push_state:state}]});
