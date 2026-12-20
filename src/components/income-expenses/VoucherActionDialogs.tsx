@@ -80,7 +80,9 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
               {cancel.posted ? (
                 <>
                   Phiếu này <b>đã {cancel.isIncome ? "thu" : "chi"} tiền
-                  thật</b>. Huỷ sẽ <b>trừ thẳng khoản này khỏi tồn quỹ</b> ngay,
+                  thật</b>. Huỷ sẽ <b>{cancel.isIncome
+                    ? "trừ thẳng khoản này khỏi tồn quỹ"
+                    : "hoàn lại khoản này vào sổ quỹ"}</b> ngay,
                   không sinh thêm phiếu đối ứng nào trong danh sách. Phiếu
                   chuyển <b>Đã huỷ</b> và giữ lại đầy đủ mốc lập / duyệt / huỷ
                   cùng lý do để đối soát.

@@ -11,12 +11,12 @@ import { login, trackConsoleErrors } from './auth';
  *   - Huỷ phiếu REVERSED: statusMutations.approvedShape đã nới phủ posting REVERSED
  *     → cancel_income_expense_v1 409 → fallback ie_compat_cancel_v2 → CANCELLED.
  *
- * 2 test (fleet CHUNHA — vừa có quyền duyệt vừa CUSTODIAN sổ "CANARY renamed"):
+ * 2 test (fleet CHUNHA — vừa có quyền duyệt vừa CUSTODIAN sổ "DEMO Quỹ tiền mặt"):
  *   1. Mobile huỷ phiếu ĐÃ CHI  → posted-aware → REVERSED + CANCELLED.
  *   2. Mobile huỷ phiếu REVERSED → dialog thường → CANCELLED.
  *
  * Assert DB thật qua REST (sbGet), KHÔNG dựa UI list. Fixture tự dọn; xác nhận
- * balance sổ CANARY renamed về nguyên trạng (REST accounts_with_balance).
+ * balance sổ DEMO Quỹ tiền mặt về nguyên trạng (REST accounts_with_balance).
  *
  * Chạy (dev server chứa working tree):
  *   cd .e2e-fleet && FLEET_BASE_URL=http://localhost:8080 \
@@ -88,10 +88,10 @@ async function sbRpc(a: SbAuth, fn: string, body: Record<string, unknown>) {
   return txt ? JSON.parse(txt) : null;
 }
 
-const CANARY = 'CANARY renamed';
+const CANARY = 'DEMO Quỹ tiền mặt';
 
 /**
- * Id sổ CANARY renamed qua RPC SECURITY DEFINER `list_cashbooks_for_expense_v2`
+ * Id sổ DEMO Quỹ tiền mặt qua RPC SECURITY DEFINER `list_cashbooks_for_expense_v2`
  * (sổ actor đang CUSTODIAN). KHÔNG đọc bảng `accounts` trực tiếp: RLS SELECT chỉ
  * cho owner/shared — chunha là CUSTODIAN nhưng KHÔNG owner nên bảng ẩn sổ; đúng
  * đường app đi (posting selector cũng dùng RPC này, §12.6).
@@ -106,7 +106,7 @@ async function getCanaryCashbookId(a: SbAuth): Promise<string> {
 }
 
 /**
- * Seed phiếu thu qua compat RPC.
+ * Seed phiếu chi qua compat RPC.
  *
  * ⚠ ĐỢT B (01/08/2026): tên hàm này nay chỉ còn đúng với phiếu CHI. Theo quyết
  * định của chủ ("sau khi tạo thì đã tự duyệt và chi luôn"), phiếu THU đi đường
@@ -116,17 +116,17 @@ async function getCanaryCashbookId(a: SbAuth): Promise<string> {
  * đúng lỗi bài này từng đỏ.
  */
 async function seedPendingVoucher(a: SbAuth, name: string, accountId: string) {
-  const [b] = await sbGet(a, 'buildings?select=id,organization_id&name=eq.T%C3%B2a%20DEMO%20A&limit=1');
+  const [b] = await sbGet(a, 'buildings?select=id,organization_id&name=eq.DEMO%20To%C3%A0%20A&limit=1');
   const acc = { id: accountId };
   const [t] = await sbGet(
     a,
-    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.income&is_deposit=is.false&limit=1`,
+    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.expense&is_deposit=is.false&system_only=is.false&is_restricted=is.false&archived_at=is.null&manual_hidden=is.false&internal_transfer=is.false&order=name&limit=1`,
   );
   await sbRpc(a, 'ie_compat_insert_v2', {
     p_row: {
       user_id: a.userId,
       creator_name: 'E2E Fleet',
-      type: 'INCOME',
+      type: 'EXPENSE',
       name,
       building_id: b.id,
       organization_id: b.organization_id,
@@ -253,7 +253,7 @@ async function reversePostedRest(a: SbAuth, voucherId: string, cashbookId: strin
 }
 
 /**
- * Tồn quỹ (current_amount) sổ CANARY renamed qua RPC SECURITY DEFINER
+ * Tồn quỹ (current_amount) sổ DEMO Quỹ tiền mặt qua RPC SECURITY DEFINER
  * `list_cashbooks_with_balance_v2` — read model V2 mà CUSTODIAN đọc được (view
  * accounts_with_balance bám RLS accounts → ẩn với chunha không-owner).
  */
@@ -336,23 +336,20 @@ test('finance-v2 mobile huỷ phiếu ĐÃ CHI (posted-aware)', async ({ browser
       )
       .toBe('POSTED');
 
+    await expect.poll(() => canaryBalance(auth!,cashbookId)).toBe(balanceBefore - 45_000);
     // Mở sheet chi tiết → nút Huỷ (aria-label "Huỷ").
     await openMobileDetail(pc, name);
     await pc.getByRole('button', { name: 'Huỷ', exact: true }).click();
 
     // Dialog POSTED-AWARE + ô lý do (Textarea).
-    // ⚠ Spec này từng chờ chữ "hoàn tác". Đợt 5 đổi sang HUỶ TẠI CHỖ: dialog nay
-    // nói "trừ thẳng khoản này khỏi tồn quỹ ngay, KHÔNG sinh thêm phiếu đối ứng".
-    // Chờ chữ cũ là bắt spec nói dối về hành vi đang chạy.
     const dialog = pc.getByRole('alertdialog');
     await expect(dialog).toBeVisible({ timeout: 15_000 });
-    await expect(dialog).toContainText(/trừ thẳng khoản này khỏi tồn quỹ/i);
+    await expect(dialog).toContainText(/hoàn lại khoản này vào sổ quỹ/i);
     const reason = dialog.getByRole('textbox');
     await expect(reason).toBeVisible();
     await reason.fill('E2E mobile huỷ phiếu đã chi');
 
-    // Nút posted-aware nay là "Huỷ phiếu & trừ khỏi sổ quỹ" (Đợt 5 huỷ tại chỗ).
-    await dialog.getByRole('button', { name: 'Huỷ phiếu & trừ khỏi sổ quỹ' }).click();
+    await dialog.getByRole('button', { name: 'Huỷ phiếu và cập nhật sổ quỹ' }).click();
 
     // Assert DB thật: reverse (REVERSED) + cancel (CANCELLED). Poll ≤15s.
     await expect

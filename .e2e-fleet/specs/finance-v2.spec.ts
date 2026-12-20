@@ -4,7 +4,7 @@ import { login, trackConsoleErrors } from './auth';
 /**
  * Finance V2 — smoke E2E trọn vòng đời phiếu trên org DEMO (§21 acceptance):
  *
- *   seed phiếu thu CHỜ DUYỆT (qua ie_compat_insert_v2 — server ép UNAPPROVED,
+ *   seed phiếu chi CHỜ DUYỆT (qua ie_compat_insert_v2 — server ép UNAPPROVED,
  *     đúng đường compat mà user không-đủ-capability đi trong đời thật; user
  *     DEMO nào tạo qua form cũng auto-APPROVED nên UI không tạo pending được)
  *   chunha CHỈ DUYỆT       → Đã Duyệt - Chưa Thu (V2: duyệt KHÔNG đổi tồn quỹ)
@@ -13,7 +13,7 @@ import { login, trackConsoleErrors } from './auth';
  *
  * Chạy: FLEET_PASS_CHUNHA=... FLEET_PASS_KETOAN=... \
  *         npx playwright test specs/finance-v2.spec.ts
- * Dữ liệu DEMO cần có: Tòa DEMO A (scope duyệt demo.chunha), sổ "CANARY renamed"
+ * Dữ liệu DEMO cần có: Tòa DEMO A (scope duyệt demo.chunha), sổ "DEMO Quỹ tiền mặt"
  * (demo.chunha + demo.ketoan CUSTODIAN).
  */
 
@@ -51,13 +51,13 @@ async function sbGet(a: SbAuth, path: string) {
   return r.json();
 }
 
-/** Seed phiếu thu UNAPPROVED qua compat RPC — server ép Chờ duyệt + khai sinh. */
+/** Seed phiếu chi UNAPPROVED qua compat RPC — server ép Chờ duyệt + khai sinh. */
 async function seedPendingVoucher(a: SbAuth, name: string) {
-  const [b] = await sbGet(a, 'buildings?select=id,organization_id&name=eq.T%C3%B2a%20DEMO%20A&limit=1');
-  const [acc] = await sbGet(a, 'accounts?select=id&name=eq.CANARY%20renamed&limit=1');
+  const [b] = await sbGet(a, 'buildings?select=id,organization_id&name=eq.DEMO%20To%C3%A0%20A&limit=1');
+  const [acc] = await sbGet(a, 'accounts?select=id&name=eq.DEMO%20Qu%E1%BB%B9%20ti%E1%BB%81n%20m%E1%BA%B7t&limit=1');
   const [t] = await sbGet(
     a,
-    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.income&is_deposit=is.false&limit=1`,
+    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.expense&is_deposit=is.false&system_only=is.false&is_restricted=is.false&archived_at=is.null&manual_hidden=is.false&internal_transfer=is.false&order=name&limit=1`,
   );
   const r = await fetch(`${a.base}/rest/v1/rpc/ie_compat_insert_v2`, {
     method: 'POST',
@@ -71,7 +71,7 @@ async function seedPendingVoucher(a: SbAuth, name: string) {
       p_row: {
         user_id: a.userId,
         creator_name: 'E2E Fleet',
-        type: 'INCOME',
+        type: 'EXPENSE',
         name,
         building_id: b.id,
         organization_id: b.organization_id,
@@ -215,8 +215,8 @@ test('finance-v2-create-v1-pending-over-threshold', async ({ browser }) => {
   const auth = await captureSupabaseAuth(pk);
   await nav;
 
-  const [b] = await sbGet(auth, 'buildings?select=id,organization_id&name=eq.T%C3%B2a%20DEMO%20A&limit=1');
-  const [acc] = await sbGet(auth, 'accounts?select=id&name=eq.CANARY%20renamed&limit=1');
+  const [b] = await sbGet(auth, 'buildings?select=id,organization_id&name=eq.DEMO%20To%C3%A0%20A&limit=1');
+  const [acc] = await sbGet(auth, 'accounts?select=id&name=eq.DEMO%20Qu%E1%BB%B9%20ti%E1%BB%81n%20m%E1%BA%B7t&limit=1');
   const [t] = await sbGet(
     auth,
     // Hạng mục chi lập tay được: writer canonical từ chối system_only (0A000); danh mục chi chuẩn
@@ -366,7 +366,7 @@ test('finance-v2-lifecycle', async ({ browser }) => {
   // ---- 3. CHUNHA: Thu tiền vào sổ (custodian-post, không cần quyền duyệt) ----
   await row.getByRole('button', { name: /Thu tiền vào sổ|Chi tiền từ sổ/ }).click();
   await pc.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
-  await pc.getByRole('option', { name: 'CANARY renamed' }).click();
+  await pc.getByRole('option', { name: 'DEMO Quỹ tiền mặt' }).click();
   await uploadEvidence(pc);
   const [postResp] = await Promise.all([
     pc.waitForResponse(
@@ -403,7 +403,7 @@ test('finance-v2-lifecycle', async ({ browser }) => {
   const rowR = await findVoucherRow(pc, name);
   await rowR.getByRole('button', { name: /Thu LẠI vào sổ|Chi LẠI từ sổ/ }).click();
   await pc.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
-  await pc.getByRole('option', { name: 'CANARY renamed' }).click();
+  await pc.getByRole('option', { name: 'DEMO Quỹ tiền mặt' }).click();
   await uploadEvidence(pc);
   const [repostResp] = await Promise.all([
     pc.waitForResponse(
@@ -499,7 +499,7 @@ test('finance-v2 huỷ phiếu REVERSED qua UI (desktop)', async ({ browser }) =
     // Thu tiền vào sổ (Posting dialog POST_APPROVED, evidence bắt buộc).
     await row.getByRole('button', { name: /Thu tiền vào sổ|Chi tiền từ sổ/ }).click();
     await pc.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
-    await pc.getByRole('option', { name: 'CANARY renamed' }).click();
+    await pc.getByRole('option', { name: 'DEMO Quỹ tiền mặt' }).click();
     await uploadEvidence(pc);
     await Promise.all([
       pc.waitForResponse(
@@ -574,7 +574,7 @@ test('finance-v2 mobile parity 2 nút (Thu → Hoàn tác)', async ({ browser })
   let voucherId: string | null = null;
   try {
     // Seed phiếu Chờ duyệt bằng phiên ketoan. RLS bảng `accounts` ẨN sổ
-    // "CANARY renamed" khỏi chunha qua REST trực tiếp (chunha chỉ thấy sổ này
+    // "DEMO Quỹ tiền mặt" khỏi chunha qua REST trực tiếp (chunha chỉ thấy sổ này
     // trong combobox app, không SELECT bảng accounts được) → seedPendingVoucher
     // phải chạy bằng ketoan như các test kia, không seed bằng chunha.
     const ctxKetoan = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -586,7 +586,7 @@ test('finance-v2 mobile parity 2 nút (Thu → Hoàn tác)', async ({ browser })
     await seedPendingVoucher(authK, name);
     await ctxKetoan.close();
 
-    // Chủ nhà (fleet) có quyền duyệt + là CUSTODIAN sổ CANARY renamed.
+    // Chủ nhà (fleet) có quyền duyệt + là CUSTODIAN sổ DEMO Quỹ tiền mặt.
     await login(pc, 'chunha');
     const nav = pc.goto('/income-expense');
     auth = await captureSupabaseAuth(pc);
@@ -614,7 +614,7 @@ test('finance-v2 mobile parity 2 nút (Thu → Hoàn tác)', async ({ browser })
 
     // Posting dialog POST_APPROVED: sổ quỹ + ngày (mặc định hôm nay) + chứng từ.
     await pc.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
-    await pc.getByRole('option', { name: 'CANARY renamed' }).click();
+    await pc.getByRole('option', { name: 'DEMO Quỹ tiền mặt' }).click();
     await uploadEvidence(pc);
     await Promise.all([
       pc.waitForResponse(
