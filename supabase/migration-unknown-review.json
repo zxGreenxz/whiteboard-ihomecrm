@@ -1128,30 +1128,6 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
-    },
-    "supabase/migrations/20261220044018_so_ngay_phieu_con_nguon_va_nhat_ky_tai_san.sql": {
-      "sha256": "1de0587c2a3d9d40a755b383644c0c83550a3f6cbdcb24fb0d4afb6ac853632b",
-      "missingObjects": [
-        "function:public.staff_period_review_set_v2",
-        "function:app_private.asset_movement_validate_v1",
-        "trigger:public.asset_movements.z90_asset_movement_validate"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Sổ ngày, công ty nhận xét và điều chuyển tài sản. Migration ngày 20/12/2026 kế thừa lịch và KPI của 20261220021257. Đã kiểm hai lượt trên TEST trong giao dịch hoàn tác với test-so-ngay-va-nhat-ky-tai-san.sql và test-so-ngay-giu-lich-kpi.sql. Chưa áp dụng production.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261220044018_so_ngay_phieu_con_nguon_va_nhat_ky_tai_san.sql:254",
-          "trich_doan": "CREATE OR REPLACE FUNCTION public.staff_period_review_set_v2("
-        },
-        {
-          "duong_dan": "supabase/migrations/20261220044018_so_ngay_phieu_con_nguon_va_nhat_ky_tai_san.sql:322",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.asset_movement_validate_v1()"
-        },
-        {
-          "duong_dan": "supabase/migrations/20261220044018_so_ngay_phieu_con_nguon_va_nhat_ky_tai_san.sql:352",
-          "trich_doan": "CREATE TRIGGER z90_asset_movement_validate"
-        }
-      ]
     }
   }
 }

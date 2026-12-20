@@ -2,29 +2,22 @@
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
     "sourceCallSites": 3523,
-    "catalogFunctions": 1783,
+    "catalogFunctions": 1784,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 481,
+    "calledRpcs": 482,
     "byRisk": {
-      "normal": 374,
+      "normal": 375,
       "financial": 106,
       "infrastructure": 1
     },
-    "securityDefiner": 449
+    "securityDefiner": 450
   },
-  "missingOnServer": [
-    {
-      "name": "staff_period_review_set_v2",
-      "callers": [
-        "src/hooks/staff-day/useStaffDay.ts"
-      ]
-    }
-  ],
+  "missingOnServer": [],
   "rpcs": {
     "accept_organization_invitation_v1": {
       "definitions": [
@@ -8236,6 +8229,25 @@
           "args": "p_from date, p_to date, p_org uuid DEFAULT NULL::uuid",
           "returns": "jsonb",
           "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useStaffDay.ts"
+      ],
+      "risk": "normal"
+    },
+    "staff_period_review_set_v2": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_user uuid, p_from date, p_to date, p_rating text, p_note text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
           "securityDefiner": true,
           "searchPath": "search_path=pg_catalog, public, app_private",
           "execRoles": [

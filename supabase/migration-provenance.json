@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-20T04:40:43.679Z",
+  "generatedAt": "2026-12-20T05:06:35.282Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1067,
-    "unknown": 86,
+    "ledger-applied": 1069,
+    "unknown": 84,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15754,10 +15754,9 @@
       "name": "bo_nhap_khoi_thu_tien",
       "scheme": "timestamp14",
       "sha256": "410b27aa59ee519112e81f857a4da273a85b4c81fbb7e51c4a78b602abca6134",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "(file không CREATE object nào — chỉ ALTER/DML)"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T05:06:24.101Z|bien-nhan-backup"
       ]
     },
     {
@@ -15810,12 +15809,9 @@
       "name": "so_ngay_phieu_con_nguon_va_nhat_ky_tai_san",
       "scheme": "timestamp14",
       "sha256": "1de0587c2a3d9d40a755b383644c0c83550a3f6cbdcb24fb0d4afb6ac853632b",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:public.staff_period_review_set_v2",
-        "function:app_private.asset_movement_validate_v1",
-        "trigger:public.asset_movements.z90_asset_movement_validate"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T05:03:52.668Z|bien-nhan-backup"
       ]
     },
     {
