@@ -80,6 +80,15 @@ Hồ sơ mới nhận: `config.yaml` từ khuôn [`khuon/config.yaml`](khuon/con
 
 Đổi khuôn không chạm hồ sơ đã gieo: `helper-home.mjs seed` chỉ ghi `config.yaml` một lần (có dấu `.ihome-fleet-seeded` thì bỏ qua), `tao-lai-sidecar` chỉ dựng lại container, bộ ghi mã và `deploy.sh` giữ các khoá khác của `config.yaml`. Hồ sơ dựng trước khi khuôn có `display.busy_ack_enabled: false` (tắt câu báo bận tiếng Anh, Đợt 5 09/12/2026) phải thêm tay dòng `  busy_ack_enabled: false` ngay dưới `display:` trong `config.yaml` của hồ sơ rồi khởi động lại container của hồ sơ đó; `go-nguoi` rồi `them-nguoi` lại sẽ gieo từ khuôn mới.
 
+## Nguồn AI của chính chủ
+
+Chỉ bật trên cụm hồ sơ do cùng chủ tài khoản sử dụng. Mặc định không bật. Quyền truy cập trợ lý của người khác cần nguồn riêng. Máy chủ chỉ nghe tại `127.0.0.1:18749` trong mạng riêng của worker, không công bố cổng. Đăng nhập Codex một lần trong `owner`. Khi đổi tài khoản, thay đăng nhập Codex đang hoạt động của `owner`. Từng lượt mới đọc lại nguồn này. Kiểm tra chat, ảnh và trang scan bằng dữ liệu giả sau khi đổi. Các lượt đang chạy có thể hoàn tất trên tài khoản cũ.
+
+- Phát hành đủ plugin theo `PLUGIN_FILES`. Giữ `owner` chạy trực tiếp bằng `openai-codex`. Bật `IHOME_MODEL_KEY` bằng một khóa nội bộ ngẫu nhiên 32 byte mã hóa hex trong `.env` của các hồ sơ. Đây là khóa riêng chỉ cho dịch vụ suy luận. Không ghi thông tin đăng nhập Codex vào khóa này, không sao chép `auth.json`. Giữ `.env` ở chế độ 0600.
+- Với các hồ sơ khác và khuôn thực tế tại `template.configFile`, ghép [cấu hình AI](khuon/ai-chung.yaml) vào các mục model, providers và auxiliary.vision. Bổ sung `IHOME_MODEL_KEY` vào `template.sharedEnvKeys` để gieo cho hồ sơ mới. Không đặt `HERMES_IMAGE_API_KEY` ở worker khi dùng ảnh qua gói Codex.
+- So sánh toàn bộ cấu hình ngoài ba mục AI, đặc biệt `mcp_servers`, mã Zalo và danh mục công cụ của từng hồ sơ. Khởi động lại chủ trước, sau đó các hồ sơ đang bật. Không đánh thức hồ sơ tắt. Nếu chủ ngừng chạy, các hồ sơ phụ không gọi được nguồn chung. Không đổi quyền hoặc chuyển sang kết nối CRM của chủ khi gặp lỗi.
+- Khi lùi, khôi phục cấu hình AI, khuôn, biến nội bộ và plugin theo bản sao trước khi đổi. Kiểm tra lại từng kết nối riêng. Không động tới dữ liệu cuộc trò chuyện, ghi nhớ hay liên kết CRM.
+
 ## Chuẩn bị một lần trên máy chủ
 
 1. Bản phát hành connector chứa `infra/hermes-fleet` đã chuyển `current` (theo runbook phát hành hiện có).

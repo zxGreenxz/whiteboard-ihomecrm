@@ -1,0 +1,16 @@
+# Chỉ ghép vào khuôn trên máy đã bật nguồn Codex của chính chủ.
+model:
+  provider: ihome-ai
+  default: gpt-6.3-astra
+  supports_vision: true
+  context_length: 272000
+providers:
+  ihome-ai:
+    base_url: http://127.0.0.1:18749/v1
+    key_env: IHOME_MODEL_KEY
+    api_mode: codex_responses
+auxiliary:
+  vision:
+    provider: ihome-ai
+    model: gpt-6.3-astra
+    api_mode: codex_responses
