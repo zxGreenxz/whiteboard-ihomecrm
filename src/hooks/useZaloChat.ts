@@ -18,7 +18,8 @@ import messageNotices from '../../worker/lib/message-notices.json';
 //      thị mới thì thêm vào hằng.
 //   3. LIMIT trần: CONV_LIMIT 5000 / MSG_LIMIT 1000 (tin mới nhất, đảo client).
 import { useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useIsMutating, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import type { Json } from '@/integrations/supabase/types';
 import { supabase } from '@/integrations/supabase/client';
@@ -790,7 +791,13 @@ export function useZaloLabels() {
 // ── Chia sẻ / Gửi hàng loạt ──
 export function useBroadcast() {
   const qc = useQueryClient();
-  return useMutation({
+  // Rời trang rồi quay lại tạo observer mới, nhưng yêu cầu trước có thể vẫn đang chạy.
+  const userId = useAuth().data?.id;
+  const orgId = useZaloOrgId();
+  const mutationKey = ['zalo-broadcast', userId, orgId] as const;
+  const pendingInScope = useIsMutating({ mutationKey, exact: true }) > 0;
+  const mutation = useMutation({
+    mutationKey,
     retry: false,
     mutationFn: async (v: { conversationIds: string[]; body: string }): Promise<number> => {
       const { data, error } = await db.rpc('zalo_broadcast', { p_conversation_ids: v.conversationIds, p_body: v.body });
@@ -810,6 +817,7 @@ export function useBroadcast() {
     },
     onError: (e: any) => { notifyActionError(e, 'Chưa xác nhận được kết quả xếp hàng gửi Zalo'); console.error('zalo_broadcast', e); },
   });
+  return { ...mutation, pendingInScope };
 }
 
 // ── Tài khoản Zalo (của TỔ CHỨC hiện hành) ──
