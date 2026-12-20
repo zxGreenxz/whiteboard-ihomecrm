@@ -1,3 +1,4 @@
+import { fitsAuthorization } from './authorization-size.mjs';
 import { permissionShape, connectionPermissionSettings } from './connection-permissions.mjs';
 import { DurableConnectionStoreError } from './durable-connection-store.mjs';
 import { createHash } from 'node:crypto';
@@ -39,9 +40,9 @@ function permissionScopes(value, grants) {
     buildingIds: list(value[key].buildingIds, uuid), cashbookIds: list(value[key].cashbookIds, uuid),
   }]));
 }
-function copyBounded(value) {
+function copyBounded(value, authorization = false) {
   try {
-    if (Buffer.byteLength(JSON.stringify(value)) > 131072) malformed();
+    if (authorization ? !fitsAuthorization(value) : Buffer.byteLength(JSON.stringify(value)) > 131072) malformed();
     return structuredClone(value);
   } catch { malformed(); }
 }
@@ -76,7 +77,7 @@ function verifiedSession(value, expected, material, now) {
       value.expiresAt !== material.expiresAt) fail('unauthorized');
 }
 function authorization(value, before, now) {
-  const current = copyBounded(value), { connection: row, membership } = before;
+  const current = copyBounded(value, true), { connection: row, membership } = before;
   if (!record(current) || !uuid(current.userId) || typeof current.isSuperadmin !== 'boolean' ||
       typeof current.epoch !== 'string' || current.epoch.length < 1 || current.epoch.length > 256) malformed();
   const activeOrganizations = list(current.activeOrganizationIds, uuid);

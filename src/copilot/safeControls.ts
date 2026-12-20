@@ -250,7 +250,14 @@ export function taoCongCuDieuKhienAnToan(
       ctx.signal.throwIfAborted();
       assertLive(el, page, args.control_id, kind);
       if (kind === 'input') {
-        (el as HTMLInputElement | HTMLTextAreaElement).value = args.text ?? '';
+        // React tracks assignments to the element's own value property. Use
+        // the native setter in its document so the input event reaches onChange.
+        const input = el as HTMLInputElement | HTMLTextAreaElement;
+        const view = input.ownerDocument?.defaultView;
+        const prototype = input.tagName.toLowerCase() === 'textarea' ? view?.HTMLTextAreaElement.prototype : view?.HTMLInputElement.prototype;
+        const setter = prototype && Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
+        if (setter) setter.call(input, args.text ?? '');
+        else input.value = args.text ?? '';
         dispatch(el, 'input');
         dispatch(el, 'change');
       } else if (kind === 'select') {

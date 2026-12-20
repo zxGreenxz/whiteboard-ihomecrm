@@ -18,6 +18,8 @@ import { SALE_ACTION_TOOLS } from './sale-action-contract.mjs';
 import { SALE_RETIRED_OPERATIONS } from './sale-tool-contract.mjs';
 import { ACTION_REASONS } from './action-reasons.mjs';
 import { ACTION_PAGE_CATALOGS, PRODUCTION_ACTIONS } from './action-page-catalogs.mjs';
+import { webRequirements } from './web-access.mjs';
+import { WEB_ACTION_PAGES } from './web-action-spec.mjs';
 import { W2 } from './wave2-registry.mjs';
 
 const SKILLS_DIR = fileURLToPath(new URL('../hermes-skills/', import.meta.url));
@@ -27,7 +29,7 @@ const SKILLS_DIR = fileURLToPath(new URL('../hermes-skills/', import.meta.url));
 const DESC_LIMIT = 60, BODY_LIMIT = 24_000;
 const SKILL_NAME = /^ihome-crm-[a-z0-9][a-z0-9-]*$/;
 const PAGE_SKILLS = Object.freeze({ task: 'ihome-crm-cong-viec', contract: 'ihome-crm-hop-dong', invoice: 'ihome-crm-hoa-don', expense: 'ihome-crm-thu-chi',
-  learning: 'ihome-crm-bai-hoc' });
+  learning: 'ihome-crm-bai-hoc', ...Object.fromEntries(WEB_ACTION_PAGES.map(page => [page, 'ihome-crm-ghi-chung'])) });
 const CORE_SKILL = 'ihome-crm-ghi-chung';
 const service = { async prepareAction() { return Object.freeze({}); }, async finalizeAction() { return { kind: 'applied', result: {} }; } };
 
@@ -171,7 +173,7 @@ test('Mục lục thao tác từng trang: rút lần lượt mọi khóa, cả p
   };
   assert.deepEqual(await list([]), [...catalog.ids].sort());
   for (const key of new Set(actions.map(a => a.key))) {
-    const expected = actions.filter(a => a.key !== key && !extra[a.id]?.includes(key));
+    const expected = actions.filter(a => a.key !== key && !extra[a.id]?.includes(key) && !webRequirements(a.id)?.action.includes(key));
     assert.deepEqual(await list([key]), expected.map(a => a.id).sort(), key);
   }
 });

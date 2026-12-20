@@ -11,7 +11,7 @@ const scope={userId:USER,organizationId:ORG,generation:0},currentScope=()=>scope
 let value:HermesOrgPolicySnapshot,changed:ReturnType<typeof vi.fn<()=>void>>,fetchMock:ReturnType<typeof vi.fn<typeof globalThis.fetch>>;
 const writes=()=>fetchMock.mock.calls.filter(([url])=>String(url).endsWith('/hermes_set_org_policy_v1'));
 async function respond(url:RequestInfo|URL,init?:RequestInit){
-  if(/\/hermes_org_policy_options_v(?:[1-9]|10)$/.test(String(url)))return Response.json(value);
+  if(/\/hermes_org_policy_options_v(?:[1-9]|10|11)$/.test(String(url)))return Response.json(value);
   if(String(url).endsWith('/hermes_set_statement_service_category_v1')){
     const input=JSON.parse(init!.body as string);
     if(!value.statementServiceCategory || input.p_expected_category_id!==value.statementServiceCategory.categoryId)return Response.json({code:'PT409',message:'conflict',details:null,hint:null},{status:409});
@@ -70,7 +70,7 @@ describe('company Hermes policy administration through the real client',()=>{
   });
   it('explains neutral policy is optional and does not persist the displayed ceiling on open',async()=>{
     value.policy={...value.policy,version:0,enabled:true};render(view());await open();
-    expect(fetchMock.mock.calls[0][0]).toBe('https://abcdefghijklmnopqrst.supabase.co/rest/v1/rpc/hermes_org_policy_options_v10');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://abcdefghijklmnopqrst.supabase.co/rest/v1/rpc/hermes_org_policy_options_v11');
     expect(screen.getByText(/Bạn có thể tạo kết nối mà không cần lưu chính sách này/)).toBeTruthy();
     expect((screen.getByRole('checkbox',{name:'Bật Hermes cho công ty'}) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByRole('button',{name:'Lưu chính sách Hermes'}) as HTMLButtonElement).disabled).toBe(true);

@@ -1,7 +1,10 @@
+import { WEB_ACTIONS_SPEC } from '../../infra/hermes-broker/web-action-spec.mjs';
+
 // Hermes-only keys have no CRM catalog entry and need their own label. CRM keys
 // keep the shared catalog label; a hint states where the Hermes tool is
 // narrower than the CRM page. Display text only: never a grant or a choice.
 const LABELS: Readonly<Record<string, string>> = Object.freeze({
+  'deposits.reschedule': 'Đổi lịch giữ chỗ, có xem trước',
   'assistant.context.read': 'Xem thông tin phiên và quyền của tôi',
   'assistant.memory.read': 'Xem ghi nhớ công việc CRM được phép',
   'assistant.memory.write': 'Lưu, sửa và quên ghi nhớ công việc CRM của tôi',
@@ -25,6 +28,17 @@ const LABELS: Readonly<Record<string, string>> = Object.freeze({
   'assistant.learning_propose': 'Đề xuất quy tắc chung cho cả công ty qua Zalo (Hermes, luôn xem trước; chỉ áp dụng sau khi quản trị duyệt ở tab Bài học)',
 });
 const HINTS: Readonly<Record<string, string>> = Object.freeze({
+  'users.view': 'Hermes: tra tên và mã thành viên đang hoạt động, tối đa 20 kết quả',
+  'sale_phong.view_analytics': 'Hermes: thống kê tương tác Sale của công ty trong bảy ngày',
+  'dashboard.view': 'Hermes: tóm tắt phòng và hợp đồng theo một tòa được phép xem',
+  'dashboard.view_finance': 'Hermes: các chỉ số hóa đơn của một tòa được phép xem',
+  'thu_tien.report': 'Hermes: báo cáo làm tròn của một tòa trong tháng hiện tại',
+  'auto_debt.view': 'Hermes: xem tình trạng cấu hình công nợ tự động, ẩn số tài khoản',
+  'areas.view': 'Hermes: tìm khu vực theo tên hoặc mã',
+  'templates.view': 'Hermes: tìm mẫu theo tên hoặc mã, không tải nội dung',
+  'settings.view': 'Hermes: xem cài đặt nhắc hợp đồng sắp hết hạn',
+  'sale_phong.view': 'Hermes: số ngày báo trước phòng sắp trống',
+  ...Object.fromEntries(WEB_ACTIONS_SPEC.map(({ key, title }: { key: string; title: string }) => [key, 'Hermes: ' + title + ', có xem trước'])),
   'tasks.edit': 'Hermes: ghi cập nhật tiến độ công việc (theo dõi/nhắc dùng Xem + Tạo công việc)',
   'tasks.delete': 'Hermes: huỷ công việc khi bạn yêu cầu rõ',
   'customers.create': 'Hermes: tạo khách cá nhân chưa gắn tòa; cần phạm vi Toàn tổ chức',
