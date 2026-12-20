@@ -38,9 +38,16 @@ BEGIN
  r:=public.day_work_v1(o,args||jsonb_build_object('targets','[]'::jsonb,'title','TEST tháng','freq','monthly','slot',extract(day from d)::int));
  r:=public.day_work_v1(o,jsonb_build_object('op','read','date',d));
  IF NOT EXISTS(SELECT FROM jsonb_array_elements(r->'rules') h WHERE h->>'id'=m::text AND h->>'assignee'=u::text AND h->>'author'=u::text) THEN RAISE EXCEPTION 'assignee';END IF;
+ IF (r->>'pending_today')::boolean THEN
+   BEGIN
+     PERFORM public.day_work_v1(o,jsonb_build_object('id',p,'op','reported','date',d,'note','TEST trước xác nhận'));
+     RAISE EXCEPTION 'Bỏ qua xác nhận khi báo xong';
+   EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'day_confirm_first' THEN RAISE; END IF; END;
+ END IF;
  RAISE NOTICE 'PASS daily/weekly/monthly, self default, inherited read-only';
  PERFORM public.day_work_v1(o,jsonb_build_object('op','confirm','date',d,'note','TEST'));
  PERFORM public.day_work_v1(o,jsonb_build_object('op','confirm','date',d,'note','TEST'));
+ IF (public.day_work_v1(o,jsonb_build_object('op','read','date',d-1))->>'pending_today')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'Xác nhận không khớp khi xem ngày cũ'; END IF;
  RESET ROLE;
  IF (SELECT count(*) FROM app_private.day_actions WHERE actor=u AND organization_id=o AND state='confirmed' AND work_day=d)<>1 THEN RAISE EXCEPTION 'Xác nhận bị trùng';END IF;
  SELECT id INTO STRICT unit FROM app_private.work_items_v1(o,u,d) w WHERE w.plan=p;

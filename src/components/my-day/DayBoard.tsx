@@ -31,6 +31,7 @@ import {
   canReopen,
   clockText,
   vnMinuteAt,
+  reminderAt,
   splitDayResults,
   pattern,
   reminders,
@@ -248,6 +249,11 @@ export default function DayBoard({
       return await save.mutateAsync(c);
     } catch (e) {
       const code = (e as { code?: string }).code;
+      if ((e as { message?: string }).message === "day_confirm_first") {
+        void planner.refetch();
+        toast.info("Hãy xác nhận kế hoạch hôm nay trước khi hoàn thành việc.");
+        return;
+      }
       toast.error(
         code === "PT409"
           ? "Việc đã thay đổi. Mở lại để xem bản mới."
@@ -293,6 +299,10 @@ export default function DayBoard({
     }
   };
   const inspect = (row: WorkRow, quick = false) => {
+    if (!supervisor && self && !ticketsOnly && !data && !row.finished) {
+      toast.info("Chờ tải kế hoạch trước khi xử lý việc.");
+      return;
+    }
     if (waitingForPlan && !row.finished && (quick || (row.ticket && !row.item))) {
       confirmDay();
       return;
@@ -332,21 +342,21 @@ export default function DayBoard({
     const schedules = new Map(data.rules.map((r) => [r.id, r]));
     for (const i of data.items) {
       const r = schedules.get(i.id);
-      const k = [today, i.id, currentMinute].join("/");
       if (
         !r ||
         r.assignee !== me ||
         i.day !== today ||
-        !["open", "redo"].includes(i.state) ||
-        notified.current.has(k)
+        !["open", "redo"].includes(i.state)
       )
         continue;
-      if (reminders(r).includes(currentMinute)) {
-        notified.current.add(k);
-        toast(r.title, {
-          description: "Đến giờ · " + clockText(currentMinute),
-        });
-      }
+      const minute = reminderAt(r, currentMinute);
+      if (minute === null) continue;
+      const k = [today, i.id, minute].join("/");
+      if (notified.current.has(k)) continue;
+      notified.current.add(k);
+      toast(r.title, {
+        description: "Đến giờ · " + clockText(minute),
+      });
     }
   }, [data, self, date, today, me, currentMinute]);
 
@@ -356,11 +366,17 @@ export default function DayBoard({
     active?.rule?.assignee === me && active.day <= today && !active.finished;
   const canReturn = active && canReopen(active, me, !!data?.owner);
   const reportNow = active && canFinish(active, me, today);
-  const waitingForPlan = !supervisor && self && date === today && !!data &&
-    (data.plan_required ?? !restDay) && !data.confirmed;
+  const waitingForPlan = !supervisor && self && !!data &&
+    (data.pending_today ?? (date === today && (data.plan_required ?? !restDay) && !data.confirmed));
   const hasPlan = visits.length > 0 || rows.some((row) => row.item?.state !== "cancelled");
   const planSummary = hasPlan ? "Đã rà soát danh sách việc và lịch hôm nay." : "";
   const confirmDay = () => {
+    if (date !== today) {
+      open(null);
+      choose("");
+      toast.info("Hãy xác nhận kế hoạch hôm nay trước khi xử lý việc còn tồn.");
+      return;
+    }
     choose("");
     write(planSummary);
     open("confirm");
@@ -561,7 +577,7 @@ export default function DayBoard({
           <AssignmentList {...listProps} data={data} />
         ) : (
           <>
-            {waitingForPlan && (
+            {waitingForPlan && date === today && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
                 <span className="min-w-36 flex-1">Kiểm tra kế hoạch trước khi chốt việc. Có thể bổ sung sau.</span>
                 <button type="button" className={primary + " !px-3 !text-xs"}

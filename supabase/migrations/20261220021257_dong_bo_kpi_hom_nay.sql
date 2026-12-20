@@ -151,11 +151,16 @@ BEGIN
     src := replace(src,old,$new$'today',today,'who',who,'owner',owner_ok,
       'workday',app_private.org_is_workday_v1(p_org,d),
       'plan_required',who=ANY(team) AND NOT app_private.ie_actor_is_company_owner_v1(p_org,who)
-        AND app_private.org_is_workday_v1(p_org,d) AND NOT app_private.staff_on_leave_v1(who,d),$new$);
-    old := $old$IF op='done' AND NOT EXISTS ($old$;
+        AND app_private.org_is_workday_v1(p_org,d) AND NOT app_private.staff_on_leave_v1(who,d),
+      'pending_today',who=me AND NOT owner_ok AND app_private.org_is_workday_v1(p_org,today)
+        AND NOT app_private.staff_on_leave_v1(me,today) AND NOT EXISTS (
+          SELECT 1 FROM app_private.day_actions z WHERE z.actor=me AND z.organization_id=p_org
+            AND z.work_day=today AND z.state='confirmed'),$new$);
+    old := $old$IF op='done' AND NOT EXISTS (
+      SELECT 1 FROM app_private.day_actions z WHERE z.actor=me AND z.organization_id=p_org AND z.work_day=today AND z.state='confirmed'
+    ) THEN RAISE EXCEPTION 'day_confirm_first' USING ERRCODE='PT409'; END IF;$old$;
     IF length(src)-length(replace(src,old,''))<>length(old) THEN RAISE EXCEPTION 'Khác định nghĩa %', f; END IF;
-    src := replace(src,old,$new$IF op='done' AND NOT owner_ok AND app_private.org_is_workday_v1(p_org,today)
-       AND NOT app_private.staff_on_leave_v1(me,today) AND NOT EXISTS ($new$);
+    src := replace(src,old,$new$-- Kiểm xác nhận sau khi đã kiểm quyền cả phiếu và lịch.$new$);
     old := $old$IF d IS DISTINCT FROM today OR NOT EXISTS ($old$;
     IF length(src)-length(replace(src,old,''))<>length(old) THEN RAISE EXCEPTION 'Khác định nghĩa %', f; END IF;
     src := replace(src,old,$new$IF who<>me OR d IS DISTINCT FROM today OR NOT EXISTS ($new$);
@@ -163,6 +168,13 @@ BEGIN
     IF length(src)-length(replace(src,old,''))<>length(old) THEN RAISE EXCEPTION 'Khác định nghĩa %', f; END IF;
     src := replace(src,old,$new$VALUES(p_org,me,today,'confirmed',memo)
     ON CONFLICT (organization_id,actor,work_day) WHERE state='confirmed' DO NOTHING;$new$);
+    old := $old$  IF (op IN ('blocked','review','redo','cancelled') OR (op='done' AND r.contact IS NOT NULL)) AND memo='' THEN$old$;
+    IF length(src)-length(replace(src,old,''))<>length(old) THEN RAISE EXCEPTION 'Khác định nghĩa %', f; END IF;
+    src := replace(src,old,$new$  IF op IN ('done','reported') AND NOT owner_ok AND app_private.org_is_workday_v1(p_org,today)
+     AND NOT app_private.staff_on_leave_v1(me,today) AND NOT EXISTS (
+      SELECT 1 FROM app_private.day_actions z WHERE z.actor=me AND z.organization_id=p_org AND z.work_day=today AND z.state='confirmed'
+    ) THEN RAISE EXCEPTION 'day_confirm_first' USING ERRCODE='PT409'; END IF;
+  IF (op IN ('blocked','review','redo','cancelled') OR (op='done' AND r.contact IS NOT NULL)) AND memo='' THEN$new$);
     EXECUTE replace(src,'AS $function$',E'AS $function$\n-- ihome-work-2012');
   END IF;
   f := 'public.staff_period_report_v1(date,date,uuid)'::regprocedure;

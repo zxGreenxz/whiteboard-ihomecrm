@@ -6,6 +6,7 @@ import {
   isOverdue,
   splitDayResults,
   vnMinuteAt,
+  reminderAt,
   type WorkDay,
   type Item,
   reviewTicket,
@@ -48,6 +49,13 @@ describe("Công việc và Hôm nay dùng cùng phiếu", () => {
     expect(list([job({ deadline: "2026-12-31T16:59:59Z" })])[0].day).toBe(
       "2026-12-31",
     );
+  });
+  it("hai lần cập nhật trong cùng phút nhắc dùng chung mốc, không đánh rơi mốc sau", () => {
+    const rule = { freq: "daily" as const, step: 1, slot: 1, first_min: 480, gap: 10, times: 2 };
+    const times = ["07:59:59", "08:00:13", "08:00:43", "08:01:00", "08:10:11"];
+    const marks = times.map((t) => reminderAt(rule, vnMinuteAt(new Date(day + "T" + t + "+07:00"))));
+    expect(marks).toEqual([null, 480, 480, null, 490]);
+    expect(new Set(marks.filter((minute) => minute !== null)).size).toBe(2);
   });
   it("so hạn theo giờ Việt Nam trên cả hai tab, giữ nguyên giây và mốc cuối ngày", () => {
     const at = (t: string) => vnMinuteAt(new Date(day + "T" + t + "+07:00"));

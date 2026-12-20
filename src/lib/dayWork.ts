@@ -68,6 +68,7 @@ export const dayResult = z.object({
   confirmed: z.string().nullable(),
   workday: z.boolean().optional(),
   plan_required: z.boolean().optional(),
+  pending_today: z.boolean().optional(),
   summary: z.string().nullable(),
   full_notes: z.array(z.object({ building: z.string(), note: z.string() })).optional(),
   contacts: z.array(
@@ -131,6 +132,11 @@ export const minuteOf = (t: string) =>
   Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 export const reminders = (s: Schedule) =>
   Array.from({ length: s.times }, (_, i) => s.first_min + i * s.gap);
+// Hạn việc so đến giây. Nhắc lịch chỉ phát một lần trong từng phút đã đặt.
+export function reminderAt(rule: Schedule, currentMinute: number) {
+  const minute = Math.floor(currentMinute);
+  return reminders(rule).includes(minute) ? minute : null;
+}
 export const weekday = (day: string) =>
   new Date(day + "T12:00Z").getUTCDay() || 7;
 export const weekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
