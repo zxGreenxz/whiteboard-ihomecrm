@@ -5,6 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ rpc: vi.fn(), actor: "00000000-0000-4000-8000-000000000001" }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: h.rpc } }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: h.actor } }) }));
+vi.mock("@/lib/mobileRuntime", async (original) => ({
+  ...(await original<typeof import("@/lib/mobileRuntime")>()),
+  crmWebOrigin: () => "https://crm-test.example",
+}));
 vi.mock("@/lib/authSession", () => ({ getSessionUserId: async () => h.actor }));
 vi.mock("@/lib/actionFeedback", () => ({ notifyActionError: vi.fn() }));
 import NotificationMembers from "./NotificationMembers";
@@ -44,9 +48,9 @@ it("lọc người thiếu thiết bị, sao chép liên kết chung và kiểm 
   fireEvent.click(screen.getByRole("button", { name: "Chưa có thiết bị (1)" }));
   expect(screen.queryByText("Mai")).toBeNull();
   fireEvent.click(screen.getByText(one.name));
-  fireEvent.click(screen.getByRole("button", { name: "Sao chép liên kết bật thông báo" }));
-  expect(await screen.findByText(location.origin + "/account/notifications?tab=device")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Kiểm tra lại thiết bị" }));
+  fireEvent.click(screen.getByText("Sao chép liên kết bật thông báo", { selector: "button" }));
+  expect(await screen.findByText("https://crm-test.example/account/notifications?tab=device")).toBeTruthy();
+  fireEvent.click(screen.getByText("Kiểm tra lại thiết bị", { selector: "button" }));
   expect(await screen.findByText("1 thiết bị")).toBeTruthy();
   expect(screen.queryByText("Chưa có thiết bị nhận thông báo đẩy")).toBeNull();
   expect(screen.getByText("Mai")).toBeTruthy();

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { crmWebOrigin } from "@/lib/mobileRuntime";
 import { getSessionUserId } from "@/lib/authSession";
 
 const devicePath = "/account/notifications?tab=device";
@@ -21,7 +22,7 @@ export function DeviceCount({ count }: { count?: number }) {
 
 export function DeviceGuide({ refresh }: { refresh: () => void }) {
   const [copied, setCopied] = useState<"yes" | "manual" | null>(null);
-  const url = new URL(devicePath, window.location.origin).href;
+  const url = new URL(devicePath, crmWebOrigin()).href;
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);
