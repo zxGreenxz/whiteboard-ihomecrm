@@ -171,6 +171,7 @@ export function useDayWork(
     onSettled: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: scope }),
+        qc.invalidateQueries({ queryKey: ["work-book", org] }),
         qc.invalidateQueries({ queryKey: ["v5-my-missions"] }),
         qc.invalidateQueries({ queryKey: ["staff-day"] }),
       ]),

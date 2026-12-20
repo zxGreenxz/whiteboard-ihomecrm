@@ -30,7 +30,9 @@ import {
   canFinish,
   canReopen,
   clockText,
-  minuteOf,
+  vnMinuteAt,
+  reminderAt,
+  splitDayResults,
   pattern,
   reminders,
   states,
@@ -83,7 +85,9 @@ export default function DayBoard({
   attendance,
   notice,
   supervisor,
+  restDay = false,
 }: {
+  restDay?: boolean;
   supervisor?: {
     owner: boolean;
     person?: { id: string; name: string };
@@ -158,14 +162,14 @@ export default function DayBoard({
     notified.current.clear();
   }, [context]);
   const self = who === me;
-  const work = workRows(
+  const { current: work, references } = splitDayResults(workRows(
     data,
     view ? (tickets.data ?? []) : [],
     who,
     date,
     today,
     exchange,
-  );
+  ), date);
   const currentVisits: Visit[] =
     !self && !exchange && date === today
       ? visits
@@ -200,7 +204,7 @@ export default function DayBoard({
   const viewerName = self
     ? myName || (data?.owner ? "Chủ" : "Tôi")
     : supervisor?.person?.name;
-  const currentMinute = minuteOf(vnTime(now.toISOString()));
+  const currentMinute = vnMinuteAt(now);
   const { total, finished, cancelled, due } = workProgress(
     rows,
     currentVisits,
@@ -245,6 +249,11 @@ export default function DayBoard({
       return await save.mutateAsync(c);
     } catch (e) {
       const code = (e as { code?: string }).code;
+      if ((e as { message?: string }).message === "day_confirm_first") {
+        void planner.refetch();
+        toast.info("Hãy xác nhận kế hoạch hôm nay trước khi hoàn thành việc.");
+        return;
+      }
       toast.error(
         code === "PT409"
           ? "Việc đã thay đổi. Mở lại để xem bản mới."
@@ -290,6 +299,14 @@ export default function DayBoard({
     }
   };
   const inspect = (row: WorkRow, quick = false) => {
+    if (!supervisor && self && !ticketsOnly && !data && !row.finished) {
+      toast.info("Chờ tải kế hoạch trước khi xử lý việc.");
+      return;
+    }
+    if (waitingForPlan && !row.finished && (quick || (row.ticket && !row.item))) {
+      confirmDay();
+      return;
+    }
     if (row.ticket && !row.finished && who === me && ["hoi_gia_han","chot_hd_qua_han","hoi_can_don"].includes(row.ticket.sys_type?.system_key ?? "")) {
       navigate("/my-day/so-ngay?job=" + encodeURIComponent(row.ticket.id));
       return;
@@ -310,7 +327,7 @@ export default function DayBoard({
       row.day <= today &&
       row.group === "mine" &&
       row.item?.state === "open" &&
-      data?.confirmed;
+      !waitingForPlan;
     if (simple) {
       void doAction(row, "done");
       return;
@@ -325,21 +342,21 @@ export default function DayBoard({
     const schedules = new Map(data.rules.map((r) => [r.id, r]));
     for (const i of data.items) {
       const r = schedules.get(i.id);
-      const k = [today, i.id, currentMinute].join("/");
       if (
         !r ||
         r.assignee !== me ||
         i.day !== today ||
-        !["open", "redo"].includes(i.state) ||
-        notified.current.has(k)
+        !["open", "redo"].includes(i.state)
       )
         continue;
-      if (reminders(r).includes(currentMinute)) {
-        notified.current.add(k);
-        toast(r.title, {
-          description: "Đến giờ · " + clockText(currentMinute),
-        });
-      }
+      const minute = reminderAt(r, currentMinute);
+      if (minute === null) continue;
+      const k = [today, i.id, minute].join("/");
+      if (notified.current.has(k)) continue;
+      notified.current.add(k);
+      toast(r.title, {
+        description: "Đến giờ · " + clockText(minute),
+      });
     }
   }, [data, self, date, today, me, currentMinute]);
 
@@ -349,28 +366,19 @@ export default function DayBoard({
     active?.rule?.assignee === me && active.day <= today && !active.finished;
   const canReturn = active && canReopen(active, me, !!data?.owner);
   const reportNow = active && canFinish(active, me, today);
-  const waitingForPlan =
-    !supervisor && self && date === today && !data?.confirmed;
-  const hasPlan = !!data?.items.some(
-    (i) =>
-      i.day === today &&
-      i.state !== "cancelled" &&
-      data.rules.some((r) => r.id === i.id && r.assignee === me),
-  );
+  const waitingForPlan = !supervisor && self && !!data &&
+    (data.pending_today ?? (date === today && (data.plan_required ?? !restDay) && !data.confirmed));
+  const hasPlan = visits.length > 0 || rows.some((row) => row.item?.state !== "cancelled");
+  const planSummary = hasPlan ? "Đã rà soát danh sách việc và lịch hôm nay." : "";
   const confirmDay = () => {
+    if (date !== today) {
+      open(null);
+      choose("");
+      toast.info("Hãy xác nhận kế hoạch hôm nay trước khi xử lý việc còn tồn.");
+      return;
+    }
     choose("");
-    write(
-      hasPlan
-        ? ""
-        : [
-            ...visits.filter((v) => v.start).map((v) => v.title),
-            ...workRows(data, tickets.data ?? [], me, today, today, false)
-              .filter((r) => r.ticket && !r.finished)
-              .map((r) => r.title),
-          ]
-            .join(", ")
-            .slice(0, 500),
-    );
+    write(planSummary);
     open("confirm");
   };
   const retry = (text: string, fn: () => void) => (
@@ -569,6 +577,19 @@ export default function DayBoard({
           <AssignmentList {...listProps} data={data} />
         ) : (
           <>
+            {waitingForPlan && date === today && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                <span className="min-w-36 flex-1">Kiểm tra kế hoạch trước khi chốt việc. Có thể bổ sung sau.</span>
+                <button type="button" className={primary + " !px-3 !text-xs"}
+                  disabled={busy || !permissions.isSuccess || (view && !tickets.isSuccess)}
+                  onClick={() => {
+                    if (!planSummary || exchange) confirmDay();
+                    else void submit({ op: "confirm", date: today, note: planSummary });
+                  }}>
+                  <Check size={14} /> Xác nhận đủ việc
+                </button>
+              </div>
+            )}
             {!exchange && countsReady && (
               <div className={todayList ? "space-y-3 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4" : "space-y-2 pt-1"}>
                 <div className="flex items-center justify-between gap-1">
@@ -596,16 +617,6 @@ export default function DayBoard({
                     <span className="text-xs text-emerald-700">
                       Đã xác nhận · {vnTime(data.confirmed)}
                     </span>
-                  ) : data && waitingForPlan ? (
-                    <button
-                      className={
-                        primary + " !min-h-9 !rounded-lg !px-2.5 !text-xs"
-                      }
-                      onClick={confirmDay}
-                    >
-                      <Check size={14} />
-                      Xác nhận đủ việc
-                    </button>
                   ) : null}
                 </div>
                 <div className="h-1 overflow-hidden rounded-full bg-slate-200">
@@ -633,6 +644,16 @@ export default function DayBoard({
           </>
         )}
       </div>
+      {references.length > 0 && (
+        <details className="mt-2 rounded-xl border bg-white p-3 text-xs text-slate-600">
+          <summary className="cursor-pointer font-semibold">Đã xử lý ngày khác · {references.length}</summary>
+          {references.map((row) => (
+            <button key={row.key} onClick={() => inspect(row)} className="block min-h-11 w-full break-words text-left">
+              {row.title} · {row.resultDay! < date ? "Đã làm trước" : "Đã xử lý"} {dayTitle(row.resultDay!)}
+            </button>
+          ))}
+        </details>
+      )}
       {view && (
         <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs font-semibold text-emerald-700">
           <Link
@@ -829,7 +850,7 @@ export default function DayBoard({
             value={note}
             maxLength={500}
             placeholder={
-              hasPlan
+              planSummary
                 ? "Ghi chú nếu có"
                 : "Ghi việc dự kiến hoặc các phiếu, tuyến cần đi"
             }
@@ -841,7 +862,7 @@ export default function DayBoard({
             </button>
             <button
               className={primary + " flex-1"}
-              disabled={busy || (!note.trim() && !hasPlan)}
+              disabled={busy || !note.trim()}
               onClick={async () => {
                 if (await submit({ op: "confirm", date, note: note.trim() }))
                   open(null);
@@ -883,7 +904,9 @@ export default function DayBoard({
                 Xem phiếu gốc · {active.ticket.code}
               </button>
             )}
-            {canReturn || reportNow ? (
+            {reportNow && waitingForPlan ? (
+              <button className={primary} onClick={confirmDay}>Xác nhận kế hoạch</button>
+            ) : canReturn || reportNow ? (
               <DayResult
                 me={me}
                 busy={save.isPending}
@@ -919,7 +942,7 @@ export default function DayBoard({
               <div className="flex flex-wrap gap-2">
                 {canAct && (
                   <>
-                    {!data?.confirmed ? (
+                    {waitingForPlan ? (
                       <button className={primary} onClick={confirmDay}>
                         Xác nhận kế hoạch
                       </button>

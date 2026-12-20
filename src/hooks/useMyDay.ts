@@ -343,6 +343,7 @@ export interface InspectionSessionState {
 
 /** Phiên kiểm tra ĐANG DỞ hôm nay (open/presence) — để mở lại app còn thấy mà làm tiếp. */
 export interface OpenInspectionSession {
+  paused?: boolean;
   id: string;
   building_id: string;
   type: "FULL" | "QUICK";
@@ -359,7 +360,7 @@ export function useMyOpenInspections(today?: string, userId?: string) {
       // Bảng v5 chưa có trong types generated → cast (RLS vẫn chỉ trả phiên của mình)
       const { data, error } = await supabase
         .from("inspection_sessions")
-        .select("id, building_id, type, status, photos_count, buildings(name)")
+        .select("id, building_id, type, status, photos_count, reqs, buildings(name)")
         .eq("user_id", batBuoc(userId, "userId"))
         .eq("session_date", batBuoc(today, "today"))
         .in("status", ["open", "presence"])
@@ -371,6 +372,7 @@ export function useMyOpenInspections(today?: string, userId?: string) {
         type: r.type,
         status: r.status,
         photos_count: r.photos_count,
+        paused: r.reqs?.full_paused === true,
         building_name: r.buildings?.name ?? null,
       }));
     },

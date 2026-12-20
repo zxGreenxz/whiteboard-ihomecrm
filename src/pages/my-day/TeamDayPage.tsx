@@ -3,7 +3,7 @@ import { useOrganization } from "@/contexts/OrganizationContext";
 import { workRPC, workBook, timeLeft, type Book } from "@/lib/workBook";
 import { AssignJobSheet } from "@/components/my-day/AssignJobSheet";
 import { useWorkSwitches } from "@/hooks/staff-day/useJobRules";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -44,7 +44,8 @@ import {
   clockText,
   isOverdue,
   labels,
-  minuteOf,
+  vnMinuteAt,
+  splitDayResults,
   workRows,
 } from "@/lib/dayWork";
 import {
@@ -95,16 +96,20 @@ function MemberCard({
   const route = useStaffDayRoute(id);
   const plan = owner ? planner.data : undefined;
   const date = new Date(day + "T12:00Z");
-  const rows = workRows(
+  const { current: rows } = splitDayResults(workRows(
     plan,
     view ? (tickets.data ?? []) : [],
     id,
     day,
     day,
     false,
-  );
-  const visits = workVisits(route.data?.items ?? [], date.getUTCDay() === 0);
-  const minute = minuteOf(vnTime(new Date().toISOString()));
+  ), day);
+  const visits = workVisits(route.data?.items ?? [], member.rest_day ?? (plan?.workday === false || date.getUTCDay() === 0));
+  const [minute, setMinute] = useState(() => vnMinuteAt(new Date()));
+  useEffect(() => {
+    const timer = setInterval(() => setMinute(vnMinuteAt(new Date())), 30000);
+    return () => clearInterval(timer);
+  }, []);
   const { total, finished, remaining, due } = workProgress(
     rows,
     visits,
@@ -174,10 +179,10 @@ function MemberCard({
         {leaveBadge ? (
           <StatusPill tone={leaveBadge.tone}>{leaveBadge.label}</StatusPill>
         ) : owner && plan ? (
-          <StatusPill tone={plan.confirmed ? "success" : "warning"}>
+          <StatusPill tone={plan.confirmed ? "success" : plan.plan_required === false ? "neutral" : "warning"}>
             {plan.confirmed
               ? "Đã xác nhận · " + vnTime(plan.confirmed)
-              : "Chưa xác nhận"}
+              : plan.plan_required === false ? "Ngày nghỉ" : "Chưa xác nhận kế hoạch"}
           </StatusPill>
         ) : null}
       </div>
@@ -315,9 +320,9 @@ function MemberCard({
                       ? "Đang vướng"
                       : row.day < day
                         ? "Quá hạn"
-                        : row.ticket
+                        : row.ticket && !row.ticket.deadline
                           ? labels[row.group]
-                          : clockText(row.time)}
+                          : clockText(Math.floor(row.time))}
                   </span>
                 </Link>
               ))}
@@ -444,6 +449,7 @@ export default function TeamDayPage() {
     enabled: !!org && !!user?.id && viewer.isOwner && day === vnDateOf(),
     retry: false,
     staleTime: 60000,
+    refetchInterval: 60000,
     queryFn: async () => workBook.parse(await workRPC("work_book_v1", {p_org:org,p_day:day,p_user:user?.id})),
   });
   return (

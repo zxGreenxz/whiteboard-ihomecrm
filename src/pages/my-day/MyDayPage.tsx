@@ -210,13 +210,19 @@ function ManagerDay({ archive }: { archive: boolean }) {
   const openRunner = (
     m: { building_id: string; building_name: string | null },
     type: "FULL" | "QUICK",
-  ) =>
+  ) => {
+    const active = openSessions.find((item) =>
+      item.type === "FULL" && !item.paused && item.building_id !== m.building_id);
+    if (type === "FULL" && active && !window.confirm(
+      "Chuyển tòa sẽ tạm dừng FULL tại " + (active.building_name ?? "tòa trước") +
+      ". Ảnh đã nộp được giữ. Khi quay lại cần kiểm tra đủ 10 phút. Tiếp tục?"
+    )) return;
     setRunner({
       buildingId: m.building_id,
       buildingName: m.building_name ?? "toà",
       type,
     });
-
+  };
   // Mỗi tòa một dòng. Phiên dở và kiểm tra sau thu được ưu tiên hơn gợi ý tuyến.
   const visits: Visit[] = [];
   const seen = new Set<string>();
@@ -282,7 +288,7 @@ function ManagerDay({ archive }: { archive: boolean }) {
       detail:
         full.label +
         (session
-          ? " · " + session.photos_count + " ảnh"
+          ? (session.paused ? " · Tạm dừng" : "") + " · " + session.photos_count + " ảnh"
           : linked
             ? " · Sau thu tiền"
             : ""),
@@ -307,7 +313,7 @@ function ManagerDay({ archive }: { archive: boolean }) {
         kind: o.type,
         title: "Kiểm tra " + (o.building_name ?? "tòa"),
         detail:
-          (o.type === "FULL" ? "Kiểm tra dở" : "Kiểm tra nhanh") +
+          (o.paused ? "FULL tạm dừng" : o.type === "FULL" ? "Kiểm tra dở" : "Kiểm tra nhanh") +
           " · " +
           o.photos_count +
           " ảnh · tới 23:59",
@@ -377,6 +383,7 @@ function ManagerDay({ archive }: { archive: boolean }) {
           {authUser?.id && (
             <DayBoard
               key={authUser.id}
+              restDay={isRestDay || !!leaveToday}
               me={authUser.id}
               myName={
                 typeof authUser.user_metadata?.full_name === "string"
