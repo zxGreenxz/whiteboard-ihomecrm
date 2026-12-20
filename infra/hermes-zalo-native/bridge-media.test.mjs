@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { imageCommand } from '../../worker/lib/hermes-native-assistant.js';
 import { createNativeBridge } from '../../worker/lib/hermes-native-bridge.js';
 import { ownerVoiceTranscriber } from '../../worker/lib/hermes-native-voice.js';
 import { isDirectExpenseStatementOrder, isExpenseStatementIntent, isStatementConfirmation, registerZaloStatementOrder, registerZaloStatementDraft,
@@ -924,6 +925,23 @@ test('10 ảnh phòng, làm sáng 5 ảnh đầu trước hoặc sau ACK, chỉ 
     assert.equal(f.outbound()[0].messageId, '805');
     assert.ok(f.journal().every(r => r.status === 'accepted' && !('text' in r)));
   }
+});
+
+test('Làm sáng tự nhiên cả album bảy ảnh sau khi nhận, chỉ trả bản sao một lần cho người gửi', async t => {
+  const f = await lightFixture(t);
+  await twoPhotos(f, i => albumFrame('999', i, 7), { count: 7 });
+  f.advance(31000);
+  const { event } = (await f.receive()).data;
+  await f.ack(event.id);
+  const request = text(f, '299', 'làm sáng đẹp ảnh tự nhiên không thay đổi chi tiết');
+  await f.session.capture(request);
+  await f.consume();
+  await f.session.capture(request);
+  await f.consume();
+  assert.equal(f.input.length, 7);
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.sent[0].to, channel.pairedUid);
+  assert.equal(f.sent[0].payload.attachments.length, 7);
 });
 
 test('Gõ trước ảnh, chỉ giữ một lệnh làm sáng trong cửa sổ chờ', async t => {
@@ -2308,6 +2326,24 @@ test('download failures arrive as closed error codes without bytes', async t => 
   assert.equal(f.calls.some(url => url.includes('evil')), false);
 });
 
+test('List prompts keep only the first explicit drawing request, including pasted list separators', () => {
+  for (const input of ['1.Vẽ nhà. 2.Đính kèm', '1. Vẽ nhà. 2.\u00a0Đính kèm', '• Vẽ nhà. • Đính kèm',
+    '- Vẽ nhà. - Đính kèm', '* Vẽ nhà. * Đính kèm', '1. Vẽ nhà.\u20282. Đính kèm']) {
+    assert.equal(imageCommand({ text: input + ' C:/private/scan.pdf' }), 'Vẽ nhà.');
+  }
+  for (const sep of ['• Đính kèm', '- Đọc', '* Đọc', '2)2026', '2. Đọc', '2.Đọc']) {
+    const text = '1. Vẽ tranh kỹ thuật số ' + sep + ' C:/private/scan.pdf';
+    assert.equal(imageCommand({ text }), 'Vẽ tranh kỹ thuật số');
+  }
+  assert.equal(imageCommand({ text: '1. Vẽ ngôi nhà số 2. Bên hồ.\n2. Đọc PDF' }), 'Vẽ ngôi nhà số 2. Bên hồ.');
+  assert.equal(imageCommand({ text: '1. Vẽ nhà. 2. Đọc PDF\n3. Đọc Word' }), 'Vẽ nhà.');
+  assert.equal(imageCommand({ text: '1. Vẽ nhà, xem C:/private/scan.pdf' }), null);
+  assert.equal(imageCommand({ text: '1. Vẽ 2.5 mét vải' }), 'Vẽ 2.5 mét vải');
+  assert.equal(imageCommand({ text: 'Vẽ nhà\nCó cây xanh' }), 'Vẽ nhà\nCó cây xanh');
+  for (const extra of [{ notice:'file' }, { media:[{}] }])
+    assert.equal(imageCommand({ text: '1. Vẽ mèo', ...extra }), null);
+});
+
 test('Codex image ticket binds only a direct inbound prompt and delivers once to the paired DM', async t => {
   const key = process.env.HERMES_IMAGE_API_KEY;
   delete process.env.HERMES_IMAGE_API_KEY;
@@ -2326,6 +2362,18 @@ test('Codex image ticket binds only a direct inbound prompt and delivers once to
   const start = async scope => (await f.request('/v1/assistant',{ ...scope,operation:{ action:'image',prompt:'private model text' } })).data;
   const other = await turn('m1','Xem tài liệu giúp tôi');
   assert.equal((await start(other)).status,'direct_image_request_required');
+  const numbered = await turn('list1', '1. Vẽ một ngôi nhà mái đỏ bên hồ.\r\n2. Đính kèm [PDF](C:/private/scan.pdf) rồi xuất Excel.');
+  const image = await start(numbered);
+  assert.equal(image.status,'codex_image');
+  assert.equal(image.prompt,'Vẽ một ngôi nhà mái đỏ bên hồ.');
+  const inline = await turn('list2', '1) Vẽ hoa sen. 2) Xem tệp riêng.');
+  assert.equal((await start(inline)).prompt,'Vẽ hoa sen.');
+  const bullet = await turn('list3', '• Tạo ảnh con mèo\n• Đọc PDF');
+  assert.equal((await start(bullet)).prompt,'Tạo ảnh con mèo');
+  for (const [i, command] of ['1. Xem PDF\n2. Vẽ mèo', 'Ví dụ:\n1. Vẽ nhà', '1. Vẽ\n2. Xem PDF',
+    '> 1. Vẽ mèo', '1. "Vẽ mèo"'].entries()) {
+    assert.equal((await start(await turn('no'+i,command))).status,'direct_image_request_required');
+  }
   const scope = await turn('m2','Vẽ một ngôi nhà');
   const data = await start(scope);
   assert.equal(data.status,'codex_image');

@@ -63,8 +63,29 @@ export async function generateImage(prompt, { request = fetch, key = process.env
 // a reference to CRM data or text extracted from an uploaded document.
 export function imageCommand(event) {
   if (event.notice || event.media || typeof event.text !== 'string') return null;
-  const prompt = event.text.normalize('NFC').trim();
-  if (prompt.length > 4000 || !/^(?:(?:hermes|bot)[, ]+)?(?:hãy |giúp tôi |làm ơn )?(?:vẽ|ve|tạo (?:một )?(?:bức )?(?:ảnh|tranh|hình)|tạo cho (?:tôi|mình) (?:một )?(?:ảnh|tranh|hình)|\/image|draw|generate an image)[\s:]+[^\s:]/iu.test(prompt)) return null;
+  const text = event.text.normalize('NFC').trim();
+  if (text.length > 4000) return null;
+  // Accept a direct command at the start of a list, never search later items.
+  // Keep adjacent document instructions and private paths out of the image request.
+  const marker = /(?:^|\s)(?:\d{1,3}(?:\)|\.(?!\d))|[-*•](?=\s))/gu;
+  const item = marker.exec(text);
+  let prompt = text;
+  if (item?.index === 0) {
+    const [line, next = ''] = text.split(/\r\n|[\r\n\u2028\u2029]/u, 2);
+    let end = line.length;
+    // Pasting may put multiple items on one line. A repeated number on the
+    // following line disambiguates an address such as “nhà số 2. Bên hồ.”
+    for (const match of line.matchAll(marker)) {
+      const label = match[0].trim();
+      if (label.endsWith('.') && next.trimStart().startsWith(label) &&
+          /nhà số$/iu.test(line.slice(0, match.index))) continue;
+      end = match.index;
+      break;
+    }
+    prompt = line.slice(item[0].length, end).trim();
+    if (/(?:[a-z]:[\\/]|:\/\/|\]\()/iu.test(prompt)) return null;
+  }
+  if (!/^(?:(?:hermes|bot)[, ]+)?(?:hãy |giúp tôi |làm ơn )?(?:vẽ|ve|tạo (?:một )?(?:bức )?(?:ảnh|tranh|hình)|tạo cho (?:tôi|mình) (?:một )?(?:ảnh|tranh|hình)|\/image|draw|generate an image)[\s:]+[^\s:]/iu.test(prompt)) return null;
   return prompt;
 }
 export function codexImage(png) {
