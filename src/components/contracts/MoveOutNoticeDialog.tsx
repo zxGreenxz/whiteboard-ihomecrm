@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2 } from 'lucide-react';
 import { LoadingState } from '@/components/loading/LoadingState';
@@ -24,7 +25,7 @@ export interface MoveOutNoticeDialogProps {
 
 export function MoveOutNoticeDialog({ open, onOpenChange, contract, roomLabel }: MoveOutNoticeDialogProps) {
   const read = useReadContractMoveOutNotice();
-  const save = useSaveContractMoveOutNotice();
+  const save = useSaveContractMoveOutNotice({ inlineErrors: true });
   const [snapshot, setSnapshot] = useState<MoveOutNoticeSnapshot | null>(null);
   const [readError, setReadError] = useState<unknown>(null);
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -61,12 +62,16 @@ export function MoveOutNoticeDialog({ open, onOpenChange, contract, roomLabel }:
       await save.mutateAsync({ contractId: snapshot.contract_id, expectedUpdatedAt: snapshot.updated_at,
         expectedMoveOutDate: date, reason });
       if (request === sequence.current) onOpenChange(false);
-    } catch (error) { if (request === sequence.current) setSaveError(error); }
+    } catch (error) {
+      // Khi hộp còn mở, role="alert" đã thông báo lỗi. Nếu đã rời hộp, dùng toast.
+      if (request === sequence.current) setSaveError(error);
+      else toast.error(`Yêu cầu báo trả trước đó chưa thành công. ${moveOutNoticeErrorMessage(error)}`);
+    }
   };
   const cancelNotice = () => {
     const reason = form.getValues('reason').trim();
     if (!reason) {
-      form.setError('reason', { message: 'Vui lòng nhập lý do hủy báo trả phòng' });
+      form.setError('reason', { type: 'required', message: 'Vui lòng nhập lý do hủy báo trả phòng' });
       return;
     }
     void persist(null, reason);
@@ -104,9 +109,13 @@ export function MoveOutNoticeDialog({ open, onOpenChange, contract, roomLabel }:
                   <DateInput value={field.value} onChange={field.onChange} onBlur={field.onBlur} name={field.name} disabled={save.isPending || stale} />
                 </FormControl><FormMessage /></FormItem>
               )} />
-              <FormField control={form.control} name="reason" render={({ field }) => (
+              <FormField control={form.control} name="reason" render={({ field, fieldState }) => (
                 <FormItem><FormLabel>Lý do / ghi chú</FormLabel><FormControl>
-                  <Textarea {...field} rows={3} placeholder="Khách đổi ngày, ở tiếp..." disabled={save.isPending || stale} />
+                  <Textarea {...field} rows={3} placeholder="Khách đổi ngày, ở tiếp..." disabled={save.isPending || stale}
+                    onChange={event => {
+                      field.onChange(event);
+                      if (fieldState.error?.type === 'required' && event.target.value.trim()) form.clearErrors('reason');
+                    }} />
                 </FormControl><FormMessage /></FormItem>
               )} />
               {saveError != null && <p role="alert" className="text-sm text-destructive">{moveOutNoticeErrorMessage(saveError)}</p>}

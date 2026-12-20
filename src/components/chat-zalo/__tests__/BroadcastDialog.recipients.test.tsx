@@ -115,3 +115,14 @@ it('chỉ cho soạn đợt mới nếu máy chủ xác nhận 0 hội thoại �
   expect(screen.getByRole('textbox', { name: 'Nội dung' })).toHaveProperty('value', '');
   expect(props.onSend).toHaveBeenCalledTimes(1);
 });
+
+it('mở lại khi đợt trước đang chạy thì chưa cho soạn và gửi đợt mới', () => {
+  const props = propsFor(2);
+  const ui = render(<BroadcastDialog {...props} sending />);
+  expect(screen.getByRole('status').textContent).toContain('Đang xếp hàng đợt gửi trước');
+  expect(screen.queryByRole('textbox', { name: 'Nội dung' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Xem lại|Gửi tới/ })).toBeNull();
+  ui.rerender(<BroadcastDialog {...props} sending={false} />);
+  expect(screen.getByText('Xem lại 0 hội thoại')).toBeTruthy();
+  expect(props.onSend).not.toHaveBeenCalled();
+});

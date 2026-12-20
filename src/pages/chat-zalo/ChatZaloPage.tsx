@@ -495,7 +495,7 @@ function ChatZaloWorkspace() {
         conversations={sendableConversations}
         labels={accountLabels}
         initialMessage={broadcastInitial}
-        sending={broadcastMut.isPending}
+        sending={broadcastMut.pendingInScope}
         onSend={(ids, body) => broadcastMut.mutateAsync({ conversationIds: ids, body })}
       />
 
