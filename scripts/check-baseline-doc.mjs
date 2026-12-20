@@ -50,7 +50,7 @@ export const DOI_CHIEU = [
   { re: /Đã RESTORE THỬ:\*\* bảng (\d+)/, truong: 'restoreDrill.result.tablesRestored', ten: 'bảng đã restore' },
   { re: /Đã RESTORE THỬ:\*\* bảng \d+ · hàm (\d+)/, truong: 'restoreDrill.result.functionsRestored', ten: 'hàm đã restore' },
   { re: /Đã RESTORE THỬ:.*· policy (\d+)/, truong: 'restoreDrill.result.policiesRestored', ten: 'policy đã restore' },
-  { re: /(\d+) lỗi — tất cả do target/, truong: 'restoreDrill.errors.total', ten: 'số lỗi khi restore thử' },
+  { re: /(\d+) lỗi trong schema ứng dụng/, truong: 'restoreDrill.errors.total', ten: 'số lỗi khi restore thử' },
 ];
 
 export function layTruong(obj, duong) {

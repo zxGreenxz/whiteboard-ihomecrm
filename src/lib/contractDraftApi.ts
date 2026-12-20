@@ -78,7 +78,7 @@ async function buildDraftDocumentData(draft: ContractDraft): Promise<ContractTem
     contract_number: null, initial_electricity_reading: null,
     initial_water_reading: null, actual_end_date: null,
     discounts: { months: draft.payload.form.discount_months, amount_per_month: draft.payload.form.discount_amount_per_month },
-    room: { ...roomResult.data, building: { ...building, type: building.type ?? '' } },
+    room: { ...roomResult.data, building },
     contract_customers: draft.payload.customers.map(c => ({
       id: c.id, contract_id: draft.id, customer_id: c.id, is_representative: c.is_representative,
       notes: c.notes, customer: customersResult.data.find(row => row.id === c.id) ?? null, created_at: now, updated_at: now,

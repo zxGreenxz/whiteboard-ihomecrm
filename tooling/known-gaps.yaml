@@ -3,64 +3,6 @@
 
 schemaVersion: 1
 gaps:
-  - id: required-checks-khong-cuong-che-duoc
-    where: GitHub repository ruleset `bao-ve-main-production` (nhánh `main` và `production`)
-    expires_at: 2026-11-30
-    why: >
-      Tiền đề cũ ("repo private trên GitHub Free nên không có branch protection") đã HẾT
-      ĐÚNG: repo public từ 07/10/2026 (cố ý, để có phút Actions miễn phí), và repo public
-      dùng được ruleset ở gói Free. Từ 07/10/2026 một ruleset active chặn XOÁ nhánh và
-      FORCE-PUSH (deletion + non_fast_forward) trên cả `main` lẫn `production`, không có
-      bypass actor — `check-external-controls.mjs` đo được ở `githubBranchMain` /
-      `githubBranchProduction` (status present).
-
-      Còn THIẾU đúng một thứ: required status check. Chưa bật vì hai tương tác chưa đo:
-      (a) lượt PR trên CÙNG SHA cũng báo check `gate-aggregate`, nên một required check theo
-          tên có thể được thoả bởi lượt PR thay vì lượt push của chính nhánh đó;
-      (b) push thẳng vào `main` (Contract §3: `git push origin HEAD:main` sau kiểm ancestor)
-          không thể thoả required check — check chỉ có SAU khi commit đã lên nhánh, nên
-          bật trên `main` là chặn luôn đường tích hợp đang dùng.
-      Nghĩa là các cửa chặn vẫn kêu SAU KHI push với nội dung commit, chỉ việc xoá/ghi đè
-      lịch sử là bị chặn lúc push.
-
-      BIỆN PHÁP THAY THẾ ĐANG CHẠY (11/08/2026), và nó có thật chứ không phải lời hứa:
-      (1) job `production-promotion` chạy trên MỌI push vào nhánh `production`;
-      (2) `scripts/check-production-promotion.mjs` — commit chỉ tồn tại trên production
-          (chưa từng qua CI của main) làm job đỏ;
-      (3) `scripts/promote-to-production.mjs` — đọc kết luận CI ở mức BƯỚC. Đo 15/09/2026:
-          repo hiện KHÔNG còn `continue-on-error` nào, nên đây không phải mô tả hiện trạng
-          mà là lớp phòng thân — nếu sau này có ai thêm một cái, job vẫn success và trang
-          Checks vẫn xanh, nhưng promote vẫn bị chặn; thiếu token thì exit 3 chứ không phải xanh.
-      Kêu sau vẫn hơn không biết: nó biến một sự kiện vô hình thành một dòng đỏ có người đọc.
-    exit_condition: >
-      Đo tương tác (a) và (b) trên một nhánh thử, rồi QUYẾT ĐỊNH ghi lại: bật một required
-      status check trên `production` (nhánh chỉ nhận fast-forward từ promote, nên không
-      vướng (b)) mà lượt PR cùng SHA không thoả hộ được; `main` giữ không có required check
-      nếu đường push thẳng vẫn là quy trình. Đóng khi `check-external-controls.mjs` ghi
-      `requiredChecks` không rỗng cho `githubBranchProduction` và bằng chứng commit kèm
-      lần promote thật đi qua check đó — KHÔNG đóng chỉ vì đã có biện pháp thay thế.
-
-  - id: baseline-schema-khong-trong-repo
-    where: supabase/baseline/ · chưa có bản ghi restore vào Supabase project THẬT
-    expires_at: 2026-11-30
-    why: >
-      CẬP NHẬT 13/08/2026 — nửa đầu của gap này ĐÃ ĐÓNG: schema.sql (5.6MB, sha256 ghim
-      trong manifest) đã COMMIT vào repo, vì workflow Migration Restore Drill chạy trên
-      checkout sạch của CI cần đúng file đó và đã đỏ 7/7 lần chạy kể từ khi ra đời vì
-      thiếu nó. Fresh clone giờ tự diễn tập được; drill chạy trọn 3 bước trong CI
-      (restore 439/439 bảng · forward lane 0 lệch sổ kỳ vọng · kiểm bảo mật sạch — đo
-      local Docker postgres:17.6 trước khi push).
-
-      Phần CÒN LẠI của gap: mọi diễn tập tới nay đều trên PostgreSQL TRẦN + platform-shim
-      (giả lập role/default privileges của Supabase). CHƯA lần nào restore vào một Supabase
-      project thật — auth/storage/realtime schema thật có thể hành xử khác shim, và đó là
-      môi trường duy nhất giống hoàn cảnh khôi phục thật.
-    exit_condition: >
-      Restore baseline vào một Supabase project THẬT, ghi kết quả vào manifest.restoreDrill
-      (bảng/hàm/policy khớp counts), rồi hoặc (a) dựng job migration-forward-gates với
-      credential trong secret, hoặc (b) ghi rõ ở đây rằng CI công khai cố ý không có đường đó
-      và diễn tập chạy tay theo lịch. Đóng khi có bản ghi restore thành công trên Supabase.
-
   - id: pitr-disabled-accepted-risk
     loai: chap-nhan-vinh-vien
     where: Supabase project tryymsxyyckgbrmmvozx
@@ -75,20 +17,6 @@ gaps:
     exit_condition: >
       Bật PITR khi quy mô tiền/rủi ro đủ lớn để 100 USD/tháng là rẻ; hoặc rà lại sau 6 tháng
       xem RPO 24 giờ còn chấp nhận được không.
-
-  - id: contract-type-handwritten-drift
-    where: src/hooks/useContracts.ts (2 chỗ `as unknown as ContractWithRelations`)
-    expires_at: 2026-11-30
-    why: >
-      ContractWithRelations là kiểu VIẾT TAY, không khớp hình dạng thật DB trả: một số cột
-      nullable ở DB được khai không-null, và quan hệ lồng biểu diễn khác. Ratchet any-cast đã
-      về 0 (07/08/2026) và hai chỗ còn lại là khẳng định HẸP, khác hẳn `(supabase as any)` cũ:
-      chuỗi select nay là hằng LITERAL nên tên bảng/cột được kiểm kiểu thật, chỉ hình dạng
-      cuối cùng là lời khai. Phần chưa che: nếu DB đổi một cột thành nullable, hai chỗ này
-      không đỏ.
-    exit_condition: >
-      Hoà giải ContractWithRelations với kiểu sinh từ types.ts — hoặc bỏ hẳn kiểu viết tay và
-      dùng kiểu suy ra từ select. Là một lượt riêng vì đụng nhiều consumer của kiểu đó.
 
   - id: e2e-copilot-khong-co-trace
     where: .e2e-fleet/ · mọi workflow tải Playwright report/trace lên artifact

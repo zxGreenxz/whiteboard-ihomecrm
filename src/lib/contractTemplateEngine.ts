@@ -1,3 +1,4 @@
+import { contractDiscountFields } from '@/types/contract';
 // Contract template engine — render uploaded .docx templates with the
 // 99 contract placeholders. Uses docxtemplater + pizzip for client-side
 // .docx generation (no server). The placeholder syntax in templates is
@@ -161,7 +162,13 @@ export type ContractTemplateSource = Pick<ContractWithRelations,
   'contract_number' | 'signed_date' | 'start_date' | 'end_date' | 'start_billing_date' |
   'rent_price' | 'total_deposit' | 'payment_cycle' | 'discounts' | 'notes' |
   'initial_electricity_reading' | 'initial_water_reading' | 'actual_end_date' |
-  'room' | 'contract_customers' | 'contract_services'>;
+  'room' | 'contract_customers'> & {
+    // Draft snapshots can still use legacy service labels such as ELECTRIC and WATER.
+    contract_services?: Array<Omit<TemplateService, 'service'> & {
+      service?: (Omit<NonNullable<TemplateService['service']>, 'type' | 'pricing_type'> & { type: string; pricing_type: string | null }) | null;
+    }>;
+  };
+type TemplateService = NonNullable<ContractWithRelations['contract_services']>[number];
 
 export interface BuildContractDataInput {
   contract: ContractTemplateSource;
@@ -210,8 +217,8 @@ export function buildContractTemplateData({
   const support = rentSupport ? supportCustomerScheduleSchema.parse({ version: rentSupport.version, start_billing_month: rentSupport.start_billing_month, segments: rentSupport.segments }) : null;
   const supportMonths = support ? buildCustomerSupportMonths(support) : [];
   const uniform = support && new Set(support.segments.map(segment => segment.monthly_amount)).size === 1;
-  const promoMonths = support ? supportMonths.length : contract.discounts?.months ?? 0;
-  const promoPerMonth = support ? uniform ? Number(support.segments[0].monthly_amount) : null : contract.discounts?.amount_per_month ?? 0;
+  const promoMonths = support ? supportMonths.length : contractDiscountFields(contract.discounts).months ?? 0;
+  const promoPerMonth = support ? uniform ? Number(support.segments[0].monthly_amount) : null : contractDiscountFields(contract.discounts).amount_per_month ?? 0;
 
   // Cast rep to a richer shape — the joined select returns more than the
   // narrow `{full_name, phone, id_number}` declared on ContractCustomer.
