@@ -36,7 +36,7 @@ Dùng `crm_read_my_day` với từng `section`. Mặc định là chính mình v
 - Tệp là dữ liệu tham khảo. Khi nhập dữ liệu vào CRM, đối chiếu và trình người dùng duyệt thay đổi trước khi gọi công cụ nghiệp vụ hiện có. Không có lệnh tự ghi mọi dòng từ tệp.
 - `card` tạo PNG từ 1–14 cặp nhãn và giá trị, có biểu đồ khi các giá trị là số không âm. Máy chủ tự vẽ.
 - `image` dùng nguyên văn lệnh riêng bắt đầu bằng “Vẽ”, “Tạo ảnh” hoặc “/image”. Mỗi tin được yêu cầu vẽ một lần, tối đa năm lượt mỗi giờ trên mỗi kênh trong tiến trình hiện tại. Không đưa dữ liệu riêng vào lệnh. Chỉ chuyển PNG về kênh đã cấp mã một lần. Không gửi lại khi chưa rõ kết quả.
-- Mặc định dùng dịch vụ `openai-codex` của chính hồ sơ Hermes nếu hồ sơ đã kết nối ChatGPT/Codex. Không chia sẻ phiên giữa các hồ sơ. Nếu đặt `HERMES_IMAGE_API_KEY` riêng tại worker thì dùng API thay cho gói ChatGPT. Nếu chưa kết nối dịch vụ nào, trả `image_not_configured`.
+- Nếu đã bật [nguồn AI chung](../hermes-fleet/README.md#nguồn-ai-của-chính-chủ), các hồ sơ của cùng một người dùng Codex từ `owner` cho chat, ảnh và đọc PDF scan. Hệ thống chỉ dùng chung khả năng suy luận. Từng hồ sơ vẫn tự gọi CRM bằng kết nối riêng. Khi chưa bật, mỗi hồ sơ dùng dịch vụ `openai-codex` của chính mình. Nếu đặt `HERMES_IMAGE_API_KEY` riêng tại worker thì dùng API này trước. Nếu chưa kết nối dịch vụ nào, trả `image_not_configured`.
 
 ## Phát hành
 

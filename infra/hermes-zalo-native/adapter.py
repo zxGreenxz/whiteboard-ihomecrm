@@ -386,6 +386,12 @@ def _stage_voucher_photo(args, **_):
 
 
 def _codex_png(prompt):
+    shared_key = get_scoped_secret("IHOME_MODEL_KEY", "")
+    if shared_key:
+        from .model_service import draw, generate, login
+        if profile_name_for_home(get_hermes_home()) == "owner":
+            return generate(prompt, *login())
+        return draw(prompt, shared_key)
     # Use the current Hermes profile's installed subscription provider. Never
     # borrow credentials, accept file paths, or return the provider's errors.
     provider = importlib.import_module("plugins.image_gen.openai-codex").OpenAICodexImageGenProvider()
@@ -653,6 +659,14 @@ class ZaloNativeAdapter(BasePlatformAdapter):
                 raise ValueError("native_zalo_identity_mismatch")
             self._channel = {key: channel[key] for key in
                              ("accountId", "ownUid", "pairedUid", "mainUid", "profile", "generation")}
+            if self._profile == "owner" and profile_name_for_home(get_hermes_home()) == "owner":
+                shared_key = get_scoped_secret("IHOME_MODEL_KEY", "")
+                if shared_key:
+                    try:
+                        from .model_service import start
+                        self._inference = await start(shared_key)
+                    except Exception:
+                        log.error("Không khởi động được nguồn AI nội bộ. Kiểm tra cấu hình và cổng nội bộ.")
             self._mark_connected()
             self._poll_task = asyncio.create_task(self._poll())
             return True
@@ -663,6 +677,9 @@ class ZaloNativeAdapter(BasePlatformAdapter):
 
     async def disconnect(self):
         self._mark_disconnected()
+        if getattr(self, "_inference", None):
+            await self._inference.cleanup()
+            self._inference = None
         if self._poll_task:
             self._poll_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
