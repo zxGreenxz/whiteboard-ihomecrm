@@ -4,6 +4,8 @@ import {
   canFinish,
   canReopen,
   isOverdue,
+  splitDayResults,
+  vnMinuteAt,
   type WorkDay,
   type Item,
   reviewTicket,
@@ -46,6 +48,26 @@ describe("Công việc và Hôm nay dùng cùng phiếu", () => {
     expect(list([job({ deadline: "2026-12-31T16:59:59Z" })])[0].day).toBe(
       "2026-12-31",
     );
+  });
+  it("so hạn theo giờ Việt Nam trên cả hai tab, giữ nguyên giây và mốc cuối ngày", () => {
+    const at = (t: string) => vnMinuteAt(new Date(day + "T" + t + "+07:00"));
+    for (const exchange of [true, false]) {
+      const row = list([job({deadline: day + "T10:00:00Z"})], exchange)[0];
+      expect(row.detail).toContain("17:00");
+      expect(isOverdue(row, day, at("17:00:00"))).toBe(false);
+      expect(isOverdue(row, day, at("17:00:01"))).toBe(true);
+      expect(isOverdue(list([job()], exchange)[0], day, 1439)).toBe(false);
+      const end = list([job({deadline:day+"T16:59:59.999Z"})],exchange)[0];
+      expect(isOverdue(end,day,at("23:59:59"))).toBe(false);
+    }
+  });
+  it.each(["2026-12-31","2027-01-02"])("xong khác ngày hẹn %s chỉ tính một lần, giữ liên kết phiếu", due => {
+    const t = job({status:"COMPLETED",deadline:due+"T03:00Z",completion_time:day+"T02:00Z"});
+    const view = (d:string) => splitDayResults(workRows(undefined,[t],"staff",d,day,false),d);
+    expect(view(due).current).toHaveLength(0);
+    expect(view(due).references[0].ticket).toBe(t);
+    expect(view(day).current).toHaveLength(1);
+    expect(view(day).references).toEqual([]);
   });
   it("đổi người thì bỏ khỏi việc của tôi, người tạo còn thấy trong Giao Nhận", () => {
     const next = job({ assignee_id: "other" });
@@ -264,5 +286,8 @@ describe("Hai trạng thái giao nhận", () => {
     expect(workRows(data, [], "staff", prev, day, false)).toHaveLength(1);
     data.items[0].happened = "2026-12-31T17:15:00Z";
     expect(workRows(data, [], "staff", day, day, false)).toHaveLength(1);
+    const original = workRows(data, [], "staff", prev, day, false);
+    expect(splitDayResults(original,prev).current).toHaveLength(0);
+    expect(splitDayResults(original,prev).references).toHaveLength(1);
   });
 });

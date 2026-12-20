@@ -68,7 +68,10 @@ BEGIN
     RAISE EXCEPTION 'DEMO đã có phiên kiểm tra dở hôm nay ở toà thử — fixture cần phiên mới';
   END IF;
 
-  -- Đứng đúng toạ độ toà (DEMO hiện chưa gắn toạ độ ⇒ no_coords, vẫn mở được kể cả khi cờ vị trí bật).
+  -- GPS hai đầu là bắt buộc. Tọa độ mẫu chỉ tồn tại trong ROLLBACK của DEMO.
+  b_lat := 10.780;
+  b_lng := 106.680;
+  UPDATE public.buildings SET latitude=b_lat, longitude=b_lng WHERE organization_id=org AND id=bld;
   sess := public.start_inspection(bld, 'FULL', NULL, b_lat, b_lng, 10, 'ok');
   sid := (sess->>'session_id')::uuid;
   slot := sess->'checklist'->0->>'key';
@@ -139,6 +142,43 @@ BEGIN
   RAISE NOTICE 'A giờ chụp: PASS 4/4';
 END
 $time$;
+
+-- Đổi tòa sau khi có ảnh. Không biến một phiên đang tạm dừng thành việc đã xong.
+DO $switch$
+DECLARE
+  sid uuid:=current_setting('d1d.sid')::uuid;
+  actor uuid:=current_setting('d1d.actor')::uuid;
+  b1 uuid; b2 uuid; s2 uuid; r jsonb;
+BEGIN
+  SELECT building_id INTO STRICT b1 FROM public.inspection_sessions WHERE id=sid;
+  SELECT id INTO STRICT b2 FROM public.buildings b
+  WHERE b.organization_id='dddd0000-0000-4000-8000-000000000001' AND b.deleted_at IS NULL
+    AND b.id<>b1 AND public.can_access_building(b.id) ORDER BY b.id LIMIT 1;
+  UPDATE public.buildings SET latitude=10.785, longitude=106.685 WHERE id=b2;
+  BEGIN
+    PERFORM public.start_inspection(b2,'FULL',NULL,10.780,106.680,10,'ok');
+    RAISE EXCEPTION 'Sai GPS vẫn mở';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE '%779 m%' AND SQLERRM NOT LIKE '%phạm vi%' THEN RAISE; END IF;
+  END;
+  IF EXISTS(SELECT FROM public.inspection_sessions WHERE id=sid AND reqs->>'full_paused'='true') THEN RAISE EXCEPTION 'Sai GPS làm mất phiên'; END IF;
+  r:=public.start_inspection(b2,'FULL',NULL,10.785,106.685,10,'ok');
+  s2:=(r->>'session_id')::uuid;
+  IF s2 IS NULL OR NOT EXISTS(SELECT FROM public.inspection_sessions WHERE id=sid AND reqs->>'full_paused'='true') THEN
+    RAISE EXCEPTION 'Hai đồng hồ FULL đồng thời'; END IF;
+  BEGIN
+    PERFORM public.complete_inspection(sid,'OK',10.780,106.680,10,'ok');
+    RAISE EXCEPTION 'Phiên dừng vẫn hoàn thành';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE '%tạm dừng%' THEN RAISE; END IF;
+  END;
+  r:=public.start_inspection(b1,'FULL',NULL,10.780,106.680,10,'ok');
+  IF (r->>'session_id')::uuid IS DISTINCT FROM sid OR (r->>'photos_count')::int IS DISTINCT FROM 4
+    OR (r->>'dwell_seconds')::int IS DISTINCT FROM 0 OR r#>>'{reqs,full_paused}'='true'
+    OR NOT EXISTS(SELECT FROM public.inspection_sessions WHERE id=s2 AND user_id=actor AND reqs->>'full_paused'='true')
+  THEN RAISE EXCEPTION 'Mở lại phải giữ ảnh, không tính thời gian ở tòa khác'; END IF;
+  RAISE NOTICE 'PASS đổi tòa, chặn sai GPS, chỉ chạy một FULL, giữ phiên và 4 ảnh';
+END $switch$;
 
 -- B. Bảng ảnh: client chỉ đọc
 DO $grants$

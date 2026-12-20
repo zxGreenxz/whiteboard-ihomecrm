@@ -310,9 +310,68 @@ test('Chủ mở thẳng việc của từng quản lý, qua Hành trình và tr
     await page.setViewportSize({width,height:844});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
-  await cards.nth(1).getByRole('link',{name:'Giao việc',exact:true}).click();
-  await expect(page.getByText('Hẹn giờ và phân công',{exact:true})).toBeVisible();
-  await expect(page.getByLabel('Giao cho',{exact:true})).toHaveValue(b!);
+  const card = cards.nth(1);
+  const quick = card.getByRole('button', {name:'Giao việc', exact:true});
+  if (await quick.count()) {
+    const name = (await staff.nth(1).innerText()).trim().toLowerCase();
+    await quick.click();
+    const form = page.getByRole('dialog');
+    await expect(form.getByRole('heading',{name:/Giao việc cho /})).toBeVisible();
+    expect((await form.getByRole('heading').innerText()).toLowerCase()).toContain(name);
+    const submit = form.getByRole('button', {name:'Giao việc', exact:true});
+    await expect(submit).toBeDisabled();
+    await form.getByRole('textbox').fill('Kiểm tra đúng người nhận TEST');
+    await expect(submit).toBeEnabled();
+  } else {
+    await card.getByRole('link',{name:'Giao việc',exact:true}).click();
+    await expect(page.getByText('Hẹn giờ và phân công',{exact:true})).toBeVisible();
+    await expect(page.getByLabel('Giao cho',{exact:true})).toHaveValue(b!);
+  }
   expect(selfRequests).toEqual([]);
   expect(consoleErrors).toEqual([]);
+});
+
+test('Quản lý xác nhận kế hoạch một lần và mở lại vẫn có danh sách', async ({ page }) => {
+  const errors = trackConsoleErrors(page);
+  await loginAt(page);
+  const id = '10000000-0000-4000-8000-000000000001';
+  let count = 0;
+  await page.route(RPC('day_work_v1'), async route => {
+    const { p } = route.request().postDataJSON();
+    if (p.op === 'confirm') {
+      expect(p.note.length).toBeGreaterThan(0);
+      count++;
+      await fulfillJson(route, { saved:true });
+      return;
+    }
+    expect(p.op).toBe('read');
+    await fulfillJson(route, {
+      today:p.date, who:p.who, owner:false, workday:true, plan_required:true,
+      members:[], contacts:[], confirmed:count ? new Date().toISOString() : null,
+      summary:null, followups:[],
+      items:[{ id, day:p.date, state:'open', note:null, seq:null, happened:null }],
+      rules:[{ id, author:p.who, assignee:p.who, title:'Việc rà soát TEST', urgent:false,
+        contact:null, starts:p.date, freq:'once', step:1, slot:1, first_min:0,
+        times:1, gap:10, revision:0, paused_from:null, stopped_from:null }],
+    });
+  });
+  await page.route(RPC('get_my_day_summary'), route => fulfillJson(route,summary));
+  await page.route(RPC('v5_route_candidates_self'), route => fulfillJson(route,[]));
+  await page.route('**/rest/v1/inspection_sessions?*', route => fulfillJson(route,[]));
+  await page.setViewportSize({width:320,height:800});
+  await page.goto(APP_URL+'/my-day');
+  const confirm = page.getByRole('button',{name:'Xác nhận đủ việc'});
+  const row = page.getByText('Việc rà soát TEST',{exact:true});
+  await expect(row.first()).toBeVisible();
+  await expect(confirm).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await confirm.click();
+  await expect(page.getByText(/Đã xác nhận ·/).first()).toBeVisible();
+  await page.setViewportSize({width:1280,height:800});
+  await page.reload();
+  await expect(row.first()).toBeVisible();
+  await expect(page.getByText(/Đã xác nhận ·/).first()).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  expect(count).toBe(1);
+  expect(errors).toEqual([]);
 });

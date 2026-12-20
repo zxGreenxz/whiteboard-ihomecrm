@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { shortDate, vnDateOf } from "@/lib/staffDay";
+import { shortDate, vnDateOf, vnTime } from "@/lib/staffDay";
 import type { JobWithRelations } from "@/types/jobs";
 
 const rule = z.object({
@@ -66,6 +66,8 @@ export const dayResult = z.object({
   who: z.string(),
   owner: z.boolean(),
   confirmed: z.string().nullable(),
+  workday: z.boolean().optional(),
+  plan_required: z.boolean().optional(),
   summary: z.string().nullable(),
   full_notes: z.array(z.object({ building: z.string(), note: z.string() })).optional(),
   contacts: z.array(
@@ -169,6 +171,8 @@ export type WorkRow = {
   time: number;
   urgent: boolean;
   finished: boolean;
+  // Chỉ dẫn về kết quả của ngày khác, không cộng vào sản lượng hôm đang xem.
+  resultDay?: string;
   item?: Item;
   rule?: Rule;
   ticket?: Ticket;
@@ -226,10 +230,15 @@ function ticketItem(
   };
 }
 
+export function vnMinuteAt(now: Date) {
+  return minuteOf(vnTime(now.toISOString())) + now.getSeconds() / 60 + now.getMilliseconds() / 60000;
+}
+
 export function isOverdue(r: WorkRow, today: string, minute: number) {
   return (
     !r.finished &&
-    (r.day < today || (!r.ticket && r.day === today && r.time < minute))
+    (!r.ticket || !!r.ticket.deadline) &&
+    (r.day < today || (r.day === today && r.time < minute))
   );
 }
 export function workRows(
@@ -277,6 +286,8 @@ export function workRows(
       .join(" · ");
     rows.push({
       key: r.id + i.day,
+      resultDay: i.happened && ["reported", "approved", "done"].includes(i.state)
+        ? vnDateOf(i.happened) : undefined,
       group,
       title: r.title,
       detail,
@@ -301,6 +312,7 @@ export function workRows(
           : "mine";
     if (exchange ? group === "mine" : group === "sent") continue;
     const due = j.deadline ? vnDateOf(j.deadline) : null;
+    const time = j.deadline ? vnMinuteAt(new Date(j.deadline)) : 1439;
     const item = ticketItem(j, logs.get(j.id));
     const finished = item
       ? item.state === "reported"
@@ -325,7 +337,7 @@ export function workRows(
       j.profiles?.full_name ||
         j.assignee_name ||
         (group === "sent" && j.assignee_id ? name(j.assignee_id) : ""),
-      due ? "Hạn " + shortDate(due) : "Chưa hẹn",
+      due && j.deadline ? "Hạn " + shortDate(due) + " · " + vnTime(j.deadline) : "Chưa hẹn",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -335,7 +347,8 @@ export function workRows(
       title: j.title,
       detail,
       day: due ?? date,
-      time: 1439,
+      time,
+      resultDay: finished ? (item?.happened ? vnDateOf(item.happened) : completed ?? undefined) : undefined,
       urgent: j.priority === "URGENT",
       finished,
       ticket: j,
@@ -349,6 +362,15 @@ export function workRows(
       Number(b.urgent) - Number(a.urgent) ||
       a.time - b.time,
   );
+}
+
+export function splitDayResults(rows: WorkRow[], date: string) {
+  const current: WorkRow[] = [], references: WorkRow[] = [];
+  for (const row of rows) {
+    if (row.finished && row.resultDay && row.resultDay !== date) references.push(row);
+    else current.push(row);
+  }
+  return { current, references };
 }
 
 export const monthTicket = z.object({

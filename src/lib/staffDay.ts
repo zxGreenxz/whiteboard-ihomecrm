@@ -133,6 +133,7 @@ export const teamSchema = z.object({
     full_combined: count.nullish(),
     full_notes: z.array(z.object({ building: z.string(), note: z.string(), early: z.boolean() })).optional(),
     jobs_done: count,
+    rest_day: z.boolean().optional(),
     payments: count,
     last_event: staffEventSchema.nullable().optional(),
     gps: teamGpsSchema,
