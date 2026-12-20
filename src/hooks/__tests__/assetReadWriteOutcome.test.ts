@@ -14,7 +14,7 @@ afterEach(() => io.from.mockReset());
 it.each([['bàn giao', useAssetHandovers], ['di chuyển', useAssetMovements], ['bảo trì', useAssetMaintenance]])('không coi dữ liệu %s null là chưa có bản ghi', async (_label, hook) => {
   const chain = { select: vi.fn(), order: vi.fn(), eq: vi.fn() };
   chain.select.mockReturnValue(chain); chain.order.mockReturnValue(chain); chain.eq.mockReturnValue(chain);
-  Object.assign(chain, { then: (resolve: (value: unknown) => void) => resolve({ data: null, error: null }) });
+  Object.assign(chain, { range: () => chain, then: (resolve: (value: unknown) => void) => resolve({ data: null, error: null }) });
   io.from.mockReturnValue(chain);
   await expect((hook() as unknown as { queryFn: () => Promise<unknown> }).queryFn()).rejects.toThrow('Chưa xác nhận');
 });

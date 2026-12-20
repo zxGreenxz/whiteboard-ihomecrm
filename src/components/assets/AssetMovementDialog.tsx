@@ -1,3 +1,6 @@
+import { canUse } from "@/lib/permissionCheck";
+import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -12,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { useCreateAssetMovement } from "@/hooks/useAssets";
 import { useAssets } from "@/hooks/useAssets";
 import { useRooms } from "@/hooks/useRooms";
-import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
 import { todayISO } from '@/lib/collect';
 import { focusFirstError } from "@/lib/formErrors";
@@ -37,11 +39,13 @@ interface AssetMovementDialogProps {
 export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogProps) {
   // Đợt 9 (luật 5): ghi di chuyển dùng mã do trình duyệt sinh, bấm lại gửi đúng mã cũ nên kết quả chưa rõ không khoá hộp.
   const createMovement = useCreateAssetMovement();
-  // CHƯA GATE: useAssets chưa nhận `enabled` (hook thuộc plan con E).
-  const assetsQuery=useAssets();
-  const {data:assets=[]}=assetsQuery;
+  const { data: perms } = useMyPermissions();
+  const { selectedOrganizationId: org } = useOrganization();
+  const allowed = (building?: string | null) => canUse(perms, "assets", "move", building) && canUse(perms, "assets", "create", building);
+  const assetsQuery = useAssets(undefined, open);
+  const assets = (assetsQuery.data ?? []).filter(asset => asset.organization_id === org && allowed(asset.building_id));
   const roomsQuery=useRooms(undefined, { enabled: open });
-  const {data:rooms=[]}=roomsQuery;
+  const rooms = (roomsQuery.data ?? []).filter(room => "organization_id" in room && room.organization_id === org && allowed(room.building_id));
   const sources=[assetsQuery,roomsQuery];
   const sourceBlocked=sources.some(query=>query.isError||query.isLoading);
 
@@ -62,7 +66,27 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
 
   const onSubmit = async (data: MovementFormValues) => {
     if(sourceBlocked)return;
-    form.clearErrors('root.server');
+    if (!assets.some(asset => asset.id === data.asset_id)) {
+      form.setError("asset_id", { message: "Hãy chọn lại tài sản thuộc phạm vi được phép." });
+      return;
+    }
+    const sourceId = selectedAsset?.room_id || data.from_room_id || null;
+    if (selectedAsset?.room_id && data.from_room_id !== selectedAsset.room_id) {
+      form.setError("from_room_id", { message: "Vị trí tài sản đã đổi. Hãy chọn lại tài sản." });
+      return;
+    }
+    if (sourceId && !rooms.some(room => room.id === sourceId)) {
+      form.setError("from_room_id", { message: "Hãy chọn lại căn hộ nguồn." });
+      return;
+    }
+    if (sourceId === data.to_room_id || !rooms.some(room => room.id === data.to_room_id)) {
+      form.setError("to_room_id", { message: "Chọn căn hộ đích khác, trong phạm vi được phép." });
+      return;
+    }
+    if (!Number.isInteger(data.quantity) || data.quantity > (selectedAsset?.quantity ?? 1)) {
+      form.setError("quantity", { message: "Số lượng phải là số nguyên và không vượt quá số hiện có." });
+      return;
+    }
     form.clearErrors('root.server');
     try {
       const user = await getSessionUser();
@@ -70,11 +94,11 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
 
       await createMovement.mutateAsync({
         asset_id: data.asset_id,
-        from_room_id: data.from_room_id || null,
+        from_room_id: sourceId,
         to_room_id: data.to_room_id,
         quantity: data.quantity,
         movement_date: data.movement_date,
-        from_location: selectedAsset?.room?.name || null,
+        from_location: rooms.find(r => r.id === sourceId)?.name || null,
         to_location: rooms.find(r => r.id === data.to_room_id)?.name || null,
         reason: data.reason || null,
         user_id: user.id,
@@ -105,7 +129,11 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Tài sản *</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
+                  <Select onValueChange={value => {
+                    field.onChange(value);
+                    form.setValue("from_room_id", assets.find(item => item.id === value)?.room_id || "");
+                    form.setValue("to_room_id", "");
+                  }} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
                         <SelectValue placeholder="Chọn tài sản" />
@@ -132,7 +160,7 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Từ căn hộ</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value}>
+                    <Select disabled={!!selectedAsset?.room_id} onValueChange={field.onChange} value={field.value ?? ""}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder={selectedAsset?.room?.name || "Kho/Khác"} />

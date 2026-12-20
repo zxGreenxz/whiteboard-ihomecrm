@@ -11,15 +11,16 @@ import { fakeRecordServer, type FakeRecordServer } from '@/hooks/__tests__/fakeR
 const io = vi.hoisted(() => ({ server: undefined as unknown as FakeRecordServer }));
 const list = (data: unknown[]) => ({ data, isLoading: false, isError: false, isPending: false, refetch: vi.fn() });
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (table: string) => io.server.from(table) } }));
+vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: { __superadmin: true } }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a' }) }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor' }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => list([]) }));
-vi.mock('@/hooks/useRooms', () => ({ useRooms: () => list([{ id: 'phong-2', name: 'P2', building: { name: 'Toà A' } }]) }));
+vi.mock('@/hooks/useRooms', () => ({ useRooms: () => list([{ id: 'phong-2', organization_id: 'org-a', name: 'P2', building: { name: 'Toà A' } }]) }));
 vi.mock('@/hooks/useContracts', () => ({ useContracts: () => list([{ id: 'hd-1', contract_number: 'HĐ-01' }]) }));
 vi.mock('@/hooks/useAssets', async original => ({
   ...await original<typeof import('@/hooks/useAssets')>(),
-  useAssets: () => list([{ id: 'ts-1', name: 'Ghế', code: null, room: null }]),
+  useAssets: () => list([{ id: 'ts-1', organization_id: 'org-a', name: 'Ghế', code: null, room: null }]),
 }));
 vi.mock('@/components/ui/select', () => ({
   Select: (p: { children: ReactNode; value: string; onValueChange: (value: string) => void }) => <select value={p.value ?? ''} onChange={e => p.onValueChange(e.target.value)}><option value="" />{p.children}</select>,
@@ -42,7 +43,7 @@ const combo = (index: number) => screen.getAllByRole('combobox')[index] as HTMLS
 
 beforeEach(() => {
   io.server = fakeRecordServer();
-  io.server.rows.asset_categories = [{ id: 'cat-1', name: 'Bàn ghế' }];
+  io.server.rows.asset_categories = [{ id: 'cat-1', name: 'Bàn ghế', organization_id: 'org-a' }];
   io.server.rows.profiles = [{ id: 'actor', full_name: 'Người tạo' }];
   forgetUnconfirmedCreates();
   localStorage.clear();

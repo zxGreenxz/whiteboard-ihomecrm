@@ -1,12 +1,5 @@
-import PlaceholderPage from "./PlaceholderPage";
-import { Truck } from "lucide-react";
+import AssetCatalogPage from "./AssetCatalogPage";
 
 export default function SuppliersPage() {
-  return (
-    <PlaceholderPage
-      title="Nhà cung cấp"
-      subtitle="Quản lý nhà cung cấp"
-      icon={Truck}
-    />
-  );
+  return <AssetCatalogPage kind="suppliers" />;
 }

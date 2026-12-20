@@ -771,7 +771,7 @@
         {
           "path": "src/hooks/useAssets.ts",
           "region": "w2d-assets",
-          "sha256": "718c0acb6dbbcb2eb876ffa4077e731b743b179e22fc3c3e2432ad47d0c97a03"
+          "sha256": "1f91fbfc9443c726b0c363515b09ab8b5e3d39f07642295c2fc4513a83493c44"
         }
       ],
       "hermes": [

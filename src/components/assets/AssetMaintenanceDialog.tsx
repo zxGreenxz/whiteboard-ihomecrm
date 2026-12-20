@@ -1,3 +1,6 @@
+import { canUse } from "@/lib/permissionCheck";
+import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -38,10 +41,12 @@ interface AssetMaintenanceDialogProps {
 export function AssetMaintenanceDialog({ open, onOpenChange }: AssetMaintenanceDialogProps) {
   // Đợt 9 (luật 5): tạo phiếu bảo trì dùng mã do trình duyệt sinh, bấm lại gửi đúng mã cũ nên kết quả chưa rõ không khoá hộp.
   const createMaintenance = useCreateAssetMaintenance();
-  // CHƯA GATE: useAssets chưa nhận `enabled` (hook thuộc plan con E). Dialog
   // này mount sẵn nên danh sách tài sản vẫn được kéo lúc vào trang.
-  const assetsQuery=useAssets();
-  const {data:assets=[]}=assetsQuery;
+  const { data: perms } = useMyPermissions();
+  const { selectedOrganizationId: org } = useOrganization();
+  const allowed = (building?: string | null) => canUse(perms, "assets", "maintain", building) && canUse(perms, "assets", "create", building);
+  const assetsQuery = useAssets(undefined, open);
+  const assets = (assetsQuery.data ?? []).filter(asset => asset.organization_id === org && allowed(asset.building_id));
 
   // Fetch staff/profiles for assignment.
   // Scope self-only (.eq id, user.id) → key phải scope-qualify ["profiles","self"]
@@ -75,7 +80,7 @@ export function AssetMaintenanceDialog({ open, onOpenChange }: AssetMaintenanceD
       asset_id: "",
       issue_description: "",
       maintenance_date: todayISO(),
-      cost: 0,
+      cost: undefined,
       assigned_to: undefined,
       status: "PENDING",
       notes: "",
@@ -84,6 +89,10 @@ export function AssetMaintenanceDialog({ open, onOpenChange }: AssetMaintenanceD
 
   const onSubmit = async (data: MaintenanceFormValues) => {
     if(sourceBlocked)return;
+    if (!assets.some(asset => asset.id === data.asset_id)) {
+      form.setError("asset_id", { message: "Hãy chọn lại tài sản thuộc phạm vi được phép." });
+      return;
+    }
     form.clearErrors('root.server');
     try {
       const user = await getSessionUser();
@@ -94,7 +103,7 @@ export function AssetMaintenanceDialog({ open, onOpenChange }: AssetMaintenanceD
         issue_description: data.issue_description,
         maintenance_date: data.maintenance_date,
         status: data.status,
-        cost: data.cost || null,
+        cost: data.cost ?? null,
         assigned_to: data.assigned_to || null,
         notes: data.notes || null,
         user_id: user.id,
@@ -191,6 +200,8 @@ export function AssetMaintenanceDialog({ open, onOpenChange }: AssetMaintenanceD
                     <FormLabel>Chi phí (VNĐ)</FormLabel>
                     <FormControl>
                       <CurrencyInput
+                        showZero
+                        onClear={() => field.onChange(undefined)}
                         value={field.value}
                         onChange={field.onChange}
                         onBlur={field.onBlur}

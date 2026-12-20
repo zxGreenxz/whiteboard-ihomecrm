@@ -83,6 +83,7 @@ export function fakeRecordServer(): FakeRecordServer {
     let mode: 'read' | 'insert' | 'update' | 'delete' = 'read';
     let payload: Row | Row[] | undefined;
     let limit: number | undefined;
+    let range: [number, number] | undefined;
     let order: { column: string; ascending: boolean } | undefined;
     const run = (shape: 'many' | 'single' | 'maybe'): Result => {
       if (mode === 'insert') {
@@ -126,6 +127,7 @@ export function fakeRecordServer(): FakeRecordServer {
         const { column, ascending } = order;
         found = [...found].sort((a, b) => String(a[column]).localeCompare(String(b[column])) * (ascending ? 1 : -1));
       }
+      if (range) found = found.slice(range[0], range[1] + 1);
       if (limit !== undefined) found = found.slice(0, limit);
       // Máy chủ thật trả bản sao: dòng đọc ra không đổi theo các lệnh ghi sau đó.
       found = found.map(row => ({ ...row }));
@@ -146,6 +148,7 @@ export function fakeRecordServer(): FakeRecordServer {
       gte: (column: string, value: string) => { filters.push(row => String(row[column]) >= value); return query; },
       lte: (column: string, value: string) => { filters.push(row => String(row[column]) <= value); return query; },
       order: (column: string, options?: { ascending?: boolean }) => { order = { column, ascending: options?.ascending ?? true }; return query; },
+      range: (from: number, to: number) => { range = [from, to]; return query; },
       limit: (count: number) => { limit = count; return query; },
       single: async () => run('single'),
       maybeSingle: async () => run('maybe'),

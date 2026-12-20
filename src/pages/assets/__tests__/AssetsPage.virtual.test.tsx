@@ -9,6 +9,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { demDongTrongBang, giaLapKichThuocKhungCuon } from "@/components/ui/__tests__/giaLapKichThuoc";
 import { formatCurrency } from "@/lib/utils";
 
+vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => ({ selectedOrganizationId: "org-a" }) }));
+import { MemoryRouter } from "react-router-dom";
+
 const fx = vi.hoisted(() => ({ assets: [] as unknown[] }));
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -45,7 +48,8 @@ vi.mock("@/components/assets/EditAssetDialog", () => ({
     open ? <div data-testid="edit-dialog">{asset.name}</div> : null,
 }));
 
-const { default: AssetsPage } = await import("../AssetsPage");
+const { default: Page } = await import("../AssetsPage");
+const AssetsPage = () => <MemoryRouter><Page /></MemoryRouter>;
 
 /** Giá trị của thẻ tóm tắt có nhãn `nhan` (thẻ = tổ tiên gần nhất mang lớp Card). */
 function giaTriThe(nhan: string): string {
@@ -78,7 +82,6 @@ describe("AssetsPage · danh sách dài", () => {
     fx.assets = Array.from({ length: 500 }, (_, i) => taiSan(i));
     const { container } = render(<AssetsPage />);
     const soDong = demDongTrongBang(container);
-    // eslint-disable-next-line no-console
     console.log(`[đo DOM] AssetsPage 500 tài sản → ${soDong} <tr> trong tbody`);
     expect(soDong, `tbody đang chứa ${soDong} dòng`).toBeLessThan(50);
     expect(soDong).toBeGreaterThan(0);
