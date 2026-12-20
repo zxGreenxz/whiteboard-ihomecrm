@@ -11,13 +11,18 @@
     "start": "node index.js",
     "setup": "node tai-font.mjs && node kiem-anh.mjs",
     "tai-font": "node tai-font.mjs",
+    "kiem-tai-lieu": "node --test kiem-tai-lieu.mjs",
     "kiem-anh": "node kiem-anh.mjs"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.65",
     "@supabase/supabase-js": "^2.81.1",
     "dotenv": "^16.4.5",
+    "fflate": "0.8.4",
+    "pdfjs-dist": "6.5.438",
+    "pdfkit": "0.21.0",
     "qrcode": "^1.5.4",
+    "saxes": "6.0.0",
     "zca-js": "2.2.0"
   }
 }

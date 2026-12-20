@@ -2308,6 +2308,41 @@ test('download failures arrive as closed error codes without bytes', async t => 
   assert.equal(f.calls.some(url => url.includes('evil')), false);
 });
 
+test('documents use local opaque references and a single paired attachment receipt per request', async t => {
+  const sent = [];
+  const f = await fixture(t, {
+    serve: () => () => new Response('Họ tên,Số máy\nAn,001'),
+    sendMessage: async (body, uid, type) => {
+      sent.push({ body, uid, type });
+      return { message: null, attachment: [{ msgId: 54321 }] };
+    },
+  });
+  await f.receive();
+  await f.session.capture(base(f,{ msgId: 'doc1', msgType: 'share.file', content: { title: 'private.txt', href: 'https://f.zdn.vn/file' } }));
+  const { event } = (await f.receive()).data;
+  assert.doesNotMatch(JSON.stringify(event), /private|zdn/);
+  const { ref } = event.documents[0];
+  assert.match(ref, /^zdoc_[a-f0-9]{32}$/);
+  await f.ack(event.id);
+  const tool = (operation, other = {}) => f.request('/v1/assistant', { accountId: channel.accountId, generation: channel.generation,
+    messageId: event.messageId, operation, ...other });
+  const read = { action:'read', ref };
+  assert.equal((await tool(read,{ messageId:'unrelated' })).data.status,'unavailable');
+  assert.equal((await tool(read,{ accountId: channel.generation })).status,400);
+  assert.equal((await tool({ ...read, destination:'300' })).status,400);
+  assert.equal((await tool(read)).data.untrustedText,'Họ tên,Số máy\nAn,001');
+  const operation = { action:'create', text:'Bản đọc', format:'txt', title:'Báo cáo' };
+  assert.equal((await tool(operation)).data.status,'sent');
+  assert.equal((await tool(operation)).data.status,'sent');
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].uid,channel.pairedUid);
+  assert.equal(sent[0].type,0);
+  assert.equal(sent[0].body.attachments[0].filename,'Bao-cao.txt');
+  assert.equal(sent[0].body.attachments[0].data.toString(),'Bản đọc');
+  f.reattach();
+  assert.equal((await tool(read)).data.status,'unavailable');
+});
+
 test('files, voice and video get one notice per burst; stickers stay silent; notices need their own declaration', async t => {
   const f = await fixture(t);
   await f.receive(['photo']);

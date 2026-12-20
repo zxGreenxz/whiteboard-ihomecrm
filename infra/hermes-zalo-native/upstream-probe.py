@@ -489,7 +489,13 @@ async def media_probe(mode):
         assert album.message_type == MessageType.PHOTO and len(album.media_urls) == 1
         assert album.text == crm_off + '\n[Ảnh 2/2 không nhận được: ảnh trên Zalo đã hết hạn tải, gửi lại ảnh]', album.text
         assert notice.message_type == MessageType.TEXT and not notice.media_urls
-        assert notice.text.startswith('[Người dùng vừa gửi 2 tệp qua Zalo. Kênh Zalo của bot chưa nhận loại này'), notice.text
+        import re
+        from tools.registry import registry
+        assert len(set(re.findall(r'zdoc_[a-f0-9]{32}', notice.text))) == 2
+        assert 'private.pdf' not in notice.text and 'zdn.vn' not in notice.text
+        assert 'zalo_assistant' in notice.channel_prompt
+        assistant = registry.get_entry('zalo_assistant', scope=manager.scope_key)
+        assert json.loads(assistant.handler({'action': 'read'}))['error'] == 'paired_dm_required'
         cached = [Path(path) for path in photo.media_urls + album.media_urls]
         assert all(path.is_file() and path.read_bytes()[:3] == b'\xff\xd8\xff' for path in cached)
         received = datetime(2026, 10, 22, 3, 2, tzinfo=timezone.utc)
