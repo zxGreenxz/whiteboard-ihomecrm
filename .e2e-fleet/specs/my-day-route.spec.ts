@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { credentials, trackConsoleErrors } from './auth';
 
-const APP_URL = (process.env.FLEET_BASE_URL || 'https://ptcrm.vercel.app').replace(/\/$/, '');
+const APP_URL = (process.env.FLEET_BASE_URL || 'https://chillhome.io.vn').replace(/\/$/, '');
 const RPC = (name: string) => `**/rest/v1/rpc/${name}*`;
 
 test.use({ viewport: { width: 390, height: 844 } });

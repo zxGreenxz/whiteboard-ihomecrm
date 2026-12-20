@@ -376,12 +376,12 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_organizations_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}`,
           payload: null,
         },
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [buildingId],
@@ -411,7 +411,7 @@ test.describe("RPC building scope helper", () => {
         rpcRequestStarts: [
           {
             rpcName: "business_performance_snapshot_v1",
-            pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${view.id}`,
+            pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${view.id}`,
             payload: {
               p_organization_id: organizationId,
               p_building_ids: [buildingId],
@@ -435,7 +435,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [buildingId],
@@ -455,7 +455,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[1].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[1].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [buildingId],
@@ -463,7 +463,7 @@ test.describe("RPC building scope helper", () => {
         },
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [buildingId],
@@ -484,7 +484,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [buildingId],
@@ -556,7 +556,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
           payload: {
             p_organization_id: organizationId,
             p_building_ids: [broaderBuildingId],
@@ -696,7 +696,7 @@ test.describe("RPC building scope helper", () => {
         listeners.set(event, eventListeners);
       },
       url: () =>
-        `https://ptcrm.vercel.app${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
+        `https://chillhome.io.vn${ROUTE}?org=${organizationId}&tab=${VIEWS[0].id}`,
     } as unknown as Page;
     const emit = (event: string, value: unknown) => {
       for (const listener of listeners.get(event) ?? []) listener(value);
@@ -901,17 +901,17 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "occupancy_snapshot_v2",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[2].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[2].id}`,
           payload: {},
         },
         {
           rpcName: "fa_snapshot_kpis",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[0].id}`,
           payload: {},
         },
         {
           rpcName: "business_performance_unknown_v1",
-          pageUrl: `https://ptcrm.vercel.app${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[0].id}`,
+          pageUrl: `https://chillhome.io.vn${ROUTE}?org=dddd0000-0000-4000-8000-000000000001&tab=${VIEWS[0].id}`,
           payload: {},
         },
       ],
@@ -927,7 +927,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "fa_snapshot_kpis",
-          pageUrl: `https://ptcrm.vercel.app${LEGACY_ANALYSIS_ROUTE}`,
+          pageUrl: `https://chillhome.io.vn${LEGACY_ANALYSIS_ROUTE}`,
           payload: {},
         },
       ],
@@ -943,12 +943,12 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [
         {
           rpcName: "business_performance_organizations_v1",
-          pageUrl: `https://ptcrm.vercel.app${LEGACY_ANALYSIS_ROUTE}`,
+          pageUrl: `https://chillhome.io.vn${LEGACY_ANALYSIS_ROUTE}`,
           payload: {},
         },
         {
           rpcName: "business_performance_snapshot_v1",
-          pageUrl: `https://ptcrm.vercel.app${PROFIT_HUB_ROUTE}`,
+          pageUrl: `https://chillhome.io.vn${PROFIT_HUB_ROUTE}`,
           payload: {},
         },
       ],
@@ -964,7 +964,7 @@ test.describe("RPC building scope helper", () => {
       rpcRequestStarts: [LEGACY_ANALYSIS_ROUTE, PROFIT_HUB_ROUTE].map(
         (pageUrl) => ({
           rpcName: ORGANIZATIONS_RPC_NAME,
-          pageUrl: `https://ptcrm.vercel.app${pageUrl}`,
+          pageUrl: `https://chillhome.io.vn${pageUrl}`,
           payload: {},
         }),
       ),

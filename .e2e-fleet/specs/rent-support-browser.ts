@@ -33,7 +33,7 @@ export function fixtures(): BrowserFixture {
   expect(f.project).toBe(TEST_REF);
   expect(f.marker).toMatch(/^task(?:7|8|10)-[a-z0-9-]+$/);
   expect(f.app_url).toBe(process.env.FLEET_BASE_URL);
-  expect(f.app_url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$|^https:\/\/ihomecrm-git-test-env-[a-z0-9-]+\.vercel\.app$/);
+  expect(f.app_url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$|^https:\/\/test\.chillhome\.io\.vn$/);
   expect(process.env.FLEET_HEADED).toBeFalsy();
   expect(f.source_sha).toBe(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: resolve(import.meta.dirname, '../..'), encoding: 'utf8' }).trim());
   [f.organization_id, f.building_id, f.party_id, f.account_id, f.draft.id, f.role_draft.id].forEach(uuid);

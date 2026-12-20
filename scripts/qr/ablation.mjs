@@ -8,7 +8,7 @@ import QRCode from 'qrcode';
 const root=process.cwd(),dist=resolve(root,'dist');
 const wasm=(await readdir(resolve(dist,'assets'))).find(name=>name.startsWith('zxing_reader-')&&name.endsWith('.wasm'));
 const entry=await build({stdin:{contents:'export {scanZxing} from "./engines"; export {makeVariants} from "./preprocess";',resolveDir:resolve(root,'src/lib/qr'),loader:'ts'},bundle:true,format:'esm',platform:'browser',write:false,plugins:[{name:'wasm-url',setup(build){build.onResolve({filter:/\.wasm\?url$/},()=>({path:'wasm-url',namespace:'qr'}));build.onLoad({filter:/.*/,namespace:'qr'},()=>({contents:`export default '/assets/${wasm}'`,loader:'js'}));}}]});
-const policy=JSON.parse(await readFile('vercel.json','utf8')).headers.flatMap(h=>h.headers).find(h=>h.key==='Content-Security-Policy').value;
+const policy=JSON.parse(await readFile('web-headers.json','utf8')).headers.flatMap(h=>h.headers).find(h=>h.key==='Content-Security-Policy').value;
 const server=createServer(async(req,res)=>{
   res.setHeader('Content-Security-Policy',policy);
   if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Synthetic isolated filter ablation</title>');return;}
