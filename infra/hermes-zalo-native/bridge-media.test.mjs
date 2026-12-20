@@ -2326,6 +2326,18 @@ test('Codex image ticket binds only a direct inbound prompt and delivers once to
   const start = async scope => (await f.request('/v1/assistant',{ ...scope,operation:{ action:'image',prompt:'private model text' } })).data;
   const other = await turn('m1','Xem tài liệu giúp tôi');
   assert.equal((await start(other)).status,'direct_image_request_required');
+  const numbered = await turn('list1', '1. Vẽ một ngôi nhà mái đỏ bên hồ.\r\n2. Đính kèm [PDF](C:/private/scan.pdf) rồi xuất Excel.');
+  const image = await start(numbered);
+  assert.equal(image.status,'codex_image');
+  assert.equal(image.prompt,'Vẽ một ngôi nhà mái đỏ bên hồ.');
+  const inline = await turn('list2', '1) Vẽ hoa sen. 2) Xem tệp riêng.');
+  assert.equal((await start(inline)).prompt,'Vẽ hoa sen.');
+  const bullet = await turn('list3', '• Tạo ảnh con mèo\n• Đọc PDF');
+  assert.equal((await start(bullet)).prompt,'Tạo ảnh con mèo');
+  for (const [i, command] of ['1. Xem PDF\n2. Vẽ mèo', 'Ví dụ:\n1. Vẽ nhà', '1. Vẽ\n2. Xem PDF',
+    '> 1. Vẽ mèo', '1. "Vẽ mèo"'].entries()) {
+    assert.equal((await start(await turn('no'+i,command))).status,'direct_image_request_required');
+  }
   const scope = await turn('m2','Vẽ một ngôi nhà');
   const data = await start(scope);
   assert.equal(data.status,'codex_image');
