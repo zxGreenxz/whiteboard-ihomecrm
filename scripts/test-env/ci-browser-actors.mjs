@@ -166,7 +166,7 @@ export function configureVoucherActors({test,cred},env,files) {
   assert.equal(cred.testRef,'hzulujxgonszuleqticb');
   const requests=[
     ['finance-v2.spec.ts','KETOAN'],['ie-income-auto-approve.spec.ts','QUANLY'],
-    ['ie-deposit-all-buildings.spec.ts','QUANLY2'],['income-voucher-cancel.spec.ts','CHUNHA'],
+    ['ie-deposit-all-buildings.spec.ts','QUANLY2'],['ie-deposit-all-buildings.spec.ts','CHUNHA'],['income-voucher-cancel.spec.ts','CHUNHA'],
     ['ie-income-auto-approve.spec.ts','CHUNHA'],
   ];
   for(const [name,role] of requests) {
@@ -196,7 +196,7 @@ export function configureVoucherActors({test,cred},env,files) {
       INSERT INTO public.staff_assignments(organization_id,user_id,staff_id,role_id,building_id)
         SELECT org,${lit(principal)},${lit(id)},legacy_role,b.id FROM public.buildings b
         WHERE b.organization_id=org AND b.deleted_at IS NULL
-          AND b.name=ANY(${role==='QUANLY2'?"ARRAY['DEMO Toà D']":role==='CHUNHA'?"ARRAY['DEMO Toà A','DEMO Toà B']":"ARRAY['DEMO Toà A']"});
+          AND b.name=ANY(${name==='ie-deposit-all-buildings.spec.ts'?"ARRAY['DEMO Toà D']":role==='CHUNHA'?"ARRAY['DEMO Toà A','DEMO Toà B']":"ARRAY['DEMO Toà A']"});
       IF NOT FOUND THEN RAISE EXCEPTION 'Missing TEST building'; END IF;
       SELECT id INTO STRICT book FROM public.accounts WHERE organization_id=org
         AND name='DEMO Quỹ tiền mặt' AND NOT is_virtual AND deleted_at IS NULL;

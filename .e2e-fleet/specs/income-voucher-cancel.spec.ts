@@ -144,7 +144,7 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
     const [cancelResp] = await Promise.all([
       page.waitForResponse((r) => CANCEL_DOOR.test(r.url()), { timeout: 30_000 }),
       // Nút hành động là nút CUỐI của AlertDialogFooter ("Huỷ phiếu" hoặc
-      // "Huỷ phiếu & trừ khỏi sổ quỹ" tuỳ phiếu đã ghi sổ hay chưa).
+      // "Huỷ phiếu và cập nhật sổ quỹ" tuỳ phiếu đã ghi sổ hay chưa).
       dialog.getByRole('button').last().click(),
     ]);
     expect(
@@ -153,6 +153,7 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
     ).toBe(200);
 
     cancelled = true;
+    await expect(page.getByText('Đã huỷ phiếu.',{exact:true}).first()).toBeVisible({timeout:15_000});
     // ── (3) Trạng thái thật + bút toán đã triệt tiêu ──────────────────
     const [afterCancel] = await sbGet(
       auth,
@@ -164,9 +165,7 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
     );
     expect(afterCancel.cancellation_kind).toBe('CANCELLED_AFTER_POSTING');
 
-    await expect(page.getByText(/Phi[ếe]u thu đã được HU[ỶY]|đã được HU[ỶY]/i).first()).toBeVisible({
-      timeout: 15_000,
-    });
+
   } finally {
     if (!cancelled) {
       const cleanup = await sbRpc(auth,'cancel_income_voucher_v1',{p_voucher:voucherId,p_reason:'E2E cleanup voucher'});

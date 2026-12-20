@@ -3,7 +3,8 @@ import { login, trackConsoleErrors } from './auth';
 
 const RPC = (name: string) => new RegExp(`/rest/v1/rpc/${name}\\b`);
 
-// Quyền income_expenses.all_buildings cho phép thu cọc trên một tòa bị ẩn qua buildings.view.
+// Từ 20261125133852, danh sách lập phiếu có thể thấy tòa qua all_buildings,
+// nhưng giữ chỗ và nhận cọc còn đòi can_access_building (buildings.view).
 // Phòng thuộc riêng lượt TEST và không có hợp đồng. Sau khi hủy, runner kiểm số dư và trạng thái phòng.
 /** Bắt apikey + token user hiện hành từ một request thật của app tới PostgREST. */
 async function captureSupabaseAuth(page: Page) {
@@ -16,16 +17,21 @@ async function captureSupabaseAuth(page: Page) {
   };
 }
 
-test('ie-deposit-on-all-buildings-only-building', async ({ page }) => {
+for (const role of ['quanly2','chunha'] as const) {
+test(role==='quanly2' ? 'all_buildings không vượt quyền xem tòa khi giữ chỗ' : 'chủ nhà thu cọc và giải phóng cùng phòng', async ({ page }) => {
   const errs = trackConsoleErrors(page);
-  await login(page, 'quanly2');
+  await login(page,role);
   const nav = page.goto('/income-expense');
   const sb = await captureSupabaseAuth(page);
   await nav;
   const hidden = await fetch(sb.base + '/rest/v1/buildings?select=id&name=eq.' + encodeURIComponent('DEMO Toà D'),
     { headers: { apikey: sb.apikey, Authorization: sb.auth,'Accept-Profile':'public' } });
   expect(hidden.status).toBe(200);
-  expect(await hidden.json(), 'Tòa phải bị ẩn khi đọc trực tiếp qua RLS').toEqual([]);
+  expect(await hidden.json(),'Phạm vi xem tòa của đúng vai').toHaveLength(role==='quanly2'?0:1);
+  const writes:string[]=[];
+  page.on('request',r=>{
+    if (/\/rpc\/(?:create_deposit_income_v1|create_income_expense_v1|ie_compat_insert(?:_keyed)?_v[12])\b/.test(r.url()) && r.method()==='POST') writes.push(r.url().split('/').pop()!);
+  });
 
   await page.getByRole('button', { name: 'Thêm phiếu' }).click();
   await page.getByRole('menuitem', { name: 'Thêm phiếu lẻ' }).click();
@@ -46,7 +52,23 @@ test('ie-deposit-on-all-buildings-only-building', async ({ page }) => {
   await page.getByRole('combobox', { name: 'Phòng *' }).click();
   const roomId = process.env.FLEET_CI_ROOM_ID;
   expect(roomId, 'Chỉ dùng phòng do runner TEST tạo riêng').toBeTruthy();
-  await page.getByRole('option', {name: 'E2E-fin-' + roomId, exact:true}).click();
+  const [hold] = await Promise.all([
+    page.waitForResponse(r=>RPC('get_deposit_income_hold_v1').test(r.url()) && r.request().method()==='POST'),
+    page.getByRole('option', {name: 'E2E-fin-' + roomId, exact:true}).click(),
+  ]);
+  expect(hold.request().postDataJSON().p_room_id).toBe(roomId);
+  if (role==='quanly2') {
+    expect(hold.status()).toBe(403);
+    expect((await hold.json()).code).toBe('42501');
+    await page.getByRole('textbox', {name:'Người gửi'}).fill('Người gửi DEMO');
+    await page.getByRole('textbox', { name: 'Số tiền' }).first().fill('150000');
+    await page.getByRole('button', { name: /^Lưu$/ }).last().click();
+    await expect(page.getByText('Chưa tải được đợt giữ chỗ của phòng.',{exact:true})).toBeVisible();
+    expect(writes).toEqual([]);
+    expect(errs).toEqual([]);
+    return;
+  }
+  expect(hold.status()).toBe(200);
   await expect(page.getByText('Phiếu này mở lượt giữ chỗ mới.',{exact:false})).toBeVisible();
   await page.getByRole('textbox', {name:'Người gửi'}).fill('Người gửi DEMO');
   await page.getByRole('button', {name:'Sau ngày phiếu 4 ngày'}).click();
@@ -61,6 +83,7 @@ test('ie-deposit-on-all-buildings-only-building', async ({ page }) => {
   expect(row.id).toBeTruthy();
   try {
     expect(row.approval_status, 'phiếu thu cọc phải tự duyệt ngay').toBe('APPROVED');
+    expect(writes).toEqual(['create_deposit_income_v1']);
     expect(row.reservation_id, 'phải mở một lượt giữ chỗ').toBeTruthy();
     expect(errs, `console: ${errs.join(' | ')}`).toEqual([]);
   } finally {
@@ -73,3 +96,4 @@ test('ie-deposit-on-all-buildings-only-building', async ({ page }) => {
     // The room fixture also verifies the room is free and all posting lines net to zero.
   }
 });
+}
