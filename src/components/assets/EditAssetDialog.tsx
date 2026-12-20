@@ -14,9 +14,9 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useUpdateAsset, useDeleteAsset, type AssetWithRelations } from "@/hooks/useAssets";
-import { useSuppliersList, supplierUnavailable, historicalSupplierLabel } from '@/hooks/useSuppliersList';
-import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { useSuppliersList, historicalSupplierLabel } from '@/hooks/useSuppliersList';
+import { assetChoiceError, useAssetCatalog } from "@/hooks/useAssetCatalog";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useRooms } from "@/hooks/useRooms";
 import { focusFirstError } from "@/lib/formErrors";
@@ -42,9 +42,10 @@ interface EditAssetDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   asset: AssetWithRelations;
+  allowDelete?: boolean;
 }
 
-export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogProps) {
+export function EditAssetDialog({ open, onOpenChange, asset, allowDelete = false }: EditAssetDialogProps) {
   const [failure,setFailure]=useState<unknown>();
   const [blocked,setBlocked]=useState(false);
   const draftKey=useRef<string|null>(null);
@@ -53,30 +54,13 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
   const deleting=useRef(false);
   const updateAsset = useUpdateAsset();
   const deleteAsset = useDeleteAsset();
-  const buildingsQuery=useBuildings({ enabled: open });
-  const {data:buildings=[]}=buildingsQuery;
-
-  const buildingId = asset.building_id || undefined;
-  const roomsQuery=useRooms(buildingId, { enabled: open });
-  const {data:rooms=[]}=roomsQuery;
-
-  const categoriesQuery = useQuery({
-    queryKey: ["asset-categories"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("asset_categories").select("*").order("name");
-      if (error) throw error;
-      if(!Array.isArray(data))throw new Error('Chưa xác nhận được danh mục tài sản. Tải lại trước khi lưu.');
-      return data;
-    },
-    enabled: open,
-  });
-
+  const { selectedOrganizationId: org } = useOrganization();
+  const buildingsQuery = useBuildings({ enabled: open });
+  const buildings = (buildingsQuery.data ?? []).filter(b => !!org && b.organization_id === org);
+  const categoriesQuery = useAssetCatalog("asset_categories", open);
   const suppliersQuery = useSuppliersList(open);
-
-  const {data:categories=[]}=categoriesQuery;const {data:suppliers=[]}=suppliersQuery;
-  const sources=[buildingsQuery,roomsQuery,categoriesQuery,suppliersQuery];
-  const sourceBlocked = suppliersQuery.isPending || suppliersQuery.isFetching || sources.some(query => query.isError || query.isLoading);
-
+  const { data: categories = [] } = categoriesQuery;
+  const { data: suppliers = [] } = suppliersQuery;
   const form = useForm<AssetFormValues>({
     resolver: zodResolver(assetSchema),
     defaultValues: {
@@ -107,15 +91,23 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
         description: asset.description || "",
       });
     }
-  }, [asset, form]);
+  }, [asset, form, failure]);
+
+  const selectedBuildingId = form.watch("building_id");
+  const roomsQuery = useRooms(selectedBuildingId || undefined, { enabled: open && !!selectedBuildingId });
+  const rooms = (roomsQuery.data ?? []).filter(r => !!org && "organization_id" in r &&
+    r.organization_id === org && r.building_id === selectedBuildingId);
+  const sources = [buildingsQuery, categoriesQuery, suppliersQuery, ...(selectedBuildingId ? [roomsQuery] : [])];
+  const sourceBlocked = !org || suppliersQuery.isPending || suppliersQuery.isFetching || sources.some(query => query.isError || query.isLoading);
 
   const onSubmit = async (data: AssetFormValues) => {
-    if(blocked||sourceBlocked)return;
-    if (supplierUnavailable(suppliers, data.supplier_id, asset.supplier_id)) {
-      form.setError('supplier_id', { message: 'Nhà cung cấp không còn trong danh sách. Hãy chọn lại hoặc bỏ chọn.' });
+    if (blocked || sourceBlocked) return;
+    form.clearErrors("root.server");
+    const message = assetChoiceError(data, { categories, suppliers, buildings, rooms }, asset.supplier_id);
+    if (message) {
+      form.setError("root.server", { type: "validate", message });
       return;
     }
-    form.clearErrors('root.server');
     try {
       await updateAsset.mutateAsync({
         id: asset.id,
@@ -140,7 +132,7 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
   };
 
   const handleDelete = async () => {
-    if(blocked||deleting.current||deleteAsset.isPending)return;
+    if(!allowDelete||blocked||deleting.current||deleteAsset.isPending)return;
     deleting.current=true;setDeleteFailure(undefined);
     try {
       await deleteAsset.mutateAsync(asset.id);
@@ -153,8 +145,6 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
     }
   };
 
-  const selectedBuildingId = form.watch("building_id");
-
   return (
     <>
       <Dialog open={open} onOpenChange={value=>{if(!form.formState.isSubmitting)onOpenChange(value);}}>
@@ -166,7 +156,7 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit, errors => { void focusFirstError(errors); })} className="space-y-4">
                 {form.formState.errors.root?.server?.message && <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.server.message}</p>}
-                {sourceBlocked && <div role="alert" className="rounded border border-destructive p-3 text-sm">Chưa tải đủ dữ liệu tài sản. Tải lại trước khi lưu.<Button type="button" variant="outline" onClick={()=>{for(const query of sources)void query.refetch();}}>Tải lại dữ liệu</Button></div>}
+                {sources.some(query => query.isError) && <div role="alert" className="rounded border border-destructive p-3 text-sm">Chưa tải đủ dữ liệu tài sản. Tải lại trước khi lưu.<Button type="button" variant="outline" onClick={()=>{for(const query of sources)void query.refetch();}}>Tải lại dữ liệu</Button></div>}
             <fieldset disabled={blocked || sourceBlocked || form.formState.isSubmitting} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FormField control={form.control} name="code" render={({ field }) => (
@@ -264,7 +254,7 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
                   <FormField control={form.control} name="building_id" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Toà nhà</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={value => { if (value !== field.value) form.setValue("room_id", ""); field.onChange(value); }} value={field.value ?? ""}>
                         <FormControl><SelectTrigger><SelectValue placeholder="Chọn toà nhà" /></SelectTrigger></FormControl>
                         <SelectContent>
                           {buildings.map((b) => (
@@ -278,7 +268,7 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
                   <FormField control={form.control} name="room_id" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Căn hộ</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select disabled={!selectedBuildingId} onValueChange={field.onChange} value={field.value ?? ""}>
                         <FormControl><SelectTrigger><SelectValue placeholder="Chọn căn hộ" /></SelectTrigger></FormControl>
                         <SelectContent>
                           {rooms.map((r) => (
@@ -301,7 +291,7 @@ export function EditAssetDialog({ open, onOpenChange, asset }: EditAssetDialogPr
 
                 </fieldset>
             <div className="flex justify-between gap-3 pt-4">
-                  <Button type="button" variant="destructive" onClick={() => setShowDeleteDialog(true)}>Xóa</Button>
+                  {allowDelete && <Button type="button" variant="destructive" onClick={() => setShowDeleteDialog(true)}>Xóa</Button>}
                   <div className="flex gap-3">
                     <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Hủy</Button>
                     <Button type="submit" disabled={blocked || sourceBlocked || form.formState.isSubmitting || updateAsset.isPending}>

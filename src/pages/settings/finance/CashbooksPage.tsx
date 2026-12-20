@@ -340,10 +340,15 @@ const CashbooksDesktop = () => {
   );
 };
 
+const BankCashbooks = lazy(() => import("./BankCashbooks"));
 const CashbooksMobilePage = lazy(() => import("./CashbooksMobilePage"));
 
 export default function CashbooksPage() {
   const isPhone = usePhoneViewport();
+  const [params] = useSearchParams();
+  if (params.get("tab") === "ngan-hang") {
+    return <Suspense fallback={<div role="status">Đang tải sổ ngân hàng…</div>}><BankCashbooks /></Suspense>;
+  }
   if (isPhone)
     return (
       <Suspense fallback={null}>

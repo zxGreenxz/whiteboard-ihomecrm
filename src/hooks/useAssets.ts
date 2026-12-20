@@ -9,6 +9,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { toast } from "sonner";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg } from "@/lib/orgPayload";
+import { normalizeVietnamese } from "@/lib/utils";
 import { friendlyError } from "@/lib/friendlyError";
 
 function reportAssetFailure(error: unknown, title: string, operation: string) {
@@ -107,6 +108,7 @@ export interface AssetMovementWithRelations extends AssetMovement {
     id: string;
     name: string;
     code: string | null;
+    building_id: string | null;
   };
   from_room?: {
     id: string;
@@ -131,6 +133,7 @@ export interface AssetMaintenanceWithRelations extends AssetMaintenance {
     id: string;
     name: string;
     code: string | null;
+    building_id: string | null;
   };
   assigned_profile?: {
     id: string;
@@ -139,6 +142,15 @@ export interface AssetMaintenanceWithRelations extends AssetMaintenance {
 }
 
 /** Bộ lọc client-side của màn Tài sản (phần không đẩy xuống query: phòng + từ khoá). */
+export function historyMatches(row: AssetMovementWithRelations | AssetMaintenanceWithRelations, term: string, from: string, to: string, building: string, status: string) {
+  const day = "movement_date" in row ? row.movement_date : row.maintenance_date;
+  if ((from && day < from) || (to && day > to)) return false;
+  if ("movement_date" in row) {
+    if (building && building !== row.from_room?.building?.id && building !== row.to_room?.building?.id) return false;
+  } else if (status && row.status !== status) return false;
+  return normalizeVietnamese([row.asset?.code, row.asset?.name].join(" ")).includes(normalizeVietnamese(term.trim()));
+}
+
 export interface AssetListFilter {
   roomId?: string;
   search?: string;
@@ -195,17 +207,20 @@ export const useAssets = (filters?: {
   category_id?: string;
   building_id?: string;
   condition?: string;
-}) => {
+}, enabled = true) => {
+  const { selectedOrganizationId: org } = useOrganization();
   return useQuery({
-    queryKey: ["assets", filters],
+    queryKey: ["assets", org, filters],
+    enabled: !!org && enabled,
     queryFn: async (): Promise<AssetWithRelations[]> => {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
 
+      if (!org) throw new Error("Cần chọn công ty");
       // hermes-parity:begin w2d-assets
       // PAGED: 1 portfolio ~700 phòng × nhiều tài sản/phòng dễ vượt 1000 dòng →
       // tổng giá trị tài sản (client-reduce ở AssetsPage) hụt nếu không phân trang.
-      const data = await fetchAllRows<any>(
+      const data = await fetchAllRows<AssetWithRelations>(
         (from, to) => {
           let query = supabase
             .from("assets")
@@ -224,10 +239,11 @@ export const useAssets = (filters?: {
                 id, name
               )
             `)
+            .eq("organization_id", org)
             .is("deleted_at", null);
           if (filters?.category_id) query = query.eq("category_id", filters.category_id);
           if (filters?.building_id) query = query.eq("building_id", filters.building_id);
-          if (filters?.condition) query = query.eq("condition", filters.condition as any);
+          if (filters?.condition) query = query.eq("condition", filters.condition as NonNullable<Asset["condition"]>);
           return query
             .order("created_at", { ascending: false })
             .order("id", { ascending: true })
@@ -326,13 +342,15 @@ export const useCreateAsset = () => {
 // Update asset
 export const useUpdateAsset = () => {
   const queryClient = useQueryClient();
+  const { selectedOrganizationId: org } = useOrganization();
 
   return useMutation({
     mutationFn: async ({ id, ...data }: AssetUpdate & { id: string }) => {
+      if (!org) throw new Error("Hãy chọn công ty.");
       const { data: asset, error } = await supabase
         .from("assets")
         .update(data)
-        .eq("id", id)
+        .eq("organization_id", org).eq("id", id)
         .select()
         .single();
 
@@ -354,13 +372,15 @@ export const useUpdateAsset = () => {
 // Delete asset (soft delete)
 export const useDeleteAsset = () => {
   const queryClient = useQueryClient();
+  const { selectedOrganizationId: org } = useOrganization();
 
   return useMutation({
     mutationFn: async (id: string) => {
+      if (!org) throw new Error("Hãy chọn công ty.");
       const { data, error } = await supabase
         .from("assets")
         .update({ deleted_at: new Date().toISOString() })
-        .eq("id", id)
+        .eq("organization_id", org).eq("id", id)
         .select("id")
         .single();
 
@@ -448,20 +468,20 @@ export const useCreateAssetHandover = () => {
 };
 
 // Fetch asset movements
-export const useAssetMovements = (asset_id?: string) => {
+export const useAssetMovements = (asset_id?: string, enabled = true) => {
+  const { selectedOrganizationId: org } = useOrganization();
   return useQuery({
-    queryKey: ["asset-movements", asset_id],
+    queryKey: ["asset-movements", org, asset_id],
+    enabled: !!org && enabled,
     queryFn: async (): Promise<AssetMovementWithRelations[]> => {
-      const user = await getSessionUser();
-      if (!user) throw new Error('Not authenticated');
-
+      if (!org) throw new Error("Cần chọn công ty");
       return inventoryHistory<AssetMovementWithRelations>("lịch sử di chuyển tài sản", (from, to) => {
         let query = supabase
           .from("asset_movements")
           .select(`
             *,
-            asset:assets!asset_movements_asset_id_fkey (
-              id, name, code
+            asset:assets!asset_movements_asset_id_fkey!inner (
+              id, name, code, building_id, organization_id
             ),
             from_room:rooms!asset_movements_from_room_id_fkey (
               id, name,
@@ -476,8 +496,9 @@ export const useAssetMovements = (asset_id?: string) => {
               )
             )
           `)
-          .order("movement_date", { ascending: false })
-          .order("id", { ascending: true });
+          .eq("organization_id", org)
+          .eq("asset.organization_id", org)
+          .order("movement_date", { ascending: false }).order("id");
 
         if (asset_id) {
           query = query.eq("asset_id", asset_id);
@@ -525,27 +546,28 @@ export const useCreateAssetMovement = () => {
 export const useAssetMaintenance = (filters?: {
   asset_id?: string;
   status?: string;
-}) => {
+}, enabled = true) => {
+  const { selectedOrganizationId: org } = useOrganization();
   return useQuery({
-    queryKey: ["asset-maintenance", filters],
+    queryKey: ["asset-maintenance", org, filters],
+    enabled: !!org && enabled,
     queryFn: async (): Promise<AssetMaintenanceWithRelations[]> => {
-      const user = await getSessionUser();
-      if (!user) throw new Error('Not authenticated');
-
+      if (!org) throw new Error("Cần chọn công ty");
       return inventoryHistory<AssetMaintenanceWithRelations>("lịch sử bảo trì tài sản", (from, to) => {
         let query = supabase
           .from("asset_maintenance")
           .select(`
             *,
-            asset:assets!asset_maintenance_asset_id_fkey (
-              id, name, code
+            asset:assets!asset_maintenance_asset_id_fkey!inner (
+              id, name, code, building_id, organization_id
             ),
             assigned_profile:profiles!asset_maintenance_assigned_to_fkey (
               id, full_name
             )
           `)
-          .order("maintenance_date", { ascending: false })
-          .order("id", { ascending: true });
+          .eq("organization_id", org)
+          .eq("asset.organization_id", org)
+          .order("maintenance_date", { ascending: false }).order("id");
 
         if (filters?.asset_id) {
           query = query.eq("asset_id", filters.asset_id);
