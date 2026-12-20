@@ -25,8 +25,8 @@ describe("external-controls workflow credentials", () => {
     }).find(Boolean) ?? "";
   }
   it.each([
-    [{ GH_TOKEN: "scoped-reader", GITHUB_TOKEN: "limited-runner" }, "scoped-reader"],
-    [{ GITHUB_TOKEN: "limited-runner" }, "limited-runner"],
+    [{ EXTERNAL_CONTROLS_GH_TOKEN: "scoped-reader", GITHUB_TOKEN: "limited-runner" }, "scoped-reader"],
+    [{ GH_TOKEN: "must-not-use", GITHUB_TOKEN: "limited-runner" }, "limited-runner"],
     [{}, ""],
   ])("one measurement uses the configured reader, then the runner fallback: %j", (secrets, expected) => {
     expect(readers).toHaveLength(1);
@@ -151,5 +151,19 @@ describe("lechSoVoiCommit — cái gì được bỏ qua, cái gì phải kêu",
 
   it("chống-xanh-rỗng: bằng chứng thật có đủ control để phép so có nghĩa", () => {
     expect(Object.keys(GOC.controls).length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('required production check', () => {
+  const {jobs} = yaml.load(readFileSync(new URL('../../.github/workflows/ci-gates.yml', import.meta.url), 'utf8'));
+  it('isolates even the skipped PR job and rejects skipped, failed or cancelled aggregation', () => {
+    const proof = jobs['main-release'];
+    expect(proof.needs).toEqual(['gate-aggregate']);
+    const main = "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')";
+    expect(proof.name).toBe("${{ " + main + " && 'ihomecrm-main-verified' || 'non-release-run' }}");
+    expect(proof.if).toBe('always() && ' + main);
+    expect(proof.steps[0].env.RESULT).toBe('${{ needs.gate-aggregate.result }}');
+    expect(proof.steps[0].run).toBe('test "$RESULT" = success');
+    expect(proof.permissions).toEqual({});
   });
 });

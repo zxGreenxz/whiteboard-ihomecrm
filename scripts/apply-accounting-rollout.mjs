@@ -271,6 +271,9 @@ export async function main(
     return;
   }
 
+  if (!process.env.IHOMECRM_PROMOTION_TOKEN?.trim()) {
+    throw new Error("Missing IHOMECRM_PROMOTION_TOKEN. Use migrate:forward for schema changes.");
+  }
   const config = loadConfig();
   await executeManagementQuery(sql, config, fetchImpl);
   log(
