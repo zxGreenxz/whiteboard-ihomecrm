@@ -168,6 +168,7 @@ function main() {
           lane: LANE_CHINH_THUC,
           callers: hienTai.map((c) => ({
             ...c,
+            ...(cu.get(c.file)?.giayPhep ? { giayPhep: cu.get(c.file).giayPhep } : {}),
             why: cu.get(c.file)?.why ?? (c.loai === "read" ? "chỉ đọc catalog" : "CHƯA GHI LÝ DO — phải điền"),
           })),
         },
@@ -219,7 +220,7 @@ function main() {
   for (const b of baseline.filter((x) => x.loai === "write")) {
     const gp = b.giayPhep;
     if (!gp) {
-      loiGP.push(`${b.file}: thiếu \`giayPhep\` (lane · promotion-token · chi-demo · chi-test · giao-dich-rollback · chi-doc · khong-co-cua).`);
+      loiGP.push(`${b.file}: thiếu \`giayPhep\` (lane · promotion-token · chi-demo · chi-test · giao-dich-rollback · chi-doc).`);
       continue;
     }
     let ma = "";
@@ -229,33 +230,17 @@ function main() {
       loiGP.push(`${b.file}: khai giayPhep nhưng không đọc được file.`);
       continue;
     }
-    const doi = {
+    const rules = {
       "promotion-token": [/promotion[ _-]?token|PROMOTION_TOKEN/i, "phải thực sự đòi promotion token"],
       "chi-demo": [/dddd0000/, "phải nhắc org DEMO dddd0000 — bằng chứng nó không chạm org THẬT"],
       "chi-test": [/cccc0000/, "phải nhắc org TEST cccc0000"],
       lane: [/apply-reviewed-migration|LOCK_NAME/, "phải là chính lane forward"],
       // Ghi trong transaction rồi ROLLBACK: không dòng nào tồn tại sau khi chạy.
       "giao-dich-rollback": [/\bROLLBACK\b/i, "phải thực sự có ROLLBACK — nếu không thì fixture ở lại production"],
-    }[gp];
-    if (doi && !doi[0].test(ma)) loiGP.push(`${b.file}: khai \`${gp}\` nhưng ${doi[1]}.`);
-  }
-
-  // `khong-co-cua` là thú nhận, không phải giấy phép — nó BẮT BUỘC có khoảng
-  // trống đã đăng ký, để một đường ghi production không cửa không thể nằm im.
-  const khongCua = baseline.filter((x) => x.giayPhep === "khong-co-cua");
-  if (khongCua.length > 0) {
-    let gaps = "";
-    try {
-      gaps = readFileSync(join(repoRoot, "tooling", "known-gaps.yaml"), "utf8");
-    } catch {
-      /* thiếu file — báo ở dưới */
-    }
-    if (!/management-api-ghi-khong-cua/.test(gaps)) {
-      loiGP.push(
-        `${khongCua.length} caller khai \`khong-co-cua\` nhưng chưa có known-gap \`management-api-ghi-khong-cua\`.\n` +
-        `      → ${khongCua.map((c) => c.file).join(", ")}`,
-      );
-    }
+    };
+    const doi = rules[gp];
+    if (gp !== "chi-doc" && !Object.hasOwn(rules, gp)) loiGP.push(b.file + ": giấy phép ghi không hợp lệ");
+    else if (doi && !doi[0].test(ma)) loiGP.push(`${b.file}: khai \`${gp}\` nhưng ${doi[1]}.`);
   }
 
   if (loiGP.length > 0) {

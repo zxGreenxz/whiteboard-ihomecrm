@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2185,
   "soFileDocBangFs": 558,
-  "tongLoiGoi": 1504,
+  "tongLoiGoi": 1505,
   "khongPhanLoaiDuoc": 665,
   "theoLoai": {
     "ma-nguon": {
@@ -1164,6 +1164,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "scripts/__tests__/external-controls-drift.test.mjs",
+      "soGoi": 3,
+      "loai": {
+        "manifest": 3
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "scripts/__tests__/gen-supabase-types.test.ts",
       "soGoi": 3,
       "loai": {
@@ -1761,14 +1769,6 @@
       "loai": {
         "ma-nguon": 1,
         "manifest": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "scripts/__tests__/external-controls-drift.test.mjs",
-      "soGoi": 2,
-      "loai": {
-        "manifest": 2
       },
       "khongPhanLoaiDuoc": 0
     },
