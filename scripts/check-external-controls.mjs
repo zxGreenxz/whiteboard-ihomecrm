@@ -365,6 +365,26 @@ export function assessWorker(name, deployments, secrets) {
     note: ok ? 'Một phiên bản phục vụ 100% lưu lượng, đủ tên biến cần thiết.' : 'Worker thiếu triển khai toàn phần hoặc thiếu biến.' };
 }
 
+// The latest upload may never have served traffic. Inspect metadata for
+// the version selected by the current deployment. Keep only binding names.
+export function assessDeployedWorker(name, deployments, versions) {
+  if (!Array.isArray(deployments)) return { status: UNVERIFIED };
+  const active = deployments[0]?.versions;
+  const id = active?.[0]?.version_id;
+  if (!id || active.length !== 1 || active[0].percentage !== 100) {
+    return assessWorker(name, deployments, []);
+  }
+  const matches = Array.isArray(versions) ? versions.filter(v => v?.id === id) : [];
+  const env = matches[0]?.env;
+  if (matches.length !== 1 || !env || Array.isArray(env) || typeof env !== 'object') {
+    return { status: UNVERIFIED, note: 'Không đọc được cấu hình phiên bản đang chạy của ' + name };
+  }
+  const secrets = Object.entries(env)
+    .filter(([, binding]) => binding?.type === 'secret_text')
+    .map(([key]) => ({ name: key }));
+  return assessWorker(name, deployments, secrets);
+}
+
 function cloudflareWorker(name) {
   if (!process.env.CLOUDFLARE_API_TOKEN && !process.env.IHOME_CF_PROFILE) {
     return { status: UNVERIFIED, note: 'Thiếu phiên cf hoặc token đọc Workers.' };
@@ -376,8 +396,8 @@ function cloudflareWorker(name) {
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }));
   try {
     const latest = read();
-    resource = 'secrets';
-    return assessWorker(name, latest.deployments, read());
+    resource = 'versions';
+    return assessDeployedWorker(name, latest.deployments, read());
   } catch (err) {
     // Never include CLI output in the report. It may contain binding values.
     const code = /\[code: (\d{3,6})\]/.exec(String(err.stderr) + String(err.stdout))?.[1];

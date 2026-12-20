@@ -23,6 +23,7 @@ import {
   danhGiaNhanh,
   danhGiaRepo,
   assessWorker,
+  assessDeployedWorker,
   lyDoTuHttp,
   locPhanOnDinh,
   trangThaiNhanhPhatHanh,
@@ -538,6 +539,27 @@ describe("interpretProtection — HTTP 200 không có nghĩa là đang bảo v�
 describe("Cloudflare release controls", () => {
   const full = [{ versions: [{ version_id: 'fixture', percentage: 100 }] }];
   const docs = [{ name: 'DEMO_RESET_SECRET' }, { name: 'DOCS_PASSWORD' }];
+  const active = { id: 'fixture', env: {
+    DOCS_PASSWORD: { type: 'secret_text' }, DEMO_RESET_SECRET: { type: 'secret_text' },
+    STAGE: { type: 'plain_text', text: 'private fixture' },
+  } };
+  it("checks only secret binding names on the deployed version", () => {
+    const stale = { id: 'stale', env: {} };
+    const report = assessDeployedWorker('ihomecrm-docs', full, [stale, active]);
+    assert.equal(report.status, 'checked');
+    assert.deepEqual(report.secretNames, ['DEMO_RESET_SECRET', 'DOCS_PASSWORD']);
+    assert.equal(JSON.stringify(report).includes('private fixture'), false);
+    const wrongType = { id: active.id, env: { ...active.env, DOCS_PASSWORD: { type: 'plain_text' } } };
+    assert.equal(assessDeployedWorker('ihomecrm-docs', full, [{ ...active, id: 'new' }, wrongType]).status, 'failed');
+  });
+  it("does not accept partial, missing or ambiguous version evidence", () => {
+    for (const versions of [undefined, [], [active, active], [{ id: 'fixture' }], [{ ...active, id: 'new' }]]) {
+      assert.equal(assessDeployedWorker('ihomecrm-docs', full, versions).status, UNVERIFIED);
+    }
+    const split = [{ versions: [{ version_id: 'fixture', percentage: 50 }] }];
+    assert.equal(assessDeployedWorker('ihomecrm-docs', split, [active]).status, 'failed');
+    assert.equal(assessDeployedWorker('ihomecrm-docs', [], [active]).status, 'failed');
+  });
   it("requires a complete deployment and exact Worker bindings", () => {
     assert.equal(assessWorker('ihomecrm-docs', full, docs).status, 'checked');
     assert.equal(assessWorker('ihomecrm', full, docs).status, 'failed');

@@ -127,7 +127,7 @@ describe("lechSoVoiCommit — cái gì được bỏ qua, cái gì phải kêu",
 
   it("bypassActors chỉ hiện với token admin ⇒ KHÔNG kêu (hệ quả đã nằm ở status)", () => {
     const a = ban();
-    a.controls.githubBranchMain.bypassActors = [];
+    delete a.controls.githubBranchMain.bypassActors;
     expect(lechSoVoiCommit(a, GOC)).toEqual([]);
   });
 
