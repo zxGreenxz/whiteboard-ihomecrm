@@ -153,7 +153,7 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
     ).toBe(200);
 
     cancelled = true;
-    await expect(page.getByText('Đã huỷ phiếu.',{exact:true}).first()).toBeVisible({timeout:15_000});
+    await expect(page.getByText('Đã huỷ phiếu thu. Số liệu sổ quỹ đã được cập nhật.',{exact:true}).first()).toBeVisible({timeout:15_000});
     // ── (3) Trạng thái thật + bút toán đã triệt tiêu ──────────────────
     const [afterCancel] = await sbGet(
       auth,
