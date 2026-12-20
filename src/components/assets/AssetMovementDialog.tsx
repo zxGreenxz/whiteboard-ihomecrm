@@ -1,3 +1,6 @@
+import { canUse } from "@/lib/permissionCheck";
+import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -38,11 +41,13 @@ interface AssetMovementDialogProps {
 export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogProps) {
   // Đợt 9 (luật 5): ghi di chuyển dùng mã do trình duyệt sinh, bấm lại gửi đúng mã cũ nên kết quả chưa rõ không khoá hộp.
   const createMovement = useCreateAssetMovement();
-  // CHƯA GATE: useAssets chưa nhận `enabled` (hook thuộc plan con E).
-  const assetsQuery=useAssets();
-  const {data:assets=[]}=assetsQuery;
+  const { data: perms } = useMyPermissions();
+  const { selectedOrganizationId: org } = useOrganization();
+  const allowed = (building?: string | null) => canUse(perms, "assets", "move", building) && canUse(perms, "assets", "create", building);
+  const assetsQuery = useAssets(undefined, open);
+  const assets = (assetsQuery.data ?? []).filter(asset => asset.organization_id === org && allowed(asset.building_id));
   const roomsQuery=useRooms(undefined, { enabled: open });
-  const {data:rooms=[]}=roomsQuery;
+  const rooms = (roomsQuery.data ?? []).filter(room => "organization_id" in room && room.organization_id === org && allowed(room.building_id));
   const sources=[assetsQuery,roomsQuery];
   const sourceBlocked=sources.some(query=>query.isError||query.isLoading);
 
@@ -74,6 +79,9 @@ export function AssetMovementDialog({ open, onOpenChange }: AssetMovementDialogP
       form.setError("quantity", { message: `Tài sản này có tổng cộng ${selectedAsset.quantity} đơn vị.` });
       return;
     }
+    if (selectedAsset.room_id && selectedAsset.room_id !== data.from_room_id &&
+        !window.confirm("Phòng nguồn khác vị trí hiện tại của tài sản. Ghi lịch sử từ " +
+          (source ? [source.building?.name, source.name].filter(Boolean).join(" · ") : "Kho/Khác") + "?")) return;
     try {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');

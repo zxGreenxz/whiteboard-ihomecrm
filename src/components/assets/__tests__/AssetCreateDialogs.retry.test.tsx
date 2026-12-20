@@ -11,15 +11,16 @@ import { fakeRecordServer, type FakeRecordServer } from '@/hooks/__tests__/fakeR
 const io = vi.hoisted(() => ({ server: undefined as unknown as FakeRecordServer }));
 const list = (data: unknown[]) => ({ data, isLoading: false, isError: false, isPending: false, refetch: vi.fn() });
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (table: string) => io.server.from(table) } }));
+vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: { __superadmin: true } }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a' }) }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor' }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => list([]) }));
-vi.mock('@/hooks/useRooms', () => ({ useRooms: () => list(['1', '2', '3'].map(n => ({ id: 'phong-' + n, name: 'P' + n, building: { name: 'Toà A' } }))) }));
+vi.mock('@/hooks/useRooms', () => ({ useRooms: () => list(['1', '2', '3'].map(n => ({ id: 'phong-' + n, organization_id: 'org-a', name: 'P' + n, building: { name: 'Toà A' } }))) }));
 vi.mock('@/hooks/useContracts', () => ({ useContracts: () => list([{ id: 'hd-1', contract_number: 'HĐ-01' }]) }));
 vi.mock('@/hooks/useAssets', async original => ({
   ...await original<typeof import('@/hooks/useAssets')>(),
-  useAssets: () => list([{ id: 'ts-1', name: 'Ghế', code: null, room: { name: 'P1' }, room_id: 'phong-1', quantity: 1 }]),
+  useAssets: () => list([{ id: 'ts-1', organization_id: 'org-a', name: 'Ghế', code: null, room: { name: 'P1' }, room_id: 'phong-1', quantity: 1 }]),
 }));
 vi.mock('@/components/ui/select', () => ({
   Select: (p: { children: ReactNode; value: string; onValueChange: (value: string) => void }) => <select value={p.value ?? ''} onChange={e => p.onValueChange(e.target.value)}><option value="" />{p.children}</select>,
@@ -42,7 +43,7 @@ const combo = (index: number) => screen.getAllByRole('combobox')[index] as HTMLS
 
 beforeEach(() => {
   io.server = fakeRecordServer();
-  io.server.rows.asset_categories = [{ id: 'cat-1', name: 'Bàn ghế' }];
+  io.server.rows.asset_categories = [{ id: 'cat-1', name: 'Bàn ghế', organization_id: 'org-a' }];
   io.server.rows.profiles = [{ id: 'actor', full_name: 'Người tạo' }];
   forgetUnconfirmedCreates();
   localStorage.clear();
@@ -127,7 +128,16 @@ it("giữ đúng mã và tên phòng đã chọn, chặn vượt lượng và tr
   await screen.findByText(/Tài sản này có tổng cộng/);
   expect(sentIds("asset_movements")).toHaveLength(0);
   fireEvent.change(quantity, { target: { value: "1" } });
-  submit();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    submit();
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("P3")));
+    expect(sentIds("asset_movements")).toHaveLength(0);
+    submit();
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+  } finally {
+    confirm.mockRestore();
+  }
   await waitFor(() => expect(close).toHaveBeenCalledWith(false));
   expect(rows("asset_movements")[0]).toMatchObject({
     from_room_id: "phong-3", from_location: "P3", to_room_id: "phong-1", to_location: "P1", quantity: 1,

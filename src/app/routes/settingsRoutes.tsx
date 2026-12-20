@@ -45,7 +45,7 @@ export const settingsRoutes = (
     <Route path="/general-setting" element={<Navigate to="/settings/general" replace />} />
     <Route path="/settings/categories" element={<ProtectedRoute><RequirePermission module="categories"><CategoriesPage /></RequirePermission></ProtectedRoute>} />
     {/* Categories Sub-Pages - Tài chính */}
-    <Route path="/settings/categories/bank-accounts" element={<ProtectedRoute><RequirePermission module="categories"><BankAccountsPage /></RequirePermission></ProtectedRoute>} />
+    <Route path="/settings/categories/bank-accounts" element={<ProtectedRoute><RequirePermission module="cashbooks"><BankAccountsPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/settings/categories/auto-debt" element={<ProtectedRoute><RequirePermission module="auto_debt"><AutoDebtPage /></RequirePermission></ProtectedRoute>} />
     {/* Loại thu chi: page chính ở /settings/income-expense-types.
         Hai URL còn lại (legacy + Resident-style) redirect về để tránh trùng. */}
