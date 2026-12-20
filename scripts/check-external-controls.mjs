@@ -369,15 +369,21 @@ function cloudflareWorker(name) {
   if (!process.env.CLOUDFLARE_API_TOKEN && !process.env.IHOME_CF_PROFILE) {
     return { status: UNVERIFIED, note: 'Thiếu phiên cf hoặc token đọc Workers.' };
   }
-  const read = resource => JSON.parse(execFileSync(process.execPath,
+  let resource = 'deployments';
+  const read = () => JSON.parse(execFileSync(process.execPath,
     [join(repoRoot, 'node_modules/cf/bin/cf'), 'workers', resource, 'list', '--worker', name,
       ...(process.env.IHOME_CF_PROFILE ? ['--profile', process.env.IHOME_CF_PROFILE] : [])],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000 }));
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }));
   try {
-    const latest = read('deployments');
-    return assessWorker(name, latest.deployments, read('secrets'));
-  } catch {
-    return { status: UNVERIFIED, note: 'Chưa đọc được Workers deployments và secrets cho ' + name };
+    const latest = read();
+    resource = 'secrets';
+    return assessWorker(name, latest.deployments, read());
+  } catch (err) {
+    // Never include CLI output in the report. It may contain binding values.
+    const code = /\[code: (\d{3,6})\]/.exec(String(err.stderr) + String(err.stdout))?.[1];
+    const reason = code ? 'Cloudflare ' + code : err instanceof SyntaxError ? 'JSON' :
+      err.code === 'ETIMEDOUT' ? 'timeout' : 'cf exit ' + (err.status ?? '?');
+    return { status: UNVERIFIED, note: 'Chưa đọc được ' + resource + ' cho ' + name + ' (' + reason + ')' };
   }
 }
 
@@ -457,29 +463,12 @@ function localRepoState() {
   };
 }
 
-/**
- * Bỏ những trường đổi theo LƯỢT CHẠY hoặc theo LẦN PHÁT HÀNH, giữ lại phần mô tả
- * CẤU HÌNH KIỂM SOÁT.
- *
- * `checkedAt` đổi mỗi lượt; SHA/state của deployment đổi mỗi lần deploy. Tính cả
- * hai vào phép so thì job định kỳ đỏ thường trực — và một job đỏ thường trực là
- * job người ta ngừng đọc, lúc đó control có bị tắt thật cũng không ai thấy.
- *
- * Thứ CÒN LẠI mới là điều đáng canh: nhánh production của từng project, tên/target
- * env var, trạng thái branch protection. Không commit nào làm chúng đổi, nên chúng
- * đổi nghĩa là có người bấm vào dashboard.
+/** So sánh nhánh phát hành, tên Worker, tên biến bí mật và trạng thái kiểm soát.
+ * Thời điểm, checkout cục bộ và ghi chú có thể khác giữa hai lần đo.
  */
 export function locPhanOnDinh(report) {
   const c = JSON.parse(JSON.stringify(report ?? {}));
   delete c.checkedAt;
-  const dep = c.controls?.vercelEnvAndDeployment?.productionDeployment;
-  if (dep) {
-    delete dep.sha;
-    delete dep.state;
-    delete dep.ancestorOfMain;
-  }
-  // `note` là văn xuôi sinh kèm số liệu deployment nên nó cũng trôi; phần kết luận
-  // đã nằm ở `status`, vốn được giữ lại.
   if (c.controls) for (const k of Object.keys(c.controls)) delete c.controls[k].note;
   // `bypassActors` chỉ hiện với token có quyền admin; GITHUB_TOKEN của lượt định
   // kỳ không thấy. Giữ lại thì cùng một cấu hình cho hai bản khác nhau tuỳ ai đo.

@@ -97,9 +97,9 @@
     },
     {
       "path": ".github/workflows/external-controls.yml",
-      "node": "24.18.0",
+      "node": "24.22.0",
       "deno": null,
-      "note": "Chay dinh ky (cron 03:17 UTC) + workflow_dispatch, khong theo push: cac control nam NGOAI git nen khong commit nao lam chung doi. Node theo ci-gates vi chi chay script doc — khong rang buoc rieng."
+      "note": "Dùng cùng Node với cloudflare-web để chạy cf 1.1.0 khi kiểm tra định kỳ và khi chạy thủ công."
     },
     {
       "path": ".github/workflows/migration-restore-drill.yml",

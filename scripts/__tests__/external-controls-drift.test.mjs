@@ -1,11 +1,5 @@
-// Sổ cho phép so "kiểm soát ngoài repo có đổi không" (--so-ban-commit).
-//
-// Vì sao phép so này phải LỌC trước khi so: bằng chứng chứa `checkedAt` (đổi mỗi
-// lượt chạy) và SHA/state deployment (đổi mỗi lần phát hành). So thô thì job định
-// kỳ đỏ thường trực — và một job đỏ thường trực là job người ta ngừng đọc, lúc đó
-// control có bị tắt thật cũng không ai thấy.
-//
-// Nhưng lọc quá tay thì gate thành mù. Bộ ca dưới đây canh đúng ranh giới ấy.
+// So phép đo hiện tại với cấu hình Cloudflare và GitHub đã xác minh.
+// Thời điểm, nhánh checkout cục bộ và ghi chú không quyết định kết quả.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import yaml from "js-yaml";
@@ -56,14 +50,18 @@ describe("locPhanOnDinh", () => {
     expect(locPhanOnDinh(GOC).checkedAt).toBeUndefined();
   });
 
-  it("bỏ sha/state/ancestorOfMain của deployment nhưng GIỮ phần còn lại", () => {
-    const c = locPhanOnDinh(GOC).controls.vercelEnvAndDeployment;
-    expect(c.productionDeployment.sha).toBeUndefined();
-    expect(c.productionDeployment.state).toBeUndefined();
-    // `ref` ở lại: nó nói production deploy TỪ NHÁNH NÀO — đó là cấu hình, không
-    // phải kết quả một lần build.
-    expect(c.productionDeployment.ref).toBeDefined();
-    expect(c.envVarNames.length).toBeGreaterThan(0);
+  it("giữ nhánh, đường dẫn workflow và các tên biến của từng Worker", () => {
+    const c = locPhanOnDinh(GOC).controls;
+    expect(c.cloudflareRelease).toMatchObject({
+      status: "checked", branch: "production", workflow: ".github/workflows/cloudflare-web.yml",
+    });
+    expect(c.cloudflareApp).toMatchObject({
+      status: "checked", worker: "ihomecrm", secretNames: ["CRON_SECRET", "GOONG_API_KEY", "HERMES_UPSTREAM_ORIGIN"],
+    });
+    expect(c.cloudflareDocs).toMatchObject({
+      status: "checked", worker: "ihomecrm-docs", secretNames: ["DEMO_RESET_SECRET", "DOCS_PASSWORD"],
+    });
+    expect(c.cloudflareApp.note).toBeUndefined();
   });
 
   it("KHÔNG sửa bản gốc — phép lọc phải thuần", () => {
@@ -74,25 +72,32 @@ describe("locPhanOnDinh", () => {
 });
 
 describe("lechSoVoiCommit — cái gì được bỏ qua, cái gì phải kêu", () => {
-  it("đổi checkedAt + sha + state deployment ⇒ KHÔNG kêu", () => {
+  it("bỏ qua thời điểm đo, checkout cục bộ và ghi chú", () => {
     const a = ban();
     a.checkedAt = "2099-01-01T00:00:00.000Z";
-    a.controls.vercelEnvAndDeployment.productionDeployment.sha = "deadbeef";
-    a.controls.vercelEnvAndDeployment.productionDeployment.state = "BUILDING";
+    a.localHead = { head: "deadbeef", branch: "another-checkout" };
+    a.controls.cloudflareDocs.note = "Kiểm tra định kỳ";
     expect(lechSoVoiCommit(a, GOC)).toEqual([]);
   });
 
-  it("đổi NHÁNH PRODUCTION của một project ⇒ kêu", () => {
-    // Đây là control quan trọng nhất trong file: nhánh nào deploy ra sản phẩm thật.
+  it.each([["branch", "main"], ["workflow", ".github/workflows/other.yml"]])("phát hiện thay đổi %s của quy trình phát hành", (key, value) => {
     const a = ban();
-    a.controls.vercelProductionBranch.projects[1].productionBranch = "main";
+    a.controls.cloudflareRelease[key] = value;
     expect(lechSoVoiCommit(a, GOC).length).toBeGreaterThan(0);
   });
 
-  it("thêm một env var production ⇒ kêu", () => {
-    const a = ban();
-    a.controls.vercelEnvAndDeployment.envVarNames.push({ key: "MOI", target: "production", type: "plain" });
-    expect(lechSoVoiCommit(a, GOC).length).toBeGreaterThan(0);
+  it.each(["cloudflareApp", "cloudflareDocs"])("phát hiện đổi Worker, trạng thái hoặc tên biến của %s", (key) => {
+    for (const change of [
+      c => { c.worker = "other"; },
+      c => { c.status = "unverified"; },
+      c => { c.status = "failed"; },
+      c => { c.secretNames.push("MOI"); },
+      c => { c.secretNames.pop(); },
+    ]) {
+      const a = ban();
+      change(a.controls[key]);
+      expect(lechSoVoiCommit(a, GOC).length).toBeGreaterThan(0);
+    }
   });
 
   it.each(["githubBranchMain", "githubBranchProduction"])("đổi status bảo vệ nhánh %s ⇒ kêu", (key) => {
@@ -136,7 +141,7 @@ describe("lechSoVoiCommit — cái gì được bỏ qua, cái gì phải kêu",
 
   it("XOÁ hẳn một control ⇒ kêu — mất control không được đọc thành 'không đổi'", () => {
     const a = ban();
-    delete a.controls.vercelProductionBranch;
+    delete a.controls.cloudflareRelease;
     expect(lechSoVoiCommit(a, GOC).length).toBeGreaterThan(0);
   });
 
