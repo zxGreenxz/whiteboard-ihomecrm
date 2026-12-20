@@ -35,7 +35,7 @@ export default function SupervisorDay({
   const route = useStaffDayRoute(current ? member.user.id : undefined);
   const visits = workVisits(
     current ? (route.data?.items ?? []) : [],
-    new Date(today + "T12:00Z").getUTCDay() === 0,
+    member?.rest_day ?? new Date(today + "T12:00Z").getUTCDay() === 0,
   );
   const picker = (
     <PersonPicker

@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-20T03:54:05.526Z",
+  "generatedAt": "2026-12-20T04:40:43.679Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1063,
-    "unknown": 89,
+    "ledger-applied": 1067,
+    "unknown": 86,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15721,10 +15721,9 @@
       "name": "chot_no_thanh_ly_khong_lap_nguon",
       "scheme": "timestamp14",
       "sha256": "2150d3ce8a42eaab60ed54aa7f6741b8d0ff1987a8b02f50b7196cd1d78c9355",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "(file không CREATE object nào — chỉ ALTER/DML)"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T04:32:01.866Z|bien-nhan-backup"
       ]
     },
     {
@@ -15733,10 +15732,9 @@
       "name": "ly_do_hoan_va_ngay_han_hoa_don",
       "scheme": "timestamp14",
       "sha256": "e9bf562095d00d1e3823f730ba1430ddbd10d97f96022b0ff0f4d1f44bbf0b2a",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.reserve_invoice_refund_with_reason_v2"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T04:35:40.519Z|bien-nhan-backup"
       ]
     },
     {
@@ -15745,27 +15743,9 @@
       "name": "bao_tra_va_khach_hen",
       "scheme": "timestamp14",
       "sha256": "908f29ee03222ed5756d4402c9e837eb3b2aba9d1ad7a530c9b4b43ff9e8872b",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.assert_notice_before_paid_hold_v1",
-        "function:app_private.validate_lead_room_building_v1",
-        "policy:public.leads.leads_update_live_rows",
-        "trigger:public.leads.check_lead_room_building"
-      ]
-    },
-    {
-      "path": "supabase/migrations/20261219152558_so_ngay_phieu_con_nguon_va_nhat_ky_tai_san.sql",
-      "version": "20261219152558",
-      "name": "so_ngay_phieu_con_nguon_va_nhat_ky_tai_san",
-      "scheme": "timestamp14",
-      "sha256": "6db805877ee1ae54c3f122402f9b63ebb650e2afb9f7e6531dc1c4600dc5c5f2",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:public.staff_period_review_set_v2",
-        "function:app_private.asset_movement_validate_v1",
-        "trigger:public.asset_movements.z90_asset_movement_validate"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T04:39:17.689Z|bien-nhan-backup"
       ]
     },
     {
@@ -15803,6 +15783,17 @@
       ]
     },
     {
+      "path": "supabase/migrations/20261220021257_dong_bo_kpi_hom_nay.sql",
+      "version": "20261220021257",
+      "name": "dong_bo_kpi_hom_nay",
+      "scheme": "timestamp14",
+      "sha256": "ace0ab97a5683278195dc547bf7987b9b84d09e82bd1e1b811d58df0f6df75df",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T03:17:43.026Z|bien-nhan-backup"
+      ]
+    },
+    {
       "path": "supabase/migrations/20261220021839_thong_bao_thiet_bi_va_bien_nhan.sql",
       "version": "20261220021839",
       "name": "thong_bao_thiet_bi_va_bien_nhan",
@@ -15811,6 +15802,20 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-20T02:39:17.844Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261220044018_so_ngay_phieu_con_nguon_va_nhat_ky_tai_san.sql",
+      "version": "20261220044018",
+      "name": "so_ngay_phieu_con_nguon_va_nhat_ky_tai_san",
+      "scheme": "timestamp14",
+      "sha256": "1de0587c2a3d9d40a755b383644c0c83550a3f6cbdcb24fb0d4afb6ac853632b",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.staff_period_review_set_v2",
+        "function:app_private.asset_movement_validate_v1",
+        "trigger:public.asset_movements.z90_asset_movement_validate"
       ]
     },
     {

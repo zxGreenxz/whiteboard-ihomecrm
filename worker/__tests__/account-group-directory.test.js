@@ -1,5 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { syncAccountGroups } from '../lib/inbound.js';
+import { syncAccountGroups, syncDirectory } from '../lib/inbound.js';
+import { syncAccountLabels } from '../lib/label-sync.js';
+
+vi.mock('../lib/label-sync.js', () => ({
+  syncAccountLabels: vi.fn(async () => ({ label_count: 2, tagged_count: 3, missing_count: 0 })),
+}));
 
 const { upsert } = vi.hoisted(() => ({ upsert: vi.fn() }));
 vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
@@ -11,9 +16,35 @@ vi.mock('../lib/ctx.js', () => ({
 vi.mock('../lib/auto-reply.js', () => ({ xuLyTinDen: vi.fn() }));
 
 beforeEach(() => {
+  vi.mocked(syncAccountLabels).mockClear();
   upsert.mockReset().mockImplementation(rows => ({
     select: async () => ({ data: rows.map(row => ({ id: 'conv-' + row.thread_id, thread_id: row.thread_id })) }),
   }));
+});
+
+it('waits for both directory writes before fetching labels and blocks cross-org requests', async () => {
+  const api = {
+    getAllFriends: vi.fn(async () => [{ userId: '123' }]),
+    getAllGroups: async () => ({ gridVerMap: { g1: 1 } }),
+    getGroupInfo: async () => ({ gridInfoMap: { g1: { name: 'Nhóm 1' } } }),
+  };
+  await expect(syncDirectory(api, 'nick-a', 'owner', 'other')).rejects.toThrow('Sai công ty');
+  expect(api.getAllFriends).not.toHaveBeenCalled();
+  const friends = Promise.withResolvers();
+  const groups = Promise.withResolvers();
+  upsert.mockImplementation(rows => rows[0].thread_type === 'group' ? { select: () => groups.promise } : friends.promise);
+  const result = syncDirectory(api, 'nick-a', 'owner', 'org');
+  await vi.waitFor(() => expect(upsert).toHaveBeenCalledTimes(2));
+  expect(syncAccountLabels).not.toHaveBeenCalled();
+  groups.resolve({ data: [{ id: '1' }] });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(syncAccountLabels).not.toHaveBeenCalled();
+  friends.resolve({ error: null });
+  await expect(result).resolves.toMatchObject({ group_count: 1, label_count: 2 });
+  expect(syncAccountLabels).toHaveBeenCalledOnce();
+  upsert.mockImplementation(rows => rows[0].thread_type === 'group' ? { select: () => groups.promise } : { error: {} });
+  await expect(syncDirectory(api, 'nick-a', 'owner', 'org')).rejects.toThrow('danh bạ');
+  expect(syncAccountLabels).toHaveBeenCalledOnce();
 });
 
 it('imports every group in batches for this account without a conversation or message', async () => {

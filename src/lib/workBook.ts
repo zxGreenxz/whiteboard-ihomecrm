@@ -88,6 +88,9 @@ export const workBook = z.object({
       live: bool,
     })
     .nullable(),
+  calendar: z.array(z.object({
+    id: str, title: str, deadline: nullable, result: nullable, returned: bool,
+  })).optional(),
   tasks: z.array(
     z.object({
       id: str,

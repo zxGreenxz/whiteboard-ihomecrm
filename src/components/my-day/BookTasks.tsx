@@ -282,7 +282,17 @@ export function BookTasks({
         <h2 className="text-lg font-bold">
           {b.day === vnToday() ? "Việc đang mở" : "Kết quả công việc"}
         </h2>
-        {!b.tasks.length && <p>Chưa có việc để hiển thị.</p>}
+        {!b.tasks.length && !b.calendar?.length && <p>Chưa có việc để hiển thị.</p>}
+        {b.calendar?.map((item) => (
+          <article key={item.id} className="border-t py-3">
+            <p className="font-semibold">{item.title}</p>
+            <p className={muted}>
+              {item.returned ? "Cần xử lý tiếp" : "Lịch công việc"}
+              {item.result ? " · " + results[item.result] : item.deadline &&
+                " · " + new Date(item.deadline).toLocaleString("vi-VN", {timeZone: "Asia/Ho_Chi_Minh"})}
+            </p>
+          </article>
+        ))}
         {list(items)}
         <Link className={btn} to="/my-day">
           Mở Hôm nay →

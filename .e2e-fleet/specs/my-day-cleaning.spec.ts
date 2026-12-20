@@ -31,7 +31,7 @@ test("Đội vệ sinh · ảnh riêng cho báo hư và dọn xong, chỉ giao p
   });
   await page.route("**/functions/v1/cleaning-portal-upload*", async (route) => {
     images.push(route.request().headers()["content-type"]);
-    await route.fulfill({ json: { path: "qa/" + images.length + ".jpg" } });
+    await route.fulfill({ json: { path: room.id + "/bbbb0000-aaaa-4000-8000-00000000000" + images.length + ".jpg" } });
   });
   await page.goto(app + "/vs#" + "x".repeat(72), { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Phòng 201" })).toBeVisible();

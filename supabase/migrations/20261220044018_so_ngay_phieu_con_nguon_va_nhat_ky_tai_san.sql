@@ -110,89 +110,49 @@ BEGIN
  END IF;
 END $fn$;
 
-CREATE OR REPLACE FUNCTION app_private.work_load_v1(o uuid,u uuid,d date)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
- WITH rule AS (SELECT * FROM app_private.work_rule_v1(o,d) WHERE mode<>'off' AND u=ANY(people)), jobs AS (
-  SELECT j.*, t.on_site,t.standard_minutes,t.system_key,
-    j.status='IN_PROGRESS' AND (j.deadline IS NULL OR j.deadline<(d+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') due
-  FROM public.jobs j LEFT JOIN public.job_types t ON t.id=j.job_type_id
-  WHERE j.organization_id=o AND j.assignee_id=u AND j.system_close_reason IS NULL AND j.held_reason IS NULL
- ), a AS (
-  SELECT count(*) FILTER(WHERE due) open,
-    coalesce(sum(coalesce(((SELECT standards FROM rule)->>j.system_key)::int,j.standard_minutes,15)) FILTER(WHERE due),0) duration,
-    count(DISTINCT j.building_id) FILTER(WHERE due AND coalesce(j.on_site,true)) stops,
-    count(*) FILTER(WHERE j.source_kind='SELF' AND j.completion_time BETWEEN j.created_at AND j.created_at+interval '5 minutes'
-      AND (j.completion_time AT TIME ZONE 'Asia/Ho_Chi_Minh')::date=d) quick,
-    count(*) FILTER(WHERE (j.completion_time AT TIME ZONE 'Asia/Ho_Chi_Minh')::date=d) done
-  FROM jobs j
- )
- SELECT to_jsonb(a)||jsonb_build_object('start',coalesce((SELECT starts FROM rule),540),
-   'end',coalesce((SELECT ends FROM rule),1020)-CASE WHEN EXISTS(
-     SELECT 1 FROM app_private.work_evening e WHERE e.org=o AND e.person=u AND e.day=d) THEN 120 ELSE 0 END,
-   'minutes',duration+greatest(stops-1,0)*15,
-   'delayed',(SELECT count(DISTINCT job_id) FROM public.job_deadline_changes WHERE organization_id=o AND actor_id=u AND status='APPLIED' AND kind='POSTPONE' AND (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date=d),
-   'gap',coalesce((SELECT sum(minutes) FROM app_private.work_gaps WHERE org=o AND person=u AND day=d AND (choice IS NULL OR accepted IS FALSE)),0),
-   'previous',(SELECT jsonb_build_object('done',done,'jobs',jobs,'abandoned',abandoned) FROM app_private.work_scores w WHERE w.org=o AND w.person=u AND w.day=d-1))
- FROM a
-$fn$;
-
-CREATE OR REPLACE FUNCTION public.work_book_v1(p_org uuid,p_day date,p_user uuid DEFAULT NULL)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+-- Phụ thuộc migration KPI 20261220021257. Giữ work_items_v1, lịch, việc trả
+-- lại, cách đếm và quyền đọc của hai hàm đang chạy. Chỉ đổi hai vị trí.
+DO $ql650$
 DECLARE
- viewer uuid:=auth.uid(); u uuid:=coalesce(p_user,viewer); own boolean; d date:=p_day;
- m date:=date_trunc('month',d)::date; today date:=public.org_today_v1(p_org);
+  part record;
+  src text;
 BEGIN
- IF NOT coalesce(viewer IS NOT NULL AND p_org=ANY(public.my_org_ids()) AND app_private.org_active_member_v1(p_org,viewer)
-    AND app_private.org_active_member_v1(p_org,u) AND d IS NOT NULL AND d<=today,false) THEN RAISE insufficient_privilege; END IF;
- own:=coalesce(app_private.ie_actor_is_company_owner_v1(p_org,viewer),false);
- IF NOT own AND viewer<>u THEN RAISE insufficient_privilege; END IF;
- RETURN jsonb_build_object('owner',own,'day',d,'person',u,'load',app_private.work_load_v1(p_org,u,d),
-   'people',coalesce((SELECT jsonb_agg(jsonb_build_object('id',mm.user_id,'name',coalesce(p.full_name,'Thành viên'),
-     'load',app_private.work_load_v1(p_org,mm.user_id,d),'boss',app_private.ie_actor_is_company_owner_v1(p_org,mm.user_id)) ORDER BY p.full_name)
-     FROM public.organization_memberships mm LEFT JOIN public.profiles p ON p.id=mm.user_id WHERE own AND mm.organization_id=p_org AND mm.status='ACTIVE'),'[]'::jsonb),
-   'rules',CASE WHEN own THEN coalesce((SELECT jsonb_agg(to_jsonb(w) ORDER BY w.rev DESC) FROM app_private.work_rules w WHERE org=p_org),'[]'::jsonb) ELSE '[]'::jsonb END,
-   'enabled',EXISTS(SELECT 1 FROM app_private.work_rule_v1(p_org,d) WHERE mode<>'off' AND u=ANY(people)),
-   'buildings',coalesce((SELECT jsonb_agg(jsonb_build_object('id',b.id,'name',b.name) ORDER BY b.name) FROM public.buildings b
-    WHERE b.organization_id=p_org AND b.deleted_at IS NULL AND NOT app_private.building_excluded_v1(b.id)
-     AND (own OR app_private.duty_can_view_v1(u,b.id))),'[]'::jsonb),
-   'evening',(SELECT to_jsonb(v) FROM app_private.work_evening v WHERE org=p_org AND person=u AND day=d),
-   'route',(SELECT to_jsonb(v) FROM app_private.work_route_orders v WHERE org=p_org AND person=u AND day=d),
-   'blocks',coalesce((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.m) FROM app_private.work_blocks_v1(p_org,u,d,now()) x),'[]'::jsonb),
-   'week_locked',EXISTS(SELECT 1 FROM app_private.work_weeks w WHERE w.org=p_org AND w.monday=date_trunc('week',d)::date),
+  IF to_regprocedure('app_private.work_items_v1(uuid,uuid,date)') IS NULL
+     OR to_regprocedure('app_private.work_outcomes_v1(uuid,uuid,date)') IS NULL THEN
+    RAISE EXCEPTION 'Thiếu nguồn KPI của migration 20261220021257';
+  END IF;
+  FOR part IN SELECT * FROM (VALUES
+    ('app_private.work_load_v1(uuid,uuid,date)'::regprocedure,
+     $old$'end',coalesce((SELECT ends FROM rule),1020)$old$,
+     $new$'end',coalesce((SELECT ends FROM rule),1020)-CASE WHEN EXISTS(
+     SELECT 1 FROM app_private.work_evening e WHERE e.org=o AND e.person=u AND e.day=d) THEN 120 ELSE 0 END$new$),
+    ('public.work_book_v1(uuid,date,uuid)'::regprocedure,
+     $old$   'gaps',coalesce((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.minute) FROM app_private.work_gaps v$old$,
+     $new$   'week_locked',EXISTS(SELECT 1 FROM app_private.work_weeks w WHERE w.org=p_org AND w.monday=date_trunc('week',d)::date),
    'pending_gaps',CASE WHEN own THEN coalesce((
      SELECT jsonb_agg(jsonb_build_object('person',g.person,'day',g.day,'minutes',g.minutes,'minute',g.minute) ORDER BY g.day,g.person,g.minute)
      FROM app_private.work_gaps g WHERE g.org=p_org AND g.day BETWEEN date_trunc('week',d)::date AND date_trunc('week',d)::date+6
       AND g.minutes>0 AND g.choice IS NOT NULL AND g.accepted IS NULL
    ),'[]'::jsonb) ELSE '[]'::jsonb END,
-   'gaps',coalesce((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.minute) FROM app_private.work_gaps v WHERE org=p_org AND person=u AND day=d AND minutes>0),'[]'::jsonb),
-   'scores',coalesce((SELECT jsonb_agg(to_jsonb(w)||jsonb_build_object('locked',EXISTS(SELECT 1 FROM app_private.work_weeks week WHERE week.org=p_org AND week.monday=date_trunc('week',w.day)::date)) ORDER BY w.day DESC)
-     FROM app_private.work_scores w WHERE org=p_org AND person=u AND day BETWEEN d-30 AND d),'[]'::jsonb),
-   'pay',CASE WHEN app_private.v5_can_view_salary_v1(u) AND app_private.v5_salary_org_of_user_v1(u)=p_org
-     THEN jsonb_build_object('preview',app_private.work_pay_v1(u,m,true),'current',app_private.v5_month_money_for_user_v1(u,m),'live',app_private.work_is_live_v1(u,m)) END,
-   'tasks',coalesce((SELECT jsonb_agg(jsonb_build_object('id',j.id,'building',b.name,'site',j.building_id,'room',r.name,'title',j.title,'deadline',j.deadline,
-      'source',s.source_type,'reference',s.source_ref_id,'end',s.meta->>'end_date','updated',j.updated_at,'result',z.result,'onsite',coalesce(t.on_site,true),
-      'stage',w.stage,'system',j.source_kind) ORDER BY array_position(ro.stops,j.building_id),b.name,j.deadline)
-     FROM public.jobs j LEFT JOIN public.job_sources s ON s.organization_id=p_org AND s.job_id=j.id
-     LEFT JOIN public.job_types t ON t.id=j.job_type_id AND t.organization_id=p_org
-     LEFT JOIN public.buildings b ON b.id=j.building_id AND b.organization_id=p_org
-     LEFT JOIN public.rooms r ON r.id=j.room_id AND r.organization_id=p_org
-     LEFT JOIN app_private.work_room_state w ON w.room=j.room_id AND w.org=p_org
-     LEFT JOIN app_private.work_route_orders ro ON ro.org=p_org AND ro.person=u AND ro.day=d
-     LEFT JOIN app_private.work_results z ON z.org=p_org AND z.person=u AND z.day=d AND z.job=j.id
-     WHERE j.organization_id=p_org AND j.assignee_id=u AND (own OR j.building_id IS NULL OR app_private.duty_can_view_v1(u,j.building_id))
-       AND (z.job IS NOT NULL OR (d=today AND j.status='IN_PROGRESS' AND j.held_reason IS NULL AND j.system_close_reason IS NULL))
-    ),'[]'::jsonb),
-   'crews',coalesce((SELECT jsonb_agg(jsonb_build_object('id',c.id,'name',c.display_name,'expires',l.expires) ORDER BY c.display_name)
-     FROM public.cleaning_crews c LEFT JOIN app_private.work_crew_link l ON l.org=p_org AND l.crew=c.id
-     WHERE own AND c.organization_id=p_org AND c.is_active),'[]'::jsonb),
-   'photos',coalesce((SELECT jsonb_agg(jsonb_build_object('name',f.name,'note',f.note,'action',f.action,'title',j.title,'date',f.consumed_at)
-      ORDER BY f.consumed_at DESC) FROM app_private.work_crew_file f JOIN public.jobs j ON j.id=f.job AND j.organization_id=p_org
-       WHERE own AND f.org=p_org AND f.consumed_at IS NOT NULL AND (f.consumed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN d-6 AND d),'[]'::jsonb),
-   'exits',coalesce((SELECT jsonb_agg(jsonb_build_object('id',e.id,'version',e.version,'title',e.building_name||' · '||e.room_name,'day',e.actual_move_out_on)
-     ORDER BY e.created_at DESC) FROM public.contract_exit_cases e WHERE own AND e.organization_id=p_org AND e.state='PENDING'
-       AND EXISTS(SELECT 1 FROM app_private.contract_exit_pre_states q WHERE q.case_id=e.id)),'[]'::jsonb)
- );
-END $fn$;
+   'gaps',coalesce((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.minute) FROM app_private.work_gaps v$new$)
+  ) AS edits(fn, original, edited)
+  LOOP
+    src := replace(pg_get_functiondef(part.fn),chr(13),'');
+    IF position('app_private.work_items_v1(' IN src)=0 OR
+       (part.fn='public.work_book_v1(uuid,date,uuid)'::regprocedure AND
+         (position('ihome-work-2012' IN src)=0 OR position('''calendar''' IN src)=0)) THEN
+      RAISE EXCEPTION 'Hàm % chưa có bản KPI của 20261220021257',part.fn;
+    END IF;
+    IF position(part.edited IN src)>0 THEN CONTINUE; END IF;
+    IF length(src)-length(replace(src,part.original,''))<>length(part.original)
+       OR (part.fn='app_private.work_load_v1(uuid,uuid,date)'::regprocedure AND position('app_private.work_evening' IN src)>0)
+       OR (part.fn='public.work_book_v1(uuid,date,uuid)'::regprocedure AND
+           (position('''pending_gaps''' IN src)>0 OR position('''week_locked''' IN src)>0)) THEN
+      RAISE EXCEPTION 'Khác định nghĩa % khi tích hợp Sổ ngày',part.fn;
+    END IF;
+    EXECUTE replace(src,part.original,part.edited);
+  END LOOP;
+END $ql650$;
 
 CREATE OR REPLACE FUNCTION public.v5_tick_attendance(p_user uuid, p_date date, p_source text, p_ref uuid, p_note text DEFAULT NULL::text)
  RETURNS jsonb

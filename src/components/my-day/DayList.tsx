@@ -198,6 +198,7 @@ function TaskLine({
           ? "Phiếu"
           : clockText(r.time);
   const detail = [
+    todayMode ? labels[who] : "",
     r.detail,
     !r.ticket && r.day !== today ? shortDate(r.day) : "",
     !r.ticket && status !== clockText(r.time) ? clockText(r.time) : "",

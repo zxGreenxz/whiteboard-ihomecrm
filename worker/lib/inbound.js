@@ -17,6 +17,7 @@ import { captureSaleQuestion } from './sale-advice-channel.js';
 import { laChuoiMay, phanLoaiTinThe } from './message-card.js';
 import messageNotices from './message-notices.json' with { type: 'json' };
 import { createGroupMemberSync } from './group-members.js';
+import { syncAccountLabels } from './label-sync.js';
 import { createHermesIngress, isHermesLinkMessage, redactHermesLinkMessage } from './hermes-link.js';
 import { prepareLivePrivateCommand } from './hermes-command.js';
 import { createHermesReplyRunner } from './hermes-reply.js';
@@ -361,10 +362,10 @@ export async function handleOldMessages(accountId, ownerId, messages, type, api 
 }
 
 // ── Đồng bộ bạn bè + nhóm → zalo_conversations ──
-async function upsertConvRows(rows) {
+async function upsertConvRows(rows, ignoreDuplicates) {
   for (const c of chunk(rows, 200)) {
-    const { error } = await sb.from('zalo_conversations').upsert(c, { onConflict: 'account_id,thread_id', ignoreDuplicates: false });
-    if (error) log('upsert conv error', error.message);
+    const { error } = await sb.from('zalo_conversations').upsert(c, { onConflict: 'account_id,thread_id', ignoreDuplicates });
+    if (error) throw new Error('Chưa lưu được danh bạ Zalo');
   }
 }
 
@@ -410,24 +411,43 @@ export async function syncAccountGroups(api, accountId, ownerId, orgId, loadMemb
   return saved;
 }
 
-export async function syncContacts(api, accountId, ownerId) {
-  const orgId = orgOf(accountId);
-  // Bạn bè
-  let friends = [];
-  try { friends = await api.getAllFriends(20000, 0); } catch (e) { log('getAllFriends', e?.message || e); }
-  const friendRows = (friends || []).filter((u) => u && u.userId).map((u) => ({
+async function syncFriends(api, accountId, ownerId, orgId, onLogin) {
+  const friends = await api.getAllFriends(20000, 0);
+  if (!Array.isArray(friends)) throw new Error('Zalo chưa trả về danh bạ');
+  const friendRows = friends.filter((u) => u && u.userId).map((u) => ({
     user_id: ownerId, organization_id: orgId,
     account_id: accountId, thread_id: String(u.userId), thread_type: 'user',
     peer_name: u.displayName || u.zaloName || 'Bạn Zalo', peer_avatar_url: u.avatar || null,
     peer_phone: u.phoneNumber || null, peer_zalo_uid: String(u.userId),
   }));
-  if (friendRows.length) await upsertConvRows(friendRows);
+  // Manual refresh fills gaps without overwriting existing contact details.
+  if (friendRows.length) await upsertConvRows(friendRows, !onLogin);
+}
 
-  let groupCount = 0;
-  try { groupCount = await syncAccountGroups(api, accountId, ownerId, orgId, true); }
-  catch (e) { log('sync groups error', e?.message || e); }
-  log('synced', friendRows.length, 'bạn,', groupCount, 'nhóm →', accountId);
+// Login and manual refresh must not race to apply snapshots from different sessions.
+const directorySyncs = new Map();
+export async function syncDirectory(api, accountId, ownerId, orgId, onLogin = false) {
+  if (!orgId || orgOf(accountId) !== orgId) throw new Error('Sai công ty của nick Zalo');
+  const previous = directorySyncs.get(accountId);
+  const task = (async () => {
+    if (previous) await previous.catch(() => {});
+    const [friends, groups] = await Promise.allSettled([
+      syncFriends(api, accountId, ownerId, orgId, onLogin),
+      syncAccountGroups(api, accountId, ownerId, orgId, onLogin),
+    ]);
+    if (onLogin) await linkContacts(accountId);
+    if (groups.status === 'rejected') throw groups.reason;
+    if (friends.status === 'rejected') throw new Error('Chưa tải đủ danh bạ để đồng bộ nhãn');
+    const receipt = await syncAccountLabels(api, sb, accountId, ownerId, orgId);
+    log('synced', groups.value, 'nhóm,', receipt.label_count, 'nhãn,', receipt.tagged_count, 'hội thoại, thiếu', receipt.missing_count);
+    return { group_count: groups.value, ...receipt };
+  })();
+  directorySyncs.set(accountId, task);
+  try { return await task; }
+  finally { if (directorySyncs.get(accountId) === task) directorySyncs.delete(accountId); }
+}
 
+async function linkContacts(accountId) {
   // Gắn hội thoại ↔ hồ sơ CRM theo SĐT vừa đổ về từ danh bạ (matcher nằm trọn
   // trong SQL — trigger phủ dòng mới, RPC này phủ dòng đã tồn tại trước đó).
   try {
@@ -435,51 +455,6 @@ export async function syncContacts(api, accountId, ownerId) {
     if (error) log('backfill CRM', error.message);
     else log('backfill CRM →', data, 'hội thoại gắn hồ sơ');
   } catch (e) { log('backfill CRM', e?.message || e); }
-}
-
-// ── Đồng bộ NHÃN "Phân loại" (getLabels) → zalo_labels + gắn vào hội thoại ──
-export async function syncLabels(api, accountId, ownerId) {
-  let labels = [];
-  try { const r = await api.getLabels(); labels = r?.labelData || []; } catch (e) { log('getLabels', e?.message || e); return; }
-  const rows = labels.filter((l) => l && l.id != null).map((l, i) => ({
-    user_id: ownerId, organization_id: orgOf(accountId),
-    account_id: accountId, label_id: Number(l.id),
-    name: l.text || ('Nhãn ' + l.id), color: l.color || null, emoji: l.emoji || null, sort_order: l.offset ?? i,
-  }));
-  if (rows.length) await sb.from('zalo_labels').upsert(rows, { onConflict: 'account_id,label_id' });
-  const ids = rows.map((r) => r.label_id);
-  if (ids.length) await sb.from('zalo_labels').delete().eq('account_id', accountId).not('label_id', 'in', '(' + ids.join(',') + ')');
-  else await sb.from('zalo_labels').delete().eq('account_id', accountId);
-  // thread → [label_id]. Nhóm có thể mang tiền tố 'g' → thử cả 2 biến thể.
-  const threadToLabels = new Map();
-  const addThread = (raw, labId) => {
-    const variants = new Set([String(raw)]);
-    const s = String(raw);
-    if (/^g/i.test(s)) variants.add(s.replace(/^g/i, ''));
-    for (const k of variants) {
-      if (!threadToLabels.has(k)) threadToLabels.set(k, new Set());
-      threadToLabels.get(k).add(Number(labId));
-    }
-  };
-  for (const l of labels) for (const t of (l.conversations || [])) addThread(t, l.id);
-
-  await sb.from('zalo_conversations').update({ label_ids: [] }).eq('account_id', accountId).neq('label_ids', '[]');
-  const bySet = new Map();
-  for (const [t, labSet] of threadToLabels) {
-    const labs = [...labSet].sort((a, b) => a - b);
-    const key = labs.join(',');
-    if (!bySet.has(key)) bySet.set(key, { labs, threads: [] });
-    bySet.get(key).threads.push(t);
-  }
-  let tagged = 0;
-  for (const { labs, threads } of bySet.values()) {
-    for (const ch of chunk(threads, 300)) {
-      const { data } = await sb.from('zalo_conversations').update({ label_ids: labs })
-        .eq('account_id', accountId).in('thread_id', ch).select('id');
-      tagged += (data || []).length;
-    }
-  }
-  log('labels synced', rows.length, 'nhãn /', threadToLabels.size, 'thread →', tagged, 'hội thoại khớp');
 }
 
 // ── Inbound: reaction / undo / seen (best-effort, defensive) ──
@@ -651,6 +626,5 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
       try { api.listener.requestOldMessages(ThreadType.Group); } catch (e) { log('reqOld group', e?.message || e); }
     }, 2000);
   } catch (e) { log('listener start error', e.message); }
-  syncContacts(api, accountId, ownerId).catch((e) => log('syncContacts error', e?.message || e));
-  syncLabels(api, accountId, ownerId).catch((e) => log('syncLabels error', e?.message || e));
+  syncDirectory(api, accountId, ownerId, orgOf(accountId), true).catch(() => log('Zalo directory sync failed', accountId));
 }
