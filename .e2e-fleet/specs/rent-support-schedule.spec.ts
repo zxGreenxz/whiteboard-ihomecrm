@@ -309,7 +309,9 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
   const row = excel.getByRole('row').filter({ hasText: f.subjects.excel.room_name }); await expect(row).toHaveCount(1);
   const all = excel.locator('thead').getByRole('checkbox'); await expect(all).toBeChecked(); await all.uncheck(); await row.getByRole('checkbox').check();
   await expect(row.getByText(/Hỗ trợ 300.000đ/)).toBeVisible();
-  const discount = row.locator('td').nth(9).locator('input'); await discount.fill('320000');
+  const discount = row.getByRole('cell').filter({hasText:/Hỗ trợ/}).locator('input');
+  await expect(discount).toHaveCount(1);
+  await discount.fill('320000');
   await excel.locator('input[type="month"]').fill('2026-12');
   await expect(row.getByText(/Hỗ trợ 100.000đ · Giảm khác 20.000đ · Credit 0đ/)).toBeVisible();
   await expect.poll(async () => numeric(await discount.inputValue())).toBe('120000');

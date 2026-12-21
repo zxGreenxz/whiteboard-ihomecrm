@@ -256,7 +256,7 @@ describe("--live: gate cần credential chạy được ở máy", () => {
   });
 
   it("credential: env thắng vault; PAT dùng cho SUPABASE_ACCESS_TOKEN; thiếu thì bỏ trống", () => {
-    const vault = ["x sbp_" + "1".repeat(40) + " y", "- Email: `fixture@example.test`", "- Password: `fixture-pass`"].join("\n");
+    const vault = ["sbp_" + "1".repeat(40), "- Email: `fixture@example.test`", "- Password: `fixture-pass`"].join("\n");
     expect(credentialLive({}, vault)).toEqual({
       SUPABASE_PAT: "sbp_" + "1".repeat(40), SUPABASE_ACCESS_TOKEN: "sbp_" + "1".repeat(40),
       SUPABASE_TEST_EMAIL: "fixture@example.test", SUPABASE_TEST_PASSWORD: "fixture-pass",
@@ -264,6 +264,19 @@ describe("--live: gate cần credential chạy được ở máy", () => {
     expect(credentialLive({ SUPABASE_PAT: "env-pat", SUPABASE_ACCESS_TOKEN: "env-token" }, vault)).toMatchObject({ SUPABASE_PAT: "env-pat", SUPABASE_ACCESS_TOKEN: "env-token" });
     // PAT TEST (sbp_v0_…) không bị nhận nhầm làm PAT production.
     expect(credentialLive({}, "TEST_SUPABASE_PAT=sbp_v0_" + "a".repeat(40))).toEqual({});
+    const scoped = "sbp_" + "fc" + "a".repeat(38) + "_Example";
+    const testOnly = [
+      'TEST_SUPABASE_PAT=' + scoped,
+      'TEST_SUPABASE_ACCESS_TOKEN="' + scoped + '"',
+      'TEST_SUPABASE_PAT: ' + scoped,
+      'TEST_SUPABASE_PAT=' + String.fromCharCode(96) + scoped + String.fromCharCode(96),
+      'TEST_SUPABASE_PAT=' + "'" + scoped + "'",
+      'SUPABASE_PAT=' + scoped + '.unexpected',
+      'x sbp_' + "1".repeat(40) + " y",
+    ].join('\r\n');
+    expect(credentialLive({}, testOnly)).toEqual({});
+    expect(credentialLive({}, testOnly + '\r\n' + vault).SUPABASE_PAT).toBe('sbp_' + "1".repeat(40));
+    expect(credentialLive({}, "SUPABASE_PAT=" + scoped)).toMatchObject({SUPABASE_PAT: scoped, SUPABASE_ACCESS_TOKEN: scoped});
     expect(credentialLive({}, "")).toEqual({});
   });
 
