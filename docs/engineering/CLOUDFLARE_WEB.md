@@ -83,3 +83,11 @@ Khôi phục phiên bản đã xác minh, kiểm tra lại DNS, biến, lịch v
 Nếu phải quay về nhà cung cấp cũ, dừng lịch Cloudflare trước khi bật lại đúng một lịch
 cho mỗi job, khôi phục DNS đã lưu và đối chiếu khóa đang hiệu lực với Supabase.
 Không khôi phục schema hay dữ liệu nghiệp vụ khi quay lại bản web.
+
+### Kiểm tra bắt buộc khi phát hành
+
+GitHub chỉ nhận cập nhật `production` khi đã có `ihomecrm-main-verified` của GitHub Actions (app 15368) trên chính commit đó. Quy tắc 30056471 không có ngoại lệ. Nhánh `main` vẫn cho phép tích hợp bằng fast-forward và tạo kết quả kiểm tra sau khi nhận commit. Cả hai nhánh giữ quy tắc chống xoá và ghi đè lịch sử.
+
+Khi thử trên nhánh tạm với cùng commit của [PR #667](https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/50648519343), GitHub cho phép cập nhật nếu chỉ yêu cầu `gate-aggregate` của PR. Khi yêu cầu kiểm tra riêng của main, GitHub chặn lần cập nhật chưa có kết quả với HTTP 422. Đã gỡ nhánh và quy tắc thử.
+
+Commit `28b48c480dc769750c0254d59111fb07fb6ac8a3` đã qua [CI main](https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/50652484379), [kiểm thử Hermes](https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/50653486719) và [cập nhật production](https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/50654033296) theo quy tắc mới. Lần [triển khai Cloudflare](https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/50654033241) dùng đúng commit này.

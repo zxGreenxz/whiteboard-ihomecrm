@@ -1,3 +1,4 @@
+import { contractDiscountUpdate } from '@/types/contract';
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import { toast } from "sonner";
 
@@ -203,13 +204,9 @@ export function useContractSubmit({
         contract_template_id: data.contract_template_id || null,
         invoice_template_id: data.invoice_template_id || null,
         notes: notesWithAdjustment,
-        ...(state.hasPersistedRentSupport ? {} : { discounts:
-          data.discount_months && data.discount_amount_per_month
-            ? {
-                months: data.discount_months,
-                amount_per_month: data.discount_amount_per_month,
-              }
-            : null }),
+        ...(state.hasPersistedRentSupport ? {} : contractDiscountUpdate(
+          contract.discounts, data.discount_months, data.discount_amount_per_month,
+        )),
       };
 
       state.setEditSubmitting?.(true);
