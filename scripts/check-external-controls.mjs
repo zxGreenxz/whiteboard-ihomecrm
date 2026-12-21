@@ -38,8 +38,8 @@ const NHANH_PHAT_HANH = 'production';
 export const NHANH_CAN_BAO_VE = ['main', NHANH_PHAT_HANH];
 const TEN_CONTROL_NHANH = { main: 'githubBranchMain', [NHANH_PHAT_HANH]: 'githubBranchProduction' };
 
-/** Known-gap giữ phần "chưa có required status check" — note dẫn về đó. */
-const GAP_REQUIRED_CHECKS = 'required-checks-khong-cuong-che-duoc';
+const RELEASE_CHECK = 'ihomecrm-main-verified';
+const ACTIONS_APP_ID = 15368;
 
 export const UNVERIFIED = 'unverified';
 
@@ -299,8 +299,19 @@ export function danhGiaNhanh(nhanh, rulesResult, classic, bypassTheoRuleset = {}
     : '';
   const ghiChuChecks = requiredChecks.length > 0
     ? ` Required checks: ${requiredChecks.join(', ')}.`
-    : ` Chưa có required status check — khoảng trống ở known-gap ${GAP_REQUIRED_CHECKS}.`;
+    : ' Nhánh tích hợp cho phép push sau kiểm tra cục bộ.';
 
+  if (nhanh === NHANH_PHAT_HANH) {
+    const pinned = rules.some(rule => rule.type === 'required_status_checks' &&
+      rule.parameters?.required_status_checks?.some(
+        c => c.context === RELEASE_CHECK && c.integration_id === ACTIONS_APP_ID));
+    if (!docDuocRules || !bypassDocDuoc) {
+      return { status: UNVERIFIED, ...base, note: 'Chưa xác minh được quy tắc phát hành và quyền bỏ qua.' };
+    }
+    if (!pinned || bypassActors.length > 0) {
+      return { status: 'hollow', ...base, note: 'Production phải bắt buộc ' + RELEASE_CHECK + ' từ GitHub Actions và không có ngoại lệ.' };
+    }
+  }
   if (!docDuocRules) {
     if (classicDuManh) {
       return { status: 'present', ...base, note: `Không đọc được ruleset (${rulesResult?.reason}); classic protection của ${nhanh} đủ chặn xoá + force-push.${ghiChuChecks}` };

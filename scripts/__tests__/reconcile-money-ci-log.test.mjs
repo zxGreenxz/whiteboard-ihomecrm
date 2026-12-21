@@ -42,6 +42,9 @@ const json = (body) => new Response(JSON.stringify(body), { status: 200, headers
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.url);
   if (url.href === '${MANAGEMENT_API}') {
+    if (new Headers(init.headers).get('authorization') !== 'Bearer ' + process.env.EXPECTED_FIXTURE_PAT) {
+      throw new Error('incorrect management credential');
+    }
     const q = JSON.parse(init.body).query;
     if (q.includes('GROUP BY 1')) return json([{ m: '2026-09', c: 1001 }]);
     if (q.includes('SUM(total_amount)')) return json([{ v: '555444333' }]);
@@ -98,13 +101,19 @@ globalThis.fetch = async (input, init = {}) => {
 };
 `;
 
-function chay(script, preload, { scenario, ci }) {
+function chay(script, preload, { scenario, ci, vaultOnly = false }) {
   const prefix = join(resolve(tmpdir()), "reconcile-ci-log-");
   const dir = mkdtempSync(prefix);
   try {
     const file = join(dir, "preload.mjs");
     writeFileSync(file, preload);
     const env = { ...process.env, ...FIXTURE_ENV, FIXTURE_SCENARIO: scenario };
+    const scoped = "sbp_" + "fc" + "a".repeat(38) + "_Scoped-Example";
+    env.IHOMECRM_VAULT = join(dir, "fixture.md");
+    writeFileSync(env.IHOMECRM_VAULT, "TEST_SUPABASE_PAT=sbp_" + "b".repeat(40) + "\nSUPABASE_PAT=" + scoped + "\n");
+    env.SUPABASE_ACCESS_TOKEN = "cli-only-fixture";
+    if (vaultOnly) delete env.SUPABASE_PAT;
+    env.EXPECTED_FIXTURE_PAT = vaultOnly ? scoped : FIXTURE_ENV.SUPABASE_PAT;
     delete env.CI;
     if (ci) env.CI = "true";
     const r = spawnSync(process.execPath, ["--import", pathToFileURL(file).href, join(SCRIPTS, script)], {
@@ -119,6 +128,13 @@ function chay(script, preload, { scenario, ci }) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+it("đối chiếu dùng đủ khóa dự án trong vault, bỏ qua khóa TEST và CLI", { timeout: 60_000 }, () => {
+  const r = chay("reconcile-money.mjs", PRELOAD_V1, { scenario: "khop", ci: false, vaultOnly: true });
+  expect(r.status, r.out).toBe(0);
+  expect(r.out).toContain("PASS");
+  expect(r.out).not.toContain("sbp_");
+});
 
 describe("che-so-lieu-ci", () => {
   it.each([

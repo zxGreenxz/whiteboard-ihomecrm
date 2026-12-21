@@ -15,13 +15,16 @@ import { login, trackConsoleErrors } from './auth';
  *      duyệt").
  */
 
-const CANONICAL = /\/rest\/v1\/rpc\/create_income_expense_v1\b/;
+const CANONICAL = /\/rest\/v1\/rpc\/create_deposit_income_v1\b/;
 
 async function openVoucherForm(page: Page) {
-  await page.goto('/income-expense');
+  const nav = page.goto('/income-expense');
+  const auth = await captureSupabaseAuth(page);
+  await nav;
   await page.getByRole('button', { name: 'Thêm phiếu' }).click();
   await page.getByRole('menuitem', { name: 'Thêm phiếu lẻ' }).click();
   await expect(page.getByRole('heading', { name: /THÊM PHIẾU THU\/CHI/i })).toBeVisible();
+  return auth;
 }
 
 /** Bắt apikey + token user hiện hành từ một request thật của app tới PostgREST. */
@@ -61,11 +64,11 @@ test('thu-tien-coc-tu-duyet-ngay', async ({ page }) => {
   const name = `E2E thu coc ${Date.now()}`;
 
   await login(page, 'chunha');
-  await openVoucherForm(page);
+  const auth = await openVoucherForm(page);
   await page.getByRole('combobox', { name: 'Tòa nhà *' }).click();
-  await page.getByRole('option', { name: 'Tòa DEMO B' }).click();
+  await page.getByRole('option', { name: 'DEMO Toà B' }).click();
   await page.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
-  await page.getByRole('option').first().click();
+  await page.getByRole('option', {name: 'DEMO Quỹ tiền mặt'}).click();
   await page.getByRole('textbox', { name: /Tên phiếu thu/i }).fill(name);
 
   await page.getByRole('button', { name: 'Thêm hạng mục' }).click();
@@ -73,33 +76,63 @@ test('thu-tien-coc-tu-duyet-ngay', async ({ page }) => {
   await page.getByRole('button', { name: 'Xác nhận' }).click();
   // Phiếu có hạng mục Tiền cọc bắt buộc chọn phòng (07/10/2026, depositRoomRule.ts).
   await page.getByRole('combobox', { name: 'Phòng *' }).click();
-  await page.getByRole('option').filter({ hasNotText: 'Không chọn' }).first().click();
+  const roomId = process.env.FLEET_CI_ROOM_ID;
+  expect(roomId, 'Chỉ dùng phòng do runner TEST tạo riêng').toBeTruthy();
+  await page.getByRole('option', {name: 'E2E-fin-' + roomId, exact:true}).click();
+  await expect(page.getByText('Phiếu này mở lượt giữ chỗ mới.',{exact:false})).toBeVisible();
+  await page.getByRole('textbox', {name:'Người gửi'}).fill('Người gửi DEMO');
+  await page.getByRole('button', {name:'Sau ngày phiếu 4 ngày'}).click();
   await page.getByRole('textbox', { name: 'Số tiền' }).first().fill('1000000');
 
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => CANONICAL.test(r.url()) && r.status() === 200, { timeout: 30_000 }),
+    page.waitForResponse((r) => CANONICAL.test(r.url()) && r.request().method() === 'POST', { timeout: 30_000 }),
     page.getByRole('button', { name: /^Lưu$/ }).last().click(),
   ]);
-  const row = (await resp.json()) as { approval_status?: string };
-  expect(row.approval_status, 'phiếu thu cọc phải tự duyệt ngay').toBe('APPROVED');
-  expect(errs, `console: ${errs.join(' | ')}`).toEqual([]);
+  expect(resp.status(), 'Phiếu cọc phải đi qua create_deposit_income_v1').toBe(200);
+  const row = (await resp.json()) as {id:string; approval_status: string; reservation_id: string};
+  expect(row.id).toBeTruthy();
+  try {
+    expect(row.approval_status, 'phiếu thu cọc phải tự duyệt ngay').toBe('APPROVED');
+    expect(row.reservation_id, 'phải mở một lượt giữ chỗ').toBeTruthy();
+    expect(errs, `console: ${errs.join(' | ')}`).toEqual([]);
+  } finally {
+    const cleanup = await fetch(auth.base + '/rest/v1/rpc/cancel_income_voucher_v1', {
+      method:'POST',headers:{apikey:auth.apikey, Authorization:auth.auth, 'Content-Profile':'public', 'Content-Type':'application/json'},
+      body: JSON.stringify({p_voucher:row.id,p_reason:'E2E cleanup voucher'}),
+    });
+    expect(cleanup.status, 'Huỷ phiếu thu cọc do chính tài khoản TEST tạo').toBe(200);
+    expect((await cleanup.json()).id).toBe(row.id);
+    // The room fixture also verifies the room is free and all posting lines net to zero.
+  }
 });
 
-// Danh mục chi chuẩn 03/10/2026 (migration 20261003151606): chỉ superadmin + chủ công ty tạo/sửa/xoá hạng
-// mục (policy RESTRICTIVE income_expense_types_editor_*). demo.chunha KHÔNG phải chủ công ty của org DEMO
-// (đo trên TEST 03/10) ⇒ tạo hạng mục phải bị từ chối. Phần "hạng mục mới được gắn tổ chức" (trigger
-// trg_autofill_org) không còn kiểm được bằng tài khoản DEMO — kiểm ở bộ thử RLS trên TEST bằng chủ công ty.
+// Phiên quản lý là nhân viên. Chủ tổ chức được phép tạo hạng mục.
 test('quan-ly-khong-tao-duoc-hang-muc-va-chi-duoi-nguong-tu-duyet', async ({ page }) => {
   const stamp = Date.now();
   const typeName = `E2E phao bom ${stamp}`;
+  let cashbook = '';
+  let balanceBefore = NaN;
   let typeId: string | null = null;
   let voucherId: string | null = null;
 
-  await login(page, 'chunha');
+  await login(page, 'quanly');
   const nav = page.goto('/income-expense');
   const auth = await captureSupabaseAuth(page);
   await nav;
 
+  async function rpc(fn:string,body:unknown) {
+    const response = await fetch(auth.base+'/rest/v1/rpc/'+fn, {
+      method:'POST',headers:jsonHeaders(auth),body:JSON.stringify(body),
+    });
+    expect(response.ok,fn+' HTTP '+response.status).toBe(true);
+    return response.status === 204 ? null : response.json();
+  }
+  async function balance() {
+    const books = await rpc('list_cashbooks_with_balance_v2',{}) as {id:string;current_amount:number|string}[];
+    const value = Number(books.find(book=>book.id===cashbook)?.current_amount);
+    expect(Number.isFinite(value)).toBe(true);
+    return value;
+  }
   try {
     // ĐÚNG payload useCreateIncomeExpenseType gửi — KHÔNG có organization_id.
     const created = await fetch(`${auth.base}/rest/v1/income_expense_types`, {
@@ -122,7 +155,7 @@ test('quan-ly-khong-tao-duoc-hang-muc-va-chi-duoi-nguong-tu-duyet', async ({ pag
 
     const [b] = await sbGet(
       auth,
-      'buildings?select=id,organization_id&name=eq.T%C3%B2a%20DEMO%20A&limit=1',
+      'buildings?select=id,organization_id&name=eq.DEMO%20To%C3%A0%20A&limit=1',
     );
     // Hạng mục chi có sẵn mà quản lý được chọn tay (ô chọn Thu chi lọc y như vậy).
     const [t] = await sbGet(
@@ -133,13 +166,15 @@ test('quan-ly-khong-tao-duoc-hang-muc-va-chi-duoi-nguong-tu-duyet', async ({ pag
     );
     expect(t, 'DEMO phải có hạng mục chi lập tay được').toBeTruthy();
 
-    // Sổ quỹ nào cũng được, miễn thuộc org DEMO và chunha đọc được qua RLS.
+    // Sổ quỹ nào cũng được, miễn thuộc org DEMO và quản lý đọc được qua RLS.
     const [acc] = await sbGet(
       auth,
-      `accounts?select=id&organization_id=eq.${b.organization_id}&deleted_at=is.null&limit=1`,
+      `accounts?select=id&organization_id=eq.${b.organization_id}&deleted_at=is.null&name=eq.DEMO%20Qu%E1%BB%B9%20ti%E1%BB%81n%20m%E1%BA%B7t&limit=1`,
     );
-    expect(acc, 'DEMO phải có ít nhất một sổ quỹ chunha đọc được').toBeTruthy();
-    const today = new Date().toISOString().slice(0, 10);
+    expect(acc, 'DEMO phải có ít nhất một sổ quỹ quản lý đọc được').toBeTruthy();
+    cashbook = acc.id;
+    balanceBefore = await balance();
+    const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());
     const r = await fetch(`${auth.base}/rest/v1/rpc/create_income_expense_v1`, {
       method: 'POST',
       headers: jsonHeaders(auth),
@@ -177,19 +212,32 @@ test('quan-ly-khong-tao-duoc-hang-muc-va-chi-duoi-nguong-tu-duyet', async ({ pag
     voucherId = v.id;
     expect(v.approval_status, 'phiếu chi dưới ngưỡng phải tự duyệt').toBe('APPROVED');
   } finally {
-    // Fixture tự dọn (best-effort — RLS có thể chặn xoá, khi đó dọn tay ở DEMO).
     if (voucherId) {
-      await fetch(`${auth.base}/rest/v1/rpc/cancel_income_expense_v1`, {
-        method: 'POST',
-        headers: jsonHeaders(auth),
-        body: JSON.stringify({ p_voucher_id: voucherId, p_reason: 'E2E cleanup' }),
-      }).catch(() => {});
+      const status = async () => (await sbGet(auth,'income_expenses?select=approval_status,posting_status,account_id&id=eq.'+voucherId))[0];
+      const before = await status();
+      expect(before.account_id).toBe(cashbook);
+      if (before.posting_status === 'POSTED') {
+        const reversal = await rpc('reverse_posted_income_expense_v2',{
+          p_voucher:voucherId,p_cashbook:cashbook,
+          p_posted_on:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),
+          p_reason:'E2E cleanup expense',p_idempotency_key:crypto.randomUUID(),
+        });
+        expect(reversal).toMatchObject({voucherId,postingStatus:'REVERSED'});
+      }
+      if (before.approval_status === 'UNAPPROVED') {
+        await rpc('cancel_income_expense_v1',{p_voucher_id:voucherId,p_reason:'E2E cleanup expense'});
+      } else {
+        await rpc('ie_compat_cancel_v2',{p_ids:[voucherId],p_reason:'E2E cleanup expense'});
+      }
+      expect((await status()).approval_status).toBe('CANCELLED');
+      await expect.poll(balance).toBe(balanceBefore);
     }
     if (typeId) {
-      await fetch(`${auth.base}/rest/v1/income_expense_types?id=eq.${typeId}`, {
+      const removed = await fetch(`${auth.base}/rest/v1/income_expense_types?id=eq.${typeId}`, {
         method: 'DELETE',
         headers: jsonHeaders(auth),
-      }).catch(() => {});
+      });
+      expect(removed.ok).toBe(true);
     }
   }
 });

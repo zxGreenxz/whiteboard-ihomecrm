@@ -34,7 +34,7 @@
 // Exit: 0 khớp · 1 lệch · 2 lỗi · 3 inconclusive (thiếu >1000 dòng để chứng minh).
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
-import { docVault } from './lib/vault.mjs';
+import { docVault, layPat } from './lib/vault.mjs';
 
 import { dinhDangTien, GHI_CHU_CI, laLogCongKhai } from './lib/che-so-lieu-ci.mjs';
 
@@ -55,7 +55,7 @@ const env = readRel('../.env');
 const pick = (src, re) => (src.match(re)?.[1] ?? '').trim();
 
 // PAT (Management API) — env trước, rồi CLAUDE.local.md
-const pat = process.env.SUPABASE_PAT || local.match(/sbp_[a-f0-9]+/)?.[0] || '';
+const pat = layPat({ bien: ['SUPABASE_PAT'] });
 if (!pat) {
   console.error('Không tìm thấy Supabase PAT (SUPABASE_PAT hoặc CLAUDE.local.md).');
   process.exit(2);

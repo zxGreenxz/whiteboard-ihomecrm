@@ -75,7 +75,12 @@ describe("external-controls CLI evidence", () => {
             secret_scanning_push_protection: { status: 'enabled' },
           } } : {}),
         });
-        if (url === API + '/rules/branches/main' || url === API + '/rules/branches/production') return reply(200, rules);
+        if (url === API + '/rules/branches/main') return reply(200, rules);
+        if (url === API + '/rules/branches/production') return reply(200, [
+          ...rules.slice(0, 2),
+          { type: 'required_status_checks', ruleset_id: 7,
+            parameters: { required_status_checks: [{ context: 'ihomecrm-main-verified', integration_id: 15368 }] } },
+        ]);
         if (url === API + '/rulesets/7') return reply(200, authed ? { id: 7, bypass_actors: [] } : { id: 7 });
         if (url === API + '/branches/main/protection' || url === API + '/branches/production/protection') {
           return authed ? reply(404, { message: 'Branch not protected' }) : reply(401, { message: 'Requires authentication' });
@@ -172,21 +177,20 @@ describe("external-controls CLI evidence", () => {
     assert.equal(c.githubRepoVisibility.status, "checked");
     assert.equal(c.githubSecretScanning.status, UNVERIFIED);
     assert.equal(c.githubBranchMain.status, "present");
-    assert.equal(c.githubBranchProduction.status, "present");
+    assert.equal(c.githubBranchProduction.status, UNVERIFIED);
     assert.equal(c.githubBranchMain.classicProtection, "absent");
     assert.equal(c.githubBranchMain.bypassActors, undefined);
     assert.match(c.githubBranchMain.note, /bypass_actors không đọc được/);
     assert.match(result.stdout, /chưa xác minh/);
   });
 
-  it("an admin and a read-only measurement of the same settings do not drift on bypass visibility", (t) => {
+  it("an anonymous measurement cannot attest to production bypasses", (t) => {
     const f = fixture(t);
     const anon = f.runAnon("--write", "--output", f.freshOutput);
     assert.equal(anon.status, 0, anon.stderr);
     const readOnly = JSON.parse(readFileSync(f.freshOutput, "utf8"));
-    for (const k of ["githubBranchMain", "githubBranchProduction"]) {
-      assert.deepEqual(locPhanOnDinh(readOnly).controls[k], locPhanOnDinh(f.baseline).controls[k]);
-    }
+    assert.deepEqual(locPhanOnDinh(readOnly).controls.githubBranchMain, locPhanOnDinh(f.baseline).controls.githubBranchMain);
+    assert.equal(readOnly.controls.githubBranchProduction.status, UNVERIFIED);
   });
 
   for (const original of ["missing", "malformed"]) {
@@ -403,12 +407,23 @@ describe("danhGiaNhanh — ruleset phải chặn CẢ xoá lẫn force-push", ()
   const rule = (type, extra = {}) => ({ type, ruleset_id: 9, ...extra });
   const absent = { status: "absent" };
 
-  it("deletion + non_fast_forward, no bypass ⇒ present; missing required checks points at the known gap", () => {
+  it("production cannot rely on history protection alone", () => {
     const r = danhGiaNhanh("production", ok([rule("deletion"), rule("non_fast_forward")]), absent, { 9: [] });
-    assert.equal(r.status, "present");
+    assert.equal(r.status, "hollow");
     assert.deepEqual(r.requiredChecks, []);
     assert.deepEqual(r.rulesetIds, [9]);
-    assert.match(r.note, /required-checks-khong-cuong-che-duoc/);
+    assert.match(r.note, /ihomecrm-main-verified/);
+  });
+
+  it("rejects a PR check, an unpinned app, unreadable bypass actors or an exception", () => {
+    const production = (context, integration_id, actors = {9:[]}) => danhGiaNhanh("production",
+      ok([rule("deletion"),rule("non_fast_forward"),rule("required_status_checks",
+        {parameters:{required_status_checks:[{context,integration_id}]}})]),absent,actors).status;
+    assert.equal(production("gate-aggregate",15368), "hollow");
+    assert.equal(production("ihomecrm-main-verified",null), "hollow");
+    assert.equal(production("ihomecrm-main-verified",15368,{}), "unverified");
+    assert.equal(production("ihomecrm-main-verified",15368,{9:[{bypass_mode:'pull_request'}]}), "hollow");
+    assert.equal(production("ihomecrm-main-verified",15368), "present");
   });
 
   for (const only of ["deletion", "non_fast_forward"]) {
@@ -480,7 +495,10 @@ describe("readBranchControl — đọc đúng nhánh và ruleset", () => {
     const r = await readBranchControl("production", async (path) => {
       seen.push(path);
       if (path.endsWith("/rules/branches/production")) {
-        return ok([{ type: "deletion", ruleset_id: 3 }, { type: "non_fast_forward", ruleset_id: 3 }]);
+        return ok([{ type: "deletion", ruleset_id: 3 }, { type: "non_fast_forward", ruleset_id: 3 },
+          { type: "required_status_checks", ruleset_id: 3, parameters: {
+            required_status_checks: [{ context: "ihomecrm-main-verified", integration_id: 15368 }],
+          } }]);
       }
       if (path.endsWith("/branches/production/protection")) return { ok: false, reason: "not-found" };
       if (path.endsWith("/rulesets/3")) return ok({ id: 3, bypass_actors: [] });

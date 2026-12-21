@@ -1,3 +1,4 @@
+import type { QueryData } from '@supabase/supabase-js';
 import { previousDebtSourceTotal } from '@/lib/previousDebtSourceTotal';
 import {reconcileResidenceMembers} from '@/lib/customerResidenceHistory';
 import {matchesContractMoneyReceipt} from '@/lib/contractMoneyReceipt';
@@ -125,6 +126,9 @@ const CONTRACT_DIALOG_SELECT = `
   )
 `;
 
+const dialogContracts = () => supabase.from("contracts").select(CONTRACT_DIALOG_SELECT);
+export type ContractDialogRow = QueryData<ReturnType<typeof dialogContracts>>[number];
+
 export const useContracts = (opts?: {
   statuses?: ContractStatus[];
   // enabled: cho dialog mounted-sẵn-nhưng-đóng gate fetch (vd GenerateInvoiceDialog)
@@ -136,17 +140,15 @@ export const useContracts = (opts?: {
     queryKey: opts?.statuses?.length
       ? ["contracts", { statuses: opts.statuses }]
       : ["contracts"],
-    queryFn: async (): Promise<ContractWithRelations[]> => {
+    queryFn: async (): Promise<ContractDialogRow[]> => {
       const user = await getSessionUser();
       if (!user) throw new Error("Not authenticated");
 
       // PAGED: org thật tiến sát trần 1000 HĐ ACTIVE — không phân trang là
       // GenerateInvoiceDialog sinh THIẾU hoá đơn âm thầm (bug cap-1000).
-      const data = await fetchAllRows<ContractWithRelations>(
+      const data = await fetchAllRows<ContractDialogRow>(
         (from, to) => {
-          let query = supabase
-            .from("contracts")
-            .select(CONTRACT_DIALOG_SELECT)
+          let query = dialogContracts()
             .is("deleted_at", null);
 
           if (opts?.statuses?.length) {
@@ -496,9 +498,7 @@ export const useContract = (id?: string) => {
         throw error;
       }
 
-      // Xem ghi chú ở useContractsPaged: khẳng định hẹp sau khi select đã được
-      // kiểm kiểu, không phải ép mù cả câu lệnh.
-      return data as unknown as ContractWithRelations;
+      return data;
     },
     enabled: !!id,
   });
@@ -665,7 +665,7 @@ export const useUpdateContract = () => {
       if (error?.code === "PGRST116") throw { code: "PT409", message: "Hợp đồng đã thay đổi hoặc không còn hiển thị. Đóng và mở lại trước khi lưu." };
       if (error) throw error;
       if(!data||data.id!==id||!sameContractFields(data as unknown as Record<string,unknown>,updates))throw new TypeError('Chưa xác nhận được đúng hợp đồng và thông tin vừa cập nhật.');
-      return data as unknown as Contract;
+      return data;
     },
     onSuccess: (data, vars) => {
       queryClient.invalidateQueries({ queryKey: ["contracts"] });

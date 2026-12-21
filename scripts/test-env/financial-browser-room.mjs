@@ -7,9 +7,13 @@ import { METER_DEMO_ORG, METER_TEST_REF as testRef } from './meter-capture-fixtu
 
 import { withContractFinanceOrganization } from './financial-contract-organization.mjs';
 
+const depositScopes = new Map([
+  ['ie-income-auto-approve.spec.ts', 'DEMO Toà B'],
+  ['ie-deposit-all-buildings.spec.ts', 'DEMO Toà D'],
+]);
 const revisionSpec = 'sua-phieu-dot-1.spec.ts';
 export const financialRoomSpecs = new Set([
-  revisionSpec, 'commission-voucher-per-section.spec.ts',
+  ...depositScopes.keys(), revisionSpec, 'commission-voucher-per-section.spec.ts',
   'contract-create-linked-deposit.spec.ts', 'contract-create-then-commission.spec.ts',
 ]);
 
@@ -30,6 +34,12 @@ export async function withFinancialBrowserRoom(options, spec, run) {
       {...options, env: {...options.env,...variables}}, spec, ids => run({...variables,...ids})
     ));
   }
+  if (spec === 'ie-deposit-all-buildings.spec.ts') {
+    const {env} = options;
+    assert.ok(env.FLEET_USER_ID_QUANLY2);
+    return runRoom({...options,env:{...env,FLEET_USER_ID_DEPOSIT_MAKER:env.FLEET_USER_ID_QUANLY2,
+      FLEET_EMAIL_DEPOSIT_MAKER:env.FLEET_EMAIL_QUANLY2,FLEET_PASS_DEPOSIT_MAKER:env.FLEET_PASS_QUANLY2}},spec,run);
+  }
   return runRoom(options, spec, run);
 }
 
@@ -48,7 +58,8 @@ async function runRoom({ context, lease, env }, spec, run) {
     FROM public.buildings b JOIN public.organizations o ON o.id=b.organization_id AND o.is_demo
     JOIN public.organization_memberships m ON m.organization_id=o.id
     WHERE o.id=${lit(demo)} AND m.user_id=${lit(actor)} AND m.member_type='OWNER' AND m.status='ACTIVE'
-      AND b.deleted_at IS NULL AND NOT coalesce(b.is_virtual,false) ORDER BY b.id LIMIT 1`);
+      AND b.deleted_at IS NULL AND NOT coalesce(b.is_virtual,false)
+      ${depositScopes.has(spec) ? 'AND b.name='+lit(depositScopes.get(spec)) : ''} ORDER BY b.id LIMIT 1`);
   assert.ok(scope, 'The disposable owner needs a DEMO building on TEST');
   const room = randomUUID(), voucher = randomUUID(), marker = 'E2E-fin-' + room;
   const owner = Symbol(marker), writeState = { uncertain: false };
@@ -92,7 +103,7 @@ async function runRoom({ context, lease, env }, spec, run) {
           (created_at >= (SELECT created_at FROM public.rooms WHERE id=${sqlRoom})) AS made_for_room,
           greatest(start_date,public.org_today_v1(organization_id))::text AS move_out
           FROM public.contracts WHERE room_id=${sqlRoom} AND deleted_at IS NULL`);
-        assert.ok((spec !== revisionSpec || contracts.length === 0) && contracts.length <= 1 && contracts.every(c => c.organization_id === demo && c.made_for_room),
+        assert.ok(((spec !== revisionSpec && !depositScopes.has(spec)) || contracts.length === 0) && contracts.length <= 1 && contracts.every(c => c.organization_id === demo && c.made_for_room),
           'Unexpected contract in the disposable room');
         if (privateTenant) {
           const [tenant] = psqlJson(test, `SELECT slug,is_demo,created_by FROM public.organizations WHERE id=${sqlOrg}`);
@@ -160,7 +171,13 @@ async function runRoom({ context, lease, env }, spec, run) {
           END $retire$;`);
         }
         psql(test, `DO $cleanup$ BEGIN
-          IF (${unsafeCommission}) OR EXISTS(SELECT FROM public.contracts WHERE room_id=${sqlRoom} AND deleted_at IS NULL AND status IN ('ACTIVE','EXTENDED'))
+          IF (${unsafeCommission})
+            OR (${depositScopes.has(spec) ? 'true' : 'false'} AND (
+              EXISTS(SELECT FROM public.rooms WHERE id=${sqlRoom} AND status IS DISTINCT FROM 'AVAILABLE')
+              OR EXISTS(SELECT FROM public.income_expenses v JOIN public.income_expense_postings p ON p.voucher_id=v.id
+                JOIN public.income_expense_posting_lines l ON l.posting_id=p.id WHERE v.room_id=${sqlRoom}
+                GROUP BY v.id,l.account_id HAVING sum(l.signed_amount)<>0)))
+            OR EXISTS(SELECT FROM public.contracts WHERE room_id=${sqlRoom} AND deleted_at IS NULL AND status IN ('ACTIVE','EXTENDED'))
             OR EXISTS(SELECT FROM public.income_expenses WHERE (room_id=${sqlRoom}
               OR contract_id IN (SELECT id FROM public.contracts WHERE room_id=${sqlRoom}))
               AND deleted_at IS NULL AND (approval_status='UNAPPROVED' OR (approval_status='APPROVED' AND contract_id IS NULL)))

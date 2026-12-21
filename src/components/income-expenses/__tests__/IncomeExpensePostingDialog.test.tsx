@@ -114,6 +114,7 @@ const lenhGhiAnh = () =>
   H.goiMayChu.mock.calls.filter(([fn]) => fn === 'annotate_income_expense_v1');
 
 function Khung({
+  choDuyet = true,
   giuKhiDong = false,
   loai = 'EXPENSE',
   che = 'POST_APPROVED',
@@ -122,6 +123,7 @@ function Khung({
   khoaSo = false,
 }: {
   giuKhiDong?: boolean;
+  choDuyet?: boolean;
   hoaHong?: boolean;
   /** Phiếu chi theo sổ tổng: chỉ chi từ đúng sổ lúc lập. */
   khoaSo?: boolean;
@@ -151,7 +153,7 @@ function Khung({
       onOpenChange={setMo}
       mode={che}
       voucher={phieu}
-      capability={{ isCustodian: true, canApprove: che === 'APPROVE_AND_POST' }}
+      capability={{ isCustodian: true, canApprove: choDuyet && che === 'APPROVE_AND_POST' }}
       cashbookOptions={[{ id: SO, name: 'Tiền mặt Hiệp' }]}
       expectedExecutionRevision={0}
       expectedApprovalVersion={2}
@@ -803,6 +805,20 @@ describe('tải ảnh nhanh và chịu mạng chập chờn', () => {
     await waitFor(() => expect(H.ghiSo).toHaveBeenCalledTimes(1));
     expect(lenhGhiAnh()).toHaveLength(0);
     expect(H.ghiSo.mock.calls[0][0].evidenceIds).toEqual([EV_CU]);
+  });
+
+  it('mất quyền duyệt lúc chờ tải ảnh thì không ghi ảnh và không ghi tiền', async () => {
+    const tai = taiCho();
+    const { rerender } = render(<Khung che="APPROVE_AND_POST" />);
+    chon();
+    await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt và Chi' }));
+    await screen.findByRole('button', { name: 'Đang chờ ảnh tải xong...' });
+    rerender(<Khung che="APPROVE_AND_POST" choDuyet={false} />);
+    await act(async () => { tai.xong(); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Đang chờ ảnh tải xong...' })).toBeNull());
+    expect(lenhGhiAnh()).toHaveLength(0);
+    expect(H.ghiSo).not.toHaveBeenCalled();
   });
 
   it('đã bấm Chi, đang chờ ảnh: ô Ngày / Sổ quỹ KHOÁ — tiền đi đúng sổ lúc bấm, không đổi được giữa chừng', async () => {

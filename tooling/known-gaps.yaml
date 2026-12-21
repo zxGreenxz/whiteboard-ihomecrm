@@ -3,64 +3,6 @@
 
 schemaVersion: 1
 gaps:
-  - id: required-checks-khong-cuong-che-duoc
-    where: GitHub repository ruleset `bao-ve-main-production` (nhánh `main` và `production`)
-    expires_at: 2026-11-30
-    why: >
-      Tiền đề cũ ("repo private trên GitHub Free nên không có branch protection") đã HẾT
-      ĐÚNG: repo public từ 07/10/2026 (cố ý, để có phút Actions miễn phí), và repo public
-      dùng được ruleset ở gói Free. Từ 07/10/2026 một ruleset active chặn XOÁ nhánh và
-      FORCE-PUSH (deletion + non_fast_forward) trên cả `main` lẫn `production`, không có
-      bypass actor — `check-external-controls.mjs` đo được ở `githubBranchMain` /
-      `githubBranchProduction` (status present).
-
-      Còn THIẾU đúng một thứ: required status check. Chưa bật vì hai tương tác chưa đo:
-      (a) lượt PR trên CÙNG SHA cũng báo check `gate-aggregate`, nên một required check theo
-          tên có thể được thoả bởi lượt PR thay vì lượt push của chính nhánh đó;
-      (b) push thẳng vào `main` (Contract §3: `git push origin HEAD:main` sau kiểm ancestor)
-          không thể thoả required check — check chỉ có SAU khi commit đã lên nhánh, nên
-          bật trên `main` là chặn luôn đường tích hợp đang dùng.
-      Nghĩa là các cửa chặn vẫn kêu SAU KHI push với nội dung commit, chỉ việc xoá/ghi đè
-      lịch sử là bị chặn lúc push.
-
-      BIỆN PHÁP THAY THẾ ĐANG CHẠY (11/08/2026), và nó có thật chứ không phải lời hứa:
-      (1) job `production-promotion` chạy trên MỌI push vào nhánh `production`;
-      (2) `scripts/check-production-promotion.mjs` — commit chỉ tồn tại trên production
-          (chưa từng qua CI của main) làm job đỏ;
-      (3) `scripts/promote-to-production.mjs` — đọc kết luận CI ở mức BƯỚC. Đo 15/09/2026:
-          repo hiện KHÔNG còn `continue-on-error` nào, nên đây không phải mô tả hiện trạng
-          mà là lớp phòng thân — nếu sau này có ai thêm một cái, job vẫn success và trang
-          Checks vẫn xanh, nhưng promote vẫn bị chặn; thiếu token thì exit 3 chứ không phải xanh.
-      Kêu sau vẫn hơn không biết: nó biến một sự kiện vô hình thành một dòng đỏ có người đọc.
-    exit_condition: >
-      Đo tương tác (a) và (b) trên một nhánh thử, rồi QUYẾT ĐỊNH ghi lại: bật một required
-      status check trên `production` (nhánh chỉ nhận fast-forward từ promote, nên không
-      vướng (b)) mà lượt PR cùng SHA không thoả hộ được; `main` giữ không có required check
-      nếu đường push thẳng vẫn là quy trình. Đóng khi `check-external-controls.mjs` ghi
-      `requiredChecks` không rỗng cho `githubBranchProduction` và bằng chứng commit kèm
-      lần promote thật đi qua check đó — KHÔNG đóng chỉ vì đã có biện pháp thay thế.
-
-  - id: baseline-schema-khong-trong-repo
-    where: supabase/baseline/ · chưa có bản ghi restore vào Supabase project THẬT
-    expires_at: 2026-11-30
-    why: >
-      CẬP NHẬT 13/08/2026 — nửa đầu của gap này ĐÃ ĐÓNG: schema.sql (5.6MB, sha256 ghim
-      trong manifest) đã COMMIT vào repo, vì workflow Migration Restore Drill chạy trên
-      checkout sạch của CI cần đúng file đó và đã đỏ 7/7 lần chạy kể từ khi ra đời vì
-      thiếu nó. Fresh clone giờ tự diễn tập được; drill chạy trọn 3 bước trong CI
-      (restore 439/439 bảng · forward lane 0 lệch sổ kỳ vọng · kiểm bảo mật sạch — đo
-      local Docker postgres:17.6 trước khi push).
-
-      Phần CÒN LẠI của gap: mọi diễn tập tới nay đều trên PostgreSQL TRẦN + platform-shim
-      (giả lập role/default privileges của Supabase). CHƯA lần nào restore vào một Supabase
-      project thật — auth/storage/realtime schema thật có thể hành xử khác shim, và đó là
-      môi trường duy nhất giống hoàn cảnh khôi phục thật.
-    exit_condition: >
-      Restore baseline vào một Supabase project THẬT, ghi kết quả vào manifest.restoreDrill
-      (bảng/hàm/policy khớp counts), rồi hoặc (a) dựng job migration-forward-gates với
-      credential trong secret, hoặc (b) ghi rõ ở đây rằng CI công khai cố ý không có đường đó
-      và diễn tập chạy tay theo lịch. Đóng khi có bản ghi restore thành công trên Supabase.
-
   - id: pitr-disabled-accepted-risk
     loai: chap-nhan-vinh-vien
     where: Supabase project tryymsxyyckgbrmmvozx
@@ -75,20 +17,6 @@ gaps:
     exit_condition: >
       Bật PITR khi quy mô tiền/rủi ro đủ lớn để 100 USD/tháng là rẻ; hoặc rà lại sau 6 tháng
       xem RPO 24 giờ còn chấp nhận được không.
-
-  - id: contract-type-handwritten-drift
-    where: src/hooks/useContracts.ts (2 chỗ `as unknown as ContractWithRelations`)
-    expires_at: 2026-11-30
-    why: >
-      ContractWithRelations là kiểu VIẾT TAY, không khớp hình dạng thật DB trả: một số cột
-      nullable ở DB được khai không-null, và quan hệ lồng biểu diễn khác. Ratchet any-cast đã
-      về 0 (07/08/2026) và hai chỗ còn lại là khẳng định HẸP, khác hẳn `(supabase as any)` cũ:
-      chuỗi select nay là hằng LITERAL nên tên bảng/cột được kiểm kiểu thật, chỉ hình dạng
-      cuối cùng là lời khai. Phần chưa che: nếu DB đổi một cột thành nullable, hai chỗ này
-      không đỏ.
-    exit_condition: >
-      Hoà giải ContractWithRelations với kiểu sinh từ types.ts — hoặc bỏ hẳn kiểu viết tay và
-      dùng kiểu suy ra từ select. Là một lượt riêng vì đụng nhiều consumer của kiểu đó.
 
   - id: e2e-copilot-khong-co-trace
     where: .e2e-fleet/ · mọi workflow tải Playwright report/trace lên artifact
@@ -164,25 +92,6 @@ gaps:
       lại để tự chữa) VÀ `v_sunday` có trần tường minh, kèm bài so ngang khẳng định mọi kỳ
       đã chốt cho ra đúng con số cũ. Không đóng chỉ vì "chưa thấy ai kêu chậm".
 
-  - id: e2e-fleet-coc-bat-buoc-phong-chua-chay
-    where: >
-      .e2e-fleet/specs/ie-income-auto-approve · income-voucher-cancel · ie-deposit-all-buildings ·
-      finance-v2 · finance-v2-mobile-cancel · income-cancel-permission-matrix ·
-      chung-tu-la-anh-dinh-kem (.spec.ts)
-    expires_at: 2026-11-30
-    why: >
-      Commit 0aeabb0c (07/10/2026) sửa 7 spec fleet theo luật "phiếu có hạng mục cọc phải chọn
-      phòng" (migration 20261006173923): chọn phòng sau khi thêm Tiền cọc; và khi gọi API với
-      p_room_id null thì tra hạng mục thu kèm is_deposit=is.false. Các spec này CHƯA CHẠY: fixture
-      DEMO của chúng đã cũ từ trước (toà "Tòa DEMO A/B", "Chung (Demo)" không còn; org DEMO hiện có
-      "DEMO Toà A–D"), và phần fleet chưa có job CI. Vì vậy gate-aggregate của 7fa02604 đỏ với
-      "Unverifiable required obligation: e2e-fleet", dù cả 10 job kiểm đều xanh (run 37558040395,
-      lần 2). Chủ dự án chọn phát hành qua commit kế tiếp và ghi khoảng trống này, thay vì chờ
-      dựng lại fixture.
-    exit_condition: >
-      Dựng lại fixture DEMO (hoặc đổi spec sang toà DEMO đang có), chạy 7 spec trên preview đúng
-      commit bằng vai thật, đính bằng chứng; spec nào đỏ thì sửa. Chỉ đóng khi có lượt chạy xanh,
-      không đóng chỉ vì code đã lên production.
   - id: xoa-tam-tru-chua-co-luot-nop-that
     where: >
       extensions/tam-tru/{submit-watch.js,panel.js,background.js} · src/hooks/useTamTruKetQuaSync.ts ·
@@ -267,53 +176,6 @@ gaps:
       self-push, có test PGlite/vitest; worker Zalo ghi thông báo qua RPC (push_state QUEUED theo cổng)
       hoặc gửi kèm idempotencyKey và hỏi giờ yên, có test worker — hoặc chủ dự án ghi quyết định giữ
       nguyên kèm lý do.
-  - id: hermes-pham-vi-toa-chua-giao-web
-    where: >
-      supabase/migrations/20261017023242_hermes_scope_buildings_v1.sql (hermes_scope_buildings_v1('rooms.view'):
-      hermes_sale_listing_rooms_v1 :273, hermes_room_scope_map_v1, lựa chọn toà của kết nối) ·
-      infra/hermes-broker/supabase-durable-auth-adapter.mjs:44-49 (toà của crm_auth_context) ·
-      supabase/migrations/20261015130000_hermes_review_fixes_v1.sql:71-72 (hermes_task_follow_grant_v1) ·
-      capabilities/guard hành động (hermes_task_input_guard_v1, hermes_expense_capabilities_v1, hermes_room_pass_capabilities_v1)
-    expires_at: 2026-11-30
-    why: >
-      20261021170452 (PR #261, CHƯA áp) giao phạm vi toà của các đường ĐỌC crm_read_* với tập toà mà RLS web cho người hỏi
-      thấy (buildings.view, app_private.hermes_web_building_ids_v1). Các đường dưới vẫn lấy toà theo riêng khoá
-      (authorized_scope_v3 / authorize_tenant_action_v3), nên với tài khoản có khoá rộng hơn buildings.view (vd. override
-      thành viên phạm vi ORGANIZATION) chúng có thể vượt web:
-      (1) nguồn phòng của crm_available_rooms bản legacy, tin sale, bản đồ phòng và lựa chọn toà của kết nối dùng
-      hermes_scope_buildings_v1('rooms.view') — chỉ vượt khi rooms.view rộng hơn buildings.view (TEST 21/10: không tài khoản
-      nào như vậy);
-      (2) ID toà của crm_auth_context lấy từ hermes_scope_buildings_v1('rooms.view') (tên toà giải bằng danh bạ INVOKER dưới
-      RLS nên tên không lộ);
-      (3) lượt theo dõi việc tạo TRƯỚC khi áp 20261021170452 ở toà web giấu: lượt nhắc (hermes_task_follow_grant_v1) chỉ kiểm
-      authorize_tenant_action_v3('tasks.create'/'tasks.view') nên vẫn báo tiến độ việc đó — ĐÃ CÓ BẢN SỬA trong repo:
-      20261022180351_hermes_task_follow_building_v1 (Công việc Mốc 4, CHƯA áp) thêm điều kiện người giao còn buildings.view ở toà
-      của việc (mất ⇒ permission_lost, lượt nhắc đóng theo dõi); test PGlite task-follow-review-fixes + đột biến. Gỡ (3) khỏi mục
-      này khi file đó đã áp production;
-      (4) capabilities/guard hành động (crm_task_input_options kind=buildings liệt kê toà theo tasks.create, phiếu chi, tin
-      sale) cho thao tác ở toà web giấu.
-      Ghi kèm (hẹp hơn web, không lộ): phiếu của sổ quỹ người hỏi giữ ở toà NGOÀI phạm vi khoá income_expenses.view không hiện
-      trong crm_read_income_expenses (TEST 21/10: một tài khoản Quản lý toà thấy thêm hàng trăm phiếu như vậy trên web, trước
-      và sau PR #261 như nhau); muốn hiện phải nới rào capabilities v2 của connector.
-    exit_condition: >
-      Mỗi đường (1)–(4) giao thêm hermes_web_building_ids_v1, hoặc test PostgreSQL 17 chứng minh không vượt RLS web, kèm phép đo
-      trên TEST như PR #261; với (3) kiểm buildings.view trong hermes_task_follow_grant_v1 (đóng lượt theo dõi khi mất toà);
-      hoặc chủ dự án quyết định chấp nhận từng đường kèm lý do.
-  - id: realtime-nhip-tim-nc-con-trong-publication
-    where: >
-      publication supabase_realtime (bảng public.network_worker_building_status) ·
-      supabase/migrations/20261021170902_realtime_publication_toi_uu.sql (cố ý KHÔNG DROP)
-    expires_at: 2026-12-15
-    why: >
-      Client mới (src/lib/network-center/runtime.ts) đã bỏ nghe bảng nhịp tim worker, nhưng bản client production CŨ mở MỘT
-      kênh network-center-<uid> gồm 5 binding có bảng này. Realtime tạo subscription của cả kênh trong một transaction (đo
-      TEST 22/10: thiếu một bảng ⇒ cả kênh 'Unable to subscribe', callback vẫn SUBSCRIBED) ⇒ DROP trước khi mọi tab cũ tải lại
-      làm Network Center cũ mất HẾT realtime (review chéo RT-CLIENT-1/SQL-LIFE-5). Giữ bảng trong publication thêm một vòng
-      phát hành, chi phí ~6.300 lượt giải mã WAL + kiểm RLS/ngày mà không ai nhận.
-    exit_condition: >
-      Sau khi promote client mới và đo được không còn bundle cũ (vd. realtime.subscription không còn dòng
-      network_worker_building_status trên production), áp một migration riêng ALTER PUBLICATION supabase_realtime DROP TABLE
-      public.network_worker_building_status (idempotent, có selfcheck), sinh lại contracts/surfaces/realtime-surface.json.
   - id: realtime-delete-cong-to-toi-anon
     where: >
       public.meters, public.meter_readings (vào publication ở 20261021170902; anon còn SELECT cấp bảng) ·

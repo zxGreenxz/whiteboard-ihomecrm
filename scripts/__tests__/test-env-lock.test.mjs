@@ -171,6 +171,23 @@ describe('TEST durable run ownership', () => {
     expect(entered).toBe(false);
   });
 
+  it('recovers the four disposable voucher identities only in DEMO', async () => {
+    const dir = await mkdtemp(join(tmpdir(),'voucher-recovery-'));
+    const prefix='demo.ci-fleet-'+randomUUID()+'-';
+    const users=['chunha','ketoan','quanly','quanly2'].map(role=>[prefix+role+'@example.invalid',randomUUID()]);
+    const record={kind:'demo-actors',project:'hzulujxgonszuleqticb',organizationId:'dddd0000-0000-4000-8000-000000000001',users};
+    try {
+      await saveIncompleteBrowserFixture(record,dir);
+      const files=await readdir(dir);
+      expect(JSON.parse(await readFile(join(dir,files[0]),'utf8')).users).toEqual(users.map(([email,userId])=>({email,userId})));
+      for(const bad of [{organizationId:randomUUID()},{users:[[prefix+'deposit_maker@example.invalid',null]]},
+        {users:[['demo.ci-fleet-'+'-'.repeat(36)+'-quanly@example.invalid',null]]}]) {
+        await expect(saveIncompleteBrowserFixture({...record,...bad},dir)).rejects.toThrow('Unexpected synthetic fixture identity');
+      }
+      expect(await readdir(dir)).toEqual(files);
+    } finally { await rm(dir,{recursive:true,force:true}); }
+  });
+
   it('keeps only whitelisted ownership of unfinished fixtures and retains their TEST lock', async () => {
     const output = await mkdtemp(join(tmpdir(),'test-lock-recovery-'));
     const organizationId = '04ee6c99-7395-484b-b72f-3ef0f574dd15';

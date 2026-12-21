@@ -1,3 +1,4 @@
+import { contractDiscountFields } from '@/types/contract';
 import type {ContractRelationSnapshot} from '@/lib/contractRelationReconcile';
 import {loadContractEditJob,type ContractEditJob} from '@/lib/contractEditWorkflow';
 import { useEffect, useState, useMemo, useRef } from "react";
@@ -108,7 +109,7 @@ export function useContractFormState({
     Array.isArray(contract.contract_customers) &&
     contract.contract_customers.every(member => Object.prototype.hasOwnProperty.call(member, 'notes'))
   );
-  const hasPersistedRentSupport = !!contract && (contract.discounts as unknown as { version?: number })?.version === 2;
+  const hasPersistedRentSupport = !!contract && contractDiscountFields(contract?.discounts).version === 2;
   const [readonlySupportSchedule, setReadonlySupportSchedule] = useState<SupportCustomerSchedule | undefined>();
   const hydratedDraftId = useRef<string | null>(null);
   const hydratedContractId = useRef<string | null>(null);
@@ -463,8 +464,8 @@ export function useContractFormState({
         contract_template_id: contract.contract_template_id ?? null,
         invoice_template_id: contract.invoice_template_id ?? null,
         notes: contract.notes ?? "",
-        discount_months: contract.discounts?.months ?? 0,
-        discount_amount_per_month: contract.discounts?.amount_per_month ?? 0,
+        discount_months: contractDiscountFields(contract.discounts).months ?? 0,
+        discount_amount_per_month: contractDiscountFields(contract.discounts).amount_per_month ?? 0,
         deposit_debt_acknowledged:
           (contract as any).deposit_debt_acknowledged ?? false,
         deposit_debt_mode: (contract as any).deposit_debt_mode ?? undefined,

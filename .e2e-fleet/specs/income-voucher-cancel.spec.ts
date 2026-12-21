@@ -80,25 +80,17 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
   await expect(page.getByRole('heading', { name: /THÊM PHIẾU THU\/CHI/i })).toBeVisible();
 
   await page.getByRole('combobox', { name: 'Tòa nhà *' }).click();
-  await page.getByRole('option', { name: 'Tòa DEMO B' }).click();
+  await page.getByRole('option', { name: 'DEMO Toà B' }).click();
   await page.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
   // Phải là sổ THẬT: sổ ảo cho posting_status = NOT_APPLICABLE (đúng thiết kế —
   // không có bút toán tiền mặt), nên chọn bừa option đầu sẽ đo nhầm Đợt B.
-  // Danh sách sổ phụ thuộc possession của từng tài khoản nên không ghim tên cứng;
-  // chỉ loại sổ nội bộ (sổ ảo duy nhất của DEMO: "Cấn trừ thanh lý (nội bộ)").
-  await page
-    .getByRole('option')
-    .filter({ hasNotText: /nội bộ/i })
-    .first()
-    .click();
+  await page.getByRole('option', { name: 'DEMO Quỹ tiền mặt' }).click();
   await page.getByRole('textbox', { name: /Tên phiếu thu/i }).fill(name);
 
   await page.getByRole('button', { name: 'Thêm hạng mục' }).click();
-  await page.getByRole('checkbox', { name: /Tiền cọc/i }).first().click();
+  // Phiếu thu thường để đo ghi sổ và huỷ, tách khỏi hai ca giữ phòng.
+  await page.getByRole('checkbox', { name: /^thu chi khác$/i }).first().click();
   await page.getByRole('button', { name: 'Xác nhận' }).click();
-  // Phiếu có hạng mục Tiền cọc bắt buộc chọn phòng (07/10/2026, depositRoomRule.ts).
-  await page.getByRole('combobox', { name: 'Phòng *' }).click();
-  await page.getByRole('option').filter({ hasNotText: 'Không chọn' }).first().click();
   await page.getByRole('textbox', { name: 'Số tiền' }).first().fill('250000');
 
   const [createResp] = await Promise.all([
@@ -108,6 +100,7 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
   const created = (await createResp.json()) as { id: string; approval_status?: string };
   const voucherId = created.id;
 
+  let cancelled = false;
   try {
     // ── (1) Đợt B: tự duyệt + tự ghi sổ, không phải bấm gì thêm ────────
     expect(created.approval_status, 'phiếu thu phải tự duyệt ngay khi tạo').toBe('APPROVED');
@@ -151,7 +144,7 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
     const [cancelResp] = await Promise.all([
       page.waitForResponse((r) => CANCEL_DOOR.test(r.url()), { timeout: 30_000 }),
       // Nút hành động là nút CUỐI của AlertDialogFooter ("Huỷ phiếu" hoặc
-      // "Huỷ phiếu & trừ khỏi sổ quỹ" tuỳ phiếu đã ghi sổ hay chưa).
+      // "Huỷ phiếu và cập nhật sổ quỹ" tuỳ phiếu đã ghi sổ hay chưa).
       dialog.getByRole('button').last().click(),
     ]);
     expect(
@@ -159,6 +152,8 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
       `cửa huỷ phiếu thu: ${await cancelResp.text()}`,
     ).toBe(200);
 
+    cancelled = true;
+    await expect(page.getByText('Đã huỷ phiếu thu. Số liệu sổ quỹ đã được cập nhật.',{exact:true}).first()).toBeVisible({timeout:15_000});
     // ── (3) Trạng thái thật + bút toán đã triệt tiêu ──────────────────
     const [afterCancel] = await sbGet(
       auth,
@@ -170,12 +165,12 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
     );
     expect(afterCancel.cancellation_kind).toBe('CANCELLED_AFTER_POSTING');
 
-    await expect(page.getByText(/Phi[ếe]u thu đã được HU[ỶY]|đã được HU[ỶY]/i).first()).toBeVisible({
-      timeout: 15_000,
-    });
+
   } finally {
-    // Fixture tự dọn: phiếu đã CANCELLED là trạng thái cuối, không cần xoá thêm.
-    // (Giữ lại để đối soát; org DEMO có nút reset riêng.)
+    if (!cancelled) {
+      const cleanup = await sbRpc(auth,'cancel_income_voucher_v1',{p_voucher:voucherId,p_reason:'E2E cleanup voucher'});
+      expect(cleanup.status).toBe(200);
+    }
   }
 
   // Không chuỗi kỹ thuật nào lọt ra người dùng.
@@ -202,18 +197,18 @@ test('nguoi-khong-phai-nguoi-thu-bi-chan-voi-cau-tieng-viet', async ({ browser }
 
   const [b] = await sbGet(
     authChu,
-    'buildings?select=id,organization_id&name=eq.T%C3%B2a%20DEMO%20A&limit=1',
+    'buildings?select=id,organization_id&name=eq.DEMO%20To%C3%A0%20A&limit=1',
   );
   const [acc] = await sbGet(
     authChu,
-    `accounts?select=id&organization_id=eq.${b.organization_id}&deleted_at=is.null&is_virtual=is.false&limit=1`,
+    `accounts?select=id&organization_id=eq.${b.organization_id}&deleted_at=is.null&is_virtual=is.false&name=eq.DEMO%20Qu%E1%BB%B9%20ti%E1%BB%81n%20m%E1%BA%B7t&limit=1`,
   );
   const [ieType] = await sbGet(
     authChu,
-    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.income&is_deposit=is.false&limit=1`,
+    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.income&is_deposit=is.false&system_only=is.false&is_restricted=is.false&archived_at=is.null&manual_hidden=is.false&internal_transfer=is.false&name=eq.thu%20chi%20kh%C3%A1c&limit=1`,
   );
   const stamp = Date.now();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());
   const made = await sbRpc(authChu, 'create_income_expense_v1', {
     p_type: 'INCOME',
     p_name: `E2E chan nguoi khac ${stamp}`,
@@ -268,10 +263,11 @@ test('nguoi-khong-phai-nguoi-thu-bi-chan-voi-cau-tieng-viet', async ({ browser }
       expect(denied.body, `lỗi rò chuỗi kỹ thuật "${needle}"`).not.toContain(needle);
     }
   } finally {
-    await sbRpc(authChu, 'cancel_income_voucher_v1', {
+    const cleanup = await sbRpc(authChu, 'cancel_income_voucher_v1', {
       p_voucher: voucherId,
       p_reason: 'E2E cleanup fixture',
-    }).catch(() => {});
+    });
+    expect(cleanup.status).toBe(200);
     await ctxKt.close().catch(() => {});
     await ctxChu.close().catch(() => {});
   }

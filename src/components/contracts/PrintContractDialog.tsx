@@ -1,3 +1,4 @@
+import { contractDiscountFields } from '@/types/contract';
 import { useState, useEffect, useMemo } from "react";
 import {
   Dialog,
@@ -49,7 +50,7 @@ export function PrintContractDialog({
   onOpenChange,
   contract,
 }: PrintContractDialogProps) {
-  const needsSupport = (contract?.discounts as unknown as { version?: number })?.version === 2;
+  const needsSupport = contractDiscountFields(contract?.discounts).version === 2;
   const support = useContractRentSupport({ contractIds: contract ? [contract.id] : [], enabled: open && !!contract && needsSupport });
   // For now we surface contract templates (lease_contract). Later this could
   // branch by action — termination/extension/transfer — but the dialog stays
