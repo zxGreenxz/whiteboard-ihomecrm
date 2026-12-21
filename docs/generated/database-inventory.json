@@ -3,8 +3,8 @@
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "serverVersion": "17.6",
-  "capturedAt": "2026-12-20T09:42:56.899Z",
-  "catalogFingerprint": "5cfd1d8aaa8f4b45e3a5e7d1b6daa677b60bcbfb865d1771abc7bfd513fa10c5",
+  "capturedAt": "2026-12-21T01:13:21.779Z",
+  "catalogFingerprint": "f7aa637d290a8d1ba5aa2ed2b01dcdd724d5850069d7b9c9a84ae897aabafeb6",
   "counts": {
     "logicalTables": 304,
     "childPartitions": 92,
@@ -12,7 +12,7 @@
     "functions": 3210,
     "securityDefinerFunctions": 2330,
     "enums": 30,
-    "realtimeTables": 29
+    "realtimeTables": 28
   },
   "invariants": {
     "tablesWithoutRls": [],

@@ -87,6 +87,26 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("hộp Duyệt của Thu chi — phiếu chi theo sổ tổng", () => {
+  it("chờ lịch sử trước khi cho duyệt và vẫn cho đóng khi chưa đọc được", () => {
+    const state = actions(voucher(), { isLedger: true, blocked: false, viewerReason: null });
+    const withHistory = (historyBlocked: boolean) => ({
+      ...state, dialogs: {
+        ...state.dialogs, approve: { ...state.dialogs.approve, historyBlocked },
+      },
+    });
+    const { rerender } = render(<VoucherActionDialogs actions={withHistory(true)} />);
+    expect(button("Chỉ duyệt").disabled).toBe(true);
+    expect(button("Duyệt và Chi…").disabled).toBe(true);
+    expect(button("Đóng").disabled).toBe(false);
+    fireEvent.click(button("Chỉ duyệt"));
+    fireEvent.click(button("Duyệt và Chi…"));
+    expect(spies.confirm).not.toHaveBeenCalled();
+    expect(spies.openApproveAndPost).not.toHaveBeenCalled();
+    rerender(<VoucherActionDialogs actions={withHistory(false)} />);
+    expect(button("Chỉ duyệt").disabled).toBe(false);
+    expect(button("Duyệt và Chi…").disabled).toBe(false);
+  });
+
   it("hiện thẻ số dư sổ tổng (lúc lập / bây giờ) ngay trong hộp; không khoá ⇒ Chỉ duyệt và Duyệt và Chi… bấm được", () => {
     render(<VoucherActionDialogs actions={actions(voucher(), { isLedger: true, blocked: false, viewerReason: null })} />);
     const note = screen.getByTestId("ledger-approval-note");

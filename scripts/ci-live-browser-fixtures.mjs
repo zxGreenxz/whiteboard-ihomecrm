@@ -1,3 +1,4 @@
+import { configureVoucherActors } from './test-env/ci-browser-actors.mjs';
 import assert from 'node:assert/strict';
 import { basename, join } from 'node:path';
 import { readdirSync } from 'node:fs';
@@ -17,6 +18,10 @@ import { withContractDraftSigningFixture, withDraftDeleteFixture } from './test-
 import { withProfitLedgerBrowserFixture } from './test-env/profit-ledger-browser-fixture.mjs';
 import { withRentSupportBrowserFixture } from './test-env/rent-support-browser-fixture.mjs';
 import { assertTestLease, markTestCleanupRequired, withTestCleanup } from './test-env/lock.mjs';
+
+export const isVoucherActorSpec = file => [
+  'finance-v2.spec.ts','ie-income-auto-approve.spec.ts','ie-deposit-all-buildings.spec.ts','income-voucher-cancel.spec.ts',
+].includes(basename(file));
 
 const meterSpec = '.e2e-fleet/specs/meter-capture-live.spec.ts';
 export const profitReportSpecs = new Set([
@@ -67,7 +72,10 @@ export async function runFleetBrowserGroups(files, runGroup, prepareMeter) {
     return group.filter(file => !reported.has(file));
   }
   try {
-    let remaining = files.filter(file => file !== meterSpec);
+    // Separate leases give each voucher role fresh credentials and retire its grants before the next file.
+    const isolated = files.filter(isVoucherActorSpec);
+    for (const file of isolated) await run([file]);
+    let remaining = files.filter(file => file !== meterSpec && !isolated.includes(file));
     while (remaining.length) remaining = await run(remaining);
     if (files.includes(meterSpec)) {
       const launcher = await prepareMeter();
@@ -86,6 +94,7 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
   assert.equal(context.cred.testRef,'hzulujxgonszuleqticb');
   assert.equal(env.FLEET_TARGET_ENV,'TEST');
   await assertTestLease(lease,context.test);
+  configureVoucherActors(context,env,files);
   const base={context,lease,directory,env};
   const ordinary=[];
   for (const file of files) {

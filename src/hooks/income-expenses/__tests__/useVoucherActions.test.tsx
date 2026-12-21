@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   approveLegacy: vi.fn(), unapprove: vi.fn(), revise: vi.fn(), stopRecurring: vi.fn(),
   approveV2: vi.fn(), approveAndPost: vi.fn(), postApproved: vi.fn(), reverse: vi.fn(),
   selfCheck: vi.fn(),
+  history: { isError: false, isLoading: false, data: [] as unknown[] | undefined },
   routes: { readSemantics: 'CANONICAL', workflow: 'CANONICAL', posting: 'CANONICAL', access: 'CANONICAL', accountingStandardStrict: false },
   flexRows: {} as Record<string, unknown>,
   incomeRows: {} as Record<string, unknown>,
@@ -35,7 +36,7 @@ vi.mock('@/hooks/useIncomeExpenses', () => ({
   useCancelIncomeExpenseBatch: () => mutation(m.cancelBatch),
 }));
 vi.mock('@/hooks/income-expenses/revisions', () => ({
-  useIncomeExpenseRevisions: () => ({ isError: false, isLoading: false, data: [] }),
+  useIncomeExpenseRevisions: () => m.history,
   useReviseIncomeExpense: () => mutation(m.revise),
 }));
 vi.mock('@/hooks/income-expenses/selfApproveGate', () => ({
@@ -103,6 +104,7 @@ beforeEach(() => {
     fn.mockResolvedValue({});
   }
   m.selfCheck.mockReset();
+  m.history = { isError: false, isLoading: false, data: [] };
   m.selfCheck.mockResolvedValue({ ok: true, reason: null, message: null });
   m.routes = { readSemantics: 'CANONICAL', workflow: 'CANONICAL', posting: 'CANONICAL', access: 'CANONICAL', accountingStandardStrict: false };
   m.flexRows = {};
@@ -211,6 +213,65 @@ describe('Duyệt', () => {
     await act(async () => { await result.current.dialogs.approve.confirm(); });
     expect(m.revise).toHaveBeenCalledWith(expect.objectContaining({ voucherId: 'v-1', expectedApprovalVersion: 3, patch: { account_id: 'acc-2' } }));
     expect(m.approveLegacy).toHaveBeenCalledWith({ id: 'v-1', expectedApprovalVersion: 4 });
+  });
+
+  it('lưu đổi sổ xong nhưng lịch sử lỗi thì không duyệt tiếp phiên bản đã sửa', async () => {
+    m.routes = { readSemantics: 'LEGACY', workflow: 'LEGACY', posting: 'LEGACY', access: 'LEGACY', accountingStandardStrict: true };
+    m.accounts = [{ id: 'acc-1', name: 'Sổ A', is_virtual: false }, { id: 'acc-2', name: 'Sổ B', is_virtual: false }];
+    let finish!: () => void;
+    m.revise.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ approval_version: 4, changed: true });
+    }));
+    const { result, rerender, onChanged } = setup([phieu()]);
+    act(() => result.current.approve(phieu()));
+    act(() => result.current.dialogs.approve.setAccountId('acc-2'));
+    act(() => result.current.dialogs.approve.setReason(LY_DO));
+    let work!: Promise<void>;
+    await act(async () => { work = result.current.dialogs.approve.confirm(); });
+    expect(m.revise).toHaveBeenCalledTimes(1);
+    m.history = { isLoading: false, isError: true, data: [] };
+    rerender();
+    await act(async () => { finish(); await work; });
+    expect(m.approveLegacy).not.toHaveBeenCalled();
+    expect(result.current.dialogs.actionError).toMatch(/Đã lưu.*Tải lại/);
+    expect(result.current.dialogs.blockedVoucherId).toBe('v-1');
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('ngừng duyệt khi mất lịch sử trong lúc xác nhận quyền tự duyệt', async () => {
+    const { result, rerender } = setup([phieu()]);
+    act(() => result.current.approve(phieu()));
+    let release!: () => void;
+    m.selfCheck.mockImplementationOnce(() => new Promise(resolve => {
+      release = () => resolve({ ok: true });
+    }));
+    let work!: Promise<void>;
+    act(() => { work = result.current.dialogs.approve.confirm(); });
+    m.history = { isLoading: false, isError: true, data: [] };
+    rerender();
+    await act(async () => { release(); await work; });
+    expect(m.approveV2).not.toHaveBeenCalled();
+    expect(result.current.anyOpen).toBe(true);
+  });
+
+  it('chờ lịch sử trước khi duyệt và chặn gửi nếu lịch sử lỗi trong lúc tải ảnh', async () => {
+    m.history = { isLoading: true, isError: false, data: undefined };
+    const { result, rerender } = setup([phieu()]);
+    act(() => result.current.approve(phieu()));
+    await act(async () => { await result.current.dialogs.approve.confirm(); });
+    await act(async () => { await result.current.dialogs.approve.openApproveAndPost(); });
+    expect(m.selfCheck).not.toHaveBeenCalled();
+    expect(m.approveV2).not.toHaveBeenCalled();
+    expect(result.current.dialogs.approveAndPost.open).toBe(false);
+    m.history = { isLoading: false, isError: false, data: [] };
+    rerender();
+    await act(async () => { await result.current.dialogs.approve.openApproveAndPost(); });
+    expect(result.current.dialogs.approveAndPost.open).toBe(true);
+    const submit = result.current.dialogs.approveAndPost.submit;
+    m.history = { isLoading: false, isError: true, data: [] };
+    rerender();
+    await expect(submit({ subjectId: 'v-1' } as Parameters<typeof submit>[0])).rejects.toThrow(/lịch sử/);
+    expect(m.approveAndPost).not.toHaveBeenCalled();
   });
 
   it('cổng tự duyệt chưa kiểm được ⇒ báo lỗi, KHÔNG ghi gì', async () => {

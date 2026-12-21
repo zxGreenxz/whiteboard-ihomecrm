@@ -1308,9 +1308,10 @@ test('all reviewed forward migrations and their latest definitions remain covere
   // thân 20261031041523 thành ghim superseded). File bật 20261205164035 chỉ có khối DO dữ liệu, không khai hàm nào.
   // Bot Zalo Đợt 4 (09/12): phiếu chi lẻ kèm ảnh 20261209145315 (+1 file, +2 tên mới: bước DEFINER + vỏ INVOKER, không thay thân nào).
   // Hôm nay (20/12) adds the bound access check, row projection and private chat entry point.
-  assert.equal(paths.length, 81);
-  assert.equal(FORWARD_FUNCTIONS.length, 200);
-  assert.equal(FORWARD_BY_NAME.size, 200, 'one live definition per reviewed name');
+  // 20261220164107 binds six Hermes readers and guards to the web building scope.
+  assert.equal(paths.length, 82);
+  assert.equal(FORWARD_FUNCTIONS.length, 201);
+  assert.equal(FORWARD_BY_NAME.size, 201, 'one live definition per reviewed name');
   const version = path => path.slice('supabase/migrations/'.length, 'supabase/migrations/'.length + 14);
   for (const item of FORWARD_SUPERSEDED) {
     const live = FORWARD_BY_NAME.get(item.name);

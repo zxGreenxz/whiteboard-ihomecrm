@@ -1,6 +1,6 @@
 {
   "$comment": "SINH BỞI scripts/check-external-controls.mjs. \"unverified\" KHÔNG phải pass — control có thể bị tắt về sau, nên bằng chứng phải chạy lại được, không phải ảnh chụp một lần.",
-  "checkedAt": "2026-12-20T15:55:52.430Z",
+  "checkedAt": "2026-12-20T17:00:39.317Z",
   "repo": "zxGreenxz/whiteboard-ihomecrm",
   "controls": {
     "githubRepoVisibility": {
@@ -28,22 +28,26 @@
       "requiredChecks": [],
       "classicProtection": "absent",
       "bypassActors": [],
-      "note": "main: chặn xoá nhánh + force-push. Chưa có required status check — khoảng trống ở known-gap required-checks-khong-cuong-che-duoc."
+      "note": "main: chặn xoá nhánh + force-push. Nhánh tích hợp cho phép push sau kiểm tra cục bộ."
     },
     "githubBranchProduction": {
       "status": "present",
       "branch": "production",
       "rules": [
         "deletion",
-        "non_fast_forward"
+        "non_fast_forward",
+        "required_status_checks"
       ],
       "rulesetIds": [
-        24662897
+        24662897,
+        30056471
       ],
-      "requiredChecks": [],
+      "requiredChecks": [
+        "ihomecrm-main-verified"
+      ],
       "classicProtection": "absent",
       "bypassActors": [],
-      "note": "production: chặn xoá nhánh + force-push. Chưa có required status check — khoảng trống ở known-gap required-checks-khong-cuong-che-duoc."
+      "note": "production: chặn xoá nhánh + force-push. Required checks: ihomecrm-main-verified."
     },
     "cloudflareRelease": {
       "status": "checked",
@@ -76,8 +80,8 @@
     }
   },
   "localHead": {
-    "head": "f8cb91885d6686d2da119c84d09d05fbb29447f9",
-    "branch": "codex/ihomecrm-cloudflare-controls-2012",
+    "head": "28b48c480dc769750c0254d59111fb07fb6ac8a3",
+    "branch": "codex/ihomecrm-restore-contracts-2012",
     "hasProductionBranch": true
   }
 }

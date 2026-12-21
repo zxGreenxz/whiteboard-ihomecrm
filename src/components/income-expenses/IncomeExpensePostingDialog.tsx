@@ -4,7 +4,7 @@ import { focusFirstError } from "@/lib/formErrors";
 import { voucherOutcomeUnknown } from "@/lib/voucherFeedback";
 import { ledgerAwareVoucherFailure } from "@/lib/profitLedger/voucherFailure";
 import { FinancialWorkflowError } from "@/lib/financialWorkflowError";
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Upload, X, FileText } from 'lucide-react';
@@ -631,6 +631,12 @@ export default function IncomeExpensePostingDialog({
     mode === 'APPROVE_AND_POST'
       ? capability.canApprove && capability.isCustodian
       : capability.isCustodian;
+  // Trong lúc chờ ảnh, quyền hoặc lịch sử duyệt của phiếu có thể thay đổi.
+  const readySubject = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    readySubject.current = open && capabilityOk && !cashbookError ? voucher.subjectId : null;
+    return () => { readySubject.current = null; };
+  }, [open, capabilityOk, cashbookError, voucher.subjectId]);
 
   const schema = useMemo(
     () =>
@@ -1306,6 +1312,7 @@ export default function IncomeExpensePostingDialog({
         return;
       }
     }
+    if (readySubject.current !== voucher.subjectId || sessionRef.current !== session) return;
     const failedUploads = pendingUploadsRef.current.filter((u) => u.phase === 'failed').length;
     if (failedUploads > 0) {
       setSubmitError(
@@ -1367,6 +1374,7 @@ export default function IncomeExpensePostingDialog({
       expectedPostingVersion,
       idempotencyKey: generatedKey,
     };
+    if (readySubject.current !== voucher.subjectId || sessionRef.current !== session) return;
     await onSubmit(input);
     } catch (error) {
       // Lỗi chốt sổ tổng (mã PROFIT_LEDGER_…, phần lớn là 55000 ⇒ HTTP 500) ra câu riêng; lỗi khác như cũ.

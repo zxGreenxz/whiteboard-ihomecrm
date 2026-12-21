@@ -1,3 +1,4 @@
+import { contractDiscountFields } from '@/types/contract';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 import {InvoicePartialError,invoiceFailureMessage,invoiceLabel} from '@/lib/invoiceFeedback';
@@ -30,7 +31,7 @@ import { useInvoiceRentSupport } from '@/hooks/invoices/useInvoiceRentSupport';
 import { useRoomTransferInvoiceRents } from '@/hooks/invoices/useRoomTransferInvoiceRents';
 import { transferRentMismatch } from '@/lib/roomTransferInvoiceRent';
 import { format, addMonths } from 'date-fns';
-import { resolveInvoicePricing, type ContractServiceInput } from '@/lib/contractServicePricing';
+import { resolveInvoicePricing } from '@/lib/contractServicePricing';
 import { todayISO } from '@/lib/collect';
 import {
   buildInvoiceItems,
@@ -58,27 +59,6 @@ const createInvoiceSchema = invoiceEntrySchema.extend({
 
 type CreateInvoiceValues = InvoiceEntryValues & { contract_id: string };
 
-/** Hình dạng HĐ trả về từ useContracts (CONTRACT_DIALOG_SELECT) — chỉ các cột dialog dùng. */
-interface ContractOption {
-  id: string;
-  discounts?: { version?: number } | null;
-  status: string;
-  contract_number?: string | null;
-  rent_price?: number | string | null;
-  total_deposit?: number | string | null;
-  room_id?: string | null;
-  room?: {
-    id: string;
-    name: string;
-    building_id: string;
-    building?: { name?: string | null } | null;
-  } | null;
-  contract_customers?: Array<{
-    is_representative?: boolean | null;
-    customer?: { full_name?: string | null } | null;
-  }>;
-  contract_services?: ContractServiceInput[] | null;
-}
 interface NamedRow { id: string; name: string }
 interface VehicleRow { parking_fee?: number | string | null; license_plate?: string | null; vehicle_type?: string | null }
 
@@ -124,7 +104,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
   // full-PII mỗi lần tải trang /invoices.
   const contractsQuery = useContracts({ statuses: ['ACTIVE'], enabled: open });
   const {data:contractsData}=contractsQuery;
-  const allActiveContracts = ((contractsData ?? []) as unknown as ContractOption[]).filter((c) => isContractInEffect(c.status));
+  const allActiveContracts = (contractsData ?? []).filter((c) => isContractInEffect(c.status));
   const contracts = allActiveContracts.filter((c) => {
     if (filterBuildingId && c.room?.building_id !== filterBuildingId) return false;
     if (filterRoomId && c.room_id !== filterRoomId) return false;
@@ -385,7 +365,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
 
   useEffect(() => {
     if (!watchedContractId) return;
-    if (selectedContract?.discounts?.version === 2) return;
+    if (contractDiscountFields(selectedContract?.discounts).version === 2) return;
     if (watchedDiscount > 0 && !discountSlot?.supportRevision) return;
     const promoAmount = discountSlot?.applicable ? discountSlot.amountPerMonth : 0;
     const promoNote = discountSlot?.applicable ? discountSlot.label : '';
@@ -399,7 +379,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
     const notes = [promoNote, creditNote].filter(Boolean).join(' — ');
     seed({ discount_amount: total, discount_notes: notes, applied_credit: creditAmount });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchedContractId, watchedBillingMonth, creditBalance, discountSlot?.applicable, discountSlot?.amountPerMonth, discountSlot?.supportRevision, selectedContract?.discounts?.version]);
+  }, [watchedContractId, watchedBillingMonth, creditBalance, discountSlot?.applicable, discountSlot?.amountPerMonth, discountSlot?.supportRevision, contractDiscountFields(selectedContract?.discounts).version]);
 
   const entry = useInvoiceEntry(form, { baseline, pricing, active: !!selectedContract, transferPeriodRent: transferPrice });
   const ctl = { ...entry, set: { ...entry.set, rent: (amount: number) => {
@@ -408,7 +388,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
   } } };
   const support = useInvoiceRentSupport(form, {
     organizationId: selectedOrganizationId, contractId: watchedContractId,
-    enabled: open && selectedContract?.discounts?.version === 2,
+    enabled: open && contractDiscountFields(selectedContract?.discounts).version === 2,
     items: buildInvoiceItems(ctl.v, { transferPeriodRent: transferPrice, elecServiceId: pricing.elecServiceId, waterServiceId: pricing.waterServiceId, pdvServiceId: pricing.pdvServiceId,
       rentDescription: `Tiền thuê căn hộ ${selectedContract?.room?.name || ''}`.trim() }),
     credit: creditBalance,
@@ -619,7 +599,6 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
     selectedContract?.contract_customers?.find((cc) => cc.is_representative) ||
     selectedContract?.contract_customers?.[0];
   const buildingName: string =
-    selectedRoom?.building?.name ||
     (buildings as NamedRow[]).find((b) => b.id === selectedRoom?.building_id)?.name ||
     '';
 
@@ -662,13 +641,13 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
         onReload: handleReloadPreviousDebt,
       }}
       creditBalance={watchedContractId ? creditBalance : 0}
-      defaultDepositAmount={Number(selectedContract?.total_deposit) || 0}
+      defaultDepositAmount={0}
       ready={!!selectedContract}
       validationError={rentError || (support.checking ? null : support.error) || firstEntryError(errors)}
       notice={<><QueryRegion label="dữ liệu lập hoá đơn" queries={sources} skeleton="none">{null}</QueryRegion>{rentError && transferPrice !== undefined && <button type="button" className="text-sm underline" onClick={() => { editedRent.current = false; seed({ rent_price: transferPrice }); }}>Dùng mức thuê đã tính</button>}{support.checking&&<InlineSkeleton label="hỗ trợ của tháng và các khoản thu" width="14rem" />}{meterError&&<p role="alert" className="text-destructive">{meterError}</p>}{submitError&&<p role="alert" className="text-destructive">{submitError}</p>}{completedInvoiceId&&<a className="underline" href={`/invoices/${completedInvoiceId}`}>Mở hoá đơn đã lưu</a>}</>}
       onResetAll={() => { editedRent.current = false; support.resetParts(); reset({ ...baseline, contract_id: watchedContractId }); }}
       onCancel={handleClose}
-      footNote={isSupportSummary(selectedContract?.discounts?.version === 2, support)}
+      footNote={isSupportSummary(contractDiscountFields(selectedContract?.discounts).version === 2, support)}
       submit={{
         label: 'Tạo hoá đơn',
         pendingLabel: 'Đang tạo...',

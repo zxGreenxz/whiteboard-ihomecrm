@@ -4,7 +4,7 @@ import { login, trackConsoleErrors } from './auth';
 /**
  * Finance V2 — smoke E2E trọn vòng đời phiếu trên org DEMO (§21 acceptance):
  *
- *   seed phiếu thu CHỜ DUYỆT (qua ie_compat_insert_v2 — server ép UNAPPROVED,
+ *   seed phiếu chi CHỜ DUYỆT (qua ie_compat_insert_v2 — server ép UNAPPROVED,
  *     đúng đường compat mà user không-đủ-capability đi trong đời thật; user
  *     DEMO nào tạo qua form cũng auto-APPROVED nên UI không tạo pending được)
  *   chunha CHỈ DUYỆT       → Đã Duyệt - Chưa Thu (V2: duyệt KHÔNG đổi tồn quỹ)
@@ -13,7 +13,7 @@ import { login, trackConsoleErrors } from './auth';
  *
  * Chạy: FLEET_PASS_CHUNHA=... FLEET_PASS_KETOAN=... \
  *         npx playwright test specs/finance-v2.spec.ts
- * Dữ liệu DEMO cần có: Tòa DEMO A (scope duyệt demo.chunha), sổ "CANARY renamed"
+ * Dữ liệu DEMO cần có: Tòa DEMO A (scope duyệt demo.chunha), sổ "DEMO Quỹ tiền mặt"
  * (demo.chunha + demo.ketoan CUSTODIAN).
  */
 
@@ -51,13 +51,13 @@ async function sbGet(a: SbAuth, path: string) {
   return r.json();
 }
 
-/** Seed phiếu thu UNAPPROVED qua compat RPC — server ép Chờ duyệt + khai sinh. */
+/** Seed phiếu chi UNAPPROVED qua compat RPC — server ép Chờ duyệt + khai sinh. */
 async function seedPendingVoucher(a: SbAuth, name: string) {
-  const [b] = await sbGet(a, 'buildings?select=id,organization_id&name=eq.T%C3%B2a%20DEMO%20A&limit=1');
-  const [acc] = await sbGet(a, 'accounts?select=id&name=eq.CANARY%20renamed&limit=1');
+  const [b] = await sbGet(a, 'buildings?select=id,organization_id&name=eq.DEMO%20To%C3%A0%20A&limit=1');
+  const [acc] = await sbGet(a, 'accounts?select=id&name=eq.DEMO%20Qu%E1%BB%B9%20ti%E1%BB%81n%20m%E1%BA%B7t&limit=1');
   const [t] = await sbGet(
     a,
-    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.income&is_deposit=is.false&limit=1`,
+    `income_expense_types?select=id&organization_id=eq.${b.organization_id}&type=eq.expense&is_deposit=is.false&system_only=is.false&is_restricted=is.false&archived_at=is.null&manual_hidden=is.false&internal_transfer=is.false&order=name&limit=1`,
   );
   const r = await fetch(`${a.base}/rest/v1/rpc/ie_compat_insert_v2`, {
     method: 'POST',
@@ -71,7 +71,7 @@ async function seedPendingVoucher(a: SbAuth, name: string) {
       p_row: {
         user_id: a.userId,
         creator_name: 'E2E Fleet',
-        type: 'INCOME',
+        type: 'EXPENSE',
         name,
         building_id: b.id,
         organization_id: b.organization_id,
@@ -83,7 +83,7 @@ async function seedPendingVoucher(a: SbAuth, name: string) {
         repeat_auto_approve: true,
         repeat_remaining: 0,
         repeat_next_date: null,
-        voucher_date: new Date().toISOString().slice(0, 10),
+        voucher_date: new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),
       },
       p_items: [
         {
@@ -99,6 +99,9 @@ async function seedPendingVoucher(a: SbAuth, name: string) {
     }),
   });
   if (!r.ok) throw new Error(`seed compat → ${r.status} ${await r.text()}`);
+  const row = await r.json() as {id:string};
+  expect(row.id).toBeTruthy();
+  return row.id;
 }
 
 async function uploadEvidence(page: Page) {
@@ -148,9 +151,8 @@ async function approveVoucherRest(a: SbAuth, voucherId: string) {
   if (!r.ok) throw new Error(`approve v2 → ${r.status} ${await r.text()}`);
 }
 
-/** Dọn fixture best-effort: POSTED thì hoàn tác trước, rồi compat-cancel về CANCELLED. */
+/** Hoàn tác trước khi huỷ và kiểm lại trạng thái thật kể cả sau lỗi giao diện. */
 async function cleanupVoucher(a: SbAuth, voucherId: string) {
-  try {
     const rows = await sbGet(
       a,
       `income_expenses?select=approval_status,posting_status,account_id&id=eq.${voucherId}`,
@@ -158,7 +160,8 @@ async function cleanupVoucher(a: SbAuth, voucherId: string) {
     const st = rows[0] as
       | { approval_status: string; posting_status: string | null; account_id: string | null }
       | undefined;
-    if (!st || st.approval_status === 'CANCELLED') return;
+    if (!st) throw Error('Không đọc được phiếu TEST để kiểm tra dọn dữ liệu');
+    if (st.approval_status === 'CANCELLED') { expect(st.posting_status).not.toBe('POSTED'); return; }
     const hdr = {
       apikey: a.apikey,
       Authorization: a.auth,
@@ -166,26 +169,29 @@ async function cleanupVoucher(a: SbAuth, voucherId: string) {
       'Content-Profile': 'public',
     };
     if (st.posting_status === 'POSTED') {
-      await fetch(`${a.base}/rest/v1/rpc/reverse_posted_income_expense_v2`, {
+      const reverse = await fetch(`${a.base}/rest/v1/rpc/reverse_posted_income_expense_v2`, {
         method: 'POST',
         headers: hdr,
         body: JSON.stringify({
           p_voucher: voucherId,
           p_cashbook: st.account_id,
-          p_posted_on: new Date().toISOString().slice(0, 10),
+          p_posted_on: new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),
           p_reason: 'e2e cleanup reverse',
           p_idempotency_key: `e2e-clean-rev-${voucherId}-${Date.now()}`,
         }),
       });
+      expect(reverse.ok).toBe(true);
+      expect(await reverse.json()).toMatchObject({voucherId,postingStatus:'REVERSED'});
     }
-    await fetch(`${a.base}/rest/v1/rpc/ie_compat_cancel_v2`, {
+    const cancel = await fetch(`${a.base}/rest/v1/rpc/ie_compat_cancel_v2`, {
       method: 'POST',
       headers: hdr,
       body: JSON.stringify({ p_ids: [voucherId], p_reason: 'e2e cleanup' }),
     });
-  } catch {
-    // best-effort — không chặn kết thúc test.
-  }
+    expect(cancel.ok).toBe(true);
+    const [closed] = await sbGet(a,'income_expenses?select=approval_status,posting_status&id=eq.'+voucherId);
+    expect(closed.approval_status).toBe('CANCELLED');
+    expect(closed.posting_status).not.toBe('POSTED');
 }
 
 /** Mở sheet chi tiết một phiếu trên TRANG MOBILE (viewport ≤767px). */
@@ -215,8 +221,8 @@ test('finance-v2-create-v1-pending-over-threshold', async ({ browser }) => {
   const auth = await captureSupabaseAuth(pk);
   await nav;
 
-  const [b] = await sbGet(auth, 'buildings?select=id,organization_id&name=eq.T%C3%B2a%20DEMO%20A&limit=1');
-  const [acc] = await sbGet(auth, 'accounts?select=id&name=eq.CANARY%20renamed&limit=1');
+  const [b] = await sbGet(auth, 'buildings?select=id,organization_id&name=eq.DEMO%20To%C3%A0%20A&limit=1');
+  const [acc] = await sbGet(auth, 'accounts?select=id&name=eq.DEMO%20Qu%E1%BB%B9%20ti%E1%BB%81n%20m%E1%BA%B7t&limit=1');
   const [t] = await sbGet(
     auth,
     // Hạng mục chi lập tay được: writer canonical từ chối system_only (0A000); danh mục chi chuẩn
@@ -225,95 +231,16 @@ test('finance-v2-create-v1-pending-over-threshold', async ({ browser }) => {
       '&system_only=is.false&is_restricted=is.false&archived_at=is.null&manual_hidden=is.false' +
       '&internal_transfer=is.false&order=name&limit=1',
   );
-  const today = new Date().toISOString().slice(0, 10);
-  const r = await fetch(`${auth.base}/rest/v1/rpc/create_income_expense_v1`, {
-    method: 'POST',
-    headers: {
-      apikey: auth.apikey,
-      Authorization: auth.auth,
-      'Content-Type': 'application/json',
-      'Content-Profile': 'public',
-    },
-    body: JSON.stringify({
-      p_type: 'EXPENSE',
-      p_name: name,
-      p_building_id: b.id,
-      p_room_id: null,
-      p_tenant_id: null,
-      p_contract_id: null,
-      p_payer_name: null,
-      p_receive_bank_account: null,
-      p_receive_bank_name: null,
-      p_account_id: acc.id,
-      p_attachments: [],
-      p_business_result_accounting: null,
-      p_notes: null,
-      p_voucher_date: today,
-      p_items: [
-        {
-          income_expense_type_id: t.id,
-          description: 'e2e over-threshold',
-          quantity: 1,
-          unit_price: 99_999_000, // vượt ngưỡng tự-duyệt → PHẢI sinh Chờ duyệt
-          start_date: today,
-          end_date: today,
-        },
-      ],
-      p_idempotency_key: `e2e-v1-pending-${Date.now()}`,
-    }),
-  });
-  expect(r.status, `create v1: ${await r.clone().text()}`).toBe(200);
-
-  const [v] = await sbGet(
-    auth,
-    `income_expenses?select=id,approval_status,source_payload_hash,birth_operation_id&name=eq.${encodeURIComponent(name)}&limit=1`,
-  );
-  expect(v.approval_status).toBe('UNAPPROVED');
-  expect(v.birth_operation_id).not.toBeNull();
-  // Hash writer phải ĐƯỢC GIỮ — không bị a86 đè bằng marker khai sinh.
-  const crypto = await import('node:crypto');
-  const birthHash = crypto.createHash('md5').update(`birth:${v.id}`).digest('hex');
-  expect(v.source_payload_hash).not.toBe(birthHash);
-
-  // Chỉ duyệt V2 trên CHÍNH phiếu v1 (tổ hợp gây 55000 "may only change
-  // lifecycle columns" prod 24/07 — hotfix 20260724090000 widen allowlist).
-  const ap = await fetch(`${auth.base}/rest/v1/rpc/approve_income_expense_v2`, {
-    method: 'POST',
-    headers: {
-      apikey: auth.apikey,
-      Authorization: auth.auth,
-      'Content-Type': 'application/json',
-      'Content-Profile': 'public',
-    },
-    body: JSON.stringify({
-      p_voucher: v.id,
-      p_expected_approval_version: 1,
-      p_idempotency_key: `e2e-v1-approve-${Date.now()}`,
-    }),
-  });
-  expect(ap.status, `approve v2 trên phiếu v1: ${await ap.clone().text()}`).toBe(200);
-  const [v2] = await sbGet(
-    auth,
-    `income_expenses?select=approval_status,posting_status&id=eq.${v.id}`,
-  );
-  expect(v2.approval_status).toBe('APPROVED');
-  // Duyệt-only KHÔNG được ghi sổ (§2.2).
-  expect(['UNPOSTED', null]).toContain(v2.posting_status);
-
-  // Cleanup: cancel v1 (đường maker) từ chối phiếu ĐÃ DUYỆT (409 — đúng) →
-  // dùng compat cancel (sau 7t allowlist đã nhận deleted_at/cancellation_kind).
-  const c = await fetch(`${auth.base}/rest/v1/rpc/cancel_income_expense_v1`, {
-    method: 'POST',
-    headers: {
-      apikey: auth.apikey,
-      Authorization: auth.auth,
-      'Content-Type': 'application/json',
-      'Content-Profile': 'public',
-    },
-    body: JSON.stringify({ p_voucher_id: v.id, p_reason: 'e2e cleanup' }),
-  });
-  if (c.status !== 200 && c.status !== 204) {
-    const cc = await fetch(`${auth.base}/rest/v1/rpc/ie_compat_cancel_v2`, {
+  const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());
+  const owner = await browser.newContext();
+  const pc = await owner.newPage();
+  await login(pc,'chunha');
+  const open = pc.goto('/income-expense');
+  const approver = await captureSupabaseAuth(pc);
+  await open;
+  let createdId: string | undefined;
+  try {
+    const r = await fetch(`${auth.base}/rest/v1/rpc/create_income_expense_v1`, {
       method: 'POST',
       headers: {
         apikey: auth.apikey,
@@ -321,11 +248,65 @@ test('finance-v2-create-v1-pending-over-threshold', async ({ browser }) => {
         'Content-Type': 'application/json',
         'Content-Profile': 'public',
       },
-      body: JSON.stringify({ p_ids: [v.id], p_reason: 'e2e cleanup' }),
+      body: JSON.stringify({
+        p_type: 'EXPENSE',
+        p_name: name,
+        p_building_id: b.id,
+        p_room_id: null,
+        p_tenant_id: null,
+        p_contract_id: null,
+        p_payer_name: null,
+        p_receive_bank_account: null,
+        p_receive_bank_name: null,
+        p_account_id: acc.id,
+        p_attachments: [],
+        p_business_result_accounting: null,
+        p_notes: null,
+        p_voucher_date: today,
+        p_items: [
+          {
+            income_expense_type_id: t.id,
+            description: 'e2e over-threshold',
+            quantity: 1,
+            unit_price: 99_999_000, // vượt ngưỡng tự-duyệt → PHẢI sinh Chờ duyệt
+            start_date: today,
+            end_date: today,
+          },
+        ],
+        p_idempotency_key: `e2e-v1-pending-${Date.now()}`,
+      }),
     });
-    expect(cc.status, `compat cancel: ${await cc.clone().text()}`).toBeLessThan(300);
+    expect(r.status, `create v1: ${await r.clone().text()}`).toBe(200);
+
+    createdId = ((await r.json()) as {id:string}).id;
+    expect(createdId).toBeTruthy();
+    const [v] = await sbGet(
+      auth,
+      `income_expenses?select=id,approval_status,source_payload_hash,birth_operation_id&name=eq.${encodeURIComponent(name)}&limit=1`,
+    );
+    expect(v.id).toBe(createdId);
+    expect(v.approval_status).toBe('UNAPPROVED');
+    expect(v.birth_operation_id).not.toBeNull();
+    // Hash writer phải ĐƯỢC GIỮ — không bị a86 đè bằng marker khai sinh.
+    const crypto = await import('node:crypto');
+    const birthHash = crypto.createHash('md5').update(`birth:${v.id}`).digest('hex');
+    expect(v.source_payload_hash).not.toBe(birthHash);
+
+    // Chỉ duyệt V2 trên CHÍNH phiếu v1 (tổ hợp gây 55000 "may only change
+    // lifecycle columns" prod 24/07 — hotfix 20260724090000 widen allowlist).
+    await approveVoucherRest(approver,v.id);
+    const [v2] = await sbGet(
+      auth,
+      `income_expenses?select=approval_status,posting_status&id=eq.${v.id}`,
+    );
+    expect(v2.approval_status).toBe('APPROVED');
+    // Duyệt-only KHÔNG được ghi sổ (§2.2).
+    expect(['UNPOSTED', null]).toContain(v2.posting_status);
+
+  } finally {
+    try { if (createdId) await cleanupVoucher(approver,createdId); }
+    finally { await Promise.all([ctx.close(),owner.close()]); }
   }
-  await ctx.close();
 });
 
 test('finance-v2-lifecycle', async ({ browser }) => {
@@ -338,118 +319,127 @@ test('finance-v2-lifecycle', async ({ browser }) => {
   const nav = pk.goto('/income-expense');
   const auth = await captureSupabaseAuth(pk);
   await nav;
-  await seedPendingVoucher(auth, name);
-  const rowK = await findVoucherRow(pk, name);
-  await expect(rowK.getByText('Chờ duyệt')).toBeVisible({ timeout: 30_000 });
-  await ctxKetoan.close();
-
-  // ---- 2. CHUNHA: Chỉ duyệt → Đã Duyệt - Chưa Thu (không đổi tồn quỹ) ----
   const ctxChunha = await browser.newContext();
-  const pc = await ctxChunha.newPage();
-  const errs = trackConsoleErrors(pc);
-  await login(pc, 'chunha');
-  const navC = pc.goto('/income-expense');
-  const authC = await captureSupabaseAuth(pc);
-  await navC;
-  const row = await findVoucherRow(pc, name);
-  await row.getByRole('button', { name: 'Duyệt phiếu (đã thanh toán)' }).click();
-  const [approveResp] = await Promise.all([
-    pc.waitForResponse(
-      (r) => RPC('approve_income_expense_v2').test(r.url()) && r.status() === 200,
-      { timeout: 30_000 },
-    ),
-    pc.getByRole('button', { name: 'Chỉ duyệt' }).click(),
-  ]);
-  expect(approveResp.status()).toBe(200);
-  await expect(row.getByText(/Đã Duyệt - Chưa (Thu|Chi)/)).toBeVisible({ timeout: 30_000 });
+  let cleanupAuth=auth;
+  const seeded=await seedPendingVoucher(auth, name);
+  try {
+    const rowK = await findVoucherRow(pk, name);
+    await expect(rowK.getByText('Chờ duyệt')).toBeVisible({ timeout: 30_000 });
+    // Duyệt phiếu chi mà chưa ghi sổ.
+    const pc = await ctxChunha.newPage();
+    const errs = trackConsoleErrors(pc);
+    await login(pc, 'chunha');
+    const navC = pc.goto('/income-expense');
+    const authC = await captureSupabaseAuth(pc);
+    await navC;
+    cleanupAuth=authC;
+    const row = await findVoucherRow(pc, name);
+    await row.getByRole('button', { name: 'Duyệt phiếu',exact:true }).click();
+    const [approveResp] = await Promise.all([
+      pc.waitForResponse(
+        (r) => RPC('approve_income_expense_v2').test(r.url()) && r.status() === 200,
+        { timeout: 30_000 },
+      ),
+      pc.getByRole('button', { name: 'Chỉ duyệt' }).click(),
+    ]);
+    expect(approveResp.status()).toBe(200);
+    await expect(row.getByText(/Đã Duyệt - Chưa (Thu|Chi)/)).toBeVisible({ timeout: 30_000 });
 
-  // ---- 3. CHUNHA: Thu tiền vào sổ (custodian-post, không cần quyền duyệt) ----
-  await row.getByRole('button', { name: /Thu tiền vào sổ|Chi tiền từ sổ/ }).click();
-  await pc.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
-  await pc.getByRole('option', { name: 'CANARY renamed' }).click();
-  await uploadEvidence(pc);
-  const [postResp] = await Promise.all([
-    pc.waitForResponse(
-      (r) => RPC('post_approved_income_expense_v2').test(r.url()) && r.status() === 200,
-      { timeout: 30_000 },
-    ),
-    pc.getByRole('dialog').getByRole('button', { name: /^(Thu|Chi)$/ }).click(),
-  ]);
-  expect(postResp.status()).toBe(200);
-  await expect(row.getByText(/^Đã (Thu|Chi)$/)).toBeVisible({ timeout: 30_000 });
+    // ---- 3. CHUNHA: Thu tiền vào sổ (custodian-post, không cần quyền duyệt) ----
+    await row.getByRole('button', { name: /Thu tiền vào sổ|Chi tiền từ sổ/ }).click();
+    await pc.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
+    await pc.getByRole('option', { name: 'DEMO Quỹ tiền mặt' }).click();
+    await uploadEvidence(pc);
+    const [postResp] = await Promise.all([
+      pc.waitForResponse(
+        (r) => RPC('post_approved_income_expense_v2').test(r.url()) && r.status() === 200,
+        { timeout: 30_000 },
+      ),
+      pc.getByRole('dialog').getByRole('button', { name: /^(Thu|Chi)$/ }).click(),
+    ]);
+    expect(postResp.status()).toBe(200);
+    await expect(row.getByText(/^Đã (Thu|Chi)$/)).toBeVisible({ timeout: 30_000 });
 
-  // ---- 3b. MÔ HÌNH 2 NÚT: HOÀN TÁC qua UI → "Đã hoàn tác" (phiếu nằm chờ) ----
-  const [vRow] = await sbGet(
-    authC,
-    `income_expenses?select=id&name=eq.${encodeURIComponent(name)}&limit=1`,
-  );
-  await row.getByRole('button', { name: /Mở lại \(tiền (rời|về) sổ/ }).click();
-  await pc
-    .getByRole('alertdialog')
-    .getByRole('button', { name: 'Hoàn tác' })
-    .click();
-  await expect
-    .poll(async () => {
-      const [st] = await sbGet(
-        authC,
-        `income_expenses?select=posting_status&id=eq.${vRow.id}`,
-      );
-      return st.posting_status;
-    }, { timeout: 30_000 })
-    .toBe('REVERSED');
-
-  // ---- 3c. CHI LẠI (thế hệ bút toán mới, 7x) → Đã Thu trở lại ----
-  await pc.reload();
-  const rowR = await findVoucherRow(pc, name);
-  await rowR.getByRole('button', { name: /Thu LẠI vào sổ|Chi LẠI từ sổ/ }).click();
-  await pc.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
-  await pc.getByRole('option', { name: 'CANARY renamed' }).click();
-  await uploadEvidence(pc);
-  const [repostResp] = await Promise.all([
-    pc.waitForResponse(
-      (r) => RPC('post_approved_income_expense_v2').test(r.url()) && r.status() === 200,
-      { timeout: 30_000 },
-    ),
-    pc.getByRole('dialog').getByRole('button', { name: /^(Thu|Chi)$/ }).click(),
-  ]);
-  expect(repostResp.status()).toBe(200);
-  await expect
-    .poll(async () => {
-      const [st] = await sbGet(
-        authC,
-        `income_expenses?select=posting_status&id=eq.${vRow.id}`,
-      );
-      return st.posting_status;
-    }, { timeout: 30_000 })
-    .toBe('POSTED');
-
-  // ---- 4. HUỶ PHIẾU ĐÃ CHI qua UI (hành vi owner yêu cầu 24/07): client tự
-  // HOÀN TÁC (reversal — tiền trả về sổ, giữ dấu vết §2.2) rồi huỷ. Assert
-  // bằng DB thật (REST) — không tin "row biến khỏi list" (từng false-positive).
-  await row.getByRole('button', { name: 'Huỷ phiếu' }).click();
-  await pc
-    .getByRole('alertdialog')
-    .getByRole('button', { name: /Huỷ phiếu|Xác nhận/ })
-    .click();
-  const [v] = await sbGet(
-    authC,
-    `income_expenses?select=id&name=eq.${encodeURIComponent(name)}&limit=1`,
-  );
-  await expect
-    .poll(
-      async () => {
+    // ---- 3b. MÔ HÌNH 2 NÚT: HOÀN TÁC qua UI → "Đã hoàn tác" (phiếu nằm chờ) ----
+    const [vRow] = await sbGet(
+      authC,
+      `income_expenses?select=id&name=eq.${encodeURIComponent(name)}&limit=1`,
+    );
+    await row.getByRole('button', { name: /Mở lại \(tiền (rời|về) sổ/ }).click();
+    await pc.getByRole('alertdialog').getByRole('textbox').fill('E2E hoàn tác trước khi ghi lại');
+    await pc
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Hoàn tác' })
+      .click();
+    await expect
+      .poll(async () => {
         const [st] = await sbGet(
           authC,
-          `income_expenses?select=approval_status,posting_status&id=eq.${v.id}`,
+          `income_expenses?select=posting_status&id=eq.${vRow.id}`,
         );
-        return `${st.approval_status}/${st.posting_status}`;
-      },
-      { timeout: 30_000 },
-    )
-    .toBe('CANCELLED/REVERSED');
+        return st.posting_status;
+      }, { timeout: 30_000 })
+      .toBe('REVERSED');
 
-  expect(errs, `chunha console: ${errs.join(' | ')}`).toEqual([]);
-  await ctxChunha.close();
+    // ---- 3c. CHI LẠI (thế hệ bút toán mới, 7x) → Đã Thu trở lại ----
+    await pc.reload();
+    const rowR = await findVoucherRow(pc, name);
+    await rowR.getByRole('button', { name: /Thu LẠI vào sổ|Chi LẠI từ sổ/ }).click();
+    await pc.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
+    await pc.getByRole('option', { name: 'DEMO Quỹ tiền mặt' }).click();
+    await uploadEvidence(pc);
+    const [repostResp] = await Promise.all([
+      pc.waitForResponse(
+        (r) => RPC('post_approved_income_expense_v2').test(r.url()) && r.status() === 200,
+        { timeout: 30_000 },
+      ),
+      pc.getByRole('dialog').getByRole('button', { name: /^(Thu|Chi)$/ }).click(),
+    ]);
+    expect(repostResp.status()).toBe(200);
+    await expect
+      .poll(async () => {
+        const [st] = await sbGet(
+          authC,
+          `income_expenses?select=posting_status&id=eq.${vRow.id}`,
+        );
+        return st.posting_status;
+      }, { timeout: 30_000 })
+      .toBe('POSTED');
+
+    // ---- 4. HUỶ PHIẾU ĐÃ CHI qua UI (hành vi owner yêu cầu 24/07): client tự
+    // HOÀN TÁC (reversal — tiền trả về sổ, giữ dấu vết §2.2) rồi huỷ. Assert
+    // bằng DB thật (REST) — không tin "row biến khỏi list" (từng false-positive).
+    await pc.reload();
+    const postedRow=await findVoucherRow(pc,name);
+    await expect(postedRow.getByText('Đã Chi',{exact:true})).toBeVisible();
+    await postedRow.getByRole('button', { name: 'Huỷ phiếu' }).click();
+    await pc.getByRole('alertdialog').getByRole('textbox').fill('E2E huỷ phiếu chi đã ghi sổ');
+    await pc
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Huỷ phiếu và cập nhật sổ quỹ',exact:true })
+      .click();
+    const [v] = await sbGet(
+      authC,
+      `income_expenses?select=id&name=eq.${encodeURIComponent(name)}&limit=1`,
+    );
+    await expect
+      .poll(
+        async () => {
+          const [st] = await sbGet(
+            authC,
+            `income_expenses?select=approval_status,posting_status&id=eq.${v.id}`,
+          );
+          return `${st.approval_status}/${st.posting_status}`;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe('CANCELLED/REVERSED');
+
+    expect(errs, `chunha console: ${errs.join(' | ')}`).toEqual([]);
+  } finally {
+    try { await cleanupVoucher(cleanupAuth,seeded); }
+    finally { await Promise.all([ctxKetoan.close(),ctxChunha.close()]); }
+  }
 });
 
 // ---- TEST 3: HUỶ phiếu ĐÃ HOÀN TÁC (REVERSED) qua UI desktop ----------------
@@ -486,7 +476,7 @@ test('finance-v2 huỷ phiếu REVERSED qua UI (desktop)', async ({ browser }) =
     const row = await findVoucherRow(pc, name);
 
     // Duyệt-only (V2) → Đã Duyệt - Chưa Thu (không đổi tồn quỹ).
-    await row.getByRole('button', { name: 'Duyệt phiếu (đã thanh toán)' }).click();
+    await row.getByRole('button', { name: 'Duyệt phiếu',exact:true }).click();
     await Promise.all([
       pc.waitForResponse(
         (r) => RPC('approve_income_expense_v2').test(r.url()) && r.status() === 200,
@@ -499,7 +489,7 @@ test('finance-v2 huỷ phiếu REVERSED qua UI (desktop)', async ({ browser }) =
     // Thu tiền vào sổ (Posting dialog POST_APPROVED, evidence bắt buộc).
     await row.getByRole('button', { name: /Thu tiền vào sổ|Chi tiền từ sổ/ }).click();
     await pc.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
-    await pc.getByRole('option', { name: 'CANARY renamed' }).click();
+    await pc.getByRole('option', { name: 'DEMO Quỹ tiền mặt' }).click();
     await uploadEvidence(pc);
     await Promise.all([
       pc.waitForResponse(
@@ -536,6 +526,7 @@ test('finance-v2 huỷ phiếu REVERSED qua UI (desktop)', async ({ browser }) =
     await expect(
       cancelDialog.getByRole('button', { name: 'Hoàn tác & Huỷ phiếu' }),
     ).toHaveCount(0);
+    await cancelDialog.getByRole('textbox').fill('E2E huỷ phiếu chi đã hoàn tác');
     await cancelDialog.getByRole('button', { name: 'Huỷ phiếu' }).click();
 
     // Assert bằng DB thật (REST), KHÔNG dựa "row biến khỏi list" (≤10s).
@@ -574,7 +565,7 @@ test('finance-v2 mobile parity 2 nút (Thu → Hoàn tác)', async ({ browser })
   let voucherId: string | null = null;
   try {
     // Seed phiếu Chờ duyệt bằng phiên ketoan. RLS bảng `accounts` ẨN sổ
-    // "CANARY renamed" khỏi chunha qua REST trực tiếp (chunha chỉ thấy sổ này
+    // "DEMO Quỹ tiền mặt" khỏi chunha qua REST trực tiếp (chunha chỉ thấy sổ này
     // trong combobox app, không SELECT bảng accounts được) → seedPendingVoucher
     // phải chạy bằng ketoan như các test kia, không seed bằng chunha.
     const ctxKetoan = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -586,7 +577,7 @@ test('finance-v2 mobile parity 2 nút (Thu → Hoàn tác)', async ({ browser })
     await seedPendingVoucher(authK, name);
     await ctxKetoan.close();
 
-    // Chủ nhà (fleet) có quyền duyệt + là CUSTODIAN sổ CANARY renamed.
+    // Chủ nhà (fleet) có quyền duyệt + là CUSTODIAN sổ DEMO Quỹ tiền mặt.
     await login(pc, 'chunha');
     const nav = pc.goto('/income-expense');
     auth = await captureSupabaseAuth(pc);
@@ -614,7 +605,7 @@ test('finance-v2 mobile parity 2 nút (Thu → Hoàn tác)', async ({ browser })
 
     // Posting dialog POST_APPROVED: sổ quỹ + ngày (mặc định hôm nay) + chứng từ.
     await pc.getByRole('combobox', { name: 'Sổ quỹ *' }).click();
-    await pc.getByRole('option', { name: 'CANARY renamed' }).click();
+    await pc.getByRole('option', { name: 'DEMO Quỹ tiền mặt' }).click();
     await uploadEvidence(pc);
     await Promise.all([
       pc.waitForResponse(

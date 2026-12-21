@@ -1,3 +1,4 @@
+import type { Tables, Enums, Json } from '@/integrations/supabase/types';
 import type { SupportPlanInput } from '@/lib/rentSupport';
 import { addDaysISO, vnTodayISO } from '@/lib/vnDate';
 // =============================================
@@ -8,8 +9,8 @@ import { addDaysISO, vnTodayISO } from '@/lib/vnDate';
 // Lưu ý: 'EXTENDED' là giá trị NGƯNG DÙNG (deprecated) — không còn gán cho HĐ nữa.
 // "Đã gia hạn" giờ suy từ bảng contract_extensions (xem useRenewedContractIds), KHÔNG từ status.
 // Giữ trong union để tương thích enum DB; mọi check "còn hiệu lực" chỉ xét 'ACTIVE'.
-export type ContractStatus = 'DRAFT' | 'ACTIVE' | 'EXTENDED' | 'TRANSFERRED' | 'TERMINATED' | 'EXPIRED';
-export type PaymentCycle = 'MONTHLY' | 'QUARTERLY' | 'SEMI_ANNUAL' | 'ANNUAL';
+export type ContractStatus = Enums<'contract_status'>;
+export type PaymentCycle = Enums<'payment_cycle'>;
 export type ContractStatFilter = 'ALL' | 'EXPIRING' | 'EXPIRED' | 'TERMINATED';
 // Trạng thái vòng đời hợp đồng: ALL = tất cả, ACTIVE = đang ở (tất cả trừ thanh lý), TERMINATED = đã thanh lý
 export type ContractLifecycleFilter = 'ALL' | 'ACTIVE' | 'TERMINATED';
@@ -24,107 +25,58 @@ export type ContractDisplayStatus =
   | 'TRANSFERRED'   // Đã nhượng (gray)
   | 'DRAFT';        // Nháp (gray)
 
-// Core entity
-export interface Contract {
-  id: string;
-  user_id: string;
-  room_id: string | null;
-  tenant_id: string;
-  contract_number: string | null;
-  /** Mã ngắn ngẫu nhiên (6 ký tự) dùng cho link QR công khai: /c/<public_code>. */
-  public_code: string;
-  signed_date: string;
-  start_date: string;
-  end_date: string;
-  actual_end_date: string | null;
-  expected_move_out_date: string | null;
-  rent_price: number;
-  total_deposit: number;
-  deposit_paid: number | null;
-  deposit_remaining: number | null;
-  payment_cycle: PaymentCycle | null;
-  start_billing_date: string | null;
-  end_billing_date: string | null;
-  contract_template_id: string | null;
-  invoice_template_id: string | null;
-  contract_file_url: string | null;
-  parent_contract_id: string | null;
-  initial_electricity_reading: number | null;
-  initial_water_reading: number | null;
-  discounts: { months: number; amount_per_month: number } | null;
-  notes: string | null;
-  status: ContractStatus;
-  created_at: string;
-  updated_at: string;
-  deleted_at: string | null;
-}
+// DB owns nullability. Rows in contract_list_v1 may omit detail-only joins.
+export type Contract = Pick<Tables<'contracts'>,
+  'id' | 'user_id' | 'room_id' | 'tenant_id' | 'contract_number' | 'public_code'
+  | 'signed_date' | 'start_date' | 'end_date' | 'actual_end_date' | 'expected_move_out_date'
+  | 'rent_price' | 'total_deposit' | 'deposit_paid' | 'deposit_remaining'
+  | 'payment_cycle' | 'start_billing_date' | 'end_billing_date' | 'contract_template_id'
+  | 'invoice_template_id' | 'contract_file_url' | 'parent_contract_id' | 'initial_electricity_reading'
+  | 'initial_water_reading' | 'discounts' | 'notes' | 'status' | 'created_at'
+  | 'updated_at' | 'deleted_at'
+>;
 
-
-// Contract with joined relations
+type Building = Tables<'buildings'>;
+type Customer = Tables<'customers'>;
 export interface ContractWithRelations extends Contract {
-  room?: {
-    id: string;
-    name: string;
-    building_id: string;
-    building?: {
-      id: string;
-      name: string;
-      type: string;
-      street_address?: string | null;
-      ward?: string | null;
-      district?: string | null;
-      province?: string | null;
-    } | null;
-  } | null;
+  room?: (Pick<Tables<'rooms'>, 'id' | 'name' | 'building_id'> & {
+    building?: (Pick<Building, 'id' | 'name' | 'type'> &
+      Partial<Pick<Building, 'street_address' | 'ward' | 'district' | 'province'>>) | null;
+  }) | null;
   contract_customers?: ContractCustomer[];
   contract_services?: ContractServiceWithDetails[];
 }
 
-// Junction table: contract ↔ customer
-export interface ContractCustomer {
-  id: string;
-  contract_id: string;
-  customer_id: string;
-  is_representative: boolean;
-  notes: string | null;
-  customer?: {
-    id: string;
-    full_name: string;
-    phone: string;
-    email: string | null;
-    id_number: string | null;
-    /** Ảnh giấy tờ: { front?, back?, passport? } — JSON tự do trong DB. */
-    id_images?: unknown;
-    // Các trường dưới đây đã nằm sẵn trong select của `useContract`; khai ra để
-    // khối thông tin giấy tờ (CccdDialog) dùng được mà không phải ép kiểu.
-    date_of_birth?: string | null;
-    gender?: string | null;
-    id_issue_date?: string | null;
-    id_issue_place?: string | null;
-    permanent_address?: string | null;
-    detailed_address?: string | null;
-    current_residence?: string | null;
-  } | null;
-  created_at: string;
-  updated_at: string;
+export type ContractCustomer = Pick<Tables<'contract_customers'>,
+  'id' | 'contract_id' | 'customer_id' | 'is_representative' | 'notes' | 'created_at' | 'updated_at'
+> & {
+  customer?: (Pick<Customer, 'id' | 'full_name' | 'phone' | 'email' | 'id_number'> &
+    Partial<Pick<Customer, 'id_images' | 'date_of_birth' | 'gender' | 'id_issue_date' | 'id_issue_place' |
+      'permanent_address' | 'detailed_address' | 'current_residence'>>) | null;
+};
+
+export type ContractServiceWithDetails = Pick<Tables<'contract_services'>,
+  'id' | 'contract_id' | 'service_id' | 'unit_price' | 'initial_reading' | 'created_at' | 'updated_at'
+> & {
+  service?: Pick<Tables<'services'>, 'id' | 'name' | 'unit' | 'type' | 'pricing_type'> | null;
+};
+
+// Preserve the database JSON on the row. Only interpret numeric fields at display boundaries.
+export function contractDiscountFields(value: Json | undefined) {
+  const data = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  return {
+    version: typeof data.version === 'number' ? data.version : undefined,
+    months: typeof data.months === 'number' ? data.months : undefined,
+    amount_per_month: typeof data.amount_per_month === 'number' ? data.amount_per_month : undefined,
+  };
 }
 
-// Contract service with service details
-export interface ContractServiceWithDetails {
-  id: string;
-  contract_id: string;
-  service_id: string;
-  unit_price: number;
-  initial_reading: number | null;
-  service?: {
-    id: string;
-    name: string;
-    unit: string | null;
-    type: string;
-    pricing_type: string | null;
-  } | null;
-  created_at: string;
-  updated_at: string;
+// Omit unchanged fields so editing notes cannot erase older JSON or support schedules.
+export function contractDiscountUpdate(value: Json | undefined, months?: number, amount?: number) {
+  const before = contractDiscountFields(value);
+  if (before.version === 2 || months === undefined || amount === undefined ||
+      (months === (before.months ?? 0) && amount === (before.amount_per_month ?? 0))) return {};
+  return { discounts: months && amount ? { months, amount_per_month: amount } : null };
 }
 
 // Stats

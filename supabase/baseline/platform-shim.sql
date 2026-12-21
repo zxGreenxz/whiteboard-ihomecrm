@@ -147,3 +147,7 @@ CREATE OR REPLACE FUNCTION auth.role() RETURNS text
 -- postgres chính thức, và một `digest()` giả sẽ làm mọi cột sinh từ nó SAI GIÁ
 -- TRỊ mà vẫn dựng được — kiểu hỏng tệ nhất.
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+
+-- Disposable PostgreSQL has no Supabase Realtime service or clients.
+CREATE SCHEMA IF NOT EXISTS realtime;
+CREATE TABLE IF NOT EXISTS realtime.subscription (entity regclass NOT NULL);

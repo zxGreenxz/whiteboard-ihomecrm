@@ -215,14 +215,16 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   const approveLedgerReason = approveLedgerViewerReason ?? approveLedgerGate?.blockReason
     ?? (approveLedger && !approveLedgerGate ? "Chưa đọc được số dư sổ tổng của phiếu." : null);
   const approveLedgerBlocked = !!approveLedgerReason;
-  const postLedgerReason = approveLedgerReason
+  const approvalBlockReason = approveLedgerReason
+    ?? (approveHistoryBlocked ? "Chưa đọc được lịch sử sửa phiếu. Kiểm tra lại trước khi duyệt." : null);
+  const postBlockReason = approvalBlockReason
     ?? (approveLedger && !v2ApproveAndPost ? "Chưa thể duyệt và chi từ sổ quỹ này." : null);
   // Sau khi chờ cổng tự duyệt hoặc tải chứng từ, kiểm lại đúng phiếu và trạng thái mới nhất trước khi ghi.
-  const approvalState = useRef({ id: approveTarget?.id, approveLedgerReason, postLedgerReason });
+  const approvalState = useRef({ id: approveTarget?.id, approvalBlockReason, postBlockReason });
   useLayoutEffect(() => {
-    approvalState.current = { id: approveTarget?.id, approveLedgerReason, postLedgerReason };
+    approvalState.current = { id: approveTarget?.id, approvalBlockReason, postBlockReason };
     return () => { approvalState.current.id = undefined; };
-  }, [approveTarget?.id, approveLedgerReason, postLedgerReason]);
+  }, [approveTarget?.id, approvalBlockReason, postBlockReason]);
 
   const { cancelEligibility, incomeCancelEligibility } = useVoucherCancelEligibility(vouchers);
 
@@ -306,7 +308,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   const confirmApprove = useCallback(async () => {
     const target = approveTarget;
     if (!target) return;
-    if (blockedVoucherId === target.id || approveHistoryBlocked || approveLedgerBlocked) return;
+    if (blockedVoucherId === target.id || approvalBlockReason) return;
     if (!v2ApproveOnly && approveNeedsReason && !approveReasonOk) {
       setReasonError("approveReason");
       void focusFirstError({ approveReason: "Nhập lý do thay đổi có ít nhất 8 ký tự." });
@@ -318,7 +320,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
     setSelfApproveChecking(true);
     const selfCheck = await checkSelfApproveBeforeApprove(queryClient, target.id);
     setSelfApproveChecking(false);
-    if (approvalState.current.id !== target.id || approvalState.current.approveLedgerReason) return;
+    if (approvalState.current.id !== target.id || approvalState.current.approvalBlockReason) return;
     if (!selfCheck.ok) {
       if (selfCheck.reason === "unverified") setActionError(selfCheck.message);
       return;
@@ -359,6 +361,13 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
         });
         version = revised.approval_version;
         revisionSaved = revised.changed !== false;
+        if (approvalState.current.id !== target.id) {
+          if (revisionSaved) changed();
+          return;
+        }
+        if (approvalState.current.approvalBlockReason) {
+          throw new Error(approvalState.current.approvalBlockReason);
+        }
       }
       await approveMutation.mutateAsync({ id: target.id, expectedApprovalVersion: version });
       setApproveTarget(null);
@@ -376,7 +385,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
     approveAccountId,
     approveAttachments,
     approveReason,
-    approveNeedsReason, approveReasonOk, blockedVoucherId, approveHistoryBlocked, approveLedgerBlocked,
+    approveNeedsReason, approveReasonOk, blockedVoucherId, approvalBlockReason,
     approveMutation,
     reviseMutation,
     v2ApproveOnly,
@@ -388,17 +397,17 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   // "Duyệt và Thu/Chi…": kiểm cổng tự duyệt trước khi mở hộp ghi sổ (hộp đó nhận chứng từ
   // trước khi duyệt).
   const openApproveAndPost = useCallback(async () => {
-    if (!approveTarget || approveLedgerBlocked) return;
+    if (!approveTarget || postBlockReason) return;
     setSelfApproveChecking(true);
     const selfCheck = await checkSelfApproveBeforeApprove(queryClient, approveTarget.id);
     setSelfApproveChecking(false);
-    if (approvalState.current.id !== approveTarget.id || approvalState.current.postLedgerReason) return;
+    if (approvalState.current.id !== approveTarget.id || approvalState.current.postBlockReason) return;
     if (!selfCheck.ok) {
       if (selfCheck.reason === "unverified") setActionError(selfCheck.message);
       return;
     }
     setApproveAndPostOpen(true);
-  }, [approveTarget, approveLedgerBlocked, queryClient]);
+  }, [approveTarget, postBlockReason, queryClient]);
 
   const confirmUnapprove = async () => {
     if (!unapproveTarget || unapproveMutation.isPending) return;
@@ -552,9 +561,9 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
       approveAndPost: {
         open: approveAndPostOpen, setOpen: setApproveAndPostOpen,
         /** Sổ chào trong hộp Duyệt và Thu/Chi; phiếu sổ tổng: chỉ sổ lúc lập (rỗng nếu không giữ sổ đó). */
-        cashbookOptions: approveAndPostBooks, cashbookLocked: approveLedger, blockReason: postLedgerReason,
+        cashbookOptions: approveAndPostBooks, cashbookLocked: approveLedger, blockReason: postBlockReason,
         submit: async (input: Parameters<typeof approveAndPostV2Mutation.mutateAsync>[0]) => {
-          const { id, postLedgerReason: reason } = approvalState.current;
+          const { id, postBlockReason: reason } = approvalState.current;
           if (id !== input.subjectId) throw new Error("Phiếu đang duyệt đã thay đổi. Mở lại phiếu để kiểm tra.");
           if (reason) throw new Error(reason);
           await approveAndPostV2Mutation.mutateAsync(input);

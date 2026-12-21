@@ -79,6 +79,9 @@ export const TASK_FUNCTIONS = Object.freeze([
     "standard": false,
     "header": "CREATE OR REPLACE FUNCTION public.hermes_task_create_capabilities_v1(p_organization_id uuid) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,app_private",
     successors: Object.freeze({
+      'supabase/migrations/20261220164107_hermes_gioi_han_toa_theo_web.sql': Object.freeze({
+        bodyDigest: '062c142f1d4bbbd475fb5bf85b1d15c61d6a7afd9f60cca63eb9ac128c76c0b5', volatility: 's',
+      }),
       'supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql': Object.freeze({
         bodyDigest: 'e8e9326bbff99b15e08de2603314f54844391c5e9c9e85fc2a6c00d35a6b3e6b', volatility: 's',
       }),
@@ -132,7 +135,12 @@ export const TASK_FUNCTIONS = Object.freeze([
     "searchPath": "pg_catalog,public,app_private",
     "authenticated": true,
     "standard": false,
-    "header": "CREATE OR REPLACE FUNCTION app_private.hermes_task_input_guard_v1(p_binding jsonb,p_input jsonb) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,app_private"
+    "header": "CREATE OR REPLACE FUNCTION app_private.hermes_task_input_guard_v1(p_binding jsonb,p_input jsonb) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,app_private",
+    successors: Object.freeze({
+      'supabase/migrations/20261220164107_hermes_gioi_han_toa_theo_web.sql': Object.freeze({
+        bodyDigest: '6621df634cba7dd476bb17f7d3394b4d0d10f4ba03aef20ca868d47a9572bdbc', volatility: 'v',
+      }),
+    }),
   },
   {
     "signature": "app_private.hermes_task_assignee_member_v1(uuid,uuid)",

@@ -1,4 +1,4 @@
-// Frozen contracts for eighty-one forward migrations (eight of 20261019, the B2
+// Frozen contracts for eighty-two forward migrations (eight of 20261019, the B2
 // receivables fast read 20261020101836, the B5c receivables building name
 // 20261020171321, its step 2 for every list domain 20261020173818, the R2a
 // summary of every list read 20261020233934, the R2c largest voucher of each
@@ -144,6 +144,7 @@ export const FORWARD_DEFAULTS = [
 ];
 
 export const FORWARD_FUNCTIONS = [
+  {"name":"public.hermes_scope_buildings_v1","sourcePath":"supabase/migrations/20261220164107_hermes_gioi_han_toa_theo_web.sql","sha256":"e7a1e0d6ac713196c6dd219498ad4a2e6ad159da1c29f5d29b0d28f90034b0fe","args":"p_permission_key text,p_organization_id uuid"},
   {"name":"app_private.hermes_day_access_v1","sourcePath":"supabase/migrations/20261220051031_hermes_my_day_v1.sql","sha256":"6b8489702a712c5794ffca86885125eb913e2367ac0b612c49e330a936f1137c","args":"p_binding jsonb, p_target uuid, p_input jsonb, p_caller text"},
   {"name":"app_private.hermes_day_rows_v1","sourcePath":"supabase/migrations/20261220051031_hermes_my_day_v1.sql","sha256":"c18a51bbaec63103afc8a073b97498bc99b6111b8bd43a7389b0f770e913f46e","args":"org uuid,p_domain text,p_input jsonb"},
   {"name":"public.hermes_my_day_v1","sourcePath":"supabase/migrations/20261220051031_hermes_my_day_v1.sql","sha256":"1dfe66d0b06d7376ad5d23d7dd284527dc6f452d1aa2ec719fa64b773b55996a","args":"p_binding jsonb,p_domain text,p_input jsonb"},
@@ -185,11 +186,11 @@ export const FORWARD_FUNCTIONS = [
   {"name":"public.hermes_group_action_context_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"0bc3e0148a8694c2b82325f0e6badd64be6820180e818bd4625c1848c6ee7416","args":"p_organization_id uuid"},
   {"name":"public.hermes_work_memory_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"da7a78d28227692e9f3f8e4da74d3fb5428a26f95ef1519262fb28286d9428bb","args":"p_organization_id uuid"},
   {"name":"public.hermes_room_schedule_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"14840702ce21a45d3ef4910a3b5c4c2ac5c43b0307d3aa673142fc7b1ae45c4c","args":"p_organization_id uuid"},
-  {"name":"public.hermes_room_pass_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"b6f547f0c21c0fb0b6e050a71ec7198171b7a152cc5a024026b0536c12c07c20","args":"p_organization_id uuid"},
-  {"name":"public.hermes_task_create_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"ac50be906cad7b95a388e30cfbdca9160cb4367286ade63f3bd8562ee4f50411","args":"p_organization_id uuid"},
-  {"name":"public.hermes_task_follow_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"bbd414c498f9b5d7094d80ca8b628ff77eae8e9ca4f0ce17909fc720f51cb8a4","args":"p_organization_id uuid"},
+  {"name":"public.hermes_room_pass_capabilities_v1","sourcePath":"supabase/migrations/20261220164107_hermes_gioi_han_toa_theo_web.sql","sha256":"5b70304f64c23d8bf87882f937e8628841fad2e2b29e791b4e7f8b10d0bccd09","args":"p_organization_id uuid"},
+  {"name":"public.hermes_task_create_capabilities_v1","sourcePath":"supabase/migrations/20261220164107_hermes_gioi_han_toa_theo_web.sql","sha256":"37c912d0f0e308df7a6e4b6948cdb70d168e9b7e8d8dd550d5eadfef9e9cf081","args":"p_organization_id uuid"},
+  {"name":"public.hermes_task_follow_capabilities_v1","sourcePath":"supabase/migrations/20261220164107_hermes_gioi_han_toa_theo_web.sql","sha256":"c726eb7f41e41fff4c49dce68e6adf3b9857eecc3076e2f22445e57d8aac2846","args":"p_organization_id uuid"},
   {"name":"public.hermes_customer_create_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"eaf5ad284252eeaaaedf1435cb790bc61b37064491393e41c604cf5123cb76b6","args":"p_organization_id uuid"},
-  {"name":"public.hermes_expense_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"2e402d724744ef891a76f682f045f1d4e55329c9b07b9a0b221868c19a730ce8","args":"p_organization_id uuid"},
+  {"name":"public.hermes_expense_capabilities_v1","sourcePath":"supabase/migrations/20261220164107_hermes_gioi_han_toa_theo_web.sql","sha256":"0c1fe1407afba5a5f9c8227d5aa244dd5e06bbf0f0ed84fff27b77614450aa33","args":"p_organization_id uuid"},
   {"name":"public.hermes_domain_capabilities_v1","sourcePath":"supabase/migrations/20261021170452_hermes_read_web_building_scope_v1.sql","sha256":"e037e64e8a9ff0bb37230575ba4f2da495179708b7e77c61b0885671327a2a1c","args":"p_organization_id uuid"},
   {"name":"public.hermes_domain_capabilities_v2","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"ef61a40970d97b9122f122b1fdb6a3f38ec2ded35eefc43325f1d2764d4c0c6d","args":"p_organization_id uuid"},
   {"name":"public.hermes_domain_capabilities_v3","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"7ac646236f02fb26313b12610813a647fea3dc444e290c6f8fac62a6382bed42","args":"p_organization_id uuid"},
@@ -243,7 +244,7 @@ export const FORWARD_FUNCTIONS = [
   {"name":"app_private.hermes_web_building_ids_v1","sourcePath":"supabase/migrations/20261021170452_hermes_read_web_building_scope_v1.sql","sha256":"912c668efac0e74c3e2d7a57ca497a24c4099d372e798e97c29e65b6d0652170","args":"p_org uuid"},
   {"name":"app_private.hermes_domain_grant_v2","sourcePath":"supabase/migrations/20261021170452_hermes_read_web_building_scope_v1.sql","sha256":"cfa9e67f6ef914e0e9837ed063f7c735bc313d4224a3b89c3fc7f9b16ebcfc11","args":"p_org uuid,p_key text,p_enabled boolean,p_context jsonb"},
   {"name":"app_private.hermes_task_follow_buildings_v1","sourcePath":"supabase/migrations/20261021170452_hermes_read_web_building_scope_v1.sql","sha256":"1537028d936c42aeca085dc80c518b91b79b5c90b0183b3f465f82ea321f361b","args":"c app_private.hermes_connections,p_crm text"},
-  {"name":"app_private.hermes_task_input_guard_v1","sourcePath":"supabase/migrations/20261021172540_hermes_task_input_options_no_building_v1.sql","sha256":"aa3077d19d508e8d35815e4c6893e0510dc8df81a37a8f858bca74dd1bbc71a4","args":"p_binding jsonb,p_input jsonb"},
+  {"name":"app_private.hermes_task_input_guard_v1","sourcePath":"supabase/migrations/20261220164107_hermes_gioi_han_toa_theo_web.sql","sha256":"75f0c7d997cb9dfcf9fd9101c60a5d5359dd728c452ca323db7a33775f128480","args":"p_binding jsonb,p_input jsonb"},
   {"name":"app_private.hermes_task_input_rows_v1","sourcePath":"supabase/migrations/20261021172540_hermes_task_input_options_no_building_v1.sql","sha256":"cb9303357e2066677d114525cef2b72fa8bf70604490bd26fcb06074ab518c32","args":"p_plan jsonb"},
   {"name":"app_private.hermes_action_reason_v1","sourcePath":"supabase/migrations/20261021133823_hermes_action_foundation_v1.sql","sha256":"77976274eb5d6f436d082276e519eabaf937e9981ef1b3e40fe3f5d42ff46f91","args":"p_sqlstate text,p_message text,p_constraint text DEFAULT NULL"},
   {"name":"app_private.hermes_action_binding_v1","sourcePath":"supabase/migrations/20261021133823_hermes_action_foundation_v1.sql","sha256":"6a9140c98b8e32410e5ffeae459b16d80b678397ea9ed2cee29c880cd319388d","args":"p_binding jsonb"},
@@ -350,6 +351,11 @@ export const FORWARD_FUNCTIONS = [
 // The applied file is immutable, so its historical statement stays pinned here;
 // the live definition is the FORWARD_FUNCTIONS entry of the same name.
 export const FORWARD_SUPERSEDED = [
+  {"name":"public.hermes_task_follow_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"bbd414c498f9b5d7094d80ca8b628ff77eae8e9ca4f0ce17909fc720f51cb8a4","args":"p_organization_id uuid"},
+  {"name":"public.hermes_task_create_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"ac50be906cad7b95a388e30cfbdca9160cb4367286ade63f3bd8562ee4f50411","args":"p_organization_id uuid"},
+  {"name":"public.hermes_room_pass_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"b6f547f0c21c0fb0b6e050a71ec7198171b7a152cc5a024026b0536c12c07c20","args":"p_organization_id uuid"},
+  {"name":"public.hermes_expense_capabilities_v1","sourcePath":"supabase/migrations/20261019034254_hermes_metadata_read_snapshot_v1.sql","sha256":"2e402d724744ef891a76f682f045f1d4e55329c9b07b9a0b221868c19a730ce8","args":"p_organization_id uuid"},
+  {"name":"app_private.hermes_task_input_guard_v1","sourcePath":"supabase/migrations/20261021172540_hermes_task_input_options_no_building_v1.sql","sha256":"aa3077d19d508e8d35815e4c6893e0510dc8df81a37a8f858bca74dd1bbc71a4","args":"p_binding jsonb,p_input jsonb"},
   {"name":"public.customer_list_core_v1","sourcePath":"supabase/migrations/20261019040055_crm_shared_read_cores_v1.sql","sha256":"c6f008b957550a87ebb4bd1e0375035056bf2af38e4f5f5d8a19bd9b072d307d"},
   {"name":"app_private.hermes_invoice_lookup_core_v3","sourcePath":"supabase/migrations/20261024181440_hermes_invoice_period_closed_reason_order_v1.sql","sha256":"fab7b30b657a12e6dbf2c240b49c58dfba1ece43c3f2c9c874aec290afd9a3e6","args":"p_organization_id uuid,p_building_ids uuid[],p_action text,p_params jsonb"},
   {"name":"app_private.hermes_invoice_action_step_v3","sourcePath":"supabase/migrations/20261026234255_hermes_invoice_collect_commit_checks_v1.sql","sha256":"dda48c3783a2f6720f2d4bb679910667d46252d83326b1da0c36e72f862c167a","args":"p_binding jsonb,p_action text,p_phase text,p_request_id uuid,p_params jsonb, p_resolved jsonb,p_expected_basis text,p_resolution jsonb"},

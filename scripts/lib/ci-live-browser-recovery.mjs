@@ -62,7 +62,11 @@ export async function saveIncompleteBrowserFixture(record, directory) {
   if (Object.hasOwn(syntheticEmails,record.kind)) {
     clean.users = [];
     for (const [email,userId] of record.users) {
-      const match = typeof email === 'string' && syntheticEmails[record.kind].exec(email);
+      const pattern = record.kind === 'demo-actors' && clean.organizationId === 'dddd0000-0000-4000-8000-000000000001'
+          && typeof email === 'string' && email.startsWith('demo.')
+        ? /^demo\.ci-fleet-([0-9a-f-]{36})-(?:chunha|ketoan|quanly|quanly2)@example\.invalid$/
+        : syntheticEmails[record.kind];
+      const match = typeof email === 'string' && pattern.exec(email);
       if (!match || (match[1] && !uuid.test(match[1])) ||
           (record.kind === 'rent-support' && match[1] !== clean.organizationId)) {
         throw new Error('Unexpected synthetic fixture identity');
