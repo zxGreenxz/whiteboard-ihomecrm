@@ -1,4 +1,4 @@
--- Bổ sung dữ liệu in ảnh ngay trên hai tập tòa đã lọc theo token/quyền xem.
+-- Bổ sung dữ liệu in ảnh ngay trên các tập tòa đã lọc theo token/quyền xem.
 -- Trang công khai cũng là nguồn của app_private.public_sale_rooms_payload_v1 (Zalo).
 -- Chỉ công ty đã duyệt việc công khai tỷ lệ môi giới. Không gửi lý do, số tiền
 -- hoa hồng, thưởng sale hoặc bất cứ trường tự do nào trong cấu hình bậc.
@@ -7,6 +7,11 @@ DO $apply$
 DECLARE
   fn regprocedure;
   src text;
+  inventory constant regprocedure := 'public.get_sale_room_inventory_v1(uuid,uuid,uuid)'::regprocedure;
+  old_lift text;
+  new_lift text;
+  old_power text;
+  new_power text;
   -- Đơn giá điện có sẵn cũng phải kiểm tra cả liên kết và dịch vụ cùng công ty.
   electric_anchor constant text := $old$WHERE bs.building_id = b.id
           AND bs.is_active = true$old$;
@@ -44,14 +49,26 @@ DECLARE
         ) fees) END,$new$;
 BEGIN
   FOREACH fn IN ARRAY ARRAY['public.get_public_available_rooms(text)'::regprocedure,
-                             'public.get_my_available_rooms(uuid)'::regprocedure] LOOP
+                             'public.get_my_available_rooms(uuid)'::regprocedure, inventory] LOOP
     src := pg_get_functiondef(fn);
-    IF strpos(src, replacement) > 0 AND strpos(src, electric_scoped) > 0 THEN CONTINUE; END IF;
-    IF array_length(string_to_array(src, electric_anchor),1) <> 2
-      OR array_length(string_to_array(src, anchor),1) <> 2 OR strpos(src,'''image_terms''') > 0 THEN
+    -- Bảng Sale nội bộ cũng có nút tải ảnh, dùng tập allowed_buildings riêng.
+    IF fn = inventory THEN
+      old_lift := $old$'public_lift_type',b.public_lift_type,$old$;
+      new_lift := replace(replacement,'v_org','p_organization_id');
+      old_power := 'WHERE bs.building_id=b.id AND bs.is_active';
+      new_power := 'WHERE bs.building_id=b.id AND bs.organization_id=b.organization_id AND s.organization_id=b.organization_id AND bs.is_active';
+    ELSE
+      old_lift := anchor;
+      new_lift := replacement;
+      old_power := electric_anchor;
+      new_power := electric_scoped;
+    END IF;
+    IF strpos(src, new_lift) > 0 AND strpos(src, new_power) > 0 THEN CONTINUE; END IF;
+    IF array_length(string_to_array(src, old_power),1) <> 2
+      OR array_length(string_to_array(src, old_lift),1) <> 2 OR strpos(src,'''image_terms''') > 0 THEN
       RAISE EXCEPTION 'Không nhận diện được dữ liệu tòa trong %',fn;
     END IF;
-    EXECUTE replace(replace(src, anchor, replacement), electric_anchor, electric_scoped);
+    EXECUTE replace(replace(src, old_lift, new_lift), old_power, new_power);
   END LOOP;
 END $apply$;
 COMMIT;
