@@ -128,7 +128,27 @@ export function liftRoomShadows(pixels, level = 0) {
   }
 }
 
-export async function brightenRoomPhoto(bytes, level = 0) {
+// Estimate a warm cast only on bright, low-chroma surfaces. A timber floor
+// or a few lamps must not make an otherwise neutral room turn blue.
+export function neutralizeWarmth(pixels) {
+  let warm = 0, count = 0;
+  for (let i = 0; i < pixels.length; i += 32) {
+    const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+    if (g < 130 || Math.max(r, g, b) >= 246 || Math.max(r, g, b) - Math.min(r, g, b) > 40) continue;
+    warm += (r + g) * 0.5 - b;
+    count++;
+  }
+  if (count < pixels.length / 640) return;
+  const correction = Math.min(0.09, Math.max(0, warm / count / 210));
+  if (!correction) return;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const k = correction * Math.max(0, Math.min(1, (255 - Math.max(pixels[i], pixels[i+1], pixels[i+2])) / 32));
+    pixels[i] = Math.round(pixels[i] * (1 - k * 0.40));
+    pixels[i + 2] = Math.min(255, Math.round(pixels[i + 2] * (1 + k * 0.60)));
+  }
+}
+
+export async function brightenRoomPhoto(bytes, level = 0, { neutral = false } = {}) {
   if (busy) fail('busy');
   busy = true;
   let canvas;
@@ -149,7 +169,9 @@ export async function brightenRoomPhoto(bytes, level = 0) {
     ctx.transform(...transforms[orientation]);
     ctx.drawImage(image, 0, 0);
     // The native pixel buffer is writable. No extra full-frame ImageData copy.
-    liftRoomShadows(canvas.data(), level);
+    const pixels = canvas.data();
+    if (neutral) neutralizeWarmth(pixels);
+    liftRoomShadows(pixels, level);
     const result = await canvas.encode('jpeg', 93);
     if (result.length > NATIVE_PHOTO_MAX_BYTES) fail('too_large');
     return result;

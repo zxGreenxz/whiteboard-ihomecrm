@@ -1,6 +1,7 @@
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
+import { needsPhotoSource } from './hermes-native-photo-command.js';
 import { allowedMediaUrl, downloadForwardUrl, imageDetails, stripImageMetadata } from './hermes-native-media.js';
 
 const formats = ['txt', 'csv', 'docx', 'xlsx', 'pdf'];
@@ -64,7 +65,7 @@ export async function generateImage(prompt, { request = fetch, key = process.env
 export function imageCommand(event) {
   if (event.notice || event.media || typeof event.text !== 'string') return null;
   const text = event.text.normalize('NFC').trim();
-  if (text.length > 4000) return null;
+  if (text.length > 4000 || needsPhotoSource(text)) return null;
   // Accept a direct command at the start of a list, never search later items.
   // Keep adjacent document instructions and private paths out of the image request.
   const marker = /(?:^|\s)(?:\d{1,3}(?:\)|\.(?!\d))|[-*•](?=\s))/gu;

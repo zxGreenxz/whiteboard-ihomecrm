@@ -216,8 +216,9 @@ async function fixture(t, { config: supplied, media: limits, serve, profile = ch
   const session = reattach();
   const url = await bridge.listen(0);
   t.after(async () => { await bridge.close(); if (!supplied) fs.rmSync(root, { recursive: true, force: true }); });
-  async function raw(route, body, token = channel.token) {
-    return fetch(url + route, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  async function raw(route, body, token = channel.token, editing = false) {
+    return fetch(url + route, { method: 'POST', headers: { Authorization: `Bearer ${token}`,
+      ...(editing && {'X-Room-Edit':'1'}) }, body: JSON.stringify(body) });
   }
   async function request(route, body, token) {
     const response = await raw(route, body, token);
@@ -968,6 +969,104 @@ test('Zalo PC: seven forwarded photos need a separate direct follow-up before or
   }
 });
 
+const originalEdits = [
+  'làm sáng đẹp ảnh tự nhiên , không ám vàng nệm làm cho gọn gàng lại dày dặn',
+  'tạo ảnh mới theo hướng: ánh sáng tự nhiên, màu trung tính không ám vàng, nệm phẳng gọn và dày dặn hơn giữ lại các chi tiết gốc của phòng',
+];
+test('Lệnh có ảnh gốc không bao giờ được chuyển sang vẽ chỉ từ chữ', () => {
+  for (const line of [...originalEdits, 'Tạo ảnh mới giữ nguyên phòng', 'Tạo ảnh từ ảnh trên',
+    '1. Vẽ nhà giữ lại chi tiết gốc. 2. Đọc PDF', 'Tạo ảnh mới không thay đổi bố cục']) {
+    assert.equal(imageCommand({text:line}),null);
+  }
+  assert.equal(imageCommand({text:'Vẽ một ngôi nhà mái đỏ bên hồ'}),'Vẽ một ngôi nhà mái đỏ bên hồ');
+});
+test('Zalo PC 18h11 và 18h12 chỉ dùng 7 ảnh gốc, bỏ qua CRM và phản hồi hai lần trong đúng DM', async t => {
+  const f = await lightFixture(t);
+  await pcAlbum(f);
+  const poll = async () => {
+    const raw = await f.raw('/v1/receive', { generation: channel.generation, accept: ACCEPT }, channel.token, true);
+    return raw.json();
+  };
+  const answer = (ticket, status = 'no_bed') => f.request('/v1/room-edit', {
+    generation: channel.generation, ticket, status, polygon: [], png: ''
+  });
+  // 18:10:43 album, automatic ACK after 30s. The two direct requests
+  // are 37s and 98s after receipt of the last photo.
+  f.advance(31000);
+  const {event} = await poll();
+  assert.equal(event.media.length,7);
+  await f.ack(event.id);
+  assert.equal(f.sent.length,0);
+  for (const [i,line] of originalEdits.entries()) {
+    f.advance(i ? 57900 : 6000);
+    await f.session.capture(text(f,'bed'+i,line));
+    f.advance(3100);
+    assert.equal((await poll()).status,'empty');
+    await f.flush();
+    for (let j=0;j<7;j++) {
+      const frame=await poll();
+      assert.equal(frame.status,'room_edit');
+      assert.equal(frame.profile,channel.profile);
+      assert.equal(imageDetails(Buffer.from(frame.jpeg,'base64')).width,747-j);
+      assert.equal((await poll()).status,'empty');
+      assert.equal((await answer('bad')).data.status,'unavailable');
+      assert.equal((await answer(frame.ticket, j === 1 ? 'failed' : 'no_bed')).data.status,'accepted');
+      assert.equal((await answer(frame.ticket)).data.status,'unavailable');
+      await f.flush();
+    }
+    assert.equal(f.sent.length,(i+1)*2);
+    assert.equal(f.sent.at(-2).payload.attachments.length,7);
+    assert.match(f.sent.at(-1).payload.msg,/cân bằng màu 7 ảnh.*Chưa chỉnh được nệm/);
+    assert.ok(f.sent.every(s=>s.to===channel.pairedUid));
+    assert.deepEqual(f.input.slice(-7), [647,646,645,644,643,642,641]);
+  }
+});
+test('Mất ảnh, đổi phiên hoặc nhận đính chính thì không trả ảnh cũ hay vẽ thay', async t=>{
+  const f = await lightFixture(t);
+  await f.session.capture(text(f,'missing',originalEdits[1]));
+  f.advance(16001);
+  await f.consume();
+  assert.equal(f.sent.length,1);
+  assert.match(f.sent[0].payload.msg,/ảnh/);
+  assert.equal(f.sent[0].payload.attachments,undefined);
+  await pcAlbum(f);
+  await f.session.capture(text(f,'bedother',originalEdits[0]));
+  f.advance(7000);
+  const poll = async () => (await f.raw('/v1/receive', { generation: channel.generation, accept: ACCEPT }, channel.token, true)).json();
+  assert.equal((await poll()).status,'empty');
+  await f.flush();
+  const frame=await poll();
+  assert.equal(frame.status,'room_edit');
+  await f.session.capture(text(f,'correct','Không gửi'));
+  assert.equal((await f.request('/v1/room-edit',{generation:channel.generation,ticket:frame.ticket,status:'no_bed',polygon:[],png:''})).data.status,'unavailable');
+  await poll();
+  await f.flush();
+  assert.equal(f.sent.length,1);
+});
+
+test('Lệnh sửa kế tiếp trong lúc AI xử lý tiếp quản bản gốc, từ chối kết quả cũ', async t=>{
+  const f=await lightFixture(t);
+  await pcAlbum(f);
+  await f.session.capture(text(f,'oldedit',originalEdits[0]));
+  f.advance(7000);
+  const poll=async()=> (await f.raw('/v1/receive',{generation:channel.generation,accept:ACCEPT},channel.token,true)).json();
+  assert.equal((await poll()).status,'empty');
+  await f.flush();
+  const old=await poll();
+  assert.equal(old.status,'room_edit');
+  f.advance(61000);
+  await f.session.capture(text(f,'newedit',originalEdits[1]));
+  await poll();
+  await f.flush();
+  assert.equal((await poll()).status,'empty');
+  await f.flush();
+  const latest=await poll();
+  assert.equal(latest.status,'room_edit');
+  assert.notEqual(latest.ticket,old.ticket);
+  assert.equal(latest.sha256,old.sha256);
+  assert.equal((await f.request('/v1/room-edit',{generation:channel.generation,ticket:old.ticket,status:'no_bed',polygon:[],png:''})).data.status,'unavailable');
+  assert.equal(f.sent.length,0);
+});
 const lightAgain = 'làm sáng đẹp ảnh tự nhiên không thay đổi chi tiết';
 test('Zalo PC: lệnh mới ngay sau kết quả làm sáng lại từ 7 ảnh gốc, bản lặp ID không gửi thêm', async t => {
   for (const afterAck of [true, false]) {

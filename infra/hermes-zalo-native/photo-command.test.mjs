@@ -22,6 +22,15 @@ test('Chỉnh sáng trong chat hiện tại: chọn N ảnh đầu, cả nhóm h
   ]) assert.deepEqual(roomPhotoCommand(line), { count, indices }, line);
 });
 
+test('Phân biệt chỉnh nệm, cân bằng màu và yêu cầu ngoài phạm vi', () => {
+  for (const line of ['làm sáng đẹp ảnh tự nhiên , không ám vàng nệm làm cho gọn gàng lại dày dặn', 'tạo ảnh mới theo hướng: ánh sáng tự nhiên, màu trung tính không ám vàng, nệm phẳng gọn và dày dặn hơn giữ lại các chi tiết gốc của phòng']) {
+    assert.deepEqual(roomPhotoCommand(line), { count:null, indices:null, neutral:true, bedding:true });
+    for (const extra of [' gửi cho khách', ' tạo phiếu chi',' nếu có thể','?',' không gửi'])
+      assert.equal(roomPhotoCommand(line+extra),null);
+  }
+  assert.deepEqual(roomPhotoCommand('Làm sáng 3 ảnh, không ám vàng'),{count:3, indices:null, neutral:true});
+  assert.equal(roomPhotoCommand('Tạo ảnh mới theo hướng: ánh sáng tự nhiên, màu trung tính'),null);
+});
 test('Chỉ nhận lệnh tăng sáng rõ ràng, không kèm người nhận hay thao tác khác', () => {
   for (const line of ['Làm sáng thêm', 'Chỉnh sáng hơn nữa nhé', 'Làm sáng hơn!'])
     assert.deepEqual(roomPhotoCommand(line), { count: null, indices: null, more: true });
