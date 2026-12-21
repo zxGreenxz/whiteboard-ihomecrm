@@ -300,7 +300,7 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
 
           {d.actionError && <p role="alert" className="text-sm text-destructive">{d.actionError}</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={approve.historyBlocked || approve.pending || approve.selfChecking}>
+            <AlertDialogCancel disabled={approve.pending || approve.selfChecking}>
               Đóng
             </AlertDialogCancel>
             {/* 7af: phiếu NỘI BỘ (bút toán không tiền, sổ ảo) không bao giờ được chào ghi tiền
@@ -309,7 +309,7 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
               <Button
                 variant="outline"
                 className="border-blue-600 text-blue-700 hover:bg-blue-50"
-                disabled={attachmentsBlocked || approve.pending || approveAndPost.pending || approve.selfGate.blocked || approve.selfChecking || approve.ledger.blocked}
+                disabled={approve.historyBlocked || attachmentsBlocked || approve.pending || approveAndPost.pending || approve.selfGate.blocked || approve.selfChecking || approve.ledger.blocked}
                 aria-describedby={approve.selfGate.blocked ? "ie-self-approve-note" : approve.ledger.viewerReason ? "ie-ledger-approve-note" : undefined}
                 onClick={() => { void approve.openApproveAndPost(); }}
               >
@@ -322,7 +322,7 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
                 void approve.confirm();
               }}
               disabled={
-                attachmentsBlocked || approve.pending ||
+                approve.historyBlocked || attachmentsBlocked || approve.pending ||
                 (!approve.v2ApproveOnly && approve.isShareholderPayout && !approve.accountId) ||
                 d.blockedVoucherId === approveTarget?.id ||
                 approve.selfGate.blocked ||
