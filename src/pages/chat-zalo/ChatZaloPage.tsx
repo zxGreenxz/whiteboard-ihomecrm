@@ -2,7 +2,7 @@ import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { isZaloActionUnconfirmed, zaloActionErrorMessage, ZaloActionUnknownError } from '@/lib/zaloActionFeedback';
 import { actionErrorMessage } from '@/lib/actionFeedback';
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useState, useCallback, useRef } from 'react';
 import { withMessageSenders } from '@/components/chat-zalo/messageSenders';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
@@ -37,7 +37,7 @@ import { useSendZaloMedia, useSendZaloSticker, type StickerItem } from '@/hooks/
 import { useForwardZaloMedia } from '@/hooks/chat-zalo/useForwardZaloMedia';
 import { useSetConversationFlags, useStartChatByPhone, useDeleteMessageForMe, useThreadPresence } from '@/hooks/chat-zalo/useZaloConversationActions';
 import { useMyPermissions, can } from '@/hooks/useMyPermissions';
-import { conversationHasLabel, isTenantConversation, zaloLabelKey } from '@/components/chat-zalo/conversationState';
+import { conversationHasLabel, isTenantConversation, selectedZaloAccounts, zaloLabelKey } from '@/components/chat-zalo/conversationState';
 
 /**
  * Trang Chat Zalo — workspace 3 cột (danh sách · khung chat · panel thông tin).
@@ -51,7 +51,8 @@ export default function ChatZaloPage() {
 
 function ChatZaloWorkspace() {
   const { data: isWorkOwner } = useIsCompanyOwner();
-  const convQuery = useZaloConversations();
+  const changedIds = useRef<readonly string[] | null>(null);
+  const convQuery = useZaloConversations(changedIds);
   const conversations = convQuery.data ?? [];
   const { data: automations = { broadcastOn: false, autoReplyOn: false } } = useZaloAutomations();
   const { data: templates = [] } = useZaloTemplates();
@@ -120,15 +121,18 @@ function ChatZaloWorkspace() {
   // Số tin chưa đọc CHỐT tại lúc mở thread — vẽ divider "Tin nhắn chưa đọc"
   const [unreadAtOpen, setUnreadAtOpen] = useState<Record<string, number>>({});
 
-  const selIds = useMemo(() => selectedIds ?? accounts.map(a => a.id), [selectedIds, accounts]);
-  const selectedAccounts = useMemo(() => accounts.filter(a => selIds.includes(a.id)), [accounts, selIds]);
-  const directory = useZaloGroupDirectory(selIds, conversations.length >= CONV_LIMIT, selectedAccounts.length === 1);
+  const selectedAccounts = useMemo(() => selectedZaloAccounts(accounts, selectedIds), [accounts, selectedIds]);
+  const selIds = useMemo(() => selectedAccounts.map(a => a.id), [selectedAccounts]);
+  const needsDirectory = conversations.length >= CONV_LIMIT && selIds.length > 0;
+  const directory = useZaloGroupDirectory(selIds, needsDirectory, selectedAccounts.length === 1);
   const accountConversations = useMemo(() => {
     const selected = new Set(selIds);
     const rows = conversations.filter(c => c.accountId ? selected.has(c.accountId) : selectedIds === null);
+    // useQuery vẫn giữ data cũ khi bị tắt (ví dụ vừa thu hẹp quyền).
+    if (!needsDirectory) return rows;
     const recentIds = new Set(rows.map(c => c.id));
-    return rows.concat((directory.data ?? []).filter(c => !recentIds.has(c.id)));
-  }, [conversations, selIds, selectedIds, directory.data]);
+    return rows.concat((directory.data ?? []).filter(c => c.accountId && selected.has(c.accountId) && !recentIds.has(c.id)));
+  }, [conversations, selIds, selectedIds, needsDirectory, directory.data]);
   const sendableConversations = useMemo(() => accountConversations.filter(c => c.accountId && selectedAccounts.some(a => a.id === c.accountId)), [accountConversations, selectedAccounts]);
   const accountLabels = useMemo(() => labels.filter(l => selIds.includes(l.accountId)), [labels, selIds]);
   const [activeId, setActiveId] = useActiveConversation(accountConversations, zaloOrgId);
@@ -136,7 +140,10 @@ function ChatZaloWorkspace() {
   const { message: replyTarget, select: setReplyTarget, clearSent: clearSentReply } = useConversationReply(effectiveId);
   const draft = drafts[effectiveId] ?? '';
   const setDraft = (value:string) => setDrafts(previous=>({...previous,[effectiveId]:value}));
-  useZaloRealtime(effectiveId || undefined);
+  const access = perms && accountsQuery.data ? JSON.stringify([
+    perms.__superadmin, perms.chat_zalo, accounts.map(a => a.id).sort(),
+  ]) : undefined;
+  useZaloRealtime(effectiveId || undefined, changedIds, access);
   const msgQuery = useZaloMessages(effectiveId || undefined);
   const messages = msgQuery.data ?? [];
 
@@ -347,7 +354,7 @@ function ChatZaloWorkspace() {
           onLinkCrm={setLinkConv}
           errorBanner={convQuery.isError
             ? errorBanner(convQuery.data ? 'Mất kết nối — danh sách có thể cũ' : 'Không tải được hội thoại', () => convQuery.refetch())
-            : directory.isError ? errorBanner('Không tải được đầy đủ danh sách nhóm', () => directory.refetch()) : undefined}
+            : needsDirectory && directory.isError ? errorBanner('Không tải được đầy đủ danh sách nhóm', () => directory.refetch()) : undefined}
         />
 
         {active && archiveId === active.id && <SavedHistory key={active.id} conv={active} contacts={accountConversations}

@@ -188,6 +188,59 @@ describe('Huỷ — đi đúng MỘT trong ba cửa như Thu chi', () => {
   });
 });
 
+describe('Huỷ phiếu con từ Phiếu tổng', () => {
+  const chi = phieu({ approval_status: 'APPROVED', posting_status: 'POSTED', approval_version: 9, posting_version: 7 });
+  const thu = { ...chi, type: 'INCOME' as const };
+  const flex = { 'v-1': { id: 'v-1', eligible: true, reason_code: null } };
+  const income = { id: 'v-1', eligible: true, reason_code: null, mode: 'COLLECTION' as const, blocking_voucher_code: null };
+
+  it('phiếu CHI đã ghi sổ giữ cảnh báo và cả hai phiên bản khi danh sách trống rồi tải lại', async () => {
+    const list: IncomeExpenseWithRelations[] = [];
+    const { result, rerender } = setup(list);
+    act(() => result.current.cancel(chi.id, chi.type, chi, { cancelEligibility: flex, incomeCancelEligibility: undefined }));
+    expect(result.current.dialogs.cancel.posted).toBe(true);
+    list.push(phieu({ approval_version: 10, posting_version: 8 }));
+    rerender();
+    expect(result.current.dialogs.cancel.posted).toBe(true);
+    act(() => result.current.dialogs.cancel.setReason(LY_DO));
+    await act(async () => { await result.current.dialogs.cancel.confirm(); });
+    expect(m.cancelFlex).toHaveBeenCalledWith({ voucherId: chi.id, reason: LY_DO, expectedApprovalVersion: 9, expectedPostingVersion: 7 });
+    expect(m.cancelLegacy).not.toHaveBeenCalled();
+    expect(m.cancelIncome).not.toHaveBeenCalled();
+    expect(result.current.dialogs.cancel.posted).toBe(false);
+  });
+
+  it('phiếu THU giữ cảnh báo huỷ cả đợt và chỉ đi cửa thu', async () => {
+    const { result } = setup([]);
+    act(() => result.current.cancel(thu.id, thu.type, thu, { cancelEligibility: flex, incomeCancelEligibility: { 'v-1': income } }));
+    expect(result.current.dialogs.cancel).toMatchObject({ posted: true, isIncome: true, gate: { mode: 'COLLECTION' } });
+    act(() => result.current.dialogs.cancel.setReason(LY_DO));
+    await act(async () => { await result.current.dialogs.cancel.confirm(); });
+    expect(m.cancelIncome).toHaveBeenCalledWith({ voucherId: thu.id, reason: LY_DO });
+    expect(m.cancelFlex).not.toHaveBeenCalled();
+    expect(m.cancelLegacy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: 'CHI đang đợi', row: chi, cancelEligibility: undefined, incomeCancelEligibility: undefined },
+    { label: 'THU đang đợi', row: thu, cancelEligibility: flex, incomeCancelEligibility: undefined },
+    { label: 'CHI thiếu phiên bản', row: { ...chi, posting_version: undefined }, cancelEligibility: flex, incomeCancelEligibility: undefined },
+    { label: 'CHI bị khoá', row: chi, cancelEligibility: { 'v-1': { id: 'v-1', eligible: false, reason_code: 'PROFIT_LOCKED' as const } }, incomeCancelEligibility: undefined },
+    { label: 'THU bị khoá', row: thu, cancelEligibility: flex, incomeCancelEligibility: { 'v-1': { ...income, eligible: false, reason_code: 'NOT_OWNER' as const } } },
+  ])('$label không dùng quyền từ danh sách lẻ hoặc gửi lệnh thiếu phiên bản', async ({ row, cancelEligibility, incomeCancelEligibility }) => {
+    m.flexRows = flex;
+    m.incomeRows = { 'v-1': income };
+    const { result } = setup([phieu()]);
+    act(() => result.current.cancel(row.id, row.type, row as IncomeExpenseWithRelations, { cancelEligibility, incomeCancelEligibility }));
+    expect(result.current.dialogs.cancel.gate.canCancel).toBe(false);
+    act(() => result.current.dialogs.cancel.setReason(LY_DO));
+    await act(async () => { await result.current.dialogs.cancel.confirm(); });
+    expect(m.cancelIncome).not.toHaveBeenCalled();
+    expect(m.cancelFlex).not.toHaveBeenCalled();
+    expect(m.cancelLegacy).not.toHaveBeenCalled();
+  });
+});
+
 describe('Duyệt', () => {
   it('tổ chức ghi sổ kiểu mới ⇒ "Chỉ duyệt" qua approve v2 đúng phiên bản, không sửa phiếu', async () => {
     const { result, onChanged } = setup([phieu()]);

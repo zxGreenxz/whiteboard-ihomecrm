@@ -1,3 +1,4 @@
+import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
 // =============================================================
 // usePrefetchHeavyPages — mount ở màn chính (Dashboard desktop +
 // HomeLauncher mobile). Sau khi màn chính settle, tranh thủ lúc rảnh
@@ -23,15 +24,21 @@ export function usePrefetchHeavyPages() {
   const { data: perms } = useMyPermissions();
 
   useEffect(() => {
-    if (!perms) return;
+    if (!perms || !allowBackgroundPrefetch()) return;
     if (Date.now() - lastPrefetchAt < REWARM_THROTTLE_MS) return;
 
+    let cancelled = false;
+    let cancelPending: (() => void) | undefined;
     const run = () => {
-      lastPrefetchAt = Date.now();
+      if (cancelled || !allowBackgroundPrefetch()) return;
       // Import động: prefetchPages kéo theo hooks của 4 trang — không nhét
       // vào chunk màn chính, chỉ tải khi thật sự chạy prefetch (lúc idle).
       import("@/lib/prefetchPages")
-        .then((m) => m.prefetchHeavyPages(queryClient, perms))
+        .then((m) => {
+          if (cancelled || !allowBackgroundPrefetch() || Date.now() - lastPrefetchAt < REWARM_THROTTLE_MS) return;
+          lastPrefetchAt = Date.now();
+          cancelPending = m.prefetchHeavyPages(queryClient, perms);
+        })
         .catch(() => {});
     };
 
@@ -40,16 +47,20 @@ export function usePrefetchHeavyPages() {
     // trên PHONE lùi hẳn 3s: burst 1.5s từng trúng đúng nhịp entrance fade của
     // màn chính khi quay lại → parse chunk chặn main thread giữa fade = "giật
     // màn hình" (bug 04/07). 3s = màn đã đứng yên, khựng nhẹ không thấy được.
+    const stop = () => {
+      cancelled = true;
+      cancelPending?.();
+    };
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof w.requestIdleCallback === "function") {
       const id = w.requestIdleCallback(run, { timeout: 4000 });
-      return () => w.cancelIdleCallback?.(id);
+      return () => { stop(); w.cancelIdleCallback?.(id); };
     }
     const isPhone = window.matchMedia("(max-width: 767px)").matches;
     const t = setTimeout(run, isPhone ? 3000 : 1500);
-    return () => clearTimeout(t);
+    return () => { stop(); clearTimeout(t); };
   }, [perms, queryClient]);
 }

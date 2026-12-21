@@ -265,6 +265,11 @@ export const navigationGroups: NavGroup[] = [
   },
 ];
 
+const businessReportSections = navigationGroups.flatMap(group =>
+  group.items.filter((entry): entry is NavSection =>
+    'items' in entry && entry.items.some(item => item.requiresBusinessPerformanceOrganization))
+);
+
 interface SidebarProps {
   className?: string;
   /**
@@ -324,13 +329,8 @@ const Sidebar = ({
     return user?.email?.substring(0, 2).toUpperCase() || 'U';
   };
 
-  // Không poll: chỉ để quyết định hiện một mục menu (RT-OTHER-4) — xem hook.
-  const businessPerformanceOrganizations = useBusinessPerformanceOrganizations(true, { poll: false });
   const superAdmin = useIsSuperAdmin();
   const companyOwner = useIsCompanyOwner();
-  const canShowBusinessPerformance =
-    businessPerformanceOrganizations.isSuccess &&
-    (businessPerformanceOrganizations.data?.length ?? 0) > 0;
 
   // Admin Bảng lương = có quyền chốt/quản lý/chi lương (hoặc superadmin). Nhân viên
   // thường (self-view) sẽ mở "Lương của tôi" ở tab mới thay vì vào trang quản lý.
@@ -342,15 +342,40 @@ const Sidebar = ({
 
   // Mục chỉ hiện khi có quyền XEM tương ứng (đúng quyền route guard kiểm).
   // Mục không khai báo `module` (Bảng tin, trang cá nhân) luôn hiện.
-  const canShow = (item: NavItem) => {
-    if (item.requiresBusinessPerformanceOrganization) {
-      return canShowBusinessPerformance;
-    }
+  const canShowWithoutRoster = (item: NavItem) => {
     if (item.requiresCompanyOwnerOrSuperAdmin) {
       return superAdmin.data === true || companyOwner.data === true;
     }
     return canShowSurface(item, perms, !superAdmin.isError && !superAdmin.isLoading && !superAdmin.isPending && superAdmin.data === true);
   };
+
+  const [openSections, setOpenSections] = useState<string[]>(() => {
+    const active: string[] = [];
+    navigationGroups.forEach((group) => {
+      group.items.forEach((section) => {
+        if ('items' in section) {
+          const hasActiveItem = section.items.some(
+            (item) => location.pathname === item.href || location.pathname.startsWith(item.href + '/')
+          );
+          if (hasActiveItem) {
+            active.push(section.title);
+          }
+        }
+      });
+    });
+    return active;
+  });
+
+  // Đã có lối vào nhóm thì đợi người dùng mở nhóm mới tra danh sách công ty.
+  // Nếu đây có thể là mục duy nhất, phải tra ngay để không ẩn mất cả nhóm.
+  const needRoster = !permsLoading && businessReportSections.some(section => {
+    if (!collapsed && openSections.includes(section.title)) return true;
+    return !section.items.some(item => !item.requiresBusinessPerformanceOrganization && canShowWithoutRoster(item));
+  });
+  const roster = useBusinessPerformanceOrganizations(needRoster, { poll: false });
+  const canShow = (item: NavItem) => item.requiresBusinessPerformanceOrganization
+    ? roster.isSuccess && roster.data.length > 0
+    : canShowWithoutRoster(item);
 
   // Lọc cây điều hướng theo quyền: ẩn mục thiếu quyền, ẩn luôn section/nhóm
   // rỗng (không còn mục con nào để hiện).
@@ -368,24 +393,6 @@ const Sidebar = ({
       return { ...group, items };
     })
     .filter((group) => group.items.length > 0);
-
-  const [openSections, setOpenSections] = useState<string[]>(() => {
-    // Auto-open sections that contain the current active route
-    const active: string[] = [];
-    navigationGroups.forEach((group) => {
-      group.items.forEach((section) => {
-        if ('items' in section) {
-          const hasActiveItem = section.items.some(
-            (item) => location.pathname === item.href || location.pathname.startsWith(item.href + '/')
-          );
-          if (hasActiveItem) {
-            active.push(section.title);
-          }
-        }
-      });
-    });
-    return active;
-  });
 
   const toggleSection = (title: string) => {
     setOpenSections((prev) =>

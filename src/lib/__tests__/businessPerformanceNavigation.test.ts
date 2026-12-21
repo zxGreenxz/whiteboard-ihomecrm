@@ -15,6 +15,7 @@ const permissionState = vi.hoisted(() => ({
 }));
 
 const organizationState = vi.hoisted(() => ({
+  observe: vi.fn(),
   current: {
     data: undefined as Array<{ id: string }> | undefined,
     isSuccess: false,
@@ -31,7 +32,10 @@ vi.mock("@/hooks/useMyPermissions", () => ({
 }));
 
 vi.mock("@/hooks/reports/useBusinessPerformance", () => ({
-  useBusinessPerformanceOrganizations: () => organizationState.current,
+  useBusinessPerformanceOrganizations: (enabled = true, options?: { poll?: boolean }) => {
+    organizationState.observe(enabled, options);
+    return organizationState.current;
+  },
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -129,8 +133,25 @@ const renderAllNavigation = (
 
 describe("business performance navigation", () => {
   beforeEach(() => {
+    organizationState.observe.mockClear();
     permissionState.current = undefined;
     setOrganizationStatus("loading");
+  });
+
+  it("hoãn đọc danh sách khi nhóm báo cáo đóng và đã có mục khác để mở nhóm", () => {
+    permissionState.current = { reports_finance: { view: true, analysis: true } };
+    const html = renderAt("/", createElement(Sidebar));
+    expect(html).toContain("Báo cáo tài chính");
+    expect(organizationState.observe).toHaveBeenLastCalledWith(false, { poll: false });
+    renderSidebar(permissionState.current, "success");
+    expect(organizationState.observe).toHaveBeenLastCalledWith(true, { poll: false });
+  });
+
+  it("vẫn tra quyền ngay nếu Trung tâm tài chính có thể là lối vào duy nhất", () => {
+    permissionState.current = {};
+    setOrganizationStatus("success");
+    expect(renderAt("/", createElement(Sidebar))).toContain("Báo cáo tài chính");
+    expect(organizationState.observe).toHaveBeenLastCalledWith(true, { poll: false });
   });
 
   // Hai ca dưới đây khẳng định CẤU TRÚC route, nên đọc AST thay vì so nguyên văn

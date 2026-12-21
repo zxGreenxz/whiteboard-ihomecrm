@@ -7,7 +7,7 @@ import {
   useStaffDayRoute,
   useStaffDayTeam,
 } from "@/hooks/staff-day/useStaffDay";
-import { PersonPicker } from "@/components/staff-day/PersonPicker";
+import { TeamPersonPicker } from "@/components/staff-day/PersonPicker";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
 import DayBoard from "@/components/my-day/DayBoard";
 import { dayBadge, vnDateOf } from "@/lib/staffDay";
@@ -23,7 +23,7 @@ export default function SupervisorDay({
   const [params] = useSearchParams();
   const { data: user } = useAuth();
   const { selectedOrganizationId: org } = useOrganization();
-  const team = useStaffDayTeam(undefined, !!org, true);
+  const team = useStaffDayTeam(undefined, !!org && !archive, true);
   const today = vnDateOf();
   const date = selectedWorkDate(params.get("ngay"), today);
   const candidate = params.get("ke-hoach");
@@ -32,13 +32,14 @@ export default function SupervisorDay({
     ? team.data?.members.find((m) => m.user.id === candidate)
     : undefined;
   const current = member && date === today;
-  const route = useStaffDayRoute(current ? member.user.id : undefined);
+  const route = useStaffDayRoute(current ? member.user.id : undefined, !archive);
   const visits = workVisits(
     current ? (route.data?.items ?? []) : [],
     member?.rest_day ?? new Date(today + "T12:00Z").getUTCDay() === 0,
   );
   const picker = (
-    <PersonPicker
+    <TeamPersonPicker
+      members={team.data?.members}
       active={member?.user.id ?? "me"}
       day={date === today ? undefined : date}
     />

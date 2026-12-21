@@ -1,7 +1,7 @@
 // Fixed group preview transport and per-dispatched-command decision adapter.
 import { createHash, randomUUID } from 'node:crypto';
 import { mayUseGroupTool } from './capability-contract.mjs';
-import { BrokerError } from './broker.mjs';
+import { BrokerError } from './broker-error.mjs';
 import { validateSessionMaterial } from './session-crypto.mjs';
 import { projectAvailableRooms } from './room-read-projection.mjs';
 import { readWithBaseAuthorization } from './authorization-extension.mjs';

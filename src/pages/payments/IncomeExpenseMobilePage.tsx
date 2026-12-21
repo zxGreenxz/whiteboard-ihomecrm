@@ -131,7 +131,7 @@ export default function IncomeExpenseMobilePage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [search, setSearch] = usePersistedState("flt:income-expense-mb:search", "");
-  const [debounced, setDebounced] = useState("");
+  const [debounced, setDebounced] = useState(() => search);
   // Vào /income-expense?account_id=xxx (vd "Xem thu chi" từ 1 sổ quỹ) → lọc sẵn
   // theo sổ đó, ĐỒNG BỘ với desktop. Không có param → xem tất cả (RLS lọc).
   // Giữ qua F5 (sessionStorage); ?account_id trên URL vẫn THẮNG nhờ effect dưới.
@@ -274,15 +274,14 @@ export default function IncomeExpenseMobilePage() {
     room_ids: parsed.roomIds ?? filters.room_ids,
   };
 
-  // keepPreviousData: màn danh sách phân trang — giữ trang cũ để danh sách không
-  // nháy skeleton mỗi lần "Tải thêm"/đổi filter (opt-in, xem useIncomeExpenses).
+  // Hai danh sách dùng chung bộ lọc. Chỉ đọc danh sách đang xem.
   const listQuery = useIncomeExpenses(
     effectiveFilters,
     { page: pagination.page, pageSize: pagination.pageSize },
     parsed.text,
-    { keepPreviousData: true, inlineErrors: true },
+    { enabled: viewMode === "individual", keepPreviousData: true, inlineErrors: true },
   );
-  const { data: listResult, isLoading, isError: listError, refetch: retryList } = listQuery;
+  const { data: listResult, isLoading } = listQuery;
   const batchQuery = useIncomeExpenseBatches(
       effectiveFilters,
       { page: pagination.page, pageSize: pagination.pageSize },
@@ -290,13 +289,16 @@ export default function IncomeExpenseMobilePage() {
       // Chỉ fetch Phiếu tổng khi đang xem tab đó (đồng bộ với bản desktop).
       { enabled: viewMode === "batch", inlineErrors: true },
     );
-  const { data: batchResult, isLoading: isBatchLoading, isError: batchError, refetch: retryBatch } = batchQuery;
+  const { data: batchResult, isLoading: isBatchLoading } = batchQuery;
   const statsQuery = useIncomeExpenseStats(effectiveFilters, { keepPreviousData: true, inlineErrors: true });
   const { data: stats, isLoading: isStatsLoading } = statsQuery;
 
   const activeListQuery = viewMode === "individual" ? listQuery : batchQuery;
-  const quickExpense = usePageQuickExpense(JSON.stringify([effectiveFilters, search, viewMode]), activeListQuery.isSuccess && !activeListQuery.isFetching && !activeListQuery.isPlaceholderData && !parsed.pending);
-  const vouchers = listResult?.data ?? [];
+  // Không cho mở phiếu hay gửi QR từ bộ lọc cũ trong lúc chờ danh sách mới.
+  const waitingForList = activeListQuery.isPlaceholderData || search !== debounced || parsed.pending;
+  const quickExpense = usePageQuickExpense(JSON.stringify([effectiveFilters, search, viewMode]), activeListQuery.isSuccess && !activeListQuery.isFetching && !waitingForList);
+  const listVouchers = viewMode === "individual" && !listQuery.isPlaceholderData ? listResult?.data : undefined;
+  const vouchers = useMemo(() => listVouchers ?? [], [listVouchers]);
   // Dấu "Đã sửa N lần": câu riêng, không làm chậm câu đọc danh sách.
   const { data: revisionCounts } = useRevisionCounts(vouchers.map((x) => x.id));
   // Tên hiển thị (chủ chốt 23/10/2026): thẻ đã có dòng "toà - phòng" nên không chèn phòng vào tên.
@@ -397,7 +399,6 @@ export default function IncomeExpenseMobilePage() {
   // Mọi thao tác trên phiếu (duyệt, chi, huỷ, khôi phục…) + hộp xác nhận: một bộ dùng chung với
   // trang máy tính và Báo cáo lợi nhuận (useVoucherActions / VoucherActionDialogs). Phiếu đang
   // mở chi tiết cũng được hỏi máy chủ trước (nút Huỷ) dù không nằm trong trang danh sách.
-  const listVouchers = listResult?.data;
   const actionVouchers = useMemo(() => {
     const list = listVouchers ?? [];
     return detailVoucher && !list.some((x) => x.id === detailVoucher.id) ? [...list, detailVoucher] : list;
@@ -536,6 +537,7 @@ export default function IncomeExpenseMobilePage() {
                 className={"ieseg-b" + (viewMode === "individual" ? " on" : "")}
                 onClick={() => {
                   setViewMode("individual");
+                  setDebounced(search);
                   pagination.setPage(1);
                 }}
               >
@@ -545,6 +547,7 @@ export default function IncomeExpenseMobilePage() {
                 className={"ieseg-b" + (viewMode === "batch" ? " on" : "")}
                 onClick={() => {
                   setViewMode("batch");
+                  setDebounced(search);
                   pagination.setPage(1);
                 }}
               >
@@ -553,9 +556,11 @@ export default function IncomeExpenseMobilePage() {
             </div>
 
             <QuickExpenseFeedback quick={quickExpense} />
-            <QueryRegion label="danh sách phiếu thu chi" queries={[viewMode === "individual" ? listQuery : batchQuery]} skeleton="list">
-        {viewMode === "individual" ? (
-              isLoading || parsed.pending ? (
+            <QueryRegion label="danh sách phiếu thu chi" queries={[activeListQuery]} skeleton="list">
+        {waitingForList ? (
+          <LoadingState label="danh sách phiếu thu chi" variant="list" onRetry={() => void activeListQuery.refetch()} />
+        ) : viewMode === "individual" ? (
+              isLoading ? (
                 <LoadingState label="phiếu" variant="list" />
               ) : vouchers.length === 0 ? (
                 <div className="stub">
@@ -770,7 +775,7 @@ export default function IncomeExpenseMobilePage() {
               <IncomeExpenseBatchListMobile
                 quickExpense={quickExpense}
                 batches={batches}
-                isLoading={isBatchLoading || parsed.pending}
+                isLoading={isBatchLoading}
                 onView={setDetailBatchId}
                 totalCount={batchTotalCount}
                 onLoadMore={() =>

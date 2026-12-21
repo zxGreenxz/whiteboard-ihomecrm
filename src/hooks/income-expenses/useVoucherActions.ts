@@ -86,7 +86,7 @@ export function useVoucherCancelEligibility(vouchers: readonly IncomeExpenseWith
     () => vouchers.filter((v) => v.approval_status !== "CANCELLED").map((v) => v.id),
     [vouchers],
   );
-  const { data: cancelEligibility } = useFlexCancelEligibility(flexCancelIds);
+  const { data: cancelEligibility, isFetching: checkingFlex } = useFlexCancelEligibility(flexCancelIds);
 
   // ĐỢT A: phiếu THU hỏi reader riêng (can_cancel_income_voucher_v1) — nó biết cả thứ tự LIFO
   // của đợt thu lẫn tiền thừa đã cấn đi đâu, những thứ reader của phiếu chi không có khái niệm.
@@ -94,9 +94,11 @@ export function useVoucherCancelEligibility(vouchers: readonly IncomeExpenseWith
     () => vouchers.filter((v) => v.type === "INCOME" && v.approval_status !== "CANCELLED").map((v) => v.id),
     [vouchers],
   );
-  const { data: incomeCancelEligibility } = useIncomeCancelEligibility(incomeCancelIds);
-  return { cancelEligibility, incomeCancelEligibility };
+  const { data: incomeCancelEligibility, isFetching: checkingIncome } = useIncomeCancelEligibility(incomeCancelIds);
+  return { cancelEligibility, incomeCancelEligibility, checkingFlex, checkingIncome };
 }
+
+type ChildCancelEligibility = Pick<ReturnType<typeof useVoucherCancelEligibility>, "cancelEligibility" | "incomeCancelEligibility">;
 
 export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions) {
   const queryClient = useQueryClient();
@@ -111,11 +113,15 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   const [verifyVoucher, setVerifyVoucher] = useState<IncomeExpenseWithRelations | null>(null);
   // Đợt 4: màn đọc lại mốc lập/duyệt/huỷ + nhật ký thay đổi trước/sau.
   const [historyVoucher, setHistoryVoucher] = useState<IncomeExpenseWithRelations | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<string | null>(null);
-  // Loại phiếu đang huỷ, nhớ riêng vì phiếu mở từ CHI TIẾT ĐỢT (phiếu tổng) hầu như không nằm
-  // trong trang danh sách lẻ hiện tại: tra ngược trong `vouchers` sẽ ra null ⇒ type=undefined
-  // ⇒ rơi ngược về thang huỷ CŨ.
-  const [cancelTargetType, setCancelTargetType] = useState<string | null>(null);
+  // Giữ đúng trạng thái và hai phiên bản người dùng đã xem khi bấm Huỷ. Hộp phiếu con
+  // đóng ngay sau khi bấm, còn danh sách lẻ có thể trống hoặc tải lại trong lúc xác nhận.
+  const [cancelSelection, setCancelSelection] = useState<{
+    id: string;
+    type?: string | null;
+    voucher?: IncomeExpenseWithRelations;
+    childEligibility?: ChildCancelEligibility;
+  } | null>(null);
+  const cancelTarget = cancelSelection?.id ?? null;
   // Phiếu chi theo sổ tổng: hộp huỷ riêng (ProfitPayoutCancelDialog), không đi thang huỷ thường.
   const [profitCancelTarget, setProfitCancelTarget] = useState<ProfitPayoutCancelTarget | null>(null);
   // Huỷ phiếu ĐÃ CHI: cảnh báo hoàn-tác-tiền + lý do (ghi vào reversal).
@@ -229,21 +235,29 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   const { cancelEligibility, incomeCancelEligibility } = useVoucherCancelEligibility(vouchers);
 
   // Phiếu đang huỷ có ĐÃ GHI SỔ không (đổi lời cảnh báo + ô lý do).
-  const cancelTargetVoucher = cancelTarget ? vouchers.find((v) => v.id === cancelTarget) ?? null : null;
+  const cancelTargetVoucher = cancelSelection?.voucher;
   const unapproveTargetVoucher = vouchers.find((v) => v.id === unapproveTarget);
   const unapproveNeedsReason = !!unapproveTarget && (!unapproveTargetVoucher || isCommissionVoucher(unapproveTargetVoucher));
   const restoreTargetVoucher = vouchers.find((v) => v.id === restoreTarget);
   const restoreNeedsReason = !!restoreTarget && (!restoreTargetVoucher || isCommissionVoucher(restoreTargetVoucher));
   const cancelTargetPosted = cancelTargetVoucher?.posting_status === "POSTED";
-  const cancelTargetIsIncome = (cancelTargetVoucher?.type ?? cancelTargetType) === "INCOME";
-  // Hộp thoại xác nhận cũng phải tôn trọng câu trả lời của server: phiếu mở từ chi tiết/đợt có
-  // thể không nằm trong trang hiện tại ⇒ không có dòng ⇒ gate mặc định "cho bấm", writer là chốt
-  // chặn cuối.
-  const cancelTargetGate = voucherCancelDecision({
-    type: cancelTargetVoucher?.type ?? cancelTargetType,
-    income: cancelTarget ? incomeCancelEligibility?.[cancelTarget] : undefined,
-    flexGate: flexCancelGate(cancelTarget ? cancelEligibility?.[cancelTarget] : undefined),
+  const cancelTargetIsIncome = cancelSelection?.type === "INCOME";
+  // Phiếu con dùng đúng câu trả lời ở hộp chi tiết, kể cả khi trang lẻ cũng có cùng id.
+  const eligibility = cancelSelection?.childEligibility ?? { cancelEligibility, incomeCancelEligibility };
+  const incomeRow = cancelTarget ? eligibility.incomeCancelEligibility?.[cancelTarget] : undefined;
+  const flexRow = cancelTarget ? eligibility.cancelEligibility?.[cancelTarget] : undefined;
+  const decision = voucherCancelDecision({
+    type: cancelSelection?.type,
+    income: incomeRow,
+    flexGate: flexCancelGate(flexRow),
   });
+  const missingChildData = cancelSelection?.childEligibility && (
+    (cancelTargetIsIncome ? incomeRow : flexRow)?.id !== cancelTarget ||
+    (decision.useFlexWriter && (cancelTargetVoucher?.approval_version == null || cancelTargetVoucher.posting_version == null))
+  );
+  const cancelTargetGate = missingChildData
+    ? { ...decision, canCancel: false, reason: "Chưa đủ dữ liệu để huỷ. Vui lòng mở lại phiếu." }
+    : decision;
 
   const isShareholderPayout = !!approveTarget?.shareholder_id;
   const approvalAccounts = isShareholderPayout ? accounts.filter((account) => !account.is_virtual) : accounts;
@@ -281,14 +295,14 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   }, []);
   // `voucher`: phiếu đang bấm (dòng danh sách / hộp chi tiết) — phiếu mở từ hộp đợt hay màn khác có thể
   // không nằm trong `vouchers`. Phiếu sổ tổng KHÔNG BAO GIỜ rơi về thang huỷ thường.
-  const cancel = useCallback((id: string, type?: string | null, voucher?: IncomeExpenseWithRelations) => {
-    const row = voucher?.id === id ? voucher : vouchers.find((v) => v.id === id);
+  const cancel = useCallback((id: string, type?: string | null, voucher?: IncomeExpenseWithRelations, childEligibility?: ChildCancelEligibility) => {
+    if ((voucher && voucher.id !== id) || (childEligibility && !voucher)) return;
+    const row = voucher ?? vouchers.find((v) => v.id === id);
     if (row && isProfitLedgerVoucher(row.system_source)) {
       setProfitCancelTarget(profitCancelTargetFromVoucher(row));
       return;
     }
-    setCancelTarget(id);
-    setCancelTargetType(type ?? null);
+    setCancelSelection({ id, type: row?.type ?? type, voucher: row, childEligibility });
   }, [vouchers]);
   const restore = useCallback((id: string) => { setRestoreTarget(id); }, []);
   const cancelBatch = useCallback((batchId: string) => { setCancelBatchTarget(batchId); }, []);
@@ -438,7 +452,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   };
 
   const confirmCancel = async () => {
-    if (!cancelTarget || blockedVoucherId === cancelTarget) return;
+    if (!cancelTarget || blockedVoucherId === cancelTarget || !cancelTargetGate.canCancel) return;
     const reason = cancelReason.trim();
     if (reason.length < 8) {
       setReasonError("cancelReason"); void focusFirstError({ cancelReason: "Nhập lý do huỷ có ít nhất 8 ký tự." }); return;
@@ -448,7 +462,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
       if (cancelTargetGate.useIncomeDoor) await cancelIncomeMutation.mutateAsync({ voucherId: cancelTarget, reason });
       else if (cancelTargetGate.useFlexWriter && cancelTargetVoucher) await flexCancelMutation.mutateAsync({ voucherId: cancelTarget, reason, expectedApprovalVersion: cancelTargetVoucher.approval_version ?? null, expectedPostingVersion: cancelTargetVoucher.posting_version ?? null });
       else await cancelMutation.mutateAsync({ id: cancelTarget, reason });
-      setCancelTarget(null); setCancelTargetType(null); setCancelReason("");
+      setCancelSelection(null); setCancelReason("");
       changed();
     } catch (error) {
       // Đợt 5: ba cửa huỷ tự đối chiếu ở lần bấm sau (huỷ đường cũ chỉ chạy bước còn thiếu), nên không khoá phiếu.
@@ -495,7 +509,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   const closeQuickEdit = useCallback(() => { setQuickEditVoucher(null); changed(); }, [changed]);
   const closeVerify = useCallback(() => { setVerifyVoucher(null); changed(); }, [changed]);
   const closeHistory = useCallback(() => { setHistoryVoucher(null); }, []);
-  const closeCancel = useCallback(() => { setCancelTarget(null); setCancelTargetType(null); setCancelReason(""); }, []);
+  const closeCancel = useCallback(() => { setCancelSelection(null); setCancelReason(""); }, []);
   const closeProfitCancel = useCallback(() => { setProfitCancelTarget(null); }, []);
   const closeRestore = useCallback(() => { setRestoreTarget(null); }, []);
   const closeApprove = useCallback(() => { setApproveTarget(null); }, []);

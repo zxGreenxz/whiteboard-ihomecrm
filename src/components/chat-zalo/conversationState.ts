@@ -1,5 +1,10 @@
 import type { ZaloConversation, ZaloLabel } from './types';
 
+/** Bỏ lựa chọn đã mất quyền trước khi tra danh bạ hoặc dựng danh sách gửi. */
+export function selectedZaloAccounts<T extends { id: string }>(accounts: T[], ids: string[] | null): T[] {
+  return ids === null ? accounts : accounts.filter(account => ids.includes(account.id));
+}
+
 /** Mã nhãn chỉ duy nhất trong một tài khoản Zalo. */
 export const zaloLabelKey = (label: Pick<ZaloLabel, 'accountId' | 'labelId'>) => `${label.accountId}:${label.labelId}`;
 export function conversationHasLabel(conversation: ZaloConversation, selected: string | null): boolean {

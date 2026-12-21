@@ -19,10 +19,7 @@ import {
 import { type AccountWithBalance } from "@/hooks/useAccounts";
 import { Lock, Pencil, Trash2, Wallet, Eye } from "lucide-react";
 import CashbookReopenAction from './CashbookReopenAction';
-import {
-  useMyCashbookAccessV2,
-  useCashbookVisibilityV2,
-} from "@/hooks/income-expenses/financeV2Mutations";
+import { useMyCashbookAccessV2 } from "@/hooks/income-expenses/financeV2Mutations";
 
 interface CashbookListProps {
   rows: AccountWithBalance[];
@@ -60,26 +57,11 @@ const CashbookList = ({
       ),
     [pagination.page, pagination.pageSize, totalCount]
   );
-  // §12.6/§1810: binding KNOWER = biết sổ, KHÔNG thấy tồn quỹ. RLS đã chặn số
-  // thật (client tính ra 0 giả) — hiện "—" thay vì "0 đ" gây hiểu lầm.
-  const { data: myAccess } = useMyCashbookAccessV2();
-  const knowerBooks = useMemo(
-    () =>
-      new Set(
-        (myAccess ?? [])
-          .filter((a) => a.possession_kind === "KNOWER")
-          .map((a) => a.cashbook_id),
-      ),
-    [myAccess],
-  );
-  // Cờ server per-sổ: sổ KHÔNG binding cũng phải "—" + ẩn icon Sửa/Xoá/Khoá
-  // (trước đây hiện 0 đ giả + icon bấm vào mới 42501). RPC lỗi → null → giữ
-  // hành vi cũ (chỉ mask KNOWER).
-  const { data: visibility } = useCashbookVisibilityV2();
-  const visById = useMemo(
-    () => new Map((visibility ?? []).map((f) => [f.cashbook_id, f])),
-    [visibility],
-  );
+  // Vai trò KNOWER chỉ dùng để giải thích vì sao một số dư đang bị ẩn.
+  const { data: myAccess } = useMyCashbookAccessV2({ enabled: rows.some((row) => !row.balance_visible) });
+  const knowerBooks = useMemo(() => new Set(
+    (myAccess ?? []).filter((a) => a.possession_kind === "KNOWER").map((a) => a.cashbook_id),
+  ), [myAccess]);
 
   if (isLoading) {
     return (
@@ -122,12 +104,9 @@ const CashbookList = ({
             .sort((a, b) => Number(!!a.is_virtual) - Number(!!b.is_virtual))
             .map((acc) => {
             const isLocked = !!acc.lock_date;
-            const vis = visById.get(acc.id);
-            const balanceMasked = vis
-              ? !vis.balance_visible
-              : knowerBooks.has(acc.id);
-            const canManage = vis ? vis.can_manage : true;
-            const canDelete = vis ? vis.can_delete : true;
+            const balanceMasked = !acc.balance_visible;
+            const canManage = acc.can_manage === true;
+            const canDelete = acc.can_delete === true;
             return (
               <TableRow key={acc.id} className={acc.is_virtual ? "bg-muted/40" : undefined}>
                 <TableCell>

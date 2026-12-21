@@ -7,11 +7,8 @@ import { toMillions } from "@/components/shareholders/profitCharts";
 import { profitVerificationChipLabel, type ProfitVerificationVisualState } from "@/lib/profitVerification";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import ProfitDistributionMobile from "./ProfitDistributionMobile";
-import {
-  useIncomeExpenses,
-  useIncomeExpenseStats,
-  type IncomeExpenseFilters,
-} from "@/hooks/useIncomeExpenses";
+import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
+import { useProfitCashReport } from "@/hooks/useProfitCashReport";
 import { useInvoice, useInvoiceTotalsByIds, useFirstInvoiceDetails, useInvoiceRentPeriods } from "@/hooks/useInvoices";
 import PaymentsSummaryDialog from "@/components/invoices/PaymentsSummaryDialog";
 import InvoiceDetailModal from "@/components/invoices/InvoiceDetailModal";
@@ -329,20 +326,9 @@ function ProfitDistributionDesktop() {
   // enabled: chế độ DỒN TÍCH (mặc định) lấy rows từ accrual — list tiền mặt
   // 1000 dòng + items chỉ được đọc ở nhánh !accrualMode (kể cả capWarning),
   // fetch sẵn chỉ tổ nghẽn pool mỗi lần đổi toà/kỳ.
-  const { data: result, isLoading, isError: cashError, refetch: retryCash } = useIncomeExpenses(
-    filters,
-    {
-      page: 1,
-      pageSize: LIST_LIMIT,
-    },
-    undefined,
-    { enabled: !accrualMode && scopeReady }
+  const { data: result, stats, isLoading, isError: cashError, refetch: retryCash } = useProfitCashReport(
+    filters, LIST_LIMIT, !accrualMode && scopeReady,
   );
-  // Tổng 3 thẻ tính trên TOÀN BỘ dữ liệu khớp filter.
-  // businessResultOnly đồng bộ với toggle → loại tiền cọc khỏi Doanh thu/Lợi nhuận.
-  const { data: stats } = useIncomeExpenseStats(filters, {
-    businessResultOnly: pnlOnly,
-  });
 
   // Chế độ accrual: phân bổ số tiền item theo kỳ áp dụng (theo tháng).
   // Truyền month='' khi tắt → hook trả rỗng, không query. Dùng chung `filters`
@@ -416,11 +402,13 @@ function ProfitDistributionDesktop() {
   // Bộ dò dùng chung (F13/F17): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm vi,
   // phiếu chờ duyệt quá 30 ngày. Chỉ ở chế độ phân bổ theo kỳ (theo ngày phiếu thì phiếu tháng lân
   // cận lệch tháng ⇒ dò không tin cậy). Toà vận hành cho chủ nhà không trả tiền nhà ⇒ bỏ khoản đó.
-  const { data: feeRates } = useFeeConfigMatrix();
-  const { data: landlordRows } = useLandlordIhomeProfit(scopeReady ? `${ym}-01` : null, scopeReady ? `${ym}-01` : null);
+  const checkFees = scopeReady && accrualMode && voucherType !== "INCOME" && roomId === "all";
+  const { data: feeRates } = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const checkMonth = checkFees ? `${ym}-01` : null;
+  const { data: landlordRows } = useLandlordIhomeProfit(checkMonth, checkMonth);
   const profitChecks = useMemo(
     () =>
-      !accrualMode || !accrual || !feeRates || voucherType === "INCOME" || roomId !== "all"
+      !checkFees || !accrual || !feeRates
         ? null
         : computeProfitReportChecks({
             rows: accrual.rows,
@@ -431,7 +419,7 @@ function ProfitDistributionDesktop() {
             skipRentBuildingIds: landlordRows?.map((r) => r.building_id),
             today: todayStr,
           }),
-    [accrualMode, accrual, feeRates, voucherType, roomId, buildings, expenseTypes, scopeIds, landlordRows, todayStr]
+    [checkFees, accrual, feeRates, buildings, expenseTypes, scopeIds, landlordRows, todayStr]
   );
   const roomSummary = useMemo(() => (vacantNotes ? summarizeRoomNotes(vacantNotes) : null), [vacantNotes]);
 

@@ -5,7 +5,7 @@ vi.mock('../lib/outbound-presence.json', () => ({ default: presence }));
 const state = vi.hoisted(() => ({
   sessions: new Map(), writes: [], calls: [], status: 'connected', persistError: null,
   claimAllowed: true, fenceAllowed: true, autoAllowed: true, automationResults: [],
-  echoFirst: false, queueExists: true, priorJobs: [],
+  echoFirst: false, queueExists: true, priorJobs: [], priorRead: null,
   forwardSource: null, beforeAdmissionReturns: null, threadType: 'user',
 }));
 vi.mock('../lib/ctx.js', () => ({
@@ -27,12 +27,19 @@ vi.mock('../lib/ctx.js', () => ({
     storage: { from: () => ({ download: async () => ({ data: new Blob(['image']), error: null }) }) },
     from: table => {
       let patch;
+      let order, limit;
       let deleting = false;
       const filters = [];
       const result = () => {
         // Model the real FK ON DELETE CASCADE: deleting the pending canonical
         // also destroys the queue receipt and its unique request key.
-        if (filters.some(([key]) => key === 'payload->>automation_request_key')) return { data: state.priorJobs, error: null };
+        if (filters.some(([key]) => key === 'payload->>automation_request_key')) {
+          const rows = [...state.priorJobs];
+          if (order === 'status') rows.sort((a,b) => a.status.localeCompare(b.status));
+          const data = rows.slice(0, limit ?? 1000);
+          state.priorRead = { order, limit, rows: data.length };
+          return { data, error: null };
+        }
         if (deleting && table === 'zalo_messages' && filters.some(([key, value]) => key === 'id' && value === 'message')) state.queueExists = false;
         return { data: state.queueExists ? [{ id: 'job' }] : [], count: 1, error: table === 'zalo_messages' && patch?.status === 'sent' ? state.persistError : null };
       };
@@ -43,6 +50,8 @@ vi.mock('../lib/ctx.js', () => ({
         is: (column, value) => { filters.push([column, value]); return q; },
         lt: (column, value) => { filters.push([column, value]); return q; },
         like: (column, value) => { filters.push([column, value]); return q; },
+        order: (column, options) => { if (options.ascending) order = column; return q; },
+        limit: n => { limit = n; return q; },
         neq: (column, value) => { filters.push([column, value]); return q; },
         in: (column, value) => { filters.push([column, value]); return q; },
         maybeSingle: async () => {
@@ -79,6 +88,7 @@ const connect = () => {
 beforeEach(() => {
   presence.enabled = false;
   state.priorJobs = [];
+  state.priorRead = null;
   state.automationResults = [];
   state.sessions.clear(); state.writes.length = 0; state.calls.length = 0;
   state.status = 'connected'; state.persistError = null;
@@ -220,12 +230,14 @@ describe('queue admission and delivery outcomes', () => {
     if (status==='sent') expect(content.mentions).toEqual([{pos:text.length-4,uid:'-1',len:4}]);
     else expect(content).toEqual({msg:'Link danh sách'});
   });
-  it.each(['queued', 'failed', 'sent'])('tin liên hệ của nhóm riêng đợi biên nhận từng phòng: %s', async status => {
+  it.each(['queued', 'processing', 'failed', 'sent'])('tin liên hệ của nhóm riêng đợi biên nhận từng phòng: %s', async status => {
     state.threadType = 'group';
     const api = connect();
-    state.priorJobs = [{ status, automation_request_key: 'scheduled:day:conv:room:r' }];
+    state.priorJobs = [...Array.from({length: 1000}, () => ({status:'sent'})), { status, automation_request_key: 'scheduled:day:conv:room:r' }];
     const body = 'Liên hệ admin\n@all';
     await processJob(makeJob({ tu_dong: true, automation_request_key: 'scheduled:day:conv:contact', body }));
+    expect(state.priorRead).toEqual({ order: 'status', limit: 1, rows: 1 });
+    if (status === 'failed') expect(state.writes[0].patch.status).toBe('failed');
     if (status === 'sent') expect(api.sendMessage).toHaveBeenCalledWith({ msg: body,
       mentions: [{ pos: body.length - 4, uid: '-1', len: 4 }] }, 'thread', 1);
     else expect(api.sendMessage).not.toHaveBeenCalled();

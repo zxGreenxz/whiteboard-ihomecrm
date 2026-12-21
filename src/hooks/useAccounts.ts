@@ -46,6 +46,8 @@ export interface AccountWithBalance extends Account {
    * `income_expense_posting_lines`). Không đọc được quyền thì query báo lỗi.
    */
   balance_visible: boolean;
+  can_manage?: boolean;
+  can_delete?: boolean;
   owner_name?: string | null;  // full_name của user phụ trách (JS-merged từ profiles)
 }
 
@@ -98,20 +100,35 @@ export const useAccounts = (opts?: { enabled?: boolean }) => {
   });
 };
 
+/** Chỉ cần nhãn cho thông báo chốt sổ trỏ tới một sổ ngoài trang đang xem. */
+export function useCashbookClosingLabel(id: string | null) {
+  return useQuery({
+    queryKey: ["accounts", "closing-label", id],
+    enabled: !!id,
+    queryFn: async () => {
+      if (!id) throw new Error("Chưa chọn sổ cần chốt.");
+      let query = supabase.from("accounts").select("name,bank_name").eq("id", id).is("deleted_at", null);
+      if (!(await isDemoSession())) query = query.not("code", "ilike", "DEMO%");
+      const { data, error } = await query.maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 /**
  * Sổ nào người đang đăng nhập được xem TỒN QUỸ.
  *
  * Lỗi kiểm tra quyền được truyền ra query; không hiển thị số dư như đã xác minh.
  */
-const readBalanceVisibility = async (): Promise<Map<string, boolean>> => {
+const readBalanceVisibility = async () => {
   // hermes-parity:begin cashbook-list — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
   const { data, error } = await supabase.rpc("list_cashbook_visibility_v2");
   if (error) {
     throw error;
   }
   if (!Array.isArray(data) || data.some(row => !row || typeof row !== "object" || typeof row.cashbook_id !== "string" || typeof row.balance_visible !== "boolean")) throw new Error("Chưa kiểm tra được quyền xem số dư sổ quỹ");
-  const rows = data as { cashbook_id: string; balance_visible: boolean }[];
-  return new Map(rows.map((r) => [r.cashbook_id, r.balance_visible === true]));
+  return new Map(data.map((r) => [r.cashbook_id, r]));
   // hermes-parity:end cashbook-list
 };
 
@@ -161,24 +178,24 @@ export const useAccountsWithBalance = (params?: {
 
       if (!Array.isArray(data) || typeof count !== 'number' || !Number.isSafeInteger(count) || count<0) throw new Error('Invalid cashbook list response');
       const rows = data as any[];
+      if (!rows.length) return { data: [], totalCount: count };
 
       // JS-merge owner profile (full_name) cho cột "Phụ trách".
       // hermes-parity:begin cashbook-list
       const userIds = Array.from(
         new Set(rows.map((r) => r.user_id).filter(Boolean))
       ) as string[];
-      const ownerById = new Map<string, { full_name: string | null }>();
-      if (userIds.length > 0) {
-        const { data: profiles, error: profilesError } = await (supabase
-          .from("profiles")
-          .select("id, full_name" as any) as any)
-          .in("id", userIds);
-        if (profilesError) throw profilesError;
-        if(!Array.isArray(profiles))throw new TypeError('Chưa đọc được người phụ trách sổ quỹ.');
-        for (const p of (profiles as any[])) {
-          ownerById.set(p.id, { full_name: p.full_name ?? null });
-        }
-      }
+      // Quyền xem số dư và quyền thao tác lấy cùng một lần, song song với tên.
+      const [visibleById, { data: profiles, error: profilesError }] = await Promise.all([
+        readBalanceVisibility(),
+        userIds.length
+          ? supabase.from("profiles").select("id, full_name").in("id", userIds)
+          : { data: [], error: null },
+      ]);
+      if (profilesError) throw profilesError;
+      if (!Array.isArray(profiles)) throw new TypeError('Chưa đọc được người phụ trách sổ quỹ.');
+      const owners: ReadonlyArray<{ id: string; full_name: string | null }> = profiles;
+      const ownerById = new Map(owners.map((p) => [p.id, p] as const));
       // hermes-parity:end cashbook-list
 
       // H3.4 — `accounts_with_balance` là view security_invoker, nên cột
@@ -191,16 +208,17 @@ export const useAccountsWithBalance = (params?: {
       // ra báo cáo. Hỏi server sổ nào thật sự đọc được rồi để TRỐNG phần còn
       // lại; `null` không cộng nhầm vào đâu được, `0` thì có.
       // hermes-parity:begin cashbook-list
-      const visibleById = await readBalanceVisibility();
-
       const mapped: AccountWithBalance[] = rows.map((r) => {
-        const visible = visibleById.get(r.id) === true;
+        const permissions = visibleById.get(r.id);
+        const visible = permissions?.balance_visible === true;
         if (r.initial_amount == null || !Number.isFinite(Number(r.initial_amount)) || (visible && (r.current_amount == null || !Number.isFinite(Number(r.current_amount))))) throw new Error("Invalid cashbook balance values");
         return {
           ...r,
           initial_amount: financialReadNumber(r.initial_amount),
           current_amount: visible ? financialReadNumber(r.current_amount) : null,
           balance_visible: visible,
+          can_manage: permissions?.can_manage === true,
+          can_delete: permissions?.can_delete === true,
           owner_name: ownerById.get(r.user_id)?.full_name ?? null,
         };
       });

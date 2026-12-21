@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BrokerError } from './broker.mjs';
+import { BrokerError } from './broker-error.mjs';
 import { validateSessionMaterial } from './session-crypto.mjs';
 import { projectAvailableRooms, projectAvailableRoomsPage } from './room-read-projection.mjs';
 

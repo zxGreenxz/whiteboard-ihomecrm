@@ -2,6 +2,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
 import { useOrganization } from "@/contexts/OrganizationContext";
+import { useAuth } from "@/hooks/useAuth";
+import { useStaffViewer } from "./useStaffViewer";
 import { supabase } from "@/integrations/supabase/client";
 import {
   calendarSchema, journeySchema, reportSchema, routeSchema, summarySchema, teamSchema,
@@ -24,12 +26,22 @@ const omitEmpty = (args: Record<string, unknown>) =>
 const LIVE = { staleTime: 20_000, refetchInterval: 30_000, refetchOnWindowFocus: true } as const;
 const HISTORY = { staleTime: 60_000 } as const;
 
+// Danh sách và tuyến phụ thuộc cả người đang xem. Giữ tiền tố để mọi thao tác
+// giao việc, nghỉ phép và điểm danh vẫn làm mới được các truy vấn đang mở.
+function useTeamScope() {
+  const { selectedOrganizationId: org } = useOrganization();
+  const { data: actor } = useAuth();
+  const viewer = useStaffViewer();
+  const role = viewer.isOwner ? "owner" : viewer.canView ? "admin" : null;
+  return { org, actorId: actor?.id, role };
+}
+
 /** `background`: bộ chọn người ở đầu màn; lỗi ở đây không được bật thông báo chung. */
 export function useStaffDayTeam(date?: string, enabled = true, background = false) {
-  const { selectedOrganizationId: org } = useOrganization();
+  const { org, actorId, role } = useTeamScope();
   return useQuery({
-    queryKey: ["staff-day", "team", date ?? "today", org],
-    enabled: enabled && !!org,
+    queryKey: ["staff-day", "team", date ?? "today", org, actorId, role],
+    enabled: enabled && !!org && !!actorId && !!role,
     queryFn: async () => {
       const team = await read(db.rpc("staff_day_team_v1", omitEmpty({ p_date: date, p_org: org })), teamSchema);
       if (team.organization_id !== org) throw new Error("Sai công ty");
@@ -49,10 +61,11 @@ export function useStaffDaySummary(userId: string | undefined, date?: string) {
   });
 }
 
-export function useStaffDayRoute(userId: string | undefined) {
+export function useStaffDayRoute(userId: string | undefined, enabled = true) {
+  const { org, actorId, role } = useTeamScope();
   return useQuery({
-    queryKey: ["staff-day", "route", userId],
-    enabled: !!userId,
+    queryKey: ["staff-day", "route", userId, org, actorId, role],
+    enabled: enabled && !!userId && !!actorId && !!role,
     queryFn: () => read(db.rpc("staff_day_route_v1", { p_user: userId }), routeSchema),
     staleTime: 60_000,
     refetchInterval: 60_000,

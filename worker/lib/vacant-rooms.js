@@ -148,17 +148,10 @@ export function mapPayloadSangToa(payload) {
   });
 }
 
-/**
- * Đọc phòng trống của một công ty — đúng danh sách trang Sale Phòng/link chia sẻ
- * (RPC gộp `get_public_available_rooms` của từng chủ có link còn hiệu lực).
- * @param {string} organizationId
- * @returns {Promise<{buildings: Array, rooms: Array, hotline: string, trangSale: number|null}>}
- *          `rooms` là danh sách PHẲNG đã kèm tên/địa chỉ toà — engine dùng nó để
- *          soạn tin chi tiết và để tính vân tay thay đổi. `trangSale` = số trang
- *          sale đọc được; 0 nghĩa là công ty chưa có link chia sẻ (không phải hết
- *          phòng); null khi RPC cũ chưa trả khoá này.
- */
-export async function docPhongTrong(organizationId) {
+// Chỉ gộp các lần SOẠN đang chờ cùng một RPC. Không giữ dữ liệu sau khi
+// RPC kết thúc, không dùng cho bước đối chiếu cuối hoặc kiểm tra trước gửi.
+const pendingDrafts = new Map();
+async function readRoomPayload(organizationId) {
   const { data, error } = await sb.rpc('zalo_phong_trong_cho_worker_v1', {
     p_organization_id: organizationId,
   });
@@ -166,7 +159,27 @@ export async function docPhongTrong(organizationId) {
   if (!Array.isArray(data?.rooms) || !Array.isArray(data?.buildings)) {
     throw new Error('Danh sách phòng trống chưa đầy đủ');
   }
+  return data;
+}
 
+/**
+ * Đọc phòng trống của một công ty — đúng danh sách trang Sale Phòng/link chia sẻ
+ * (RPC gộp `get_public_available_rooms` của từng chủ có link còn hiệu lực).
+ * @param {string} organizationId
+ * @param {{draft?:boolean}} [options]
+ * @returns {Promise<{buildings: Array, rooms: Array, hotline: string, trangSale: number|null}>}
+ *          `rooms` là danh sách PHẲNG đã kèm tên/địa chỉ toà — engine dùng nó để
+ *          soạn tin chi tiết và để tính vân tay thay đổi. `trangSale` = số trang
+ *          sale đọc được; 0 nghĩa là công ty chưa có link chia sẻ (không phải hết
+ *          phòng); null khi RPC cũ chưa trả khoá này.
+ */
+export async function docPhongTrong(organizationId, { draft = false } = {}) {
+  if (draft && !pendingDrafts.has(organizationId)) {
+    pendingDrafts.set(organizationId, readRoomPayload(organizationId)
+      .finally(() => pendingDrafts.delete(organizationId)));
+  }
+  const data = await (draft ? pendingDrafts.get(organizationId) : readRoomPayload(organizationId));
+  // Mỗi nơi soạn lọc phòng độc lập, không dùng chung mảng có thể sửa.
   const buildings = mapPayloadSangToa(data);
   const rooms = buildings.flatMap((b) => b.rooms);
   const hotline = data?.contact?.phone || buildings.find((b) => b.phone)?.phone || '';

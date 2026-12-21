@@ -38,6 +38,7 @@ vi.mock('@/hooks/useAuth', () => ({ useSession: () => ({ data: { user: { id: m.a
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: m.perms, isError: false }) }));
 vi.mock('@/hooks/useSaleRoomInventory', () => ({ useSaleRoomInventory: () => m.inventory }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: m.rpc, from: m.from } }));
+import { useSaleRoomInventory } from '@/hooks/useSaleRoomInventory';
 import { RoomListSheetSaveError, useSaveRoomListSheet, type SheetSaveRequest } from '../useSaveRoomListSheet';
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>{children}</QueryClientProvider>;
 const rowRequest = (id = r1, value = 4800000) => ({ input: { roomId: id, requestId: crypto.randomUUID(), expectedRevision: 'a'.repeat(32), patch: { rent_price: value } }, keys: [`price:${id}`] });
@@ -53,62 +54,63 @@ beforeEach(() => {
     return chain;
   });
 });
+const renderSave = () => renderHook(() => useSaveRoomListSheet(useSaleRoomInventory()), { wrapper });
 describe('Excel canonical room writer', () => {
   it('E21 · Sale Admin: lưu từng phòng qua writer chung với revision và mã đối chiếu riêng', async () => {
-    const h = renderHook(useSaveRoomListSheet, { wrapper }); const input = request();
+    const h = renderSave(); const input = request();
     await act(async () => { expect(await h.result.current.mutateAsync(input)).toEqual([`price:${r1}`, `price:${r2}`]); });
     expect(m.from).not.toHaveBeenCalled();
     expect(m.rpc).toHaveBeenNthCalledWith(1, 'update_room_sale_info_v1', { p_organization_id: org, p_room_id: r1, p_expected_revision: 'a'.repeat(32), p_request_id: input.rooms[0]!.input.requestId, p_patch: { rent_price: 4800000 } });
   });
   it('E22 · Quản lý: phòng đầu thành công, phòng sau bị từ chối thì báo đúng phần đã lưu', async () => {
     m.rpc.mockImplementation(async (_name, args) => args.p_room_id === r2 ? { data: null, error: { code: '42501' } } : { data: { room_id: r1, building_id: b1, request_id: args.p_request_id, revision: 'b'.repeat(32), updated_at: '', fields: args.p_patch }, error: null });
-    const h = renderHook(useSaveRoomListSheet, { wrapper });
+    const h = renderSave();
     await act(async () => { await expect(h.result.current.mutateAsync(request())).rejects.toMatchObject({ savedKeys: [`price:${r1}`], total: 2, failedRoomId: r2, failure: { outcome: 'rejected' } }); });
   });
   it('E23 · Chủ trọ: biên nhận khác giá gửi không được tính thành công hoặc ghi tiếp', async () => {
     m.rpc.mockImplementation(async (_name, args) => ({ data: { room_id: r1, building_id: b1, request_id: args.p_request_id, revision: 'b'.repeat(32), updated_at: '', fields: { rent_price: 1 } }, error: null }));
-    const h = renderHook(useSaveRoomListSheet, { wrapper });
+    const h = renderSave();
     await act(async () => { await expect(h.result.current.mutateAsync(request())).rejects.toMatchObject({ savedKeys: [], failedRoomId: r1, failure: { outcome: 'unknown' } }); });
     expect(m.rpc).toHaveBeenCalledTimes(1);
   });
   it('E24 · Chủ công ty: lưu tối đa 50 phòng mỗi lần, không gửi lô 51 phòng', async () => {
-    const h = renderHook(useSaveRoomListSheet, { wrapper }); const input = request(); input.rooms = Array.from({ length: 51 }, () => rowRequest());
+    const h = renderSave(); const input = request(); input.rooms = Array.from({ length: 51 }, () => rowRequest());
     await act(async () => { await expect(h.result.current.mutateAsync(input)).rejects.toBeInstanceOf(RoomListSheetSaveError); });
     expect(m.rpc).not.toHaveBeenCalled();
   });
   it('E25 · Sale: mất quyền ở phòng thứ hai thì giữ thành công phòng đầu và dừng', async () => {
     const original = m.rpc.getMockImplementation()!;
     m.rpc.mockImplementation(async (...args) => { const result = await original(...args); m.inventory.data.rooms[1]!.capabilities.edit = false; return result; });
-    const h = renderHook(useSaveRoomListSheet, { wrapper });
+    const h = renderSave();
     await act(async () => { await expect(h.result.current.mutateAsync(request())).rejects.toMatchObject({ savedKeys: [`price:${r1}`], failedRoomId: r2, failure: { code: '42501' } }); });
     expect(m.rpc).toHaveBeenCalledTimes(1);
   });
   it('E26 · Sale Admin: lỗi đọc inventory khóa ghi cả khi còn dữ liệu cũ', async () => {
-    m.inventory.isError = true; const h = renderHook(useSaveRoomListSheet, { wrapper });
+    m.inventory.isError = true; const h = renderSave();
     await act(async () => { await expect(h.result.current.mutateAsync(request())).rejects.toMatchObject({ savedKeys: [], failure: { outcome: 'rejected' } }); });
     expect(m.rpc).not.toHaveBeenCalled();
   });
   it('E27 · Quản lý: SĐT tòa dùng tổ chức và giá trị gốc để tránh đè thay đổi khác', async () => {
-    const h = renderHook(useSaveRoomListSheet, { wrapper }); const input = request(); input.rooms = []; input.buildings = [{ id: b1, phone: '0900000001', originalPhone: '0900000000' }];
+    const h = renderSave(); const input = request(); input.rooms = []; input.buildings = [{ id: b1, phone: '0900000001', originalPhone: '0900000000' }];
     await act(async () => { expect(await h.result.current.mutateAsync(input)).toEqual([`phone:${b1}`]); });
     expect(m.filters).toContainEqual(['eq', 'organization_id', org]); expect(m.filters).toContainEqual(['eq', 'public_contact_phone', '0900000000']);
   });
   it('E28 · Sale: quyền sửa phòng không tự cấp quyền sửa hotline tòa', async () => {
-    m.perms = {}; const h = renderHook(useSaveRoomListSheet, { wrapper }); const input = request(); input.buildings = [{ id: b1, phone: '0900000001', originalPhone: '0900000000' }];
+    m.perms = {}; const h = renderSave(); const input = request(); input.buildings = [{ id: b1, phone: '0900000001', originalPhone: '0900000000' }];
     await act(async () => { await expect(h.result.current.mutateAsync(input)).rejects.toMatchObject({ failedBuildingId: b1, failure: { code: '42501' } }); });
     expect(m.from).not.toHaveBeenCalled(); expect(m.rpc).not.toHaveBeenCalled();
   });
   it('E29 · Chủ trọ: lỗi phiên bản trả conflict, không đánh dấu ô đã lưu', async () => {
-    m.rpc.mockResolvedValue({ data: null, error: { code: 'PT409' } }); const h = renderHook(useSaveRoomListSheet, { wrapper });
+    m.rpc.mockResolvedValue({ data: null, error: { code: 'PT409' } }); const h = renderSave();
     await act(async () => { await expect(h.result.current.mutateAsync(request())).rejects.toMatchObject({ savedKeys: [], failure: { outcome: 'conflict' } }); });
   });
   it('E30 · Chủ công ty: yêu cầu từ tổ chức cũ không được ghi sau chuyển công ty', async () => {
-    m.org = '10000000-0000-4000-8000-000000000002'; const h = renderHook(useSaveRoomListSheet, { wrapper });
+    m.org = '10000000-0000-4000-8000-000000000002'; const h = renderSave();
     await act(async () => { await expect(h.result.current.mutateAsync(request())).rejects.toMatchObject({ failure: { code: '42501' } }); });
     expect(m.rpc).not.toHaveBeenCalled();
   });
   it('E31 · Chủ trọ: SĐT legacy rỗng hoặc có khoảng trắng vẫn CAS theo giá trị thật', async () => {
-    m.rawPhone = ' 0900000000 '; const h = renderHook(useSaveRoomListSheet, { wrapper }); const input = request(); input.rooms = []; input.buildings = [{ id: b1, phone: '0900000001', originalPhone: '0900000000' }];
+    m.rawPhone = ' 0900000000 '; const h = renderSave(); const input = request(); input.rooms = []; input.buildings = [{ id: b1, phone: '0900000001', originalPhone: '0900000000' }];
     await act(async () => { await h.result.current.mutateAsync(input); });
     expect(m.filters).toContainEqual(['eq', 'public_contact_phone', ' 0900000000 ']);
     m.filters = []; m.rawPhone = ''; input.buildings[0]!.originalPhone = null;

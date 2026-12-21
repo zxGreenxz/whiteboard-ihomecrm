@@ -13,7 +13,7 @@ import { AttachmentLightbox } from "@/components/ui/attachment-lightbox";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useUpdateBatchAccount } from "@/hooks/useIncomeExpenses";
-import { useVoucherCancelEligibility } from "@/hooks/income-expenses/useVoucherActions";
+import { useVoucherCancelEligibility, type VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 import type {
   IncomeExpenseBatchSummary,
   IncomeExpenseWithRelations,
@@ -29,7 +29,7 @@ interface Props {
   onClose: () => void;
   onCancelBatch?: (batchId: string) => void;
   onEditVoucher?: (voucher: IncomeExpenseWithRelations) => void;
-  onCancelVoucher?: (voucherId: string, type?: string | null) => void;
+  onCancelVoucher?: VoucherActions["cancel"];
   onApproveVoucher?: (voucher: IncomeExpenseWithRelations) => void;
 }
 
@@ -338,11 +338,12 @@ function IncomeExpenseBatchDetailContent({
               : undefined
           }
           onCancel={
-            onCancelVoucher
-              ? (id) => {
+            onCancelVoucher && !(child.type === "INCOME" ? childCancel.checkingIncome : childCancel.checkingFlex)
+              ? (id, _type, row) => {
+                  if (!row || row.id !== id || child.id !== id ||
+                      row.organization_id !== child.organization_id || row.type !== child.type) return;
                   setChild(null);
-                  // Cả đợt cùng một loại — lấy thẳng từ batch.
-                  onCancelVoucher(id, batch.type);
+                  onCancelVoucher(id, row.type, row, childCancel);
                 }
               : undefined
           }

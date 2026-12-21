@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { hashKey, type QueryClient } from "@tanstack/react-query";
 
 import { networkCenterQueryKeys } from "@/lib/network-center/queryKeys";
 import {
@@ -59,24 +59,22 @@ export function subscribeNetworkCenterRealtime(options: NetworkCenterRealtimeOpt
 
   const flush = () => {
     const context = getContext();
-    const promises: Array<Promise<unknown>> = [];
-    if (invalidateFleet) {
-      promises.push(queryClient.invalidateQueries({ queryKey: context.fleetKey, exact: true }));
-    }
+    // Một lượt lọc cho cả cụm thay vì quét cache riêng cho từng toà.
+    // So đúng khoá đầy đủ, tránh làm tươi cả các khoá con (ví dụ h196a).
+    const targets = new Set<string>();
+    if (invalidateFleet) targets.add(hashKey(context.fleetKey));
     for (const buildingId of pendingBuildingIds) {
       const organizationId = context.organizationIdOf(buildingId);
-      promises.push(queryClient.invalidateQueries({
-        queryKey: networkCenterQueryKeys.building(actorId, organizationId, buildingId),
-        exact: true,
-      }));
-      promises.push(queryClient.invalidateQueries({
-        queryKey: networkCenterQueryKeys.aruba(actorId, organizationId, buildingId),
-        exact: true,
-      }));
+      targets.add(hashKey(networkCenterQueryKeys.building(actorId, organizationId, buildingId)));
+      targets.add(hashKey(networkCenterQueryKeys.aruba(actorId, organizationId, buildingId)));
     }
     invalidateFleet = false;
     pendingBuildingIds.clear();
-    void Promise.allSettled(promises);
+    if (targets.size === 0) return;
+    void queryClient.invalidateQueries({
+      queryKey: networkCenterQueryKeys.user(actorId),
+      predicate: query => targets.has(hashKey(query.queryKey)),
+    }).catch(() => { /* lỗi refetch nằm ở state từng query */ });
   };
 
   const scheduler = createBurstScheduler({

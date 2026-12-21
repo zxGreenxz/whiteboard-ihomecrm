@@ -27,7 +27,7 @@ import {
   StaffHeader,
   StatusPill,
 } from "@/components/staff-day/StaffShell";
-import { PersonPicker } from "@/components/staff-day/PersonPicker";
+import { TeamPersonPicker } from "@/components/staff-day/PersonPicker";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
 import { OwnerReviewCard } from "@/components/staff-day/OwnerReviewCard";
 import { BuildingDutiesPanel } from "@/components/staff-day/BuildingDutiesPanel";
@@ -472,7 +472,7 @@ export default function TeamDayPage() {
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <PersonPicker active="team" />
+            {viewer.canView && <TeamPersonPicker active="team" members={data?.members} />}
           </div>
           {viewer.isOwner && (
             <Link

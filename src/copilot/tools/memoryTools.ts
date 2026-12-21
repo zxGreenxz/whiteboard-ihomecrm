@@ -33,7 +33,8 @@ import {
   kiemKhoa,
   SO_GHI_NHO_TOI_DA,
 } from '../memoryClient';
-import { chotToChuc, type DomainTool } from './registry';
+import type { DomainTool } from './registry';
+import { chotToChuc } from './organizationScope';
 
 /** Câu trả về, khai NGOÀI `execute` để bộ dò hành-động-cấm không phải đọc chúng. */
 export const CAU_DA_NHO = 'Đã nhớ';

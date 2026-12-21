@@ -284,3 +284,41 @@ test('lỗi quyền từ RPC (42501/forbidden, action_rejected vì quyền) ⇒ 
   await other.broker.authenticate(token); other.service.failure = new BrokerError('invalid_request');
   await assert.rejects(other.create(), code('invalid_request')); assert.equal(other.contextCache.size(), 1, 'a non-permission error keeps the entry');
 });
+
+test('cold context requests share only the CRM read and keep independent verification', async t => {
+  const { state, viaCall, viaContext } = fixture(t);
+  const replies = await Promise.all([viaContext(), viaContext(), viaContext(), viaContext()]);
+  assert.deepEqual(state.counts, { read: 8, verify: 4, authorize: 1 });
+  assert.equal(new Set(replies.map(r => r.contextVersion)).size, 1);
+  await Promise.all([viaCall(), viaCall()]);
+  assert.deepEqual(state.counts, { read: 12, verify: 6, authorize: 3 });
+});
+
+test('one context cancellation does not cancel another waiter or bypass a forget fence', async t => {
+  const { authority, state, contextCache, viaContext } = fixture(t);
+  let unblock;
+  const barrier = new Promise(resolve => { unblock = resolve; });
+  state.authorizeHook = () => barrier;
+  const cancel = new AbortController();
+  const rejected = assert.rejects(authority.resolve(token, cached(cancel.signal)), code('backend_unavailable'));
+  const second = viaContext();
+  await new Promise(resolve => setImmediate(resolve));
+  cancel.abort();
+  await rejected;
+  assert.equal(state.counts.authorize, 1);
+  contextCache.forgetDigest(tokenDigest);
+  const third = viaContext();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.counts.authorize, 2);
+  unblock();
+  await Promise.all([second, third]);
+});
+
+test('failed concurrent context reads do not poison a retry', async t => {
+  const { state, viaContext } = fixture(t);
+  state.authorizeError = 'forbidden';
+  await Promise.all([assert.rejects(viaContext(), code('forbidden')), assert.rejects(viaContext(), code('forbidden'))]);
+  state.authorizeError = null;
+  await viaContext();
+  assert.equal(state.counts.authorize, 2);
+});

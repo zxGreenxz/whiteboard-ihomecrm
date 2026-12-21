@@ -171,9 +171,13 @@ async function roomPartReady(job) {
   if (job.payload?.tu_dong !== true) return true;
   const key = job.payload.automation_request_key || '';
   if (key.endsWith(':contact')) {
+    // CHECK status giới hạn đúng bốn giá trị. Thứ tự tăng dần cho biết
+    // cả lô có lỗi (failed), còn chờ (processing, queued) hay đã đủ (sent).
+    // Lấy sau khi sắp ở DB để không bỏ sót lỗi ngoài trang PostgREST đầu.
     const { data, error } = await sb.from('zalo_send_queue').select('status')
       .eq('organization_id', job.organization_id).eq('account_id', job.account_id).eq('conversation_id', job.conversation_id)
-      .like('payload->>automation_request_key', key.slice(0, -'contact'.length) + 'room:%');
+      .like('payload->>automation_request_key', key.slice(0, -'contact'.length) + 'room:%')
+      .order('status', { ascending: true }).limit(1);
     if (error) throw new Error(`Chưa kiểm được tin phòng trước khi tag nhóm: ${error.message}`);
     const keptRooms = job.payload.sale_retained_parts?.some(part => part.startsWith('room:'));
     if ((!data.length && !keptRooms) || data.some(row => row.status === 'failed')) {

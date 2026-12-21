@@ -228,7 +228,8 @@ function QuickRoomBoardContent({ mobile, storageKey, organizationId, actorId, on
     try {
       await update.mutateAsync({ roomId: id, expectedRevision: draft.revision, requestId: request.id, patch });
       removeDraft(id);
-      done(`Đã lưu ${rowLabel(selected)}.`, id);
+      // onSettled của usePatchSaleRoom đã chờ đọc lại kho cả khi thành công lẫn lỗi.
+      setNotice({ text: `Đã lưu ${rowLabel(selected)}.`, roomId: id });
       setSelectedId(null);
     } catch (error) {
       // A denial/conflict while replaying cannot disprove the earlier write
@@ -239,7 +240,6 @@ function QuickRoomBoardContent({ mobile, storageKey, organizationId, actorId, on
       setWriteError(outcome === 'conflict'
         ? 'Phòng đã được người khác cập nhật. Bản nháp của bạn vẫn giữ nguyên; đối chiếu thông tin mới trước khi lưu.'
         : saleRoomOperationErrorMessage(error));
-      void inventory.refetch();
     } finally { submitting.current = false; }
   };
   const inventoryBlockedReason = () => inventory.isError || !inventory.data

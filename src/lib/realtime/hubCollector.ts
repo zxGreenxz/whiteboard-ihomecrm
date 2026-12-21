@@ -1,3 +1,4 @@
+import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
 // =============================================================
 // Bộ gom TOÀN CỤC của hub realtime — một cụm sự kiện xuyên bảng, một lượt
 // invalidate. (21/10/2026, plan realtime + thông báo, mục A4 / RT-HUB-7.)
@@ -98,7 +99,7 @@ function nhaCum(qc: QueryClient, cum: readonly BangCho[]): void {
   // domain kiểm bên trong prefetchPages (RT-HUB-13), vì bảng quyền nằm ở đó và
   // module đó vốn nạp động — kéo nó vào đây là phồng chunk đầu.
   if (domains.size === 0) return;
-  if (typeof document === "undefined" || document.visibilityState !== "visible") return;
+  if (typeof document === "undefined" || !allowBackgroundPrefetch()) return;
   for (const domain of domains) {
     if (!nenPrefetchTuHub(domain)) continue;
     import("@/lib/prefetchPages")

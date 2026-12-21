@@ -22,7 +22,8 @@
 //   chính tả — thay vì nới lỏng bộ dò, thứ đang canh một ranh giới thật.
 import * as z from 'zod/v4';
 
-import { chotToChuc, type DomainTool } from './registry';
+import type { DomainTool } from './registry';
+import { chotToChuc } from './organizationScope';
 import { KHOA_ROLLOUT_KE_HOACH } from '../featureFlags';
 import {
   ACTION_CATALOG,

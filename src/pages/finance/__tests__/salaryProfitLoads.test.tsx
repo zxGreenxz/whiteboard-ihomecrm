@@ -1,0 +1,103 @@
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { StaticRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ManagerSalaryPage from "../ManagerSalaryPage";
+import ProfitDistributionReport from "../../reports/finance/ProfitDistributionReport";
+
+const state = vi.hoisted(() => ({
+  tab: "overview", admin: true, phone: false, org: "A", accrual: true,
+}));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
+vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => ({ selectedOrganizationId: state.org }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "viewer" } }) }));
+vi.mock("@/hooks/useMyPermissions", () => ({
+  useMyPermissions: () => ({ data: { __superadmin: state.admin }, isSuccess: true }),
+}));
+vi.mock("@/hooks/useBuildings", () => ({
+  useBuildings: () => ({ isSuccess: true, data: [{ id: "b1", name: "Tòa 1", organization_id: "A" }] }),
+}));
+vi.mock("@/hooks/use-mobile", () => ({ usePhoneViewport: () => state.phone }));
+vi.mock("@/components/layout/MainLayout", () => ({ default: () => null }));
+vi.mock("@/components/invoices/PaymentsSummaryDialog", () => ({ default: () => null }));
+vi.mock("@/components/invoices/InvoiceDetailModal", () => ({ default: () => null }));
+vi.mock("@/components/income-expenses/IncomeExpenseForm", () => ({ default: () => null }));
+vi.mock("@/components/reports/MissingExpenseSettingsDialog", () => ({ default: () => null }));
+vi.mock("@/hooks/usePersistedState", () => ({
+  usePersistedState: (key: string, fallback: unknown) => [
+    key === "flt:salary-manager:tab" ? state.tab
+      : key === "flt:salary-manager:period" ? "2026-12-01"
+      : key.endsWith(":accrualMode") ? state.accrual : fallback,
+    vi.fn(),
+  ],
+}));
+
+// Dựng trang nhưng không chạy hiệu ứng hoặc gọi mạng. Ghi lại các truy vấn
+// được bật trên QueryClient thật, gồm cả khoá kỳ và engine.
+function enabledQueries(page: ReactNode, ready = true, withCurrent = true) {
+  const client = new QueryClient();
+  if (ready) {
+    client.setQueryData(["v5-config-salary-engine"], { system_v5: { salary_engine: "v5", effective_from: "2026-11-01" } });
+    client.setQueryData(["my-manager-config"], { staff_id: "staff" });
+    if (withCurrent) client.setQueryData(["manager-salary", "2026-12-01", "v5"], {
+      managers: [{ id: "staff", ledger: [], adjustments: [], status: "LOCKED" }],
+    });
+  }
+  renderToStaticMarkup(<QueryClientProvider client={client}><StaticRouter location="/">{page}</StaticRouter></QueryClientProvider>);
+  const keys = client.getQueryCache().getAll()
+    .filter(query => query.options.queryFn && (!("enabled" in query.options) || query.options.enabled !== false))
+    .map(query => query.queryKey);
+  client.clear();
+  return keys;
+}
+
+beforeEach(() => {
+  Object.assign(state, { tab: "overview", admin: true, phone: false, org: "A", accrual: true });
+});
+
+describe("Nguồn dữ liệu bảng lương", () => {
+  const salary = (ready = true) => enabledQueries(<ManagerSalaryPage />, ready)
+    .filter(([name]) => name === "manager-salary" || name === "special-fee-prices");
+  it("không tính tạm theo legacy khi cấu hình kỳ lương chưa về", () => {
+    expect(salary(false)).toEqual([]);
+  });
+  it("đọc đúng một kỳ ở bảng kê công việc", () => {
+    state.tab = "ledger";
+    expect(salary()).toEqual([["manager-salary", "2026-12-01", "v5"]]);
+  });
+  it("đã có quyền và cấu hình thì tải song song ba kỳ dù kỳ hiện tại chưa về", () => {
+    const keys = enabledQueries(<ManagerSalaryPage />, true, false);
+    expect(keys.filter(([name]) => name === "manager-salary")).toHaveLength(3);
+    expect(keys.filter(([name]) => name === "special-fee-prices")).toHaveLength(3);
+  });
+  it("giữ ba kỳ và chọn đúng engine của từng tháng khi xem tổng quan", () => {
+    const keys = salary();
+    expect(keys.filter(([name]) => name === "manager-salary")).toEqual(expect.arrayContaining([
+      ["manager-salary", "2026-12-01", "v5"], ["manager-salary", "2026-11-01", "v5"],
+      ["manager-salary", "2026-10-01", "legacy"],
+    ]));
+    expect(keys).toHaveLength(6);
+  });
+  it("chờ tháng được phép xem của nhân viên trước khi tải lương", () => {
+    state.admin = false;
+    expect(salary()).toEqual([]);
+  });
+});
+
+describe.each([true, false])("Phân phối lợi nhuận trên điện thoại = %s", phone => {
+  const reads = () => enabledQueries(<ProfitDistributionReport />).filter(([kind, sub]) =>
+    (kind === "income-expenses" && sub === "stats") || (kind === "landlord-settlement" && sub === "ihome")
+      || kind === "fee-config-matrix").map(key => key[0]);
+  it("chờ chọn công ty", () => {
+    state.phone = phone;
+    state.org = "";
+    expect(reads()).toEqual([]);
+  });
+  it("chỉ đọc nguồn dùng cho từng chế độ", () => {
+    state.phone = phone;
+    expect(reads()).toEqual(["fee-config-matrix", "landlord-settlement"]);
+    state.accrual = false;
+    expect(reads()).toEqual(["income-expenses"]);
+  });
+});

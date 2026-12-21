@@ -4,6 +4,7 @@ import { Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStaffDayTeam } from "@/hooks/staff-day/useStaffDay";
 import { useStaffViewer } from "@/hooks/staff-day/useStaffViewer";
+import type { StaffTeamMember } from "@/lib/staffDay";
 
 const chip = "flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[13px] font-medium";
 const chipOn = "border-primary bg-primary font-semibold text-primary-foreground";
@@ -22,7 +23,13 @@ export function PersonPicker({ active, day }: { active: string; day?: string }) 
   const viewer = useStaffViewer();
   const team = useStaffDayTeam(undefined, viewer.canView, true);
   if (!viewer.canView) return null;
+  return <TeamPersonPicker active={active} day={day} members={team.data?.members} />;
+}
 
+/** Màn đã đọc cả đội dùng chung kết quả, không gắn thêm bộ hẹn giờ 30 giây. */
+export function TeamPersonPicker({ active, day, members }: {
+  active: string; day?: string; members?: StaffTeamMember[];
+}) {
   return (
     <nav aria-label="Chọn người để xem" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5 max-[390px]:[&>a]:px-2 sm:gap-2">
       <Link to="/my-day/team" aria-current={active === "team" ? "page" : undefined} className={cn(chip, active === "team" ? chipOn : chipOff)}>
@@ -31,7 +38,7 @@ export function PersonPicker({ active, day }: { active: string; day?: string }) 
       <Link to={workLink(undefined, day)} aria-current={active === "me" ? "page" : undefined} className={cn(chip, active === "me" ? chipOn : chipOff)}>
         Tôi
       </Link>
-      {(team.data?.members ?? []).map((member) => {
+      {(members ?? []).map((member) => {
         const on = active === member.user.id;
         return (
           <Link

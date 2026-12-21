@@ -133,7 +133,7 @@ async function settleDeadAttempt(db, row, now) {
     result: { outcome: 'unknown', requires_reconciliation: true },
   })).not('provider_started_at', 'is', null).select('id');
   if (error) return false;
-  const ids = [row.message_id, ...(Array.isArray(row.payload?.message_ids) ? row.payload.message_ids : [])].filter(Boolean);
+  const ids = [row.message_id, ...(Array.isArray(row.message_ids) ? row.message_ids : [])].filter(Boolean);
   if (data?.length && ids.length) {
     const { error: messageError } = await db.from('zalo_messages').update({ status: 'failed' })
       .in('id', ids).eq('organization_id', row.organization_id).eq('account_id', row.account_id)
@@ -151,7 +151,7 @@ export async function saleBatchOrderGate(db, job, now = Date.now()) {
   const batchId = saleBatchOf(job);
   if (!batchId || !job.created_at) return null;
   const { data, error } = await db.from('zalo_send_queue')
-    .select('id,status,not_before,processing_instance_id,provider_started_at,message_id,payload,organization_id,account_id,conversation_id')
+    .select('id,status,not_before,processing_instance_id,provider_started_at,message_id,message_ids:payload->message_ids,organization_id,account_id,conversation_id')
     .eq('organization_id', job.organization_id).eq('account_id', job.account_id)
     .eq('conversation_id', job.conversation_id).eq('payload->>sale_batch_id', batchId)
     .in('status', ['queued', 'processing']).lt('created_at', job.created_at)
@@ -188,7 +188,7 @@ export async function saleBatchHalted(db, organizationId, batchId, since = NaN) 
 const haltRecorded = (db, job, batchId) => saleBatchHalted(db, job.organization_id, batchId, Date.parse(job.created_at) - DAY_MS);
 
 async function batchHealth(db, job, batchId) {
-  let query = db.from('zalo_send_queue').select('id,status,last_error,processed_at')
+  let query = db.from('zalo_send_queue').select('status,last_error')
     .eq('organization_id', job.organization_id).eq('payload->>sale_batch_id', batchId)
     .in('status', ['sent', 'failed']).not('processed_at', 'is', null);
   // A batch never spans two days; the bound lets the planner use (status, created_at).
@@ -209,7 +209,7 @@ async function batchHealth(db, job, batchId) {
 // after a partial failure finishes the stop without a second log row.
 export async function haltSaleBatch(db, job, health, { recorded = false, now = new Date() } = {}) {
   const batchId = saleBatchOf(job);
-  const { data: live, error } = await db.from('zalo_send_queue').select('id,message_id,payload,conversation_id')
+  const { data: live, error } = await db.from('zalo_send_queue').select('id,message_id,message_ids:payload->message_ids,conversation_id')
     .eq('organization_id', job.organization_id).eq('payload->>sale_batch_id', batchId)
     .eq('status', 'queued').is('provider_started_at', null);
   if (error) throw new Error(`chưa đọc được tin còn chờ của đợt: ${error.message}`);
@@ -227,7 +227,7 @@ export async function haltSaleBatch(db, job, health, { recorded = false, now = n
     if (logError) throw new Error(`chưa ghi được nhật ký dừng đợt: ${logError.message}`);
   }
   const messageIds = [...new Set(live.flatMap(row => [row.message_id,
-    ...(Array.isArray(row.payload?.message_ids) ? row.payload.message_ids : [])]).filter(Boolean))];
+    ...(Array.isArray(row.message_ids) ? row.message_ids : [])]).filter(Boolean))];
   for (let i = 0; i < messageIds.length; i += 100) {
     const { error: messageError } = await db.from('zalo_messages').update({ status: 'failed' })
       .eq('organization_id', job.organization_id).in('id', messageIds.slice(i, i + 100)).eq('status', 'pending');

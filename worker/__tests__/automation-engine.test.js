@@ -199,8 +199,12 @@ vi.mock('../lib/ctx.js', () => ({
 // Không gọi DB thật để lấy phòng, và không vẽ ảnh thật (chậm + cần font).
 const phongGia = [];
 let trangSaleGia = 1;
+const roomReads = vi.fn();
 vi.mock('../lib/vacant-rooms.js', () => ({
-  docPhongTrong: () => Promise.resolve({ buildings: [{ id: 'b1', hotline: '', phone: '0911', address: '12 Đường A, Phường B, Quận C', rooms: phongGia }], rooms: phongGia, hotline: '0900', trangSale: trangSaleGia }),
+  docPhongTrong: (...args) => {
+    roomReads(...args);
+    return Promise.resolve({ buildings: [{ id: 'b1', hotline: '', phone: '0911', address: '12 Đường A, Phường B, Quận C', rooms: phongGia }], rooms: phongGia, hotline: '0900', trangSale: trangSaleGia });
+  },
 }));
 vi.mock('../lib/room-list-image.js', () => ({
   veAnhDanhSach: () => Promise.resolve(Buffer.from('png-gia')),
@@ -243,6 +247,8 @@ function datCauHinh(over = {}, stats = {}) {
 }
 
 beforeEach(() => {
+  roomReads.mockClear();
+  duLieuAutomations = [];
   daChen.messages = []; daChen.queue = []; daChen.runs = [];
   capNhatAutomations = [];
   rpcCalls = []; rpcError = null;
@@ -269,6 +275,25 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 /* -------------------------------------------------------------------- test */
 
 describe('engine broadcast — xếp hàng', () => {
+  it('bỏ lượt đọc phòng khi chưa có việc, giữ việc dò phòng mới, Lock và lịch chính', async () => {
+    vi.setSystemTime(new Date('2026-08-31T00:45:00Z'));
+    duLieuConversations = [{ ...conv('c1'), thread_type: 'user' }];
+    datCauHinh({ eventDriven: { enabled: false } }, { roomLockWatch: [] });
+    await tickTuDongHoa();
+    expect(roomReads).not.toHaveBeenCalled();
+    datCauHinh({ eventDriven: { enabled: true } }, { roomLockWatch: [], knownRoomIds: [] });
+    await tickTuDongHoa();
+    expect(roomReads).toHaveBeenCalledTimes(1);
+    datCauHinh({ eventDriven: { enabled: false } });
+    await tickTuDongHoa();
+    expect(roomReads).toHaveBeenLastCalledWith('org-1', { draft: false });
+    expect(roomReads).toHaveBeenCalledTimes(2);
+    datCauHinh({ eventDriven: { enabled: false } }, { roomLockWatch: [] });
+    vi.setSystemTime(THU_HAI_0830);
+    await tickTuDongHoa();
+    expect(roomReads).toHaveBeenCalledTimes(3);
+    expect(roomReads).toHaveBeenLastCalledWith('org-1', { draft: true });
+  });
   it('chỉ chọn tin chữ đã sửa và bảng tổng, không chọn tin phòng còn đúng', async () => {
     recoveryPlan = { phase: 'comparing', org: 'org-1', mode: 'full', recipients: ['c1','c2'],
       config: { recipients: ['c1','c2'], template: { blocks: ['room_details','table_image'], roomTemplate: '{ma_phong}' } },

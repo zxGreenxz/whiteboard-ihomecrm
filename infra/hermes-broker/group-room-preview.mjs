@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BrokerError } from './broker.mjs';
+import { BrokerError } from './broker-error.mjs';
 import { mayUseGroupTool } from './capability-contract.mjs';
 import { DB_CLOCK_SKEW_MS } from './clock-skew.mjs';
 

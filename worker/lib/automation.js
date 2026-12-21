@@ -306,11 +306,18 @@ async function xuLyMotCongTy(auto, now) {
   if (!convs.length && !groups.size) return;
   const accountId = convs[0]?.account_id ?? null;
 
+  // Không cần dựng danh sách khi chưa tới lịch và không thể có sự kiện.
+  // Vẫn theo dõi Lock kể cả ngoài giờ, khi tài khoản mất phiên hoặc vừa bỏ nhóm.
+  const luot = toiLuotTheoLich({ now, config, stats });
+  const watchLocks = groups.size > 0 || !!stats.roomLockWatch?.length;
+  const watchNewRooms = config.eventDriven.enabled && Array.isArray(stats.knownRoomIds);
+  if (!luot.chay && !watchLocks && !watchNewRooms) return;
+
   const khung = trongKhungGio(now, config.antiSpam);
 
   let phong;
   try {
-    phong = await docPhongTrong(orgId);
+    phong = await docPhongTrong(orgId, { draft: !watchLocks });
   } catch (e) {
     await ghiNhatKy({
       organization_id: orgId, account_id: accountId, kind: 'broadcast_vacant',
@@ -321,7 +328,7 @@ async function xuLyMotCongTy(auto, now) {
 
   const t = gioVietNam(now);
 
-  if (phong.trangSale !== null && (groups.size || stats.roomLockWatch?.length)) {
+  if (phong.trangSale !== null && watchLocks) {
     const locks = await processRoomLocks({ db: sb, orgId, phong, watch: stats.roomLockWatch, groups, groupBuildings: config.groupBuildings, online: sessions,
       now, antiSpam: config.antiSpam, remaining: conLaiTrongTran(now, config, stats).conLai,
       earliestStart: Number(stats.nextLockNoticeStart) || 0, enqueue: xepMotTin, log });
@@ -342,7 +349,6 @@ async function xuLyMotCongTy(auto, now) {
   const { conLai } = conLaiTrongTran(now, config, stats);
 
   /* ---- Lượt theo lịch ---- */
-  const luot = toiLuotTheoLich({ now, config, stats });
   if (luot.chay) {
     const qd = chonCheDo({ now, config, stats, rooms: phong.rooms });
     if (qd.mode === 'skipped' && !phong.rooms.length && phong.trangSale === 0) qd.reason = KHONG_CO_TRANG_SALE;
@@ -718,7 +724,7 @@ async function chayMotHenGio(claim, now) {
 
   let phong;
   try {
-    phong = await docPhongTrong(orgId);
+    phong = await docPhongTrong(orgId, { draft: true });
   } catch (e) {
     if (await retryReplacementShot(claim)) return;
     return thatBai('khong_doc_duoc_phong', `Không đọc được danh sách phòng: ${e?.message || e}`);

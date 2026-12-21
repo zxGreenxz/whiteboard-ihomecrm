@@ -1,6 +1,7 @@
 import { QuickExpenseProvider, usePageQuickExpense } from '@/components/income-expenses/QuickExpenseProvider';
 import { QuickExpenseFeedback, QuickExpenseToolbar } from '@/components/income-expenses/QuickExpenseActions';
 import { QueryRegion } from "@/components/errors/QueryRegion";
+import { LoadingState } from "@/components/loading/LoadingState";
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
 import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -19,12 +20,13 @@ import { IncomeExpenseStats } from "@/components/income-expenses/IncomeExpenseSt
 import { IncomeExpenseFiltersBar } from "@/components/income-expenses/IncomeExpenseFilters";
 import IncomeExpenseFilterPanel from "@/components/income-expenses/IncomeExpenseFilterPanel";
 import IncomeExpenseList from "@/components/income-expenses/IncomeExpenseList";
-import IncomeExpenseForm from "@/components/income-expenses/IncomeExpenseForm";
-import IncomeExpenseDetailDialog from "@/components/income-expenses/IncomeExpenseDetailDialog";
-import IncomeExpenseImportDialog from "@/components/income-expenses/IncomeExpenseImportDialog";
-import IncomeExpenseBatchForm from "@/components/income-expenses/IncomeExpenseBatchForm";
+import { deferDialog } from "@/lib/deferDialog";
+const IncomeExpenseForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseForm"));
+const IncomeExpenseDetailDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseDetailDialog"));
+const IncomeExpenseImportDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseImportDialog"));
+const IncomeExpenseBatchForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseBatchForm"));
 import IncomeExpenseBatchList from "@/components/income-expenses/IncomeExpenseBatchList";
-import IncomeExpenseBatchDetailDialog from "@/components/income-expenses/IncomeExpenseBatchDetailDialog";
+const IncomeExpenseBatchDetailDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseBatchDetailDialog"));
 import {
   useIncomeExpenses,
   useIncomeExpenseStats,
@@ -226,15 +228,14 @@ const IncomeExpenseDesktopPage = () => {
     room_ids: parsedSearch.roomIds ?? filters.room_ids,
   };
 
-  // keepPreviousData: màn danh sách phân trang — giữ trang cũ để bảng không nhảy
-  // về skeleton mỗi lần đổi trang/filter (opt-in ở consumer, xem useIncomeExpenses).
+  // Hai danh sách dùng chung bộ lọc. Chỉ đọc danh sách đang xem.
   const listQuery = useIncomeExpenses(
     effectiveFilters,
     { page: pagination.page, pageSize: pagination.pageSize },
     parsedSearch.text,
-    { keepPreviousData: true, inlineErrors: true }
+    { enabled: viewMode === "individual", keepPreviousData: true, inlineErrors: true }
   );
-  const { data: listResult, isLoading, isError: listError, refetch: retryList } = listQuery;
+  const { data: listResult, isLoading } = listQuery;
 
   const batchQuery = useIncomeExpenseBatches(
       effectiveFilters,
@@ -244,11 +245,15 @@ const IncomeExpenseDesktopPage = () => {
       // tải trang ở tab Phiếu lẻ (mặc định).
       { enabled: viewMode === "batch", inlineErrors: true }
     );
-  const { data: batchResult, isLoading: isBatchLoading, isError: batchError, refetch: retryBatch } = batchQuery;
+  const { data: batchResult, isLoading: isBatchLoading } = batchQuery;
 
   const activeListQuery = viewMode === "individual" ? listQuery : batchQuery;
-  const quickExpense = usePageQuickExpense(JSON.stringify([effectiveFilters, searchQuery, viewMode]), activeListQuery.isSuccess && !activeListQuery.isFetching && !activeListQuery.isPlaceholderData && !parsedSearch.pending);
-  const vouchers = listResult?.data ?? [];
+  // Khi bật lại một danh sách đã đổi bộ lọc lúc ẩn, placeholder vẫn mang
+  // trạng thái thành công. Không dùng các dòng cũ cho thao tác hoặc tra quyền.
+  const waitingForList = activeListQuery.isPlaceholderData || searchQuery !== debouncedSearch || parsedSearch.pending;
+  const quickExpense = usePageQuickExpense(JSON.stringify([effectiveFilters, searchQuery, viewMode]), activeListQuery.isSuccess && !activeListQuery.isFetching && !waitingForList);
+  const listVouchers = viewMode === "individual" && !listQuery.isPlaceholderData ? listResult?.data : undefined;
+  const vouchers = listVouchers ?? [];
   const totalCount = listResult?.totalCount ?? 0;
   const batches = batchResult?.data ?? [];
   const batchTotalCount = batchResult?.totalCount ?? 0;
@@ -265,7 +270,6 @@ const IncomeExpenseDesktopPage = () => {
   // Mọi thao tác trên phiếu (duyệt, chi, huỷ, khôi phục…) + hộp xác nhận: một bộ dùng chung với
   // trang điện thoại và Báo cáo lợi nhuận (useVoucherActions / VoucherActionDialogs). Phiếu đang
   // mở chi tiết cũng được hỏi máy chủ trước (nút Huỷ) dù không nằm trong trang danh sách.
-  const listVouchers = listResult?.data;
   const actionVouchers = useMemo(() => {
     const list = listVouchers ?? [];
     return detailVoucher && !list.some((v) => v.id === detailVoucher.id) ? [...list, detailVoucher] : list;
@@ -275,9 +279,9 @@ const IncomeExpenseDesktopPage = () => {
   const handleFiltersChange = useCallback(
     (newFilters: IncomeExpenseFilters) => {
       setFilters(newFilters);
-      pagination.setPage(1);
+      setPage(1);
     },
-    [pagination]
+    [setFilters, setPage]
   );
 
   // Chỉ cập nhật ô nhập; reset trang do effect trên debouncedSearch lo.
@@ -310,7 +314,7 @@ const IncomeExpenseDesktopPage = () => {
 
   const handleView = useCallback((voucher: IncomeExpenseWithRelations) => {
     setDetailVoucher(voucher);
-  }, []);
+  }, [setDetailVoucher]);
 
   const handleViewBatch = useCallback((batchId: string) => {
     setDetailBatchId(batchId);
@@ -323,9 +327,10 @@ const IncomeExpenseDesktopPage = () => {
   const handleViewModeChange = useCallback(
     (v: string) => {
       setViewMode(v as "individual" | "batch");
-      pagination.setPage(1);
+      setDebouncedSearch(searchQuery);
+      setPage(1);
     },
-    [pagination]
+    [searchQuery, setPage, setViewMode]
   );
 
   const statsData = stats ?? {
@@ -479,12 +484,14 @@ const IncomeExpenseDesktopPage = () => {
         </div>
 
         {viewMode === "individual" ? <QuickExpenseToolbar quick={quickExpense} filters={effectiveFilters} search={parsedSearch.text} /> : <QuickExpenseFeedback quick={quickExpense} />}
-        <QueryRegion label="danh sách phiếu thu chi" queries={[viewMode === "individual" ? listQuery : batchQuery]} skeleton="table" rows={8}>
-        {viewMode === "individual" ? (
+        <QueryRegion label="danh sách phiếu thu chi" queries={[activeListQuery]} skeleton="table" rows={8}>
+        {waitingForList ? (
+          <LoadingState label="danh sách phiếu thu chi" variant="table" rows={8} onRetry={() => void activeListQuery.refetch()} />
+        ) : viewMode === "individual" ? (
           <IncomeExpenseList
             quickExpense={quickExpense}
             vouchers={vouchers}
-            isLoading={isLoading || parsedSearch.pending}
+            isLoading={isLoading}
             onView={handleView}
             onCancel={actions.cancel}
             onRestore={actions.restore}
@@ -507,7 +514,7 @@ const IncomeExpenseDesktopPage = () => {
           <IncomeExpenseBatchList
             quickExpense={quickExpense}
             batches={batches}
-            isLoading={isBatchLoading || parsedSearch.pending}
+            isLoading={isBatchLoading}
             onView={handleViewBatch}
             onCancel={actions.cancelBatch}
             onEdit={handleViewBatch}

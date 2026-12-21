@@ -45,7 +45,7 @@ export function safeG1RequestEndpoint(request) {
 export function initializeG1Browser({ actorId, organizationId }) {
   localStorage.setItem('ihomecrm.selectedOrganizationId', organizationId);
   localStorage.setItem(`schedNotif:lastRun:${actorId}`, String(Date.now()));
-  sessionStorage.setItem('invoices:overdue-checked-at', String(Date.now()));
+  sessionStorage.setItem(`invoices:overdue-checked-at:${actorId}:${organizationId}`, String(Date.now()));
 }
 const NET_FAILURE_CODES = new Set(['net::ERR_ABORTED', 'net::ERR_FAILED', 'net::ERR_TIMED_OUT',
   'net::ERR_CONNECTION_CLOSED', 'net::ERR_CONNECTION_RESET', 'net::ERR_CONNECTION_REFUSED',

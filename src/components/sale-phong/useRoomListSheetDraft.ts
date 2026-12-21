@@ -19,16 +19,37 @@ import {
   withRoomField, type RoomField, type SheetEdits,
 } from './roomListSheetDraft';
 import { readSheetSession, type SheetSession } from './roomListSheetSession';
+import type { SaleRoomInventory, SaleRoomInventoryRow } from '@/lib/saleRoomOperations';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const removeKeys = <T,>(record: Record<string, T>, ids: Set<string>) => Object.fromEntries(Object.entries(record).filter(([id]) => !ids.has(id)));
+
+// Bảng sửa chỉ chứa ghi chú gốc. Ghép ưu đãi đang hiệu lực sau khi áp bản nháp,
+// cả khi xem tại chỗ và khi xuất từ lần đọc mới.
+function indexSheetInventory(
+  roomRows: SaleRoomInventory['rooms'] = [],
+  sourceBuildings: SaleRoomInventory['buildings'] = [],
+) {
+  const byId = new Map(roomRows.map(row => [row.room.id, row]));
+  const buildings = sourceBuildings.map(building => ({
+    ...building, rooms: building.rooms.map(room => ({ ...room, saleNote: byId.get(room.id)?.saleNote ?? null })),
+  }));
+  return { byId, buildings };
+}
+function sheetPreview(buildings: SaleRoomInventory['buildings'], byId: ReadonlyMap<string, SaleRoomInventoryRow>,
+  draft: Parameters<typeof applySheetDraft>[1]) {
+  return applySheetDraft(buildings, draft).map(building => ({ ...building, rooms: building.rooms.map(room => {
+    const activePolicy = byId.get(room.id)?.activePolicyText;
+    return activePolicy ? { ...room, saleNote: [room.saleNote, activePolicy].filter(Boolean).join('\n') } : room;
+  }) }));
+}
 
 /** Both layouts use one actor/org draft and the same scoped inventory as QuickBoard. */
 export function useRoomListSheetDraft(onBusyChange?: (busy: boolean) => void) {
   const rooms = useSaleRoomInventory();
   const settings = usePublicRoomSettings();
   const upsertMut = useUpsertPublicRoomSettings({ inlineError: true });
-  const sheetSave = useSaveRoomListSheet();
+  const sheetSave = useSaveRoomListSheet(rooms);
   const createHotline = useCreateHotline({ inlineError: true });
   const updateHotline = useUpdateHotline({ inlineError: true });
   const permissions = useMyPermissions();
@@ -64,7 +85,10 @@ export function useRoomListSheetDraft(onBusyChange?: (busy: boolean) => void) {
   const busy = saving || sheetSave.isPending || upsertMut.isPending || createHotline.isPending || updateHotline.isPending;
   useEffect(() => { onBusyChange?.(busy); return () => onBusyChange?.(false); }, [busy, onBusyChange]);
   const rows = rooms.data?.rooms ?? [];
-  const byId = new Map(rows.map(row => [row.room.id, row]));
+  const { byId, buildings } = useMemo(
+    () => indexSheetInventory(rooms.data?.rooms, rooms.data?.buildings),
+    [rooms.data?.rooms, rooms.data?.buildings],
+  );
   const inventoryBlocked = rooms.isError || !rooms.data || !actorId || !selectedOrganizationId;
   // Cài đặt chung thuộc CÔNG TY (đợt 2 Sale phòng): ai có quyền «Cài đặt hiển thị» PHẠM VI CÔNG TY sửa được — máy chủ trả cờ theo
   // quyền (get_sale_room_inventory_v1) và kiểm lại khi lưu; không còn đòi người sửa đứng tên mọi toà.
@@ -76,19 +100,12 @@ export function useRoomListSheetDraft(onBusyChange?: (busy: boolean) => void) {
   const form = state.account?.form ?? savedForm;
   const days = state.account?.days ?? String(savedForm.soon_days);
   const edits = state.edits;
-  // Effective campaigns are deliberately excluded from editable base sale_note.
-  const buildings = useMemo(() => (rooms.data?.buildings ?? []).map(building => ({
-    ...building, rooms: building.rooms.map(room => ({ ...room, saleNote: rooms.data?.rooms.find(row => row.room.id === room.id)?.saleNote ?? null })),
-  })), [rooms.data]);
   const currentHotline = effectiveHotline(hotlines, form.hotline_id);
   const inheritedHotline = buildings.find(building => building.hotline)?.hotline ?? '';
   const hotlinePhone = canManageSettings ? state.hotline ?? currentHotline?.phone_number ?? '' : inheritedHotline;
   const salePolicy = canManageSettings ? form.sale_policy ?? '' : buildings.find(building => building.salePolicy)?.salePolicy ?? '';
-  const preview = useMemo(() => applySheetDraft(buildings, { hotline: hotlinePhone.trim(), salePolicy, edits })
-    .map(building => ({ ...building, rooms: building.rooms.map(room => {
-      const activePolicy = rooms.data?.rooms.find(row => row.room.id === room.id)?.activePolicyText;
-      return activePolicy ? { ...room, saleNote: [room.saleNote, activePolicy].filter(Boolean).join('\n') } : room;
-    }) })), [buildings, hotlinePhone, salePolicy, edits, rooms.data]);
+  const preview = useMemo(() => sheetPreview(buildings, byId, { hotline: hotlinePhone.trim(), salePolicy, edits }),
+    [buildings, byId, hotlinePhone, salePolicy, edits]);
   const dirtyRoomIds = [...new Set(Object.entries(edits).filter(([key]) => key !== 'phones').flatMap(([, values]) => Object.keys(values)))];
   const dirty = dirtyRoomIds.length > 0 || Object.keys(edits.phones).length > 0 || !!state.account || state.hotline !== undefined;
   useEffect(() => {
@@ -257,14 +274,8 @@ export function useRoomListSheetDraft(onBusyChange?: (busy: boolean) => void) {
       if (operationScope !== scope.current || refreshed.isError || refreshed.error || !refreshed.data) throw new Error('Inventory refresh unavailable');
       const clock = saleInventoryClock(refreshed.data);
       const fresh = saleInventoryAtTime(refreshed.data, clock.lowerBoundMs, clock.upperBoundMs);
-      return applySheetDraft(fresh.buildings.map(building => ({ ...building,
-        rooms: building.rooms.map(room => ({ ...room, saleNote: fresh.rooms.find(row => row.room.id === room.id)?.saleNote ?? null })),
-      })), { hotline: hotlinePhone.trim(), salePolicy, edits }).map(building => ({ ...building,
-        rooms: building.rooms.map(room => {
-          const activePolicy = fresh.rooms.find(row => row.room.id === room.id)?.activePolicyText;
-          return activePolicy ? { ...room, saleNote: [room.saleNote, activePolicy].filter(Boolean).join('\n') } : room;
-        }),
-      }));
+      const indexed = indexSheetInventory(fresh.rooms, fresh.buildings);
+      return sheetPreview(indexed.buildings, indexed.byId, { hotline: hotlinePhone.trim(), salePolicy, edits });
   };
   const exportPreview = async () => {
     if (exporting || inventoryBlocked) return;

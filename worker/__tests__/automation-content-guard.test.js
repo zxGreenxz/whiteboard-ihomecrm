@@ -1,7 +1,8 @@
 import { describe,expect,it,vi } from 'vitest';
-vi.mock('../lib/ctx.js',()=>({sb:{},log:vi.fn(),SUPABASE_URL:'https://example.invalid'}));
+vi.mock('../lib/ctx.js',()=>({sb:{rpc:vi.fn()},log:vi.fn(),SUPABASE_URL:'https://example.invalid'}));
+const {sb}=await import('../lib/ctx.js');
 const {saleContentGuard,validateSaleContent}=await import('../lib/automation-content-guard.js');
-const {mapPayloadSangToa}=await import('../lib/vacant-rooms.js');
+const {docPhongTrong,mapPayloadSangToa}=await import('../lib/vacant-rooms.js');
 const {readLockNotice}=await import('../lib/room-lock-notice.js');
 const payload=()=>({pages:1,contact:{phone:'0900000000'},sale_policy:'Hoa hồng theo hợp đồng',
  buildings:[{id:'b',name:'Tòa A',address:'1 Đường A'}],
@@ -10,6 +11,34 @@ const template={roomTemplate:'{ma_phong} {gia} {khuyen_mai}'};
 const guardFor=data=>saleContentGuard({buildings:mapPayloadSangToa(data),hotline:data.contact.phone,trangSale:data.pages},template);
 const job={organization_id:'org',payload:{sale_content_guard:guardFor(payload())}};
 describe('H4 revalidate public sale snapshot before provider side effect',()=>{
+ it('gộp 10 lượt soạn đồng thời, cách ly theo tổ chức, không dùng lại cho đối chiếu và gửi', async () => {
+  sb.rpc.mockReset().mockResolvedValue({ data: payload() });
+  const drafts = Array.from({ length: 10 }, () => docPhongTrong('org', { draft: true }));
+  expect(sb.rpc).toHaveBeenCalledTimes(1);
+  const other = docPhongTrong('other', { draft: true });
+  expect(sb.rpc).toHaveBeenLastCalledWith('zalo_phong_trong_cho_worker_v1', { p_organization_id: 'other' });
+  const fresh = payload();
+  fresh.rooms[0].rent_price += 100000;
+  sb.rpc.mockResolvedValue({ data: fresh });
+  const comparison = docPhongTrong('org');
+  const check = validateSaleContent(job, sb, template);
+  expect(sb.rpc).toHaveBeenCalledTimes(4);
+  const [first, second] = await Promise.all(drafts);
+  first.buildings[0].rooms.pop();
+  expect(second.buildings[0].rooms).toHaveLength(1);
+  expect((await other).rooms[0].price).toBe(3);
+  expect((await comparison).rooms[0].price).toBe(3.1);
+  expect(await check).toMatchObject({ ok: false, restartBatch: true });
+  expect((await docPhongTrong('org', { draft: true })).rooms[0].price).toBe(3.1);
+  expect(sb.rpc).toHaveBeenCalledTimes(5);
+ });
+ it('gỡ lượt đọc lỗi để lần sau truy vấn lại', async () => {
+  sb.rpc.mockReset().mockResolvedValueOnce({ error: { message: 'offline' } }).mockResolvedValue({ data: payload() });
+  const results = await Promise.allSettled([docPhongTrong('org', { draft: true }), docPhongTrong('org', { draft: true })]);
+  expect(results.map(result => result.status)).toEqual(['rejected', 'rejected']);
+  expect((await docPhongTrong('org', { draft: true })).rooms).toHaveLength(1);
+  expect(sb.rpc).toHaveBeenCalledTimes(2);
+ });
  it('tin Lock kiểm đúng phòng và tòa dù nội dung các phòng khác đổi', async () => {
   const sale = payload();
   let roomRow = { code: 'P.101', building: { name: 'Tòa Sen' } };

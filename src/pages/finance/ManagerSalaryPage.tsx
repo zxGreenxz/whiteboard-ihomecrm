@@ -125,7 +125,8 @@ export default function ManagerSalaryPage() {
 
   // Nhân viên (không phải admin): mặc định hiển thị tháng lùi theo chốt lương +
   // override admin. Admin giữ điều hướng tháng tự do.
-  const displayMonthQuery = useStaffDisplayMonth(myMgr?.staff_id, !isAdmin);
+  const needStaffMonth = permissionQuery.isSuccess && !isAdmin && !!myMgr?.staff_id;
+  const displayMonthQuery = useStaffDisplayMonth(myMgr?.staff_id, needStaffMonth);
   const {data:staffMonth} = displayMonthQuery;
   // Nhân viên vẫn được LÙI về tháng cũ; trần (không vượt quá) = staffMonth.
   const [selfOverride, setSelfOverride] = useState<string | null>(null);
@@ -141,17 +142,27 @@ export default function ManagerSalaryPage() {
   // v5 chỉ áp từ system_v5.effective_from trở đi — tháng trước đó rơi về legacy.
   const salaryEngine = resolveSalaryEngine(v5cfg, effPeriod);
 
-  const salaryQuery = useManagerSalary(effPeriod, salaryEngine);
+  // Đợi đúng engine và kỳ được xem. Nếu chạy ngay, cùng một kỳ có thể bị
+  // tính trước theo legacy rồi đọc lại toàn bộ nguồn khi cấu hình v5 về.
+  const salaryReady = engineQuery.isSuccess && permissionQuery.isSuccess &&
+    (isAdmin || (needStaffMonth && displayMonthQuery.isSuccess));
+  const salaryQuery = useManagerSalary(salaryReady ? effPeriod : "", salaryEngine);
   const { data, isLoading, refetch } = salaryQuery;
 
   // Báo cáo cơ cấu quỹ so 3 tháng (chỉ admin desktop). Mỗi kỳ tự chọn engine riêng.
   const prev1 = shiftMonth(periodMonth, -1), prev2 = shiftMonth(periodMonth, -2);
-  const wantFund = isAdmin && !phone;
+  const managers = data?.managers || [];
+  const previewMgr = view === "self" ? managers.find((m) => m.id === selfId) : null;
+  const desktopAdmin = isAdmin && !phone && salaryReady;
+  // Khi mở tổng quan, kỳ trước và phí độc lập với kết quả kỳ hiện tại.
+  // Chạy song song ngay sau khi đã biết quyền và engine của từng kỳ.
+  const openingOverview = view === "admin" && salaryQuery.isPending;
+  const wantFund = desktopAdmin && tab === "overview" && !previewMgr && (openingOverview || managers.length > 0);
   const prev1Query = useManagerSalary(wantFund ? prev1 : "", resolveSalaryEngine(v5cfg, prev1));
   const prev2Query = useManagerSalary(wantFund ? prev2 : "", resolveSalaryEngine(v5cfg, prev2));
   const {data:dPrev1,isLoading:lPrev1} = prev1Query;
   const {data:dPrev2,isLoading:lPrev2} = prev2Query;
-  const fee0 = useSalaryFeeFund(periodMonth, wantFund);
+  const fee0 = useSalaryFeeFund(periodMonth, wantFund || (desktopAdmin && !!fundModal));
   const fee1 = useSalaryFeeFund(prev1, wantFund);
   const fee2 = useSalaryFeeFund(prev2, wantFund);
   const rulesQuery = useBonusRules();
@@ -187,7 +198,6 @@ export default function ManagerSalaryPage() {
   const onToggleExclude = (jobId: string, next: boolean) =>
     toggleExcluded.mutate({ jobId, excluded: next });
 
-  const managers = data?.managers || [];
   // Super admin / chủ công ty của tổ chức đang xem mới sửa được số tiền & khoản định kỳ
   // (server quyết; nút chỉ là lối vào — RPC tự chặn lần nữa).
   const salaryOrgId = managers.find((m) => m.organizationId)?.organizationId ?? null;
@@ -264,7 +274,7 @@ export default function ManagerSalaryPage() {
   const onUnlock = () => unlockM.mutateAsync({ periodMonth, staffIds: managers.map((m) => m.id) });
 
   // ===== Render =====
-  const sources = [...(!isAdmin && myMgr?.staff_id ? [displayMonthQuery] : []), permissionQuery, managerConfigQuery, engineQuery, salaryQuery, rulesQuery, ...(isAdmin ? [accountsQuery, ...(managers.length ? [pendingPayoutQuery] : [])] : [])];
+  const sources = [...(needStaffMonth ? [displayMonthQuery] : []), permissionQuery, managerConfigQuery, engineQuery, ...(salaryReady ? [salaryQuery] : []), rulesQuery, ...(isAdmin ? [accountsQuery, ...(managers.length ? [pendingPayoutQuery] : [])] : [])];
   if (sources.some(query => query.isError || query.isLoading)) return <MainLayout title="Bảng lương"><QueryRegion label="bảng lương và sổ quỹ chi lương" queries={sources} skeleton="table" rows={6}><p>Chưa tải đủ dữ liệu tính lương. Tải lại để tiếp tục.</p></QueryRegion></MainLayout>;
   // PHONE: gộp TOÀN BỘ nhánh mobile — KHÔNG bao giờ dùng MainLayout desktop,
   // kể cả lúc quyền đang tải. Trước đây khi useMyPermissions còn tải, isAdmin
@@ -347,7 +357,6 @@ export default function ManagerSalaryPage() {
   }
 
   // Admin (desktop) — "Lương & thu nhập" theo bản Claude Design 26/09/2026.
-  const previewMgr = view === "self" ? managers.find((m) => m.id === selfId) : null;
   const allLocked = (ms: SalManager[] | undefined) => !!ms && ms.length > 0 && ms.every((m) => m.status === "LOCKED");
   const fundPeriods: FundPeriod[] = [
     { periodMonth: prev2, locked: allLocked(dPrev2?.managers), managers: dPrev2?.managers || [], fee: fee2.total, owner: ownerOf(dPrev2?.managers), loading: lPrev2 || fee2.isLoading },

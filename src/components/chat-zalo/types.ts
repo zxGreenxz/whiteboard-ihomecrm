@@ -108,6 +108,8 @@ export interface ZaloLabel {
 }
 
 export interface ZaloConversation {
+  /** Mốc gốc để xếp lại hội thoại khi có cập nhật realtime. */
+  lastMessageAt?: string | null;
   threadId?: string;
   id: string;
   peerUid?: string | null;
