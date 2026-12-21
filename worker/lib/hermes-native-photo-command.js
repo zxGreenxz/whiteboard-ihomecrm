@@ -24,7 +24,7 @@ export function roomPhotoCommand(text) {
   const rendering = /^(?:tao|ve) (?:anh|hinh)(?: moi)?(?: theo huong)?[: ]+anh sang /;
   const render = rendering.test(line);
   if (render) line = line.replace(rendering, 'lam sang ');
-  if (/^(?:lam|chinh) sang (?:them|hon)(?: nua)?$/.test(line)) return { count: null, indices: null, more: true };
+  if (!render && /^(?:lam|chinh) sang (?:them|hon)(?: nua)?$/.test(line)) return { count: null, indices: null, more: true };
   const prefix = start.exec(line);
   if (!prefix) return null;
   let rest = line.slice(prefix[0].length);

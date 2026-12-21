@@ -65,29 +65,32 @@ export async function generateImage(prompt, { request = fetch, key = process.env
 export function imageCommand(event) {
   if (event.notice || event.media || typeof event.text !== 'string') return null;
   const text = event.text.normalize('NFC').trim();
-  if (text.length > 4000 || needsPhotoSource(text)) return null;
+  if (text.length > 4000) return null;
   // Accept a direct command at the start of a list, never search later items.
   // Keep adjacent document instructions and private paths out of the image request.
   const marker = /(?:^|\s)(?:\d{1,3}(?:\)|\.(?!\d))|[-*•](?=\s))/gu;
   const item = marker.exec(text);
-  let prompt = text;
+  let prompt = text, instruction = text;
   if (item?.index === 0) {
     const [line, next = ''] = text.split(/\r\n|[\r\n\u2028\u2029]/u, 2);
-    let end = line.length;
+    let end = text.length;
     // Pasting may put multiple items on one line. A repeated number on the
     // following line disambiguates an address such as “nhà số 2. Bên hồ.”
-    for (const match of line.matchAll(marker)) {
+    for (const match of text.matchAll(marker)) {
       const label = match[0].trim();
       if (label.endsWith('.') && next.trimStart().startsWith(label) &&
-          /nhà số$/iu.test(line.slice(0, match.index))) continue;
+          match.index < line.length && /nhà số$/iu.test(line.slice(0, match.index))) continue;
       end = match.index;
       break;
     }
+    // Continuation lines can veto drawing from text alone but are never
+    // included in the provider prompt. Other numbered tasks are independent.
+    instruction = text.slice(item[0].length, end);
     prompt = line.slice(item[0].length, end).trim();
     if (/(?:[a-z]:[\\/]|:\/\/|\]\()/iu.test(prompt)) return null;
   }
   if (!/^(?:(?:hermes|bot)[, ]+)?(?:hãy |giúp tôi |làm ơn )?(?:vẽ|ve|tạo (?:một )?(?:bức )?(?:ảnh|tranh|hình)|tạo cho (?:tôi|mình) (?:một )?(?:ảnh|tranh|hình)|\/image|draw|generate an image)[\s:]+[^\s:]/iu.test(prompt)) return null;
-  return prompt;
+  return needsPhotoSource(instruction) ? null : prompt;
 }
 export function codexImage(png) {
   if (typeof png !== 'string' || png.length > 4 * Math.ceil(limit/3)) throw new Error('invalid_image');

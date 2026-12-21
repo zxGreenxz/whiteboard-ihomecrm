@@ -30,6 +30,7 @@ test('Phân biệt chỉnh nệm, cân bằng màu và yêu cầu ngoài phạm 
   }
   assert.deepEqual(roomPhotoCommand('Làm sáng 3 ảnh, không ám vàng'),{count:3, indices:null, neutral:true});
   assert.equal(roomPhotoCommand('Tạo ảnh mới theo hướng: ánh sáng tự nhiên, màu trung tính'),null);
+  assert.equal(roomPhotoCommand('Tạo ảnh mới theo hướng: ánh sáng hơn'),null);
 });
 test('Chỉ nhận lệnh tăng sáng rõ ràng, không kèm người nhận hay thao tác khác', () => {
   for (const line of ['Làm sáng thêm', 'Chỉnh sáng hơn nữa nhé', 'Làm sáng hơn!'])

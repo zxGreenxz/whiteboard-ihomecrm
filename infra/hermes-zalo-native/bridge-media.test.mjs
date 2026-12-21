@@ -979,6 +979,10 @@ test('Lệnh có ảnh gốc không bao giờ được chuyển sang vẽ chỉ 
     assert.equal(imageCommand({text:line}),null);
   }
   assert.equal(imageCommand({text:'Vẽ một ngôi nhà mái đỏ bên hồ'}),'Vẽ một ngôi nhà mái đỏ bên hồ');
+  for (const sep of [' ', '\n', '\r\n']) {
+    assert.equal(imageCommand({text:'1. Vẽ ngôi nhà mái đỏ.'+sep+'2. Đọc PDF và giữ nguyên bố cục khi xuất Word.'}), 'Vẽ ngôi nhà mái đỏ.');
+    assert.equal(imageCommand({text:'1. Vẽ ngôi nhà mái đỏ.'+sep+'Giữ nguyên chi tiết gốc.\n2. Đọc PDF'}), null);
+  }
 });
 test('Zalo PC 18h11 và 18h12 chỉ dùng 7 ảnh gốc, bỏ qua CRM và phản hồi hai lần trong đúng DM', async t => {
   const f = await lightFixture(t);
