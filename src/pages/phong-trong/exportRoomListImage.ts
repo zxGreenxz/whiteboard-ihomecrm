@@ -17,14 +17,10 @@ async function ensureFonts(): Promise<void> {
   const fonts = (document as unknown as { fonts?: FontFaceSet }).fonts;
   if (!fonts?.load) return;
   try {
-    await Promise.all([
-      fonts.load(font(500, 15)),
-      fonts.load(font(600, 15)),
-      fonts.load(font(700, 15)),
-      fonts.load(font(800, 20)),
-      fonts.load(font(800, 28), "Phòng trống"),
-      fonts.load(font(900, 36), "0123456789"),
-    ]);
+    // Tải cả tập ký tự tiếng Việt và Latin cho từng độ đậm trước khi đo.
+    await Promise.all([500, 600, 700, 800, 900].map(weight =>
+      fonts.load(font(weight, 16), "Điện nước, phòng trống 0123456789"),
+    ));
   } catch {
     /* font bị chặn → rơi về system-ui, bảng vẫn đúng */
   }

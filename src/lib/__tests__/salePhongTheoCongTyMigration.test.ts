@@ -671,15 +671,20 @@ describe('Thông tin in ảnh phòng trống theo đúng phạm vi trang Sale', 
         ALTER TABLE public.building_services ADD COLUMN organization_id uuid;
         INSERT INTO public.services(id,organization_id,unit,unit_price,fee_type) VALUES
           ('${id(991)}','${ORG}','Người',101,'TIEN_NUOC'), ('${id(992)}','${ORG}','Phòng',202,'TIEN_PHI_DICH_VU'),
-          ('${id(993)}','${ORG_B}','Người',303,'TIEN_NUOC'), ('${id(994)}','${ORG}','Người',404,'TIEN_NUOC');
+          ('${id(993)}','${ORG_B}','Người',303,'TIEN_NUOC'), ('${id(994)}','${ORG}','Người',404,'TIEN_NUOC'),
+          ('${id(995)}','${ORG_B}','kWh',1,'TIEN_DIEN'), ('${id(996)}','${ORG}','kWh',2,'TIEN_DIEN'),
+          ('${id(997)}','${ORG}','kWh',505,'TIEN_DIEN');
         INSERT INTO public.building_services(building_id,service_id,organization_id,is_active,unit_price_override) VALUES
           ('${TOA_A1}','${id(991)}','${ORG}',true,111), ('${TOA_A1}','${id(992)}','${ORG}',true,null),
-          ('${TOA_A1}','${id(993)}','${ORG}',true,null), ('${TOA_A1}','${id(994)}','${ORG}',false,null);
+          ('${TOA_A1}','${id(993)}','${ORG}',true,null), ('${TOA_A1}','${id(994)}','${ORG}',false,null),
+          ('${TOA_A1}','${id(995)}','${ORG}',true,null), ('${TOA_A1}','${id(996)}','${ORG_B}',true,null),
+          ('${TOA_A1}','${id(997)}','${ORG}',true,555);
       `);
       const migration=readFileSync('supabase/migrations/20261221022531_anh_phong_trong_phi_hoa_hong.sql','utf8').replace(/\r\n/g,'\n');
       await local.exec(migration);
       await local.exec(migration);
       for(const result of [await page(local,'demo'),await myRooms(local,QUANLY,ORG),await bot(local)]) {
+        expect(result?.buildings.find(b=>b.id===TOA_A1)?.elec_rate).toBe(555);
         expect(result?.buildings.find(b=>b.id===TOA_A1)?.image_terms).toEqual({
           elevator:true,water:111,service:202,tiers:[{min_months:6,max_months:9,rate_percent:47}],
         });

@@ -7,6 +7,12 @@ DO $apply$
 DECLARE
   fn regprocedure;
   src text;
+  -- Đơn giá điện có sẵn cũng phải kiểm tra cả liên kết và dịch vụ cùng công ty.
+  electric_anchor constant text := $old$WHERE bs.building_id = b.id
+          AND bs.is_active = true$old$;
+  electric_scoped constant text := $new$WHERE bs.building_id = b.id
+          AND bs.organization_id = b.organization_id AND s.organization_id = b.organization_id
+          AND bs.is_active = true$new$;
   anchor constant text := $old$'public_lift_type',     b.public_lift_type,$old$;
   replacement constant text := $new$'public_lift_type',     b.public_lift_type,
       'image_terms', CASE WHEN b.organization_id = v_org AND v_org = 'aaaa0000-0000-4000-8000-000000000001'::uuid THEN
@@ -40,11 +46,12 @@ BEGIN
   FOREACH fn IN ARRAY ARRAY['public.get_public_available_rooms(text)'::regprocedure,
                              'public.get_my_available_rooms(uuid)'::regprocedure] LOOP
     src := pg_get_functiondef(fn);
-    IF strpos(src, replacement) > 0 THEN CONTINUE; END IF;
-    IF array_length(string_to_array(src, anchor),1) <> 2 OR strpos(src,'''image_terms''') > 0 THEN
+    IF strpos(src, replacement) > 0 AND strpos(src, electric_scoped) > 0 THEN CONTINUE; END IF;
+    IF array_length(string_to_array(src, electric_anchor),1) <> 2
+      OR array_length(string_to_array(src, anchor),1) <> 2 OR strpos(src,'''image_terms''') > 0 THEN
       RAISE EXCEPTION 'Không nhận diện được dữ liệu tòa trong %',fn;
     END IF;
-    EXECUTE replace(src, anchor, replacement);
+    EXECUTE replace(replace(src, anchor, replacement), electric_anchor, electric_scoped);
   END LOOP;
 END $apply$;
 COMMIT;

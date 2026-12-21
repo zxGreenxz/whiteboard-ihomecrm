@@ -183,6 +183,11 @@ function statusBlock(ctx, status) {
   const lines = linesOf(ctx, label, COLS[6] - 16, 17, 800, color);
   if (available) rest.unshift(available[1]);
   for (const detail of rest) {
+    const contact = /^([+0-9][0-9. -]*) (\(.+\))$/.exec(detail);
+    if (label === 'Khách pass phòng' && contact) {
+      lines.push([text(contact[1], 15, 700)], ...linesOf(ctx, contact[2], COLS[6] - 16, 14.5, 500));
+      continue;
+    }
     const content = detail === 'LIÊN HỆ ADMIN IHOME MỞ CỬA' ? 'Liên hệ admin iHome mở cửa' : detail;
     lines.push(...linesOf(ctx, content, COLS[6] - 16, 14.5, 600));
   }
