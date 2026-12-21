@@ -4,9 +4,38 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crc32 } from 'node:zlib';
 import { createRequire } from 'node:module';
-import { brightenRoomPhoto } from '../../worker/lib/hermes-native-photo-light.js';
+import { brightenRoomPhoto, neutralizeWarmth } from '../../worker/lib/hermes-native-photo-light.js';
+import { blendBed } from '../../worker/lib/hermes-native-photo-bed.js';
 import { imageDetails } from '../../worker/lib/hermes-native-media.js';
 const { createCanvas, loadImage } = createRequire(new URL('../../worker/package.json', import.meta.url))('@napi-rs/canvas');
+
+test('warm cast reduced on light walls only when requested, no cast introduced on neutral or saturated surfaces', () => {
+  for (const [color, warm] of [[[205,198,180,255],true],[[160,160,160,255],false],[[180,105,50,255],false]]) {
+    const pixels = Buffer.alloc(4 * 512, Buffer.from(color));
+    neutralizeWarmth(pixels);
+    if (warm) assert.ok(pixels[2]>color[2] && pixels[0]<color[0] && pixels[1]===color[1]);
+    else assert.deepEqual([...pixels.subarray(0,4)],color);
+  }
+});
+
+test('a reference edit only changes the bedding area and rejects a different room', async () => {
+  const src = createCanvas(512,384), ctx = src.getContext('2d');
+  ctx.fillStyle = '#909090';
+  ctx.fillRect(0,0,512,384);
+  const original = src.encodeSync('jpeg',96);
+  const proposal = color => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0,0,512,384);
+    return { polygon:[[200,400],[800,400],[800,900],[200,900]], png:src.encodeSync('png').toString('base64') };
+  };
+  const result = await blendBed(original,proposal('#a0a0a0'));
+  ctx.drawImage(await loadImage(result),0,0);
+  const at = (x,y) => ctx.getImageData(x,y,1,1).data[0];
+  assert.ok(Math.abs(at(32,32)-144)<3 && Math.abs(at(475,252)-144)<3);
+  assert.ok(Math.abs(at(240,250)-160)<3);
+  await assert.rejects(blendBed(original,proposal('#101010')), /bed_mismatch/);
+  await assert.rejects(blendBed(original,{...proposal('#959595'),polygon:[[0,0],[1000,0],[1000,1000],[0,1000]]}),/bed_mask/);
+});
 
 function fixture(format) {
   const canvas = createCanvas(192, 128);

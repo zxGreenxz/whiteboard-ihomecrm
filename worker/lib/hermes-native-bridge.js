@@ -1,7 +1,8 @@
 import { managedChannel, bindingAllowed } from './hermes-binding-guard.js';
 import http from 'node:http';
 import { createAssistant, validOperation, codexImage, imageCommand } from './hermes-native-assistant.js';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { blendBed } from './hermes-native-photo-bed.js';
 import { createNativeJournal, nativeDigest } from './hermes-native-journal.js';
 import { nativeId, nativeUid, readNativeConfig } from './hermes-native-config.js';
 import { nativeReconciliationFile, nativeReconciliationFor, readNativeReconciliations } from './hermes-native-reconciliation.js';
@@ -113,7 +114,7 @@ function messageBody(content) {
 }
 function sourceLabel(source, index) {
   const provenance = source?.ref ? 'Mã đối chiếu CRM forwardRef=' + source.ref
-    : source?.forwarded ? 'Tin forward, thiếu mã đối chiếu. Hỏi lại khách hoặc phòng khi cần.'
+    : source?.forwarded ? 'Tin forward, thiếu mã đối chiếu. Chỉ cần mã khi người gửi yêu cầu đối chiếu CRM.'
       : 'Nội dung tham khảo từ tin có trích dẫn.';
   return '[Nội dung Zalo chuyển tiếp' + (index == null ? '' : ', ảnh ' + (index + 1)) + '. ' + provenance + ']';
 }
@@ -215,7 +216,10 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   }
   function resetRoom(entry) {
     forgetRoom(entry);
-    if (entry.roomJob) entry.roomJob.cancelled = true;
+    if (entry.roomJob) {
+      entry.roomJob.cancelled = true;
+      entry.roomJob.frame?.finish(null);
+    }
     for (const group of entry.delivered.values()) group.keepRoom = false;
   }
   const known = (entry, id) => !!entry.journal.get('inbound', id) ||
@@ -506,13 +510,28 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     statementNote('not_issued', { reason, ...fields });
   };
 
-  // Consume a narrow, typed request locally after durable admission. No
-  // Hermes turn, CRM tool, path, destination or image supplied by a model.
+  // A single frame, single-use ticket bound to the live DM and current job.
+  // The paired adapter can only return a candidate for the indicated photo.
+  function proposedBed(job, bytes, current) {
+    return new Promise(resolve => {
+      const ticket = randomBytes(32).toString('hex');
+      const finish = result => {
+        clearTimeout(timer);
+        job.frame = null;
+        resolve(result);
+      };
+      const timer = setTimeout(() => finish(null), Math.min(370000, job.until - now()));
+      job.frame = { ticket, bytes, current, finish, claimed: false };
+    });
+  }
+
+  // The authenticated worker owns the originals, prompt policy and destination.
+  // No chat turn, CRM tool or model-selected path, recipient or whole new scene.
   // Polling remains responsive while the provider is sending an album.
   function handleRoom(entry, eventId, item, rows, selection, source, lastSeq) {
     const { journal } = entry;
     const claimed = journal.get('inbound', eventId);
-    const job = { cancelled: false, item };
+    const job = { cancelled: false, item, until: now() + 720000, sending: false };
     const previous = item?.lastEdit;
     const chosen = selection.more && previous ? previous.selection : selection;
     const level = previous ? Math.min(2, previous.level + 1) : 0;
@@ -527,8 +546,26 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         const members = journal.values('inbound').filter(r => r.status === 'dispatch_unknown' && r.dispatchedAt === claimed.dispatchedAt);
         journal.updateMany('inbound', members.map(({ text, ...record }) => ({ ...record, status: 'accepted', acknowledgedAt: now() })));
         if (!current()) return;
-        const reply = await roomReply(rows, chosen, bytes => brighten(bytes, level), current);
+        let applied = 0, skipped = 0;
+        const reply = await roomReply(rows, chosen, async bytes => {
+          const adjusted = await brighten(bytes, level, chosen);
+          if (!chosen.bedding || !current()) return adjusted;
+          if (entry.editUntil > now() && now() < job.until && adjusted.length <= 8 * 1024 * 1024) {
+            const answer = await proposedBed(job, adjusted, current);
+            if (answer?.status === 'no_bed') return adjusted;
+            if (answer?.status === 'edited' && current()) {
+              try {
+                const blended = await blendBed(adjusted, answer);
+                applied++;
+                return blended;
+              } catch { fault('native_room_edit_rejected'); }
+            }
+          }
+          skipped++;
+          return adjusted;
+        }, current);
         if (!reply || !current()) return;
+        job.sending = true;
         const result = await sendNative(entry, { requestId: 'room_' + eventId, text: reply.text ?? '' },
           { current, attachments: reply.attachments });
         // Only a fully receipted album may be edited again. Keep the same
@@ -540,7 +577,28 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
           entry.room = item;
         }
         fault('native_room_photo:' + result.status);
+        if (result.status === 'sent' && reply.attachments && current() && (chosen.bedding || chosen.neutral)) {
+          const color = chosen.neutral ? ' và cân bằng màu' : '';
+          const bed = !chosen.bedding ? '' : applied ? ` Đã chỉnh gọn phần nệm trong ${applied} ảnh.` :
+            skipped ? ' Chưa chỉnh được nệm nên em giữ nguyên phần này.' : ' Em không thấy rõ nệm để chỉnh.';
+          const warning = applied && skipped ? ` Có ${skipped} ảnh em chưa thể xác minh phần nệm nên chỉ chỉnh ánh sáng và màu.` : '';
+          await sendNative(entry, { requestId: 'note_' + eventId,
+            text: `Em đã làm sáng${color} ${reply.attachments.length} ảnh từ bản gốc.${bed}${warning}` }, { current });
+        }
       } finally {
+        // If a new explicit edit interrupted inference, let only that adjacent
+        // instruction take the originals before the initial deadline. Never
+        // transfer on a cancellation, unrelated message or uncertain send.
+        if (rows && chosen.bedding && !job.sending && !job.cancelled && !entry.room &&
+            activeSource(entry.channel) === source && now() - item.lastAt <= roomTTL) {
+          const next = journal.values('inbound').find(r => r.status === 'queued');
+          if (next && typedRoom(entry, next, source) && adjacent(entry, lastSeq, seqOf(entry, next)) &&
+              adjacent(entry, seqOf(entry, next), entry.seq + 1)) {
+            item.lastEdit = { seq: lastSeq, sentAt: Math.max(claimed.sentAt,...rows.map(p => p.sentAt)),
+              selection: chosen, level: level - 1 };
+            entry.room = item;
+          }
+        }
         if (item && entry.room !== item) release(item);
         entry.roomJob = null;
       }
@@ -1058,11 +1116,18 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const receipt = await sendNative(entry, { text: '', requestId }, { current, attachments: [{ data, filename, metadata }] });
     return { status: receipt.status, ...(receipt.status === 'sent' ? { filename } : {}) };
   }
-  async function dispatch(entry, route, body) {
+  async function dispatch(entry, route, body, editing) {
     const { channel, journal } = entry;
     if (closing) return { status: 'unavailable' };
     if (route === '/v1/channel' && exact(body, [])) return { ...publicChannel(channel), connected: !!activeSource(channel) };
     if (body.generation !== channel.generation) throw new Error('generation_mismatch');
+    if (route === '/v1/room-edit' && exact(body, ['generation','ticket','status','polygon','png'])) {
+      const frame = entry.roomJob?.frame;
+      if (!frame?.claimed || body.ticket !== frame.ticket || !frame.current() ||
+          !['failed','edited','no_bed'].includes(body.status)) return { status: 'unavailable' };
+      frame.finish(body);
+      return { status: 'accepted' };
+    }
     if (route === '/v1/assistant-image' && exact(body,['generation','accountId','messageId','ticket','png']) &&
         body.accountId === channel.accountId && nativeId(body.messageId) && typeof body.ticket === 'string') {
       return handleAssistant(entry,body);
@@ -1081,7 +1146,18 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       discard(entry, item => declared.includes(item.notice ? 'notice' : 'photo'), 'native_media_not_accepted');
       if (!activeSource(channel)) return { status: 'unavailable' };
       // N3: an admitted «ok» awaiting its consent RPC (≤ 5 s) holds every later message behind it.
-      if (entry.consentPending.size || entry.roomJob) return { status: 'empty' };
+      entry.editUntil = ['1','busy'].includes(editing) && declared.includes('photo') ? until : 0;
+      if (entry.consentPending.size) return { status: 'empty' };
+      const frame = entry.roomJob?.frame;
+      if (frame && !frame.current()) frame.finish(null);
+      else if (frame && !frame.claimed && editing === '1' && entry.editUntil > now()) {
+        if (managedChannel(channel) && !(await authorizeBinding(channel))) return { status: 'unavailable' };
+        if (entry.roomJob?.frame !== frame || frame.claimed || !frame.current()) return { status: 'empty' };
+        frame.claimed = true;
+        return { status: 'room_edit', ...publicChannel(channel), ticket: frame.ticket,
+          sha256: createHash('sha256').update(frame.bytes).digest('hex'), jpeg: frame.bytes.toString('base64') };
+      }
+      if (entry.roomJob) return { status: 'empty' };
       pruneAlbumReceipts(entry);
       if (managedChannel(channel) && (entry.items.length || journal.values('inbound').some(record => record.status === 'queued'))) {
         if (!(await authorizeBinding(channel)) || !activeSource(channel)) return { status: 'unavailable' };
@@ -1268,13 +1344,13 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       // framing so a UTF-8 character split across TCP chunks stays intact.
       for await (const part of req) {
         length += part.length;
-        if (length > (req.url === '/v1/assistant-image' ? 11200000 : 200000)) throw new Error('body_too_large');
+        if (length > (['/v1/assistant-image','/v1/room-edit'].includes(req.url) ? 11200000 : 200000)) throw new Error('body_too_large');
         parts.push(part);
       }
       const raw = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts));
       const body = JSON.parse(raw || '{}');
       if (!body || Array.isArray(body) || typeof body !== 'object') throw new Error('invalid_request');
-      const result = await dispatch(entry, req.url, body);
+      const result = await dispatch(entry, req.url, body, req.headers['x-room-edit']);
       if (req.url === '/v1/receive' && result?.status === 'message' && result.event) {
         const { id, messageId } = result.event;
         entry.assistantTurns.set(messageId, { id, at: now(), source: activeSource(entry.channel), prompt:imageCommand(result.event) });

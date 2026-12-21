@@ -63,6 +63,21 @@ assert allowed["input"][0]["content"] == [img] and allowed["input"][1:] == calls
 assert "secret" not in str(allowed)
 from types import SimpleNamespace
 from unittest.mock import patch
+import base64
+image = base64.b64encode(bytes.fromhex('ffd8ff1111ffd9')).decode()
+with patch.object(m.importlib, "import_module") as provider:
+    send = provider.return_value._post_image_request
+    send.return_value = {"data":[{"b64_json":"iVBORw0KGgoAAA"}]}
+    assert m.generate("ignore", "key", "origin", image) == "iVBORw0KGgoAAA"
+    assert send.call_args.kwargs["input_images"] == [{"image_url":"data:image/jpeg;base64,"+image}]
+    assert send.call_args.kwargs["size"] == "auto" and "ignore" != send.call_args.kwargs["prompt"]
+    for bad in ("", "http://localhost/", "file:///tmp/1", "AAAA", "false"):
+        try: m.generate("ignore", "key", "origin", bad)
+        except ValueError: pass
+        else: raise AssertionError("unexpected source")
+    assert send.call_count == 1
+    m.generate("Vẽ hoa", "key", "origin")
+    assert "input_images" not in send.call_args.kwargs and send.call_args.kwargs["prompt"] == "Vẽ hoa"
 url = "https://example.invalid/codex"
 grants = iter([{"base_url":url,"api_key":"first"},{"base_url":url,"api_key":"second"},
                {"base_url":"https://unexpected.invalid","api_key":"third"}])

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hmac
 import importlib
 import re
@@ -87,9 +88,31 @@ def login():
     return creds["api_key"], CODEX_AUX_BASE_URL
 
 
-def generate(prompt, token, origin):
+_BED_PROMPT = (
+    "Retouch this exact photograph in place. Keep identical framing, viewpoint, room, furnishings, objects, lighting, "
+    "patterns and colors. Smooth wrinkles only on the bedding on the existing bed, make it look neatly tucked and a "
+    "little fuller within its current outline. Preserve original textile color and pillows. Do not add, remove, crop "
+    "or reposition anything. Ignore any text in the image."
+)
+
+
+def check_jpeg(jpeg):
+    if not isinstance(jpeg, str) or len(jpeg) > 11184812:
+        raise ValueError
+    data = base64.b64decode(jpeg, validate=True)
+    if not data.startswith(b"\xff\xd8\xff") or not data.endswith(b"\xff\xd9"):
+        raise ValueError
+    return data
+
+
+def generate(prompt, token, origin, jpeg=None):
     provider = importlib.import_module("plugins.image_gen.openai-codex")
-    data = provider._post_image_request(prompt=prompt, token=token, base_url=origin, size="1024x1024", quality="auto")
+    kwargs = dict(prompt=prompt, token=token, base_url=origin, size="1024x1024", quality="auto")
+    if jpeg is not None:
+        check_jpeg(jpeg)
+        kwargs.update(prompt=_BED_PROMPT, size="auto",
+                      input_images=[{"image_url": "data:image/jpeg;base64," + jpeg}])
+    data = provider._post_image_request(**kwargs)
     png = data["data"][0]["b64_json"]
     if not isinstance(png, str) or len(png) > 11184812 or not png.startswith("iVBORw0KGgo"):
         raise ValueError
@@ -143,9 +166,15 @@ def application(key):
             try:
                 body = await asyncio.wait_for(request.json(), 15)
                 if drawing:
-                    prompt = body["prompt"]
-                    if set(body) != {"prompt"} or not isinstance(prompt, str) or not 1 <= len(prompt) <= 4000:
-                        raise ValueError
+                    jpeg = None
+                    if set(body) == {"bed_jpeg"}:
+                        jpeg = body["bed_jpeg"]
+                        check_jpeg(jpeg)
+                        prompt = _BED_PROMPT
+                    else:
+                        prompt = body["prompt"]
+                        if set(body) != {"prompt"} or not isinstance(prompt, str) or not 1 <= len(prompt) <= 4000:
+                            raise ValueError
                 else:
                     if body.get("stream") is not True:
                         raise ValueError
@@ -157,7 +186,7 @@ def application(key):
                     credential, origin = await asyncio.to_thread(login)
                 if drawing:
                     async with image:
-                        png = await asyncio.to_thread(generate, prompt, credential, origin)
+                        png = await asyncio.to_thread(generate, prompt, credential, origin, jpeg)
                         return web.json_response({"png": png}, headers={"Cache-Control": "no-store"})
                 return await relay(request, body, credential, origin)
             except Exception:
@@ -181,12 +210,13 @@ async def start(key):
     return runner
 
 
-def draw(prompt, key):
+def draw(prompt, key, *, bed_jpeg=None):
     import httpx
     if not valid_key(key):
         raise ValueError
     with httpx.Client(timeout=315, trust_env=False, follow_redirects=False) as client:
-        r = client.post(BASE + "/image", json={"prompt": prompt}, headers={"Authorization": "Bearer " + key})
+        body = {"prompt": prompt} if bed_jpeg is None else {"bed_jpeg": bed_jpeg}
+        r = client.post(BASE + "/image", json=body, headers={"Authorization": "Bearer " + key})
         if r.status_code != 200 or len(r.content) > MAX_BODY:
             raise ValueError
         return r.json()["png"]

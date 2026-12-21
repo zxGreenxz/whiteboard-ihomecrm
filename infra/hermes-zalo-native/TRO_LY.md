@@ -11,6 +11,16 @@ Trợ lý nhận tin nhắn riêng của người đã ghép tài khoản. Ngư�
 - “Làm ảnh báo cáo số việc theo từng nhân viên.”
 - “Vẽ một khu nhà có sân vườn vào buổi sáng.”
 
+## Chỉnh ảnh phòng trong tin nhắn riêng
+
+Gửi tối đa 10 ảnh cùng lúc, rồi nhắn một câu riêng trong vòng hai phút kể từ ảnh cuối. Có thể chuyển tiếp một bộ ảnh rồi tự gõ yêu cầu. Nội dung nhúng trong tin chuyển tiếp không điều khiển việc chỉnh sửa.
+
+- “Làm sáng ảnh tự nhiên, không ám vàng” để cân bằng màu và nâng sáng trên ảnh gốc.
+- “Làm sáng ảnh tự nhiên, không ám vàng, nệm phẳng gọn và dày dặn” để chỉnh riêng vùng nệm. AI xem từng ảnh và chỉ chỉnh khi nhận diện được nệm. Một bộ nhiều ảnh có thể mất vài phút.
+- “Làm sáng thêm” khi muốn tăng sáng bộ vừa chỉnh, trong cùng khoảng hai phút và không có tin khác xen giữa.
+
+Nếu ảnh không đủ hoặc không xác minh được, gửi lại ảnh gốc cùng lệnh. Khi AI không xử lý được vùng nệm, Hermes giữ phần đó và thông báo kết quả. Màu và ánh sáng có thể thay đổi trên toàn ảnh, phần chỉnh hình chỉ áp dụng trong vùng nệm ước lượng. Kiểm tra mép chăn trước khi sử dụng. Để vẽ minh hoạ độc lập, dùng lệnh “Vẽ” với mô tả mới.
+
 ## Tra cứu Hôm nay
 
 Dùng `crm_read_my_day` với từng `section`. Mặc định là chính mình và ngày của công ty. Lấy `userId` từ `team` khi chủ xem nhân viên. Đọc tiếp bằng `nextOffset` đến khi hết. Không cộng gộp những việc xuất hiện ở cả sổ ngày và bảng việc. Khi chưa đủ dữ liệu, nêu rõ nguồn còn thiếu.
