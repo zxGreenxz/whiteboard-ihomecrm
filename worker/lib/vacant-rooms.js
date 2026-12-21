@@ -134,6 +134,7 @@ export function mapPayloadSangToa(payload) {
       hotline: sdtLienHe.trim(),
       salePolicy: chinhSachChung,
       mapUrl: (b.public_map_url || '').trim() || null,
+      ...(b.image_terms ? { imageTerms: b.image_terms } : {}),
       elecRate: typeof b.elec_rate === 'number' ? b.elec_rate : (b.elec_rate ? Number(b.elec_rate) : null),
       liftLabel: (b.public_lift_type || '').trim() || null,
       lift: !!b.public_lift_type && /máy/i.test(b.public_lift_type),

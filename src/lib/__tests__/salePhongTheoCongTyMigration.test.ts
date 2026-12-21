@@ -613,20 +613,25 @@ describe('tiền kiểm và hậu kiểm md5 của file migration', () => {
 // 20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.sql: thân production (thân của file đợt 2 này + vá
 // has_deposit_hold của #499) thêm một khoá deposit_hold. Chạy lại các khẳng định công ty / quyền ở trên trên đúng hai thân
 // đó (bảng room_next_claims tối thiểu cho has_deposit_hold, khối deposit_hold giả có dấu để thấy khoá đi đâu).
+const LIVE_FILE = 'supabase/migrations/20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.sql';
+const liveSql = readFileSync(LIVE_FILE, 'utf8').replace(/\r\n/g, '\n');
+const liveReaders = /-- 3\. Bảng nội bộ[\s\S]*?(?=-- 5\. Hậu kiểm)/.exec(liveSql)![0];
+
+async function prepareLiveReaders(live: PGlite) {
+  await live.exec(behaviourSql);
+  await live.exec(`
+    CREATE TABLE public.room_next_claims(organization_id uuid, room_id uuid, status text);
+    CREATE FUNCTION app_private.room_deposit_hold_json_v1(p_organization_id uuid, p_room_id uuid, p_detail boolean) RETURNS jsonb LANGUAGE sql STABLE AS $$
+      SELECT jsonb_build_object('marker', 'khoi-coc', 'room', p_room_id, 'detail', p_detail) $$;
+    INSERT INTO public.room_next_claims VALUES ('${ORG}', '${P_THUE}', 'LIVE');`);
+  await live.exec(liveReaders);
+}
+
 describe('định nghĩa sống của hai reader (Sale đợt 3, 20261125165113) giữ nguyên ranh giới công ty / quyền của đợt 2', () => {
-  const LIVE_FILE = 'supabase/migrations/20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.sql';
-  const liveSql = readFileSync(LIVE_FILE, 'utf8').replace(/\r\n/g, '\n');
-  const liveReaders = /-- 3\. Bảng nội bộ[\s\S]*?(?=-- 5\. Hậu kiểm)/.exec(liveSql)![0];
   let live: PGlite;
   beforeAll(async () => {
     live = await freshDb();
-    await live.exec(behaviourSql);
-    await live.exec(`
-      CREATE TABLE public.room_next_claims(organization_id uuid, room_id uuid, status text);
-      CREATE FUNCTION app_private.room_deposit_hold_json_v1(p_organization_id uuid, p_room_id uuid, p_detail boolean) RETURNS jsonb LANGUAGE sql STABLE AS $$
-        SELECT jsonb_build_object('marker', 'khoi-coc', 'room', p_room_id, 'detail', p_detail) $$;
-      INSERT INTO public.room_next_claims VALUES ('${ORG}', '${P_THUE}', 'LIVE');`);
-    await live.exec(liveReaders);
+    await prepareLiveReaders(live);
   }, 60_000);
   afterAll(async () => { await live?.close(); });
 
@@ -657,4 +662,44 @@ describe('định nghĩa sống của hai reader (Sale đợt 3, 20261125165113)
     expect(q.rooms.find(r => r.id === P_TRONG)).toMatchObject({ has_deposit_hold: false, deposit_hold: null });
     expect(JSON.stringify(await page(live, 'demo'))).not.toContain('deposit_hold');
   });
+});
+
+describe('Thông tin in ảnh phòng trống theo đúng phạm vi trang Sale', () => {
+  it('đọc cùng dữ liệu qua link, CRM và Zalo, chỉ lấy dịch vụ đang bật và các trường đã duyệt', async () => {
+    const local = await freshDb();
+    try {
+      await prepareLiveReaders(local);
+      await local.exec(`
+        ALTER TABLE public.buildings ADD COLUMN has_elevator boolean DEFAULT true,
+          ADD COLUMN commission_tiers jsonb DEFAULT '[{"min_months":6,"max_months":9,"rate_percent":47,"private":"ẩn"}]';
+        ALTER TABLE public.services ADD COLUMN organization_id uuid, ADD COLUMN fee_type text;
+        ALTER TABLE public.building_services ADD COLUMN organization_id uuid;
+        INSERT INTO public.services(id,organization_id,unit,unit_price,fee_type) VALUES
+          ('${id(991)}','${ORG}','Người',101,'TIEN_NUOC'), ('${id(992)}','${ORG}','Phòng',202,'TIEN_PHI_DICH_VU'),
+          ('${id(993)}','${ORG_B}','Người',303,'TIEN_NUOC'), ('${id(994)}','${ORG}','Người',404,'TIEN_NUOC'),
+          ('${id(995)}','${ORG_B}','kWh',1,'TIEN_DIEN'), ('${id(996)}','${ORG}','kWh',2,'TIEN_DIEN'),
+          ('${id(997)}','${ORG}','kWh',505,'TIEN_DIEN');
+        INSERT INTO public.building_services(building_id,service_id,organization_id,is_active,unit_price_override) VALUES
+          ('${TOA_A1}','${id(991)}','${ORG}',true,111), ('${TOA_A1}','${id(992)}','${ORG}',true,null),
+          ('${TOA_A1}','${id(993)}','${ORG}',true,null), ('${TOA_A1}','${id(994)}','${ORG}',false,null),
+          ('${TOA_A1}','${id(995)}','${ORG}',true,null), ('${TOA_A1}','${id(996)}','${ORG_B}',true,null),
+          ('${TOA_A1}','${id(997)}','${ORG}',true,555);
+      `);
+      const migration=readFileSync('supabase/migrations/20261221022531_anh_phong_trong_phi_hoa_hong.sql','utf8').replace(/\r\n/g,'\n');
+      await local.exec(migration);
+      await local.exec(migration);
+      const sale = (await asUser<{ p: Page }>(local, QUANLY, 'SELECT public.get_sale_room_inventory_v1($1) p', [ORG])).rows[0].p;
+      for (const result of [await page(local,'demo'), await myRooms(local,QUANLY,ORG), sale, await bot(local)]) {
+        expect(result?.buildings.find(b=>b.id===TOA_A1)?.elec_rate).toBe(555);
+        expect(result?.buildings.find(b=>b.id===TOA_A1)?.image_terms).toEqual({
+          elevator:true,water:111,service:202,tiers:[{min_months:6,max_months:9,rate_percent:47}],
+        });
+        expect(result?.buildings.some(b=>b.id===TOA_B1)).toBe(false);
+      }
+      expect((await bot(local,ORG_B)).buildings.find(b=>b.id===TOA_B1)?.image_terms).toBeNull();
+      expect(await page(local,'unknown-token')).toBeNull();
+      await local.exec("UPDATE public.public_room_share_tokens SET revoked=true WHERE token='demo'");
+      expect(await page(local,'demo')).toBeNull();
+    } finally {await local.close();}
+  },60000);
 });

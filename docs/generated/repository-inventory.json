@@ -2,12 +2,12 @@
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2186,
-  "soFileDocBangFs": 558,
-  "tongLoiGoi": 1506,
-  "khongPhanLoaiDuoc": 666,
+  "soFileDocBangFs": 557,
+  "tongLoiGoi": 1505,
+  "khongPhanLoaiDuoc": 665,
   "theoLoai": {
     "ma-nguon": {
-      "soFile": 68,
+      "soFile": 67,
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
@@ -94,7 +94,6 @@
     "src/lib/__tests__/salaryCompletionDate.test.ts",
     "src/lib/__tests__/zodConfig.test.ts",
     "src/lib/quickEntry/__tests__/models.test.ts",
-    "src/pages/phong-trong/__tests__/exportRoomListImage.test.ts",
     "src/pages/reports/finance/__tests__/BusinessPerformanceReportPage.test.tsx"
   ],
   "chiTiet": [
@@ -1422,6 +1421,14 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 3
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/shareholderForecastMigration.test.ts",
       "soGoi": 3,
       "loai": {
@@ -2178,14 +2185,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
-      "soGoi": 2,
-      "loai": {
-        "sql": 2
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
       "file": "src/lib/__tests__/soTongLoiNhuanNenMigration.test.ts",
       "soGoi": 2,
       "loai": {
@@ -2228,14 +2227,6 @@
         "manifest": 2
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/pages/phong-trong/__tests__/exportRoomListImage.test.ts",
-      "soGoi": 2,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/pages/phong-trong/__tests__/sheetStyles.test.tsx",

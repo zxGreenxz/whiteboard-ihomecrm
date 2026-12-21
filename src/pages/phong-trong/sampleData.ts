@@ -110,7 +110,15 @@ export interface FloorPlan {
   canvasH: number;
 }
 
+export interface RoomImageTerms {
+  elevator: boolean;
+  water: number | null;
+  service: number | null;
+  tiers: { min_months: number; max_months: number; rate_percent: number }[];
+}
+
 export interface Building {
+  imageTerms?: RoomImageTerms | null;
   id: string;
   code: string;
   name: string;
