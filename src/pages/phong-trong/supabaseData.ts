@@ -23,6 +23,7 @@ const IMAGES_BUCKET = "room-sale-images";
 
 /* ---- Shape payload (khớp RPC get_public_available_rooms) ---- */
 export interface RpcBuilding {
+  image_terms?: Building["imageTerms"];
   id: string;
   name: string;
   code: string | null;
@@ -110,6 +111,10 @@ const payloadSchema = z.object({
     address: nullableText, total_floors: z.number().nullable(), area_ids: z.array(z.string()).nullable().optional(),
     floor_layouts: z.record(z.string(), layoutSchema).nullable().optional(), images: z.unknown().optional(),
     public_contact_name: optionalText, public_contact_phone: optionalText, public_map_url: optionalText,
+    image_terms: z.object({
+      elevator: z.boolean(), water: z.number().nullable(), service: z.number().nullable(),
+      tiers: z.array(z.object({ min_months: z.number(), max_months: z.number(), rate_percent: z.number() })),
+    }).nullish(),
     elec_rate: z.number().nullable().optional(), public_lift_type: optionalText,
   })),
   rooms: z.array(z.object({
@@ -304,6 +309,7 @@ export function mapPayloadToBuildings(payload: RpcPayload | null | undefined, op
       hotline: contactPhone,
       salePolicy,
       mapUrl: b.public_map_url?.trim() || null,
+      imageTerms: b.image_terms,
       elecRate: typeof b.elec_rate === "number" ? b.elec_rate : (b.elec_rate ? Number(b.elec_rate) : null),
       liftLabel: b.public_lift_type?.trim() || null,
       lift: !!b.public_lift_type && /máy/i.test(b.public_lift_type),

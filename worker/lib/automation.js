@@ -26,6 +26,7 @@ import {
   toiLuotTheoLich, trongKhungGio,
 } from './automation-scenario.js';
 import { docPhongTrong } from './vacant-rooms.js';
+import { diaChiSoVaDuong } from './room-list-layout.js';
 import { buildRoomListTable } from './room-list-table.js';
 import { veAnhDanhSach } from './room-list-image.js';
 import { chuanBiAnhPhong } from './automation-room-image.js';
@@ -67,17 +68,7 @@ const dinhDangTien = (trieu) => (trieu > 0 ? (Math.round(trieu * 1000) * 1000).t
 
 const TEN_TRANG_THAI = { free: 'Trống sẵn', soon: 'Sắp trống', pass: 'Khách pass phòng' };
 
-/** Địa chỉ gửi Zalo chỉ giữ số nhà và tên đường đã lưu, không đoán tên đầy đủ. */
-export function diaChiSoVaDuong(value) {
-  const parts = String(value || '').trim().split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
-  let address = parts[0] || '';
-  // Some records separate the house number and street with a comma.
-  if (/^(?:số\s+)?\d[\d/.\-]*\p{L}?$/iu.test(address) && parts[1]
-      && !/^(?:phường|xã|quận|huyện|tỉnh|thành phố|khu phố|p\.|q\.|tp\.)\s*/iu.test(parts[1])) {
-    address += ` ${parts[1]}`;
-  }
-  return address.replace(/\s+(?:phường|xã|quận|huyện|tỉnh|thành phố|khu phố|p\.|q\.|tp\.)(?:\s|\d).*$/iu, '').trim();
-}
+export { diaChiSoVaDuong };
 
 /** Một tin chi tiết phòng (chế độ ĐẦY ĐỦ / lượt bổ sung). */
 export function soanTinPhong(room, mau, hotline) {

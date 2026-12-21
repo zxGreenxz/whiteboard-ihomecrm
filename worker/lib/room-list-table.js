@@ -169,6 +169,8 @@ export function buildRoomListTable(buildings) {
       buildingId: b.id,
       address: shortAddress(b.address || b.name),
       lift: liftCell(b),
+      elecRate: b.elecRate,
+      imageTerms: b.imageTerms,
       phone: phone && !samePhone(phone, hotline) ? phone : null,
       rows: rooms.map((r) => ({
         roomId: r.id,

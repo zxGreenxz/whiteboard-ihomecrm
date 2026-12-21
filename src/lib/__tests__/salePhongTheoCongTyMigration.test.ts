@@ -658,3 +658,37 @@ describe('định nghĩa sống của hai reader (Sale đợt 3, 20261125165113)
     expect(JSON.stringify(await page(live, 'demo'))).not.toContain('deposit_hold');
   });
 });
+
+describe('Thông tin in ảnh phòng trống theo đúng phạm vi trang Sale', () => {
+  it('đọc cùng dữ liệu qua link, CRM và Zalo, chỉ lấy dịch vụ đang bật và các trường đã duyệt', async () => {
+    const local = await freshDb();
+    try {
+      await local.exec(behaviourSql);
+      await local.exec(`
+        ALTER TABLE public.buildings ADD COLUMN has_elevator boolean DEFAULT true,
+          ADD COLUMN commission_tiers jsonb DEFAULT '[{"min_months":6,"max_months":9,"rate_percent":47,"private":"ẩn"}]';
+        ALTER TABLE public.services ADD COLUMN organization_id uuid, ADD COLUMN fee_type text;
+        ALTER TABLE public.building_services ADD COLUMN organization_id uuid;
+        INSERT INTO public.services(id,organization_id,unit,unit_price,fee_type) VALUES
+          ('${id(991)}','${ORG}','Người',101,'TIEN_NUOC'), ('${id(992)}','${ORG}','Phòng',202,'TIEN_PHI_DICH_VU'),
+          ('${id(993)}','${ORG_B}','Người',303,'TIEN_NUOC'), ('${id(994)}','${ORG}','Người',404,'TIEN_NUOC');
+        INSERT INTO public.building_services(building_id,service_id,organization_id,is_active,unit_price_override) VALUES
+          ('${TOA_A1}','${id(991)}','${ORG}',true,111), ('${TOA_A1}','${id(992)}','${ORG}',true,null),
+          ('${TOA_A1}','${id(993)}','${ORG}',true,null), ('${TOA_A1}','${id(994)}','${ORG}',false,null);
+      `);
+      const migration=readFileSync('supabase/migrations/20261221022531_anh_phong_trong_phi_hoa_hong.sql','utf8').replace(/\r\n/g,'\n');
+      await local.exec(migration);
+      await local.exec(migration);
+      for(const result of [await page(local,'demo'),await myRooms(local,QUANLY,ORG),await bot(local)]) {
+        expect(result?.buildings.find(b=>b.id===TOA_A1)?.image_terms).toEqual({
+          elevator:true,water:111,service:202,tiers:[{min_months:6,max_months:9,rate_percent:47}],
+        });
+        expect(result?.buildings.some(b=>b.id===TOA_B1)).toBe(false);
+      }
+      expect((await bot(local,ORG_B)).buildings.find(b=>b.id===TOA_B1)?.image_terms).toBeNull();
+      expect(await page(local,'unknown-token')).toBeNull();
+      await local.exec("UPDATE public.public_room_share_tokens SET revoked=true WHERE token='demo'");
+      expect(await page(local,'demo')).toBeNull();
+    } finally {await local.close();}
+  },60000);
+});
