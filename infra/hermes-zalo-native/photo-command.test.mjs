@@ -22,6 +22,13 @@ test('Chỉnh sáng trong chat hiện tại: chọn N ảnh đầu, cả nhóm h
   ]) assert.deepEqual(roomPhotoCommand(line), { count, indices }, line);
 });
 
+test('Chỉ nhận lệnh tăng sáng rõ ràng, không kèm người nhận hay thao tác khác', () => {
+  for (const line of ['Làm sáng thêm', 'Chỉnh sáng hơn nữa nhé', 'Làm sáng hơn!'])
+    assert.deepEqual(roomPhotoCommand(line), { count: null, indices: null, more: true });
+  for (const line of ['Làm sáng thêm?', 'Làm sáng thêm gửi cho khách', 'Không làm sáng thêm', 'Làm sáng hơn và lập phiếu'])
+    assert.equal(roomPhotoCommand(line), null);
+});
+
 test('Từ chối số lượng sai, trùng hoặc nhiều cách chọn trong cùng lệnh', () => {
   for (const tail of ['0 ảnh', '11 ảnh', '01 ảnh', '5.5 ảnh', 'ảnh số 0', 'ảnh số 11', 'ảnh số 2, 2',
     'ảnh số 1, 12', 'ảnh số 1,', 'ảnh số 1, 3 5', 'ảnh số 1-5', '5 ảnh số 2', '5 ảnh 3 ảnh',

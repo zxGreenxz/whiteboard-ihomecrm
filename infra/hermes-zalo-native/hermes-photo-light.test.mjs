@@ -17,6 +17,20 @@ test('the shadow curve is monotonic, bounded and protects windows and black', ()
   assert.ok(ramp[64 * 4] > 70);
 });
 
+test('room midtones brighten visibly, bounded repeat edits never clip the window', () => {
+  const levels = [0, 1, 2, 99].map(level => {
+    const pixels = Buffer.from(Array.from({ length: 256 }, (_, v) => [v, v, v, 255]).flat());
+    liftRoomShadows(pixels, level);
+    for (let v = 1; v <= 255; v++) {
+      assert.ok(pixels[v * 4] >= pixels[(v - 1) * 4]);
+      if (v >= 240) assert.equal(pixels[v * 4], v);
+    }
+    return pixels[128 * 4];
+  });
+  assert.ok(levels[0] >= 149 && levels[1] >= levels[0] + 7 && levels[2] > levels[1]);
+  assert.equal(levels[2], levels[3]);
+});
+
 test('same hue, greater lift in a dark room than in sunlight', () => {
   function sample(background) {
     const pixels = Buffer.alloc(4 * 128, Buffer.from([background, background, background, 255]));

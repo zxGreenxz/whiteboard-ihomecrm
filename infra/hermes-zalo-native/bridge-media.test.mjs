@@ -873,10 +873,11 @@ const twoPhotos = async (f, frame = () => ({}), { gap = 1, forwardFirst = false,
 };
 
 async function lightFixture(t, overrides = {}) {
-  const sent = [], input = [];
+  const sent = [], input = [], levels = [];
   const f = await fixture(t, {
     serve: distinctMedia,
-    brighten: async bytes => {
+    brighten: async (bytes, level = 0) => {
+      levels.push(level);
       const { width } = imageDetails(bytes);
       input.push(width);
       return jpeg({ width: width + 100, orientation: 1 });
@@ -888,7 +889,7 @@ async function lightFixture(t, overrides = {}) {
     }, ...overrides,
   });
   await f.receive();
-  return { ...f, sent, input, outbound: () => createNativeJournal(f.config.stateRoot, channel).values('outbound'),
+  return { ...f, sent, input, levels, outbound: () => createNativeJournal(f.config.stateRoot, channel).values('outbound'),
     consume: async () => {
       f.advance(3001);
       assert.equal((await f.receive()).data.status, 'empty');
@@ -964,6 +965,81 @@ test('Zalo PC: seven forwarded photos need a separate direct follow-up before or
     assert.equal(f.sent[0].to, channel.pairedUid);
     assert.equal(f.sent[0].payload.attachments.length, 7);
     assert.equal(f.outbound()[0].messageId, '807');
+  }
+});
+
+const lightAgain = 'làm sáng đẹp ảnh tự nhiên không thay đổi chi tiết';
+test('Zalo PC: lệnh mới ngay sau kết quả làm sáng lại từ 7 ảnh gốc, bản lặp ID không gửi thêm', async t => {
+  for (const afterAck of [true, false]) {
+    const f = await lightFixture(t);
+    await pcAlbum(f);
+    if (afterAck) {
+      f.advance(31000);
+      await f.ack((await f.receive()).data.event.id);
+    } else f.advance(8000);
+    for (const [i, line] of [lightAgain, lightAgain, 'Làm sáng thêm'].entries()) {
+      const command = text(f, 'again' + i, line);
+      await f.session.capture(command);
+      await f.consume();
+      assert.equal(f.sent.length, i + 1);
+      assert.equal(f.sent[i].payload.attachments?.length, 7);
+      assert.equal(f.sent[i].to, channel.pairedUid);
+      assert.deepEqual(f.input.slice(-7), [647, 646, 645, 644, 643, 642, 641]);
+      assert.deepEqual(f.levels.slice(-7), Array(7).fill(i));
+      await f.session.capture(command);
+      await f.consume();
+      assert.equal(f.sent.length, i + 1);
+      f.advance(9000);
+    }
+    assert.equal(f.outbound().length, 3);
+    assert.equal(f.journal().length, 10);
+  }
+});
+
+test('Zalo PC: hai phút để chỉnh tiếp tính từ ảnh cuối dù album đến trong nhiều giây', async t => {
+  const f = await lightFixture(t);
+  await pcAlbum(f, { change: (_, params, index) => { if (index === 0) f.advance(10000); } });
+  f.advance(10000);
+  await f.session.capture(text(f, 'first', lightAgain));
+  await f.consume();
+  assert.equal(f.sent[0].payload.attachments.length, 7);
+  f.advance(102000);
+  await f.session.capture(text(f, 'second', lightAgain));
+  await f.consume();
+  assert.equal(f.sent[1]?.payload.attachments?.length, 7);
+  f.advance(3000);
+  await f.session.capture(text(f, 'third', lightAgain));
+  f.advance(16000);
+  await f.consume();
+  assert.equal(f.input.length, 14);
+});
+
+test('Làm sáng thêm giữ đúng ảnh đã chọn, không kéo dài hạn hay vượt qua tin xen giữa', async t => {
+  for (const mode of ['subset', 'expired', 'reset', 'sticker', 'session', 'stale', 'replaced']) {
+    const f = await lightFixture(t);
+    await pcAlbum(f);
+    f.advance(8000);
+    const first = text(f, 'first', 'Làm sáng ảnh số 3, 1');
+    await f.session.capture(first);
+    await f.consume();
+    assert.deepEqual(f.input, [645, 647]);
+    if (mode === 'expired') f.advance(110000);
+    if (mode === 'sticker') await f.session.capture(file(f, 'other', 'chat.sticker'));
+    if (mode === 'reset') {
+      await f.session.capture(text(f, 'reset', '/new'));
+      await f.receive();
+    }
+    if (mode === 'replaced') {
+      await f.session.capture(photo(f, 'newer', { url: photoUrl(8) }));
+      await f.flush();
+    }
+    const session = mode === 'session' ? f.reattach() : f.session;
+    const next = text(f, 'second', 'Làm sáng thêm');
+    if (mode === 'stale') next.data.ts = String(Number(first.data.ts) - 1);
+    await session.capture(next);
+    f.advance(16000);
+    await f.consume();
+    assert.deepEqual(f.input, mode === 'subset' ? [645, 647, 645, 647] : mode === 'replaced' ? [645, 647, 649] : [645, 647], mode);
   }
 });
 

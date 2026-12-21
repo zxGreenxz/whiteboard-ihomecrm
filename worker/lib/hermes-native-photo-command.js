@@ -18,6 +18,7 @@ export function roomPhotoCommand(text) {
   const line = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/đ/g, 'd')
     .trim().replace(/\s+/gu, ' ').replace(/[.!]$/, '').replace(/ (?:nhe|nha)$/, '')
     .replace(/, (?=[a-z])/g, ' ').replace(sendBack, '');
+  if (/^(?:lam|chinh) sang (?:them|hon)(?: nua)?$/.test(line)) return { count: null, indices: null, more: true };
   const prefix = start.exec(line);
   if (!prefix) return null;
   let rest = line.slice(prefix[0].length);
