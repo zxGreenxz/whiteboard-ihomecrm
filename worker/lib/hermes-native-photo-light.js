@@ -108,15 +108,18 @@ function prepare(bytes) {
 // Opaque RGBA. Compute a bounded gain from a sample of the room's luminance.
 // The same multiplier on R/G/B preserves hue. Fade the lift quadratically
 // towards the brightest channel to avoid clipping bright windows and lamps.
-export function liftRoomShadows(pixels) {
+export function liftRoomShadows(pixels, level = 0) {
   let sum = 0, count = 0;
   const stride = 4 * Math.max(1, Math.floor(pixels.length / (4 * 65536)));
   for (let i = 0; i < pixels.length; i += stride) {
     sum += 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
     count++;
   }
-  const strength = Math.min(0.95, Math.max(0.12, (175 - sum / count) / 134));
-  const gain = Float64Array.from({ length: 256 }, (_, v) => 1 + strength * (1 - v / 255) ** 2);
+  // At average luminance 128, map middle grey to 150 / 159 / 168.
+  // Even the strongest curve is monotone; leave channels >= 240 alone.
+  const base = Math.min(1.1, Math.max(0.16, (232 - sum / count) / 130));
+  const strength = base + 0.32 * Math.min(2, Math.max(0, level));
+  const gain = Float64Array.from({ length: 256 }, (_, v) => 1 + strength * Math.max(0, 1 - v / 240) ** 2);
   for (let i = 0; i < pixels.length; i += 4) {
     const g = gain[Math.max(pixels[i], pixels[i + 1], pixels[i + 2])];
     pixels[i] = Math.round(pixels[i] * g);
@@ -125,7 +128,7 @@ export function liftRoomShadows(pixels) {
   }
 }
 
-export async function brightenRoomPhoto(bytes) {
+export async function brightenRoomPhoto(bytes, level = 0) {
   if (busy) fail('busy');
   busy = true;
   let canvas;
@@ -146,7 +149,7 @@ export async function brightenRoomPhoto(bytes) {
     ctx.transform(...transforms[orientation]);
     ctx.drawImage(image, 0, 0);
     // The native pixel buffer is writable. No extra full-frame ImageData copy.
-    liftRoomShadows(canvas.data());
+    liftRoomShadows(canvas.data(), level);
     const result = await canvas.encode('jpeg', 93);
     if (result.length > NATIVE_PHOTO_MAX_BYTES) fail('too_large');
     return result;

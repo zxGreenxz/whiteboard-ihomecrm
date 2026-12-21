@@ -206,8 +206,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       if (photo.bytes) { ramBytes -= photo.bytes.length; photo.bytes = null; }
     }
   };
-  // One recently accepted, captionless DM album per peer. Transfer ownership
-  // on ACK, never duplicate the buffer or extend /v1/media access after ACK.
+  // One original DM album per peer. Transfer ownership on ACK or successful
+  // edit, never duplicate the buffer or extend /v1/media access after ACK.
   const roomTTL = Math.min(120000, limits.deliveredMs);
   function forgetRoom(entry) {
     if (entry.room) release(entry.room);
@@ -513,6 +513,9 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const { journal } = entry;
     const claimed = journal.get('inbound', eventId);
     const job = { cancelled: false, item };
+    const previous = item?.lastEdit;
+    const chosen = selection.more && previous ? previous.selection : selection;
+    const level = previous ? Math.min(2, previous.level + 1) : 0;
     // A new instruction (including "không gửi") before provider admission
     // invalidates this turn. A duplicate of a known event is harmless.
     const current = () => !job.cancelled && !!source && activeSource(entry.channel) === source &&
@@ -524,13 +527,21 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         const members = journal.values('inbound').filter(r => r.status === 'dispatch_unknown' && r.dispatchedAt === claimed.dispatchedAt);
         journal.updateMany('inbound', members.map(({ text, ...record }) => ({ ...record, status: 'accepted', acknowledgedAt: now() })));
         if (!current()) return;
-        const reply = await roomReply(rows, selection, brighten, current);
+        const reply = await roomReply(rows, chosen, bytes => brighten(bytes, level), current);
         if (!reply || !current()) return;
         const result = await sendNative(entry, { requestId: 'room_' + eventId, text: reply.text ?? '' },
           { current, attachments: reply.attachments });
+        // Only a fully receipted album may be edited again. Keep the same
+        // original bytes and deadline, never the JPEG we sent or CRM evidence.
+        if (result.status === 'sent' && reply.attachments && current() && now() - item.lastAt <= roomTTL) {
+          forgetRoom(entry);
+          item.lastEdit = { seq: lastSeq, sentAt: Math.max(...members.map(m => m.sentAt), ...rows.map(p => p.sentAt)),
+            selection: chosen, level };
+          entry.room = item;
+        }
         fault('native_room_photo:' + result.status);
       } finally {
-        if (item) release(item);
+        if (item && entry.room !== item) release(item);
         entry.roomJob = null;
       }
     };
@@ -539,6 +550,14 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   }
   const typedRoom = (entry, record, source) =>
     source && entry.arrivals.get(record.id)?.directSource === source.identity && roomPhotoCommand(record.text);
+  const followsRoom = (entry, record, source) => {
+    const item = entry.room, seq = seqOf(entry, record);
+    if (!item || now() - item.lastAt > roomTTL) return false;
+    if (!item.lastEdit) return photosBefore(entry, record, source) &&
+      adjacent(entry, Math.max(...item.photos.map(p => p.seq)), seq);
+    return adjacent(entry, item.lastEdit.seq, seq) && record.sentAt >= item.lastEdit.sentAt &&
+      record.sentAt - Math.max(...item.photos.map(p => p.sentAt)) <= roomTTL && item.photos.every(p => p.session === source);
+  };
 
   async function deliver(entry, item, texts, leading = []) {
     // Claim first, synchronously, before a privileged or slow call. A racing
@@ -582,8 +601,9 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         const seqs = photos.map(p => p.seq);
         const typedSeq = taken.length ? seqOf(entry, taken[0]) : null;
         const ordered = !taken.length || (leading.length ? typedSeq < Math.min(...seqs) : typedSeq > Math.max(...seqs));
+        const anchor = leading.length ? item.startedAt : Math.max(...photos.map(p => p.sentAt));
         const rows = together && !item.statementReset && now() - item.lastAt <= roomTTL &&
-          ordered && (!taken.length || Math.abs(taken[0].sentAt - item.startedAt) <= roomTTL)
+          ordered && (!taken.length || Math.abs(taken[0].sentAt - anchor) <= roomTTL)
           ? roomAlbum(item, source, limits, { allowCopies: !leading.length && texts.length === 1 }) : null;
         return handleRoom(entry, event.id, item, rows, selection, source, Math.max(...seqs, typedSeq ?? 0));
       }
@@ -667,9 +687,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     if (selection) {
       journal.update('inbound', next.id, claimed);
       const item = entry.room;
+      const rows = followsRoom(entry, next, source) ? roomAlbum(item, source, limits, { allowCopies: true }) : null;
       entry.room = null;
-      const rows = item && now() - item.lastAt <= roomTTL && photosBefore(entry, next, source) &&
-        adjacent(entry, Math.max(...item.photos.map(p => p.seq)), seq) ? roomAlbum(item, source, limits, { allowCopies: true }) : null;
       return handleRoom(entry, next.id, item, rows, selection, source, seq);
     }
     // Ảnh đã ACK. Nếu tin tiếp theo (vd kỳ hoặc "chỉ xem trước") còn chờ, không cấp
@@ -1091,7 +1110,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       // short interval. It is never remembered as a financial instruction.
       if (before.length === 1 && before[0] === next && queued.length === 1 && typedRoom(entry, next, activeSource(channel))) {
         const gap = (item?.photos?.[0].arrivedAt ?? now()) - entry.arrivals.get(next.id).at;
-        if (!item && gap < limits.intentHoldMs && !(entry.room && photosBefore(entry, next, activeSource(channel)))) return { status: 'empty' };
+        if (!item && gap < limits.intentHoldMs && !followsRoom(entry, next, activeSource(channel))) return { status: 'empty' };
         if (item?.photos && !item.caption.length && gap >= 0 && gap <= limits.intentHoldMs && seqOf(entry, next) < item.photos[0].seq) {
           return ripe(item, true) ? deliver(entry, item, [], before) : { status: 'empty' };
         }
