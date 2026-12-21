@@ -840,8 +840,8 @@
       "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/50718210285/job/156504382263",
       "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
       "why": "Sau các đợt bổ sung cọc (#499, #502), kiểm tra khi chạy lại dừng ở get_sale_room_inventory_v1. Bản ảnh phòng trống #675 cập nhật cả ba hàm đọc. Trong vòng lặp tiền kiểm của file 034429, get_public_available_rooms đứng trước bảng Sale nên nay dừng tại đây. Đã đối chiếu thân ba hàm sau hai lần chạy trên fixture với production và ghim đúng SQLSTATE cùng thông báo, giữ nguyên file lịch sử.",
-      "heQua": "Mục này ghim file gốc, câu lỗi có md5 thân của 165113 và migration thay thế cuối chuỗi (165113) đã áp production có biên nhận backup; lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ. Migration sau này thay lại hai reader thì câu lỗi đổi md5 ⇒ phải sửa mục này cùng lúc áp migration đó (và khai mục tương tự cho 165113, vì tiền kiểm của nó cũng ghim md5 hai reader và room_has_holding_deposit).",
-      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự (034429 → 133852 → 165113) trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+      "heQua": "Ghim file gốc, SQLSTATE, thông báo chứa md5 của get_public_available_rooms và biên nhận backup của bản 20261221022531. Kiểm thử đối chiếu cả ba thân hàm. Khi thay đổi tiếp, phải xác minh lại chốt đầu tiên và các hàm liên quan.",
+      "exitCondition": "Gỡ khi phép đo chạy lại đúng thứ tự trên database dùng một lần phủ cả chuỗi 20261125034429 → 20261125133852 → 20261125165113 → 20261126030341 → 20261221022531. Mọi thay đổi ngoài chuỗi vẫn phải được rà soát."
     },
     {
       "file": "20261024120207_ie_quick_entry_shared_rules_v3.sql",
