@@ -37,7 +37,7 @@ const fake = vi.hoisted(() => {
       const all = (tables[table] ??= []);
       if (q.op === 'select') {
         const error = state.failSelect?.(table, q.keys);
-        state.reads.push({ table, keys: [...q.keys] });
+        state.reads.push({ table, keys: [...q.keys], columns: q.columns });
         if (error) return { data: null, error: { message: error } };
       }
       if (q.op === 'insert') {
@@ -64,10 +64,13 @@ const fake = vi.hoisted(() => {
         return 0;
       });
       if (q.limit !== null) rows = rows.slice(0, q.limit);
+      if (q.columns?.includes('message_ids:payload->message_ids')) {
+        rows = rows.map(({ payload, ...row }) => ({ ...row, message_ids: payload?.message_ids ?? null }));
+      }
       return { data: structuredClone(rows), error: null };
     };
     const api = {
-      select: () => { q.returning = true; return api; },
+      select: columns => { q.columns = columns; q.returning = true; return api; },
       update: patch => { q.op = 'update'; q.patch = patch; return api; },
       insert: rows => { q.op = 'insert'; q.rows = rows; return api; },
       eq: (key, value) => filter(key, v => v !== null && String(v) === String(value)),
@@ -375,6 +378,8 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
 
   it('tin trước kẹt «processing» đã gọi Zalo: ghi UNKNOWN_EFFECT như lúc recover, không gửi lại, phòng sau vẫn đi', async () => {
     const ids = groupPost('group-1', ['A', 'B', 'C']);
+    row(ids[0]).payload.message_ids = ['extra-message'];
+    fake.tables.zalo_messages.push({ ...fake.tables.zalo_messages[0], id: 'extra-message' });
     Object.assign(row(ids[0]), { status: 'processing', processing_instance_id: 'instance',
       processing_started_at: new Date(START).toISOString(), provider_started_at: new Date(START).toISOString() });
     connect();
@@ -383,6 +388,8 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
     expect(row(ids[0])).toMatchObject({ status: 'failed', last_error: expect.stringMatching(/^UNKNOWN_EFFECT:/),
       result: { requires_reconciliation: true } });
     expect(fake.tables.zalo_messages.find(m => m.id === row(ids[0]).message_id).status).toBe('failed');
+    expect(fake.tables.zalo_messages.find(m => m.id === 'extra-message').status).toBe('failed');
+    expect(fake.state.reads.some(r => r.columns?.includes('message_ids:payload->message_ids'))).toBe(true);
     expect(fake.state.admitted).not.toContain(ids[0]);
     // Album/vạch ngăn phòng A hỏng theo dây chuyền như luật phòng sẵn có; các phòng sau đi tiếp.
     expect([ids[1], ids[2]].map(id => row(id).last_error)).toEqual(Array(2).fill('Chưa gửi đủ nội dung trước đó của phòng.'));
@@ -423,6 +430,8 @@ describe('tự dừng đợt khi hỏng liên tiếp', () => {
 
   it('đếm cả tin dở dang do worker chết ở các lần khởi động trước', async () => {
     const ids = groupPost('group-1', ['A', 'B', 'C', 'D']);
+    row(ids.at(-1)).payload.message_ids = ['extra-message'];
+    fake.tables.zalo_messages.push({ ...fake.tables.zalo_messages[0], id: 'extra-message' });
     connect();
     vi.setSystemTime(START + 30 * 60_000);
     // Năm lần khởi động lại, mỗi lần zalo_worker_recover_jobs_v1 ghi một tin đang gửi dở là UNKNOWN_EFFECT.
@@ -430,6 +439,8 @@ describe('tự dừng đợt khi hỏng liên tiếp', () => {
     await tick();
     expect(fake.state.admitted).toEqual([]);
     expect(ids.slice(HALT_FAILURES).every(id => row(id).last_error?.startsWith('SALE_BATCH_HALTED'))).toBe(true);
+    expect(fake.tables.zalo_messages.find(m => m.id === 'extra-message').status).toBe('failed');
+    expect(fake.state.reads.some(r => r.table === 'zalo_send_queue' && r.columns?.split(',').includes('payload'))).toBe(false);
     expect(fake.tables.zalo_automation_runs).toHaveLength(1);
   });
 

@@ -112,6 +112,7 @@ const LOCAL_STORAGE_FILES: Record<string, LocalStorageRole> = {
   "src/components/income-expenses/batchListColumns.ts": "tai-khoan",
   "src/hooks/quick-entry/useQuickEntryRefs.ts": "tai-khoan",
   "src/pages/invoices/InvoicesPage.tsx": "chi-chu-thich",
+  "src/lib/invoiceOverdueCheck.ts": "gan-nguoi-dung",
   "src/lib/accountBrowserState.ts": "tai-khoan",
   "src/components/layout/useSidebarState.ts": "gan-nguoi-dung",
   "src/lib/companyPreference.ts": "gan-nguoi-dung",

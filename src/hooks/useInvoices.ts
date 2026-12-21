@@ -20,6 +20,7 @@ import { fetchAllRows } from '@/lib/supabaseFetchAll';
 import { getSessionUser } from "@/lib/authSession";
 import { readContractCreditBalance } from '@/lib/contractCreditBalance';
 import { isCanonicalFallbackSignal } from '@/lib/canonicalFallback';
+import { checkOverdueOnce } from '@/lib/invoiceOverdueCheck';
 import { invoiceRentSupportContextSchema, quoteInvoiceRentSupport } from '@/lib/invoiceRentSupport';
 import { useToast } from '@/hooks/use-toast';
 import type { PaginatedData } from '@/hooks/usePagination';
@@ -41,7 +42,6 @@ import { invoiceListRpcArgs, invoiceStatisticsRpcArgs, readInvoiceListPayload } 
 import { markLocalWrite } from '@/hooks/useRealtimeDataSync';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { withOrg, withOrgAll } from '@/lib/orgPayload';
-import { todayISO } from '@/lib/collect';
 import {
   buildCreditInvoiceCreateRpcArgs,
   capInvoiceCreditApplication,
@@ -1184,44 +1184,50 @@ export const useCheckOverdueInvoices = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (): Promise<number> => {
-      const user = await getSessionUser();
-      if (!user) throw new Error('Not authenticated');
+    mutationFn: async ({ actorId, organizationId }: { actorId: string; organizationId: string }) => {
+      // Cùng nguồn với org_today_v1. Chỉ đọc một cấu hình nhỏ, dùng lại cho
+      // các lần mở sau của tài khoản trong cùng công ty.
+      const timeZone = await queryClient.fetchQuery({
+        queryKey: ['organization-timezone', actorId, organizationId],
+        staleTime: 60 * 60_000,
+        gcTime: 60 * 60_000,
+        queryFn: async () => {
+          const { data, error } = await supabase.from('organization_timezones')
+            .select('timezone').eq('organization_id', organizationId).maybeSingle();
+          if (error) throw error;
+          return data?.timezone ?? 'Asia/Ho_Chi_Minh';
+        },
+      }).catch(() => {
+        // Server vẫn tự biết ngày. Không đoán ngày để ghi theo nhánh dự phòng.
+        return null;
+      });
+      return checkOverdueOnce(actorId, organizationId, async (today) => {
+        const user = await getSessionUser();
+        if (!user || user.id !== actorId) throw new Error('Not authenticated');
 
-      // Canonical sweep server-side (phạm vi toà được phép), trả số lượng.
-      const canonical = await supabase.rpc('mark_overdue_invoices_v1');
-      if (!canonical.error) return (canonical.data as number) ?? 0;
-      if (!isCanonicalFallbackSignal(canonical.error)) throw canonical.error;
+        // RPC không nhận tham số, tự giới hạn theo các toà được phép của người gọi.
+        const canonical = await supabase.rpc('mark_overdue_invoices_v1');
+        if (!canonical.error) {
+          if (canonical.data == null) throw new Error('Thiếu kết quả kiểm tra hoá đơn quá hạn.');
+          return canonical.data;
+        }
+        if (!isCanonicalFallbackSignal(canonical.error) || !today) throw canonical.error;
 
-      const today = todayISO();
+        // Chỉ khi RPC chưa sẵn sàng. Giữ PARTIAL_PAID như recompute_invoice_for_id.
+        // Kiểm điều kiện ngay lúc ghi để không đè phiếu vừa được thu hoặc huỷ.
+        const { count, error } = await supabase
+          .from('invoices')
+          .update({ status: 'OVERDUE' }, { count: 'exact' })
+          .eq('organization_id', organizationId)
+          .is('deleted_at', null)
+          .eq('status', 'APPROVED')
+          .eq('paid_amount', 0)
+          .lt('due_date', today);
 
-      // Fallback (khi RPC canonical chưa có): CÙNG LUẬT với mark_overdue_invoices_v1
-      // sau 15/09/2026 — chỉ hoá đơn APPROVED chưa thu đồng nào. PARTIAL_PAID
-      // giữ nguyên: recompute_invoice_for_id ưu tiên PARTIAL_PAID trước OVERDUE,
-      // đánh ở đây là hai writer nói hai luật và trạng thái lật qua lật lại.
-      const { data: overdueInvoices, error: fetchError } = await supabase
-        .from('invoices')
-        .select('id')
-        .is('deleted_at', null)
-        .eq('status', 'APPROVED' as any)
-        .eq('paid_amount', 0)
-        .lt('due_date', today);
-
-      if (fetchError) throw fetchError;
-      if (!overdueInvoices || overdueInvoices.length === 0) return 0;
-
-      const overdueIds = overdueInvoices.map((inv) => inv.id);
-
-      // Batch update all overdue invoices
-      const { error: updateError } = await supabase
-        .from('invoices')
-        .update({ status: 'OVERDUE' as any } as any)
-        .in('id', overdueIds)
-        ;
-
-      if (updateError) throw updateError;
-
-      return overdueIds.length;
+        if (error) throw error;
+        if (count == null) throw new Error('Thiếu kết quả kiểm tra hoá đơn quá hạn.');
+        return count;
+      }, timeZone);
     },
     onSuccess: (count) => {
       if (count > 0) {

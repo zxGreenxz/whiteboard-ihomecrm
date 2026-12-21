@@ -27,7 +27,8 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import type { ActionKey } from '@/lib/permissions';
 import { formatVND } from '@/lib/utils';
-import { chotToChuc, type DomainTool } from './registry';
+import type { DomainTool } from './registry';
+import { chotToChuc } from './organizationScope';
 import {
   ACTION_CATALOG,
   NHAN_TRUONG_XEM_TRUOC,

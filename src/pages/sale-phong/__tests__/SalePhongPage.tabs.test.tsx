@@ -44,22 +44,23 @@ it('đủ 7 tab, tab Cập nhật phòng luôn có và không còn dòng "chỉ 
 it.each([
   ['Sơ đồ tòa nhà', 'Kéo phòng thử'],
   ['Thông tin sale', 'Sửa thông tin sale thử'],
-])('tab %s còn thay đổi chưa lưu: đổi tab phải hỏi; huỷ thì ở lại, đồng ý thì chuyển', (tab, edit) => {
+])('tab %s còn thay đổi chưa lưu: đổi tab phải hỏi; huỷ thì ở lại, đồng ý thì chuyển', async (tab, edit) => {
   render(<SalePhongPage />);
   openTab(tab);
   // Chưa sửa gì: đổi tab không hỏi.
   openTab('Thống kê');
   expect(window.confirm).not.toHaveBeenCalled();
-  expect(screen.getByText('Nội dung thống kê')).toBeTruthy();
+  expect(await screen.findByText('Nội dung thống kê')).toBeTruthy();
   openTab(tab);
   fireEvent.click(screen.getByRole('button', { name: edit }));
   openTab('Thống kê');
   expect(window.confirm).toHaveBeenCalledWith('Tab đang mở còn thay đổi chưa lưu. Bỏ các thay đổi này và chuyển tab?');
   expect(screen.getByRole('button', { name: edit })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: tab }).getAttribute('aria-selected')).toBe('true');
   expect(screen.queryByText('Nội dung thống kê')).toBeNull();
   vi.mocked(window.confirm).mockReturnValueOnce(true);
   openTab('Thống kê');
-  expect(screen.getByText('Nội dung thống kê')).toBeTruthy();
+  expect(await screen.findByText('Nội dung thống kê')).toBeTruthy();
   // Sang tab khác rồi đổi tiếp: bản cũ đã bỏ nên không hỏi lại.
   vi.mocked(window.confirm).mockClear();
   openTab('Link chia sẻ');
@@ -76,15 +77,16 @@ it('đã lưu xong sơ đồ thì đổi tab không hỏi', () => {
   expect(screen.getByText('Nội dung cập nhật phòng')).toBeTruthy();
 });
 
-it('sơ đồ đang lưu thì khoá đổi tab (không mất câu báo xung đột/từ chối), lưu xong mở lại', () => {
+it('sơ đồ đang lưu thì khoá đổi tab (không mất câu báo xung đột/từ chối), lưu xong mở lại', async () => {
   render(<SalePhongPage />);
   openTab('Sơ đồ tòa nhà');
   fireEvent.click(screen.getByRole('button', { name: 'Đang lưu sơ đồ thử' }));
   expect(screen.getByRole('tab', { name: 'Thống kê' })).toHaveProperty('disabled', true);
   openTab('Thống kê');
+  expect(screen.getByRole('tab', { name: 'Sơ đồ tòa nhà' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.queryByText('Nội dung thống kê')).toBeNull();
   expect(window.confirm).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Lưu xong sơ đồ thử' }));
   openTab('Thống kê');
-  expect(screen.getByText('Nội dung thống kê')).toBeTruthy();
+  expect(await screen.findByText('Nội dung thống kê')).toBeTruthy();
 });

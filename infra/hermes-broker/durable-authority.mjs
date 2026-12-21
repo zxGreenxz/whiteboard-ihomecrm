@@ -2,7 +2,7 @@ import { fitsAuthorization } from './authorization-size.mjs';
 import { permissionShape, connectionPermissionSettings } from './connection-permissions.mjs';
 import { DurableConnectionStoreError } from './durable-connection-store.mjs';
 import { createHash } from 'node:crypto';
-import { BrokerError } from './broker.mjs';
+import { BrokerError } from './broker-error.mjs';
 import { validateSessionMaterial } from './session-crypto.mjs';
 import { authorityRequestEntries, BROKER_AUTHORITY } from './authority-request-scope.mjs';
 import { AUTHORITY_CONTEXT_CACHE, authorityContextKey, forgetsAuthorityContext } from './authority-context-cache.mjs';
@@ -165,6 +165,30 @@ export function createDurableAuthority({ connectionStore, crypto, auth, clock = 
     if (!contextCache || !(error instanceof BrokerError) || !forgetsAuthorityContext(error)) return;
     if (error.code === 'unauthorized') contextCache.discardDigest(tokenDigest); else contextCache.forgetDigest(tokenDigest);
   };
+  // Only identical, explicitly cacheable misses can share a CRM read. The
+  // store snapshots, session verification and deadlines remain per caller.
+  const pendingReads = new Map();
+  function shareRead(key, signal, read) {
+    let entry = pendingReads.get(key);
+    if (!entry) {
+      const controller = new AbortController();
+      const done = () => {
+        if (pendingReads.get(key) === entry) pendingReads.delete(key);
+      };
+      const promise = Promise.resolve().then(() => read(controller.signal)).finally(done);
+      entry = { controller, promise, done, consumers: 0 };
+      pendingReads.set(key, entry);
+    }
+    entry.consumers++;
+    // bounded aborts the inner signal on every exit, including Auth failure.
+    signal.addEventListener('abort', () => {
+      if (--entry.consumers === 0) {
+        entry.done();
+        entry.controller.abort();
+      }
+    }, { once: true });
+    return entry.promise;
+  }
   async function bounded(signal, operation) {
     if (!(signal instanceof AbortSignal)) malformed();
     if (signal.aborted) malformed();
@@ -228,9 +252,11 @@ export function createDurableAuthority({ connectionStore, crypto, auth, clock = 
       // start together, but are awaited in the sequential order: an Auth
       // rejection is returned at once and leaving bounded() aborts the CRM read.
       const verifying = Promise.resolve().then(() => auth.verifySession({ accessToken: material.accessToken, signal: innerSignal }));
+      const readGrants = signal => auth.readAuthorization({ accessToken: material.accessToken, userId: before.connection.userId,
+        organizationId: before.connection.organizationId, signal });
       const reading = remembered !== undefined ? Promise.resolve(remembered)
-        : Promise.resolve().then(() => auth.readAuthorization({ accessToken: material.accessToken, userId: before.connection.userId,
-          organizationId: before.connection.organizationId, signal: innerSignal }));
+        : reuse && cacheKey ? shareRead(JSON.stringify([tokenDigest, cacheKey, cacheMark, digest(material.accessToken)]), innerSignal, readGrants)
+        : Promise.resolve().then(() => readGrants(innerSignal));
       void reading.catch(() => {});
       const verified = await verifying; check();
       verifiedSession(verified, before.session.binding, material, now());

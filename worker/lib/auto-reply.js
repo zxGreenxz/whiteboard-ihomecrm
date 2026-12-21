@@ -120,7 +120,7 @@ export async function xuLyTinDen({ accountId, conv, body, zaloMsgId }) {
     let soPhong = 0;
     let khongCoTrangSale = false;
     if (cfg.includeRoomList) {
-      const { rooms, trangSale } = await docPhongTrong(orgId);
+      const { rooms, trangSale } = await docPhongTrong(orgId, { draft: true });
       soPhong = rooms.length;
       if (trangSale === 0) {
         // Danh sách = trang Sale Phòng; không có link chia sẻ ≠ hết phòng.

@@ -8,7 +8,8 @@ import DisplaySettingsTab from "@/components/sale-phong/DisplaySettingsTab";
 import SaleImagesTab from "@/components/sale-phong/SaleImagesTab";
 import PassListingsTab from "@/components/sale-phong/PassListingsTab";
 import FloorPlanEditorTab from "@/components/sale-phong/floor-editor/FloorPlanEditorTab";
-import AnalyticsTab from "@/components/sale-phong/AnalyticsTab";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
+const AnalyticsTab = lazyWithRetry(() => import("@/components/sale-phong/AnalyticsTab"));
 import SaleRoomWorkspace from "@/components/sale-phong/SaleRoomWorkspace";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
@@ -119,7 +120,7 @@ function SalePhongDesktopPage() {
           <TabsContent value="images" className="mt-4"><SaleImagesTab onBusyChange={setTabBusy} onDirtyChange={setTabDirty} /></TabsContent>
           <TabsContent value="pass" className="mt-4"><PassListingsTab /></TabsContent>
           <TabsContent value="floorplan" className="mt-4"><FloorPlanEditorTab onDirtyChange={setTabDirty} onBusyChange={setTabBusy} /></TabsContent>
-          <TabsContent value="analytics" className="mt-4"><AnalyticsTab /></TabsContent>
+          <TabsContent value="analytics" className="mt-4"><Suspense fallback={<span role="status">Đang tải thống kê…</span>}><AnalyticsTab /></Suspense></TabsContent>
         </Tabs>
       </div>
     </MainLayout>

@@ -17,7 +17,7 @@ import messageNotices from '../../worker/lib/message-notices.json';
 //   2. Chọn cột tường minh CONV_COLS/MSG_COLS — cấm select('*'); thêm cột hiển
 //      thị mới thì thêm vào hằng.
 //   3. LIMIT trần: CONV_LIMIT 5000 / MSG_LIMIT 1000 (tin mới nhất, đảo client).
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useQuery, useMutation, useIsMutating, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
@@ -34,8 +34,9 @@ import type {
 // động ở đây tồn tại từ trước ratchet rpc-cast — KHÔNG thêm cast mới ngoài dòng này).
 const db = supabase as any;
 
-// Member maps can be large. The list only reads the small profile fields it displays.
-const PROFILE_FIELDS = ['kind', 'room', 'roomSub', 'price', 'contractCode', 'contractTerm', 'contractStatus', 'debt', 'issue', 'stage', 'source', 'company', 'phone', 'rooms', 'stats', 'isGroup', 'members', 'desc', 'staff', 'tags'] as const satisfies readonly (keyof ZaloProfile)[];
+// Tìm phòng, thẻ liên hệ/nhóm và môi giới. Thông tin khách thuê, hợp đồng
+// và công nợ dùng CrmInfoCard theo FK, không dùng bản sao cũ trong profile.
+const PROFILE_FIELDS = ['kind', 'room', 'company', 'phone', 'rooms', 'stats', 'isGroup', 'members', 'desc', 'tags'] as const satisfies readonly (keyof ZaloProfile)[];
 export const CONV_COLS = 'id, account_id, peer_zalo_uid, thread_id, label_ids, peer_name, initials, peer_avatar_url, tone, last_message_at, sub_label, sub_tone, last_message_text, unread_count, list_tag, is_online, header_tag, header_sub, peer_phone, is_pinned, is_muted, marked_unread, thread_type, customer_id, lead_id, contract_id, room_id, is_sale_partner,' + PROFILE_FIELDS.map(key => `profile_${key}:profile->${key}`).join(',');
 const MSG_COLS = 'id, sender_uid:zalo_raw->>uidFrom, sender_name:zalo_raw->>senderName, provider_type:zalo_raw->>msgType, msg_type, body, direction, media_label, media_url, media_tone, media_meta, created_at, status, reaction_emoji, reply_to, cli_msg_id';
 const LEGACY_ATTACHMENT_LABEL = '[Hình ảnh / Tệp]';
@@ -82,6 +83,7 @@ export function mapConv(r: any): ZaloConversation {
     initials: r.initials || initialsFrom(r.peer_name),
     avatarUrl: r.peer_avatar_url,
     tone: (r.tone as ToneKey) || 'emerald',
+    lastMessageAt: r.last_message_at ?? null,
     time: fmtListTime(r.last_message_at),
     sub: r.sub_label || '',
     subTone: (r.sub_tone as ToneKey) || null,
@@ -181,15 +183,26 @@ function mapAccount(r: any): ZaloAccount {
   };
 }
 
+// Một gợi ý cho đúng lượt invalidate của kênh, không lưu nội dung realtime.
+type ChangedConversations = { current: readonly string[] | null };
+
 // ── Danh sách hội thoại (ghim lên đầu, còn lại theo tin mới nhất) ──
-export function useZaloConversations() {
+export function useZaloConversations(changedIds?: ChangedConversations) {
   const orgId = useZaloOrgId();
   return useQuery({
     queryKey: [...QK.conversations, orgId],
     enabled: !!orgId,
     retry: 1,
-    queryFn: async (): Promise<ZaloConversation[]> => {
+    queryFn: async (context): Promise<ZaloConversation[]> => {
       // hermes-parity:begin zalo-conversations — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
+      const ids = changedIds?.current;
+      if (ids?.length && orgId) {
+        const previous = context.client.getQueryData<ZaloConversation[]>(context.queryKey);
+        if (previous?.length) {
+          const refreshed = await refreshConversations(orgId, previous, ids);
+          if (refreshed) return refreshed;
+        }
+      }
       const pageSize = 1000;
       // Bound the same 5,000 most recent threads before walking by immutable id.
       // A live message can change last_message_at between two network requests.
@@ -199,7 +212,7 @@ export function useZaloConversations() {
         .range(CONV_LIMIT - 1, CONV_LIMIT - 1);
       if (boundary.error && boundary.error.code !== 'PGRST103') throw boundary.error;
       const cutoff = boundary.data?.[0];
-      const rows: { conversation: ZaloConversation; time: number }[] = [];
+      const rows: ZaloConversation[] = [];
       let after = '';
       for (;;) {
         let page = db.from('zalo_conversations').select(CONV_COLS)
@@ -213,19 +226,48 @@ export function useZaloConversations() {
         if (after) page = page.gt('id', after);
         const { data, error } = await page.range(0, pageSize - 1);
         if (error) throw error;
-        for (const row of data ?? []) {
-          rows.push({ conversation: mapConv(row), time: row.last_message_at ? Date.parse(row.last_message_at) : 0 });
-        }
+        for (const row of data ?? []) rows.push(mapConv(row));
         if (!data || data.length < pageSize) break;
         after = data[data.length - 1].id;
       }
-      // Equal timestamps retain the deterministic id order of the underlying pages.
-      return rows.sort((a, b) => b.time - a.time).slice(0, CONV_LIMIT)
-        .map(row => row.conversation).sort((a, b) => Number(b.pinned) - Number(a.pinned));
-      // hermes-parity:end zalo-conversations
+      return orderConversations(rows);
     },
   });
 }
+
+function orderConversations(rows: ZaloConversation[]) {
+  // Lấy 5.000 tin mới nhất trước khi đưa ghim lên đầu. ID phân thắng khi
+  // trùng mốc, kể cả lúc mảng đầu vào đã được sắp theo ghim từ lượt trước.
+  return rows.map(conversation => ({
+    conversation, time: conversation.lastMessageAt ? Date.parse(conversation.lastMessageAt) : 0,
+  })).sort((a, b) => b.time - a.time || a.conversation.id.localeCompare(b.conversation.id))
+    .slice(0, CONV_LIMIT).map(row => row.conversation)
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+}
+
+async function refreshConversations(org: string, previous: ZaloConversation[], ids: readonly string[]) {
+  const wanted = new Set(ids);
+  const old = new Map(previous.filter(c => wanted.has(c.id)).map(c => [c.id, c]));
+  if (old.size !== wanted.size) return null;
+  // Realtime chỉ báo ID. Phải đọc lại qua cùng RLS, cùng org và cùng cột.
+  const { data, error } = await db.from('zalo_conversations').select(CONV_COLS)
+    .eq('organization_id', org).in('id', ids);
+  if (error) throw error;
+  if (data?.length !== wanted.size) return null;
+  const updated = new Map<string, ZaloConversation>();
+  for (const raw of data) {
+    const row = mapConv(raw);
+    const before = old.get(row.id);
+    if (!before || before.accountId !== row.accountId) return null;
+    // Nếu lùi mốc, một hội thoại ở ngoài cửa sổ có thể lọt vào top 5.000.
+    if (previous.length === CONV_LIMIT && before.lastMessageAt && before.lastMessageAt !== row.lastMessageAt &&
+        (!row.lastMessageAt || Date.parse(row.lastMessageAt) <= Date.parse(before.lastMessageAt))) return null;
+    updated.set(row.id, row);
+  }
+  if (updated.size !== wanted.size) return null;
+  return orderConversations(previous.map(row => updated.get(row.id) ?? row));
+}
+// hermes-parity:end zalo-conversations
 
 const directoryReceipt = schema.object({
   group_count: schema.number().int().nonnegative(),
@@ -929,13 +971,16 @@ export const ZALO_REALTIME_DEBOUNCE_MS = 800;
 export const ZALO_REALTIME_MAX_WAIT_MS = 2_500;
 
 /** Bộ gom key exact cho MỘT kênh Zalo. */
-function taoBoGomZalo(qc: QueryClient) {
+function taoBoGomZalo(qc: QueryClient, refresh?: (key: readonly unknown[]) => void) {
   const keys = new Map<string, readonly unknown[]>();
   const scheduler = createBurstScheduler({
     debounceMs: ZALO_REALTIME_DEBOUNCE_MS,
     maxWaitMs: ZALO_REALTIME_MAX_WAIT_MS,
     flush: () => {
-      for (const key of keys.values()) void qc.invalidateQueries({ queryKey: [...key], exact: true });
+      for (const key of keys.values()) {
+        if (refresh) refresh(key);
+        else void qc.invalidateQueries({ queryKey: [...key], exact: true });
+      }
       keys.clear();
     },
   });
@@ -956,29 +1001,127 @@ function taoBoGomZalo(qc: QueryClient) {
   };
 }
 
-export function useZaloRealtime(activeId?: string) {
+export function useZaloRealtime(activeId?: string, changedIds?: ChangedConversations, access?: string) {
   const qc = useQueryClient();
   const orgId = useZaloOrgId();
+  const previousAccess = useRef(access);
+  const onAccessChange = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!orgId) return undefined;
     const convKey = [...QK.conversations, orgId] as const;
     const accountKey = [...QK.accounts, orgId] as const;
     const labelKey = [...QK.labels, orgId] as const;
-    const gom = taoBoGomZalo(qc);
+    // Gộp UPDATE đã biết thành một lượt đọc nhỏ. INSERT, DELETE, đồng bộ
+    // hàng loạt, lỗi và nối lại kênh đều đọc đủ cửa sổ theo ID bất biến.
+    const pending = new Set<string>();
+    let full = false;
+    let lastFull = qc.getQueryState(convKey)?.dataUpdatedAt ?? 0;
+    let waitingForLoad = false;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const clearReconciliation = () => {
+      clearTimeout(timer);
+      timer = undefined;
+    };
+    const refreshDirectory = () => {
+      if ((qc.getQueryData<ZaloConversation[]>(convKey)?.length ?? 0) < CONV_LIMIT) return;
+      void qc.invalidateQueries({ queryKey: convKey, predicate: query =>
+        query.queryKey[3] === 'groups' || query.queryKey[3] === 'directory' });
+    };
+    const gom = taoBoGomZalo(qc, key => {
+      const invalidate = () => { void qc.invalidateQueries({ queryKey: key, exact: true }); };
+      if (key !== convKey || !changedIds) return invalidate();
+      const state = qc.getQueryState(convKey);
+      if (!lastFull && state?.status === 'success') lastFull = state.dataUpdatedAt;
+      const partial = !full && pending.size > 0 && state?.status === 'success' &&
+        state.fetchStatus === 'idle' && !state.isInvalidated && Date.now() - lastFull < 60_000 &&
+        startOfDay(new Date(state.dataUpdatedAt)).getTime() === startOfDay(new Date()).getTime();
+      const ids = partial ? [...pending] : null;
+      pending.clear();
+      full = false;
+      if (!ids) {
+        clearReconciliation();
+        lastFull = Date.now();
+        refreshDirectory();
+      } else if (!timer && !disposed) {
+        // DELETE hoặc mất quyền có thể không phát sự kiện. Một lần đọc đủ
+        // sau bản vá đầu tiên, không dời hạn khi có thêm tin. Bộ gom chờ tab
+        // hiện lại nếu đang ẩn và có thể giữ tối đa MAX_WAIT_MS.
+        timer = setTimeout(() => {
+          full = true;
+          gom.them(convKey);
+        }, 60_000 - ZALO_REALTIME_MAX_WAIT_MS);
+      }
+      // Không huỷ giữa chừng một lượt phân trang lớn. Bắt kịp đúng một lần
+      // sau khi đọc xong, kể cả event xảy ra khi chưa có dữ liệu lần đầu.
+      const loading = state?.fetchStatus === 'fetching' && qc.getQueryCache().find({ queryKey: convKey, exact: true })?.promise;
+      if (loading) {
+        if (!waitingForLoad) {
+          waitingForLoad = true;
+          const catchUp = () => { waitingForLoad = false; if (!disposed) invalidate(); };
+          void loading.then(catchUp, catchUp);
+        }
+        return;
+      }
+      // Chỉ lượt refetch đồng bộ do invalidate này nhận gợi ý. Retry, refresh
+      // thủ công, đổi quyền hay khôi phục kết nối luôn đi đường đầy đủ.
+      changedIds.current = ids;
+      try { invalidate(); } finally { changedIds.current = null; }
+    });
+    onAccessChange.current = () => {
+      full = true;
+      gom.them(convKey);
+      gom.them(accountKey);
+    };
     // Filter theo org ngay ở subscription: user đa-org không nhận event của
     // org khác → không refetch chéo (đúng tinh thần tách bạch + egress).
     const stop = subscribeResilient({
       id: 'zalo-convs',
       topic: `zalo-convs-${orgId}`,
       bind: (channel) => channel
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'zalo_conversations', filter: `organization_id=eq.${orgId}` }, () => gom.them(convKey))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'zalo_conversations', filter: `organization_id=eq.${orgId}` }, event => {
+          if (changedIds && !full) {
+            if (event?.eventType === 'UPDATE' && typeof event.new?.id === 'string' && event.new.organization_id === orgId) {
+              pending.add(event.new.id);
+              if (pending.size > 50) full = true;
+            } else full = true;
+          }
+          gom.them(convKey);
+        })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'zalo_accounts', filter: `organization_id=eq.${orgId}` }, () => gom.them(accountKey))
         .on('postgres_changes', { event: '*', schema: 'public', table: 'zalo_labels', filter: `organization_id=eq.${orgId}` }, () => gom.them(labelKey)),
-      onResync: () => gom.batKip([convKey, accountKey, labelKey]),
+      onResync: () => {
+        clearReconciliation();
+        refreshDirectory();
+        lastFull = Date.now();
+        pending.clear();
+        full = false;
+        gom.batKip([convKey, accountKey, labelKey]);
+      },
     });
-    return () => { gom.dispose(); stop(); };
-  }, [qc, orgId]);
+    return () => {
+      disposed = true;
+      full = true;
+      onAccessChange.current = null;
+      gom.dispose();
+      stop();
+      if (timer || waitingForLoad) {
+        // Bản vá không được biến toàn bộ cache thành dữ liệu mới ở lần mở sau.
+        clearReconciliation();
+        // Huỷ trước khi đánh dấu cũ để phản hồi muộn không xoá isInvalidated.
+        // Không huỷ nếu màn hình khác vẫn đang dùng danh sách của công ty này.
+        void qc.cancelQueries({ queryKey: convKey, exact: true, type: 'inactive', fetchStatus: 'fetching' });
+        void qc.invalidateQueries({ queryKey: convKey, exact: true, refetchType: 'none' });
+      }
+    };
+  }, [qc, orgId, changedIds]);
+
+  useEffect(() => {
+    if (access === undefined) return;
+    if (previousAccess.current !== undefined && previousAccess.current !== access) onAccessChange.current?.();
+    previousAccess.current = access;
+  }, [access]);
 
   useEffect(() => {
     if (!activeId) return undefined;

@@ -1,5 +1,5 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
-import { useCallback, useMemo, useState, lazy, Suspense } from "react";
+import { useCallback, useState, lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import MainLayout from "@/components/layout/MainLayout";
@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Plus, Search, Wallet } from "lucide-react";
 import {
-  useAccounts,
+  useCashbookClosingLabel,
   useAccountsWithBalance,
   useDeleteAccount,
   type AccountWithBalance,
@@ -88,17 +88,12 @@ const CashbooksDesktop = () => {
 
   // ── PA4 deep-link từ thông báo ──────────────────────────────────────
   // `?close=<id>` (E6a "đã bàn giao xong — chốt sổ?") và `?confirm=<id>` (E6b).
-  //
-  // Sổ cần chốt có thể KHÔNG nằm trong `rows` (trang này phân trang 10 dòng),
-  // nên tra tên từ `useAccounts()` — danh sách đầy đủ, cùng cache `["accounts"]`
-  // mà nhiều màn khác đã nạp. Dialog chỉ cần `id` để chạy; tên/ngân hàng là để
-  // hiển thị, thiếu cũng không sai nghiệp vụ.
-  const { data: allAccounts } = useAccounts();
   const [deepLinkBookId, setDeepLinkBookId] = useState<string | null>(null);
   const [confirmRequestId, setConfirmRequestId] = useState<string | null>(null);
 
   useCashbookClosingDeepLink({
     onClose: useCallback((id: string) => {
+      setCloseTarget(null);
       setDeepLinkBookId(id);
       setCloseOpen(true);
     }, []),
@@ -106,12 +101,9 @@ const CashbooksDesktop = () => {
   });
 
   const closeBookId = closeTarget?.id ?? deepLinkBookId;
-  const closeBookMeta = useMemo(() => {
-    if (closeTarget) return { name: closeTarget.name, bankName: closeTarget.bank_name ?? null };
-    if (!deepLinkBookId) return { name: null, bankName: null };
-    const found = (allAccounts ?? []).find((a) => a.id === deepLinkBookId);
-    return { name: found?.name ?? null, bankName: found?.bank_name ?? null };
-  }, [closeTarget, deepLinkBookId, allAccounts]);
+  const closeBook = closeTarget ?? rows.find((row) => row.id === deepLinkBookId);
+  const { data: label } = useCashbookClosingLabel(!closeBook && !isLoading ? deepLinkBookId : null);
+  const closeBookMeta = closeBook ?? label;
 
   const { data: confirmers } = useCashbookCloseConfirmers(closeBookId ?? null);
 
@@ -305,8 +297,8 @@ const CashbooksDesktop = () => {
           }
         }}
         cashbookId={closeBookId ?? null}
-        cashbookName={closeBookMeta.name}
-        bankName={closeBookMeta.bankName}
+        cashbookName={closeBookMeta?.name ?? null}
+        bankName={closeBookMeta?.bank_name ?? null}
         candidates={confirmers ?? []}
       />
 

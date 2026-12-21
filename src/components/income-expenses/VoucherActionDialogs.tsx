@@ -19,17 +19,18 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
-import IncomeExpenseForm from "@/components/income-expenses/IncomeExpenseForm";
-import IncomeExpenseQuickEditDialog from "@/components/income-expenses/IncomeExpenseQuickEditDialog";
-import IncomeExpenseVerifyDialog from "@/components/income-expenses/IncomeExpenseVerifyDialog";
-import IncomeExpensePostingDialog from "@/components/income-expenses/IncomeExpensePostingDialog";
-import VoucherHistoryDialog from "@/components/income-expenses/VoucherHistoryDialog";
+import { deferDialog } from "@/lib/deferDialog";
+const IncomeExpenseForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseForm"));
+const IncomeExpenseQuickEditDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseQuickEditDialog"));
+const IncomeExpenseVerifyDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseVerifyDialog"));
+const IncomeExpensePostingDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpensePostingDialog"));
+const VoucherHistoryDialog = deferDialog(() => import("@/components/income-expenses/VoucherHistoryDialog"));
 import { isCommissionVoucher } from "@/lib/commissionIntervention";
 import { REVISION_REASON_MIN } from "@/lib/incomeExpenseRevision";
 import { isNonCashVoucher } from "@/lib/financeV2VoucherState";
 import { adoptVoucherAttachmentsAsEvidence, uploadFinanceEvidence } from "@/hooks/income-expenses/financeV2Mutations";
 import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
-import { ProfitPayoutCancelDialog } from "@/components/shareholders/ProfitPayoutCancelDialog";
+const ProfitPayoutCancelDialog = deferDialog(async () => ({ default: (await import("@/components/shareholders/ProfitPayoutCancelDialog")).ProfitPayoutCancelDialog }));
 import { ProfitLedgerApprovalNote } from "@/components/approvals/ProfitLedgerApprovalNote";
 
 export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {

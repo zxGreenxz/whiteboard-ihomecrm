@@ -108,7 +108,8 @@ it('U02 — Quản lý: chỉ lưu giá/chính sách vừa sửa, giữ các tr�
   });
   await screen.findByText('Đã lưu Tòa Ánh Dương · 101.');
   expect(screen.queryByLabelText('Giá niêm yết (đ/tháng)')).toBeNull();
-  expect(state.query.refetch).toHaveBeenCalled();
+  // Hook ghi đã làm mới kho trong onSettled. saleBoardSync.integration kiểm số lần đọc thực tế.
+  expect(state.query.refetch).not.toHaveBeenCalled();
   expect(JSON.parse(sessionStorage.getItem('sale-room-drafts:v1:actor-a:org-a')!)).toEqual({});
 });
 

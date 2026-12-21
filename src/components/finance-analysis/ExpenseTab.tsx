@@ -20,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrency } from "@/lib/utils";
 import { useIncomeExpenses, type IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
 import { useFaMonthlyPnl } from "@/hooks/useFinancialAnalysis";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import type { AnalysisFilters } from "./types";
 import {
   aggregatePnlByMonth,
@@ -56,8 +57,8 @@ export function ExpenseTab({ filters }: Props) {
     }));
   }, [pnl, months12]);
 
-  // Top 10 khoản chi lớn tháng chọn (hook sort theo ngày → lấy 100 dòng rồi
-  // client-sort theo số tiền)
+  // Giữ tập phiếu được phép xem và nhãn hạng mục như danh sách Thu chi.
+  const { selectedOrganizationId } = useOrganization();
   // hermes-parity:begin finance-top-expenses — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
   const ieFilters: IncomeExpenseFilters = useMemo(
     () => ({
@@ -70,21 +71,14 @@ export function ExpenseTab({ filters }: Props) {
     }),
     [buildingIds, periodStart, periodEnd],
   );
-  const reportQuery1 = useIncomeExpenses(ieFilters, {
-    page: 1,
-    pageSize: 100,
+  const reportQuery1 = useIncomeExpenses(ieFilters, { page: 1, pageSize: 10 }, undefined, {
+    enabled: !!selectedOrganizationId,
+    organizationId: selectedOrganizationId ?? undefined,
+    report: "top-expenses",
   });
   // hermes-parity:end finance-top-expenses
   const { data: vouchers, isLoading: vLoading } = reportQuery1;
-  // hermes-parity:begin finance-top-expenses
-  const topVouchers = useMemo(
-    () =>
-      [...(vouchers?.data ?? [])]
-        .sort((a: any, b: any) => Number(b.total_amount) - Number(a.total_amount))
-        .slice(0, 10),
-    [vouchers],
-  );
-  // hermes-parity:end finance-top-expenses
+  const topVouchers = vouchers?.data ?? [];
 
   return (
     <QueryRegion label="phân tích tài chính" queries={[reportQuery0, reportQuery1]} loading={<ChartSkeleton label="phân tích tài chính" height={320} onRetry={() => refetchStartedSources([reportQuery0, reportQuery1])} />}>
@@ -186,7 +180,7 @@ export function ExpenseTab({ filters }: Props) {
                   </TableCell>
                 </TableRow>
               ) : (
-                topVouchers.map((r: any) => (
+                topVouchers.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="whitespace-nowrap">
                       {format(new Date(r.voucher_date), "dd/MM/yyyy")}
@@ -200,7 +194,7 @@ export function ExpenseTab({ filters }: Props) {
                     <TableCell className="whitespace-nowrap">{r.building_name || "—"}</TableCell>
                     <TableCell className="max-w-[200px] truncate">
                       {(r.items || [])
-                        .map((it: any) => it.type_name)
+                        .map((it) => it.type_name)
                         .filter(Boolean)
                         .join(", ") || "—"}
                     </TableCell>

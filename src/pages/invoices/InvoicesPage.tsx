@@ -19,6 +19,8 @@ import {
   useForceCancelInvoice,
 } from '@/hooks/useInvoices';
 import { useMyContext } from '@/hooks/useMyContext';
+import { useAuth } from '@/hooks/useAuth';
+import { useOrganization } from '@/contexts/OrganizationContext';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import { useRoomIdsByCode } from '@/hooks/useRoomIdsByCode';
@@ -31,18 +33,19 @@ import InvoiceListFilters from '@/components/invoices/InvoiceListFilters';
 import InvoiceListToolbar from '@/components/invoices/InvoiceListToolbar';
 import InvoiceListTable from '@/components/invoices/InvoiceListTable';
 import { useInvoiceColumnVisibility } from '@/components/invoices/invoiceListColumns';
-import GenerateInvoiceDialog from '@/components/invoices/GenerateInvoiceDialog';
-import RecordPaymentDialog from '@/components/invoices/RecordPaymentDialog';
-import RecordRefundDialog from '@/components/invoices/RecordRefundDialog';
-import EditInvoiceDialog from '@/components/invoices/EditInvoiceDialog';
-import ExcelInvoiceDialog from '@/components/invoices/ExcelInvoiceDialog';
-import BulkRecordPaymentDialog from '@/components/invoices/BulkRecordPaymentDialog';
-import PaymentsSummaryDialog from '@/components/invoices/PaymentsSummaryDialog';
-import InvoiceHistoryDialog from '@/components/invoices/InvoiceHistoryDialog';
-import SuperAdminForceDeleteDialog from '@/components/invoices/SuperAdminForceDeleteDialog';
-import InvoiceDetailModal from '@/components/invoices/InvoiceDetailModal';
-import ChangeBreakdownDialog from '@/components/invoices/ChangeBreakdownDialog';
-import DepositBreakdownDialog from '@/components/invoices/DepositBreakdownDialog';
+import { deferDialog } from "@/lib/deferDialog";
+const GenerateInvoiceDialog = deferDialog(() => import("@/components/invoices/GenerateInvoiceDialog"));
+const RecordPaymentDialog = deferDialog(() => import("@/components/invoices/RecordPaymentDialog"));
+const RecordRefundDialog = deferDialog(() => import("@/components/invoices/RecordRefundDialog"));
+const EditInvoiceDialog = deferDialog(() => import("@/components/invoices/EditInvoiceDialog"));
+const ExcelInvoiceDialog = deferDialog(() => import("@/components/invoices/ExcelInvoiceDialog"));
+const BulkRecordPaymentDialog = deferDialog(() => import("@/components/invoices/BulkRecordPaymentDialog"));
+const PaymentsSummaryDialog = deferDialog(() => import("@/components/invoices/PaymentsSummaryDialog"));
+const InvoiceHistoryDialog = deferDialog(() => import("@/components/invoices/InvoiceHistoryDialog"));
+const SuperAdminForceDeleteDialog = deferDialog(() => import("@/components/invoices/SuperAdminForceDeleteDialog"));
+const InvoiceDetailModal = deferDialog(() => import("@/components/invoices/InvoiceDetailModal"));
+const ChangeBreakdownDialog = deferDialog(() => import("@/components/invoices/ChangeBreakdownDialog"));
+const DepositBreakdownDialog = deferDialog(() => import("@/components/invoices/DepositBreakdownDialog"));
 import InvoiceRoundingReportButton from '@/components/invoices/InvoiceRoundingReportButton';
 
 const InvoicesDesktopPage = () => {
@@ -156,24 +159,16 @@ const InvoicesDesktopPage = () => {
   const restoreMutation = useRestoreInvoice();
   const forceCancelMutation = useForceCancelInvoice();
 
-  // Check and update overdue invoices on mount — throttle 10 phút/phiên:
-  // đi qua đi lại giữa màn chính (đã prefetch) và trang này không bắn lại
-  // 2 request check mỗi lần mount; OVERDUE vốn chỉ đổi theo NGÀY.
-  const checkOverdueMutation = useCheckOverdueInvoices();
-  const overdueCheckedRef = useRef(false);
+  // Không chặn danh sách khi kiểm tra nền. Đổi công ty vẫn kiểm đúng phạm vi
+  // nếu trang giữ nguyên sau khi đổi.
+  const { data: actor } = useAuth();
+  const { selectedOrganizationId } = useOrganization();
+  const { mutate: checkOverdue } = useCheckOverdueInvoices();
   useEffect(() => {
-    if (overdueCheckedRef.current) return;
-    overdueCheckedRef.current = true;
-    const OVERDUE_CHECK_TTL_MS = 10 * 60_000;
-    try {
-      const last = Number(sessionStorage.getItem('invoices:overdue-checked-at') || 0);
-      if (Date.now() - last < OVERDUE_CHECK_TTL_MS) return;
-      sessionStorage.setItem('invoices:overdue-checked-at', String(Date.now()));
-    } catch {
-      // storage bị chặn → cứ check như cũ
+    if (actor?.id && selectedOrganizationId) {
+      checkOverdue({ actorId: actor.id, organizationId: selectedOrganizationId });
     }
-    checkOverdueMutation.mutate();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [actor?.id, selectedOrganizationId, checkOverdue]);
 
   // Pagination info
   const paginationInfo = useMemo(

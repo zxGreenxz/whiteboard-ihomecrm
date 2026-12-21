@@ -83,7 +83,8 @@ async function tick() {
 
     // hàng đợi gửi — RẢI NHỊP giữa các job (chống Zalo coi broadcast là spam)
     let jobQ = sb.from('zalo_send_queue')
-      .select('*').eq('channel', 'personal').eq('status', 'queued')
+      .select('id,user_id,organization_id,account_id,conversation_id,message_id,payload,attempts,last_error,created_at,not_before,hermes_group_dispatch_id')
+      .eq('channel', 'personal').eq('status', 'queued')
       .or(`not_before.is.null,not_before.lte."${new Date().toISOString()}"`)
       .order('created_at', { ascending: true }).limit(10);
     if (ORG_FILTER.length) jobQ = jobQ.in('organization_id', ORG_FILTER);

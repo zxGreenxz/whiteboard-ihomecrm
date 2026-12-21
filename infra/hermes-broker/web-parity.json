@@ -530,7 +530,7 @@
         {
           "path": "src/hooks/useZaloChat.ts",
           "region": "zalo-conversations",
-          "sha256": "12fa48857f32ff75cb98cad804822f59a38504689923691617eefde54c36fd75"
+          "sha256": "dc76b1fd01d084e6e90ecfce69b44dd7d0a651273ac6b17eb9b5faa833e9112f"
         },
         {
           "path": "src/pages/chat-zalo/ChatZaloPage.tsx",
@@ -1601,7 +1601,7 @@
         {
           "path": "src/hooks/useAccounts.ts",
           "region": "cashbook-list",
-          "sha256": "65cb98477e93f9e23b370f59088eddcb95c0212287e433f4922a4a51b1265186"
+          "sha256": "57f6bc96106d39c3562165a7307f358fc9b48f417e893790f7db83b4a792f050"
         }
       ],
       "webCalls": [
@@ -1775,12 +1775,12 @@
         {
           "path": "src/components/finance-analysis/ExpenseTab.tsx",
           "region": "finance-top-expenses",
-          "sha256": "240b596db2c428645650fa48280f8c58854c6e376ce62836de6b0e4f05f0e05c"
+          "sha256": "538c02b9577bdedf58ecf725d1ffbd3fbf1ab9cbcdb8e0b12509457aada7b040"
         },
         {
           "path": "src/hooks/income-expenses/queries.ts",
           "region": "finance-top-expenses",
-          "sha256": "5eff752ee02cbcfb355b8ef6fe6f80b5ae649dd286bb49cc76990d59cf6a43c6"
+          "sha256": "2ecf3b2cdb757e57d682c0d193153cc97568fb7bc4638419e040a96958a8e819"
         }
       ],
       "hermes": [
@@ -1807,7 +1807,7 @@
           "contains": "crm.finance_analysis_top_expenses_v1"
         }
       ],
-      "notes": "Đã biết 18/10 (cố ý): web lấy 100 phiếu MỚI NHẤT của kỳ rồi mới xếp theo số tiền (sai khi tháng có hơn 100 phiếu chi), Hermes xếp trên cả kỳ rồi lấy 10; Hermes ẩn thêm phiếu hạn chế của người khác khi restricted_view không phủ mọi toà — lọc trong finance_analysis_top_expenses_v2 (p_include_restricted=false) TRƯỚC khi xếp/cắt, không lọc sau LIMIT (sửa sau review PR #208). queries.ts chỉ bọc quy tắc business_result_only → kqkd_amount > 0; deleted_at và nhánh approval_status = APPROVED của hook chưa bọc."
+      "notes": "Cả hai xếp toàn kỳ theo total_amount giảm dần, voucher_date giảm dần, id tăng dần rồi lấy 10. Web giữ RLS của danh sách Thu chi, cho phép phiếu không gắn toà khi không lọc toà và giữ nhãn từ RPC chi tiết. Hermes chỉ nhận toà trong phạm vi kết nối và ẩn thêm phiếu hạn chế của người khác nếu restricted_view không phủ mọi toà trước khi xếp hạng."
     },
     {
       "id": "business-performance",

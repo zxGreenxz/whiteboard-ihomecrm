@@ -5,7 +5,7 @@ import { requireAccountWriteReceipt } from '@/lib/accountSettingsWriteReceipt';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useSession } from '@/hooks/useAuth';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
-import { useSaleRoomInventory } from '@/hooks/useSaleRoomInventory';
+import type { useSaleRoomInventory } from '@/hooks/useSaleRoomInventory';
 import { canUse } from '@/lib/permissionPages';
 import { patchSaleRoom, SaleRoomOperationError, type PatchSaleRoomInput, type SaleRoomPatch, type SaleRoomRpcInvoker } from '@/lib/saleRoomOperations';
 import type { RoomChange, RoomField, SheetChanges } from '@/components/sale-phong/roomListSheetDraft';
@@ -58,12 +58,11 @@ const invoke: SaleRoomRpcInvoker = (name, args) => {
   return rpc.call(supabase, name, args);
 };
 /** Rooms use the same CAS writer and durable receipt as QuickBoard/Hermes. */
-export function useSaveRoomListSheet() {
+export function useSaveRoomListSheet(inventory: ReturnType<typeof useSaleRoomInventory>) {
   const cache = useQueryClient();
   const { selectedOrganizationId } = useOrganization();
   const { data: session } = useSession();
   const permissions = useMyPermissions();
-  const inventory = useSaleRoomInventory();
   const context = useRef({ selectedOrganizationId, actor: session?.user.id, permissions, inventory });
   context.current = { selectedOrganizationId, actor: session?.user.id, permissions, inventory };
   return useMutation({

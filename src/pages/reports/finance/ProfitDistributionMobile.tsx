@@ -6,9 +6,8 @@ import {
 } from "lucide-react";
 import { useBuildings } from "@/hooks/useBuildings";
 import { usePersistedState } from "@/hooks/usePersistedState";
-import {
-  useIncomeExpenses, useIncomeExpenseStats, type IncomeExpenseFilters,
-} from "@/hooks/useIncomeExpenses";
+import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
+import { useProfitCashReport } from "@/hooks/useProfitCashReport";
 import { useAccrualMonthReport } from "@/hooks/useAccrualReport";
 import {
   useInvoice, useInvoiceTotalsByIds, useFirstInvoiceDetails, useInvoiceRentPeriods,
@@ -207,10 +206,9 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   });
   const accrual = postLock.accrual;
   // Cash chỉ đọc ở nhánh !accrualMode (đồng bộ desktop) — đừng kéo 2000 dòng khi đang dồn tích.
-  const { data: cash, isLoading: cashLoading, isError: cashError, refetch: retryCash } = useIncomeExpenses(
-    filters, { page: 1, pageSize: LIST_LIMIT }, undefined, { enabled: !accrualMode && scopeReady },
+  const { data: cash, stats, isLoading: cashLoading, isError: cashError, refetch: retryCash } = useProfitCashReport(
+    filters, LIST_LIMIT, !accrualMode && scopeReady,
   );
-  const { data: stats } = useIncomeExpenseStats(filters, { businessResultOnly: pnlOnly });
   const { data: detailInvoice } = useInvoice(detailInvoiceId ?? undefined);
   // Phòng trống / thiếu hoá đơn trong tháng (cột Thu) — cùng hook desktop.
   const { data: vacantNotes, isError: vacantNotesError } = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
@@ -566,8 +564,10 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
 
   // Bộ dò dùng chung (đồng bộ desktop): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm
   // vi + phiếu chờ duyệt quá 30 ngày; chỉ chế độ phân bổ theo kỳ; toà vận hành cho chủ nhà bỏ tiền nhà.
-  const { data: feeRates, isError: feeRatesError } = useFeeConfigMatrix();
-  const { data: landlordRows, isError: landlordError } = useLandlordIhomeProfit(scopeReady ? `${ymStr}-01` : null, scopeReady ? `${ymStr}-01` : null);
+  const checkFees = scopeReady && accrualMode;
+  const { data: feeRates, isError: feeRatesError } = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const checkMonth = checkFees ? `${ymStr}-01` : null;
+  const { data: landlordRows, isError: landlordError } = useLandlordIhomeProfit(checkMonth, checkMonth);
   // Chưa biết toà nào vận hành cho chủ nhà thì chưa dò: thiếu danh sách đó, tiền nhà của toà vận hành bị báo thiếu oan.
   const profitChecks = useMemo(
     () =>

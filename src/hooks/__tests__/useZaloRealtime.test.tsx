@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type StatusCallback = (status: string, err?: Error) => void;
-type Handler = () => void;
+type Handler = (event?: { eventType: string; new: { id: string; organization_id: string } }) => void;
 
 const harness = vi.hoisted(() => {
   const channels: Array<{
@@ -18,6 +18,7 @@ const harness = vi.hoisted(() => {
   }> = [];
   return {
     channels,
+    from: vi.fn(),
     org: { id: "org-a" } as { id: string } | null,
     channelFactory: vi.fn((topic: string) => {
       const channel = {
@@ -43,13 +44,14 @@ const harness = vi.hoisted(() => {
 });
 
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { channel: harness.channelFactory, removeChannel: harness.removeChannel },
+  supabase: { from: harness.from, channel: harness.channelFactory, removeChannel: harness.removeChannel },
 }));
 vi.mock("@/contexts/OrganizationContext", () => ({
   useOrganization: () => ({ organization: harness.org }),
 }));
 
-import { QK, useZaloRealtime, ZALO_REALTIME_DEBOUNCE_MS, ZALO_REALTIME_MAX_WAIT_MS } from "@/hooks/useZaloChat";
+import { CONV_COLS, mapConv, QK, useZaloConversations, useZaloRealtime, ZALO_REALTIME_DEBOUNCE_MS, ZALO_REALTIME_MAX_WAIT_MS } from "@/hooks/useZaloChat";
+import type { ZaloConversation } from "@/components/chat-zalo/types";
 import { __resetChannelHealthForTest } from "@/lib/realtime/channelHealth";
 
 function setVisibility(state: "visible" | "hidden") {
@@ -66,6 +68,7 @@ describe("useZaloRealtime", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-21T08:00:00Z"));
     harness.channels.length = 0;
+    harness.from.mockReset();
     harness.channelFactory.mockClear();
     harness.removeChannel.mockClear();
     harness.org = { id: "org-a" };
@@ -91,6 +94,159 @@ describe("useZaloRealtime", () => {
     channel.bindings.find((b) => b.table === table)!.handler();
   };
   const keys = () => invalidate.mock.calls.map(([f]) => (f as { queryKey: unknown[] }).queryKey);
+
+  const convKey = [...QK.conversations, "org-a"];
+  const update = (id: string, eventType = "UPDATE") => {
+    kenh("zalo-convs-")[0].bindings[0].handler({ eventType, new: { id, organization_id: "org-a" } });
+  };
+  const cached = () => qc.getQueryData<ZaloConversation[]>(convKey)!;
+  const setupInbox = (count = 5000) => {
+    const rows = Array.from({ length: count }, (_, index) => ({
+      id: String(index).padStart(5, "0"), account_id: "nick", peer_name: "Nhóm",
+      thread_type: "group", is_pinned: index === 0, last_message_at: "2026-10-21T07:00:00Z",
+    }));
+    qc.setDefaultOptions({ queries: { staleTime: Infinity } });
+    qc.setQueryData(convKey, rows.map(mapConv));
+    const query = {
+      select: vi.fn(() => query), eq: vi.fn(() => query), order: vi.fn(() => query),
+      in: vi.fn(async (_column: string, ids: string[]) => ({ data: rows.filter(row => ids.includes(row.id)), error: null })),
+      range: vi.fn(async (start: number) => ({ data: start === 0 ? rows.slice(0, 2) : [], error: null })),
+    };
+    harness.from.mockReturnValue(query);
+    const hint = { current: null };
+    const { unmount, rerender } = renderHook((access: string) => {
+      const inbox = useZaloConversations(hint);
+      useZaloRealtime(undefined, hint, access);
+      return inbox;
+    }, { wrapper, initialProps: 'view:nick' });
+    return { rows, query, unmount, rerender };
+  };
+
+  it("mất A không có DELETE, cập nhật B rồi im lặng vẫn đối soát đúng một lần trong một phút", async () => {
+    const { rows, query, unmount } = setupInbox(3);
+    rows.shift();
+    update("00001");
+    await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
+    expect(cached()).toHaveLength(3);
+    expect(query.in).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(30_000);
+    update("00002");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(cached().map(row => row.id)).toEqual(["00001","00002"]);
+    expect(query.range).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(query.range).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
+  it.each(["revoked:nick", "view:nick-2"])("đổi quyền hoặc tài khoản buộc tải đủ và huỷ hẹn cũ (%s)", async access => {
+    const { rows, query, rerender, unmount } = setupInbox(3);
+    update("00001");
+    await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
+    rows.shift();
+    rerender(access);
+    await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
+    expect(cached().map(row => row.id)).toEqual(["00001","00002"]);
+    expect(keys()).toContainEqual([...QK.accounts, "org-a"]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(query.range).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
+  it("huỷ hẹn khi rời hộp thư và đánh dấu cache cần làm mới", async () => {
+    const { query, unmount } = setupInbox(3);
+    update("00001");
+    await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
+    unmount();
+    expect(qc.getQueryState(convKey)?.isInvalidated).toBe(true);
+    const calls = invalidate.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(invalidate.mock.calls).toHaveLength(calls);
+    expect(query.range).not.toHaveBeenCalled();
+  });
+
+  it("phản hồi từng dòng về sau khi rời hộp thư không đánh dấu cả danh sách là mới", async () => {
+    const { rows, query, unmount } = setupInbox(3);
+    const initial = qc.getQueryState(convKey)?.dataUpdatedAt;
+    let finish!: () => void;
+    query.in.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return { data: [{ ...rows[1], peer_name: "Phản hồi muộn" }], error: null };
+    });
+    update("00001");
+    await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
+    expect(qc.getQueryState(convKey)?.fetchStatus).toBe("fetching");
+    unmount();
+    finish();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(qc.getQueryState(convKey)).toMatchObject({ isInvalidated: true, fetchStatus: "idle", dataUpdatedAt: initial });
+    expect(cached()[1].name).toBe("Nhóm");
+    expect(query.range).not.toHaveBeenCalled();
+  });
+
+  it("20 cập nhật cùng hội thoại chỉ tải một dòng qua RLS, giữ ghim, đồng hạng và dữ liệu lọc", async () => {
+    const { rows, query, unmount } = setupInbox();
+    Object.assign(rows[4999], { last_message_at: "2026-10-21T08:00:00Z", profile_room: "P.305",
+      peer_phone: "123", label_ids: [7], is_sale_partner: true, unread_count: 5 });
+    for (let n = 0; n < 20; n++) update("04999");
+    await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
+    expect(harness.from).toHaveBeenCalledTimes(1);
+    expect(harness.from).toHaveBeenCalledWith("zalo_conversations");
+    expect(query.select).toHaveBeenCalledWith(CONV_COLS);
+    expect(query.eq).toHaveBeenCalledWith("organization_id", "org-a");
+    expect(query.in).toHaveBeenCalledWith("id", ["04999"]);
+    expect(query.range).not.toHaveBeenCalled();
+    expect(cached()).toHaveLength(5000);
+    expect(cached().slice(0,4).map(c => c.id)).toEqual(["00000","04999","00001","00002"]);
+    expect(cached()[1]).toMatchObject({ profile: { room: "P.305" }, phone: "123", labelIds: [7],
+      accountId: "nick", isSalePartner: true, unread: 5 });
+    rows[0].is_pinned = false;
+    rows[4999].is_pinned = true;
+    update("04999"); update("00000");
+    await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
+    expect(query.in).toHaveBeenLastCalledWith("id", ["04999","00000"]);
+    expect(cached().slice(0,3).map(c => c.id)).toEqual(["04999","00000","00001"]);
+    // Không rò ID sang lần tải thủ công.
+    await qc.invalidateQueries({ queryKey: convKey, exact: true });
+    expect(query.range).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
+  it.each(["mất quyền", "đổi tài khoản", "tin lùi mốc", "đổi cửa sổ", "thêm mới", "đồng bộ nhiều", "quá một phút"])(
+    "đọc lại đầy đủ khi %s", async reason => {
+      const { rows, query, unmount } = setupInbox();
+      if (reason === "mất quyền") rows.pop();
+      if (reason === "đổi tài khoản") rows[4999].account_id = "nick-2";
+      if (reason === "tin lùi mốc") rows[4999].last_message_at = "2026-10-21T06:00:00Z";
+      if (reason === "quá một phút") await vi.advanceTimersByTimeAsync(60_000);
+      if (reason === "đồng bộ nhiều") rows.slice(0, 51).forEach(row => update(row.id));
+      update(reason === "đổi cửa sổ" ? "05001" : "04999", reason === "thêm mới" ? "INSERT" : "UPDATE");
+      await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
+      expect(query.range).toHaveBeenCalledTimes(2);
+      expect(cached().map(row => row.id)).toEqual(["00000","00001"]);
+      unmount();
+    },
+  );
+
+  it("bắt kịp sự kiện đến giữa lúc tải mà không huỷ phân trang đang chạy", async () => {
+    const { rows, query, unmount } = setupInbox(3);
+    let finish!: () => void;
+    query.in.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return { data: [rows[0]], error: null };
+    });
+    update("00000");
+    await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
+    rows[1].peer_name = "Tên vừa đổi";
+    update("00001");
+    await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
+    expect(query.range).not.toHaveBeenCalled();
+    finish();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(query.range).toHaveBeenCalledTimes(2);
+    expect(cached()[1].name).toBe("Tên vừa đổi");
+    unmount();
+  });
 
   it("mở zalo-convs-<org> (3 bảng, lọc org) và zalo-msg-<hội thoại>", () => {
     const { unmount } = renderHook(() => useZaloRealtime("conv-1"), { wrapper });

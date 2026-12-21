@@ -4,10 +4,6 @@ import { Wallet, Lock, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import CashbookReopenAction from './CashbookReopenAction';
 import { type AccountWithBalance } from "@/hooks/useAccounts";
-import {
-  useMyCashbookAccessV2,
-  useCashbookVisibilityV2,
-} from "@/hooks/income-expenses/financeV2Mutations";
 
 interface Props {
   rows: AccountWithBalance[];
@@ -32,17 +28,6 @@ export function CashbookListMobile({
   onClose,
   onReopen,
 }: Props) {
-  // §12.6/§1810: binding KNOWER = biết sổ, KHÔNG thấy tồn quỹ (parity desktop).
-  const { data: myAccess } = useMyCashbookAccessV2();
-  const knowerBooks = new Set(
-    (myAccess ?? [])
-      .filter((a) => a.possession_kind === "KNOWER")
-      .map((a) => a.cashbook_id),
-  );
-  // Cờ server per-sổ (parity desktop): sổ KHÔNG binding → "—" + ẩn icon;
-  // RPC lỗi → null → giữ hành vi cũ (chỉ mask KNOWER).
-  const { data: visibility } = useCashbookVisibilityV2();
-  const visById = new Map((visibility ?? []).map((f) => [f.cashbook_id, f]));
   if (isLoading) {
     return (
       <div className="px-3 py-3 space-y-2.5">
@@ -70,12 +55,9 @@ export function CashbookListMobile({
       {rows.map((acc) => {
         const isLocked = !!acc.lock_date;
         const balanceNeg = Number(acc.current_amount) < 0;
-        const vis = visById.get(acc.id);
-        const balanceMasked = vis
-          ? !vis.balance_visible
-          : knowerBooks.has(acc.id);
-        const canManage = vis ? vis.can_manage : true;
-        const canDelete = vis ? vis.can_delete : true;
+        const balanceMasked = !acc.balance_visible;
+        const canManage = acc.can_manage === true;
+        const canDelete = acc.can_delete === true;
 
         return (
           <li key={acc.id}>

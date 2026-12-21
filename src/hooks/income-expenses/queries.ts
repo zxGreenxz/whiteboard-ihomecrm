@@ -8,7 +8,7 @@ import { monthToStartDate, monthToEndDate } from "@/lib/monthPeriod";
 import { getAllIeTypesCached, type IeTypeLite } from "@/lib/ieTypesCache";
 import { AMOUNT_SEARCH_TOLERANCE } from "@/lib/roomCodeSearch";
 import { fetchAllRows } from "@/lib/supabaseFetchAll";
-import { hydrateReservationCreators, type CreatorVoucher } from "./reservationCreators";
+import { hydrateReservationCreators } from "./reservationCreators";
 import { hydrateIncomeExpenseSupplements } from './supplements';
 import type {
   IncomeExpenseFilters,
@@ -246,18 +246,38 @@ const applyLayerFilters = (query: any, filters: IncomeExpenseFilters) => {
   return query;
 };
 
+// Cả ba nguồn chỉ cần đầu phiếu trên trang hiện tại. RPC chi tiết vẫn kiểm
+// snapshot và quyền. Lỗi ở bất kỳ nguồn nào đều phải làm truy vấn thất bại.
+async function hydrateVoucherPage(rows: IncomeExpenseWithRelations[]) {
+  if (!rows.length) return [];
+  const [details, creators, supplements] = await Promise.all([
+    enrichIncomeExpenseDetails(rows),
+    hydrateReservationCreators(rows),
+    hydrateIncomeExpenseSupplements(rows),
+  ]);
+  // Cả ba hàm đều map theo thứ tự đầu vào.
+  return details.map((row, index) => ({
+    ...row,
+    // Giữ tên hợp lệ từ chi tiết. Phiếu cọc cũ có thể lưu tên rỗng hoặc toàn dấu cách.
+    creator_name: row.creator_name?.trim() ? row.creator_name : creators[index]!.creator_name,
+    supplements: supplements[index]!.supplements,
+  }));
+}
+
 // — queryKey/queryFn 1 nguồn duy nhất, prefetch lệch key là vô dụng.
 export const incomeExpensesListQuery = (
   filters: IncomeExpenseFilters,
   pagination: { page: number; pageSize: number },
   searchQuery?: string,
   organizationId?: string,
+  report?: "top-expenses",
 ) => ({
     gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5' hay bị GC trước khi bấm)
     queryKey: [
       "income-expenses",
       "list",
       ...(organizationId ? [organizationId] : []),
+      ...(report ? [report] : []),
       filters.building_id,
       filters.building_ids,
       filters.room_id,
@@ -286,6 +306,7 @@ export const incomeExpensesListQuery = (
       data: IncomeExpenseWithRelations[];
       totalCount: number;
     }> => {
+      if (report && !organizationId) throw new Error("Chưa chọn tổ chức.");
       const hasSearch = searchQuery && searchQuery.trim().length > 0;
 
       // Lọc theo hạng mục item + kỳ áp dụng (nếu có).
@@ -388,12 +409,13 @@ export const incomeExpensesListQuery = (
         // Bỏ ký tự phá cú pháp or() của PostgREST (dấu phẩy / ngoặc).
         const q = searchQuery!.trim().replace(/[,()]/g, " ").replace(/\s+/g, " ").trim();
         if (q) {
-          const { data: tenantRows } = await supabase
+          const { data: tenantRows, error: tenantError } = await supabase
             .from("tenants")
             .select("id")
             .ilike("full_name", `%${q}%`)
             .limit(200);
-          const tenantIds = (tenantRows || []).map((t: any) => t.id);
+          if (tenantError) throw tenantError;
+          const tenantIds = financialReadRows(tenantRows).map((t) => t.id);
           const ors = [`name.ilike.%${q}%`, `code.ilike.%${q}%`];
           if (tenantIds.length > 0) {
             ors.push(`tenant_id.in.(${tenantIds.join(",")})`);
@@ -402,6 +424,14 @@ export const incomeExpensesListQuery = (
         }
       }
 
+      // hermes-parity:begin finance-top-expenses
+      // Xếp trên cả kỳ dưới RLS trước khi cắt trang. Khi bằng tiền và ngày,
+      // Hermes dùng id tăng dần, danh sách Thu chi giữ id giảm dần như cũ.
+      if (report === "top-expenses") query = query.order("total_amount", { ascending: false });
+      query = query.order("voucher_date", { ascending: false })
+        .order("id", { ascending: report === "top-expenses" });
+      // hermes-parity:end finance-top-expenses
+
       // Server-side pagination LUÔN áp dụng (kể cả khi search).
       {
         const from = (pagination.page - 1) * pagination.pageSize;
@@ -409,23 +439,19 @@ export const incomeExpensesListQuery = (
         query = query.range(from, to);
       }
 
-      // Order by voucher_date desc
-      query = query.order("voucher_date", { ascending: false }).order("id", { ascending: false });
-
       const { data: vouchers, error, count } = await query;
 
       if (error) {
         throw error;
       }
 
-      financialReadRows(vouchers);
-      if (vouchers.length === 0) {
+      const selectedRows = financialReadRows(vouchers);
+      if (selectedRows.length === 0) {
         return { data: [], totalCount: count || 0 };
       }
 
       // Map vouchers to IncomeExpenseWithRelations
-      const namedVouchers = await hydrateReservationCreators(vouchers as unknown as CreatorVoucher[]);
-      const mapped: IncomeExpenseWithRelations[] = (namedVouchers as any[]).map(
+      const mapped: IncomeExpenseWithRelations[] = selectedRows.map(
         (v: any) => {
           const row: IncomeExpenseWithRelations = {
           id: v.id,
@@ -501,7 +527,7 @@ export const incomeExpensesListQuery = (
 
       // Search đã áp dụng server-side ở trên — count là tổng khớp thật.
       return {
-        data: await hydrateIncomeExpenseSupplements(await enrichIncomeExpenseDetails(mapped)),
+        data: report ? await enrichIncomeExpenseDetails(mapped) : await hydrateVoucherPage(mapped),
         totalCount: count || 0,
       };
     },
@@ -519,10 +545,10 @@ export const useIncomeExpenses = (
   filters: IncomeExpenseFilters,
   pagination: { page: number; pageSize: number },
   searchQuery?: string,
-  options?: { enabled?: boolean; keepPreviousData?: boolean; inlineErrors?: boolean }
+  options?: { enabled?: boolean; keepPreviousData?: boolean; inlineErrors?: boolean; organizationId?: string; report?: "top-expenses" }
 ) => {
   return useQuery({
-    ...incomeExpensesListQuery(filters, pagination, searchQuery),
+    ...incomeExpensesListQuery(filters, pagination, searchQuery, options?.organizationId, options?.report),
     meta: options?.inlineErrors ? { errorDisplay: "inline", label: "phiếu thu chi" } : undefined,
     enabled: options?.enabled ?? true,
     placeholderData: options?.keepPreviousData ? keepPreviousData : undefined,
@@ -693,11 +719,12 @@ export const incomeExpenseStatsQuery = (
 // dưới nhãn kỳ mới).
 export const useIncomeExpenseStats = (
   filters: IncomeExpenseFilters,
-  opts?: { businessResultOnly?: boolean; keepPreviousData?: boolean; inlineErrors?: boolean }
+  opts?: { enabled?: boolean; businessResultOnly?: boolean; keepPreviousData?: boolean; inlineErrors?: boolean }
 ) => {
   const businessResultOnly = opts?.businessResultOnly ?? false;
   return useQuery({
     ...incomeExpenseStatsQuery(filters, businessResultOnly),
+    enabled: opts?.enabled ?? true,
     meta: opts?.inlineErrors ? { errorDisplay: "inline", label: "thống kê thu chi" } : undefined,
     placeholderData: opts?.keepPreviousData ? keepPreviousData : undefined,
   });
@@ -786,7 +813,10 @@ export const useIncomeExpenseBatches = (
       };
 
       // 1. Lấy batches (kèm filter type nếu có)
-      const batches = await fetchAllRows<any>(
+      type BatchHeader = Pick<IncomeExpenseBatchSummary,
+        "id" | "organization_id" | "user_id" | "name" | "type" | "payer_name" | "attachments" | "notes" | "created_at"
+      >;
+      const allBatches = await fetchAllRows<BatchHeader>(
         (from, to) => {
           let batchQuery = supabase
             .from("income_expense_batches")
@@ -799,14 +829,19 @@ export const useIncomeExpenseBatches = (
         },
         { label: "ie-batches" }
       );
-      if (batches === null) {
+      if (allBatches === null) {
         throw new Error("useIncomeExpenseBatches: lỗi tải danh sách phiếu tổng");
       }
+      // Tìm theo tên/người nộp của phiếu tổng trước khi đọc liên kết phiếu con.
+      const q = searchQuery?.trim().toLowerCase();
+      const batches = q
+        ? allBatches.filter((b) => b.name.toLowerCase().includes(q) || b.payer_name?.toLowerCase().includes(q))
+        : allBatches;
       if (batches.length === 0) {
         return { data: [], totalCount: 0 };
       }
 
-      const batchIds = (batches as any[]).map((b: any) => b.id);
+      const batchIds = batches.map((b) => b.id);
 
       // 2. Lấy junction rows — chunk theo batch_id, và fetchAllRows từng chunk
       //    vì 100 batch vẫn có thể chứa >1000 link.
@@ -834,7 +869,7 @@ export const useIncomeExpenseBatches = (
         links.push(...chunk);
       }
 
-      const voucherIds = links.map((l) => l.income_expense_id);
+      const voucherIds = [...new Set(links.map((l) => l.income_expense_id))];
       if (voucherIds.length === 0) {
         // Có batch nhưng không có voucher con → không hiển thị
         return { data: [], totalCount: 0 };
@@ -900,10 +935,9 @@ export const useIncomeExpenseBatches = (
 
       // 5. Map vouchers → IncomeExpenseWithRelations
       const voucherMap = new Map<string, IncomeExpenseWithRelations>();
-      for (const v of await hydrateIncomeExpenseSupplements(await hydrateReservationCreators(vouchers))) {
+      for (const v of vouchers) {
         voucherMap.set(v.id, {
           id: v.id,
-          supplements: v.supplements,
           user_id: v.user_id,
           maker_user_id: v.maker_user_id ?? null,
           organization_id: v.organization_id ?? null,
@@ -962,8 +996,6 @@ export const useIncomeExpenseBatches = (
         });
       }
 
-      for (const detail of await enrichIncomeExpenseDetails([...voucherMap.values()])) voucherMap.set(detail.id, detail);
-
       // 6. Group voucherIds theo batch
       const voucherIdsByBatch = new Map<string, string[]>();
       for (const link of links) {
@@ -973,9 +1005,15 @@ export const useIncomeExpenseBatches = (
         voucherIdsByBatch.get(link.batch_id)!.push(link.income_expense_id);
       }
 
-      // 7. Build BatchSummary[] từ batches + vouchers
-      const summaries: IncomeExpenseBatchSummary[] = [];
-      for (const b of batches as any[]) {
+      // 7. Lọc ở mức phiếu tổng bằng đầu phiếu. Đếm và phân trang SAU bước này.
+      const matched: {
+        b: BatchHeader;
+        vIds: string[];
+        childVouchers: IncomeExpenseWithRelations[];
+        allCancelled: boolean;
+        hasApproved: boolean;
+      }[] = [];
+      for (const b of batches) {
         const vIds = voucherIdsByBatch.get(b.id) ?? [];
         const childVouchers = vIds
           .map((id) => voucherMap.get(id))
@@ -983,21 +1021,12 @@ export const useIncomeExpenseBatches = (
 
         if (childVouchers.length === 0) continue; // batch không có voucher hợp lệ sau filter → bỏ
 
-        const total = childVouchers.reduce(
-          (sum, v) => sum + (v.approval_status === "CANCELLED" ? 0 : v.total_amount),
-          0
-        );
-        const buildings = Array.from(
-          new Set(childVouchers.map((v) => v.building_name).filter(Boolean))
-        );
         const allCancelled = childVouchers.every(
           (v) => v.approval_status === "CANCELLED"
         );
         const hasApproved = childVouchers.some(
           (v) => v.approval_status === "APPROVED"
         );
-
-        const first = childVouchers[0];
 
         // Apply approval_status filter ở mức batch
         if (filters.approval_status === "APPROVED" && !hasApproved) continue;
@@ -1012,8 +1041,26 @@ export const useIncomeExpenseBatches = (
         if (filters.approval_status === "CANCELLED" && !allCancelled) continue;
         // ALL_ACTIVE = Đã ghi nhận + Nháp: ẩn batch đã huỷ hoàn toàn
         if (filters.approval_status === "ALL_ACTIVE" && allCancelled) continue;
+        matched.push({ b, vIds, childVouchers, allCancelled, hasApproved });
+      }
 
-        summaries.push({
+      // 8. Chỉ tra tên, chi tiết và chứng từ bổ sung của trang đang xem.
+      const from = (pagination.page - 1) * pagination.pageSize;
+      const page = matched.slice(from, from + pagination.pageSize);
+      const uniqueRows = new Set(page.flatMap((batch) => batch.childVouchers));
+      const details = await hydrateVoucherPage([...uniqueRows]);
+      const byId = new Map(details.map((row) => [row.id, row]));
+      const summaries = page.map(({ b, vIds, childVouchers: headers, allCancelled, hasApproved }) => {
+        const childVouchers = headers.map((row) => byId.get(row.id)!);
+        const first = childVouchers[0]!;
+        const total = childVouchers.reduce(
+          (sum, v) => sum + (v.approval_status === "CANCELLED" ? 0 : v.total_amount),
+          0
+        );
+        const buildings = Array.from(
+          new Set(childVouchers.map((v) => v.building_name).filter(Boolean))
+        );
+        return {
           id: b.id,
           organization_id: b.organization_id ?? null,
           voucher_ids: vIds,
@@ -1035,26 +1082,10 @@ export const useIncomeExpenseBatches = (
           building_names: buildings,
           has_approved: hasApproved,
           all_cancelled: allCancelled,
-        });
-      }
+        };
+      });
 
-      // 8. Search client-side trên name + payer_name
-      let filtered = summaries;
-      if (searchQuery && searchQuery.trim().length > 0) {
-        const q = searchQuery.trim().toLowerCase();
-        filtered = summaries.filter(
-          (s) =>
-            s.name.toLowerCase().includes(q) ||
-            (s.payer_name && s.payer_name.toLowerCase().includes(q))
-        );
-      }
-
-      // 9. Pagination
-      const totalCount = filtered.length;
-      const from = (pagination.page - 1) * pagination.pageSize;
-      const paginated = filtered.slice(from, from + pagination.pageSize);
-
-      return { data: paginated, totalCount };
+      return { data: summaries, totalCount: matched.length };
     },
   });
 };

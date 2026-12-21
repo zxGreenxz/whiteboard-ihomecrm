@@ -19,7 +19,6 @@ import {
   useCashbookClosingDeepLink,
   useCashbookClosings,
 } from "@/hooks/useCashbookClosing";
-import { useCashbookVisibilityV2 } from "@/hooks/income-expenses/financeV2Mutations";
 import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
 
 const compact = (n: number) => {
@@ -97,14 +96,6 @@ export default function CashbooksMobilePage() {
   const {data:closingData} = closingsQuery;
   const pendingForMe = (closingData?.pending ?? []).filter((p) => p.is_mine_to_confirm).length;
 
-  // Cờ server per-sổ (parity desktop): RPC lỗi → null → giữ hành vi cũ (cho hiện).
-  const visibilityQuery = useCashbookVisibilityV2();
-  const {data:visibility} = visibilityQuery;
-  const visById = useMemo(
-    () => new Map((visibility ?? []).map((v) => [v.cashbook_id, v])),
-    [visibility],
-  );
-
   // M1 (thống nhất tài chính 04/07): tách sổ TIỀN THẬT vs sổ THEO DÕI (ảo).
   // TỔNG TỒN QUỸ chỉ cộng sổ thật — sổ bút toán (CỌC, Cấn trừ, Thối, Làm tròn)
   // không phải tiền trong két, cộng vào chỉ gây nhiễu.
@@ -131,8 +122,7 @@ export default function CashbooksMobilePage() {
     [closingData, detail],
   );
 
-  const detailVis = detail ? visById.get(detail.id) : undefined;
-  const detailCanManage = !visibilityQuery.isError && !!detailVis?.can_manage;
+  const detailCanManage = !accountsQuery.isError && funds.find((f) => f.id === detail?.id)?.can_manage === true;
   const detailCanClose = !!detail && detailCanManage && !detail.lock_date;
 
   return (
@@ -187,7 +177,7 @@ export default function CashbooksMobilePage() {
               </button>
             )}
 
-            <QueryRegion label="danh sách và số dư sổ quỹ" queries={[accountsQuery,visibilityQuery]} skeleton="list" rows={4}>
+            <QueryRegion label="danh sách và số dư sổ quỹ" queries={[accountsQuery]} skeleton="list" rows={4}>
             <div className="iestats">
               <div className="iestat">
                 <span className="iestat-l"><Wallet />SỐ SỔ QUỸ</span>

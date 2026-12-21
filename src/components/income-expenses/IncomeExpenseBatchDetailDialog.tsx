@@ -28,7 +28,7 @@ import type {
   IncomeExpenseWithRelations,
 } from '@/hooks/useIncomeExpenses';
 import { useUpdateBatchAccount } from '@/hooks/useIncomeExpenses';
-import { useVoucherCancelEligibility } from '@/hooks/income-expenses/useVoucherActions';
+import { useVoucherCancelEligibility, type VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
 import { useAccounts } from '@/hooks/useAccounts';
 import { format } from 'date-fns';
 import { formatPeriod } from '@/lib/monthPeriod';
@@ -54,7 +54,7 @@ interface Props {
   /** Mở form sửa cho 1 phiếu con trong đợt (Super Admin). */
   onEditVoucher?: (voucher: IncomeExpenseWithRelations) => void;
   /** Huỷ 1 phiếu con riêng lẻ (khác với huỷ cả đợt). */
-  onCancelVoucher?: (voucherId: string, type?: string | null) => void;
+  onCancelVoucher?: VoucherActions["cancel"];
   /** Duyệt 1 phiếu con (nếu còn nháp). */
   onApproveVoucher?: (voucher: IncomeExpenseWithRelations) => void;
 }
@@ -469,11 +469,12 @@ function IncomeExpenseBatchDetailContent({
             : undefined
         }
         onCancel={
-          onCancelVoucher
-            ? (id) => {
+          onCancelVoucher && !(childVoucher?.type === "INCOME" ? childCancel.checkingIncome : childCancel.checkingFlex)
+            ? (id, _type, row) => {
+                if (!childVoucher || !row || row.id !== id || childVoucher.id !== id ||
+                    row.organization_id !== childVoucher.organization_id || row.type !== childVoucher.type) return;
                 setChildVoucher(null);
-                // Cả đợt cùng một loại — lấy thẳng từ batch, khỏi tra ngược.
-                onCancelVoucher(id, batch.type);
+                onCancelVoucher(id, row.type, row, childCancel);
               }
             : undefined
         }

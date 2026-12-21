@@ -26,7 +26,8 @@ import {
   KHOA_ROLLOUT_LUONG,
   KHOA_ROLLOUT_MANG,
 } from '../featureFlags';
-import { chotToChuc, type DomainTool } from './registry';
+import type { DomainTool } from './registry';
+import { chotToChuc } from './organizationScope';
 
 const dt = <T,>(t: DomainTool<T>): DomainTool<T> => t;
 

@@ -1,3 +1,4 @@
+import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
 // =============================================================
 // Prefetch trang danh sách nặng (Hoá đơn / Thu chi / Hợp đồng / Công việc)
 // khi người dùng đứng ở màn chính — vào trang là bảng + ô thống kê hiện NGAY
@@ -155,10 +156,16 @@ function prefetchIncomeExpenses(qc: QueryClient) {
     amount_target: parsed.amountTarget,
     room_ids: parsed.roomIds ?? filters.room_ids,
   };
-  const pageSize = mb ? MOBILE_FIRST_PAGE_SIZE : DESKTOP_PAGE_SIZE;
-  qc.prefetchQuery(
-    incomeExpensesListQuery(effective, { page: 1, pageSize }, parsed.text),
+  const viewMode = readPersisted<string>(
+    mb ? "flt:income-expense-mb:viewMode" : "flt:income-expense:viewMode",
+    "individual",
   );
+  if (viewMode === "individual") {
+    const pageSize = mb ? MOBILE_FIRST_PAGE_SIZE : DESKTOP_PAGE_SIZE;
+    qc.prefetchQuery(
+      incomeExpensesListQuery(effective, { page: 1, pageSize }, parsed.text),
+    );
+  }
   qc.prefetchQuery(incomeExpenseStatsQuery(effective, false));
 }
 
@@ -326,7 +333,7 @@ export function quyenTrongCache(qc: QueryClient): PermsLike | undefined {
  * mở (mất phần tiết kiệm), còn đoán bừa là có quyền thì lại đúng lỗi vừa sửa.
  */
 export function prefetchDomainTuHub(qc: QueryClient, domain: PrefetchDomain) {
-  if (!duocXemDomain(quyenTrongCache(qc), domain)) return;
+  if (!allowBackgroundPrefetch() || !duocXemDomain(quyenTrongCache(qc), domain)) return;
   prefetchDomain(qc, domain);
 }
 
@@ -346,9 +353,14 @@ export function prefetchHeavyPages(
     duocXemDomain(perms, domain),
   );
 
+  const timers: ReturnType<typeof setTimeout>[] = [];
   const gapMs = isPhoneViewport() ? 900 : 0;
   domains.forEach((d, i) => {
-    if (gapMs) setTimeout(() => prefetchDomain(qc, d), i * gapMs);
-    else prefetchDomain(qc, d);
+    const warm = () => {
+      if (allowBackgroundPrefetch()) prefetchDomain(qc, d);
+    };
+    if (gapMs) timers.push(setTimeout(warm, i * gapMs));
+    else warm();
   });
+  return () => timers.forEach(clearTimeout);
 }

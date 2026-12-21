@@ -97,7 +97,20 @@ describe("subscribeNetworkCenterRealtime", () => {
     expect(handler, `không nghe ${table}`).toBeTypeOf("function");
     handler!(payload);
   };
-  const keys = () => invalidateQueries.mock.calls.map(([f]) => (f as { queryKey: unknown[] }).queryKey);
+  const candidates = [
+    FLEET,
+    networkCenterQueryKeys.fleet("actor-b", ["org-a"]),
+    networkCenterQueryKeys.fleet("actor-a", ["org-b"]),
+    ...["building-a", "building-b", "building-z"].flatMap(id => [
+      networkCenterQueryKeys.building("actor-a", "org-a", id),
+      networkCenterQueryKeys.aruba("actor-a", "org-a", id),
+      networkCenterQueryKeys.h196a("actor-a", "org-a", id),
+      networkCenterQueryKeys.building("actor-a", "org-b", id),
+    ]),
+  ];
+  const keys = () => candidates.filter(queryKey =>
+    invalidateQueries.mock.calls.some(([filter]) => filter.predicate({ queryKey })),
+  );
 
   it("mở MỘT kênh network-center-<actor>, nghe đúng 4 bảng — không có nhịp tim worker", () => {
     const stop = open();
@@ -124,7 +137,27 @@ describe("subscribeNetworkCenterRealtime", () => {
       networkCenterQueryKeys.building("actor-a", "org-a", "building-b"),
       networkCenterQueryKeys.aruba("actor-a", "org-a", "building-b"),
     ]);
-    expect(invalidateQueries.mock.calls.every(([f]) => (f as { exact?: boolean }).exact === true)).toBe(true);
+    expect(invalidateQueries).toHaveBeenCalledTimes(1);
+    expect(invalidateQueries.mock.calls[0][0].queryKey).toEqual(networkCenterQueryKeys.user("actor-a"));
+    stop();
+  });
+
+  it("40 event của 20 toà chỉ duyệt một lần, vẫn đủ 41 khoá chính xác", () => {
+    const stop = open();
+    const ids = Array.from({ length: 20 }, (_, i) => "building-" + i);
+    for (const building_id of ids) {
+      fire("network_device_current", { new: { building_id } });
+      fire("network_interface_current", { new: { building_id } });
+    }
+    vi.advanceTimersByTime(NETWORK_CENTER_REALTIME_DEBOUNCE_MS);
+    expect(invalidateQueries).toHaveBeenCalledTimes(1);
+    const filter = invalidateQueries.mock.calls[0][0];
+    expect(filter.predicate({ queryKey: FLEET })).toBe(true);
+    for (const id of ids) {
+      for (const key of ["building", "aruba", "h196a"] as const) {
+        expect(filter.predicate({ queryKey: networkCenterQueryKeys[key]("actor-a", "org-a", id) })).toBe(key !== "h196a");
+      }
+    }
     stop();
   });
 
