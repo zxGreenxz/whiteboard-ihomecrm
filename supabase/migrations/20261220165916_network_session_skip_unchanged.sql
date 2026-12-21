@@ -33,6 +33,13 @@ $set$;
        OR public.network_client_sessions.hostname IS DISTINCT FROM EXCLUDED.hostname
        OR public.network_client_sessions.connection_type IS DISTINCT FROM EXCLUDED.connection_type
        OR NOT (public.network_client_sessions.address_history @> EXCLUDED.address_history)
+       -- Nếu một gói chứa khoá trùng, giữ nhánh UPDATE gốc để PostgreSQL
+       -- vẫn từ chối cả gói (21000), kể cả khi CTE current bỏ qua mẫu cũ.
+       OR EXISTS (
+         SELECT 1 FROM valid AS batch
+         GROUP BY batch.organization_id, batch.building_id, batch."sessionKey"
+         HAVING count(*) > 1
+       )
 $guard$;
 BEGIN
   IF strpos(v_def, v_set || v_guard || v_tail) > 0 THEN
