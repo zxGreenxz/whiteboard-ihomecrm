@@ -830,18 +830,18 @@
       "file": "20261125034429_sale_phong_theo_cong_ty.sql",
       "sha256": "216eecfdbc7e89df8e358a64cfa715c8efc572049107331111cb5c3d7a05b2e0",
       "expectedSqlState": "55000",
-      "expectedMessage": "public.get_sale_room_inventory_v1(uuid,uuid,uuid) KHÁC thân đã rà (md5 956083b0b2d245b923c6255ad31acd3f) — DỪNG, đối chiếu thân đang chạy",
+      "expectedMessage": "public.get_public_available_rooms(text) KHÁC thân đã rà (md5 82cc6bfe7e952c6b1fb53f362e466179) — DỪNG, đối chiếu thân đang chạy",
       "appliedEvidencePath": "docs/generated/schema-change-evidence/20261125034429_sale_phong_theo_cong_ty.json",
       "supersededBy": {
-        "file": "20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.sql",
-        "sha256": "aa8a0e414362ac56c5b34fac57220f5bb2da7e72955c39f5664215157a9abdcd",
-        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261125165113_coc_thu_chi_chan_0d_va_khoi_da_coc_tren_dot_giu_cho.json"
+        "file": "20261221022531_anh_phong_trong_phi_hoa_hong.sql",
+        "sha256": "153b2973ee96d7a6055c6735dda42ad0726ef683fa61ab0d61e673d1a1ed9ca7",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261221022531_anh_phong_trong_phi_hoa_hong.json"
       },
-      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/502",
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/50718210285/job/156504382263",
       "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
-      "why": "File 034429 (Sale phòng đợt 2, #494, áp production 25/11 15:51Z) thay thân get_sale_room_inventory_v1 và get_my_available_rooms(uuid) và ghim md5 thân production trước nó (hoặc thân của chính file) trong khối tiền kiểm. Sau nó hai migration đã áp production vá tiếp chính hai thân đó: 133852 (#499 «Thống nhất nhận cọc qua Thu chi», 25/11) nối has_deposit_hold vào thân bằng khối DO tự nhận biết đã vá, rồi 165113 (Sale phòng đợt 3, #502, áp 25/11 19:24Z, biên nhận backup 5cd5a53dc9a5a366) dựng lại hai thân từ thân production sau 133852, thêm phạm vi deposits.view và khoá deposit_hold. Chạy lại file gốc trên trạng thái production gặp thân của 165113 nên tiền kiểm ném 55000 đúng thiết kế (không ghi đè thân mới bằng thân cũ). Đo thật 25/11 bằng check-forward-migration-idempotent.mjs --file sau khi áp 165113; 133852 và 165113 replay đơn lẻ đều sạch.",
-      "heQua": "Mục này ghim file gốc, câu lỗi có md5 thân của 165113 và migration thay thế cuối chuỗi (165113) đã áp production có biên nhận backup; lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ. Migration sau này thay lại hai reader thì câu lỗi đổi md5 ⇒ phải sửa mục này cùng lúc áp migration đó (và khai mục tương tự cho 165113, vì tiền kiểm của nó cũng ghim md5 hai reader và room_has_holding_deposit).",
-      "exitCondition": "Gỡ khi phép đo replay đúng thứ tự (034429 → 133852 → 165113) trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
+      "why": "Sau các đợt bổ sung cọc (#499, #502), kiểm tra khi chạy lại dừng ở get_sale_room_inventory_v1. Bản ảnh phòng trống #675 cập nhật cả ba hàm đọc. Trong vòng lặp tiền kiểm của file 034429, get_public_available_rooms đứng trước bảng Sale nên nay dừng tại đây. Đã đối chiếu thân ba hàm sau hai lần chạy trên fixture với production và ghim đúng SQLSTATE cùng thông báo, giữ nguyên file lịch sử.",
+      "heQua": "Ghim file gốc, SQLSTATE, thông báo chứa md5 của get_public_available_rooms và biên nhận backup của bản 20261221022531. Kiểm thử đối chiếu cả ba thân hàm. Khi thay đổi tiếp, phải xác minh lại chốt đầu tiên và các hàm liên quan.",
+      "exitCondition": "Gỡ khi phép đo chạy lại đúng thứ tự trên database dùng một lần phủ cả chuỗi 20261125034429 → 20261125133852 → 20261125165113 → 20261126030341 → 20261221022531. Mọi thay đổi ngoài chuỗi vẫn phải được rà soát."
     },
     {
       "file": "20261024120207_ie_quick_entry_shared_rules_v3.sql",

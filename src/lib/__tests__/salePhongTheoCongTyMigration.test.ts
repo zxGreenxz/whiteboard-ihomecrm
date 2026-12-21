@@ -617,14 +617,14 @@ const LIVE_FILE = 'supabase/migrations/20261125165113_coc_thu_chi_chan_0d_va_kho
 const liveSql = readFileSync(LIVE_FILE, 'utf8').replace(/\r\n/g, '\n');
 const liveReaders = /-- 3\. Bảng nội bộ[\s\S]*?(?=-- 5\. Hậu kiểm)/.exec(liveSql)![0];
 
-async function prepareLiveReaders(live: PGlite) {
+async function prepareLiveReaders(live: PGlite, readers = liveReaders) {
   await live.exec(behaviourSql);
   await live.exec(`
     CREATE TABLE public.room_next_claims(organization_id uuid, room_id uuid, status text);
     CREATE FUNCTION app_private.room_deposit_hold_json_v1(p_organization_id uuid, p_room_id uuid, p_detail boolean) RETURNS jsonb LANGUAGE sql STABLE AS $$
       SELECT jsonb_build_object('marker', 'khoi-coc', 'room', p_room_id, 'detail', p_detail) $$;
     INSERT INTO public.room_next_claims VALUES ('${ORG}', '${P_THUE}', 'LIVE');`);
-  await live.exec(liveReaders);
+  await live.exec(readers);
 }
 
 describe('định nghĩa sống của hai reader (Sale đợt 3, 20261125165113) giữ nguyên ranh giới công ty / quyền của đợt 2', () => {
@@ -668,7 +668,10 @@ describe('Thông tin in ảnh phòng trống theo đúng phạm vi trang Sale', 
   it('đọc cùng dữ liệu qua link, CRM và Zalo, chỉ lấy dịch vụ đang bật và các trường đã duyệt', async () => {
     const local = await freshDb();
     try {
-      await prepareLiveReaders(local);
+      // Sau đợt 3, bản đối chiếu phiếu cọc còn thay một điều kiện của get_my_available_rooms.
+      const reconcile = readFileSync('supabase/migrations/20261126030341_coc_doi_chieu_theo_dot.sql', 'utf8').replace(/\r\n/g, '\n');
+      const patch = /'public\.get_my_available_rooms\(uuid\)'::regprocedure,\s*\$a\$([\s\S]*?)\$a\$,\s*\$b\$([\s\S]*?)\$b\$/.exec(reconcile)!;
+      await prepareLiveReaders(local, liveReaders.replace(patch[1], patch[2]));
       await local.exec(`
         ALTER TABLE public.buildings ADD COLUMN has_elevator boolean DEFAULT true,
           ADD COLUMN commission_tiers jsonb DEFAULT '[{"min_months":6,"max_months":9,"rate_percent":47,"private":"ẩn"}]';
@@ -688,6 +691,22 @@ describe('Thông tin in ảnh phòng trống theo đúng phạm vi trang Sale', 
       const migration=readFileSync('supabase/migrations/20261221022531_anh_phong_trong_phi_hoa_hong.sql','utf8').replace(/\r\n/g,'\n');
       await local.exec(migration);
       await local.exec(migration);
+      // Đối chiếu cả ba thân đã triển khai, kể cả hai hàm nằm sau chốt đầu tiên khi chạy lại file cũ.
+      const hashes = await local.query<{ name: string; digest: string }>(`
+        SELECT proname AS name, md5(replace(prosrc, chr(13), '')) AS digest FROM pg_catalog.pg_proc
+        WHERE oid IN ('public.get_public_available_rooms(text)'::regprocedure,
+          'public.get_my_available_rooms(uuid)'::regprocedure,
+          'public.get_sale_room_inventory_v1(uuid,uuid,uuid)'::regprocedure)`);
+      expect(Object.fromEntries(hashes.rows.map(r => [r.name, r.digest]))).toEqual({
+        get_public_available_rooms: '82cc6bfe7e952c6b1fb53f362e466179',
+        get_my_available_rooms: '7cf629e423d28409edfbbfa180301922',
+        get_sale_room_inventory_v1: '4d50730aa9d8a5eaaf6f96fe5bd3b9b0',
+      });
+      const preflight = /DO \$truoc\$[\s\S]*?\$truoc\$;/.exec(sql)![0];
+      await expect(local.exec(preflight)).rejects.toMatchObject({
+        code: '55000',
+        message: 'public.get_public_available_rooms(text) KHÁC thân đã rà (md5 82cc6bfe7e952c6b1fb53f362e466179) — DỪNG, đối chiếu thân đang chạy',
+      });
       const sale = (await asUser<{ p: Page }>(local, QUANLY, 'SELECT public.get_sale_room_inventory_v1($1) p', [ORG])).rows[0].p;
       for (const result of [await page(local,'demo'), await myRooms(local,QUANLY,ORG), sale, await bot(local)]) {
         expect(result?.buildings.find(b=>b.id===TOA_A1)?.elec_rate).toBe(555);
