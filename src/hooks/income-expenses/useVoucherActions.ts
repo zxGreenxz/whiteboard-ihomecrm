@@ -361,6 +361,13 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
         });
         version = revised.approval_version;
         revisionSaved = revised.changed !== false;
+        if (approvalState.current.id !== target.id) {
+          if (revisionSaved) changed();
+          return;
+        }
+        if (approvalState.current.approvalBlockReason) {
+          throw new Error(approvalState.current.approvalBlockReason);
+        }
       }
       await approveMutation.mutateAsync({ id: target.id, expectedApprovalVersion: version });
       setApproveTarget(null);
