@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2186,
   "soFileDocBangFs": 557,
-  "tongLoiGoi": 1505,
+  "tongLoiGoi": 1506,
   "khongPhanLoaiDuoc": 665,
   "theoLoai": {
     "ma-nguon": {
@@ -996,6 +996,14 @@
       "khongPhanLoaiDuoc": 3
     },
     {
+      "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
+      "soGoi": 4,
+      "loai": {
+        "sql": 4
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/soTongLoiNhuanLuongMigration.test.ts",
       "soGoi": 4,
       "loai": {
@@ -1419,14 +1427,6 @@
         "sql": 2
       },
       "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
-      "soGoi": 3,
-      "loai": {
-        "sql": 3
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/shareholderForecastMigration.test.ts",
