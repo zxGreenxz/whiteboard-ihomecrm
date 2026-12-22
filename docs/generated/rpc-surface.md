@@ -16,21 +16,21 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 
 | Chỉ số | Giá trị |
 |---|---|
-| RPC được gọi từ mã nguồn | 482 |
+| RPC được gọi từ mã nguồn | 461 |
 | Hàm trong catalog (public + api) | 1784 |
-| File mã nguồn đã quét | 3558 |
-| SECURITY DEFINER | 450 |
+| File mã nguồn đã quét | 3522 |
+| SECURITY DEFINER | 429 |
 | **Gọi mà server KHÔNG CÓ** | **0** |
 
 ## Theo mức rủi ro
 
 | Mức | Số RPC | Nghĩa là |
 |---|---|---|
-| thường | 375 | còn lại |
-| tiền | 106 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
+| thường | 357 | còn lại |
+| tiền | 103 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
 | hạ tầng | 1 | nơi gọi thuộc Network Center |
 
-## 106 RPC chạm TIỀN
+## 103 RPC chạm TIỀN
 
 Đây là danh sách đáng đọc nhất trong trang này: mỗi dòng là một đường ghi hoặc
 đọc có thể làm lệch số trên sổ.
@@ -55,10 +55,7 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `cashbook_close_confirmers_v1` | ✔ | hooks/useCashbookClosing.ts |
 | `cashbook_closing_blockers_v1` | ✔ | hooks/useCashbookClosing.ts |
 | `cashbook_closing_monthly_status_v1` | ✔ | hooks/useCashbookClosing.ts |
-| `cashbook_opening_balance` | ✔ | hooks/useCashBook.ts |
-| `cashbook_period_totals` | ✔ | hooks/useCashBook.ts |
 | `cashbook_reopening_state_v1` | ✔ | lib/cashbookReopening.ts |
-| `cashflow_by_day` | ✔ | hooks/useCashBook.ts |
 | `change_collection_tender_method_v1` | ✔ | hooks/useReceivingCashbooks.ts |
 | `commission_manager_options_v1` | ✔ | hooks/useCommissionManager.ts |
 | `confirm_cashbook_closing_v1` | ✔ | hooks/useCashbookClosing.ts |

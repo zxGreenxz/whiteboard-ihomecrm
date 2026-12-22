@@ -1564,7 +1564,8 @@ describe('bao_cao_thu_chi_theo_ngay - server RPC boundary', () => {
     const result = await tool('bao_cao_thu_chi_theo_ngay').execute({ ky: '2026-08', so_luong: 20 }, ctx);
     expect(result).toContain('2026-08-31');
     expect(result).toContain('12');
-    expect(result).toContain('/reports/finance/daily-cashbook');
+    // Trang Tài khoản theo ngày đã gỡ và không màn nào khác hiện đúng số này.
+    expect(result).not.toContain('[link:');
   });
 
   it('preserves empty and error behavior', async () => {

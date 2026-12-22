@@ -190,7 +190,6 @@ const INVALIDATE_KEYS = [
   ["income-expenses"],
   ["income-expense-batches"],
   ["accounts-with-balance"],
-  ["cash-book-summary"],
   ["cash-flow-by-day"],
   ["voucher-with-batch"],
   ["ie-history"],

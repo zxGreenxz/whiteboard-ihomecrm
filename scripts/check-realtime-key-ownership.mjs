@@ -59,13 +59,7 @@ export const SAN_SO_QUERY = 100;
  * Key mà hub bắn NHƯNG cố ý không có query nào nhận, kèm lý do đo được.
  * Danh sách này phải ngắn — mỗi dòng là một lần bắn vào khoảng không.
  */
-export const MIEN_TRU = {
-  // Hub xử `business-performance` bằng `predicate` chứ không bằng prefix thường
-  // (xem `flushBusinessPerformance`), nên nó không đi qua đường `entry.keys`
-  // như các key khác. Vẫn để trong descriptor để người đọc thấy quan hệ bảng →
-  // báo cáo, nhưng phép đối chiếu prefix ở đây không áp dụng.
-  'business-performance': 'hub invalidate bằng predicate, không bằng prefix',
-};
+export const MIEN_TRU = {};
 
 /**
  * Gốc query key mà ứng dụng THẬT SỰ dùng.

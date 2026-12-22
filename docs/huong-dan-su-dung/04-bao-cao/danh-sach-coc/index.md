@@ -68,4 +68,4 @@ Báo cáo không đọc nghĩa vụ cọc của hợp đồng hay dòng cọc tr
 - [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/)
 - [Hoàn/bỏ cọc](/03-quan-ly-van-hanh/hoan-bo-coc/)
 - [Thu tiền tại hóa đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/)
-- [Phân tích tài chính](/04-bao-cao/phan-tich-tai-chinh/)
+- [Báo cáo Lợi Nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/)

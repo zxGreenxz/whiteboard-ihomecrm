@@ -1,7 +1,7 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3558,
+    "sourceCallSites": 3522,
     "catalogFunctions": 1784,
     "schemas": [
       "public",
@@ -9,13 +9,13 @@
     ]
   },
   "counts": {
-    "calledRpcs": 482,
+    "calledRpcs": 461,
     "byRisk": {
-      "normal": 375,
-      "financial": 106,
+      "normal": 357,
+      "financial": 103,
       "infrastructure": 1
     },
-    "securityDefiner": 450
+    "securityDefiner": 429
   },
   "missingOnServer": [],
   "rpcs": {
@@ -232,253 +232,6 @@
         "src/hooks/useInvoices.ts"
       ],
       "risk": "financial"
-    },
-    "business_performance_break_even_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_basis text, p_month date, p_building_ids uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, analysis_window text, window_start date, window_end date, source_month_count integer, valid_month_count integer, revenue numeric, expense numeric, net numeric, gap_to_zero numeric, r_room numeric, r_other numeric, r_pass numeric, f_landlord numeric, f_other numeric, v_room numeric, v_other numeric, e_pass numeric, mapping_coverage_pct numeric, unmapped_amount numeric, outside_model_amount numeric, missing_landlord_months date[], cmr_core numeric, cmr_room numeric, r_core_be numeric, r_total_be numeric, r_room_be numeric, break_even_revenue_available boolean, break_even_revenue_reason text, room_break_even_revenue_available boolean, room_break_even_revenue_reason text, capacity_current numeric, capacity_blocked numeric, capacity_theory numeric, invalid_rent_room_count integer, break_even_occupancy_current numeric, break_even_occupancy_theory numeric, room_revenue_utilization_pct numeric, break_even_occupancy_available boolean, break_even_occupancy_reason text, capacity_source text, capacity_as_of timestamp with time zone, generated_at timestamp with time zone)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_cash_received_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_month date, p_building_ids uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, cash_month date, cash_received numeric, payment_event_count integer, first_payment_date date, last_payment_date date, generated_at timestamp with time zone)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_category_breakdown_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_basis text, p_start_date date, p_end_date date, p_building_ids uuid[]",
-          "returns": "TABLE(month date, side text, type_id uuid, type_name text, category text, total_amount numeric, voucher_count bigint)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_inventory_history_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_start_month date, p_end_month date, p_building_ids uuid[]",
-          "returns": "TABLE(snapshot_month date, building_id uuid, building_name text, snapshot_status text, snapshot_missing boolean, availability_reason text, total integer, occupied integer, reserved integer, maintenance integer, unavailable integer, available integer, occupancy_pct numeric, committed_pct numeric, listed_rent_opportunity numeric, capacity_current numeric, capacity_blocked numeric, capacity_theory numeric, invalid_rent_room_count integer, as_of_date date, as_of_timestamp timestamp with time zone, captured_at timestamp with time zone, is_late boolean, capture_version integer)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_invoice_cohort_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_cohort_month date, p_building_ids uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, cohort_month date, cohort_available boolean, billed_current_charge numeric, collected_current_charge numeric, remaining_current_charge numeric, collection_rate_pct numeric, invoice_count integer, allocation_unknown_count integer, allocation_unknown_amount numeric, component_anomaly_count integer, carried_invoice_debt numeric, carried_deposit_debt numeric, current_deposit numeric, draft_pending_count integer, draft_pending_amount numeric, settlement_count integer, settlement_amount numeric, generated_at timestamp with time zone)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_occupancy_monthly_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_start_date date, p_end_date date, p_building_ids uuid[]",
-          "returns": "TABLE(month date, building_id uuid, building_name text, total_rooms integer, occupied_rooms integer, occupancy_pct numeric)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_occupancy_snapshot_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_as_of_date date, p_building_ids uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, total integer, occupied integer, reserved integer, maintenance integer, unavailable integer, available integer, occupancy_pct numeric, committed_pct numeric, missed_revenue numeric, generated_at timestamp with time zone)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_organizations_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "",
-          "returns": "TABLE(organization_id uuid, organization_name text, authorized_buildings jsonb, authorized_physical_building_count bigint, authorization_version bigint)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_pnl_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_basis text, p_start_date date, p_end_date date, p_building_ids uuid[]",
-          "returns": "TABLE(month date, building_id uuid, building_name text, is_virtual boolean, revenue numeric, expense numeric, net numeric)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_reporting_roles_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_month date, p_building_ids uuid[]",
-          "returns": "TABLE(income_expense_type_id uuid, type_name text, side text, category text, finance_reporting_role text, effective_from date, effective_to date, confirmed_at timestamp with time zone, confirmed_by uuid, suggested_role text, can_manage boolean)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_set_reporting_role_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_income_expense_type_id uuid, p_finance_reporting_role text, p_effective_from date",
-          "returns": "TABLE(assignment_id uuid, finance_reporting_role text, effective_from date, effective_to date, confirmed_at timestamp with time zone, confirmed_by uuid)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_snapshot_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_building_ids uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, total_rooms integer, rooms_available integer, rooms_occupied integer, rooms_reserved integer, rooms_maintenance integer, rooms_unavailable integer, vacancy_loss_month numeric, active_contracts bigint, avg_rent numeric, deposit_held numeric, receivable_total numeric, aging_not_due numeric, aging_1_30 numeric, aging_31_60 numeric, aging_61_90 numeric, aging_over_90 numeric)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_upcoming_vacancy_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_as_of_date date, p_window_days integer, p_building_ids uuid[]",
-          "returns": "TABLE(contract_id uuid, contract_number text, building_id uuid, building_name text, room_id uuid, room_name text, effective_end_date date, days_remaining integer, rent_price numeric, extension_applied boolean)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
     },
     "can_cancel_income_voucher_v1": {
       "definitions": [
@@ -827,46 +580,6 @@
       ],
       "risk": "financial"
     },
-    "cashbook_opening_balance": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_before_date date, p_building_id uuid DEFAULT NULL::uuid, p_account_id uuid DEFAULT NULL::uuid",
-          "returns": "numeric",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useCashBook.ts"
-      ],
-      "risk": "financial"
-    },
-    "cashbook_period_totals": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start date DEFAULT NULL::date, p_end date DEFAULT NULL::date, p_building_id uuid DEFAULT NULL::uuid, p_account_id uuid DEFAULT NULL::uuid",
-          "returns": "jsonb",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useCashBook.ts"
-      ],
-      "risk": "financial"
-    },
     "cashbook_reopening_state_v1": {
       "definitions": [
         {
@@ -905,26 +618,6 @@
         "src/hooks/useSettlementReport.ts"
       ],
       "risk": "normal"
-    },
-    "cashflow_by_day": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start date, p_end date, p_building_id uuid DEFAULT NULL::uuid, p_account_id uuid DEFAULT NULL::uuid",
-          "returns": "TABLE(day date, income numeric, expense numeric)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useCashBook.ts"
-      ],
-      "risk": "financial"
     },
     "change_collection_tender_method_v1": {
       "definitions": [
@@ -2328,46 +2021,6 @@
       ],
       "risk": "normal"
     },
-    "fa_invoice_collection": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start_month text, p_end_month text, p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "TABLE(billing_month text, building_id uuid, building_name text, billed numeric, collected numeric, remaining numeric, invoice_count bigint, draft_count bigint, pending_count bigint, approved_count bigint, paid_count bigint, partial_count bigint, overdue_count bigint)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useFinancialAnalysis.ts"
-      ],
-      "risk": "normal"
-    },
-    "fa_lease_events": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start_date date, p_end_date date, p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "TABLE(month date, building_id uuid, building_name text, new_contracts bigint, renewals bigint, terminations bigint)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useFinancialAnalysis.ts"
-      ],
-      "risk": "normal"
-    },
     "fa_monthly_pnl": {
       "definitions": [
         {
@@ -2426,68 +2079,7 @@
         }
       ],
       "callers": [
-        "src/hooks/reports/useOccupancyDashboard.ts",
-        "src/hooks/useFinancialAnalysis.ts"
-      ],
-      "risk": "normal"
-    },
-    "fa_snapshot_kpis": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, total_rooms integer, rooms_available integer, rooms_occupied integer, rooms_reserved integer, rooms_maintenance integer, rooms_unavailable integer, vacancy_loss_month numeric, active_contracts bigint, avg_rent numeric, deposit_held numeric, receivable_total numeric, aging_not_due numeric, aging_1_30 numeric, aging_31_60 numeric, aging_61_90 numeric, aging_over_90 numeric)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useFinancialAnalysis.ts"
-      ],
-      "risk": "normal"
-    },
-    "fa_type_breakdown": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start_date date, p_end_date date, p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "TABLE(month date, side text, type_id uuid, type_name text, category text, total_amount numeric, voucher_count bigint)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useFinancialAnalysis.ts"
-      ],
-      "risk": "normal"
-    },
-    "fa_type_breakdown_accrual": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start_date date, p_end_date date, p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "TABLE(month date, side text, type_id uuid, type_name text, category text, total_amount numeric, voucher_count bigint)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useFinancialAnalysis.ts"
+        "src/hooks/reports/useOccupancyDashboard.ts"
       ],
       "risk": "normal"
     },

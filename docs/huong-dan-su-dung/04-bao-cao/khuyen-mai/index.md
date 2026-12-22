@@ -68,4 +68,4 @@ Mức giảm là số quy đổi trên giá thuê một kỳ của mỗi hợp �
 
 - [Hợp đồng](/03-quan-ly-van-hanh/hop-dong/)
 - [Cho thuê mới](/04-bao-cao/cho-thue-moi/)
-- [Phân tích tài chính](/04-bao-cao/phan-tich-tai-chinh/)
+- [Báo cáo Lợi Nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/)

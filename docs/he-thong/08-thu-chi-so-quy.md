@@ -641,8 +641,8 @@ Phiếu nguồn và cặp nội bộ được bảo vệ khỏi sửa tiền, đ
 
 **Ra domain khác (thu chi cấp dữ liệu cho):**
 
-- **Báo cáo dòng tiền** (`useCashBook`/`useCashBookSummary`/`useCashFlowByDay`): đọc CANONICAL từ `income_expenses` APPROVED (KHÔNG cộng thêm payments/expenses để tránh double-count). **Số dư đầu kỳ** của `useCashBookSummary` từ 849fdc5 (2026-06-10) lấy qua RPC aggregate **`cashbook_opening_balance(p_before_date, p_building_id, p_account_id)`** ([20260610110000](supabase/migrations/20260610110000_perf_indexes_cashbook_rpc.sql)) — `SECURITY INVOKER` (đi qua RLS y hệt query FE cũ), trả 1 số thay vì kéo toàn bộ lịch sử phiếu trước `start_date` về client cộng tay; REVOKE anon, GRANT authenticated.
-- **Báo cáo Lợi nhuận (P&L) / Phân tích tài chính**: cộng **`SUM(kqkd_amount)`** (item-level — phiếu trộn chỉ tính phần không-cọc, §4.5); `counts_in_business_result` chỉ còn là cờ filter/badge. Phiếu hạng mục hạn chế **vẫn vào số tổng** (caveat §4.15).
+- **Báo cáo dòng tiền** (`useCashFlowReport`): đọc bút toán của `income_expenses`, KHÔNG cộng thêm payments/expenses để tránh double-count. Báo cáo số dư từng ngày đã gỡ 22/12/2026; RPC `cashbook_opening_balance(p_before_date, p_building_id, p_account_id)` ([20260610110000](supabase/migrations/20260610110000_perf_indexes_cashbook_rpc.sql)) vẫn còn cho Hermes.
+- **Báo cáo Lợi nhuận (P&L)**: cộng **`SUM(kqkd_amount)`** (item-level — phiếu trộn chỉ tính phần không-cọc, §4.5); `counts_in_business_result` chỉ còn là cờ filter/badge. Phiếu hạng mục hạn chế **vẫn vào số tổng** (caveat §4.15).
 - **Cổ đông / chia lợi nhuận**: phiếu EXPENSE không-KQKD gắn `shareholder_id`.
 - **Báo cáo bàn giao / đối soát** (`/reports/finance/ban-giao`, `/reports/finance/thu-ban-giao` — §5.11–§5.12, danh mục ở [13-bao-cao-dashboard-thong-bao.md](13-bao-cao-dashboard-thong-bao.md)): đọc `cash_handovers` + `cashbook_reconciliations` + số dư sổ để chốt "còn phải nộp" và chu kỳ thu→bàn giao của quản lý.
 - **Sổ quỹ → Tồn quỹ**: view `accounts_with_balance` là nguồn số dư cho dashboard tài chính — view chạy quyền owner (bỏ RLS, §4.4) nên mọi user authenticated thấy số dư mọi sổ (by-design).
