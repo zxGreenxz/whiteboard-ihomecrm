@@ -8,7 +8,7 @@ audience: [chu-nha, ke-toan, quan-ly-toa]
 captured:
   date: "2026-12-22"
   commit: "708b50e05304ac565bfe4acb3849d2888465d0dd"
-  account: demo.chunha
+  account: null
 status: published
 ---
 
@@ -25,13 +25,13 @@ Trang **Báo cáo Tài chính** (`/reports/finance`) là cửa vào chung của 
 
 **Bước 1**: Tại thanh bên trái, ấn **BÁO CÁO** => **Báo cáo tài chính** để mở danh sách báo cáo con, hoặc mở thẳng `/reports/finance`. Trang hiện tiêu đề **Báo cáo Tài chính** và dòng phụ cho biết số loại báo cáo đang hiển thị.
 
-![Bước 1 - Trang Báo cáo Tài chính của demo.chunha hiển thị 7 thẻ báo cáo, mỗi thẻ có nút Xem báo cáo](./images/buoc-01-man-hinh.webp)
+![Bước 1 - Trang Báo cáo Tài chính hiển thị 7 thẻ báo cáo, mỗi thẻ có nút Xem báo cáo](./images/buoc-01-man-hinh.webp)
 
 **Bước 2**: Ấn **Xem báo cáo →** trên thẻ cần xem. Nếu tài khoản thiếu quyền con của báo cáo đó, hệ thống không mở báo cáo mà đưa về trang chủ. Nếu chưa tải được danh sách quyền, màn báo **Không tải được quyền** kèm nút **Thử lại** — đây là lỗi tải, không phải bị thu hồi quyền.
 
 ## Các thẻ đang hiển thị
 
-Ảnh chụp ngày 22/12/2026 với `demo.chunha` hiển thị **7 loại báo cáo**:
+Từ ngày 22/12/2026 trang hiển thị **7 loại báo cáo**:
 
 | Thẻ | Mở tới | Quyền con cần có |
 |---|---|---|
