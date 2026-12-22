@@ -227,7 +227,15 @@ test.describe("attachment voice", () => {
 
   test("company photo and text are read together into a company voucher card", async ({ page }, info) => {
     const o = await open(page, "company"), aiRequests: string[] = [];
-    page.on("request", request => { if (request.url().endsWith("/__ai/chat/completions")) aiRequests.push(request.postData() || ""); });
+    // Danh mục công ty trong dữ liệu giả là rỗng: trả mã hạng mục ở đây sẽ bị bộ đọc từ chối, nên để null.
+    await page.route("**/__ai/chat/completions", route => {
+      aiRequests.push(route.request().postData() || "");
+      return route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({
+        items: [{ desc: "cà phê", amount_vnd: 25000, category: null, confidence: 1 }],
+        total_vnd: 25000, date: null, vendor: null, building_mention: null, room_mention: null,
+        customer_code: null, period_start: null, period_end: null,
+      }) } }] } });
+    });
     await nav(page, "Ghi thu chi");
     const sheet = page.getByRole("dialog", { name: "Ghi thu chi", exact: true });
     await sheet.getByRole("button", { name: "Công ty", exact: true }).click();
@@ -240,6 +248,9 @@ test.describe("attachment voice", () => {
     expect(aiRequests[0]).toContain("quick_entry:auto");
     await expect(sheet.getByRole("button", { name: "Lưu phiếu chi", exact: true })).toBeVisible();
     await expect(sheet.getByLabel("Ví Công ty")).toBeVisible();
+    await expect(sheet.getByText("25.000đ", { exact: true })).toBeVisible();
+    await expect(sheet.getByText(/AI chưa đọc được/)).toHaveCount(0);
+    expect(aiRequests).toHaveLength(1);
     await expect(sheet.getByRole("button", { name: "Lưu vào ví", exact: true })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("company-photo-text.png") });
     expect(o.writes).toEqual([]);
