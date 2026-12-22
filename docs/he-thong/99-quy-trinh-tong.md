@@ -120,7 +120,7 @@ Chi tiết ở [22-network-center.md](22-network-center.md); phần dưới ch�
 2. **Chỉ bốn thao tác**, là danh sách đóng trong contract: `flush_dns_cache`, `renew_dhcp_lease`,
    `cycle_access_port`, `reboot_router`. Hai cái sau đòi gõ đúng router identity; `cycle_access_port`
    chỉ đụng port role `lan`, không bao giờ `protected`.
-3. **Xếp hàng → worker ngoài Vercel thực thi → ghi kết quả về**. Worker deploy bằng PowerShell trên
+3. **Xếp hàng → worker riêng thực thi → ghi kết quả về**. Worker deploy bằng PowerShell trên
    Windows, không nằm trong bundle web.
 4. **Bảng thô có phân mảnh và retention riêng** — đừng đọc chúng như bảng nghiệp vụ thường.
 
@@ -135,7 +135,7 @@ hành:
 
 | Đường | Cơ chế | Bẫy đã có án lệ |
 |---|---|---|
-| Web | `main` là preview, `production` mới là phát hành | Nhánh production là **cài đặt trên dashboard Vercel**, không phải khoá trong `vercel.json` |
+| Web | `main` là preview, `production` mới là phát hành | Đưa bản mới lên **không đổi tên miền và lịch** của Worker; hai thứ đó đặt riêng bằng `cf` |
 | Schema | forward-only lane, `npm run migrate:forward` | **CI không bao giờ apply migration** — đừng chờ nó tự chạy |
 | Edge Function | deploy riêng bằng CLI | **Thư mục trong repo ≠ hàm đang chạy**: sửa file không đổi gì cho tới khi deploy |
 | Cron | ba scheduler khác nhau | Đọc nhầm scheduler sẽ sửa đúng code mà sai nơi chạy |
@@ -143,10 +143,12 @@ hành:
 **Feature flag và rollout theo từng đơn vị** là cách hai domain trên được bật: Network Center theo
 toà (`OFF/READ_ONLY/EXECUTE`). Không có công tắc "bật tất cả", và đó là chủ ý.
 
-**Bằng chứng production**: các control nằm NGOÀI git (nhánh production của Vercel, biến môi trường,
-branch protection) không đổi theo commit nào, nên chúng được đo bằng lượt chạy định kỳ
-`.github/workflows/external-controls.yml` chứ không theo push. Ảnh chụp chứng minh "lúc đó đã bật",
-không chứng minh "bây giờ vẫn bật".
+**Bằng chứng production**: các control nằm NGOÀI git (branch protection, secret scanning, tên khoá của Worker)
+không đổi theo commit nào, nên chúng được đo bằng lượt chạy định kỳ `.github/workflows/external-controls.yml` chứ
+không theo push. Với Worker, lượt đó chỉ kiểm một phiên bản nhận toàn bộ lưu lượng và đủ tên khoá: **không so SHA**
+(việc của `release:verify`), **không đo tên miền và lịch** (kiểm tay theo
+[CLOUDFLARE_WEB.md](../engineering/CLOUDFLARE_WEB.md)). Ảnh chụp chứng minh "lúc đó đã bật", không chứng minh "bây
+giờ vẫn bật".
 
 ## 4. Trạng thái và nguồn sự thật
 

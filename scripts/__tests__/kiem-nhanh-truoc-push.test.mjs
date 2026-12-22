@@ -5,7 +5,12 @@
 // phiên khác ghi trong cửa sổ 30-60s và file bẩn sẵn của họ vào staging của
 // mình (vi phạm chính Contract §3/§11.3 mà nó phục vụ). Bản mới: allowlist SỞ
 // HỮU tường minh theo từng generator, so với INDEX chứ không so trước/sau.
-import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   GATE_NANG,
@@ -15,6 +20,7 @@ import {
   credentialLive,
   danhGiaLock,
   goiYLive,
+  nhacKiemTrinhDuyet,
   selectLocalGates,
   danhSachChay,
   dungMigration,
@@ -288,6 +294,61 @@ describe("--live: gate cần credential chạy được ở máy", () => {
     expect(goiY(["src/lib/permissions.ts"]).paths).toHaveLength(1);
     expect(goiY(["docs/x.md"], ["check-docs", "check-definer-acl"]).gates).toEqual(["check-definer-acl"]);
     expect(goiY(["docs/x.md", "supabase/migrations-archive/old.sql"])).toBeNull();
+  });
+});
+
+describe("nhacKiemTrinhDuyet", () => {
+  const spec = (ten) => `.e2e-fleet/specs/${ten}.spec.ts`;
+  const dangStage = { browserRequirements: [{ suiteId: "e2e-fleet", files: [spec("a")], status: "pending-local-receipt" }] };
+  let root;
+  const git = (...args) => execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.test", ...args], { cwd: root, encoding: "utf8" }).trim();
+  const datMain = (ref) => git("update-ref", "refs/remotes/origin/main", ref);
+  const nhac = (tuProduction, plan = {}) => nhacKiemTrinhDuyet({ root, plan, lapPlan: () => tuProduction }).join("\n");
+
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), "nhac-trinh-duyet-"));
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", "goc");
+    datMain("HEAD");
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("so với bản trên production, nêu đúng spec còn thiếu, lệnh chạy và lúc biên nhận mất hiệu lực", () => {
+    const goi = [];
+    const dong = nhacKiemTrinhDuyet({ root, plan: dangStage, lapPlan: (thamSo) => {
+      goi.push(thamSo);
+      return { unavailable: [
+        { suiteId: "e2e-fleet", kind: "live-browser", files: [spec("a"), spec("b")], localEvidence: { missing: [spec("a")] } },
+        { suiteId: "voucher-detail-read-test", kind: "live-browser", files: [spec("a"), spec("c")] },
+        { gateId: "check-timezone", suiteId: "app-unit", reason: "không phải spec trình duyệt" },
+      ] };
+    } }).join("\n");
+    expect(goi).toEqual([{ root, mode: "staged", base: "origin/production", environment: "local" }]);
+    expect(dong).toContain("2 spec");
+    expect(dong.split(spec("a"))).toHaveLength(2);
+    expect(dong).toContain(spec("c"));
+    expect(dong).not.toContain(spec("b"));
+    expect(dong).toContain("npm run e2e:fleet:bien-nhan");
+    expect(dong).toContain("gộp main sau đó thì phải chạy lại");
+  });
+
+  it("không thiếu spec nào: im khi nhánh có đủ main, nói chưa kết luận được khi còn thiếu commit của main", () => {
+    expect(nhac({ unavailable: [] })).toBe("");
+    datMain(git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "main đi trước"));
+    try { expect(nhac({ unavailable: [] })).toContain("thiếu commit của origin/main"); } finally { datMain("HEAD"); }
+  });
+
+  it("hoàn tác phần chưa phát hành: so với production không thiếu hoặc thiếu spec khác, CI của PR vẫn đòi nên phải nêu", () => {
+    expect(nhac({ unavailable: [] }, dangStage)).toContain(spec("a"));
+    const dong = nhac({ unavailable: [{ suiteId: "e2e-fleet", kind: "live-browser", files: [spec("c")] }] }, dangStage);
+    expect(dong).toContain(spec("a"));
+    expect(dong).toContain(spec("c"));
+  });
+
+  it("không so được với production thì nói ra và vẫn nêu spec của phần đang stage", () => {
+    const dong = nhacKiemTrinhDuyet({ root, plan: dangStage, lapPlan: () => { throw new Error("không có origin/production\nchi tiết"); } }).join("\n");
+    expect(dong).toContain("CHƯA KIỂM biên nhận E2E so với origin/production: không có origin/production");
+    expect(dong).toContain(spec("a"));
   });
 });
 

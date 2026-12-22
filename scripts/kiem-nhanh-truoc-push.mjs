@@ -17,6 +17,7 @@ import { DAO } from "./check-strict-islands.mjs";
 import { isDeferredGate } from "./lib/deferred-modules.mjs";
 import { GATE_REGISTRY, GENERATOR_REGISTRY, getGate } from "./lib/gate-registry.mjs";
 import { createGateReceipt, canReuseGateReceipt } from "./lib/gate-evidence.mjs";
+import { LIVE_BROWSER_OBLIGATION } from "./lib/gate-e2e-local-evidence.mjs";
 import { indexInputConflicts } from "./lib/local-gate-snapshot.mjs";
 import { mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -213,6 +214,34 @@ export function goiYLive(plan, riskMap) {
   return paths.length || gates.length ? { paths, gates } : null;
 }
 
+/**
+ * Phần kiểm trình duyệt mà gate local không chạy. Gate vẫn đạt khi thiếu, còn CI thì đỏ, nên phải nói rõ ở đây;
+ * chỉ là lời nhắc, không đổi kết quả gate.
+ * Biên nhận tính từ bản đang chạy trên production, như CI của main: nó hết hiệu lực cả khi commit sau đó
+ * không đụng giao diện, nên chỉ nhìn phần đang stage thì sót.
+ */
+export function nhacKiemTrinhDuyet({ root, plan, lapPlan }) {
+  const dong = [];
+  let thieu = [];
+  try {
+    const tuProduction = lapPlan({ root, mode: 'staged', base: 'origin/production', environment: 'local' });
+    thieu = [...new Set((tuProduction.unavailable ?? []).filter((u) => u?.kind === LIVE_BROWSER_OBLIGATION)
+      .flatMap((u) => u.localEvidence?.missing ?? u.files))];
+    if (thieu.length) {
+      dong.push(
+        `CẦN BIÊN NHẬN E2E cho ${thieu.length} spec (tính từ bản trên production), thiếu thì CI đỏ dù local đạt: ${thieu.join(', ')}`,
+        '   Làm ở bước cuối, khi nhánh đã gộp origin/main và mã đã commit: `npm run e2e:fleet:bien-nhan`, commit file sinh ra trong docs/generated/e2e-fleet-evidence rồi push.',
+        '   Biên nhận chỉ đúng với nguyên cây mã đã chạy: sửa thêm hoặc gộp main sau đó thì phải chạy lại.',
+      );
+    } else if (spawnSync('git', ['merge-base', '--is-ancestor', 'origin/main', 'HEAD'], { cwd: root }).status !== 0) {
+      dong.push('CHƯA KẾT LUẬN ĐƯỢC về biên nhận E2E: nhánh thiếu commit của origin/main. Gộp main rồi chạy lại gate trước khi merge.');
+    }
+  } catch (e) { dong.push('CHƯA KIỂM biên nhận E2E so với origin/production: ' + String(e.message).split('\n')[0]); }
+  const uiKhac = (plan.browserRequirements ?? []).filter((r) => r.status !== 'pending-local-receipt' || r.files.some((f) => !thieu.includes(f)));
+  if (uiKhac.length) dong.push('KIỂM UI CẦN BẰNG CHỨNG RIÊNG (gate kỹ thuật không xác nhận giao diện): ' + JSON.stringify(uiKhac));
+  return dong;
+}
+
 // Default preview is for a human/agent. The complete snapshot stays in JSON evidence.
 export function summarizeGatePlan(plan) {
   return {
@@ -263,16 +292,22 @@ async function main() {
     const inputs = [...new Set([...selected.flatMap((gate) => gate.inputs), ...(plan.inputPaths ?? []), ...(plan.inputPatterns ?? [])])];
     const conflicts = indexInputConflicts(repoRoot, inputs);
     if (conflicts.length) { console.error('Đầu vào khác INDEX; stage đúng phần dự định trước khi kiểm:\n' + conflicts.join('\n')); process.exitCode = 3; return; }
+    let envLive = process.env;
+    if (live) {
+      const { docVault } = await import('./test-env/lib.mjs');
+      envLive = { ...process.env, ...credentialLive(process.env, docVault()) };
+    }
     const before = new Set(goiGit(['diff', '--name-only']));
     const prepared = [];
     for (const id of plan.generatorIds) {
       const generator = GENERATOR_REGISTRY[id];
       if (!generator) throw new Error('Unknown generator: ' + id);
-      if (generator.requires?.some((key) => !process.env[key])) {
-        console.error('CHƯA KIỂM: generator ' + id + ' thiếu credential ' + generator.requires.filter((key) => !process.env[key]).join(', '));
+      const thieuKhoa = (generator.requires ?? []).filter((key) => !envLive[key]);
+      if (thieuKhoa.length) {
+        console.error('CHƯA KIỂM: generator ' + id + ' thiếu credential ' + thieuKhoa.join(', ') + (live ? ' trong vault' : '. Chạy lại: npm run with-cred -- npm run gate:truoc-push'));
         process.exitCode = 3; return;
       }
-      const result = await execute(generator);
+      const result = await execute(generator, envLive);
       if (result.status !== 'passed') { console.error(id + ': ' + result.stderr + result.stdout); process.exitCode = result.exitCode; return; }
       prepared.push({ ten: id, kieu: generator.patch ? 'va-tay' : 'may', soHuu: generator.owns ?? [], thanhCong: true, daSua: generator.patch ? layDaSua(result.stdout) : [] });
     }
@@ -295,11 +330,6 @@ async function main() {
     writeFileSync(join(cache, 'plan.json'), JSON.stringify(plan, null, 2) + '\n');
     console.log('Phạm vi: ' + plan.profiles.join(', ') + '; ' + selected.length + ' gate local; DEFERRED không tính pass.');
     const started = Date.now();
-    let envLive = process.env;
-    if (live) {
-      const { docVault } = await import('./test-env/lib.mjs');
-      envLive = { ...process.env, ...credentialLive(process.env, docVault()) };
-    }
     const chayGate = (gate, env) => async () => {
       const receiptPath = join(cache, gate.id.replace(/[^a-z0-9-]/gi, '_') + '.json');
       let previous; try { previous = JSON.parse(readFileSync(receiptPath, 'utf8')); } catch { /* no receipt */ }
@@ -337,7 +367,7 @@ async function main() {
       if (result.status !== 'passed') console.error(result.stdout + result.stderr);
     }
     const requiredOnCi = plan.gateIds.filter((id) => !selected.some((gate) => gate.id === id));
-    if (plan.browserRequirements?.length) console.log('KIỂM UI CẦN BẰNG CHỨNG RIÊNG (gate kỹ thuật không xác nhận giao diện): ' + JSON.stringify(plan.browserRequirements));
+    for (const dong of nhacKiemTrinhDuyet({ root: repoRoot, plan, lapPlan: planFromGit })) console.log(dong);
     if (requiredOnCi.length) console.log('CHƯA KIỂM ở local — CI chịu trách nhiệm: ' + requiredOnCi.join(', '));
     for (const [suite, count] of Object.entries(plan.ciSuiteRemainders ?? {})) console.log(`CI kiểm toàn bộ ${suite}, gồm ${count} file ngoài phần kiểm trực tiếp ở local.`);
     const goiY = live ? null : goiYLive(plan, riskMap);

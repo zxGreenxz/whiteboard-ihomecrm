@@ -530,6 +530,23 @@ describe("Git snapshot selection", () => {
     expect(p.changedPaths).toEqual(expect.arrayContaining(["src/hooks/useInvoices.ts", "docs/guide.md"]));
     expect(p.profiles).toContain("money-auth");
   });
+  it("keeps each file content with its own path across delete, rename, add, empty and Unicode names", () => {
+    const { root, git, put } = gitFixture(); const dir = "src/hooks";
+    // Both versions of this file name a payment action and it has a neighbour on each side, so an off-by-one read
+    // in either direction flags another path.
+    const money = `${dir}/Ảnh phiếu thu.ts`; const after = `${dir}/Ổ khoá.ts`;
+    put(`${dir}/a-xoa.ts`, "export const a = 1;\n"); put(`${dir}/b-rong.ts`, "");
+    put(`${dir}/c-cu.ts`, "export const c = 1;\nexport const d = 2;\nexport const e = 3;\n");
+    put(money, "export const savePayment = () => 1;"); put(after, "export const b = 1;");
+    git("add", dir); git("commit", "-qm", "before"); const base = git("rev-parse", "HEAD");
+    git("rm", "-q", `${dir}/a-xoa.ts`); git("mv", `${dir}/c-cu.ts`, `${dir}/c-moi.ts`);
+    put(`${dir}/b-rong.ts`, "export const g = 1;\n"); put(`${dir}/d-them.ts`, "export const f = 1;\n");
+    put(money, "export const cancelInvoice = () => 1;"); put(after, "export const b = 2;");
+    git("add", dir); git("commit", "-qm", "after");
+    const p = planFromGit({ root, mode: "commit", base });
+    expect(p.changedPaths).toHaveLength(7);
+    expect(p.reasons.filter((r) => r.profile === "money-auth").map((r) => r.path)).toEqual([money]);
+  });
   it("missing base falls back full; an invalid explicit base does not become empty safe diff", () => {
     const { root } = gitFixture();
     expect(planFromGit({ root, mode: "commit" }).fullFallback).toBe(true);
