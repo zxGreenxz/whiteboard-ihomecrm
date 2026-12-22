@@ -175,6 +175,7 @@ export const sidebar: DefaultTheme.Sidebar = [
     collapsed: true,
     items: [
       { text: 'Thông tin cá nhân', link: '/06-tai-khoan/thong-tin-ca-nhan/' },
+      { text: 'Sắp xếp menu bên trái', link: '/06-tai-khoan/sap-xep-menu/' },
       { text: 'Gói cước', link: '/06-tai-khoan/goi-cuoc/' },
     ],
   },

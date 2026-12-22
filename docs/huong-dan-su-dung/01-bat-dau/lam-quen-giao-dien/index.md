@@ -57,7 +57,7 @@ Menu được lọc theo capability chính xác, ví dụ `buildings.view`, `roo
 - **Bảng lương**: người không có quyền quản lý lương bấm vào sẽ mở **Lương của tôi** ở tab mới.
 - **Trung tâm tài chính** chỉ hiện khi tài khoản có công ty được xem báo cáo kết quả kinh doanh.
 
-**Bước 4**: Chân thanh bên có liên kết **FAQ**, **Lịch sử** (ghi chú phiên bản), **Hướng dẫn App**; chuông thông báo (kèm số chưa đọc); tên tài khoản (mở **Thông tin cá nhân**) và nút **Đăng xuất**. Trang thông báo đầy đủ là `/notifications`, cần `notifications.view`.
+**Bước 4**: Chân thanh bên có nút **Sắp xếp menu** để tự kéo thả, thêm, đổi tên hoặc ẩn các mục (xem [Sắp xếp menu bên trái](/06-tai-khoan/sap-xep-menu/)); liên kết **FAQ**, **Lịch sử** (ghi chú phiên bản), **Hướng dẫn App**; chuông thông báo (kèm số chưa đọc); tên tài khoản (mở **Thông tin cá nhân**) và nút **Đăng xuất**. Trang thông báo đầy đủ là `/notifications`, cần `notifications.view`.
 
 **Bước 5**: Trên các trang danh sách, dùng bộ lọc toà/khu/trạng thái theo đúng UI của trang. Không có một quy tắc “mọi trang chỉ chọn một toà”: trang Căn hộ và nhiều danh sách hỗ trợ nhiều toà/khu; một số trang như Sơ đồ chỉ chọn một toà. Bộ lọc được nhớ trong tab đang dùng và bị xoá khi đăng xuất hoặc đổi tài khoản.
 
