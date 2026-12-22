@@ -82,15 +82,20 @@ async function apQuyenToiMoc(db: PGlite) {
 async function phatLaiMigration(db: PGlite, file: string) {
   const sql = doc(`supabase/migrations/${file}`);
   const chay = (cau: string) => db.exec(cau).then(() => null, async (loi: Error) => { await db.exec('ROLLBACK'); return loi; });
-  if (!await chay(sql)) return;
+  const loiCaFile = await chay(sql);
+  if (!loiCaFile) return;
+  let coCauHong = false;
   for (const tho of splitSqlStatements(sql) as string[]) {
     const cau = tho.replace(/^(?:\s|--[^\n]*(?:\n|$))*/, '');
     if (!cau || /^(BEGIN|COMMIT)\s*$/i.test(cau)) continue;
     const loi = await chay(cau);
     if (!loi) continue;
+    coCauHong = true;
     const lyDo = `${cau.split(/\s/, 1)[0].toUpperCase()} ${loi.message}`;
     if (!DA_SOAT[file]?.some((daSoat) => lyDo.startsWith(daSoat))) throw new Error(`${file}: câu không chạy được trên DB test và chưa có trong danh sách đã soát. ${lyDo}\n${cau.slice(0, 160)}`);
   }
+  // Production áp cả file trong một giao dịch, nên file kiểu này (thêm giá trị enum rồi dùng ngay, CREATE INDEX CONCURRENTLY) cũng hỏng ở đó.
+  if (!coCauHong) throw new Error(`${file}: chạy cả file thì hỏng, tách từng câu lại chạy được. ${loiCaFile.message}`);
 }
 
 async function dungSchema(): Promise<PGlite> {
@@ -115,12 +120,12 @@ async function dungSchema(): Promise<PGlite> {
 // ── Dữ liệu gốc: công ty A và công ty B ──
 
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-/** Công ty A: chủ, hai nhân viên đủ quyền ở mọi toà, quản lý toà (đủ quyền, chỉ ở toà được giao), nhân viên hồ sơ (QUYEN_HO_SO), nhân viên chưa được cấp quyền nào. Công ty B: chủ. */
-export const NGUOI = { chu: id(1), nhanVien: id(2), khongQuyen: id(3), chuB: id(4), nhanVienKhac: id(7), hoSo: id(8), quanLyToa: id(9) };
+/** Công ty A: chủ, hai nhân viên đủ quyền ở mọi toà, quản lý toà (đủ quyền, chỉ ở toà được giao), nhân viên hồ sơ (QUYEN_HO_SO), người đủ quyền trừ quyền thu tiền, nhân viên chưa được cấp quyền nào. Công ty B: chủ. */
+export const NGUOI = { chu: id(1), nhanVien: id(2), khongQuyen: id(3), chuB: id(4), nhanVienKhac: id(7), hoSo: id(8), quanLyToa: id(9), khongThuTien: id(10) };
 export const CTY = { a: id(5), b: id(6) };
 export const SO = { tienMat: id(11), nganHang: id(12), noiBo: id(13), tienThoi: id(14), lamTron: id(15), ctyB: id(16), daXoa: id(17), chuaGiao: id(18) };
-const THANH_VIEN = { chu: id(21), nhanVien: id(22), khongQuyen: id(23), chuB: id(24), nhanVienKhac: id(25), hoSo: id(26), quanLyToa: id(27) };
-const VAI = { chu: id(31), quanLy: id(32), chuB: id(33), hoSo: id(34) };
+const THANH_VIEN = { chu: id(21), nhanVien: id(22), khongQuyen: id(23), chuB: id(24), nhanVienKhac: id(25), hoSo: id(26), quanLyToa: id(27), khongThuTien: id(28) };
+const VAI = { chu: id(31), quanLy: id(32), chuB: id(33), hoSo: id(34), khongThuTien: id(35) };
 const GAN_QUAN_LY_TOA = id(41);
 const QUYEN = [
   'buildings.view', 'thu_tien.collect', 'thu_tien.undo', 'contracts.view', 'contracts.create', 'contracts.edit', 'contracts.terminate',
@@ -153,16 +158,18 @@ const DU_LIEU_GOC = `
     ('${THANH_VIEN.chu}', '${CTY.a}', '${NGUOI.chu}', 'OWNER', 'ACTIVE', now()), ('${THANH_VIEN.nhanVien}', '${CTY.a}', '${NGUOI.nhanVien}', 'STAFF', 'ACTIVE', now()),
     ('${THANH_VIEN.nhanVienKhac}', '${CTY.a}', '${NGUOI.nhanVienKhac}', 'STAFF', 'ACTIVE', now()), ('${THANH_VIEN.hoSo}', '${CTY.a}', '${NGUOI.hoSo}', 'STAFF', 'ACTIVE', now()),
     ('${THANH_VIEN.khongQuyen}', '${CTY.a}', '${NGUOI.khongQuyen}', 'STAFF', 'ACTIVE', now()), ('${THANH_VIEN.quanLyToa}', '${CTY.a}', '${NGUOI.quanLyToa}', 'STAFF', 'ACTIVE', now()),
+    ('${THANH_VIEN.khongThuTien}', '${CTY.a}', '${NGUOI.khongThuTien}', 'STAFF', 'ACTIVE', now()),
     ('${THANH_VIEN.chuB}', '${CTY.b}', '${NGUOI.chuB}', 'OWNER', 'ACTIVE', now());
   INSERT INTO public.organization_roles (id, organization_id, name, is_system, system_key, status) VALUES
     ('${VAI.chu}', '${CTY.a}', 'Chủ sở hữu tổ chức', true, 'TENANT_OWNER', 'ACTIVE'), ('${VAI.quanLy}', '${CTY.a}', 'Quản lý toà', false, NULL, 'ACTIVE'),
-    ('${VAI.hoSo}', '${CTY.a}', 'Nhân viên hồ sơ', false, NULL, 'ACTIVE'), ('${VAI.chuB}', '${CTY.b}', 'Chủ sở hữu tổ chức', true, 'TENANT_OWNER', 'ACTIVE');
+    ('${VAI.hoSo}', '${CTY.a}', 'Nhân viên hồ sơ', false, NULL, 'ACTIVE'), ('${VAI.khongThuTien}', '${CTY.a}', 'Không thu tiền', false, NULL, 'ACTIVE'), ('${VAI.chuB}', '${CTY.b}', 'Chủ sở hữu tổ chức', true, 'TENANT_OWNER', 'ACTIVE');
   INSERT INTO public.role_permissions (organization_id, role_id, permission_key, effect)
-    SELECT r.organization_id, r.id, k, 'ALLOW' FROM public.organization_roles r CROSS JOIN unnest(${mang(QUYEN)}) k WHERE r.id <> '${VAI.hoSo}' OR k = ANY (${mang(QUYEN_HO_SO)});
+    SELECT r.organization_id, r.id, k, 'ALLOW' FROM public.organization_roles r CROSS JOIN unnest(${mang(QUYEN)}) k
+     WHERE (r.id <> '${VAI.hoSo}' OR k = ANY (${mang(QUYEN_HO_SO)})) AND (r.id <> '${VAI.khongThuTien}' OR k <> 'thu_tien.collect');
   WITH pham_vi AS (INSERT INTO public.authorization_scopes (organization_id, scope_type) VALUES ('${CTY.a}', 'ORGANIZATION'), ('${CTY.b}', 'ORGANIZATION') RETURNING id, organization_id),
        gan AS (INSERT INTO public.role_bindings (organization_id, membership_id, role_id) VALUES
          ('${CTY.a}', '${THANH_VIEN.chu}', '${VAI.chu}'), ('${CTY.a}', '${THANH_VIEN.nhanVien}', '${VAI.quanLy}'),
-         ('${CTY.a}', '${THANH_VIEN.nhanVienKhac}', '${VAI.quanLy}'), ('${CTY.a}', '${THANH_VIEN.hoSo}', '${VAI.hoSo}'), ('${CTY.b}', '${THANH_VIEN.chuB}', '${VAI.chuB}') RETURNING id, organization_id)
+         ('${CTY.a}', '${THANH_VIEN.nhanVienKhac}', '${VAI.quanLy}'), ('${CTY.a}', '${THANH_VIEN.hoSo}', '${VAI.hoSo}'), ('${CTY.a}', '${THANH_VIEN.khongThuTien}', '${VAI.khongThuTien}'), ('${CTY.b}', '${THANH_VIEN.chuB}', '${VAI.chuB}') RETURNING id, organization_id)
     INSERT INTO public.role_binding_scopes (organization_id, role_binding_id, scope_id) SELECT gan.organization_id, gan.id, pham_vi.id FROM gan JOIN pham_vi USING (organization_id);
   INSERT INTO public.role_bindings (id, organization_id, membership_id, role_id) VALUES ('${GAN_QUAN_LY_TOA}', '${CTY.a}', '${THANH_VIEN.quanLyToa}', '${VAI.quanLy}');
 
@@ -174,7 +181,7 @@ const DU_LIEU_GOC = `
   INSERT INTO public.accounts (id, user_id, organization_id, name, code, is_virtual, is_default, initial_date, deleted_at)
     VALUES ('${SO.daXoa}', '${NGUOI.chu}', '${CTY.a}', 'Ngân hàng đã xoá', 'TK-X', false, false, '2026-01-01', now());
   INSERT INTO public.cashbook_possession_bindings (organization_id, cashbook_id, membership_id, possession_kind)
-    SELECT '${CTY.a}', so, nguoi, 'CUSTODIAN' FROM unnest(${mang([SO.tienMat, SO.nganHang])}::uuid[]) so CROSS JOIN unnest(${mang([THANH_VIEN.chu, THANH_VIEN.nhanVien, THANH_VIEN.nhanVienKhac, THANH_VIEN.quanLyToa])}::uuid[]) nguoi;
+    SELECT '${CTY.a}', so, nguoi, 'CUSTODIAN' FROM unnest(${mang([SO.tienMat, SO.nganHang])}::uuid[]) so CROSS JOIN unnest(${mang([THANH_VIEN.chu, THANH_VIEN.nhanVien, THANH_VIEN.nhanVienKhac, THANH_VIEN.quanLyToa, THANH_VIEN.khongThuTien])}::uuid[]) nguoi;
   INSERT INTO app_private.personal_cash_books (organization_id, membership_id, account_id) VALUES ('${CTY.a}', '${THANH_VIEN.chu}', '${SO.tienMat}');
   INSERT INTO public.income_expense_types (user_id, organization_id, name, type, is_default, is_deposit) VALUES
     ('${NGUOI.chu}', '${CTY.a}', 'Thu tiền hoá đơn', 'income', true, false), ('${NGUOI.chu}', '${CTY.a}', 'Tiền cọc', 'income', false, true), ('${NGUOI.chu}', '${CTY.a}', 'Chi khác', 'expense', true, false);

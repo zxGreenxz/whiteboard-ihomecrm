@@ -52,9 +52,9 @@ function thu(hoaDon: string, tien: number, ngay: string, { du = 'REJECT', daThu 
 const NGAY_THANH_LY = '2026-11-20';
 const DOI_TRANG_THAI = 'set_termination_forfeit_status_v1';
 
-const goiBoCoc = (nguoi: string, hd: HopDong) => kt.goi(nguoi, 'terminate_contract_forfeit', { p_contract_id: hd.hopDong, p_forfeit_date: NGAY_THANH_LY, p_extra_charges: [] });
+const goiBoCoc = (nguoi: string, hd: HopDong, ngay = NGAY_THANH_LY) => kt.goi(nguoi, 'terminate_contract_forfeit', { p_contract_id: hd.hopDong, p_forfeit_date: ngay, p_extra_charges: [] });
 /** Trả phòng khi còn nợ 1 triệu: trừ vào 3 triệu cọc. Số nhập hoàn lớn hơn cọc đã thu thì hàm chỉ tính phần đã thu. */
-const goiTraPhong = (nguoi: string, hd: HopDong) => kt.goi(nguoi, 'terminate_contract_move_out', { p_contract_id: hd.hopDong, p_move_out_date: NGAY_THANH_LY, p_deposit_refund: 5_000_000, p_outstanding_debt: 1_000_000 });
+const goiTraPhong = (nguoi: string, hd: HopDong, ngay = NGAY_THANH_LY) => kt.goi(nguoi, 'terminate_contract_move_out', { p_contract_id: hd.hopDong, p_move_out_date: ngay, p_deposit_refund: 5_000_000, p_outstanding_debt: 1_000_000 });
 
 /** Khách đã đóng 5 triệu tiền phòng và 3 triệu cọc, rồi bỏ cọc. */
 async function boCoc() {
@@ -175,6 +175,15 @@ describe('1. Bỏ cọc, trả phòng: khoản cấn trừ không phải tiền 
       { ham: 'app_private.require_building_perm_v1', cu: 'IF app_private.has_building_perm_v1(p_building_id, VARIADIC p_permission_keys) THEN', moi: 'IF true THEN' },
     ], bao: `nhân viên chưa được cấp quyền ${viec}: expected null` },
   ]);
+
+  for (const [viec, ham, bienNgay, lam, hong, bao] of [
+    ['bỏ cọc', BO_COC, 'p_forfeit_date', goiBoCoc, 'ngày nào cũng bỏ cọc được', 'bỏ cọc ngày 31/08: expected null'],
+    ['trả phòng', TRA_PHONG, 'p_move_out_date', goiTraPhong, 'ngày nào cũng trả phòng được (lớp sau chặn)', 'Move-out date (2026-08-31) cannot be before contract start date (2026-09-01)'],
+  ] as const) ca(`Không ${viec} được trước ngày bắt đầu hợp đồng`, async () => {
+    const hd = await conNoMotTrieu();
+    await tuChoi(`${viec} ngày 31/08`, lam(NGUOI.chu, hd, '2026-08-31'), 'P0001', '(31/08/2026) không được trước ngày bắt đầu hợp đồng (01/09/2026)');
+    expect(await hopDong(hd), 'hợp đồng').toEqual({ status: 'ACTIVE', coc: 3_000_000 });
+  }, [{ hong, sua: [{ ham: `${ham}_impl`, cu: `IF ${bienNgay} < v_contract.start_date THEN`, moi: 'IF false THEN' }], bao }]);
 
   ca('Bỏ duyệt rồi duyệt lại: hai chân đi cùng nhau, khoản cấn trừ lập lại đúng một lần', async () => {
     const hd = await boCoc();
@@ -567,7 +576,7 @@ describe('3. Đảo phiếu thu, thu lại, và lãi lỗ theo tháng', () => {
     await kt.quanLyToaNghiViec();
     await tuChoi('đảo sau khi nghỉ', dao(lan1.collection_id, '2026-10-06', NGUOI.quanLyToa), '42501', 'Bạn không còn thuộc tổ chức này');
   }, [
-    { hong: 'người đã nghỉ vẫn đảo được', sua: [{ ham: DAO_PHIEU_THU, cu: "m0.organization_id = v_org\n       AND m0.status = 'ACTIVE'", moi: 'm0.organization_id = v_org' }], bao: 'đảo sau khi nghỉ' },
+    { hong: 'người đã nghỉ vẫn đảo được', sua: [{ ham: DAO_PHIEU_THU, cu: "m0.organization_id = v_org\n       AND m0.status = 'ACTIVE'", moi: 'm0.organization_id = v_org' }], bao: 'đảo sau khi nghỉ: expected null' },
   ]);
 
   ca('Không thu ở tương lai; đảo được từ ngày thu tới hôm nay', async () => {
@@ -666,6 +675,18 @@ describe('3. Đảo phiếu thu, thu lại, và lãi lỗ theo tháng', () => {
     { hong: 'xem được hoá đơn là đảo được', sua: [{ ham: 'public._reverse_invoice_payment_v3_legacy', cu: "'thu_tien.undo', v_inv.building_id", moi: "'invoices.view', v_inv.building_id" }], bao: 'nhân viên hồ sơ đảo khoản kiểu cũ: expected null' },
   ]);
 
+  ca('Khoản thu kiểu cũ: quản lý được giao một toà chỉ đảo được ở toà đó', async () => {
+    const [toaMinh, toaKhac] = [await kt.hopDong({ coc: 0 }), await kt.hopDong({ coc: 0 })];
+    await kt.giaoToa(toaMinh.toa);
+    const daoO = async (hd: HopDong) => daoKieuCu((await thuKieuCu(hd, await kt.hoaDon(hd, { ngay: '2026-10-01' }), '2026-10-03', 5_000_000, 0)).khoanThu, NGUOI.quanLyToa);
+    await tuChoi('đảo ở toà khác', daoO(toaKhac), '42501', 'Không có quyền hoàn tác thu tiền (thu_tien.undo)');
+    await daoO(toaMinh);
+    expect([await tienTrongSo(toaMinh), await tienTrongSo(toaKhac)], 'sổ quỹ ở toà mình, toà khác').toEqual([{}, { 'Ngân hàng A': 5_000_000 }]);
+  }, [
+    { hong: 'hỏi quyền đảo mà không nói toà nào', sua: [{ ham: 'public._reverse_invoice_payment_v3_legacy', cu: "'thu_tien.undo', v_inv.building_id", moi: "'thu_tien.undo', NULL" }], bao: 'Không có quyền hoàn tác thu tiền (thu_tien.undo) | thấy undefined' },
+    { hong: 'có quyền ở một toà là đảo được ở mọi toà', sua: [{ ham: 'app_private.authorize_tenant_action_v3', cu: 'rp.effect, s.scope_type, s.building_id,', moi: 'rp.effect, s.scope_type, coalesce(p_building_id, s.building_id) AS building_id,' }], bao: 'đảo ở toà khác: expected null' },
+  ]);
+
   // Chưa ghim ca hoá đơn của tháng đã chốt mà thu ở tháng sau: đường kiểu cũ không xem tháng của hoá đơn nên vẫn đảo được, trái
   // với khoản thu mới ở trên. Lỗi đã báo chủ dự án ở PR #707; sửa xong thì thêm ca đó vào đây.
   ca('Khoản thu kiểu cũ của tháng đã chốt lãi cũng không đảo được', async () => {
@@ -710,17 +731,20 @@ describe('4. Sổ nhận tiền', () => {
     { hong: 'hình thức nào cũng vào được mọi sổ', sua: [THU_SO_NAO_CUNG_DUOC[1]], bao: 'chuyển khoản vào sổ tiền mặt: expected null' },
   ]);
 
-  ca('Trả phòng, khách trả thêm: chỉ nhận vào sổ thật của đúng công ty', async () => {
+  // Chưa ghim ca sổ mà người bấm không giữ: thu tiền ở trên thì từ chối, còn trả phòng (và thu cọc lúc tạo hợp đồng) vẫn ghi
+  // tiền vào sổ đó. Lỗi đã báo chủ dự án ở PR #707; sửa xong thì thêm ca đó vào đây.
+  ca('Trả phòng, khách trả thêm: chỉ người có quyền thu tiền, và chỉ vào sổ thật của đúng công ty', async () => {
     const hd = await kt.hopDong();
     await thu(await kt.hoaDon(hd, { ngay: '2026-10-01', tien: 0, coc: 3_000_000 }), 3_000_000, '2026-10-03');
     // Phạt 5 triệu, cọc có 3 triệu: khách trả thêm 2 triệu tiền thật.
-    const traPhong = (so: string) => kt.goi(NGUOI.chu, 'terminate_contract_move_out', {
+    const traPhong = (so: string, nguoi = NGUOI.chu) => kt.goi(nguoi, 'terminate_contract_move_out', {
       p_contract_id: hd.hopDong, p_move_out_date: NGAY_THANH_LY, p_deposit_refund: 3_000_000, p_outstanding_debt: 0, p_penalty_fee: 5_000_000, p_receipt_account_id: so });
     const saiSo = ['42501', 'Receipt account is outside the contract organization or is not a real active cashbook'] as const;
     await tuChoi('sổ của công ty khác', traPhong(SO.ctyB), ...saiSo);
     await tuChoi('sổ ảo', traPhong(SO.noiBo), ...saiSo);
     await tuChoi('sổ đã xoá', traPhong(SO.daXoa), ...saiSo);
     await tuChoi('sổ không có thật', traPhong(crypto.randomUUID()), ...saiSo);
+    await tuChoi('người không có quyền thu tiền', traPhong(SO.nganHang, NGUOI.khongThuTien), '42501', 'Missing receipt permission or cashbook possession for termination collection');
     expect(await hopDong(hd), 'hợp đồng sau các lần bị từ chối').toEqual({ status: 'ACTIVE', coc: 3_000_000 });
     expect(await tienTrongSo(hd), 'sổ quỹ sau các lần bị từ chối').toEqual({ 'Ngân hàng A': 3_000_000 });
 
@@ -745,6 +769,7 @@ describe('4. Sổ nhận tiền', () => {
       { ham: TRA_PHONG, cu: 'IF NOT COALESCE(v_cash_authz, false) THEN', moi: 'IF false THEN' },
       { ham: TRA_PHONG_LOI, cu: 'AND a.deleted_at IS NULL AND a.is_virtual = false;', moi: 'AND a.is_virtual = false;' },
     ], bao: 'sổ đã xoá: expected null' },
+    { hong: 'có quyền thanh lý là thu được tiền', sua: [{ ham: TRA_PHONG, cu: 'IF NOT COALESCE(v_cash_authz, false) THEN', moi: 'IF false THEN' }], bao: 'người không có quyền thu tiền: expected null' },
     { hong: 'tiền khách trả thêm vào sổ khác sổ đã chọn', sua: [{ ham: TRA_PHONG_LOI, cu: 'v_acc_rcpt := COALESCE(p_receipt_account_id, public._collector_thu_account(auth.uid()), v_acc_op);', moi: `v_acc_rcpt := '${SO.tienMat}';` }], bao: ['sổ quỹ', '"Tiền mặt A":2000000'] },
   ]);
 });
