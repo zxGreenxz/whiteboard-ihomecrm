@@ -20,8 +20,8 @@ Trước thao tác dữ liệu/quyền, tra [môi trường, JWT/RLS và phạm 
 - Commit ghi lý do, kiểm chứng và trailer theo adapter. Xem `crossReview` trong plan (§10) trước khi push.
 - Nếu `crossReview` bật hoặc thay đổi tiền, quyền, lịch sử migration hay bộ kiểm (workflow, gate, promote, risk-map), push nhánh làm việc và mở draft PR. Review độc lập một lần trên diff cuối và receipts, ghi base/head/kết luận vào PR. Sau sửa chỉ review phần đổi.
 - Các thay đổi được phép lên thẳng `main` dùng `git push origin HEAD:main` sau khi kiểm `origin/main` là ancestor của `HEAD`. Không force-push né conflict.
-- Việc được giao đạt test, review cần có và gate bắt buộc trên đúng SHA thì tự merge và phát hành production, không hỏi lại, trừ khi người dùng yêu cầu khác (khi đó ghi vào PR). Thao tác không lùi được thì hỏi trước.
-- `main` là Preview. Phát hành: `npm run promote:production -- --sha <sha> --apply` (tự kiểm [Cloudflare](CLOUDFLARE_WEB.md), đẩy cả `origin/production..<sha>`). PR khác trong đó ghi chờ thì hỏi. Không push thẳng `production`.
+- Chủ repo cho phép sẵn: test, review và gate bắt buộc đạt trên đúng SHA thì tự merge và đẩy thẳng lên production, không chờ duyệt, trừ khi prompt yêu cầu khác (khi đó ghi vào PR). Xoá dữ liệu thật hoặc việc không lùi được thì hỏi trước.
+- `main` là Preview. Phát hành: `npm run promote:production -- --sha <sha> --apply` (tự kiểm CI, [Cloudflare](CLOUDFLARE_WEB.md); đẩy cả `origin/production..<sha>`). PR khác trong đó ghi chờ thì hỏi.
 - Đổi phát hành phải kiểm `npm run check:external-controls`. Rollback app bằng deployment đã xác minh, không tự rollback schema phá huỷ. Session chạy các spec trình duyệt liên quan trên Supabase TEST qua `npm run e2e:fleet:bien-nhan`. Với chi tiết phiếu, chạy cả bộ JWT. GitHub kiểm biên nhận trước khi phát hành; cấm viết tay.
 
 ## 4. Ghi schema production và backup
