@@ -14,6 +14,9 @@
 // Bài học Zalo 26/06 vẫn giữ: thao tác bulk bắn 1 event/dòng, tuyệt đối không
 // refetch theo từng event.
 //
+// Tab ẩn (23/12/2026): bộ gom chỉ giữ cụm, hiện lại mới nhả; ẩn đủ 10 phút thì kênh
+// rời hẳn, hiện lại nối và bắt kịp một lượt. Luật chung ở src/lib/realtime/tabNghi.ts.
+//
 // Vòng đời kênh đi qua subscribeResilient (21/10/2026): SUBSCRIBED lại sau rớt,
 // tab hiện lại sau ≥60s hay 'online' ⇒ catchUp (một lượt làm tươi query active);
 // server đóng kênh (CLOSED) ⇒ dựng lại có backoff; trạng thái vào channelHealth
@@ -115,7 +118,11 @@ function dungHub(qc: QueryClient, userId: string): () => void {
       }
       return ch;
     },
-    onResync: () => catchUp(qc),
+    // Lượt bắt kịp làm tươi mọi query đang mở, nên cụm đang giữ không cần nhả nữa.
+    onResync: () => {
+      collector.cancel();
+      catchUp(qc);
+    },
   });
 
   return () => {
