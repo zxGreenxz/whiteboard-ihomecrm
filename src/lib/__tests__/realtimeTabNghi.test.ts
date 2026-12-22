@@ -41,6 +41,9 @@ const harness = vi.hoisted(() => {
       nhatKy.push("lấy token");
       return Promise.resolve();
     }),
+    connect: vi.fn(() => {
+      nhatKy.push("mở socket");
+    }),
   };
 });
 
@@ -48,7 +51,13 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     channel: harness.channelFactory,
     removeChannel: harness.removeChannel,
-    realtime: { disconnect: harness.disconnect, setAuth: harness.setAuth },
+    realtime: {
+      disconnect: harness.disconnect,
+      setAuth: harness.setAuth,
+      connect: harness.connect,
+      isConnected: () => false,
+      isConnecting: () => false,
+    },
   },
 }));
 
@@ -326,6 +335,144 @@ describe("tab không ai nhìn thì nghỉ", () => {
       sanSang(cuoi());
       await chay(30_000);
       expect(m.lan()).toBe(2);
+    });
+
+    describe("tab đang xem, mạng rớt rồi có lại", () => {
+      const matMang = () => {
+        window.dispatchEvent(new Event("offline"));
+        cuoi().cb!("CHANNEL_ERROR");
+      };
+      const coMang = () => window.dispatchEvent(new Event("online"));
+      function moHub(m: ReturnType<typeof moManHinh>) {
+        const onResync = vi.fn(() => {
+          m.collector.cancel();
+          void m.qc.invalidateQueries({ queryKey: KEY });
+        });
+        don.push(subscribeResilient({ id: "hub", topic: "hub", bind: (c) => c, onResync }));
+        sanSang(cuoi());
+        return onResync;
+      }
+
+      it("kênh rớt theo: đợi kênh nhận được sự kiện rồi tải đúng một lượt", async () => {
+        const m = moManHinh(1_000);
+        const onResync = moHub(m);
+        await chay(60_000);
+        matMang();
+        await chay(20_000);
+        expect(m.lan()).toBe(1);
+        coMang();
+        await chay(700);
+        expect(m.lan()).toBe(1);
+        // Dải cảnh báo chỉ tắt khi kênh nối lại thật.
+        expect(getRealtimeHealth().state).toBe("interrupted");
+        sanSang(cuoi());
+        expect(getRealtimeHealth().state).toBe("connected");
+        await chay(60_000);
+        expect(onResync).toHaveBeenCalledTimes(1);
+        expect(m.lan()).toBe(2);
+      });
+
+      it("chớp mạng mà kênh vẫn sống: tải ngay một lượt, lượt của kênh đi trước lượt của React Query", async () => {
+        const thuTu: string[] = [];
+        const nghe = () => thuTu.push("listener gắn trước");
+        window.addEventListener("online", nghe);
+        don.push(() => window.removeEventListener("online", nghe));
+        const m = moManHinh(1_000);
+        moHub(m).mockImplementation(() => {
+          thuTu.push("kênh");
+          void m.qc.invalidateQueries({ queryKey: KEY });
+        });
+        await chay(60_000);
+        window.dispatchEvent(new Event("offline"));
+        await chay(1_000);
+        coMang();
+        expect(thuTu).toEqual(["kênh", "listener gắn trước"]);
+        await chay(60_000);
+        expect(m.lan()).toBe(2);
+      });
+
+      it("kênh mãi chưa nối: hết giờ chờ thì tải bằng HTTP, nối được sau đó bù thêm một lượt", async () => {
+        const m = moManHinh(1_000);
+        moHub(m);
+        await chay(60_000);
+        matMang();
+        await chay(20_000);
+        coMang();
+        await chay(CHO_SAN_SANG_MS + 200);
+        expect(m.lan()).toBe(2);
+        await chay(30_000);
+        expect(m.lan()).toBe(2);
+        sanSang(cuoi());
+        await chay(60_000);
+        expect(m.lan()).toBe(3);
+      });
+
+      it("mạng chập chờn liên tục: hai lượt tải cách nhau ít nhất 10 giây", async () => {
+        const m = moManHinh();
+        const onResync = moHub(m);
+        const luc: number[] = [];
+        onResync.mockImplementation(() => { luc.push(Date.now()); });
+        for (let i = 0; i < 10; i += 1) {
+          matMang();
+          await chay(1_000);
+          coMang();
+          await chay(1_000);
+          sanSang(cuoi());
+          await chay(1_000);
+        }
+        await chay(60_000);
+        expect(luc.length).toBeGreaterThan(1);
+        for (let i = 1; i < luc.length; i += 1) expect(luc[i] - luc[i - 1]).toBeGreaterThanOrEqual(10_000);
+      });
+
+      it("đăng xuất đúng lúc đang nối lại: không mở lại socket", async () => {
+        const hub = mo("hub");
+        cuoi().cb!("CHANNEL_ERROR");
+        let dongXong = () => undefined as void;
+        harness.disconnect.mockImplementationOnce(() => new Promise<string>((r) => { dongXong = () => r("ok"); }));
+        coMang();
+        await chay();
+        expect(harness.disconnect).toHaveBeenCalledTimes(1);
+        hub.stop();
+        dongXong();
+        await chay(60_000);
+        expect(harness.connect).not.toHaveBeenCalled();
+        expect(hub.onResync).not.toHaveBeenCalled();
+      });
+
+      it("màn mở lúc mất mạng chưa có dữ liệu: có mạng là tải ngay, không đợi kênh", async () => {
+        const m = moManHinh();
+        moHub(m);
+        await chay(60_000);
+        matMang();
+        const moiMo = vi.fn(() => Promise.resolve("xong"));
+        don.push(new QueryObserver(m.qc, { queryKey: ["invoices", "moi-mo"], queryFn: moiMo }).subscribe(() => undefined));
+        await chay(5_000);
+        expect(moiMo).not.toHaveBeenCalled();
+        coMang();
+        await chay();
+        expect(moiMo).toHaveBeenCalledTimes(1);
+        expect(m.lan()).toBe(1);
+      });
+
+      it("mở máy khi chưa có mạng: hết giờ chờ chưa tải gì, có mạng và kênh nối xong mới tải một lượt", async () => {
+        const m = moManHinh(1_000);
+        const onResync = moHub(m);
+        await chay(5_000);
+        hienThi("hidden");
+        matMang();
+        await chay(5 * 60_000);
+        hienThi("visible");
+        await chay(CHO_SAN_SANG_MS + 1_000);
+        expect(onResync).not.toHaveBeenCalled();
+        expect(getRealtimeHealth().state).toBe("interrupted");
+        coMang();
+        await chay(700);
+        sanSang(cuoi());
+        await chay(60_000);
+        expect(onResync).toHaveBeenCalledTimes(1);
+        expect(m.lan()).toBe(2);
+      });
     });
 
     it("ảnh đang gửi lúc tab ẩn rồi nghỉ: lệnh gửi không bị huỷ, không bị gửi lại", async () => {

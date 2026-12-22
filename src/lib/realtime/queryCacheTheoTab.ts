@@ -7,14 +7,15 @@
 //
 // `onFocus` chỉ chạy khi tab hiện, nhưng ngay lúc hiện lại sau khi nghỉ thì kênh realtime
 // chưa sẵn sàng và lượt bắt kịp sắp tới sẽ tải đúng các query đó lần nữa. Giữ nó tới sau
-// lượt bắt kịp để hai lượt nhập làm một.
+// lượt bắt kịp để hai lượt nhập làm một. `onOnline` ở tab đang xem cũng vậy khi kênh rớt
+// theo mạng; riêng query chưa có gì để hiện (màn mở lúc mất mạng) thì chạy ngay.
 //
 // Lệnh ghi không đi qua đây: ảnh đang gửi ở tab ẩn vẫn đi tiếp. Lệnh ghi bấm lúc mất mạng
 // vốn đợi tab hiện lại mới gửi (retryer của React Query xét focus), lớp này không đổi điều đó.
 // =============================================================
 
 import { QueryCache } from "@tanstack/react-query";
-import { khiDuocXem } from "@/lib/realtime/tabNghi";
+import { khiDuocXem, tabDangAn } from "@/lib/realtime/tabNghi";
 
 export class QueryCacheTheoTab extends QueryCache {
   #choFocus = false;
@@ -30,11 +31,15 @@ export class QueryCacheTheoTab extends QueryCache {
   }
 
   override onOnline(): void {
-    if (this.#choOnline) return;
-    this.#choOnline = true;
-    khiDuocXem(() => {
-      this.#choOnline = false;
-      super.onOnline();
-    }, { sau: true });
+    if (!this.#choOnline) {
+      this.#choOnline = true;
+      khiDuocXem(() => {
+        this.#choOnline = false;
+        super.onOnline();
+      }, { sau: true });
+    }
+    // Lượt trên đã chạy xong thì nó phủ hết; còn bị giữ mới cần chạy riêng phần này.
+    if (!this.#choOnline || tabDangAn()) return;
+    for (const query of this.getAll()) if (query.state.data === undefined) query.onOnline();
   }
 }

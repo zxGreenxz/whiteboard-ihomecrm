@@ -4,9 +4,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const DO_TRE = vi.hoisted(() => ({ mo: 200, sanSang: 1_500 }));
+const MANG = vi.hoisted(() => ({ mat: false }));
 
 const { supabase, sockets } = vi.hoisted(() => {
-  const sockets: Array<{ readyState: number; topics: string[] }> = [];
+  const sockets: Array<{ readyState: number; topics: string[]; rot: () => void }> = [];
   return { supabase: {} as Record<string, unknown>, sockets };
 });
 vi.mock("@/integrations/supabase/client", () => ({ supabase }));
@@ -32,6 +33,10 @@ class WebSocketGia {
     sockets.push(this);
     setTimeout(() => {
       if (this.readyState !== 0) return;
+      if (MANG.mat) {
+        this.rot();
+        return;
+      }
       this.readyState = 1;
       this.onopen?.({});
     }, DO_TRE.mo);
@@ -53,6 +58,11 @@ class WebSocketGia {
   }
   private tin(m: TinNhan) {
     if (this.readyState === 1) this.onmessage?.({ data: JSON.stringify(m) });
+  }
+  /** Đứt đường truyền: trình duyệt báo đóng với mã 1006. */
+  rot() {
+    this.readyState = 3;
+    this.onclose?.({ type: "close", code: 1006 });
   }
   close() {
     if (this.readyState >= 2) return;
@@ -84,6 +94,7 @@ describe("tab nghỉ với thư viện realtime thật", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-23T01:00:00Z"));
     sockets.length = 0;
+    MANG.mat = false;
     __resetChannelHealthForTest();
     __resetTabNghiForTest();
     warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -145,5 +156,47 @@ describe("tab nghỉ với thư viện realtime thật", () => {
     expect(notif).toHaveBeenCalledTimes(1);
     expect(getRealtimeHealth().state).toBe("connected");
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  function matMang() {
+    MANG.mat = true;
+    sockets.at(-1)!.rot();
+  }
+
+  it("tab đang xem rớt mạng 20 giây: có mạng là nối lại ngay, không đợi nhịp thử lại, mỗi kênh tải một lượt", async () => {
+    Object.assign(DO_TRE, { mo: 200, sanSang: 500 });
+    const hub = moKenh("hub");
+    const notif = moKenh("notif");
+    await chay(5_000);
+    matMang();
+    await chay(20_000);
+    expect(getRealtimeHealth().state).toBe("interrupted");
+    const daThu = sockets.length;
+
+    MANG.mat = false;
+    window.dispatchEvent(new Event("online"));
+    await chay(1_000);
+    expect(getRealtimeHealth().state).toBe("connected");
+    expect(hub).toHaveBeenCalledTimes(1);
+    expect(notif).toHaveBeenCalledTimes(1);
+    await chay(120_000);
+    expect(sockets).toHaveLength(daThu + 1);
+    expect(hub).toHaveBeenCalledTimes(1);
+    expect(notif).toHaveBeenCalledTimes(1);
+  });
+
+  it("trình duyệt báo có mạng nhưng vẫn chưa nối được: thư viện vẫn tự thử lại tới khi nối xong", async () => {
+    Object.assign(DO_TRE, { mo: 200, sanSang: 500 });
+    const hub = moKenh("hub");
+    await chay(5_000);
+    matMang();
+    await chay(20_000);
+    window.dispatchEvent(new Event("online"));
+    await chay(5_000);
+    expect(hub).toHaveBeenCalledTimes(1);
+    MANG.mat = false;
+    await chay(30_000);
+    expect(getRealtimeHealth().state).toBe("connected");
+    expect(hub).toHaveBeenCalledTimes(2);
   });
 });
