@@ -3,13 +3,15 @@ DO $test$
 DECLARE
  org_id constant uuid:='dddd0000-0000-4000-8000-000000000001';
  owner_id uuid; m uuid; h uuid; sess uuid; a uuid; c uuid; p uuid; d date:=public.org_today_v1(org_id);
- b jsonb; f jsonb; r jsonb; n uuid; suggestion uuid; x integer;
+ b jsonb; f jsonb; r jsonb; n uuid; suggestion uuid; x integer; gap interval;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM test_env.danh_dau WHERE ref='hzulujxgonszuleqticb') THEN RAISE EXCEPTION 'Chỉ TEST'; END IF;
  SELECT u.id INTO STRICT owner_id FROM auth.users u JOIN public.organization_memberships mm ON mm.user_id=u.id
   WHERE u.email='demo.chunha@username.ihomecrm.local' AND mm.organization_id=org_id AND mm.status='ACTIVE';
  SELECT user_id INTO STRICT m FROM public.organization_memberships WHERE organization_id=org_id AND status='ACTIVE'
    AND NOT app_private.ie_actor_is_company_owner_v1(org_id,user_id) LIMIT 1;
+ -- Bản sao TEST có thể mang theo lượt đang chờ của công ty khác. Gạt chúng trong giao dịch này để worker giả chỉ nhận lượt DEMO.
+ UPDATE app_private.work_ai_queue SET state='cancelled' WHERE org<>org_id AND state IN ('pending','running');
  PERFORM set_config('request.jwt.claim.sub',owner_id::text,true),set_config('request.jwt.claims',jsonb_build_object('sub',owner_id,'role','authenticated')::text,true);
  SET LOCAL ROLE authenticated;
  b:=public.work_ai_board_v1(org_id,d,7);
@@ -155,6 +157,20 @@ BEGIN
  f:=public.work_ai_claim_v1(n);
  IF f IS NULL OR NOT public.work_ai_finish_v1((f->>'id')::uuid,(f->>'lease')::uuid,'{"result":{"verdict":"insufficient","note":"Không đủ dữ liệu","action":"Bổ sung ảnh"}}') THEN RAISE EXCEPTION 'Thử lại'; END IF;
  RAISE NOTICE 'Đạt lịch trình, thiếu dữ liệu, thử lại sau lỗi';
+ -- Nguồn AI lỗi liên tục: bốn lượt trải ra hơn 5 giờ rồi mới dừng. now() đứng yên trong giao dịch nên so được từng phút.
+ INSERT INTO app_private.work_ai_queue(org,actor,kind,ref,work_day) VALUES(org_id,m,'day',m,d-2) RETURNING id INTO p;
+ FOREACH gap IN ARRAY ARRAY['5 minutes','1 hour','4 hours','4 hours']::interval[] LOOP
+   UPDATE app_private.work_ai_queue SET available_at=now() WHERE id=p;
+   INSERT INTO app_private.work_ai_dispatch(expires) VALUES(now()+interval '2 min') RETURNING nonce INTO n;
+   f:=public.work_ai_claim_v1(n);
+   IF (f->>'id')::uuid IS DISTINCT FROM p OR public.work_ai_finish_v1(p,(f->>'lease')::uuid,'{"provider":"mock","model":"qa","ms":90000}')
+     THEN RAISE EXCEPTION 'Lượt quá giờ không trả về hàng đợi'; END IF;
+   SELECT attempts INTO x FROM app_private.work_ai_queue
+     WHERE id=p AND available_at=now()+gap AND lease IS NULL AND state=CASE WHEN attempts<4 THEN 'pending' ELSE 'failed' END;
+   IF NOT FOUND THEN RAISE EXCEPTION 'Sai lịch thử lại, đúng ra phải chờ %',gap; END IF;
+ END LOOP;
+ IF x<>4 THEN RAISE EXCEPTION 'Sai số lượt %',x; END IF;
+ RAISE NOTICE 'Đạt nguồn AI lỗi liên tục, bốn lượt trải ra hơn 5 giờ';
  SELECT id INTO STRICT h FROM public.buildings WHERE organization_id=org_id AND deleted_at IS NULL AND public.can_access_building(id)
     AND NOT app_private.building_excluded_v1(id) LIMIT 1;
  INSERT INTO public.inspection_sessions(organization_id,user_id,building_id,type,session_date,status,checklist)
