@@ -22,9 +22,7 @@ const DYNAMIC_SITES: Record<string, { calls: number; namespaces: string[] }> = {
   },
 };
 /** Nơi dựng thẳng `FinancialWorkflowGuard` với phạm vi tự viết, ngoài nhà máy `persistentFinancialWorkflow`. */
-const DIRECT_GUARD_SITES: Record<string, string[]> = {
-  "src/lib/luckyDrawApi.ts": ["lucky-public-draw"],
-};
+const DIRECT_GUARD_SITES: Record<string, string[]> = {};
 /** Nhà máy `persistentFinancialWorkflow`: nơi định nghĩa, không phải nơi dùng. */
 const DEFINITION_FILES = new Set(["src/lib/persistentFinancialWorkflow.ts", "src/lib/legacyPendingExit.ts"]);
 

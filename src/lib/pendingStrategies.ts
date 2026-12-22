@@ -15,7 +15,6 @@
 //             C  đọc trạng thái: đã ở đích thì xong, còn cũ thì chạy lại.
 //             D  tra đúng bản ghi theo mã do trình duyệt sinh hoặc ràng buộc duy nhất.
 //             van  chưa có cách tự đối chiếu: dùng hộp cảnh báo.
-//   silent    Không mở hộp cảnh báo (trang công khai). Dấu vẫn chặn như cũ cho tới khi nơi gọi có đối chiếu đúng.
 //   label     Tên việc để câu báo gọi được dấu cũ không lưu tên thao tác. Không chứa tên khách hay số tiền.
 //   legacyOnly  Namespace CHUNG của bản trước (đợt 5–6 tách khoá theo thao tác): không nơi nào ghi dấu mới, chỉ còn đọc
 //             dấu cũ qua `legacy` của nơi ghi mới. Dấu cũ không cho biết thuộc thao tác nào nên không đối chiếu tự động
@@ -38,8 +37,6 @@ export interface PendingStrategy {
   money: boolean;
   reconcile: PendingReconcile;
   label: string;
-  /** Không mở hộp cảnh báo cho namespace này: nơi ghi chạy tự động trên trang công khai, người xem không phải nhân viên. */
-  silent?: boolean;
   /** Namespace chung của bản trước: không ai ghi dấu mới, chỉ còn đọc dấu cũ (xem cột `legacyOnly` ở đầu tệp). */
   legacyOnly?: boolean;
 }
@@ -168,10 +165,10 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'profit-manager-save': khac('D', 'lưu quản lý và lương điều hành'), // sửa: A (hồ sơ theo mã, xoá rồi tạo lại cả bộ quy tắc); thêm: tra theo tài khoản (profit_managers.auth_user_id duy nhất); không ghi dấu
   'shareholder-save': khac('D', 'lưu cổ đông'), // bỏ dấu lồng; sửa theo mã (A), thêm tra theo tài khoản (shareholders.auth_user_id duy nhất)
 
-  // Đợt 9: tạo mới ở màn thiết lập, nhập Excel, Quay số. Dòng `khac` của đường TẠO không ghi dấu mới (luật 5): mã do trình
+  // Đợt 9: tạo mới ở màn thiết lập, nhập Excel. Dòng `khac` của đường TẠO không ghi dấu mới (luật 5): mã do trình
   // duyệt sinh (`createRecordOnce`), bấm lại sau một lần chưa rõ gửi lại đúng mã nên khoá chính chặn bản thứ hai; dấu khoá
-  // chung bản trước (`create`, `new`…) gỡ sau lần tạo xong. Bốn dòng còn giữ dấu (nhập Excel thu chi, nhập / ghi chỉ số hàng
-  // loạt, quay số) có hàm đối chiếu luôn kết luận được.
+  // chung bản trước (`create`, `new`…) gỡ sau lần tạo xong. Ba dòng còn giữ dấu (nhập Excel thu chi, nhập / ghi chỉ số hàng
+  // loạt) có hàm đối chiếu luôn kết luận được. Hai dòng `lucky-*` bỏ cùng trang Quay số (23/12/2026).
   'room-create': khac('D', 'tạo phòng'), // tên duy nhất trong toà (idx_rooms_unique_name_per_building): trùng phòng KHÁC ⇒ tra theo tên, báo mã
   'meter-create': khac('D', 'tạo công tơ'), // duy nhất (user_id, code): trùng công tơ khác ⇒ tra theo mã, báo mã
   'building-create': khac('D', 'tạo toà nhà'), // trigger chỉ đặt user_id; sinh phạm vi quyền AFTER ON CONFLICT DO NOTHING
@@ -191,10 +188,6 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'voucher-excel-import': tien('D', 'nhập thu chi từ Excel'), // giữ dấu: mỗi dòng mang mã phiếu do trình duyệt sinh + mã yêu cầu `<lượt>:<dòng>` (đợt 10a: ie_compat_insert_keyed_v1), tra theo mã phiếu rồi theo mã yêu cầu; ảnh chụp trước đợt 10a tra gần đúng ⇒ «có thể đã ghi», không tự gửi lại
   'useImportMeterReadings': khac('B', 'nhập chỉ số từ Excel'), // record_meter_readings_v2 khoá toà rồi mới tra mã; một mã cho mỗi nhóm toà + ngày, gửi lại ngay cùng mã
   'useBulkCreateMeterReadings': khac('B', 'tạo chỉ số hàng loạt'), // gửi lại ngay cùng khoá; 23505 (mã đã dùng với nội dung khác) = lần trước đã ghi
-  // Viết thẳng, KHÔNG trải (`...khac(...)`): phép trải ở cấp tệp làm Rollup coi cả sổ là có tác dụng phụ, nên mọi chunk dính tới
-  // bộ chống ghi trùng phải nạp riêng sổ này (đợt 8 đo: chunk sổ tách riêng, bảng nạp trước của chunk entry vượt ngưỡng).
-  'lucky-public-draw': { money: false, reconcile: 'C', label: 'quay số', silent: true }, // lucky_draw_v1 khoá sự kiện FOR UPDATE rồi mới xét «đã quay»: đọc trạng thái, đã quay ⇒ nhận, chưa quay ⇒ gửi lại
-  'lucky-admin': khac('C', 'thao tác quản trị Quay số'), // chỉ lệnh quay giữ dấu (khoá draw:<sự kiện>, ba hàm quay khoá sự kiện rồi mới xét); 7 thao tác khác không ghi dấu, gỡ dấu chung bản trước
 
   // Đợt 11 (siết gate: thao tác tiền không còn `van`): bảy dòng «đã đúng theo plan» được xác nhận lại bằng thân hàm đang chạy
   // trên production (27/11/2026, md5 replace(prosrc, chr(13), '')). Mọi hàm khoá công ty (lock_org_for_decision_v1, FOR NO KEY

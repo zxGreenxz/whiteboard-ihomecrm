@@ -1,7 +1,7 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3537,
+    "sourceCallSites": 3509,
     "catalogFunctions": 1791,
     "schemas": [
       "public",
@@ -9,13 +9,13 @@
     ]
   },
   "counts": {
-    "calledRpcs": 460,
+    "calledRpcs": 451,
     "byRisk": {
-      "normal": 356,
+      "normal": 347,
       "financial": 103,
       "infrastructure": 1
     },
-    "securityDefiner": 428
+    "securityDefiner": 419
   },
   "missingOnServer": [],
   "rpcs": {
@@ -4342,186 +4342,6 @@
         "src/hooks/income-expenses/statusMutations.ts"
       ],
       "risk": "financial"
-    },
-    "lucky_admin_add_team_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid, p_name text, p_deals integer DEFAULT 1, p_top_rank integer DEFAULT NULL::integer, p_top_prize numeric DEFAULT NULL::numeric, p_in_wheel boolean DEFAULT true, p_sale text DEFAULT NULL::text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_delete_team_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_team uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_force_draw_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_get_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "",
-          "returns": "jsonb",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_reset_draw_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_set_rounds_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid, p_rounds jsonb",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_update_team_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_team uuid, p jsonb",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_upsert_event_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p jsonb",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_draw_round_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid, p_ordinal integer",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
     },
     "manage_public_room_token_v1": {
       "definitions": [

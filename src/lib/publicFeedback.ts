@@ -1,6 +1,3 @@
-import type { LuckyPublicState, LuckyAdminState } from './luckyDrawApi';
-import { luckyPublicStateSchema, luckyAdminStateSchema } from './luckyReadModels';
-
 export class PublicRequestError extends Error {
   constructor(readonly status = 0, readonly kind: 'http' | 'invalid-response' = 'http', readonly cause?: unknown) {
     super(kind === 'invalid-response' ? 'Chưa xác nhận được phản hồi của máy chủ.' : 'Yêu cầu chưa được xác nhận.');
@@ -18,19 +15,4 @@ export function publicFailure(error: unknown, operation: string): string {
   if (error instanceof Error && /Failed to fetch|NetworkError|network request failed/i.test(error.message)) return `${prefix} Không kết nối được máy chủ. Kiểm tra kết nối rồi tải lại trạng thái.`;
   if (error instanceof Error && /AbortError|TimeoutError/.test(error.name)) return `${prefix} Máy chủ phản hồi quá lâu. Tải lại trạng thái để kiểm tra kết quả trước khi tiếp tục.`;
   return `${prefix} Chưa xác nhận được kết quả. Tải lại trạng thái trước khi tiếp tục.`;
-}
-
-export function checkinCodeError(code: string): string | null {
-  return /^\d{6,8}$/.test(code.trim()) ? null : 'Nhập mã điểm danh gồm 6–8 chữ số do ban tổ chức gửi.';
-}
-
-export function parseLuckyState(value: unknown): LuckyPublicState {
-  const parsed = luckyPublicStateSchema.safeParse(value);
-  if (!parsed.success) throw new PublicRequestError(0, 'invalid-response');
-  return parsed.data as LuckyPublicState;
-}
-export function parseLuckyAdminState(value: unknown): LuckyAdminState {
-  const parsed = luckyAdminStateSchema.safeParse(value);
-  if (!parsed.success) throw new PublicRequestError(0, 'invalid-response');
-  return parsed.data as LuckyAdminState;
 }
