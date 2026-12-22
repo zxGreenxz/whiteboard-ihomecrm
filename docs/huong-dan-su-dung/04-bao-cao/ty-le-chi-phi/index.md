@@ -59,7 +59,7 @@ Báo cáo tải đầy đủ phiếu loại **chi** (`EXPENSE`), **đã duyệt*
 - Chọn một nhóm hạng mục chỉ lọc phần chi; mẫu số tổng thu giữ nguyên.
 
 ::: danger Đã duyệt chưa phải Đã Chi
-Báo cáo không xét trạng thái ghi sổ. Phiếu chi **đã duyệt** nhưng chưa **Đã Chi** (posting_status = POSTED, tiền thật ra khỏi sổ quỹ) vẫn nằm trong tử số. Khi cần số tiền thật đã ra/vào sổ quỹ, dùng [Dòng tiền](/04-bao-cao/dong-tien/) hoặc [Sổ quỹ ngày](/04-bao-cao/so-quy-ngay/).
+Báo cáo không xét trạng thái ghi sổ. Phiếu chi **đã duyệt** nhưng chưa **Đã Chi** (posting_status = POSTED, tiền thật ra khỏi sổ quỹ) vẫn nằm trong tử số. Khi cần số tiền thật đã ra/vào sổ quỹ, dùng [Dòng tiền](/04-bao-cao/dong-tien/).
 :::
 
 ## Cách tính và hiển thị
@@ -81,7 +81,7 @@ Tỉ lệ tháng = tổng chi tháng / tổng thu tháng × 100; tháng không c
 | Tình huống | Nguyên nhân & cách xử lý |
 |---|---|
 | Số khác [Dòng tiền](/04-bao-cao/dong-tien/) | Dòng tiền tính theo tiền đã ghi sổ; báo cáo này tính theo phiếu đã duyệt. |
-| Số khác [Phân tích tài chính](/04-bao-cao/phan-tich-tai-chinh/) | Phiếu thu có cọc làm mẫu số tăng, trong khi báo cáo lợi nhuận loại cọc; hoàn tiền khách được tính là chi ở đây. |
+| Số khác [Báo cáo Lợi Nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/) | Phiếu thu có cọc làm mẫu số tăng, trong khi báo cáo lợi nhuận loại cọc; hoàn tiền khách được tính là chi ở đây. |
 | Phiếu vừa lập không vào báo cáo | Phiếu còn chờ duyệt; chỉ phiếu **đã duyệt** được tính. |
 | Tỉ lệ hiện “—” | Tháng đó không có phiếu thu đã duyệt. |
 
@@ -90,4 +90,4 @@ Tỉ lệ tháng = tổng chi tháng / tổng thu tháng × 100; tháng không c
 - [Thu chi](/03-quan-ly-van-hanh/thu-chi/)
 - [Sổ quỹ & loại thu chi](/01-bat-dau/so-quy-loai-thu-chi/)
 - [Dòng tiền](/04-bao-cao/dong-tien/)
-- [Phân tích tài chính](/04-bao-cao/phan-tich-tai-chinh/)
+- [Báo cáo Lợi Nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/)

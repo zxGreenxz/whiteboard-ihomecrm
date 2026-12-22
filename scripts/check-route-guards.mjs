@@ -10,7 +10,7 @@
 //   hiện diện.
 //
 // VÌ SAO DÙNG AST, KHÔNG DÙNG REGEX
-//   Ba test hiện có (openclawNavigation, businessPerformanceNavigation) khẳng
+//   Ba test hiện có (openclawNavigation, retiredFinanceReports) khẳng
 //   định bằng regex trên VĂN BẢN NGUỒN của App.tsx. Chúng vỡ ngay khi ai đó
 //   xuống dòng khác đi, và chúng chặn việc tách App.tsx — thứ chính plan đang
 //   muốn làm.

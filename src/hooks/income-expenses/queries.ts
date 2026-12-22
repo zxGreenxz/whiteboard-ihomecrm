@@ -270,14 +270,12 @@ export const incomeExpensesListQuery = (
   pagination: { page: number; pageSize: number },
   searchQuery?: string,
   organizationId?: string,
-  report?: "top-expenses",
 ) => ({
     gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5' hay bị GC trước khi bấm)
     queryKey: [
       "income-expenses",
       "list",
       ...(organizationId ? [organizationId] : []),
-      ...(report ? [report] : []),
       filters.building_id,
       filters.building_ids,
       filters.room_id,
@@ -306,7 +304,6 @@ export const incomeExpensesListQuery = (
       data: IncomeExpenseWithRelations[];
       totalCount: number;
     }> => {
-      if (report && !organizationId) throw new Error("Chưa chọn tổ chức.");
       const hasSearch = searchQuery && searchQuery.trim().length > 0;
 
       // Lọc theo hạng mục item + kỳ áp dụng (nếu có).
@@ -424,13 +421,8 @@ export const incomeExpensesListQuery = (
         }
       }
 
-      // hermes-parity:begin finance-top-expenses
-      // Xếp trên cả kỳ dưới RLS trước khi cắt trang. Khi bằng tiền và ngày,
-      // Hermes dùng id tăng dần, danh sách Thu chi giữ id giảm dần như cũ.
-      if (report === "top-expenses") query = query.order("total_amount", { ascending: false });
       query = query.order("voucher_date", { ascending: false })
-        .order("id", { ascending: report === "top-expenses" });
-      // hermes-parity:end finance-top-expenses
+        .order("id", { ascending: false });
 
       // Server-side pagination LUÔN áp dụng (kể cả khi search).
       {
@@ -527,7 +519,7 @@ export const incomeExpensesListQuery = (
 
       // Search đã áp dụng server-side ở trên — count là tổng khớp thật.
       return {
-        data: report ? await enrichIncomeExpenseDetails(mapped) : await hydrateVoucherPage(mapped),
+        data: await hydrateVoucherPage(mapped),
         totalCount: count || 0,
       };
     },
@@ -539,16 +531,16 @@ export const incomeExpensesListQuery = (
 // options.keepPreviousData: OPT-IN, MẶC ĐỊNH TẮT. Chỉ bật ở màn Thu chi (bảng
 // phân trang, đổi trang/filter liên tục) để bảng không nhảy về skeleton. TUYỆT
 // ĐỐI không bật cho consumer báo cáo tiền chỉ gate bằng isLoading (Phân bổ lợi
-// nhuận, tab Chi phí): giữ-data-cũ ở đó = hiện SỐ KỲ CŨ dưới nhãn kỳ MỚI suốt
+// nhuận): giữ-data-cũ ở đó = hiện SỐ KỲ CŨ dưới nhãn kỳ MỚI suốt
 // thời gian fetch, không chỉ báo nào.
 export const useIncomeExpenses = (
   filters: IncomeExpenseFilters,
   pagination: { page: number; pageSize: number },
   searchQuery?: string,
-  options?: { enabled?: boolean; keepPreviousData?: boolean; inlineErrors?: boolean; organizationId?: string; report?: "top-expenses" }
+  options?: { enabled?: boolean; keepPreviousData?: boolean; inlineErrors?: boolean }
 ) => {
   return useQuery({
-    ...incomeExpensesListQuery(filters, pagination, searchQuery, options?.organizationId, options?.report),
+    ...incomeExpensesListQuery(filters, pagination, searchQuery),
     meta: options?.inlineErrors ? { errorDisplay: "inline", label: "phiếu thu chi" } : undefined,
     enabled: options?.enabled ?? true,
     placeholderData: options?.keepPreviousData ? keepPreviousData : undefined,

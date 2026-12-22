@@ -92,18 +92,18 @@ test('only exact TEST read cancellations are expected; writes and real network f
   for (const method of ['GET', 'HEAD']) {
     assert.equal(chrome.expectedReadCancellation({ url: `${TEST_ORIGIN}/rest/v1/notifications?select=id`, method, reason: 'net::ERR_ABORTED', boundary: 'navigate' }, TEST_ORIGIN), true);
   }
-  const readRpc = { url: `${TEST_ORIGIN}/rest/v1/rpc/business_performance_organizations_v1`, method: 'POST', reason: 'net::ERR_ABORTED', boundary: 'organization' };
-  assert.equal(chrome.expectedReadCancellation(readRpc, TEST_ORIGIN), true);
+  const read = { url: `${TEST_ORIGIN}/rest/v1/notifications`, method: 'GET', reason: 'net::ERR_ABORTED', boundary: 'organization' };
+  assert.equal(chrome.expectedReadCancellation(read, TEST_ORIGIN), true);
   for (const input of [
-    { ...readRpc, url: `${TEST_ORIGIN}/rest/v1/rpc/cancel_income_voucher_v1` },
-    { ...readRpc, url: `${TEST_ORIGIN}/rest/v1/rpc/create_income_expense_v1` },
-    { ...readRpc, url: `${TEST_ORIGIN}/rest/v1/notifications` },
-    { ...readRpc, reason: 'net::ERR_CONNECTION_RESET' },
-    { ...readRpc, reason: 'net::ERR_ABORTED_OTHER' },
-    { ...readRpc, boundary: undefined },
-    { ...readRpc, responseStatus: 500 },
-    { ...readRpc, url: 'https://tryymsxyyckgbrmmvozx.supabase.co/rest/v1/notifications', method: 'GET' },
-    { ...readRpc, url: `${LOCAL}/rest/v1/notifications`, method: 'GET' },
+    { ...read, url: `${TEST_ORIGIN}/rest/v1/rpc/cancel_income_voucher_v1`, method: 'POST' },
+    { ...read, url: `${TEST_ORIGIN}/rest/v1/rpc/create_income_expense_v1`, method: 'POST' },
+    { ...read, method: 'POST' },
+    { ...read, reason: 'net::ERR_CONNECTION_RESET' },
+    { ...read, reason: 'net::ERR_ABORTED_OTHER' },
+    { ...read, boundary: undefined },
+    { ...read, responseStatus: 500 },
+    { ...read, url: 'https://tryymsxyyckgbrmmvozx.supabase.co/rest/v1/notifications' },
+    { ...read, url: `${LOCAL}/rest/v1/notifications` },
   ]) assert.equal(chrome.expectedReadCancellation(input, TEST_ORIGIN), false);
 });
 
@@ -219,7 +219,7 @@ test('Chrome mutation drain tracks compat writer and excludes unrelated reads', 
   assert.equal(typeof chrome.createChromeMutationDrain, 'function');
   const drain = chrome.createChromeMutationDrain(TEST_ORIGIN);
   drain.started({}, { url: `${TEST_ORIGIN}/rest/v1/notifications`, method: 'GET' });
-  drain.started({}, { url: `${TEST_ORIGIN}/rest/v1/rpc/business_performance_organizations_v1`, method: 'POST' });
+  drain.started({}, { url: `${TEST_ORIGIN}/rest/v1/rpc/get_my_permissions`, method: 'POST' });
   assert.equal((await drain.drain(5)).safe, true);
   drain.started({}, { url: `${TEST_ORIGIN}/rest/v1/rpc/ie_compat_insert_v2`, method: 'POST' });
   assert.equal((await drain.drain(5)).safe, false);

@@ -32,7 +32,7 @@ Danh sách nguồn đã rà theo `COPILOT_PAGE_CONTRACTS`:
 | Thu tiền | ThuTien: tòa, kỳ hóa đơn, cửa sổ ngày đã chuẩn hóa, trạng thái và drawer đang mở |
 | Zalo | ChatZaloPage: chip lọc, tài khoản đã chọn, nhãn; không gửi nội dung tìm kiếm hay tin nhắn |
 | Công việc | Tasks desktop/mobile: appliedFilters, trạng thái từ thẻ thống kê, tab và tìm kiếm; không gửi filters còn nháp |
-| Báo cáo tài chính | Các trang con: sổ quỹ theo ngày (cả alias), dòng tiền, lịch thu, thu thừa, cọc, phân tích tài chính, bàn giao, chu kỳ thu/bàn giao |
+| Báo cáo tài chính | Các trang con: dòng tiền, lịch thu, thu thừa, cọc, bàn giao, chu kỳ thu/bàn giao |
 | Báo cáo bất động sản | Các trang con: phòng trống và sắp hết hạn (cả alias), gia hạn/chuyển phòng, lấp đầy, khuyến mại, hợp đồng mới, thanh lý, tỷ lệ chi phí |
 
 Hai trang gốc `FinanceReportsPage` / `RealEstateReportsPage` chỉ là danh sách liên kết,

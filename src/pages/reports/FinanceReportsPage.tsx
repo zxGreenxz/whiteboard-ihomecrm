@@ -1,12 +1,10 @@
 import {
   DollarSign,
-  Book,
   TrendingUp,
   PieChart,
   Calendar,
   Coins,
   Wallet,
-  BarChart3,
   HandCoins,
   Repeat,
   type LucideIcon,
@@ -15,7 +13,6 @@ import MainLayout from "@/components/layout/MainLayout";
 import { Link } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { useBusinessPerformanceOrganizations } from "@/hooks/reports/useBusinessPerformance";
 
 interface FinanceReport {
   title: string;
@@ -26,24 +23,7 @@ interface FinanceReport {
   bgColor: string;
 }
 
-const businessPerformanceReport: FinanceReport = {
-  title: "Trung tâm Tài chính & Hiệu quả",
-  description: "Tổng hợp doanh thu, chi phí, lợi nhuận và KPI vận hành trong một trung tâm phân tích thống nhất",
-  icon: BarChart3,
-  path: "/reports/finance/business-performance",
-  color: "text-violet-600",
-  bgColor: "bg-violet-50",
-};
-
 const reports: FinanceReport[] = [
-  {
-    title: "Phân tích tài chính",
-    description: "Doanh thu, chi phí, lợi nhuận, KPI vận hành — biểu đồ & bảng phân tích toàn diện",
-    icon: BarChart3,
-    path: "/reports/finance/analysis",
-    color: "text-violet-600",
-    bgColor: "bg-violet-50",
-  },
   {
     title: "Bàn giao tiền & Đối soát sổ",
     description: "Theo từng sổ: đã thu, đã chi, đã bàn giao cho chủ, còn phải nộp — và chốt số sổ chuyển khoản",
@@ -59,14 +39,6 @@ const reports: FinanceReport[] = [
     path: "/reports/finance/thu-ban-giao",
     color: "text-fuchsia-600",
     bgColor: "bg-fuchsia-50",
-  },
-  {
-    title: "Sổ quỹ theo ngày",
-    description: "Thu chi hàng ngày, số dư đầu kỳ, tổng thu, tổng chi, số dư cuối kỳ",
-    icon: Book,
-    path: "/reports/finance/daily-cashbook",
-    color: "text-blue-600",
-    bgColor: "bg-blue-50",
   },
   {
     title: "Dòng tiền",
@@ -111,14 +83,6 @@ const reports: FinanceReport[] = [
 ];
 
 const FinanceReportsPage = () => {
-  const businessPerformanceOrganizations = useBusinessPerformanceOrganizations();
-  const canShowBusinessPerformance =
-    businessPerformanceOrganizations.isSuccess &&
-    (businessPerformanceOrganizations.data?.length ?? 0) > 0;
-  const visibleReports = canShowBusinessPerformance
-    ? [businessPerformanceReport, ...reports]
-    : reports;
-
   return (
     <MainLayout>
       <div className="space-y-6">
@@ -127,13 +91,13 @@ const FinanceReportsPage = () => {
           <div>
             <h1 className="text-3xl font-bold tracking-tight">Báo cáo Tài chính</h1>
             <p className="text-muted-foreground">
-              {visibleReports.length} loại báo cáo phân tích tài chính và dòng tiền
+              {reports.length} loại báo cáo phân tích tài chính và dòng tiền
             </p>
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {visibleReports.map((report) => {
+          {reports.map((report) => {
             const Icon = report.icon;
             return (
               <Link key={report.path} to={report.path}>

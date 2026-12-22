@@ -78,56 +78,22 @@ beforeEach(() => {
     rows.map((row) => ({ ...row, supplements: [] })));
 });
 
-const top = (building_ids?: string[]) => incomeExpensesListQuery(
-  { ...filters, building_ids }, { page: 1, pageSize: 10 }, undefined, "org", "top-expenses",
-);
-
-describe("Top 10 chi phí", () => {
-  it("xếp theo tiền toàn kỳ rồi mới cắt trang, không phụ thuộc 100 phiếu gần nhất", async () => {
-    const large = Array.from({ length: 10 }, (_, i) => voucher("large-" + i, 1_000 - i));
-    const recent = Array.from({ length: 292 }, (_, i) => voucher("recent-" + i, i + 1, "2026-08-31"));
-    const excluded = { ...voucher("outside", 2_000) };
-    mockTables({ income_expenses: [
-      ...recent, ...large,
-      { ...excluded, deleted_at: "2026-08-30" }, { ...excluded, approval_status: "UNAPPROVED" },
-      { ...excluded, type: "INCOME" }, { ...excluded, kqkd_amount: 0 },
-      { ...excluded, organization_id: "other" }, { ...excluded, voucher_date: "2026-07-31" },
-      { ...excluded, voucher_date: "2026-09-01" },
-    ] });
-    const before = await incomeExpensesListQuery(filters, { page: 1, pageSize: 100 }, undefined, "org").queryFn();
-    const after = await top().queryFn();
-    expect(before.data.filter((row) => row.id.startsWith("large-"))).toHaveLength(0);
-    expect(after.data.map((row) => row.id)).toEqual(large.map((row) => row.id));
-    expect(after.totalCount).toBe(302);
-    expect(io.details.mock.calls.map(([rows]) => rows.length)).toEqual([100, 10]);
-    expect(io.supplements).toHaveBeenCalledTimes(1);
-    expect(io.creators).toHaveBeenCalledTimes(1);
-    expect(io.from.mock.calls).toEqual([["income_expenses"], ["income_expenses"]]);
-  });
-
-  it("giữ phiếu không gắn toà khi không lọc, đồng hạng theo ngày rồi id, cache riêng", async () => {
+describe("Thu chi", () => {
+  it("xếp ngày mới trước rồi id giảm dần, giữ phiếu không gắn toà khi không lọc toà", async () => {
     mockTables({ income_expenses: [
       { ...voucher("shared", 20), building_id: null }, voucher("z", 10), voucher("a", 10),
       voucher("newer", 10, "2026-08-02"), { ...voucher("other", 30), building_id: "b" },
     ] });
-    const ordinary = incomeExpensesListQuery(filters, { page: 1, pageSize: 10 }, undefined, "org");
-    expect(top().queryKey).not.toEqual(ordinary.queryKey);
-    expect((await ordinary.queryFn()).data.map((r) => r.id)).toEqual(["newer", "z", "shared", "other", "a"]);
-    expect((await top().queryFn()).data.map((r) => r.id)).toEqual(["other", "shared", "newer", "a", "z"]);
-    expect((await top(["a"]).queryFn()).data.map((r) => r.id)).toEqual(["newer", "a", "z"]);
+    const page = await incomeExpensesListQuery(filters, { page: 1, pageSize: 10 }, undefined, "org").queryFn();
+    expect(page.data.map((row) => row.id)).toEqual(["newer", "z", "shared", "other", "a"]);
   });
 
-  it("thiếu công ty hoặc mất quyền xem chi tiết không trả bảng rỗng", async () => {
-    await expect(incomeExpensesListQuery(filters, { page: 1, pageSize: 10 }, undefined, undefined, "top-expenses")
-      .queryFn()).rejects.toThrow("Chưa chọn tổ chức");
+  it("mất quyền xem chi tiết không trả bảng rỗng", async () => {
     mockTables({ income_expenses: [voucher("restricted", 10)] });
     const denied = { code: "42501" };
     io.details.mockRejectedValueOnce(denied);
-    await expect(top().queryFn()).rejects.toBe(denied);
+    await expect(incomeExpensesListQuery(filters, { page: 1, pageSize: 10 }).queryFn()).rejects.toBe(denied);
   });
-});
-
-describe("Thu chi", () => {
   function useBatchFixture(search?: string, page = 2) {
     const query = useIncomeExpenseBatches({ approval_status: "ALL_ACTIVE" }, { page, pageSize: 1 }, search);
     return (query as unknown as { queryFn: () => Promise<unknown> }).queryFn();

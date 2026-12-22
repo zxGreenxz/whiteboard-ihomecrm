@@ -136,9 +136,9 @@ describe("public/sw.js", () => {
       `/income-expense?approval_status=UNAPPROVED&__pn=${encodeURIComponent(`${ID1},${ID2}`)}&__porg=${ORG}`,
     );
     const other = "44444444-4444-4444-8444-444444444444";
-    await sw.ban("notificationclick", bamThongBao({ url: `/reports/finance/business-performance?org=${other}`, notificationIds: [ID1], organizationId: ORG }));
+    await sw.ban("notificationclick", bamThongBao({ url: `/reports/x?org=${other}`, notificationIds: [ID1], organizationId: ORG }));
     expect(sw.self.clients.openWindow).toHaveBeenLastCalledWith(
-      `/reports/finance/business-performance?org=${other}&__pn=${ID1}&__porg=${ORG}`,
+      `/reports/x?org=${other}&__pn=${ID1}&__porg=${ORG}`,
     );
   });
 
