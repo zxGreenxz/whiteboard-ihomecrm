@@ -147,13 +147,6 @@ export const AppGuidePage = lazy(() => import("../pages/AppGuidePage"));
 // không rò font/nền sang phần còn lại của CRM.
 export const PhongTrongPage = lazy(() => import("../pages/phong-trong/PhongTrongPage"));
 
-// Sự kiện trao thưởng + vòng xoay may mắn. Trang công khai /quayso có bộ style
-// riêng (quayso.css scope dưới .qs-page) nên lazy để không rò sang CRM; trang
-// quản trị /quayso/admin nằm trong app đã đăng nhập.
-export const QuaySoPage = lazy(() => import("../pages/quayso/QuaySoPage"));
-export const QuaySoScreenPage = lazy(() => import("../pages/quayso/QuaySoScreenPage"));
-export const LuckyDrawAdminPage = lazy(() => import("../pages/quayso/LuckyDrawAdminPage"));
-
 // Trang "Thu tiền" (mobile, đi thu tiền mặt) — page phụ độc lập có bộ style
 // riêng (thu-tien.css scope dưới .tt-page). Lazy để CSS + font Be Vietnam Pro /
 // Space Mono chỉ nạp khi mở /thu-tien, không kế thừa/đụng theme site.
