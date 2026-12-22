@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { createServer, optimizeDeps, resolveConfig, transformWithEsbuild, type InlineConfig, type ViteDevServer } from 'vite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFile, mkdtemp } from 'node:fs/promises';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import PizZip from 'pizzip';
@@ -11,10 +11,11 @@ import PizZip from 'pizzip';
 // Synthetic REST responses only; no connection or write to an organization.
 let server: ViteDevServer;
 let base: string;
+let tempDir: string | undefined;
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
   const root = fileURLToPath(new URL('../..', import.meta.url));
-  const tempDir = await mkdtemp(path.join(tmpdir(), 'ct01-browser-'));
+  tempDir = await mkdtemp(path.join(tmpdir(), 'ct01-browser-'));
   const cssPath = path.join(tempDir, 'app.css');
   const cacheDir = path.join(tempDir, 'vite');
   execFileSync(process.execPath, [path.join(root, 'node_modules/tailwindcss/lib/cli.js'), '-i', path.join(root, 'src/index.css'), '-o', cssPath, '-c', path.join(root, 'tailwind.config.ts')], { cwd: root, stdio: 'pipe' });
@@ -38,7 +39,7 @@ test.beforeAll(async () => {
   };
   const config: InlineConfig = {
     configFile: false, root, cacheDir,
-    optimizeDeps: { noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', 'react-router-dom', 'lucide-react', 'sonner', '@supabase/supabase-js', 'docxtemplater', 'pizzip', '@radix-ui/react-dialog', '@radix-ui/react-separator', '@radix-ui/react-slot', '@tanstack/react-query', 'class-variance-authority', 'clsx', 'tailwind-merge'] },
+    optimizeDeps: { noDiscovery: true, entries: [], include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', 'react-router-dom', 'lucide-react', 'sonner', '@supabase/supabase-js', 'docxtemplater', 'pizzip', '@radix-ui/react-dialog', '@radix-ui/react-separator', '@radix-ui/react-slot', '@tanstack/react-query', 'class-variance-authority', 'clsx', 'tailwind-merge'] },
     resolve: { alias: [
       ...Object.keys(modules).filter(id => id.startsWith('@')).map(id => ({ find: id, replacement: `virtual:ct01:${id}` })),
       { find: '@', replacement: path.join(root, 'src') },
@@ -68,7 +69,10 @@ test.beforeAll(async () => {
   if (!address || typeof address === 'string') throw new Error('Missing fixture port');
   base = `http://127.0.0.1:${address.port}`;
 });
-test.afterAll(async () => { await server?.close(); });
+test.afterAll(async () => {
+  await server?.close();
+  if (tempDir) await rm(tempDir, { recursive: true, force: true });
+});
 
 const building = { id: 'ct01-demo-building', name: 'Tòa kiểm thử', street_address: '123 Đường Kiểm Thử', ward: 'Phường Bình Thạnh', district: '', province: 'Thành phố Hồ Chí Minh', deleted_at: null };
 const owner = { full_name: 'Trần Thị Chủ Quyền', birth_year: 1970, id_number: '001234567890', id_issue_date: '2020-02-03', id_issue_place: 'Cục Cảnh Sát', permanent_address: '45 Đường Chủ Quyền' };
