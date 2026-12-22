@@ -4,7 +4,7 @@
   "tongSoFileTest": 2197,
   "soFileDocBangFs": 561,
   "tongLoiGoi": 1511,
-  "khongPhanLoaiDuoc": 669,
+  "khongPhanLoaiDuoc": 668,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 67,
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 241,
+      "soFile": 242,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -3797,12 +3797,6 @@
       "khongPhanLoaiDuoc": 1
     },
     {
-      "file": "src/lib/__tests__/hoaHongDaDuyetSangLuongMigration.test.ts",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
       "file": "src/lib/__tests__/ieAccountingStandardToggleMigration.test.ts",
       "soGoi": 1,
       "loai": {},
@@ -3887,6 +3881,14 @@
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/luongChonThangTruTienPhongMigration.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/networkCenterH196aMigration.test.ts",

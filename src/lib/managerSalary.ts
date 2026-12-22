@@ -146,6 +146,10 @@ export interface SalProfitInfo {
 export interface SalStats { jobs: number; repairs: number; afterHour: number; workdays: number; streak: number; }
 export interface SalTrendPoint { label: string; gross: number; takehome: number; paidOn?: string; current?: boolean; }
 
+/** "tháng 12" theo hoá đơn phòng mà kỳ lương này trừ vào. */
+export const rentMonthText = (m: Pick<SalManager, "rentMonth">) =>
+  m.rentMonth ? `tháng ${parseInt(m.rentMonth.slice(5, 7), 10)}` : "tháng kế";
+
 export interface SalManager {
   id: string;
   name: string;
@@ -173,7 +177,9 @@ export interface SalManager {
   advance: number;
   advanceItems: SalAdvanceItem[];
   roomRentItems: SalAdvanceItem[];
-  // Hoá đơn tiền phòng (tháng T+1) mà khoản "Tiền phòng" khấu trừ vào — dùng để
+  /** Tháng ("YYYY-MM") của hoá đơn phòng mà kỳ lương này trừ vào — theo cấu hình từng quản lý. */
+  rentMonth?: string;
+  // Hoá đơn tiền phòng (của `rentMonth`) mà khoản "Tiền phòng" khấu trừ vào — dùng để
   // khi TRẢ LƯƠNG tự tạo phiếu thu gạch nợ (cấn trừ vào lương). null nếu tháng
   // chưa có hoá đơn (dùng default_room_rent) hoặc quản lý không ở phòng ưu đãi.
   roomRentInvoice: {
