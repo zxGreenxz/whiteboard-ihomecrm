@@ -29650,6 +29650,10 @@ export type Database = {
         Args: { p_credential_digest: string; p_limit?: number }
         Returns: Json
       }
+      network_center_worker_camera_ingest_batch_v1: {
+        Args: { p_credential_digest: string; p_items: Json }
+        Returns: Json
+      }
       network_center_worker_camera_ingest_v1: {
         Args: { p_credential_digest: string; p_payload: Json }
         Returns: Json
