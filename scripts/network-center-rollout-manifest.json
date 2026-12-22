@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "projectRef": "tryymsxyyckgbrmmvozx",
-  "reviewedGitSha": "aef8fe534f997bd4988a666f59c69c36a4d23500",
+  "reviewedGitSha": "b8b6b8b777b1e0382f3a573d8ac8a550a6dd43a7",
   "lockName": "ihomecrm:network-center-rollout:v1",
   "preflight": {
     "required": [
@@ -13330,13 +13330,13 @@
       },
       {
         "path": "index.ts",
-        "sha256": "fb94b6c2dce349cedc8ca67b52a97c53ef430713c95cbfa67acf0637040425ba"
+        "sha256": "b92bbafb3d204433cdec5be74eae9d5a33de10de243516a998a191b88c4581b1"
       },
       {
         "path": "workerAuth.ts",
         "sha256": "8f6d89f3961aea9040e46904fbeb5eb9fb2049b86ba13b859bc41e9b09c617c8"
       }
     ],
-    "sha256": "8953d01b6c7dd18e1fdb629727be7ac06f6e4efc06c6e1936ec8f98c85fb2dbf"
+    "sha256": "dcdb4d7678f58f142b866a85c43d0e139d747792cd47848b4819fdc0ea6d0f46"
   }
 }

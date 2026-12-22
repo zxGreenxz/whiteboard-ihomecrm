@@ -495,6 +495,21 @@ không đổi bằng exact worker+revision readback:
 
 ## Heartbeat nói thật về sức khỏe fleet
 
+Nhịp gọi database của worker router (`src/main.ts`, `src/polling.ts`; khoá bằng
+`test/controlPlaneCadence.test.ts`). Vòng poll vẫn chạy mỗi 60 giây ở trong máy:
+
+- Danh sách router được dùng lại tối đa `NETWORK_CENTER_CONNECTION_REFRESH_MS`
+  (mặc định 300000; `worker.env` có sẵn trên máy chủ giữ giá trị cũ 60000 thì phải
+  sửa khi phát hành). Có router đến lượt đọc thì hỏi lại danh sách trước khi mở
+  SSH, nên không bao giờ quay số bằng địa chỉ cũ. Vòng lỗi, hoặc database hạ
+  `ONLINE` xuống `DEGRADED` vì thấy thiếu router, thì hỏi lại ở vòng kế tiếp.
+- `maintenance` chạy 5 phút một lần; lần lỗi được thử lại ở vòng sau. Nơi đọc
+  cửa sổ bảo trì và khách mạng đều tự lọc theo giờ. Riêng nhãn bảo trì ở trang
+  chi tiết toà đọc theo trạng thái, nên có thể tắt trễ tới 5 phút.
+- Periodic heartbeat im khi một vòng poll vừa báo trong 60 giây qua. Vòng poll
+  treo hoặc lỗi thì nó gửi như trước. Khoảng trống dài nhất giữa hai nhịp là 120
+  giây, so với ngưỡng 300 giây của watchdog.
+
 Hai loop cùng gửi heartbeat và chúng **không** giống nhau:
 
 | | Poll heartbeat (cuối mỗi `runCycle`) | Periodic heartbeat (60 s, `main.ts`) |
@@ -580,8 +595,11 @@ camera đều offline. Transition từ polling do database sinh, chống lặp q
 và replay. Luồng sự kiện chỉ bao phủ các mã trên; `COVERAGE_GAP` ghi nhận restart
 hoặc mất luồng, không tuyên bố mọi sự kiện trong khoảng gián đoạn đều đã lưu.
 
-Trước phát hành cần migration `network_center_camera_monitoring_v1`, Edge routes
-`camera-connections`/`camera-ingest`, read RPC và kiểm JWT/RLS theo Contract.
+Trước phát hành cần migration `network_center_camera_monitoring_v1` và
+`camera_gui_theo_lo_network`, Edge routes `camera-connections`/`camera-ingest-batch`,
+read RPC và kiểm JWT/RLS theo Contract. Collector bản này CHỈ gửi qua
+`camera-ingest-batch`: lên database và Edge trước, collector sau. Route
+`camera-ingest` giữ lại cho bản cũ, nên lùi collector không cần lùi Edge.
 Operator dùng `network_center_admin_enroll_camera_v1` (service_role only) để ghim
 recorder vào đúng organization/building/router connection đã có. Worker không
 được tự gán scope hoặc đổi đầu ghi. Không ghi fixture vào org thật.
@@ -628,6 +646,16 @@ Mỗi batch ghi atomic+fsync; chỉ xóa sau receipt ingest. Giới hạn64MiB/r
 nguyên eventKey để chống trùng; ingest nhận dữ liệu chậm tối đa30ngày. Theo dõi
 log delivery/capacity và UI freshness, không coi process đang chạy là bằng chứng
 đã thu thập thành công.
+Một vòng giao chung (`src/cameraDelivery.ts`) xem mọi hàng đợi mỗi 2 giây và gửi
+tối đa một request, nhiều đầu ghi một lần. Có tin mới (sự kiện thiết bị, đổi trạng
+thái đầu ghi/kênh/ổ cứng, snapshot đầu tiên sau khi khởi động) thì gửi ngay lượt
+đó và mang theo phần đang chờ. Snapshot không đổi thì chờ nhau rồi đi chung, khoảng
+một request mỗi phút; các đầu ghi poll cùng mốc đồng hồ (giây :40) để về gần nhau
+và kịp lượt chấm cảnh báo chạy đầu phút. Cả request hỏng thì lần sau gửi ít hơn (50,
+10, 2, 1), gửi được thì tăng dần trở lại. Database
+xử lý từng phần tử qua `network_center_worker_camera_ingest_v1`: phần tử lỗi chỉ
+giữ lại đầu ghi của nó, đúng thứ tự, thử lại giãn dần tới 60 giây. Danh sách đầu
+ghi hỏi 5 phút một lần, hoặc trong 30 giây khi database từ chối quyền (`42501`).
 Batch thuộc connection cũ hoặc quá cửa sổ30ngày được chuyển nguyên vẹn vào
 `quarantine/BINDING_CHANGED` hoặc `quarantine/EXPIRED` để operator đối chiếu;
 không gửi lại dưới danh tính connection mới. Có log lỗi và COVERAGE_GAP cho
