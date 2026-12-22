@@ -73,7 +73,7 @@ it('không gán phòng thì ẩn ô chọn tháng và vẫn gửi mặc định 
 it('đổi từ cùng tháng sang tháng kế thì báo có một tháng không kỳ nào trừ; quản lý chưa có phòng thì không báo',()=>{
  m.configs=[{...manager,rent_month_offset:0}];openEdit();
  fireEvent.change(screen.getByLabelText('Lương trừ tiền phòng của tháng nào'),{target:{value:'1'}});
- expect(document.querySelector('.sal-helprow')!.textContent).toContain('không kỳ lương nào trừ, cần thu riêng');
+ expect(document.querySelector('.sal-helprow')!.textContent).toContain('không kỳ lương nào trừ, kiểm trước khi thu riêng');
  cleanup();m.configs=[{...manager,room_id:null,room_name:null}];openEdit();
  fireEvent.change(document.querySelector('.sal-modal .sal-select')!,{target:{value:'r1'}});
  fireEvent.change(screen.getByLabelText('Lương trừ tiền phòng của tháng nào'),{target:{value:'0'}});

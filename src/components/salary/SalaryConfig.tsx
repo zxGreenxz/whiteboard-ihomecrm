@@ -17,7 +17,8 @@ import {
   useSalaryHolidays, useAddHoliday, useDeleteHoliday,
   useStaffMonthOverrides, useSaveStaffMonthOverride, useSalaryLockedMonths,
 } from "@/hooks/useSalaryConfig";
-import { DEFAULT_RENT_MONTH_OFFSET, shiftYm, isStaffMonthVisible, staffCeilingYm, type RentMonthOffset } from "@/lib/managerSalary";
+import { shiftYm, isStaffMonthVisible, staffCeilingYm } from "@/lib/managerSalary";
+import { DEFAULT_RENT_MONTH_OFFSET, type RentMonthOffset } from "@/lib/rentMonthOffset";
 import { vnYmOf } from "@/lib/salaryPeriod";
 
 const I = SAL_ICONS;
@@ -77,7 +78,7 @@ function ManagerDialog({ row, onClose }: { row?: ManagerConfigRow | null; onClos
   const rentOffsetWarning = !row?.room_id || rentOffset === row.rent_month_offset ? ""
     : ` Các kỳ chưa chốt và chưa trả sẽ tính lại. ${rentOffset === 0
       ? "Kỳ đầu tiên sau khi đổi có thể trừ lại hoá đơn mà kỳ trước đã trừ, kiểm trước khi trả."
-      : "Có một tháng tiền phòng không kỳ lương nào trừ, cần thu riêng."}`;
+      : "Có thể có một tháng tiền phòng không kỳ lương nào trừ, kiểm trước khi thu riêng."}`;
   const rentMonthOf = (offset: RentMonthOffset) => offset === 1 ? monthNo(thisYm) : payMonth;
 
   return (

@@ -30,7 +30,6 @@ import {
   buildBonusAuto,
   mergeV5Bonus,
   contractBonusOf,
-  readRentMonthOffset,
   computeStats,
   computeStreak,
   firstName,
@@ -41,6 +40,7 @@ import {
 } from "@/lib/managerSalary";
 // YYYY-MM-01 cho tháng lệch n so với mốc — canonical ở lib/salaryPeriod (10E).
 import { shiftPeriodMonth as shiftMonth, vnYmOf } from "@/lib/salaryPeriod";
+import { readRentMonthOffset } from "@/lib/rentMonthOffset";
 import { withOrgAll } from "@/lib/orgPayload";
 import { applySalaryExtras } from "@/lib/salaryOverrides";
 import { EMPTY_SALARY_EXTRAS, fetchSalaryExtras, type SalaryExtras } from "@/hooks/useSalaryExtras";

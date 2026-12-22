@@ -5,7 +5,7 @@ import { getSessionUser } from "@/lib/authSession";
 import { toast } from "sonner";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg } from "@/lib/orgPayload";
-import { readRentMonthOffset, type RentMonthOffset } from "@/lib/managerSalary";
+import { readRentMonthOffset, type RentMonthOffset } from "@/lib/rentMonthOffset";
 
 export interface ManagerConfigRow {
   id: string;
