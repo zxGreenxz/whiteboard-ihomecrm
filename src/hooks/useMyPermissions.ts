@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useOrganization } from '@/contexts/OrganizationContext';
 
@@ -58,12 +58,38 @@ const docMap = (data: unknown): PermissionsMap => {
   return {};
 };
 
-export const fetchMyPermissions = async (orgId?: string | null): Promise<PermissionsMap> => {
+const V2_KEY = (orgId: string) => ['my-permissions', orgId, 'v2'];
+
+/**
+ * Câu trả lời NGUYÊN TRẠNG của `get_my_permissions_v2` cho một công ty, cho nơi cần tự kiểm quyền trong lúc đọc dữ liệu
+ * (đối chiếu hoa hồng): trong `maxAgeMs` thì nhận lại đúng câu useMyPermissions vừa hỏi, quá mức đó hoặc quyền vừa bị
+ * đánh dấu cũ thì hỏi lại. Không bao giờ rơi về v1: bản đó là hợp quyền của mọi công ty.
+ */
+export const readScopedPermissions = (client: QueryClient, orgId: string, maxAgeMs: number): Promise<unknown> =>
+  client.fetchQuery({
+    queryKey: V2_KEY(orgId),
+    staleTime: maxAgeMs,
+    retry: false, // nơi gọi tự có nhịp thử lại của nó
+    queryFn: async (): Promise<unknown> => {
+      const { data, error } = await supabase.rpc('get_my_permissions_v2', { p_org: orgId });
+      if (error) throw error;
+      return data ?? null;
+    },
+  });
+
+/** @param onV2 nhận câu trả lời v2 nguyên trạng để nơi khác dùng lại (xem readScopedPermissions). */
+export const fetchMyPermissions = async (
+  orgId?: string | null,
+  onV2?: (raw: unknown) => void,
+): Promise<PermissionsMap> => {
   if (orgId) {
     const { data, error } = await supabase.rpc('get_my_permissions_v2', {
       p_org: orgId,
     });
-    if (!error) return docMap(data);
+    if (!error) {
+      onV2?.(data ?? null);
+      return docMap(data);
+    }
     if (!thieuHam(error)) {
       console.error('useMyPermissions error:', error);
       throw error;
@@ -80,6 +106,7 @@ export const fetchMyPermissions = async (orgId?: string | null): Promise<Permiss
 
 export const useMyPermissions = () => {
   const { selectedOrganizationId, isLoading: dangTaiCongTy } = useOrganization();
+  const client = useQueryClient();
 
   const q = useQuery<PermissionsMap>({
     queryKey: ['my-permissions', selectedOrganizationId],
@@ -87,7 +114,9 @@ export const useMyPermissions = () => {
     // Chưa chốt công ty thì KHÔNG hỏi. Trả `{}` lúc này là nói dối "đã biết
     // rồi, bạn không có quyền gì", và route guard sẽ đá người dùng về `/`.
     enabled: !!selectedOrganizationId,
-    queryFn: () => fetchMyPermissions(selectedOrganizationId),
+    queryFn: () => fetchMyPermissions(selectedOrganizationId, (raw) => {
+      if (selectedOrganizationId) client.setQueryData(V2_KEY(selectedOrganizationId), raw);
+    }),
   });
 
   // Danh bạ công ty còn đang nạp = CHƯA BIẾT, không phải "không có quyền".

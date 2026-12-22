@@ -4,6 +4,7 @@ import { StaticRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ManagerSalaryPage from "../ManagerSalaryPage";
+import MySalaryPage from "../MySalaryPage";
 import ProfitDistributionReport from "../../reports/finance/ProfitDistributionReport";
 
 const state = vi.hoisted(() => ({
@@ -69,19 +70,42 @@ describe("Nguồn dữ liệu bảng lương", () => {
   it("đã có quyền và cấu hình thì tải song song ba kỳ dù kỳ hiện tại chưa về", () => {
     const keys = enabledQueries(<ManagerSalaryPage />, true, false);
     expect(keys.filter(([name]) => name === "manager-salary")).toHaveLength(3);
-    expect(keys.filter(([name]) => name === "special-fee-prices")).toHaveLength(3);
+    // Phí quản lý hai tháng trước suy từ câu trả lời của kỳ đang xem; chỉ hỏi thêm khi có toà đổi giá sau đó.
+    expect(keys.filter(([name]) => name === "special-fee-prices")).toEqual([["special-fee-prices", null, "2026-12"]]);
   });
   it("giữ ba kỳ và chọn đúng engine của từng tháng khi xem tổng quan", () => {
     const keys = salary();
     expect(keys.filter(([name]) => name === "manager-salary")).toEqual(expect.arrayContaining([
-      ["manager-salary", "2026-12-01", "v5"], ["manager-salary", "2026-11-01", "v5"],
-      ["manager-salary", "2026-10-01", "legacy"],
+      ["manager-salary", "2026-12-01", "v5"], ["manager-salary", "2026-11-01", "v5", "fund"],
+      ["manager-salary", "2026-10-01", "legacy", "fund"],
     ]));
-    expect(keys).toHaveLength(6);
+    expect(keys).toHaveLength(4);
   });
   it("chờ tháng được phép xem của nhân viên trước khi tải lương", () => {
     state.admin = false;
     expect(salary()).toEqual([]);
+  });
+});
+
+describe("Lương của tôi chỉ tính một lần", () => {
+  const seeds: [readonly unknown[], unknown][] = [
+    [["v5-config-salary-engine"], { system_v5: { salary_engine: "v5", effective_from: "2026-11-01" } }],
+    [["my-manager-config"], { staff_id: "staff" }],
+    [["salary-staff-month", "staff"], "2026-12-01"],
+  ];
+  const salary = (known: typeof seeds) => {
+    const client = new QueryClient();
+    for (const [key, value] of known) client.setQueryData(key, value);
+    renderToStaticMarkup(<QueryClientProvider client={client}><StaticRouter location="/"><MySalaryPage /></StaticRouter></QueryClientProvider>);
+    const keys = client.getQueryCache().findAll({ queryKey: ["manager-salary"] }).map(query => query.queryKey).filter(([, period]) => period !== ""); // kỳ rỗng = hook tự tắt, không hỏi
+    client.clear();
+    return keys;
+  };
+  it("chưa biết cách tính, nhân viên hay tháng được xem thì chưa hỏi", () => {
+    for (const missing of seeds) expect(salary(seeds.filter(seed => seed !== missing))).toEqual([]);
+  });
+  it("biết đủ thì hỏi đúng một kỳ theo đúng cách tính", () => {
+    expect(salary(seeds)).toEqual([["manager-salary", "2026-12-01", "v5"]]);
   });
 });
 
