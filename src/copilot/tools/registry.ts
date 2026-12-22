@@ -1250,7 +1250,7 @@ export function buildRegistryDefinitions(): DomainTool[] {
     dt({
       name: 'doanh_thu_thang',
       description:
-        'Doanh thu / chi phí / lợi nhuận KQKD theo tháng, theo từng toà (nguồn fa_monthly_pnl — cùng số với trang Phân tích tài chính).',
+        'Doanh thu / chi phí / lợi nhuận KQKD theo tháng, theo từng toà (nguồn fa_monthly_pnl — cùng số dùng kiểm chứng Báo cáo Lợi Nhuận).',
       inputSchema: z.object({
         thang: z.string().regex(/^\d{4}-\d{2}$/).describe('Tháng YYYY-MM'),
         accrual: z.boolean().default(false).describe('true = dồn tích (accrual), false = tiền mặt'),

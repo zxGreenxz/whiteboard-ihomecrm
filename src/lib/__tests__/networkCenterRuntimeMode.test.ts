@@ -11,7 +11,6 @@ import { Route, StaticRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import type { PermissionsMap } from "@/hooks/useMyPermissions";
-import type { BusinessPerformanceOrganization } from "@/lib/businessPerformance";
 
 vi.mock("@/lib/network-center/runtime", async (importOriginal) => {
   const actual = await importOriginal<
@@ -34,19 +33,6 @@ vi.mock("@/hooks/useMyPermissions", () => ({
     isLoading: false,
   }),
 }));
-
-vi.mock("@/hooks/reports/useBusinessPerformance", () => {
-  const organizations: BusinessPerformanceOrganization[] = [];
-
-  return {
-    useBusinessPerformanceOrganizations: () => ({
-      data: organizations,
-      isSuccess: true,
-      isLoading: false,
-      isError: false,
-    }),
-  };
-});
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ data: { id: "user-a", email: "user@example.com" } }),

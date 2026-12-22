@@ -6,7 +6,6 @@ import { mkdtemp } from 'node:fs/promises';
 import { financialRoomSpecs, withFinancialBrowserRoom } from './test-env/financial-browser-room.mjs';
 import { withAccountingBrowserFixture } from './test-env/accounting-browser-fixture.mjs';
 import { withVoucherEvidenceBrowserFixture } from './test-env/voucher-evidence-browser-fixture.mjs';
-import { withPerformanceReaders } from './test-env/business-performance-fixture.mjs';
 import { withFinanceWritersBrowserFixture } from './test-env/finance-writers-browser-fixture.mjs';
 import { withPartialCollectionFixture } from './test-env/partial-collection-fixture.mjs';
 import { withDeferredReturnFixture } from './test-env/deferred-return-fixture.mjs';
@@ -103,8 +102,6 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
       await withFinancialBrowserRoom(base,spec,variables=>run([file],variables));
     } else if (spec==='accounting-chain.spec.ts' || spec==='invoice-collection-v5.spec.ts') {
       await withAccountingBrowserFixture(base,variables=>run([file],variables));
-    } else if (spec==='business-performance.spec.ts') {
-      await withPerformanceReaders(base,()=>run([file]));
     } else if (spec==='finance-writers-scope.spec.ts') {
       await withFinanceWritersBrowserFixture(base,variables=>run([file],variables));
     } else if (spec==='payment-collection-regression.spec.ts') {

@@ -18,7 +18,6 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["dashboard-alerts"],
       ["recent-activities"],
       ["dashboard-summary"],
-      ["business-performance"],
       ["occupancy-dashboard"],
       // 21/10/2026 (RT-HUB-3): màn phòng/toà đọc HĐ đang hiệu lực. Tạo, thanh lý
       // hay chuyển HĐ ở máy khác ⇒ trước đây Sơ đồ toà vẫn hiện phòng trống.

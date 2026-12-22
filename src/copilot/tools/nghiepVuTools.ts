@@ -1948,7 +1948,7 @@ export const baoCaoThuChiTheoNgay = dt({
   name: 'bao_cao_thu_chi_theo_ngay',
   description:
     'Sổ quỹ theo NGÀY trong một khoảng: mỗi ngày thu bao nhiêu, chi bao nhiêu, ròng bao nhiêu. ' +
-    'Tính theo BÚT TOÁN đã vào sổ — đúng nguồn số mà trang Sổ quỹ ngày đang dùng — nên một phiếu đã bị đảo ' +
+    'Tính theo BÚT TOÁN đã vào sổ, nên một phiếu đã bị đảo ' +
     'tự triệt tiêu thay vì được cộng nguyên, và chỉ những sổ quỹ bạn được xem tiền mới góp vào con số này. ' +
     'Mặc định từ đầu tháng này tới hôm nay. Khác tool so_quy (số dư theo từng sổ, không tách theo ngày). ' +
     'Dùng khi hỏi "thu chi theo ngày", "hôm qua thu được bao nhiêu", "ngày nào chi nhiều nhất".',
@@ -2006,7 +2006,8 @@ export const baoCaoThuChiTheoNgay = dt({
         )
         .join('\n')}`,
     );
-    return `${phan.join('\n')}\n[link: /reports/finance/daily-cashbook]`;
+    // Không kèm link: trang Dòng tiền đòi quyền khác và tính khác (bỏ bàn giao nội bộ).
+    return phan.join('\n');
   },
 });
 

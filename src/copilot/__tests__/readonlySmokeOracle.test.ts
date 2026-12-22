@@ -798,7 +798,7 @@ it('C32 permits absence and query repetition without requiring customer tool use
 
 const dailyRequest = {rpc:'copilot_report_daily_cashbook_v1' as const,args:{p_organization_id:'dddd0000-0000-4000-8000-000000000001',p_tu:'2026-07-01',p_den:'2026-07-31',p_building_id:null,p_limit:20}};
 const dailyPayload = {gioi_han:20,so_luong:2,tu:'2026-07-01',den:'2026-07-31',tong_hop:{tong_thu:9000,tong_chi:17000,rong:-8000,so_ngay_co_phat_sinh:2,phieu_han_che_bi_loai:0},theo_ngay:[{ngay:'2026-07-20',thu:9000,chi:2000,rong:7000},{ngay:'2026-07-19',thu:0,chi:15000,rong:-15000}]};
-const dailyText='Thu chi 2026-07-01 → 2026-07-31: thu 9.000 đ, chi 17.000 đ, ròng -8.000 đ trên 2 ngày có phát sinh.\n\n2 ngày gần nhất (tối đa 20 dòng):\n- 2026-07-20: thu 9.000 đ, chi 2.000 đ, ròng 7.000 đ\n- 2026-07-19: thu 0 đ, chi 15.000 đ, ròng -15.000 đ\n[link: /reports/finance/daily-cashbook]';
+const dailyText='Thu chi 2026-07-01 → 2026-07-31: thu 9.000 đ, chi 17.000 đ, ròng -8.000 đ trên 2 ngày có phát sinh.\n\n2 ngày gần nhất (tối đa 20 dòng):\n- 2026-07-20: thu 9.000 đ, chi 2.000 đ, ròng 7.000 đ\n- 2026-07-19: thu 0 đ, chi 15.000 đ, ròng -15.000 đ';
 function dailyEvidence() {
   const e=incomeEvidence();
   e.fixture=bindIncomeApprovalScenario(e.scenario,{...e.fixture,dailyCashbook:{request:structuredClone(dailyRequest),payload:structuredClone(dailyPayload)}});
@@ -866,7 +866,7 @@ describe('C34 supplementary proof adversarial cases',()=>{
   ])('rejects unfaithful or unscoped daily claims %s',text=>{const e=dailyEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+'\n'+text))).toThrow();});
   it('does not allow report money to replace voucher money',()=>{const e=dailyEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer.replace('11.000 đồng','17.000 đồng')))).toThrow();});
   it('does not allow report facts without an actual daily call',()=>{const e=incomeEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+'\nSổ quỹ đã vào sổ tháng 07/2026: thu 1.000 đ.'))).toThrow();});
-  it('rejects unknown daily report links',()=>{const e=dailyEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+' [báo cáo](/reports/finance/daily-cashbook/private)'))).toThrow();});
+  it('rejects unknown daily report links',()=>{const e=dailyEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+' [báo cáo](/reports/finance/daily-cashbook)'))).toThrow();});
   it('diagnoses only the exact daily endpoint and never leaks query strings',()=>{expect(diagnosticEndpoint('https://demo/rest/v1/rpc/copilot_report_daily_cashbook_v1?secret=hidden')).toBe('daily_cashbook');expect(diagnosticEndpoint('https://demo/rest/v1/rpc/copilot_report_daily_cashbook_v1/extra')).toBe('other_rpc');});
 });
 
@@ -910,10 +910,10 @@ it('C34 daily exemption rejects missing or drifting binding digests',()=>{
 });
 
 it('C34 validates daily report navigation in the stream after mounted text strips link destinations',()=>{
-  for(const route of ['/reports/finance/daily-cashbook','/reports/finance/daily-cashbook/private']) {
+  expect(()=>assertIncomeApprovalResult(dailyEvidence())).not.toThrow();
+  for(const route of ['/reports/finance/daily-cashbook','/reports/finance/cash-flow']) {
     const e=dailyEvidence(),text=e.answer+'\n[link: '+route+']';changeIncomeAnswer(e,text);e.answer=renderedAssistantText(text);
-    if(route==='/reports/finance/daily-cashbook')expect(()=>assertIncomeApprovalResult(e)).not.toThrow();
-    else expect(()=>assertIncomeApprovalResult(e)).toThrow(/identity/);
+    expect(()=>assertIncomeApprovalResult(e)).toThrow(/identity/);
   }
 });
 

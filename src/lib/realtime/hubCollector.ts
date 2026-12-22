@@ -4,8 +4,8 @@ import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
 // invalidate. (21/10/2026, plan realtime + thông báo, mục A4 / RT-HUB-7.)
 //
 // VẤN ĐỀ ĐO ĐƯỢC
-//   Bản trước gom THEO TỪNG BẢNG: mỗi bảng một timer, cộng một timer cho nhóm
-//   báo cáo và một bộ gom riêng cho nhóm quyết toán. Một giao dịch chạm nhiều
+//   Bản trước gom THEO TỪNG BẢNG: mỗi bảng một timer, cộng một bộ gom riêng
+//   cho nhóm quyết toán. Một giao dịch chạm nhiều
 //   bảng (create_contract_v2 chạm 5 bảng; duyệt phiếu chạm income_expenses +
 //   items + accounts) nhả 2–4 lượt cách nhau vài chục ms. Mỗi lượt sau gọi
 //   refetchQueries với cancelRefetch=true ⇒ query đang fetch bị huỷ rồi gọi
@@ -15,8 +15,8 @@ import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
 // CÁCH GOM
 //   Một timer cho cả cụm, giữ nguyên nhịp DEBOUNCE_MS / MAX_WAIT_MS (hubDebounce).
 //   Khi nhả: hợp tập key của mọi bảng trong cụm (bỏ trùng theo nội dung) rồi
-//   invalidate MỖI KEY MỘT LẦN; nhóm báo cáo một lượt theo hợp luật; nhóm quyết
-//   toán một lượt; prefetch mỗi domain một lần. Gốc key trong descriptor là tiền
+//   invalidate MỖI KEY MỘT LẦN; nhóm quyết toán một lượt; prefetch mỗi domain
+//   một lần. Gốc key trong descriptor là tiền
 //   tố một-phần-tử nên một query khớp tối đa một lời gọi ⇒ refetch một lần.
 //
 // TIẾNG VỌNG (localWriteEcho) — giữ nguyên ngữ nghĩa VÀ
@@ -27,41 +27,13 @@ import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
 // =============================================================
 
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  BUSINESS_PERFORMANCE_INVALIDATION_RULES,
-  type BusinessPerformanceInvalidationRule,
-  type SyncEntry,
-} from "@/hooks/realtime";
+import type { SyncEntry } from "@/hooks/realtime";
 import { flushSettlementInvalidation, isSettlementQueryKey } from "@/hooks/realtime/settlementInvalidation";
 import type { PrefetchDomain } from "@/lib/prefetchPages";
 import { delayConTrongTran } from "@/lib/realtime/hubDebounce";
 import { laTiengVongNoiBo, locTiengVongNoiBo } from "@/lib/realtime/localWriteEcho";
 import { nenPrefetchTuHub } from "@/lib/realtime/prefetchGate";
 import type { SyncTable } from "@/lib/realtime/syncTables";
-
-const GOC_BAO_CAO = "business-performance";
-
-function laKeyThuong(key: readonly unknown[]): boolean {
-  return key[0] !== GOC_BAO_CAO && !isSettlementQueryKey(key);
-}
-
-function rulesOf(table: SyncTable): readonly BusinessPerformanceInvalidationRule[] {
-  return BUSINESS_PERFORMANCE_INVALIDATION_RULES[
-    table as keyof typeof BUSINESS_PERFORMANCE_INVALIDATION_RULES
-  ] ?? [];
-}
-
-/** Query báo cáo có khớp một trong các luật không — subtype ở vị trí [2], basis ở [4]. */
-export function khopLuatBaoCao(
-  queryKey: readonly unknown[],
-  rules: readonly BusinessPerformanceInvalidationRule[],
-): boolean {
-  const subtype = queryKey[2];
-  return rules.some((rule) => {
-    if (rule.subtype !== subtype) return false;
-    return rule.subtype !== "pnl" || !rule.basis || queryKey[4] === rule.basis;
-  });
-}
 
 interface BangCho {
   entry: SyncEntry;
@@ -74,7 +46,7 @@ function nhaCum(qc: QueryClient, cum: readonly BangCho[]): void {
   const domains = new Set<PrefetchDomain>();
   for (const { entry, tiengVong } of cum) {
     for (const key of entry.keys) {
-      if (!laKeyThuong(key)) continue;
+      if (isSettlementQueryKey(key)) continue;
       (tiengVong ? vong : dayDu).set(JSON.stringify(key), key);
     }
     if (entry.domain && !tiengVong) domains.add(entry.domain);
@@ -83,14 +55,6 @@ function nhaCum(qc: QueryClient, cum: readonly BangCho[]): void {
   for (const key of dayDu.values()) qc.invalidateQueries({ queryKey: key as unknown[] });
   for (const id of dayDu.keys()) vong.delete(id);
   if (vong.size > 0) qc.invalidateQueries(locTiengVongNoiBo([...vong.values()]));
-
-  const rules = cum.flatMap(({ entry }) => rulesOf(entry.table));
-  if (rules.length > 0) {
-    qc.invalidateQueries({
-      queryKey: [GOC_BAO_CAO],
-      predicate: (query) => khopLuatBaoCao(query.queryKey, rules),
-    });
-  }
 
   flushSettlementInvalidation(qc, cum.map(({ entry }) => entry.table));
 
