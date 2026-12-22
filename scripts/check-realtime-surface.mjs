@@ -55,6 +55,9 @@ export function soManifestRt(cu, moi) {
   return lech;
 }
 
+/** Tên các bảng đang publish mà khách chưa đăng nhập đọc được, kể cả chỉ một cột. */
+export const bangMoChoKhach = (hangPub) => hangPub.filter((r) => r.anon_doc).map((r) => r.name);
+
 async function main() {
   if (!pat()) {
     console.error("=== ⚠ KHÔNG KIỂM ĐƯỢC — KHÔNG PHẢI PASS ===");
@@ -110,6 +113,12 @@ async function main() {
     console.error(`\n❌ Manifest đã trôi ở ${lech.length} chỗ:`);
     for (const l of lech.slice(0, 25)) console.error(`   ${l}`);
     console.error("\n  Sinh lại rồi ĐỌC DIFF: node scripts/generate-realtime-surface.mjs");
+    hong = 1;
+  }
+  const hoAnon = bangMoChoKhach(hangPub);
+  if (hoAnon.length > 0) {
+    console.error(`\n❌ Khách chưa đăng nhập đọc được ${hoAnon.length} bảng đang publish nên nghe được mã dòng bị xoá: ${hoAnon.join(", ")}`);
+    console.error("  Bảng mới của Supabase tự cấp quyền cho anon. Thêm migration: REVOKE SELECT ON public.<bảng> FROM anon;");
     hong = 1;
   }
   if (hong) process.exit(1);

@@ -54,3 +54,9 @@ jobs:
         env:
           SUPABASE_PAT: ${{ secrets.SUPABASE_PAT }}
         run: node scripts/check-partition-runway.mjs
+
+      - name: Việc định kỳ của database và hàng đợi báo đẩy
+        if: always()
+        env:
+          SUPABASE_PAT: ${{ secrets.SUPABASE_PAT }}
+        run: node scripts/check-cron-health.mjs
