@@ -1138,7 +1138,7 @@ export function buildRegistryDefinitions(): DomainTool[] {
 
     dt({
       name: 'tim_khach_hang',
-      description: 'Tra hồ sơ khách hàng/cư dân theo tên hoặc SĐT, giữ nguyên điều kiện người dùng yêu cầu. Trả tên, SĐT (che một phần), phòng đang thuê. Rỗng thành công hoàn tất ý tra khách trong phạm vi được xem; không tự chuyển sang khách hẹn hay hội thoại.',
+      description: 'Tra hồ sơ khách hàng/cư dân theo tên hoặc SĐT, giữ nguyên điều kiện người dùng yêu cầu. Trả tên, SĐT (che một phần), phòng đang thuê. Rỗng thành công hoàn tất ý tra khách trong phạm vi được xem; không tự chuyển sang hội thoại.',
       inputSchema: z.object({ tu_khoa: z.string().min(1).describe('Tên hoặc SĐT') }),
       requiredPermission: { module: 'customers', action: 'view' },
       rolloutKey: 'customers.list',

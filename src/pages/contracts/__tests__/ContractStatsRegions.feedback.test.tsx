@@ -31,7 +31,6 @@ vi.mock('@/hooks/useDashboard',()=>({
  useDashboardStats:()=>({data:{revenueThisMonth:100,totalDebt:10,occupancyRate:50,occupiedRooms:1,totalRooms:2,unresolvedIssues:0}}),
  useRevenueChart:()=>({data:[]}),useOccupancyChart:()=>({data:[]}),useAlerts:()=>({data:[]}),useRecentActivities:()=>({data:[]}),
 }));
-vi.mock('@/hooks/useLeads',()=>({useLeads:()=>({data:[]})}));
 vi.mock('@/hooks/useDeposits',()=>({useDeposits:()=>({data:[]})}));
 vi.mock('@/components/layout/MainLayout',()=>({default:({children}:{children:ReactNode})=><main>{children}</main>}));
 vi.mock('@/components/contracts/ContractListFilters',()=>({default:()=>null}));
@@ -97,7 +96,7 @@ it('mobile dashboard contract block shows error and targeted retry while other b
  expect(alert.textContent).toContain('Chưa tải được tổng quan hợp đồng');
  const card=screen.getByText('Tổng quan hợp đồng').closest('.opsb') as HTMLElement;
  expect(card.querySelector('.opsb-stat')).toBeNull();
- expect(screen.getByText('Tổng quan khách hẹn')).toBeTruthy();
+ expect(screen.getByText('Tổng quan đặt cọc')).toBeTruthy();
  fireEvent.change(screen.getByRole('combobox',{name:'Toà nhà'}),{target:{value:'b1'}});
  await waitFor(()=>expect(h.reads.mock.calls.length).toBeGreaterThan(1));
  alert=await screen.findByRole('alert');

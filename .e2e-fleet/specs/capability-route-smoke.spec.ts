@@ -42,7 +42,6 @@ const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string }> = [
   { id: 'sale-phong', route: '/sale-phong', moc: 'Sale Phòng' },
   { id: 'assets', route: '/assets', moc: 'Tài sản' },
   { id: 'materials', route: '/materials', moc: 'Kho vật tư' },
-  { id: 'leads', route: '/leads', moc: 'Khách hẹn' },
   { id: 'deposits', route: '/deposits', moc: 'Đặt cọc' },
   { id: 'contracts', route: '/contracts', moc: 'Hợp đồng' },
   { id: 'customers', route: '/customers', moc: 'Khách hàng' },

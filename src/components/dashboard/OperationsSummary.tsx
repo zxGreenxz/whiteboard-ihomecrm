@@ -2,7 +2,7 @@ import { QueryRegion } from "@/components/errors/QueryRegion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ArrowRight, UserPlus, Wallet, FileSignature } from "lucide-react";
+import { ArrowRight, Wallet, FileSignature, type LucideIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useDashboardSummary } from "@/hooks/useDashboard";
 
@@ -28,7 +28,7 @@ function StatBlock({
   stats,
   isLoading,
 }: {
-  icon: typeof UserPlus;
+  icon: LucideIcon;
   iconBg: string;
   title: string;
   to: string;
@@ -79,21 +79,11 @@ function StatBlock({
 
 export function OperationsSummary({ buildingId }: { buildingId?: string | null }) {
   // Toàn bộ số liệu từ RPC gộp get_dashboard_summary (cùng queryKey với
-  // useDashboardStats → 0 request thêm). Trước đây widget này kéo TOÀN BỘ
-  // bảng leads + deposits (full row + embed, không limit) chỉ để đếm 6 số.
+  // useDashboardStats → 0 request thêm), không kéo cả bảng cọc về chỉ để đếm.
   const query = useDashboardSummary(buildingId);
   const { data: summary, isLoading } = query;
-  const leadsLoading = isLoading;
   const depositsLoading = isLoading;
   const contractsLoading = isLoading;
-
-  // Leads
-  const leadsTotal = summary?.leads_total ?? 0;
-  const newLeads = summary?.leads_new_month ?? 0;
-  const convertedLeads = summary?.leads_converted ?? 0;
-  const conversionRate = leadsTotal
-    ? `${Math.round((convertedLeads / leadsTotal) * 100)}%`
-    : "0%";
 
   // Deposits
   const depositsTotal = summary?.deposits_total ?? 0;
@@ -110,21 +100,8 @@ export function OperationsSummary({ buildingId }: { buildingId?: string | null }
   const terminatedThisMonth = summary?.contracts_terminated_month ?? 0;
 
   return (
-    <QueryRegion label="tổng quan vận hành" queries={[query]} skeleton="cards" rows={3}>
-    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-      <StatBlock
-        icon={UserPlus}
-        iconBg="bg-blue-100 text-blue-600"
-        title="Tổng quan khách hẹn"
-        to="/leads"
-        isLoading={leadsLoading}
-        stats={[
-          { label: "Khách hẹn mới", value: newLeads, tone: "blue" },
-          { label: "Đã chuyển đổi", value: convertedLeads, tone: "green" },
-          { label: "Tỷ lệ chuyển đổi", value: conversionRate },
-          { label: "Tổng đang theo dõi", value: leadsTotal },
-        ]}
-      />
+    <QueryRegion label="tổng quan vận hành" queries={[query]} skeleton="cards" rows={2}>
+    <div className="grid gap-4 md:grid-cols-2">
       <StatBlock
         icon={Wallet}
         iconBg="bg-amber-100 text-amber-600"

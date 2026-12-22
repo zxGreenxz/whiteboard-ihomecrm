@@ -268,7 +268,8 @@ function main() {
   // /cua-van-tay (Cửa vân tay, 21/10/2026): mở cửa thật + phát mã cửa, miễn hợp đồng Copilot — tổng 115.
   // Quyết toán vận hành (21/10/2026): /reports/finance/quyet-toan-van-hanh + link /qt/:token, tổng 117.
   // Bỏ /chi-tieu (22/12/2026, chủ chốt; đường dẫn cũ chuyển về Thu chi), tổng 116.
-  const problems = validateContracts(contracts, routes, exemptions, permissionKeys, 116, actionIds);
+  // Gỡ trang Khách hẹn /leads (22/12/2026, chủ chốt; đường dẫn cũ chuyển về Đặt cọc), tổng 115.
+  const problems = validateContracts(contracts, routes, exemptions, permissionKeys, 115, actionIds);
   if (problems.length) {
     console.error(`Copilot page contracts: ${problems.length} problem(s)`);
     for (const problem of problems) console.error(`  - ${problem}`);

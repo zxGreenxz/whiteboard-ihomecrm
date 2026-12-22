@@ -39,7 +39,6 @@ export const ServicesPage = lazy(() => import("../pages/services/ServicesPage"))
 export const SalePhongPage = lazy(() => import("../pages/sale-phong/SalePhongPage"));
 
 // Khách hàng
-export const LeadsPage = lazy(() => import("../pages/leads/LeadsPage"));
 export const DepositsPage = lazy(() => import("../pages/deposits/DepositsLayout"));
 export const ContractsPage = lazy(() => import("../pages/contracts/ContractsPage"));
 export const ContractDetailPage = lazy(() => import("../pages/contracts/ContractDetailPage"));

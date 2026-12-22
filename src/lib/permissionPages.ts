@@ -197,16 +197,6 @@ export const PAGE_GROUPS: PageGroup[] = [
     label: "Khách hàng",
     pages: [
       {
-        key: "leads",
-        label: "Khách hẹn",
-        route: "/leads",
-        features: [
-          ...crud("leads", "khách hẹn"),
-          f("leads", "convert", "Chuyển đổi lead → cọc / khách", "manage"),
-          f("leads", "export", "Xuất danh sách khách hẹn", "manage"),
-        ],
-      },
-      {
         key: "deposits",
         label: "Đặt cọc",
         route: "/deposits",

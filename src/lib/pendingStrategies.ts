@@ -70,11 +70,10 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'reconciliation-propose': tien('B', 'đề nghị đối soát sổ'), // đợt 10a: propose_reconciliation nhận p_request_key, khoá sổ rồi giữ mã kèm băm nội dung; gửi lại ngay cùng mã; dấu bản trước: tra gần đúng một lần
   'invoice-cancel': tien('C', 'huỷ hoá đơn'), // huỷ hàng loạt (đợt 3) và huỷ lẻ (đợt 5) đọc trạng thái hoá đơn; cancel_invoice_with_credit_v1 khoá rồi trả noop
 
-  // Đợt 4: tạo khách, khách hẹn, bàn giao. Bốn dòng `khac` không còn ghi dấu mới (luật 5: không khoá dữ liệu không phải
+  // Đợt 4: tạo khách, bàn giao. Ba dòng `khac` không còn ghi dấu mới (luật 5: không khoá dữ liệu không phải
   // tiền); chỉ còn đọc MỘT LẦN dấu khoá chung bản trước để lại (`settleLegacyPending`), đối chiếu gần đúng rồi gỡ.
   'customer-create': khac('D', 'tạo khách hàng'), // mã khách do trình duyệt sinh, gửi lại cùng mã (khoá chính chặn khách thứ hai); xe hỏng = khách đã tạo, không dấu
   'customer-import': khac('D', 'nhập khách hàng từ Excel'), // mỗi dòng một mã khách; báo theo dòng; dòng chưa xong nhập lại đúng mã; bỏ dấu lồng với tạo khách
-  'useCreateLead': khac('D', 'tạo khách hẹn'), // như tạo khách
   'handover-create': tien('A', 'lập phiên bàn giao tiền'), // create_cash_handover khoá phiếu FOR UPDATE rồi đòi handover_id rỗng; đọc phiên của phiếu trước khi gửi
   'income-expense-type-create': khac('D', 'tạo loại thu chi'), // ràng buộc duy nhất (công ty, chiều, tên chuẩn hoá); trùng ⇒ trả loại đã có
 
@@ -128,10 +127,10 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'profit-unlock': tien('B', 'mở khoá lợi nhuận'), // mã máy chủ suy từ mã của dấu; dấu bản trước (mã ngẫu nhiên) ⇒ hộp cảnh báo
   'profit-reset': tien('B', 'đặt lại lợi nhuận'),
 
-  // Đợt 7: hợp đồng, chuyển khách hẹn, tạm trú (chuyển phòng ở dòng `contract-notice-transition` của khối đợt 6). Sửa hợp
+  // Đợt 7: hợp đồng, tạm trú (chuyển phòng ở dòng `contract-notice-transition` của khối đợt 6). Sửa hợp
   // đồng dùng kho riêng `contractEditWorkflow.ts` (cách A, nối hộp cảnh báo chung), không nằm ở sổ này; đợt 10b: bước dịch vụ
-  // của nó là MỘT giao dịch (replace_contract_services_v1, pha `reconciling` như phần khách). Dấu chuyển khách hẹn
-  // bản trước (`lead-conversion`) chỉ còn được hộp chuyển khách hẹn đọc một lần; `tenant-legacy-create` bỏ cùng hook chết.
+  // của nó là MỘT giao dịch (replace_contract_services_v1, pha `reconciling` như phần khách). Dấu
+  // `lead-conversion` bỏ cùng trang Khách hẹn (22/12/2026); `tenant-legacy-create` bỏ cùng hook chết.
   'contract-signing': tien('B', 'ký hợp đồng'), // sign_and_checkin_contract_draft_v1 khoá phòng + công ty + nháp rồi tra lần ký theo nháp (một lần ký mỗi nháp)
   'contract-excel-import': tien('D', 'nhập hợp đồng từ Excel'), // dòng chưa rõ: tra hợp đồng hiệu lực của phòng (contracts_one_active_per_room_uq); mỗi dòng độc lập
   'residence-registration-save': khac('A', 'lưu mã hồ sơ tạm trú'), // upsert theo (công ty, mã hồ sơ), không ghi dấu mới; dấu bản trước gỡ sau lần lưu kế tiếp
@@ -143,10 +142,6 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'public-room-admin': khac('A', 'lưu link và cài đặt phòng công khai'), // link: không dấu; tạo chưa rõ ⇒ lần sau tìm link vừa tạo (báo mã), thu hồi chưa rõ ⇒ đọc lại trạng thái rồi gửi; nhãn gửi đã cắt (btrim chỉ cắt dấu cách). Cài đặt (usePublicRoomSettings) giữ dấu, chạy lại theo CAS
   'customer-update': khac('A', 'cập nhật khách hàng'), // sửa theo mã; xe chưa có mã khớp xe hiện có theo biển số chuẩn hoá khi lưu lại; xe dở = khách đã cập nhật, lưu lại
   'customer-delete': khac('C', 'xoá khách hàng'), // đọc deleted_at trước; soft_delete_customer khoá khách còn sống, 42501 + đã xoá = thành công
-  'useUpdateLead': khac('A', 'cập nhật khách hẹn'), // sửa theo mã; khớp 0 dòng = PGRST116, từ chối rõ
-  'useDeleteLead': khac('A', 'xoá khách hẹn'), // xoá mềm dòng còn sống; khớp 0 dòng ⇒ settleZeroRowDelete
-  'lead-activity-create': khac('D', 'thêm hoạt động khách hẹn'), // mã do trình duyệt sinh (insertWithClientId), bấm lại cùng nội dung gửi đúng mã cũ (nhớ theo tab)
-  'lead-activity-delete': khac('A', 'xoá hoạt động khách hẹn'), // xoá theo mã; khớp 0 dòng ⇒ settleZeroRowDelete
   'useUpdateMeterReading': khac('A', 'cập nhật chỉ số'), // UPDATE thẳng bảng, đặt giá trị tuyệt đối, chỉ trigger BEFORE; hoá đơn chỉ đọc chỉ số lúc lập
   'useDeleteMeterReading': khac('A', 'xoá chỉ số'), // xoá mềm dòng còn sống; khớp 0 dòng ⇒ settleZeroRowDelete
   'useBulkDeleteMeterReadings': khac('A', 'xoá chỉ số hàng loạt'), // mã thiếu trong biên nhận được đọc lại; mã lạ = chưa rõ
