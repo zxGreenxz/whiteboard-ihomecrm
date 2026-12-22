@@ -27,7 +27,6 @@ export const routeLabels: Record<string, string> = {
   '/invoices': 'Hoá đơn',
   '/income-expense': 'Thu chi',
   '/payments': 'Thu chi',
-  '/chi-tieu': 'Báo chi nhanh',
 
   // Công việc
   '/tasks': 'Công việc',

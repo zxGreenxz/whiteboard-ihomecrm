@@ -363,72 +363,15 @@ describe("QuickEntryComposer — ảnh và chế độ", () => {
   });
 });
 
-describe("QuickEntryComposer — chọn mô hình AI để so sánh", () => {
-  const choice = { stt: "google/chirp-3", readModel: "cx/gpt-6-luna", effort: "low" };
-
-  it("bấm 'Mô hình AI' mở 3 ô chọn; đổi ô nào báo đúng lựa chọn mới", () => {
-    const onModelChoiceChange = vi.fn();
-    setup({ modelChoice: choice, onModelChoiceChange });
-    expect(screen.queryByLabelText("Mô hình giọng nói")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Mô hình AI/ }));
-    fireEvent.change(screen.getByLabelText("Mô hình giọng nói"), { target: { value: "deepgram/nova-3" } });
-    expect(onModelChoiceChange).toHaveBeenLastCalledWith({ ...choice, stt: "deepgram/nova-3" });
-    fireEvent.change(screen.getByLabelText("Mô hình đọc chữ"), { target: { value: "cx/gpt-6.1-sol" } });
-    expect(onModelChoiceChange).toHaveBeenLastCalledWith({ ...choice, readModel: "cx/gpt-6.1-sol" });
-    fireEvent.change(screen.getByLabelText("Mức suy nghĩ"), { target: { value: "ultra" } });
-    expect(onModelChoiceChange).toHaveBeenLastCalledWith({ ...choice, effort: "ultra" });
-  });
-
-  it("đủ 5 mô hình giọng nói + 'Mặc định' đứng đầu; mức 9router không nhận với mô hình đang chọn bị khoá", () => {
-    setup({ modelChoice: { ...choice, readModel: "cx/gpt-6-astra" }, onModelChoiceChange: vi.fn() });
-    fireEvent.click(screen.getByRole("button", { name: /Mô hình AI/ }));
-    const stt = screen.getByLabelText("Mô hình giọng nói") as HTMLSelectElement;
-    expect(stt.options).toHaveLength(6);
-    expect(stt.options[0].value).toBe("");
-    const minimal = [...(screen.getByLabelText("Mức suy nghĩ") as HTMLSelectElement).options].find((o) => o.value === "minimal");
-    expect(minimal?.disabled).toBe(true);
-  });
-
-  it("đổi sang mô hình không nhận mức đang chọn ⇒ mức về mặc định", () => {
-    const onModelChoiceChange = vi.fn();
-    setup({ modelChoice: { ...choice, effort: "minimal" }, onModelChoiceChange });
-    fireEvent.click(screen.getByRole("button", { name: /Mô hình AI/ }));
-    fireEvent.change(screen.getByLabelText("Mô hình đọc chữ"), { target: { value: "cx/gpt-6-astra" } });
-    expect(onModelChoiceChange).toHaveBeenLastCalledWith({ ...choice, readModel: "cx/gpt-6-astra", effort: "low" });
-  });
-
-  it("chép giọng xong ⇒ hiện tên mô hình ĐÃ chép (để so sánh)", async () => {
+describe("QuickEntryComposer — mô hình đã chép lời", () => {
+  it("chép giọng xong ⇒ hiện tên mô hình ĐÃ chép; không có ô chọn mô hình", async () => {
     const transcribe = vi.fn(async (): Promise<TranscribeResult> => ({ ok: true, text: "bún bò 50k", model: "deepgram/nova-3" }));
-    setup({ transcribe, modelChoice: choice, onModelChoiceChange: vi.fn() });
+    setup({ transcribe });
+    expect(screen.queryByRole("button", { name: /Mô hình AI/ })).toBeNull();
     await act(async () => {
       rec.onDone?.(audio);
     });
     expect(screen.getByText(/Chép bằng Deepgram Nova 3/)).toBeTruthy();
-  });
-
-  it("chưa chọn mô hình đọc (máy chủ chọn) ⇒ nhãn ghi 'mặc định', ô mức suy nghĩ bị khoá", () => {
-    setup({ modelChoice: { stt: "", readModel: "", effort: "low" }, onModelChoiceChange: vi.fn() });
-    const nut = screen.getByRole("button", { name: /Mô hình AI/ });
-    expect(nut.textContent).toBe("Mô hình AI: mặc định · mặc định");
-    fireEvent.click(nut);
-    const read = screen.getByLabelText("Mô hình đọc chữ") as HTMLSelectElement;
-    // Thiếu lựa chọn "" thì React tự hiện mô hình đầu danh sách trong khi máy chủ mới là bên chọn.
-    expect(read.value).toBe("");
-    expect(read.options[0].textContent).toBe("Mặc định (máy chủ chọn)");
-    expect((screen.getByLabelText("Mức suy nghĩ") as HTMLSelectElement).disabled).toBe(true);
-  });
-
-  it("chạm vào ô nhập ⇒ bảng chọn tự thu gọn (bàn phím điện thoại không che hết thẻ)", () => {
-    const { box } = setup({ modelChoice: choice, onModelChoiceChange: vi.fn() });
-    fireEvent.click(screen.getByRole("button", { name: /Mô hình AI/ }));
-    expect(screen.getByLabelText("Mô hình giọng nói")).toBeTruthy();
-    fireEvent.focus(box);
-    expect(screen.queryByLabelText("Mô hình giọng nói")).toBeNull();
-  });
-
-  it("không truyền lựa chọn mô hình ⇒ không có nút Mô hình AI", () => {
-    setup();
-    expect(screen.queryByRole("button", { name: /Mô hình AI/ })).toBeNull();
   });
 });
 

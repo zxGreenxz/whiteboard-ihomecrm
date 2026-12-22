@@ -107,7 +107,6 @@ export const IncomeExpenseTemplatesPage = lazy(() => import("../pages/settings/I
 export const CashbooksPage = lazy(() => import("../pages/settings/finance/CashbooksPage"));
 export const BuildingExpensesPage = lazy(() => import("../pages/settings/finance/BuildingExpensesPage"));
 export const PersonalWalletPage = lazy(() => import("../pages/finance/PersonalWalletPage"));
-export const QuickEntryPage = lazy(() => import("../pages/quick-entry/QuickEntryPage"));
 export const ManagerSalaryPage = lazy(() => import("../pages/finance/ManagerSalaryPage"));
 export const MySalaryPage = lazy(() => import("../pages/finance/MySalaryPage"));
 export const SuppliersPage = lazy(() => import("../pages/settings/categories/SuppliersPage"));

@@ -51,7 +51,7 @@ const grantAll = (except: string[] = []) => {
   return perms;
 };
 
-const MAC_DINH = ["Hôm nay", "Thu tiền", "Hoá đơn", "Ghi chỉ số", "Hợp đồng", "Căn hộ", "Khách hàng", "Báo chi nhanh"];
+const MAC_DINH = ["Hôm nay", "Thu tiền", "Hoá đơn", "Ghi chỉ số", "Hợp đồng", "Căn hộ", "Khách hàng", "Thu chi"];
 
 const cay = () => <MemoryRouter><HomeLauncher /></MemoryRouter>;
 const renderLauncher = () => render(cay());
@@ -134,14 +134,14 @@ describe("HomeLauncher — dải «Hay dùng»", () => {
     // Tấm nằm trong khung điện thoại để giữ màu và không tràn ra ngoài.
     expect(container.querySelector(".hl-app .fav-sheet")).not.toBeNull();
     fireEvent.click(within(tam).getByRole("button", { name: "Bỏ Thu tiền khỏi mục hay dùng" }));
-    fireEvent.click(within(tam).getByRole("button", { name: "Thêm Thu chi vào mục hay dùng" }));
-    fireEvent.click(within(tam).getByRole("button", { name: "Đưa Thu chi lên trước" }));
+    fireEvent.click(within(tam).getByRole("button", { name: "Thêm Sổ quỹ vào mục hay dùng" }));
+    fireEvent.click(within(tam).getByRole("button", { name: "Đưa Sổ quỹ lên trước" }));
     fireEvent.click(within(tam).getByRole("button", { name: "Lưu" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(io.save).toHaveBeenCalledTimes(1);
     expect(io.save).toHaveBeenCalledWith({
       key: "home_favorites",
-      value: ["my-day", "invoices", "meters", "contracts", "rooms", "customers", "cashbook", "chi-tieu"],
+      value: ["my-day", "invoices", "meters", "contracts", "rooms", "customers", "funds", "cashbook"],
     });
   });
 
@@ -162,7 +162,7 @@ describe("HomeLauncher — dải «Hay dùng»", () => {
     renderLauncher();
     const tam = await moTam();
     expect((within(tam).getByRole("button", { name: "Đưa Hôm nay lên trước" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(tam).getByRole("button", { name: "Đưa Báo chi nhanh xuống sau" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(tam).getByRole("button", { name: "Đưa Thu chi xuống sau" }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(tam).getByRole("button", { name: "Đưa Hôm nay xuống sau" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -194,7 +194,7 @@ describe("HomeLauncher — dải «Hay dùng»", () => {
     await waitFor(() => expect(io.save).toHaveBeenCalledTimes(1));
     expect(io.save).toHaveBeenCalledWith({
       key: "home_favorites",
-      value: ["my-day", "thu-tien", "invoices", "meters", "contracts", "rooms", "customers", "chi-tieu"],
+      value: ["my-day", "thu-tien", "invoices", "meters", "contracts", "rooms", "customers", "cashbook"],
     });
   });
 

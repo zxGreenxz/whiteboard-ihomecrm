@@ -18,7 +18,7 @@ vi.mock('@/hooks/useAiRouting', () => ({
 describe('Nguồn AI', () => {
   it('offers entitled Nous models before a probe, keeps exact model IDs and excludes batch and speech', () => {
     render(<AiRoutingPage />);
-    const card = within(screen.getByRole('region',{ name:'Báo chi nhanh' }));
+    const card = within(screen.getByRole('region',{ name:'Ghi nhanh công ty' }));
     const save = card.getByRole('button',{ name:'Lưu lựa chọn' }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     expect(card.getByRole('option',{ name:/openai\/unprobed/ })).toBeTruthy();

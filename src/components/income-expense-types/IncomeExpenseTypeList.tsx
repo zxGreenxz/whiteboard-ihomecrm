@@ -90,7 +90,7 @@ const IncomeExpenseTypeList = ({
             <div className="mt-1 flex flex-wrap gap-1">
               {type.system_only && <Badge variant="outline" className="text-[11px] font-normal">Hệ thống</Badge>}
               {!type.system_only && type.manual_hidden && <Badge variant="outline" className="text-[11px] font-normal">Ẩn khi lập tay</Badge>}
-              {type.quick_entry_hidden && <Badge variant="outline" className="text-[11px] font-normal">Ẩn Báo chi nhanh</Badge>}
+              {type.quick_entry_hidden && <Badge variant="outline" className="text-[11px] font-normal">Ẩn ghi nhanh</Badge>}
             </div>
           )}
         </TableCell>

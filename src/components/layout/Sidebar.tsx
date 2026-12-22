@@ -41,7 +41,6 @@ import {
   Car,
   Gauge,
   Receipt,
-  MessageSquarePlus,
   HandCoins,
   Banknote,
   CreditCard,
@@ -188,7 +187,6 @@ export const navigationGroups: NavGroup[] = [
           // Đóng tiền Tập trung theo Kỳ (tách khỏi overlay của /thu-tien).
           { title: 'Thanh toán', href: '/thanh-toan', icon: Banknote, module: 'thu_tien', action: 'collect' },
           ...navFieldsFor('cashbook').map((x) => ({ ...x, icon: CreditCard }) satisfies NavItem),
-          ...navFieldsFor('chi-tieu').map((x) => ({ ...x, icon: MessageSquarePlus }) satisfies NavItem),
           ...navFieldsFor('funds').map((x) => ({ ...x, icon: Wallet }) satisfies NavItem),
           ...navFieldsFor('bank-events').map((x) => ({ ...x, icon: Landmark }) satisfies NavItem),
           // Cấu hình giá phí cố định theo toà — nguồn gợi ý số tiền cho /thanh-toan.
