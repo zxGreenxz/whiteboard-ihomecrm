@@ -25,7 +25,7 @@ const bang = {
   ],
 };
 
-/** Trả đúng các dòng scopeNeeds hỏi, như zalo_worker_send_facts_v1 (hàm thật chạy ở send-path.test.js). */
+/** Trả đúng các dòng scopeNeeds hỏi, như zalo_worker_send_facts_v1 (hàm thật chạy ở send-path-rules.test.js). */
 function db(attachmentAllowed = true) {
   const one = (table, test) => (bang[table] ?? []).find(test) ?? null;
   return job => {
@@ -45,6 +45,20 @@ const validateZaloCommandScope = async (job, read) => validate(job, read(job));
 const jobA = (extra = {}) => ({ id: 'j1', account_id: ACC_A, organization_id: 'org-A', user_id: 'user-1', ...extra });
 
 describe('validateZaloCommandScope', () => {
+  it.each([
+    ['tin không tồn tại', null],
+    ['tin của nick khác', { account_id: ACC_B }],
+    ['tin của công ty khác', { organization_id: 'org-B' }],
+    ['tin của hội thoại khác', { conversation_id: 'conv-g' }],
+    ['tin khách gửi tới', { direction: 'in' }],
+  ])('không ghi biên nhận vào %s', (_name, change) => {
+    const job = jobA({ conversation_id: 'conv-1', message_id: M_OUT, payload: { body: 'x' } });
+    const facts = db()(job);
+    expect(validate(job, facts).ok).toBe(true);
+    const messages = change ? facts.messages.map(row => ({ ...row, ...change })) : [];
+    expect(validate(job, { ...facts, messages })).toMatchObject({ ok: false, reason: 'message_ids ngoài phạm vi' });
+  });
+
   it('cho qua job hợp lệ: conversation của account, thread_id khớp', async () => {
     const r = await validateZaloCommandScope(jobA({ conversation_id: 'conv-1', payload: { body: 'hi', thread_id: 'th-1' } }), db());
     expect(r.ok).toBe(true);

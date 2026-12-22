@@ -85,7 +85,7 @@ const fake = vi.hoisted(() => {
     return api;
   };
   const queueRow = id => tables.zalo_send_queue.find(row => row.id === id);
-  // zalo_worker_send_facts_v1 trên các bảng trong RAM (hàm thật chạy ở send-path.test.js).
+  // zalo_worker_send_facts_v1 trên các bảng trong RAM (hàm thật chạy ở send-path-rules.test.js).
   const sendFacts = async ({ p_org: org, p_need: { batch: b, parts: p } }) => {
     state.reads.push({ facts: { batch: b, parts: p } });
     const error = b && state.failBatch;
@@ -471,6 +471,17 @@ describe('tự dừng đợt khi hỏng liên tiếp', () => {
     expect(fake.tables.zalo_automation_runs).toHaveLength(1);
   });
 
+  it('tin kẹt vừa được chốt trong chính lượt này cũng được đếm: phòng kế tiếp không lọt ra', async () => {
+    const ids = groupPost('group-1', ['A', 'B', 'C']);
+    connect();
+    vi.setSystemTime(START + 30 * 60_000);
+    ids.slice(0, HALT_FAILURES - 1).forEach((id, i) => dead(id, RECOVERED, i));
+    const started = new Date(START).toISOString();
+    Object.assign(row(ids[HALT_FAILURES - 1]), { status: 'processing', processing_instance_id: 'instance', processing_started_at: started, provider_started_at: started });
+    await tick();
+    expect(fake.state.admitted).toEqual([]);
+    expect(ids.slice(HALT_FAILURES).every(id => row(id).last_error?.startsWith('SALE_BATCH_HALTED'))).toBe(true);
+  });
   it('dừng là dừng hẳn: tin cùng đợt xuất hiện sau đó cũng bị huỷ, nhật ký không ghi trùng', async () => {
     const ids = groupPost('group-1', ['A', 'B', 'C', 'D']);
     connect();

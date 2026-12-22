@@ -41,6 +41,18 @@ describe('automation dispatch checks current conditions', () => {
     expect((await validateAutomationDelivery({ ...job, payload: { tu_dong: true, body: notice.body,
       sale_content_guard: notice.contentGuard, automation_request_key: 'room-lock:r:200:c' } }, database({ ...settings, rooms: SALE_PAGE }), now)).ok).toBe(false);
   });
+  it('chỉ báo Lock vào đúng nhóm mà tin được xếp cho', async () => {
+    const lockJob = { ...job, payload: { ...job.payload, automation_request_key: 'room-lock:r:200:c' } };
+    const refused = { ok: false, reason: expect.stringContaining('nhóm nhận tin Lock đã đổi') };
+    const settings = { roomLockWatch: [{ id: 'r', since: 200 }] };
+    expect(await validateAutomationDelivery(lockJob, database({ ...settings, threadType: 'user' }), now)).toMatchObject(refused);
+    lockJob.payload.automation_request_key = 'room-lock:r:200:nhom-khac';
+    expect(await validateAutomationDelivery(lockJob, database(settings), now)).toMatchObject(refused);
+  });
+  it('từ chối tin không có thời điểm gửi hợp lệ', async () => {
+    expect(await validateAutomationDelivery({ ...job, not_before: 'hỏng' }, database(), now))
+      .toMatchObject({ ok: false, reason: expect.stringContaining('thiếu thời điểm gửi hợp lệ') });
+  });
   it('leaves manually sent messages outside automation controls', async () => {
     expect(deliveryNeeds({ ...job, payload: {} })).toEqual({});
     expect(await validateAutomationDelivery({ ...job, payload: {} }, () => null, now)).toEqual({ ok: true });

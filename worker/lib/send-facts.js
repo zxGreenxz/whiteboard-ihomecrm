@@ -9,6 +9,10 @@
 // Dữ liệu này chỉ sống trong một lần kiểm. Ngay trước mỗi lần gọi Zalo, fencedSession đọc
 // lại MỚI: phòng có thể vừa có khách giữ, người dùng có thể vừa tắt.
 //
+// Danh sách phòng do một hàm riêng dựng và có thể tự báo lỗi (trang Sale hỏng, quá hạn câu lệnh). Khi đó
+// chỉ mục `rooms` là null, các mục khác vẫn đọc được, để tin bị từ chối hoặc hết hạn đúng lý do thay vì
+// chờ mãi rồi chiếm chỗ của tin người gõ.
+//
 // Đóng khi lỗi: không đọc được, hoặc câu trả lời thiếu một mục đã hỏi, thì cả lần đọc là
 // lỗi ({ error }), không phép kiểm nào được hiểu «thiếu dòng» thành «đạt».
 // =============================================================
@@ -24,6 +28,15 @@ const RETRY_AFTER_MS = [1_000, 2_000, 4_000];
 const TRANSIENT = new Set([0, 503, 520]);
 
 export async function readSendFacts(job, need, db = sb) {
+  const facts = await readOnce(job, need, db);
+  if (!facts.answered || !need.rooms) return facts;
+  const rest = { ...need };
+  delete rest.rooms;
+  const others = await readOnce(job, rest, db);
+  return others.error ? others : { ...others, rooms: null };
+}
+
+async function readOnce(job, need, db) {
   for (let attempt = 0; ; attempt++) {
     let response;
     try {
@@ -33,7 +46,8 @@ export async function readSendFacts(job, need, db = sb) {
     }
     const { data, error, status } = response ?? {};
     if (error) {
-      if (!TRANSIENT.has(status) || attempt >= RETRY_AFTER_MS.length) return { error: error.message || String(error) };
+      const answered = !TRANSIENT.has(status); // database đã trả lời là lỗi, không phải mạng rớt
+      if (answered || attempt >= RETRY_AFTER_MS.length) return { error: error.message || String(error), answered };
       await sleep(RETRY_AFTER_MS[attempt]);
       continue;
     }

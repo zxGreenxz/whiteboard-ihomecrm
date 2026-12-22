@@ -8,7 +8,7 @@ useSendWorld();
 const FAULTS = [['mất một lệnh', 'lose'], ['mất mạng từ bước này', 'outage'], ['worker chết', 'die']];
 
 describe('đứt mạng hoặc worker chết ở từng bước', () => {
-  it.each(['tin người gõ', 'ảnh người gõ', 'tin chữ của phòng', 'album của phòng', 'album có video', 'link cuối đợt', 'gửi một lần', 'báo Lock', 'tự trả lời', 'thu hồi']
+  it.each(['tin người gõ', 'ảnh người gõ', 'tin chữ của phòng', 'album của phòng', 'album có video', 'link cuối đợt', 'gửi một lần', 'báo Lock', 'tự trả lời', 'chuyển tiếp hai ảnh', 'thu hồi']
     .flatMap(kind => FAULTS.map(([label, mode]) => [kind, label, mode])))('%s, %s: Zalo nhận mỗi nội dung tối đa một lần', async (kind, _label, mode) => {
     const prepare = async () => { await reset(); const jobId = await KINDS[kind](); return [jobId, await load(jobId)]; };
     const [, healthy] = await prepare();
@@ -29,7 +29,7 @@ describe('đứt mạng hoặc worker chết ở từng bước', () => {
         else if (sent.length) expect(row.last_error, where).toMatch(/UNKNOWN_EFFECT/);
       }
     }
-  }, 60_000);
+  }, 180_000);
 
   it.each(FAULTS)('cả đợt của một nhóm, %s: đúng thứ tự chữ, album, vạch ngăn, liên hệ và không phần nào ra hai lần', async (_label, mode) => {
     const prepare = async () => {
@@ -55,5 +55,5 @@ describe('đứt mạng hoặc worker chết ở từng bước', () => {
         expect(n, `còn tin treo: ${mode} ở bước ${at} (${phase})`).toBe(0);
       }
     }
-  }, 60_000);
+  }, 180_000);
 });

@@ -42,7 +42,9 @@ export function clampHistoryCount(n) {
 
 const writableIds = job => [...new Set([job.message_id,
   ...(Array.isArray(job.payload?.message_ids) ? job.payload.message_ids : [])].filter(Boolean))];
-const hasStoredMedia = p => ['image', 'file', 'voice'].includes(String(p.type));
+const isMedia = p => ['image', 'file', 'voice', 'sticker'].includes(String(p.type));
+// Only the exact string 'sticker' carries no file; anything else that reads as media must prove its attachments.
+const hasStoredMedia = p => isMedia(p) && p.type !== 'sticker';
 
 function attachmentRef(attachment) {
   const bucket = attachment?.bucket || 'zalo-media';
@@ -155,9 +157,9 @@ export function validateZaloCommandScope(job, facts) {
     catch (error) { return bad(error.message.startsWith('FORWARD_DATABASE:') ? 'không đọc được nguồn chuyển tiếp' : error.message); }
   }
 
-  if (p.type === 'sticker' || hasStoredMedia(p)) {
+  if (isMedia(p)) {
     if (!conv || !ids.length) return bad('job media cần hội thoại và message_ids hợp lệ');
-    if (p.type !== 'sticker') {
+    if (hasStoredMedia(p)) {
       if (!Array.isArray(p.attachments) || !p.attachments.length || p.attachments.length > 12) return bad('attachments không hợp lệ');
       for (const [index, attachment] of p.attachments.entries()) {
         const ref = attachmentRef(attachment);

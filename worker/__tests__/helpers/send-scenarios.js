@@ -20,7 +20,7 @@ export const [GROUP, CUSTOMER, ALIAS, FOREIGN_CONV] = [31, 32, 33, 34].map(id);
 export const [BUILDING, ROOM, LOCKED, SHOT, BATCH] = [41, 51, 52, 61, 71].map(id);
 const NOW = Date.parse('2026-12-15T03:00:00.000Z'); // 10:00 giờ Việt Nam
 const SINCE = 1765767600000;
-const RUN = 'scheduled:2026-12-15';
+export const RUN = 'scheduled:2026-12-15';
 const at = seconds => new Date(NOW + seconds * 1000).toISOString();
 
 const PAGE = { pages: 1, contact: { phone: '0900000000' }, buildings: [{ id: BUILDING, name: 'Tòa Sen', address: '1 Đường A' }],
@@ -33,6 +33,7 @@ let serial = 100;
 /** PGlite, supabase-js và Zalo giả của send-world.js. */
 export let world;
 export let counted = 0;
+export const { sessions } = ctx;
 
 /** Một worker mới: mã instance mới, lease đã đổi chủ, đăng nhập lại Zalo. Worker cũ dừng ở bước nó đã chết. */
 export async function startWorker() {
@@ -61,7 +62,7 @@ async function seed() {
 }
 
 /** Xếp một tin vào hàng đợi, kèm các dòng tin nhắn chờ biên nhận. */
-async function enqueue(payload, { conv = GROUP, account = ACC, org = ORG, images = 0, age = 60, due = null, row = {}, message = true } = {}) {
+export async function enqueue(payload, { conv = GROUP, account = ACC, org = ORG, images = 0, age = 60, due = null, row = {}, message = true } = {}) {
   const jobId = id(serial++);
   const messages = message ? Array.from({ length: Math.max(1, images) }, () => id(serial++)) : [];
   if (images) {
@@ -105,6 +106,21 @@ export const KINDS = {
   'báo Lock': () => enqueue({ tu_dong: true, body: notice.body, sale_content_guard: notice.contentGuard,
     automation_request_key: `room-lock:${LOCKED}:${SINCE}:${GROUP}` }),
   'tự trả lời': () => enqueue({ tu_dong: true, auto_reply: true, body: 'Dạ còn phòng' }),
+  'chuyển tiếp hai ảnh': async () => {
+    const sources = [91, 92].map(id);
+    for (const [i, source] of sources.entries()) {
+      const path = `${ACC}/nguon-${i}.jpg`;
+      await world.sql(`INSERT INTO storage.objects VALUES('zalo-media',$1)`, [path]);
+      await world.sql(`INSERT INTO zalo_messages(id,organization_id,account_id,conversation_id,direction,status,msg_type,media_url,media_meta,zalo_msg_id)
+        VALUES($1,$2,$3,$4,'in','seen','image',$5,$6,'m-1' || $7)`, [source, ORG, ACC, GROUP, `https://p.zdn.vn/${i}.jpg`, { path }, i || '']);
+    }
+    const targets = [id(serial++), id(serial++)];
+    for (const target of targets) {
+      await world.sql(`INSERT INTO zalo_messages(id,organization_id,account_id,conversation_id,direction,status) VALUES($1,$2,$3,$4,'out','pending')`, [target, ORG, ACC, CUSTOMER]);
+    }
+    return enqueue({ kind: 'forward_media', source_message_ids: sources, message_ids: targets, thread_id: 'u-1' },
+      { conv: CUSTOMER, message: false, row: { message_id: targets[0] } });
+  },
   'thu hồi': async () => {
     await world.sql(`INSERT INTO zalo_messages(id,organization_id,account_id,conversation_id,direction,status,zalo_msg_id,sent_by)
       VALUES($1,$2,$3,$4,'out','sent','m-1',$5)`, [id(90), ORG, ACC, CUSTOMER, OWNER]);
@@ -136,6 +152,7 @@ export const CHANGES = {
   'đổi giá phòng': () => page({ ...PAGE, rooms: [{ ...PAGE.rooms[0], rent_price: 3500000 }] }),
   'đóng trang sale': () => page({ ...PAGE, pages: 0 }),
   'trang sale không trả dữ liệu': () => world.sql('DELETE FROM app_private.test_sale_page'),
+  'hàm danh sách phòng báo lỗi': () => page({ hong: true }),
   'phòng Lock mở lại': () => page({ ...PAGE, rooms: [...PAGE.rooms, { id: LOCKED, building_id: BUILDING, name: '102' }] }),
   'đợt Lock mới': () => world.sql(`UPDATE zalo_automations SET stats = $1 WHERE kind = 'broadcast_vacant'`, [{ roomLockWatch: [{ id: LOCKED, since: SINCE + 1 }] }]),
   'nhóm đã nhận Lock qua nick khác': () => enqueue({ tu_dong: true, automation_request_key: `room-lock:${LOCKED}:${SINCE}:${ALIAS}` },
@@ -166,6 +183,10 @@ export const CHANGES = {
   'tin đích thuộc hội thoại khác': () => set('zalo_messages', `conversation_id = '${GROUP}'`, `zalo_msg_id = 'm-1'`),
   'tin đích do người khác gửi': () => set('zalo_messages', `sent_by = '${STAFF}'`, `zalo_msg_id = 'm-1'`),
   'tin đích là tin đến': () => set('zalo_messages', `direction = 'in'`, `zalo_msg_id = 'm-1'`),
+  'tin nguồn đã ẩn': () => set('zalo_messages', 'hidden_at = now()', `id = '${id(92)}'`),
+  'tin nguồn thuộc công ty khác': () => set('zalo_messages', `organization_id = '${ORG2}'`, `id = '${id(92)}'`),
+  'tin nguồn thuộc hội thoại khác': () => set('zalo_messages', `conversation_id = '${CUSTOMER}'`, `id = '${id(92)}'`),
+  'ảnh nguồn không còn trong kho': () => world.sql(`DELETE FROM storage.objects WHERE name LIKE '%/nguon-1.jpg'`),
   'phần trước còn chờ': () => set('zalo_send_queue', `status = 'queued', provider_started_at = NULL, processed_at = NULL`, `status = 'sent'`),
   'phần trước hỏng': () => set('zalo_send_queue', `status = 'failed'`, `status = 'sent'`),
   'phần trước không có': () => world.sql(`DELETE FROM zalo_send_queue WHERE status = 'sent'`),
@@ -180,6 +201,9 @@ export const CHANGES = {
     row: { status: 'failed', last_error: 'UNKNOWN_EFFECT: fetch failed', provider_started_at: at(-200), processed_at: at(-190 + i) } }); },
   'bốn tin hỏng vì mạng': async () => { for (let i = 0; i < 4; i++) await part(`room:${id(54 + i)}`, {}, { age: 300 - i,
     row: { status: 'failed', last_error: 'UNKNOWN_EFFECT: fetch failed', provider_started_at: at(-200), processed_at: at(-190 + i) } }); },
+  'bốn tin hỏng vì mạng, tin thứ năm kẹt sau khi gọi Zalo': async () => {
+    await CHANGES['bốn tin hỏng vì mạng'](); await CHANGES['phòng trước kẹt giữa chừng, đã gọi Zalo']();
+  },
   'đợt đã tự dừng': () => world.sql(`INSERT INTO zalo_automation_runs(organization_id,kind,mode,detail,created_at)
     VALUES($1,'broadcast_vacant','failed',$2,$3)`, [ORG, { sale_batch: BATCH, auto_halt: true }, at(-10)]),
   'Zalo từ chối': () => { world.provider = () => 'Chỉ trưởng nhóm được gửi tin'; },
@@ -193,6 +217,9 @@ export const FORGED = {
   'message_ids hỏng': { payload: { message_ids: ['khong-phai-ma'] } },
   'ảnh ở kho riêng tư': { payload: { type: 'image', attachments: [{ bucket: 'customer-id-cards', path: 'a.jpg' }] } },
   'ảnh đi ngược thư mục': { payload: { type: 'image', attachments: [{ path: `${ACC}/../a.jpg` }] } },
+  'loại tin là mảng [sticker], kèm ảnh giấy tờ': { payload: { type: ['sticker'], attachments: [{ bucket: 'customer-id-cards', path: 'a.jpg' }] } },
+  'loại tin là mảng [image], kèm ảnh giấy tờ': { payload: { type: ['image'], attachments: [{ bucket: 'customer-id-cards', path: 'a.jpg' }] } },
+  'nhãn dán': { payload: { type: 'sticker', sticker: { id: 1, cateId: 1, type: 1 } } },
   'mười ba ảnh': { payload: { type: 'image', attachments: Array(13).fill({ path: `${ACC}/a.jpg` }) } },
   'không có ảnh': { payload: { type: 'image', attachments: [] } },
   'thiếu phiên bản nội dung': { payload: { sale_content_guard: null } },
@@ -291,12 +318,13 @@ export function useSendWorld() {
     guard = saleContentGuard({ buildings: mapPayloadSangToa(PAGE), hotline: PAGE.contact.phone, trangSale: 1 }, chuanHoaBroadcast(CONFIG).template);
     await seed();
     notice = await readLockNotice(world.sb, ORG, LOCKED);
-  }, 60_000);
+  }, 120_000); // PGlite khởi động lâu khi máy bận
   afterAll(() => world?.db.close());
   // Hạn chờ Zalo (60 giây) của một worker đã «chết» không được nổ ở tình huống sau; quãng chờ thử lại đi ngay.
   const realTimeout = setTimeout;
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    vi.stubGlobal('fetch', world.fetch); // tải ảnh nguồn qua đường dẫn đã ký
     vi.stubGlobal('setTimeout', (run, ms = 0, ...args) => (ms >= 60_000 ? 0 : realTimeout(run, ms >= 1_000 ? 0 : ms, ...args)));
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });

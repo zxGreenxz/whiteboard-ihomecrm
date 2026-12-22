@@ -65,8 +65,12 @@ const SCHEMA = `
     mode text NOT NULL, recipients uuid[] NOT NULL, event_rooms uuid[], oneshot_id uuid, created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     phase text NOT NULL DEFAULT 'active', UNIQUE(organization_id, run_key));
   CREATE TABLE app_private.test_sale_page(organization_id uuid PRIMARY KEY, value jsonb);
-  CREATE FUNCTION public.zalo_phong_trong_cho_worker_v1(p_organization_id uuid) RETURNS jsonb LANGUAGE sql STABLE
-    AS 'SELECT value FROM app_private.test_sale_page WHERE organization_id = $1';
+  CREATE FUNCTION public.zalo_phong_trong_cho_worker_v1(p_organization_id uuid) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+    DECLARE v jsonb := (SELECT value FROM app_private.test_sale_page WHERE organization_id = $1);
+    BEGIN
+      IF v ? 'hong' THEN RAISE EXCEPTION 'Chưa đọc được trang Sale' USING ERRCODE = '55000'; END IF;
+      RETURN v;
+    END $$;
 `;
 const TABLES = ['zalo_accounts', 'zalo_conversations', 'zalo_messages', 'zalo_send_queue', 'zalo_automations', 'zalo_automation_runs',
   'zalo_automation_oneshots', 'zalo_worker_lease', 'buildings', 'rooms', 'storage.objects', 'app_private.hermes_group_jobs',
@@ -192,7 +196,9 @@ export async function openSendWorld() {
     const { pathname, searchParams } = new URL(url);
     const method = init?.method ?? 'GET';
     if (pathname.startsWith('/storage/')) {
-      return step('storage', async () => new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } }));
+      const file = pathname.replace('/object/sign/', '/object/');
+      return step('storage', async () => (method === 'POST' ? json({ signedURL: `${file.replace('/storage/v1', '')}?token=t` })
+        : new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } })));
     }
     const target = pathname.replace('/rest/v1/', '');
     const body = init?.body ? JSON.parse(init.body) : undefined;
@@ -212,6 +218,7 @@ export async function openSendWorld() {
     });
   }
 
+  world.fetch = fetchRest;
   world.sb = createClient('https://db.example.test', 'test-key', {
     auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fetchRest },
     realtime: { transport: class {} },

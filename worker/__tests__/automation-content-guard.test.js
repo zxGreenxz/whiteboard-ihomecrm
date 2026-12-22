@@ -46,6 +46,11 @@ describe('H4 revalidate public sale snapshot before provider side effect',()=>{
   const check = () => validateSaleContent(lock, { rooms: sale, lock: { room: roomRow } }, template);
   sale.rooms[0].sale_note = 'Đổi giá phòng khác';
   expect(await check()).toEqual({ ok: true });
+  lock.payload.body = 'Nội dung bị sửa';
+  expect((await check()).ok).toBe(false);
+  Object.assign(lock.payload, { body: notice.body, sale_content_guard: { version: 1, fingerprint: '0'.repeat(64) } });
+  expect((await check()).ok).toBe(false);
+  lock.payload.sale_content_guard = notice.contentGuard;
   sale.rooms.push({ id: 'locked' });
   expect((await check()).ok).toBe(false);
   sale.rooms.pop(); sale.pages = 0;

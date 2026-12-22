@@ -30,7 +30,7 @@ function fixture(kind = 'image', count = 1) {
   const allowed = vi.fn(() => true);
   const pick = (table, test) => tables[table].filter(test);
   const db = {
-    // zalo_worker_send_facts_v1 (hàm thật chạy ở send-path.test.js)
+    // zalo_worker_send_facts_v1 (hàm thật chạy ở send-path-rules.test.js)
     rpc: vi.fn(async (_name, { p_need: need }) => {
       const facts = {};
       if (need.account) facts.account = pick('zalo_accounts', row => row.id === need.account)[0] ?? null;
@@ -119,6 +119,20 @@ describe('forwarding reads trusted source rows and preserves media', () => {
     await expect(f.send()).rejects.toThrow('Không được truy cập');
     expect(f.db.rpc.mock.calls.filter(([, args]) => args.p_need.attachments)).toHaveLength(1);
     expect(f.download).not.toHaveBeenCalled(); expect(f.api.sendMessage).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['nick nguồn sang công ty khác', f => { f.tables.zalo_accounts.find(row => row.id === 'source-account').organization_id = 'other'; }],
+    ['hội thoại nguồn sang công ty khác', f => { f.tables.zalo_conversations.find(row => row.id === f.rows[0].conversation_id).organization_id = 'other'; }],
+    ['hội thoại nguồn sang nick khác', f => { f.tables.zalo_conversations.find(row => row.id === f.rows[0].conversation_id).account_id = 'other'; }],
+  ])('%s thì không tải và không gửi', async (_name, change) => {
+    const f = fixture(); change(f);
+    await expect(f.send()).rejects.toThrow('Hội thoại nguồn ngoài phạm vi');
+    expect(f.download).not.toHaveBeenCalled(); expect(f.api.sendMessage).not.toHaveBeenCalled();
+  });
+  it('đường dẫn kho đi ngược thư mục bị chặn trước khi hỏi quyền', async () => {
+    const f = fixture(); f.rows[0].media_meta = { path: 'source-account/../other/a.png' };
+    await expect(f.send()).rejects.toThrow('Đường dẫn kho media không hợp lệ');
+    expect(f.allowed).not.toHaveBeenCalled(); expect(f.api.sendMessage).not.toHaveBeenCalled();
   });
   it('does not silently turn an image originally sent as a file into an image bubble', async () => {
     const f = fixture('file'); f.rows[0].media_label = 'scan.jpg';
