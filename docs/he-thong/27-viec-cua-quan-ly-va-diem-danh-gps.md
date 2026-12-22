@@ -14,7 +14,7 @@ Những điểm đã chốt:
 
 | Màn | Route | Ai vào | Nội dung |
 |---|---|---|---|
-| Cả đội | `/my-day/team` | Chủ công ty, super admin | Thẻ từng quản lý, toà quá hạn ghé, lối vào báo cáo và cài đặt |
+| Cả đội | `/my-day/team` | Chủ công ty, super admin | Thẻ từng quản lý, toà quá hạn ghé, lối vào báo cáo và cài đặt. Mở từ Hôm nay → **Cài đặt** → **Việc của quản lý** |
 | Một quản lý | `/my-day/nguoi/:userId` | như trên | Ngày công, phiên đang làm, dấu chân gần nhất, dải mốc điểm danh, toà còn phải ghé, việc đang mở |
 | Hành trình | `/my-day/nguoi/:userId/hanh-trinh?ngay=` | như trên | Bản đồ các điểm dừng, dòng thời gian, tổng kết ngày |
 | Lịch tháng | `/my-day/nguoi/:userId/lich?thang=` | như trên | Mỗi ô một ngày, từ tháng bắt đầu chấm v5 |
@@ -23,7 +23,7 @@ Những điểm đã chốt:
 | Cài đặt điểm danh | `/my-day/diem-danh/cai-dat` | Chủ công ty, super admin | Bật/tắt, tần suất 15/30/60 phút, nhiều khung giờ, ngày nghỉ, áp dụng cho ai |
 | Nhật ký cuộc gọi | `/my-day/cuoc-goi` | Mọi người đăng nhập; chủ công ty và super admin thấy cả công ty và công tắc, người khác chỉ thấy của mình | Công tắc thu nhật ký, tình trạng từng máy, danh sách cuộc gọi lọc theo ngày, người, loại |
 
-Ô «Hôm nay» giữ nguyên cho chính mình; chủ thấy thêm bộ chọn người ở đầu màn. Máy tính mở từ menu «Việc của quản lý» và từ Vận hành lương v5.
+Ô «Hôm nay» giữ nguyên cho chính mình; chủ thấy thêm bộ chọn người ở đầu màn. Màn Cả đội mở từ nút **Cài đặt** → **Việc của quản lý** trong Hôm nay, trên cả máy tính và điện thoại, và từ Vận hành lương v5. Thanh menu bên trái không còn mục riêng (chủ chốt 22/12/2026).
 
 ## Dữ liệu
 
