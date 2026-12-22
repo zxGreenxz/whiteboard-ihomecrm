@@ -28,7 +28,8 @@ import { login, trackConsoleErrors } from './auth';
 
 /**
  * Route capability + một mốc chắc chắn có trong PHẦN NỘI DUNG của trang đó.
- * `ngoaiKhung`: trang tự dựng khung riêng, không có thẻ `main` của MainLayout.
+ * `ngoaiKhung`: trang tự dựng khung riêng, không có thẻ `main` của MainLayout, nên
+ * mốc phải là tiêu đề khớp trọn chữ (câu đang tải và câu báo lỗi cũng chứa tên trang).
  */
 const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string; ngoaiKhung?: true }> = [
   // Bốn bề mặt đã khai trong registry.
@@ -67,13 +68,25 @@ const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string; ngoaiKhung
  * KHÔNG dùng `networkidle`: app có realtime subscription nên mạng gần như không
  * bao giờ "idle", và chờ nó là chờ tới timeout ở MỌI route.
  *
- * Chỉ tính chữ ĐANG HIỆN trong `main`. Thanh đầu trang cho điện thoại (19/12/2026)
+ * Chỉ tính chữ không bị ẩn trong `main`. Thanh đầu trang cho điện thoại (19/12/2026)
  * in sẵn tên trang ở dạng ẩn trên máy tính nên `.first()` trần luôn vớ phải nó; còn
  * nếu tính cả menu trái thì trang trắng cũng xanh, vì menu luôn có tên trang.
  */
 async function choTrangDung(page: Page, moc: string, ngoaiKhung = false) {
-  const vung = ngoaiKhung ? page.locator('body') : page.locator('main');
-  await expect(vung.getByText(moc, { exact: false }).filter({ visible: true }).first()).toBeVisible({ timeout: 45_000 });
+  const dich = ngoaiKhung
+    ? page.getByRole('heading', { name: moc, exact: true })
+    : page.locator('main').getByText(moc, { exact: false });
+  await expect(dich.filter({ visible: true }).first()).toBeVisible({ timeout: 45_000 });
+}
+
+/**
+ * Thiếu quyền thì `RequirePermission` đưa về trang chủ chứ không báo gì, mà Bảng tin
+ * có sẵn nhiều mốc của trang khác. Gọi SAU khi trang dựng xong: kiểm sớm thì lần
+ * chuyển hướng còn chưa xảy ra.
+ */
+async function conODungTrang(page: Page, route: string) {
+  await expect(page, `${route} bị đưa sang trang khác — thiếu quyền hoặc route đã đổi`)
+    .toHaveURL((url) => url.pathname === route);
 }
 
 for (const bm of BE_MAT) {
@@ -89,13 +102,15 @@ for (const bm of BE_MAT) {
 
     // (2) KHÔNG rơi vào màn "không có quyền". `chunha` là vai nhiều quyền nhất
     // của org DEMO, nên thấy màn này ở đây là lệch thật giữa registry và guard.
+    // Trang chặn quyền bằng cách đưa về trang chủ thì bước (3) bắt.
     await expect(
       page.getByText('Bạn không có quyền', { exact: false }),
       `${bm.route} chặn quyền với tài khoản chủ nhà — registry và guard đang lệch`,
     ).toHaveCount(0);
 
-    // (3) Khung trang dựng xong.
+    // (3) Khung trang dựng xong và vẫn đứng ở đúng trang đó.
     await choTrangDung(page, bm.moc, bm.ngoaiKhung);
+    await conODungTrang(page, bm.route);
 
     // (4) Không lỗi console app-level. Đây là chỗ bắt được trang "dựng xong mà
     // hỏng bên trong" — thứ mà mọi phép kiểm tĩnh đều không thấy.
@@ -107,6 +122,7 @@ for (const bm of BE_MAT) {
 test('đường dẫn cũ /leads chuyển về /deposits', async ({ page }) => {
   await login(page, 'chunha');
   await page.goto('/leads');
-  await expect(page).toHaveURL(/\/deposits$/, { timeout: 45_000 });
+  await page.waitForURL((url) => url.pathname === '/deposits', { timeout: 45_000 });
   await choTrangDung(page, 'Đặt cọc');
+  await conODungTrang(page, '/deposits');
 });
