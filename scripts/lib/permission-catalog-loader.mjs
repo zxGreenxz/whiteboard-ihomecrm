@@ -14,7 +14,7 @@ export function permissionLoaderPath(repoRoot) {
  * migration tắt khoá xong thì gate nhắc xoá dòng khai.
  */
 const TRANG_KHACH_HEN_DA_GO =
-  'trang Khách hẹn gỡ khỏi web 22/12/2026; khoá còn bật trong database tới khi có migration tắt riêng, bot Hermes còn dùng';
+  'trang Khách hẹn gỡ khỏi web 22/12/2026; khoá còn bật trong permission_definitions tới khi có migration tắt riêng; bot Hermes đã tắt 23/12/2026';
 export const KHOA_CUA_TRANG_DA_GO = Object.freeze(Object.fromEntries(
   ['view', 'create', 'edit', 'delete', 'convert', 'export'].map((action) => [`leads.${action}`, TRANG_KHACH_HEN_DA_GO]),
 ));
