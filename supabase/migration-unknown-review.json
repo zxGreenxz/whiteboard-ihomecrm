@@ -1128,21 +1128,6 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
-    },
-    "supabase/migrations/20261222171500_camera_gui_theo_lo_network.sql": {
-      "sha256": "142760721e6ee71ef853c8e200b67fd723abcaafe213d3ac8e111f05755a4b64",
-      "missingObjects": [
-        "function:public.network_center_worker_camera_ingest_batch_v1"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "File TẠO 22/12/2026, chưa đi qua lane forward — hàm vắng mặt trên production vì migration CHƯA CHẠY, không phải vì bị DROP. Chỉ thêm một hàm ghi kết quả camera theo lô, không đụng bảng hay hàm cũ. Khi apply, provenance chuyển ledger-applied và hồ sơ này thành thừa.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261222171500_camera_gui_theo_lo_network.sql",
-          "trich_doan": "CREATE OR REPLACE FUNCTION public.network_center_worker_camera_ingest_batch_v1(p_credential_digest text, p_items jsonb)"
-        }
-      ],
-      "raSoatBoi": "Claude Code — gom lệnh camera theo lô 23/12/2026"
     }
   }
 }

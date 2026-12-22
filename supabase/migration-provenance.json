@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-22T18:19:15.888Z",
+  "generatedAt": "2026-12-22T18:37:35.205Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1082,
-    "unknown": 85,
+    "ledger-applied": 1083,
+    "unknown": 84,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15963,10 +15963,9 @@
       "name": "camera_gui_theo_lo_network",
       "scheme": "timestamp14",
       "sha256": "142760721e6ee71ef853c8e200b67fd723abcaafe213d3ac8e111f05755a4b64",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:public.network_center_worker_camera_ingest_batch_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T18:33:08.737Z|bien-nhan-backup"
       ]
     },
     {
