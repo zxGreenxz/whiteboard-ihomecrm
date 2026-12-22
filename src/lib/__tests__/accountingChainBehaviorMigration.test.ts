@@ -43,7 +43,7 @@ async function chanNguoiNgoai(viec: string, goi: (nguoi: string) => Promise<unkn
 // ── Thao tác như trên web ──
 
 function thu(hoaDon: string, tien: number, ngay: string, { du = 'REJECT', daThu = 0, nguoi = NGUOI.chu } = {}) {
-  return kt.rpc(nguoi, 'record_invoice_collection_v5', {
+  return kt.goi(nguoi, 'record_invoice_collection_v5', {
     p_invoice_id: hoaDon, p_collection_date: ngay, p_tenders: [{ gross_amount: tien, payment_method: 'TK', account_id: SO.nganHang }],
     p_overpay_action: du, p_allow_rounding: false, p_notes: null, p_receipt_image_url: null, p_expected_paid_amount: daThu, p_idempotency_key: kt.khoa(),
   });
@@ -56,7 +56,7 @@ const DOI_TRANG_THAI = 'set_termination_forfeit_status_v1';
 async function boCoc() {
   const hd = await kt.hopDong();
   await thu(await kt.hoaDon(hd, { ngay: '2026-11-01', coc: 3_000_000 }), 8_000_000, '2026-11-03');
-  const kq = await kt.rpc(NGUOI.chu, 'terminate_contract_forfeit', { p_contract_id: hd.hopDong, p_forfeit_date: NGAY_THANH_LY, p_extra_charges: [] });
+  const kq = await kt.goi(NGUOI.chu, 'terminate_contract_forfeit', { p_contract_id: hd.hopDong, p_forfeit_date: NGAY_THANH_LY, p_extra_charges: [] });
   return { ...hd, chanThu: kq.pending_income_voucher_id, chanChi: kq.pending_expense_voucher_id, hoaDonBu: kq.settlement_invoice_id };
 }
 
@@ -67,7 +67,7 @@ async function conNoMotTrieu() {
   return { ...hd, hoaDonNo: await kt.hoaDon(hd, { ngay: '2026-11-01', tien: 1_000_000 }) };
 }
 
-const doiTrangThai = (nguoi: string, phieu: string, trangThai: string) => kt.rpc(nguoi, DOI_TRANG_THAI, { p_voucher_id: phieu, p_status: trangThai });
+const doiTrangThai = (nguoi: string, phieu: string, trangThai: string) => kt.goi(nguoi, DOI_TRANG_THAI, { p_voucher_id: phieu, p_status: trangThai });
 
 // ── Đọc sổ sách ──
 
@@ -127,7 +127,7 @@ describe('1. Bỏ cọc, trả phòng: khoản cấn trừ không phải tiền 
 
   ca('Trả phòng: nợ trừ vào cọc cũng không phải tiền mặt, phần cọc còn lại chờ duyệt chi trả khách', async () => {
     const hd = await conNoMotTrieu();
-    await kt.rpc(NGUOI.chu, 'terminate_contract_move_out', { p_contract_id: hd.hopDong, p_move_out_date: NGAY_THANH_LY, p_deposit_refund: 3_000_000, p_outstanding_debt: 1_000_000 });
+    await kt.goi(NGUOI.chu, 'terminate_contract_move_out', { p_contract_id: hd.hopDong, p_move_out_date: NGAY_THANH_LY, p_deposit_refund: 3_000_000, p_outstanding_debt: 1_000_000 });
     expect(await canTru(hd), 'khoản cấn trừ').toEqual(motKhoanCanTru(1_000_000));
     expect(await kt.doc(`SELECT type, approval_status AS duyet, total_amount::int AS tien FROM income_expenses WHERE contract_id = $1 AND system_source = 'termination.refund'`, [hd.hopDong]), 'phiếu hoàn cọc')
       .toEqual([{ type: 'EXPENSE', duyet: 'UNAPPROVED', tien: 2_000_000 }]);
@@ -141,8 +141,8 @@ describe('1. Bỏ cọc, trả phòng: khoản cấn trừ không phải tiền 
   ]);
 
   const THANH_LY: [string, string, (nguoi: string, hd: HopDong) => Promise<unknown>][] = [
-    ['bỏ cọc', BO_COC, (nguoi, hd) => kt.rpc(nguoi, 'terminate_contract_forfeit', { p_contract_id: hd.hopDong, p_forfeit_date: NGAY_THANH_LY, p_extra_charges: [] })],
-    ['trả phòng', TRA_PHONG, (nguoi, hd) => kt.rpc(nguoi, 'terminate_contract_move_out', { p_contract_id: hd.hopDong, p_move_out_date: NGAY_THANH_LY, p_deposit_refund: 3_000_000, p_outstanding_debt: 1_000_000 })],
+    ['bỏ cọc', BO_COC, (nguoi, hd) => kt.goi(nguoi, 'terminate_contract_forfeit', { p_contract_id: hd.hopDong, p_forfeit_date: NGAY_THANH_LY, p_extra_charges: [] })],
+    ['trả phòng', TRA_PHONG, (nguoi, hd) => kt.goi(nguoi, 'terminate_contract_move_out', { p_contract_id: hd.hopDong, p_move_out_date: NGAY_THANH_LY, p_deposit_refund: 3_000_000, p_outstanding_debt: 1_000_000 })],
   ];
   for (const [viec, ham, lam] of THANH_LY) ca(`Chỉ người có quyền thanh lý của đúng công ty ${viec} được`, async () => {
     const hd = await conNoMotTrieu();
@@ -277,7 +277,7 @@ async function dongDuHaiLan() {
 
 /** Hoá đơn tháng 5 triệu, trừ bớt `can` đồng tiền thừa của khách. */
 async function hoaDonCan(hd: HopDong, thang: string, can: number, nguoi = NGUOI.chu): Promise<string> {
-  const kq = await kt.rpc(nguoi, 'create_invoice_with_credit_v1', {
+  const kq = await kt.goi(nguoi, 'create_invoice_with_credit_v1', {
     p_contract_id: hd.hopDong, p_building_id: hd.toa, p_room_id: hd.phong, p_billing_month: thang, p_issue_date: `${thang}-01`, p_due_date: `${thang}-05`, p_kind: 'MONTHLY',
     p_subtotal: 5_000_000, p_discount_amount: can, p_total_amount: 5_000_000 - can, p_previous_debt: 0, p_applied_credit: can, p_idempotency_key: kt.khoa(),
     p_items: [{ type: 'RENT', description: 'Tiền phòng', unit_price: 5_000_000, quantity: 1, amount: 5_000_000 }],
@@ -285,10 +285,10 @@ async function hoaDonCan(hd: HopDong, thang: string, can: number, nguoi = NGUOI.
   return kq.invoice_id;
 }
 
-const huyHoaDon = (id: string) => kt.rpc(NGUOI.chu, 'cancel_invoice_with_credit_v1', { p_invoice_id: id, p_idempotency_key: kt.khoa() });
-const xoaHoaDon = (id: string) => kt.rpc(NGUOI.chu, 'soft_delete_invoice_with_credit_v1', { p_invoice_id: id, p_idempotency_key: kt.khoa() });
-const dao = (lanThu: string, ngay: string, nguoi = NGUOI.chu) => kt.rpc(nguoi, 'reverse_invoice_collection_v5', { p_collection_id: lanThu, p_reversal_date: ngay, p_reason: 'Thu nhầm khoản này', p_idempotency_key: kt.khoa() });
-const soDu = (nguoi: string, hd: HopDong) => kt.rpc<string>(nguoi, 'get_customer_credit_balance_v1', { p_contract_id: hd.hopDong }).then(Number);
+const huyHoaDon = (id: string) => kt.goi(NGUOI.chu, 'cancel_invoice_with_credit_v1', { p_invoice_id: id, p_idempotency_key: kt.khoa() });
+const xoaHoaDon = (id: string) => kt.goi(NGUOI.chu, 'soft_delete_invoice_with_credit_v1', { p_invoice_id: id, p_idempotency_key: kt.khoa() });
+const dao = (lanThu: string, ngay: string, nguoi = NGUOI.chu) => kt.goi(nguoi, 'reverse_invoice_collection_v5', { p_collection_id: lanThu, p_reversal_date: ngay, p_reason: 'Thu nhầm khoản này', p_idempotency_key: kt.khoa() });
+const soDu = (nguoi: string, hd: HopDong) => kt.goi<string>(nguoi, 'get_customer_credit_balance_v1', { p_contract_id: hd.hopDong }).then(Number);
 /** Số còn lại của từng khoản tiền thừa, khoản cũ đứng trước. */
 const conLai = async (hd: HopDong) => (await kt.doc<{ con: number }>('SELECT remaining_amount::int AS con FROM customer_credit_lots WHERE contract_id = $1 ORDER BY created_at', [hd.hopDong])).map((lo) => lo.con);
 
@@ -375,9 +375,9 @@ describe('2. Tiền thừa của khách', () => {
     await tuChoi('chủ tự thêm tiền thừa', kt.nhu(NGUOI.chu, them, [hd.hopDong]), '42501', 'permission denied for table excess_amounts');
     await tuChoi('chủ sửa tiền thừa', kt.nhu(NGUOI.chu, tang, [hd.hopDong]), '42501', 'permission denied for table excess_amounts');
     await tuChoi('chủ sửa số còn lại', kt.nhu(NGUOI.chu, tangLo, [hd.hopDong]), '42501', 'permission denied for table customer_credit_lots');
-    await tuChoi('chủ gọi thẳng hàm cấn', kt.rpc(NGUOI.chu, 'apply_customer_credit_v1', {
+    await tuChoi('chủ gọi thẳng hàm cấn', kt.goi(NGUOI.chu, 'apply_customer_credit_v1', {
       p_contract_id: hd.hopDong, p_amount: 100_000, p_invoice_id: hd.hoaDon10, p_application_kind: 'MANUAL', p_description: 'Tự cấn', p_idempotency_key: kt.khoa() }), '42501', 'permission denied for function apply_customer_credit_v1');
-    await tuChoi('chủ gọi thẳng hàm gỡ', kt.rpc(NGUOI.chu, 'reverse_customer_credit_application_v1', {
+    await tuChoi('chủ gọi thẳng hàm gỡ', kt.goi(NGUOI.chu, 'reverse_customer_credit_application_v1', {
       p_application_id: crypto.randomUUID(), p_reason: 'Tự gỡ khoản cấn', p_idempotency_key: kt.khoa() }), '42501', 'permission denied for function reverse_customer_credit_application_v1');
     await tuChoi('mã trong database sửa tiền thừa', kt.doc(tang, [hd.hopDong]), '55000', 'Customer credit ledger rows are core-writer only');
     await tuChoi('mã trong database xoá tiền thừa', kt.doc('DELETE FROM excess_amounts WHERE contract_id = $1', [hd.hopDong]), '55000', 'Customer credit ledger rows are core-writer only');
@@ -438,7 +438,7 @@ async function thuKieuCu(hd: HopDong, hoaDonId: string, ngay: string, tien: numb
     SELECT app_private.end_accounting_chain_write_v1();`));
   return { khoanThu, phieuThu: phieu };
 }
-const daoKieuCu = (khoanThu: string) => kt.rpc(NGUOI.chu, 'undo_invoice_payment_compat_v1', { p_payment_id: khoanThu, p_reason: 'Thu nhầm khoản này', p_idempotency_key: kt.khoa() });
+const daoKieuCu = (khoanThu: string) => kt.goi(NGUOI.chu, 'undo_invoice_payment_compat_v1', { p_payment_id: khoanThu, p_reason: 'Thu nhầm khoản này', p_idempotency_key: kt.khoa() });
 
 const DAO_KIEU_CU = 'public.reverse_invoice_payment_v3';
 const MO_KHOA_THANG: SuaHong = { ham: 'app_private.profit_month_locked_v1', cu: 'AND pm.locked_at IS NOT NULL)', moi: 'AND false)' };
@@ -606,7 +606,7 @@ describe('4. Trả phòng: sổ nhận tiền khách trả thêm', () => {
     const hd = await kt.hopDong();
     await thu(await kt.hoaDon(hd, { ngay: '2026-10-01', tien: 0, coc: 3_000_000 }), 3_000_000, '2026-10-03');
     // Phạt 5 triệu, cọc có 3 triệu: khách trả thêm 2 triệu tiền thật.
-    const traPhong = (so: string) => kt.rpc(NGUOI.chu, 'terminate_contract_move_out', {
+    const traPhong = (so: string) => kt.goi(NGUOI.chu, 'terminate_contract_move_out', {
       p_contract_id: hd.hopDong, p_move_out_date: NGAY_THANH_LY, p_deposit_refund: 3_000_000, p_outstanding_debt: 0, p_penalty_fee: 5_000_000, p_receipt_account_id: so });
     const saiSo = ['42501', 'Receipt account is outside the contract organization or is not a real active cashbook'] as const;
     await tuChoi('sổ của công ty khác', traPhong(SO.ctyB), ...saiSo);

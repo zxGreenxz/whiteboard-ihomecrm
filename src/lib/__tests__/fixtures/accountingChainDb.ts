@@ -216,8 +216,8 @@ export async function dungDbKeToan() {
     doc: doc_,
     nhu,
     khoa: () => `ke-toan-test-${++so}`,
-    /** supabase.rpc(ham, thamSo) của một người dùng. */
-    async rpc<T = TraLoi>(nguoi: string, ham: string, thamSo: Record<string, unknown>): Promise<T> {
+    /** Gọi một hàm public như web gọi RPC, bằng tài khoản của một người. */
+    async goi<T = TraLoi>(nguoi: string, ham: string, thamSo: Record<string, unknown>): Promise<T> {
       const ten = Object.keys(thamSo);
       const [dong] = await nhu<{ kq: T }>(nguoi, `SELECT public.${ham}(${ten.map((t, i) => `${t} => $${i + 1}`).join(', ')}) AS kq`, Object.values(thamSo));
       return dong.kq;
