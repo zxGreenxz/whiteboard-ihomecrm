@@ -1,4 +1,4 @@
-// Điều phối trang "Báo chi nhanh": tin nhắn/ảnh ⇒ thẻ nháp ⇒ AI bổ sung ⇒ lưu.
+// Điều phối ô ghi nhanh trong Ví cá nhân: tin nhắn/ảnh ⇒ thẻ nháp ⇒ AI bổ sung ⇒ lưu.
 //
 //   Chữ  — bộ đọc máy dựng thẻ NGAY; thẻ nào còn mơ hồ mới gọi AI, mỗi thẻ một lượt bằng chính đoạn câu
 //          của nó (thẻ gom theo toà/phòng nên không đắp được một kết quả AI cho cả tin). AI về muộn chỉ
@@ -191,8 +191,6 @@ export function useQuickEntryFeed(opts: {
   userId: string | null;
   today: string;
   entrySource?: 'personal_wallet';
-  /** Mô hình người dùng TỰ chọn trên trang (id gửi máy chủ); vắng ⇒ máy chủ dùng chuỗi vận hành đặt. */
-  models?: { stt?: string; read?: string };
 }) {
   const { refs, userId, today } = opts;
   const orgId = refs.orgId;
@@ -202,9 +200,6 @@ export function useQuickEntryFeed(opts: {
   if (aiScope.current.scope !== scope) aiScope.current = { scope, epoch: aiScope.current.epoch + 1 };
   const aiEpoch = aiScope.current.epoch;
   const save = useQuickEntrySave(orgId);
-  // Đọc lựa chọn MỚI NHẤT lúc gọi (đổi ô chọn giữa chừng thì lần gọi kế dùng ngay, không dựng lại hàm).
-  const modelsRef = useRef(opts.models);
-  modelsRef.current = opts.models;
 
   const [feed, setFeed] = useState<Feed>({ scope: null, messages: [], cards: {} });
   const feedRef = useRef(feed);
@@ -538,7 +533,6 @@ export function useQuickEntryFeed(opts: {
         categoryCount: categories.length,
         fetchImpl,
         signal: timeout(AI_TIMEOUT_MS),
-        model: modelsRef.current?.read,
       });
       // Thu hẹp bằng `in`: tsconfig.app.json không bật strictNullChecks nên `r.ok` không thu hẹp được.
       if ("error" in r) noteAiError(r.error, "read");
@@ -561,7 +555,6 @@ export function useQuickEntryFeed(opts: {
         lineCount: lines.length,
         fetchImpl,
         signal: timeout(AI_TIMEOUT_MS),
-        model: modelsRef.current?.read,
       });
       if ("error" in r) noteAiError(r.error, "read");
       else if (aiScope.current.epoch === aiEpoch) failures.current.read = 0;
@@ -844,7 +837,7 @@ export function useQuickEntryFeed(opts: {
   };
 
   const transcribe = async (audio: RecordedAudio): Promise<TranscribeResult> => {
-    const r = await transcribeAudio({ audio, fetchImpl, signal: timeout(STT_TIMEOUT_MS), model: modelsRef.current?.stt });
+    const r = await transcribeAudio({ audio, fetchImpl, signal: timeout(STT_TIMEOUT_MS) });
     if ("error" in r) noteAiError(r.error, "voice");
     else if (aiScope.current.epoch === aiEpoch) failures.current.voice = 0;
     return r;

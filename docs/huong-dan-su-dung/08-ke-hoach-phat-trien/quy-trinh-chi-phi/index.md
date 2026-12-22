@@ -51,7 +51,7 @@ Flow chính và phạm vi giai đoạn đầu đã được chốt là chỉ chi
 | **Người giữ sổ / Người biết sổ** cấp theo từng sổ | **Đã có** (binding `CUSTODIAN` / `KNOWER`). | [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) |
 | Ai được duyệt khoản chi | **Đã có thêm** luật chi theo hạng mục ở **Cam kết chi** (`/settings/finance/cam-ket-chi`): Theo cam kết / Theo trần / Từng phiếu (từ 600.000đ chờ duyệt); bộ máy có hai chế độ *đang chạy thử* và *đang áp dụng*. | [Thuật ngữ — Cam kết chi](/07-thong-tin-khac/thuat-ngu/) |
 | Hạng mục chi thống nhất | **Đã có** danh mục chi chuẩn (từ 03/10/2026): chỉ chủ công ty thêm/sửa hạng mục. | [Sổ quỹ & loại thu chi](/01-bat-dau/so-quy-loai-thu-chi/) |
-| Lập phiếu chi nhanh từ hiện trường | **Đã có** Báo chi nhanh `/chi-tieu`: gõ/nói/chụp bill ⇒ thẻ nháp phiếu chi, vẫn đi qua duyệt và ghi sổ như trên. | [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/) |
+| Lập phiếu chi nhanh từ hiện trường | **Đã có** ô ghi nhanh ở Ví cá nhân, chọn **Công ty**: gõ/nói/chụp bill ⇒ thẻ nháp phiếu chi, vẫn đi qua duyệt và ghi sổ như trên. | [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/) |
 | Thanh toán một phần / nhiều sổ cho một phiếu thường | **Chưa** (ngoài phạm vi giai đoạn đầu, như đề xuất). | — |
 
 Các con số, ví dụ tháng 07/2026 và lộ trình bên dưới là nội dung của bản đề xuất gốc, không cập nhật theo dữ liệu hiện tại.
@@ -603,7 +603,7 @@ Không tự chuyển toàn bộ danh sách “được phép sử dụng” cũ 
 - [Phân tích tài chính](/04-bao-cao/phan-tich-tai-chinh/)
 - [Quy trình chốt tháng tài chính](/01-bat-dau/quy-trinh-chot-thang/)
 - [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/)
-- [Báo chi nhanh (gõ, nói, chụp bill)](/03-quan-ly-van-hanh/bao-chi-nhanh/)
+- [Ví cá nhân (ghi nhanh: gõ, nói, chụp bill)](/03-quan-ly-van-hanh/vi-ca-nhan/)
 - [Sổ quỹ & loại thu chi — danh mục chi chuẩn](/01-bat-dau/so-quy-loai-thu-chi/)
 - [Thuật ngữ — Cam kết chi](/07-thong-tin-khac/thuat-ngu/)
 

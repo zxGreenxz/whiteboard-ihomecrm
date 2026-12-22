@@ -61,14 +61,6 @@ describe("readWithAi", () => {
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
-  it("có mô hình người dùng chọn ⇒ gửi đúng id đó (máy chủ tự kiểm danh sách); không có ⇒ quick_entry:auto", async () => {
-    const fetchImpl = vi.fn().mockImplementation(async () => jsonResponse(200, completion(good)));
-    await readWithAi({ messages, categoryCount: 3, fetchImpl, model: "cx/gpt-6.1-sol(high)" });
-    expect(JSON.parse(fetchImpl.mock.calls[0][1].body).model).toBe("cx/gpt-6.1-sol(high)");
-    await readWithAi({ messages, categoryCount: 3, fetchImpl });
-    expect(JSON.parse(fetchImpl.mock.calls[1][1].body).model).toBe("quick_entry:auto");
-  });
-
   it("mất mạng ⇒ 'network'", async () => {
     const fetchImpl = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const r = await readWithAi({ messages, categoryCount: 3, fetchImpl });
@@ -113,12 +105,12 @@ describe("transcribeAudio", () => {
     expect(JSON.parse(init.body)).toEqual({ format: "mp4", data: "AAAA", language: "vi" });
   });
 
-  it("gửi kèm mô hình người dùng chọn; trả về mô hình THẬT đã chép (header) để hiện cho người dùng so sánh", async () => {
+  it("để máy chủ chọn mô hình; trả về mô hình THẬT đã chép (header) để hiện cho người dùng", async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(200, { text: "bún bò 50k" }, { "x-quick-entry-model": "deepgram/nova-3" }));
-    const r = await transcribeAudio({ audio: audio(3), fetchImpl, model: "openai/whisper-1" });
-    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toMatchObject({ model: "openai/whisper-1" });
+    const r = await transcribeAudio({ audio: audio(3), fetchImpl });
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).not.toHaveProperty("model");
     expect(r).toEqual({ ok: true, text: "bún bò 50k", model: "deepgram/nova-3" });
   });
 

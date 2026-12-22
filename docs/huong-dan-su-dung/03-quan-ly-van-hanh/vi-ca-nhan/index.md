@@ -44,7 +44,7 @@ Tháng hiển thị ngắn như **9.2026**. Đổi tháng để xem thu/chi và 
 
 Mở từ **biểu tượng Ví cá nhân trên màn hình chính** (thêm vào màn hình chính khi đang ở trang Ví cá nhân) thì hộp **Ghi thu chi** mở sẵn ở tab **Ghi nhanh**, con trỏ nằm trong ô nhập để gõ ngay, không phải chờ ví tải xong. Rời app từ một phút trở lên rồi quay lại cũng vào thẳng hộp này. Bấm **Gửi** khi ví còn đang tải thì máy báo **Đang tải dữ liệu, sẽ tự gửi ngay khi xong…** rồi tự gửi; đổi **Cá nhân/Công ty** trước lúc đó thì máy không tự gửi, chữ vẫn còn trong ô. Bấm **X** để đóng hộp và xem Tổng quan. Vào ví từ menu của app CRM hoặc bằng trình duyệt thường thì vẫn mở Tổng quan như trước.
 
-Muốn điền tay, bấm nút **+** (**Ghi thu chi**) rồi chọn tab **Nhập tay**; con trỏ vào sẵn ô **Số tiền**. Số tiền mới phải là số nguyên VND dương; số dư ban đầu của ví có thể bằng 0 hoặc âm. Thẻ nháp chưa lưu từ [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/) trên cùng máy cũng hiện lại ở đây với dòng **Các thẻ chưa lưu từ lần trước.**
+Muốn điền tay, bấm nút **+** (**Ghi thu chi**) rồi chọn tab **Nhập tay**; con trỏ vào sẵn ô **Số tiền**. Số tiền mới phải là số nguyên VND dương; số dư ban đầu của ví có thể bằng 0 hoặc âm. Thẻ nháp chưa lưu trên cùng máy hiện lại ở đây với dòng **Các thẻ chưa lưu từ lần trước.**
 
 ```mermaid
 flowchart TD
@@ -111,6 +111,5 @@ Thông tin lợi nhuận cổ đông là phần xem riêng. Khoản được ph�
 
 ## Quy trình liên quan
 
-- [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/)
 - [Thu chi công ty](/03-quan-ly-van-hanh/thu-chi/)
 - [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/)
