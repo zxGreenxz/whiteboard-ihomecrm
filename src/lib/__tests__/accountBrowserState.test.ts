@@ -144,11 +144,9 @@ const LOCAL_STORAGE_FILES: Record<string, LocalStorageRole> = {
   // Đọc công ty đang chọn để tìm dấu khoá chung bản trước để lại (đợt 4), gỡ nó qua kho dấu chung.
   "src/lib/legacyPendingExit.ts": "nhat-ky-chong-ghi-trung",
   "src/hooks/income-expenses/batch.ts": "nhat-ky-chong-ghi-trung",
-  "src/lib/luckyDrawApi.ts": "nhat-ky-chong-ghi-trung",
   // Quét nền khi mở app (đợt 11): liệt kê khoá của kho dấu chung, đối chiếu chỉ đọc, gỡ dấu qua kho dấu chung; `forgetDeadIntentKeys`
   // dọn hai họ khoá «ý định» không còn ai đọc (gồm `ihome:template-default-intent:v1:*` của `templateDefaultIntent.ts` đã xoá).
   "src/lib/pendingSweep.ts": "nhat-ky-chong-ghi-trung",
-  "src/lib/luckyProofPending.ts": "nhat-ky-chong-ghi-trung",
   "src/lib/network-center/intentRegistry.ts": "nhat-ky-chong-ghi-trung",
   "src/integrations/supabase/client.ts": "phien-dang-nhap",
   "src/hooks/useAuth.ts": "phien-dang-nhap",
@@ -160,8 +158,6 @@ const LOCAL_STORAGE_FILES: Record<string, LocalStorageRole> = {
   "src/components/door-access/TempPasswordDialogs.tsx": "chi-chu-thich",
   "src/components/pwa/InstallHint.tsx": "tuy-chon-may",
   "src/components/chat-zalo/composer/EmojiPicker.tsx": "tuy-chon-may",
-  "src/pages/quayso/QuaySoPage.tsx": "tuy-chon-may",
-  "src/pages/quayso/AnimalRaceTrack.tsx": "tuy-chon-may",
   "src/pages/phong-trong/PhongTrongPage.tsx": "tuy-chon-may",
   "src/pages/phong-trong/tracking.ts": "tuy-chon-may",
 };
