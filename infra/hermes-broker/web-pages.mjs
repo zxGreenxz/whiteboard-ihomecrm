@@ -53,14 +53,6 @@ export const WEB_PAGES = [
     ["sale_phong.lock_room","Lock tạm phòng (6/12/24 giờ)"],
     ["sale_phong.view_analytics","Xem tab Thống kê truy cập"],
   ]],
-  ["leads","Khách hẹn","/leads",[
-    ["leads.view","Xem khách hẹn"],
-    ["leads.create","Tạo khách hẹn"],
-    ["leads.edit","Sửa khách hẹn"],
-    ["leads.delete","Xoá khách hẹn"],
-    ["leads.convert","Chuyển đổi lead → cọc / khách"],
-    ["leads.export","Xuất danh sách khách hẹn"],
-  ]],
   ["deposits","Đặt cọc","/deposits",[
     ["deposits.view","Xem phiếu cọc"],
     ["deposits.create","Tạo phiếu cọc"],

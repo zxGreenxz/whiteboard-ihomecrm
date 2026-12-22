@@ -1,32 +1,18 @@
-// Ô nhập của trang "Báo chi nhanh": gõ chữ, nói, chụp/chọn/dán ảnh bill.
+// Ô ghi nhanh trong Ví cá nhân (ghi vào ví hoặc lập phiếu công ty): gõ chữ, nói, chụp/chọn/dán ảnh bill.
 // Giọng nói (chủ chốt 01/10: "chuyển hoàn toàn qua OpenRouter"): mic LUÔN ghi âm trong trang rồi gửi
 // máy chủ chép lời qua OpenRouter — không dùng nhận giọng của trình duyệt, kể cả khi trình duyệt có.
 // Máy không ghi âm được hoặc giọng nói tắt cho phiên ⇒ gợi ý mic trên bàn phím (của hệ điều hành, luôn
 // có). Dừng ghi âm ⇒ chép lời rồi gửi cùng chữ/ảnh đang soạn; người dùng soát ở thẻ nháp trước khi lưu.
 
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { Camera, ImagePlus, Loader2, Mic, Paperclip, Send, SlidersHorizontal, Square, X, Wallet, Building2 } from "lucide-react";
+import { Camera, ImagePlus, Loader2, Mic, Paperclip, Send, Square, X, Wallet, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { MAX_RECORD_SECONDS, useVoiceRecorder, type RecordedAudio } from "@/hooks/quick-entry/useVoiceRecorder";
 import type { TranscribeResult } from "@/hooks/quick-entry/quickEntryAi";
 import type { DraftMode } from "@/lib/quickEntry/draft";
-import {
-  READ_EFFORTS,
-  READ_MODELS,
-  SERVER_DEFAULT_LABEL,
-  STT_OPTIONS,
-  isSupported,
-  modelLabel,
-  normalizeChoice,
-  readModelId,
-  type ModelChoice,
-} from "@/lib/quickEntry/models";
-
-const SELECT_CLASS = "h-8 w-full rounded-md border bg-background px-2 text-xs disabled:opacity-50";
-/** "" = máy chủ chọn theo chuỗi vận hành đặt. */
-const shortLabel = (id: string) => modelLabel(id) || "mặc định";
+import { modelLabel } from "@/lib/quickEntry/models";
 
 const KEYBOARD_MIC_HINT = "Dùng nút micro trên bàn phím điện thoại để nói.";
 const MODE_LABEL: Record<DraftMode, string> = { company: "Công ty", personal: "Cá nhân" };
@@ -54,9 +40,6 @@ export interface QuickEntryComposerProps {
   onPhoto: (file: File, text?: string) => void;
   /** null ⇒ chép giọng tắt cho phiên này — mic chỉ gợi ý dùng mic trên bàn phím. */
   transcribe: ((audio: RecordedAudio) => Promise<TranscribeResult>) | null;
-  /** Lựa chọn mô hình AI (chủ muốn tự thử và so sánh); vắng ⇒ không hiện ô chọn. */
-  modelChoice?: ModelChoice;
-  onModelChoiceChange?: (choice: ModelChoice) => void;
 }
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -65,7 +48,6 @@ export function QuickEntryComposer(p: QuickEntryComposerProps) {
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const [transcribing, setTranscribing] = useState(false);
-  const [showModels, setShowModels] = useState(false);
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   /** Mô hình máy chủ báo ĐÃ chép lần nói gần nhất — hiện để so sánh các mô hình. */
@@ -185,12 +167,6 @@ export function QuickEntryComposer(p: QuickEntryComposerProps) {
     submit(text);
   };
 
-  const choice = p.modelChoice;
-  const changeChoice = (patch: Partial<ModelChoice>) => {
-    // normalizeChoice đưa mức về mặc định khi mô hình mới không nhận mức đang chọn (Astra + Tối thiểu).
-    if (choice && p.onModelChoiceChange) p.onModelChoiceChange(normalizeChoice({ ...choice, ...patch }));
-  };
-
   const onMic = () => {
     setNote(null);
     if (p.aiContextRequired) { setNote(companyHint); return; }
@@ -268,76 +244,6 @@ export function QuickEntryComposer(p: QuickEntryComposerProps) {
               {p.appearance==='personal'&&(m==='personal'?<Wallet size={18}/>:<Building2 size={18}/>)} {MODE_LABEL[m]}
             </Button>
           ))}
-        </div>
-      )}
-
-      {choice && p.onModelChoiceChange && (
-        <div className="space-y-2">
-          <button
-            type="button"
-            className="flex max-w-full items-center gap-1 truncate text-xs text-muted-foreground hover:text-foreground"
-            aria-expanded={showModels}
-            onClick={() => setShowModels((v) => !v)}
-          >
-            <SlidersHorizontal className="h-3 w-3 shrink-0" />
-            <span className="truncate">
-              Mô hình AI: {shortLabel(choice.stt)} · {shortLabel(readModelId(choice))}
-            </span>
-          </button>
-          {showModels && (
-            <div className="grid gap-2 rounded-lg border bg-muted/30 p-2 text-xs sm:grid-cols-3">
-              <label className="space-y-1">
-                <span className="text-muted-foreground">Giọng nói (chép lời)</span>
-                <select
-                  aria-label="Mô hình giọng nói"
-                  className={SELECT_CLASS}
-                  value={choice.stt}
-                  disabled={busy || p.disabled}
-                  onChange={(e) => changeChoice({ stt: e.target.value })}
-                >
-                  <option value="">{SERVER_DEFAULT_LABEL}</option>
-                  {STT_OPTIONS.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.label} — {o.hint}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-muted-foreground">Đọc chữ / ảnh để lập phiếu</span>
-                <select
-                  aria-label="Mô hình đọc chữ"
-                  className={SELECT_CLASS}
-                  value={choice.readModel}
-                  disabled={busy || p.disabled}
-                  onChange={(e) => changeChoice({ readModel: e.target.value })}
-                >
-                  <option value="">{SERVER_DEFAULT_LABEL}</option>
-                  {READ_MODELS.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.label} — {o.hint}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-muted-foreground">Mức suy nghĩ</span>
-                <select
-                  aria-label="Mức suy nghĩ"
-                  className={SELECT_CLASS}
-                  disabled={busy || !choice.readModel}
-                  value={choice.effort}
-                  onChange={(e) => changeChoice({ effort: e.target.value })}
-                >
-                  {READ_EFFORTS.map((o) => (
-                    <option key={o.id || "auto"} value={o.id} disabled={!isSupported(choice.readModel, o.id)}>
-                      {o.hint ? `${o.label} — ${o.hint}` : o.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          )}
         </div>
       )}
 
@@ -432,8 +338,6 @@ export function QuickEntryComposer(p: QuickEntryComposerProps) {
               className="min-h-[40px] min-w-0 flex-1 resize-none"
               disabled={busy || p.disabled}
               onChange={(e) => setText(e.target.value)}
-              // Bảng chọn mở + bàn phím điện thoại bật ⇒ che gần hết thẻ nháp; gõ là xong việc chọn.
-              onFocus={() => setShowModels(false)}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
             />

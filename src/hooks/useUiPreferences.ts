@@ -10,6 +10,7 @@ import { useQuery, useMutation, useMutationState, useQueryClient, type QueryClie
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import { getSessionUserId } from '@/lib/authSession';
+import { openingProfile } from '@/lib/openingReads';
 
 export type UiPreferences = Record<string, unknown>;
 
@@ -25,6 +26,13 @@ function getOptimisticOwners(queryClient: QueryClient): Map<string, symbol> {
   return created;
 }
 
+const readUiPreferences = (userId: string): Promise<{ ui_preferences?: unknown } | null> =>
+  openingProfile.share(userId, 'ui-preferences', async () => {
+    const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single();
+    if (error) throw error;
+    return data;
+  });
+
 /** Đọc toàn bộ tuỳ chọn UI của user hiện tại (rỗng nếu chưa đăng nhập). */
 export const useUiPreferences = (opts?: { enabled?: boolean }) =>
   useQuery({
@@ -33,12 +41,7 @@ export const useUiPreferences = (opts?: { enabled?: boolean }) =>
     queryFn: async (): Promise<UiPreferences> => {
       const userId = await getSessionUserId();
       if (!userId) return {};
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('ui_preferences')
-        .eq('id', userId)
-        .single();
-      if (error) throw error;
+      const data = await readUiPreferences(userId);
       if(!data||!readRecord(data.ui_preferences))throw new TypeError('Chưa đọc được tùy chọn giao diện.');
       return data.ui_preferences;
     },
@@ -77,6 +80,7 @@ export const useSetUiPreference = (options: {inlineError?:boolean} = {}) => {
     mutationKey: MUTATION_KEY,
     meta: {handlesFeedback:true},
     mutationFn: async ({ key, value }: { key: string; value: unknown }) => {
+      openingProfile.forget();
       const { data, error } = await supabase.rpc('set_my_ui_preference', {
         p_key: key,
         p_value: value as Json,

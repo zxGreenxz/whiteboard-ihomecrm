@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
-import { fetchAllRows, SUPABASE_PAGE } from "../supabaseFetchAll";
+import { demTrangDau, fetchAllRows, SUPABASE_PAGE } from "../supabaseFetchAll";
 
 // Giả lập một bảng N dòng và một builder trả đúng lát [from, to] (đóng 2 đầu),
 // hệt PostgREST .range(). Khẳng định fetchAllRows luôn gộp đủ N dòng, đúng thứ
@@ -102,5 +102,33 @@ describe("fetchAllRows", () => {
 
   it("SUPABASE_PAGE là 1000", () => {
     expect(SUPABASE_PAGE).toBe(1000);
+  });
+});
+
+describe("fetchAllRows khi trang đầu xin tổng số dòng (demTrangDau)", () => {
+  const counted = (rows: number[], serverMaxRows: number, reported = rows.length) => {
+    const table = makeFakeTable(rows, serverMaxRows);
+    const build = async (from: number, to: number) => ({
+      ...await table.build(from, to), count: demTrangDau(from)?.count === "exact" ? reported : null,
+    });
+    return { build, getCalls: table.getCalls };
+  };
+
+  it("đủ dòng thì dừng ngay, không đọc thêm trang rỗng; vẫn gộp đủ khi server cắt trang", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 0, max: 3500 }), fc.integer({ min: 200, max: 1500 }), async (n, cap) => {
+        const rows = Array.from({ length: n }, (_, i) => i);
+        const { build, getCalls } = counted(rows, cap);
+        expect(await fetchAllRows<number>(build)).toEqual(rows);
+        expect(getCalls()).toBe(Math.max(1, Math.ceil(n / Math.min(cap, SUPABASE_PAGE))));
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  it("tổng vô lý (nhỏ hơn số đã nhận) thì không tin, đọc tới trang rỗng", async () => {
+    const rows = Array.from({ length: 1001 }, (_, i) => i);
+    const { build } = counted(rows, SUPABASE_PAGE, 0);
+    expect(await fetchAllRows<number>(build)).toEqual(rows);
   });
 });

@@ -57,11 +57,11 @@ Bảng gồm **Mã HĐ**, **Khách hàng** (kèm số điện thoại), **Căn h
 |---|---|
 | Hợp đồng vừa tạo không có trong kỳ | Báo cáo lọc theo **ngày ký**, không theo ngày bắt đầu hay ngày tạo bản ghi. Kiểm tra ngày ký của hợp đồng. |
 | Cột **Khách hàng** hiện “N/A” | Báo cáo lấy khách từ trường khách chính (`tenant_id`) của hợp đồng; hợp đồng không có giá trị này sẽ hiện N/A. |
-| “Doanh thu mới” khác doanh thu trên sổ | Đây là giá trị hợp đồng ước tính. Tiền thật đã thu xem ở [Thu tiền tại hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/); doanh thu/lợi nhuận xem ở [Phân tích tài chính](/04-bao-cao/phan-tich-tai-chinh/). |
+| “Doanh thu mới” khác doanh thu trên sổ | Đây là giá trị hợp đồng ước tính. Tiền thật đã thu xem ở [Thu tiền tại hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/); doanh thu/lợi nhuận xem ở [Báo cáo Lợi Nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/). |
 | Đếm lịch sử rất dài bị thiếu | Truy vấn không phân trang; với dữ liệu lớn hãy thu hẹp khoảng ngày. |
 
 ## Quy trình liên quan
 
 - [Thanh lý / bỏ trả](/04-bao-cao/thanh-ly/)
 - [Tỷ lệ lấp đầy](/04-bao-cao/lap-day/)
-- [Phân tích tài chính](/04-bao-cao/phan-tich-tai-chinh/)
+- [Báo cáo Lợi Nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/)

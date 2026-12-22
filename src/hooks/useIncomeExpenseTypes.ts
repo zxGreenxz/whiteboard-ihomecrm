@@ -9,10 +9,12 @@ import { confirmedRecordId, recordWriteMessage, repeatableWrite, settleZeroRowDe
 // Nạp động: hai module của đợt 4 chỉ cần lúc tạo, nạp tĩnh từ nhiều trang làm Vite tách thành chunk dùng chung và
 // thêm tên chunk vào danh sách phụ thuộc của chunk entry (cửa bundle-inventory).
 import { hasUnconfirmedResponse } from '@/lib/operationOutcome';
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { CATALOG_STALE_MS } from "@/lib/catalogStale";
 import { getSessionUser } from "@/lib/authSession";
 import { invalidateIeTypesCache } from "@/lib/ieTypesCache";
+import { readMyOrgIds } from "@/lib/myOrgIds";
 import { toast } from "sonner";
 import { friendlyError } from "@/lib/friendlyError";
 
@@ -119,64 +121,98 @@ export function selectIeTypeRowsForOrgs(
 // tức một lỗi RPC nhất thời mở đúng cánh cửa mà án lệ 07/08/2026 đóng lại: hạng
 // mục của org khác lọt vào picker rồi create_income_expense_v1 từ chối 42501.
 // Fail-closed: thà màn hình báo lỗi còn hơn đưa lựa chọn của công ty khác.
-async function fetchMyOrgIds(): Promise<string[]> {
-  const { data, error } = await supabase.rpc("my_org_ids");
-  if (error) {
-    console.error("useIncomeExpenseTypes my_org_ids error:", error);
-    throw error;
-  }
+async function fetchMyOrgIds(client: QueryClient): Promise<string[]> {
+  const data = await readMyOrgIds(client);
   if (!Array.isArray(data)) throw new Error('Chưa xác nhận được tổ chức của bạn. Tải lại hạng mục thu chi trước khi chọn.');
   return (data as string[]).filter(Boolean);
 }
 
 // --- Query Hooks ---
 
-// Loại thu chi gần như không đổi trong phiên → staleTime dài để các component
-// remount (form/dialog/filter) không refetch lại, đỡ request trên instance nhỏ.
-const IE_TYPES_STALE_TIME = 5 * 60_000;
+interface IeTypeCatalog {
+  rows: IncomeExpenseType[];
+  myOrgIds: string[];
+  currentUserId: string | null;
+}
 
-export const useIncomeExpenseTypes = (
-  filterType?: "income" | "expense",
-  options?: { enabled?: boolean }
-) => {
+/**
+ * MỘT bản danh mục cho mọi hook bên dưới (loại thu, loại chi, nhóm, loại ẩn khỏi báo cáo): trước đây mỗi hook đọc lại
+ * cùng một bảng với bộ lọc riêng, mở Thu chi mất ba lệnh. Mỗi hook chỉ khác phần `select`. Khoá nằm dưới
+ * "income-expense-types" nên tạo/sửa/xoá loại vẫn làm mới tất cả ngay.
+ */
+const useIeTypeCatalog = <T>(select: (catalog: IeTypeCatalog) => T, options?: { enabled?: boolean }) => {
+  const client = useQueryClient();
   return useQuery({
     enabled: options?.enabled ?? true,
-    staleTime: IE_TYPES_STALE_TIME,
-    queryKey: ["income-expense-types", filterType],
-    queryFn: async (): Promise<IncomeExpenseType[]> => {
+    staleTime: CATALOG_STALE_MS,
+    queryKey: ["income-expense-types", "catalog"],
+    select,
+    queryFn: async (): Promise<IeTypeCatalog> => {
       // hermes-parity:begin w2d-ie-types
       // DB canonical theo (organization, type, normalized name). Giữ dedup
       // client-side trong giai đoạn rollout để phiên đang mở trước migration
       // không nháy dòng trùng; đây không còn là nguồn bảo đảm tính duy nhất.
-      const [user, myOrgIds] = await Promise.all([
+      const [user, myOrgIds, { data, error }] = await Promise.all([
         getSessionUser(),
-        fetchMyOrgIds(),
+        fetchMyOrgIds(client),
+        supabase
+          .from("income_expense_types" as any)
+          .select("*")
+          .order("name", { ascending: true }),
       ]);
-      const currentUserId = user?.id ?? null;
-
-      let query = supabase
-        .from("income_expense_types" as any)
-        .select("*")
-        .order("name", { ascending: true });
-
-      if (filterType) {
-        query = query.eq("type", filterType);
-      }
-
-      const { data, error } = await query;
-
+      // hermes-parity:end w2d-ie-types
       if (error) {
         console.error("useIncomeExpenseTypes error:", error);
         throw error;
       }
-
       if (!Array.isArray(data)) throw new Error('Chưa xác nhận được danh sách loại thu chi. Tải lại trước khi chọn.');
-      const rows = data as unknown as IncomeExpenseType[];
-      return selectIeTypeRowsForOrgs(rows, currentUserId, myOrgIds);
-      // hermes-parity:end w2d-ie-types
+      return { rows: data as unknown as IncomeExpenseType[], myOrgIds, currentUserId: user?.id ?? null };
     },
   });
 };
+
+type TypeFilter = "income" | "expense" | undefined;
+// hermes-parity:begin w2d-ie-types
+const rowsOfType = ({ rows }: IeTypeCatalog, filterType: TypeFilter) =>
+  filterType ? rows.filter((row) => row.type === filterType) : rows;
+
+/** Hàm chọn CỐ ĐỊNH theo bộ lọc: React Query chỉ tính lại khi danh mục đổi, không phải mỗi lần render. */
+const selectorsByType = <T>(pick: (catalog: IeTypeCatalog, filterType: TypeFilter) => T) => {
+  const make = (filterType: TypeFilter) => (catalog: IeTypeCatalog) => pick(catalog, filterType);
+  const selectors = { all: make(undefined), income: make("income"), expense: make("expense") };
+  return (filterType: TypeFilter) => selectors[filterType ?? "all"];
+};
+
+const typesOf = selectorsByType((catalog, filterType) =>
+  selectIeTypeRowsForOrgs(rowsOfType(catalog, filterType), catalog.currentUserId, catalog.myOrgIds));
+// hermes-parity:end w2d-ie-types
+
+export const useIncomeExpenseTypes = (
+  filterType?: "income" | "expense",
+  options?: { enabled?: boolean }
+) => useIeTypeCatalog(typesOf(filterType), options);
+
+// Categories cũng dùng chung — không filter theo user_id (xem hook
+// useIncomeExpenseTypes phía trên), nhưng phải lọc org vì RLS đang cho
+// thấy cross-org (cùng án lệ 07/08/2026 ở selectIeTypeRowsForOrgs).
+const categoriesOf = selectorsByType((catalog, filterType) => {
+  const { myOrgIds } = catalog;
+  const set = new Set<string>();
+  for (const row of rowsOfType(catalog, filterType)) {
+    if (
+      myOrgIds.length &&
+      row.organization_id != null &&
+      !myOrgIds.includes(row.organization_id)
+    ) {
+      continue;
+    }
+    const c = (row.category ?? "").trim();
+    if (c) set.add(c);
+  }
+  return Array.from(set).sort((a, b) =>
+    a.localeCompare(b, "vi", { sensitivity: "base" })
+  );
+});
 
 /**
  * Distinct, non-null categories cho user hiện tại (lọc theo type nếu truyền).
@@ -184,76 +220,17 @@ export const useIncomeExpenseTypes = (
  */
 export const useIncomeExpenseTypeCategories = (
   filterType?: "income" | "expense"
-) => {
-  return useQuery({
-    staleTime: IE_TYPES_STALE_TIME,
-    queryKey: ["income-expense-type-categories", filterType],
-    queryFn: async (): Promise<string[]> => {
-      // Categories cũng dùng chung — không filter theo user_id (xem hook
-      // useIncomeExpenseTypes phía trên), nhưng phải lọc org vì RLS đang cho
-      // thấy cross-org (cùng án lệ 07/08/2026 ở selectIeTypeRowsForOrgs).
-      const myOrgIds = await fetchMyOrgIds();
-      let query = supabase
-        .from("income_expense_types" as any)
-        .select("category, organization_id")
-        .not("category", "is", null);
+) => useIeTypeCatalog(categoriesOf(filterType));
 
-      if (filterType) {
-        query = query.eq("type", filterType);
-      }
-
-      const { data, error } = await query;
-      if (error) {
-        console.error("useIncomeExpenseTypeCategories error:", error);
-        throw error;
-      }
-
-      if (!Array.isArray(data)) throw new Error('Chưa xác nhận được nhóm loại thu chi. Tải lại trước khi chọn.');
-      const set = new Set<string>();
-      for (const row of data as unknown as Array<{
-        category: string | null;
-        organization_id: string | null;
-      }>) {
-        if (
-          myOrgIds.length &&
-          row.organization_id != null &&
-          !myOrgIds.includes(row.organization_id)
-        ) {
-          continue;
-        }
-        const c = (row.category ?? "").trim();
-        if (c) set.add(c);
-      }
-      return Array.from(set).sort((a, b) =>
-        a.localeCompare(b, "vi", { sensitivity: "base" })
-      );
-    },
-  });
-};
+const hiddenInReport = ({ rows }: IeTypeCatalog): { id: string; name: string }[] =>
+  rows.filter((row) => row.hide_in_report === true).map((row) => ({ id: row.id, name: row.name ?? "" }));
 
 /**
  * Các hạng mục được đánh dấu "đặc biệt" (hide_in_report=true). DB canonical bảo
  * đảm một ID cho mỗi tên trong tổ chức; báo cáo vẫn khớp thêm theo tên để tương
  * thích cache/phiên cũ trong giai đoạn rollout.
  */
-export const useHiddenInReportTypes = () => {
-  return useQuery({
-    staleTime: IE_TYPES_STALE_TIME,
-    queryKey: ["ie-types-hidden-in-report"],
-    queryFn: async (): Promise<{ id: string; name: string }[]> => {
-      const { data, error } = await supabase
-        .from("income_expense_types" as any)
-        .select("id, name")
-        .eq("hide_in_report", true);
-      if (error) {
-        console.error("useHiddenInReportTypes error:", error);
-        throw error;
-      }
-      if (!Array.isArray(data)) throw new Error('Chưa xác nhận được loại thu chi trong báo cáo. Tải lại trước khi xem.');
-      return (data as any[]).map((r) => ({ id: r.id, name: r.name ?? "" }));
-    },
-  });
-};
+export const useHiddenInReportTypes = () => useIeTypeCatalog(hiddenInReport);
 
 /**
  * Loại thu chi trùng ràng buộc duy nhất `income_expense_types_org_side_normalized_name_uq` của production:

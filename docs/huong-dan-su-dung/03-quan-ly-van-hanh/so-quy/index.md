@@ -119,5 +119,4 @@ Trang [Bàn giao tiền & đối soát](/03-quan-ly-van-hanh/ban-giao-doi-soat/)
 
 - [Thu chi](/03-quan-ly-van-hanh/thu-chi/)
 - [Bàn giao tiền & đối soát](/03-quan-ly-van-hanh/ban-giao-doi-soat/)
-- [Sổ quỹ theo ngày](/04-bao-cao/so-quy-ngay/)
 - [Dòng tiền](/04-bao-cao/dong-tien/)

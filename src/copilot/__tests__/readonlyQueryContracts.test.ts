@@ -707,72 +707,6 @@ describe('hop_cho_duyet - server RPC boundary', () => {
   });
 });
 
-describe('tim_khach_hen - server RPC boundary', () => {
-  beforeEach(() => {
-    rpc.mockReset();
-    from.mockReset();
-  });
-
-  it('calls copilot_lead_search_v1 with the DB enum, never the Vietnamese key', async () => {
-    rpc.mockResolvedValue({ data: { gioi_han: 20, so_luong: 0, khach_hen: [] }, error: null });
-    await tool('tim_khach_hen').execute({ tu_khoa: '  An  ', trang_thai: 'da_hen', so_luong: 20 }, ctx);
-    expect(rpc).toHaveBeenCalledWith('copilot_lead_search_v1', {
-      p_organization_id: ORG,
-      p_query: 'An',
-      p_trang_thai: 'B2_APPOINTMENT',
-      p_limit: 20,
-    });
-    expect(from).not.toHaveBeenCalled();
-  });
-
-  it('sends null instead of an empty filter', async () => {
-    rpc.mockResolvedValue({ data: { gioi_han: 20, so_luong: 0, khach_hen: [] }, error: null });
-    await tool('tim_khach_hen').execute({ tu_khoa: '   ', so_luong: 20 }, ctx);
-    expect(rpc.mock.calls[0][1]).toMatchObject({ p_query: null, p_trang_thai: null });
-  });
-
-  it('masks the phone the same way the customer tool does', async () => {
-    rpc.mockResolvedValue({
-      data: {
-        gioi_han: 20,
-        so_luong: 1,
-        khach_hen: [
-          {
-            khach_hen_id: 'l1',
-            khach_hang: 'Nguyen An',
-            dien_thoai: '0901234567',
-            trang_thai: 'B2_APPOINTMENT',
-            nguon: 'ZALO',
-            toa_nha: 'Toa A',
-            phong: 'A101',
-            ngay_hen: '2026-09-05',
-            lien_he_cuoi: null,
-            hen_lien_he_toi: '2026-09-04',
-            ngan_sach_tu: 3000000,
-            ngan_sach_den: 5000000,
-            ngay_tao: '2026-09-01',
-          },
-        ],
-      },
-      error: null,
-    });
-    const result = await tool('tim_khach_hen').execute({ so_luong: 20 }, ctx);
-    expect(result).toContain('Nguyen An');
-    expect(result).toContain('A101');
-    expect(result).not.toContain('0901234567');
-    expect(result).toContain('/leads');
-  });
-
-  it('preserves empty and error behavior', async () => {
-    rpc.mockResolvedValueOnce({ data: { gioi_han: 20, so_luong: 0, khach_hen: [] }, error: null });
-    await expect(tool('tim_khach_hen').execute({ tu_khoa: 'none', so_luong: 20 }, ctx)).resolves.toMatch(
-      /kh.ng t.m th.y/i,
-    );
-    rpc.mockResolvedValueOnce({ data: null, error: { message: 'rpc failed' } });
-    await expect(tool('tim_khach_hen').execute({ so_luong: 20 }, ctx)).rejects.toMatchObject({ message: expect.stringMatching(/^Chưa .+Dữ liệu của yêu cầu này chưa tải được\.$/), cause: { message: 'rpc failed' } });
-  });
-});
-
 describe('chi_so_cong_to - server RPC boundary', () => {
   beforeEach(() => {
     rpc.mockReset();
@@ -1564,7 +1498,8 @@ describe('bao_cao_thu_chi_theo_ngay - server RPC boundary', () => {
     const result = await tool('bao_cao_thu_chi_theo_ngay').execute({ ky: '2026-08', so_luong: 20 }, ctx);
     expect(result).toContain('2026-08-31');
     expect(result).toContain('12');
-    expect(result).toContain('/reports/finance/daily-cashbook');
+    // Trang Tài khoản theo ngày đã gỡ và không màn nào khác hiện đúng số này.
+    expect(result).not.toContain('[link:');
   });
 
   it('preserves empty and error behavior', async () => {
@@ -2565,7 +2500,6 @@ describe('registry source contract', () => {
       'copilot_contract_detail_v1',
       'copilot_income_expense_search_v1',
       'copilot_pending_requests_v1',
-      'copilot_lead_search_v1',
       'copilot_meter_readings_v1',
       'copilot_vehicle_search_v1',
       'copilot_tasks_v1',

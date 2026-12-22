@@ -2,7 +2,7 @@ import {QueryRegion} from '@/components/errors/QueryRegion';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 import { useEffect, useMemo, useState } from "react";
 import { ShieldCheck, AlertTriangle, ChevronDown, Info } from "lucide-react";
-import { useProfitVerification } from "@/hooks/useProfitVerification";
+import { useProfitInvoicePaid, useProfitVerification } from "@/hooks/useProfitVerification";
 import {
   calculateBuildingDiffs,
   calculateEngineTieOut,
@@ -73,6 +73,8 @@ export interface ProfitVerificationBarProps {
   /** Trang còn đang tải số (tổng / dòng) — đang tải thì thanh ở trạng thái LOADING, không so số
    *  0 của trang với engine rồi báo LỆCH oan. */
   pageLoading?: boolean;
+  /** false khi trang chưa chốt được phạm vi toà: chưa hỏi server (trước đây hỏi thừa một lượt với toà rỗng). */
+  scopeReady?: boolean;
   /** F06 (22/10/2026): khoản PHÁT SINH SAU CHỐT của tháng đã chốt — trang không cộng nhưng
    *  engine (fa_*) vẫn tính ⇒ trừ đúng phần này phía engine trước khi so, kẻo báo LỆCH giả.
    *  Trang tự đẩy cảnh báo của nó vào `extraWarnings`. */
@@ -92,7 +94,7 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
     totalIncome, totalExpense, shownIncomeSum, shownExpenseSum,
     hiddenCount, hiddenIncomeSum, hiddenExpenseSum, capWarning,
     pendingCount = 0, pendingIncome = 0, pendingExpense = 0,
-    voucherType = "all", accrualRows, extraWarnings, pageLoading = false,
+    voucherType = "all", accrualRows, extraWarnings, pageLoading = false, scopeReady = true,
     engineExclusions = NO_ENGINE_EXCLUSIONS,
   } = props;
   const [open, setOpen] = useState(false);
@@ -100,8 +102,13 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
   const warnings = (extraWarnings ?? []).filter((w) => w.trim() !== "");
 
   const verificationQuery = useProfitVerification({
-    ym, startDate, endDate, buildingIds, pnlOnly, accrualMode, voucherType,
+    ym, startDate, endDate, buildingIds, pnlOnly, accrualMode, voucherType, enabled: scopeReady,
   });
+  // Chưa chốt phạm vi = còn đang chờ, không phải "chưa tải được".
+  const regionQuery = scopeReady ? verificationQuery : { ...verificationQuery, isLoading: true };
+  // Tiền đã thu của hoá đơn kỳ chỉ hiện trong phần chi tiết ⇒ mở mới tải.
+  const invoicePaidQuery = useProfitInvoicePaid({ ym, buildingIds, enabled: open && scopeReady });
+  const invoicePaid = invoicePaidQuery.data;
   const { data: v } = verificationQuery;
   // Engine trừ khoản phát sinh sau chốt (trang không cộng vào tháng đã chốt).
   const engine = useMemo(
@@ -265,7 +272,7 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
         <ChevronDown className={`h-4 w-4 ml-auto shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {/* Lúc chờ: vạch xám ngay trên thanh (ô kết quả) là đủ, vùng dưới không vẽ thêm. */}
-      <QueryRegion label="số liệu đối chiếu lợi nhuận" queries={[verificationQuery]} skeleton="none">
+      <QueryRegion label="số liệu đối chiếu lợi nhuận" queries={[regionQuery]} skeleton="none">
 
       {/* Hàng 2a (§2.3): phiếu CHỜ DUYỆT nằm TRONG tổng — counter riêng. */}
       {pendingCount > 0 && (
@@ -369,16 +376,19 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
             {" — "}Σ dòng hiển thị: thu <b className="tabular-nums">{fmt(shownIncomeSum)}</b> · chi{" "}
             <b className="tabular-nums">{fmt(shownExpenseSum)}</b>
           </div>
-          {v?.invoicePaid != null && (
+          <QueryRegion label="tiền đã thu của hoá đơn kỳ" queries={[invoicePaidQuery]}
+            loading={<InlineSkeleton label="tiền đã thu của hoá đơn kỳ" width="16rem" />}>
+          {invoicePaid !== undefined && (
             <div className="inline-flex items-start gap-1.5">
               <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               <span>
-                Tiền đã thu THỰC của hoá đơn kỳ {monthLabel}: <b className="tabular-nums">{fmt(v.invoicePaid)}</b>
-                {" "}(chênh với doanh thu ghi nhận: <b className="tabular-nums">{fmt(totalIncome - v.invoicePaid)}</b> —
+                Tiền đã thu THỰC của hoá đơn kỳ {monthLabel}: <b className="tabular-nums">{fmt(invoicePaid)}</b>
+                {" "}(chênh với doanh thu ghi nhận: <b className="tabular-nums">{fmt(totalIncome - invoicePaid)}</b> —
                 lệch do thu trước/sau kỳ, khoản ngoài hoá đơn, cọc… là bình thường)
               </span>
             </div>
           )}
+          </QueryRegion>
           {v?.fa && !faOk && (
             <div className="text-red-600">
               Lệch theo toà (trang − engine, phần đã duyệt):{" "}
@@ -396,7 +406,7 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
                       )
                       .join(", ")}
               {buildingDiffs && buildingDiffs.length > 8 && ` … và ${buildingDiffs.length - 8} toà khác`}
-              {" "}— mở Phân tích tài chính để đối chiếu chi tiết.
+              {" "}— mở Thu chi để đối chiếu từng phiếu.
             </div>
           )}
           <div className="text-[12px]">

@@ -15,7 +15,6 @@ export const routeLabels: Record<string, string> = {
   '/assets': 'Tài sản',
 
   // Khách hàng
-  '/leads': 'Khách hẹn',
   '/deposits': 'Đặt cọc',
   '/contracts': 'Hợp đồng',
   '/customers': 'Khách hàng',
@@ -27,7 +26,6 @@ export const routeLabels: Record<string, string> = {
   '/invoices': 'Hoá đơn',
   '/income-expense': 'Thu chi',
   '/payments': 'Thu chi',
-  '/chi-tieu': 'Báo chi nhanh',
 
   // Công việc
   '/tasks': 'Công việc',
@@ -48,16 +46,12 @@ export const routeLabels: Record<string, string> = {
   '/reports/real-estate/new-leases': 'Báo cáo cho thuê',
   '/reports/real-estate/terminations': 'Báo cáo bỏ trả',
   '/reports/finance': 'Báo cáo Tài chính',
-  '/reports/finance/daily-cashbook': 'Sổ quỹ theo ngày',
-  '/reports/finance/cash-book': 'Sổ quỹ theo ngày',
   '/reports/finance/cash-flow': 'Dòng tiền',
   '/reports/finance/profit-distribution': 'Báo cáo Lợi Nhuận',
   '/reports/finance/quyet-toan-van-hanh': 'Quyết toán vận hành',
   '/reports/finance/payment-schedule': 'Lịch thanh toán',
   '/reports/finance/overpayment': 'Tiền thừa',
   '/reports/finance/deposits': 'Danh sách tiền cọc',
-  '/reports/finance/business-performance': 'Trung tâm Tài chính & Hiệu quả',
-  '/reports/finance/analysis': 'Phân tích tài chính',
   '/reports/finance/ban-giao': 'Bàn giao tiền & Đối soát sổ',
   '/reports/finance/thu-ban-giao': 'Chu kỳ Thu — Bàn giao',
 
@@ -117,4 +111,5 @@ export const routeLabels: Record<string, string> = {
   '/finance/my-salary': 'Lương của tôi',
   '/dashboard': 'Bảng tin',
   '/cua-van-tay': 'Cửa vân tay',
+  '/luu-tru': 'Lưu trữ của tôi',
 };

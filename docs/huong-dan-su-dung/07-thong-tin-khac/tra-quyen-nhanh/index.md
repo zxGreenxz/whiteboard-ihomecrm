@@ -81,7 +81,6 @@ Các bảng dưới dùng đúng key `module.action`. Route là đường dẫn 
 
 | Trang · route | Quyền hiện hành |
 |---|---|
-| **Khách hẹn** · `/leads` | `leads.view/create/edit/delete/convert/export`. |
 | **Đặt cọc** · `/deposits` | `deposits.view/create/edit/delete/convert/refund/print`. Quyền refund bao gồm hoàn/bỏ cọc theo luồng được phép. |
 | **Hợp đồng** · `/contracts` | `contracts.view/create/edit/delete/approve/renew/transfer/terminate/handover/print/export`. `approve` và `terminate` là nhạy cảm. |
 | **Cư dân** · `/customers` | `customers.view/create/edit/delete/import/print/export`. Đây là dữ liệu cấp tổ chức; không mặc định giới hạn theo một toà. |
@@ -155,7 +154,6 @@ Một số màn không có dòng riêng trong bộ chọn quyền; route của c
 | Trang · route | Cổng vào route | Ghi chú |
 |---|---|---|
 | **Bảng tin** · `/`, `/dashboard` | Chỉ đăng nhập | Dữ liệu vẫn lọc theo phạm vi. |
-| **Báo chi nhanh** · `/chi-tieu` | Chỉ đăng nhập | Trang tự rẽ: `income_expenses.create` ⇒ phiếu chi công ty, `personal_finance.create` ⇒ Ví cá nhân. Ô trên màn hình chính/menu chỉ hiện khi có `income_expenses.create`; lập phiếu vẫn bị máy chủ kiểm. |
 | **Thanh toán** · `/thanh-toan` | `thu_tien.collect` | |
 | **Phí cố định** · `/settings/finance/fixed-fees` | `thu_tien.collect` | |
 | **Cam kết chi** · `/settings/finance/cam-ket-chi` | `thu_tien.collect` | Chỉ chủ công ty sửa được (máy chủ chặn người khác). |

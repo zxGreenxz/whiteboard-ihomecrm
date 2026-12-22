@@ -39,7 +39,6 @@ export const ServicesPage = lazy(() => import("../pages/services/ServicesPage"))
 export const SalePhongPage = lazy(() => import("../pages/sale-phong/SalePhongPage"));
 
 // Khách hàng
-export const LeadsPage = lazy(() => import("../pages/leads/LeadsPage"));
 export const DepositsPage = lazy(() => import("../pages/deposits/DepositsLayout"));
 export const ContractsPage = lazy(() => import("../pages/contracts/ContractsPage"));
 export const ContractDetailPage = lazy(() => import("../pages/contracts/ContractDetailPage"));
@@ -74,16 +73,13 @@ export const PromotionsReport = lazy(() => import("../pages/reports/real-estate/
 export const NewLeasesReport = lazy(() => import("../pages/reports/real-estate/NewLeasesReport"));
 export const TerminationsReport = lazy(() => import("../pages/reports/real-estate/TerminationsReport"));
 export const ExpenseRatioReport = lazy(() => import("../pages/reports/real-estate/ExpenseRatioReport"));
-export const DailyCashbookReport = lazy(() => import("../pages/reports/finance/DailyCashbookReport"));
 export const CashFlowReport = lazy(() => import("../pages/reports/finance/CashFlowReport"));
 export const CashbookClosureRecord = lazy(() => import("../pages/reports/finance/CashbookClosureRecord"));
 export const PaymentScheduleReport = lazy(() => import("../pages/reports/finance/PaymentScheduleReport"));
 export const OverpaymentReport = lazy(() => import("../pages/reports/finance/OverpaymentReport"));
 export const DepositsReport = lazy(() => import("../pages/reports/finance/DepositsReport"));
 export const ProfitHubPage = lazy(() => import("../pages/reports/finance/ProfitHubPage"));
-export const BusinessPerformanceReportPage = lazy(() => import("../pages/reports/finance/BusinessPerformanceReportPage"));
 export const LandlordSettlementPage = lazy(() => import("../pages/reports/finance/LandlordSettlementPage"));
-export const FinancialAnalysisReport = lazy(() => import("../pages/reports/finance/FinancialAnalysisReport"));
 export const BanGiaoReport = lazy(() => import("../pages/reports/finance/BanGiaoReport"));
 export const BanGiaoCycleReport = lazy(() => import("../pages/reports/finance/BanGiaoCycleReport"));
 
@@ -107,7 +103,6 @@ export const IncomeExpenseTemplatesPage = lazy(() => import("../pages/settings/I
 export const CashbooksPage = lazy(() => import("../pages/settings/finance/CashbooksPage"));
 export const BuildingExpensesPage = lazy(() => import("../pages/settings/finance/BuildingExpensesPage"));
 export const PersonalWalletPage = lazy(() => import("../pages/finance/PersonalWalletPage"));
-export const QuickEntryPage = lazy(() => import("../pages/quick-entry/QuickEntryPage"));
 export const ManagerSalaryPage = lazy(() => import("../pages/finance/ManagerSalaryPage"));
 export const MySalaryPage = lazy(() => import("../pages/finance/MySalaryPage"));
 export const SuppliersPage = lazy(() => import("../pages/settings/categories/SuppliersPage"));
@@ -141,6 +136,8 @@ export const PublicContractInvoicePage = lazy(() => import("../pages/public/Publ
 export const LandlordSettlementPublicPage = lazy(() => import("../pages/public/LandlordSettlementPublicPage"));
 export const LandlordPortalPage = lazy(() => import("../pages/public/LandlordPortalPage"));
 export const CameraSharePage = lazy(() => import("../pages/public/CameraSharePage"));
+export const SharedItemPage = lazy(() => import("../pages/public/SharedItemPage"));
+export const PersonalBoxPage = lazy(() => import("../pages/personal-box/PersonalBoxPage"));
 export const FaqPage = lazy(() => import("../pages/FaqPage"));
 export const ChangelogPage = lazy(() => import("../pages/ChangelogPage"));
 export const AppGuidePage = lazy(() => import("../pages/AppGuidePage"));

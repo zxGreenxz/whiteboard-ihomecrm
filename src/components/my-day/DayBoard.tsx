@@ -1,4 +1,5 @@
 import DayResult, { DayHistory } from "./DayResult";
+import { DaySettingsMenu } from "./DaySettingsMenu";
 import { useWorkSwitches } from "@/hooks/staff-day/useJobRules";
 import { DayList, AssignmentList, TodayList, type Visit } from "./DayList";
 import {
@@ -452,17 +453,7 @@ export default function DayBoard({
               <Route size={15} /> Xem hành trình
             </Link>
           )}
-          {self &&
-            (!team ? (
-              attendance
-            ) : (
-              <Link
-                className={chip + " !bg-emerald-50 !text-emerald-800"}
-                to="/my-day/team"
-              >
-                Công &amp; KPI →
-              </Link>
-            ))}
+          {self && (supervisor ? <DaySettingsMenu className={chip} /> : attendance)}
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             {!ticketsOnly && (
               <button

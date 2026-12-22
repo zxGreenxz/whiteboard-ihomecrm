@@ -135,12 +135,9 @@ interface CreateDepositDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Mở sẵn cho một phòng (vd. phòng đang lock tạm chờ tạo phiếu). */
   initialRoomId?: string | null;
-  initialPayer?: string;
-  receiptRequestKey?: string;
-  onReceipt?: (voucherId:string)=>Promise<void>;
 }
 
-export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initialPayer, receiptRequestKey, onReceipt }: CreateDepositDialogProps) {
+export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: CreateDepositDialogProps) {
   const queryClient = useQueryClient();
   const {selectedOrganizationId}=useOrganization();
   const intent = useRef<{fingerprint:string;key:string}|null>(null);
@@ -224,7 +221,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
     loadedHold.current=null;
     loadedRevision.current=undefined;
     if(open){
-      if(!form.getFieldState('customer_hint').isDirty)form.setValue('customer_hint',initialPayer??'');
+      if(!form.getFieldState('customer_hint').isDirty)form.setValue('customer_hint','');
       const previous=stuckRoom.current===selectedRoomId?stuckInput.current:null;
       loadedHold.current=previous?.expectedHoldId??null;
       loadedRevision.current=previous?.expectedRevision;
@@ -232,19 +229,19 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
       form.setValue('intended_move_in_on',previous?.intendedMoveInOn??'');
       form.setValue('topup_due_date',previous?.topupDueOn??'');
     }
-  },[selectedRoomId,open,form,initialPayer]);
+  },[selectedRoomId,open,form]);
   useEffect(()=>{
     if(!open||stuckRoom.current===selectedRoomId)return;
     const hold=holdQuery.data;
     if(!hold || loadedHold.current===hold.id)return;
     loadedHold.current=hold.id;
     loadedRevision.current=hold.revision;
-    if(!initialPayer && !form.getFieldState('customer_hint').isDirty)form.setValue('customer_hint',hold.payer??'');
+    if(!form.getFieldState('customer_hint').isDirty)form.setValue('customer_hint',hold.payer??'');
     form.setValue('hold_until',hold.hold_until??'');
     form.setValue('intended_move_in_on',hold.intended_move_in_on??'');
     form.setValue('topup_due_date',hold.topup_due_on??'');
     if(hold.deposit_target!==null)form.setValue('deposit_target',hold.deposit_target);
-  },[open,holdQuery.data,form,initialPayer]);
+  },[open,holdQuery.data,form]);
   // Phòng đang chờ khách tự tìm sang phòng: khách cọc là khách nhận, không có thưởng sale (máy chủ cũng chặn).
   const exitTermsQuery = useContractExitEarlyTerms(selectedRoomId ? { roomId: selectedRoomId } : null, open && !!selectedRoomId);
   const selfFoundHold = !!exitTermsQuery.data?.some(row => row.pending_link && row.early_reason === 'SELF_FOUND');
@@ -351,7 +348,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
       let resend=false;
       const {reservation:createdReservation,recoveredVoucherId}=await runFinancialPending({namespace:"deposit-create",userId:myUserId??"",organizationId:selectedOrganizationId??"",businessKey:data.room_id},async progress=>{
         let reservation;
-        try{reservation=await createReservation.mutateAsync({...input,idempotencyKey:receiptRequestKey??progress.requestKey});}
+        try{reservation=await createReservation.mutateAsync({...input,idempotencyKey:progress.requestKey});}
         catch(error){
           if(voucherOutcomeUnknown(error))stuckInput.current=input;
           if(resend&&String((error as {code?:unknown}|null)?.code??'')==='23505')throw new FinancialAlreadyRecordedError('Cọc giữ chỗ của phòng này đã được tạo ở lần gửi trước (nội dung lúc đó khác nội dung đang lưu). Mở Quản lý cọc để kiểm tra trước khi tạo lại.');
@@ -381,10 +378,6 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
       const bonusAmt = selfFoundHold ? 0 : Number(data.sale_bonus_amount) || 0;
       const depositId = recoveredVoucherId ?? (createdReservation && 'writtenVoucherId' in createdReservation ? createdReservation.writtenVoucherId as string : null) ??
         (createdReservation?.receipts.length===1 ? createdReservation.receipts[0].source_voucher_id : null);
-      if(onReceipt && depositId){
-        try{await onReceipt(depositId);}
-        catch{partialMessages.push('Đã lưu phiếu thu. Mở lại khách hẹn để hoàn tất chuyển trạng thái.');}
-      }
 
       // Reservation terms and voucher projections are saved atomically by
       // create_room_reservation_v1; no second writer can overwrite them here.

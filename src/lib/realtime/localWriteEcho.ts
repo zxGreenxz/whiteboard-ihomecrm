@@ -69,14 +69,8 @@ function khopTienTo(
 
 /**
  * Bộ lọc invalidateQueries gộp cả entry về MỘT lượt.
- *
- * Bỏ nhóm ["business-performance"]: hub gom nhóm đó theo luật riêng cắt ngang
- * nhiều bảng (BUSINESS_PERFORMANCE_INVALIDATION_RULES) và flush bằng đường khác
- * — kéo nó vào đây sẽ invalidate rộng hơn luật, tức đúng thứ luật đó sinh ra để
- * tránh.
  */
-export function locTiengVongNoiBo(keys: readonly (readonly unknown[])[]) {
-  const tienTo = keys.filter((key) => key[0] !== "business-performance");
+export function locTiengVongNoiBo(tienTo: readonly (readonly unknown[])[]) {
   return {
     refetchType: "active" as const,
     predicate: (query: { queryKey: readonly unknown[] }) =>

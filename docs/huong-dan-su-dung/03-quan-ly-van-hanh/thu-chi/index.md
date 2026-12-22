@@ -14,7 +14,7 @@ status: published
 
 # Thu chi — tạo phiếu, duyệt & in
 
-Màn **Thu chi** (menu **Tài chính → Thu chi**, đường dẫn `/income-expense`) quản lý mọi phiếu thu/chi của công ty: phiếu lập tay, phiếu từ [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/), và phiếu hệ thống sinh từ thu tiền hoá đơn, cọc, hoa hồng, thanh lý. Các đường dẫn cũ `/payments`, `/payments/income-expense` tự chuyển về `/income-expense`.
+Màn **Thu chi** (menu **Tài chính → Thu chi**, đường dẫn `/income-expense`) quản lý mọi phiếu thu/chi của công ty: phiếu lập tay, phiếu ghi nhanh từ [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/), và phiếu hệ thống sinh từ thu tiền hoá đơn, cọc, hoa hồng, thanh lý. Các đường dẫn cũ `/payments`, `/payments/income-expense` tự chuyển về `/income-expense`.
 
 ::: info Điều kiện tiên quyết
 - Quyền **Thu chi ⇒ Xem** (module `income_expenses`) để mở màn; **Tạo**, **Duyệt**, **Huỷ**, **In** là các quyền riêng.
@@ -192,7 +192,6 @@ Màn Thu chi trên điện thoại có nút **+ Phiếu**, ô tìm, nút lọc, 
 
 - [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/)
 - [Bảng lương quản lý](/03-quan-ly-van-hanh/bang-luong/)
-- [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/)
+- [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/)
 - [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/)
-- [Sổ quỹ theo ngày](/04-bao-cao/so-quy-ngay/)
-- [Phân tích tài chính](/04-bao-cao/phan-tich-tai-chinh/)
+- [Dòng tiền](/04-bao-cao/dong-tien/)

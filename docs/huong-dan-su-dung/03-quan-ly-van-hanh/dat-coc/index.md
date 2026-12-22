@@ -165,6 +165,5 @@ Kết quả mong đợi: bạn phân biệt được nghĩa vụ cọc theo hợ
 - [Hợp đồng](/03-quan-ly-van-hanh/hop-dong/) — ký hợp đồng từ giữ chỗ và đối chiếu cọc đã chuyển sang.
 - [Căn hộ / Phòng](/03-quan-ly-van-hanh/can-ho-phong/) — trạng thái **Đã đặt cọc** của từng phòng do giữ chỗ tạo ra.
 - [Trang phòng trống công khai](/03-quan-ly-van-hanh/trang-phong-trong/) — sale giữ chỗ / nhận cọc nhanh ngay trên link công khai.
-- [Khách hẹn](/03-quan-ly-van-hanh/khach-hen/) — pipeline khách tiềm năng trước khi giữ chỗ.
 - [Sổ quỹ & loại thu chi](/01-bat-dau/so-quy-loai-thu-chi/) — nơi tiền cọc chảy vào.
 - [Quy trình khách thuê](/01-bat-dau/quy-trinh-khach-thue/) — vị trí bước đặt cọc trong toàn bộ vòng đời khách thuê.

@@ -29650,6 +29650,10 @@ export type Database = {
         Args: { p_credential_digest: string; p_limit?: number }
         Returns: Json
       }
+      network_center_worker_camera_ingest_batch_v1: {
+        Args: { p_credential_digest: string; p_items: Json }
+        Returns: Json
+      }
       network_center_worker_camera_ingest_v1: {
         Args: { p_credential_digest: string; p_payload: Json }
         Returns: Json
@@ -30035,6 +30039,21 @@ export type Database = {
         Args: { _action: string; _table: string }
         Returns: string[]
       }
+      personal_box_add_v1: {
+        Args: { p_body: string; p_files?: Json; p_id: string }
+        Returns: Json
+      }
+      personal_box_delete_v1: { Args: { p_id: string }; Returns: Json }
+      personal_box_items_v1: { Args: { p_limit?: number }; Returns: Json }
+      personal_box_open_v1: {
+        Args: { p_code: string; p_password: string }
+        Returns: Json
+      }
+      personal_box_share_v1: {
+        Args: { p_days: number; p_id: string }
+        Returns: Json
+      }
+      personal_box_shared_v1: { Args: { p_ticket: string }; Returns: Json }
       personal_finance_apply: {
         Args: {
           p_action: string

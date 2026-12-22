@@ -48,7 +48,7 @@ export type ActionKey =
   | "manage_images"
   | "edit_floor_plan"
   | "manage_pass_listings"
-  // Lead / Cọc
+  // Cọc
   | "convert"
   | "refund"
   // Hợp đồng
@@ -197,7 +197,6 @@ export const PERMISSION_GROUPS: GroupDef[] = [
     key: "customers",
     label: "Khách hàng",
     modules: [
-      { key: "leads",     label: "Khách hẹn",  extra: ["convert", "export"] },
       { key: "deposits",  label: "Đặt cọc",    extra: ["convert", "refund", "print"] },
       { key: "contracts", label: "Hợp đồng",   extra: ["approve", "renew", "transfer", "terminate", "handover", "print", "export"] },
       { key: "customers", label: "Cư dân",     extra: ["import", "print", "export"] },

@@ -20,13 +20,13 @@
 
 | Kênh (topic) | Bảng · filter · event | Gom | Bắt kịp (onResync) | Mount |
 |---|---|---|---|---|
-| **Hub** `crm-data-sync-<uid>` (id `hub`) | 19 bảng nghiệp vụ ([syncTables.ts](../../src/lib/realtime/syncTables.ts)) · không filter · `*` | cụm xuyên bảng 800 ms, trần 2,4 s ([hubCollector.ts](../../src/lib/realtime/hubCollector.ts)) | `catchUp`: một lượt invalidate query **active** theo gốc key descriptor + `business-performance` + nhóm quyết toán | `<RealtimeDataSync/>` ở [AppProviders](../../src/app/providers/AppProviders.tsx) (ngoài OrganizationProvider), ref-count |
+| **Hub** `crm-data-sync-<uid>` (id `hub`) | 19 bảng nghiệp vụ ([syncTables.ts](../../src/lib/realtime/syncTables.ts)) · không filter · `*` | cụm xuyên bảng 800 ms, trần 2,4 s ([hubCollector.ts](../../src/lib/realtime/hubCollector.ts)) | `catchUp`: một lượt invalidate query **active** theo gốc key descriptor + nhóm quyết toán | `<RealtimeDataSync/>` ở [AppProviders](../../src/app/providers/AppProviders.tsx) (ngoài OrganizationProvider), ref-count |
 | **Chuông** `notif-<uid>` (id `notif`) | `notifications` · `user_id=eq.<uid>` | gói C | gói C: invalidate `["notifications"]` | `NotificationsRealtime` ở AppProviders — xem [useNotifications.ts](../../src/hooks/useNotifications.ts) |
 | **Zalo danh sách** `zalo-convs-<org>` (id `zalo-convs`) | `zalo_conversations`, `zalo_accounts`, `zalo_labels` · `organization_id=eq.<org>` · `*` | 800 ms, trần 2,5 s, tab ẩn giữ cờ; key **exact** theo org | invalidate exact danh sách/tài khoản/nhãn của org | `/chat-zalo` ([useZaloChat.ts](../../src/hooks/useZaloChat.ts) `useZaloRealtime`) |
 | **Zalo luồng tin** `zalo-msg-<conv>` (id `zalo-msg`) | `zalo_messages` · `conversation_id=eq.<conv>` · `*` | như trên; chỉ làm mới luồng tin đang mở | invalidate exact `["zalo","messages",conv]` | `/chat-zalo`; hội thoại mặc định được CHỐT một lần (useActiveConversation) |
 | **Network Center** `network-center-<actor>` (id `network-center`) | `network_device_current`, `network_interface_current`, `network_incidents`, `network_command_events` · không filter · `*` | 5 s, trần 15 s, tab ẩn giữ cờ; toà đang chọn đọc qua ref lúc nhả | invalidate mọi query `["network-center",<actor>]` đang hiện | trang Network Center ([realtimeSync.ts](../../src/lib/network-center/realtimeSync.ts)) |
 
-Mỗi tab đăng nhập luôn có 2 kênh (hub 19 binding, chuông); `/chat-zalo` thêm 2 kênh (4 binding),
+Mỗi tab đăng nhập có 2 kênh (hub 19 binding, chuông) khi được xem hoặc mới ẩn dưới 10 phút (§4.1); `/chat-zalo` thêm 2 kênh (4 binding),
 Network Center thêm 1 kênh (4 binding). Chi phí Realtime tính theo binding, không theo kênh — gộp kênh
 không đáng làm; cái đáng gộp là **vòng đời kênh**, và nó đã gộp vào
 [subscribeResilient](../../src/lib/realtime/subscribeResilient.ts) (§4).
@@ -82,7 +82,7 @@ sequenceDiagram
     Note over A: mutation.onSuccess<br/>invalidate key CỦA MÌNH (tức thì)
     DB-->>B: postgres_changes × N bảng (payload bị bỏ qua)
     Note over B: hubCollector gom CẢ CỤM: 800 ms, trần 2,4 s
-    B->>B: invalidate mỗi gốc key MỘT lần + một lượt báo cáo + một lượt quyết toán
+    B->>B: invalidate mỗi gốc key MỘT lần + một lượt quyết toán
     B->>B: prefetchDomain (tab visible, khác trang, throttle 10 s, CÓ quyền xem)
     Note over B: query ĐANG MỞ refetch tại chỗ<br/>(giữ data cũ, không nháy "Đang tải")
 ```
@@ -95,6 +95,8 @@ sequenceDiagram
 - **Invalidate theo PREFIX mảng**: `["income-expenses"]` phủ `["income-expenses","stats",…]`, nhưng key có
   **phần tử đầu khác** (`["invoice"]` số ít, `["room-detail-invoices"]`…) phải liệt kê tường minh — đây là
   lớp lỗi đã gặp nhiều nhất. Chỉ query đang mounted refetch; thêm key gần như miễn phí.
+- **Tab ẩn giữ cụm** (23/12/2026): hub ở tab không ai nhìn không invalidate gì; hiện lại thì nhả một lần, không
+  hâm cache prefetch. Lượt bắt kịp chạy trước đó thì bỏ luôn cụm đang giữ (§4.1).
 - **Tiếng vọng** ([localWriteEcho.ts](../../src/lib/realtime/localWriteEcho.ts)): event tới ≤3 s sau
   `markLocalWrite` của chính máy cho đúng bảng đó ⇒ gộp key của bảng về một lời gọi (chỉ query active),
   bỏ prefetch. Cờ tính theo bảng và nhân VÀ qua mọi event của bảng trong cụm.
@@ -121,7 +123,9 @@ Hợp đồng [subscribeResilient](../../src/lib/realtime/subscribeResilient.ts)
 |---|---|
 | SUBSCRIBED mà trước đó không có lỗi nào (join đầu suôn sẻ, SUBSCRIBED lặp) | không làm gì (dữ liệu vừa tải là mới) |
 | SUBSCRIBED sau CHANNEL_ERROR / TIMED_OUT / CLOSED — **kể cả lỗi trước lần SUBSCRIBED đầu** | `onResync()` một lần (điều kiện là `needResync`, không phải "đã từng SUBSCRIBED" — RT-CLIENT-4) |
-| Tab ẩn ≥ 60 s rồi hiện lại, hoặc window `online` (sau lần SUBSCRIBED đầu) | `onResync()` |
+| Tab ẩn ≥ 60 s rồi hiện lại với kênh vẫn sống, hoặc window `online` lúc tab đang xem (sau lần SUBSCRIBED đầu) | `onResync()` |
+| Nối lại, có mạng lại lúc tab **ẩn** | chỉ ghi nhớ; hiện lại mới `onResync()` một lần, kể cả ẩn chưa đủ 60 s (§4.1) |
+| Tab hiện lại mà kênh **chưa sẵn sàng** (rớt lúc ẩn, hoặc vừa nghỉ xong) | đợi `system` 'ok' rồi `onResync()` một lần; quá 4 s thì tải bằng HTTP trước, kênh sẵn sàng sau đó bù thêm một lượt |
 | Nhiều nguồn bắn cùng lúc | giãn cách 10 s/kênh chống dồn; lượt bắt kịp **sau gián đoạn** bị giãn cách chặn thì **hoãn** tới `lastResyncAt + 10 s` (một timer trailing, huỷ khi dọn hoặc khi đã có lượt khác chạy) — không vứt (RT-CLIENT-3) |
 | `system` báo lỗi postgres_changes (kênh SUBSCRIBED mà không có event — §2) | `console.warn` + `interrupted`; join lại trong lúc lỗi vẫn giữ `interrupted` mốc cũ; `system` 'ok' ⇒ `connected` + `onResync()` (RT-CLIENT-1) |
 | CLOSED ngoài ý muốn (server `phx_close`, binding lệch) | dựng lại kênh, backoff 1→2→5→10→30 s, topic thêm hậu tố `:r<n>` (bắt buộc: `channel()` trả lại kênh cũ trùng topic đang leave ⇒ subscribe no-op, kênh chết im). Backoff chỉ về đầu sau khi giữ SUBSCRIBED liền **30 s**; trong vòng dựng lại store giữ `interrupted` với mốc lần rớt đầu (không báo `connecting`) — RT-CLIENT-5 |
@@ -130,9 +134,8 @@ Hợp đồng [subscribeResilient](../../src/lib/realtime/subscribeResilient.ts)
 
 Vì sao trailing mà không "đang gián đoạn thì visibility/online nhường cho SUBSCRIBED": ca hai lần rớt cách
 nhau < 10 s là SUBSCRIBED↔SUBSCRIBED, cách nhường không chữa được; và khi WebSocket bị chặn mà HTTP vẫn chạy,
-visibility/online vẫn phải làm tươi được bằng HTTP. Ca điển hình trailing chữa: tab hiện lại ⇒ visibility bắt
-kịp lúc T1, phoenix join lại kênh lúc T1+1,5 s ⇒ lượt SUBSCRIBED bị giãn cách, hoãn tới T1+10 s để phủ thay
-đổi commit trong [T1, T1+1,5 s].
+visibility/online vẫn phải làm tươi được bằng HTTP. Riêng ca tab hiện lại khi kênh chưa nối thì từ 23/12/2026
+đợi kênh sẵn sàng trước (bản cũ tải ngay lúc hiện rồi tải lần nữa khi kênh nối xong, hai lượt cho mỗi lần mở lại).
 
 `onResync` chỉ làm tươi query **active** (`refetchType: 'active'`); query nền bị đánh dấu cũ, tải lại lúc
 mở. Kênh nào có bộ gom thì `onResync` hủy việc chờ (lượt bắt kịp đã phủ).
@@ -140,6 +143,35 @@ mở. Kênh nào có bộ gom thì `onResync` hủy việc chờ (lượt bắt 
 Chưa làm (ghi để người sau khỏi đoán): `realtime: { worker: true }` / `onHeartbeat` trong
 `createClient` (CRITIC-3) — file client là file sinh tự động, cần quyết định riêng; iOS PWA treo hẳn JS ở
 nền nên vẫn cần nhánh visibilitychange.
+
+### 4.1. Tab không ai nhìn thì nghỉ (23/12/2026)
+
+Đo production 22/12/2026: Realtime giữ 12 kết nối database chừng nào còn **một** tab nối, và mỗi lần có mạng
+lại thì mọi tab của một người cùng tải. [tabNghi.ts](../../src/lib/realtime/tabNghi.ts) điều phối cả tab bằng
+**một** listener `visibilitychange`:
+
+1. **Ẩn**: event (hub, chuông, Zalo, Network Center), lượt bắt kịp và lượt `online`/`focus` của React Query
+   ([queryCacheTheoTab.ts](../../src/lib/realtime/queryCacheTheoTab.ts)) chỉ được ghi nhớ qua `khiDuocXem`.
+   Hiện lại thì mỗi việc chạy một lần.
+2. **Ẩn đủ 10 phút** (`AN_QUA_LAU_MS`): đóng socket, rời mọi kênh, rời store sức khoẻ (nên không có dải cảnh báo).
+   Đăng xuất hay đổi tài khoản lúc này vẫn dọn như thường; kênh của tài khoản mới đợi tab hiện mới nối.
+3. **Hiện lại**: đợi socket cũ đóng hẳn, lấy token mới (`realtime.setAuth()`), mở kênh có hậu tố `:r<n>`, đợi
+   `system` 'ok' rồi bắt kịp một lượt. Trong lúc đợi (tối đa 4 s) màn vẫn hiện số cũ. iPhone treo JS ở nền nên
+   hẹn giờ không chạy; khi đó ngắt và nối lại ngay lúc hiện.
+
+Đo TEST 23/12/2026: kênh sẵn sàng sau 0,5–0,7 s kể từ lúc hiện, khi Realtime đang có client khác. Chưa đo được lần
+nối đầu tiên sau khi mọi client đã rời. Production 01:40 cùng ngày không còn client nào thì Realtime giữ 0 kết nối
+database; client khác tab web (ví dụ worker Zalo) còn nối thì các kết nối đó vẫn mở.
+
+Thứ tự lúc hiện lại là bắt buộc: lượt làm tươi của kênh huỷ request đang chạy rồi gọi lại, còn lượt focus/online
+của React Query nhập vào request đang chạy. Kênh phải chạy **trước**, nếu không mỗi query tải hai lần.
+
+Ngắt kênh chuông ở tab ẩn không làm mất thông báo hệ thống: thông báo ra màn hình khoá đi bằng Web Push + service
+worker ([sw.js](../../public/sw.js)), không qua kênh này; tin đẩy tới cũng làm mới chuông ngay cả ở tab ẩn
+([serviceWorkerBridge.tsx](../../src/lib/push/serviceWorkerBridge.tsx)). Phần dừng lại là số đỏ trên biểu tượng app ở máy chưa
+bật thông báo đẩy; số đó cập nhật khi mở app.
+
+Không áp dụng cho tab đang hiện trên màn hình mà không có người ngồi: trình duyệt vẫn báo tab đó là đang xem.
 
 ---
 
@@ -203,7 +235,6 @@ trên `realtime.messages` so chuỗi topic) — ngoài phạm vi đợt 21/10.
 | `["cash-handovers"]`, Zalo accounts | 5 phút (từ 60 s) | hub/kênh Zalo đã phủ + bắt kịp; poll chỉ là lưới an toàn |
 | Zalo worker status | 60 s | nhịp tim worker, không có realtime |
 | Network Center hạm đội + toà đang chọn | 60 s, **chỉ khi tab hiện** | nhãn độ tươi ("x giây trước", tuổi backup) tính lúc map trong queryFn; bỏ nghe nhịp tim thì nhãn đứng yên tới ~30 phút (RT-CLIENT-6) |
-| Business Performance (pnl, snapshot, occupancy…) | theo hook | báo cáo; Sidebar **không** poll `organizations` (chỉ là cờ menu) — chỉ hub (bảng `buildings`) hoặc `catchUp` làm tươi; được cấp quyền giữa phiên thì mục menu hiện ở lượt bắt kịp kế hoặc F5 (RT-CLIENT-7) |
 | Quay số công khai | 1,2–10 s; **quay xong/đã đóng giãn 30 s (màn chiếu) / 60 s (người xem), cả hai chỉ khi tab hiện**; dừng hẳn khi `closed` liên tục quá 6 giờ; bấm "Quay lại" trên màn chiếu hỏi server trước, không diễn lại kết quả đã bị huỷ | link công khai, không realtime; "Huỷ kết quả và mở lại" phải tới được màn chiếu (RT-CLIENT-2) |
 
 Báo cáo nặng: `financial-analysis`, `settlement-report`, `monthly-building-profit` đã nằm trong descriptor
@@ -219,8 +250,8 @@ tốn vài lượt chứ không theo từng dòng.
 |---|---|---|
 | Tiền: `invoices`, `income_expenses`, `income_expense_items`, `income_expense_supplements`, `payments`, `accounts`, `cash_handovers`, `reservation_deposit_settlements`, `building_fee_accounts`, `building_utility_accounts` | [finance.ts](../../src/hooks/realtime/finance.ts) | màn chi tiết đọc phiếu bằng key riêng: `contract-pending-forfeit`, `contract-termination-info`, `invoice-vouchers`, `cashbook-closing-blockers`, `income-cancel-eligibility`, `ie-related-invoice`, `room-detail-invoices`, `payments-summary` (RT-HUB-5) |
 | Hợp đồng: `contracts`, `contract_terminations`, `contract_transfers` | [contracts.ts](../../src/hooks/realtime/contracts.ts) | `deposit-dashboard` gắn ở `contracts` vì queryFn đọc contracts + terminations; `rooms-with-contracts`, `room-*`, `building-detail-contracts`, `customer-contracts` (RT-HUB-3) |
-| Vận hành: `rooms`, `buildings`, `jobs`, `customers`, `meter_readings`, `meters` | [operations.ts](../../src/hooks/realtime/operations.ts) | `rooms` không còn "chỉ business-performance" — Sơ đồ toà kẹt cả trên máy tự sửa trước 21/10 |
-| Báo cáo `["business-performance",…]` + quyết toán/facts | [index.ts](../../src/hooks/realtime/index.ts) | luật cắt ngang miền; subtype mới `break-even`, `invoice-cohort`, `cash-received`, `category-breakdown` (RT-HUB-11) |
+| Vận hành: `rooms`, `buildings`, `jobs`, `customers`, `meter_readings`, `meters` | [operations.ts](../../src/hooks/realtime/operations.ts) | `rooms` phải mang đủ key của Danh mục căn hộ và Sơ đồ toà — trước 21/10 Sơ đồ toà kẹt cả trên máy tự sửa |
+| Quyết toán/facts | [index.ts](../../src/hooks/realtime/index.ts) | luật cắt ngang miền |
 
 > **Bài học `deposit-dashboard`**: gắn key theo **BẢNG mà queryFn thực đọc**, không theo tên tính năng.
 
@@ -255,7 +286,8 @@ Mutation lo tức thì cho client hiện tại; hub lo cross-client. Mẫu `setQ
    riêng áp sau (§2 — thiếu một bảng là cả kênh im).
 5. Bảng hard delete + cần filter ⇒ cân REPLICA IDENTITY FULL, hoặc chấp nhận DELETE chỉ tới qua bắt kịp.
 6. Bộ gom cho kênh ngoài hub: [burstScheduler.ts](../../src/lib/realtime/burstScheduler.ts) (debounce + trần,
-   tab ẩn giữ cờ, dọn thì nhả việc tồn).
+   tab ẩn giữ cờ, dọn thì nhả việc tồn). Việc nào tải dữ liệu do event thì đi qua `khiDuocXem`; đừng thêm
+   listener `visibilitychange` riêng cho realtime (thứ tự ở §4.1).
 7. Test cross-client kiểm cả tín hiệu invalidate lẫn kết quả refetch đã qua authorization; không dùng việc
    nhận/không nhận event làm bằng chứng phân quyền.
 
@@ -267,7 +299,11 @@ Mutation lo tức thì cho client hiện tại; hub lo cross-client. Mẫu `setQ
    tự làm mới, không nháy "Đang tải", console sạch.
 2. **Bắt kịp**: ngắt mạng A (DevTools offline) ~30 s, sửa ở B, bật lại ⇒ A tự cập nhật sau khi kênh nối lại;
    gián đoạn ≥10 s thì dải "Mất kết nối cập nhật tự động" hiện rồi tự ẩn.
-3. **Tab nền**: ẩn tab Zalo/Network Center, phát sự kiện ở B ⇒ A không refetch cho tới khi hiện lại (một lượt).
-4. Unit test: `useRealtimeDataSync.test.ts` (cụm, tiếng vọng, bắt kịp), `realtimeSubscribeResilient.test.ts`,
+3. **Tab nền**: ẩn tab bất kỳ, phát sự kiện ở B ⇒ A không refetch cho tới khi hiện lại (một lượt). Chrome hãm
+   timer của tab ẩn về mỗi phút một nhịp, nên đếm lệnh ở tab ẩn phải chờ hơn 60 s mới kết luận được.
+4. **Nghỉ**: ẩn tab quá 10 phút ⇒ WebSocket đóng; hiện lại ⇒ nối, tải một lượt, không hiện dải cảnh báo.
+5. Unit test: `useRealtimeDataSync.test.ts` (cụm, tiếng vọng, bắt kịp), `realtimeSubscribeResilient.test.ts`,
+   `realtimeTabNghi.test.ts` (tab ẩn, nghỉ 10 phút, đăng xuất lúc nghỉ),
+   `realtimeTabNghiThuVien.test.ts` (nghỉ rồi hiện lại với supabase-js thật),
    `realtimeBurstScheduler.test.ts`, `useZaloRealtime.test.tsx`, `networkCenterRealtimeSync.test.ts`,
    `RealtimeSyncBanner.feedback.test.tsx`.

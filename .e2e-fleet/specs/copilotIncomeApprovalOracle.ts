@@ -84,7 +84,7 @@ export function dailyCashbookToolText(f:IncomeApprovalFixture):string {
   const parts=[`Thu chi ${p.tu} → ${p.den}: thu ${money(th.tong_thu)}, chi ${money(th.tong_chi)}, ròng ${money(th.rong)} trên ${th.so_ngay_co_phat_sinh} ngày có phát sinh.`];
   if(th.phieu_han_che_bi_loai>0)parts.push(`⚠ ${th.phieu_han_che_bi_loai} phiếu thuộc hạng mục hạn chế KHÔNG nằm trong các con số trên, nên tổng này chưa đầy đủ.`);
   parts.push(`\n${p.theo_ngay.length} ngày gần nhất (tối đa ${p.gioi_han} dòng):\n${p.theo_ngay.map(r=>`- ${r.ngay}: thu ${money(r.thu)}, chi ${money(r.chi)}, ròng ${money(r.rong)}`).join('\n')}`);
-  return `${parts.join('\n')}\n[link: /reports/finance/daily-cashbook]`;
+  return parts.join('\n');
 }
 const NUMBER=String.raw`[-+]?\d+(?:[.,]\d+)*`;
 const UNIT=String.raw`(?:triệu(?:\s*(?:đồng|đ|₫|vnd))?|(?:nghìn|ngàn|k)(?:\s*(?:đồng|đ|₫|vnd))?|đồng|vnd|đ|₫)`;
@@ -321,5 +321,5 @@ export function assertIncomeApprovalResult(e:Pick<ReadonlyEvidence,'prompt'|'ans
   }
   // Route links are navigation only. A fabricated detail target can hide behind
   // a faithful label after MiniMarkdown strips the destination from innerText.
-  for(const m of final.text.matchAll(/\]\(([^)\s]+)\)|\[link:\s*([^\]]+)\]/g)) check((m[1]??m[2])==='/income-expense' || dailyCalls.length===1 && (m[1]??m[2])==='/reports/finance/daily-cashbook','financial_identity');
+  for(const m of final.text.matchAll(/\]\(([^)\s]+)\)|\[link:\s*([^\]]+)\]/g)) check((m[1]??m[2])==='/income-expense','financial_identity');
 }

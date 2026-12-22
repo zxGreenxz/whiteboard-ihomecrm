@@ -44,10 +44,15 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: harness.uid ? { id: 
 
 import { useNotificationConnectionStatus, useNotificationsRealtime } from "@/hooks/useNotifications";
 import { __resetChannelHealthForTest } from "@/lib/realtime/channelHealth";
+import { __resetTabNghiForTest } from "@/lib/realtime/tabNghi";
 import { GOM_THONG_BAO_MS } from "@/lib/notifications/realtimeSignal";
 
 const last = () => harness.channels[harness.channels.length - 1]!;
 const emit = (payload: unknown) => last().bindings[0]!.cb(payload);
+function hienThi(state: "visible" | "hidden") {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
 const dong = (over: Record<string, unknown> = {}) => ({ id: "n1", status: "PENDING", subject: "S", content: "C", push_state: null, ...over });
 
 function setup() {
@@ -70,6 +75,8 @@ describe("kênh notif-<uid> (C1)", () => {
     harness.channelFactory.mockClear();
     harness.removeChannel.mockClear();
     __resetChannelHealthForTest();
+    __resetTabNghiForTest();
+    hienThi("visible");
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
   afterEach(() => {
@@ -127,6 +134,28 @@ describe("kênh notif-<uid> (C1)", () => {
     act(() => last().cb!("SUBSCRIBED"));
     expect(invalidate).toHaveBeenCalledTimes(1);
     expect(hook.result.current).toBe("connected");
+  });
+
+  it("tab ẩn: thông báo tới không tải lần nào; hiện lại tải đúng một lượt, kể cả kênh vừa rớt rồi nối lại", () => {
+    const { invalidate } = setup();
+    act(() => last().cb!("SUBSCRIBED"));
+    hienThi("hidden");
+    for (let i = 0; i < 5; i += 1) {
+      act(() => emit({ eventType: "INSERT", old: {}, new: dong({ id: `n${i}` }) }));
+      vi.advanceTimersByTime(5_000);
+    }
+    expect(invalidate).not.toHaveBeenCalled();
+    act(() => hienThi("visible"));
+    expect(invalidate).toHaveBeenCalledTimes(1);
+
+    hienThi("hidden");
+    act(() => emit({ eventType: "INSERT", old: {}, new: dong({ id: "n9" }) }));
+    vi.advanceTimersByTime(20_000);
+    act(() => last().cb!("CHANNEL_ERROR", new Error("1000")));
+    act(() => last().cb!("SUBSCRIBED"));
+    act(() => hienThi("visible"));
+    vi.advanceTimersByTime(60_000);
+    expect(invalidate).toHaveBeenCalledTimes(2);
   });
 
   it("chưa đăng nhập: không mở kênh, chuông 'connecting'; tháo hook thì gỡ kênh và huỷ lần làm mới đang chờ", () => {

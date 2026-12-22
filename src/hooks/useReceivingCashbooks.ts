@@ -253,7 +253,6 @@ export function useChangeCollectionTenderMethod() {
         [
           ["income-expenses"], ["voucher-with-batch"], ["income-expense-revisions"], ["ie-history"],
           ["invoices"], ["invoice"], ["payments"], ["invoice-payments"], ["accounts-with-balance"],
-          ["cash-book"], ["cash-book-summary"],
         ].map((queryKey) => client.invalidateQueries({ queryKey })),
       );
       // Máy chủ trả kết quả của lần gửi trước (cùng mã): không biết lần đó đổi sang đâu, không nói như vừa đổi xong.

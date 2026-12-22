@@ -1,4 +1,4 @@
-// Điều phối trang "Báo chi nhanh": tin nhắn/ảnh ⇒ thẻ nháp ⇒ AI bổ sung ⇒ lưu.
+// Điều phối ô ghi nhanh trong Ví cá nhân: tin nhắn/ảnh ⇒ thẻ nháp ⇒ AI bổ sung ⇒ lưu.
 //
 //   Chữ  — bộ đọc máy dựng thẻ NGAY; thẻ nào còn mơ hồ mới gọi AI, mỗi thẻ một lượt bằng chính đoạn câu
 //          của nó (thẻ gom theo toà/phòng nên không đắp được một kết quả AI cho cả tin). AI về muộn chỉ
@@ -77,6 +77,11 @@ const EMPTY_AI: AiResult = {
 const NOTHING_FOUND = "Chưa thấy khoản chi nào trong câu này. Thử: “sơn 300k” hoặc “102LVT bóng đèn 60k”.";
 const BUILDING_HINT = "Câu có nhắc toà nhà. Nếu là chi của công ty, chuyển sang “Công ty” rồi gửi lại.";
 const AI_STOPPED = "AI lỗi liên tục nên tạm nhập tay trong phiên này. Tải lại trang để thử AI lại.";
+/** Ghi trên từng tin chữ (có nút riêng), nên câu phải còn đúng cả khi sau đó AI bật lại hoặc tắt hẳn. */
+const AI_SKIPPED_TEXT = "AI vừa lỗi liên tục nên chưa đọc câu này. Thử lại hoặc nhập tay.";
+/** Giữ lời nhắc chọn nhầm nơi ghi khi dòng ghi chú đổi theo kết quả AI. */
+const keepHint = (previous: string | null, next: string | null): string | null =>
+  [previous?.startsWith(BUILDING_HINT) ? BUILDING_HINT : null, next].filter(Boolean).join(" ") || null;
 
 export interface FeedMessage {
   id: string;
@@ -191,8 +196,6 @@ export function useQuickEntryFeed(opts: {
   userId: string | null;
   today: string;
   entrySource?: 'personal_wallet';
-  /** Mô hình người dùng TỰ chọn trên trang (id gửi máy chủ); vắng ⇒ máy chủ dùng chuỗi vận hành đặt. */
-  models?: { stt?: string; read?: string };
 }) {
   const { refs, userId, today } = opts;
   const orgId = refs.orgId;
@@ -202,9 +205,6 @@ export function useQuickEntryFeed(opts: {
   if (aiScope.current.scope !== scope) aiScope.current = { scope, epoch: aiScope.current.epoch + 1 };
   const aiEpoch = aiScope.current.epoch;
   const save = useQuickEntrySave(orgId);
-  // Đọc lựa chọn MỚI NHẤT lúc gọi (đổi ô chọn giữa chừng thì lần gọi kế dùng ngay, không dựng lại hàm).
-  const modelsRef = useRef(opts.models);
-  modelsRef.current = opts.models;
 
   const [feed, setFeed] = useState<Feed>({ scope: null, messages: [], cards: {} });
   const feedRef = useRef(feed);
@@ -474,15 +474,28 @@ export function useQuickEntryFeed(opts: {
         if (both || channel === "voice") offVoice(e);
         return;
       }
+      // Đã tắt hẳn (hết lượt…) thì lỗi tạm về muộn không được đổi thành "ngắt tạm".
+      if (channel === "read" && aiOffRef.current?.retryable === false) return;
       failures.current[channel] += 1;
       if (failures.current[channel] >= MAX_AI_FAILURES) {
-        const off: AiErrorView = { ...e, message: AI_STOPPED };
+        // retryable: tự ngắt vì lỗi tạm thời ⇒ người dùng bấm "Thử AI lại" vẫn được gọi (xem retryAi).
+        const off: AiErrorView = { ...e, message: AI_STOPPED, retryable: true };
         if (channel === "read") offRead(off);
         else offVoice(off);
       }
     },
     [offRead, offVoice, aiEpoch],
   );
+
+  /** AI vừa đọc được ⇒ đếm lại từ đầu và bật lại nếu đang ngắt vì lỗi tạm (kể cả khi thẻ khác lỗi trước nó). */
+  const noteAiRead = () => {
+    if (aiScope.current.epoch !== aiEpoch) return;
+    failures.current.read = 0;
+    if (aiOffRef.current?.retryable) {
+      aiOffRef.current = null;
+      setAiOff(null);
+    }
+  };
 
   const fetchImpl = useCallback(
     (input: string, init: RequestInit) => makeCopilotFetch("quick_entry", newTaskId("qe"), orgId)(input, init),
@@ -538,11 +551,10 @@ export function useQuickEntryFeed(opts: {
         categoryCount: categories.length,
         fetchImpl,
         signal: timeout(AI_TIMEOUT_MS),
-        model: modelsRef.current?.read,
       });
       // Thu hẹp bằng `in`: tsconfig.app.json không bật strictNullChecks nên `r.ok` không thu hẹp được.
       if ("error" in r) noteAiError(r.error, "read");
-      else if (aiScope.current.epoch === aiEpoch) failures.current.read = 0;
+      else noteAiRead();
       return r;
     } catch {
       const error = classifyAiError({ status: 0, code: null });
@@ -561,10 +573,9 @@ export function useQuickEntryFeed(opts: {
         lineCount: lines.length,
         fetchImpl,
         signal: timeout(AI_TIMEOUT_MS),
-        model: modelsRef.current?.read,
       });
       if ("error" in r) noteAiError(r.error, "read");
-      else if (aiScope.current.epoch === aiEpoch) failures.current.read = 0;
+      else noteAiRead();
       return r;
     } catch {
       const error = classifyAiError({ status: 0, code: null });
@@ -590,7 +601,11 @@ export function useQuickEntryFeed(opts: {
       previewUrl: null,
       personalDone: 0,
     }));
-    const targets = aiOffRef.current ? [] : states.filter(needsAi);
+    const wanted = states.filter(needsAi);
+    const off = aiOffRef.current;
+    const targets = off ? [] : wanted;
+    // AI đang ngắt mà câu này cần AI ⇒ nói rõ, đừng để người dùng tưởng AI đã đọc.
+    const offNote = off && wanted.length > 0 ? (off.retryable ? AI_SKIPPED_TEXT : off.message) : null;
     addEntry(
       {
         id: messageId,
@@ -599,8 +614,8 @@ export function useQuickEntryFeed(opts: {
         previewUrl: null,
         cardIds: cards.map((c) => c.id),
         reading: targets.length > 0,
-        note: states.length === 0 ? NOTHING_FOUND : mentionsBuilding ? BUILDING_HINT : null,
-        aiRetry: false,
+        note: states.length === 0 ? NOTHING_FOUND : keepHint(mentionsBuilding ? BUILDING_HINT : null, offNote),
+        aiRetry: !!offNote && off?.retryable === true,
       },
       cards,
     );
@@ -652,7 +667,7 @@ export function useQuickEntryFeed(opts: {
     patchMessage(messageId, (m) => ({
       ...m,
       reading: false,
-      note: error ? error.message : m.note,
+      note: error ? keepHint(m.note, error.message) : m.note,
       aiRetry: !!error && error.retryable,
     }));
   };
@@ -660,13 +675,17 @@ export function useQuickEntryFeed(opts: {
   /** Nút "Thử AI lại" của tin chữ: chỉ đọc lại thẻ còn sửa được và còn chỗ cho AI giúp. */
   const retryAi = async (messageId: string): Promise<void> => {
     const message = feedRef.current.messages.find((m) => m.id === messageId);
-    if (!message || message.kind !== "text" || message.reading || aiOffRef.current) return;
+    // Tắt hẳn (hết lượt, không quyền, máy chủ tắt) thì gọi lại cũng vô ích.
+    if (!message || message.kind !== "text" || message.reading || aiOffRef.current?.retryable === false) return;
     const targets = message.cardIds
       .map((id) => feedRef.current.cards[id])
       .filter((c): c is FeedCard => !!c && editable(c) && needsAi(c.state))
       .map((c) => c.state);
-    patchMessage(messageId, (m) => ({ ...m, note: null, aiRetry: false, reading: targets.length > 0 }));
+    patchMessage(messageId, (m) => ({ ...m, note: keepHint(m.note, null), aiRetry: false, reading: targets.length > 0 }));
     if (targets.length === 0) return;
+    // Mở lại cho lượt này nhưng giữ số lần lỗi: đọc được thì đếm về 0, lỗi thêm một lần là ngắt lại ngay.
+    aiOffRef.current = null;
+    setAiOff(null);
     await enrichCards(messageId, ctxFor(targets[0].draft.mode), targets);
   };
 
@@ -844,7 +863,7 @@ export function useQuickEntryFeed(opts: {
   };
 
   const transcribe = async (audio: RecordedAudio): Promise<TranscribeResult> => {
-    const r = await transcribeAudio({ audio, fetchImpl, signal: timeout(STT_TIMEOUT_MS), model: modelsRef.current?.stt });
+    const r = await transcribeAudio({ audio, fetchImpl, signal: timeout(STT_TIMEOUT_MS) });
     if ("error" in r) noteAiError(r.error, "voice");
     else if (aiScope.current.epoch === aiEpoch) failures.current.voice = 0;
     return r;

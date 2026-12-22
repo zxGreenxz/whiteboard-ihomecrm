@@ -109,7 +109,6 @@ import {
   useUpdateInvoice,
 } from "../useInvoices";
 import { useCreateJob } from "../useJobs";
-import { useCreateLead } from "../useLeads";
 import { useBulkCreateMeterReadings } from "../useMeterReadings";
 import { useCreateMeter } from "../useMeters";
 import { useCreateMaterial } from "../useMaterials";
@@ -269,11 +268,6 @@ describe("hook tạo một dòng", () => {
   it("useCreateJob → jobs (kể cả khi building_id null — không có cha để suy)", async () => {
     await run(useCreateJob, { title: "Sửa vòi nước", building_id: null });
     expectOrg("jobs");
-  });
-
-  it("useCreateLead → leads", async () => {
-    await run(useCreateLead, { full_name: "Khách hẹn", phone: "0900000002" });
-    expectOrg("leads");
   });
 
   it("useCreateMeter → meters", async () => {

@@ -20,7 +20,6 @@ const routeParentGroups: Record<string, { label: string; path?: string }[]> = {
   '/assets': [{ label: 'Danh mục dữ liệu' }],
 
   // Khách hàng
-  '/leads': [{ label: 'Khách hàng' }],
   '/deposits': [{ label: 'Khách hàng' }],
   '/contracts': [{ label: 'Khách hàng' }],
   '/customers': [{ label: 'Khách hàng' }],
@@ -32,7 +31,6 @@ const routeParentGroups: Record<string, { label: string; path?: string }[]> = {
   '/invoices': [{ label: 'Tài chính' }],
   '/income-expense': [{ label: 'Tài chính' }],
   '/payments': [{ label: 'Tài chính' }],
-  '/chi-tieu': [{ label: 'Tài chính' }],
 };
 
 /**

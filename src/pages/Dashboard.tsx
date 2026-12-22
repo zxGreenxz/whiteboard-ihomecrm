@@ -224,7 +224,7 @@ const Dashboard = () => {
           </Card>
         </div>
 
-        {/* Operations summary — Resident-style 3 widgets */}
+        {/* Operations summary — Resident-style 2 widgets */}
         </QueryRegion>
         <OperationsSummary buildingId={buildingId} />
 

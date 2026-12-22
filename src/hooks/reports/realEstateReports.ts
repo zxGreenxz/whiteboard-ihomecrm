@@ -4,10 +4,9 @@ import { useOrganization } from "@/contexts/OrganizationContext";
 import type { Database } from "@/integrations/supabase/types";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
-import { fetchAllRows } from "@/lib/supabaseFetchAll";
+import { demTrangDau, fetchAllRows } from "@/lib/supabaseFetchAll";
 import {
   buildVacantRoomNotes,
-  roomNoteLookups,
   type RoomNoteContractRow,
   type RoomNoteInvoiceRow,
   type RoomNoteRoomRow,
@@ -132,13 +131,22 @@ export function useVacantRoomsReport(
 const embeddedName = (b: any): string =>
   (Array.isArray(b) ? b[0]?.name : b?.name) ?? "";
 
-/** Dòng `rooms` mà bộ dò phòng trống đọc. */
+/** Hợp đồng của phòng kèm thanh lý và hoá đơn kỳ đang xem (quan hệ nhúng). */
+interface NoteContractRow extends RoomNoteContractRow {
+  /** Một hợp đồng chỉ có một bản ghi thanh lý (idx_terminations_unique_contract) ⇒ PostgREST trả object. */
+  contract_terminations: RoomNoteTerminationRow | RoomNoteTerminationRow[] | null;
+  invoices: RoomNoteInvoiceRow[];
+}
+
+/** Dòng `rooms` mà bộ dò phòng trống đọc, kèm mọi thứ cần để dựng ghi chú. */
 interface NoteRoomRow {
   id: string;
   name: string | null;
   status: string | null;
   building_id: string;
   buildings: unknown;
+  contracts: NoteContractRow[];
+  contract_transfers: RoomNoteTransferRow[];
 }
 
 export interface VacantRoomNotesOptions {
@@ -150,12 +158,13 @@ export interface VacantRoomNotesOptions {
   includeEndedContracts?: boolean;
 }
 
-/** Danh sách id dài chia nhỏ cho `.in(...)` — URL GET quá dài thì PostgREST trả 400. */
-const chunkIds = (ids: readonly string[], size = 100): string[][] => {
-  const out: string[][] = [];
-  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
-  return out;
+/** Quan hệ nhúng một-nhiều luôn là mảng; thiếu nghĩa là đọc hỏng, không phải "không có dòng nào". */
+const requireRows = <T,>(rows: T[] | null | undefined, what: string): T[] => {
+  if (!Array.isArray(rows)) throw new Error(`Không tải đủ ${what}.`);
+  return rows;
 };
+
+const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
  * Danh sách phòng TRỐNG (theo ảnh chụp CUỐI tháng) của các toà đã chọn, kèm lý do
@@ -163,9 +172,10 @@ const chunkIds = (ids: readonly string[], size = 100): string[][] => {
  * Phân bổ lợi nhuận.
  *
  * LUẬT nằm ở hàm thuần buildVacantRoomNotes (src/lib/vacantRoomNotes.ts) — dùng chung với Quyết toán vận
- * hành (link chủ nhà lấy dữ liệu thô qua RPC). Hook này chỉ ĐỌC BẢNG: phòng, HĐ, rồi đúng phần cần (hoá đơn
- * kỳ, thanh lý của các HĐ cần, chuyển phòng của các phòng trống) theo roomNoteLookups. Đọc rooms/contracts/
- * invoices bằng fetchAllRows + order('id') — không cắt ngầm ở trần 1000 dòng của PostgREST (F57).
+ * hành (link chủ nhà lấy dữ liệu thô qua RPC). Hook này chỉ ĐỌC BẢNG, bằng MỘT lệnh: phòng kèm HĐ, thanh lý,
+ * hoá đơn kỳ và chuyển phòng nhúng sẵn (22/12/2026: trước đó là 5 bước nối đuôi, 7 lệnh mỗi lần mở báo cáo).
+ * Hàm thuần tự lọc phần dư. Phân trang theo phòng bằng fetchAllRows + order('id') — không cắt ngầm ở trần 1000
+ * dòng của PostgREST (F57); trần đó không áp cho dòng nhúng.
  *
  * @param monthEndDate ngày cuối tháng 'YYYY-MM-DD'.
  */
@@ -184,77 +194,39 @@ export function useVacantRoomNotes(
     queryFn: async (): Promise<Map<string, VacantRoomNote>> => {
       const ym = monthEndDate.slice(0, 7);
 
-      // 1) Phòng trong các toà đã chọn (bỏ phòng đã xoá). Phân trang + order ổn định.
+      // Hoá đơn kỳ nhúng dưới HỢP ĐỒNG nên khớp theo contract_id: HĐ đổi phòng tại chỗ vẫn khớp, không lệch toà.
       const roomList = await fetchAllRows<NoteRoomRow>((from, to) => {
         let q = supabase
           .from("rooms")
-          .select("id, name, status, building_id, buildings(id, name)")
-          .is("deleted_at", null);
+          .select(`
+            id, name, status, building_id, buildings(id, name),
+            contracts!contracts_room_id_fkey(
+              id, room_id, status, start_date, start_billing_date, end_date, actual_end_date, contract_number,
+              contract_terminations(contract_id, termination_type, termination_date, actual_move_out_date, status),
+              invoices(id, contract_id, status, kind, total_amount, paid_amount, remaining_amount, is_overdue)
+            ),
+            contract_transfers!contract_transfers_old_room_id_fkey(old_room_id, transfer_type, transfer_date, status)
+          `, demTrangDau(from))
+          .is("deleted_at", null)
+          .is("contracts.deleted_at", null)
+          .eq("contracts.invoices.billing_month", ym)
+          .is("contracts.invoices.deleted_at", null)
+          .neq("contracts.invoices.status", "CANCELLED")
+          .in("contract_transfers.status", ["APPROVED", "COMPLETED"]);
         if (buildingIds.length) q = q.in("building_id", buildingIds);
         return q.order("id", { ascending: true }).range(from, to);
-      }, { label: "vacant-room-notes:rooms" });
+      }, { label: "vacant-room-notes" });
       if (!roomList) throw new Error("Không tải đủ danh sách phòng.");
       if (roomList.length === 0) return new Map();
       const rooms: RoomNoteRoomRow[] = roomList.map((r) => ({
         id: r.id, name: r.name, status: r.status, building_id: r.building_id, building_name: embeddedName(r.buildings),
       }));
-      const roomIds = rooms.map((r) => r.id);
-
-      // 2) HĐ của các phòng (mọi status). ALL toà: KHÔNG .in(room_id, [hàng trăm id]) — URL quá dài sẽ 400;
-      // lấy toàn bộ HĐ trong scope RLS rồi hàm thuần tự khớp theo phòng.
-      const contractList = await fetchAllRows<RoomNoteContractRow>((from, to) => {
-        let q = supabase
-          .from("contracts")
-          .select("id, room_id, status, start_date, start_billing_date, end_date, actual_end_date, contract_number")
-          .is("deleted_at", null);
-        if (buildingIds.length) q = q.in("room_id", roomIds);
-        return q.order("id", { ascending: true }).range(from, to);
-      }, { label: "vacant-room-notes:contracts" });
-      if (!contractList) throw new Error("Không tải đủ danh sách hợp đồng.");
-
-      const can = roomNoteLookups(rooms, contractList, monthEndDate, includeEnded);
-
-      // 3) Hoá đơn kỳ này (chưa huỷ, chưa xoá) — khớp theo contract_id. Không lọc theo toà: một trang/tháng là
-      //    đủ và tránh lệch toà khi HĐ đổi phòng.
-      let invoices: RoomNoteInvoiceRow[] = [];
-      if (can.needInvoices) {
-        const invoiceList = await fetchAllRows<RoomNoteInvoiceRow>((from, to) =>
-          supabase
-            .from("invoices")
-            .select("id, contract_id, status, kind, total_amount, paid_amount, remaining_amount, is_overdue")
-            .eq("billing_month", ym)
-            .is("deleted_at", null)
-            .neq("status", "CANCELLED")
-            .order("id", { ascending: true })
-            .range(from, to),
-        { label: "vacant-room-notes:invoices" });
-        if (!invoiceList) throw new Error("Không tải đủ hoá đơn kỳ này.");
-        invoices = invoiceList;
-      }
-
-      // 4) Bản ghi thanh lý của các HĐ cần (lý do trống + F46).
-      const terminations: RoomNoteTerminationRow[] = [];
-      for (const ids of chunkIds(can.terminationContractIds)) {
-        const { data, error: termError } = await supabase
-          .from("contract_terminations")
-          .select("contract_id, termination_type, termination_date, actual_move_out_date, status")
-          .in("contract_id", ids);
-        if (termError) throw termError;
-        if (!Array.isArray(data)) throw new Error("Không tải đủ bản ghi thanh lý.");
-        terminations.push(...(data as RoomNoteTerminationRow[]));
-      }
-
-      // 5) Chuyển phòng có old_room_id = phòng trống (đã duyệt) — chỉ khi CÓ phòng trống.
-      let transfers: RoomNoteTransferRow[] = [];
-      if (can.transferRoomIds.length > 0) {
-        const { data: transfersData, error: transfersError } = await supabase
-          .from("contract_transfers")
-          .select("old_room_id, transfer_type, transfer_date, status")
-          .in("old_room_id", can.transferRoomIds)
-          .in("status", ["APPROVED", "COMPLETED"]);
-        if (transfersError) throw transfersError;
-        transfers = (transfersData ?? []) as RoomNoteTransferRow[];
-      }
+      // Xếp lại theo id trên toàn danh sách: thứ tự ghi chú không phụ thuộc cách nhúng theo phòng.
+      const contractRows = roomList.flatMap((r) => requireRows(r.contracts, "danh sách hợp đồng")).sort(byId);
+      const contractList: RoomNoteContractRow[] = contractRows;
+      const invoices = contractRows.flatMap((c) => requireRows(c.invoices, "hoá đơn kỳ này")).sort(byId);
+      const terminations = contractRows.flatMap((c) => c.contract_terminations ?? []);
+      const transfers = roomList.flatMap((r) => requireRows(r.contract_transfers, "lịch sử chuyển phòng"));
 
       return buildVacantRoomNotes({ rooms, contracts: contractList, invoices, terminations, transfers }, monthEndDate, includeEnded);
     },

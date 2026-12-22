@@ -10,6 +10,11 @@ const state = vi.hoisted(() => ({
   read: vi.fn(), adopt: vi.fn(), write: vi.fn(), list: vi.fn(), books: vi.fn(),
   batchRead: vi.fn(), membershipRead: vi.fn(),
 }));
+vi.mock('@tanstack/react-query', async original => {
+  const mod = await original<typeof import('@tanstack/react-query')>();
+  const client = new mod.QueryClient();
+  return { ...mod, useQueryClient: () => client };
+});
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('@/hooks/useCommissionManager', () => ({ useCommissionManagerOptions: () => ({ data: [] }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: state.org }) }));

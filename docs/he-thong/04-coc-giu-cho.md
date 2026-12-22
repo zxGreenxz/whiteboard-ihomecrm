@@ -54,7 +54,7 @@ Ví dụ: cọc 3.000.000đ, giữ 2.000.000đ, hoàn sau 1.000.000đ → cọc 
 
 Mục đích gốc: ghi nhận một lần khách **đặt cọc giữ căn hộ** trước khi ký HĐ (hoặc flow cũ chuyển cọc → HĐ).
 
-> **Trạng thái 2026-07 (commit 09b5754, 2026-06-21)**: bảng **0 dòng, không UI nào còn ghi vào**. Dialog "Tạo đặt cọc" đã viết lại sang `income_expenses` (§5.4); `EditDepositDialog.tsx` và `ConvertToContractDialog.tsx` thành **dead code** (đã xóa khỏi repo 02/09/2026). Đường ghi duy nhất còn sót là [ConvertLeadDialog.tsx](src/components/leads/ConvertLeadDialog.tsx) (Lead → Đặt cọc) — nhưng chính nó **fail hoàn toàn** vì bug `hold_until_date` (xem §5.4). Đường đọc còn sót: báo cáo `/reports/finance/deposits` (§5.6), Dashboard `OperationsSummary`/`DashboardMobilePage` (`useDeposits` — đếm phiếu `PENDING/CONFIRMED`, luôn 0), và predicate `recompute_room_reservation` (§4.11) vẫn OR thêm nhánh `deposits` DB-side. Mô tả cột dưới đây giữ lại để tra cứu legacy.
+> **Trạng thái 2026-07 (commit 09b5754, 2026-06-21)**: bảng **0 dòng, không UI nào còn ghi vào**. Dialog "Tạo đặt cọc" đã viết lại sang `income_expenses` (§5.4); `EditDepositDialog.tsx` và `ConvertToContractDialog.tsx` thành **dead code** (đã xóa khỏi repo 02/09/2026). Luồng Khách hẹn → Đặt cọc cũng gỡ theo trang Khách hẹn (22/12/2026). Đường đọc còn sót: báo cáo `/reports/finance/deposits` (§5.6), Dashboard `OperationsSummary`/`DashboardMobilePage` (`useDeposits` — đếm phiếu `PENDING/CONFIRMED`, luôn 0), và predicate `recompute_room_reservation` (§4.11) vẫn OR thêm nhánh `deposits` DB-side. Mô tả cột dưới đây giữ lại để tra cứu legacy.
 
 Cột chủ chốt:
 
@@ -63,7 +63,7 @@ Cột chủ chốt:
 | `code` | Mã phiếu `DCxxxxxx` tự sinh (sequence `deposits_code_seq`), unique. Trùng style mã đặt chỗ phía Resident. |
 | `amount` | Số tiền cọc giữ chỗ (NOT NULL). |
 | `deposit_date` | Ngày đặt cọc (NOT NULL, default `CURRENT_DATE`). |
-| `hold_until` | Giữ căn hộ đến ngày nào (date). **Lưu ý bug**: form FE dùng key `hold_until_date` (xem §5.4). |
+| `hold_until` | Giữ căn hộ đến ngày nào (date). |
 | `status` | enum `deposit_status` (default `PENDING`). **KHÔNG** phải nguồn sự thật đủ/thiếu cọc. |
 | `room_id` | Căn hộ được giữ (FK→`rooms`). Nullable. |
 | `contract_id` | HĐ mà phiếu này được chuyển thành (FK→`contracts`). Được set khi flow Cọc→HĐ flip `CONVERTED` (ContractFormDialog, sau khi HĐ tạo thành công — §5.4). |
@@ -77,7 +77,7 @@ Enum dùng: **`deposit_status`** = `PENDING, CONFIRMED, CONVERTED, REFUNDED, FOR
 
 Quan hệ FK:
 - **Đi ra**: `contract_id → contracts`, `room_id → rooms`, `tenant_id → tenants`.
-- **Được tham chiếu**: `leads.deposit_id → deposits.id` — **FK mồ côi**: cột + FK tồn tại trong DB nhưng **không code nào ghi nó**. [ConvertLeadDialog.tsx](src/components/leads/ConvertLeadDialog.tsx) tạo deposit rồi gọi `useConvertLeadToDeposit` ([useLeads.ts](src/hooks/useLeads.ts)) — hook này chỉ update `leads.status='CONVERTED'`, không set `deposit_id`.
+- **Được tham chiếu**: `leads.deposit_id → deposits.id` — **FK mồ côi**: cột + FK tồn tại trong DB nhưng **không code web nào ghi nó** (trang Khách hẹn đã gỡ 22/12/2026).
 
 ### 2.2. Bảng `excess_amounts` — Tiền thừa / credit theo HĐ
 
@@ -519,6 +519,6 @@ Giữ thành công thì phòng không được chào như phòng chưa ai giữ.
 | `rooms.status` = `RESERVED` | **Ra** | Cọc giữ chỗ chưa link HĐ tự khoá/nhả phòng qua `recompute_room_reservation` (§4.11) → lan sang Danh mục căn hộ, Dashboard, Sơ đồ toà nhà, trang công khai `/r/:token`. |
 | `invoices` (item OTHER "Tiền cọc" hoá đơn tháng đầu) + RPC `get_invoice_statistics_v2` / `get_deposit_breakdown_v2` | **Ra** | Cọc còn thiếu gộp vào hoá đơn tháng đầu qua `firstInvoiceBuilder`, tách hạng mục cọc khi thu (§4.13); KPI `deposit_collected` = Σ item cọc (§4.14). Source nợ cũ `type='deposit'` chỉ còn trên hoá đơn legacy. |
 | `payments` method `'CT'` | **Ra** | Duyệt cặp phiếu bỏ cọc → trigger `trg_forfeit_settle_on_approve` insert payment Cấn trừ tất toán hoá đơn thanh lý (§4.18). |
-| `leads` (ConvertLeadDialog) | **Vào** | Lead "Chuyển sang Đặt cọc" theo thiết kế tạo phiếu giữ chỗ `PENDING` trên bảng `deposits` legacy — hiện **fail hoàn toàn** vì bug `hold_until_date` (§5.4). FK `leads.deposit_id → deposits.id` là FK mồ côi — code chỉ update `leads.status='CONVERTED'`, không bao giờ ghi `deposit_id` (§2.1). |
+| `leads` | **Vào** | Trang Khách hẹn và luồng «Chuyển sang Đặt cọc» đã gỡ khỏi web 22/12/2026. Bảng còn giữ vì `app_private.write_deposit_income_v1` vẫn đọc; FK `leads.deposit_id → deposits.id` là FK mồ côi (§2.1). |
 | `notifications` (`type='DEPOSIT_SHORTFALL'`) | **Ra** | notificationScheduler nhắc bổ sung cọc theo `deposit_topup_due_date`. |
 | `ContractFormDialog` (domain 05) | **Ra** | Tab Phiếu giữ chỗ mở form HĐ với `prefill` toà/phòng (KHÔNG depositId); phiếu cọc mồ côi tự gắn vào HĐ qua trigger §4.4; khu "Đã đặt cọc" từng-dòng tạo phiếu thu cọc vào sổ thật (§4.12). |
