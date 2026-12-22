@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-22T23:05:45.897Z",
+  "generatedAt": "2026-12-22T23:28:35.644Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1084,
-    "unknown": 84,
+    "unknown": 86,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15955,6 +15955,34 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-22T16:46:34.970Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222154928_zalo_luu_tin_den_mot_lenh.sql",
+      "version": "20261222154928",
+      "name": "zalo_luu_tin_den_mot_lenh",
+      "scheme": "timestamp14",
+      "sha256": "197f03819c9b240ca9b51f267b2e064b5bb5bd628b5315fc139aa765d34ea395",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.zalo_worker_ingest_message_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql",
+      "version": "20261222155125",
+      "name": "zalo_goi_worker_khi_co_viec",
+      "scheme": "timestamp14",
+      "sha256": "7d5bbbcac7ff54a58ee14ae60d95d5717f32d0106b02ec6bfda506283af19c54",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.zalo_goi_worker_v1",
+        "function:public.zalo_worker_heartbeat_v1",
+        "trigger:public.zalo_send_queue.zz_zalo_goi_worker_ins",
+        "trigger:public.zalo_send_queue.zz_zalo_goi_worker_upd",
+        "trigger:public.zalo_accounts.zz_zalo_goi_worker_them_xoa"
       ]
     },
     {
