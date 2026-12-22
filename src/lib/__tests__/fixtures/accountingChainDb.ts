@@ -1,0 +1,261 @@
+// DB nhúng PGlite giống production cho các test kế toán CHẠY THẬT (accountingChainBehaviorMigration.test.ts).
+//
+// Dựng: supabase/baseline (chụp tới 20260806013156) → phát lại MỌI migration sau mốc theo thứ tự tên. Thân hàm vì thế
+// luôn là định nghĩa cuối cùng, kể cả bản vá bằng khối DO; không chép tay, không trích từng file.
+// Đo 22/12/2026: 323 hàm mà các luồng trong test chạm tới và 183 trigger trên 17 bảng tiền trùng md5 production.
+//
+// Migration có bước kiểm dữ liệu thật (đếm dòng, công ty DEMO, pg_cron…) dừng trên DB rỗng. File dừng thì chạy lại từng
+// câu và chỉ bỏ câu hỏng, miễn là không hàm nào bị kẹt ở thân cũ: DDL và khối DO vá thân hàm không được bỏ; hàm tạo hỏng
+// (production từng áp hai migration ngược thứ tự tên) phải được một migration sau tạo lại. Sai một điều là dựng hỏng luôn.
+
+import { readFileSync, readdirSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp';
+import { chonFileForwardLane, docCutoff } from '../../../../scripts/dien-tap-forward-lane.mjs';
+import { splitSqlStatements } from '../../../../scripts/network-center-function-bodies.mjs';
+
+const doc = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+
+const DUOC_BO = /^(DO|LOCK|TRUNCATE|SELECT|INSERT|CREATE EXTENSION)\b/i;
+const VA_THAN_HAM = /\bEXECUTE\s+(\w+\s*;|\w*replace\s*\(|\$\w*\$\s*CREATE)/i;
+const TAO_HAM = /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([\w.]+)/gim;
+
+/**
+ * Quyền trên bảng tiền tại mốc baseline: bản chụp dump --no-acl nên phải áp lại, nguồn ghi ở từng dòng. GRANT/REVOKE của
+ * migration sau mốc tự chạy khi phát lại, nên một migration mới lỡ mở quyền ghi thẳng sẽ lộ ở test.
+ */
+const QUYEN_TAI_MOC = `
+  -- 20260721100000_invoice_collection_v5.sql
+  REVOKE ALL ON public.invoice_payment_collections, public.invoice_payment_tenders, public.invoice_payment_allocations,
+    public.customer_credit_lots, public.customer_credit_applications FROM anon, authenticated, service_role;
+  GRANT SELECT ON public.invoice_payment_collections, public.invoice_payment_tenders, public.invoice_payment_allocations,
+    public.customer_credit_lots, public.customer_credit_applications TO authenticated;
+  -- 20260721135000_customer_credit_application_v1.sql
+  REVOKE INSERT, UPDATE, DELETE ON public.excess_amounts FROM anon, authenticated, service_role;
+  REVOKE ALL ON FUNCTION public.apply_customer_credit_v1(uuid, numeric, uuid, text, text, text),
+    public.reverse_customer_credit_application_v1(uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
+  -- 20260723070000_finance_v2_caller_drain_acl.sql
+  REVOKE INSERT, UPDATE, DELETE ON public.income_expenses, public.income_expense_items FROM anon, authenticated;
+  -- 20260627000001_termination_extra_charges.sql
+  REVOKE ALL ON FUNCTION public.terminate_contract_forfeit_impl(uuid, date, jsonb) FROM PUBLIC, anon, authenticated;
+`;
+
+/** Baseline cắt theo từng mục của pg_dump; bỏ phần nền tảng PGlite không có. */
+function cauBaseline(): string[] {
+  const phan = doc('supabase/baseline/schema.sql').replace(/^\\(un)?restrict .*$/gm, '')
+    .split(/^--\n-- Name: [^\n]+; Type: ([^;]+); Schema: [^\n]*\n--\n/gm);
+  const cau: string[] = [];
+  for (let i = 1; i < phan.length; i += 2) {
+    const [loai, sql] = [phan[i], phan[i + 1]];
+    if (loai === 'EXTENSION' || loai === 'EVENT TRIGGER' || (loai === 'COMMENT' && sql.includes('ON EXTENSION'))) continue;
+    cau.push(sql);
+  }
+  // pg_dump xếp hai hàm này theo tên, còn cột sinh tự động cần natural_sort_key có trước.
+  const viTri = (ten: string) => cau.findIndex((sql) => sql.includes(`CREATE FUNCTION public.${ten}(`));
+  const [goc] = cau.splice(viTri('natural_sort_key'), 1);
+  cau.splice(viTri('room_sort_key'), 0, goc);
+  return cau;
+}
+
+/** `hamHong`: hàm đã tạo hỏng, kèm file; được gỡ khỏi đây khi một migration sau tạo lại được. */
+async function phatLaiMigration(db: PGlite, file: string, hamHong: Map<string, string>) {
+  const chay = async (sql: string) => {
+    await db.exec(sql);
+    for (const [, ham] of sql.matchAll(TAO_HAM)) hamHong.delete(ham);
+  };
+  const sql = doc(`supabase/migrations/${file}`);
+  try {
+    await chay(sql);
+    return;
+  } catch {
+    await db.exec('ROLLBACK').catch(() => undefined);
+  }
+  for (const tho of splitSqlStatements(sql) as string[]) {
+    const cau = tho.replace(/^(?:\s|--[^\n]*(?:\n|$))*/, '');
+    if (!cau || /^(BEGIN|COMMIT)\s*$/i.test(cau)) continue;
+    try {
+      await chay(cau);
+    } catch (loi) {
+      await db.exec('ROLLBACK').catch(() => undefined);
+      const [taoHam] = cau.matchAll(TAO_HAM);
+      if (taoHam) hamHong.set(taoHam[1], file);
+      else if (!DUOC_BO.test(cau) || VA_THAN_HAM.test(cau)) {
+        throw new Error(`${file}: câu không được bỏ mà cũng không chạy được trên DB test (${(loi as Error).message}): ${cau.slice(0, 160)}`);
+      }
+    }
+  }
+}
+
+async function dungSchema(): Promise<PGlite> {
+  const extensions = { btree_gist, pg_trgm, pgcrypto, uuid_ossp };
+  const db = new PGlite({ extensions });
+  await db.exec(doc('supabase/baseline/platform-shim.sql'));
+  await db.exec(doc('supabase/baseline/roles.sql'));
+  await db.exec(`
+    CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions; CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions;
+    CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public; CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
+    SET client_min_messages = error; SET check_function_bodies = false; SELECT set_config('search_path', '', false);`);
+  const cau = cauBaseline();
+  for (let i = 0; i < cau.length; i += 120) await db.exec(cau.slice(i, i + 120).join('\n'));
+  await db.exec(`SET search_path = "$user", public, extensions; RESET check_function_bodies; ${QUYEN_TAI_MOC}`);
+  const hamHong = new Map<string, string>();
+  for (const file of chonFileForwardLane(readdirSync('supabase/migrations'), docCutoff()) as string[]) await phatLaiMigration(db, file, hamHong);
+  if (hamHong.size) throw new Error(`Hàm tạo hỏng mà không migration nào tạo lại: ${[...hamHong].map(([ham, file]) => `${ham} (${file})`).join(', ')}`);
+  return db;
+}
+
+// ── Dữ liệu gốc: công ty A (chủ, nhân viên có quyền, nhân viên chưa được cấp quyền) và công ty B ──
+
+const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+export const NGUOI = { chu: id(1), nhanVien: id(2), khongQuyen: id(3), chuB: id(4) };
+export const CTY = { a: id(5), b: id(6) };
+export const SO = { tienMat: id(11), nganHang: id(12), noiBo: id(13), tienThoi: id(14), lamTron: id(15), ctyB: id(16) };
+const THANH_VIEN = { chu: id(21), nhanVien: id(22), khongQuyen: id(23), chuB: id(24) };
+const VAI = { chu: id(31), quanLy: id(32), chuB: id(33) };
+const QUYEN = [
+  'buildings.view', 'thu_tien.collect', 'thu_tien.undo', 'contracts.view', 'contracts.create', 'contracts.edit', 'contracts.terminate',
+  'income_expenses.view', 'income_expenses.create', 'income_expenses.edit', 'income_expenses.approve',
+  'excess_amounts.view', 'excess_amounts.edit', 'invoices.view', 'invoices.create', 'invoices.edit', 'invoices.cancel', 'invoices.delete',
+];
+const CO = [
+  'contract.create.v1', 'contract.create.v2', 'customer.credit.apply.v1', 'customer.credit.reverse.v1', 'invoice.collection.v5',
+  'invoice.collection.reverse.v5', 'invoice.create.v1', 'invoice.record_payment.v1', 'invoice.reverse_payment.v1',
+  'income_expense.posting.v2', 'income_expense.read_semantics.v2', 'income_expense.workflow.v2', 'income_expense.create_draft.v1',
+  'cashbook.access.v2',
+];
+const mang = (xs: string[]) => `ARRAY[${xs.map((x) => `'${x}'`).join(',')}]`;
+
+const DU_LIEU_GOC = `
+  CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS
+    $$ SELECT coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
+  CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT (auth.jwt()->>'sub')::uuid $$;
+  CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT auth.jwt()->>'role' $$;
+
+  INSERT INTO auth.users (id, email) SELECT u, 'u' || row_number() OVER () || '@ke-toan.test' FROM unnest(${mang(Object.values(NGUOI))}::uuid[]) u;
+  INSERT INTO public.organizations (id, slug, name, status) VALUES ('${CTY.a}', 'cong-ty-a', 'Công ty A', 'ACTIVE'), ('${CTY.b}', 'cong-ty-b', 'Công ty B', 'ACTIVE');
+  INSERT INTO public.organization_invoice_settings (organization_id, auto_approve_invoice) VALUES ('${CTY.a}', true) ON CONFLICT (organization_id) DO UPDATE SET auto_approve_invoice = true;
+  INSERT INTO public.permission_definitions (key, resource, action, sensitivity, permission_domain, scope_kinds, is_active, scope_match_mode, requires_cashbook_possession, accepted_possession_kinds, required_dimensions)
+    SELECT k, split_part(k, '.', 1), split_part(k, '.', 2), 'MANAGE', 'TENANT', ARRAY['ORGANIZATION','AREA','BUILDING','CASHBOOK'], true, 'ANY_MATCH', false, '{}',
+           CASE WHEN k LIKE 'income_expenses.%' AND k <> 'income_expenses.view' THEN ARRAY['BUILDING'] ELSE '{}'::text[] END
+      FROM unnest(${mang(QUYEN)}) k ON CONFLICT (key) DO NOTHING;
+  INSERT INTO public.organization_memberships (id, organization_id, user_id, member_type, status, activated_at) VALUES
+    ('${THANH_VIEN.chu}', '${CTY.a}', '${NGUOI.chu}', 'OWNER', 'ACTIVE', now()), ('${THANH_VIEN.nhanVien}', '${CTY.a}', '${NGUOI.nhanVien}', 'STAFF', 'ACTIVE', now()),
+    ('${THANH_VIEN.khongQuyen}', '${CTY.a}', '${NGUOI.khongQuyen}', 'STAFF', 'ACTIVE', now()), ('${THANH_VIEN.chuB}', '${CTY.b}', '${NGUOI.chuB}', 'OWNER', 'ACTIVE', now());
+  INSERT INTO public.organization_roles (id, organization_id, name, is_system, system_key, status) VALUES
+    ('${VAI.chu}', '${CTY.a}', 'Chủ sở hữu tổ chức', true, 'TENANT_OWNER', 'ACTIVE'), ('${VAI.quanLy}', '${CTY.a}', 'Quản lý toà', false, NULL, 'ACTIVE'),
+    ('${VAI.chuB}', '${CTY.b}', 'Chủ sở hữu tổ chức', true, 'TENANT_OWNER', 'ACTIVE');
+  INSERT INTO public.role_permissions (organization_id, role_id, permission_key, effect)
+    SELECT r.organization_id, r.id, k, 'ALLOW' FROM public.organization_roles r CROSS JOIN unnest(${mang(QUYEN)}) k;
+  WITH pham_vi AS (INSERT INTO public.authorization_scopes (organization_id, scope_type) VALUES ('${CTY.a}', 'ORGANIZATION'), ('${CTY.b}', 'ORGANIZATION') RETURNING id, organization_id),
+       gan AS (INSERT INTO public.role_bindings (organization_id, membership_id, role_id) VALUES
+         ('${CTY.a}', '${THANH_VIEN.chu}', '${VAI.chu}'), ('${CTY.a}', '${THANH_VIEN.nhanVien}', '${VAI.quanLy}'), ('${CTY.b}', '${THANH_VIEN.chuB}', '${VAI.chuB}') RETURNING id, organization_id)
+    INSERT INTO public.role_binding_scopes (organization_id, role_binding_id, scope_id) SELECT gan.organization_id, gan.id, pham_vi.id FROM gan JOIN pham_vi USING (organization_id);
+
+  INSERT INTO public.accounts (id, user_id, organization_id, name, code, is_virtual, is_default, initial_date) VALUES
+    ('${SO.tienMat}', '${NGUOI.chu}', '${CTY.a}', 'Tiền mặt A', 'TM-A', false, true, '2026-01-01'), ('${SO.nganHang}', '${NGUOI.chu}', '${CTY.a}', 'Ngân hàng A', 'TK-A', false, false, '2026-01-01'),
+    ('${SO.noiBo}', '${NGUOI.chu}', '${CTY.a}', 'Cấn trừ thanh lý (nội bộ)', 'NB-A', true, false, '2026-01-01'), ('${SO.tienThoi}', '${NGUOI.chu}', '${CTY.a}', 'Tiền thối', 'TT-A', true, false, '2026-01-01'),
+    ('${SO.lamTron}', '${NGUOI.chu}', '${CTY.a}', 'Làm tròn tiền thiếu', 'LT-A', true, false, '2026-01-01'), ('${SO.ctyB}', '${NGUOI.chuB}', '${CTY.b}', 'Tiền mặt B', 'TM-B', false, true, '2026-01-01');
+  INSERT INTO public.cashbook_possession_bindings (organization_id, cashbook_id, membership_id, possession_kind)
+    SELECT '${CTY.a}', so, nguoi, 'CUSTODIAN' FROM unnest(${mang([SO.tienMat, SO.nganHang])}::uuid[]) so CROSS JOIN unnest(${mang([THANH_VIEN.chu, THANH_VIEN.nhanVien])}::uuid[]) nguoi;
+  INSERT INTO app_private.personal_cash_books (organization_id, membership_id, account_id) VALUES ('${CTY.a}', '${THANH_VIEN.chu}', '${SO.tienMat}');
+  INSERT INTO public.income_expense_types (user_id, organization_id, name, type, is_default, is_deposit) VALUES
+    ('${NGUOI.chu}', '${CTY.a}', 'Thu tiền hoá đơn', 'income', true, false), ('${NGUOI.chu}', '${CTY.a}', 'Tiền cọc', 'income', false, true), ('${NGUOI.chu}', '${CTY.a}', 'Chi khác', 'expense', true, false);
+
+  -- Cờ kế toán: production đang BẬT hết. Phải có chứng thực trước khi bật, như trên production.
+  INSERT INTO app_private.server_feature_flags (feature_key, domain, risk_class, mode, commit_sha, migration_sha256, maintenance_window_id, approval_reference)
+    SELECT k, 'test', 'MONEY', 'OFF', 'test', 'test', 'test', 'test' FROM unnest(${mang(CO)}) k ON CONFLICT (feature_key) DO NOTHING;
+  INSERT INTO app_private.finance_v2_activation_attestations (feature_key, config_version, gate_snapshot, release_digest)
+    SELECT feature_key, config_version, '{}', 'test' FROM app_private.server_feature_flags WHERE feature_key = ANY (${mang(CO)});
+  UPDATE app_private.server_feature_flags SET mode = 'ON' WHERE feature_key = ANY (${mang(CO)});
+`;
+
+export type LoiDb = { ma: string; loi: string } | null;
+export type HopDong = { hopDong: string; phong: string; toa: string };
+/** Các trường mà test đọc trong câu trả lời của RPC. */
+export interface TraLoi {
+  invoice_id: string; collection_id: string; tenders: { tender_id: string; payment_id: string; voucher_id: string }[];
+  pending_income_voucher_id: string; pending_expense_voucher_id: string; settlement_invoice_id: string; result: { reversal_voucher_id: string };
+}
+/** Một chỗ sửa hỏng: đổi một đoạn trong thân hàm, hoặc chạy một lệnh mở quyền kèm lệnh thu lại. */
+export type SuaHong = { ham: string; cu: string; moi: string } | { lenh: string; hoan: string };
+
+/** Dựng lâu (đo 23/12/2026: 51 giây trên máy đang nghẽn): gọi một lần ở beforeAll với trần thời gian dài. */
+export async function dungDbKeToan() {
+  const db = await dungSchema();
+  await db.exec(DU_LIEU_GOC);
+  let so = 0;
+  const uuid = () => `20000000-0000-4000-8000-${String(++so).padStart(12, '0')}`;
+
+  /** Đọc với quyền chủ database. */
+  const doc_ = async <T = Record<string, unknown>>(sql: string, thamSo: unknown[] = []) => (await db.query<T>(sql, thamSo)).rows;
+
+  /** Chạy câu lệnh như PostgREST: đúng role, đúng claims, mỗi lần gọi một giao dịch riêng được COMMIT. */
+  const nhu = <T = Record<string, unknown>>(nguoi: string, sql: string, thamSo: unknown[] = []) => db.transaction(async (tx) => {
+    await tx.query(`SELECT set_config('request.jwt.claims', $1, true), set_config('role', 'authenticated', true)`, [JSON.stringify({ sub: nguoi, role: 'authenticated' })]);
+    return (await tx.query<T>(sql, thamSo)).rows;
+  });
+
+  return {
+    db,
+    doc: doc_,
+    nhu,
+    khoa: () => `ke-toan-test-${++so}`,
+    /** supabase.rpc(ham, thamSo) của một người dùng. */
+    async rpc<T = TraLoi>(nguoi: string, ham: string, thamSo: Record<string, unknown>): Promise<T> {
+      const ten = Object.keys(thamSo);
+      const [dong] = await nhu<{ kq: T }>(nguoi, `SELECT public.${ham}(${ten.map((t, i) => `${t} => $${i + 1}`).join(', ')}) AS kq`, Object.values(thamSo));
+      return dong.kq;
+    },
+    /** Hợp đồng đang ở, chưa thu đồng nào. Mỗi hợp đồng một toà riêng nên lãi lỗ và khoá tháng của các ca không lẫn nhau. */
+    async hopDong({ coc = 3_000_000, gia = 5_000_000 } = {}): Promise<HopDong> {
+      const [toa, hopDong, phong, khach] = [uuid(), uuid(), uuid(), uuid()];
+      await db.exec(`
+        INSERT INTO public.buildings (id, user_id, organization_id, name, province, district, ward, default_account_id_tt, default_account_id_tk)
+          VALUES ('${toa}', '${NGUOI.chu}', '${CTY.a}', 'Toà ${so}', 'HCM', 'Quận A', 'Phường A', '${SO.tienMat}', '${SO.nganHang}');
+        INSERT INTO public.rooms (id, building_id, name, rent_price, deposit_amount, organization_id) VALUES ('${phong}', '${toa}', 'P${so}', ${gia}, ${coc}, '${CTY.a}');
+        INSERT INTO public.customers (id, user_id, full_name, phone, organization_id) VALUES ('${khach}', '${NGUOI.chu}', 'Khách ${so}', '0900000000', '${CTY.a}');
+        INSERT INTO public.contracts (id, user_id, room_id, status, signed_date, start_date, end_date, rent_price, total_deposit, organization_id)
+          VALUES ('${hopDong}', '${NGUOI.chu}', '${phong}', 'ACTIVE', '2026-09-01', '2026-09-01', '2027-08-31', ${gia}, ${coc}, '${CTY.a}');
+        INSERT INTO public.contract_customers (contract_id, customer_id, is_representative, organization_id) VALUES ('${hopDong}', '${khach}', true, '${CTY.a}');`);
+      return { hopDong, phong, toa };
+    },
+    /** Hoá đơn tháng đã duyệt: `tien` là doanh thu, `coc` là tiền cọc. */
+    async hoaDon(hd: HopDong, { ngay, tien = 5_000_000, coc = 0 }: { ngay: string; tien?: number; coc?: number }) {
+      const hoaDon = uuid();
+      await db.exec(`
+        INSERT INTO public.invoices (id, user_id, contract_id, building_id, room_id, kind, billing_month, issue_date, due_date, status, subtotal, total_amount, organization_id)
+          VALUES ('${hoaDon}', '${NGUOI.chu}', '${hd.hopDong}', '${hd.toa}', '${hd.phong}', 'MONTHLY', '${ngay.slice(0, 7)}', '${ngay}', '${ngay}', 'APPROVED', ${tien + coc}, ${tien + coc}, '${CTY.a}');
+        INSERT INTO public.invoice_items (invoice_id, type, description, unit_price, quantity, amount, organization_id, accounting_class)
+          SELECT '${hoaDon}', loai, ten, tien, 1, tien, '${CTY.a}', lop FROM (VALUES ('RENT'::public.invoice_item_type, 'Tiền phòng', ${tien}, 'REVENUE'), ('OTHER', 'Tiền cọc', ${coc}, 'DEPOSIT')) v(loai, ten, tien, lop) WHERE tien > 0;`);
+      return hoaDon;
+    },
+    /** Mã lỗi và câu báo của một lời gọi; null khi lời gọi chạy được. */
+    loi: (viec: Promise<unknown>): Promise<LoiDb> => viec.then(() => null, (e: { code?: string; message: string }) => ({ ma: e.code ?? '', loi: e.message })),
+    /** Sửa hỏng hàm đang chạy (đoạn `cu` phải có đúng một chỗ) hoặc mở quyền, chạy `viec`, rồi trả lại nguyên như cũ. */
+    async lamHong<T>(sua: SuaHong[], viec: () => Promise<T>): Promise<T> {
+      const hoan: string[] = [];
+      try {
+        for (const s of sua) {
+          if ('lenh' in s) {
+            await db.exec(s.lenh);
+            hoan.unshift(s.hoan);
+            continue;
+          }
+          const [{ than }] = await doc_<{ than: string }>('SELECT pg_get_functiondef($1::regproc) AS than', [s.ham]);
+          const soCho = than.split(s.cu).length - 1;
+          if (soCho !== 1) throw new Error(`${s.ham}: đoạn cần sửa hỏng có ${soCho} chỗ, cần đúng 1: ${s.cu}`);
+          await db.exec(than.replace(s.cu, () => s.moi));
+          hoan.unshift(than);
+        }
+        return await viec();
+      } finally {
+        for (const lenh of hoan) await db.exec(lenh);
+      }
+    },
+  };
+}
+
+export type DbKeToan = Awaited<ReturnType<typeof dungDbKeToan>>;
