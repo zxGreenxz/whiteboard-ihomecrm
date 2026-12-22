@@ -17,6 +17,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import { fetchAllRows } from '@/lib/supabaseFetchAll';
+import { readInvoiceSummaryPages } from '@/lib/invoiceSummaryReads';
 import { getSessionUser } from "@/lib/authSession";
 import { readContractCreditBalance } from '@/lib/contractCreditBalance';
 import { isCanonicalFallbackSignal } from '@/lib/canonicalFallback';
@@ -297,20 +298,8 @@ export const useFirstInvoiceDetails = (ids: string[]) => {
     enabled: sortedIds.length > 0,
     queryFn: async (): Promise<Map<string, FirstInvoiceDetail>> => {
       const map = new Map<string, FirstInvoiceDetail>();
-      const CHUNK = 200;
-      for (let i = 0; i < sortedIds.length; i += CHUNK) {
-        const slice = sortedIds.slice(i, i + CHUNK);
-        const { data, error } = await supabase
-          .from('invoices')
-          .select(
-            `id, total_amount, paid_amount, notes,
-             contract:contracts!invoices_contract_id_fkey (id, start_billing_date, total_deposit, deposit_paid),
-             invoice_items (type, description, from_date, to_date, amount)`,
-          )
-          .in('id', slice)
-          .is('deleted_at', null);
-        if (error) throw error;
-        for (const inv of financialReadRows(data as unknown as FirstInvoiceRow[] | null)) {
+      for (const page of await readInvoiceSummaryPages(sortedIds, 'first-month')) {
+        for (const inv of financialReadRows(page as FirstInvoiceRow[] | null)) {
           const detail = firstInvoiceDetailOf(inv);
           if (detail) map.set(inv.id, detail);
         }

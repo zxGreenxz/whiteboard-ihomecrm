@@ -45,7 +45,9 @@ export default function MySalaryPage() {
   // v5 chỉ áp từ system_v5.effective_from trở đi — tháng trước đó rơi về legacy.
   const salaryEngine = resolveSalaryEngine(v5cfg, effPeriod);
 
-  const salaryQuery = useManagerSalary(effPeriod, salaryEngine);
+  // Chờ biết đúng tháng và cách tính rồi mới tải: hỏi sớm là tính một lần theo cách cũ, bỏ đi rồi tính lại từ đầu.
+  const salaryReady = engineQuery.isSuccess && !!myMgr?.staff_id && displayMonthQuery.isSuccess;
+  const salaryQuery = useManagerSalary(salaryReady ? effPeriod : "", salaryEngine);
   const {data, isLoading} = salaryQuery;
   const rulesQuery = useBonusRules();
   const { data: rulesData } = rulesQuery;

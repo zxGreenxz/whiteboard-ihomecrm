@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { readsBetweenBatches } from "@/lib/moneyBatch";
 import { useSpecialFeePrices } from "@/hooks/useSpecialFeePrices";
 import { financialReadNumber, financialReadRows } from '@/lib/financialReadValidation';
 
@@ -18,10 +19,20 @@ export interface FeeFundRow {
  * "Quản lý" (`quan_ly`); lấy GIÁ CÔNG BỐ áp cho tháng, không lấy
  * `building_fee_accounts.default_amount` (bị đường chi ghi đè sau mỗi lần đóng).
  * Tòa chưa công bố giá thì không cộng — đếm riêng ở `unpublished`.
+ *
+ * `newer`: cùng nguồn của một tháng SAU. Máy chủ trả giá mới nhất có hiệu lực tới tháng đó kèm tháng bắt đầu, nên khi mọi
+ * tòa đều chưa có giá hoặc giá đã có từ `periodMonth` trở về trước thì tháng này dùng lại đúng câu trả lời ấy; có tòa
+ * đổi giá sau tháng này mới hỏi riêng.
  */
-export const useSalaryFeeFund = (periodMonth: string, enabled = true) => {
+export const useSalaryFeeFund = (
+  periodMonth: string,
+  enabled = true,
+  newer?: ReturnType<typeof useSpecialFeePrices>,
+) => {
   const month = periodMonth.slice(0, 7);
-  const q = useSpecialFeePrices(undefined, month, { enabled });
+  const sameAsNewer = newer?.data?.every((p) => p.feeCategory !== "quan_ly" || p.effectiveFrom === null || p.effectiveFrom <= month);
+  const own = useSpecialFeePrices(undefined, month, { enabled: enabled && (!newer || sameAsNewer === false) });
+  const q = newer && sameAsNewer !== false ? newer : own;
   const value = useMemo(() => {
     const cells = (q.data ?? []).filter((p) => p.feeCategory === "quan_ly");
     const rows: FeeFundRow[] = cells
@@ -54,7 +65,7 @@ export const useSalaryPendingPayouts = (periodMonth: string, staffIds: string[])
   return useQuery<PendingPayout[]>({
     meta: {feedback:'inline'},
     queryKey: ["salary-pending-payouts", periodMonth, key],
-    enabled: !!periodMonth && key.length > 0,
+    enabled: !!periodMonth && key.length > 0 && readsBetweenBatches,
     queryFn: async () => {
       const { data: rows, error } = await supabase
         .from("salary_monthly")

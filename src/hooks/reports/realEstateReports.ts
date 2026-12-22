@@ -4,9 +4,15 @@ import { useOrganization } from "@/contexts/OrganizationContext";
 import type { Database } from "@/integrations/supabase/types";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
-import { fetchAllRows } from "@/lib/supabaseFetchAll";
-import { parseProfitReportRooms } from "@/lib/profitReportReads";
-import { buildVacantRoomNotes } from "@/lib/vacantRoomNotes";
+import { demTrangDau, fetchAllRows } from "@/lib/supabaseFetchAll";
+import {
+  buildVacantRoomNotes,
+  type RoomNoteContractRow,
+  type RoomNoteInvoiceRow,
+  type RoomNoteRoomRow,
+  type RoomNoteTerminationRow,
+  type RoomNoteTransferRow,
+} from "@/lib/vacantRoomNotes";
 import {
   addDays,
   differenceInDays,
@@ -125,6 +131,24 @@ export function useVacantRoomsReport(
 const embeddedName = (b: any): string =>
   (Array.isArray(b) ? b[0]?.name : b?.name) ?? "";
 
+/** Hợp đồng của phòng kèm thanh lý và hoá đơn kỳ đang xem (quan hệ nhúng). */
+interface NoteContractRow extends RoomNoteContractRow {
+  /** Một hợp đồng chỉ có một bản ghi thanh lý (idx_terminations_unique_contract) ⇒ PostgREST trả object. */
+  contract_terminations: RoomNoteTerminationRow | RoomNoteTerminationRow[] | null;
+  invoices: RoomNoteInvoiceRow[];
+}
+
+/** Dòng `rooms` mà bộ dò phòng trống đọc, kèm mọi thứ cần để dựng ghi chú. */
+interface NoteRoomRow {
+  id: string;
+  name: string | null;
+  status: string | null;
+  building_id: string;
+  buildings: unknown;
+  contracts: NoteContractRow[];
+  contract_transfers: RoomNoteTransferRow[];
+}
+
 export interface VacantRoomNotesOptions {
   /**
    * F46: thêm ghi chú 'ended_unsettled' (khoá Map `ended:<contractId>`) cho HĐ kết
@@ -134,14 +158,24 @@ export interface VacantRoomNotesOptions {
   includeEndedContracts?: boolean;
 }
 
+/** Quan hệ nhúng một-nhiều luôn là mảng; thiếu nghĩa là đọc hỏng, không phải "không có dòng nào". */
+const requireRows = <T,>(rows: T[] | null | undefined, what: string): T[] => {
+  if (!Array.isArray(rows)) throw new Error(`Không tải đủ ${what}.`);
+  return rows;
+};
+
+const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 /**
  * Danh sách phòng TRỐNG (theo ảnh chụp CUỐI tháng) của các toà đã chọn, kèm lý do
  * — dùng tô màu + ghi chú "Trống phòng — <lý do>" ở đầu cột Khoản thu trang
  * Phân bổ lợi nhuận.
  *
  * LUẬT nằm ở hàm thuần buildVacantRoomNotes (src/lib/vacantRoomNotes.ts) — dùng chung với Quyết toán vận
- * hành (link chủ nhà lấy dữ liệu thô qua RPC). Hook này chỉ ĐỌC, một lệnh profit_report_rooms_v1 trả phòng, HĐ, hoá
- * đơn kỳ, thanh lý, chuyển phòng theo RLS của người xem — jsonb nên không bị cắt ở trần 1000 dòng (F57).
+ * hành (link chủ nhà lấy dữ liệu thô qua RPC). Hook này chỉ ĐỌC BẢNG, bằng MỘT lệnh: phòng kèm HĐ, thanh lý,
+ * hoá đơn kỳ và chuyển phòng nhúng sẵn (22/12/2026: trước đó là 5 bước nối đuôi, 7 lệnh mỗi lần mở báo cáo).
+ * Hàm thuần tự lọc phần dư. Phân trang theo phòng bằng fetchAllRows + order('id') — không cắt ngầm ở trần 1000
+ * dòng của PostgREST (F57); trần đó không áp cho dòng nhúng.
  *
  * @param monthEndDate ngày cuối tháng 'YYYY-MM-DD'.
  */
@@ -158,12 +192,43 @@ export function useVacantRoomNotes(
     // B5: [] = quét MỌI toà trong scope RLS (bar Phân bổ LN bật mặc định).
     enabled: enabled && !!monthEndDate,
     queryFn: async (): Promise<Map<string, VacantRoomNote>> => {
-      const { data, error } = await supabase.rpc("profit_report_rooms_v1", {
-        p_month_end: monthEndDate,
-        p_building_ids: sortedIds.length ? sortedIds : undefined,
-      });
-      if (error) throw error;
-      return buildVacantRoomNotes(parseProfitReportRooms(data), monthEndDate, includeEnded);
+      const ym = monthEndDate.slice(0, 7);
+
+      // Hoá đơn kỳ nhúng dưới HỢP ĐỒNG nên khớp theo contract_id: HĐ đổi phòng tại chỗ vẫn khớp, không lệch toà.
+      const roomList = await fetchAllRows<NoteRoomRow>((from, to) => {
+        let q = supabase
+          .from("rooms")
+          .select(`
+            id, name, status, building_id, buildings(id, name),
+            contracts!contracts_room_id_fkey(
+              id, room_id, status, start_date, start_billing_date, end_date, actual_end_date, contract_number,
+              contract_terminations(contract_id, termination_type, termination_date, actual_move_out_date, status),
+              invoices(id, contract_id, status, kind, total_amount, paid_amount, remaining_amount, is_overdue)
+            ),
+            contract_transfers!contract_transfers_old_room_id_fkey(old_room_id, transfer_type, transfer_date, status)
+          `, demTrangDau(from))
+          .is("deleted_at", null)
+          .is("contracts.deleted_at", null)
+          .eq("contracts.invoices.billing_month", ym)
+          .is("contracts.invoices.deleted_at", null)
+          .neq("contracts.invoices.status", "CANCELLED")
+          .in("contract_transfers.status", ["APPROVED", "COMPLETED"]);
+        if (buildingIds.length) q = q.in("building_id", buildingIds);
+        return q.order("id", { ascending: true }).range(from, to);
+      }, { label: "vacant-room-notes" });
+      if (!roomList) throw new Error("Không tải đủ danh sách phòng.");
+      if (roomList.length === 0) return new Map();
+      const rooms: RoomNoteRoomRow[] = roomList.map((r) => ({
+        id: r.id, name: r.name, status: r.status, building_id: r.building_id, building_name: embeddedName(r.buildings),
+      }));
+      // Xếp lại theo id trên toàn danh sách: thứ tự ghi chú không phụ thuộc cách nhúng theo phòng.
+      const contractRows = roomList.flatMap((r) => requireRows(r.contracts, "danh sách hợp đồng")).sort(byId);
+      const contractList: RoomNoteContractRow[] = contractRows;
+      const invoices = contractRows.flatMap((c) => requireRows(c.invoices, "hoá đơn kỳ này")).sort(byId);
+      const terminations = contractRows.flatMap((c) => c.contract_terminations ?? []);
+      const transfers = roomList.flatMap((r) => requireRows(r.contract_transfers, "lịch sử chuyển phòng"));
+
+      return buildVacantRoomNotes({ rooms, contracts: contractList, invoices, terminations, transfers }, monthEndDate, includeEnded);
     },
   });
 }

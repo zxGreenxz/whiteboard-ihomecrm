@@ -10,7 +10,6 @@ export const ERROR_PAGE_NAMES = [
   { route: "/apartments", label: "Căn hộ / Phòng" },
   { route: "/services", label: "Dịch vụ" },
   { route: "/sale-phong", label: "Sale Phòng" },
-  { route: "/leads", label: "Khách hẹn" },
   { route: "/deposits", label: "Đặt cọc" },
   { route: "/contracts", label: "Hợp đồng" },
   { route: "/customers", label: "Cư dân" },

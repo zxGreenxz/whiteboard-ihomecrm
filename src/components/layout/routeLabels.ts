@@ -15,7 +15,6 @@ export const routeLabels: Record<string, string> = {
   '/assets': 'Tài sản',
 
   // Khách hàng
-  '/leads': 'Khách hẹn',
   '/deposits': 'Đặt cọc',
   '/contracts': 'Hợp đồng',
   '/customers': 'Khách hàng',

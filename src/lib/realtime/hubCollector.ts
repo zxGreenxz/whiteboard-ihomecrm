@@ -24,6 +24,10 @@ import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
 //   một event ngoài cửa sổ 3s có thể đến từ máy khác nên kéo cả bảng về đường
 //   đầy đủ. Key của bảng tiếng vọng gộp về MỘT lời gọi (chỉ query active), bỏ
 //   những key đã nằm trong tập đầy đủ, và không prefetch.
+//
+// TAB ẨN (23/12/2026) — cụm được giữ, không nhả: tab không ai nhìn thôi tải lại theo
+//   từng thay đổi. Tab hiện lại thì nhả một lần, không hâm cache prefetch (chỉ tải thứ
+//   màn đang mở cần). Lượt bắt kịp chạy trước đó thì `cancel()` bỏ cụm đang giữ.
 // =============================================================
 
 import type { QueryClient } from "@tanstack/react-query";
@@ -34,13 +38,14 @@ import { delayConTrongTran } from "@/lib/realtime/hubDebounce";
 import { laTiengVongNoiBo, locTiengVongNoiBo } from "@/lib/realtime/localWriteEcho";
 import { nenPrefetchTuHub } from "@/lib/realtime/prefetchGate";
 import type { SyncTable } from "@/lib/realtime/syncTables";
+import { khiDuocXem, tabDangAn } from "@/lib/realtime/tabNghi";
 
 interface BangCho {
   entry: SyncEntry;
   tiengVong: boolean;
 }
 
-function nhaCum(qc: QueryClient, cum: readonly BangCho[]): void {
+function nhaCum(qc: QueryClient, cum: readonly BangCho[], hamCache: boolean): void {
   const dayDu = new Map<string, readonly unknown[]>();
   const vong = new Map<string, readonly unknown[]>();
   const domains = new Set<PrefetchDomain>();
@@ -62,7 +67,7 @@ function nhaCum(qc: QueryClient, cum: readonly BangCho[]): void {
   // theo staleTime tự lo) và qua được các cửa ở prefetchGate.ts. Quyền xem
   // domain kiểm bên trong prefetchPages (RT-HUB-13), vì bảng quyền nằm ở đó và
   // module đó vốn nạp động — kéo nó vào đây là phồng chunk đầu.
-  if (domains.size === 0) return;
+  if (!hamCache || domains.size === 0) return;
   if (typeof document === "undefined" || !allowBackgroundPrefetch()) return;
   for (const domain of domains) {
     if (!nenPrefetchTuHub(domain)) continue;
@@ -73,20 +78,35 @@ function nhaCum(qc: QueryClient, cum: readonly BangCho[]): void {
 }
 
 /**
- * Bộ gom một cụm cho hub. `enqueue` gọi cho MỖI event (payload bỏ qua); `dispose`
- * huỷ cụm đang chờ — teardown chủ động không nhả gì (hub sắp chết thì không còn
- * ai để làm tươi, và user đổi thì cache của user cũ không phải việc của hub mới).
+ * Bộ gom một cụm cho hub. `enqueue` gọi cho MỖI event (payload bỏ qua); `cancel` bỏ cụm
+ * đang chờ khi một lượt bắt kịp vừa phủ mọi thứ; `dispose` cũng bỏ — teardown chủ động
+ * không nhả gì (hub sắp chết thì không còn ai để làm tươi, và user đổi thì cache của user
+ * cũ không phải việc của hub mới).
  */
 export function createHubInvalidationCollector(qc: QueryClient) {
   const pending = new Map<SyncTable, BangCho>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let mocDauCum = 0;
+  /** Cụm đang bị giữ vì tab chưa được xem; gọi để huỷ. */
+  let boGiu: (() => void) | null = null;
 
   const flush = () => {
     timer = undefined;
-    const cum = [...pending.values()];
+    let ngay = true;
+    boGiu = khiDuocXem(() => {
+      boGiu = null;
+      const cum = [...pending.values()];
+      pending.clear();
+      nhaCum(qc, cum, ngay);
+    });
+    ngay = false;
+  };
+  const cancel = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    boGiu?.();
+    boGiu = null;
     pending.clear();
-    nhaCum(qc, cum);
   };
 
   return {
@@ -96,14 +116,17 @@ export function createHubInvalidationCollector(qc: QueryClient) {
       // bảng chứa nó phải đi đường đầy đủ.
       const tiengVong = (prev?.tiengVong ?? true) && laTiengVongNoiBo(entry.table, bayGio);
       pending.set(entry.table, { entry, tiengVong });
+      if (boGiu !== null) return;
+      if (tabDangAn()) {
+        if (timer !== undefined) clearTimeout(timer);
+        flush();
+        return;
+      }
       if (timer !== undefined) clearTimeout(timer);
       else mocDauCum = bayGio;
       timer = setTimeout(flush, delayConTrongTran(mocDauCum, bayGio));
     },
-    dispose() {
-      if (timer !== undefined) clearTimeout(timer);
-      timer = undefined;
-      pending.clear();
-    },
+    cancel,
+    dispose: cancel,
   };
 }

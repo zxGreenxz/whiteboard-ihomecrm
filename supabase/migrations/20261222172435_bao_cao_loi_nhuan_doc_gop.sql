@@ -6,19 +6,18 @@
 --   chỉ cần ~0,45 giây; tách tiền hoá đơn mất hơn 5 giây vì mỗi dòng chạy lại toàn bộ RLS của phiếu và hoá đơn.
 --
 -- LÀM GÌ
---   Năm hàm ĐỌC mới trả DỮ LIỆU THÔ trong một lệnh. Mọi hàm là INVOKER nên RLS của người gọi áp dụng như khi đọc bảng. Luật tính (phân bổ
+--   Bốn hàm ĐỌC mới trả DỮ LIỆU THÔ trong một lệnh. Mọi hàm là INVOKER nên RLS của người gọi áp dụng như khi đọc bảng. Luật tính (phân bổ
 --   kỳ, chờ duyệt, KQKD theo dòng, ghi chú phòng, đối chiếu hoa hồng) vẫn ở web, không chép sang SQL.
 --   1. profit_report_month_rows_v1      phiếu của tháng + hạng mục. Chi tiết vẫn qua read_income_expense_details_v1 nên hạng mục bị RLS che
 --                                       vẫn bị báo thiếu, không thành "phiếu không có hạng mục".
 --   2. profit_report_invoices_v1        hoá đơn của tháng (hoặc theo id) cho tên, còn thiếu, hoá đơn tháng đầu, kỳ tiền phòng.
---   3. profit_report_verification_v1    sáu lượt của thanh kiểm chứng, gọi đúng các hàm thống kê đang dùng.
---   4. profit_report_rooms_v1           phòng, hợp đồng, hoá đơn kỳ, thanh lý, chuyển phòng cho ghi chú phòng.
---   5. profit_commission_checks_read_v1 hợp đồng, phiếu, theo dõi, bút toán cho đối chiếu hoa hồng.
+--   3. profit_report_verification_v1    bốn lượt của thanh kiểm chứng, gọi đúng các hàm thống kê đang dùng.
+--   4. profit_commission_checks_read_v1 hợp đồng, phiếu, theo dõi, bút toán cho đối chiếu hoa hồng.
 --   Tách tiền hoá đơn: hai hàm nhiều-dòng giữ luật (income_vouchers_splittable_v1, invoice_amount_columns_v1); hai hàm một-dòng mà gói quyết
 --   toán và dự kiến đang gọi nay gọi lại chúng; invoice_amount_parts_v1 đọc cả danh sách một lượt. Kết quả từng dòng không đổi.
 --
 -- ĐƯỜNG LÙI
---   Web cũ không gọi năm hàm mới. Lùi phần tách tiền: CREATE OR REPLACE ba hàm bằng thân trong 20261025165112.
+--   Web cũ không gọi bốn hàm mới. Lùi phần tách tiền: CREATE OR REPLACE ba hàm bằng thân trong 20261025165112.
 -- =============================================================================
 
 BEGIN;
@@ -219,8 +218,6 @@ BEGIN
   v_from := pg_catalog.to_date(p_month, 'YYYY-MM');
   v_to   := (v_from + interval '1 month' - interval '1 day')::date;
   RETURN pg_catalog.jsonb_build_object(
-    'draft', (SELECT pg_catalog.to_jsonb(s) FROM public.get_income_expense_layer_stats(p_building_ids => p_building_ids, p_type => p_type,
-                p_start_date => v_from, p_end_date => v_to, p_internal_sources => p_internal_sources, p_approval => 'UNAPPROVED') s),
     'approved', (SELECT pg_catalog.to_jsonb(s) FROM public.get_income_expense_layer_stats(p_building_ids => p_building_ids, p_type => p_type,
                 p_start_date => v_from, p_end_date => v_to, p_internal_sources => p_internal_sources, p_approval => 'APPROVED') s),
     'kqkd', CASE WHEN p_pnl_only THEN
@@ -230,63 +227,12 @@ BEGIN
                 p_start_date => v_from, p_end_date => v_to, p_internal_sources => p_internal_sources, p_approval => 'CANCELLED', p_kqkd_only => true) s),
     'engine', CASE WHEN p_pnl_only AND p_accrual THEN
               (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(f)), '[]'::jsonb)
-                 FROM public.fa_monthly_pnl_accrual(v_from, v_to, p_building_ids) f) END,
-    'invoice', (SELECT pg_catalog.to_jsonb(h) FROM public.get_invoice_statistics_v2(p_billing_month => p_month, p_building_ids => p_building_ids) h LIMIT 1)
+                 FROM public.fa_monthly_pnl_accrual(v_from, v_to, p_building_ids) f) END
   );
 END
 $fn$;
 
--- 4. Ghi chú phòng ------------------------------------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.profit_report_rooms_v1(p_month_end date, p_building_ids uuid[] DEFAULT NULL)
-RETURNS jsonb
-LANGUAGE plpgsql
-STABLE
-SECURITY INVOKER
-SET search_path TO ''
-AS $fn$
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'profit_report_denied' USING ERRCODE = '42501';
-  END IF;
-  IF p_month_end IS NULL THEN
-    RAISE EXCEPTION 'profit_report_month_invalid' USING ERRCODE = '22023';
-  END IF;
-  RETURN (
-    WITH phong AS (
-      SELECT r.id, r.name, r.status, r.building_id, b.name AS building_name
-        FROM public.rooms r
-        LEFT JOIN public.buildings b ON b.id = r.building_id
-       WHERE r.deleted_at IS NULL
-         AND (COALESCE(pg_catalog.cardinality(p_building_ids), 0) = 0 OR r.building_id = ANY (p_building_ids))
-    ),
-    hd AS (
-      SELECT c.id, c.room_id, c.status, c.start_date, c.start_billing_date, c.end_date, c.actual_end_date, c.contract_number
-        FROM public.contracts c
-       WHERE c.deleted_at IS NULL AND c.room_id IN (SELECT phong.id FROM phong)
-    )
-    SELECT pg_catalog.jsonb_build_object(
-      'rooms', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(p) ORDER BY p.id), '[]'::jsonb) FROM phong p),
-      'contracts', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(h) ORDER BY h.id), '[]'::jsonb) FROM hd h),
-      'invoices', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(x) ORDER BY x.id), '[]'::jsonb)
-                     FROM (SELECT n.id, n.contract_id, n.status, n.kind, n.total_amount, n.paid_amount, n.remaining_amount, public.is_overdue(n) AS is_overdue
-                             FROM public.invoices n
-                            WHERE n.billing_month = pg_catalog.to_char(p_month_end, 'YYYY-MM') AND n.deleted_at IS NULL AND n.status <> 'CANCELLED'
-                              AND n.contract_id IN (SELECT hd.id FROM hd)) x),
-      -- Dư cũng được: hàm dựng ghi chú tự lọc theo hợp đồng và phòng cần.
-      'terminations', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(x)), '[]'::jsonb)
-                         FROM (SELECT t.contract_id, t.termination_type, t.termination_date, t.actual_move_out_date, t.status
-                                 FROM public.contract_terminations t
-                                WHERE t.contract_id IN (SELECT hd.id FROM hd WHERE hd.status <> 'ACTIVE')) x),
-      'transfers', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(x)), '[]'::jsonb)
-                      FROM (SELECT t.old_room_id, t.transfer_type, t.transfer_date, t.status
-                              FROM public.contract_transfers t
-                             WHERE t.old_room_id IN (SELECT phong.id FROM phong) AND t.status IN ('APPROVED', 'COMPLETED')) x)
-    )
-  );
-END
-$fn$;
-
--- 5. Đối chiếu hoa hồng -------------------------------------------------------------------------------------------------------------------
+-- 4. Đối chiếu hoa hồng -------------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.profit_commission_checks_read_v1(
   p_organization_id uuid,
   p_building_ids    uuid[],
@@ -400,7 +346,7 @@ BEGIN
 END
 $fn$;
 
--- 6. Tách tiền hoá đơn: luật nằm ở hàm nhiều dòng, hàm một dòng gọi lại ----------------------------------------------------------------------
+-- 5. Tách tiền hoá đơn: luật nằm ở hàm nhiều dòng, hàm một dòng gọi lại ----------------------------------------------------------------------
 -- Mỗi phiếu đọc được một dòng. Phiếu không đọc được / đã xoá thì không có dòng.
 CREATE OR REPLACE FUNCTION public.income_vouchers_splittable_v1(p_voucher_ids uuid[])
 RETURNS TABLE (voucher_id uuid, invoice_id uuid, splittable boolean)
@@ -539,7 +485,6 @@ BEGIN
     'public.profit_report_month_rows_v1(text,uuid[],uuid[],text,text,boolean)',
     'public.profit_report_invoices_v1(uuid,text,uuid[])',
     'public.profit_report_verification_v1(text,text[],uuid[],text,boolean,boolean)',
-    'public.profit_report_rooms_v1(date,uuid[])',
     'public.profit_commission_checks_read_v1(uuid,uuid[],text,uuid,uuid)',
     'public.income_vouchers_splittable_v1(uuid[])',
     'public.invoice_amount_columns_v1(uuid[])',
@@ -559,7 +504,7 @@ BEGIN
   SELECT pg_catalog.string_agg(p.proname, ', ') INTO v_sai
     FROM pg_catalog.pg_proc p
     JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public'
-   WHERE p.proname IN ('profit_report_month_rows_v1', 'profit_report_invoices_v1', 'profit_report_verification_v1', 'profit_report_rooms_v1',
+   WHERE p.proname IN ('profit_report_month_rows_v1', 'profit_report_invoices_v1', 'profit_report_verification_v1',
                        'profit_commission_checks_read_v1', 'income_vouchers_splittable_v1', 'invoice_amount_columns_v1',
                        'income_voucher_splittable_v1', 'invoice_amount_parts_for_v1', 'invoice_amount_parts_v1')
      AND (p.prosecdef OR p.provolatile = 'v' OR pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')

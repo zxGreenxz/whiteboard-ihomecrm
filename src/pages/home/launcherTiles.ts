@@ -15,7 +15,6 @@ import {
   Building2,
   Home,
   DoorOpen,
-  UserPlus,
   User,
   FileText,
   HandCoins,
@@ -77,7 +76,6 @@ export const LAUNCHER_SECTIONS: LauncherSection[] = [
       ...launcherFieldsFor('map').map((x) => ({ ...x, icon: Map, accent: '#2563eb' }) satisfies LauncherTile),
       ...launcherFieldsFor('buildings').map((x) => ({ ...x, icon: Building2, accent: '#6366f1' }) satisfies LauncherTile),
       ...launcherFieldsFor('rooms').map((x) => ({ ...x, icon: Home, accent: '#0d9488', badge: 'totalRooms' }) satisfies LauncherTile),
-      ...launcherFieldsFor('leads').map((x) => ({ ...x, icon: UserPlus, accent: '#d97706' }) satisfies LauncherTile),
       ...launcherFieldsFor('tasks').map((x) => ({ ...x, icon: ClipboardList, accent: '#0ea5e9' }) satisfies LauncherTile),
       // Sinh từ capability registry (Đợt 4 lát 3) — chỉ `icon`/`accent` là của
       // riêng launcher, phần còn lại registry sở hữu.

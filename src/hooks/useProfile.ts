@@ -7,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { getSessionUser } from '@/lib/authSession';
+import { openingProfile } from '@/lib/openingReads';
 import { toast } from 'sonner';
 
 // =============================================
@@ -64,14 +65,17 @@ export const useProfile = () => {
     queryFn: async (): Promise<Profile | null> => {
       if (!userId) return null;
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
+      const profile = await openingProfile.share(userId, 'profile', async () => {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', userId)
+          .single();
 
-      if (error) throw error;
-      return data;
+        if (error) throw error;
+        return data;
+      });
+      return profile as unknown as Profile;
     },
     retry: 1,
   });
@@ -86,6 +90,7 @@ export const useUpdateProfile = () => {
 
   return useMutation({
     mutationFn: async (data: UpdateProfileData) => {
+      openingProfile.forget();
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
 
@@ -118,6 +123,7 @@ export const useUploadAvatar = () => {
 
   return useMutation({
     mutationFn: async (file: File) => {
+      openingProfile.forget();
       const user = await withAuthBootstrapTimeout(getSessionUser());
       if (!user) throw new Error('Not authenticated');
 

@@ -1,12 +1,12 @@
-// Tạo một bản ghi KHÔNG PHẢI TIỀN (khách, khách hẹn) với mã do trình duyệt sinh.
+// Tạo một bản ghi KHÔNG PHẢI TIỀN (khách, danh mục) với mã do trình duyệt sinh.
 //
 // VÌ SAO
-//   Trước đợt 4 (plan sửa khoá vĩnh viễn, 25/11/2026), tạo khách và tạo khách hẹn giữ một dấu «chờ đối chiếu» với
+//   Trước đợt 4 (plan sửa khoá vĩnh viễn, 25/11/2026), tạo khách giữ một dấu «chờ đối chiếu» với
 //   một KHOÁ CHUNG cho mọi bản ghi mới cùng loại: một lần rớt mạng chặn mọi lần tạo sau đó. Luật 5 của plan: dữ liệu
-//   không phải tiền thì không khoá, báo lỗi rõ và cho thử lại. Chống trùng là việc của máy chủ: bảng `customers`,
-//   `leads` nhận cột `id` do trình duyệt gửi (đo production và thử trên TEST 25/11/2026), nên gửi lại ĐÚNG mã cũ thì
+//   không phải tiền thì không khoá, báo lỗi rõ và cho thử lại. Chống trùng là việc của máy chủ: bảng `customers`
+//   nhận cột `id` do trình duyệt gửi (đo production và thử trên TEST 25/11/2026), nên gửi lại ĐÚNG mã cũ thì
 //   khoá chính chặn bản ghi thứ hai (23505), và đọc đúng mã cho biết chắc lần trước đã ghi hay chưa. Mọi chỉ mục
-//   duy nhất của hai bảng này đều nằm trên `id` (production 25/11/2026), nên 23505 tự nó chứng minh mã đã có.
+//   duy nhất của bảng này đều nằm trên `id` (production 25/11/2026), nên 23505 tự nó chứng minh mã đã có.
 //
 // CÁCH DÙNG
 //   Mỗi lần tạo chọn mã qua `pickClientId`: lần gửi trước của cùng người (trùng SĐT, số giấy tờ hoặc tên chuẩn hoá,
@@ -17,16 +17,13 @@ import { supabase } from '@/integrations/supabase/client';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError } from './financialWorkflowError';
 import { hasUnconfirmedResponse } from './operationOutcome';
 
-// `lead_activities` (đợt 8): thêm hoạt động khách hẹn dùng `insertWithClientId`; bảng nhận `id`, không trigger nào ghi đè,
-// chỉ mục duy nhất duy nhất là khoá chính (production 26/11/2026). Không dùng bộ nhớ chọn mã theo người ở dưới.
-//
 // Đợt 9 (tạo mới ở màn thiết lập, `createRecordOnce`): production 26/11/2026, mọi bảng dưới đây có `id uuid default
 // gen_random_uuid()`, các trigger BEFORE INSERT (`set_user_id_from_auth`, `autofill_org_strict`, sinh mã phiếu/mẫu/tên
 // công tơ, `buildings_nguoi_dung_ten_theo_cong_ty_v1`) không đụng `new.id`. Vài bảng có chỉ mục duy nhất NGOÀI khoá chính
 // (tên phòng trong toà, mã công tơ theo người, mã mẫu in theo người, mã phiếu vật tư): 23505 nêu tên chỉ mục đó thì không
 // chứng minh mã đã có (xem `otherUniqueConstraint`).
 export type ClientCreateTable =
-  | 'customers' | 'leads' | 'lead_activities'
+  | 'customers'
   | 'rooms' | 'meters' | 'buildings' | 'vehicles' | 'areas'
   | 'assets' | 'asset_handovers' | 'asset_movements' | 'asset_maintenance'
   | 'services' | 'service_quotas'

@@ -5,7 +5,6 @@
 // mục là THROW: báo cáo tiền không được cộng thiếu mà vẫn trông như thật. Luật tính nằm ở nơi dùng.
 // =============================================================================
 import { z } from 'zod';
-import type { RoomNoteInput } from '@/lib/vacantRoomNotes';
 
 const id = z.string().guid();
 const text = z.string().nullable();
@@ -75,28 +74,4 @@ export function parseAccrualMonthVouchers(data: unknown, month: string): Accrual
     }
   }
   return rows.sort((a, b) => (a.voucher_date === b.voucher_date ? (a.id < b.id ? -1 : 1) : a.voucher_date > b.voucher_date ? -1 : 1));
-}
-
-const roomsSchema = z.object({
-  rooms: z.array(z.object({ id, name: text, status: text, building_id: id, building_name: text.transform((v) => v ?? '') })),
-  contracts: z.array(z.object({
-    id, room_id: id.nullable(), status: z.string(), start_date: text, start_billing_date: text, end_date: text,
-    actual_end_date: text, contract_number: text,
-  })),
-  invoices: z.array(z.object({
-    id, contract_id: id, status: z.string(), kind: text, total_amount: money.nullable(), paid_amount: money.nullable(),
-    remaining_amount: money.nullable(), is_overdue: z.boolean().nullable(),
-  })),
-  terminations: z.array(z.object({
-    contract_id: id, termination_type: text, termination_date: text, actual_move_out_date: text, status: text,
-  })),
-  transfers: z.array(z.object({ old_room_id: id.nullable(), transfer_type: text, transfer_date: text, status: text })),
-});
-
-/** Dữ liệu thô cho buildVacantRoomNotes. Thiếu một nhóm ⇒ ném lỗi, không hiểu thành "chưa có hoá đơn". */
-export function parseProfitReportRooms(data: unknown): RoomNoteInput {
-  const parsed = roomsSchema.safeParse(data);
-  if (!parsed.success) throw new Error('Không tải đủ dữ liệu phòng của báo cáo. Vui lòng thử lại.');
-  // tsconfig không strict nên zod suy cột nullable thành tuỳ chọn; schema đã bắt buộc có mặt.
-  return parsed.data as RoomNoteInput;
 }

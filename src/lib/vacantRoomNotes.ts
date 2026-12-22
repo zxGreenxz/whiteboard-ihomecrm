@@ -3,8 +3,8 @@
 // do, HĐ kết thúc giữa tháng chưa thanh lý). Hàm THUẦN: nhận dữ liệu thô, không đọc database.
 //
 // Một luật cho hai nơi (chủ nhắn 24/10/2026 "tham khảo cách sắp xếp của báo cáo lợi nhuận"):
-//   · Báo cáo Lợi Nhuận — useVacantRoomNotes (src/hooks/reports/realEstateReports.ts) lấy dữ liệu
-//     thô bằng profit_report_rooms_v1 rồi gọi buildVacantRoomNotes;
+//   · Báo cáo Lợi Nhuận — useVacantRoomNotes (src/hooks/reports/realEstateReports.ts) đọc bảng bằng
+//     PostgREST rồi gọi buildVacantRoomNotes;
 //   · Quyết toán vận hành (cả link chủ nhà chạy bằng anon) — server trả dữ liệu thô của toà × tháng trong gói
 //     tháng (landlord_room_data_v1, id đã thay bằng mã tạm), web gọi cùng buildVacantRoomNotes.
 // Luật chuyển NGUYÊN từ queryFn cũ của useVacantRoomNotes (F14, F45, F46, F57) — đổi luật ở đây là đổi cả hai.
@@ -84,7 +84,7 @@ const invoiceRemaining = (inv: RoomNoteInvoiceRow): number =>
 const SKIP_STATUS = new Set(['RESERVED', 'MAINTENANCE', 'UNAVAILABLE']);
 const TRANSFER_OK = new Set(['APPROVED', 'COMPLETED']);
 
-/** Phân loại phòng + HĐ của tháng: còn HĐ, trống, HĐ kết thúc giữa tháng. */
+/** Các phần trung gian để dựng ghi chú. */
 function phanLoai(rooms: readonly RoomNoteRoomRow[], contracts: readonly RoomNoteContractRow[], monthEndDate: string,
   includeEnded: boolean) {
   const ym = monthEndDate.slice(0, 7);

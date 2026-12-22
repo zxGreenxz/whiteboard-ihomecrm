@@ -69,6 +69,7 @@ import {
 import "@/lib/prefetchPages";
 import { __resetLocalWriteEchoForTest } from "@/lib/realtime/localWriteEcho";
 import { __resetPrefetchGateForTest } from "@/lib/realtime/prefetchGate";
+import { __resetTabNghiForTest } from "@/lib/realtime/tabNghi";
 import { QueryClient } from "@tanstack/react-query";
 
 /** Đẩy hết microtask đang chờ — dynamic import của hub resolve ở đây. */
@@ -115,7 +116,10 @@ function triggerTable(table: string) {
 describe("useRealtimeDataSync report invalidation", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.stubGlobal("document", { visibilityState: "hidden" });
+    // Không có document ⇒ không prefetch (prefetchGate) nhưng cụm vẫn nhả: từ
+    // 23/12/2026 `visibilityState: "hidden"` nghĩa là GIỮ cụm tới khi tab hiện lại.
+    vi.stubGlobal("document", undefined);
+    __resetTabNghiForTest();
     // Hai sổ cấp MODULE: mốc "vừa tự ghi" và mốc prefetch gần nhất. Không dọn thì
     // ca sau thừa hưởng mốc của ca trước và xanh/đỏ theo thứ tự chạy.
     __resetLocalWriteEchoForTest();
@@ -767,6 +771,53 @@ describe("useRealtimeDataSync report invalidation", () => {
     useRealtimeDataSync();
     trangThaiKenh()("SUBSCRIBED");
     expect(harness.invalidateQueries).not.toHaveBeenCalled();
+  });
+
+  it("tab ẩn: thay đổi tới không tải; hiện lại lúc kênh vừa rớt thì đợi kênh rồi tải đúng một lượt", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    vi.stubGlobal("document", doc);
+    const hienThi = (state: "visible" | "hidden") => {
+      doc.visibilityState = state;
+      doc.dispatchEvent(new Event("visibilitychange"));
+    };
+    let starts = 0;
+    const observer = new QueryObserver(harness.queryClient, {
+      queryKey: ["invoices", "dang-mo"], initialData: ["cũ"], staleTime: Infinity,
+      queryFn: () => { starts += 1; return Promise.resolve(["mới"]); },
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    useRealtimeDataSync();
+    const cb = trangThaiKenh();
+    cb("SUBSCRIBED");
+    hienThi("hidden");
+    for (let i = 0; i < 5; i += 1) {
+      getRealtimeHandler("invoices")();
+      await vi.advanceTimersByTimeAsync(5_000);
+    }
+    expect(harness.invalidateQueries).not.toHaveBeenCalled();
+    cb("CHANNEL_ERROR", new Error("1000"));
+    hienThi("visible");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(starts).toBe(0);
+    cb("SUBSCRIBED");
+    // Listener `system` không khai bảng nên nằm ở khoá undefined của harness.
+    (harness.handlers.get(undefined as unknown as string) as unknown as (p: unknown) => void)(
+      { extension: "postgres_changes", status: "ok" },
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(starts).toBe(1);
+    expect(harness.invalidateQueries).toHaveBeenCalledTimes(1);
+
+    hienThi("hidden");
+    getRealtimeHandler("invoices")();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(starts).toBe(1);
+    hienThi("visible");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(starts).toBe(2);
+    unsubscribe();
+    warn.mockRestore();
   });
 
   it("CHANNEL_ERROR → SUBSCRIBED gọi catchUp đúng MỘT lần, phủ gốc key hub + quyết toán", () => {

@@ -1,7 +1,7 @@
 # Báo cáo · Dashboard · Thông báo
 
 > Domain "tổng hợp & cảnh báo" của CRM. Phần lớn là **READ tổng hợp** dữ liệu từ
-> các domain khác (HĐ, hoá đơn, thu chi, cọc, lead, công việc) để dựng KPI, biểu
+> các domain khác (HĐ, hoá đơn, thu chi, cọc, công việc) để dựng KPI, biểu
 > đồ, danh sách báo cáo; cộng thêm **4 bảng riêng** cho hệ thống thông báo
 > (`notifications`, `notification_logs`, `notification_templates`,
 > `push_subscriptions`) + các RPC báo cáo (`fa_*`, `cashbook_settlement_report`,
@@ -14,7 +14,7 @@ Domain này gồm 3 nhóm chức năng tách biệt về dữ liệu nhưng cùn
 
 | Nhóm | Vai trò | Sở hữu bảng? |
 |------|---------|--------------|
-| **Dashboard** (`/`, [Dashboard.tsx](src/pages/Dashboard.tsx); trên điện thoại: `/dashboard` → [DashboardMobilePage](src/pages/DashboardMobilePage.tsx) qua [DashboardRoute](src/pages/home/DashboardRoute.tsx) rẽ `usePhoneViewport` — a3b5af4) | KPI tổng (số căn, lấp đầy, trống — **đã trừ phòng đã cọc**, doanh thu tháng, công nợ; không có card "Đã cọc" riêng, nhóm này chỉ hiện thành segment trên OccupancyChart), biểu đồ doanh thu/lấp đầy/công nợ, danh sách cảnh báo & hoạt động gần đây, khu thẻ "Báo cáo & Phân tích" | Không — đọc `rooms`/`contracts`/`payments`/`invoices`/`issues`/`leads`/`deposits` |
+| **Dashboard** (`/`, [Dashboard.tsx](src/pages/Dashboard.tsx); trên điện thoại: `/dashboard` → [DashboardMobilePage](src/pages/DashboardMobilePage.tsx) qua [DashboardRoute](src/pages/home/DashboardRoute.tsx) rẽ `usePhoneViewport` — a3b5af4) | KPI tổng (số căn, lấp đầy, trống — **đã trừ phòng đã cọc**, doanh thu tháng, công nợ; không có card "Đã cọc" riêng, nhóm này chỉ hiện thành segment trên OccupancyChart), biểu đồ doanh thu/lấp đầy/công nợ, danh sách cảnh báo & hoạt động gần đây, khu thẻ "Báo cáo & Phân tích" | Không — đọc `rooms`/`contracts`/`payments`/`invoices`/`issues`/`deposits` |
 | **Báo cáo BĐS** (`/reports/real-estate/*`) | 8 báo cáo vận hành bất động sản: phòng trống, HĐ sắp hết hạn, lấp đầy, gia hạn/chuyển nhượng, khuyến mại, cho thuê mới, bỏ trả/thanh lý, tỉ lệ chi phí | Không — đọc `rooms`/`contracts`/`contract_extensions`/`income_expenses` |
 | **Báo cáo Tài chính** (`/reports/finance/*`) | Hub có **7** thẻ (ba trang phân tích và sổ quỹ ngày đã gỡ 22/12/2026, xem §5.8): **Bàn giao tiền & Đối soát sổ (§5.9)**, **Chu kỳ Thu — Bàn giao (§5.10)**, dòng tiền, phân bổ lợi nhuận (trang gộp ProfitHubPage — xem [doc 12](docs/he-thong/12-co-dong-loi-nhuan.md)), chia LN cổ đông (redirect vào trang gộp), công nợ HĐ mới, khách nợ, lịch thanh toán, tiền thừa, danh sách cọc | Không — đọc `income_expenses`/`invoices`/`payments`/`deposits` + RPC (`fa_*`, `cashbook_settlement_report`, `manager_collection_cycle_report`) |
 | **Thông báo** (`/notifications`, chuông header; trên điện thoại rẽ sang [NotificationsMobilePage](src/pages/NotificationsMobilePage.tsx)) | Hàng đợi thông báo đa kênh (IN_APP + **Web Push PWA** đang chạy thật — §4.5); auto-sinh nhắc HĐ hết hạn, nhắc/quá hạn hoá đơn, thiếu cọc; thông báo thưởng việc `SALARY_BONUS` | **Có** — `notifications`, `notification_logs`, `notification_templates`, **`push_subscriptions`** |
@@ -224,7 +224,6 @@ flowchart TD
         ie[("income_expenses<br/>(+items, +types)")]
         deposits[("deposits")]
         issues[("issues")]
-        leads[("leads")]
         terms[("contract_terminations")]
     end
 
@@ -248,7 +247,6 @@ flowchart TD
     invoices --> useDash & useRep
     payments --> useDash
     issues --> useDash
-    leads --> useDash
     deposits --> useRep & useDash
     terms --> useRep
     ie --> useCash & useAcc & useRep & useIE
@@ -417,10 +415,9 @@ quá hạn riêng, tránh nhắc 2 lần cùng 1 khoản. Điều kiện `.or('d
   `BuildingFilterSelect` đơn-chọn, shape mảng 0/1) `.in('building_id', ids)` trực tiếp — không round-trip;
   `area_id` legacy (map khu → `buildings.area_id` → `.in`) vẫn còn nhánh nhưng
   UI không set nữa. `building_ids` nằm trong queryKey — đổi chọn toà không trả
-  cache cũ. Từ 23/12/2026 màn Báo cáo Lợi Nhuận đọc bằng năm RPC gộp
+  cache cũ. Từ 23/12/2026 màn Báo cáo Lợi Nhuận đọc bằng bốn RPC gộp
   (`profit_report_month_rows_v1`, `profit_report_invoices_v1`,
-  `profit_report_rooms_v1`, `profit_report_verification_v1`,
-  `profit_commission_checks_read_v1`): đều `SECURITY INVOKER`, chỉ trả dòng thô
+  `profit_report_verification_v1`, `profit_commission_checks_read_v1`): đều `SECURITY INVOKER`, chỉ trả dòng thô
   dưới RLS người gọi; phân bổ và kết luận vẫn tính ở web. Khối kiểm chứng, phí cố
   định và hoa hồng chờ số chính về rồi mới hỏi.
 - **Tỉ lệ chi phí/doanh thu** ([useReports.ts](src/hooks/useReports.ts) `useExpenseRatioReport`):
@@ -564,9 +561,9 @@ Dữ liệu hiển thị (hook trong [useDashboard.ts](src/hooks/useDashboard.ts
   Trống (hiển thị `days_vacant` tô màu theo ngưỡng 7/30 ngày; đã loại phòng
   `RESERVED`).
 - `<OperationsSummary>` ([OperationsSummary.tsx](src/components/dashboard/OperationsSummary.tsx))
-  → 3 widget kiểu iHome: tổng quan lead (`useLeads`), cọc (`useDeposits`), HĐ
+  → 2 widget kiểu iHome: tổng quan cọc (`useDeposits`), HĐ
   (`useContracts` + `isContractInEffect`). Chỉ phần HĐ lọc client-side theo
-  `room.building_id`; lead/cọc là số toàn hệ thống.
+  `room.building_id`; cọc là số toàn hệ thống.
 - `<RevenueChart>`, `<OccupancyChart>` (`useRevenueChart`/`useOccupancyChart`),
   `<DebtChart>` → 3 biểu đồ. OccupancyChart có thêm segment **"Đã cọc"** khi
   có phòng `RESERVED`.
@@ -595,7 +592,7 @@ công nợ / revenue chart đã lọc thật):
 | `useDashboardStats` — HĐ mới tháng, việc chưa xử lý | ❌ | vẫn **toàn hệ thống** dù đã chọn 1 tòa |
 | `useRevenueChart` | ✅ (mới) | join `invoices!inner` lọc `building_id` |
 | `useOccupancyChart` | ✅ | cùng pattern stats |
-| `<OperationsSummary>` | một phần | chỉ HĐ lọc client-side; lead/cọc toàn hệ thống |
+| `<OperationsSummary>` | một phần | chỉ HĐ lọc client-side; cọc toàn hệ thống |
 | `useVacantRoomsReport` (dialog Trống) | ✅ | `rooms .eq building_id` |
 | `useAlerts`, `useRecentActivities` | ❌ | nhận param nhưng **không dùng** trong queryFn |
 | `<DebtChart>` | ❌ | component không nhận `buildingId` ([DebtChart.tsx](src/components/dashboard/DebtChart.tsx)) |
@@ -889,7 +886,7 @@ phải là admin/super admin. Xem thêm [doc 08](docs/he-thong/08-thu-chi-so-quy
 - → **Phòng/Tòa (rooms/buildings)**: phòng trống, lấp đầy, KPI Dashboard; tòa ảo
   "Chung" (cổ đông) lọt vào dropdown tòa của 2 báo cáo tài chính (Dòng tiền,
   Phân bổ LN) + báo cáo Tỉ lệ chi phí (hub BĐS) qua `includeVirtual`.
-- → **Lead, Công việc (leads/issues)**: OperationsSummary + cảnh báo việc khẩn;
+- → **Công việc (issues)**: cảnh báo việc khẩn;
   `issues` chỉ còn được **đọc** (alerts, hoạt động gần đây, đếm chưa xử lý) —
   mọi deep-link `/issues/:id` và link `/reports/tasks` hiện **chết** (route
   không tồn tại, module công việc đang xây lại).

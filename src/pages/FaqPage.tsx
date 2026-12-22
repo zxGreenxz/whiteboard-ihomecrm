@@ -22,7 +22,7 @@ const faqItems = [
   {
     question: "Quy trình tạo hợp đồng thuê như thế nào?",
     answer:
-      "Quy trình gồm: Tạo khách hẹn → Chuyển đổi thành đặt cọc → Tạo hợp đồng. Bạn cũng có thể tạo hợp đồng trực tiếp từ mục Khách hàng > Hợp đồng.",
+      "Quy trình gồm: Tạo đặt cọc giữ phòng → Tạo hợp đồng từ khoản cọc đó. Bạn cũng có thể tạo hợp đồng trực tiếp từ mục Khách hàng > Hợp đồng.",
   },
   {
     question: "Làm thế nào để ghi chỉ số điện nước?",

@@ -12,15 +12,14 @@ import { VOUCHER_SOURCES } from "@/lib/voucherSources";
  * Phân bổ lợi nhuận — trả lời "tổng này có đủ/thiếu gì không" bằng số liệu
  * server-side (RPC aggregate, không dính cap 1000 của PostgREST):
  *
- *  - drafts:   phiếu NHÁP trong kỳ (bị loại vì trang chỉ tính APPROVED).
  *  - nonKqkd:  phần tiền KHÔNG hạch toán KQKD (item cọc, phiếu override,
  *              bút toán nội bộ…) = tổng-mọi-khoản − tổng-KQKD. Chỉ có nghĩa
  *              khi trang đang bật "chỉ KQKD" (pnlOnly).
  *  - fa:       đối chiếu engine chia cổ đông fa_monthly_pnl_accrual (SQL)
  *              với engine accrual client — lệch ≠ 0 là báo động đỏ.
- *  - invoice:  tiền ĐÃ THU của hoá đơn kỳ này (get_invoice_statistics_v2) —
- *              thông tin đối chiếu dòng tiền, lệch với doanh thu ghi nhận
- *              là BÌNH THƯỜNG (thu trước/sau kỳ, khoản ngoài hoá đơn).
+ *
+ * Tiền ĐÃ THU của hoá đơn kỳ (get_invoice_statistics_v2) là thông tin chỉ hiện khi
+ * mở chi tiết nên nằm ở useProfitInvoicePaid, không tải lúc mở báo cáo.
  */
 
 const INTERNAL_SOURCES = Object.entries(VOUCHER_SOURCES)
@@ -28,8 +27,6 @@ const INTERNAL_SOURCES = Object.entries(VOUCHER_SOURCES)
   .map(([k]) => k);
 
 export interface ProfitVerificationData {
-  draftCount: number;
-  draftTotal: number;
   /** Phần không-KQKD theo chiều thu/chi (0 khi tắt pnlOnly). */
   nonKqkdIncome: number;
   nonKqkdExpense: number;
@@ -45,8 +42,6 @@ export interface ProfitVerificationData {
     /** Khoá = building_id (F35: tên toà có thể trùng/đổi). */
     byBuilding: Map<string, { name: string; income: number; expense: number }>;
   } | null;
-  /** Đã thu thực tế của hoá đơn kỳ (mọi thời điểm thu). */
-  invoicePaid: number | null;
   /**
    * F36: phiếu ĐÃ HUỶ trong kỳ (theo ngày phiếu) — phần tính KQKD (kqkd_amount).
    * null = máy chủ không trả dòng này.
@@ -73,7 +68,7 @@ export function useProfitVerification(opts: {
     enabled: enabled && !!ym,
     staleTime: 60_000,
     queryFn: async (): Promise<ProfitVerificationData> => {
-      // Sáu lượt thống kê gói trong một lệnh (profit_report_verification_v1 gọi đúng các hàm trước đây web gọi rời).
+      // Bốn lượt thống kê gói trong một lệnh (profit_report_verification_v1 gọi đúng các hàm trước đây web gọi rời).
       const read = requireProfitVerificationRpcData(
         "số đối chiếu",
         await supabase.rpc("profit_report_verification_v1", {
@@ -95,7 +90,6 @@ export function useProfitVerification(opts: {
         return row;
       };
 
-      const draft = one("thống kê phiếu nháp", "draft");
       // Tổng mọi khoản APPROVED: luôn có để cảnh báo phiếu đã duyệt nhưng chưa chọn sổ ở cả hai chế độ KQKD.
       const all = one("thống kê phiếu đã duyệt", "approved");
       const kqkd = pnlOnly ? one("thống kê KQKD", "kqkd") : null;
@@ -137,9 +131,6 @@ export function useProfitVerification(opts: {
         fa = { income, expense, byBuilding };
       }
 
-      // Đã thu của hoá đơn KỲ NÀY (billing_month) — mọi thời điểm thu.
-      const inv = one("thống kê hoá đơn", "invoice");
-
       // F36: phiếu ĐÃ HUỶ trong kỳ, phần kqkd_amount theo chiều (cash_income/cash_expense của nhánh KQKD).
       const cancelledRow = read.cancelled;
       const cancelled = cancelledRow
@@ -150,8 +141,6 @@ export function useProfitVerification(opts: {
         : null;
 
       return {
-        draftCount: Number(draft?.pending_count) || 0,
-        draftTotal: Number(draft?.pending_total) || 0,
         nonKqkdIncome,
         nonKqkdExpense,
         noBookCount: Number(all?.pending_count) || 0,
@@ -159,9 +148,29 @@ export function useProfitVerification(opts: {
         noBookIncome: Number(all?.pending_income) || 0,
         noBookExpense: Number(all?.pending_expense) || 0,
         fa,
-        invoicePaid: inv ? Number(inv.total_paid) || 0 : null,
         cancelled,
       };
+    },
+  });
+}
+
+/** Đã thu thực tế của hoá đơn kỳ (billing_month, mọi thời điểm thu) — chỉ tải khi người xem mở chi tiết. */
+export function useProfitInvoicePaid(opts: { ym: string; buildingIds?: string[]; enabled: boolean }) {
+  const { ym, buildingIds, enabled } = opts;
+  const bIds = buildingIds?.length ? buildingIds : undefined;
+  return useQuery({
+    meta: { label: "tiền đã thu của hoá đơn kỳ", errorDisplay: "inline" },
+    queryKey: ["profit-verification", "invoice-paid", ym, bIds],
+    enabled: enabled && !!ym,
+    staleTime: 60_000,
+    queryFn: async (): Promise<number> => {
+      const data = requireProfitVerificationRpcData<unknown>("thống kê hoá đơn",
+        await supabase.rpc("get_invoice_statistics_v2", { p_billing_month: ym, p_building_ids: bIds }));
+      const row: unknown = Array.isArray(data) ? data[0] : data;
+      if (row == null || typeof row !== "object" || !("total_paid" in row)) {
+        throw new Error("UNAVAILABLE: RPC thống kê hoá đơn không trả dòng tổng hợp");
+      }
+      return Number(row.total_paid) || 0;
     },
   });
 }

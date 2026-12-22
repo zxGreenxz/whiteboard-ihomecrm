@@ -1,10 +1,10 @@
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { parseAccrualMonthVouchers, parseProfitReportRooms } from "@/lib/profitReportReads";
+import { parseAccrualMonthVouchers } from "@/lib/profitReportReads";
 import { docMigration, trichHam } from "./fixtures/notificationPipelineDb";
 
 /**
- * Migration 20261222172435: năm lệnh ĐỌC gộp của Báo cáo Lợi Nhuận.
+ * Migration 20261222172435: bốn lệnh ĐỌC gộp của Báo cáo Lợi Nhuận.
  *
  * Chạy thật trên PostgreSQL nhúng, migration hai lượt, vai authenticated / anon, RLS theo công ty và toà. Hàm đọc chi tiết phiếu là bản
  * thật (20260928091816). Phần tách tiền hoá đơn của cùng migration do quyetToanVanHanhMigration.test.ts chạy trên dữ liệu quyết toán.
@@ -54,11 +54,8 @@ beforeAll(async () => {
       end_date date, actual_end_date date, total_deposit numeric DEFAULT 0, deposit_paid numeric DEFAULT 0, deleted_at timestamptz);
     CREATE TABLE invoices(id uuid PRIMARY KEY, organization_id uuid, contract_id uuid, building_id uuid, billing_month text, status text, kind text, notes text, issue_date date, due_date date,
       total_amount numeric, paid_amount numeric, remaining_amount numeric, discount_amount numeric DEFAULT 0, previous_debt numeric DEFAULT 0, deleted_at timestamptz);
-    CREATE FUNCTION public.is_overdue(public.invoices) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT $1.due_date < date '2026-09-20' $$;
     CREATE TABLE services(id uuid PRIMARY KEY, name text);
     CREATE TABLE invoice_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), invoice_id uuid, service_id uuid, type text, description text, from_date date, to_date date, amount numeric, accounting_class text);
-    CREATE TABLE contract_terminations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), contract_id uuid, termination_type text, termination_date date, actual_move_out_date date, status text);
-    CREATE TABLE contract_transfers(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), old_room_id uuid, transfer_type text, transfer_date date, status text);
     CREATE TABLE income_expense_types(id uuid PRIMARY KEY, organization_id uuid, name text, category text, is_deposit boolean);
     CREATE TABLE income_expenses(id uuid PRIMARY KEY, organization_id uuid, building_id uuid, room_id uuid, contract_id uuid, invoice_id uuid, code text, name text, type text, voucher_date date,
       approval_status text DEFAULT 'APPROVED', posting_status text, active_posting_id_v2 uuid, business_result_accounting boolean, commission_kind text, system_source text,
@@ -71,7 +68,6 @@ beforeAll(async () => {
       p_internal_sources text[] DEFAULT NULL, p_approval text DEFAULT NULL, p_kqkd_only boolean DEFAULT false) RETURNS TABLE(goi jsonb, so integer) LANGUAGE sql STABLE AS $$
       SELECT jsonb_build_object('b', p_building_ids, 't', p_type, 'tu', p_start_date, 'den', p_end_date, 'n', p_internal_sources, 'd', p_approval, 'k', p_kqkd_only), 7 $$;
     CREATE FUNCTION public.fa_monthly_pnl_accrual(p_start_date date, p_end_date date, p_building_ids uuid[]) RETURNS TABLE(tu date, den date) LANGUAGE sql STABLE AS $$ SELECT p_start_date, p_end_date $$;
-    CREATE FUNCTION public.get_invoice_statistics_v2(p_billing_month text, p_building_ids uuid[]) RETURNS TABLE(ky text, toa uuid[]) LANGUAGE sql STABLE AS $$ SELECT p_billing_month, p_building_ids $$;
     CREATE FUNCTION public.get_my_permissions_v2(p_org uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
       SELECT '{"contracts":{"view":{"org_wide":true},"edit":{"org_wide":true}},"buildings":{"view":{"org_wide":true}},"income_expenses":{"view":{"org_wide":false}},"khac":{"bi_mat":true}}'::jsonb $$;
     CREATE FUNCTION public.can_view_restricted_ie() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT auth.uid() <> '${QUAN_LY}'::uuid $$;
@@ -88,8 +84,6 @@ beforeAll(async () => {
       ('${C1}','${ORG}','${P1}','HD1','ACTIVE','2026-09-05','2026-09-01','2026-09-05','2027-09-04'), ('${C2}','${ORG}','${P2}','HD2','TERMINATED','2026-01-01',null,'2026-01-01','2026-09-10'),
       ('${C3}','${ORG}','${P3}','HD3','ACTIVE','2026-09-30',null,'2026-09-30','2027-09-29'), ('${CB}','${ORG_B}','${PB}','HDB','ACTIVE','2026-09-05',null,'2026-09-05','2027-09-04'),
       ('${C_NHAP}','${ORG}','${P2}','NHAP','DRAFT','2026-09-06',null,null,'2027-09-05');
-    INSERT INTO contract_terminations(contract_id, termination_type, termination_date, status) VALUES ('${C2}','NORMAL','2026-09-10','COMPLETED'), ('${C1}','NORMAL','2026-09-30','DRAFT');
-    INSERT INTO contract_transfers(old_room_id, transfer_type, transfer_date, status) VALUES ('${P2}','ROOM','2026-09-02','COMPLETED'), ('${P1}','ROOM','2026-09-02','DRAFT');
     INSERT INTO invoices(id, organization_id, contract_id, building_id, billing_month, status, kind, issue_date, due_date, total_amount, paid_amount, remaining_amount) VALUES
       ('${HD}','${ORG}','${C1}','${TOA_1}','2026-09','PARTIAL','MONTHLY','2026-09-05','2026-09-10',700,500,200), ('${HD_TRUOC}','${ORG}','${C2}','${TOA_1}','2026-08','PAID','MONTHLY','2026-08-01','2026-08-10',300,300,0),
       ('${HD_HUY}','${ORG}','${C2}','${TOA_1}','2026-09','CANCELLED','MONTHLY','2026-09-01','2026-09-10',900,0,900), ('${HD_B}','${ORG_B}','${CB}','${TOA_B}','2026-09','PAID','MONTHLY','2026-09-01','2026-09-10',50,50,0);
@@ -150,20 +144,20 @@ describe("quyền", () => {
       SELECT p.proname, p.prosecdef, p.provolatile, has_function_privilege('anon', p.oid, 'EXECUTE') khach, has_function_privilege('service_role', p.oid, 'EXECUTE') may,
              has_function_privilege('authenticated', p.oid, 'EXECUTE') nguoi FROM pg_proc p
        WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(profit_|income_vouchers?_splittable|invoice_amount_(columns|parts))' ORDER BY 1`);
-    expect(ds).toHaveLength(10);
+    expect(ds).toHaveLength(9);
     for (const h of ds) expect(h).toMatchObject({ prosecdef: false, provolatile: "s", khach: false, may: false, nguoi: true });
   });
 
   it.each([
     "profit_report_month_rows_v1('2026-09')", `profit_report_invoices_v1('${ORG}','2026-09')`, "profit_report_verification_v1('2026-09','{}')",
-    "profit_report_rooms_v1('2026-09-30')", `profit_commission_checks_read_v1('${ORG}',ARRAY['${TOA_1}']::uuid[],'2026-09')`,
+    `profit_commission_checks_read_v1('${ORG}',ARRAY['${TOA_1}']::uuid[],'2026-09')`,
   ])("khách không gọi được %s", async (cau) => {
     expect(await ma(goi(null, `public.${cau}`))).toBe("42501");
   });
 
   it.each([
     "profit_report_month_rows_v1('2026-13')", "profit_report_month_rows_v1(null)", "profit_report_invoices_v1()", `profit_report_invoices_v1(null,'2026-09')`,
-    `profit_report_invoices_v1('${ORG}','2026-09',ARRAY['${HD}']::uuid[])`, "profit_report_verification_v1('09-2026','{}')", "profit_report_rooms_v1(null)",
+    `profit_report_invoices_v1('${ORG}','2026-09',ARRAY['${HD}']::uuid[])`, "profit_report_verification_v1('09-2026','{}')",
     `profit_commission_checks_read_v1('${ORG}','{}','2026-09')`, `profit_commission_checks_read_v1(null,ARRAY['${TOA_1}']::uuid[],'2026-09')`,
   ])("đầu vào sai bị từ chối: %s", async (cau) => {
     expect(await ma(goi(CHU, `public.${cau}`))).toBe("22023");
@@ -224,7 +218,7 @@ describe("phiếu của tháng", () => {
   });
 });
 
-describe("hoá đơn, phòng, kiểm chứng", () => {
+describe("hoá đơn, kiểm chứng", () => {
   const hoaDon = (uid: string, cau: string) => goi<Json[]>(uid, `public.profit_report_invoices_v1(${cau})`);
   it("hoá đơn theo tháng của công ty, hoặc đúng danh sách id", async () => {
     const ds = await hoaDon(CHU, `'${ORG}','2026-09'`);
@@ -236,23 +230,12 @@ describe("hoá đơn, phòng, kiểm chứng", () => {
     expect(await hoaDon(CHU, `'${ORG_B}','2026-09'`)).toEqual([]);
   });
 
-  it("phòng: bỏ phòng đã xoá, hoá đơn huỷ và kỳ khác, chuyển phòng nháp; gói hợp lệ với web", async () => {
-    const d = parseProfitReportRooms(await goi(CHU, "public.profit_report_rooms_v1('2026-09-30')"));
-    expect(d.rooms.map((r) => [r.id, r.building_name])).toEqual([[P1, "Toà Một"], [P2, "Toà Một"], [P3, "Toà Hai"]]);
-    expect(d.contracts.map((c) => c.id)).toEqual([C1, C2, C3, C_NHAP]);
-    expect(d.invoices.map((i) => [i.id, i.is_overdue])).toEqual([[HD, true]]);
-    expect(d.terminations.map((t) => t.contract_id)).toEqual([C2]);
-    expect(d.transfers.map((t) => t.old_room_id)).toEqual([P2]);
-    const mot = parseProfitReportRooms(await goi(CHU, `public.profit_report_rooms_v1('2026-09-30', ARRAY['${TOA_2}']::uuid[])`));
-    expect(mot.rooms.map((r) => r.id)).toEqual([P3]);
-  });
-
   it("kiểm chứng gọi đúng các hàm thống kê, đúng kỳ và bộ lọc", async () => {
     const goiChung = { b: [TOA_1], t: "INCOME", tu: "2026-09-01", den: "2026-09-30", n: ["x"] };
     expect(await goi(CHU, `public.profit_report_verification_v1('2026-09', ARRAY['x'], ARRAY['${TOA_1}']::uuid[], 'INCOME')`)).toEqual({
-      draft: { goi: { ...goiChung, d: "UNAPPROVED", k: false }, so: 7 }, approved: { goi: { ...goiChung, d: "APPROVED", k: false }, so: 7 },
+      approved: { goi: { ...goiChung, d: "APPROVED", k: false }, so: 7 },
       kqkd: { goi: { ...goiChung, d: "APPROVED", k: true }, so: 7 }, cancelled: { goi: { ...goiChung, d: "CANCELLED", k: true }, so: 7 },
-      engine: [{ tu: "2026-09-01", den: "2026-09-30" }], invoice: { ky: "2026-09", toa: [TOA_1] },
+      engine: [{ tu: "2026-09-01", den: "2026-09-30" }],
     });
     const bo = async (kq: boolean, ky: boolean) => { const r = await goi(CHU, `public.profit_report_verification_v1('2026-09', '{}', p_pnl_only => ${kq}, p_accrual => ${ky})`); return [r.kqkd === null, r.engine === null]; };
     expect([await bo(true, false), await bo(false, true), await bo(false, false)]).toEqual([[false, true], [true, true], [true, true]]);
