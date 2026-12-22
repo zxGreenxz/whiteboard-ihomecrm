@@ -3,6 +3,7 @@ import test from 'node:test';
 import { BrokerError, createBroker } from './broker.mjs';
 import { MemoryConnectionStore, MemorySessionStore } from './stores.mjs';
 import { createDependencyScope } from './dependency-scope.mjs';
+import { AUTHORITY_CONTEXT_CACHE } from './authority-context-cache.mjs';
 
 const USER_A = '10000000-0000-4000-8000-000000000001';
 const USER_B = '10000000-0000-4000-8000-000000000002';
@@ -287,12 +288,12 @@ function authorityFixture(options = {}) {
       calls.push({ operation: 'identify', value, signal });
       return options.identify ? options.identify(state, signal) : { connectionId };
     },
-    async resolve(value, { signal }) {
-      calls.push({ operation: 'resolve', value, signal }); await options.beforeResolve?.(state, signal);
+    async resolve(value, { signal, [AUTHORITY_CONTEXT_CACHE]: remembered = false }) {
+      calls.push({ operation: 'resolve', value, signal, remembered }); await options.beforeResolve?.(state, signal);
       const result = clone(state); options.mutate?.(result); branded.add(result); return result;
     },
-    async checkUnchanged(value, before, { signal }) {
-      calls.push({ operation: 'check', value, signal });
+    async checkUnchanged(value, before, { signal, [AUTHORITY_CONTEXT_CACHE]: remembered = false }) {
+      calls.push({ operation: 'check', value, signal, remembered });
       if (!branded.has(before) || before.contextVersion !== state.contextVersion) throw new BrokerError('context_changed');
       return options.check?.(before);
     },
@@ -489,6 +490,33 @@ test('injected postcheck cannot signal denial as a successful false result', asy
 
 const BUILDING = '50000000-0000-4000-8000-000000000001';
 const ROOM_SCOPE = '60000000-0000-4000-8000-000000000001';
+
+test('nhớ quyền: ping, tools/list, tools/call, danh bạ và trạng thái nhóm khai cờ dùng lại; xem trước và gửi tin nhóm Zalo đọc quyền thật', async t => {
+  const scope = createDependencyScope(); t.after(() => scope.close());
+  const f = authorityFixture(), refuse = async () => { throw new BrokerError('forbidden'); };
+  for (const [kind, key] of [['read', 'chat_zalo.view'], ['action', 'chat_zalo.send']]) {
+    f.state.effective[kind].push(key); f.state.row.restrictions[kind].push(key); f.state.scopesByPermission[key] = { buildingIds: [], cashbookIds: [] };
+  }
+  f.state.assistantScopeIds = [ROOM_SCOPE]; f.state.scopesByPermission['rooms.view'].buildingIds = [BUILDING];
+  const service = Object.freeze(Object.fromEntries(['prepareGroupDirectory', 'finalizeGroupDirectory', 'finalizeGroupSendStatus',
+    'prepareGroupRoomPreview', 'finalizeGroupRoomPreview', 'finalizeGroupRoomSend'].map(key => [key, refuse])));
+  const broker = createBroker({ authority: f.authority, clock: () => 1_000_000, dependencyScope: scope,
+    roomReads: { prepareAvailableRooms: refuse, finalizeAvailableRooms: refuse },
+    externalGroups: { authority: f.authority, createService: () => service } });
+  const flags = async work => { f.calls.length = 0; await work(); return f.calls.filter(call => call.operation !== 'identify').map(call => call.remembered); };
+  const denied = (name, args) => () => assert.rejects(broker.callTool(f.token, name, args), error('forbidden'));
+  assert.deepEqual(await flags(() => broker.authenticate(f.token)), [true, true]);
+  assert.deepEqual(await flags(() => broker.listTools(f.token)), [true, true]);
+  assert.deepEqual(await flags(() => broker.callTool(f.token, 'crm_auth_context', {})), [true, true]);
+  assert.deepEqual(await flags(denied('crm_available_rooms', {})), [true]);
+  assert.deepEqual(await flags(denied('crm_group_directory', {})), [true]);
+  assert.deepEqual(await flags(denied('crm_group_send_status', { dispatchId: ROOM_SCOPE })), [true]);
+  assert.deepEqual(await flags(() => assert.rejects(broker.authorizeVoucherPhoto(f.token), error('forbidden'))), [true]);
+  const selection = { roomIds: [BUILDING], conversationIds: [ROOM_SCOPE] };
+  assert.deepEqual(await flags(denied('crm_group_room_preview', selection)), [false]);
+  assert.deepEqual(await flags(denied('crm_group_room_send', { ...selection, requestId: ROOM_SCOPE })), [false]);
+});
+
 function roomPayload() {
   return { source: 'hermes_sale_listing_rooms_v1', readAt: new Date(1_000_000).toISOString(), currency: 'VND',
     completeness: 'complete', listing: 'published', notice: null, publishedPages: 1, totalInSnapshot: 2, offset: 0, nextOffset: null, salePolicies: ['Chính sách thử'],
@@ -549,6 +577,18 @@ test('direct room preparation and awaited audit precede receipt consumption with
   assert.deepEqual(f.events, ['prepare', 'prepared', 'final']);
   assert.deepEqual(f.input(), { buildingName: '', offset: 0, limit: 50 }); assert(Object.isFrozen(f.input()));
   const exposed = JSON.stringify([f.broker.auditReceipts(), roomPayload()]); assert(!exposed.includes(f.token));
+});
+
+test('toà ngoài phạm vi đã nhớ ⇒ vẫn từ chối kết quả đọc phòng nhưng bỏ quyền đã nhớ; kết quả sai khuôn khác thì giữ', async () => {
+  const run = async change => {
+    const forgotten = [], f = roomsFixture({ result: () => { const value = roomPayload(); change(value); return value; },
+      broker: { authorityCache: { forget: token => forgotten.push(token) } } });
+    await assert.rejects(f.broker.callTool(f.token, 'crm_available_rooms', {}), error('backend_unavailable'));
+    return forgotten.map(token => token === f.token);
+  };
+  assert.deepEqual(await run(value => { value.buildings.push({ ...value.buildings[0], id: ROOM_SCOPE, code: 'B' }); }), [true]);
+  assert.deepEqual(await run(value => { value.currency = 'USD'; }), []);
+  assert.deepEqual(await run(value => { value.buildings[0].id = 'not-a-uuid'; }), []);
 });
 
 test('room arguments reject scope/RPC/field overrides and snapshot filters before admission awaits', async () => {

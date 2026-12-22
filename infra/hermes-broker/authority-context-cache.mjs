@@ -5,19 +5,24 @@ import { createHash } from 'node:crypto';
 // get_my_organizations, hermes_scope_buildings_v1 và 12 hàm capability), ~7,5 s thời gian DB; ~100 lần/giờ kể cả đêm —
 // keepalive `ping` 180 s của MCP client Hermes (mỗi ping dựng 2 lần) và vòng gia hạn kết nối ~10 phút (9–11 lần mỗi lượt).
 //
+// 22/12/2026 (chủ: "nhớ quyền một lần trong ngày"): đo production còn 299 lượt đọc quyền/24 giờ, ~8,8 s DB và ~3,2 GB buffer mỗi
+// lượt, khoảng 3/4 là việc nền. Vì vậy: nhớ tới khi quyền đổi, tối đa 24 giờ; phiên Auth làm mới mỗi giờ không còn làm mất mục nhớ;
+// tools/call cũng dùng lại.
+//
 // Chỉ nhớ KẾT QUẢ auth.readAuthorization (phần đọc quyền CRM). Phiên Auth (/auth/v1/user) và ảnh chụp kết nối trong kho
 // vẫn đọc thật mỗi lượt. Chỉ người gọi tin cậy đặt AUTHORITY_CONTEXT_CACHE trên lời gọi authority mới được dùng lại:
-// authenticate/ping/initialize, tools/list và vòng gia hạn của host. tools/call (mọi lệnh đọc/ghi) không đặt cờ nên luôn đọc
-// quyền thật; lượt đọc thật đó cũng làm mới mục nhớ.
+// broker (ping/initialize, tools/list, tools/call, ảnh chứng từ), dịch vụ của nó và vòng gia hạn của host. Xem trước/gửi tin nhóm
+// Zalo không đặt cờ: luôn đọc quyền thật. Quyền đã nhớ KHÔNG phải chốt chặn cuối: mỗi RPC nghiệp vụ tự kiểm đúng quyền liên quan
+// trong SQL (authorize_tenant_action_v3 / hermes_action_guard_v1 / authorized_scope_v3) bằng JWT của người dùng.
 //
 // Khoá mục nhớ = vân tay ảnh chụp kho của kết nối (bỏ hạn token): id/epoch/trạng thái/giới hạn/phạm vi kết nối,
-// credentialRef + revision + hạn + binding (user/công ty/assistant/session) của phiên, membershipId + authorizationVersion
-// (tổ chức tự tăng khi đổi vai trò/override/phạm vi/thành viên) + isSuperadmin, phiên bản + quyền + phạm vi chính sách
-// trợ lý. Lệch bất kỳ phần nào ⇒ không dùng, đọc lại. Hết hạn sau ttlMs (mặc định 30 phút) hoặc khi phiên Auth hết hạn.
+// credentialRef + binding (user/công ty/assistant/session) của phiên, membershipId + authorizationVersion (tổ chức tự tăng khi
+// đổi vai trò/override/phạm vi/thành viên, tạo toà hay sổ quỹ) + isSuperadmin, phiên bản + quyền + phạm vi chính sách trợ lý.
+// Lệch bất kỳ phần nào ⇒ không dùng, đọc lại. Revision và hạn của phiên không nằm trong khoá: làm mới token không đổi quyền.
 export const AUTHORITY_CONTEXT_CACHE = Symbol('hermes.authority-context-cache');
-export const DEFAULT_AUTHORITY_CACHE_TTL_MS = 30 * 60_000;
+export const DEFAULT_AUTHORITY_CACHE_TTL_MS = 24 * 60 * 60_000;
 export const MIN_AUTHORITY_CACHE_TTL_MS = 60_000;
-export const MAX_AUTHORITY_CACHE_TTL_MS = 60 * 60_000;
+export const MAX_AUTHORITY_CACHE_TTL_MS = 24 * 60 * 60_000;
 // Lỗi BrokerError mà authority/broker thấy ⇒ bỏ ngay mục nhớ của token đó (lượt sau đọc lại quyền thật).
 export const AUTHORITY_CACHE_FORGET_CODES = Object.freeze(['unauthorized', 'forbidden', 'context_changed']);
 // action_rejected mang lý do quyền/khoá từ SQL (42501 của RPC trang, khoá tắt trong registry) cũng bỏ mục nhớ.
@@ -32,15 +37,20 @@ function deepFreeze(value) {
   return value;
 }
 
-/** 0 = tắt; còn lại phải trong [1 phút, 60 phút]. Dùng chung cho cấu hình host và backend. */
+/** 0 = tắt; còn lại phải trong [1 phút, 24 giờ]. Dùng chung cho cấu hình host và backend. */
 export function validAuthorityCacheTtl(value) {
   return value === 0 || (Number.isSafeInteger(value) && value >= MIN_AUTHORITY_CACHE_TTL_MS && value <= MAX_AUTHORITY_CACHE_TTL_MS);
 }
 
+// Kết quả RPC lệch với quyền đã nhớ (vd. toà vừa chuyển cụm chưa có trong phạm vi đã nhớ). Dấu nằm ngoài lỗi: mã trả ra không đổi.
+const stale = new WeakSet();
+/** Đánh dấu lỗi "kết quả không khớp quyền đã nhớ" để lượt sau đọc quyền thật. Không dùng cho lỗi mạng/DB. */
+export function markStaleAuthorityContext(error) { stale.add(error); return error; }
+
 /** Mã lỗi (và lý do action_rejected) nào làm bỏ mục nhớ. */
 export function forgetsAuthorityContext(error) {
   const code = error?.code;
-  return AUTHORITY_CACHE_FORGET_CODES.includes(code) ||
+  return AUTHORITY_CACHE_FORGET_CODES.includes(code) || (error instanceof Error && stale.has(error)) ||
     (code === 'action_rejected' && AUTHORITY_CACHE_FORGET_REASONS.includes(error?.reason));
 }
 
@@ -48,13 +58,14 @@ export function forgetsAuthorityContext(error) {
 export function authorityContextKey(snapshot) {
   const { connection, session, membership, policy } = snapshot;
   return sha(JSON.stringify({ connection: { ...connection, expiresAt: null },
-    session: { credentialRef: session.credentialRef, revision: session.revision, expiresAt: session.expiresAt, binding: session.binding },
+    session: { credentialRef: session.credentialRef, binding: session.binding },
     membership, policy }));
 }
 
 /** Process-local, per-connection memory for the trusted authority only. It is never authority by itself:
  * the durable authority still reads the joined store snapshot and verifies the Auth session on every
- * lookup, and only callers that set AUTHORITY_CONTEXT_CACHE (never tools/call) may reuse an entry. */
+ * lookup, only callers that set AUTHORITY_CONTEXT_CACHE may reuse an entry, and every business RPC decides
+ * its own permission in SQL. */
 export function createAuthorityContextCache({ ttlMs = DEFAULT_AUTHORITY_CACHE_TTL_MS, clock = Date.now, maxEntries = 256 } = {}) {
   if (!validAuthorityCacheTtl(ttlMs) || typeof clock !== 'function' || !Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > 1024) {
     throw new TypeError('invalid_authority_context_cache');
@@ -78,16 +89,16 @@ export function createAuthorityContextCache({ ttlMs = DEFAULT_AUTHORITY_CACHE_TT
       if (entry.key !== key || time === undefined || entry.until <= time) { entries.delete(tokenDigest); return undefined; }
       return entry.value;
     },
-    remember(tokenDigest, key, value, notAfter, mark) {
+    remember(tokenDigest, key, value, mark) {
       if (!ttlMs || typeof tokenDigest !== 'string' || !DIGEST.test(tokenDigest) || typeof key !== 'string' || !DIGEST.test(key)) return;
       if (mark !== forgets) return;
-      const time = now(), until = time === undefined || !positive(notAfter) ? 0 : Math.min(time + ttlMs, notAfter);
+      const time = now();
       entries.delete(tokenDigest);
-      if (!(until > time)) return;
+      if (time === undefined) return;
       let frozen;
       try { frozen = deepFreeze(structuredClone(value)); } catch { return; }
       while (entries.size >= maxEntries) entries.delete(entries.keys().next().value);
-      entries.set(tokenDigest, Object.freeze({ key, value: frozen, until }));
+      entries.set(tokenDigest, Object.freeze({ key, value: frozen, until: time + ttlMs }));
     },
     forget(presentedToken) { if (typeof presentedToken === 'string' && TOKEN.test(presentedToken)) drop(sha(presentedToken)); },
     forgetDigest(tokenDigest) { if (typeof tokenDigest === 'string') drop(tokenDigest); },
