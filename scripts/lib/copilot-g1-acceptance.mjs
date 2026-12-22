@@ -12,7 +12,7 @@ export const G1_ROUTES = [
   ['customers.list', '/customers', 'Quản lý Khách hàng'], ['buildings.list', '/buildings', 'Toà nhà'],
   ['services.list', '/services', 'Dịch vụ'], ['assets.list', '/assets', 'Quản lý Tài sản'],
   ['materials.list', '/materials', 'Kho vật tư'], ['vehicles.list', '/vehicles', 'Quản lý Phương tiện'],
-  ['leads.list', '/leads', 'Quản lý Khách hẹn'], ['deposits.list', '/deposits', 'Quản lý Cọc'],
+  ['deposits.list', '/deposits', 'Quản lý Cọc'],
   ['contracts.list', '/contracts', 'Hợp đồng thuê'], ['income-expenses.list', '/income-expense', 'Thu chi'],
   ['cashbooks.list', '/finance/cashbooks', 'Sổ quỹ'], ['reports.finance', '/reports/finance', 'Báo cáo Tài chính'],
   ['reports.real-estate', '/reports/real-estate', 'Báo cáo Bất động sản'], ['meter-readings.list', '/meter-readings', 'Ghi chỉ số'],
@@ -42,7 +42,7 @@ export function validateAdmission(a, now = Date.now()) {
   requireThat(/^[a-z0-9-]+\.supabase\.co$/.test(new URL(a.supabaseOrigin).hostname), 'g1_supabase_origin_invalid');
   const checked = Date.parse(a.checkedAt);
   requireThat(Number.isFinite(checked) && checked <= now, 'g1_admission_time_invalid');
-  requireThat(Array.isArray(a.flags) && a.flags.length === 20 && new Set(a.flags.map(f => f.contract_id)).size === 20, 'g1_flags_incomplete');
+  requireThat(Array.isArray(a.flags) && a.flags.length === G1_FLAG_KEYS.length && new Set(a.flags.map(f => f.contract_id)).size === G1_FLAG_KEYS.length, 'g1_flags_incomplete');
   for (const f of a.flags) requireThat(f.scope === 'page' && G1_FLAG_KEYS.includes(f.contract_id) && f.state === 'enabled'
     && Number.isSafeInteger(f.revision) && f.revision > 0 && f.canary_org === DEMO
     && Date.parse(f.expires_at) > now + 30_000 && Date.parse(f.expires_at) <= checked + 14 * 86_400_000, 'g1_flag_not_admitted');

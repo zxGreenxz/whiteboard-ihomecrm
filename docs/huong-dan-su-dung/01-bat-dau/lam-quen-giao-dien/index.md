@@ -37,7 +37,7 @@ Trên màn hình rộng, thanh bên mở sẵn. Màn hình hẹp hơn thì thanh
 - **KÊNH CHAT** — Chat Zalo.
 - **QUẢN LÝ & VẬN HÀNH**
   - **Danh mục dữ liệu**: Toà nhà, Căn hộ, Dịch vụ, Sale Phòng, Tài sản, Kho vật tư.
-  - **Khách hàng**: Khách hẹn, Đặt cọc, Hợp đồng, Khách hàng, Phương tiện.
+  - **Khách hàng**: Đặt cọc, Hợp đồng, Khách hàng, Phương tiện.
   - **Tài chính**: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Chờ duyệt, Sổ quỹ, Phí cố định, Cam kết chi, Bảng lương, Ví cá nhân.
   - Các mục đơn: **Trung tâm mạng**, **Công việc**, **Thông báo**.
 - **BÁO CÁO** — Báo cáo bất động sản; **Báo cáo tài chính**: Dòng tiền, Báo cáo Lợi Nhuận, Lịch thanh toán, Tiền thừa, Danh sách tiền cọc.
@@ -56,7 +56,7 @@ Menu được lọc theo capability chính xác, ví dụ `buildings.view`, `roo
 - **Thanh toán**, **Phí cố định**, **Cam kết chi** cần quyền thu tiền (`thu_tien.collect`); riêng **Cam kết chi** chỉ chủ công ty đọc/sửa được.
 - **Bảng lương**: người không có quyền quản lý lương bấm vào sẽ mở **Lương của tôi** ở tab mới.
 
-**Bước 4**: Chân thanh bên có liên kết **FAQ**, **Lịch sử** (ghi chú phiên bản), **Hướng dẫn App**; chuông thông báo (kèm số chưa đọc); tên tài khoản (mở **Thông tin cá nhân**) và nút **Đăng xuất**. Trang thông báo đầy đủ là `/notifications`, cần `notifications.view`.
+**Bước 4**: Chân thanh bên có nút **Sắp xếp menu** để tự kéo thả, thêm, đổi tên hoặc ẩn các mục (xem [Sắp xếp menu bên trái](/06-tai-khoan/sap-xep-menu/)); liên kết **FAQ**, **Lịch sử** (ghi chú phiên bản), **Hướng dẫn App**; chuông thông báo (kèm số chưa đọc); tên tài khoản (mở **Thông tin cá nhân**) và nút **Đăng xuất**. Trang thông báo đầy đủ là `/notifications`, cần `notifications.view`.
 
 **Bước 5**: Trên các trang danh sách, dùng bộ lọc toà/khu/trạng thái theo đúng UI của trang. Không có một quy tắc “mọi trang chỉ chọn một toà”: trang Căn hộ và nhiều danh sách hỗ trợ nhiều toà/khu; một số trang như Sơ đồ chỉ chọn một toà. Bộ lọc được nhớ trong tab đang dùng và bị xoá khi đăng xuất hoặc đổi tài khoản.
 
@@ -74,7 +74,7 @@ Chạm một căn hộ trong kết quả tìm kiếm hoặc trong danh sách **C
 
 ![Màn hình chính điện thoại: thẻ Thu tháng này, Công nợ và nhóm Vận hành, Khách hàng & Hợp đồng](./images/buoc-03-mobile-home.webp)
 
-- **Vận hành** — Hôm nay, Việc của tôi, Bảng tin, Sơ đồ toà nhà, Toà nhà, Căn hộ (kèm số phòng), Khách hẹn, Công việc, Trung tâm mạng, Sale Phòng.
+- **Vận hành** — Hôm nay, Việc của tôi, Bảng tin, Sơ đồ toà nhà, Toà nhà, Căn hộ (kèm số phòng), Công việc, Trung tâm mạng, Sale Phòng.
 - **Khách hàng & Hợp đồng** — Khách hàng, Đặt cọc, Hợp đồng, Phương tiện. Ô **Đặt cọc** là lối vào duy nhất của màn Sổ cọc trên điện thoại.
 - **Tài chính** — Thu tiền, Thanh toán, Hoá đơn, Ghi chỉ số, Thu chi, Sổ quỹ, Bảng lương, Báo cáo bất động sản, BC Lợi Nhuận.
 - **Cá nhân** — Ví cá nhân.

@@ -24,7 +24,7 @@ features:
     link: /01-bat-dau/gioi-thieu
   - icon: 🏢
     title: Quản lý & vận hành
-    details: Hướng dẫn từng màn hình cho toà nhà, phòng, khách hẹn, cọc, hợp đồng, chỉ số, hoá đơn, thu tiền, thu chi, sổ quỹ, tài sản, vật tư và công việc.
+    details: Hướng dẫn từng màn hình cho toà nhà, phòng, cọc, hợp đồng, chỉ số, hoá đơn, thu tiền, thu chi, sổ quỹ, tài sản, vật tư và công việc.
     link: /03-quan-ly-van-hanh/
   - icon: 📊
     title: Báo cáo có chỉ rõ nguồn số

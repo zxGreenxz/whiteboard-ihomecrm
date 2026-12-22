@@ -1,4 +1,4 @@
-// Máy chủ giả cho test đợt 4 (tạo khách, khách hẹn, loại thu chi, phiên bàn giao): giữ dòng theo bảng, chặn trùng
+// Máy chủ giả cho test đợt 4 (tạo khách, loại thu chi, phiên bàn giao): giữ dòng theo bảng, chặn trùng
 // mã như khoá chính, và giả được hai kiểu rớt mạng.
 //   drop-before: lệnh không tới máy chủ (không ghi gì, trả lỗi mạng).
 //   drop-after:  lệnh tới và đã ghi, nhưng phản hồi mất (trả lỗi mạng).

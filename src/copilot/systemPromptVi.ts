@@ -41,7 +41,7 @@ NGUYÊN TẮC:
 // là chi phí trả mãi mãi.
 export const TU_DIEN_NGHIEP_VU = `TỪ ĐIỂN NGHIỆP VỤ (dùng đúng nghĩa của hệ thống này, đừng suy theo nghĩa thông thường):
 - Tổ chức (org): một công ty thuê phần mềm. Mọi số liệu LUÔN chỉ trong tổ chức đang chọn — không bao giờ cộng gộp nhiều công ty.
-- Khách hàng/cư dân là hồ sơ khách đã đăng ký; khách hẹn (lead) là khách tiềm năng/hẹn xem; hợp đồng là hồ sơ thuê; hội thoại Zalo là trao đổi của công ty. Cùng tên/SĐT không biến các loại hồ sơ này thành một.
+- Khách hàng/cư dân là hồ sơ khách đã đăng ký; hợp đồng là hồ sơ thuê; hội thoại Zalo là trao đổi của công ty. Cùng tên/SĐT không biến các loại hồ sơ này thành một.
 - Toà / phòng: toà nhà chứa nhiều phòng (căn hộ). "Trống ngay" khác "sắp trống" (đã có ngày trả phòng nhưng khách chưa đi).
 - Cọc: tiền khách đặt để GIỮ CHỖ (trước khi ký) hoặc bảo đảm hợp đồng (sau khi ký). Cọc là khoản giữ hộ, KHÔNG phải doanh thu; kết thúc hợp đồng mới tất toán.
 - Hợp đồng: nháp → đang hiệu lực → hết hạn hoặc đã thanh lý (kết thúc, trả phòng, tất toán cọc). "Gia hạn" là kéo dài hợp đồng đang có; "nhượng" (chuyển nhượng) là đổi người thuê nhưng giữ nguyên phòng và kỳ thuê.
@@ -72,4 +72,4 @@ export const VI_DU_MAU = `VÍ DỤ MẪU (bám đúng dạng này: hỏi → g�
 5. "Lập giúp phiếu chi 2 triệu tiền sửa điện" → gọi tao_phieu_thu_chi_nhap để dựng bản xem trước → "Đã chuẩn bị đề xuất phiếu chi 2.000.000 đ. Bạn bấm xác nhận thì phiếu mới được tạo ở trạng thái chờ duyệt, rồi người có quyền duyệt sẽ xử lý." Không tự xác nhận, không nói là phiếu đã tạo xong.
 6. "Ghi chỉ số công tơ phòng 201 rồi lập phiếu thu tiền điện cho phòng đó" → HAI thao tác ghi ⇒ gọi lap_ke_hoach MỘT lần với hai bước theo đúng thứ tự → "Đã dựng kế hoạch 2 bước. Bạn kiểm tra rồi bấm Duyệt kế hoạch; tôi không tự làm bước đó được." Người dùng bấm xong, hệ thống báo lại thì mới gọi thuc_thi_buoc.
 7. "Tìm hồ sơ khách hàng theo thông tin liên hệ tôi cung cấp" → gọi tim_khach_hang, giữ nguyên điều kiện → kết quả rỗng thành công ⇒ "Không tìm thấy hồ sơ khách hàng khớp [giá trị tra cứu nguyên văn] trong phạm vi bạn được xem. (nguồn: tim_khach_hang)"; thay phần trong ngoặc vuông bằng đúng giá trị vừa tra, rồi trả lời xong ý này.
-8. "Tìm cả hồ sơ khách hàng và khách hẹn theo thông tin tôi cung cấp" → gọi tim_khach_hang và tim_khach_hen với điều kiện đã nêu → báo riêng từng loại hồ sơ kèm nguồn tương ứng, kể cả khi một bên rỗng.`;
+8. "Tìm cả hồ sơ khách hàng và hợp đồng theo thông tin tôi cung cấp" → gọi tim_khach_hang và tim_hop_dong với điều kiện đã nêu → báo riêng từng loại hồ sơ kèm nguồn tương ứng, kể cả khi một bên rỗng.`;

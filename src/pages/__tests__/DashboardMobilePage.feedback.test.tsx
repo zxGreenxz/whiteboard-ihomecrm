@@ -37,7 +37,6 @@ vi.mock('@/hooks/useDashboard',async()=>{
  return {useDashboardSummary:(scope:string|null)=>useFixtureQuery('operations',scope),useDashboardStats:(scope:string|null)=>useFixtureQuery('stats',scope),useRevenueChart:(_months:number,scope:string|null)=>useFixtureQuery('revenue',scope),useOccupancyChart:(scope:string|null)=>useFixtureQuery('occupancy',scope),useAlerts:(scope:string|null)=>useFixtureQuery('alerts',scope),useRecentActivities:(scope:string|null)=>useFixtureQuery('activities',scope)};
 });
 vi.mock('@/hooks/useBuildings',async()=>{const {useQuery}=await import('@tanstack/react-query');return {useBuildings:()=>useQuery({queryKey:['mobile-dashboard-test','buildings'],queryFn:async()=>{h.reads.push('buildings');if(h.failed==='buildings')throw new Error('network unavailable');return fixture('buildings');},retry:false})};});
-vi.mock('@/hooks/useLeads',()=>({useLeads:()=>{throw new Error('Dashboard must not fetch full leads');}}));
 vi.mock('@/hooks/useDeposits',()=>({useDeposits:()=>{throw new Error('Dashboard must not fetch full deposits');}}));
 vi.mock('@/hooks/useContracts',async()=>{const {useQuery}=await import('@tanstack/react-query');return {useContractDashboardCounts:(scope:string|null)=>useQuery({queryKey:['mobile-dashboard-test','contracts',scope],queryFn:async()=>{h.reads.push('contracts');return fixture('contracts');},retry:false})};});
 vi.mock('@/hooks/usePersistedState',async()=>{const {useState}=await import('react');return {usePersistedState:()=>useState(h.selected)};});
@@ -54,19 +53,19 @@ it.each([
  ['occupancy','tỷ lệ lấp đầy'],
  ['alerts','cảnh báo'],
  ['activities','hoạt động gần đây'],
- ['operations','tổng quan khách hẹn'],
+ ['operations','tổng quan đặt cọc'],
 ])('%s read failure is visible in its block and retry preserves selected building without reloading unrelated sources',async(source,label)=>{
  h.failed=source;show();
  const alert=await alertFor('Chưa tải được '+label);
  if(source==='buildings')expect(screen.queryByRole('combobox',{name:'Toà nhà'})).toBeNull();
  else expect((screen.getByRole('combobox',{name:'Toà nhà'}) as HTMLSelectElement).value).toBe('b1');
- if(source==='stats'){expect(document.querySelector('.kcard')).toBeNull();expect(screen.getByText('Tổng quan khách hẹn')).toBeTruthy();}
+ if(source==='stats'){expect(document.querySelector('.kcard')).toBeNull();expect(screen.getByText('Tổng quan đặt cọc')).toBeTruthy();}
  if(source==='revenue')expect(document.querySelector('.chart-bw')).toBeNull();
  if(source==='occupancy')expect(document.querySelector('.occ-leg')).toBeNull();
  if(source==='alerts')expect(screen.queryByText(/Không có cảnh báo/)).toBeNull();
  if(source==='activities')expect(screen.queryByText('Chưa có hoạt động nào.')).toBeNull();
  if(source==='operations'){
-  for(const label of ['Tổng quan khách hẹn','Tổng quan đặt cọc'])expect(screen.getByText(label).closest('.opsb')!.querySelector('.opsb-stat')).toBeNull();
+  expect(screen.getByText('Tổng quan đặt cọc').closest('.opsb')!.querySelector('.opsb-stat')).toBeNull();
  }
  const readCounts=Object.fromEntries(h.reads.map(name=>[name,h.reads.filter(other=>other===name).length]));
  h.failed=null;fireEvent.click(within(alert).getByRole('button',{name:'Tải lại'}));
@@ -83,7 +82,7 @@ it('confirmed empty datasets remain empty and confirmed zero stats remain zero a
  expect(screen.getByText(/Không có cảnh báo/)).toBeTruthy();expect(screen.getByText('Chưa có hoạt động nào.')).toBeTruthy();
  expect(screen.getByText('0 phòng')).toBeTruthy();
  expect(document.querySelector('.chart')).toBeTruthy();expect(document.querySelector('.chart-bw')).toBeNull();
- expect(document.querySelectorAll('.opsb-stat').length).toBe(12);
+ expect(document.querySelectorAll('.opsb-stat').length).toBe(8);
  expect(Array.from(document.querySelectorAll('.kc-val')).every(node=>node.textContent==='0'||node.textContent==='0.0%')).toBe(true);
 });
 
@@ -102,11 +101,10 @@ it.each([false,true])('cached alerts refetch permission=%s distinguishes stale d
 });
 
 it('uses complete server totals above a single page while preserving canonical contract counts',async()=>{
- show();await waitFor(()=>expect(document.querySelectorAll('.opsb-stat').length).toBe(12));
- const leads=screen.getByText('Tổng quan khách hẹn').closest('.opsb')!;
+ show();await waitFor(()=>expect(document.querySelectorAll('.opsb-stat').length).toBe(8));
+ // Trang Khách hẹn đã bỏ (22/12/2026): máy chủ còn trả leads_* nhưng Bảng tin không bày nữa.
+ expect(screen.queryByText(/khách hẹn/i)).toBeNull();
  const deposits=screen.getByText('Tổng quan đặt cọc').closest('.opsb')!;
- expect(within(leads as HTMLElement).getByText('2005')).toBeTruthy();
- expect(within(leads as HTMLElement).getByText('20%')).toBeTruthy();
  expect(within(deposits as HTMLElement).getByText('1600')).toBeTruthy();
  expect(within(deposits as HTMLElement).getByText('25%')).toBeTruthy();
  expect(h.reads.filter(name=>name==='operations')).toHaveLength(1);

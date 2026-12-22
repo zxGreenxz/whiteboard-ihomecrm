@@ -52,7 +52,8 @@ test('web guide covers the permission pages, remains bounded, and preserves ever
     covered.push(...result.actions.map(item => item.action));
   }
   for (const action of WEB_ACTIONS) {
-    assert.ok(covered.includes(action.id), action.id);
+    // Trang Khách hẹn đã gỡ khỏi web (22/12/2026): ba thao tác leads.* không còn trang để hướng dẫn, chờ migration tắt khoá.
+    assert.equal(covered.includes(action.id), !action.key.startsWith('leads.'), action.id);
     assert.ok(previewFirst(action) && consentRequired(action));
   }
   const bytes = Buffer.byteLength(JSON.stringify(await f.tools())) - 2;

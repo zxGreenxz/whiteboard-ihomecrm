@@ -6,7 +6,7 @@ import { salaryRemainOf, type SalManager } from "@/lib/managerSalary";
 import { profitDeductionsOf } from "@/lib/salaryProfit";
 import {
   FUND_GROUPS, SUPPLEMENTARY_COLOR, fmtMillion, fundLinesOf, fundPeopleOf, groupTotals, mergeLines, per100,
-  supplementaryTotal, type FundGroupKey, type FundLine,
+  supplementaryTotal, type FundGroupKey, type FundLine, type FundManager,
 } from "@/lib/salaryFundReport";
 import type { PendingPayout } from "@/hooks/useSalaryFund";
 import { salFmt } from "./salaryFormat";
@@ -16,7 +16,7 @@ import { MONO, MUTED, PanelHead, Seg, StChip, Switch, monthShort, type ChipTone 
 export interface FundPeriod {
   periodMonth: string;
   locked: boolean;
-  managers: SalManager[];
+  managers: FundManager[];
   /** Tổng phí Quản lý đã công bố giá cho tháng. */
   fee: number;
   /** Chủ công ty cấp thêm (khoản định kỳ Lương QL bổ sung gắn toà) của kỳ. */
@@ -26,6 +26,8 @@ export interface FundPeriod {
 
 interface Props {
   periods: FundPeriod[]; // cũ → mới; phần tử cuối là kỳ đang xem
+  /** Bảng lương đầy đủ của kỳ đang xem. */
+  managers: SalManager[];
   feeBuildings: number;
   feeUnpublished: number;
   pending: PendingPayout[];
@@ -49,7 +51,7 @@ const mNum = (n: number) => fmtMillion(n).replace("tr", "");
 
 interface Exc { tag: string; tone: ChipTone; title: string; sub: string; cta: string; onClick: () => void; }
 
-export default function SalaryFundOverview({ periods, feeBuildings, feeUnpublished, pending, onOpenFund, onOpenPerson }: Props) {
+export default function SalaryFundOverview({ periods, managers: mgrs, feeBuildings, feeUnpublished, pending, onOpenFund, onOpenPerson }: Props) {
   const [sep, setSep] = useState(false);
   const [cmpIdx, setCmpIdx] = useState(periods.length - 1);
   const [excOpen, setExcOpen] = useState(false);
@@ -60,7 +62,6 @@ export default function SalaryFundOverview({ periods, feeBuildings, feeUnpublish
   const fundOf = (p: FundPeriod) => (sep ? p.fee : p.fee + (p.owner ?? 0));
 
   // ---- 5 ô số (kỳ đang xem) ----
-  const mgrs = cur.managers;
   const people = useMemo(() => fundPeopleOf(mgrs), [mgrs]);
   const opTotal = people.reduce((s, p) => s + p.total, 0);
   const paid = mgrs.reduce((s, m) => s + m.paid, 0);

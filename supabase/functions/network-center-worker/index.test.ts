@@ -81,6 +81,41 @@ Deno.test("camera ingest refuses scope spoofing, leaked credentials, invalid dom
   }
 });
 
+Deno.test("camera batch forwards every recorder in order under one credential, and the single route stays for older workers", async () => {
+  const { handler, calls } = await createHarness();
+  const items = [cameraPayload(), { ...cameraPayload(), recorderId: SNAPSHOT_ID, status: "OFFLINE" }];
+  assertEquals((await handler(post("/camera-ingest-batch", { items }))).status, 200);
+  assertEquals(calls[0].name, "network_center_worker_camera_ingest_batch_v1");
+  assertEquals(calls[0].args, { p_credential_digest: await sha256Hex(SECRET), p_items: items });
+  assertEquals((await handler(post("/camera-ingest", { payload: items[0] }))).status, 200);
+  assertEquals(calls[1].name, "network_center_worker_camera_ingest_v1");
+});
+
+Deno.test("camera batch marks an invalid item in place instead of refusing its neighbours or forwarding its content", async () => {
+  const { handler, calls } = await createHarness();
+  const good = { ...cameraPayload(), recorderId: SNAPSHOT_ID };
+  const twice = [{ channel: 1, state: "CONNECTED" }, { channel: 1, state: "EMPTY" }];
+  const items = [
+    { ...cameraPayload(), password: "do-not-forward" }, good, { ...cameraPayload(), channels: twice },
+    { ...cameraPayload(), recorderId: "not-a-uuid" }, null, "text", [good],
+  ];
+  assertEquals((await handler(post("/camera-ingest-batch", { items }))).status, 200);
+  const held = { recorderId: DEVICE_ID, malformed: true };
+  assertEquals(calls[0].args.p_items, [held, good, held, { malformed: true }, { malformed: true }, { malformed: true }, { malformed: true }]);
+  assert(!JSON.stringify(calls).includes("do-not-forward"));
+});
+
+Deno.test("camera batch refuses a body that is not a bounded batch before RPC", async () => {
+  for (const body of [
+    {}, { items: [] }, { items: {} }, { items: Array.from({ length: 51 }, cameraPayload) },
+    { items: [cameraPayload()], workerId: WORKER_ID }, { payload: cameraPayload() },
+  ]) {
+    const { handler, calls } = await createHarness();
+    assertEquals((await handler(post("/camera-ingest-batch", body))).status, 400);
+    assertEquals(calls.length, 0);
+  }
+});
+
 const workerModule = import("./index.ts").catch(() => null);
 
 async function loadWorkerModule(): Promise<WorkerModule> {

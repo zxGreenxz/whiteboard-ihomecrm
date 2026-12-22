@@ -140,7 +140,7 @@ Không phải bảng mới mà là **cột jsonb trên `profiles`** ([2026062700
 
 - Hook [useUiPreferences.ts](src/hooks/useUiPreferences.ts): `useUiPreferences()` đọc cả object; `useUiPrefBool(key, fallback)` lấy 1 toggle; `useSetUiPreference()` ghi **merge từng key** (đọc bản hiện tại → spread → update, không đè key khác) + **optimistic update** (rollback nếu lỗi).
 - RLS: tận dụng policy sẵn có của `profiles` (user tự update hàng `id = auth.uid()`) — không cần policy mới.
-- Key đang dùng: `pd_hideStatCards` / `pd_hideTotals` / `pd_hideSpecialTypes` (ẩn thẻ thống kê / số tổng / hạng mục đặc biệt ở trang Phân bổ lợi nhuận — cả bản desktop lẫn mobile), `v5_onboarding_ack` (đã xem giới thiệu lương v5 ở trang "Ngày hôm nay của tôi").
+- Key đang dùng: `pd_hideStatCards` / `pd_hideTotals` / `pd_hideSpecialTypes` (ẩn thẻ thống kê / số tổng / hạng mục đặc biệt ở trang Phân bổ lợi nhuận — cả bản desktop lẫn mobile), `v5_onboarding_ack` (đã xem giới thiệu lương v5 ở trang "Ngày hôm nay của tôi"), `sidebar_menu` (cách sắp xếp menu trái; `null` = menu mặc định, luật gộp ở [sidebarMenuLayout.ts](src/components/layout/sidebarMenuLayout.ts)).
 - Phân biệt 3 tầng "nhớ trạng thái UI": `settings` (per-OWNER, hành vi nghiệp vụ) · `profiles.ui_preferences` (per-USER, server, toggle hiển thị) · sessionStorage `flt:*` qua [usePersistedState](src/hooks/usePersistedState.ts) (per-TAB, bộ lọc đang chọn — commit 7fd2d3f, URL param thắng giá trị khôi phục).
 
 ---

@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { getSessionUserId } from "@/lib/authSession";
+import { openingDirectory } from "@/lib/openingReads";
 
 /**
  * Mirror của SQL function `public.is_admin()` (xem migration
@@ -30,6 +32,19 @@ export const useIsAdmin = () => {
 };
 
 /**
+ * Cờ is_super trong gói danh bạ công ty đọc lúc mở app — do CHÍNH public.is_super_admin() trả, cho đúng người đang đăng
+ * nhập. null = không dùng được (không có, hỏng, khác người) ⇒ hỏi thẳng server.
+ */
+async function openingSuperFlag(): Promise<boolean | null> {
+  const userId = await getSessionUserId();
+  const reading = openingDirectory.take(userId, "is-super");
+  if (!reading) return null;
+  const payload = await reading;
+  if (!payload || typeof payload !== "object" || !("is_super" in payload) || !("user_id" in payload)) return null;
+  return payload.user_id === userId && typeof payload.is_super === "boolean" ? payload.is_super : null;
+}
+
+/**
  * Mirror của SQL `public.is_super_admin()` (migration
  * 20260506000003_super_admin_tier.sql): true khi auth.uid() ∈ super_admins.
  *
@@ -42,6 +57,13 @@ export const useIsSuperAdmin = () => {
   return useQuery({
     queryKey: ["auth", "is_super_admin"],
     queryFn: async (): Promise<boolean> => {
+      try {
+        const early = await openingSuperFlag();
+        if (early !== null) return early;
+      } catch (error) {
+        // Gói danh bạ chỉ là đường tắt: đọc nó hỏng thì hỏi thẳng server ngay dưới đây, như khi không có gói.
+        console.warn("useIsSuperAdmin: chưa dùng được gói danh bạ", error);
+      }
       const { data, error } = await supabase.rpc("is_super_admin");
       if (error) {
         console.error("useIsSuperAdmin error:", error);

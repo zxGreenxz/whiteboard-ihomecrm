@@ -17,7 +17,7 @@ test('acceptance destinations exactly cover the live source contract canonical r
   vm.runInNewContext(code, context);
   const contracts = context.exports.COPILOT_PAGE_CONTRACTS;
   const canonical = new Set(contracts.map(p => p.canonicalRoute ?? p.route));
-  assert.equal(contracts.length >= 47, true);
+  assert.equal(contracts.length >= 43, true);
   assert.deepEqual(new Set(G1_ROUTES.map(r => r.route)), canonical);
   for (const target of G1_ROUTES) assert.equal(contracts.some(c => c.key === target.key && c.route === target.route), true);
 });
@@ -37,9 +37,9 @@ function routeProof(a, index = 0) {
     toolResultDigest: digest('real tool result'), streamDigest: digest('real stream'), toolResultObserved: true,
     rendered: true, heading: r.heading, buildSha: a.buildSha };
 }
-test('admission requires all nineteen exact page flags and independent navigation, DEMO sysadmin and expiry', () => {
+test('admission requires all eighteen exact page flags and independent navigation, DEMO sysadmin and expiry', () => {
   const a = admission(); validateAdmission(a, now);
-  assert.equal(G1_ROUTES.length, 19); assert.equal(G1_CASES.length, 24);
+  assert.equal(G1_ROUTES.length, 18); assert.equal(G1_CASES.length, 23);
   for (const mutate of [a => a.flags.pop(), a => a.flags.push(a.flags[0]), a => a.flags[0].canary_org = null,
     a => a.flags[0].state = 'shadow', a => a.flags[0].revision = 0,
     a => a.flags[0].expires_at = new Date(now - 1).toISOString(), a => a.flags[0].expires_at = new Date(now + 15 * 86_400_000).toISOString(),
@@ -87,7 +87,7 @@ test('resume retains passed proof bytes, skips only verified cases and rejects c
   addProof(receipt, routeProof(a), now + 1000);
   const first = JSON.stringify(receipt.proofs[0]);
   validateReceipt(JSON.parse(JSON.stringify(receipt)), a, now + 2000);
-  assert.equal(pendingCases(receipt).length, 23);
+  assert.equal(pendingCases(receipt).length, 22);
   assert.equal(pendingCases(receipt).includes(`route:${G1_ROUTES[0].key}`), false);
   assert.equal(JSON.stringify(receipt.proofs[0]), first);
   for (const mutate of [r => r.proofs[0].proof.rendered = false, r => r.proofs[0].proof.target = 'customers.list',
@@ -113,5 +113,5 @@ test('mobile proof requires a real usable control, viewport, shared inset and no
   addProof(receipt, mobile, now + 1000);
   addProof(receipt, { ...base, caseId: 'memory', scope: 'read-only-panel', rpcOrganizationId: DEMO, rpcActorId: actorId,
     listReadOk: true, panelVisible: true, itemCount: 0, deleteControlCount: 0 }, now + 1000);
-  assert.equal(pendingCases(receipt).length, 22);
+  assert.equal(pendingCases(receipt).length, 21);
 });

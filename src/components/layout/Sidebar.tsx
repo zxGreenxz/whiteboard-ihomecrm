@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
@@ -22,6 +22,14 @@ import { canShowSurface } from '@/lib/superAdminSurface';
 import { canUse } from '@/lib/permissionPages';
 import type { ActionKey } from '@/lib/permissions';
 import { navFieldsFor } from '@/app/capabilities/surfaceAdapters';
+import SidebarMenuArranger from './SidebarMenuArranger';
+import {
+  dropEmpty,
+  projectMenu,
+  resolveMenuLayout,
+  type ViewSection,
+} from './sidebarMenuLayout';
+import type { SidebarMenuPreference } from './useSidebarMenu';
 import {
   Collapsible,
   CollapsibleContent,
@@ -33,7 +41,6 @@ import {
   Home,
   Wrench,
   Users,
-  UserPlus,
   DollarSign,
   FileText,
   User,
@@ -77,6 +84,7 @@ import {
   Fingerprint,
   FolderLock,
   Sun,
+  Folder,
 } from 'lucide-react';
 
 interface NavItem {
@@ -103,13 +111,19 @@ interface NavItem {
   selfHref?: string;
 }
 
+/**
+ * `id` của mục chính và của nhóm nằm trong cách sắp xếp mỗi người đã lưu (xem
+ * sidebarMenuLayout.ts). Đổi chữ hiển thị thì tự do; đổi `id` là làm mất chỗ đã xếp.
+ */
 interface NavSection {
+  id: string;
   title: string;
   icon: React.ComponentType<{ className?: string }>;
   items: NavItem[];
 }
 
 interface NavGroup {
+  id: string;
   label: string;
   items: (NavItem | NavSection)[];
 }
@@ -126,6 +140,7 @@ interface NavGroup {
 // dễ vỡ khi format đổi, vừa có thể tự khớp vào chính comment của mình.
 export const navigationGroups: NavGroup[] = [
   {
+    id: 'theo-doi-nhanh',
     label: 'THEO DÕI NHANH',
     items: [
       // Bảng tin = trang chủ kiêm fallback của RequirePermission → luôn hiện.
@@ -139,15 +154,18 @@ export const navigationGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'kenh-chat',
     label: 'KÊNH CHAT',
     items: [
       ...navFieldsFor('chat-zalo').map((x) => ({ ...x, icon: MessageSquare }) satisfies NavItem),
     ],
   },
   {
+    id: 'quan-ly-van-hanh',
     label: 'QUẢN LÝ & VẬN HÀNH',
     items: [
       {
+        id: 'danh-muc-du-lieu',
         title: 'Danh mục dữ liệu',
         icon: Building2,
         items: [
@@ -163,10 +181,10 @@ export const navigationGroups: NavGroup[] = [
         ],
       },
       {
+        id: 'khach-hang',
         title: 'Khách hàng',
         icon: Users,
         items: [
-          ...navFieldsFor('leads').map((x) => ({ ...x, icon: UserPlus }) satisfies NavItem),
           ...navFieldsFor('deposits').map((x) => ({ ...x, icon: DollarSign }) satisfies NavItem),
           ...navFieldsFor('contracts').map((x) => ({ ...x, icon: FileText }) satisfies NavItem),
           ...navFieldsFor('customers').map((x) => ({ ...x, icon: User }) satisfies NavItem),
@@ -174,6 +192,7 @@ export const navigationGroups: NavGroup[] = [
         ],
       },
       {
+        id: 'tai-chinh',
         title: 'Tài chính',
         icon: CreditCard,
         items: [
@@ -198,10 +217,12 @@ export const navigationGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'bao-cao',
     label: 'BÁO CÁO',
     items: [
       ...navFieldsFor('reports').map((x) => ({ ...x, icon: BarChart3 }) satisfies NavItem),
       {
+        id: 'bao-cao-tai-chinh',
         title: 'Báo cáo tài chính',
         icon: CreditCard,
         items: [
@@ -218,9 +239,11 @@ export const navigationGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'cai-dat-he-thong',
     label: 'CÀI ĐẶT HỆ THỐNG',
     items: [
       {
+        id: 'cai-dat-he-thong',
         title: 'Cài đặt hệ thống',
         icon: Settings,
         items: [
@@ -241,9 +264,11 @@ export const navigationGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'tai-khoan',
     label: 'TÀI KHOẢN',
     items: [
       {
+        id: 'tai-khoan',
         title: 'Tài khoản',
         icon: UserCircle,
         items: [
@@ -277,6 +302,11 @@ interface SidebarProps {
    * notifications (và supabase client) vào những nơi chỉ render cây điều hướng.
    */
   notificationSlot?: React.ReactNode;
+  /**
+   * Cách sắp xếp menu của tài khoản. Truyền từ MainLayout, cùng lý do với
+   * `notificationSlot`. Không truyền ⇒ menu mặc định, không có nút «Sắp xếp menu».
+   */
+  menu?: SidebarMenuPreference;
 }
 
 const Sidebar = ({
@@ -289,6 +319,7 @@ const Sidebar = ({
   onPointerEnter,
   onPointerLeave,
   notificationSlot,
+  menu,
 }: SidebarProps) => {
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -335,52 +366,28 @@ const Sidebar = ({
     return canShowSurface(item, perms, !superAdmin.isError && !superAdmin.isLoading && !superAdmin.isPending && superAdmin.data === true);
   };
 
-  const [openSections, setOpenSections] = useState<string[]>(() => {
-    const active: string[] = [];
-    navigationGroups.forEach((group) => {
-      group.items.forEach((section) => {
-        if ('items' in section) {
-          const hasActiveItem = section.items.some(
-            (item) => location.pathname === item.href || location.pathname.startsWith(item.href + '/')
-          );
-          if (hasActiveItem) {
-            active.push(section.title);
-          }
-        }
-      });
-    });
-    return active;
-  });
-
-  // Lọc cây điều hướng theo quyền: ẩn mục thiếu quyền, ẩn luôn section/nhóm
-  // rỗng (không còn mục con nào để hiện).
-  const visibleGroups: NavGroup[] = navigationGroups
-    .map((group) => {
-      const items = group.items.reduce<(NavItem | NavSection)[]>((acc, entry) => {
-        if ('items' in entry) {
-          const children = entry.items.filter(canShow);
-          if (children.length) acc.push({ ...entry, items: children });
-        } else if (canShow(entry)) {
-          acc.push(entry);
-        }
-        return acc;
-      }, []);
-      return { ...group, items };
-    })
-    .filter((group) => group.items.length > 0);
-
-  const toggleSection = (title: string) => {
-    setOpenSections((prev) =>
-      prev.includes(title) ? prev.filter((t) => t !== title) : [...prev, title]
-    );
-  };
-
   const isActive = (href: string) => {
     if (href === '/') {
       return location.pathname === '/';
     }
     return location.pathname === href || location.pathname.startsWith(href + '/');
   };
+
+  const layout = useMemo(() => resolveMenuLayout(navigationGroups, menu?.saved ?? null), [menu?.saved]);
+
+  // Mục chứa trang đang mở tự bung (kể cả khi trang đó không hiện trên menu); bấm tay
+  // thì theo lựa chọn của người dùng. Tính lúc vẽ chứ không chốt lúc mount: cách sắp
+  // xếp đã lưu có thể về sau khung đầu.
+  const [toggledSections, setToggledSections] = useState<Record<string, boolean>>({});
+  const openSectionIds = layout.groups.flatMap((group) =>
+    group.entries.flatMap((entry) =>
+      entry.kind === 'section' && (toggledSections[entry.id] ?? entry.pages.some(isActive)) ? [entry.id] : []
+    )
+  );
+
+  // Xếp theo lựa chọn của người dùng rồi lọc theo quyền: ẩn mục thiếu quyền, ẩn luôn
+  // section/nhóm rỗng (không còn mục con nào để hiện).
+  const visibleGroups = dropEmpty(projectMenu<NavItem, NavSection>(layout, navigationGroups, canShow).groups);
 
   const renderNavItem = (item: NavItem) => {
     const active = isActive(item.href);
@@ -424,18 +431,19 @@ const Sidebar = ({
     );
   };
 
-  const renderSection = (section: NavSection) => {
-    const isOpen = openSections.includes(section.title);
-    const Icon = section.icon;
-    const hasActiveItem = section.items.some((item) => isActive(item.href));
+  const renderSection = (section: ViewSection<NavItem, NavSection>) => {
+    const isOpen = openSectionIds.includes(section.id);
+    // Mục chính do người dùng tự thêm không có biểu tượng riêng.
+    const Icon = section.def?.icon ?? Folder;
+    const hasActiveItem = section.pages.some((item) => isActive(item.href));
 
     return (
       <Collapsible
-        key={section.title}
+        key={section.id}
         // Ở rail, menu con XỔ DỌC không dùng được (icon con thụt lề sẽ lệch trục
         // icon cha). Thu hết về một hàng icon; rê chuột bung panel là mở lại.
         open={isOpen && !collapsed}
-        onOpenChange={() => toggleSection(section.title)}
+        onOpenChange={() => setToggledSections((prev) => ({ ...prev, [section.id]: !isOpen }))}
       >
         <CollapsibleTrigger asChild>
           <Button
@@ -462,7 +470,7 @@ const Sidebar = ({
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="space-y-1 pl-4 pt-1">
-          {section.items.map((item) => renderNavItem(item))}
+          {section.pages.map((item) => renderNavItem(item))}
         </CollapsibleContent>
       </Collapsible>
     );
@@ -557,8 +565,8 @@ const Sidebar = ({
         </div>
 
         <ScrollArea className="flex-1 px-3 py-4">
-          {permsLoading ? (
-            // Chưa biết quyền — hiện skeleton thay vì nháy toàn bộ menu rồi co lại.
+          {permsLoading || menu?.waiting ? (
+            // Chưa biết quyền hoặc cách sắp xếp — hiện skeleton thay vì nháy toàn bộ menu rồi co lại.
             <div className="space-y-2 px-1">
               {Array.from({ length: 8 }).map((_, i) => (
                 <Skeleton key={i} className="h-8 w-full" />
@@ -567,7 +575,7 @@ const Sidebar = ({
           ) : (
             <nav className="space-y-4">
               {visibleGroups.map((group) => (
-                <div key={group.label}>
+                <div key={group.id}>
                   <p
                     className={cn(
                       'px-3 mb-1 text-xs font-semibold text-sidebar-foreground/50 uppercase tracking-wider truncate',
@@ -577,8 +585,8 @@ const Sidebar = ({
                     {group.label}
                   </p>
                   <div className="space-y-1">
-                    {group.items.map((section) =>
-                      'items' in section ? renderSection(section) : renderNavItem(section)
+                    {group.entries.map((entry) =>
+                      entry.kind === 'section' ? renderSection(entry) : renderNavItem(entry.page)
                     )}
                   </div>
                 </div>
@@ -589,6 +597,17 @@ const Sidebar = ({
 
         {/* Footer: liên kết phụ + chuông + tài khoản */}
         <div className="flex-none border-t border-sidebar-border py-2">
+          {menu && !permsLoading && (
+            <SidebarMenuArranger
+              menu={menu}
+              defaults={navigationGroups}
+              initial={layout}
+              canShow={canShow}
+              initialOpen={openSectionIds}
+              collapsed={collapsed}
+              fadeLabel={fadeLabel}
+            />
+          )}
           <div className={cn('flex items-center gap-3 px-4 pb-1', fadeLabel)}>
             <Link
               to="/faq"

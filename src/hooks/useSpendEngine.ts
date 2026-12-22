@@ -15,6 +15,7 @@ import {readCommitmentReceipt,readSpendSwitchReceipt,readSpendRuleReceipt} from 
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { readMyOrgIds } from '@/lib/myOrgIds';
 
 export const SPEND_FEE_KEYS = [
   'tien_nha', 'dien', 'nuoc', 'internet', 'quan_ly', 've_sinh', 'cong_an', 'rac', 'thang_may',
@@ -77,13 +78,13 @@ export const monthToDate = (m: string) => `${m}-01`;
 export interface OrgOption { id: string; name: string }
 
 /** Tổ chức người đang đăng nhập thuộc về (chọn org cho màn chủ). */
-export const useMySpendOrganizations = () =>
-  useQuery({
+export const useMySpendOrganizations = () => {
+  const client = useQueryClient();
+  return useQuery({
     meta:{label:'quy tắc duyệt chi',errorDisplay:'inline'},
     queryKey: ['spend-engine', 'orgs'],
     queryFn: async (): Promise<OrgOption[]> => {
-      const { data: ids, error } = await supabase.rpc('my_org_ids');
-      if (error) throw error;
+      const ids = await readMyOrgIds(client);
       if (!Array.isArray(ids) || ids.some(id=>typeof id!== 'string' || !id.trim())) throw new TypeError('Chưa tải đủ các tổ chức áp dụng quy tắc duyệt chi.');
       const list = ids as string[];
       if (!list.length) return [];
@@ -100,6 +101,7 @@ export const useMySpendOrganizations = () =>
     },
     staleTime: 10 * 60_000,
   });
+};
 
 export interface SpendEngineStatus {
   route: string;

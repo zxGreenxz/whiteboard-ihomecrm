@@ -93,22 +93,6 @@ const NHAN_GHI_NHAN: Record<string, string> = {
   NOT_APPLICABLE: 'không áp dụng',
 };
 
-/** Phễu khách hẹn — mã enum `lead_status` của DB. */
-const NHAN_TRANG_THAI_LEAD: Record<string, string> = {
-  B1_LEAD: 'mới ghi nhận',
-  B2_APPOINTMENT: 'đã hẹn xem',
-  B3_CONSULTATION: 'đang tư vấn',
-  CONVERTED: 'đã chốt',
-  FAILED: 'không thành',
-};
-const MA_TRANG_THAI_LEAD: Record<string, string> = {
-  moi: 'B1_LEAD',
-  da_hen: 'B2_APPOINTMENT',
-  dang_tu_van: 'B3_CONSULTATION',
-  da_chot: 'CONVERTED',
-  khong_thanh: 'FAILED',
-};
-
 /** Trạng thái kiểm của MỘT dòng chỉ số công tơ (cột `status`). */
 const NHAN_TRANG_THAI_CHI_SO: Record<string, string> = {
   UNAPPROVED: 'chờ duyệt',
@@ -909,36 +893,14 @@ export const hopChoDuyet = dt({
   },
 });
 
-// ── Vận hành: khách hẹn · công tơ · xe · công việc · kho (G1-C2) ────────────
+// ── Vận hành: công tơ · xe · công việc · kho (G1-C2) ────────────────────────
 //
-// Năm tool dưới đây đọc qua RPC `copilot_*_v1` mới, KHÔNG đụng bảng qua
+// Bốn tool dưới đây đọc qua RPC `copilot_*_v1` mới, KHÔNG đụng bảng qua
 // PostgREST — cùng lý do với nhóm G1-C1. Riêng ở đây biên giới còn mỏng hơn:
-// `leads`, `vehicles` và `jobs` mang `building_id` CÓ THỂ NULL, còn `materials`
+// `vehicles` và `jobs` mang `building_id` CÓ THỂ NULL, còn `materials`
 // không có cột toà nào cả. Một `select` từ trình duyệt sẽ phải tự quyết định
 // hàng chưa gắn toà thuộc về ai — quyết định đó nằm ở server, trong
 // `authorized_scope_v3`, không nằm trong tay client.
-
-interface HangKhachHen {
-  khach_hen_id: string;
-  khach_hang: string | null;
-  dien_thoai: string | null;
-  trang_thai: string | null;
-  nguon: string | null;
-  toa_nha: string | null;
-  phong: string | null;
-  ngay_hen: string | null;
-  lien_he_cuoi: string | null;
-  hen_lien_he_toi: string | null;
-  ngan_sach_tu: number | null;
-  ngan_sach_den: number | null;
-  ngay_tao: string | null;
-}
-
-interface GoiKhachHen {
-  gioi_han: number;
-  so_luong: number;
-  khach_hen: HangKhachHen[];
-}
 
 interface HangChiSo {
   chi_so_id: string;
@@ -1068,60 +1030,6 @@ interface GoiVatTu {
 }
 
 const KY_RE = /^\d{4}-\d{2}$/;
-
-export const timKhachHen = dt({
-  name: 'tim_khach_hen',
-  description:
-    'Tìm khách hẹn (lead) theo tên hoặc số điện thoại, lọc thêm được theo bước trong phễu. ' +
-    'Trả tên khách, SĐT (che một phần), bước hiện tại, nguồn, toà/phòng quan tâm, ngày hẹn xem và ngày cần liên hệ lại. ' +
-    'Dùng khi hỏi "khách hẹn nào cần gọi lại", "ai đang chờ xem phòng", "tìm lead tên ..." hoặc bước liên quan cần thiết cho ý đã hỏi. Không tự dùng làm bước thay thế khi tra khách hàng rỗng.',
-  inputSchema: z.object({
-    tu_khoa: z.string().optional().describe('Tên khách hoặc số điện thoại. Bỏ trống = không lọc theo chữ.'),
-    trang_thai: z
-      .enum(['moi', 'da_hen', 'dang_tu_van', 'da_chot', 'khong_thanh'])
-      .optional()
-      .describe('Bước trong phễu. Bỏ trống = mọi bước.'),
-    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),
-  }),
-  requiredPermission: { module: 'leads', action: 'view' },
-  rolloutKey: 'leads.list',
-  execute: async (args, ctx) => {
-    const orgId = chotToChuc(ctx, 'tim_khach_hen');
-    const tuKhoa = args.tu_khoa?.trim() ?? '';
-    const { data, error } = await goiRpcCopilot<
-      { p_organization_id: string; p_query: string | null; p_trang_thai: string | null; p_limit: number },
-      GoiKhachHen
-    >('copilot_lead_search_v1', {
-      p_organization_id: orgId,
-      p_query: tuKhoa ? tuKhoa : null,
-      p_trang_thai: args.trang_thai ? (MA_TRANG_THAI_LEAD[args.trang_thai] ?? null) : null,
-      p_limit: args.so_luong,
-    });
-    if (error) throw Object.assign(new Error('Chưa tìm khách hẹn. Dữ liệu của yêu cầu này chưa tải được.'), { cause: error });
-    const rows = data?.khach_hen ?? [];
-    if (!rows.length) {
-      return tuKhoa
-        ? `Không tìm thấy khách hẹn nào khớp "${tuKhoa}".`
-        : 'Không có khách hẹn nào khớp điều kiện.';
-    }
-    const dong = rows.map((r) => {
-      const buoc = r.trang_thai ? (NHAN_TRANG_THAI_LEAD[r.trang_thai] ?? r.trang_thai) : '?';
-      const noi = [r.phong, r.toa_nha].filter(Boolean).join(' · ');
-      const hen = r.ngay_hen ? ` — hẹn xem ${r.ngay_hen}` : '';
-      const goiLai = r.hen_lien_he_toi ? ` — gọi lại ${r.hen_lien_he_toi}` : '';
-      const ngan =
-        r.ngan_sach_tu || r.ngan_sach_den
-          ? ` — ngân sách ${formatVND(Number(r.ngan_sach_tu) || 0)}–${formatVND(Number(r.ngan_sach_den) || 0)}`
-          : '';
-      return (
-        `- ${r.khach_hang ?? '?'} (${maskPhonePartial(r.dien_thoai)}) — ${buoc}` +
-        `${noi ? ` — quan tâm ${noi}` : ''}${hen}${goiLai}${ngan}`
-      );
-    });
-    const tran = data?.gioi_han ?? args.so_luong;
-    return `${rows.length} khách hẹn (tối đa ${tran} dòng mỗi lần hỏi):\n${dong.join('\n')}\n[link: /leads]`;
-  },
-});
 
 export const chiSoCongTo = dt({
   name: 'chi_so_cong_to',
@@ -2785,7 +2693,6 @@ export const TOOL_NGHIEP_VU: DomainTool[] = [
   chiTietHopDong as DomainTool,
   timPhieuThuChi as DomainTool,
   hopChoDuyet as DomainTool,
-  timKhachHen as DomainTool,
   chiSoCongTo as DomainTool,
   timXe as DomainTool,
   danhSachTaiSan as DomainTool,
