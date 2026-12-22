@@ -67,3 +67,37 @@ it('cross-review: explicit zero v5 amounts remain valid while omitted staff keys
  h.rpcs.v5_month_money_bulk={data:{staff:{attend_amount:0,streak_amount:0,ticked_days:0,n_chuan:0}},error:null};
  await expect(useReadQuery('v5')).resolves.toMatchObject({managers:[{base:0}]});
 });
+
+describe('tháng của hoá đơn phòng trừ vào lương',()=>{
+ // Kỳ đang tính là 2026-09: "tháng kế" = 2026-10, "cùng tháng" = 2026-09.
+ const invoices=[
+  {id:'inv-10',room_id:'room',billing_month:'2026-10',total_amount:3_000,remaining_amount:3_000},
+  {id:'inv-09',room_id:'room',billing_month:'2026-09',total_amount:2_000,remaining_amount:0},
+ ];
+ const config=(over:Record<string,unknown>={})=>({staff_id:'staff',user_id:'owner',organization_id:'org',base_salary:10_000,default_room_rent:999,room_id:'room',...over});
+ const only=async()=>(await useReadQuery()).managers[0];
+ beforeEach(()=>{h.tables.rooms={data:[{id:'room',name:'101'}],error:null};h.tables.invoices={data:invoices,error:null};});
+ it.each([[undefined,'inv-10',3_000,'2026-10','T10'],[1,'inv-10',3_000,'2026-10','T10'],[0,'inv-09',2_000,'2026-09','T9']])('rent_month_offset=%j trừ đúng hoá đơn %s',async(offset,invoiceId,amount,month,label)=>{
+  h.tables.manager_salary_config.data=[config({rent_month_offset:offset})];
+  const m=await only();
+  expect(m).toMatchObject({roomRent:amount,rentMonth:month,roomRentInvoice:{invoiceId,amount},roomRentItems:[{label:`HĐ phòng 101 · ${label}`,amount}]});
+  expect(m.calc?.takehome).toBe(10_000-amount);
+ });
+ it('hai quản lý chọn khác nhau: mỗi người lấy hoá đơn của mình',async()=>{
+  h.tables.manager_salary_config.data=[config({rent_month_offset:1}),config({staff_id:'staff2',rent_month_offset:0})];
+  h.rpcs.salary_profit_inputs_v1={data:{period_month:'2026-09-01',staff:[profitStaff(),profitStaff({staff_id:'staff2'})]},error:null};
+  expect((await useReadQuery()).managers.map(m=>[m.id,m.roomRentInvoice?.invoiceId])).toEqual([['staff','inv-10'],['staff2','inv-09']]);
+ });
+ it('tháng được chọn chưa có hoá đơn thì trừ số cố định, không lấy hoá đơn tháng kia',async()=>{
+  h.tables.manager_salary_config.data=[config({rent_month_offset:0})];h.tables.invoices.data=[invoices[0]];
+  await expect(only()).resolves.toMatchObject({roomRent:999,rentMonth:'2026-09',roomRentInvoice:null});
+ });
+ it.each([[1,'inv-10'],[null,'inv-10'],[0,'inv-09']])('kỳ đã chốt cấn theo cách trừ lúc chốt (%j), không theo cấu hình mới',async(frozen,invoiceId)=>{
+  h.tables.manager_salary_config.data=[config({rent_month_offset:frozen===0?1:0})];
+  h.tables.salary_monthly={data:[{id:'sm',staff_id:'staff',period_month:'2026-09-01',status:'LOCKED',room_rent:4_321,rent_month_offset:frozen}],error:null};
+  await expect(only()).resolves.toMatchObject({status:'LOCKED',roomRent:4_321,roomRentInvoice:{invoiceId}});
+ });
+ it('giá trị lạ thì dừng, không đoán tháng để trừ tiền',async()=>{
+  h.tables.manager_salary_config.data=[config({rent_month_offset:2})];await expect(useReadQuery()).rejects.toThrow('tháng trừ tiền phòng');
+ });
+});

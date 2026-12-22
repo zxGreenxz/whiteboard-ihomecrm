@@ -17,7 +17,7 @@ import {
   useSalaryHolidays, useAddHoliday, useDeleteHoliday,
   useStaffMonthOverrides, useSaveStaffMonthOverride, useSalaryLockedMonths,
 } from "@/hooks/useSalaryConfig";
-import { shiftYm, isStaffMonthVisible, staffCeilingYm } from "@/lib/managerSalary";
+import { DEFAULT_RENT_MONTH_OFFSET, shiftYm, isStaffMonthVisible, staffCeilingYm, type RentMonthOffset } from "@/lib/managerSalary";
 import { vnYmOf } from "@/lib/salaryPeriod";
 
 const I = SAL_ICONS;
@@ -68,6 +68,12 @@ function ManagerDialog({ row, onClose }: { row?: ManagerConfigRow | null; onClos
   const [goal, setGoal] = useState(row ? String(row.income_goal) : "");
   const baseInput=parseSalaryAmount(base,{emptyAsZero:true}), roomInput=parseSalaryAmount(room,{emptyAsZero:true}), goalInput=parseSalaryAmount(goal,{emptyAsZero:true});
   const [roomId, setRoomId] = useState(row?.room_id || "");
+  const [rentOffset, setRentOffset] = useState<RentMonthOffset>(row?.rent_month_offset ?? DEFAULT_RENT_MONTH_OFFSET);
+  // Ví dụ bằng tháng thật: kỳ lương đang trả là tháng trước, hoá đơn "tháng kế" là tháng này.
+  const thisYm = vnYmOf();
+  const monthNo = (ym: string) => parseInt(ym.slice(5, 7), 10);
+  const payMonth = monthNo(shiftYm(thisYm, -1));
+  const rentMonthOf = (offset: RentMonthOffset) => offset === 1 ? monthNo(thisYm) : payMonth;
 
   return (
     <Modal onClose={onClose}>
@@ -100,11 +106,19 @@ function ManagerDialog({ row, onClose }: { row?: ManagerConfigRow | null; onClos
             {(rooms || []).map((r) => <option key={r.id} value={r.id}>{(r.building?.code || r.building?.name || "") + " · " + r.name}</option>)}
           </select>
         </div>
+        {roomId && (
+          <div className="sal-field"><label htmlFor="salary-config-rent-month">Lương trừ tiền phòng của tháng nào</label>
+            <select id="salary-config-rent-month" className="sal-select" style={{ height: 40 }} value={rentOffset} onChange={(e) => setRentOffset(e.target.value === "0" ? 0 : 1)}>
+              <option value={1}>Tháng kế: lương T{payMonth}, phòng T{rentMonthOf(1)}</option>
+              <option value={0}>Cùng tháng: lương T{payMonth}, phòng T{rentMonthOf(0)}</option>
+            </select>
+          </div>
+        )}
         <div className="sal-two" style={{ gap: 12 }}>
           <div className="sal-field"><label htmlFor="salary-config-room">Tiền phòng cố định {roomId ? "(khi tháng chưa có HĐ)" : ""}</label><input id="salary-config-room" {...feedback.field("room")} className="sal-input mono" value={formatSalaryAmountInput(room)} onChange={(e) => setRoom(typedSalaryAmount(room, e))} inputMode="numeric" /></div>
           <div className="sal-field"><label htmlFor="salary-config-goal">Mục tiêu thu nhập tháng (tuỳ chọn)</label><input id="salary-config-goal" {...feedback.field("goal")} className="sal-input mono" value={formatSalaryAmountInput(goal)} onChange={(e) => setGoal(typedSalaryAmount(goal, e))} placeholder="14.000.000" inputMode="numeric" /></div>
         </div>
-        <div className="sal-helprow"><I.Home size={15} />{roomId ? "Tiền phòng = hoá đơn của phòng này theo từng tháng (giá ưu đãi), tự trừ vào lương." : "Cấp tài khoản đăng nhập để quản lý tự xem lương realtime ở mục \"Lương của tôi\"."}</div>
+        <div className="sal-helprow"><I.Home size={15} />{roomId ? `Lương tháng ${payMonth} tự trừ hoá đơn phòng tháng ${rentMonthOf(rentOffset)} (giá ưu đãi). Tháng đó chưa có hoá đơn thì trừ số cố định.${row && rentOffset !== row.rent_month_offset ? " Đổi cách trừ sẽ tính lại mọi kỳ chưa chốt." : ""}` : "Cấp tài khoản đăng nhập để quản lý tự xem lương realtime ở mục \"Lương của tôi\"."}</div>
       </div>
       {["base","room","goal"].map(name=><React.Fragment key={name}>{feedback.issue(name)}</React.Fragment>)}
       {feedback.notice}
@@ -115,7 +129,7 @@ function ManagerDialog({ row, onClose }: { row?: ManagerConfigRow | null; onClos
             id: row?.id, staff_id: staffId || undefined,
             base_salary: baseInput.value!, default_room_rent: roomInput.value!,
             income_goal: goalInput.value!, role_title: role, alias: alias || null,
-            room_id: roomId || null,
+            room_id: roomId || null, rent_month_offset: rentOffset,
           }), onClose, {staffId: !row && !staffId ? "Chọn nhân viên hưởng lương." : undefined,base:baseInput.error,room:roomInput.error,goal:goalInput.error});
         }}><I.Check size={16} />Lưu</button>
       </div>
@@ -272,7 +286,7 @@ export default function SalaryConfig() {
                 <span className="sal-ava" style={{ width: 40, height: 40, background: "hsl(var(--primary))" }}>{(m.full_name || "?").trim().split(/\s+/).pop()![0]}</span>
                 <div className="sal-mgrinfo">
                   <span className="nm">{m.full_name}{m.alias ? <span className="sal-alias">{m.alias}</span> : null}</span>
-                  <span className="meta">{m.role_title} · Lương {salFmt(m.base_salary)}{m.room_name ? " · Ở phòng " + m.room_name : (m.default_room_rent ? " · Phòng " + salFmt(m.default_room_rent) : "")}</span>
+                  <span className="meta">{m.role_title} · Lương {salFmt(m.base_salary)}{m.room_name ? " · Ở phòng " + m.room_name + (m.rent_month_offset === 1 ? " (trừ tháng kế)" : " (trừ cùng tháng)") : (m.default_room_rent ? " · Phòng " + salFmt(m.default_room_rent) : "")}</span>
                 </div>
                 <button className="sal-btn sal-btn--ghost sal-btn--sm sal-btn--icon" onClick={() => setMgrDialog({ row: m })}><I.Pencil size={15} /></button>
               </div>

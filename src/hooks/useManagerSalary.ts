@@ -30,6 +30,7 @@ import {
   buildBonusAuto,
   mergeV5Bonus,
   contractBonusOf,
+  readRentMonthOffset,
   computeStats,
   computeStreak,
   firstName,
@@ -138,11 +139,11 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
 
       const staffIds: string[] = configs.map((c) => c.staff_id);
       const ownerId: string = configs[0].user_id;
-      // Tiền phòng khấu trừ theo THÁNG T+1: lương tháng T trả vào tháng kế nên
-      // trừ tiền phòng của tháng kế (vd lương T5 → tiền phòng hoá đơn T6).
-      const rentPeriod = shiftMonth(periodMonth, 1); // 'YYYY-MM-01' tháng kế
-      const billingMonth = rentPeriod.slice(0, 7); // 'YYYY-MM' tháng kế
-      const rentMm = parseInt(rentPeriod.slice(5, 7), 10); // số tháng cho nhãn
+      // Tháng của hoá đơn phòng mà kỳ lương này trừ vào, theo cấu hình từng quản lý.
+      // Mặc định THÁNG T+1: lương tháng T trả vào tháng kế nên trừ tiền phòng của
+      // tháng kế (vd lương T5 → tiền phòng hoá đơn T6).
+      const rentMonthFor = (offset: unknown) => shiftMonth(periodMonth, readRentMonthOffset(offset)).slice(0, 7); // 'YYYY-MM'
+      const roomInvoiceKey = (roomId: string, month: string) => `${roomId}|${month}`;
 
       // Tiền phòng từ hoá đơn phòng nhân viên ở (giá ưu đãi)
       const roomIds: string[] = configs.map((c) => c.room_id).filter(Boolean);
@@ -165,7 +166,7 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
             .from("invoices")
             .select("id, room_id, building_id, contract_id, total_amount, remaining_amount, billing_month, created_at") as any)
             .in("room_id", roomIds)
-            .eq("billing_month", billingMonth)
+            .in("billing_month", [rentMonthFor(0), rentMonthFor(1)])
             // Lương tính trên hoá đơn THÁNG — bỏ hoá đơn thanh lý (kind
             // SETTLEMENT có thể chung tháng từ 20260709100000, tạo sau → sẽ
             // chiếm chỗ "mới nhất" và làm sai cơ sở lương nếu không lọc).
@@ -183,11 +184,12 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
         requireSalaryRows(invRes.data);
         for (const r of (rmRes.data || []) as any[]) roomNameById.set(r.id, r.name);
         for (const iv of (invRes.data || []) as any[]) {
-          if (roomInvoice.has(iv.room_id)) continue; // hoá đơn mới nhất của phòng/tháng
+          const key = roomInvoiceKey(iv.room_id, iv.billing_month);
+          if (roomInvoice.has(key)) continue; // hoá đơn mới nhất của phòng/tháng
           const total = financialReadNumber(iv.total_amount);
-          roomInvoice.set(iv.room_id, {
+          roomInvoice.set(key, {
             amount: total,
-            label: `HĐ phòng ${roomNameById.get(iv.room_id) || ""} · T${rentMm}`,
+            label: `HĐ phòng ${roomNameById.get(iv.room_id) || ""} · T${parseInt(String(iv.billing_month).slice(5, 7), 10)}`,
             invoiceId: iv.id,
             buildingId: iv.building_id ?? null,
             contractId: iv.contract_id ?? null,
@@ -485,15 +487,17 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
 
         let base = num(c.base_salary);
         // Tiền phòng: ưu tiên hoá đơn phòng nhân viên ở; chưa có HĐ → số cố định
+        // Kỳ đã chốt giữ cách trừ lúc chốt: đổi cấu hình sau đó không được làm khoản cấn nhảy sang hoá đơn khác.
+        const rentMonth = rentMonthFor(locked ? mRow.rent_month_offset : c.rent_month_offset);
+        const rentInvoice = c.room_id ? roomInvoice.get(roomInvoiceKey(c.room_id, rentMonth)) ?? null : null;
         let roomRent: number;
         let roomRentItems: { date: string; label: string; amount: number }[] = [];
         if (locked) {
           roomRent = num(mRow.room_rent);
           if (roomRent > 0) roomRentItems = [{ date: "", label: "Tiền phòng (đã chốt)", amount: roomRent }];
-        } else if (c.room_id && roomInvoice.has(c.room_id)) {
-          const inv = roomInvoice.get(c.room_id)!;
-          roomRent = inv.amount;
-          roomRentItems = [{ date: "", label: inv.label, amount: inv.amount }];
+        } else if (rentInvoice) {
+          roomRent = rentInvoice.amount;
+          roomRentItems = [{ date: "", label: rentInvoice.label, amount: rentInvoice.amount }];
         } else {
           roomRent = num(c.default_room_rent);
           if (roomRent > 0) roomRentItems = [{ date: "", label: c.room_id ? "Cố định (tháng chưa có hoá đơn)" : "Cố định (cấu hình)", amount: roomRent }];
@@ -546,20 +550,17 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
           advance,
           advanceItems,
           roomRentItems,
-          roomRentInvoice:
-            c.room_id && roomInvoice.has(c.room_id)
-              ? (() => {
-                  const inv = roomInvoice.get(c.room_id)!;
-                  return {
-                    invoiceId: inv.invoiceId,
-                    roomId: c.room_id,
-                    buildingId: inv.buildingId,
-                    contractId: inv.contractId,
-                    amount: inv.amount,
-                    remaining: inv.remaining,
-                  };
-                })()
-              : null,
+          rentMonth,
+          roomRentInvoice: rentInvoice
+            ? {
+                invoiceId: rentInvoice.invoiceId,
+                roomId: c.room_id,
+                buildingId: rentInvoice.buildingId,
+                contractId: rentInvoice.contractId,
+                amount: rentInvoice.amount,
+                remaining: rentInvoice.remaining,
+              }
+            : null,
           // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_locked_month_v1: "Đã trả" là cột sống)
           paid: locked ? num(mRow.paid) : num(mRow?.paid),
           // hermes-parity:end w2c-salary-locked
