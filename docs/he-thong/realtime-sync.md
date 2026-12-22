@@ -156,8 +156,12 @@ lại thì mọi tab của một người cùng tải. [tabNghi.ts](../../src/li
 2. **Ẩn đủ 10 phút** (`AN_QUA_LAU_MS`): đóng socket, rời mọi kênh, rời store sức khoẻ (nên không có dải cảnh báo).
    Đăng xuất hay đổi tài khoản lúc này vẫn dọn như thường; kênh của tài khoản mới đợi tab hiện mới nối.
 3. **Hiện lại**: đợi socket cũ đóng hẳn, lấy token mới (`realtime.setAuth()`), mở kênh có hậu tố `:r<n>`, đợi
-   `system` 'ok' rồi bắt kịp một lượt. Trong lúc đợi (tối đa 4 s) màn vẫn hiện số cũ. iPhone treo JS ở nền nên hẹn giờ không chạy; khi đó ngắt và nối lại ngay
-   lúc hiện.
+   `system` 'ok' rồi bắt kịp một lượt. Trong lúc đợi (tối đa 4 s) màn vẫn hiện số cũ. iPhone treo JS ở nền nên
+   hẹn giờ không chạy; khi đó ngắt và nối lại ngay lúc hiện.
+
+Đo TEST 23/12/2026: kênh sẵn sàng sau 0,5–0,7 s kể từ lúc hiện, khi Realtime đang có client khác. Chưa đo được lần
+nối đầu tiên sau khi mọi client đã rời. Production 01:40 cùng ngày không còn client nào thì Realtime giữ 0 kết nối
+database; client khác tab web (ví dụ worker Zalo) còn nối thì các kết nối đó vẫn mở.
 
 Thứ tự lúc hiện lại là bắt buộc: lượt làm tươi của kênh huỷ request đang chạy rồi gọi lại, còn lượt focus/online
 của React Query nhập vào request đang chạy. Kênh phải chạy **trước**, nếu không mỗi query tải hai lần.
@@ -300,5 +304,6 @@ Mutation lo tức thì cho client hiện tại; hub lo cross-client. Mẫu `setQ
 4. **Nghỉ**: ẩn tab quá 10 phút ⇒ WebSocket đóng; hiện lại ⇒ nối, tải một lượt, không hiện dải cảnh báo.
 5. Unit test: `useRealtimeDataSync.test.ts` (cụm, tiếng vọng, bắt kịp), `realtimeSubscribeResilient.test.ts`,
    `realtimeTabNghi.test.ts` (tab ẩn, nghỉ 10 phút, đăng xuất lúc nghỉ),
+   `realtimeTabNghiThuVien.test.ts` (nghỉ rồi hiện lại với supabase-js thật),
    `realtimeBurstScheduler.test.ts`, `useZaloRealtime.test.tsx`, `networkCenterRealtimeSync.test.ts`,
    `RealtimeSyncBanner.feedback.test.tsx`.
