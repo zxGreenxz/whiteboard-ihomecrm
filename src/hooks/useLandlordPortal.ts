@@ -59,7 +59,9 @@ export const useLandlordPortalLogin = () => {
       if (error) throw error;
       const attempt = portalLoginSchema.parse(data);
       if (attempt.status !== 'TICKET') return attempt;
-      const page = await fetchPortalPage(input.slug, attempt.session, null, null);
+      // Bước hai không bị đếm: lỗi thoáng qua thì hỏi lại một lần, đừng bắt gõ PIN lại (gõ lại là thêm một lượt thử).
+      const docTrang = () => fetchPortalPage(input.slug, attempt.session, null, null);
+      const page = await docTrang().catch(docTrang);
       if (!page) return { status: 'INVALID', attempts_left: attempt.attempts_left };
       qc.setQueryData(landlordPortalKeys.page(input.slug, attempt.session, null, null), page);
       return { status: 'OK', session: attempt.session };
@@ -72,7 +74,8 @@ export const useLandlordPortal = (slug: string, session: string | null, building
   useQuery({
     queryKey: landlordPortalKeys.page(slug, session, building, month),
     enabled: !!session,
-    staleTime: 0,
+    // Trang vừa tải lúc đăng nhập được dùng luôn, không tính lại quyết toán ngay sau đó.
+    staleTime: 5_000,
     refetchOnWindowFocus: true,
     // Chỉ giữ tháng trước trong cùng phiên và cùng toà.
     placeholderData: (prev, prevQuery) =>

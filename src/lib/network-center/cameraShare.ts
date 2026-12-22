@@ -179,7 +179,9 @@ export function revokeCameraShare(shareId: string) {
 export async function loginCameraShare(code: string, password: string): Promise<CameraShareLoginResult> {
   const attempt = await call("camera_share_login_v1", { p_code: normalizeShareCode(code), p_password: normalizeSharePassword(password) }, cameraShareLoginSchema, "tenant");
   if (attempt.status !== "TICKET") return attempt;
-  const share = await authorizeCameraShare(attempt.session);
+  // Bước hai không bị đếm: lỗi thoáng qua thì hỏi lại một lần, đừng bắt gõ mật khẩu lại (gõ lại là thêm một lượt thử).
+  const docLuot = () => authorizeCameraShare(attempt.session);
+  const share = await docLuot().catch(docLuot);
   return share ? { status: "OK", session: attempt.session, share } : { status: "INVALID", attempts_left: attempt.attempts_left };
 }
 /** NULL = phiên hoặc lượt chia sẻ không còn hiệu lực. */
