@@ -1,11 +1,11 @@
-import type { SalManager } from "@/lib/managerSalary";
+import { rentMonthText, type SalManager } from "@/lib/managerSalary";
 import { salaryVoucherTotal } from "@/lib/salaryProfit";
 import { salFmt } from "./salaryFormat";
 
 // Tiền trừ theo kỳ lương có thể đã đóng băng. Khoản cấn dự kiến lấy
 // từ dư nợ hóa đơn hiện tại, giống phép tính khi lập yêu cầu chi.
 export function SalaryRentNotice({ manager, compact = false, mobile = false }: {
-  manager: Pick<SalManager, "roomRent" | "roomRentInvoice" | "status">;
+  manager: Pick<SalManager, "roomRent" | "roomRentInvoice" | "rentMonth" | "status">;
   compact?: boolean;
   mobile?: boolean;
 }) {
@@ -35,8 +35,8 @@ export function SalaryRentNotice({ manager, compact = false, mobile = false }: {
         </>
       ) : (
         <span>{status === "LOCKED"
-          ? "Chưa có hóa đơn phòng tháng kế, giữ khoản trừ đã chốt."
-          : "Chưa có hóa đơn phòng tháng kế, trừ theo mức cố định trong cấu hình."}</span>
+          ? `Chưa có hóa đơn phòng ${rentMonthText(manager)}, giữ khoản trừ đã chốt.`
+          : `Chưa có hóa đơn phòng ${rentMonthText(manager)}, trừ theo mức cố định trong cấu hình.`}</span>
       )}
     </div>
   );
