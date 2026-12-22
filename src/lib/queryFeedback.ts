@@ -132,6 +132,7 @@ const LABELS: Record<string, string> = {
   "subscription_plans": "gói cước",
   "suppliers": "nhà cung cấp",
   "tt-deposit-ledger": "sổ tiền cọc",
+  "ui-preferences": "tuỳ chọn giao diện",
   "unpaid-invoices": "hóa đơn chưa thu đủ",
   "unrecorded-meters": "công tơ chưa ghi chỉ số",
   "user_subscriptions": "gói cước đã đăng ký",
