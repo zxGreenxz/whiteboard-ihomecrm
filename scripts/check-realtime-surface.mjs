@@ -112,6 +112,12 @@ async function main() {
     console.error("\n  Sinh lại rồi ĐỌC DIFF: node scripts/generate-realtime-surface.mjs");
     hong = 1;
   }
+  const hoAnon = hangPub.filter((r) => r.anon_doc).map((r) => r.name);
+  if (hoAnon.length > 0) {
+    console.error(`\n❌ Khách chưa đăng nhập đọc được ${hoAnon.length} bảng đang publish nên nghe được mã dòng bị xoá: ${hoAnon.join(", ")}`);
+    console.error("  Bảng mới của Supabase tự cấp quyền cho anon. Thêm migration: REVOKE SELECT ON public.<bảng> FROM anon;");
+    hong = 1;
+  }
   if (hong) process.exit(1);
 
   const dinh = Object.entries(kq.tables).filter(([, v]) => v.published && v.replicaIdentity === "DEFAULT");

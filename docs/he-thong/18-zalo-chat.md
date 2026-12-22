@@ -15,7 +15,7 @@ Khi tư vấn phòng, phân biệt ngày khách đang ở đã báo trả với 
 
 ## 1. Tổng quan & vai trò nghiệp vụ
 
-Domain này đưa kênh **Zalo cá nhân** vào CRM: nhắn tin 2 chiều với khách trọ / lead / môi giới ngay trong web (route `/chat-zalo`), gửi hàng loạt theo nhãn phân loại, và nhận Web Push khi có tin mới. Trong vòng đời tổng của CRM, Chat Zalo nằm ở khâu **giao tiếp khách hàng** — trước hợp đồng (tư vấn lead) lẫn sau hợp đồng (chăm sóc khách trọ, nhắc nợ) — nhưng hiện **chưa nối dữ liệu** với các domain khách hàng/HĐ (xem mục 6).
+Domain này đưa kênh **Zalo cá nhân** vào CRM: nhắn tin 2 chiều với khách trọ / lead / môi giới ngay trong web (route `/chat-zalo`), và gửi hàng loạt theo nhãn phân loại. Trong vòng đời tổng của CRM, Chat Zalo nằm ở khâu **giao tiếp khách hàng** — trước hợp đồng (tư vấn lead) lẫn sau hợp đồng (chăm sóc khách trọ, nhắc nợ) — nhưng hiện **chưa nối dữ liệu** với các domain khách hàng/HĐ (xem mục 6).
 
 Nguyên tắc kiến trúc cốt lõi (khác mọi domain khác trong hệ thống):
 
@@ -37,7 +37,7 @@ Nguyên tắc kiến trúc cốt lõi (khác mọi domain khác trong hệ thố
                                              └────────────────────────┘
 ```
 
-> **Trạng thái thực tế của codebase (2026-07-02):** phần **đang chạy thật** gồm: kết nối đa tài khoản qua QR, đồng bộ danh bạ + nhóm (~1.470 bạn + ~354 nhóm), nhận tin realtime (kể cả ảnh/video/reaction/thu hồi/seen), gửi text + reply, thả reaction / thu hồi / tải thêm tin cũ (nhóm) từ web, nhãn phân loại + broadcast theo nhãn, Web Push tin mới. Phần **chưa chạy** (UI có sẵn hoặc schema chừa sẵn): gửi ảnh/file/sticker từ web, gắn hội thoại với customer/lead/contract (cột FK có, không gì ghi), OA/ZNS. Chi tiết mục 7.
+> **Trạng thái thực tế của codebase (2026-07-02):** phần **đang chạy thật** gồm: kết nối đa tài khoản qua QR, đồng bộ danh bạ + nhóm (~1.470 bạn + ~354 nhóm), nhận tin realtime (kể cả ảnh/video/reaction/thu hồi/seen), gửi text + reply, thả reaction / thu hồi / tải thêm tin cũ (nhóm) từ web, nhãn phân loại + broadcast theo nhãn. Phần **chưa chạy** (UI có sẵn hoặc schema chừa sẵn): gửi ảnh/file/sticker từ web, gắn hội thoại với customer/lead/contract (cột FK có, không gì ghi), OA/ZNS. Chi tiết mục 7.
 >
 > **Cập nhật 2026-08-30:** hai luồng **tự động hoá đã có engine thật** trong worker — broadcast phòng trống định kỳ (hai chế độ GỌN/ĐẦY ĐỦ, ảnh bảng render server-side) và auto-reply cho sale theo từ khoá. Xem mục 2.7 và 4.1b. Chưa chạy trên production tính tới lúc viết dòng này: cần apply migration và bật trong tab Tự động hoá.
 >
@@ -319,7 +319,7 @@ Route khai báo trong [App.tsx](src/App.tsx) với `RequirePermission module="ch
 ## 6. Liên kết sang domain khác (vào / ra)
 
 **Đi RA:**
-- → **Thông báo / Web Push**: worker gọi edge fn `send-push` khi có tin đến (mục 4.6) — dùng chung hạ tầng `push_subscriptions`/VAPID/sw.js của domain Thông báo ([doc 13](docs/he-thong/13-bao-cao-dashboard-thong-bao.md)). Ghi chú: enum `notification_channel` của domain Thông báo có giá trị `ZALO` — đó là **khung gửi thông báo hệ thống qua Zalo, chưa chạy**, không liên quan tới module chat này.
+- → **Thông báo / Web Push**: tin Zalo đến chưa báo ra điện thoại (mục 4.6). Ghi chú: enum `notification_channel` của domain Thông báo có giá trị `ZALO` — đó là **khung gửi thông báo hệ thống qua Zalo, chưa chạy**, không liên quan tới module chat này.
 - → **Khách hàng / Lead / HĐ / Phòng**: FK `customer_id`/`lead_id`/`contract_id`/`room_id`/`assigned_staff_id` trên `zalo_conversations` + nhánh UI Tenant/Lead/Broker đã dựng sẵn — **chưa có luồng nào ghi** các cột này (việc "gắn hội thoại vào hồ sơ CRM" là bước tiếp theo tự nhiên của module).
 - → **Phân quyền nhân sự**: module `chat_zalo` (view/send/manage_automation/manage_templates) trong catalog quyền theo trang; RPC guard qua `zalo_can` (mục 4.1).
 

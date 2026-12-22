@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ID, apChuoiThanhVien, docMigration, maLoi, md5Than, taoDbThongBao, trichHam, voiVai } from "./fixtures/notificationPipelineDb";
@@ -11,7 +12,9 @@ import { ID, apChuoiThanhVien, docMigration, maLoi, md5Than, taoDbThongBao, tric
 const M = "supabase/migrations/";
 const sql = docMigration(`${M}20261222113210_va_lo_hong_den_han_31_12.sql`);
 const sqlTrong = sql.replace(/^(BEGIN|COMMIT);$/gm, "");
-const BANG_PHAT = [...sql.match(/REVOKE SELECT ON ([\s\S]*?) FROM anon;/)![1].matchAll(/public\.(\w+)/g)].map((m) => m[1]);
+/** Mọi bảng đang phát trên production. Test mở cả danh sách cho anon, như database dựng lại từ đầu. */
+const BANG_PHAT = Object.entries<{ published: boolean }>(JSON.parse(readFileSync("contracts/surfaces/realtime-surface.json", "utf8")).tables)
+  .filter(([, b]) => b.published).map(([ten]) => ten);
 const DS = BANG_PHAT.map((b) => `public.${b}`).join(", ");
 const { org, orgKhac, chu, nhanVien, nguoiNgoai, toa, toaKhac } = ID;
 const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -43,7 +46,7 @@ beforeAll(async () => {
 
     ${BANG_PHAT.map((b) => `CREATE TABLE IF NOT EXISTS public.${b}(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid);`).join("\n    ")}
     GRANT SELECT ON ${DS} TO anon, authenticated;
-    CREATE PUBLICATION supabase_realtime FOR TABLE ${DS}, public.notifications;
+    CREATE PUBLICATION supabase_realtime FOR TABLE ${DS};
     CREATE FUNCTION public.get_meter_reading_stats(uuid, text) RETURNS bigint LANGUAGE sql AS $$ SELECT count(*) FROM public.meter_readings $$;
     CREATE FUNCTION public.get_meters_without_readings(uuid, uuid, uuid, text, text) RETURNS bigint LANGUAGE sql AS $$ SELECT count(*) FROM public.meters $$;
     GRANT EXECUTE ON FUNCTION ${HAM_DONG_HO.join(", ")} TO anon, authenticated, service_role;
@@ -244,16 +247,19 @@ describe("Khách chưa đăng nhập và realtime", () => {
       WHERE p.pubname = 'supabase_realtime' AND has_table_privilege($1, c.oid, 'SELECT')`, [vai])).rows.length;
 
   it("không đọc được bảng nào đang phát; người đăng nhập đọc như cũ", async () => {
-    expect(BANG_PHAT).toHaveLength(17);
-    expect([await docDuoc("anon"), await docDuoc("authenticated")]).toEqual([0, 18]);
+    expect(BANG_PHAT.length).toBeGreaterThan(20);
+    expect([await docDuoc("anon"), await docDuoc("authenticated")]).toEqual([0, BANG_PHAT.length]);
     for (const ham of HAM_DONG_HO) {
       const q = await mot<object>("SELECT has_function_privilege('anon', $1, 'EXECUTE') anon, has_function_privilege('authenticated', $1, 'EXECUTE') a, has_function_privilege('service_role', $1, 'EXECUTE') s", [ham]);
       expect(q, ham).toEqual({ anon: false, a: true, s: true });
     }
   });
 
-  it("còn sót một bảng đang phát mà khách đọc được, kể cả chỉ một cột, thì cả migration lùi", rieng(async () => {
+  it("bảng mở một cột cho khách cũng bị đóng; bảng mở cho mọi vai (PUBLIC) thì cả migration lùi", rieng(async () => {
     await db.exec("CREATE TABLE public.bang_sot(id uuid, ten text); GRANT SELECT (ten) ON public.bang_sot TO anon; ALTER PUBLICATION supabase_realtime ADD TABLE public.bang_sot");
+    await db.exec(sqlTrong);
+    expect((await mot<{ q: boolean }>("SELECT has_any_column_privilege('anon', 'public.bang_sot', 'SELECT') q")).q).toBe(false);
+    await db.exec("GRANT SELECT ON public.bang_sot TO PUBLIC");
     await expect(db.exec(sqlTrong)).rejects.toThrow(/bang_sot/);
   }));
 });

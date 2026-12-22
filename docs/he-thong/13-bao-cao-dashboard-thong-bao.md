@@ -487,10 +487,9 @@ producer ──▶ cổng notify_gate_v1 (E1–E6, Hermes task = E4) / lifecycle
 
 | Lane | Ai sinh | Gửi khi nào | Giờ yên |
 |---|---|---|---|
-| Drain chung v2 | Trigger E1–E6 (`push_state='QUEUED'` theo cổng), canh gác Zalo (xếp hàng rồi gọi drain ngay), lane gửi thẳng bị hoãn | Edge `lifecycle-reminders` pha 3, 15'/lần (gói B-EDGE): `notify_claim_push_batch_v2` → `send-push` → `notify_settle_push_batch_v2`, sổ `notify_drain_record_run_v1` | Hoãn |
+| Drain chung v2 | Trigger E1–E6 (`push_state='QUEUED'` theo cổng), thưởng việc (`award_job_bonus`), canh gác Zalo (xếp hàng rồi gọi drain ngay), lane gửi thẳng bị hoãn | Edge `lifecycle-reminders` pha 3, 15'/lần (gói B-EDGE): `notify_claim_push_batch_v2` → `send-push` → `notify_settle_push_batch_v2`, sổ `notify_drain_record_run_v1` | Hoãn |
 | Lifecycle | `lifecycle_reminder_sweep_v1` (từ 08:00 giờ công ty) | Cùng edge, `lifecycle_reminder_claim_v1/validate_v1/settle_v1`, tối đa một push/người/ngày/họ | Hoãn |
 | Gửi thẳng (pg_net) | Hermes task, lịch Hermes | Ngay trong giao dịch sinh; đang giờ yên ⇒ không bắn, dòng `QUEUED` cho drain | Hoãn (B13) |
-| Self-push thưởng | Client sau `award_job_bonus` (`salaryBonusNotify.ts`, JWT mode) | Ngay | Không áp |
 
 **Drain chung v2** (`notify_claim_push_batch_v2`, khoá advisory chung với v1 — bản v1 giữ chữ ký, thân gọi v2):
 dọn `SENDING` quá 15' (tra `push_send_log` của khoá lượt đó: SENT/PARTIAL ⇒ SENT); dòng không còn PENDING ⇒ SKIPPED;

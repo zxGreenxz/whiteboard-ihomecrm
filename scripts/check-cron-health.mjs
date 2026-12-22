@@ -18,23 +18,29 @@ export const VIEC_BAT_BUOC = ['lifecycle-reminders-15m', 'zalo-canh-gac-5m'];
 /** Dọn hàng đợi 15 phút một lần; quá bốn lượt là đứng. */
 export const PHUT_TOI_DA = 60;
 
-/** Lịch cron chạy ít nhất mỗi ngày: hai ô ngày và ô tháng đều để `*`. Dạng «30 seconds» cũng tính. */
-export function chayMoiNgay(lich) {
+/** Số giờ tối đa được im kể từ lượt đạt gần nhất: chạy mỗi giờ hay dày hơn 3, mỗi ngày 26, thưa hơn thì null (chỉ xét lượt gần nhất). */
+export function gioToiDa(lich) {
   const o = lich.trim().split(/\s+/);
-  return o.length !== 5 || o.slice(2).every((x) => x === '*');
+  if (o.length !== 5) return 3; // dạng «30 seconds»
+  if (o.slice(2).some((x) => x !== '*')) return null;
+  return o[1] === '*' ? 3 : 26;
 }
 
-/** `viec`: [{ ten, lich, so_lan, dat_26h, hong_3_cuoi }]; `phut`: số phút từ lượt dọn hàng đợi đạt gần nhất, null khi chưa có. */
+/**
+ * `viec`: [{ ten, lich, so_lan, phut_dat, hong_cuoi }], trong đó `phut_dat` là số phút từ lượt đạt gần nhất (null khi 4 ngày không lượt
+ * nào đạt) và `hong_cuoi` là số lượt hỏng trong ba lượt gần nhất. `phut`: số phút từ lượt dọn hàng đợi đạt gần nhất, null khi chưa có.
+ */
 export function danhGia({ viec, phut }) {
   const van = VIEC_BAT_BUOC.filter((ten) => !viec.some((v) => v.ten === ten)).map((ten) => `${ten}: không có trong lịch hoặc đã bị tắt.`);
   const ghiChu = [];
   for (const v of viec) {
+    const gio = gioToiDa(v.lich);
     if (v.so_lan === 0) {
       (VIEC_BAT_BUOC.includes(v.ten) ? van : ghiChu).push(`${v.ten}: chưa có lượt nào trong 4 ngày (lịch ${v.lich}).`);
-    } else if (v.dat_26h === 0 && chayMoiNgay(v.lich)) {
-      van.push(`${v.ten}: không lượt nào đạt trong 26 giờ (lịch ${v.lich}).`);
-    } else if (v.hong_3_cuoi === 3) {
-      van.push(`${v.ten}: ba lượt gần nhất đều hỏng.`);
+    } else if (gio !== null && (v.phut_dat === null || v.phut_dat > gio * 60)) {
+      van.push(`${v.ten}: không lượt nào đạt trong ${gio} giờ (lịch ${v.lich}).`);
+    } else if (v.hong_cuoi === Math.min(3, v.so_lan)) {
+      van.push(`${v.ten}: ${v.hong_cuoi} lượt gần nhất đều hỏng.`);
     }
   }
   if (phut === null || phut > PHUT_TOI_DA) {
@@ -50,8 +56,8 @@ WITH lan AS (
    WHERE d.start_time > now() - interval '4 days' AND d.status IN ('succeeded', 'failed')
 ), viec AS (
   SELECT j.jobname AS ten, j.schedule AS lich, count(l.jobid)::int AS so_lan,
-         count(*) FILTER (WHERE l.status = 'succeeded' AND l.start_time > now() - interval '26 hours')::int AS dat_26h,
-         count(*) FILTER (WHERE l.thu_tu <= 3 AND l.status = 'failed')::int AS hong_3_cuoi
+         floor(extract(epoch FROM now() - max(l.start_time) FILTER (WHERE l.status = 'succeeded')) / 60)::int AS phut_dat,
+         count(*) FILTER (WHERE l.thu_tu <= 3 AND l.status = 'failed')::int AS hong_cuoi
     FROM cron.job j LEFT JOIN lan l ON l.jobid = j.jobid
    WHERE j.active GROUP BY j.jobid, j.jobname, j.schedule
 )

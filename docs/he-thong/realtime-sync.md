@@ -173,7 +173,7 @@ cố định (Chat Zalo, chi tiết HĐ) khỏi đáy viewport ~40 px — ô so�
   (Broadcast, RT-DB-1) — chưa làm. Khách chưa đăng nhập không nhận mã dòng nữa: từ migration `20261222113210` anon
   không có SELECT trên bảng nào đang publish, và `realtime.apply_rls` trả `old_record` null khi vai nghe thiếu SELECT
   (đo TEST 22/12/2026). Bảng mới đưa vào publication phải `REVOKE SELECT … FROM anon` trong cùng migration, vì
-  Supabase mặc định cấp quyền cho anon trên bảng mới.
+  Supabase mặc định cấp quyền cho anon trên bảng mới; gate `check-realtime-surface` báo đỏ nếu quên.
 - **Filter + DELETE không bao giờ khớp (RT-DB-10)**: REPLICA IDENTITY DEFAULT ⇒ `old_record` của DELETE chỉ
   có khoá chính, filter `organization_id=eq…` / `conversation_id=eq…` trượt. Zalo (59 hard delete trên
   `zalo_messages`) chỉ thấy tin bị xoá ở lần tải kế; **thêm filter org cho hub sẽ làm rơi mọi hard delete

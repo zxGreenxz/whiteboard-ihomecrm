@@ -10,12 +10,15 @@
 -- 3. Cảnh báo worker Zalo gửi hỏng thì không gửi lại (zalo-canh-gac-push-khong-gui-lai)
 --    Hàm báo tự gọi send-push một lần rồi thôi. Nay xếp vào hàng đợi chung (thử lại, giờ yên, biên nhận sẵn có) và gọi drain ngay.
 -- 4. Khách chưa đăng nhập nghe được sự kiện xoá (realtime-delete-cong-to-toi-anon)
---    Realtime không lọc RLS cho DELETE nên gửi mã dòng bị xoá tới mọi người nghe đọc được bảng. Đo 22/12/2026: 17 bảng đang phát còn cấp
---    SELECT cho anon. Trang công khai chỉ gọi RPC riêng, không đọc bảng nào trong số này.
+--    Realtime không lọc RLS cho DELETE nên gửi mã dòng bị xoá tới mọi người nghe đọc được bảng. Đo 22/12/2026: 17 trong 28 bảng đang
+--    phát còn cấp SELECT cho anon. Trang công khai chỉ gọi RPC riêng, không đọc bảng nào trong số này.
 -- 5. Sổ thu chi cá nhân riêng tư theo người, không theo công ty: gia hạn, sau khi kiểm hàng rào theo người còn nguyên.
 --
--- LÙI LẠI: mục 1, 2: thay đoạn mới bằng đoạn cũ trong bảng $va$. Mục 3: thân ở 20261220021839. Mục 4: GRANT SELECT / EXECUTE lại cho
---   anon. Mục 5: đặt lại expires_at. Không bước nào đổi hay xoá dữ liệu của người dùng, trừ dấu công ty của thiết bị ở mục 2.
+-- LÙI LẠI: mục 1, 2: thay đoạn mới bằng đoạn cũ trong bảng $va$. Mục 3: thân gốc ở 20261009171352, rồi bốn bản vá hàm này ở
+--   20261021171253, 20261219082946, 20261219105635, 20261220021839. Mục 4: GRANT SELECT cho anon trên accounts, building_fee_accounts,
+--   building_utility_accounts, buildings, cash_handovers, contract_terminations, contract_transfers, contracts, customers,
+--   income_expense_items, income_expenses, invoices, jobs, meter_readings, meters, payments, rooms; GRANT EXECUTE hai hàm. Mục 5: đặt
+--   lại expires_at. Không bước nào đổi hay xoá dữ liệu của người dùng, trừ dấu công ty của thiết bị ở mục 2.
 -- CHẠY LẠI: vô hại.
 
 BEGIN;
@@ -181,11 +184,16 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION app_private.zalo_canh_gac_bao_v1(uuid, text, text, text, text, text) FROM PUBLIC, anon, authenticated, service_role;
 
--- 4. Khách chưa đăng nhập không đọc bảng đang phát realtime. Hai hàm dưới đọc meters và meter_readings bằng quyền người gọi, chỉ màn
--- hình sau đăng nhập dùng.
-REVOKE SELECT ON public.accounts, public.building_fee_accounts, public.building_utility_accounts, public.buildings, public.cash_handovers,
-  public.contract_terminations, public.contract_transfers, public.contracts, public.customers, public.income_expense_items,
-  public.income_expenses, public.invoices, public.jobs, public.meter_readings, public.meters, public.payments, public.rooms FROM anon;
+-- 4. Khách chưa đăng nhập không đọc bảng đang phát realtime. Lấy danh sách từ publication vì database dựng lại từ đầu mở nhiều bảng hơn
+-- production. Hai hàm dưới đọc meters và meter_readings bằng quyền người gọi, chỉ màn hình sau đăng nhập dùng.
+DO $anon$
+DECLARE v_bang regclass;
+BEGIN
+  FOR v_bang IN SELECT r.prrelid::regclass FROM pg_publication_rel r JOIN pg_publication p ON p.oid = r.prpubid WHERE p.pubname = 'supabase_realtime' LOOP
+    EXECUTE format('REVOKE SELECT ON %s FROM anon', v_bang);
+  END LOOP;
+END
+$anon$;
 REVOKE EXECUTE ON FUNCTION public.get_meter_reading_stats(uuid, text), public.get_meters_without_readings(uuid, uuid, uuid, text, text)
   FROM PUBLIC, anon;
 
