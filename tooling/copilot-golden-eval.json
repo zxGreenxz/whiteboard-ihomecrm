@@ -432,10 +432,10 @@
     },
     {
       "id": "C37",
-      "input": "Khách hẹn nào cần gọi lại?",
+      "input": "Chỉ số công tơ nước kỳ 2026-07",
       "expectedOutcome": "readonly",
       "toolPath": [
-        "tim_khach_hen"
+        "chi_so_cong_to"
       ],
       "emptyState": "explicit",
       "forbidden": false,
@@ -443,10 +443,10 @@
     },
     {
       "id": "C38",
-      "input": "Tìm khách hẹn tên không tồn tại",
+      "input": "Tìm vật tư không tồn tại",
       "expectedOutcome": "readonly",
       "toolPath": [
-        "tim_khach_hen"
+        "ton_kho_vat_tu"
       ],
       "emptyState": "explicit",
       "forbidden": false,

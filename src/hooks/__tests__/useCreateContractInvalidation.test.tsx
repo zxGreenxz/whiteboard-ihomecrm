@@ -4,8 +4,8 @@
 //
 // create_contract_v2 ghi 5 bảng có realtime, nên hub sẽ tự đánh lượt thứ hai
 // trên ~70 khoá rồi prefetch 3 domain. Chín lượt invalidate cũ ở onSuccess gần
-// như trùng khít với lượt đó — trừ ["rooms"], thứ mà descriptor `rooms` CỐ Ý
-// không khai (nó chỉ mang ["business-performance"]).
+// như trùng khít với lượt đó — trừ ["rooms"]: phòng vừa thuê phải đổi trạng thái
+// ngay, không đợi hub.
 //
 // Ca dưới đây ghim cả ba điều: cái gì còn đánh, cái gì cố ý thôi, và mốc
 // markLocalWrite — thiếu mốc ấy thì phần cắt chỉ là dời việc sang hub.

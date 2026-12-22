@@ -408,7 +408,7 @@ test('browser guard delegates reads, owns chat and denies every unexpected busin
   assert.deepEqual(await dispatch(request('rpc/get_my_permissions')), ['fallback']);
   assert.deepEqual(await dispatch(request('rpc/get_my_permissions', 'POST', { organization_id: ACTOR })), ['abort']);
   for (const [rpc, args] of Object.entries({
-    is_super_admin: {}, business_performance_organizations_v1: {},
+    is_super_admin: {},
     get_dashboard_summary: { p_building_id: null },
     get_contract_stats: { p_building_ids: null, p_today: '2026-09-09', p_in30: '2026-10-09' },
     get_income_expense_layer_stats: { p_start_date: '2026-09-01', p_end_date: '2026-09-30', p_kqkd_only: true },

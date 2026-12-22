@@ -54,7 +54,7 @@ chứ không nối thẳng vào `DB`.
 
 - Authorization organization-model đang production; 15/15 canonical writer flags ON.
 - Bộ máy yêu cầu duyệt phía máy chủ live (màn web Chờ duyệt đã bỏ 25/11/2026, duyệt ở Thu chi); phiếu đặc biệt/chi vượt ngưỡng đi qua maker-checker.
-- Hub báo cáo tài chính hiện có 9 báo cáo. Các route debt cũ chuyển về `/thu-tien`.
+- Hub báo cáo tài chính hiện có 7 báo cáo. Các route debt cũ chuyển về `/thu-tien`.
 - Profit Close V2 chốt lợi nhuận server-side bằng preview/source hash/revision; snapshot cũ được đánh dấu stale thay vì âm thầm ghi đè.
 - Hermes thực hiện thao tác theo quyền CRM của người dùng và phạm vi kết nối. Xem [hợp đồng của connector](../../infra/hermes-broker/CONNECTOR.md).
 - Zalo chat dùng worker `zca-js`; web gửi text/reply, còn media hiện là chiều nhận/render. Xem [18](18-zalo-chat.md) và [runbook Zalo](../zalo/README.md).

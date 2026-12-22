@@ -80,9 +80,7 @@ export function expectedReadCancellation({ url: raw, method, reason, boundary, r
   try {
     const url = new URL(raw);
     if (url.origin !== testOrigin || url.username || url.password) return false;
-    if (['GET', 'HEAD'].includes(method)) return /^\/rest\/v1\/[^/]+$/.test(url.pathname);
-    // SELECT-only sidebar roster, source: 20260725001000_business_performance_rpc_authz.sql.
-    return method === 'POST' && url.pathname === '/rest/v1/rpc/business_performance_organizations_v1';
+    return ['GET', 'HEAD'].includes(method) && /^\/rest\/v1\/[^/]+$/.test(url.pathname);
   } catch { return false; }
 }
 

@@ -72,7 +72,7 @@ Gõ như nhắn tin, hoặc bấm nút micro rồi nói câu tương tự (tối
 
 Máy đọc được `50k`, `1tr2`, `một trăm hai mươi nghìn`, `hôm qua`, `25/9`, `tháng 9`, mã toà và số phòng. Mỗi khoản kèm toà hoặc phòng riêng (`102LVT sơn 300k; 405PVB keo 20k`) thì tách thành nhiều thẻ. Dòng `tổng 320k` ở cuối chỉ để đối chiếu, không thành khoản chi.
 
-AI chỉ trợ giúp. Khi AI tắt hoặc hết lượt trong ngày, bạn vẫn điền thẳng vào thẻ rồi Lưu.
+AI chỉ trợ giúp. AI lỗi tạm thời thì bấm **Thử AI lại** dưới câu vừa gửi. Khi AI tắt hoặc hết lượt trong ngày, bạn vẫn điền thẳng vào thẻ rồi Lưu.
 
 ### Khoản công ty
 

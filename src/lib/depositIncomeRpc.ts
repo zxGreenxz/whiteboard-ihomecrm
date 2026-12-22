@@ -34,16 +34,6 @@ export async function recordDepositIncome(org: string, key: string, row: Json, i
   return confirmation.parse(data);
 }
 
-export async function getLeadDepositIncomeId(org: string, leadId: string): Promise<string | null> {
-  type LeadReceiptRpc = (name: 'get_lead_deposit_income_v1', args: { p_organization_id: string; p_lead_id: string }) =>
-    PromiseLike<{ data: unknown; error: unknown }>;
-  const client = supabase as unknown as { rpc: LeadReceiptRpc };
-  const { data, error } = await client.rpc('get_lead_deposit_income_v1', { p_organization_id: org, p_lead_id: leadId });
-  if (error) throw error;
-  if (data !== null && typeof data !== 'string') throw new Error('Chưa xác nhận được mã phiếu.');
-  return data as string | null;
-}
-
 export async function findOwnDepositIncome(org: string, requestKey: string): Promise<string | null> {
   type Read = (name: 'get_own_deposit_income_v1', args: { p_organization_id: string; p_request_key: string }) =>
     PromiseLike<{ data: unknown; error: unknown }>;

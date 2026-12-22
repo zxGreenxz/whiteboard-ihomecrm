@@ -579,9 +579,7 @@ export const useCreateContract = () => {
     //
     // Giữ các khoá cần đổi ngay trên màn tạo hợp đồng:
     //   - ["contracts"]: màn đang đứng, phải đổi ngay chứ không đợi debounce.
-    //   - ["rooms"]: descriptor `rooms` của hub CỐ Ý chỉ mang
-    //     ["business-performance"] (xem src/hooks/realtime/operations.ts), nên
-    //     không ai invalidate hộ khoá này. Bỏ nó là kho phòng kẹt trạng thái cũ.
+    //   - ["rooms"]: phòng vừa thuê phải đổi trạng thái ngay, không đợi hub.
     // Bảy khoá còn lại đã nằm trong descriptor `invoices` / `income_expenses`.
     onSuccess: async (contract, request) => {
       queryClient.invalidateQueries({ queryKey: ["contracts"] });

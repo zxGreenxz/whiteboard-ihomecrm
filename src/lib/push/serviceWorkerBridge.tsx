@@ -28,7 +28,7 @@
 //   có đủ hai là bên trong BrowserRouter, cạnh RouteTreeCommit.
 // =============================================================
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
@@ -70,7 +70,22 @@ async function doiChieuDangKyPush(
   }
 }
 
-export function ServiceWorkerBridge(): null {
+/**
+ * Số chưa đọc trên icon ứng dụng, của CÔNG TY ĐANG CHỌN (cùng số với chuông; xem capNhatSoTrenIcon). Chỉ gắn khi đã chốt
+ * công ty: hỏi sớm hơn thì nhận số chưa lọc công ty, bị bỏ ngay sau đó và tốn thêm một lệnh mỗi lần mở app.
+ * Về 0 chỉ đóng thông báo của công ty đó — công ty khác có thể còn việc chờ.
+ */
+function SoChuaDocTrenIcon({ organizationId }: { organizationId: string | null }): null {
+  const { data: soChuaDoc } = useUnreadNotificationsCount();
+  useEffect(() => {
+    if (typeof soChuaDoc !== "number") return;
+    capNhatSoTrenIcon(soChuaDoc);
+    if (soChuaDoc === 0) void dongMoiThongBaoHopThu(organizationId);
+  }, [soChuaDoc, organizationId]);
+  return null;
+}
+
+export function ServiceWorkerBridge(): ReactElement | null {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -78,7 +93,6 @@ export function ServiceWorkerBridge(): null {
   const userId = user?.id ?? null;
   const { selectedOrganizationId, organizations, selectOrganization, isLoading: dangTaiCongTy } = useOrganization();
   const { data: perms, isLoading: dangTaiQuyen } = useMyPermissions();
-  const { data: soChuaDoc } = useUnreadNotificationsCount();
   const danhDau = useMarkNotificationsRead();
   const danhDauRef = useRef(danhDau.mutate);
   danhDauRef.current = danhDau.mutate;
@@ -206,14 +220,6 @@ export function ServiceWorkerBridge(): null {
     navigate(dich);
   }, [viec, userId, dangTaiCongTy, selectedOrganizationId, organizations, selectOrganization, dangTaiQuyen, perms, navigate, nhip]);
 
-  // ---- Số trên icon + dọn màn khoá khi đã đọc hết ----
-  // Số là của CÔNG TY ĐANG CHỌN (cùng số với chuông; xem capNhatSoTrenIcon). Về 0 chỉ
-  // đóng thông báo của công ty đó — công ty khác có thể còn việc chờ.
-  useEffect(() => {
-    if (!userId || typeof soChuaDoc !== "number") return;
-    capNhatSoTrenIcon(soChuaDoc);
-    if (soChuaDoc === 0) void dongMoiThongBaoHopThu(selectedOrganizationId);
-  }, [userId, soChuaDoc, selectedOrganizationId]);
   useEffect(() => {
     // Đăng xuất: icon không được giữ số của tài khoản vừa thoát.
     if (!userId) capNhatSoTrenIcon(0);
@@ -239,7 +245,7 @@ export function ServiceWorkerBridge(): null {
     void doiChieuDangKyPush(selectedOrganizationId);
   }, [userId, selectedOrganizationId]);
 
-  return null;
+  return userId && !dangTaiCongTy ? <SoChuaDocTrenIcon organizationId={selectedOrganizationId} /> : null;
 }
 
 export default ServiceWorkerBridge;

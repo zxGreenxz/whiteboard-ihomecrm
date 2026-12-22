@@ -17,6 +17,7 @@ import { voucherFailureMessage } from "@/lib/voucherFeedback";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { readsBetweenBatches } from "@/lib/moneyBatch";
 import { toast } from "sonner";
 import { periodBlockMessage } from "@/lib/cashbookClosing";
 
@@ -111,7 +112,7 @@ export const incomeCancelGate = (
 export const useIncomeCancelEligibility = (ids: string[]) =>
   useQuery({
     queryKey: ["income-cancel-eligibility", [...ids].sort().join(",")],
-    enabled: ids.length > 0,
+    enabled: ids.length > 0 && readsBetweenBatches,
     staleTime: 30_000,
     queryFn: async (): Promise<Record<string, IncomeCancelEligibility>> => {
       const { data, error } = await supabase.rpc(
@@ -190,7 +191,6 @@ const INVALIDATE_KEYS = [
   ["income-expenses"],
   ["income-expense-batches"],
   ["accounts-with-balance"],
-  ["cash-book-summary"],
   ["cash-flow-by-day"],
   ["voucher-with-batch"],
   ["ie-history"],

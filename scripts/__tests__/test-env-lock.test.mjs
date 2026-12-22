@@ -236,25 +236,6 @@ describe('TEST durable run ownership', () => {
     expect(db.marker).toBeNull();
   });
 
-  it('refuses a report reader outside the current disposable TEST batch before setup', async () => {
-    const project = 'hzulujxgonszuleqticb';
-    const target = {...context, cred:{testRef:project}, url:'https://' + project + '.supabase.co'};
-    const run = vi.fn();
-    const batch = randomUUID();
-    for (const other of ['staff@example.invalid','ci-fleet-' + randomUUID() + '-ketoan@example.invalid']) {
-      const env = {
-        FLEET_TARGET_ENV:'TEST', FLEET_EMAIL_CHUNHA:'ci-fleet-' + batch + '-chunha@example.invalid',
-        FLEET_EMAIL_QUANLY:'ci-fleet-' + batch + '-quanly@example.invalid', FLEET_USER_ID_QUANLY:randomUUID(),
-        FLEET_EMAIL_KETOAN:other, FLEET_USER_ID_KETOAN:randomUUID(),
-      };
-      await expect(withTestLock(target, lease => withLiveBrowserFixtures({
-        context:target, lease, files:['.e2e-fleet/specs/business-performance.spec.ts'], env,
-      }, run))).rejects.toThrow('Disposable TEST reader must belong to this batch');
-      expect(db.marker).toBeNull();
-    }
-    expect(run).not.toHaveBeenCalled();
-  });
-
   it('keeps reservation recovery IDs and the durable TEST marker when the browser exits before cleanup', async () => {
     const directory=await mkdtemp(join(tmpdir(),'reservation-lock-'));
     const project='hzulujxgonszuleqticb', organizationId='dddd0000-0000-4000-8000-000000000001';

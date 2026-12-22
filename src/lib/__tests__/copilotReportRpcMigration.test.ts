@@ -148,8 +148,14 @@ describe('copilot report RPC migration — 5 bao cao BDS + 5 bao cao tai chinh',
     const routes =
       readFileSync('src/app/routes/realEstateReportRoutes.tsx', 'utf8') +
       readFileSync('src/app/routes/financeReportRoutes.tsx', 'utf8');
+    const catalog = readFileSync('src/lib/permissionPages.ts', 'utf8');
     for (const key of Object.values(KHOA_QUYEN)) {
       const [module, action] = key.split('.');
+      if (key === 'reports_finance.daily_cashbook') {
+        // Trang Tài khoản theo ngày đã gỡ 22/12/2026; quyền còn trong danh mục cho công cụ này đọc.
+        expect(catalog, key).toContain(`f("${module}", "${action}"`);
+        continue;
+      }
       expect(routes, key).toContain(`module="${module}" action="${action}"`);
     }
   });
@@ -341,7 +347,7 @@ describe('bien gioi thue bao — predicate chiu luc bi ghim tung ham', () => {
 // liệu chưa từng bị đảo — và sai câm trên dữ liệu có thật: một phiếu đã vào sổ
 // rồi bị ĐẢO nets về 0 trong sự thật bút toán nhưng được cộng NGUYÊN trong cách
 // đó, và một phiếu huỷ-sau-khi-vào-sổ cũng vậy. Chính màn hình này vừa bị gỡ
-// đúng cái bệnh hai-nguồn-sự-thật ấy (xem src/hooks/useCashBook.ts).
+// đúng cái bệnh hai-nguồn-sự-thật ấy (xem src/hooks/useCashFlowReport.ts).
 //
 // Kèm theo là hàng rào sổ quỹ: 20260730101000 ("Vá LỖ C") đóng lỗ rò tồn quỹ
 // bằng đúng một predicate ở cuối mỗi hàm tổng hợp. Một rollup mới thiếu nó là

@@ -81,7 +81,6 @@ Các bảng dưới dùng đúng key `module.action`. Route là đường dẫn 
 
 | Trang · route | Quyền hiện hành |
 |---|---|
-| **Khách hẹn** · `/leads` | `leads.view/create/edit/delete/convert/export`. |
 | **Đặt cọc** · `/deposits` | `deposits.view/create/edit/delete/convert/refund/print`. Quyền refund bao gồm hoàn/bỏ cọc theo luồng được phép. |
 | **Hợp đồng** · `/contracts` | `contracts.view/create/edit/delete/approve/renew/transfer/terminate/handover/print/export`. `approve` và `terminate` là nhạy cảm. |
 | **Cư dân** · `/customers` | `customers.view/create/edit/delete/import/print/export`. Đây là dữ liệu cấp tổ chức; không mặc định giới hạn theo một toà. |

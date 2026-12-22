@@ -7,6 +7,7 @@ import { notifyActionError } from "@/lib/actionFeedback";
 import { jsonProp } from "@/lib/jsonValue";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { readsBetweenBatches } from "@/lib/moneyBatch";
 import { getSessionUser } from "@/lib/authSession";
 import { rpcNullable } from "@/lib/rpcNullable";
 import { toast } from "sonner";
@@ -78,7 +79,7 @@ const isDemoSession = async (): Promise<boolean> => {
 export const useAccounts = (opts?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: ["accounts"],
-    enabled: opts?.enabled ?? true,
+    enabled: (opts?.enabled ?? true) && readsBetweenBatches,
     queryFn: async () => {
       let query = (supabase
         .from("accounts" as any)

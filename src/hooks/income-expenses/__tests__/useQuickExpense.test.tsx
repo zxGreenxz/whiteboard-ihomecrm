@@ -11,6 +11,11 @@ const state = vi.hoisted(() => ({
   read: vi.fn(), adopt: vi.fn(), write: vi.fn(), list: vi.fn(), books: vi.fn(),
   batchRead: vi.fn(), membershipRead: vi.fn(), snapshotRead: vi.fn(),
 }));
+vi.mock('@tanstack/react-query', async original => {
+  const mod = await original<typeof import('@tanstack/react-query')>();
+  const client = new mod.QueryClient();
+  return { ...mod, useQueryClient: () => client };
+});
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('@/hooks/useCommissionManager', () => ({ useCommissionManagerOptions: () => ({ data: [] }) }));
 const readSupport = vi.hoisted(() => vi.fn(async (_ids: string[]) => new Map<string, unknown>()));
@@ -31,7 +36,7 @@ const book = '22222222-2222-4222-8222-222222222222';
 vi.mock('../financeV2Mutations', () => ({
   useCustodianCashbooksV2: () => ({ data: [{ id: book }], isSuccess: true, isFetching: false, refetch: state.books }),
   useApproveAndPostIncomeExpenseV2: () => ({ mutateAsync: state.write }),
-  useInvalidateMoney: () => vi.fn(),
+  useInvalidateMoney: () => { const client = useQueryClient(); return () => { void client.invalidateQueries({ queryKey: ['income-expenses'] }); }; },
   adoptVoucherAttachmentsAsEvidence: state.adopt,
   createQuickExpenseBatchEvidenceSession: () => (row: IncomeExpenseWithRelations) => state.adopt(row.id),
 }));
@@ -43,6 +48,8 @@ vi.mock('@/hooks/useVoucherDetail', () => ({
   readIncomeExpenseBatchMembership: state.membershipRead,
 }));
 
+import { QueryObserver, useQueryClient } from '@tanstack/react-query';
+import { readsBetweenBatches } from '@/lib/moneyBatch';
 import { useQuickExpense } from '../useQuickExpense';
 import { quickExpenseBatchReason, quickExpenseBatchTargets, quickExpenseReason, sameQuickExpenseBatchSnapshot, sameQuickExpenseSnapshot, type QuickExpenseContext } from '@/lib/quickExpense';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
@@ -150,6 +157,36 @@ describe('thực thi chi nhanh phiếu tổng', () => {
     })));
     expect(result.current.results.map(row => row.status)).toEqual(['success', 'success']);
     expect(result.current.activeBatchId).toBeNull(); expect(result.current.busy).toBe(false);
+  });
+  it.each([
+    ['chi hết', () => undefined, ['success', 'success', 'success', 'success', 'success']],
+    ['lỗi giữa chừng', () => { state.write.mockRejectedValueOnce(new FinancialWorkflowError('Không đủ quyền', 'failure', [])); }, null],
+    ['không đọc được quyền sổ', () => { state.books.mockResolvedValue({ data: null, error: new Error('mất mạng') }); }, []],
+  ] as const)('màn đang mở chỉ tải lại một lần sau cả loạt: %s', async (_name, arrange, statuses) => {
+    arrange();
+    const client = useQueryClient();
+    const read = vi.fn(async () => 'danh sách');
+    const stop = new QueryObserver(client, { queryKey: ['income-expenses', 'list'], queryFn: read, staleTime: 60_000, enabled: readsBetweenBatches }).subscribe(() => undefined);
+    try {
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+      // Realtime báo lại sau từng phiếu ghi xong.
+      const write = state.write.getMockImplementation() ?? (async () => ({}));
+      state.write.mockImplementation(async (...args: unknown[]) => { const done = await write(...args); await client.invalidateQueries({ queryKey: ['income-expenses'] }); return done; });
+      const { result } = renderHook(() => useQuickExpense('batch-view'));
+      const rows = [1, 2, 3, 4, 5].map(i => voucher(i, { attachments: [`https://storage.test/${i}.jpg`] }));
+      state.read.mockImplementation(async (id: string) => rows.find(row => row.id === id) ?? null);
+      state.snapshotRead.mockImplementation(async (_org: string, ids: string[]) => rows.filter(row => ids.includes(row.id)));
+      let during = -1;
+      state.adopt.mockImplementation(async (id: string) => { during = read.mock.calls.length; return { evidenceIds: [id], skipped: [] }; });
+      await act(() => result.current.run(rows));
+      if (statuses?.length !== 0) { expect(state.write.mock.calls.length).toBeGreaterThan(1); expect(during).toBe(1); }
+      if (statuses) expect(result.current.results.map(row => row.status)).toEqual(statuses);
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      await new Promise(resolve => setTimeout(resolve, 5));
+      expect(read).toHaveBeenCalledTimes(2);
+      await client.invalidateQueries({ queryKey: ['income-expenses'] });
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally { stop(); client.clear(); }
   });
   it('danh sách bị lọc mất con không được âm thầm chi phần con đang thấy', async () => {
     const partial = batch([voucher()], { voucher_ids: [voucher().id, voucher(2).id] });

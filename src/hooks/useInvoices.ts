@@ -17,6 +17,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import { fetchAllRows } from '@/lib/supabaseFetchAll';
+import { readInvoiceSummaryPages } from '@/lib/invoiceSummaryReads';
 import { getSessionUser } from "@/lib/authSession";
 import { readContractCreditBalance } from '@/lib/contractCreditBalance';
 import { isCanonicalFallbackSignal } from '@/lib/canonicalFallback';
@@ -62,7 +63,7 @@ import { fetchAdjustmentBuild, type AdjustmentBuildInvoker } from '@/lib/invoice
 // hub realtime nhận event `invoices` và đánh lượt THỨ HAI trên gần đúng tập ấy
 // (descriptor src/hooks/realtime/finance.ts phủ invoices, invoices-legacy,
 // invoice, invoice-statistics, invoice-totals-by-ids, first-invoice-details,
-// invoice-rent-periods, unpaid-invoices, business-performance) rồi prefetch lại
+// invoice-rent-periods, unpaid-invoices) rồi prefetch lại
 // cả domain hoá đơn. Giữ lại ở đây đúng bốn TỔNG HỢP mà hub không khai — phần
 // còn lại để hub lo, và markLocalWrite bên dưới ép lượt đó gộp về một.
 //
@@ -327,20 +328,8 @@ export const useFirstInvoiceDetails = (ids: string[]) => {
     enabled: sortedIds.length > 0,
     queryFn: async (): Promise<Map<string, FirstInvoiceDetail>> => {
       const map = new Map<string, FirstInvoiceDetail>();
-      const CHUNK = 200;
-      for (let i = 0; i < sortedIds.length; i += CHUNK) {
-        const slice = sortedIds.slice(i, i + CHUNK);
-        const { data, error } = await supabase
-          .from('invoices')
-          .select(
-            `id, total_amount, paid_amount, notes,
-             contract:contracts!invoices_contract_id_fkey (id, start_billing_date, total_deposit, deposit_paid),
-             invoice_items (type, description, from_date, to_date, amount)`,
-          )
-          .in('id', slice)
-          .is('deleted_at', null);
-        if (error) throw error;
-        for (const inv of financialReadRows(data as any[] | null)) {
+      for (const page of await readInvoiceSummaryPages(sortedIds, 'first-month')) {
+        for (const inv of financialReadRows(page as any[] | null)) {
           const items = financialReadRows(inv.invoice_items as any[] | null);
           // Item RENT có from_date sớm nhất là dòng tiền phòng tháng đầu.
           const rent =
@@ -405,16 +394,8 @@ export const useInvoiceRentPeriods = (ids: string[]) => {
     enabled: sortedIds.length > 0,
     queryFn: async (): Promise<Map<string, InvoiceRentPeriod>> => {
       const map = new Map<string, InvoiceRentPeriod>();
-      const CHUNK = 200;
-      for (let i = 0; i < sortedIds.length; i += CHUNK) {
-        const slice = sortedIds.slice(i, i + CHUNK);
-        const { data, error } = await supabase
-          .from('invoices')
-          .select('id, billing_month, invoice_items (type, from_date, to_date)')
-          .in('id', slice)
-          .is('deleted_at', null);
-        if (error) throw error;
-        for (const inv of financialReadRows<any>(data)) {
+      for (const page of await readInvoiceSummaryPages(sortedIds, 'rent-period')) {
+        for (const inv of financialReadRows(page as any[] | null)) {
           const rent = financialReadRows<any>(inv.invoice_items)
             .filter((it) => it.type === 'RENT' && it.from_date && it.to_date)
             .sort((a, b) => String(a.from_date).localeCompare(String(b.from_date)))[0];

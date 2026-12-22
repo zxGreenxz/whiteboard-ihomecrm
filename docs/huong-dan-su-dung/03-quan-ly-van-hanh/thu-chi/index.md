@@ -194,5 +194,4 @@ Màn Thu chi trên điện thoại có nút **+ Phiếu**, ô tìm, nút lọc, 
 - [Bảng lương quản lý](/03-quan-ly-van-hanh/bang-luong/)
 - [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/)
 - [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/)
-- [Sổ quỹ theo ngày](/04-bao-cao/so-quy-ngay/)
-- [Phân tích tài chính](/04-bao-cao/phan-tich-tai-chinh/)
+- [Dòng tiền](/04-bao-cao/dong-tien/)

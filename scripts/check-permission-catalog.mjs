@@ -16,7 +16,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { permissionLoaderPath } from './lib/permission-catalog-loader.mjs';
+import { KHOA_CUA_TRANG_DA_GO, permissionLoaderPath, soKhoaQuyen } from './lib/permission-catalog-loader.mjs';
 import { layPat } from './lib/vault.mjs';
 
 const root = new URL('..', import.meta.url);
@@ -113,8 +113,7 @@ const feKeys = new Set(bocRa.all);
 const visibleKeys = new Set(bocRa.visible);
 const unshipped = new Set(bocRa.unshipped);
 
-const thieuNhan = [...dbKeys].filter((k) => !feKeys.has(k)).sort();
-const nhanMoCoi = [...feKeys].filter((k) => !dbKeys.has(k)).sort();
+const { thieuNhan, nhanMoCoi, daGoConTrongDb, daGoMaConNhan, khaiThua } = soKhoaQuyen(dbKeys, feKeys);
 
 console.log(`DB: ${dbKeys.size} khoá · FE: ${feKeys.size} nhãn`);
 if (thieuNhan.length) {
@@ -124,6 +123,17 @@ if (thieuNhan.length) {
 if (nhanMoCoi.length) {
   console.error(`\n❌ ${nhanMoCoi.length} nhãn FE trỏ tới khoá DB không có (tick vào sẽ bị RPC từ chối):`);
   nhanMoCoi.forEach((k) => console.error('   ', k));
+}
+if (daGoConTrongDb.length) {
+  console.log(`   ${daGoConTrongDb.length} khoá của trang đã gỡ, đã khai (còn trong DB, không hiện trên bảng phân quyền):`);
+  daGoConTrongDb.forEach((k) => console.log(`     ${k} — ${KHOA_CUA_TRANG_DA_GO[k]}`));
+}
+if (khaiThua.length) {
+  console.log(`   ⚠ ${khaiThua.length} khoá khai "đã gỡ" mà DB không còn: xoá khỏi KHOA_CUA_TRANG_DA_GO: ${khaiThua.join(', ')}`);
+}
+if (daGoMaConNhan.length) {
+  console.error(`\n❌ ${daGoMaConNhan.length} khoá vừa khai là của trang đã gỡ vừa còn nhãn FE:`);
+  daGoMaConNhan.forEach((k) => console.error('   ', k));
 }
 // Chiều thứ BA: khoá có nhãn nhưng bị GIẤU khỏi bảng phân quyền.
 //
@@ -153,7 +163,7 @@ if (giauKhongKhai.length) {
   console.error('   Xử: hiện chúng trong picker, HOẶC khai trang vào UNSHIPPED_PAGE_KEYS kèm lý do.');
 }
 
-if (thieuNhan.length || nhanMoCoi.length || giauKhongKhai.length) {
+if (thieuNhan.length || nhanMoCoi.length || giauKhongKhai.length || daGoMaConNhan.length) {
   console.error('\nSửa src/lib/permissionPages.ts (nhãn) hoặc permission_definitions (khoá) cho khớp.');
   process.exit(1);
 }

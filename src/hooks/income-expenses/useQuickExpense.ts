@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { startMoneyBatch } from '@/lib/moneyBatch';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchMyPermissions, useMyPermissions } from '@/hooks/useMyPermissions';
@@ -29,6 +31,7 @@ export function useQuickExpense(scopeKey: string, readReady = true) {
   const payrollStaff = useCommissionManagerOptions(selectedOrganizationId);
   const writer = useApproveAndPostIncomeExpenseV2({ deferFeedback: true });
   const invalidate = useInvalidateMoney();
+  const queryClient = useQueryClient();
   const scope = JSON.stringify([selectedOrganizationId, user?.id, scopeKey]);
   const currentScope = useRef(scope);
   const generation = useRef(0);
@@ -132,9 +135,12 @@ export function useQuickExpense(scopeKey: string, readReady = true) {
       outcome[index] = result;
       const completed = outcome.filter((row): row is QuickExpenseResult => !!row);
       setResults(completed); setProgress({ done: completed.length, total: targets.length });
+      reads.progress();
     };
     // Individual selections may also contain children sharing one saved image.
     const prepareEvidence = createQuickExpenseBatchEvidenceSession();
+    // Màn đang mở chỉ tải lại một lần khi cả loạt xong, không tải lại sau từng phiếu.
+    const reads = startMoneyBatch(queryClient);
     try {
       const [freshPermissions, freshRoutes, freshBooks] = await Promise.all([
         fetchMyPermissions(selectedOrganizationId), fetchFinanceV2ClientFlags(), books.refetch(),
@@ -219,7 +225,7 @@ export function useQuickExpense(scopeKey: string, readReady = true) {
       // remain in the batch, and uncertain outcomes remain blocked by the writer.
       setSelection(old => old.scope === scope ? { scope, rows: [] } : old);
     } catch (e) { setError(workflowErrorMessage(e, 'duyệt và chi nhanh')); }
-    finally { invalidate(); lock.current = false; setBusy(false); setActiveIds([]); setActiveBatchId(null); }
+    finally { invalidate(); void reads.end(); lock.current = false; setBusy(false); setActiveIds([]); setActiveBatchId(null); }
   }
   const runBatch = (batch: IncomeExpenseBatchSummary) => run(batch.vouchers, batch);
   return { reason, batchReason, runBatch, activeBatchId, busy, collecting, activeId, activeIds, progress, selected, results, error: error ?? checksError,
