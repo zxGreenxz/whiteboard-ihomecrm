@@ -2,11 +2,12 @@
 --
 -- TRIỆU CHỨNG: gate measure-org-leak đỏ trên main 22/12/2026 (run 50959283824): 2 dòng building_utility_accounts
 --   có organization_id NULL, sinh ngày 21/12 khi người dùng lưu mã điện và mã nước cho một toà mới.
--- GỐC: save_utility_account và upsert_building_utility_account chèn dòng mà không khai organization_id. Các bảng con
---   khác của toà (meters, building_fee_accounts…) có trigger autofill_org_strict điền giúp, bảng này bị bỏ sót. Từ
---   08/07 tới 21/12 không ai thêm đồng hồ mới nên chỗ hở không lộ ra.
+-- GỐC: màn điện nước gọi save_utility_account, hàm này chèn dòng mà không khai organization_id. Các bảng con khác của
+--   toà (meters, building_fee_accounts…) có trigger autofill_org_strict điền giúp, bảng này bị bỏ sót. Từ 08/07 tới
+--   21/12 không ai thêm đồng hồ mới nên chỗ hở không lộ ra.
 -- PHẠM VI: chỉ thêm trigger và điền nhãn. Không đổi hàm, RLS, quyền hay cột nào khác.
 -- LÙI LẠI: DROP TRIGGER trg_autofill_org_strict; nhãn đã điền bằng đúng công ty của toà nên giữ nguyên được.
+--   updated_at của dòng được điền đổi thành giờ áp; không nơi nào đọc cột này.
 -- CHẠY LẠI: vô hại (DROP IF EXISTS + CREATE; UPDATE chỉ lọc dòng NULL; phần thử tự lùi).
 
 DO $requires$
@@ -33,7 +34,7 @@ UPDATE public.building_utility_accounts a
    AND a.organization_id IS NULL
    AND b.organization_id IS NOT NULL;
 
--- 3. Kiểm: hết dòng thiếu, và dòng thêm mới thật sự được điền (thử trên toà của công ty DEMO rồi lùi lại).
+-- 3. Kiểm: mọi dòng mang đúng công ty của toà, và dòng thêm mới thật sự được điền (thử trên toà của công ty DEMO rồi lùi lại).
 DO $verify$
 DECLARE
   c_demo     constant uuid := 'dddd0000-0000-4000-8000-000000000001';
@@ -41,8 +42,13 @@ DECLARE
   v_user     uuid;
   v_org      uuid;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.building_utility_accounts WHERE organization_id IS NULL) THEN
-    RAISE EXCEPTION 'dong_ho_toa_tu_dien_cong_ty: còn dòng thiếu organization_id vì toà của nó cũng chưa có công ty';
+  IF EXISTS (
+    SELECT 1
+      FROM public.building_utility_accounts a
+      JOIN public.buildings b ON b.id = a.building_id
+     WHERE a.organization_id IS NULL OR a.organization_id IS DISTINCT FROM b.organization_id
+  ) THEN
+    RAISE EXCEPTION 'dong_ho_toa_tu_dien_cong_ty: còn dòng thiếu công ty hoặc lệch công ty của toà';
   END IF;
 
   SELECT b.id, b.user_id INTO v_building, v_user
