@@ -6,10 +6,17 @@ gắn ảnh; **không tự bấm Lưu nháp hay Nộp hồ sơ**, không giữ m
 
 ## Cài (một lần, mỗi máy)
 
-1. Mở Chrome, vào `chrome://extensions`.
-2. Bật **Developer mode** (góc phải trên).
-3. Bấm **Load unpacked**, chọn thư mục `extensions/tam-tru` của mã nguồn CRM.
-4. Tải lại trang CRM. Nếu cập nhật mã extension, bấm nút tải lại (↻) ở thẻ extension.
+1. Tải gói cài trên CRM: bấm **Đăng ký tạm trú trên DVC** → **Tải extension**, rồi giải nén vào một
+   thư mục cố định. Máy có mã nguồn CRM thì dùng thẳng thư mục `extensions/tam-tru`.
+2. Mở Chrome, vào `chrome://extensions`, bật **Developer mode** (góc phải trên). Có thẻ cũ thì **Remove**.
+3. Bấm **Load unpacked**, chọn thư mục đó.
+4. Tải lại trang CRM. Khi sửa mã ngay trong thư mục, bấm nút tải lại (↻) ở thẻ extension.
+
+## Phát hành bản mới
+
+Tăng `version` trong `manifest.json` và `TAM_TRU_EXT_BAN` (`src/lib/tamTruBridge.ts`), rồi chạy
+`node scripts/extension/dong-goi-tam-tru.mjs` để đóng lại `public/downloads/ihome-tam-tru.zip`.
+`src/lib/__tests__/tamTruGoiCai.test.ts` đỏ khi gói lệch mã nguồn.
 
 ## Dùng
 

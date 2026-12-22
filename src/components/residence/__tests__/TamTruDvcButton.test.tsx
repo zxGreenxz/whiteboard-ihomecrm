@@ -7,7 +7,8 @@ const boundary = vi.hoisted(() => ({
   detect: vi.fn(), send: vi.fn(), sign: vi.fn(), toastError: vi.fn(), toastSuccess: vi.fn(),
 }));
 vi.mock('@/lib/tamTruBridge', () => ({
-  detectTamTruExtension: boundary.detect, sendTamTruPayload: boundary.send, TAM_TRU_EXT_FOLDER: 'extensions/tam-tru',
+  detectTamTruExtension: boundary.detect, sendTamTruPayload: boundary.send,
+  TAM_TRU_EXT_GOI_CAI: '/downloads/ihome-tam-tru.zip', TAM_TRU_EXT_BAN: '9.9.9',
 }));
 vi.mock('@/lib/storage', () => ({
   createSignedUrlFromStored: boundary.sign,
@@ -57,6 +58,9 @@ describe('TamTruDvcButton', () => {
     render(<TamTruDvcButton customer={customer} tenancy={tenancy} customerFiles={customerFiles} ownershipFiles={ownershipFiles} />);
     fireEvent.click(screen.getByRole('button', { name: /đăng ký tạm trú trên dvc/i }));
     await waitFor(() => expect(screen.getByText(/Load unpacked/)).toBeTruthy());
+    const tai = screen.getByRole('link', { name: /tải extension \(bản 9\.9\.9\)/i });
+    expect(tai.getAttribute('href')).toBe('/downloads/ihome-tam-tru.zip');
+    expect(tai.getAttribute('download')).toBe('ihome-tam-tru-9.9.9.zip');
     expect(boundary.send).not.toHaveBeenCalled();
   });
 

@@ -298,7 +298,7 @@ test('khối Hồ sơ tạm trú: hai hàng ảnh, cảnh báo thiếu chủ quy
   await expect(section.getByLabel('Thời hạn tạm trú')).toHaveValue('24');
   await section.getByRole('button', { name: 'Đăng ký tạm trú trên DVC' }).click();
   await expect(page.getByRole('dialog', { name: 'Cài extension iHome Tạm trú' })).toBeVisible();
-  await expect(page.getByText('extensions/tam-tru')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Tải extension \(bản/ })).toHaveAttribute('href', '/downloads/ihome-tam-tru.zip');
   await page.getByRole('button', { name: 'Đóng' }).click();
   await expect(page.getByRole('dialog', { name: 'Chi tiết khách hàng' })).toBeVisible();
 });
