@@ -26,16 +26,19 @@ import { login, trackConsoleErrors } from './auth';
  * ràng buộc "E2E chỉ ghi vào org DEMO".
  */
 
-/** Route capability + một mốc chắc chắn có trên trang đó. */
-const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string }> = [
+/**
+ * Route capability + một mốc chắc chắn có trong PHẦN NỘI DUNG của trang đó.
+ * `ngoaiKhung`: trang tự dựng khung riêng, không có thẻ `main` của MainLayout.
+ */
+const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string; ngoaiKhung?: true }> = [
   // Bốn bề mặt đã khai trong registry.
   { id: 'invoices', route: '/invoices', moc: 'Hoá đơn' },
   { id: 'cashbook', route: '/income-expense', moc: 'Thu chi' },
   { id: 'funds', route: '/finance/cashbooks', moc: 'Sổ quỹ' },
-  { id: 'salary', route: '/finance/salary', moc: 'Bảng lương' },
+  { id: 'salary', route: '/finance/salary', moc: 'Lương & thu nhập' },
 
   // Ứng viên capability đợt sau: đã có trang quyền + tài liệu hệ thống, thiếu
-  // đúng đường khói này. Nhãn `moc` lấy từ chính Sidebar/launcher, không đặt lại.
+  // đúng đường khói này. Nhãn `moc` lấy từ chính nội dung trang, không lấy từ menu.
   { id: 'buildings', route: '/buildings', moc: 'Toà nhà' },
   { id: 'rooms', route: '/apartments', moc: 'Căn hộ' },
   { id: 'services', route: '/services', moc: 'Dịch vụ' },
@@ -47,10 +50,10 @@ const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string }> = [
   { id: 'customers', route: '/customers', moc: 'Khách hàng' },
   { id: 'vehicles', route: '/vehicles', moc: 'Phương tiện' },
   { id: 'meters', route: '/meter-readings', moc: 'Ghi chỉ số' },
-  { id: 'thu-tien', route: '/thu-tien', moc: 'Thu tiền' },
+  { id: 'thu-tien', route: '/thu-tien', moc: 'Thu tiền', ngoaiKhung: true },
   { id: 'tasks', route: '/tasks', moc: 'Công việc' },
-  { id: 'chat-zalo', route: '/chat-zalo', moc: 'Chat Zalo' },
-  { id: 'building-map', route: '/building-map', moc: 'Sơ đồ toà nhà' },
+  { id: 'chat-zalo', route: '/chat-zalo', moc: 'Hội thoại' },
+  { id: 'building-map', route: '/building-map', moc: 'Sơ đồ Tòa nhà' },
   { id: 'notifications', route: '/notifications', moc: 'Thông báo' },
   { id: 'reports-real-estate', route: '/reports/real-estate', moc: 'Báo cáo' },
   { id: 'settings-general', route: '/settings/general', moc: 'Cài đặt' },
@@ -63,9 +66,14 @@ const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string }> = [
  *
  * KHÔNG dùng `networkidle`: app có realtime subscription nên mạng gần như không
  * bao giờ "idle", và chờ nó là chờ tới timeout ở MỌI route.
+ *
+ * Chỉ tính chữ ĐANG HIỆN trong `main`. Thanh đầu trang cho điện thoại (19/12/2026)
+ * in sẵn tên trang ở dạng ẩn trên máy tính nên `.first()` trần luôn vớ phải nó; còn
+ * nếu tính cả menu trái thì trang trắng cũng xanh, vì menu luôn có tên trang.
  */
-async function choTrangDung(page: Page, moc: string) {
-  await expect(page.getByText(moc, { exact: false }).first()).toBeVisible({ timeout: 45_000 });
+async function choTrangDung(page: Page, moc: string, ngoaiKhung = false) {
+  const vung = ngoaiKhung ? page.locator('body') : page.locator('main');
+  await expect(vung.getByText(moc, { exact: false }).filter({ visible: true }).first()).toBeVisible({ timeout: 45_000 });
 }
 
 for (const bm of BE_MAT) {
@@ -87,10 +95,18 @@ for (const bm of BE_MAT) {
     ).toHaveCount(0);
 
     // (3) Khung trang dựng xong.
-    await choTrangDung(page, bm.moc);
+    await choTrangDung(page, bm.moc, bm.ngoaiKhung);
 
     // (4) Không lỗi console app-level. Đây là chỗ bắt được trang "dựng xong mà
     // hỏng bên trong" — thứ mà mọi phép kiểm tĩnh đều không thấy.
     expect(errs, `${bm.route} có lỗi console: ${errs.join(' | ')}`).toEqual([]);
   });
 }
+
+// Trang Khách hẹn đã bỏ (22/12/2026): dấu trang cũ phải về Đặt cọc, không ra trang trắng hay 404.
+test('đường dẫn cũ /leads chuyển về /deposits', async ({ page }) => {
+  await login(page, 'chunha');
+  await page.goto('/leads');
+  await expect(page).toHaveURL(/\/deposits$/, { timeout: 45_000 });
+  await choTrangDung(page, 'Đặt cọc');
+});
