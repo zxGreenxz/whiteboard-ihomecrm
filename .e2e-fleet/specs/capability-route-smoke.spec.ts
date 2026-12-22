@@ -30,8 +30,9 @@ import { login, trackConsoleErrors } from './auth';
  * Route capability + một mốc chắc chắn có trong PHẦN NỘI DUNG của trang đó.
  * `ngoaiKhung`: trang tự dựng khung riêng, không có thẻ `main` của MainLayout, nên
  * mốc phải là tiêu đề khớp trọn chữ (câu đang tải và câu báo lỗi cũng chứa tên trang).
+ * `den`: trang cố ý mở ở địa chỉ khác.
  */
-const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string; ngoaiKhung?: true }> = [
+const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string; ngoaiKhung?: true; den?: string }> = [
   // Bốn bề mặt đã khai trong registry.
   { id: 'invoices', route: '/invoices', moc: 'Hoá đơn' },
   { id: 'cashbook', route: '/income-expense', moc: 'Thu chi' },
@@ -52,7 +53,8 @@ const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string; ngoaiKhung
   { id: 'vehicles', route: '/vehicles', moc: 'Phương tiện' },
   { id: 'meters', route: '/meter-readings', moc: 'Ghi chỉ số' },
   { id: 'thu-tien', route: '/thu-tien', moc: 'Thu tiền', ngoaiKhung: true },
-  { id: 'tasks', route: '/tasks', moc: 'Công việc' },
+  // Danh sách phiếu nằm trong Hôm nay (/my-day?phieu=1); mốc là tiêu đề riêng của danh sách đó.
+  { id: 'tasks', route: '/tasks', moc: 'Hôm nay · Tất cả phiếu', den: '/my-day' },
   { id: 'chat-zalo', route: '/chat-zalo', moc: 'Hội thoại' },
   { id: 'building-map', route: '/building-map', moc: 'Sơ đồ Tòa nhà' },
   { id: 'notifications', route: '/notifications', moc: 'Thông báo' },
@@ -110,7 +112,7 @@ for (const bm of BE_MAT) {
 
     // (3) Khung trang dựng xong và vẫn đứng ở đúng trang đó.
     await choTrangDung(page, bm.moc, bm.ngoaiKhung);
-    await conODungTrang(page, bm.route);
+    await conODungTrang(page, bm.den ?? bm.route);
 
     // (4) Không lỗi console app-level. Đây là chỗ bắt được trang "dựng xong mà
     // hỏng bên trong" — thứ mà mọi phép kiểm tĩnh đều không thấy.
