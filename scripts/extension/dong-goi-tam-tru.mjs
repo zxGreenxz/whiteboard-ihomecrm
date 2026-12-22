@@ -14,14 +14,14 @@ const date = new Date(2026, 0, 1);
 const files = readdirSync(source, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile())
   .map((entry) => relative(source, resolve(entry.parentPath, entry.name)).replaceAll('\\', '/'))
-  .filter((name) => !name.startsWith('test/'))
+  .filter((name) => !name.startsWith('test/') && !name.endsWith('.md'))
   .sort();
 
 const zip = new PizZip();
 for (const name of files) {
   const bytes = readFileSync(resolve(source, name));
   // Checkout Windows có thể đổi LF thành CRLF; gói luôn giữ LF như trong Git.
-  const content = name.endsWith('.png') ? bytes : Buffer.from(bytes.toString('utf8').replaceAll('\r\n', '\n'));
+  const content = /\.(js|json|css)$/.test(name) ? Buffer.from(bytes.toString('utf8').replaceAll('\r\n', '\n')) : bytes;
   zip.file(name, content, { date, createFolders: false });
 }
 mkdirSync(dirname(output), { recursive: true });

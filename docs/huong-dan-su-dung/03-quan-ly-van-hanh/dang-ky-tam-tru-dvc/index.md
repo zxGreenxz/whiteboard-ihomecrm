@@ -88,11 +88,11 @@ Cần extension **từ bản 1.1.0**; bản cũ chỉ biết đăng ký nên CRM
 
 1. Bấm **Đăng ký tạm trú trên DVC**. Máy chưa có extension thì CRM hiện hộp **Cài extension iHome Tạm trú**; bấm **Tải extension** trong hộp đó.
 2. Giải nén tệp vừa tải vào một thư mục cố định. Chrome chạy extension từ chính thư mục này nên không xoá, không dời đi.
-3. Mở Chrome, vào `chrome://extensions`, bật **Developer mode**. Có thẻ **iHome Tạm trú** cũ thì bấm **Remove** ở thẻ đó.
-4. Bấm **Load unpacked**, chọn thư mục vừa giải nén (bên trong có tệp `manifest.json`).
+3. Mở Chrome, vào `chrome://extensions`, bật **Developer mode**.
+4. Bấm **Load unpacked**, chọn thư mục vừa giải nén (bên trong có tệp `manifest.json`). Đang có bản cũ thì Chrome tự thay bằng bản mới. Đừng bấm **Remove** ở thẻ cũ: gỡ thẻ là mất mã hồ sơ đã nộp mà CRM chưa kịp ghi.
 5. Tải lại trang CRM.
 
-Extension không tự cập nhật. Khi CRM báo cần bản mới, làm lại các bước trên.
+Extension không tự cập nhật. Khi có bản mới, tải gói tại `https://chillhome.io.vn/downloads/ihome-tam-tru.zip` rồi làm lại từ bước 2.
 
 Extension không giữ mật khẩu hay khoá CRM. Gói dữ liệu đi thẳng từ trang CRM sang đúng extension này, không phát ra cho phần mềm khác trên trang; extension chỉ nhận ảnh từ kho của CRM. Trang mở lại từ hồ sơ nháp (`?id=`) không tự điền.
 

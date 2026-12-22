@@ -36,8 +36,8 @@ export default function TamTruInstallDialog({ open, onOpenChange, onRetry, banCu
         <ol className="list-decimal space-y-2 pl-5 text-sm">
           <li>Giải nén tệp vừa tải vào một thư mục cố định. Đừng xoá thư mục này sau khi cài.</li>
           <li>Mở Chrome, vào địa chỉ <code className="rounded bg-muted px-1">chrome://extensions</code>, bật <strong>Developer mode</strong> (góc phải trên).</li>
-          <li>Có thẻ <strong>iHome Tạm trú</strong> cũ thì bấm <strong>Remove</strong> ở thẻ đó.</li>
-          <li>Bấm <strong>Load unpacked</strong> và chọn thư mục vừa giải nén.</li>
+          {/* Gỡ thẻ cũ là Chrome xoá luôn mã hồ sơ đã nộp mà CRM chưa kịp ghi sổ. */}
+          <li>Bấm <strong>Load unpacked</strong> và chọn thư mục vừa giải nén. Nếu đang có bản cũ, Chrome tự thay bằng bản mới, đừng gỡ thẻ cũ.</li>
           <li>Tải lại trang CRM này rồi bấm lại nút {tenNut}.</li>
         </ol>
         <DialogFooter>

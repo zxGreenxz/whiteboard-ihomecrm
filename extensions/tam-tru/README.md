@@ -8,8 +8,9 @@ gắn ảnh; **không tự bấm Lưu nháp hay Nộp hồ sơ**, không giữ m
 
 1. Tải gói cài trên CRM: bấm **Đăng ký tạm trú trên DVC** → **Tải extension**, rồi giải nén vào một
    thư mục cố định. Máy có mã nguồn CRM thì dùng thẳng thư mục `extensions/tam-tru`.
-2. Mở Chrome, vào `chrome://extensions`, bật **Developer mode** (góc phải trên). Có thẻ cũ thì **Remove**.
-3. Bấm **Load unpacked**, chọn thư mục đó.
+2. Mở Chrome, vào `chrome://extensions`, bật **Developer mode** (góc phải trên).
+3. Bấm **Load unpacked**, chọn thư mục đó. Đang có bản cũ thì Chrome tự thay (cùng id). Đừng **Remove**: gỡ
+   thẻ là xoá `chrome.storage.local`, mất mã hồ sơ đã nộp mà CRM chưa ghi sổ.
 4. Tải lại trang CRM. Khi sửa mã ngay trong thư mục, bấm nút tải lại (↻) ở thẻ extension.
 
 ## Phát hành bản mới
@@ -45,7 +46,7 @@ Tăng `version` trong `manifest.json` và `TAM_TRU_EXT_BAN` (`src/lib/tamTruBrid
 Luồng xoá chỉ thao tác **như người dùng**: bấm vào ô hiện trên trang rồi gõ, mở danh sách
 select2 rồi bấm chọn, dán ngày sinh, chọn tệp. Không gọi hàm nội bộ của cổng (`FormUtil`,
 `datepicker('update')`), không gán vào ô ẩn hay ô khoá — ô nào không hiện thì báo lỗi.
-CRM chặn gửi gói xoá cho extension bản dưới 1.1.0 và chỉ cách bấm tải lại (↻).
+CRM chặn gửi gói xoá cho extension bản dưới 1.1.0 và hiện nút tải bản mới.
 
 - **Ô chọn select2** (tỉnh, phường, trường hợp, giới tính, quan hệ chủ hộ): `<select>` gốc bị
   select2 giấu khỏi màn hình, nên engine chỉ chọn qua danh sách hiện ra — gõ tên không dấu vào ô
