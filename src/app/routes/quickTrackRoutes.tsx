@@ -13,6 +13,7 @@ import {
   DoorAccessPage,
   NetworkCenterApp,
   NotificationsPage,
+  PersonalBoxPage,
 } from "../lazyPages";
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
 import HomeRoute from "../../pages/home/HomeRoute";
@@ -38,6 +39,8 @@ export const quickTrackRoutes = (
       <Route path="/network-center/*" element={<ProtectedRoute><RequirePermission module="network_center" action="view"><NetworkCenterApp /></RequirePermission></ProtectedRoute>} />
     ) : null}
     <Route path="/cua-van-tay" element={<ProtectedRoute><RequirePermission module="door_access"><DoorAccessPage /></RequirePermission></ProtectedRoute>} />
+    {/* Lưu trữ riêng của từng nick: RPC personal_box_* là hàng rào (chủ công ty / super admin, chỉ mục của chính mình). */}
+    <Route path="/luu-tru" element={<ProtectedRoute><PersonalBoxPage /></ProtectedRoute>} />
     <Route path="/notifications" element={<ProtectedRoute><RequirePermission module="notifications"><NotificationsPage /></RequirePermission></ProtectedRoute>} />
 
   </>

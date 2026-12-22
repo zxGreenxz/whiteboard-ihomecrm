@@ -146,7 +146,7 @@ Các nhãn này không phải nguồn authoritative cho số tiền cọc còn g
 | **Runtime-off / cờ phát hành** | Tính năng có code/quyền trong catalog nhưng route không được dựng khi cờ của bản build là `off`. [Trung tâm mạng](/03-quan-ly-van-hanh/trung-tam-mang/) dùng cơ chế này; bản production hiện **bật**, và mỗi toà còn có chế độ riêng **Đã tắt / Chỉ đọc / Được thực thi**. |
 | **Danh mục chi chuẩn** | Danh sách hạng mục chi thống nhất của công ty (từ 03/10/2026); chỉ chủ công ty thêm/sửa/xoá, quản lý chỉ chọn. Xem [Sổ quỹ & loại thu chi](/01-bat-dau/so-quy-loai-thu-chi/). |
 | **Cam kết chi / luật chi theo hạng mục** | Cấu hình ở `/settings/finance/cam-ket-chi` (menu **Tài chính** => **Cam kết chi**, chỉ chủ công ty sửa được). Mỗi hạng mục chi đi theo một luật: **Theo cam kết** (so với số tiền đã ký của tháng — tiền nhà, internet, quản lý…), **Theo trần** (so với trần đã công bố — điện, nước) hoặc **Từng phiếu** (như cũ: người có quyền duyệt tự duyệt, phiếu từ 600.000đ của người khác chờ duyệt). Máy chỉ quyết thay khi bộ máy ở chế độ **đang áp dụng**; ở chế độ **đang chạy thử** mọi phiếu vẫn duyệt như cũ. Luật này chỉ quyết việc **duyệt**; tiền thật vẫn chỉ tính khi phiếu **Đã Chi**. |
-| **Báo chi nhanh** | Màn `/chi-tieu`: gõ, nói hoặc chụp bill để tạo **thẻ nháp** phiếu chi. Xem [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/). |
+| **Ghi nhanh** | Ô ở Ví cá nhân: gõ, nói hoặc chụp bill để tạo **thẻ nháp** khoản cá nhân hoặc phiếu công ty. Xem [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/). |
 | **Ngày công (v5)** | Ngày có ít nhất một việc thật (kiểm tra nhà, thu tiền kèm check nhà, sửa chữa) — tính trên màn [Hôm nay](/02-theo-doi-nhanh/viec-cua-toi/); số tiền hiển thị là TẠM TÍNH tới khi khoá sổ cuối tháng. |
 
 ## Route canonical thường bị nhầm

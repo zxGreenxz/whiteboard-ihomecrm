@@ -1892,7 +1892,6 @@
     "src/lib/quickEntry/feedStorage.ts",
     "src/lib/quickEntry/draftPhotos.ts",
     "src/hooks/quick-entry/useQuickEntryFeed.ts",
-    "src/pages/quick-entry/QuickEntryPage.tsx",
     "src/lib/quickEntry/models.ts",
     "src/hooks/useBuildingCommonNames.ts",
     "src/lib/storage/resilientUpload.ts",
@@ -2189,7 +2188,12 @@
     "src/lib/__tests__/commissionPayRoute.test.ts",
     "src/lib/__tests__/hoaHongDaDuyetSangLuongMigration.test.ts",
     "src/lib/rentMonthOffset.ts",
-    "src/test/setupDom.ts"
+    "src/test/setupDom.ts",
+    "src/hooks/usePersonalBox.ts",
+    "src/lib/personalBox.ts",
+    "src/pages/personal-box/BoxContent.tsx",
+    "src/pages/personal-box/PersonalBoxPage.tsx",
+    "src/pages/public/SharedItemPage.tsx"
   ],
   "$comment3": "LÔ 100 — nở 1025 → 1145 file sau khi gỡ ba chỗ chặn cuối: khối \"Ghi chú\" ở Room/BuildingDetailPage đọc cột notes không tồn tại (ánh xạ sang description), fixture useOccupancyDashboard khoá payload ở null (đổi sang undefined), và OrganizationContext tự hết khi sinh lại types.ts. CÒN LẠI ngoài đảo: chỉ 40 file thuộc bao đóng-ngược của HAI file openclaw-zalo — cấm đụng theo yêu cầu user, nên đó là trần thật của đảo lúc này."
 }

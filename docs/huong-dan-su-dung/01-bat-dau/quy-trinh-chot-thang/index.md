@@ -38,7 +38,7 @@ flowchart TD
 
 ## Hướng dẫn từng bước
 
-**Bước 1**: **Dọn phiếu của tháng.** Mở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) tab **Chờ xử lý** để thấy mọi phiếu của công ty còn chờ duyệt hoặc chưa chọn sổ quỹ, rồi xử lý ngay tại đó (**Duyệt**, **Duyệt và Chi…/Duyệt và Thu…** khi bạn giữ sổ, hoặc **Huỷ** có lý do). Từ 25/11/2026 màn **Chờ duyệt** cũ đã bỏ; phiếu chi lợi nhuận, tạm ứng lợi nhuận và lương điều hành cũng duyệt ở Thu chi. Chi phát sinh ngoài đời ghi nhanh bằng [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/) (gõ, nói hoặc chụp bill → thẻ nháp → **Lưu**) — phiếu tạo ra đi cùng luật duyệt như lập ở Thu chi.
+**Bước 1**: **Dọn phiếu của tháng.** Mở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) tab **Chờ xử lý** để thấy mọi phiếu của công ty còn chờ duyệt hoặc chưa chọn sổ quỹ, rồi xử lý ngay tại đó (**Duyệt**, **Duyệt và Chi…/Duyệt và Thu…** khi bạn giữ sổ, hoặc **Huỷ** có lý do). Từ 25/11/2026 màn **Chờ duyệt** cũ đã bỏ; phiếu chi lợi nhuận, tạm ứng lợi nhuận và lương điều hành cũng duyệt ở Thu chi. Chi phát sinh ngoài đời ghi nhanh được ở [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/), chọn **Công ty** (gõ, nói hoặc chụp bill → thẻ nháp → **Lưu**) — phiếu tạo ra đi cùng luật duyệt như lập ở Thu chi.
 
 ::: tip Cam kết chi quyết định phiếu nào tự duyệt
 Với các phạm vi (hạng mục × toà × tháng) đã bật áp dụng ở [Cam kết chi](/05-cai-dat/cam-ket-chi/), phiếu chi nằm trong phần cam kết còn lại được máy duyệt ngay; vượt cam kết thì nằm chờ chủ duyệt, kể cả khi người lập có quyền duyệt. Máy duyệt vẫn chưa phải **Đã Chi** — tuỳ cửa chi, người giữ sổ có thể còn phải bấm chi.
@@ -101,7 +101,7 @@ Sau khi chốt, **mọi phiếu có ngày trong tháng** của các nhà đã ch
 | Màn hình | Vai trò & chứng từ sinh ra |
 | --- | --- |
 | [Thu chi](/03-quan-ly-van-hanh/thu-chi/) | Duyệt / huỷ phiếu; tab **Chờ xử lý** gom phiếu chờ duyệt hoặc chưa chọn sổ quỹ. |
-| [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/) | Ghi phiếu thu/chi từ câu gõ, giọng nói, ảnh bill. |
+| [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/) | Chọn **Công ty** để ghi phiếu thu/chi từ câu gõ, giọng nói, ảnh bill. |
 | [Cam kết chi](/05-cai-dat/cam-ket-chi/) | Ký trước số chi mỗi tháng theo toà × hạng mục; máy quyết phiếu nào tự duyệt. |
 | [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) | **Chốt sổ & bàn giao quỹ** hai bên ký, khoá kỳ vĩnh viễn, biên bản in được. |
 | [Bàn giao tiền & đối soát](/03-quan-ly-van-hanh/ban-giao-doi-soat/) | Báo cáo còn phải nộp theo sổ; **Chốt số** không khoá. |
@@ -145,7 +145,7 @@ Kết quả mong đợi: bạn dựng được chuỗi **dọn phiếu => chốt
 ## Quy trình liên quan
 
 - [Quy trình: Bàn giao & đối soát](/01-bat-dau/quy-trinh-ban-giao/) — nộp tiền và chốt sổ trước khi khép tháng.
-- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) · [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/) — đưa đủ phiếu của tháng vào sổ.
+- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) · [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/) — đưa đủ phiếu của tháng vào sổ.
 - [Cam kết chi](/05-cai-dat/cam-ket-chi/) — luật tự duyệt phiếu chi theo cam kết.
 - [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) — chốt sổ & bàn giao quỹ.
 - [Trung tâm tài chính](/04-bao-cao/trung-tam-tai-chinh/) — xem KQKD toàn cảnh.

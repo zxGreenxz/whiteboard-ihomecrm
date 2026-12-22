@@ -28,7 +28,7 @@
     },
     {
       "path": "src/app/capabilities/registry.ts",
-      "sha256": "1e0952b63e5f18828d045991397d360860519d858a7f3e493dcde13a0c4f8292"
+      "sha256": "991f7c850e1acb18c6ede6a2c957bdd1632888b063caf70fe565714f7789d18b"
     },
     {
       "path": "src/components/customers/CustomerListToolbar.tsx",
@@ -164,7 +164,7 @@
       "L4": 3,
       "L5": 25
     },
-    "capabilityCount": 30,
+    "capabilityCount": 29,
     "toolDispositions": {
       "migrate_to_gateway": 63,
       "retain_backend_executor": 1,
@@ -9317,12 +9317,7 @@
         "uiControlOnly": false,
         "superAdminOnly": false
       },
-      "relatedCapabilities": [
-        {
-          "id": "chi-tieu",
-          "match": "same_permission_only"
-        }
-      ],
+      "relatedCapabilities": [],
       "disposition": "migrate_to_gateway",
       "migrationNote": "Tái dùng schema/validation/nghiệp vụ; yêu cầu rõ được thực hiện trong quyền user giao Action Hermes. Giữ phê duyệt nghiệp vụ mà user trực tiếp cũng phải đáp ứng.",
       "hermesExposure": "not_implemented",
@@ -15617,7 +15612,7 @@
       "id": "assets",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 428
+        "line": 402
       },
       "route": "/assets",
       "permission": "assets.view",
@@ -15670,7 +15665,7 @@
       "id": "bank-events",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 195
+        "line": 196
       },
       "route": "/bien-dong-so-du",
       "permission": null,
@@ -15721,7 +15716,7 @@
       "id": "buildings",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 398
+        "line": 372
       },
       "route": "/buildings",
       "permission": "buildings.view",
@@ -15775,7 +15770,7 @@
       "id": "cashbook",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 297
+        "line": 298
       },
       "route": "/income-expense",
       "permission": "income_expenses.view",
@@ -15828,7 +15823,7 @@
       "id": "chat-zalo",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 549
+        "line": 523
       },
       "route": "/chat-zalo",
       "permission": "chat_zalo.view",
@@ -15878,61 +15873,10 @@
       }
     },
     {
-      "id": "chi-tieu",
-      "source": {
-        "path": "src/app/capabilities/registry.ts",
-        "line": 312
-      },
-      "route": "/chi-tieu",
-      "permission": "income_expenses.create",
-      "superAdminOnly": false,
-      "disposition": "retain_ui",
-      "migrationNote": "Bề mặt UI được giữ; trùng khóa quyền không chứng minh đã có công cụ Hermes.",
-      "scope": {
-        "permission": "income_expenses.create",
-        "superAdminOnly": false,
-        "evidence": "UI_registry_metadata_only"
-      },
-      "input": {
-        "route": "/chi-tieu",
-        "evidence": "route_declaration"
-      },
-      "output": {
-        "kind": "UI_surface",
-        "runtimeRender": "not_verified"
-      },
-      "consent": {
-        "current": "each_domain_action_keeps_own_consent",
-        "agentRestrictionDoesNotRemoveHumanPermission": true
-      },
-      "channels": {
-        "current": [
-          "crm_browser"
-        ],
-        "proposed": [
-          "retain_human_UI_or_deep_link"
-        ],
-        "runtime": "not_verified"
-      },
-      "phase": [
-        "P7",
-        "P8"
-      ],
-      "pageContractIds": [],
-      "acceptance": {
-        "status": "proposed_not_run",
-        "requiredCases": [
-          "chi-tieu: đúng quyền user vẫn mở được /chi-tieu; tắt Hermes không tắt quyền UI của user.",
-          "chi-tieu: route và controls có trong contract được rà parity; không suy API ghi từ capability metadata."
-        ],
-        "evidence": []
-      }
-    },
-    {
       "id": "contracts",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 473
+        "line": 447
       },
       "route": "/contracts",
       "permission": "contracts.view",
@@ -15986,7 +15930,7 @@
       "id": "customers",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 488
+        "line": 462
       },
       "route": "/customers",
       "permission": "customers.view",
@@ -16040,7 +15984,7 @@
       "id": "deposits",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 458
+        "line": 432
       },
       "route": "/deposits",
       "permission": "deposits.view",
@@ -16093,7 +16037,7 @@
       "id": "door-access",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 236
+        "line": 237
       },
       "route": "/cua-van-tay",
       "permission": "door_access.view",
@@ -16144,7 +16088,7 @@
       "id": "funds",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 354
+        "line": 328
       },
       "route": "/finance/cashbooks",
       "permission": "cashbooks.view",
@@ -16197,7 +16141,7 @@
       "id": "invoices",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 281
+        "line": 282
       },
       "route": "/invoices",
       "permission": "invoices.view",
@@ -16252,7 +16196,7 @@
       "id": "leads",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 443
+        "line": 417
       },
       "route": "/leads",
       "permission": "leads.view",
@@ -16305,7 +16249,7 @@
       "id": "map",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 699
+        "line": 673
       },
       "route": "/building-map",
       "permission": "buildings.view",
@@ -16356,7 +16300,7 @@
       "id": "materials",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 611
+        "line": 585
       },
       "route": "/materials",
       "permission": "materials.view",
@@ -16412,7 +16356,7 @@
       "id": "meters",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 519
+        "line": 493
       },
       "route": "/meter-readings",
       "permission": "meter_readings.view",
@@ -16465,7 +16409,7 @@
       "id": "network-center",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 212
+        "line": 213
       },
       "route": "/network-center",
       "permission": "network_center.view",
@@ -16516,7 +16460,7 @@
       "id": "notifications",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 564
+        "line": 538
       },
       "route": "/notifications",
       "permission": "notifications.view",
@@ -16567,7 +16511,7 @@
       "id": "overpayment",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 724
+        "line": 698
       },
       "route": "/reports/finance/overpayment",
       "permission": "reports_finance.overpayment",
@@ -16620,7 +16564,7 @@
       "id": "personal-wallet",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 339
+        "line": 313
       },
       "route": "/finance/personal-wallet",
       "permission": "personal_finance.view",
@@ -16671,7 +16615,7 @@
       "id": "reports",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 661
+        "line": 635
       },
       "route": "/reports/real-estate",
       "permission": "reports_real_estate.view",
@@ -16734,7 +16678,7 @@
       "id": "rooms",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 595
+        "line": 569
       },
       "route": "/apartments",
       "permission": "rooms.view",
@@ -16788,7 +16732,7 @@
       "id": "salary",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 369
+        "line": 343
       },
       "route": "/finance/salary",
       "permission": "salary.view",
@@ -16839,7 +16783,7 @@
       "id": "sale-phong",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 642
+        "line": 616
       },
       "route": "/sale-phong",
       "permission": "sale_phong.view",
@@ -16890,7 +16834,7 @@
       "id": "services",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 413
+        "line": 387
       },
       "route": "/services",
       "permission": "services.view",
@@ -16943,7 +16887,7 @@
       "id": "settings",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 680
+        "line": 654
       },
       "route": "/settings/general",
       "permission": "settings.view",
@@ -16994,7 +16938,7 @@
       "id": "tasks",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 534
+        "line": 508
       },
       "route": "/tasks",
       "permission": "tasks.view",
@@ -17047,7 +16991,7 @@
       "id": "templates",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 579
+        "line": 553
       },
       "route": "/settings/templates",
       "permission": "templates.view",
@@ -17098,7 +17042,7 @@
       "id": "thu-tien",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 626
+        "line": 600
       },
       "route": "/thu-tien",
       "permission": "thu_tien.view",
@@ -17151,7 +17095,7 @@
       "id": "vehicles",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 504
+        "line": 478
       },
       "route": "/vehicles",
       "permission": "vehicles.view",
