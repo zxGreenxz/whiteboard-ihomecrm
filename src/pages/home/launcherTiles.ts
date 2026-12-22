@@ -35,6 +35,7 @@ import {
   Banknote,
   DollarSign,
   Fingerprint,
+  FolderLock,
 } from 'lucide-react';
 import type { ActionKey } from '@/lib/permissions';
 import { launcherFieldsFor } from '@/app/capabilities/surfaceAdapters';
@@ -53,6 +54,8 @@ export interface LauncherTile {
   module?: string;
   action?: ActionKey;
   superAdminOnly?: boolean;
+  /** Chỉ hiện cho chủ công ty hoặc super admin (cờ hiển thị — RPC của trang mới là hàng rào). */
+  requiresCompanyOwnerOrSuperAdmin?: boolean;
   /** Ô "nổi bật" (Thu tiền) — nhãn tô màu brand. */
   hot?: boolean;
   /** Nguồn số badge (tuỳ chọn). */
@@ -115,6 +118,7 @@ export const LAUNCHER_SECTIONS: LauncherSection[] = [
   {
     label: 'Cá nhân',
     items: [
+      { id: 'personal-box', title: 'Lưu trữ', href: '/luu-tru', icon: FolderLock, accent: '#0369a1', requiresCompanyOwnerOrSuperAdmin: true },
       ...launcherFieldsFor('personal-wallet').map((x) => ({ ...x, icon: Wallet, accent: '#146653' }) satisfies LauncherTile),
     ],
   },
