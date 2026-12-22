@@ -11,6 +11,7 @@ vi.mock('@/lib/rentSupportApi', async original => ({ ...await original<typeof im
   readRentSupportDepositCandidate: api.candidate, verifyRentSupportDepositPayee: api.verify, registerRentSupportParty: api.register }));
 vi.mock('@/hooks/useRentSupportParties', () => ({ useRentSupportParties: () => ({ data: [{ party_id: '11111111-1111-4111-8111-111111111111', kind: 'EXTERNAL', profile_id: null, display_name: 'Sale đã xác minh' }], isFetching: false, isError: false }) }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{ id: '22222222-2222-4222-8222-222222222222', name: 'Sổ quỹ' }] }) }));
+vi.mock('@/hooks/useCommissionManager', () => ({ useCommissionManagerOptions: () => ({ data: [] }) }));
 vi.mock('@/hooks/useCommissionVoucher', () => ({ useRetryCommissionVoucher: () => ({ mutateAsync: api.retry, isPending: false }) }));
 vi.mock('@/components/income-expenses/AttachmentUpload', () => ({ default: () => null }));
 const party = '11111111-1111-4111-8111-111111111111', contract = '33333333-3333-4333-8333-333333333333', operation = '44444444-4444-4444-8444-444444444444';
