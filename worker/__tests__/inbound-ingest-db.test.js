@@ -249,3 +249,12 @@ it('chỉ service_role gọi được hàm', async () => {
   expect((await rpc('zalo_worker_ingest_message_v1', { ...args, p_conversation: {} })).error.code).toBe('22023');
   expect(await conversations()).toEqual([]);
 });
+
+it('tin dài có biểu tượng cảm xúc nằm ngay chỗ cắt 2000 ký tự vẫn được lưu', async () => {
+  const text = 'a'.repeat(1999) + '😀 hết';
+  await receive({ ...group('m1', text), data: { ...group('m1', text).data, dName: 'b'.repeat(159) + '😀' } });
+  const [row] = await messages();
+  expect(row).toMatchObject({ zalo_msg_id: 'm1', body: text });
+  expect(row.zalo_raw.content).toHaveLength(2000);
+  expect((await conversations())[0]).toMatchObject({ unread_count: 1, last_message_text: text });
+});

@@ -94,10 +94,10 @@ export function rawSubset(m) {
   const d = m?.data || {};
   if (!d.msgId) return null;
   let content = null;
-  if (typeof d.content === 'string') content = d.content.slice(0, 2000);
+  if (typeof d.content === 'string') content = d.content.slice(0, 2000).toWellFormed(); // cắt giữa emoji thì jsonb từ chối cả tin
   return {
     uidFrom: d.uidFrom != null ? String(d.uidFrom) : null,
-    senderName: typeof (d.dName || d.fromName) === 'string' ? (d.dName || d.fromName).trim().slice(0, 160) : null,
+    senderName: typeof (d.dName || d.fromName) === 'string' ? (d.dName || d.fromName).trim().slice(0, 160).toWellFormed() : null,
     idTo: d.idTo != null ? String(d.idTo) : null,
     ts: d.ts ?? null,
     msgType: d.msgType ?? null,
