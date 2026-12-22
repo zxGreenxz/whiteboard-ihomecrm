@@ -196,8 +196,18 @@ Coi đây là khoảng trống, không phải là bước đã có.
 Web chạy trên Cloudflare Workers từ 20/12/2026; mục này đối chiếu lại ngày 22/12/2026. Các bước nằm ở
 [CLOUDFLARE_WEB.md, mục Khôi phục](../engineering/CLOUDFLARE_WEB.md#khôi-phục).
 
-- Đường lùi nhanh: chọn lại phiên bản Worker đã kiểm trước đó, tra bằng
-  `cf workers deployments list --worker ihomecrm`. Làm vậy không đổi tên miền và lịch, nên kiểm lại cả hai.
+- Đường lùi nhanh: chọn lại phiên bản đã kiểm cho **cả `ihomecrm` và `ihomecrm-docs`**, vì `release:verify` đòi
+  web, API và tài liệu cùng SHA. Mỗi phiên bản ghi `production <sha>`, tra `id` theo đó rồi chuyển từng Worker:
+
+  ```bash
+  npm run with-cred -- cf workers versions list --worker ihomecrm --profile ihomecrm-web
+  npm run with-cred -- cf workers deployments create --worker ihomecrm --strategy percentage \
+    --versions '[{"version_id":"<id>","percentage":100}]' --profile ihomecrm-web
+  npm run release:verify -- --sha <sha của phiên bản đó>
+  ```
+
+  Cloudflare chặn lùi khi khoá của Worker đã đổi từ sau phiên bản đó; chỉ thêm `--bypass-deployment-checks` khi
+  chắc khoá cũ còn dùng được. Cách này không đổi tên miền và lịch, nên kiểm lại cả hai.
 - Nhánh `production` cấm force-push nên **không kéo về SHA cũ được**. Muốn mã khớp lại thì revert trên `main`
   rồi promote như một lần phát hành thường.
 - CHƯA DIỄN TẬP: repo chưa có bằng chứng của lần rollback nào trên Cloudflare.

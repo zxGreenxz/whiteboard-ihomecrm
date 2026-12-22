@@ -56,7 +56,8 @@ Chạy CI thủ công trên `main` không chạy job này, tránh việc CI tự
 [cloudflare-web.yml](../../.github/workflows/cloudflare-web.yml) kiểm lại điều kiện promote, dựng web và tài liệu,
 đưa lên Worker rồi chạy `release:verify`. CI xanh chưa chứng minh website đã đổi; kiểm lại bằng
 `npm run release:verify -- --sha <sha>`. Worker, tên miền, lịch và cách khôi phục ở
-[CLOUDFLARE_WEB.md](../engineering/CLOUDFLARE_WEB.md); phần cấu hình ngoài Git kiểm bằng `npm run check:external-controls`.
+[CLOUDFLARE_WEB.md](../engineering/CLOUDFLARE_WEB.md). `npm run check:external-controls` chỉ đo phiên bản đang chạy và
+tên khoá của Worker (ở máy cần `IHOME_CF_PROFILE=ihomecrm-web`); tên miền và lịch phải kiểm tay.
 
 ## 3. CI và kiểm tra tại máy
 

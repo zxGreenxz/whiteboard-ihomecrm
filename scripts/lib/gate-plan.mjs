@@ -291,14 +291,13 @@ function parseChanges(raw) {
   }
   return changes;
 }
-/** Đọc nhiều file bằng một lệnh Git: trên Windows mỗi lần gọi `git show` tốn khoảng 80 ms. File không có thì trả null. */
+/** Đọc nhiều file bằng một lệnh Git: trên Windows mỗi lần gọi `git show` tốn khoảng 80 ms. Tên lấy từ chính Git, nên thiếu là lỗi. */
 function readFiles(root, names) {
   if (!names.length) return [];
   const out = execFileSync("git", ["cat-file", "--batch", "-z"], { cwd: root, input: names.join("\0") + "\0", maxBuffer: 1024 ** 3 });
   let at = 0;
   const files = names.map((name) => {
     const end = out.indexOf(10, at); const header = out.toString("utf8", at, end); const start = end + 1;
-    if (header.endsWith(" missing")) { at = start; return null; }
     const blob = /^[0-9a-f]+ blob (\d+)$/.exec(header);
     if (!blob) throw new Error(`Cannot read ${name} from Git: ${header}`);
     at = start + Number(blob[1]) + 1;

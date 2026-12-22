@@ -143,10 +143,11 @@ hành:
 **Feature flag và rollout theo từng đơn vị** là cách hai domain trên được bật: Network Center theo
 toà (`OFF/READ_ONLY/EXECUTE`). Không có công tắc "bật tất cả", và đó là chủ ý.
 
-**Bằng chứng production**: các control nằm NGOÀI git (Worker và tên miền Cloudflare, biến môi trường,
-branch protection) không đổi theo commit nào, nên chúng được đo bằng lượt chạy định kỳ
-`.github/workflows/external-controls.yml` chứ không theo push. Ảnh chụp chứng minh "lúc đó đã bật",
-không chứng minh "bây giờ vẫn bật".
+**Bằng chứng production**: các control nằm NGOÀI git (phiên bản đang chạy và tên khoá của Worker, branch
+protection, secret scanning) không đổi theo commit nào, nên chúng được đo bằng lượt chạy định kỳ
+`.github/workflows/external-controls.yml` chứ không theo push. Lượt đó **không đo tên miền và lịch** của Worker,
+hai thứ này kiểm tay theo [CLOUDFLARE_WEB.md](../engineering/CLOUDFLARE_WEB.md). Ảnh chụp chứng minh "lúc đó đã
+bật", không chứng minh "bây giờ vẫn bật".
 
 ## 4. Trạng thái và nguồn sự thật
 
