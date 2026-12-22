@@ -128,7 +128,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 24,
+      "version": 25,
       "verifyJwt": false,
       "callers": []
     },
