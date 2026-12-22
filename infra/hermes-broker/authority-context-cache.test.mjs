@@ -240,11 +240,14 @@ test('bề mặt authority không đổi: chỉ identifyConnection/resolve/check
 
 /** Real broker + real DurableAuthority with the cache, a fake customer write service (crm_customer_create). */
 function brokerFixture(t) {
-  const f = fixture(t), scopeHandle = createDependencyScope(), service = { prepared: 0, finalized: 0, failure: null };
+  // refusal = SQL từ chối lúc nhận lệnh ghi (sau onDispatch, có onRejected như createDomainCall); failure = lỗi ở bước chuẩn bị.
+  const f = fixture(t), scopeHandle = createDependencyScope(), service = { prepared: 0, finalized: 0, written: 0, failure: null, refusal: null };
   t.after(() => scopeHandle.close());
   const customers = {
     async prepareCustomerAction() { service.prepared++; if (service.failure) throw service.failure; return Object.freeze({}); },
-    async finalizeCustomerAction(_token, _receipt, { onDispatch }) { service.finalized++; onDispatch(); return { ok: true }; },
+    async finalizeCustomerAction(_token, _receipt, { onDispatch, onRejected }) {
+      service.finalized++; onDispatch(); if (service.refusal) { onRejected(); throw service.refusal; } service.written++; return { ok: true };
+    },
   };
   const broker = createBroker({ authority: f.authority, customers, dependencyScope: scopeHandle, clock: () => f.state.clock, authorityCache: f.contextCache });
   const create = () => broker.callTool(token, 'crm_customer_create', { requestId: id('c'), name: 'Khách thử', phone: '0900000001', email: null, notes: null });
@@ -285,21 +288,21 @@ test('chốt 2: quyền đổi mà phiên bản không tăng ⇒ RPC nghiệp v�
   // Giả định xấu nhất: chủ gỡ quyền tạo khách mà authorizationVersion, epoch và chính sách đều giữ nguyên.
   f.state.auth.permissions.action = [];
   assert.ok((await f.listed()).includes('crm_customer_create'), 'rủi ro còn lại: danh sách tool còn cũ tới khi có lượt đọc thật');
-  f.service.failure = new BrokerError('forbidden'); // SQL (42501) quyết định theo quyền thật
+  f.service.refusal = new BrokerError('forbidden'); // SQL (42501) quyết định theo quyền thật
   await assert.rejects(f.create(), code('forbidden'));
-  assert.deepEqual([f.service.prepared, f.service.finalized, f.state.counts.authorize], [1, 0, 1]);
+  assert.deepEqual([f.service.prepared, f.service.finalized, f.service.written, f.state.counts.authorize], [1, 1, 0, 1]);
   await assert.rejects(f.create(), code('tool_not_available'), 'the refusal dropped the entry: this call read CRM permissions');
-  assert.deepEqual([f.service.prepared, f.state.counts.authorize], [1, 2]);
+  assert.deepEqual([f.service.prepared, f.service.written, f.state.counts.authorize], [1, 0, 2]);
   assert.ok(!(await f.listed()).includes('crm_customer_create'), 'the real read refreshed the remembered permissions');
 });
 
-test('lỗi quyền từ RPC (42501/forbidden, action_rejected vì quyền) hay kết quả lệch phạm vi đã nhớ ⇒ broker bỏ mục nhớ, ping sau đọc lại quyền thật', async t => {
-  for (const failure of [new BrokerError('forbidden'), Object.assign(new BrokerError('action_rejected'), { reason: 'forbidden' }),
-    new BrokerError('context_changed'), markStaleAuthorityContext(new BrokerError('backend_unavailable'))]) {
+test('SQL từ chối lệnh ghi vì quyền (42501/forbidden, action_rejected vì quyền, PT409) ⇒ broker bỏ mục nhớ, ping sau đọc lại quyền thật', async t => {
+  // Kết quả lệch phạm vi đã nhớ sau khi SQL đã ghi: server.test.mjs (toà vừa vào cụm), vì broker thay lỗi đó bằng *_outcome_unknown.
+  for (const failure of [new BrokerError('forbidden'), Object.assign(new BrokerError('action_rejected'), { reason: 'forbidden' }), new BrokerError('context_changed')]) {
     const f = brokerFixture(t);
     await f.broker.authenticate(token); await f.create();
     const reads = f.state.counts.authorize;
-    f.service.failure = failure;
+    f.service.refusal = failure;
     await assert.rejects(f.create(), error => error instanceof BrokerError && error.code === failure.code);
     assert.equal(f.contextCache.size(), 0, failure.code);
     await f.broker.authenticate(token);

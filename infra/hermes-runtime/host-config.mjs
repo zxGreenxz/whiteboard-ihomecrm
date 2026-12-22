@@ -137,7 +137,8 @@ export async function loadHostConfiguration(configPath) {
     // Lượt 11 (D-HĐ9): origin web cho link công khai của HĐ (crm_read_contract_detail publicLink), vd "https://app.example.vn".
     // Chỉ https, đúng dạng origin; vắng = không link, như trước.
     if (Object.hasOwn(input, 'publicWebOrigin') && !publicWebOrigin(input.publicWebOrigin)) fail();
-    // 28/10: hạn nhớ quyền CRM (ms) cho ping/tools/list/gia hạn; vắng = mặc định của backend (30 phút), 0 = tắt, còn lại 1–60 phút.
+    // 28/10, 22/12: hạn nhớ quyền CRM (ms) cho lời gọi MCP và làn gia hạn; vắng = mặc định của backend (24 giờ), 0 = tắt, còn lại
+    // 1 phút–24 giờ.
     if (Object.hasOwn(input, 'authorityCacheTtlMs') && !validAuthorityCacheTtl(input.authorityCacheTtlMs)) fail();
     const limits = connectorLimits(input.limits);
     exact(input.supabase, ['url', 'publishableKey']); exact(input.store, ['projectRef', 'host', 'role', 'passwordFile'], ['caFile']);

@@ -1452,6 +1452,94 @@ test('nhớ quyền: ping/initialize/tools/list/tools/call qua MCP không đọc
   t.diagnostic(`permission RPC per authority build=${build}; warm ping/tools/list/initialize/tools/call=0; ttl 0: ${2 * build} per ping`);
 });
 
+// Chuyển một toà vào cụm của người dùng không làm tăng phiên bản quyền của công ty: SQL (quyền thật) nhận lệnh ở toà đó trong khi phạm
+// vi đã nhớ chưa có nó. live = trạng thái sống của database.
+function scopeChangeBackend() {
+  const f = fakeBackend(), original = f.configuration.fetch, live = { buildings: [I.building], allowed: true, writes: new Map() };
+  const cap = allowed => ({ allowed, companyEnabled: allowed, buildingIds: allowed ? [...live.buildings] : [] });
+  const envelope = permissions => { const { joined } = f.read(); return Response.json({ organizationId: I.org, userId: I.user, membershipId: I.member,
+    authorizationVersion: joined.membership.authorizationVersion, isSuperadmin: false, policyVersion: joined.policy.version, permissions }); };
+  const answer = (name, args) => {
+    if (!f.read().joined) return undefined; // lúc kết nối: như một database chưa có các RPC này
+    if (name === 'hermes_scope_buildings_v1') return Response.json([...live.buildings]);
+    if (name === 'hermes_sale_capabilities_v1') return envelope(Object.fromEntries(SALE_ACTIONS.map(key => [key, cap(live.allowed)])));
+    if (name === 'hermes_domain_capabilities_v1') return envelope(Object.fromEntries(DOMAIN_FAMILIES.v1.capabilities.map(key => [key, cap(key === 'leads.view')])));
+    if (name === 'hermes_domain_read_v1') return Response.json({ organizationId: I.org, domain: 'leads', nextCursor: null, summary: { count: 1, byStatus: { B1_LEAD: 1 }, sum: {} },
+      items: [{ id: id(40), name: 'Khách thử', status: 'B1_LEAD', buildingId: live.buildings.at(-1), buildingName: 'Toà', roomId: null, roomName: null, nextFollowUp: null }] });
+    if (name !== 'hermes_sale_actions_v1') return undefined;
+    const { p_operation: operation, p_input: input } = args;
+    if (operation === 'patch' && !live.allowed) return Response.json({ code: '42501', message: 'denied', details: null, hint: null }, { status: 403 });
+    if (operation === 'patch') live.writes.set(input.requestId, { id: input.roomId, roomId: input.roomId, buildingId: live.buildings.at(-1), revision: 'b'.repeat(32),
+      state: 'UPDATED', receivedAmount: null, receipts: [], expiresAt: null, fields: ['rent_price'] });
+    const receipt = live.writes.get(input.requestId) ?? null;
+    return Response.json({ organizationId: I.org, requestId: input.requestId, operation: receipt && 'patch', outcome: receipt ? 'applied' : 'not_found', receipt });
+  };
+  f.configuration.fetch = async (url, options) => {
+    const path = new URL(url).pathname, reply = answer(path.split('/').pop(), options.body ? JSON.parse(options.body) : {});
+    if (reply === undefined) return original(url, options);
+    f.calls.push({ path, options: { ...options } }); return reply;
+  };
+  return { ...f, live, async open(t, configuration = {}) {
+    const http = await listening(t, { ...f.configuration, ...configuration }), token = (await http.connect()).body.token, { joined } = f.read();
+    for (const grants of [joined.connection.restrictions, joined.policy]) { grants.read.push('leads.view'); grants.action.push(...SALE_ACTIONS); }
+    joined.policy.version++; // chính sách mới: lượt đầu đọc quyền thật rồi nhớ
+    /** Một lượt gọi MCP: [lỗi?, nội dung JSON, số RPC đọc quyền]. */
+    return async (name, input) => {
+      const at = f.calls.length, reply = (await http.mcp(token, ...(name === 'ping' ? ['ping'] : ['tools/call', { name, arguments: input }]))).body;
+      const text = reply.result?.content?.[0]?.text;
+      return [reply.result?.isError ?? false, text === undefined ? null : JSON.parse(text), f.calls.slice(at).filter(call => PERMISSION_READ(call.path)).length];
+    };
+  } };
+}
+const NEW_BUILDING = id(30), patchOf = n => ({ requestId: id(50 + n), roomId: id(60 + n), expectedRevision: 'a'.repeat(32), rent_price: 3000000 });
+
+test('nhớ quyền: toà vừa vào cụm ⇒ lệnh SQL đã ghi báo chưa rõ đúng một lần, lượt hỏi trạng thái đọc quyền thật và trả đúng; lô Sale cũng vậy', async t => {
+  for (const [write, status, input, seen, settled] of [
+    ['room_patch', 'action_status', patchOf(1), value => [value.error, value.requestId], value => [value.outcome, value.receipt.buildingId]],
+    ['bulk_patch', 'bulk_status', { requestId: id(49), items: [patchOf(1), patchOf(2)] }, value => value.items.map(item => item.outcome),
+      value => value.items.map(item => item.outcome)]]) {
+    const f = scopeChangeBackend(), call = await f.open(t), sale = (operation, value) => call('crm_sale_action', { operation, input: value });
+    const [, , build] = await call('ping'); assert.ok(build >= 3, `one real read first (${build})`);
+    f.live.buildings.push(NEW_BUILDING);
+    const [failed, first, reads] = await sale(write, input);
+    assert.deepEqual([failed, reads, f.live.writes.size], [write === 'room_patch', 0, 1], `${write}: SQL wrote once, under the remembered scope`);
+    assert.deepEqual(seen(first), write === 'room_patch' ? ['sale_outcome_unknown', input.requestId] : ['unknown', 'not_attempted']);
+    const ask = write === 'room_patch' ? { requestId: input.requestId } : { requestId: input.requestId, items: input.items.map(({ requestId, roomId }) => ({ requestId, roomId })) };
+    for (const expected of [build, 0]) {
+      const [refused, value, again] = await sale(status, ask);
+      assert.deepEqual([refused, again], [false, expected], `${status}: one real permission read, then remembered`);
+      assert.deepEqual(settled(value), write === 'room_patch' ? ['applied', NEW_BUILDING] : ['applied', 'not_found']);
+    }
+    assert.equal(f.live.writes.size, 1, 'nothing is written again');
+  }
+});
+
+test('nhớ quyền: SQL từ chối vì quyền (42501, phiên bản không tăng) ⇒ lượt kế tiếp đọc quyền thật, với lệnh đơn lẫn từng phòng trong lô Sale', async t => {
+  for (const [operation, input, refused] of [['room_patch', patchOf(1), value => value.error], ['bulk_patch', { requestId: id(49), items: [patchOf(1), patchOf(2)] },
+    value => value.items.map(item => item.code).join()]]) {
+    const f = scopeChangeBackend(), call = await f.open(t), [, , build] = await call('ping');
+    f.live.allowed = false;
+    const [, value, reads] = await call('crm_sale_action', { operation, input });
+    assert.deepEqual([refused(value), reads, f.live.writes.size], [operation === 'room_patch' ? 'forbidden' : 'forbidden,forbidden', 0, 0]);
+    assert.equal((await call('ping'))[2], build, `${operation}: the refusal dropped the remembered permissions`);
+    assert.equal((await call('crm_sale_action', { operation, input }))[1].error, 'tool_not_available', 'the real read no longer offers the tool');
+    assert.equal((await call('ping'))[2], 0);
+  }
+});
+
+test('nhớ quyền: đọc nhanh (readFastPath) gặp toà vừa vào cụm ⇒ từ chối một lần rồi đọc quyền thật, không chờ hết 5 phút của danh mục đọc', async t => {
+  for (const readFastPath of [true, false]) {
+    const f = scopeChangeBackend(), call = await f.open(t, { readFastPath });
+    const [failed, , build] = await call('crm_read_leads', {}); assert.equal(failed, false); assert.ok(build >= 3);
+    assert.deepEqual((await call('crm_read_leads', {})).filter((_value, index) => index !== 1), [false, 0]);
+    f.live.buildings.push(NEW_BUILDING);
+    const [refused, value, reads] = await call('crm_read_leads', {});
+    assert.deepEqual([refused, value.error, reads], [true, 'backend_unavailable', 0], 'a building outside the remembered scope is never shown');
+    const [again, page, real] = await call('crm_read_leads', {});
+    assert.deepEqual([again, page.items?.[0]?.buildingId, real], [false, NEW_BUILDING, build], `readFastPath ${readFastPath}: the very next read is right`);
+  }
+});
+
 test('nhớ quyền: làn gia hạn/refresh của host dùng lại quyền đã nhớ, kể cả sau khi phiên Auth được làm mới', async t => {
   const f = fakeBackend(), http = await listening(t, f.configuration), token = (await http.connect()).body.token;
   const reads = since => f.calls.slice(since).filter(call => PERMISSION_READ(call.path)).length, signal = () => new AbortController().signal;

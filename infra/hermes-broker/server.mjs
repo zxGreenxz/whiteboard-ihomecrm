@@ -221,7 +221,8 @@ export function createHermesBackend(configuration = {}) {
     // kiểm thành viên, chính sách và giới hạn kết nối mỗi lần. Dịch vụ nghiệp vụ: RPC của từng lệnh tự kiểm quyền bằng JWT người dùng.
     // Nhóm Zalo (groupPreviews, externalGroups) giữ authority gốc: xem trước/gửi tin đọc quyền thật.
     const withContext = options => ({ ...(options ?? {}), [AUTHORITY_CONTEXT_CACHE]: true });
-    const remembering = base => Object.freeze({ identifyConnection: base.identifyConnection,
+    const forgetContext = token => { contextCache.forget(token); readContextCache.forget(token); };
+    const remembering = base => Object.freeze({ identifyConnection: base.identifyConnection, forget: forgetContext,
       resolve: (token, options) => base.resolve(token, withContext(options)),
       checkUnchanged: (token, receipt, options) => base.checkUnchanged(token, receipt, withContext(options)) });
     const contextAuthority = remembering(authority);
@@ -274,7 +275,7 @@ export function createHermesBackend(configuration = {}) {
     const salePolicies = createSalePolicyService({ authority: contextAuthority, connectionStore, crypto, auth, supabase, fetch: request, dependencyScope, clock });
     const saleBulk = createSaleBulkService({ authority: contextAuthority, saleActions });
     const broker = createBroker({ tasks, roomPass, customers, actions, saleActions, salePolicies, saleBulk, authority, roomReads, groupPreviews, externalGroups, workMemory, schedules, zaloBroadcasts, domains, dependencyScope, audit, clock,
-      observe: health.record, callLog, authorityCache: { forget(token) { contextCache.forget(token); readContextCache.forget(token); } }, limits: { maxResultBytes: 65_536, maxToolsListBytes: TOOLS_LIST_MAX_BYTES, maxRequestsPerMinute: limits.requestsPerMinute,
+      observe: health.record, callLog, authorityCache: { forget: forgetContext }, limits: { maxResultBytes: 65_536, maxToolsListBytes: TOOLS_LIST_MAX_BYTES, maxRequestsPerMinute: limits.requestsPerMinute,
         maxToolCallsPerMinute: limits.toolCallsPerMinute, timeoutMs: limits.callTimeoutMs } });
     // The host owns the WAL and its keyring. Track the actual filesystem promise
     // so an HTTP/control timeout cannot let close erase keys while stage is live.

@@ -511,6 +511,7 @@ test('nhớ quyền: ping, tools/list, tools/call, danh bạ và trạng thái n
   assert.deepEqual(await flags(denied('crm_available_rooms', {})), [true]);
   assert.deepEqual(await flags(denied('crm_group_directory', {})), [true]);
   assert.deepEqual(await flags(denied('crm_group_send_status', { dispatchId: ROOM_SCOPE })), [true]);
+  assert.deepEqual(await flags(() => assert.rejects(broker.authorizeVoucherPhoto(f.token), error('forbidden'))), [true]);
   const selection = { roomIds: [BUILDING], conversationIds: [ROOM_SCOPE] };
   assert.deepEqual(await flags(denied('crm_group_room_preview', selection)), [false]);
   assert.deepEqual(await flags(denied('crm_group_room_send', { ...selection, requestId: ROOM_SCOPE })), [false]);

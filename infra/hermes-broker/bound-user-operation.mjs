@@ -102,9 +102,11 @@ export function createBoundUserOperationService({ authority, connectionStore, cr
         const result = await reads.execute(value.operation, { accessToken: value.accessToken, binding: value.binding, input },
           { signal, onDispatch, onRejected }); fresh();
         // SQL answered but the result does not fit the identity (e.g. a building outside the remembered scope): still
-        // refused, and the next call reads CRM permissions again. Transport/SQL errors above never get this mark.
+        // refused, and the next call reads CRM permissions again. Forget right here: the broker replaces the error of a
+        // dispatched write with *_outcome_unknown and a Sale batch keeps it per item, so the mark alone may never reach
+        // the broker. Transport/SQL errors above never get here.
         try { return validateResult(value.operation, result, value.identity, input); }
-        catch { throw markStaleAuthorityContext(new BrokerError('backend_unavailable')); }
+        catch { authority.forget?.(token); throw markStaleAuthorityContext(new BrokerError('backend_unavailable')); }
       };
       if (value.pages === null) return read(value.input);
       // Page plan (B5d): the same statement, binding and JWT, page after page, each validated; merged once.

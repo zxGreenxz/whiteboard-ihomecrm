@@ -472,7 +472,7 @@ export function createBroker({
 } = {}) {
   if (observe !== undefined && typeof observe !== 'function') throw new TypeError('invalid_observer');
   if (callLog !== undefined && typeof callLog !== 'function') throw new TypeError('invalid_call_log');
-  // Nhớ quyền 30 phút (authority-context-cache.mjs): broker chỉ cần bỏ mục nhớ khi một lượt gặp lỗi quyền.
+  // Nhớ quyền tới khi quyền đổi (authority-context-cache.mjs): broker chỉ cần bỏ mục nhớ khi một lượt gặp lỗi quyền.
   if (authorityCache !== undefined && typeof authorityCache?.forget !== 'function') throw new TypeError('invalid_authority_cache');
   const definitions = toolDefinitions();
   let injectedAuthority;
