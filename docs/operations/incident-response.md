@@ -176,8 +176,8 @@ super admin. Bảng trả `42501` là **khoá chặt**, không phải rò rỉ.
 - **RPC `SECURITY DEFINER` không lọc org** — RLS **không** với tới hàm SECURITY DEFINER.
   Bằng chứng sống: `fa_occupancy_monthly` từng trả **432 dòng thay vì 228**, thừa 12 toà của org khác,
   do `can_access_building()` có nhánh tắt `is_super_admin() OR …`.
-- **Đo bằng số đếm trước/sau là SAI** — cron 16:55 UTC (`finance_month_snapshot`) sinh vài trăm bút
-  toán mỗi đêm, và phân trang PostgREST không `order` thì hai lần chụp ra hai tập dòng khác nhau.
+- **Đo bằng số đếm trước/sau là SAI** — các việc định kỳ (liệt kê trong `cron.job`) ghi thêm dòng
+  cả ngày lẫn đêm, và phân trang PostgREST không `order` thì hai lần chụp ra hai tập dòng khác nhau.
 
 **B3 — Cửa chặn bổ trợ** (chạy được không cần credential production trừ nơi ghi rõ):
 `npm run gate:view-invoker` (view `security_invoker` — chống lộ xuyên tenant qua view),
