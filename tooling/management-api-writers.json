@@ -134,11 +134,6 @@
       "why": "chỉ đọc catalog"
     },
     {
-      "file": "scripts/test-accounting-chain.mjs",
-      "loai": "passthrough",
-      "why": "Kịch bản kiểm chuỗi bút toán trên DEMO, tự dọn."
-    },
-    {
       "file": "scripts/test-business-performance-authz.mjs",
       "loai": "write",
       "why": "Kiểm phân quyền báo cáo, dựng fixture trên DEMO.",
