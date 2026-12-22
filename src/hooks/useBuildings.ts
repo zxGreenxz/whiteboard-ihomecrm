@@ -9,6 +9,7 @@ import type { Database } from "@/integrations/supabase/types";
 import type { BuildingStatus, BuildingWithRelations } from "@/types/building";
 import { toast } from "sonner";
 import { nullIfNotFound } from "@/hooks/readErrors";
+import { CATALOG_STALE_MS } from "@/lib/catalogStale";
 import { friendlyError } from "@/lib/friendlyError";
 
 type Building = Database["public"]["Tables"]["buildings"]["Row"];
@@ -27,6 +28,7 @@ export const useBuildings = (options?: {
   const includeVirtual = options?.includeVirtual ?? false;
   return useQuery({
     enabled: options?.enabled ?? true,
+    staleTime: CATALOG_STALE_MS,
     queryKey: ["buildings", { includeVirtual }],
     queryFn: async () => {
       // hermes-parity:begin w2d-buildings — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json

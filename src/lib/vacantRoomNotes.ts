@@ -84,7 +84,7 @@ const invoiceRemaining = (inv: RoomNoteInvoiceRow): number =>
 const SKIP_STATUS = new Set(['RESERVED', 'MAINTENANCE', 'UNAVAILABLE']);
 const TRANSFER_OK = new Set(['APPROVED', 'COMPLETED']);
 
-/** Các phần trung gian dùng chung cho hai bước (tra cần đọc gì / dựng ghi chú). */
+/** Các phần trung gian để dựng ghi chú. */
 function phanLoai(rooms: readonly RoomNoteRoomRow[], contracts: readonly RoomNoteContractRow[], monthEndDate: string,
   includeEnded: boolean) {
   const ym = monthEndDate.slice(0, 7);
@@ -145,24 +145,6 @@ function phanLoai(rooms: readonly RoomNoteRoomRow[], contracts: readonly RoomNot
   }
 
   return { roomById, activeContractsByRoom, flagged, flaggedIds, endedInMonth, endedByContract };
-}
-
-/**
- * Những gì còn phải đọc sau khi có phòng + HĐ (để nơi đọc bảng chỉ lấy đúng phần cần): thanh lý của các HĐ
- * nào, chuyển phòng của các phòng nào, có cần hoá đơn kỳ không.
- */
-export function roomNoteLookups(
-  rooms: readonly RoomNoteRoomRow[],
-  contracts: readonly RoomNoteContractRow[],
-  monthEndDate: string,
-  includeEnded: boolean,
-): { needInvoices: boolean; terminationContractIds: string[]; transferRoomIds: string[] } {
-  const p = phanLoai(rooms, contracts, monthEndDate, includeEnded);
-  return {
-    needInvoices: p.activeContractsByRoom.size > 0 || p.endedInMonth.length > 0,
-    terminationContractIds: [...new Set([...p.endedByContract.keys(), ...p.endedInMonth.map((c) => c.id)])],
-    transferRoomIds: [...p.flaggedIds],
-  };
 }
 
 /**

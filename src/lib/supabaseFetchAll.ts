@@ -23,9 +23,16 @@
 // pageSize (vd max-rows=500 dù ta xin 1000) → một trang "đầy" vẫn ngắn hơn
 // pageSize. Vì vậy ta TIẾN theo số dòng THỰC nhận và chỉ dừng khi trang RỖNG.
 //
+// Muốn khỏi tốn thêm lệnh đọc trang rỗng: `build` xin tổng số dòng ở trang đầu bằng
+// `.select(cột, demTrangDau(from))`. Đọc đủ số đó thì dừng. Không xin thì giữ
+// nguyên cách cũ (đọc tới trang rỗng). Đếm thừa chỉ tốn thêm một lệnh, không mất dòng.
+//
 // Trùng convention fetchAll đã có trong useAccrualReport.ts — gom về 1 chỗ.
 
 export const SUPABASE_PAGE = 1000;
+
+/** Tuỳ chọn `.select()` để trang đầu trả kèm tổng số dòng CHÍNH XÁC; các trang sau không đếm lại. */
+export const demTrangDau = (from: number): { count: 'exact' } | undefined => (from === 0 ? { count: 'exact' } : undefined);
 
 export class FetchAllLimitError extends Error {
   readonly code = 'EXPORT_ROW_LIMIT';
@@ -65,7 +72,7 @@ export class FetchAllLimitError extends Error {
 export type PagedQueryBuilder = (
   from: number,
   to: number,
-) => PromiseLike<{ data: unknown; error: unknown }>;
+) => PromiseLike<{ data: unknown; error: unknown; count?: number | null }>;
 
 export async function fetchAllRows<T = any>(
   build: PagedQueryBuilder,
@@ -86,9 +93,10 @@ export async function fetchAllRows<T = any>(
   }
 
   const out: T[] = [];
+  let total: number | null = null;
   // Tiến theo số dòng THỰC nhận (không giả định server trả đúng `page` dòng).
   for (let from = 0; ; ) {
-    const { data, error } = await build(from, from + page - 1);
+    const { data, error, count } = await build(from, from + page - 1);
     if (error) {
       console.error(`fetchAllRows${tag} error:`, error);
       if (opts.throwOnError !== false) throw error;
@@ -109,6 +117,9 @@ export async function fetchAllRows<T = any>(
       );
     }
     from += rows.length;
+    // Tổng nhỏ hơn số đã nhận là vô lý ⇒ bỏ qua, đọc tới trang rỗng như cũ.
+    if (typeof count === "number" && count >= out.length) total = count;
+    if (total !== null && out.length >= total) break; // server đã nói rõ tổng và ta nhận đủ
   }
   return out;
 }

@@ -951,7 +951,7 @@
         {
           "path": "src/hooks/useRooms.ts",
           "region": "w2d-rooms",
-          "sha256": "bff58328ff431afb848567f584286039e82de7b6d923218abf36be3ee93b8333"
+          "sha256": "366ff24c0ccaf019b8a53c416d1a7a8889930bbd198833c07b33fd8cfcc453fd"
         },
         {
           "path": "src/lib/roomStatus.ts",
@@ -1029,7 +1029,7 @@
         {
           "path": "src/hooks/useIncomeExpenseTypes.ts",
           "region": "w2d-ie-types",
-          "sha256": "2600b8eba6414f475bb9c1a29e58ef2e4f541313a441229b99f37d7149ab20d4"
+          "sha256": "ae9f1d331e881ae6bc72e542d57d20c396c08fa1370096d66bb9478b17b47210"
         }
       ],
       "hermes": [
@@ -1378,7 +1378,12 @@
         {
           "path": "src/hooks/useManagerSalary.ts",
           "region": "w2c-salary-locked",
-          "sha256": "3002062931adc176df730fae141c175f0991fc737ad410b190fa88461885dd2f"
+          "sha256": "ef48f448468e9f512dc498ab69a633d99136cd2b4f7396a61bb7553432727f54"
+        },
+        {
+          "path": "src/lib/managerSalaryReads.ts",
+          "region": "w2c-salary-locked",
+          "sha256": "49d04723f7ac6d9c587477c11e9881a03f3f8796dc1200ba7378fbdc61bb6568"
         },
         {
           "path": "src/pages/finance/MySalaryPage.tsx",
