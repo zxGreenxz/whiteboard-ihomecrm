@@ -256,6 +256,7 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
               staffName={approve.payRoute.staff.displayName}
               value={approve.payRoute.value}
               onChange={approve.payRoute.setValue}
+              cashbookBlocked={approve.payRoute.cashbookBlocked}
               error={d.reasonError === "approvePayRoute" ? COMMISSION_PAY_ROUTE_REQUIRED : null}
             />
           )}

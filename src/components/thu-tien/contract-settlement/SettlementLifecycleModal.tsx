@@ -55,6 +55,9 @@ import type { useSettlementActions } from '@/hooks/useSettlementActions';
 import { NHAN_VUONG_MAC } from './nhan';
 import type { ModalReadState } from './modalReadState';
 import { VoucherPartialError, voucherFailureMessage, voucherOutcomeUnknown } from '@/lib/voucherFeedback';
+import { CommissionPayRouteField } from '@/components/income-expenses/CommissionPayRouteField';
+import { useCommissionPayCandidate } from '@/hooks/income-expenses/commissionPayRoute';
+import { COMMISSION_PAY_ROUTE_REQUIRED, settlementCommissionVoucher, type CommissionPayRoute } from '@/lib/commissionPayRoute';
 
 type Actions = ReturnType<typeof useSettlementActions>;
 
@@ -134,6 +137,21 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
   const [dangLuuNhan, setDangLuuNhan] = useState(false);
   const [recipientReason, setRecipientReason] = useState('');
   const isCommission = row.kind === 'commission' || row.kind === 'bonus' || row.commissionKind === 'broker' || row.commissionKind === 'sale';
+  /**
+   * Hoa hồng của nhân viên hưởng lương (chủ chốt 22/12/2026): hỏi trả qua lương hay chi từ sổ quỹ như hộp Duyệt của
+   * Thu chi, không chọn sẵn. Lựa chọn gắn với đúng người nhận đang thấy, đổi người nhận là hỏi lại.
+   */
+  const cachTra = useCommissionPayCandidate(view === 'pending' ? settlementCommissionVoucher(row) : null);
+  const nhanVien = cachTra.staff;
+  const [chonCachTra, setChonCachTra] = useState<{ staffId: string; route: CommissionPayRoute } | null>(null);
+  const [loiCachTra, setLoiCachTra] = useState(false);
+  const cachDaChon = nhanVien && chonCachTra?.staffId === nhanVien.staffId ? chonCachTra.route : null;
+  const traQuaLuong = cachDaChon === 'PAYROLL';
+  const thieuCachTra = () => {
+    if (!nhanVien || cachDaChon) return false;
+    setLoiCachTra(true);
+    return true;
+  };
   /** URL ảnh QR tải hỏng; so theo URL nên đổi tài khoản là tự hết lỗi cũ. */
   const [qrHong, setQrHong] = useState<string | null>(null);
   /** Đổi để React dựng lại <img> — thử lại mà KHÔNG bịa thêm tham số vào URL. */
@@ -1016,10 +1034,32 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
                       thẳng, BỎ QUA thông tin người nhận vừa gõ. Người dùng sửa
                       số tài khoản rồi bấm Duyệt & Chi là phiếu đi tiếp trên
                       dữ liệu CŨ. Chặn bằng `doiNguoiNhan` cho tới khi lưu. */}
-                  {kha.approveAndPost && (
+                  {nhanVien && kha.approve && (
+                    <CommissionPayRouteField name="settlement-pay-route" staffName={nhanVien.displayName}
+                      value={cachDaChon} cashbookBlocked={cachTra.cashbookBlocked}
+                      error={loiCachTra && !cachDaChon ? COMMISSION_PAY_ROUTE_REQUIRED : null}
+                      onChange={(route) => { setLoiCachTra(false); setChonCachTra({ staffId: nhanVien.staffId, route }); }} />
+                  )}
+                  {cachTra.blockReason && kha.approve && (
+                    <div role="status" className="cs-note-s">
+                      {cachTra.blockReason}{' '}
+                      {cachTra.failed && <button type="button" className="cs-btn sm" onClick={cachTra.retry}>Thử lại</button>}
+                    </div>
+                  )}
+                  {kha.approve && traQuaLuong && nhanVien && (
                     <button type="button" className="cs-btn primary"
                       disabled={!daXacMinh || actions.isBusy || dangPhatLenh || doiNguoiNhan || dangLuuNhan}
-                      onClick={() => moFormChi('APPROVE_AND_POST')}>
+                      onClick={() => chayLenh(async (conDungLuot) => {
+                        await actions.approveViaPayroll(row, nhanVien.staffId);
+                        if (conDungLuot()) onClose();
+                      })}>
+                      Duyệt, trả qua lương {fmtMoney(row.amount)}
+                    </button>
+                  )}
+                  {kha.approveAndPost && !traQuaLuong && (
+                    <button type="button" className="cs-btn primary"
+                      disabled={!daXacMinh || !!cachTra.blockReason || actions.isBusy || dangPhatLenh || doiNguoiNhan || dangLuuNhan}
+                      onClick={() => { if (!thieuCachTra()) moFormChi('APPROVE_AND_POST'); }}>
                       Duyệt &amp; Chi {fmtMoney(row.amount)}
                     </button>
                   )}
@@ -1029,13 +1069,13 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
                       onClick={() => ghiChuBoSung(false)}>
                       Cần bổ sung
                     </button>
-                    {kha.approve && (
+                    {kha.approve && !traQuaLuong && (
                       <button type="button" className="cs-btn ghost sm"
-                        disabled={!daXacMinh || actions.isBusy || dangPhatLenh || doiNguoiNhan || dangLuuNhan}
-                        onClick={() => chayLenh(async (conDungLuot) => {
+                        disabled={!daXacMinh || !!cachTra.blockReason || actions.isBusy || dangPhatLenh || doiNguoiNhan || dangLuuNhan}
+                        onClick={() => { if (thieuCachTra()) return; chayLenh(async (conDungLuot) => {
                           await actions.approve(row);
                           if (conDungLuot()) onClose();
-                        })}>
+                        }); }}>
                         Duyệt Chờ Chi
                       </button>
                     )}

@@ -45,6 +45,9 @@ import { isNonCashVoucher } from '@/lib/financeV2VoucherState';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import { DAU_CAN_BO_SUNG, DAU_DA_BO_SUNG, type SettlementRow } from '@/lib/contractSettlement';
+import { assignCommissionManager, invalidateAfterCommissionAssign } from '@/hooks/useCommissionManager';
+import { COMMISSION_PAYROLL_REASON } from '@/lib/commissionPayRoute';
+import { VoucherPartialError, voucherFailureMessage } from '@/lib/voucherFeedback';
 
 /** Nút nào sáng trên MỘT dòng. Boolean thuần — tách hẳn khỏi lệnh. */
 export interface SettlementAvailability {
@@ -161,24 +164,56 @@ export function useSettlementActions(rows: SettlementRow[]) {
 
   // ── Lệnh ──────────────────────────────────────────────────────────────────
 
-  const approve = useCallback(async (row: SettlementRow) => {
-    if (!availabilityOf(row).approve) throw new Error('Chưa đủ điều kiện duyệt phiếu. Hãy tải lại dữ liệu đối chiếu.');
+  const guiDuyet = useCallback(async (row: SettlementRow, approvalVersion: number) => {
     const org = v2Routes.getOrg(row.organizationId);
     if (canWriteWorkflow(org)) {
       await approveV2.mutateAsync({
         voucherId: row.voucherId,
-        expectedApprovalVersion: row.approvalVersion,
+        expectedApprovalVersion: approvalVersion,
       });
     } else {
       // Org LEGACY: thang ba bậc của Thu chi (bỏ cọc → canonical → legacy), kèm
       // phiên bản đang xem — phiếu vừa bị sửa thì máy chủ trả PT409, không duyệt nhầm.
       await approveLegacy.mutateAsync({
         id: row.voucherId,
-        expectedApprovalVersion: row.approvalVersion,
+        expectedApprovalVersion: approvalVersion,
       });
     }
+  }, [v2Routes, approveV2, approveLegacy]);
+
+  const approve = useCallback(async (row: SettlementRow) => {
+    if (!availabilityOf(row).approve) throw new Error('Chưa đủ điều kiện duyệt phiếu. Hãy tải lại dữ liệu đối chiếu.');
+    await guiDuyet(row, row.approvalVersion);
     await lamMoi();
-  }, [v2Routes, approveV2, approveLegacy, lamMoi, availabilityOf]);
+  }, [guiDuyet, lamMoi, availabilityOf]);
+
+  /**
+   * Hoa hồng của nhân viên hưởng lương, chọn "Trả qua lương": chuyển phiếu sang sổ chờ trả lương TRƯỚC rồi duyệt đúng
+   * phiên bản vừa chuyển (cùng thứ tự hộp Duyệt của Thu chi). Duyệt hỏng sau khi đã chuyển thì nói rõ phiếu đang ở đâu.
+   */
+  const approveViaPayroll = useCallback(async (row: SettlementRow, staffId: string) => {
+    if (!availabilityOf(row).approve) throw new Error('Chưa đủ điều kiện duyệt phiếu. Hãy tải lại dữ liệu đối chiếu.');
+    let daChuyen = false;
+    try {
+      const moved = await assignCommissionManager({
+        voucherId: row.voucherId, managerId: staffId, expectedVersion: row.approvalVersion, reason: COMMISSION_PAYROLL_REASON,
+      });
+      daChuyen = true;
+      await guiDuyet(row, moved.approval_version);
+    } catch (error) {
+      const loi = daChuyen
+        ? new VoucherPartialError(
+          `Phiếu đã chuyển sang trả qua lương nhưng chưa duyệt xong. ${voucherFailureMessage(error, 'duyệt phiếu')} Mở lại phiếu để duyệt tiếp.`,
+          [row.voucherId], undefined, error)
+        : error;
+      // Bước chuyển gọi thẳng RPC nên không có toast riêng như các lệnh khác.
+      toast.error(voucherFailureMessage(loi, 'chuyển phiếu sang trả qua lương'));
+      throw loi;
+    } finally {
+      // Chuyển lỗi có thể là đã ghi mà mất phản hồi ⇒ luôn làm mới cả bảng lương.
+      await Promise.all([invalidateAfterCommissionAssign(qc), lamMoi()]);
+    }
+  }, [availabilityOf, guiDuyet, lamMoi, qc]);
 
   const approveAndPost = useCallback(async (input: PostFinanceExecutionInput) => {
     const row = rows.find((r) => r.voucherId === input.subjectId);
@@ -317,11 +352,11 @@ export function useSettlementActions(rows: SettlementRow[]) {
 
   return useMemo(() => ({
     availabilityOf,
-    approve, approveAndPost, post, cancel,
+    approve, approveViaPayroll, approveAndPost, post, cancel,
     editRecipient, requestSupplement, markSupplementDone,
     isBusy, permsLoaded,
   }), [
-    availabilityOf, approve, approveAndPost, post, cancel,
+    availabilityOf, approve, approveViaPayroll, approveAndPost, post, cancel,
     editRecipient, requestSupplement, markSupplementDone, isBusy, permsLoaded,
   ]);
 }

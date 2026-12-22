@@ -65,8 +65,8 @@ BEGIN
     ['app_private.guard_income_expense_owned_payload()', '577f0635d221a952c1208a6328861474', 'cd0b68b9f0777cc697828bae142c8cac'],
     ['public.income_expenses_check_profit_lock()', '93a5b43182877faac6b57f51479d2c20', '0c369db6279747dbd4342c3caa7ba201'],
     ['public.income_expenses_check_lock()', 'd78cb58e9b1cac3504ae7b7d697359bd', '4251fd5b78874cc574b9e2b85912efb2'],
-    ['app_private.rent_support_salary_assign_before_v1(uuid,uuid,bigint,text)', '598aa6c53f4792e89d8990443ade3cf9', 'e50f59731525bc417d91d384cc0e481b'],
-    ['app_private.rent_support_salary_lock_before_v2(date,jsonb,text)', '1c6520fa5eb59e690e567fe7e6b52e1c', 'df4f0e7208dc05e90af315fef6721ff1']
+    ['app_private.rent_support_salary_assign_before_v1(uuid,uuid,bigint,text)', '598aa6c53f4792e89d8990443ade3cf9', '5bf3fc6ba1650ce839f7698b6e7047c6'],
+    ['app_private.rent_support_salary_lock_before_v2(date,jsonb,text)', '1c6520fa5eb59e690e567fe7e6b52e1c', '417c8e17a102b5d965d5f865141adbc5']
   ] LOOP
     IF to_regprocedure(v_dong[1]) IS NULL THEN
       RAISE EXCEPTION 'Thiếu % — DỪNG.', v_dong[1] USING ERRCODE = '55000';
@@ -762,22 +762,23 @@ BEGIN
        OR v_row.posting_status NOT IN ('UNPOSTED', 'REVERSED') THEN
       RAISE EXCEPTION 'Phiếu đã duyệt và không chờ chi từ sổ quỹ — không đổi quản lý ở đây' USING ERRCODE = '55000';
     END IF;
-    -- Lương của kỳ này đã chốt thì phiếu chuyển sang sẽ không ai trả: bắt mở chốt lương trước.
-    SELECT min(x.period_month) INTO v_ky_luong
-      FROM app_private.salary_commission_inclusions x WHERE x.voucher_id = p_voucher_id;
-    IF v_ky_luong IS NULL THEN
-      SELECT min(sm.period_month) INTO v_ky_luong
-        FROM public.income_expense_items it
-        JOIN public.salary_monthly sm
-          ON sm.staff_id = p_manager_id
-         AND sm.period_month = date_trunc('month', it.start_date)::date
-         AND sm.status = 'LOCKED'
-       WHERE it.income_expense_id = p_voucher_id;
-    END IF;
-    IF v_ky_luong IS NOT NULL THEN
-      RAISE EXCEPTION 'Lương kỳ % đã chốt — mở chốt lương rồi chuyển phiếu, hoặc Chi phiếu từ sổ quỹ',
-        to_char(v_ky_luong, 'MM/YYYY') USING ERRCODE = '55000';
-    END IF;
+  END IF;
+  -- Lương của kỳ này đã chốt thì phiếu chuyển sang (đã duyệt hay chờ duyệt) sẽ không ai trả: số
+  -- lương đóng băng không gồm nó, sổ ảo thì không Chi được. Bắt mở chốt lương trước.
+  SELECT min(x.period_month) INTO v_ky_luong
+    FROM app_private.salary_commission_inclusions x WHERE x.voucher_id = p_voucher_id;
+  IF v_ky_luong IS NULL THEN
+    SELECT min(sm.period_month) INTO v_ky_luong
+      FROM public.income_expense_items it
+      JOIN public.salary_monthly sm
+        ON sm.staff_id = p_manager_id
+       AND sm.period_month = date_trunc('month', it.start_date)::date
+       AND sm.status = 'LOCKED'
+     WHERE it.income_expense_id = p_voucher_id;
+  END IF;
+  IF v_ky_luong IS NOT NULL THEN
+    RAISE EXCEPTION 'Lương kỳ % đã chốt — mở chốt lương rồi chuyển phiếu, hoặc Chi phiếu từ sổ quỹ',
+      to_char(v_ky_luong, 'MM/YYYY') USING ERRCODE = '55000';
   END IF;
   IF p_expected_approval_version IS NOT NULL
      AND v_row.approval_version IS DISTINCT FROM p_expected_approval_version THEN
@@ -886,7 +887,22 @@ DECLARE
   v_gan    uuid;
   v_dem    integer := 0;
   v_chua_chi text;
+  v_lech   text;
+  v_da_chot uuid[];
 BEGIN
+  v_thang := date_trunc('month', p_period_month)::date;
+  -- Công ty suy ĐÚNG như v1: từ nhân viên ĐẦU TIÊN (v1 buộc mọi người còn lại là thành viên
+  -- công ty đó). Suy riêng từng người sẽ lệch v1 với người có cấu hình lương ở công ty khác
+  -- (soát chéo 27/09).
+  v_org := app_private.salary_staff_org_v1(NULLIF(p_managers -> 0 ->> 'staff_id', '')::uuid);
+  -- Người đã chốt kỳ này từ trước: số của họ đóng băng, v1 bỏ qua ⇒ không xét và không ghi dấu
+  -- "đã tính vào lương" cho phiếu phát sinh sau lần chốt đó.
+  SELECT COALESCE(array_agg(sm.staff_id), '{}'::uuid[]) INTO v_da_chot
+    FROM public.salary_monthly sm
+   WHERE sm.period_month = v_thang AND sm.status = 'LOCKED'
+     AND sm.staff_id IN (SELECT NULLIF(mg.value ->> 'staff_id', '')::uuid
+                           FROM jsonb_array_elements(p_managers) AS mg(value));
+
   -- 22/12/2026: bảng lương chỉ trừ hoa hồng mà sổ quỹ ĐÃ GHI CHI. Phiếu còn ở sổ thật mà chưa chi
   -- nằm trong số thực nhận nhưng tiền vẫn có thể ra từ sổ đó ⇒ chốt lúc này là trả hai lần. Đọc
   -- TRƯỚC v1 vì v1 tự duyệt phiếu chờ và phiếu ở sổ thật được ghi sổ ngay khi duyệt; báo lỗi SAU
@@ -900,7 +916,10 @@ BEGIN
            SELECT e.value::uuid
              FROM jsonb_array_elements(p_managers) AS mg(value)
              CROSS JOIN LATERAL jsonb_array_elements_text(
-               COALESCE(mg.value -> 'commission_voucher_ids', '[]'::jsonb)) AS e(value))
+               COALESCE(mg.value -> 'commission_voucher_ids', '[]'::jsonb)) AS e(value)
+            WHERE NULLIF(mg.value ->> 'staff_id', '')::uuid <> ALL (v_da_chot))
+     -- Chỉ phiếu của công ty đang chốt: câu lỗi không được nêu mã phiếu công ty khác.
+     AND ie.organization_id = v_org
      AND ie.deleted_at IS NULL
      AND ie.approval_status <> 'CANCELLED'
      AND COALESCE(ie.posting_mode, 'CASHBOOK') = 'CASHBOOK'
@@ -909,20 +928,54 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM app_private.salary_commission_books b
                       WHERE b.organization_id = ie.organization_id AND b.account_id = ie.account_id)
      AND NOT EXISTS (SELECT 1 FROM app_private.salary_commission_inclusions x
-                      WHERE x.voucher_id = ie.id
-                        AND x.period_month = date_trunc('month', p_period_month)::date);
+                      WHERE x.voucher_id = ie.id AND x.period_month = v_thang);
+
+  -- Phần hoa hồng màn hình đã trừ khỏi tiền chuyển phải đúng bằng phần sổ quỹ ĐÃ CHI. Trang mở từ
+  -- trước khi phiếu được chuyển sang lương vẫn trừ nó ⇒ không ai trả; trừ thiếu ⇒ trả hai lần. Số sửa
+  -- tay của dòng hoa hồng (salary_line_overrides, dòng mới nhất) thay số phiếu, như bảng lương.
+  SELECT string_agg(COALESCE(NULLIF(btrim(pf.full_name), ''), 'nhân viên'), ', ' ORDER BY pf.full_name)
+    INTO v_lech
+    FROM jsonb_array_elements(p_managers) AS mg(value)
+    CROSS JOIN LATERAL (SELECT NULLIF(mg.value ->> 'staff_id', '')::uuid AS staff) s
+    LEFT JOIN public.profiles pf ON pf.id = s.staff
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(sum(COALESCE(o.amount, q.tong)), 0) AS da_chi
+        FROM public.income_expenses ie
+        CROSS JOIN LATERAL (
+          SELECT COALESCE(sum(it.amount), 0) AS tong
+            FROM public.income_expense_items it
+            JOIN public.income_expense_types t ON t.id = it.income_expense_type_id
+           WHERE it.income_expense_id = ie.id
+             AND (upper(COALESCE(t.category, '')) = 'HOA HỒNG' OR t.name ~* 'hoa h[ồô]ng|hhmg')
+             AND it.start_date >= v_thang AND it.start_date < (v_thang + interval '1 month')::date) q
+        LEFT JOIN LATERAL (
+          SELECT x.amount FROM app_private.salary_line_overrides x
+           WHERE x.organization_id = v_org AND x.staff_id = s.staff AND x.period_month = v_thang
+             AND x.line_key = 'sale:' || ie.id::text
+           ORDER BY x.seq DESC LIMIT 1) o ON true
+       WHERE ie.organization_id = v_org
+         AND ie.id IN (SELECT e.value::uuid FROM jsonb_array_elements_text(
+                         COALESCE(mg.value -> 'commission_voucher_ids', '[]'::jsonb)) AS e(value))
+         AND (ie.posting_status = 'POSTED'
+              OR (ie.approval_status = 'APPROVED'
+                  AND (ie.posting_status IS NULL OR ie.posting_mode = 'NON_CASH')))
+         AND NOT EXISTS (SELECT 1 FROM app_private.salary_commission_books b
+                          WHERE b.organization_id = ie.organization_id AND b.account_id = ie.account_id)) c
+   WHERE s.staff <> ALL (v_da_chot)
+     AND abs(COALESCE((mg.value ->> 'gross_total')::numeric, 0)
+             - COALESCE((mg.value ->> 'advances_total')::numeric, 0)
+             - COALESCE((mg.value ->> 'room_rent')::numeric, 0)
+             - COALESCE((mg.value ->> 'take_home')::numeric, 0) - c.da_chi) > 1;
   -- v1 kiểm đăng nhập, quyền salary.lock, idempotency, khoá org, số liệu.
   v_ket := public.lock_salary_month_v1(p_period_month, p_managers, p_idempotency_key);
   IF v_chua_chi IS NOT NULL THEN
     RAISE EXCEPTION 'Hoa hồng chưa chi từ sổ quỹ và chưa chuyển sang trả qua lương: %. Chọn cách trả cho từng phiếu rồi chốt lương.',
       v_chua_chi USING ERRCODE = '55000';
   END IF;
-  v_thang := date_trunc('month', p_period_month)::date;
-  -- Công ty suy ĐÚNG như v1: từ nhân viên ĐẦU TIÊN (v1 đã buộc mọi người còn lại là
-  -- thành viên công ty đó). Suy riêng từng người sẽ lệch v1 với người có cấu hình
-  -- lương ở công ty khác (soát chéo 27/09).
-  v_org := app_private.salary_staff_org_v1(NULLIF(p_managers -> 0 ->> 'staff_id', '')::uuid);
-
+  IF v_lech IS NOT NULL THEN
+    RAISE EXCEPTION 'Hoa hồng của % vừa đổi cách trả, bảng lương đang mở là bản cũ. Tải lại bảng lương rồi chốt lại.',
+      v_lech USING ERRCODE = '55000';
+  END IF;
   FOR v_mgr IN SELECT value FROM jsonb_array_elements(p_managers) LOOP
     v_staff := NULLIF(v_mgr ->> 'staff_id', '')::uuid;
     CONTINUE WHEN v_staff IS NULL;
@@ -964,6 +1017,7 @@ BEGIN
         END IF;
         CONTINUE;
       END IF;
+      CONTINUE WHEN v_staff = ANY (v_da_chot);
       INSERT INTO app_private.salary_commission_inclusions
         (voucher_id, organization_id, staff_id, period_month, created_by)
       VALUES (v_vid, v_org, v_staff, v_thang, v_actor);
@@ -987,8 +1041,8 @@ BEGIN
     ['app_private.guard_income_expense_owned_payload()', 'cd0b68b9f0777cc697828bae142c8cac'],
     ['public.income_expenses_check_profit_lock()', '0c369db6279747dbd4342c3caa7ba201'],
     ['public.income_expenses_check_lock()', '4251fd5b78874cc574b9e2b85912efb2'],
-    ['app_private.rent_support_salary_assign_before_v1(uuid,uuid,bigint,text)', 'e50f59731525bc417d91d384cc0e481b'],
-    ['app_private.rent_support_salary_lock_before_v2(date,jsonb,text)', 'df4f0e7208dc05e90af315fef6721ff1']
+    ['app_private.rent_support_salary_assign_before_v1(uuid,uuid,bigint,text)', '5bf3fc6ba1650ce839f7698b6e7047c6'],
+    ['app_private.rent_support_salary_lock_before_v2(date,jsonb,text)', '417c8e17a102b5d965d5f865141adbc5']
   ] LOOP
     SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_dong[1]);
     IF v_md5 IS DISTINCT FROM v_dong[2] THEN

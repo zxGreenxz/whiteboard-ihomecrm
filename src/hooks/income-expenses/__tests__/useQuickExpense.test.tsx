@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('@/hooks/useCommissionManager', () => ({ useCommissionManagerOptions: () => ({ data: [] }) }));
+const readSupport = vi.hoisted(() => vi.fn(async (_ids: string[]) => new Map<string, unknown>()));
+vi.mock('@/lib/rentSupportSalary', () => ({ readSalarySourceParts: readSupport }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: state.org }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: state.actor } }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({
@@ -276,6 +278,20 @@ describe('thực thi chi nhanh phiếu tổng', () => {
   });
 });
 afterEach(cleanup);
+
+describe('hoa hồng có hỗ trợ tiền nhà (22/12/2026)', () => {
+  it('người hưởng nằm ở nguồn nên không chi nhanh, dù tên trên phiếu là người ngoài; hoa hồng thường vẫn chi', async () => {
+    const hoaHong = voucher(1, { system_source: 'contract.commission', payer_name: 'Công ty môi giới' });
+    state.read.mockResolvedValue(hoaHong); state.snapshotRead.mockResolvedValue([hoaHong]);
+    readSupport.mockResolvedValueOnce(new Map([[hoaHong.id, { staff_id: 'nv-1' }]]));
+    const { result } = renderHook(() => useQuickExpense('view'));
+    await act(() => result.current.run([hoaHong]));
+    expect(state.write).not.toHaveBeenCalled();
+    expect(result.current.results[0].message).toMatch(/hỗ trợ tiền nhà/);
+    await act(() => result.current.run([hoaHong]));
+    expect(state.write).toHaveBeenCalledOnce();
+  });
+});
 
 describe('điều kiện chọn chi nhanh', () => {
   it('hoa hồng của nhân viên hưởng lương ⇒ không chi nhanh, chỉ đường sang hộp Duyệt; người ngoài thì như cũ (22/12/2026)', () => {

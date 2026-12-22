@@ -644,7 +644,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
         payRoute: {
           staff: payrollStaff, value: approvePayRoute, viaPayroll,
           setValue: (route: CommissionPayRoute) => { setApprovePayRoute(route); setReasonError(null); },
-          blockReason: commissionPay.blockReason, failed: commissionPay.failed, retry: commissionPay.retry,
+          cashbookBlocked: commissionPay.cashbookBlocked, blockReason: commissionPay.blockReason, failed: commissionPay.failed, retry: commissionPay.retry,
         },
         /**
          * Phiếu chi theo sổ tổng: hộp hiện thẻ số dư sổ tổng; `blocked` khoá "Chỉ duyệt" và "Duyệt và Chi…";

@@ -37,6 +37,13 @@ const H = vi.hoisted(() => ({
   accountsState: { isLoading: false, isFetching: false, isError: false, refetch: vi.fn() },
   lifecycleState: 'ready',
   basisState: 'ready',
+  nhanVien: { data: [] as { staffId: string; displayName: string; alias: string | null }[] | undefined, isError: false, refetch: vi.fn() },
+  hoTro: { data: null as unknown, isLoading: false, isError: false, refetch: vi.fn() },
+}));
+
+vi.mock('@/hooks/useCommissionManager', () => ({
+  useCommissionManagerOptions: (org: string | null) => (org ? H.nhanVien : { data: undefined }),
+  useCommissionSupport: (_id: string, enabled: boolean) => (enabled ? H.hoTro : { data: undefined, isLoading: false }),
 }));
 
 vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({
@@ -128,6 +135,7 @@ const dungActions = (kha: Partial<Kha> = {}): Actions => ({
     ...kha,
   }),
   approve: vi.fn().mockResolvedValue(undefined),
+  approveViaPayroll: vi.fn().mockResolvedValue(undefined),
   approveAndPost: vi.fn().mockResolvedValue(undefined),
   post: vi.fn().mockResolvedValue(undefined),
   cancel: vi.fn().mockResolvedValue(undefined),
@@ -215,6 +223,8 @@ beforeEach(() => {
   H.accountsState = { isLoading: false, isFetching: false, isError: false, refetch: vi.fn() };
   H.lifecycleState = 'ready';
   H.basisState = 'ready';
+  H.nhanVien = { data: [], isError: false, refetch: vi.fn() };
+  H.hoTro = { data: null, isLoading: false, isError: false, refetch: vi.fn() };
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -227,6 +237,80 @@ it('bổ sung chứng từ hoa hồng không hỏi lý do, gửi câu cố đị
   fireEvent.change(input,{target:{files:[file]}});
   await waitFor(()=>expect(H.attach).toHaveBeenCalledOnce());
   expect(H.attach).toHaveBeenCalledWith(file,expect.objectContaining({voucherId:V_A,commissionReason:COMMISSION_EVIDENCE_ADD_REASON}));
+});
+
+describe('hoa hồng của nhân viên hưởng lương — hỏi cách trả (22/12/2026)', () => {
+  const NV = [{ staffId: 'nv-1', displayName: 'Trần Văn Mẫu', alias: 'Nathan' }];
+  const hoaHong = (over: Partial<SettlementRow> = {}) => phieu({ kind: 'commission', commissionKind: 'broker', systemSource: 'contract.commission', recipientName: 'NATHAN', ...over });
+  const nut = (name: RegExp | string) => screen.queryByRole('button', { name });
+
+  it('chưa chọn thì không duyệt, không mở bước chi; báo lỗi ngay tại câu hỏi', () => {
+    H.nhanVien.data = NV;
+    const man = dungMan(hoaHong());
+    fireEvent.click(nut('Duyệt Chờ Chi')!);
+    expect(screen.getByRole('alert').textContent).toMatch(/Chọn trả qua lương hay chi từ sổ quỹ/);
+    fireEvent.click(nut(/^Duyệt & Chi/)!);
+    expect(document.querySelector('select.cs-in')).toBeNull();
+    expect(man.actions.approve).not.toHaveBeenCalled();
+    expect(man.actions.approveViaPayroll).not.toHaveBeenCalled();
+  });
+
+  it('trả qua lương: một nút, chuyển rồi duyệt cho đúng nhân viên, không còn đường chi từ sổ', async () => {
+    H.nhanVien.data = NV;
+    const man = dungMan(hoaHong());
+    fireEvent.click(screen.getByRole('radio', { name: /Trả qua lương/ }));
+    expect(nut('Duyệt Chờ Chi')).toBeNull();
+    expect(nut(/^Duyệt & Chi/)).toBeNull();
+    fireEvent.click(nut(/^Duyệt, trả qua lương/)!);
+    await waitFor(() => expect(man.dong).toHaveBeenCalledOnce());
+    expect(man.actions.approveViaPayroll).toHaveBeenCalledWith(expect.objectContaining({ voucherId: V_A }), 'nv-1');
+    expect(man.actions.approve).not.toHaveBeenCalled();
+  });
+
+  it('chi từ sổ quỹ: hai nút cũ chạy như trước', async () => {
+    H.nhanVien.data = NV;
+    const man = dungMan(hoaHong());
+    fireEvent.click(screen.getByRole('radio', { name: /Chi từ sổ quỹ/ }));
+    fireEvent.click(nut('Duyệt Chờ Chi')!);
+    await waitFor(() => expect(man.actions.approve).toHaveBeenCalledOnce());
+    expect(man.actions.approveViaPayroll).not.toHaveBeenCalled();
+  });
+
+  it('đổi người nhận sang nhân viên khác thì hỏi lại từ đầu', () => {
+    H.nhanVien.data = [...NV, { staffId: 'nv-2', displayName: 'Joey', alias: null }];
+    const man = dungMan(hoaHong());
+    fireEvent.click(screen.getByRole('radio', { name: /Trả qua lương/ }));
+    man.doiPhieu(hoaHong({ recipientName: 'Joey' }));
+    expect((screen.getByRole('radio', { name: /Trả qua lương/ }) as HTMLInputElement).checked).toBe(false);
+    expect(nut(/^Duyệt, trả qua lương/)).toBeNull();
+  });
+
+  it('phiếu có hỗ trợ tiền nhà: chỉ cho trả qua lương', () => {
+    H.nhanVien.data = NV; H.hoTro = { ...H.hoTro, data: { staff_id: 'nv-1' } };
+    dungMan(hoaHong({ recipientName: 'Tên khác' }));
+    expect((screen.getByRole('radio', { name: /Chi từ sổ quỹ/ }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('radio', { name: /Trả qua lương/ }) as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it('chưa đọc được danh sách nhân viên: khoá duyệt, có Thử lại', () => {
+    H.nhanVien = { data: undefined, isError: true, refetch: vi.fn() };
+    dungMan(hoaHong());
+    expect((nut('Duyệt Chờ Chi') as HTMLButtonElement).disabled).toBe(true);
+    expect((nut(/^Duyệt & Chi/) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(nut('Thử lại')!);
+    expect(H.nhanVien.refetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['người nhận bên ngoài', { recipientName: 'Công ty môi giới' }],
+    ['phiếu hoàn khách trùng tên nhân viên', { kind: 'refund', commissionKind: null, systemSource: 'termination.refund' }],
+  ] as [string, Partial<SettlementRow>][])('%s ⇒ không hỏi', async (_ten, over) => {
+    H.nhanVien.data = NV;
+    const man = dungMan(hoaHong(over));
+    expect(screen.queryByRole('radio')).toBeNull();
+    fireEvent.click(nut('Duyệt Chờ Chi')!);
+    await waitFor(() => expect(man.actions.approve).toHaveBeenCalledOnce());
+  });
 });
 
 it('oversized supplement reason stays inline, keeps draft, focuses field and never calls writer',async()=>{

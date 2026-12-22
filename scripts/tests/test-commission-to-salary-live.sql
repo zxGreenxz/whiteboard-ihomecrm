@@ -28,13 +28,20 @@ EXCEPTION WHEN OTHERS THEN
   RETURN SQLSTATE || ' ' || SQLERRM;
 END $f$;
 
-CREATE FUNCTION pg_temp.chot(p_month date, p_staff uuid, p_vouchers uuid[], p_total numeric, p_key text) RETURNS text LANGUAGE plpgsql AS $f$
+-- p_da_tru = phần hoa hồng màn hình đã trừ khỏi tiền chuyển (sổ quỹ đã chi). p_them = người thứ hai trong cùng lượt chốt.
+CREATE FUNCTION pg_temp.chot(p_month date, p_staff uuid, p_vouchers uuid[], p_total numeric, p_da_tru numeric, p_key text, p_them uuid DEFAULT NULL)
+RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE m jsonb;
 BEGIN
-  SET LOCAL ROLE authenticated;
-  PERFORM public.lock_salary_month_v2(p_month, jsonb_build_array(jsonb_build_object(
+  m := jsonb_build_array(jsonb_build_object(
     'staff_id', p_staff, 'base_salary', 0, 'work_bonus', 0, 'contract_bonus', 0, 'commission_total', p_total,
-    'investment_profit', 0, 'adjustments_total', 0, 'advances_total', 0, 'room_rent', 0, 'gross_total', p_total,
-    'take_home', p_total, 'paid', 0, 'commission_voucher_ids', to_jsonb(p_vouchers))), p_key);
+    'investment_profit', 0, 'adjustments_total', 0, 'advances_total', 70, 'room_rent', 30, 'gross_total', p_total + 100,
+    'take_home', p_total - p_da_tru, 'paid', 0, 'commission_voucher_ids', to_jsonb(p_vouchers)));
+  IF p_them IS NOT NULL THEN
+    m := m || jsonb_build_array(jsonb_build_object('staff_id', p_them, 'gross_total', 500, 'take_home', 500, 'commission_voucher_ids', '[]'::jsonb));
+  END IF;
+  SET LOCAL ROLE authenticated;
+  PERFORM public.lock_salary_month_v2(p_month, m, p_key);
   RESET ROLE;
   RETURN 'OK';
 EXCEPTION WHEN OTHERS THEN
@@ -58,9 +65,10 @@ DECLARE
   chu uuid; ql uuid; ql2 uuid; nv uuid; mid uuid; bld uuid; bld_mo uuid; typ uuid; acc uuid; acc_mo uuid; so_ao uuid;
   thang date;
   v uuid[] := '{}';
-  moi uuid;
+  moi uuid; org_khac uuid; phieu_khac uuid;
   ten constant text[] := ARRAY['1 chưa chi', '2 đã hoàn tác', '3 đã chi', '4 bút toán sống', '5 chờ duyệt', '6 đã huỷ',
-                               '7 đã ở sổ ảo', '8 chốt lương', '9 chờ duyệt ở sổ thật', '10 thử lách', '11 canonical thử lách'];
+                               '7 đã ở sổ ảo', '8 chốt lương', '9 chờ duyệt ở sổ thật', '10 thử lách', '11 canonical thử lách',
+                               '12 chờ duyệt sau khi chốt lương', '13 đã duyệt sau khi chốt lương'];
   tt text; pm text; ps text; acc_i uuid;
   r text;
   truoc jsonb; sau jsonb; ln_truoc jsonb; pt_truoc bigint; dt_truoc jsonb; dt_sau jsonb;
@@ -90,14 +98,14 @@ BEGIN
   -- ── Dựng phiếu mẫu (tắt trigger): ngày phiếu + kỳ hạng mục ở tháng trước ──
   SET LOCAL session_replication_role = replica;
   DELETE FROM public.salary_monthly WHERE organization_id = org AND period_month = thang;
-  FOR i IN 1..11 LOOP
-    tt := CASE WHEN i IN (5, 9) THEN 'UNAPPROVED' WHEN i = 6 THEN 'CANCELLED' ELSE 'APPROVED' END;
+  FOR i IN 1..13 LOOP
+    tt := CASE WHEN i IN (5, 9, 12) THEN 'UNAPPROVED' WHEN i = 6 THEN 'CANCELLED' ELSE 'APPROVED' END;
     pm := CASE WHEN i = 7 THEN 'NON_CASH' ELSE 'CASHBOOK' END;
     ps := CASE i WHEN 2 THEN 'REVERSED' WHEN 3 THEN 'POSTED' WHEN 7 THEN 'NOT_APPLICABLE' ELSE 'UNPOSTED' END;
-    acc_i := CASE i WHEN 7 THEN so_ao WHEN 9 THEN acc_mo ELSE acc END;
+    acc_i := CASE i WHEN 7 THEN so_ao WHEN 9 THEN acc_mo WHEN 12 THEN acc_mo ELSE acc END;
     INSERT INTO public.income_expenses (organization_id, user_id, building_id, account_id, type, name, code, payer_name,
            total_amount, voucher_date, approval_status, posting_mode, posting_status, review_state, system_source)
-    VALUES (org, chu, CASE WHEN i = 9 THEN bld_mo ELSE bld END, acc_i, 'EXPENSE', 'QA hoa hồng ' || ten[i], 'QAHH' || i, 'QA', 1000 + i, thang + 9, tt, pm, ps,
+    VALUES (org, chu, CASE WHEN i IN (9, 12) THEN bld_mo ELSE bld END, acc_i, 'EXPENSE', 'QA hoa hồng ' || ten[i], 'QAHH' || i, 'QA', 1000 + i, thang + 9, tt, pm, ps,
             CASE WHEN tt = 'UNAPPROVED' THEN 'PENDING' ELSE 'RESOLVED' END, 'contract.commission')
     RETURNING id INTO moi;
     v := v || moi;
@@ -121,6 +129,10 @@ BEGIN
       END IF;
     END IF;
   END LOOP;
+  -- Phiếu đã duyệt chưa chi của MỘT CÔNG TY KHÁC: câu lỗi chốt lương không được nêu mã của nó.
+  SELECT organization_id INTO STRICT org_khac FROM public.buildings WHERE organization_id <> org AND deleted_at IS NULL ORDER BY id LIMIT 1;
+  INSERT INTO public.income_expenses (organization_id, building_id, user_id, type, name, code, payer_name, total_amount, voucher_date, approval_status, posting_mode, posting_status, review_state)
+  VALUES (org_khac, (SELECT id FROM public.buildings WHERE organization_id = org_khac AND deleted_at IS NULL ORDER BY id LIMIT 1), chu, 'EXPENSE', 'QA công ty khác', 'QAKHAC', 'QA', 1, thang + 9, 'APPROVED', 'CASHBOOK', 'UNPOSTED', 'RESOLVED') RETURNING id INTO phieu_khac;
   -- Phiếu 2 và 11 là canonical (guard niêm phong đang giữ).
   INSERT INTO app_private.income_expense_flow_ownership (income_expense_id, organization_id, writer_operation, payload_hash_value, maker_user_id, claimed_by_user_id)
   VALUES (v[2], org, 'QA', md5('qa2'), chu, chu), (v[11], org, 'QA', md5('qa11'), chu, chu);
@@ -250,10 +262,12 @@ BEGIN
   SET LOCAL session_replication_role = origin;
 
   -- S8 — còn phiếu đã duyệt chưa chi (8) và phiếu chờ duyệt ở sổ thật (9): từ chối, nêu mã; không chốt, không tự duyệt.
-  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[8]], 2009, 'qa-chot-a-' || gen_random_uuid());
+  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[8]], 2009, 0, 'qa-chot-a-' || gen_random_uuid());
   IF r NOT LIKE '55000 Hoa hồng chưa chi từ sổ quỹ%QAHH8%' OR r LIKE '%QAHH1 %' THEN RAISE EXCEPTION 'S8a: %', r; END IF;
-  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[9]], 2010, 'qa-chot-b-' || gen_random_uuid());
+  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[9]], 2010, 0, 'qa-chot-b-' || gen_random_uuid());
   IF r NOT LIKE '55000 Hoa hồng chưa chi từ sổ quỹ%QAHH9%' THEN RAISE EXCEPTION 'S8b còn phiếu chờ duyệt ở sổ thật: %', r; END IF;
+  r := pg_temp.chot(thang, ql, ARRAY[v[1], phieu_khac], 1001, 0, 'qa-chot-c-' || gen_random_uuid());
+  IF r NOT LIKE '22023 Phiếu hoa hồng % không thuộc công ty%' OR r LIKE '%QAKHAC%' THEN RAISE EXCEPTION 'S8c phiếu công ty khác: %', r; END IF;
   IF EXISTS (SELECT 1 FROM public.salary_monthly WHERE staff_id = ql AND period_month = thang AND status = 'LOCKED')
      OR (SELECT approval_status FROM public.income_expenses WHERE id = v[9]) <> 'UNAPPROVED'
      OR EXISTS (SELECT 1 FROM app_private.salary_commission_inclusions WHERE voucher_id = ANY (v)) THEN
@@ -268,8 +282,18 @@ BEGIN
   r := pg_temp.gan(v[9], ql, NULL, 'qa-chuyen-9-' || gen_random_uuid());
   IF r <> 'OK' OR NOT EXISTS (SELECT 1 FROM public.income_expenses WHERE id = v[9] AND approval_status = 'UNAPPROVED' AND account_id = so_ao) THEN
     RAISE EXCEPTION 'S9 chuyển phiếu chờ duyệt 9: %', r; END IF;
+  -- Trang cũ: vẫn trừ phiếu 8 (nay trả qua lương) ⇒ không ai trả; quên trừ phiếu 3 đã chi ⇒ trả hai lần. Cả hai bị từ chối.
+  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9]], 4021, 2011, 'qa-chot-d-' || gen_random_uuid());
+  IF r NOT LIKE '55000 Hoa hồng của % vừa đổi cách trả%' THEN RAISE EXCEPTION 'S9 trang cũ trừ thừa: %', r; END IF;
+  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9]], 4021, 0, 'qa-chot-e-' || gen_random_uuid());
+  IF r NOT LIKE '55000 Hoa hồng của % vừa đổi cách trả%' THEN RAISE EXCEPTION 'S9 quên trừ phiếu đã chi: %', r; END IF;
+  -- Số sửa tay của dòng hoa hồng thay số phiếu (dòng mới nhất); bỏ sửa thì về số phiếu.
+  INSERT INTO app_private.salary_line_overrides (organization_id, staff_id, period_month, line_key, line_label, computed_amount, amount, reason, request_key, request_hash, created_by)
+  VALUES (org, ql, thang, 'sale:' || v[3], 'QA', 1003, 903, 'QA', 'qa-ov-1-' || v[3], md5('1'), chu);
+  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9]], 3921, 1003, 'qa-chot-f-' || gen_random_uuid());
+  IF r NOT LIKE '55000 Hoa hồng của % vừa đổi cách trả%' THEN RAISE EXCEPTION 'S9 số sửa tay: %', r; END IF;
   FOR i IN 1..2 LOOP
-    r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9]], 4021, khoa1 || 'chot');
+    r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9]], 3921, 903, khoa1 || 'chot');
     IF r <> 'OK' OR (SELECT count(*) FROM app_private.salary_commission_inclusions WHERE voucher_id = ANY (v) AND staff_id = ql) <> 4
        OR (SELECT approval_status || posting_status FROM public.income_expenses WHERE id = v[9]) <> 'APPROVEDNOT_APPLICABLE'
        OR NOT EXISTS (SELECT 1 FROM public.salary_monthly WHERE staff_id = ql AND period_month = thang AND status = 'LOCKED') THEN
@@ -281,6 +305,17 @@ BEGIN
   -- S10 — lương kỳ đó đã chốt: không chuyển thêm phiếu nào vào (sẽ không ai trả).
   r := pg_temp.gan(v[10], ql, NULL, 'qa-sau-chot-' || gen_random_uuid());
   IF r NOT LIKE '55000 Lương kỳ%đã chốt%' THEN RAISE EXCEPTION 'S10 chuyển phiếu sau khi chốt lương: %', r; END IF;
+  r := pg_temp.gan(v[12], ql, NULL, 'qa-sau-chot-cho-' || gen_random_uuid());
+  IF r NOT LIKE '55000 Lương kỳ%đã chốt%' OR (SELECT account_id FROM public.income_expenses WHERE id = v[12]) <> acc_mo THEN
+    RAISE EXCEPTION 'S10 chuyển phiếu CHỜ DUYỆT sau khi chốt lương: %', r; END IF;
+  pass := pass + 1;
+
+  -- S11 — người đã chốt có phiếu mới chưa chi: vẫn chốt được cho người khác, và phiếu mới KHÔNG bị ghi dấu "đã tính vào lương".
+  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9], v[13]], 4934, 903, 'qa-chot-g-' || gen_random_uuid(), ql2);
+  IF r <> 'OK' OR EXISTS (SELECT 1 FROM app_private.salary_commission_inclusions WHERE voucher_id = v[13])
+     OR NOT EXISTS (SELECT 1 FROM public.salary_monthly WHERE staff_id = ql2 AND period_month = thang AND status = 'LOCKED' AND take_home = 500)
+     OR (SELECT take_home FROM public.salary_monthly WHERE staff_id = ql AND period_month = thang) <> 3018 THEN
+    RAISE EXCEPTION 'S11 chốt thêm người khi người trước đã chốt: %', r; END IF;
   pass := pass + 1;
 
   RAISE NOTICE 'ĐẠT % nhóm kiểm', pass;
