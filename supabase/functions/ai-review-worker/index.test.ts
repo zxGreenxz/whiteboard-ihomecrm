@@ -366,3 +366,119 @@ Deno.test("Không gợi ý lại lời hẹn đã có trong danh sách công vi�
   const items = [{ i: 1, kind: "payment_visit", when: "mai", title: "Phòng 201", why: "Khách hẹn" }];
   check((validate("zalo", { items }, { messages, existing }).items as unknown[]).length === 0);
 });
+
+// Giờ chờ thật dài cả phút: ghi lại mức worker xin rồi cho hết giờ ngay, để test chạy nhanh mà vẫn
+// đi đúng đường huỷ kết nối thật.
+async function withFastTimeout<T>(run: (aiWaits: number[]) => Promise<T>) {
+  const real = AbortSignal.timeout;
+  const aiWaits: number[] = [];
+  AbortSignal.timeout = (ms) => {
+    if (ms > 9000) aiWaits.push(ms); // Tải ảnh 8 giây và RPC 9 giây không phải giờ chờ AI.
+    return real.call(AbortSignal, Math.min(ms, 20));
+  };
+  try {
+    return await run(aiWaits);
+  } finally {
+    AbortSignal.timeout = real;
+  }
+}
+const hang = (init?: RequestInit) =>
+  new Promise<Response>((_, reject) => {
+    const signal = init!.signal!;
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
+const reasonReply = () =>
+  Response.json({
+    choices: [{ message: { content: JSON.stringify({ verdict: "can_xem", note: "Cần ngày hẹn" }) } }],
+  });
+
+Deno.test("Nguồn thiếu khoá không chiếm giờ: nguồn duy nhất dùng được chờ trọn lượt", async () => {
+  // Đúng tuyến production ngày 22/12/2026: nguồn đầu không có khoá trong worker.
+  const routes = [
+    { provider: "nous", model: "openai/gpt-6-luna" },
+    { provider: "9router", model: "cx/gpt-6-luna" },
+  ];
+  await withFastTimeout(async (aiWaits) => {
+    const called: string[] = [];
+    const r = await processReview("reason", { reason: "Chờ thợ" }, base, {}, async (url) => {
+      if (String(url).includes("ai_application_routes")) return Response.json([{ routes }]);
+      called.push(String(url));
+      return reasonReply();
+    }, (name) => name === "AI_ROUTING_ENABLED" ? "true" : env(name));
+    check("result" in r && r.model === "cx/gpt-6-luna" && called.length === 1);
+    check(aiWaits.length === 1 && aiWaits[0] > 85000 && aiWaits[0] <= 90000, String(aiWaits));
+  });
+});
+
+Deno.test("Nguồn đầu treo hết phần giờ của nó, nguồn sau vẫn trả được kết quả", async () => {
+  await withFastTimeout(async (aiWaits) => {
+    const models: string[] = [];
+    const r = await processReview("reason", { reason: "Chờ thợ" }, base, {}, async (_url, init) => {
+      models.push(JSON.parse(String(init?.body)).model);
+      return models.length === 1 ? await hang(init) : reasonReply();
+    }, env);
+    check("result" in r && models.length === 2 && r.model === models[1]);
+    check(aiWaits[0] > 40000 && aiWaits[0] <= 45000 && aiWaits[1] > 45000, String(aiWaits));
+  });
+});
+
+Deno.test("Mọi nguồn quá giờ thì trả việc về hàng đợi, nhật ký không có nội dung", async () => {
+  const logs: string[] = [];
+  const realError = console.error;
+  console.error = (...line) => logs.push(line.join(" "));
+  try {
+    await withFastTimeout(async (aiWaits) => {
+      let reply: Record<string, unknown> | undefined;
+      const res = await handle(
+        new Request(base, { method: "POST", headers: { "x-work-dispatch": id } }),
+        async (url, init) => {
+          if (String(url).endsWith("claim_v1")) {
+            return Response.json({ id, lease: id, kind: "reason", input: { reason: "Khách hẹn lại" } });
+          }
+          if (String(url).endsWith("finish_v1")) {
+            reply = JSON.parse(String(init?.body)).p_reply;
+            return Response.json(false);
+          }
+          return await hang(init);
+        },
+        env,
+      );
+      check(res.status === 503 && aiWaits.length === 2);
+      check(reply && !("result" in reply) && reply.model && Number(reply.ms) >= 30, JSON.stringify(reply));
+    });
+  } finally {
+    console.error = realError;
+  }
+  check(logs.length === 1 && logs[0].includes(id) && !logs[0].includes("Khách"), logs.join());
+});
+
+Deno.test("Trên Edge trả lời ngay khi nhận vé, AI trả lời muộn vẫn được ghi", async () => {
+  const runtime = globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } };
+  let background: Promise<unknown> | undefined;
+  let answer = (_: Response) => {};
+  const late = new Promise<Response>((resolve) => (answer = resolve));
+  const saved: string[] = [];
+  runtime.EdgeRuntime = { waitUntil: (p) => void (background = p) };
+  try {
+    const res = await handle(
+      new Request(base, { method: "POST", headers: { "x-work-dispatch": id } }),
+      async (url, init) => {
+        if (String(url).endsWith("claim_v1")) {
+          return Response.json({ id, lease: id, kind: "reason", input: { reason: "Chờ thợ" } });
+        }
+        if (String(url).endsWith("finish_v1")) {
+          saved.push(JSON.parse(String(init?.body)).p_reply.result.verdict);
+          return Response.json(true);
+        }
+        return await late;
+      },
+      env,
+    );
+    check(res.status === 202 && background && !saved.length);
+    answer(reasonReply());
+    await background;
+    check(saved.join() === "can_xem");
+  } finally {
+    delete runtime.EdgeRuntime;
+  }
+});
