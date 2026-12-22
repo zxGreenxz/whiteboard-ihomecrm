@@ -410,6 +410,14 @@ export function salaryRemainOf(m: Pick<SalManager, "status" | "commissionItems" 
   return (m.calc?.takehome ?? 0) - m.paid - commissionUnpaid(m);
 }
 
+/**
+ * Phiếu hoa hồng gửi kèm khi chốt lương. Máy chủ duyệt mọi phiếu chờ trong danh sách này, nên người ĐÃ chốt chỉ gửi
+ * phiếu đã duyệt: phiếu phát sinh sau lần chốt đó không nằm trong lương của họ, duyệt kèm là tự chi từ sổ quỹ.
+ */
+export function salaryLockVoucherIds(m: Pick<SalManager, "status" | "commissionItems">): string[] {
+  return (m.commissionItems || []).flatMap((c) => (c.voucherId && (m.status !== "LOCKED" || c.approved) ? [c.voucherId] : []));
+}
+
 /** Lý do chưa chốt lương được vì còn hoa hồng ở sổ thật chưa chi; null = chốt được. */
 export function commissionLockBlock(managers: Pick<SalManager, "name" | "status" | "commissionItems">[]): string | null {
   const parts = managers.flatMap((m) => {

@@ -274,6 +274,27 @@ describe('hoa hồng của nhân viên hưởng lương — hỏi cách trả (2
     fireEvent.click(nut('Duyệt Chờ Chi')!);
     await waitFor(() => expect(man.actions.approve).toHaveBeenCalledOnce());
     expect(man.actions.approveViaPayroll).not.toHaveBeenCalled();
+    man.unmount();
+    const chi = dungMan(hoaHong());
+    fireEvent.click(screen.getByRole('radio', { name: /Chi từ sổ quỹ/ }));
+    moFormChi(); chonSo();
+    await waitFor(() => expect(nutXacNhan().disabled).toBe(false));
+    fireEvent.click(nutXacNhan());
+    await waitFor(() => expect(chi.actions.approveAndPost).toHaveBeenCalledOnce());
+  });
+
+  it('form Duyệt & Chi đang mở mà đổi người nhận thành nhân viên hưởng lương ⇒ khoá chi, quay lại thì hỏi', async () => {
+    H.nhanVien.data = NV;
+    const man = dungMan(hoaHong({ recipientName: 'Công ty môi giới' }));
+    moFormChi(); chonSo();
+    await waitFor(() => expect(nutXacNhan().disabled).toBe(false));
+    man.doiPhieu(hoaHong());
+    expect(nutXacNhan().disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toMatch(/Trần Văn Mẫu hưởng lương/);
+    fireEvent.click(nutXacNhan());
+    expect(man.actions.approveAndPost).not.toHaveBeenCalled();
+    fireEvent.click(nut('Chưa chi, quay lại')!);
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
   });
 
   it('đổi người nhận sang nhân viên khác thì hỏi lại từ đầu', () => {

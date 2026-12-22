@@ -7,6 +7,7 @@ import {
   commissionLockBlock,
   commissionPaidElsewhere,
   commissionUnpaid,
+  salaryLockVoucherIds,
   salaryNameIndex,
   salaryRemainOf,
   salCalc,
@@ -154,6 +155,9 @@ describe("hoa hồng duyệt rồi mà chưa chi (chủ báo 22/12/2026)", () =>
   });
 
   it("chốt lương bị chặn và gọi đúng tên người, mã phiếu; đã chi hoặc đã chuyển thì chốt được", () => {
+    // Người đã chốt: phiếu chờ duyệt phát sinh sau KHÔNG gửi kèm, vì máy chủ duyệt mọi phiếu chờ được gửi lên.
+    const kem = (status: SalManager["status"], approved: boolean) => salaryLockVoucherIds(nv({ status }, { voucherId: "v-kem", approved }));
+    expect([kem("LOCKED", false), kem("LOCKED", true), kem("DRAFT", false)]).toEqual([[], ["v-kem"], ["v-kem"]]);
     const loi = commissionLockBlock([nv(), nv({ name: "JOEY" }, { unpaidFromBook: 0 })]);
     expect(loi).toContain("NATHAN: PC-1");
     expect(loi).not.toContain("JOEY");

@@ -292,6 +292,12 @@ BEGIN
   VALUES (org, ql, thang, 'sale:' || v[3], 'QA', 1003, 903, 'QA', 'qa-ov-1-' || v[3], md5('1'), chu);
   r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9]], 3921, 1003, 'qa-chot-f-' || gen_random_uuid());
   IF r NOT LIKE '55000 Hoa hồng của % vừa đổi cách trả%' THEN RAISE EXCEPTION 'S9 số sửa tay: %', r; END IF;
+  INSERT INTO app_private.salary_line_overrides (organization_id, staff_id, period_month, line_key, line_label, computed_amount, amount, reason, request_key, request_hash, created_by)
+  VALUES (org, ql, thang, 'sale:' || v[3], 'QA', 1003, NULL, 'QA', 'qa-ov-2-' || v[3], md5('2'), chu);
+  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9]], 3921, 903, 'qa-chot-h-' || gen_random_uuid());
+  IF r NOT LIKE '55000 Hoa hồng của % vừa đổi cách trả%' THEN RAISE EXCEPTION 'S9 bỏ số sửa tay: %', r; END IF;
+  INSERT INTO app_private.salary_line_overrides (organization_id, staff_id, period_month, line_key, line_label, computed_amount, amount, reason, request_key, request_hash, created_by)
+  VALUES (org, ql, thang, 'sale:' || v[3], 'QA', 1003, 903, 'QA', 'qa-ov-3-' || v[3], md5('3'), chu);
   FOR i IN 1..2 LOOP
     r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9]], 3921, 903, khoa1 || 'chot');
     IF r <> 'OK' OR (SELECT count(*) FROM app_private.salary_commission_inclusions WHERE voucher_id = ANY (v) AND staff_id = ql) <> 4
@@ -311,6 +317,11 @@ BEGIN
   pass := pass + 1;
 
   -- S11 — người đã chốt có phiếu mới chưa chi: vẫn chốt được cho người khác, và phiếu mới KHÔNG bị ghi dấu "đã tính vào lương".
+  -- Phiếu CHỜ DUYỆT của người đã chốt: v1 sẽ duyệt và sổ quỹ ra tiền ngay ⇒ từ chối, phiếu giữ nguyên.
+  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9], v[12]], 4933, 903, 'qa-chot-i-' || gen_random_uuid(), ql2);
+  IF r NOT LIKE '55000 Hoa hồng chưa chi từ sổ quỹ%QAHH12%'
+     OR (SELECT approval_status || posting_status FROM public.income_expenses WHERE id = v[12]) <> 'UNAPPROVEDUNPOSTED' THEN
+    RAISE EXCEPTION 'S11 tự chi phiếu chờ duyệt của người đã chốt: %', r; END IF;
   r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9], v[13]], 4934, 903, 'qa-chot-g-' || gen_random_uuid(), ql2);
   IF r <> 'OK' OR EXISTS (SELECT 1 FROM app_private.salary_commission_inclusions WHERE voucher_id = v[13])
      OR NOT EXISTS (SELECT 1 FROM public.salary_monthly WHERE staff_id = ql2 AND period_month = thang AND status = 'LOCKED' AND take_home = 500)

@@ -147,6 +147,8 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
   const [loiCachTra, setLoiCachTra] = useState(false);
   const cachDaChon = nhanVien && chonCachTra?.staffId === nhanVien.staffId ? chonCachTra.route : null;
   const traQuaLuong = cachDaChon === 'PAYROLL';
+  /** Form "Duyệt & Chi" đang mở mà người nhận vừa đổi thành nhân viên hưởng lương ⇒ phải quay lại chọn cách trả. */
+  const chuaDuocChiSo = !!cachTra.blockReason || (!!nhanVien && cachDaChon !== 'CASHBOOK');
   const thieuCachTra = () => {
     if (!nhanVien || cachDaChon) return false;
     setLoiCachTra(true);
@@ -501,7 +503,8 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
   const khoaXacNhan =
     actions.isBusy || dangTaiAnh || dangNhanAnh || dangGhiSo || !kiemTra.ok
     || doiNguoiNhan || dangLuuNhan || !daXacMinh || dangPhatLenh
-    || !soSanSang || !soDungOrg.some((s) => s.id === soQuy) || canDoiChieuChungTu;
+    || !soSanSang || !soDungOrg.some((s) => s.id === soQuy) || canDoiChieuChungTu
+    || (dangChi === 'APPROVE_AND_POST' && chuaDuocChiSo);
 
   /**
    * Chống bấm hai lần: `actions.isBusy` chỉ đổi sau một vòng render, còn hai cú
@@ -983,6 +986,11 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
                     Xác nhận đã chi đủ {fmtMoney(row.amount)}
                   </button>
                   {loiDauTien && <div className="cs-note-s">{loiDauTien}</div>}
+                  {dangChi === 'APPROVE_AND_POST' && chuaDuocChiSo && (
+                    <div className="cs-note-s" role="alert" style={{ color: 'var(--c-unpaid)' }}>
+                      {cachTra.blockReason ?? `Người nhận ${nhanVien?.displayName} hưởng lương. Bấm "Chưa chi, quay lại" để chọn trả qua lương hay chi từ sổ quỹ.`}
+                    </div>
+                  )}
                   {/* Bỏ dở lần chi thì dọn luôn chứng từ của lần đó: ảnh mờ và
                       câu "không tính cho lần chi này" là trạng thái CỦA MỘT LẦN
                       ghi sổ, để lại trên màn khi không còn lần nào đang mở là

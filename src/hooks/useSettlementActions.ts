@@ -206,8 +206,8 @@ export function useSettlementActions(rows: SettlementRow[]) {
           `Phiếu đã chuyển sang trả qua lương nhưng chưa duyệt xong. ${voucherFailureMessage(error, 'duyệt phiếu')} Mở lại phiếu để duyệt tiếp.`,
           [row.voucherId], undefined, error)
         : error;
-      // Bước chuyển gọi thẳng RPC nên không có toast riêng như các lệnh khác.
-      toast.error(voucherFailureMessage(loi, 'chuyển phiếu sang trả qua lương'));
+      // Bước chuyển gọi thẳng RPC nên không có toast riêng; bước duyệt thì mutation tự báo.
+      if (!daChuyen) toast.error(voucherFailureMessage(loi, 'chuyển phiếu sang trả qua lương'));
       throw loi;
     } finally {
       // Chuyển lỗi có thể là đã ghi mà mất phản hồi ⇒ luôn làm mới cả bảng lương.

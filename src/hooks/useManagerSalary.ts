@@ -27,6 +27,7 @@ import {
   classifyCommissionVouchers,
   commissionLockBlock,
   isCommissionType,
+  salaryLockVoucherIds,
   salCalc,
   buildBonusAuto,
   mergeV5Bonus,
@@ -960,9 +961,7 @@ export const useLockSalaryMonth = () => {
           gross_total: c.gross,
           take_home: c.takehome,
           paid: m.paid,
-          commission_voucher_ids: (m.commissionItems || [])
-            .map((x) => x.voucherId)
-            .filter((id): id is string => !!id),
+          commission_voucher_ids: salaryLockVoucherIds(m),
           support_parts:(m.commissionItems || []).flatMap(x=>x.support?.part ? [{source_id:x.support.part.source_id,item_id:x.support.part.item_id,proof_hash:x.support.part.proof_hash}] : []),
           ledger: m.ledger,
         };
@@ -994,7 +993,7 @@ export const useLockSalaryMonth = () => {
       // Chốt lương → DUYỆT (đã thanh toán) luôn các phiếu hoa hồng CHƯA DUYỆT đang
       // tính vào HH Sale (commissionItems mang voucherId của phiếu nháp).
       const commVoucherIds = Array.from(new Set(
-        managers.flatMap((m) => (m.commissionItems || []).map((x) => x.voucherId).filter(Boolean) as string[])
+        managers.flatMap(salaryLockVoucherIds)
       ));
       if (commVoucherIds.length) {
         const { data: approvedRows, error: cErr } = await supabase
