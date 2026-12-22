@@ -6,7 +6,7 @@ vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 
 const fake = vi.hoisted(() => {
   const tables = { zalo_send_queue: [], zalo_messages: [], zalo_automation_runs: [] };
-  const state = { admitted: [], admittedAt: [], validated: [], reads: [], failProvider: null, failSelect: null, failUpdate: null };
+  const state = { admitted: [], admittedAt: [], validated: [], reads: [], failProvider: null, failBatch: null, failUpdate: null };
   const col = (row, key) => {
     const json = /^(\w+)->>(.+)$/.exec(key);
     if (json) {
@@ -31,15 +31,11 @@ const fake = vi.hoisted(() => {
     return Number.isFinite(da) && Number.isFinite(dbb) ? da - dbb : String(a).localeCompare(String(b));
   };
   const from = table => {
-    const q = { op: 'select', filters: [], orders: [], limit: null, patch: null, rows: null, returning: false, keys: [] };
-    const filter = (key, test) => { q.keys.push(key); q.filters.push(row => test(col(row, key))); return api; };
+    const q = { op: 'select', filters: [], orders: [], limit: null, patch: null, rows: null, returning: false };
+    const filter = (key, test) => { q.filters.push(row => test(col(row, key))); return api; };
     const run = () => {
       const all = (tables[table] ??= []);
-      if (q.op === 'select') {
-        const error = state.failSelect?.(table, q.keys);
-        state.reads.push({ table, keys: [...q.keys], columns: q.columns });
-        if (error) return { data: null, error: { message: error } };
-      }
+      if (q.op === 'select') state.reads.push({ table, columns: q.columns });
       if (q.op === 'insert') {
         const rows = [].concat(q.rows).map(row => ({ id: `${table}-${all.length + 1}`, created_at: new Date().toISOString(), ...structuredClone(row) }));
         all.push(...rows);
@@ -89,7 +85,39 @@ const fake = vi.hoisted(() => {
     return api;
   };
   const queueRow = id => tables.zalo_send_queue.find(row => row.id === id);
+  // zalo_worker_send_facts_v1 trên các bảng trong RAM (hàm thật chạy ở send-path.test.js).
+  const sendFacts = async ({ p_org: org, p_need: { batch: b, parts: p } }) => {
+    state.reads.push({ facts: { batch: b, parts: p } });
+    const error = b && state.failBatch;
+    if (error) return { data: null, error: { message: error } };
+    const list = async query => (await query).data;
+    const facts = { automation: null };
+    const mine = need => from('zalo_send_queue').select().eq('organization_id', org).eq('account_id', need.account).eq('conversation_id', need.conversation);
+    if (b) {
+      const ofBatch = query => query.eq('payload->>sale_batch_id', b.id);
+      const earlier = await list(ofBatch(mine(b)).in('status', ['queued', 'processing']).lt('created_at', b.created_at).order('created_at').limit(100));
+      facts.batch = {
+        earlier: earlier.map(({ payload, ...row }) => ({ ...row, message_ids: payload.message_ids ?? null })),
+        halted: (await list(from('zalo_automation_runs').select().eq('organization_id', org).eq('mode', 'failed')
+          .eq('detail->>sale_batch', b.id).eq('detail->>auto_halt', 'true').gte('created_at', b.since))).length > 0,
+        outcomes: await list(ofBatch(from('zalo_send_queue').select().eq('organization_id', org)).in('status', ['sent', 'failed'])
+          .not('processed_at', 'is', null).gte('created_at', b.since).order('processed_at', { ascending: false }).limit(b.window)),
+      };
+      if (b.held) {
+        const [last] = await list(ofBatch(mine(b)).not('provider_started_at', 'is', null).gte('created_at', b.since)
+          .order('provider_started_at', { ascending: false }).limit(1));
+        facts.batch.last_provider_started_at = last?.provider_started_at ?? null;
+      }
+    }
+    if (p) {
+      const rows = await list(p.like ? mine(p).like('payload->>automation_request_key', p.like).order('status').limit(1)
+        : mine(p).in('payload->>automation_request_key', p.keys).lt('created_at', p.before));
+      facts.parts = rows.map(row => row.status);
+    }
+    return { data: facts, error: null };
+  };
   const rpc = async (name, args) => {
+    if (name === 'zalo_worker_send_facts_v1') return sendFacts(args);
     const row = queueRow(args.p_job_id);
     const now = new Date().toISOString();
     if (name === 'zalo_worker_claim_job_v1') {
@@ -122,12 +150,12 @@ vi.mock('../lib/ctx.js', () => ({
 vi.mock('../lib/lease.js', () => ({ INSTANCE_ID: 'instance' }));
 vi.mock('../lib/inbound.js', () => ({ syncAccountGroups: vi.fn(), upsertMessagesForThread: vi.fn(), emojiToZca: value => value }));
 vi.mock('../lib/scope-guard.js', () => ({
-  validateZaloCommandScope: async job => ({ ok: true, account: { status: 'connected', user_id: 'owner' },
+  scopeNeeds: () => ({}), validateZaloCommandScope: (job, facts) => (facts.error ? { ok: false, reason: 'không đọc được account' } : { ok: true, account: { status: 'connected', user_id: 'owner' },
     conv: { thread_id: `thread-${job.conversation_id}`, thread_type: 'group' } }),
   formatScopeRejection: value => value.reason, logScopeRejection: vi.fn(), clampHistoryCount: value => value,
 }));
 // Cấu hình/khung giờ/nội dung đã có test riêng (automation-delivery.test.js).
-vi.mock('../lib/automation-delivery.js', () => ({ validateAutomationDelivery: async job => {
+vi.mock('../lib/automation-delivery.js', () => ({ deliveryNeeds: () => ({}), roomsUnread: () => false, validateAutomationDelivery: job => {
   fake.state.validated.push(job.id);
   return { ok: true };
 } }));
@@ -216,7 +244,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   for (const rows of Object.values(fake.tables)) rows.length = 0;
   fake.sessions.clear();
-  Object.assign(fake.state, { admitted: [], admittedAt: [], validated: [], reads: [], failProvider: null, failSelect: null, failUpdate: null });
+  Object.assign(fake.state, { admitted: [], admittedAt: [], validated: [], reads: [], failProvider: null, failBatch: null, failUpdate: null });
   seq = 0;
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -277,12 +305,12 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
     await tick();
     expect(fake.state.admitted.slice(0, 2)).toEqual([typed, lock]);
     expect(fake.state.admitted).not.toContain(first);
-    expect(fake.state.reads.filter(read => read.keys.includes('payload->>sale_batch_id')).length).toBeGreaterThan(0);
+    expect(fake.state.reads.some(read => read.facts?.batch)).toBe(true);
     // Hai tin không thuộc đợt không đọc thêm gì về đợt.
     fake.state.reads.length = 0;
     const another = enqueue('khach-2', 'typed-2', { batch: null, at: Date.now() });
     await processJob(structuredClone(row(another)));
-    expect(fake.state.reads.some(read => read.keys.includes('payload->>sale_batch_id'))).toBe(false);
+    expect(fake.state.reads.some(read => read.facts?.batch)).toBe(false);
     expect(row(another).status).toBe('sent');
   });
 
@@ -302,11 +330,11 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
     const ids = groupPost('group-1');
     connect();
     vi.setSystemTime(START + 30 * 60_000);
-    fake.state.failSelect = (table, keys) => (keys.includes('payload->>sale_batch_id') ? 'fetch failed' : null);
+    fake.state.failBatch = 'fetch failed';
     await tick();
     expect(fake.state.admitted).toEqual([]);
     expect(row(ids[0])).toMatchObject({ status: 'queued', last_error: expect.stringMatching(/^WAITING_DATABASE:/) });
-    fake.state.failSelect = null;
+    fake.state.failBatch = null;
     await drain();
     expect(fake.state.admitted).toEqual(ids);
   });
@@ -351,14 +379,14 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
     expect(fake.state.admittedAt[0]).toBeLessThanOrEqual(head + 2_000);
   });
 
-  it('đúng lịch rải thì cổng thứ tự không hoãn thêm và không đọc cấu hình nhịp', async () => {
+  it('đúng lịch rải thì cổng thứ tự không hoãn thêm và không hỏi nhịp gửi', async () => {
     const ids = groupPost('group-1', ['A', 'B'], { start: START });
     connect();
     vi.setSystemTime(START);
     while (live() && Date.now() < START + 600_000) { await tick(); vi.setSystemTime(Date.now() + 2_000); }
     expect(fake.state.admitted).toEqual(ids);
     expect(fake.state.admittedAt.map((at, i) => at - (START + i * 20_000)).every(late => late >= 0 && late <= 2_000)).toBe(true);
-    expect(fake.state.reads.some(read => read.table === 'zalo_automations')).toBe(false);
+    expect(fake.state.reads.some(read => read.facts?.batch?.held)).toBe(false);
   });
 
   it('tin trước kẹt «processing» của chính worker, chưa gọi Zalo: xếp lại lên trước, không làm đói tick', async () => {
@@ -389,7 +417,6 @@ describe('đợt đăng phòng khi worker khởi động lại (15/12)', () => {
       result: { requires_reconciliation: true } });
     expect(fake.tables.zalo_messages.find(m => m.id === row(ids[0]).message_id).status).toBe('failed');
     expect(fake.tables.zalo_messages.find(m => m.id === 'extra-message').status).toBe('failed');
-    expect(fake.state.reads.some(r => r.columns?.includes('message_ids:payload->message_ids'))).toBe(true);
     expect(fake.state.admitted).not.toContain(ids[0]);
     // Album/vạch ngăn phòng A hỏng theo dây chuyền như luật phòng sẵn có; các phòng sau đi tiếp.
     expect([ids[1], ids[2]].map(id => row(id).last_error)).toEqual(Array(2).fill('Chưa gửi đủ nội dung trước đó của phòng.'));

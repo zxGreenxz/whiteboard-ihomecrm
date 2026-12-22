@@ -5,7 +5,7 @@ vi.mock('../lib/outbound-presence.json', () => ({ default: presence }));
 const state = vi.hoisted(() => ({
   sessions: new Map(), writes: [], calls: [], status: 'connected', persistError: null,
   claimAllowed: true, fenceAllowed: true, autoAllowed: true, automationResults: [],
-  echoFirst: false, queueExists: true, priorJobs: [], priorRead: null,
+  echoFirst: false, queueExists: true, priorJobs: [], needs: [],
   forwardSource: null, beforeAdmissionReturns: null, threadType: 'user',
 }));
 vi.mock('../lib/ctx.js', () => ({
@@ -14,6 +14,16 @@ vi.mock('../lib/ctx.js', () => ({
   sb: {
     rpc: async (name, args) => {
       state.calls.push({ name, args });
+      if (name === 'zalo_worker_send_facts_v1') {
+        state.calls.pop();
+        state.needs.push(args.p_need);
+        const { parts, forward } = args.p_need;
+        const statuses = state.priorJobs.map(row => row.status).sort();
+        const source = state.forwardSource;
+        return { data: { ...(parts && { parts: parts.like ? statuses.slice(0, 1) : statuses }),
+          ...(forward && { forward: { rows: [source], accounts: [{ id: source.account_id, organization_id: 'org' }],
+            conversations: [{ id: source.conversation_id, account_id: source.account_id, organization_id: 'org' }] } }) }, error: null };
+      }
       if (name === 'zalo_worker_stop_sale_batch_v1') return { data: true, error: null };
       if (name === 'zalo_worker_claim_job_v1') return { data: { ok: state.claimAllowed }, error: null };
       if (['zalo_worker_begin_provider_v1', 'zalo_worker_begin_hermes_group_provider_v1'].includes(name)) {
@@ -27,19 +37,12 @@ vi.mock('../lib/ctx.js', () => ({
     storage: { from: () => ({ download: async () => ({ data: new Blob(['image']), error: null }) }) },
     from: table => {
       let patch;
-      let order, limit;
       let deleting = false;
       const filters = [];
       const result = () => {
         // Model the real FK ON DELETE CASCADE: deleting the pending canonical
         // also destroys the queue receipt and its unique request key.
-        if (filters.some(([key]) => key === 'payload->>automation_request_key')) {
-          const rows = [...state.priorJobs];
-          if (order === 'status') rows.sort((a,b) => a.status.localeCompare(b.status));
-          const data = rows.slice(0, limit ?? 1000);
-          state.priorRead = { order, limit, rows: data.length };
-          return { data, error: null };
-        }
+        if (filters.some(([key]) => key === 'payload->>automation_request_key')) return { data: state.priorJobs, error: null };
         if (deleting && table === 'zalo_messages' && filters.some(([key, value]) => key === 'id' && value === 'message')) state.queueExists = false;
         return { data: state.queueExists ? [{ id: 'job' }] : [], count: 1, error: table === 'zalo_messages' && patch?.status === 'sent' ? state.persistError : null };
       };
@@ -50,16 +53,9 @@ vi.mock('../lib/ctx.js', () => ({
         is: (column, value) => { filters.push([column, value]); return q; },
         lt: (column, value) => { filters.push([column, value]); return q; },
         like: (column, value) => { filters.push([column, value]); return q; },
-        order: (column, options) => { if (options.ascending) order = column; return q; },
-        limit: n => { limit = n; return q; },
         neq: (column, value) => { filters.push([column, value]); return q; },
         in: (column, value) => { filters.push([column, value]); return q; },
         maybeSingle: async () => {
-          if (state.forwardSource) {
-            if (table === 'zalo_messages') return { data: state.forwardSource, error: null };
-            if (table === 'zalo_accounts') return { data: { id: 'source-account', organization_id: 'org' }, error: null };
-            if (table === 'zalo_conversations') return { data: { id: 'source-conv', account_id: 'source-account', organization_id: 'org' }, error: null };
-          }
           return { data: state.echoFirst && table === 'zalo_messages' ? { id: 'echo' } : null, error: null };
         },
         then: (resolve, reject) => Promise.resolve(result()).then(resolve, reject),
@@ -71,10 +67,10 @@ vi.mock('../lib/ctx.js', () => ({
 vi.mock('../lib/lease.js', () => ({ INSTANCE_ID: 'instance' }));
 vi.mock('../lib/inbound.js', () => ({ syncDirectory: vi.fn(async api => ({ group_count: (await api.getAllGroups()).length, label_count: 2, tagged_count: 3, missing_count: 0 })), upsertMessagesForThread: vi.fn(), emojiToZca: value => value }));
 vi.mock('../lib/scope-guard.js', () => ({
-  validateZaloCommandScope: async () => ({ ok: true, account: { status: state.status, user_id: 'owner' }, conv: { thread_id: 'thread', thread_type: state.threadType } }),
+  scopeNeeds: () => ({}), validateZaloCommandScope: () => ({ ok: true, account: { status: state.status, user_id: 'owner' }, conv: { thread_id: 'thread', thread_type: state.threadType } }),
   formatScopeRejection: value => value.reason, logScopeRejection: vi.fn(), clampHistoryCount: value => value,
 }));
-vi.mock('../lib/automation-delivery.js', () => ({ validateAutomationDelivery: async () => state.automationResults.shift()
+vi.mock('../lib/automation-delivery.js', () => ({ deliveryNeeds: () => ({}), roomsUnread: () => false, validateAutomationDelivery: () => state.automationResults.shift()
   ?? (state.autoAllowed ? { ok: true } : { ok: false, reason: 'CANCELLED_AUTOMATION' }) }));
 import { syncDirectory } from '../lib/inbound.js';
 import { processJob, recoverInterruptedJobs } from '../lib/queue.js';
@@ -88,7 +84,7 @@ const connect = () => {
 beforeEach(() => {
   presence.enabled = false;
   state.priorJobs = [];
-  state.priorRead = null;
+  state.needs = [];
   state.automationResults = [];
   state.sessions.clear(); state.writes.length = 0; state.calls.length = 0;
   state.status = 'connected'; state.persistError = null;
@@ -171,11 +167,12 @@ describe('queue admission and delivery outcomes', () => {
   });
   it('routes a forward-media job through the same provider fence and retains unknown send receipts', async () => {
     const api = connect(); state.persistError = { message: 'finalize unavailable' };
-    state.forwardSource = { id: 'source', account_id: 'source-account', organization_id: 'org', conversation_id: 'source-conv', msg_type: 'file',
+    const source = '00000000-0000-4000-8000-000000000001';
+    state.forwardSource = { id: source, account_id: 'source-account', organization_id: 'org', conversation_id: 'source-conv', msg_type: 'file',
       media_url: 'https://file.dlfl.vn/example', media_label: 'document.pdf', status: 'delivered' };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('pdf bytes')));
     api.sendMessage.mockResolvedValue({ attachment: [{ msgId: 'forward-receipt' }] });
-    await processJob(makeJob({ kind: 'forward_media', source_message_ids: ['source'], message_ids: ['message'] }));
+    await processJob(makeJob({ kind: 'forward_media', source_message_ids: [source], message_ids: ['message'] }));
     expect(api.sendMessage).toHaveBeenCalledOnce();
     expect(api.sendMessage.mock.calls[0][0]).toMatchObject({ msg: '', attachments: [{ filename: 'document.pdf' }] });
     expect(state.calls.filter(row => row.name === 'zalo_worker_begin_provider_v1')).toHaveLength(1);
@@ -236,7 +233,7 @@ describe('queue admission and delivery outcomes', () => {
     state.priorJobs = [...Array.from({length: 1000}, () => ({status:'sent'})), { status, automation_request_key: 'scheduled:day:conv:room:r' }];
     const body = 'Liên hệ admin\n@all';
     await processJob(makeJob({ tu_dong: true, automation_request_key: 'scheduled:day:conv:contact', body }));
-    expect(state.priorRead).toEqual({ order: 'status', limit: 1, rows: 1 });
+    expect(state.needs[0].parts).toEqual({ account: 'account', conversation: 'conv', like: 'scheduled:day:conv:room:%' });
     if (status === 'failed') expect(state.writes[0].patch.status).toBe('failed');
     if (status === 'sent') expect(api.sendMessage).toHaveBeenCalledWith({ msg: body,
       mentions: [{ pos: body.length - 4, uid: '-1', len: 4 }] }, 'thread', 1);

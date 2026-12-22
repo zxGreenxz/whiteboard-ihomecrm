@@ -4,9 +4,10 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../lib/ctx.js', () => ({ sb: null, log: () => {}, sessions: new Map(), orgOf: () => 'org-A' }));
 
-import { validateZaloCommandScope, clampHistoryCount, formatScopeRejection } from '../lib/scope-guard.js';
+import { validateZaloCommandScope as validate, scopeNeeds, clampHistoryCount, formatScopeRejection } from '../lib/scope-guard.js';
 
 const ACC_A = 'acc-A', ACC_B = 'acc-B';
+const [M_OUT, M_IN, M_OTHER] = [1, 2, 3].map(n => `00000000-0000-4000-8000-00000000000${n}`);
 const bang = {
   zalo_accounts: [
     { id: ACC_A, organization_id: 'org-A' },
@@ -18,30 +19,28 @@ const bang = {
     { id: 'conv-B', account_id: ACC_B, organization_id: 'org-B', thread_id: 'th-B', thread_type: 'user' },
   ],
   zalo_messages: [
-    { id: 'm-out', account_id: ACC_A, organization_id: 'org-A', conversation_id: 'conv-1', zalo_msg_id: '111', direction: 'out', sent_by: 'user-1' },
-    { id: 'm-in', account_id: ACC_A, conversation_id: 'conv-1', zalo_msg_id: '222', direction: 'in', sent_by: null },
-    { id: 'm-other', account_id: ACC_A, conversation_id: 'conv-g', zalo_msg_id: '333', direction: 'out', sent_by: 'user-2' },
+    { id: M_OUT, account_id: ACC_A, organization_id: 'org-A', conversation_id: 'conv-1', zalo_msg_id: '111', direction: 'out', sent_by: 'user-1' },
+    { id: M_IN, account_id: ACC_A, conversation_id: 'conv-1', zalo_msg_id: '222', direction: 'in', sent_by: null },
+    { id: M_OTHER, account_id: ACC_A, conversation_id: 'conv-g', zalo_msg_id: '333', direction: 'out', sent_by: 'user-2' },
   ],
 };
 
-/** Query builder giả: select().eq()...maybeSingle() lọc bằng AND trên các eq. */
+/** Trả đúng các dòng scopeNeeds hỏi, như zalo_worker_send_facts_v1 (hàm thật chạy ở send-path.test.js). */
 function db(attachmentAllowed = true) {
-  return {
-    rpc: () => Promise.resolve({ data: attachmentAllowed, error: null }),
-    from(table) {
-      const loc = [];
-      const q = {
-        select: () => q,
-        eq: (c, v) => { loc.push([c, v]); return q; },
-        maybeSingle: () => {
-          const rows = (bang[table] || []).filter((r) => loc.every(([c, v]) => String(r[c]) === String(v)));
-          return Promise.resolve({ data: rows[0] ?? null, error: null });
-        },
-      };
-      return q;
-    },
+  const one = (table, test) => (bang[table] ?? []).find(test) ?? null;
+  return job => {
+    const need = scopeNeeds(job);
+    const facts = {};
+    if (need.account) facts.account = one('zalo_accounts', row => row.id === need.account);
+    if (need.conversation) facts.conversation = one('zalo_conversations', row => row.id === need.conversation);
+    if (need.thread) facts.thread = one('zalo_conversations', row => row.account_id === need.thread.account && row.thread_id === need.thread.thread_id);
+    if (need.target) facts.target = one('zalo_messages', row => row.account_id === need.target.account && row.zalo_msg_id === need.target.zalo_msg_id);
+    if (need.messages) facts.messages = bang.zalo_messages.filter(row => need.messages.includes(row.id));
+    if (need.attachments) facts.attachments = need.attachments.items.map(() => attachmentAllowed);
+    return facts;
   };
 }
+const validateZaloCommandScope = async (job, read) => validate(job, read(job));
 
 const jobA = (extra = {}) => ({ id: 'j1', account_id: ACC_A, organization_id: 'org-A', user_id: 'user-1', ...extra });
 
@@ -105,7 +104,7 @@ describe('validateZaloCommandScope', () => {
   it('only admits a directory sync for the selected account without a thread or message', async () => {
     const sync = { action: 'sync_groups' };
     expect((await validateZaloCommandScope(jobA({ payload: sync }), db())).ok).toBe(true);
-    for (const extra of [{ conversation_id: 'conv-g' }, { message_id: 'm-out' }, { payload: { ...sync, kind: 'forward_media' } }]) {
+    for (const extra of [{ conversation_id: 'conv-g' }, { message_id: M_OUT }, { payload: { ...sync, kind: 'forward_media' } }]) {
       expect((await validateZaloCommandScope(jobA({ payload: sync, ...extra }), db())).ok).toBe(false);
     }
   });
@@ -117,25 +116,22 @@ describe('validateZaloCommandScope', () => {
   });
 
   it('rejects media message IDs from another conversation before storage access', async () => {
-    const mocked = db();
-    mocked.rpc = vi.fn(mocked.rpc);
-    const result = await validateZaloCommandScope(jobA({ conversation_id: 'conv-1', message_id: 'm-out',
-      payload: { type: 'image', message_ids: ['m-other'], attachments: [{ bucket: 'zalo-media', path: 'acc-A/image.png' }] },
-    }), mocked);
+    const result = await validateZaloCommandScope(jobA({ conversation_id: 'conv-1', message_id: M_OUT,
+      payload: { type: 'image', message_ids: [M_OTHER], attachments: [{ bucket: 'zalo-media', path: 'acc-A/image.png' }] },
+    }), db());
     expect(result.ok).toBe(false);
     expect(result.reason).toMatch(/message_ids ngoài phạm vi/);
-    expect(mocked.rpc).not.toHaveBeenCalled();
   });
 
   it.each(['customer-id-cards', 'document-templates'])('rejects private bucket %s', async bucket => {
-    const result = await validateZaloCommandScope(jobA({ conversation_id: 'conv-1', message_id: 'm-out',
+    const result = await validateZaloCommandScope(jobA({ conversation_id: 'conv-1', message_id: M_OUT,
       payload: { type: 'image', attachments: [{ bucket, path: 'acc-A/x.png' }] },
     }), db());
     expect(result.ok).toBe(false);
   });
 
   it('requires DB ownership for sale images and shared-org table images', async () => {
-    const media = jobA({ conversation_id: 'conv-1', message_id: 'm-out',
+    const media = jobA({ conversation_id: 'conv-1', message_id: M_OUT,
       payload: { type: 'image', attachments: [{ bucket: 'room-sale-images', path: 'actor/photo.png' }] },
     });
     expect((await validateZaloCommandScope(media, db(false))).ok).toBe(false);
@@ -144,11 +140,9 @@ describe('validateZaloCommandScope', () => {
     expect((await validateZaloCommandScope(media, db(true))).ok).toBe(true);
   });
   it('distinguishes unavailable storage ownership evidence from a scope violation', async () => {
-    const mocked = db();
-    mocked.rpc = async () => ({ data: null, error: { message: 'database offline' } });
-    const result = await validateZaloCommandScope(jobA({ conversation_id: 'conv-1', message_id: 'm-out',
+    const result = await validateZaloCommandScope(jobA({ conversation_id: 'conv-1', message_id: M_OUT,
       payload: { type: 'image', attachments: [{ bucket: 'zalo-media', path: 'acc-A/image.png' }] },
-    }), mocked);
+    }), () => ({ error: 'database offline' }));
     expect(result.ok).toBe(false);
     expect(result.reason).toMatch(/^không đọc được/);
   });
