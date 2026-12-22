@@ -3,14 +3,16 @@ import { createElement, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { useSettlementActions } from '@/hooks/useSettlementActions';
 import type { SettlementRow } from '@/lib/contractSettlement';
 import type { PostFinanceExecutionInput } from '@/lib/incomeExpensePostingValidation';
 
 const H = vi.hoisted(() => ({
   cancelPermission: true, ids: [] as string[], writer: vi.fn(), revise: vi.fn(),
-  legacyWriter: vi.fn(), workflowCanonical: true,
+  legacyWriter: vi.fn(), workflowCanonical: true, assign: vi.fn(), reloadSalary: vi.fn(),
 }));
+vi.mock('@/hooks/useCommissionManager', () => ({ assignCommissionManager: H.assign, invalidateAfterCommissionAssign: H.reloadSalary }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: vi.fn() } }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
@@ -64,7 +66,38 @@ beforeEach(() => {
   H.cancelPermission = true; H.ids = []; H.workflowCanonical = true;
   H.writer.mockReset(); H.writer.mockResolvedValue({});
   H.legacyWriter.mockReset(); H.legacyWriter.mockResolvedValue({});
+  H.assign.mockReset(); H.assign.mockResolvedValue({ approval_version: 4 });
+  H.reloadSalary.mockReset(); H.reloadSalary.mockResolvedValue(undefined);
   H.revise.mockReset(); H.revise.mockResolvedValue({ id: 'v', changed: true, approval_version: 4, changed_fields: [] });
+});
+
+describe('duyệt hoa hồng trả qua lương — chuyển trước, duyệt đúng phiên bản vừa chuyển', () => {
+  it.each([[true, 'writer'], [false, 'legacyWriter']] as const)('route canonical=%s', async (canonical, writer) => {
+    H.workflowCanonical = canonical;
+    const { result } = run([row()]);
+    await result.current.approveViaPayroll(row(), 'nv-1');
+    expect(H.assign).toHaveBeenCalledWith(expect.objectContaining({ voucherId: 'v', managerId: 'nv-1', expectedVersion: 3 }));
+    expect(H[writer]).toHaveBeenCalledWith(expect.objectContaining({ expectedApprovalVersion: 4 }));
+    expect(H.reloadSalary).toHaveBeenCalledOnce();
+  });
+  it('chuyển hỏng ⇒ không duyệt, vẫn làm mới bảng lương', async () => {
+    H.assign.mockRejectedValueOnce({ code: '55000', message: 'Lương kỳ 11/2026 đã chốt' });
+    const { result } = run([row()]);
+    await expect(result.current.approveViaPayroll(row(), 'nv-1')).rejects.toMatchObject({ code: '55000' });
+    expect(H.writer).not.toHaveBeenCalled();
+    expect(H.reloadSalary).toHaveBeenCalledOnce();
+  });
+  it('duyệt hỏng sau khi đã chuyển ⇒ nói rõ phiếu đang ở đâu', async () => {
+    H.writer.mockRejectedValueOnce({ code: '42501', message: 'Không có quyền duyệt' });
+    const { result } = run([row()]);
+    await expect(result.current.approveViaPayroll(row(), 'nv-1')).rejects.toThrow(/đã chuyển sang trả qua lương nhưng chưa duyệt xong/);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/đã chuyển sang trả qua lương, chưa duyệt xong/));
+  });
+  it('chưa đủ điều kiện duyệt ⇒ không chuyển', async () => {
+    const { result } = run([row({ validationState: 'error' })]);
+    await expect(result.current.approveViaPayroll(row({ validationState: 'error' }), 'nv-1')).rejects.toThrow();
+    expect(H.assign).not.toHaveBeenCalled();
+  });
 });
 
 describe('useSettlementActions — nguồn bắt buộc và eligibility', () => {

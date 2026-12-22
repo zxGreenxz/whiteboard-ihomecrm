@@ -53,7 +53,9 @@ import { useOrganization } from "@/contexts/OrganizationContext";
 import BankSelect from "@/components/income-expenses/BankSelect";
 import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
 import { QlManagerSelectForBuilding } from "@/components/income-expenses/QlManagerSelect";
-import type { CommissionManagerOption } from '@/hooks/useCommissionManager';
+import { useCommissionManagerOptions, useOrganizationOfBuilding, type CommissionManagerOption } from '@/hooks/useCommissionManager';
+import { CommissionPayRouteField } from '@/components/income-expenses/CommissionPayRouteField';
+import { COMMISSION_PAY_ROUTE_REQUIRED, payrollStaffByName } from '@/lib/commissionPayRoute';
 
 interface CommissionVoucherModalProps {
   open: boolean;
@@ -281,6 +283,7 @@ export function CommissionVoucherModal({
   const [brokerAttachments, setBrokerAttachments] = useState<string[]>([]);
   const [brokerQl, setBrokerQl] = useState(false);
   const [brokerManagerId, setBrokerManagerId] = useState<string>("");
+  const [brokerCashFor, setBrokerCashFor] = useState<string>("");
 
   // Mục 3 — Sale (optional). Sổ quỹ riêng: mặc định theo sổ quỹ chung (mục 1),
   // đổi được độc lập để chi thưởng nóng từ quỹ khác quỹ chi hoa hồng MG.
@@ -294,6 +297,17 @@ export function CommissionVoucherModal({
   const [saleAttachments, setSaleAttachments] = useState<string[]>([]);
   const [saleQl, setSaleQl] = useState(false);
   const [saleManagerId, setSaleManagerId] = useState<string>("");
+  const [saleCashFor, setSaleCashFor] = useState<string>("");
+
+  /**
+   * Gõ tên một nhân viên hưởng lương mà không tích QL ⇒ hỏi trả qua lương hay chi từ sổ quỹ (chủ chốt 22/12/2026):
+   * bảng lương khớp theo tên nên khoản này vẫn vào lương người đó. `…CashFor` = đã chọn "Chi từ sổ quỹ" cho ĐÚNG
+   * người đó; đổi tên sang người khác thì hỏi lại. Chưa tải được danh sách thì không chặn lập phiếu — hộp Duyệt hỏi.
+   */
+  const { data: payrollOrg } = useOrganizationOfBuilding(open ? prefill?.building_id : null);
+  const { data: payrollOptions } = useCommissionManagerOptions(open ? payrollOrg : null);
+  const brokerStaff = brokerQl ? null : payrollStaffByName(payrollOptions, brokerName, brokerRecipient);
+  const saleStaff = saleQl ? null : payrollStaffByName(payrollOptions, saleName, saleRecipient);
 
   /**
    * Sổ quỹ mặc định = sổ CÙNG TÊN với toà nhà, chọn ngay trên danh sách dropdown
@@ -357,6 +371,7 @@ export function CommissionVoucherModal({
     setBrokerAttachments([]);
     setBrokerQl(false);
     setBrokerManagerId("");
+    setBrokerCashFor("");
     setSaleAmount("");
     setSaleName("");
     setSaleAccountNumber("");
@@ -365,6 +380,7 @@ export function CommissionVoucherModal({
     setSaleAttachments([]);
     setSaleQl(false);
     setSaleManagerId("");
+    setSaleCashFor("");
   }, [open, prefill]);
 
   /**
@@ -467,6 +483,14 @@ export function CommissionVoucherModal({
       if(willCreateBroker&&brokerQl&&!brokerManagerId)errors['hh-broker-recipient']='Chọn quản lý nhận hoa hồng.';
       if(willCreateSale&&saleQl&&!saleManagerId)errors['hh-sale-recipient']='Chọn quản lý nhận hoa hồng.';
       setManagerErrors(errors);void focusFirstError(errors,{root:modalRef.current});
+      return;
+    }
+
+    const routeErrors: Record<string, string> = {};
+    if (willCreateBroker && brokerStaff && brokerCashFor !== brokerStaff.staffId) routeErrors['hh-broker-route'] = COMMISSION_PAY_ROUTE_REQUIRED;
+    if (willCreateSale && saleStaff && saleCashFor !== saleStaff.staffId) routeErrors['hh-sale-route'] = COMMISSION_PAY_ROUTE_REQUIRED;
+    if (Object.keys(routeErrors).length) {
+      setManagerErrors(routeErrors); void focusFirstError(routeErrors, { root: modalRef.current });
       return;
     }
 
@@ -842,6 +866,23 @@ export function CommissionVoucherModal({
                     recipient={brokerRecipient}
                     onRecipient={setBrokerRecipient}
                   />
+                  {brokerStaff && (
+                    <CommissionPayRouteField
+                      name="hh-broker-route"
+                      className="col-span-2 md:col-span-3"
+                      staffName={brokerStaff.displayName}
+                      value={brokerCashFor === brokerStaff.staffId ? "CASHBOOK" : null}
+                      error={managerErrors["hh-broker-route"]}
+                      onChange={(route) => {
+                        setManagerErrors((current) => ({ ...current, "hh-broker-route": "" }));
+                        if (route === "CASHBOOK") { setBrokerCashFor(brokerStaff.staffId); return; }
+                        setBrokerCashFor("");
+                        setBrokerQl(true);
+                        setBrokerManagerId(brokerStaff.staffId);
+                        setBrokerRecipient(brokerStaff.displayName);
+                      }}
+                    />
+                  )}
                   {brokerQl && <QlNote />}
                   <div className="space-y-1">
                     <Label className="text-xs">Số tài khoản</Label>
@@ -945,6 +986,23 @@ export function CommissionVoucherModal({
                     recipient={saleRecipient}
                     onRecipient={setSaleRecipient}
                   />
+                  {saleStaff && (
+                    <CommissionPayRouteField
+                      name="hh-sale-route"
+                      className="col-span-2 md:col-span-3"
+                      staffName={saleStaff.displayName}
+                      value={saleCashFor === saleStaff.staffId ? "CASHBOOK" : null}
+                      error={managerErrors["hh-sale-route"]}
+                      onChange={(route) => {
+                        setManagerErrors((current) => ({ ...current, "hh-sale-route": "" }));
+                        if (route === "CASHBOOK") { setSaleCashFor(saleStaff.staffId); return; }
+                        setSaleCashFor("");
+                        setSaleQl(true);
+                        setSaleManagerId(saleStaff.staffId);
+                        setSaleRecipient(saleStaff.displayName);
+                      }}
+                    />
+                  )}
                   {saleQl && <QlNote />}
                   <div className="space-y-1">
                     <Label className="text-xs">Số tài khoản</Label>

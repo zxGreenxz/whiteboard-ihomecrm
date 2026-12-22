@@ -33,9 +33,11 @@ export interface IncomeItem {
   /** Số máy tính (trước sửa tay). */
   computed?: number;
   ovr?: SalAppliedOverride | null;
-  /** Hoa hồng ở sổ thật: phần đã/sẽ chi từ sổ đó — luôn đi kèm, trừ khỏi tiền chuyển. */
+  /** Hoa hồng sổ quỹ thật đã ghi chi — luôn đi kèm, trừ khỏi tiền chuyển. */
   paidElsewhere?: number;
-  /** Phiếu HH chờ duyệt ở sổ thật — có thể gán quản lý để chuyển sang trả qua lương. */
+  /** Hoa hồng còn ở sổ thật chưa chi: là thu nhập nhưng chưa chuyển được cho tới khi chọn cách trả. */
+  unpaidFromBook?: number;
+  /** Phiếu HH ở sổ thật chưa chi (chờ duyệt hoặc đã duyệt) — chuyển sang trả qua lương được. */
   assignVoucherId?: string;
   assignVersion?: number;
   /**
@@ -135,32 +137,37 @@ export function incomeItemsOf(m: SalManager): IncomeItem[] {
     ],
   }));
   // Hoa hồng (migration 20260927155251, phương án A): phiếu ở sổ ảo "Hoa hồng QL chờ trả
-  // lương" trả qua lương; phiếu ở sổ thật là thu nhập nhưng tiền đã/sẽ ra từ sổ đó, nên
-  // luôn đi kèm (không bỏ chọn được) và bị trừ lại ở khung thanh toán.
+  // lương" trả qua lương; phiếu sổ thật ĐÃ GHI CHI là thu nhập nhưng tiền đã ra, nên luôn đi
+  // kèm (không bỏ chọn được) và bị trừ lại ở khung thanh toán. Phiếu sổ thật CHƯA chi (kể cả đã
+  // duyệt) đứng ngoài khung thanh toán cho tới khi chuyển sang trả qua lương hoặc Chi từ sổ.
   m.commissionItems.forEach((c, i) => {
     const key = c.voucherId ? "sale:" + c.voucherId : undefined;
-    const fromBook = (c.paidElsewhere || 0) > 0;
-    const book = c.paidFrom || "sổ quỹ khác";
+    const unpaid = !locked && (c.unpaidFromBook || 0) > 0;
+    const fromBook = (c.paidElsewhere || 0) > 0 || (c.unpaidFromBook || 0) > 0;
+    const book = c.paidFrom || (unpaid ? "quỹ chưa chọn" : "sổ quỹ khác");
     const status = c.approved ? "Đã duyệt (đã tính chi phí tòa)" : "Chờ duyệt — tự duyệt khi chốt lương";
     const chip: IncomeItem["chip"] = locked
       ? { t: "Đã chốt", tone: "success" }
       : !fromBook ? { t: "Trả qua lương", tone: "success" }
-      : c.approved ? { t: "Đã chi từ sổ", tone: "neutral" }
-      : { t: "Chưa gán QL", tone: "warning" };
+      : unpaid ? { t: "Chưa chi", tone: "warning" }
+      : { t: "Đã chi từ sổ", tone: "neutral" };
     const why = !fromBook
       ? (locked ? "Đã chốt cùng bảng lương" : c.approved ? "Đã duyệt · trả qua lương" : "Chờ duyệt · tự duyệt khi chốt, trả qua lương")
-      : c.approved ? `Đã chi từ sổ ${book} — tính thu nhập, không chuyển lại`
-      : `Khi duyệt sẽ chi từ sổ ${book} — bấm để chuyển sang trả qua lương`;
+      : unpaid ? `${c.approved ? "Đã duyệt nhưng" : "Chờ duyệt,"} sổ ${book} chưa chi — chưa chọn trả qua lương hay chi từ sổ`
+      : `Đã chi từ sổ ${book} — tính thu nhập, không chuyển lại`;
     out.push(withOverride({
-      id: "sale:" + (c.voucherId || i), g: "sale", label: c.label, amount: c.amount, payable: true, key, why, chip,
-      paidElsewhere: fromBook ? c.paidElsewhere : 0,
-      assignVoucherId: fromBook && !c.approved && !locked ? c.voucherId : undefined,
+      id: "sale:" + (c.voucherId || i), g: "sale", label: c.label, amount: c.amount, payable: !unpaid, key, why, chip,
+      paidElsewhere: (c.paidElsewhere || 0) + (locked ? c.unpaidFromBook || 0 : 0),
+      unpaidFromBook: unpaid ? c.unpaidFromBook : 0,
+      assignVoucherId: unpaid ? c.voucherId : undefined,
       assignVersion: c.version,
       trace: [
         ["Phiếu Sale nguồn", c.label],
         ["Quản lý nhận", c.assigned ? "Chọn ở ô QL của phiếu" : "Khớp tên người nhận trên phiếu"],
         ["Trạng thái phiếu", status],
-        ["Sổ giữ tiền", fromBook ? `${book} (sổ thật) — tiền ra từ sổ này, lương không chuyển lại` : "Hoa hồng QL chờ trả lương (sổ ảo) — tiền trả qua lương"],
+        ["Sổ giữ tiền", unpaid ? `${book} (sổ thật) — sổ quỹ chưa ghi chi, người nhận chưa có tiền`
+          : fromBook ? `${book} (sổ thật) — tiền ra từ sổ này, lương không chuyển lại` : "Hoa hồng QL chờ trả lương (sổ ảo) — tiền trả qua lương"],
+        ...(unpaid ? [["Cách trả", "Chuyển sang trả qua lương, hoặc Chi phiếu từ sổ quỹ ở trang Thu chi. Chọn xong mới chốt lương được"] as [string, string]] : []),
         ["Chi phí tòa", "Ghi một lần tại phiếu Sale nguồn — trả qua lương không ghi thêm"],
         ["Nguồn chịu tiền", INCOME_GROUP.sale.src],
       ],

@@ -226,6 +226,15 @@ describe('chốt lương — đóng băng phần lợi nhuận (E13) trước kh
     expect(names()).toEqual(['salary_profit_settlement_freeze_v1']);
   });
 
+  it('còn hoa hồng ở sổ quỹ chưa chi ⇒ dừng TRƯỚC khi đóng băng hay gửi chốt, nêu mã phiếu (22/12/2026)', async () => {
+    const unpaid = manager({ id: OTHER, name: 'Nhân viên B', commission: 900_000,
+      commissionItems: [{ label: 'Hoa hồng', code: 'PC-9', amount: 900_000, approved: true, voucherId: 'v9', paidElsewhere: 0, unpaidFromBook: 900_000, paidFrom: 'Sổ A' }] }, null);
+    const error = await mutation(useLockSalaryMonth())({ ownerId: 'owner', periodMonth: PERIOD, managers: [shareholder, unpaid] }).catch((cause: unknown) => cause);
+    expect(error).toMatchObject({ outcome: 'failure' });
+    expect(String((error as Error).message)).toContain('Nhân viên B: PC-9');
+    expect(names()).toEqual([]);
+  });
+
   it('nhánh lùi legacy cũng đi SAU đóng băng', async () => {
     h.rpcMock.mockImplementation(async (name: string, args: Args) => {
       if (name === 'salary_profit_settlement_freeze_v1') return { data: freezeReceipt(args), error: null };

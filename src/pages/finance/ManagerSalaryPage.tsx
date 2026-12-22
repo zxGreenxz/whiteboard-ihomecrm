@@ -477,12 +477,12 @@ export default function ManagerSalaryPage() {
             recurring={data?.extras.recurring ?? []} extrasAvailable={data?.extras.available ?? false} canEdit={canEditAmounts} />
         </QueryRegion>)}
         <Dialog open={!!assignTarget} onOpenChange={open => { if (!open && !assignCommission.isPending) setAssignTarget(null); }}>
-          <DialogContent><DialogHeader><DialogTitle>Gán hoa hồng vào lương</DialogTitle><DialogDescription>Gán phiếu cho {assignTarget?.managerName}. Ghi rõ lý do chuyển khoản hoa hồng này sang trả qua lương.</DialogDescription></DialogHeader>
+          <DialogContent><DialogHeader><DialogTitle>Chuyển hoa hồng sang trả qua lương</DialogTitle><DialogDescription>Phiếu được gán cho {assignTarget?.managerName} và rời sổ quỹ đang giữ: tiền trả qua lương, không Chi từ sổ quỹ nữa. Lợi nhuận tháng không đổi. Ghi rõ lý do.</DialogDescription></DialogHeader>
             <CommissionReasonField id="salary-commission-reason" value={assignReason} onChange={setAssignReason} />
             <DialogFooter><Button variant="outline" onClick={() => setAssignTarget(null)} disabled={assignCommission.isPending}>Đóng</Button>
               <Button disabled={!assignTarget || !isCommissionReasonValid(assignReason) || assignCommission.isPending} onClick={() => {
                 if (assignTarget) assignCommission.mutate({ ...assignTarget, reason: assignReason }, { onSuccess: () => setAssignTarget(null) });
-              }}>Gán quản lý</Button></DialogFooter>
+              }}>Chuyển sang lương</Button></DialogFooter>
           </DialogContent>
         </Dialog>
         {amountEdit && <SalaryAmountEditDialog m={amountEdit.m} line={amountEdit.line} periodMonth={periodMonth} onClose={() => setAmountEdit(null)} />}
