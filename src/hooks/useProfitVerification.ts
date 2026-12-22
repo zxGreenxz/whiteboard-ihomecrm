@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { financialReadNumber } from "@/lib/financialReadValidation";
 import {
   calculateNonKqkdAmounts,
   requireProfitVerificationRpcData,
@@ -115,8 +116,9 @@ export function useProfitVerification(opts: {
         let income = 0;
         let expense = 0;
         for (const row of faRows) {
-          const inc = Number(row.revenue) || 0;
-          const exp = Number(row.expense) || 0;
+          // Số hỏng thì ném lỗi ("chưa tải được"), không thành 0 rồi báo LỆCH oan.
+          const inc = financialReadNumber(row.revenue);
+          const exp = financialReadNumber(row.expense);
           income += inc;
           expense += exp;
           // F35: khoá theo building_id, cộng dồn nếu engine trả nhiều dòng/toà.

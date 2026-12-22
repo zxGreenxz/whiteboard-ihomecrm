@@ -27,6 +27,10 @@ export function useRecordContractCommissionEvent() {
       if (!selectedOrganizationId) throw new Error('Chưa xác định được tổ chức đang xử lý.');
       return recordContractCommissionEvent(selectedOrganizationId, { ...input, requestId: crypto.randomUUID() });
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: [CONTRACT_COMMISSION_FOLLOWUP_KEY] }),
+    // Bảng theo dõi không phát realtime ⇒ làm mới cả phép đối chiếu hoa hồng của Báo cáo Lợi Nhuận.
+    onSettled: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: [CONTRACT_COMMISSION_FOLLOWUP_KEY] }),
+      queryClient.invalidateQueries({ queryKey: ['contract-settlement', 'profit-commission-checks'] }),
+    ]),
   });
 }

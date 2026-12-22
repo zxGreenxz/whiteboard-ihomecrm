@@ -249,8 +249,8 @@ describe("ProfitHubPage legacy permission behavior", () => {
     const html = renderPage();
 
     expect(html).toContain('data-tab="report"');
-    // Có tab báo cáo thì xin danh sách toà ngay; thiếu quyền (ca trên) thì không thêm lệnh nào.
-    expect(harness.buildingsHook).toHaveBeenLastCalledWith({ includeVirtual: true, enabled: true });
+    // Màn mở vào phần của chính cổ đông ⇒ chưa xin danh sách toà của tab báo cáo.
+    expect(harness.buildingsHook).toHaveBeenLastCalledWith({ includeVirtual: true, enabled: false });
     expect(html).toContain('data-tab="my-overview"');
     // Có tab tự xem ⇒ nút tạm ứng nằm trong đó, không thêm tab "Tạm ứng LN".
     expect(html).not.toContain('data-tab="my-advance"');
@@ -259,6 +259,21 @@ describe("ProfitHubPage legacy permission behavior", () => {
       canViewBuildingTotals: true,
       canAdvanceOwn: true,
     });
+  });
+
+  it("sắp mở thẳng tab báo cáo thì xin danh sách toà ngay, kể cả khi hồ sơ cổ đông chưa về", () => {
+    const asked = (extra: Record<string, unknown>, url?: string) => {
+      harness.permissionHook.mockReturnValue({ data: { reports_finance: { profit_distribution: true },
+        shareholder_profit: { view_building_totals: true, ...extra } }, isLoading: false });
+      renderPage(url);
+      return (harness.buildingsHook.mock.lastCall?.[0] as { enabled: boolean }).enabled;
+    };
+    expect(asked({})).toBe(true); // không phải cổ đông: báo cáo là tab đầu
+    harness.shareholderHook.mockReturnValue({ data: undefined, isLoading: true });
+    expect(asked({})).toBe(false); // chưa biết có mở vào phần của mình không
+    expect(asked({ distribute: true })).toBe(true);
+    expect(asked({}, "/reports/finance/profit-distribution?tab=report")).toBe(true);
+    expect(asked({ distribute: true }, "/reports/finance/profit-distribution?tab=config")).toBe(false);
   });
 
   it("Đợt 2: advance-only shareholder (no report page) sees ONLY the Tạm ứng LN tab and is not a manager", () => {
