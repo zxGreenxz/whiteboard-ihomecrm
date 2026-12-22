@@ -11,6 +11,7 @@ import { useDashboardStats } from '@/hooks/useDashboard';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canShowSurface } from '@/lib/superAdminSurface';
 import { useIsSuperAdmin } from '@/hooks/useIsAdmin';
+import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
 import { LAUNCHER_SECTIONS, type LauncherTile } from './launcherTiles';
 import InstallHint from '@/components/pwa/InstallHint';
 import { usePrefetchHeavyPages } from '@/hooks/usePrefetchHeavyPages';
@@ -88,6 +89,7 @@ const HomeLauncher = () => {
   const { data: perms, isLoading: permsLoading, isError: permsError } = useMyPermissions();
   const [animateIn] = useState(() => !enteredOnce());
   const superAdmin = useIsSuperAdmin();
+  const companyOwner = useIsCompanyOwner();
   // Chuông chỉ hiện khi vào được /notifications (route bọc RequirePermission
   // notifications.view — thiếu quyền thì bấm vào bị đá ngược về chính trang này).
   const xemThongBao = !permsLoading && canUse(perms, 'notifications', 'view');
@@ -133,7 +135,9 @@ const HomeLauncher = () => {
   const name = profile?.full_name || user?.email || 'Bạn';
 
   // Ô chỉ hiện khi có quyền XEM tương ứng (khớp đúng route guard). Section rỗng → ẩn.
-  const canShow = (t: LauncherTile) => canShowSurface(t, perms, !superAdmin.isError && !superAdmin.isLoading && !superAdmin.isPending && superAdmin.data === true);
+  const canShow = (t: LauncherTile) => t.requiresCompanyOwnerOrSuperAdmin
+    ? superAdmin.data === true || companyOwner.data === true
+    : canShowSurface(t, perms, !superAdmin.isError && !superAdmin.isLoading && !superAdmin.isPending && superAdmin.data === true);
   const sections = LAUNCHER_SECTIONS
     .map((s) => ({ ...s, items: s.items.filter(canShow) }))
     .filter((s) => s.items.length > 0);
