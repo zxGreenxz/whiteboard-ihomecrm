@@ -60,7 +60,6 @@ const reversalSql = readFileSync(
 const rolloutScripts = [
   "scripts/validate-accounting-migrations.mjs",
   "scripts/audit-accounting-rollout.mjs",
-  "scripts/test-accounting-chain.mjs",
 ].map((path) => ({ path, source: readFileSync(path, "utf8") }));
 
 function functionBody(signature: string): string {

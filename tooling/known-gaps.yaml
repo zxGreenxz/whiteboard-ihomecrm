@@ -38,17 +38,3 @@ gaps:
       residence_registrations có procedure_code TAMTRU_06, temp_resident_from/to NULL, hiện
       "Đã huỷ tạm trú" trong chi tiết khách và không lẫn vào lịch sử đăng ký. Đính mã hồ sơ
       và SUBM_ID làm bằng chứng; sai ở đâu thì sửa trước khi đóng.
-  - id: test-accounting-chain-kich-ban-chi-loi-nhuan-cu
-    where: scripts/test-accounting-chain.mjs
-    expires_at: 2027-03-31
-    why: >
-      Script chạy tay (không nằm trong package.json hay CI) áp lại chuỗi migration kế toán cũ rồi chạy
-      kịch bản trong giao dịch ROLLBACK. Thử 22/12/2026 trên TEST: dừng ngay ở migration đầu tiên,
-      "Missing accounting rollout prerequisite function public.create_invoice_v1(…)", vì schema đã đổi chữ
-      ký hàm. Vậy script không còn chạy được ở đâu, và phần sửa ngày 15/11 cho đường chi lợi nhuận cũ
-      không thể kiểm. Không ai mất phép kiểm: từng migration đã có test PGlite riêng trong CI. Script còn
-      nối thẳng tới project production nên không được chạy thử như đang có.
-    exit_condition: >
-      Chủ dự án đồng ý bỏ script: xoá file, dòng của nó trong tooling/management-api-writers.json và các
-      đoạn trong accountingHistoryResolutionMigration.test.ts, terminationNonCashPaymentMigration.test.ts
-      đang đọc nội dung script.
