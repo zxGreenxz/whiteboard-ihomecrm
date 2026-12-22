@@ -545,7 +545,7 @@ const SCHEMA_SALARY_MANAGER = z.object({
     .nonnegative()
     .optional()
     .describe(
-      'Thực nhận = tổng thu nhập − đã ứng − tiền phòng − hoa hồng đã/sẽ chi từ sổ quỹ THẬT (phiếu không nằm ở sổ ảo "Hoa hồng QL chờ trả lương")',
+      'Thực nhận = tổng thu nhập − đã ứng − tiền phòng − hoa hồng sổ quỹ THẬT đã ghi chi. Phiếu ở sổ thật mà chưa chi thì chưa chốt được: chuyển sang trả qua lương hoặc Chi trước',
     ),
   paid: z.number().nonnegative().optional(),
   commission_voucher_ids: z

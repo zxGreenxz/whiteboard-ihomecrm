@@ -76,7 +76,7 @@
     },
     {
       "path": "src/copilot/plan/actionCatalog.ts",
-      "sha256": "236cb4cb7717a88907a035eadcabdb99196a895f67f189496984be62666e0a53"
+      "sha256": "925870a80abeb35b14829546cd14a59ff9a26b40b6c106ba2cdb567a5f5898bb"
     },
     {
       "path": "src/copilot/plan/planClient.ts",

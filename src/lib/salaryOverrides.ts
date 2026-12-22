@@ -133,7 +133,8 @@ export function applySalaryExtras(
   const commissionItems: SalCommissionItem[] = m.commissionItems.map((c) => {
     if (!c.voucherId) return c;
     const amount = take("sale:" + c.voucherId, c.amount);
-    return c.paidElsewhere ? { ...c, amount, paidElsewhere: amount } : { ...c, amount };
+    if (c.paidElsewhere) return { ...c, amount, paidElsewhere: amount };
+    return c.unpaidFromBook ? { ...c, amount, unpaidFromBook: amount } : { ...c, amount };
   });
   const investmentBy: SalInvestBy[] = investmentByBuilding(m.investmentBy).map((a) => ({ ...a, amount: take("dh:" + a.b, a.amount) }));
 

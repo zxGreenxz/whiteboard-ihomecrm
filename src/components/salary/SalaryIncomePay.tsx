@@ -7,7 +7,7 @@ import { useSalaryFormFeedback } from "./useSalaryFormFeedback";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { todayISO } from "@/lib/collect";
-import type { SalAdjustment, SalAdvanceItem, SalManager } from "@/lib/managerSalary";
+import { salaryRemainOf, type SalAdjustment, type SalAdvanceItem, type SalManager } from "@/lib/managerSalary";
 import { profitDeductionsOf, profitOffsetFor, salaryProfitPayoutBlock, type SalaryPayoutChoice } from "@/lib/salaryProfit";
 import type { EditableLine } from "./SalaryAmountEditDialog";
 import { INCOME_GROUP as GROUP, incomeItemsOf as itemsOf, type IncomeGroupKey as GroupKey, type IncomeItem as Item } from "./salaryIncomeItems";
@@ -36,7 +36,7 @@ interface Props {
   canEditAmounts: boolean;
   onEditAmount: (m: SalManager, line: EditableLine) => void;
   /**
-   * Gán phiếu hoa hồng (chờ duyệt, ở sổ thật) cho chính người này → chuyển sang sổ ảo
+   * Gán phiếu hoa hồng (ở sổ thật, chưa chi — chờ duyệt hoặc đã duyệt) cho chính người này → chuyển sang sổ ảo
    * "Hoa hồng QL chờ trả lương", tiền trả qua lương (assign_commission_manager_v1).
    * Không truyền = không hiện nút. Server tự kiểm quyền sửa phiếu.
    */
@@ -69,7 +69,7 @@ export default function SalaryIncomePay(props: Props) {
         {managers.map((x) => {
           const a = x.id === m.id;
           const inReq = pendingOf(x.id).reduce((s, q) => s + q.amount, 0);
-          const left = Math.max(0, (x.calc?.takehome ?? 0) - x.paid - inReq);
+          const left = Math.max(0, salaryRemainOf(x) - inReq);
           return (
             <button key={x.id} onClick={() => onSelect(x.id)}
               style={{ display: "flex", alignItems: "center", gap: 11, width: "100%", textAlign: "left", border: 0, borderBottom: "1px solid hsl(var(--border) / .6)", background: a ? "hsl(var(--primary) / .08)" : "hsl(var(--card))", padding: "12px 16px", boxShadow: a ? "inset 3px 0 0 hsl(var(--primary))" : "none", cursor: "pointer" }}>
@@ -139,12 +139,15 @@ function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, justPaid
   const serverInvestment = m.profit?.investmentMonth ?? null;
   const investmentDrift = !lockedPay && m.investmentLocked && serverInvestment !== null && Math.abs(m.investment - serverInvestment) >= 0.005
     ? serverInvestment : null;
-  // Hoa hồng đã/sẽ chi từ sổ thật. Kỳ chốt: suy từ số đóng băng (gross − ứng − phòng −
+  // Hoa hồng sổ thật đã ghi chi. Kỳ chốt: suy từ số đóng băng (gross − ứng − phòng −
   // thực nhận) để các dòng luôn cộng khớp, kể cả kỳ chốt trước khi có tách này (= 0).
   const paidOut = lockedPay && m.calc
     ? Math.max(0, m.calc.gross - advance - m.roomRent - m.calc.takehome)
     : chosen.reduce((s, i) => s + (i.paidElsewhere ?? 0), 0);
-  // Chọn đủ mọi khoản ⇒ tiền chuyển = thực nhận − đã trả, đúng số của bảng lương cũ.
+  // Hoa hồng còn ở sổ thật chưa chi: không nằm trong tiền chuyển (tiền vẫn có thể ra từ sổ đó).
+  const unpaid = items.filter((i) => (i.unpaidFromBook ?? 0) > 0);
+  const unpaidSum = unpaid.reduce((s, i) => s + (i.unpaidFromBook ?? 0), 0);
+  // Chọn đủ mọi khoản ⇒ tiền chuyển = salaryRemainOf (thực nhận − đã trả − hoa hồng chưa chi).
   const cash = lockedPay && m.calc
     ? Math.max(0, m.calc.takehome - m.paid)
     : Math.max(0, totalOb - advance - m.roomRent - paidOut - m.paid);
@@ -243,6 +246,11 @@ function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, justPaid
           {paidOut > 0 && <Row k="Hoa hồng chi từ sổ thật (không chuyển lại)" v={"−" + salFmt(paidOut)} fg="hsl(var(--status-danger-fg))" />}
           {m.paid > 0 && <Row k="Đã trả trước đó" v={"−" + salFmt(m.paid)} fg="hsl(var(--status-danger-fg))" />}
         </div>
+        {unpaidSum > 0 && (
+          <div role="note" data-testid="salary-unpaid-commission" style={{ fontSize: 12, borderRadius: 8, padding: "10px 12px", background: "hsl(var(--status-warning-bg))", color: "hsl(var(--status-warning-fg))" }}>
+            <b>Còn {salFmt(unpaidSum)} hoa hồng chưa chi</b> ({unpaid.length} phiếu) — chưa nằm trong tiền thực chuyển. Bấm tên khoản để chuyển sang trả qua lương, hoặc Chi phiếu từ sổ quỹ ở trang Thu chi.
+          </div>
+        )}
         <SalaryRentNotice manager={m} />
         <div {...feedback.field("amount")} tabIndex={-1} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderTop: "2px solid hsl(var(--border))", paddingTop: 10 }}>
           <span style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".04em", color: "hsl(var(--primary))" }}>Tiền thực chuyển</span>

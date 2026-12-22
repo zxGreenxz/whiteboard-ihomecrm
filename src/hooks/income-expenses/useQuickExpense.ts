@@ -13,6 +13,9 @@ import { quickExpenseAttachmentKeys, runQuickExpenseQueue } from '@/lib/quickExp
 import { loadIncomeExpenseDetail, withDetailReadDeadline } from './detailRead';
 import { createQuickExpenseBatchEvidenceSession, useApproveAndPostIncomeExpenseV2, useCustodianCashbooksV2, useInvalidateMoney } from './financeV2Mutations';
 import { incomeExpensesListQuery } from './queries';
+import { useCommissionManagerOptions } from '@/hooks/useCommissionManager';
+import { commissionNeedsPayRoute } from '@/lib/commissionPayRoute';
+import { readSalarySourceParts } from '@/lib/rentSupportSalary';
 import type { IncomeExpenseBatchSummary, IncomeExpenseFilters, IncomeExpenseWithRelations } from './types';
 
 const rejectQuickExpense = (message: string) => new FinancialWorkflowError(message, 'failure', []);
@@ -23,6 +26,7 @@ export function useQuickExpense(scopeKey: string, readReady = true) {
   const permissions = useMyPermissions();
   const routes = useFinanceV2Routes();
   const books = useCustodianCashbooksV2(!!selectedOrganizationId);
+  const payrollStaff = useCommissionManagerOptions(selectedOrganizationId);
   const writer = useApproveAndPostIncomeExpenseV2({ deferFeedback: true });
   const invalidate = useInvalidateMoney();
   const scope = JSON.stringify([selectedOrganizationId, user?.id, scopeKey]);
@@ -61,7 +65,7 @@ export function useQuickExpense(scopeKey: string, readReady = true) {
   }, []);
   const ctx: QuickExpenseContext = {
     organizationId: selectedOrganizationId, permissions: permissions.data,
-    routes: routes.getOrg(selectedOrganizationId), cashbookIds: new Set(books.data?.map(b => b.id)),
+    routes: routes.getOrg(selectedOrganizationId), cashbookIds: new Set(books.data?.map(b => b.id)), payrollStaff: payrollStaff.data,
     ready: readReady && !!user?.id && permissions.isSuccess && !permissions.isFetching && routes.isSuccess && !routes.isFetching && books.isSuccess && !books.isFetching,
   };
   const reason = (v: IncomeExpenseWithRelations) => blocked.current.has(`${v.organization_id}:${v.id}`)
@@ -165,6 +169,10 @@ export function useQuickExpense(scopeKey: string, readReady = true) {
             if (!fresh || !sameQuickExpenseSnapshot(target, fresh)) throw rejectQuickExpense('Phiếu vừa thay đổi. Tải lại và kiểm tra trước khi chọn lại.');
             const invalid = quickExpenseReason(fresh, freshCtx);
             if (invalid) throw rejectQuickExpense(invalid);
+            // Phiếu có hỗ trợ tiền nhà: người hưởng nằm ở nguồn đã xác nhận, tên trên phiếu có thể khác.
+            if (commissionNeedsPayRoute(fresh) && (await withDetailReadDeadline(readSalarySourceParts([fresh.id]))).has(fresh.id)) {
+              throw rejectQuickExpense('Hoa hồng có hỗ trợ tiền nhà: mở phiếu, bấm Duyệt để kiểm người nhận và cách trả.');
+            }
             if (stopped || !mounted.current || executionGeneration.current !== startedGeneration) throw rejectQuickExpense('Chưa gửi lệnh chi: đợt đã dừng hoặc tài khoản/công ty đã thay đổi.');
             const evidence = await prepareEvidence(fresh);
             if (evidence.skipped.length || !evidence.evidenceIds.length) throw rejectQuickExpense('Chưa dùng được toàn bộ ảnh/chứng từ đã lưu. Hãy kiểm tra chứng từ của phiếu.');

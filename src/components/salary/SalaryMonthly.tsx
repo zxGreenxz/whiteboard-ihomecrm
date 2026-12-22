@@ -9,7 +9,7 @@ import { salFmt, salShort } from "./salaryFormat";
 import { ClickNum, Popover, Menu, Modal, Ring, useCountUp } from "./salaryCommon";
 import { BonusPop, InvestmentPop, CommissionPop, AdvancePop, RoomRentPop } from "./salaryPopovers";
 import { SalChartModal } from "./salaryChart";
-import type { SalManager, SalAdjustment } from "@/lib/managerSalary";
+import { salaryRemainOf, type SalManager, type SalAdjustment } from "@/lib/managerSalary";
 import type { SalaryPayoutChoice } from "@/lib/salaryProfit";
 
 const I = SAL_ICONS;
@@ -85,7 +85,7 @@ export function PayoutDialog({ m, accounts, period, onClose, onSave }: {
   onClose: () => void; onSave: (amount: number, accountId: string, voucherDate: string, note: string) => Promise<unknown> | void;
 }) {
   const feedback = useSalaryFormFeedback("lập phiếu chi lương");
-  const remain = (m.calc?.takehome ?? 0) - m.paid;
+  const remain = salaryRemainOf(m);
   const [amount, setAmount] = useState(String(Math.max(remain, 0)));
   const [acc, setAcc] = useState(accounts[0]?.id || "");
   const [date, setDate] = useState(today());
@@ -126,7 +126,7 @@ export function BulkPayoutDialog({ managers, accounts, period, onClose, onSave }
   onClose: () => void; onSave: (rows: { staffId: string; staffName: string; amount: number }[], accountId: string) => Promise<unknown> | void;
 }) {
   const feedback = useSalaryFormFeedback("lập phiếu chi lương");
-  const rows = managers.map((m) => ({ m, remain: (m.calc?.takehome ?? 0) - m.paid })).filter((r) => r.remain > 0);
+  const rows = managers.map((m) => ({ m, remain: salaryRemainOf(m) })).filter((r) => r.remain > 0);
   const total = rows.reduce((s, r) => s + r.remain, 0);
   const [acc, setAcc] = useState(accounts[0]?.id || "");
   return (

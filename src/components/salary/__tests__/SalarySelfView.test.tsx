@@ -102,3 +102,9 @@ it("thu nhập đồng hành chỉ hiển thị, không bấm; tòa lỗ hiện 
   expect(within(dh).queryAllByRole("button")).toHaveLength(0);
   expect(dh.textContent).toContain("−200.000");
 });
+
+it("hoa hồng đã duyệt chưa chi: nói rõ là chưa chi, không ghi đã chi từ sổ quỹ", () => {
+  view(mgr({ commission: 700_000, commissionItems: [{ label: "HH phòng mẫu", amount: 700_000, approved: true, unpaidFromBook: 700_000, paidFrom: "Sổ B" }] }));
+  expect(document.body.textContent).toContain("Gồm 700.000₫ hoa hồng chưa chi");
+  expect(document.body.textContent).not.toContain("Hoa hồng đã chi từ sổ quỹ");
+});

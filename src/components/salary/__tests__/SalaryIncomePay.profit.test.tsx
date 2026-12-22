@@ -147,3 +147,45 @@ it("kỳ đã chốt thiếu hóa đơn không mô tả nhầm thành mức cấ
   view(manager(null, {status: "LOCKED", roomRent: 500_000, roomRentInvoice: null}));
   expect(screen.getByText(/giữ khoản trừ đã chốt/)).toBeTruthy();
 });
+
+describe("hoa hồng còn ở sổ quỹ mà chưa chi (chủ chốt 22/12/2026)", () => {
+  const hh = (item: object) => manager(null, {
+    investment: 0, investmentBy: [], commission: 700_000,
+    commissionItems: [{ label: "HH phòng mẫu", amount: 700_000, approved: true, voucherId: "v-1", paidFrom: "Sổ B", ...item }],
+  });
+
+  it("đã duyệt chưa chi: không trừ như đã chi, không cho vào tiền chuyển, nói rõ còn thiếu", async () => {
+    const m = hh({ unpaidFromBook: 700_000 });
+    const onPayout = view(m);
+    expect(m.calc!.takehome).toBe(5_000_000 + 700_000 - 500_000);
+    expect(screen.getByTestId("salary-unpaid-commission").textContent).toContain("700.000");
+    expect(document.body.textContent).not.toContain("Hoa hồng chi từ sổ thật");
+    fireEvent.click(payButton());
+    await waitFor(() => expect(onPayout).toHaveBeenCalled());
+    expect((onPayout.mock.calls[0] as unknown[])[2]).toBe(5_000_000 - 500_000);
+  });
+
+  it("sổ quỹ đã ghi chi: trừ khỏi tiền chuyển như trước, không còn lời nhắc", () => {
+    const m = hh({ paidElsewhere: 700_000 });
+    view(m);
+    expect(m.calc!.takehome).toBe(5_000_000 - 500_000);
+    expect(screen.queryByTestId("salary-unpaid-commission")).toBeNull();
+    expect(document.body.textContent).toContain("Hoa hồng chi từ sổ thật");
+  });
+
+  it("đã chuyển sang trả qua lương: nằm trong tiền chuyển", async () => {
+    const onPayout = view(hh({ paidFrom: null }));
+    expect(screen.queryByTestId("salary-unpaid-commission")).toBeNull();
+    fireEvent.click(payButton());
+    await waitFor(() => expect(onPayout).toHaveBeenCalled());
+    expect((onPayout.mock.calls[0] as unknown[])[2]).toBe(5_000_000 + 700_000 - 500_000);
+  });
+
+  it("kỳ đã chốt giữ số đóng băng: phiếu sổ thật vẫn hiện là đã chi", () => {
+    view(hh({ unpaidFromBook: 700_000 }));
+    cleanup();
+    const m = { ...hh({ unpaidFromBook: 700_000 }), status: "LOCKED" as const };
+    view(m);
+    expect(screen.queryByTestId("salary-unpaid-commission")).toBeNull();
+  });
+});

@@ -25,6 +25,8 @@ const KHOA_NGAY = 'supabase/migrations/20260925073251_khoa_thang_loi_nhuan_tuyet
 // Định nghĩa SỐNG của trigger phiếu từ 16/11/2026 (thêm ngoại lệ ghi sổ / thêm ảnh cho phiếu đã duyệt
 // chờ ghi sổ). Áp tiếp sau hai lượt của file khoá kỳ để các ca hành vi đo thân đang chạy.
 const CHI_QUA_KHOA = 'supabase/migrations/20261116090142_chi_phieu_da_duyet_qua_khoa_thang_ln.sql';
+// Từ 22/12/2026 thêm cửa chuyển hoa hồng sang trả qua lương; áp sau cùng.
+const THAN_SONG = 'supabase/migrations/20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong.sql';
 const PROD_MD5 = '877f88c3b7371acb6633ce5f091e85d4';
 const PROD_MD5_CUA_CHOT = 'a388bdb80d2ff6a213c4e2866f7e49fa';
 const MIG_DIR = join(process.cwd(), 'supabase', 'migrations');
@@ -327,6 +329,7 @@ beforeAll(async () => {
   // Từ đây trigger phiếu chạy thân SỐNG (20261116090142): mọi ca hành vi bên dưới đo thân đó.
   await chay(readFileSync(CHI_QUA_KHOA, 'utf8'));
   await chay(readFileSync(CHI_QUA_KHOA, 'utf8'));
+  await chay(sliceFunction(THAN_SONG, 'CREATE OR REPLACE FUNCTION public.income_expenses_check_profit_lock()', '$function$;'));
 }, 120_000);
 afterAll(() => db.close());
 
