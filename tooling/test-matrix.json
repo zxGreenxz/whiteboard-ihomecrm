@@ -389,9 +389,10 @@
     },
     {
       "id": "accounting-chain-embedded-db",
-      "$comment": "Test kế toán chạy thật dựng database nhúng từ baseline, bằng hàm chọn file và tách câu của hai script này.",
+      "$comment": "Phần dựng database nhúng của test kế toán chạy thật. File trong supabase/baseline cũng nuôi test này nhưng để ngoài luật: chưa có luật thì CI chạy toàn bộ.",
       "sourcePaths": [
-        "supabase/baseline/**",
+        "src/lib/__tests__/fixtures/accountingChainDb.ts",
+        "src/lib/__tests__/fixtures/accounting-chain-skipped-statements.json",
         "scripts/dien-tap-forward-lane.mjs",
         "scripts/network-center-function-bodies.mjs"
       ],

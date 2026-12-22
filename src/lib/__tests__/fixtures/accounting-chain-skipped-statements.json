@@ -1,0 +1,124 @@
+{
+  "20260808050000_gd7_don_tham_chieu_cheo.sql": [
+    "DO Công ty thật có 0 loại việc tên \"sửa\" (cần đúng 1) — không trỏ lại an toàn được. DỪNG."
+  ],
+  "20260808080000_xoa_hai_to_chuc_test_demo.sql": [
+    "LOCK LOCK TABLE can only be used in transaction blocks",
+    "DO Chỉ xoá được 0 dòng — quá ít so với 165.548 đo được lúc diễn tập. Có thứ đã chặn mà không"
+  ],
+  "20260808090000_don_profiles_ma_va_rao_ba_bang_mien_tru.sql": [
+    "DO Đo được 0 dòng profiles sai nhãn, kỳ vọng 7. Dữ liệu đã đổi — đo lại trước khi chạy. DỪNG.",
+    "DO Không tìm được người dùng thường nào để nghiệm thu. DỪNG."
+  ],
+  "20260808100000_bo_sdt_khoi_payload_cong_khai.sql": [
+    "DO Không payload nào có full_name — phép nghiệm thu đang MÙ chứ không phải sạch. DỪNG."
+  ],
+  "20260808130000_gdr_rate_limit_ma_cong_khai.sql": [
+    "DO Không có hợp đồng sống nào để nghiệm thu. DỪNG."
+  ],
+  "20260808140000_gdr_tra_ve_429_thay_vi_500.sql": [
+    "DO IP khác không tra được mã đúng — limiter đang chặn nhầm cả hệ thống. DỪNG."
+  ],
+  "20260809010000_ai_toan_he_go_nhan_sai_va_rao.sql": [
+    "DO relation \"_nt\" already exists"
+  ],
+  "20260809020000_dong_nhanh_null_org_va_so_khai_toan_he.sql": [
+    "DO Guard append-only của invoice_audit_log KHÔNG chặn UPDATE sau khi khôi phục. DỪNG."
+  ],
+  "20260809030000_gd9_rpc_to_chuc_cua_toi.sql": [
+    "DO Không có người dùng thường nào để nghiệm thu. DỪNG."
+  ],
+  "20260809040000_chat_org_bat_buoc_va_rao_het_mien_tru.sql": [
+    "DO Không có người dùng thường nào để nghiệm thu. DỪNG."
+  ],
+  "20260811030000_vai_chu_cong_ty_va_tach_khoi_super_admin.sql": [
+    "DO Chưa có tài khoản",
+    "DO relation \"_nt\" already exists"
+  ],
+  "20260811040000_dung_lai_cong_ty_demo.sql": [
+    "DO Không còn tài khoản",
+    "DO relation \"_nt\" already exists"
+  ],
+  "20260811050000_demo_bo_loai_thu_chi.sql": [
+    "DO Không có tài khoản chủ Demo. DỪNG.",
+    "DO relation \"_nt\" already exists"
+  ],
+  "20260812010000_demo_ma_tran_du_lieu_day_du.sql": [
+    "DO relation \"_truoc\" does not exist",
+    "INSERT relation \"_ngoaile_truoc\" does not exist",
+    "DO Không thấy DEMO Toà A/B — file này nối tiếp 20260811040000. DỪNG."
+  ],
+  "20260812020000_demo_hai_quan_ly_dung_vai.sql": [
+    "DO relation \"_truoc\" does not exist",
+    "DO Chưa có tài khoản"
+  ],
+  "20260813020000_network_center_cap_lai_slot_mikrotik.sql": [
+    "DO To chuc DEMO chi co 0 toa co router MikroTik hoat dong, ma tran cach ly can it nhat 2 —"
+  ],
+  "20260813100000_zalo_khu_rieng_theo_cong_ty.sql": [
+    "DO Không có người dùng org DEMO để nghiệm thu. DỪNG."
+  ],
+  "20260813110000_zalo_gui_media_va_idempotency.sql": [
+    "DO Không có người dùng org DEMO. DỪNG."
+  ],
+  "20260813130000_zalo_gan_hoi_thoai_crm.sql": [
+    "DO Không có người dùng org DEMO. DỪNG."
+  ],
+  "20260814004500_network_center_cap_lai_slot_mikrotik_tai_lap_duoc.sql": [
+    "DO To chuc DEMO chi co 0 toa co router MikroTik hoat dong, ma tran cach ly can it nhat 2 —"
+  ],
+  "20260814032500_copilot_superadmin_organization_directory.sql": [
+    "DO Không có người dùng thường nào để nghiệm thu. DỪNG."
+  ],
+  "20260823140000_network_center_cap_slot_950nk.sql": [
+    "DO Toa 950NK van khong co slot MikroTik hoat dong (dem duoc 0) — kiem lai"
+  ],
+  "20260826010000_network_center_cap_slot_950nk_tai_lap_duoc.sql": [
+    "DO Toa 950NK van khong co slot MikroTik hoat dong (dem duoc 0) — kiem lai"
+  ],
+  "20260827120000_building_fee_accounts_org_scope.sql": [
+    "DO Smoke: không tìm được toà nhà có org để thử"
+  ],
+  "20260829070000_restore_demo_organization_metadata.sql": [
+    "DO canonical DEMO organization identity is missing"
+  ],
+  "20260830165629_giam_poll_network_center_va_don_log_cron.sql": [
+    "DO relation \"cron.job\" does not exist"
+  ],
+  "20260831160000_chu_cong_ty_vao_vai_tenant_owner.sql": [
+    "DO Org aaaa0000-0000-4000-8000-000000000001 có 0 vai TENANT_OWNER ACTIVE (kỳ vọng 1). DỪNG —"
+  ],
+  "20260902091449_public_room_events_budget_va_retention.sql": [
+    "SELECT schema \"cron\" does not exist",
+    "DO relation \"cron.job\" does not exist"
+  ],
+  "20260923162145_don_tan_du_org_test_cu_va_dong_mo_coi.sql": [
+    "DO Không thấy org THẬT aaaa — sai database? DỪNG.",
+    "TRUNCATE relation \"dm_xoa\" does not exist",
+    "TRUNCATE relation \"dm_dong\" does not exist",
+    "TRUNCATE relation \"dm_trigger\" does not exist",
+    "DO Không ở chế độ replica (chạy ngoài transaction?). DỪNG.",
+    "DO Không ở chế độ replica. DỪNG.",
+    "DO relation \"dm_trigger\" does not exist",
+    "DO relation \"dm_dong\" does not exist",
+    "DO relation \"cron.job\" does not exist",
+    "SELECT relation \"dm_xoa\" does not exist"
+  ],
+  "20260923163531_go_co_che_clone_org_va_tai_khoan_test_cu.sql": [
+    "DO relation \"cron.job\" does not exist"
+  ],
+  "20260926160000_noi_writer_vao_bo_may_chi.sql": [
+    "DO ACL writer bị nới sau khi thay thân hàm"
+  ],
+  "20260928042301_lifecycle_reminder_cron.sql": [
+    "CREATE extension \"pg_cron\" is not available",
+    "CREATE extension \"pg_net\" is not available",
+    "DO relation \"vault.decrypted_secrets\" does not exist"
+  ],
+  "20261021171251_nhac_viec_server_lifecycle_v1.sql": [
+    "DO nhac_viec_server_lifecycle_v1: cần công thức nợ chung"
+  ],
+  "20261218163344_hom_nay_ai_va_phan_cong_zalo.sql": [
+    "DO schema \"cron\" does not exist"
+  ]
+}
