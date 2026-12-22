@@ -16,7 +16,7 @@ status: published
 
 Đây là màn hình trung tâm của nhân viên trên điện thoại, tiêu đề **Ngày hôm nay của tôi**: gom việc cần làm trong ngày, chốt **ngày công** bằng một phiên kiểm tra nhà đạt chuẩn, gợi ý toà nên ghé và cho bạn theo dõi chuyên cần tích luỹ trong tháng. Mở đầu ca để biết hôm nay nên ghé toà nào, cuối ngày mở lại để chắc chắn đã có ngày công.
 
-Trên màn hình chính điện thoại, màn này là ô **Hôm nay** (nhóm **Vận hành**). Ô **Việc của tôi** đứng cạnh là danh sách việc cá nhân lưu trên máy — xem [Việc của tôi (việc cá nhân)](/02-theo-doi-nhanh/viec-ca-nhan/). Trên máy tính, menu không có mục cho màn này; mở thẳng `/my-day`. Mọi số tiền hiển thị là **TẠM TÍNH** — chốt khi khoá sổ cuối tháng.
+Trên màn hình chính điện thoại, màn này là ô **Hôm nay** (nhóm **Vận hành**). Ô **Việc của tôi** đứng cạnh là danh sách việc cá nhân lưu trên máy — xem [Việc của tôi (việc cá nhân)](/02-theo-doi-nhanh/viec-ca-nhan/). Trên máy tính, ấn **Hôm nay** trong nhóm **THEO DÕI NHANH** ở thanh bên trái. Mọi số tiền hiển thị là **TẠM TÍNH** — chốt khi khoá sổ cuối tháng.
 
 ::: info Điều kiện tiên quyết
 - Route `/my-day` chỉ yêu cầu đăng nhập, không có route capability riêng; dữ liệu vẫn giới hạn theo chính bạn và các toà được giao.
@@ -63,6 +63,7 @@ Nếu điện thoại không bắt được vị trí dù đã ra chỗ thoáng,
 | **Xếp tuyến** | Sắp thứ tự ghé các toà, tối ưu theo vị trí và mở Google Maps theo chặng. |
 | **Tất cả →** | Mở trang **Công việc** để xem toàn bộ việc được giao. |
 | **Tôi đã hiểu** | Xác nhận đã đọc tóm tắt cách tính lương mới (hiện một lần). |
+| **Cài đặt** => **Việc của quản lý** | Chỉ chủ công ty và super admin thấy. Mở màn **Cả đội**: công, KPI và việc của từng quản lý. Dùng được trên cả máy tính và điện thoại. |
 
 ## Tình huống & lỗi thường gặp
 
