@@ -4,7 +4,8 @@
 // Bốn hàm được đo ở HAI trạng thái: thân production trước khi vá (dựng lại bằng cách bỏ đúng phần migration thêm vào, md5
 // phải bằng production) và thân sau khi áp chính file migration. Hàm phụ có khoá hoặc quyết định khoá đều là thân thật lấy
 // từ repo; bảng bị ghi lấy từ baseline. Thay bằng hàm giả: kỳ khoá sổ, chế độ kế toán, nhật ký phiếu, hoa hồng — không hàm
-// nào trong số đó khoá dòng công ty hay sổ quỹ. Mọi id là GIẢ.
+// nào trong số đó khoá dòng công ty hay sổ quỹ. Mọi id là GIẢ. Không dựng trigger trg_ie_check_lock_* (KEY SHARE trên sổ
+// quỹ khi ghi phiếu), nên test này KHÔNG nói gì về các cặp với hàm quản lý sổ quỹ nêu ở «GIÁ PHẢI TRẢ» đầu migration.
 //
 // Ép thứ tự: một kết nối khác giữ đúng những dòng mà các lời gọi sẽ chờ SAU KHI đã lấy khoá công ty, đợi tới lúc mọi lời gọi
 // đều đang chờ rồi mới thả. Không dựa vào may rủi thời gian.
@@ -33,8 +34,9 @@ function createOf(sql, name) {
   return `${rest.slice(0, close + tag[1].length)};`;
 }
 const bodyOf = (create) => { const tag = /\bAS\s+(\$\w*\$)/i.exec(create); return create.slice(tag.index + tag[0].length, create.lastIndexOf(tag[1])); };
-// Định nghĩa đang sống = lần CREATE cuối theo timestamp trong migrations, không có thì baseline.
-const files = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort().reverse();
+// Định nghĩa đang sống = lần CREATE cuối trong các migration SAU ngày chụp baseline, không có thì baseline.
+const CAPTURED = JSON.parse(read('supabase/baseline/manifest.json')).capturedAt.replace(/\D/g, '').slice(0, 14);
+const files = readdirSync(DIR).filter((f) => f.endsWith('.sql') && f.slice(0, 14) > CAPTURED).sort().reverse();
 function live(names) {
   const found = new Map();
   for (const file of files) {

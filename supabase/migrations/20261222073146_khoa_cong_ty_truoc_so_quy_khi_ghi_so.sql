@@ -12,9 +12,9 @@
 --   Hai lời gọi cùng giữ SHARE thì không bên nào nâng khoá được ⇒ chờ chéo, dù cùng sổ quỹ hay khác sổ quỹ.
 --
 -- LÀM GÌ
---   Rà mọi RPC tới được INSERT income_expense_postings (22 RPC, 22/12/2026): bốn hàm dưới đây ghi bút toán khi mới giữ
---   SHARE trên công ty, hoặc đã khoá sổ quỹ mà chưa khoá công ty. Thêm vào mỗi hàm đúng MỘT câu: khoá công ty
---   FOR NO KEY UPDATE ngay sau khi biết người gọi là thành viên công ty. Thứ tự khoá chung từ đây:
+--   Bốn hàm dưới đây ghi bút toán khi mới giữ SHARE trên công ty, hoặc đã khoá sổ quỹ mà chưa khoá công ty. Thêm vào mỗi
+--   hàm đúng MỘT câu: khoá công ty FOR NO KEY UPDATE ngay sau khi biết người gọi là thành viên công ty (hàm huỷ: hoặc
+--   super admin). Thứ tự khoá của bốn hàm từ đây:
 --       phiếu → công ty → sổ quỹ / bút toán / chứng từ.
 --     public.approve_and_post_income_expense_v2             duyệt + chi
 --     public.post_approved_income_expense_v2                chi phiếu đã duyệt; trước đây khoá sổ quỹ → công ty,
@@ -27,14 +27,35 @@
 --   kiểm hay số tiền; chú thích thứ tự khoá trong post_approved_income_expense_v2 sửa theo thứ tự mới.
 --
 -- GIÁ PHẢI TRẢ
---   Lượt ghi sổ trong CÙNG công ty xếp hàng từ đầu hàm, thay vì từ lúc ghi bút toán như trước. Khác công ty không
---   ảnh hưởng nhau.
---   Cả bốn hàm giờ khoá công ty → sổ quỹ như các hàm thu tiền, lập phiếu, lương. Các hàm quản lý sổ quỹ (chốt, mở lại,
---   lưu trữ, sửa số dư đầu, đổi người giữ sổ) và thanh lý hợp đồng khoá ngược lại, sổ quỹ → công ty, nên vẫn có thể gặp
---   40P01 nếu chạy trùng khoảnh khắc trên cùng một sổ. Khả năng đó mới có từ bản này ở hai chỗ:
---     · post_approved_income_expense_v2 với mọi hàm trên (trước đây nó cùng chiều với chúng);
---     · duyệt + chi và đảo với hàm đổi người giữ sổ set_cashbook_access_v2 (hàm này chỉ xin SHARE trên công ty).
---   Những cặp còn lại đã có từ trước.
+--   1. Lượt ghi sổ trong CÙNG công ty xếp hàng từ đầu hàm, thay vì từ lúc ghi bút toán như trước. Trong lúc đó, lệnh khác
+--      cần khoá dòng công ty từ mức SHARE trở lên, kể cả hỏi quyền qua authorize_tenant_action_v3, ở công ty ấy cũng phải
+--      chờ. Khác công ty không ảnh hưởng nhau.
+--   2. Hàm khoá ngược chiều (sổ quỹ → công ty, hoặc công ty → phiếu) mà chạy trùng khoảnh khắc trên cùng sổ hay cùng phiếu
+--      thì vẫn có thể gặp 40P01; bên thua được lùi trọn. Nhiều cặp đã vậy từ trước. Các cặp MỚI CÓ từ bản này, đo bằng
+--      cách ép trùng thời điểm trên PostgreSQL 17:
+--        · huỷ phiếu CHƯA chi với archive_cashbook_v1, set_cashbook_access_v2 (cùng sổ). Trước đây, khi người lập phiếu
+--          hoặc chủ công ty huỷ, hàm chạm sổ quỹ trước; sau đó mới xin khoá công ty (phiếu chờ duyệt: trigger
+--          z95_notify_ie_upd hỏi quyền người duyệt) hoặc thường không xin (phiếu đã duyệt), nên không ngược chiều;
+--        · post_approved_income_expense_v2 với archive_cashbook_v1, set_cashbook_access_v2, ie_compat_insert_v2,
+--          pay_utility_bill (cùng sổ). Hai hàm sau: lệnh INSERT phiếu khoá sổ quỹ trước qua trigger trg_ie_check_lock_ins,
+--          tới lúc tự ghi sổ mới khoá công ty;
+--        · duyệt + chi với set_cashbook_access_v2 (cùng sổ).
+--      Cùng loại theo mã, chưa đo:
+--        · huỷ phiếu chưa chi với các hàm chốt, mở lại, sửa số dư đầu của sổ quỹ;
+--        · huỷ phiếu ĐÃ DUYỆT chưa chi với hàm khoá công ty trước phiếu như rent_support_salary_assign_before_v1 (cùng
+--          phiếu); với phiếu chờ duyệt thì cặp này có từ trước;
+--        · post_approved_income_expense_v2 với các hàm quản lý sổ quỹ còn lại, thanh lý hợp đồng, confirm_cash_handover,
+--          pay_period_fee, pay_draft_fee_voucher, generate_recurring_vouchers;
+--        · đảo với set_cashbook_access_v2.
+--      Đây là những cặp đã thấy, không bảo đảm đủ. Đừng gỡ bằng cách chỉ khoá công ty khi phiếu đã ghi sổ: đã thử, bốn hàm
+--      lại khoá chéo nhau.
+--
+-- CHƯA SỬA Ở ĐÂY (có từ trước, cùng gốc: giữ SHARE rồi nâng khoá)
+--   · create_income_expense_v1, và create_company_wallet_voucher gọi nó: phiếu sinh ra đã duyệt và có sổ quỹ thì trigger
+--     tự ghi sổ (a85, a85b) đòi nâng khoá, nên hai lượt lập phiếu cùng lúc vẫn khoá chéo nhau được.
+--   · record_invoice_collection_v5, reverse_invoice_collection_v5, reverse_invoice_payment_v3 nâng khoá ngay trong thân;
+--     undo_invoice_payment_compat_v1 gọi reverse_invoice_payment_v3.
+--   Nhật ký Postgres production từ 17 giờ 15/12 tới 16 giờ 22/12/2026 không có ca 40P01 nào ở các hàm này.
 -- =====================================================================
 
 BEGIN;
