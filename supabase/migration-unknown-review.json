@@ -1130,7 +1130,7 @@
       ]
     },
     "supabase/migrations/20261222073537_chot_cong_ty_cac_bang_con_de_trong.sql": {
-      "sha256": "fcbcf73ef5d3e36c7ea2d4f083e8c4db79e03f2b44151ea80709d911add122bb",
+      "sha256": "525a51662645e313c50c2fee9fc20097a0124ccaf572fa89b0f0d2d033d50737",
       "missingObjects": [
         "trigger:public.public.trg_autofill_org_strict"
       ],

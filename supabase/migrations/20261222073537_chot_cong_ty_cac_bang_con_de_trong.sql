@@ -20,7 +20,9 @@
 --      Không tự điền công ty cho hồ sơ: hồ sơ theo người, gắn một công ty thì người đó đổi công ty sẽ không đọc được chính mình.
 --   Không đụng personal_transactions: sổ này riêng tư theo chủ sổ (thiết kế 05/10/2026), miễn trừ còn hạn tới 05/01/2027.
 -- LÙI LẠI: với 35 bảng ở mục 1, ALTER COLUMN organization_id DROP NOT NULL và DROP TRIGGER trg_autofill_org_strict (trừ
---   building_utility_accounts, trigger ở đó là của #683). org_building_owner_v1: thân ở 20261125034429. Xoá 5 dòng khai.
+--   building_utility_accounts, trigger ở đó là của #683). Người dùng web vẫn không ghi được dòng thiếu công ty cho tới khi
+--   ALTER POLICY <bảng>_org_boundary thêm lại "organization_id IS NULL OR" ở đầu USING và WITH CHECK. Nhánh đó làm lộ dòng cho
+--   mọi công ty, chỉ mở khi buộc phải. org_building_owner_v1: thân ở 20261125034429. Xoá 5 dòng khai.
 --   job_types: tạo lại trigger và hàm từ 20260915153133.
 -- CHẠY LẠI: vô hại. Mỗi bước đặt về cùng một trạng thái.
 
