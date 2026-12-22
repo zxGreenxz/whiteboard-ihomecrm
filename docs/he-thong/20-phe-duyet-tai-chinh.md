@@ -71,6 +71,9 @@ flowchart LR
 - Quyết định dùng `decide_financial_request_v2` với compare-and-swap; rút dùng `withdraw_financial_request_v1`.
 - Maker không thể dùng các RPC approve legacy để vòng qua request engine.
 - Duyệt và post sổ diễn ra trong transaction; retry dùng idempotency/CAS, không tạo bút toán đôi.
+- Khoá khi ghi sổ phiếu theo một thứ tự: phiếu → công ty (`app_private.lock_org_for_decision_v1`) → sổ quỹ, bút toán, chứng từ;
+  các lượt ghi sổ của cùng công ty vì vậy xếp hàng. Hàm mới ghi `income_expense_postings` phải khoá công ty trước
+  `authorize_tenant_action_v3` và trước sổ quỹ, nếu không hai lời gọi cùng lúc khoá chéo nhau (40P01; migration `20261222073146`).
 
 ## Màn hình duyệt (từ 25/11/2026)
 
