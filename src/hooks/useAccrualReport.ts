@@ -90,7 +90,7 @@ const EMPTY: AccrualReportResult = {
 };
 
 /** Phòng/toà gửi xuống máy chủ: danh sách và một id cùng có thì lấy phần chung (rỗng ⇒ id không khớp dòng nào). */
-const scopeIdsOf = (many: string[] | undefined, one: string | undefined): string[] | undefined => {
+const scopeIdsOf = (many: string[] | null | undefined, one: string | null | undefined): string[] | undefined => {
   if (!one) return many?.length ? many : undefined;
   return !many?.length || many.includes(one) ? [one] : ["00000000-0000-0000-0000-000000000000"];
 };
