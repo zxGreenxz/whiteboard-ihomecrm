@@ -225,6 +225,28 @@ test.describe("attachment voice", () => {
     expect(o.blocked).toEqual([]);
   });
 
+  test("company photo and text are read together into a company voucher card", async ({ page }, info) => {
+    const o = await open(page, "company"), aiRequests: string[] = [];
+    page.on("request", request => { if (request.url().endsWith("/__ai/chat/completions")) aiRequests.push(request.postData() || ""); });
+    await nav(page, "Ghi thu chi");
+    const sheet = page.getByRole("dialog", { name: "Ghi thu chi", exact: true });
+    await sheet.getByRole("button", { name: "Công ty", exact: true }).click();
+    await sheet.getByLabel("Nội dung khoản chi").fill("mua cà phê văn phòng");
+    await sheet.getByLabel("Chọn ảnh bill").setInputFiles({ name: "bill.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4V8AAAAASUVORK5CYII=", "base64") });
+    await sheet.getByRole("button", { name: "Gửi", exact: true }).click();
+    await expect.poll(() => aiRequests.length).toBe(1);
+    expect(aiRequests[0]).toContain("mua cà phê văn phòng");
+    expect(aiRequests[0]).toContain("data:image/");
+    expect(aiRequests[0]).toContain("quick_entry:auto");
+    await expect(sheet.getByRole("button", { name: "Lưu phiếu chi", exact: true })).toBeVisible();
+    await expect(sheet.getByLabel("Ví Công ty")).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Lưu vào ví", exact: true })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("company-photo-text.png") });
+    expect(o.writes).toEqual([]);
+    expect(o.errors).toEqual([]);
+    expect(o.blocked).toEqual([]);
+  });
+
   for (const outcome of ["cancel", "denied"]) test(`paperclip ${outcome} keeps the photo without sending`, async ({ page }) => {
     if (outcome === "denied") await page.addInitScript(() => {
       navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
