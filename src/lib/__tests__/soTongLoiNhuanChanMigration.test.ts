@@ -31,15 +31,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const DIR = "supabase/migrations";
 const FILE = `${DIR}/20261115084015_so_tong_loi_nhuan_chan.sql`;
 const FILE_M1 = `${DIR}/20261115063149_so_tong_loi_nhuan_nen.sql`;
-const FILE_VA_GHI_SO = `${DIR}/20261018031847_commission_canonical_post_cashbook.sql`;
 const BASELINE = "supabase/baseline/schema.sql";
 const CO = "shareholder_profit.ledger_payout.v1";
 
-/** md5(thân, bỏ CR) của production — đo trên TEST (bản sao production) 15/11/2026. */
+/** md5(thân, bỏ CR) của production — đo trên TEST (bản sao production) 15/11/2026; hai RPC ghi sổ theo 20261222073146. */
 const MD5_PROD: Record<string, string> = {
   "public.approve_income_expense_v2": "f22c6db558d841e8ab4f28a8a971dc17",
-  "public.post_approved_income_expense_v2": "6e25865cd1aec905360b2ef3b67186c3",
-  "public.approve_and_post_income_expense_v2": "20fe3cb99668dc5f283ec4a3a5018996",
+  "public.post_approved_income_expense_v2": "c4a559f8572fba51044b15d22106a96a",
+  "public.approve_and_post_income_expense_v2": "342cdd182fd1687abd0290e3cd0f72e3",
   "public.withdraw_financial_request_v1": "e017dc822074b30cb800645d8dadeb48",
   "public.decide_financial_request_v2": "de18b25abe4d72a7de5eb9ff6b79e461",
   "public.unapprove_voucher": "abfd2a6a428aed3b643a7324eec67676",
@@ -81,11 +80,6 @@ const MD5_PROD: Record<string, string> = {
   "app_private.profit_month_locked_v1": "5afe2d067b4e98a98ebeffa668269d3b",
   "app_private.cashbook_closed_through_v1": "b0acca4f91a7f7511f977c78567a16e7",
 };
-/** Hai RPC ghi sổ trên production = thân baseline + bản vá động 20261018031847 (không file nào chứa nguyên văn). */
-const MD5_TRUOC_VA: Record<string, string> = {
-  "public.post_approved_income_expense_v2": "9cb352aa4f544ccc850e663a4f2fb3b9",
-  "public.approve_and_post_income_expense_v2": "0483bd6410ca6537ff3114731a50cde8",
-};
 
 const md5 = (s: string) => createHash("md5").update(s.replace(/\r/g, "")).digest("hex");
 type ThanHam = { stmt: string; body: string };
@@ -118,11 +112,6 @@ function thanTheoMd5(ten: string, ma: string): string {
   if (!hit) throw new Error(`Không có định nghĩa nào của ${ten} khớp md5 ${ma}`);
   return hit.stmt;
 }
-const VA_GHI_SO = (() => {
-  const sql = readFileSync(FILE_VA_GHI_SO, "utf8");
-  const a = sql.indexOf("DO $patch$");
-  return sql.slice(a, sql.indexOf("$patch$;", a + 10) + "$patch$;".length);
-})();
 const MIGRATION = readFileSync(FILE, "utf8");
 const MIGRATION_M1 = readFileSync(FILE_M1, "utf8");
 
@@ -288,9 +277,6 @@ const NEN = String.raw`
     INSERT INTO public.test_events VALUES (p_organization_id, p_income_expense_id, p_action, p_actor_id, p_old_status, p_new_status, p_note);
     SELECT gen_random_uuid() $$;
 `;
-
-/** Thân production nạp nguyên văn (chọn theo md5). */
-const HAM_PROD = Object.keys(MD5_PROD).filter((t) => !(t in MD5_TRUOC_VA));
 
 const TRIGGER_NEN = `
   CREATE TRIGGER a001_ie_lifecycle_normalize BEFORE INSERT ON public.income_expenses FOR EACH ROW EXECUTE FUNCTION app_private.ie_normalize_lifecycle_columns();
@@ -515,9 +501,7 @@ const coToken = (p: string) => `INSERT INTO app_private.ie_transition_authorizat
 beforeAll(async () => {
   await db.exec(NEN);
   await db.exec("SET check_function_bodies = off");
-  for (const ten of HAM_PROD) await db.exec(thanTheoMd5(ten, MD5_PROD[ten]));
-  for (const [ten, ma] of Object.entries(MD5_TRUOC_VA)) await db.exec(thanTheoMd5(ten, ma));
-  await db.exec(VA_GHI_SO);
+  for (const [ten, ma] of Object.entries(MD5_PROD)) await db.exec(thanTheoMd5(ten, ma));
   await db.exec(HAM_TEST);
   await db.exec("SET check_function_bodies = on");
   await db.exec(TRIGGER_NEN);
@@ -537,7 +521,7 @@ beforeAll(async () => {
 afterAll(() => db.close());
 
 describe("khung thử: thân production và hai lượt migration", () => {
-  it("mọi RPC/hàm vòng đời V2 nạp vào đúng thân production (md5 đo trên bản sao production), kể cả hai RPC ghi sổ sau bản vá động", async () => {
+  it("mọi RPC/hàm vòng đời V2 nạp vào đúng thân production (md5 đo trên bản sao production)", async () => {
     const r = (await db.query<{ ten: string; m: string }>(`
       SELECT n.nspname || '.' || p.proname AS ten, md5(replace(p.prosrc, chr(13), '')) AS m
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
