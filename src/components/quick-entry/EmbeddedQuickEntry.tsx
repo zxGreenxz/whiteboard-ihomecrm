@@ -105,7 +105,7 @@ export function QuickEntryDraftFeed({
                 {m.note}
               </p>
             )}
-            {m.aiRetry && (
+            {m.aiRetry && c.feed.aiOff?.retryable !== false && (
               <Button
                 variant="outline"
                 onClick={() => void c.feed.retryAi(m.id)}

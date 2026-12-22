@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { subscribeResilient } from '@/lib/realtime/subscribeResilient';
 import { useRealtimeHealth, type RealtimeLinkState } from '@/lib/realtime/channelHealth';
+import { khiDuocXem } from '@/lib/realtime/tabNghi';
 import { suKienCanLamMoi, taoBoGomThongBao, type NotificationChangePayload } from '@/lib/notifications/realtimeSignal';
 
 // Mọi dòng notifications đều mang organization_id (trigger autofill_org_strict
@@ -411,6 +412,10 @@ export function useDeleteAllRead() {
  * invalidate — xem realtimeSignal.ts vì sao không gom thì markAll là bão refetch.
  * DELETE tới được qua filter user_id vì bảng để REPLICA IDENTITY FULL (gói B2).
  *
+ * Tab ẩn (23/12/2026) chỉ giữ một lượt làm tươi, hiện lại mới chạy. Kênh này KHÔNG phải
+ * đường báo ra màn hình khoá: thông báo hệ thống do Web Push + service worker hiện, kể
+ * cả khi tab đã ngắt kênh (tabNghi.ts), nên không cần giữ riêng kênh cho tab ẩn.
+ *
  * Vòng đời kênh (bắt kịp sau rớt/ngủ máy, dựng lại khi server đóng, trạng thái cho
  * dải cảnh báo) do `subscribeResilient` lo — id 'notif' trong store channelHealth.
  */
@@ -435,7 +440,19 @@ export function useNotificationsRealtime() {
     const lamMoi = () => {
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     };
-    const boGom = taoBoGomThongBao(lamMoi);
+    /** Lượt làm tươi đang bị giữ vì tab chưa được xem; gọi để huỷ. */
+    let boGiu: (() => void) | null = null;
+    const boGom = taoBoGomThongBao(() => {
+      boGiu ??= khiDuocXem(() => {
+        boGiu = null;
+        lamMoi();
+      });
+    });
+    const boViecCho = () => {
+      boGom.huy();
+      boGiu?.();
+      boGiu = null;
+    };
 
     const stop = subscribeResilient({
       id: NOTIF_CHANNEL_ID,
@@ -454,11 +471,14 @@ export function useNotificationsRealtime() {
           },
         ),
       // Sau gián đoạn/ngủ máy: làm tươi NGAY, không chờ gom — đây là lần bù duy nhất.
-      onResync: lamMoi,
+      onResync: () => {
+        boViecCho();
+        lamMoi();
+      },
     });
 
     return () => {
-      boGom.huy();
+      boViecCho();
       stop();
     };
   }, [uid, queryClient]);
