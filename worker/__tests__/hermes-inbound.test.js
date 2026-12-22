@@ -3,13 +3,13 @@ vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 const state = vi.hoisted(() => ({ rows: [], writes: [], logs: [], fail: false, onInsert: null, active: true, rpcCalls: [], registerWait: null, rpcReply: null, privacy: 'shared', replyCalls: [], replyRpc: null }));
 vi.mock('../lib/ctx.js', () => ({
   log: (...args) => state.logs.push(args), orgOf: () => '22222222-2222-4222-8222-222222222222',
-  notifyPush: vi.fn(), sessions: new Map(), chunk: rows => [rows],
+  sessions: new Map(), chunk: rows => [rows],
   sb: { rpc: (name, args) => {
     if (name === 'hermes_zalo_private_reply_v1') {
       state.replyCalls.push(args.p);
       return { abortSignal: signal => state.replyRpc ? state.replyRpc(args.p, signal) : Promise.resolve({ data: { status: 'empty' }, error: null, status: 200 }) };
     }
-    if (!['hermes_zalo_ingress_v1','hermes_zalo_private_command_v1'].includes(name)) return Promise.resolve({ data: 0 });
+    if (name !== 'hermes_zalo_ingress_v1') return Promise.resolve({ data: 0 });
     state.rpcCalls.push(args.p);
     return { abortSignal: signal => state.rpcReply ? state.rpcReply(args.p, signal) : state.registerWait ? state.registerWait(signal) : Promise.resolve({
       data: args.p.operation === 'register' ? { status: 'registered', accountId: args.p.accountId, organizationId: args.p.organizationId, generation: '55555555-5555-4555-8555-555555555555' }
@@ -37,7 +37,7 @@ vi.mock('../lib/ctx.js', () => ({
 }));
 vi.mock('../lib/auto-reply.js', () => ({ xuLyTinDen: vi.fn(async () => {}) }));
 vi.mock('../lib/lease.js', () => ({ INSTANCE_ID: '33333333-3333-4333-8333-333333333333', isLeaseActive: () => state.active }));
-import { notifyPush, sessions } from '../lib/ctx.js';
+import { sessions } from '../lib/ctx.js';
 import { xuLyTinDen } from '../lib/auto-reply.js';
 import { attachSession, handleInbound, handleOldMessages, classifyMessage, rawSubset } from '../lib/inbound.js';
 import { stopAccountSession } from '../lib/session-lifecycle.js';
@@ -67,7 +67,7 @@ describe('worker Hermes handshake integration', () => {
     expect(persistedAtObserve).toBe(true); expect(f.rpc).toHaveBeenCalledTimes(2);
     expect(state.rows[0]).toMatchObject({ body: HERMES_LINK_REDACTED, zalo_raw: { uidFrom: '456', idTo: '123', msgType: 'webchat' } });
     expect(JSON.stringify([state.rows, state.writes, state.logs])).not.toContain(secret);
-    expect(notifyPush).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled(); f.ingress.close();
+    expect(xuLyTinDen).not.toHaveBeenCalled(); f.ingress.close();
   });
   it('cannot observe duplicate delivery or a persistence failure', async () => {
     const f = await fixture(); await f.receive(message()); await f.receive(message());
@@ -94,7 +94,7 @@ describe('worker Hermes handshake integration', () => {
     await handleOldMessages(account, owner, [message()], 0);
     expect(state.rows).toHaveLength(1); expect(state.rows[0].body).toBe(HERMES_LINK_REDACTED);
     expect(JSON.stringify([state.rows, state.writes, state.logs])).not.toContain(secret);
-    expect(xuLyTinDen).not.toHaveBeenCalled(); expect(notifyPush).not.toHaveBeenCalled();
+    expect(xuLyTinDen).not.toHaveBeenCalled();
   });
   it('classifier and raw projection cannot bypass redaction of quoted/caption codes', () => {
     const m = message(); m.data.content = { title: secret, href: 'https://invalid.test/' + secret }; m.data.msgType = 'chat.photo';
@@ -103,7 +103,7 @@ describe('worker Hermes handshake integration', () => {
   });
   it('continues normal inbound notifications and auto-replies for ordinary messages', async () => {
     const m = message(); m.data.content = 'Hello'; await handleInbound(account, owner, m, null, { ingress: { privacy: async () => ({ status: 'shared' }) } });
-    expect(state.rows[0].body).toBe('Hello'); expect(notifyPush).toHaveBeenCalledTimes(1); expect(xuLyTinDen).toHaveBeenCalledTimes(1);
+    expect(state.rows[0].body).toBe('Hello'); expect(xuLyTinDen).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -133,7 +133,7 @@ describe('actual attached Zalo listener boundary', () => {
     const echo = message(); echo.isSelf = true; echo.data.uidFrom = '123'; echo.data.idTo = '456'; echo.data.content = 'PRIVATE_HERMES_RESULT'; echo.data.msgId = '987654';
     await f.emit('message', echo);
     expect(state.rows).toHaveLength(0); expect(state.writes.filter(w => ['zalo_messages','zalo_send_queue'].includes(w.table))).toHaveLength(0);
-    expect(JSON.stringify(state.logs)).not.toContain('PRIVATE_HERMES_RESULT'); expect(notifyPush).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled();
+    expect(JSON.stringify(state.logs)).not.toContain('PRIVATE_HERMES_RESULT'); expect(xuLyTinDen).not.toHaveBeenCalled();
   });
   it('closes the prior reply runner on replacement, listener errors and explicit teardown', async () => {
     vi.useFakeTimers(); const old = listenerFixture(), next = listenerFixture();
@@ -162,50 +162,6 @@ describe('actual attached Zalo listener boundary', () => {
     await f.emit('message', message()); await vi.advanceTimersByTimeAsync(5000); expect(state.replyCalls).toHaveLength(1);
     state.active = false; await vi.advanceTimersByTimeAsync(10000); expect(state.replyCalls).toHaveLength(1); expect(f.api.sendMessage).not.toHaveBeenCalled();
   });
-  it('queues a live private text with DB-derived authority without writing to the shared inbox or logging its text', async () => {
-    const f = listenerFixture(); state.privacy = 'private';
-    state.rpcReply = p => ({ data: p.operation === 'register'
-      ? { status: 'registered', accountId: account, organizationId: org, generation: '55555555-5555-4555-8555-555555555555' }
-      : p.operation === 'privacy' ? { status: 'private', accountId: account, organizationId: org }
-        : { status: 'queued', commandId: '66666666-6666-4666-8666-666666666666', accountId: account, organizationId: org, providerMessageId: p.providerMessageId } });
-    await attachSession(account, owner, f.api);
-    const m = message(); m.data.content = 'PRIVATE_REQUEST: phòng trống';
-    await f.emit('message', m);
-    expect(state.rpcCalls.map(p => p.operation)).toEqual(['register','privacy','acceptPrivateCommand']);
-    expect(state.rpcCalls[2]).toEqual({ operation: 'acceptPrivateCommand', accountId: account, organizationId: org, instanceId: instance,
-      generation: '55555555-5555-4555-8555-555555555555', senderUid: '456', providerMessageId: 'm1', sentAt: m.data.ts, text: m.data.content });
-    expect(state.rows).toHaveLength(0);
-    expect(state.writes.filter(w => w.table === 'zalo_messages' || w.rows.length || Object.hasOwn(w.patch || {}, 'last_message_text'))).toEqual([]);
-    expect(JSON.stringify(state.logs)).not.toContain('PRIVATE_REQUEST'); expect(state.logs).toContainEqual(['hermes private ingress','queued']);
-    expect(notifyPush).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled();
-  });
-  it.each(['history','self','media','quote','invalid timestamp'])('never queues %s as a private command', async kind => {
-    const f = listenerFixture(); state.privacy = 'private'; await attachSession(account, owner, f.api);
-    const m = message(); m.data.content = 'PRIVATE_REJECT';
-    if (kind === 'self') m.isSelf = true;
-    if (kind === 'media') m.data.msgType = 'chat.photo';
-    if (kind === 'quote') m.data.quote = { content: 'PRIVATE_QUOTE' };
-    if (kind === 'invalid timestamp') m.data.ts = 'bad';
-    await f.emit(kind === 'history' ? 'old_messages' : 'message', kind === 'history' ? [m] : m, 0);
-    expect(state.rpcCalls.some(p => p.operation === 'acceptPrivateCommand')).toBe(false);
-    expect(state.rows).toHaveLength(0); expect(JSON.stringify(state.logs)).not.toContain('PRIVATE_REJECT');
-  });
-  it('snapshots text before awaiting privacy, and fails closed on an intake transport error', async () => {
-    const f = listenerFixture(); let settle;
-    state.rpcReply = p => p.operation === 'register'
-      ? { data: { status: 'registered', accountId: account, organizationId: org, generation: '55555555-5555-4555-8555-555555555555' } }
-      : p.operation === 'privacy' ? new Promise(resolve => { settle = resolve; }) : Promise.reject(new Error('PRIVATE_TRANSPORT_BODY'));
-    await attachSession(account, owner, f.api);
-    const m = message(); m.data.content = 'PRIVATE_ORIGINAL';
-    const pending = f.emit('message', m);
-    await vi.waitFor(() => expect(settle).toBeTypeOf('function'));
-    m.data.content = 'PRIVATE_MUTATED';
-    settle({ data: { status: 'private', accountId: account, organizationId: org } }); await pending;
-    expect(state.rpcCalls.find(p => p.operation === 'acceptPrivateCommand')?.text).toBe('PRIVATE_ORIGINAL');
-    expect(state.rows).toHaveLength(0); expect(JSON.stringify(state.logs)).not.toContain('PRIVATE_');
-    expect(state.logs).toContainEqual(['hermes private ingress','outcome_unknown']);
-    expect(notifyPush).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled();
-  });
   it('persists all nine ordinary DMs on an unconfigured account using one delayed privacy RPC, then reads the next batch afresh', async () => {
     vi.useFakeTimers(); const f = listenerFixture(); let settle;
     state.rpcReply = p => p.operation === 'register'
@@ -222,7 +178,7 @@ describe('actual attached Zalo listener boundary', () => {
     settle({ data: { status: 'shared', accountId: account, organizationId: org } });
     await Promise.all(burst);
     expect(state.rows.map(row => row.zalo_msg_id).sort()).toEqual(Array.from({ length: 9 }, (_, i) => `ordinary-${i}`));
-    expect(notifyPush).toHaveBeenCalledTimes(9); expect(xuLyTinDen).toHaveBeenCalledTimes(9);
+    expect(xuLyTinDen).toHaveBeenCalledTimes(9);
     const next = message(); next.data.msgId = 'next-batch'; next.data.content = 'PRIVATE_NEXT_BATCH';
     const pending = f.emit('message', next); await vi.advanceTimersByTimeAsync(0);
     expect(state.rpcCalls.map(p => p.operation)).toEqual(['register', 'privacy', 'privacy']);
@@ -253,7 +209,7 @@ describe('actual attached Zalo listener boundary', () => {
     expect(state.rows.find(row => row.zalo_msg_id === 'm1')?.body).toBe(HERMES_LINK_REDACTED);
     expect(f.api.listener.start).toHaveBeenCalledTimes(1);
     expect(JSON.stringify([state.rows, state.writes, state.logs, state.rpcCalls])).not.toContain(secret);
-    expect(notifyPush).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled();
+    expect(xuLyTinDen).not.toHaveBeenCalled();
   });
   it('keeps processing new handshakes after a fake valid-format challenge is rejected', async () => {
     vi.useFakeTimers(); const f = listenerFixture(); await attachSession(account, owner, f.api);
@@ -288,12 +244,13 @@ describe('actual attached Zalo listener boundary', () => {
     if (kind === 'media') { m.data.msgType = 'chat.photo'; m.data.content = { title: 'PRIVATE_COMMAND_CONTENT', href: 'https://invalid.test/PRIVATE_COMMAND_CONTENT' }; }
     if (kind === 'quote') m.data.quote = { content: 'PRIVATE_COMMAND_CONTENT' };
     await f.emit('message', m);
-    expect(state.rpcCalls.map(p => p.operation)).toEqual(kind === 'text' ? ['register', 'privacy', 'acceptPrivateCommand'] : ['register', 'privacy']);
+    expect(state.rpcCalls.map(p => p.operation)).toEqual(['register', 'privacy']);
+    expect(state.logs).toContainEqual(['hermes private ingress', 'suppressed']);
     expect(state.rows).toHaveLength(0);
     // Login label sync can write independently; content and previews cannot.
     expect(state.writes.filter(w => w.table === 'zalo_messages' || w.rows.length || Object.hasOwn(w.patch || {}, 'last_message_text'))).toEqual([]);
-    expect(JSON.stringify([state.rows, state.writes, state.logs, state.rpcCalls.filter(p => p.operation !== 'acceptPrivateCommand')])).not.toContain('PRIVATE_COMMAND_CONTENT');
-    expect(notifyPush).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled();
+    expect(JSON.stringify([state.rows, state.writes, state.logs, state.rpcCalls])).not.toContain('PRIVATE_COMMAND_CONTENT');
+    expect(xuLyTinDen).not.toHaveBeenCalled();
   });
   it.each(['outcome_unknown','denied','overloaded','inactive','missing','throw'])('never falls back to the shared inbox on %s privacy', async status => {
     const ingress = status === 'missing' ? undefined : { privacy: async () => {
@@ -304,7 +261,7 @@ describe('actual attached Zalo listener boundary', () => {
     await handleInbound(account, owner, m, null, { ingress });
     expect(state.rows).toHaveLength(0); expect(state.writes).toHaveLength(0);
     expect(JSON.stringify(state.logs)).not.toContain('PRIVATE_COMMAND_CONTENT');
-    expect(notifyPush).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled();
+    expect(xuLyTinDen).not.toHaveBeenCalled();
   });
   it('protects mixed historical DMs while still allowing the redacted linking identity row', async () => {
     vi.useFakeTimers(); state.privacy = 'private'; const f = listenerFixture();
@@ -315,7 +272,14 @@ describe('actual attached Zalo listener boundary', () => {
     expect(state.rows).toHaveLength(1); expect(state.rows[0].body).toBe(HERMES_LINK_REDACTED);
     expect(state.rpcCalls.map(p => p.operation)).toEqual(['register', 'privacy']);
     expect(JSON.stringify([state.rows, state.writes, state.logs, state.rpcCalls])).not.toContain('PRIVATE_HISTORY_CONTENT');
-    expect(notifyPush).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled();
+    expect(xuLyTinDen).not.toHaveBeenCalled();
+  });
+  it('lưu tin thường và giao cho trả lời tự động, không tự gọi mạng để báo đẩy', async () => {
+    vi.useFakeTimers(); const goiMang = vi.fn(); vi.stubGlobal('fetch', goiMang);
+    const f = listenerFixture(); await attachSession(account, owner, f.api);
+    const dm = message(); dm.data.content = 'Ordinary DM'; await f.emit('message', dm);
+    vi.unstubAllGlobals();
+    expect(state.rows[0].body).toBe('Ordinary DM'); expect(xuLyTinDen).toHaveBeenCalledTimes(1); expect(goiMang).not.toHaveBeenCalled();
   });
   it('retains ordinary DMs only after a scoped shared decision, and leaves group ingestion independent', async () => {
     vi.useFakeTimers(); const f = listenerFixture(); await attachSession(account, owner, f.api);

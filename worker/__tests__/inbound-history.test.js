@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 const state = vi.hoisted(() => ({ rows: new Map(), preview: vi.fn() }));
 vi.mock('../lib/ctx.js', () => ({
-  log: () => {}, orgOf: () => 'org', notifyPush: vi.fn(), sessions: new Map(),
+  log: () => {}, orgOf: () => 'org', sessions: new Map(),
   chunk: (rows) => [rows],
   sb: { from: (table) => {
     if (table === 'zalo_messages') return { select: () => {

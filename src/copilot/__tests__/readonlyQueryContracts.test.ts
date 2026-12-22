@@ -2468,6 +2468,20 @@ describe('loi_nhuan_co_dong — pham vi cua chinh minh duoc NOI RA', () => {
     const ket = await tool('loi_nhuan_co_dong').execute({ so_luong: 20 }, ctx);
     expect(ket).toMatch(/b.n ch.a c. ph.n/i);
   });
+
+  it('thiếu quyền số toà: vẫn đọc phần của mình, không in "0 toà"', async () => {
+    const { data } = goi('chi_minh_toi');
+    rpc.mockResolvedValue({ data: { ...data, so_luong: 0, tong_hop: null, theo_toa: [] }, error: null });
+    const ket = await tool('loi_nhuan_co_dong').execute({ so_luong: 20 }, ctx);
+    expect(ket).toContain('không có quyền xem số của từng toà');
+    expect(ket).toContain('Nguyen Co Dong');
+    expect(ket).not.toContain('0 toà');
+  });
+
+  it('thiếu quyền tỷ lệ: nói rõ là thiếu quyền, không nói chưa tải được', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'not_permitted' } });
+    await expect(tool('loi_nhuan_co_dong').execute({ so_luong: 20 }, ctx)).resolves.toMatch(/không có quyền xem phần chia lợi nhuận/);
+  });
 });
 
 describe('bon mien nhay cam — khoa quyen va cong tac rollout', () => {

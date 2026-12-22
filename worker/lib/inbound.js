@@ -12,7 +12,7 @@ import { withoutClientCopies } from './history-identity.js';
 // service-role bypass RLS nên PHẢI tự kỷ luật ở đây).
 // =============================================================
 import { ThreadType } from 'zca-js';
-import { sb, log, chunk, orgOf, notifyPush, sessions } from './ctx.js';
+import { sb, log, chunk, orgOf, sessions } from './ctx.js';
 import { xuLyTinDen } from './auto-reply.js';
 import { captureSaleQuestion } from './sale-advice-channel.js';
 import { laChuoiMay, phanLoaiTinThe } from './message-card.js';
@@ -20,7 +20,6 @@ import messageNotices from './message-notices.json' with { type: 'json' };
 import { createGroupMemberSync } from './group-members.js';
 import { syncAccountLabels } from './label-sync.js';
 import { createHermesIngress, isHermesLinkMessage, redactHermesLinkMessage } from './hermes-link.js';
-import { prepareLivePrivateCommand } from './hermes-command.js';
 import { createHermesReplyRunner } from './hermes-reply.js';
 import { getNativeBridge } from './hermes-native-bridge.js';
 import { registerZaloStatementOrder, registerZaloStatementDraft, confirmZaloStatement, recordZaloStatementPreview } from './hermes-native-statement.js';
@@ -199,26 +198,16 @@ async function sharedInboxAllowed(accountId, ingress = sessions.get(accountId)?.
   catch { return false; } // An unknown decision must never release private content.
 }
 
-export async function handleInbound(accountId, ownerId, m, api, { ingress = sessions.get(accountId)?.hermesIngress, ticket, privateCommand } = {}) {
+export async function handleInbound(accountId, ownerId, m, api, { ingress = sessions.get(accountId)?.hermesIngress, ticket } = {}) {
   const linkMessage = isHermesLinkMessage(m);
   if (!linkMessage && threadTypeOf(m) !== 'group' && getNativeBridge()?.isPrivateThread(accountId, threadIdOf(m))) return;
   m = redactHermesLinkMessage(m);
   try {
-    if (!linkMessage && threadTypeOf(m) !== 'group') {
-      let privacy;
-      try { privacy = await ingress?.privacy(); } catch { /* Fail closed, including logs. */ }
-      if (privacy?.status !== 'shared') {
-        // Only the live listener supplies a parsed, immutable command. History,
-        // self echoes and media never reach this intake; no shared fallback.
-        let result;
-        if (privacy?.status === 'private' && privateCommand) {
-          try { result = await ingress.acceptPrivateCommand(privateCommand); } catch { /* Do not log raw transport errors. */ }
-        }
-        const status = ['queued','duplicate','denied','context_changed','overloaded','inactive','outcome_unknown'].includes(result?.status)
-          ? result.status : 'suppressed';
-        log('hermes private ingress', status);
-        return;
-      }
+    // Tin riêng của Hermes chỉ có một nơi nhận là native bridge (đã trả về ở trên).
+    // Không có native bridge thì dừng ở đây: không lưu nội dung, không báo là đã nhận.
+    if (!linkMessage && threadTypeOf(m) !== 'group' && !await sharedInboxAllowed(accountId, ingress)) {
+      log('hermes private ingress', 'suppressed');
+      return;
     }
     // isSelf = tin do CHÍNH tài khoản gửi (kể cả từ điện thoại) → lưu là 'out'.
     const out = !!m?.isSelf;
@@ -264,14 +253,6 @@ export async function handleInbound(accountId, ownerId, m, api, { ingress = sess
     }
 
     if (!out && isNew && !linkMessage) {
-      const peerName = m?.data?.dName || m?.data?.fromName || 'Zalo';
-      notifyPush({
-        userId: ownerId,
-        title: `Tin nhắn Zalo · ${peerName}`,
-        body: (body || '[Tin nhắn]').slice(0, 120),
-        url: '/chat-zalo',
-        tag: `zalo-${conv.id}`,
-      });
       // Tự động trả lời sale — fire & forget. Hàm tự nuốt mọi lỗi: đường NHẬN
       // tin không được hỏng vì một tính năng phụ, và người dùng thà mất một tin
       // trả lời tự động còn hơn mất một tin của khách.
@@ -586,11 +567,9 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
       }
       if (!active() || (saleHandled && m.type === ThreadType.User)) return;
       const ingress = session.hermesIngress;
-      const privateSource = ingress?.privateCommandSource();
-      const privateCommand = privateSource ? prepareLivePrivateCommand({ event: m, source: privateSource }) : null;
       const ticket = await ingress?.captureLive(m);
       if (!active()) return;
-      return handleInbound(accountId, ownerId, m, api, { ingress, ticket, privateCommand });
+      return handleInbound(accountId, ownerId, m, api, { ingress, ticket });
     });
     api.listener.on('old_messages', (msgs, type) => active() && handleOldMessages(accountId, ownerId, msgs, type, api));
     api.listener.on('reaction', (e) => active() && handleReaction(accountId, e));

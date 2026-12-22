@@ -262,9 +262,9 @@ FE hiện QR qua Realtime `zalo_accounts` ([ConnectZaloDialog](src/components/ch
 
 Worker đồng bộ `api.getLabels()` → upsert `zalo_labels` + xoá nhãn không còn; rồi gắn `label_ids` vào hội thoại: reset về `[]` rồi gộp các thread có **cùng bộ nhãn** thành ít câu UPDATE (chunk 300). Gotcha: id hội thoại nhóm phía Zalo có thể mang tiền tố `g` → worker thử cả 2 biến thể để khớp `thread_id`. FE lọc theo 1 nhãn ([LabelFilter](src/components/chat-zalo/LabelFilter.tsx)), broadcast chọn người nhận theo nhãn.
 
-### 4.6. Web Push khi có tin Zalo mới
+### 4.6. Tin Zalo mới chưa báo ra điện thoại
 
-Worker (không phải FE) là bên đẩy: tin **đến** (`!isSelf`) → `notifyPush()` gọi edge function [send-push](supabase/functions/send-push/index.ts) bằng service-role, payload `{userId: chủ tài khoản, title: "Tin nhắn Zalo · <tên>", body: 120 ký tự đầu, url: '/chat-zalo', tag: 'zalo-<conv_id>'}` (tag để tin cùng hội thoại đè nhau thay vì dồn đống). Hạ tầng push (sw.js, `push_subscriptions`, VAPID, [push.ts](src/lib/push.ts)) là của domain Thông báo — xem [13-bao-cao-dashboard-thong-bao.md](docs/he-thong/13-bao-cao-dashboard-thong-bao.md). **Lưu ý vận hành:** logic push nằm trong tiến trình worker → đổi code push phải **restart worker** mới có hiệu lực.
+Hiện không có báo đẩy khi có tin Zalo đến; tin chỉ hiện trong màn Chat Zalo. Trước 22/12/2026 worker có gọi edge `send-push` cho mỗi tin đến nhưng thiếu `idempotencyKey` nên lượt nào cũng bị trả lỗi 400, chưa điện thoại nào nhận được. Lời gọi đó đã gỡ. Muốn có tính năng này thì ghi thông báo vào hàng đợi chung (`push_state='QUEUED'`) để đi qua cài đặt cá nhân và giờ yên, xem [13-bao-cao-dashboard-thong-bao.md](docs/he-thong/13-bao-cao-dashboard-thong-bao.md); không gọi `send-push` thẳng từ worker.
 
 ### 4.7. ⚡ QUY TẮC HIỆU NĂNG — bài học egress 3.1GB ngày 26/06 (fix [49f33f7](src/hooks/useZaloChat.ts), 30/06)
 

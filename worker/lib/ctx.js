@@ -67,20 +67,3 @@ export function uaFor(accountId) {
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return USER_AGENTS[h % USER_AGENTS.length];
 }
-
-// ── Web Push: gọi edge function send-push (service role) — fire & forget ──
-export async function notifyPush({ userId, title, body, url, tag }) {
-  if (!userId) return;
-  try {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/send-push`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-      },
-      body: JSON.stringify({ userId, title, body, url, tag }),
-    });
-    if (!res.ok) log('notifyPush http', res.status);
-  } catch (e) { log('notifyPush error', e?.message || e); }
-}
