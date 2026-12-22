@@ -177,18 +177,15 @@ beforeAll(async()=>{
  for(const [name,tag]of [
   ['app_private.finance_v2_begin_canonical_op','begin_op'],['app_private.finance_v2_finish_canonical_op','finish_op'],
   ['app_private.finance_v2_post_manual_voucher','post_manual'],
-  ['public.post_approved_income_expense_v2','post_ie'],['public.approve_and_post_income_expense_v2','approve_post_ie'],
  ])await db.exec(writer(name,tag));
- // Apply the actual deployed cashbook-stamping patch, excluding its data backfill.
- const stamp=readFileSync('supabase/migrations/20260725040000_stamp_cashbook_on_voucher_after_posting.sql','utf8');
- await db.exec(stamp.slice(stamp.indexOf('DO $patch$'),stamp.indexOf('$patch$;')+'$patch$;'.length));
  const generation=readFileSync('supabase/migrations/20260724130000_finance_v2_repost_reversed.sql','utf8');
  await db.exec(generation.slice(generation.indexOf('DO $gen$'),generation.indexOf('$gen$;')+'$gen$;'.length));
- const livePostingGuard=readFileSync('supabase/migrations/20260802170000_ie_posting_flag_repair.sql','utf8');
- await db.exec(livePostingGuard.slice(livePostingGuard.indexOf('CREATE OR REPLACE FUNCTION public.post_approved_income_expense_v2')));
- if(process.env.COMMISSION_POST_MUTATION!=='skip_context'){
-  const postingFix=readFileSync('supabase/migrations/20261018031847_commission_canonical_post_cashbook.sql','utf8');
-  await db.exec(postingFix);await db.exec(postingFix);
+ // Hai RPC chi: định nghĩa đang sống, không dựng lại từ chuỗi migration cũ.
+ const firstPostContext="IF v_ie.posting_status = 'UNPOSTED' AND app_private.is_commission_voucher_v1(v_voucher) THEN";
+ for(const name of ['public.post_approved_income_expense_v2','public.approve_and_post_income_expense_v2']){
+  const live=liveDefinitionOf(name);
+  if(live.split(firstPostContext).length!==2)throw new Error(`Changed first-post context in ${name}`);
+  await db.exec(process.env.COMMISSION_POST_MUTATION==='skip_context'?live.replace(firstPostContext,'IF false THEN'):live);
  }
  await db.exec('GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated;');
 },60000);

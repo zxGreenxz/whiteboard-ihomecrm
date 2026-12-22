@@ -116,7 +116,6 @@ Khi bật, máy **thật sự gửi tin** theo lịch và theo từ khoá. Gạt
 | Nút **mẫu tin** hoặc gõ `/` (ô soạn tin) | Chèn nhanh một mẫu tin đang dùng vào nội dung đang soạn. |
 | **Chia sẻ tin này** (thao tác trên một tin) | Chuyển tiếp nội dung tin đó tới nhiều người qua hộp thoại broadcast. |
 | Tab **Tự động hoá** (cột phải) | Hai công tắc tự động, **Dừng khẩn cấp**, **Cài đặt chi tiết**, **Nhật ký** + danh sách mẫu tin. |
-| **Thông báo đẩy** khi có tin mới | Khi có tin Zalo **đến**, bạn nhận **thông báo đẩy** (Web Push) trên trình duyệt/điện thoại (xem [Thông báo](/02-theo-doi-nhanh/thong-bao/)). |
 
 ## Tình huống & lỗi thường gặp
 
@@ -148,7 +147,7 @@ Kết quả mong đợi: bạn biết chính xác **broadcast**, **mẫu tin** v
 
 ## Quy trình liên quan
 
-- [Thông báo](/02-theo-doi-nhanh/thong-bao/) — thông báo đẩy (Web Push) khi có tin Zalo mới về.
+- [Thông báo](/02-theo-doi-nhanh/thong-bao/) — các việc CRM báo ra điện thoại (chưa gồm tin Zalo mới).
 - [Thu tiền tại phòng (điện thoại)](/03-quan-ly-van-hanh/thu-tien-mobile/) — nút **Zalo** trên từng ô phòng để nhắn nhanh cho khách đại diện.
 - [Phân quyền](/05-cai-dat/phan-quyen/) — cấp quyền `chat_zalo` (Xem / Gửi / Quản lý mẫu tin / Quản lý tự động hoá) cho nhân viên.
 - [Nhân viên & đội ngũ](/05-cai-dat/nhan-vien-doi-ngu/) — giao phạm vi và tài khoản để nhân viên dùng Chat Zalo.

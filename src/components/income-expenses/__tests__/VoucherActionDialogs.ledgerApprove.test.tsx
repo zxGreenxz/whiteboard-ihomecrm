@@ -48,7 +48,7 @@ const voucher = (p: Record<string, unknown> = {}) => ({
 });
 
 type Ledger = VoucherActions["dialogs"]["approve"]["ledger"];
-const spies = { confirm: vi.fn(), openApproveAndPost: vi.fn() };
+const spies = { confirm: vi.fn(), openApproveAndPost: vi.fn(), setPayRoute: vi.fn(), retryStaff: vi.fn() };
 
 /** Bộ thao tác tối thiểu: chỉ hộp Duyệt đang mở, mọi hộp khác đóng. */
 function actions(target: ReturnType<typeof voucher>, ledger: Ledger): VoucherActions {
@@ -66,6 +66,7 @@ function actions(target: ReturnType<typeof voucher>, ledger: Ledger): VoucherAct
       v2ApproveOnly: true, v2ApproveAndPost: true, selfGate: { blocked: false, message: null }, selfChecking: false,
       historyBlocked: false, accounts: [], isShareholderPayout: false, accountId: "acc-1", setAccountId: vi.fn(),
       attachments: [], setAttachments: vi.fn(), needsReason: false, reason: "", setReason: vi.fn(), pending: false, ledger,
+      payRoute: { staff: null, value: null, viaPayroll: false, setValue: spies.setPayRoute, blockReason: null, failed: false, retry: spies.retryStaff },
     },
     approveAndPost: { open: false, setOpen: vi.fn(), cashbookOptions: [], cashbookLocked: ledger.isLedger, submit: vi.fn(), pending: false },
     postApproved: { target: null, close: vi.fn(), cashbookOptions: [], cashbookLocked: false, submit: vi.fn(), pending: false },
@@ -161,5 +162,39 @@ describe("hộp Duyệt của Thu chi — phiếu chi theo sổ tổng", () => {
     expect(e7.ids).toEqual([]);
     fireEvent.click(button("Chỉ duyệt"));
     expect(spies.confirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("hộp Duyệt — hoa hồng của nhân viên hưởng lương (22/12/2026)", () => {
+  type PayRoute = VoucherActions["dialogs"]["approve"]["payRoute"];
+  const open = (over: Partial<PayRoute>, reasonError: string | null = null) => {
+    const state = actions(voucher({ system_source: "contract.commission" }), { isLedger: false, blocked: false, viewerReason: null });
+    const approve = { ...state.dialogs.approve, payRoute: { ...state.dialogs.approve.payRoute, ...over } };
+    return render(<VoucherActionDialogs actions={{ ...state, dialogs: { ...state.dialogs, reasonError, approve } }} />);
+  };
+  const staff = { staffId: "nv-1", displayName: "Trần Văn Mẫu", alias: "Nathan" };
+
+  it("hỏi hai cách, không chọn sẵn; chọn thì báo đúng giá trị", () => {
+    open({ staff });
+    const radios = screen.getAllByRole("radio") as HTMLInputElement[];
+    expect(radios.map((r) => [r.value, r.checked])).toEqual([["PAYROLL", false], ["CASHBOOK", false]]);
+    fireEvent.click(screen.getByRole("radio", { name: /Trả qua lương/ }));
+    expect(spies.setPayRoute).toHaveBeenCalledWith("PAYROLL");
+  });
+  it("bỏ trống ⇒ báo lỗi ngay tại câu hỏi", () => {
+    open({ staff }, "approvePayRoute");
+    expect(screen.getByRole("alert").textContent).toContain("Chọn trả qua lương hay chi từ sổ quỹ");
+  });
+  it("chọn trả qua lương ⇒ nút nói đúng việc sẽ làm, không chào Duyệt và Chi", () => {
+    open({ staff, value: "PAYROLL", viaPayroll: true });
+    expect(button("Duyệt, trả qua lương").disabled).toBe(false);
+    expect(screen.queryByRole("button", { name: "Duyệt và Chi…" })).toBeNull();
+  });
+  it("chưa kiểm được người nhận ⇒ khoá cả hai nút, có Thử lại", () => {
+    open({ blockReason: "Chưa tải được danh sách", failed: true });
+    expect(button("Chỉ duyệt").disabled).toBe(true);
+    expect(button("Duyệt và Chi…").disabled).toBe(true);
+    fireEvent.click(button("Thử lại"));
+    expect(spies.retryStaff).toHaveBeenCalled();
   });
 });

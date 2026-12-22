@@ -212,6 +212,17 @@ const REAL = [
 ];
 export const REAL_FUNCTIONS = REAL.map(([, name]) => name);
 
+// 20261222113210 vá bốn hàm trong một khối: hai hàm Hermes dùng (profit_my_share_v1, finance_my_scope_v1) do gói B tạo, hai hàm dưới
+// chỉ cần có mặt để khối chạy nguyên văn.
+const CUNG_KHOI_VA = [
+  [migration('20260903050215_copilot_read_rpc_hardening_v2'), 'public.copilot_shareholder_profit_v1'],
+  [migration('20261021171249_notify_pipeline_v2'), 'public.notification_maintenance_v1'],
+];
+const vaQuyenTyLe = () => {
+  const src = migration('20261222113210_va_lo_hong_den_han_31_12');
+  return src.slice(src.indexOf('DO $va$'), src.indexOf('$va$;') + '$va$;'.length);
+};
+
 // View thật của trang Sổ quỹ (bản cuối 20260723150000) — security_invoker như production.
 const balanceView = () => {
   const src = migration('20260723150000_finance_v2_read_cutover_bridge');
@@ -275,12 +286,13 @@ async function before(db) {
   await db.exec(TABLES);
   await db.exec(PORTS);
   await db.exec('SET check_function_bodies=off');
-  try { for (const [src, name] of REAL) await db.exec(definitionOf(src, name)); await db.exec(balanceView()); }
+  try { for (const [src, name] of [...REAL, ...CUNG_KHOI_VA]) await db.exec(definitionOf(src, name)); await db.exec(balanceView()); }
   finally { await db.exec('RESET check_function_bodies'); }
 }
 
 // Dữ liệu tổng hợp nền (mỗi ca thêm/đổi trong BEGIN … ROLLBACK).
 async function seed(db) {
+  await db.exec(vaQuyenTyLe());
   for (const { sql } of [cashFlowMigration, ...cashFlowSuccessors]) { await db.exec(sql); await db.exec(sql); }
   await db.exec(`
     INSERT INTO public.organizations(id,is_demo) VALUES('${ORG}',false),('${FOREIGN}',false) ON CONFLICT(id) DO UPDATE SET is_demo=false;

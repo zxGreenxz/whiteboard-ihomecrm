@@ -5,6 +5,7 @@ import { getSessionUser } from "@/lib/authSession";
 import { toast } from "sonner";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg } from "@/lib/orgPayload";
+import { readRentMonthOffset, type RentMonthOffset } from "@/lib/rentMonthOffset";
 
 export interface ManagerConfigRow {
   id: string;
@@ -17,6 +18,8 @@ export interface ManagerConfigRow {
   alias: string | null;
   room_id: string | null;
   room_name: string | null;
+  /** Lương tháng T trừ hoá đơn phòng tháng T + n (1 = tháng kế, 0 = cùng tháng). */
+  rent_month_offset: RentMonthOffset;
   is_active: boolean;
 }
 
@@ -71,6 +74,7 @@ export const useSalaryConfigList = () => {
         alias: r.alias,
         room_id: r.room_id ?? null,
         room_name: r.room_id ? (roomNameById.get(r.room_id) ?? null) : null,
+        rent_month_offset: readRentMonthOffset(r.rent_month_offset),
         is_active: !!r.is_active,
       }));
     },
@@ -86,6 +90,7 @@ export interface SaveManagerConfigInput {
   role_title: string;
   alias?: string | null;
   room_id?: string | null;
+  rent_month_offset: RentMonthOffset;
 }
 
 export const useSaveManagerConfig = () => {
@@ -105,6 +110,7 @@ export const useSaveManagerConfig = () => {
             role_title: input.role_title,
             alias: input.alias ?? null,
             room_id: input.room_id ?? null,
+            rent_month_offset: input.rent_month_offset,
           })
           .eq("id", input.id).select("id").single();
         if (error) throw error;
@@ -120,6 +126,7 @@ export const useSaveManagerConfig = () => {
           role_title: input.role_title,
           alias: input.alias ?? null,
           room_id: input.room_id ?? null,
+          rent_month_offset: input.rent_month_offset,
         }, selectedOrganizationId)).select("id").single();
         if (error) throw error;
         if (!data?.id) throw new TypeError("Unconfirmed salary config result");

@@ -102,6 +102,7 @@
     "gate:capability-docs": "node scripts/check-capability-docs.mjs",
     "gate:baseline-doc": "node scripts/check-baseline-doc.mjs",
     "gate:partition-runway": "node scripts/check-partition-runway.mjs",
+    "gate:cron-health": "node scripts/check-cron-health.mjs",
     "gate:bundle": "node scripts/generate-bundle-inventory.mjs",
     "surface:rpc": "node scripts/generate-rpc-surface.mjs",
     "surface:edge": "node scripts/generate-edge-surface.mjs",

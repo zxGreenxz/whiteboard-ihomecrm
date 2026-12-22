@@ -39,11 +39,11 @@ Tab **Tổng quan kỳ** gồm:
 - Năm ô số: **Nguồn lương tháng** (phí Quản lý đã công bố giá của các toà, cộng phần chủ cấp thêm), **Tổng lương vận hành**, **Đã trả** (phiếu chi lương đã duyệt, cộng ứng), **Đang chờ chi** (phiếu chi lương chờ duyệt) và **Còn phải trả**. Bấm ô **Nguồn lương tháng** để mở hộp **Nguồn lương & khoản định kỳ**.
 - **Tiền lương được chia thế nào?** — câu tóm tắt tổng lương so với nguồn lương (vượt hay còn dư), thanh ba nhóm **Lương cứng**, **Thưởng theo công việc**, **Phụ cấp & lương bổ sung**, câu "Cứ 100 đồng trả lương thì…", công tắc **Tách lương bổ sung riêng** và chọn kỳ so sánh.
 - **So sánh 3 tháng**, **Từng khoản thay đổi ra sao**, **Mỗi người nhận bao nhiêu** (bấm tên để sang tab Thu nhập).
-- **Cần xử lý trước khi chốt** (bấm **Xem ▾**): toà chưa công bố giá phí Quản lý, phiếu hoa hồng đã tính vào lương người khác, phiếu hoa hồng chờ duyệt còn ở sổ thật (**Chưa gán QL**), lợi nhuận kỳ chưa chốt, lương QL bổ sung đang nhập tay, phiếu chi lương đang chờ duyệt.
+- **Cần xử lý trước khi chốt** (bấm **Xem ▾**): toà chưa công bố giá phí Quản lý, phiếu hoa hồng đã tính vào lương người khác, phiếu hoa hồng còn ở sổ quỹ mà chưa chi (**HH chưa chi**), lợi nhuận kỳ chưa chốt, lương QL bổ sung đang nhập tay, phiếu chi lương đang chờ duyệt.
 
 **Bước 2**: Khai báo người hưởng lương ở tab **Cấu hình** (cần `manage_salary`).
 
-- Thẻ **Quản lý hưởng lương** → **+ Thêm**: chọn **Nhân viên**, nhập **Biệt danh nội bộ** (dùng khớp tên người nhận trên phiếu hoa hồng), **Chức vụ**, **Lương tháng**, **Phòng nhân viên ở (giá ưu đãi)** (không gán thì dùng số cố định) và **Mục tiêu thu nhập tháng (tuỳ chọn)**.
+- Thẻ **Quản lý hưởng lương** → **+ Thêm**: chọn **Nhân viên**, nhập **Biệt danh nội bộ** (dùng khớp tên người nhận trên phiếu hoa hồng), **Chức vụ**, **Lương tháng**, **Phòng nhân viên ở (giá ưu đãi)** (không gán thì dùng số cố định), **Lương trừ tiền phòng của tháng nào** (hiện khi đã gán phòng; **Tháng kế**: lương tháng 11 trừ phòng tháng 12, **Cùng tháng**: lương tháng 11 trừ phòng tháng 11) và **Mục tiêu thu nhập tháng (tuỳ chọn)**.
 - Thẻ **Quy tắc thưởng**: **Thưởng mỗi việc sửa chữa** (mức mặc định; mức riêng theo loại việc đặt ở trang Loại công việc), **Thưởng cả ngày nếu có sửa chữa CN/Lễ**, **Thưởng mỗi HĐ làm sau giờ / CN / Lễ**, **Mốc "sau giờ"**, **Ngày nghỉ tính cuối tuần** (Chủ nhật hoặc Thứ 7 + CN), công tắc **Yêu cầu ảnh hoàn thành mới tính thưởng**; bấm **Lưu**.
 - Thẻ **Ngày lễ** (**Nạp sẵn lễ VN 2026**, **Thêm ngày**), **Tháng hiển thị cho nhân viên** (bật/tắt từng tháng nhân viên được xem) và **Mục tiêu & KPI** (bản xem trước, chưa cộng vào lương).
 
@@ -56,7 +56,7 @@ Tab **Tổng quan kỳ** gồm:
 - **Thu nhập đồng hành** (phần lợi nhuận được phân bổ theo toà): chỉ có khi lợi nhuận toà đã chốt; chưa chốt thì hiện **Lợi nhuận kỳ chưa chốt · Chưa đủ cơ sở** (không phải bằng 0).
 - **Ứng & cấn trừ**: các khoản ứng và tiền phòng, trừ vào tiền thực chuyển.
 
-Mỗi khoản có nhãn trạng thái (**Tạm tính**, **Nhập tay**, **Định kỳ**, **Sửa tay**, **Đã chốt**, **Trả qua lương**, **Đã chi từ sổ**, **Chưa gán QL**…). Bấm tên khoản để mở ngăn **Truy ngược căn cứ**; từ đó có thể **Xem bảng kê công việc**, **Sửa khoản**/**Xoá khoản** (khoản nhập tay), **Sửa số tiền** (chủ công ty, bắt buộc lý do) hoặc **Chuyển sang trả qua lương** cho phiếu hoa hồng chờ duyệt đang nằm ở sổ thật. Nút **+ Thưởng / trừ** thêm một dòng thưởng hoặc trừ tay.
+Mỗi khoản có nhãn trạng thái (**Tạm tính**, **Nhập tay**, **Định kỳ**, **Sửa tay**, **Đã chốt**, **Trả qua lương**, **Đã chi từ sổ**, **Chưa chi**…). Bấm tên khoản để mở ngăn **Truy ngược căn cứ**; từ đó có thể **Xem bảng kê công việc**, **Sửa khoản**/**Xoá khoản** (khoản nhập tay), **Sửa số tiền** (chủ công ty, bắt buộc lý do) hoặc **Chuyển sang trả qua lương** cho phiếu hoa hồng còn ở sổ quỹ mà chưa chi (chờ duyệt hoặc đã duyệt). Nút **+ Thưởng / trừ** thêm một dòng thưởng hoặc trừ tay.
 
 ![Bước 3 - Tab Thu nhập và thanh toán: danh sách người nhận, nhóm Lương vận hành với khoản Lương cứng chuyên cần tạm tính, khung Thanh toán bên phải](./images/buoc-03-thu-nhap-thanh-toan.webp)
 
@@ -75,7 +75,8 @@ Mỗi khoản có nhãn trạng thái (**Tạm tính**, **Nhập tay**, **Địn
 **Bước 7**: Trả lương (cần `distribute`). Ở khung **Thanh toán cho <tên>** bên phải tab Thu nhập & thanh toán, kiểm các dòng **Quỹ lương vận hành**, **Chi phí tòa · khoản Sale nguồn**, **Phân bổ lợi nhuận**, **Tổng thu nhập được chọn**, các khoản trừ (**Đã ứng**, **Hoa hồng chi từ sổ thật**, **Đã trả trước đó**, tiền phòng) và **Tiền thực chuyển**. Chọn **Chi từ sổ**, **Ngày chi**, **Ghi chú** rồi bấm **Lập yêu cầu thanh toán**. Muốn trả nhiều người một lượt, dùng **Trả lương hàng loạt** → chọn **Chi từ sổ quỹ** → **Ghi N phiếu chi**.
 
 - Mỗi lần lập tạo **một phiếu chi lương chờ duyệt**, không tính KQKD. Người đang có phiếu chờ duyệt bị khoá lập phiếu mới (kể cả trong trả hàng loạt) và có thẻ **Đang chờ chi** kèm nút **Mở duyệt chi** (mở **Thu chi → Chờ xử lý** để duyệt).
-- Tiền phòng: nếu đã gán phòng và có hoá đơn phòng tháng kế, phần tiền phòng được trừ thẳng vào hoá đơn, không chuyển khoản; nếu chưa có hoá đơn thì trừ theo mức cố định trong cấu hình.
+- Đổi **Lương trừ tiền phòng của tháng nào** chỉ tính lại các kỳ chưa chốt và chưa trả. Kỳ đầu tiên sau khi đổi có thể trừ lại hoá đơn kỳ trước đã trừ, hoặc bỏ sót một tháng, nên kiểm trước khi trả.
+- Tiền phòng: nếu đã gán phòng và tháng được trừ có hoá đơn phòng (mặc định tháng kế, đổi ở thẻ **Quản lý hưởng lương**), phần tiền phòng được trừ thẳng vào hoá đơn, không chuyển khoản; nếu chưa có hoá đơn thì trừ theo mức cố định trong cấu hình.
 
 ::: danger Lập yêu cầu, duyệt và tiền ra khỏi quỹ là ba việc khác nhau
 **Lập yêu cầu thanh toán** chỉ tạo phiếu chờ duyệt. Ô **Đã trả** tăng khi phiếu được **duyệt**. Tiền chỉ thật sự ra khỏi sổ quỹ khi phiếu ở trạng thái **Đã Chi** (`posting_status = POSTED`); kiểm tra và duyệt ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) trước khi báo nhân viên đã nhận lương.
@@ -103,7 +104,8 @@ Hệ thống có cách tính cũ và cách tính v5 (lương cứng theo chuyên
 | Hiện **Chưa có quản lý hưởng lương** | Chưa khai người hưởng lương; vào tab **Cấu hình** → **+ Thêm** |
 | Ô **Nguồn lương tháng** bằng 0, câu tóm tắt "chưa có nguồn lương để so sánh" | Các toà chưa công bố giá phí Quản lý cho tháng; mở ô Nguồn lương tháng để xem toà nào thiếu |
 | Nhân viên làm nhiều việc nhưng không thấy thưởng | Kiểm loại việc, mức thưởng, ảnh (nếu bật yêu cầu ảnh) và cờ **Không tính** ở Bảng kê |
-| **Hoa hồng** không cộng vào lương | Phiếu hoa hồng phải được gán quản lý (ô QL trên phiếu) hoặc tên người nhận khớp biệt danh; phiếu chờ duyệt ở sổ thật cần **Chuyển sang trả qua lương** nếu muốn trả qua lương |
+| **Hoa hồng** không cộng vào lương | Phiếu hoa hồng phải được gán quản lý (ô QL trên phiếu) hoặc tên người nhận khớp biệt danh; phiếu chưa chi ở sổ quỹ cần **Chuyển sang trả qua lương** nếu muốn trả qua lương |
+| Không chốt được lương, báo **Hoa hồng chưa chi** | Còn phiếu hoa hồng ở sổ quỹ mà chưa chi. Mở khoản đó trong bảng lương → **Chuyển sang trả qua lương**, hoặc sang **Thu chi** bấm **Chi**. Làm được cả khi lợi nhuận tháng đó đã chốt |
 | Khoản hoa hồng hiện gạch ngang **Đã tính cho người khác** | Phiếu đó đã vào lương kỳ này của quản lý khác; nếu sai người thì mở chốt lương người kia rồi chốt lại |
 | **Thu nhập đồng hành** "Chưa đủ cơ sở" | Lợi nhuận toà chưa chốt; xem [Chia lợi nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/) |
 | Nút thanh toán ghi **Đang có phiếu chờ duyệt** | Người này đã có phiếu chi lương chờ duyệt; duyệt hoặc huỷ phiếu đó trước |

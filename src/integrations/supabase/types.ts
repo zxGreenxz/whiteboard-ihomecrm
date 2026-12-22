@@ -21,7 +21,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           id: string
-          organization_id: string | null
+          organization_id: string
           user_id: string
           v2_classified_at: string | null
         }
@@ -31,7 +31,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
-          organization_id?: string | null
+          organization_id: string
           user_id: string
           v2_classified_at?: string | null
         }
@@ -40,7 +40,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
-          organization_id?: string | null
+          organization_id?: string
           user_id?: string
           v2_classified_at?: string | null
         }
@@ -383,7 +383,7 @@ export type Database = {
         Row: {
           chat_enabled: boolean
           created_at: string
-          organization_id: string | null
+          organization_id: string
           ui_control_enabled: boolean
           user_id: string
         }
@@ -391,14 +391,14 @@ export type Database = {
         Insert: {
           chat_enabled?: boolean
           created_at?: string
-          organization_id?: string | null
+          organization_id: string
           ui_control_enabled?: boolean
           user_id: string
         }
         Update: {
           chat_enabled?: boolean
           created_at?: string
-          organization_id?: string | null
+          organization_id?: string
           ui_control_enabled?: boolean
           user_id?: string
         }
@@ -645,7 +645,7 @@ export type Database = {
           entity_table: string
           id: string
           idempotency_key: string
-          organization_id: string | null
+          organization_id: string
           payload: NonNullable<Json>
           tool: string
           user_id: string
@@ -657,7 +657,7 @@ export type Database = {
           entity_table: string
           id?: string
           idempotency_key: string
-          organization_id?: string | null
+          organization_id: string
           payload?: NonNullable<Json>
           tool: string
           user_id: string
@@ -668,7 +668,7 @@ export type Database = {
           entity_table?: string
           id?: string
           idempotency_key?: string
-          organization_id?: string | null
+          organization_id?: string
           payload?: NonNullable<Json>
           tool?: string
           user_id?: string
@@ -1259,7 +1259,7 @@ export type Database = {
           description: string | null
           id: string
           name: string
-          organization_id: string | null
+          organization_id: string
           updated_at: string
           user_id: string
         }
@@ -1269,7 +1269,7 @@ export type Database = {
           description?: string | null
           id?: string
           name: string
-          organization_id?: string | null
+          organization_id: string
           updated_at?: string
           user_id: string
         }
@@ -1278,7 +1278,7 @@ export type Database = {
           description?: string | null
           id?: string
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           updated_at?: string
           user_id?: string
         }
@@ -1663,7 +1663,7 @@ export type Database = {
           new_state: Json | null
           occurred_at: string
           old_state: Json | null
-          organization_id: string | null
+          organization_id: string
           prev_hash: string | null
           reason: string | null
           resource_id: string | null
@@ -1680,7 +1680,7 @@ export type Database = {
           new_state?: Json | null
           occurred_at?: string
           old_state?: Json | null
-          organization_id?: string | null
+          organization_id: string
           prev_hash?: string | null
           reason?: string | null
           resource_id?: string | null
@@ -1696,7 +1696,7 @@ export type Database = {
           new_state?: Json | null
           occurred_at?: string
           old_state?: Json | null
-          organization_id?: string | null
+          organization_id?: string
           prev_hash?: string | null
           reason?: string | null
           resource_id?: string | null
@@ -2303,7 +2303,7 @@ export type Database = {
           created_at: string
           deleted_at: string | null
           id: string
-          organization_id: string | null
+          organization_id: string
           provider_code: string | null
           updated_at: string
           user_id: string
@@ -2316,7 +2316,7 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           id?: string
-          organization_id?: string | null
+          organization_id: string
           provider_code?: string | null
           updated_at?: string
           user_id: string
@@ -2328,7 +2328,7 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           id?: string
-          organization_id?: string | null
+          organization_id?: string
           provider_code?: string | null
           updated_at?: string
           user_id?: string
@@ -2383,7 +2383,7 @@ export type Database = {
           longitude: number | null
           name: string
           name_sort: string | null
-          organization_id: string | null
+          organization_id: string
           province: string
           public_contact_name: string | null
           public_contact_phone: string | null
@@ -2423,7 +2423,7 @@ export type Database = {
           longitude?: number | null
           name: string
           name_sort?: never
-          organization_id?: string | null
+          organization_id: string
           province: string
           public_contact_name?: string | null
           public_contact_phone?: string | null
@@ -2462,7 +2462,7 @@ export type Database = {
           longitude?: number | null
           name?: string
           name_sort?: never
-          organization_id?: string | null
+          organization_id?: string
           province?: string
           public_contact_name?: string | null
           public_contact_phone?: string | null
@@ -3050,7 +3050,7 @@ export type Database = {
           diff: number
           id: string
           note: string | null
-          organization_id: string | null
+          organization_id: string
           proposed_by: string
           status: string
           system_balance: number
@@ -3068,7 +3068,7 @@ export type Database = {
           diff: number
           id?: string
           note?: string | null
-          organization_id?: string | null
+          organization_id: string
           proposed_by: string
           status?: string
           system_balance: number
@@ -3085,7 +3085,7 @@ export type Database = {
           diff?: number
           id?: string
           note?: string | null
-          organization_id?: string | null
+          organization_id?: string
           proposed_by?: string
           status?: string
           system_balance?: number
@@ -3174,7 +3174,7 @@ export type Database = {
           id: string
           last_reset_at: string | null
           object_type: string
-          organization_id: string | null
+          organization_id: string
           prefix: string
           reset_period: string | null
           separator: string | null
@@ -3190,7 +3190,7 @@ export type Database = {
           id?: string
           last_reset_at?: string | null
           object_type: string
-          organization_id?: string | null
+          organization_id: string
           prefix: string
           reset_period?: string | null
           separator?: string | null
@@ -3205,7 +3205,7 @@ export type Database = {
           id?: string
           last_reset_at?: string | null
           object_type?: string
-          organization_id?: string | null
+          organization_id?: string
           prefix?: string
           reset_period?: string | null
           separator?: string | null
@@ -6356,7 +6356,7 @@ export type Database = {
           is_active: boolean | null
           manager_id: string | null
           name: string
-          organization_id: string | null
+          organization_id: string
           phone: string | null
           updated_at: string
           user_id: string
@@ -6371,7 +6371,7 @@ export type Database = {
           is_active?: boolean | null
           manager_id?: string | null
           name: string
-          organization_id?: string | null
+          organization_id: string
           phone?: string | null
           updated_at?: string
           user_id: string
@@ -6385,7 +6385,7 @@ export type Database = {
           is_active?: boolean | null
           manager_id?: string | null
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           phone?: string | null
           updated_at?: string
           user_id?: string
@@ -6928,7 +6928,7 @@ export type Database = {
           expense_date: string
           id: string
           notes: string | null
-          organization_id: string | null
+          organization_id: string
           receipt_image_url: string | null
           room_id: string | null
           updated_at: string
@@ -6945,7 +6945,7 @@ export type Database = {
           expense_date?: string
           id?: string
           notes?: string | null
-          organization_id?: string | null
+          organization_id: string
           receipt_image_url?: string | null
           room_id?: string | null
           updated_at?: string
@@ -6961,7 +6961,7 @@ export type Database = {
           expense_date?: string
           id?: string
           notes?: string | null
-          organization_id?: string | null
+          organization_id?: string
           receipt_image_url?: string | null
           room_id?: string | null
           updated_at?: string
@@ -10215,7 +10215,7 @@ export type Database = {
           id: string
           is_active: boolean | null
           name: string
-          organization_id: string | null
+          organization_id: string
           user_id: string
         }
         ComputedFields: never
@@ -10227,7 +10227,7 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           name: string
-          organization_id?: string | null
+          organization_id: string
           user_id: string
         }
         Update: {
@@ -10238,7 +10238,7 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           user_id?: string
         }
         Relationships: [
@@ -10258,7 +10258,7 @@ export type Database = {
           id: string
           images: Json | null
           issue_id: string
-          organization_id: string | null
+          organization_id: string
           user_id: string
         }
         ComputedFields: never
@@ -10268,7 +10268,7 @@ export type Database = {
           id?: string
           images?: Json | null
           issue_id: string
-          organization_id?: string | null
+          organization_id: string
           user_id: string
         }
         Update: {
@@ -10277,7 +10277,7 @@ export type Database = {
           id?: string
           images?: Json | null
           issue_id?: string
-          organization_id?: string | null
+          organization_id?: string
           user_id?: string
         }
         Relationships: [
@@ -10308,7 +10308,7 @@ export type Database = {
           from_phase_id: string | null
           id: string
           issue_id: string
-          organization_id: string | null
+          organization_id: string
           to_phase_id: string
           transition_id: string | null
           user_id: string
@@ -10324,7 +10324,7 @@ export type Database = {
           from_phase_id?: string | null
           id?: string
           issue_id: string
-          organization_id?: string | null
+          organization_id: string
           to_phase_id: string
           transition_id?: string | null
           user_id: string
@@ -10339,7 +10339,7 @@ export type Database = {
           from_phase_id?: string | null
           id?: string
           issue_id?: string
-          organization_id?: string | null
+          organization_id?: string
           to_phase_id?: string
           transition_id?: string | null
           user_id?: string
@@ -10391,7 +10391,7 @@ export type Database = {
           new_status: string
           notes: string | null
           old_status: string | null
-          organization_id: string | null
+          organization_id: string
           user_id: string
         }
         ComputedFields: never
@@ -10403,7 +10403,7 @@ export type Database = {
           new_status: string
           notes?: string | null
           old_status?: string | null
-          organization_id?: string | null
+          organization_id: string
           user_id: string
         }
         Update: {
@@ -10414,7 +10414,7 @@ export type Database = {
           new_status?: string
           notes?: string | null
           old_status?: string | null
-          organization_id?: string | null
+          organization_id?: string
           user_id?: string
         }
         Relationships: [
@@ -10456,7 +10456,7 @@ export type Database = {
           id: string
           images: Json | null
           job_type_id: string | null
-          organization_id: string | null
+          organization_id: string
           priority: Database["public"]["Enums"]["issue_priority"] | null
           rating: number | null
           reported_by_staff_id: string | null
@@ -10495,7 +10495,7 @@ export type Database = {
           id?: string
           images?: Json | null
           job_type_id?: string | null
-          organization_id?: string | null
+          organization_id: string
           priority?: Database["public"]["Enums"]["issue_priority"] | null
           rating?: number | null
           reported_by_staff_id?: string | null
@@ -10533,7 +10533,7 @@ export type Database = {
           id?: string
           images?: Json | null
           job_type_id?: string | null
-          organization_id?: string | null
+          organization_id?: string
           priority?: Database["public"]["Enums"]["issue_priority"] | null
           rating?: number | null
           reported_by_staff_id?: string | null
@@ -11075,7 +11075,7 @@ export type Database = {
           job_group_id: string | null
           name: string
           on_site: boolean | null
-          organization_id: string | null
+          organization_id: string
           photo_required: boolean | null
           standard_minutes: number | null
           steps: Json | null
@@ -11105,7 +11105,7 @@ export type Database = {
           job_group_id?: string | null
           name: string
           on_site?: boolean | null
-          organization_id?: string | null
+          organization_id: string
           photo_required?: boolean | null
           standard_minutes?: number | null
           steps?: Json | null
@@ -11134,7 +11134,7 @@ export type Database = {
           job_group_id?: string | null
           name?: string
           on_site?: boolean | null
-          organization_id?: string | null
+          organization_id?: string
           photo_required?: boolean | null
           standard_minutes?: number | null
           steps?: Json | null
@@ -11809,6 +11809,7 @@ export type Database = {
           is_active: boolean
           note: string | null
           organization_id: string
+          rent_month_offset: number
           role_title: string
           room_id: string | null
           staff_id: string
@@ -11828,6 +11829,7 @@ export type Database = {
           is_active?: boolean
           note?: string | null
           organization_id: string
+          rent_month_offset?: number
           role_title?: string
           room_id?: string | null
           staff_id: string
@@ -11846,6 +11848,7 @@ export type Database = {
           is_active?: boolean
           note?: string | null
           organization_id?: string
+          rent_month_offset?: number
           role_title?: string
           room_id?: string | null
           staff_id?: string
@@ -15070,7 +15073,7 @@ export type Database = {
           error_message: string | null
           id: string
           notification_id: string
-          organization_id: string | null
+          organization_id: string
           provider_response: Json | null
           recipient_email: string | null
           recipient_id: string | null
@@ -15085,7 +15088,7 @@ export type Database = {
           error_message?: string | null
           id?: string
           notification_id: string
-          organization_id?: string | null
+          organization_id: string
           provider_response?: Json | null
           recipient_email?: string | null
           recipient_id?: string | null
@@ -15099,7 +15102,7 @@ export type Database = {
           error_message?: string | null
           id?: string
           notification_id?: string
-          organization_id?: string | null
+          organization_id?: string
           provider_response?: Json | null
           recipient_email?: string | null
           recipient_id?: string | null
@@ -15207,7 +15210,7 @@ export type Database = {
           id: string
           is_active: boolean | null
           name: string
-          organization_id: string | null
+          organization_id: string
           push_body: string | null
           push_title: string | null
           sms_content: string | null
@@ -15223,7 +15226,7 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           name: string
-          organization_id?: string | null
+          organization_id: string
           push_body?: string | null
           push_title?: string | null
           sms_content?: string | null
@@ -15238,7 +15241,7 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           push_body?: string | null
           push_title?: string | null
           sms_content?: string | null
@@ -16214,7 +16217,7 @@ export type Database = {
           from_phase_id: string
           id: string
           name: string
-          organization_id: string | null
+          organization_id: string
           require_approval: boolean | null
           to_phase_id: string
         }
@@ -16229,7 +16232,7 @@ export type Database = {
           from_phase_id: string
           id?: string
           name: string
-          organization_id?: string | null
+          organization_id: string
           require_approval?: boolean | null
           to_phase_id: string
         }
@@ -16243,7 +16246,7 @@ export type Database = {
           from_phase_id?: string
           id?: string
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           require_approval?: boolean | null
           to_phase_id?: string
         }
@@ -16354,7 +16357,7 @@ export type Database = {
           amount: number
           created_at: string
           id: string
-          organization_id: string | null
+          organization_id: string
           percent: number
           profit_monthly_id: string
           shareholder_id: string
@@ -16365,7 +16368,7 @@ export type Database = {
           amount?: number
           created_at?: string
           id?: string
-          organization_id?: string | null
+          organization_id: string
           percent?: number
           profit_monthly_id: string
           shareholder_id: string
@@ -16375,7 +16378,7 @@ export type Database = {
           amount?: number
           created_at?: string
           id?: string
-          organization_id?: string | null
+          organization_id?: string
           percent?: number
           profit_monthly_id?: string
           shareholder_id?: string
@@ -16570,7 +16573,7 @@ export type Database = {
           created_at: string
           id: string
           manager_id: string
-          organization_id: string | null
+          organization_id: string
           profit_monthly_id: string
           user_id: string
         }
@@ -16580,7 +16583,7 @@ export type Database = {
           created_at?: string
           id?: string
           manager_id: string
-          organization_id?: string | null
+          organization_id: string
           profit_monthly_id: string
           user_id: string
         }
@@ -16589,7 +16592,7 @@ export type Database = {
           created_at?: string
           id?: string
           manager_id?: string
-          organization_id?: string | null
+          organization_id?: string
           profit_monthly_id?: string
           user_id?: string
         }
@@ -18120,7 +18123,7 @@ export type Database = {
           id: string
           is_system: boolean | null
           name: string
-          organization_id: string | null
+          organization_id: string
           permissions: Json | null
           updated_at: string | null
           user_id: string
@@ -18132,7 +18135,7 @@ export type Database = {
           id?: string
           is_system?: boolean | null
           name: string
-          organization_id?: string | null
+          organization_id: string
           permissions?: Json | null
           updated_at?: string | null
           user_id: string
@@ -18143,7 +18146,7 @@ export type Database = {
           id?: string
           is_system?: boolean | null
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           permissions?: Json | null
           updated_at?: string | null
           user_id?: string
@@ -19256,6 +19259,7 @@ export type Database = {
           paid: number
           payout_voucher_id: string | null
           period_month: string
+          rent_month_offset: number | null
           room_rent: number
           staff_id: string
           status: string
@@ -19282,6 +19286,7 @@ export type Database = {
           paid?: number
           payout_voucher_id?: string | null
           period_month: string
+          rent_month_offset?: number | null
           room_rent?: number
           staff_id: string
           status?: string
@@ -19307,6 +19312,7 @@ export type Database = {
           paid?: number
           payout_voucher_id?: string | null
           period_month?: string
+          rent_month_offset?: number | null
           room_rent?: number
           staff_id?: string
           status?: string
@@ -19485,7 +19491,7 @@ export type Database = {
         Row: {
           created_at: string
           legacy_earn_applied: boolean
-          organization_id: string | null
+          organization_id: string
           perfect_seed: number
           updated_at: string
           user_id: string
@@ -19494,7 +19500,7 @@ export type Database = {
         Insert: {
           created_at?: string
           legacy_earn_applied?: boolean
-          organization_id?: string | null
+          organization_id: string
           perfect_seed?: number
           updated_at?: string
           user_id: string
@@ -19502,7 +19508,7 @@ export type Database = {
         Update: {
           created_at?: string
           legacy_earn_applied?: boolean
-          organization_id?: string | null
+          organization_id?: string
           perfect_seed?: number
           updated_at?: string
           user_id?: string
@@ -19678,7 +19684,7 @@ export type Database = {
           job_type: string
           last_run_at: string | null
           next_run_at: string | null
-          organization_id: string | null
+          organization_id: string
           schedule: string
           updated_at: string | null
           user_id: string
@@ -19692,7 +19698,7 @@ export type Database = {
           job_type: string
           last_run_at?: string | null
           next_run_at?: string | null
-          organization_id?: string | null
+          organization_id: string
           schedule: string
           updated_at?: string | null
           user_id: string
@@ -19705,7 +19711,7 @@ export type Database = {
           job_type?: string
           last_run_at?: string | null
           next_run_at?: string | null
-          organization_id?: string | null
+          organization_id?: string
           schedule?: string
           updated_at?: string | null
           user_id?: string
@@ -19982,7 +19988,7 @@ export type Database = {
           id: string
           is_active: boolean | null
           name: string
-          organization_id: string | null
+          organization_id: string
           signature_data: Json | null
           signature_type: string
           signature_url: string | null
@@ -19998,7 +20004,7 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           name: string
-          organization_id?: string | null
+          organization_id: string
           signature_data?: Json | null
           signature_type: string
           signature_url?: string | null
@@ -20013,7 +20019,7 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           signature_data?: Json | null
           signature_type?: string
           signature_url?: string | null
@@ -20036,7 +20042,7 @@ export type Database = {
           created_at: string | null
           id: string
           is_active: boolean | null
-          organization_id: string | null
+          organization_id: string
           priority: string
           resolution_time_minutes: number
           response_time_minutes: number
@@ -20048,7 +20054,7 @@ export type Database = {
           created_at?: string | null
           id?: string
           is_active?: boolean | null
-          organization_id?: string | null
+          organization_id: string
           priority: string
           resolution_time_minutes: number
           response_time_minutes: number
@@ -20059,7 +20065,7 @@ export type Database = {
           created_at?: string | null
           id?: string
           is_active?: boolean | null
-          organization_id?: string | null
+          organization_id?: string
           priority?: string
           resolution_time_minutes?: number
           response_time_minutes?: number
@@ -20214,7 +20220,7 @@ export type Database = {
           building_id: string | null
           created_at: string
           id: string
-          organization_id: string | null
+          organization_id: string
           permissions: Json | null
           role_id: string
           staff_id: string
@@ -20227,7 +20233,7 @@ export type Database = {
           building_id?: string | null
           created_at?: string
           id?: string
-          organization_id?: string | null
+          organization_id: string
           permissions?: Json | null
           role_id: string
           staff_id: string
@@ -20239,7 +20245,7 @@ export type Database = {
           building_id?: string | null
           created_at?: string
           id?: string
-          organization_id?: string | null
+          organization_id?: string
           permissions?: Json | null
           role_id?: string
           staff_id?: string
@@ -20376,7 +20382,7 @@ export type Database = {
           email: string | null
           id: string
           name: string
-          organization_id: string | null
+          organization_id: string
           phone: string | null
           updated_at: string
           user_id: string
@@ -20389,7 +20395,7 @@ export type Database = {
           email?: string | null
           id?: string
           name: string
-          organization_id?: string | null
+          organization_id: string
           phone?: string | null
           updated_at?: string
           user_id: string
@@ -20401,7 +20407,7 @@ export type Database = {
           email?: string | null
           id?: string
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           phone?: string | null
           updated_at?: string
           user_id?: string
@@ -20425,7 +20431,7 @@ export type Database = {
           is_default: boolean | null
           job_type_id: string | null
           name: string
-          organization_id: string | null
+          organization_id: string
           updated_at: string
           user_id: string
         }
@@ -20438,7 +20444,7 @@ export type Database = {
           is_default?: boolean | null
           job_type_id?: string | null
           name: string
-          organization_id?: string | null
+          organization_id: string
           updated_at?: string
           user_id: string
         }
@@ -20450,7 +20456,7 @@ export type Database = {
           is_default?: boolean | null
           job_type_id?: string | null
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           updated_at?: string
           user_id?: string
         }
@@ -20484,7 +20490,7 @@ export type Database = {
           name: string
           notify_on_enter: boolean | null
           notify_template_id: string | null
-          organization_id: string | null
+          organization_id: string
           phase_type: string
           require_attachment: boolean | null
           require_comment: boolean | null
@@ -20507,7 +20513,7 @@ export type Database = {
           name: string
           notify_on_enter?: boolean | null
           notify_template_id?: string | null
-          organization_id?: string | null
+          organization_id: string
           phase_type: string
           require_attachment?: boolean | null
           require_comment?: boolean | null
@@ -20529,7 +20535,7 @@ export type Database = {
           name?: string
           notify_on_enter?: boolean | null
           notify_template_id?: string | null
-          organization_id?: string | null
+          organization_id?: string
           phase_type?: string
           require_attachment?: boolean | null
           require_comment?: boolean | null
@@ -20563,7 +20569,7 @@ export type Database = {
           description: string | null
           id: string
           name: string
-          organization_id: string | null
+          organization_id: string
           updated_at: string
           user_id: string
         }
@@ -20574,7 +20580,7 @@ export type Database = {
           description?: string | null
           id?: string
           name: string
-          organization_id?: string | null
+          organization_id: string
           updated_at?: string
           user_id: string
         }
@@ -20584,7 +20590,7 @@ export type Database = {
           description?: string | null
           id?: string
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           updated_at?: string
           user_id?: string
         }
@@ -20603,7 +20609,7 @@ export type Database = {
           created_at: string
           id: string
           member_id: string
-          organization_id: string | null
+          organization_id: string
           team_id: string
           user_id: string
         }
@@ -20612,7 +20618,7 @@ export type Database = {
           created_at?: string
           id?: string
           member_id: string
-          organization_id?: string | null
+          organization_id: string
           team_id: string
           user_id: string
         }
@@ -20620,7 +20626,7 @@ export type Database = {
           created_at?: string
           id?: string
           member_id?: string
-          organization_id?: string | null
+          organization_id?: string
           team_id?: string
           user_id?: string
         }
@@ -20648,7 +20654,7 @@ export type Database = {
           description: string | null
           id: string
           name: string
-          organization_id: string | null
+          organization_id: string
           updated_at: string
           user_id: string
         }
@@ -20659,7 +20665,7 @@ export type Database = {
           description?: string | null
           id?: string
           name: string
-          organization_id?: string | null
+          organization_id: string
           updated_at?: string
           user_id: string
         }
@@ -20669,7 +20675,7 @@ export type Database = {
           description?: string | null
           id?: string
           name?: string
-          organization_id?: string | null
+          organization_id?: string
           updated_at?: string
           user_id?: string
         }
@@ -21008,7 +21014,7 @@ export type Database = {
           assigned_by: string | null
           created_at: string | null
           id: string
-          organization_id: string | null
+          organization_id: string
           role_id: string
           user_id: string
         }
@@ -21017,7 +21023,7 @@ export type Database = {
           assigned_by?: string | null
           created_at?: string | null
           id?: string
-          organization_id?: string | null
+          organization_id: string
           role_id: string
           user_id: string
         }
@@ -21025,7 +21031,7 @@ export type Database = {
           assigned_by?: string | null
           created_at?: string | null
           id?: string
-          organization_id?: string | null
+          organization_id?: string
           role_id?: string
           user_id?: string
         }

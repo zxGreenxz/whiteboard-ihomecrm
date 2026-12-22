@@ -115,7 +115,7 @@ export function CommissionPop({ m }: { m: SalManager }) {
             {m.commissionItems.map((x, i) => (
               <div key={"c" + i} className="sal-pop-row">
                 <span className="ric"><I.Clock size={15} /></span>
-                <span className="rl"><b>{x.label}</b><small style={{ color: (x.paidElsewhere || 0) > 0 ? "hsl(var(--muted-foreground))" : "hsl(var(--status-warning-fg))" }}>{commissionItemNote(x, m.status === "LOCKED")}</small></span>
+                <span className="rl"><b>{x.label}</b><small style={{ color: (x.paidElsewhere || 0) > 0 || m.status === "LOCKED" ? "hsl(var(--muted-foreground))" : "hsl(var(--status-warning-fg))" }}>{commissionItemNote(x, m.status === "LOCKED")}</small></span>
                 <span className="ra">{salFmt(x.amount)}</span>
               </div>
             ))}

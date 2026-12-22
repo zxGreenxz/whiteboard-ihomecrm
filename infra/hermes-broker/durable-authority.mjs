@@ -129,12 +129,13 @@ function authorization(value, before, now) {
  * authorization are read concurrently; their checks keep the sequential order.
  *
  * Optional contextCache (authority-context-cache.mjs): a call whose options carry
- * AUTHORITY_CONTEXT_CACHE (only authenticate/tools/list and the host renewal lane)
- * may reuse the last CRM authorization read (auth.readAuthorization) of the same
- * token while the joined store snapshot (minus token expiry) is unchanged and the
- * entry is younger than its TTL. The store snapshot is still read twice, the
+ * AUTHORITY_CONTEXT_CACHE (the broker, its services and the host renewal lane; not
+ * group preview/send) may reuse the last CRM authorization read
+ * (auth.readAuthorization) of the same token while the permission-bearing part of the
+ * joined store snapshot is unchanged (authorityContextKey: not the token expiry, nor
+ * the session revision/expiry) and the entry is younger than its TTL. The store snapshot is still read twice, the
  * envelope opened and the Auth session verified on every call; all checks below
- * run on the reused value. Calls without the flag (tools/call, services) always
+ * run on the reused value. Calls without the flag always
  * read CRM authorization and refresh the entry after a fully successful build.
  * unauthorized/forbidden/context_changed seen here drop the token's entry.
  */
@@ -242,9 +243,10 @@ export function createDurableAuthority({ connectionStore, crypto, auth, clock = 
       try { material = validateSessionMaterial(crypto.open(before.session.envelope, before.session.binding)); }
       catch { malformed(); }
       if (material.expiresAt <= now() || material.expiresAt !== before.session.expiresAt) fail('unauthorized');
-      // The remembered CRM read is bound to every stored field except the token's
-      // own expiry (renewal moves it); a changed epoch, session revision, binding,
-      // membership version or policy is a different key and reads CRM again.
+      // The remembered CRM read is bound to every stored field that carries a
+      // permission: a changed epoch, credential, binding, membership version or
+      // policy is a different key and reads CRM again. A token renewal or a
+      // provider refresh of the same session changes no permission.
       const cacheKey = contextCache && contextCache.ttlMs > 0 ? authorityContextKey(before) : undefined;
       const remembered = reuse && cacheKey ? contextCache.lookup(tokenDigest, cacheKey) : undefined;
       const cacheMark = cacheKey && remembered === undefined ? contextCache.mark() : undefined;
@@ -280,9 +282,8 @@ export function createDurableAuthority({ connectionStore, crypto, auth, clock = 
       effective, policyEpoch, isSuperadmin: current.isSuperadmin, assistantScopeIds,
       scopesByPermission: current.scopesByPermission, contextVersion });
       // Only a CRM read that passed every check above is remembered (or refreshed),
-      // never longer than the provider session behind it, and never if any entry
-      // was forgotten while this read was in flight.
-      if (cacheKey && remembered === undefined) contextCache.remember(tokenDigest, cacheKey, live, material.expiresAt, cacheMark);
+      // and never if any entry was forgotten while this read was in flight.
+      if (cacheKey && remembered === undefined) contextCache.remember(tokenDigest, cacheKey, live, cacheMark);
       issued.add(result); return result;
     }).catch(error => { forgetOn(tokenDigest, error); throw error; });
     if (broker) offer(tokenDigest, { kind: 'resolved', result: pending });

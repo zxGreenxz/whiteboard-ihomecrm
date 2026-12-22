@@ -54,7 +54,7 @@ it('xếp tin theo phiên bot, liên kết CRM, nhóm môi giới, trang Sale v�
       CREATE TABLE public_room_settings(owner_id uuid,organization_id uuid);
       CREATE TABLE hotlines(user_id uuid,organization_id uuid,phone_number text,is_active boolean);
       CREATE TABLE areas(id uuid,organization_id uuid);
-      CREATE TABLE buildings(id uuid,organization_id uuid,user_id uuid,deleted_at timestamptz);
+      CREATE TABLE buildings(id uuid,organization_id uuid,user_id uuid,name text,is_virtual boolean NOT NULL DEFAULT false,deleted_at timestamptz);
       CREATE TABLE rooms(id uuid,building_id uuid,organization_id uuid);
       CREATE TABLE test_page(value jsonb);
       CREATE FUNCTION get_public_available_rooms(text) RETURNS jsonb LANGUAGE sql AS 'SELECT value FROM test_page';

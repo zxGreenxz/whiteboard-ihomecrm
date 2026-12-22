@@ -2183,6 +2183,12 @@
     "src/lib/deferDialog.tsx",
     "src/lib/invoiceOverdueCheck.ts",
     "src/lib/previousDebtSourceTotal.ts",
+    "src/lib/commissionPayRoute.ts",
+    "src/hooks/income-expenses/commissionPayRoute.ts",
+    "src/components/income-expenses/CommissionPayRouteField.tsx",
+    "src/lib/__tests__/commissionPayRoute.test.ts",
+    "src/lib/__tests__/hoaHongDaDuyetSangLuongMigration.test.ts",
+    "src/lib/rentMonthOffset.ts",
     "src/test/setupDom.ts"
   ],
   "$comment3": "LÔ 100 — nở 1025 → 1145 file sau khi gỡ ba chỗ chặn cuối: khối \"Ghi chú\" ở Room/BuildingDetailPage đọc cột notes không tồn tại (ánh xạ sang description), fixture useOccupancyDashboard khoá payload ở null (đổi sang undefined), và OrganizationContext tự hết khi sinh lại types.ts. CÒN LẠI ngoài đảo: chỉ 40 file thuộc bao đóng-ngược của HAI file openclaw-zalo — cấm đụng theo yêu cầu user, nên đó là trần thật của đảo lúc này."

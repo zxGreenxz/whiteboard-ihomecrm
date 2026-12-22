@@ -83,13 +83,13 @@ Sau khi chốt, **mọi phiếu có ngày trong tháng** của các nhà đã ch
 
 **Bước 5**: **Chốt kỳ lương và trả lương.** Vào **Tài chính => Bảng lương** (màn **Lương & thu nhập**). Chi tiết: [Bảng lương quản lý](/03-quan-ly-van-hanh/bang-luong/).
 
-1. Tab **Tổng quan kỳ**: đọc năm ô số và mục **Cần xử lý trước khi chốt** (toà chưa công bố giá phí Quản lý, phiếu hoa hồng chờ duyệt, **lợi nhuận kỳ chưa chốt**, phiếu chi lương đang chờ duyệt…).
+1. Tab **Tổng quan kỳ**: đọc năm ô số và mục **Cần xử lý trước khi chốt** (toà chưa công bố giá phí Quản lý, phiếu hoa hồng chưa chi, **lợi nhuận kỳ chưa chốt**, phiếu chi lương đang chờ duyệt…).
 2. Tab **Thu nhập & thanh toán**: kiểm từng người theo bốn nhóm **Lương vận hành**, **Hoa hồng & thưởng Sale**, **Thu nhập đồng hành** (chỉ có số khi lợi nhuận toà đã chốt ở Bước 4; chưa chốt thì hiện **Chưa đủ cơ sở**), **Ứng & cấn trừ**. Tab **Bảng kê công việc** để soi bằng chứng thưởng.
 3. Bấm **Chốt kỳ ThN** (ví dụ **Chốt kỳ Th10**) → **Chốt tháng**: hệ thống tính lần cuối, tự duyệt phiếu hoa hồng còn chờ đang tính vào lương và đóng băng bảng lương cùng bảng kê.
 4. Ở khung **Thanh toán cho <tên>**, chọn **Chi từ sổ**, **Ngày chi** rồi **Lập yêu cầu thanh toán**; hoặc **Trả lương hàng loạt** → **Ghi N phiếu chi**.
 
 ::: danger Lập yêu cầu, duyệt và chi là ba việc khác nhau
-**Lập yêu cầu thanh toán** chỉ tạo **phiếu chi lương chờ duyệt** (không tính KQKD). Ô **Đã trả** tăng khi phiếu được duyệt; tiền chỉ ra khỏi quỹ khi phiếu là **Đã Chi**. Tiền phòng nhân viên ở được trừ thẳng vào hoá đơn phòng nếu đã có hoá đơn tháng kế. Muốn sửa kỳ đã chốt dùng **Mở khoá ThN** (quyền `unlock`) rồi chốt lại ngay.
+**Lập yêu cầu thanh toán** chỉ tạo **phiếu chi lương chờ duyệt** (không tính KQKD). Ô **Đã trả** tăng khi phiếu được duyệt; tiền chỉ ra khỏi quỹ khi phiếu là **Đã Chi**. Tiền phòng nhân viên ở được trừ thẳng vào hoá đơn phòng nếu tháng được trừ đã có hoá đơn (mặc định là tháng kế: lương tháng 11 trừ phòng tháng 12). Muốn sửa kỳ đã chốt dùng **Mở khoá ThN** (quyền `unlock`) rồi chốt lại ngay.
 :::
 
 ::: tip Lương điều hành khác lương quản lý

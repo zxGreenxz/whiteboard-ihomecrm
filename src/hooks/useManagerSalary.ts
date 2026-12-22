@@ -25,7 +25,9 @@ import {
   type CommissionVoucherMeta,
   type CommissionVoucherRow,
   classifyCommissionVouchers,
+  commissionLockBlock,
   isCommissionType,
+  salaryLockVoucherIds,
   salCalc,
   buildBonusAuto,
   mergeV5Bonus,
@@ -33,6 +35,7 @@ import {
   computeStats,
   computeStreak,
   firstName,
+  salaryNameIndex,
   initialsOf,
   shiftYm,
   staffCeilingYm,
@@ -40,6 +43,7 @@ import {
 } from "@/lib/managerSalary";
 // YYYY-MM-01 cho tháng lệch n so với mốc — canonical ở lib/salaryPeriod (10E).
 import { shiftPeriodMonth as shiftMonth, vnYmOf } from "@/lib/salaryPeriod";
+import { readRentMonthOffset } from "@/lib/rentMonthOffset";
 import { withOrgAll } from "@/lib/orgPayload";
 import { applySalaryExtras } from "@/lib/salaryOverrides";
 import { EMPTY_SALARY_EXTRAS, fetchSalaryExtras, type SalaryExtras } from "@/hooks/useSalaryExtras";
@@ -138,11 +142,11 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
 
       const staffIds: string[] = configs.map((c) => c.staff_id);
       const ownerId: string = configs[0].user_id;
-      // Tiền phòng khấu trừ theo THÁNG T+1: lương tháng T trả vào tháng kế nên
-      // trừ tiền phòng của tháng kế (vd lương T5 → tiền phòng hoá đơn T6).
-      const rentPeriod = shiftMonth(periodMonth, 1); // 'YYYY-MM-01' tháng kế
-      const billingMonth = rentPeriod.slice(0, 7); // 'YYYY-MM' tháng kế
-      const rentMm = parseInt(rentPeriod.slice(5, 7), 10); // số tháng cho nhãn
+      // Tháng của hoá đơn phòng mà kỳ lương này trừ vào, theo cấu hình từng quản lý.
+      // Mặc định THÁNG T+1: lương tháng T trả vào tháng kế nên trừ tiền phòng của
+      // tháng kế (vd lương T5 → tiền phòng hoá đơn T6).
+      const rentMonthFor = (offset: unknown) => shiftMonth(periodMonth, readRentMonthOffset(offset)).slice(0, 7); // 'YYYY-MM'
+      const roomInvoiceKey = (roomId: string, month: string) => `${roomId}|${month}`;
 
       // Tiền phòng từ hoá đơn phòng nhân viên ở (giá ưu đãi)
       const roomIds: string[] = configs.map((c) => c.room_id).filter(Boolean);
@@ -165,7 +169,7 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
             .from("invoices")
             .select("id, room_id, building_id, contract_id, total_amount, remaining_amount, billing_month, created_at") as any)
             .in("room_id", roomIds)
-            .eq("billing_month", billingMonth)
+            .in("billing_month", [rentMonthFor(0), rentMonthFor(1)])
             // Lương tính trên hoá đơn THÁNG — bỏ hoá đơn thanh lý (kind
             // SETTLEMENT có thể chung tháng từ 20260709100000, tạo sau → sẽ
             // chiếm chỗ "mới nhất" và làm sai cơ sở lương nếu không lọc).
@@ -183,11 +187,12 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
         requireSalaryRows(invRes.data);
         for (const r of (rmRes.data || []) as any[]) roomNameById.set(r.id, r.name);
         for (const iv of (invRes.data || []) as any[]) {
-          if (roomInvoice.has(iv.room_id)) continue; // hoá đơn mới nhất của phòng/tháng
+          const key = roomInvoiceKey(iv.room_id, iv.billing_month);
+          if (roomInvoice.has(key)) continue; // hoá đơn mới nhất của phòng/tháng
           const total = financialReadNumber(iv.total_amount);
-          roomInvoice.set(iv.room_id, {
+          roomInvoice.set(key, {
             amount: total,
-            label: `HĐ phòng ${roomNameById.get(iv.room_id) || ""} · T${rentMm}`,
+            label: `HĐ phòng ${roomNameById.get(iv.room_id) || ""} · T${parseInt(String(iv.billing_month).slice(5, 7), 10)}`,
             invoiceId: iv.id,
             buildingId: iv.building_id ?? null,
             contractId: iv.contract_id ?? null,
@@ -246,15 +251,9 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
       // kỳ phân bổ (item.start_date) trong tháng, của quản lý nào thì xác định bằng ô QL
       // (liên kết server) hoặc khớp tên người nhận. Từ 27/09/2026 (phương án A) tính CẢ
       // phiếu đã duyệt: phiếu ở sổ ảo "Hoa hồng QL chờ trả lương" trả qua lương; phiếu ở
-      // sổ thật là thu nhập nhưng tiền đã/sẽ ra từ sổ đó (không chuyển lần hai). Phiếu đã
+      // sổ thật là thu nhập, chỉ trừ khỏi tiền chuyển khi sổ quỹ ĐÃ GHI CHI. Phiếu đã
       // có dấu "đã tính vào lương" của kỳ/người khác thì gạch. Xem classifyCommissionVouchers.
-      const aliasToStaff = new Map<string, string>();
-      for (const c of configs) {
-        const al = (c.alias || "").trim().toLowerCase();
-        if (al) aliasToStaff.set(al, c.staff_id);
-        const fn = firstName(nameById.get(c.staff_id) || "").trim().toLowerCase();
-        if (fn) aliasToStaff.set(fn, c.staff_id);
-      }
+      const aliasToStaff = salaryNameIndex(configs.map((c) => ({ staffId: c.staff_id, alias: c.alias, fullName: nameById.get(c.staff_id) })));
       const commByStaff = new Map<string, { items: SalCommissionItem[]; flagged: SalCommissionItem[] }>();
       {
         const { data: ctRaw , error: sourceError2 } = await (supabase.from("income_expense_types").select("id, name, category") as any);
@@ -269,7 +268,7 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
             (from, to) =>
               (supabase
                 .from("income_expense_items")
-                .select("id, amount, start_date, income_expenses(id, name, payer_name, approval_status, approval_version, type, deleted_at)") as any)
+                .select("id, amount, start_date, income_expenses(id, code, name, payer_name, approval_status, approval_version, posting_status, posting_mode, type, deleted_at)") as any)
                 .in("income_expense_type_id", commTypeIds)
                 .gte("start_date", start)
                 .lte("start_date", end)
@@ -288,7 +287,7 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
             if (!ie || ie.type !== "EXPENSE" || ie.deleted_at || ie.approval_status === "CANCELLED") continue;
             const ex = voucherMap.get(ie.id);
             if (ex) { ex.amount += num(row.amount); ex.itemIds?.push(row.id); }
-            else voucherMap.set(ie.id, { itemIds:[row.id], id: ie.id, name: ie.name || "Hoa hồng", status: ie.approval_status, amount: num(row.amount), payerName: ie.payer_name || "", version: ie.approval_version == null ? undefined : num(ie.approval_version) });
+            else voucherMap.set(ie.id, { itemIds:[row.id], id: ie.id, name: ie.name || "Hoa hồng", status: ie.approval_status, amount: num(row.amount), payerName: ie.payer_name || "", version: ie.approval_version == null ? undefined : num(ie.approval_version), code: ie.code ?? null, postingStatus: ie.posting_status ?? null, postingMode: ie.posting_mode ?? null });
           }
           const support = await readSalarySourceParts([...voucherMap.keys()],periodMonth);
           for(const [id,row] of voucherMap) row.support=support.get(id);
@@ -485,15 +484,17 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
 
         let base = num(c.base_salary);
         // Tiền phòng: ưu tiên hoá đơn phòng nhân viên ở; chưa có HĐ → số cố định
+        // Kỳ đã chốt hoặc đã trả giữ cách trừ lúc đó: đổi cấu hình sau này không được làm khoản cấn nhảy sang hoá đơn khác.
+        const rentMonth = rentMonthFor(locked || num(mRow?.paid) > 0 ? mRow.rent_month_offset : c.rent_month_offset);
+        const rentInvoice = c.room_id ? roomInvoice.get(roomInvoiceKey(c.room_id, rentMonth)) ?? null : null;
         let roomRent: number;
         let roomRentItems: { date: string; label: string; amount: number }[] = [];
         if (locked) {
           roomRent = num(mRow.room_rent);
           if (roomRent > 0) roomRentItems = [{ date: "", label: "Tiền phòng (đã chốt)", amount: roomRent }];
-        } else if (c.room_id && roomInvoice.has(c.room_id)) {
-          const inv = roomInvoice.get(c.room_id)!;
-          roomRent = inv.amount;
-          roomRentItems = [{ date: "", label: inv.label, amount: inv.amount }];
+        } else if (rentInvoice) {
+          roomRent = rentInvoice.amount;
+          roomRentItems = [{ date: "", label: rentInvoice.label, amount: rentInvoice.amount }];
         } else {
           roomRent = num(c.default_room_rent);
           if (roomRent > 0) roomRentItems = [{ date: "", label: c.room_id ? "Cố định (tháng chưa có hoá đơn)" : "Cố định (cấu hình)", amount: roomRent }];
@@ -546,20 +547,17 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
           advance,
           advanceItems,
           roomRentItems,
-          roomRentInvoice:
-            c.room_id && roomInvoice.has(c.room_id)
-              ? (() => {
-                  const inv = roomInvoice.get(c.room_id)!;
-                  return {
-                    invoiceId: inv.invoiceId,
-                    roomId: c.room_id,
-                    buildingId: inv.buildingId,
-                    contractId: inv.contractId,
-                    amount: inv.amount,
-                    remaining: inv.remaining,
-                  };
-                })()
-              : null,
+          rentMonth,
+          roomRentInvoice: rentInvoice
+            ? {
+                invoiceId: rentInvoice.invoiceId,
+                roomId: c.room_id,
+                buildingId: rentInvoice.buildingId,
+                contractId: rentInvoice.contractId,
+                amount: rentInvoice.amount,
+                remaining: rentInvoice.remaining,
+              }
+            : null,
           // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_locked_month_v1: "Đã trả" là cột sống)
           paid: locked ? num(mRow.paid) : num(mRow?.paid),
           // hermes-parity:end w2c-salary-locked
@@ -927,6 +925,10 @@ export const useLockSalaryMonth = () => {
   return useMutation({
     meta: { handlesFeedback: true },
     mutationFn: async ({ ownerId, periodMonth, managers }: { ownerId: string; periodMonth: string; managers: SalManager[] }) => {
+      // Hoa hồng còn ở sổ thật chưa chi: dừng TRƯỚC khi đóng băng phần cổ đông hay gửi gì lên máy chủ
+      // (lock_salary_month_v2 cũng từ chối; nhánh ghi cũ bên dưới thì không tự kiểm).
+      const commissionBlock = commissionLockBlock(managers);
+      if (commissionBlock) throw new FinancialWorkflowError(commissionBlock, 'failure', []);
       // Phiên đọc TRƯỚC khi ghi dấu: hết phiên thì chưa có gì được ghi, không để lại dấu.
       const user = await getSessionUser();
       if (!user) throw {code:"PGRST301",message:"Not authenticated"};
@@ -960,9 +962,7 @@ export const useLockSalaryMonth = () => {
           gross_total: c.gross,
           take_home: c.takehome,
           paid: m.paid,
-          commission_voucher_ids: (m.commissionItems || [])
-            .map((x) => x.voucherId)
-            .filter((id): id is string => !!id),
+          commission_voucher_ids: salaryLockVoucherIds(m),
           support_parts:(m.commissionItems || []).flatMap(x=>x.support?.part ? [{source_id:x.support.part.source_id,item_id:x.support.part.item_id,proof_hash:x.support.part.proof_hash}] : []),
           ledger: m.ledger,
         };
@@ -994,7 +994,7 @@ export const useLockSalaryMonth = () => {
       // Chốt lương → DUYỆT (đã thanh toán) luôn các phiếu hoa hồng CHƯA DUYỆT đang
       // tính vào HH Sale (commissionItems mang voucherId của phiếu nháp).
       const commVoucherIds = Array.from(new Set(
-        managers.flatMap((m) => (m.commissionItems || []).map((x) => x.voucherId).filter(Boolean) as string[])
+        managers.flatMap(salaryLockVoucherIds)
       ));
       if (commVoucherIds.length) {
         const { data: approvedRows, error: cErr } = await supabase

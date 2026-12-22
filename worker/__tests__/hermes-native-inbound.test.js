@@ -6,7 +6,7 @@ vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 const state = vi.hoisted(() => ({ active: true, writes: [], rpc: [], logs: [], allowLink: false }));
 vi.mock('../lib/ctx.js', () => ({
   sessions: new Map(), orgOf: () => '33333333-3333-4333-8333-333333333333', chunk: rows => [rows],
-  notifyPush: vi.fn(), log: (...args) => state.logs.push(args),
+  log: (...args) => state.logs.push(args),
   sb: { rpc: (name, args) => { if (!args.p) return Promise.resolve({ data: 0 }); state.rpc.push([name, args]);
     if (name === 'zalo_sale_advice_intake_v1') return Promise.resolve({ data: 'queued' });
     return { abortSignal: () => Promise.resolve(state.allowLink
@@ -24,7 +24,7 @@ vi.mock('../lib/lease.js', () => ({ INSTANCE_ID: '44444444-4444-4444-8444-444444
 import { startNativeBridge } from '../lib/hermes-native-bridge.js';
 import { attachSession } from '../lib/inbound.js';
 import { stopAccountSession } from '../lib/session-lifecycle.js';
-import { sessions, notifyPush } from '../lib/ctx.js';
+import { sessions } from '../lib/ctx.js';
 import { xuLyTinDen } from '../lib/auto-reply.js';
 
 const accountId = '11111111-1111-4111-8111-111111111111';
@@ -71,7 +71,7 @@ it('actual listener uses native grant despite denied CRM, suppresses personal hi
     expect(state.writes.filter(row => ['zalo_messages', 'zalo_send_queue'].includes(row.table))).toEqual([]);
     expect(JSON.stringify(state.writes)).not.toContain('PERSONAL');
     expect(JSON.stringify(state.logs)).not.toContain('PERSONAL');
-    expect(notifyPush).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled();
+    expect(xuLyTinDen).not.toHaveBeenCalled();
     // Photos and files of the paired user follow the private channel once the
     // adapter declares them, and still never reach the CRM inbox or auto-reply.
     const realFetch = globalThis.fetch, cdn = [];
@@ -89,7 +89,7 @@ it('actual listener uses native grant despite denied CRM, suppresses personal hi
       expect(state.writes.length).toBe(writesBefore);
       expect(state.rpc.length).toBe(rpcBefore);
       expect(JSON.stringify([state.writes, state.logs])).not.toMatch(/PERSONAL_(CAPTION|FILE|BYTES)|zdn\.vn/);
-      expect(notifyPush).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled();
+      expect(xuLyTinDen).not.toHaveBeenCalled();
     } finally { vi.unstubAllGlobals(); }
     // A later CRM linking request must recover registration and persist only
     // redacted identity rows, while personal history remains outside the CRM.

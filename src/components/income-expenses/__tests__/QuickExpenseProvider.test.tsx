@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   batchRead: vi.fn(), membershipRead: vi.fn(),
 }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+vi.mock('@/hooks/useCommissionManager', () => ({ useCommissionManagerOptions: () => ({ data: [] }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: state.org }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: state.actor } }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({

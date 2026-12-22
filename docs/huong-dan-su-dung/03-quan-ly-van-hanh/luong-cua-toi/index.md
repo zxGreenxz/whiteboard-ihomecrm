@@ -30,7 +30,7 @@ Màn **Lương của tôi** là nơi nhân viên vận hành tự xem tiền lư
 
 - **Tổng thu nhập** = lương cứng + thưởng việc + đầu tư + hoa hồng (trước khi trừ).
 - **Còn nhận** = thực nhận (đã trừ ứng lương và tiền phòng) − phần đã trả. Góc phải hiện **Đã trả …** khi đã có phiếu lương được duyệt, nếu chưa thì hiện **Chuỗi** ngày liên tục.
-- Bấm một chip để mở bảng chi tiết của khoản đó (ví dụ từng dòng thưởng, từng phiếu hoa hồng, khoản ứng, khấu trừ tiền phòng tháng kế).
+- Bấm một chip để mở bảng chi tiết của khoản đó (ví dụ từng dòng thưởng, từng phiếu hoa hồng, khoản ứng, khấu trừ tiền phòng).
 
 **Bước 2**: Kéo xuống để xem **Chặng nhiệm vụ tháng** (các mốc **Khởi động**, **Bứt phá**, **Lương cứng**, **Vô địch** theo mục tiêu thu nhập), bốn ô **Thợ sửa chữa**, **Cú đêm** (HĐ ngoài giờ / CN / lễ), **Chuỗi lửa**, **Chuyên cần** (số ngày công), danh sách **Nhiệm vụ đã hoàn thành** (**Tất cả ›**) và **Hành trình 6 tháng** để so sánh các tháng.
 
@@ -79,6 +79,7 @@ Khi bấm **Hoàn thành** một việc có thưởng ở [Việc của tôi](/0
 | Không bấm được **›** sang tháng sau | Đã tới tháng mới nhất bạn được xem |
 | Thưởng ít hơn dự kiến | Kiểm loại việc, ảnh hoàn thành, điều kiện giờ/ngày, và việc có bị đánh dấu **Không tính** không |
 | Tab **Đầu tư** báo **Chờ chốt** hoặc bằng 0 | Lợi nhuận toà chưa chốt, hoặc bạn không phải cổ đông của toà nào; xem [Chia lợi nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/) |
+| Dòng **hoa hồng chưa chi** dưới số còn nhận | Phiếu đã có tên bạn nhưng công ty chưa chọn trả qua lương hay chi từ sổ quỹ. Số này vẫn là thu nhập của bạn, chỉ là chưa trả |
 | Chưa thấy **HH Sale** | Phiếu hoa hồng chưa được gán cho bạn hoặc tên người nhận chưa khớp biệt danh; nhờ quản trị kiểm |
 | Số thay đổi giữa các lần xem | Bình thường với tháng chưa chốt |
 

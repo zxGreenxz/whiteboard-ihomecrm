@@ -43,6 +43,7 @@ Trong domain tồn tại **3 lớp chạy song song** trên production:
 - `user_id` (owner) / `staff_id` (quản lý = auth user). Tập dòng `is_active` = danh sách quản lý hưởng lương.
 - `base_salary`, `default_room_rent`, `income_goal`, `role_title`, `alias` (biệt danh — dùng khớp phiếu HH Sale theo `payer_name`).
 - `room_id` ([20260628000002](supabase/migrations/20260628000002_salary_config_room.sql)) — phòng nhân viên ở giá ưu đãi: nếu set, "Tiền phòng" = **hoá đơn phòng đó theo tháng** (fallback `default_room_rent` khi tháng chưa có HĐ).
+- `rent_month_offset` ([20261222053251](../../supabase/migrations/20261222053251_luong_chon_thang_tru_tien_phong.sql)) — lương tháng T trừ hoá đơn phòng tháng T + n: `1` = tháng kế (mặc định), `0` = cùng tháng. Chọn ở hộp «Sửa quản lý». Khi kỳ được chốt hoặc gắn phiếu chi lương, trigger chép giá trị này vào `salary_monthly.rent_month_offset` để kỳ đã chốt/đã trả vẫn cấn đúng hoá đơn cũ khi cấu hình đổi; `NULL` ở kỳ đã chốt/đã trả = tháng kế.
 - `effective_from`/`effective_to` — cấu hình theo hiệu lực, tháng cũ vẫn tính đúng.
 
 #### `salary_bonus_rules` — 1 dòng/owner, cột `rules` (jsonb) là "két cấu hình" nhiều đời
@@ -183,9 +184,12 @@ takehome = gross − advance (ứng) − roomRent (tiền phòng)
 
 Các nguồn ghép trong 1 query tổng:
 - **Đầu tư**: quản lý đồng thời là cổ đông (`shareholders.auth_user_id`) → cộng `profit_allocations` của các `profit_monthly` **đã LOCKED** trong tháng; đang có tháng DRAFT → hiện trạng thái "chờ chốt".
-- **HH Sale**: phiếu CHI hoa hồng (loại có category "HOA HỒNG"/tên khớp `hhmg`) có `payer_name` khớp **alias/tên gọi** của quản lý, kỳ phân bổ (`income_expense_items.start_date`) trong tháng. Tháng nháp chỉ tính phiếu **CHƯA DUYỆT** (chốt lương sẽ tự duyệt = đã thanh toán); phiếu đã duyệt sẵn → cờ cảnh báo "!" cần kiểm tra.
+- **HH Sale**: phiếu CHI hoa hồng (loại có category "HOA HỒNG"/tên khớp `hhmg`) có `payer_name` khớp **alias/tên gọi** của quản lý, kỳ phân bổ (`income_expense_items.start_date`) trong tháng. Cách trả đọc theo **sổ và dấu ghi sổ**, không theo duyệt: phiếu ở sổ ảo "Hoa hồng QL chờ trả lương" ⇒ trả qua lương; phiếu ở sổ quỹ thật đã `POSTED` ⇒ tính thu nhập rồi trừ lại (tiền đã ra); phiếu ở sổ thật **chưa ghi chi** (chờ duyệt, đã duyệt chưa chi, đã hoàn tác chi) ⇒ `unpaidFromBook`: có trong thu nhập, không có trong tiền chuyển được (`salaryRemainOf`), và chốt lương bị từ chối (`commissionLockBlock` + `rent_support_salary_lock_before_v2`) tới khi chuyển sang trả qua lương hoặc Chi.
+- **Chuyển sang trả qua lương** (`rent_support_salary_assign_before_v1`, từ 22/12/2026): nhận cả phiếu đã duyệt chưa chi, kể cả khi tháng lợi nhuận hoặc sổ quỹ đã chốt, vì chỉ đổi sổ giữ phiếu (cửa `COMMISSION_TO_SALARY`, delta kiểm ở `ie_commission_to_salary_delta_ok_v1`). Từ chối khi phiếu đã chi, hoặc người gán không có quyền duyệt (phiếu đã duyệt). Kỳ lương của phiếu đã chốt thì từ chối cả phiếu chờ duyệt: số lương đóng băng không gồm nó, sổ ảo lại không Chi được.
+- **Đối chiếu khi chốt lương** (`rent_support_salary_lock_before_v2`): phần hoa hồng màn hình đã trừ (`gross − advances − room_rent − take_home`) phải bằng phần sổ quỹ đã chi, lệch thì từ chối và bắt tải lại; số sửa tay `sale:<phiếu>` thay số phiếu. Người đã chốt kỳ đó từ trước không bị đối chiếu và không bị ghi dấu cho phiếu phát sinh sau; phiếu chờ duyệt của họ không được gửi kèm (`salaryLockVoucherIds`), máy chủ cũng từ chối, vì `lock_salary_month_v1` duyệt mọi phiếu chờ trong danh sách và phiếu ở sổ thật ra tiền ngay lúc duyệt.
+- **Hỏi cách trả** (`useCommissionPayCandidate`): hộp Duyệt ở Thu chi, hộp lập phiếu hoa hồng và hộp Hợp đồng & quyết toán. Trợ lý trong app và Hermes duyệt không hỏi; phiếu ở lại trạng thái chưa chi nên bảng lương vẫn chặn chốt tới khi chọn. Hoa hồng có nguồn hỗ trợ tiền nhà của nhân viên hưởng lương chỉ được trả qua lương (bảng lương chưa đọc được nguồn đó khi đã chi từ sổ quỹ) và không vào chi nhanh.
 - **Ứng lương**: phiếu `salary_role='ADVANCE'` đã APPROVED trong tháng.
-- **Tiền phòng theo tháng T+1**: lương tháng T trả vào tháng kế → khấu trừ hoá đơn phòng ở của `billing_month` = **tháng T+1** (ưu tiên hoá đơn thật của `room_id`; fallback `default_room_rent`).
+- **Tiền phòng theo tháng cấu hình** (`rent_month_offset`, mặc định T+1): lương tháng T trả vào tháng kế → khấu trừ hoá đơn phòng ở của `billing_month` = **tháng T+1**; quản lý chọn «Cùng tháng» thì lấy hoá đơn **tháng T** (ưu tiên hoá đơn thật của `room_id`; fallback `default_room_rent`). Kỳ đã chốt hoặc đã trả giữ cách trừ lúc đó.
 - Tháng đã LOCKED: toàn bộ số đọc từ `salary_monthly` + `salary_work_ledger_snapshot` (đóng băng), không tính lại.
 
 ### 4.2a. Nguồn hỗ trợ tiền thuê v2
@@ -206,7 +210,7 @@ Chốt (quyền `salary.lock`): (1) tự DUYỆT các phiếu HH Sale còn nháp
 
 ### 4.4. Trả lương + tự gạch nợ tiền phòng (cấn trừ vào lương — commit `9a06751`)
 
-[useSalaryPayout](src/hooks/useManagerSalary.ts) (quyền `salary.distribute`) ghi **phiếu CHI "Lương quản lý"** (toà ảo Chung, `business_result_accounting=false`, gắn `salary_staff_id`). Nếu quản lý có `roomRentInvoice` (hoá đơn phòng ở T+1 còn nợ):
+[useSalaryPayout](src/hooks/useManagerSalary.ts) (quyền `salary.distribute`) ghi **phiếu CHI "Lương quản lý"** (toà ảo Chung, `business_result_accounting=false`, gắn `salary_staff_id`). Nếu quản lý có `roomRentInvoice` (hoá đơn phòng ở của tháng được trừ, còn nợ):
 1. Phiếu chi **tách 2 dòng**: "Tiền thực nhận" + "Tiền phòng (khấu trừ)" → tổng phiếu chi = gross phần trả.
 2. Tự tạo **1 payment `CT`** (cấn trừ — xem [08 — Thu chi](08-thu-chi-so-quy.md)) đánh dấu hoá đơn ĐÃ THU + **1 phiếu THU** "Thu tiền phòng (khấu trừ lương …)" vào **CÙNG sổ quỹ** (user_id = chủ hoá đơn cho khớp RLS).
 3. Kết quả: sổ quỹ net = đúng tiền thực nhận; hoá đơn phòng nhân viên tự gạch nợ; `salary_monthly.paid` chỉ cộng phần **thực nhận**.
@@ -251,6 +255,8 @@ Khoản trả cho người quản lý điều hành được trừ khỏi LN t�
 - Thứ tự lên bản: áp migration (máy chủ nhận tham số mới, luật mới hiệu lực, cờ tắt) → web gửi vị trí → sinh lại types → khi các máy đã tải bản mới, chủ bật cờ.
 
 **Chuỗi (streak) — `v5_recompute_streak`**: walk từng ngày của tháng từ SAD; CN/Lễ/phép (kể cả `pending_leave`) = **bắc cầu**. Từ kỳ 09/2026 (V5.1): ngày-làm quá khứ bị lỡ → tiêu khiên free (1) → kho tháng-hoàn-hảo → điểm CN (1.0/ngày) → **đứt**; tháng < 09/2026 đi nhánh `v5_recompute_streak_legacy` (cơ chế khiên cũ: free 3 → dự trữ cap tiêu 1 → đứt) **nhưng cùng thang mốc 2.5tr đỉnh động `n_top`** (26/08 đợt 2 — không còn mốc trọn-tháng ở bất kỳ kỳ nào). Mốc đạt theo `best_streak` được **bank** (không rơi khi đứt sau đó); tháng ngắn: mốc vượt N_chuẩn bị cắt, delta dồn vào đỉnh động — `public_v5_effective_milestones`, mirror TS ở [v5Calendar.ts](src/lib/v5Calendar.ts) — sửa 1 bên phải sửa bên kia + chạy `scripts/v5-calendar-parity.mjs`.
+
+> **Giữ cách tính lại từ đầu tháng** (đo 22/12/2026 trên TEST, 8 người, mỗi tháng 12 lượt chạy, trong ROLLBACK): lượt chậm nhất 61 ms khi tính trọn tháng 11, dưới 5 ms ở tháng 10 và 12. Tính lại trọn tháng còn tự sửa đúng khi sổ ngày công bị sửa lùi, nên không đổi sang cộng dồn. Điểm Chủ nhật không có trần là luật của chủ (mục ③ của V5.1), không phải thiếu sót.
 
 **Phép 1-chạm** ([20260703000004](supabase/migrations/20260703000004_v5_myday.sql)): `request_paid_leave` (V5.1: ngày xin ≥ 01/09/2026 dùng **số dư năm** `LEAST(12, tháng × rate) − đã dùng trong năm`; trước đó quota theo tháng; chỉ hôm nay/ngày tới, chặn CN, idempotent, báo chủ) → `approve_leave` (chủ duyệt → `leave_approved` = **ngày trung tính**: `v5_n_chuan(tháng, user) = COUNT(T2–T7 − lễ) − số-phép-duyệt` → đơn giá ngày `budget/N_chuẩn` **tự tăng**, nhân viên không thiệt).
 
@@ -351,7 +357,7 @@ Chủ công ty và super admin còn thấy bộ chọn người ở đầu màn 
 **Đi RA (domain này đọc/ghi domain khác):**
 - → **Công việc ([11](11-cong-viec-su-co.md))**: `jobs` + `job_types` là nguồn nhánh (A)/(B) của ledger, nguồn tick `JOB`, và nơi phiên kiểm tra "Có vấn đề" **tự sinh job sửa** (`spawned_job_id`); job "checkin" là vật mang thưởng ký HĐ. Pipeline camera + geofence nghiệm thu được **tái dùng nguyên vẹn** cho inspections.
 - → **Thu chi & Sổ quỹ ([08](08-thu-chi-so-quy.md))**: phiếu chi "Lương quản lý"/"Ứng lương quản lý" (seed hạng mục, không tính KQKD), phiếu thu gạch nợ tiền phòng + payment `CT`, phiếu HH Sale/thu tiền mặt gắn `salary_staff_id`; GPS thu tiền ghi lên chính `income_expenses`.
-- → **Hoá đơn ([07](07-hoa-don-thanh-toan.md))**: tiền phòng khấu trừ đọc hoá đơn phòng ở `billing_month` T+1; trả lương đánh dấu hoá đơn ĐÃ THU qua payment.
+- → **Hoá đơn ([07](07-hoa-don-thanh-toan.md))**: tiền phòng khấu trừ đọc hoá đơn phòng ở `billing_month` T+1 (hoặc T theo cấu hình); trả lương đánh dấu hoá đơn ĐÃ THU qua payment.
 - → **Cổ đông/LN ([12](12-co-dong-loi-nhuan.md))**: cột "Đầu tư" của bảng lương đọc `profit_allocations` đã LOCKED; ngược lại module LN trừ **lương điều hành** trước khi chia (mục 4.7).
 - → **Thông báo ([13](13-bao-cao-dashboard-thong-bao.md))**: `SALARY_BONUS`, thông báo treo `pending_check`, digest tuyến, phép/nghi án/kết án — đều qua `notifications` + Web Push `send-push`.
 - → **Cơ cấu BĐS ([02](02-co-cau-toa-nha-phong-dich-vu.md))**: `buildings.latitude/longitude` (geofence), `cluster_id`, phòng trống trong checklist/score.

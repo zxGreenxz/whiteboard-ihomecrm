@@ -27,7 +27,7 @@ interface Row {
 }
 
 // Dòng chỉ dành cho người quản trị (ai sửa, cách đổi mức, việc cần làm) không hiện cho nhân viên.
-const ADMIN_TRACE = new Set(["Người sửa", "Đổi mức / ngừng", "Cần làm"]);
+const ADMIN_TRACE = new Set(["Người sửa", "Đổi mức / ngừng", "Cần làm", "Cách trả"]);
 
 // Lý do sửa tay là ghi chú nội bộ của quản trị: nhân viên chỉ thấy số máy tính và số đã điều chỉnh.
 function selfTrace(it: IncomeItem): [string, string][] {
@@ -48,7 +48,7 @@ function selfRow(it: IncomeItem): Row {
     id: it.id,
     g: it.g,
     label: it.label,
-    why: it.ovr ? `Máy tính ${salFmt(it.ovr.computed)}` : it.why.replace(" — bấm để chuyển sang trả qua lương", ""),
+    why: it.ovr ? `Máy tính ${salFmt(it.ovr.computed)}` : it.why.replace("chưa chọn trả qua lương hay chi từ sổ", "chờ công ty chọn trả qua lương hay chi từ sổ quỹ"),
     amount: it.amount,
     chip: it.ovr ? { t: "Đã điều chỉnh", tone: "tasks" } : it.chip,
     was: it.ovr ? it.ovr.computed : undefined,
@@ -273,7 +273,7 @@ export default function SalarySelfItems({ m, summary, streak, compact, initialOp
         trace: [["Ngày ứng", a.date], ["Ảnh hưởng", "Đã nhận trước — trừ khỏi tiền nhận kỳ này"]],
       }));
     if (summary.paidOut > 0) out.push({
-      id: "ded:book", g: "ded", label: "Hoa hồng đã chi từ sổ quỹ", why: "Đã nhận khi duyệt phiếu hoa hồng — không chuyển lại qua lương", amount: -summary.paidOut, kind: "trace",
+      id: "ded:book", g: "ded", label: "Hoa hồng đã chi từ sổ quỹ", why: "Sổ quỹ đã ghi chi phiếu hoa hồng — không chuyển lại qua lương", amount: -summary.paidOut, kind: "trace",
       chip: { t: "Đã chi từ sổ", tone: "neutral" },
       trace: [["Ảnh hưởng", "Là thu nhập của kỳ nhưng tiền đã ra từ sổ quỹ — trừ khỏi tiền nhận để không trả hai lần"]],
     });

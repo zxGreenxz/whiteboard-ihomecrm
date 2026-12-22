@@ -408,14 +408,14 @@ export async function cleanupDemoCommissionManagerFixture(ids: SalaryCommissionF
       FOR v IN SELECT * FROM public.income_expenses WHERE room_id=r.id OR contract_id=c.id FOR UPDATE LOOP
         IF c.id IS NULL OR v.organization_id IS DISTINCT FROM ${org} OR v.contract_id IS DISTINCT FROM c.id OR v.user_id IS DISTINCT FROM ${actor}
           OR v.type IS DISTINCT FROM 'EXPENSE' OR v.commission_kind IS DISTINCT FROM 'sale' OR v.invoice_id IS NOT NULL
-          OR v.approval_status NOT IN ('UNAPPROVED','CANCELLED')
+          OR v.approval_status NOT IN ('UNAPPROVED','APPROVED','CANCELLED') OR v.posting_status='POSTED'
           OR NOT EXISTS(SELECT FROM public.income_expense_items WHERE income_expense_id=v.id AND organization_id=${org} AND description=${marker})
           OR EXISTS(SELECT FROM public.income_expense_postings WHERE voucher_id=v.id)
           OR EXISTS(SELECT FROM app_private.salary_commission_inclusions WHERE voucher_id=v.id)
           OR EXISTS(SELECT FROM app_private.commission_manager_links WHERE voucher_id=v.id AND
             (organization_id IS DISTINCT FROM ${org} OR manager_id IS DISTINCT FROM ${staff} OR created_by IS DISTINCT FROM ${actor} OR updated_by IS DISTINCT FROM ${actor}))
           THEN RAISE EXCEPTION 'Unrelated salary commission; refusing fixture teardown'; END IF;
-        IF v.approval_status='UNAPPROVED' THEN PERFORM public.ie_compat_cancel_v2(ARRAY[v.id],${marker}); END IF;
+        IF v.approval_status<>'CANCELLED' THEN PERFORM public.ie_compat_cancel_v2(ARRAY[v.id],${marker}); END IF;
       END LOOP;
       IF c.status IN ('ACTIVE','EXTENDED') THEN
         SELECT coalesce(sum(greatest(0,total_amount-coalesce(paid_amount,0))),0) INTO debt FROM public.invoices

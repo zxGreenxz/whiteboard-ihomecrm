@@ -71,15 +71,23 @@ export interface SalCommissionItem {
   approved: boolean;
   voucherId?: string;
   /**
-   * Tiền của phiếu đã/sẽ ra khỏi một SỔ QUỸ THẬT (phiếu không nằm ở sổ ảo "Hoa hồng
-   * QL chờ trả lương"). Vẫn cộng vào thu nhập, nhưng salCalc trừ khỏi thực nhận để
-   * không chuyển lần hai. 0/không có = trả qua lương. Ghi đè số tiền (sale:<id>) kéo
+   * Tiền của phiếu ĐÃ ra khỏi một SỔ QUỸ THẬT (sổ quỹ đã ghi chi). Vẫn cộng vào thu nhập,
+   * nhưng salCalc trừ khỏi thực nhận để không chuyển lần hai. Ghi đè số tiền (sale:<id>) kéo
    * theo số này (applySalaryExtras) ⇒ dòng sổ thật KHÔNG BAO GIỜ đổi tiền chuyển,
    * chỉ đổi thu nhập; muốn trả thêm qua lương thì thêm khoản Thưởng.
    */
   paidElsewhere?: number;
-  /** Tên sổ thật đã/sẽ chi (hiển thị "Đã chi từ sổ X"). */
+  /**
+   * Phiếu còn ở SỔ QUỸ THẬT mà sổ CHƯA ghi chi (chờ duyệt, đã duyệt chưa Chi, hoặc đã hoàn tác
+   * lần chi). Nhân viên chưa nhận đồng nào nên KHÔNG trừ khỏi thực nhận; nhưng cũng chưa được
+   * chuyển qua lương, vì tiền vẫn có thể ra từ sổ đó: phải chuyển sang trả qua lương hoặc Chi
+   * trước (salaryRemainOf trừ ra, chốt lương từ chối). Cùng luật với lock_salary_month_v2.
+   */
+  unpaidFromBook?: number;
+  /** Tên sổ thật đang giữ phiếu (đã chi, hoặc đang chờ chi). */
   paidFrom?: string | null;
+  /** Mã phiếu — để câu báo lỗi chỉ đúng phiếu phải xử lý. */
+  code?: string | null;
   /** Phiếu đã được gán quản lý nhận (ô QL) — không còn dựa vào khớp tên. */
   assigned?: boolean;
   /** approval_version lúc tải — gửi kèm khi gán QL để server từ chối nếu phiếu vừa đổi. */
@@ -138,6 +146,10 @@ export interface SalProfitInfo {
 export interface SalStats { jobs: number; repairs: number; afterHour: number; workdays: number; streak: number; }
 export interface SalTrendPoint { label: string; gross: number; takehome: number; paidOn?: string; current?: boolean; }
 
+/** "tháng 12" theo hoá đơn phòng mà kỳ lương này trừ vào. */
+export const rentMonthText = (m: Pick<SalManager, "rentMonth">) =>
+  m.rentMonth ? `tháng ${parseInt(m.rentMonth.slice(5, 7), 10)}` : "tháng kế";
+
 export interface SalManager {
   id: string;
   name: string;
@@ -165,7 +177,9 @@ export interface SalManager {
   advance: number;
   advanceItems: SalAdvanceItem[];
   roomRentItems: SalAdvanceItem[];
-  // Hoá đơn tiền phòng (tháng T+1) mà khoản "Tiền phòng" khấu trừ vào — dùng để
+  /** Tháng ("YYYY-MM") của hoá đơn phòng mà kỳ lương này trừ vào — theo cấu hình từng quản lý. */
+  rentMonth?: string;
+  // Hoá đơn tiền phòng (của `rentMonth`) mà khoản "Tiền phòng" khấu trừ vào — dùng để
   // khi TRẢ LƯƠNG tự tạo phiếu thu gạch nợ (cấn trừ vào lương). null nếu tháng
   // chưa có hoá đơn (dùng default_room_rent) hoặc quản lý không ở phòng ưu đãi.
   roomRentInvoice: {
@@ -218,6 +232,21 @@ export interface SalCalcResult {
 export function firstName(full: string): string {
   const parts = (full || "").trim().split(/\s+/);
   return parts.length ? parts[parts.length - 1] : full || "";
+}
+
+/**
+ * Tên người nhận (viết thường) → nhân viên hưởng lương: khớp biệt danh hoặc tên gọi. MỘT luật cho bảng lương và cho
+ * câu hỏi cách trả lúc lập / duyệt phiếu hoa hồng (commissionPayRoute).
+ */
+export function salaryNameIndex(staff: Iterable<{ staffId: string; alias?: string | null; fullName?: string | null }>): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const s of staff) {
+    const alias = (s.alias || "").trim().toLowerCase();
+    if (alias) index.set(alias, s.staffId);
+    const given = firstName(s.fullName || "").trim().toLowerCase();
+    if (given) index.set(given, s.staffId);
+  }
+  return index;
 }
 
 export function initialsOf(short: string): string {
@@ -355,8 +384,8 @@ export function salCalc(
   const adjSum = (m.adjustments || []).reduce((s, a) => s + a.amount, 0);
   const bonus = autoSum + adjSum;
   const gross = m.base + bonus + m.investment + m.commission;
-  // Hoa hồng đã/sẽ chi từ sổ thật: là thu nhập (có trong gross) nhưng tiền đã ra từ
-  // sổ đó — trừ như tiền ứng, kẻo chuyển lần hai qua lương.
+  // Hoa hồng sổ quỹ ĐÃ GHI CHI: là thu nhập (có trong gross) nhưng tiền đã ra từ sổ đó — trừ như
+  // tiền ứng, kẻo chuyển lần hai qua lương. Phiếu mới duyệt chưa chi thì KHÔNG trừ (22/12/2026).
   const paidElsewhere = commissionPaidElsewhere(m.commissionItems);
   // `advance` của cổ đông đã gồm phần trừ tạm ứng lợi nhuận (D) và phần đầu tư đã trả theo mốc
   // (withSalaryProfit, lib/salaryProfit.ts): thực nhận trừ cả hai, tổng lương (gross) giữ nguyên.
@@ -373,14 +402,48 @@ export function isCommissionType(t: { category?: string | null; name?: string | 
   return String(t.category || "").toUpperCase() === "HOA HỒNG" || /hoa h[ồô]ng|hhmg/i.test(String(t.name || ""));
 }
 
+/** Tổng hoa hồng còn ở sổ thật mà chưa chi (chưa chọn được cách trả). Kỳ đã chốt: 0. */
+export function commissionUnpaid(m: Pick<SalManager, "status" | "commissionItems">): number {
+  if (m.status === "LOCKED") return 0;
+  return (m.commissionItems || []).reduce((s, c) => s + (c.unpaidFromBook || 0), 0);
+}
+
+/**
+ * Số còn CHUYỂN ĐƯỢC qua lương cho một người: thực nhận − đã trả − hoa hồng chưa chọn cách trả.
+ * Mọi hộp trả lương (từng người, hàng loạt, điện thoại) dùng số này, không tự trừ lại.
+ */
+export function salaryRemainOf(m: Pick<SalManager, "status" | "commissionItems" | "calc" | "paid">): number {
+  return (m.calc?.takehome ?? 0) - m.paid - commissionUnpaid(m);
+}
+
+/**
+ * Phiếu hoa hồng gửi kèm khi chốt lương. Máy chủ duyệt mọi phiếu chờ trong danh sách này, nên người ĐÃ chốt chỉ gửi
+ * phiếu đã duyệt: phiếu phát sinh sau lần chốt đó không nằm trong lương của họ, duyệt kèm là tự chi từ sổ quỹ.
+ */
+export function salaryLockVoucherIds(m: Pick<SalManager, "status" | "commissionItems">): string[] {
+  return (m.commissionItems || []).flatMap((c) => (c.voucherId && (m.status !== "LOCKED" || c.approved) ? [c.voucherId] : []));
+}
+
+/** Lý do chưa chốt lương được vì còn hoa hồng ở sổ thật chưa chi; null = chốt được. */
+export function commissionLockBlock(managers: Pick<SalManager, "name" | "status" | "commissionItems">[]): string | null {
+  const parts = managers.flatMap((m) => {
+    if (m.status === "LOCKED") return [];
+    const list = m.commissionItems.filter((c) => (c.unpaidFromBook || 0) > 0);
+    return list.length ? [`${m.name}: ${list.map((c) => c.code || c.label).join(", ")}`] : [];
+  });
+  if (!parts.length) return null;
+  return `Chưa chốt lương — còn hoa hồng chưa chi từ sổ quỹ và chưa chuyển sang trả qua lương. ${parts.join("; ")}. Bấm từng khoản hoa hồng (hoặc mở phiếu ở Thu chi) để chuyển sang trả qua lương, hay Chi phiếu từ sổ quỹ, rồi chốt lại.`;
+}
+
 /** Dòng mô tả ngắn cho một phiếu hoa hồng — dùng chung mọi màn lương. */
 export function commissionItemNote(c: SalCommissionItem, locked: boolean): string {
   if(c.support?.part) return `Đã giữ hỗ trợ ${fmtPlain(Number(c.support.part.withheld))}đ · thực nhận ${fmtPlain(Number(c.support.part.net))}đ${locked ? ' · đã chốt' : ''}`;
   const book = c.paidFrom || "sổ quỹ khác";
   const fromBook = (c.paidElsewhere || 0) > 0;
   if (locked) return fromBook ? `đã chốt · đã chi từ sổ ${book}` : "đã chốt cùng bảng lương";
+  if ((c.unpaidFromBook || 0) > 0) return `${c.approved ? "đã duyệt" : "chờ duyệt"} · sổ ${book} chưa chi — chưa chọn cách trả`;
   if (!fromBook) return c.approved ? "đã duyệt · trả qua lương" : "chờ duyệt · trả qua lương khi chốt";
-  return c.approved ? `đã chi từ sổ ${book} — không chuyển lại` : `chưa gán QL — khi duyệt chi từ sổ ${book}`;
+  return `đã chi từ sổ ${book} — không chuyển lại`;
 }
 
 /** Dòng mô tả cho phiếu mà phần kỳ này đã tính vào lương người khác (commissionFlagged). */
@@ -389,7 +452,7 @@ export function commissionFlaggedNote(c: SalCommissionItem): string {
   return `đã tính vào lương người khác kỳ ${p ? p.slice(5, 7) + "/" + p.slice(0, 4) : "này"} — không cộng lại`;
 }
 
-/** Tổng hoa hồng đã/sẽ chi từ sổ quỹ thật (không trả qua lương). */
+/** Tổng hoa hồng sổ quỹ thật ĐÃ ghi chi (không trả qua lương). */
 export function commissionPaidElsewhere(items: SalCommissionItem[] | undefined): number {
   return (items || []).reduce((s, c) => s + (c.paidElsewhere || 0), 0);
 }
@@ -415,6 +478,20 @@ export interface CommissionVoucherRow {
   amount: number;
   payerName: string;
   version?: number;
+  code?: string | null;
+  postingStatus?: string | null;
+  postingMode?: string | null;
+}
+
+/**
+ * Sổ quỹ đã ghi chi phiếu này chưa (phiếu KHÔNG ở sổ ảo của quản lý).
+ * POSTED = tiền đã ra. Phiếu cũ chưa có dấu ghi sổ (NULL) và phiếu ở sổ ảo khác (NON_CASH) không có bước Chi
+ * riêng: duyệt là xong, giữ như trước. Còn lại (UNPOSTED, REVERSED) = chưa chi, dù đã duyệt.
+ */
+export function commissionCashSpent(v: Pick<CommissionVoucherRow, "status" | "postingStatus" | "postingMode">): boolean {
+  if (v.postingStatus === "POSTED") return true;
+  if (v.status !== "APPROVED") return false;
+  return v.postingStatus == null || v.postingMode === "NON_CASH";
 }
 
 /**
@@ -425,7 +502,8 @@ export interface CommissionVoucherRow {
  *    (salary_commission_meta_v1(ids, kỳ)) ⇒ dấu của NGƯỜI KHÁC → flagged (gạch). Nhánh
  *    "kỳ khác" chỉ còn là lưới an toàn nếu meta trả nhầm kỳ.
  *  - Còn lại vào items, cả đã duyệt lẫn chờ duyệt. Phiếu ở sổ ảo quản lý → trả qua
- *    lương; ở sổ thật → paidElsewhere = số gốc (thu nhập có, tiền chuyển không).
+ *    lương; ở sổ thật và sổ ĐÃ GHI CHI → paidElsewhere = số gốc (thu nhập có, tiền chuyển
+ *    không); ở sổ thật chưa chi → unpaidFromBook (chủ chốt 22/12/2026: duyệt chưa phải là chi).
  */
 export function classifyCommissionVouchers(
   vouchers: CommissionVoucherRow[],
@@ -449,6 +527,7 @@ export function classifyCommissionVouchers(
     if (!staff) continue;
     const entry = out.get(staff) || { items: [], flagged: [] };
     const onBook = !!mt?.on_manager_book;
+    const spent = !onBook && commissionCashSpent(v);
     const item: SalCommissionItem = {
       label: v.name,
       itemIds:v.itemIds,support:v.support,
@@ -457,7 +536,9 @@ export function classifyCommissionVouchers(
       voucherId: v.id,
       version: v.version,
       assigned: !!linked,
-      paidElsewhere: onBook ? 0 : v.amount,
+      code: v.code ?? null,
+      paidElsewhere: spent ? v.amount : 0,
+      unpaidFromBook: onBook || spent ? 0 : v.amount,
       paidFrom: onBook ? null : mt?.account_name ?? null,
     };
     const inc = mt?.included_staff_id && mt.included_period
