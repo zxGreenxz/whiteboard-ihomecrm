@@ -14,7 +14,6 @@ const LABELS: Record<string, string> = {
   "building-services": "dịch vụ của tòa nhà",
   "building-shareholders": "cổ đông của tòa nhà",
   "can-reverse-collection": "điều kiện hoàn tác khoản thu",
-  "cash-book-summary": "tổng hợp sổ quỹ",
   "cash-flow-by-day": "dòng tiền theo ngày",
   "cash-handovers": "đề nghị bàn giao tiền",
   "cashbooks-for-expense-v2": "sổ quỹ được phép chi",

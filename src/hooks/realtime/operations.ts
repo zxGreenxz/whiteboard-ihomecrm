@@ -5,7 +5,7 @@ import type { SyncEntry } from "./types";
  * hàng, công tơ.
  *
  * ĐÍNH CHÍNH 21/10/2026 (RT-HUB-3): `rooms` và `buildings` từng CHỈ mang key
- * ["business-performance"], kèm chú thích "cố ý — danh sách phòng/toà đổi rất
+ * của một báo cáo (đã gỡ 22/12/2026), kèm chú thích "cố ý — danh sách phòng/toà đổi rất
  * hiếm". Đo lại thì sai ở chỗ quan trọng nhất: `rooms.status` đổi MỖI LẦN tạo,
  * thanh lý hay chuyển HĐ, còn Danh mục căn hộ / Sơ đồ toà (`rooms-with-contracts`)
  * không có ai invalidate — kể cả trên chính máy vừa sửa. Nay khai đủ key thật của
@@ -17,7 +17,6 @@ export const OPERATIONS_SYNC_ENTRIES: readonly SyncEntry[] = [
   {
     table: "rooms",
     keys: [
-      ["business-performance"],
       ["rooms"], // useRooms / useRoom — dropdown, danh sách phòng
       ["rooms-with-contracts"], // Danh mục căn hộ + Sơ đồ toà
       ["room-detail-contracts"], // trang chi tiết phòng
@@ -30,7 +29,6 @@ export const OPERATIONS_SYNC_ENTRIES: readonly SyncEntry[] = [
     keys: [
       ["fee-config-matrix"],
       ["spend-engine", "buildings"],
-      ["business-performance"],
       ["buildings"], // useBuildings / useBuilding
       ["rooms"],
     ],

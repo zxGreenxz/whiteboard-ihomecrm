@@ -1,13 +1,13 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2205,
-  "soFileDocBangFs": 566,
-  "tongLoiGoi": 1511,
-  "khongPhanLoaiDuoc": 673,
+  "tongSoFileTest": 2191,
+  "soFileDocBangFs": 560,
+  "tongLoiGoi": 1506,
+  "khongPhanLoaiDuoc": 671,
   "theoLoai": {
     "ma-nguon": {
-      "soFile": 67,
+      "soFile": 63,
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
@@ -57,9 +57,6 @@
     "scripts/__tests__/test-hermes-broker-authz.test.mjs",
     "scripts/org-context-repair/sealed-artifact.test.mjs",
     "src/components/errors/ErrorBoundary.pageNames.test.tsx",
-    "src/components/finance-performance/__tests__/BuildingPerformanceTab.test.tsx",
-    "src/components/finance-performance/__tests__/BusinessOverviewTab.test.tsx",
-    "src/components/finance-performance/__tests__/RevenueCostStructureTab.test.tsx",
     "src/components/income-expenses/__tests__/IncomeExpenseFormDongThiKhongDoc.test.tsx",
     "src/components/income-expenses/__tests__/IncomeExpenseFormShareholderAdvance.test.tsx",
     "src/contexts/__tests__/OrganizationContext.test.ts",
@@ -93,8 +90,7 @@
     "src/lib/__tests__/profitClose.test.ts",
     "src/lib/__tests__/salaryCompletionDate.test.ts",
     "src/lib/__tests__/zodConfig.test.ts",
-    "src/lib/quickEntry/__tests__/models.test.ts",
-    "src/pages/reports/finance/__tests__/BusinessPerformanceReportPage.test.tsx"
+    "src/lib/quickEntry/__tests__/models.test.ts"
   ],
   "chiTiet": [
     {
@@ -1307,6 +1303,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/copilotReportRpcMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "ma-nguon": 3
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/copilotRolloutSeedPagesMigration.test.ts",
       "soGoi": 3,
       "loai": {
@@ -2034,14 +2038,6 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/copilotReportRpcMigration.test.ts",
-      "soGoi": 2,
-      "loai": {
-        "ma-nguon": 2
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/copilotStandingGrantsMigration.test.ts",
@@ -3147,36 +3143,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/components/finance-performance/__tests__/BuildingPerformanceTab.test.tsx",
-      "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/components/finance-performance/__tests__/BusinessOverviewTab.test.tsx",
-      "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/components/finance-performance/__tests__/DataDefinitionsAndStates.test.tsx",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/components/finance-performance/__tests__/RevenueCostStructureTab.test.tsx",
-      "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
       "file": "src/components/income-expenses/__tests__/IncomeExpenseFormDongThiKhongDoc.test.tsx",
       "soGoi": 1,
       "loai": {
@@ -3357,12 +3323,6 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/lib/__tests__/businessPerformanceNavigation.test.ts",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/businessPerformanceSnapshotsMigration.test.ts",
@@ -4262,14 +4222,6 @@
     },
     {
       "file": "src/lib/quickEntry/__tests__/models.test.ts",
-      "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/pages/reports/finance/__tests__/BusinessPerformanceReportPage.test.tsx",
       "soGoi": 1,
       "loai": {
         "ma-nguon": 1

@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PermissionsMap } from '@/hooks/useMyPermissions';
 
-const io = vi.hoisted(() => ({ perms: undefined as unknown, superAdmin: false, owner: false, companies: [] as { id: string }[] }));
+const io = vi.hoisted(() => ({ perms: undefined as unknown, superAdmin: false, owner: false }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: io.perms, isLoading: false }) }));
 vi.mock('@/hooks/useIsAdmin', () => ({
   useIsSuperAdmin: () => ({ data: io.superAdmin, isLoading: false, isPending: false, isError: false }),
@@ -16,11 +16,6 @@ vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => ({ data: 
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ data: { id: 'u1', email: 'a@b.c' } }),
   useLogout: () => ({ mutate: vi.fn(), isPending: false }),
-}));
-// Như thật: chưa được bật thì chưa biết có công ty nào.
-vi.mock('@/hooks/reports/useBusinessPerformance', () => ({
-  useBusinessPerformanceOrganizations: (enabled: boolean) =>
-    enabled ? { isSuccess: true, data: io.companies } : { isSuccess: false, data: undefined },
 }));
 vi.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ data: { full_name: 'Nguyễn Văn A' } }) }));
 
@@ -96,7 +91,6 @@ beforeEach(() => {
   io.perms = MANAGER;
   io.superAdmin = false;
   io.owner = false;
-  io.companies = [];
   save.mockReset().mockResolvedValue(undefined);
 });
 afterEach(cleanup);
@@ -140,29 +134,6 @@ describe('menu trái theo cách sắp xếp đã lưu', () => {
     expect(hrefs).not.toContain('/trang-da-bo');
     expect(screen.getByRole('button', { name: 'Hay dùng' }).getAttribute('aria-expanded')).toBe('true');
     expect(hrefs).toContain('/customers');
-  });
-
-  it('trang phải tra danh sách công ty mới biết có hiện hay không: dời đi đâu cũng vẫn hiện sau khi tải lại', async () => {
-    const CENTER = '/reports/finance/business-performance';
-    const hrefs = () => [...nav().querySelectorAll('a')].map((node) => node.getAttribute('href'));
-    const place = (items: unknown[], removed: string[] = []) => {
-      cleanup();
-      stored = { v: 1, groups: [{ id: 'theo-doi-nhanh', items }], hidden: [], removed };
-      mount();
-    };
-    io.superAdmin = true;
-    io.companies = [{ id: 'o1' }];
-    io.perms = { __superadmin: { view: true } };
-    place([CENTER]);
-    expect(hrefs()).toContain(CENTER);
-    place([{ id: 'c-1', title: 'Hay dùng', pages: ['/customers', CENTER] }], ['bao-cao-tai-chinh']);
-    expect(hrefs()).toContain(CENTER);
-    // Còn nằm trong mục đang gập: tấm sắp xếp vẫn phải liệt kê đủ.
-    place([]);
-    expect(hrefs()).not.toContain(CENTER);
-    const dialog = await openEditor();
-    fireEvent.click(within(dialog).getByRole('button', { name: /^Báo cáo tài chính/ }));
-    expect(rowKeys()).toContain(`p:${CENTER}`);
   });
 });
 

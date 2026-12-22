@@ -19,7 +19,6 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { useIsSuperAdmin } from '@/hooks/useIsAdmin';
 import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
 import { canShowSurface } from '@/lib/superAdminSurface';
-import { useBusinessPerformanceOrganizations } from '@/hooks/reports/useBusinessPerformance';
 import { canUse } from '@/lib/permissionPages';
 import type { ActionKey } from '@/lib/permissions';
 import { navFieldsFor } from '@/app/capabilities/surfaceAdapters';
@@ -66,7 +65,6 @@ import {
   History,
   Smartphone,
   Wallet,
-  Book,
   TrendingUp,
   PieChart,
   Calendar,
@@ -85,6 +83,7 @@ import {
   BadgeCheck,
   Handshake,
   Fingerprint,
+  FolderLock,
   Sun,
   Folder,
 } from 'lucide-react';
@@ -103,8 +102,6 @@ interface NavItem {
   /** Action cần — mặc định "view". */
   action?: ActionKey;
   superAdminOnly?: boolean;
-  /** Business Performance chỉ hiện sau khi roster tổ chức tải thành công và không rỗng. */
-  requiresBusinessPerformanceOrganization?: boolean;
   /** Chỉ hiện cho chủ công ty hoặc super admin (cờ hiển thị — RPC của trang mới là hàng rào). */
   requiresCompanyOwnerOrSuperAdmin?: boolean;
   /**
@@ -153,6 +150,7 @@ export const navigationGroups: NavGroup[] = [
       // máy tính. Route /my-day không bọc RequirePermission (ai đăng nhập cũng có ngày công của
       // mình) ⇒ không khai `module`, luôn hiện như ô launcher.
       { title: 'Hôm nay', href: '/my-day', icon: Sun },
+      { title: 'Lưu trữ của tôi', href: '/luu-tru', icon: FolderLock, requiresCompanyOwnerOrSuperAdmin: true },
       ...navFieldsFor('map').map((x) => ({ ...x, icon: Map }) satisfies NavItem),
     ],
   },
@@ -232,9 +230,6 @@ export const navigationGroups: NavGroup[] = [
         items: [
           // Mỗi báo cáo gate theo action riêng của module reports_finance —
           // khớp đúng RequirePermission của route tương ứng trong App.tsx.
-          { title: 'Trung tâm tài chính', href: '/reports/finance/business-performance', icon: BarChart3, requiresBusinessPerformanceOrganization: true },
-          { title: 'Phân tích tài chính', href: '/reports/finance/analysis', icon: BarChart3, module: 'reports_finance', action: 'analysis' },
-          { title: 'Tài khoản theo ngày', href: '/reports/finance/daily-cashbook', icon: Book, module: 'reports_finance', action: 'daily_cashbook' },
           { title: 'Dòng tiền', href: '/reports/finance/cash-flow', icon: TrendingUp, module: 'reports_finance', action: 'cash_flow' },
           { title: 'Báo cáo Lợi Nhuận', href: '/reports/finance/profit-distribution', icon: PieChart, module: 'reports_finance', action: 'profit_distribution' },
           // Chủ xem việc từng quản lý: cờ hiển thị; hàm staff_day_* mới là hàng rào.
@@ -289,10 +284,6 @@ export const navigationGroups: NavGroup[] = [
     ],
   },
 ];
-
-const navItems = navigationGroups.flatMap(group =>
-  group.items.flatMap(entry => 'items' in entry ? entry.items : [entry])
-);
 
 interface SidebarProps {
   className?: string;
@@ -372,7 +363,7 @@ const Sidebar = ({
 
   // Mục chỉ hiện khi có quyền XEM tương ứng (đúng quyền route guard kiểm).
   // Mục không khai báo `module` (Bảng tin, trang cá nhân) luôn hiện.
-  const canShowWithoutRoster = (item: NavItem) => {
+  const canShow = (item: NavItem) => {
     if (item.requiresCompanyOwnerOrSuperAdmin) {
       return superAdmin.data === true || companyOwner.data === true;
     }
@@ -397,24 +388,6 @@ const Sidebar = ({
       entry.kind === 'section' && (toggledSections[entry.id] ?? entry.pages.some(isActive)) ? [entry.id] : []
     )
   );
-
-  // Trang cần danh sách công ty nằm ở đâu là do người dùng xếp. Mục chính chứa nó đã
-  // có lối vào khác thì đợi mở mục mới tra; trang đứng riêng, hoặc có thể là trang duy
-  // nhất của mục, thì tra ngay để không ẩn mất. Mở tấm sắp xếp cũng phải biết đủ trang.
-  const [arranging, setArranging] = useState(false);
-  const needsRoster = (href: string) =>
-    navItems.some(item => item.href === href && item.requiresBusinessPerformanceOrganization);
-  const needRoster = !permsLoading && (arranging || layout.groups.some(group => group.entries.some(entry => {
-    if (entry.kind === 'page') return needsRoster(entry.href);
-    if (!entry.pages.some(needsRoster)) return false;
-    if (!collapsed && openSectionIds.includes(entry.id)) return true;
-    return !navItems.some(item => entry.pages.includes(item.href)
-      && !item.requiresBusinessPerformanceOrganization && canShowWithoutRoster(item));
-  })));
-  const roster = useBusinessPerformanceOrganizations(needRoster, { poll: false });
-  const canShow = (item: NavItem) => item.requiresBusinessPerformanceOrganization
-    ? roster.isSuccess && roster.data.length > 0
-    : canShowWithoutRoster(item);
 
   // Xếp theo lựa chọn của người dùng rồi lọc theo quyền: ẩn mục thiếu quyền, ẩn luôn
   // section/nhóm rỗng (không còn mục con nào để hiện).
@@ -637,7 +610,6 @@ const Sidebar = ({
               initialOpen={openSectionIds}
               collapsed={collapsed}
               fadeLabel={fadeLabel}
-              onEditingChange={setArranging}
             />
           )}
           <div className={cn('flex items-center gap-3 px-4 pb-1', fadeLabel)}>

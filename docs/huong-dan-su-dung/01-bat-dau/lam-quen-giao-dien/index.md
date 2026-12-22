@@ -40,7 +40,7 @@ Trên màn hình rộng, thanh bên mở sẵn. Màn hình hẹp hơn thì thanh
   - **Khách hàng**: Khách hẹn, Đặt cọc, Hợp đồng, Khách hàng, Phương tiện.
   - **Tài chính**: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Chờ duyệt, Sổ quỹ, Phí cố định, Cam kết chi, Bảng lương, Ví cá nhân.
   - Các mục đơn: **Trung tâm mạng**, **Công việc**, **Thông báo**.
-- **BÁO CÁO** — Báo cáo bất động sản; **Báo cáo tài chính**: Trung tâm tài chính, Phân tích tài chính, Tài khoản theo ngày, Dòng tiền, Báo cáo Lợi Nhuận, Lịch thanh toán, Tiền thừa, Danh sách tiền cọc.
+- **BÁO CÁO** — Báo cáo bất động sản; **Báo cáo tài chính**: Dòng tiền, Báo cáo Lợi Nhuận, Lịch thanh toán, Tiền thừa, Danh sách tiền cọc.
 - **CÀI ĐẶT HỆ THỐNG** — **Cài đặt hệ thống**: Cài đặt chung, Danh mục khác, Mẫu biểu, Tổ chức, Thành viên, Mẫu vai trò, Kết nối Hermes, Quay số may mắn.
 - **TÀI KHOẢN** — Thông tin cá nhân, Gói cước.
 
@@ -55,7 +55,6 @@ Menu được lọc theo capability chính xác, ví dụ `buildings.view`, `roo
 - **Chờ duyệt** luôn hiện; người không phải bước duyệt nào chỉ thấy danh sách rỗng.
 - **Thanh toán**, **Phí cố định**, **Cam kết chi** cần quyền thu tiền (`thu_tien.collect`); riêng **Cam kết chi** chỉ chủ công ty đọc/sửa được.
 - **Bảng lương**: người không có quyền quản lý lương bấm vào sẽ mở **Lương của tôi** ở tab mới.
-- **Trung tâm tài chính** chỉ hiện khi tài khoản có công ty được xem báo cáo kết quả kinh doanh.
 
 **Bước 4**: Chân thanh bên có nút **Sắp xếp menu** để tự kéo thả, thêm, đổi tên hoặc ẩn các mục (xem [Sắp xếp menu bên trái](/06-tai-khoan/sap-xep-menu/)); liên kết **FAQ**, **Lịch sử** (ghi chú phiên bản), **Hướng dẫn App**; chuông thông báo (kèm số chưa đọc); tên tài khoản (mở **Thông tin cá nhân**) và nút **Đăng xuất**. Trang thông báo đầy đủ là `/notifications`, cần `notifications.view`.
 

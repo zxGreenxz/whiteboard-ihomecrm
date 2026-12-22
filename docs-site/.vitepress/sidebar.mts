@@ -128,9 +128,6 @@ export const sidebar: DefaultTheme.Sidebar = [
         collapsed: true,
         items: [
           { text: 'Tổng quan', link: '/04-bao-cao/hub-tai-chinh/' },
-          { text: 'Trung tâm tài chính', link: '/04-bao-cao/trung-tam-tai-chinh/' },
-          { text: 'Phân tích tài chính', link: '/04-bao-cao/phan-tich-tai-chinh/' },
-          { text: 'Sổ quỹ theo ngày (Tài khoản theo ngày)', link: '/04-bao-cao/so-quy-ngay/' },
           { text: 'Dòng tiền', link: '/04-bao-cao/dong-tien/' },
           { text: 'Lịch thanh toán', link: '/04-bao-cao/lich-thanh-toan/' },
           { text: 'Danh sách tiền cọc', link: '/04-bao-cao/danh-sach-coc/' },

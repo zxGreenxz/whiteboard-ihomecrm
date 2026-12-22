@@ -39,16 +39,11 @@ interface SidebarMenuArrangerProps
   collapsed: boolean;
   /** Lớp làm mờ chữ dùng chung của Sidebar khi thu gọn. */
   fadeLabel: string;
-  onEditingChange: (editing: boolean) => void;
 }
 
 /** Nút «Sắp xếp menu» ở chân menu trái, kèm tấm sắp xếp nó mở ra. */
-const SidebarMenuArranger = ({ menu, collapsed, fadeLabel, onEditingChange, ...editor }: SidebarMenuArrangerProps) => {
-  const [editing, setEditingState] = useState(false);
-  const setEditing = (next: boolean) => {
-    setEditingState(next);
-    onEditingChange(next);
-  };
+const SidebarMenuArranger = ({ menu, collapsed, fadeLabel, ...editor }: SidebarMenuArrangerProps) => {
+  const [editing, setEditing] = useState(false);
   const [Editor, setEditor] = useState<EditorComponent | null>(() => editorReady);
   // Trình duyệt nhớ lần tải hỏng của một module cho tới khi tải lại trang, nên bấm
   // mở lần nữa cũng vô ích: lối ra duy nhất là tải lại.

@@ -20,7 +20,7 @@
 
 | Kênh (topic) | Bảng · filter · event | Gom | Bắt kịp (onResync) | Mount |
 |---|---|---|---|---|
-| **Hub** `crm-data-sync-<uid>` (id `hub`) | 19 bảng nghiệp vụ ([syncTables.ts](../../src/lib/realtime/syncTables.ts)) · không filter · `*` | cụm xuyên bảng 800 ms, trần 2,4 s ([hubCollector.ts](../../src/lib/realtime/hubCollector.ts)) | `catchUp`: một lượt invalidate query **active** theo gốc key descriptor + `business-performance` + nhóm quyết toán | `<RealtimeDataSync/>` ở [AppProviders](../../src/app/providers/AppProviders.tsx) (ngoài OrganizationProvider), ref-count |
+| **Hub** `crm-data-sync-<uid>` (id `hub`) | 19 bảng nghiệp vụ ([syncTables.ts](../../src/lib/realtime/syncTables.ts)) · không filter · `*` | cụm xuyên bảng 800 ms, trần 2,4 s ([hubCollector.ts](../../src/lib/realtime/hubCollector.ts)) | `catchUp`: một lượt invalidate query **active** theo gốc key descriptor + nhóm quyết toán | `<RealtimeDataSync/>` ở [AppProviders](../../src/app/providers/AppProviders.tsx) (ngoài OrganizationProvider), ref-count |
 | **Chuông** `notif-<uid>` (id `notif`) | `notifications` · `user_id=eq.<uid>` | gói C | gói C: invalidate `["notifications"]` | `NotificationsRealtime` ở AppProviders — xem [useNotifications.ts](../../src/hooks/useNotifications.ts) |
 | **Zalo danh sách** `zalo-convs-<org>` (id `zalo-convs`) | `zalo_conversations`, `zalo_accounts`, `zalo_labels` · `organization_id=eq.<org>` · `*` | 800 ms, trần 2,5 s, tab ẩn giữ cờ; key **exact** theo org | invalidate exact danh sách/tài khoản/nhãn của org | `/chat-zalo` ([useZaloChat.ts](../../src/hooks/useZaloChat.ts) `useZaloRealtime`) |
 | **Zalo luồng tin** `zalo-msg-<conv>` (id `zalo-msg`) | `zalo_messages` · `conversation_id=eq.<conv>` · `*` | như trên; chỉ làm mới luồng tin đang mở | invalidate exact `["zalo","messages",conv]` | `/chat-zalo`; hội thoại mặc định được CHỐT một lần (useActiveConversation) |
@@ -82,7 +82,7 @@ sequenceDiagram
     Note over A: mutation.onSuccess<br/>invalidate key CỦA MÌNH (tức thì)
     DB-->>B: postgres_changes × N bảng (payload bị bỏ qua)
     Note over B: hubCollector gom CẢ CỤM: 800 ms, trần 2,4 s
-    B->>B: invalidate mỗi gốc key MỘT lần + một lượt báo cáo + một lượt quyết toán
+    B->>B: invalidate mỗi gốc key MỘT lần + một lượt quyết toán
     B->>B: prefetchDomain (tab visible, khác trang, throttle 10 s, CÓ quyền xem)
     Note over B: query ĐANG MỞ refetch tại chỗ<br/>(giữ data cũ, không nháy "Đang tải")
 ```
@@ -203,7 +203,6 @@ trên `realtime.messages` so chuỗi topic) — ngoài phạm vi đợt 21/10.
 | `["cash-handovers"]`, Zalo accounts | 5 phút (từ 60 s) | hub/kênh Zalo đã phủ + bắt kịp; poll chỉ là lưới an toàn |
 | Zalo worker status | 60 s | nhịp tim worker, không có realtime |
 | Network Center hạm đội + toà đang chọn | 60 s, **chỉ khi tab hiện** | nhãn độ tươi ("x giây trước", tuổi backup) tính lúc map trong queryFn; bỏ nghe nhịp tim thì nhãn đứng yên tới ~30 phút (RT-CLIENT-6) |
-| Business Performance (pnl, snapshot, occupancy…) | theo hook | báo cáo; Sidebar **không** poll `organizations` (chỉ là cờ menu) — chỉ hub (bảng `buildings`) hoặc `catchUp` làm tươi; được cấp quyền giữa phiên thì mục menu hiện ở lượt bắt kịp kế hoặc F5 (RT-CLIENT-7) |
 | Quay số công khai | 1,2–10 s; **quay xong/đã đóng giãn 30 s (màn chiếu) / 60 s (người xem), cả hai chỉ khi tab hiện**; dừng hẳn khi `closed` liên tục quá 6 giờ; bấm "Quay lại" trên màn chiếu hỏi server trước, không diễn lại kết quả đã bị huỷ | link công khai, không realtime; "Huỷ kết quả và mở lại" phải tới được màn chiếu (RT-CLIENT-2) |
 
 Báo cáo nặng: `financial-analysis`, `settlement-report`, `monthly-building-profit` đã nằm trong descriptor
@@ -219,8 +218,8 @@ tốn vài lượt chứ không theo từng dòng.
 |---|---|---|
 | Tiền: `invoices`, `income_expenses`, `income_expense_items`, `income_expense_supplements`, `payments`, `accounts`, `cash_handovers`, `reservation_deposit_settlements`, `building_fee_accounts`, `building_utility_accounts` | [finance.ts](../../src/hooks/realtime/finance.ts) | màn chi tiết đọc phiếu bằng key riêng: `contract-pending-forfeit`, `contract-termination-info`, `invoice-vouchers`, `cashbook-closing-blockers`, `income-cancel-eligibility`, `ie-related-invoice`, `room-detail-invoices`, `payments-summary` (RT-HUB-5) |
 | Hợp đồng: `contracts`, `contract_terminations`, `contract_transfers` | [contracts.ts](../../src/hooks/realtime/contracts.ts) | `deposit-dashboard` gắn ở `contracts` vì queryFn đọc contracts + terminations; `rooms-with-contracts`, `room-*`, `building-detail-contracts`, `customer-contracts` (RT-HUB-3) |
-| Vận hành: `rooms`, `buildings`, `jobs`, `customers`, `meter_readings`, `meters` | [operations.ts](../../src/hooks/realtime/operations.ts) | `rooms` không còn "chỉ business-performance" — Sơ đồ toà kẹt cả trên máy tự sửa trước 21/10 |
-| Báo cáo `["business-performance",…]` + quyết toán/facts | [index.ts](../../src/hooks/realtime/index.ts) | luật cắt ngang miền; subtype mới `break-even`, `invoice-cohort`, `cash-received`, `category-breakdown` (RT-HUB-11) |
+| Vận hành: `rooms`, `buildings`, `jobs`, `customers`, `meter_readings`, `meters` | [operations.ts](../../src/hooks/realtime/operations.ts) | `rooms` phải mang đủ key của Danh mục căn hộ và Sơ đồ toà — trước 21/10 Sơ đồ toà kẹt cả trên máy tự sửa |
+| Quyết toán/facts | [index.ts](../../src/hooks/realtime/index.ts) | luật cắt ngang miền |
 
 > **Bài học `deposit-dashboard`**: gắn key theo **BẢNG mà queryFn thực đọc**, không theo tên tính năng.
 
