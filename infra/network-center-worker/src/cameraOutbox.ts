@@ -3,7 +3,18 @@ import { mkdir, open, readFile, readdir, rename, stat, unlink } from "node:fs/pr
 import { join } from "node:path";
 import type { CameraIngest } from "./cameraApiTypes.js";
 
+export type QuarantineReason = "EXPIRED" | "BINDING_CHANGED";
+export interface PendingCameraBatch { name: string; bytes: number; payload: CameraIngest }
+
 const ENTRY = /^\d{16}-[a-f0-9-]{36}\.json$/u;
+
+const LISTS = ["channels", "storage", "issues", "events"] as const;
+
+function isPayload(value: unknown): value is CameraIngest {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Record<string, unknown>;
+  return typeof entry.recorderId === "string" && LISTS.every((name) => Array.isArray(entry[name]));
+}
 
 /** Atomic, durable batches; the exact event keys survive ambiguous HTTP acknowledgements. */
 export class CameraOutbox {
@@ -45,23 +56,28 @@ export class CameraOutbox {
     try { await directory.sync(); } finally { await directory.close(); }
   }
 
-  async drain(send: (payload: CameraIngest) => Promise<unknown>, maximum = 20, quarantine?: {
-    reason(payload: CameraIngest): "EXPIRED" | "BINDING_CHANGED" | null;
-    recorded(reason: "EXPIRED" | "BINDING_CHANGED"): void;
-  }): Promise<number> {
-    // One drain loop per recorder; enqueues can continue during a slow request.
+  /** The oldest undelivered entries, in order. Entries that can no longer be delivered are set aside first. */
+  async pending(maximum: number, quarantine: {
+    reason(payload: CameraIngest): QuarantineReason | null;
+    recorded(reason: QuarantineReason): void;
+  }): Promise<PendingCameraBatch[]> {
+    // One delivery loop reads; enqueues can continue meanwhile.
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const names = (await readdir(this.directory)).filter((name) => ENTRY.test(name)).sort().slice(0, maximum);
-    let delivered = 0;
+    const pending: PendingCameraBatch[] = [];
     for (const name of names) {
       const path = join(this.directory, name);
-      const payload: unknown = JSON.parse(await readFile(path, "utf8"));
+      const body = await readFile(path, "utf8");
+      let payload: unknown;
+      try { payload = JSON.parse(body); } catch { payload = null; }
       // Files are private worker-owned artifacts. The server revalidates every field and binding.
-      if (!payload || typeof payload !== "object" || !("recorderId" in payload) || !("events" in payload)) {
+      if (!isPayload(payload)) {
+        // Deliver what precedes it; it then blocks its own recorder only.
+        if (pending.length > 0) return pending;
         throw new Error("CAMERA_OUTBOX_CORRUPT");
       }
-      const reason = quarantine?.reason(payload as CameraIngest);
-      if (reason && quarantine) {
+      const reason = quarantine.reason(payload);
+      if (reason) {
         const archive = join(this.directory, "quarantine", reason);
         await mkdir(archive, { recursive: true, mode: 0o700 });
         await rename(path, join(archive, name));
@@ -71,11 +87,14 @@ export class CameraOutbox {
         quarantine.recorded(reason);
         continue;
       }
-      await send(payload as CameraIngest);
-      await unlink(path);
-      await this.syncDirectory();
-      delivered += 1;
+      pending.push({ name, bytes: Buffer.byteLength(body), payload });
     }
-    return delivered;
+    return pending;
+  }
+
+  /** Removes an entry the server has confirmed. */
+  async acknowledge(name: string): Promise<void> {
+    await unlink(join(this.directory, name));
+    await this.syncDirectory();
   }
 }
