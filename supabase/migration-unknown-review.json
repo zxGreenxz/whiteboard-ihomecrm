@@ -1128,21 +1128,6 @@
           "trich_doan": "CREATE OR REPLACE FUNCTION public.hermes_zalo_expense_statement_order_v1("
         }
       ]
-    },
-    "supabase/migrations/20261222073537_chot_cong_ty_cac_bang_con_de_trong.sql": {
-      "sha256": "525a51662645e313c50c2fee9fc20097a0124ccaf572fa89b0f0d2d033d50737",
-      "missingObjects": [
-        "trigger:public.public.trg_autofill_org_strict"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Migration chờ forward lane trên production; hồ sơ này gỡ ngay sau khi áp. Trigger trg_autofill_org_strict được tạo trong vòng lặp bằng SQL động cho từng bảng, nên bộ dò đọc ra tên bảng rỗng thay vì 34 tên bảng thật.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261222073537_chot_cong_ty_cac_bang_con_de_trong.sql",
-          "trich_doan": "EXECUTE format('CREATE TRIGGER trg_autofill_org_strict BEFORE INSERT ON public.%I '"
-        }
-      ],
-      "anhHuongThat": "Trước khi áp, 34 bảng vẫn nhận dòng thiếu công ty như cũ. Web gửi thêm công ty khi tạo loại công việc, chạy được cả trước và sau khi áp."
     }
   }
 }
