@@ -806,7 +806,7 @@ ghi lại để tránh hiểu nhầm khi đọc số / để biết chỗ cần 
   `invoices(building_id,billing_month)` partial, `income_expenses(voucher_date
   DESC)` partial) + RPC `cashbook_opening_balance`.
 
-### 5.8. Ba báo cáo đã gỡ (22/12/2026) và RPC còn lại
+### 5.8. Ba báo cáo đã gỡ (23/12/2026) và RPC còn lại
 
 | Trang đã gỡ | Đường dẫn cũ | Nay chuyển tới |
 |---|---|---|
@@ -819,6 +819,7 @@ Chỉ giao diện bị gỡ; bảng, RPC và quyền trong database giữ nguyê
 - Web còn gọi `fa_monthly_pnl`/`fa_monthly_pnl_accrual` ([useFinancialAnalysis.ts](src/hooks/useFinancialAnalysis.ts), dùng để kiểm chứng Báo cáo Lợi Nhuận) và `fa_occupancy_monthly` ([useOccupancyDashboard.ts](src/hooks/reports/useOccupancyDashboard.ts)).
 - Hermes còn gọi `fa_type_breakdown*`, `fa_snapshot_kpis`, `fa_lease_events`, `fa_invoice_collection`, `cashbook_opening_balance`, `cashflow_by_day` và 5 RPC `business_performance_*` (organizations, pnl, invoice_cohort, cash_received, category_breakdown). Quyền `reports_finance.analysis` và `daily_cashbook` vẫn kiểm các đường đọc này.
 - Mọi RPC `fa_*` là `SECURITY DEFINER`, tự lọc `can_access_building(b.id)` và KHÔNG lọc `user_id`; toà ảo chỉ có trong pnl/breakdown.
+- Lịch `finance_month_snapshot_daily_v1` (ghi ảnh chụp tháng vào `finance_month_snapshot_runs` và hai bảng chi tiết lúc 23:55) đã tắt ngày 23/12/2026 ([20261222225624](supabase/migrations/20261222225624_tat_lich_anh_chup_tai_chinh_thang.sql)). Ảnh chụp cũ còn nguyên; các ngày sau đó không dựng lại được.
 
 ### 5.9. Bàn giao tiền & Đối soát sổ — `/reports/finance/ban-giao` (2026-07-01, 0d40096)
 
