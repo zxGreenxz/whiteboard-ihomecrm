@@ -131,17 +131,16 @@ export function useChangeCatalog(kind: Catalog) {
       const duplicate = conflict(rows, input, id);
       if (duplicate) throw new CatalogConflict("Tên hoặc số điện thoại đã dùng cho “" + duplicate.name + "”" +
         (duplicate.deleted_at ? ". Hãy mở danh sách đã ngừng dùng để khôi phục." : "."));
-      const owner = withOrg({ id, user_id: user.id }, org);
       const supplier = { name, address: input.address?.trim() || null, email: input.email?.trim() || null,
         phone: phoneDigits(input.phone) || null };
       const category = { name, description: input.description?.trim() || null };
       const request = kind === "suppliers"
         ? previous ? supabase.from("suppliers").update(supplier).eq("id", id).eq("organization_id", org)
           .eq("updated_at", previous.updated_at).is("deleted_at", null)
-          : supabase.from("suppliers").insert({ ...owner, ...supplier })
+          : supabase.from("suppliers").insert(withOrg({ id, user_id: user.id, ...supplier }, org))
         : previous ? supabase.from("asset_categories").update(category).eq("id", id).eq("organization_id", org)
           .eq("updated_at", previous.updated_at)
-          : supabase.from("asset_categories").insert({ ...owner, ...category });
+          : supabase.from("asset_categories").insert(withOrg({ id, user_id: user.id, ...category }, org));
       const { data, error } = await request.select("id").maybeSingle();
       if (error) throw error;
       if (!data) throw new CatalogConflict("Không xác nhận được thay đổi. Hãy tải lại để kiểm tra quyền và phiên bản mới nhất.");
