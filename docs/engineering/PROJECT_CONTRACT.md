@@ -1,6 +1,6 @@
 # Project Contract — hướng dẫn chung cho agent
 
-Bắt đầu từ adapter và Contract, rồi tra source. Thường chỉ cần một runbook. Khi tác vụ giao nhiều phạm vi, đọc các mục tương ứng (ví dụ §2 và §4 khi backfill liên quan quyền).
+Bắt đầu từ adapter và Contract, rồi tra source. Thường chỉ cần một runbook; tác vụ nhiều phạm vi thì đọc các mục tương ứng.
 
 ## 1. Dự án và nguồn tra cứu
 
@@ -20,8 +20,9 @@ Trước thao tác dữ liệu/quyền, tra [môi trường, JWT/RLS và phạm 
 - Commit ghi lý do, kiểm chứng và trailer theo adapter. Xem `crossReview` trong plan (§10) trước khi push.
 - Nếu `crossReview` bật hoặc thay đổi tiền, quyền, lịch sử migration hay bộ kiểm (workflow, gate, promote, risk-map), push nhánh làm việc và mở draft PR. Review độc lập một lần trên diff cuối và receipts, ghi base/head/kết luận vào PR. Sau sửa chỉ review phần đổi.
 - Các thay đổi được phép lên thẳng `main` dùng `git push origin HEAD:main` sau khi kiểm `origin/main` là ancestor của `HEAD`. Không force-push né conflict.
-- `main` là Preview. Phát hành qua `npm run promote:production -- --sha <sha>`. Khi đủ bằng chứng, `--apply` cập nhật `production` và chờ [Cloudflare](CLOUDFLARE_WEB.md). Kiểm bằng `npm run release:verify`. Không push trực tiếp vào `production`.
-- Đổi phát hành phải kiểm `npm run check:external-controls`. Chỉ phát hành khi các gate bắt buộc đạt trên đúng SHA. Rollback app bằng deployment đã xác minh, không tự rollback schema phá huỷ. Session chạy các spec trình duyệt liên quan trên Supabase TEST qua `npm run e2e:fleet:bien-nhan`. Với chi tiết phiếu, chạy cả bộ JWT. GitHub kiểm biên nhận của bản dựng và các đầu vào trước khi phát hành. Cấm viết tay biên nhận.
+- Chủ repo cho phép sẵn: test, review và gate bắt buộc đạt trên đúng SHA thì tự merge và đẩy thẳng lên production, không chờ duyệt, trừ khi prompt yêu cầu khác (khi đó ghi vào PR). Xoá dữ liệu thật hoặc việc không lùi được thì hỏi trước.
+- `main` là Preview. Đẩy bằng `npm run promote:production -- --sha <sha> --apply` (tự kiểm CI, [Cloudflare](CLOUDFLARE_WEB.md); đẩy cả `origin/production..<sha>`). PR khác trong đó ghi chờ thì hỏi.
+- Đổi phát hành phải kiểm `npm run check:external-controls`. Rollback app bằng deployment đã xác minh, không tự rollback schema phá huỷ. Session chạy các spec trình duyệt liên quan trên Supabase TEST qua `npm run e2e:fleet:bien-nhan`. Với chi tiết phiếu, chạy cả bộ JWT. GitHub kiểm biên nhận trước khi phát hành; cấm viết tay.
 
 ## 4. Ghi schema production và backup
 
@@ -56,7 +57,7 @@ Tra tên khóa ở [local-credential-contract](../../tooling/local-credential-co
 
 ## 10. Hoàn tất thay đổi
 
-1. Sau test tập trung, stage đúng file và xem `npm run gate:truoc-push -- --plan` để biết phạm vi, lý do và `crossReview`. Diff chưa phân loại được sẽ chọn phạm vi rộng.
+1. Sau test tập trung, stage đúng file và xem `npm run gate:truoc-push -- --plan` để biết phạm vi, lý do và `crossReview`.
 2. Chạy `npm run gate:truoc-push` cho staged diff. Gate dùng lại receipt còn đúng đầu vào. Tránh gọi trùng typecheck, lint và Vitest đã có trong plan. Chỉ dùng `--full` khi cần toàn bộ gate. Khi sửa lỗi local, chạy lại gate cho diff đã sửa.
 3. Trên PR, lấy head SHA hiện tại bằng `gh pr view <PR> --json headRefOid --jq .headRefOid`. Chọn run `CI Gates` của PR đó qua `gh run list --workflow ci-gates.yml --event pull_request --commit <head-sha>`. Chờ `gh run watch <run-id> --exit-status`, xác nhận `gate-aggregate` đạt trên đúng head cuối. Nếu cần chạy lại CI Gates trên cùng SHA, chọn **Re-run all jobs** để preflight và receipts cùng attempt.
 4. Sau khi lên `main`, chờ `npm run ci:wait -- --sha <sha-tren-main>`. Báo kết quả và phần chưa kiểm, phát hành theo §3. Giữ lock của tiến trình sống và xử lý file untracked của mình trước stage.
