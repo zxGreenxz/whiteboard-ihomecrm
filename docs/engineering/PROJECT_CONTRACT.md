@@ -1,6 +1,6 @@
 # Project Contract — hướng dẫn chung cho agent
 
-Bắt đầu từ adapter và Contract, rồi tra source. Thường chỉ cần một runbook. Khi tác vụ giao nhiều phạm vi, đọc các mục tương ứng (ví dụ §2 và §4 khi backfill liên quan quyền).
+Bắt đầu từ adapter và Contract, rồi tra source. Thường chỉ cần một runbook; tác vụ nhiều phạm vi thì đọc các mục tương ứng.
 
 ## 1. Dự án và nguồn tra cứu
 
@@ -20,8 +20,9 @@ Trước thao tác dữ liệu/quyền, tra [môi trường, JWT/RLS và phạm 
 - Commit ghi lý do, kiểm chứng và trailer theo adapter. Xem `crossReview` trong plan (§10) trước khi push.
 - Nếu `crossReview` bật hoặc thay đổi tiền, quyền, lịch sử migration hay bộ kiểm (workflow, gate, promote, risk-map), push nhánh làm việc và mở draft PR. Review độc lập một lần trên diff cuối và receipts, ghi base/head/kết luận vào PR. Sau sửa chỉ review phần đổi.
 - Các thay đổi được phép lên thẳng `main` dùng `git push origin HEAD:main` sau khi kiểm `origin/main` là ancestor của `HEAD`. Không force-push né conflict.
-- `main` là Preview. Phát hành qua `npm run promote:production -- --sha <sha>`. Khi đủ bằng chứng, `--apply` cập nhật `production` và chờ [Cloudflare](CLOUDFLARE_WEB.md). Kiểm bằng `npm run release:verify`. Không push trực tiếp vào `production`.
-- Đổi phát hành phải kiểm `npm run check:external-controls`. Chỉ phát hành khi các gate bắt buộc đạt trên đúng SHA. Rollback app bằng deployment đã xác minh, không tự rollback schema phá huỷ. Session chạy các spec trình duyệt liên quan trên Supabase TEST qua `npm run e2e:fleet:bien-nhan`. Với chi tiết phiếu, chạy cả bộ JWT. GitHub kiểm biên nhận của bản dựng và các đầu vào trước khi phát hành. Cấm viết tay biên nhận.
+- Việc được giao đã đạt test, review cần có và gate bắt buộc trên đúng SHA thì tự merge và phát hành production, không hỏi lại, trừ khi người dùng yêu cầu khác. Thao tác không lùi được thì hỏi trước.
+- `main` là Preview. Phát hành: `npm run promote:production -- --sha <sha> --apply`, chờ [Cloudflare](CLOUDFLARE_WEB.md), kiểm `npm run release:verify`. Không push trực tiếp vào `production`.
+- Đổi phát hành phải kiểm `npm run check:external-controls`. Rollback app bằng deployment đã xác minh, không tự rollback schema phá huỷ. Session chạy các spec trình duyệt liên quan trên Supabase TEST qua `npm run e2e:fleet:bien-nhan`. Với chi tiết phiếu, chạy cả bộ JWT. GitHub kiểm biên nhận trước khi phát hành; cấm viết tay.
 
 ## 4. Ghi schema production và backup
 
