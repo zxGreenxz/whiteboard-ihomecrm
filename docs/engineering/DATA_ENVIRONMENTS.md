@@ -21,6 +21,7 @@ riêng mang bản sao dữ liệu thật — bảo vệ như dữ liệu thật;
 - Membership, RLS và các hàm phân quyền quyết định tập dữ liệu người dùng được đọc.
 - Policy `*_hide_demo_admin` nhận diện dữ liệu DEMO theo helper hiện hành;
   `*_hide_sandbox_admin` giấu sandbox theo org. Không coi hai họ policy là đồng nghĩa.
+- Bảng mới có `organization_id`: `NOT NULL` kèm trigger `app_private.autofill_org_strict()`. Cố ý để trống thì khai lý do và số đo vào `app_private.org_null_is_global`; test I3.5 (`orgBoundaryI3.test.ts`) chặn ở PR khi `CREATE TABLE` thiếu cả hai.
 - Với `organization_id IS NULL`, dùng predicate xử lý NULL đúng; không để phép phủ định NULL
   giấu nhầm dòng hợp lệ.
 - SECURITY DEFINER tự lọc toà bằng `can_access_building()` / `accessible_building_ids()`; không thêm lối tắt `is_super_admin() OR …`. RLS của bảng không thay kiểm quyền trong hàm.

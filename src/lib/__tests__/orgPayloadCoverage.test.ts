@@ -38,6 +38,16 @@ const BANG = [
   "salary_bonus_rules", "salary_holidays", "salary_work_ledger_snapshot",
   "service_quota_tiers", "service_quotas", "settings", "shareholders",
   "user_subscriptions",
+  // Thêm bởi migration chốt công ty 22/12/2026 (35 bảng).
+  "account_shared_users", "ai_copilot_entitlements", "ai_write_audit",
+  "asset_categories", "authorization_audit_events", "building_utility_accounts",
+  "buildings", "cashbook_reconciliations", "code_sequences", "departments",
+  "expenses", "issue_categories", "issue_comments", "issue_phase_history",
+  "issue_status_history", "issues", "job_types", "notification_logs",
+  "notification_templates", "phase_transitions", "profit_allocations",
+  "profit_manager_allocations", "roles", "salary_shield_seed", "scheduled_jobs",
+  "signature_templates", "sla_configs", "staff_assignments", "suppliers",
+  "task_flows", "task_phases", "task_types", "team_members", "teams", "user_roles",
 ] as const;
 
 /**
@@ -107,7 +117,7 @@ export function daGuiOrg(doiSo: string): boolean {
   return /^withOrg(All)?\(/.test(doiSo) || /\borganization_id\b/.test(doiSo);
 }
 
-describe("mọi insert/upsert client vào 66 bảng có trigger autofill_org_strict phải gửi organization_id", () => {
+describe("mọi insert/upsert client vào bảng có trigger autofill_org_strict phải gửi organization_id", () => {
   const diem = quetDiemGhi();
 
   it("bộ quét còn thấy đường ghi (chống xanh-rỗng)", () => {

@@ -109,7 +109,7 @@ export const useCreateBuilding = (options:{silentSuccess?:boolean}={}) => {
   const refresh=()=>queryClient.invalidateQueries({queryKey:['buildings']});
   return useMutation({
     meta:{handlesFeedback:true},
-    mutationFn:async(building:Omit<BuildingInsert,'user_id'>)=>{
+    mutationFn:async(building:Omit<BuildingInsert,'user_id'|'organization_id'>)=>{
       const user=await getSessionUser();if(!user)throw new Error('Not authenticated');
       const payload=withOrg({...building,user_id:user.id},selectedOrganizationId);
       const created=await repeatableWrite('tạo tòa nhà',async()=>{
