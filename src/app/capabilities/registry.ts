@@ -141,7 +141,6 @@ export const COPILOT_PAGE_EXEMPTIONS = [
   { route: "/cua-van-tay", reason: "door access opens physical doors and issues door codes; no Copilot page contract" },
   { route: "/notifications", reason: "notification surface is deferred" },
   { route: "/finance/personal-wallet", reason: "Owner-private personal finance is excluded from Copilot live-data tools; the product surface is available independently" },
-  { route: "/chi-tieu", reason: "quick-entry page calls its own edge function quick-entry (voice: OpenRouter, reading: 9router); Copilot launcher is hidden there" },
   { route: "/finance/salary", reason: "salary surface is deferred" },
   { route: "/finance/my-salary", reason: "salary self-service surface is deferred" },
 ];
@@ -304,33 +303,6 @@ export const CAPABILITIES: readonly CapabilityDefinition[] = [
       visibility: "public",
     },
     e2e: { spec: ".e2e-fleet/specs/ie-create.spec.ts" },
-    risk: "financial",
-  },
-  {
-    id: "chi-tieu",
-    primaryRoute: "/chi-tieu",
-    label: "Báo chi nhanh",
-    release: { enabled: true, runtimeModule: null },
-    permission: {
-      module: "income_expenses",
-      action: "create",
-      // QuickEntryPage tự rẽ theo quyền: income_expenses.create ⇒ phiếu chi công ty,
-      // personal_finance.create ⇒ Ví cá nhân; không quyền nào thì trang báo và không có ô nhập.
-      // Bọc RequirePermission income_expenses.create sẽ chặn người chỉ có Ví cá nhân. Ô nav/tile
-      // gác theo income_expenses.create vì mỗi bề mặt chỉ mang được một cặp quyền.
-      guardMienTruVi:
-        "Trang phục vụ hai nhóm quyền và tự rẽ: income_expenses.create ghi phiếu chi công ty, personal_finance.create ghi Ví cá nhân; gác ở router sẽ chặn người chỉ có Ví cá nhân. Chặn thật ở writer create_income_expense_v1 và RLS personal_transactions.",
-    },
-    surfaces: { desktopNav: true, mobileLauncher: true, permissionPage: "/income-expense" },
-    docs: {
-      systemDoc: "docs/he-thong/08-thu-chi-so-quy.md",
-      userDoc: "docs/huong-dan-su-dung/03-quan-ly-van-hanh/bao-chi-nhanh/index.md",
-      visibility: "public",
-    },
-    e2e: {
-      spec: null,
-      mienTruVi: "Chưa có spec khói .e2e-fleet: ngày 01/10/2026 đã kiểm bằng Playwright trên web TEST (khung Pixel 7 và desktop). Spec bao-chi-nhanh-mobile làm ở đợt sau theo plan bước 6.",
-    },
     risk: "financial",
   },
   {

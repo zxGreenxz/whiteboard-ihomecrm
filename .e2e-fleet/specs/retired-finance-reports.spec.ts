@@ -35,14 +35,17 @@ for (const [device, viewport] of [['máy tính', { width: 1440, height: 900 }], 
     await page.goto('/reports/finance');
     await expect(page.getByText('7 loại báo cáo')).toBeVisible();
     for (const path of REMAINING) await expect(page.locator(`main a[href="${path}"]`)).toHaveCount(1);
-    if (device === 'máy tính') {
-      // Nhóm menu đóng ở trang tổng hợp và không dựng mục con, nên phải mở rồi mới kiểm vắng mục cũ.
-      await page.locator('aside').getByRole('button', { name: 'Báo cáo tài chính' }).click();
-      await expect(page.locator(`aside a[href="${CASH_FLOW}"]`)).toBeVisible();
-      await expect(page.locator(`aside a[href="${PROFIT}"]`)).toBeVisible();
-    }
     await expect(page.locator(OLD_LINK)).toHaveCount(0);
     await shot(page, info, `trang-bao-cao-${viewport.width}`);
+
+    // Nhóm menu đóng ở trang tổng hợp và không dựng mục con, nên phải mở rồi mới kiểm vắng mục cũ.
+    if (device === 'điện thoại') await page.getByRole('button', { name: 'Mở menu' }).click();
+    await page.getByRole('button', { name: 'Báo cáo tài chính' }).click();
+    const menu = page.getByRole('navigation').filter({ has: page.locator(`a[href="${CASH_FLOW}"]`) });
+    await expect(menu.locator(`a[href="${PROFIT}"]`)).toBeVisible();
+    await expect(page.locator(OLD_LINK)).toHaveCount(0);
+    await menu.locator('a[href="/reports/finance/deposits"]').scrollIntoViewIfNeeded();
+    await shot(page, info, `menu-${viewport.width}`);
 
     for (const path of OLD_ANALYSIS) {
       await page.goto(path);

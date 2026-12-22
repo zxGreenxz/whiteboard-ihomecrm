@@ -4,7 +4,7 @@
 
 ## Chọn nguồn AI theo ứng dụng
 
-Quản trị hệ thống mở **Cài đặt hệ thống → Nguồn AI** (`/settings/ai-routing`). Đồng bộ danh mục bằng khóa của từng nguồn, mở danh mục và bấm **Thử các model tương thích**. Kiểm thử dùng dữ liệu tổng hợp và tiêu thụ lượt của gói đang kết nối. Chỉ model đã trả đúng kết quả mới xuất hiện trong bộ chọn. Báo chi nhanh, Ví cá nhân và worker đồng hồ cần model đọc ảnh trả JSON. Chép giọng tiếp tục dùng giao thức audio hiện hành. Các hồ sơ bot Hermes được quản lý trên VPS.
+Quản trị hệ thống mở **Cài đặt hệ thống → Nguồn AI** (`/settings/ai-routing`). Đồng bộ danh mục bằng khóa của từng nguồn, mở danh mục và bấm **Thử các model tương thích**. Kiểm thử dùng dữ liệu tổng hợp và tiêu thụ lượt của gói đang kết nối. Chỉ model đã trả đúng kết quả mới xuất hiện trong bộ chọn. Ghi nhanh công ty, Ví cá nhân và worker đồng hồ cần model đọc ảnh trả JSON. Chép giọng tiếp tục dùng giao thức audio hiện hành. Các hồ sơ bot Hermes được quản lý trên VPS.
 
 1. Áp dụng migration `20261127170740` theo forward lane đã review. Bảng cấu hình khởi tạo bốn tuyến rỗng.
 2. Phát hành các Edge Function `ai-routing`, `quick-entry`, `meter-capture-worker` trước khi bật định tuyến. Cấu hình khóa dịch vụ của team trong `AI_NOUS_API_KEY` trên Edge và worker đồng hồ. Dùng khóa 9router hiện hữu của mỗi dịch vụ. Với Nous, kiểm tra gói ChatGPT đã chia sẻ cho team phát hành khóa và kiểm nhãn **ChatGPT** trong Usage sau một lượt thử. [Hướng dẫn Nous](https://portal.nousresearch.com/help/chatgpt-plan-sharing)
@@ -19,7 +19,7 @@ Quản trị hệ thống mở **Cài đặt hệ thống → Nguồn AI** (`/se
 | `admin-reset-user-password` | Đặt mật khẩu mới cho user **khác** (nút "Đặt lại mật khẩu" ở `/settings/members` và `/admin/users`) | JWT người bấm; quyền quyết ở SQL `user_password_reset_begin_v1` (superadmin: mọi user; chủ công ty: thành viên mà mọi tổ chức đều do mình làm chủ và không phải công ty demo, trừ chủ/cổ đông/superadmin); khoá service chỉ dùng cho Auth Admin API |
 | `demo-reset` | Reset dữ liệu demo có cooldown/tripwire | POST + header `x-demo-secret` (không dùng admin JWT) |
 | `llm-proxy` | Proxy model cho AI Copilot, quota/reservation/usage | JWT + entitlement + cấu hình provider |
-| `quick-entry` | AI của trang Báo chi nhanh `/chi-tieu`: chép giọng (OpenRouter) + đọc chữ/ảnh bill (9router) | JWT + quyền ghi chi + công tắc `QUICK_ENTRY_MODE` |
+| `quick-entry` | AI của ô ghi nhanh trong Ví cá nhân: chép giọng (OpenRouter) + đọc chữ/ảnh bill (9router) | JWT + quyền ghi chi + công tắc `QUICK_ENTRY_MODE` |
 | `door-access` | Cửa vân tay SmartLife/Tuya của trang `/cua-van-tay`: tìm máy, lịch sử ra vào, đối chiếu vân tay, mật khẩu tạm, mở cửa từ xa, xoá vân tay trên máy | JWT + công ty `DOOR_ACCESS_ORG_ID` + quyền `door_access.*` theo toà (RPC) + công tắc `DOOR_ACCESS_MODE` |
 | `salary-v5-jobs` | Chạy job V5 (`nightly`, `digest`, `close_period`...) | cron secret, service role hoặc JWT admin |
 | `send-push` | Gửi Web Push từ notification pipeline | JWT/service caller theo implementation |
@@ -90,9 +90,9 @@ npx --yes deno test --config supabase/functions/network-center-worker/deno.json 
 - Model không nằm trong metadata giá có thể bị hạch toán cost 0; xem [AI Copilot current status](../../docs/ai-copilot/README.md) trước khi mở model/provider mới.
 - Browser local/Ollama là nhánh riêng; không giả định mọi request đều qua Edge Function.
 
-## Báo chi nhanh (`quick-entry`)
+## Ghi nhanh trong Ví cá nhân (`quick-entry`)
 
-Hàm riêng của trang `/chi-tieu`, tách khỏi `llm-proxy` để không đụng mã và manifest phát hành của
+Hàm riêng của ô ghi nhanh trong Ví cá nhân (trang `/chi-tieu` «Báo chi nhanh» đã bỏ 22/12/2026), tách khỏi `llm-proxy` để không đụng mã và manifest phát hành của
 Copilot. Hai đường, mỗi đường một nhà cung cấp:
 
 | Đường | Nhà cung cấp | Chuỗi mô hình mặc định (lỗi thì thử mô hình kế) |
@@ -110,14 +110,13 @@ số tiền của trang): chirp-3 64/64 > nova-3 62 = whisper-1 62 > gemini-3.5-
 whisper-large-v3 59. `gpt-4o-transcribe` bị loại: đúng hết khi sạch nhưng gặp tiếng ồn thì BỊA câu tiếng
 khác dù `language=vi` và vẫn trả 200 (chuỗi không dự phòng được).
 
-**Người dùng chọn mô hình** (ô "Mô hình AI" trên trang, để tự so sánh): mặc định của ô là "Mặc định (máy
-chủ chọn)" — trang KHÔNG gửi `model`, chuỗi ở bảng trên (hoặc `QUICK_ENTRY_*_MODELS`) quyết định. Chỉ khi
-người dùng tự chọn một mô hình thì body mới có `model`. Máy chủ CHỈ nhận id trong danh sách cho phép
+**Chọn mô hình theo lượt gọi**: từ 22/12/2026 web không còn ô "Mô hình AI" (bỏ cùng trang Báo chi nhanh), nên
+không gửi mô hình cụ thể và chuỗi ở bảng trên (hoặc `QUICK_ENTRY_*_MODELS`) quyết định. Máy chủ vẫn nhận `model`
+trong body, cho bản web cũ còn mở. Máy chủ CHỈ nhận id trong danh sách cho phép
 (`STT_CHOICES` — 5 mô hình chép giọng tốt nhất; `READ_MODEL_CHOICES` × `READ_EFFORTS` — GPT-6.1 Sol,
 GPT-6 Astra, GPT-6 Sol, GPT-6 Luna, GPT-6.1 Terra, GPT-5.6 Luna với mức tự động/minimal/low/medium/high/xhigh/max/ultra,
 trừ `READ_UNSUPPORTED` = Astra + minimal), thử nó TRƯỚC rồi tới chuỗi mặc định; id lạ ⇒ chuỗi mặc định.
-`QUICK_ENTRY_CHOICES=off` bỏ qua mọi lựa chọn của người dùng (một mô hình đang trả sai mà người dùng đã
-lưu lựa chọn trên máy họ). Danh sách ô chọn ở `src/lib/quickEntry/models.ts` — test giữ khớp.
+`QUICK_ENTRY_CHOICES=off` bỏ qua mọi `model` gửi kèm. Danh sách tên mô hình ở `src/lib/quickEntry/models.ts` — test giữ khớp.
 
 Thứ tự kiểm: phương thức/đường → cỡ body → công tắc + khoá → JWT (`/auth/v1/user`) → header
 `x-organization-id` → `get_my_permissions_v2` dưới JWT người gọi (cần `income_expenses.create`
@@ -153,7 +152,7 @@ một lần không kèm cụm từ rồi mới tới mô hình kế. Header `x-q
 lời.
 
 Lưu ý hạn mức: `reserve_ai_usage` của Copilot cộng token/USD theo ngày của **mọi** dòng
-`ai_usage_logs` của người dùng, không lọc feature — dùng nhiều Báo chi nhanh (nhất là ảnh) có thể
+`ai_usage_logs` của người dùng, không lọc feature — dùng nhiều ô ghi nhanh (nhất là ảnh) có thể
 làm người đó chạm trần Copilot trong ngày sớm hơn.
 
 Secret (thiếu khoá của đường nào thì đường đó trả `quick_entry_disabled`, trang vẫn nhập tay được):
@@ -164,7 +163,7 @@ Secret (thiếu khoá của đường nào thì đường đó trả `quick_entr
 | `QUICK_ENTRY_OPENROUTER_KEY` | Khoá OpenRouter riêng cho chép giọng (đặt hạn mức chi trên openrouter.ai) |
 | `QUICK_ENTRY_NINEROUTER_BASE_URL` / `QUICK_ENTRY_NINEROUTER_KEY` | 9router; vắng thì dùng `NINEROUTER_BASE_URL` / `NINEROUTER_API_KEY` của Copilot. Chỉ nhận `https://` |
 | `QUICK_ENTRY_STT_MODELS` / `QUICK_ENTRY_READ_MODELS` | Tuỳ chọn: đổi chuỗi mô hình, phân tách bằng dấu phẩy, ≤5 |
-| `QUICK_ENTRY_CHOICES` | Tuỳ chọn: `off` ⇒ bỏ qua mô hình người dùng tự chọn, mọi người dùng chuỗi trên |
+| `QUICK_ENTRY_CHOICES` | Tuỳ chọn: `off` ⇒ bỏ qua `model` gửi kèm, luôn dùng chuỗi trên |
 | `QUICK_ENTRY_STT_HINTS` | Tuỳ chọn: `off` ⇒ không đọc/gửi cụm từ ưu tiên cho chirp-3 |
 | `QUICK_ENTRY_DAILY_CALLS` | Tuỳ chọn: trần lượt/người/ngày (mặc định 150; một lần nói = 2 lượt) |
 

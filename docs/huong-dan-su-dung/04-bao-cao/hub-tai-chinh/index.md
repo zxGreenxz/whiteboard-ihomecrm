@@ -6,8 +6,8 @@ permissions: [{module: reports_finance, action: view}]
 viewport: desktop
 audience: [chu-nha, ke-toan, quan-ly-toa]
 captured:
-  date: "2026-10-07"
-  commit: "81c5a3cdf03740321061db919a40991c772bd4b4"
+  date: "2026-12-22"
+  commit: "708b50e05304ac565bfe4acb3849d2888465d0dd"
   account: demo.chunha
 status: published
 ---

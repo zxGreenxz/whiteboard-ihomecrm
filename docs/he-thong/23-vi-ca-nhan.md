@@ -42,7 +42,7 @@ có thể sửa/xóa theo phiên bản đã đọc.
 
 ## Ghi nhanh và xác nhận
 
-Tổng quan dùng chung engine với `/chi-tieu`: nhập chữ, ảnh kèm nội dung, chụp ảnh,
+Tổng quan có ô ghi nhanh ([Thu chi §5.13](08-thu-chi-so-quy.md)): nhập chữ, ảnh kèm nội dung, chụp ảnh,
 chọn ảnh hoặc ghi âm. Dừng ghi âm tự gửi để xử lý thành thẻ nháp; phải soát thẻ
 và bấm Lưu mới ghi sổ. Một câu có Thu và Chi được tách đúng loại. Chọn Cá nhân
 hoặc Công ty trước khi gửi; nơi nhận của thẻ đã gửi không đổi theo nút gạt sau đó.

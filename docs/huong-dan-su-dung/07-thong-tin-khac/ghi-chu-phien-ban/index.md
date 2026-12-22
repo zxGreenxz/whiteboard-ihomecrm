@@ -32,7 +32,7 @@ Toàn bộ site được đối chiếu lại với bản production `81c5a3cd` 
 
 | Mảng | Thay đổi chính (14/08 → 07/10/2026) | Đọc ở trang |
 |---|---|---|
-| Báo chi nhanh | Trang `/chi-tieu`: gõ, nói hoặc chụp bill để tạo thẻ nháp phiếu chi; tự nhận toà/phòng đọc bằng lời và tự chọn hạng mục theo **danh mục chi chuẩn**; có ô Báo chi nhanh trên màn hình chính điện thoại. | [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/) |
+| Báo chi nhanh | Trang `/chi-tieu`: gõ, nói hoặc chụp bill để tạo thẻ nháp phiếu chi; tự nhận toà/phòng đọc bằng lời và tự chọn hạng mục theo **danh mục chi chuẩn**; có ô Báo chi nhanh trên màn hình chính điện thoại. Trang này đã bỏ ngày 22/12/2026; ghi nhanh nay ở Ví cá nhân. | [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/) |
 | Ví cá nhân | Ví riêng theo chủ sở hữu, sổ thu chi cá nhân, báo cáo và bốn nút nhập nhanh trên điện thoại. | [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/) |
 | Phiếu thu chi | Sửa phiếu **chờ duyệt** có lưu vết, duyệt kèm phiên bản, sổ nhận tiền theo hình thức thu, đổi hình thức thu; chi tiết phiếu mở ngay từ dòng danh sách; ảnh chứng từ tải chịu được mạng chập chờn; bộ máy **chi theo cam kết** bật từ 27/09. | [Thu chi](/03-quan-ly-van-hanh/thu-chi/) |
 | Sổ quỹ & lợi nhuận | Chốt lợi nhuận theo từng nhà; khoá tháng tuyệt đối và chặn chốt khi còn phiếu chờ duyệt; phiếu thu của hoá đơn tháng đã chốt cũng bị khoá sửa/huỷ. | [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/), [Chia lợi nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/) |

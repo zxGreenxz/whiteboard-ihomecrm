@@ -44,7 +44,7 @@ Tháng hiển thị ngắn như **9.2026**. Đổi tháng để xem thu/chi và 
 
 Mở từ **biểu tượng Ví cá nhân trên màn hình chính** (thêm vào màn hình chính khi đang ở trang Ví cá nhân) thì hộp **Ghi thu chi** mở sẵn ở tab **Ghi nhanh**, con trỏ nằm trong ô nhập để gõ ngay, không phải chờ ví tải xong. Rời app từ một phút trở lên rồi quay lại cũng vào thẳng hộp này. Bấm **Gửi** khi ví còn đang tải thì máy báo **Đang tải dữ liệu, sẽ tự gửi ngay khi xong…** rồi tự gửi; đổi **Cá nhân/Công ty** trước lúc đó thì máy không tự gửi, chữ vẫn còn trong ô. Bấm **X** để đóng hộp và xem Tổng quan. Vào ví từ menu của app CRM hoặc bằng trình duyệt thường thì vẫn mở Tổng quan như trước.
 
-Muốn điền tay, bấm nút **+** (**Ghi thu chi**) rồi chọn tab **Nhập tay**; con trỏ vào sẵn ô **Số tiền**. Số tiền mới phải là số nguyên VND dương; số dư ban đầu của ví có thể bằng 0 hoặc âm. Thẻ nháp chưa lưu từ [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/) trên cùng máy cũng hiện lại ở đây với dòng **Các thẻ chưa lưu từ lần trước.**
+Muốn điền tay, bấm nút **+** (**Ghi thu chi**) rồi chọn tab **Nhập tay**; con trỏ vào sẵn ô **Số tiền**. Số tiền mới phải là số nguyên VND dương; số dư ban đầu của ví có thể bằng 0 hoặc âm. Thẻ nháp chưa lưu trên cùng máy nằm ở tab **Xem lại phiếu chưa lưu**.
 
 ```mermaid
 flowchart TD
@@ -59,6 +59,32 @@ flowchart TD
 ```
 
 Chọn **Công ty** thì khoản đi vào luồng phiếu thu/chi công ty theo quyền và luật duyệt hiện có. Số liệu công ty không cộng vào Ví cá nhân. Ảnh cá nhân chỉ dùng để đọc, không lưu thành chứng từ; ảnh công ty được lưu cùng phiếu theo luồng hiện có.
+
+### Cách gõ và nói
+
+Gõ như nhắn tin, hoặc bấm nút micro rồi nói câu tương tự (tối đa 30 giây):
+
+| Bạn gõ hoặc nói | Thẻ nháp |
+| --- | --- |
+| `bún bò 50k, xăng 100k` (Cá nhân) | Hai khoản trong ví cá nhân |
+| `102LVT sơn 300k, keo 20k` (Công ty) | Toà 102LVT, hai dòng: sơn 300.000đ, keo 20.000đ |
+| `hôm qua sửa điện p301 405PVB 350 nghìn` (Công ty) | Ngày hôm qua, toà 405PVB phòng 301, 350.000đ |
+
+Máy đọc được `50k`, `1tr2`, `một trăm hai mươi nghìn`, `hôm qua`, `25/9`, `tháng 9`, mã toà và số phòng. Mỗi khoản kèm toà hoặc phòng riêng (`102LVT sơn 300k; 405PVB keo 20k`) thì tách thành nhiều thẻ. Dòng `tổng 320k` ở cuối chỉ để đối chiếu, không thành khoản chi.
+
+AI chỉ trợ giúp. Khi AI tắt hoặc hết lượt trong ngày, bạn vẫn điền thẳng vào thẻ rồi Lưu.
+
+### Khoản công ty
+
+- Trước lần đầu, thêm ví Công ty gắn với sổ quỹ bạn được chi: chọn nhóm ví **Công ty**, bấm **Cài đặt ví công ty** rồi **Thêm ví công ty**. Thẻ công ty bắt buộc chọn **Ví Công ty**.
+- Máy tự chọn hạng mục theo luật và từ hay nói mà chủ công ty đặt; chưa chắc thì AI chọn. Hạng mục điền sẵn có thể chỉ là gợi ý, có khi để trống: luôn soát lại trước khi lưu. Hạng mục có nhãn **Ẩn ghi nhanh** chỉ lập được ở màn Thu chi.
+- Còn thiếu toà, hạng mục hoặc ví thì nút Lưu bị mờ và thẻ nhắc ngay.
+
+| Thẻ hiện | Nghĩa là |
+| --- | --- |
+| **Đã lưu PC… · Đã duyệt** / **Chờ duyệt** | Phiếu đã tạo, trạng thái duyệt y như phiếu lập tay. Tiền chỉ thật sự ra sổ khi phiếu ở Thu chi mang nhãn **Đã Chi**/**Đã Thu**. |
+| **Gửi lại y nguyên** | Mất mạng giữa chừng, chưa biết đã lưu chưa. Bấm nút này, đừng nhập lại thành khoản mới. |
+| Lỗi đỏ | Bị từ chối, ví dụ thiếu quyền ở toà đó. Sửa rồi lưu lại. |
 
 ## Thêm và cấu hình ví
 
@@ -111,6 +137,5 @@ Thông tin lợi nhuận cổ đông là phần xem riêng. Khoản được ph�
 
 ## Quy trình liên quan
 
-- [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/)
 - [Thu chi công ty](/03-quan-ly-van-hanh/thu-chi/)
 - [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/)

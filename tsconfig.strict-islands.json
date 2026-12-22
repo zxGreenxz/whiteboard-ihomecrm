@@ -1856,7 +1856,6 @@
     "src/lib/quickEntry/feedStorage.ts",
     "src/lib/quickEntry/draftPhotos.ts",
     "src/hooks/quick-entry/useQuickEntryFeed.ts",
-    "src/pages/quick-entry/QuickEntryPage.tsx",
     "src/lib/quickEntry/models.ts",
     "src/hooks/useBuildingCommonNames.ts",
     "src/lib/storage/resilientUpload.ts",

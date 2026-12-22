@@ -38,7 +38,7 @@ Trên màn hình rộng, thanh bên mở sẵn. Màn hình hẹp hơn thì thanh
 - **QUẢN LÝ & VẬN HÀNH**
   - **Danh mục dữ liệu**: Toà nhà, Căn hộ, Dịch vụ, Sale Phòng, Tài sản, Kho vật tư.
   - **Khách hàng**: Khách hẹn, Đặt cọc, Hợp đồng, Khách hàng, Phương tiện.
-  - **Tài chính**: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Báo chi nhanh, Chờ duyệt, Sổ quỹ, Phí cố định, Cam kết chi, Bảng lương, Ví cá nhân.
+  - **Tài chính**: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Chờ duyệt, Sổ quỹ, Phí cố định, Cam kết chi, Bảng lương, Ví cá nhân.
   - Các mục đơn: **Trung tâm mạng**, **Công việc**, **Thông báo**.
 - **BÁO CÁO** — Báo cáo bất động sản; **Báo cáo tài chính**: Dòng tiền, Báo cáo Lợi Nhuận, Lịch thanh toán, Tiền thừa, Danh sách tiền cọc.
 - **CÀI ĐẶT HỆ THỐNG** — **Cài đặt hệ thống**: Cài đặt chung, Danh mục khác, Mẫu biểu, Tổ chức, Thành viên, Mẫu vai trò, Kết nối Hermes, Quay số may mắn.
@@ -47,6 +47,8 @@ Trên màn hình rộng, thanh bên mở sẵn. Màn hình hẹp hơn thì thanh
 **Bước 3**: Bấm tên một mục có mũi tên (vd **Tài chính**) để mở danh sách con. Mục chứa trang đang mở tự bung sẵn.
 
 ![Thanh bên mở mục Tài chính: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Báo chi nhanh, Chờ duyệt, Sổ quỹ…](./images/buoc-02-sidebar-tai-chinh.webp)
+
+Ảnh chụp trước 22/12/2026 nên còn mục **Báo chi nhanh**; mục này đã bỏ.
 
 Menu được lọc theo capability chính xác, ví dụ `buildings.view`, `rooms.view`, `cashbooks.view`. Tên vai trò không phải gate trực tiếp và việc thấy menu không đồng nghĩa được tạo/sửa/xoá. Một số trường hợp đặc biệt:
 
@@ -74,13 +76,13 @@ Chạm một căn hộ trong kết quả tìm kiếm hoặc trong danh sách **C
 
 - **Vận hành** — Hôm nay, Việc của tôi, Bảng tin, Sơ đồ toà nhà, Toà nhà, Căn hộ (kèm số phòng), Khách hẹn, Công việc, Trung tâm mạng, Sale Phòng.
 - **Khách hàng & Hợp đồng** — Khách hàng, Đặt cọc, Hợp đồng, Phương tiện. Ô **Đặt cọc** là lối vào duy nhất của màn Sổ cọc trên điện thoại.
-- **Tài chính** — Thu tiền, **Báo chi nhanh**, Thanh toán, Hoá đơn, Ghi chỉ số, Thu chi, Sổ quỹ, Bảng lương, Báo cáo bất động sản, BC Lợi Nhuận.
+- **Tài chính** — Thu tiền, Thanh toán, Hoá đơn, Ghi chỉ số, Thu chi, Sổ quỹ, Bảng lương, Báo cáo bất động sản, BC Lợi Nhuận.
 - **Cá nhân** — Ví cá nhân.
 - **Hệ thống** — Cài đặt chung, Tài khoản.
 
 ![Phần dưới màn hình chính điện thoại: nhóm Tài chính có ô Báo chi nhanh, nhóm Cá nhân và Hệ thống](./images/buoc-04-mobile-tai-chinh.webp)
 
-Mỗi ô được lọc bằng đúng `module.action`; vì vậy hai người cùng tên vai trò nhưng khác ngoại lệ quyền có thể thấy lưới khác nhau. Ví dụ ô **Báo chi nhanh** (`/chi-tieu` — gõ, nói hoặc chụp hoá đơn để tạo thẻ nháp phiếu chi) chỉ hiện khi có quyền tạo phiếu thu chi; ô **Thanh toán** cần quyền thu tiền.
+Mỗi ô được lọc bằng đúng `module.action`; vì vậy hai người cùng tên vai trò nhưng khác ngoại lệ quyền có thể thấy lưới khác nhau. Ví dụ ô **Thanh toán** cần quyền thu tiền.
 
 - **Hôm nay** (`/my-day`) gom việc cần làm trong ngày — xem [Việc của tôi](/02-theo-doi-nhanh/viec-cua-toi/).
 - **Việc của tôi** (`/viec-cua-toi`) là danh sách việc cá nhân, lưu trên chính thiết bị.
@@ -122,5 +124,4 @@ So sánh desktop và mobile, rồi so `demo.quanly` với `demo.ketoan`. Bạn s
 - [Đăng nhập](/01-bat-dau/dang-nhap/)
 - [Sandbox — Môi trường thực hành](/01-bat-dau/sandbox/)
 - [Bảng tin](/02-theo-doi-nhanh/bang-tin/)
-- [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/)
 - [Thêm nhân viên & phân quyền](/01-bat-dau/them-nhan-vien/)
