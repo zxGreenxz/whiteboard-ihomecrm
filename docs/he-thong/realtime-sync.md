@@ -124,7 +124,7 @@ Hợp đồng [subscribeResilient](../../src/lib/realtime/subscribeResilient.ts)
 | SUBSCRIBED mà trước đó không có lỗi nào (join đầu suôn sẻ, SUBSCRIBED lặp) | không làm gì (dữ liệu vừa tải là mới) |
 | SUBSCRIBED sau CHANNEL_ERROR / TIMED_OUT / CLOSED — **kể cả lỗi trước lần SUBSCRIBED đầu** | `onResync()` một lần (điều kiện là `needResync`, không phải "đã từng SUBSCRIBED" — RT-CLIENT-4) |
 | Kênh vẫn sống: tab ẩn ≥ 60 s rồi hiện lại, hoặc window `online` lúc tab đang xem (sau lần SUBSCRIBED đầu) | `onResync()` |
-| Tab đang xem, mạng rớt làm kênh rớt theo, rồi window `online` | nối lại socket ngay (thư viện để nhịp thử tới 10 s), đợi `system` 'ok' rồi `onResync()` một lần; quá 4 s thì tải bằng HTTP trước; hai lượt vẫn cách nhau ≥ 10 s (§4.1) |
+| Tab đang xem, mạng rớt làm kênh rớt theo, rồi window `online` | nối lại socket ngay (thư viện để nhịp thử tới 10 s), đợi `system` 'ok' rồi `onResync()` một lần; quá 4 s (tối đa 8 s nếu `online` lặp lại) thì tải bằng HTTP trước; hết giờ mà máy vẫn mất mạng thì đợi `online` kế tiếp; hai lượt vẫn cách nhau ≥ 10 s (§4.1) |
 | Nối lại, có mạng lại lúc tab **ẩn** | chỉ ghi nhớ; hiện lại mới `onResync()` một lần, kể cả ẩn chưa đủ 60 s (§4.1) |
 | Tab hiện lại mà kênh **chưa sẵn sàng** (rớt lúc ẩn, hoặc vừa nghỉ xong) | đợi `system` 'ok' rồi `onResync()` một lần; quá 4 s thì tải bằng HTTP trước, kênh sẵn sàng sau đó bù thêm một lượt |
 | Nhiều nguồn bắn cùng lúc | giãn cách 10 s/kênh chống dồn; lượt bắt kịp **sau gián đoạn** bị giãn cách chặn thì **hoãn** tới `lastResyncAt + 10 s` (một timer trailing, huỷ khi dọn hoặc khi đã có lượt khác chạy) — không vứt (RT-CLIENT-3) |
@@ -134,7 +134,7 @@ Hợp đồng [subscribeResilient](../../src/lib/realtime/subscribeResilient.ts)
 | Teardown chủ động | không cảnh báo, không dựng lại, rời store sức khoẻ, huỷ mọi timer |
 
 Vì sao vẫn cần trailing: ca hai lần rớt cách nhau < 10 s là SUBSCRIBED↔SUBSCRIBED, đợi kênh không chữa được. Vì
-sao đợi có hạn 4 s: WebSocket bị chặn mà HTTP vẫn chạy thì vẫn phải làm tươi được bằng HTTP. Bản cũ tải ngay lúc
+sao đợi có hạn (4 s, `online` lặp lại thì tối đa 8 s): WebSocket bị chặn mà HTTP vẫn chạy thì vẫn phải làm tươi được bằng HTTP. Bản cũ tải ngay lúc
 hiện hoặc lúc có mạng rồi tải lần nữa khi kênh nối xong; từ 23/12/2026 cả hai ca đợi kênh trước.
 
 `onResync` chỉ làm tươi query **active** (`refetchType: 'active'`); query nền bị đánh dấu cũ, tải lại lúc
