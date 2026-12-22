@@ -181,6 +181,8 @@ BEGIN
  PERFORM public.work_ai_action_v1(org_id,'photo',jsonb_build_object('day',d));
  IF (SELECT count(*) FROM app_private.work_ai_queue WHERE ref=p)<>1 THEN RAISE EXCEPTION 'Ảnh trùng'; END IF;
  UPDATE app_private.work_ai_queue SET queued_at=now()-interval '1 day' WHERE ref=p;
+ -- Lượt chưa thử luôn được nhận trước, nên ảnh DEMO khác cùng ngày sẽ chen vào từ vòng hai. Chỉ để lại ảnh vừa tạo.
+ UPDATE app_private.work_ai_queue SET state='cancelled' WHERE org=org_id AND ref<>p AND state IN ('pending','running');
  -- Ảnh hết lượt thử: chủ bấm «Thử lại» thì được chấm lại ngay, đủ bốn lượt.
  FOR x IN 1..4 LOOP
    UPDATE app_private.work_ai_queue SET available_at=now() WHERE ref=p;
