@@ -15885,7 +15885,7 @@
       "version": "20261222074728",
       "name": "gian_lich_thu_lai_cham_ai",
       "scheme": "timestamp14",
-      "sha256": "3b32b8f350131954b8a4a6d59d1a46d2712c49ecb7b66302bb0345e99833eb17",
+      "sha256": "06aa3ac70e8689551d094bc739a27d8ab8fb952404a8af5b7940f00320824bce",
       "state": "catalog-proven",
       "evidence": [
         "catalog:function:public.work_ai_finish_v1"

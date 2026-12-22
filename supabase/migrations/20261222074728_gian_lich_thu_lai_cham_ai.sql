@@ -1,12 +1,16 @@
--- AI chấm ảnh, lịch trình, tin Zalo và lý do dời: giãn các lần thử lại để nguồn AI trục trặc vài giờ không làm mất lượt.
+-- AI chấm ảnh, lịch trình, tin Zalo và lý do dời: giãn các lần thử lại để nguồn AI trục trặc vài giờ không làm mất lượt,
+-- và xếp lại 27 ảnh đã mất lượt ngày 22/12/2026.
 --
 -- TRIỆU CHỨNG: trưa 22/12/2026 nguồn AI trả lời chậm, 27 ảnh công việc dùng hết bốn lần thử rồi dừng hẳn ở «failed».
 -- GỐC: sau mỗi lượt lỗi hàng đợi chỉ chờ 5, 10 rồi 15 phút, nên cả bốn lượt rơi trọn vào một đợt chậm khoảng 30 phút.
--- SỬA: chờ 5 phút, 1 giờ rồi 4 giờ. Vẫn bốn lượt, trải ra hơn 5 giờ; đợt chậm ngày 22/12 kéo dài ít nhất 3 giờ 30 phút.
--- PHẠM VI: chỉ đổi biểu thức available_at trong work_ai_finish_v1. Phần còn lại chép nguyên từ 20261218224742.
+-- SỬA:
+--   1. Chờ 5 phút, 1 giờ rồi 4 giờ. Vẫn bốn lượt, trải ra hơn 5 giờ; đợt chậm ngày 22/12 kéo dài ít nhất bốn giờ.
+--   2. 27 ảnh đó quay lại hàng đợi, đổi đúng ba cột như khi chủ công ty bấm «Thử lại». Một ảnh chạy trước, các ảnh sau
+--      chờ thêm 10 phút để người áp xem được kết quả thật. Chủ dự án đồng ý ghi thẳng dữ liệu ngày 22/12/2026.
+-- PHẠM VI: trong work_ai_finish_v1 chỉ đổi biểu thức available_at, phần còn lại chép nguyên từ 20261218224742.
 --   Dòng đang chờ giữ giờ hẹn cũ, lượt lỗi kế tiếp mới theo lịch mới.
--- LÙI LẠI: chạy lại định nghĩa hàm này ở 20261218224742.
--- CHẠY LẠI: vô hại.
+-- LÙI LẠI: chạy lại định nghĩa hàm này ở 20261218224742. Ảnh đã xếp lại không cần lùi: hỏng nữa thì tự dừng ở «failed».
+-- CHẠY LẠI: vô hại. Phần xếp lại chỉ nhận ảnh hết lượt trước 14:56 ngày 22/12/2026, lúc worker chờ lâu hơn lên production.
 
 DO $requires$
 BEGIN
@@ -74,3 +78,27 @@ BEGIN
    WHERE id=p_id;
  RETURN ok;
 END $function$;
+
+DO $xep_lai$
+DECLARE
+  so_anh integer;
+BEGIN
+  WITH anh AS (
+    SELECT q.id, row_number() OVER (ORDER BY q.queued_at, q.id) AS thu_tu
+      FROM app_private.work_ai_queue q
+     WHERE q.kind = 'photo' AND q.state = 'failed' AND q.work_day = DATE '2026-12-22'
+       AND q.available_at < TIMESTAMPTZ '2026-12-22 14:56:00+07'
+       AND app_private.work_ai_eligible_v1(q)
+  )
+  UPDATE app_private.work_ai_queue q
+     SET state = 'pending', attempts = 0,
+         available_at = now() + CASE WHEN anh.thu_tu = 1 THEN interval '0' ELSE interval '10 minutes' END
+    FROM anh
+   WHERE q.id = anh.id AND q.state = 'failed';
+  GET DIAGNOSTICS so_anh = ROW_COUNT;
+  IF so_anh > 27 THEN
+    RAISE EXCEPTION 'gian_lich_thu_lai_cham_ai: thấy % ảnh, nhiều hơn 27 ảnh đã đếm', so_anh USING ERRCODE = '55000';
+  END IF;
+  RAISE NOTICE 'gian_lich_thu_lai_cham_ai: xếp lại % ảnh', so_anh;
+END
+$xep_lai$;
