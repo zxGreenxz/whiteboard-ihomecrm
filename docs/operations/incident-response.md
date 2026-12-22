@@ -197,7 +197,8 @@ Web chạy trên Cloudflare Workers từ 20/12/2026; mục này đối chiếu l
 [CLOUDFLARE_WEB.md, mục Khôi phục](../engineering/CLOUDFLARE_WEB.md#khôi-phục).
 
 - Đường lùi nhanh: chọn lại phiên bản đã kiểm cho **cả `ihomecrm` và `ihomecrm-docs`**, vì `release:verify` đòi
-  web, API và tài liệu cùng SHA. Mỗi phiên bản ghi `production <sha>`, tra `id` theo đó rồi chuyển từng Worker:
+  web, API và tài liệu cùng SHA. Mỗi phiên bản ghi `production <sha>`, tra `id` theo đó rồi chuyển từng Worker
+  (chạy trong Git Bash; PowerShell làm mất nháy kép của JSON):
 
   ```bash
   npm run with-cred -- cf workers versions list --worker ihomecrm --profile ihomecrm-web

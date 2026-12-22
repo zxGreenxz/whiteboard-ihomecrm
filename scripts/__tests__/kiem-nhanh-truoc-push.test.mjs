@@ -338,8 +338,11 @@ describe("nhacKiemTrinhDuyet", () => {
     try { expect(nhac({ unavailable: [] })).toContain("thiếu commit của origin/main"); } finally { datMain("HEAD"); }
   });
 
-  it("hoàn tác phần chưa phát hành: so với production không thiếu gì nhưng CI của PR vẫn đòi, nên phải nêu spec", () => {
+  it("hoàn tác phần chưa phát hành: so với production không thiếu hoặc thiếu spec khác, CI của PR vẫn đòi nên phải nêu", () => {
     expect(nhac({ unavailable: [] }, dangStage)).toContain(spec("a"));
+    const dong = nhac({ unavailable: [{ suiteId: "e2e-fleet", kind: "live-browser", files: [spec("c")] }] }, dangStage);
+    expect(dong).toContain(spec("a"));
+    expect(dong).toContain(spec("c"));
   });
 
   it("không so được với production thì nói ra và vẫn nêu spec của phần đang stage", () => {

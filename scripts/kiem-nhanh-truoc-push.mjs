@@ -237,7 +237,7 @@ export function nhacKiemTrinhDuyet({ root, plan, lapPlan }) {
       dong.push('CHƯA KẾT LUẬN ĐƯỢC về biên nhận E2E: nhánh thiếu commit của origin/main. Gộp main rồi chạy lại gate trước khi merge.');
     }
   } catch (e) { dong.push('CHƯA KIỂM biên nhận E2E so với origin/production: ' + String(e.message).split('\n')[0]); }
-  const uiKhac = (plan.browserRequirements ?? []).filter((r) => !thieu.length || r.status !== 'pending-local-receipt');
+  const uiKhac = (plan.browserRequirements ?? []).filter((r) => r.status !== 'pending-local-receipt' || r.files.some((f) => !thieu.includes(f)));
   if (uiKhac.length) dong.push('KIỂM UI CẦN BẰNG CHỨNG RIÊNG (gate kỹ thuật không xác nhận giao diện): ' + JSON.stringify(uiKhac));
   return dong;
 }
@@ -304,7 +304,7 @@ async function main() {
       if (!generator) throw new Error('Unknown generator: ' + id);
       const thieuKhoa = (generator.requires ?? []).filter((key) => !envLive[key]);
       if (thieuKhoa.length) {
-        console.error('CHƯA KIỂM: generator ' + id + ' thiếu credential ' + thieuKhoa.join(', ') + '. Chạy lại: npm run with-cred -- npm run gate:truoc-push');
+        console.error('CHƯA KIỂM: generator ' + id + ' thiếu credential ' + thieuKhoa.join(', ') + (live ? ' trong vault' : '. Chạy lại: npm run with-cred -- npm run gate:truoc-push'));
         process.exitCode = 3; return;
       }
       const result = await execute(generator, envLive);
