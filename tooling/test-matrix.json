@@ -388,6 +388,20 @@
       ]
     },
     {
+      "id": "accounting-chain-embedded-db",
+      "$comment": "Phần dựng database nhúng của test kế toán chạy thật. File trong supabase/baseline cũng nuôi test này nhưng để ngoài luật: chưa có luật thì CI chạy toàn bộ.",
+      "sourcePaths": [
+        "src/lib/__tests__/fixtures/accountingChainDb.ts",
+        "src/lib/__tests__/fixtures/accounting-chain-skipped-statements.json",
+        "scripts/dien-tap-forward-lane.mjs",
+        "scripts/network-center-function-bodies.mjs"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "src/lib/__tests__/accountingChainBehaviorMigration.test.ts"
+      ]
+    },
+    {
       "id": "hermes-restore-linux-workflow",
       "sourcePaths": [
         "scripts/dien-tap-forward-lane.mjs",
