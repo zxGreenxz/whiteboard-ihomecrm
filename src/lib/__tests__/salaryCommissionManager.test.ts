@@ -54,8 +54,8 @@ describe("classifyCommissionVouchers", () => {
     ["còn chờ duyệt", { status: "UNAPPROVED", postingStatus: "UNPOSTED", postingMode: "CASHBOOK" }],
     ["còn chờ duyệt, chưa có dấu ghi sổ", { status: "UNAPPROVED" }],
   ])("sổ thật %s ⇒ KHÔNG coi là đã chi", (_ten, p) => {
-    const it0 = chia([row("v2b", { amount: 2_650_000, ...p })], [meta("v2b")]).get(NATHAN)!.items[0];
-    expect(it0).toMatchObject({ paidElsewhere: 0, unpaidFromBook: 2_650_000, paidFrom: "TK939" });
+    const it0 = chia([row("v2b", { amount: 1_230_000, ...p })], [meta("v2b")]).get(NATHAN)!.items[0];
+    expect(it0).toMatchObject({ paidElsewhere: 0, unpaidFromBook: 1_230_000, paidFrom: "TK939" });
   });
 
   it.each([
@@ -125,10 +125,10 @@ describe("hoa hồng duyệt rồi mà chưa chi (chủ báo 22/12/2026)", () =>
   // Mẫu theo đúng ca chủ báo: thu nhập có khoản hoa hồng, sổ quỹ chưa ghi chi đồng nào.
   const nv = (over: Partial<SalManager> = {}, item: Partial<SalManager["commissionItems"][number]> = {}): SalManager => {
     const m: SalManager = {
-      id: "s1", name: "NATHAN", short: "Nathan", alias: "", role: "QL", initials: "N", tone: "primary",
+      id: "s1", name: "MẪU", short: "Mẫu", alias: "", role: "QL", initials: "M", tone: "primary",
       workdays: 25, base: 6_000_000, roomRent: 1_000_000, incomeGoal: 0, bonusAuto: [], adjustments: [],
-      investment: 0, investmentBy: [], investmentLocked: true, commission: 2_650_000,
-      commissionItems: [{ label: "HH", code: "PC-1", amount: 2_650_000, approved: true, voucherId: "v", paidElsewhere: 0, unpaidFromBook: 2_650_000, paidFrom: "ATam", ...item }],
+      investment: 0, investmentBy: [], investmentLocked: true, commission: 1_230_000,
+      commissionItems: [{ label: "HH", code: "PC-1", amount: 1_230_000, approved: true, voucherId: "v", paidElsewhere: 0, unpaidFromBook: 1_230_000, paidFrom: "Sổ A", ...item }],
       commissionFlagged: [], advance: 500_000, advanceItems: [], roomRentItems: [], roomRentInvoice: null,
       paid: 0, stats: { jobs: 0, repairs: 0, afterHour: 0, workdays: 25, streak: 0 }, trend: [],
       status: "DRAFT", salaryMonthlyId: null, ledger: [], frozen: null, organizationId: "org", ...over,
@@ -139,19 +139,19 @@ describe("hoa hồng duyệt rồi mà chưa chi (chủ báo 22/12/2026)", () =>
 
   it("thực nhận KHÔNG bị trừ; phần chuyển được qua lương thì đứng ngoài khoản chưa chi", () => {
     const m = nv();
-    expect(m.calc!.takehome).toBe(6_000_000 + 2_650_000 - 500_000 - 1_000_000);
-    expect(commissionUnpaid(m)).toBe(2_650_000);
+    expect(m.calc!.takehome).toBe(6_000_000 + 1_230_000 - 500_000 - 1_000_000);
+    expect(commissionUnpaid(m)).toBe(1_230_000);
     expect(salaryRemainOf(m)).toBe(6_000_000 - 500_000 - 1_000_000);
   });
 
   it("sổ quỹ ghi chi xong: thực nhận bị trừ, số chuyển qua lương y nguyên — không trả hai lần", () => {
-    const daChi = nv({}, { paidElsewhere: 2_650_000, unpaidFromBook: 0 });
+    const daChi = nv({}, { paidElsewhere: 1_230_000, unpaidFromBook: 0 });
     expect(daChi.calc!.takehome).toBe(6_000_000 - 500_000 - 1_000_000);
     expect(salaryRemainOf(daChi)).toBe(salaryRemainOf(nv()));
   });
 
   it("chuyển sang trả qua lương xong: cả khoản nằm trong số chuyển", () => {
-    expect(salaryRemainOf(nv({}, { unpaidFromBook: 0, paidFrom: null }))).toBe(6_000_000 + 2_650_000 - 500_000 - 1_000_000);
+    expect(salaryRemainOf(nv({}, { unpaidFromBook: 0, paidFrom: null }))).toBe(6_000_000 + 1_230_000 - 500_000 - 1_000_000);
   });
 
   it("chốt lương bị chặn và gọi đúng tên người, mã phiếu; đã chi hoặc đã chuyển thì chốt được", () => {
@@ -159,9 +159,9 @@ describe("hoa hồng duyệt rồi mà chưa chi (chủ báo 22/12/2026)", () =>
     const kem = (status: SalManager["status"], approved: boolean) => salaryLockVoucherIds(nv({ status }, { voucherId: "v-kem", approved }));
     expect([kem("LOCKED", false), kem("LOCKED", true), kem("DRAFT", false)]).toEqual([[], ["v-kem"], ["v-kem"]]);
     const loi = commissionLockBlock([nv(), nv({ name: "JOEY" }, { unpaidFromBook: 0 })]);
-    expect(loi).toContain("NATHAN: PC-1");
+    expect(loi).toContain("MẪU: PC-1");
     expect(loi).not.toContain("JOEY");
-    expect(commissionLockBlock([nv({}, { paidElsewhere: 2_650_000, unpaidFromBook: 0 })])).toBeNull();
+    expect(commissionLockBlock([nv({}, { paidElsewhere: 1_230_000, unpaidFromBook: 0 })])).toBeNull();
     expect(commissionLockBlock([nv({}, { unpaidFromBook: 0 })])).toBeNull();
   });
 
@@ -175,7 +175,7 @@ describe("hoa hồng duyệt rồi mà chưa chi (chủ báo 22/12/2026)", () =>
     const m = nv();
     const VID = "0e0f3c2a-1111-4222-8333-944455556666";
     m.commissionItems[0].voucherId = VID;
-    const after = applySalaryExtras(m, [], [{ staffId: "s1", key: "sale:" + VID, label: "HH", computed: 2_650_000, amount: 3_000_000, reason: "lý do", byName: "Chủ", at: "2026-12-22T08:00:00Z" }]);
+    const after = applySalaryExtras(m, [], [{ staffId: "s1", key: "sale:" + VID, label: "HH", computed: 1_230_000, amount: 3_000_000, reason: "lý do", byName: "Chủ", at: "2026-12-22T08:00:00Z" }]);
     after.calc = salCalc(after);
     expect(after.commissionItems[0]).toMatchObject({ amount: 3_000_000, unpaidFromBook: 3_000_000, paidElsewhere: 0 });
     expect(salaryRemainOf(after)).toBe(salaryRemainOf(m));
@@ -221,8 +221,8 @@ describe("dòng mô tả", () => {
     expect(commissionItemNote({ label: "", amount: 1, approved: false, paidElsewhere: 0 }, false)).toBe("chờ duyệt · trả qua lương khi chốt");
     expect(commissionItemNote({ label: "", amount: 1, approved: true, paidElsewhere: 0 }, false)).toBe("đã duyệt · trả qua lương");
     expect(commissionItemNote({ label: "", amount: 1, approved: true, paidElsewhere: 1, paidFrom: "TK939" }, false)).toBe("đã chi từ sổ TK939 — không chuyển lại");
-    expect(commissionItemNote({ label: "", amount: 1, approved: false, unpaidFromBook: 1, paidFrom: "ATam" }, false)).toBe("chờ duyệt · sổ ATam chưa chi — chưa chọn cách trả");
-    expect(commissionItemNote({ label: "", amount: 1, approved: true, unpaidFromBook: 1, paidFrom: "ATam" }, false)).toBe("đã duyệt · sổ ATam chưa chi — chưa chọn cách trả");
+    expect(commissionItemNote({ label: "", amount: 1, approved: false, unpaidFromBook: 1, paidFrom: "Sổ A" }, false)).toBe("chờ duyệt · sổ Sổ A chưa chi — chưa chọn cách trả");
+    expect(commissionItemNote({ label: "", amount: 1, approved: true, unpaidFromBook: 1, paidFrom: "Sổ A" }, false)).toBe("đã duyệt · sổ Sổ A chưa chi — chưa chọn cách trả");
     expect(commissionItemNote({ label: "", amount: 1, approved: true, paidElsewhere: 1, paidFrom: "TK939" }, true)).toBe("đã chốt · đã chi từ sổ TK939");
     expect(commissionFlaggedNote({ label: "", amount: 1, approved: true, includedElsewhere: { staffId: "x", period: "2026-08-01" } })).toBe("đã tính vào lương người khác kỳ 08/2026 — không cộng lại");
   });

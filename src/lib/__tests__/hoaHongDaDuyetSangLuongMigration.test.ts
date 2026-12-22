@@ -55,7 +55,7 @@ async function phieu(p: Phieu = {}) {
   await db.query(
     `insert into public.income_expenses(id, organization_id, building_id, code, type, voucher_date, approval_status, total_amount,
        account_id, posting_mode, posting_status, review_state, deleted_at)
-     values ($1,$2,$3,$4,$5,'2026-11-10',$6,2650000,$7,$8,$9,$10,$11)`,
+     values ($1,$2,$3,$4,$5,'2026-11-10',$6,1230000,$7,$8,$9,$10,$11)`,
     [pid, ORG, TOA, `PX${n}`, row.type, row.approval_status, SO_THAT, row.posting_mode, row.posting_status, row.review_state, p.daXoa ? "2026-11-20" : null],
   );
   await db.exec("alter table public.income_expenses enable trigger user");
@@ -177,7 +177,7 @@ describe("cửa chuyển hoa hồng đã duyệt chưa chi sang trả qua lươn
     const sau = await doc(pid);
     const doi = Object.keys(sau).filter((k) => JSON.stringify(sau[k]) !== JSON.stringify(truoc[k])).sort();
     expect(doi.filter((k) => k !== "updated_at")).toEqual(["account_id", "approval_version", "posting_mode", "posting_status"]);
-    expect(sau).toMatchObject({ account_id: SO_AO, posting_mode: "NON_CASH", posting_status: "NOT_APPLICABLE", approval_status: "APPROVED", total_amount: 2650000 });
+    expect(sau).toMatchObject({ account_id: SO_AO, posting_mode: "NON_CASH", posting_status: "NOT_APPLICABLE", approval_status: "APPROVED", total_amount: 1230000 });
   });
 
   it("không mở cửa ⇒ vẫn bị khoá như cũ; mở cửa KHÁC cũng không mượn được", async () => {
