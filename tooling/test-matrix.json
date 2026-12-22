@@ -388,6 +388,19 @@
       ]
     },
     {
+      "id": "accounting-chain-embedded-db",
+      "$comment": "Test kế toán chạy thật dựng database nhúng từ baseline, bằng hàm chọn file và tách câu của hai script này.",
+      "sourcePaths": [
+        "supabase/baseline/**",
+        "scripts/dien-tap-forward-lane.mjs",
+        "scripts/network-center-function-bodies.mjs"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "src/lib/__tests__/accountingChainBehaviorMigration.test.ts"
+      ]
+    },
+    {
       "id": "hermes-restore-linux-workflow",
       "sourcePaths": [
         "scripts/dien-tap-forward-lane.mjs",
