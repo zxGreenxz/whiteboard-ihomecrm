@@ -49,6 +49,7 @@ it('extension bản cũ (chỉ biết đăng ký) thì hướng dẫn nạp lạ
   fireEvent.click(screen.getByRole('button', { name: 'Huỷ đăng ký tạm trú trên DVC' }));
   await waitFor(() => expect(screen.getByText('Cập nhật extension iHome Tạm trú')).toBeTruthy());
   expect(screen.getByText(/bản 1\.0\.0/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: /tải extension/i }).getAttribute('href')).toBe('/downloads/ihome-tam-tru.zip');
   expect(boundary.send).not.toHaveBeenCalled();
 });
 
