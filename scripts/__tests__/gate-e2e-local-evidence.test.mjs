@@ -314,7 +314,8 @@ function writeReceipt({ git, put }, name, patch = {}, { commit: doCommit = true 
 }
 const fleetBlocked = (p) => p.unavailable.some((u) => u.suiteId === "e2e-fleet");
 
-describe("planFromGit reads committed receipts from the planned snapshot", () => {
+// Mỗi ca gọi Git vài chục lần: trên Windows có ca mất hơn 5 giây.
+describe("planFromGit reads committed receipts from the planned snapshot", { timeout: 30_000 }, () => {
   it.each(['missing', 'green', 'disabled', 'staged', 'stale'])("binds the receipt to Git history: %s", (state) => {
     const fx = gitFixture(); const base = fx.git("rev-parse", "HEAD");
     fx.put(SPEC_A, "test('a2', () => {});\n"); fx.git("add", "-A"); fx.git("commit", "-qm", "spec");

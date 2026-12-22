@@ -2,7 +2,7 @@
 
 > **Reviewed:** 2026-07-20
 
-ptcrm là ứng dụng React/Vite quản lý vòng đời cho thuê BĐS, dùng Supabase Postgres/Auth/Realtime/Edge Functions. Vercel phục vụ web/API. **Ảnh và tệp đính kèm nằm ở Cloudflare R2**, định tuyến qua [r2Config.ts](../../src/lib/storage/r2Config.ts) — Supabase Storage không còn là nơi lưu chính. Network Center chạy worker quản trị router trên hạ tầng riêng. OpenClaw Zalo đã ngừng từ 30/08/2026.
+ptcrm là ứng dụng React/Vite quản lý vòng đời cho thuê BĐS, dùng Supabase Postgres/Auth/Realtime/Edge Functions. Cloudflare Workers phục vụ web/API. **Ảnh và tệp đính kèm nằm ở Cloudflare R2**, định tuyến qua [r2Config.ts](../../src/lib/storage/r2Config.ts) — Supabase Storage không còn là nơi lưu chính. Network Center chạy worker quản trị router trên hạ tầng riêng. OpenClaw Zalo đã ngừng từ 30/08/2026.
 
 ## Kiến trúc
 

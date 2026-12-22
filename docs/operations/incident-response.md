@@ -13,14 +13,15 @@ source_paths:
   - scripts/measure-org-leak.mjs
   - scripts/test-cross-tenant.mjs
   - docs/engineering/DATA_ENVIRONMENTS.md
-  - scripts/vercel-ignore-app.sh
   - supabase/baseline/README.md
   - supabase/baseline/manifest.json
   - tooling/known-gaps.yaml
   - tooling/program-status.json
   - .github/workflows/ci-gates.yml
   - .github/workflows/supabase-migrate.yml
-  - vercel.json
+  - .github/workflows/cloudflare-web.yml
+  - infra/web-cloudflare/schedules.mjs
+  - docs/engineering/CLOUDFLARE_WEB.md
   - docs/engineering/PROJECT_CONTRACT.md
 risk: infrastructure
 ---
@@ -95,7 +96,7 @@ sách đủ.
 **B3 — Nếu nghi về TIỀN chứ không phải về dòng dữ liệu:** `npm run gate:reconcile-money` — đối chiếu
 ba nguồn độc lập (SQL SUM / RPC qua RLS / phân trang FE). Án lệ 07/08/2026 (`67e25625`): cửa chặn này
 **chưa từng kết luận được lần nào** vì chỉ xét một kỳ, và chính điều đó giấu một chỗ lệch
-**3.515.715.498 đ** — đúng bằng org nhân bản `ihome-test` lọt vào phạm vi nguồn A. Một cửa chặn luôn
+đúng bằng org nhân bản `ihome-test` lọt vào phạm vi nguồn A. Một cửa chặn luôn
 thoát 3 thì không canh gì cả.
 
 **B4 — Xác định mốc lùi được.** Hai đường lùi, cùng nằm dưới trần 24 giờ:
@@ -192,22 +193,29 @@ Coi đây là khoảng trống, không phải là bước đã có.
 
 ## 3. Rollback DEPLOY WEB
 
-Quy tắc phát hành đầy đủ ở Contract §3. Phần cơ học đã kiểm được:
+Web chạy trên Cloudflare Workers từ 20/12/2026; mục này đối chiếu lại ngày 22/12/2026. Các bước nằm ở
+[CLOUDFLARE_WEB.md, mục Khôi phục](../engineering/CLOUDFLARE_WEB.md#khôi-phục).
 
-- Từ 06/08/2026 Vercel project theo dõi nhánh **`production`** ⇒ **push `main` chỉ tạo Preview**.
-  Nhánh `production` tồn tại thật trên remote (`git branch -r` có `origin/production`).
-- Rollback theo Contract §3: **promote lại deployment trước trên Vercel**, hoặc đẩy `production` về
-  SHA cũ. CHƯA KIỂM CHỨNG: Contract ghi "một lệnh, đã diễn tập" nhưng tôi **không tìm thấy artefact
-  bằng chứng nào trong repo** (không có log/evidence của lần rollback nào). Đừng gặp sự cố lần đầu
-  mới đọc tài liệu Vercel.
-- **Bẫy:** `scripts/vercel-ignore-app.sh` cho **exit 0 = SKIP build** khi commit chỉ đụng `docs/`
-  hoặc `docs-site/`. Một commit rollback mà chỉ chạm tài liệu sẽ **không rebuild app** — trông như đã
-  rollback mà thật ra chưa.
+- Đường lùi nhanh: chọn lại phiên bản đã kiểm cho **cả `ihomecrm` và `ihomecrm-docs`**, vì `release:verify` đòi
+  web, API và tài liệu cùng SHA. Mỗi phiên bản ghi `production <sha>`, tra `id` theo đó rồi chuyển từng Worker
+  (chạy trong Git Bash; PowerShell làm mất nháy kép của JSON):
+
+  ```bash
+  npm run with-cred -- cf workers versions list --worker ihomecrm --profile ihomecrm-web
+  npm run with-cred -- cf workers deployments create --worker ihomecrm --strategy percentage \
+    --versions '[{"version_id":"<id>","percentage":100}]' --profile ihomecrm-web
+  npm run release:verify -- --sha <sha của phiên bản đó>
+  ```
+
+  Cloudflare chặn lùi khi khoá của Worker đã đổi từ sau phiên bản đó; chỉ thêm `--bypass-deployment-checks` khi
+  chắc khoá cũ còn dùng được. Cách này không đổi tên miền và lịch, nên kiểm lại cả hai.
+- Nhánh `production` cấm force-push nên **không kéo về SHA cũ được**. Muốn mã khớp lại thì revert trên `main`
+  rồi promote như một lần phát hành thường.
+- CHƯA DIỄN TẬP: repo chưa có bằng chứng của lần rollback nào trên Cloudflare.
 - **Rollback web KHÔNG rollback được database.** Contract §4 nói thẳng: deploy web sai thì rollback
   được, migration sai thì không → **forward fix riêng**.
-- **Rollback web KHÔNG hoàn tác cron đã chạy.** `vercel.json` khai 2 cron
-  (`/api/salary-v5-cron?job=nightly` `45 23 * * *`, `?job=digest` `0 0 * * *`) — chúng đã ghi gì thì
-  vẫn còn đó.
+- **Rollback web KHÔNG hoàn tác cron đã chạy.** Hai lịch lương khai ở `infra/web-cloudflare/schedules.mjs`
+  (`nightly` `45 23 * * *`, `digest` `0 0 * * *`, giờ UTC) — chúng đã ghi gì thì vẫn còn đó.
 - **Không bao giờ để CI apply lại migration.** `.github/workflows/supabase-migrate.yml` cố ý chỉ
   validate tĩnh: sổ migration được quản lý out-of-band, một lần auto-apply sẽ **replay bundle
   2026-07-20/21 lên production và làm hỏng sổ**. Gate `node scripts/check-no-auto-apply.mjs` canh điều
@@ -246,15 +254,14 @@ Phần quan trọng nhất của trang này. "Có script" ≠ "đã chạy đư�
 | Khôi phục **bản dump đầy đủ** lên Postgres trần (PG 17.10) | 06/08/2026 | Dữ liệu vào đủ; RLS chỉ 323/1231. ~4200 lỗi role — bình thường |
 | Chạy backup + **đọc lại** bằng `pg_restore --list` | 07/08/2026 | 405 giây, 20.9 MB, 562 mục TABLE DATA (sàn 450) |
 | Đo rò rỉ sandbox qua JWT tài khoản thật | 07/08/2026 | Gate đã ĐỎ SAI rồi được sửa (`c228404f`) — phân biệt rò rỉ / không hỏi được / khoá cứng (gate gỡ 23/09/2026 cùng org TEST) |
-| Đối chiếu tiền ba nguồn | 07/08/2026 | A=B=C=5.860.620.718 đ, cửa sổ 2026-05→2026-08, 1268 dòng |
+| Đối chiếu tiền ba nguồn | 07/08/2026 | Ba nguồn khớp nhau, cửa sổ 2026-05→2026-08, 1268 dòng |
 
 **CHƯA diễn tập — nói thẳng:**
 
 - **Khôi phục DỮ LIỆU (bản dump đầy đủ) lên một Supabase project thật.** Mới chỉ thử trên Postgres
   trần, nơi RLS không vào hết. Đúng kịch bản khẩn cấp thật thì đây là bước chưa ai đi qua.
 - **Cắt đường đọc khi đã xác nhận rò rỉ** (xem §2, ghi chú CHƯA DIỄN TẬP).
-- **Rollback deploy Vercel** — Contract khẳng định đã diễn tập; không có artefact trong repo để xác
-  nhận (§3).
+- **Rollback web trên Cloudflare** — repo chưa có bằng chứng lần nào (§3).
 - **Lịch backup tự động chưa chạy lần nào** (`Last Result = 267011`, xem §0).
 - **Khôi phục file Storage** (ảnh/biên lai: 7.944 object đo 23/09/2026, trừ 2.832 bản sao org TEST đã xoá cùng ngày). Tôi
   **không tìm thấy script backup Storage nào**: `scripts/migrate-bucket-to-r2.mjs` là di trú sang R2 và
