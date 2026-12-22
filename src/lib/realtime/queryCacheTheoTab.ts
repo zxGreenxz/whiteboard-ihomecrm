@@ -14,7 +14,7 @@
 // vốn đợi tab hiện lại mới gửi (retryer của React Query xét focus), lớp này không đổi điều đó.
 // =============================================================
 
-import { QueryCache } from "@tanstack/react-query";
+import { notifyManager, QueryCache } from "@tanstack/react-query";
 import { khiDuocXem, tabDangAn } from "@/lib/realtime/tabNghi";
 
 export class QueryCacheTheoTab extends QueryCache {
@@ -31,15 +31,21 @@ export class QueryCacheTheoTab extends QueryCache {
   }
 
   override onOnline(): void {
-    if (!this.#choOnline) {
-      this.#choOnline = true;
-      khiDuocXem(() => {
-        this.#choOnline = false;
-        super.onOnline();
-      }, { sau: true });
-    }
-    // Lượt trên đã chạy xong thì nó phủ hết; còn bị giữ mới cần chạy riêng phần này.
-    if (!this.#choOnline || tabDangAn()) return;
-    for (const query of this.getAll()) if (query.state.data === undefined) query.onOnline();
+    // Lùi một nhịp: listener `online` của React Query gắn trước nên chạy trước listener của tabNghi,
+    // mà lượt bắt kịp của kênh phải đi trước (nó huỷ request đang chạy rồi gọi lại).
+    setTimeout(() => {
+      if (!this.#choOnline) {
+        this.#choOnline = true;
+        khiDuocXem(() => {
+          this.#choOnline = false;
+          super.onOnline();
+        }, { sau: true });
+      }
+      // Lượt trên đã chạy xong thì nó phủ hết; còn bị giữ mới cần chạy riêng phần này.
+      if (!this.#choOnline || tabDangAn()) return;
+      notifyManager.batch(() => {
+        for (const query of this.getAll()) if (query.state.data === undefined) query.onOnline();
+      });
+    }, 0);
   }
 }

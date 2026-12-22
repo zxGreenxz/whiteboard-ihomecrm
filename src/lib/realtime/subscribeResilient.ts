@@ -123,6 +123,8 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
   let readyTimer: ReturnType<typeof setTimeout> | null = null;
   /** Lượt đợi này do có mạng lại lúc tab đang xem, không phải do tab vừa hiện. */
   let doiLucDangXem = false;
+  /** Mốc bắt đầu đợi. `online` lặp lại được tính giờ lại, nhưng tổng không quá hai lần CHO_SAN_SANG_MS. */
+  let doiTu = 0;
   /** Đã bắt kịp bằng HTTP trước khi kênh nhận được sự kiện: kênh sẵn sàng thì bù thêm. */
   let choTinHieuDb = false;
   /** Có lượt bắt kịp bị giữ lại vì tab ẩn. */
@@ -210,6 +212,8 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
 
   /** Bắt đầu đợi kênh sẵn sàng; hết hạn thì tải bằng HTTP rồi vẫn chờ kênh để bù. */
   const doiSanSang = (dangXem: boolean) => {
+    const now = Date.now();
+    if (readyTimer === null) doiTu = now;
     doiLucDangXem = dangXem && (readyTimer === null || doiLucDangXem);
     clearReady();
     clearTrailing();
@@ -226,7 +230,7 @@ export function subscribeResilient(options: ResilientChannelOptions): () => void
       }
       choTinHieuDb = true;
       batKipSauDoi();
-    }, CHO_SAN_SANG_MS);
+    }, Math.min(CHO_SAN_SANG_MS, doiTu + 2 * CHO_SAN_SANG_MS - now));
   };
 
   /** Server xác nhận kênh đã nhận được thay đổi của database. */

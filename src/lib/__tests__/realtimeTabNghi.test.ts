@@ -14,6 +14,7 @@ const harness = vi.hoisted(() => {
   const channels: Kenh[] = [];
   const nhatKy: string[] = [];
   return {
+    socket: { daNoi: false, dangNoi: false },
     channels,
     nhatKy,
     channelFactory: vi.fn((topic: string) => {
@@ -55,8 +56,8 @@ vi.mock("@/integrations/supabase/client", () => ({
       disconnect: harness.disconnect,
       setAuth: harness.setAuth,
       connect: harness.connect,
-      isConnected: () => false,
-      isConnecting: () => false,
+      isConnected: () => harness.socket.daNoi,
+      isConnecting: () => harness.socket.dangNoi,
     },
   },
 }));
@@ -95,6 +96,7 @@ describe("tab không ai nhìn thì nghỉ", () => {
     vi.setSystemTime(new Date("2026-12-23T01:00:00Z"));
     harness.channels.length = 0;
     harness.nhatKy.length = 0;
+    Object.assign(harness.socket, { daNoi: false, dangNoi: false });
     vi.clearAllMocks();
     __resetChannelHealthForTest();
     __resetTabNghiForTest();
@@ -342,7 +344,15 @@ describe("tab không ai nhìn thì nghỉ", () => {
         window.dispatchEvent(new Event("offline"));
         cuoi().cb!("CHANNEL_ERROR");
       };
-      const coMang = () => window.dispatchEvent(new Event("online"));
+      /**
+       * Chrome chạy listener của window theo thứ tự gắn (kể cả listener capture) và chạy hết microtask
+       * sau mỗi listener. React Query gắn trước nên lượt của nó đã chạy khi tới lượt tabNghi.
+       */
+      const coMang = async () => {
+        onlineManager.setOnline(true);
+        for (let i = 0; i < 50; i += 1) await Promise.resolve();
+        window.dispatchEvent(new Event("online"));
+      };
       function moHub(m: ReturnType<typeof moManHinh>) {
         const onResync = vi.fn(() => {
           m.collector.cancel();
@@ -360,7 +370,7 @@ describe("tab không ai nhìn thì nghỉ", () => {
         matMang();
         await chay(20_000);
         expect(m.lan()).toBe(1);
-        coMang();
+        await coMang();
         await chay(700);
         expect(m.lan()).toBe(1);
         // Dải cảnh báo chỉ tắt khi kênh nối lại thật.
@@ -372,21 +382,15 @@ describe("tab không ai nhìn thì nghỉ", () => {
         expect(m.lan()).toBe(2);
       });
 
-      it("chớp mạng mà kênh vẫn sống: tải ngay một lượt, lượt của kênh đi trước lượt của React Query", async () => {
-        const thuTu: string[] = [];
-        const nghe = () => thuTu.push("listener gắn trước");
-        window.addEventListener("online", nghe);
-        don.push(() => window.removeEventListener("online", nghe));
+      it("chớp mạng mà kênh vẫn sống: tải ngay một lượt, lượt của kênh và của React Query nhập làm một", async () => {
         const m = moManHinh(1_000);
-        moHub(m).mockImplementation(() => {
-          thuTu.push("kênh");
-          void m.qc.invalidateQueries({ queryKey: KEY });
-        });
+        moHub(m);
         await chay(60_000);
         window.dispatchEvent(new Event("offline"));
         await chay(1_000);
-        coMang();
-        expect(thuTu).toEqual(["kênh", "listener gắn trước"]);
+        await coMang();
+        await chay(300);
+        expect(m.lan()).toBe(2);
         await chay(60_000);
         expect(m.lan()).toBe(2);
       });
@@ -397,7 +401,7 @@ describe("tab không ai nhìn thì nghỉ", () => {
         await chay(60_000);
         matMang();
         await chay(20_000);
-        coMang();
+        await coMang();
         await chay(CHO_SAN_SANG_MS + 200);
         expect(m.lan()).toBe(2);
         await chay(30_000);
@@ -415,7 +419,7 @@ describe("tab không ai nhìn thì nghỉ", () => {
         for (let i = 0; i < 10; i += 1) {
           matMang();
           await chay(1_000);
-          coMang();
+          await coMang();
           await chay(1_000);
           sanSang(cuoi());
           await chay(1_000);
@@ -425,12 +429,97 @@ describe("tab không ai nhìn thì nghỉ", () => {
         for (let i = 1; i < luc.length; i += 1) expect(luc[i] - luc[i - 1]).toBeGreaterThanOrEqual(10_000);
       });
 
+      it("mạng chập chờn mỗi 3 giây mà kênh chưa nối được: vẫn có lượt tải, không bị lùi hạn mãi", async () => {
+        const m = moManHinh();
+        const onResync = moHub(m);
+        await chay(60_000);
+        matMang();
+        for (let i = 0; i < 20; i += 1) {
+          await coMang();
+          await chay(2_900);
+          window.dispatchEvent(new Event("offline"));
+          await chay(100);
+        }
+        expect(onResync.mock.calls.length).toBeGreaterThanOrEqual(4);
+      });
+
+      it("bấm Lưu lúc mất mạng, lệnh gửi lâu: danh sách vẫn tải ngay khi có mạng, không đợi lệnh gửi xong", async () => {
+        // Cho tabNghi gắn listener trước React Query: lượt tải phải chạy được ở cả hai thứ tự.
+        khiDuocXem(() => undefined);
+        const m = moManHinh(1_000);
+        moHub(m);
+        await chay(60_000);
+        window.dispatchEvent(new Event("offline"));
+        const gui = vi.fn(() => new Promise<string>((r) => setTimeout(() => r("ok"), 30_000)));
+        void m.qc.getMutationCache().build(m.qc, { mutationFn: gui }).execute(undefined);
+        await chay(1_000);
+        expect(gui).not.toHaveBeenCalled();
+        window.dispatchEvent(new Event("online"));
+        await chay(300);
+        expect(gui).toHaveBeenCalledTimes(1);
+        expect(m.lan()).toBe(2);
+      });
+
+      it("server từ chối postgres_changes: có mạng lại thì tải luôn, không đợi tín hiệu sẽ không tới", async () => {
+        const m = moManHinh();
+        const onResync = moHub(m);
+        await chay(60_000);
+        const call = cuoi().on.mock.calls.find((args: unknown[]) => args[0] === "system");
+        (call![2] as (payload: unknown) => void)({ ...SAN_SANG, status: "error" });
+        await coMang();
+        expect(onResync).toHaveBeenCalledTimes(1);
+      });
+
+      it("nối lại: lấy token trước rồi mới đóng và mở socket; socket đang nối hoặc còn sống thì không cắt", async () => {
+        don.push(mo("hub").stop);
+        cuoi().cb!("CHANNEL_ERROR");
+        for (const trangThai of ["dangNoi", "daNoi"] as const) {
+          harness.socket[trangThai] = true;
+          await coMang();
+          await chay();
+          harness.socket[trangThai] = false;
+        }
+        expect(harness.disconnect).not.toHaveBeenCalled();
+        harness.nhatKy.length = 0;
+        await coMang();
+        await chay();
+        expect(harness.nhatKy).toEqual(["lấy token", "đóng socket", "mở socket"]);
+      });
+
+      it("tab ẩn: có mạng lại không nối, không tải, kể cả màn chưa có dữ liệu; ẩn đúng lúc lấy token cũng vậy", async () => {
+        const m = moManHinh();
+        const onResync = moHub(m);
+        await chay(60_000);
+        matMang();
+        const hong = vi.fn(() => Promise.reject(new Error("mạng")));
+        const bo = new QueryObserver(m.qc, { queryKey: ["invoices", "hong"], queryFn: hong, retry: false, networkMode: "always", refetchOnReconnect: true });
+        don.push(bo.subscribe(() => undefined));
+        await chay(1_000);
+        expect(hong).toHaveBeenCalledTimes(1);
+        hienThi("hidden");
+        await coMang();
+        await chay(30_000);
+        expect(harness.setAuth).not.toHaveBeenCalled();
+        expect(onResync).not.toHaveBeenCalled();
+        expect(hong).toHaveBeenCalledTimes(1);
+
+        hienThi("visible");
+        window.dispatchEvent(new Event("offline"));
+        let coToken = () => undefined as void;
+        harness.setAuth.mockImplementationOnce(() => new Promise<void>((r) => { coToken = r; }));
+        await coMang();
+        hienThi("hidden");
+        coToken();
+        await chay(1_000);
+        expect(harness.disconnect).not.toHaveBeenCalled();
+      });
+
       it("đăng xuất đúng lúc đang nối lại: không mở lại socket", async () => {
         const hub = mo("hub");
         cuoi().cb!("CHANNEL_ERROR");
         let dongXong = () => undefined as void;
         harness.disconnect.mockImplementationOnce(() => new Promise<string>((r) => { dongXong = () => r("ok"); }));
-        coMang();
+        await coMang();
         await chay();
         expect(harness.disconnect).toHaveBeenCalledTimes(1);
         hub.stop();
@@ -449,7 +538,7 @@ describe("tab không ai nhìn thì nghỉ", () => {
         don.push(new QueryObserver(m.qc, { queryKey: ["invoices", "moi-mo"], queryFn: moiMo }).subscribe(() => undefined));
         await chay(5_000);
         expect(moiMo).not.toHaveBeenCalled();
-        coMang();
+        await coMang();
         await chay();
         expect(moiMo).toHaveBeenCalledTimes(1);
         expect(m.lan()).toBe(1);
@@ -466,7 +555,7 @@ describe("tab không ai nhìn thì nghỉ", () => {
         await chay(CHO_SAN_SANG_MS + 1_000);
         expect(onResync).not.toHaveBeenCalled();
         expect(getRealtimeHealth().state).toBe("interrupted");
-        coMang();
+        await coMang();
         await chay(700);
         sanSang(cuoi());
         await chay(60_000);

@@ -185,6 +185,21 @@ describe("tab nghỉ với thư viện realtime thật", () => {
     expect(notif).toHaveBeenCalledTimes(1);
   });
 
+  it("có mạng đúng lúc thư viện đang tự nối: không cắt lượt đó, không mở thêm socket", async () => {
+    Object.assign(DO_TRE, { mo: 400, sanSang: 500 });
+    const hub = moKenh("hub");
+    await chay(5_000);
+    matMang();
+    MANG.mat = false;
+    await chay(1_100);
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1].readyState).toBe(0);
+    window.dispatchEvent(new Event("online"));
+    await chay(60_000);
+    expect(sockets).toHaveLength(2);
+    expect(hub).toHaveBeenCalledTimes(1);
+  });
+
   it("trình duyệt báo có mạng nhưng vẫn chưa nối được: thư viện vẫn tự thử lại tới khi nối xong", async () => {
     Object.assign(DO_TRE, { mo: 200, sanSang: 500 });
     const hub = moKenh("hub");

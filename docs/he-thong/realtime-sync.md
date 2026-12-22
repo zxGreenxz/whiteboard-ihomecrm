@@ -167,9 +167,11 @@ Thứ tự lúc hiện lại là bắt buộc: lượt làm tươi của kênh h
 của React Query nhập vào request đang chạy. Kênh phải chạy **trước**, nếu không mỗi query tải hai lần.
 
 **Có mạng lại ở tab đang xem** đi cùng đường đợi đó, vì một lần rớt từng làm mỗi danh sách tải ba lần: lượt `online`
-của React Query, lượt bắt kịp huỷ rồi gọi lại, và lượt sau khi kênh nối xong. Listener `online` của `tabNghi` gắn pha
-capture nên chạy trước listener của React Query trên cùng `window`. Màn mở lúc mất mạng (query chưa có dữ liệu) không
-đợi: có mạng là tải ngay, đổi lại màn đó có thể tải thêm một lượt khi kênh nối xong.
+của React Query, lượt bắt kịp huỷ rồi gọi lại, và lượt sau khi kênh nối xong. React Query gắn listener
+`online` trước nên chạy trước (Chrome không ưu tiên listener capture ở `window`), vì vậy `QueryCacheTheoTab` lùi lượt
+của nó một nhịp để kênh đi trước. Màn mở lúc mất mạng (query chưa có dữ liệu) không
+đợi: có mạng là tải ngay, đổi lại màn đó có thể tải thêm một lượt khi kênh nối xong. Query `staleTime: 0` cũng có thể
+tải hai lượt khi các kênh nối xong lệch nhau.
 
 Ngắt kênh chuông ở tab ẩn không làm mất thông báo hệ thống: thông báo ra màn hình khoá đi bằng Web Push + service
 worker ([sw.js](../../public/sw.js)), không qua kênh này; tin đẩy tới cũng làm mới chuông ngay cả ở tab ẩn

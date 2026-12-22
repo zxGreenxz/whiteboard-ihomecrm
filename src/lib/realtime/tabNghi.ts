@@ -24,11 +24,12 @@
 //   Lượt làm tươi của hub huỷ request đang chạy rồi gọi lại (cancelRefetch), còn lượt
 //   focus/online của React Query thì nhập vào request đang chạy. Hub phải đi TRƯỚC,
 //   nếu không mỗi query bị tải hai lần. Listener này gắn ở `document` nên chạy trước
-//   listener ở `window` của React Query. `online` chỉ phát ở `window`, nên listener ở đây
-//   gắn pha capture để vẫn đi trước.
+//   listener ở `window` của React Query. `online` thì cả hai cùng ở `window` và React Query
+//   gắn trước, nên QueryCacheTheoTab lùi lượt của nó một nhịp.
 // =============================================================
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { onlineManager } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
 /** Ẩn liên tục chừng này thì ngắt hẳn realtime. */
@@ -197,9 +198,11 @@ function doiHienThi(): void {
 async function noiLaiNgay(): Promise<void> {
   try {
     const { realtime } = supabase;
-    // Mất mạng lâu thì token đã hết hạn, như lúc thức dậy. Nhịp tự nối vẫn chạy trong lúc đợi.
+    // Mất mạng lâu thì token đã hết hạn, như lúc thức dậy.
     await realtime.setAuth();
     if (tabDangAn() || dangNghi || realtime.isConnected() || realtime.isConnecting()) return;
+    // Hiếm: nhịp tự nối của phoenix đang dọn socket cũ đúng lúc này thì có thể mở hai socket; cái
+    // thừa bị server đóng sau khoảng một phút và kênh tự vào lại.
     const dong = realtime.disconnect();
     dangDong = dangDong.then(() => dong).then(() => undefined, () => undefined);
     await dong;
@@ -211,13 +214,11 @@ async function noiLaiNgay(): Promise<void> {
 }
 
 function coMangLai(): void {
+  // Lượt tải bắt đầu khi React Query còn tưởng mất mạng thì bị treo tới khi mọi lệnh ghi bấm lúc
+  // mất mạng gửi xong. Báo trước để không phụ thuộc listener nào chạy trước.
+  onlineManager.setOnline(true);
   for (const kenh of [...cacKenh]) chayRieng(() => kenh.coMang());
-  if (tabDangAn() || dangNghi) return;
-  for (const kenh of cacKenh) {
-    if (!kenh.dangCho()) continue;
-    void noiLaiNgay();
-    return;
-  }
+  if ([...cacKenh].some((kenh) => kenh.dangCho())) void noiLaiNgay();
 }
 
 function batDauNghe(): void {
@@ -228,10 +229,10 @@ function batDauNghe(): void {
   const doc = document;
   const win = typeof window !== "undefined" && typeof window.addEventListener === "function" ? window : null;
   doc.addEventListener("visibilitychange", doiHienThi);
-  win?.addEventListener("online", coMangLai, true);
+  win?.addEventListener("online", coMangLai);
   goNghe = () => {
     doc.removeEventListener("visibilitychange", doiHienThi);
-    win?.removeEventListener("online", coMangLai, true);
+    win?.removeEventListener("online", coMangLai);
   };
   // Tab mở sẵn ở nền (chuột giữa) chưa từng hiện: tính giờ từ lúc này.
   if (tabDangAn()) henGioNghi();
