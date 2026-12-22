@@ -81,7 +81,7 @@
     {
       "id": "monthly-pnl",
       "kind": "rpc",
-      "description": "Phân tích tài chính: lãi lỗ từng tháng từng toà, dồn tích hoặc tiền mặt (crm_read_monthly_pnl).",
+      "description": "Lãi lỗ từng tháng từng toà, dồn tích hoặc tiền mặt (crm_read_monthly_pnl): cùng RPC với phần kiểm chứng của Báo cáo Lợi Nhuận trên web.",
       "rpc": [
         "fa_monthly_pnl_accrual",
         "fa_monthly_pnl"
@@ -1506,32 +1506,16 @@
     },
     {
       "id": "cashbook-daily-cash-flow",
-      "kind": "rpc",
-      "description": "Sổ quỹ theo ngày: Hermes gọi cùng cashbook_opening_balance + cashflow_by_day như web, giữ lịch sử luân chuyển để đối chiếu số dư.",
-      "rpc": [
-        "cashbook_opening_balance",
-        "cashflow_by_day"
-      ],
-      "web": [
+      "kind": "mirrored",
+      "description": "Sổ quỹ theo ngày (crm_read_report report=cashbook_daily): Hermes gọi cashbook_opening_balance + cashflow_by_day, giữ lịch sử luân chuyển để đối chiếu số dư. Trang web cùng báo cáo đã gỡ 22/12/2026.",
+      "sql": [
         {
-          "path": "src/hooks/useCashBook.ts",
-          "region": "cashbook-daily-cash-flow",
-          "sha256": "6aad17f15a207f28ae9a07090b93b8a78d11b259673b45235901b00bc72aae3e"
+          "function": "public.cashbook_opening_balance",
+          "sha256": "8e690e48c005f8787d16a6259c3528ba49702a6a3e24a8b6c27af92d4cfe4d32"
         },
         {
-          "path": "src/pages/reports/finance/DailyCashbookReport.tsx",
-          "region": "cashbook-daily-cash-flow",
-          "sha256": "286f1cc9f985b9185afa35e64cb043e664bdb43c03d5b78a6c5ff07d66a69bea"
-        }
-      ],
-      "webCalls": [
-        {
-          "path": "src/hooks/useCashBook.ts",
-          "rpc": "cashbook_opening_balance"
-        },
-        {
-          "path": "src/hooks/useCashBook.ts",
-          "rpc": "cashflow_by_day"
+          "function": "public.cashflow_by_day",
+          "sha256": "2b6aae17f6d97248845d99ea65a1076abd53c919dc3d464702d8f30ec45e4012"
         }
       ],
       "hermes": [
@@ -1555,7 +1539,7 @@
           "contains": "crm.cashbook_daily_v1"
         }
       ],
-      "notes": "Dòng tiền năm dùng cashbook_cash_flow_v1 ở mục cash-flow-external-report. Sổ quỹ ngày vẫn giữ bút toán bàn giao, sổ ảo và hoàn tác để đối chiếu số dư."
+      "notes": "Dòng tiền năm dùng cashbook_cash_flow_v1 ở mục cash-flow-external-report. Sổ quỹ ngày vẫn giữ bút toán bàn giao, sổ ảo và hoàn tác để đối chiếu số dư. CRM có thêm cashbook_opening_balance_v2 và cashflow_by_day_v2 nhưng chưa màn web nào dùng; Hermes giữ bản đầu như trang cũ, nên canh thân hai hàm này thay cho canh lời gọi của web."
     },
     {
       "id": "cash-flow-external-report",
@@ -1681,7 +1665,7 @@
     {
       "id": "finance-analysis-rpc",
       "kind": "rpc",
-      "description": "Phân tích tài chính (crm_read_report report=fa_type_breakdown, fa_snapshot_kpis, fa_occupancy_monthly, fa_lease_events, fa_invoice_collection): Hermes gọi cùng các RPC fa_* như useFinancialAnalysis; hạng mục thu/chi chọn fa_type_breakdown_accrual (mặc định dồn tích như FinancialAnalysisReport) hoặc fa_type_breakdown (tiền mặt).",
+      "description": "Phân tích tài chính (crm_read_report report=fa_type_breakdown, fa_snapshot_kpis, fa_occupancy_monthly, fa_lease_events, fa_invoice_collection): Hermes gọi thẳng các RPC fa_*; hạng mục thu/chi chọn fa_type_breakdown_accrual (mặc định dồn tích) hoặc fa_type_breakdown (tiền mặt). Trang web Phân tích tài chính đã gỡ 22/12/2026, web chỉ còn gọi fa_occupancy_monthly ở báo cáo Tỷ lệ lấp đầy.",
       "rpc": [
         "fa_type_breakdown_accrual",
         "fa_type_breakdown",
@@ -1690,42 +1674,10 @@
         "fa_lease_events",
         "fa_invoice_collection"
       ],
-      "web": [
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "region": "finance-analysis-rpc",
-          "sha256": "620e05eff530d6363190035802f390f9f77b1c2e358249b481e7a43b770ad5fc"
-        },
-        {
-          "path": "src/pages/reports/finance/FinancialAnalysisReport.tsx",
-          "region": "finance-analysis-rpc",
-          "sha256": "2dcb1c2108025207492ee9d2bc5d91e228cdbb00e214fd8c0ba6b7dcdf87543b"
-        }
-      ],
       "webCalls": [
         {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "rpc": "fa_type_breakdown_accrual"
-        },
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "rpc": "fa_type_breakdown"
-        },
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "rpc": "fa_snapshot_kpis"
-        },
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
+          "path": "src/hooks/reports/useOccupancyDashboard.ts",
           "rpc": "fa_occupancy_monthly"
-        },
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "rpc": "fa_lease_events"
-        },
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "rpc": "fa_invoice_collection"
         }
       ],
       "hermes": [
@@ -1769,22 +1721,24 @@
           "contains": "crm.fa_invoice_collection"
         }
       ],
-      "notes": "Hạng mục hạn chế (lương, cổ đông…): Hermes chỉ cho khi restricted_view phủ mọi toà, còn fa_type_breakdown của web lộ tổng cho mọi người có reports_finance.analysis (cố ý chặt hơn, không phải lệch). Hermes truyền mảng toà tường minh, web truyền undefined khi không chọn toà (normIds). Cột trả về của 5 RPC được Hermes đọc theo tên; web chỉ bọc lời gọi, không bọc phần ánh xạ cột."
+      "successorGuard": [
+        "fa_type_breakdown_accrual",
+        "fa_type_breakdown",
+        "fa_snapshot_kpis",
+        "fa_lease_events",
+        "fa_invoice_collection"
+      ],
+      "notes": "Hạng mục hạn chế (lương, cổ đông…): Hermes chỉ cho khi restricted_view phủ mọi toà, chặt hơn RPC fa_type_breakdown gốc (cố ý). Hermes truyền mảng toà tường minh. Cột trả về của 5 RPC được Hermes đọc theo tên."
     },
     {
       "id": "finance-top-expenses",
       "kind": "mirrored",
-      "description": "Top 10 khoản chi của Phân tích tài chính (crm_read_report report=top_expenses): Hermes chép bộ lọc ExpenseTab (phiếu EXPENSE, approval_status APPROVED, kqkd_amount > 0, voucher_date trong tháng, đọc dưới RLS) và cách xếp theo số tiền lấy 10.",
+      "description": "Top 10 khoản chi (crm_read_report report=top_expenses): Hermes chép bộ lọc danh sách phiếu của Thu chi (phiếu EXPENSE, approval_status APPROVED, kqkd_amount > 0, voucher_date trong tháng, đọc dưới RLS) và xếp theo số tiền lấy 10. Thẻ Top 10 khoản chi trên web đã gỡ 22/12/2026 cùng trang Phân tích tài chính.",
       "web": [
-        {
-          "path": "src/components/finance-analysis/ExpenseTab.tsx",
-          "region": "finance-top-expenses",
-          "sha256": "538c02b9577bdedf58ecf725d1ffbd3fbf1ab9cbcdb8e0b12509457aada7b040"
-        },
         {
           "path": "src/hooks/income-expenses/queries.ts",
           "region": "finance-top-expenses",
-          "sha256": "2ecf3b2cdb757e57d682c0d193153cc97568fb7bc4638419e040a96958a8e819"
+          "sha256": "5eff752ee02cbcfb355b8ef6fe6f80b5ae649dd286bb49cc76990d59cf6a43c6"
         }
       ],
       "hermes": [
@@ -1811,62 +1765,18 @@
           "contains": "crm.finance_analysis_top_expenses_v1"
         }
       ],
-      "notes": "Cả hai xếp toàn kỳ theo total_amount giảm dần, voucher_date giảm dần, id tăng dần rồi lấy 10. Web giữ RLS của danh sách Thu chi, cho phép phiếu không gắn toà khi không lọc toà và giữ nhãn từ RPC chi tiết. Hermes chỉ nhận toà trong phạm vi kết nối và ẩn thêm phiếu hạn chế của người khác nếu restricted_view không phủ mọi toà trước khi xếp hạng."
+      "notes": "Hermes xếp toàn kỳ theo total_amount giảm dần, voucher_date giảm dần, id tăng dần rồi lấy 10; chỉ nhận toà trong phạm vi kết nối và ẩn thêm phiếu hạn chế của người khác nếu restricted_view không phủ mọi toà trước khi xếp hạng. Danh sách Thu chi trên web giữ RLS và cho phép phiếu không gắn toà khi không lọc toà."
     },
     {
       "id": "business-performance",
       "kind": "rpc",
-      "description": "Hiệu quả kinh doanh (crm_read_report report=bp_pnl, bp_cohort, bp_cash_received, bp_categories): Hermes gọi thẳng 4 RPC business_performance_*_v1 như trang, lấy toà từ business_performance_organizations_v1 (authorized_buildings, restricted_allowed) và chỉ truyền toà được xem phiếu hạn chế; cơ sở ghi nhận ACCRUAL / VOUCHER_DATE (mặc định ACCRUAL như BusinessPerformanceReportPage).",
+      "description": "Hiệu quả kinh doanh (crm_read_report report=bp_pnl, bp_cohort, bp_cash_received, bp_categories): Hermes gọi thẳng 4 RPC business_performance_*_v1, lấy toà từ business_performance_organizations_v1 (authorized_buildings, restricted_allowed) và chỉ truyền toà được xem phiếu hạn chế; cơ sở ghi nhận ACCRUAL / VOUCHER_DATE (mặc định ACCRUAL). Trang web Trung tâm tài chính đã gỡ 22/12/2026.",
       "rpc": [
         "business_performance_organizations_v1",
         "business_performance_pnl_v1",
         "business_performance_invoice_cohort_v1",
         "business_performance_cash_received_v1",
         "business_performance_category_breakdown_v1"
-      ],
-      "web": [
-        {
-          "path": "src/hooks/reports/useBusinessPerformance.ts",
-          "region": "business-performance",
-          "sha256": "b707e36ffbdbbf5de2ed5c497d518d95bef6451a5671f864c2dbace0e2a0f977"
-        },
-        {
-          "path": "src/hooks/reports/useBusinessPerformanceGatedData.ts",
-          "region": "business-performance",
-          "sha256": "71030553beff14ecd2cfb307afb2fa7f503796323ed390f7ed2ae5033b43831c"
-        },
-        {
-          "path": "src/lib/businessPerformance.ts",
-          "region": "business-performance",
-          "sha256": "853c00b18b77fe35db98f266a9ebfa3f6bfb3801f04c5247797783a23af4e61d"
-        },
-        {
-          "path": "src/pages/reports/finance/BusinessPerformanceReportPage.tsx",
-          "region": "business-performance",
-          "sha256": "e4afe56f7cb44f8555e1aab732c9125b188aa9e19110a5caffb51e8379a46f35"
-        }
-      ],
-      "webCalls": [
-        {
-          "path": "src/hooks/reports/useBusinessPerformance.ts",
-          "rpc": "business_performance_organizations_v1"
-        },
-        {
-          "path": "src/hooks/reports/useBusinessPerformance.ts",
-          "rpc": "business_performance_pnl_v1"
-        },
-        {
-          "path": "src/hooks/reports/useBusinessPerformanceGatedData.ts",
-          "rpc": "business_performance_invoice_cohort_v1"
-        },
-        {
-          "path": "src/hooks/reports/useBusinessPerformanceGatedData.ts",
-          "rpc": "business_performance_cash_received_v1"
-        },
-        {
-          "path": "src/hooks/reports/useBusinessPerformanceGatedData.ts",
-          "rpc": "business_performance_category_breakdown_v1"
-        }
       ],
       "hermes": [
         {
@@ -1897,7 +1807,14 @@
           "contains": "crm.business_performance_category_breakdown_v1"
         }
       ],
-      "notes": "Hermes gọi các RPC theo VỊ TRÍ tham số (tổ chức, cơ sở/tháng, ngày, mảng toà) và gửi cả mảng toà một lượt, web chia pnl thành lô PNL_RPC_BUILDING_BATCH_SIZE; category_breakdown Hermes gọi từng toà một; bp_pnl Hermes bỏ toà ảo (is_virtual). RPC \"tất cả hoặc không\" (42501) nên Hermes chỉ gửi toà restricted_allowed ∩ restricted_view của kết nối: không còn toà nào ⇒ 42501 như web, không có toà thật ⇒ no_building_scope. Phần web đọc cột của từng RPC (parse*Row) chưa có marker."
+      "successorGuard": [
+        "business_performance_organizations_v1",
+        "business_performance_pnl_v1",
+        "business_performance_invoice_cohort_v1",
+        "business_performance_cash_received_v1",
+        "business_performance_category_breakdown_v1"
+      ],
+      "notes": "Hermes gọi các RPC theo VỊ TRÍ tham số (tổ chức, cơ sở/tháng, ngày, mảng toà) và gửi cả mảng toà một lượt; category_breakdown gọi từng toà một; bp_pnl bỏ toà ảo (is_virtual). RPC \"tất cả hoặc không\" (42501) nên Hermes chỉ gửi toà restricted_allowed ∩ restricted_view của kết nối: không còn toà nào ⇒ 42501, không có toà thật ⇒ no_building_scope."
     },
     {
       "id": "shareholder-profit",

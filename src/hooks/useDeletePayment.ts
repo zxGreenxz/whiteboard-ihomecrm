@@ -263,7 +263,6 @@ export const useDeletePayment = () => {
         ['first-invoice-details'],
         ['profit-report-invoices'],
         ['contract-deposit-vouchers'],
-        ['cash-book-summary'],
         ['cash-flow-by-day'],
         ['voucher-with-batch'],
         ['voucher-cancellation'],

@@ -55,7 +55,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "dashboard-alerts",
       "recent-activities",
       "dashboard-summary",
-      "business-performance",
       // --- 21/10/2026: màn đọc hoá đơn bằng key riêng, trước đây bỏ sót ---
       "room-detail-invoices", // RT-HUB-3: chi tiết phòng/toà, dialog phòng
       "building-detail-invoices",
@@ -89,7 +88,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "utility-payments", // "Đóng điện nước" — trạng thái đã đóng
       "utility-accounts",
       "accounts-with-balance", // số dư sổ quỹ
-      "cash-book-summary",
       "cash-flow-by-day",
       "handover-vouchers", // bàn giao tiền
       "invoice-collectors", // quy công thu
@@ -126,7 +124,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       // trong modal vừa mở. Prefill trả object mới ⇒ form reset sạch, và nếu cú
       // refetch đó lỗi thì modal kẹt luôn ở "Đang tải thông tin hợp đồng...".
       // Prefill là ẢNH CHỤP hợp đồng vừa tạo, không phải dữ liệu cần live.
-      "business-performance",
       // --- Đợt 2→6: màn đọc phiếu bằng key riêng, trước đây bỏ sót ---
       "settlement-report",
       "financial-analysis",
@@ -220,7 +217,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "profit-post-lock",
       ...voucherDetailPrefixes,
       "accounts-with-balance",
-      "cash-book-summary",
       "financial-analysis",
       ...detailVoucherPrefixes, // RT-HUB-5: sửa hạng mục đổi tổng phiếu
     ]),
@@ -235,7 +231,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "cashbook-closings",
       "cashbook-closing-blockers",
       "cashbook-balance-as-of",
-      "cash-book-summary",
     ]),
   },
   // cash_handovers: phiên bàn giao đổi trạng thái là hai bên phải thấy ngay.

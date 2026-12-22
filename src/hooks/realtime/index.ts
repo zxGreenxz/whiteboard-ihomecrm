@@ -1,10 +1,10 @@
 import { REALTIME_SYNC_TABLES, type SyncTable } from "@/lib/realtime/syncTables";
-import type { BusinessPerformanceInvalidationRule, SyncEntry } from "./types";
+import type { SyncEntry } from "./types";
 import { CONTRACT_SYNC_ENTRIES } from "./contracts";
 import { FINANCE_SYNC_ENTRIES } from "./finance";
 import { OPERATIONS_SYNC_ENTRIES } from "./operations";
 
-export type { BusinessPerformanceInvalidationRule, BusinessPerformanceSubtype, SyncEntry } from "./types";
+export type { SyncEntry } from "./types";
 
 /**
  * Gom descriptor của mọi miền.
@@ -90,49 +90,3 @@ export function duplicatedTables(): string[] {
   for (const e of SYNC_ENTRIES) dem.set(e.table, (dem.get(e.table) ?? 0) + 1);
   return [...dem.entries()].filter(([, n]) => n > 1).map(([t]) => t);
 }
-
-const BUSINESS_PERFORMANCE_OCCUPANCY_RULES = [
-  { subtype: "snapshot" },
-  { subtype: "occupancy-snapshot" },
-  { subtype: "upcoming-vacancy" },
-  { subtype: "occupancy-trend-12m" },
-] as const satisfies readonly BusinessPerformanceInvalidationRule[];
-
-/**
- * Luật invalidate riêng cho nhóm key ["business-performance", …].
- *
- * Giữ Ở ĐÂY chứ không rải theo miền: một thay đổi ở `buildings` phải đánh vào
- * `pnl` lẫn `organizations` lẫn cả bốn luật occupancy, tức luật này vốn CẮT NGANG
- * các miền. Rải nó ra sẽ buộc mỗi miền biết về nhóm key của miền khác.
- */
-export const BUSINESS_PERFORMANCE_INVALIDATION_RULES = {
-  // 21/10/2026 (RT-HUB-11): thêm bốn subtype của useBusinessPerformanceGatedData
-  // — trên cùng một trang, ô pnl/snapshot đã nhảy số còn hoà vốn, nhóm tuổi hoá
-  // đơn, tiền đã thu, cơ cấu chi vẫn giữ số cũ tới hết staleTime.
-  invoices: [
-    { subtype: "pnl", basis: "ACCRUAL" },
-    { subtype: "snapshot" },
-    { subtype: "break-even" },
-    { subtype: "invoice-cohort" },
-    { subtype: "cash-received" },
-  ],
-  income_expenses: [
-    { subtype: "pnl" },
-    { subtype: "break-even" },
-    { subtype: "category-breakdown" },
-  ],
-  // payments.reversed_at đổi tiền đã thu và tuổi nợ, không đổi hoá đơn gốc.
-  payments: [
-    { subtype: "cash-received" },
-    { subtype: "invoice-cohort" },
-  ],
-  contracts: BUSINESS_PERFORMANCE_OCCUPANCY_RULES,
-  rooms: BUSINESS_PERFORMANCE_OCCUPANCY_RULES,
-  buildings: [
-    { subtype: "organizations" },
-    { subtype: "pnl" },
-    ...BUSINESS_PERFORMANCE_OCCUPANCY_RULES,
-  ],
-} as const satisfies Partial<
-  Record<SyncTable, readonly BusinessPerformanceInvalidationRule[]>
->;

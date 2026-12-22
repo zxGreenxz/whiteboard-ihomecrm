@@ -68,8 +68,6 @@ const FORFEIT_INVALIDATION_KEYS = [
   "dashboard-alerts",
   "recent-activities",
   "deposit-dashboard",
-  "cash-book",
-  "cash-book-summary",
   "cash-flow-by-day",
   "settlement-report",
   "financial-analysis",

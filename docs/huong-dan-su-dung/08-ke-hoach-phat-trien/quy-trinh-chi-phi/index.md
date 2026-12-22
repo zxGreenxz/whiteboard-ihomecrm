@@ -600,7 +600,6 @@ Không tự chuyển toàn bộ danh sách “được phép sử dụng” cũ 
 
 - [Thu chi — tạo và quản lý phiếu](/03-quan-ly-van-hanh/thu-chi/)
 - [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/)
-- [Phân tích tài chính](/04-bao-cao/phan-tich-tai-chinh/)
 - [Quy trình chốt tháng tài chính](/01-bat-dau/quy-trinh-chot-thang/)
 - [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/)
 - [Ví cá nhân (ghi nhanh: gõ, nói, chụp bill)](/03-quan-ly-van-hanh/vi-ca-nhan/)

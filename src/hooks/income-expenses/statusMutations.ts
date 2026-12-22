@@ -110,8 +110,6 @@ const TERMINATION_FORFEIT_QUERY_KEYS = [
   ["dashboard-alerts"],
   ["recent-activities"],
   ["deposit-dashboard"],
-  ["cash-book"],
-  ["cash-book-summary"],
   ["cash-flow-by-day"],
   ["settlement-report"],
   ["financial-analysis"],

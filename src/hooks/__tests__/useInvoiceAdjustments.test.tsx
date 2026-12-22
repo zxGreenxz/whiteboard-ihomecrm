@@ -18,7 +18,7 @@ it('invalidates the adjusted invoice and the aggregates the realtime hub does no
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity }, mutations: { retry: false } } });
   const aggregates = ['excess-amount', 'invoice-rounding-report', 'invoice-payments-summary', 'collection-cycle'];
   // Descriptor `invoices` của hub phủ sẵn — mutation không đánh lại nữa.
-  const hubPhu = ['invoices', 'invoices-legacy', 'invoice-statistics', 'invoice-totals-by-ids', 'first-invoice-details', 'profit-report-invoices', 'business-performance', 'unpaid-invoices'];
+  const hubPhu = ['invoices', 'invoices-legacy', 'invoice-statistics', 'invoice-totals-by-ids', 'first-invoice-details', 'profit-report-invoices', 'unpaid-invoices'];
   aggregates.forEach(key => client.setQueryData([key, 'context'], { old: true }));
   hubPhu.forEach(key => client.setQueryData([key, 'context'], { old: true }));
   client.setQueryData(['invoice', 'inv'], { old: true });

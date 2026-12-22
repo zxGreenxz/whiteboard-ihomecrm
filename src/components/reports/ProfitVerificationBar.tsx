@@ -396,7 +396,7 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
                       )
                       .join(", ")}
               {buildingDiffs && buildingDiffs.length > 8 && ` … và ${buildingDiffs.length - 8} toà khác`}
-              {" "}— mở Phân tích tài chính để đối chiếu chi tiết.
+              {" "}— mở Thu chi để đối chiếu từng phiếu.
             </div>
           )}
           <div className="text-[12px]">

@@ -62,7 +62,7 @@ import { fetchAdjustmentBuild, type AdjustmentBuildInvoker } from '@/lib/invoice
 // hub realtime nhận event `invoices` và đánh lượt THỨ HAI trên gần đúng tập ấy
 // (descriptor src/hooks/realtime/finance.ts phủ invoices, invoices-legacy,
 // invoice, invoice-statistics, invoice-totals-by-ids, first-invoice-details,
-// profit-report-invoices, unpaid-invoices, business-performance) rồi prefetch lại
+// profit-report-invoices, unpaid-invoices) rồi prefetch lại
 // cả domain hoá đơn. Giữ lại ở đây đúng bốn TỔNG HỢP mà hub không khai — phần
 // còn lại để hub lo, và markLocalWrite bên dưới ép lượt đó gộp về một.
 //

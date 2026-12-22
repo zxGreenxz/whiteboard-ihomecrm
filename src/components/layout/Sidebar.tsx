@@ -19,7 +19,6 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { useIsSuperAdmin } from '@/hooks/useIsAdmin';
 import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
 import { canShowSurface } from '@/lib/superAdminSurface';
-import { useBusinessPerformanceOrganizations } from '@/hooks/reports/useBusinessPerformance';
 import { canUse } from '@/lib/permissionPages';
 import type { ActionKey } from '@/lib/permissions';
 import { navFieldsFor } from '@/app/capabilities/surfaceAdapters';
@@ -58,7 +57,6 @@ import {
   History,
   Smartphone,
   Wallet,
-  Book,
   TrendingUp,
   PieChart,
   Calendar,
@@ -95,8 +93,6 @@ interface NavItem {
   /** Action cần — mặc định "view". */
   action?: ActionKey;
   superAdminOnly?: boolean;
-  /** Business Performance chỉ hiện sau khi roster tổ chức tải thành công và không rỗng. */
-  requiresBusinessPerformanceOrganization?: boolean;
   /** Chỉ hiện cho chủ công ty hoặc super admin (cờ hiển thị — RPC của trang mới là hàng rào). */
   requiresCompanyOwnerOrSuperAdmin?: boolean;
   /**
@@ -211,9 +207,6 @@ export const navigationGroups: NavGroup[] = [
         items: [
           // Mỗi báo cáo gate theo action riêng của module reports_finance —
           // khớp đúng RequirePermission của route tương ứng trong App.tsx.
-          { title: 'Trung tâm tài chính', href: '/reports/finance/business-performance', icon: BarChart3, requiresBusinessPerformanceOrganization: true },
-          { title: 'Phân tích tài chính', href: '/reports/finance/analysis', icon: BarChart3, module: 'reports_finance', action: 'analysis' },
-          { title: 'Tài khoản theo ngày', href: '/reports/finance/daily-cashbook', icon: Book, module: 'reports_finance', action: 'daily_cashbook' },
           { title: 'Dòng tiền', href: '/reports/finance/cash-flow', icon: TrendingUp, module: 'reports_finance', action: 'cash_flow' },
           { title: 'Báo cáo Lợi Nhuận', href: '/reports/finance/profit-distribution', icon: PieChart, module: 'reports_finance', action: 'profit_distribution' },
           // Chủ xem việc từng quản lý: cờ hiển thị; hàm staff_day_* mới là hàng rào.
@@ -264,11 +257,6 @@ export const navigationGroups: NavGroup[] = [
     ],
   },
 ];
-
-const businessReportSections = navigationGroups.flatMap(group =>
-  group.items.filter((entry): entry is NavSection =>
-    'items' in entry && entry.items.some(item => item.requiresBusinessPerformanceOrganization))
-);
 
 interface SidebarProps {
   className?: string;
@@ -342,7 +330,7 @@ const Sidebar = ({
 
   // Mục chỉ hiện khi có quyền XEM tương ứng (đúng quyền route guard kiểm).
   // Mục không khai báo `module` (Bảng tin, trang cá nhân) luôn hiện.
-  const canShowWithoutRoster = (item: NavItem) => {
+  const canShow = (item: NavItem) => {
     if (item.requiresCompanyOwnerOrSuperAdmin) {
       return superAdmin.data === true || companyOwner.data === true;
     }
@@ -365,17 +353,6 @@ const Sidebar = ({
     });
     return active;
   });
-
-  // Đã có lối vào nhóm thì đợi người dùng mở nhóm mới tra danh sách công ty.
-  // Nếu đây có thể là mục duy nhất, phải tra ngay để không ẩn mất cả nhóm.
-  const needRoster = !permsLoading && businessReportSections.some(section => {
-    if (!collapsed && openSections.includes(section.title)) return true;
-    return !section.items.some(item => !item.requiresBusinessPerformanceOrganization && canShowWithoutRoster(item));
-  });
-  const roster = useBusinessPerformanceOrganizations(needRoster, { poll: false });
-  const canShow = (item: NavItem) => item.requiresBusinessPerformanceOrganization
-    ? roster.isSuccess && roster.data.length > 0
-    : canShowWithoutRoster(item);
 
   // Lọc cây điều hướng theo quyền: ẩn mục thiếu quyền, ẩn luôn section/nhóm
   // rỗng (không còn mục con nào để hiện).
