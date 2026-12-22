@@ -143,6 +143,17 @@ describe("lớp gọi RPC", () => {
     mocks.rpc.mockResolvedValue({ data: { status: "REVOKED" }, error: null });
     await expect(revokeCameraShare(SHARE)).resolves.toEqual({ status: "REVOKED" });
   });
+  it("khách: vé không nói đúng hay sai, kết quả đọc ở bước đổi vé", async () => {
+    const ticket = { data: { status: "TICKET", session: SESSION, attempts_left: 2 }, error: null };
+    mocks.rpc.mockReset().mockResolvedValueOnce(ticket).mockResolvedValueOnce({ data: tenantShare, error: null });
+    await expect(loginCameraShare("ABCD2345", PASSWORD)).resolves.toMatchObject({ status: "OK", session: SESSION, share: { share_id: tenantShare.share_id } });
+    expect(mocks.rpc.mock.calls[1]).toEqual(["camera_share_authorize_v1", { p_token: SESSION }]);
+    mocks.rpc.mockResolvedValueOnce(ticket).mockResolvedValueOnce({ data: null, error: null });
+    await expect(loginCameraShare("ABCD2345", PASSWORD)).resolves.toEqual({ status: "INVALID", attempts_left: 2 });
+    // mất mạng ở bước hai: chưa biết đúng sai, không được báo là mật khẩu sai
+    mocks.rpc.mockResolvedValueOnce(ticket).mockResolvedValueOnce({ data: null, error: { code: "", message: "TypeError: Failed to fetch" } });
+    await expect(loginCameraShare("ABCD2345", PASSWORD)).rejects.toMatchObject({ kind: "network" });
+  });
   it("khách: chuẩn hoá trước khi gửi; quyền bị từ chối báo trang tạm ngưng chứ không nói về tòa nhà", async () => {
     mocks.rpc.mockResolvedValue({ data: { status: "INVALID", attempts_left: 4 }, error: null });
     await loginCameraShare("abcd-2345", ` ${PASSWORD.toUpperCase()} `);
