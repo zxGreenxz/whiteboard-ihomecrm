@@ -9,9 +9,8 @@ import { usePersistedState } from "@/hooks/usePersistedState";
 import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
 import { useProfitCashReport } from "@/hooks/useProfitCashReport";
 import { useAccrualMonthReport } from "@/hooks/useAccrualReport";
-import {
-  useInvoice, useInvoiceTotalsByIds, useFirstInvoiceDetails, useInvoiceRentPeriods,
-} from "@/hooks/useInvoices";
+import { useInvoice } from "@/hooks/useInvoices";
+import { useProfitReportInvoices } from "@/hooks/useProfitReportInvoices";
 import { useUiPrefBool, useSetUiPreference } from "@/hooks/useUiPreferences";
 import { useHiddenInReportTypes, useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
 import { useVacantRoomNotes } from "@/hooks/useReports";
@@ -465,9 +464,12 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     () => Array.from(new Set(incomeRows.filter((r) => r.invoiceId).map((r) => r.invoiceId!))),
     [incomeRows],
   );
-  const { data: invoiceTotals } = useInvoiceTotalsByIds(invoiceIds);
-  const { data: firstInvoiceDetails } = useFirstInvoiceDetails(invoiceIds);
-  const { data: rentPeriods } = useInvoiceRentPeriods(invoiceIds);
+  const { data: reportInvoices } = useProfitReportInvoices(
+    accrualMode ? { organizationId: scopeReady ? selectedOrganizationId : null, month: ymStr } : { invoiceIds },
+  );
+  const invoiceTotals = reportInvoices?.totals;
+  const firstInvoiceDetails = reportInvoices?.firstDetails;
+  const rentPeriods = reportInvoices?.rentPeriods;
 
   // Tách tiền phòng / điện / nước / PDV của khoản thu theo hoá đơn (chủ chốt 25/10/2026 — như desktop và
   // Quyết toán vận hành; server chia và xét phiếu nào được tách). Không gửi dòng thanh lý / bỏ cọc, dòng gồm
@@ -564,7 +566,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
 
   // Bộ dò dùng chung (đồng bộ desktop): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm
   // vi + phiếu chờ duyệt quá 30 ngày; chỉ chế độ phân bổ theo kỳ; toà vận hành cho chủ nhà bỏ tiền nhà.
-  const checkFees = scopeReady && accrualMode;
+  const checkFees = !loading && accrualMode;
   const { data: feeRates, isError: feeRatesError } = useFeeConfigMatrix(undefined, { enabled: checkFees });
   const checkMonth = checkFees ? `${ymStr}-01` : null;
   const { data: landlordRows, isError: landlordError } = useLandlordIhomeProfit(checkMonth, checkMonth);
@@ -979,7 +981,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
               entries: postLock.entries, count: postLock.count, income: postLock.income,
               expense: postLock.expense, isError: postLock.isError,
             }}
-            commissionScope={{ organizationId: selectedOrganizationId, buildingIds: scopeIds, month: ymStr, enabled: scopeReady }}
+            commissionScope={{ organizationId: selectedOrganizationId, buildingIds: scopeIds, month: ymStr, enabled: !loading }}
             pending={pendingInfo}
             verifyIssue={hasVerifyIssue}
             onOpenVerify={() => setVerifyOpen(true)}
@@ -996,9 +998,8 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
                 kiểm chứng quét cả org khác (V2-PRE-1, đồng bộ desktop). */}
             <ProfitVerificationBar
             ym={ymStr}
-            startDate={startDate}
-            endDate={endDate}
             buildingIds={scopeIds}
+            ready={!loading}
             monthLabel={monthLabel}
             accrualMode={accrualMode}
             pnlOnly={pnlOnly}

@@ -48,7 +48,8 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "invoice-statistics",
       "invoice-totals-by-ids",
       "first-invoice-details",
-      "invoice-rent-periods",
+      "profit-report-invoices", // cột Thu Báo cáo LN: tên, còn thiếu, kỳ tiền phòng
+      "profit-verification", // thanh kiểm chứng: đã thu của hoá đơn kỳ
       "invoice-collectors", // quy công thu (đọc invoices + income_expenses)
       "unpaid-invoices",
       "dashboard-alerts",
@@ -130,6 +131,9 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "settlement-report",
       "financial-analysis",
       "monthly-building-profit",
+      // 23/12/2026: tổng của Báo cáo LN (income-expenses) làm mới mà hai khoá này giữ số cũ thì thanh kiểm chứng báo lệch oan.
+      "profit-verification",
+      "profit-post-lock",
       "income-expense-batches",
       "voucher-cancellation",
       "voucher-change-log",
@@ -212,6 +216,8 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "company-wallets",
       "income-expenses",
       "income-expense-batches",
+      "profit-verification",
+      "profit-post-lock",
       ...voucherDetailPrefixes,
       "accounts-with-balance",
       "cash-book-summary",

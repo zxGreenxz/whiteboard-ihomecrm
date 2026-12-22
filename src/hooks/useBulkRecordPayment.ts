@@ -317,6 +317,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
       queryClient.invalidateQueries({ queryKey: ['invoice-collectors'] });
       queryClient.invalidateQueries({ queryKey: ['handover-vouchers'] });
       queryClient.invalidateQueries({ queryKey: ['first-invoice-details'] });
+      queryClient.invalidateQueries({ queryKey: ['profit-report-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-payments-summary'] });
       queryClient.invalidateQueries({ queryKey: ['contract-deposit-vouchers'] });
     },

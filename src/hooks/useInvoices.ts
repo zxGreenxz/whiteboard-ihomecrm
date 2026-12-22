@@ -36,9 +36,9 @@ import {
   getInvoiceEditMode,
   canCancelInvoice,
   roundInvoiceTotal,
-  isFirstMonthInvoice,
 } from '@/lib/invoiceUtils';
 import { invoiceListRpcArgs, invoiceStatisticsRpcArgs, readInvoiceListPayload } from '@/lib/invoiceReadArgs';
+import { firstInvoiceDetailOf, type FirstInvoiceDetail, type FirstInvoiceRow } from '@/lib/invoiceReportRows';
 import { markLocalWrite } from '@/hooks/useRealtimeDataSync';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { withOrg, withOrgAll } from '@/lib/orgPayload';
@@ -62,7 +62,7 @@ import { fetchAdjustmentBuild, type AdjustmentBuildInvoker } from '@/lib/invoice
 // hub realtime nhận event `invoices` và đánh lượt THỨ HAI trên gần đúng tập ấy
 // (descriptor src/hooks/realtime/finance.ts phủ invoices, invoices-legacy,
 // invoice, invoice-statistics, invoice-totals-by-ids, first-invoice-details,
-// invoice-rent-periods, unpaid-invoices, business-performance) rồi prefetch lại
+// profit-report-invoices, unpaid-invoices, business-performance) rồi prefetch lại
 // cả domain hoá đơn. Giữ lại ở đây đúng bốn TỔNG HỢP mà hub không khai — phần
 // còn lại để hub lo, và markLocalWrite bên dưới ép lượt đó gộp về một.
 //
@@ -274,7 +274,7 @@ export const useInvoice = (invoiceId?: string) => {
 
 // useInvoiceTotalsByIds — tổng/đã trả/còn lại + tên của nhiều hoá đơn theo id: nay ở module riêng
 // (trang Thu chi dùng mà không kéo cả file này). Giữ đường import cũ cho nơi đang dùng.
-export { useInvoiceTotalsByIds, type InvoiceTotalLite } from '@/hooks/useInvoiceTotalsByIds';
+export { useInvoiceTotalsByIds } from '@/hooks/useInvoiceTotalsByIds';
 
 // =============================================
 // useFirstInvoiceDetails — chi tiết "hoá đơn tháng đầu" (HĐ tự sinh khi ký HĐ).
@@ -288,36 +288,6 @@ export { useInvoiceTotalsByIds, type InvoiceTotalLite } from '@/hooks/useInvoice
 // Dùng cho trang Phân bổ lợi nhuận + dialog "Các lần thanh toán".
 // Invoice KHÔNG phải tháng đầu sẽ không có trong map.
 // =============================================
-
-export interface FirstInvoiceDetail {
-  invoiceId: string;
-  contractId: string | null;
-  rentFrom: string | null;
-  rentTo: string | null;
-  // Tiền phòng + dịch vụ = total hoá đơn TRỪ phần cọc gộp trong hoá đơn (item
-  // OTHER "Tiền cọc" — thiết kế hiện hành GỘP cọc còn thiếu vào HĐ tháng đầu).
-  // Quy ước PHÒNG-TRƯỚC (khớp allocateDepositPortion): tiền thu phủ phần
-  // phòng/DV trước, cọc sau cùng.
-  rentServicePaid: number;
-  rentServiceTotal: number;
-  invoicePaid: number;
-  invoiceTotal: number;
-  depositPaid: number;
-  depositTotal: number;
-  // Phần cọc nằm NGAY TRONG hoá đơn này (item OTHER "Tiền cọc"); 0 với HĐ mới.
-  depositInInvoice: number;
-}
-
-// Item cọc bị nhồi vào hoá đơn (HĐ cũ): luôn là type OTHER mô tả "Tiền cọc".
-function depositAmountInInvoice(items: any[]): number {
-  return (items ?? []).reduce((sum, it) => {
-    if (it?.type !== 'OTHER') return sum;
-    const raw = String(it?.description ?? '').toLowerCase();
-    const norm = raw.normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const isCoc = raw.includes('cọc') || raw.includes('cược') || norm.includes('coc');
-    return isCoc ? sum + financialReadNumber(it.amount) : sum;
-  }, 0);
-}
 
 export const useFirstInvoiceDetails = (ids: string[]) => {
   const sortedIds = Array.from(new Set(ids.filter(Boolean))).sort();
@@ -340,105 +310,9 @@ export const useFirstInvoiceDetails = (ids: string[]) => {
           .in('id', slice)
           .is('deleted_at', null);
         if (error) throw error;
-        for (const inv of financialReadRows(data as any[] | null)) {
-          const items = financialReadRows(inv.invoice_items as any[] | null);
-          // Item RENT có from_date sớm nhất là dòng tiền phòng tháng đầu.
-          const rent =
-            items
-              .filter((it) => it.type === 'RENT' && it.from_date)
-              .sort((a, b) =>
-                String(a.from_date).localeCompare(String(b.from_date)),
-              )[0] ??
-            items.find((it) => it.type === 'RENT') ??
-            null;
-          const contract = inv.contract ?? null;
-          // Nhận diện dùng CHUNG với tên hoá đơn "TIỀN PHÒNG THÁNG ĐẦU TIÊN"
-          // (isFirstMonthInvoice): notes "tháng đầu"/"đầu tiên" HOẶC kỳ RENT
-          // bắt đầu đúng contracts.start_billing_date.
-          if (!isFirstMonthInvoice(inv)) continue;
-          const invoiceTotal = financialReadNumber(inv.total_amount);
-          const invoicePaid = financialReadNumber(inv.paid_amount);
-          // Bỏ phần cọc gộp trong HĐ → còn tiền phòng + dịch vụ (đã trừ giảm
-          // trừ). Quy ước PHÒNG-TRƯỚC: tiền thu phủ phần phòng/dịch vụ TRƯỚC,
-          // cọc sau — KHỚP với phân bổ hạng mục lúc thu (allocateDepositPortion).
-          const depositInInvoice = depositAmountInInvoice(items);
-          const rentServiceTotal = Math.max(0, invoiceTotal - depositInInvoice);
-          const rentServicePaid = Math.max(0, Math.min(invoicePaid, rentServiceTotal));
-          map.set(inv.id, {
-            invoiceId: inv.id,
-            contractId: contract?.id ?? null,
-            rentFrom: rent?.from_date ?? null,
-            rentTo: rent?.to_date ?? null,
-            rentServicePaid,
-            rentServiceTotal,
-            invoicePaid,
-            invoiceTotal,
-            depositPaid: contract ? financialReadNumber(contract.deposit_paid) : 0,
-            depositTotal: contract ? financialReadNumber(contract.total_deposit) : 0,
-            depositInInvoice,
-          });
-        }
-      }
-      return map;
-    },
-  });
-};
-
-// =============================================
-// useInvoiceRentPeriods — kỳ tiền phòng (from→to) của hạng mục RENT bị PRORATE
-// (hoá đơn KHÔNG đủ ngày: khách vào/rời giữa tháng). Hệ chỉ set from_date/to_date
-// cho item khi prorate → có dòng RENT kèm from_date+to_date ⇒ hoá đơn không đủ
-// ngày. Dùng tô màu + ghi chú kỳ ở cột Thu (Phân bổ lợi nhuận) cho MỌI hoá đơn
-// (không chỉ HĐ tháng đầu như useFirstInvoiceDetails).
-// =============================================
-
-export interface InvoiceRentPeriod {
-  invoiceId: string;
-  rentFrom: string;
-  rentTo: string;
-}
-
-export const useInvoiceRentPeriods = (ids: string[]) => {
-  const sortedIds = Array.from(new Set(ids.filter(Boolean))).sort();
-  return useQuery({
-    queryKey: ['invoice-rent-periods', sortedIds],
-    enabled: sortedIds.length > 0,
-    queryFn: async (): Promise<Map<string, InvoiceRentPeriod>> => {
-      const map = new Map<string, InvoiceRentPeriod>();
-      const CHUNK = 200;
-      for (let i = 0; i < sortedIds.length; i += CHUNK) {
-        const slice = sortedIds.slice(i, i + CHUNK);
-        const { data, error } = await supabase
-          .from('invoices')
-          .select('id, billing_month, invoice_items (type, from_date, to_date)')
-          .in('id', slice)
-          .is('deleted_at', null);
-        if (error) throw error;
-        for (const inv of financialReadRows<any>(data)) {
-          const rent = financialReadRows<any>(inv.invoice_items)
-            .filter((it) => it.type === 'RENT' && it.from_date && it.to_date)
-            .sort((a, b) => String(a.from_date).localeCompare(String(b.from_date)))[0];
-          if (!rent) continue;
-          // Chỉ tính "không đủ ngày" khi kỳ tiền phòng KHÔNG phủ trọn tháng hoá đơn
-          // (loại trường hợp HĐ đủ tháng vẫn lỡ set from/to = 1→cuối tháng).
-          const bm: string | null = inv.billing_month ?? null;
-          let partial = true;
-          if (bm && /^\d{4}-\d{2}$/.test(bm)) {
-            const [y, m] = bm.split('-').map(Number);
-            const monthStart = `${bm}-01`;
-            const lastDay = new Date(y, m, 0).getDate();
-            const monthEnd = `${bm}-${String(lastDay).padStart(2, '0')}`;
-            const from = String(rent.from_date).slice(0, 10);
-            const to = String(rent.to_date).slice(0, 10);
-            partial = from > monthStart || to < monthEnd;
-          }
-          if (partial) {
-            map.set(inv.id, {
-              invoiceId: inv.id,
-              rentFrom: rent.from_date,
-              rentTo: rent.to_date,
-            });
-          }
+        for (const inv of financialReadRows(data as unknown as FirstInvoiceRow[] | null)) {
+          const detail = firstInvoiceDetailOf(inv);
+          if (detail) map.set(inv.id, detail);
         }
       }
       return map;

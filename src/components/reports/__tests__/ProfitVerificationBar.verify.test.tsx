@@ -46,8 +46,6 @@ const baseData: ProfitVerificationData = {
 
 const baseProps = {
   ym: "2026-09",
-  startDate: "2026-09-01",
-  endDate: "2026-09-30",
   monthLabel: "9",
   accrualMode: true,
   pnlOnly: true,

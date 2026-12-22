@@ -98,6 +98,7 @@ const TERMINATION_FORFEIT_QUERY_KEYS = [
   ["invoice-statistics"],
   ["invoice-totals-by-ids"],
   ["first-invoice-details"],
+  ["profit-report-invoices"],
   ["invoice-collectors"],
   ["unpaid-invoices"],
   ["ie-related-invoice"],

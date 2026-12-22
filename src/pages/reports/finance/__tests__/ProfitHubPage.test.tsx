@@ -35,6 +35,7 @@ const harness = vi.hoisted(() => ({
   shareholderHook: vi.fn(),
   managerHook: vi.fn(),
   profitCloseHook: vi.fn(),
+  buildingsHook: vi.fn(),
   reportRender: vi.fn(),
   overviewRender: vi.fn(),
   shareholderRender: vi.fn(),
@@ -62,6 +63,10 @@ vi.mock("@/hooks/useShareholders", () => ({
 
 vi.mock("@/hooks/useProfitManagers", () => ({
   useMyProfitManager: () => harness.managerHook(),
+}));
+
+vi.mock("@/hooks/useBuildings", () => ({
+  useBuildings: (options: unknown) => harness.buildingsHook(options),
 }));
 
 vi.mock("@/hooks/useShareholderProfit", () => ({
@@ -219,6 +224,7 @@ describe("ProfitHubPage legacy permission behavior", () => {
     expect(html).not.toContain('data-tab="report"');
     expect(html).not.toContain('data-tab="forecast"');
     expect(html).not.toContain('data-probe="report"');
+    expect(harness.buildingsHook).toHaveBeenLastCalledWith({ includeVirtual: true, enabled: false });
     expect(html).toContain('data-tab="my-overview"');
     expect(html).toContain('data-probe="shareholder-self"');
     expect(html).not.toContain('data-tab="my-advance"');
@@ -243,6 +249,8 @@ describe("ProfitHubPage legacy permission behavior", () => {
     const html = renderPage();
 
     expect(html).toContain('data-tab="report"');
+    // Có tab báo cáo thì xin danh sách toà ngay; thiếu quyền (ca trên) thì không thêm lệnh nào.
+    expect(harness.buildingsHook).toHaveBeenLastCalledWith({ includeVirtual: true, enabled: true });
     expect(html).toContain('data-tab="my-overview"');
     // Có tab tự xem ⇒ nút tạm ứng nằm trong đó, không thêm tab "Tạm ứng LN".
     expect(html).not.toContain('data-tab="my-advance"');

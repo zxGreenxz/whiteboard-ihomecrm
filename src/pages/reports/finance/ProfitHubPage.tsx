@@ -10,6 +10,7 @@ import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import { useMyShareholder } from "@/hooks/useShareholders";
 import { useMyProfitManager } from "@/hooks/useProfitManagers";
+import { useBuildings } from "@/hooks/useBuildings";
 import ProfitDistributionContent from "@/pages/reports/finance/ProfitDistributionReport";
 import ProfitHubMobile, { ProfitMobileBoot } from "@/pages/reports/finance/ProfitHubMobile";
 import { usePhoneViewport } from "@/hooks/use-mobile";
@@ -65,6 +66,9 @@ export default function ProfitHubPage() {
   const canViewBuildingTotals = canUse(perms, "shareholder_profit", "view_building_totals");
   const needsManagerScope = Boolean(canReport && canViewBuildingTotals && canManageShareholders && !me && !perms?.__superadmin);
   const forecastManagerScope = useForecastManagerScope(needsManagerScope);
+  // Tab báo cáo phải có danh sách toà mới hỏi được số ⇒ xin danh sách NGAY khi biết người xem có tab, song song với phần hồ sơ
+  // còn lại, thay vì chờ dựng xong tab. Cùng khoá cache nên tab không hỏi lại.
+  useBuildings({ includeVirtual: true, enabled: canReport && canViewBuildingTotals });
   const canViewPercent = canUse(perms, "shareholder_profit", "view_percent");
   const canAdvanceOwn = canUse(perms, "shareholder_profit", "advance_own_cashbook");
 

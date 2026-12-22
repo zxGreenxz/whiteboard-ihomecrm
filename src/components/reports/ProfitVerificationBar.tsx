@@ -37,8 +37,6 @@ const fmt = (n: number) => Math.round(n).toLocaleString("vi-VN") + " đ";
 
 export interface ProfitVerificationBarProps {
   ym: string; // 'YYYY-MM'
-  startDate: string;
-  endDate: string;
   buildingIds?: string[];
   monthLabel: string;
   accrualMode: boolean;
@@ -73,6 +71,8 @@ export interface ProfitVerificationBarProps {
   /** Trang còn đang tải số (tổng / dòng) — đang tải thì thanh ở trạng thái LOADING, không so số
    *  0 của trang với engine rồi báo LỆCH oan. */
   pageLoading?: boolean;
+  /** Phạm vi toà đã chốt chưa. Chưa chốt thì KHÔNG hỏi máy chủ: hỏi với phạm vi tạm chỉ tốn thêm một lượt. */
+  ready?: boolean;
   /** F06 (22/10/2026): khoản PHÁT SINH SAU CHỐT của tháng đã chốt — trang không cộng nhưng
    *  engine (fa_*) vẫn tính ⇒ trừ đúng phần này phía engine trước khi so, kẻo báo LỆCH giả.
    *  Trang tự đẩy cảnh báo của nó vào `extraWarnings`. */
@@ -87,20 +87,20 @@ export interface ProfitVerificationBarProps {
 
 export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
   const {
-    ym, startDate, endDate, buildingIds, monthLabel,
+    ym, buildingIds, monthLabel,
     accrualMode, pnlOnly,
     totalIncome, totalExpense, shownIncomeSum, shownExpenseSum,
     hiddenCount, hiddenIncomeSum, hiddenExpenseSum, capWarning,
     pendingCount = 0, pendingIncome = 0, pendingExpense = 0,
     voucherType = "all", accrualRows, extraWarnings, pageLoading = false,
-    engineExclusions = NO_ENGINE_EXCLUSIONS,
+    engineExclusions = NO_ENGINE_EXCLUSIONS, ready = true,
   } = props;
   const [open, setOpen] = useState(false);
   const sides = profitVerificationSides(voucherType);
   const warnings = (extraWarnings ?? []).filter((w) => w.trim() !== "");
 
   const verificationQuery = useProfitVerification({
-    ym, startDate, endDate, buildingIds, pnlOnly, accrualMode, voucherType,
+    ym, buildingIds, pnlOnly, accrualMode, voucherType, enabled: ready,
   });
   const { data: v } = verificationQuery;
   // Engine trừ khoản phát sinh sau chốt (trang không cộng vào tháng đã chốt).
