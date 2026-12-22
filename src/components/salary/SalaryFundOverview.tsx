@@ -2,7 +2,7 @@
 // Theo bản Claude Design "Quản trị lương và thu nhập" (26/09/2026). Chỉ đọc số;
 // không đổi công thức lương. Nguồn lương = phí Quản lý đã công bố giá của các tòa.
 import { useMemo, useState, type CSSProperties } from "react";
-import type { SalManager } from "@/lib/managerSalary";
+import { salaryRemainOf, type SalManager } from "@/lib/managerSalary";
 import { profitDeductionsOf } from "@/lib/salaryProfit";
 import {
   FUND_GROUPS, SUPPLEMENTARY_COLOR, fmtMillion, fundLinesOf, fundPeopleOf, groupTotals, mergeLines, per100,
@@ -71,7 +71,7 @@ export default function SalaryFundOverview({ periods, feeBuildings, feeUnpublish
   for (const p of pending) pendingBy.set(p.staffId, (pendingBy.get(p.staffId) || 0) + p.amount);
   const pendingSum = pending.reduce((s, p) => s + p.amount, 0);
   const remain = mgrs.reduce((s, m) => {
-    const left = Math.max(0, (m.calc?.takehome ?? 0) - m.paid);
+    const left = Math.max(0, salaryRemainOf(m));
     return s + Math.max(0, left - (pendingBy.get(m.id) || 0));
   }, 0);
   const cards = [
@@ -147,10 +147,10 @@ export default function SalaryFundOverview({ periods, feeBuildings, feeUnpublish
   if (feeUnpublished) exc.push({ tag: "Chưa có giá", tone: "warning", title: `${feeUnpublished} tòa chưa công bố giá phí Quản lý`, sub: "Không cộng vào nguồn lương tháng cho tới khi chủ công bố giá", cta: "Nguồn lương", onClick: () => onOpenFund("funding") });
   for (const m of mgrs) {
     if (m.commissionFlagged?.length) exc.push({ tag: "Cần đối chiếu", tone: "danger", title: `${m.name} · ${m.commissionFlagged.length} phiếu HH đã tính vào lương người khác`, sub: "Không cộng lại — nếu sai người thì mở chốt lương người kia kỳ này rồi chốt lại", cta: "Thu nhập", onClick: () => onOpenPerson(m.id) });
-    // Phiếu HH chờ duyệt còn ở sổ thật: duyệt sẽ ra tiền từ sổ đó, lương không trả lại.
-    // Hoa hồng quản lý trả qua lương thì phải gán QL (chuyển sang sổ ảo) trước khi duyệt.
-    const chuaGan = m.status !== "LOCKED" ? m.commissionItems.filter((c) => !c.approved && (c.paidElsewhere || 0) > 0) : [];
-    if (chuaGan.length) exc.push({ tag: "Chưa gán QL", tone: "warning", title: `${m.name} · ${chuaGan.length} phiếu HH chờ duyệt còn ở sổ thật`, sub: "Duyệt sẽ chi từ sổ đó và lương không trả lại — muốn trả qua lương thì bấm khoản đó, chọn \"Chuyển sang trả qua lương\"", cta: "Thu nhập", onClick: () => onOpenPerson(m.id) });
+    // Phiếu HH còn ở sổ thật mà sổ chưa ghi chi (chờ duyệt hoặc đã duyệt): chưa ai trả, và chốt
+    // lương sẽ bị từ chối cho tới khi chuyển sang trả qua lương hoặc Chi từ sổ.
+    const chuaChi = m.status !== "LOCKED" ? m.commissionItems.filter((c) => (c.unpaidFromBook || 0) > 0) : [];
+    if (chuaChi.length) exc.push({ tag: "HH chưa chi", tone: "warning", title: `${m.name} · ${chuaChi.length} phiếu hoa hồng chưa chi (${salFmt(chuaChi.reduce((s, c) => s + (c.unpaidFromBook || 0), 0))})`, sub: "Phải chọn cách trả trước khi chốt lương: bấm khoản đó rồi \"Chuyển sang trả qua lương\", hoặc Chi phiếu từ sổ quỹ", cta: "Thu nhập", onClick: () => onOpenPerson(m.id) });
     if (!m.investmentLocked) exc.push({ tag: "Chưa chốt", tone: "warning", title: `${m.name} · lợi nhuận kỳ chưa chốt`, sub: "Thu nhập đồng hành chưa đủ cơ sở — không phải bằng 0", cta: "Thu nhập", onClick: () => onOpenPerson(m.id) });
     if (m.status !== "LOCKED" && fundLinesOf(m).some((l) => l.supplementary && l.amount > 0)) exc.push({ tag: "Nhập tay", tone: "neutral", title: `${m.name} · lương QL bổ sung đang nhập tay trong Thưởng`, sub: "Khoản cố định hàng tháng — nên quản lý thành khoản định kỳ", cta: "Khoản định kỳ", onClick: () => onOpenFund("rules") });
   }

@@ -1,9 +1,9 @@
-// Phiếu hoa hồng (chi, chờ duyệt) trên màn Thu chi: nút "Gán QL" chọn quản lý nhận hoa
-// hồng → phiếu chuyển sang sổ ảo "Hoa hồng QL chờ trả lương" (migration 20260927155251):
-// duyệt vẫn tính chi phí toà nhưng không ra tiền sổ thật; tiền trả qua lương quản lý.
+// Phiếu hoa hồng trên màn Thu chi: nút "Gán QL" chọn quản lý nhận hoa hồng → phiếu chuyển
+// sang sổ ảo "Hoa hồng QL chờ trả lương" (migration 20260927155251): duyệt vẫn tính chi phí
+// toà nhưng không ra tiền sổ thật; tiền trả qua lương quản lý. Từ 22/12/2026 phiếu ĐÃ DUYỆT
+// mà sổ quỹ chưa chi (hoặc đã hoàn tác lần chi) cũng chuyển được, kể cả tháng đã chốt.
 //
-// Nút chỉ hiện khi phiếu còn đủ điều kiện server nhận (chi, có hạng mục hoa hồng, chờ
-// duyệt, chưa ghi sổ, phiếu tay hoặc phiếu HH hợp đồng). Quyền thật do
+// Nút chỉ hiện khi phiếu còn đủ điều kiện server nhận (canMoveCommissionToPayroll). Quyền thật do
 // assign_commission_manager_v1 quyết — thiếu quyền thì lỗi hiện nguyên văn.
 
 import { useEffect, useState, type ReactNode } from "react";
@@ -20,6 +20,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { useAssignCommissionManager, useCommissionSupport } from "@/hooks/useCommissionManager";
 import { isCommissionType } from "@/lib/managerSalary";
+import { canMoveCommissionToPayroll } from "@/lib/commissionPayRoute";
 import { CommissionReasonField } from "./CommissionReasonField";
 import { isCommissionReasonValid } from "@/lib/commissionAudit";
 import { QlManagerSelect } from "./QlManagerSelect";
@@ -35,6 +36,7 @@ interface Props {
     approval_version: number;
     organization_id?: string | null;
     posting_status?: string | null;
+    posting_mode?: string | null;
     system_source?: string | null;
     account_name?: string | null;
     account_is_virtual?: boolean | null;
@@ -50,12 +52,9 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
   const isCommission =
     voucher.type === "EXPENSE" &&
     (voucher.items || []).some((i) => isCommissionType({ category: i.category, name: i.type_name }));
-  const assignable =
-    isCommission &&
-    voucher.approval_status === "UNAPPROVED" &&
-    (voucher.posting_status == null || voucher.posting_status === "UNPOSTED" || voucher.posting_status === "NOT_APPLICABLE") &&
-    (voucher.system_source == null || voucher.system_source === "contract.commission") &&
-    !!voucher.organization_id;
+  const assignable = isCommission && canMoveCommissionToPayroll(voucher);
+  // Đã duyệt mà sổ quỹ chưa chi: chưa ai trả nhân viên, còn chuyển sang trả qua lương được.
+  const approvedUnpaid = assignable && voucher.approval_status === "APPROVED";
   const [open, setOpen] = useState(false);
   const [managerId, setManagerId] = useState("");
   const [reason, setReason] = useState("");
@@ -77,7 +76,7 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
       {row(
         "Quản lý nhận HH",
         <span className="inline-flex flex-wrap items-center gap-2">
-          <span>{onBook ? "Sổ ảo HH QL — tiền trả qua lương" : "Chưa gán (tiền chi từ sổ quỹ khi duyệt)"}</span>
+          <span>{onBook ? "Sổ ảo HH QL — tiền trả qua lương" : approvedUnpaid ? "Chưa gán — đã duyệt, sổ quỹ chưa chi" : "Chưa gán (tiền chi từ sổ quỹ)"}</span>
           {assignable && (
             <Button
               type="button"
@@ -87,7 +86,7 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
               onClick={() => { setReason(""); setOpen(true); }}
               data-testid="ie-assign-commission-manager"
             >
-              {onBook ? "Đổi QL" : "Gán QL"}
+              {onBook ? "Đổi QL" : approvedUnpaid ? "Trả qua lương" : "Gán QL"}
             </Button>
           )}
         </span>,
@@ -100,8 +99,9 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
             <DialogHeader>
               <DialogTitle>Gán quản lý nhận hoa hồng</DialogTitle>
               <DialogDescription>
-                Phiếu chuyển sang sổ ảo <b>{COMMISSION_MANAGER_BOOK_NAME}</b>: duyệt vẫn tính chi phí tòa nhưng
-                không chi tiền từ sổ quỹ; tiền trả qua lương của quản lý.
+                Phiếu chuyển sang sổ ảo <b>{COMMISSION_MANAGER_BOOK_NAME}</b>: {approvedUnpaid
+                  ? "phiếu vẫn Đã duyệt, chi phí và lợi nhuận tháng không đổi"
+                  : "duyệt vẫn tính chi phí tòa"} nhưng không chi tiền từ sổ quỹ; tiền trả qua lương của quản lý.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-1">

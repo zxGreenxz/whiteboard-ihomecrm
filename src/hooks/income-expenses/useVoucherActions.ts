@@ -8,6 +8,10 @@
 // khổ, Báo cáo lợi nhuận) dùng đúng bộ này; sửa luồng nào thì sửa Ở ĐÂY.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { assignCommissionManager, invalidateAfterCommissionAssign } from "@/hooks/useCommissionManager";
+import { useCommissionPayCandidate } from "@/hooks/income-expenses/commissionPayRoute";
+import { COMMISSION_PAYROLL_REASON, COMMISSION_PAY_ROUTE_REQUIRED, type CommissionPayRoute } from "@/lib/commissionPayRoute";
 import { isCommissionVoucher } from "@/lib/commissionIntervention";
 import { isCommissionReasonValid } from "@/lib/commissionAudit";
 import { useIncomeExpenseRevisions, useReviseIncomeExpense } from "@/hooks/income-expenses/revisions";
@@ -142,6 +146,14 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   const [approveAttachments, setApproveAttachments] = useState<string[]>([]);
   // Đổi từ sổ này sang sổ khác ngay trước khi duyệt = một lần sửa phiếu ⇒ cần lý do.
   const [approveReason, setApproveReason] = useState("");
+  // Hoa hồng của nhân viên hưởng lương (chủ chốt 22/12/2026): người duyệt chọn trả qua lương hay chi từ sổ quỹ,
+  // không chọn sẵn. "Qua lương" = chuyển phiếu sang sổ ảo của quản lý TRƯỚC rồi mới duyệt.
+  const commissionPay = useCommissionPayCandidate(approveTarget);
+  const [approvePayRoute, setApprovePayRoute] = useState<CommissionPayRoute | null>(null);
+  const [movingToPayroll, setMovingToPayroll] = useState(false);
+  useEffect(() => { setApprovePayRoute(null); }, [approveTarget?.id]);
+  const payrollStaff = commissionPay.staff;
+  const viaPayroll = !!payrollStaff && approvePayRoute === "PAYROLL";
   const [unapproveTarget, setUnapproveTarget] = useState<string | null>(null);
   // V2: mở Posting dialog "Duyệt và Chi/Thu" (chỉ khi route CANONICAL).
   const [approveAndPostOpen, setApproveAndPostOpen] = useState(false);
@@ -222,9 +234,11 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
     ?? (approveLedger && !approveLedgerGate ? "Chưa đọc được số dư sổ tổng của phiếu." : null);
   const approveLedgerBlocked = !!approveLedgerReason;
   const approvalBlockReason = approveLedgerReason
-    ?? (approveHistoryBlocked ? "Chưa đọc được lịch sử sửa phiếu. Kiểm tra lại trước khi duyệt." : null);
+    ?? (approveHistoryBlocked ? "Chưa đọc được lịch sử sửa phiếu. Kiểm tra lại trước khi duyệt." : null)
+    ?? commissionPay.blockReason;
   const postBlockReason = approvalBlockReason
-    ?? (approveLedger && !v2ApproveAndPost ? "Chưa thể duyệt và chi từ sổ quỹ này." : null);
+    ?? (approveLedger && !v2ApproveAndPost ? "Chưa thể duyệt và chi từ sổ quỹ này." : null)
+    ?? (viaPayroll ? "Hoa hồng trả qua lương không chi từ sổ quỹ." : null);
   // Sau khi chờ cổng tự duyệt hoặc tải chứng từ, kiểm lại đúng phiếu và trạng thái mới nhất trước khi ghi.
   const approvalState = useRef({ id: approveTarget?.id, approvalBlockReason, postBlockReason });
   useLayoutEffect(() => {
@@ -274,9 +288,11 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
       setActionError(null); setReasonError(null);
     }
   }, [accounts, approveTarget]);
+  // Trả qua lương: phiếu rời sổ quỹ nên sổ chọn trong hộp không còn nghĩa — không lưu đổi sổ.
+  const approveBookId = viaPayroll ? approveTarget?.account_id ?? "" : approveAccountId;
   const approveNeedsReason = !!approveTarget && (
-    accountChangeNeedsReason(approveTarget.account_id, approveAccountId) ||
-    (isCommissionVoucher(approveTarget) && Object.keys(approvalEditPatch(approveTarget, { account_id: approveAccountId, attachments: approveAttachments })).length > 0)
+    accountChangeNeedsReason(approveTarget.account_id, approveBookId) ||
+    (isCommissionVoucher(approveTarget) && Object.keys(approvalEditPatch(approveTarget, { account_id: approveBookId, attachments: approveAttachments })).length > 0)
   );
   const approveReasonOk = approveReason.trim().length >= REVISION_REASON_MIN;
 
@@ -316,13 +332,53 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
 
   // ── Xác nhận ──────────────────────────────────────────────────────────────
 
+  /** Hoa hồng của nhân viên hưởng lương mà chưa chọn cách trả ⇒ báo lỗi ở đúng câu hỏi, chưa làm gì. */
+  const missingPayRoute = useCallback(() => {
+    if (!payrollStaff || approvePayRoute) return false;
+    setReasonError("approvePayRoute");
+    void focusFirstError({ approvePayRoute: COMMISSION_PAY_ROUTE_REQUIRED });
+    return true;
+  }, [payrollStaff, approvePayRoute]);
+
+  /**
+   * Chuyển phiếu sang trả qua lương rồi trả phiên bản mới để duyệt tiếp. null = dừng (đã báo). Chuyển xong mà hộp đã
+   * đóng thì KHÔNG duyệt: báo rõ phiếu đang ở đâu.
+   */
+  const moveToPayroll = useCallback(async (target: IncomeExpenseWithRelations, version: number): Promise<number | null> => {
+    if (!payrollStaff) return null;
+    setMovingToPayroll(true);
+    try {
+      const moved = await assignCommissionManager({
+        voucherId: target.id, managerId: payrollStaff.staffId, expectedVersion: version, reason: COMMISSION_PAYROLL_REASON,
+      });
+      if (approvalState.current.id === target.id) return moved.approval_version;
+      toast.info("Phiếu đã chuyển sang trả qua lương nhưng chưa duyệt. Mở lại phiếu để duyệt.");
+    } catch (error) {
+      setActionError(voucherFailureMessage(error, "chuyển phiếu sang trả qua lương"));
+    } finally {
+      setMovingToPayroll(false);
+    }
+    // Chuyển lỗi có thể là đã ghi mà mất phản hồi ⇒ vẫn làm mới danh sách và bảng lương.
+    void invalidateAfterCommissionAssign(queryClient);
+    changed();
+    return null;
+  }, [payrollStaff, queryClient, changed]);
+
+  /** Đã chuyển sang trả qua lương nhưng bước duyệt hỏng: hộp đang giữ bản cũ của phiếu ⇒ đóng, mở lại là bản mới. */
+  const movedButNotApproved = useCallback((error: unknown) => {
+    setApproveTarget(null);
+    toast.error(`Phiếu đã chuyển sang trả qua lương nhưng chưa duyệt xong. ${voucherFailureMessage(error, "duyệt phiếu")} Mở lại phiếu để duyệt tiếp.`);
+    void invalidateAfterCommissionAssign(queryClient);
+    changed();
+  }, [queryClient, changed]);
+
   // Nếu người dùng đổi sổ quỹ hoặc thêm/bớt ảnh thì lưu trước — qua cửa sửa phiếu có lưu vết
   // (revise_pending_income_expense_v1) — rồi duyệt ĐÚNG phiên bản vừa sửa. Phiếu bị người khác
   // sửa giữa chừng ⇒ máy chủ trả 40001, không duyệt nhầm.
   const confirmApprove = useCallback(async () => {
     const target = approveTarget;
     if (!target) return;
-    if (blockedVoucherId === target.id || approvalBlockReason) return;
+    if (blockedVoucherId === target.id || approvalBlockReason || missingPayRoute()) return;
     if (!v2ApproveOnly && approveNeedsReason && !approveReasonOk) {
       setReasonError("approveReason");
       void focusFirstError({ approveReason: "Nhập lý do thay đổi có ít nhất 8 ký tự." });
@@ -342,16 +398,21 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
     // V2 CANONICAL: duyệt-only qua RPC canonical — KHÔNG đổi tồn quỹ, không quick-update sổ/ảnh
     // (posting fields thuộc Posting dialog, §12.3). Không có fallback legacy.
     if (v2ApproveOnly) {
+      let version = (target as { approval_version?: number }).approval_version ?? 1;
+      if (viaPayroll) {
+        const moved = await moveToPayroll(target, version);
+        if (moved == null) return;
+        version = moved;
+      }
       try {
-        await approveV2Mutation.mutateAsync({
-          voucherId: target.id,
-          expectedApprovalVersion: (target as { approval_version?: number }).approval_version ?? 1,
-        });
+        await approveV2Mutation.mutateAsync({ voucherId: target.id, expectedApprovalVersion: version });
+        if (viaPayroll) void invalidateAfterCommissionAssign(queryClient);
         // Duyệt phiếu sổ tổng đổi số dư sổ tổng: làm mới cả các màn sổ tổng.
         if (isProfitLedgerVoucher(target.system_source)) invalidateProfitLedgerQueries(queryClient);
         setApproveTarget(null);
         changed();
       } catch (error) {
+        if (viaPayroll) { movedButNotApproved(error); return; }
         // Lỗi chốt sổ tổng (PROFIT_LEDGER_…) ra câu riêng; lỗi khác như cũ.
         // Đợt 5: duyệt V2 gửi lại đúng mã ở lần bấm sau (máy chủ trả kết quả cũ), nên không khoá phiếu tới khi tải lại trang.
         setActionError(ledgerAwareVoucherFailure(error, "duyệt phiếu"));
@@ -359,10 +420,11 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
       return;
     }
     const patch = approvalEditPatch(target, {
-      account_id: approveAccountId || null,
+      account_id: approveBookId || null,
       attachments: approveAttachments,
     });
     let revisionSaved = false;
+    let movedToPayroll = false;
     try {
       let version = target.approval_version;
       if (Object.keys(patch).length > 0) {
@@ -383,10 +445,21 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
           throw new Error(approvalState.current.approvalBlockReason);
         }
       }
+      if (viaPayroll) {
+        const moved = await moveToPayroll(target, version);
+        if (moved == null) {
+          if (revisionSaved) setBlockedVoucherId(target.id);
+          return;
+        }
+        version = moved;
+        movedToPayroll = true;
+      }
       await approveMutation.mutateAsync({ id: target.id, expectedApprovalVersion: version });
+      if (movedToPayroll) void invalidateAfterCommissionAssign(queryClient);
       setApproveTarget(null);
       changed();
     } catch (error) {
+      if (movedToPayroll) { movedButNotApproved(error); return; }
       setActionError(revisionSaved
         ? `Đã lưu thay đổi của phiếu nhưng chưa hoàn tất duyệt. ${voucherFailureMessage(error, "duyệt phiếu")} Tải lại phiếu trước khi tiếp tục.`
         : voucherFailureMessage(error, "duyệt phiếu"));
@@ -396,8 +469,9 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
     }
   }, [
     approveTarget,
-    approveAccountId,
+    approveBookId,
     approveAttachments,
+    viaPayroll, missingPayRoute, moveToPayroll, movedButNotApproved,
     approveReason,
     approveNeedsReason, approveReasonOk, blockedVoucherId, approvalBlockReason,
     approveMutation,
@@ -411,7 +485,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   // "Duyệt và Thu/Chi…": kiểm cổng tự duyệt trước khi mở hộp ghi sổ (hộp đó nhận chứng từ
   // trước khi duyệt).
   const openApproveAndPost = useCallback(async () => {
-    if (!approveTarget || postBlockReason) return;
+    if (!approveTarget || postBlockReason || missingPayRoute()) return;
     setSelfApproveChecking(true);
     const selfCheck = await checkSelfApproveBeforeApprove(queryClient, approveTarget.id);
     setSelfApproveChecking(false);
@@ -421,7 +495,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
       return;
     }
     setApproveAndPostOpen(true);
-  }, [approveTarget, postBlockReason, queryClient]);
+  }, [approveTarget, postBlockReason, missingPayRoute, queryClient]);
 
   const confirmUnapprove = async () => {
     if (!unapproveTarget || unapproveMutation.isPending) return;
@@ -565,7 +639,13 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
         accountId: approveAccountId, setAccountId: setApproveAccountId,
         attachments: approveAttachments, setAttachments: setApproveAttachments,
         needsReason: approveNeedsReason, reason: approveReason, setReason: setApproveReason,
-        pending: approveMutation.isPending || reviseMutation.isPending || approveV2Mutation.isPending,
+        pending: approveMutation.isPending || reviseMutation.isPending || approveV2Mutation.isPending || movingToPayroll,
+        /** Hoa hồng của nhân viên hưởng lương: hộp hỏi cách trả; `blockReason` = chưa biết người nhận là ai. */
+        payRoute: {
+          staff: payrollStaff, value: approvePayRoute, viaPayroll,
+          setValue: (route: CommissionPayRoute) => { setApprovePayRoute(route); setReasonError(null); },
+          cashbookBlocked: commissionPay.cashbookBlocked, blockReason: commissionPay.blockReason, failed: commissionPay.failed, retry: commissionPay.retry,
+        },
         /**
          * Phiếu chi theo sổ tổng: hộp hiện thẻ số dư sổ tổng; `blocked` khoá "Chỉ duyệt" và "Duyệt và Chi…";
          * `viewerReason` = vì sao NGƯỜI XEM không duyệt được (lý do của sổ tổng đã nằm trong thẻ số dư).

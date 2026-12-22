@@ -22,7 +22,7 @@ import SalaryConfig from "./SalaryConfig";
 import SalarySelfView from "./SalarySelfView";
 import type { V5Plan } from "@/lib/salarySelfSummary";
 import { leaveActionErrorMessage, usePendingLeaveRequests, useApproveLeave, type PendingLeaveRequest } from "@/hooks/useMyDay";
-import { isUnqualifiedContractRow, type SalManager, type SalAdjustment, type SalLedgerRow } from "@/lib/managerSalary";
+import { commissionPaidElsewhere, commissionUnpaid, isUnqualifiedContractRow, salaryRemainOf, type SalManager, type SalAdjustment, type SalLedgerRow } from "@/lib/managerSalary";
 import type { SalaryAccount, SalAdjustPayload } from "./SalaryMonthly";
 import { profitDeductionsOf, salaryProfitPayoutBlock, type SalaryPayoutChoice } from "@/lib/salaryProfit";
 
@@ -61,8 +61,9 @@ const avaTone = (m: SalManager) =>
     ? { bg: "rgba(255,210,63,.16)", border: "#FFD23F", fg: "#FFD23F" }
     : { bg: "rgba(167,139,250,.16)", border: "#A78BFA", fg: "#C4B5FD" };
 
-const remainOf = (m: SalManager) => (m.calc?.takehome ?? 0) - m.paid;
-const isPaid = (m: SalManager) => remainOf(m) <= 0;
+const remainOf = salaryRemainOf;
+// Còn hoa hồng chưa chi thì chưa xong, dù phần chuyển được đã trả hết.
+const isPaid = (m: SalManager) => (m.calc?.takehome ?? 0) - m.paid <= 0;
 const pctOf = (m: SalManager) => (m.incomeGoal > 0 ? Math.round(((m.calc?.gross ?? 0) / m.incomeGoal) * 100) : 0);
 
 const FEED_ICON: Record<string, LucideIcon> = {
@@ -500,6 +501,9 @@ function BreakdownSheet({ m, canPay, locked, onClose, onPayout, onAdjust, onGoLo
   // Cổ đông: "ứng" của bảng đã gồm trừ tạm ứng lợi nhuận và phần đầu tư đã trả theo mốc — tách dòng.
   const { offset: profitOffset, marker: markerPaid } = profitDeductionsOf(m);
   const profitBlock = salaryProfitPayoutBlock(m);
+  // Kỳ đã chốt đọc số đóng băng: không tách lại phần chi từ sổ quỹ.
+  const paidOut = m.status === "LOCKED" ? 0 : commissionPaidElsewhere(m.commissionItems);
+  const unpaid = commissionUnpaid(m);
   return (
     <Sheet onClose={onClose}>
       <div className="flex items-center gap-2.5 mb-3.5">
@@ -519,10 +523,17 @@ function BreakdownSheet({ m, canPay, locked, onClose, onPayout, onAdjust, onGoLo
       {profitOffset !== 0 && <DRow label="Trừ tạm ứng lợi nhuận" amount={profitOffset} neg />}
       {markerPaid !== 0 && <DRow label="Lợi nhuận đã trả theo mốc" amount={markerPaid} neg />}
       <DRow label="Tiền phòng" amount={m.roomRent} neg />
+      {paidOut > 0 && <DRow label="Hoa hồng đã chi từ sổ quỹ" amount={paidOut} neg />}
       <div className="flex items-center justify-between mt-3 px-4 py-3.5 rounded-[16px]" style={{ background: "rgba(255,210,63,.1)", border: "1px solid rgba(255,210,63,.25)" }}>
         <span className="text-[13px] font-bold text-[#EDEAF7]">Thực nhận{remain !== c.takehome ? ` · còn ${salShort(remain)}` : ""}</span>
         <span className="font-extrabold text-[20px]" style={{ color: "#FFD23F" }}>{salFmt(c.takehome)}</span>
       </div>
+      {unpaid > 0 && (
+        <div role="note" className="mt-2.5 flex items-start gap-2 rounded-[13px] px-3 py-2.5 text-[12px]" style={{ background: "rgba(255,210,63,.12)", color: "#FFE58A" }}>
+          <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+          <span><b>Còn {salFmt(unpaid)} hoa hồng chưa chi</b> — chưa trả qua lương được. Mở phiếu ở Thu chi để chuyển sang trả qua lương hoặc Chi từ sổ quỹ.</span>
+        </div>
+      )}
       <div className="flex gap-2.5 mt-3.5">
         <button onClick={onGoLog} className="flex-1 inline-flex items-center justify-center gap-1.5 text-[12.5px] font-semibold rounded-[13px] py-3"
           style={{ background: "#17132A", border: "1px solid #322A55", color: "#FFD23F" }}><Zap size={14} />Bảng kê</button>

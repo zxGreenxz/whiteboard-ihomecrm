@@ -5,6 +5,7 @@ import { canWritePosting, canWriteWorkflow, type FinanceV2OrgRoutes } from '@/li
 import { hasCompleteVoucherDetail } from '@/lib/incomeExpenseDetailRead';
 import { isNonCashVoucher } from '@/lib/financeV2VoucherState';
 import { isProfitLedgerVoucher } from '@/lib/profitLedger/vouchers';
+import { commissionNeedsPayRoute, payrollStaffByName, type PayrollStaff } from '@/lib/commissionPayRoute';
 
 export interface QuickExpenseContext {
   organizationId: string | null;
@@ -12,6 +13,8 @@ export interface QuickExpenseContext {
   routes: FinanceV2OrgRoutes;
   cashbookIds: ReadonlySet<string>;
   ready: boolean;
+  /** Nhân viên hưởng lương của công ty; vắng = chưa đọc được ⇒ chưa chi nhanh phiếu hoa hồng. */
+  payrollStaff?: readonly PayrollStaff[];
 }
 
 /** UI eligibility only; the existing atomic writer remains the authority. */
@@ -26,6 +29,11 @@ export function quickExpenseReason(v: IncomeExpenseWithRelations, ctx: QuickExpe
   // Phiếu chi theo sổ tổng: người duyệt phải thấy số dư sổ tổng (hộp Duyệt của từng phiếu), còn cần quyền chi lợi
   // nhuận ngoài quyền duyệt thu chi — không gom vào duyệt và chi nhanh.
   if (isProfitLedgerVoucher(v.system_source)) return 'Phiếu chi lợi nhuận / lương điều hành duyệt từng phiếu bằng nút Duyệt (xem số dư sổ tổng trước khi duyệt).';
+  // Hoa hồng của nhân viên hưởng lương phải chọn trả qua lương hay chi từ sổ ở hộp Duyệt — không gom vào chi nhanh.
+  if (commissionNeedsPayRoute(v)) {
+    if (!ctx.payrollStaff) return 'Chưa kiểm được người nhận hoa hồng. Tải lại trang hoặc duyệt từng phiếu.';
+    if (payrollStaffByName(ctx.payrollStaff, v.payer_name)) return 'Hoa hồng của nhân viên hưởng lương: mở phiếu, bấm Duyệt để chọn trả qua lương hay chi từ sổ quỹ.';
+  }
   if (!canWriteWorkflow(ctx.routes) || !canWritePosting(ctx.routes)) return 'Công ty chưa cho phép duyệt và chi nhanh.';
   // canUse(null) asks whether permission exists anywhere, which is not enough
   // for an organization-wide voucher without a building.

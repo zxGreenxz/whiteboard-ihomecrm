@@ -1073,7 +1073,7 @@
         "removedFunctions": 30,
         "removedTriggers": 3,
         "retainedTriggers": 2,
-        "forwardSuccessions": 9
+        "forwardSuccessions": 10
       },
       "witness": {
         "functions": [
@@ -1706,6 +1706,29 @@
               },
               "after": {
                 "md5": "645ec1709fd65d4a982af0eddba87c89",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              }
+            }
+          ]
+        },
+        {
+          "file": "20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong.sql",
+          "sha256": "32ba04cddbc6bee0485c8a38c1cfe2f4928ff9db89f037591fa9319f8993227c",
+          "appliedEvidencePath": "docs/generated/schema-change-evidence/20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong.json",
+          "expectedCounts": {
+            "functions": 1
+          },
+          "functions": [
+            {
+              "signature": "app_private.guard_income_expense_owned_payload()",
+              "before": {
+                "md5": "645ec1709fd65d4a982af0eddba87c89",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              },
+              "after": {
+                "md5": "976ed749111a5a436f8fa71786edc19f",
                 "owner": "postgres",
                 "acl": "{postgres=X/postgres}"
               }

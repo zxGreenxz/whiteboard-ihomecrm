@@ -64,6 +64,8 @@ const PAGES = {
     'list_cashbooks_for_expense_v2', 'get_income_expense_layer_stats', 'get_income_expense_stats',
     'get_pending_approvals_count', 'list_active_memberships_v1', 'list_organization_members_v2',
     'read_authorization_catalog_v1', 'can_flex_cancel_v1',
+    // Phiếu hoa hồng của nhân viên hưởng lương phải chọn cách trả: src/hooks/income-expenses/commissionPayRoute.ts.
+    'commission_manager_options_v1',
   ],
   /** /deposits. */
   deposits: [
@@ -84,6 +86,8 @@ const PAGES = {
     'list_contract_commission_followups_v2', 'get_commission_voucher_facts_v1', 'sale_bonus_status_v1',
     'read_contract_rent_support_lifecycle_v1', 'read_rent_support_deposit_candidate_v1',
     'read_rent_support_salary_parts_v1', 'get_room_cash_lifecycle_v1', 'get_room_residence_segments_v1',
+    // RentSupportPayoutForm hỏi cách trả khi người nhận là nhân viên hưởng lương.
+    'commission_manager_options_v1',
   ],
   /** /finance/salary và quyết toán lương. Hàm ghi tiền (lock/pay/approve) không thuộc đây. */
   salary: [

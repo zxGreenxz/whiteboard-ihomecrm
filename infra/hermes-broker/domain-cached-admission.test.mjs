@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { BrokerError } from './broker.mjs';
 import { BOUND_USER_ADMISSIONS, createBoundUserOperationService } from './bound-user-operation.mjs';
+import { forgetsAuthorityContext } from './authority-context-cache.mjs';
 import { createReadCatalogAuthority } from './read-catalog-authority.mjs';
 import { createDomainMount } from './domain-mount.mjs';
 import { createSessionCrypto } from './session-crypto.mjs';
@@ -118,6 +119,20 @@ test('cachedBinding service: seven-key binding from the LIVE snapshot while the 
   f.snapshot.policy.version = 3;
   assert.deepEqual(await run(cached), { operation: 'leads', ok: true });
   assert.deepEqual([f.counts.verify, catalog.tally.check], [1, 0]);
+});
+
+test('kết quả SQL không khớp phạm vi của quyền đã nhớ ⇒ vẫn từ chối và đánh dấu để lượt sau đọc quyền thật; lỗi mạng/SQL không đánh dấu', async t => {
+  const f = fixture(t);
+  const failure = async ({ execute, validateResult }) => {
+    const service = createBoundUserOperationService({ authority: f.stub(FULL_GRANTS), connectionStore: f.connectionStore, crypto: f.crypto, auth: f.auth,
+      reads: { execute }, mayUse: () => true, validateInput: (_operation, input) => ({ ...input }), validateResult, clock: () => f.clock.now });
+    const receipt = await service.prepare(TOKEN, 'leads', {}, { signal: f.signal });
+    return service.finalize(TOKEN, receipt, { signal: f.signal }).then(() => assert.fail('must refuse'), error => error);
+  };
+  const outside = await failure({ execute: async () => ({ buildingId: id(99) }), validateResult: () => { throw new TypeError('building outside the scope'); } });
+  assert.equal(outside.code, 'backend_unavailable'); assert.equal(forgetsAuthorityContext(outside), true);
+  const down = await failure({ execute: async () => { throw new BrokerError('backend_unavailable'); }, validateResult: (_operation, result) => result });
+  assert.equal(down.code, 'backend_unavailable'); assert.equal(forgetsAuthorityContext(down), false);
 });
 
 test('a forwarded tenant lookup uses the bound user and rejects ambiguous or out-of-scope single-room projections', async t => {

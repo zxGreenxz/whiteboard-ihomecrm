@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { readSalarySourceParts } from '@/lib/rentSupportSalary';
 // Hoa hồng của quản lý đi sổ ảo, trả qua lương (migration 20260927155251).
 // Ô "QL" ở phiếu hoa hồng chọn quản lý nhận → assign_commission_manager_v1 chuyển phiếu
-// (còn Chờ duyệt) sang sổ ảo "Hoa hồng QL chờ trả lương": duyệt sau đó vẫn tính chi phí
+// (Chờ duyệt, hoặc đã duyệt mà chưa chi) sang sổ ảo "Hoa hồng QL chờ trả lương": vẫn tính chi phí
 // toà nhưng KHÔNG ra tiền sổ thật; tiền trả qua lương của quản lý.
 import { useContext } from "react";
 import { QueryClientContext, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";

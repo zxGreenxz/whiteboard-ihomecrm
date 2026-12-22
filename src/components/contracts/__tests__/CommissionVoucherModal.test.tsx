@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   create: vi.fn(),
   prepare: vi.fn(),
   assign: vi.fn(),
+  staff: [] as { staffId: string; displayName: string; alias: string | null }[] | undefined,
   order: [] as string[],
   accounts: [] as unknown[],
   voucherError: false,
@@ -63,7 +64,7 @@ vi.mock('@/hooks/useContractCommissionFollowup', () => ({ useContractCommissionF
   data: { rows: state.followups }, isError: false, isLoading: false, refetch: state.refetch,
 }) }));
 vi.mock("@/hooks/useSaleBonus", () => ({ useSaleBonusStatus: () => ({ data: null, refetch: async () => ({ data: null }) }) }));
-vi.mock('@/hooks/useCommissionManager', () => ({ assignCommissionManager: state.assign, invalidateAfterCommissionAssign: vi.fn(), useOptionalQueryClient: () => undefined }));
+vi.mock('@/hooks/useCommissionManager', () => ({ useOrganizationOfBuilding: () => ({ data: 'org1' }), useCommissionManagerOptions: () => ({ data: state.staff }), assignCommissionManager: state.assign, invalidateAfterCommissionAssign: vi.fn(), useOptionalQueryClient: () => undefined }));
 vi.mock('@/components/income-expenses/QlManagerSelect', () => ({ QlManagerSelectForBuilding: ({ id, name, error, onPick }: { id: string; name?:string; error?:string; onPick: (manager: { staffId: string; displayName: string }) => void }) =>
   <div><button id={id} name={name} role="combobox" aria-label="Chọn quản lý nhận hoa hồng" aria-invalid={!!error} onClick={() => onPick({ staffId: id.includes('broker') ? 'manager-broker' : 'manager-sale', displayName: 'Quản lý đã chọn' })}>Chọn quản lý</button>{error&&<p role="alert">{error}</p>}</div> }));
 vi.mock("@/hooks/useAccounts", () => ({ useAccounts: () => ({ data: state.accounts }) }));
@@ -162,6 +163,7 @@ it('refuses replacement when another request supersedes the exact old request be
 
 beforeEach(() => {
   state.prefill = prefillMoi();
+  state.staff = [];
   state.isPending = false;
   state.isError = false;
   state.voucherError = false;
@@ -517,4 +519,37 @@ it.each([
   render(<CommissionVoucherModal open contractId="c1" onOpenChange={() => {}} />);
   expect(oTenMG()).toBeTruthy();
   expect(!!screen.queryByText(/Chưa kiểm được hợp đồng có nhận sang phòng/)).toBe(note);
+});
+
+// Chủ chốt 22/12/2026: gõ tên nhân viên hưởng lương mà không tích QL thì phiếu vẫn vào lương người đó (bảng lương khớp
+// theo tên) ⇒ phải chọn rõ trả qua lương hay chi từ sổ quỹ ngay lúc lập.
+it.each([
+  ['Trả qua lương', { manager_id: 'nv-1', recipient_name: 'Trần Văn Mẫu', payer_name: 'nathan' }],
+  ['Chi từ sổ quỹ', { manager_id: null, payer_name: 'nathan' }],
+])('tên đơn vị MG trùng nhân viên hưởng lương ⇒ chưa chọn thì chưa lập; chọn "%s" thì lập đúng cách', async (label, expected) => {
+  state.staff = [{ staffId: 'nv-1', displayName: 'Trần Văn Mẫu', alias: 'Nathan' }];
+  state.prefill = prefillMoi();
+  state.create.mockResolvedValue({ status: 'COMPLETED', id: 'v1', code: 'PC-1' });
+  render(<CommissionVoucherModal open contractId="c1" onlyKind="broker" onOpenChange={() => {}} />);
+  expect(screen.queryByRole('radio')).toBeNull();
+  fireEvent.change(oTenMG(), { target: { value: 'nathan' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phiếu chi' }));
+  expect(state.prepare).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert').textContent).toContain('Chọn trả qua lương hay chi từ sổ quỹ');
+  fireEvent.click(screen.getByRole('radio', { name: new RegExp(label) }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phiếu chi' }));
+  await waitFor(() => expect(state.prepare).toHaveBeenCalledTimes(1));
+  expect(state.prepare.mock.calls[0][0][0]).toMatchObject(expected);
+});
+
+it('đã chọn chi từ sổ quỹ cho người này, đổi tên sang nhân viên khác ⇒ hỏi lại', () => {
+  state.staff = [{ staffId: 'nv-1', displayName: 'Trần Văn Mẫu', alias: 'Nathan' }, { staffId: 'nv-2', displayName: 'Joey', alias: null }];
+  state.prefill = prefillMoi();
+  render(<CommissionVoucherModal open contractId="c1" onlyKind="broker" onOpenChange={() => {}} />);
+  fireEvent.change(oTenMG(), { target: { value: 'nathan' } });
+  fireEvent.click(screen.getByRole('radio', { name: /Chi từ sổ quỹ/ }));
+  fireEvent.change(oTenMG(), { target: { value: 'joey' } });
+  expect((screen.getAllByRole('radio') as HTMLInputElement[]).some((r) => r.checked)).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phiếu chi' }));
+  expect(state.prepare).not.toHaveBeenCalled();
 });
