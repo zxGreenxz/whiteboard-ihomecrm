@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { reportBoundaryError } from "@/components/errors/boundaryReporter";
 import { classifyDbError, type ErrorCategory } from "@/lib/contracts/errors";
 import { notifyActionError } from "@/lib/asyncActionFeedback";
+import { QueryCacheTheoTab } from "@/lib/realtime/queryCacheTheoTab";
 
 /**
  * Cấu hình TanStack Query của toàn app.
@@ -16,6 +17,7 @@ import { notifyActionError } from "@/lib/asyncActionFeedback";
  * rồi nối lại, khi tab ẩn lâu rồi hiện lại, hoặc khi có lại mạng. Hook rẻ cần
  * tươi hơn (đếm + recent của chuông) tự bật refetchOnWindowFocus; mutation vẫn
  * cập nhật đúng vì toàn repo dùng invalidateQueries sau mutation.
+ * `QueryCacheTheoTab`: tab đang ẩn không tải lại khi máy có mạng trở lại; hiện ra mới tải.
  *
  * Query đọc được thử lại một lần. Mutation ghi không tự thử lại; kết quả
  * chưa rõ cần đối chiếu theo ID giao dịch trước khi người dùng gửi tiếp.
@@ -144,7 +146,7 @@ export const queryClient = new QueryClient({
       notifyActionError(error, operation ? `Chưa ${operation}.` : 'Chưa hoàn tất thao tác đang thực hiện', { operation, financial: mutation.meta?.financial === true });
     },
   }),
-  queryCache: new QueryCache({
+  queryCache: new QueryCacheTheoTab({
     onError: (error, query) => xuLyLoiQuery(error, query as unknown as TruyVanLoi),
   }),
   defaultOptions: {
