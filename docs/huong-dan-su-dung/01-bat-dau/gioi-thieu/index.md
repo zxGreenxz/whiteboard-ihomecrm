@@ -14,7 +14,7 @@ status: published
 
 # Giới thiệu hệ thống
 
-ptcrm là hệ thống quản lý cho thuê phòng trọ / căn hộ: từ khách hẹn xem phòng, giữ chỗ và đặt cọc, ký hợp đồng, bàn giao phòng, ghi chỉ số điện nước, phát hành hoá đơn, thu tiền, ghi chi — đối soát và chốt sổ quỹ, đến thanh lý hợp đồng, hoàn cọc, báo cáo tài chính và chia lợi nhuận cổ đông.
+ptcrm là hệ thống quản lý cho thuê phòng trọ / căn hộ: từ giữ chỗ và đặt cọc, ký hợp đồng, bàn giao phòng, ghi chỉ số điện nước, phát hành hoá đơn, thu tiền, ghi chi — đối soát và chốt sổ quỹ, đến thanh lý hợp đồng, hoàn cọc, báo cáo tài chính và chia lợi nhuận cổ đông.
 
 Tài liệu này dành cho chủ nhà, quản lý toà, kế toán, sale, kỹ thuật và cổ đông. Mỗi trang hướng dẫn một màn hình hoặc nghiệp vụ, nêu rõ điều kiện vào trang, quyền cần có, phạm vi dữ liệu nhìn thấy, kết quả sau thao tác và các ngoại lệ thường gặp.
 
@@ -22,8 +22,7 @@ Tài liệu này dành cho chủ nhà, quản lý toà, kế toán, sale, kỹ t
 
 ```mermaid
 flowchart LR
-  A[Khách hẹn] --> B[Giữ chỗ / đặt cọc]
-  B --> C[Hợp đồng: bản nháp → ký]
+  B[Giữ chỗ / đặt cọc] --> C[Hợp đồng: bản nháp → ký]
   C --> D[Bàn giao nhận phòng]
   D --> E[Ghi chỉ số hàng tháng]
   E --> F[Phát hành hoá đơn]

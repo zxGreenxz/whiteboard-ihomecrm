@@ -118,17 +118,18 @@ describe('phạm vi tra cứu được yêu cầu', () => {
     expect(CHAT_SYSTEM_PROMPT).toContain('nhiều ý độc lập người dùng đã hỏi');
   });
 
-  it('từ điển và ví dụ phân biệt hồ sơ khách với lead, hợp đồng và hội thoại', () => {
+  it('từ điển và ví dụ phân biệt hồ sơ khách với hợp đồng và hội thoại', () => {
     expect(TU_DIEN_NGHIEP_VU).toContain('Khách hàng/cư dân là hồ sơ khách đã đăng ký');
-    expect(TU_DIEN_NGHIEP_VU).toContain('khách hẹn (lead) là khách tiềm năng/hẹn xem');
+    expect(TU_DIEN_NGHIEP_VU).toContain('hợp đồng là hồ sơ thuê');
+    expect(TU_DIEN_NGHIEP_VU).not.toContain('khách hẹn');
     expect(TU_DIEN_NGHIEP_VU).toContain('hội thoại Zalo là trao đổi của công ty');
     const empty = VI_DU_MAU.split('\n').find((line) => line.includes('Tìm hồ sơ khách hàng theo thông tin liên hệ tôi cung cấp'));
     expect(empty).toContain('tim_khach_hang');
     expect(empty).toContain('giữ nguyên điều kiện');
     expect(empty).toContain('trong phạm vi bạn được xem');
-    expect(empty).not.toContain('tim_khach_hen');
-    const multiple = VI_DU_MAU.split('\n').find((line) => line.includes('Tìm cả hồ sơ khách hàng và khách hẹn'));
-    expect(multiple).toContain('tim_khach_hang và tim_khach_hen');
+    expect(empty).not.toContain('tim_hop_dong');
+    const multiple = VI_DU_MAU.split('\n').find((line) => line.includes('Tìm cả hồ sơ khách hàng và hợp đồng'));
+    expect(multiple).toContain('tim_khach_hang và tim_hop_dong');
     expect(multiple).toContain('kể cả khi một bên rỗng');
   });
 });
