@@ -4,7 +4,8 @@ import { withoutClientCopies } from './history-identity.js';
 //   §13.7  Tên hội thoại 1-1 không được nhiễm uid SHOP: tin isSelf tạo thread
 //          mới → peer_zalo_uid = threadId (uid KHÁCH), KHÔNG lấy dName.
 //   §13.11 unread CHỈ cộng khi tin THẬT SỰ mới chèn VÀ có msgId (dedup là
-//          partial unique — tin thiếu msgId luôn "mới" giả).
+//          partial unique — tin thiếu msgId luôn "mới" giả). Luật này nằm
+//          trong hàm SQL zalo_worker_ingest_message_v1.
 //   §13.17 Lưu zalo_raw (subset thô) cho tin có msgId — nguyên liệu dựng
 //          quote khi reply + params cho sendSeenEvent.
 //   §13.9  Reaction ghi bằng MỘT UPDATE (atomic), có nhánh GỠ reaction.
@@ -158,39 +159,25 @@ async function fillPeerInfo(api, convId, uid) {
   } catch (e) { log('fillPeerInfo', e?.message || e); }
 }
 
-async function upsertConversation(accountId, ownerId, m, api) {
+// Hội thoại mà tin này thuộc về. Tên và uid chỉ dùng khi database phải TẠO hội thoại.
+function conversationOf(m) {
   const threadId = threadIdOf(m);
   const ttype = threadTypeOf(m);
-  // Lấy kèm user_id/organization_id/is_sale_partner: auto-reply cần cả ba ngay
-  // sau khi ghi tin, và một truy vấn ở đây rẻ hơn một truy vấn thứ hai sau đó.
-  const COT_CONV = 'id, unread_count, user_id, organization_id, is_sale_partner';
-  let { data: conv } = await sb.from('zalo_conversations')
-    .select(COT_CONV).eq('account_id', accountId).eq('thread_id', threadId).maybeSingle();
-  if (!conv) {
-    const isSelf = !!m?.isSelf;
+  const isSelf = !!m?.isSelf;
+  return {
+    thread_id: threadId, thread_type: ttype,
     // §13.7 — tin MÌNH gửi tạo thread mới: uidFrom/dName là của SHOP, không
     // phải khách → uid khách = threadId (1-1), tên đặt tạm rồi điền async.
-    const peerUid = ttype === 'user'
+    peer_zalo_uid: ttype === 'user'
       ? (isSelf ? threadId : String(m?.data?.uidFrom ?? threadId))
-      : String(m?.data?.uidFrom ?? '');
+      : String(m?.data?.uidFrom ?? ''),
     // NHÓM: `dName`/`fromName` là tên NGƯỜI GỬI, không phải tên nhóm — dùng nó
     // sẽ đặt cho nhóm cái tên của người tình cờ nhắn đầu tiên. Đặt tạm rồi hỏi
-    // Zalo tên thật ở dưới.
-    const peerName = ttype === 'group'
+    // Zalo tên thật sau khi lưu.
+    peer_name: ttype === 'group'
       ? 'Nhóm Zalo'
-      : ((!isSelf && (m?.data?.dName || m?.data?.fromName)) || 'Khách Zalo');
-    const ins = await sb.from('zalo_conversations').insert({
-      user_id: ownerId, organization_id: orgOf(accountId),
-      account_id: accountId, thread_id: threadId, thread_type: ttype,
-      peer_name: peerName, peer_zalo_uid: peerUid, kind: 'unknown',
-    }).select(COT_CONV).single();
-    conv = ins.data;
-    if (conv && api) {
-      if (ttype === 'group') fillGroupInfo(api, accountId, conv.id, threadId);
-      else if (isSelf) fillPeerInfo(api, conv.id, threadId);
-    }
-  }
-  return conv;
+      : String((!isSelf && (m?.data?.dName || m?.data?.fromName)) || 'Khách Zalo'),
+  };
 }
 
 async function sharedInboxAllowed(accountId, ingress = sessions.get(accountId)?.hermesIngress) {
@@ -211,8 +198,7 @@ export async function handleInbound(accountId, ownerId, m, api, { ingress = sess
     }
     // isSelf = tin do CHÍNH tài khoản gửi (kể cả từ điện thoại) → lưu là 'out'.
     const out = !!m?.isSelf;
-    const conv = await upsertConversation(accountId, ownerId, m, api);
-    if (!conv) return;
+    const conversation = conversationOf(m);
     const cm = classifyMessage(m);
     const body = cm.body;
     const msgId = m?.data?.msgId ? String(m.data.msgId) : null;
@@ -220,33 +206,35 @@ export async function handleInbound(accountId, ownerId, m, api, { ingress = sess
     // Echo identity comes only from the provider ID. Matching pending messages
     // by body/type/time can attach phone sends or reordered album echoes to the
     // wrong row. The atomic send finalizer merges the exact echo into canonical.
-    const { data: insData, error: insertError } = await sb.from('zalo_messages').upsert({
-      user_id: ownerId, organization_id: orgOf(accountId),
-      conversation_id: conv.id, account_id: accountId,
-      direction: out ? 'out' : 'in', msg_type: cm.msg_type, body,
-      media_url: cm.media_url, media_label: cm.media_label, media_meta: cm.media_meta || null,
-      zalo_msg_id: msgId,
-      cli_msg_id: m?.data?.cliMsgId ? String(m.data.cliMsgId) : null,
-      zalo_raw: rawSubset(m),
-      status: out ? 'sent' : 'delivered', created_at: new Date().toISOString(),
-    }, { onConflict: 'account_id,zalo_msg_id', ignoreDuplicates: true }).select('id');
-    if (insertError) throw new Error(linkMessage ? 'hermes_link_persist_failed' : insertError.message);
-
-    // §13.11 — unread chỉ cộng khi dòng THẬT SỰ mới VÀ có msgId. Tin thiếu
-    // msgId không dedup được (partial unique) nên double-fire sẽ cộng ảo.
-    const isNew = Array.isArray(insData) && insData.length > 0;
+    //
+    // MỘT lệnh, một giao dịch: tìm hoặc tạo hội thoại, ghi tin nếu chưa có, cập
+    // nhật tin cuối và số chưa đọc. Luật cộng chưa đọc (§13.11) nằm trong hàm SQL.
+    const { data: saved, error: saveError } = await sb.rpc('zalo_worker_ingest_message_v1', {
+      p_account_id: accountId, p_organization_id: orgOf(accountId), p_conversation: conversation,
+      p_message: {
+        direction: out ? 'out' : 'in', msg_type: cm.msg_type, body,
+        media_url: cm.media_url, media_label: cm.media_label, media_meta: cm.media_meta || null,
+        zalo_msg_id: msgId,
+        cli_msg_id: m?.data?.cliMsgId ? String(m.data.cliMsgId) : null,
+        zalo_raw: rawSubset(m),
+        created_at: new Date().toISOString(),
+      },
+    });
+    const conv = saved?.conversation;
+    if (saveError || !conv?.id) {
+      throw new Error(linkMessage ? 'hermes_link_persist_failed' : saveError?.message || 'database không xác nhận đã lưu tin');
+    }
+    const isNew = saved.message_new === true;
+    if (saved.conversation_created && api) {
+      if (conversation.thread_type === 'group') fillGroupInfo(api, accountId, conv.id, conversation.thread_id);
+      else if (out) fillPeerInfo(api, conv.id, conversation.thread_id);
+    }
     // Observe only after a new, redacted identity row exists. History and
     // duplicates cannot propose a sender; this RPC never confirms the binding.
     if (linkMessage && isNew && ticket && ingress) {
       const result = await ingress.observe(ticket);
       log('hermes link', result.status);
     }
-    const bump = isNew && !out && !!msgId;
-    await sb.from('zalo_conversations').update({
-      last_message_text: body || '[Tin nhắn]', last_message_at: new Date().toISOString(),
-      last_message_dir: out ? 'out' : 'in',
-      unread_count: out ? 0 : (conv.unread_count || 0) + (bump ? 1 : 0),
-    }).eq('id', conv.id);
     log(out ? 'self →' : 'inbound →', conv.id, (body || '').slice(0, 40));
     if (api && threadTypeOf(m) === 'group' && !out) {
       void refreshGroupMembers(api, accountId, conv.id, { senderIds: [String(m?.data?.uidFrom || '')] });
@@ -283,7 +271,7 @@ export async function upsertMessagesForThread(accountId, ownerId, threadId, tt, 
     const ins = await sb.from('zalo_conversations').insert({
       user_id: ownerId, organization_id: orgOf(accountId),
       account_id: accountId, thread_id: threadId, thread_type: tt,
-      // Cùng lý do như upsertConversation: với NHÓM thì `dName` là tên người
+      // Cùng lý do như conversationOf: với NHÓM thì `dName` là tên người
       // gửi, không phải tên nhóm.
       peer_name: tt === 'group' ? 'Nhóm Zalo' : ((!isSelf && f?.data?.dName) || 'Khách Zalo'),
       peer_zalo_uid: tt === 'user' ? (isSelf ? threadId : String(f?.data?.uidFrom || threadId)) : String(f?.data?.uidFrom || ''),

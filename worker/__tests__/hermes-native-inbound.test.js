@@ -7,7 +7,12 @@ const state = vi.hoisted(() => ({ active: true, writes: [], rpc: [], logs: [], a
 vi.mock('../lib/ctx.js', () => ({
   sessions: new Map(), orgOf: () => '33333333-3333-4333-8333-333333333333', chunk: rows => [rows],
   log: (...args) => state.logs.push(args),
-  sb: { rpc: (name, args) => { if (!args.p) return Promise.resolve({ data: 0 }); state.rpc.push([name, args]);
+  sb: { rpc: (name, args) => {
+    if (name === 'zalo_worker_ingest_message_v1') {
+      state.writes.push({ table: 'zalo_messages', rows: [args.p_message] });
+      return Promise.resolve({ data: { conversation: { id: 'conv', unread_count: 0 }, conversation_created: false, message_new: true }, error: null });
+    }
+    if (!args.p) return Promise.resolve({ data: 0 }); state.rpc.push([name, args]);
     if (name === 'zalo_sale_advice_intake_v1') return Promise.resolve({ data: 'queued' });
     return { abortSignal: () => Promise.resolve(state.allowLink
     ? { data: args.p.operation === 'register' ? { status: 'registered', accountId: args.p.accountId,
