@@ -6,7 +6,7 @@ import { Loader2, Link2, Unlink, Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { type CrmSearchKind, useSearchCustomers, useLinkConversation, useUnlinkConversation } from '@/hooks/chat-zalo/useZaloCrmProfile';
+import { useSearchCustomers, useLinkConversation, useUnlinkConversation } from '@/hooks/chat-zalo/useZaloCrmProfile';
 import { useZaloOrgId } from '@/hooks/useZaloChat';
 import type { ZaloConversation } from './types';
 import { hasCrmLink } from './conversationState';
@@ -17,12 +17,11 @@ interface Props {
   conv: ZaloConversation | null;
 }
 
-/** Dialog gắn/tháo hồ sơ CRM (khách hàng hoặc khách hẹn) cho hội thoại — search theo tên/SĐT trong org. */
+/** Dialog gắn/tháo hồ sơ khách hàng cho hội thoại — search theo tên/SĐT trong org. */
 export default function LinkCustomerDialog({ open, onOpenChange, conv }: Props) {
   const orgId = useZaloOrgId();
   const [term, setTerm] = useState('');
-  const [kind, setKind] = useState<CrmSearchKind>('all');
-  const searchQuery = useSearchCustomers(term, open ? orgId : null, kind);
+  const searchQuery = useSearchCustomers(term, open ? orgId : null);
   const { data: hits = [], isFetching } = searchQuery;
   const [failures,setFailures] = useState<Record<string,unknown>>({});
   const failure = conv ? failures[conv.id] : null;
@@ -33,7 +32,7 @@ export default function LinkCustomerDialog({ open, onOpenChange, conv }: Props) 
 
   if (!conv) return null;
   return (
-    <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) { setTerm(''); setKind('all'); } }}>
+    <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) setTerm(''); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Gắn hồ sơ CRM</DialogTitle>
@@ -42,18 +41,10 @@ export default function LinkCustomerDialog({ open, onOpenChange, conv }: Props) 
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <div role="group" aria-label="Loại hồ sơ" className="flex gap-1">
-            {(['all', 'customer', 'lead'] as const).map(value => (
-              <Button key={value} size="sm" variant={value === kind ? 'default' : 'outline'}
-                aria-pressed={kind === value} onClick={() => setKind(value)}>
-                {{ all: 'Tất cả', customer: 'Khách hàng', lead: 'Khách hẹn' }[value]}
-              </Button>
-            ))}
-          </div>
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
-              aria-label="Tên hoặc số điện thoại khách hàng, khách hẹn"
+              aria-label="Tên hoặc số điện thoại khách hàng"
               value={term}
               onChange={(e) => setTerm(e.target.value)}
               placeholder="Tìm hồ sơ theo tên hoặc SĐT…"
@@ -74,17 +65,17 @@ export default function LinkCustomerDialog({ open, onOpenChange, conv }: Props) 
             )}
             {hits.map((c) => (
               <button
-                key={c.kind + c.id}
+                key={c.id}
                 className="flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-left text-sm last:border-0 hover:bg-muted"
                 onClick={() => link.mutate(
-                  c.kind === 'lead' ? { conversationId: conv.id, leadId: c.id } : { conversationId: conv.id, customerId: c.id },
+                  { conversationId: conv.id, customerId: c.id },
                   { onSuccess: () => onOpenChange(false), onError:handleFailure },
                 )}
                 disabled={link.isPending || unlink.isPending || blocked}
               >
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{c.full_name}</span>
-                  <span className="block text-xs text-muted-foreground">{c.kind === 'lead' ? 'Khách hẹn' : 'Khách hàng'} · {c.phone || 'Chưa có số'} · <span title={c.id}>Mã {c.id.slice(-8)}</span></span>
+                  <span className="block text-xs text-muted-foreground">{c.phone || 'Chưa có số'} · <span title={c.id}>Mã {c.id.slice(-8)}</span></span>
                 </span>
                 <Link2 className="h-4 w-4 shrink-0 text-primary" />
               </button>

@@ -128,7 +128,7 @@ describe("capability registry ↔ bề mặt thật (cờ BẬT)", () => {
   it.each(cases)("%s: trang quyền của capability xuất hiện ĐÚNG MỘT LẦN trong picker", (_id, capability) => {
     // Ánh xạ nhiều-nhiều trong permissionPages là HỢP LỆ và không bị cấm ở đây:
     // đo 11/08/2026 thấy route `/` phục vụ hai module (core + ai-copilot), và key
-    // `customers` phục vụ cả /leads lẫn /customers. Đó là thiết kế, không phải lỗi.
+    // `customers` phục vụ cả /leads (đã gỡ) lẫn /customers. Đó là thiết kế, không phải lỗi.
     //
     // Nhưng với trang quyền mà một CAPABILITY trỏ tới thì hai entry là mơ hồ: giao
     // diện phân quyền hiện hai dòng cho cùng một bề mặt, và không ai biết cấp dòng

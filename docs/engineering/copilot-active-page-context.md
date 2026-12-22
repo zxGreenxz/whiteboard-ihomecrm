@@ -21,7 +21,6 @@ Danh sách nguồn đã rà theo `COPILOT_PAGE_CONTRACTS`:
 | Tài sản | Assets: loại, tình trạng, tòa, phòng, tìm kiếm |
 | Kho vật tư | MaterialsListContent: category/low stock/search; ba tab phiếu nhập/xuất/kiểm kê không có bộ lọc, nhận dòng bung chi tiết khi chỉ có một dòng |
 | Phương tiện | Vehicles desktop/mobile: filters thực sự truyền vào useVehicles |
-| Khách hẹn | Leads: tìm kiếm và dialog chi tiết |
 | Cọc | Deposits desktop/mobile: chế độ công việc/sổ, tòa và bộ lọc đúng tab đang xem |
 | Hợp đồng | Contracts desktop/mobile: bộ lọc truy vấn phân trang; dialog desktop |
 | Cư dân | Customers desktop/mobile: effectiveFilters/filter; dialog desktop |

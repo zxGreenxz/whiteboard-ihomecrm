@@ -276,9 +276,9 @@ describe("bộ quét nơi dùng", () => {
   it("tính cả nơi gỡ dấu bản trước của thao tác ghi lặp lại được (đợt 8)", () => {
     expect(scanPendingUsage(`
       const { forgetLegacyPending } = await import('@/lib/legacyPendingExit');
-      await forgetLegacyPending({ namespace: 'useUpdateLead', businessKey: id }, { organizationId: 'actor-scope' });
+      await forgetLegacyPending({ namespace: 'useUpdateMeterReading', businessKey: id }, { organizationId: 'actor-scope' });
       await forgetLegacyPending(site);
-    `)).toEqual({ literals: ["useUpdateLead"], dynamicCalls: 1, directGuards: 0 });
+    `)).toEqual({ literals: ["useUpdateMeterReading"], dynamicCalls: 1, directGuards: 0 });
   });
 
   it("đếm lời gọi không viết thẳng namespace và guard dựng trực tiếp", () => {

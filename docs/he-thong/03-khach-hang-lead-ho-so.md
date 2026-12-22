@@ -2,6 +2,8 @@
 
 > Domain "đầu vào con người" của hệ thống: từ **khách tiềm năng (lead/khách hẹn)** đi qua phễu sale → **đặt cọc** → trở thành **khách hàng (customer)** đứng tên trên **hợp đồng**, kèm hồ sơ phương tiện và tờ khai cư trú CT01. Đây là gốc của mọi liên kết người-trong-hệ-thống: hợp đồng, cọc, hoá đơn, công việc (issue) đều tham chiếu ngược về các bảng ở đây.
 
+> **Trang Khách hẹn (`/leads`) đã gỡ khỏi web ngày 22/12/2026** theo quyết định của chủ: không công ty nào có dữ liệu. Web không còn màn, menu, quyền hay công cụ trợ lý nào cho khách hẹn; địa chỉ cũ `/leads` chuyển về `/deposits`. Bảng `leads`, `lead_activities`, cột `zalo_conversations.lead_id` và các hàm database **vẫn giữ**, vì `app_private.write_deposit_income_v1` và `get_dashboard_summary` còn đọc bảng `leads`. Sáu khoá `leads.*` còn bật trong `permission_definitions` nhưng không hiện ở hộp phân quyền; khai tại `KHOA_CUA_TRANG_DA_GO` ([permission-catalog-loader.mjs](scripts/lib/permission-catalog-loader.mjs)). Các mục dưới đây về `leads` chỉ mô tả cấu trúc database còn lại.
+
 ---
 
 ## 1. Tổng quan & vai trò nghiệp vụ
@@ -10,7 +12,7 @@ Domain này quản lý **danh tính con người** ở 3 giai đoạn vòng đ�
 
 | Giai đoạn / Hồ sơ | Bảng | Vai trò |
 |---|---|---|
-| Khách tiềm năng (phễu sale) | `leads`, `lead_activities` | Theo dõi lead từ lúc tiếp cận đến khi chốt/loại, có chấm điểm tự động phía DB (`lead_score` — hiện **không hiển thị trên UI**, xem 4.1) và nhật ký hoạt động |
+| Khách tiềm năng (phễu sale) | `leads`, `lead_activities` | **Đã gỡ khỏi web 22/12/2026**; chỉ còn bảng trong database, có chấm điểm tự động phía DB (`lead_score`, xem 4.1) |
 | Khách hàng (hồ sơ chính thức) | `customers` | Hồ sơ đầy đủ (CCCD, địa chỉ, ngân hàng, ảnh giấy tờ); đứng tên hợp đồng |
 | Người thuê (legacy) | `tenants` | Bảng cũ; vẫn được hợp đồng/cọc/hoá đơn FK tới; UI `/tenants` đã redirect sang `/customers` |
 | Phương tiện | `vehicles` | Xe gắn với khách/hợp đồng/phòng (phí gửi xe, vé xe) |
@@ -45,7 +47,7 @@ Cột chủ chốt (xem `node .tmp/schema/cols.mjs leads`):
 - **Nhu cầu thuê:** `budget_min`/`budget_max` (numeric), `move_in_date`, `num_occupants` (default 1), `preferred_room_type`, `appointment_date` (lịch hẹn xem nhà).
 - **Theo dõi:** `last_contact_date`, `next_follow_up_date`, `assigned_staff_id` (nhân viên phụ trách).
 - **Nguồn giới thiệu:** `referrer_name`, `ctv_name` (cộng tác viên), `finder_name`.
-- **Liên kết kết quả:** `deposit_id` (cọc sinh ra khi convert), `contract_id` (HĐ nếu đã ký), `building_id`, `room_id` (căn hộ quan tâm). Lưu ý: flow convert hiện tại **không ghi** `deposit_id` lẫn `conversion_date` (xem 5.1).
+- **Liên kết kết quả:** `deposit_id` (cọc sinh ra khi convert), `contract_id` (HĐ nếu đã ký), `building_id`, `room_id` (căn hộ quan tâm).
 - **Hệ thống:** `user_id` (trigger DB tự gán khi INSERT — xem 4.4), `id/created_at/updated_at`, `deleted_at` (soft delete).
 
 **Enum:** `lead_status` = `B1_LEAD → B2_APPOINTMENT → B3_CONSULTATION → CONVERTED / FAILED`; `lead_source` = `FACEBOOK, ZALO, PHONE, REFERRAL, WALK_IN, WEBSITE, OTHER`.
@@ -57,7 +59,7 @@ Cột chủ chốt (xem `node .tmp/schema/cols.mjs leads`):
 
 **Mục đích:** lịch sử tương tác với từng lead (gọi điện, hẹn, đổi trạng thái…).
 
-Cột chủ chốt: `lead_id` (NOT NULL), `activity_type` (varchar — không phải enum, giá trị do FE chuẩn hoá: `CALL/EMAIL/SMS/ZALO/MEETING/VIEWED_ROOM/NOTE/STATUS_CHANGE/FOLLOW_UP/CREATED` định nghĩa trong [leadHelpers.ts](src/lib/leadHelpers.ts) `LEAD_ACTIVITY_TYPES`), `description`, `old_value`/`new_value` (jsonb — thiết kế để log đổi trạng thái, nhưng hàm duy nhất ghi chúng là `logLeadStatusChange` trong [useLeadActivities.ts](src/hooks/useLeadActivities.ts) **không được gọi ở đâu**; `EditLeadDialog` đổi status không log activity ⇒ 2 cột này luôn NULL qua UI hiện tại — chỉ có activity nhập thủ công từ `LeadActivityTimeline`), `performed_by`, `scheduled_at`/`completed_at`, `notes`. `user_id` do trigger DB tự gán (xem 4.4).
+Cột chủ chốt: `lead_id` (NOT NULL), `activity_type` (varchar — không phải enum; web cũ ghi `CALL/EMAIL/SMS/ZALO/MEETING/VIEWED_ROOM/NOTE/STATUS_CHANGE/FOLLOW_UP/CREATED`), `description`, `old_value`/`new_value` (jsonb), `performed_by`, `scheduled_at`/`completed_at`, `notes`. `user_id` do trigger DB tự gán (xem 4.4).
 
 **FK đi ra:** `lead_id → leads`.
 
@@ -186,18 +188,6 @@ erDiagram
     }
 ```
 
-Phễu chuyển đổi tổng quát (lead → cọc → khách + HĐ):
-
-```mermaid
-flowchart TD
-    L["leads (khách hẹn)<br/>status = B1_LEAD"] -->|"B2_APPOINTMENT<br/>B3_CONSULTATION"| L2["Đang tư vấn"]
-    L2 -->|"ConvertLeadDialog"| D["deposits (cọc)<br/>+ tenant mới (status DEPOSITED)"]
-    D -->|"set status = CONVERTED"| L3["leads.status = CONVERTED"]
-    L2 -->|"không chốt"| F["leads.status = FAILED<br/>+ lost_reason"]
-    D -.->|"ký hợp đồng (domain HĐ)"| C["contracts<br/>+ contract_customers"]
-    C --> CU["customers đứng tên<br/>(is_representative)"]
-```
-
 ---
 
 ## 4. Quy tắc nghiệp vụ & tự động hoá
@@ -214,7 +204,6 @@ flowchart TD
   - Tiến trình: CONVERTED +20, B3 +15, B2 +10, B1 +5, FAILED +0.
   - Email +5; `move_in_date` trong 30 ngày +5.
 - **RPC `calculate_lead_score(lead_id)`** (read-only) tính lại điểm từ record đã có — dùng cho backfill (`UPDATE leads SET lead_score = calculate_lead_score(id)` ở cuối migration).
-- **Lưu ý — cơ chế điểm hiện "nửa vời" phía UI:** [leadHelpers.ts](src/lib/leadHelpers.ts) có bộ helper `calculateLeadScore()` / `getLeadScoreColor()` / `getLeadScoreLabel()` (thang status lệch SQL: FE tối đa 15, SQL tối đa 20) nhưng là **dead code — không file nào import**. `lead_score` cũng **không hiển thị ở bất kỳ UI nào** ([LeadCard](src/components/leads/LeadCard.tsx) lẫn [LeadDetailDialog](src/components/leads/LeadDetailDialog.tsx) đều không render điểm). Thêm nữa, `CreateLeadDialog`/`EditLeadDialog` không có input `budget_min/max`, `move_in_date`, `num_occupants`, `preferred_room_type` ⇒ tối đa 35/100 điểm (ngân sách 30 + dọn vào trong 30 ngày 5) không bao giờ đạt được qua UI. Điểm "thật" duy nhất là `leads.lead_score` do trigger tính.
 
 ### 4.2. Một đại diện duy nhất mỗi HĐ — trigger `check_contract_representative`
 
@@ -231,7 +220,7 @@ flowchart TD
 - `SECURITY DEFINER`, chỉ set `deleted_at = NOW()` khi `(user_id = auth.uid() OR is_super_admin())` và row chưa bị xoá; nếu không khớp → `RAISE EXCEPTION 'Customer not found or not authorized'`.
 - FE gọi qua `useDeleteCustomer` ([useCustomers.ts](src/hooks/useCustomers.ts)) → `supabase.rpc('soft_delete_customer', { p_customer_id })`.
 - **Bất biến:** mọi truy vấn khách trong UI đều `.is("deleted_at", null)` ⇒ khách "đã xoá" biến mất khỏi danh sách nhưng KHÔNG mất khỏi DB (giữ tham chiếu HĐ/hoá đơn).
-- Lead, tenant, vehicle cũng soft-delete nhưng **không qua RPC** — chỉ `update({ deleted_at })` trực tiếp (xem `useDeleteLead`, `useDeleteTenant`, `useDeleteVehicle`).
+- Tenant, vehicle cũng soft-delete nhưng **không qua RPC** — chỉ `update({ deleted_at })` trực tiếp (xem `useDeleteTenant`, `useDeleteVehicle`).
 
 ### 4.4. Phân quyền RLS — RBAC theo module & toà nhà (mô hình scope cũ đã gỡ)
 
@@ -247,11 +236,11 @@ flowchart TD
 
 - **Helpers** ([20260527000053_rbac_helpers.sql](supabase/migrations/20260527000053_rbac_helpers.sql)): `can_access_building(b)` = super_admin/admin hoặc có row `staff_assignments` khớp toà (hoặc `building_id IS NULL` = full scope); `can_do_on_building(table, action, b)` check thêm quyền `{table: {action: true}}` trong permissions JSONB. Từ [20260529000001_per_staff_permissions.sql](supabase/migrations/20260529000001_per_staff_permissions.sql), các helper ghi quyền dùng `COALESCE(staff_assignments.permissions, roles.permissions)` — **override quyền per-staff** ưu tiên hơn role.
 - **Trigger auto-fill `user_id`:** các bảng `customers`, `tenants`, `leads`, `lead_activities`, `vehicles` ([20260527000009_rbac_phase5_misc.sql](supabase/migrations/20260527000009_rbac_phase5_misc.sql)) và `ct01_declarations` ([20260528000001_rbac_batch_a_config_tables.sql](supabase/migrations/20260528000001_rbac_batch_a_config_tables.sql)) có trigger `*_set_user_id_audit` BEFORE INSERT gọi `set_user_id_from_auth()` — FE không còn bắt buộc gửi `user_id` (dù các hook vẫn gửi kèm).
-- **Ma trận quyền FE:** [permissions.ts](src/lib/permissions.ts) nhóm "Khách hàng" gồm module `leads` (extra `convert/export`), `deposits` (extra `convert/refund/print`), `contracts` (extra `approve/renew/transfer/terminate/handover/print/export`), `customers` — nhãn "Cư dân" (extra `import/print/export`), `vehicles`; tên module khớp key trong `roles.permissions`/`staff_assignments.permissions`. Từ f528cd8 (2026-06-11), gate hành động chi tiết trên UI đi qua **catalog theo TRANG** [permissionPages.ts](src/lib/permissionPages.ts) + helper `canUse` (fallback về quyền gốc) — vd [CustomerListToolbar](src/components/customers/CustomerListToolbar.tsx) kiểm `canUse(perms, 'customers', 'create'/'import'/'export'/'print')` bên cạnh `hasAnyScope`.
+- **Ma trận quyền FE:** [permissions.ts](src/lib/permissions.ts) nhóm "Khách hàng" gồm module `deposits` (extra `convert/refund/print`), `contracts` (extra `approve/renew/transfer/terminate/handover/print/export`), `customers` — nhãn "Cư dân" (extra `import/print/export`), `vehicles`; tên module khớp key trong `roles.permissions`/`staff_assignments.permissions`. Từ f528cd8 (2026-06-11), gate hành động chi tiết trên UI đi qua **catalog theo TRANG** [permissionPages.ts](src/lib/permissionPages.ts) + helper `canUse` (fallback về quyền gốc) — vd [CustomerListToolbar](src/components/customers/CustomerListToolbar.tsx) kiểm `canUse(perms, 'customers', 'create'/'import'/'export'/'print')` bên cạnh `hasAnyScope`.
 - **Mirror UI qua `useMyBuildingScope`** (RPC `get_my_assignments` đọc `staff_assignments`):
   - Trang Khách hàng: [CustomerListToolbar](src/components/customers/CustomerListToolbar.tsx) ẩn nút Thêm + Nhập Excel khi `!hasAnyScope`; [CustomerListTable](src/components/customers/CustomerListTable.tsx) ẩn Sửa/Xoá per-row qua `canManageBuilding(current_building_id)` — khách chưa thuê (`current_building_id` NULL) thì cho phép. Đây chính là lý do `useCustomers` enrich `current_building_id` (xem 5.2).
   - Trang Phương tiện: [VehicleListToolbar](src/components/vehicles/VehicleListToolbar.tsx) ẩn Thêm/Nhập khi `!hasAnyScope`; [VehicleListTable](src/components/vehicles/VehicleListTable.tsx) per-row theo `canManageBuilding(vehicle.building_id)` — xe không gắn toà chỉ người `canManageAll` quản.
-- **Hệ quả nghiệp vụ:** danh sách khách (`SELECT customers`) mở theo quyền org `customers.view` — staff có quyền là thấy **mọi khách, không giới hạn toà** (khác mô hình scope cũ); còn lead/xe đã gắn `building_id` thì staff chỉ thấy/sửa trong toà được giao.
+- **Hệ quả nghiệp vụ:** danh sách khách (`SELECT customers`) mở theo quyền org `customers.view` — staff có quyền là thấy **mọi khách, không giới hạn toà** (khác mô hình scope cũ); còn xe đã gắn `building_id` thì staff chỉ thấy/sửa trong toà được giao.
 
 ### 4.5. Liên kết khách ↔ hợp đồng được tạo ở domain Hợp đồng
 
@@ -261,39 +250,9 @@ Khi tạo HĐ ([useContracts.ts](src/hooks/useContracts.ts)): insert `contracts`
 
 ## 5. Quy trình theo từng trang (page)
 
-### 5.1. `/leads` — [LeadsPage.tsx](src/pages/leads/LeadsPage.tsx)
+### 5.1. `/leads` — đã gỡ (22/12/2026)
 
-**Mục đích:** bảng Kanban 5 cột theo `lead_status`, theo dõi phễu sale.
-
-**Dữ liệu:** `useLeads()` ([useLeads.ts](src/hooks/useLeads.ts)) — select `leads` + embed `building`, `room(+building)`, sort `created_at` desc, **không phân trang** (tải toàn bộ leads). (Lưu ý: hook **không** lọc `deleted_at` dù delete là soft, và RLS RBAC cũng không lọc ⇒ **lead đã xoá vẫn hiện lại** trên Kanban sau invalidate — nút Xoá trông như "không ăn".) Lọc client-side theo tên/SĐT/email/căn/tòa (ô tìm kiếm **giữ qua F5** — `usePersistedState` key `flt:leads:search`, 7fd2d3f); chia cột bằng `getLeadsByStatus`. Nút thao tác gate qua `canUse(perms, 'leads', ...)` (xem 4.4).
-
-**Thao tác từng-bước:**
-
-1. **Tạo lead** → `CreateLeadDialog` → `useCreateLead` insert kèm `user_id` → trigger tính `lead_score` → invalidate `["leads"]`.
-2. **Sửa** → `EditLeadDialog` → `useUpdateLead` (re-tính điểm qua trigger).
-3. **Xem chi tiết** → `LeadDetailDialog` ([LeadDetailDialog.tsx](src/components/leads/LeadDetailDialog.tsx)) — hiển thị liên hệ/nguồn/toà/căn quan tâm/lịch hẹn/ghi chú + timeline `LeadActivityTimeline`; **không** hiển thị điểm `lead_score` (xem 4.1).
-4. **Convert** → `ConvertLeadDialog` (xem flow dưới).
-5. **Xoá** → `confirm()` → `useDeleteLead` set `deleted_at`.
-6. **Xuất Excel** → `ExportExcelDialog exportType="leads"`.
-
-**Convert lead → cọc** ([ConvertLeadDialog.tsx](src/components/leads/ConvertLeadDialog.tsx)):
-
-```mermaid
-flowchart TD
-    A["Mở ConvertLeadDialog"] --> B{"Tạo khách mới?"}
-    B -->|"Có"| C["useCreateTenant<br/>status = DEPOSITED"]
-    B -->|"Không"| D["Chọn tenant có sẵn<br/>(useTenantsLegacy)"]
-    C --> E["useCreateDeposit<br/>(tenant_id, room_id, amount,<br/>deposit_date, hold_until_date, PENDING)"]
-    D --> E
-    E --> F["useConvertLeadToDeposit<br/>set leads.status = CONVERTED"]
-    F --> G["đóng dialog, invalidate"]
-```
-
-- **Validate (zod `convertSchema`):** `room_id` bắt buộc, `amount >= 0`, `deposit_date` & `hold_until_date` bắt buộc.
-- **Edge case:** không chọn/không tạo tenant → throw `"Phải chọn hoặc tạo khách hàng"`. Lưu ý convert (theo thiết kế) tạo **tenant** (bảng legacy) + **deposit**, KHÔNG tạo bản ghi `customers`; `useConvertLeadToDeposit` chỉ `update({ status: 'CONVERTED' })`, **không** gắn `deposit_id` lẫn `conversion_date` ngược lại lead.
-- **UI dialog:** ô "Căn hộ *" lấy `useRooms()` **toàn bộ phòng mọi toà, mọi trạng thái** (kể cả đang thuê) bằng Select thường (không gõ-tìm); ô "Chọn khách hàng" cũng là Select thường load toàn bộ `tenants` legacy (`useTenantsLegacy`).
-- **🐞 BUG đang hỏng toàn flow:** payload insert gửi key **`hold_until_date`** trong khi cột thật của `deposits` là **`hold_until`** → PostgREST từ chối INSERT (PGRST204) → `createDeposit` throw → convert **fail hoàn toàn** (tenant mới có thể đã tạo, deposit không tạo, lead **không** flip CONVERTED; lỗi chỉ ra console). Đây là điểm ghi cuối cùng còn trỏ vào bảng `deposits` toàn hệ (các form khác đã viết lại — doc 04 §5.4).
-- **⚠️ Lệch kiến trúc cọc (kể cả khi sửa bug trên):** flow này đổ vào thế giới cọc **LEGACY** (row bảng `deposits` status `PENDING` + `tenants` status `DEPOSITED`) — bảng `deposits` nay đã **chết** (0 dòng, doc 04 §2.1); nguồn sự thật cọc giữ chỗ hiện hành là **phiếu thu cọc mồ côi trong `income_expenses`** (item `is_deposit`, `contract_id NULL`). Hệ quả: cọc sinh từ convert **không** xuất hiện ở tab "Phiếu giữ chỗ" `/deposits` (đọc `income_expenses`), **không** tự giữ phòng qua nhánh IE, và khi ký HĐ phải nhập lại hồ sơ `customers` từ đầu. Hướng đúng: viết lại theo cơ chế `CreateDepositDialog` mới (doc 04 §5.4).
+Trang Khách hẹn không còn trên web. Địa chỉ cũ chuyển về `/deposits` ([customerRoutes.tsx](src/app/routes/customerRoutes.tsx)); ai không có quyền xem Đặt cọc thì về trang chủ. Luồng «Chuyển khách hẹn thành cọc» cũng gỡ theo: nhận cọc chỉ còn một đường là **Tạo đặt cọc** ở `/deposits` (doc 04 §5.4).
 
 ### 5.2. `/customers` — [CustomersPage.tsx](src/pages/customers/CustomersPage.tsx)
 
@@ -379,7 +338,7 @@ Route này chỉ là alias chuyển hướng sang `/customers`; không còn page
 
 **Ra (domain này tham chiếu sang nơi khác):**
 
-- `leads.building_id/room_id` → **Toà nhà & Căn hộ**: căn hộ khách quan tâm.
+- `leads.building_id/room_id` → **Toà nhà & Căn hộ**: căn hộ khách quan tâm (dữ liệu của trang đã gỡ).
 - `leads.deposit_id` → **Đặt cọc**; `leads.contract_id` → **Hợp đồng**: kết quả convert/ký.
 - `leads.assigned_staff_id` → **Người dùng/Nhân sự** (`profiles`).
 - `vehicles.building_id/room_id` → **Toà nhà & Căn hộ**: nơi gửi xe; `vehicles.contract_id` → **Hợp đồng**.
@@ -388,7 +347,7 @@ Route này chỉ là alias chuyển hướng sang `/customers`; không còn page
 **Vào (domain khác trỏ về đây):**
 
 - **Hợp đồng** ↔ `customers` qua `contract_customers` (link chính, có đại diện) và `contracts.tenant_id` → `tenants` (legacy). `contract_transfers.old/new_tenant_id` → `tenants` khi chuyển nhượng.
-- **Đặt cọc** (`deposits.tenant_id`) → `tenants`: cọc gắn người thuê — thế giới cọc **legacy, bảng `deposits` nay đã chết** (0 dòng — doc 04 §2.1); convert lead là code cuối cùng còn trỏ vào và đang hỏng (bug 5.1). Kiến trúc cọc hiện hành gắn khách qua `income_expenses.tenant_id`/`payer_name` trên phiếu thu cọc `is_deposit` (doc 04). Dialog "Tạo đặt cọc" mới ở `/deposits` và `ConvertLeadDialog` vẫn tạo **tenant** legacy `status='DEPOSITED'` khi tick "Tạo khách hàng mới".
+- **Đặt cọc** (`deposits.tenant_id`) → `tenants`: cọc gắn người thuê — thế giới cọc **legacy, bảng `deposits` nay đã chết** (0 dòng — doc 04 §2.1). Kiến trúc cọc hiện hành gắn khách qua `income_expenses.tenant_id`/`payer_name` trên phiếu thu cọc `is_deposit` (doc 04). Dialog "Tạo đặt cọc" mới ở `/deposits` vẫn tạo **tenant** legacy `status='DEPOSITED'` khi tick "Tạo khách hàng mới".
 - **Hoá đơn / Thu chi** (`income_expenses.tenant_id`) → `tenants`: dòng tiền gắn người thuê.
 - **Công việc / Sự cố** (`issues.reported_by_tenant_id`) → `tenants`: ai báo sự cố.
 - **Người dùng / Phân quyền:** RLS của domain này chạy trên `roles.permissions` + `staff_assignments.permissions` (override per-staff) qua các helper RBAC (xem 4.4); FE đọc scope qua RPC `get_my_assignments` (`useMyBuildingScope`). RBAC gom `tenants` + `ct01_declarations` dưới quyền module `customers`, `lead_activities` dưới `leads`; còn `contract_customers/_tenants` đi theo quyền module `contracts`.
