@@ -26,10 +26,12 @@ export const isUuid = value => typeof value === 'string' && UUID.test(value);
 // thử lại POST. Lệnh này là POST và chỉ đọc nên thử lại ở đây, đúng ba lần và đúng quãng chờ của thư viện.
 const RETRY_AFTER_MS = [1_000, 2_000, 4_000];
 const TRANSIENT = new Set([0, 503, 520]);
+// Mã lỗi năm ký tự là của chính database (55000, 57014…); lỗi mạng, cổng mạng hay PostgREST không có mã dạng này.
+const SQLSTATE = /^[0-9A-Z]{5}$/;
 
 export async function readSendFacts(job, need, db = sb) {
   const facts = await readOnce(job, need, db);
-  if (!facts.answered || !need.rooms) return facts;
+  if (!facts.sqlFailed || !need.rooms) return facts;
   const rest = { ...need };
   delete rest.rooms;
   const others = await readOnce(job, rest, db);
@@ -46,8 +48,9 @@ async function readOnce(job, need, db) {
     }
     const { data, error, status } = response ?? {};
     if (error) {
-      const answered = !TRANSIENT.has(status); // database đã trả lời là lỗi, không phải mạng rớt
-      if (answered || attempt >= RETRY_AFTER_MS.length) return { error: error.message || String(error), answered };
+      if (!TRANSIENT.has(status) || attempt >= RETRY_AFTER_MS.length) {
+        return { error: error.message || String(error), sqlFailed: SQLSTATE.test(error.code) };
+      }
       await sleep(RETRY_AFTER_MS[attempt]);
       continue;
     }

@@ -213,7 +213,8 @@ export async function openSendWorld() {
         const { rows } = await db.query(restToSql(method, target, searchParams, body));
         return json(rows[0].out);
       } catch (error) {
-        return json({ message: error.message, code: error.code }, 400);
+        // PostgREST tự trả lời khi không có hàm, không chuyển mã 42883 của database.
+        return error.code === '42883' ? json({ message: error.message, code: 'PGRST202' }, 404) : json({ message: error.message, code: error.code }, 400);
       }
     });
   }

@@ -58,7 +58,7 @@ describe('chưa đọc được thì chờ, không đoán', () => {
     const job = await load(jobId);
     await breakReads(() => processOne(job));
     expect(await outcome(jobId)).toMatch(/^không gọi Zalo \| queued sau 15s \| WAITING_DATABASE: chưa xác minh được phạm vi/);
-    expect([...new Set(world.requests)]).toEqual([READ, QUEUE]);
+    expect(world.requests).toEqual([READ, QUEUE]);
   });
   it.each(['tin chữ của phòng', 'album của phòng', 'gửi một lần', 'báo Lock', 'tự trả lời'])('%s: không đọc lại được ngay trước khi gọi Zalo ⇒ trả việc, hoãn 15 giây', async kind => {
     await reset();
@@ -102,7 +102,22 @@ describe('chưa đọc được thì chờ, không đoán', () => {
     const job = await load(jobId);
     await processOne(job);
     expect(await outcome(jobId)).toBe('không gọi Zalo | failed | AUTOMATION_UNVERIFIED: chưa kiểm được nội dung phòng hiện tại | failed');
-    expect(world.requests.slice(0, 2)).toEqual([READ, READ]);
+    expect(world.requests.filter(name => name === READ)).toHaveLength(2);
+  });
+  it('chỉ lỗi của chính database mới được coi là danh sách phòng hỏng; lỗi cổng mạng là lỗi đọc', async () => {
+    const { readSendFacts } = await import('../lib/send-facts.js');
+    const ask = async (...answers) => {
+      const rpc = vi.fn();
+      for (const answer of answers) rpc.mockResolvedValueOnce(answer);
+      return [await readSendFacts({ organization_id: ORG }, { account: ACC, rooms: 'always' }, { rpc }), rpc.mock.calls.map(([, args]) => Object.keys(args.p_need))];
+    };
+    const timedOut = { data: null, error: { message: 'canceling statement due to statement timeout', code: '57014' }, status: 500 };
+    expect(await ask(timedOut, { data: { account: null }, error: null, status: 200 }))
+      .toEqual([{ account: null, rooms: null }, [['account', 'rooms'], ['account']]]);
+    expect(await ask(timedOut, timedOut)).toEqual([expect.objectContaining({ error: expect.any(String) }), [['account', 'rooms'], ['account']]]);
+    for (const [status, code] of [[504, undefined], [429, undefined], [404, 'PGRST202']]) {
+      expect(await ask({ data: null, error: { message: 'x', code }, status })).toEqual([expect.objectContaining({ error: 'x' }), [['account', 'rooms']]]);
+    }
   });
   it('rớt mạng một nhịp khi đọc thì đọc lại ngay, tin vẫn đi đúng một lần', async () => {
     for (const at of [0, 2]) {
