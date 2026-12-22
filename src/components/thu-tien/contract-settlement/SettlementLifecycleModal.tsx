@@ -141,7 +141,7 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
    * Hoa hồng của nhân viên hưởng lương (chủ chốt 22/12/2026): hỏi trả qua lương hay chi từ sổ quỹ như hộp Duyệt của
    * Thu chi, không chọn sẵn. Lựa chọn gắn với đúng người nhận đang thấy, đổi người nhận là hỏi lại.
    */
-  const cachTra = useCommissionPayCandidate(view === 'pending' ? settlementCommissionVoucher(row) : null);
+  const cachTra = useCommissionPayCandidate(settlementCommissionVoucher(row));
   const nhanVien = cachTra.staff;
   const [chonCachTra, setChonCachTra] = useState<{ staffId: string; route: CommissionPayRoute } | null>(null);
   const [loiCachTra, setLoiCachTra] = useState(false);

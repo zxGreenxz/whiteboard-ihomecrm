@@ -3,6 +3,7 @@ import { createElement, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { useSettlementActions } from '@/hooks/useSettlementActions';
 import type { SettlementRow } from '@/lib/contractSettlement';
 import type { PostFinanceExecutionInput } from '@/lib/incomeExpensePostingValidation';
@@ -90,6 +91,7 @@ describe('duyệt hoa hồng trả qua lương — chuyển trước, duyệt đ
     H.writer.mockRejectedValueOnce({ code: '42501', message: 'Không có quyền duyệt' });
     const { result } = run([row()]);
     await expect(result.current.approveViaPayroll(row(), 'nv-1')).rejects.toThrow(/đã chuyển sang trả qua lương nhưng chưa duyệt xong/);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/đã chuyển sang trả qua lương, chưa duyệt xong/));
   });
   it('chưa đủ điều kiện duyệt ⇒ không chuyển', async () => {
     const { result } = run([row({ validationState: 'error' })]);

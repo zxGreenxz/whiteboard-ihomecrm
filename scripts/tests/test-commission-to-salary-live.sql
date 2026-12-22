@@ -322,6 +322,12 @@ BEGIN
   IF r NOT LIKE '55000 Hoa hồng chưa chi từ sổ quỹ%QAHH12%'
      OR (SELECT approval_status || posting_status FROM public.income_expenses WHERE id = v[12]) <> 'UNAPPROVEDUNPOSTED' THEN
     RAISE EXCEPTION 'S11 tự chi phiếu chờ duyệt của người đã chốt: %', r; END IF;
+  -- Cùng phiếu đó nhưng đã mang dấu của kỳ (từng chi rồi bị bỏ duyệt): vẫn từ chối.
+  INSERT INTO app_private.salary_commission_inclusions (voucher_id, organization_id, period_month, staff_id, created_by)
+  VALUES (v[12], org, thang, ql, chu);
+  r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9], v[12]], 4933, 903, 'qa-chot-k-' || gen_random_uuid(), ql2);
+  IF r NOT LIKE '55000 Hoa hồng chưa chi từ sổ quỹ%QAHH12%' THEN RAISE EXCEPTION 'S11 phiếu có dấu bị bỏ duyệt: %', r; END IF;
+  DELETE FROM app_private.salary_commission_inclusions WHERE voucher_id = v[12];
   r := pg_temp.chot(thang, ql, ARRAY[v[1], v[3], v[8], v[9], v[13]], 4934, 903, 'qa-chot-g-' || gen_random_uuid(), ql2);
   IF r <> 'OK' OR EXISTS (SELECT 1 FROM app_private.salary_commission_inclusions WHERE voucher_id = v[13])
      OR NOT EXISTS (SELECT 1 FROM public.salary_monthly WHERE staff_id = ql2 AND period_month = thang AND status = 'LOCKED' AND take_home = 500)

@@ -66,7 +66,7 @@ BEGIN
     ['public.income_expenses_check_profit_lock()', '93a5b43182877faac6b57f51479d2c20', '0c369db6279747dbd4342c3caa7ba201'],
     ['public.income_expenses_check_lock()', 'd78cb58e9b1cac3504ae7b7d697359bd', '4251fd5b78874cc574b9e2b85912efb2'],
     ['app_private.rent_support_salary_assign_before_v1(uuid,uuid,bigint,text)', '598aa6c53f4792e89d8990443ade3cf9', '5bf3fc6ba1650ce839f7698b6e7047c6'],
-    ['app_private.rent_support_salary_lock_before_v2(date,jsonb,text)', '1c6520fa5eb59e690e567fe7e6b52e1c', 'cc22bf75fdc2a3660d9f8bdefcbb15e8']
+    ['app_private.rent_support_salary_lock_before_v2(date,jsonb,text)', '1c6520fa5eb59e690e567fe7e6b52e1c', 'd668366afc8fbf9cc5f764e0a2772a02']
   ] LOOP
     IF to_regprocedure(v_dong[1]) IS NULL THEN
       RAISE EXCEPTION 'Thiếu % — DỪNG.', v_dong[1] USING ERRCODE = '55000';
@@ -910,17 +910,17 @@ BEGIN
   SELECT string_agg(COALESCE(NULLIF(ie.code, ''), 'phiếu chưa có mã')
                     || COALESCE(' (sổ ' || ac.name || ')', ' (chưa chọn sổ)'), ', ' ORDER BY ie.code)
     INTO v_chua_chi
-    FROM public.income_expenses ie
+    FROM (SELECT e.value::uuid AS id,
+                 bool_or(NULLIF(mg.value ->> 'staff_id', '')::uuid <> ALL (v_da_chot)) AS chua_chot
+            FROM jsonb_array_elements(p_managers) AS mg(value)
+            CROSS JOIN LATERAL jsonb_array_elements_text(
+              COALESCE(mg.value -> 'commission_voucher_ids', '[]'::jsonb)) AS e(value)
+           GROUP BY 1) k
+    JOIN public.income_expenses ie ON ie.id = k.id
     LEFT JOIN public.accounts ac ON ac.id = ie.account_id
-   WHERE ie.id IN (
-           SELECT e.value::uuid
-             FROM jsonb_array_elements(p_managers) AS mg(value)
-             CROSS JOIN LATERAL jsonb_array_elements_text(
-               COALESCE(mg.value -> 'commission_voucher_ids', '[]'::jsonb)) AS e(value)
-            -- Người đã chốt chỉ còn xét phiếu CHƯA DUYỆT: v1 duyệt mọi phiếu chờ được gửi lên, kể cả
-            -- của họ, và phiếu ở sổ thật ra tiền ngay lúc đó mà không ai chọn cách trả.
-            WHERE NULLIF(mg.value ->> 'staff_id', '')::uuid <> ALL (v_da_chot)
-               OR ie.approval_status = 'UNAPPROVED')
+         -- Người đã chốt chỉ còn xét phiếu CHƯA DUYỆT: v1 duyệt mọi phiếu chờ được gửi lên, kể cả của
+         -- họ hoặc phiếu đã có dấu rồi bị bỏ duyệt, và phiếu ở sổ thật ra tiền ngay lúc đó.
+   WHERE (k.chua_chot OR ie.approval_status = 'UNAPPROVED')
      -- Chỉ phiếu của công ty đang chốt: câu lỗi không được nêu mã phiếu công ty khác.
      AND ie.organization_id = v_org
      AND ie.deleted_at IS NULL
@@ -930,8 +930,9 @@ BEGIN
                   CASE WHEN ie.approval_status = 'APPROVED' THEN 'POSTED' ELSE 'UNPOSTED' END) <> 'POSTED'
      AND NOT EXISTS (SELECT 1 FROM app_private.salary_commission_books b
                       WHERE b.organization_id = ie.organization_id AND b.account_id = ie.account_id)
-     AND NOT EXISTS (SELECT 1 FROM app_private.salary_commission_inclusions x
-                      WHERE x.voucher_id = ie.id AND x.period_month = v_thang);
+     AND (ie.approval_status = 'UNAPPROVED'
+          OR NOT EXISTS (SELECT 1 FROM app_private.salary_commission_inclusions x
+                          WHERE x.voucher_id = ie.id AND x.period_month = v_thang));
 
   -- Phần hoa hồng màn hình đã trừ khỏi tiền chuyển phải đúng bằng phần sổ quỹ ĐÃ CHI. Trang mở từ
   -- trước khi phiếu được chuyển sang lương vẫn trừ nó ⇒ không ai trả; trừ thiếu ⇒ trả hai lần. Số sửa
@@ -1045,7 +1046,7 @@ BEGIN
     ['public.income_expenses_check_profit_lock()', '0c369db6279747dbd4342c3caa7ba201'],
     ['public.income_expenses_check_lock()', '4251fd5b78874cc574b9e2b85912efb2'],
     ['app_private.rent_support_salary_assign_before_v1(uuid,uuid,bigint,text)', '5bf3fc6ba1650ce839f7698b6e7047c6'],
-    ['app_private.rent_support_salary_lock_before_v2(date,jsonb,text)', 'cc22bf75fdc2a3660d9f8bdefcbb15e8']
+    ['app_private.rent_support_salary_lock_before_v2(date,jsonb,text)', 'd668366afc8fbf9cc5f764e0a2772a02']
   ] LOOP
     SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_dong[1]);
     IF v_md5 IS DISTINCT FROM v_dong[2] THEN

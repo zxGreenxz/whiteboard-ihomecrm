@@ -288,6 +288,9 @@ describe('hoa hồng của nhân viên hưởng lương — hỏi cách trả (2
     const man = dungMan(hoaHong({ recipientName: 'Công ty môi giới' }));
     moFormChi(); chonSo();
     await waitFor(() => expect(nutXacNhan().disabled).toBe(false));
+    // Người khác vừa gửi "Cần bổ sung": phiếu sang làn rà soát mà form vẫn mở, khoá không được mất.
+    man.doiPhieu(hoaHong(), 'review');
+    expect(nutXacNhan().disabled).toBe(true);
     man.doiPhieu(hoaHong());
     expect(nutXacNhan().disabled).toBe(true);
     expect(screen.getByRole('alert').textContent).toMatch(/Trần Văn Mẫu hưởng lương/);
