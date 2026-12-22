@@ -1,4 +1,4 @@
-// Bộ đọc SỐ TIỀN tiếng Việt cho trang "Báo chi nhanh" (/chi-tieu).
+// Bộ đọc SỐ TIỀN tiếng Việt cho ô ghi nhanh trong Ví cá nhân.
 //
 // Nhận cả chữ gõ ("50k", "1tr2", "120.000đ") lẫn bản chữ từ giọng nói ("một trăm hai mươi
 // nghìn", "một củ hai"). Thuần, không I/O — trang và test cùng gọi.

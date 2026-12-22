@@ -169,7 +169,6 @@
       "id": "quick-entry",
       "sourcePaths": [
         "src/components/quick-entry/**",
-        "src/pages/quick-entry/**",
         "src/hooks/quick-entry/**",
         "src/lib/quickEntry/**",
         "supabase/migrations/*_ie_quick_entry_shared_rules_v1.sql"
@@ -177,7 +176,6 @@
       "suiteId": "app-unit",
       "testPatterns": [
         "src/components/quick-entry/**/*.test.*",
-        "src/pages/quick-entry/**/*.test.*",
         "src/hooks/quick-entry/**/*.test.*",
         "src/lib/**/quickEntry*.test.*",
         "src/lib/quickEntry/**/*.test.*"
@@ -2275,7 +2273,7 @@
         "supabase/functions/ai-review-worker/index.test.ts",
         "supabase/functions/cleaning-portal-upload/index.test.ts"
       ],
-      "note": "Hàm AI của trang Báo chi nhanh /chi-tieu: công tắc, JWT, quyền ghi chi, chế độ thử, trần lượt/ngày giờ VN, chuỗi mô hình dự phòng, chép giọng qua OpenRouter, đọc chữ/ảnh qua 9router, trần âm thanh. Nối vào ci-gates.yml ngày 01/10/2026, ngay sau bước llm-proxy (cùng bước cài Deno).",
+      "note": "Hàm AI của ô ghi nhanh trong Ví cá nhân: công tắc, JWT, quyền ghi chi, chế độ thử, trần lượt/ngày giờ VN, chuỗi mô hình dự phòng, chép giọng qua OpenRouter, đọc chữ/ảnh qua 9router, trần âm thanh. Nối vào ci-gates.yml ngày 01/10/2026, ngay sau bước llm-proxy (cùng bước cài Deno).",
       "ciJobs": [
         {
           "workflow": ".github/workflows/ci-gates.yml",

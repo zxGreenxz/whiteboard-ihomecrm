@@ -29,7 +29,6 @@ import {
   CallLogPage,
   PersonalTasksPage,
   OwnerDashboardV5,
-  QuickEntryPage,
   RefundLogPage,
   TaskManagementPage,
   ThanhToan,
@@ -67,11 +66,8 @@ export const financeWorkRoutes = (
     {/* Màn "Chờ duyệt" đã bỏ 25/11/2026 (chủ chốt: duyệt phiếu MỘT đường ở Thu chi). Giữ đường dẫn cũ cho dấu trang /
         liên kết cũ: chuyển thẳng về tab "Chờ xử lý" của Thu chi (cần đủ hai tham số — xem notificationRoutes.ts). */}
     <Route path="/approvals" element={<Navigate to="/income-expense?approval_status=UNAPPROVED&layer=PENDING" replace />} />
-    {/* Báo chi nhanh: KHÔNG gate RequirePermission — trang phục vụ HAI nhóm quyền
-        (income_expenses.create ⇒ phiếu chi; personal_finance.create ⇒ Ví cá nhân) và tự rẽ
-        bên trong; người không có quyền nào thấy câu báo. Chặn thật ở writer: phiếu chi qua
-        create_income_expense_v1, khoản cá nhân qua RLS của personal_transactions. */}
-    <Route path="/chi-tieu" element={<ProtectedRoute><QuickEntryPage /></ProtectedRoute>} />
+    {/* Trang "Báo chi nhanh" đã bỏ 22/12/2026 (chủ chốt). Dấu trang cũ về Thu chi; ô ghi nhanh còn ở Ví cá nhân. */}
+    <Route path="/chi-tieu" element={<Navigate to="/income-expense" replace />} />
     <Route path="/payments" element={<Navigate to="/income-expense" replace />} />
     <Route path="/payments/income-expenses" element={<Navigate to="/income-expense" replace />} />
     <Route path="/payments/income-expense" element={<Navigate to="/income-expense" replace />} />

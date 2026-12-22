@@ -41,7 +41,6 @@ import {
   Car,
   Gauge,
   Receipt,
-  MessageSquarePlus,
   HandCoins,
   Banknote,
   CreditCard,
@@ -78,6 +77,7 @@ import {
   BadgeCheck,
   Handshake,
   Fingerprint,
+  FolderLock,
   Sun,
 } from 'lucide-react';
 
@@ -138,6 +138,7 @@ export const navigationGroups: NavGroup[] = [
       // máy tính. Route /my-day không bọc RequirePermission (ai đăng nhập cũng có ngày công của
       // mình) ⇒ không khai `module`, luôn hiện như ô launcher.
       { title: 'Hôm nay', href: '/my-day', icon: Sun },
+      { title: 'Lưu trữ của tôi', href: '/luu-tru', icon: FolderLock, requiresCompanyOwnerOrSuperAdmin: true },
       ...navFieldsFor('map').map((x) => ({ ...x, icon: Map }) satisfies NavItem),
     ],
   },
@@ -186,7 +187,6 @@ export const navigationGroups: NavGroup[] = [
           // Đóng tiền Tập trung theo Kỳ (tách khỏi overlay của /thu-tien).
           { title: 'Thanh toán', href: '/thanh-toan', icon: Banknote, module: 'thu_tien', action: 'collect' },
           ...navFieldsFor('cashbook').map((x) => ({ ...x, icon: CreditCard }) satisfies NavItem),
-          ...navFieldsFor('chi-tieu').map((x) => ({ ...x, icon: MessageSquarePlus }) satisfies NavItem),
           ...navFieldsFor('funds').map((x) => ({ ...x, icon: Wallet }) satisfies NavItem),
           ...navFieldsFor('bank-events').map((x) => ({ ...x, icon: Landmark }) satisfies NavItem),
           // Cấu hình giá phí cố định theo toà — nguồn gợi ý số tiền cho /thanh-toan.
