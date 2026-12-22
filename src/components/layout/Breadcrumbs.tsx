@@ -32,7 +32,6 @@ const routeParentGroups: Record<string, { label: string; path?: string }[]> = {
   '/invoices': [{ label: 'Tài chính' }],
   '/income-expense': [{ label: 'Tài chính' }],
   '/payments': [{ label: 'Tài chính' }],
-  '/chi-tieu': [{ label: 'Tài chính' }],
 };
 
 /**

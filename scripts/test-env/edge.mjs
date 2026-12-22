@@ -13,7 +13,7 @@
 //   - CRON_SECRET, DEMO_RESET_SECRET — sinh MỚI cho TEST, khác production.
 //   - KHÔNG VAPID ⇒ send-push trên TEST không bao giờ đẩy được tới thiết bị thật.
 //   - quick-entry: các QUICK_ENTRY_* nạp tay (xem supabase/functions/README.md) — thiếu thì hàm
-//     trả quick_entry_disabled, trang /chi-tieu vẫn nhập tay được.
+//     trả quick_entry_disabled, ô ghi nhanh ở Ví cá nhân vẫn nhập tay được.
 //   - door-access: KHÔNG BAO GIỜ nạp TUYA_* (khoá thật mở được cửa thật) ⇒ trên TEST hàm trả not_configured,
 //     trang /cua-van-tay báo "chưa kết nối" — đúng ý đồ.
 // VAPID_* hay TUYA_* có trên TEST ⇒ dừng đỏ TRƯỚC khi deploy function nào (mã mới không được lên một project đang

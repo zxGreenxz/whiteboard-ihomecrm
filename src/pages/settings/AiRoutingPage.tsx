@@ -4,7 +4,7 @@ import MainLayout from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { useAiRouting, verifyModel, type AiApp, type AiProvider, type AiRoute, type AiSettings } from '@/hooks/useAiRouting';
 
-const names: Record<AiApp,string> = { quick_read: 'Báo chi nhanh', wallet_read: 'Ví cá nhân', meter_vision: 'Đọc ảnh đồng hồ', quick_stt: 'Chép giọng nói' };
+const names: Record<AiApp,string> = { quick_read: 'Ghi nhanh công ty', wallet_read: 'Ví cá nhân', meter_vision: 'Đọc ảnh đồng hồ', quick_stt: 'Chép giọng nói' };
 const sources = { nous: 'Hermes/Nous · gói ChatGPT', '9router': '9router · GPT và Antigravity' };
 type Row = AiSettings['apps'][number];
 const selectStyle = 'mt-1 block w-full rounded-md border bg-background px-2 py-2 text-sm';
