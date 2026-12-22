@@ -36,6 +36,7 @@ let shared;
 before(async () => { shared = await sharedW2b(); });
 after(async () => { await shared?.close(); });
 const inCase = work => shared.isolated(work);
+const grantPercent = db => db.exec("INSERT INTO public.fixture_acl(permission,allowed,org_wide) VALUES('shareholder_profit.view_percent',true,true)");
 const code = expected => error => error.code === expected;
 const sorted = values => [...values].sort();
 const stripComments = sql => sql.replace(/--[^\n]*/g, '');
@@ -457,6 +458,9 @@ test('B8 Hiệu quả kinh doanh: RPC web "tất cả hoặc không" chỉ nhậ
 test('B10 cổ đông tự xem: chỉ phần của CHÍNH người hỏi trong công ty, theo toà kết nối; luỹ kế được chia/đã ứng/còn lại như ShareholderSelfView', { timeout: 120000 }, () => inCase(async env => {
   const { db } = env;
   await grantRead(db, ['reports_finance.profit_distribution'], { orgWide: true });
+  // Cổ đông thiếu quyền xem tỷ lệ: báo thiếu quyền, không trả danh sách rỗng như thể không có phần chia.
+  await assert.rejects(run(env, 'profit_my_share'), code('42501'), 'thiếu view_percent');
+  await grantPercent(db);
   let value = await all(env, 'profit_my_share');
   assert.deepEqual(value.items.map(row => [row.periodMonth, row.buildingId, row.status, row.amount, row.buildingName]),
     [['2026-09-01', BUILDING, 'LOCKED', '3000000', 'Toà A'], ['2025-10-01', BUILDING, 'LOCKED', '600000', 'Toà A']], 'kết nối chỉ toà A');
@@ -727,7 +731,7 @@ const probes = [
   { name: 'cổ đông tự xem: luỹ kế chỉ trên toà kết nối', sql: mutate([`    v_raw:=public.profit_my_share_v1(v_org,v_buildings);`, `    v_raw:=public.profit_my_share_v1(v_org,NULL);`],
     [`      SELECT COALESCE(sum((a->>'amount')::numeric),0),count(*) INTO v_a,v_n FROM jsonb_array_elements(v_raw->'allocations') a
         WHERE (a->>'building_id')::uuid=ANY(v_buildings);`, `      SELECT COALESCE(sum((a->>'amount')::numeric),0),count(*) INTO v_a,v_n FROM jsonb_array_elements(v_raw->'allocations') a;`]),
-    run: async env => { await grantRead(env.db, ['reports_finance.profit_distribution'], { orgWide: true });
+    run: async env => { await grantRead(env.db, ['reports_finance.profit_distribution'], { orgWide: true }); await grantPercent(env.db);
       return (await all(env, 'profit_my_share')).summary.accrued !== '3600000'; } },
   { name: 'hàm dùng chung sổ quỹ: đúng một công ty', sql: mutate([`  JOIN public.accounts o ON o.id=a.id AND o.organization_id=p_organization_id`, `  JOIN public.accounts o ON o.id=a.id`]),
     run: async env => { await secondOrg(env.db); await grantRead(env.db, ['cashbooks.view'], { orgWide: true });

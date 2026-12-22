@@ -3,7 +3,7 @@ vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 
 const state = vi.hoisted(() => ({ messages: [] }));
 vi.mock('../lib/ctx.js', () => ({
-  log: () => {}, orgOf: () => 'org', notifyPush: vi.fn(), sessions: new Map(), chunk: rows => [rows],
+  log: () => {}, orgOf: () => 'org', sessions: new Map(), chunk: rows => [rows],
   sb: { from: table => {
     const filters = [];
     let patch;

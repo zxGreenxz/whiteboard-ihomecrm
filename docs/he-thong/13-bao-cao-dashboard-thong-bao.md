@@ -487,11 +487,9 @@ producer ──▶ cổng notify_gate_v1 (E1–E6, Hermes task = E4) / lifecycle
 
 | Lane | Ai sinh | Gửi khi nào | Giờ yên |
 |---|---|---|---|
-| Drain chung v2 | Trigger E1–E6 (`push_state='QUEUED'` theo cổng), lane gửi thẳng bị hoãn | Edge `lifecycle-reminders` pha 3, 15'/lần (gói B-EDGE): `notify_claim_push_batch_v2` → `send-push` → `notify_settle_push_batch_v2`, sổ `notify_drain_record_run_v1` | Hoãn |
+| Drain chung v2 | Trigger E1–E6 (`push_state='QUEUED'` theo cổng), thưởng việc (`award_job_bonus`), canh gác Zalo (xếp hàng rồi gọi drain ngay), lane gửi thẳng bị hoãn | Edge `lifecycle-reminders` pha 3, 15'/lần (gói B-EDGE): `notify_claim_push_batch_v2` → `send-push` → `notify_settle_push_batch_v2`, sổ `notify_drain_record_run_v1` | Hoãn |
 | Lifecycle | `lifecycle_reminder_sweep_v1` (từ 08:00 giờ công ty) | Cùng edge, `lifecycle_reminder_claim_v1/validate_v1/settle_v1`, tối đa một push/người/ngày/họ | Hoãn |
-| Gửi thẳng (pg_net) | Hermes task, lịch Hermes, canh gác Zalo | Ngay trong giao dịch sinh; đang giờ yên ⇒ không bắn, dòng `QUEUED` cho drain | Hoãn (B13) |
-| Self-push thưởng | Client sau `award_job_bonus` (`salaryBonusNotify.ts`, JWT mode) | Ngay | Không áp |
-| Tin nhắn Zalo | Worker Zalo gọi `send-push` service role | Ngay — đang bị 400 vì thiếu `idempotencyKey` (NOTIF-SERVER-7, để sau theo chủ) | Không áp |
+| Gửi thẳng (pg_net) | Hermes task, lịch Hermes | Ngay trong giao dịch sinh; đang giờ yên ⇒ không bắn, dòng `QUEUED` cho drain | Hoãn (B13) |
 
 **Drain chung v2** (`notify_claim_push_batch_v2`, khoá advisory chung với v1 — bản v1 giữ chữ ký, thân gọi v2):
 dọn `SENDING` quá 15' (tra `push_send_log` của khoá lượt đó: SENT/PARTIAL ⇒ SENT); dòng không còn PENDING ⇒ SKIPPED;
@@ -526,7 +524,12 @@ thái lifecycle, `push_log_7d` (chỉ khoá gắn được với công ty), "kh�
 `get_my_push_log_v1(p_limit)`: 1–50 lần gửi gần nhất của chính mình.
 Bảo trì mỗi lượt edge (`notification_maintenance_v1`): huỷ nhắc legacy còn PENDING; E5 trỏ bàn giao đã rời PENDING
 (`HANDOVER_RESOLVED`); E6a (nhắc chốt sổ, sinh đúng lúc bàn giao CONFIRMED) chỉ khi két đã chốt tới ngày xác nhận bàn
-giao hoặc sổ không còn/đã xoá/sổ ảo (`CASHBOOK_CLOSED`); dọn `push_send_log` > 30 ngày tối đa một lần/ngày.
+giao hoặc sổ không còn/đã xoá/sổ ảo (`CASHBOOK_CLOSED`); chuyển thiết bị còn mang công ty mà người dùng đã rời sang một
+công ty họ đang ở, để họ thấy và tự gỡ được máy đó (`devices_moved`, từ `20261222113210`); dọn `push_send_log` > 30 ngày
+tối đa một lần/ngày.
+
+**Soát hằng ngày** — `scripts/check-cron-health.mjs` (bước cuối của `external-controls.yml`) báo đỏ khi một việc định kỳ
+đứng hoặc hàng đợi báo đẩy quá 60 phút không được dọn.
 
 **Hạ tầng client** — service worker [public/sw.js](public/sw.js), [src/lib/push.ts](src/lib/push.ts) (đăng ký, lưu
 `push_subscriptions`, iOS chỉ có push khi "Thêm vào màn hình chính"), edge

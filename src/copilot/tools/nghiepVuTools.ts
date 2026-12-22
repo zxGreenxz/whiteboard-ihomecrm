@@ -2424,6 +2424,10 @@ export const loiNhuanCoDong = dt({
       p_ky: args.ky ?? null,
       p_limit: args.so_luong,
     });
+    // Có quyền mở trang nhưng thiếu quyền xem tỷ lệ: server từ chối, giống màn hình giấu phần chia.
+    if (error?.message?.includes('not_permitted')) {
+      return 'Bạn không có quyền xem phần chia lợi nhuận. Cần quyền "Xem tỷ lệ % chia lợi nhuận".';
+    }
     if (error) throw Object.assign(new Error('Chưa tải lợi nhuận cổ đông. Dữ liệu của yêu cầu này chưa tải được.'), { cause: error });
     const ky = data?.ky ?? args.ky ?? '?';
     // Server tự nói phạm vi nó đã dùng — cùng hợp đồng với bảng lương. Thiếu câu
@@ -2472,7 +2476,9 @@ export const loiNhuanCoDong = dt({
       ? 'Bạn chỉ được xem phần lợi nhuận của chính mình nên đây là phần của bạn, không phải toàn bộ kỳ.\n'
       : '';
     const phan = [
-      `${nhanPhamVi}${tomTat}${dongToa.length} toà (tối đa ${tran} mỗi lần hỏi):\n${dongToa.join('\n')}`,
+      dongToa.length
+        ? `${nhanPhamVi}${tomTat}${dongToa.length} toà (tối đa ${tran} mỗi lần hỏi):\n${dongToa.join('\n')}`
+        : `${nhanPhamVi}Kỳ ${ky}: bạn không có quyền xem số của từng toà.`,
     ];
     if (dongCoDong.length) phan.push(`Theo cổ đông:\n${dongCoDong.join('\n')}`);
     return `${phan.join('\n\n')}\n[link: /reports/finance/profit-distribution]`;

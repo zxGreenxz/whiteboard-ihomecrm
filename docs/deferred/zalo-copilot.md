@@ -66,8 +66,9 @@ Ba mục được đưa khỏi `tooling/known-gaps.yaml` đang hoạt động, c
 - `copilot-golden-eval-real-lane-daily-quota`
 
 Snapshot Git ở trên giữ nguyên lý do, hạn rà lại và điều kiện đóng để khôi phục từng mục
-khi mở lại. Gap `e2e-copilot-khong-co-trace` vẫn hoạt động: rủi ro mật khẩu trong report/trace
-áp dụng cho mọi E2E Fleet, dù id cũ nhắc Copilot.
+khi mở lại. Mục `e2e-copilot-khong-co-trace` đã thành luật cố định từ 22/12/2026: report, trace, ảnh và video
+của Playwright giữ mật khẩu đã gõ, token phiên và dữ liệu thật của TEST, nên không workflow nào được tải lên.
+`scripts/__tests__/workflow-khong-tai-trace.test.mjs` canh việc này cho mọi E2E Fleet.
 
 ## Ghi chú chờ đối chiếu
 

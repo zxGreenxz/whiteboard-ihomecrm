@@ -37,7 +37,6 @@ const FILE_DOC = `${DIR}/20261115083533_so_tong_loi_nhuan_doc.sql`;
 const FILE_CHAN = `${DIR}/20261115084015_so_tong_loi_nhuan_chan.sql`;
 const FILE_TAO = `${DIR}/20261115084108_so_tong_loi_nhuan_tao.sql`;
 const FILE_IE_COMPAT_CU = "20261030100148_khoa_cot_hoa_hong_ie_compat.sql";
-const FILE_VA_GHI_SO = `${DIR}/20261018031847_commission_canonical_post_cashbook.sql`;
 const FILE_DONG_TIEN = `${DIR}/20261115145954_dong_tien_tach_chi_chia_loi_nhuan.sql`;
 const TEN_HUY_CHE = "20261118143113_so_tong_loi_nhuan_huy_che_so_du.sql";
 const FILE_HUY_CHE = `${DIR}/${TEN_HUY_CHE}`;
@@ -49,11 +48,11 @@ const CO = "shareholder_profit.ledger_payout.v1";
 /** md5 thân E5 (shareholder_profit_ledger_payout_v1) mà lệnh lập tạm ứng dựng từ đó — E5 đổi thì phải rà lại lệnh tạm ứng. */
 const MD5_E5_GOC = "106a24c9450641f073f0be317fdab3bf";
 
-/** md5(thân, bỏ CR) của production — đo trên TEST (bản sao production) 15/11/2026; cùng bảng với test phần chặn. */
+/** md5(thân, bỏ CR) của production — đo trên TEST (bản sao production) 15/11/2026; hai RPC ghi sổ theo 20261222073146; cùng bảng với test phần chặn. */
 const MD5_PROD: Record<string, string> = {
   "public.approve_income_expense_v2": "f22c6db558d841e8ab4f28a8a971dc17",
-  "public.post_approved_income_expense_v2": "6e25865cd1aec905360b2ef3b67186c3",
-  "public.approve_and_post_income_expense_v2": "20fe3cb99668dc5f283ec4a3a5018996",
+  "public.post_approved_income_expense_v2": "c4a559f8572fba51044b15d22106a96a",
+  "public.approve_and_post_income_expense_v2": "342cdd182fd1687abd0290e3cd0f72e3",
   "public.decide_financial_request_v2": "de18b25abe4d72a7de5eb9ff6b79e461",
   "public.auto_calc_item_amount": "037af4afc27073c58aa025e3ffa6aaeb",
   "public.auto_recalc_total_amount": "6da3f0015db0aea9ec2751856d376cfa",
@@ -87,11 +86,6 @@ const MD5_PROD: Record<string, string> = {
   "app_private.assert_profit_month_open_v2": "b38b980e15217fd633299979a64e7815",
   "app_private.profit_month_locked_v1": "5afe2d067b4e98a98ebeffa668269d3b",
   "app_private.cashbook_closed_through_v1": "b0acca4f91a7f7511f977c78567a16e7",
-};
-/** Hai RPC ghi sổ trên production = thân baseline + bản vá động 20261018031847 (không file nào chứa nguyên văn). */
-const MD5_TRUOC_VA: Record<string, string> = {
-  "public.post_approved_income_expense_v2": "9cb352aa4f544ccc850e663a4f2fb3b9",
-  "public.approve_and_post_income_expense_v2": "0483bd6410ca6537ff3114731a50cde8",
 };
 
 const md5 = (s: string) => createHash("md5").update(s.replace(/\r/g, ""), "utf8").digest("hex");
@@ -143,11 +137,6 @@ function dinhNghiaCuoi(ten: string): DinhNghia {
   if (!hit) throw new Error(`Không thấy định nghĩa của ${ten} trong migrations`);
   return hit;
 }
-const VA_GHI_SO = (() => {
-  const sql = readFileSync(FILE_VA_GHI_SO, "utf8");
-  const a = sql.indexOf("DO $patch$");
-  return sql.slice(a, sql.indexOf("$patch$;", a + 10) + "$patch$;".length);
-})();
 /** Hàm nền ngoài bảng md5: bản đang chạy trước M1 (công tắc, nhận lượt, lập tay, chuẩn hoá tên hạng mục). */
 const HAM_THEM = [
   "app_private.evaluate_feature_route", "app_private.claim_feature_operation_v1", "app_private.ie_compat_actor_v2",
@@ -527,9 +516,7 @@ const NGOAI_LE = (() => {
 async function dungNen(d: PGlite) {
   await d.exec(NEN);
   await d.exec("SET check_function_bodies = off");
-  for (const ten of Object.keys(MD5_PROD).filter((t) => !(t in MD5_TRUOC_VA))) await d.exec(thanTheoMd5(ten, MD5_PROD[ten]));
-  for (const [ten, ma] of Object.entries(MD5_TRUOC_VA)) await d.exec(thanTheoMd5(ten, ma));
-  await d.exec(VA_GHI_SO);
+  for (const [ten, ma] of Object.entries(MD5_PROD)) await d.exec(thanTheoMd5(ten, ma));
   for (const f of HAM_THEM) await d.exec(f);
   for (const f of THAN_CU_CUA_TAO) await d.exec(f);
   await d.exec(HAM_TEST);

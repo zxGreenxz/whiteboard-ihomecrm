@@ -9,7 +9,7 @@ vi.mock('../lib/label-sync.js', () => ({
 const { upsert } = vi.hoisted(() => ({ upsert: vi.fn() }));
 vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 vi.mock('../lib/ctx.js', () => ({
-  sessions: new Map(), orgOf: () => 'org', log: vi.fn(), notifyPush: vi.fn(),
+  sessions: new Map(), orgOf: () => 'org', log: vi.fn(),
   chunk: (rows, n) => Array.from({ length: Math.ceil(rows.length / n) }, (_, i) => rows.slice(n * i, n * (i + 1))),
   sb: { from: table => { expect(table).toBe('zalo_conversations'); return { upsert }; } },
 }));

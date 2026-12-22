@@ -168,12 +168,12 @@ cố định (Chat Zalo, chi tiết HĐ) khỏi đáy viewport ~40 px — ô so�
   shareholder) có `deleted_at IS NULL` ⇒ thủ quỹ/cổ đông chỉ thấy phiếu qua các đường đó **không** nhận
   event xoá mềm; phiếu nằm lại trên màn tới lần bắt kịp/refetch kế. Cùng lớp: bảng không có policy SELECT
   cho phép (approval_*) thì publish cũng vô ích. **Không** nới policy để realtime nhận được event.
-- **DELETE bỏ qua RLS (RT-DB-5)**: event DELETE tới mọi subscriber của bảng (kể cả công ty khác, kể cả anon
-  nếu anon có SELECT trên bảng — đo 21/10: 15 bảng publish; migration 21/10 thêm `meters`,
-  `meter_readings` cũng có SELECT cho anon) kèm khoá chính dòng bị xoá. Lộ siêu dữ liệu (bảng nào xoá dòng nào lúc nào), không lộ nội dung. Chặn hẳn cần kênh
-  private (Broadcast, RT-DB-1) — chưa làm. Chưa REVOKE SELECT anon trên `meters`/`meter_readings`: anon còn EXECUTE hai
-  hàm INVOKER đọc chúng và chưa chứng minh kênh nào không join dưới vai anon (thiếu quyền một bảng có thể làm hỏng cả
-  kênh) — known-gap `realtime-delete-cong-to-toi-anon`.
+- **DELETE bỏ qua RLS (RT-DB-5)**: event DELETE tới mọi người nghe đọc được bảng (kể cả công ty khác) kèm khoá
+  chính dòng bị xoá. Lộ siêu dữ liệu (bảng nào xoá dòng nào lúc nào), không lộ nội dung. Chặn hẳn cần kênh private
+  (Broadcast, RT-DB-1) — chưa làm. Khách chưa đăng nhập không nhận mã dòng nữa: từ migration `20261222113210` anon
+  không có SELECT trên bảng nào đang publish, và `realtime.apply_rls` trả `old_record` null khi vai nghe thiếu SELECT
+  (đo TEST 22/12/2026). Bảng mới đưa vào publication phải `REVOKE SELECT … FROM anon` trong cùng migration, vì
+  Supabase mặc định cấp quyền cho anon trên bảng mới; gate `check-realtime-surface` báo đỏ nếu quên.
 - **Filter + DELETE không bao giờ khớp (RT-DB-10)**: REPLICA IDENTITY DEFAULT ⇒ `old_record` của DELETE chỉ
   có khoá chính, filter `organization_id=eq…` / `conversation_id=eq…` trượt. Zalo (59 hard delete trên
   `zalo_messages`) chỉ thấy tin bị xoá ở lần tải kế; **thêm filter org cho hub sẽ làm rơi mọi hard delete

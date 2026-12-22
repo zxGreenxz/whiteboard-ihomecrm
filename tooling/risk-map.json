@@ -97,7 +97,6 @@
         "worker/lib/automation.js",
         "worker/index.js",
         "worker/lib/hermes-link.js",
-        "worker/lib/hermes-command.js",
         "worker/lib/hermes-reply.js",
         "worker/lib/watchdog.js",
         "worker/lib/inbound.js",
