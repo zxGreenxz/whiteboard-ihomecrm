@@ -161,7 +161,7 @@ Từ 22/12/2026 database gọi worker khi có việc thay cho worker hỏi mỗi
 vẫn chạy và tiếp tục hỏi mỗi 2 giây. Muốn quay về cách cũ mà không dựng lại bản: thêm `ZALO_WORKER_POLL_ONLY=1` vào
 `/opt/ihome-zalo-worker/worker.env` rồi chạy lại `zalo-worker.sh run` với đúng image đang dùng (kèm `--native` nếu đang
 bật kênh cá nhân), tạo lại sidecar như mọi lần thay container. Nhật ký in `đang nghe database gọi việc` khi nghe được, `mất kênh
-gọi việc` khi phải tạm hỏi mỗi 2 giây.
+gọi việc` hoặc `không kiểm được việc sót` khi phải tạm hỏi mỗi 2 giây.
 
 Chỉ chạy **1 instance** cho mọi nick (lease `zalo_worker_lease`). Đừng bật lại bản trên máy dev.
 

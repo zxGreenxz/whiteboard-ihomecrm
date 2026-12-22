@@ -18,12 +18,14 @@
 -- hàng trăm tin hẹn giờ thì đỡ hàng trăm lời gọi. Lần hoãn do chính worker ghi (15 giây trở lên) cũng không tự gọi lại
 -- worker. Đổi nhịp trong worker/lib/lease.js thì xem lại số 12 này.
 --
--- LỆNH GHI GỐC KHÔNG HỎNG VÌ LỜI GỌI: realtime.send tự nuốt lỗi, và khối EXCEPTION dưới đây nuốt phần còn lại.
+-- LỆNH GHI GỐC KHÔNG HỎNG VÌ LỜI GỌI: realtime.send tự nuốt lỗi, và khối EXCEPTION dưới đây nuốt phần còn lại. Cả hai
+-- không bắt được query_canceled (57014), nên hàm trigger có lock_timeout riêng: realtime.messages bị khoá (Realtime tạo
+-- phân vùng ngày trong lúc pg_dump đang chạy) thì bỏ lời gọi sau 0,3 giây thay vì treo tới khi lệnh ghi bị huỷ.
 -- =====================================================================
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION app_private.zalo_goi_worker_v1()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '300ms'
 AS $$
 DECLARE v_goi boolean := true;
 BEGIN

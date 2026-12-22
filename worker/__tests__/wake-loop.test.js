@@ -43,13 +43,20 @@ function database() {
     setAccount(patch, { call = true } = {}) { Object.assign(accounts[0], patch); if (call) db.call('accounts'); },
     rpc: vi.fn(async name => {
       if (name !== 'zalo_worker_heartbeat_v1' || !db.hasCheck) return { data: null, error: { code: 'PGRST202', message: 'missing' } };
+      if (db.checkFails) {
+        db.failedChecks = (db.failedChecks || 0) + 1;
+        await new Promise(resolve => setTimeout(resolve, db.checkFails.after));
+        return { data: null, error: { code: db.checkFails.code, message: 'check failed' } };
+      }
       db.heartbeats += 1;
+      if (db.taken) return { data: { held: false }, error: null };
       const due = jobs.filter(row => row.status === 'queued').map(row => row.not_before ?? row.created_at).sort()[0] ?? null;
       return { data: { held: true, queue_due_at: due, accounts_rev: JSON.stringify(accounts) }, error: null };
     }),
     from(table) {
       const filters = []; let write = null, sort = null, cap = Infinity;
       const run = async () => {
+        if (table === 'zalo_worker_lease' && db.leaseDown) return { data: null, error: { message: 'down' } };
         if (table === 'zalo_worker_lease') { if (write?.heartbeat_at) db.leaseWrites = (db.leaseWrites || 0) + 1; return { data: [{ instance_id: 'mine' }], error: null }; }
         reads.push({ table, at: Date.now() });
         if (db.failReads) return { data: null, error: { message: 'down' } };
@@ -368,6 +375,57 @@ describe('worker được database gọi', () => {
     await advance(2_100);
     expect(sent()).toEqual(['job-1']);
     expect(process.exit).not.toHaveBeenCalled();
+  });
+
+  // Hỏng ngay (hàm lỗi) và hỏng muộn hơn hạn 8 giây của nhịp còn sống (câu kiểm bị huỷ vì quá giờ).
+  it.each([['42703', 50], ['57014', 8_500], ['', 50]])('phần kiểm việc sót hỏng (mã %s sau %s ms): vẫn giữ lease, hỏi mỗi 2 giây, hết hỏng thì thôi hỏi', async (code, after) => {
+    await boot();
+    db.checkFails = { code, after }; db.leaseWrites = 0;
+    await advance(3 * 60_000);
+    expect(process.exit).not.toHaveBeenCalled();
+    if (after < 5_000) expect(db.leaseWrites).toBe(36); // hỏng nhanh thì gia hạn bù ngay: không nhịp nào bị thiếu
+    else expect(db.leaseWrites).toBeGreaterThanOrEqual(30);
+    expect(db.failedChecks).toBeLessThanOrEqual(4); // mỗi phút thử lại một lần
+    quiet();
+    await advance(20_000);
+    expect(db.count('zalo_send_queue')).toBeGreaterThanOrEqual(9);
+    db.checkFails = null;
+    await advance(70_000);
+    quiet(); db.leaseWrites = 0;
+    await advance(30_000);
+    expect(db.reads).toEqual([]);
+    expect(db.leaseWrites).toBe(0);
+  });
+
+  it('worker khác đã giữ lease thì dừng ngay, không đụng hàng đợi nữa', async () => {
+    await boot();
+    db.taken = true;
+    await advance(5_100);
+    expect(process.exit).toHaveBeenCalled();
+    quiet();
+    db.addJob();
+    await advance(60_000);
+    expect(sent()).toEqual([]);
+    expect(db.reads).toEqual([]);
+  });
+
+  it('không gia hạn được bằng cách nào thì dừng khi hết hạn lease, như cũ', async () => {
+    await boot();
+    db.checkFails = { code: '', after: 50 }; db.leaseDown = true;
+    await advance(20_000);
+    expect(process.exit).not.toHaveBeenCalled();
+    await advance(15_100);
+    expect(process.exit).toHaveBeenCalled();
+  });
+
+  it('đồng hồ máy bị chỉnh lùi: tin kế tiếp vẫn đi ngay', async () => {
+    await boot();
+    db.addJob();
+    await advance(1_000);
+    vi.setSystemTime(Date.now() - 10 * 60_000);
+    db.addJob();
+    await advance(1_500);
+    expect(sent()).toEqual(['job-1', 'job-2']);
   });
 
   it('công tắc ZALO_WORKER_POLL_ONLY: đúng nhịp hỏi cũ, không mở kênh, không gọi hàm mới', async () => {

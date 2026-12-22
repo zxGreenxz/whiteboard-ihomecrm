@@ -60,18 +60,26 @@ export async function heartbeatLease() {
 }
 
 // Vẫn là nhịp trên, hỏi kèm «có việc nào bị sót lời gọi không» trong cùng một lệnh.
-// Database chưa có hàm (chưa áp migration 20261222155125) → gia hạn cách cũ và báo
-// onState(null) để worker tiếp tục hỏi mỗi 2 giây.
+// Phần kiểm hỏng (chưa áp migration 20261222155125, hàm lỗi, quá giờ) thì không được kéo
+// lease chết theo: báo onState(null) để worker hỏi mỗi 2 giây, gia hạn cách cũ ngay và trong
+// một phút tới. Phải nhớ một phút vì câu kiểm có thể hỏng SAU hạn 8 giây của nhịp bên dưới —
+// lệnh gia hạn đi sau nó không còn được tính.
+const CHECK_RETRY_MS = 60_000;
+let plainUntil = -Infinity;
 export async function heartbeatWithCheck(onState) {
+  if (performance.now() < plainUntil) return heartbeatLease();
   const { data, error } = await sb.rpc('zalo_worker_heartbeat_v1', {
     p_instance_id: INSTANCE_ID, p_heartbeat_at: new Date().toISOString(),
     p_org_ids: ORG_FILTER.length ? ORG_FILTER : null,
   });
-  if (error?.code === 'PGRST202') { onState(null); return heartbeatLease(); }
-  if (error) { log('heartbeatLease error', error.message); return null; }
-  if (data?.held !== true) return data?.held === false ? false : null;
-  onState(data);
-  return true;
+  if (error || typeof data?.held !== 'boolean') {
+    log('không kiểm được việc sót → tạm gia hạn lease cách cũ, hỏi mỗi 2 giây:', error?.message || 'trả lời lạ');
+    plainUntil = performance.now() + CHECK_RETRY_MS;
+    onState(null);
+    return heartbeatLease();
+  }
+  if (data.held) onState(data);
+  return data.held;
 }
 
 // Separate from the send loop: a slow media upload must not starve lease

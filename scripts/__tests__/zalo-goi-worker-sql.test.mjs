@@ -12,10 +12,10 @@ beforeAll(async () => {
   db = new PGlite();
   const migration = await readFile(new URL('../../supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql', import.meta.url), 'utf8');
   await db.exec(`SET timezone = 'UTC'; CREATE ROLE authenticated; CREATE ROLE anon; CREATE ROLE service_role; CREATE SCHEMA app_private; CREATE SCHEMA realtime;
-    CREATE TABLE realtime.calls(n bigint generated always as identity, payload jsonb, event text, topic text, private boolean);
+    CREATE TABLE realtime.calls(n bigint generated always as identity, payload jsonb, event text, topic text, private boolean, han_cho_khoa text);
     CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, private boolean DEFAULT true) RETURNS void LANGUAGE plpgsql AS $$
       BEGIN IF current_setting('test.hong', true) = '1' THEN RAISE EXCEPTION 'realtime hong'; END IF;
-      INSERT INTO realtime.calls(payload, event, topic, private) VALUES (payload, event, topic, private); END $$;
+      INSERT INTO realtime.calls(payload, event, topic, private, han_cho_khoa) VALUES (payload, event, topic, private, current_setting('lock_timeout')); END $$;
     CREATE TABLE public.zalo_send_queue(id uuid primary key default gen_random_uuid(), organization_id uuid, channel text default 'personal',
       status text default 'queued', not_before timestamptz, created_at timestamptz default now(), last_error text, payload jsonb default '{}');
     CREATE TABLE public.zalo_accounts(id uuid primary key, user_id uuid, organization_id uuid, kind text default 'personal', name text, status text,
@@ -32,15 +32,18 @@ beforeEach(() => db.exec(`RESET ROLE; SELECT set_config('test.hong', '0', false)
   TRUNCATE realtime.calls;`));
 
 const calls = async () => {
-  const { rows } = await db.query('SELECT event, topic, private, payload FROM realtime.calls ORDER BY n');
+  const { rows } = await db.query('SELECT event, topic, private, payload, han_cho_khoa FROM realtime.calls ORDER BY n');
   await db.exec('TRUNCATE realtime.calls');
-  for (const row of rows) expect(row).toMatchObject({ topic: 'zalo-worker', private: true, payload: {} });
+  // Bảng của Realtime bị khoá thì bỏ lời gọi sau 0,3 giây: hết statement_timeout (57014) thì EXCEPTION không bắt được.
+  for (const row of rows) expect(row).toMatchObject({ topic: 'zalo-worker', private: true, payload: {}, han_cho_khoa: '300ms' });
   return rows.map(row => row.event);
 };
 const add = (columns = '', values = '') => db.exec(`INSERT INTO public.zalo_send_queue(organization_id${columns}) VALUES ('${org}'${values})`);
 
 test('tin gửi: gọi khi có việc tới hạn, im khi không', async () => {
+  const session = async () => (await db.query('SHOW lock_timeout')).rows[0].lock_timeout, before = await session();
   await add(); expect(await calls()).toEqual(['queue']);
+  expect(await session()).toBe(before);
   await add(', not_before', ", now() + interval '8 seconds'"); expect(await calls()).toEqual(['queue']);
   await add(', not_before', ", now() + interval '1 hour'"); expect(await calls()).toEqual([]);
   await add(', status', ", 'failed'"); expect(await calls()).toEqual([]);

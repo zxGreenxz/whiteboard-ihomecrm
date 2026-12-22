@@ -61,7 +61,7 @@ const jobGap = () => 700 + Math.floor(Math.random() * 800);
 let accountRows = [];
 let accountsSeq = 0;
 let accountsApplied = 0;
-let lastJobAt = 0;
+let lastJobAt = -Infinity; // performance.now(): đồng hồ máy bị chỉnh lùi không làm hàng đợi ngủ dài
 
 // Đọc danh sách nick rồi đóng phiên của nick không còn 'connected'. Tick và watchdog
 // có thể cùng đọc: chỉ nhận lượt hỏi SAU cùng, lượt cũ về muộn thì bỏ.
@@ -125,11 +125,11 @@ async function tickQueue() {
     if (error) { flags.failQueue(); log('không đọc được hàng đợi:', error.message); return; }
     const jobs = data || [];
     // Được gọi là đọc ngay, nên khoảng nghỉ sau tin của lượt trước phải tự giữ.
-    if (jobs.length && !POLL_ONLY) await sleep(Math.max(0, lastJobAt + jobGap() - Date.now()));
+    if (jobs.length && !POLL_ONLY) await sleep(Math.max(0, lastJobAt + jobGap() - performance.now()));
     for (let i = 0; i < jobs.length; i++) {
       if (shuttingDown) return;
       await processJob(jobs[i]);
-      lastJobAt = Date.now();
+      lastJobAt = performance.now();
       if (i < jobs.length - 1) await sleep(jobGap());
     }
     if (flags.polling()) return;
