@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { BrokerError } from './broker.mjs';
+import { markStaleAuthorityContext } from './authority-context-cache.mjs';
 import { validateSessionMaterial } from './session-crypto.mjs';
 const exact = (v, keys) => v !== null && typeof v === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(v)) && Reflect.ownKeys(v).length === keys.length && keys.every(k => Object.hasOwn(Object.getOwnPropertyDescriptor(v, k) ?? {}, 'value'));
 const record = v => v !== null && typeof v === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(v));
@@ -100,7 +101,10 @@ export function createBoundUserOperationService({ authority, connectionStore, cr
       const read = async input => {
         const result = await reads.execute(value.operation, { accessToken: value.accessToken, binding: value.binding, input },
           { signal, onDispatch, onRejected }); fresh();
-        try { return validateResult(value.operation, result, value.identity, input); } catch { fail('backend_unavailable'); }
+        // SQL answered but the result does not fit the identity (e.g. a building outside the remembered scope): still
+        // refused, and the next call reads CRM permissions again. Transport/SQL errors above never get this mark.
+        try { return validateResult(value.operation, result, value.identity, input); }
+        catch { throw markStaleAuthorityContext(new BrokerError('backend_unavailable')); }
       };
       if (value.pages === null) return read(value.input);
       // Page plan (B5d): the same statement, binding and JWT, page after page, each validated; merged once.

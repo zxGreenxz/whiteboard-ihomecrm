@@ -30,6 +30,7 @@ function fakeBackend() {
   const calls = [], sql = [], audits = [], releases = [], key = randomBytes(32), privateOperations = new Map(), providerOperations = {};
   const acceptedAssistantTokens = new Set([assistantJwt]);
   let joined, poolEnds = 0, prepareCount = 0, signInCount = 0, clock = NOW;
+  const permissionVersion = () => joined?.membership.authorizationVersion ?? 1; // organizations.authorization_version
   const principal = { role: 'hermes_store_test', session_role: 'hermes_store_test', scoped: true, privileged_member: false,
     rolsuper: false, rolbypassrls: false, rolcreaterole: false, rolcreatedb: false, rolreplication: false };
   const pool = { async end() { poolEnds++; }, async connect() {
@@ -104,7 +105,7 @@ function fakeBackend() {
       '/rest/v1/rpc/hermes_action_capabilities_v1', '/rest/v1/rpc/hermes_task_follow_capabilities_v1'].includes(endpoint.pathname))
       return Response.json({ code: 'PGRST202', message: 'Synthetic optional RPC absent', details: null, hint: null }, { status: 404 });
     if (endpoint.pathname === '/rest/v1/rpc/get_authorization_context_v1') return Response.json({ organizationId: I.org,
-      membershipId: I.member, authorizationVersion: 1, isPlatformAdmin: false, isOffboarded: false, permissions: { 'rooms.view': true } });
+      membershipId: I.member, authorizationVersion: permissionVersion(), isPlatformAdmin: false, isOffboarded: false, permissions: { 'rooms.view': true } });
     if (endpoint.pathname === '/rest/v1/rpc/get_my_organizations') return Response.json({ user_id: I.user, organizations: [{ id: I.org }] });
     if (endpoint.pathname === '/rest/v1/rpc/hermes_scope_buildings_v1') {
       assert.equal(args.p_organization_id, I.org); assert.equal(args.p_permission_key, 'rooms.view'); return Response.json([I.building]);
@@ -115,14 +116,14 @@ function fakeBackend() {
         'p_expected_epoch', 'p_expected_policy_version', 'p_expected_membership_id', 'p_expected_authorization_version', 'p_expected_session_revision'].sort());
       assert.deepEqual(args.p_scope_ids, [I.scope]); assert.equal(args.p_connection_id, I.connection);
       assert.equal(args.p_token_digest, joined.connection.tokenDigest); assert.equal(args.p_expected_membership_id, I.member);
-      assert.equal(args.p_expected_authorization_version, 1); assert.equal(args.p_expected_session_revision, joined.session.revision);
+      assert.equal(args.p_expected_authorization_version, permissionVersion()); assert.equal(args.p_expected_session_revision, joined.session.revision);
       if (args.p_expected_policy_version !== joined.policy.version || args.p_expected_epoch !== joined.connection.epoch) {
         return Response.json({ code: 'PT409' }, { status: 409 });
       }
       return Response.json({ organizationId: I.org, complete: true,
         scopes: [{ id: I.scope, scopeType: 'BUILDING', buildingId: I.building, areaId: null, cashbookId: null }], areaBuildings: [],
         permissionBuildingIds: [I.building], binding: { connectionId: I.connection, epoch: joined.connection.epoch,
-          policyVersion: joined.policy.version, membershipId: I.member, authorizationVersion: 1, sessionRevision: joined.session.revision } });
+          policyVersion: joined.policy.version, membershipId: I.member, authorizationVersion: permissionVersion(), sessionRevision: joined.session.revision } });
     }
     if (endpoint.pathname === '/rest/v1/rpc/hermes_sale_listing_rooms_v1') {
       assert.equal(bearer, assistantJwt); assert.deepEqual(args, { p_organization_id: I.org });
@@ -143,7 +144,7 @@ function fakeBackend() {
       return Response.json(joined ? [metadata(joined.connection)] : []);
     }
     if (endpoint.pathname === '/rest/v1/rpc/hermes_connection_context_v1') return Response.json({ ...metadata(joined.connection),
-      membershipId: I.member, authorizationVersion: 1, isSuperadmin: false, policyVersion: 1,
+      membershipId: I.member, authorizationVersion: permissionVersion(), isSuperadmin: false, policyVersion: 1,
       companyCeilings: limits(), effective: structuredClone(joined.connection.restrictions) });
     assert.fail('unexpected public RPC');
   };
@@ -193,7 +194,7 @@ test('TG3b opt-in runtime: the fast plan (4 reads) and the cached admission (B2-
   const allowed = ['customers.view', 'contracts.view', 'invoices.view', 'leads.view', 'tasks.view', 'income_expenses.view'];
   for (const enabled of [false, true]) {
     const f = fakeBackend(), events = [], records = [], baseFetch = f.configuration.fetch;
-    let missingRpc = false;
+    let missingRpc = false, denied = false;
     f.configuration.readFastPath = enabled; f.configuration.callLog = record => { records.push(record); };
     const capabilities = family => Response.json({ organizationId: I.org, userId: I.user,
       membershipId: I.member, authorizationVersion: 1, isSuperadmin: false, policyVersion: f.read().joined?.policy.version ?? 1,
@@ -204,6 +205,7 @@ test('TG3b opt-in runtime: the fast plan (4 reads) and the cached admission (B2-
       if (path.endsWith('/hermes_domain_capabilities_v1')) return capabilities('v1');
       if (path.endsWith('/hermes_domain_capabilities_v2')) return capabilities('v2');
       if (/\/hermes_domain_read_(?:fast_v1|v1|v2|v3)$/.test(path)) {
+        if (denied) return Response.json({ code: '42501', message: 'fixture denied', details: null, hint: null }, { status: 403 });
         if (missingRpc) return Response.json({ code: 'PGRST202', message: 'fixture missing function', details: null, hint: null }, { status: 404 });
         const args = JSON.parse(options.body), operation = args.p_domain, definition = DOMAIN_READS[operation], joined = f.read().joined;
         assert.equal(options.headers.authorization, `Bearer ${assistantJwt}`);
@@ -253,9 +255,18 @@ test('TG3b opt-in runtime: the fast plan (4 reads) and the cached admission (B2-
       return authRequests(events.slice(start));
     };
     measured.cached.push(await lane(CACHED_SAMPLE, 'cached'));
+    const warm = events.length;
     measured.fast.push(await lane(FAST_READ_OPERATIONS, 'fast'));
+    assert.equal(authRequests(events.slice(warm).filter(path => path !== '/auth/v1/user')), 0, 'warm reads never read CRM permissions again, on either lane');
     if (enabled) assert.equal(events.filter(path => path.endsWith('/hermes_domain_read_fast_v1')).length, FAST_READ_OPERATIONS.length);
     if (enabled) {
+      // 22/12: danh mục đọc hết 5 phút thì xác minh lại phiên Auth, quyền CRM vẫn lấy từ bộ nhớ; SQL từ chối (42501) ⇒ lần dựng sau đọc quyền thật.
+      const customers = async () => { const at = events.length, response = await backend.mcp(token, 'tools/call', { name: 'crm_read_customers', arguments: {} });
+        return { isError: response.body.result.isError, auth: events.slice(at).filter(path => path === '/auth/v1/user').length, all: authRequests(events.slice(at)) }; };
+      f.advance(300_000); assert.deepEqual(await customers(), { isError: false, auth: 1, all: 1 });
+      denied = true; assert.equal((await customers()).isError, true); denied = false;
+      f.advance(300_000); const reread = await customers();
+      assert.equal(reread.isError, false); assert.equal(reread.auth, 1); assert.ok(reread.all > 3, `a refusal drops the remembered permissions of the read lane too (${reread.all})`);
       missingRpc = true;
       for (const operation of ['customers', 'leads']) {
         const start = events.length;
@@ -614,7 +625,8 @@ test('Hợp đồng: khoá tạm phòng mượn sale_phong.lock_room của lớp
     const on = f.read().joined?.policy.action.includes(key) === true, allowed = on && crm(key);
     return { allowed, companyEnabled: on, buildingIds: allowed ? [I.building] : [] };
   };
-  const member = () => ({ organizationId: I.org, userId: I.user, membershipId: I.member, authorizationVersion: 1, isSuperadmin: false, policyVersion: 1 });
+  const member = () => ({ organizationId: I.org, userId: I.user, membershipId: I.member,
+    authorizationVersion: f.read().joined?.membership.authorizationVersion ?? 1, isSuperadmin: false, policyVersion: 1 });
   f.configuration.fetch = async (url, options) => {
     const path = new URL(url).pathname;
     // SQL trả mọi khoá có dòng chính sách, kể cả sale_phong.lock_room của contract.room_lock; lớp thao tác bỏ qua khoá mượn.
@@ -655,8 +667,9 @@ test('Hợp đồng: khoá tạm phòng mượn sale_phong.lock_room của lớp
   assert.deepEqual(withTc.items.map(item => item.action), EIGHT);
   assert.deepEqual(withTc.notPermitted.map(item => item.action), LOCKS);
 
-  // 3. Có quyền CRM sale_phong.lock_room: hai thao tác hiện đúng chỗ, hết notPermitted, tám thao tác kia giữ nguyên từng mục.
-  state.crmLock = true;
+  // 3. Chủ cấp quyền CRM sale_phong.lock_room (phiên bản quyền của công ty tăng): hai thao tác hiện đúng chỗ ngay lượt sau, hết notPermitted,
+  // tám thao tác kia giữ nguyên từng mục.
+  state.crmLock = true; joined.membership.authorizationVersion++;
   const granted = await contract();
   assert.deepEqual(granted.items.map(item => item.action), ['contract.notice_set', 'contract.notice_cancel', ...LOCKS, ...EIGHT.slice(2)]);
   assert.equal(granted.notPermitted, undefined);
@@ -1387,12 +1400,12 @@ test('options disconnect cannot release the global sixteen-request budget before
   }finally{hold.resolve();await http.close();}
 });
 
-// Nhớ quyền 30 phút (28/10, authority-context-cache.mjs). Production đo 28/10: keepalive `ping` 180 s của Hermes (2 lần dựng authority
+// Nhớ quyền tới khi quyền đổi, tối đa 24 giờ (28/10 và 22/12, authority-context-cache.mjs). Production đo 28/10: keepalive `ping` 180 s của Hermes (2 lần dựng authority
 // mỗi ping) + làn gia hạn ~10 phút (9–11 lần) = ~100 lần dựng/giờ, mỗi lần 15 RPC quyền CRM + /auth/v1/user.
 const PERMISSION_READ = path => /^\/rest\/v1\/rpc\/(?:get_authorization_context_v1|get_my_organizations|hermes_scope_buildings_v1|hermes_group_action_context_v1|hermes_[a-z0-9_]*capabilities(?:_v[0-9]+)?)$/.test(path);
 const INITIALIZE = { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'hermes-fixture', version: '1' } };
 
-test('nhớ quyền: ping/initialize/tools/list qua MCP không đọc lại RPC quyền CRM, tools/call vẫn đọc thật, authorityCacheTtlMs 0 giữ hành vi cũ', async t => {
+test('nhớ quyền: ping/initialize/tools/list/tools/call qua MCP không đọc lại RPC quyền CRM; authorityCacheTtlMs 0 đọc quyền thật mọi lượt', async t => {
   const f = fakeBackend(), http = await listening(t, { ...f.configuration, connectorOnly: true }), token = (await http.connect()).body.token;
   const count = since => ({ permission: f.calls.slice(since).filter(call => PERMISSION_READ(call.path)).length,
     user: f.calls.slice(since).filter(call => call.path === '/auth/v1/user').length });
@@ -1408,22 +1421,41 @@ test('nhớ quyền: ping/initialize/tools/list qua MCP không đọc lại RPC 
   at = f.calls.length;
   const called = await http.mcp(token, 'tools/call', { name: 'crm_auth_context', arguments: {} });
   assert.equal(called.body.result.isError, false);
-  assert.ok(count(at).permission >= 2 * build, 'tools/call builds the full authority at admission and after the audit');
+  assert.deepEqual(count(at), { permission: 0, user: 2 }, 'tools/call reuses the remembered permissions, the Auth session is still verified at admission and after the audit');
+  // Xem trước/gửi tin nhóm Zalo giữ authority gốc: đọc quyền thật dù bộ nhớ còn hạn (ở đây người dùng không có quyền nhóm ⇒ bị từ chối).
+  at = f.calls.length;
+  const preview = await http.mcp(token, 'tools/call', { name: 'crm_group_room_preview', arguments: { roomIds: [I.building], conversationIds: [I.scope] } });
+  assert.equal(preview.body.result.isError, true); assert.equal(count(at).permission, build, 'group preview reads CRM permissions again');
   // Thu hẹp kết nối (epoch mới) có hiệu lực ngay ở tools/list, không chờ hết hạn nhớ.
   assert.equal((await http.browser('restrict', { connectionId: I.connection, expectedEpoch: 2, restrictions: { read: [], action: [] }, scopeIds: [] })).status, 200);
   assert.deepEqual((await http.mcp(token, 'tools/list')).body.result.tools, []);
+  // Dịch vụ nghiệp vụ (đọc phòng) cũng dùng quyền đã nhớ: chính sách mới ⇒ một lượt đọc quyền thật, lượt sau không đọc lại.
+  const r = fakeBackend(), rooms = await listening(t, r.configuration), roomToken = (await rooms.connect()).body.token;
+  assert.equal((await rooms.mcp(roomToken, 'ping')).status, 200); r.grantRooms();
+  // Chốt 1: đổi vai trò, quyền riêng hay phạm vi làm phiên bản quyền của công ty tăng ⇒ cũng đúng một lượt đọc quyền thật.
+  for (const change of [() => {}, () => { r.read().joined.membership.authorizationVersion++; }]) {
+    change();
+    for (const permission of [build, 0]) {
+      const since = r.calls.length;
+      const listed = await rooms.mcp(roomToken, 'tools/call', { name: 'crm_available_rooms', arguments: { buildingName: 'House', limit: 100 } });
+      assert.equal(listed.body.result.isError, false); assert.equal(r.calls.slice(since).filter(call => PERMISSION_READ(call.path)).length, permission);
+    }
+  }
   // Tắt bằng cấu hình: mỗi ping dựng authority đầy đủ hai lần như trước 28/10.
   const g = fakeBackend(), legacy = await listening(t, { ...g.configuration, connectorOnly: true, authorityCacheTtlMs: 0 });
   const legacyToken = (await legacy.connect()).body.token, legacyAt = g.calls.length;
   for (let n = 0; n < 3; n++) assert.equal((await legacy.mcp(legacyToken, 'ping')).status, 200);
   assert.equal(g.calls.slice(legacyAt).filter(call => PERMISSION_READ(call.path)).length, 3 * 2 * build);
-  t.diagnostic(`permission RPC per authority build=${build}; warm ping/tools/list/initialize=0; ttl 0: ${2 * build} per ping`);
+  const legacyCall = g.calls.length;
+  assert.equal((await legacy.mcp(legacyToken, 'tools/call', { name: 'crm_auth_context', arguments: {} })).body.result.isError, false);
+  assert.ok(g.calls.slice(legacyCall).filter(call => PERMISSION_READ(call.path)).length >= 2 * build, 'ttl 0: tools/call reads at admission and after the audit');
+  t.diagnostic(`permission RPC per authority build=${build}; warm ping/tools/list/initialize/tools/call=0; ttl 0: ${2 * build} per ping`);
 });
 
-test('nhớ quyền: làn gia hạn/refresh của host dùng lại quyền đã nhớ; revision phiên mới đọc lại đúng một lần', async t => {
+test('nhớ quyền: làn gia hạn/refresh của host dùng lại quyền đã nhớ, kể cả sau khi phiên Auth được làm mới', async t => {
   const f = fakeBackend(), http = await listening(t, f.configuration), token = (await http.connect()).body.token;
   const reads = since => f.calls.slice(since).filter(call => PERMISSION_READ(call.path)).length, signal = () => new AbortController().signal;
-  let at = f.calls.length; assert.equal((await http.mcp(token, 'ping')).status, 200); const build = reads(at);
+  let at = f.calls.length; assert.equal((await http.mcp(token, 'ping')).status, 200); assert.ok(reads(at) >= 3, 'one cold build');
   at = f.calls.length;
   assert.equal((await http.resolveConnection(token, { signal: signal() })).connectionId, I.connection);
   assert.equal((await http.renewConnection(token, { signal: signal() })).status, 'renewed');
@@ -1432,14 +1464,14 @@ test('nhớ quyền: làn gia hạn/refresh của host dùng lại quyền đã 
   assert.equal(reads(at), 0, 'discovery, renewal and maintenance (12 authority builds) reuse the remembered CRM read');
   f.nearSessionExpiry(); const refresh = arrangeRefresh(f);
   at = f.calls.length;
-  assert.equal((await http.mcp(token, 'ping')).status, 200); // 57 min later: the 30-min entry has expired ⇒ one cold build
-  assert.equal(reads(at), build);
+  assert.equal((await http.mcp(token, 'ping')).status, 200); assert.equal(reads(at), 0, '57 min later the entry still stands');
   const operation = http.beginConnectionMaintenance(token, { signal: signal() });
   assert.equal((await operation.result).status, 'renewed'); await operation.drained;
   assert.deepEqual(refresh.operations, ['acquire_refresh', 'dispatch_refresh', 'stage_refresh', 'publish_refresh']);
-  assert.equal(reads(at), 2 * build, 'the refreshed provider session (new revision) is read once, then reused by the rest of the lane');
+  assert.equal(reads(at), 0, 'a refreshed provider session (new revision and expiry) changes no permission');
+  assert.equal((await http.mcp(token, 'ping')).status, 200); assert.equal(reads(at), 0);
   assert(f.calls.filter(call => call.path === '/auth/v1/user' && call.options.headers.authorization === `Bearer ${refresh.nextJwt}`).length >= 2);
-  for (const authorityCacheTtlMs of [-1, 1, 59_999, 3_600_001, '1800000', null, 1.5]) {
+  for (const authorityCacheTtlMs of [-1, 1, 59_999, 86_400_001, '1800000', null, 1.5]) {
     assert.throws(() => createHermesBackend({ ...f.configuration, authorityCacheTtlMs }), /invalid_backend_config/, JSON.stringify(authorityCacheTtlMs));
   }
 });
