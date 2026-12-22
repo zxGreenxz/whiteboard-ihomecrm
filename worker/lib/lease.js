@@ -9,7 +9,7 @@
 // =============================================================
 import crypto from 'node:crypto';
 import os from 'node:os';
-import { sb, log } from './ctx.js';
+import { sb, log, ORG_FILTER } from './ctx.js';
 
 export const INSTANCE_ID = crypto.randomUUID();
 const LEASE_TTL_MS = 30_000;
@@ -57,6 +57,21 @@ export async function heartbeatLease() {
     .select('instance_id');
   if (error) { log('heartbeatLease error', error.message); return null; } // unknown; deadline below closes the session
   return !!(data && data.length);
+}
+
+// Vẫn là nhịp trên, hỏi kèm «có việc nào bị sót lời gọi không» trong cùng một lệnh.
+// Database chưa có hàm (chưa áp migration 20261222155125) → gia hạn cách cũ và báo
+// onState(null) để worker tiếp tục hỏi mỗi 2 giây.
+export async function heartbeatWithCheck(onState) {
+  const { data, error } = await sb.rpc('zalo_worker_heartbeat_v1', {
+    p_instance_id: INSTANCE_ID, p_heartbeat_at: new Date().toISOString(),
+    p_org_ids: ORG_FILTER.length ? ORG_FILTER : null,
+  });
+  if (error?.code === 'PGRST202') { onState(null); return heartbeatLease(); }
+  if (error) { log('heartbeatLease error', error.message); return null; }
+  if (data?.held !== true) return data?.held === false ? false : null;
+  onState(data);
+  return true;
 }
 
 // Separate from the send loop: a slow media upload must not starve lease

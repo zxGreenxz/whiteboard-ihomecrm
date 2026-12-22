@@ -7,6 +7,7 @@
 // duyệt. Logic nằm trong lib/: ctx (state chung) · session-store (mã hoá
 // phiên AES-256-GCM) · lease (đơn-instance) · login (QR/re-login/backoff/
 // kick) · watchdog (keepalive + proactive re-login) · inbound (tin đến) ·
+// wake-channel (database gọi khi có việc, thay cho hỏi mỗi 2 giây) ·
 // media (gửi ảnh/file/voice/sticker) · queue (job dispatch).
 //
 // Chạy LOCAL trước để quét QR/test, rồi VPS (pm2, kill_timeout ≥15s).
@@ -21,12 +22,12 @@
 // tài khoản phụ, KHÔNG mở Zalo Web nơi khác cùng nick.
 // =============================================================
 import {
-  sb, log, sleep, POLL_MS, ORG_FILTER,
+  sb, log, sleep, POLL_MS, POLL_ONLY, ORG_FILTER,
   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
-  sessions, orgCache,
+  sessions, loggingIn, orgCache,
 } from './lib/ctx.js';
 import { sessionKeyReady } from './lib/session-store.js';
-import { claimLease, startLeaseHeartbeat, releaseLease, INSTANCE_ID } from './lib/lease.js';
+import { claimLease, heartbeatWithCheck, startLeaseHeartbeat, releaseLease, INSTANCE_ID } from './lib/lease.js';
 import { startLoginQR, tryRelogin, shouldRelogin } from './lib/login.js';
 import { watchdogTick, WATCHDOG_MS } from './lib/watchdog.js';
 import { processJob, recoverInterruptedJobs } from './lib/queue.js';
@@ -35,6 +36,7 @@ import { reconcileAccountSessions, stopAccountSession } from './lib/session-life
 import { startNativeBridge } from './lib/hermes-native-bridge.js';
 import { createShutdownPolicy } from './lib/shutdown-policy.js';
 import { pollHistory } from './lib/phone-runner.js';
+import { createWorkFlags, startWakeChannel } from './lib/wake-channel.js';
 
 // ── Fail-closed từ boot: thiếu credential/khoá là DỪNG, không chạy nửa vời ──
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
@@ -52,56 +54,115 @@ if (!sessionKeyReady()) {
 let ticking = false;
 let shuttingDown = false;
 
-async function tick() {
-  if (ticking || shuttingDown) return;   // CHỐNG tick chồng nhau
-  ticking = true;
+// Cờ «có cần hỏi database không» — xem wake-channel.js.
+const flags = createWorkFlags({ pollOnly: POLL_ONLY });
+const JOB_BATCH = 10;
+const jobGap = () => 700 + Math.floor(Math.random() * 800);
+let accountRows = [];
+let accountsSeq = 0;
+let accountsApplied = 0;
+let lastJobAt = 0;
+
+// Đọc danh sách nick rồi đóng phiên của nick không còn 'connected'. Tick và watchdog
+// có thể cùng đọc: chỉ nhận lượt hỏi SAU cùng, lượt cũ về muộn thì bỏ.
+async function loadAccounts() {
+  const seq = ++accountsSeq;
+  flags.startAccounts();
   try {
-    // accounts: nạp org cache + luồng đăng nhập / re-login
     let accQ = sb.from('zalo_accounts')
       .select('id, user_id, organization_id, name, status, meta, zalo_uid, login_requested_at')
       .eq('kind', 'personal');
     if (ORG_FILTER.length) accQ = accQ.in('organization_id', ORG_FILTER);
-    const { data: accounts, error: accountsError } = await accQ;
-    // Dừng theo tín hiệu thì lease vẫn còn hiệu lực: không chặn ở đây là lượt tick
-    // đang chờ query sẽ đăng nhập lại đúng các phiên shutdown vừa đóng.
-    if (shuttingDown) return;
-    if (accountsError) throw new Error(`Không đọc được tài khoản: ${accountsError.message}`);
-    reconcileAccountSessions(accounts || [], sessions);
-    for (const a of accounts || []) orgCache.set(a.id, a.organization_id);
-    for (const a of accounts || []) {
-      pollHistory(a, () => shuttingDown);
-      if (a.status === 'connecting' || a.status === 'waiting_scan') {
-        startLoginQR(a);
-      } else if ((a.status === 'connected' || a.status === 'error')
-                 && !sessions.has(a.id) && shouldRelogin(a.id)) {
-        // 'connected' mà không có phiên RAM = vừa boot / rớt âm thầm;
-        // 'error' = máy trạng thái backoff/kick trong login.js quyết nhịp thử lại.
-        // 'disconnected' là Ý NGƯỜI DÙNG — tuyệt đối không tự nối lại.
-        tryRelogin(a);
-      }
-    }
+    const { data, error } = await accQ;
+    // Dừng theo tín hiệu thì lease vẫn còn hiệu lực: không chặn ở đây là lượt đang chờ
+    // query sẽ đăng nhập lại đúng các phiên shutdown vừa đóng.
+    if (shuttingDown || seq < accountsApplied) return;
+    if (error) throw new Error(`Không đọc được tài khoản: ${error.message}`);
+    accountsApplied = seq;
+    accountRows = data || [];
+    reconcileAccountSessions(accountRows, sessions);
+    for (const a of accountRows) orgCache.set(a.id, a.organization_id);
+  } catch (error) { flags.failAccounts(); throw error; }
+}
 
-    // hàng đợi gửi — RẢI NHỊP giữa các job (chống Zalo coi broadcast là spam)
-    let jobQ = sb.from('zalo_send_queue')
-      .select('id,user_id,organization_id,account_id,conversation_id,message_id,payload,attempts,last_error,created_at,not_before,hermes_group_dispatch_id')
-      .eq('channel', 'personal').eq('status', 'queued')
-      .or(`not_before.is.null,not_before.lte."${new Date().toISOString()}"`)
-      .order('created_at', { ascending: true }).limit(10);
-    if (ORG_FILTER.length) jobQ = jobQ.in('organization_id', ORG_FILTER);
-    const { data: jobs } = await jobQ;
-    for (let i = 0; i < (jobs || []).length; i++) {
-      if (shuttingDown) break;
-      await processJob(jobs[i]);
-      if (i < jobs.length - 1) await sleep(700 + Math.floor(Math.random() * 800));
+const wantsQR = (a) => a.status === 'connecting' || a.status === 'waiting_scan';
+
+// accounts: luồng đăng nhập / re-login
+async function tickAccounts() {
+  // QR chỉ bắt đầu từ dòng VỪA ĐỌC: lượt quét trước vừa hỏng thì bản nhớ còn ghi
+  // 'waiting_scan', đăng nhập theo nó là chiếm chỗ của lần bấm kế tiếp.
+  if (flags.needsAccounts() || accountRows.some((a) => wantsQR(a) && !sessions.has(a.id) && !loggingIn.has(a.id))) {
+    await loadAccounts();
+    if (shuttingDown) return;
+  }
+  for (const a of accountRows) {
+    pollHistory(a, () => shuttingDown);
+    if (wantsQR(a)) {
+      startLoginQR(a);
+    } else if ((a.status === 'connected' || a.status === 'error')
+               && !sessions.has(a.id) && shouldRelogin(a.id)) {
+      // 'connected' mà không có phiên RAM = vừa boot / rớt âm thầm;
+      // 'error' = máy trạng thái backoff/kick trong login.js quyết nhịp thử lại.
+      // 'disconnected' là Ý NGƯỜI DÙNG — tuyệt đối không tự nối lại.
+      tryRelogin(a);
     }
+  }
+}
+
+const queued = (columns) => {
+  const query = sb.from('zalo_send_queue').select(columns).eq('channel', 'personal').eq('status', 'queued');
+  return ORG_FILTER.length ? query.in('organization_id', ORG_FILTER) : query;
+};
+
+// hàng đợi gửi — RẢI NHỊP giữa các job (chống Zalo coi broadcast là spam)
+async function tickQueue() {
+  if (!flags.needsQueue()) return;
+  flags.startQueue();
+  try {
+    const { data, error } = await queued('id,user_id,organization_id,account_id,conversation_id,message_id,payload,attempts,last_error,created_at,not_before,hermes_group_dispatch_id')
+      .or(`not_before.is.null,not_before.lte."${new Date().toISOString()}"`)
+      .order('created_at', { ascending: true }).limit(JOB_BATCH);
+    if (error) { flags.failQueue(); log('không đọc được hàng đợi:', error.message); return; }
+    const jobs = data || [];
+    // Được gọi là đọc ngay, nên khoảng nghỉ sau tin của lượt trước phải tự giữ.
+    if (jobs.length && !POLL_ONLY) await sleep(Math.max(0, lastJobAt + jobGap() - Date.now()));
+    for (let i = 0; i < jobs.length; i++) {
+      if (shuttingDown) return;
+      await processJob(jobs[i]);
+      lastJobAt = Date.now();
+      if (i < jobs.length - 1) await sleep(jobGap());
+    }
+    if (flags.polling()) return;
+    if (jobs.length === JOB_BATCH) { flags.more(); return; }
+    // Hết việc tới hạn → hẹn giờ theo việc sớm nhất. Việc tới hạn mà chưa đi được
+    // (chờ tin phòng đứng trước) thì nextDue giữ cờ để tick sau hỏi lại.
+    const next = await queued('not_before,created_at').order('not_before', { ascending: true, nullsFirst: true }).limit(1);
+    if (next.error) { flags.failQueue(); log('không đọc được giờ hẹn kế tiếp:', next.error.message); return; }
+    const row = next.data?.[0];
+    if (row) flags.nextDue(row.not_before ?? row.created_at);
+  } catch (error) { flags.failQueue(); throw error; }
+}
+
+async function tick() {
+  if (ticking || shuttingDown) return;   // CHỐNG tick chồng nhau
+  ticking = true;
+  try {
+    do {
+      flags.takeAgain();
+      await tickAccounts();
+      if (shuttingDown) return;
+      await tickQueue();
+    } while (!shuttingDown && flags.takeAgain());
   } finally { ticking = false; }
 }
+const runTick = () => { tick().catch((e) => log('tick error', e.message)); };
 
 let tickTimer = null;
 let watchdogTimer = null;
 let automationTimer = null;
 let stopHeartbeat = null;
 let nativeBridge = null;
+let wakeChannel = null;
 
 async function main() {
   log('Zalo worker khởi động →', SUPABASE_URL, '· instance', INSTANCE_ID.slice(0, 8));
@@ -116,10 +177,23 @@ async function main() {
   }
   log('đã giữ lease đơn-instance.');
 
-  stopHeartbeat = startLeaseHeartbeat({ onLost: () => {
-    log('không còn lease hợp lệ — dừng phiên rồi thoát để được dựng lại.');
-    return shutdownPolicy.onLeaseLost();
-  } });
+  // Lời gọi rớt thì nhịp còn sống thấy việc sót: trễ nhất một nhịp (5 giây).
+  const onState = (state, wasBusy) => {
+    if (flags.check(state, wasBusy || ticking)) wakeChannel?.restart('kênh câm: có việc mà không lời gọi nào tới');
+    // tickTimer có rồi mới chạy: lúc khởi động còn phải đối soát hàng đợi trước lượt đầu.
+    // Đang hỏi mỗi 2 giây thì vòng tick tự lo.
+    if (tickTimer && !flags.polling() && (flags.needsAccounts() || flags.needsQueue())) runTick();
+  };
+  stopHeartbeat = startLeaseHeartbeat({
+    ...(POLL_ONLY ? {} : { heartbeat: () => {
+      const wasBusy = ticking;
+      return heartbeatWithCheck((state) => onState(state, wasBusy));
+    } }),
+    onLost: () => {
+      log('không còn lease hợp lệ — dừng phiên rồi thoát để được dựng lại.');
+      return shutdownPolicy.onLeaseLost();
+    },
+  });
   nativeBridge = await startNativeBridge({ onFault: code => log('native hermes', code) });
   await recoverInterruptedJobs();
 
@@ -127,11 +201,22 @@ async function main() {
   // Mất lease/nhận tín hiệu ngay trong lúc khởi động: shutdown đã clearInterval khi
   // ba nhịp dưới đây chưa tồn tại — dựng chúng lúc này là để lại handle không ai gỡ.
   if (shuttingDown) return;
-  tickTimer = setInterval(() => { tick().catch((e) => log('tick error', e.message)); }, POLL_MS);
-  watchdogTimer = setInterval(() => {
-    sb.from('zalo_accounts').select('id, user_id, organization_id, name, status, meta, zalo_uid, login_requested_at').eq('kind', 'personal')
-      .then(({ data, error }) => { if (error) throw error; return watchdogTick(data || []); })
-      .then(() => {}, (e) => log('watchdog error', e?.message || e));
+  // Nhịp 2 giây vẫn chạy trong RAM: pollHistory, nhịp nối lại và QR sống nhờ nó. Nó chỉ
+  // hỏi database khi cờ bảo.
+  tickTimer = setInterval(runTick, POLL_MS);
+  if (POLL_ONLY) log('ZALO_WORKER_POLL_ONLY: hỏi database mỗi 2 giây, không nghe gọi việc.');
+  else {
+    wakeChannel = startWakeChannel({
+      client: sb, log,
+      onCall: (kind) => { flags.call(kind); runTick(); },
+      onListening: (listening) => { flags.setListening(listening); if (listening) runTick(); },
+    });
+  }
+  watchdogTimer = setInterval(async () => {
+    try {
+      if (flags.needsAccounts()) await loadAccounts();
+      if (!shuttingDown) await watchdogTick(accountRows);
+    } catch (e) { log('watchdog error', e?.message || e); }
   }, WATCHDOG_MS);
 
   // Tự động hoá chạy nhịp riêng (1 phút): lịch tính theo phút nên không cần bám
@@ -152,6 +237,7 @@ async function shutdown({ armDeadline }) {
   clearInterval(tickTimer);
   clearInterval(watchdogTimer);
   clearInterval(automationTimer);
+  wakeChannel?.stop();
   // Close listeners immediately so disconnect/shutdown cannot keep ingesting
   // events while an in-flight provider call is waiting for its response.
   for (const [id] of sessions) {

@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-22T14:28:41.579Z",
+  "generatedAt": "2026-12-22T16:25:47.525Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1081,
-    "unknown": 84,
+    "unknown": 85,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15944,6 +15944,22 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-22T12:40:43.054Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql",
+      "version": "20261222155125",
+      "name": "zalo_goi_worker_khi_co_viec",
+      "scheme": "timestamp14",
+      "sha256": "03c3fc487f8fa273bd76bf977ad97ea4d6088f7d0ec8470b82e5e563f6296a82",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.zalo_goi_worker_v1",
+        "function:public.zalo_worker_heartbeat_v1",
+        "trigger:public.zalo_send_queue.zz_zalo_goi_worker_ins",
+        "trigger:public.zalo_send_queue.zz_zalo_goi_worker_upd",
+        "trigger:public.zalo_accounts.zz_zalo_goi_worker_them_xoa"
       ]
     },
     {

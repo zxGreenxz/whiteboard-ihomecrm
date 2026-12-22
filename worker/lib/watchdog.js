@@ -12,7 +12,7 @@ import { Zalo } from 'zca-js';
 import { log, sessions, loggingIn } from './ctx.js';
 import { loadSession } from './session-store.js';
 import { noteDisconnect, tryRelogin } from './login.js';
-import { reconcileAccountSessions, stopAccountSession } from './session-lifecycle.js';
+import { stopAccountSession } from './session-lifecycle.js';
 import { isLeaseActive } from './lease.js';
 
 export const WATCHDOG_MS = 90_000;
@@ -64,9 +64,10 @@ async function proactiveRelogin(accountId, s, accountRow) {
   }
 }
 
-// accountRows: dòng zalo_accounts mới nhất (tick truyền vào — khỏi query lại).
+// accountRows: dòng zalo_accounts worker đang nhớ. Việc đóng phiên của nick đã ngắt nằm ở
+// loadAccounts (index.js), chỉ chạy trên dòng VỪA ĐỌC: đối chiếu bằng bản nhớ cũ ở đây có thể
+// đóng nhầm phiên vừa đăng nhập xong.
 export async function watchdogTick(accountRows) {
-  reconcileAccountSessions(accountRows || [], sessions);
   const rowById = new Map((accountRows || []).map((a) => [a.id, a]));
   for (const [accountId, s] of sessions) {
     // proactive trước — phiên sắp hết hạn thì probe cũng vô ích
