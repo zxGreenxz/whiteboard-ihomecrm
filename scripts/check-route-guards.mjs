@@ -149,9 +149,6 @@ export const PUBLIC_ROUTES = new Map([
   ["/cn/:slug", "link tên miền cho chủ nhà — vào bằng PIN, server chống dò, phiên thu hồi được"],
   ["/xem-camera/:code?", "khách xem lại một kênh camera được chia sẻ — vào bằng ID + mật khẩu, server chống dò, lượt tự hết hạn và thu hồi được"],
   ["/xem-file/:code?", "mở mục được chia sẻ từ Lưu trữ của tôi — ID + mật khẩu, server chống dò, lượt tự hết hạn"],
-  ["/quayso", "sự kiện quay số cho sale, không đăng nhập"],
-  ["/quayso/:slug", "sự kiện quay số theo slug"],
-  ["/quayso/:slug/quay", "màn quay của sự kiện"],
   ["*", "trang 404"],
 ]);
 

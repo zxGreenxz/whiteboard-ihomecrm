@@ -41,7 +41,7 @@ Trên màn hình rộng, thanh bên mở sẵn. Màn hình hẹp hơn thì thanh
   - **Tài chính**: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Chờ duyệt, Sổ quỹ, Phí cố định, Cam kết chi, Bảng lương, Ví cá nhân.
   - Các mục đơn: **Trung tâm mạng**, **Công việc**, **Thông báo**.
 - **BÁO CÁO** — Báo cáo bất động sản; **Báo cáo tài chính**: Dòng tiền, Báo cáo Lợi Nhuận, Lịch thanh toán, Tiền thừa, Danh sách tiền cọc.
-- **CÀI ĐẶT HỆ THỐNG** — **Cài đặt hệ thống**: Cài đặt chung, Danh mục khác, Mẫu biểu, Tổ chức, Thành viên, Mẫu vai trò, Kết nối Hermes, Quay số may mắn.
+- **CÀI ĐẶT HỆ THỐNG** — **Cài đặt hệ thống**: Cài đặt chung, Danh mục khác, Mẫu biểu, Tổ chức, Thành viên, Mẫu vai trò, Kết nối Hermes.
 - **TÀI KHOẢN** — Thông tin cá nhân, Gói cước.
 
 **Bước 3**: Bấm tên một mục có mũi tên (vd **Tài chính**) để mở danh sách con. Mục chứa trang đang mở tự bung sẵn.

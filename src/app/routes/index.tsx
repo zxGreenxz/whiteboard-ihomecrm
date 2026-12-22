@@ -10,7 +10,7 @@ import { hideAppSplash } from "@/lib/appSplash";
 import { landlordPortalSlugFromHost } from "@/lib/landlordPortalHost";
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
 import { RequirePermission } from "../../components/auth/RequirePermission";
-import { ChatZaloPage, LandlordPortalPage, LuckyDrawAdminPage } from "../lazyPages";
+import { ChatZaloPage, LandlordPortalPage } from "../lazyPages";
 import NotFound from "../../pages/NotFound";
 import { publicRoutes } from "./publicRoutes";
 import { quickTrackRoutes } from "./quickTrackRoutes";
@@ -79,17 +79,6 @@ export function AppRoutes() {
         {/* ========================================
             PROTECTED ROUTES - Require authentication
             ======================================== */}
-
-        {/* Quản trị sự kiện quay số: server tự guard OWNER/STAFF qua RPC
-            (42501), route chỉ cần đăng nhập. */}
-        <Route
-          path="/quayso/admin"
-          element={
-            <ProtectedRoute>
-              <LuckyDrawAdminPage />
-            </ProtectedRoute>
-          }
-        />
 
         {quickTrackRoutes}
         {/* === KÊNH CHAT === */}
