@@ -1,5 +1,7 @@
 import { applicationRoutes, endpoint, inScope, isObject, type Route } from "../_shared/ai-routing.ts";
 
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
+
 type Obj = Record<string, unknown>;
 type Kind = "photo" | "day" | "zalo" | "reason";
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
@@ -8,6 +10,10 @@ const int = (v: unknown) =>
   Number.isSafeInteger(v) && Number(v) >= 0 && Number(v) <= 10000000 ? Number(v) : 0;
 const env = (key: string) => Deno.env.get(key);
 const maxFile = 5 * 1024 * 1024;
+// Tổng giờ chờ AI của một lượt. Ngày 22/12/2026 nguồn AI chậm gấp bốn thường lệ, một ảnh mất 31–38
+// giây, nên mức 21 giây cũ cắt gần hết. Cộng tải ảnh và ghi kết quả là khoảng 2 phút: vừa trong 200
+// giây Edge chừa cho lượt vào muộn nhất (gói trả phí) và 3 phút hàng đợi giữ việc.
+const aiWait = 90000;
 export function clean(value: string) {
   return value
     .replace(/https?:\/\/\S+/gi, "[link]")
@@ -256,10 +262,15 @@ export async function processReview(
     kind === "photo"
       ? [{ type: "text", text: "Kiểm ảnh khu vực chung." }, await imagePart(base, headers, input, send)]
       : JSON.stringify(input, (_k, v) => (typeof v === "string" ? clean(v) : v));
-  let last: Obj = {};
-  for (const route of routes) {
+  // Bỏ nguồn thiếu khoá trước khi chia giờ: nguồn còn lại duy nhất được chờ trọn, còn nếu có hai
+  // nguồn mà nguồn đầu treo thì nguồn sau vẫn còn phần của mình.
+  const sources = routes.flatMap((route) => {
     const dest = endpoint(route.provider, config);
-    if (!dest || !inScope(route.provider, route.model)) continue;
+    return dest && inScope(route.provider, route.model) ? [{ route, dest }] : [];
+  });
+  const end = Date.now() + aiWait;
+  let last: Obj = {};
+  for (const [i, { route, dest }] of sources.entries()) {
     last = { ...route };
     try {
       const res = await send(dest.base + "/chat/completions", {
@@ -275,7 +286,7 @@ export async function processReview(
           response_format: { type: "json_object" },
         }),
         redirect: "error",
-        signal: AbortSignal.timeout(21000),
+        signal: AbortSignal.timeout(Math.floor((end - Date.now()) / (sources.length - i))),
       });
       if (!res.ok) continue;
       const data = await res.json();
@@ -315,19 +326,31 @@ export async function handle(request: Request, send: typeof fetch = fetch, confi
   try {
     const job = await rpc("work_ai_claim_v1", { p_nonce: nonce });
     if (!job || !isObject(job.input) || !["day", "photo", "zalo", "reason"].includes(job.kind)) return fail(403);
-    const start = Date.now();
-    let reply: Obj = {};
-    try {
-      reply = await processReview(job.kind, job.input, base, headers, send, config);
-    } catch {
-      /* Lỗi tải ảnh hoặc thiếu nguồn. */
+    const review = async () => {
+      const start = Date.now();
+      let reply: Obj = {};
+      try {
+        reply = await processReview(job.kind, job.input, base, headers, send, config);
+      } catch {
+        /* Lỗi tải ảnh hoặc thiếu nguồn. */
+      }
+      const ms = Date.now() - start;
+      const done = await rpc("work_ai_finish_v1", {
+        p_id: job.id,
+        p_lease: job.lease,
+        p_reply: { ...reply, ms },
+      }).catch(() => false);
+      // Chạy nền thì nhật ký Edge chỉ còn mã 202, dòng này thay cho mã 503 của lượt không có kết quả.
+      if (done !== true) console.error(JSON.stringify({ evt: "work_ai_no_result", id: job.id, kind: job.kind, ms }));
+      return done === true;
+    };
+    // pg_net chờ cả lô lệnh xong mới gửi lô kế, nên trả lời ngay để một lượt AI chậm không giữ chân
+    // các lịch khác. Lượt bị cắt giữa chừng hết hạn giữ thì hàng đợi tự giao lại.
+    if (typeof EdgeRuntime !== "undefined" && EdgeRuntime?.waitUntil) {
+      EdgeRuntime.waitUntil(review());
+      return fail(202);
     }
-    const done = await rpc("work_ai_finish_v1", {
-      p_id: job.id,
-      p_lease: job.lease,
-      p_reply: { ...reply, ms: Date.now() - start },
-    });
-    return fail(done === true ? 204 : 503);
+    return fail((await review()) ? 204 : 503);
   } catch {
     return fail(503);
   }
