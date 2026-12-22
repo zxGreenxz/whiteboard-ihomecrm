@@ -1130,7 +1130,7 @@
       ]
     },
     "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql": {
-      "sha256": "c84f9bd6db879a93fc2fbb533457e8c93e90154baf0a47f5c0aa4fc29de0861c",
+      "sha256": "7d5bbbcac7ff54a58ee14ae60d95d5717f32d0106b02ec6bfda506283af19c54",
       "missingObjects": [
         "function:app_private.zalo_goi_worker_v1",
         "function:public.zalo_worker_heartbeat_v1",
@@ -1142,15 +1142,15 @@
       "lyLe": "Trigger gọi Zalo worker khi có việc và hàm nhịp còn sống kèm kiểm việc sót, chủ duyệt ba đợt ngày 22/12/2026. Đã áp trên TEST ngày 22/12/2026. Migration đang chờ forward lane trên production; worker đang chạy chưa dùng tới các đối tượng này.",
       "bangChung": [
         {
-          "duong_dan": "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql:27",
+          "duong_dan": "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql:28",
           "trich_doan": "CREATE OR REPLACE FUNCTION app_private.zalo_goi_worker_v1()"
         },
         {
-          "duong_dan": "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql:64",
+          "duong_dan": "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql:66",
           "trich_doan": "CREATE OR REPLACE TRIGGER zz_zalo_goi_worker_ins AFTER INSERT ON public.zalo_send_queue"
         },
         {
-          "duong_dan": "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql:74",
+          "duong_dan": "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql:76",
           "trich_doan": "CREATE OR REPLACE FUNCTION public.zalo_worker_heartbeat_v1("
         }
       ]

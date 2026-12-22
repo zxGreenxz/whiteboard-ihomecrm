@@ -377,8 +377,8 @@ describe('worker được database gọi', () => {
     expect(process.exit).not.toHaveBeenCalled();
   });
 
-  // Hỏng ngay (hàm lỗi) và hỏng muộn hơn hạn 8 giây của nhịp còn sống (câu kiểm bị huỷ vì quá giờ).
-  it.each([['42703', 50], ['57014', 8_500], ['', 50]])('phần kiểm việc sót hỏng (mã %s sau %s ms): vẫn giữ lease, hỏi mỗi 2 giây, hết hỏng thì thôi hỏi', async (code, after) => {
+  // Hỏng ngay (hàm lỗi), bị huỷ vì quá giờ, và treo hẳn không trả lời.
+  it.each([['42703', 50], ['', 50], ['57014', 8_500], ['treo', 3_600_000]])('phần kiểm việc sót hỏng (mã %s sau %s ms): vẫn giữ lease, hỏi mỗi 2 giây, hết hỏng thì thôi hỏi', async (code, after) => {
     await boot();
     db.checkFails = { code, after }; db.leaseWrites = 0;
     await advance(3 * 60_000);

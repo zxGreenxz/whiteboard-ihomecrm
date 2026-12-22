@@ -19,8 +19,9 @@
 -- worker. Đổi nhịp trong worker/lib/lease.js thì xem lại số 12 này.
 --
 -- LỆNH GHI GỐC KHÔNG HỎNG VÌ LỜI GỌI: realtime.send tự nuốt lỗi, và khối EXCEPTION dưới đây nuốt phần còn lại. Cả hai
--- không bắt được query_canceled (57014), nên hàm trigger có lock_timeout riêng: realtime.messages bị khoá (Realtime tạo
--- phân vùng ngày trong lúc pg_dump đang chạy) thì bỏ lời gọi sau 0,3 giây thay vì treo tới khi lệnh ghi bị huỷ.
+-- không bắt được query_canceled (57014), nên không được chờ khoá: realtime.messages bị khoá (Realtime tạo phân vùng ngày
+-- trong lúc pg_dump đang chạy) thì LOCK … NOWAIT bỏ lời gọi ngay, không treo lệnh ghi tới khi bị huỷ. zalo_broadcast ghi
+-- từng người một trong một lệnh, nên chờ dù chỉ 0,3 giây mỗi người cũng đủ quá hạn 8 giây. lock_timeout chặn phần còn lại.
 -- =====================================================================
 SET LOCAL lock_timeout = '5s';
 
@@ -51,6 +52,7 @@ BEGIN
     ) INTO v_goi;
   END IF;
   IF v_goi THEN
+    LOCK TABLE realtime.messages IN ROW EXCLUSIVE MODE NOWAIT;
     PERFORM realtime.send('{}'::jsonb, CASE TG_TABLE_NAME WHEN 'zalo_send_queue' THEN 'queue' ELSE 'accounts' END, 'zalo-worker', true);
   END IF;
   RETURN NULL;
