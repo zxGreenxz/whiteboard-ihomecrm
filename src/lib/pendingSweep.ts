@@ -46,8 +46,7 @@ export const PENDING_SWEEP_SOURCES: readonly PendingSweepSource[] = [
 
 /**
  * Ba họ khoá của bản trước không còn mã nào ghi hay đọc (hai họ đầu đo đợt 11, 27/11/2026):
- * - quay số `ihome:lucky-draw-intent:v1:<mã yêu cầu>`: bản hiện hành lưu lượt quay vào `meta` của dấu `lucky-admin`; khoá cũ
- *   chỉ còn được gỡ khi dấu bản trước của đúng sự kiện được gỡ (`luckyDrawApi.ts`);
+ * - quay số `ihome:lucky-draw-intent:v1:<mã yêu cầu>`: gỡ cùng trang Quay số (23/12/2026);
  * - mẫu in mặc định `ihome:template-default-intent:v1:<mã yêu cầu>`: đợt 8 bỏ dấu và bỏ chỗ ghi (`useToggleDefaultTemplate`),
  *   đợt 11 xoá luôn module đọc/ghi của nó;
  * - vết chuyển khách hẹn `ihome:lead-conversion-trace:v1:<mã yêu cầu>`: gỡ cùng trang Khách hẹn (22/12/2026).

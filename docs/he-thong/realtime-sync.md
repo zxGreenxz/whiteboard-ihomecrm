@@ -242,7 +242,6 @@ trên `realtime.messages` so chuỗi topic) — ngoài phạm vi đợt 21/10.
 | `["cash-handovers"]`, Zalo accounts | 5 phút (từ 60 s) | hub/kênh Zalo đã phủ + bắt kịp; poll chỉ là lưới an toàn |
 | Zalo worker status | 60 s | nhịp tim worker, không có realtime |
 | Network Center hạm đội + toà đang chọn | 60 s, **chỉ khi tab hiện** | nhãn độ tươi ("x giây trước", tuổi backup) tính lúc map trong queryFn; bỏ nghe nhịp tim thì nhãn đứng yên tới ~30 phút (RT-CLIENT-6) |
-| Quay số công khai | 1,2–10 s; **quay xong/đã đóng giãn 30 s (màn chiếu) / 60 s (người xem), cả hai chỉ khi tab hiện**; dừng hẳn khi `closed` liên tục quá 6 giờ; bấm "Quay lại" trên màn chiếu hỏi server trước, không diễn lại kết quả đã bị huỷ | link công khai, không realtime; "Huỷ kết quả và mở lại" phải tới được màn chiếu (RT-CLIENT-2) |
 
 Báo cáo nặng: `financial-analysis`, `settlement-report`, `monthly-building-profit` đã nằm trong descriptor
 `income_expenses`; từ 21/10 thêm `["reports"]` vào `invoices`/`income_expenses`/`contracts` (RT-HUB-11).
