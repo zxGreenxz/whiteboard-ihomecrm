@@ -1455,7 +1455,7 @@ test('nhớ quyền: ping/initialize/tools/list/tools/call qua MCP không đọc
 // Chuyển một toà vào cụm của người dùng không làm tăng phiên bản quyền của công ty: SQL (quyền thật) nhận lệnh ở toà đó trong khi phạm
 // vi đã nhớ chưa có nó. live = trạng thái sống của database.
 function scopeChangeBackend() {
-  const f = fakeBackend(), original = f.configuration.fetch, live = { buildings: [I.building], allowed: true, writes: new Map() };
+  const f = fakeBackend(), original = f.configuration.fetch, live = { buildings: [I.building], allowed: true, invalidRoom: null, writes: new Map() };
   const cap = allowed => ({ allowed, companyEnabled: allowed, buildingIds: allowed ? [...live.buildings] : [] });
   const envelope = permissions => { const { joined } = f.read(); return Response.json({ organizationId: I.org, userId: I.user, membershipId: I.member,
     authorizationVersion: joined.membership.authorizationVersion, isSuperadmin: false, policyVersion: joined.policy.version, permissions }); };
@@ -1469,6 +1469,7 @@ function scopeChangeBackend() {
     if (name !== 'hermes_sale_actions_v1') return undefined;
     const { p_operation: operation, p_input: input } = args;
     if (operation === 'patch' && !live.allowed) return Response.json({ code: '42501', message: 'denied', details: null, hint: null }, { status: 403 });
+    if (operation === 'patch' && input.roomId === live.invalidRoom) return Response.json({ code: '22023', message: 'invalid', details: null, hint: null }, { status: 400 });
     if (operation === 'patch') live.writes.set(input.requestId, { id: input.roomId, roomId: input.roomId, buildingId: live.buildings.at(-1), revision: 'b'.repeat(32),
       state: 'UPDATED', receivedAmount: null, receipts: [], expiresAt: null, fields: ['rent_price'] });
     const receipt = live.writes.get(input.requestId) ?? null;
@@ -1525,6 +1526,14 @@ test('nhớ quyền: SQL từ chối vì quyền (42501, phiên bản không tă
     assert.equal((await call('crm_sale_action', { operation, input }))[1].error, 'tool_not_available', 'the real read no longer offers the tool');
     assert.equal((await call('ping'))[2], 0);
   }
+});
+
+test('nhớ quyền: lô Sale có một phòng nhập sai (22023) ⇒ không phải lỗi quyền, mục nhớ giữ nguyên', async t => {
+  const f = scopeChangeBackend(), call = await f.open(t); assert.ok((await call('ping'))[2] >= 3);
+  f.live.invalidRoom = patchOf(1).roomId;
+  const [failed, value, reads] = await call('crm_sale_action', { operation: 'bulk_patch', input: { requestId: id(49), items: [patchOf(1), patchOf(2)] } });
+  assert.deepEqual([failed, value.items.map(item => item.outcome).join(), reads], [false, 'invalid,applied', 0]);
+  assert.equal((await call('ping'))[2], 0, 'an invalid item says nothing about permissions');
 });
 
 test('nhớ quyền: đọc nhanh (readFastPath) gặp toà vừa vào cụm ⇒ từ chối một lần rồi đọc quyền thật, không chờ hết 5 phút của danh mục đọc', async t => {
