@@ -11809,6 +11809,7 @@ export type Database = {
           is_active: boolean
           note: string | null
           organization_id: string
+          rent_month_offset: number
           role_title: string
           room_id: string | null
           staff_id: string
@@ -11828,6 +11829,7 @@ export type Database = {
           is_active?: boolean
           note?: string | null
           organization_id: string
+          rent_month_offset?: number
           role_title?: string
           room_id?: string | null
           staff_id: string
@@ -11846,6 +11848,7 @@ export type Database = {
           is_active?: boolean
           note?: string | null
           organization_id?: string
+          rent_month_offset?: number
           role_title?: string
           room_id?: string | null
           staff_id?: string
@@ -19256,6 +19259,7 @@ export type Database = {
           paid: number
           payout_voucher_id: string | null
           period_month: string
+          rent_month_offset: number | null
           room_rent: number
           staff_id: string
           status: string
@@ -19282,6 +19286,7 @@ export type Database = {
           paid?: number
           payout_voucher_id?: string | null
           period_month: string
+          rent_month_offset?: number | null
           room_rent?: number
           staff_id: string
           status?: string
@@ -19307,6 +19312,7 @@ export type Database = {
           paid?: number
           payout_voucher_id?: string | null
           period_month?: string
+          rent_month_offset?: number | null
           room_rent?: number
           staff_id?: string
           status?: string
