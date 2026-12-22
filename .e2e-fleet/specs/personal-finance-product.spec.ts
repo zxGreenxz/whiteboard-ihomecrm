@@ -225,6 +225,46 @@ test.describe("attachment voice", () => {
     expect(o.blocked).toEqual([]);
   });
 
+  test("after three AI failures the retry button calls AI again and turns it back on", async ({ page }, info) => {
+    const o = await open(page, "company");
+    let calls = 0, broken = true;
+    // 200 kèm thân sai khuôn: tính là lỗi tạm mà không sinh dòng lỗi mạng trong console.
+    await page.route("**/__ai/chat/completions", route => {
+      calls += 1;
+      return route.fulfill({ json: { choices: [{ message: { content: broken ? "không phải JSON" : JSON.stringify({
+        items: [{ desc: "cà phê", amount_vnd: 25000, category: null, confidence: 1 }],
+        total_vnd: 25000, date: null, vendor: null, building_mention: null, room_mention: null,
+        customer_code: null, period_start: null, period_end: null,
+      }) } }] } });
+    });
+    await nav(page, "Ghi thu chi");
+    const sheet = page.getByRole("dialog", { name: "Ghi thu chi", exact: true });
+    await sheet.getByRole("button", { name: "Công ty", exact: true }).click();
+    const send = async (text: string) => {
+      await sheet.getByLabel("Nội dung khoản chi").fill(text);
+      await sheet.getByRole("button", { name: "Gửi", exact: true }).click();
+      await expect(sheet.getByText(text, { exact: true })).toBeVisible();
+      await expect(sheet.getByText("Đang đọc nội dung…")).toHaveCount(0);
+    };
+    for (const text of ["mua cà phê một", "mua cà phê hai", "mua cà phê ba"]) await send(text);
+    const stopped = calls;
+    await send("mua cà phê bốn");
+    expect(calls).toBe(stopped);
+    await expect(sheet.getByText(/AI vừa lỗi liên tục nên chưa đọc câu này/)).toBeVisible();
+    await page.screenshot({ path: info.outputPath("ai-stopped.png") });
+    broken = false;
+    await sheet.getByRole("button", { name: "Thử AI lại", exact: true }).first().click();
+    await expect(sheet.getByText("25.000đ", { exact: true })).toBeVisible();
+    await expect(sheet.getByText(/AI vừa lỗi liên tục nên chưa đọc câu này/)).toHaveCount(0);
+    expect(calls).toBe(stopped + 1);
+    await page.screenshot({ path: info.outputPath("ai-back.png") });
+    await send("mua cà phê năm");
+    expect(calls).toBe(stopped + 2);
+    expect(o.writes).toEqual([]);
+    expect(o.errors).toEqual([]);
+    expect(o.blocked).toEqual([]);
+  });
+
   test("company photo and text are read together into a company voucher card", async ({ page }, info) => {
     const o = await open(page, "company"), aiRequests: string[] = [];
     // Danh mục công ty trong dữ liệu giả là rỗng: trả mã hạng mục ở đây sẽ bị bộ đọc từ chối, nên để null.

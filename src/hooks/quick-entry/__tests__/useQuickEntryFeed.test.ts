@@ -484,6 +484,95 @@ describe("useQuickEntryFeed — tin chữ", () => {
     expect(result.current.messages[0]).toMatchObject({ aiRetry: false, note: null, reading: false });
   });
 
+  describe("AI tự ngắt sau ba lần lỗi tạm", () => {
+    const fail = { ok: false, error: classifyAiError({ status: 503, code: "quick_entry_all_failed" }) };
+    const stopped = async (over: Partial<QuickEntryRefs> = {}) => {
+      h.readWithAi.mockResolvedValue(fail);
+      const view = mount(refs(over));
+      for (const t of ["102LVT a 10k", "102LVT b 10k", "102LVT c 10k"]) {
+        await act(async () => view.result.current.submitText(t, "company"));
+      }
+      expect(view.result.current.aiOff).toMatchObject({ retryable: true });
+      expect(h.readWithAi).toHaveBeenCalledTimes(3);
+      return view;
+    };
+
+    it("bấm thử lại ⇒ gọi AI thật; AI đọc được ⇒ bật lại cho các câu sau", async () => {
+      const { result } = await stopped();
+      h.readWithAi.mockResolvedValue(ok(ai({ items: [{ desc: "c", amount_vnd: 10_000, category: "c1", confidence: 0.9 }] })));
+      const newest = result.current.messages[0];
+      expect(newest).toMatchObject({ text: "102LVT c 10k", aiRetry: true });
+      await act(async () => result.current.retryAi(newest.id));
+      expect(h.readWithAi).toHaveBeenCalledTimes(4);
+      expect(result.current.aiOff).toBeNull();
+      expect(result.current.cards[newest.cardIds[0]].state.draft.lines[0].categoryId).toBe("t-vt");
+      await act(async () => result.current.submitText("102LVT d 10k", "company"));
+      expect(h.readWithAi).toHaveBeenCalledTimes(5);
+    });
+
+    it("bấm thử lại mà vẫn lỗi ⇒ ngắt lại ngay, nút còn để bấm tiếp", async () => {
+      const { result } = await stopped();
+      const id = result.current.messages[0].id;
+      await act(async () => result.current.retryAi(id));
+      expect(h.readWithAi).toHaveBeenCalledTimes(4);
+      expect(result.current.aiOff).toMatchObject({ retryable: true });
+      expect(result.current.messages[0]).toMatchObject({ aiRetry: true, reading: false });
+      await act(async () => result.current.submitText("102LVT d 10k", "company"));
+      expect(h.readWithAi).toHaveBeenCalledTimes(4);
+    });
+
+    it("gửi câu mới lúc đang ngắt ⇒ không gọi AI, nhưng nói rõ và cho thử lại", async () => {
+      const { result } = await stopped();
+      await act(async () => result.current.submitText("102LVT d 10k", "company"));
+      expect(h.readWithAi).toHaveBeenCalledTimes(3);
+      expect(result.current.messages[0]).toMatchObject({ text: "102LVT d 10k", aiRetry: true, reading: false });
+      expect(result.current.messages[0].note).toMatch(/chưa đọc câu này/);
+    });
+
+    it("thử lại tin hai thẻ, thẻ lỗi về trước rồi thẻ đọc được về sau ⇒ AI bật lại", async () => {
+      const buildings = [
+        { id: "b102", name: "Toà 102", code: "102LVT" },
+        { id: "b405", name: "Toà 405", code: "405PVB" },
+      ];
+      const { result } = await stopped({ resolveRefs: { buildings, rooms: [], feeAccounts: [] } });
+      await act(async () => result.current.submitText("102LVT sơn 30k; 405PVB keo 20k", "company"));
+      const two = result.current.messages[0];
+      expect(two.cardIds).toHaveLength(2);
+      const pendingReads: Array<(r: AiRead) => void> = [];
+      h.readWithAi.mockImplementation(() => new Promise<AiRead>((resolve) => pendingReads.push(resolve)));
+      let done: Promise<void> = Promise.resolve();
+      await act(async () => { done = result.current.retryAi(two.id); });
+      expect(pendingReads).toHaveLength(2);
+      await act(async () => { pendingReads[0](fail as AiRead); });
+      expect(result.current.aiOff).not.toBeNull();
+      await act(async () => { pendingReads[1](ok(ai())); await done; });
+      expect(result.current.aiOff).toBeNull();
+    });
+
+    it("câu cá nhân nhắc toà lúc AI ngắt ⇒ còn lời nhắc chuyển Công ty lẫn lời báo AI; thử lại không làm mất lời nhắc", async () => {
+      const { result } = await stopped();
+      await act(async () => result.current.submitText("102LVT sơn 30k", "personal"));
+      expect(result.current.messages[0].note).toMatch(/chuyển sang “Công ty”.*chưa đọc câu này/);
+      h.readWithAi.mockResolvedValue(ok(ai()));
+      await act(async () => result.current.retryAi(result.current.messages[0].id));
+      expect(result.current.messages[0].note).toMatch(/chuyển sang “Công ty”/);
+      expect(result.current.messages[0].note).not.toMatch(/chưa đọc câu này/);
+    });
+
+    it("thử lại gặp hết lượt ⇒ tắt hẳn, bấm nữa cũng không gọi", async () => {
+      const { result } = await stopped();
+      h.readWithAi.mockResolvedValue({ ok: false, error: classifyAiError({ status: 429, code: "quick_entry_daily_cap" }) });
+      const [newest, older] = result.current.messages;
+      await act(async () => result.current.retryAi(newest.id));
+      expect(result.current.aiOff).toMatchObject({ kind: "daily_cap", retryable: false });
+      await act(async () => result.current.retryAi(older.id));
+      expect(h.readWithAi).toHaveBeenCalledTimes(4);
+      await act(async () => result.current.submitText("102LVT d 10k", "company"));
+      expect(result.current.messages[0]).toMatchObject({ aiRetry: false });
+      expect(result.current.messages[0].note).toMatch(/hết lượt AI/);
+    });
+  });
+
   it("AI bị tắt (không phải lỗi tạm thời) ⇒ không mời thử lại", async () => {
     h.readWithAi.mockResolvedValue({ ok: false, error: classifyAiError({ status: 403, code: "quick_entry_disabled" }) });
     const { result } = mount();
