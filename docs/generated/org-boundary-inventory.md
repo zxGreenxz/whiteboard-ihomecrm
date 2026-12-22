@@ -2,7 +2,7 @@
 
 > Sinh bằng máy — `node scripts/build-org-boundary-inventory.mjs --write`. Đừng sửa tay.
 
-Chụp lúc 2026-12-19T08:28:18.220Z · DA_CO_BOUNDARY=278 · EXEMPT=1 · NO_ORG_COLUMN=25
+Chụp lúc 2026-12-22T12:41:37.914Z · DA_CO_BOUNDARY=278 · EXEMPT=1 · NO_ORG_COLUMN=25
 
 | Bảng | Nhóm | Giai đoạn | Có cột org | Biên giới | authenticated đọc | Realtime | Dòng trong plan |
 |---|---|---|---|---|---|---|---|
@@ -197,7 +197,7 @@ Chụp lúc 2026-12-19T08:28:18.220Z · DA_CO_BOUNDARY=278 · EXEMPT=1 · NO_ORG
 | network_site_settings | DA_CO_BOUNDARY | — | có | network_site_settings_org_boundary | không | không | — |
 | network_sla_daily | DA_CO_BOUNDARY | — | có | network_sla_daily_org_boundary | không | không | — |
 | network_worker_assignments | DA_CO_BOUNDARY | — | có | network_worker_assignments_org_boundary | không | không | — |
-| network_worker_building_status | DA_CO_BOUNDARY | — | có | network_worker_building_status_org_boundary | có | có | — |
+| network_worker_building_status | DA_CO_BOUNDARY | — | có | network_worker_building_status_org_boundary | có | không | — |
 | network_worker_credentials | NO_ORG_COLUMN | — | không | — | không | không | — |
 | network_worker_heartbeats | NO_ORG_COLUMN | — | không | — | không | không | — |
 | network_workers | NO_ORG_COLUMN | — | không | — | không | không | — |

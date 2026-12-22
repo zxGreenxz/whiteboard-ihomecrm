@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { bangMoChoKhach } from "../../../scripts/check-realtime-surface.mjs";
+import { SQL_REALTIME } from "../../../scripts/generate-realtime-surface.mjs";
 import { ID, apChuoiThanhVien, docMigration, maLoi, md5Than, taoDbThongBao, trichHam, voiVai } from "./fixtures/notificationPipelineDb";
 
 /**
@@ -245,10 +247,13 @@ describe("Khách chưa đăng nhập và realtime", () => {
   const docDuoc = async (vai: string) => (await db.query<{ t: string }>(
     `SELECT c.relname t FROM pg_publication_tables p JOIN pg_class c ON c.oid = format('%I.%I', p.schemaname, p.tablename)::regclass
       WHERE p.pubname = 'supabase_realtime' AND has_table_privilege($1, c.oid, 'SELECT')`, [vai])).rows.length;
+  /** Hỏi bằng đúng câu SQL và cách đọc của gate check-realtime-surface. */
+  const gateThay = async () => bangMoChoKhach((await db.query(SQL_REALTIME)).rows);
 
   it("không đọc được bảng nào đang phát; người đăng nhập đọc như cũ", async () => {
     expect(BANG_PHAT.length).toBeGreaterThan(20);
     expect([await docDuoc("anon"), await docDuoc("authenticated")]).toEqual([0, BANG_PHAT.length]);
+    expect(await gateThay()).toEqual([]);
     for (const ham of HAM_DONG_HO) {
       const q = await mot<object>("SELECT has_function_privilege('anon', $1, 'EXECUTE') anon, has_function_privilege('authenticated', $1, 'EXECUTE') a, has_function_privilege('service_role', $1, 'EXECUTE') s", [ham]);
       expect(q, ham).toEqual({ anon: false, a: true, s: true });
@@ -257,6 +262,7 @@ describe("Khách chưa đăng nhập và realtime", () => {
 
   it("bảng mở một cột cho khách cũng bị đóng; bảng mở cho mọi vai (PUBLIC) thì cả migration lùi", rieng(async () => {
     await db.exec("CREATE TABLE public.bang_sot(id uuid, ten text); GRANT SELECT (ten) ON public.bang_sot TO anon; ALTER PUBLICATION supabase_realtime ADD TABLE public.bang_sot");
+    expect(await gateThay()).toEqual(["bang_sot"]);
     await db.exec(sqlTrong);
     expect((await mot<{ q: boolean }>("SELECT has_any_column_privilege('anon', 'public.bang_sot', 'SELECT') q")).q).toBe(false);
     await db.exec("GRANT SELECT ON public.bang_sot TO PUBLIC");
