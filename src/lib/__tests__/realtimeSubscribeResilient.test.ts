@@ -40,6 +40,7 @@ import {
   getRealtimeHealth,
   requestResyncAll,
 } from "@/lib/realtime/channelHealth";
+import { CHO_SAN_SANG_MS, __resetTabNghiForTest } from "@/lib/realtime/tabNghi";
 
 function last() {
   return harness.channels[harness.channels.length - 1];
@@ -57,6 +58,9 @@ function setVisibility(state: "visible" | "hidden") {
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
+/** Server xác nhận postgres_changes của kênh đã chạy. */
+const SAN_SANG = { extension: "postgres_changes", status: "ok", message: "Subscribed to PostgreSQL" };
+
 describe("subscribeResilient", () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
@@ -67,6 +71,7 @@ describe("subscribeResilient", () => {
     harness.channelFactory.mockClear();
     harness.removeChannel.mockClear();
     __resetChannelHealthForTest();
+    __resetTabNghiForTest();
     warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     setVisibility("visible");
   });
@@ -129,18 +134,105 @@ describe("subscribeResilient", () => {
     expect(onResync).toHaveBeenCalledTimes(3);
   });
 
-  it("tab hiện lại bắt kịp trước, kênh join lại ngay sau: lượt SUBSCRIBED bị giãn cách được hoãn chứ không mất (RT-CLIENT-3)", () => {
+  it("kênh rớt lúc tab ẩn: hiện lại thì ĐỢI kênh nhận được sự kiện rồi bắt kịp đúng một lượt (RT-CLIENT-3)", () => {
     const { onResync } = open();
     last().cb!("SUBSCRIBED");
     setVisibility("hidden");
     vi.advanceTimersByTime(AN_TAB_TOI_THIEU_MS);
     last().cb!("CHANNEL_ERROR");
     setVisibility("visible");
+    expect(onResync).not.toHaveBeenCalled();
+    expect(getRealtimeHealth().state).toBe("connecting");
+    vi.advanceTimersByTime(1_000);
+    last().cb!("SUBSCRIBED");
+    // SUBSCRIBED chưa phải mốc nhận được sự kiện của database.
+    expect(onResync).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(500);
+    systemCb()(SAN_SANG);
     expect(onResync).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(1_500);
+    vi.advanceTimersByTime(GIAN_CACH_BAT_KIP_MS * 3);
+    expect(onResync).toHaveBeenCalledTimes(1);
+  });
+
+  it("hiện lại mà kênh mãi chưa nối: hết giờ chờ thì tải bằng HTTP, nối được sau đó thì bù thêm một lượt", () => {
+    const { onResync } = open();
+    last().cb!("SUBSCRIBED");
+    setVisibility("hidden");
+    vi.advanceTimersByTime(AN_TAB_TOI_THIEU_MS);
+    last().cb!("CHANNEL_ERROR");
+    setVisibility("visible");
+    vi.advanceTimersByTime(CHO_SAN_SANG_MS);
+    expect(onResync).toHaveBeenCalledTimes(1);
+    // Từ đây mới là mất kết nối thật, dải cảnh báo tính giờ từ mốc này.
+    expect(getRealtimeHealth()).toMatchObject({ state: "interrupted", interruptedSince: Date.now() });
+    vi.advanceTimersByTime(GIAN_CACH_BAT_KIP_MS);
+    last().cb!("SUBSCRIBED");
+    expect(getRealtimeHealth().state).toBe("connected");
+    expect(onResync).toHaveBeenCalledTimes(1);
+    systemCb()(SAN_SANG);
+    expect(onResync).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(GIAN_CACH_BAT_KIP_MS * 3);
+    expect(onResync).toHaveBeenCalledTimes(2);
+  });
+
+  it("tải bằng HTTP rồi mới ẩn, hiện lại khi kênh vẫn chưa nối: lần 'ok' sau đó chỉ kéo theo một lượt", () => {
+    const { onResync } = open();
+    last().cb!("SUBSCRIBED");
+    setVisibility("hidden");
+    last().cb!("CHANNEL_ERROR");
+    setVisibility("visible");
+    vi.advanceTimersByTime(CHO_SAN_SANG_MS);
+    expect(onResync).toHaveBeenCalledTimes(1);
+    setVisibility("hidden");
+    vi.advanceTimersByTime(AN_TAB_TOI_THIEU_MS);
+    setVisibility("visible");
+    last().cb!("SUBSCRIBED");
+    systemCb()(SAN_SANG);
+    expect(onResync).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(GIAN_CACH_BAT_KIP_MS);
+    systemCb()(SAN_SANG);
+    vi.advanceTimersByTime(GIAN_CACH_BAT_KIP_MS);
+    expect(onResync).toHaveBeenCalledTimes(2);
+  });
+
+  it("rớt rồi nối lại, có mạng lại, bấm tải lại trong lúc ẩn: không bắt kịp lần nào, hiện lại đúng một lượt dù ẩn ngắn", () => {
+    const { onResync } = open();
+    last().cb!("SUBSCRIBED");
+    setVisibility("hidden");
+    last().cb!("CHANNEL_ERROR");
+    last().cb!("SUBSCRIBED");
+    window.dispatchEvent(new Event("online"));
+    requestResyncAll();
+    vi.advanceTimersByTime(20_000);
+    expect(onResync).not.toHaveBeenCalled();
+    setVisibility("visible");
+    expect(onResync).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(GIAN_CACH_BAT_KIP_MS * 3);
+    expect(onResync).toHaveBeenCalledTimes(1);
+  });
+
+  it("kênh đã rớt từ trước (WebSocket bị chặn): đổi tab qua lại ngắn không kéo theo lượt tải nào; ẩn ngắn mà rớt đúng lúc ẩn thì có", () => {
+    const { onResync } = open();
+    last().cb!("SUBSCRIBED");
+    last().cb!("CHANNEL_ERROR");
+    for (let i = 0; i < 5; i += 1) {
+      setVisibility("hidden");
+      last().cb!("CHANNEL_ERROR");
+      vi.advanceTimersByTime(5_000);
+      setVisibility("visible");
+      vi.advanceTimersByTime(CHO_SAN_SANG_MS * 2);
+    }
+    expect(onResync).not.toHaveBeenCalled();
+    expect(getRealtimeHealth().state).toBe("interrupted");
     last().cb!("SUBSCRIBED");
     expect(onResync).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(GIAN_CACH_BAT_KIP_MS - 1_500);
+
+    vi.advanceTimersByTime(GIAN_CACH_BAT_KIP_MS);
+    setVisibility("hidden");
+    last().cb!("CHANNEL_ERROR");
+    vi.advanceTimersByTime(5_000);
+    setVisibility("visible");
+    vi.advanceTimersByTime(CHO_SAN_SANG_MS);
     expect(onResync).toHaveBeenCalledTimes(2);
   });
 
