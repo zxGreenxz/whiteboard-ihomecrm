@@ -17,6 +17,7 @@ import { DAO } from "./check-strict-islands.mjs";
 import { isDeferredGate } from "./lib/deferred-modules.mjs";
 import { GATE_REGISTRY, GENERATOR_REGISTRY, getGate } from "./lib/gate-registry.mjs";
 import { createGateReceipt, canReuseGateReceipt } from "./lib/gate-evidence.mjs";
+import { LIVE_BROWSER_OBLIGATION } from "./lib/gate-e2e-local-evidence.mjs";
 import { indexInputConflicts } from "./lib/local-gate-snapshot.mjs";
 import { mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -213,6 +214,24 @@ export function goiYLive(plan, riskMap) {
   return paths.length || gates.length ? { paths, gates } : null;
 }
 
+/**
+ * Gate local vẫn đạt khi thiếu biên nhận E2E, còn CI thì đỏ — nên phải nói rõ ở đây.
+ * `plan` tính từ bản đang chạy trên production, như CI của main: biên nhận hết hiệu lực cả khi commit
+ * sau nó không đụng giao diện, nên chỉ nhìn phần đang stage thì sót.
+ */
+export function nhacBienNhanE2e(plan, { coMain = true } = {}) {
+  const thieu = [...new Set((plan.unavailable ?? []).filter((u) => u?.kind === LIVE_BROWSER_OBLIGATION)
+    .flatMap((u) => u.localEvidence?.missing ?? u.files))];
+  if (!thieu.length && (coMain || !plan.localEvidence?.length)) return [];
+  return [
+    thieu.length
+      ? `CẦN BIÊN NHẬN E2E cho ${thieu.length} spec (tính từ bản trên production), thiếu thì CI đỏ dù local đạt: ${thieu.join(', ')}`
+      : 'BIÊN NHẬN E2E SẮP HẾT HIỆU LỰC: nhánh thiếu commit của origin/main, CI gộp vào là đỏ.',
+    '   Làm ở bước cuối, khi nhánh đã gộp origin/main và mã đã commit: `npm run e2e:fleet:bien-nhan`, commit file sinh ra trong docs/generated/e2e-fleet-evidence rồi push.',
+    '   Biên nhận chỉ đúng với nguyên cây mã đã chạy: sửa thêm hoặc gộp main sau đó thì phải chạy lại.',
+  ];
+}
+
 // Default preview is for a human/agent. The complete snapshot stays in JSON evidence.
 export function summarizeGatePlan(plan) {
   return {
@@ -337,7 +356,14 @@ async function main() {
       if (result.status !== 'passed') console.error(result.stdout + result.stderr);
     }
     const requiredOnCi = plan.gateIds.filter((id) => !selected.some((gate) => gate.id === id));
-    if (plan.browserRequirements?.length) console.log('KIỂM UI CẦN BẰNG CHỨNG RIÊNG (gate kỹ thuật không xác nhận giao diện): ' + JSON.stringify(plan.browserRequirements));
+    const uiKhac = plan.browserRequirements?.filter((r) => r.status !== 'pending-local-receipt') ?? [];
+    if (uiKhac.length) console.log('KIỂM UI CẦN BẰNG CHỨNG RIÊNG (gate kỹ thuật không xác nhận giao diện): ' + JSON.stringify(uiKhac));
+    // Chỉ là lời nhắc: không tính được thì nói ra, không đổi kết quả gate.
+    try {
+      const tuProduction = planFromGit({ root: repoRoot, mode: 'staged', base: 'origin/production', environment: 'local' });
+      const coMain = spawnSync('git', ['merge-base', '--is-ancestor', 'origin/main', 'HEAD'], { cwd: repoRoot }).status === 0;
+      for (const dong of nhacBienNhanE2e(tuProduction, { coMain })) console.log(dong);
+    } catch (e) { console.log('CHƯA KIỂM biên nhận E2E so với origin/production: ' + String(e.message).split('\n')[0]); }
     if (requiredOnCi.length) console.log('CHƯA KIỂM ở local — CI chịu trách nhiệm: ' + requiredOnCi.join(', '));
     for (const [suite, count] of Object.entries(plan.ciSuiteRemainders ?? {})) console.log(`CI kiểm toàn bộ ${suite}, gồm ${count} file ngoài phần kiểm trực tiếp ở local.`);
     const goiY = live ? null : goiYLive(plan, riskMap);

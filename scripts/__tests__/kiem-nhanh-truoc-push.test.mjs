@@ -15,6 +15,7 @@ import {
   credentialLive,
   danhGiaLock,
   goiYLive,
+  nhacBienNhanE2e,
   selectLocalGates,
   danhSachChay,
   dungMigration,
@@ -288,6 +289,35 @@ describe("--live: gate cần credential chạy được ở máy", () => {
     expect(goiY(["src/lib/permissions.ts"]).paths).toHaveLength(1);
     expect(goiY(["docs/x.md"], ["check-docs", "check-definer-acl"]).gates).toEqual(["check-definer-acl"]);
     expect(goiY(["docs/x.md", "supabase/migrations-archive/old.sql"])).toBeNull();
+  });
+});
+
+describe("nhacBienNhanE2e", () => {
+  const spec = (ten) => `.e2e-fleet/specs/${ten}.spec.ts`;
+
+  it("nêu đúng spec còn thiếu, lệnh chạy và lúc biên nhận mất hiệu lực", () => {
+    const dong = nhacBienNhanE2e({ unavailable: [
+      { suiteId: "e2e-fleet", kind: "live-browser", files: [spec("a"), spec("b")], localEvidence: { missing: [spec("a")] } },
+      { suiteId: "voucher-detail-read-test", kind: "live-browser", files: [spec("a"), spec("c")] },
+      { gateId: "check-timezone", suiteId: "app-unit", reason: "không phải spec trình duyệt" },
+    ] }).join("\n");
+    expect(dong).toContain("2 spec");
+    expect(dong.split(spec("a"))).toHaveLength(2);
+    expect(dong).toContain(spec("c"));
+    expect(dong).not.toContain(spec("b"));
+    expect(dong).toContain("npm run e2e:fleet:bien-nhan");
+    expect(dong).toContain("gộp main sau đó thì phải chạy lại");
+  });
+
+  it("biên nhận đang đúng: chỉ nhắc khi nhánh còn thiếu commit của main", () => {
+    const du = { unavailable: [], localEvidence: [{ suiteId: "e2e-fleet", files: [spec("a")] }] };
+    expect(nhacBienNhanE2e(du, { coMain: true })).toEqual([]);
+    expect(nhacBienNhanE2e(du, { coMain: false }).join("\n")).toContain("thiếu commit của origin/main");
+  });
+
+  it("không cần spec nào thì không in gì, kể cả khi nhánh thiếu main", () => {
+    expect(nhacBienNhanE2e({}, { coMain: false })).toEqual([]);
+    expect(nhacBienNhanE2e({ unavailable: [], localEvidence: [] }, { coMain: false })).toEqual([]);
   });
 });
 

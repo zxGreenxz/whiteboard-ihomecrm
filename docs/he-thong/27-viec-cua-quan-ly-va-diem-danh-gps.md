@@ -127,7 +127,7 @@ Chưa làm: khớp số với khách thuê hoặc khách hàng, dọn theo hạn
 
 ## Bản đồ
 
-Leaflet, nạp động trong `JourneyMap`. Ảnh nền thử lần lượt OpenStreetMap, OSM Đức, OSM Pháp; đổi nguồn thì sửa `img-src` trong `vercel.json` và `scripts/test-env/chrome.mjs`. Không tải được ảnh nền thì hiện danh sách điểm dừng kèm link Google Maps.
+Leaflet, nạp động trong `JourneyMap`. Ảnh nền thử lần lượt OpenStreetMap, OSM Đức, OSM Pháp; đổi nguồn thì sửa `img-src` trong `web-headers.json` và `scripts/test-env/chrome.mjs`. Không tải được ảnh nền thì hiện danh sách điểm dừng kèm link Google Maps.
 
 ## Kiểm thử
 

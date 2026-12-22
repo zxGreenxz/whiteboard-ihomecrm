@@ -530,6 +530,19 @@ describe("Git snapshot selection", () => {
     expect(p.changedPaths).toEqual(expect.arrayContaining(["src/hooks/useInvoices.ts", "docs/guide.md"]));
     expect(p.profiles).toContain("money-auth");
   });
+  it("keeps each file content with its own path across delete, rename, add, empty and Unicode names", () => {
+    const { root, git, put } = gitFixture(); const dir = "src/hooks"; const last = `${dir}/Ảnh phiếu thu.ts`;
+    put(`${dir}/a-xoa.ts`, "export const a = 1;\n"); put(`${dir}/b-rong.ts`, ""); put(last, "export const b = 1;");
+    put(`${dir}/c-cu.ts`, "export const c = 1;\nexport const d = 2;\nexport const e = 3;\n");
+    git("add", dir); git("commit", "-qm", "before"); const base = git("rev-parse", "HEAD");
+    git("rm", "-q", `${dir}/a-xoa.ts`); git("mv", `${dir}/c-cu.ts`, `${dir}/c-moi.ts`);
+    put(`${dir}/b-rong.ts`, "export const g = 1;\n"); put(`${dir}/d-them.ts`, "export const f = 1;\n");
+    put(last, "export const savePayment = () => 1;");
+    git("add", dir); git("commit", "-qm", "after");
+    const p = planFromGit({ root, mode: "commit", base });
+    expect(p.changedPaths).toHaveLength(6);
+    expect(p.reasons.filter((r) => r.profile === "money-auth").map((r) => r.path)).toEqual([last]);
+  });
   it("missing base falls back full; an invalid explicit base does not become empty safe diff", () => {
     const { root } = gitFixture();
     expect(planFromGit({ root, mode: "commit" }).fullFallback).toBe(true);

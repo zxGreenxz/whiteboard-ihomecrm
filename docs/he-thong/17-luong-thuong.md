@@ -268,11 +268,11 @@ Khoản trả cho người quản lý điều hành được trừ khỏi LN t�
 
 ### 4.10. V5 — cron và fallback thủ công: **KHÔNG pg_cron** ([20260703000003](supabase/migrations/20260703000003_v5_jobs.sql))
 
-Logic job đặt **trong DB** (`v5_run_job`); transport hiện có Vercel Cron và nút chạy lại của admin:
+Logic job đặt **trong DB** (`v5_run_job`); transport hiện có Cloudflare Cron Trigger và nút chạy lại của admin:
 
 ```mermaid
 flowchart LR
-    VC["Vercel Cron (vercel.json crons)\nnightly 23:45 UTC = 06:45 VN\ndigest 00:00 UTC = 07:00 VN"] --> API["api/salary-v5-cron.js\n(x-cron-secret)"]
+    VC["Cloudflare Cron Trigger (infra/web-cloudflare/schedules.mjs)\nnightly 23:45 UTC = 06:45 VN\ndigest 00:00 UTC = 07:00 VN"] --> API["api/salary-v5-cron.js\n(x-cron-secret)"]
     API --> EF["edge fn salary-v5-jobs\n(transport + cron_runs idem)"]
     BTN["Nút 'Chạy lại' tab Cài đặt v5\n(JWT admin)"] --> EF
     EF --> RUN["v5_run_job trong DB\ntier · score · digest · close_period"]
@@ -359,6 +359,6 @@ Chủ công ty và super admin còn thấy bộ chọn người ở đầu màn 
 **Đi VÀO (domain khác phụ thuộc domain này):**
 - ← **Phân quyền ([01](01-phan-quyen-nhan-su.md))**: module `salary` trong catalog trang; scope V5 (missions/digest/close_period) chạy theo `staff_assignments` có `building_id`.
 - ← **Trang chủ/launcher**: tile "Hôm nay" (`/my-day`) nhóm Vận hành, gắn cờ hot.
-- ← **API cron** (`api/salary-v5-cron.js`): chuyển Vercel Cron sang edge function; worker Zalo không phải dependency của V5.
+- ← **API cron** (`api/salary-v5-cron.js`): chuyển Cloudflare Cron Trigger sang edge function; worker Zalo không phải dependency của V5.
 
 **Lưu ý ranh giới:** đừng nhầm 3 chữ "lương": (1) **Bảng lương quản lý** (doc này) — trả công vận hành từ việc thật; (2) **Lương điều hành** — khấu trừ tầng phân bổ LN (doc 12); (3) **HH Sale** — phiếu chi hoa hồng của domain thu chi được *đối chiếu vào* bảng lương chứ không sinh ra ở đây. Tương tự, `salary_work_ledger` là RPC (không có bảng cùng tên), còn "bảng kê đóng băng" mới là bảng thật (`salary_work_ledger_snapshot`).

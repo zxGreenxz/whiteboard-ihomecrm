@@ -96,7 +96,7 @@ gaps:
     where: >
       extensions/tam-tru/{submit-watch.js,panel.js,background.js} · src/hooks/useTamTruKetQuaSync.ts ·
       residence_registrations.procedure_code = 'TAMTRU_06'
-    expires_at: 2026-11-30
+    expires_at: 2027-01-31
     why: >
       Luồng Xóa đăng ký tạm trú (TAMTRU_06, commit f92fb650/77045536, 07/10/2026) đã kiểm sống
       phần ĐIỀN form trên Cổng DVC thật (không lưu, không nộp) và có unit test cho background,
@@ -104,6 +104,9 @@ gaps:
       nên việc submit-watch bắt mã từ add_subm_info_v2 và panel ghi procedureCode theo ô Thủ tục
       mới chỉ suy từ đọc mã trang (saveDataNew(isSend) dùng chung với đăng ký); (2) background.js
       và panel.js chưa chạy trong extension đã nạp — lúc kiểm sống chỉ chèn fill-engine vào trang.
+      Rà 22/12/2026 (chỉ đọc production): residence_registrations chưa có dòng TAMTRU_06 nào, tức
+      chưa ai nộp hồ sơ xoá bằng extension. Agent không tự nộp hồ sơ trên Cổng DVC, nên mục này
+      chờ lượt xoá thật đầu tiên của nhân viên.
     exit_condition: >
       Một lượt nộp xoá thật bằng extension ≥ 1.1.0 đã nạp: mã hồ sơ về CRM thành dòng
       residence_registrations có procedure_code TAMTRU_06, temp_resident_from/to NULL, hiện
