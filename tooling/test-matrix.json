@@ -2606,6 +2606,7 @@
         "infra/hermes-learning-audit/**/*.test.mjs",
         "infra/hermes-log-keeper/**/*.test.mjs",
         "infra/hermes-session-reset/**/*.test.mjs",
+        "infra/vercel-redirect/*.test.mjs",
         "infra/hermes-fleet/**/*.test.mjs",
         "worker/deploy/**/*.test.mjs",
         "scripts/__tests__/thu-public-execute-sql.test.mjs"
