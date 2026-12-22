@@ -124,6 +124,8 @@ export const COPILOT_PAGE_EXEMPTIONS = [
   { route: "/my-day/*", reason: "owner staff-day and GPS check-in surfaces are deferred" },
   { route: "/viec-cua-toi", reason: "device-local personal tasks are not a business-data Copilot surface" },
   { route: "/reports/coverage", reason: "coverage report is deferred" },
+  { route: "/luu-tru", reason: "private per-user storage is not a business-data Copilot surface" },
+  { route: "/xem-file/:code?", reason: "public shared-item page is not a Copilot surface" },
   { route: "/quayso/*", reason: "campaign/admin surface is deferred" },
   { route: "*", reason: "404 fallback is not a Copilot surface" },
   { route: "/register", reason: "authentication flow is not a Copilot surface" },

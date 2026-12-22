@@ -28,6 +28,7 @@ import {
   LandlordSettlementPublicPage,
   LandlordPortalPage,
   CameraSharePage,
+  SharedItemPage,
   PhongTrongPage,
   QuaySoPage,
   QuaySoScreenPage,
@@ -108,6 +109,17 @@ export const publicRoutes = (
       element={
         <Suspense fallback={null}>
           <CameraSharePage />
+        </Suspense>
+      }
+    />
+
+    {/* Mục được chia sẻ từ «Lưu trữ của tôi» (22/12/2026): /xem-file/<ID>. Đúng nick người chia sẻ thì vào thẳng, còn lại
+        nhập ID + mật khẩu; server chống dò mã, lượt chia sẻ tự hết hạn. KHÔNG bọc ProtectedRoute. */}
+    <Route
+      path="/xem-file/:code?"
+      element={
+        <Suspense fallback={null}>
+          <SharedItemPage />
         </Suspense>
       }
     />

@@ -112,4 +112,5 @@ export const routeLabels: Record<string, string> = {
   '/finance/my-salary': 'Lương của tôi',
   '/dashboard': 'Bảng tin',
   '/cua-van-tay': 'Cửa vân tay',
+  '/luu-tru': 'Lưu trữ của tôi',
 };

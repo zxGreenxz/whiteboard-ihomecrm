@@ -75,6 +75,7 @@ import {
   BadgeCheck,
   Handshake,
   Fingerprint,
+  FolderLock,
   Sun,
 } from 'lucide-react';
 
@@ -133,6 +134,7 @@ export const navigationGroups: NavGroup[] = [
       // máy tính. Route /my-day không bọc RequirePermission (ai đăng nhập cũng có ngày công của
       // mình) ⇒ không khai `module`, luôn hiện như ô launcher.
       { title: 'Hôm nay', href: '/my-day', icon: Sun },
+      { title: 'Lưu trữ của tôi', href: '/luu-tru', icon: FolderLock, requiresCompanyOwnerOrSuperAdmin: true },
       ...navFieldsFor('map').map((x) => ({ ...x, icon: Map }) satisfies NavItem),
     ],
   },
