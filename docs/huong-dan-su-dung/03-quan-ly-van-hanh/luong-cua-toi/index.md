@@ -30,7 +30,7 @@ Màn **Lương của tôi** là nơi nhân viên vận hành tự xem tiền lư
 
 - **Tổng thu nhập** = lương cứng + thưởng việc + đầu tư + hoa hồng (trước khi trừ).
 - **Còn nhận** = thực nhận (đã trừ ứng lương và tiền phòng) − phần đã trả. Góc phải hiện **Đã trả …** khi đã có phiếu lương được duyệt, nếu chưa thì hiện **Chuỗi** ngày liên tục.
-- Bấm một chip để mở bảng chi tiết của khoản đó (ví dụ từng dòng thưởng, từng phiếu hoa hồng, khoản ứng, khấu trừ tiền phòng tháng kế).
+- Bấm một chip để mở bảng chi tiết của khoản đó (ví dụ từng dòng thưởng, từng phiếu hoa hồng, khoản ứng, khấu trừ tiền phòng).
 
 **Bước 2**: Kéo xuống để xem **Chặng nhiệm vụ tháng** (các mốc **Khởi động**, **Bứt phá**, **Lương cứng**, **Vô địch** theo mục tiêu thu nhập), bốn ô **Thợ sửa chữa**, **Cú đêm** (HĐ ngoài giờ / CN / lễ), **Chuỗi lửa**, **Chuyên cần** (số ngày công), danh sách **Nhiệm vụ đã hoàn thành** (**Tất cả ›**) và **Hành trình 6 tháng** để so sánh các tháng.
 

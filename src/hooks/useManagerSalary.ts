@@ -487,8 +487,8 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
 
         let base = num(c.base_salary);
         // Tiền phòng: ưu tiên hoá đơn phòng nhân viên ở; chưa có HĐ → số cố định
-        // Kỳ đã chốt giữ cách trừ lúc chốt: đổi cấu hình sau đó không được làm khoản cấn nhảy sang hoá đơn khác.
-        const rentMonth = rentMonthFor(locked ? mRow.rent_month_offset : c.rent_month_offset);
+        // Kỳ đã chốt hoặc đã trả giữ cách trừ lúc đó: đổi cấu hình sau này không được làm khoản cấn nhảy sang hoá đơn khác.
+        const rentMonth = rentMonthFor(locked || num(mRow?.paid) > 0 ? mRow.rent_month_offset : c.rent_month_offset);
         const rentInvoice = c.room_id ? roomInvoice.get(roomInvoiceKey(c.room_id, rentMonth)) ?? null : null;
         let roomRent: number;
         let roomRentItems: { date: string; label: string; amount: number }[] = [];

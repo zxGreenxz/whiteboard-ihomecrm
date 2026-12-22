@@ -73,6 +73,11 @@ function ManagerDialog({ row, onClose }: { row?: ManagerConfigRow | null; onClos
   const thisYm = vnYmOf();
   const monthNo = (ym: string) => parseInt(ym.slice(5, 7), 10);
   const payMonth = monthNo(shiftYm(thisYm, -1));
+  // Đổi giữa chừng thì hai kỳ lương liền nhau cùng trừ một hoá đơn, hoặc bỏ sót một tháng.
+  const rentOffsetWarning = !row?.room_id || rentOffset === row.rent_month_offset ? ""
+    : ` Các kỳ chưa chốt và chưa trả sẽ tính lại. ${rentOffset === 0
+      ? "Kỳ đầu tiên sau khi đổi có thể trừ lại hoá đơn mà kỳ trước đã trừ, kiểm trước khi trả."
+      : "Có một tháng tiền phòng không kỳ lương nào trừ, cần thu riêng."}`;
   const rentMonthOf = (offset: RentMonthOffset) => offset === 1 ? monthNo(thisYm) : payMonth;
 
   return (
@@ -118,7 +123,7 @@ function ManagerDialog({ row, onClose }: { row?: ManagerConfigRow | null; onClos
           <div className="sal-field"><label htmlFor="salary-config-room">Tiền phòng cố định {roomId ? "(khi tháng chưa có HĐ)" : ""}</label><input id="salary-config-room" {...feedback.field("room")} className="sal-input mono" value={formatSalaryAmountInput(room)} onChange={(e) => setRoom(typedSalaryAmount(room, e))} inputMode="numeric" /></div>
           <div className="sal-field"><label htmlFor="salary-config-goal">Mục tiêu thu nhập tháng (tuỳ chọn)</label><input id="salary-config-goal" {...feedback.field("goal")} className="sal-input mono" value={formatSalaryAmountInput(goal)} onChange={(e) => setGoal(typedSalaryAmount(goal, e))} placeholder="14.000.000" inputMode="numeric" /></div>
         </div>
-        <div className="sal-helprow"><I.Home size={15} />{roomId ? `Lương tháng ${payMonth} tự trừ hoá đơn phòng tháng ${rentMonthOf(rentOffset)} (giá ưu đãi). Tháng đó chưa có hoá đơn thì trừ số cố định.${row && rentOffset !== row.rent_month_offset ? " Đổi cách trừ sẽ tính lại mọi kỳ chưa chốt." : ""}` : "Cấp tài khoản đăng nhập để quản lý tự xem lương realtime ở mục \"Lương của tôi\"."}</div>
+        <div className="sal-helprow"><I.Home size={15} />{roomId ? `Lương tháng ${payMonth} tự trừ hoá đơn phòng tháng ${rentMonthOf(rentOffset)} (giá ưu đãi). Tháng đó chưa có hoá đơn thì trừ số cố định.${rentOffsetWarning}` : "Cấp tài khoản đăng nhập để quản lý tự xem lương realtime ở mục \"Lương của tôi\"."}</div>
       </div>
       {["base","room","goal"].map(name=><React.Fragment key={name}>{feedback.issue(name)}</React.Fragment>)}
       {feedback.notice}

@@ -58,7 +58,7 @@ it('sửa quản lý: đổi sang trừ cùng tháng thì báo tính lại kỳ 
   const help=()=>document.querySelector('.sal-helprow')!.textContent;
   expect(help()).toContain('Lương tháng 11 tự trừ hoá đơn phòng tháng 12');expect(help()).not.toContain('tính lại');
   fireEvent.change(select,{target:{value:'0'}});
-  expect(help()).toContain('Lương tháng 11 tự trừ hoá đơn phòng tháng 11');expect(help()).toContain('tính lại mọi kỳ chưa chốt');
+  expect(help()).toContain('Lương tháng 11 tự trừ hoá đơn phòng tháng 11');expect(help()).toContain('Các kỳ chưa chốt và chưa trả sẽ tính lại. Kỳ đầu tiên sau khi đổi có thể trừ lại hoá đơn');
   fireEvent.click(within(document.querySelector('.sal-modal')! as HTMLElement).getByRole('button',{name:'Lưu'}));
   await waitFor(()=>expect(m.save).toHaveBeenCalledWith(expect.objectContaining({id:'c1',room_id:'r1',rent_month_offset:0})));
  }finally{vi.useRealTimers();}
@@ -69,4 +69,13 @@ it('không gán phòng thì ẩn ô chọn tháng và vẫn gửi mặc định 
  fireEvent.change(screen.getByLabelText('Nhân viên'),{target:{value:'u'}});
  fireEvent.click(within(document.querySelector('.sal-modal')! as HTMLElement).getByRole('button',{name:'Lưu'}));
  await waitFor(()=>expect(m.save).toHaveBeenCalledWith(expect.objectContaining({room_id:null,rent_month_offset:1})));
+});
+it('đổi từ cùng tháng sang tháng kế thì báo có một tháng không kỳ nào trừ; quản lý chưa có phòng thì không báo',()=>{
+ m.configs=[{...manager,rent_month_offset:0}];openEdit();
+ fireEvent.change(screen.getByLabelText('Lương trừ tiền phòng của tháng nào'),{target:{value:'1'}});
+ expect(document.querySelector('.sal-helprow')!.textContent).toContain('không kỳ lương nào trừ, cần thu riêng');
+ cleanup();m.configs=[{...manager,room_id:null,room_name:null}];openEdit();
+ fireEvent.change(document.querySelector('.sal-modal .sal-select')!,{target:{value:'r1'}});
+ fireEvent.change(screen.getByLabelText('Lương trừ tiền phòng của tháng nào'),{target:{value:'0'}});
+ expect(document.querySelector('.sal-helprow')!.textContent).not.toContain('tính lại');
 });

@@ -43,7 +43,7 @@ Trong domain tồn tại **3 lớp chạy song song** trên production:
 - `user_id` (owner) / `staff_id` (quản lý = auth user). Tập dòng `is_active` = danh sách quản lý hưởng lương.
 - `base_salary`, `default_room_rent`, `income_goal`, `role_title`, `alias` (biệt danh — dùng khớp phiếu HH Sale theo `payer_name`).
 - `room_id` ([20260628000002](supabase/migrations/20260628000002_salary_config_room.sql)) — phòng nhân viên ở giá ưu đãi: nếu set, "Tiền phòng" = **hoá đơn phòng đó theo tháng** (fallback `default_room_rent` khi tháng chưa có HĐ).
-- `rent_month_offset` ([20261222053251](../../supabase/migrations/20261222053251_luong_chon_thang_tru_tien_phong.sql)) — lương tháng T trừ hoá đơn phòng tháng T + n: `1` = tháng kế (mặc định), `0` = cùng tháng. Chọn ở hộp «Sửa quản lý». Lúc chốt, trigger chép giá trị này vào `salary_monthly.rent_month_offset` để kỳ đã chốt vẫn cấn đúng hoá đơn cũ khi cấu hình đổi; `NULL` ở kỳ đã chốt = tháng kế.
+- `rent_month_offset` ([20261222053251](../../supabase/migrations/20261222053251_luong_chon_thang_tru_tien_phong.sql)) — lương tháng T trừ hoá đơn phòng tháng T + n: `1` = tháng kế (mặc định), `0` = cùng tháng. Chọn ở hộp «Sửa quản lý». Khi kỳ được chốt hoặc gắn phiếu chi lương, trigger chép giá trị này vào `salary_monthly.rent_month_offset` để kỳ đã chốt/đã trả vẫn cấn đúng hoá đơn cũ khi cấu hình đổi; `NULL` ở kỳ đã chốt/đã trả = tháng kế.
 - `effective_from`/`effective_to` — cấu hình theo hiệu lực, tháng cũ vẫn tính đúng.
 
 #### `salary_bonus_rules` — 1 dòng/owner, cột `rules` (jsonb) là "két cấu hình" nhiều đời
@@ -186,7 +186,7 @@ Các nguồn ghép trong 1 query tổng:
 - **Đầu tư**: quản lý đồng thời là cổ đông (`shareholders.auth_user_id`) → cộng `profit_allocations` của các `profit_monthly` **đã LOCKED** trong tháng; đang có tháng DRAFT → hiện trạng thái "chờ chốt".
 - **HH Sale**: phiếu CHI hoa hồng (loại có category "HOA HỒNG"/tên khớp `hhmg`) có `payer_name` khớp **alias/tên gọi** của quản lý, kỳ phân bổ (`income_expense_items.start_date`) trong tháng. Tháng nháp chỉ tính phiếu **CHƯA DUYỆT** (chốt lương sẽ tự duyệt = đã thanh toán); phiếu đã duyệt sẵn → cờ cảnh báo "!" cần kiểm tra.
 - **Ứng lương**: phiếu `salary_role='ADVANCE'` đã APPROVED trong tháng.
-- **Tiền phòng theo tháng cấu hình** (`rent_month_offset`, mặc định T+1): lương tháng T trả vào tháng kế → khấu trừ hoá đơn phòng ở của `billing_month` = **tháng T+1**; quản lý chọn «Cùng tháng» thì lấy hoá đơn **tháng T** (ưu tiên hoá đơn thật của `room_id`; fallback `default_room_rent`). Kỳ đã chốt dùng cách trừ lúc chốt.
+- **Tiền phòng theo tháng cấu hình** (`rent_month_offset`, mặc định T+1): lương tháng T trả vào tháng kế → khấu trừ hoá đơn phòng ở của `billing_month` = **tháng T+1**; quản lý chọn «Cùng tháng» thì lấy hoá đơn **tháng T** (ưu tiên hoá đơn thật của `room_id`; fallback `default_room_rent`). Kỳ đã chốt hoặc đã trả giữ cách trừ lúc đó.
 - Tháng đã LOCKED: toàn bộ số đọc từ `salary_monthly` + `salary_work_ledger_snapshot` (đóng băng), không tính lại.
 
 ### 4.2a. Nguồn hỗ trợ tiền thuê v2

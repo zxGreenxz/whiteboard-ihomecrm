@@ -4,13 +4,14 @@
 --   trong mã, không hiện ở cấu hình và không đổi được cho từng người.
 -- LÀM GÌ:
 --   1. manager_salary_config.rent_month_offset: 1 = tháng kế (mặc định, đúng cách đang chạy), 0 = cùng tháng.
---   2. salary_monthly.rent_month_offset: cách trừ đã dùng lúc CHỐT. Trả lương kỳ đã chốt cấn vào đúng hoá đơn của tháng đó,
---      kể cả khi cấu hình đổi sau khi chốt. NULL = kỳ chưa chốt, hoặc chốt trước file này (khi đó luôn là tháng kế).
---   3. Trigger ghi cột 2 khi kỳ chuyển sang LOCKED, xoá khi mở chốt. Đặt ở trigger để cả lock_salary_month_v1/v2,
---      v5_apply_lock_adjustments và đường ghi cũ của web đều đi qua, không phải sửa thân hàm chốt lương.
+--   2. salary_monthly.rent_month_offset: cách trừ đã dùng khi kỳ được CHỐT hoặc được TRẢ. Lần trả sau của kỳ đó cấn vào đúng
+--      tháng cũ, kể cả khi cấu hình đổi. NULL = kỳ chưa chốt và chưa trả, hoặc chốt/trả trước file này (luôn là tháng kế).
+--   3. Trigger ghi cột 2 khi kỳ được chốt hoặc gắn phiếu chi lương, xoá khi mở chốt mà chưa trả. Đặt ở trigger để mọi đường
+--      ghi đều đi qua (lock_salary_month_v1/v2, salary_payout_v1, accrue_salary_paid_on_approve, đường ghi cũ của web).
 -- PHẠM VI: không đổi số tiền, hàm chốt, hàm trả lương, RLS hay quyền nào. Không ghi dòng dữ liệu nào.
--- LÙI LẠI: DROP TRIGGER zz_salary_monthly_rent_month_offset, DROP FUNCTION, DROP hai cột (web thiếu cột thì tự về tháng kế).
--- CHẠY LẠI: vô hại (IF NOT EXISTS, DROP + CREATE; phần thử tự lùi).
+-- THỨ TỰ: áp file này TRƯỚC khi web mới lên (web mới lưu cấu hình có ghi cột 1).
+-- LÙI LẠI: lùi web trước, rồi DROP TRIGGER zz_salary_monthly_rent_month_offset, DROP FUNCTION, DROP hai cột.
+-- CHẠY LẠI: vô hại (IF NOT EXISTS, DROP + CREATE).
 
 DO $requires$
 BEGIN
@@ -34,7 +35,7 @@ ALTER TABLE public.salary_monthly DROP CONSTRAINT IF EXISTS salary_monthly_rent_
 ALTER TABLE public.salary_monthly
   ADD CONSTRAINT salary_monthly_rent_month_offset_check CHECK (rent_month_offset IN (0, 1));
 COMMENT ON COLUMN public.salary_monthly.rent_month_offset IS
-  'Cách trừ tiền phòng đã dùng lúc chốt (xem manager_salary_config.rent_month_offset). NULL = chưa chốt, hoặc chốt trước 22/12/2026 (tháng kế).';
+  'Cách trừ tiền phòng đã dùng lúc chốt hoặc trả (xem manager_salary_config.rent_month_offset). NULL = chưa chốt và chưa trả, hoặc chốt/trả trước 22/12/2026 (tháng kế).';
 
 -- INVOKER: người ghi được dòng lương (hàm chốt DEFINER, hoặc chủ/quản trị) cũng đọc được cấu hình lương của nhân viên đó.
 CREATE OR REPLACE FUNCTION app_private.salary_monthly_rent_month_offset_v1()
@@ -43,9 +44,13 @@ LANGUAGE plpgsql
 SET search_path = ''
 AS $fn$
 BEGIN
-  IF NEW.status IS DISTINCT FROM 'LOCKED' THEN
-    NEW.rent_month_offset := NULL;
-  ELSIF TG_OP = 'INSERT' OR OLD.status IS DISTINCT FROM 'LOCKED' THEN
+  -- Giữ dấu cũ khi kỳ vốn đã chốt hoặc đã trả tiền, và khi vẫn là phiếu chi lương lúc lập (chờ duyệt → duyệt → bỏ duyệt).
+  IF TG_OP = 'UPDATE' AND (
+       ((OLD.status = 'LOCKED' OR OLD.paid > 0) AND (NEW.status = 'LOCKED' OR NEW.paid > 0))
+       OR (NEW.status <> 'LOCKED' AND NEW.payout_voucher_id = OLD.payout_voucher_id)
+     ) THEN
+    NEW.rent_month_offset := OLD.rent_month_offset;
+  ELSIF NEW.status = 'LOCKED' OR NEW.paid > 0 OR NEW.payout_voucher_id IS NOT NULL THEN
     NEW.rent_month_offset := (
       SELECT c.rent_month_offset
         FROM public.manager_salary_config c
@@ -58,8 +63,7 @@ BEGIN
        LIMIT 1
     );
   ELSE
-    -- Đã chốt rồi: cách trừ đóng băng cùng các số khác của kỳ.
-    NEW.rent_month_offset := OLD.rent_month_offset;
+    NEW.rent_month_offset := NULL;
   END IF;
   RETURN NEW;
 END

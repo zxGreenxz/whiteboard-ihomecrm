@@ -3,9 +3,13 @@ const h=vi.hoisted(()=>({tables:{} as Record<string,{data:unknown;error:unknown}
 vi.mock('@tanstack/react-query',()=>({useQuery:(options:unknown)=>options}));
 vi.mock('@/hooks/useSalaryExtras',()=>({EMPTY_SALARY_EXTRAS:{recurring:[],overrides:[],available:false},fetchSalaryExtras:async()=>({recurring:[],overrides:[],available:true})}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:async(name:string)=>h.rpcs[name]??{data:[],error:null},from:(table:string)=>{
- const builder:Record<string,unknown>={};
- for(const method of ['select','eq','lte','gte','in','is','neq','order'])builder[method]=()=>builder;
- builder.then=(resolve:(value:unknown)=>unknown)=>Promise.resolve(h.tables[table]??{data:[],error:null}).then(resolve);
+ const builder:Record<string,unknown>={};const keep:((row:Record<string,unknown>)=>boolean)[]=[];
+ for(const method of ['select','lte','gte','is','neq','order'])builder[method]=()=>builder;
+ // eq/in lọc thật trên cột mà dòng giả có khai, để hỏi sai tháng hoá đơn là mất dòng.
+ builder.eq=(column:string,value:unknown)=>{keep.push(row=>!(column in row)||row[column]===value);return builder;};
+ builder.in=(column:string,values:unknown[])=>{keep.push(row=>!(column in row)||values.includes(row[column]));return builder;};
+ builder.then=(resolve:(value:unknown)=>unknown)=>{const result=h.tables[table]??{data:[],error:null};
+  return Promise.resolve(Array.isArray(result.data)?{...result,data:result.data.filter(row=>keep.every(test=>test(row)))}:result).then(resolve);};
  return builder;
 }}}));
 import {useManagerSalary,useStaffDisplayMonth} from '../useManagerSalary';
@@ -96,6 +100,16 @@ describe('tháng của hoá đơn phòng trừ vào lương',()=>{
   h.tables.manager_salary_config.data=[config({rent_month_offset:frozen===0?1:0})];
   h.tables.salary_monthly={data:[{id:'sm',staff_id:'staff',period_month:'2026-09-01',status:'LOCKED',room_rent:4_321,rent_month_offset:frozen}],error:null};
   await expect(only()).resolves.toMatchObject({status:'LOCKED',roomRent:4_321,roomRentInvoice:{invoiceId}});
+ });
+ it.each([[1,'inv-10'],[null,'inv-10'],[0,'inv-09']])('kỳ đã trả nhưng chưa chốt cũng giữ cách trừ lúc trả (%j)',async(frozen,invoiceId)=>{
+  h.tables.manager_salary_config.data=[config({rent_month_offset:frozen===0?1:0})];
+  h.tables.salary_monthly={data:[{id:'sm',staff_id:'staff',period_month:'2026-09-01',status:'DRAFT',paid:50,rent_month_offset:frozen}],error:null};
+  await expect(only()).resolves.toMatchObject({status:'DRAFT',roomRentInvoice:{invoiceId}});
+ });
+ it('kỳ nháp chưa trả theo cấu hình hiện hành, kể cả khi còn dấu của phiếu chi đã huỷ',async()=>{
+  h.tables.manager_salary_config.data=[config({rent_month_offset:0})];
+  h.tables.salary_monthly={data:[{id:'sm',staff_id:'staff',period_month:'2026-09-01',status:'DRAFT',paid:0,rent_month_offset:1}],error:null};
+  await expect(only()).resolves.toMatchObject({roomRentInvoice:{invoiceId:'inv-09'}});
  });
  it('giá trị lạ thì dừng, không đoán tháng để trừ tiền',async()=>{
   h.tables.manager_salary_config.data=[config({rent_month_offset:2})];await expect(useReadQuery()).rejects.toThrow('tháng trừ tiền phòng');
