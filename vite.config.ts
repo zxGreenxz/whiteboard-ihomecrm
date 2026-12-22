@@ -71,8 +71,9 @@ export default defineConfig(() => ({
     },
   },
   test: {
-    // Giống production: nạp cấu hình zod 4 dùng chung (jitless, câu báo mặc định zod 3).
-    setupFiles: ["./src/lib/zodConfig.ts"],
+    // zodConfig — giống production: nạp cấu hình zod 4 dùng chung (jitless, câu báo mặc định zod 3).
+    // setupDom — chờ hẹn giờ 0 ms của Radix chạy hết trước khi jsdom bị dọn; thiếu nó, CI đỏ giả chập chờn.
+    setupFiles: ["./src/lib/zodConfig.ts", "./src/test/setupDom.ts"],
     // .e2e-fleet/*.spec.ts are Playwright specs (see .e2e-fleet/playwright.config.ts),
     // not vitest unit tests — keep them out of `vitest run` so the CI quality gate
     // does not fail on Playwright-only APIs (test.use, FLEET_BASE_URL, ...).
