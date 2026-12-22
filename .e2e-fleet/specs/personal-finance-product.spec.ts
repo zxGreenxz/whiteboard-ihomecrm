@@ -245,7 +245,7 @@ test.describe("attachment voice", () => {
     await expect.poll(() => aiRequests.length).toBe(1);
     expect(aiRequests[0]).toContain("mua cà phê văn phòng");
     expect(aiRequests[0]).toContain("data:image/");
-    expect(aiRequests[0]).toContain("quick_entry:auto");
+    expect(aiRequests[0]).not.toContain("wallet_read");
     await expect(sheet.getByRole("button", { name: "Lưu phiếu chi", exact: true })).toBeVisible();
     await expect(sheet.getByLabel("Ví Công ty")).toBeVisible();
     await expect(sheet.getByText("25.000đ", { exact: true })).toBeVisible();

@@ -62,7 +62,7 @@ Chọn **Công ty** thì khoản đi vào luồng phiếu thu/chi công ty theo 
 
 ### Cách gõ và nói
 
-Gõ như nhắn tin, hoặc bấm **Ghi âm** rồi nói câu tương tự (tối đa 30 giây):
+Gõ như nhắn tin, hoặc bấm nút micro rồi nói câu tương tự (tối đa 30 giây):
 
 | Bạn gõ hoặc nói | Thẻ nháp |
 | --- | --- |
@@ -70,14 +70,14 @@ Gõ như nhắn tin, hoặc bấm **Ghi âm** rồi nói câu tương tự (tố
 | `102LVT sơn 300k, keo 20k` (Công ty) | Toà 102LVT, hai dòng: sơn 300.000đ, keo 20.000đ |
 | `hôm qua sửa điện p301 405PVB 350 nghìn` (Công ty) | Ngày hôm qua, toà 405PVB phòng 301, 350.000đ |
 
-Máy đọc được `50k`, `1tr2`, `một trăm hai mươi nghìn`, `hôm qua`, `25/9`, `tháng 9`, mã toà và số phòng. Nhắc nhiều toà hoặc nhiều phòng thì tách thành nhiều thẻ. Dòng `tổng 320k` ở cuối chỉ để đối chiếu, không thành khoản chi.
+Máy đọc được `50k`, `1tr2`, `một trăm hai mươi nghìn`, `hôm qua`, `25/9`, `tháng 9`, mã toà và số phòng. Mỗi khoản kèm toà hoặc phòng riêng (`102LVT sơn 300k; 405PVB keo 20k`) thì tách thành nhiều thẻ. Dòng `tổng 320k` ở cuối chỉ để đối chiếu, không thành khoản chi.
 
 AI chỉ trợ giúp. Khi AI tắt hoặc hết lượt trong ngày, bạn vẫn điền thẳng vào thẻ rồi Lưu.
 
 ### Khoản công ty
 
-- Trước lần đầu, thêm ví Công ty gắn với sổ quỹ bạn được chi: chọn nhóm ví **Công ty**, bấm **Cài đặt ví công ty**. Thẻ công ty bắt buộc chọn **Ví Công ty**.
-- Máy tự chọn hạng mục theo luật và từ hay nói mà chủ công ty đặt; chưa chắc thì AI chọn; vẫn không chắc thì để trống cho bạn chọn. Hạng mục có nhãn **Ẩn ghi nhanh** chỉ lập được ở màn Thu chi.
+- Trước lần đầu, thêm ví Công ty gắn với sổ quỹ bạn được chi: chọn nhóm ví **Công ty**, bấm **Cài đặt ví công ty** rồi **Thêm ví công ty**. Thẻ công ty bắt buộc chọn **Ví Công ty**.
+- Máy tự chọn hạng mục theo luật và từ hay nói mà chủ công ty đặt; chưa chắc thì AI chọn. Hạng mục điền sẵn có thể chỉ là gợi ý, có khi để trống: luôn soát lại trước khi lưu. Hạng mục có nhãn **Ẩn ghi nhanh** chỉ lập được ở màn Thu chi.
 - Còn thiếu toà, hạng mục hoặc ví thì nút Lưu bị mờ và thẻ nhắc ngay.
 
 | Thẻ hiện | Nghĩa là |
