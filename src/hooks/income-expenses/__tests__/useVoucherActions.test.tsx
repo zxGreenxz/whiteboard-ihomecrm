@@ -24,6 +24,10 @@ const m = vi.hoisted(() => ({
   ledgerDetail: { data: undefined as unknown, isError: false },
   ledgerDetailIds: [] as Array<string | null | undefined>,
   invalidateLedger: vi.fn(),
+  /** Nhân viên hưởng lương của công ty (commission_manager_options_v1). */
+  staff: { data: [] as unknown[] | undefined, isError: false, refetch: vi.fn() },
+  support: { data: null as unknown, isLoading: false } as { data: unknown; isLoading: boolean; isError?: boolean; refetch?: () => void },
+  assign: vi.fn(), invalidateAssign: vi.fn(), toastError: vi.fn(), toastInfo: vi.fn(),
 }));
 const mutation = (fn: ReturnType<typeof vi.fn>) => ({ mutateAsync: fn, mutate: fn, isPending: false });
 
@@ -42,6 +46,13 @@ vi.mock('@/hooks/income-expenses/revisions', () => ({
 vi.mock('@/hooks/income-expenses/selfApproveGate', () => ({
   checkSelfApproveBeforeApprove: (...args: unknown[]) => m.selfCheck(...args),
   useSelfApproveGate: () => ({ blocked: false, message: null }),
+}));
+vi.mock('sonner', () => ({ toast: { error: m.toastError, info: m.toastInfo, success: vi.fn() } }));
+vi.mock('@/hooks/useCommissionManager', () => ({
+  useCommissionManagerOptions: (org: string | null | undefined) => (org ? m.staff : { data: undefined, isError: false, refetch: vi.fn() }),
+  useCommissionSupport: (_id: string, enabled: boolean) => (enabled ? m.support : { data: undefined, isLoading: false }),
+  assignCommissionManager: (...args: unknown[]) => m.assign(...args),
+  invalidateAfterCommissionAssign: (...args: unknown[]) => m.invalidateAssign(...args),
 }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: m.accounts }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'u-1' } }) }));
@@ -115,6 +126,10 @@ beforeEach(() => {
   m.ledgerDetail = { data: e7(), isError: false };
   m.ledgerDetailIds = [];
   m.invalidateLedger.mockReset();
+  m.staff = { data: [{ staffId: 'nv-1', displayName: 'Trần Văn Mẫu', alias: 'Nathan' }], isError: false, refetch: vi.fn() };
+  m.support = { data: null, isLoading: false };
+  for (const fn of [m.assign, m.invalidateAssign, m.toastError, m.toastInfo]) fn.mockReset();
+  m.assign.mockResolvedValue({ voucher_id: 'v-1', manager_id: 'nv-1', account_id: 'so-ao', approval_version: 4, moved: true, lap_lai: false });
 });
 
 /** E7 của một phiếu tạm ứng cổ đông còn chờ duyệt, sổ tổng đang chạy thật (mặc định: người khác lập hộ). */
@@ -703,5 +718,142 @@ describe('Phiếu chi theo sổ tổng', () => {
     // Lương điều hành xét quyền chi lương điều hành, không phải quyền chi lợi nhuận.
     act(() => result.current.approve(soTong({ system_source: 'profit.manager_salary' })));
     expect(result.current.dialogs.approve.v2ApproveAndPost).toBe(false);
+  });
+});
+
+describe('duyệt hoa hồng của nhân viên hưởng lương — hỏi cách trả (22/12/2026)', () => {
+  const hoaHong = (p: Partial<IncomeExpenseWithRelations> = {}) => phieu({ system_source: 'contract.commission', posting_mode: 'CASHBOOK', payer_name: 'NATHAN', ...p });
+  const mo = (v = hoaHong()) => {
+    const s = setup([v]);
+    act(() => s.result.current.approve(v));
+    return s;
+  };
+  const duyet = (s: ReturnType<typeof mo>) => act(async () => { await s.result.current.dialogs.approve.confirm(); });
+  const chon = (s: ReturnType<typeof mo>, route: 'PAYROLL' | 'CASHBOOK') => act(() => s.result.current.dialogs.approve.payRoute.setValue(route));
+
+  it('chưa chọn ⇒ không duyệt, không chuyển, báo ở đúng câu hỏi (cả Chỉ duyệt lẫn Duyệt và Chi)', async () => {
+    const s = mo();
+    expect(s.result.current.dialogs.approve.payRoute).toMatchObject({ staff: { staffId: 'nv-1' }, value: null, blockReason: null });
+    await duyet(s);
+    expect(s.result.current.dialogs.reasonError).toBe('approvePayRoute');
+    await act(async () => { await s.result.current.dialogs.approve.openApproveAndPost(); });
+    expect(s.result.current.dialogs.approveAndPost.open).toBe(false);
+    expect(m.selfCheck).not.toHaveBeenCalled();
+    expect(m.assign).not.toHaveBeenCalled();
+    expect(m.approveV2).not.toHaveBeenCalled();
+  });
+
+  it('trả qua lương ⇒ chuyển phiếu TRƯỚC, rồi duyệt đúng phiên bản vừa chuyển', async () => {
+    const s = mo();
+    chon(s, 'PAYROLL');
+    await duyet(s);
+    expect(m.assign).toHaveBeenCalledWith(expect.objectContaining({ voucherId: 'v-1', managerId: 'nv-1', expectedVersion: 3 }));
+    expect(String(m.assign.mock.calls[0][0].reason).length).toBeGreaterThanOrEqual(8);
+    expect(m.approveV2).toHaveBeenCalledWith({ voucherId: 'v-1', expectedApprovalVersion: 4 });
+    expect(m.assign.mock.invocationCallOrder[0]).toBeLessThan(m.approveV2.mock.invocationCallOrder[0]);
+    expect(m.invalidateAssign).toHaveBeenCalled();
+    expect(s.result.current.dialogs.approve.target).toBeNull();
+  });
+
+  it('trả qua lương ⇒ không mở được hộp Chi từ sổ quỹ', async () => {
+    const s = mo();
+    chon(s, 'PAYROLL');
+    await act(async () => { await s.result.current.dialogs.approve.openApproveAndPost(); });
+    expect(s.result.current.dialogs.approveAndPost.open).toBe(false);
+  });
+
+  it('chi từ sổ quỹ ⇒ duyệt như cũ, không chuyển phiếu', async () => {
+    const s = mo();
+    chon(s, 'CASHBOOK');
+    await duyet(s);
+    expect(m.assign).not.toHaveBeenCalled();
+    expect(m.approveV2).toHaveBeenCalledWith({ voucherId: 'v-1', expectedApprovalVersion: 3 });
+  });
+
+  it('chuyển phiếu lỗi ⇒ KHÔNG duyệt, báo lỗi trong hộp', async () => {
+    m.assign.mockRejectedValue(new Error('Không có quyền'));
+    const s = mo();
+    chon(s, 'PAYROLL');
+    await duyet(s);
+    expect(m.approveV2).not.toHaveBeenCalled();
+    expect(s.result.current.dialogs.actionError).toBeTruthy();
+    expect(s.result.current.dialogs.approve.target).not.toBeNull();
+    expect(s.onChanged).toHaveBeenCalled();
+  });
+
+  it('đã chuyển mà duyệt lỗi ⇒ đóng hộp bản cũ, báo rõ phiếu đã chuyển nhưng chưa duyệt', async () => {
+    m.approveV2.mockRejectedValue(new Error('lỗi duyệt'));
+    const s = mo();
+    chon(s, 'PAYROLL');
+    await duyet(s);
+    expect(String(m.toastError.mock.calls[0][0])).toContain('đã chuyển sang trả qua lương nhưng chưa duyệt');
+    expect(s.result.current.dialogs.approve.target).toBeNull();
+    expect(s.onChanged).toHaveBeenCalled();
+  });
+
+  it('đóng hộp khi đang chuyển ⇒ không duyệt ngầm, báo phiếu đã chuyển', async () => {
+    let xong!: (v: unknown) => void;
+    m.assign.mockReturnValue(new Promise((r) => { xong = r; }));
+    const s = mo();
+    chon(s, 'PAYROLL');
+    let cho!: Promise<unknown>;
+    await act(async () => { cho = s.result.current.dialogs.approve.confirm(); await Promise.resolve(); await Promise.resolve(); });
+    act(() => s.result.current.dialogs.approve.close());
+    await act(async () => { xong({ approval_version: 4 }); await cho; });
+    expect(m.approveV2).not.toHaveBeenCalled();
+    expect(String(m.toastInfo.mock.calls[0][0])).toContain('chưa duyệt');
+  });
+
+  it('công ty luồng cũ: trả qua lương ⇒ chuyển rồi duyệt, không lưu đổi sổ quỹ chọn trong hộp', async () => {
+    m.routes = { ...m.routes, workflow: 'LEGACY', posting: 'LEGACY' };
+    m.accounts = [{ id: 'acc-1', name: 'A', is_virtual: false }, { id: 'acc-2', name: 'B', is_virtual: false }];
+    const s = mo();
+    act(() => s.result.current.dialogs.approve.setAccountId('acc-2'));
+    chon(s, 'PAYROLL');
+    await duyet(s);
+    expect(m.revise).not.toHaveBeenCalled();
+    expect(m.assign).toHaveBeenCalledTimes(1);
+    expect(m.approveLegacy).toHaveBeenCalledWith({ id: 'v-1', expectedApprovalVersion: 4 });
+  });
+
+  it('chưa đọc được danh sách nhân viên hưởng lương ⇒ chưa cho duyệt, có đường thử lại', async () => {
+    m.staff = { data: undefined, isError: true, refetch: vi.fn() };
+    const s = mo();
+    expect(s.result.current.dialogs.approve.payRoute).toMatchObject({ staff: null, failed: true });
+    await duyet(s);
+    expect(m.approveV2).not.toHaveBeenCalled();
+    s.result.current.dialogs.approve.payRoute.retry();
+    expect(m.staff.refetch).toHaveBeenCalled();
+  });
+
+  it('chưa đọc được phiếu có hỗ trợ tiền nhà hay không ⇒ chưa cho duyệt, thử lại đúng phần lỗi', async () => {
+    const refetch = vi.fn();
+    m.support = { data: undefined, isLoading: false, isError: true, refetch };
+    const s = mo();
+    expect(s.result.current.dialogs.approve.payRoute).toMatchObject({ staff: null, failed: true });
+    await duyet(s);
+    expect(m.approveV2).not.toHaveBeenCalled();
+    s.result.current.dialogs.approve.payRoute.retry();
+    expect(refetch).toHaveBeenCalled();
+    expect(m.staff.refetch).not.toHaveBeenCalled();
+  });
+
+  it('phiếu có hỗ trợ tiền nhà ⇒ theo đúng người hưởng đã xác nhận, không khớp tên', () => {
+    m.support = { data: { staff_id: null }, isLoading: false };
+    expect(mo().result.current.dialogs.approve.payRoute.staff).toBeNull();
+    m.support = { data: { staff_id: 'nv-1' }, isLoading: false };
+    expect(mo(hoaHong({ payer_name: 'Tên khác' })).result.current.dialogs.approve.payRoute.staff).toMatchObject({ staffId: 'nv-1' });
+  });
+
+  it.each([
+    ['môi giới bên ngoài', { payer_name: 'Công ty môi giới' }],
+    ['phiếu đã ở sổ ảo của quản lý', { posting_mode: 'NON_CASH' as const, posting_status: 'NOT_APPLICABLE' as const }],
+    ['phiếu chi thường cùng tên người nhận', { system_source: null }],
+  ])('%s ⇒ không hỏi, duyệt như cũ', async (_ten, p) => {
+    const s = mo(hoaHong(p));
+    expect(s.result.current.dialogs.approve.payRoute.staff).toBeNull();
+    await duyet(s);
+    expect(m.assign).not.toHaveBeenCalled();
+    expect(m.approveV2).toHaveBeenCalledWith({ voucherId: 'v-1', expectedApprovalVersion: 3 });
   });
 });

@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   batchRead: vi.fn(), membershipRead: vi.fn(), snapshotRead: vi.fn(),
 }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+vi.mock('@/hooks/useCommissionManager', () => ({ useCommissionManagerOptions: () => ({ data: [] }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: state.org }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: state.actor } }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({
@@ -277,6 +278,14 @@ describe('thực thi chi nhanh phiếu tổng', () => {
 afterEach(cleanup);
 
 describe('điều kiện chọn chi nhanh', () => {
+  it('hoa hồng của nhân viên hưởng lương ⇒ không chi nhanh, chỉ đường sang hộp Duyệt; người ngoài thì như cũ (22/12/2026)', () => {
+    const hoaHong = (payer_name: string) => voucher(1, { system_source: 'contract.commission', payer_name });
+    const ctx = { ...context(), payrollStaff: [{ staffId: 'nv-1', displayName: 'Trần Văn Mẫu', alias: 'Nathan' }] };
+    expect(quickExpenseReason(hoaHong('NATHAN'), ctx)).toMatch(/nhân viên hưởng lương/);
+    expect(quickExpenseReason(hoaHong('Công ty môi giới'), ctx)).toBeNull();
+    expect(quickExpenseReason(hoaHong('NATHAN'), context())).toMatch(/Chưa kiểm được người nhận/);
+    expect(quickExpenseReason(voucher(1, { payer_name: 'NATHAN' }), ctx)).toBeNull();
+  });
   it('cho chọn phiếu có đủ quyền, đúng công ty, sổ thật và chứng từ', () => expect(quickExpenseReason(voucher(), context())).toBeNull());
   it.each([
     { type: 'INCOME' }, { approval_status: 'APPROVED' }, { approval_status: 'CANCELLED' },

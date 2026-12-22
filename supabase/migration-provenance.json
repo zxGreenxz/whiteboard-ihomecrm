@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-22T03:46:17.217Z",
+  "generatedAt": "2026-12-22T06:37:36.483Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1075,
-    "unknown": 84,
+    "unknown": 85,
     "catalog-proven": 217,
     "superseded": 15
   },
@@ -15878,6 +15878,19 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-22T03:45:57.578Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong.sql",
+      "version": "20261222054737",
+      "name": "hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong",
+      "scheme": "timestamp14",
+      "sha256": "9e6870726cc5baf8ae34897bf63a8556d0af42ceb701d6de066fb595431c7453",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.ie_has_live_posting_v1",
+        "function:app_private.ie_commission_to_salary_delta_ok_v1"
       ]
     },
     {

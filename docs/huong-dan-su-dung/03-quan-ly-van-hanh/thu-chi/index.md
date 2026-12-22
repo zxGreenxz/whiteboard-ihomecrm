@@ -92,6 +92,7 @@ Hộp có **Thông tin chung** (mã phiếu, tên, số tiền, sổ quỹ, toà
 
 - **Chỉ duyệt**: chỉ đổi trạng thái phê duyệt, **không** thay đổi tồn quỹ. Phiếu thành **Đã Duyệt - Chưa Chi/Chưa Thu**.
 - **Duyệt và Chi…** / **Duyệt và Thu…**: mở hộp thu/chi để duyệt và ghi sổ trong một lần (cần đủ ngày, sổ quỹ và chứng từ). Chỉ hiện khi bạn giữ sổ quỹ; phiếu nội bộ không bao giờ có nút này.
+- Phiếu **hoa hồng của nhân viên hưởng lương**: hộp hỏi thêm **trả qua lương** hay **chi từ sổ quỹ**, phải chọn mới duyệt được. Chọn trả qua lương thì nút thành **Duyệt, trả qua lương** và không còn **Duyệt và Chi…**; tiền nằm trong bảng lương của người đó. Lỡ duyệt rồi mà chưa chi thì mở chi tiết phiếu, bấm **Trả qua lương**, làm được cả khi tháng đã chốt lợi nhuận.
 - Nếu phiếu từng được sửa khi Chờ duyệt, hộp hiện **trước khi sửa → hiện tại** và từng lần sửa (ai sửa, lúc nào, lý do) để người duyệt đối chiếu.
 
 Phiếu đã duyệt nhưng chưa ghi sổ có nút **Chi tiền từ sổ (phiếu đã duyệt)** / **Thu tiền vào sổ (phiếu đã duyệt)** cho người giữ sổ. Từ 25/11/2026, duyệt phiếu **chỉ còn một đường là màn Thu chi này**: màn **Chờ duyệt** cũ (menu **Tài chính → Chờ duyệt**, đường dẫn `/approvals`) đã bỏ, và đường dẫn cũ tự chuyển về **Thu chi → tab Chờ xử lý**. Mọi loại phiếu — kể cả phiếu chi lợi nhuận cổ đông, phiếu tạm ứng lợi nhuận và phiếu lương điều hành — đều duyệt ngay ở đây.

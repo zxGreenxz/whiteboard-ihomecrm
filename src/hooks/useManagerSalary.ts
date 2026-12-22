@@ -25,6 +25,7 @@ import {
   type CommissionVoucherMeta,
   type CommissionVoucherRow,
   classifyCommissionVouchers,
+  commissionLockBlock,
   isCommissionType,
   salCalc,
   buildBonusAuto,
@@ -33,6 +34,7 @@ import {
   computeStats,
   computeStreak,
   firstName,
+  salaryNameIndex,
   initialsOf,
   shiftYm,
   staffCeilingYm,
@@ -246,15 +248,9 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
       // kỳ phân bổ (item.start_date) trong tháng, của quản lý nào thì xác định bằng ô QL
       // (liên kết server) hoặc khớp tên người nhận. Từ 27/09/2026 (phương án A) tính CẢ
       // phiếu đã duyệt: phiếu ở sổ ảo "Hoa hồng QL chờ trả lương" trả qua lương; phiếu ở
-      // sổ thật là thu nhập nhưng tiền đã/sẽ ra từ sổ đó (không chuyển lần hai). Phiếu đã
+      // sổ thật là thu nhập, chỉ trừ khỏi tiền chuyển khi sổ quỹ ĐÃ GHI CHI. Phiếu đã
       // có dấu "đã tính vào lương" của kỳ/người khác thì gạch. Xem classifyCommissionVouchers.
-      const aliasToStaff = new Map<string, string>();
-      for (const c of configs) {
-        const al = (c.alias || "").trim().toLowerCase();
-        if (al) aliasToStaff.set(al, c.staff_id);
-        const fn = firstName(nameById.get(c.staff_id) || "").trim().toLowerCase();
-        if (fn) aliasToStaff.set(fn, c.staff_id);
-      }
+      const aliasToStaff = salaryNameIndex(configs.map((c) => ({ staffId: c.staff_id, alias: c.alias, fullName: nameById.get(c.staff_id) })));
       const commByStaff = new Map<string, { items: SalCommissionItem[]; flagged: SalCommissionItem[] }>();
       {
         const { data: ctRaw , error: sourceError2 } = await (supabase.from("income_expense_types").select("id, name, category") as any);
@@ -269,7 +265,7 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
             (from, to) =>
               (supabase
                 .from("income_expense_items")
-                .select("id, amount, start_date, income_expenses(id, name, payer_name, approval_status, approval_version, type, deleted_at)") as any)
+                .select("id, amount, start_date, income_expenses(id, code, name, payer_name, approval_status, approval_version, posting_status, posting_mode, type, deleted_at)") as any)
                 .in("income_expense_type_id", commTypeIds)
                 .gte("start_date", start)
                 .lte("start_date", end)
@@ -288,7 +284,7 @@ export const useManagerSalary = (periodMonth: string, engine: "legacy" | "v5" = 
             if (!ie || ie.type !== "EXPENSE" || ie.deleted_at || ie.approval_status === "CANCELLED") continue;
             const ex = voucherMap.get(ie.id);
             if (ex) { ex.amount += num(row.amount); ex.itemIds?.push(row.id); }
-            else voucherMap.set(ie.id, { itemIds:[row.id], id: ie.id, name: ie.name || "Hoa hồng", status: ie.approval_status, amount: num(row.amount), payerName: ie.payer_name || "", version: ie.approval_version == null ? undefined : num(ie.approval_version) });
+            else voucherMap.set(ie.id, { itemIds:[row.id], id: ie.id, name: ie.name || "Hoa hồng", status: ie.approval_status, amount: num(row.amount), payerName: ie.payer_name || "", version: ie.approval_version == null ? undefined : num(ie.approval_version), code: ie.code ?? null, postingStatus: ie.posting_status ?? null, postingMode: ie.posting_mode ?? null });
           }
           const support = await readSalarySourceParts([...voucherMap.keys()],periodMonth);
           for(const [id,row] of voucherMap) row.support=support.get(id);
@@ -927,6 +923,10 @@ export const useLockSalaryMonth = () => {
   return useMutation({
     meta: { handlesFeedback: true },
     mutationFn: async ({ ownerId, periodMonth, managers }: { ownerId: string; periodMonth: string; managers: SalManager[] }) => {
+      // Hoa hồng còn ở sổ thật chưa chi: dừng TRƯỚC khi đóng băng phần cổ đông hay gửi gì lên máy chủ
+      // (lock_salary_month_v2 cũng từ chối; nhánh ghi cũ bên dưới thì không tự kiểm).
+      const commissionBlock = commissionLockBlock(managers);
+      if (commissionBlock) throw new FinancialWorkflowError(commissionBlock, 'failure', []);
       // Phiên đọc TRƯỚC khi ghi dấu: hết phiên thì chưa có gì được ghi, không để lại dấu.
       const user = await getSessionUser();
       if (!user) throw {code:"PGRST301",message:"Not authenticated"};

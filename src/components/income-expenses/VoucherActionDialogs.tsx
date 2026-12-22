@@ -3,6 +3,8 @@ import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 // IncomeExpensePage (28/10/2026) để Thu chi máy tính, Thu chi điện thoại và Báo cáo lợi nhuận
 // dùng chung đúng một bản — trước đó hai trang Thu chi mỗi trang một bản chép đã lệch nhau.
 import { CommissionReasonField } from "@/components/income-expenses/CommissionReasonField";
+import { CommissionPayRouteField } from "@/components/income-expenses/CommissionPayRouteField";
+import { COMMISSION_PAY_ROUTE_REQUIRED } from "@/lib/commissionPayRoute";
 import { RevisionComparison } from "@/components/income-expenses/RevisionSummary";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -247,9 +249,26 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
           {/* Phiếu đã bị sửa khi Chờ duyệt ⇒ người duyệt thấy đổi gì, ai sửa, vì sao. */}
           {approveTarget && <RevisionComparison voucherId={approveTarget.id} />}
 
+          {/* Hoa hồng của nhân viên hưởng lương: duyệt chưa phải là chi, nên hỏi luôn tiền trả bằng cách nào. */}
+          {approve.payRoute.staff && (
+            <CommissionPayRouteField
+              name="approvePayRoute"
+              staffName={approve.payRoute.staff.displayName}
+              value={approve.payRoute.value}
+              onChange={approve.payRoute.setValue}
+              error={d.reasonError === "approvePayRoute" ? COMMISSION_PAY_ROUTE_REQUIRED : null}
+            />
+          )}
+          {approve.payRoute.blockReason && (
+            <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <span>{approve.payRoute.blockReason}</span>
+              {approve.payRoute.failed && <Button type="button" size="sm" variant="outline" onClick={approve.payRoute.retry}>Thử lại</Button>}
+            </div>
+          )}
+
           {!approve.v2ApproveOnly && !approve.ledger.isLedger && (
           <div className="space-y-4 py-2">
-            <div className="space-y-2">
+            {!approve.payRoute.viaPayroll && <div className="space-y-2">
               <Label htmlFor="approve-account">Sổ quỹ</Label>
               <Select value={approve.accountId} onValueChange={approve.setAccountId}>
                 <SelectTrigger id="approve-account">
@@ -266,7 +285,7 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
               <p className="text-xs text-muted-foreground">
                 Bổ sung hoặc đổi sổ quỹ ghi nhận phiếu này trước khi duyệt.
               </p>
-            </div>
+            </div>}
 
             {approve.needsReason && (
               <div className="space-y-2">
@@ -306,11 +325,11 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
             </AlertDialogCancel>
             {/* 7af: phiếu NỘI BỘ (bút toán không tiền, sổ ảo) không bao giờ được chào ghi tiền
                 vào sổ quỹ thật — chỉ còn nút "Duyệt". */}
-            {approve.v2ApproveAndPost && !isNonCashVoucher(approveTarget) && (
+            {approve.v2ApproveAndPost && !isNonCashVoucher(approveTarget) && !approve.payRoute.viaPayroll && (
               <Button
                 variant="outline"
                 className="border-blue-600 text-blue-700 hover:bg-blue-50"
-                disabled={approve.historyBlocked || attachmentsBlocked || approve.pending || approveAndPost.pending || approve.selfGate.blocked || approve.selfChecking || approve.ledger.blocked}
+                disabled={approve.historyBlocked || !!approve.payRoute.blockReason || attachmentsBlocked || approve.pending || approveAndPost.pending || approve.selfGate.blocked || approve.selfChecking || approve.ledger.blocked}
                 aria-describedby={approve.selfGate.blocked ? "ie-self-approve-note" : approve.ledger.viewerReason ? "ie-ledger-approve-note" : undefined}
                 onClick={() => { void approve.openApproveAndPost(); }}
               >
@@ -323,7 +342,7 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
                 void approve.confirm();
               }}
               disabled={
-                approve.historyBlocked || attachmentsBlocked || approve.pending ||
+                approve.historyBlocked || !!approve.payRoute.blockReason || attachmentsBlocked || approve.pending ||
                 (!approve.v2ApproveOnly && approve.isShareholderPayout && !approve.accountId) ||
                 d.blockedVoucherId === approveTarget?.id ||
                 approve.selfGate.blocked ||
@@ -335,6 +354,8 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
             >
               {approve.pending || approve.selfChecking
                 ? "Đang duyệt…"
+                : approve.payRoute.viaPayroll
+                  ? "Duyệt, trả qua lương"
                 : approve.v2ApproveOnly || approve.ledger.isLedger
                   ? "Chỉ duyệt"
                   : "Duyệt phiếu"}

@@ -13,6 +13,7 @@ import { quickExpenseAttachmentKeys, runQuickExpenseQueue } from '@/lib/quickExp
 import { loadIncomeExpenseDetail, withDetailReadDeadline } from './detailRead';
 import { createQuickExpenseBatchEvidenceSession, useApproveAndPostIncomeExpenseV2, useCustodianCashbooksV2, useInvalidateMoney } from './financeV2Mutations';
 import { incomeExpensesListQuery } from './queries';
+import { useCommissionManagerOptions } from '@/hooks/useCommissionManager';
 import type { IncomeExpenseBatchSummary, IncomeExpenseFilters, IncomeExpenseWithRelations } from './types';
 
 const rejectQuickExpense = (message: string) => new FinancialWorkflowError(message, 'failure', []);
@@ -23,6 +24,7 @@ export function useQuickExpense(scopeKey: string, readReady = true) {
   const permissions = useMyPermissions();
   const routes = useFinanceV2Routes();
   const books = useCustodianCashbooksV2(!!selectedOrganizationId);
+  const payrollStaff = useCommissionManagerOptions(selectedOrganizationId);
   const writer = useApproveAndPostIncomeExpenseV2({ deferFeedback: true });
   const invalidate = useInvalidateMoney();
   const scope = JSON.stringify([selectedOrganizationId, user?.id, scopeKey]);
@@ -61,7 +63,7 @@ export function useQuickExpense(scopeKey: string, readReady = true) {
   }, []);
   const ctx: QuickExpenseContext = {
     organizationId: selectedOrganizationId, permissions: permissions.data,
-    routes: routes.getOrg(selectedOrganizationId), cashbookIds: new Set(books.data?.map(b => b.id)),
+    routes: routes.getOrg(selectedOrganizationId), cashbookIds: new Set(books.data?.map(b => b.id)), payrollStaff: payrollStaff.data,
     ready: readReady && !!user?.id && permissions.isSuccess && !permissions.isFetching && routes.isSuccess && !routes.isFetching && books.isSuccess && !books.isFetching,
   };
   const reason = (v: IncomeExpenseWithRelations) => blocked.current.has(`${v.organization_id}:${v.id}`)
