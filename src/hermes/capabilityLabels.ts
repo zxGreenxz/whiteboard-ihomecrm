@@ -21,8 +21,8 @@ const LABELS: Readonly<Record<string, string>> = Object.freeze({
   'thu_tien.collect_transfer': 'Ghi khách đã chuyển khoản / thanh toán POS (Hermes, không tiền mặt, có xem trước)',
   // Khoá riêng Hermes của báo cọc / thu thêm có tiền (seed TẮT). Từ 05/11 (#390) crm_sale_action gỡ hai thao tác đó: không công cụ nào dùng khoá.
   'deposits.zalo_confirmed_receipt': 'Lập phiếu cọc và giữ phòng sau khi người dùng xác nhận trên Zalo riêng',
-  // Trang Khách hẹn đã gỡ khỏi web (22/12/2026) nên catalog CRM không còn nhãn, nhưng registry Hermes vẫn bật năm khoá này:
-  // phải hiện tên để người dùng bỏ chọn được, tới khi có migration tắt hẳn.
+  // Trang Khách hẹn đã gỡ khỏi web (22/12/2026) nên catalog CRM không còn nhãn; registry Hermes đã tắt năm khoá này
+  // (20261222225800_hermes_leads_disable_v1). Giữ nhãn vì connector còn khai khoá: bật lại thì màn cấu hình vẫn hiện đúng tên.
   'leads.view': 'Tra khách hẹn (trang Khách hẹn đã gỡ khỏi web)',
   'leads.create': 'Tạo khách hẹn (trang Khách hẹn đã gỡ khỏi web, nên bỏ chọn)',
   'leads.edit': 'Sửa ghi chú khách hẹn (trang Khách hẹn đã gỡ khỏi web, nên bỏ chọn)',
