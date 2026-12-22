@@ -447,9 +447,13 @@ const lanThuVaLanDao = (hoaDonId: string) => kt.doc(theoThang('payment_receipt_e
 const doanhThuTheoNgay = async (hd: HopDong, thang: string) => (await kt.nhu<{ tien: number }>(NGUOI.chu, `
   SELECT coalesce(sum(revenue), 0)::int AS tien FROM revenue_by_month($1::date, ($1::date + interval '1 month - 1 day')::date, $2::uuid)`, [`${thang}-01`, hd.toa]))[0].tien;
 
-const chotLai = (hd: HopDong, thang: string) => kt.doc(`
-  INSERT INTO profit_monthly (user_id, building_id, period_month, organization_id, status, locked_at, locked_by, source_hash, source_captured_at)
-    SELECT user_id, id, $2::date, organization_id, 'LOCKED', now(), user_id, repeat('0', 32), now() FROM buildings WHERE id = $1`, [hd.toa, `${thang}-01`]);
+/** Phiếu ghi sau giờ chốt không thuộc số đã chốt. Đồng hồ database nhúng chỉ tới mili giây, nên nghỉ một nhịp cho việc sau đó có giờ muộn hơn. */
+async function chotLai(hd: HopDong, thang: string) {
+  await kt.doc(`
+    INSERT INTO profit_monthly (user_id, building_id, period_month, organization_id, status, locked_at, locked_by, source_hash, source_captured_at)
+      SELECT user_id, id, $2::date, organization_id, 'LOCKED', now(), user_id, repeat('0', 32), now() FROM buildings WHERE id = $1`, [hd.toa, `${thang}-01`]);
+  await new Promise((xong) => setTimeout(xong, 5));
+}
 
 /** Khoản thu lập trước khi có record_invoice_collection_v5: phiếu thu gắn thẳng vào payment, không qua lần thu nào. Web vẫn cho đảo các khoản này. */
 async function thuKieuCu(hd: HopDong, hoaDonId: string, ngay: string, tien: number, coc: number) {
