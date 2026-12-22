@@ -3,11 +3,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProfitCommissionChecks from '../ProfitCommissionChecks';
+import type { ProfitCommissionScope } from '@/hooks/useProfitCommissionChecks';
 import type { CommissionCheckVoucher, CommissionVoucherCheck, ProfitCommissionCheck } from '@/lib/profitCommissionChecks';
 const state = vi.hoisted(() => ({ query: { isPending: false, isError: false, isFetching: false,
-  data: undefined as { rows: ProfitCommissionCheck[]; completeVisibility: boolean; orphans: CommissionCheckVoucher[]; postingReadFailed: boolean } | undefined,
+  scope: undefined as ProfitCommissionScope | undefined, data: undefined as { rows: ProfitCommissionCheck[]; completeVisibility: boolean; orphans: CommissionCheckVoucher[]; postingReadFailed: boolean } | undefined,
   refetch: vi.fn() } }));
-vi.mock('@/hooks/useProfitCommissionChecks', () => ({ useProfitCommissionChecks: () => state.query }));
+vi.mock('@/hooks/useProfitCommissionChecks', () => ({ useProfitCommissionChecks: (scope: ProfitCommissionScope) => { state.query.scope = scope; return state.query; } }));
 vi.mock('@/components/income-expenses/IncomeExpenseDetailDialog', () => ({ default: ({ voucherId }: { voucherId: string }) => <div role="dialog">Phiếu {voucherId}</div> }));
 const row = (id: string, status: ProfitCommissionCheck['state']): ProfitCommissionCheck => ({
   contract: { id, organization_id: 'org', contract_number: `DEMO-${id}`, start_date: '2026-11-01', signed_date: '2026-10-01',
@@ -28,6 +29,15 @@ beforeEach(() => {
   state.query.data = { rows: [row('101', 'MISSING'), row('102', 'NOT_APPLICABLE')], completeVisibility: true, orphans: [], postingReadFailed: false };
 });
 afterEach(cleanup);
+it('hoãn hỏi máy chủ khi trang đang tải số chính nhưng khối vẫn đứng chỗ; hết hoãn thì hỏi', () => {
+  const khoi = (hold: boolean) => <MemoryRouter><ProfitCommissionChecks organizationId="org" buildingIds={['building']} month="2026-11" enabled hold={hold} /></MemoryRouter>;
+  state.query.isPending = true; state.query.data = undefined;
+  const { rerender } = render(khoi(true));
+  expect(state.query.scope?.enabled).toBe(false);
+  expect(header().textContent).toContain('Đang tải…');
+  rerender(khoi(false));
+  expect(state.query.scope?.enabled).toBe(true);
+});
 it('starts collapsed, opens the missing-contract warning and can collapse the full list again', () => {
   show();
   expect(header().getAttribute('aria-expanded')).toBe('false');

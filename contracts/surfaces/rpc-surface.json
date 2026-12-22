@@ -1,7 +1,7 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3527,
+    "sourceCallSites": 3532,
     "catalogFunctions": 1790,
     "schemas": [
       "public",
@@ -9,15 +9,46 @@
     ]
   },
   "counts": {
-    "calledRpcs": 461,
+    "calledRpcs": 460,
     "byRisk": {
-      "normal": 357,
-      "financial": 103,
+      "normal": 358,
+      "financial": 101,
       "infrastructure": 1
     },
-    "securityDefiner": 429
+    "securityDefiner": 428
   },
-  "missingOnServer": [],
+  "missingOnServer": [
+    {
+      "name": "profit_commission_checks_read_v1",
+      "callers": [
+        "src/hooks/useProfitCommissionChecks.ts"
+      ]
+    },
+    {
+      "name": "profit_report_invoices_v1",
+      "callers": [
+        "src/hooks/useProfitReportInvoices.ts"
+      ]
+    },
+    {
+      "name": "profit_report_month_rows_v1",
+      "callers": [
+        "src/hooks/useAccrualReport.ts"
+      ]
+    },
+    {
+      "name": "profit_report_rooms_v1",
+      "callers": [
+        "src/hooks/reports/realEstateReports.ts"
+      ]
+    },
+    {
+      "name": "profit_report_verification_v1",
+      "callers": [
+        "src/hooks/useProfitVerification.ts"
+      ]
+    }
+  ],
   "rpcs": {
     "accept_organization_invitation_v1": {
       "definitions": [
@@ -306,27 +337,6 @@
       ],
       "callers": [
         "src/hooks/useDeletePayment.ts"
-      ],
-      "risk": "financial"
-    },
-    "can_view_restricted_ie": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "",
-          "returns": "boolean",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
-          "execRoles": [
-            "anon",
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useProfitCommissionChecks.ts"
       ],
       "risk": "financial"
     },
@@ -2058,7 +2068,6 @@
       ],
       "callers": [
         "src/hooks/useFinancialAnalysis.ts",
-        "src/hooks/useProfitVerification.ts",
         "src/hooks/useShareholderProfit.ts"
       ],
       "risk": "normal"
@@ -2549,8 +2558,7 @@
         }
       ],
       "callers": [
-        "src/hooks/income-expenses/queries.ts",
-        "src/hooks/useProfitVerification.ts"
+        "src/hooks/income-expenses/queries.ts"
       ],
       "risk": "financial"
     },
@@ -2570,7 +2578,6 @@
         }
       ],
       "callers": [
-        "src/hooks/useProfitVerification.ts",
         "src/hooks/useUtilityBills.ts"
       ],
       "risk": "normal"
@@ -2772,10 +2779,9 @@
         }
       ],
       "callers": [
-        "src/hooks/useMyPermissions.ts",
-        "src/hooks/useProfitCommissionChecks.ts"
+        "src/hooks/useMyPermissions.ts"
       ],
-      "risk": "financial"
+      "risk": "normal"
     },
     "get_my_push_log_v1": {
       "definitions": [
@@ -3891,7 +3897,6 @@
         }
       ],
       "callers": [
-        "src/hooks/useProfitCommissionChecks.ts",
         "src/lib/contractCommissionFollowup.ts"
       ],
       "risk": "financial"
