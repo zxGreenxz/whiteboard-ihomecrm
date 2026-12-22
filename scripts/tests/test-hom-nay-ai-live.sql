@@ -181,6 +181,17 @@ BEGIN
  PERFORM public.work_ai_action_v1(org_id,'photo',jsonb_build_object('day',d));
  IF (SELECT count(*) FROM app_private.work_ai_queue WHERE ref=p)<>1 THEN RAISE EXCEPTION 'Ảnh trùng'; END IF;
  UPDATE app_private.work_ai_queue SET queued_at=now()-interval '1 day' WHERE ref=p;
+ -- Ảnh hết lượt thử: chủ bấm «Thử lại» thì được chấm lại ngay, đủ bốn lượt.
+ FOR x IN 1..4 LOOP
+   UPDATE app_private.work_ai_queue SET available_at=now() WHERE ref=p;
+   INSERT INTO app_private.work_ai_dispatch(expires) VALUES(now()+interval '2 min') RETURNING nonce INTO n;
+   f:=public.work_ai_claim_v1(n);
+   IF public.work_ai_finish_v1((f->>'id')::uuid,(f->>'lease')::uuid,'{"provider":"mock","model":"qa","ms":90000}') THEN RAISE EXCEPTION 'Ảnh quá giờ mà báo đạt'; END IF;
+ END LOOP;
+ IF NOT EXISTS(SELECT 1 FROM app_private.work_ai_queue WHERE ref=p AND state='failed' AND attempts=4 AND available_at>now()) THEN RAISE EXCEPTION 'Ảnh hết lượt phải dừng'; END IF;
+ PERFORM public.work_ai_action_v1(org_id,'retry',jsonb_build_object('id',f->'id'));
+ IF NOT EXISTS(SELECT 1 FROM app_private.work_ai_queue WHERE ref=p AND state='pending' AND attempts=0 AND available_at=now()) THEN RAISE EXCEPTION 'Nút Thử lại không xếp lại ảnh'; END IF;
+ RAISE NOTICE 'Đạt ảnh hết lượt, chủ bấm Thử lại thì vào hàng đợi ngay';
  INSERT INTO app_private.work_ai_dispatch(expires) VALUES(now()+interval '2 min') RETURNING nonce INTO n;
  f:=public.work_ai_claim_v1(n);
  IF f IS NULL OR f#>>'{input,area}'<>'nha_xe' OR NOT public.work_ai_finish_v1((f->>'id')::uuid,(f->>'lease')::uuid,
