@@ -1,6 +1,6 @@
 // Lối ra cho dấu «chờ đối chiếu» KHOÁ CHUNG do bản trước đợt 4 để lại (plan sửa khoá vĩnh viễn, 25/11/2026).
 //
-// Trước đợt 4, tạo khách, nhập khách Excel, tạo khách hẹn và tạo loại thu chi giữ một dấu với MỘT khoá cho mọi bản
+// Trước đợt 4, tạo khách, nhập khách Excel và tạo loại thu chi giữ một dấu với MỘT khoá cho mọi bản
 // ghi mới cùng loại (`create`, `batch`). Bản này không ghi dấu nào ở các khoá đó nữa (xem `clientRecordCreate.ts`),
 // nhưng dấu cũ vẫn có thể nằm trong trình duyệt nhân viên. Dấu đó không còn chặn gì; nó chỉ được đọc MỘT LẦN ở lần
 // tạo kế tiếp để đối chiếu gần đúng (nơi gọi tự tra bản ghi quanh giờ kẹt và so với thứ đang tạo), rồi gỡ.

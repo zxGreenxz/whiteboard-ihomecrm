@@ -1,5 +1,5 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
-import { Loader2, Link2, UserRound, FileSignature, DoorOpen, Target } from 'lucide-react';
+import { Loader2, Link2, UserRound, FileSignature, DoorOpen } from 'lucide-react';
 import { EMERALD } from './zaloTheme';
 import { useZaloCrmSummary } from '@/hooks/chat-zalo/useZaloCrmProfile';
 import type { ZaloConversation } from './types';
@@ -38,7 +38,7 @@ function Card({ icon, title, children }: { icon: React.ReactNode; title: string;
   );
 }
 
-/** Hồ sơ CRM LIVE của hội thoại (khách hàng/lead/HĐ/phòng) — dữ liệu thật, không snapshot. */
+/** Hồ sơ CRM LIVE của hội thoại (khách hàng/HĐ/phòng) — dữ liệu thật, không snapshot. */
 export default function CrmInfoCard({ conv, onLinkCrm }: Props) {
   const linked = hasCrmLink(conv);
   const crmQuery = useZaloCrmSummary(conv.id, linked);
@@ -47,24 +47,12 @@ export default function CrmInfoCard({ conv, onLinkCrm }: Props) {
   return (
     <div style={{ padding: '14px 16px' }}>
       <QueryRegion label="hồ sơ khách hàng của hội thoại" queries={linked ? [crmQuery] : []} skeleton="detail" rows={4}>
-      {linked && !data && <p className="text-sm text-muted-foreground">Chưa có thông tin hồ sơ trong liên kết này.</p>}
+      {linked && !data?.customer && !data?.contract && !data?.room && <p className="text-sm text-muted-foreground">Chưa có thông tin hồ sơ trong liên kết này.</p>}
       {data?.customer && (
         <Card icon={<UserRound size={14} />} title="Khách hàng">
           <Row label="Họ tên" value={data.customer.full_name} />
           <Row label="SĐT" value={data.customer.phone} />
           {data.customer.customer_type && <Row label="Nhóm" value={data.customer.customer_type} />}
-        </Card>
-      )}
-      {data?.lead && (
-        <Card icon={<Target size={14} />} title="Lead">
-          <Row label="Tên" value={data.lead.customer_name || '—'} />
-          <Row label="SĐT" value={data.lead.phone} />
-          {data.lead.status && <Row label="Trạng thái" value={data.lead.status} />}
-          {data.lead.source && <Row label="Nguồn" value={data.lead.source} />}
-          {(data.lead.budget_min || data.lead.budget_max) && (
-            <Row label="Ngân sách" value={`${fmtMoney(data.lead.budget_min)} – ${fmtMoney(data.lead.budget_max)}`} />
-          )}
-          {data.lead.move_in_date && <Row label="Ngày dọn vào" value={fmtDate(data.lead.move_in_date)} />}
         </Card>
       )}
       {data?.contract && (

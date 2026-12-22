@@ -71,7 +71,6 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 import { useRooms } from '../useRooms';
 import { useRoomsWithActiveContracts } from '../useRoomsWithContracts';
 import { useMeters } from '../useMeters';
-import { useLeads } from '../useLeads';
 import { useMaterials } from '../useMaterials';
 import { useTenants, useTenantsLegacy } from '../useTenants';
 
@@ -132,14 +131,6 @@ describe('hook đọc danh sách không được dừng ở 1000 dòng', () => {
     const supply = bang(TONG, (i) => ({ id: `m-${i}`, deleted_at: null, created_at: '2026-01-01' }));
     boundary.supply = () => supply;
     const { result } = renderHook(() => useMeters(), { wrapper });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toHaveLength(TONG);
-  });
-
-  it('useLeads lấy đủ mọi khách hẹn', async () => {
-    const supply = bang(TONG, (i) => ({ id: `l-${i}`, created_at: '2026-01-01' }));
-    boundary.supply = () => supply;
-    const { result } = renderHook(() => useLeads(), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toHaveLength(TONG);
   });

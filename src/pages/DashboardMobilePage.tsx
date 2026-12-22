@@ -17,7 +17,6 @@ import {
   DoorOpen,
   FileText,
   CircleDollarSign,
-  UserPlus,
   FileSignature,
 } from "lucide-react";
 import "@/styles/mobileApp.css";
@@ -119,29 +118,12 @@ export default function DashboardMobilePage() {
   const contractCountsQuery = useContractDashboardCounts(buildingId);
   const { data: contractCounts } = contractCountsQuery;
 
-  const leadsTotal = operations?.leads_total ?? 0;
-  const newLeads = operations?.leads_new_month ?? 0;
-  const convertedLeads = operations?.leads_converted ?? 0;
-  const leadConversion = leadsTotal ? `${Math.round((convertedLeads / leadsTotal) * 100)}%` : "0%";
   const depositsTotal = operations?.deposits_total ?? 0;
   const newDeposits = operations?.deposits_new_month ?? 0;
   const movedIn = operations?.deposits_moved_in ?? 0;
   const depositConversion = depositsTotal ? `${Math.round((movedIn / depositsTotal) * 100)}%` : "0%";
 
   const ops = [
-    {
-      title: "Tổng quan khách hẹn",
-      queries: [operationsQuery],
-      Icon: UserPlus,
-      iconC: "#2563eb",
-      to: "/leads",
-      stats: [
-        { label: "Khách hẹn mới", value: newLeads, tone: "#2563eb" },
-        { label: "Đã chuyển đổi", value: convertedLeads, tone: "#1f9d57" },
-        { label: "Tỷ lệ chuyển đổi", value: leadConversion },
-        { label: "Đang theo dõi", value: leadsTotal },
-      ],
-    },
     {
       title: "Tổng quan đặt cọc",
       queries: [operationsQuery],

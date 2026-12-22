@@ -49,6 +49,17 @@ describe('company Hermes policy administration through the real client',()=>{
     await screen.findByText(/Đã lưu hạng mục dịch vụ điện máy/);
     expect(value.statementServiceCategory.categoryId).toBe(OTHER);expect(writes()).toHaveLength(0);
   });
+  it('khoá Khách hẹn đã gỡ trang vẫn hiện tên để quản trị bỏ chọn cả đọc lẫn thao tác',async()=>{
+    value.policy.read=['assistant.context.read','leads.view'];value.policy.action=['leads.create','leads.edit'];
+    value.choices.read.push('leads.view');value.choices.action=['leads.create','leads.edit'];
+    render(view());await open();
+    for (const name of [/^Tra khách hẹn \(trang Khách hẹn đã gỡ/, /^Tạo khách hẹn \(trang Khách hẹn đã gỡ/, /^Sửa ghi chú khách hẹn \(trang Khách hẹn đã gỡ/]) {
+      const box=screen.getByRole('checkbox',{name}) as HTMLInputElement;
+      expect(box.checked).toBe(true);fireEvent.click(box);
+    }
+    save();await waitFor(()=>expect(writes()).toHaveLength(1));
+    expect(JSON.parse(writes()[0][1]!.body as string)).toMatchObject({p_read:['assistant.context.read'],p_action:[]});
+  });
   it('allows an administrator to opt into the Zalo statement and photo actions offered by the company',async()=>{
     const keys=['income_expenses.add_photo','income_expenses.statement_create'];
     value.choices.action=keys;

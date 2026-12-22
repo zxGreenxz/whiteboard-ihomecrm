@@ -33,7 +33,6 @@ import {
   Home,
   Wrench,
   Users,
-  UserPlus,
   DollarSign,
   FileText,
   User,
@@ -166,7 +165,6 @@ export const navigationGroups: NavGroup[] = [
         title: 'Khách hàng',
         icon: Users,
         items: [
-          ...navFieldsFor('leads').map((x) => ({ ...x, icon: UserPlus }) satisfies NavItem),
           ...navFieldsFor('deposits').map((x) => ({ ...x, icon: DollarSign }) satisfies NavItem),
           ...navFieldsFor('contracts').map((x) => ({ ...x, icon: FileText }) satisfies NavItem),
           ...navFieldsFor('customers').map((x) => ({ ...x, icon: User }) satisfies NavItem),

@@ -56,7 +56,6 @@ export const sidebar: DefaultTheme.Sidebar = [
         text: 'Khách hàng',
         collapsed: true,
         items: [
-          { text: 'Khách hẹn (Lead)', link: '/03-quan-ly-van-hanh/khach-hen/' },
           { text: 'Đặt cọc giữ chỗ', link: '/03-quan-ly-van-hanh/dat-coc/' },
           { text: 'Hoàn cọc, bỏ cọc', link: '/03-quan-ly-van-hanh/hoan-bo-coc/' },
           { text: 'Hợp đồng — danh sách, nháp & ký mới', link: '/03-quan-ly-van-hanh/hop-dong/' },

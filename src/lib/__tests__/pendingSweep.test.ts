@@ -14,7 +14,7 @@ import { PENDING_SWEEP_OPEN_DELAY_MS, usePendingSweepOnOpen } from '@/hooks/useP
 import { isAttemptRunning, trackRunningAttempt, type FinancialPendingRecord } from '@/lib/financialPending';
 import { reconcilePendingOnly } from '@/lib/financialWorkflow';
 import { PENDING_STRATEGIES } from '@/lib/pendingStrategies';
-import { PENDING_SWEEP_SOURCES, pendingMarkScopes, pendingSweepNotice, runPendingSweepOnOpen, sweepPendingMarks } from '@/lib/pendingSweep';
+import { PENDING_SWEEP_SOURCES, forgetDeadIntentKeys, pendingMarkScopes, pendingSweepNotice, runPendingSweepOnOpen, sweepPendingMarks } from '@/lib/pendingSweep';
 
 const io = vi.hoisted(() => ({
   server: null as unknown as FakeRecordServer,
@@ -406,5 +406,56 @@ describe('nơi đăng ký quét nền', () => {
         if (state === 'reached' || state === 'other') expect(report.settled.map(item => item.outcome.kind), `${namespace}/${state}`).toEqual(['written']);
       }
     }
+  });
+});
+
+/** Kho giả theo đúng thứ tự khoá như kho thật; `fail` chọn thao tác nào ném lỗi. */
+function memoryStore(entries: Record<string, string>, fail: { length?: boolean; key?: boolean; read?: boolean; remove?: (key: string) => boolean } = {}) {
+  const values = new Map(Object.entries(entries));
+  const blocked = () => new DOMException('blocked', 'SecurityError');
+  const store = {
+    get length() { if (fail.length) throw blocked(); return values.size; },
+    key: (index: number) => { if (fail.key) throw blocked(); return [...values.keys()][index] ?? null; },
+    getItem: (name: string) => { if (fail.read) throw blocked(); return values.get(name) ?? null; },
+    removeItem: (name: string) => { if (fail.remove?.(name)) throw blocked(); values.delete(name); },
+  };
+  return { store, names: () => [...values.keys()].sort() };
+}
+
+// Đợt 11: ba họ khoá của bản trước không còn mã nào ghi hay đọc: quay số (`ihome:lucky-draw-intent:v1:*`, bản này
+// lưu lượt vào `meta` của dấu), mẫu in mặc định (`ihome:template-default-intent:v1:*`, đợt 8 bỏ dấu) và vết chuyển khách hẹn
+// (`ihome:lead-conversion-trace:v1:*`, gỡ cùng trang Khách hẹn 22/12/2026). Dọn lúc mở app.
+describe('dọn khoá «ý định» không còn ai đọc', () => {
+  const kept = [
+    'ihome:lucky-draw-intent:v2:req-a', 'ihome:lucky-draw-intent:v1', 'xihome:lucky-draw-intent:v1:req-a',
+    'ihome:template-default-intent:v1', 'ihome:template-default-intent:v10:req-b', 'ihome:lead-conversion-trace:v1', 'ihome:lead-conversion-trace:v2:req-c',
+    'ihome:financial-pending:v1:lucky-admin:actor:actor-scope:draw%3Aev', 'ihomecrm.selectedOrganizationId',
+  ];
+
+  it('gỡ đúng ba họ theo tiền tố chính xác, giữ khoá giống tiền tố mà khác họ, trả số khoá đã gỡ', () => {
+    const { store, names } = memoryStore(Object.fromEntries([
+      ...kept, 'ihome:lucky-draw-intent:v1:req-a', 'ihome:lucky-draw-intent:v1:req-d', 'ihome:template-default-intent:v1:req-b',
+      'ihome:lead-conversion-trace:v1:req-c',
+    ].map(name => [name, '{}'])));
+    expect(forgetDeadIntentKeys(store)).toBe(4);
+    expect(names()).toEqual([...kept].sort());
+    expect(forgetDeadIntentKeys(store)).toBe(0);
+  });
+
+  it('mặc định dùng kho thật của trình duyệt', () => {
+    localStorage.setItem('ihome:lucky-draw-intent:v1:req-a', '{}');
+    localStorage.setItem('ihome:template-default-intent:v1:req-b', '{}');
+    localStorage.setItem('ihome:lucky-draw-intent:v2:req-a', '{}');
+    expect(forgetDeadIntentKeys()).toBe(2);
+    expect(Object.keys(localStorage)).toEqual(['ihome:lucky-draw-intent:v2:req-a']);
+  });
+
+  it('kho ném lỗi (chặn bộ nhớ) thì bỏ qua êm: không ném, chỉ đếm khoá đã gỡ được', () => {
+    const entries = { 'ihome:lucky-draw-intent:v1:req-a': '{}', 'ihome:template-default-intent:v1:req-b': '{}' };
+    expect(forgetDeadIntentKeys(memoryStore(entries, { length: true }).store)).toBe(0);
+    expect(forgetDeadIntentKeys(memoryStore(entries, { key: true }).store)).toBe(0);
+    const partial = memoryStore(entries, { remove: name => name.startsWith('ihome:lucky') });
+    expect(forgetDeadIntentKeys(partial.store)).toBe(1);
+    expect(partial.names()).toEqual(['ihome:lucky-draw-intent:v1:req-a']);
   });
 });
