@@ -2,9 +2,10 @@
 //
 // Dựng: supabase/baseline (chụp tới 20260806013156) → áp lại quyền tới mốc đó → phát lại MỌI migration sau mốc theo thứ
 // tự tên. Thân hàm vì thế luôn là định nghĩa cuối cùng, kể cả bản vá bằng khối DO; không chép tay, không trích từng file.
-// Đo 22–23/12/2026 so với production: trùng thân 2.877 hàm, trùng 183 trigger trên 17 bảng tiền, trùng quyền của vai
-// authenticated trên mọi bảng và mọi hàm gọi được (lệch một hàm Storage mà không migration nào cấp quyền gọi). Chưa so
-// mười hàm personal_box_* lên production sau lượt đo, cột, ràng buộc, chỉ mục, policy, quyền của anon và service_role.
+// Đo 23/12/2026 so với production: trùng thân 2.883 trên 2.886 hàm (ba hàm lệch không dính hoá đơn hay phiếu thu chi); trùng
+// cột, ràng buộc, chỉ mục, policy, trigger của 31 bảng tiền và phân quyền; trùng quyền của vai authenticated trên 637 bảng và
+// mọi hàm gọi được, trừ một hàm Storage mà không migration nào cấp quyền gọi. Chưa so quyền của anon và service_role, quyền
+// theo cột và quyền trên sequence.
 //
 // Migration có bước kiểm dữ liệu thật (đếm dòng, công ty DEMO, pg_cron…) dừng trên DB rỗng: khi đó chạy lại từng câu, và chỉ
 // được bỏ câu có tên trong danh sách đã soát. Thân hàm viết sai cú pháp thì không lộ lúc dựng (Migration Restore Drill bắt),
