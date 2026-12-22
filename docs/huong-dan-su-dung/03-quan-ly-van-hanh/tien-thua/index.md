@@ -71,4 +71,4 @@ Kết quả mong đợi: bạn biết báo cáo này đọc từ hoá đơn lega
 - [Thu tiền tại hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/)
 - [Chi tiết hoá đơn](/03-quan-ly-van-hanh/hoa-don-chi-tiet/)
 - [Thanh lý — Khách rời phòng](/03-quan-ly-van-hanh/thanh-ly-move-out/) — áp credit vào quyết toán.
-- [Sổ quỹ theo ngày](/04-bao-cao/so-quy-ngay/)
+- [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/)

@@ -56,7 +56,6 @@ const INVALIDATE_KEYS = [
   ["ie-history"],
   ["voucher-change-log"],
   ["financial-analysis"],
-  ["business-performance"],
   ["profit-verification"],
   // Lợi nhuận đem chia đổi theo — đây là hệ quả nặng nhất của việc gạt cờ.
   ["monthly-building-profit"],

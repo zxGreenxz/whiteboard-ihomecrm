@@ -88,7 +88,7 @@ Lúc vừa trao tiền là lúc người giữ sổ còn nhớ rõ số lẻ tro
 - **Bàn giao tiền & Đối soát sổ** — theo **từng sổ**: thu/chi trong kỳ, đã bàn giao, còn phải nộp, lần đối soát gần nhất. Xem [Bàn giao tiền & đối soát](/03-quan-ly-van-hanh/ban-giao-doi-soat/).
 - **Chu kỳ Thu → Bàn giao** — theo **quản lý** và các toà họ phụ trách: đã thu, đã bàn giao, tiền chưa thu tại mỗi mốc bàn giao. Mở từ thẻ ở Báo cáo tài chính hoặc nút hai mũi tên trên màn Thu tiền. Xem [Báo cáo: Chu kỳ Thu — Bàn giao](/04-bao-cao/thu-ban-giao/).
 
-"Đã thu − Đã bàn giao" chỉ là chỉ báo chu kỳ, không phải tồn quỹ; số dư chính xác theo ngày xem ở [Sổ quỹ theo ngày](/04-bao-cao/so-quy-ngay/).
+"Đã thu − Đã bàn giao" chỉ là chỉ báo chu kỳ, không phải tồn quỹ; số dư hiện tại của từng sổ xem ở [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
 
 ## Các màn trong chuỗi
 

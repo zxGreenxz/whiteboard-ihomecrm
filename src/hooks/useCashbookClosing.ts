@@ -112,7 +112,6 @@ const CLOSING_KEYS = [
   ["cashbook-closing-monthly"],
   ["accounts-with-balance"],
   ["accounts"],
-  ["cash-book-summary"],
   ["cash-flow-by-day"],
   ["settlement-report"],
   ["income-expenses"],

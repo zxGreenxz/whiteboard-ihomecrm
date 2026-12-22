@@ -74,16 +74,13 @@ export const PromotionsReport = lazy(() => import("../pages/reports/real-estate/
 export const NewLeasesReport = lazy(() => import("../pages/reports/real-estate/NewLeasesReport"));
 export const TerminationsReport = lazy(() => import("../pages/reports/real-estate/TerminationsReport"));
 export const ExpenseRatioReport = lazy(() => import("../pages/reports/real-estate/ExpenseRatioReport"));
-export const DailyCashbookReport = lazy(() => import("../pages/reports/finance/DailyCashbookReport"));
 export const CashFlowReport = lazy(() => import("../pages/reports/finance/CashFlowReport"));
 export const CashbookClosureRecord = lazy(() => import("../pages/reports/finance/CashbookClosureRecord"));
 export const PaymentScheduleReport = lazy(() => import("../pages/reports/finance/PaymentScheduleReport"));
 export const OverpaymentReport = lazy(() => import("../pages/reports/finance/OverpaymentReport"));
 export const DepositsReport = lazy(() => import("../pages/reports/finance/DepositsReport"));
 export const ProfitHubPage = lazy(() => import("../pages/reports/finance/ProfitHubPage"));
-export const BusinessPerformanceReportPage = lazy(() => import("../pages/reports/finance/BusinessPerformanceReportPage"));
 export const LandlordSettlementPage = lazy(() => import("../pages/reports/finance/LandlordSettlementPage"));
-export const FinancialAnalysisReport = lazy(() => import("../pages/reports/finance/FinancialAnalysisReport"));
 export const BanGiaoReport = lazy(() => import("../pages/reports/finance/BanGiaoReport"));
 export const BanGiaoCycleReport = lazy(() => import("../pages/reports/finance/BanGiaoCycleReport"));
 

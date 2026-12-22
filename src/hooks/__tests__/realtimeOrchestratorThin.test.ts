@@ -30,9 +30,8 @@ describe("hub realtime giữ vai điều phối", () => {
   it("hub KHÔNG chứa query key nghiệp vụ — invalidate là việc của descriptor", () => {
     const key = [...new Set(SYNC_ENTRIES.flatMap((e) => e.keys.map((k) => String(k[0]))))];
     const nhacKey = key.filter((k) => HUB.includes(`"${k}"`) || HUB.includes(`'${k}'`));
-    // Tới 21/10/2026 `business-performance` là ngoại lệ ĐÃ BIẾT: hub tự gom nhóm
-    // báo cáo. Nay việc gom cả cụm (kể cả nhóm báo cáo và quyết toán) nằm ở
-    // src/lib/realtime/hubCollector.ts, nên hub không còn ngoại lệ nào.
+    // Việc gom cả cụm (kể cả nhóm quyết toán) nằm ở
+    // src/lib/realtime/hubCollector.ts, nên hub không có ngoại lệ nào.
     expect(nhacKey).toEqual([]);
   });
 

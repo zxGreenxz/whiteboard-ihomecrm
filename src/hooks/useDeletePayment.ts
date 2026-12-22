@@ -262,7 +262,6 @@ export const useDeletePayment = () => {
         ['handover-vouchers'],
         ['first-invoice-details'],
         ['contract-deposit-vouchers'],
-        ['cash-book-summary'],
         ['cash-flow-by-day'],
         ['voucher-with-batch'],
         ['voucher-cancellation'],

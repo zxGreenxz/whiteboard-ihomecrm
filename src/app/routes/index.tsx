@@ -103,7 +103,7 @@ export function AppRoutes() {
         {settingsRoutes}
         {adminAccountRoutes}
         {/* === REDIRECTS from old routes === */}
-        <Route path="/cash-book" element={<Navigate to="/reports/finance/daily-cashbook" replace />} />
+        <Route path="/cash-book" element={<Navigate to="/reports/finance/cash-flow" replace />} />
 
         {/* 404 Not Found - Catch all */}
         <Route path="*" element={<NotFound />} />

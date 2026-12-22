@@ -30,7 +30,7 @@ Xuyên suốt trang này, nhớ ba mức khác nhau: **đã duyệt** (phiếu q
 ```mermaid
 flowchart TD
   A["1 · Dọn phiếu của tháng<br/>Thu chi tab Chờ xử lý · Cam kết chi"] -->|"không còn phiếu chờ"| R["2 · Chốt sổ quỹ (Sổ quỹ)<br/>Chốt sổ & bàn giao quỹ → người khác Ký nhận & khoá kỳ"]
-  R -->|"tiền trong sổ khớp thực tế"| P["3 · Xem KQKD<br/>Trung tâm tài chính · tab BC Doanh Thu Chi Phí"]
+  R -->|"tiền trong sổ khớp thực tế"| P["3 · Xem KQKD<br/>tab BC Doanh Thu Chi Phí"]
   P --> L["4 · Chốt LN tháng (theo từng nhà)<br/>Chốt N nhà đã chọn → phân bổ cổ đông<br/>Tổng quan → Chi lợi nhuận"]
   L -->|"LN toà đã chốt → Thu nhập đồng hành có số"| S["5 · Lương & thu nhập<br/>Chốt kỳ ThN → Lập yêu cầu thanh toán"]
   S --> E(["Tháng đã khép:<br/>sổ đã khoá · lợi nhuận đã chốt · phiếu chi chờ duyệt/chi"])
@@ -58,10 +58,7 @@ Sau khi người nhận ký, mọi phiếu có ngày ≤ ngày chốt **không s
 Nút **Chốt số** trên báo cáo [Bàn giao tiền & đối soát](/03-quan-ly-van-hanh/ban-giao-doi-soat/) chỉ ghi một mốc so sánh số đếm với số hệ thống. Khoá kỳ chỉ làm bằng **Chốt sổ & bàn giao quỹ** ở Sổ quỹ.
 :::
 
-**Bước 3**: **Xem kết quả kinh doanh (chưa ghi gì).** Hai nơi xem:
-
-- [Trung tâm tài chính](/04-bao-cao/trung-tam-tai-chinh/) — tổng quan KQKD, hiệu quả từng toà, lấp đầy, thu tiền & công nợ, xu hướng 13 tháng (chỉ toà vật lý, một công ty mỗi lần xem).
-- **Báo cáo tài chính => Báo cáo Lợi Nhuận**, tab **BC Doanh Thu Chi Phí** — doanh thu, chi phí, lợi nhuận theo phòng/khoản trong tháng; công tắc **Kỳ phân bổ** và **Chỉ KQKD**.
+**Bước 3**: **Xem kết quả kinh doanh (chưa ghi gì).** Mở **Báo cáo tài chính => Báo cáo Lợi Nhuận**, tab **BC Doanh Thu Chi Phí** — doanh thu, chi phí, lợi nhuận theo phòng/khoản trong tháng; công tắc **Kỳ phân bổ** và **Chỉ KQKD**.
 
 Rà riêng các khoản không thuộc KQKD (tiền cọc, chuyển nội bộ…), phiếu chờ duyệt và các ngoại lệ thanh lý trước khi sang Bước 4.
 
@@ -105,7 +102,6 @@ Sau khi chốt, **mọi phiếu có ngày trong tháng** của các nhà đã ch
 | [Cam kết chi](/05-cai-dat/cam-ket-chi/) | Ký trước số chi mỗi tháng theo toà × hạng mục; máy quyết phiếu nào tự duyệt. |
 | [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) | **Chốt sổ & bàn giao quỹ** hai bên ký, khoá kỳ vĩnh viễn, biên bản in được. |
 | [Bàn giao tiền & đối soát](/03-quan-ly-van-hanh/ban-giao-doi-soat/) | Báo cáo còn phải nộp theo sổ; **Chốt số** không khoá. |
-| [Trung tâm tài chính](/04-bao-cao/trung-tam-tai-chinh/) | Xem KQKD, hiệu quả toà, công nợ, xu hướng. |
 | [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/) | **Chốt LN tháng** theo nhà, phân bổ cổ đông, **Chi lợi nhuận**, lương điều hành. |
 | [Bảng lương quản lý](/03-quan-ly-van-hanh/bang-luong/) · [Lương của tôi](/03-quan-ly-van-hanh/luong-cua-toi/) | **Chốt kỳ**, **Lập yêu cầu thanh toán** → phiếu chi lương chờ duyệt; nhân viên tự xem lương. |
 
@@ -148,7 +144,6 @@ Kết quả mong đợi: bạn dựng được chuỗi **dọn phiếu => chốt
 - [Thu chi](/03-quan-ly-van-hanh/thu-chi/) · [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/) — đưa đủ phiếu của tháng vào sổ.
 - [Cam kết chi](/05-cai-dat/cam-ket-chi/) — luật tự duyệt phiếu chi theo cam kết.
 - [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) — chốt sổ & bàn giao quỹ.
-- [Trung tâm tài chính](/04-bao-cao/trung-tam-tai-chinh/) — xem KQKD toàn cảnh.
 - [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/) — chốt LN tháng theo nhà, chia cổ đông.
 - [Bảng lương quản lý](/03-quan-ly-van-hanh/bang-luong/) · [Lương của tôi](/03-quan-ly-van-hanh/luong-cua-toi/) — chốt kỳ và trả lương.
 - [Quy trình: Chu kỳ thu tiền hàng tháng](/01-bat-dau/quy-trinh-thu-tien/) — bảo đảm tiền đã vào sổ trước khi khép tháng.

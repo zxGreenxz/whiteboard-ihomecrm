@@ -202,8 +202,8 @@ describe("cầu nối service worker ↔ app (C4/C5/C7)", () => {
     expect(io.selectOrganization).not.toHaveBeenCalled();
   });
 
-  describe("NOTIF-CLIENT-1: trang tự ghi ?org= (báo cáo KQKD) sống chung với cầu nối", () => {
-    /** Chép đúng khuôn effect của BusinessPerformanceReportPage: thiếu/lệch `org` ⇒ ghi lại bằng replace. */
+  describe("NOTIF-CLIENT-1: trang tự ghi ?org= sống chung với cầu nối", () => {
+    /** Trang tự giữ `org` trên URL: thiếu/lệch thì ghi lại bằng replace. */
     function TrangBaoCao() {
       const [params, setParams] = useSearchParams();
       useEffect(() => {
@@ -219,22 +219,22 @@ describe("cầu nối service worker ↔ app (C4/C5/C7)", () => {
     const dungBaoCao = (entry: string) => render(
       <MemoryRouter initialEntries={[entry]}>
         <ServiceWorkerBridge />
-        <Routes><Route path="/reports/finance/business-performance" element={<TrangBaoCao />} /></Routes>
+        <Routes><Route path="/reports/x" element={<TrangBaoCao />} /></Routes>
         <ViTri />
       </MemoryRouter>,
     );
 
     it("trang ghi ?org= một lần, URL ổn định, cầu nối không gọi selectOrganization", () => {
-      dungBaoCao("/reports/finance/business-performance");
-      expect(viTri()).toBe(`/reports/finance/business-performance?org=${ORG_B}`);
+      dungBaoCao("/reports/x");
+      expect(viTri()).toBe(`/reports/x?org=${ORG_B}`);
       expect(io.ghiOrg).toBe(1);
       expect(io.selectOrganization).not.toHaveBeenCalled();
       expect(io.markRead).not.toHaveBeenCalled();
     });
 
     it("mở từ push vào chính trang đó: chỉ gỡ __pn/__porg, `org` của trang giữ nguyên, xử lý đúng một lần", () => {
-      dungBaoCao(`/reports/finance/business-performance?org=${ORG_B}&__pn=${ID1}&__porg=${ORG_B}`);
-      expect(viTri()).toBe(`/reports/finance/business-performance?org=${ORG_B}`);
+      dungBaoCao(`/reports/x?org=${ORG_B}&__pn=${ID1}&__porg=${ORG_B}`);
+      expect(viTri()).toBe(`/reports/x?org=${ORG_B}`);
       expect(io.ghiOrg).toBe(0);
       expect(io.markRead).toHaveBeenCalledTimes(1);
       expect(io.selectOrganization).toHaveBeenCalledTimes(1);
