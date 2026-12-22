@@ -20,7 +20,7 @@ import { groupPreviewIntent, groupPreviewResponse, groupSendResponse,
 import { mayUseGroupTool } from './capability-contract.mjs';
 import { EXTERNAL_GROUP_TOOLS, externalGroupOperation, externalGroupInput } from './external-group-mount.mjs';
 import { advanceAuthorityRequest, BROKER_AUTHORITY, runAuthorityRequest } from './authority-request-scope.mjs';
-import { AUTHORITY_CONTEXT_CACHE, forgetsAuthorityContext } from './authority-context-cache.mjs';
+import { AUTHORITY_CONTEXT_CACHE, forgetsAuthorityContext, markStaleAuthorityContext } from './authority-context-cache.mjs';
 import { NEW_REQUEST_ID_TOOL, startsCrmRequest } from './request-id-contract.mjs';
 import { advertisedTool, normalizeToolArguments } from './tool-argument-shape.mjs';
 import { readMisuseHint } from './read-misuse-hints.mjs';
@@ -309,6 +309,8 @@ function roomResult(value, request, identity) {
       !Array.isArray(value.buildings) || value.buildings.length > 100 ||
       !Array.isArray(value.rooms) || value.rooms.length !== Math.min(request.limit, Math.max(0, value.totalInSnapshot - request.offset))) fail('backend_unavailable');
   const seen = new Set(), buildings = identity.scopesByPermission[ROOM_PERMISSION].buildingIds, listed = new Set();
+  // Toà ngoài phạm vi đã nhớ: vẫn từ chối, nhưng lượt sau phải đọc quyền thật.
+  if (value.buildings.some(building => canonicalId(building?.id) && !buildings.includes(building.id))) throw markStaleAuthorityContext(new BrokerError('backend_unavailable'));
   for (const building of value.buildings) {
     if (!exactData(building, ['id', 'name', 'code', 'address', 'contact']) || !canonicalId(building.id) || listed.has(building.id) ||
         !buildings.includes(building.id) || !text(building.name, 500) || !text(building.code, 256, true) || !text(building.address, 1000, true) ||
@@ -470,7 +472,7 @@ export function createBroker({
 } = {}) {
   if (observe !== undefined && typeof observe !== 'function') throw new TypeError('invalid_observer');
   if (callLog !== undefined && typeof callLog !== 'function') throw new TypeError('invalid_call_log');
-  // Nhớ quyền 30 phút (authority-context-cache.mjs): broker chỉ cần bỏ mục nhớ khi một lượt gặp lỗi quyền.
+  // Nhớ quyền tới khi quyền đổi (authority-context-cache.mjs): broker chỉ cần bỏ mục nhớ khi một lượt gặp lỗi quyền.
   if (authorityCache !== undefined && typeof authorityCache?.forget !== 'function') throw new TypeError('invalid_authority_cache');
   const definitions = toolDefinitions();
   let injectedAuthority;
@@ -796,8 +798,8 @@ export function createBroker({
     let comparisonReceipt;
     const requestId = randomUUID();
     const selectedAuthority = context.authority ?? injectedAuthority;
-    // Chỉ authenticate (ping/initialize) và tools/list được dùng lại quyền CRM đã nhớ; tools/call không bao giờ đặt cờ này.
-    const contextOption = context.cachedContext === true && operation !== 'tools/call' ? { [AUTHORITY_CONTEXT_CACHE]: true } : {};
+    // Dùng lại quyền CRM đã nhớ (authority-context-cache.mjs) khi lượt gọi khai cachedContext; vắng = đọc quyền thật.
+    const contextOption = context.cachedContext === true ? { [AUTHORITY_CONTEXT_CACHE]: true } : {};
     const maxBytes = operation === 'tools/list' ? limits.maxToolsListBytes : limits.maxResultBytes;
     let connectionId;
     const startedAt = performance.now();
@@ -878,7 +880,7 @@ export function createBroker({
       // A quota/concurrency rejection is attributable to the identified connection.
       report(identity?.row.id ?? connectionId, operation, safe.code);
       // Lỗi quyền SAU khi đã nhận diện kết nối (42501/401 của RPC, PT409, khoá thao tác tắt hay thiếu quyền) ⇒ bỏ quyền đã nhớ
-      // của token: ping/tools/list sau đó đọc lại quyền thật thay vì chờ hết 30 phút. Lỗi ở pha nhận diện/dựng authority do
+      // của token: lượt sau đọc lại quyền thật thay vì chờ hết hạn nhớ. Lỗi ở pha nhận diện/dựng authority do
       // chính authority bỏ (token lạ không làm xáo bộ nhớ của kết nối khác).
       if (authorityCache && identity && forgetsAuthorityContext(safe)) { try { authorityCache.forget(presentedToken); } catch { /* never changes the outcome */ } }
       // Audit failure is fail-closed. Never return a successful data response without a receipt.
@@ -1059,13 +1061,13 @@ export function createBroker({
       if (!await connectionStore.replace(id, row.epoch, { ...row, restrictions, epoch: row.epoch + 1 })) fail('context_changed');
     },
     // ping/initialize (keepalive 180 s của MCP client Hermes) và tools/list chỉ trả siêu dữ liệu kết nối / danh mục tool:
-    // được dùng quyền CRM đã nhớ (cachedContext). Mọi tools/call vẫn dựng authority thật.
+    // được dùng quyền CRM đã nhớ (cachedContext).
     async authorizeVoucherPhoto(presentedToken) {
       return invoke(presentedToken, 'private/voucher-photo', identity => {
         const photoActionLive = actions?.knows('expense.attach_photos') || actions?.knows('expense.add_photo');
         if (!photoActionLive || !identity.effective.action.includes('income_expenses.add_photo')) fail('forbidden');
         return { id: identity.row.id, userId: identity.row.userId, epoch: identity.row.epoch };
-      });
+      }, undefined, { cachedContext: true }); // Ảnh chỉ nằm chờ trong bộ nhớ; RPC gắn ảnh vào phiếu tự kiểm quyền.
     },
     async authenticate(presentedToken) {
       return invoke(presentedToken, 'authenticate', (identity) => safeConnection(identity.row), undefined, { cachedContext: true });
@@ -1082,7 +1084,8 @@ export function createBroker({
       // the original definition; an unknown name or non-object is left as is.
       args = normalizeToolArguments(definitions.get(name), args);
       // Every tools/call carries its tool name for tool_call_timing (name only; invoke logs it only when catalogued).
-      const call = (handler, finalize, context = {}) => invoke(presentedToken, 'tools/call', handler, finalize, { ...context, tool: publicName });
+      // Quyền đã nhớ chỉ để chọn tool; RPC nghiệp vụ tự kiểm đúng quyền của lệnh trong SQL. Xem trước/gửi tin nhóm tự tắt cờ.
+      const call = (handler, finalize, context = {}) => invoke(presentedToken, 'tools/call', handler, finalize, { cachedContext: true, ...context, tool: publicName });
       // Legacy operation names are internal dispatch identifiers, never a
       // second public transport path around the compact envelope.
       if (isInternalSaleTool(name)) return call(() => { fail('tool_not_available'); });
@@ -1372,7 +1375,7 @@ export function createBroker({
             onRejected() { uncertain = false; },
           }), clock());
           return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: false };
-        }, { authority: external.authority, sendUncertain: () => uncertain, sendDispatchId: () => dispatchId });
+        }, { authority: external.authority, cachedContext: !['preview', 'send'].includes(operation), sendUncertain: () => uncertain, sendDispatchId: () => dispatchId });
       }
       // Snapshot caller-controlled filters before any awaited admission. Invalid
       // input still goes through the shared admission/audit path.
