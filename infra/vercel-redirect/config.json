@@ -1,0 +1,14 @@
+{
+  "version": 3,
+  "routes": [
+    {
+      "src": "^/(?!api(?:/|$))(.*)$",
+      "has": [{ "type": "host", "value": "ptcrm.vercel.app" }],
+      "status": 307,
+      "headers": {
+        "Location": "https://chillhome.io.vn/$1",
+        "Cache-Control": "no-store"
+      }
+    }
+  ]
+}

@@ -75,6 +75,20 @@ Quản lý tên miền và lịch riêng qua phiên `ihomecrm-web` có quyền t
    bằng `--write` khi đã xác minh được các Worker và workflow trên production.
    Gỡ origin cũ ở R2 sau khi người dùng hoàn tất chuyển đổi.
 
+### QR và link cũ thuộc ptcrm.vercel.app
+
+QR hợp đồng đã in chứa nguyên địa chỉ cũ. Từ 22/12/2026, dự án Vercel `ihomecrm` phục vụ bản chuyển hướng
+trong `infra/vercel-redirect`, đưa mọi đường dẫn ngoài `/api` sang `chillhome.io.vn`.
+Không xóa, tạm dừng dự án hoặc nhả tên miền này khi QR cũ còn lưu hành.
+
+- Đóng gói thử: `node infra/vercel-redirect/deploy.mjs`. Tải lên:
+  `npm run with-cred -- node infra/vercel-redirect/deploy.mjs --apply`. Cần Vercel CLI.
+  Vercel chặn tải lên khi dự án tạm dừng.
+- Sau khi tải, mở `https://ptcrm.vercel.app/c/<mã>` và xác nhận sang cùng đường dẫn trên `chillhome.io.vn`.
+- Bản CRM cuối trên Vercel là `dpl_G4HuNGqpTHZCS8tMPEnHxK7YfAVP`, commit `77fc7f514`. Không xóa bản này.
+  Bản này khai hai lịch lương. Khi cần dùng lại, dừng lịch Cloudflare trước theo mục Khôi phục,
+  kiểm schema hiện tại còn tương thích, rồi mới promote đúng bản đó.
+
 ## Khôi phục
 
 Dừng workflow phát hành, xác định phiên bản gần nhất đã kiểm bằng
