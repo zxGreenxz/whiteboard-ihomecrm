@@ -5,11 +5,12 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import type { RoomWithRelations } from "@/types/room";
 import { compareBuildingThenRoom } from "@/lib/roomSort";
-import { fetchAllRows } from "@/lib/supabaseFetchAll";
+import { demTrangDau, fetchAllRows } from "@/lib/supabaseFetchAll";
 import { toast } from "sonner";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg } from "@/lib/orgPayload";
 import { nullIfNotFound } from "@/hooks/readErrors";
+import { CATALOG_STALE_MS } from "@/lib/catalogStale";
 import { friendlyError } from "@/lib/friendlyError";
 
 type Room = Database["public"]["Tables"]["rooms"]["Row"];
@@ -24,6 +25,7 @@ export const useRooms = (
 ) => {
   return useQuery({
     enabled: options?.enabled ?? true,
+    staleTime: CATALOG_STALE_MS,
     queryKey: buildingId ? ["rooms", "building", buildingId] : ["rooms"],
     queryFn: async () => {
       // hermes-parity:begin w2d-rooms — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
@@ -38,7 +40,7 @@ export const useRooms = (
           .select(`
             *,
             building:buildings(id, name, code)
-          `)
+          `, demTrangDau(from))
           .is("deleted_at", null)
           .order("building_id", { ascending: true })
           .order("floor", { ascending: true })

@@ -6,6 +6,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { usePendingValveLogFlushOnOpen } from '@/hooks/usePendingValveLogFlushOnOpen';
 import { companySessionToken, readLocalCompany, syncActiveCompany } from '@/lib/companyPreference';
+import { openingDirectory } from '@/lib/openingReads';
 import type { CompanyPreferenceSession, PreferenceResult } from '@/lib/companyPreferenceRemote';
 import { OrganizationContext, parseOrganizations, resetOrgScopedQueries, resolveSelectedOrganizationId, type Organization, type OrganizationState } from './OrganizationContext';
 
@@ -16,10 +17,14 @@ export default function OrganizationProviderImplementation({ children }: { child
     queryKey: ['my-organizations', user?.id ?? null],
     enabled: !!user,
     queryFn: async (): Promise<Organization[]> => {
-      const token = await companySessionToken(user!.id);
-      const { data: rpc, error } = await supabase.rpc('list_my_copilot_organizations_v1').setHeader('Authorization', `Bearer ${token}`);
-      if (error) throw error;
-      return parseOrganizations(rpc);
+      const reading = (async (): Promise<unknown> => {
+        const token = await companySessionToken(user!.id);
+        const { data: rpc, error } = await supabase.rpc('list_my_copilot_organizations_v1').setHeader('Authorization', `Bearer ${token}`);
+        if (error) throw error;
+        return rpc;
+      })();
+      openingDirectory.remember(user!.id, reading); // useIsSuperAdmin nhận cờ is_super trong cùng gói
+      return parseOrganizations(await reading);
     },
     // Membership đổi rất hiếm; hỏi lại mỗi 5 phút là đủ. Cùng mốc với
     // useMyContext để hai nguồn không lệch nhau giữa chừng.

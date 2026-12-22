@@ -1,8 +1,8 @@
 import {beforeEach,it,expect,vi} from 'vitest';
 const m=vi.hoisted(()=>({rpc:vi.fn()}));
-vi.mock('@tanstack/react-query',()=>({useQuery:(o:unknown)=>o}));
+vi.mock('@tanstack/react-query',()=>({useQuery:(o:unknown)=>o,useQueryClient:()=>({fetchQuery:(o:{queryFn:()=>unknown})=>o.queryFn()})}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:m.rpc}}));
-vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'user'})}));
+vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'user'}),getSessionUserId:async()=>'user'}));
 import {useChangeBreakdown,useDepositBreakdown} from '../useStatBreakdowns';
 import {useIsAdmin,useIsSuperAdmin} from '../useIsAdmin';
 import {useIsOrgOwner} from '../useIsOrgOwner';

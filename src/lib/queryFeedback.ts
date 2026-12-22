@@ -57,7 +57,6 @@ const LABELS: Record<string, string> = {
   "ie-form-rooms": "phòng được chọn cho phiếu thu chi",
   "ie-history": "lịch sử phiếu thu chi",
   "ie-related-invoice": "hóa đơn liên quan đến phiếu",
-  "ie-types-hidden-in-report": "loại thu chi được loại khỏi báo cáo",
   "income-cancel-eligibility": "điều kiện hủy phiếu thu",
   "invoice": "hóa đơn",
   "invoice-collectors": "người thu tiền hóa đơn",
