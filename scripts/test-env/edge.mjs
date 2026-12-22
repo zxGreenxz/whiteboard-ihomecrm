@@ -37,6 +37,7 @@ import { PROD_REF, credential, docVault, ghiLog, mgmt, repoRoot } from "./lib.mj
 export const DANH_SACH = [
   "admin-create-user", "admin-reset-user-password", "llm-proxy", "salary-v5-jobs", "demo-reset", "send-push",
   "quick-entry", "ai-routing", "door-access", "meter-capture-worker", "gps-checkin-ingest", "lifecycle-reminders",
+  "ai-review-worker",
 ];
 
 // Hàm MỚI chưa từng lên production thì chưa có cờ verify_jwt để chép ⇒ khai sẵn ở đây. Lên production
