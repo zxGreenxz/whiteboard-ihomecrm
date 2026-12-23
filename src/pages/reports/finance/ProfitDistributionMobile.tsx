@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronLeft, ChevronRight, CalendarDays, SlidersHorizontal, Building2, X, Check,
@@ -15,8 +15,10 @@ import { useUiPrefBool, useSetUiPreference } from "@/hooks/useUiPreferences";
 import { useHiddenInReportTypes, useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
 import { useVacantRoomNotes } from "@/hooks/useReports";
 import { useInvoiceAmountParts } from "@/hooks/useInvoiceAmountParts";
-import { categorySharesOf, invoiceAdjustmentsText } from "@/lib/invoiceAmountParts";
+import { categorySharesOf, invoiceAdjustmentsText, partsFirstLoad } from "@/lib/invoiceAmountParts";
 import { CategoryShareBlock, IncomePartsGrid } from "@/components/reports/IncomeBreakdown";
+import { SkeletonBar } from "@/components/loading/LoadingState";
+import { stillFirstLoad, useBoundedWait } from "@/components/loading/firstLoad";
 import { ProfitFilterBar, ProfitRowSearchInput } from "@/components/reports/ProfitRowFilters";
 import {
   NO_CATEGORIES,
@@ -210,7 +212,8 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   );
   const { data: detailInvoice } = useInvoice(detailInvoiceId ?? undefined);
   // Phòng trống / thiếu hoá đơn trong tháng (cột Thu) — cùng hook desktop.
-  const { data: vacantNotes, isError: vacantNotesError } = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
+  const notesQuery = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
+  const { data: vacantNotes, isError: vacantNotesError } = notesQuery;
   // Mốc đếm số ngày trống: tháng cũ chốt theo cuối tháng, tháng hiện tại tới hôm nay.
   const todayStr = format(new Date(), "yyyy-MM-dd");
   const vacancyRefDate = endDate < todayStr ? endDate : todayStr;
@@ -464,9 +467,10 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     () => Array.from(new Set(incomeRows.filter((r) => r.invoiceId).map((r) => r.invoiceId!))),
     [incomeRows],
   );
-  const { data: reportInvoices } = useProfitReportInvoices(
+  const reportInvoicesQuery = useProfitReportInvoices(
     accrualMode ? { organizationId: scopeReady ? selectedOrganizationId : null, month: ymStr } : { invoiceIds },
   );
+  const reportInvoices = reportInvoicesQuery.data;
   const invoiceTotals = reportInvoices?.totals;
   const firstInvoiceDetails = reportInvoices?.firstDetails;
   const rentPeriods = reportInvoices?.rentPeriods;
@@ -482,10 +486,18 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
         .map((r) => ({ key: r.key, invoiceId: r.invoiceId!, amount: r.amount, voucherIds: r.voucherIds! })),
     [shownIncomeRows],
   );
+  const partsQuery = useInvoiceAmountParts(partsRequests, !loading);
   const {
     data: incomeParts, isError: partsError, refetch: retryParts,
     isPlaceholderData: partsPlaceholder, isFetching: partsFetching,
-  } = useInvoiceAmountParts(partsRequests, !loading);
+  } = partsQuery;
+  // Phần tách về SAU số chính: trong lúc chờ, thẻ đã gửi đi tách vẽ sẵn khung bốn ô với vạch xám để thẻ không cao thêm
+  // khi số tới (đồng bộ desktop).
+  const partsWaiting = useBoundedWait(!loading && partsRequests.length > 0 && partsFirstLoad(partsQuery, partsRequests));
+  const waitingPartKeys = useMemo(
+    () => new Set(partsWaiting ? partsRequests.map((r) => r.key) : []),
+    [partsWaiting, partsRequests],
+  );
   // "Theo hạng mục" của danh sách đang xem (chỉ để hiển thị tỷ trọng). Tính cả hai bên để ô tích bên kia cũng tự
   // bỏ hạng mục không còn khi đổi tháng/toà.
   const incomeCats = useMemo(
@@ -498,6 +510,13 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   );
   const cats = side === "income" ? incomeCats : expenseCats;
   const [catsOpen, setCatsOpen] = useState(false);
+  // khoản thu: chờ cả phần tách, kẻo hạng mục hiện kiểu gộp rồi đổi sang tiền phòng / điện / nước
+  const catsWaiting = loading || (side === "income" && partsWaiting);
+  // khối đang mở mà đổi tháng/toà: giữ chỗ bằng số hạng mục vừa hiện
+  const lastCatRows = useRef(0);
+  useEffect(() => {
+    if (!catsWaiting) lastCatRows.current = cats.filter((c) => c.amount !== 0).length;
+  }, [catsWaiting, cats]);
 
   // Ô tìm + ô tích "Theo hạng mục" (chủ chốt 28/10/2026, đồng bộ desktop) — CHỈ lọc danh sách đang xem; dải tổng,
   // tỷ trọng và số đưa vào thanh kiểm chứng vẫn tính trên toàn bộ dòng. Không lưu qua F5.
@@ -567,9 +586,11 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   // Bộ dò dùng chung (đồng bộ desktop): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm
   // vi + phiếu chờ duyệt quá 30 ngày; chỉ chế độ phân bổ theo kỳ; toà vận hành cho chủ nhà bỏ tiền nhà.
   const checkFees = !loading && accrualMode;
-  const { data: feeRates, isError: feeRatesError } = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const feeRatesQuery = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const { data: feeRates, isError: feeRatesError } = feeRatesQuery;
   const checkMonth = checkFees ? `${ymStr}-01` : null;
-  const { data: landlordRows, isError: landlordError } = useLandlordIhomeProfit(checkMonth, checkMonth);
+  const landlordQuery = useLandlordIhomeProfit(checkMonth, checkMonth);
+  const { data: landlordRows, isError: landlordError } = landlordQuery;
   // Chưa biết toà nào vận hành cho chủ nhà thì chưa dò: thiếu danh sách đó, tiền nhà của toà vận hành bị báo thiếu oan.
   const profitChecks = useMemo(
     () =>
@@ -711,15 +732,25 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   if (!pnlOnly) modeChips.push({ key: "non-pnl", label: "gồm khoản ngoài KQKD", title: "Tổng đang gồm cả khoản không tính KQKD (cọc, hoàn cọc…)" });
   if (!accrualMode) modeChips.push({ key: "cash", label: "theo ngày phiếu", title: "Đang xếp theo ngày phiếu (không phân bổ theo kỳ)" });
   // Dải cảnh báo chưa được nói "không có gì" khi bộ dò còn chờ dữ liệu; lỗi tải thì báo "chưa kiểm tra được".
-  const alertsChecking = loading
-    || (scopeReady && !vacantNotes && !vacantNotesError)
-    || (accrualMode && ((!feeRates && !feeRatesError) || (!landlordRows && !landlordError)));
+  const notesWaiting = scopeReady && !vacantNotes && !vacantNotesError;
+  const checksWaiting = accrualMode && ((!feeRates && !feeRatesError) || (!landlordRows && !landlordError));
+  const alertsChecking = loading || notesWaiting || checksWaiting;
+  // Danh sách hiện một lượt: ghi chú phòng và hoá đơn của tháng chèn thêm dòng, thêm chữ vào giữa danh sách khoản thu;
+  // bộ dò chèn dòng "chưa có phiếu" vào khoản chi khi lọc một toà. Thẻ tổng không đợi. Nguồn phụ hỏng, mất mạng hoặc quá
+  // 8 giây thì hiện danh sách không có nó, tới sau thì chèn vào (đồng bộ desktop).
+  const listExtrasWaiting = useBoundedWait(side === "income"
+    ? (scopeReady && stillFirstLoad(notesQuery)) || (accrualMode && stillFirstLoad(reportInvoicesQuery))
+    : buildingIds.length === 1 && accrualMode && (stillFirstLoad(feeRatesQuery) || stillFirstLoad(landlordQuery)));
+  const listWaiting = loading || listExtrasWaiting;
   // Chỉ báo khi lỗi mà CHƯA có dữ liệu — tải lại nền lỗi nhưng còn số cũ thì bộ dò vẫn chạy trên số đó.
   const alertsUnchecked: string[] = [];
   if (accrualMode && ((feeRatesError && !feeRates) || (landlordError && !landlordRows)))
     alertsUnchecked.push("chi cố định và phiếu chờ duyệt lâu");
   if (vacantNotesError && !vacantNotes) alertsUnchecked.push("phòng và hoá đơn");
   const showIhomeLine = ihomeLine.kind === "ready" || ihomeLine.kind === "other-basis" || ihomeLine.kind === "error";
+  // Dòng iHome về sau số chính ⇒ giữ sẵn chân thẻ. Xem mọi toà thì có toà vận hành cho chủ nhà nên gần như luôn có;
+  // lọc một toà thì đa số không có, không chừa chỗ trống (đồng bộ desktop).
+  const ihomeWaiting = buildingIds.length !== 1 && (loading || ihomeLine.kind === "loading");
 
   const badge = (n: number) => (
     <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-[3px] grid place-items-center rounded-full bg-[#1f7a52] text-white font-mono text-[9px] font-bold">
@@ -731,6 +762,8 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   const renderRow = (r: MRow) => {
     const isIncome = side === "income";
     const split = isIncome ? incomeParts?.get(r.key) : undefined;
+    // phần tách của thẻ này chưa về: vẽ như thẻ đã tách, bốn ô là vạch xám
+    const showParts = !!split || (isIncome && waitingPartKeys.has(r.key));
     const fd = isIncome && r.invoiceId && !r.isLiq ? firstInvoiceDetails?.get(r.invoiceId) : null;
     const rp = isIncome && r.invoiceId && !r.isLiq ? rentPeriods?.get(r.invoiceId) : null;
     const invFull = fd ? fd.rentServiceTotal - fd.rentServicePaid < 1 : false;
@@ -768,7 +801,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     }
     // dòng đã tách: bỏ mô tả "TIỀN PHÒNG - 10/2026" + "Thu tiền hoá đơn · toà · kỳ", chỉ giữ ở hoá đơn tháng đầu
     // (chủ nhắn 26/10/2026); giảm trừ / nợ cũ ngay dưới tổng tiền, chỉ số gọn
-    const showDesc = !split || !!fd;
+    const showDesc = !showParts || !!fd;
     const adjust = split ? invoiceAdjustmentsText(split) : "";
 
     // khoản thu có phòng: xem nhiều toà thì tên toà nằm ở ô phòng, lọc một toà thì đã biết toà ⇒ dòng phụ không
@@ -831,9 +864,9 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
             )}
           </span>
         </div>
-        {split && (
+        {showParts && (
           <div className="mt-1.5" data-testid="profit-mobile-parts">
-            <IncomePartsGrid parts={split} />
+            <IncomePartsGrid parts={split ?? null} />
           </div>
         )}
         {((showDesc && meta) || noteText) && (
@@ -938,8 +971,14 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
                   toggle: () => setVerifyOpen((v) => !v),
                 })}
               </div>
-              {(showIhomeLine || modeChips.length > 0) && (
+              {(ihomeWaiting || showIhomeLine || modeChips.length > 0) && (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-[#efece4] px-[13px] py-2 text-[12px] leading-snug text-[#514c42]">
+                  {ihomeWaiting && (
+                    // cao bằng dòng "Lợi nhuận của iHome" (số chữ 13px)
+                    <span className="ld-appear flex h-[18px] w-full items-center justify-between" aria-hidden data-testid="ihome-wait">
+                      <SkeletonBar className="h-3 w-32" /><SkeletonBar className="h-3 w-20" />
+                    </span>
+                  )}
                   {ihomeLine.kind === "ready" && (
                     <span data-testid="ihome-profit" title={ihomeLineTitle(ihomeLine)} className="flex w-full items-center gap-2">
                       Lợi nhuận của iHome
@@ -1072,13 +1111,12 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
             onChange={(value) => setRowSearch((p) => ({ ...p, [side]: value }))} />
 
           {/* Theo hạng mục của danh sách đang xem (như Quyết toán vận hành) + ô tích lọc */}
-          {!loading && (
-            <CategoryShareBlock cats={cats} total={side === "income" ? shownIncomeSum : shownExpenseSum}
-              kind={side === "income" ? "INCOME" : "EXPENSE"} open={catsOpen} onToggle={() => setCatsOpen((v) => !v)}
-              testId="profit-categories" className="rounded-xl border border-[#e7e3da] bg-white"
-              selected={catPick[side]}
-              onToggleSelect={(name) => setCatPick((p) => ({ ...p, [side]: toggleCategorySelection(p[side], name) }))} />
-          )}
+          <CategoryShareBlock cats={cats} total={side === "income" ? shownIncomeSum : shownExpenseSum}
+            kind={side === "income" ? "INCOME" : "EXPENSE"} open={catsOpen} onToggle={() => setCatsOpen((v) => !v)}
+            testId="profit-categories" className="rounded-xl border border-[#e7e3da] bg-white"
+            selected={catPick[side]}
+            onToggleSelect={(name) => setCatPick((p) => ({ ...p, [side]: toggleCategorySelection(p[side], name) }))}
+            loading={catsWaiting} loadingRows={lastCatRows.current} />
           {!loading && view.active && (
             <ProfitFilterBar side={side} categories={[...catPick[side]]} search={rowSearch[side].trim()}
               shown={view.count} total={sideCount}
@@ -1096,10 +1134,17 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
 
           {/* Danh sách khoản */}
           <div className="flex flex-col gap-1.5">
-            {loading ? (
-              Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="h-[54px] rounded-xl bg-[#efece4] animate-pulse" />
-              ))
+            {listWaiting ? (
+              // sáu thẻ xám hiện sau 0,3 giây, cao bằng thẻ thật (khoản thu có khung bốn ô tiền)
+              <div role="status">
+                <span className="sr-only">Đang tải {side === "income" ? "khoản thu" : "khoản chi"}…</span>
+                <div className="ld-appear flex flex-col gap-1.5" aria-hidden>
+                  {Array.from({ length: 6 }, (_, i) => (
+                    <div key={i} data-testid="profit-mobile-wait-row"
+                      className={`${side === "income" ? "h-[94px]" : "h-[62px]"} rounded-xl bg-[#efece4] animate-pulse`} />
+                  ))}
+                </div>
+              </div>
             ) : rows.length === 0 ? (
               <div className="flex flex-col items-center gap-2.5 px-5 py-[42px] text-center">
                 <div className="w-[52px] h-[52px] grid place-items-center rounded-2xl bg-[#faf8f4] border border-[#e7e3da] text-[#b6b0a3]">
