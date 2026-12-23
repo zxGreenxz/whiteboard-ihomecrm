@@ -1,4 +1,5 @@
 import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
+import { loadInBackground } from "@/lib/chunkReload";
 // =============================================================
 // usePrefetchHeavyPages — mount ở màn chính (Dashboard desktop +
 // HomeLauncher mobile). Sau khi màn chính settle, tranh thủ lúc rảnh
@@ -43,13 +44,12 @@ export function usePrefetchHeavyPages() {
       }
       // Import động: prefetchPages kéo theo hooks của 4 trang — không nhét
       // vào chunk màn chính, chỉ tải khi thật sự chạy prefetch (lúc idle).
-      import("@/lib/prefetchPages")
-        .then((m) => {
-          if (cancelled || !allowBackgroundPrefetch() || Date.now() - lastPrefetchAt < REWARM_THROTTLE_MS) return;
-          lastPrefetchAt = Date.now();
-          cancelPending = m.prefetchHeavyPages(queryClient, perms);
-        })
-        .catch(() => {});
+      void loadInBackground(async () => {
+        const { prefetchHeavyPages } = await import("@/lib/prefetchPages");
+        if (cancelled || !allowBackgroundPrefetch() || Date.now() - lastPrefetchAt < REWARM_THROTTLE_MS) return;
+        lastPrefetchAt = Date.now();
+        cancelPending = prefetchHeavyPages(queryClient, perms);
+      });
     };
 
     // Nhường màn chính tải xong trước — chạy lúc idle, trần 4s để không

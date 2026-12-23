@@ -50,6 +50,10 @@ export function DebtChart({ buildingId }: { buildingId?: string | null }) {
               <XAxis
                 dataKey="month"
                 tick={{ fontSize: 12 }}
+                interval={0}
+                angle={-45}
+                textAnchor="end"
+                height={56}
               />
               <YAxis
                 tick={{ fontSize: 12 }}

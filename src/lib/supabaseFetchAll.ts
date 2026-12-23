@@ -129,7 +129,8 @@ export async function fetchAllRows<T = any>(
     from += rows.length;
     // Tổng nhỏ hơn số đã nhận là vô lý ⇒ bỏ qua, đọc tới trang rỗng như cũ.
     if (typeof count === "number" && count >= out.length) total = count;
-    if (total !== null && out.length >= total) break; // server đã nói rõ tổng và ta nhận đủ
+    // Nhận đủ tổng thì dừng. Trang SAU trang đầu mà đầy ắp thì hỏi thêm: có thể có dòng vừa được thêm lúc đang đọc.
+    if (total !== null && out.length >= total && (rows.length < page || out.length === rows.length)) break;
   }
   return out;
 }

@@ -47,6 +47,12 @@ describe('required salary read sources',()=>{
  it('does not choose a display month from missing locked salary rows',async()=>{h.rpcs.salary_staff_months={data:{},error:null};h.tables.salary_monthly={data:null,error:null};const query=useStaffDisplayMonth('staff') as unknown as {queryFn:()=>Promise<unknown>};await expect(query.queryFn()).rejects.toThrow();});
 });
 
+it('đọc hoa hồng hỏng thì cả bảng lương báo lỗi, không ra lương thiếu hoa hồng',async()=>{
+ const error={code:'57014',message:'hết giờ'};
+ h.tables.income_expense_types={data:[{id:'hh',name:'Hoa hồng',category:'Hoa hồng'}],error:null};
+ h.tables.income_expense_items={data:null,error};
+ await expect(useReadQuery()).rejects.toBe(error);
+});
 it('rejects malformed configured base salary rather than replacing it with zero',async()=>{
  h.tables.manager_salary_config.data=[{staff_id:'staff',user_id:'owner',organization_id:'org',base_salary:'bad'}];
  await expect(useReadQuery()).rejects.toThrow();

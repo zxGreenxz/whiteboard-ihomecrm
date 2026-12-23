@@ -98,7 +98,11 @@ export function useSetBuildingDuty() {
     onSuccess: () => toast.success("Đã lưu."),
     onError: (e) => toast.error(buildingDutyErrorMessage(e, "Không lưu được người phụ trách toà.")),
     // Lỗi phiên bản cũng tải lại để lần bấm sau dùng phiên bản mới.
-    onSettled: () => qc.invalidateQueries({ queryKey: buildingDutyKeys.all }),
+    onSettled: () => {
+      // «N tòa phụ trách» trên thẻ Cả đội đếm từ bảng này và không có tín hiệu realtime. Không đợi nó: form đóng ngay.
+      void qc.invalidateQueries({ queryKey: ["staff-day"] });
+      return qc.invalidateQueries({ queryKey: buildingDutyKeys.all });
+    },
   });
 }
 

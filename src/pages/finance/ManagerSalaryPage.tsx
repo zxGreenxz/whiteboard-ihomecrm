@@ -302,7 +302,7 @@ export default function ManagerSalaryPage() {
       const mobilePeriod = { label: `Tháng ${pmNum}`, year: pyNum };
       return (
         <SalaryAdminMobile
-          managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts} pending={pendingPayouts}
+          managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts} pending={pendingPayouts} refreshing={salaryQuery.isFetching}
           canLock={canLock} canPay={canPay} canManageSalary={canManageSalary}
           onSaveAdjustment={onSaveAdjustment} onRemoveAdjustment={onRemoveAdjustment}
           onPayout={onPayout} onBulkPayout={onBulkPayout}
@@ -455,7 +455,7 @@ export default function ManagerSalaryPage() {
               <SalaryIncomePay
                 managers={managers} period={period} selectedId={person} onSelect={setPerson}
                 pending={pendingPayouts} accounts={accounts} canPay={canPay}
-                onPayout={onPayout} payBusy={payout.isPending} onOpenLedger={openLedger}
+                onPayout={onPayout} payBusy={payout.isPending} refreshing={salaryQuery.isFetching} onOpenLedger={openLedger}
                 onAdjust={(m, edit) => setAdjDialog({ m, edit })} onRemoveAdjustment={onRemoveAdjustment}
                 canEditAmounts={canEditAmounts} onEditAmount={(m, line) => setAmountEdit({ m, line })}
                 onAssignCommission={isAdmin ? (m, voucherId, expectedVersion) => { setAssignReason(""); setAssignTarget({ voucherId, managerId: m.id, managerName: m.name, expectedVersion: expectedVersion ?? null }); } : undefined}

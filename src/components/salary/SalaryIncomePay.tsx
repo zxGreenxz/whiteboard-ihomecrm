@@ -29,6 +29,8 @@ interface Props {
   onPayout: (staffId: string, staffName: string, amount: number, accountId: string, voucherDate: string, note: string, choice?: SalaryPayoutChoice) => Promise<unknown> | void;
   /** Mutation trả lương đang chạy — khoá nút để không lập phiếu hai lần. */
   payBusy: boolean;
+  /** Bảng lương đang tải lại: phiếu vừa duyệt hết «chờ» trước khi cột đã trả kịp đổi, nên khoá nút lập phiếu trong lúc đó. */
+  refreshing?: boolean;
   onOpenLedger: (f: { who: string }) => void;
   onAdjust: (m: SalManager, edit?: SalAdjustment | null) => void;
   onRemoveAdjustment: (adjId: string) => void;
@@ -101,7 +103,7 @@ export default function SalaryIncomePay(props: Props) {
   );
 }
 
-function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, justPaid, onAdjust, pendingList, onTrace, editOf }: Props & {
+function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, refreshing = false, justPaid, onAdjust, pendingList, onTrace, editOf }: Props & {
   m: SalManager; pendingList: PendingPayout[]; onTrace: (i: Item) => void; justPaid: boolean;
   editOf: (i: Item) => (() => void) | undefined;
 }) {
@@ -268,7 +270,7 @@ function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, justPaid
         {investmentDrift !== null && <div role="note" style={{ fontSize: 12, borderRadius: 8, padding: "10px 12px", background: "hsl(var(--status-warning-bg))", color: "hsl(var(--status-warning-fg))" }}>Phần lợi nhuận đầu tư trên bảng ({salFmt(m.investment)}) khác số đã chốt hiện tại ({salFmt(investmentDrift)}) — bấm Tính lại trước khi trả hoặc chốt lương.</div>}
         {(m.profit?.needsReviewCount ?? 0) > 0 && <div role="note" style={{ fontSize: 12, borderRadius: 8, padding: "10px 12px", background: "hsl(var(--status-warning-bg))", color: "hsl(var(--status-warning-fg))" }}>Còn {m.profit?.needsReviewCount} phiếu lương cần chủ xem lại phần lợi nhuận — chi lợi nhuận cho {m.short} tạm khoá tới khi chủ xác nhận. Lương vẫn trả được.</div>}
         <button className="sal-btn sal-btn--primary" style={{ justifyContent: "center" }}
-          disabled={blocked || feedback.saving || feedback.blocked}
+          disabled={blocked || refreshing || feedback.saving || feedback.blocked}
           onClick={() => void feedback.run(() => onPayout(m.id, m.name, cash, acc, date, note, m.profit && !lockedPay ? { investmentSelected } : undefined), () => {}, {amount: cash <= 0 ? "Không còn tiền phải chuyển." : undefined, account: !acc ? "Chọn sổ quỹ chi lương." : undefined, date: !date ? "Chọn ngày chi lương." : undefined}, {retryable: true})}>
           {!canPay ? "Không có quyền trả lương" : payBusy ? "Đang lập phiếu…" : profitBlock ? "Chưa trả được — cần chốt lại" : hasPending ? "Đang có phiếu chờ duyệt" : cash <= 0 ? "Không còn tiền phải chuyển" : "Lập yêu cầu thanh toán"}
         </button>{feedback.notice}{feedback.issue("amount")}

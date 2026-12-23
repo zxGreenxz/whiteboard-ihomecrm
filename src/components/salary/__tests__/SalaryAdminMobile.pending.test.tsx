@@ -35,17 +35,20 @@ const waitingFor = (staffId: string): PendingPayout => ({ staffId, voucherId: `v
 
 function view(pending: PendingPayout[]) {
   const onPayout = vi.fn(async () => undefined), onBulkPayout = vi.fn(async () => undefined);
-  render(
+  const screenOf = (waiting: PendingPayout[], people = [an, binh], refreshing = false) => (
     <MemoryRouter>
-      <SalaryAdminMobile managers={[an, binh]} period={{ label: "Tháng 11", year: 2026 }} loading={false} locked={false}
-        accounts={[{ id: "acc", name: "Sổ A" }]} pending={pending} canLock canPay canManageSalary={false}
+      <SalaryAdminMobile managers={people} refreshing={refreshing} period={{ label: "Tháng 11", year: 2026 }} loading={false} locked={false}
+        accounts={[{ id: "acc", name: "Sổ A" }]} pending={waiting} canLock canPay canManageSalary={false}
         onSaveAdjustment={() => {}} onRemoveAdjustment={() => {}} onPayout={onPayout} onBulkPayout={onBulkPayout}
         onLock={() => {}} onUnlock={() => {}} onPrevMonth={() => {}} onNextMonth={() => {}} onRecompute={() => {}} />
-    </MemoryRouter>,
+    </MemoryRouter>
   );
-  return { onPayout, onBulkPayout };
+  const { rerender } = render(screenOf(pending));
+  return { onPayout, onBulkPayout, change: (...next: Parameters<typeof screenOf>) => rerender(screenOf(...next)) };
 }
 const openPerson = (short: string) => fireEvent.click(screen.getAllByText(short)[0]);
+const paid = (m: SalManager): SalManager => { const next = { ...m, paid: 5_000_000 }; next.calc = salCalc(next); return next; };
+const makeVoucher = () => screen.getByRole("button", { name: "Ghi phiếu chi" });
 const payOne = () => screen.queryByRole("button", { name: "Trả lương" });
 
 it("trả hàng loạt bỏ qua người đang có phiếu chờ duyệt và nói rõ đã bỏ qua", async () => {
@@ -85,4 +88,36 @@ it("vừa lập phiếu xong thì khoá ngay, không chờ danh sách phiếu ch
   await waitFor(() => expect(screen.queryByRole("button", { name: "Ghi phiếu chi" })).toBeNull());
   openPerson("An");
   expect(document.body.textContent).toContain("Đang có phiếu chi lương chờ duyệt.");
+});
+
+it("hộp của một người đang mở, phiếu chờ được duyệt ở máy khác: hết tiền phải trả nên không hiện lại nút Trả lương", () => {
+  const { change } = view([waitingFor("s1")]);
+  openPerson("An");
+  expect(payOne()).toBeNull();
+  change([], [paid(an), binh]);
+  expect(payOne()).toBeNull();
+});
+
+it("hộp Trả lương đang mở, máy khác vừa lập phiếu cho đúng người đó: khoá nút và nói rõ vì sao", () => {
+  const { onPayout, change } = view([]);
+  openPerson("An");
+  fireEvent.click(payOne()!);
+  expect(makeVoucher().hasAttribute("disabled")).toBe(false);
+  change([waitingFor("s1")]);
+  expect(makeVoucher().hasAttribute("disabled")).toBe(true);
+  expect(document.body.textContent).toContain("Đang có phiếu chi lương chờ duyệt.");
+  fireEvent.click(makeVoucher());
+  expect(onPayout).not.toHaveBeenCalled();
+});
+
+it("hộp Trả lương đang mở: bảng lương đang tải lại, hoặc đã trả đủ, thì nút khoá", () => {
+  const { change } = view([]);
+  openPerson("An");
+  fireEvent.click(payOne()!);
+  change([], [an, binh], true);
+  expect(makeVoucher().hasAttribute("disabled")).toBe(true);
+  change([], [an, binh]);
+  expect(makeVoucher().hasAttribute("disabled")).toBe(false);
+  change([], [paid(an), binh]);
+  expect(makeVoucher().hasAttribute("disabled")).toBe(true);
 });

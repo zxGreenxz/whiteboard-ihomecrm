@@ -45,5 +45,5 @@ describe('ảnh phòng không đi kèm danh sách phòng', () => {
       .filter(path => path.endsWith('.tsx') && !path.includes('__tests__') && /useRoomsWithImages\(/.test(readFileSync(path, 'utf8'))).sort();
     expect(users).toEqual(['src/components/sale-phong/SaleImagesTab.tsx', 'src/components/sale-phong/mobile/MobileSaleInfo.tsx']);
     for (const path of users) expect(readFileSync(path, 'utf8'), path).not.toMatch(/\buseRooms\(/);
-  });
+  }, 30_000); // đọc cả nghìn tệp: máy bận thì quá 5 giây mặc định
 });

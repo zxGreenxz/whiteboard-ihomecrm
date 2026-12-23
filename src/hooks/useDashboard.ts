@@ -264,6 +264,7 @@ export const useAlerts = (buildingId?: string | null) => {
         .gt("remaining_amount", 0)
         .lt("due_date", format(new Date(), "yyyy-MM-dd"))
         .order("due_date", { ascending: false }) // mới trễ hạn trước: khoản cũ lâu năm không chiếm hết 5 dòng
+        .order("id", { ascending: true }) // nhiều hoá đơn cùng hạn: lần nào cũng ra đúng 5 dòng đó
         .limit(5),
         supabase
         .from("contracts")

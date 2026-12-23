@@ -40,6 +40,8 @@ interface AdminMobileProps {
   accounts: SalaryAccount[];
   /** Phiếu chi lương đã lập, chưa duyệt của kỳ: người có phiếu thì khoá lập phiếu mới, như bản máy tính. */
   pending: PendingPayout[];
+  /** Bảng lương đang tải lại: phiếu vừa duyệt hết «chờ» trước khi cột đã trả kịp đổi, nên khoá nút trả trong lúc đó. */
+  refreshing?: boolean;
   canLock: boolean;
   canPay: boolean;
   canManageSalary: boolean;
@@ -494,6 +496,14 @@ function ConfigScreen() {
 }
 
 // ───────────────────────── SHEETS ─────────────────────────
+function PendingPayoutNote() {
+  return (
+    <div role="note" className="mt-2.5 flex items-start gap-2 rounded-[13px] px-3 py-2.5 text-[12px]" style={{ background: "rgba(255,210,63,.12)", color: "#FFE58A" }}>
+      <Info size={15} className="mt-0.5 shrink-0" />Đang có phiếu chi lương chờ duyệt. Duyệt hoặc huỷ phiếu đó rồi mới lập phiếu mới.
+    </div>
+  );
+}
+
 function BreakdownSheet({ m, canPay, hasPending, locked, onClose, onPayout, onAdjust, onGoLog }: {
   m: SalManager; canPay: boolean; hasPending: boolean; locked: boolean; onClose: () => void;
   onPayout: () => Promise<unknown> | void; onAdjust: () => void; onGoLog: () => void;
@@ -550,11 +560,7 @@ function BreakdownSheet({ m, canPay, hasPending, locked, onClose, onPayout, onAd
           <AlertTriangle size={15} className="mt-0.5 shrink-0" />{profitBlock}
         </div>
       )}
-      {canPay && remain > 0 && !profitBlock && hasPending && (
-        <div role="note" className="mt-2.5 flex items-start gap-2 rounded-[13px] px-3 py-2.5 text-[12px]" style={{ background: "rgba(255,210,63,.12)", color: "#FFE58A" }}>
-          <Info size={15} className="mt-0.5 shrink-0" />Đang có phiếu chi lương chờ duyệt. Duyệt hoặc huỷ phiếu đó rồi mới lập phiếu mới.
-        </div>
-      )}
+      {canPay && remain > 0 && !profitBlock && hasPending && <PendingPayoutNote />}
       {canPay && remain > 0 && !profitBlock && !hasPending && (
         <button onClick={onPayout} className="w-full mt-2.5 inline-flex items-center justify-center gap-1.5 text-[13.5px] font-bold rounded-[13px] py-3.5"
           style={{ color: "#17132A", background: "#FFD23F", border: "none" }}><HandCoins size={16} />Trả lương</button>
@@ -563,8 +569,8 @@ function BreakdownSheet({ m, canPay, hasPending, locked, onClose, onPayout, onAd
   );
 }
 
-function PayoutSheet({ m, accounts, period, onClose, onSave }: {
-  m: SalManager; accounts: SalaryAccount[]; period: { label: string; year: number };
+function PayoutSheet({ m, hasPending, refreshing, accounts, period, onClose, onSave }: {
+  m: SalManager; hasPending: boolean; refreshing: boolean; accounts: SalaryAccount[]; period: { label: string; year: number };
   onClose: () => void; onSave: (amount: number, accountId: string, voucherDate: string, note: string) => Promise<unknown> | void;
 }) {
   const feedback = useSalaryFormFeedback("lập phiếu chi lương");
@@ -606,11 +612,12 @@ function PayoutSheet({ m, accounts, period, onClose, onSave }: {
           <textarea style={{ ...darkInput, minHeight: 60, resize: "none" }} value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
         <div className="flex items-start gap-2 text-[11.5px] text-[#9A8FC4]"><Info size={14} className="mt-0.5 shrink-0" />Tạo phiếu chi trong sổ thu chi — không tính KQKD.</div>
+        {hasPending && !feedback.saving && <PendingPayoutNote />}
       </div>
       <div className="flex gap-2.5 mt-4">
         <button onClick={() => feedback.close(onClose)} className="flex-1 text-[13.5px] font-semibold rounded-[13px] py-3" style={{ color: "#CFC9E0", background: "#17132A", border: "1px solid #322A55" }}>Huỷ</button>
-        <button disabled={feedback.saving || feedback.blocked} onClick={() => void feedback.run(() => onSave(numVal, acc, date, note), onClose, {amount: !numVal ? "Nhập số tiền lớn hơn 0 đồng." : undefined, account: !acc ? "Chọn sổ quỹ chi lương." : undefined, date: !date ? "Chọn ngày chi lương." : undefined}, {retryable: true})}
-          className="inline-flex items-center justify-center gap-1.5 text-[13.5px] font-bold rounded-[13px] py-3" style={{ flex: 1.5, color: "#17132A", background: "#FFD23F", border: "none", opacity: !numVal || !acc ? 0.5 : 1 }}>
+        <button disabled={feedback.saving || feedback.blocked || refreshing || hasPending || remain <= 0} onClick={() => void feedback.run(() => onSave(numVal, acc, date, note), onClose, {amount: !numVal ? "Nhập số tiền lớn hơn 0 đồng." : undefined, account: !acc ? "Chọn sổ quỹ chi lương." : undefined, date: !date ? "Chọn ngày chi lương." : undefined}, {retryable: true})}
+          className="inline-flex items-center justify-center gap-1.5 text-[13.5px] font-bold rounded-[13px] py-3" style={{ flex: 1.5, color: "#17132A", background: "#FFD23F", border: "none", opacity: !numVal || !acc || refreshing || hasPending || remain <= 0 ? 0.5 : 1 }}>
           <Check size={16} />Ghi phiếu chi
         </button>
       </div>
@@ -850,6 +857,8 @@ export default function SalaryAdminMobile(props: AdminMobileProps) {
   const pendingKey = pending.map((p) => p.voucherId).sort().join(",");
   useEffect(() => { setJustPaid(new Set()); }, [pendingKey, period.label, period.year]);
   const waiting = useMemo(() => new Set([...pending.map((p) => p.staffId), ...justPaid]), [pending, justPaid]);
+  // Hộp đang mở phải theo số mới của người đó, không theo bản chụp lúc bấm mở: phiếu duyệt ở máy khác thì hết tiền phải trả.
+  const live = (m: SalManager) => managers.find((x) => x.id === m.id) ?? m;
 
   const leavesQuery = usePendingLeaveRequests();
   const {data:pendingLeaves=[]} = leavesQuery;
@@ -958,13 +967,13 @@ export default function SalaryAdminMobile(props: AdminMobileProps) {
 
         {/* sheets */}
         {sheet?.kind === "breakdown" && (
-          <BreakdownSheet m={sheet.m} canPay={canPay} hasPending={waiting.has(sheet.m.id)} locked={locked} onClose={() => setSheet(null)}
+          <BreakdownSheet m={live(sheet.m)} canPay={canPay} hasPending={waiting.has(sheet.m.id)} locked={locked} onClose={() => setSheet(null)}
             onPayout={() => setSheet({ kind: "payout", m: sheet.m })}
             onAdjust={() => setSheet({ kind: "adjust", m: sheet.m })}
             onGoLog={() => { setSheet(null); setTab("log"); }} />
         )}
         {sheet?.kind === "payout" && (
-          <PayoutSheet m={sheet.m} accounts={accounts} period={period} onClose={() => setSheet(null)}
+          <PayoutSheet m={live(sheet.m)} hasPending={waiting.has(sheet.m.id)} refreshing={props.refreshing ?? false} accounts={accounts} period={period} onClose={() => setSheet(null)}
             onSave={async (amt, acc, date, note) => {
               await onPayout(sheet.m.id, sheet.m.name, amt, acc, date, note);
               setJustPaid((s) => new Set(s).add(sheet.m.id));

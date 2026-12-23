@@ -18,7 +18,7 @@
 // =============================================================================
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { isChunkLoadError } from './chunkReload';
+import { isChunkLoadError, loadInBackground, restoreMissingStyles } from './chunkReload';
 
 const MAX_RETRIES = 2;
 const BASE_DELAY_MS = 400;
@@ -62,7 +62,12 @@ export function lazyWithRetry<T extends AnyComponent>(factory: () => Promise<{ d
   // Mã đã có sẵn thì trả NGAY trong lượt vẽ đầu (React.lazy nhận cả "lời hứa" gọi lại tức thì): không nháy khung chờ
   // một khung hình như khi trả một Promise đã xong.
   const ready = (module: { default: T }) => ({ then: (accept: (value: { default: T }) => void) => accept(module) }) as unknown as Promise<{ default: T }>;
-  return Object.assign(lazy(() => (loaded ? ready(loaded) : preload())), { preload });
+  const withStyles = async (module: { default: T }) => { await restoreMissingStyles(); return module; };
+  return Object.assign(lazy(() => {
+    const styles = restoreMissingStyles();
+    if (loaded) { const module = loaded; return styles ? styles.then(() => module) : ready(module); }
+    return preload().then(withStyles);
+  }), { preload });
 }
 
 /** Cùng mốc với usePhoneViewport, đọc một lần lúc gọi. */
@@ -75,6 +80,7 @@ export const isPhoneScreen = (): boolean =>
  */
 export function lazyPhonePage<T extends AnyComponent>(factory: () => Promise<{ default: T }>): PreloadableComponent<T> {
   const page = lazyWithRetry(factory);
-  if (isPhoneScreen()) page.preload().catch(() => { /* lượt vẽ tự tải lại và báo */ });
+  // Trang cha có thể đang được tải sẵn ở nền: mảnh này hỏng thì cũng không được kéo cả trang tải lại.
+  if (isPhoneScreen()) void loadInBackground(page.preload);
   return page;
 }

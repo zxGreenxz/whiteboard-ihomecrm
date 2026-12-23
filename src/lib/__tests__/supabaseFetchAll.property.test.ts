@@ -121,10 +121,22 @@ describe("fetchAllRows khi trang đầu xin tổng số dòng (demTrangDau)", ()
         const rows = Array.from({ length: n }, (_, i) => i);
         const { build, getCalls } = counted(rows, cap);
         expect(await fetchAllRows<number>(build)).toEqual(rows);
-        expect(getCalls()).toBe(Math.max(1, Math.ceil(n / Math.min(cap, SUPABASE_PAGE))));
+        // Chỉ khi trang CUỐI (không phải trang đầu) đầy ắp mới hỏi thêm một trang, xem ca «dòng thêm giữa chừng».
+        const width = Math.min(cap, SUPABASE_PAGE);
+        const lastPageFull = width === SUPABASE_PAGE && n > SUPABASE_PAGE && n % SUPABASE_PAGE === 0;
+        expect(getCalls()).toBe(Math.max(1, Math.ceil(n / width)) + (lastPageFull ? 1 : 0));
       }),
       { numRuns: 60 },
     );
+  });
+
+  it("dòng thêm giữa chừng: trang cuối đầy ắp thì hỏi thêm, không bỏ sót dòng vừa vào", async () => {
+    const rows = Array.from({ length: 2000 }, (_, i) => i);
+    const build = async (from: number, to: number) => {
+      if (from === SUPABASE_PAGE) rows.push(2000); // có người lập thêm ngay sau khi trang đầu báo tổng 2000
+      return { data: rows.slice(from, to + 1), error: null as unknown, count: from === 0 ? 2000 : null };
+    };
+    expect(await fetchAllRows<number>(build)).toHaveLength(2001);
   });
 
   it("tổng vô lý (nhỏ hơn số đã nhận) thì không tin, đọc tới trang rỗng", async () => {

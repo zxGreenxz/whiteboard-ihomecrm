@@ -262,7 +262,7 @@ export function IncomeExpenseFilterPanel({
             <Label className="text-sm font-medium">Phòng</Label>
             <SearchableSelect
               value={
-                draftSingleBuildingId
+                draftSingleBuildingId && rooms
                   ? (roomNameFromIds(rooms || [], draft.room_ids) ??
                     (draft.room_id
                       ? (rooms || []).find((r) => r.id === draft.room_id)?.name
@@ -278,7 +278,7 @@ export function IncomeExpenseFilterPanel({
                 })
               }
               disabled={!draftSingleBuildingId}
-              placeholder="Chọn đúng 1 tòa để lọc phòng"
+              placeholder={draftSingleBuildingId ? "Đang tải danh sách phòng…" : "Chọn đúng 1 tòa để lọc phòng"}
               options={[
                 { value: "ALL", label: "Tất cả phòng" },
                 ...uniqueRoomNames(rooms || []).map((n) => ({

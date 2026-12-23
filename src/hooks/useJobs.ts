@@ -215,6 +215,7 @@ export const useUpdateJobStatus = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       toast.success("Trạng thái đã được cập nhật thành công");
     },
     onError: (error) => {
@@ -243,6 +244,7 @@ export const useUpdateJob = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       toast.success("Đã cập nhật công việc.");
     },
     onError: (error) => {
@@ -326,6 +328,7 @@ export const useDeleteJob = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       toast.success("Đã xóa công việc.");
     },
     onError: (error) => {

@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isReloadPending, recoverFromPreloadError } from '../chunkReload';
 import { lazyPhonePage, lazyWithRetry } from '../lazyWithRetry';
 
 const Page = () => <p>Nội dung trang</p>;
@@ -45,5 +46,21 @@ describe('lazyPhonePage', () => {
     const factory = vi.fn(async () => ({ default: Page }));
     lazyPhonePage(factory);
     expect(factory).toHaveBeenCalledTimes(times);
+  });
+
+  it('mảnh điện thoại hỏng lúc trang cha được tải sẵn ở nền: không hẹn tải lại trang; mở thật thì tải lại từ đầu', async () => {
+    screenIs(true);
+    const answers: boolean[] = [];
+    const factory = vi.fn<() => Promise<{ default: typeof Page }>>().mockImplementationOnce(async () => {
+      const error = new Error('mảnh điện thoại rớt');
+      answers.push(recoverFromPreloadError(error)); // Vite báo hỏng trước khi import() ném lỗi
+      throw error;
+    }).mockResolvedValue({ default: Page });
+    const Lazy = lazyPhonePage(factory);
+    await vi.waitFor(() => expect(answers).toEqual([false]));
+    await new Promise((resolve) => setTimeout(resolve)); // lượt nền kết thúc hẳn rồi người dùng mới mở
+    expect(isReloadPending()).toBe(false);
+    show(Lazy);
+    expect(await screen.findByText('Nội dung trang')).toBeTruthy();
   });
 });

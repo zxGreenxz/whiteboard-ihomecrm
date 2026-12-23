@@ -173,6 +173,8 @@ export const NOTIFICATION_URL_ALLOWLIST: readonly NotificationRoute[] = [
     module: "network_center",
     params: [["tab", (v) => v === "cameras"]],
   },
+  // Trang Trung tâm mạng. Đích của tin «Giám sát mạng / camera đã ngừng» (migration 20261223025321).
+  { path: "/network-center", module: "network_center" },
 ];
 
 /** Cắt hash + query, chuẩn hoá `/` thừa ở cuối. Trả null nếu chuỗi đáng ngờ. */

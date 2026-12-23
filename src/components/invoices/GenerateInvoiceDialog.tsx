@@ -255,7 +255,9 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
     pricing.pdvApplicable,
   ]);
 
-  // Auto-fill vehicle parking fees vào custom_items khi đổi HĐ.
+  // Auto-fill vehicle parking fees vào custom_items khi đổi HĐ. Máy có thể đang giữ danh sách xe cũ: số xe giữ nguyên mà phí
+  // đã đổi thì vẫn phải điền lại, kẻo hoá đơn mang phí cũ.
+  const parkingKey = JSON.stringify((vehicles as VehicleRow[]).map((v) => [v.license_plate || v.vehicle_type, Number(v.parking_fee) || 0]));
   useEffect(() => {
     if (!selectedContract) return;
     const next = (vehicles as VehicleRow[])
@@ -269,7 +271,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
       }));
     seed({ custom_items: next });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedContract?.id, vehicles.length]);
+  }, [selectedContract?.id, parkingKey]);
 
   // Auto chọn hợp đồng khi đã có toà + phòng. Nếu có nhiều HĐ ACTIVE cùng
   // phòng → để trống và cảnh báo đỏ user phải tự chọn.

@@ -124,13 +124,20 @@ test('My Day shows every due building and persists a manually reordered route', 
     preferences = { ...preferences, [body.p_key]: body.p_value };
     await fulfillJson(route, preferences);
   });
+  // App đọc trọn dòng hồ sơ (select=*) từ PR #710. Dòng thật vẫn đi qua, chỉ cột
+  // ui_preferences lấy từ bản giả lập của set_my_ui_preference ở trên.
   await page.route('**/rest/v1/profiles?*', async (route) => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.get('select') === 'ui_preferences') {
-      await fulfillJson(route, { ui_preferences: preferences });
+    if (route.request().method() !== 'GET') {
+      await route.continue();
       return;
     }
-    await route.continue();
+    const response = await route.fetch();
+    const profile: unknown = response.ok() ? await response.json() : null;
+    if (!profile || typeof profile !== 'object' || !('ui_preferences' in profile)) {
+      await route.fulfill({ response });
+      return;
+    }
+    await route.fulfill({ response, json: { ...profile, ui_preferences: preferences } });
   });
 
   await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
