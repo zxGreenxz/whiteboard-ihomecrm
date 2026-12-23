@@ -8,8 +8,15 @@ Dự án R2 hiện có vẫn dùng cấu hình riêng trong `infra/cloudflare-wo
 | --- | --- | --- | --- |
 | main | ihomecrm-preview | preview.chillhome.io.vn | Supabase TEST, không lịch và API thật |
 | test-env | ihomecrm-test | test.chillhome.io.vn | Supabase TEST, không lịch và API thật |
-| production | ihomecrm | chillhome.io.vn, agiang.chillhome.io.vn, cgiang.chillhome.io.vn | CRM, cổng chủ nhà và lịch lương |
+| production | ihomecrm | ihomecrm.tiem-charme.workers.dev, chillhome.io.vn, agiang.chillhome.io.vn, cgiang.chillhome.io.vn | CRM, cổng chủ nhà và lịch lương |
 | production | ihomecrm-docs | docs.chillhome.io.vn | Tài liệu nội bộ |
+
+Mở CRM tại [ihomecrm.tiem-charme.workers.dev](https://ihomecrm.tiem-charme.workers.dev/).
+Giữ chillhome.io.vn cho liên kết đã chia sẻ và hai tên miền chủ nhà hiện có.
+Mỗi tên miền lưu phiên riêng. Chỉ Worker web production bật `workersDev`, mọi
+Worker đều tắt `previewUrls`. Khi đổi địa chỉ, kiểm tra cả hai nơi đăng nhập,
+origin của proxy Hermes, `ALLOWED_ORIGINS` trên ihome-storage và URL chính xác
+`/reset-password` trong Supabase Auth. Không thêm wildcard cho workers.dev.
 
 ## Chuẩn bị
 
