@@ -10,7 +10,7 @@ export function ConfigurationTab({ site, controller }: { site: NetworkBuilding; 
     <div className="nc-tab-stack">
       <section className="nc-panel">
         <div className="nc-panel-heading">
-          <div><p className="nc-eyebrow">Trạng thái mong muốn</p><h3>Cấu hình an toàn</h3></div>
+          <h3>Cấu hình an toàn</h3>
           <NetworkActionDialog site={site} canExecute={controller.canExecute} disabledReason={controller.executeDisabledMessage} isDemo={controller.isDemo} persistedIntent={controller.activeActionIntent} onExecute={(request) => controller.executeAction(site.buildingId, request)} />
         </div>
         <p className="nc-footnote">{controller.isDemo

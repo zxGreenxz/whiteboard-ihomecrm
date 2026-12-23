@@ -21,15 +21,16 @@ import { sb, log, sessions, orgOf, sleep } from './ctx.js';
 import { syncDirectory, upsertMessagesForThread, emojiToZca } from './inbound.js';
 import { sendMediaJob } from './media.js';
 import { sendForwardMediaJob } from './forward-media.js';
-import { validateZaloCommandScope, formatScopeRejection, logScopeRejection, clampHistoryCount } from './scope-guard.js';
+import { validateZaloCommandScope, scopeNeeds, formatScopeRejection, logScopeRejection, clampHistoryCount } from './scope-guard.js';
 import { groupHistory } from './group-history.js';
 import { INSTANCE_ID } from './lease.js';
-import { validateAutomationDelivery } from './automation-delivery.js';
+import { deliveryNeeds, roomsUnread, validateAutomationDelivery } from './automation-delivery.js';
 import { LOCK_NOTICE_GAP_MS, lockNoticeKey } from './room-lock-notice.js';
 import { finalizeSend, sendReceipt } from './send-finalization.js';
 import { deliverSaleAdvice } from './sale-advice-channel.js';
 import { finishObsoletePresence, nextSessionWait, presenceDeadline, wakeSessionJobs } from './queue-session.js';
-import { saleBatchHealthGate, saleBatchOrderGate } from './sale-batch-guard.js';
+import { saleBatchHealthGate, saleBatchNeeds, saleBatchOrderGate } from './sale-batch-guard.js';
+import { readSendFacts } from './send-facts.js';
 
 async function jobDone(jobId, extra = {}) {
   const { data, error } = await sb.from('zalo_send_queue')
@@ -92,7 +93,10 @@ function fencedSession(session, job, delivery) {
           if (remaining > 0) await sleep(Math.ceil(remaining));
         }
         if (sessions.get(job.account_id) !== session) throw new Error('SESSION_CHANGED: phiên đã dừng hoặc thay thế');
-        const automation = await validateAutomationDelivery(job);
+        // Read again, now, with one command: the room may just have been taken,
+        // the recipient dropped or the automation stopped since the first check.
+        const automation = validateAutomationDelivery(job, job.payload?.tu_dong === true
+          ? await readSendFacts(job, deliveryNeeds(job)) : null);
         if (!automation.ok) {
           if (automation.restartBatch) await stopStaleBatch(job);
           throw new Error(automation.reason);
@@ -165,44 +169,55 @@ function buildQuote(p) {
   };
 }
 
+// Album và vạch ngăn đi sau tin chữ của phòng (vạch ngăn đi sau cả album).
+function roomPart(job) {
+  const part = /^(.*:room:[^:]+):(album|divider)$/.exec(job.payload.automation_request_key || '');
+  if (!part) return null;
+  const [, roomKey, kind] = part;
+  return { kind, keys: kind === 'album' ? [roomKey] : [roomKey, roomKey + ':album'] };
+}
+
+/** Các dòng mà roomPartReady cần (send-facts.js). */
+function roomPartNeeds(job) {
+  if (job.payload?.tu_dong !== true) return {};
+  const at = { account: job.account_id, conversation: job.conversation_id };
+  const key = job.payload.automation_request_key || '';
+  // CHECK status giới hạn đúng bốn giá trị. Thứ tự tăng dần cho biết
+  // cả lô có lỗi (failed), còn chờ (processing, queued) hay đã đủ (sent),
+  // nên với tin liên hệ database chỉ trả về một dòng đầu.
+  if (key.endsWith(':contact')) return { parts: { ...at, like: key.slice(0, -'contact'.length) + 'room:%' } };
+  const part = roomPart(job);
+  return part ? { parts: { ...at, keys: part.keys, before: job.created_at } } : {};
+}
+
 // Chỉ gửi phần tiếp theo của phòng khi phần đứng trước đã có biên nhận.
 // Album của lượt cũ có thể được xếp trước tin chữ, khi đó nó chưa phụ thuộc tin nào.
-async function roomPartReady(job) {
+async function roomPartReady(job, facts) {
   if (job.payload?.tu_dong !== true) return true;
-  const key = job.payload.automation_request_key || '';
-  if (key.endsWith(':contact')) {
-    // CHECK status giới hạn đúng bốn giá trị. Thứ tự tăng dần cho biết
-    // cả lô có lỗi (failed), còn chờ (processing, queued) hay đã đủ (sent).
-    // Lấy sau khi sắp ở DB để không bỏ sót lỗi ngoài trang PostgREST đầu.
-    const { data, error } = await sb.from('zalo_send_queue').select('status')
-      .eq('organization_id', job.organization_id).eq('account_id', job.account_id).eq('conversation_id', job.conversation_id)
-      .like('payload->>automation_request_key', key.slice(0, -'contact'.length) + 'room:%')
-      .order('status', { ascending: true }).limit(1);
-    if (error) throw new Error(`Chưa kiểm được tin phòng trước khi tag nhóm: ${error.message}`);
+  const statuses = facts.parts;
+  if ((job.payload.automation_request_key || '').endsWith(':contact')) {
     const keptRooms = job.payload.sale_retained_parts?.some(part => part.startsWith('room:'));
-    if ((!data.length && !keptRooms) || data.some(row => row.status === 'failed')) {
+    if ((!statuses.length && !keptRooms) || statuses.includes('failed')) {
       await jobFail(job, 'Chưa gửi đủ phòng của tòa để báo nhóm.', { claimed: false });
       return false;
     }
-    return data.every(row => row.status === 'sent');
+    return statuses.every(status => status === 'sent');
   }
-  const part = /^(.*:room:[^:]+):(album|divider)$/.exec(job.payload.automation_request_key || '');
+  const part = roomPart(job);
   if (!part) return true;
-  const [, roomKey, kind] = part;
-  const keys = kind === 'album' ? [roomKey] : [roomKey, roomKey + ':album'];
-  const { data, error } = await sb.from('zalo_send_queue').select('status')
-    .eq('organization_id', job.organization_id).eq('account_id', job.account_id)
-    .eq('conversation_id', job.conversation_id).in('payload->>automation_request_key', keys)
-    .lt('created_at', job.created_at);
-  if (error) throw new Error(`Chưa kiểm được kết quả gửi phòng: ${error.message}`);
   const kept = job.payload.sale_retained_parts ?? [];
-  const missing = keys.filter(k => !kept.includes(k.split(':' + job.conversation_id + ':')[1]));
-  if ((kind === 'divider' && data.length !== missing.length) || data.some(row => row.status === 'failed')) {
+  const missing = part.keys.filter(k => !kept.includes(k.split(':' + job.conversation_id + ':')[1]));
+  if ((part.kind === 'divider' && statuses.length !== missing.length) || statuses.includes('failed')) {
     await jobFail(job, 'Chưa gửi đủ nội dung trước đó của phòng.', { claimed: false });
     return false;
   }
-  return data.every(row => row.status === 'sent');
+  return statuses.every(status => status === 'sent');
 }
+
+// Mọi dòng mà các phép kiểm trước khi chiếm tin cần, trong một lệnh.
+const readBeforeClaim = (job, rooms) => readSendFacts(job, {
+  ...scopeNeeds(job), ...deliveryNeeds(job, rooms), ...saleBatchNeeds(job), ...roomPartNeeds(job),
+});
 
 async function sendText(s, job, p, threadId, type) {
   const content = { msg: p.body || '' };
@@ -312,7 +327,10 @@ export async function processJob(job) {
       return;
     }
     const initialSession = sessions.get(job.account_id);
-    const scope = await validateZaloCommandScope(job);
+    // Danh sách phòng nặng nên chỉ đọc khi tin có cơ hội đi ngay: đã có phiên Zalo và
+    // không còn tin nào của đợt đứng trước.
+    let facts = await readBeforeClaim(job, initialSession ? 'unless_waiting' : false);
+    const scope = validateZaloCommandScope(job, facts);
     if (!scope.ok) {
       logScopeRejection(job, scope);
       if (scope.reason.startsWith('không đọc được')) await deferJob(job, 'WAITING_DATABASE: chưa xác minh được phạm vi');
@@ -344,10 +362,17 @@ export async function processJob(job) {
       return;
     }
     // Sale-batch order (sale-batch-guard.js): a restart must not let a later room
-    // overtake an earlier one. Checked before the costly content validation.
-    const order = await saleBatchOrderGate(sb, job);
-    if (order) { await deferJob(job, order.reason, false, order.until); return; }
-    const automation = await validateAutomationDelivery(job);
+    // overtake an earlier one.
+    for (let reread = false; ; reread = true) {
+      const order = await saleBatchOrderGate(sb, job, facts);
+      if (order?.defer) { await deferJob(job, order.reason, false, order.until); return; }
+      if (!order?.settled && !roomsUnread(job, facts)) break;
+      // The gate just settled a dead attempt (the later checks must see it), or
+      // the room list was left out of the first read: decide on one fresh read.
+      if (!reread) facts = await readBeforeClaim(job, 'unless_waiting');
+      if (reread || facts.error) { await deferJob(job, 'WAITING_DATABASE: chưa đọc lại được dữ liệu kiểm trước khi gửi'); return; }
+    }
+    const automation = validateAutomationDelivery(job, facts);
     if (!automation.ok) {
       if (automation.restartBatch) { await stopStaleBatch(job); return; }
       if (lockNoticeKey(job.payload) && automation.reason.startsWith('AUTOMATION_UNVERIFIED:')) await deferJob(job, automation.reason);
@@ -356,12 +381,12 @@ export async function processJob(job) {
     }
     // Sale-batch auto-stop: many infrastructure failures must not keep sending
     // fragments to the groups that have not received the batch yet.
-    const health = await saleBatchHealthGate(sb, job);
+    const health = await saleBatchHealthGate(sb, job, facts);
     if (health) {
       if (health.defer) await deferJob(job, health.reason, false, health.until);
       return;
     }
-    if (!await roomPartReady(job)) return;
+    if (!await roomPartReady(job, facts)) return;
     const { data: claim, error: claimError } = await sb.rpc('zalo_worker_claim_job_v1', { p_job_id: job.id, p_instance_id: INSTANCE_ID });
     if (claimError) throw new Error(claimError.message);
     if (!claim?.ok) return;

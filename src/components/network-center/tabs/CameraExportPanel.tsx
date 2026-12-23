@@ -36,7 +36,7 @@ export default function CameraExportPanel({ recorder, buildingName, channels, av
   };
   return <section className="nc-panel" aria-label={`Trích xuất ${recorder.display_name}`}>
     <div className="nc-panel-heading"><h3 className="flex items-center gap-2"><Scissors className="h-5 w-5" />Trích xuất video · {recorder.display_name}</h3></div>
-    <div className="space-y-3 p-4">
+    <div className="nc-panel-body space-y-3">
       <p className="text-sm text-muted-foreground">Cắt đoạn để tải về máy, mỗi file tối đa 30 phút. SD 480p xử lý nhanh hơn. Lựa chọn chất lượng được ghi nhớ cho lần sau. Có thể trích xuất mà không cần mở xem lại.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm" htmlFor={`${uid}-channel`}><span>Camera trích xuất</span><select id={`${uid}-channel`} className={cameraFieldClass} value={channel} disabled={busy || !available} onChange={(event) => { discard(); setChannel(Number(event.target.value)); }}>{channels.map((value) => <option key={value} value={value}>{cameraChannelName(recorder, value)}</option>)}</select></label>

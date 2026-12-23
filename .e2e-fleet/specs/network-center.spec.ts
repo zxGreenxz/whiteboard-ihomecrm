@@ -215,6 +215,7 @@ test.describe('Network Center deterministic frontend', () => {
       return {
         width: box.width,
         height: box.height,
+        thumbSize: thumb?.getBoundingClientRect().height ?? 0,
         thumbBorderRadius: thumbStyle?.borderRadius ?? null,
         thumbBoxShadow: thumbStyle?.boxShadow ?? null,
       };
@@ -223,7 +224,8 @@ test.describe('Network Center deterministic frontend', () => {
     for (const metric of switchMetrics) {
       expect(metric.width).toBeGreaterThanOrEqual(44);
       expect(metric.height).toBeGreaterThanOrEqual(44);
-      expect(metric.thumbBorderRadius).toBe('0px');
+      // Núm gạt tròn, bỏ bóng: bán kính phải từ nửa cạnh trở lên.
+      expect(Number.parseFloat(metric.thumbBorderRadius ?? '0')).toBeGreaterThanOrEqual(metric.thumbSize / 2);
       expect(metric.thumbBoxShadow).toBe('none');
     }
 
