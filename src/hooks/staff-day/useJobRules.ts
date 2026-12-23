@@ -19,6 +19,7 @@ import {
   type TakenPhoto,
   type WorkSwitches,
 } from "@/lib/jobRules";
+import { showSavedJob } from "@/lib/savedJobPatch";
 
 // Viết thẳng `db.rpc("tên", …)` tại từng nơi gọi để gate bề mặt RPC đọc được tên hàm.
 type KetQuaRpc = Promise<{ data: unknown; error: unknown }>;
@@ -129,6 +130,7 @@ export function useCompleteJobV1() {
       if (parsed.job_id !== args.jobId) throw new Error("Chưa có biên nhận");
       return parsed;
     },
+    onSuccess: ({ job_id, ...saved }) => showSavedJob(qc, { id: job_id, ...saved }),
     onSettled: () => refreshJobs(qc),
   });
 }

@@ -181,6 +181,7 @@ export const completeResultSchema = z.object({
   job_id: z.string(),
   status: z.literal("COMPLETED"),
   updated_at: z.string(),
+  completion_time: z.string().nullish(),
 });
 export const postponeResultSchema = z.object({
   status: z.enum(["APPLIED", "PENDING_OWNER"]),

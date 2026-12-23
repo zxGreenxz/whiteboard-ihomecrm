@@ -1,12 +1,13 @@
 // useMyDay — data hooks cho màn "Ngày hôm nay của tôi" (/my-day) + phiên kiểm tra nhà.
 // Mọi con số từ server (get_my_day_summary / v5_daily_missions_self) — KHÔNG hardcode.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { actionErrorMessage } from "@/lib/actionFeedback";
 import { batBuoc } from "@/lib/queryGuard";
 import { z } from 'zod';
 import { financialReadRows } from '@/lib/financialReadValidation';
 import { leaveMonths, leaveWorkDays } from '@/lib/leaveDates';
+import { vnTodayISO } from '@/lib/vnDate';
 import { inspectionLocationArgs, startInspectionArgs, type StartCheck, type StartLocation } from '@/lib/inspectionStart';
 
 const dayCount = z.number().int().nonnegative();
@@ -434,11 +435,41 @@ export async function fetchGeoOkCount(sessionId: string): Promise<number> {
   return count;
 }
 
+/** Máy chủ không trả kèm toà và ngày của phiên: nơi gọi đưa theo, lấy từ lúc mở phiên. */
+type FinishedSession = { sessionId: string; buildingId: string; sessionDate: string };
+
+/**
+ * FULL vừa đạt: phiên rời danh sách đang dở và toà thành «Đã ghé hôm nay» ngay, không chờ lượt hỏi lại. Các ô đổi đúng theo
+ * v5_route_candidates (lần FULL cuối là hôm nay thì nhóm 4, checked_today); lượt hỏi lại vẫn chạy và là số cuối cùng.
+ * Máy này không suy ra được dòng mới thì để lượt hỏi lại lo hết, như trước:
+ * - kiểm tra nhanh (không biết toà còn phải ghé không), mới ghi có mặt, phiên hết hạn;
+ * - phiên của hôm qua hoàn tất sau nửa đêm: không tính là đã ghé hôm nay;
+ * - toà còn nợ kiểm tra sau thu tiền: nợ nằm trong bản ngày công, gỡ phiên trước thì dòng lại hiện «Kiểm nhanh».
+ * Bản ngày công (v5-my-day-summary) chỉ đọc, không sửa. Thứ tự huỷ → sửa → hỏi lại: xem showSavedJob.
+ */
+function showPassedInspection(qc: QueryClient, { sessionId, buildingId, sessionDate }: FinishedSession) {
+  const summary = qc.getQueryData<MyDaySummary>(["v5-my-day-summary"]);
+  if (!summary || sessionDate !== summary.today.date || sessionDate !== vnTodayISO()) return;
+  if (summary.pending_checks.some((check) => check.building_id === buildingId)) return;
+  void qc.cancelQueries({ queryKey: ["v5-open-inspections"] });
+  void qc.cancelQueries({ queryKey: ["v5-my-missions"] });
+  qc.setQueriesData<OpenInspectionSession[]>({ queryKey: ["v5-open-inspections"] }, (rows) =>
+    rows?.filter((row) => row.id !== sessionId));
+  qc.setQueriesData<Mission[]>({ queryKey: ["v5-my-missions"] }, (rows) =>
+    rows?.map((row) => row.building_id !== buildingId ? row : {
+      ...row,
+      last_touch_date: sessionDate, last_full_date: sessionDate, days_since_touch: 0, days_since_full: 0,
+      priority_bucket: 4, priority_label: "checked_today", checked_today: true, color: "green",
+      // Hai ô máy chủ tự soạn. Để trống còn hơn hiện người kiểm tra và số ngày của lần trước.
+      last_full_by_name: null, reason: "",
+    }));
+}
+
 export function useCompleteInspection() {
   const qc = useQueryClient();
   return useMutation({
     meta: {handlesFeedback:true},
-    mutationFn: async (args: { sessionId: string; conditionNote: string; location: StartLocation }) => {
+    mutationFn: async (args: FinishedSession & { conditionNote: string; location: StartLocation }) => {
       const { data, error } = await rpc("complete_inspection", {
         p_session: args.sessionId,
         p_condition_note: args.conditionNote,
@@ -447,7 +478,8 @@ export function useCompleteInspection() {
       if (error) throw error;
       return inspectionCompleteReceipt.parse(data);
     },
-    onSuccess: () => {
+    onSuccess: (result, args) => {
+      if (result.status === "passed") showPassedInspection(qc, args);
       qc.invalidateQueries({ queryKey: ["v5-my-day-summary"] });
       qc.invalidateQueries({ queryKey: ["v5-my-missions"] });
       qc.invalidateQueries({ queryKey: ["staff-day"] });

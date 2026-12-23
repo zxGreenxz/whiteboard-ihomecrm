@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
 import { fetchAllRows } from "@/lib/supabaseFetchAll";
 import { JOB_SOURCE_SELECT, missingJobSourceColumns } from "@/lib/autoInspectionJob";
+import { showSavedJob } from "@/lib/savedJobPatch";
 import { toast } from "sonner";
 import { TaskFilters, JobWithRelations, OPEN_JOB_STATUSES } from "@/types/jobs";
 import type { Database } from "@/integrations/supabase/types";
@@ -242,7 +243,8 @@ export const useUpdateJob = () => {
 
       return requireAccountWriteReceipt(data, { ...patch, id });
     },
-    onSuccess: () => {
+    onSuccess: (job) => {
+      showSavedJob(queryClient, job);
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
       queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       toast.success("Đã cập nhật công việc.");
@@ -298,7 +300,8 @@ export const useCompleteJob = (options: { silent?: boolean } = {}) => {
 
       return requireAccountWriteReceipt(data, { id: input.id, status: 'COMPLETED', completion_attachments: input.completion_attachments });
     },
-    onSuccess: () => {
+    onSuccess: (job) => {
+      showSavedJob(queryClient, job);
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
       if (!options.silent) toast.success("Đã ghi nhận công việc hoàn thành.");
     },

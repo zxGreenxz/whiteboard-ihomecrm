@@ -1620,6 +1620,7 @@
     "src/lib/salaryPeriod.ts",
     "src/lib/salaryRecurring.ts",
     "src/lib/salarySettingsFeedback.ts",
+    "src/lib/savedJobPatch.ts",
     "src/lib/settlementTypes.ts",
     "src/lib/shareholderProfit.ts",
     "src/lib/signedUrlBatcher.ts",
