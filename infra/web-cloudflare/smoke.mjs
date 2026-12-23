@@ -10,6 +10,8 @@ import { encoder, encoderInfo } from './ocr.mjs';
 const directory = getWorkerDir(process.cwd());
 const config = JSON.parse(await readFile(join(directory, 'worker.config.json'), 'utf8'));
 const stage = config.env.STAGE.value;
+assert.equal(config.workersDev, stage === 'production');
+assert.equal(config.previewUrls, false);
 const origin = 'https://' + config.domains[0];
 const env = Object.fromEntries(Object.entries(config.env).map(([key, binding]) => [
   key, binding.type === 'secret' ? { type: 'text', value: key === 'HERMES_UPSTREAM_ORIGIN' ?
@@ -76,6 +78,23 @@ try {
     assert.equal(proxy.status, 200, await proxy.clone().text());
     assert.deepEqual(await proxy.json(), { synthetic: true });
     assert.equal(forwarded, 1);
+    const alias = 'https://ihomecrm.tiem-charme.workers.dev';
+    const post = (host, from, extra = {}, family = 'connections') =>
+      runtime.dispatchFetch(host + '/api/hermes/' + family + '/list', { method: 'POST',
+        headers: { origin: from, 'content-type': 'application/json', ...extra }, body: '{}' });
+    const bearer = { authorization: 'Bearer fixture.payload.test' };
+    for (const family of ['connections', 'zalo']) {
+      assert.equal((await post(alias, alias, {}, family)).status, 401);
+      assert.equal((await post(alias, origin, bearer, family)).status, 403);
+      assert.equal((await post(origin, alias, bearer, family)).status, 403);
+      assert.equal((await post(alias, alias, { ...bearer, 'sec-fetch-site': 'cross-site' }, family)).status, 403);
+      for (const host of [...config.domains.slice(1), 'other.tiem-charme.workers.dev']) {
+        assert.equal((await post('https://' + host, 'https://' + host, bearer, family)).status, 403);
+      }
+    }
+    assert.equal(forwarded, 1);
+    assert.equal((await post(alias, alias, { ...bearer, 'sec-fetch-site': 'same-origin' })).status, 200);
+    assert.equal(forwarded, 2);
     const model = await req(encoder);
     assert.equal(model.status, 200);
     assert.match(model.headers.get('cache-control'), /immutable/);
