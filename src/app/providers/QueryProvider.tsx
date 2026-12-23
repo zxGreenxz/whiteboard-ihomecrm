@@ -153,6 +153,8 @@ export const queryClient = new QueryClient({
     mutations: { retry: false },
     queries: {
       staleTime: 60_000,
+      // Màn vừa xem giữ 1 giờ: quay lại thấy ngay số cũ rồi tự làm tươi ở nền, vì staleTime vẫn là 60 giây.
+      gcTime: 60 * 60_000,
       refetchOnWindowFocus: false,
       retry: 1,
     },

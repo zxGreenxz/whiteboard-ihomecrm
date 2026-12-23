@@ -18,6 +18,7 @@ import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
 // =============================================================
 
 import type { QueryClient } from "@tanstack/react-query";
+import { loadInBackground } from "@/lib/chunkReload";
 import { canUse } from "@/lib/permissionPages";
 import { resolveSearch } from "@/lib/roomCodeSearch";
 import {
@@ -231,8 +232,7 @@ function prefetchJobs(qc: QueryClient) {
 }
 
 // --- Warm JS chunk của route ---------------------------------
-// Cùng specifier resolve với React.lazy trong App.tsx → trúng cùng chunk;
-// lỗi mạng nuốt im (trang vẫn lazy-load được như thường).
+// Cùng specifier resolve với React.lazy trong App.tsx → trúng cùng chunk.
 
 const warmedChunks = new Set<PrefetchDomain>();
 
@@ -240,23 +240,22 @@ function warmRouteChunk(domain: PrefetchDomain) {
   if (warmedChunks.has(domain)) return;
   warmedChunks.add(domain);
   const mb = isPhoneViewport();
-  const swallow = () => {};
   switch (domain) {
     case "invoices":
-      import("@/pages/invoices/InvoicesPage").catch(swallow);
-      if (mb) import("@/pages/invoices/InvoicesMobilePage").catch(swallow);
+      void loadInBackground(() => import("@/pages/invoices/InvoicesPage"));
+      if (mb) void loadInBackground(() => import("@/pages/invoices/InvoicesMobilePage"));
       break;
     case "income-expenses":
-      import("@/pages/payments/IncomeExpensePage").catch(swallow);
-      if (mb) import("@/pages/payments/IncomeExpenseMobilePage").catch(swallow);
+      void loadInBackground(() => import("@/pages/payments/IncomeExpensePage"));
+      if (mb) void loadInBackground(() => import("@/pages/payments/IncomeExpenseMobilePage"));
       break;
     case "contracts":
-      import("@/pages/contracts/ContractsPage").catch(swallow);
-      if (mb) import("@/pages/contracts/ContractsMobilePage").catch(swallow);
+      void loadInBackground(() => import("@/pages/contracts/ContractsPage"));
+      if (mb) void loadInBackground(() => import("@/pages/contracts/ContractsMobilePage"));
       break;
     case "jobs":
-      import("@/pages/TaskManagementPage").catch(swallow);
-      if (mb) import("@/pages/TasksMobilePage").catch(swallow);
+      void loadInBackground(() => import("@/pages/TaskManagementPage"));
+      if (mb) void loadInBackground(() => import("@/pages/TasksMobilePage"));
       break;
   }
 }

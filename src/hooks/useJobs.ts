@@ -60,7 +60,6 @@ export const JOB_LIST_SELECT = `
 // — queryKey/queryFn 1 nguồn duy nhất, prefetch lệch key là vô dụng.
 export const jobsQuery = (filters?: TaskFilters) => ({
     queryKey: ["jobs", filters] as const,
-    gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5')
     queryFn: async () => {
       // Trục ngày: mặc định "ngày tạo" (giữ hành vi cũ), đổi được sang "ngày
       // hoàn thành" để đối chiếu với bảng lương — lương bucket theo

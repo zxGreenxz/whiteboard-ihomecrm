@@ -143,6 +143,26 @@ export function reloadOnceForStaleChunk(err?: unknown): boolean {
   return true;
 }
 
+let backgroundLoads = 0;
+
+/**
+ * Tải sẵn mã ở nền (rê chuột qua menu, lúc máy rảnh). Hỏng thì thôi: chưa ai cần màn đó nên không được kéo cả trang tải
+ * lại, người dùng có thể đang gõ dở. Bấm mở thật thì lượt vẽ tải lại từ đầu và tự phục hồi như cũ.
+ */
+export async function loadInBackground(load: () => Promise<unknown>): Promise<void> {
+  backgroundLoads += 1;
+  try {
+    await load();
+  } catch { /* chưa ai cần màn này */ } finally {
+    backgroundLoads -= 1;
+  }
+}
+
+/** Vite báo một mảnh mã tải hỏng (`vite:preloadError`). Trả true nếu đã hẹn tải lại trang. */
+export function recoverFromPreloadError(payload: unknown): boolean {
+  return backgroundLoads === 0 && reloadOnceForStaleChunk(payload);
+}
+
 /**
  * Nút "Tải lại" thủ công của thẻ lỗi chunk. `location.reload()` trần dùng lại
  * entry độc còn fresh nên bấm bao nhiêu lần cũng hỏng; phải bust như lượt tự

@@ -129,6 +129,37 @@ describe('reloadOnceForStaleChunk', () => {
   });
 });
 
+describe('tải sẵn mã ở nền hỏng', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+
+  it('không tải lại trang, không trừ lượt; hết lượt nền thì mảnh hỏng thật vẫn tải lại', async () => {
+    stubSessionStorage();
+    const reload = vi.fn();
+    vi.stubGlobal('window', { location: { origin: 'https://ptcrm.vercel.app', reload }, setTimeout: () => 0 });
+    vi.stubGlobal('document', { querySelectorAll: () => [] });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('')));
+    vi.resetModules();
+    const { isReloadPending: pending, loadInBackground, recoverFromPreloadError } = await import('../chunkReload');
+    const staleChunk = new Error(REAL_FETCH_ERR);
+    const during: boolean[] = [];
+
+    // Vite bắn vite:preloadError TRƯỚC khi import() báo hỏng, nên trình nghe chạy lúc lượt nền còn mở.
+    await Promise.all([1, 2].map(() => loadInBackground(async () => {
+      during.push(recoverFromPreloadError(staleChunk));
+      throw staleChunk;
+    })));
+    expect(during).toEqual([false, false]);
+    expect(pending()).toBe(false);
+    expect(sessionStorage.getItem('chunk-reload')).toBeNull();
+
+    expect(recoverFromPreloadError(staleChunk)).toBe(true);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+});
+
 // Đặt SAU describe isReloadPending: hàm này bật cờ pending ở mức module.
 describe('reloadBustingChunkCache (nút "Tải lại" thủ công)', () => {
   afterEach(() => {
