@@ -3,6 +3,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { getSessionUserId } from "@/lib/authSession";
 import { startOfMonth, endOfMonth, subMonths, format } from "date-fns";
 import { getRepresentativeName } from "@/lib/contractCustomerHelpers";
+import { financialReadNumber } from "@/lib/financialReadValidation";
+import { OPEN_INVOICE_STATUSES } from "@/hooks/useDebtChart";
 
 export interface DashboardStats {
   totalRooms: number;
@@ -248,7 +250,7 @@ export const useAlerts = (buildingId?: string | null) => {
         supabase
         .from("invoices")
         .select(
-          `id, invoice_number, due_date, total_amount, paid_amount,
+          `id, invoice_number, due_date, remaining_amount,
            contract:contracts(
              contract_customers!contract_customers_contract_id_fkey(
                is_representative,
@@ -256,10 +258,12 @@ export const useAlerts = (buildingId?: string | null) => {
              )
            )`
         )
-        .in("status", ["APPROVED", "PARTIAL_PAID"])
+        // Máy đổi hoá đơn trễ hạn sang OVERDUE: thiếu trạng thái này là mất đúng những hoá đơn cần nhắc.
+        .in("status", [...OPEN_INVOICE_STATUSES])
         .is("deleted_at", null)
-        .lt("due_date", new Date().toISOString())
-        .order("due_date", { ascending: true })
+        .gt("remaining_amount", 0)
+        .lt("due_date", format(new Date(), "yyyy-MM-dd"))
+        .order("due_date", { ascending: false }) // mới trễ hạn trước: khoản cũ lâu năm không chiếm hết 5 dòng
         .limit(5),
         supabase
         .from("contracts")
@@ -305,7 +309,7 @@ export const useAlerts = (buildingId?: string | null) => {
       if (overdueInvoicesError) throw overdueInvoicesError;
 
       overdueInvoices?.forEach((invoice: any) => {
-        const debt = (invoice.total_amount || 0) - (invoice.paid_amount || 0);
+        const debt = financialReadNumber(invoice.remaining_amount);
         const customerName = getRepresentativeName(invoice.contract, "Khách hàng");
         alerts.push({
           id: invoice.id,

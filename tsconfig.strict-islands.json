@@ -1050,6 +1050,7 @@
     "src/hooks/useCustomerDetailContracts.ts",
     "src/hooks/useCustomers.ts",
     "src/hooks/useDashboard.ts",
+    "src/hooks/useDebtChart.ts",
     "src/hooks/useDeletePayment.ts",
     "src/hooks/useDepositDashboard.ts",
     "src/hooks/useDeposits.ts",

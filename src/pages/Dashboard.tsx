@@ -241,7 +241,7 @@ const Dashboard = () => {
           >
             <RevenueChart buildingId={buildingId} />
             <OccupancyChart buildingId={buildingId} />
-            <DebtChart />
+            <DebtChart buildingId={buildingId} />
           </Suspense>
         </div>
 
