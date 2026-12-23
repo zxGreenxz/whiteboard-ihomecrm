@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-23T11:09:57.981Z",
+  "generatedAt": "2026-12-23T16:38:40.158Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1091,
-    "unknown": 93,
-    "catalog-proven": 214,
+    "ledger-applied": 1097,
+    "unknown": 91,
+    "catalog-proven": 210,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -16072,10 +16072,9 @@
       "name": "tuyen_va_quyen_nhanh_hon",
       "scheme": "timestamp14",
       "sha256": "faf5b7aa09c52c7addb82cd635b318160232fdec7b8d0282e5a91863fa903fad",
-      "state": "catalog-proven",
+      "state": "ledger-applied",
       "evidence": [
-        "catalog:function:public.v5_route_candidates",
-        "catalog:function:public.ie_form_rooms"
+        "receipt:2026-12-23T12:55:44.345Z|bien-nhan-backup"
       ]
     },
     {
@@ -16084,10 +16083,9 @@
       "name": "zalo_hoi_quyen_theo_nick",
       "scheme": "timestamp14",
       "sha256": "ce8d68f31c53ec554e0203c2c965381e2997bd19af8954665f3b6a346de4cea6",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.work_ai_blocked_account_ids_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T13:08:09.278Z|bien-nhan-backup"
       ]
     },
     {
@@ -16096,9 +16094,9 @@
       "name": "phong_trong_tinh_mot_luot",
       "scheme": "timestamp14",
       "sha256": "28f99bf5913cd014c2deeb146a5712d21b7eea78b157e663cc7c0f4f8fd2e619",
-      "state": "catalog-proven",
+      "state": "ledger-applied",
       "evidence": [
-        "catalog:function:public.get_sale_room_inventory_v1"
+        "receipt:2026-12-23T12:58:49.266Z|bien-nhan-backup"
       ]
     },
     {
@@ -16107,9 +16105,9 @@
       "name": "quyen_cua_toi_noi_mot_luot",
       "scheme": "timestamp14",
       "sha256": "80dbb13ff4dd5d669a166c6d17383fcdc036e4a1174b15bf549685479220d0d2",
-      "state": "catalog-proven",
+      "state": "ledger-applied",
       "evidence": [
-        "catalog:function:app_private.all_scoped_keys_v3"
+        "receipt:2026-12-23T13:01:37.286Z|bien-nhan-backup"
       ]
     },
     {
@@ -16118,9 +16116,9 @@
       "name": "dong_tien_doc_mot_luot",
       "scheme": "timestamp14",
       "sha256": "5e05624e01d469e11ae32929e54b7715f6fba696efc6b04779e5c3ab3969ad95",
-      "state": "catalog-proven",
+      "state": "ledger-applied",
       "evidence": [
-        "catalog:function:app_private.cash_flow_external_voucher_rows_v1"
+        "receipt:2026-12-23T13:04:12.047Z|bien-nhan-backup"
       ]
     },
     {
@@ -16129,10 +16127,9 @@
       "name": "canh_gac_may_ngoai",
       "scheme": "timestamp14",
       "sha256": "64d132a2a25c884eb5cdf23305049eeb607fa7ba6cfa38cb7aa329d10f33e61c",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.canh_gac_may_ngoai_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T13:11:05.976Z|bien-nhan-backup"
       ]
     },
     {

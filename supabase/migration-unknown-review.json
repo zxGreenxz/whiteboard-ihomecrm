@@ -1350,34 +1350,6 @@
           "trich_doan": "describe('zalo_worker_send_facts_v1', () => {"
         }
       ]
-    },
-    "supabase/migrations/20261223024727_zalo_hoi_quyen_theo_nick.sql": {
-      "sha256": "ce8d68f31c53ec554e0203c2c965381e2997bd19af8954665f3b6a346de4cea6",
-      "missingObjects": [
-        "function:app_private.work_ai_blocked_account_ids_v1"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Hàm liệt kê nick Zalo người gọi không được đọc, dùng cho ba luật đọc Chat Zalo. Đang chờ review và phát hành qua forward lane. Đã so kết quả cũ và mới trên Supabase TEST trong giao dịch hoàn tác.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261223024727_zalo_hoi_quyen_theo_nick.sql",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.work_ai_blocked_account_ids_v1()"
-        }
-      ]
-    },
-    "supabase/migrations/20261223025321_canh_gac_may_ngoai.sql": {
-      "sha256": "64d132a2a25c884eb5cdf23305049eeb607fa7ba6cfa38cb7aa329d10f33e61c",
-      "missingObjects": [
-        "function:app_private.canh_gac_may_ngoai_v1"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Hàm báo chủ công ty khi giám sát mạng, camera ngừng hoặc khoá sắp hết hạn. Đang chờ review và phát hành qua forward lane. Đã kiểm trên Supabase TEST trong giao dịch hoàn tác.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261223025321_canh_gac_may_ngoai.sql",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.canh_gac_may_ngoai_v1()"
-        }
-      ]
     }
   }
 }
