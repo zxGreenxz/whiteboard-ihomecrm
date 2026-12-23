@@ -22,32 +22,41 @@ for (const role of ['chunha', 'quanly'] as const) {
       }
       await login(page, role);
 
-      const board = page.getByRole('heading', { name: 'Bảng chính', exact: true });
+      const board = phone
+        ? page.locator('header.crm-mobile-bar').getByText('Bảng chính', { exact: true })
+        : page.getByRole('heading', { name: 'Bảng chính', exact: true });
       const openBoard = page.locator('a[href="/bang-chinh"]:visible').first();
       const bell = phone
         ? page.locator('a[href="/notifications"]')
-        : page.getByRole('button', { name: 'Thông báo', exact: true });
+        : page.locator('button[aria-label="Thông báo"][aria-haspopup="menu"]');
       const checkHome = async () => {
         await expect(page).toHaveURL((url) => url.pathname === '/' && !url.search && !url.hash);
         await expect(openBoard).toBeVisible();
         if (!phone) await expect(board).toBeVisible();
-        await expect(bell).toBeVisible();
+        // Launcher chỉ có chuông khi được xem thông báo. Chuông sidebar độc lập với mục menu.
+        if (phone && role === 'quanly') await expect(bell).toHaveCount(0);
+        else await expect(bell).toBeVisible();
         await expect(page.getByText('Bảng tin', { exact: true })).toHaveCount(0);
         await expect(page.locator('a[href^="/dashboard"]')).toHaveCount(0);
       };
 
       await page.goto('/');
       await checkHome();
+      if (!phone) {
+        await expect(page.locator('.bc-figure').first()).toBeVisible();
+        await expect(page.locator('.bc-loading')).toHaveCount(0);
+      }
       await info.attach('trang-chu', {
         body: await page.screenshot({ animations: 'disabled' }),
         contentType: 'image/png',
       });
-      await bell.click();
-      if (phone) {
+      if (phone && role === 'chunha') {
+        await bell.click();
         await expect(page.getByRole('heading', { name: 'Bản tin', exact: true })).toBeVisible();
         await page.getByRole('button', { name: 'Về trang chủ' }).click();
         await checkHome();
-      } else {
+      } else if (!phone) {
+        await bell.click();
         await expect(page.getByLabel('Cài đặt thông báo', { exact: true })).toBeVisible();
         await page.keyboard.press('Escape');
       }
