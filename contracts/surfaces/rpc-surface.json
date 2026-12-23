@@ -3475,7 +3475,8 @@
         }
       ],
       "callers": [
-        "src/hooks/useIncomeExpenseFormScope.ts"
+        "src/hooks/useIncomeExpenseFormScope.ts",
+        "src/lib/__tests__/supabaseFetchAll.property.test.ts"
       ],
       "risk": "normal"
     },
