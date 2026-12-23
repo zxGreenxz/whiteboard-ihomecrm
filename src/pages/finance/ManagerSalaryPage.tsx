@@ -211,7 +211,7 @@ export default function ManagerSalaryPage() {
   // Chủ công ty cấp thêm của kỳ = các dòng định kỳ loại Lương QL bổ sung đang phát sinh.
   const ownerOf = (ms: FundManager[] | undefined) =>
     (ms || []).reduce((s, m) => s + m.adjustments.filter((a) => a.recurring?.category === "SUPPLEMENTARY").reduce((x, a) => x + a.amount, 0), 0);
-  const pendingPayoutQuery = useSalaryPendingPayouts(periodMonth, isAdmin ? managers.map((m) => m.id) : []);
+  const pendingPayoutQuery = useSalaryPendingPayouts(periodMonth, managers.map((m) => m.id), permissionQuery.isSuccess && isAdmin);
   const pendingPayouts = pendingPayoutQuery.data ?? [];
   const period = data?.period || { label: "", year: 0, periodMonth, lockedAt: null };
   const ownerId = data?.ownerId || "";
@@ -302,7 +302,7 @@ export default function ManagerSalaryPage() {
       const mobilePeriod = { label: `Tháng ${pmNum}`, year: pyNum };
       return (
         <SalaryAdminMobile
-          managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts}
+          managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts} pending={pendingPayouts}
           canLock={canLock} canPay={canPay} canManageSalary={canManageSalary}
           onSaveAdjustment={onSaveAdjustment} onRemoveAdjustment={onRemoveAdjustment}
           onPayout={onPayout} onBulkPayout={onBulkPayout}

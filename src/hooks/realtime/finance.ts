@@ -95,6 +95,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "handover-vouchers", // bàn giao tiền
       "invoice-collectors", // quy công thu
       "manager-salary", // bảng lương quản lý
+      "salary-pending-payouts", // phiếu chi lương chờ duyệt: máy khác lập / duyệt / huỷ thì khoá trả lương đổi theo
       ...voucherDetailPrefixes, // chi tiết phiếu
       "orphan-deposit-vouchers",
       "contract-deposit-vouchers",

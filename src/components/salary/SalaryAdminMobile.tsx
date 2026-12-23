@@ -25,6 +25,7 @@ import { leaveActionErrorMessage, usePendingLeaveRequests, useApproveLeave, type
 import { commissionPaidElsewhere, commissionUnpaid, isUnqualifiedContractRow, salaryRemainOf, type SalManager, type SalAdjustment, type SalLedgerRow } from "@/lib/managerSalary";
 import type { SalaryAccount, SalAdjustPayload } from "./SalaryMonthly";
 import { profitDeductionsOf, salaryProfitPayoutBlock, type SalaryPayoutChoice } from "@/lib/salaryProfit";
+import type { PendingPayout } from "@/hooks/useSalaryFund";
 
 // Ngày chi theo GIỜ LOCAL — toISOString() là UTC, chi lương lúc 00:00-07:00 VN
 // sẽ rơi vào THÁNG TRƯỚC (audit 2026-07-20). Dùng helper canonical ở lib/collect.
@@ -37,6 +38,8 @@ interface AdminMobileProps {
   loading: boolean;
   locked: boolean;
   accounts: SalaryAccount[];
+  /** Phiếu chi lương đã lập, chưa duyệt của kỳ: người có phiếu thì khoá lập phiếu mới, như bản máy tính. */
+  pending: PendingPayout[];
   canLock: boolean;
   canPay: boolean;
   canManageSalary: boolean;
@@ -491,8 +494,8 @@ function ConfigScreen() {
 }
 
 // ───────────────────────── SHEETS ─────────────────────────
-function BreakdownSheet({ m, canPay, locked, onClose, onPayout, onAdjust, onGoLog }: {
-  m: SalManager; canPay: boolean; locked: boolean; onClose: () => void;
+function BreakdownSheet({ m, canPay, hasPending, locked, onClose, onPayout, onAdjust, onGoLog }: {
+  m: SalManager; canPay: boolean; hasPending: boolean; locked: boolean; onClose: () => void;
   onPayout: () => Promise<unknown> | void; onAdjust: () => void; onGoLog: () => void;
 }) {
   const c = m.calc!;
@@ -547,7 +550,12 @@ function BreakdownSheet({ m, canPay, locked, onClose, onPayout, onAdjust, onGoLo
           <AlertTriangle size={15} className="mt-0.5 shrink-0" />{profitBlock}
         </div>
       )}
-      {canPay && remain > 0 && !profitBlock && (
+      {canPay && remain > 0 && !profitBlock && hasPending && (
+        <div role="note" className="mt-2.5 flex items-start gap-2 rounded-[13px] px-3 py-2.5 text-[12px]" style={{ background: "rgba(255,210,63,.12)", color: "#FFE58A" }}>
+          <Info size={15} className="mt-0.5 shrink-0" />Đang có phiếu chi lương chờ duyệt. Duyệt hoặc huỷ phiếu đó rồi mới lập phiếu mới.
+        </div>
+      )}
+      {canPay && remain > 0 && !profitBlock && !hasPending && (
         <button onClick={onPayout} className="w-full mt-2.5 inline-flex items-center justify-center gap-1.5 text-[13.5px] font-bold rounded-[13px] py-3.5"
           style={{ color: "#17132A", background: "#FFD23F", border: "none" }}><HandCoins size={16} />Trả lương</button>
       )}
@@ -610,19 +618,23 @@ function PayoutSheet({ m, accounts, period, onClose, onSave }: {
   );
 }
 
-function BatchSheet({ managers, accounts, period, onClose, onSave }: {
-  managers: SalManager[]; accounts: SalaryAccount[]; period: { label: string; year: number };
+function BatchSheet({ managers, waiting, accounts, period, onClose, onSave }: {
+  managers: SalManager[]; waiting: ReadonlySet<string>; accounts: SalaryAccount[]; period: { label: string; year: number };
   onClose: () => void; onSave: (rows: { staffId: string; staffName: string; amount: number }[], accountId: string) => Promise<unknown> | void;
 }) {
   const feedback = useSalaryFormFeedback("lập phiếu chi lương");
-  const rows = managers.map((m) => ({ m, remain: remainOf(m) })).filter((r) => r.remain > 0);
+  const unpaid = managers.map((m) => ({ m, remain: remainOf(m) })).filter((r) => r.remain > 0);
+  // Người đang có phiếu chi chờ duyệt không vào đợt trả hàng loạt — tránh lập trùng.
+  const rows = unpaid.filter((r) => !waiting.has(r.m.id));
+  const skipped = unpaid.length - rows.length;
   const total = rows.reduce((s, r) => s + r.remain, 0);
   const [acc, setAcc] = useState(accounts[0]?.id || "");
   return (
     <Sheet onClose={() => feedback.close(onClose)}><div ref={feedback.root}>
       <span className="w-[50px] h-[50px] rounded-[15px] grid place-items-center mb-3.5" style={{ background: "rgba(255,210,63,.16)", color: "#FFD23F" }}><HandCoins size={25} /></span>
       <div className="text-[17px] font-extrabold text-[#EDEAF7]">Trả lương hàng loạt?</div>
-      <div className="text-[12.5px] text-[#9A8FC4] mt-1.5">{rows.length === 0 ? "Tất cả đã được trả đủ." : <>Tạo phiếu chi cho <b style={{ color: "#EDEAF7" }}>{rows.length} nhân sự</b>, tổng thực chi:</>}</div>
+      <div className="text-[12.5px] text-[#9A8FC4] mt-1.5">{rows.length === 0 ? (skipped ? "Không còn ai để lập phiếu." : "Tất cả đã được trả đủ.") : <>Tạo phiếu chi cho <b style={{ color: "#EDEAF7" }}>{rows.length} nhân sự</b>, tổng thực chi:</>}</div>
+      {skipped > 0 && <div className="text-[12px] mt-1" style={{ color: "#FFE58A" }}>Bỏ qua {skipped} người đang có phiếu chi lương chờ duyệt.</div>}
       {rows.length > 0 && <div className="font-extrabold text-[27px] mt-1.5 mb-2" style={{ color: "#FFD23F" }}>{salFmt(total)}</div>}
 
       {rows.length > 0 && (
@@ -823,7 +835,7 @@ const NAV: { key: Tab; label: string; Icon: LucideIcon }[] = [
 ];
 
 export default function SalaryAdminMobile(props: AdminMobileProps) {
-  const { managers, period, loading, locked, accounts, canLock, canPay, canManageSalary,
+  const { managers, period, loading, locked, accounts, pending, canLock, canPay, canManageSalary,
     onSaveAdjustment, onPayout, onBulkPayout, onLock, onUnlock,
     onPrevMonth, onNextMonth, onRecompute } = props;
   const navigate = useNavigate();
@@ -832,6 +844,12 @@ export default function SalaryAdminMobile(props: AdminMobileProps) {
   const [selfMember, setSelfMember] = useState<SalManager | null>(null);
   const [recomputing, setRecomputing] = useState(false);
   const recomputeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Vừa lập phiếu xong thì khoá ngay, không chờ danh sách phiếu chờ duyệt tải lại (`paid` chỉ tăng khi duyệt).
+  const [justPaid, setJustPaid] = useState<ReadonlySet<string>>(new Set());
+  const pendingKey = pending.map((p) => p.voucherId).sort().join(",");
+  useEffect(() => { setJustPaid(new Set()); }, [pendingKey, period.label, period.year]);
+  const waiting = useMemo(() => new Set([...pending.map((p) => p.staffId), ...justPaid]), [pending, justPaid]);
 
   const leavesQuery = usePendingLeaveRequests();
   const {data:pendingLeaves=[]} = leavesQuery;
@@ -940,21 +958,24 @@ export default function SalaryAdminMobile(props: AdminMobileProps) {
 
         {/* sheets */}
         {sheet?.kind === "breakdown" && (
-          <BreakdownSheet m={sheet.m} canPay={canPay} locked={locked} onClose={() => setSheet(null)}
+          <BreakdownSheet m={sheet.m} canPay={canPay} hasPending={waiting.has(sheet.m.id)} locked={locked} onClose={() => setSheet(null)}
             onPayout={() => setSheet({ kind: "payout", m: sheet.m })}
             onAdjust={() => setSheet({ kind: "adjust", m: sheet.m })}
             onGoLog={() => { setSheet(null); setTab("log"); }} />
         )}
         {sheet?.kind === "payout" && (
           <PayoutSheet m={sheet.m} accounts={accounts} period={period} onClose={() => setSheet(null)}
-            onSave={(amt, acc, date, note) => onPayout(sheet.m.id, sheet.m.name, amt, acc, date, note)} />
+            onSave={async (amt, acc, date, note) => {
+              await onPayout(sheet.m.id, sheet.m.name, amt, acc, date, note);
+              setJustPaid((s) => new Set(s).add(sheet.m.id));
+            }} />
         )}
         {sheet?.kind === "adjust" && (
           <AdjustSheet m={sheet.m} edit={sheet.edit} onClose={() => setSheet(null)}
             onSave={(p) => onSaveAdjustment(sheet.m.id, p)} />
         )}
         {sheet?.kind === "batch" && (
-          <BatchSheet managers={managers} accounts={accounts} period={period} onClose={() => setSheet(null)} onSave={onBulkPayout} />
+          <BatchSheet managers={managers} waiting={waiting} accounts={accounts} period={period} onClose={() => setSheet(null)} onSave={onBulkPayout} />
         )}
         {sheet?.kind === "close" && (
           <CloseSheet locked={locked} period={period} unpaidCount={metrics.unpaidCount} onClose={() => setSheet(null)}
