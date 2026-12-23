@@ -9,7 +9,7 @@
 // =============================================================
 import crypto from 'node:crypto';
 import os from 'node:os';
-import { sb, log } from './ctx.js';
+import { sb, log, sleep, ORG_FILTER } from './ctx.js';
 
 export const INSTANCE_ID = crypto.randomUUID();
 const LEASE_TTL_MS = 30_000;
@@ -57,6 +57,32 @@ export async function heartbeatLease() {
     .select('instance_id');
   if (error) { log('heartbeatLease error', error.message); return null; } // unknown; deadline below closes the session
   return !!(data && data.length);
+}
+
+// Vẫn là nhịp trên, hỏi kèm «có việc nào bị sót lời gọi không» trong cùng một lệnh.
+// Phần kiểm hỏng (chưa áp migration 20261222155125, hàm lỗi, treo) thì không được kéo lease
+// chết theo: báo onState(null) để worker hỏi mỗi 2 giây, gia hạn cách cũ ngay và trong một
+// phút tới. Chỉ chờ 5 giây để lệnh gia hạn bù còn kịp hạn 8 giây của nhịp bên dưới.
+const CHECK_TIMEOUT_MS = 5_000;
+const CHECK_RETRY_MS = 60_000;
+let plainUntil = -Infinity;
+export async function heartbeatWithCheck(onState) {
+  if (performance.now() < plainUntil) return heartbeatLease();
+  const { data, error } = await Promise.race([
+    sb.rpc('zalo_worker_heartbeat_v1', {
+      p_instance_id: INSTANCE_ID, p_heartbeat_at: new Date().toISOString(),
+      p_org_ids: ORG_FILTER.length ? ORG_FILTER : null,
+    }),
+    sleep(CHECK_TIMEOUT_MS).then(() => ({ error: { message: `không trả lời trong ${CHECK_TIMEOUT_MS / 1000} giây` } })),
+  ]);
+  if (error || typeof data?.held !== 'boolean') {
+    log('không kiểm được việc sót → tạm gia hạn lease cách cũ, hỏi mỗi 2 giây:', error?.message || 'trả lời lạ');
+    plainUntil = performance.now() + CHECK_RETRY_MS;
+    onState(null);
+    return heartbeatLease();
+  }
+  if (data.held) onState(data);
+  return data.held;
 }
 
 // Separate from the send loop: a slow media upload must not starve lease

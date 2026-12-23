@@ -14,7 +14,7 @@ risk: normal
 
 ## Capability khai trong registry
 
-Registry hiện phủ **29** capability. Toàn app có ~146 route —
+Registry hiện phủ **28** capability. Toàn app có ~146 route —
 phần còn lại vẫn khai tay ở từng nơi. Đây là trạng thái CÓ CHỦ Ý: registry bắt
 đầu từ hai capability đã drift thật, mở rộng là việc riêng.
 
@@ -31,7 +31,6 @@ phần còn lại vẫn khai tay ở từng nơi. Đây là trạng thái CÓ CH
 | Toà nhà | `/buildings` | `buildings.view` | thường | docs/he-thong/02-co-cau-toa-nha-phong-dich-vu.md |
 | Dịch vụ | `/services` | `services.view` | thường | docs/he-thong/02-co-cau-toa-nha-phong-dich-vu.md |
 | Tài sản | `/assets` | `assets.view` | thường | docs/he-thong/10-tai-san.md |
-| Khách hẹn | `/leads` | `leads.view` | thường | docs/he-thong/03-khach-hang-lead-ho-so.md |
 | Đặt cọc | `/deposits` | `deposits.view` | tiền | docs/he-thong/04-coc-giu-cho.md |
 | Hợp đồng | `/contracts` | `contracts.view` | tiền | docs/he-thong/05-hop-dong.md |
 | Khách hàng | `/customers` | `customers.view` | thường | docs/he-thong/03-khach-hang-lead-ho-so.md |

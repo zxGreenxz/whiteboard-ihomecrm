@@ -14,7 +14,7 @@ status: published
 
 # Bảng tin
 
-**Bảng tin** là màn mở đầu ngày làm việc: nhìn nhanh số phòng đang thuê/trống, doanh thu và công nợ tháng, tình hình khách hẹn – đặt cọc – hợp đồng, rồi đọc các cảnh báo cần xử lý. Trên máy tính, `/` chính là Bảng tin và `/dashboard` chuyển về `/`. Trên điện thoại, `/` là màn hình chính dạng lưới biểu tượng; Bảng tin mobile mở ở `/dashboard` (ô **Bảng tin** trên màn hình chính).
+**Bảng tin** là màn mở đầu ngày làm việc: nhìn nhanh số phòng đang thuê/trống, doanh thu và công nợ tháng, tình hình đặt cọc – hợp đồng, rồi đọc các cảnh báo cần xử lý. Trên máy tính, `/` chính là Bảng tin và `/dashboard` chuyển về `/`. Trên điện thoại, `/` là màn hình chính dạng lưới biểu tượng; Bảng tin mobile mở ở `/dashboard` (ô **Bảng tin** trên màn hình chính).
 
 ::: info Điều kiện tiên quyết
 - Đã [đăng nhập](/01-bat-dau/dang-nhap/). Route `/` và `/dashboard` chỉ yêu cầu đăng nhập, không có route guard capability riêng; mục **Bảng tin** trên menu luôn hiện. Dữ liệu bên trong vẫn được RLS và các hook lọc theo tài khoản/phạm vi toà.
@@ -24,7 +24,7 @@ status: published
 
 ## Hướng dẫn trên máy tính
 
-**Bước 1**: Tại menu bên trái, mục **THEO DÕI NHANH**, ấn chọn **Bảng tin**. Đầu trang có ô chọn toà (mặc định **Tất cả toà nhà**), nút **Xem báo cáo** (mở Báo cáo BĐS) và năm thẻ KPI: **Tổng số căn hộ**, **Đang thuê** (kèm tỷ lệ lấp đầy), **Trống**, **Doanh thu tháng** (kèm số hợp đồng mới) và **Công nợ tổng** (kèm số công việc chưa xử lý). Ngay dưới là ba khối **Tổng quan khách hẹn**, **Tổng quan đặt cọc**, **Tổng quan hợp đồng**, rồi ba biểu đồ **Doanh thu 12 tháng**, **Tỷ lệ lấp đầy** và **Công nợ theo tháng**.
+**Bước 1**: Tại menu bên trái, mục **THEO DÕI NHANH**, ấn chọn **Bảng tin**. Đầu trang có ô chọn toà (mặc định **Tất cả toà nhà**), nút **Xem báo cáo** (mở Báo cáo BĐS) và năm thẻ KPI: **Tổng số căn hộ**, **Đang thuê** (kèm tỷ lệ lấp đầy), **Trống**, **Doanh thu tháng** (kèm số hợp đồng mới) và **Công nợ tổng** (kèm số công việc chưa xử lý). Ngay dưới là hai khối **Tổng quan đặt cọc**, **Tổng quan hợp đồng**, rồi ba biểu đồ **Doanh thu 12 tháng**, **Tỷ lệ lấp đầy** và **Công nợ theo tháng**.
 
 ![Bảng tin DEMO ngày 07/10/2026: 44 căn, 16 đang thuê, 24 trống, doanh thu tháng và công nợ tổng 0 đồng, ba khối tổng quan và ba biểu đồ](./images/buoc-01-tong-quan.webp)
 
@@ -34,7 +34,7 @@ Toàn tổ chức DEMO đang có **44 căn**, **16 đang thuê** (lấp đầy 3
 
 **Bước 2**: Chọn một toà ở ô chọn toà đầu trang. KPI, ba khối tổng quan, biểu đồ doanh thu/lấp đầy, cảnh báo và hoạt động gần đây đều đổi theo toà đang chọn; bạn chỉ thấy các toà được phân quyền. Riêng biểu đồ **Công nợ theo tháng** (theo hạn thanh toán, 6 tháng gần nhất) hiện **không** nhận bộ lọc toà.
 
-**Bước 3**: Ấn thẻ **Trống** (dòng *Bấm để xem chi tiết*) để mở hộp **Danh sách phòng trống**: cột Tòa nhà, Căn hộ, Tầng, Giá thuê, Số ngày trống; bấm một dòng để mở chi tiết phòng, hoặc **Xem báo cáo đầy đủ**. Ở ba khối tổng quan, nút **Xem** mở lần lượt Khách hẹn, Đặt cọc, Hợp đồng.
+**Bước 3**: Ấn thẻ **Trống** (dòng *Bấm để xem chi tiết*) để mở hộp **Danh sách phòng trống**: cột Tòa nhà, Căn hộ, Tầng, Giá thuê, Số ngày trống; bấm một dòng để mở chi tiết phòng, hoặc **Xem báo cáo đầy đủ**. Ở hai khối tổng quan, nút **Xem** mở lần lượt Đặt cọc, Hợp đồng.
 
 **Bước 4**: Kéo xuống khu **Báo cáo & Phân tích** (ba thẻ Báo cáo BĐS, Báo cáo Tài chính, Báo cáo Công việc — mỗi thẻ có nút **Xem báo cáo**), rồi đọc **Cảnh báo & Thông báo** (hoá đơn quá hạn, hợp đồng hết hạn, công việc khẩn cấp, thiếu cọc…) và **Hoạt động gần đây** (7 ngày qua).
 

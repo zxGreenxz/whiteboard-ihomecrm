@@ -22,7 +22,9 @@ async function expectReportOpen(page: Page, path: string) {
   await expect.poll(() => pathname(page), { message: `${path} phải ở lại đúng trang` }).toBe(path);
   await page.waitForLoadState('networkidle').catch(() => undefined);
   await expect(page.locator('#root')).toContainText(/\S[\s\S]{40,}/);
-  await expect(page.getByRole('heading', { name: /^(Chưa (tải|mở) được trang|404)/ })).toHaveCount(0);
+  await expect(page.getByText(/Không tải được quyền|Chưa (tải|mở) được trang|^404$/)).toHaveCount(0);
+  // Thiếu quyền thì trang chỉ bị đẩy về «/» sau khi đọc xong quyền, nên phải so lại đường dẫn.
+  expect(pathname(page), `${path} bị chuyển đi sau khi tải quyền`).toBe(path);
 }
 
 for (const [device, viewport] of [['máy tính', { width: 1440, height: 900 }], ['điện thoại', { width: 390, height: 844 }]] as const) {

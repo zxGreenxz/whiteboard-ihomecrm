@@ -5,7 +5,8 @@ import { createdVoucherFeedback } from "@/lib/voucherFeedback";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState, SkeletonBar } from "@/components/loading/LoadingState";
 import { todayISO } from "@/lib/collect";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { startMoneyBatch } from "@/lib/moneyBatch";
 import { Link } from "react-router-dom";
 import { Wallet, Eye, Settings, CalendarCheck, LayoutDashboard, HandCoins, Lock, Unlock, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import MainLayout from "@/components/layout/MainLayout";
@@ -14,7 +15,7 @@ import { useSalaryV5Config } from "@/hooks/useSalaryV5Config";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import {
-  useManagerSalary, useMyManagerConfig, useStaffDisplayMonth,
+  useManagerSalary, useSalaryFundPeriod, useMyManagerConfig, useStaffDisplayMonth,
   useSaveSalaryAdjustment, useDeleteSalaryAdjustment,
   useLockSalaryMonth, useUnlockSalaryMonth, useSalaryPayout, useToggleJobExcluded,
 } from "@/hooks/useManagerSalary";
@@ -22,6 +23,7 @@ import { useBonusRules } from "@/hooks/useSalaryConfig";
 import { usePendingLeaveRequests } from "@/hooks/useMyDay";
 import { AdjustDialog, BulkPayoutDialog, LockDialog, type SalaryAccount, type SalAdjustPayload } from "@/components/salary/SalaryMonthly";
 import SalaryFundOverview, { type FundPeriod } from "@/components/salary/SalaryFundOverview";
+import type { FundManager } from "@/lib/salaryFundReport";
 import SalaryIncomePay from "@/components/salary/SalaryIncomePay";
 import SalaryFundModal from "@/components/salary/SalaryFundModal";
 import { useSalaryFeeFund, useSalaryPendingPayouts } from "@/hooks/useSalaryFund";
@@ -98,8 +100,6 @@ function MobileSalaryEmpty() {
 export default function ManagerSalaryPage() {
   const permissionQuery = useMyPermissions();
   const { data: perms, isLoading: permsLoading } = permissionQuery;
-  const managerConfigQuery = useMyManagerConfig();
-  const { data: myMgr, isLoading: myLoading } = managerConfigQuery;
   const phone = usePhoneViewport();
 
   // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_is_admin_v1: admin trang lương)
@@ -108,6 +108,10 @@ export default function ManagerSalaryPage() {
   const canPay = canUse(perms, "salary", "distribute");
   const isAdmin = !!(perms as any)?.__superadmin || canLock || canManageSalary || canPay;
   // hermes-parity:end w2c-salary-locked
+
+  // Chỉ trang của nhân viên cần biết "mình có hưởng lương không"; quản trị xem mọi người nên không hỏi.
+  const managerConfigQuery = useMyManagerConfig({ enabled: permissionQuery.isSuccess && !isAdmin });
+  const { data: myMgr, isLoading: myLoading } = managerConfigQuery;
 
   const [periodMonth, setPeriodMonth] = usePersistedState<string>("flt:salary-manager:period", currentPeriodMonth());
   const [rawTab, setTab] = usePersistedState<"overview" | "people" | "ledger" | "leave" | "config" | "sheet">("flt:salary-manager:tab", "overview");
@@ -158,22 +162,23 @@ export default function ManagerSalaryPage() {
   // Chạy song song ngay sau khi đã biết quyền và engine của từng kỳ.
   const openingOverview = view === "admin" && salaryQuery.isPending;
   const wantFund = desktopAdmin && tab === "overview" && !previewMgr && (openingOverview || managers.length > 0);
-  const prev1Query = useManagerSalary(wantFund ? prev1 : "", resolveSalaryEngine(v5cfg, prev1));
-  const prev2Query = useManagerSalary(wantFund ? prev2 : "", resolveSalaryEngine(v5cfg, prev2));
+  const prev1Query = useSalaryFundPeriod(wantFund ? prev1 : "", resolveSalaryEngine(v5cfg, prev1));
+  const prev2Query = useSalaryFundPeriod(wantFund ? prev2 : "", resolveSalaryEngine(v5cfg, prev2));
   const {data:dPrev1,isLoading:lPrev1} = prev1Query;
   const {data:dPrev2,isLoading:lPrev2} = prev2Query;
   const fee0 = useSalaryFeeFund(periodMonth, wantFund || (desktopAdmin && !!fundModal));
-  const fee1 = useSalaryFeeFund(prev1, wantFund);
-  const fee2 = useSalaryFeeFund(prev2, wantFund);
+  const fee1 = useSalaryFeeFund(prev1, wantFund, fee0);
+  const fee2 = useSalaryFeeFund(prev2, wantFund, fee0);
   const rulesQuery = useBonusRules();
   const { data: rulesData } = rulesQuery;
   const requirePhoto = !!rulesData?.rules?.requirePhoto;
   // Mốc chuỗi / ngân sách v5 cho trang "Lương của tôi" (chỉ khi kỳ đang xem tính theo v5).
   const selfPlan = salaryEngine === "v5" ? parseV5Plan(v5cfg) : null;
 
+  // Sổ quỹ chỉ dùng ở chỗ lập phiếu chi lương: trang điện thoại, tab Thu nhập & thanh toán, hộp trả hàng loạt.
   const accountsQuery = useQuery<SalaryAccount[]>({
     queryKey: ["salary-accounts"],
-    enabled: isAdmin,
+    enabled: isAdmin && (phone || tab === "people" || showBulk),
     queryFn: async () => {
       const { data, error } = await (supabase.from("accounts" as any).select("id, name") as any)
         .is("deleted_at", null)
@@ -191,6 +196,7 @@ export default function ManagerSalaryPage() {
   const lockM = useLockSalaryMonth();
   const unlockM = useUnlockSalaryMonth();
   const payout = useSalaryPayout({silent: true});
+  const queryClient = useQueryClient();
   const toggleExcluded = useToggleJobExcluded();
   const assignCommission = useAssignCommissionManager();
   const [assignTarget, setAssignTarget] = useState<{ voucherId: string; managerId: string; managerName: string; expectedVersion: number | null } | null>(null);
@@ -203,7 +209,7 @@ export default function ManagerSalaryPage() {
   const salaryOrgId = managers.find((m) => m.organizationId)?.organizationId ?? null;
   const { data: canEditAmounts = false } = useSalaryCanEditAmounts(isAdmin && !phone ? salaryOrgId : null);
   // Chủ công ty cấp thêm của kỳ = các dòng định kỳ loại Lương QL bổ sung đang phát sinh.
-  const ownerOf = (ms: SalManager[] | undefined) =>
+  const ownerOf = (ms: FundManager[] | undefined) =>
     (ms || []).reduce((s, m) => s + m.adjustments.filter((a) => a.recurring?.category === "SUPPLEMENTARY").reduce((x, a) => x + a.amount, 0), 0);
   const pendingPayoutQuery = useSalaryPendingPayouts(periodMonth, isAdmin ? managers.map((m) => m.id) : []);
   const pendingPayouts = pendingPayoutQuery.data ?? [];
@@ -252,6 +258,8 @@ export default function ManagerSalaryPage() {
     let pending = 0;
     let createdCount = 0;
     let uncertain = false;
+    // Bảng lương chỉ tải lại một lần khi lập xong cho mọi người, không tải lại cả ba kỳ sau từng người.
+    const reads = startMoneyBatch(queryClient);
     for (const row of rows) {
       try {
         const m = salaryRowOf(row.staffId);
@@ -266,7 +274,10 @@ export default function ManagerSalaryPage() {
           if (error.completed.length) createdCount++;
         }
       }
+      reads.progress();
     }
+    // Chờ bảng lương có số mới rồi mới trả lời: người dùng mở lại hộp chi thì không còn thấy người vừa lập phiếu là chưa trả.
+    await reads.end();
     if (failures.length) throw new FinancialWorkflowError(`Đã tạo ${createdCount}/${rows.length} phiếu chi lương. ${failures.length} nhân viên chưa hoàn tất các bước. ${failures.join(' ')}`, completed.length ? 'partial' : uncertain ? 'unknown' : 'failure', completed);
     toast.success(`Đã lập ${rows.length}/${rows.length} phiếu chi lương. ${pending} phiếu đang chờ duyệt, chưa chi tiền.`);
   };
@@ -274,7 +285,7 @@ export default function ManagerSalaryPage() {
   const onUnlock = () => unlockM.mutateAsync({ periodMonth, staffIds: managers.map((m) => m.id) });
 
   // ===== Render =====
-  const sources = [...(needStaffMonth ? [displayMonthQuery] : []), permissionQuery, managerConfigQuery, engineQuery, ...(salaryReady ? [salaryQuery] : []), rulesQuery, ...(isAdmin ? [accountsQuery, ...(managers.length ? [pendingPayoutQuery] : [])] : [])];
+  const sources = [...(needStaffMonth ? [displayMonthQuery] : []), permissionQuery, ...(isAdmin ? [] : [managerConfigQuery]), engineQuery, ...(salaryReady ? [salaryQuery] : []), rulesQuery, ...(isAdmin ? [...(phone ? [accountsQuery] : []), ...(managers.length ? [pendingPayoutQuery] : [])] : [])];
   if (sources.some(query => query.isError || query.isLoading)) return <MainLayout title="Bảng lương"><QueryRegion label="bảng lương và sổ quỹ chi lương" queries={sources} skeleton="table" rows={6}><p>Chưa tải đủ dữ liệu tính lương. Tải lại để tiếp tục.</p></QueryRegion></MainLayout>;
   // PHONE: gộp TOÀN BỘ nhánh mobile — KHÔNG bao giờ dùng MainLayout desktop,
   // kể cả lúc quyền đang tải. Trước đây khi useMyPermissions còn tải, isAdmin
@@ -357,10 +368,10 @@ export default function ManagerSalaryPage() {
   }
 
   // Admin (desktop) — "Lương & thu nhập" theo bản Claude Design 26/09/2026.
-  const allLocked = (ms: SalManager[] | undefined) => !!ms && ms.length > 0 && ms.every((m) => m.status === "LOCKED");
+  const allLocked = (ms: FundManager[] | undefined) => !!ms && ms.length > 0 && ms.every((m) => m.status === "LOCKED");
   const fundPeriods: FundPeriod[] = [
-    { periodMonth: prev2, locked: allLocked(dPrev2?.managers), managers: dPrev2?.managers || [], fee: fee2.total, owner: ownerOf(dPrev2?.managers), loading: lPrev2 || fee2.isLoading },
-    { periodMonth: prev1, locked: allLocked(dPrev1?.managers), managers: dPrev1?.managers || [], fee: fee1.total, owner: ownerOf(dPrev1?.managers), loading: lPrev1 || fee1.isLoading },
+    { periodMonth: prev2, locked: allLocked(dPrev2), managers: dPrev2 || [], fee: fee2.total, owner: ownerOf(dPrev2), loading: lPrev2 || fee2.isLoading },
+    { periodMonth: prev1, locked: allLocked(dPrev1), managers: dPrev1 || [], fee: fee1.total, owner: ownerOf(dPrev1), loading: lPrev1 || fee1.isLoading },
     { periodMonth, locked: monthLocked, managers, fee: fee0.total, owner: ownerOf(managers), loading: isLoading || fee0.isLoading },
   ];
   const pendingStaff = new Set(pendingPayouts.map((p) => p.staffId));
@@ -435,11 +446,12 @@ export default function ManagerSalaryPage() {
             ) : tab === "overview" ? (
               <QueryRegion label="cơ cấu quỹ lương" queries={[prev1Query,prev2Query,fee0,fee1,fee2]} skeleton="cards" rows={3}>
               <SalaryFundOverview
-                periods={fundPeriods} feeBuildings={fee0.rows.length} feeUnpublished={fee0.unpublished}
+                periods={fundPeriods} managers={managers} feeBuildings={fee0.rows.length} feeUnpublished={fee0.unpublished}
                 pending={pendingPayouts} onOpenFund={setFundModal} onOpenPerson={openPerson}
               />
               </QueryRegion>
             ) : tab === "people" ? (
+              <QueryRegion label="sổ quỹ chi lương" queries={[accountsQuery]} skeleton="cards" rows={3}>
               <SalaryIncomePay
                 managers={managers} period={period} selectedId={person} onSelect={setPerson}
                 pending={pendingPayouts} accounts={accounts} canPay={canPay}
@@ -449,6 +461,7 @@ export default function ManagerSalaryPage() {
                 onAssignCommission={isAdmin ? (m, voucherId, expectedVersion) => { setAssignReason(""); setAssignTarget({ voucherId, managerId: m.id, managerName: m.name, expectedVersion: expectedVersion ?? null }); } : undefined}
                 assignBusy={assignCommission.isPending}
               />
+              </QueryRegion>
             ) : (
               <>
                 {ledgerFilter?.who && (
@@ -490,8 +503,10 @@ export default function ManagerSalaryPage() {
           onSave={(p) => onSaveAdjustment(adjDialog.m.id, p)} />}
         {showLock && <LockDialog locked={monthLocked} period={period} onClose={() => setShowLock(false)} onConfirm={() => monthLocked ? onUnlock() : onLock()} />}
         {/* Người đang có phiếu chi chờ duyệt không vào đợt trả hàng loạt — tránh lập trùng. */}
-        {showBulk && <BulkPayoutDialog managers={managers.filter((m) => !pendingStaff.has(m.id))} accounts={accounts} period={period}
-          onClose={() => setShowBulk(false)} onSave={onBulkPayout} />}
+        {showBulk && (<QueryRegion label="sổ quỹ chi lương" queries={[accountsQuery]} skeleton="none">
+          <BulkPayoutDialog managers={managers.filter((m) => !pendingStaff.has(m.id))} accounts={accounts} period={period}
+            onClose={() => setShowBulk(false)} onSave={onBulkPayout} />
+        </QueryRegion>)}
       </div>
     </MainLayout>
   );

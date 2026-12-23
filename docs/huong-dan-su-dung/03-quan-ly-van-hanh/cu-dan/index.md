@@ -132,7 +132,6 @@ Kết quả mong đợi: bạn đọc được snapshot khách DEMO hiện hành
 ## Quy trình liên quan
 
 - [Quy trình khách thuê](/01-bat-dau/quy-trinh-khach-thue/) — vòng đời từ khách tiềm năng đến khi ký hợp đồng.
-- [Khách hẹn](/03-quan-ly-van-hanh/khach-hen/) — theo dõi khách tiềm năng (lead) trước khi thành cư dân.
 - [Hợp đồng](/03-quan-ly-van-hanh/hop-dong/) — gắn cư dân vào hợp đồng và chọn người đại diện.
 - [Hồ sơ CT01](/03-quan-ly-van-hanh/ho-so-ct01/) — lập tờ khai thay đổi thông tin cư trú từ hồ sơ khách.
 - [Phương tiện](/03-quan-ly-van-hanh/phuong-tien/) — quản lý xe của cư dân (biển số, phí gửi xe).

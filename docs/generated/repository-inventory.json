@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2190,
-  "soFileDocBangFs": 560,
-  "tongLoiGoi": 1506,
-  "khongPhanLoaiDuoc": 671,
+  "tongSoFileTest": 2202,
+  "soFileDocBangFs": 562,
+  "tongLoiGoi": 1508,
+  "khongPhanLoaiDuoc": 672,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 63,
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 243,
+      "soFile": 244,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -3119,6 +3119,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "scripts/__tests__/zalo-goi-worker-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "scripts/__tests__/zalo-group-building-sql.test.mjs",
       "soGoi": 1,
       "loai": {
@@ -4227,6 +4235,12 @@
         "ma-nguon": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "worker/__tests__/inbound-ingest-db.test.js",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     }
   ]
 }

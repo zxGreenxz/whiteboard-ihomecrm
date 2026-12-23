@@ -1808,6 +1808,7 @@ function ProfitDistributionDesktop() {
             startDate={startDate}
             endDate={endDate}
             buildingIds={scopeIds}
+            scopeReady={scopeReady}
             monthLabel={monthLabel}
             accrualMode={accrualMode}
             pnlOnly={pnlOnly}

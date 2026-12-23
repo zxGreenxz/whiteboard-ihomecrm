@@ -57,7 +57,6 @@ export const COPILOT_PAGE_CONTRACTS: readonly CopilotPageContract[] = [
   page({ key: "vehicles.list", route: "/vehicles", mode: "read", permission: { module: "vehicles", action: "view" }, dataClass: "internal", batch: "property", safeControlIds: [] }),
 
   // CRM and tenancy read batch. Writes and customer forms stay exempt below.
-  page({ key: "leads.list", route: "/leads", mode: "read", permission: { module: "leads", action: "view" }, dataClass: "pii", batch: "crm", safeControlIds: [] }),
   page({ key: "deposits.list", route: "/deposits", mode: "read", permission: { module: "deposits", action: "view" }, dataClass: "financial", batch: "crm", safeControlIds: [] }),
   page({ key: "contracts.list", route: "/contracts", mode: "read", permission: { module: "contracts", action: "view" }, dataClass: "pii", batch: "crm", safeControlIds: [] }),
   page({ key: "contracts.detail", route: "/contracts/:id", canonicalRoute: "/contracts", mode: "read", permission: { module: "contracts", action: "view" }, dataClass: "pii", batch: "crm", safeControlIds: [] }),
@@ -406,21 +405,6 @@ export const CAPABILITIES: readonly CapabilityDefinition[] = [
     docs: {
       systemDoc: "docs/he-thong/10-tai-san.md",
       userDoc: "docs/huong-dan-su-dung/03-quan-ly-van-hanh/tai-san/index.md",
-      visibility: "public",
-    },
-    e2e: { spec: ".e2e-fleet/specs/capability-route-smoke.spec.ts" },
-    risk: "normal",
-  },
-  {
-    id: "leads",
-    primaryRoute: "/leads",
-    label: "Khách hẹn",
-    release: { enabled: true, runtimeModule: null },
-    permission: { module: "leads", action: "view" },
-    surfaces: { desktopNav: true, mobileLauncher: true, permissionPage: "/leads" },
-    docs: {
-      systemDoc: "docs/he-thong/03-khach-hang-lead-ho-so.md",
-      userDoc: "docs/huong-dan-su-dung/03-quan-ly-van-hanh/khach-hen/index.md",
       visibility: "public",
     },
     e2e: { spec: ".e2e-fleet/specs/capability-route-smoke.spec.ts" },

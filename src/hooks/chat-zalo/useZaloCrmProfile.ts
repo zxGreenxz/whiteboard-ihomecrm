@@ -1,6 +1,6 @@
 import { ZaloActionUnknownError, zaloActionErrorMessage } from '@/lib/zaloActionFeedback';
 import { notifyActionError } from '@/lib/actionFeedback';
-// Hồ sơ CRM LIVE của hội thoại (khách hàng / lead / HĐ / phòng) — thay cho
+// Hồ sơ CRM LIVE của hội thoại (khách hàng / HĐ / phòng) — thay cho
 // snapshot jsonb `profile`. 1 roundtrip qua RPC zalo_get_crm_summary; gắn/tháo
 // thủ công qua zalo_link_conversation / zalo_unlink_conversation (DB chặn
 // gắn chéo công ty).
@@ -11,7 +11,6 @@ import { QK } from '@/hooks/useZaloChat';
 
 export interface ZaloCrmSummary {
   customer?: { id: string; full_name: string; phone: string; avatar_url?: string | null; customer_type?: string | null; status?: string | null };
-  lead?: { id: string; customer_name?: string | null; phone: string; status?: string | null; source?: string | null; budget_min?: number | null; budget_max?: number | null; move_in_date?: string | null; next_follow_up_date?: string | null };
   contract?: { id: string; contract_number?: string | null; status?: string | null; start_date?: string | null; end_date?: string | null; rent_price?: number | null; payment_cycle?: string | null };
   room?: { id: string; code?: string | null; name?: string | null; floor?: number | null; building_name?: string | null };
 }
@@ -36,14 +35,13 @@ export function useZaloCrmSummary(conversationId?: string, linked?: boolean) {
 export function useLinkConversation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { conversationId: string; customerId?: string; leadId?: string }) => {
+    mutationFn: async (v: { conversationId: string; customerId: string }) => {
       const { data, error } = await supabase.rpc('zalo_link_conversation', {
         p_conversation_id: v.conversationId,
         p_customer_id: v.customerId,
-        p_lead_id: v.leadId,
       });
       if (error) throw error;
-      if (!data || data.id !== v.conversationId || (v.customerId ? data.customer_id !== v.customerId : data.lead_id !== v.leadId))
+      if (!data || data.id !== v.conversationId || data.customer_id !== v.customerId)
         throw new ZaloActionUnknownError('gắn hồ sơ CRM', {label:'Mã hội thoại',id:v.conversationId});
       return data;
     },
@@ -77,36 +75,25 @@ export function useUnlinkConversation() {
   });
 }
 
-export type CrmSearchKind = 'all' | 'customer' | 'lead';
-export interface CustomerHit { kind: 'customer' | 'lead'; id: string; full_name: string; phone: string | null }
+export interface CustomerHit { id: string; full_name: string; phone: string | null }
 
-export function useSearchCustomers(term: string, orgId: string | null, kind: CrmSearchKind = 'all') {
+export function useSearchCustomers(term: string, orgId: string | null) {
   const q = term.trim().replace(/[%_*,()"\\]/g, '').trim();
   return useQuery({
-    queryKey: ['zalo', 'customer-search', orgId, q, kind],
-    meta: {label:'hồ sơ CRM theo tên hoặc số điện thoại',errorDisplay:'inline'},
+    queryKey: ['zalo', 'customer-search', orgId, q],
+    meta: {label:'khách hàng theo tên hoặc số điện thoại',errorDisplay:'inline'},
     enabled: !!orgId && term.trim().length >= 2,
     staleTime: 30_000,
     retry: 1,
     queryFn: async (): Promise<CustomerHit[]> => {
       if (q.length < 2) return [];
-      const [customers, leads] = await Promise.all([
-        kind === 'lead' ? null : supabase.from('customers').select('id, full_name, phone')
-          .eq('organization_id', orgId!).is('deleted_at', null)
-          .or(`full_name.ilike.%${q}%,phone.ilike.%${q}%`)
-          .order('updated_at', { ascending: false }).order('id').limit(20),
-        kind === 'customer' ? null : supabase.from('leads').select('id, customer_name, phone')
-          .eq('organization_id', orgId!).is('deleted_at', null)
-          .or(`customer_name.ilike.%${q}%,phone.ilike.%${q}%`)
-          .order('updated_at', { ascending: false }).order('id').limit(20),
-      ]);
-      if (customers?.error) throw customers.error;
-      if (leads?.error) throw leads.error;
-      if ((customers && !customers.data) || (leads && !leads.data)) throw new Error('Chưa tải đủ hồ sơ CRM.');
-      return [
-        ...(customers?.data ?? []).map(row => ({ ...row, kind: 'customer' as const })),
-        ...(leads?.data ?? []).map(row => ({ id: row.id, full_name: row.customer_name, phone: row.phone, kind: 'lead' as const })),
-      ];
+      const { data, error } = await supabase.from('customers').select('id, full_name, phone')
+        .eq('organization_id', orgId!).is('deleted_at', null)
+        .or(`full_name.ilike.%${q}%,phone.ilike.%${q}%`)
+        .order('updated_at', { ascending: false }).order('id').limit(20);
+      if (error) throw error;
+      if (!data) throw new Error('Chưa tải đủ danh sách khách hàng.');
+      return data;
     },
   });
 }

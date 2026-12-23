@@ -999,6 +999,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
             startDate={startDate}
             endDate={endDate}
             buildingIds={scopeIds}
+            scopeReady={scopeReady}
             monthLabel={monthLabel}
             accrualMode={accrualMode}
             pnlOnly={pnlOnly}

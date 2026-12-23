@@ -7,6 +7,7 @@ import RealtimeSyncBanner from '@/components/layout/RealtimeSyncBanner';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useAuth } from '@/hooks/useAuth';
 import { SIDEBAR_EASING, useSidebarState } from './useSidebarState';
+import { useSidebarMenu } from './useSidebarMenu';
 import { LucideIcon } from 'lucide-react';
 
 /** Mốc lg của Tailwind: từ đây sidebar thay header mobile. */
@@ -69,6 +70,7 @@ const MainLayout = ({ children, title, subtitle, icon: Icon, onIconClick, fullBl
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { data: user } = useAuth();
   const sidebar = useSidebarState(user?.id);
+  const sidebarMenu = useSidebarMenu();
   // CHỈ MỘT chuông mỗi trang. Trước đây header mobile (ẩn bằng CSS trên desktop) và
   // sidebar desktop (ẩn bằng CSS trên mobile) đều dựng NotificationBell: gấp đôi
   // observer + DropdownMenu, và mỗi sự kiện realtime render hai lần.
@@ -106,6 +108,7 @@ const MainLayout = ({ children, title, subtitle, icon: Icon, onIconClick, fullBl
             onPointerEnter={sidebar.onPointerEnter}
             onPointerLeave={sidebar.onPointerLeave}
             notificationSlot={desktop ? <NotificationBell /> : undefined}
+            menu={sidebarMenu}
           />
         </div>
 
@@ -115,7 +118,7 @@ const MainLayout = ({ children, title, subtitle, icon: Icon, onIconClick, fullBl
             {/* Radix Dialog đòi title cho screen reader — ẩn khỏi mắt thường. */}
             <SheetTitle className="sr-only">Điều hướng</SheetTitle>
             {/* Chuông đã có sẵn trên thanh header mobile — không lặp lại trong drawer. */}
-            <Sidebar className="border-r-0" />
+            <Sidebar className="border-r-0" menu={sidebarMenu} />
           </SheetContent>
         </Sheet>
 

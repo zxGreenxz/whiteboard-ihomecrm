@@ -2,6 +2,7 @@ import {financialReadNumber,financialReadRows} from '@/lib/financialReadValidati
 import { enrichIncomeExpenseDetails } from "./detailRead";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { readsBetweenBatches } from "@/lib/moneyBatch";
 import { VOUCHER_SOURCES } from "@/lib/voucherSources";
 import { batBuoc } from "@/lib/queryGuard";
 import { monthToStartDate, monthToEndDate } from "@/lib/monthPeriod";
@@ -542,7 +543,7 @@ export const useIncomeExpenses = (
   return useQuery({
     ...incomeExpensesListQuery(filters, pagination, searchQuery),
     meta: options?.inlineErrors ? { errorDisplay: "inline", label: "phiếu thu chi" } : undefined,
-    enabled: options?.enabled ?? true,
+    enabled: (options?.enabled ?? true) && readsBetweenBatches,
     placeholderData: options?.keepPreviousData ? keepPreviousData : undefined,
   });
 };
@@ -716,7 +717,7 @@ export const useIncomeExpenseStats = (
   const businessResultOnly = opts?.businessResultOnly ?? false;
   return useQuery({
     ...incomeExpenseStatsQuery(filters, businessResultOnly),
-    enabled: opts?.enabled ?? true,
+    enabled: (opts?.enabled ?? true) && readsBetweenBatches,
     meta: opts?.inlineErrors ? { errorDisplay: "inline", label: "thống kê thu chi" } : undefined,
     placeholderData: opts?.keepPreviousData ? keepPreviousData : undefined,
   });
@@ -755,7 +756,7 @@ export const useIncomeExpenseBatches = (
 ) => {
   return useQuery({
     meta: options?.inlineErrors ? { errorDisplay: "inline", label: "đợt phiếu thu chi" } : undefined,
-    enabled: options?.enabled ?? true,
+    enabled: (options?.enabled ?? true) && readsBetweenBatches,
     // Giữ trang cũ khi đổi filter/search/trang để bảng không nhảy về skeleton.
     placeholderData: keepPreviousData,
     queryKey: [

@@ -96,11 +96,10 @@ async function fulfillJson(route: Route, value: unknown) {
   });
 }
 
-async function loginAt(page: Page) {
-  const user = credentials('quanly');
-  const email = process.env.FLEET_EMAIL_QUANLY || user.email;
+async function loginAt(page: Page, who: 'quanly' | 'chunha' = 'quanly') {
+  const user = credentials(who);
   await page.goto(`${APP_URL}/login`);
-  await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(email);
+  await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(user.email);
   await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(user.pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 45_000 });
@@ -375,3 +374,41 @@ test('Quản lý xác nhận kế hoạch một lần và mở lại vẫn có d
   expect(count).toBe(1);
   expect(errors).toEqual([]);
 });
+
+// Vai lấy từ máy chủ TEST, không giả: chủ công ty có lối vào màn Cả đội, nhân viên thì không.
+for (const width of [390, 1280]) {
+  test('Chủ công ty mở Việc của quản lý từ Cài đặt trong Hôm nay · ' + width, async ({ page }) => {
+    const consoleErrors = trackConsoleErrors(page);
+    await page.setViewportSize({ width, height: 844 });
+    await loginAt(page, 'chunha');
+    if (width >= 1280) {
+      await expect(page.locator('a[href="/my-day"]').first()).toBeVisible();
+      await expect(page.locator('a[href="/my-day/team"]')).toHaveCount(0);
+    }
+    await page.goto(APP_URL + '/my-day');
+    const settings = page.getByRole('button', { name: 'Cài đặt', exact: true });
+    await expect(settings).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('link', { name: 'Công & KPI →' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await settings.click();
+    const item = page.getByRole('menuitem', { name: /Việc của quản lý/ });
+    await expect(item).toBeInViewport({ ratio: 1 });
+    expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await test.info().attach('Cài đặt ' + width, { body: await page.screenshot(), contentType: 'image/png' });
+    await item.click();
+    await expect(page).toHaveURL(/\/my-day\/team$/);
+    await expect(page.getByRole('heading', { name: 'Cả đội', exact: true })).toBeVisible({ timeout: 30_000 });
+    await test.info().attach('Cả đội ' + width, { body: await page.screenshot(), contentType: 'image/png' });
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Nhân viên không thấy Cài đặt trong Hôm nay · ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await loginAt(page);
+    await page.goto(APP_URL + '/my-day');
+    await expect(page.getByRole('button', { name: 'Xin phép' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Cài đặt', exact: true })).toHaveCount(0);
+    await expect(page.locator('a[href="/my-day/team"]')).toHaveCount(0);
+    await test.info().attach('Nhân viên ' + width, { body: await page.screenshot(), contentType: 'image/png' });
+  });
+}

@@ -156,5 +156,5 @@ Không bấm **Lập hoá đơn & Thanh lý** hay **Trả phòng, quyết toán 
 - [Hoàn / bỏ cọc](/03-quan-ly-van-hanh/hoan-bo-coc/) — theo dõi cọc đã hoàn / đã bỏ.
 - [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/) — báo cáo legacy, khác credit chuẩn.
 - [Trang chi tiết hợp đồng](/03-quan-ly-van-hanh/hop-dong-chi-tiet/) · [Hợp đồng](/03-quan-ly-van-hanh/hop-dong/) — nơi mở thanh lý và tab Chờ quyết toán.
-- [Quy trình: Vòng đời khách thuê](/01-bat-dau/quy-trinh-khach-thue/) — bức tranh lớn từ khách hẹn đến thanh lý.
+- [Quy trình: Vòng đời khách thuê](/01-bat-dau/quy-trinh-khach-thue/) — bức tranh lớn từ đặt cọc đến thanh lý.
 - [Quy trình: Chốt tháng tài chính](/01-bat-dau/quy-trinh-chot-thang/) — chặng sau: doanh thu thanh lý vào lợi nhuận tháng.
