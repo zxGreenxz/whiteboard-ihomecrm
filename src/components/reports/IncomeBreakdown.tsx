@@ -3,6 +3,7 @@
 // Điện / Nước / PDV của một khoản thu theo hoá đơn. Số do server trả (src/lib/invoiceAmountParts.ts) — ở đây
 // chỉ hiển thị, tỷ trọng chỉ chia để vẽ.
 import { ChevronDown } from 'lucide-react';
+import { SkeletonBar } from '@/components/loading/LoadingState';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn, formatVND } from '@/lib/utils';
 import {
@@ -32,15 +33,19 @@ export type CategoryShare = { name: string; amount: number };
  * thẻ nào cũng mở cả hai. Không có hạng mục vẫn giữ dòng tiêu đề để hai cột không lệch.
  * Ô tích lọc (Báo cáo LN, chủ chốt 28/10/2026): chỉ hiện khi nơi dùng truyền `onToggleSelect` (+ `selected`) —
  * Quyết toán vận hành không truyền nên giữ y như cũ. Khối không tự lọc gì, nơi dùng lọc danh sách của nó.
+ * `loading` (Báo cáo LN): số chưa về vẫn vẽ đủ khung, cao bằng lúc có số, để danh sách bên dưới không bị đẩy.
  */
-export function CategoryShareBlock({ cats, total, kind, open, onToggle, testId, className, selected, onToggleSelect }: {
+export function CategoryShareBlock({ cats, total, kind, open, onToggle, testId, className, selected, onToggleSelect, loading = false, loadingRows = 0 }: {
   cats: readonly CategoryShare[]; total: number; kind: Kind; open: boolean; onToggle: () => void; testId?: string;
   className?: string;
   selected?: ReadonlySet<string>;
   onToggleSelect?: (name: string) => void;
+  loading?: boolean;
+  /** Khối đang mở mà chờ số mới: số dòng xám giữ chỗ (= số hạng mục của lần trước). */
+  loadingRows?: number;
 }) {
   const colors = kind === 'INCOME' ? INCOME_COLORS : EXPENSE_COLORS;
-  const shown = cats.filter((c) => c.amount !== 0).sort((a, b) => b.amount - a.amount);
+  const shown = loading ? [] : cats.filter((c) => c.amount !== 0).sort((a, b) => b.amount - a.amount);
   // đang tích ít nhất một mục ⇒ làm mờ đoạn thanh của các mục không tích
   const anySelected = !!onToggleSelect && !!selected && selected.size > 0;
   // thanh vẽ theo tổng các khoản dương: khoản âm (giảm trừ, làm tròn) không có đoạn, và các đoạn dương không
@@ -54,7 +59,7 @@ export function CategoryShareBlock({ cats, total, kind, open, onToggle, testId, 
         <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={listId}
           disabled={shown.length === 0}
           className="-ml-1 inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent">
-          <span className={eyebrow}>Theo hạng mục{shown.length > 0 ? ` (${shown.length})` : ' · không có'}</span>
+          <span className={eyebrow}>Theo hạng mục{shown.length > 0 ? ` (${shown.length})` : loading ? '' : ' · không có'}</span>
           {shown.length > 0 && (
             <ChevronDown className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />
           )}
@@ -65,6 +70,14 @@ export function CategoryShareBlock({ cats, total, kind, open, onToggle, testId, 
         {/* hai dòng có thể cùng tên (server gom theo tên + cờ hạn chế): key kèm thứ tự */}
         {shown.map((c, i) => <div key={`${c.name}-${i}`} className={cn('h-full', colorAt(colors, i), anySelected && !selected?.has(c.name) && 'opacity-30')} style={{ width: `${barPercent(c.amount, barTotal)}%` }} />)}
       </div>
+      {open && loading && loadingRows > 0 && (
+        <div className="ld-appear mt-2.5 flex flex-col gap-1.5" aria-hidden data-testid={testId ? `${testId}-wait-${slug}` : undefined}>
+          {Array.from({ length: loadingRows }, (_, i) => (
+            // cao bằng một dòng hạng mục thật (chữ 12.5px)
+            <div key={i} className="flex h-[18.75px] items-center"><SkeletonBar className="h-3 w-full" /></div>
+          ))}
+        </div>
+      )}
       {open && shown.length > 0 && (
         <ul id={listId} className="mt-2.5 flex flex-col gap-1.5">
           {shown.map((c, i) => {
@@ -122,11 +135,18 @@ export function IncomePartsHeader({ first = 'Phòng' }: { first?: string }) {
   );
 }
 
-/** Bốn ô tiền của một dòng bảng (cột 2–5 của PARTS_GRID); cột không có tiền ⇒ "—". */
-export function IncomePartCells({ parts }: { parts: InvoiceAmountParts }) {
+/** Bốn ô tiền của một dòng bảng (cột 2–5 của PARTS_GRID); cột không có tiền ⇒ "—"; `parts` null ⇒ phần tách chưa về, vạch xám trong ô. */
+export function IncomePartCells({ parts }: { parts: InvoiceAmountParts | null }) {
   return (
     <>
       {INVOICE_PART_COLUMNS.map((c) => {
+        if (!parts) {
+          return (
+            <span key={c.key} data-testid="income-part-wait" className="ld-appear min-w-0" aria-hidden>
+              <SkeletonBar className="ml-auto h-3 w-3/4" />
+            </span>
+          );
+        }
         const v = invoicePartColumnAmount(parts, c.key);
         return (
           <span key={c.key} title={cellTitle(parts, c.key)} data-testid="income-part-cell" data-col={c.key}
@@ -141,12 +161,21 @@ export function IncomePartCells({ parts }: { parts: InvoiceAmountParts }) {
 
 /**
  * Màn hẹp: bốn ô có nhãn xếp thành một hàng dưới dòng "Tổng thu". Cột tiền phòng rộng hơn — nhãn "TIỀN PHÒNG"
- * dài hơn cột chia đều ở khổ 390px (đã đo: tràn sang cột Điện).
+ * dài hơn cột chia đều ở khổ 390px (đã đo: tràn sang cột Điện). `parts` null ⇒ phần tách chưa về: đủ khung và nhãn,
+ * vạch xám ở chỗ số, để thẻ không cao thêm khi số tới.
  */
-export function IncomePartsGrid({ parts }: { parts: InvoiceAmountParts }) {
+export function IncomePartsGrid({ parts }: { parts: InvoiceAmountParts | null }) {
   return (
     <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.875fr)_minmax(0,0.875fr)] gap-1.5 rounded-lg bg-muted/60 px-2 py-1.5 tabular-nums">
       {INVOICE_PART_COLUMNS.map((c) => {
+        if (!parts) {
+          return (
+            <div key={c.key} className="min-w-0" data-testid="income-part-wait">
+              <p className="whitespace-nowrap text-[9.5px] font-bold uppercase tracking-[0.03em] text-muted-foreground">{c.label}</p>
+              <span className="ld-appear flex h-4 items-center" aria-hidden><SkeletonBar className="h-2.5 w-4/5 bg-foreground/10" /></span>
+            </div>
+          );
+        }
         const v = invoicePartColumnAmount(parts, c.key);
         return (
           <div key={c.key} className="min-w-0" title={cellTitle(parts, c.key)} data-testid="income-part-cell" data-col={c.key}>

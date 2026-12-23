@@ -1767,6 +1767,7 @@
     "src/pages/reports/finance/ProfitHubMobile.tsx",
     "src/pages/reports/finance/ProfitHubPage.tsx",
     "src/pages/reports/finance/ProfitHubShell.tsx",
+    "src/pages/reports/finance/__tests__/ProfitDistribution.waiting.test.tsx",
     "src/pages/reports/finance/__tests__/ProfitHubMobile.test.tsx",
     "src/pages/reports/finance/__tests__/ProfitHubPage.test.tsx",
     "src/pages/reports/real-estate/ExpenseRatioReport.tsx",

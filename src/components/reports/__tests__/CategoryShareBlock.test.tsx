@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CategoryShareBlock } from '../IncomeBreakdown';
+import { CategoryShareBlock, IncomePartCells, IncomePartsGrid } from '../IncomeBreakdown';
 
 afterEach(cleanup);
 
@@ -55,5 +55,42 @@ describe('CategoryShareBlock', () => {
         selected={new Set<string>()} onToggleSelect={() => {}} />,
     );
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+
+  it('đang chờ số ⇒ vẫn đủ dòng tiêu đề và thanh, không nói "không có", không lộ số cũ', () => {
+    const { container } = render(
+      <CategoryShareBlock cats={cats} total={37_000_000} kind="INCOME" open={false} onToggle={() => {}} testId="cats" loading loadingRows={3} />,
+    );
+    expect(container.textContent).toBe('Theo hạng mục');
+    expect(screen.getByRole('button').hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByTestId('cats-wait-income')).toBeNull(); // đang thu gọn thì không chừa chỗ danh sách
+  });
+
+  it('đang mở mà chờ số mới ⇒ giữ đúng số dòng của lần trước; lần đầu chưa biết mấy dòng thì không chừa', () => {
+    const khoi = (loadingRows?: number) => (
+      <CategoryShareBlock cats={[]} total={0} kind="INCOME" open onToggle={() => {}} testId="cats" loading loadingRows={loadingRows} />
+    );
+    const { rerender } = render(khoi(3));
+    expect(screen.getByTestId('cats-wait-income').children).toHaveLength(3);
+    rerender(khoi());
+    expect(screen.queryByTestId('cats-wait-income')).toBeNull();
+  });
+
+  it('không có hạng mục mà không phải đang chờ ⇒ vẫn ghi "không có"', () => {
+    const { container } = render(<CategoryShareBlock cats={[]} total={0} kind="INCOME" open onToggle={() => {}} />);
+    expect(container.textContent).toBe('Theo hạng mục · không có');
+  });
+});
+
+describe('Bốn ô tiền khi phần tách chưa về', () => {
+  it('bảng máy tính: đủ bốn ô, không chữ', () => {
+    const { container } = render(<IncomePartCells parts={null} />);
+    expect(screen.getAllByTestId('income-part-wait')).toHaveLength(4);
+    expect(container.textContent).toBe('');
+  });
+
+  it('thẻ điện thoại: đủ bốn nhãn, chưa có số', () => {
+    render(<IncomePartsGrid parts={null} />);
+    expect(screen.getAllByTestId('income-part-wait').map((el) => el.textContent)).toEqual(['Tiền phòng', 'Điện', 'Nước', 'PDV']);
   });
 });

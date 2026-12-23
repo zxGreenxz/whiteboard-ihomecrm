@@ -55,7 +55,7 @@
 /* ---------- Hero (dải xanh đậm) ---------- */
 .ph-hero { background: linear-gradient(135deg, var(--ph-hero-a) 0%, var(--ph-hero-b) 100%); }
 /* Full-bleed: nội dung chạy hết bề ngang vùng main, chỉ chừa padding mép. */
-.ph-hero__inner { width: 100%; padding: 20px 24px 18px; }
+.ph-hero__inner { width: 100%; padding: 20px 24px 18px; container: ph-hero / inline-size; }
 .ph-hero__top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 .ph-brand { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
@@ -174,6 +174,12 @@
 /* Tab báo cáo: phép tính Thu − Chi = LN giữ sát trái, cụm cột 6 tháng ép mép phải. */
 .ph-kpi__div--push { margin-left: auto; }
 .ph-kpi__grow { min-width: 220px; }
+/* Cụm 6 tháng xuống dòng hay không là theo BỀ RỘNG DẢI, không theo độ dài của số: trước đây số tới dài hơn ô xám thì cụm
+   này mới rơi xuống dòng, đẩy cả trang 130px. Ngưỡng theo số dài nhất đã đo: xem mọi toà cần 1.151px (doanh thu hàng
+   tỷ), một toà cần tới 1.122px; dải dưới 1.200px khít thêm 4px mỗi khe để một toà vẫn nằm gọn một dòng ở màn 1440. */
+@container ph-hero (max-width: 1199px) { .ph-kpis:has(> .ph-kpi__grow) { column-gap: 20px; } }
+@container ph-hero (max-width: 1155px) { .ph-kpi__grow--all { flex: 1 0 100%; } }
+@container ph-hero (max-width: 1099px) { .ph-kpi__grow { flex: 1 0 100%; } }
 /* Dải KPI nhiều ô của tab Tổng quan của chủ (18/11/2026): lưới đều thay cho hàng flex tự xuống dòng (sáu ô từng
    rơi thành 4 + 2, nhãn lệch vì ô được căn giữa theo ô cao nhất). Khung đủ rộng ⇒ 6 cột, không ⇒ 3 cột × 2 hàng;
    nhãn mọi ô thẳng hàng ở đầu ô. Vạch ngăn là viền trái của ô (bỏ ở ô đầu mỗi hàng). Đo theo bề rộng khung chứa
@@ -234,6 +240,14 @@
 /* ---------- Chip cảnh báo dưới hero ---------- */
 .ph-chips { display: flex; align-items: center; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
 .ph-chips:empty { display: none; }
+/* Xem mọi toà: chip cảnh báo thường đầy hai dòng (dải hẹp ba dòng) ⇒ giữ sẵn chỗ, chip nằm sát đáy để chip kiểm chứng
+   đứng yên khi các chip khác tới. Dải rộng hoặc một toà thì một dòng, không chừa. */
+@container ph-hero (max-width: 1699px) {
+  .ph-chips:has(> .ph-chip--all) { min-height: 67px; align-content: flex-end; }
+}
+@container ph-hero (max-width: 899px) {
+  .ph-chips:has(> .ph-chip--all) { min-height: 104px; }
+}
 .ph-chip {
   display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 600;
   border-radius: 999px; padding: 5px 11px; border: 1px solid transparent;
@@ -348,6 +362,7 @@ button.ph-chip:hover { filter: brightness(1.12); }
 }
 .ph .ph-panel__act:hover { background: #fde7d6; color: var(--ph-orange-d); }
 .ph-panel__scroll { overflow: auto; max-height: 60vh; }
+.ph-panel__scroll--wait { height: 60vh; overflow: hidden; }
 .ph-panel__foot { padding: 8px 14px; border-top: 1px solid var(--ph-line-3); font-size: 11.5px; color: var(--ph-ink-4); text-align: center; }
 
 .ph-row { display: grid; gap: 10px; padding: 9px 14px; align-items: center; border-top: 1px solid var(--ph-line-3); }

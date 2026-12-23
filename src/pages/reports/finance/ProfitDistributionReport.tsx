@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState, useMemo, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useMemo, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, LayoutGrid, MousePointerClick, Plus, Settings2 } from "lucide-react";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import { ProfitHubSlot } from "@/pages/reports/finance/ProfitHubShell";
@@ -69,7 +69,7 @@ import { BuildingFilterSelect } from "@/components/buildings/BuildingFilterSelec
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
+import { SkeletonBar } from "@/components/loading/LoadingState";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -393,7 +393,7 @@ function ProfitDistributionDesktop() {
   // đầy đủ của toà).
   // B5: bật mặc định cả khi chưa chọn toà (hook tự quét mọi toà theo RLS).
   const vacancyEnabled = voucherType !== "EXPENSE" && roomId === "all";
-  const { data: vacantNotes } = useVacantRoomNotes(scopeIds, endDate, vacancyEnabled && scopeReady, {
+  const { data: vacantNotes, isError: vacantNotesError } = useVacantRoomNotes(scopeIds, endDate, vacancyEnabled && scopeReady, {
     includeEndedContracts: true,
   });
   // Mốc đếm số ngày trống: tháng cũ chốt theo cuối tháng, tháng hiện tại tới hôm nay.
@@ -404,9 +404,15 @@ function ProfitDistributionDesktop() {
   // phiếu chờ duyệt quá 30 ngày. Chỉ ở chế độ phân bổ theo kỳ (theo ngày phiếu thì phiếu tháng lân
   // cận lệch tháng ⇒ dò không tin cậy). Toà vận hành cho chủ nhà không trả tiền nhà ⇒ bỏ khoản đó.
   const checkFees = !loading && accrualMode && voucherType !== "INCOME" && roomId === "all";
-  const { data: feeRates } = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const { data: feeRates, isError: feeRatesError } = useFeeConfigMatrix(undefined, { enabled: checkFees });
   const checkMonth = checkFees ? `${ym}-01` : null;
-  const { data: landlordRows } = useLandlordIhomeProfit(checkMonth, checkMonth);
+  const { data: landlordRows, isError: landlordError } = useLandlordIhomeProfit(checkMonth, checkMonth);
+  // Nguồn phụ còn đang tải (lỗi thì thôi đợi). Chip cảnh báo hiện MỘT lượt khi cả hai đã xong: hiện dần thì chip sau đẩy
+  // chip trước sang dòng khác, và bộ dò chưa biết toà vận hành cho chủ nhà thì báo thiếu tiền nhà oan (điện thoại cũng
+  // chờ như vậy).
+  const notesWaiting = vacancyEnabled && !vacantNotes && !vacantNotesError;
+  const checksWaiting = checkFees && ((!feeRates && !feeRatesError) || (!landlordRows && !landlordError));
+  const chipsWaiting = loading || notesWaiting || checksWaiting;
   const profitChecks = useMemo(
     () =>
       !checkFees || !accrual || !feeRates
@@ -761,12 +767,20 @@ function ProfitDistributionDesktop() {
   );
   // Một lệnh cho cả: tên + còn thiếu, chi tiết "hoá đơn tháng đầu" (kỳ tiền phòng, đã thu/tổng, cọc) và kỳ tiền
   // phòng của hoá đơn KHÔNG đủ ngày (tô xanh lá + ghi chú kỳ).
-  const { data: reportInvoices } = useProfitReportInvoices(
+  const { data: reportInvoices, isError: reportInvoicesError } = useProfitReportInvoices(
     accrualMode ? { organizationId: scopeReady ? selectedOrganizationId : null, month: ym } : { invoiceIds },
   );
   const invoiceTotals = reportInvoices?.totals;
   const firstInvoiceDetails = reportInvoices?.firstDetails;
   const rentPeriods = reportInvoices?.rentPeriods;
+
+  // Danh sách hiện một lượt: ghi chú phòng và hoá đơn của tháng (hỏi song song với số chính) chèn thêm dòng, thêm chữ vào
+  // giữa danh sách khoản thu; bộ dò chèn dòng "chưa có phiếu" vào khoản chi khi lọc một toà. Số ở thẻ và tổng khung
+  // không đợi.
+  const listWaiting: Record<Side, boolean> = {
+    income: loading || notesWaiting || (accrualMode && !reportInvoices && !reportInvoicesError),
+    expense: loading || (buildingIds.length === 1 && checksWaiting),
+  };
 
   // Tách tiền phòng / điện / nước / PDV của khoản thu theo hoá đơn (chủ chốt 25/10/2026 — như Quyết toán vận
   // hành; server chia và xét phiếu nào được tách). Không gửi: dòng thanh lý / bỏ cọc (nhóm riêng), dòng gồm khoản
@@ -786,9 +800,16 @@ function ProfitDistributionDesktop() {
     isPlaceholderData: partsPlaceholder,
     isFetching: partsFetching,
   } = useInvoiceAmountParts(partsRequests, !loading);
-  // Bảng cột Tiền phòng · Điện · Nước · PDV chỉ khi có dòng đã tách — chưa tách được (đang tải, lỗi, server cũ)
-  // thì giữ danh sách cũ, không hiện cột trống.
-  const incomeTable = (incomeParts?.size ?? 0) > 0;
+  // Phần tách về SAU số chính: trong lúc chờ, dòng đã gửi đi tách vẽ sẵn đúng hình bảng cột với vạch xám trong bốn
+  // ô, để dòng không đổi chiều cao khi số tới. `placeholder` = phần tách của tháng/toà trước (hook giữ tạm).
+  const partsWaiting = !loading && partsRequests.length > 0 && !partsError && (!incomeParts || partsPlaceholder);
+  const waitingPartKeys = useMemo(
+    () => new Set(partsWaiting ? partsRequests.map((r) => r.key) : []),
+    [partsWaiting, partsRequests]
+  );
+  // Bảng cột Tiền phòng · Điện · Nước · PDV khi có dòng đã tách hoặc đang chờ tách — không tách được (lỗi, server
+  // cũ) thì giữ danh sách cũ, không hiện cột trống.
+  const incomeTable = partsWaiting || (incomeParts?.size ?? 0) > 0;
 
   // "Theo hạng mục" của hai cột (dòng đang hiện, bỏ dòng ghi chú). Khoản thu đã tách ⇒ cộng theo cột hoá đơn
   // (tên trùng hạng mục của quyết toán vận hành); còn lại theo hạng mục của dòng. Chỉ để hiển thị tỷ trọng.
@@ -802,6 +823,14 @@ function ProfitDistributionDesktop() {
   );
   // mở / đóng "Theo hạng mục" ở hai cột cùng lúc (mặc định thu gọn — như quyết toán vận hành)
   const [catsOpen, setCatsOpen] = useState(false);
+  // khối đang mở mà đổi tháng/toà: giữ chỗ bằng số hạng mục vừa hiện
+  const lastCatRows = useRef<Record<Side, number>>({ income: 0, expense: 0 });
+  useEffect(() => {
+    if (loading) return;
+    const rowsOf = (cats: { amount: number }[]) => cats.filter((c) => c.amount !== 0).length;
+    if (!partsWaiting) lastCatRows.current.income = rowsOf(incomeCats);
+    lastCatRows.current.expense = rowsOf(expenseCats);
+  }, [loading, partsWaiting, incomeCats, expenseCats]);
 
   // Ô tìm + ô tích "Theo hạng mục" của từng khung (chủ chốt 28/10/2026) — CHỈ lọc danh sách đang xem: tổng thẻ,
   // tổng khung, tỷ trọng và số đưa vào thanh kiểm chứng vẫn tính trên toàn bộ dòng. Không lưu qua F5; đổi tháng/toà
@@ -968,13 +997,14 @@ function ProfitDistributionDesktop() {
   // Mặc định ẩn/hiện cột: ẩn cột mà MỌI dòng (gộp cả 2 bên để 2 bảng đồng cột)
   // có cùng giá trị — tức cột đã bị bộ lọc ghim (tháng/toà/phòng/kỳ…).
   const autoVisible = useMemo(() => {
-    const all = [...incomeRows, ...expenseRows];
+    // ghi chú phòng về trước số chính ⇒ đang tải thì chưa đủ dòng để biết cột nào thừa, cứ để bố cục đầy đủ
+    const all = loading ? [] : [...incomeRows, ...expenseRows];
     const m = {} as Record<ColKey, boolean>;
     for (const c of TOGGLE_COLUMNS) m[c.key] = !allSame(all, COL_VALUE[c.key]);
     // Lọc theo 1 toà cụ thể (kèm kỳ tháng cố định) → ẩn cột "Kỳ" mặc định cho gọn.
     if (buildingIds.length > 0) m.ky = false;
     return m;
-  }, [incomeRows, expenseRows, buildingIds]);
+  }, [loading, incomeRows, expenseRows, buildingIds]);
 
   const visible = (k: ColKey) => colOverrides[k] ?? autoVisible[k];
   const toggleCol = (k: ColKey) =>
@@ -1004,7 +1034,7 @@ function ProfitDistributionDesktop() {
   // fa_monthly_pnl (aggregate server, không dính cap 1000) cùng MỘT cơ sở: phiếu đã
   // duyệt, chỉ KQKD. Trước đây cột tháng đang xem lấy số của trang (gồm chờ duyệt,
   // có thể gồm ngoài-KQKD) nên so với 5 cột trước là so hai cơ sở khác nhau.
-  const { data: faMonths = [] } = useFaMonthlyPnl(
+  const { data: faMonths = [], isPending: faPending, isPlaceholderData: faPlaceholder } = useFaMonthlyPnl(
     !loading ? format(startOfMonth(addMonths(monthDate, -5)), "yyyy-MM-dd") : undefined,
     endDate,
     buildingFilter,
@@ -1030,6 +1060,8 @@ function ProfitDistributionDesktop() {
   // % so tháng trước: cùng cơ sở với cột (đã duyệt, chỉ KQKD) — không lấy số lớn (gồm chờ duyệt)
   const momPct =
     prevMonthProfit !== 0 ? ((curMonthApproved - prevMonthProfit) / Math.abs(prevMonthProfit)) * 100 : null;
+  // số 6 tháng của tháng đang xem chưa về (đổi tháng thì hook còn giữ số cũ, thiếu tháng mới ⇒ % sai)
+  const momWaiting = loading || faPending || faPlaceholder;
   // Thẻ Lợi nhuận chỉ có nghĩa khi xem cả thu lẫn chi
   const profitApplies = voucherType === "all";
   const pendingBuildingIds = useMemo(() => pendingBuildingIdsOf(accrual?.rows), [accrual]);
@@ -1039,6 +1071,10 @@ function ProfitDistributionDesktop() {
     sameBasis: accrualMode && pnlOnly,
     pendingBuildingIds,
   });
+  // Dòng "Của iHome" và dòng % về sau số chính ⇒ giữ sẵn chỗ để thẻ không cao thêm. Xem mọi toà thì có toà vận hành
+  // cho chủ nhà nên dòng iHome gần như luôn có; lọc một toà thì đa số không có, không chừa chỗ trống.
+  const allBuildingsView = buildingIds.length !== 1;
+  const ihomeWaiting = profitApplies && allBuildingsView && roomId === "all" && (loading || ihomeLine.kind === "loading");
   const prevMonthLabel = format(addMonths(monthDate, -1), "MM/yyyy");
   const sparkMax = Math.max(1, ...profitSeries.map((p) => Math.abs(p.value)));
 
@@ -1079,7 +1115,7 @@ function ProfitDistributionDesktop() {
   // xuống đây). Cột đã nằm ở ô mã bên trái thì không lặp lại.
   // Xem nhiều toà: ô phòng cột Thu ghi thêm toà (vd "L04 / 1392QT") ⇒ dòng phụ không lặp tên toà; lọc một toà
   // thì đã biết toà, không ghi ở đâu cả (chủ nhắn 26/10/2026).
-  const buildingInTag = buildingIds.length !== 1;
+  const buildingInTag = allBuildingsView;
   const subParts = (r: DisplayRow, side: "income" | "expense", hasTag: boolean): string[] => {
     const out: string[] = [];
     if (visible("thang")) out.push(r.monthLabel);
@@ -1105,7 +1141,9 @@ function ProfitDistributionDesktop() {
     const tagBld = side === "income" && hasTag && buildingInTag;
     const tagCol = tagBld ? "60px" : "44px";
     // Khoản thu theo hoá đơn: bảng Tiền phòng · Điện · Nước · PDV · Tổng (như Quyết toán vận hành)
-    const table = side === "income" && incomeTable;
+    // (đang tải cũng vẽ hình bảng: gần như tháng nào cũng có hoá đơn, số tới là điền vào đúng cột)
+    const waiting = listWaiting[side];
+    const table = side === "income" && (waiting || incomeTable);
     const gridStyle = table
       ? {
           gridTemplateColumns: `${hasTag ? `${tagCol} ` : ""}repeat(4, minmax(0, 1fr)) minmax(92px, auto)`,
@@ -1125,23 +1163,30 @@ function ProfitDistributionDesktop() {
       <div className={`ph-panel ph-panel--${side}`}>
         <div className="ph-panel__head">
           <div className="ph-panel__name">{title}</div>
-          <div className="ph-panel__count" data-testid={`profit-count-${side}`}>
-            {view.active ? `${view.count}/${realCount}` : realCount} khoản
-          </div>
+          {/* đang tải: vạch xám, không hiện "0 khoản" / "0 ₫" như số thật */}
+          {loading ? <span className="ld-appear"><SkeletonBar className="h-5 w-[68px] rounded-full" /></span> : (
+            <div className="ph-panel__count" data-testid={`profit-count-${side}`}>
+              {view.active ? `${view.count}/${realCount}` : realCount} khoản
+            </div>
+          )}
           <ProfitRowSearchInput side={side} value={rowSearch[side]}
             onChange={(value) => setRowSearch((p) => ({ ...p, [side]: value }))}
             className="max-w-[210px] flex-1" />
           {headerAction}
-          {!hideTotals && <div className="ph-panel__total">{formatCurrency(total)}</div>}
+          {!hideTotals && (
+            <div className="ph-panel__total">
+              {loading ? <span className="ld-appear block"><SkeletonBar className="h-4 w-28" /></span> : formatCurrency(total)}
+            </div>
+          )}
         </div>
 
-        {!loading && (
-          <CategoryShareBlock cats={cats} total={side === "income" ? shownIncomeSum : shownExpenseSum}
-            kind={side === "income" ? "INCOME" : "EXPENSE"} open={catsOpen}
-            onToggle={() => setCatsOpen((v) => !v)} testId="profit-categories"
-            selected={picked}
-            onToggleSelect={(name) => setCatPick((p) => ({ ...p, [side]: toggleCategorySelection(p[side], name) }))} />
-        )}
+        <CategoryShareBlock cats={cats} total={side === "income" ? shownIncomeSum : shownExpenseSum}
+          kind={side === "income" ? "INCOME" : "EXPENSE"} open={catsOpen}
+          onToggle={() => setCatsOpen((v) => !v)} testId="profit-categories"
+          selected={picked}
+          onToggleSelect={(name) => setCatPick((p) => ({ ...p, [side]: toggleCategorySelection(p[side], name) }))}
+          // khoản thu: chờ cả phần tách, kẻo hạng mục hiện kiểu gộp rồi đổi sang tiền phòng / điện / nước
+          loading={loading || (side === "income" && partsWaiting)} loadingRows={lastCatRows.current[side]} />
         {!loading && view.active && (
           <ProfitFilterBar side={side} categories={[...picked]} search={rowSearch[side].trim()}
             shown={view.count} total={realCount}
@@ -1174,15 +1219,21 @@ function ProfitDistributionDesktop() {
           )}
         </div>
 
-        <div className="ph-panel__scroll">
-          {loading ? (
-            Array.from({ length: 5 }).map((_, i) => (
-              <div className="ph-row" style={gridStyle} key={i}>
-                {hasTag && <Skeleton className="h-8 w-10 rounded-lg" />}
-                <Skeleton className="h-6 w-full" />
-                <Skeleton className="h-6 w-24" />
+        {/* đang tải: khung cao sẵn bằng mức tối đa của danh sách, sáu dòng xám hiện sau 0,3 giây */}
+        <div className={`ph-panel__scroll${waiting ? " ph-panel__scroll--wait" : ""}`}>
+          {waiting ? (
+            <div role="status">
+              <span className="sr-only">Đang tải {title.toLowerCase()}…</span>
+              <div className="ld-appear" aria-hidden>
+                {Array.from({ length: 6 }, (_, i) => (
+                  <div className={`ph-row${table ? " ph-row--parts" : ""}`} style={gridStyle} key={i} data-testid={`profit-wait-row-${side}`}>
+                    {hasTag && <SkeletonBar className={tagBld ? "h-[34px] w-14" : "h-8 w-10"} />}
+                    {table ? <IncomePartCells parts={null} /> : <SkeletonBar className="w-3/5" />}
+                    <SkeletonBar className="ml-auto w-20" />
+                  </div>
+                ))}
               </div>
-            ))
+            </div>
           ) : data.length === 0 ? (
             <div className="ph-empty">Không có khoản nào</div>
           ) : rows.length === 0 ? (
@@ -1226,9 +1277,11 @@ function ProfitDistributionDesktop() {
               const detailBlock = fd || (!fd && rp);
               const sub = subParts(r, side, hasTag);
               const parts = table ? incomeParts?.get(r.key) : undefined;
+              // phần tách của dòng này chưa về: vẽ như dòng đã tách, bốn ô là vạch xám
+              const split = !!parts || (table && waitingPartKeys.has(r.key));
               // dòng đã tách: bỏ dòng mô tả "TIỀN PHÒNG - 10/2026 · … · Thu tiền hoá đơn", chỉ giữ ở hoá đơn tháng
               // đầu (chủ nhắn 26/10/2026) — mô tả vẫn có khi rê chuột
-              const showMain = !parts || !!fd;
+              const showMain = !split || !!fd;
               // giảm trừ / nợ cũ: ngay dưới tổng tiền, chỉ số gọn (chủ nhắn 26/10/2026)
               const adjust = parts ? invoiceAdjustmentsText(parts) : "";
               const invTitle = displayDescription(r, side) + (r.roomName ? ` — ${r.roomName}` : "");
@@ -1243,11 +1296,11 @@ function ProfitDistributionDesktop() {
                 <div
                   key={r.key}
                   style={gridStyle}
-                  className={`ph-row${detailBlock && !parts ? " ph-row--tall" : ""}${
+                  className={`ph-row${detailBlock && !split ? " ph-row--tall" : ""}${
                     rowClickable ? " ph-row--click" : ""
-                  }${parts ? " ph-row--parts" : ""}${state ? ` ${state}` : ""}`}
+                  }${split ? " ph-row--parts" : ""}${state ? ` ${state}` : ""}`}
                   data-testid={side === "income" ? "profit-income-row" : "profit-expense-row"}
-                  data-layout={table ? (parts ? "table" : "table-other") : undefined}
+                  data-layout={table ? (split ? "table" : "table-other") : undefined}
                   onClick={onRowClick}
                   // dòng hoá đơn / khoản chi bấm được bằng bàn phím (đã bỏ nút tên hoá đơn)
                   role={pressable ? "button" : undefined}
@@ -1295,10 +1348,10 @@ function ProfitDistributionDesktop() {
                       </div>
                     ))}
 
-                  {parts && <IncomePartCells parts={parts} />}
+                  {split && <IncomePartCells parts={parts ?? null} />}
                   {/* có phần tách: chỉ HĐ tháng đầu còn mô tả + chi tiết, xuống dòng dưới các cột */}
-                  {showMain && <div className={`ph-row__main${parts ? " ph-row__main--below" : ""}`}
-                    style={parts ? { ...spanBelow, gridRow: 2 } : table ? spanCells : undefined}>
+                  {showMain && <div className={`ph-row__main${split ? " ph-row__main--below" : ""}`}
+                    style={split ? { ...spanBelow, gridRow: 2 } : table ? spanCells : undefined}>
                     <div className="ph-row__desc">
                       {displayDescription(r, side)}
                       {fd && <span className="ph-inline ph-inline--first">HĐ tháng đầu</span>}
@@ -1392,7 +1445,7 @@ function ProfitDistributionDesktop() {
           )}
         </div>
 
-        {rows.length > 8 && (
+        {waiting ? <div className="ph-panel__foot" aria-hidden>&nbsp;</div> : rows.length > 8 && (
           <div className="ph-panel__foot">{rows.length} dòng — cuộn để xem thêm</div>
         )}
       </div>
@@ -1413,11 +1466,9 @@ function ProfitDistributionDesktop() {
             <div className="ph-kpi__value ph-kpi__value--mint">
               {loading ? <span className="ph-kpi__skel animate-pulse" aria-hidden /> : formatCurrency(displayIncome)}
             </div>
-            {!loading && (
-              <div className="ph-kpi__sub">
-                {incomeCount} khoản thu{buildingCount > 0 ? ` · ${buildingCount} tòa nhà` : ""}
-              </div>
-            )}
+            <div className="ph-kpi__sub">
+              {loading ? <>&nbsp;</> : <>{incomeCount} khoản thu{buildingCount > 0 ? ` · ${buildingCount} tòa nhà` : ""}</>}
+            </div>
           </div>
           <div className="ph-op">−</div>
           <div className="ph-kpi">
@@ -1425,25 +1476,28 @@ function ProfitDistributionDesktop() {
             <div className="ph-kpi__value ph-kpi__value--peach">
               {loading ? <span className="ph-kpi__skel animate-pulse" aria-hidden /> : formatCurrency(displayExpense)}
             </div>
-            {!loading && (
-              <div className="ph-kpi__sub">
-                {expenseCount} khoản chi{displayIncome > 0 ? ` · ${expenseRatio}% doanh thu` : ""}
-              </div>
-            )}
+            <div className="ph-kpi__sub">
+              {loading ? <>&nbsp;</> : <>{expenseCount} khoản chi{displayIncome > 0 ? ` · ${expenseRatio}% doanh thu` : ""}</>}
+            </div>
           </div>
           <div className="ph-op">=</div>
           <div className="ph-kpi">
             <div className="ph-kpi__label">Lợi nhuận</div>
             {loading ? (
-              <div className="ph-kpi__value ph-kpi__value--lg">
-                <span className="ph-kpi__skel ph-kpi__skel--lg animate-pulse" aria-hidden />
-              </div>
+              <>
+                <div className="ph-kpi__value ph-kpi__value--lg">
+                  <span className="ph-kpi__skel ph-kpi__skel--lg animate-pulse" aria-hidden />
+                </div>
+                {ihomeWaiting && <div className="ph-kpi__ihome" aria-hidden>&nbsp;</div>}
+                <div className="ph-kpi__sub" aria-hidden>&nbsp;</div>
+              </>
             ) : profitApplies ? (
               <>
                 <div className="ph-kpi__row">
                   <div className="ph-kpi__value ph-kpi__value--lg">{formatCurrency(displayDiff)}</div>
                   {displayIncome > 0 && <div className="ph-pill-mint">Biên {marginPct}%</div>}
                 </div>
+                {ihomeWaiting && <div className="ph-kpi__ihome" aria-hidden>&nbsp;</div>}
                 {ihomeLine.kind === "ready" && (
                   <div className="ph-kpi__ihome" data-testid="ihome-profit" title={ihomeLineTitle(ihomeLine)}>
                     Của iHome: <b>{formatCurrency(ihomeLine.profit)}</b>
@@ -1460,7 +1514,7 @@ function ProfitDistributionDesktop() {
                     Chưa tính được lợi nhuận của iHome — thử lại
                   </button>
                 )}
-                {momPct !== null && (
+                {momWaiting ? <div className="ph-kpi__sub" aria-hidden>&nbsp;</div> : momPct !== null && (
                   <div
                     className={`ph-kpi__sub ${momPct >= 0 ? "ph-kpi__sub--mint" : "ph-kpi__sub--peach"}`}
                     title="So phần đã duyệt, chỉ khoản tính KQKD — cùng cơ sở với cột 6 tháng"
@@ -1478,7 +1532,7 @@ function ProfitDistributionDesktop() {
             )}
           </div>
           <div className="ph-kpi__div ph-kpi__div--push" />
-          <div className="ph-kpi ph-kpi__grow">
+          <div className={`ph-kpi ph-kpi__grow${allBuildingsView ? " ph-kpi__grow--all" : ""}`}>
             <div className="ph-kpi__label">Lợi nhuận 6 tháng gần nhất</div>
             <div className="ph-spark__bars">
               {profitSeries.map((p, i) => (
@@ -1512,6 +1566,7 @@ function ProfitDistributionDesktop() {
       <ProfitHubSlot name="chips">
         {/* Bộ dò chung (mọi toà trong phạm vi): chi cố định thiếu / có thể trùng, chờ duyệt quá 30
             ngày, phòng chưa có hoá đơn / có hoá đơn chưa thu, HĐ kết thúc chưa thanh lý, phòng trống. */}
+        {!chipsWaiting && <>
         <ProfitReportChecks
           checks={profitChecks}
           roomSummary={roomSummary}
@@ -1528,9 +1583,10 @@ function ProfitDistributionDesktop() {
             {pendingInfo.count} phiếu chờ duyệt · {toMillions(pendingInfo.income + pendingInfo.expense, 1)}tr
           </span>
         )}
+        </>}
         <button
           type="button"
-          className={`ph-chip ph-chip--push ${
+          className={`ph-chip ph-chip--push${allBuildingsView ? " ph-chip--all" : ""} ${
             verifyState === "OK"
               ? "ph-chip--ok"
               : verifyState === "ERROR" || verifyState === "UNAVAILABLE"
@@ -1760,9 +1816,14 @@ function ProfitDistributionDesktop() {
         </div>
 
         {/* Sổ 2 cột: Thu | Chi */}
-        <ProfitCommissionChecks key={`${selectedOrganizationId}:${ym}:${scopeIds.join(',')}:${roomId}`}
-          organizationId={selectedOrganizationId} buildingIds={scopeIds} month={ym}
-          roomId={roomId === 'all' ? null : roomId} enabled={scopeReady} hold={loading} />
+        {scopeReady ? (
+          <ProfitCommissionChecks key={`${selectedOrganizationId}:${ym}:${scopeIds.join(',')}:${roomId}`}
+            organizationId={selectedOrganizationId} buildingIds={scopeIds} month={ym}
+            roomId={roomId === 'all' ? null : roomId} enabled={scopeReady} hold={loading} />
+        ) : (
+          // chưa có danh sách toà nên khối chưa dựng được: giữ chỗ đúng bằng dòng tiêu đề của nó
+          <div className="min-h-[46px] rounded-xl border bg-background" aria-hidden />
+        )}
 
         <div className={showThu && showChi ? "ph-grid-2" : undefined}>
           {showThu && renderPanel("income", "Khoản thu", displayIncome, shownIncomeRows, incomeView)}
