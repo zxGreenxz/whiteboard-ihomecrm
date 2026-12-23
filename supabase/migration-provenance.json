@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-23T01:47:25.166Z",
+  "generatedAt": "2026-12-23T02:47:57.972Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1088,
-    "unknown": 91,
-    "catalog-proven": 210,
+    "unknown": 92,
+    "catalog-proven": 214,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -16031,6 +16031,63 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-23T01:30:28.454Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223024715_tuyen_va_quyen_nhanh_hon.sql",
+      "version": "20261223024715",
+      "name": "tuyen_va_quyen_nhanh_hon",
+      "scheme": "timestamp14",
+      "sha256": "faf5b7aa09c52c7addb82cd635b318160232fdec7b8d0282e5a91863fa903fad",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:public.v5_route_candidates",
+        "catalog:function:public.ie_form_rooms"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223024727_zalo_hoi_quyen_theo_nick.sql",
+      "version": "20261223024727",
+      "name": "zalo_hoi_quyen_theo_nick",
+      "scheme": "timestamp14",
+      "sha256": "c0ccf9f1f421c4fcbe5d940ec1d54c65f3509904a20ff1dfbb75a29ecfda4c66",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.work_ai_blocked_account_ids_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223024731_phong_trong_tinh_mot_luot.sql",
+      "version": "20261223024731",
+      "name": "phong_trong_tinh_mot_luot",
+      "scheme": "timestamp14",
+      "sha256": "28f99bf5913cd014c2deeb146a5712d21b7eea78b157e663cc7c0f4f8fd2e619",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:public.get_sale_room_inventory_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223024736_quyen_cua_toi_noi_mot_luot.sql",
+      "version": "20261223024736",
+      "name": "quyen_cua_toi_noi_mot_luot",
+      "scheme": "timestamp14",
+      "sha256": "80dbb13ff4dd5d669a166c6d17383fcdc036e4a1174b15bf549685479220d0d2",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.all_scoped_keys_v3"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223024740_dong_tien_doc_mot_luot.sql",
+      "version": "20261223024740",
+      "name": "dong_tien_doc_mot_luot",
+      "scheme": "timestamp14",
+      "sha256": "5e05624e01d469e11ae32929e54b7715f6fba696efc6b04779e5c3ab3969ad95",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:app_private.cash_flow_external_voucher_rows_v1"
       ]
     },
     {
