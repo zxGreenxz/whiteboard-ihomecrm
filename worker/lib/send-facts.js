@@ -11,7 +11,8 @@
 //
 // Danh sách phòng do một hàm riêng dựng và có thể tự báo lỗi (trang Sale hỏng, quá hạn câu lệnh). Khi đó
 // chỉ mục `rooms` là null, các mục khác vẫn đọc được, để tin bị từ chối hoặc hết hạn đúng lý do thay vì
-// chờ mãi rồi chiếm chỗ của tin người gõ.
+// chờ mãi rồi chiếm chỗ của tin người gõ. `rooms` null làm tin phòng hỏng hẳn, mà mọi mục lại chung một hạn
+// câu lệnh (8 giây), nên lần đọc gộp lỗi chưa đủ để kết luận: hỏi riêng danh sách phòng thêm một lệnh.
 //
 // Đóng khi lỗi: không đọc được, hoặc câu trả lời thiếu một mục đã hỏi, thì cả lần đọc là
 // lỗi ({ error }), không phép kiểm nào được hiểu «thiếu dòng» thành «đạt».
@@ -32,10 +33,12 @@ const SQLSTATE = /^[0-9A-Z]{5}$/;
 export async function readSendFacts(job, need, db = sb) {
   const facts = await readOnce(job, need, db);
   if (!facts.sqlFailed || !need.rooms) return facts;
-  const rest = { ...need };
-  delete rest.rooms;
+  const { rooms, ...rest } = need;
   const others = await readOnce(job, rest, db);
-  return others.error ? others : { ...others, rooms: null };
+  if (others.error) return others;
+  const alone = await readOnce(job, { rooms }, db);
+  if (alone.error && !alone.sqlFailed) return alone;
+  return { ...others, rooms: alone.rooms ?? null };
 }
 
 async function readOnce(job, need, db) {

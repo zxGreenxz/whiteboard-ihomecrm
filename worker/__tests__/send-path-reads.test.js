@@ -102,7 +102,24 @@ describe('chưa đọc được thì chờ, không đoán', () => {
     const job = await load(jobId);
     await processOne(job);
     expect(await outcome(jobId)).toBe('không gọi Zalo | failed | AUTOMATION_UNVERIFIED: chưa kiểm được nội dung phòng hiện tại | failed');
-    expect(world.requests.filter(name => name === READ)).toHaveLength(2);
+    expect(world.requests.filter(name => name === READ)).toHaveLength(3);
+  });
+  // Mọi mục chung một hạn câu lệnh: database khựng một nhịp không được làm hỏng hẳn tin phòng.
+  it.each([
+    ['tin chữ của phòng', 1], ['album của phòng', 1], ['gửi một lần', 1], ['báo Lock', 1],
+    ['tin chữ của phòng', 2], ['album của phòng', 2], ['gửi một lần', 2], ['báo Lock', 2],
+  ])('%s: lần đọc gộp thứ %i quá hạn câu lệnh một lần ⇒ hỏi lại từng phần, tin vẫn đi đúng một lần', async (kind, nth) => {
+    await reset();
+    const jobId = await KINDS[kind]();
+    const job = await load(jobId);
+    const real = world.sb.rpc.bind(world.sb);
+    let reads = 0;
+    const rpc = vi.spyOn(world.sb, 'rpc').mockImplementation((name, args) => (name === 'zalo_worker_send_facts_v1' && ++reads === nth
+      ? Promise.resolve({ data: null, error: { message: 'canceling statement due to statement timeout', code: '57014' }, status: 500 }) : real(name, args)));
+    try { await processOne(job); } finally { rpc.mockRestore(); }
+    expect(await outcome(jobId)).toMatch(/^sendMessage[^|]* \| sent \| sent$/);
+    expect(world.calls).toHaveLength(1);
+    expect(reads).toBe(4);
   });
   it('chỉ lỗi của chính database mới được coi là danh sách phòng hỏng; lỗi cổng mạng là lỗi đọc', async () => {
     const { readSendFacts } = await import('../lib/send-facts.js');
@@ -112,9 +129,11 @@ describe('chưa đọc được thì chờ, không đoán', () => {
       return [await readSendFacts({ organization_id: ORG }, { account: ACC, rooms: 'always' }, { rpc }), rpc.mock.calls.map(([, args]) => Object.keys(args.p_need))];
     };
     const timedOut = { data: null, error: { message: 'canceling statement due to statement timeout', code: '57014' }, status: 500 };
-    expect(await ask(timedOut, { data: { account: null }, error: null, status: 200 }))
-      .toEqual([{ account: null, rooms: null }, [['account', 'rooms'], ['account']]]);
-    expect(await ask(timedOut, timedOut)).toEqual([expect.objectContaining({ error: expect.any(String) }), [['account', 'rooms'], ['account']]]);
+    const others = { data: { account: null }, error: null, status: 200 }, asked = [['account', 'rooms'], ['account'], ['rooms']];
+    expect(await ask(timedOut, others, { data: { rooms: { pages: 1 } }, error: null, status: 200 })).toEqual([{ account: null, rooms: { pages: 1 } }, asked]);
+    expect(await ask(timedOut, others, timedOut)).toEqual([{ account: null, rooms: null }, asked]);
+    expect(await ask(timedOut, others, { data: null, error: { message: 'x' }, status: 504 })).toEqual([expect.objectContaining({ error: 'x' }), asked]);
+    expect(await ask(timedOut, timedOut)).toEqual([expect.objectContaining({ error: expect.any(String) }), asked.slice(0, 2)]);
     for (const [status, code] of [[504, undefined], [429, undefined], [404, 'PGRST202']]) {
       expect(await ask({ data: null, error: { message: 'x', code }, status })).toEqual([expect.objectContaining({ error: 'x' }), [['account', 'rooms']]]);
     }
