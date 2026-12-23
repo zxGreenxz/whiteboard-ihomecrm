@@ -5,12 +5,12 @@ const state = vi.hoisted(() => ({ messages: [] }));
 vi.mock('../lib/ctx.js', () => ({
   log: () => {}, orgOf: () => 'org', sessions: new Map(), chunk: rows => [rows],
   // Bản giả của zalo_worker_ingest_message_v1; hàm SQL thật được kiểm ở inbound-ingest-db.test.js.
-  sb: { rpc: async (name, { p_message: row }) => {
+  sb: { rpc: (name, { p_message: row }) => ({ abortSignal: async () => {
     if (name !== 'zalo_worker_ingest_message_v1') throw new Error(name);
     const fresh = !state.messages.some(message => message.zalo_msg_id === row.zalo_msg_id);
     if (fresh) state.messages.push({ id: `echo-${row.zalo_msg_id}`, ...row, status: row.direction === 'out' ? 'sent' : 'delivered' });
     return { data: { conversation: { id: 'conv', unread_count: 0 }, conversation_created: false, message_new: fresh }, error: null };
-  }, from: table => { throw new Error(`handleInbound không được gọi thẳng bảng ${table}`); } },
+  } }), from: table => { throw new Error(`handleInbound không được gọi thẳng bảng ${table}`); } },
 }));
 vi.mock('../lib/auto-reply.js', () => ({ xuLyTinDen: vi.fn() }));
 import { handleInbound, rawSubset } from '../lib/inbound.js';

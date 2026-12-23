@@ -37,6 +37,7 @@ import { startNativeBridge } from './lib/hermes-native-bridge.js';
 import { createShutdownPolicy } from './lib/shutdown-policy.js';
 import { pollHistory } from './lib/phone-runner.js';
 import { createWorkFlags, startWakeChannel } from './lib/wake-channel.js';
+import { inboundHold } from './lib/inbound-hold.js';
 
 // ── Fail-closed từ boot: thiếu credential/khoá là DỪNG, không chạy nửa vời ──
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
@@ -231,13 +232,14 @@ async function main() {
 // Graceful shutdown (bài học WEB2 §13.22): đóng listener + nhả lease TRƯỚC khi
 // thoát, để instance mới không phải "đấu" phiên với xác chết (kick 3000/3003).
 // Hàm này chỉ DỌN; thoát lúc nào, mã nào do shutdownPolicy quyết (gọi đúng một lần).
-async function shutdown({ armDeadline }) {
+async function shutdown({ reason, armDeadline }) {
   shuttingDown = true;
   log('shutting down…');
   clearInterval(tickTimer);
   clearInterval(watchdogTimer);
   clearInterval(automationTimer);
   wakeChannel?.stop();
+  const unsavedInbound = inboundHold.flush(sessions);
   // Close listeners immediately so disconnect/shutdown cannot keep ingesting
   // events while an in-flight provider call is waiting for its response.
   for (const [id] of sessions) {
@@ -249,12 +251,13 @@ async function shutdown({ armDeadline }) {
   // native); từ đây mọi bước phải xong trước hạn chót. Mất lease thì hạn chót đã
   // chạy từ đầu.
   armDeadline();
-  // đợi job đang processing xong (tối đa 10s)
-  for (let i = 0; i < 20 && ticking; i++) await sleep(500);
+  // đợi job đang processing và tin đến đang lưu dở xong (tối đa 10s); mất lease thì không còn quyền lưu
+  for (let i = 0; i < 20 && (ticking || (reason === 'signal' && unsavedInbound())); i++) await sleep(500);
   // Keep renewing ownership while native sends drain, even after their HTTP
   // observation timed out. Stop renewing only immediately before release.
   stopHeartbeat?.();
   await releaseLease();
+  if (unsavedInbound()) log('tắt khi còn', unsavedInbound(), 'tin đến chưa lưu xong.');
 }
 const shutdownPolicy = createShutdownPolicy({ cleanup: shutdown, log });
 process.on('SIGTERM', () => shutdownPolicy.onSignal('SIGTERM'));
