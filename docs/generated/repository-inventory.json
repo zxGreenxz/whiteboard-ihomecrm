@@ -1,13 +1,13 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2189,
-  "soFileDocBangFs": 561,
-  "tongLoiGoi": 1510,
-  "khongPhanLoaiDuoc": 672,
+  "tongSoFileTest": 2199,
+  "soFileDocBangFs": 562,
+  "tongLoiGoi": 1514,
+  "khongPhanLoaiDuoc": 675,
   "theoLoai": {
     "ma-nguon": {
-      "soFile": 63,
+      "soFile": 64,
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
@@ -74,6 +74,7 @@
     "src/hooks/__tests__/useMeterReadings.noLegacyFallback.test.ts",
     "src/hooks/__tests__/useMeters.serviceResolve.test.ts",
     "src/hooks/__tests__/useMyPermissionsOrgScope.test.tsx",
+    "src/hooks/__tests__/useRoomsImages.test.ts",
     "src/hooks/quick-entry/__tests__/quickEntryAi.test.ts",
     "src/lib/__tests__/accountingCompatibilityGuardsMigration.test.ts",
     "src/lib/__tests__/accountingHistoryResolutionMigration.test.ts",
@@ -1215,6 +1216,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/components/__tests__/dialogGateFetchKhiDong.test.ts",
+      "soGoi": 3,
+      "loai": {},
+      "khongPhanLoaiDuoc": 3
+    },
+    {
       "file": "src/components/income-expenses/__tests__/IncomeExpenseFormShareholderAdvance.test.tsx",
       "soGoi": 3,
       "loai": {
@@ -1236,6 +1243,14 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/hooks/__tests__/useRoomsImages.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "ma-nguon": 1
+      },
+      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "src/lib/__tests__/accountingHistoryResolutionMigration.test.ts",
@@ -1907,12 +1922,6 @@
     },
     {
       "file": "scripts/__tests__/workflow-khong-tai-trace.test.mjs",
-      "soGoi": 2,
-      "loai": {},
-      "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "src/components/__tests__/dialogGateFetchKhiDong.test.ts",
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2

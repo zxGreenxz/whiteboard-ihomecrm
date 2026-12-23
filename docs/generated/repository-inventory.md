@@ -14,8 +14,8 @@ Một test đọc `src/App.tsx` rồi khẳng định trên VĂN BẢN của nó
 nó kiểm cách viết. Refactor không đổi hành vi vẫn làm nó đỏ; và refactor CÓ đổi hành
 vi vẫn để nó xanh nếu chuỗi được tìm còn nguyên.
 
-- **2189** file test, **561** file đọc file bằng fs (1510 lời gọi)
-- **672** lời gọi **KHÔNG phân loại được** — đường dẫn dựng lúc chạy.
+- **2199** file test, **562** file đọc file bằng fs (1514 lời gọi)
+- **675** lời gọi **KHÔNG phân loại được** — đường dẫn dựng lúc chạy.
   Đây là giới hạn của phép đo, không phải "không có gì". Bộ kiểm kê không dùng AST
   (để chạy được ở mọi runner không cần parser TypeScript), nên nó phải nói ra chỗ mình mù.
 
@@ -25,11 +25,11 @@ vi vẫn để nó xanh nếu chuỗi được tìm còn nguyên.
 |---|---|---|
 | sql | 244 | Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng. |
 | manifest | 80 | Đọc manifest/cấu hình. Hợp lệ: đây đúng là dữ liệu, và lệch manifest là thứ cần canh. |
-| ma-nguon | 63 | Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven. |
+| ma-nguon | 64 | Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven. |
 | tai-lieu | 17 | Đọc tài liệu/asset. |
 | powershell | 3 | Đọc script PowerShell. Hợp lệ vì lý do như SQL. |
 
-## 63 file đọc MÃ NGUỒN
+## 64 file đọc MÃ NGUỒN
 
 Đây là danh sách §0.2/C10 cần: những file nên chuyển sang data-driven.
 
@@ -79,6 +79,7 @@ vi vẫn để nó xanh nếu chuỗi được tìm còn nguyên.
 - `src/hooks/__tests__/useMeterReadings.noLegacyFallback.test.ts`
 - `src/hooks/__tests__/useMeters.serviceResolve.test.ts`
 - `src/hooks/__tests__/useMyPermissionsOrgScope.test.tsx`
+- `src/hooks/__tests__/useRoomsImages.test.ts`
 - `src/hooks/quick-entry/__tests__/quickEntryAi.test.ts`
 - `src/lib/__tests__/accountingCompatibilityGuardsMigration.test.ts`
 - `src/lib/__tests__/accountingHistoryResolutionMigration.test.ts`
