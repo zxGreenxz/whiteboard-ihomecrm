@@ -16,21 +16,21 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 
 | Chỉ số | Giá trị |
 |---|---|
-| RPC được gọi từ mã nguồn | 450 |
-| Hàm trong catalog (public + api) | 1791 |
+| RPC được gọi từ mã nguồn | 454 |
+| Hàm trong catalog (public + api) | 1775 |
 | File mã nguồn đã quét | 3520 |
 | SECURITY DEFINER | 418 |
-| **Gọi mà server KHÔNG CÓ** | **4** |
+| **Gọi mà server KHÔNG CÓ** | **0** |
 
 ## Theo mức rủi ro
 
 | Mức | Số RPC | Nghĩa là |
 |---|---|---|
-| thường | 348 | còn lại |
-| tiền | 101 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
+| thường | 350 | còn lại |
+| tiền | 103 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
 | hạ tầng | 1 | nơi gọi thuộc Network Center |
 
-## 101 RPC chạm TIỀN
+## 103 RPC chạm TIỀN
 
 Đây là danh sách đáng đọc nhất trong trang này: mỗi dòng là một đường ghi hoặc
 đọc có thể làm lệch số trên sổ.
@@ -94,6 +94,8 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `personal_finance_mutate` | ✔ | hooks/personal-finance/usePersonalFinance.ts |
 | `personal_finance_snapshot` |  | hooks/personal-finance/usePersonalFinance.ts |
 | `prepare_commission_requests_v1` | ✔ | lib/contractCommissionFollowup.ts |
+| `profit_commission_checks_read_v1` |  | hooks/useProfitCommissionChecks.ts |
+| `profit_report_invoices_v1` |  | hooks/useProfitReportInvoices.ts |
 | `propose_cashbook_closing_v1` | ✔ | hooks/useCashbookClosing.ts |
 | `quote_contract_rent_support_v1` | ✔ | lib/invoiceRentSupport.ts, lib/rentSupportApi.ts |
 | `read_commission_interventions_v1` | ✔ | hooks/useCommissionAudit.ts |

@@ -2,7 +2,7 @@
 
 > Sinh bằng máy — `node scripts/build-org-boundary-inventory.mjs --write`. Đừng sửa tay.
 
-Chụp lúc 2026-12-23T00:23:56.413Z · DA_CO_BOUNDARY=278 · EXEMPT=1 · NO_ORG_COLUMN=25
+Chụp lúc 2026-12-23T01:47:41.828Z · DA_CO_BOUNDARY=277 · EXEMPT=1 · NO_ORG_COLUMN=22
 
 | Bảng | Nhóm | Giai đoạn | Có cột org | Biên giới | authenticated đọc | Realtime | Dòng trong plan |
 |---|---|---|---|---|---|---|---|
@@ -151,10 +151,6 @@ Chụp lúc 2026-12-23T00:23:56.413Z · DA_CO_BOUNDARY=278 · EXEMPT=1 · NO_ORG
 | jobs | DA_CO_BOUNDARY | — | có | jobs_org_boundary | có | có | 776 |
 | lead_activities | DA_CO_BOUNDARY | — | có | lead_activities_org_boundary | có | không | — |
 | leads | DA_CO_BOUNDARY | — | có | leads_org_boundary | có | không | — |
-| lucky_event_rounds | NO_ORG_COLUMN | — | không | — | có | không | — |
-| lucky_event_teams | NO_ORG_COLUMN | — | không | — | có | không | 837 |
-| lucky_events | DA_CO_BOUNDARY | — | có | lucky_events_org_boundary | có | không | 844 |
-| lucky_round_winners | NO_ORG_COLUMN | — | không | — | có | không | — |
 | manager_salary_config | DA_CO_BOUNDARY | — | có | manager_salary_config_org_boundary | có | không | — |
 | material_adjustment_items | DA_CO_BOUNDARY | — | có | material_adjustment_items_org_boundary | có | không | 778 |
 | material_adjustments | DA_CO_BOUNDARY | — | có | material_adjustments_org_boundary | có | không | 778 |

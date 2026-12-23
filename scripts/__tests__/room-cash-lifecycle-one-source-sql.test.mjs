@@ -1,7 +1,7 @@
 // Vòng đời tiền phòng — MỘT nguồn (20261028203816): chạy THẬT chuỗi thân get_room_cash_lifecycle_v1 trên PGlite
 // 20260921085952 → 20261018052932 → file mới (hai lượt). Hàm dùng lại nạp THÂN SỐNG (lần CREATE cuối theo timestamp):
 // invoice_direct_paid_v1, invoice_carried_debt_v1, invoice_effective_outstanding_v1, ie_has_commission_item_v1,
-// is_commission_voucher_v1, invoice_amount_split_v1/parts_for_v1 (+ nrm_vn, invoice_item_column_v1). Bảng, quyền,
+// is_commission_voucher_v1, invoice_amount_split_v1/columns_v1/parts_for_v1 (+ nrm_vn, invoice_item_column_v1). Bảng, quyền,
 // đoạn cư trú là fixture tổng hợp — KHÔNG chứng minh RLS/JWT production. Mọi id, mã phiếu, số tiền là GIẢ.
 //
 // Mỗi phòng một nhóm ca:
@@ -66,7 +66,7 @@ function liveDefinitionOf(name) {
   if (!hit) throw new Error(`không thấy định nghĩa ${name}`);
   return { file: hit.file, sql: createOf(hit.sql, name) };
 }
-const REUSED = ['public.nrm_vn', 'public.invoice_item_column_v1', 'public.invoice_amount_split_v1', 'public.invoice_amount_parts_for_v1',
+const REUSED = ['public.nrm_vn', 'public.invoice_item_column_v1', 'public.invoice_amount_split_v1', 'public.invoice_amount_columns_v1', 'public.invoice_amount_parts_for_v1',
   'app_private.invoice_direct_paid_v1', 'app_private.invoice_carried_debt_v1', 'public.invoice_effective_outstanding_v1',
   'app_private.ie_has_commission_item_v1', 'app_private.is_commission_voucher_v1'];
 // Thân RPC ở file witness — cắt đúng như room-cash-lifecycle-module-key-sql.test.mjs (chốt đầu file vá ghim md5 của nó).
