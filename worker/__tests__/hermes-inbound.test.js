@@ -12,11 +12,11 @@ vi.mock('../lib/ctx.js', () => ({
     if (name === 'zalo_worker_ingest_message_v1') {
       const row = args.p_message;
       state.writes.push({ table: 'zalo_messages', rows: [row], patch: { last_message_text: row.body } });
-      if (state.fail) return Promise.resolve({ data: null, error: { message: 'fixture database error' } });
+      if (state.fail) return { abortSignal: async () => ({ data: null, error: { message: 'fixture database error' } }) };
       const fresh = !state.rows.some(r => r.zalo_msg_id === row.zalo_msg_id);
       if (fresh) state.rows.push(row);
       state.onInsert?.();
-      return Promise.resolve({ data: { conversation: { id: 'conv', unread_count: 0 }, conversation_created: false, message_new: fresh }, error: null });
+      return { abortSignal: async () => ({ data: { conversation: { id: 'conv', unread_count: 0 }, conversation_created: false, message_new: fresh }, error: null }) };
     }
     if (name !== 'hermes_zalo_ingress_v1') return Promise.resolve({ data: 0 });
     state.rpcCalls.push(args.p);
