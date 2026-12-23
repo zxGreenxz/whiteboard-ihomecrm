@@ -11,7 +11,7 @@ import {
   summarizeFleet,
   validateNetworkAction,
 } from "@/lib/network-center/model";
-import type { NetworkIncident } from "@/lib/network-center/contracts";
+import type { MaintenanceWindow, NetworkIncident } from "@/lib/network-center/contracts";
 import { DemoNetworkCenterRepository } from "@/lib/network-center/demoRepository";
 
 const buildings = [
@@ -123,6 +123,59 @@ describe("network center deterministic model", () => {
     fleet[1].router.targetFirmware = `${fleet[1].router.firmware}-target`;
 
     expect(filterFleet(fleet, { firmware: "drift" })).toEqual([fleet[1]]);
+  });
+
+  it("keeps only buildings with an unresolved incident or a running maintenance window", () => {
+    const now = Date.UTC(2026, 6, 24, 4, 0, 0);
+    const fleet = new DemoNetworkCenterRepository(buildings).listFleet();
+    const [withIncident, inMaintenance, quiet] = fleet;
+    for (const site of fleet) {
+      site.incidents.forEach((incident) => { incident.status = "resolved"; });
+      site.maintenance = null;
+    }
+    withIncident.incidents[0].status = "acknowledged";
+    const running: MaintenanceWindow = {
+      id: "maintenance-running",
+      reason: "Thay nguồn tủ mạng",
+      startsAt: new Date(now - 60_000).toISOString(),
+      endsAt: new Date(now + 60_000).toISOString(),
+      durationMinutes: 2,
+    };
+    inMaintenance.maintenance = running;
+    quiet.maintenance = { ...running, id: "maintenance-ended", endsAt: new Date(now - 1).toISOString() };
+
+    expect(filterFleet(fleet, { focus: "incidents" }, now)).toEqual([withIncident]);
+    expect(filterFleet(fleet, { focus: "maintenance" }, now)).toEqual([inMaintenance]);
+    expect(filterFleet(fleet, { focus: "all" }, now)).toEqual(fleet);
+  });
+
+  it("counts each quick filter as if only that filter were switched off", () => {
+    const fleet = new DemoNetworkCenterRepository(buildings).listFleet();
+    const [first, second, third] = fleet;
+    first.health = "offline";
+    second.health = "degraded";
+    third.health = "degraded";
+    first.backupStatus = "stale";
+    second.backupStatus = "stale";
+    third.backupStatus = "fresh";
+
+    const offline = deriveFleetView(fleet, { health: "offline" });
+    expect(offline.fleet).toEqual([first]);
+    // Đang xem "Mất kết nối": các ô sức khoẻ khác vẫn nói đúng số toà sẽ thấy khi bấm sang.
+    expect(offline.summary).toMatchObject({ online: 0, degraded: 2, offline: 1 });
+    // Ô backup vẫn tôn trọng bộ lọc sức khoẻ đang bật.
+    expect(offline.summary.staleBackups).toBe(1);
+
+    // Khung "Cần xử lý" đếm đúng các toà đang hiện, không mượn số của ô lọc.
+    expect(offline.openIncidentCount).toBe(first.incidents.filter((incident) => incident.status !== "resolved").length);
+    const maintenanceOnly = deriveFleetView(fleet, { focus: "maintenance" });
+    expect(maintenanceOnly.fleet).toEqual([]);
+    expect(maintenanceOnly.openIncidentCount).toBe(0);
+    expect(maintenanceOnly.summary.openIncidents).toBeGreaterThan(0);
+
+    const staleAndDegraded = deriveFleetView(fleet, { health: "degraded", backup: "stale" });
+    expect(staleAndDegraded.fleet).toEqual([second]);
+    expect(staleAndDegraded.summary).toMatchObject({ degraded: 1, offline: 1, staleBackups: 1 });
   });
 
   it("derives KPI totals and unresolved incidents from filtered buildings and severity", () => {

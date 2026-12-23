@@ -124,8 +124,8 @@ export default function CameraPlaybackPanel({ recorder, channels, available, spe
     dragging.current = true; setSlider(value);
   };
   return <section className="nc-panel" aria-label={`Xem lại ${recorder.display_name}`}>
-    <div className="nc-panel-heading"><div><p className="nc-eyebrow">Tìm đồ cho khách</p><h3 className="flex items-center gap-2"><History className="h-5 w-5" />Xem lại · {recorder.display_name}</h3></div></div>
-    <div className="space-y-4 p-4">
+    <div className="nc-panel-heading"><div><h3 className="flex items-center gap-2"><History className="h-5 w-5" />Xem lại · {recorder.display_name}</h3><p className="nc-eyebrow">Tìm đồ cho khách</p></div></div>
+    <div className="nc-panel-body space-y-4">
       <p className="text-sm text-muted-foreground">Phát trực tiếp bản ghi từ đầu ghi. Chọn khoảng tối đa 24 giờ rồi kéo thanh thời gian để tìm sự việc. Giờ Việt Nam (UTC+7).</p>
       <form onSubmit={(event) => { event.preventDefault(); open(); }} className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <label className="space-y-1 text-sm" htmlFor={`${uid}-channel`}><span>Camera cần tìm</span><select id={`${uid}-channel`} className={cameraFieldClass} value={channel} disabled={!available} onChange={(event) => { reset(); setChannel(Number(event.target.value)); }}>{channels.map((value) => <option key={value} value={value}>{cameraChannelName(recorder, value)}</option>)}</select></label>

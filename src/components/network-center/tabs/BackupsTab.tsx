@@ -40,7 +40,7 @@ export function BackupsTab({ site, controller }: { site: NetworkBuilding; contro
   return (
     <section className="nc-panel">
       <div className="nc-panel-heading">
-        <div><p className="nc-eyebrow">Bản cấu hình đã làm sạch</p><h3>Sao lưu & so sánh</h3></div>
+        <div><h3>Sao lưu & so sánh</h3><p className="nc-eyebrow">Bản cấu hình đã làm sạch</p></div>
         <div className="nc-heading-actions">
           <ConfigDiffDialog siteId={site.buildingId} revisions={site.revisions} compare={(from, to) => controller.compareRevisions(site.buildingId, from, to)} />
           <ExecuteButton canExecute={controller.canExecute} rolloutState={site.rolloutState} disabledReason={controller.executeDisabledMessage} disabled={capturing || uncertain} onClick={() => void capture()}>
