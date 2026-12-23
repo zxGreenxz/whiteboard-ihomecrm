@@ -9,6 +9,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { SIDEBAR_EASING, useSidebarState } from './useSidebarState';
 import { useSidebarMenu } from './useSidebarMenu';
 import { LucideIcon } from 'lucide-react';
+import { useEmbeddedLayout } from './embeddedLayout';
 
 /** Mốc lg của Tailwind: từ đây sidebar thay header mobile. */
 const LG_QUERY = '(min-width: 1024px)';
@@ -54,6 +55,56 @@ interface MainLayoutProps {
   fullBleed?: boolean;
 }
 
+/** Phần nội dung của trang, không gồm thanh bên và thanh đầu trang. */
+const LayoutBody = ({ children, title, subtitle, icon: Icon, onIconClick, fullBleed = false, hideMobileHeader = false }: MainLayoutProps) => {
+  if (fullBleed) {
+    // Flex trừ chiều cao thực của thanh điều hướng, vùng an toàn và dải cảnh báo.
+    return (
+      <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+    );
+  }
+  return (
+    <div className={hideMobileHeader ? '' : 'crm-content p-4 lg:p-6'}>
+      {/* Page Header if title is provided */}
+      {title && (
+        <div className="crm-heading flex items-center gap-3 mb-6">
+          {Icon && (
+            onIconClick ? (
+              <button
+                type="button"
+                onClick={onIconClick}
+                aria-label={title}
+                className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center select-none focus:outline-none"
+              >
+                <Icon className="h-6 w-6 text-primary" />
+              </button>
+            ) : (
+              <div className="hidden h-10 w-10 rounded-lg bg-primary/10 md:flex items-center justify-center">
+                <Icon className="h-6 w-6 text-primary" />
+              </div>
+            )
+          )}
+          <div>
+            <h1 className={hideMobileHeader ? 'text-2xl font-bold text-foreground' : 'max-md:sr-only text-2xl font-bold text-foreground'}>{title}</h1>
+            {subtitle && (
+              <p className="text-sm text-muted-foreground">{subtitle}</p>
+            )}
+          </div>
+        </div>
+      )}
+      {children}
+    </div>
+  );
+};
+
+/** Trang mở trong khung nổi của Bảng chính: chỉ vẽ nội dung, thanh điều hướng đã có ở trang bên dưới. */
+const EmbeddedLayout = (props: MainLayoutProps) => (
+  <main className={props.fullBleed ? 'flex h-full min-h-0 min-w-0 flex-col overflow-x-hidden bg-background' : 'min-h-full min-w-0 overflow-x-hidden bg-background'}>
+    <RealtimeSyncBanner />
+    <LayoutBody {...props} />
+  </main>
+);
+
 /**
  * MainLayout Component
  *
@@ -66,7 +117,8 @@ interface MainLayoutProps {
  * - Mobile (< lg): sidebar luôn là drawer (rail 72px quá hẹp cho ngón tay), mở
  *   bằng nút ☰ trên thanh header mobile.
  */
-const MainLayout = ({ children, title, subtitle, icon: Icon, onIconClick, fullBleed = false, hideMobileHeader = false }: MainLayoutProps) => {
+const FullLayout = (props: MainLayoutProps) => {
+  const { title, fullBleed = false, hideMobileHeader = false } = props;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { data: user } = useAuth();
   const sidebar = useSidebarState(user?.id);
@@ -132,46 +184,13 @@ const MainLayout = ({ children, title, subtitle, icon: Icon, onIconClick, fullBl
         >
           {/* Dải cảnh báo khi cập nhật tự động gián đoạn (plan mục A6) — hàng trong luồng. */}
           <RealtimeSyncBanner />
-          {fullBleed ? (
-            /* Flex trừ chiều cao thực của thanh điều hướng, vùng an toàn và dải cảnh báo. */
-            <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
-          ) : (
-            /* Page Content (breadcrumbs removed) */
-            <div className={hideMobileHeader ? '' : 'crm-content p-4 lg:p-6'}>
-              {/* Page Header if title is provided */}
-              {title && (
-                <div className="crm-heading flex items-center gap-3 mb-6">
-                  {Icon && (
-                    onIconClick ? (
-                      <button
-                        type="button"
-                        onClick={onIconClick}
-                        aria-label={title}
-                        className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center select-none focus:outline-none"
-                      >
-                        <Icon className="h-6 w-6 text-primary" />
-                      </button>
-                    ) : (
-                      <div className="hidden h-10 w-10 rounded-lg bg-primary/10 md:flex items-center justify-center">
-                        <Icon className="h-6 w-6 text-primary" />
-                      </div>
-                    )
-                  )}
-                  <div>
-                    <h1 className={hideMobileHeader ? 'text-2xl font-bold text-foreground' : 'max-md:sr-only text-2xl font-bold text-foreground'}>{title}</h1>
-                    {subtitle && (
-                      <p className="text-sm text-muted-foreground">{subtitle}</p>
-                    )}
-                  </div>
-                </div>
-              )}
-              {children}
-            </div>
-          )}
+          <LayoutBody {...props} />
         </main>
       </div>
     </div>
   );
 };
+
+const MainLayout = (props: MainLayoutProps) => (useEmbeddedLayout() ? <EmbeddedLayout {...props} /> : <FullLayout {...props} />);
 
 export default MainLayout;

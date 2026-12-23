@@ -1,0 +1,248 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import MainLayout from '@/components/layout/MainLayout';
+import { SkeletonBar, SlowNotice, useSlowFlag } from '@/components/loading/LoadingState';
+import { useOrganization } from '@/contexts/OrganizationContext';
+import { useAuth } from '@/hooks/useAuth';
+import { useBuildings } from '@/hooks/useBuildings';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { usePersistedState } from '@/hooks/usePersistedState';
+import { useSetUiPreference, useUiPreferences } from '@/hooks/useUiPreferences';
+import { friendlyError } from '@/lib/friendlyError';
+import { compareBuildingNames } from '@/lib/roomSort';
+import { vnTodayISO } from '@/lib/vnDate';
+import { BoardHeader } from './BoardHeader';
+import { BoardSettings } from './BoardSettings';
+import { BOARD_PREF_KEY, onlyTiles, readLayout, writeLayout } from './boardPreferences';
+import type { TileChange } from './changeTracker';
+import { FRAME_PATH_PARAM, FRAME_TILE_PARAM, readFrame } from './framePlan';
+import { canSeeTile } from './tileCatalog';
+import { TileHost } from './TileHost';
+import { useTileNotifications } from './tileNotifications';
+import { TILE_IDS, type BoardLayout, type BoardScope, type TileId } from './types';
+import { useBoardChanges } from './useBoardChanges';
+import { useHoldWatch } from './useHoldWatch';
+import { useShrink } from './useShrink';
+import './bang-chinh.css';
+
+/** Ô đếm phòng theo tình trạng: đổi khi có người giữ chỗ hoặc khoá phòng. */
+const ROOM_TILES: ReadonlySet<TileId> = new Set<TileId>(['phong-trong', 'tien-mat', 'cho-coc', 'cho-ky']);
+/** Đánh dấu mục lịch sử do bảng tạo: đóng khung là lùi đúng một bước. */
+const OPENED_HERE = { bangChinh: true };
+
+/** Ngày hôm nay theo giờ Việt Nam, tự sang ngày mới khi bảng mở qua đêm. */
+function useToday(): string {
+  const [today, setToday] = useState(() => vnTodayISO());
+  useEffect(() => {
+    const check = () => setToday(vnTodayISO());
+    const timer = window.setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, []);
+  return today;
+}
+
+interface OpenDetail {
+  id: TileId;
+  fresh: ReadonlySet<string>;
+}
+
+function BoardSkeleton({ onRetry }: { onRetry: () => void }) {
+  const slow = useSlowFlag(true);
+  return (
+    <div className="bc-grid ld-appear" role="status" aria-label="Đang tải bảng chính">
+      {Array.from({ length: 9 }, (_, index) => (
+        <div className="bc-tile" key={index} style={{ '--bc-w': 1, '--bc-h': 1 } as CSSProperties}>
+          <div className="bc-box">
+            <div className="bc-half bc-today"><SkeletonBar className="h-6 w-28" /></div>
+            <div className="bc-half bc-now"><SkeletonBar className="h-11 w-24" /></div>
+          </div>
+          <div className="bc-name"><SkeletonBar className="h-4 w-32" /></div>
+        </div>
+      ))}
+      {slow && <div className="bc-slow"><SlowNotice onRetry={onRetry} /></div>}
+    </div>
+  );
+}
+
+function Message({ text, action, onAction }: { text: string; action?: string; onAction?: () => void }) {
+  return (
+    <div className="bc-message">
+      <p>{text}</p>
+      {action && <button type="button" className="bc-primary" onClick={onAction}>{action}</button>}
+    </div>
+  );
+}
+
+function Board({ root }: { root: RefObject<HTMLDivElement> }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const today = useToday();
+  const { selectedOrganizationId, isLoading: organizationLoading } = useOrganization();
+  const { data: user } = useAuth();
+  const permissions = useMyPermissions();
+  const buildingList = useBuildings();
+  const preferences = useUiPreferences();
+  const savePreference = useSetUiPreference({ inlineError: true });
+  const notifications = useTileNotifications();
+  const perms = permissions.data;
+
+  // ── Phạm vi đang xem ──
+  const thisMonth = today.slice(0, 7);
+  const [chosenMonth, setChosenMonth] = useState<string | null>(null);
+  const month = chosenMonth ?? thisMonth;
+  const [pickedIds, setPickedIds] = usePersistedState<string[]>('flt:bang-chinh:buildings', []);
+  const buildings = useMemo(() => (buildingList.data ?? [])
+    .filter((building) => building.organization_id === selectedOrganizationId)
+    .map((building) => ({
+      id: String(building.id), name: String(building.name), hasElevator: building.has_elevator === true,
+      area_ids: (building.area_ids ?? []) as string[],
+    }))
+    .sort((a, b) => compareBuildingNames(a.name, b.name)), [buildingList.data, selectedOrganizationId]);
+  const selectedIds = useMemo(() => {
+    const known = new Set(buildings.map((building) => building.id));
+    return pickedIds.filter((id) => known.has(id));
+  }, [buildings, pickedIds]);
+  const scope = useMemo((): BoardScope => ({
+    organizationId: selectedOrganizationId ?? '', month, buildings, selectedIds,
+    scopeIds: selectedIds.length ? selectedIds : buildings.map((building) => building.id), today,
+  }), [buildings, month, selectedIds, selectedOrganizationId, today]);
+  const scopeKey = [user?.id, selectedOrganizationId, month, selectedIds.length ? [...selectedIds].sort().join(',') : 'all'].join(':');
+  const board = useBoardChanges(scopeKey, user?.id ?? '');
+
+  // ── Bố cục ──
+  const allowed = useMemo(() => new Set(TILE_IDS.filter((id) => canSeeTile(perms, id))), [perms]);
+  const savedValue = preferences.data?.[BOARD_PREF_KEY];
+  const everything = useMemo(() => readLayout(savedValue), [savedValue]);
+  const saved = useMemo(() => onlyTiles(everything, allowed), [allowed, everything]);
+  const [draft, setDraft] = useState<BoardLayout | null>(null);
+  const layout = draft ?? saved;
+  const visible = useMemo(() => layout.tiles.filter((tile) => !tile.hidden), [layout]);
+  const { stage, style: shrunk } = useShrink(draft !== null);
+  const saveDraft = () => {
+    if (!draft) return;
+    // Ô người này không có quyền xem vẫn giữ nguyên trong bản lưu, để khi được cấp quyền thì còn đúng chỗ.
+    const others = everything.tiles.filter((tile) => !allowed.has(tile.id));
+    savePreference.mutate(
+      { key: BOARD_PREF_KEY, value: writeLayout({ ...draft, tiles: [...draft.tiles, ...others] }, savedValue) },
+      { onSuccess: () => setDraft(null) },
+    );
+  };
+  const arrange = () => { savePreference.reset(); setDraft(saved); };
+
+  // ── Khung nổi: nằm trên địa chỉ trang để nút lùi của trình duyệt cũng đóng được ──
+  const plan = useMemo(() => {
+    const wanted = readFrame(params, perms);
+    return wanted && visible.some((tile) => tile.id === wanted.tileId) ? wanted : null;
+  }, [params, perms, visible]);
+  const [detail, setDetail] = useState<OpenDetail | null>(null);
+  const { changesOf, markSeen } = board;
+  const open = useCallback((id: TileId, path?: string) => {
+    const next = new URLSearchParams({ [FRAME_TILE_PARAM]: id });
+    if (path) next.set(FRAME_PATH_PARAM, path);
+    setDetail(null);
+    markSeen(id);
+    navigate({ search: `?${next.toString()}` }, { state: OPENED_HERE });
+  }, [markSeen, navigate]);
+  const openedHere = (location.state as Partial<typeof OPENED_HERE> | null)?.bangChinh === true;
+  // Bấm X đúng lúc trang bên trong cũng tự quay về bảng thì chỉ được lùi MỘT bước.
+  const closing = useRef(false);
+  useEffect(() => { closing.current = false; }, [plan]);
+  const closeFrame = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    if (openedHere) navigate(-1);
+    else navigate({ search: '' }, { replace: true });
+  }, [navigate, openedHere]);
+
+  // ── Khung chi tiết: mở ra là đã xem ──
+  const openDetail = useCallback((id: TileId) => {
+    setDetail({ id, fresh: new Set(changesOf(id).filter((change) => !change.seen).map((change) => change.key)) });
+    markSeen(id);
+  }, [changesOf, markSeen]);
+  const detailId = detail?.id;
+  const closeDetail = useCallback(() => {
+    if (detailId) markSeen(detailId);
+    setDetail(null);
+  }, [detailId, markSeen]);
+
+  useHoldWatch(selectedOrganizationId, visible.some((tile) => ROOM_TILES.has(tile.id)));
+
+  const latest = visible.reduce<TileChange | null>((newest, tile) => {
+    const first = changesOf(tile.id)[0];
+    return first && (!newest || first.at > newest.at) ? first : newest;
+  }, null);
+
+  // ── Vẽ ──
+  const reload = () => {
+    if (permissions.isError || !permissions.data) void permissions.refetch();
+    if (buildingList.isError || !buildingList.data) void buildingList.refetch();
+    if (!preferences.data) void preferences.refetch();
+  };
+  const failure = permissions.error ?? buildingList.error;
+  const loading = organizationLoading || !user || permissions.isLoading || buildingList.isLoading || preferences.isLoading;
+  // Chưa đọc được bản đã lưu mà cho sắp xếp thì lần Lưu tới sẽ đè mất nó.
+  const canArrange = !loading && !!preferences.data;
+  const content = () => {
+    if (loading) return <BoardSkeleton onRetry={reload} />;
+    if (!selectedOrganizationId) return <Message text="Chọn công ty ở góc trên thanh bên trái, bảng sẽ hiện số của công ty đó." />;
+    if (failure && (!permissions.data || !buildingList.data)) {
+      return <Message text={friendlyError(failure, 'Chưa mở được bảng chính').title} action="Tải lại" onAction={reload} />;
+    }
+    if (allowed.size === 0) {
+      return <Message text="Tài khoản này chưa được xem chỉ số nào trên bảng. Nhờ chủ công ty mở quyền xem Phòng, Hợp đồng, Cọc hoặc Thu tiền." />;
+    }
+    if (buildings.length === 0) return <Message text="Chưa có toà nhà nào để theo dõi. Thêm toà nhà ở mục Toà nhà, bảng sẽ tự có số." />;
+    if (visible.length === 0) {
+      return draft ? <Message text="Mọi ô đang tắt. Bật ít nhất một ô ở danh sách bên cạnh." />
+        : <Message text="Mọi ô đang tắt." action={canArrange ? 'Chọn ô để hiện' : undefined} onAction={arrange} />;
+    }
+    return (
+      <div className="bc-grid" style={{ '--bc-columns': layout.columns } as CSSProperties}>
+        {visible.map((tile) => (
+          <TileHost
+            key={tile.id} tile={tile} scope={scope} perms={perms} board={board} notices={notifications.of(tile.id)}
+            preview={draft !== null} covered={plan !== null || detail !== null} root={root}
+            plan={plan?.tileId === tile.id ? plan : null} detail={detail?.id === tile.id ? detail.fresh : null}
+            onOpen={open} onDetail={openDetail} onCloseDetail={closeDetail} onCloseFrame={closeFrame}
+          />
+        ))}
+      </div>
+    );
+  };
+  return (
+    <div className="bc-stage" ref={stage} data-editing={draft ? '' : undefined}>
+      <div className="bc-scroll" style={shrunk}>
+        <BoardHeader
+          latest={latest} onNews={(change) => openDetail(change.tileId)}
+          month={month} thisMonth={thisMonth} onMonth={(next) => setChosenMonth(next === thisMonth ? null : next)}
+          buildings={buildings} selectedIds={selectedIds} onBuildings={setPickedIds}
+          editing={draft !== null} onArrange={canArrange ? arrange : null}
+        />
+        {content()}
+      </div>
+      {draft && (
+        <BoardSettings
+          layout={draft} saved={saved} saving={savePreference.isPending}
+          error={savePreference.error ? friendlyError(savePreference.error, 'Chưa lưu được cách sắp xếp').title : null}
+          onChange={setDraft} onSave={saveDraft} onCancel={() => setDraft(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function BangChinhPage() {
+  const root = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={root} className="bc-root">
+      <MainLayout fullBleed title="Bảng chính">
+        <Board root={root} />
+      </MainLayout>
+    </div>
+  );
+}

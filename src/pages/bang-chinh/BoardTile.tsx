@@ -1,0 +1,145 @@
+import { useEffect, useRef, type CSSProperties } from 'react';
+import { ChevronRight, CircleAlert } from 'lucide-react';
+import { RefreshBar, SkeletonBar, SlowNotice, useSlowFlag } from '@/components/loading/LoadingState';
+import { unseenSummary, type TileChange } from './changeTracker';
+import { clockVN, formatCount, formatValue, moneyParts, movedText } from './format';
+import { MapLegend, TileFormView } from './TileForms';
+import { formBeside, SIZE_SPAN, TILE_CATALOG } from './tileCatalog';
+import type { TileReading } from './tileReadings';
+import { useRollingNumber } from './useRollingNumber';
+import type { TileLayout, TileModel, TileToday, ValueKind } from './types';
+
+/** Con số lớn. Khi đổi thì chạy từ số cũ tới số mới để mắt bắt được. */
+function Figure({ kind, value, words }: { kind: ValueKind; value: number; words: string }) {
+  const shown = useRollingNumber(value);
+  const { text, unit } = kind === 'money' ? moneyParts(shown) : { text: formatCount(Math.round(shown)), unit: '' };
+  return <p className="bc-figure"><strong>{text}</strong><span>{[unit, words].filter(Boolean).join(' ')}</span></p>;
+}
+
+/** Hôm qua chỉ đáng nhắc khi hôm qua có chuyện. */
+const todayLine = ({ what, kind, yesterday }: TileToday): string =>
+  yesterday ? `${what}, hôm qua ${formatValue(kind, yesterday)}` : what;
+
+export interface BoardTileProps {
+  tile: TileLayout;
+  reading: TileReading;
+  changes: readonly TileChange[];
+  /** Thông báo chưa đọc thuộc về ô này. */
+  unread: number;
+  /** Tên trang mở ra khi bấm nửa dưới. */
+  pageTitle: string;
+  onOpen: () => void;
+  onDetail: () => void;
+  /** Đang sắp xếp: ô chỉ để xem trước, không mở trang. */
+  preview: boolean;
+}
+
+/** Nửa trên: hôm nay có gì. Có tin chưa xem thì cả nửa này đổi vàng và nói thẳng ai vừa làm gì. */
+function TodayHalf({ model, reading, news, title, unseen, onDetail, preview }: {
+  model: TileModel | null;
+  reading: TileReading;
+  news: ReturnType<typeof unseenSummary>;
+  title: string;
+  unseen: number;
+  onDetail: () => void;
+  preview: boolean;
+}) {
+  const today = model?.today;
+  const spoken = [
+    `Chi tiết ${title}`,
+    today ? `hôm nay ${formatValue(today.kind, today.value)} ${today.what}` : null,
+    unseen ? `${formatCount(unseen)} tin chưa xem` : null,
+  ].filter(Boolean).join(', ');
+  return (
+    <div className="bc-half bc-today">
+      <button type="button" className="bc-hit" onClick={onDetail} disabled={preview} aria-label={spoken} />
+      {today ? <Figure kind={today.kind} value={today.value} words="hôm nay" />
+        : reading.todayPending || !model ? !reading.error && <SkeletonBar className="ld-appear h-6 w-28" /> : null}
+      {news ? (
+        <p className="bc-news">
+          <time dateTime={new Date(news.latest.at).toISOString()}>{clockVN(news.latest.at)}</time>{' '}
+          {news.latest.actor && <b>{news.latest.actor}: </b>}{news.latest.text}
+        </p>
+      ) : model && <p className="bc-what">{today ? todayLine(today) : 'Bấm để xem chi tiết'}</p>}
+      <span className="bc-look" aria-hidden="true">
+        {unseen > 0 ? <span className="bc-pill">{unseen > 99 ? '99+' : unseen} tin</span> : <><span>Chi tiết</span><ChevronRight /></>}
+      </span>
+    </div>
+  );
+}
+
+export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, onDetail, preview }: BoardTileProps) {
+  const spec = TILE_CATALOG[tile.id];
+  const { model } = reading;
+  const news = unseenSummary(changes);
+  const slow = useSlowFlag(!model && !reading.error);
+  const span = SIZE_SPAN[tile.size];
+  const titleId = `bc-ten-${tile.id}`;
+  const moved = news && news.from !== news.to ? movedText(news.latest.kind, news.from, news.to) : null;
+  const article = useRef<HTMLElement>(null);
+
+  // Mỗi thay đổi mới lật lại đúng một lượt, kể cả khi ô đang vàng sẵn từ tin trước.
+  const newest = news?.latest.key;
+  useEffect(() => {
+    const node = article.current;
+    if (!node || !newest) return;
+    node.classList.remove('bc-flip');
+    void node.offsetWidth;
+    node.classList.add('bc-flip');
+  }, [newest]);
+
+  return (
+    <article
+      ref={article}
+      className="bc-tile"
+      data-tile={tile.id}
+      data-tone={spec.tone}
+      data-size={tile.size}
+      data-form={tile.form}
+      data-news={news ? '' : undefined}
+      aria-labelledby={titleId}
+      style={{ '--bc-w': span.cols, '--bc-h': span.rows } as CSSProperties}
+    >
+      <div className="bc-box">
+        <RefreshBar active={!!model && reading.refreshing && reading.stale} label={`Đang cập nhật ${spec.title}`} />
+        <TodayHalf
+          model={model} reading={reading} news={news} title={spec.title}
+          unseen={(news?.count ?? 0) + unread} onDetail={onDetail} preview={preview}
+        />
+        <div className="bc-half bc-now" data-beside={formBeside(tile.form, tile.size) || undefined}>
+          <button
+            type="button" className="bc-hit" onClick={onOpen} disabled={preview} title={`Mở ${pageTitle}`}
+            aria-label={`Mở ${pageTitle}${model ? `, ${formatValue(model.kind, model.value)} ${spec.now}` : ''}`}
+          />
+          {model ? (
+            <>
+              <div className="bc-main">
+                <Figure kind={model.kind} value={model.value} words={spec.now} />
+                {moved ? <p className="bc-moved">{moved}</p> : <p className="bc-note">{model.note}</p>}
+                {reading.stale && (
+                  <p className="bc-stale"><CircleAlert aria-hidden="true" /> <span>Chưa cập nhật được<span>, đang hiện số lần trước</span></span></p>
+                )}
+                {tile.form === 'so-do' && <MapLegend map={model.map ?? []} />}
+              </div>
+              <TileFormView id={tile.id} form={tile.form} model={model} size={tile.size} />
+            </>
+          ) : reading.error ? (
+            <div className="bc-error" role="alert">
+              <p>{reading.error}</p>
+              <button type="button" onClick={reading.retry}>Tải lại</button>
+            </div>
+          ) : (
+            <div className="bc-loading ld-appear" role="status" aria-label={`Đang tải ${spec.title}`}>
+              <SkeletonBar className="h-11 w-24" />
+              <SkeletonBar className="h-4 w-40" />
+              {slow && <SlowNotice onRetry={reading.retry} />}
+            </div>
+          )}
+        </div>
+      </div>
+      <h2 className="bc-name" id={titleId}>
+        {spec.marker && <i className="bc-cell" data-state={spec.marker} aria-hidden="true" />}{spec.title}
+      </h2>
+    </article>
+  );
+}
