@@ -35,7 +35,7 @@ export function CameraAlertDeliveryLog({ scope, repository, buildingNames }: {
   return (
     <section className="nc-panel" aria-labelledby="camera-alert-log-title">
       <div className="nc-panel-heading">
-        <div><p className="nc-eyebrow">7 ngày gần nhất</p><h3 id="camera-alert-log-title">Nhật ký gửi</h3></div>
+        <div><h3 id="camera-alert-log-title">Nhật ký gửi</h3><p className="nc-eyebrow">7 ngày gần nhất</p></div>
         <div className="nc-field nc-log-filter">
           <Label htmlFor="camera-alert-log-status"><Filter className="mr-1 inline h-4 w-4" aria-hidden="true" />Trạng thái</Label>
           <Select value={status ?? ALL} onValueChange={(value) => setStatus(value === ALL ? null : value as CameraAlertDeliveryStatus)}>

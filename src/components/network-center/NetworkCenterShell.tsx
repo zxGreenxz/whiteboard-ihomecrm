@@ -1,4 +1,4 @@
-import { ArrowLeft, Building2, Database, Network, RefreshCw } from "lucide-react";
+import { ArrowLeft, Building2, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
@@ -50,7 +50,7 @@ export function NetworkCenterShell({
     : rolloutStatus === "OFF"
       ? "Đã tắt"
       : !selectedBuildingId && !fleetFullyExecutable
-        ? "Theo từng tòa"
+        ? "Theo từng toà"
         : undefined;
 
   const switchBuilding = (buildingId: string) => {
@@ -62,24 +62,41 @@ export function NetworkCenterShell({
   };
 
   return (
-    <div className="network-center">
+    <div className="network-center nc-app">
       <header className="nc-header">
         <div className="nc-header-brand">
           <Link to="/" className="nc-back-link">
             <ArrowLeft aria-hidden="true" />
-            Về iHomeCRM
+            Về CRM
           </Link>
-          <div className="nc-title-row">
-            <span className="nc-brand-icon"><Network aria-hidden="true" /></span>
-            <div>
-              <p className="nc-eyebrow">iHomeCRM / vận hành</p>
-              <h1>Trung tâm mạng</h1>
-            </div>
-          </div>
+          <h1>Trung tâm mạng</h1>
         </div>
 
         <div className="nc-header-tools">
-          <div className="nc-demo-label"><Database aria-hidden="true" /> {mode === "demo" ? "Dữ liệu mô phỏng" : "Dữ liệu trực tiếp"}</div>
+          <div className="nc-building-picker">
+            <Select value={selectedBuildingId} onValueChange={switchBuilding}>
+              <SelectTrigger aria-label="Chuyển toà nhà">
+                <Building2 aria-hidden="true" />
+                <SelectValue placeholder="Chọn toà nhà" />
+              </SelectTrigger>
+              <SelectContent className="network-center nc-select-content">
+                <SelectGroup>
+                  {buildings.map((building) => (
+                    <SelectItem key={building.id} value={building.id}>{building.name}</SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+          <NetworkStatus
+            kind={canExecute && (selectedBuildingId
+              ? rolloutStatus === "EXECUTE"
+              : fleetFullyExecutable)
+              ? "execute"
+              : "view-only"}
+            label={statusLabel}
+          />
+          <p className="nc-data-source" data-demo={mode === "demo" || undefined}>{mode === "demo" ? "Dữ liệu mô phỏng" : "Dữ liệu trực tiếp"}</p>
           {/* Router được hỏi thăm 30 phút một lần (migration 20260830165629) và
               sự kiện realtime còn bị gom 5 giây, nên đây là đường tắt cho người
               muốn số liệu ngay. */}
@@ -97,29 +114,6 @@ export function NetworkCenterShell({
             <RefreshCw aria-hidden="true" className={isRefreshing ? "nc-refresh-spinning" : undefined} />
             Làm mới
           </button>
-          <NetworkStatus
-            kind={canExecute && (selectedBuildingId
-              ? rolloutStatus === "EXECUTE"
-              : fleetFullyExecutable)
-              ? "execute"
-              : "view-only"}
-            label={statusLabel}
-          />
-          <div className="nc-building-picker">
-            <span><Building2 aria-hidden="true" /> Chuyển toà nhà</span>
-            <Select value={selectedBuildingId} onValueChange={switchBuilding}>
-              <SelectTrigger aria-label="Chuyển toà nhà">
-                <SelectValue placeholder="Chọn toà nhà" />
-              </SelectTrigger>
-              <SelectContent className="network-center nc-select-content">
-                <SelectGroup>
-                  {buildings.map((building) => (
-                    <SelectItem key={building.id} value={building.id}>{building.name}</SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
         </div>
       </header>
       <main className="nc-main">{children}</main>
