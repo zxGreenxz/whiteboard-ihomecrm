@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-23T02:47:57.972Z",
+  "generatedAt": "2026-12-23T02:54:34.028Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1088,
-    "unknown": 92,
+    "unknown": 93,
     "catalog-proven": 214,
     "superseded": 15
   },
@@ -16088,6 +16088,18 @@
       "state": "catalog-proven",
       "evidence": [
         "catalog:function:app_private.cash_flow_external_voucher_rows_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223025321_canh_gac_may_ngoai.sql",
+      "version": "20261223025321",
+      "name": "canh_gac_may_ngoai",
+      "scheme": "timestamp14",
+      "sha256": "b2279759dc8a0d9fb4387e6c8556c732eda3c03801e6bb80a937aa92e8ad59a9",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.canh_gac_may_ngoai_v1"
       ]
     },
     {
