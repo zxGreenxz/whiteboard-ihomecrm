@@ -2,23 +2,33 @@
 // Báo cáo LN lúc chờ số (23/12/2026, chống nhảy trang): khối nào sẽ có khi số tới thì phải chiếm chỗ ngay từ đầu, khối
 // về sau số chính không được chèn thêm vào giữa phần đang xem. Test này giữ phần KHUNG; độ xô lệch thật đo trên trình
 // duyệt. Số liệu giả, tròn.
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccrualReportResult, AccrualReportRow } from "@/hooks/useAccrualReport";
 import type { InvoiceAmountParts } from "@/lib/invoiceAmountParts";
 
-type Doc<T> = { data?: T; isError?: boolean };
+type Nguon = { data?: unknown; isError?: boolean; isLoading?: boolean; isFetched?: boolean; failureCount?: number };
+type Doc<T> = Nguon & { data?: T };
 const h = vi.hoisted(() => ({
+  /** Trạng thái query như TanStack trả: {} = đang tải lần đầu, có data = xong, isError = hỏng hẳn. */
+  query: (d: { data?: unknown; isError?: boolean }) => ({
+    refetch: vi.fn(), isError: false, isLoading: !d.data && !d.isError, isFetching: !d.data && !d.isError,
+    isFetched: !!d.data || !!d.isError, failureCount: d.isError ? 1 : 0, isPlaceholderData: false, ...d,
+  }),
   phone: false,
+  phong: "all",
+  loai: undefined as string | undefined,
+  phanBo: true,
   side: "income" as "income" | "expense",
   chonToa: [] as string[],
   coToa: true,
   chinh: undefined as unknown,
-  ghiChu: {} as { data?: unknown; isError?: boolean },
-  hoaDon: {} as { data?: unknown; isError?: boolean },
-  mucPhi: {} as { data?: unknown; isError?: boolean },
-  chuNha: {} as { data?: unknown; isError?: boolean },
-  tach: {} as { data?: unknown; isError?: boolean; isPlaceholderData?: boolean },
+  ghiChu: {} as Nguon,
+  hoaDon: {} as Nguon,
+  mucPhi: {} as Nguon,
+  chuNha: {} as Nguon,
+  tach: {} as Nguon & { isPlaceholderData?: boolean; isFetching?: boolean },
+  sauChot: 0,
   sauThang: { isPending: true } as { data?: unknown; isPending: boolean; isPlaceholderData?: boolean },
 }));
 
@@ -27,7 +37,8 @@ vi.mock("@/hooks/use-mobile", () => ({ usePhoneViewport: () => h.phone }));
 vi.mock("@/hooks/usePersistedState", () => ({
   usePersistedState: (key: string, fallback: unknown) => [
     key.endsWith(":month") ? "12-2026" : key.endsWith(":ym") ? { m: 12, y: 2026 }
-      : key.endsWith(":buildingIds") ? h.chonToa : key.endsWith(":side") ? h.side : fallback,
+      : key.endsWith(":buildingIds") ? h.chonToa : key.endsWith(":side") ? h.side : key.endsWith(":roomId") ? h.phong
+      : key.endsWith(":voucherType") ? h.loai ?? fallback : key.endsWith(":accrualMode") ? h.phanBo : fallback,
     vi.fn(),
   ],
 }));
@@ -43,17 +54,17 @@ vi.mock("@/hooks/useAccrualReport", () => ({
 }));
 vi.mock("@/hooks/useProfitPostLock", () => ({
   useProfitPostLockReport: ({ accrual }: { accrual: unknown }) => ({
-    accrual, isLoading: false, isError: false, entries: [], count: 0, income: 0, expense: 0, warnings: [],
+    accrual, isLoading: false, isError: false, entries: [], count: h.sauChot, income: 0, expense: 0, warnings: [],
   }),
 }));
 vi.mock("@/hooks/useProfitCashReport", () => ({
   useProfitCashReport: () => ({ isLoading: false, isError: false, refetch: vi.fn() }),
 }));
 vi.mock("@/hooks/useInvoices", () => ({ useInvoice: () => ({}) }));
-vi.mock("@/hooks/useProfitReportInvoices", () => ({ useProfitReportInvoices: () => h.hoaDon }));
-vi.mock("@/hooks/useReports", () => ({ useVacantRoomNotes: () => h.ghiChu }));
-vi.mock("@/hooks/useFeeConfigMatrix", () => ({ useFeeConfigMatrix: () => h.mucPhi }));
-vi.mock("@/hooks/useLandlordSettlement", () => ({ useLandlordIhomeProfit: () => ({ refetch: vi.fn(), ...h.chuNha }) }));
+vi.mock("@/hooks/useProfitReportInvoices", () => ({ useProfitReportInvoices: () => h.query(h.hoaDon) }));
+vi.mock("@/hooks/useReports", () => ({ useVacantRoomNotes: () => h.query(h.ghiChu) }));
+vi.mock("@/hooks/useFeeConfigMatrix", () => ({ useFeeConfigMatrix: () => h.query(h.mucPhi) }));
+vi.mock("@/hooks/useLandlordSettlement", () => ({ useLandlordIhomeProfit: () => h.query(h.chuNha) }));
 vi.mock("@/hooks/useUiPreferences", () => ({
   useUiPrefBool: (_key: string, fallback: boolean) => fallback,
   useSetUiPreference: () => ({ mutate: vi.fn() }),
@@ -63,7 +74,7 @@ vi.mock("@/hooks/useIncomeExpenseTypes", () => ({
   useIncomeExpenseTypes: () => ({ data: [] }),
 }));
 vi.mock("@/hooks/useInvoiceAmountParts", () => ({
-  useInvoiceAmountParts: () => ({ refetch: vi.fn(), isError: false, isPlaceholderData: false, isFetching: false, ...h.tach }),
+  useInvoiceAmountParts: () => h.query(h.tach),
 }));
 vi.mock("@/hooks/useFinancialAnalysis", () => ({ useFaMonthlyPnl: () => h.sauThang }));
 vi.mock("@/components/invoices/PaymentsSummaryDialog", () => ({ default: () => null }));
@@ -72,6 +83,7 @@ vi.mock("@/components/income-expenses/IncomeExpenseForm", () => ({ default: () =
 vi.mock("@/components/reports/MissingExpenseSettingsDialog", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitVerificationBar", () => ({ default: () => null }));
 vi.mock("@/components/reports/ProfitCommissionChecks", () => ({ default: () => <section data-testid="hoa-hong" /> }));
+vi.mock("@/components/reports/ProfitPostLockNotice", () => ({ default: ({ count }: { count: number }) => count > 0 ? <i data-testid="chip-sau-chot" /> : null }));
 vi.mock("@/components/reports/ProfitReportChecks", () => ({ default: () => <i data-testid="chip-bo-do" /> }));
 vi.mock("@/components/reports/ProfitAlertsMobile", () => ({ default: () => null }));
 vi.mock("@/components/buildings/BuildingFilterSelect", () => ({ BuildingFilterSelect: () => null }));
@@ -124,11 +136,11 @@ const dem = (selector: string) => document.querySelectorAll(selector).length;
 
 beforeEach(() => {
   Object.assign(h, {
-    phone: false, side: "income", chonToa: [], coToa: true, chinh: undefined, ghiChu: {}, hoaDon: {}, mucPhi: {},
+    phone: false, side: "income", chonToa: [], coToa: true, phong: "all", loai: undefined, phanBo: true, sauChot: 0, chinh: undefined, ghiChu: {}, hoaDon: {}, mucPhi: {},
     chuNha: {}, tach: {}, sauThang: { isPending: true },
   });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("Máy tính", () => {
   it("chưa có số nào: mọi khối đã có mặt, không có số 0 trông như số thật", () => {
@@ -219,6 +231,75 @@ describe("Máy tính", () => {
       rerender(trang());
       expect(screen.getAllByTestId("profit-income-row")).toHaveLength(2);
     });
+
+  // Ba lúc không được bắt danh sách đợi: nguồn phụ vừa hỏng một lượt (đang thử lại), mất mạng giữa chừng, và đang tải lại sau
+  // khi đã hỏng (danh sách đang xem không được biến mất).
+  it.each([
+    ["đang thử lại sau một lượt hỏng", { failureCount: 1 }],
+    ["mất mạng, nằm chờ mạng", { isLoading: false }],
+    ["đã hỏng, đang tải lại", { isFetched: true }],
+  ] as const)("nguồn phụ %s: danh sách hiện, không đứng khung chờ", (_ten, trangThai) => {
+    for (const nguon of ["ghiChu", "hoaDon"] as const) {
+      soChinhVe();
+      h[nguon] = { ...trangThai };
+      render(trang());
+      expect(screen.getAllByTestId("profit-income-row")).toHaveLength(2);
+      cleanup();
+    }
+    soChinhVe();
+    Object.assign(h, { chonToa: ["b1"], mucPhi: { ...trangThai }, chuNha: { ...trangThai } });
+    render(trang());
+    expect(screen.getAllByTestId("profit-expense-row").length).toBeGreaterThan(0);
+  });
+
+  it("nguồn phụ treo quá 8 giây thì hiện danh sách không có nó", () => {
+    vi.useFakeTimers();
+    soChinhVe();
+    h.ghiChu = {};
+    render(trang());
+    act(() => { vi.advanceTimersByTime(7_900); });
+    expect(screen.queryAllByTestId("profit-income-row")).toHaveLength(0);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(screen.getAllByTestId("profit-income-row")).toHaveLength(2);
+  });
+
+  // Bộ lọc tắt bớt nguồn phụ: nguồn đang tắt đứng ở trạng thái chưa tải mãi, không được đợi nó.
+  it.each([
+    ["lọc một phòng", { phong: "r1" }, "profit-income-row"],
+    ["chỉ khoản chi", { loai: "EXPENSE" }, "profit-expense-row"],
+    ["chỉ khoản thu", { loai: "INCOME", chonToa: ["b1"] }, "profit-income-row"],
+  ] as const)("%s: nguồn đang tắt không giữ danh sách lại", (_ten, loc, dongHien) => {
+    soChinhVe();
+    const tat = { isLoading: false };
+    Object.assign(h, loc, { mucPhi: tat, chuNha: tat }, "loai" in loc && loc.loai === "INCOME" ? {} : { ghiChu: tat });
+    render(trang());
+    expect(screen.getAllByTestId(dongHien).length).toBeGreaterThan(0);
+  });
+
+  it("có phiếu mới trong tháng: phần tách cũ còn trùng dòng thì khối hạng mục giữ nguyên, không xoá trắng", () => {
+    tatCaVe();
+    const { rerender } = render(trang());
+    const truoc = screen.getByTestId("profit-categories-income").textContent;
+    expect(truoc).toMatch(/Theo hạng mục \(\d+\)/);
+    h.tach = { data: h.tach.data, isPlaceholderData: true, isFetching: true, isFetched: false };
+    rerender(trang());
+    expect(screen.getByTestId("profit-categories-income").textContent).toBe(truoc);
+    expect(screen.queryAllByTestId("income-part-wait")).toHaveLength(0);
+    // số giữ tạm của tháng khác, không trùng dòng nào: vẫn vẽ vạch xám
+    h.tach = { ...h.tach, data: new Map([["thang-khac", PHAN_TACH]]) };
+    rerender(trang());
+    expect(screen.getAllByTestId("income-part-wait")).toHaveLength(4);
+  });
+
+  it("chip phát sinh sau chốt và chip chờ duyệt hiện cùng số chính, không đợi bộ dò", () => {
+    soChinhVe();
+    h.sauChot = 1;
+    h.chinh = { ...SO_CHINH, pendingCount: 2, pendingIncome: 3_000_000 };
+    render(trang());
+    expect(screen.queryByTestId("chip-bo-do")).toBeNull();
+    expect(screen.getByTestId("chip-sau-chot")).toBeTruthy();
+    expect(screen.getByText(/2 phiếu chờ duyệt/)).toBeTruthy();
+  });
 
   it("chip cảnh báo đợi đủ nguồn rồi hiện một lượt; nguồn lỗi thì vẫn hiện", () => {
     tatCaVe();

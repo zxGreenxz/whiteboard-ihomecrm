@@ -45,7 +45,7 @@ import { useUiPrefBool, useSetUiPreference } from "@/hooks/useUiPreferences";
 import { useHiddenInReportTypes, useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
 import { useVacantRoomNotes } from "@/hooks/useReports";
 import { useInvoiceAmountParts } from "@/hooks/useInvoiceAmountParts";
-import { categorySharesOf, invoiceAdjustmentsText } from "@/lib/invoiceAmountParts";
+import { categorySharesOf, invoiceAdjustmentsText, partsFirstLoad } from "@/lib/invoiceAmountParts";
 import { CategoryShareBlock, IncomePartCells } from "@/components/reports/IncomeBreakdown";
 import { ProfitFilterBar, ProfitRowSearchInput } from "@/components/reports/ProfitRowFilters";
 import {
@@ -70,6 +70,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { SkeletonBar } from "@/components/loading/LoadingState";
+import { stillFirstLoad, useBoundedWait } from "@/components/loading/firstLoad";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -393,9 +394,8 @@ function ProfitDistributionDesktop() {
   // đầy đủ của toà).
   // B5: bật mặc định cả khi chưa chọn toà (hook tự quét mọi toà theo RLS).
   const vacancyEnabled = voucherType !== "EXPENSE" && roomId === "all";
-  const { data: vacantNotes, isError: vacantNotesError } = useVacantRoomNotes(scopeIds, endDate, vacancyEnabled && scopeReady, {
-    includeEndedContracts: true,
-  });
+  const notesQuery = useVacantRoomNotes(scopeIds, endDate, vacancyEnabled && scopeReady, { includeEndedContracts: true });
+  const vacantNotes = notesQuery.data;
   // Mốc đếm số ngày trống: tháng cũ chốt theo cuối tháng, tháng hiện tại tới hôm nay.
   const todayStr = format(new Date(), "yyyy-MM-dd");
   const vacancyRefDate = endDate < todayStr ? endDate : todayStr;
@@ -404,18 +404,20 @@ function ProfitDistributionDesktop() {
   // phiếu chờ duyệt quá 30 ngày. Chỉ ở chế độ phân bổ theo kỳ (theo ngày phiếu thì phiếu tháng lân
   // cận lệch tháng ⇒ dò không tin cậy). Toà vận hành cho chủ nhà không trả tiền nhà ⇒ bỏ khoản đó.
   const checkFees = !loading && accrualMode && voucherType !== "INCOME" && roomId === "all";
-  const { data: feeRates, isError: feeRatesError } = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const feeRatesQuery = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const feeRates = feeRatesQuery.data;
   const checkMonth = checkFees ? `${ym}-01` : null;
-  const { data: landlordRows, isError: landlordError } = useLandlordIhomeProfit(checkMonth, checkMonth);
-  // Nguồn phụ còn đang tải (lỗi thì thôi đợi). Chip cảnh báo hiện MỘT lượt khi cả hai đã xong: hiện dần thì chip sau đẩy
-  // chip trước sang dòng khác, và bộ dò chưa biết toà vận hành cho chủ nhà thì báo thiếu tiền nhà oan (điện thoại cũng
-  // chờ như vậy).
-  const notesWaiting = vacancyEnabled && !vacantNotes && !vacantNotesError;
-  const checksWaiting = checkFees && ((!feeRates && !feeRatesError) || (!landlordRows && !landlordError));
-  const chipsWaiting = loading || notesWaiting || checksWaiting;
+  const landlordQuery = useLandlordIhomeProfit(checkMonth, checkMonth);
+  const landlordRows = landlordQuery.data;
+  // Bộ dò chưa biết toà nào vận hành cho chủ nhà thì báo thiếu tiền nhà oan ⇒ đợi câu trả lời đầu tiên rồi mới dò.
+  const landlordKnown = !!landlordRows || landlordQuery.isFetched;
+  // Nguồn phụ còn đang tải lần đầu. Chip của bộ dò hiện MỘT lượt khi cả hai đã xong: hiện dần thì chip sau đẩy chip trước
+  // sang dòng khác. Hai chip lấy từ số chính (chờ duyệt, phát sinh sau chốt) hiện cùng số chính, không đợi.
+  const notesWaiting = useBoundedWait(vacancyEnabled && stillFirstLoad(notesQuery));
+  const checksWaiting = useBoundedWait(checkFees && (stillFirstLoad(feeRatesQuery) || stillFirstLoad(landlordQuery)));
   const profitChecks = useMemo(
     () =>
-      !checkFees || !accrual || !feeRates
+      !checkFees || !accrual || !feeRates || !landlordKnown
         ? null
         : computeProfitReportChecks({
             rows: accrual.rows,
@@ -426,7 +428,7 @@ function ProfitDistributionDesktop() {
             skipRentBuildingIds: landlordRows?.map((r) => r.building_id),
             today: todayStr,
           }),
-    [checkFees, accrual, feeRates, buildings, expenseTypes, scopeIds, landlordRows, todayStr]
+    [checkFees, accrual, feeRates, landlordKnown, buildings, expenseTypes, scopeIds, landlordRows, todayStr]
   );
   const roomSummary = useMemo(() => (vacantNotes ? summarizeRoomNotes(vacantNotes) : null), [vacantNotes]);
 
@@ -767,18 +769,20 @@ function ProfitDistributionDesktop() {
   );
   // Một lệnh cho cả: tên + còn thiếu, chi tiết "hoá đơn tháng đầu" (kỳ tiền phòng, đã thu/tổng, cọc) và kỳ tiền
   // phòng của hoá đơn KHÔNG đủ ngày (tô xanh lá + ghi chú kỳ).
-  const { data: reportInvoices, isError: reportInvoicesError } = useProfitReportInvoices(
+  const reportInvoicesQuery = useProfitReportInvoices(
     accrualMode ? { organizationId: scopeReady ? selectedOrganizationId : null, month: ym } : { invoiceIds },
   );
+  const reportInvoices = reportInvoicesQuery.data;
   const invoiceTotals = reportInvoices?.totals;
   const firstInvoiceDetails = reportInvoices?.firstDetails;
   const rentPeriods = reportInvoices?.rentPeriods;
 
   // Danh sách hiện một lượt: ghi chú phòng và hoá đơn của tháng (hỏi song song với số chính) chèn thêm dòng, thêm chữ vào
   // giữa danh sách khoản thu; bộ dò chèn dòng "chưa có phiếu" vào khoản chi khi lọc một toà. Số ở thẻ và tổng khung
-  // không đợi.
+  // không đợi. Nguồn phụ hỏng, mất mạng hoặc quá 8 giây thì hiện danh sách không có nó, tới sau thì chèn vào.
+  const invoicesWaiting = useBoundedWait(accrualMode && stillFirstLoad(reportInvoicesQuery));
   const listWaiting: Record<Side, boolean> = {
-    income: loading || notesWaiting || (accrualMode && !reportInvoices && !reportInvoicesError),
+    income: loading || notesWaiting || invoicesWaiting,
     expense: loading || (buildingIds.length === 1 && checksWaiting),
   };
 
@@ -793,16 +797,17 @@ function ProfitDistributionDesktop() {
         .map((r) => ({ key: r.key, invoiceId: r.invoiceId!, amount: r.amount, voucherIds: r.voucherIds! })),
     [shownIncomeRows]
   );
+  const partsQuery = useInvoiceAmountParts(partsRequests, !loading);
   const {
     data: incomeParts,
     isError: partsError,
     refetch: retryParts,
     isPlaceholderData: partsPlaceholder,
     isFetching: partsFetching,
-  } = useInvoiceAmountParts(partsRequests, !loading);
+  } = partsQuery;
   // Phần tách về SAU số chính: trong lúc chờ, dòng đã gửi đi tách vẽ sẵn đúng hình bảng cột với vạch xám trong bốn
-  // ô, để dòng không đổi chiều cao khi số tới. `placeholder` = phần tách của tháng/toà trước (hook giữ tạm).
-  const partsWaiting = !loading && partsRequests.length > 0 && !partsError && (!incomeParts || partsPlaceholder);
+  // ô, để dòng không đổi chiều cao khi số tới.
+  const partsWaiting = useBoundedWait(!loading && partsRequests.length > 0 && partsFirstLoad(partsQuery, partsRequests));
   const waitingPartKeys = useMemo(
     () => new Set(partsWaiting ? partsRequests.map((r) => r.key) : []),
     [partsWaiting, partsRequests]
@@ -1566,12 +1571,12 @@ function ProfitDistributionDesktop() {
       <ProfitHubSlot name="chips">
         {/* Bộ dò chung (mọi toà trong phạm vi): chi cố định thiếu / có thể trùng, chờ duyệt quá 30
             ngày, phòng chưa có hoá đơn / có hoá đơn chưa thu, HĐ kết thúc chưa thanh lý, phòng trống. */}
-        {!chipsWaiting && <>
-        <ProfitReportChecks
+        {!loading && !notesWaiting && !checksWaiting && <ProfitReportChecks
           checks={profitChecks}
           roomSummary={roomSummary}
           onCreateExpense={canCreate ? openCreateFixedFee : undefined}
-        />
+        />}
+        {!loading && <>
         <ProfitPostLockNotice
           entries={postLock.entries}
           count={postLock.count}

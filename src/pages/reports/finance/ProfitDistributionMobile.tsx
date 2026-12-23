@@ -15,9 +15,10 @@ import { useUiPrefBool, useSetUiPreference } from "@/hooks/useUiPreferences";
 import { useHiddenInReportTypes, useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
 import { useVacantRoomNotes } from "@/hooks/useReports";
 import { useInvoiceAmountParts } from "@/hooks/useInvoiceAmountParts";
-import { categorySharesOf, invoiceAdjustmentsText } from "@/lib/invoiceAmountParts";
+import { categorySharesOf, invoiceAdjustmentsText, partsFirstLoad } from "@/lib/invoiceAmountParts";
 import { CategoryShareBlock, IncomePartsGrid } from "@/components/reports/IncomeBreakdown";
 import { SkeletonBar } from "@/components/loading/LoadingState";
+import { stillFirstLoad, useBoundedWait } from "@/components/loading/firstLoad";
 import { ProfitFilterBar, ProfitRowSearchInput } from "@/components/reports/ProfitRowFilters";
 import {
   NO_CATEGORIES,
@@ -211,7 +212,8 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   );
   const { data: detailInvoice } = useInvoice(detailInvoiceId ?? undefined);
   // Phòng trống / thiếu hoá đơn trong tháng (cột Thu) — cùng hook desktop.
-  const { data: vacantNotes, isError: vacantNotesError } = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
+  const notesQuery = useVacantRoomNotes(scopeIds, endDate, scopeReady, { includeEndedContracts: true });
+  const { data: vacantNotes, isError: vacantNotesError } = notesQuery;
   // Mốc đếm số ngày trống: tháng cũ chốt theo cuối tháng, tháng hiện tại tới hôm nay.
   const todayStr = format(new Date(), "yyyy-MM-dd");
   const vacancyRefDate = endDate < todayStr ? endDate : todayStr;
@@ -465,9 +467,10 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     () => Array.from(new Set(incomeRows.filter((r) => r.invoiceId).map((r) => r.invoiceId!))),
     [incomeRows],
   );
-  const { data: reportInvoices, isError: reportInvoicesError } = useProfitReportInvoices(
+  const reportInvoicesQuery = useProfitReportInvoices(
     accrualMode ? { organizationId: scopeReady ? selectedOrganizationId : null, month: ymStr } : { invoiceIds },
   );
+  const reportInvoices = reportInvoicesQuery.data;
   const invoiceTotals = reportInvoices?.totals;
   const firstInvoiceDetails = reportInvoices?.firstDetails;
   const rentPeriods = reportInvoices?.rentPeriods;
@@ -483,13 +486,14 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
         .map((r) => ({ key: r.key, invoiceId: r.invoiceId!, amount: r.amount, voucherIds: r.voucherIds! })),
     [shownIncomeRows],
   );
+  const partsQuery = useInvoiceAmountParts(partsRequests, !loading);
   const {
     data: incomeParts, isError: partsError, refetch: retryParts,
     isPlaceholderData: partsPlaceholder, isFetching: partsFetching,
-  } = useInvoiceAmountParts(partsRequests, !loading);
+  } = partsQuery;
   // Phần tách về SAU số chính: trong lúc chờ, thẻ đã gửi đi tách vẽ sẵn khung bốn ô với vạch xám để thẻ không cao thêm
-  // khi số tới (đồng bộ desktop). `placeholder` = phần tách của tháng/toà trước, hook giữ tạm.
-  const partsWaiting = !loading && partsRequests.length > 0 && !partsError && (!incomeParts || partsPlaceholder);
+  // khi số tới (đồng bộ desktop).
+  const partsWaiting = useBoundedWait(!loading && partsRequests.length > 0 && partsFirstLoad(partsQuery, partsRequests));
   const waitingPartKeys = useMemo(
     () => new Set(partsWaiting ? partsRequests.map((r) => r.key) : []),
     [partsWaiting, partsRequests],
@@ -582,9 +586,11 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   // Bộ dò dùng chung (đồng bộ desktop): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm
   // vi + phiếu chờ duyệt quá 30 ngày; chỉ chế độ phân bổ theo kỳ; toà vận hành cho chủ nhà bỏ tiền nhà.
   const checkFees = !loading && accrualMode;
-  const { data: feeRates, isError: feeRatesError } = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const feeRatesQuery = useFeeConfigMatrix(undefined, { enabled: checkFees });
+  const { data: feeRates, isError: feeRatesError } = feeRatesQuery;
   const checkMonth = checkFees ? `${ymStr}-01` : null;
-  const { data: landlordRows, isError: landlordError } = useLandlordIhomeProfit(checkMonth, checkMonth);
+  const landlordQuery = useLandlordIhomeProfit(checkMonth, checkMonth);
+  const { data: landlordRows, isError: landlordError } = landlordQuery;
   // Chưa biết toà nào vận hành cho chủ nhà thì chưa dò: thiếu danh sách đó, tiền nhà của toà vận hành bị báo thiếu oan.
   const profitChecks = useMemo(
     () =>
@@ -730,10 +736,12 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   const checksWaiting = accrualMode && ((!feeRates && !feeRatesError) || (!landlordRows && !landlordError));
   const alertsChecking = loading || notesWaiting || checksWaiting;
   // Danh sách hiện một lượt: ghi chú phòng và hoá đơn của tháng chèn thêm dòng, thêm chữ vào giữa danh sách khoản thu;
-  // bộ dò chèn dòng "chưa có phiếu" vào khoản chi khi lọc một toà. Thẻ tổng không đợi (đồng bộ desktop).
-  const listWaiting = loading || (side === "income"
-    ? notesWaiting || (accrualMode && !reportInvoices && !reportInvoicesError)
-    : buildingIds.length === 1 && checksWaiting);
+  // bộ dò chèn dòng "chưa có phiếu" vào khoản chi khi lọc một toà. Thẻ tổng không đợi. Nguồn phụ hỏng, mất mạng hoặc quá
+  // 8 giây thì hiện danh sách không có nó, tới sau thì chèn vào (đồng bộ desktop).
+  const listExtrasWaiting = useBoundedWait(side === "income"
+    ? (scopeReady && stillFirstLoad(notesQuery)) || (accrualMode && stillFirstLoad(reportInvoicesQuery))
+    : buildingIds.length === 1 && accrualMode && (stillFirstLoad(feeRatesQuery) || stillFirstLoad(landlordQuery)));
+  const listWaiting = loading || listExtrasWaiting;
   // Chỉ báo khi lỗi mà CHƯA có dữ liệu — tải lại nền lỗi nhưng còn số cũ thì bộ dò vẫn chạy trên số đó.
   const alertsUnchecked: string[] = [];
   if (accrualMode && ((feeRatesError && !feeRates) || (landlordError && !landlordRows)))

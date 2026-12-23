@@ -32,6 +32,18 @@ export const invoiceAmountPartsSchema = z.object({
 });
 export type InvoiceAmountParts = z.infer<typeof invoiceAmountPartsSchema>;
 
+/**
+ * Phần tách của chính các dòng này chưa về lần nào: chưa có gì, hoặc chỉ có số hook giữ tạm từ tháng/toà khác. Số giữ tạm còn
+ * trùng dòng đang hiện (vừa thêm một phiếu, lọc bớt toà) thì cứ hiện số đó trong lúc tải, không xoá trắng rồi hiện lại.
+ */
+export function partsFirstLoad(
+  query: { data?: ReadonlyMap<string, unknown>; isPlaceholderData: boolean; isFetching: boolean; isFetched: boolean; failureCount: number },
+  requests: readonly { key: string }[],
+): boolean {
+  if (!query.isFetching || query.isFetched || query.failureCount > 0) return false;
+  return !query.data || (query.isPlaceholderData && !requests.some((r) => query.data?.has(r.key)));
+}
+
 /** Kết quả public.invoice_amount_parts_v1 — chỉ có dòng của hoá đơn người gọi đọc được. */
 export const invoiceAmountPartsRowsSchema = z.array(invoiceAmountPartsSchema.extend({ key: z.string() }));
 

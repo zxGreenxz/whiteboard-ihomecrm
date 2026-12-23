@@ -284,6 +284,8 @@
     "src/components/contracts/detail/ContractDetailLoadingFrame.tsx",
     "src/components/dashboard/ChartSkeleton.tsx",
     "src/components/loading/LoadingState.tsx",
+    "src/components/loading/__tests__/firstLoad.test.tsx",
+    "src/components/loading/firstLoad.ts",
     "src/hooks/useRentSupportPayout.ts",
     "src/components/contracts/contract-form/RentSupportScheduleEditor.tsx",
     "src/components/contracts/contract-form/ConnectedRentSupportScheduleEditor.tsx",
