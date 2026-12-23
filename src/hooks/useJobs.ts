@@ -43,8 +43,8 @@ const daysAgoISO = (n: number): string => {
 
 // CHỈ select cột UI thật sự đọc (TaskTable/TasksMobilePage/TaskDetail/
 // TaskComplete/MyDay). Các cột audit chỉ-để-GHI (user_id, visible_to_customer,
-// completion_attachments, completion_lat/lng/…, started_at, updated_at) không
-// kéo về theo list. buildings cần latitude/longitude cho geo-fence khi hoàn
+// completion_attachments, completion_lat/lng/…, started_at) không
+// kéo về theo list; `updated_at` đi cùng JOB_SOURCE_SELECT. buildings cần latitude/longitude cho geo-fence khi hoàn
 // thành (JobCaptureCamera); địa chỉ watermark lấy từ reverse-geocode nên không
 // cần cột địa chỉ. Đổi cột ở đây nhớ sửa Job/JobBuildingRef trong types/jobs.ts.
 export const JOB_LIST_SELECT = `

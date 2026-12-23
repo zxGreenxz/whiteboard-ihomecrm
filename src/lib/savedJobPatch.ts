@@ -19,7 +19,7 @@ function savedRow(row: Row, saved: SavedJob): Row {
   // Hai lần lưu về ngược thứ tự: giữ bản ghi sau.
   if (time(row.updated_at) > time(saved.updated_at)) return row;
   if (NAMED.some((field) => saved[field] !== undefined && saved[field] !== row[field])) return row;
-  // Chỉ chép ô mà danh sách có đọc; `updated_at` để so ở lần lưu sau.
+  // Chỉ chép ô mà danh sách có đọc; `updated_at` luôn chép để so ở lần lưu sau.
   const next: Row = { ...row };
   for (const [field, value] of Object.entries(saved))
     if (value !== undefined && (field in row || field === "updated_at")) next[field] = value;

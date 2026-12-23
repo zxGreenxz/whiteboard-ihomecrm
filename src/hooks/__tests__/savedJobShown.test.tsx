@@ -34,9 +34,10 @@ vi.mock("@/integrations/supabase/client", () => ({
         range: async (from: number) => {
           const kind = cols.includes("exclude_from_salary") ? "month" : cols.includes("user_id") ? "day" : "list";
           server.reads.push(kind);
-          // Danh sách phiếu không đọc `updated_at`, bảng đối soát không đọc `status` — như câu lệnh thật.
+          // Chỉ trả cột mà câu lệnh có đọc; bảng đối soát không đọc `status` — như câu lệnh thật.
           const data = from > 0 ? [] : structuredClone(server.rows.filter(match)).map((row) => {
-            if (kind !== "day") { delete row.updated_at; delete row.user_id; }
+            if (kind !== "day") delete row.user_id;
+            if (!cols.includes("updated_at")) delete row.updated_at;
             if (kind === "month") delete row.status;
             return row;
           });
@@ -125,7 +126,7 @@ describe("dòng việc vừa ghi hiện ngay", () => {
     await tick(900);
     expect(server.reads).toEqual(["list", "list"]);
     expect(rows.current.isFetching).toBe(false);
-    expect(rows.current.data?.find((row) => row.id === "a")).not.toHaveProperty("updated_at");
+    expect(rows.current.data?.find((row) => row.id === "a")).toMatchObject({ updated_at: server.rows[0].updated_at });
   });
 
   it("sửa tên, hạn, mức gấp, ghi chú: dòng đổi ngay ở mọi danh sách, tên toà giữ nguyên, không thêm cột lạ", async () => {
@@ -160,6 +161,17 @@ describe("dòng việc vừa ghi hiện ngay", () => {
     expect(rows.current.isFetching).toBe(true);
     await tick(900);
     expect(rows.current.data?.[0]).toMatchObject({ title: "Tên mới", buildings: { name: "Toà 2" } });
+  });
+
+  it.each(["building_id", "room_id", "job_type_id", "assignee_id"])("đổi %s: giữ nguyên dòng cũ tới lượt hỏi lại", async (field) => {
+    const rows = list(), save = see(() => useUpdateJob());
+    await tick(900);
+    const before = rows.current.data;
+    void press(() => save.current.mutateAsync({ id: "a", patch: { title: "Tên mới", [field]: "moi" } }));
+    await tick(70);
+    expect(rows.current.data).toBe(before);
+    await tick(900);
+    expect(rows.current.data?.[0]).toMatchObject({ title: "Tên mới", [field]: "moi" });
   });
 
   it("lượt hỏi lại trả khác thì lấy theo máy chủ", async () => {
@@ -374,6 +386,23 @@ describe("hai lần bấm liên tiếp", () => {
     await tick(130);
     expect(notes()).toEqual(["lần hai", "lần hai"]);
     await tick(900);
+    expect(notes()).toEqual(["lần hai", "lần hai"]);
+  });
+
+  it("kết quả lần một kẹt đường về, tới sau cả lượt tải lại của lần hai: không kéo danh sách về bản cũ", async () => {
+    const rows = list(), today = day(TODAY), one = see(() => useUpdateJob()), two = see(() => useUpdateJob());
+    const notes = () => [rows, today].map((hook) => hook.current.data?.find((row) => row.id === "a")?.completion_description);
+    const note = (text: string) => ({ id: "a", patch: { completion_description: text } });
+    await tick(900);
+    server.writeMs = 4000;
+    server.rows[0].completion_description = null;
+    void press(() => one.current.mutateAsync(note("lần một"))); // máy chủ ghi lúc 2000, trả lúc 4000
+    await tick(2100);
+    server.writeMs = 20;
+    void press(() => two.current.mutateAsync(note("lần hai")));
+    await tick(1000); // lần hai xong, danh sách đã tải lại
+    expect(notes()).toEqual(["lần hai", "lần hai"]);
+    await tick(950); // kết quả lần một vừa về, lượt tải lại của nó chưa xong
     expect(notes()).toEqual(["lần hai", "lần hai"]);
   });
 });
