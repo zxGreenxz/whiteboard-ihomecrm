@@ -52,10 +52,12 @@ describe("Truy vấn cả đội trên màn của người giám sát", () => {
   it("dừng lấy dữ liệu khi xem kho phiếu, mở lại bắt kịp và làm mới ngay sau giao việc", async () => {
     const view = render(page());
     await tick();
-    await tick(30_000);
+    await tick(119_000);
+    expect(state.rpc).toHaveBeenCalledTimes(1);
+    await tick(1_000);
     expect(state.rpc).toHaveBeenCalledTimes(2);
     view.rerender(page(true));
-    await tick(60_000);
+    await tick(240_000);
     expect(state.rpc).toHaveBeenCalledTimes(2);
     view.rerender(page());
     await tick();

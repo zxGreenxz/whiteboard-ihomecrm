@@ -21,7 +21,7 @@ const harness = vi.hoisted(() => {
     removeChannel: vi.fn(),
     channelFactory: vi.fn(() => channel),
     useEffect: vi.fn(),
-    prefetchDomain: vi.fn(),
+    napPrefetchPages: vi.fn(),
   };
 });
 
@@ -48,34 +48,20 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-// prefetchPages kéo theo hooks của 4 trang (supabase client, permission…) — hub
-// import ĐỘNG nó, nên mock ở đây vừa giữ test nhẹ vừa cho phép ĐẾM số lần hâm
-// cache. Cửa chặn route/throttle nằm ở prefetchGate, KHÔNG bị mock.
-// Từ 21/10 hub gọi prefetchDomainTuHub (kiểm quyền xem domain rồi mới
-// prefetchDomain) — phần kiểm quyền có test riêng ở prefetchDomainTuHub.test.ts.
-vi.mock("@/lib/prefetchPages", () => ({
-  prefetchDomain: harness.prefetchDomain,
-  prefetchDomainTuHub: harness.prefetchDomain,
-}));
+// Hub không được nạp module tải trước các trang (ca «màn đang đóng» bên dưới).
+vi.mock("@/lib/prefetchPages", () => {
+  harness.napPrefetchPages();
+  return {};
+});
 
 import {
   useRealtimeDataSync,
   __hubRefsForTest,
   markLocalWrite,
 } from "@/hooks/useRealtimeDataSync";
-// Nạp sẵn module ĐÃ MOCK ở trên. Với fake timers, lần `import()` ĐẦU TIÊN cần
-// một nhịp thật của event loop nên không resolve trong microtask — thiếu dòng
-// này thì ca prefetch đo nhầm thành "hub không gọi" dù hub có gọi.
-import "@/lib/prefetchPages";
 import { __resetLocalWriteEchoForTest } from "@/lib/realtime/localWriteEcho";
-import { __resetPrefetchGateForTest } from "@/lib/realtime/prefetchGate";
 import { __resetTabNghiForTest } from "@/lib/realtime/tabNghi";
 import { QueryClient } from "@tanstack/react-query";
-
-/** Đẩy hết microtask đang chờ — dynamic import của hub resolve ở đây. */
-async function xaMicrotask() {
-  for (let i = 0; i < 50; i += 1) await Promise.resolve();
-}
 
 const NEW_REPORT_ROOTS = new Set([
   "occupancy-dashboard",
@@ -116,15 +102,12 @@ function triggerTable(table: string) {
 describe("useRealtimeDataSync report invalidation", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // Không có document ⇒ không prefetch (prefetchGate) nhưng cụm vẫn nhả: từ
-    // 23/12/2026 `visibilityState: "hidden"` nghĩa là GIỮ cụm tới khi tab hiện lại.
+    // Không có document thì cụm vẫn nhả; `visibilityState: "hidden"` nghĩa là GIỮ cụm tới khi tab hiện lại.
     vi.stubGlobal("document", undefined);
     __resetTabNghiForTest();
-    // Hai sổ cấp MODULE: mốc "vừa tự ghi" và mốc prefetch gần nhất. Không dọn thì
-    // ca sau thừa hưởng mốc của ca trước và xanh/đỏ theo thứ tự chạy.
+    // Sổ cấp MODULE: mốc "vừa tự ghi". Không dọn thì ca sau thừa hưởng mốc của ca trước và xanh/đỏ theo thứ tự chạy.
     __resetLocalWriteEchoForTest();
-    __resetPrefetchGateForTest();
-    harness.prefetchDomain.mockReset();
+    harness.napPrefetchPages.mockReset();
     harness.handlers.clear();
     harness.queryClient = new QueryClient();
     harness.invalidateQueries.mockReset();
@@ -695,64 +678,20 @@ describe("useRealtimeDataSync report invalidation", () => {
     expect(invalidatedRoots()).toEqual(["customers", "customer-residence"]);
   });
 
-  // ── CỬA CHẶN PREFETCH (plan con B, mục 2) ────────────────────────────────
-  it("không prefetch domain khi đang đứng ở chính trang của domain đó", async () => {
-    vi.stubGlobal("document", { visibilityState: "visible" });
-    vi.stubGlobal("window", { location: { pathname: "/contracts" } });
-
-    useRealtimeDataSync();
-    triggerTable("contracts");
-    await xaMicrotask();
-
-    expect(harness.prefetchDomain).not.toHaveBeenCalled();
-  });
-
-  it("không prefetch domain trong cửa sổ vừa tự ghi", async () => {
+  it("đang ở màn khác: chỉ đánh dấu dữ liệu cũ, không tải trước màn đang đóng", async () => {
     vi.stubGlobal("document", { visibilityState: "visible" });
     vi.stubGlobal("window", { location: { pathname: "/dashboard" } });
+    const key = ["income-expenses", "list"];
+    harness.queryClient.setQueryData(key, ["cũ"]);
 
     useRealtimeDataSync();
-    markLocalWrite(["contracts"]);
-    triggerTable("contracts");
-    await xaMicrotask();
+    triggerTable("income_expenses");
+    // `import()` chỉ chạy ở nhịp thật của event loop.
+    vi.useRealTimers();
+    await new Promise((xong) => setTimeout(xong, 50));
 
-    expect(harness.prefetchDomain).not.toHaveBeenCalled();
-  });
-
-  it("prefetch khi ở trang khác, nhưng throttle 10 giây theo domain", async () => {
-    vi.stubGlobal("document", { visibilityState: "visible" });
-    vi.stubGlobal("window", { location: { pathname: "/dashboard" } });
-
-    useRealtimeDataSync();
-    triggerTable("contracts");
-    await xaMicrotask();
-    expect(harness.prefetchDomain).toHaveBeenCalledTimes(1);
-    expect(harness.prefetchDomain.mock.calls[0]?.[1]).toBe("contracts");
-
-    vi.advanceTimersByTime(5000);
-    triggerTable("contracts");
-    await xaMicrotask();
-    expect(harness.prefetchDomain).toHaveBeenCalledTimes(1);
-
-    vi.advanceTimersByTime(10_000);
-    triggerTable("contracts");
-    await xaMicrotask();
-    expect(harness.prefetchDomain).toHaveBeenCalledTimes(2);
-  });
-
-  it("throttle đếm RIÊNG từng domain — hoá đơn không bị chặn vì hợp đồng", async () => {
-    vi.stubGlobal("document", { visibilityState: "visible" });
-    vi.stubGlobal("window", { location: { pathname: "/dashboard" } });
-
-    useRealtimeDataSync();
-    triggerTable("contracts");
-    await xaMicrotask();
-    triggerTable("invoices");
-    await xaMicrotask();
-
-    expect(
-      harness.prefetchDomain.mock.calls.map((c) => c[1]),
-    ).toEqual(["contracts", "invoices"]);
+    expect(harness.queryClient.getQueryState(key)).toMatchObject({ isInvalidated: true, fetchStatus: "idle" });
+    expect(harness.napPrefetchPages).not.toHaveBeenCalled();
   });
 
   // ── BẮT KỊP SAU GIÁN ĐOẠN (21/10/2026, RT-HUB-1 / RT-DB-3) ────────────────

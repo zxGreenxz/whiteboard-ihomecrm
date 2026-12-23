@@ -34,7 +34,6 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["sale-room-inventory"],
       ["room-reservations"],
     ],
-    domain: "contracts",
   },
   // contract_terminations: hồ sơ thanh lý đổi status (DRAFT → PENDING_APPROVAL →
   // APPROVED/COMPLETED) và đổi số quyết toán. Từ Đợt −1 có trigger đông cứng đầu
@@ -64,7 +63,6 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["customer-residence"],
       ["customers"],
     ],
-    domain: "contracts",
   },
   // contract_transfers: Đợt 2 biến bảng này thành SỔ AUDIT thật (audit ghi trước,
   // không nuốt lỗi) và dựng projection đoạn cư trú đọc từ nó. Chuỗi cư trú đổi mà
@@ -89,6 +87,5 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["customers"],
       ["rooms"],
     ],
-    domain: "contracts",
   },
 ];

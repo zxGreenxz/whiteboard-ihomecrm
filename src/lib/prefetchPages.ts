@@ -263,8 +263,7 @@ function warmRouteChunk(domain: PrefetchDomain) {
 
 // --- API chính -----------------------------------------------
 
-/** Prefetch 1 domain (data + chunk). Realtime hub gọi lại hàm này để giữ
- *  cache luôn ấm sau khi invalidate. Nuốt lỗi — prefetch fail thì trang tự
+/** Prefetch 1 domain (data + chunk). Nuốt lỗi — prefetch fail thì trang tự
  *  tải như cũ, không được làm màn chính văng lỗi. */
 export function prefetchDomain(qc: QueryClient, domain: PrefetchDomain) {
   try {
@@ -300,41 +299,6 @@ const MODULE_CUA_DOMAIN: Record<PrefetchDomain, string> = {
 
 export function duocXemDomain(perms: PermsLike, domain: PrefetchDomain): boolean {
   return canUse(perms, MODULE_CUA_DOMAIN[domain], "view");
-}
-
-/**
- * Bảng quyền đang hiệu lực, đọc từ cache react-query (query ['my-permissions',
- * <org>] do useMyPermissions nạp).
- *
- * Hub realtime mount ở AppProviders, NGOÀI OrganizationProvider, nên không gọi
- * được useMyPermissions. Cache là nguồn chung: lấy query đang có observer (công
- * ty đang chọn), mới nhất trước; không có thì lấy bản mới nhất bất kỳ.
- */
-export function quyenTrongCache(qc: QueryClient): PermsLike | undefined {
-  const queries = qc
-    .getQueryCache()
-    .findAll({ queryKey: ["my-permissions"] })
-    .filter((query) => query.state.data !== undefined)
-    .sort((a, b) =>
-      (b.getObserversCount() > 0 ? 1 : 0) - (a.getObserversCount() > 0 ? 1 : 0)
-      || b.state.dataUpdatedAt - a.state.dataUpdatedAt,
-    );
-  return queries[0]?.state.data as PermsLike | undefined;
-}
-
-/**
- * Lượt prefetch do HUB REALTIME kích hoạt (RT-HUB-13, 21/10/2026).
- *
- * Trước đây hub gọi thẳng prefetchDomain: người không có quyền xem hoá đơn, thu
- * chi, HĐ hay công việc vẫn bị nạp danh sách + thống kê của các trang đó mỗi
- * khi có event — RPC trả lỗi quyền hoặc rỗng, tốn một lượt server vô ích.
- *
- * FAIL-CLOSED khi chưa biết quyền: bỏ lượt hâm cache thì trang vẫn tự tải lúc
- * mở (mất phần tiết kiệm), còn đoán bừa là có quyền thì lại đúng lỗi vừa sửa.
- */
-export function prefetchDomainTuHub(qc: QueryClient, domain: PrefetchDomain) {
-  if (!allowBackgroundPrefetch() || !duocXemDomain(quyenTrongCache(qc), domain)) return;
-  prefetchDomain(qc, domain);
 }
 
 /** Prefetch mọi domain user có quyền xem (gate = cùng RequirePermission của

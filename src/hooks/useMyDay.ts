@@ -115,8 +115,10 @@ export function useMyDaySummary() {
 export function useMyMissions() {
   return useQuery({
     queryKey: ["v5-my-missions"],
-    refetchInterval: 30_000,
+    // Thao tác ở máy này đã làm mới khoá, mở màn và quay lại tab thì đọc ngay. Nhịp này chỉ là lưới an toàn cho thay đổi từ máy khác.
+    refetchInterval: 5 * 60_000,
     refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     queryFn: async (): Promise<Mission[]> => {
       const { data, error } = await rpc("v5_route_candidates_self");
       if (error) throw error;

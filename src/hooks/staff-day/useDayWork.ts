@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
@@ -6,7 +7,7 @@ import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionCheck";
 import { JOB_LIST_SELECT } from "@/hooks/useJobs";
 import { readJobs } from "@/lib/accountJobReadModels";
-import { fetchAllRows } from "@/lib/supabaseFetchAll";
+import { demTrangDau, fetchAllRows } from "@/lib/supabaseFetchAll";
 import { addDays } from "@/lib/staffDay";
 import {
   monthTicket,
@@ -63,7 +64,6 @@ async function getTickets(
   day: string,
   today: string,
   followups: string[],
-  showAutoInspection: boolean,
 ) {
   const start = day + "T00:00:00+07:00";
   const end = addDays(day, 1) + "T00:00:00+07:00";
@@ -77,7 +77,7 @@ async function getTickets(
       (from, to) =>
         supabase
           .from("jobs")
-          .select(select)
+          .select(select, demTrangDau(from))
           .eq("organization_id", org)
           .or(`assignee_id.eq.${who},user_id.eq.${who}`)
           .or(parts.join(","))
@@ -93,7 +93,8 @@ async function getTickets(
     rows = await read(`${JOB_LIST_SELECT}, user_id`);
   }
   if (!rows) throw new Error("Chưa tải được công việc");
-  const shown = rows.filter((row) => !hiddenFromDay(row, showAutoInspection));
+  // Giữ việc «kiểm tra nhà» trong kết quả: useDayWork lọc sau khi tải.
+  const shown = rows.filter((row) => !hiddenFromDay(row, true));
   return readJobs(shown).map((row, i): Ticket => {
     const meta = sourceMeta.parse(shown[i]);
     return {
@@ -137,17 +138,23 @@ export function useDayWork(
   const followups = ticketsOnly
     ? []
     : (planner.data?.followups?.map((entry) => entry.id).sort() ?? []);
+  const visible = useCallback(
+    (rows: Ticket[]) => rows.filter((row) => !hiddenFromDay(row, showAutoInspection)),
+    [showAutoInspection],
+  );
   const tickets = useQuery({
-    queryKey: ["jobs", "day", org, me, who, day, today, followups, showAutoInspection],
+    // Không đưa showAutoInspection vào khoá: công tắc và vai chủ về sau quyền, đổi khoá là danh sách biến mất rồi tải lại.
+    queryKey: ["jobs", "day", org, me, who, day, today, followups],
     enabled:
       !!org &&
       !!me &&
       view &&
       (ticketsOnly || who === me || planner.data?.who === who),
-    queryFn: () =>
-      getTickets(org!, who, day, today, followups, showAutoInspection),
+    queryFn: () => getTickets(org!, who, day, today, followups),
+    select: visible,
     retry: 1,
-    refetchInterval: 60000,
+    // Hub realtime phủ `jobs` và tải bù sau khi rớt kết nối; nhịp này chỉ là lưới an toàn, ngày cũ không cần.
+    refetchInterval: day === today ? 5 * 60_000 : false,
   });
   const save = useMutation({
     mutationFn: async (change: Change) => {

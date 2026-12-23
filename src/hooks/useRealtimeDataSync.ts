@@ -6,8 +6,8 @@
 // publication supabase_realtime qua các migration realtime) và khi có thay đổi:
 //   1. Invalidate các query key liên quan → trang đang mở refetch tại chỗ
 //      (giữ data cũ trên màn trong lúc fetch, không nháy "Đang tải").
-//   2. Re-prefetch trang đầu của domain đó (prefetchDomain) → cache prefetch
-//      từ màn chính LUÔN ẤM, quay lại trang vẫn hiện ngay dữ liệu mới.
+//   2. Dữ liệu của màn đang đóng chỉ bị đánh dấu cũ: mở màn hiện ngay bản trong
+//      cache rồi tải lại. Hub không tải trước hộ màn nào.
 //
 // Gom theo CỤM xuyên bảng (src/lib/realtime/hubCollector.ts): debounce 800ms,
 // trần 2,4s — một giao dịch chạm nhiều bảng chỉ làm mỗi query refetch một lần.
@@ -30,8 +30,6 @@
 import { useEffect } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
-// prefetchPages (kéo theo hooks của 4 trang) được import ĐỘNG trong
-// hubCollector — file này mount từ entry chunk, import tĩnh sẽ phồng bundle đầu.
 // Danh sách bảng chuẩn ở src/lib/realtime/syncTables.ts (dữ liệu thuần cho gate
 // check-realtime-descriptors); hub chỉ đọc descriptor đã đối chiếu với nó.
 import { catchUp } from "@/lib/realtime/catchUp";

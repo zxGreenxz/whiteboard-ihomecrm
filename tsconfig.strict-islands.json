@@ -1582,7 +1582,6 @@
     "src/lib/realtime/hubCollector.ts",
     "src/lib/realtime/hubDebounce.ts",
     "src/lib/realtime/localWriteEcho.ts",
-    "src/lib/realtime/prefetchGate.ts",
     "src/lib/realtime/queryCacheTheoTab.ts",
     "src/lib/realtime/subscribeResilient.ts",
     "src/lib/realtime/syncTables.ts",
