@@ -46,6 +46,11 @@ const object = (value: unknown): value is Record<string, unknown> => !!value && 
 const nullableText = (value: unknown) => value === null || typeof value === 'string';
 const numberOrNull = (value: unknown) => value === null || (typeof value === 'number' && Number.isFinite(value));
 const dateOrNull = (value: unknown) => value === null || (typeof value === 'string' && value.length > 0 && Number.isFinite(Date.parse(value)));
+const TICKET = /^iv_[A-Za-z0-9_-]{43}$/;
+/** Vé của bước một (máy chủ không nói mã đúng hay sai). null = máy chủ trả thẳng hoá đơn (bản trước khi có vé). */
+export function publicInvoiceTicket(value: unknown): string | null {
+  return object(value) && value.status === 'TICKET' && typeof value.ticket === 'string' && TICKET.test(value.ticket) ? value.ticket : null;
+}
 export function parsePublicInvoice(value: unknown): PublicPayload | null {
   if (value === null) return null;
   const invalid = () => { throw new PublicRequestError(0, 'invalid-response'); };

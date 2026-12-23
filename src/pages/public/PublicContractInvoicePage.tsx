@@ -1,4 +1,4 @@
-import { parsePublicInvoice, publicInvoiceOverdue, type PublicPayload } from '@/lib/publicInvoicePayload';
+import { parsePublicInvoice, publicInvoiceOverdue, publicInvoiceTicket, type PublicPayload } from '@/lib/publicInvoicePayload';
 import { PublicRequestError, publicFailure } from '@/lib/publicFeedback';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -63,31 +63,39 @@ class RateLimitedError extends Error {
   }
 }
 
-async function fetchPublicInvoice(code: string): Promise<PublicPayload | null> {
+async function callInvoiceRpc(codeOrTicket: string, signal: AbortSignal): Promise<unknown> {
   const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/rpc/get_public_latest_invoice_by_code`;
   const apikey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Content-Profile': 'public',
+      apikey,
+      Authorization: `Bearer ${apikey}`,
+    },
+    body: JSON.stringify({ p_code: codeOrTicket }),
+    signal,
+  });
+  // 429 = bị giới hạn tốc độ (20260808130000/140000: quá 60 mã SAI trong 10
+  // phút từ cùng một IP). Phải phân biệt với lỗi mạng: thử lại KHÔNG giúp gì,
+  // và màn "mất kết nối" báo sai chuyện đang xảy ra. Nhiều khách chung một
+  // NAT/4G có thể dính chung hạn mức nên thông điệp phải nói rõ "thử lại sau".
+  if (res.status === 429) throw new RateLimitedError();
+  if (!res.ok) throw new PublicRequestError(res.status);
+  return res.json();
+}
+
+/** Hai lượt gọi có chủ đích: gửi mã lấy vé, rồi gửi vé lấy hoá đơn. Trả thẳng kết quả ở lượt đầu thì người dò mã
+ *  huỷ được bản ghi lần sai mà vẫn đọc được câu trả lời. */
+async function fetchPublicInvoice(code: string): Promise<PublicPayload | null> {
   // AbortSignal.timeout chưa có trên iOS cũ → tự dựng bằng AbortController.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Profile': 'public',
-        apikey,
-        Authorization: `Bearer ${apikey}`,
-      },
-      body: JSON.stringify({ p_code: code }),
-      signal: controller.signal,
-    });
-    // 429 = bị giới hạn tốc độ (20260808130000/140000: quá 60 mã SAI trong 10
-    // phút từ cùng một IP). Phải phân biệt với lỗi mạng: thử lại KHÔNG giúp gì,
-    // và màn "mất kết nối" báo sai chuyện đang xảy ra. Nhiều khách chung một
-    // NAT/4G có thể dính chung hạn mức nên thông điệp phải nói rõ "thử lại sau".
-    if (res.status === 429) throw new RateLimitedError();
-    if (!res.ok) throw new PublicRequestError(res.status);
-    return parsePublicInvoice(await res.json());
+    const first = await callInvoiceRpc(code, controller.signal);
+    const ticket = publicInvoiceTicket(first);
+    return parsePublicInvoice(ticket ? await callInvoiceRpc(ticket, controller.signal) : first);
   } finally {
     clearTimeout(timer);
   }
