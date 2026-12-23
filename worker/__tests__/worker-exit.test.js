@@ -91,6 +91,25 @@ describe('worker process exit', () => {
     expect(exit.mock.calls).toEqual([[0]]);
     expect(process.exitCode).toBe(exitCodeBefore);
   });
+  // Tin đến đang chờ database: SIGTERM chờ lưu nốt trong 10 giây sẵn có, mất lease thì không chờ.
+  it.each([
+    ['database về sau 3 giây', 'SIGTERM', 3_000, 3_000, 0],
+    ['database không về', 'SIGTERM', Infinity, 10_000, 0],
+    ['mất lease', 'lease', Infinity, 0, 1],
+  ])('holds the exit for unsaved inbound messages: %s', async (_, how, backAfter, exitAfter, code) => {
+    await boot();
+    const { inboundHold } = await import('../lib/inbound-hold.js');
+    const back = Date.now() + backAfter;
+    void inboundHold.save('hội thoại', async () => (Date.now() < back ? { retry: 'thử' } : 'đã lưu'), () => true);
+    await vi.advanceTimersByTimeAsync(0);
+    if (how === 'lease') state.onLost(); else signals.SIGTERM();
+    await vi.advanceTimersByTimeAsync(Math.max(0, exitAfter - 1));
+    expect(exit).toHaveBeenCalledTimes(exitAfter ? 0 : 1);
+    await vi.advanceTimersByTimeAsync(501);
+    expect(exit.mock.calls).toEqual([[code]]);
+    expect(state.release).toHaveBeenCalledOnce();
+    vi.clearAllTimers();
+  });
   it('does not ignore SIGTERM while a lease-loss shutdown is still running', async () => {
     state.release = vi.fn(never);
     await boot();

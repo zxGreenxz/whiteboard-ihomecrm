@@ -7,11 +7,11 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { localCluster } from '../../infra/hermes-broker/crm-shared-read-sql-fixture.mjs';
 
 vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
-const state = vi.hoisted(() => ({ org: null, calls: [], tables: [], logs: [], run: null }));
+const state = vi.hoisted(() => ({ org: null, calls: [], tables: [], logs: [], run: null, apart: false }));
 vi.mock('../lib/ctx.js', () => ({
   log: (...args) => state.logs.push(args.join(' ')), orgOf: () => state.org, sessions: new Map(), chunk: rows => [rows],
   sb: {
-    rpc: (name, args) => { state.calls.push(name); return state.run(name, args); },
+    rpc: (name, args) => ({ abortSignal: () => { state.calls.push(name); return state.run(name, args); } }),
     // Chỉ điền tên và hồ sơ thành viên nhóm đi đường này, sau khi tin đã lưu.
     from: table => {
       state.tables.push(table);
@@ -22,6 +22,12 @@ vi.mock('../lib/ctx.js', () => ({
   },
 }));
 vi.mock('../lib/auto-reply.js', () => ({ xuLyTinDen: vi.fn(async () => {}) }));
+// Một worker cho tin cùng hội thoại xếp hàng (inbound-hold.js). Hàm SQL vẫn phải đúng khi hai lời gọi cùng tới,
+// nên ca «cùng lúc» cho mỗi tin một hàng riêng.
+vi.mock('../lib/inbound-hold.js', async importOriginal => {
+  const real = await importOriginal();
+  return { ...real, inboundHold: { save: (line, ...rest) => real.inboundHold.save(state.apart ? Symbol(line) : line, ...rest) } };
+});
 import { handleInbound } from '../lib/inbound.js';
 import { xuLyTinDen } from '../lib/auto-reply.js';
 
@@ -98,6 +104,7 @@ async function sameTime(hold, jobs) {
   try {
     await holder.query('BEGIN');
     await holder.query(...hold);
+    state.apart = true;
     running.push(...jobs.map(job => job()));
     let waiting = 0;
     for (let i = 0; i < 400 && waiting < jobs.length; i++, await delay(10)) {
@@ -105,7 +112,7 @@ async function sameTime(hold, jobs) {
       waiting = (await query("SELECT count(*)::int n FROM pg_stat_activity WHERE wait_event_type='Lock'"))[0].n;
     }
     expect(waiting).toBe(jobs.length);
-  } finally { await holder.query('ROLLBACK'); await Promise.all(running); holder.release(); }
+  } finally { state.apart = false; await holder.query('ROLLBACK'); await Promise.all(running); holder.release(); }
 }
 const shared = { ingress: { privacy: async () => ({ status: 'shared' }) } };
 const receive = (m, { nick = NICK, api = null } = {}) => handleInbound(nick, OWNER, m, api, shared);
@@ -239,6 +246,19 @@ it('database lỗi hoặc không xác nhận thì không báo đã lưu và khô
   expect(state.logs).toEqual(['handleInbound error ổ đĩa hỏng', 'handleInbound error database không xác nhận đã lưu tin']);
   expect(api.getGroupInfo).not.toHaveBeenCalled(); expect(api.getGroupMembersInfo).not.toHaveBeenCalled(); expect(xuLyTinDen).not.toHaveBeenCalled();
 });
+
+it('mất câu trả lời sau khi database đã ghi: thử lại không thêm dòng, không cộng chưa đọc, không bỏ bước nào', async () => {
+  const api = { getGroupInfo: vi.fn(async () => ({ gridInfoMap: {} })), getGroupMembersInfo: vi.fn(async () => ({ profiles: {} })) };
+  const lost = { data: null, error: { message: 'TypeError: fetch failed', code: '' }, status: 0 };
+  let left = 2; // lần đầu chưa tới database, lần hai ghi xong mới đứt
+  state.run = async (...call) => { if (left === 0) return rpc(...call); if (--left === 0) await rpc(...call); return lost; };
+  await handleInbound(NICK, OWNER, group('g1'), api, { ...shared, canSave: () => true });
+  expect(state.calls).toHaveLength(3);
+  expect((await messages()).map(m => m.zalo_msg_id)).toEqual(['g1']);
+  expect(await conversations()).toMatchObject([{ unread_count: 1, last_message_text: 'chào nhóm' }]);
+  expect(api.getGroupInfo).toHaveBeenCalledExactlyOnceWith(['900']);
+  expect(xuLyTinDen).toHaveBeenCalledTimes(1);
+}, 15_000);
 
 it('chỉ service_role gọi được hàm', async () => {
   const args = { p_account_id: NICK, p_organization_id: ORG, p_conversation: { thread_id: '1', thread_type: 'user', peer_name: 'x', peer_zalo_uid: '1' }, p_message: { direction: 'in', msg_type: 'text', body: 'x' } };
