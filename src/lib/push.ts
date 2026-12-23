@@ -5,6 +5,7 @@
 // VAPID public key là PUBLIC (an toàn để nhúng FE). Private key chỉ nằm trong
 // Supabase secret của edge function. Có thể override qua VITE_VAPID_PUBLIC_KEY.
 
+import { importInBackground } from './chunkReload';
 import { isNativeIos } from './mobileRuntime';
 import { hasPublicIosPush } from './push/appleBridge';
 import { supabase } from '@/integrations/supabase/client';
@@ -307,7 +308,7 @@ export type EnsurePushOutcome =
  * Lỗi được NÉM (kèm PushOperationError khi đã đụng trình duyệt) để bên gọi ghi lại.
  */
 export async function ensurePushSubscription(organizationId: string | null | undefined): Promise<EnsurePushOutcome> {
-  if (hasPublicIosPush()) return (await import('./push/appleSubscription')).refreshApplePush(organizationId);
+  if (hasPublicIosPush()) return (await importInBackground(() => import('./push/appleSubscription'))).refreshApplePush(organizationId);
   if (!isPushSupported()) return 'unsupported';
   if (Notification.permission !== 'granted') return 'no-permission';
   const registered = await navigator.serviceWorker.getRegistration();

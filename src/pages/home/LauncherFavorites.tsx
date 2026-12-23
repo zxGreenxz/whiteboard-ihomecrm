@@ -5,7 +5,7 @@ import {
   useSetUiPreference,
   useUiPreferences,
 } from '@/hooks/useUiPreferences';
-import { reloadBustingChunkCache } from '@/lib/chunkReload';
+import { loadInBackground, reloadBustingChunkCache } from '@/lib/chunkReload';
 import { retryImport } from '@/lib/lazyWithRetry';
 import type { FavoritesSheetProps } from './FavoritesSheet';
 import type { LauncherSection, LauncherTile } from './launcherTiles';
@@ -47,12 +47,8 @@ const loadSheet = (): Promise<SheetComponent> => {
   );
   return sheetLoading;
 };
-/** Tải trước khi ngón tay vừa chạm nút, để lúc nhả ra tấm đã gần sẵn. */
-const warmSheet = () => {
-  loadSheet().catch(() => {
-    /* Tải trước chỉ để nhanh hơn; hỏng thì lúc bấm mở, openEditor tải lại và báo lỗi. */
-  });
-};
+/** Tải trước khi ngón tay vừa chạm nút, để lúc nhả ra tấm đã gần sẵn. Hỏng thì lúc bấm mở, openEditor tải lại và báo lỗi. */
+const warmSheet = () => void loadInBackground(loadSheet);
 
 /**
  * Dải «Hay dùng» trên trang chủ di động, ngay dưới hai thẻ số liệu (chủ chốt

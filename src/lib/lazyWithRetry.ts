@@ -74,6 +74,8 @@ export function lazyWithRetry<T extends AnyComponent>(factory: () => Promise<{ d
 export const isPhoneScreen = (): boolean =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches;
 
+const phonePages = new Set<() => Promise<unknown>>();
+
 /**
  * Bản điện thoại riêng của một trang: trên màn hẹp thì tải ngay khi mã của trang chạy, không đợi trang vẽ rồi mới tải.
  * Chỉ dùng trong tệp trang vốn đã nạp lười; đặt trong tệp thuộc gói đầu thì mọi lần mở app đều tải.
@@ -81,6 +83,16 @@ export const isPhoneScreen = (): boolean =>
 export function lazyPhonePage<T extends AnyComponent>(factory: () => Promise<{ default: T }>): PreloadableComponent<T> {
   const page = lazyWithRetry(factory);
   // Trang cha có thể đang được tải sẵn ở nền: mảnh này hỏng thì cũng không được kéo cả trang tải lại.
-  if (isPhoneScreen()) void loadInBackground(page.preload);
+  if (isPhoneScreen()) {
+    phonePages.add(page.preload);
+    void loadInBackground(page.preload);
+  }
   return page;
+}
+
+/** Đợi mọi bản điện thoại đang tải, bản nào lần trước hỏng thì tải lại. Đợi hết rồi mới báo hỏng, nếu có. */
+export async function preloadPhonePages(): Promise<void> {
+  const results = await Promise.allSettled([...phonePages].map((preload) => preload()));
+  const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failed) throw failed.reason;
 }

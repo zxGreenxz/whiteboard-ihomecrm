@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
 import { toast } from 'sonner';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { importInBackground } from '@/lib/chunkReload';
 import { subscribeResilient } from '@/lib/realtime/subscribeResilient';
 import { useRealtimeHealth, type RealtimeLinkState } from '@/lib/realtime/channelHealth';
 import { khiDuocXem } from '@/lib/realtime/tabNghi';
@@ -98,7 +99,7 @@ export interface CreateNotificationInput {
  */
 export function dongThongBaoHeDieuHanh(notificationIds: readonly string[]): void {
   if (notificationIds.length === 0) return;
-  void import('@/lib/push/osNotifications')
+  void importInBackground(() => import('@/lib/push/osNotifications'))
     .then((os) => os.dongThongBaoDaDoc(notificationIds))
     .catch((error: unknown) => console.warn('[push] chưa đóng được thông báo hệ điều hành đã đọc', error));
 }

@@ -13,6 +13,7 @@ vi.mock('@/lib/chunkReload', () => ({
   hasAutoReloadBudget: () => recovery.budget,
   isReloadPending: () => recovery.pending,
   reloadBustingChunkCache: recovery.bust,
+  importInBackground: (load: () => Promise<unknown>) => load(),
 }));
 vi.mock('./boundaryReporter', () => ({ reportBoundaryError: recovery.report }));
 import ErrorBoundary from './ErrorBoundary';

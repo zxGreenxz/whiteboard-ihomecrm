@@ -7,6 +7,7 @@
 import { Suspense, useEffect, useLayoutEffect, useState, type ComponentType, type ReactElement } from "react";
 import { Route, Routes, Navigate, useLocation } from "react-router-dom";
 import { hideAppSplash } from "@/lib/appSplash";
+import { importInBackground } from "@/lib/chunkReload";
 import { landlordPortalSlugFromHost } from "@/lib/landlordPortalHost";
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
 import { RequirePermission } from "../../components/auth/RequirePermission";
@@ -48,7 +49,7 @@ const ServiceWorkerBridgeLazy = (): ReactElement | null => {
   const [Bridge, setBridge] = useState<ComponentType | null>(null);
   useEffect(() => {
     let alive = true;
-    import("@/lib/push/serviceWorkerBridge")
+    importInBackground(() => import("@/lib/push/serviceWorkerBridge"))
       .then((m) => { if (alive) setBridge(() => m.ServiceWorkerBridge); })
       .catch((error: unknown) => console.warn("[push] chưa nạp được cầu nối service worker", error));
     return () => { alive = false; };

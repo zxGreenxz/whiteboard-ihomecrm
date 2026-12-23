@@ -147,16 +147,23 @@ export function reloadOnceForStaleChunk(err?: unknown): boolean {
 let backgroundLoads = 0;
 
 /**
- * Tải sẵn mã ở nền (rê chuột qua menu, lúc máy rảnh). Hỏng thì thôi: chưa ai cần màn đó nên không được kéo cả trang tải
- * lại, người dùng có thể đang gõ dở. Bấm mở thật thì lượt vẽ tải lại từ đầu và tự phục hồi như cũ.
+ * Tải mã cho việc chạy ngầm mà nơi gọi cần kết quả hoặc tự lo khi hỏng (đăng ký thông báo, dịch câu báo lỗi…). Tệp hỏng thì
+ * nơi gọi nhận lỗi; không được kéo cả trang tải lại, người dùng có thể đang gõ dở.
  */
-export async function loadInBackground(load: () => Promise<unknown>): Promise<void> {
+export async function importInBackground<T>(load: () => Promise<T>): Promise<T> {
   backgroundLoads += 1;
   try {
-    await load();
-  } catch { /* chưa ai cần màn này */ } finally {
+    return await load();
+  } finally {
     backgroundLoads -= 1;
   }
+}
+
+/** Tải sẵn mã ở nền (rê chuột qua menu, lúc máy rảnh). Hỏng thì thôi: bấm mở thật thì lượt vẽ tải lại và tự phục hồi. */
+export async function loadInBackground(load: () => Promise<unknown>): Promise<void> {
+  try {
+    await importInBackground(load);
+  } catch { /* chưa ai cần màn này */ }
 }
 
 /**

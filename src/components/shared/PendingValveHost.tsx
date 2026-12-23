@@ -1,4 +1,5 @@
 import { useEffect, useState, type ComponentType } from "react";
+import { importInBackground } from "@/lib/chunkReload";
 import { onPendingValveSignal } from "@/lib/pendingValveSignal";
 
 /**
@@ -11,7 +12,7 @@ import { onPendingValveSignal } from "@/lib/pendingValveSignal";
 export function PendingValveHost() {
   const [Dialog, setDialog] = useState<ComponentType | null>(null);
   useEffect(() => onPendingValveSignal(() => {
-    import("./PendingValveDialog").then((module) => setDialog(() => module.PendingValveDialog), () => {});
+    importInBackground(() => import("./PendingValveDialog")).then((module) => setDialog(() => module.PendingValveDialog), () => {});
   }), []);
   return Dialog ? <Dialog /> : null;
 }

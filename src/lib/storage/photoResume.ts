@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import { takeSavedPhoto, listPhotos, purgePhotos, removePhotos, savePhotos, type SavedPhoto } from './photoStore';
+import { importInBackground } from '../chunkReload';
 import { uploadAbortError } from '../uploadDeadline';
 
 type Start = Pick<SavedPhoto, 'bucket' | 'path' | 'file' | 'policy' | 'limit' | 'field' | 'capture' | 'prepared' | 'privateUntilAttached'>;
@@ -199,7 +200,7 @@ export async function resumePhotos() {
       signal.addEventListener('abort', abort, { once: true });
       publish([...recovered], item.id);
       try {
-        const { uploadFileDetailed } = await import('../storage');
+        const { uploadFileDetailed } = await importInBackground(() => import('../storage'));
         assertPhotoOwner(item);
         await uploadFileDetailed(item.bucket, item.path, item.file, {
           ticket: item, maxBytes: item.limit, imagePolicy: item.policy,
