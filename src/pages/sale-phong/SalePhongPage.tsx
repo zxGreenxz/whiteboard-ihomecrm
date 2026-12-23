@@ -28,11 +28,7 @@ export default function SalePhongPage() {
   usePhongTrongStyles();
   const isPhone = usePhoneViewport();
   if (isPhone) {
-    return (
-      <Suspense fallback={null}>
-        <SalePhongMobilePage />
-      </Suspense>
-    );
+    return <SalePhongMobilePage />;
   }
   return <SalePhongDesktopPage />;
 }

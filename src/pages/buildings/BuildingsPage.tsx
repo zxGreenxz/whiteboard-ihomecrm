@@ -1,4 +1,4 @@
-import { useState, useMemo, Suspense } from 'react';
+import { useState, useMemo } from 'react';
 import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { useNavigate } from 'react-router-dom';
 import { usePhoneViewport } from '@/hooks/use-mobile';
@@ -261,11 +261,6 @@ const BuildingsMobilePage = lazyPhonePage(() => import('./BuildingsMobilePage'))
 
 export default function BuildingsPage() {
   const isPhone = usePhoneViewport();
-  if (isPhone)
-    return (
-      <Suspense fallback={null}>
-        <BuildingsMobilePage />
-      </Suspense>
-    );
+  if (isPhone) return <BuildingsMobilePage />;
   return <BuildingsDesktop />;
 }

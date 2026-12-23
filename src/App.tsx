@@ -3,7 +3,7 @@ import { BrowserRouter } from "react-router-dom";
 import { AppProviders } from "@/app/providers/AppProviders";
 import TestEnvironmentBanner from "@/components/layout/TestEnvironmentBanner";
 import { AppRoutes } from "@/app/routes";
-import { LoadingState } from "@/components/loading/LoadingState";
+import { PageSkeleton } from "@/components/loading/PageSkeleton";
 
 /**
  * App còn đúng hai việc: dựng provider và dựng cây route (P1.2 của plan).
@@ -18,22 +18,13 @@ import { LoadingState } from "@/components/loading/LoadingState";
  *   lazy page → src/app/lazyPages.ts
  */
 
-/**
- * Fallback khi đang tải chunk của route lazy: khối xám dạng trang (hiện sau 0,3 s),
- * không chữ "Đang tải…" — chủ chốt 02/10/2026. Chữ chỉ còn cho trình đọc màn hình.
- * Splash khởi động (lib/appSplash + pwa-entry-watchdog) là lớp riêng, không đi qua đây.
- */
-const RouteFallback = () => (
-  <div className="mx-auto min-h-screen w-full max-w-5xl px-4 py-6 md:px-6">
-    <LoadingState label="trang" variant="lines" rows={6} />
-  </div>
-);
-
+// Fallback khi đang tải chunk của route lazy: PageSkeleton, cùng khung với cửa công ty, phiên và quyền. Splash khởi động
+// (lib/appSplash + pwa-entry-watchdog) là lớp riêng, không đi qua đây.
 const App = () => (
   <AppProviders>
     <TestEnvironmentBanner />
     <BrowserRouter>
-      <Suspense fallback={<RouteFallback />}>
+      <Suspense fallback={<PageSkeleton label="trang" />}>
         <AppRoutes />
       </Suspense>
     </BrowserRouter>

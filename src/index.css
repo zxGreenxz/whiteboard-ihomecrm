@@ -580,6 +580,10 @@ All colors MUST be HSL.
 @keyframes ld-bar { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 .ld-appear { animation: ld-appear .2s ease-out .3s both; }
 .ld-bar { animation: ld-bar 1.1s ease-in-out infinite; }
+/* Khung chờ lúc mở màn (PageSkeleton.tsx): --ld-waited là khoảng cả chuỗi cửa đã chờ. Lớp sau nối tiếp đúng chỗ lớp trước,
+   không ẩn rồi đếm lại 0,3 s và không giật nhịp mờ sáng. */
+.ld-page .ld-appear { animation-delay: calc(.3s - var(--ld-waited, 0ms)); }
+.ld-page .ld-sk { animation-delay: calc(0s - var(--ld-waited, 0ms)); }
 /* Trong bộ giao diện điện thoại (.cm-app) và trang Thu tiền (.tt-stage), khối xám theo tông ấm của bộ đó. */
 .cm-app .ld-sk, .tt-stage .ld-sk { background-color: var(--line-2, #efece4); }
 .cm-app .ld-card, .tt-stage .ld-card { background-color: var(--surface, #fff); border-color: var(--line, #e7e3da); }

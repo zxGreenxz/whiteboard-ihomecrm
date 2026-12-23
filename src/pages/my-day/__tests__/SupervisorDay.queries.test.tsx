@@ -93,7 +93,7 @@ describe("Truy vấn cả đội trên màn của người giám sát", () => {
     state.orgLoading = true;
     const view = render(page());
     await tick();
-    expect(screen.getByRole("status").textContent).toBe("Đang mở công việc…");
+    expect(screen.getByRole("status").textContent).toBe("Đang tải công việc…");
     expect(state.boardMounted).not.toHaveBeenCalled();
     state.org = "A";
     state.orgLoading = false;

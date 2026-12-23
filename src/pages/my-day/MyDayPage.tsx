@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { dayAttendanceView } from "@/lib/taskFeedback";
 import { Link, useSearchParams } from "react-router-dom";
 import { RequirePermission } from "@/components/auth/RequirePermission";
+import { PageSkeleton } from "@/components/loading/PageSkeleton";
 import {
   ArrowLeft,
   CalendarClock,
@@ -102,9 +103,7 @@ export default function MyDayPage() {
     <>
       {archive && (
         <RequirePermission module="tasks" fallbackPath="/my-day">
-          <Suspense
-            fallback={<div className="p-4">Đang mở danh sách phiếu…</div>}
-          >
+          <Suspense fallback={<PageSkeleton label="danh sách phiếu" />}>
             <Archive onBack={backToDay} />
           </Suspense>
         </RequirePermission>
@@ -116,7 +115,7 @@ export default function MyDayPage() {
 
 function MyDayContent({ archive }: { archive: boolean }) {
   const viewer = useStaffViewer();
-  if (viewer.isLoading) return <p className="p-4 text-sm" role="status">Đang mở công việc…</p>;
+  if (viewer.isLoading) return <PageSkeleton label="công việc" />;
   if (viewer.isError) return <button className="m-4 rounded-xl border p-3" onClick={viewer.refetch}>Chưa xác định được vai trò. Thử lại</button>;
   if (viewer.canView) return <SupervisorDay archive={archive} owner={viewer.isOwner} />;
   return <ManagerDay archive={archive} />;

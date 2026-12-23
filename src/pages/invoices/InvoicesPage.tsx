@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import MainLayout from '@/components/layout/MainLayout';
 import { LoadingState } from '@/components/loading/LoadingState';
@@ -511,11 +511,7 @@ const InvoicesDesktopPage = () => {
 export default function InvoicesPage() {
   const isPhone = usePhoneViewport();
   if (isPhone) {
-    return (
-      <Suspense fallback={null}>
-        <InvoicesMobilePage />
-      </Suspense>
-    );
+    return <InvoicesMobilePage />;
   }
   return <InvoicesDesktopPage />;
 }

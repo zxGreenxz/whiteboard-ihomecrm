@@ -1,6 +1,7 @@
 import WorkAIEntry from "@/components/my-day/WorkAIEntry";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
+import { PageSkeleton } from "@/components/loading/PageSkeleton";
 import { useAuth } from "@/hooks/useAuth";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import {
@@ -49,7 +50,7 @@ export default function SupervisorDay({
     (member.day.status === "leave_approved" ||
       member.day.status === "pending_leave");
   // Công ty nằm trong key của DayBoard: mở bảng lúc chưa biết công ty thì lát sau cả bảng dựng lại, menu vừa mở đóng theo.
-  if (!org && orgLoading && !archive) return <p className="p-4 text-sm" role="status">Đang mở công việc…</p>;
+  if (!org && orgLoading && !archive) return <PageSkeleton label="công việc" />;
   return (
     <div hidden={archive} className="min-h-dvh bg-slate-50">
       <div className="mx-auto max-w-[1080px] px-3 pb-20 pt-3 sm:px-4 sm:pt-5">

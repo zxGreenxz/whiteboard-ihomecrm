@@ -1,6 +1,6 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
-import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { FileText, Plus, Upload, Download, Filter, Search, AlertTriangle } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
@@ -660,11 +660,7 @@ function usePhoneViewport() {
 export default function ContractsPage() {
   const isPhone = usePhoneViewport();
   if (isPhone) {
-    return (
-      <Suspense fallback={null}>
-        <ContractsMobilePage />
-      </Suspense>
-    );
+    return <ContractsMobilePage />;
   }
   return <ContractsDesktopPage />;
 }

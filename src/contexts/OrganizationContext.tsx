@@ -1,4 +1,5 @@
 import { createContext, lazy, Suspense, useContext, type ReactNode } from 'react';
+import { PageSkeleton } from '@/components/loading/PageSkeleton';
 import {
   notifyManager,
   type QueryClient,
@@ -187,7 +188,7 @@ export function useOrganization(): OrganizationState {
 const LazyOrganizationProvider = lazy(() => import('./OrganizationProvider'));
 /** Keep the public context synchronous while account restoration loads after app entry. */
 export function OrganizationProvider({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<div role="status" aria-label="Đang tải công ty" className="p-4"><div className="h-4 w-36 animate-pulse rounded bg-muted" /></div>}>
+  return <Suspense fallback={<PageSkeleton label="công ty" name="Đang tải công ty" />}>
     <LazyOrganizationProvider>{children}</LazyOrganizationProvider>
   </Suspense>;
 }

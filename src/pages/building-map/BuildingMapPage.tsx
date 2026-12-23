@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, Suspense } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { lazyPhonePage } from "@/lib/lazyWithRetry";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import MainLayout from "@/components/layout/MainLayout";
@@ -430,11 +430,6 @@ const BuildingMapMobilePage = lazyPhonePage(() => import("./BuildingMapMobilePag
 
 export default function BuildingMapPage() {
   const isPhone = usePhoneViewport();
-  if (isPhone)
-    return (
-      <Suspense fallback={null}>
-        <BuildingMapMobilePage />
-      </Suspense>
-    );
+  if (isPhone) return <BuildingMapMobilePage />;
   return <BuildingMapDesktop />;
 }

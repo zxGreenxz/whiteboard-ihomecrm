@@ -1,5 +1,5 @@
 import {importCustomerBatch,type CustomerImportReport} from '@/lib/customerImportOutcome';
-import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { useNavigate } from 'react-router-dom';
 import { Users } from 'lucide-react';
@@ -435,11 +435,7 @@ function CustomersDesktopPage() {
 export default function CustomersPage() {
   const isPhone = usePhoneViewport();
   if (isPhone) {
-    return (
-      <Suspense fallback={null}>
-        <CustomersMobilePage />
-      </Suspense>
-    );
+    return <CustomersMobilePage />;
   }
   return <CustomersDesktopPage />;
 }

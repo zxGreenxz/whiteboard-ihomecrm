@@ -3,7 +3,7 @@ import { QuickExpenseFeedback, QuickExpenseToolbar } from '@/components/income-e
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
-import { useState, useCallback, useEffect, useMemo, useRef, Suspense } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { lazyPhonePage } from "@/lib/lazyWithRetry";
 import { useSearchParams } from "react-router-dom";
 import MainLayout from "@/components/layout/MainLayout";
@@ -599,11 +599,7 @@ export default function IncomeExpensePage() {
   const isPhone = usePhoneViewport();
   return (
     <QuickExpenseProvider>
-      {isPhone ? (
-        <Suspense fallback={null}>
-          <IncomeExpenseMobilePage />
-        </Suspense>
-      ) : <IncomeExpenseDesktopPage />}
+      {isPhone ? <IncomeExpenseMobilePage /> : <IncomeExpenseDesktopPage />}
     </QuickExpenseProvider>
   );
 }
