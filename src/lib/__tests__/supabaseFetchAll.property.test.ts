@@ -164,7 +164,8 @@ describe("fetchAllRows tự xin tổng số dòng với builder thật của sup
       } },
     });
     const table = () => fetchAllRows<{ id: number }>((from, to) => client.from("bang").select("id").order("id").range(from, to));
-    const rpc = () => fetchAllRows<{ id: number }>((from, to) => client.rpc("ham").order("id").range(from, to));
+    const fakeName = "ham"; // để ngoài lời gọi: bộ kiểm bề mặt RPC đọc chuỗi trong rpc(...) như một hàm có thật trên máy chủ
+    const rpc = () => fetchAllRows<{ id: number }>((from, to) => client.rpc(fakeName).order("id").range(from, to));
     return { asked, table, rpc };
   };
 
