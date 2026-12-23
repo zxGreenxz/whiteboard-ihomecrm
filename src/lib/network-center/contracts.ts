@@ -29,7 +29,10 @@ export interface RouterSummary {
 
 export interface InterfaceRecord {
   id: string;
+  /** Tên người vận hành đang đặt trên router; đổi được bất cứ lúc nào. */
   name: string;
+  /** Tên gốc của cổng (RouterOS `default-name`), không đổi khi cổng được đặt tên lại. */
+  key?: string;
   role: "wan" | "lan" | "uplink";
   status: "up" | "down";
   protected: boolean;
@@ -298,6 +301,8 @@ export interface FleetFilters {
   severity?: IncidentSeverity | "all";
   backup?: BackupStatus | "all";
   firmware?: "drift" | "all";
+  /** Chỉ giữ toà đang có sự cố chưa phục hồi, hoặc đang trong cửa sổ bảo trì. */
+  focus?: "incidents" | "maintenance" | "all";
 }
 
 export interface FleetSummary {

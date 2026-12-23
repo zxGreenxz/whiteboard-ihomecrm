@@ -490,6 +490,10 @@ export function useNetworkCenter(selectedBuildingId?: string) {
     arubaPageError: arubaQuery.isError
       ? "Không thể tải danh sách Aruba. Vui lòng thử lại."
       : "",
+    isLoadingH196a: h196aQuery.isLoading,
+    h196aPageError: h196aQuery.isError
+      ? "Không thể tải danh sách H196A. Bấm “Làm mới” để thử lại."
+      : "",
     actor,
     canView,
     canExecute,

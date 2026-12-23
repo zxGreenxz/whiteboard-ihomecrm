@@ -77,12 +77,12 @@ export default function CameraSharePanel({ recorder, buildingName, scope }: { re
   return (
     <section className="nc-panel" aria-label={`Chia sẻ camera ${recorder.display_name}`}>
       <div className="nc-panel-heading">
-        <div><p className="nc-eyebrow">Xem lại có thời hạn</p><h3 className="flex items-center gap-2"><Share2 className="h-5 w-5" aria-hidden="true" />Chia sẻ cho khách · {recorder.display_name}</h3></div>
+        <div><h3 className="flex items-center gap-2"><Share2 className="h-5 w-5" aria-hidden="true" />Chia sẻ cho khách · {recorder.display_name}</h3><p className="nc-eyebrow">Xem lại có thời hạn</p></div>
         <Button type="button" disabled={denied || !recorder.enabled} onClick={() => { setNotice(""); setCreating(true); }}>
           <Share2 className="mr-2 h-4 w-4" aria-hidden="true" />Chia sẻ camera
         </Button>
       </div>
-      <div className="space-y-3 p-4">
+      <div className="nc-panel-body space-y-3">
         <p className="text-sm text-muted-foreground">Tạo ID + mật khẩu để khách tự xem lại một camera trong khung giờ đã chọn (tối đa 24 giờ). Link tự hết hạn; thu hồi được bất cứ lúc nào.</p>
         {!recorder.enabled && <p className="text-sm" role="status">Đầu ghi đang tạm dừng theo dõi nên chưa tạo được lượt chia sẻ mới.</p>}
         {notice && <p role="status" className="text-sm">{notice}</p>}

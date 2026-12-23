@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 
 import type { NetworkCenterController } from "@/hooks/network-center/useNetworkCenter";
 import type { FleetFilters as FilterState } from "@/lib/network-center/contracts";
-import { deriveFleetView } from "@/lib/network-center/model";
+import { deriveFleetView, summarizeFleet } from "@/lib/network-center/model";
 import { Button } from "@/components/ui/button";
 import { FleetFilters } from "./FleetFilters";
 import { FleetTable } from "./FleetTable";
@@ -17,7 +17,22 @@ const EMPTY_FILTERS: FilterState = {
   severity: "all",
   backup: "all",
   firmware: "all",
+  focus: "all",
 };
+
+/** Một câu trả lời thẳng "mạng các toà có ổn không", luôn tính trên toàn bộ toà chứ không theo bộ lọc. */
+function fleetHeadline(fleet: NetworkCenterController["fleet"]): string {
+  const { offline, degraded } = summarizeFleet(fleet);
+  // Toà chưa từng có router cũng mang trạng thái "Mất kết nối"; nói tách ra để không đọc thành sự cố.
+  const unprovisioned = fleet.filter((site) => site.router.lifecycleStatus === "UNPROVISIONED").length;
+  const problems = [
+    offline > 0 ? `${offline} toà mất kết nối${unprovisioned > 0 ? ` (${unprovisioned} chưa nối router)` : ""}` : "",
+    degraded > 0 ? `${degraded} toà suy giảm` : "",
+  ].filter(Boolean);
+  return problems.length
+    ? `${problems.join(", ")} trong ${fleet.length} toà đang theo dõi.`
+    : `Cả ${fleet.length} toà đang hoạt động tốt.`;
+}
 
 export function FleetOverview({ controller }: { controller: NetworkCenterController }) {
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
@@ -41,37 +56,30 @@ export function FleetOverview({ controller }: { controller: NetworkCenterControl
     <div className="nc-page-stack">
       <section className="nc-page-heading">
         <div>
-          <p className="nc-eyebrow">Toàn hệ thống / {controller.fleet.length} toà vật lý</p>
           <h2>Bảng điều hành mạng</h2>
-          <p>{controller.isDemo
-            ? "Mỗi toà dùng một MikroTik; dữ liệu Aruba chỉ để theo dõi. Mọi số liệu bên dưới đều là mô phỏng cục bộ."
-            : "Mỗi toà dùng một MikroTik; Aruba không giới hạn tổng số và luôn chỉ hiển thị. Trạng thái bên dưới lấy trực tiếp từ control plane."}</p>
+          <p className="nc-eyebrow">{fleetHeadline(controller.fleet)}{controller.isDemo ? " Mọi số liệu đều là mô phỏng." : ""}</p>
         </div>
         <div className="nc-heading-actions">
-          <Button asChild variant="outline"><Link to="/network-center/camera-alerts" className="nc-link-button"><Bell className="mr-2 h-4 w-4" aria-hidden="true" />Cảnh báo camera</Link></Button>
+          <Button asChild variant="outline"><Link to="/network-center/camera-alerts" className="nc-link-button"><Bell aria-hidden="true" />Cảnh báo camera</Link></Button>
         </div>
       </section>
 
       {detailFailures.length > 0 ? (
-        <section className="nc-state-card" role="alert">
+        <section className="nc-notice" role="alert">
           <AlertTriangle aria-hidden="true" />
-          <h2>Chưa tải được chi tiết {detailFailures.length} toà nhà</h2>
-          <p>
-            Số liệu hạm đội bên dưới là thật, nhưng sự cố và cổng giao tiếp của các toà
-            sau đang thiếu vì truy vấn chi tiết thất bại — Network Center không tự tạo
-            dữ liệu thay thế:
-          </p>
+          <h3>Chưa tải được chi tiết {detailFailures.length} toà nhà</h3>
+          <p>Các số khác vẫn đúng. Riêng sự cố và cổng giao tiếp của những toà này đang thiếu; bấm “Làm mới” để thử lại.</p>
           <ul className="nc-detail-failures">
             {detailFailures.map((site) => (
               <li key={site.buildingId}>
-                <strong>{site.buildingName}</strong> — {site.detailError}
+                <strong>{site.buildingName}</strong>: {site.detailError}
               </li>
             ))}
           </ul>
         </section>
       ) : null}
 
-      <NetworkMetricStrip summary={view.summary} isDemo={controller.isDemo} />
+      <NetworkMetricStrip summary={view.summary} filters={filters} onChange={setFilters} />
       <FleetFilters
         filters={filters}
         resultCount={view.fleet.length}
@@ -83,6 +91,7 @@ export function FleetOverview({ controller }: { controller: NetworkCenterControl
       <div className="nc-fleet-layout">
         <IncidentRail
           incidents={view.incidents}
+          totalCount={view.openIncidentCount}
           buildingNames={buildingNames}
           rolloutStates={rolloutStates}
           canExecute={controller.canExecute}
@@ -91,8 +100,7 @@ export function FleetOverview({ controller }: { controller: NetworkCenterControl
         />
         <section className="nc-panel nc-fleet-panel" aria-labelledby="fleet-title">
           <div className="nc-panel-heading">
-            <div><p className="nc-eyebrow">Toàn bộ toà nhà</p><h2 id="fleet-title">Danh sách toà nhà</h2></div>
-            <span>Mở từng toà nhà bằng liên kết có tên rõ ràng</span>
+            <h2 id="fleet-title">Danh sách toà nhà</h2>
           </div>
           <FleetTable fleet={view.fleet} />
         </section>
