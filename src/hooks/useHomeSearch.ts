@@ -16,7 +16,7 @@ import {
 import { canUse } from "@/lib/permissionCheck";
 import type { Customer } from "@/types/customer";
 import type { InvoiceWithRelations } from "@/types/invoice";
-import type { RoomWithRelations } from "@/types/room";
+import type { RoomListRow } from "@/types/room";
 
 export interface HomeSearchGroup<Row> {
   allowed: boolean;
@@ -95,7 +95,7 @@ export function useHomeSearch(text: string, query: string) {
     permissionsLoading: permissions.isLoading,
     permissionsError: permissions.isError,
     retryPermissions: () => void permissions.refetch(),
-    rooms: group<RoomWithRelations>(canRooms, !!typed, roomPage, rooms),
+    rooms: group<RoomListRow>(canRooms, !!typed, roomPage, rooms),
     // useCustomers giữ trang cũ cho bảng phân trang. Không cho bấm khách của từ khoá trước.
     customers: group<HomeSearchCustomerRow>(
       canCustomers, wantCustomers, askCustomers && !customers.isPlaceholderData ? customers.data : undefined, customers,

@@ -38,7 +38,7 @@ it.each([
   await mutation.onError(new TypeError('Failed to fetch'));
   expect(h.invalidate).toHaveBeenCalledWith({queryKey:['commission-interventions']});
 });
-it('danh mục riêng của form phải giữ lỗi đọc để UI chặn lưu',async()=>{const error={code:'42501',message:'denied'};h.rpc.mockResolvedValue({data:null,error});for(const hook of [useIncomeExpenseFormBuildings,useIncomeExpenseFormRooms])await expect((hook() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toBe(error);});
+it('danh mục riêng của form phải giữ lỗi đọc để UI chặn lưu',async()=>{const error={code:'42501',message:'denied'};const failed=Promise.resolve({data:null,error});h.rpc.mockReturnValue(Object.assign(failed,{select:()=>failed}));for(const hook of [useIncomeExpenseFormBuildings,useIncomeExpenseFormRooms])await expect((hook() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toBe(error);});
 it('sinh phiếu định kỳ null không phải không có phiếu mới',async()=>{h.rpc.mockResolvedValue({data:null,error:null});await expect((useGenerateRecurringVouchers() as unknown as Mutation).mutationFn(null)).rejects.toThrow(/Chưa xác nhận/);});
 it('gán QL trả sai phiếu không được thành công',async()=>{
   const voucherId='11111111-1111-4111-8111-111111111111';

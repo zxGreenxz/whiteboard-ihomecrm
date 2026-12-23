@@ -82,7 +82,8 @@ export function IncomeExpenseFilterPanel({
   const draftSingleBuildingId =
     draftBuildingIds.length === 1 ? draftBuildingIds[0] : undefined;
 
-  const { data: rooms } = useRooms(draftSingleBuildingId);
+  // Ô phòng bị khoá tới khi chọn đúng 1 toà ⇒ chưa mở hoặc chưa chọn toà thì không tải phòng nào.
+  const { data: rooms } = useRooms(draftSingleBuildingId, { enabled: open && !!draftSingleBuildingId });
   const { data: accounts } = useAccounts();
   const { data: incomeTypes } = useIncomeExpenseTypes("income");
   const { data: expenseTypes } = useIncomeExpenseTypes("expense");

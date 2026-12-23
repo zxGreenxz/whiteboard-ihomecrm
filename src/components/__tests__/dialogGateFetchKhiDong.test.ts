@@ -55,12 +55,15 @@ const GIAO_KEO: Record<string, string[]> = {
     "useIncomeExpenseTypes('income', { enabled: open })",
     "useIncomeExpenseTypes('expense', { enabled: open })",
   ],
+  'src/components/income-expenses/IncomeExpenseFilterPanel.tsx': [
+    'useRooms(draftSingleBuildingId, { enabled: open && !!draftSingleBuildingId })',
+  ],
   'src/components/invoices/ExcelInvoiceDialog.tsx': [
     'useBuildings({ enabled: open })',
   ],
 };
 
-describe('11 dialog mount sẵn phải gate fetch theo `open`', () => {
+describe('dialog mount sẵn phải gate fetch theo `open`', () => {
   for (const [file, manh] of Object.entries(GIAO_KEO)) {
     it(`${file} gate đủ hook đọc`, () => {
       const nguon = readFileSync(file, 'utf8');
@@ -73,6 +76,19 @@ describe('11 dialog mount sẵn phải gate fetch theo `open`', () => {
       const nguon = readFileSync(file, 'utf8');
       expect(nguon, `${file} còn useRooms() trần`).not.toMatch(/useRooms\(\s*\)/);
       expect(nguon, `${file} còn useBuildings() trần`).not.toMatch(/useBuildings\(\s*\)/);
+    }
+  });
+
+  it('trang Thu chi (máy tính và điện thoại) chỉ gắn hộp lập phiếu từ lần mở đầu', () => {
+    for (const [trang, hop] of [
+      ['src/pages/payments/IncomeExpensePage.tsx', ['IncomeExpenseForm', 'IncomeExpenseBatchForm']],
+      ['src/pages/payments/IncomeExpenseMobilePage.tsx', ['IncomeExpenseForm', 'IncomeExpenseBatchForm', 'IncomeExpenseQuickCreateDialog']],
+    ] as const) {
+      const nguon = readFileSync(trang, 'utf8');
+      for (const ten of hop) {
+        expect(nguon, `${trang}: ${ten}`).toContain(`const ${ten} = deferDialog(() => import("@/components/income-expenses/${ten}"));`);
+        expect(nguon, `${trang}: ${ten} còn import tĩnh`).not.toMatch(new RegExp(`import ${ten} from`));
+      }
     }
   });
 });

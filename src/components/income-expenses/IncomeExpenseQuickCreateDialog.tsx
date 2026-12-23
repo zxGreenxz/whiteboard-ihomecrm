@@ -94,8 +94,12 @@ const IncomeExpenseQuickCreateDialog = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const caretToEndRef = useRef(false);
 
-  const { data: buildings = [] } = useIncomeExpenseFormBuildings();
-  const { data: allRooms = [] } = useIncomeExpenseFormRooms(undefined, { allWhenEmpty: true });
+  const buildingsQuery = useIncomeExpenseFormBuildings();
+  const { data: buildings = [] } = buildingsQuery;
+  const roomsQuery = useIncomeExpenseFormRooms(undefined, { allWhenEmpty: true });
+  const { data: allRooms = [] } = roomsQuery;
+  // Hộp chỉ tải danh sách từ lúc mở: chưa về thì chưa được nói «không tìm thấy phòng».
+  const placesPending = buildingsQuery.isPending || roomsQuery.isPending;
   const { data: accounts = [] } = useAccounts();
   const modeLower = mode === "INCOME" ? "income" : "expense";
   const { data: typeRows = [] } = useIncomeExpenseTypes(modeLower);
@@ -499,13 +503,13 @@ const IncomeExpenseQuickCreateDialog = ({
                     ? "Toàn tòa nhà (không phòng)"
                     : parsed.roomToken || "(chưa có)"
                 }
-                error={parsed.errors.roomNotFound ?? (depositNeedsRoom ? DEPOSIT_ROOM_REQUIRED_MESSAGE : undefined)}
+                error={placesPending ? "Đang tải danh sách phòng…" : parsed.errors.roomNotFound ?? (depositNeedsRoom ? DEPOSIT_ROOM_REQUIRED_MESSAGE : undefined)}
               />
               <PreviewRow
                 label="Tòa nhà"
                 ok={!!parsed.buildingId}
                 value={parsed.buildingToken || "(chưa có)"}
-                error={parsed.errors.buildingNotFound}
+                error={placesPending ? undefined : parsed.errors.buildingNotFound}
               />
               <PreviewRow
                 label="Hạng mục"
