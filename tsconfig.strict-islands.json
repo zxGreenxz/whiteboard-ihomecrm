@@ -2176,6 +2176,7 @@
     "src/lib/__tests__/vaDemLanSaiRpcCongKhaiMigration.test.ts",
     "src/lib/__tests__/quyenVaTuyenNhanhHonMigration.test.ts",
     "src/lib/rentMonthOffset.ts",
+    "src/test/latestMigrationFunction.ts",
     "src/test/setupDom.ts",
     "src/hooks/usePersonalBox.ts",
     "src/lib/personalBox.ts",
