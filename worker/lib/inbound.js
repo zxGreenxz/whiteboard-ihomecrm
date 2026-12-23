@@ -25,6 +25,7 @@ import { createHermesReplyRunner } from './hermes-reply.js';
 import { getNativeBridge } from './hermes-native-bridge.js';
 import { registerZaloStatementOrder, registerZaloStatementDraft, confirmZaloStatement, recordZaloStatementPreview } from './hermes-native-statement.js';
 import { INSTANCE_ID, isLeaseActive } from './lease.js';
+import { inboundHold, temporaryFault } from './inbound-hold.js';
 
 const syncGroupMembers = createGroupMemberSync({ db: sb });
 function refreshGroupMembers(api, accountId, conversationId, options = {}) {
@@ -180,22 +181,40 @@ function conversationOf(m) {
   };
 }
 
-async function sharedInboxAllowed(accountId, ingress = sessions.get(accountId)?.hermesIngress) {
-  try { return (await ingress?.privacy())?.status === 'shared'; }
-  catch { return false; } // An unknown decision must never release private content.
+// 'shared' là câu trả lời DUY NHẤT cho phép lưu tin riêng vào hộp thư chung.
+async function inboxPrivacy(ingress) {
+  try { return (await ingress?.privacy())?.status; }
+  catch { return undefined; } // An unknown decision must never release private content.
 }
+const sharedInboxAllowed = async (accountId) => await inboxPrivacy(sessions.get(accountId)?.hermesIngress) === 'shared';
+// Chưa hỏi được, khác với bị từ chối: hỏi lại được, và chưa có câu trả lời thì vẫn chưa lưu.
+const PRIVACY_UNKNOWN = new Set(['outcome_unknown', 'overloaded', 'inactive']);
 
-export async function handleInbound(accountId, ownerId, m, api, { ingress = sessions.get(accountId)?.hermesIngress, ticket } = {}) {
+// Database tự ngắt câu lệnh sau 8 giây, nên quá hạn này là câu trả lời đã mất chứ không phải còn đang chạy.
+const SAVE_TIMEOUT_MS = 15_000;
+// Trả lời tự động vốn đi sau khoảng 8 giây. Sau một phút, người thật có thể đã trả lời trên điện thoại mà
+// worker chưa biết, nên câu trả lời máy tới muộn dễ thừa hoặc sai lúc: im lặng để người trả lời.
+const AUTO_REPLY_MAX_WAIT_MS = 60_000;
+
+/**
+ * Lưu một tin vừa tới rồi chạy các bước sau khi lưu. Database tạm hỏng thì tin được giữ lại và thử tiếp
+ * (inbound-hold.js) chừng nào canSave() còn đúng; không truyền canSave thì hỏng là bỏ, không giữ.
+ * retryIngress hỏi lại quyền riêng tư cho tin đang giữ, kể cả khi worker đang tắt và ingress của phiên đã đóng.
+ */
+export async function handleInbound(accountId, ownerId, m, api, {
+  ingress = sessions.get(accountId)?.hermesIngress, ticket, retryIngress = ingress, canSave = () => false,
+} = {}) {
   const linkMessage = isHermesLinkMessage(m);
-  if (!linkMessage && threadTypeOf(m) !== 'group' && getNativeBridge()?.isPrivateThread(accountId, threadIdOf(m))) return;
+  const personal = !linkMessage && threadTypeOf(m) !== 'group';
+  if (personal && getNativeBridge()?.isPrivateThread(accountId, threadIdOf(m))) return;
   m = redactHermesLinkMessage(m);
   try {
+    const receivedAt = performance.now();
+    const organizationId = orgOf(accountId);
     // Tin riêng của Hermes chỉ có một nơi nhận là native bridge (đã trả về ở trên).
     // Không có native bridge thì dừng ở đây: không lưu nội dung, không báo là đã nhận.
-    if (!linkMessage && threadTypeOf(m) !== 'group' && !await sharedInboxAllowed(accountId, ingress)) {
-      log('hermes private ingress', 'suppressed');
-      return;
-    }
+    // Hỏi ngay, không đợi tới lượt trong hội thoại: loạt tin tới cùng lúc dùng chung một câu trả lời.
+    let privacy = personal ? inboxPrivacy(ingress) : 'shared';
     // isSelf = tin do CHÍNH tài khoản gửi (kể cả từ điện thoại) → lưu là 'out'.
     const out = !!m?.isSelf;
     const conversation = conversationOf(m);
@@ -209,8 +228,9 @@ export async function handleInbound(accountId, ownerId, m, api, { ingress = sess
     //
     // MỘT lệnh, một giao dịch: tìm hoặc tạo hội thoại, ghi tin nếu chưa có, cập
     // nhật tin cuối và số chưa đọc. Luật cộng chưa đọc (§13.11) nằm trong hàm SQL.
-    const { data: saved, error: saveError } = await sb.rpc('zalo_worker_ingest_message_v1', {
-      p_account_id: accountId, p_organization_id: orgOf(accountId), p_conversation: conversation,
+    // Dựng một lần lúc tin tới: lần thử lại gửi đúng lời gọi này, cùng công ty, cùng giờ nhận.
+    const call = {
+      p_account_id: accountId, p_organization_id: organizationId, p_conversation: conversation,
       p_message: {
         direction: out ? 'out' : 'in', msg_type: cm.msg_type, body,
         media_url: cm.media_url, media_label: cm.media_label, media_meta: cm.media_meta || null,
@@ -219,13 +239,30 @@ export async function handleInbound(accountId, ownerId, m, api, { ingress = sess
         zalo_raw: rawSubset(m),
         created_at: new Date().toISOString(),
       },
-    });
-    const conv = saved?.conversation;
-    if (saveError || !conv?.id) {
-      throw new Error(linkMessage ? 'hermes_link_persist_failed' : saveError?.message || 'database không xác nhận đã lưu tin');
-    }
-    const isNew = saved.message_new === true;
-    if (saved.conversation_created && api) {
+    };
+    let maybeSaved = false; // một lần thử trước có thể đã ghi xong mà mất câu trả lời
+    const saved = await inboundHold.save(`${accountId}:${conversation.thread_id}`, async (waited) => {
+      if (waited && PRIVACY_UNKNOWN.has(await privacy)) privacy = inboxPrivacy(retryIngress);
+      const decision = await privacy;
+      if (PRIVACY_UNKNOWN.has(decision)) return { retry: `hermes ${decision}` };
+      if (decision !== 'shared') { log('hermes private ingress', 'suppressed'); return null; }
+      const response = await sb.rpc('zalo_worker_ingest_message_v1', call).abortSignal(AbortSignal.timeout(SAVE_TIMEOUT_MS));
+      const fault = response.error && temporaryFault(response);
+      // Hàm SQL chống trùng theo mã Zalo, nên tin có mã thử lại lúc nào cũng được. Tin không mã chỉ thử lại
+      // khi chắc chắn chưa ghi: thà mất còn hơn hiện hai lần. Production 7 ngày tới 23/12/2026: 52.434 tin
+      // lưu, không tin nào thiếu mã, nên không đáng thêm lệnh dò trùng riêng.
+      if (fault && (msgId || !fault.maybeSaved)) { maybeSaved ||= fault.maybeSaved; return { retry: fault.why }; }
+      if (response.error || !response.data?.conversation?.id) {
+        throw new Error(linkMessage ? 'hermes_link_persist_failed' : response.error?.message || 'database không xác nhận đã lưu tin');
+      }
+      return response.data;
+    }, () => canSave() && orgOf(accountId) === organizationId);
+    if (!saved) return;
+    const conv = saved.conversation;
+    // Lần trước đã ghi mà mất câu trả lời thì lần này database báo «đã có», nhưng các bước dưới đây chưa chạy.
+    const savedEarlier = maybeSaved && saved.message_new !== true;
+    const isNew = saved.message_new === true || savedEarlier;
+    if ((saved.conversation_created || savedEarlier) && api) {
       if (conversation.thread_type === 'group') fillGroupInfo(api, accountId, conv.id, conversation.thread_id);
       else if (out) fillPeerInfo(api, conv.id, conversation.thread_id);
     }
@@ -241,6 +278,7 @@ export async function handleInbound(accountId, ownerId, m, api, { ingress = sess
     }
 
     if (!out && isNew && !linkMessage) {
+      if (performance.now() - receivedAt > AUTO_REPLY_MAX_WAIT_MS) { log('auto-reply bỏ qua: tin đã chờ lưu quá lâu', conv.id); return; }
       // Tự động trả lời sale — fire & forget. Hàm tự nuốt mọi lỗi: đường NHẬN
       // tin không được hỏng vì một tính năng phụ, và người dùng thà mất một tin
       // trả lời tự động còn hơn mất một tin của khách.
@@ -489,6 +527,9 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
   };
   sessions.set(accountId, session);
   const active = () => sessions.get(accountId) === session && isLeaseActive();
+  // Tin đang giữ còn được lưu không. Worker đang tắt thì phiên đã đóng nhưng lease vẫn của mình.
+  const canSave = () => active() || (session.flushing === true && isLeaseActive());
+  let retryIngress;
   try {
     session.hermesNative = getNativeBridge()?.attach({
       accountId, ownUid: String(ownId), api, isActive: active,
@@ -526,12 +567,13 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
     return;
   }
   try {
-    session.hermesIngress = createHermesIngress({
+    const channel = {
       source: { accountId, organizationId: orgOf(accountId), instanceId: INSTANCE_ID,
         accountOwnerId: ownerId, ownUid: String(ownId), loginRequestedAt },
-      isActive: active,
       rpc: ({ functionName, args, signal }) => sb.rpc(functionName, args).abortSignal(signal),
-    });
+    };
+    session.hermesIngress = createHermesIngress({ ...channel, isActive: active });
+    retryIngress = createHermesIngress({ ...channel, isActive: canSave });
     const registration = session.hermesIngress.register().then(result => log('hermes ingress', accountId, result.status));
     if (session.hermesNative) {
       // The native DM grant does not depend on CRM registration or its token.
@@ -557,7 +599,7 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
       const ingress = session.hermesIngress;
       const ticket = await ingress?.captureLive(m);
       if (!active()) return;
-      return handleInbound(accountId, ownerId, m, api, { ingress, ticket });
+      return handleInbound(accountId, ownerId, m, api, { ingress, ticket, retryIngress, canSave });
     });
     api.listener.on('old_messages', (msgs, type) => active() && handleOldMessages(accountId, ownerId, msgs, type, api));
     api.listener.on('reaction', (e) => active() && handleReaction(accountId, e));
