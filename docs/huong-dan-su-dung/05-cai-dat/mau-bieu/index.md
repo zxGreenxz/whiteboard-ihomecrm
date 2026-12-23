@@ -89,7 +89,7 @@ Hộp **Thêm mẫu** không có lựa chọn nào đưa mẫu vào tab **Mẫu 
 | In hợp đồng ra có ô để trống | Mã biến gõ sai (thiếu ngoặc nhọn, sai chữ) hoặc hợp đồng không có dữ liệu đó. Mở **Xem mã biến**, sao chép đúng mã rồi dán lại. |
 | In ra không đúng mẫu mong muốn | Kiểm tra mẫu nào đang **Mặc định** ở loại đó, và mẫu gắn riêng cho toà/phòng/hoá đơn. |
 | Vừa thêm mẫu nhưng không thấy trong tab đang mở | Mẫu nằm ở tab theo **Loại biên bản bàn giao** đã chọn (xem bảng ở Bước 3). |
-| Mở trang bị đưa về **Bảng tin** | Thiếu quyền **Biểu mẫu / Chữ ký** (xem). Nhờ chủ nhà cấp ở [Phân quyền](/05-cai-dat/phan-quyen/). |
+| Mở trang bị đưa về **trang chủ** | Thiếu quyền **Biểu mẫu / Chữ ký** (xem). Nhờ chủ nhà cấp ở [Phân quyền](/05-cai-dat/phan-quyen/). |
 
 ::: warning Cẩn thận khi đổi hoặc xoá mẫu mặc định
 Đổi mẫu **Mặc định** hoặc xoá mẫu đang dùng ảnh hưởng ngay tới các lần in sau. Trước khi xoá, hãy đặt mẫu thay thế làm mặc định cho loại đó.

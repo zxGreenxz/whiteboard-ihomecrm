@@ -123,7 +123,7 @@ describe('menu trái theo cách sắp xếp đã lưu', () => {
   it('cấu hình đặt trang thiếu quyền lên đầu thì trang đó vẫn không hiện; mục chính tự thêm chứa trang đang mở thì tự bung', () => {
     stored = {
       v: 1,
-      groups: [{ id: 'theo-doi-nhanh', items: ['/finance/salary', '/settings/ai-routing', { id: 'c-1', title: 'Hay dùng', pages: ['/customers', '/trang-da-bo'] }] }],
+      groups: [{ id: 'theo-doi-nhanh', items: ['/', '/dashboard', '/finance/salary', '/settings/ai-routing', { id: 'c-1', title: 'Hay dùng', pages: ['/customers', '/trang-da-bo'] }] }],
       hidden: [],
       removed: [],
     };
@@ -132,6 +132,9 @@ describe('menu trái theo cách sắp xếp đã lưu', () => {
     expect(hrefs).not.toContain('/finance/salary');
     expect(hrefs).not.toContain('/settings/ai-routing');
     expect(hrefs).not.toContain('/trang-da-bo');
+    expect(hrefs).not.toContain('/');
+    expect(hrefs).not.toContain('/dashboard');
+    expect(hrefs).toContain('/bang-chinh');
     expect(screen.getByRole('button', { name: 'Hay dùng' }).getAttribute('aria-expanded')).toBe('true');
     expect(hrefs).toContain('/customers');
   });

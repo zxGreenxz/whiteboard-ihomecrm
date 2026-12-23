@@ -1,7 +1,7 @@
 // Route to label mapping - covers all routes in App.tsx
 export const routeLabels: Record<string, string> = {
   // Theo dõi nhanh
-  '/': 'Bảng tin',
+  '/': 'Trang chủ',
   '/bang-chinh': 'Bảng chính',
   '/building-map': 'Sơ đồ toà nhà',
 
@@ -109,7 +109,6 @@ export const routeLabels: Record<string, string> = {
   '/finance/personal-wallet': 'Ví cá nhân',
   '/finance/salary': 'Bảng lương',
   '/finance/my-salary': 'Lương của tôi',
-  '/dashboard': 'Bảng tin',
   '/cua-van-tay': 'Cửa vân tay',
   '/luu-tru': 'Lưu trữ của tôi',
 };

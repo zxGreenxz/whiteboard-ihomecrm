@@ -52,7 +52,7 @@ const Breadcrumbs = () => {
           <BreadcrumbItem>
             <BreadcrumbPage className="flex items-center gap-1">
               <Home className="h-4 w-4" />
-              <span>Bảng tin</span>
+              <span>{routeLabels['/']}</span>
             </BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
@@ -101,7 +101,7 @@ const Breadcrumbs = () => {
           <BreadcrumbLink asChild>
             <Link to="/" className="flex items-center gap-1">
               <Home className="h-4 w-4" />
-              <span className="hidden sm:inline">Bảng tin</span>
+              <span className="hidden sm:inline">{routeLabels['/']}</span>
             </Link>
           </BreadcrumbLink>
         </BreadcrumbItem>
