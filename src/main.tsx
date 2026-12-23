@@ -2,7 +2,7 @@ import "./lib/zodConfig"; // PHẢI đứng đầu: đặt cấu hình zod 4 tr�
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
-import { importInBackground, recoverFromPreloadError } from "./lib/chunkReload";
+import { recoverFromPreloadError } from "./lib/chunkReload";
 import { hideAppSplash } from "./lib/appSplash";
 import { initPerfTrace } from "./lib/perfTrace";
 import { ganMetaBuildSha } from './buildMetadata';
@@ -35,6 +35,6 @@ window.setTimeout(hideAppSplash, 4500);
 
 // Đăng ký service worker (PWA + Web Push). Không chặn render.
 window.addEventListener("load", () => {
-  void importInBackground(() => import("./lib/push")).then(({ registerServiceWorker }) => registerServiceWorker())
+  void import("./lib/push").then(({ registerServiceWorker }) => registerServiceWorker())
     .catch(error => console.warn("[push] background service worker registration failed", error));
 });

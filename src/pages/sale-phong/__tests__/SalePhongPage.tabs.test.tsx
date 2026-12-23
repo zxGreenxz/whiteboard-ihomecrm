@@ -32,6 +32,13 @@ const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { 
 beforeEach(() => { vi.spyOn(window, 'confirm').mockReturnValue(false); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+it('gắn kiểu dáng Phòng trống trong lúc mở, rời trang thì gỡ để màn khác không đổi phông', () => {
+  const { unmount } = render(<SalePhongPage />);
+  expect(document.head.querySelectorAll('style')).toHaveLength(1);
+  unmount();
+  expect(document.head.querySelectorAll('style')).toHaveLength(0);
+});
+
 it('đủ 7 tab, tab Cập nhật phòng luôn có và không còn dòng "chỉ có quyền xem" chết', () => {
   render(<SalePhongPage />);
   expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([

@@ -11,7 +11,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { importInBackground } from '@/lib/chunkReload';
 import { maHoSoHopLe, RegistrationError } from '@/lib/residenceRegistrationValidation';
 import { residenceRegistrationKeys } from '@/lib/residenceRegistrationKeys';
 import { layKetQuaNop, xacNhanDaGhiSo, type KetQuaNopTamTru } from '@/lib/tamTruBridge';
@@ -41,7 +40,7 @@ export function useTamTruKetQuaSync(): void {
       const daGhi: string[] = [];
       for (const k of ds.filter(duDeGhi)) {
         try {
-          const { ghiHoSoTamTru } = await importInBackground(() => import('@/lib/residenceRegistrations'));
+          const { ghiHoSoTamTru } = await import('@/lib/residenceRegistrations');
           const xoa = k.procedureCode === 'TAMTRU_06';
           await ghiHoSoTamTru({
             customerId: k.customerId, buildingId: k.buildingId, organizationId: k.organizationId,
@@ -57,7 +56,7 @@ export function useTamTruKetQuaSync(): void {
         } catch (error) {
           if (!daBaoLoi.current.has(k.submCode)) {
             daBaoLoi.current.add(k.submCode);
-            const message = error instanceof RegistrationError ? error.message : await importInBackground(() => import('@/lib/recordWriteOutcome'))
+            const message = error instanceof RegistrationError ? error.message : await import('@/lib/recordWriteOutcome')
               .then(({ recordWriteMessage }) => recordWriteMessage(error, 'ghi mã hồ sơ tạm trú'))
               .catch(cause => {
                 console.warn('[residence] feedback unavailable', cause);
