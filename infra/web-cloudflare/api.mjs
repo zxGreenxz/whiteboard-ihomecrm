@@ -5,13 +5,16 @@ import address from '../../api/customer-address-conversion.js';
 import salary from '../../api/salary-v5-cron.js';
 import { createHermesFrontendProxy } from '../hermes-broker/frontend-proxy.mjs';
 
+const crmOrigin = 'https://chillhome.io.vn';
+const workersOrigin = 'https://ihomecrm.tiem-charme.workers.dev';
+
 // One pair of concurrency counters per Worker environment, with no shared request data.
 const proxies = new WeakMap();
 function hermes(env, family) {
   if (!proxies.has(env)) {
     proxies.set(env, Object.fromEntries(['connections', 'zalo'].map(name => [name,
       createHermesFrontendProxy({ family: name, upstreamOrigin: env.HERMES_UPSTREAM_ORIGIN,
-        crmOrigin: 'https://chillhome.io.vn' }),
+        crmOrigin }),
     ])));
   }
   return proxies.get(env)[family];
@@ -51,6 +54,12 @@ export async function api(request, env, url) {
   const incoming = request.body ? Readable.fromWeb(request.body) : Readable.from([]);
   incoming.headers = Object.fromEntries(request.headers);
   incoming.headers.host = url.host;
+  // Only an exact same-origin request on the production alias can use the
+  // broker's existing CRM origin. The proxy still checks Fetch Metadata and JWT.
+  if (family && url.origin === workersOrigin && incoming.headers.origin === workersOrigin) {
+    incoming.headers.host = new URL(crmOrigin).host;
+    incoming.headers.origin = crmOrigin;
+  }
   incoming.rawHeaders = Object.entries(incoming.headers).flat();
   incoming.url = path + url.search;
   incoming.method = request.method;

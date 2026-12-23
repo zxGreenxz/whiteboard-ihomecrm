@@ -54,7 +54,7 @@ Ví dụ: cọc 3.000.000đ, giữ 2.000.000đ, hoàn sau 1.000.000đ → cọc 
 
 Mục đích gốc: ghi nhận một lần khách **đặt cọc giữ căn hộ** trước khi ký HĐ (hoặc flow cũ chuyển cọc → HĐ).
 
-> **Trạng thái 2026-07 (commit 09b5754, 2026-06-21)**: bảng **0 dòng, không UI nào còn ghi vào**. Dialog "Tạo đặt cọc" đã viết lại sang `income_expenses` (§5.4); `EditDepositDialog.tsx` và `ConvertToContractDialog.tsx` thành **dead code** (đã xóa khỏi repo 02/09/2026). Luồng Khách hẹn → Đặt cọc cũng gỡ theo trang Khách hẹn (22/12/2026). Đường đọc còn sót: báo cáo `/reports/finance/deposits` (§5.6), Dashboard `OperationsSummary`/`DashboardMobilePage` (`useDeposits` — đếm phiếu `PENDING/CONFIRMED`, luôn 0), và predicate `recompute_room_reservation` (§4.11) vẫn OR thêm nhánh `deposits` DB-side. Mô tả cột dưới đây giữ lại để tra cứu legacy.
+> **Trạng thái 2026-07 (commit 09b5754, 2026-06-21)**: bảng **0 dòng, không UI nào còn ghi vào**. Dialog "Tạo đặt cọc" đã viết lại sang `income_expenses` (§5.4); `EditDepositDialog.tsx` và `ConvertToContractDialog.tsx` thành **dead code** (đã xóa khỏi repo 02/09/2026). Luồng Khách hẹn → Đặt cọc cũng gỡ theo trang Khách hẹn (22/12/2026). Đường đọc còn sót: báo cáo `/reports/finance/deposits` (§5.6), và predicate `recompute_room_reservation` (§4.11) vẫn OR thêm nhánh `deposits` DB-side. Mô tả cột dưới đây giữ lại để tra cứu legacy.
 
 Cột chủ chốt:
 
@@ -438,7 +438,7 @@ Hook dữ liệu (cả 3 fetch ngay khi mount, không phân trang):
 - `useReservationDeposits` ([useDeposits.ts](src/hooks/useDeposits.ts)) — **cọc giữ chỗ toàn hệ thống** = phiếu thu cọc mồ côi trong `income_expenses` (`type='INCOME'`, `contract_id IS NULL`, `deleted_at IS NULL`, item có `is_deposit=TRUE`, `approval_status ∈ {APPROVED, UNAPPROVED, CANCELLED}` — lấy cả CANCELLED để hiện "Đã huỷ"), join building/room, dedupe theo id (`!inner` nhân dòng nếu phiếu >1 item cọc). Khác `useOrphanDepositVouchers` (§4.12): không giới hạn phòng, không cửa sổ `voucher_date+7`. Phiếu đã gắn HĐ tự rớt khỏi danh sách (thành cọc HĐ — tab Đủ/Thiếu cọc).
 - `summarizeByBuilding` — gộp held theo toà nhà cho tab Tổng quan.
 
-> Hook cũ `useDeposits` (đọc bảng `deposits` legacy) **không còn dùng ở trang này** — chỉ còn Dashboard ([OperationsSummary.tsx](src/components/dashboard/OperationsSummary.tsx), [DashboardMobilePage.tsx](src/pages/DashboardMobilePage.tsx)) gọi để đếm phiếu `PENDING/CONFIRMED` → **luôn 0** vì bảng chết (§2.1).
+> Trang Đặt cọc không dùng hook cũ `useDeposits`. Hai màn Bảng tin từng hiển thị số phiếu cọc đã được gỡ.
 
 ### 5.1. Tab "Tổng quan"
 

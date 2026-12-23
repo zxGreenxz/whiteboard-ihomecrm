@@ -46,7 +46,7 @@ Trên điện thoại, cùng đường dẫn `/notifications` (biểu tượng c
 
 ## Bộ sinh nhắc định kỳ
 
-Các nhắc **Hợp đồng hết hạn**, **Nhắc thanh toán**, **Quá hạn** và **Thiếu cọc** được sinh khi người dùng mở **Bảng tin trên máy tính**: tối đa khoảng **một lần mỗi 20 giờ** cho mỗi tài khoản (ghi mốc trên trình duyệt), kèm lưới an toàn 6 giờ cho tab để mở qua ngày; từng loại nhắc còn tự chống trùng. Vì vậy không nên kỳ vọng cứ vài giờ lại có nhắc mới. Các thông báo "việc đến tay tôi" (phiếu chờ duyệt, kết quả duyệt, việc được giao…) thì do máy chủ tạo ngay khi sự kiện xảy ra.
+Máy chủ tạo lời nhắc hợp đồng, thanh toán, quá hạn và thiếu cọc theo lịch. Bạn không cần mở trang chủ để nhận lời nhắc.
 
 ## Tình huống & lỗi thường gặp
 
@@ -56,7 +56,7 @@ Các nhắc **Hợp đồng hết hạn**, **Nhắc thanh toán**, **Quá hạn*
 | Ấn thông báo nhưng lại về `/my-day` | Bạn không có quyền xem màn đích; hệ thống chuyển về trang an toàn. |
 | Ấn thông báo nhưng không chuyển trang | Đường dẫn trong thông báo không thuộc danh sách cho phép (hoặc là route cũ đã bỏ như `/issues/:id`) và thông báo không gắn hoá đơn/hợp đồng; thông báo vẫn được đánh dấu đã đọc. |
 | Xoá bị từ chối | Kiểm tra quyền `notifications.delete` và policy dữ liệu; `notifications.view` không tự bao gồm quyền xoá. |
-| Không thấy nhắc mới ngay | Bộ sinh nhắc chạy tối đa khoảng một lần/ngày/tài khoản khi mở Bảng tin máy tính và có chống trùng; kiểm tra điều kiện hợp đồng/hoá đơn thực tế. |
+| Không thấy nhắc mới ngay | Kiểm tra cài đặt thông báo và điều kiện của hợp đồng hoặc hoá đơn. |
 | Danh sách hiện khung "Chưa tải được…" | Truy vấn danh sách lỗi; bấm **Tải lại**. Trong lúc chưa có dữ liệu, số đếm và nút hàng loạt tạm ẩn. |
 | Chuông không cập nhật | Kết nối thời gian thực có thể bị ngắt; tải lại trang. Web Push và chuông trong app là hai kênh khác nhau. |
 
@@ -70,7 +70,7 @@ Quan sát danh sách của chính `demo.quanly`, chuyển giữa **Tất cả**/
 
 ## Quy trình liên quan
 
-- [Bảng tin](/02-theo-doi-nhanh/bang-tin/)
+- [Trang chủ](/02-theo-doi-nhanh/bang-tin/)
 - [Việc của tôi](/02-theo-doi-nhanh/viec-cua-toi/)
 - [Thu chi](/03-quan-ly-van-hanh/thu-chi/)
 - [Thông tin cá nhân](/06-tai-khoan/thong-tin-ca-nhan/)

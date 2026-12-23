@@ -16,7 +16,6 @@ vi.mock('@/hooks/useContracts',async()=>{
   useContractsPaged:()=>({data:{data:[h.row],count:1},isLoading:false,isError:false,refetch:vi.fn()}),
   useContract:()=>({data:undefined}),fetchContractsForExport:vi.fn(),
   useContractStats:(ids:string[])=>useQuery({queryKey:['contract-stats-test',ids],queryFn:read,retry:false}),
-  useContractDashboardCounts:(id:string|null)=>useQuery({queryKey:['contract-counts-test',id],queryFn:async()=>{await read();return {active:7,newThisMonth:2,expiringSoon:1,terminatedThisMonth:1};},retry:false}),
  };
 });
 vi.mock('@/hooks/useBuildings',()=>({useBuildings:()=>({data:[{id:'b1',name:'Tòa Demo'}]})}));
@@ -26,11 +25,6 @@ vi.mock('@/hooks/useMyBuildingScope',()=>({useMyBuildingScope:()=>({hasAnyScope:
 vi.mock('@/hooks/useMyPermissions',()=>({useMyPermissions:()=>({data:{}})}));
 vi.mock('@/hooks/usePersistedState',async()=>{const {useState}=await import('react');return {usePersistedState:(_key:string,value:unknown)=>useState(value)};});
 vi.mock('@/hooks/useRenewedContracts',()=>({useRenewedContractIds:()=>({data:new Set(),status:'success',fetchStatus:'idle',isLoading:false,isError:false,error:null,refetch:vi.fn()})}));
-vi.mock('@/hooks/useDashboard',()=>({
- useDashboardSummary:()=>({data:{leads_total:0,leads_new_month:0,leads_converted:0,deposits_total:0,deposits_new_month:0,deposits_moved_in:0},status:'success',fetchStatus:'idle',isLoading:false,isError:false,error:null,refetch:vi.fn()}),
- useDashboardStats:()=>({data:{revenueThisMonth:100,totalDebt:10,occupancyRate:50,occupiedRooms:1,totalRooms:2,unresolvedIssues:0}}),
- useRevenueChart:()=>({data:[]}),useOccupancyChart:()=>({data:[]}),useAlerts:()=>({data:[]}),useRecentActivities:()=>({data:[]}),
-}));
 vi.mock('@/hooks/useDeposits',()=>({useDeposits:()=>({data:[]})}));
 vi.mock('@/components/layout/MainLayout',()=>({default:({children}:{children:ReactNode})=><main>{children}</main>}));
 vi.mock('@/components/contracts/ContractListFilters',()=>({default:()=>null}));
@@ -54,7 +48,6 @@ vi.mock('@/components/contracts/ContractQRDialog',()=>({default:()=>null}));
 vi.mock('@/components/contracts/ContractDetailModal',()=>({default:()=>null}));
 import ContractsPage from '../ContractsPage';
 import ContractsMobilePage from '../ContractsMobilePage';
-import DashboardMobilePage from '../../DashboardMobilePage';
 let client:QueryClient;
 beforeEach(()=>{
  h.fail=true;h.reads.mockClear();sessionStorage.clear();
@@ -89,20 +82,4 @@ it('mobile contract stats do not label a failed read zero contracts; retry keeps
  expect(screen.getByRole('button',{name:'Còn hạn 6'})).toBeTruthy();
  expect((screen.getByRole('combobox',{name:'Toà nhà'}) as HTMLSelectElement).value).toBe('b1');
  expect(screen.getByText('P.101 · Tòa Demo')).toBeTruthy();
-});
-it('mobile dashboard contract block shows error and targeted retry while other blocks and building filter remain',async()=>{
- show(<DashboardMobilePage/>);
- let alert=await screen.findByRole('alert');
- expect(alert.textContent).toContain('Chưa tải được tổng quan hợp đồng');
- const card=screen.getByText('Tổng quan hợp đồng').closest('.opsb') as HTMLElement;
- expect(card.querySelector('.opsb-stat')).toBeNull();
- expect(screen.getByText('Tổng quan đặt cọc')).toBeTruthy();
- fireEvent.change(screen.getByRole('combobox',{name:'Toà nhà'}),{target:{value:'b1'}});
- await waitFor(()=>expect(h.reads.mock.calls.length).toBeGreaterThan(1));
- alert=await screen.findByRole('alert');
- h.fail=false;fireEvent.click(within(alert).getByRole('button',{name:'Tải lại'}));
- await waitFor(()=>expect(card.querySelectorAll('.opsb-stat').length).toBe(4));
- expect(card.querySelector('.opsb-v')?.textContent).toBe('7');
- expect((screen.getByRole('combobox',{name:'Toà nhà'}) as HTMLSelectElement).value).toBe('b1');
- expect(screen.queryByRole('alert')).toBeNull();
 });

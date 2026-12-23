@@ -14,7 +14,7 @@ Domain này gồm 3 nhóm chức năng tách biệt về dữ liệu nhưng cùn
 
 | Nhóm | Vai trò | Sở hữu bảng? |
 |------|---------|--------------|
-| **Dashboard** (`/`, [Dashboard.tsx](src/pages/Dashboard.tsx); trên điện thoại: `/dashboard` → [DashboardMobilePage](src/pages/DashboardMobilePage.tsx) qua [DashboardRoute](src/pages/home/DashboardRoute.tsx) rẽ `usePhoneViewport` — a3b5af4) | KPI tổng (số căn, lấp đầy, trống — **đã trừ phòng đã cọc**, doanh thu tháng, công nợ; không có card "Đã cọc" riêng, nhóm này chỉ hiện thành segment trên OccupancyChart), biểu đồ doanh thu/lấp đầy/công nợ, danh sách cảnh báo & hoạt động gần đây, khu thẻ "Báo cáo & Phân tích" | Không — đọc `rooms`/`contracts`/`payments`/`invoices`/`issues`/`deposits` |
+| **Trang chủ** ([HomeRoute](src/pages/home/HomeRoute.tsx)) | Máy tính mở [Bảng chính](src/pages/bang-chinh/BangChinhPage.tsx), điện thoại mở [lưới chức năng](src/pages/home/HomeLauncher.tsx). Địa chỉ cũ `/dashboard` chuyển về `/`. | Dùng dữ liệu và quyền của từng màn |
 | **Báo cáo BĐS** (`/reports/real-estate/*`) | 8 báo cáo vận hành bất động sản: phòng trống, HĐ sắp hết hạn, lấp đầy, gia hạn/chuyển nhượng, khuyến mại, cho thuê mới, bỏ trả/thanh lý, tỉ lệ chi phí | Không — đọc `rooms`/`contracts`/`contract_extensions`/`income_expenses` |
 | **Báo cáo Tài chính** (`/reports/finance/*`) | Hub có **7** thẻ (ba trang phân tích và sổ quỹ ngày đã gỡ 22/12/2026, xem §5.8): **Bàn giao tiền & Đối soát sổ (§5.9)**, **Chu kỳ Thu — Bàn giao (§5.10)**, dòng tiền, phân bổ lợi nhuận (trang gộp ProfitHubPage — xem [doc 12](docs/he-thong/12-co-dong-loi-nhuan.md)), chia LN cổ đông (redirect vào trang gộp), công nợ HĐ mới, khách nợ, lịch thanh toán, tiền thừa, danh sách cọc | Không — đọc `income_expenses`/`invoices`/`payments`/`deposits` + RPC (`fa_*`, `cashbook_settlement_report`, `manager_collection_cycle_report`) |
 | **Thông báo** (`/notifications`, chuông header; trên điện thoại rẽ sang [NotificationsMobilePage](src/pages/NotificationsMobilePage.tsx)) | Hàng đợi thông báo đa kênh (IN_APP + **Web Push PWA** đang chạy thật — §4.5); auto-sinh nhắc HĐ hết hạn, nhắc/quá hạn hoá đơn, thiếu cọc; thông báo thưởng việc `SALARY_BONUS` | **Có** — `notifications`, `notification_logs`, `notification_templates`, **`push_subscriptions`** |
@@ -258,8 +258,8 @@ flowchart TD
     useIE --> reFIN
 ```
 
-> Lưu ý cạnh `deposits → useDash`: Dashboard đọc `deposits` **gián tiếp** qua
-> `<OperationsSummary>` (`useDeposits`, [OperationsSummary.tsx](src/components/dashboard/OperationsSummary.tsx)
+> Trước khi gỡ Bảng tin, Dashboard đọc `deposits` **gián tiếp** qua
+> `<OperationsSummary>` (`useDeposits`, [OperationsSummary.tsx](https://github.com/zxGreenxz/whiteboard-ihomecrm/blob/c9c9d5d6dbcded6b9f96b09c474f5adceabba1b4/src/components/dashboard/OperationsSummary.tsx)
 > dòng 7, 85). Riêng cảnh báo thiếu cọc lại đọc `contracts.deposit_remaining`
 > ([useDashboard.ts](src/hooks/useDashboard.ts) ~dòng 386–400), không phải bảng
 > `deposits`. Cạnh `ie → useIE`: trang Phân bổ lợi nhuận **mặc định chạy chế độ
@@ -545,9 +545,11 @@ lần/ngày ~07:40 VN (trễ trung vị 15,9 giờ); 2.696 nhắc trình duyệt
 
 ## 5. Quy trình theo từng trang
 
-### 5.1. Dashboard — `/`
+### 5.1. Bảng tin cũ (đã gỡ)
 
-[Dashboard.tsx](src/pages/Dashboard.tsx). Mục đích: màn hình mở đầu, KPI + biểu
+Phần này ghi lại cách trang cũ hoạt động để đối chiếu số liệu lịch sử. Từ 23/12/2026, trang chủ máy tính mở Bảng chính. Điện thoại vẫn mở lưới chức năng và đã bỏ ô Bảng tin.
+
+[Dashboard.tsx](https://github.com/zxGreenxz/whiteboard-ihomecrm/blob/c9c9d5d6dbcded6b9f96b09c474f5adceabba1b4/src/pages/Dashboard.tsx). Mục đích: màn hình mở đầu, KPI + biểu
 đồ + cảnh báo + hoạt động + khu thẻ điều hướng báo cáo.
 
 Dữ liệu hiển thị (hook trong [useDashboard.ts](src/hooks/useDashboard.ts)):
@@ -560,7 +562,7 @@ Dữ liệu hiển thị (hook trong [useDashboard.ts](src/hooks/useDashboard.ts
 - `useVacantRoomsReport(buildingId)` → dialog "Danh sách phòng trống" khi bấm card
   Trống (hiển thị `days_vacant` tô màu theo ngưỡng 7/30 ngày; đã loại phòng
   `RESERVED`).
-- `<OperationsSummary>` ([OperationsSummary.tsx](src/components/dashboard/OperationsSummary.tsx))
+- `<OperationsSummary>` ([OperationsSummary.tsx](https://github.com/zxGreenxz/whiteboard-ihomecrm/blob/c9c9d5d6dbcded6b9f96b09c474f5adceabba1b4/src/components/dashboard/OperationsSummary.tsx))
   → 2 widget kiểu iHome: tổng quan cọc (`useDeposits`), HĐ
   (`useContracts` + `isContractInEffect`). Chỉ phần HĐ lọc client-side theo
   `room.building_id`; cọc là số toàn hệ thống.
@@ -622,8 +624,8 @@ flowchart LR
 
 Cập nhật sau 2026-06-10:
 
-- **Bản mobile**: route `/dashboard` ([DashboardRoute](src/pages/home/DashboardRoute.tsx))
-  rẽ theo `usePhoneViewport` — điện thoại render [DashboardMobilePage](src/pages/DashboardMobilePage.tsx)
+- **Bản mobile**: route `/dashboard` ([DashboardRoute](https://github.com/zxGreenxz/whiteboard-ihomecrm/blob/c9c9d5d6dbcded6b9f96b09c474f5adceabba1b4/src/pages/home/DashboardRoute.tsx))
+  rẽ theo `usePhoneViewport` — điện thoại render [DashboardMobilePage](https://github.com/zxGreenxz/whiteboard-ihomecrm/blob/c9c9d5d6dbcded6b9f96b09c474f5adceabba1b4/src/pages/DashboardMobilePage.tsx)
   (a3b5af4, thiết kế "Bảng tin" warm-neutral kiểu web-app, mở từ ô Bảng tin
   trên Home launcher; CSS scope riêng, lazy-load); desktop bị `Navigate` về `/`
   (Dashboard gốc).

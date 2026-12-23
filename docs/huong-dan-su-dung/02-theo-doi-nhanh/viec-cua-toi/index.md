@@ -95,5 +95,5 @@ Mở trên điện thoại (hoặc thu nhỏ trình duyệt về khổ điện t
 - [Việc của tôi (việc cá nhân)](/02-theo-doi-nhanh/viec-ca-nhan/)
 - [Công việc & sự cố](/03-quan-ly-van-hanh/cong-viec/)
 - [Lương của tôi](/03-quan-ly-van-hanh/luong-cua-toi/)
-- [Bảng tin](/02-theo-doi-nhanh/bang-tin/)
+- [Trang chủ](/02-theo-doi-nhanh/bang-tin/)
 - [Thông báo](/02-theo-doi-nhanh/thong-bao/)

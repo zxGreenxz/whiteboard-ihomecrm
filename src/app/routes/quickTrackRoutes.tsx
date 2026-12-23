@@ -18,13 +18,12 @@ import {
 } from "../lazyPages";
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
 import HomeRoute from "../../pages/home/HomeRoute";
-import DashboardRoute from "../../pages/home/DashboardRoute";
 import { RequirePermission } from "../../components/auth/RequirePermission";
 
 export const quickTrackRoutes = (
   <>
     {/* === THEO DÕI NHANH === */}
-    {/* "/" tách nhánh: mobile → Home launcher (web-app), desktop → Dashboard. */}
+    {/* "/" tách nhánh: mobile → Home launcher (web-app), desktop → Bảng chính. */}
     <Route
       path="/"
       element={
@@ -33,8 +32,7 @@ export const quickTrackRoutes = (
         </ProtectedRoute>
       }
     />
-    {/* /dashboard: Bảng tin — mobile mở màn web-app riêng, desktop về "/". */}
-    <Route path="/dashboard" element={<ProtectedRoute><DashboardRoute /></ProtectedRoute>} />
+    <Route path="/dashboard" element={<Navigate to="/" replace />} />
     {/* Bảng chính: ai đăng nhập cũng mở được, từng ô tự ẩn theo quyền của người xem (canSeeTile). */}
     <Route path="/bang-chinh" element={<ProtectedRoute><BangChinhPage /></ProtectedRoute>} />
     <Route path="/building-map" element={<ProtectedRoute><RequirePermission module="buildings"><BuildingMapPage /></RequirePermission></ProtectedRoute>} />

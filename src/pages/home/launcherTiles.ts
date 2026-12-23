@@ -9,7 +9,6 @@
    màu nền ô icon (theo data.js của design).
    ============================================================= */
 import {
-  LayoutDashboard,
   Grid3x3,
   Sun,
   Map,
@@ -73,7 +72,6 @@ export const LAUNCHER_SECTIONS: LauncherSection[] = [
     items: [
       { id: 'my-day', title: 'Hôm nay', href: '/my-day', icon: Sun, accent: '#f59e0b', hot: true },
       { id: 'personal-tasks', title: 'Việc của tôi', href: '/viec-cua-toi', icon: ListTodo, accent: '#087bff' },
-      { id: 'dashboard', title: 'Bảng tin', href: '/dashboard', icon: LayoutDashboard, accent: '#1f7a52' },
       { id: 'bang-chinh', title: 'Bảng chính', href: '/bang-chinh', icon: Grid3x3, accent: '#12382c' },
       ...launcherFieldsFor('map').map((x) => ({ ...x, icon: Map, accent: '#2563eb' }) satisfies LauncherTile),
       ...launcherFieldsFor('buildings').map((x) => ({ ...x, icon: Building2, accent: '#6366f1' }) satisfies LauncherTile),

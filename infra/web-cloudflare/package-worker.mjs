@@ -82,7 +82,7 @@ if (!docs) {
   }
 }
 await writeWorkerConfig({ root, config: {
-  name, domains, env, workersDev: false, previewUrls: false,
+  name, domains, env, workersDev: production, previewUrls: false,
   compatibilityDate: '2026-12-19', compatibilityFlags: ['nodejs_compat'],
   assets: { runWorkerFirst: true, htmlHandling: docs ? 'auto-trailing-slash' : 'none', notFoundHandling: 'none' },
   triggers: enabled ? Array.from(jobs.keys(), schedule => triggers.scheduled({ schedule })) : [],

@@ -46,7 +46,7 @@ Trang **Mẫu chữ ký** (đường dẫn `/settings/signatures`) hiện **chư
 | --- | --- |
 | Không thấy **Chữ ký** trong menu **Cài đặt hệ thống** | Trang không được gắn vào menu. Mở bằng đường dẫn `/settings/signatures`. |
 | Bấm các nút nhưng không có gì xảy ra | Ba nút đang khoá vì tính năng chưa kết nối dữ liệu. Chèn chữ ký vào file `.docx` ở [Mẫu biểu](/05-cai-dat/mau-bieu/). |
-| Mở đường dẫn nhưng bị đưa về **Bảng tin** | Tài khoản chưa có quyền **Biểu mẫu / Chữ ký** (xem). Nhờ chủ nhà cấp trong [Phân quyền](/05-cai-dat/phan-quyen/). |
+| Mở đường dẫn nhưng bị đưa về **trang chủ** | Tài khoản chưa có quyền **Biểu mẫu / Chữ ký** (xem). Nhờ chủ nhà cấp trong [Phân quyền](/05-cai-dat/phan-quyen/). |
 | Tab **Mẫu chữ ký** ở trang Mẫu biểu trống | Hộp **Thêm mẫu** không có lựa chọn đưa mẫu vào tab này; xem giải thích ở [Mẫu biểu](/05-cai-dat/mau-bieu/). |
 
 ## Thử trực tiếp trên sandbox
