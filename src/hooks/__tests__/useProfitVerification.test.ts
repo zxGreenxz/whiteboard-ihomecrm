@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { useProfitVerification, type ProfitVerificationData } from '../useProfitVerification';
+import { useProfitVerification as verificationQueryOptions, type ProfitVerificationData } from '../useProfitVerification';
 
 const mocks = vi.hoisted(() => ({ calls: [] as [string, Record<string, unknown>][], reply: { data: null as unknown, error: null as unknown } }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: (options: unknown) => options }));
@@ -7,8 +7,8 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   rpc: async (name: string, args: Record<string, unknown>) => { mocks.calls.push([name, args]); return mocks.reply; },
 } }));
 
-type Options = Parameters<typeof useProfitVerification>[0];
-const read = (over: Partial<Options> = {}) => (useProfitVerification({
+type Options = Parameters<typeof verificationQueryOptions>[0];
+const read = (over: Partial<Options> = {}) => (verificationQueryOptions({
   ym: '2026-09', buildingIds: ['b1'], pnlOnly: true, accrualMode: true, ...over,
 }) as unknown as { queryFn: () => Promise<ProfitVerificationData> }).queryFn();
 
