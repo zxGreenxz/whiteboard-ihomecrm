@@ -43,11 +43,11 @@ describe("danhGia", () => {
   it("việc mới thêm chưa tới giờ chỉ là ghi chú; việc bắt buộc mà chưa có lượt nào thì báo", () => {
     const chua = { so_lan: 0, phut_dat: null };
     expect(danhGia({ viec: [...du, viec("moi", chua)], phut: 1 })).toEqual({ van: [], ghiChu: [expect.stringMatching(/^moi: /)] });
-    expect(danhGia({ viec: [viec(VIEC_BAT_BUOC[0], chua), du[1]], phut: 1 }).van).toHaveLength(1);
+    expect(danhGia({ viec: [viec(VIEC_BAT_BUOC[0], chua), ...du.slice(1)], phut: 1 }).van).toHaveLength(1);
   });
 
-  it("việc bắt buộc bị gỡ hoặc tắt ⇒ báo", () => {
-    expect(danhGia({ viec: [du[0]], phut: 1 }).van).toEqual([`${VIEC_BAT_BUOC[1]}: không có trong lịch hoặc đã bị tắt.`]);
+  it.each(VIEC_BAT_BUOC)("việc bắt buộc %s bị gỡ hoặc tắt ⇒ báo", (ten) => {
+    expect(danhGia({ viec: du.filter((v) => v.ten !== ten), phut: 1 }).van).toEqual([`${ten}: không có trong lịch hoặc đã bị tắt.`]);
   });
 
   it("hàng đợi báo đẩy quá hạn hoặc chưa từng dọn ⇒ báo", () => {

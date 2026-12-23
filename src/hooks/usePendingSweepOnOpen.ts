@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { importInBackground } from '@/lib/chunkReload';
 
 /** Chờ sau khi mở ứng dụng để lượt quét không tranh mạng với các lượt nạp đầu trang. */
 export const PENDING_SWEEP_OPEN_DELAY_MS = 5_000;
@@ -23,7 +24,7 @@ export function usePendingSweepOnOpen(userId: string | null, organizationId: str
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const run = () => {
-      void import('@/lib/pendingSweep')
+      void importInBackground(() => import('@/lib/pendingSweep'))
         .then(async (sweep) => {
           if (!alive) return;
           const report = await sweep.runPendingSweepOnOpen({ userId, organizationId, queryClient, seen: state.seen, isActive: () => alive });

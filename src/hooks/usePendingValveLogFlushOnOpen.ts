@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { importInBackground } from '@/lib/chunkReload';
 
 /** Chờ một chút sau khi mở ứng dụng để lượt đẩy không tranh mạng với các lượt nạp đầu trang. */
 export const PENDING_VALVE_LOG_OPEN_DELAY_MS = 2_000;
@@ -28,7 +29,7 @@ export function usePendingValveLogFlushOnOpen(userId: string | null): void {
   useEffect(() => {
     if (!userId || !queueWaiting(userId)) return;
     const timer = setTimeout(() => {
-      void import('@/lib/pendingValveLogSync')
+      void importInBackground(() => import('@/lib/pendingValveLogSync'))
         .then((sync) => sync.flushPendingValveLog(userId))
         .catch(() => { /* nạp hụt hay đẩy hỏng: dòng còn trong hàng đợi, thử lại lần sau */ });
     }, PENDING_VALVE_LOG_OPEN_DELAY_MS);

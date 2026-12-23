@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentType } from 'react';
 import { ListTree } from 'lucide-react';
-import { reloadBustingChunkCache } from '@/lib/chunkReload';
+import { loadInBackground, reloadBustingChunkCache } from '@/lib/chunkReload';
 import { retryImport } from '@/lib/lazyWithRetry';
 import { cn } from '@/lib/utils';
 import type { SidebarMenuEditorProps } from './SidebarMenuEditor';
@@ -26,11 +26,8 @@ const loadEditor = (): Promise<EditorComponent> => {
   );
   return editorLoading;
 };
-const warmEditor = () => {
-  loadEditor().catch(() => {
-    /* Tải trước chỉ để nhanh hơn; hỏng thì lúc bấm mở, openEditor tải lại và báo lỗi. */
-  });
-};
+/** Tải trước chỉ để nhanh hơn; hỏng thì lúc bấm mở, openEditor tải lại và báo lỗi. */
+const warmEditor = () => void loadInBackground(loadEditor);
 
 interface SidebarMenuArrangerProps
   extends Pick<SidebarMenuEditorProps, 'defaults' | 'initial' | 'canShow' | 'initialOpen'> {
