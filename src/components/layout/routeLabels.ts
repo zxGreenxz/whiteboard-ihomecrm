@@ -2,6 +2,7 @@
 export const routeLabels: Record<string, string> = {
   // Theo dõi nhanh
   '/': 'Bảng tin',
+  '/bang-chinh': 'Bảng chính',
   '/building-map': 'Sơ đồ toà nhà',
 
   // Kênh chat

@@ -83,6 +83,9 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "deposit-dashboard",
       "reservation-deposits",
       ...reservationSettlementPrefixes,
+      // 23/12/2026: phiếu cọc đổi số đã nhận của đợt giữ chỗ (Bảng chính, trang Cọc). Kho phòng không
+      // nằm ở đây: cọc đổi rooms.status qua recompute_room_reservation nên đã có tín hiệu từ bảng rooms.
+      "room-reservations",
       "dashboard-summary",
       // --- màn nghiệp vụ đọc income_expenses bằng key riêng (Nhóm A) ---
       "utility-payments", // "Đóng điện nước" — trạng thái đã đóng
@@ -177,6 +180,8 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "reservation-deposits",
       "orphan-deposit-vouchers",
       "deposit-dashboard",
+      "sale-room-inventory",
+      "room-reservations",
       "rooms",
       "phong-trong",
       "contracts",

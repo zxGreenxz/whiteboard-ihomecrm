@@ -587,7 +587,7 @@ describe("useRealtimeDataSync report invalidation", () => {
   // toà, chi tiết phòng không ai làm mới. Nay ghim tập key thật của các màn đó.
   it.each([
     ["rooms", ["rooms", "rooms-with-contracts", "room-detail-contracts", "room-detail-tenants",
-      "room-active-contract"]],
+      "room-active-contract", "sale-room-inventory", "room-reservations"]],
     ["buildings", ["fee-config-matrix", "spend-engine", "buildings", "rooms"]],
   ])("%s làm mới đúng các màn phòng/toà", (table, expected) => {
     useRealtimeDataSync();

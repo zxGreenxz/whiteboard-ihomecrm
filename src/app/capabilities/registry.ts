@@ -120,6 +120,7 @@ export const COPILOT_PAGE_EXEMPTIONS = [
   { route: "/thanh-toan", reason: "payment surface is deferred" },
   { route: "/approvals", reason: "legacy approval inbox path; redirects to the cashbook pending tab" },
   { route: "/my-day", reason: "personal dashboard surface is deferred" },
+  { route: "/bang-chinh", reason: "metric board only re-shows pages that own their contracts, inside a floating frame" },
   { route: "/my-day/*", reason: "owner staff-day and GPS check-in surfaces are deferred" },
   { route: "/viec-cua-toi", reason: "device-local personal tasks are not a business-data Copilot surface" },
   { route: "/reports/coverage", reason: "coverage report is deferred" },

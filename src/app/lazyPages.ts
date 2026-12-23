@@ -22,6 +22,7 @@ export const ResetPassword = lazy(() => import("../pages/auth/ResetPassword"));
 // xlsx/docxtemplater/recharts. Mỗi page lazy thành chunk riêng; <Suspense>
 // bọc chung quanh <Routes> (riêng /r/:token và /thu-tien giữ Suspense cục bộ
 // vì có CSS toàn cục cần cô lập).
+export const BangChinhPage = lazy(() => import("../pages/bang-chinh/BangChinhPage"));
 export const BuildingMapPage = lazy(() => import("../pages/building-map/BuildingMapPage"));
 export const NetworkCenterApp = lazy(() => import("../pages/network-center/NetworkCenterApp"));
 export const DoorAccessPage = lazy(() => import("../pages/door-access/DoorAccessPage"));

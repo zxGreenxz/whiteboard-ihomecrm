@@ -16,8 +16,11 @@ const invoke: SaleLockRpcInvoker = (name, args) => {
   }
 };
 
-/** Lock tạm còn hạn trong tổ chức (Quản lý cọc). Hết hạn tự rơi khỏi danh sách ở lần tải sau. */
-export function useRoomSaleLocks(enabled = true) {
+/**
+ * Lock tạm còn hạn trong tổ chức (Quản lý cọc). Hết hạn tự rơi khỏi danh sách ở lần tải sau.
+ * `inlineErrors`: màn gọi tự báo lỗi tại chỗ, không bật thông báo nổi.
+ */
+export function useRoomSaleLocks(enabled = true, { inlineErrors = false }: { inlineErrors?: boolean } = {}) {
   const { selectedOrganizationId } = useOrganization();
   return useQuery({
     queryKey: ['room-sale-locks', selectedOrganizationId],
@@ -25,6 +28,7 @@ export function useRoomSaleLocks(enabled = true) {
     enabled: enabled && !!selectedOrganizationId,
     retry: false,
     refetchInterval: 60_000,
+    ...(inlineErrors ? { meta: { errorDisplay: 'inline', label: 'phòng đang khoá tạm' } } : {}),
   });
 }
 

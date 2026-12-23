@@ -304,11 +304,15 @@ export function useContractMovements(a: MovementArgs) {
   return useMemo(
     () => ({
       rows: q.data ?? [],
+      /** Đã từng đọc được (vẫn đúng khi lần làm mới sau đó bị lỗi). */
+      loaded: q.data !== undefined,
+      isFetching: q.isFetching,
+      dataUpdatedAt: q.dataUpdatedAt,
       isLoading: bat && q.isLoading,
       isError: q.isError,
       error: q.error,
       refetch: q.refetch,
     }),
-    [q.data, q.isLoading, q.isError, q.error, q.refetch, bat],
+    [q.data, q.isFetching, q.dataUpdatedAt, q.isLoading, q.isError, q.error, q.refetch, bat],
   );
 }

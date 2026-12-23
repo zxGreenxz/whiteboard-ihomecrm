@@ -238,6 +238,7 @@ trên `realtime.messages` so chuỗi topic) — ngoài phạm vi đợt 21/10.
 | `["pending-approvals"]` | 60 s + focus | từ chối/duyệt bước giữa chỉ ghi `approval_*` — không publish được (§2) |
 | `["contract-meter-followups"]` | 60 s | hàng chờ theo HĐ đọc qua app_private — `meter_readings` (hub từ 21/10) chỉ phủ một phần nguồn |
 | `["my-available-rooms"]`, phòng trống công khai | 5 s khi trang hiện | trang công khai/sale, có chủ ý |
+| `["room-reservations", …HOLD]` và `["room-sale-locks"]` ở Bảng chính | 10 s, **chỉ khi tab hiện** | giữ chỗ chưa thu tiền và khoá phòng không chạm `rooms`, hai bảng của chúng cũng không publish; danh sách khoá đổi mới tải lại kho phòng; mọi thay đổi khác của Bảng chính đi qua hub |
 | `dashboard-summary` | 5 phút | đọc leads/issues/deposits — bảng không publish |
 | `["cash-handovers"]`, Zalo accounts | 5 phút (từ 60 s) | hub/kênh Zalo đã phủ + bắt kịp; poll chỉ là lưới an toàn |
 | Zalo worker status | 60 s | nhịp tim worker, không có realtime |

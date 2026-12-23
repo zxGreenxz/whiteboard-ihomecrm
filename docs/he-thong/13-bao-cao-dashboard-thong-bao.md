@@ -643,6 +643,32 @@ Cập nhật sau 2026-06-10:
     (`settings.system_v5.feature_flags.v5_money`/`v5_coverage` — flags đang
     OFF, hệ cũ nguyên vẹn).
 
+### 5.1b. Bảng chính — `/bang-chinh` (23/12/2026)
+
+[BangChinhPage.tsx](src/pages/bang-chinh/BangChinhPage.tsx). Một màn để chủ theo dõi rồi xử lý ngay tại chỗ, không phải
+đi từng trang. Trang KHÔNG có bảng hay RPC riêng: mỗi ô dùng lại hook của trang thật, nên số trên bảng và số trên trang
+luôn cùng một nguồn.
+
+- **Mỗi ô một chỉ số**, khung chia hai nửa: nửa trên là chuyện của **hôm nay** (bấm mở khung chi tiết), nửa dưới là số
+  **hiện có** (bấm mở trang liên kết), tên nằm dưới khung. Danh mục ô, quyền đọc và trang mở ra:
+  [tileCatalog.ts](src/pages/bang-chinh/tileCatalog.ts); quy tắc tính: [metrics.ts](src/pages/bang-chinh/metrics.ts).
+  Ô nào người xem không có quyền thì không dựng và không gọi mạng; ô không có trang nào mở được cũng ẩn.
+- **Phòng chỉ rơi vào một tình trạng** (`classifyRooms`): trống, sắp trống, chờ cọc, chờ ký, đang ở. Đợt giữ chỗ đang
+  hiệu lực đứng trước trạng thái của kho phòng; phiếu cọc cũ treo ở phòng đang có khách không tính. «Tiền bị mất» là tổng giá niêm yết một tháng của phòng trống, đúng định
+  nghĩa «Doanh thu bỏ lỡ» của báo cáo lấp đầy.
+- **Chi phí và tiền nhà** dùng cùng truy vấn với trang Thanh toán (`usePeriodFeeStatus`): đã có phiếu duyệt là đã trả;
+  điện, nước lấy số dự kiến trước phiếu nháp (chưa có số dự kiến thì lấy số trên phiếu nháp, trang Thanh toán bỏ qua).
+- **Khung nổi** ([FloatingFrame.tsx](src/pages/bang-chinh/FloatingFrame.tsx)) dựng nguyên trang thật trong bộ định tuyến
+  riêng, bỏ thanh bên và đầu trang nhờ `EmbeddedLayoutProvider` của `MainLayout`. Đi về `/`, `/dashboard` hoặc
+  `/bang-chinh` từ trong khung là đóng khung. Địa chỉ `?mo=<ô>` nên nút lùi của trình duyệt cũng đóng được. Bộ lọc của
+  trang được đặt sẵn theo ô rồi trả lại như cũ khi đóng. Dòng trỏ tới hồ sơ mà người xem không có quyền
+  (`openablePath`) thì mở trang chính của ô.
+- **Báo thay đổi**: mỗi lần đọc xong, bảng so với lần trước và ghi câu «ai, làm gì, từ mấy sang mấy»
+  ([changeTracker.ts](src/pages/bang-chinh/changeTracker.ts), tên người lấy từ nhật ký phiếu, hoá đơn, nhân viên và cột người lập,
+  người duyệt của phiếu). Mốc so
+  sánh giữ trong `sessionStorage` theo người, công ty, tháng, toà, tối đa 12 giờ.
+- **Sắp xếp ô** lưu ở `profiles.ui_preferences['bang-chinh.v1']` (`set_my_ui_preference`), theo từng người.
+
 ### 5.2. Trang Thông báo — `/notifications`
 
 [NotificationsPage.tsx](src/pages/NotificationsPage.tsx). Mục đích: trung tâm

@@ -37,6 +37,7 @@ import {
 } from '@/components/ui/collapsible';
 import {
   LayoutDashboard,
+  Grid3x3,
   Building2,
   Home,
   Wrench,
@@ -144,6 +145,8 @@ export const navigationGroups: NavGroup[] = [
     items: [
       // Bảng tin = trang chủ kiêm fallback của RequirePermission → luôn hiện.
       { title: 'Bảng tin', href: '/', icon: LayoutDashboard },
+      // Bảng chính: từng ô tự ẩn theo quyền, nên mục này luôn hiện như Bảng tin.
+      { title: 'Bảng chính', href: '/bang-chinh', icon: Grid3x3 },
       // Hôm nay: ô đầu tiên của launcher điện thoại nhưng trước 19/11/2026 không có mục nào trên
       // máy tính. Route /my-day không bọc RequirePermission (ai đăng nhập cũng có ngày công của
       // mình) ⇒ không khai `module`, luôn hiện như ô launcher.
