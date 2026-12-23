@@ -1904,6 +1904,8 @@
     "src/hooks/useLandlordPortal.ts",
     "src/pages/public/LandlordPortalPage.tsx",
     "src/pages/public/__tests__/LandlordPortalPage.test.tsx",
+    "src/pages/public/__tests__/PublicContractInvoicePage.test.tsx",
+    "src/hooks/__tests__/useLandlordPortal.test.tsx",
     "src/components/landlord-settlement/LandlordPortalDialog.tsx",
     "src/components/landlord-settlement/__tests__/LandlordPortalDialog.test.tsx",
     "src/hooks/useLandlordSettlement.ts",
