@@ -18,7 +18,7 @@ Trang **Danh mục khác** (`/settings/categories`, dòng phụ *"Quản lý cá
 
 ::: info Điều kiện tiên quyết
 - Quyền **Danh mục khác** (module `categories`, hành động `view`) để mở trang cổng.
-- Mỗi trang đích có quyền riêng (ví dụ `cashbooks`, `auto_debt`, `service_quotas`, `meters`, `suppliers`, `warehouses`, `asset_types`, `assets`, `hotline`, `task_types`). Thiếu quyền trang đích thì bấm thẻ sẽ bị đưa về **Bảng tin**.
+- Mỗi trang đích có quyền riêng (ví dụ `cashbooks`, `auto_debt`, `service_quotas`, `meters`, `suppliers`, `warehouses`, `asset_types`, `assets`, `hotline`, `task_types`). Thiếu quyền trang đích thì bấm thẻ sẽ bị đưa về **trang chủ**.
 :::
 
 ## Hướng dẫn từng bước
@@ -60,7 +60,7 @@ Các trang như **Quản lý Hotline** và **Danh sách tầng** hỏi *"Bạn c
 
 | Tình huống | Nguyên nhân & cách xử lý |
 | --- | --- |
-| Bấm một thẻ nhưng bị đưa về **Bảng tin** | Bạn có quyền vào trang cổng nhưng chưa có quyền của trang đích. Nhờ chủ nhà mở quyền trong [Phân quyền](/05-cai-dat/phan-quyen/). |
+| Bấm một thẻ nhưng bị đưa về **trang chủ** | Bạn có quyền vào trang cổng nhưng chưa có quyền của trang đích. Nhờ chủ nhà mở quyền trong [Phân quyền](/05-cai-dat/phan-quyen/). |
 | Bấm **Danh mục chung**, **Lịch sử di chuyển** hoặc **Lịch sử sửa chữa** thấy *Tính năng đang phát triển* | Đúng hiện trạng: ba trang này chưa có nội dung. |
 | Không thấy thẻ **Tài khoản ngân hàng** | Trang cổng không còn thẻ này; sổ tiền mặt/ngân hàng/ví quản lý ở **Sổ quỹ** (`/finance/cashbooks`). Xem [Tài khoản ngân hàng](/05-cai-dat/tai-khoan-ngan-hang/). |
 | Mở link cũ `/settings/categories/meters` hoặc `/settings/categories/income-expense-types` | Hai đường dẫn cũ tự chuyển sang `/settings/meters` và `/settings/income-expense-types`. |

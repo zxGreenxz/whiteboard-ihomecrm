@@ -36,7 +36,6 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import {
-  LayoutDashboard,
   Grid3x3,
   Building2,
   Home,
@@ -95,7 +94,7 @@ interface NavItem {
    * Quyền cần để THẤY mục này trên sidebar — phải khớp đúng (module, action)
    * mà route guard <RequirePermission> dùng trong App.tsx. Thiếu quyền → ẩn
    * khỏi sidebar (không hiện rồi bấm-bị-đá-về-trang-chủ). Bỏ trống `module` =
-   * luôn hiện (vd Bảng tin, trang tài khoản cá nhân).
+   * luôn hiện (vd Bảng chính, trang tài khoản cá nhân).
    */
   module?: string;
   /** Action cần — mặc định "view". */
@@ -132,7 +131,7 @@ interface NavGroup {
 //
 // Mỗi mục khai báo (module, action) ĐÚNG bằng quyền route guard
 // <RequirePermission> trong App.tsx kiểm — sidebar tự ẩn mục thiếu quyền (xem
-// useMyPermissions + canUse bên dưới). Mục KHÔNG có guard ở route (Bảng tin,
+// useMyPermissions + canUse bên dưới). Mục KHÔNG có guard ở route (Bảng chính,
 // trang tài khoản cá nhân, FAQ…) thì bỏ `module` để luôn hiện.
 //
 // EXPORT có chủ đích: test đối chiếu cần đọc cấu trúc này như DỮ LIỆU. Trước đây
@@ -143,9 +142,7 @@ export const navigationGroups: NavGroup[] = [
     id: 'theo-doi-nhanh',
     label: 'THEO DÕI NHANH',
     items: [
-      // Bảng tin = trang chủ kiêm fallback của RequirePermission → luôn hiện.
-      { title: 'Bảng tin', href: '/', icon: LayoutDashboard },
-      // Bảng chính: từng ô tự ẩn theo quyền, nên mục này luôn hiện như Bảng tin.
+      // Bảng chính cũng là trang chủ trên máy tính. Từng ô tự ẩn theo quyền.
       { title: 'Bảng chính', href: '/bang-chinh', icon: Grid3x3 },
       // Hôm nay: ô đầu tiên của launcher điện thoại nhưng trước 19/11/2026 không có mục nào trên
       // máy tính. Route /my-day không bọc RequirePermission (ai đăng nhập cũng có ngày công của
@@ -357,7 +354,7 @@ const Sidebar = ({
     canUse(perms, 'salary', 'distribute');
 
   // Mục chỉ hiện khi có quyền XEM tương ứng (đúng quyền route guard kiểm).
-  // Mục không khai báo `module` (Bảng tin, trang cá nhân) luôn hiện.
+  // Mục không khai báo `module` (Bảng chính, trang cá nhân) luôn hiện.
   const canShow = (item: NavItem) => {
     if (item.requiresCompanyOwnerOrSuperAdmin) {
       return superAdmin.data === true || companyOwner.data === true;
@@ -366,9 +363,7 @@ const Sidebar = ({
   };
 
   const isActive = (href: string) => {
-    if (href === '/') {
-      return location.pathname === '/';
-    }
+    if (location.pathname === '/') return href === '/bang-chinh';
     return location.pathname === href || location.pathname.startsWith(href + '/');
   };
 

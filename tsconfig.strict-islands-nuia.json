@@ -95,7 +95,6 @@
     "src/components/customers/CustomerStatusTabs.tsx",
     "src/components/customers/CustomerVehiclesSection.tsx",
     "src/components/customers/DeleteCustomerDialog.tsx",
-    "src/components/dashboard/DebtChart.tsx",
     "src/components/document-templates/TemplateCodesDialog.tsx",
     "src/components/errors/ErrorBoundary.tsx",
     "src/components/finance-analysis/ChartCard.tsx",

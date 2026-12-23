@@ -547,7 +547,7 @@ Nếu truy vấn vẫn nặng, dùng bảng tổng hợp theo org/tòa/ngày/th�
 
 **Render và tài nguyên.** Dùng profiler để chọn bảng thực sự có long task, tránh thêm virtual list ở mọi nơi. Tải export Excel/PDF, biểu đồ và OCR khi cần; giữ lazy route đang có. Đo thời gian tải, bytes, render và request riêng để không nhầm backend chậm với JavaScript chậm.
 
-Nguồn: [dashboard](../../src/hooks/useDashboard.ts), [dashboard mobile](../../src/pages/DashboardMobilePage.tsx), [thu chi](../../src/hooks/income-expenses/queries.ts), [Realtime](../../src/hooks/useRealtimeDataSync.ts), [QueryProvider](../../src/app/providers/QueryProvider.tsx), [bundle](../../vite.config.ts).
+Nguồn: [dashboard](../../src/hooks/useDashboard.ts), [dashboard mobile](https://github.com/zxGreenxz/whiteboard-ihomecrm/blob/c9c9d5d6dbcded6b9f96b09c474f5adceabba1b4/src/pages/DashboardMobilePage.tsx), [thu chi](../../src/hooks/income-expenses/queries.ts), [Realtime](../../src/hooks/useRealtimeDataSync.ts), [QueryProvider](../../src/app/providers/QueryProvider.tsx), [bundle](../../vite.config.ts).
 
 ## Kế hoạch thực hiện
 

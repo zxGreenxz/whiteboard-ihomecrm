@@ -58,7 +58,7 @@ Các bảng dưới dùng đúng key `module.action`. Route là đường dẫn 
 
 | Trang · route | Quyền hiện hành |
 |---|---|
-| **Bảng tin** · `/` | `dashboard.view` — xem bảng tin; `dashboard.view_finance` — xem doanh thu/công nợ trên dashboard. |
+| **Bảng tin** (tên quyền cũ) | Các quyền `dashboard.view` và `dashboard.view_finance` vẫn còn trong danh mục dù đã gỡ trang. |
 | **Thông báo** · `/notifications` | `notifications.view`, `notifications.create`, `notifications.edit`, `notifications.delete`. |
 | **Sơ đồ toà nhà** · `/building-map` | `buildings.view`. |
 
@@ -153,7 +153,7 @@ Một số màn không có dòng riêng trong bộ chọn quyền; route của c
 
 | Trang · route | Cổng vào route | Ghi chú |
 |---|---|---|
-| **Bảng tin** · `/`, `/dashboard` | Chỉ đăng nhập | Dữ liệu vẫn lọc theo phạm vi. |
+| **Trang chủ** và **Bảng chính** · `/`, `/bang-chinh` | Chỉ đăng nhập | Từng ô trên Bảng chính hiển thị theo quyền và phạm vi được cấp. |
 | **Thanh toán** · `/thanh-toan` | `thu_tien.collect` | |
 | **Phí cố định** · `/settings/finance/fixed-fees` | `thu_tien.collect` | |
 | **Cam kết chi** · `/settings/finance/cam-ket-chi` | `thu_tien.collect` | Chỉ chủ công ty sửa được (máy chủ chặn người khác). |

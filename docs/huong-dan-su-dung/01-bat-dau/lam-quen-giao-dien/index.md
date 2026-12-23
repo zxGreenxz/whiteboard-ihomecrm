@@ -1,7 +1,7 @@
 ---
 title: "Làm quen giao diện"
 description: "Bố cục desktop/mobile, nhóm điều hướng, bộ lọc và quan hệ giữa menu, capability và phạm vi dữ liệu."
-routes: ["/", "/dashboard"]
+routes: ["/", "/bang-chinh"]
 permissions: []
 viewport: desktop
 audience: [tat-ca]
@@ -14,7 +14,7 @@ status: published
 
 # Làm quen giao diện
 
-Sau đăng nhập, máy tính mở **Bảng tin** tại `/`; điện thoại mở **màn hình chính dạng lưới biểu tượng** tại `/`, còn Bảng tin trên điện thoại nằm ở `/dashboard`. Giao diện chỉ hiện menu/ô chức năng khớp capability, trong khi dữ liệu bên trong tiếp tục được lọc độc lập theo phạm vi và RLS.
+Sau khi đăng nhập, máy tính mở **Bảng chính** và điện thoại mở **lưới chức năng**. Các mục bạn thấy phụ thuộc vào quyền và phạm vi dữ liệu được cấp.
 
 ::: info Điều kiện tiên quyết
 - Có tài khoản đăng nhập tại <https://ptcrm.vercel.app>.
@@ -27,13 +27,11 @@ Sau đăng nhập, máy tính mở **Bảng tin** tại `/`; điện thoại m�
 
 **Bước 1**: Sau khi đăng nhập, nhìn thanh bên (sidebar) ở mép trái.
 
-![Bảng tin trên máy tính với thanh bên chia nhóm Theo dõi nhanh, Kênh chat, Quản lý & Vận hành, Báo cáo, Cài đặt hệ thống](./images/buoc-01-desktop.webp)
-
 Trên màn hình rộng, thanh bên mở sẵn. Màn hình hẹp hơn thì thanh bên thu về một dải biểu tượng; rê chuột vào để mở tạm. Nút ghim ở góc trên thanh bên (**Ghim sidebar mở** / **Thu gọn sidebar**, phím tắt **Ctrl/⌘ + B**) giữ lựa chọn cho tài khoản của bạn.
 
 **Bước 2**: Các nhóm hiện hành (chỉ hiện mục bạn có quyền):
 
-- **THEO DÕI NHANH** — Bảng tin, Sơ đồ toà nhà.
+- **THEO DÕI NHANH** — Bảng chính, Sơ đồ toà nhà.
 - **KÊNH CHAT** — Chat Zalo.
 - **QUẢN LÝ & VẬN HÀNH**
   - **Danh mục dữ liệu**: Toà nhà, Căn hộ, Dịch vụ, Sale Phòng, Tài sản, Kho vật tư.
@@ -74,7 +72,7 @@ Chạm một căn hộ trong kết quả tìm kiếm hoặc trong danh sách **C
 
 ![Màn hình chính điện thoại: thẻ Thu tháng này, Công nợ và nhóm Vận hành, Khách hàng & Hợp đồng](./images/buoc-03-mobile-home.webp)
 
-- **Vận hành** — Hôm nay, Việc của tôi, Bảng tin, Sơ đồ toà nhà, Toà nhà, Căn hộ (kèm số phòng), Công việc, Trung tâm mạng, Sale Phòng.
+- **Vận hành** — Hôm nay, Việc của tôi, Bảng chính, Sơ đồ toà nhà, Toà nhà, Căn hộ (kèm số phòng), Công việc, Trung tâm mạng, Sale Phòng.
 - **Khách hàng & Hợp đồng** — Khách hàng, Đặt cọc, Hợp đồng, Phương tiện. Ô **Đặt cọc** là lối vào duy nhất của màn Sổ cọc trên điện thoại.
 - **Tài chính** — Thu tiền, Thanh toán, Hoá đơn, Ghi chỉ số, Thu chi, Sổ quỹ, Bảng lương, Báo cáo bất động sản, BC Lợi Nhuận.
 - **Cá nhân** — Ví cá nhân.
@@ -123,5 +121,5 @@ So sánh desktop và mobile, rồi so `demo.quanly` với `demo.ketoan`. Bạn s
 
 - [Đăng nhập](/01-bat-dau/dang-nhap/)
 - [Sandbox — Môi trường thực hành](/01-bat-dau/sandbox/)
-- [Bảng tin](/02-theo-doi-nhanh/bang-tin/)
+- [Trang chủ](/02-theo-doi-nhanh/bang-tin/)
 - [Thêm nhân viên & phân quyền](/01-bat-dau/them-nhan-vien/)

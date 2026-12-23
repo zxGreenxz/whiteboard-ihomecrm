@@ -30,7 +30,7 @@ export const sidebar: DefaultTheme.Sidebar = [
     text: '2. Theo dõi nhanh',
     collapsed: false,
     items: [
-      { text: 'Bảng tin', link: '/02-theo-doi-nhanh/bang-tin/' },
+      { text: 'Trang chủ', link: '/02-theo-doi-nhanh/bang-tin/' },
       { text: 'Sơ đồ toà nhà', link: '/02-theo-doi-nhanh/so-do-toa-nha/' },
       { text: 'Thông báo', link: '/02-theo-doi-nhanh/thong-bao/' },
       { text: 'Hôm nay (ngày công)', link: '/02-theo-doi-nhanh/viec-cua-toi/' },

@@ -34,7 +34,6 @@ export const DEFAULT_FAVORITE_IDS: readonly string[] = [
   'personal-tasks',
   'deposits',
   'map',
-  'dashboard',
 ];
 
 /**

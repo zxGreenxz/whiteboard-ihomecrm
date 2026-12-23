@@ -59,7 +59,7 @@ Công tắc **Hoạt động** trên dòng phòng bật khi phòng đang **Trố
 
 ## Trang chi tiết căn hộ
 
-Trang **chi tiết căn hộ** (`/apartments/<mã phòng>`) mở từ danh sách **phòng trống** trên [Bảng tin](/02-theo-doi-nhanh/bang-tin/). Đầu trang có khối **Theo dõi dọn/sửa** và khối **Giữ chỗ / Cọc trước hợp đồng** của phòng; bên dưới là các tab **Thông tin chung** (thông tin căn hộ, thông tin tài chính, tiện ích, **Thông tin tòa nhà** — ấn tên toà để mở trang chi tiết toà, **Hợp đồng hiện tại**), **Khách hàng (n)**, **Hợp đồng (n)**, **Tài sản (n)**, **Hóa đơn (n)**. Trên [Sơ đồ toà nhà](/02-theo-doi-nhanh/so-do-toa-nha/), bấm vào ô phòng sẽ mở hộp chi tiết phòng có cùng các khối này.
+Trang **chi tiết căn hộ** (`/apartments/<mã phòng>`) có khối **Theo dõi dọn/sửa** và khối **Giữ chỗ / Cọc trước hợp đồng** của phòng; bên dưới là các tab **Thông tin chung** (thông tin căn hộ, thông tin tài chính, tiện ích, **Thông tin tòa nhà** — ấn tên toà để mở trang chi tiết toà, **Hợp đồng hiện tại**), **Khách hàng (n)**, **Hợp đồng (n)**, **Tài sản (n)**, **Hóa đơn (n)**. Trên [Sơ đồ toà nhà](/02-theo-doi-nhanh/so-do-toa-nha/), bấm vào ô phòng sẽ mở hộp chi tiết phòng có cùng các khối này.
 
 ## Các tính năng khác trên màn hình
 
