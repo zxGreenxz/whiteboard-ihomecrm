@@ -257,10 +257,10 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
 
   // Auto-fill vehicle parking fees vào custom_items khi đổi HĐ. Máy có thể đang giữ danh sách xe cũ: số xe giữ nguyên mà phí
   // đã đổi thì vẫn phải điền lại, kẻo hoá đơn mang phí cũ. Cùng một HĐ thì chỉ thay dòng gửi xe, giữ khoản người dùng tự thêm.
-  const parkingFilledFor = useRef<string>();
+  const parkingFilled = useRef<{ id: string; rows: InvoiceEntryValues['custom_items'] }>();
   const parkingKey = (vehicles as VehicleRow[]).map((v) => JSON.stringify([v.license_plate || v.vehicle_type, Number(v.parking_fee) || 0])).sort().join();
   useEffect(() => {
-    if (!selectedContract) return;
+    if (!selectedContract) { parkingFilled.current = undefined; return; }
     const next = (vehicles as VehicleRow[])
       .filter((v) => Number(v.parking_fee) > 0)
       .map((v) => ({
@@ -270,12 +270,20 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
         quantity: 1,
         unit_price: Number(v.parking_fee) || 0,
       }));
-    const own = parkingFilledFor.current === selectedContract.id
-      ? (form.getValues('custom_items') ?? []).filter((item) => !item.description?.startsWith('Phí gửi xe '))
-      : [];
-    parkingFilledFor.current = selectedContract.id;
+    // Cùng HĐ: chỉ thay dòng gửi xe còn nguyên như lúc máy điền; dòng người dùng đã sửa hoặc tự thêm thì giữ.
+    const old = parkingFilled.current?.id === selectedContract.id ? parkingFilled.current.rows : null;
+    const items = old ? form.getValues('custom_items') ?? [] : [];
+    const has = (list: InvoiceEntryValues['custom_items'], x: InvoiceEntryValues['custom_items'][number]) =>
+      list.some((y) => x.description === y.description && x.unit_price === y.unit_price && x.quantity === y.quantity);
+    const own = items.filter((item) => !has(old ?? [], item));
+    // Dòng của một xe đã bị người dùng sửa hoặc xoá thì không điền lại, kẻo tính phí xe đó hai lần.
+    const rows = next.filter((row) => {
+      const before = old?.find((o) => o.description === row.description);
+      return !before || has(items, before);
+    });
+    parkingFilled.current = { id: selectedContract.id, rows: next };
     seed({ custom_items: next });
-    if (own.length) setValue('custom_items', [...next, ...own]);
+    if (own.length || rows.length !== next.length) setValue('custom_items', [...rows, ...own]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedContract?.id, parkingKey]);
 
