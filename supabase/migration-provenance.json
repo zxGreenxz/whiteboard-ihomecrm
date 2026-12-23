@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-23T01:30:51.935Z",
+  "generatedAt": "2026-12-23T01:47:25.166Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1087,
+    "ledger-applied": 1088,
     "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
@@ -15976,6 +15976,17 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-22T18:33:08.737Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222172435_bao_cao_loi_nhuan_doc_gop.sql",
+      "version": "20261222172435",
+      "name": "bao_cao_loi_nhuan_doc_gop",
+      "scheme": "timestamp14",
+      "sha256": "babb7c13476b53711cc6b1401897a4e141907d3c34f323e1f23617a981e9a4d3",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T01:41:46.654Z|bien-nhan-backup"
       ]
     },
     {

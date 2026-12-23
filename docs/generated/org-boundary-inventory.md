@@ -2,7 +2,7 @@
 
 > Sinh bằng máy — `node scripts/build-org-boundary-inventory.mjs --write`. Đừng sửa tay.
 
-Chụp lúc 2026-12-23T01:31:09.608Z · DA_CO_BOUNDARY=277 · EXEMPT=1 · NO_ORG_COLUMN=22
+Chụp lúc 2026-12-23T01:47:41.828Z · DA_CO_BOUNDARY=277 · EXEMPT=1 · NO_ORG_COLUMN=22
 
 | Bảng | Nhóm | Giai đoạn | Có cột org | Biên giới | authenticated đọc | Realtime | Dòng trong plan |
 |---|---|---|---|---|---|---|---|

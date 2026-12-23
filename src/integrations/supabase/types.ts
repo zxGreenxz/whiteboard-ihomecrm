@@ -27609,6 +27609,14 @@ export type Database = {
         Args: { p_voucher_id: string }
         Returns: boolean
       }
+      income_vouchers_splittable_v1: {
+        Args: { p_voucher_ids: string[] }
+        Returns: {
+          invoice_id: string
+          splittable: boolean
+          voucher_id: string
+        }[]
+      }
       intervene_commission_v1: {
         Args: {
           p_payload: Json
@@ -27669,6 +27677,21 @@ export type Database = {
           review_status: string
           revision: number
           room_id: string
+        }[]
+      }
+      invoice_amount_columns_v1: {
+        Args: { p_invoice_ids: string[] }
+        Returns: {
+          discount_amount: number
+          electric: number
+          invoice_id: string
+          non_revenue: number
+          other: number
+          previous_debt: number
+          rent: number
+          service: number
+          total_amount: number
+          water: number
         }[]
       }
       invoice_amount_parts_for_v1: {
@@ -30037,6 +30060,16 @@ export type Database = {
         }
         Returns: Json
       }
+      profit_commission_checks_read_v1: {
+        Args: {
+          p_building_ids: string[]
+          p_contract_id?: string
+          p_month: string
+          p_organization_id: string
+          p_room_id?: string
+        }
+        Returns: Json
+      }
       profit_ledger_marker_preview_v1: {
         Args: {
           p_organization_id: string
@@ -30103,6 +30136,36 @@ export type Database = {
           p_organization_id: string
           p_period_month: string
           p_reason: string
+        }
+        Returns: Json
+      }
+      profit_report_invoices_v1: {
+        Args: {
+          p_invoice_ids?: string[]
+          p_month?: string
+          p_organization_id?: string
+        }
+        Returns: Json
+      }
+      profit_report_month_rows_v1: {
+        Args: {
+          p_approval?: string
+          p_building_ids?: string[]
+          p_business_result_only?: boolean
+          p_month: string
+          p_room_ids?: string[]
+          p_type?: string
+        }
+        Returns: Json
+      }
+      profit_report_verification_v1: {
+        Args: {
+          p_accrual?: boolean
+          p_building_ids?: string[]
+          p_internal_sources: string[]
+          p_month: string
+          p_pnl_only?: boolean
+          p_type?: string
         }
         Returns: Json
       }

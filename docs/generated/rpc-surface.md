@@ -16,17 +16,17 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 
 | Chỉ số | Giá trị |
 |---|---|
-| RPC được gọi từ mã nguồn | 451 |
-| Hàm trong catalog (public + api) | 1769 |
-| File mã nguồn đã quét | 3513 |
-| SECURITY DEFINER | 419 |
+| RPC được gọi từ mã nguồn | 454 |
+| Hàm trong catalog (public + api) | 1775 |
+| File mã nguồn đã quét | 3520 |
+| SECURITY DEFINER | 418 |
 | **Gọi mà server KHÔNG CÓ** | **0** |
 
 ## Theo mức rủi ro
 
 | Mức | Số RPC | Nghĩa là |
 |---|---|---|
-| thường | 347 | còn lại |
+| thường | 350 | còn lại |
 | tiền | 103 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
 | hạ tầng | 1 | nơi gọi thuộc Network Center |
 
@@ -46,7 +46,6 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `can_cancel_income_voucher_v1` | ✔ | hooks/income-expenses/incomeVoucherCancel.ts |
 | `can_flex_cancel_v1` | ✔ | hooks/income-expenses/flexMutations.ts |
 | `can_reverse_collection_v1` | ✔ | hooks/useDeletePayment.ts |
-| `can_view_restricted_ie` | ✔ | hooks/useProfitCommissionChecks.ts |
 | `cancel_cashbook_closing_v1` | ✔ | hooks/useCashbookClosing.ts |
 | `cancel_income_expense_flex_v1` | ✔ | hooks/income-expenses/flexMutations.ts, hooks/income-expenses/statusMutations.ts |
 | `cancel_income_expense_v1` | ✔ | hooks/income-expenses/statusMutations.ts |
@@ -68,9 +67,8 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `get_customer_credit_balance_v1` | ✔ | hooks/useInvoices.ts |
 | `get_deposits_report_summary` |  | hooks/reports/financeReports.ts |
 | `get_income_expense_history` |  | hooks/income-expenses/queries.ts |
-| `get_income_expense_layer_stats` |  | hooks/income-expenses/queries.ts, hooks/useProfitVerification.ts |
+| `get_income_expense_layer_stats` |  | hooks/income-expenses/queries.ts |
 | `get_my_permissions` | ✔ | hooks/personal-finance/usePersonalFinancePermissions.ts, hooks/useMyPermissions.ts |
-| `get_my_permissions_v2` | ✔ | hooks/useMyPermissions.ts, hooks/useProfitCommissionChecks.ts |
 | `get_overpayment_summary` |  | hooks/reports/financeReports.ts |
 | `get_receiving_cashbooks_v1` | ✔ | hooks/useReceivingCashbooks.ts |
 | `get_salary_v5_config` | ✔ | hooks/salary-v5/useSalaryV5Admin.ts, hooks/useSalaryV5Config.ts |
@@ -86,7 +84,7 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `invoice_statistics_v3` |  | hooks/useInvoices.ts |
 | `is_admin` | ✔ | hooks/useIsAdmin.ts, supabase/functions/salary-v5-jobs/index.ts |
 | `list_cashbook_closings_v1` | ✔ | hooks/useCashbookClosing.ts |
-| `list_contract_commission_followups_v2` | ✔ | hooks/useProfitCommissionChecks.ts, lib/contractCommissionFollowup.ts |
+| `list_contract_commission_followups_v2` | ✔ | lib/contractCommissionFollowup.ts |
 | `list_receiving_cashbook_settings_v1` | ✔ | hooks/useReceivingCashbooks.ts |
 | `lock_salary_month_v2` | ✔ | hooks/useManagerSalary.ts |
 | `log_income_expense_action` | ✔ | hooks/income-expenses/statusMutations.ts |
@@ -96,6 +94,8 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `personal_finance_mutate` | ✔ | hooks/personal-finance/usePersonalFinance.ts |
 | `personal_finance_snapshot` |  | hooks/personal-finance/usePersonalFinance.ts |
 | `prepare_commission_requests_v1` | ✔ | lib/contractCommissionFollowup.ts |
+| `profit_commission_checks_read_v1` |  | hooks/useProfitCommissionChecks.ts |
+| `profit_report_invoices_v1` |  | hooks/useProfitReportInvoices.ts |
 | `propose_cashbook_closing_v1` | ✔ | hooks/useCashbookClosing.ts |
 | `quote_contract_rent_support_v1` | ✔ | lib/invoiceRentSupport.ts, lib/rentSupportApi.ts |
 | `read_commission_interventions_v1` | ✔ | hooks/useCommissionAudit.ts |

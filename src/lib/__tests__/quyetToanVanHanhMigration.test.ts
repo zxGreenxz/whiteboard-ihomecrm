@@ -3393,7 +3393,42 @@ describe("tách tiền hoá đơn (20261025165112): gói quyết toán", () => {
   });
 });
 
-describe("tách tiền hoá đơn (20261025165112): RPC Báo cáo LN", () => {
+/** 20261222172435 — đọc phiếu và hoá đơn một lượt cho cả danh sách; hai hàm một-dòng của gói quyết toán gọi lại hàm nhiều-dòng. */
+const FILE_DOC_GOP = "supabase/migrations/20261222172435_bao_cao_loi_nhuan_doc_gop.sql";
+async function apDocGop() {
+  const sql = readFileSync(FILE_DOC_GOP, "utf8").replace(/\r/g, "").replace(/^(BEGIN|COMMIT);$/gm, "");
+  await asPostgres();
+  await chay(sql);
+  await chay(sql);
+}
+
+describe("tách tiền hoá đơn: bản đọc một lượt (20261222172435) giữ nguyên kết quả bản cũ (20261025165112)", () => {
+  /** Mọi phiếu và mọi hoá đơn của dữ liệu tháng 4, thêm id không có thật và null. */
+  const chup = async () => {
+    await asPostgres();
+    const phieuRows = (await db.query("SELECT id, public.income_voucher_splittable_v1(id) AS k FROM public.income_expenses ORDER BY id")).rows;
+    const hoaDonRows = (await db.query(`SELECT n.id, a.so, public.invoice_amount_parts_for_v1(n.id, a.so) AS k FROM public.invoices n
+      CROSS JOIN (VALUES (1::numeric), (333), (3000000), (7544000), (7627000), (13627000)) a(so) ORDER BY 1, 2`)).rows;
+    const khong = (await db.query(`SELECT public.income_voucher_splittable_v1('${id(999)}') a, public.income_voucher_splittable_v1(NULL) b,
+      public.invoice_amount_parts_for_v1('${id(999)}', 1) c, public.invoice_amount_parts_for_v1(NULL, 1) d`)).rows;
+    return { phieuRows, hoaDonRows, khong, hash: await hashCacThang(),
+      thang4: await rpc<Json>("app_private.landlord_settlement_compute_v1($1, $2::date)", [TOA_A, "2025-04-01"]) };
+  };
+
+  it("từng phiếu, từng hoá đơn, và gói quyết toán (kể cả hash nguồn) không đổi", async () => {
+    await trongGiaoDich(async () => {
+      await duLieuThang4();
+      const cu = await chup();
+      await apDocGop();
+      expect(await chup()).toEqual(cu);
+      expect(cu.phieuRows.filter((x) => (x as { k: boolean }).k).length).toBeGreaterThan(3);
+      expect(cu.hoaDonRows.filter((x) => (x as { k: unknown }).k === null).length).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe.each([["20261025165112", false], ["20261222172435", true]])("tách tiền hoá đơn (%s): RPC Báo cáo LN", (_ban, docGop) => {
+  const chuanBi = async () => { const p = await duLieuThang4(); if (docGop) await apDocGop(); return p; };
   const RPC_TACH = "public.invoice_amount_parts_v1($1::jsonb)";
   type DuLieu = Awaited<ReturnType<typeof duLieuThang4>>;
   const dong = (p: DuLieu) => {
@@ -3418,7 +3453,7 @@ describe("tách tiền hoá đơn (20261025165112): RPC Báo cáo LN", () => {
 
   it("trả đúng phần như gói quyết toán; chỉ tách khi mọi phiếu của dòng thuộc hoá đơn đó và qua cùng điều kiện tách", async () => {
     await trongGiaoDich(async () => {
-      const p = await duLieuThang4();
+      const p = await chuanBi();
       await asUser(CHU_A);
       const rows = invoiceAmountPartsRowsSchema.parse(await rpc(RPC_TACH, [dong(p)]));
       expect(rows.map((r) => r.key)).toEqual(["a", "b", "b2"]);
@@ -3433,7 +3468,7 @@ describe("tách tiền hoá đơn (20261025165112): RPC Báo cáo LN", () => {
 
   it("RLS: công ty khác không thấy gì; anon / vai postgres / đầu vào sai bị từ chối", async () => {
     await trongGiaoDich(async () => {
-      const p = await duLieuThang4();
+      const p = await chuanBi();
       await asUser(CHU_B);
       expect(await rpc(RPC_TACH, [dong(p)])).toEqual([]);
       await asUser(null);

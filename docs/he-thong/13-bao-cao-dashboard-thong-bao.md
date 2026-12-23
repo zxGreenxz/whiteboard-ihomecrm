@@ -415,7 +415,11 @@ quá hạn riêng, tránh nhắc 2 lần cùng 1 khoản. Điều kiện `.or('d
   `BuildingFilterSelect` đơn-chọn, shape mảng 0/1) `.in('building_id', ids)` trực tiếp — không round-trip;
   `area_id` legacy (map khu → `buildings.area_id` → `.in`) vẫn còn nhánh nhưng
   UI không set nữa. `building_ids` nằm trong queryKey — đổi chọn toà không trả
-  cache cũ.
+  cache cũ. Từ 23/12/2026 màn Báo cáo Lợi Nhuận đọc bằng bốn RPC gộp
+  (`profit_report_month_rows_v1`, `profit_report_invoices_v1`,
+  `profit_report_verification_v1`, `profit_commission_checks_read_v1`): đều `SECURITY INVOKER`, chỉ trả dòng thô
+  dưới RLS người gọi; phân bổ và kết luận vẫn tính ở web. Khối kiểm chứng, phí cố
+  định và hoa hồng chờ số chính về rồi mới hỏi.
 - **Tỉ lệ chi phí/doanh thu** ([useReports.ts](src/hooks/useReports.ts) `useExpenseRatioReport`):
   tử số = `Σ income_expense_items.amount` của phiếu `EXPENSE` `APPROVED` theo
   nhóm `income_expense_types.category`; mẫu số = `Σ income_expenses.total_amount`
