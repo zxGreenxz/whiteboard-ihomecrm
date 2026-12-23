@@ -1332,6 +1332,34 @@
         }
       ],
       "raSoatBoi": "Claude Code — xoá dữ liệu quay số 23/12/2026 (hồ sơ ghi khi sinh lại provenance ngay sau khi áp)"
+    },
+    "supabase/migrations/20261223024727_zalo_hoi_quyen_theo_nick.sql": {
+      "sha256": "c0ccf9f1f421c4fcbe5d940ec1d54c65f3509904a20ff1dfbb75a29ecfda4c66",
+      "missingObjects": [
+        "function:app_private.work_ai_blocked_account_ids_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hàm liệt kê nick Zalo người gọi không được đọc, dùng cho ba luật đọc Chat Zalo. Đang chờ review và phát hành qua forward lane. Đã so kết quả cũ và mới trên Supabase TEST trong giao dịch hoàn tác.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261223024727_zalo_hoi_quyen_theo_nick.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.work_ai_blocked_account_ids_v1()"
+        }
+      ]
+    },
+    "supabase/migrations/20261223025321_canh_gac_may_ngoai.sql": {
+      "sha256": "b2279759dc8a0d9fb4387e6c8556c732eda3c03801e6bb80a937aa92e8ad59a9",
+      "missingObjects": [
+        "function:app_private.canh_gac_may_ngoai_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hàm báo chủ công ty khi giám sát mạng, camera ngừng hoặc khoá sắp hết hạn. Đang chờ review và phát hành qua forward lane. Đã kiểm trên Supabase TEST trong giao dịch hoàn tác.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261223025321_canh_gac_may_ngoai.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.canh_gac_may_ngoai_v1()"
+        }
+      ]
     }
   }
 }
