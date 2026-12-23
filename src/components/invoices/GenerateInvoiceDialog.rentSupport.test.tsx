@@ -20,7 +20,7 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org1' }) }));
 vi.mock('@/lib/invoiceHelpers', () => ({ computePreviousDebt: async () => ({ total: 0, sources: [] }), getContractDiscountSlot: async (_: string, { billingMonth }: { billingMonth: string }) => ({ supportRevision: 2, billingMonth, amountPerMonth: billingMonth === '2026-12' ? 100000 : 300000, applicable: true, label: 'Hỗ trợ' }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: api.rents, from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ is: () => ({ neq: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: null }) }) }) }) }) }) }) }) }) } }));
-vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl, onSubmit, submit, validationError, selectors, notice }: React.ComponentProps<typeof import('./invoice-entry/InvoiceEntryShell').InvoiceEntryShell>) => <form onSubmit={onSubmit}>{selectors('desktop').contract}<input aria-label="Tháng" value={ctl.v.billing_month} onChange={e => ctl.set.billingMonth(e.target.value)} /><input aria-label="Giảm trừ" value={ctl.v.discount_amount} onChange={e => ctl.set.discount(Number(e.target.value))} /><input aria-label="Giá thuê" value={ctl.v.rent_price} onChange={e => ctl.set.rent(Number(e.target.value))} /><input aria-label="Ngày thuê từ" value={ctl.v.period_start_date ?? ''} onChange={e => ctl.set.periodStart(e.target.value)} /><button type="button" onClick={ctl.set.addExtra}>Thêm khoản</button><output aria-label="Khoản thêm">{(ctl.v.custom_items ?? []).map(item => `${item.description || 'tự thêm'}=${item.unit_price}`).join(' | ')}</output><div>{validationError}</div>{notice}<button type="submit" disabled={submit.disabled}>Tạo</button></form> }));
+vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl, onSubmit, submit, validationError, selectors, notice }: React.ComponentProps<typeof import('./invoice-entry/InvoiceEntryShell').InvoiceEntryShell>) => <form onSubmit={onSubmit}>{selectors('desktop').contract}<input aria-label="Tháng" value={ctl.v.billing_month} onChange={e => ctl.set.billingMonth(e.target.value)} /><input aria-label="Giảm trừ" value={ctl.v.discount_amount} onChange={e => ctl.set.discount(Number(e.target.value))} /><input aria-label="Giá thuê" value={ctl.v.rent_price} onChange={e => ctl.set.rent(Number(e.target.value))} /><input aria-label="Ngày thuê từ" value={ctl.v.period_start_date ?? ''} onChange={e => ctl.set.periodStart(e.target.value)} /><button type="button" onClick={ctl.set.addExtra}>Thêm khoản</button><button type="button" onClick={() => ctl.set.extraDescription(0, 'Xe của anh A')}>Đổi tên dòng đầu</button><button type="button" onClick={() => ctl.set.extraPrice(0, 90000)}>Sửa giá dòng đầu</button><button type="button" onClick={() => ctl.set.removeExtra(0)}>Xoá dòng đầu</button><output aria-label="Khoản thêm">{(ctl.v.custom_items ?? []).map(item => `${item.description || 'tự thêm'}=${item.unit_price}`).join(' | ')}</output><div>{validationError}</div>{notice}<button type="submit" disabled={submit.disabled}>Tạo</button></form> }));
 afterEach(cleanup);
 beforeEach(() => {
   api.rents.mockReset().mockResolvedValue({ data: {}, error: null });
@@ -189,4 +189,19 @@ it('danh sách xe đang làm tươi thì chưa cho tạo; phí mới về chỉ 
   api.vehicles = [xe('A', 120000), xe('B', 50000)]; redraw();
   await waitFor(() => expect(lines()).toBe('Phí gửi xe A=120000 | Phí gửi xe B=50000 | tự thêm=0'));
   await waitFor(() => expect(submit()).toBe(false));
+});
+it.each([
+  ['Đổi tên dòng đầu', 'Phí gửi xe B=50000 | Xe của anh A=100000'],
+  ['Sửa giá dòng đầu', 'Phí gửi xe B=50000 | Phí gửi xe A=90000'],
+  ['Xoá dòng đầu', 'Phí gửi xe B=50000'],
+])('%s rồi phí của xe đó đổi: giữ ý người dùng, không điền lại dòng thứ hai cho cùng một xe', async (action, expected) => {
+  const xe = (plate: string, fee: number) => ({ license_plate: plate, vehicle_type: 'MOTORBIKE', parking_fee: fee });
+  const lines = () => screen.getByLabelText('Khoản thêm').textContent;
+  api.vehicles = [xe('A', 100000), xe('B', 50000)];
+  open();
+  await waitFor(() => expect(lines()).toBe('Phí gửi xe A=100000 | Phí gửi xe B=50000'));
+  fireEvent.click(screen.getByRole('button', { name: action }));
+  api.vehicles = [xe('A', 120000), xe('B', 50000)];
+  fireEvent.change(screen.getByLabelText('Ngày thuê từ'), { target: { value: '2026-11-01' } });
+  await waitFor(() => expect(lines()).toBe(expected));
 });

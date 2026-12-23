@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // Rê chuột qua menu ngay sau khi web có bản mới: mảnh tải sẵn đã đổi tên nên hỏng. Chưa ai mở màn đó thì không được kéo cả
 // trang tải lại, người dùng có thể đang gõ dở ở màn hiện tại.
 import { QueryClient } from '@tanstack/react-query';
