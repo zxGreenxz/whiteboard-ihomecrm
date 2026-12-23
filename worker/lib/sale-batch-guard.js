@@ -66,37 +66,32 @@ const waitDb = (reason, now) => ({ defer: true, reason: `WAITING_DATABASE: ${rea
 // slot may have passed while the rest of the conversation piled up behind it.
 const HELD = /^WAITING_[A-Z_]+:/;
 
-async function roomMessageGap(db, job) {
-  const { data, error } = await db.from('zalo_automations').select('config')
-    .eq('organization_id', job.organization_id).eq('kind', 'broadcast_vacant').maybeSingle();
-  if (error) throw new Error(`chưa đọc được nhịp gửi của đợt: ${error.message}`);
-  return chuanHoaBroadcast(data?.config).antiSpam.gapBetweenRoomMsgsSec * 1000;
-}
-
-// Latest provider request of the batch in this conversation (sent or uncertain).
-async function lastProviderStart(db, job, batchId) {
-  let query = db.from('zalo_send_queue').select('provider_started_at')
-    .eq('organization_id', job.organization_id).eq('account_id', job.account_id)
-    .eq('conversation_id', job.conversation_id).eq('payload->>sale_batch_id', batchId)
-    .not('provider_started_at', 'is', null);
+/** Các dòng mà hai phanh cần (send-facts.js); nhịp gửi lấy từ mục `automation` của deliveryNeeds. */
+export function saleBatchNeeds(job) {
+  const id = saleBatchOf(job);
+  if (!id || !job.created_at) return {};
+  // A batch never spans two days; the bound lets the planner use (status, created_at).
   const created = Date.parse(job.created_at);
-  if (Number.isFinite(created)) query = query.gte('created_at', new Date(created - DAY_MS).toISOString());
-  const { data, error } = await query.order('provider_started_at', { ascending: false }).limit(1);
-  if (error) throw new Error(`chưa đọc được lần gửi trước của đợt: ${error.message}`);
-  return Date.parse(data?.[0]?.provider_started_at);
+  return { batch: {
+    id, account: job.account_id, conversation: job.conversation_id, created_at: job.created_at,
+    since: Number.isFinite(created) ? new Date(created - DAY_MS).toISOString() : null,
+    window: HALT_WINDOW * 6, held: HELD.test(job.last_error ?? ''),
+  } };
 }
 
-// A held job goes no sooner than one room-message gap after the previous
-// provider request of its batch here, so a released backlog keeps the pace.
-async function paceRelease(db, job, batchId, now) {
-  const last = await lastProviderStart(db, job, batchId);
+const roomMessageGap = facts => chuanHoaBroadcast(facts.automation?.config).antiSpam.gapBetweenRoomMsgsSec * 1000;
+
+// A held job goes no sooner than one room-message gap after the latest provider
+// request (sent or uncertain) of its batch here, so a released backlog keeps the pace.
+function paceRelease(facts, now) {
+  const last = Date.parse(facts.batch.last_provider_started_at);
   if (!Number.isFinite(last)) return null;
-  const gap = await roomMessageGap(db, job);
+  const gap = roomMessageGap(facts);
   if (now >= last + gap) return null;
   return { defer: true, reason: `WAITING_PACE: giãn ${gap / 1000}s sau tin trước của đợt trong hội thoại này`, until: last + gap };
 }
 
-async function holdBehind(db, job, blockers, now) {
+function holdBehind(facts, job, blockers, now) {
   const head = Date.parse(blockers[0].not_before);
   // Never due before the latest blocker: it must be processed first anyway.
   const latest = Math.max(0, ...blockers.map(row => Date.parse(row.not_before)).filter(Number.isFinite));
@@ -104,7 +99,7 @@ async function holdBehind(db, job, blockers, now) {
   if (head > now) {
     // The head keeps its own due time: wake at this job's turn behind it, one
     // room-message gap per earlier job, not all together. No backoff step.
-    const until = Math.max(latest, head + blockers.length * await roomMessageGap(db, job));
+    const until = Math.max(latest, head + blockers.length * roomMessageGap(facts));
     return { defer: true, reason: `WAITING_PREVIOUS: theo giờ hẹn của tin đầu — ${waiting}`, until: Math.min(until, now + ORDER_WAIT_MAX_MS) };
   }
   // The head is overdue or held by a dead worker: back off.
@@ -144,34 +139,25 @@ async function settleDeadAttempt(db, row, now) {
 }
 
 /**
- * Trước validateAutomationDelivery: tin chờ không tốn lượt đọc nội dung sale.
- * @returns null = đi tiếp; { defer, reason, until } = để lại hàng đợi tới `until`.
+ * Trước validateAutomationDelivery. `facts` = kết quả readSendFacts với saleBatchNeeds.
+ * @returns null = đi tiếp; { defer, reason, until } = để lại hàng đợi tới `until`;
+ *          { settled } = vừa chốt tin trước bị kẹt: `facts` đã cũ, đọc lại rồi kiểm lại.
  */
-export async function saleBatchOrderGate(db, job, now = Date.now()) {
-  const batchId = saleBatchOf(job);
-  if (!batchId || !job.created_at) return null;
-  const { data, error } = await db.from('zalo_send_queue')
-    .select('id,status,not_before,processing_instance_id,provider_started_at,message_id,message_ids:payload->message_ids,organization_id,account_id,conversation_id')
-    .eq('organization_id', job.organization_id).eq('account_id', job.account_id)
-    .eq('conversation_id', job.conversation_id).eq('payload->>sale_batch_id', batchId)
-    .in('status', ['queued', 'processing']).lt('created_at', job.created_at)
-    .order('created_at', { ascending: true }).limit(100);
-  if (error) return waitDb('chưa kiểm được tin trước của đợt', now);
+export async function saleBatchOrderGate(db, job, facts, now = Date.now()) {
+  if (!saleBatchOf(job) || !job.created_at) return null;
   const blockers = [];
-  for (const row of data || []) {
+  let settled = false;
+  for (const row of facts.batch.earlier) {
     if (row.status === 'processing' && row.processing_instance_id === INSTANCE_ID) {
       if (!await settleDeadAttempt(db, row, now)) return waitDb('chưa xử lý được tin trước bị kẹt của đợt', now);
       // Settled as UNKNOWN_EFFECT: finished. Requeued: it goes ahead of this job.
-      if (row.provider_started_at) continue;
+      if (row.provider_started_at) { settled = true; continue; }
     }
     blockers.push(row);
   }
-  try {
-    if (blockers.length) return await holdBehind(db, job, blockers, now);
-    return HELD.test(job.last_error ?? '') ? await paceRelease(db, job, batchId, now) : null;
-  } catch (error) {
-    return waitDb(error.message, now);
-  }
+  if (blockers.length) return holdBehind(facts, job, blockers, now);
+  const pace = HELD.test(job.last_error ?? '') ? paceRelease(facts, now) : null;
+  return pace ?? (settled ? { settled } : null);
 }
 
 /** Dấu dừng bền của đợt (dòng nhật ký haltSaleBatch ghi). `since` giới hạn lượt quét. */
@@ -185,19 +171,9 @@ export async function saleBatchHalted(db, organizationId, batchId, since = NaN) 
   return data.length > 0;
 }
 
-const haltRecorded = (db, job, batchId) => saleBatchHalted(db, job.organization_id, batchId, Date.parse(job.created_at) - DAY_MS);
-
-async function batchHealth(db, job, batchId) {
-  let query = db.from('zalo_send_queue').select('status,last_error')
-    .eq('organization_id', job.organization_id).eq('payload->>sale_batch_id', batchId)
-    .in('status', ['sent', 'failed']).not('processed_at', 'is', null);
-  // A batch never spans two days; the bound lets the planner use (status, created_at).
-  const created = Date.parse(job.created_at);
-  if (Number.isFinite(created)) query = query.gte('created_at', new Date(created - DAY_MS).toISOString());
-  const { data, error } = await query.order('processed_at', { ascending: false }).limit(HALT_WINDOW * 6);
-  if (error) throw new Error(`chưa kiểm được tình trạng của đợt: ${error.message}`);
+function batchHealth(outcomes) {
   // Chain failures, expiry and cancellations neither count nor reset the window.
-  const recent = (data || []).filter(row => row.status === 'sent' || isTransportFailure(row)).slice(0, HALT_WINDOW);
+  const recent = outcomes.filter(row => row.status === 'sent' || isTransportFailure(row)).slice(0, HALT_WINDOW);
   const failures = recent.filter(row => row.status === 'failed');
   if (failures.length < HALT_FAILURES) return null;
   return { failures: failures.length, window: recent.length, samples: failures.slice(0, 3).map(row => String(row.last_error).slice(0, 120)) };
@@ -249,20 +225,16 @@ export async function haltSaleBatch(db, job, health, { recorded = false, now = n
 }
 
 /**
- * Ngay trước khi chiếm tin của đợt.
+ * Ngay trước khi chiếm tin của đợt. `facts` = kết quả readSendFacts với saleBatchNeeds.
  * @returns null = được gửi; { defer, reason, until } = để lại hàng đợi;
  *          { halted } = đợt đã dừng (tin này bị huỷ cùng đợt).
  */
-export async function saleBatchHealthGate(db, job, now = Date.now()) {
-  const batchId = saleBatchOf(job);
-  if (!batchId || !job.created_at) return null;
+export async function saleBatchHealthGate(db, job, facts, now = Date.now()) {
+  if (!saleBatchOf(job) || !job.created_at) return null;
+  const health = facts.batch.halted ? null : batchHealth(facts.batch.outcomes);
+  if (!facts.batch.halted && !health) return null;
   try {
-    if (await haltRecorded(db, job, batchId)) {
-      return { halted: await haltSaleBatch(db, job, null, { recorded: true, now: new Date(now) }) };
-    }
-    const health = await batchHealth(db, job, batchId);
-    if (!health) return null;
-    return { halted: await haltSaleBatch(db, job, health, { now: new Date(now) }) };
+    return { halted: await haltSaleBatch(db, job, health, { recorded: facts.batch.halted, now: new Date(now) }) };
   } catch (error) {
     return waitDb(error.message, now);
   }

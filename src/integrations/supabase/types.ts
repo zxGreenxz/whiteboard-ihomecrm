@@ -33750,6 +33750,10 @@ export type Database = {
         Args: { p_instance: string; p_orgs: string[] }
         Returns: string[]
       }
+      zalo_worker_send_facts_v1: {
+        Args: { p_need: Json; p_org: string }
+        Returns: Json
+      }
       zalo_worker_settle_task_reminder_v1: {
         Args: {
           p_error_code?: string
