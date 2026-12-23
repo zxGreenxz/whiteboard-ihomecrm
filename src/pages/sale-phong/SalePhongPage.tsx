@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { Share2, SlidersHorizontal, Info, LayoutGrid, Repeat, BarChart3, ClipboardList } from "lucide-react";
 import MainLayout from "@/components/layout/MainLayout";
 import { usePhoneViewport } from "@/hooks/use-mobile";
@@ -8,7 +8,7 @@ import DisplaySettingsTab from "@/components/sale-phong/DisplaySettingsTab";
 import SaleImagesTab from "@/components/sale-phong/SaleImagesTab";
 import PassListingsTab from "@/components/sale-phong/PassListingsTab";
 import FloorPlanEditorTab from "@/components/sale-phong/floor-editor/FloorPlanEditorTab";
-import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { lazyPhonePage, lazyWithRetry } from "@/lib/lazyWithRetry";
 const AnalyticsTab = lazyWithRetry(() => import("@/components/sale-phong/AnalyticsTab"));
 import SaleRoomWorkspace from "@/components/sale-phong/SaleRoomWorkspace";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
@@ -16,7 +16,7 @@ import { canUse } from "@/lib/permissionPages";
 
 type TabKey = "rooms" | "tokens" | "settings" | "images" | "pass" | "floorplan" | "analytics";
 
-const SalePhongMobilePage = lazy(() => import("./SalePhongMobilePage"));
+const SalePhongMobilePage = lazyPhonePage(() => import("./SalePhongMobilePage"));
 
 /**
  * Entry "SALE PHÒNG" — branch theo viewport (giống CustomersPage):

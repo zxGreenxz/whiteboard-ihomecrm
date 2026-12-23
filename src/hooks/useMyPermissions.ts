@@ -78,16 +78,21 @@ export const fetchMyPermissions = async (orgId?: string | null): Promise<Permiss
   return docMap(data);
 };
 
+/** Câu hỏi quyền của một công ty: useMyPermissions và lượt hỏi sớm lúc mở app (src/app/opening.ts) dùng chung khoá. */
+export const myPermissionsQuery = (orgId: string | null) => ({
+  queryKey: ['my-permissions', orgId],
+  staleTime: 5 * 60 * 1000,
+  queryFn: () => fetchMyPermissions(orgId),
+});
+
 export const useMyPermissions = () => {
   const { selectedOrganizationId, isLoading: dangTaiCongTy } = useOrganization();
 
-  const q = useQuery<PermissionsMap>({
-    queryKey: ['my-permissions', selectedOrganizationId],
-    staleTime: 5 * 60 * 1000,
+  const q = useQuery({
+    ...myPermissionsQuery(selectedOrganizationId),
     // Chưa chốt công ty thì KHÔNG hỏi. Trả `{}` lúc này là nói dối "đã biết
     // rồi, bạn không có quyền gì", và route guard sẽ đá người dùng về `/`.
     enabled: !!selectedOrganizationId,
-    queryFn: () => fetchMyPermissions(selectedOrganizationId),
   });
 
   // Danh bạ công ty còn đang nạp = CHƯA BIẾT, không phải "không có quyền".

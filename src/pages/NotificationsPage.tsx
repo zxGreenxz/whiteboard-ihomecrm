@@ -1,7 +1,8 @@
 import { PushSetupNotice } from "@/components/notifications/PushSetupNotice";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState, SkeletonBar } from '@/components/loading/LoadingState';
-import { Suspense, lazy, useEffect, useMemo } from 'react';
+import { Suspense, useEffect, useMemo } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import MainLayout from "@/components/layout/MainLayout";
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { Bell, CheckCheck, Trash2, Filter, X, Settings } from 'lucide-react';
@@ -29,7 +30,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { friendlyError } from '@/lib/friendlyError';
 
 // Bản tin mobile: web-app full-screen riêng (scope CSS .cm-app) — lazy.
-const NotificationsMobilePage = lazy(() => import('./NotificationsMobilePage'));
+const NotificationsMobilePage = lazyPhonePage(() => import('./NotificationsMobilePage'));
 
 // =============================================
 // Bảng tra theo LOẠI thông báo — một nguồn sự thật cho icon / nhãn / màu / chip.

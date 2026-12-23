@@ -1,4 +1,5 @@
-import { useState, useMemo, useCallback, lazy, Suspense } from 'react';
+import { useState, useMemo, useCallback, Suspense } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { Search, Car, SlidersHorizontal } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
 import { Input } from '@/components/ui/input';
@@ -21,7 +22,7 @@ import type { VehicleWithRelations, VehicleFilters } from '@/types/vehicle';
 
 const EMPTY_FILTERS: VehicleFilters = { vehicle_type: 'MOTORBIKE' };
 
-const VehiclesMobilePage = lazy(() => import('./VehiclesMobilePage'));
+const VehiclesMobilePage = lazyPhonePage(() => import('./VehiclesMobilePage'));
 
 // Mobile (≤767px): màn hình app full-screen riêng (khởi tạo đồng bộ → không nháy
 // bảng desktop). Desktop giữ nguyên bên dưới.

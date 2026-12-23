@@ -33,20 +33,22 @@ import { supabase } from '@/integrations/supabase/client';
  */
 const AUTHORIZATION_STALE_TIME = 24 * 60 * 60_000;
 
+/** Câu hỏi dùng chung của hook dưới và lượt hỏi sớm lúc mở app (src/app/opening.ts). */
+export const companyOwnerQuery = {
+  queryKey: ['auth', 'is_company_owner_self'],
+  queryFn: async (): Promise<boolean> => {
+    const { data, error } = await supabase.rpc('is_company_owner_self_v1');
+    if (error) {
+      // Không đọc được quyền là lỗi nguồn; không suy ra một quyết định quyền.
+      console.error('useIsCompanyOwner error:', error);
+      throw error;
+    }
+    if (typeof data !== "boolean") throw new TypeError("Unconfirmed permission response");
+    return data;
+  },
+  staleTime: AUTHORIZATION_STALE_TIME,
+  retry: 1,
+};
+
 /** true ⇔ đang đăng nhập và là chủ công ty ở ≥1 tổ chức. */
-export const useIsCompanyOwner = () =>
-  useQuery({
-    queryKey: ['auth', 'is_company_owner_self'],
-    queryFn: async (): Promise<boolean> => {
-      const { data, error } = await supabase.rpc('is_company_owner_self_v1');
-      if (error) {
-        // Không đọc được quyền là lỗi nguồn; không suy ra một quyết định quyền.
-        console.error('useIsCompanyOwner error:', error);
-        throw error;
-      }
-      if (typeof data !== "boolean") throw new TypeError("Unconfirmed permission response");
-      return data;
-    },
-    staleTime: AUTHORIZATION_STALE_TIME,
-    retry: 1,
-  });
+export const useIsCompanyOwner = () => useQuery(companyOwnerQuery);

@@ -1,4 +1,5 @@
-import { useState, useMemo, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import MainLayout from '@/components/layout/MainLayout';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { usePagination, calculatePaginationInfo } from '@/hooks/usePagination';
@@ -9,7 +10,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import { Button } from '@/components/ui/button';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 
-const InvoicesMobilePage = lazy(() => import('./InvoicesMobilePage'));
+const InvoicesMobilePage = lazyPhonePage(() => import('./InvoicesMobilePage'));
 import {
   useInvoices,
   useCancelInvoice,

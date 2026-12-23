@@ -1,6 +1,7 @@
 import {useRoomDetailContracts,useRoomDetailTenants,useRoomDetailInvoices,useRoomDetailAssets} from '@/hooks/usePropertyDetailQueries';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { resolveRoomPrice } from '@/lib/roomPrice';
 import MainLayout from '@/components/layout/MainLayout';
@@ -36,7 +37,7 @@ import { EditRoomDialog } from '@/components/rooms/EditRoomDialog';
 import { RoomTurnoverPanel } from '@/components/rooms/RoomTurnoverPanel';
 import { isContractInEffect } from '@/types/contract';
 
-const RoomDetailMobilePage = lazy(() => import('./RoomDetailMobilePage'));
+const RoomDetailMobilePage = lazyPhonePage(() => import('./RoomDetailMobilePage'));
 const RoomReservationPanel = lazy(() => import('@/components/deposits/RoomReservationPanel').then(module => ({ default: module.RoomReservationPanel })));
 
 /** Số trên tab: đang chờ thì vạch xám nhỏ (không in 0); nguồn hỏng giữ "…", lỗi hiện trong tab. */

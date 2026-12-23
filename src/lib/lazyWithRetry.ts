@@ -17,7 +17,7 @@
 // ErrorBoundary/vite:preloadError bust-cache + reload xử như cũ.
 // =============================================================================
 
-import { lazy, type ComponentType } from 'react';
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import { isChunkLoadError } from './chunkReload';
 
 const MAX_RETRIES = 2;
@@ -42,12 +42,39 @@ export async function retryImport<T>(
   }
 }
 
+type AnyComponent = ComponentType<any>;
+/** Thành phần nạp lười, tải trước mã được bằng `preload()`. */
+export type PreloadableComponent<T extends AnyComponent> = LazyExoticComponent<T> & { preload: () => Promise<{ default: T }> };
+
 /**
  * Drop-in thay React.lazy: bọc factory bằng retryImport. Dùng qua alias trong
  * App.tsx (`import { lazyWithRetry as lazy }`) nên mọi call site giữ nguyên.
+ *
+ * `preload()` và lượt vẽ dùng CHUNG một lần tải; tải hỏng thì lượt vẽ tải lại từ đầu.
  */
-export function lazyWithRetry<T extends ComponentType<any>>(
-  factory: () => Promise<{ default: T }>
-) {
-  return lazy(() => retryImport(factory));
+export function lazyWithRetry<T extends AnyComponent>(factory: () => Promise<{ default: T }>): PreloadableComponent<T> {
+  let loading: Promise<{ default: T }> | undefined;
+  let loaded: { default: T } | undefined;
+  const preload = () => (loading ??= retryImport(factory).then(
+    (module) => (loaded = module),
+    (error: unknown) => { loading = undefined; throw error; },
+  ));
+  // Mã đã có sẵn thì trả NGAY trong lượt vẽ đầu (React.lazy nhận cả "lời hứa" gọi lại tức thì): không nháy khung chờ
+  // một khung hình như khi trả một Promise đã xong.
+  const ready = (module: { default: T }) => ({ then: (accept: (value: { default: T }) => void) => accept(module) }) as unknown as Promise<{ default: T }>;
+  return Object.assign(lazy(() => (loaded ? ready(loaded) : preload())), { preload });
+}
+
+/** Cùng mốc với usePhoneViewport, đọc một lần lúc gọi. */
+export const isPhoneScreen = (): boolean =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches;
+
+/**
+ * Bản điện thoại riêng của một trang: trên màn hẹp thì tải ngay khi mã của trang chạy, không đợi trang vẽ rồi mới tải.
+ * Chỉ dùng trong tệp trang vốn đã nạp lười; đặt trong tệp thuộc gói đầu thì mọi lần mở app đều tải.
+ */
+export function lazyPhonePage<T extends AnyComponent>(factory: () => Promise<{ default: T }>): PreloadableComponent<T> {
+  const page = lazyWithRetry(factory);
+  if (isPhoneScreen()) page.preload().catch(() => { /* lượt vẽ tự tải lại và báo */ });
+  return page;
 }

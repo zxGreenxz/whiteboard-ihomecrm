@@ -128,6 +128,8 @@ async function bustPoisonedCache(failingUrl?: string): Promise<void> {
  * @param err lỗi gốc (nếu có) để rút URL chunk hỏng cần bust.
  */
 export function reloadOnceForStaleChunk(err?: unknown): boolean {
+  // Đã hẹn tải lại: mảnh thứ hai hỏng trong cùng lượt (lúc mở app tải trước nhiều mảnh) không trừ thêm một lượt.
+  if (reloadPending) return true;
   const s = readState();
   if (s.count >= MAX_ATTEMPTS) return false;
   try {

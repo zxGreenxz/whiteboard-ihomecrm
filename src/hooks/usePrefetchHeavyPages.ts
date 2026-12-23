@@ -18,6 +18,8 @@ import { useMyPermissions } from "@/hooks/useMyPermissions";
 
 let lastPrefetchAt = 0;
 const REWARM_THROTTLE_MS = 60_000;
+/** Trần chờ số của chính màn chính; quá hạn thì hâm như thường. */
+const WAIT_FOR_OWN_DATA_MS = 6_000;
 
 export function usePrefetchHeavyPages() {
   const queryClient = useQueryClient();
@@ -29,8 +31,16 @@ export function usePrefetchHeavyPages() {
 
     let cancelled = false;
     let cancelPending: (() => void) | undefined;
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    const giveUpWaitingAt = Date.now() + WAIT_FOR_OWN_DATA_MS;
     const run = () => {
       if (cancelled || !allowBackgroundPrefetch()) return;
+      // Số của chính màn này chưa về thì chưa hâm. Lúc đợi mạng trình duyệt cũng "rảnh": mã của bốn trang chạy xen vào
+      // đúng lúc đó thì số về rồi mà màn chưa vẽ được.
+      if (queryClient.isFetching() > 0 && Date.now() < giveUpWaitingAt) {
+        waiting = setTimeout(run, 200);
+        return;
+      }
       // Import động: prefetchPages kéo theo hooks của 4 trang — không nhét
       // vào chunk màn chính, chỉ tải khi thật sự chạy prefetch (lúc idle).
       import("@/lib/prefetchPages")
@@ -49,6 +59,7 @@ export function usePrefetchHeavyPages() {
     // màn hình" (bug 04/07). 3s = màn đã đứng yên, khựng nhẹ không thấy được.
     const stop = () => {
       cancelled = true;
+      clearTimeout(waiting);
       cancelPending?.();
     };
     const w = window as Window & {

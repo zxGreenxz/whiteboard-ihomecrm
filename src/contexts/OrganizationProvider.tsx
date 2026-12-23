@@ -17,6 +17,10 @@ export default function OrganizationProviderImplementation({ children }: { child
     queryKey: ['my-organizations', user?.id ?? null],
     enabled: !!user,
     queryFn: async (): Promise<Organization[]> => {
+      const early = openingDirectory.take(user!.id, 'organizations'); // lúc mở app, src/app/opening.ts đã hỏi sẵn
+      if (early) {
+        try { return parseOrganizations(await early); } catch { /* lượt hỏi sẵn hỏng: hỏi lại như dưới, lỗi (nếu có) là của lượt dưới */ }
+      }
       const reading = (async (): Promise<unknown> => {
         const token = await companySessionToken(user!.id);
         const { data: rpc, error } = await supabase.rpc('list_my_copilot_organizations_v1').setHeader('Authorization', `Bearer ${token}`);
@@ -24,6 +28,7 @@ export default function OrganizationProviderImplementation({ children }: { child
         return rpc;
       })();
       openingDirectory.remember(user!.id, reading); // useIsSuperAdmin nhận cờ is_super trong cùng gói
+      void openingDirectory.take(user!.id, 'organizations'); // chính chỗ này coi như đã nhận: bấm Thử lại phải hỏi máy chủ
       return parseOrganizations(await reading);
     },
     // Membership đổi rất hiếm; hỏi lại mỗi 5 phút là đủ. Cùng mốc với

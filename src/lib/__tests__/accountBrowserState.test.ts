@@ -116,6 +116,8 @@ const LOCAL_STORAGE_FILES: Record<string, LocalStorageRole> = {
   "src/lib/accountBrowserState.ts": "tai-khoan",
   "src/components/layout/useSidebarState.ts": "gan-nguoi-dung",
   "src/lib/companyPreference.ts": "gan-nguoi-dung",
+  // Chỉ đọc lại khoá của companyPreference.ts để hỏi sớm quyền lúc mở app.
+  "src/app/opening.ts": "gan-nguoi-dung",
   // Chất lượng camera: khoá theo userId và loại xem/xuất, không sang tài khoản khác.
   "src/hooks/network-center/useCameraQuality.ts": "gan-nguoi-dung",
   // Mã tác vụ trích xuất theo tài khoản + đầu ghi; giữ để đúng chủ có thể khôi phục sau F5.

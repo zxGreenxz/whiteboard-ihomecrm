@@ -110,6 +110,25 @@ describe('isReloadPending', () => {
   });
 });
 
+describe('reloadOnceForStaleChunk', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+
+  it('nhiều mảnh hỏng trong cùng một lượt chỉ trừ MỘT lượt tải lại (lúc mở app tải trước nhiều mảnh)', async () => {
+    stubSessionStorage();
+    vi.stubGlobal('window', { location: { origin: 'https://ptcrm.vercel.app', reload: vi.fn() }, setTimeout: () => 0 });
+    vi.stubGlobal('document', { querySelectorAll: () => [] });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('')));
+    vi.resetModules(); // cờ "đã hẹn tải lại" nằm ở mức module
+    const { reloadOnceForStaleChunk } = await import('../chunkReload');
+    expect(reloadOnceForStaleChunk(new Error(REAL_FETCH_ERR))).toBe(true);
+    expect(reloadOnceForStaleChunk(new Error(REAL_FETCH_ERR))).toBe(true);
+    expect(JSON.parse(sessionStorage.getItem('chunk-reload')!).count).toBe(1);
+  });
+});
+
 // Đặt SAU describe isReloadPending: hàm này bật cờ pending ở mức module.
 describe('reloadBustingChunkCache (nút "Tải lại" thủ công)', () => {
   afterEach(() => {

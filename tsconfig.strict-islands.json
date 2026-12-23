@@ -295,6 +295,7 @@
     "src/app/capabilities/registry.ts",
     "src/app/capabilities/surfaceAdapters.ts",
     "src/app/capabilities/types.ts",
+    "src/app/opening.ts",
     "src/app/providers/AppProviders.tsx",
     "src/app/providers/AuthCacheSync.tsx",
     "src/app/providers/QueryProvider.tsx",
