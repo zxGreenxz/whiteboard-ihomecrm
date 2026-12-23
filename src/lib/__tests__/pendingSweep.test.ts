@@ -422,8 +422,8 @@ function memoryStore(entries: Record<string, string>, fail: { length?: boolean; 
   return { store, names: () => [...values.keys()].sort() };
 }
 
-// Đợt 11: ba họ khoá của bản trước không còn mã nào ghi hay đọc: quay số (`ihome:lucky-draw-intent:v1:*`, bản này
-// lưu lượt vào `meta` của dấu), mẫu in mặc định (`ihome:template-default-intent:v1:*`, đợt 8 bỏ dấu) và vết chuyển khách hẹn
+// Đợt 11: ba họ khoá của bản trước không còn mã nào ghi hay đọc: quay số (`ihome:lucky-draw-intent:v1:*`, gỡ
+// cùng trang Quay số 23/12/2026), mẫu in mặc định (`ihome:template-default-intent:v1:*`, đợt 8 bỏ dấu) và vết chuyển khách hẹn
 // (`ihome:lead-conversion-trace:v1:*`, gỡ cùng trang Khách hẹn 22/12/2026). Dọn lúc mở app.
 describe('dọn khoá «ý định» không còn ai đọc', () => {
   const kept = [

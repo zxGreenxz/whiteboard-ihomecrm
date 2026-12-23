@@ -10,6 +10,7 @@ import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import { useMyShareholder } from "@/hooks/useShareholders";
 import { useMyProfitManager } from "@/hooks/useProfitManagers";
+import { useBuildings } from "@/hooks/useBuildings";
 import ProfitDistributionContent from "@/pages/reports/finance/ProfitDistributionReport";
 import ProfitHubMobile, { ProfitMobileBoot } from "@/pages/reports/finance/ProfitHubMobile";
 import { usePhoneViewport } from "@/hooks/use-mobile";
@@ -110,6 +111,10 @@ export default function ProfitHubPage() {
   // Tab đang mở — tự rơi về tab đầu khi danh sách đổi (quyền tải xong) để không kẹt
   // ở value không còn tồn tại. Mở trang bằng `?tab=` thì bắt đầu ở tab đó (nếu người xem có).
   const requestedTab = searchParams.get("tab");
+  // Tab báo cáo phải có danh sách toà mới hỏi được số ⇒ sắp mở thẳng tab đó thì xin danh sách NGAY, song song với phần hồ sơ còn lại,
+  // thay vì chờ dựng xong tab. Cùng khoá cache nên tab không hỏi lại. Cổ đông mở vào phần của mình thì không xin thừa.
+  const opensOnReport = requestedTab ? requestedTab === "report" : isManager || (!meLoading && !canSeeOwnShare && !canSeeOwnAdvance);
+  useBuildings({ includeVirtual: true, enabled: canReport && canViewBuildingTotals && opensOnReport });
   const [tabValue, setTabValue] = useState<string | null>(requestedTab);
   const activeTab =
     tabValue && visibleTabs.some((t) => t.value === tabValue)

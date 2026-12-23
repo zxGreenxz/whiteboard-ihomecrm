@@ -34,7 +34,7 @@ export function TopologyTab({
     <div className="nc-tab-stack">
       <div className="nc-locked-note nc-display-note"><Eye /><p><strong>Thiết bị nhánh dưới chỉ dùng để theo dõi.</strong> Màn hình không có thao tác cấu hình, khởi động lại hoặc dữ liệu đăng nhập cho Aruba và H196A.</p></div>
       <section className="nc-topology nc-topology-full" aria-labelledby="topology-title">
-        <div className="nc-panel-heading"><div><p className="nc-eyebrow">MikroTik → uplink → AP</p><h3 id="topology-title">Aruba & sơ đồ</h3></div><NetworkStatus kind={site.health} /></div>
+        <div className="nc-panel-heading"><h3 id="topology-title">Aruba & sơ đồ</h3><NetworkStatus kind={site.health} /></div>
         <div className="nc-router-node"><Network /><strong>{site.router.identity}</strong><span>{isDemo ? "Gateway mô phỏng" : "Gateway đang theo dõi"}</span></div>
         <div className="nc-node-connector" aria-hidden="true" />
         <div className="nc-switch-node" data-uplink-status={uplink?.status ?? "missing"}>
@@ -46,17 +46,21 @@ export function TopologyTab({
             label={uplink?.status === "up" ? "UP" : "DOWN"}
           />
         </div>
-        <div className="nc-branch-connector" aria-hidden="true" />
-        <div className="nc-aruba-nodes nc-aruba-nodes-full">
-          {arubaNodes.map((node) => (
-            <article className={`nc-aruba-node nc-node-${node.status}`} key={node.id}>
-              <strong>{node.name}</strong>
-              <span>{node.address}</span>
-              <span>Nhánh AP qua {node.uplink}</span>
-              <NetworkStatus kind={node.status === "online" ? "online" : node.status === "offline" ? "offline" : "degraded"} label={node.status === "online" ? "Online" : node.status === "slow" ? "Chậm" : "Offline"} />
-            </article>
-          ))}
-        </div>
+        {arubaNodes.length > 0 ? (
+          <>
+            <div className="nc-branch-connector" aria-hidden="true" />
+            <div className="nc-aruba-nodes nc-aruba-nodes-full">
+              {arubaNodes.map((node) => (
+                <article className={`nc-aruba-node nc-node-${node.status}`} key={node.id}>
+                  <strong>{node.name}</strong>
+                  <span>{node.address}</span>
+                  <span>Nhánh AP qua {node.uplink}</span>
+                  <NetworkStatus kind={node.status === "online" ? "online" : node.status === "offline" ? "offline" : "degraded"} label={node.status === "online" ? "Online" : node.status === "slow" ? "Chậm" : "Offline"} />
+                </article>
+              ))}
+            </div>
+          </>
+        ) : null}
         {/* Chờ dữ liệu: thẻ xám đúng chỗ thẻ AP, không chữ "Đang tải" (chủ chốt 02/10/2026). */}
         {controller?.isLoadingAruba && arubaNodes.length === 0
           ? <LoadingState label="danh sách Aruba" variant="cards" rows={3} className="px-[18px] pb-6" />

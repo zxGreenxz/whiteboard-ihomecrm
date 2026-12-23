@@ -1,0 +1,164 @@
+/** Kiểu dùng chung của Bảng chính. Không có React ở đây để phép tính và kiểm thử dùng lại được. */
+
+export const TILE_IDS = [
+  'phong-trong',
+  'tien-mat',
+  'cho-thue',
+  'cho-coc',
+  'cho-ky',
+  'bo-coc',
+  'het-han',
+  'chua-thu',
+  'phieu-duyet',
+  'chi-phi',
+  'chu-nha',
+] as const;
+export type TileId = (typeof TILE_IDS)[number];
+
+/** Dạng trình bày của một ô. */
+export const TILE_FORMS = [
+  'so-do',
+  'thanh-toa',
+  'cot-thang',
+  'the-phong',
+  'danh-sach',
+  'tien-do',
+  'vong',
+  'tung-loai',
+  'truc-ngay',
+  'con-so',
+] as const;
+export type TileForm = (typeof TILE_FORMS)[number];
+
+/** Cỡ ô tính theo ô lưới: nhỏ là đúng một ô, rộng hai ô ngang, cao hai ô dọc, lớn bốn ô. */
+export const TILE_SIZES = ['nho', 'cao', 'rong', 'lon'] as const;
+export type TileSize = (typeof TILE_SIZES)[number];
+
+export type ValueKind = 'count' | 'money';
+
+/** Bản ghi đứng sau một dòng, để tra xem ai vừa thay đổi. */
+export interface RowRef {
+  kind: 'room' | 'contract' | 'invoice' | 'voucher';
+  id: string;
+}
+
+export interface TileRow {
+  /** Khoá ổn định qua các lần tải lại; thêm hoặc mất khoá là một thay đổi đáng báo. */
+  id: string;
+  label: string;
+  detail?: string;
+  amount?: number;
+  /** Số ngày tới hạn, âm là đã quá hạn. */
+  days?: number;
+  /** Chữ ngắn thay cho số ngày, vd «giữ 12 ngày». */
+  hint?: string;
+  late?: boolean;
+  buildingId?: string;
+  buildingName?: string;
+  /** Trang xử lý riêng của dòng này. */
+  path?: string;
+  refs?: RowRef[];
+}
+
+export interface TileGroup {
+  id: string;
+  label: string;
+  value: number;
+}
+
+export interface TileMeter {
+  id: string;
+  label: string;
+  done: number;
+  total: number;
+  due: number;
+}
+
+export type RoomState = 'trong' | 'sap-trong' | 'cho-coc' | 'cho-ky' | 'dang-o';
+
+export interface MapRoom {
+  id: string;
+  name: string;
+  label: string;
+  state: RoomState;
+  note: string;
+}
+
+export interface MapBuilding {
+  id: string;
+  name: string;
+  rooms: MapRoom[];
+}
+
+export interface TileFact {
+  label: string;
+  value: string;
+}
+
+/** Nửa trên của ô: chuyện của riêng ngày hôm nay. */
+export interface TileToday {
+  kind: ValueKind;
+  value: number;
+  /** Con số này đếm việc gì, đọc liền sau «hôm nay»: «khách trả phòng». */
+  what: string;
+  /** Hôm qua, chỉ khi dữ liệu đang có đủ để nói chắc. */
+  yesterday?: number;
+  rows: TileRow[];
+}
+
+export interface TileModel {
+  kind: ValueKind;
+  value: number;
+  /** Đơn vị đi kèm số đếm («phòng», «phiếu»…). Số tiền tự có đơn vị triệu / tỷ. */
+  unit: string;
+  /** Một câu ngắn dưới con số. */
+  note: string;
+  rows: TileRow[];
+  /** Tổng số dòng thật khi `rows` chỉ là phần đầu danh sách. */
+  rowsTotal?: number;
+  /** Dòng đã xong trong kỳ (đã thu, đã chi), để phân biệt «xong» với «không còn», kèm bản ghi để tra ai vừa làm. */
+  done?: Readonly<Record<string, readonly RowRef[]>>;
+  groups?: TileGroup[];
+  groupsKind?: ValueKind;
+  trend?: { month: string; label: string; value: number }[];
+  progress?: { done: number; total: number; label: string };
+  meters?: TileMeter[];
+  /** Từng mục của `progress` khi số mục đủ ít để vẽ mỗi mục một khối. */
+  blocks?: { id: string; label: string; done: boolean }[];
+  map?: MapBuilding[];
+  /** Trong số phòng trống có mấy phòng còn đang chuẩn bị (trang Sale phòng xếp riêng nhóm này). */
+  preparing?: number;
+  /** Phần đã quá hạn, tách khỏi trục ngày. */
+  overdue?: number;
+  side?: { kind: ValueKind; value: number; label: string };
+  /** Bỏ trống khi không tính được: thiếu quyền, hoặc đang xem tháng khác với ô đếm sự kiện của tháng. */
+  today?: TileToday;
+  facts: TileFact[];
+}
+
+export interface TileLayout {
+  id: TileId;
+  form: TileForm;
+  size: TileSize;
+  hidden: boolean;
+}
+
+/** Số cột của bảng trên màn hình rộng. */
+export type BoardColumns = 3 | 4;
+
+export interface BoardLayout {
+  columns: BoardColumns;
+  tiles: TileLayout[];
+}
+
+/** Phạm vi đang xem; đổi phạm vi thì lấy mốc mới, không coi là «có thay đổi». */
+export interface BoardScope {
+  organizationId: string;
+  month: string;
+  buildings: { id: string; name: string; hasElevator: boolean }[];
+  /** Toà đang chọn; rỗng là tất cả. */
+  selectedIds: string[];
+  /** Toà thật sự tính vào số liệu (đang chọn, hoặc tất cả). */
+  scopeIds: string[];
+  today: string;
+}

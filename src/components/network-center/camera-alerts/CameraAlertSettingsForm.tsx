@@ -125,7 +125,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
 
         <section className="nc-panel" aria-labelledby="camera-alert-power-title">
           <div className="nc-panel-heading">
-            <div><p className="nc-eyebrow">Trạng thái hiện tại · <span className={`nc-status nc-status-${status.tone}`}>{status.label}</span></p><h3 id="camera-alert-power-title">Bật cảnh báo</h3></div>
+            <div><h3 id="camera-alert-power-title">Bật cảnh báo</h3><p className="nc-eyebrow">Trạng thái hiện tại · <span className={`nc-status nc-status-${status.tone}`}>{status.label}</span></p></div>
           </div>
           <div className="nc-alert-section">
             <FormField control={form.control} name="enabled" render={({ field }) => (
@@ -165,7 +165,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
 
         <section className="nc-panel" aria-labelledby="camera-alert-zalo-title">
           <div className="nc-panel-heading">
-            <div><p className="nc-eyebrow">Nơi nhận</p><h3 id="camera-alert-zalo-title">Nhóm Zalo</h3></div>
+            <h3 id="camera-alert-zalo-title">Nhóm Zalo</h3>
           </div>
           <div className="nc-alert-section">
             <div className="nc-zalo-target">
@@ -190,7 +190,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
 
         <section className="nc-panel" aria-labelledby="camera-alert-types-title">
           <div className="nc-panel-heading">
-            <div><p className="nc-eyebrow">Chọn loại cần báo</p><h3 id="camera-alert-types-title">Loại sự cố</h3></div>
+            <h3 id="camera-alert-types-title">Loại sự cố</h3>
           </div>
           <p className="nc-log-intro">“Zalo” gửi vào nhóm và báo chuông. “Chỉ bản tin sáng” gom vào tin {view.settings.digestAt}. “Chỉ chuông” chỉ báo trong CRM. Ngưỡng là thời gian sự cố kéo dài trước khi báo.</p>
           <div className="nc-alert-types">
@@ -200,7 +200,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
 
         <section className="nc-panel" aria-labelledby="camera-alert-time-title">
           <div className="nc-panel-heading">
-            <div><p className="nc-eyebrow">Giờ và giới hạn</p><h3 id="camera-alert-time-title"><MoonStar className="mr-2 inline h-5 w-5" aria-hidden="true" />Giờ đêm, bản tin, trần tin</h3></div>
+            <h3 id="camera-alert-time-title"><MoonStar className="mr-2 inline h-5 w-5" aria-hidden="true" />Giờ đêm, bản tin, trần tin</h3>
           </div>
           <p className="nc-log-intro">Ban đêm chỉ sự cố nghiêm trọng gửi ngay; kênh mất phát sinh ban đêm dồn vào tin lúc hết giờ đêm.</p>
           <div className="nc-settings-grid">

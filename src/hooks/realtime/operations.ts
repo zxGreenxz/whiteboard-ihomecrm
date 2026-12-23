@@ -22,6 +22,10 @@ export const OPERATIONS_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["room-detail-contracts"], // trang chi tiết phòng
       ["room-detail-tenants"],
       ["room-active-contract"], // dialog phòng trên sơ đồ toà
+      // 23/12/2026: Bảng chính và Sale phòng đọc giá và trạng thái phòng. Khoá tạm và giữ chỗ KHÔNG chạm
+      // `rooms` (đo trên TEST: hai bảng đó không ở publication), nên hai màn vẫn tự hỏi lại theo nhịp.
+      ["sale-room-inventory"],
+      ["room-reservations"],
     ],
   },
   {

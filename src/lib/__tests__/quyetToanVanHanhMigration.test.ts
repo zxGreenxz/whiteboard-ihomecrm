@@ -2851,15 +2851,30 @@ const TRANG = "public.landlord_portal_v1($1, $2, $3, $4::date)";
 const MO_KHOA = "public.landlord_portal_unlock_v1($1)";
 /** PIN chắc chắn sai: khác PIN đúng (server sinh, không bao giờ lặp một số). */
 const PIN_SAI = "000000";
+/** Thân đăng nhập ĐANG CHẠY: bước một trả phiên mà không nói đúng sai, bước hai hỏi trang bằng phiên đó. */
+const FILE_HAI_BUOC = "supabase/migrations/20261222231543_va_dem_lan_sai_rpc_cong_khai.sql";
+
+/** Đăng nhập như web: có trang ⇒ OK, không có ⇒ PIN sai. Mỗi lần là một lượt gọi riêng nên gỡ dấu «đã thử» của giao dịch test. */
+async function dangNhap(slug: string, pin: string) {
+  await db.query("SELECT set_config('ihome.luot_thu_ma', '', true)");
+  const r = portalLoginSchema.parse(await rpc(DANG_NHAP, [slug, pin]));
+  if (r.status !== "TICKET") return r;
+  return (await rpc(TRANG, [slug, r.session, null, null])) === null
+    ? { status: "INVALID" as const, attempts_left: r.attempts_left }
+    : { status: "OK" as const, session: r.session };
+}
 
 /** Quản trị hệ thống tạo link 'agiang' gồm toà A; chủ công ty A thêm một người xem; trả phiên của người đó. */
 async function linkVaPhien() {
+  await asPostgres();
+  await chay("SET LOCAL check_function_bodies = off");
+  await chay(readFileSync(FILE_HAI_BUOC, "utf8").replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));
   await asUser(SUPER);
   await rpc(LUU_LINK, ["agiang", [TOA_A]]);
   await asUser(CHU_A);
   const nguoi = portalViewerAddReceiptSchema.parse(await rpc(THEM_NGUOI, ["agiang", "Người xem A"]));
   await asUser(null);
-  const r = portalLoginSchema.parse(await rpc(DANG_NHAP, ["agiang", nguoi.pin]));
+  const r = await dangNhap("agiang", nguoi.pin);
   if (r.status !== "OK") throw new Error(`đăng nhập: ${r.status}`);
   return { nguoi, phien: r.session };
 }
@@ -2999,7 +3014,7 @@ describe("link tên miền (20261024072823): đăng nhập PIN và xem", () => {
       expect(await rpc(TRANG, ["cgiang", phien, null, null])).toBeNull();
       expect(await rpc(TRANG, ["agiang", "x".repeat(43), null, null])).toBeNull();
       expect(await rpc(TRANG, ["agiang", null, null, null])).toBeNull();
-      expect(portalLoginSchema.parse(await rpc(DANG_NHAP, ["khong-co", PIN_SAI]))).toEqual({ status: "NOT_FOUND" });
+      expect(await dangNhap("khong-co", PIN_SAI)).toEqual({ status: "NOT_FOUND" });
     });
   });
 
@@ -3008,17 +3023,17 @@ describe("link tên miền (20261024072823): đăng nhập PIN và xem", () => {
       const { nguoi } = await linkVaPhien();
       await asUser(null);
       for (let i = 0; i < 10; i += 1) {
-        const r = portalLoginSchema.parse(await rpc(DANG_NHAP, ["agiang", PIN_SAI]));
+        const r = await dangNhap("agiang", PIN_SAI);
         expect(r).toEqual({ status: "INVALID", attempts_left: 9 - i });
       }
-      const khoa = portalLoginSchema.parse(await rpc(DANG_NHAP, ["agiang", nguoi.pin]));
+      const khoa = await dangNhap("agiang", nguoi.pin);
       expect(khoa.status).toBe("LOCKED");
       await asPostgres();
       const n = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM app_private.landlord_portal_login_failures WHERE portal_slug = 'agiang'");
       expect(n.rows[0].n).toBe(10);
       await chay("UPDATE app_private.landlord_portal_login_failures SET failed_at = failed_at - interval '16 minutes'");
       await asUser(null);
-      expect(portalLoginSchema.parse(await rpc(DANG_NHAP, ["agiang", nguoi.pin])).status).toBe("OK");
+      expect((await dangNhap("agiang", nguoi.pin)).status).toBe("OK");
     });
   });
 
@@ -3029,7 +3044,7 @@ describe("link tên miền (20261024072823): đăng nhập PIN và xem", () => {
       await chay(`INSERT INTO app_private.landlord_portal_login_failures (portal_slug, failed_at)
                   SELECT 'agiang', now() - interval '1 hour' - (g || ' minutes')::interval FROM generate_series(1, 30) g`);
       await asUser(null);
-      const khoa = portalLoginSchema.parse(await rpc(DANG_NHAP, ["agiang", nguoi.pin]));
+      const khoa = await dangNhap("agiang", nguoi.pin);
       expect(khoa.status).toBe("LOCKED");
       if (khoa.status === "LOCKED") expect(khoa.retry_after_seconds).toBeGreaterThan(20 * 3600);
       await asUser(CHU_A);
@@ -3037,13 +3052,13 @@ describe("link tên miền (20261024072823): đăng nhập PIN và xem", () => {
       expect([ds.portals[0]!.failures_24h, ds.portals[0]!.locked]).toEqual([30, true]);
       expect(await rpc(MO_KHOA, ["agiang"])).toEqual({ status: "UNLOCKED", cleared: 30 });
       await asUser(null);
-      expect(portalLoginSchema.parse(await rpc(DANG_NHAP, ["agiang", nguoi.pin])).status).toBe("OK");
+      expect((await dangNhap("agiang", nguoi.pin)).status).toBe("OK");
       // còn ít hơn 30 trong ngày: số lần thử còn lại tính theo trần ngày khi nó nhỏ hơn
       await asPostgres();
       await chay(`INSERT INTO app_private.landlord_portal_login_failures (portal_slug, failed_at)
                   SELECT 'agiang', now() - interval '2 hours' FROM generate_series(1, 27)`);
       await asUser(null);
-      expect(portalLoginSchema.parse(await rpc(DANG_NHAP, ["agiang", PIN_SAI]))).toEqual({ status: "INVALID", attempts_left: 2 });
+      expect(await dangNhap("agiang", PIN_SAI)).toEqual({ status: "INVALID", attempts_left: 2 });
     });
   });
 
@@ -3079,7 +3094,7 @@ describe("link tên miền (20261024072823): đăng nhập PIN và xem", () => {
   it("thu hồi người xem ⇒ phiên cũ chết, PIN không vào được, mọi phiên của người đó bị huỷ; thoát ⇒ phiên đó chết", async () => {
     await trongGiaoDich(async () => {
       const { nguoi, phien } = await linkVaPhien();
-      const lai = portalLoginSchema.parse(await rpc(DANG_NHAP, ["agiang", nguoi.pin]));
+      const lai = await dangNhap("agiang", nguoi.pin);
       if (lai.status !== "OK") throw new Error("đăng nhập lại");
       expect(await rpc("public.landlord_portal_logout_v1($1, $2)", ["agiang", lai.session])).toEqual({ status: "LOGGED_OUT" });
       expect(await rpc(TRANG, ["agiang", lai.session, null, null])).toBeNull();
@@ -3088,7 +3103,7 @@ describe("link tên miền (20261024072823): đăng nhập PIN và xem", () => {
       expect(await rpc("public.landlord_portal_viewer_revoke_v1($1)", [nguoi.id])).toEqual({ status: "REVOKED" });
       await asUser(null);
       expect(await rpc(TRANG, ["agiang", phien, null, null])).toBeNull();
-      expect(portalLoginSchema.parse(await rpc(DANG_NHAP, ["agiang", nguoi.pin])).status).toBe("INVALID");
+      expect((await dangNhap("agiang", nguoi.pin)).status).toBe("INVALID");
       await asPostgres();
       const conSong = await db.query<{ n: number }>(
         "SELECT count(*)::int AS n FROM app_private.landlord_portal_sessions WHERE user_id = $1 AND revoked_at IS NULL", [nguoi.id]);
@@ -3378,7 +3393,42 @@ describe("tách tiền hoá đơn (20261025165112): gói quyết toán", () => {
   });
 });
 
-describe("tách tiền hoá đơn (20261025165112): RPC Báo cáo LN", () => {
+/** 20261222172435 — đọc phiếu và hoá đơn một lượt cho cả danh sách; hai hàm một-dòng của gói quyết toán gọi lại hàm nhiều-dòng. */
+const FILE_DOC_GOP = "supabase/migrations/20261222172435_bao_cao_loi_nhuan_doc_gop.sql";
+async function apDocGop() {
+  const sql = readFileSync(FILE_DOC_GOP, "utf8").replace(/\r/g, "").replace(/^(BEGIN|COMMIT);$/gm, "");
+  await asPostgres();
+  await chay(sql);
+  await chay(sql);
+}
+
+describe("tách tiền hoá đơn: bản đọc một lượt (20261222172435) giữ nguyên kết quả bản cũ (20261025165112)", () => {
+  /** Mọi phiếu và mọi hoá đơn của dữ liệu tháng 4, thêm id không có thật và null. */
+  const chup = async () => {
+    await asPostgres();
+    const phieuRows = (await db.query("SELECT id, public.income_voucher_splittable_v1(id) AS k FROM public.income_expenses ORDER BY id")).rows;
+    const hoaDonRows = (await db.query(`SELECT n.id, a.so, public.invoice_amount_parts_for_v1(n.id, a.so) AS k FROM public.invoices n
+      CROSS JOIN (VALUES (1::numeric), (333), (3000000), (7544000), (7627000), (13627000)) a(so) ORDER BY 1, 2`)).rows;
+    const khong = (await db.query(`SELECT public.income_voucher_splittable_v1('${id(999)}') a, public.income_voucher_splittable_v1(NULL) b,
+      public.invoice_amount_parts_for_v1('${id(999)}', 1) c, public.invoice_amount_parts_for_v1(NULL, 1) d`)).rows;
+    return { phieuRows, hoaDonRows, khong, hash: await hashCacThang(),
+      thang4: await rpc<Json>("app_private.landlord_settlement_compute_v1($1, $2::date)", [TOA_A, "2025-04-01"]) };
+  };
+
+  it("từng phiếu, từng hoá đơn, và gói quyết toán (kể cả hash nguồn) không đổi", async () => {
+    await trongGiaoDich(async () => {
+      await duLieuThang4();
+      const cu = await chup();
+      await apDocGop();
+      expect(await chup()).toEqual(cu);
+      expect(cu.phieuRows.filter((x) => (x as { k: boolean }).k).length).toBeGreaterThan(3);
+      expect(cu.hoaDonRows.filter((x) => (x as { k: unknown }).k === null).length).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe.each([["20261025165112", false], ["20261222172435", true]])("tách tiền hoá đơn (%s): RPC Báo cáo LN", (_ban, docGop) => {
+  const chuanBi = async () => { const p = await duLieuThang4(); if (docGop) await apDocGop(); return p; };
   const RPC_TACH = "public.invoice_amount_parts_v1($1::jsonb)";
   type DuLieu = Awaited<ReturnType<typeof duLieuThang4>>;
   const dong = (p: DuLieu) => {
@@ -3403,7 +3453,7 @@ describe("tách tiền hoá đơn (20261025165112): RPC Báo cáo LN", () => {
 
   it("trả đúng phần như gói quyết toán; chỉ tách khi mọi phiếu của dòng thuộc hoá đơn đó và qua cùng điều kiện tách", async () => {
     await trongGiaoDich(async () => {
-      const p = await duLieuThang4();
+      const p = await chuanBi();
       await asUser(CHU_A);
       const rows = invoiceAmountPartsRowsSchema.parse(await rpc(RPC_TACH, [dong(p)]));
       expect(rows.map((r) => r.key)).toEqual(["a", "b", "b2"]);
@@ -3418,7 +3468,7 @@ describe("tách tiền hoá đơn (20261025165112): RPC Báo cáo LN", () => {
 
   it("RLS: công ty khác không thấy gì; anon / vai postgres / đầu vào sai bị từ chối", async () => {
     await trongGiaoDich(async () => {
-      const p = await duLieuThang4();
+      const p = await chuanBi();
       await asUser(CHU_B);
       expect(await rpc(RPC_TACH, [dong(p)])).toEqual([]);
       await asUser(null);

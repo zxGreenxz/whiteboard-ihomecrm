@@ -36,7 +36,7 @@ vi.mock("@/hooks/usePersistedState", () => ({
 
 // Dựng trang nhưng không chạy hiệu ứng hoặc gọi mạng. Ghi lại các truy vấn
 // được bật trên QueryClient thật, gồm cả khoá kỳ và engine.
-function enabledQueries(page: ReactNode, ready = true, withCurrent = true) {
+function enabledQueries(page: ReactNode, ready = true, withCurrent = true, seed?: (client: QueryClient) => void) {
   const client = new QueryClient();
   if (ready) {
     client.setQueryData(["v5-config-salary-engine"], { system_v5: { salary_engine: "v5", effective_from: "2026-11-01" } });
@@ -45,7 +45,10 @@ function enabledQueries(page: ReactNode, ready = true, withCurrent = true) {
       managers: [{ id: "staff", ledger: [], adjustments: [], status: "LOCKED" }],
     });
   }
-  renderToStaticMarkup(<QueryClientProvider client={client}><StaticRouter location="/">{page}</StaticRouter></QueryClientProvider>);
+  const render = () => renderToStaticMarkup(
+    <QueryClientProvider client={client}><StaticRouter location="/">{page}</StaticRouter></QueryClientProvider>);
+  render();
+  if (seed) { seed(client); render(); }
   const keys = client.getQueryCache().getAll()
     .filter(query => query.options.queryFn && (!("enabled" in query.options) || query.options.enabled !== false))
     .map(query => query.queryKey);
@@ -110,7 +113,14 @@ describe("Lương của tôi chỉ tính một lần", () => {
 });
 
 describe.each([true, false])("Phân phối lợi nhuận trên điện thoại = %s", phone => {
-  const reads = () => enabledQueries(<ProfitDistributionReport />).filter(([kind, sub]) =>
+  // Số chính đã về: phiếu của tháng và khoản phát sinh sau chốt.
+  const mainArrived = (client: QueryClient) => {
+    client.setQueriesData({ predicate: ({ queryKey }) => queryKey[1] === "accrual-month" },
+      () => ({ totalIncome: 0, totalExpense: 0, difference: 0, rows: [], pendingIncome: 0, pendingExpense: 0, pendingCount: 0 }));
+    client.setQueriesData({ queryKey: ["profit-post-lock"] },
+      () => ({ from: "2026-12-01", to: "2026-12-01", locked: [], after_lock: [] }));
+  };
+  const reads = (seed?: (client: QueryClient) => void) => enabledQueries(<ProfitDistributionReport />, true, true, seed).filter(([kind, sub]) =>
     (kind === "income-expenses" && sub === "stats") || (kind === "landlord-settlement" && sub === "ihome")
       || kind === "fee-config-matrix").map(key => key[0]);
   it("chờ chọn công ty", () => {
@@ -118,9 +128,13 @@ describe.each([true, false])("Phân phối lợi nhuận trên điện thoại =
     state.org = "";
     expect(reads()).toEqual([]);
   });
+  it("chưa có số chính thì chưa hỏi nguồn phụ", () => {
+    state.phone = phone;
+    expect(reads()).toEqual([]);
+  });
   it("chỉ đọc nguồn dùng cho từng chế độ", () => {
     state.phone = phone;
-    expect(reads()).toEqual(["fee-config-matrix", "landlord-settlement"]);
+    expect(reads(mainArrived)).toEqual(["fee-config-matrix", "landlord-settlement"]);
     state.accrual = false;
     expect(reads()).toEqual(["income-expenses"]);
   });

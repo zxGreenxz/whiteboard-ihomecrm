@@ -28,7 +28,7 @@
     },
     {
       "path": "src/app/capabilities/registry.ts",
-      "sha256": "96e050449c32f7617acb5738ad31abe1fa23bea7766144014b1521db2dc4e875"
+      "sha256": "32066c02e3aa13db76bdae8dd3cb4162b831a31fbd4a3395e587cdea5ac6e6e8"
     },
     {
       "path": "src/components/customers/CustomerListToolbar.tsx",

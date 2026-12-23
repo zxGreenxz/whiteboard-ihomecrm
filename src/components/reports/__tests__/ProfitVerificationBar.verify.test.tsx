@@ -51,8 +51,6 @@ const baseData: ProfitVerificationData = {
 
 const baseProps = {
   ym: "2026-09",
-  startDate: "2026-09-01",
-  endDate: "2026-09-30",
   monthLabel: "9",
   accrualMode: true,
   pnlOnly: true,
@@ -207,7 +205,7 @@ describe("ProfitVerificationBar", () => {
   it("chưa chốt phạm vi toà ⇒ không hỏi server, không báo lỗi, đang chờ", () => {
     m.data = { ...baseData, fa: engine(1000, 400) };
     const states: string[] = [];
-    render(<ProfitVerificationBar {...baseProps} scopeReady={false} onStateChange={(s) => states.push(s)} />);
+    render(<ProfitVerificationBar {...baseProps} ready={false} onStateChange={(s) => states.push(s)} />);
     expect(m.lastOpts).toMatchObject({ enabled: false });
     expect(m.invoicePaidOpts).toMatchObject({ enabled: false });
     expect(document.body.textContent).not.toContain("Chưa tải được");

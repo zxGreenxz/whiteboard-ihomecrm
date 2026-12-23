@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-22T23:28:35.644Z",
+  "generatedAt": "2026-12-23T10:28:32.501Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1084,
-    "unknown": 87,
-    "catalog-proven": 217,
+    "ledger-applied": 1090,
+    "unknown": 92,
+    "catalog-proven": 210,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -6985,14 +6985,14 @@
       "name": "lucky_draw_events",
       "scheme": "timestamp14",
       "sha256": "585786ed2d778a5a3e31ffecbbc7e0084202735052deef1a062727a7ed890386",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:table:public.lucky_events",
-        "catalog:table:public.lucky_event_teams",
-        "catalog:function:public.lucky_gen_code",
-        "catalog:function:public.lucky_set_team_code",
-        "catalog:index:public.lucky_event_teams_code_key",
-        "catalog:trigger:public.lucky_event_teams.trg_lucky_set_team_code"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:public.lucky_events",
+        "table:public.lucky_event_teams",
+        "function:public.lucky_gen_code",
+        "function:public.lucky_set_team_code",
+        "function:public.lucky_admin_org_v1"
       ]
     },
     {
@@ -7001,9 +7001,10 @@
       "name": "lucky_checkin_deadline",
       "scheme": "timestamp14",
       "sha256": "3ebdc9a31ec46a5061496b150661bf6d46d25efefafab2696876b3dbc47c82e7",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_checkin_v1"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_checkin_v1"
       ]
     },
     {
@@ -7027,11 +7028,14 @@
       "name": "lucky_payout_and_proof",
       "scheme": "timestamp14",
       "sha256": "e035c8ec0c9c16d5602a2ccc320b49bcdb426e843439d7da45c85c70b7aea123",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_event_payload_v1",
-        "catalog:function:public.lucky_save_payout_v1",
-        "catalog:policy:storage.objects.lucky proofs upload"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_save_payout_v1",
+        "function:public.lucky_admin_get_v1",
+        "policy:storage.objects.lucky proofs upload",
+        "policy:storage.objects.lucky proofs read by staff"
       ]
     },
     {
@@ -7055,10 +7059,11 @@
       "name": "lucky_proof_upload_policy_fix",
       "scheme": "timestamp14",
       "sha256": "851b7c974ea4957237fc32a0f04c1163e5ca29711f7e11549a674f24bfe15a67",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_event_open_v1",
-        "catalog:policy:storage.objects.lucky proofs upload"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_event_open_v1",
+        "policy:storage.objects.lucky proofs upload"
       ]
     },
     {
@@ -7079,10 +7084,12 @@
       "name": "lucky_multiple_proofs",
       "scheme": "timestamp14",
       "sha256": "cf56441451be11bcec8e574987d4a432058305eddfc2c33e740d2619303bd9da",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_event_payload_v1",
-        "catalog:function:public.lucky_save_payout_v1"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_save_payout_v1",
+        "function:public.lucky_admin_get_v1"
       ]
     },
     {
@@ -7103,12 +7110,14 @@
       "name": "lucky_event_slug",
       "scheme": "timestamp14",
       "sha256": "00c7c70b458cd918bf6192941d77c53794e87c18eb81feda149512874105d166",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_gen_slug",
-        "catalog:function:public.lucky_set_event_slug",
-        "catalog:index:public.lucky_events_slug_key",
-        "catalog:trigger:public.lucky_events.trg_lucky_set_event_slug"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_gen_slug",
+        "function:public.lucky_set_event_slug",
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_public_state_v1",
+        "function:public.lucky_admin_upsert_event_v1"
       ]
     },
     {
@@ -7129,9 +7138,10 @@
       "name": "lucky_draw_manual_mode",
       "scheme": "timestamp14",
       "sha256": "d1f3824ad34d4b24374166fa0cc7df324ba24909b8e3f1f2f45ee76fa8767950",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_draw_v1"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_draw_v1"
       ]
     },
     {
@@ -15963,10 +15973,9 @@
       "name": "zalo_luu_tin_den_mot_lenh",
       "scheme": "timestamp14",
       "sha256": "197f03819c9b240ca9b51f267b2e064b5bb5bd628b5315fc139aa765d34ea395",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:public.zalo_worker_ingest_message_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T03:55:09.151Z|bien-nhan-backup"
       ]
     },
     {
@@ -15975,14 +15984,9 @@
       "name": "zalo_goi_worker_khi_co_viec",
       "scheme": "timestamp14",
       "sha256": "7d5bbbcac7ff54a58ee14ae60d95d5717f32d0106b02ec6bfda506283af19c54",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.zalo_goi_worker_v1",
-        "function:public.zalo_worker_heartbeat_v1",
-        "trigger:public.zalo_send_queue.zz_zalo_goi_worker_ins",
-        "trigger:public.zalo_send_queue.zz_zalo_goi_worker_upd",
-        "trigger:public.zalo_accounts.zz_zalo_goi_worker_them_xoa"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T03:43:49.192Z|bien-nhan-backup"
       ]
     },
     {
@@ -16009,6 +16013,17 @@
       ]
     },
     {
+      "path": "supabase/migrations/20261222172435_bao_cao_loi_nhuan_doc_gop.sql",
+      "version": "20261222172435",
+      "name": "bao_cao_loi_nhuan_doc_gop",
+      "scheme": "timestamp14",
+      "sha256": "babb7c13476b53711cc6b1401897a4e141907d3c34f323e1f23617a981e9a4d3",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T01:41:46.654Z|bien-nhan-backup"
+      ]
+    },
+    {
       "path": "supabase/migrations/20261222225624_tat_lich_anh_chup_tai_chinh_thang.sql",
       "version": "20261222225624",
       "name": "tat_lich_anh_chup_tai_chinh_thang",
@@ -16017,6 +16032,39 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-22T23:05:30.577Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222225800_hermes_leads_disable_v1.sql",
+      "version": "20261222225800",
+      "name": "hermes_leads_disable_v1",
+      "scheme": "timestamp14",
+      "sha256": "176b85f6e8030efeb9651e99d01de90e469fe0d94a9db8462546deef6751b8af",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T23:31:37.386Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222231543_va_dem_lan_sai_rpc_cong_khai.sql",
+      "version": "20261222231543",
+      "name": "va_dem_lan_sai_rpc_cong_khai",
+      "scheme": "timestamp14",
+      "sha256": "b9c0a42a6a4fd6e6b189af7ee92389c4e92a9867204d414267999447eb3b3008",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T00:23:14.911Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql",
+      "version": "20261223002716",
+      "name": "xoa_du_lieu_quay_so",
+      "scheme": "timestamp14",
+      "sha256": "cdd7b44ce3adf1a38342e019c2ef2af3a8ecff2aed922932a75478aee06a739d",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T01:30:28.454Z|bien-nhan-backup"
       ]
     },
     {

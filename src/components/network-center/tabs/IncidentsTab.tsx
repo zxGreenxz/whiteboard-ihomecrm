@@ -27,11 +27,11 @@ export function IncidentsTab({ site, controller }: { site: NetworkBuilding; cont
       <section className="nc-kpis nc-sla-kpis">
         <article className="nc-kpi nc-tone-good"><span className="nc-kpi-label">SLA 30 ngày</span><strong>{site.uptimePercent}%</strong><small>{controller.isDemo ? "Mức sẵn sàng mô phỏng" : "Mức sẵn sàng đo được"}</small></article>
         <article className="nc-kpi nc-tone-info"><span className="nc-kpi-label">MTTR</span><strong>{site.mttrMinutes}m</strong><small>Thời gian phục hồi</small></article>
-        <article className="nc-kpi nc-tone-warn"><span className="nc-kpi-label">Bảo trì</span><strong>{site.maintenance ? "BẬT" : "TẮT"}</strong><small>{site.maintenance?.reason ?? "Không có cửa sổ"}</small></article>
+        <article className={`nc-kpi nc-tone-${site.maintenance ? "warn" : "quiet"}`}><span className="nc-kpi-label">Bảo trì</span><strong>{site.maintenance ? "BẬT" : "TẮT"}</strong><small>{site.maintenance?.reason ?? "Không có cửa sổ"}</small></article>
       </section>
       <section className="nc-panel">
         <div className="nc-panel-heading">
-          <div><p className="nc-eyebrow">Dòng thời gian sự cố</p><h3>Sự cố & SLA</h3></div>
+          <div><h3>Sự cố & SLA</h3><p className="nc-eyebrow">Dòng thời gian sự cố</p></div>
           <div className="nc-heading-actions">
             <MaintenanceDialog buildingId={site.buildingId} buildingName={site.buildingName} canExecute={controller.canExecute} rolloutState={site.rolloutState} disabledReason={controller.executeDisabledMessage} isDemo={controller.isDemo} onCreate={(input) => controller.createMaintenance(site.buildingId, input)} />
             {site.maintenance ? (

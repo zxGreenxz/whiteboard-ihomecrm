@@ -18,7 +18,7 @@
     },
     {
       "function": "public.get_public_latest_invoice_by_code",
-      "reason": "Trang tra hoá đơn bằng MÃ HỢP ĐỒNG cho khách thuê chưa có tài khoản. Hàng rào là mã bí mật cộng chặn tần suất theo IP (app_private.public_code_probe, 60 mã sai mỗi 10 phút rồi RAISE rate_limited — migration 20260808130000/20260808140000). Cùng lý do với dòng trên: đây là đường cố ý mở."
+      "reason": "Trang tra hoá đơn bằng MÃ HỢP ĐỒNG cho khách thuê chưa có tài khoản. Hàng rào là mã bí mật cộng chặn tần suất theo IP (app_private.public_code_probe, 60 mã sai mỗi 10 phút rồi RAISE rate_limited — migration 20260808130000/20260808140000). Từ migration 20261222231543, gọi bằng mã chỉ trả một vé ngẫu nhiên giống nhau cho mã đúng và mã sai; hoá đơn chỉ ra khi đổi vé đã commit, nên lượt bị rollback không đọc được gì. Cùng lý do với dòng trên: đây là đường cố ý mở."
     },
     {
       "function": "public.reverse_posted_income_expense_v2",

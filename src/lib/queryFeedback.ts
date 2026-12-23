@@ -63,7 +63,6 @@ const LABELS: Record<string, string> = {
   "invoice-exists": "hóa đơn đã có trong kỳ",
   "invoice-history": "lịch sử hóa đơn",
   "invoice-payments-summary": "các khoản thanh toán của hóa đơn",
-  "invoice-rent-periods": "kỳ tính tiền thuê của hóa đơn",
   "invoice-rounding-report": "báo cáo tiền làm tròn hóa đơn",
   "invoice-totals-by-ids": "số tiền của các hóa đơn",
   "invoice-vouchers": "phiếu thu chi của hóa đơn",
@@ -214,7 +213,6 @@ const LABELS: Record<string, string> = {
   "zalo": "hội thoại Zalo",
   "network": "thiết bị mạng",
   "copilot": "dữ liệu Copilot",
-  "lucky": "sự kiện quay số",
   "residence": "hồ sơ cư trú",
   "my-day": "ngày làm việc",
   "report": "báo cáo"

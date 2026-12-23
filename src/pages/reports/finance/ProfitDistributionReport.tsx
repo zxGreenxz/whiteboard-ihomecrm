@@ -9,7 +9,8 @@ import { usePersistedState } from "@/hooks/usePersistedState";
 import ProfitDistributionMobile from "./ProfitDistributionMobile";
 import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
 import { useProfitCashReport } from "@/hooks/useProfitCashReport";
-import { useInvoice, useInvoiceTotalsByIds, useFirstInvoiceDetails, useInvoiceRentPeriods } from "@/hooks/useInvoices";
+import { useInvoice } from "@/hooks/useInvoices";
+import { useProfitReportInvoices } from "@/hooks/useProfitReportInvoices";
 import PaymentsSummaryDialog from "@/components/invoices/PaymentsSummaryDialog";
 import InvoiceDetailModal from "@/components/invoices/InvoiceDetailModal";
 import IncomeExpenseForm, {
@@ -402,7 +403,7 @@ function ProfitDistributionDesktop() {
   // Bộ dò dùng chung (F13/F17): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm vi,
   // phiếu chờ duyệt quá 30 ngày. Chỉ ở chế độ phân bổ theo kỳ (theo ngày phiếu thì phiếu tháng lân
   // cận lệch tháng ⇒ dò không tin cậy). Toà vận hành cho chủ nhà không trả tiền nhà ⇒ bỏ khoản đó.
-  const checkFees = scopeReady && accrualMode && voucherType !== "INCOME" && roomId === "all";
+  const checkFees = !loading && accrualMode && voucherType !== "INCOME" && roomId === "all";
   const { data: feeRates } = useFeeConfigMatrix(undefined, { enabled: checkFees });
   const checkMonth = checkFees ? `${ym}-01` : null;
   const { data: landlordRows } = useLandlordIhomeProfit(checkMonth, checkMonth);
@@ -758,12 +759,14 @@ function ProfitDistributionDesktop() {
     () => Array.from(new Set(incomeRows.filter((r) => r.invoiceId).map((r) => r.invoiceId!))),
     [incomeRows]
   );
-  const { data: invoiceTotals } = useInvoiceTotalsByIds(invoiceIds);
-  // Chi tiết "hoá đơn tháng đầu" (HĐ tự sinh khi ký HĐ) cho các HĐ trong cột Thu:
-  // kỳ tiền phòng + đã thu/tổng HĐ + cọc đã đóng/tổng. Chỉ trả về HĐ tháng đầu.
-  const { data: firstInvoiceDetails } = useFirstInvoiceDetails(invoiceIds);
-  // Kỳ tiền phòng của hoá đơn KHÔNG đủ ngày (prorate) — tô xanh lá + ghi chú kỳ.
-  const { data: rentPeriods } = useInvoiceRentPeriods(invoiceIds);
+  // Một lệnh cho cả: tên + còn thiếu, chi tiết "hoá đơn tháng đầu" (kỳ tiền phòng, đã thu/tổng, cọc) và kỳ tiền
+  // phòng của hoá đơn KHÔNG đủ ngày (tô xanh lá + ghi chú kỳ).
+  const { data: reportInvoices } = useProfitReportInvoices(
+    accrualMode ? { organizationId: scopeReady ? selectedOrganizationId : null, month: ym } : { invoiceIds },
+  );
+  const invoiceTotals = reportInvoices?.totals;
+  const firstInvoiceDetails = reportInvoices?.firstDetails;
+  const rentPeriods = reportInvoices?.rentPeriods;
 
   // Tách tiền phòng / điện / nước / PDV của khoản thu theo hoá đơn (chủ chốt 25/10/2026 — như Quyết toán vận
   // hành; server chia và xét phiếu nào được tách). Không gửi: dòng thanh lý / bỏ cọc (nhóm riêng), dòng gồm khoản
@@ -1002,7 +1005,7 @@ function ProfitDistributionDesktop() {
   // duyệt, chỉ KQKD. Trước đây cột tháng đang xem lấy số của trang (gồm chờ duyệt,
   // có thể gồm ngoài-KQKD) nên so với 5 cột trước là so hai cơ sở khác nhau.
   const { data: faMonths = [] } = useFaMonthlyPnl(
-    scopeReady ? format(startOfMonth(addMonths(monthDate, -5)), "yyyy-MM-dd") : undefined,
+    !loading ? format(startOfMonth(addMonths(monthDate, -5)), "yyyy-MM-dd") : undefined,
     endDate,
     buildingFilter,
     accrualMode,
@@ -1759,7 +1762,7 @@ function ProfitDistributionDesktop() {
         {/* Sổ 2 cột: Thu | Chi */}
         <ProfitCommissionChecks key={`${selectedOrganizationId}:${ym}:${scopeIds.join(',')}:${roomId}`}
           organizationId={selectedOrganizationId} buildingIds={scopeIds} month={ym}
-          roomId={roomId === 'all' ? null : roomId} enabled={scopeReady} />
+          roomId={roomId === 'all' ? null : roomId} enabled={scopeReady} hold={loading} />
 
         <div className={showThu && showChi ? "ph-grid-2" : undefined}>
           {showThu && renderPanel("income", "Khoản thu", displayIncome, shownIncomeRows, incomeView)}
@@ -1805,10 +1808,8 @@ function ProfitDistributionDesktop() {
         <div className="ph-verify" id="ph-verify">
           <ProfitVerificationBar
             ym={ym}
-            startDate={startDate}
-            endDate={endDate}
             buildingIds={scopeIds}
-            scopeReady={scopeReady}
+            ready={!loading}
             monthLabel={monthLabel}
             accrualMode={accrualMode}
             pnlOnly={pnlOnly}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
 const m=vi.hoisted(()=>({contractWrites:vi.fn(),relationError:null as unknown,contractError:null as unknown,parse:vi.fn(),toast:vi.fn()}));
@@ -43,4 +43,12 @@ it('after an unconfirmed insert, remount does not lock the dialog; re-importing 
  // Trang báo đúng mã hợp đồng của phòng (máy giả không phân biệt đọc một dòng nên chưa chứng minh được khách: «có thể»).
  await waitFor(()=>expect(document.body.textContent).toContain(contract));
  expect(m.contractWrites).toHaveBeenCalledOnce();
+});
+it('gỡ hộp trong 200 ms sau khi đóng thì không còn lượt xoá nào chạy',async()=>{
+ const view=await prepare();vi.useFakeTimers();
+ try{
+  fireEvent.click(screen.getByRole('button',{name:'Close'}));act(()=>{vi.advanceTimersByTime(100);});expect(vi.getTimerCount()).toBe(1);
+  // Radix hẹn thêm lượt 0 ms khi gỡ; cho chạy hết rồi mới đếm.
+  view.unmount();vi.advanceTimersByTime(1);expect(vi.getTimerCount()).toBe(0);
+ }finally{vi.useRealTimers();}
 });

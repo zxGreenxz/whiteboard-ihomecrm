@@ -30,6 +30,9 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["customer-contracts"], // chi tiết khách: danh sách HĐ (REC_FIX RT-HUB-3)
       // RT-HUB-11: báo cáo HĐ (sắp hết hạn, ký mới, thanh lý…) — ["reports",…].
       ["reports"],
+      // 23/12/2026: Bảng chính và Sale phòng: ký hay thanh lý là phòng đổi tình trạng ngay.
+      ["sale-room-inventory"],
+      ["room-reservations"],
     ],
     domain: "contracts",
   },
@@ -50,6 +53,7 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
     table: "contract_terminations",
     keys: [
       ["deposit-dashboard"],
+      ["sale-room-inventory"],
       // Key THẬT mà màn thanh lý dùng, thay cho ["contract-terminations"] chết
       // (23/09/2026 bỏ ["termination-refund-preview"] cùng hộp thoại Kiểm tra):
       ["contract-termination-info"], // useContractDetailData

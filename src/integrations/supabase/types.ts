@@ -11556,246 +11556,6 @@ export type Database = {
           },
         ]
       }
-      lucky_event_rounds: {
-        Row: {
-          amount: number
-          created_at: string
-          drawn_at: string | null
-          event_id: string
-          id: string
-          label: string
-          ordinal: number
-          status: string
-          winners_count: number
-        }
-        ComputedFields: never
-        Insert: {
-          amount?: number
-          created_at?: string
-          drawn_at?: string | null
-          event_id: string
-          id?: string
-          label?: string
-          ordinal: number
-          status?: string
-          winners_count?: number
-        }
-        Update: {
-          amount?: number
-          created_at?: string
-          drawn_at?: string | null
-          event_id?: string
-          id?: string
-          label?: string
-          ordinal?: number
-          status?: string
-          winners_count?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "lucky_event_rounds_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "lucky_events"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      lucky_event_teams: {
-        Row: {
-          checked_in_at: string | null
-          code: string
-          created_at: string
-          deals: number
-          event_id: string
-          id: string
-          in_wheel: boolean
-          name: string
-          payout_account: string | null
-          payout_bank: string | null
-          payout_holder: string | null
-          proof_name: string | null
-          proof_path: string | null
-          proof_uploaded_at: string | null
-          proofs: NonNullable<Json>
-          sale: string | null
-          top_prize_amount: number | null
-          top_rank: number | null
-        }
-        ComputedFields: never
-        Insert: {
-          checked_in_at?: string | null
-          code?: string
-          created_at?: string
-          deals?: number
-          event_id: string
-          id?: string
-          in_wheel?: boolean
-          name: string
-          payout_account?: string | null
-          payout_bank?: string | null
-          payout_holder?: string | null
-          proof_name?: string | null
-          proof_path?: string | null
-          proof_uploaded_at?: string | null
-          proofs?: NonNullable<Json>
-          sale?: string | null
-          top_prize_amount?: number | null
-          top_rank?: number | null
-        }
-        Update: {
-          checked_in_at?: string | null
-          code?: string
-          created_at?: string
-          deals?: number
-          event_id?: string
-          id?: string
-          in_wheel?: boolean
-          name?: string
-          payout_account?: string | null
-          payout_bank?: string | null
-          payout_holder?: string | null
-          proof_name?: string | null
-          proof_path?: string | null
-          proof_uploaded_at?: string | null
-          proofs?: NonNullable<Json>
-          sale?: string | null
-          top_prize_amount?: number | null
-          top_rank?: number | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "lucky_event_teams_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "lucky_events"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      lucky_events: {
-        Row: {
-          created_at: string
-          created_by: string
-          draw_at: string | null
-          drawn_at: string | null
-          game: string
-          id: string
-          organization_id: string
-          prize_amount: number
-          prize_label: string
-          race_seconds: number
-          slug: string
-          status: string
-          title: string
-          updated_at: string
-          winner_team_id: string | null
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          created_by?: string
-          draw_at?: string | null
-          drawn_at?: string | null
-          game?: string
-          id?: string
-          organization_id: string
-          prize_amount?: number
-          prize_label?: string
-          race_seconds?: number
-          slug: string
-          status?: string
-          title?: string
-          updated_at?: string
-          winner_team_id?: string | null
-        }
-        Update: {
-          created_at?: string
-          created_by?: string
-          draw_at?: string | null
-          drawn_at?: string | null
-          game?: string
-          id?: string
-          organization_id?: string
-          prize_amount?: number
-          prize_label?: string
-          race_seconds?: number
-          slug?: string
-          status?: string
-          title?: string
-          updated_at?: string
-          winner_team_id?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "lucky_events_organization_id_fkey"
-            columns: ["organization_id"]
-            isOneToOne: false
-            referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "lucky_events_winner_fk"
-            columns: ["winner_team_id"]
-            isOneToOne: false
-            referencedRelation: "lucky_event_teams"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      lucky_round_winners: {
-        Row: {
-          amount: number
-          created_at: string
-          event_id: string
-          id: string
-          position: number
-          round_id: string
-          team_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          amount?: number
-          created_at?: string
-          event_id: string
-          id?: string
-          position: number
-          round_id: string
-          team_id: string
-        }
-        Update: {
-          amount?: number
-          created_at?: string
-          event_id?: string
-          id?: string
-          position?: number
-          round_id?: string
-          team_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "lucky_round_winners_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "lucky_events"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "lucky_round_winners_round_id_fkey"
-            columns: ["round_id"]
-            isOneToOne: false
-            referencedRelation: "lucky_event_rounds"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "lucky_round_winners_team_id_fkey"
-            columns: ["team_id"]
-            isOneToOne: false
-            referencedRelation: "lucky_event_teams"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       manager_salary_config: {
         Row: {
           alias: string | null
@@ -27849,6 +27609,14 @@ export type Database = {
         Args: { p_voucher_id: string }
         Returns: boolean
       }
+      income_vouchers_splittable_v1: {
+        Args: { p_voucher_ids: string[] }
+        Returns: {
+          invoice_id: string
+          splittable: boolean
+          voucher_id: string
+        }[]
+      }
       intervene_commission_v1: {
         Args: {
           p_payload: Json
@@ -27909,6 +27677,21 @@ export type Database = {
           review_status: string
           revision: number
           room_id: string
+        }[]
+      }
+      invoice_amount_columns_v1: {
+        Args: { p_invoice_ids: string[] }
+        Returns: {
+          discount_amount: number
+          electric: number
+          invoice_id: string
+          non_revenue: number
+          other: number
+          previous_debt: number
+          rent: number
+          service: number
+          total_amount: number
+          water: number
         }[]
       }
       invoice_amount_parts_for_v1: {
@@ -29098,55 +28881,6 @@ export type Database = {
         Args: { p_events: Json; p_token: string }
         Returns: number
       }
-      lucky_admin_add_team_v1: {
-        Args: {
-          p_deals?: number
-          p_event: string
-          p_in_wheel?: boolean
-          p_name: string
-          p_sale?: string
-          p_top_prize?: number
-          p_top_rank?: number
-        }
-        Returns: Json
-      }
-      lucky_admin_assert_event_v1: {
-        Args: { p_event: string }
-        Returns: string
-      }
-      lucky_admin_delete_team_v1: { Args: { p_team: string }; Returns: Json }
-      lucky_admin_force_draw_v1: { Args: { p_event: string }; Returns: Json }
-      lucky_admin_get_v1: { Args: Record<PropertyKey, never>; Returns: Json }
-      lucky_admin_org_v1: { Args: Record<PropertyKey, never>; Returns: string }
-      lucky_admin_reset_draw_v1: { Args: { p_event: string }; Returns: Json }
-      lucky_admin_set_rounds_v1: {
-        Args: { p_event: string; p_rounds: Json }
-        Returns: Json
-      }
-      lucky_admin_update_team_v1: {
-        Args: { p: Json; p_team: string }
-        Returns: Json
-      }
-      lucky_admin_upsert_event_v1: { Args: { p: Json }; Returns: Json }
-      lucky_checkin_v1: { Args: { p_code: string }; Returns: Json }
-      lucky_draw_round_v1: {
-        Args: { p_event: string; p_ordinal: number }
-        Returns: Json
-      }
-      lucky_draw_v1: { Args: { p_event: string }; Returns: Json }
-      lucky_event_open_v1: { Args: { p_folder: string }; Returns: boolean }
-      lucky_event_payload_v1: {
-        Args: { p_event: string; p_viewer_team?: string }
-        Returns: Json
-      }
-      lucky_gen_code: { Args: Record<PropertyKey, never>; Returns: string }
-      lucky_gen_slug: { Args: Record<PropertyKey, never>; Returns: string }
-      lucky_is_event_admin_v1: { Args: { p_event: string }; Returns: boolean }
-      lucky_public_state_v1: {
-        Args: { p_code?: string; p_event?: string; p_slug?: string }
-        Returns: Json
-      }
-      lucky_save_payout_v1: { Args: { p: Json; p_code: string }; Returns: Json }
       manage_public_room_token_v1: {
         Args: {
           p_action: string
@@ -30326,6 +30060,16 @@ export type Database = {
         }
         Returns: Json
       }
+      profit_commission_checks_read_v1: {
+        Args: {
+          p_building_ids: string[]
+          p_contract_id?: string
+          p_month: string
+          p_organization_id: string
+          p_room_id?: string
+        }
+        Returns: Json
+      }
       profit_ledger_marker_preview_v1: {
         Args: {
           p_organization_id: string
@@ -30392,6 +30136,36 @@ export type Database = {
           p_organization_id: string
           p_period_month: string
           p_reason: string
+        }
+        Returns: Json
+      }
+      profit_report_invoices_v1: {
+        Args: {
+          p_invoice_ids?: string[]
+          p_month?: string
+          p_organization_id?: string
+        }
+        Returns: Json
+      }
+      profit_report_month_rows_v1: {
+        Args: {
+          p_approval?: string
+          p_building_ids?: string[]
+          p_business_result_only?: boolean
+          p_month: string
+          p_room_ids?: string[]
+          p_type?: string
+        }
+        Returns: Json
+      }
+      profit_report_verification_v1: {
+        Args: {
+          p_accrual?: boolean
+          p_building_ids?: string[]
+          p_internal_sources: string[]
+          p_month: string
+          p_pnl_only?: boolean
+          p_type?: string
         }
         Returns: Json
       }
@@ -33931,6 +33705,23 @@ export type Database = {
           p_ok: boolean
           p_oneshot_id: string
           p_result?: Json
+        }
+        Returns: Json
+      }
+      zalo_worker_heartbeat_v1: {
+        Args: {
+          p_heartbeat_at: string
+          p_instance_id: string
+          p_org_ids?: string[]
+        }
+        Returns: Json
+      }
+      zalo_worker_ingest_message_v1: {
+        Args: {
+          p_account_id: string
+          p_conversation: Json
+          p_message: Json
+          p_organization_id: string
         }
         Returns: Json
       }

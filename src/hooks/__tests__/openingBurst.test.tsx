@@ -53,11 +53,10 @@ vi.mock('@/contexts/OrganizationContext', () => ({
 }));
 
 import { useFaMonthlyPnl, readMonthlyPnlAccrual } from '@/hooks/useFinancialAnalysis';
-import { useFirstInvoiceDetails, useInvoiceRentPeriods } from '@/hooks/useInvoices';
+import { useFirstInvoiceDetails } from '@/hooks/useInvoices';
 import { useInvoiceTotalsByIds } from '@/hooks/useInvoiceTotalsByIds';
 import { useHiddenInReportTypes, useIncomeExpenseTypeCategories, useIncomeExpenseTypes } from '@/hooks/useIncomeExpenseTypes';
 import { useMySpendOrganizations } from '@/hooks/useSpendEngine';
-import { readScopedPermissions, useMyPermissions } from '@/hooks/useMyPermissions';
 import { useIsSuperAdmin } from '@/hooks/useIsAdmin';
 import { openingDirectory } from '@/lib/openingReads';
 
@@ -71,7 +70,7 @@ const touching = (what: string) => db.calls.filter((call) => call.includes(what)
 
 beforeEach(() => { db.calls = []; db.tables = {}; db.rpc = {}; db.userId = async () => 'u1'; openingDirectory.forget(); });
 
-describe('hoá đơn của báo cáo', () => {
+describe('đọc gọn hoá đơn theo danh sách', () => {
   const invoice = (id: string, extra: Record<string, unknown> = {}) => ({
     id, total_amount: 5_000_000, paid_amount: 2_000_000, remaining_amount: 3_000_000, kind: 'MONTHLY', billing_month: '2026-11',
     notes: null, issue_date: '2026-11-01',
@@ -79,17 +78,16 @@ describe('hoá đơn của báo cáo', () => {
     invoice_items: [{ type: 'RENT', description: 'Tiền phòng', from_date: '2026-11-10', to_date: '2026-11-30', amount: 5_000_000 }], ...extra,
   });
   const useAll = () => ({
-    totals: useInvoiceTotalsByIds(['i2', 'i1']), first: useFirstInvoiceDetails(['i1', 'i2']), rent: useInvoiceRentPeriods(['i1', 'i2', 'i1']),
+    totals: useInvoiceTotalsByIds(['i2', 'i1']), first: useFirstInvoiceDetails(['i1', 'i2', 'i1']),
   });
 
-  it('ba hook cùng danh sách ⇒ một lệnh, kết quả giống hệt khi từng hook đọc riêng', async () => {
+  it('hai hook cùng danh sách ⇒ một lệnh, kết quả giống hệt khi từng hook đọc riêng', async () => {
     db.tables.invoices = [invoice('i1'), invoice('i2', { total_amount: 7, invoice_items: [] })];
     const together = mount(useAll);
     await waitFor(() => expect(Object.values(together.result.current).every((q) => q.isSuccess)).toBe(true));
     expect(touching('invoices ')).toHaveLength(1);
 
-    for (const [name, hook] of [['totals', () => useInvoiceTotalsByIds(['i1', 'i2'])], ['first', () => useFirstInvoiceDetails(['i1', 'i2'])],
-      ['rent', () => useInvoiceRentPeriods(['i1', 'i2'])]] as const) {
+    for (const [name, hook] of [['totals', () => useInvoiceTotalsByIds(['i1', 'i2'])], ['first', () => useFirstInvoiceDetails(['i1', 'i2'])]] as const) {
       db.calls = [];
       const alone = mount<{ isSuccess: boolean; data: unknown }>(hook);
       await waitFor(() => expect(alone.result.current.isSuccess).toBe(true));
@@ -171,23 +169,6 @@ describe('danh mục loại thu chi', () => {
     await waitFor(() => expect(result.current.expense.data!.map((r) => r.id)).toEqual(['Điện', 'Nước', 'Rác']));
     expect(result.current.hidden.data!.map((r) => r.id)).toEqual(['Điện', 'Rác']);
     expect(touching('income_expense_types ')).toHaveLength(1);
-  });
-});
-
-describe('quyền của công ty đang chọn', () => {
-  it('phép đối chiếu dùng lại câu vừa hỏi; quyền bị đánh dấu cũ thì hỏi lại', async () => {
-    db.rpc.get_my_permissions_v2 = { contracts: { view: { org_wide: true } } };
-    const { result, client } = mount(() => useMyPermissions());
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(await readScopedPermissions(client, 'org-1', 15_000)).toEqual({ contracts: { view: { org_wide: true } } });
-    expect(touching('get_my_permissions')).toHaveLength(1);
-
-    db.rpc.get_my_permissions_v2 = { contracts: { view: { org_wide: false } } };
-    await client.invalidateQueries({ queryKey: ['my-permissions'], refetchType: 'none' });
-    expect(await readScopedPermissions(client, 'org-1', 15_000)).toEqual({ contracts: { view: { org_wide: false } } });
-    // Công ty khác không bao giờ nhận câu trả lời của công ty này.
-    db.rpc.get_my_permissions_v2 = { contracts: {} };
-    expect(await readScopedPermissions(client, 'org-2', 15_000)).toEqual({ contracts: {} });
   });
 });
 
