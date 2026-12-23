@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { reportBoundaryError } from "@/components/errors/boundaryReporter";
 import { classifyDbError, type ErrorCategory } from "@/lib/contracts/errors";
 import { notifyActionError } from "@/lib/asyncActionFeedback";
+import { importInBackground } from "@/lib/chunkReload";
 import { QueryCacheTheoTab } from "@/lib/realtime/queryCacheTheoTab";
 
 /**
@@ -120,7 +121,7 @@ export function xuLyLoiQuery(
         /* A broken toast sink must not reject the asynchronous feedback handler. */
       }
     };
-    void import("@/lib/queryFeedback")
+    void importInBackground(() => import("@/lib/queryFeedback"))
       .then(({ queryLabel }) => showToast(queryLabel(query.queryKey, query.meta?.label)))
       .catch(cause => {
         try {

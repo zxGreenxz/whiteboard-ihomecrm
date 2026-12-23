@@ -11,6 +11,7 @@ import { myPermissionsQuery } from '@/hooks/useMyPermissions';
 import { supabase } from '@/integrations/supabase/client';
 import { AUTH_USER_QUERY_KEY } from '@/lib/authQueryCache';
 import { landlordPortalSlugFromHost } from '@/lib/landlordPortalHost';
+import { preloadPhonePages } from '@/lib/lazyWithRetry';
 import { openingDirectory, openingProfile } from '@/lib/openingReads';
 import { LandlordPortalPage } from './lazyPages';
 import { queryClient } from './providers/QueryProvider';
@@ -52,9 +53,11 @@ export function pagePreloads(node: ReactNode): Preload[] {
   });
 }
 
-export function preloadPageAt(pathname: string, routes: ReactNode = appRoutes): void {
+/** Tải mã của màn ở đường dẫn này, cả bản điện thoại riêng của nó. Bảng «đường dẫn → mã» chính là cây route. */
+export async function preloadPageAt(pathname: string, routes: ReactNode = appRoutes): Promise<void> {
   const route = matchRoutes(createRoutesFromElements(routes), pathname)?.at(-1)?.route;
-  for (const preload of pagePreloads(route?.element)) preload().catch(ignore);
+  await Promise.all(pagePreloads(route?.element).map((preload) => preload()));
+  await preloadPhonePages();
 }
 
 export function startOpening({ hostname, pathname }: Pick<Location, 'hostname' | 'pathname'> = window.location): void {
@@ -62,5 +65,5 @@ export function startOpening({ hostname, pathname }: Pick<Location, 'hostname' |
   // cần gửi lệnh (đo 23/12/2026). Đẩy phần tải sang setTimeout cũng chậm hơn: nó xếp sau lượt vẽ đầu của React.
   startOpeningReads().catch(ignore);
   if (landlordPortalSlugFromHost(hostname)) LandlordPortalPage.preload().catch(ignore);
-  else preloadPageAt(pathname);
+  else preloadPageAt(pathname).catch(ignore);
 }

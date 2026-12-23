@@ -18,7 +18,6 @@ import { RoomTurnoverPanel } from '@/components/rooms/RoomTurnoverPanel';
 import { LockRoomModal, type SaleLockAction } from '@/pages/phong-trong/LockRoomModal';
 import { QuickDepositModal } from '@/pages/phong-trong/QuickDepositModal';
 import type { Room } from '@/pages/phong-trong/sampleData';
-import '@/pages/phong-trong/phongTrong.css';
 import SaleImageManager from './SaleImageManager';
 import RoomSaleAlbums from './RoomSaleAlbums';
 import { SaleRoomNoticeDialog } from './SaleRoomNoticeDialog';

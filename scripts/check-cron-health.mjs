@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { readPat, readProjectRef } from './capture-production-catalog.mjs';
 
 /** Thiếu hoặc bị tắt thì cảnh báo và nhắc việc ngừng tới mà không việc nào khác báo. */
-export const VIEC_BAT_BUOC = ['lifecycle-reminders-15m', 'zalo-canh-gac-5m'];
+export const VIEC_BAT_BUOC = ['lifecycle-reminders-15m', 'zalo-canh-gac-5m', 'canh-gac-may-ngoai-1h'];
 /** Dọn hàng đợi 15 phút một lần; quá bốn lượt là đứng. */
 export const PHUT_TOI_DA = 60;
 
