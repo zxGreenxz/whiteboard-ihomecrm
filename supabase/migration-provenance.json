@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-23T01:27:27.227Z",
+  "generatedAt": "2026-12-23T01:30:51.935Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1086,
-    "unknown": 85,
-    "catalog-proven": 217,
+    "ledger-applied": 1087,
+    "unknown": 91,
+    "catalog-proven": 210,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -6985,14 +6985,14 @@
       "name": "lucky_draw_events",
       "scheme": "timestamp14",
       "sha256": "585786ed2d778a5a3e31ffecbbc7e0084202735052deef1a062727a7ed890386",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:table:public.lucky_events",
-        "catalog:table:public.lucky_event_teams",
-        "catalog:function:public.lucky_gen_code",
-        "catalog:function:public.lucky_set_team_code",
-        "catalog:index:public.lucky_event_teams_code_key",
-        "catalog:trigger:public.lucky_event_teams.trg_lucky_set_team_code"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:public.lucky_events",
+        "table:public.lucky_event_teams",
+        "function:public.lucky_gen_code",
+        "function:public.lucky_set_team_code",
+        "function:public.lucky_admin_org_v1"
       ]
     },
     {
@@ -7001,9 +7001,10 @@
       "name": "lucky_checkin_deadline",
       "scheme": "timestamp14",
       "sha256": "3ebdc9a31ec46a5061496b150661bf6d46d25efefafab2696876b3dbc47c82e7",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_checkin_v1"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_checkin_v1"
       ]
     },
     {
@@ -7027,11 +7028,14 @@
       "name": "lucky_payout_and_proof",
       "scheme": "timestamp14",
       "sha256": "e035c8ec0c9c16d5602a2ccc320b49bcdb426e843439d7da45c85c70b7aea123",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_event_payload_v1",
-        "catalog:function:public.lucky_save_payout_v1",
-        "catalog:policy:storage.objects.lucky proofs upload"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_save_payout_v1",
+        "function:public.lucky_admin_get_v1",
+        "policy:storage.objects.lucky proofs upload",
+        "policy:storage.objects.lucky proofs read by staff"
       ]
     },
     {
@@ -7055,10 +7059,11 @@
       "name": "lucky_proof_upload_policy_fix",
       "scheme": "timestamp14",
       "sha256": "851b7c974ea4957237fc32a0f04c1163e5ca29711f7e11549a674f24bfe15a67",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_event_open_v1",
-        "catalog:policy:storage.objects.lucky proofs upload"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_event_open_v1",
+        "policy:storage.objects.lucky proofs upload"
       ]
     },
     {
@@ -7079,10 +7084,12 @@
       "name": "lucky_multiple_proofs",
       "scheme": "timestamp14",
       "sha256": "cf56441451be11bcec8e574987d4a432058305eddfc2c33e740d2619303bd9da",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_event_payload_v1",
-        "catalog:function:public.lucky_save_payout_v1"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_save_payout_v1",
+        "function:public.lucky_admin_get_v1"
       ]
     },
     {
@@ -7103,12 +7110,14 @@
       "name": "lucky_event_slug",
       "scheme": "timestamp14",
       "sha256": "00c7c70b458cd918bf6192941d77c53794e87c18eb81feda149512874105d166",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_gen_slug",
-        "catalog:function:public.lucky_set_event_slug",
-        "catalog:index:public.lucky_events_slug_key",
-        "catalog:trigger:public.lucky_events.trg_lucky_set_event_slug"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_gen_slug",
+        "function:public.lucky_set_event_slug",
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_public_state_v1",
+        "function:public.lucky_admin_upsert_event_v1"
       ]
     },
     {
@@ -7129,9 +7138,10 @@
       "name": "lucky_draw_manual_mode",
       "scheme": "timestamp14",
       "sha256": "d1f3824ad34d4b24374166fa0cc7df324ba24909b8e3f1f2f45ee76fa8767950",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_draw_v1"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_draw_v1"
       ]
     },
     {
@@ -16007,10 +16017,9 @@
       "name": "xoa_du_lieu_quay_so",
       "scheme": "timestamp14",
       "sha256": "cdd7b44ce3adf1a38342e019c2ef2af3a8ecff2aed922932a75478aee06a739d",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "(file không CREATE object nào — chỉ ALTER/DML)"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T01:30:28.454Z|bien-nhan-backup"
       ]
     },
     {
