@@ -230,6 +230,8 @@ export default function InspectionRunner({
         location,
         sessionId: sess.session_id,
         conditionNote: hasIssue && issueNote.trim() ? issueNote.trim() : "OK",
+        buildingId,
+        sessionDate: sess.session_date,
       });
       if (finishJob.current !== job) return;
       if (res.status === "passed" || res.status === "quick_done") {

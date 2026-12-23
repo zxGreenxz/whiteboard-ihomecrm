@@ -22,7 +22,7 @@ export default function SupervisorDay({
 }) {
   const [params] = useSearchParams();
   const { data: user } = useAuth();
-  const { selectedOrganizationId: org } = useOrganization();
+  const { selectedOrganizationId: org, isLoading: orgLoading } = useOrganization();
   const team = useStaffDayTeam(undefined, !!org && !archive, true);
   const today = vnDateOf();
   const date = selectedWorkDate(params.get("ngay"), today);
@@ -48,6 +48,8 @@ export default function SupervisorDay({
     current &&
     (member.day.status === "leave_approved" ||
       member.day.status === "pending_leave");
+  // Công ty nằm trong key của DayBoard: mở bảng lúc chưa biết công ty thì lát sau cả bảng dựng lại, menu vừa mở đóng theo.
+  if (!org && orgLoading && !archive) return <p className="p-4 text-sm" role="status">Đang mở công việc…</p>;
   return (
     <div hidden={archive} className="min-h-dvh bg-slate-50">
       <div className="mx-auto max-w-[1080px] px-3 pb-20 pt-3 sm:px-4 sm:pt-5">
