@@ -44,7 +44,9 @@ const { OrganizationProvider } = await import('@/contexts/OrganizationContext');
 const { RequirePermission } = await import('@/components/auth/RequirePermission');
 const { queryClient } = await import('@/app/providers/QueryProvider');
 const { openingDirectory, openingProfile } = await import('@/lib/openingReads');
-const { lazyWithRetry } = await import('@/lib/lazyWithRetry');
+const { lazyPhonePage, lazyWithRetry } = await import('@/lib/lazyWithRetry');
+const { CODE_ONLY } = await import('@/lib/prefetchIntent');
+const { navigationGroups } = await import('@/components/layout/Sidebar');
 const { appRoutes } = await import('@/app/routes');
 const { pagePreloads, preloadPageAt, startOpeningReads } = await import('../opening');
 
@@ -125,9 +127,31 @@ describe('tải trước mã của màn đang mở', () => {
   it('chọn đúng màn theo đường dẫn, không tải màn khác', async () => {
     const list = vi.fn(); const detail = vi.fn(); const List = page(list); const Detail = page(detail);
     const routes = <><Route path="/invoices" element={<List />} /><Route path="/invoices/:id" element={<Detail />} /></>;
-    preloadPageAt('/invoices/123', routes);
-    await waitFor(() => expect(detail).toHaveBeenCalledTimes(1));
+    await preloadPageAt('/invoices/123', routes);
+    expect(detail).toHaveBeenCalledTimes(1);
     expect(list).not.toHaveBeenCalled();
+  });
+
+  it('màn có bản điện thoại riêng: đợi cả bản đó, hỏng thì báo hỏng và lần sau tải lại đúng phần hỏng', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    const desktop = vi.fn();
+    const phone = vi.fn().mockRejectedValueOnce(new Error('mất mạng')).mockRejectedValueOnce(new Error('mất mạng')).mockResolvedValue({ default: () => <p>bản điện thoại</p> });
+    const Page = lazyWithRetry(async () => { desktop(); lazyPhonePage(phone); return { default: () => <p>trang</p> }; });
+    const routes = <Route path="/sale-phong" element={<Page />} />;
+    await expect(preloadPageAt('/sale-phong', routes)).rejects.toThrow('mất mạng');
+    await preloadPageAt('/sale-phong', routes);
+    expect(phone).toHaveBeenCalledTimes(3);
+    expect(desktop).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('màn được tải sẵn từ menu: có trong menu trái và dò ra mã trong cây route', () => {
+    const menu = JSON.stringify(navigationGroups);
+    const coMa = createRoutesFromElements(appRoutes).filter((route) => pagePreloads(route.element).length > 0).map((route) => route.path);
+    for (const href of CODE_ONLY) {
+      expect(menu).toContain(`"href":"${href}"`);
+      expect(coMa).toContain(href);
+    }
   });
 
   it('mọi route có màn (không phải chuyển hướng) đều tải trước được, trừ ba màn nằm sẵn trong gói đầu', () => {

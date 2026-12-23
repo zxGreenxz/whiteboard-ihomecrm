@@ -19,6 +19,7 @@
 //      xong: không thêm byte nào vào gói entry.
 import type { QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { importInBackground } from './chunkReload';
 import { financialPending, formatPendingTime, isAttemptRunning, pendingHasSettled, PENDING_SETTLE_MS, type FinancialPendingRecord, type FinancialPendingScope, type FinancialPendingStore } from './financialPending';
 import { reconcilePendingOnly, type PendingReadOnlyOutcome, type PendingSweepHandler } from './financialWorkflow';
 import { pendingOperationName } from './pendingValve';
@@ -41,7 +42,7 @@ export interface PendingSweepSource {
  * (`npm run build` rồi `node scripts/generate-bundle-inventory.mjs`).
  */
 export const PENDING_SWEEP_SOURCES: readonly PendingSweepSource[] = [
-  { namespaces: ['voucher-unapprove', 'voucher-restore', 'voucher-verify'], load: async () => (await import('@/hooks/income-expenses/statusMutations')).VOUCHER_PENDING_SWEEP },
+  { namespaces: ['voucher-unapprove', 'voucher-restore', 'voucher-verify'], load: async () => (await importInBackground(() => import('@/hooks/income-expenses/statusMutations'))).VOUCHER_PENDING_SWEEP },
 ];
 
 /**

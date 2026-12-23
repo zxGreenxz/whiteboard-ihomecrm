@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isReloadPending, loadInBackground, recoverFromPreloadError } from '../chunkReload';
-import { lazyPhonePage, lazyWithRetry } from '../lazyWithRetry';
+import { lazyPhonePage, lazyWithRetry, preloadPhonePages } from '../lazyWithRetry';
 
 const Page = () => <p>Nội dung trang</p>;
 const show = (Lazy: ReturnType<typeof lazyWithRetry>) => render(<Suspense fallback={<p>đang chờ</p>}><Lazy /></Suspense>);
@@ -74,6 +74,15 @@ describe('lazyPhonePage', () => {
     const factory = vi.fn(async () => ({ default: Page }));
     lazyPhonePage(factory);
     expect(factory).toHaveBeenCalledTimes(times);
+  });
+
+  it('bản điện thoại đã tải thì không tải lại', async () => {
+    screenIs(true);
+    const factory = vi.fn(async () => ({ default: Page }));
+    lazyPhonePage(factory);
+    await preloadPhonePages();
+    await preloadPhonePages();
+    expect(factory).toHaveBeenCalledTimes(1);
   });
 
   it('mảnh điện thoại hỏng lúc trang cha được tải sẵn ở nền: không hẹn tải lại trang; mở thật thì tải lại từ đầu', async () => {
