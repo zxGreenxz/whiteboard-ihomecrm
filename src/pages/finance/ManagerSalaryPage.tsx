@@ -82,7 +82,7 @@ function MobileSalaryEmpty() {
 
 export default function ManagerSalaryPage() {
   const permissionQuery = useMyPermissions();
-  const { data: perms, isLoading: permsLoading } = permissionQuery;
+  const { data: perms } = permissionQuery;
   const phone = usePhoneViewport();
 
   // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_is_admin_v1: admin trang lương)
@@ -269,7 +269,9 @@ export default function ManagerSalaryPage() {
 
   // ===== Render =====
   const sources = [...(needStaffMonth ? [displayMonthQuery] : []), permissionQuery, ...(isAdmin ? [] : [managerConfigQuery]), engineQuery, ...(salaryReady ? [salaryQuery] : []), rulesQuery, ...(isAdmin ? [...(phone ? [accountsQuery] : []), ...(managers.length ? [pendingPayoutQuery] : [])] : [])];
-  const waiting = sources.some(query => query.isLoading);
+  // isPending, không phải isLoading: rớt mạng giữa chừng thì nguồn chưa có số nằm chờ mạng mà isLoading vẫn là false, và
+  // danh sách phiếu chờ rỗng lúc đó sẽ mở nút trả lương cho người đã có phiếu.
+  const waiting = sources.some(query => query.isPending);
   if (sources.some(query => query.isError) || (waiting && !phone)) return <MainLayout title="Bảng lương"><QueryRegion label="bảng lương và sổ quỹ chi lương" queries={sources} skeleton="table" rows={6}><p>Chưa tải đủ dữ liệu tính lương. Tải lại để tiếp tục.</p></QueryRegion></MainLayout>;
   const retryWaiting = () => refetchStartedSources(sources);
   // PHONE: gộp TOÀN BỘ nhánh mobile — KHÔNG dùng MainLayout desktop lúc chờ (chỉ lúc
@@ -279,17 +281,18 @@ export default function ManagerSalaryPage() {
   // shell mobile khi quyền về. Nay chưa biết quyền, hoặc là nhân viên còn đợi số, thì giữ
   // nguyên khung chờ lúc mở màn; biết là quản trị thì hiện ngay màn điện thoại rồi lấp số.
   if (phone) {
-    if (permsLoading || (waiting && !isAdmin)) return <PageSkeleton label="bảng lương" onRetry={retryWaiting} />;
+    if (waiting && !isAdmin) return <PageSkeleton label="bảng lương" onRetry={retryWaiting} />;
     if (isAdmin) {
       // Nhãn tháng suy TRỰC TIẾP từ periodMonth (React Query còn giữ data tháng
       // cũ 1 nhịp khi đổi tháng → tránh loading hiện sai tháng). SalaryAdminMobile
       // tự lo lúc chờ trong shell tối. `loading` gồm MỌI nguồn, kể cả phiếu chi lương chờ
-      // duyệt: chưa biết ai đang có phiếu chờ thì chưa mở nút trả lương.
+      // duyệt: chưa biết ai đang có phiếu chờ thì chưa mở nút trả lương. Hộp trả lương đang mở nằm
+      // ngoài `loading`, nên `refreshing` cũng phải khoá nút của nó trong lúc đó.
       const [pyNum, pmNum] = periodMonth.split("-").map((x) => parseInt(x, 10));
       const mobilePeriod = { label: `Tháng ${pmNum}`, year: pyNum };
       return (
         <SalaryAdminMobile
-          managers={managers} period={mobilePeriod} loading={waiting} locked={monthLocked} accounts={accounts} pending={pendingPayouts} refreshing={salaryQuery.isFetching}
+          managers={managers} period={mobilePeriod} loading={waiting} locked={monthLocked} accounts={accounts} pending={pendingPayouts} refreshing={waiting || salaryQuery.isFetching}
           canLock={canLock} canPay={canPay} canManageSalary={canManageSalary}
           onSaveAdjustment={onSaveAdjustment} onRemoveAdjustment={onRemoveAdjustment}
           onPayout={onPayout} onBulkPayout={onBulkPayout}

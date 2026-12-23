@@ -1,21 +1,14 @@
 // Cửa hiển thị của các màn chủ xem theo từng quản lý. Hàng rào thật nằm ở các hàm SQL
 // `staff_day_*`: chúng tự kiểm vai Chủ công ty/super admin và trả 42501 cho người khác.
 import { Navigate } from "react-router-dom";
-import { LoadingState, SkeletonBar } from "@/components/loading/LoadingState";
+import { PageSkeleton } from "@/components/loading/PageSkeleton";
 import { Button } from "@/components/ui/button";
 import { useStaffViewer } from "@/hooks/staff-day/useStaffViewer";
 
 export function StaffDayViewerRoute({ children }: { children: React.ReactNode }) {
   const viewer = useStaffViewer();
 
-  if (viewer.isLoading) {
-    return (
-      <div className="space-y-3 p-6">
-        <div className="ld-appear" aria-hidden="true"><SkeletonBar className="h-8 w-1/3" /></div>
-        <LoadingState label="quyền xem" variant="detail" rows={6} onRetry={() => { void viewer.refetch(); }} />
-      </div>
-    );
-  }
+  if (viewer.isLoading) return <PageSkeleton label="quyền xem" onRetry={() => { void viewer.refetch(); }} />;
 
   if (viewer.isError) {
     return (

@@ -1,7 +1,7 @@
 import { Navigate } from 'react-router-dom';
 import { usePersonalFinancePermissions, type PersonalFinancePermissions } from '@/hooks/personal-finance/usePersonalFinancePermissions';
 import type { ActionKey } from '@/lib/permissions';
-import { Skeleton } from '@/components/ui/skeleton';
+import { PageSkeleton } from '@/components/loading/PageSkeleton';
 import { Button } from '@/components/ui/button';
 
 // App "Ví cá nhân" mở thẳng trang ví ⇒ tải chunk trang song song lúc còn chờ RPC kiểm quyền. Đặt ở chunk
@@ -22,7 +22,7 @@ export function RequirePersonalFinancePermission({ children, action = 'view', fa
       <Button type="button" variant="outline" onClick={() => void permission.refetch()}>Thử lại</Button>
     </div>;
   }
-  if (permission.isPending) return <div className="p-6 space-y-3"><Skeleton className="h-8 w-1/3" /><Skeleton className="h-32 w-full" /></div>;
+  if (permission.isPending) return <PageSkeleton label="quyền" onRetry={() => void permission.refetch()} />;
   if (!permission.data?.[action as keyof PersonalFinancePermissions]) return <Navigate to={fallbackPath} replace />;
   return <>{children}</>;
 }

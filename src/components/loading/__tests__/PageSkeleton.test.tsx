@@ -20,6 +20,10 @@ let now = 10_000;
 beforeEach(() => { now += 60_000; vi.spyOn(performance, 'now').mockImplementation(() => now); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+/** [tên tệp, mã] của mọi tệp giao diện trong một thư mục, bỏ test. */
+const codeIn = (dir: string) => readdirSync(join(src, dir), { recursive: true, encoding: 'utf8' })
+  .filter((file) => /\.tsx$/.test(file) && !/__tests__|\.test\./.test(file))
+  .map((file) => [file, readFileSync(join(src, dir, file), 'utf8')] as const);
 const frame = () => document.querySelector<HTMLElement>('.ld-page');
 const waited = () => frame()!.style.getPropertyValue('--ld-waited');
 const shape = () => frame()!.querySelector('.ld-appear')!.outerHTML;
@@ -90,11 +94,19 @@ describe('Bản điện thoại của một trang', () => {
   });
 
   it('không trang nào bọc thêm một lớp chờ trắng quanh bản điện thoại', () => {
-    const pages = readdirSync(join(src, 'pages'), { recursive: true, encoding: 'utf8' })
-      .filter((file) => /\.tsx$/.test(file) && !/__tests__|\.test\./.test(file))
-      .map((file) => [file, readFileSync(join(src, 'pages', file), 'utf8')] as const)
-      .filter(([, code]) => code.includes('usePhoneViewport'));
+    const pages = codeIn('pages').filter(([, code]) => code.includes('usePhoneViewport'));
     expect(pages.length).toBeGreaterThan(15);
-    expect(pages.filter(([, code]) => /<Suspense fallback=\{null\}>\s*(\{isPhone \? )?<\w*(Mobile\w*|HomeLauncher)\b/.test(code)).map(([file]) => file)).toEqual([]);
+    // Trang công khai (link chia sẻ, cổng chủ nhà) không qua cửa công ty và quyền nên tự có cách chờ riêng.
+    const routes = codeIn('app/routes').filter(([file]) => !['publicRoutes.tsx', 'index.tsx'].includes(file));
+    expect(routes.length).toBeGreaterThan(5);
+    const blank = /<Suspense fallback=\{null\}>\s*(\{isPhone \? )?<\w*(Mobile\w*|HomeLauncher|Page)\b/;
+    expect([...pages, ...routes].filter(([, code]) => blank.test(code)).map(([file]) => file)).toEqual([]);
+  });
+
+  it('cửa quyền nào cũng dùng chung khung chờ của lúc mở màn', () => {
+    // PublicRoute là cửa của trang đăng nhập, không nằm trong chuỗi mở một màn.
+    const gates = codeIn('components/auth').filter(([file, code]) => /<Navigate\b/.test(code) && file !== 'PublicRoute.tsx');
+    expect(gates.map(([file]) => file)).toEqual(expect.arrayContaining(['ProtectedRoute.tsx', 'RequirePermission.tsx', 'RequireSuperAdmin.tsx']));
+    expect(gates.filter(([, code]) => /<(Skeleton|SkeletonBar|LoadingState)\b/.test(code) || !code.includes('<PageSkeleton ')).map(([file]) => file)).toEqual([]);
   });
 });
