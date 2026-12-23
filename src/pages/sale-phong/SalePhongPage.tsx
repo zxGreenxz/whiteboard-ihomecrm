@@ -12,6 +12,7 @@ import { lazyPhonePage, lazyWithRetry } from "@/lib/lazyWithRetry";
 const AnalyticsTab = lazyWithRetry(() => import("@/components/sale-phong/AnalyticsTab"));
 import SaleRoomWorkspace from "@/components/sale-phong/SaleRoomWorkspace";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { usePhongTrongStyles } from "@/pages/phong-trong/usePhongTrongStyles";
 import { canUse } from "@/lib/permissionPages";
 
 type TabKey = "rooms" | "tokens" | "settings" | "images" | "pass" | "floorplan" | "analytics";
@@ -23,6 +24,8 @@ const SalePhongMobilePage = lazyPhonePage(() => import("./SalePhongMobilePage"))
  * điện thoại → SalePhongMobilePage (shell .cm-*), còn lại → bản desktop dưới đây.
  */
 export default function SalePhongPage() {
+  // Bảng cập nhật phòng và hộp cọc/lock dùng kiểu dáng của trang Phòng trống. Gắn ở gốc trang để đổi tab không đổi phông.
+  usePhongTrongStyles();
   const isPhone = usePhoneViewport();
   if (isPhone) {
     return (

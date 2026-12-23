@@ -37,6 +37,7 @@ import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { useUnreadNotificationsCount } from "@/hooks/useNotifications";
 import { useMarkNotificationsRead } from "@/hooks/useMarkNotificationsRead";
 import { usePendingSweepOnOpen } from "@/hooks/usePendingSweepOnOpen";
+import { importInBackground } from "@/lib/chunkReload";
 import { NOTIFICATION_FALLBACK_URL, resolveNotificationUrl } from "@/lib/notificationRoutes";
 import { capNhatSoTrenIcon, dongMoiThongBaoHopThu } from "@/lib/push/osNotifications";
 import { docThamSoMoApp, docTinServiceWorker } from "@/lib/push/swMessages";
@@ -62,7 +63,7 @@ async function doiChieuDangKyPush(
   doiMoi?: { endpoint: string | null; oldEndpoint: string | null },
 ): Promise<void> {
   try {
-    const push = await import("@/lib/push");
+    const push = await importInBackground(() => import("@/lib/push"));
     if (doiMoi && doiMoi.endpoint === null) await push.recoverPushAfterBrowserChange(doiMoi.oldEndpoint, organizationId);
     else await push.ensurePushSubscription(organizationId);
   } catch (error) {

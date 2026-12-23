@@ -158,6 +158,13 @@ describe('tải sẵn mã ở nền hỏng', () => {
     expect(recoverFromPreloadError(staleChunk)).toBe(true);
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
   });
+
+  it('việc nền cần kết quả thì nhận được mã, hoặc nhận đúng lỗi để tự xử lý', async () => {
+    const { importInBackground, recoverFromPreloadError } = await import('../chunkReload');
+    const staleChunk = new Error(REAL_FETCH_ERR);
+    await expect(importInBackground(async () => ({ ten: 'push' }))).resolves.toEqual({ ten: 'push' });
+    await expect(importInBackground(async () => { expect(recoverFromPreloadError(staleChunk)).toBe(false); throw staleChunk; })).rejects.toBe(staleChunk);
+  });
 });
 
 describe('kiểu dáng rớt lúc tải sẵn ở nền', () => {

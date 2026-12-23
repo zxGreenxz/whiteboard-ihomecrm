@@ -411,8 +411,8 @@ const Sidebar = ({
       );
     }
 
-    // Nạp nền theo ý định: rê chuột/focus vào mục → ấm cache trước khi bấm
-    // (chỉ 4 trang list nặng được map trong prefetchOnIntent; href khác no-op).
+    // Nạp nền theo ý định: rê chuột/focus vào mục → có sẵn màn trước khi bấm
+    // (màn nào và nạp gì: xem prefetchOnIntent; href khác no-op).
     return (
       <Link
         key={item.href}

@@ -1,13 +1,13 @@
 import { hasPrecontractDeposit } from './depositHold';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import "./phongTrong.css";
 import { Icon } from "./icons";
 import { FilterBar, FloorPlan, ListView, OverviewView, PRICE_BANDS } from "./PhongTrongParts";
 import { DetailSheet, Toast } from "./PhongTrongSheet";
 import { type Building, type Room } from "./sampleData";
 import { PublicRoomLinkError } from "./supabaseData";
 import { usePhongTrong } from "./usePhongTrong";
+import { usePhongTrongStyles } from "./usePhongTrongStyles";
 import { QuickDepositModal } from "./QuickDepositModal";
 import { LockRoomModal, type SaleLockAction } from "./LockRoomModal";
 import { useSession } from "@/hooks/useAuth";
@@ -45,6 +45,7 @@ export interface PhongTrongPageProps {
 }
 
 export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
+  usePhongTrongStyles();
   const { token: tokenParam } = useParams<{ token: string }>();
   const token = props.token ?? tokenParam;
   const isEmbedded = !!props.embedded;
