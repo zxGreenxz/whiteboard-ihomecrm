@@ -1170,7 +1170,7 @@
         "function:public.lucky_checkin_v1"
       ],
       "ketLuan": "da-go-khoi-production-23-12",
-      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. Index và trigger mất theo bảng. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. KHÔNG replay file này để \"trả\" đối tượng về.",
       "bangChung": [
         {
           "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:38",
@@ -1193,7 +1193,7 @@
         "policy:storage.objects.lucky proofs read by staff"
       ],
       "ketLuan": "da-go-khoi-production-23-12",
-      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. Index và trigger mất theo bảng. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. Bucket lucky-proofs do file này tạo và 43 tệp trong đó xoá qua Storage API cùng ngày, không phải bởi migration. KHÔNG replay file này để \"trả\" đối tượng về.",
       "bangChung": [
         {
           "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:42",
@@ -1229,7 +1229,7 @@
         "policy:storage.objects.lucky proofs upload"
       ],
       "ketLuan": "da-go-khoi-production-23-12",
-      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. Index và trigger mất theo bảng. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. KHÔNG replay file này để \"trả\" đối tượng về.",
       "bangChung": [
         {
           "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:41",
@@ -1254,7 +1254,7 @@
         "function:public.lucky_admin_get_v1"
       ],
       "ketLuan": "da-go-khoi-production-23-12",
-      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. Index và trigger mất theo bảng. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. KHÔNG replay file này để \"trả\" đối tượng về.",
       "bangChung": [
         {
           "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:42",
@@ -1320,7 +1320,7 @@
         "function:public.lucky_draw_v1"
       ],
       "ketLuan": "da-go-khoi-production-23-12",
-      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. Index và trigger mất theo bảng. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. KHÔNG replay file này để \"trả\" đối tượng về.",
       "bangChung": [
         {
           "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:40",
