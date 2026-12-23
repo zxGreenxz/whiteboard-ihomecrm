@@ -38,7 +38,7 @@ import {
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
 import { RequirePermission } from "../../components/auth/RequirePermission";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
-import { Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 const WorkBookPage = lazyWithRetry(() => import("../../pages/my-day/WorkBookPage"));
 const WorkAIPage = lazyWithRetry(() => import("../../pages/my-day/WorkAIPage"));
@@ -50,11 +50,11 @@ export const financeWorkRoutes = (
     {/* === TÀI CHÍNH === */}
     <Route path="/bien-dong-so-du" element={<ProtectedRoute><RequireSuperAdmin><BankEventsPage /></RequireSuperAdmin></ProtectedRoute>} />
     <Route path="/meter-readings" element={<ProtectedRoute><RequirePermission module="meter_readings"><MeterReadingsPage /></RequirePermission></ProtectedRoute>} />
-    <Route path="/thu-tien" element={<ProtectedRoute><RequirePermission module="thu_tien"><Suspense fallback={null}><ThuTien /></Suspense></RequirePermission></ProtectedRoute>} />
+    <Route path="/thu-tien" element={<ProtectedRoute><RequirePermission module="thu_tien"><ThuTien /></RequirePermission></ProtectedRoute>} />
     {/* Gate `thu_tien.collect` (không phải `view`) — giữ NGUYÊN tầm với cũ:
         trước đây panel này chỉ mở được qua nút Plug vốn đã ẩn với người
         không có quyền thu. Dùng `view` sẽ mở rộng ai thấy được số liệu chi. */}
-    <Route path="/thanh-toan" element={<ProtectedRoute><RequirePermission module="thu_tien" action="collect"><Suspense fallback={null}><ThanhToan /></Suspense></RequirePermission></ProtectedRoute>} />
+    <Route path="/thanh-toan" element={<ProtectedRoute><RequirePermission module="thu_tien" action="collect"><ThanhToan /></RequirePermission></ProtectedRoute>} />
     <Route path="/invoices" element={<ProtectedRoute><RequirePermission module="invoices"><InvoicesPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/invoices/print/:id" element={<ProtectedRoute><RequirePermission module="invoices" action="print"><InvoicePrintPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/invoices/:id" element={<ProtectedRoute><RequirePermission module="invoices"><InvoiceDetailPage /></RequirePermission></ProtectedRoute>} />

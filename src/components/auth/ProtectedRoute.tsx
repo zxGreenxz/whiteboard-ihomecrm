@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
-import { LoadingState } from '@/components/loading/LoadingState';
+import { PageSkeleton } from '@/components/loading/PageSkeleton';
 import { isAuthBootstrapTimeoutError } from '@/lib/authBootstrap';
 import { safeAuthRedirect } from '@/lib/authRedirect';
 
@@ -26,11 +26,9 @@ const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
     // 02/10/2026); câu đó chỉ còn cho trình đọc màn hình. Hết hạn chờ thì useAuth
     // trả lỗi và màn "Chưa thể kiểm tra phiên đăng nhập" bên dưới hiện ra.
     return (
-      <div className="min-h-screen p-6">
-        {/* Không có nút Thử lại lúc 8 s: bấm sẽ huỷ lượt getSession đang chạy và đếm lại hạn chờ;
-            quá hạn thì màn "Chưa thể kiểm tra phiên" bên dưới đã có nút riêng (review PR #116). */}
-        <LoadingState label="phiên đăng nhập" variant="detail" rows={6} className="mx-auto w-full max-w-4xl" />
-      </div>
+      // Không có nút Thử lại lúc 8 s: bấm sẽ huỷ lượt getSession đang chạy và đếm lại hạn chờ;
+      // quá hạn thì màn "Chưa thể kiểm tra phiên" bên dưới đã có nút riêng (review PR #116).
+      <PageSkeleton label="phiên đăng nhập" />
     );
   }
 

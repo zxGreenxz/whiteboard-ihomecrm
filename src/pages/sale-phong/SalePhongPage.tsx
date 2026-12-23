@@ -25,11 +25,7 @@ const SalePhongMobilePage = lazyPhonePage(() => import("./SalePhongMobilePage"))
 export default function SalePhongPage() {
   const isPhone = usePhoneViewport();
   if (isPhone) {
-    return (
-      <Suspense fallback={null}>
-        <SalePhongMobilePage />
-      </Suspense>
-    );
+    return <SalePhongMobilePage />;
   }
   return <SalePhongDesktopPage />;
 }

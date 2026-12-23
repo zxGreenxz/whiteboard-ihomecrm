@@ -1,5 +1,6 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { SlowNotice, useSlowFlag } from '@/components/loading/LoadingState';
+import { sharedWait } from '@/components/loading/sharedWait';
 import { useSalaryFormFeedback } from "./useSalaryFormFeedback";
 // Tab "Quản trị viên" — bản MOBILE (QUEST). Import từ thiết kế claude.ai/design
 // "Bảng lương quản lý - Mobile.dc.html": theme tối tím-vàng, 4 tab dưới đáy
@@ -151,10 +152,10 @@ function LoadingScreen({ period, onBack, onRecompute, onPrevMonth, onNextMonth, 
 }) {
   // Chờ bảng lương: khung tổng quỹ giữ nguyên, số/chip là khối xám tông tối, không vòng
   // xoay + chữ "Đang tính bảng lương…" (chủ chốt 02/10/2026) — câu đó chỉ cho trình đọc
-  // màn hình. Khối xám hiện sau 0,3 s (ld-appear); quá 8 giây có một dòng báo mạng chậm.
+  // màn hình. Khối xám hiện sau 0,3 s (ld-appear), tính từ khung chờ lúc mở màn; quá 8 giây có một dòng báo mạng chậm.
   const slow = useSlowFlag(true);
   return (
-    <div className="pb-5">
+    <div ref={sharedWait} className="ld-page pb-5">
       <AdminHeader period={period} onBack={onBack} onRecompute={onRecompute} onPrevMonth={onPrevMonth} onNextMonth={onNextMonth} recomputing={recomputing} />
       <span role="status" className="sr-only">Đang tính bảng lương {period.label} · {period.year}…</span>
       <div className="relative mx-3.5 rounded-[28px] overflow-hidden p-[22px]" aria-hidden="true"

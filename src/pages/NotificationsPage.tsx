@@ -1,7 +1,7 @@
 import { PushSetupNotice } from "@/components/notifications/PushSetupNotice";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState, SkeletonBar } from '@/components/loading/LoadingState';
-import { Suspense, useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import MainLayout from "@/components/layout/MainLayout";
 import { usePhoneViewport } from '@/hooks/use-mobile';
@@ -423,11 +423,7 @@ const NotificationsDesktopPage = () => {
 const NotificationsPage = () => {
   const isPhone = usePhoneViewport();
   if (isPhone || hasPublicIosPush()) {
-    return (
-      <Suspense fallback={null}>
-        <NotificationsMobilePage />
-      </Suspense>
-    );
+    return <NotificationsMobilePage />;
   }
   return <NotificationsDesktopPage />;
 };

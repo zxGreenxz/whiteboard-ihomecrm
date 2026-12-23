@@ -1,4 +1,4 @@
-import { useState, Suspense } from 'react';
+import { useState } from 'react';
 import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { useNavigate, useParams } from 'react-router-dom';
 import {useCustomerDetailContracts} from '@/hooks/useCustomerDetailContracts';
@@ -82,11 +82,7 @@ export default function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const isPhone = usePhoneViewport();
   if (isPhone && id) {
-    return (
-      <Suspense fallback={null}>
-        <CustomerDetailMobilePage id={id} />
-      </Suspense>
-    );
+    return <CustomerDetailMobilePage id={id} />;
   }
   return <CustomerDetailDesktopPage />;
 }

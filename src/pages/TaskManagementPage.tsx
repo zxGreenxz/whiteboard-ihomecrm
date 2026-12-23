@@ -1,5 +1,5 @@
 import { actionErrorMessage } from '@/lib/actionFeedback';
-import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
+import { useEffect, useMemo, useRef, useState, lazy } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import MainLayout from "@/components/layout/MainLayout";
@@ -53,11 +53,7 @@ export default function TaskManagementPage({ onBack }: { onBack?: () => void }) 
     return <Navigate replace to={`/my-day?${next}`} />;
   }
   if (isPhone) {
-    return (
-      <Suspense fallback={null}>
-        <TasksMobilePage onBack={onBack} />
-      </Suspense>
-    );
+    return <TasksMobilePage onBack={onBack} />;
   }
   return <TaskManagementDesktopPage onBack={onBack} />;
 }

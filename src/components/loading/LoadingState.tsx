@@ -149,8 +149,11 @@ export function LoadingState({
   rows,
   onRetry,
   className,
+  name,
 }: {
   label: string;
+  /** Tên cho trình đọc màn hình khi nơi gọi cần một tên cố định. */
+  name?: string;
   variant?: LoadingVariant;
   rows?: number;
   onRetry?: () => void;
@@ -166,7 +169,7 @@ export function LoadingState({
     );
   }
   return (
-    <div role="status" className={cn('py-2', className)}>
+    <div role="status" aria-label={name} className={cn('py-2', className)}>
       <span className="sr-only">Đang tải {label}…</span>
       <div className="ld-appear" aria-hidden="true">
         <Skeleton variant={variant} rows={rows} />

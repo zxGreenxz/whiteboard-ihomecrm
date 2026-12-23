@@ -33,7 +33,7 @@ import { Navigate } from "react-router-dom";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionCheck";
 import type { ActionKey } from "@/lib/permissions";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PageSkeleton } from "@/components/loading/PageSkeleton";
 import { Button } from "@/components/ui/button";
 
 // Personal-only permissions are not part of the login/company bootstrap.
@@ -58,7 +58,7 @@ interface RequirePermissionProps {
 
 export function RequirePermission(props: RequirePermissionProps) {
   if (props.module === 'personal_finance' && !props.buildingId) {
-    return <Suspense fallback={<div className="p-6 space-y-3"><Skeleton className="h-8 w-1/3" /><Skeleton className="h-32 w-full" /></div>}>
+    return <Suspense fallback={<PageSkeleton label="quyền" />}>
       <RequirePersonalFinancePermission action={props.action} fallbackPath={props.fallbackPath}>{props.children}</RequirePersonalFinancePermission>
     </Suspense>;
   }
@@ -75,12 +75,7 @@ function RequireOrganizationPermission({
   const { data: perms, isPending, isError, refetch } = useMyPermissions();
 
   if (isPending) {
-    return (
-      <div className="p-6 space-y-3">
-        <Skeleton className="h-8 w-1/3" />
-        <Skeleton className="h-32 w-full" />
-      </div>
-    );
+    return <PageSkeleton label="quyền" />;
   }
 
   if (isError) {

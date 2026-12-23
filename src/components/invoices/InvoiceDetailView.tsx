@@ -2,6 +2,7 @@ import {readInvoiceRelatedVouchers} from '@/lib/invoiceRelatedRead';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { useState, Suspense, type ReactNode } from 'react';
+import { PageSkeleton } from '@/components/loading/PageSkeleton';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -372,7 +373,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   // Mobile (≤767px): trang chi tiết app full-screen (warm-neutral).
   if (isPhone) {
     return (
-      <Suspense fallback={null}>
+      <Suspense fallback={<PageSkeleton label="trang" />}>
         <InvoiceDetailMobile
           invoice={invoice}
           relatedVouchers={relatedVouchers as never}

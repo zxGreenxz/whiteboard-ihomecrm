@@ -4,7 +4,7 @@ import { passwordFieldErrors, AvatarProfilePartialError } from '@/lib/accountFee
 import { actionErrorMessage, notifyActionError } from '@/lib/actionFeedback';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
-import { useState, useRef, Suspense } from "react";
+import { useState, useRef } from "react";
 import { lazyPhonePage } from "@/lib/lazyWithRetry";
 import { Link } from "react-router-dom";
 import { usePhoneViewport } from "@/hooks/use-mobile";
@@ -273,11 +273,6 @@ const AccountMobilePage = lazyPhonePage(() => import("./AccountMobilePage"));
 
 export default function ProfilePage() {
   const isPhone = usePhoneViewport();
-  if (isPhone)
-    return (
-      <Suspense fallback={null}>
-        <AccountMobilePage />
-      </Suspense>
-    );
+  if (isPhone) return <AccountMobilePage />;
   return <ProfileDesktop />;
 }

@@ -2,8 +2,9 @@ import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { FinancialWorkflowError, workflowErrorMessage } from "@/lib/financialWorkflow";
 import { createdVoucherFeedback } from "@/lib/voucherFeedback";
-import { QueryRegion } from "@/components/errors/QueryRegion";
-import { LoadingState, SkeletonBar } from "@/components/loading/LoadingState";
+import { QueryRegion, refetchStartedSources } from "@/components/errors/QueryRegion";
+import { LoadingState } from "@/components/loading/LoadingState";
+import { PageSkeleton } from "@/components/loading/PageSkeleton";
 import { todayISO } from "@/lib/collect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { startMoneyBatch } from "@/lib/moneyBatch";
@@ -52,8 +53,7 @@ import { salaryProfitQuoteFor, type SalaryPayoutChoice } from "@/lib/salaryProfi
 // sẽ rơi vào THÁNG TRƯỚC (audit 2026-07-20). Dùng helper canonical ở lib/collect.
 const today = todayISO;
 
-// Màn chờ / rỗng MOBILE (shell tối khớp SalaryAdminMobile).
-// Dùng trong lúc chưa biết quyền để KHÔNG nháy khung MainLayout desktop.
+// Màn rỗng MOBILE (shell tối khớp SalaryAdminMobile).
 function MobileSalaryShell({ children }: { children: ReactNode }) {
   return (
     <div className="fixed inset-0 z-[60] overflow-hidden flex justify-center"
@@ -63,23 +63,6 @@ function MobileSalaryShell({ children }: { children: ReactNode }) {
         {children}
       </div>
     </div>
-  );
-}
-// Chờ: khối xám (tông tối của shell) thay vòng xoay + chữ — chủ chốt 02/10/2026.
-const SAL_SK = "rgba(255,255,255,.08)";
-function MobileSalaryBoot() {
-  return (
-    <MobileSalaryShell>
-      <div role="status" className="w-full">
-        <span className="sr-only">Đang tải bảng lương…</span>
-        <div className="ld-appear flex w-full flex-col gap-3" aria-hidden="true">
-          <SkeletonBar className="h-5 rounded-lg" style={{ width: "40%", background: SAL_SK }} />
-          <SkeletonBar className="h-28 rounded-2xl" style={{ width: "100%", background: SAL_SK }} />
-          <SkeletonBar className="h-16 rounded-2xl" style={{ width: "100%", background: SAL_SK }} />
-          <SkeletonBar className="h-16 rounded-2xl" style={{ width: "100%", background: SAL_SK }} />
-        </div>
-      </div>
-    </MobileSalaryShell>
   );
 }
 function MobileSalaryEmpty() {
@@ -286,37 +269,40 @@ export default function ManagerSalaryPage() {
 
   // ===== Render =====
   const sources = [...(needStaffMonth ? [displayMonthQuery] : []), permissionQuery, ...(isAdmin ? [] : [managerConfigQuery]), engineQuery, ...(salaryReady ? [salaryQuery] : []), rulesQuery, ...(isAdmin ? [...(phone ? [accountsQuery] : []), ...(managers.length ? [pendingPayoutQuery] : [])] : [])];
-  if (sources.some(query => query.isError || query.isLoading)) return <MainLayout title="Bảng lương"><QueryRegion label="bảng lương và sổ quỹ chi lương" queries={sources} skeleton="table" rows={6}><p>Chưa tải đủ dữ liệu tính lương. Tải lại để tiếp tục.</p></QueryRegion></MainLayout>;
-  // PHONE: gộp TOÀN BỘ nhánh mobile — KHÔNG bao giờ dùng MainLayout desktop,
-  // kể cả lúc quyền đang tải. Trước đây khi useMyPermissions còn tải, isAdmin
-  // tạm = false → admin lẫn nhân viên đều RƠI xuống nhánh desktop MainLayout
-  // "Bảng lương / Đang tải…" (nháy giao diện phụ desktop) rồi mới nhảy sang
-  // shell mobile khi quyền về. Nay chờ bằng MobileSalaryBoot (shell tối).
+  const waiting = sources.some(query => query.isLoading);
+  if (sources.some(query => query.isError) || (waiting && !phone)) return <MainLayout title="Bảng lương"><QueryRegion label="bảng lương và sổ quỹ chi lương" queries={sources} skeleton="table" rows={6}><p>Chưa tải đủ dữ liệu tính lương. Tải lại để tiếp tục.</p></QueryRegion></MainLayout>;
+  const retryWaiting = () => refetchStartedSources(sources);
+  // PHONE: gộp TOÀN BỘ nhánh mobile — KHÔNG dùng MainLayout desktop lúc chờ (chỉ lúc
+  // lỗi, để có nút Tải lại), kể cả khi quyền đang tải. Trước đây khi useMyPermissions
+  // còn tải, isAdmin tạm = false → admin lẫn nhân viên đều RƠI xuống nhánh desktop
+  // MainLayout "Bảng lương / Đang tải…" (nháy giao diện phụ desktop) rồi mới nhảy sang
+  // shell mobile khi quyền về. Nay chưa biết quyền, hoặc là nhân viên còn đợi số, thì giữ
+  // nguyên khung chờ lúc mở màn; biết là quản trị thì hiện ngay màn điện thoại rồi lấp số.
   if (phone) {
-    if (permsLoading) return <MobileSalaryBoot />; // chưa biết quyền → chờ tối
+    if (permsLoading || (waiting && !isAdmin)) return <PageSkeleton label="bảng lương" onRetry={retryWaiting} />;
     if (isAdmin) {
       // Nhãn tháng suy TRỰC TIẾP từ periodMonth (React Query còn giữ data tháng
       // cũ 1 nhịp khi đổi tháng → tránh loading hiện sai tháng). SalaryAdminMobile
-      // tự lo loading data trong shell tối (loading={isLoading}).
+      // tự lo lúc chờ trong shell tối. `loading` gồm MỌI nguồn, kể cả phiếu chi lương chờ
+      // duyệt: chưa biết ai đang có phiếu chờ thì chưa mở nút trả lương.
       const [pyNum, pmNum] = periodMonth.split("-").map((x) => parseInt(x, 10));
       const mobilePeriod = { label: `Tháng ${pmNum}`, year: pyNum };
       return (
         <SalaryAdminMobile
-          managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts} pending={pendingPayouts} refreshing={salaryQuery.isFetching}
+          managers={managers} period={mobilePeriod} loading={waiting} locked={monthLocked} accounts={accounts} pending={pendingPayouts} refreshing={salaryQuery.isFetching}
           canLock={canLock} canPay={canPay} canManageSalary={canManageSalary}
           onSaveAdjustment={onSaveAdjustment} onRemoveAdjustment={onRemoveAdjustment}
           onPayout={onPayout} onBulkPayout={onBulkPayout}
           onLock={onLock} onUnlock={onUnlock}
           onPrevMonth={() => setPeriodMonth((p) => shiftMonth(p, -1))}
           onNextMonth={() => setPeriodMonth((p) => shiftMonth(p, 1))}
-          onRecompute={() => refetch()}
+          onRecompute={waiting ? retryWaiting : () => refetch()}
           selfPlan={selfPlan}
           requirePhoto={requirePhoto}
         />
       );
     }
     // Nhân viên (self) trên phone
-    if (myLoading || isLoading) return <MobileSalaryBoot />;
     if (!myMgr || managers.length === 0) return <MobileSalaryEmpty />;
     const meMobile = managers.find((m) => m.id === myMgr.staff_id) || managers[0];
     const [syNum, smNum] = effPeriod.split("-").map((x) => parseInt(x, 10));

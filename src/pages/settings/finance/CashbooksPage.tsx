@@ -342,11 +342,6 @@ export default function CashbooksPage() {
   if (params.get("tab") === "ngan-hang") {
     return <Suspense fallback={<div role="status">Đang tải sổ ngân hàng…</div>}><BankCashbooks /></Suspense>;
   }
-  if (isPhone)
-    return (
-      <Suspense fallback={null}>
-        <CashbooksMobilePage />
-      </Suspense>
-    );
+  if (isPhone) return <CashbooksMobilePage />;
   return <CashbooksDesktop />;
 }

@@ -207,11 +207,6 @@ const MeterReadingsMobilePage = lazyPhonePage(() => import("./MeterReadingsMobil
 
 export default function MeterReadingsPage() {
   const isPhone = usePhoneViewport();
-  if (isPhone)
-    return (
-      <Suspense fallback={null}>
-        <MeterReadingsMobilePage />
-      </Suspense>
-    );
+  if (isPhone) return <MeterReadingsMobilePage />;
   return <MeterReadingsDesktop />;
 }

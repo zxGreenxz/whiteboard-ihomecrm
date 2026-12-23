@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, Suspense } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { Search, Car, SlidersHorizontal } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
@@ -29,11 +29,7 @@ const VehiclesMobilePage = lazyPhonePage(() => import('./VehiclesMobilePage'));
 export default function VehiclesPage() {
   const isPhone = usePhoneViewport();
   if (isPhone) {
-    return (
-      <Suspense fallback={null}>
-        <VehiclesMobilePage />
-      </Suspense>
-    );
+    return <VehiclesMobilePage />;
   }
   return <VehiclesDesktopPage />;
 }
