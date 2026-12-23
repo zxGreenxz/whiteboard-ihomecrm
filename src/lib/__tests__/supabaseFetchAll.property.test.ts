@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
+import { createClient } from "@supabase/supabase-js";
 import { demTrangDau, fetchAllRows, SUPABASE_PAGE } from "../supabaseFetchAll";
 
 // Giả lập một bảng N dòng và một builder trả đúng lát [from, to] (đóng 2 đầu),
@@ -130,5 +131,49 @@ describe("fetchAllRows khi trang đầu xin tổng số dòng (demTrangDau)", ()
     const rows = Array.from({ length: 1001 }, (_, i) => i);
     const { build } = counted(rows, SUPABASE_PAGE, 0);
     expect(await fetchAllRows<number>(build)).toEqual(rows);
+  });
+});
+
+describe("fetchAllRows tự xin tổng số dòng với builder thật của supabase-js", () => {
+  const server = (total: number, tellsTotal = true) => {
+    const asked: Array<{ offset: number; prefer: string | null }> = [];
+    const client = createClient("https://may-chu-gia.test", "khoa-gia", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: async (input, init) => {
+        const url = new URL(String(input));
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        const prefer = new Headers(init?.headers).get("prefer");
+        asked.push({ offset, prefer });
+        const rows = Array.from({ length: Math.max(0, Math.min(Number(url.searchParams.get("limit")), total - offset)) }, (_, i) => ({ id: offset + i }));
+        const range = rows.length ? `${offset}-${offset + rows.length - 1}` : "*";
+        return new Response(JSON.stringify(rows), { status: 200, headers: {
+          "content-type": "application/json", "content-range": `${range}/${tellsTotal && prefer === "count=exact" ? total : "*"}`,
+        } });
+      } },
+    });
+    const table = () => fetchAllRows<{ id: number }>((from, to) => client.from("bang").select("id").order("id").range(from, to));
+    const rpc = () => fetchAllRows<{ id: number }>((from, to) => client.rpc("ham").order("id").range(from, to));
+    return { asked, table, rpc };
+  };
+
+  it("một trang là đủ thì chỉ một lệnh, cả bảng lẫn hàm; bảng rỗng cũng vậy", async () => {
+    for (const total of [0, 3, 1000]) for (const kind of ["table", "rpc"] as const) {
+      const s = server(total);
+      expect(await s[kind]()).toHaveLength(total);
+      expect(s.asked, `${kind} ${total}`).toEqual([{ offset: 0, prefer: "count=exact" }]);
+    }
+  });
+
+  it("nhiều trang: chỉ trang đầu xin tổng, không có lệnh đọc trang rỗng", async () => {
+    const s = server(2500);
+    const rows = await s.table();
+    expect(rows!.map(row => row.id)).toEqual(Array.from({ length: 2500 }, (_, i) => i));
+    expect(s.asked).toEqual([{ offset: 0, prefer: "count=exact" }, { offset: 1000, prefer: null }, { offset: 2000, prefer: null }]);
+  });
+
+  it("máy chủ không trả tổng thì vẫn đọc tới trang rỗng như cũ", async () => {
+    const s = server(3, false);
+    expect(await s.table()).toHaveLength(3);
+    expect(s.asked.map(call => call.offset)).toEqual([0, 3]);
   });
 });
