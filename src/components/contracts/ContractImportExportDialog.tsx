@@ -37,6 +37,7 @@ import {
 import type { ImportResult } from '@/lib/excelHelpers';
 import type { ContractWithRelations, ContractFilters } from '@/types/contract';
 import { useBuildings } from '@/hooks/useBuildings';
+import { useResetAfterClose } from '@/hooks/useResetAfterClose';
 import type { BuildingWithRelations } from '@/types/building';
 import {
   Download,
@@ -91,6 +92,15 @@ export function ContractImportExportDialog({
   const [importResult, setImportResult] = useState<ContractImportReport | null>(null);
   const [pendingChecked,setPendingChecked]=useState(false);
   const importing=useRef(false);
+  // Đứng trước effect đọc lượt nhập trước: mở lại hộp thì xoá dữ liệu cũ rồi mới nạp lượt đó.
+  const resetAfterClose = useResetAfterClose(open, () => {
+    setSelectedFile(null);
+    setSelectedBuildingId('');
+    setParseResult(null);
+    setParseError(null);
+    setImportResult(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  });
 
   const { selectedOrganizationId } = useOrganization();
   const { data: buildingsData } = useBuildings({ enabled: open });
@@ -213,14 +223,7 @@ export function ContractImportExportDialog({
     if(importing.current)return;
     onOpenChange(false);
     if(importResult?.pending)return;
-    setTimeout(() => {
-      setSelectedFile(null);
-      setSelectedBuildingId('');
-      setParseResult(null);
-      setParseError(null);
-      setImportResult(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }, 200);
+    resetAfterClose();
   }
 
   // ---- derived ----

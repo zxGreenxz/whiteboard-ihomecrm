@@ -16,15 +16,20 @@
 //   3. Hiện lại mà kênh chưa nhận được sự kiện (vừa nghỉ xong, hoặc rớt lúc ẩn): đợi
 //      kênh sẵn sàng rồi mới tải, để một lượt là đủ. Quá CHO_SAN_SANG_MS thì tải bằng
 //      HTTP trước, kênh sẵn sàng sau đó mới bù thêm.
+//   4. Tab đang xem mà mạng rớt rồi có lại: cùng cách đợi ở luật 3, và nối lại socket
+//      ngay (`coMangLai`). Bản trước tải mỗi danh sách ba lần cho một lần rớt: React
+//      Query tải, lượt bắt kịp huỷ rồi gọi lại, kênh nối xong (tới 10 giây sau) tải nữa.
 //
 // THỨ TỰ LÚC HIỆN LẠI — vì sao chỉ có MỘT listener visibilitychange cho mọi kênh
 //   Lượt làm tươi của hub huỷ request đang chạy rồi gọi lại (cancelRefetch), còn lượt
 //   focus/online của React Query thì nhập vào request đang chạy. Hub phải đi TRƯỚC,
 //   nếu không mỗi query bị tải hai lần. Listener này gắn ở `document` nên chạy trước
-//   listener ở `window` của React Query.
+//   listener ở `window` của React Query. `online` thì cả hai cùng ở `window` và React Query
+//   gắn trước, nên QueryCacheTheoTab lùi lượt của nó một nhịp.
 // =============================================================
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { onlineManager } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
 /** Ẩn liên tục chừng này thì ngắt hẳn realtime. */
@@ -40,6 +45,8 @@ export function tabDangAn(): boolean {
 export interface KenhTheoTab {
   /** Tab vừa hiện lại khi kênh chưa bị ngắt; `anMs` là quãng ẩn vừa qua. */
   hienLai(anMs: number): void;
+  /** Trình duyệt báo có mạng lại (tab ẩn hay đang xem đều gọi). */
+  coMang(): void;
   /** Bỏ kênh hiện tại khỏi vòng đời và trả nó lại để gỡ. */
   ngu(): RealtimeChannel | null;
   /** Tab vừa hiện lại sau khi nghỉ: bắt đầu tính giờ chờ (kênh mở ngay sau đó). */
@@ -183,14 +190,50 @@ function doiHienThi(): void {
   xetViecCho();
 }
 
+/**
+ * Thư viện thử nối lại theo nhịp giãn dần, tới 10 giây một lần, và không nghe `online`: có
+ * mạng rồi mà màn vẫn đứng ở số cũ. Đóng hẳn rồi mở lại để bỏ nhịp chờ đó; lần mở này hỏng
+ * thì thư viện tự thử tiếp như thường.
+ */
+async function noiLaiNgay(): Promise<void> {
+  try {
+    const { realtime } = supabase;
+    // Mất mạng lâu thì token đã hết hạn, như lúc thức dậy.
+    await realtime.setAuth();
+    if (tabDangAn() || dangNghi || realtime.isConnected() || realtime.isConnecting()) return;
+    // Hiếm: nhịp tự nối của phoenix đang dọn socket cũ đúng lúc này thì có thể mở hai socket; cái
+    // thừa bị server đóng sau khoảng một phút và kênh tự vào lại.
+    const dong = realtime.disconnect();
+    dangDong = dangDong.then(() => dong).then(() => undefined, () => undefined);
+    await dong;
+    // Vừa bị cho nghỉ trong lúc đóng thì `danhThuc` sẽ mở; vừa đăng xuất thì không còn ai cần.
+    if (!dangNghi && cacKenh.size > 0) realtime.connect();
+  } catch (error) {
+    console.warn("[realtime] có mạng lại: chưa nối lại ngay được", error);
+  }
+}
+
+function coMangLai(): void {
+  // Lượt tải bắt đầu khi React Query còn tưởng mất mạng thì bị treo tới khi mọi lệnh ghi bấm lúc
+  // mất mạng gửi xong. Báo trước để không phụ thuộc listener nào chạy trước.
+  onlineManager.setOnline(true);
+  for (const kenh of [...cacKenh]) chayRieng(() => kenh.coMang());
+  if ([...cacKenh].some((kenh) => kenh.dangCho())) void noiLaiNgay();
+}
+
 function batDauNghe(): void {
   if (goNghe !== null) return;
   // Test và vài webview có `document` rút gọn không có addEventListener: khi đó tab luôn
   // được coi theo visibilityState hiện thời, không có nhịp nghỉ.
   if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
   const doc = document;
+  const win = typeof window !== "undefined" && typeof window.addEventListener === "function" ? window : null;
   doc.addEventListener("visibilitychange", doiHienThi);
-  goNghe = () => doc.removeEventListener("visibilitychange", doiHienThi);
+  win?.addEventListener("online", coMangLai);
+  goNghe = () => {
+    doc.removeEventListener("visibilitychange", doiHienThi);
+    win?.removeEventListener("online", coMangLai);
+  };
   // Tab mở sẵn ở nền (chuột giữa) chưa từng hiện: tính giờ từ lúc này.
   if (tabDangAn()) henGioNghi();
 }

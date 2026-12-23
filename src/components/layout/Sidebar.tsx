@@ -37,6 +37,7 @@ import {
 } from '@/components/ui/collapsible';
 import {
   LayoutDashboard,
+  Grid3x3,
   Building2,
   Home,
   Wrench,
@@ -71,7 +72,6 @@ import {
   Share2,
   MessageSquare,
   Bot,
-  Gift,
   Landmark,
   ShieldCheck,
   PanelLeft,
@@ -145,6 +145,8 @@ export const navigationGroups: NavGroup[] = [
     items: [
       // Bảng tin = trang chủ kiêm fallback của RequirePermission → luôn hiện.
       { title: 'Bảng tin', href: '/', icon: LayoutDashboard },
+      // Bảng chính: từng ô tự ẩn theo quyền, nên mục này luôn hiện như Bảng tin.
+      { title: 'Bảng chính', href: '/bang-chinh', icon: Grid3x3 },
       // Hôm nay: ô đầu tiên của launcher điện thoại nhưng trước 19/11/2026 không có mục nào trên
       // máy tính. Route /my-day không bọc RequirePermission (ai đăng nhập cũng có ngày công của
       // mình) ⇒ không khai `module`, luôn hiện như ô launcher.
@@ -256,9 +258,6 @@ export const navigationGroups: NavGroup[] = [
           // Kết nối cá nhân: route cần đăng nhập, backend kiểm quyền và chủ sở hữu.
           { title: 'Kết nối Hermes', href: '/settings/hermes', icon: Bot },
           { title: 'Nguồn AI', href: '/settings/ai-routing', icon: Settings, superAdminOnly: true },
-          // Sự kiện quay số may mắn: không gắn `module` vì tính năng nằm ngoài
-          // ma trận phân quyền theo sổ/toà — RPC tự chặn OWNER/STAFF (42501).
-          { title: 'Quay số may mắn', href: '/quayso/admin', icon: Gift },
         ],
       },
     ],

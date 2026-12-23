@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { readMonthlyPnlAccrual } from "@/hooks/useFinancialAnalysis";
+import { financialReadNumber } from "@/lib/financialReadValidation";
 import {
   calculateNonKqkdAmounts,
   requireProfitVerificationRpcData,
@@ -45,15 +45,13 @@ export interface ProfitVerificationData {
   } | null;
   /**
    * F36: phiếu ĐÃ HUỶ trong kỳ (theo ngày phiếu) — phần tính KQKD (kqkd_amount).
-   * null = không tải được (thông tin phụ, không làm hỏng cả thanh).
+   * null = máy chủ không trả dòng này.
    */
   cancelled: { income: number; expense: number } | null;
 }
 
 export function useProfitVerification(opts: {
   ym: string; // 'YYYY-MM'
-  startDate: string;
-  endDate: string;
   buildingIds?: string[];
   pnlOnly: boolean;
   accrualMode: boolean;
@@ -61,12 +59,8 @@ export function useProfitVerification(opts: {
   voucherType?: ProfitVerificationVoucherType;
   enabled?: boolean;
 }) {
-  const { ym, startDate, endDate, buildingIds, pnlOnly, accrualMode, voucherType = "all", enabled = true } = opts;
-  // `undefined` chứ không phải `null`: các RPC dùng bIds (get_income_expense_layer_stats,
-  // fa_monthly_pnl_accrual, get_invoice_statistics_v2) đều khai `p_building_ids uuid[]
-  // DEFAULT NULL::uuid[]` → bỏ khoá khỏi payload là ĐÚNG mặc định server, và kiểu sinh
-  // ra chỉ cho phép `string[] | undefined`. Hash queryKey không đổi (JSON.stringify biến
-  // `undefined` trong mảng thành `null`), nên cache cũ không vỡ.
+  const { ym, buildingIds, pnlOnly, accrualMode, voucherType = "all", enabled = true } = opts;
+  // `undefined` chứ không phải `null`: tham số có DEFAULT NULL nên bỏ khoá khỏi payload là đúng mặc định server.
   const bIds = buildingIds?.length ? buildingIds : undefined;
 
   return useQuery({
@@ -75,59 +69,31 @@ export function useProfitVerification(opts: {
     enabled: enabled && !!ym,
     staleTime: 60_000,
     queryFn: async (): Promise<ProfitVerificationData> => {
-      const statsArgs = {
-        p_building_ids: bIds,
-        p_start_date: startDate,
-        p_end_date: endDate,
-        p_internal_sources: INTERNAL_SOURCES,
-        // F48: chỉ lấy chiều đang xem (RPC có p_type); 'all' = bỏ khoá.
-        ...(voucherType === "all" ? {} : { p_type: voucherType }),
-      };
-
-      const [allRes, kqkdRes, faRes, cancelledRes] = await Promise.all([
-        // Tổng mọi khoản APPROVED (total_amount, tách lớp). Luôn tải để cảnh báo
-        // phiếu đã duyệt nhưng chưa chọn sổ ở cả hai chế độ KQKD.
-        supabase.rpc("get_income_expense_layer_stats", {
-          ...statsArgs,
-          p_approval: "APPROVED",
+      // Bốn lượt thống kê gói trong một lệnh (profit_report_verification_v1 gọi đúng các hàm trước đây web gọi rời).
+      const read = requireProfitVerificationRpcData(
+        "số đối chiếu",
+        await supabase.rpc("profit_report_verification_v1", {
+          p_month: ym,
+          p_internal_sources: INTERNAL_SOURCES,
+          p_building_ids: bIds,
+          // F48: chỉ lấy chiều đang xem; 'all' = bỏ khoá.
+          p_type: voucherType === "all" ? undefined : voucherType,
+          p_pnl_only: pnlOnly,
+          p_accrual: accrualMode,
         }),
-        // Tổng KQKD (kqkd_amount, mọi phiếu APPROVED bất kể lớp/sổ).
-        pnlOnly
-          ? supabase.rpc("get_income_expense_layer_stats", {
-              ...statsArgs,
-              p_approval: "APPROVED",
-              p_kqkd_only: true,
-            })
-          : Promise.resolve({ data: null, error: null }),
-        // Engine chia cổ đông — chỉ đối chiếu được ở chế độ DỒN TÍCH + chỉ-KQKD
-        // (fa_* luôn accrual + KQKD item-level).
-        accrualMode && pnlOnly
-          ? readMonthlyPnlAccrual(startDate, endDate, bIds).then(
-              (data) => ({ data, error: null }),
-              (error: unknown) => ({ data: null, error }),
-            )
-          : Promise.resolve({ data: null, error: null }),
-        // F36: phiếu ĐÃ HUỶ trong kỳ. RPC chỉ trả phiếu CANCELLED khi p_kqkd_only
-        // = true (nhánh còn lại lọc approval_status <> 'CANCELLED') ⇒ lấy phần
-        // kqkd_amount theo chiều (cash_income/cash_expense của nhánh KQKD).
-        supabase.rpc("get_income_expense_layer_stats", {
-          ...statsArgs,
-          p_approval: "CANCELLED",
-          p_kqkd_only: true,
-        }),
-      ]);
+      ) as unknown as Record<string, any>;
 
-      const one = (label: string, res: any) => {
-        const data = requireProfitVerificationRpcData<any>(label, res);
-        const row = Array.isArray(data) ? data[0] : data;
+      const one = (label: string, key: string) => {
+        const row = read[key];
         if (row == null) {
-          throw new Error(`UNAVAILABLE: RPC ${label} không trả dòng tổng hợp`);
+          throw new Error(`UNAVAILABLE: ${label} không trả dòng tổng hợp`);
         }
         return row;
       };
 
-      const all = one("thống kê phiếu đã duyệt", allRes);
-      const kqkd = pnlOnly ? one("thống kê KQKD", kqkdRes) : null;
+      // Tổng mọi khoản APPROVED: luôn có để cảnh báo phiếu đã duyệt nhưng chưa chọn sổ ở cả hai chế độ KQKD.
+      const all = one("thống kê phiếu đã duyệt", "approved");
+      const kqkd = pnlOnly ? one("thống kê KQKD", "kqkd") : null;
 
       let nonKqkdIncome = 0;
       let nonKqkdExpense = 0;
@@ -141,13 +107,18 @@ export function useProfitVerification(opts: {
 
       let fa: ProfitVerificationData["fa"] = null;
       if (accrualMode && pnlOnly) {
-        const faRows = requireProfitVerificationRpcData("engine chia cổ đông", faRes);
+        // Engine chia cổ đông (fa_* luôn accrual + KQKD item-level) — chỉ đối chiếu được ở DỒN TÍCH + chỉ-KQKD.
+        const faRows = read.engine;
+        if (!Array.isArray(faRows)) {
+          throw new Error("UNAVAILABLE: RPC engine chia cổ đông trả sai định dạng");
+        }
         const byBuilding = new Map<string, { name: string; income: number; expense: number }>();
         let income = 0;
         let expense = 0;
         for (const row of faRows) {
-          const inc = row.revenue;
-          const exp = row.expense;
+          // Số hỏng thì ném lỗi ("chưa tải được"), không thành 0 rồi báo LỆCH oan.
+          const inc = financialReadNumber(row.revenue);
+          const exp = financialReadNumber(row.expense);
           income += inc;
           expense += exp;
           // F35: khoá theo building_id, cộng dồn nếu engine trả nhiều dòng/toà.
@@ -162,12 +133,8 @@ export function useProfitVerification(opts: {
         fa = { income, expense, byBuilding };
       }
 
-      // F36: thông tin phụ — lỗi/không có dòng thì bỏ qua, không làm hỏng thanh.
-      const cancelledRow = cancelledRes.error
-        ? null
-        : Array.isArray(cancelledRes.data)
-          ? cancelledRes.data[0]
-          : cancelledRes.data;
+      // F36: phiếu ĐÃ HUỶ trong kỳ, phần kqkd_amount theo chiều (cash_income/cash_expense của nhánh KQKD).
+      const cancelledRow = read.cancelled;
       const cancelled = cancelledRow
         ? {
             income: Number(cancelledRow.cash_income) || 0,

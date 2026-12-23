@@ -1,21 +1,21 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3537,
-    "catalogFunctions": 1791,
+    "sourceCallSites": 3520,
+    "catalogFunctions": 1775,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 460,
+    "calledRpcs": 454,
     "byRisk": {
-      "normal": 356,
+      "normal": 350,
       "financial": 103,
       "infrastructure": 1
     },
-    "securityDefiner": 428
+    "securityDefiner": 418
   },
   "missingOnServer": [],
   "rpcs": {
@@ -306,27 +306,6 @@
       ],
       "callers": [
         "src/hooks/useDeletePayment.ts"
-      ],
-      "risk": "financial"
-    },
-    "can_view_restricted_ie": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "",
-          "returns": "boolean",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
-          "execRoles": [
-            "anon",
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useProfitCommissionChecks.ts"
       ],
       "risk": "financial"
     },
@@ -2548,8 +2527,7 @@
         }
       ],
       "callers": [
-        "src/hooks/income-expenses/queries.ts",
-        "src/hooks/useProfitVerification.ts"
+        "src/hooks/income-expenses/queries.ts"
       ],
       "risk": "financial"
     },
@@ -2752,10 +2730,9 @@
         }
       ],
       "callers": [
-        "src/hooks/useMyPermissions.ts",
-        "src/hooks/useProfitCommissionChecks.ts"
+        "src/hooks/useMyPermissions.ts"
       ],
-      "risk": "financial"
+      "risk": "normal"
     },
     "get_my_push_log_v1": {
       "definitions": [
@@ -3871,7 +3848,6 @@
         }
       ],
       "callers": [
-        "src/hooks/useProfitCommissionChecks.ts",
         "src/lib/contractCommissionFollowup.ts"
       ],
       "risk": "financial"
@@ -4342,186 +4318,6 @@
         "src/hooks/income-expenses/statusMutations.ts"
       ],
       "risk": "financial"
-    },
-    "lucky_admin_add_team_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid, p_name text, p_deals integer DEFAULT 1, p_top_rank integer DEFAULT NULL::integer, p_top_prize numeric DEFAULT NULL::numeric, p_in_wheel boolean DEFAULT true, p_sale text DEFAULT NULL::text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_delete_team_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_team uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_force_draw_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_get_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "",
-          "returns": "jsonb",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_reset_draw_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_set_rounds_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid, p_rounds jsonb",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_update_team_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_team uuid, p jsonb",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_upsert_event_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p jsonb",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_draw_round_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid, p_ordinal integer",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
     },
     "manage_public_room_token_v1": {
       "definitions": [
@@ -5199,6 +4995,25 @@
       ],
       "risk": "normal"
     },
+    "profit_commission_checks_read_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_building_ids uuid[], p_month text, p_room_id uuid DEFAULT NULL::uuid, p_contract_id uuid DEFAULT NULL::uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useProfitCommissionChecks.ts"
+      ],
+      "risk": "financial"
+    },
     "profit_ledger_marker_preview_v1": {
       "definitions": [
         {
@@ -5312,6 +5127,63 @@
       ],
       "callers": [
         "src/hooks/profit-ledger/useProfitLedgerQueries.ts"
+      ],
+      "risk": "normal"
+    },
+    "profit_report_invoices_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid DEFAULT NULL::uuid, p_month text DEFAULT NULL::text, p_invoice_ids uuid[] DEFAULT NULL::uuid[]",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useProfitReportInvoices.ts"
+      ],
+      "risk": "financial"
+    },
+    "profit_report_month_rows_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_month text, p_building_ids uuid[] DEFAULT NULL::uuid[], p_room_ids uuid[] DEFAULT NULL::uuid[], p_type text DEFAULT NULL::text, p_approval text DEFAULT NULL::text, p_business_result_only boolean DEFAULT false",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useAccrualReport.ts"
+      ],
+      "risk": "normal"
+    },
+    "profit_report_verification_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_month text, p_internal_sources text[], p_building_ids uuid[] DEFAULT NULL::uuid[], p_type text DEFAULT NULL::text, p_pnl_only boolean DEFAULT true, p_accrual boolean DEFAULT true",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useProfitVerification.ts"
       ],
       "risk": "normal"
     },

@@ -10,7 +10,7 @@ import { hideAppSplash } from "@/lib/appSplash";
 import { landlordPortalSlugFromHost } from "@/lib/landlordPortalHost";
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
 import { RequirePermission } from "../../components/auth/RequirePermission";
-import { ChatZaloPage, LandlordPortalPage, LuckyDrawAdminPage } from "../lazyPages";
+import { ChatZaloPage, LandlordPortalPage } from "../lazyPages";
 import NotFound from "../../pages/NotFound";
 import { publicRoutes } from "./publicRoutes";
 import { quickTrackRoutes } from "./quickTrackRoutes";
@@ -56,6 +56,40 @@ const ServiceWorkerBridgeLazy = (): ReactElement | null => {
   return Bridge ? <Bridge /> : null;
 };
 
+/**
+ * Toàn bộ màn của app, chỉ phần `<Routes>`. Tách khỏi AppRoutes để khung nổi của Bảng chính
+ * (`/bang-chinh`) dựng lại đúng cây này trong bộ định tuyến riêng: cùng guard, cùng quyền, mà
+ * không chạy lần hai phần gỡ splash và cầu nối service worker.
+ */
+export function AppRouteTree() {
+  return (
+    <Routes>
+      {publicRoutes}
+
+      {/* ========================================
+          PROTECTED ROUTES - Require authentication
+          ======================================== */}
+
+      {quickTrackRoutes}
+      {/* === KÊNH CHAT === */}
+      <Route path="/chat-zalo" element={<ProtectedRoute><RequirePermission module="chat_zalo" action="view"><ChatZaloPage /></RequirePermission></ProtectedRoute>} />
+      {catalogRoutes}
+      {customerRoutes}
+      {realEstateReportRoutes}
+      {financeReportRoutes}
+      {financeWorkRoutes}
+      {salaryProfitRoutes}
+      {settingsRoutes}
+      {adminAccountRoutes}
+      {/* === REDIRECTS from old routes === */}
+      <Route path="/cash-book" element={<Navigate to="/reports/finance/cash-flow" replace />} />
+
+      {/* 404 Not Found - Catch all */}
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+  );
+}
+
 export function AppRoutes() {
   // Tên miền riêng của link chủ nhà (cgiang/agiang.chillhome.io.vn): MỌI đường dẫn đều là trang link đó — cùng
   // trang công khai với route /cn/:slug đã khai ở publicRoutes (vào bằng PIN, server chống dò). Không mở được
@@ -73,41 +107,7 @@ export function AppRoutes() {
   }
   return (
     <>
-      <Routes>
-        {publicRoutes}
-
-        {/* ========================================
-            PROTECTED ROUTES - Require authentication
-            ======================================== */}
-
-        {/* Quản trị sự kiện quay số: server tự guard OWNER/STAFF qua RPC
-            (42501), route chỉ cần đăng nhập. */}
-        <Route
-          path="/quayso/admin"
-          element={
-            <ProtectedRoute>
-              <LuckyDrawAdminPage />
-            </ProtectedRoute>
-          }
-        />
-
-        {quickTrackRoutes}
-        {/* === KÊNH CHAT === */}
-        <Route path="/chat-zalo" element={<ProtectedRoute><RequirePermission module="chat_zalo" action="view"><ChatZaloPage /></RequirePermission></ProtectedRoute>} />
-        {catalogRoutes}
-        {customerRoutes}
-        {realEstateReportRoutes}
-        {financeReportRoutes}
-        {financeWorkRoutes}
-        {salaryProfitRoutes}
-        {settingsRoutes}
-        {adminAccountRoutes}
-        {/* === REDIRECTS from old routes === */}
-        <Route path="/cash-book" element={<Navigate to="/reports/finance/cash-flow" replace />} />
-
-        {/* 404 Not Found - Catch all */}
-        <Route path="*" element={<NotFound />} />
-      </Routes>
+      <AppRouteTree />
       <RouteTreeCommit />
       <ServiceWorkerBridgeLazy />
     </>

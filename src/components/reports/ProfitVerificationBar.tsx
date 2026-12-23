@@ -37,8 +37,6 @@ const fmt = (n: number) => Math.round(n).toLocaleString("vi-VN") + " đ";
 
 export interface ProfitVerificationBarProps {
   ym: string; // 'YYYY-MM'
-  startDate: string;
-  endDate: string;
   buildingIds?: string[];
   monthLabel: string;
   accrualMode: boolean;
@@ -73,8 +71,8 @@ export interface ProfitVerificationBarProps {
   /** Trang còn đang tải số (tổng / dòng) — đang tải thì thanh ở trạng thái LOADING, không so số
    *  0 của trang với engine rồi báo LỆCH oan. */
   pageLoading?: boolean;
-  /** false khi trang chưa chốt được phạm vi toà: chưa hỏi server (trước đây hỏi thừa một lượt với toà rỗng). */
-  scopeReady?: boolean;
+  /** false khi trang chưa chốt phạm vi toà hoặc chưa có số chính: chưa hỏi server (hỏi với phạm vi tạm là một lượt thừa). */
+  ready?: boolean;
   /** F06 (22/10/2026): khoản PHÁT SINH SAU CHỐT của tháng đã chốt — trang không cộng nhưng
    *  engine (fa_*) vẫn tính ⇒ trừ đúng phần này phía engine trước khi so, kẻo báo LỆCH giả.
    *  Trang tự đẩy cảnh báo của nó vào `extraWarnings`. */
@@ -89,12 +87,12 @@ export interface ProfitVerificationBarProps {
 
 export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
   const {
-    ym, startDate, endDate, buildingIds, monthLabel,
+    ym, buildingIds, monthLabel,
     accrualMode, pnlOnly,
     totalIncome, totalExpense, shownIncomeSum, shownExpenseSum,
     hiddenCount, hiddenIncomeSum, hiddenExpenseSum, capWarning,
     pendingCount = 0, pendingIncome = 0, pendingExpense = 0,
-    voucherType = "all", accrualRows, extraWarnings, pageLoading = false, scopeReady = true,
+    voucherType = "all", accrualRows, extraWarnings, pageLoading = false, ready = true,
     engineExclusions = NO_ENGINE_EXCLUSIONS,
   } = props;
   const [open, setOpen] = useState(false);
@@ -102,12 +100,12 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
   const warnings = (extraWarnings ?? []).filter((w) => w.trim() !== "");
 
   const verificationQuery = useProfitVerification({
-    ym, startDate, endDate, buildingIds, pnlOnly, accrualMode, voucherType, enabled: scopeReady,
+    ym, buildingIds, pnlOnly, accrualMode, voucherType, enabled: ready,
   });
   // Chưa chốt phạm vi = còn đang chờ, không phải "chưa tải được".
-  const regionQuery = scopeReady ? verificationQuery : { ...verificationQuery, isLoading: true };
+  const regionQuery = ready ? verificationQuery : { ...verificationQuery, isLoading: true };
   // Tiền đã thu của hoá đơn kỳ chỉ hiện trong phần chi tiết ⇒ mở mới tải.
-  const invoicePaidQuery = useProfitInvoicePaid({ ym, buildingIds, enabled: open && scopeReady });
+  const invoicePaidQuery = useProfitInvoicePaid({ ym, buildingIds, enabled: open && ready });
   const invoicePaid = invoicePaidQuery.data;
   const { data: v } = verificationQuery;
   // Engine trừ khoản phát sinh sau chốt (trang không cộng vào tháng đã chốt).

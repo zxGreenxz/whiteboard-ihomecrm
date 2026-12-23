@@ -84,6 +84,7 @@ export const useRecordPaymentRPC = () => {
       queryClient.invalidateQueries({ queryKey: ['income-expenses'] });
       queryClient.invalidateQueries({ queryKey: ['accounts-with-balance'] });
       queryClient.invalidateQueries({ queryKey: ['first-invoice-details'] });
+      queryClient.invalidateQueries({ queryKey: ['profit-report-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-payments-summary'] });
       queryClient.invalidateQueries({ queryKey: ['contract-deposit-vouchers'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-collectors'] });
@@ -177,6 +178,7 @@ export const useRecordRefundRPC = () => {
       queryClient.invalidateQueries({ queryKey: ['income-expenses'] });
       queryClient.invalidateQueries({ queryKey: ['accounts-with-balance'] });
       queryClient.invalidateQueries({ queryKey: ['first-invoice-details'] });
+      queryClient.invalidateQueries({ queryKey: ['profit-report-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-payments-summary'] });
 
       const feedback=createdVoucherFeedback(receipt);

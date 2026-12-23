@@ -1,14 +1,13 @@
 // =============================================================================
-// invoiceSummaryReads — đọc GỌN nhiều hoá đơn theo id cho ba hook: tổng tiền + tên (useInvoiceTotalsByIds), chi tiết
-// tháng đầu (useFirstInvoiceDetails), kỳ tiền phòng (useInvoiceRentPeriods).
+// invoiceSummaryReads — đọc GỌN nhiều hoá đơn theo id cho hai hook: tổng tiền + tên (useInvoiceTotalsByIds), chi tiết
+// tháng đầu (useFirstInvoiceDetails). Báo cáo Lợi Nhuận đọc cả hai phần đó bằng một lệnh riêng (useProfitReportInvoices).
 //
-// Báo cáo Lợi Nhuận mở cả ba hook với CÙNG danh sách hoá đơn, tức hỏi một bảng ba lần. Ba yêu cầu phát trong cùng một
-// nhịp nay gộp thành một lệnh lấy đủ cột (xem tickLoader). Màn chỉ dùng một hook vẫn chạy đúng câu đọc gọn của nó.
+// Hai yêu cầu CÙNG danh sách hoá đơn phát trong cùng một nhịp gộp thành một lệnh lấy đủ cột (xem tickLoader). Màn chỉ dùng một hook vẫn chạy đúng câu đọc gọn của nó.
 // =============================================================================
 import { supabase } from '@/integrations/supabase/client';
 import { createTickLoader } from '@/lib/tickLoader';
 
-export type InvoiceSummaryNeed = 'totals' | 'first-month' | 'rent-period';
+export type InvoiceSummaryNeed = 'totals' | 'first-month';
 
 /** Chunk để tránh URL .in() quá dài (PostgREST 400 khi danh sách id lớn). */
 const CHUNK = 200;
@@ -28,9 +27,6 @@ const readChunk = (need: InvoiceSummaryNeed | 'all', ids: string[]) => {
          contract:contracts!invoices_contract_id_fkey (id, start_billing_date, total_deposit, deposit_paid),
          invoice_items (type, description, from_date, to_date, amount)`,
       ).in('id', ids).is('deleted_at', null);
-    case 'rent-period':
-      return supabase.from('invoices').select('id, billing_month, invoice_items (type, from_date, to_date)')
-        .in('id', ids).is('deleted_at', null);
     case 'all':
       return supabase.from('invoices').select(
         `id, total_amount, paid_amount, remaining_amount,

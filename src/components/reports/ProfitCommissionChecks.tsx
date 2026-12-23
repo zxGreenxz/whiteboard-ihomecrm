@@ -51,11 +51,13 @@ export function CommissionCheckRows({ rows, onVoucher }: {
 }
 
 /** Shared read-only report block. Details open the same voucher viewer used by Thu/Chi. */
-export default function ProfitCommissionChecks({ defaultOpen = false, ...scope }: ProfitCommissionScope & {
+export default function ProfitCommissionChecks({ defaultOpen = false, hold = false, ...scope }: ProfitCommissionScope & {
   /** Mở sẵn phần chi tiết (vd khi đã chạm vào mục hoa hồng trong tấm cảnh báo điện thoại). */
   defaultOpen?: boolean;
+  /** Hoãn hỏi máy chủ (trang đang tải số chính). Khối vẫn hiện "Đang tải…" để danh sách bên dưới không nhảy. */
+  hold?: boolean;
 }) {
-  const query = useProfitCommissionChecks(scope);
+  const query = useProfitCommissionChecks(hold ? { ...scope, enabled: false } : scope);
   const [showAll, setShowAll] = useState(false);
   const [voucherId, setVoucherId] = useState<string | null>(null);
   if (scope.enabled === false || !scope.organizationId || !scope.buildingIds.length) return null;

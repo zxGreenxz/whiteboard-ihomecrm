@@ -9,6 +9,7 @@
 import { Route, Navigate } from "react-router-dom";
 import { NETWORK_CENTER_RUNTIME_ENABLED } from "@/lib/network-center/runtime";
 import {
+  BangChinhPage,
   BuildingMapPage,
   DoorAccessPage,
   NetworkCenterApp,
@@ -34,6 +35,8 @@ export const quickTrackRoutes = (
     />
     {/* /dashboard: Bảng tin — mobile mở màn web-app riêng, desktop về "/". */}
     <Route path="/dashboard" element={<ProtectedRoute><DashboardRoute /></ProtectedRoute>} />
+    {/* Bảng chính: ai đăng nhập cũng mở được, từng ô tự ẩn theo quyền của người xem (canSeeTile). */}
+    <Route path="/bang-chinh" element={<ProtectedRoute><BangChinhPage /></ProtectedRoute>} />
     <Route path="/building-map" element={<ProtectedRoute><RequirePermission module="buildings"><BuildingMapPage /></RequirePermission></ProtectedRoute>} />
     {NETWORK_CENTER_RUNTIME_ENABLED ? (
       <Route path="/network-center/*" element={<ProtectedRoute><RequirePermission module="network_center" action="view"><NetworkCenterApp /></RequirePermission></ProtectedRoute>} />

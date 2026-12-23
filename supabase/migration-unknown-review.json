@@ -1129,6 +1129,210 @@
         }
       ]
     },
+    "supabase/migrations/20260731070000_lucky_draw_events.sql": {
+      "sha256": "585786ed2d778a5a3e31ffecbbc7e0084202735052deef1a062727a7ed890386",
+      "missingObjects": [
+        "table:public.lucky_events",
+        "table:public.lucky_event_teams",
+        "function:public.lucky_gen_code",
+        "function:public.lucky_set_team_code",
+        "function:public.lucky_admin_org_v1"
+      ],
+      "ketLuan": "da-go-khoi-production-23-12",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. Index và trigger mất theo bảng. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:26",
+          "trich_doan": "DROP TABLE IF EXISTS public.lucky_round_winners, public.lucky_event_rounds, public.lucky_event_teams, public.lucky_events;"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:43",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_gen_code();"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:49",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_set_team_code();"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:33",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_admin_org_v1();"
+        },
+        {
+          "duong_dan": "docs/generated/schema-change-evidence/20261223002716_xoa_du_lieu_quay_so.json",
+          "trich_doan": "bằng chứng lane migrate:forward áp lên production 23/12/2026 (backup đầy đủ ngay trước khi áp)"
+        }
+      ],
+      "raSoatBoi": "Claude Code — xoá dữ liệu quay số 23/12/2026 (hồ sơ ghi khi sinh lại provenance ngay sau khi áp)"
+    },
+    "supabase/migrations/20260731080000_lucky_checkin_deadline.sql": {
+      "sha256": "3ebdc9a31ec46a5061496b150661bf6d46d25efefafab2696876b3dbc47c82e7",
+      "missingObjects": [
+        "function:public.lucky_checkin_v1"
+      ],
+      "ketLuan": "da-go-khoi-production-23-12",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:38",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_checkin_v1(text);"
+        },
+        {
+          "duong_dan": "docs/generated/schema-change-evidence/20261223002716_xoa_du_lieu_quay_so.json",
+          "trich_doan": "bằng chứng lane migrate:forward áp lên production 23/12/2026 (backup đầy đủ ngay trước khi áp)"
+        }
+      ],
+      "raSoatBoi": "Claude Code — xoá dữ liệu quay số 23/12/2026 (hồ sơ ghi khi sinh lại provenance ngay sau khi áp)"
+    },
+    "supabase/migrations/20260731090000_lucky_payout_and_proof.sql": {
+      "sha256": "e035c8ec0c9c16d5602a2ccc320b49bcdb426e843439d7da45c85c70b7aea123",
+      "missingObjects": [
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_save_payout_v1",
+        "function:public.lucky_admin_get_v1",
+        "policy:storage.objects.lucky proofs upload",
+        "policy:storage.objects.lucky proofs read by staff"
+      ],
+      "ketLuan": "da-go-khoi-production-23-12",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. Bucket lucky-proofs do file này tạo và 43 tệp trong đó xoá qua Storage API cùng ngày, không phải bởi migration. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:42",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_event_payload_v1(uuid, uuid);"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:47",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_save_payout_v1(text, jsonb);"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:32",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_admin_get_v1();"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:23",
+          "trich_doan": "DROP POLICY IF EXISTS \"lucky proofs upload\" ON storage.objects;"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:24",
+          "trich_doan": "DROP POLICY IF EXISTS \"lucky proofs read by staff\" ON storage.objects;"
+        },
+        {
+          "duong_dan": "docs/generated/schema-change-evidence/20261223002716_xoa_du_lieu_quay_so.json",
+          "trich_doan": "bằng chứng lane migrate:forward áp lên production 23/12/2026 (backup đầy đủ ngay trước khi áp)"
+        }
+      ],
+      "raSoatBoi": "Claude Code — xoá dữ liệu quay số 23/12/2026 (hồ sơ ghi khi sinh lại provenance ngay sau khi áp)"
+    },
+    "supabase/migrations/20260731100000_lucky_proof_upload_policy_fix.sql": {
+      "sha256": "851b7c974ea4957237fc32a0f04c1163e5ca29711f7e11549a674f24bfe15a67",
+      "missingObjects": [
+        "function:public.lucky_event_open_v1",
+        "policy:storage.objects.lucky proofs upload"
+      ],
+      "ketLuan": "da-go-khoi-production-23-12",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:41",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_event_open_v1(text);"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:23",
+          "trich_doan": "DROP POLICY IF EXISTS \"lucky proofs upload\" ON storage.objects;"
+        },
+        {
+          "duong_dan": "docs/generated/schema-change-evidence/20261223002716_xoa_du_lieu_quay_so.json",
+          "trich_doan": "bằng chứng lane migrate:forward áp lên production 23/12/2026 (backup đầy đủ ngay trước khi áp)"
+        }
+      ],
+      "raSoatBoi": "Claude Code — xoá dữ liệu quay số 23/12/2026 (hồ sơ ghi khi sinh lại provenance ngay sau khi áp)"
+    },
+    "supabase/migrations/20260731110000_lucky_multiple_proofs.sql": {
+      "sha256": "cf56441451be11bcec8e574987d4a432058305eddfc2c33e740d2619303bd9da",
+      "missingObjects": [
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_save_payout_v1",
+        "function:public.lucky_admin_get_v1"
+      ],
+      "ketLuan": "da-go-khoi-production-23-12",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:42",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_event_payload_v1(uuid, uuid);"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:47",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_save_payout_v1(text, jsonb);"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:32",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_admin_get_v1();"
+        },
+        {
+          "duong_dan": "docs/generated/schema-change-evidence/20261223002716_xoa_du_lieu_quay_so.json",
+          "trich_doan": "bằng chứng lane migrate:forward áp lên production 23/12/2026 (backup đầy đủ ngay trước khi áp)"
+        }
+      ],
+      "raSoatBoi": "Claude Code — xoá dữ liệu quay số 23/12/2026 (hồ sơ ghi khi sinh lại provenance ngay sau khi áp)"
+    },
+    "supabase/migrations/20260731120000_lucky_event_slug.sql": {
+      "sha256": "00c7c70b458cd918bf6192941d77c53794e87c18eb81feda149512874105d166",
+      "missingObjects": [
+        "function:public.lucky_gen_slug",
+        "function:public.lucky_set_event_slug",
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_public_state_v1",
+        "function:public.lucky_admin_upsert_event_v1"
+      ],
+      "ketLuan": "da-go-khoi-production-23-12",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. Index và trigger mất theo bảng. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:44",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_gen_slug();"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:48",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_set_event_slug();"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:42",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_event_payload_v1(uuid, uuid);"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:46",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_public_state_v1(uuid, text, text);"
+        },
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:37",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_admin_upsert_event_v1(jsonb);"
+        },
+        {
+          "duong_dan": "docs/generated/schema-change-evidence/20261223002716_xoa_du_lieu_quay_so.json",
+          "trich_doan": "bằng chứng lane migrate:forward áp lên production 23/12/2026 (backup đầy đủ ngay trước khi áp)"
+        }
+      ],
+      "raSoatBoi": "Claude Code — xoá dữ liệu quay số 23/12/2026 (hồ sơ ghi khi sinh lại provenance ngay sau khi áp)"
+    },
+    "supabase/migrations/20260731130000_lucky_draw_manual_mode.sql": {
+      "sha256": "d1f3824ad34d4b24374166fa0cc7df324ba24909b8e3f1f2f45ee76fa8767950",
+      "missingObjects": [
+        "function:public.lucky_draw_v1"
+      ],
+      "ketLuan": "da-go-khoi-production-23-12",
+      "lyLe": "File này đã CHẠY trên production (manifest provenance xếp catalog-proven tới trước lần áp 23/12/2026), rồi đối tượng nó tạo bị GỠ CÓ CHỦ ĐÍCH bởi 20261223002716_xoa_du_lieu_quay_so.sql: trang Quay số gỡ khỏi web ở PR #717, chủ dự án duyệt xoá dữ liệu cùng ngày. KHÔNG replay file này để \"trả\" đối tượng về.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql:40",
+          "trich_doan": "DROP FUNCTION IF EXISTS public.lucky_draw_v1(uuid);"
+        },
+        {
+          "duong_dan": "docs/generated/schema-change-evidence/20261223002716_xoa_du_lieu_quay_so.json",
+          "trich_doan": "bằng chứng lane migrate:forward áp lên production 23/12/2026 (backup đầy đủ ngay trước khi áp)"
+        }
+      ],
+      "raSoatBoi": "Claude Code — xoá dữ liệu quay số 23/12/2026 (hồ sơ ghi khi sinh lại provenance ngay sau khi áp)"
+    },
     "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql": {
       "sha256": "7d5bbbcac7ff54a58ee14ae60d95d5717f32d0106b02ec6bfda506283af19c54",
       "missingObjects": [
