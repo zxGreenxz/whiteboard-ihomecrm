@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "afd0a46c8f7bbc64c77cd8cfec9522d76a288570",
+  "fleetTree": "edd05fdb29d0d71977cbb3742f25a3327ead9b16",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "afd0a46c8f7bbc64c77cd8cfec9522d76a288570",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "claude"
+  },
+  "reportSha256": "78d1e48c8ea3754a678beca56d6e612274e053047120fc602e06aeec2ed5a81d",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "8e90b826-93d2-4b13-a938-bedd790b1336",
+  "startedAt": "2026-12-23T12:00:40.234Z",
+  "completedAt": "2026-12-23T12:02:39.614Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/my-day-route.spec.ts",
+      "tests": 8,
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/salary-amount-override.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/salary-mobile-period.spec.ts",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}
