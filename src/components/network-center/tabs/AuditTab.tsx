@@ -41,7 +41,7 @@ export function AuditTab({ site, isDemo = true }: { site: NetworkBuilding; isDem
         {checks(isDemo).map(([label, value]) => <article key={label}><ShieldCheck /><span>{label}</span><strong>{value}</strong></article>)}
       </section>
       <section className="nc-panel">
-        <div className="nc-panel-heading"><div><p className="nc-eyebrow">{isDemo ? "Nhật ký mô phỏng theo trình tự" : "Nhật ký bất biến theo trình tự"}</p><h3>Nhật ký & Bảo mật</h3></div><span><LockKeyhole /> Không chứa dữ liệu bí mật hoặc lệnh CLI gốc</span></div>
+        <div className="nc-panel-heading"><div><h3>Nhật ký & Bảo mật</h3><p className="nc-eyebrow">{isDemo ? "Nhật ký mô phỏng theo trình tự" : "Nhật ký bất biến theo trình tự"}</p></div><span><LockKeyhole /> Không chứa dữ liệu bí mật hoặc lệnh CLI gốc</span></div>
         <Table phoneCards>
           <TableCaption className="sr-only">Nhật ký thao tác và kiểm tra bảo mật</TableCaption>
           <TableHeader><TableRow><TableHead scope="col">Thời điểm</TableHead><TableHead scope="col">Người thực hiện</TableHead><TableHead scope="col">Hành động</TableHead><TableHead scope="col">Mục tiêu</TableHead><TableHead scope="col">Chi tiết</TableHead><TableHead scope="col">Kết quả</TableHead></TableRow></TableHeader>
@@ -51,12 +51,12 @@ export function AuditTab({ site, isDemo = true }: { site: NetworkBuilding; isDem
               <TableCell>{record.actor}</TableCell>
               <TableCell><strong>{record.action}</strong><br /><code>{record.actionType}</code></TableCell>
               <TableCell>{record.target.buildingName} · {record.target.routerIdentity}{record.target.interfaceName ? ` · ${record.target.interfaceName}` : ""}</TableCell>
-              <TableCell>
+              <TableCell className="nc-cell-wide">
                 <p>{record.detail}</p>
                 <p className="mt-2"><strong>Lý do ghi nhật ký:</strong> {record.reason}</p>
-                <div className="mt-2"><strong>Tham số ghi nhận:</strong><StructuredFields fields={record.parameters} emptyLabel="Không có tham số" /></div>
+                <div className="mt-2"><strong>Tham số ghi nhận:</strong>{" "}<StructuredFields fields={record.parameters} emptyLabel="Không có tham số" /></div>
               </TableCell>
-              <TableCell>
+              <TableCell className="nc-cell-wide">
                 <span className="nc-inline-icon"><CheckCircle2 /> {record.outcome === "success" ? "Thành công" : "Thông tin"}</span>
                 <div className="mt-2">
                   <strong>{isDemo ? "Kết quả mô phỏng:" : "Kết quả ghi nhận:"}</strong>

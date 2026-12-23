@@ -480,6 +480,7 @@ function mapInterface(item: z.infer<typeof interfaceSchema>): InterfaceRecord {
   return {
     id: item.id,
     name: item.name,
+    key: item.key,
     role: role === "WAN" ? "wan" : role === "UPLINK" ? "uplink" : "lan",
     status: item.enabled && item.linkState?.toUpperCase() === "UP" ? "up" : "down",
     protected: item.protected,

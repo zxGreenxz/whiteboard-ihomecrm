@@ -7,32 +7,44 @@ vi.mock('../lib/ctx.js', () => ({
 vi.mock('../lib/lease.js', () => ({ INSTANCE_ID: 'instance' }));
 import { downloadForwardUrl, imageDetails, sendForwardMediaJob } from '../lib/forward-media.js';
 import { readForwardSources } from '../lib/forward-source.js';
-import { validateZaloCommandScope } from '../lib/scope-guard.js';
+import { scopeNeeds, validateZaloCommandScope } from '../lib/scope-guard.js';
+import { readSendFacts } from '../lib/send-facts.js';
 
 const png = () => { const data = Buffer.alloc(32); Buffer.from([137,80,78,71,13,10,26,10]).copy(data); data.writeUInt32BE(640,16); data.writeUInt32BE(480,20); return data; };
+const uuid = (group, index) => `00000000-0000-4000-8000-0000000${group}000${index}`;
+const source = index => uuid(1, index), target = index => uuid(2, index), CAPTION = uuid(3, 0);
 function fixture(kind = 'image', count = 1) {
   const rows = Array.from({ length: count }, (_, index) => ({
-    id: `source-${index}`, account_id: 'source-account', organization_id: 'org', conversation_id: 'source-conv',
+    id: source(index), account_id: 'source-account', organization_id: 'org', conversation_id: 'source-conv',
     msg_type: kind, media_url: `https://photo.zdn.vn/${index}`, media_meta: kind === 'video' ? { thumb: 'https://photo.zdn.vn/thumb', duration: 5000 } : null,
     media_label: kind === 'file' ? 'Bang-gia.pdf' : null, body: kind === 'image' ? 'Ảnh phòng' : null, status: 'delivered', hidden_at: null,
   }));
-  const job = { id: 'job', account_id: 'target-account', organization_id: 'org', conversation_id: 'target-conv', message_id: 'target-0',
-    payload: { kind: 'forward_media', source_message_ids: rows.map(row => row.id), message_ids: rows.map((_, index) => `target-${index}`) } };
-  if (kind === 'image' && count > 1) { job.payload.caption_message_id = 'caption'; job.payload.caption = 'Ảnh phòng'; job.payload.message_ids.push('caption'); }
+  const job = { id: 'job', account_id: 'target-account', organization_id: 'org', conversation_id: 'target-conv', message_id: target(0),
+    payload: { kind: 'forward_media', source_message_ids: rows.map(row => row.id), message_ids: rows.map((_, index) => target(index)) } };
+  if (kind === 'image' && count > 1) { job.payload.caption_message_id = CAPTION; job.payload.caption = 'Ảnh phòng'; job.payload.message_ids.push(CAPTION); }
   const tables = {
     zalo_messages: [...rows, ...job.payload.message_ids.map(id => ({ id, account_id: 'target-account', organization_id: 'org', conversation_id: 'target-conv', direction: 'out' }))],
     zalo_accounts: [{ id: 'source-account', organization_id: 'org' }, { id: 'target-account', organization_id: 'org', status: 'connected' }],
     zalo_conversations: [{ id: 'source-conv', account_id: 'source-account', organization_id: 'org' }, { id: 'target-conv', account_id: 'target-account', organization_id: 'org', thread_id: 'recipient', thread_type: 'group' }],
   };
+  const allowed = vi.fn(() => true);
+  const pick = (table, test) => tables[table].filter(test);
   const db = {
-    rpc: vi.fn().mockResolvedValue({ data: true, error: null }),
+    // zalo_worker_send_facts_v1 (hàm thật chạy ở send-path-rules.test.js)
+    rpc: vi.fn(async (_name, { p_need: need }) => {
+      const facts = {};
+      if (need.account) facts.account = pick('zalo_accounts', row => row.id === need.account)[0] ?? null;
+      if (need.conversation) facts.conversation = pick('zalo_conversations', row => row.id === need.conversation)[0] ?? null;
+      if (need.messages) facts.messages = pick('zalo_messages', row => need.messages.includes(row.id));
+      if (need.attachments) facts.attachments = need.attachments.items.map(item => allowed(need.attachments.account, item));
+      if (need.forward) {
+        const found = pick('zalo_messages', row => need.forward.includes(row.id));
+        facts.forward = { rows: structuredClone(found), accounts: pick('zalo_accounts', row => found.some(item => item.account_id === row.id)),
+          conversations: pick('zalo_conversations', row => found.some(item => item.conversation_id === row.id)) };
+      }
+      return { data: facts, error: null };
+    }),
     storage: { from: vi.fn(() => ({ createSignedUrl: vi.fn().mockResolvedValue({ data: { signedUrl: 'https://storage.example.test/storage/v1/object/sign/zalo-media/source-account/file?token=temporary' }, error: null }) })) },
-    from: table => {
-      const filters = [];
-      const query = { select: () => query, eq: (key, value) => { filters.push([key,value]); return query; },
-        maybeSingle: async () => ({ data: tables[table].find(row => filters.every(([key,value]) => row[key] === value)) || null, error: null }) };
-      return query;
-    },
   };
   const api = {
     sendMessage: vi.fn().mockResolvedValue({ message: count > 1 ? { msgId: 'caption-result' } : null, attachment: rows.map((_,index) => ({ msgId: `provider-${index}` })) }),
@@ -40,17 +52,17 @@ function fixture(kind = 'image', count = 1) {
     sendVoice: vi.fn().mockResolvedValue({ msgId: 'voice-result' }), sendVideo: vi.fn().mockResolvedValue({ msgId: 'video-result' }),
   };
   const download = vi.fn().mockImplementation(async url => ({ data: kind === 'image' || url.endsWith('/thumb') ? png() : Buffer.from('contents'), mime: 'application/octet-stream' }));
-  return { rows, job, tables, db, api, download, send: () => sendForwardMediaJob({ api }, job, 'recipient', 1, { db, download }) };
+  return { rows, job, tables, db, api, allowed, download, scope: async () => validateZaloCommandScope(job, await readSendFacts(job, scopeNeeds(job), db)), send: () => sendForwardMediaJob({ api }, job, 'recipient', 1, { db, download }) };
 }
 beforeEach(() => { state.receipts.length = 0; state.persistError = null; });
 
 describe('forwarding reads trusted source rows and preserves media', () => {
   it('allows a different source account in the same organization and sends using the checked destination', async () => {
     const f = fixture();
-    expect((await validateZaloCommandScope(f.job, f.db)).ok).toBe(true);
+    expect((await f.scope()).ok).toBe(true);
     await f.send();
     expect(f.api.sendMessage).toHaveBeenCalledWith({ msg: 'Ảnh phòng', attachments: [expect.objectContaining({ filename: 'anh.png', metadata: { width: 640, height: 480, totalSize: 32 } })] }, 'recipient', 1);
-    expect(state.receipts[0].args.p_receipts).toEqual([{ message_id: 'target-0', zalo_msg_id: 'provider-0', cli_msg_id: null }]);
+    expect(state.receipts[0].args.p_receipts).toEqual([{ message_id: target(0), zalo_msg_id: 'provider-0', cli_msg_id: null }]);
   });
   it('preserves every album image and maps the separate caption receipt explicitly', async () => {
     const f = fixture('image', 3); await f.send();
@@ -58,7 +70,7 @@ describe('forwarding reads trusted source rows and preserves media', () => {
     expect(f.api.sendMessage.mock.calls[0][0].attachments).toHaveLength(3);
     expect(f.api.sendMessage.mock.calls[0][0].msg).toBe('Ảnh phòng');
     expect(state.receipts[0].args.p_receipts.map(row => [row.message_id, row.zalo_msg_id])).toEqual([
-      ['target-0','provider-0'], ['target-1','provider-1'], ['target-2','provider-2'], ['caption', 'caption-result'],
+      [target(0),'provider-0'], [target(1),'provider-1'], [target(2),'provider-2'], [CAPTION, 'caption-result'],
     ]);
   });
   it('keeps file names and file delivery without forwarding the source URL as text', async () => {
@@ -66,11 +78,11 @@ describe('forwarding reads trusted source rows and preserves media', () => {
     expect(f.api.sendMessage.mock.calls[0][0]).toMatchObject({ msg: '', attachments: [{ filename: 'Bang-gia.pdf' }] });
   });
   it('retains a real file caption with its own canonical receipt', async () => {
-    const f = fixture('file'); f.job.payload.caption_message_id = 'caption'; f.job.payload.caption = 'Bảng giá mới'; f.job.payload.message_ids.push('caption');
+    const f = fixture('file'); f.job.payload.caption_message_id = CAPTION; f.job.payload.caption = 'Bảng giá mới'; f.job.payload.message_ids.push(CAPTION);
     f.api.sendMessage.mockResolvedValue({ message: { msgId: 'file-caption' }, attachment: [{ msgId: 'file-provider' }] });
     await f.send();
     expect(f.api.sendMessage.mock.calls[0][0].msg).toBe('Bảng giá mới');
-    expect(state.receipts[0].args.p_receipts.map(row => [row.message_id,row.zalo_msg_id])).toEqual([['target-0','file-provider'],['caption','file-caption']]);
+    expect(state.receipts[0].args.p_receipts.map(row => [row.message_id,row.zalo_msg_id])).toEqual([[target(0),'file-provider'],[CAPTION,'file-caption']]);
   });
   it('uploads voice bytes and calls sendVoice once, without sendMessage fallback', async () => {
     const f = fixture('voice'); await f.send();
@@ -93,13 +105,34 @@ describe('forwarding reads trusted source rows and preserves media', () => {
   it('re-signs stored media only after checking its organization ownership', async () => {
     const f = fixture(); f.rows[0].media_meta = { bucket: 'zalo-media', path: 'source-account/image.png' };
     await f.send();
-    expect(f.db.rpc).toHaveBeenCalledWith('zalo_worker_attachment_allowed_v1', { p_org: 'org', p_account: 'source-account', p_bucket: 'zalo-media', p_path: 'source-account/image.png' });
+    expect(f.allowed).toHaveBeenCalledExactlyOnceWith('source-account', { bucket: 'zalo-media', path: 'source-account/image.png' });
     expect(f.download.mock.calls[0][0]).toContain('/storage/v1/object/sign/');
   });
   it('rejects stored media outside the allowed ownership without calling Zalo', async () => {
-    const f = fixture(); f.rows[0].media_meta = { path: 'other-account/image.png' }; f.db.rpc.mockResolvedValue({ data: false });
+    const f = fixture(); f.rows[0].media_meta = { path: 'other-account/image.png' }; f.allowed.mockReturnValue(false);
     await expect(f.send()).rejects.toThrow('Không được truy cập');
     expect(f.download).not.toHaveBeenCalled(); expect(f.api.sendMessage).not.toHaveBeenCalled();
+  });
+  it('hỏi quyền cả album bằng một lệnh; một ảnh ngoài phạm vi thì không tải ảnh nào', async () => {
+    const f = fixture('image', 3); f.rows.forEach((row, index) => { row.media_meta = { path: `source-account/${index}.png` }; });
+    f.allowed.mockImplementation((_account, item) => item.path !== 'source-account/2.png');
+    await expect(f.send()).rejects.toThrow('Không được truy cập');
+    expect(f.db.rpc.mock.calls.filter(([, args]) => args.p_need.attachments)).toHaveLength(1);
+    expect(f.download).not.toHaveBeenCalled(); expect(f.api.sendMessage).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['nick nguồn sang công ty khác', f => { f.tables.zalo_accounts.find(row => row.id === 'source-account').organization_id = 'other'; }],
+    ['hội thoại nguồn sang công ty khác', f => { f.tables.zalo_conversations.find(row => row.id === f.rows[0].conversation_id).organization_id = 'other'; }],
+    ['hội thoại nguồn sang nick khác', f => { f.tables.zalo_conversations.find(row => row.id === f.rows[0].conversation_id).account_id = 'other'; }],
+  ])('%s thì không tải và không gửi', async (_name, change) => {
+    const f = fixture(); change(f);
+    await expect(f.send()).rejects.toThrow('Hội thoại nguồn ngoài phạm vi');
+    expect(f.download).not.toHaveBeenCalled(); expect(f.api.sendMessage).not.toHaveBeenCalled();
+  });
+  it('đường dẫn kho đi ngược thư mục bị chặn trước khi hỏi quyền', async () => {
+    const f = fixture(); f.rows[0].media_meta = { path: 'source-account/../other/a.png' };
+    await expect(f.send()).rejects.toThrow('Đường dẫn kho media không hợp lệ');
+    expect(f.allowed).not.toHaveBeenCalled(); expect(f.api.sendMessage).not.toHaveBeenCalled();
   });
   it('does not silently turn an image originally sent as a file into an image bubble', async () => {
     const f = fixture('file'); f.rows[0].media_label = 'scan.jpg';
@@ -114,7 +147,7 @@ describe('forwarding reads trusted source rows and preserves media', () => {
     ['missing media', row => { row.media_url = null; }],
   ])('rejects a %s source before any download or provider call', async (_label, mutate) => {
     const f = fixture(); mutate(f.rows[0]);
-    expect((await validateZaloCommandScope(f.job, f.db)).ok).toBe(false);
+    expect((await f.scope()).ok).toBe(false);
     await expect(f.send()).rejects.toThrow('không còn khả dụng');
     expect(f.download).not.toHaveBeenCalled(); expect(f.api.sendMessage).not.toHaveBeenCalled();
   });

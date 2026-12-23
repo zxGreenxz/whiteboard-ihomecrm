@@ -118,12 +118,18 @@ export function summarizeFleet(
   return summary;
 }
 
-export function filterFleet(fleet: NetworkBuilding[], filters: FleetFilters): NetworkBuilding[] {
+export function filterFleet(
+  fleet: NetworkBuilding[],
+  filters: FleetFilters,
+  now: number | Date = Date.now(),
+): NetworkBuilding[] {
   const search = filters.search?.trim().toLocaleLowerCase("vi") ?? "";
   return fleet.filter((site) => {
     if (search && !site.buildingName.toLocaleLowerCase("vi").includes(search)) return false;
     if (filters.health && filters.health !== "all" && site.health !== filters.health) return false;
     if (filters.backup && filters.backup !== "all" && site.backupStatus !== filters.backup) return false;
+    if (filters.focus === "incidents" && !site.incidents.some((incident) => incident.status !== "resolved")) return false;
+    if (filters.focus === "maintenance" && !isMaintenanceActive(site.maintenance, now)) return false;
     if (
       filters.firmware === "drift" &&
       site.router.firmware === site.router.targetFirmware
@@ -137,6 +143,30 @@ export function filterFleet(fleet: NetworkBuilding[], filters: FleetFilters): Ne
     ) return false;
     return true;
   });
+}
+
+/**
+ * Số đếm cho dải ô lọc nhanh. Mỗi ô bỏ qua ĐÚNG bộ lọc của chính nó và giữ mọi bộ
+ * lọc còn lại: đang lọc "Mất kết nối" thì ô "Suy giảm" vẫn ghi số toà sẽ thấy nếu
+ * bấm sang, thay vì tụt về 0.
+ */
+function summarizeFleetFacets(
+  fleet: NetworkBuilding[],
+  filters: FleetFilters,
+  now: number | Date,
+): FleetSummary {
+  const summarize = (cleared: FleetFilters) =>
+    summarizeFleet(filterFleet(fleet, { ...filters, ...cleared }, now), now, filters.severity);
+  const byHealth = summarize({ health: "all" });
+  const byFocus = summarize({ focus: "all" });
+  return {
+    online: byHealth.online,
+    degraded: byHealth.degraded,
+    offline: byHealth.offline,
+    openIncidents: byFocus.openIncidents,
+    activeMaintenance: byFocus.activeMaintenance,
+    staleBackups: summarize({ backup: "all" }).staleBackups,
+  };
 }
 
 const INCIDENT_SEVERITY_PRIORITY = {
@@ -168,7 +198,7 @@ export function deriveFleetView(
   filters: FleetFilters,
   now: number | Date = Date.now(),
 ) {
-  const filteredFleet = filterFleet(fleet, filters);
+  const filteredFleet = filterFleet(fleet, filters, now);
   const incidents = filteredFleet
     .flatMap((site) => site.incidents)
     .filter((incident) =>
@@ -180,8 +210,10 @@ export function deriveFleetView(
 
   return {
     fleet: filteredFleet,
-    summary: summarizeFleet(filteredFleet, now, filters.severity),
+    summary: summarizeFleetFacets(fleet, filters, now),
     incidents: selectPriorityIncidents(incidents),
+    /** Số sự cố đang mở trong đúng các toà đang hiện, trước khi cắt còn nhóm ưu tiên. */
+    openIncidentCount: incidents.length,
   };
 }
 

@@ -1332,6 +1332,24 @@
         }
       ],
       "raSoatBoi": "Claude Code — xoá dữ liệu quay số 23/12/2026 (hồ sơ ghi khi sinh lại provenance ngay sau khi áp)"
+    },
+    "supabase/migrations/20261222155204_zalo_doc_gop_truoc_khi_gui.sql": {
+      "sha256": "11a89f869c66a933c73c9c43c8dc4f74f69d9397771b3d96f4600ae5eb065eb5",
+      "missingObjects": [
+        "function:public.zalo_worker_send_facts_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Hàm mới chỉ đọc, gộp các lệnh đọc trước khi gửi một tin Zalo thành một, chỉ service_role gọi. Test chạy processJob thật với đúng SQL này trên PostgreSQL tạm. Migration đang chờ forward lane trên production.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261222155204_zalo_doc_gop_truoc_khi_gui.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.zalo_worker_send_facts_v1("
+        },
+        {
+          "duong_dan": "worker/__tests__/send-path-reads.test.js",
+          "trich_doan": "describe('zalo_worker_send_facts_v1', () => {"
+        }
+      ]
     }
   }
 }

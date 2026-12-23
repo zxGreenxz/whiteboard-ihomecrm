@@ -44,7 +44,7 @@ function StructuredFields({
 export function ChangesTab({ site, isDemo = true }: { site: NetworkBuilding; isDemo?: boolean }) {
   return (
     <section className="nc-panel">
-      <div className="nc-panel-heading"><div><p className="nc-eyebrow">{isDemo ? "Mô phỏng cục bộ · không gọi router thật" : "Hàng đợi worker · có backup và kiểm tra sau"}</p><h3>Thay đổi</h3></div><strong>{site.jobs.length} lần thực hiện</strong></div>
+      <div className="nc-panel-heading"><div><h3>Thay đổi</h3><p className="nc-eyebrow">{isDemo ? "Mô phỏng cục bộ · không gọi router thật" : "Hàng đợi worker · có backup và kiểm tra sau"}</p></div><strong>{site.jobs.length} lần thực hiện</strong></div>
       {site.jobs.length ? (
         <ol className="nc-job-list" aria-live="polite">
           {site.jobs.map((job) => {
@@ -56,8 +56,8 @@ export function ChangesTab({ site, isDemo = true }: { site: NetworkBuilding; isD
               <p><strong>Lý do:</strong> {job.reason}</p>
               <p><strong>Người thực hiện:</strong> {job.actor.label}</p>
               <p><strong>Mã thao tác:</strong> <code>{job.action}</code></p>
-              <div><strong>Mục tiêu thực hiện:</strong><StructuredFields fields={job.target} emptyLabel="Không có mục tiêu" /></div>
-              <div className="mt-2"><strong>Tham số thao tác:</strong><StructuredFields fields={job.parameters} emptyLabel="Không có tham số" /></div>
+              <div><strong>Mục tiêu thực hiện:</strong>{" "}<StructuredFields fields={job.target} emptyLabel="Không có mục tiêu" /></div>
+              <div className="mt-2"><strong>Tham số thao tác:</strong>{" "}<StructuredFields fields={job.parameters} emptyLabel="Không có tham số" /></div>
               <ol className="nc-stage-list">{job.stages.map((stage) => {
                 const currentStageStatus = stageStatus[stage.status];
                 const StageStatusIcon = currentStageStatus.icon;
