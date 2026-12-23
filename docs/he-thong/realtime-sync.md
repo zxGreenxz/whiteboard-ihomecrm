@@ -123,7 +123,8 @@ Hợp đồng [subscribeResilient](../../src/lib/realtime/subscribeResilient.ts)
 |---|---|
 | SUBSCRIBED mà trước đó không có lỗi nào (join đầu suôn sẻ, SUBSCRIBED lặp) | không làm gì (dữ liệu vừa tải là mới) |
 | SUBSCRIBED sau CHANNEL_ERROR / TIMED_OUT / CLOSED — **kể cả lỗi trước lần SUBSCRIBED đầu** | `onResync()` một lần (điều kiện là `needResync`, không phải "đã từng SUBSCRIBED" — RT-CLIENT-4) |
-| Tab ẩn ≥ 60 s rồi hiện lại với kênh vẫn sống, hoặc window `online` lúc tab đang xem (sau lần SUBSCRIBED đầu) | `onResync()` |
+| Kênh vẫn sống: tab ẩn ≥ 60 s rồi hiện lại, hoặc window `online` lúc tab đang xem (sau lần SUBSCRIBED đầu) | `onResync()` |
+| Tab đang xem, mạng rớt làm kênh rớt theo, rồi window `online` | nối lại socket ngay (thư viện để nhịp thử tới 10 s), đợi `system` 'ok' rồi `onResync()` một lần; quá 4 s (tối đa 8 s nếu `online` lặp lại) thì tải bằng HTTP trước; hết giờ mà máy vẫn mất mạng thì đợi `online` kế tiếp; hai lượt vẫn cách nhau ≥ 10 s (§4.1) |
 | Nối lại, có mạng lại lúc tab **ẩn** | chỉ ghi nhớ; hiện lại mới `onResync()` một lần, kể cả ẩn chưa đủ 60 s (§4.1) |
 | Tab hiện lại mà kênh **chưa sẵn sàng** (rớt lúc ẩn, hoặc vừa nghỉ xong) | đợi `system` 'ok' rồi `onResync()` một lần; quá 4 s thì tải bằng HTTP trước, kênh sẵn sàng sau đó bù thêm một lượt |
 | Nhiều nguồn bắn cùng lúc | giãn cách 10 s/kênh chống dồn; lượt bắt kịp **sau gián đoạn** bị giãn cách chặn thì **hoãn** tới `lastResyncAt + 10 s` (một timer trailing, huỷ khi dọn hoặc khi đã có lượt khác chạy) — không vứt (RT-CLIENT-3) |
@@ -132,10 +133,9 @@ Hợp đồng [subscribeResilient](../../src/lib/realtime/subscribeResilient.ts)
 | Nút "Tải lại dữ liệu" (`requestResyncAll`) | `onResync()` mọi kênh ngay, bỏ giãn cách |
 | Teardown chủ động | không cảnh báo, không dựng lại, rời store sức khoẻ, huỷ mọi timer |
 
-Vì sao trailing mà không "đang gián đoạn thì visibility/online nhường cho SUBSCRIBED": ca hai lần rớt cách
-nhau < 10 s là SUBSCRIBED↔SUBSCRIBED, cách nhường không chữa được; và khi WebSocket bị chặn mà HTTP vẫn chạy,
-visibility/online vẫn phải làm tươi được bằng HTTP. Riêng ca tab hiện lại khi kênh chưa nối thì từ 23/12/2026
-đợi kênh sẵn sàng trước (bản cũ tải ngay lúc hiện rồi tải lần nữa khi kênh nối xong, hai lượt cho mỗi lần mở lại).
+Vì sao vẫn cần trailing: ca hai lần rớt cách nhau < 10 s là SUBSCRIBED↔SUBSCRIBED, đợi kênh không chữa được. Vì
+sao đợi có hạn (4 s, `online` lặp lại thì tối đa 8 s): WebSocket bị chặn mà HTTP vẫn chạy thì vẫn phải làm tươi được bằng HTTP. Bản cũ tải ngay lúc
+hiện hoặc lúc có mạng rồi tải lần nữa khi kênh nối xong; từ 23/12/2026 cả hai ca đợi kênh trước.
 
 `onResync` chỉ làm tươi query **active** (`refetchType: 'active'`); query nền bị đánh dấu cũ, tải lại lúc
 mở. Kênh nào có bộ gom thì `onResync` hủy việc chờ (lượt bắt kịp đã phủ).
@@ -165,6 +165,13 @@ database; client khác tab web (ví dụ worker Zalo) còn nối thì các kết
 
 Thứ tự lúc hiện lại là bắt buộc: lượt làm tươi của kênh huỷ request đang chạy rồi gọi lại, còn lượt focus/online
 của React Query nhập vào request đang chạy. Kênh phải chạy **trước**, nếu không mỗi query tải hai lần.
+
+**Có mạng lại ở tab đang xem** đi cùng đường đợi đó, vì một lần rớt từng làm mỗi danh sách tải ba lần: lượt `online`
+của React Query, lượt bắt kịp huỷ rồi gọi lại, và lượt sau khi kênh nối xong. React Query gắn listener
+`online` trước nên chạy trước (Chrome không ưu tiên listener capture ở `window`), vì vậy `QueryCacheTheoTab` lùi lượt
+của nó một nhịp để kênh đi trước. Màn mở lúc mất mạng (query chưa có dữ liệu) không
+đợi: có mạng là tải ngay, đổi lại màn đó có thể tải thêm một lượt khi kênh nối xong. Query `staleTime: 0` cũng có thể
+tải hai lượt khi các kênh nối xong lệch nhau.
 
 Ngắt kênh chuông ở tab ẩn không làm mất thông báo hệ thống: thông báo ra màn hình khoá đi bằng Web Push + service
 worker ([sw.js](../../public/sw.js)), không qua kênh này; tin đẩy tới cũng làm mới chuông ngay cả ở tab ẩn
@@ -296,13 +303,14 @@ Mutation lo tức thì cho client hiện tại; hub lo cross-client. Mẫu `setQ
 
 1. Mở màn cần kiểm ở **tab/thiết bị A**; ở **tab/thiết bị B** tạo/sửa/xoá dòng liên quan ⇒ trong ~1–3 s màn A
    tự làm mới, không nháy "Đang tải", console sạch.
-2. **Bắt kịp**: ngắt mạng A (DevTools offline) ~30 s, sửa ở B, bật lại ⇒ A tự cập nhật sau khi kênh nối lại;
+2. **Bắt kịp**: ngắt mạng A (DevTools offline) ~30 s, sửa ở B, bật lại ⇒ A tự cập nhật sau khi kênh nối lại, mỗi
+   danh sách một lệnh;
    gián đoạn ≥10 s thì dải "Mất kết nối cập nhật tự động" hiện rồi tự ẩn.
 3. **Tab nền**: ẩn tab bất kỳ, phát sự kiện ở B ⇒ A không refetch cho tới khi hiện lại (một lượt). Chrome hãm
    timer của tab ẩn về mỗi phút một nhịp, nên đếm lệnh ở tab ẩn phải chờ hơn 60 s mới kết luận được.
 4. **Nghỉ**: ẩn tab quá 10 phút ⇒ WebSocket đóng; hiện lại ⇒ nối, tải một lượt, không hiện dải cảnh báo.
 5. Unit test: `useRealtimeDataSync.test.ts` (cụm, tiếng vọng, bắt kịp), `realtimeSubscribeResilient.test.ts`,
-   `realtimeTabNghi.test.ts` (tab ẩn, nghỉ 10 phút, đăng xuất lúc nghỉ),
-   `realtimeTabNghiThuVien.test.ts` (nghỉ rồi hiện lại với supabase-js thật),
+   `realtimeTabNghi.test.ts` (tab ẩn, nghỉ 10 phút, đăng xuất lúc nghỉ, có mạng lại lúc đang xem),
+   `realtimeTabNghiThuVien.test.ts` (nghỉ rồi hiện lại, rớt mạng rồi nối lại, với supabase-js thật),
    `realtimeBurstScheduler.test.ts`, `useZaloRealtime.test.tsx`, `networkCenterRealtimeSync.test.ts`,
    `RealtimeSyncBanner.feedback.test.tsx`.
