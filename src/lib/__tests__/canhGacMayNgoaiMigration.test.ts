@@ -31,13 +31,13 @@ beforeAll(async () => {
     CREATE TABLE app_private.network_worker_release_heartbeats(worker_id uuid, heartbeat_at timestamptz);
     CREATE TABLE public.camera_recorders(id uuid PRIMARY KEY, organization_id uuid, enabled boolean);
     CREATE TABLE public.camera_recorder_current(recorder_id uuid, received_at timestamptz);
-    CREATE TABLE public.network_worker_credentials(id uuid PRIMARY KEY, worker_id uuid, expires_at timestamptz, revoked_at timestamptz);
+    CREATE TABLE public.network_worker_credentials(id uuid PRIMARY KEY, worker_id uuid, expires_at timestamptz, revoked_at timestamptz, last_used_at timestamptz);
     INSERT INTO public.network_workers VALUES ('${WORKER}', 'ACTIVE');
     INSERT INTO public.network_worker_assignments VALUES ('${org}', '${WORKER}', true, now() - interval '30 days', null);
     INSERT INTO app_private.network_worker_release_heartbeats VALUES ('${WORKER}', now());
     INSERT INTO public.camera_recorders VALUES ('${DAU_GHI}', '${org}', true);
     INSERT INTO public.camera_recorder_current VALUES ('${DAU_GHI}', now());
-    INSERT INTO public.network_worker_credentials VALUES ('${KHOA}', '${WORKER}', now() + interval '75 days', null);
+    INSERT INTO public.network_worker_credentials VALUES ('${KHOA}', '${WORKER}', now() + interval '75 days', null, now());
     CREATE SCHEMA cron;
     CREATE TABLE cron.job(jobid bigserial PRIMARY KEY, jobname text UNIQUE, schedule text, command text);
     CREATE FUNCTION cron.schedule(text, text, text) RETURNS bigint LANGUAGE sql AS $$
@@ -63,8 +63,8 @@ describe("Canh gác chương trình giám sát mạng và camera", () => {
     expect(await chay()).toBe(1);
     expect(await chay()).toBe(0);
     expect(await tin()).toMatchObject([
-      { user_id: chu, loai: "camera_im", push_state: "QUEUED", subject: "Giám sát camera đã ngừng" },
-      { user_id: chu, loai: "mang_im", push_state: "QUEUED", subject: "Giám sát mạng đã ngừng" },
+      { user_id: chu, loai: "camera_im", push_state: "QUEUED", subject: "Giám sát camera đã ngừng", content: expect.stringMatching(/^Giám sát camera không báo về từ \d\d:\d\d \d\d\/\d\d\./) },
+      { user_id: chu, loai: "mang_im", push_state: "QUEUED", subject: "Giám sát mạng đã ngừng", content: expect.stringMatching(/^Giám sát mạng không báo về từ /) },
     ]);
   }));
 
@@ -78,15 +78,34 @@ describe("Canh gác chương trình giám sát mạng và camera", () => {
     expect(await chay()).toBe(0);
   }));
 
-  it("khoá còn dưới 14 ngày thì báo; đã có khoá mới thì thôi, khoá thu hồi không tính", rieng(async () => {
+  it("sống lại rồi ngừng lần nữa trong ngày thì báo ngay, không bị tin lần trước nén", rieng(async () => {
+    await mang("61 minutes");
+    expect(await chay()).toBe(1);
+    await db.exec("UPDATE public.notifications SET created_at = now() - interval '10 hours'");
+    await mang("2 hours");
+    expect(await chay()).toBe(1);
+    expect(await chay()).toBe(0);
+  }));
+
+  it("máy được giao việc mà chưa báo về lần nào thì tính từ lúc giao", rieng(async () => {
+    await db.exec("DELETE FROM app_private.network_worker_release_heartbeats; UPDATE public.network_worker_assignments SET active_from = now() - interval '30 minutes'");
+    expect(await chay()).toBe(0);
+    await db.exec("UPDATE public.network_worker_assignments SET active_from = now() - interval '2 hours'");
+    expect(await chay()).toBe(1);
+  }));
+
+  it("khoá đang dùng còn dưới 14 ngày thì báo; khoá mới phải cài vào máy mới hết nhắc, khoá thu hồi không tính", rieng(async () => {
     await khoa("15 days");
     expect(await chay()).toBe(0);
     await khoa("9 days");
-    await db.exec(`INSERT INTO public.network_worker_credentials VALUES ('${u(803)}', '${WORKER}', now() + interval '80 days', now())`);
+    const nhacLai = async () => { await db.exec("UPDATE public.notifications SET created_at = now() - interval '24 hours'"); return chay(); };
+    await db.exec(`INSERT INTO public.network_worker_credentials VALUES ('${u(803)}', '${WORKER}', now() + interval '80 days', now(), now())`);
     expect(await chay()).toBe(1);
     expect((await tin())[0]).toMatchObject({ loai: "khoa_sap_het", content: expect.stringMatching(/^Khoá hết hạn ngày \d\d\/\d\d\/\d{4}\./) });
-    await db.exec(`UPDATE public.notifications SET created_at = now() - interval '24 hours'; UPDATE public.network_worker_credentials SET revoked_at = null`);
-    expect(await chay()).toBe(0);
+    await db.exec("UPDATE public.network_worker_credentials SET last_used_at = null, revoked_at = null WHERE revoked_at IS NOT NULL");
+    expect(await nhacLai()).toBe(1);
+    await db.exec(`UPDATE public.network_worker_credentials SET last_used_at = now() + interval '1 minute' WHERE id = '${u(803)}'`);
+    expect(await nhacLai()).toBe(0);
   }));
 
   it("worker không còn được giao và đầu ghi đã tắt thì không báo", rieng(async () => {

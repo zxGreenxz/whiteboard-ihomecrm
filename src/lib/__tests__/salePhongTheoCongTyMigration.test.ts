@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { latestMigrationFunction } from '@/test/latestMigrationFunction';
 
 // Mỗi ca dựng CSDL PGlite riêng mất 10–20 giây trên máy chậm.
 vi.setConfig({ testTimeout: 120_000 });
@@ -710,8 +711,7 @@ describe('Thông tin in ảnh phòng trống theo đúng phạm vi trang Sale', 
       const bangSale = async () => (await asUser<{ p: Page & { server_now?: string } }>(local, QUANLY, 'SELECT public.get_sale_room_inventory_v1($1) p', [ORG])).rows[0].p;
       const truocMotLuot = await bangSale();
       // Bản tính một lượt là thân ĐANG CHẠY: áp cả tệp hai lượt (tiền kiểm đòi đúng md5 ở trên), bảng Sale phải y hệt.
-      const factKey = readFileSync('supabase/migrations/20261021063721_sale_room_timed_policy_v1.sql', 'utf8').replace(/\r\n/g, '\n');
-      await local.exec(/CREATE OR REPLACE FUNCTION app_private\.sale_room_fact_key_v1\([\s\S]*?\$fn\$;/.exec(factKey)![0]);
+      await local.exec(latestMigrationFunction('app_private.sale_room_fact_key_v1'));
       const truocCoKhoa = await bangSale();
       await local.exec(`CREATE TABLE public.income_expenses(id uuid, organization_id uuid, room_id uuid, contract_id uuid, type text, approval_status text,
         deleted_at timestamptz)`);

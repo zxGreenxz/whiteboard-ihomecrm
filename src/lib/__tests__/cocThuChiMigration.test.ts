@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { latestMigrationFunction } from '@/test/latestMigrationFunction';
 import { DEPOSIT_AMOUNT_SERVER_MESSAGE } from '../incomeExpenseValidation';
 
 // Mỗi ca dựng CSDL PGlite riêng mất 10–20 giây trên máy chậm.
@@ -652,9 +653,8 @@ describe('tiền kiểm và hậu kiểm md5 của file migration', () => {
 });
 
 describe('bảng Sale tính một lượt: từng phòng y hệt bản đợt 3', () => {
-  // Công thức khoá tình trạng nằm ở hai nơi (hàm này và sale_room_fact_key_v1): nạp hàm thật để đổi một nơi là đỏ.
-  const factKeySql = /CREATE OR REPLACE FUNCTION app_private\.sale_room_fact_key_v1\([\s\S]*?\$fn\$;/
-    .exec(readFileSync('supabase/migrations/20261021063721_sale_room_timed_policy_v1.sql', 'utf8').replace(/\r\n/g, '\n'))![0];
+  // Công thức khoá tình trạng nằm ở hai nơi (hàm này và sale_room_fact_key_v1): nạp thân mới nhất để đổi một nơi là đỏ.
+  const factKeySql = latestMigrationFunction('app_private.sale_room_fact_key_v1');
   const XEM_BANG = [SALE, CHU, XEM, COC_TOA];
 
   it('khối cọc, cờ quyền, khoá và ghi chú tình trạng không đổi với bốn kiểu người xem', async () => {

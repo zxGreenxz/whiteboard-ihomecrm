@@ -5,7 +5,7 @@
 --   lời chỉ tuỳ vào nick (có 7 nick, 3.713 hội thoại). Một trang 1.000 hội thoại mất 1,0–1,4 giây, mở danh sách phải tải 4 trang.
 --   Hỏi trước «những nick tôi KHÔNG được đọc» rồi so mã nick: cùng trang đó còn dưới 0,1 giây.
 --
--- KHÔNG ĐỔI: điều kiện được xem. work_ai_can_read_v1 giữ lại (hàm khác và phép kiểm còn dùng). CHẠY LẠI: vô hại.
+-- KHÔNG ĐỔI: điều kiện được xem. work_ai_can_read_v1 giữ lại để lùi; không luật nào còn gọi nó. CHẠY LẠI: vô hại.
 -- ĐIỀU KIỆN: hội thoại, tin và nick đã giao phải cùng công ty với nick. Trigger trg_autofill_org_zalo, zz_zalo_guard_relations và
 --   zz_khoa_organization_id giữ điều đó; khối dưới kiểm lại hội thoại và nick (không quét bảng tin nhắn vì bảng lớn).
 -- LÙI: ba ALTER POLICY về work_ai_can_read_v1(organization_id, nick) rồi DROP hàm mới.
