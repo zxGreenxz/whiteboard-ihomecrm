@@ -60,7 +60,6 @@ export const JOB_LIST_SELECT = `
 // — queryKey/queryFn 1 nguồn duy nhất, prefetch lệch key là vô dụng.
 export const jobsQuery = (filters?: TaskFilters) => ({
     queryKey: ["jobs", filters] as const,
-    gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5')
     queryFn: async () => {
       // Trục ngày: mặc định "ngày tạo" (giữ hành vi cũ), đổi được sang "ngày
       // hoàn thành" để đối chiếu với bảng lương — lương bucket theo
@@ -216,6 +215,7 @@ export const useUpdateJobStatus = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       toast.success("Trạng thái đã được cập nhật thành công");
     },
     onError: (error) => {
@@ -244,6 +244,7 @@ export const useUpdateJob = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       toast.success("Đã cập nhật công việc.");
     },
     onError: (error) => {
@@ -327,6 +328,7 @@ export const useDeleteJob = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
       toast.success("Đã xóa công việc.");
     },
     onError: (error) => {

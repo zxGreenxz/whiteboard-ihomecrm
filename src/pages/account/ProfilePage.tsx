@@ -4,7 +4,8 @@ import { passwordFieldErrors, AvatarProfilePartialError } from '@/lib/accountFee
 import { actionErrorMessage, notifyActionError } from '@/lib/actionFeedback';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
-import { useState, useRef, lazy, Suspense } from "react";
+import { useState, useRef, Suspense } from "react";
+import { lazyPhonePage } from "@/lib/lazyWithRetry";
 import { Link } from "react-router-dom";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import MainLayout from "@/components/layout/MainLayout";
@@ -268,7 +269,7 @@ function ProfileDesktop() {
   );
 }
 
-const AccountMobilePage = lazy(() => import("./AccountMobilePage"));
+const AccountMobilePage = lazyPhonePage(() => import("./AccountMobilePage"));
 
 export default function ProfilePage() {
   const isPhone = usePhoneViewport();

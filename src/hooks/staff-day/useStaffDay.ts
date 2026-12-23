@@ -24,6 +24,8 @@ const omitEmpty = (args: Record<string, unknown>) =>
 
 /** Màn đang diễn ra làm mới 30 giây/lần khi tab đang mở; lịch sử thì không cần. */
 const LIVE = { staleTime: 20_000, refetchInterval: 30_000, refetchOnWindowFocus: true } as const;
+/** Danh sách cả đội tốn khoảng 1 giây máy chủ mỗi lượt, nên thưa hơn. */
+const TEAM_LIVE = { ...LIVE, refetchInterval: 120_000 } as const;
 const HISTORY = { staleTime: 60_000 } as const;
 
 // Danh sách và tuyến phụ thuộc cả người đang xem. Giữ tiền tố để mọi thao tác
@@ -47,7 +49,7 @@ export function useStaffDayTeam(date?: string, enabled = true, background = fals
       if (team.organization_id !== org) throw new Error("Sai công ty");
       return team;
     },
-    ...(date ? HISTORY : LIVE),
+    ...(date ? HISTORY : TEAM_LIVE),
     meta: background ? { silent: true } : undefined,
   });
 }

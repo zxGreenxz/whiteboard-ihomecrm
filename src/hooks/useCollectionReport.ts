@@ -13,7 +13,7 @@
 //   - payments giữ (id, amount, payment_date, payment_method, created_at) cho
 //     lọc theo ngày + phương thức (TM/TT/TK) + Hoàn tác + hiển thị giờ thu;
 //     khoản đã hoàn tác (reversed_at) bị loại ngay sau khi tải
-//   - KHÔNG count:'exact'
+//   - KHÔNG tự đếm ở đây: fetchAllRows đã xin tổng số dòng ở trang đầu
 // =============================================
 
 import { financialReadNumber, financialReadRows } from '@/lib/financialReadValidation';
@@ -43,16 +43,25 @@ const THU_TIEN_SELECT = `
   payments (id, amount, payment_date, payment_method, created_at, collection_id, reversed_at)
 `;
 
-/** 1 query hoá đơn/kỳ (mọi toà) dùng chung cho cả trang Thu tiền. */
-export const useThuTienInvoices = (billing_month: string) => {
+/**
+ * Phạm vi đọc của trang Thu tiền: công ty đang chọn + các toà được xem, xếp sẵn để làm khoá.
+ * Hoá đơn và người thu (useInvoiceCollectors) PHẢI cùng dùng một phạm vi này.
+ */
+export const useThuTienScope = () => {
   const { selectedOrganizationId } = useOrganization();
   const scope = useThuTienBuildings();
   const buildingIds = scope.data?.map(building => building.id).sort();
+  return { selectedOrganizationId, buildingIds, ready: !!selectedOrganizationId && buildingIds !== undefined && !scope.isError };
+};
+
+/** 1 query hoá đơn/kỳ (mọi toà) dùng chung cho cả trang Thu tiền. */
+export const useThuTienInvoices = (billing_month: string) => {
+  const { selectedOrganizationId, buildingIds, ready } = useThuTienScope();
   return useQuery({
     // Root 'invoices' GIỮ NGUYÊN → mọi invalidateQueries(['invoices']) hiện có
     // (useBulkRecordPayment/useDeletePayment/useUpdateInvoiceNote…) vẫn bắt được.
     queryKey: ['invoices', 'thu-tien', selectedOrganizationId, buildingIds, billing_month],
-    enabled: !!selectedOrganizationId && buildingIds !== undefined && !scope.isError,
+    enabled: ready,
     queryFn: async (): Promise<InvoiceWithRelations[]> => {
       if (!selectedOrganizationId || !buildingIds) throw new Error('Chưa xác nhận phạm vi thu tiền.');
       if (buildingIds.length === 0) return [];

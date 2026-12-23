@@ -12,7 +12,7 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{
  return q;
 }}}));
 vi.mock('@/hooks/useBuildings',()=>({useBuildings:()=>({data:io.buildings}),useUpdateBuilding:()=>({mutate:vi.fn(),isPending:false})}));
-vi.mock('@/hooks/useRooms',()=>({useRooms:()=>({data:io.rooms})}));
+vi.mock('@/hooks/useRooms',()=>({useRoomsWithImages:()=>({data:io.rooms})}));
 vi.mock('@/components/ui/searchable-select',()=>({SearchableSelect:({value,onValueChange,options,placeholder,disabled}:{value:string;onValueChange:(value:string)=>void;options:Array<{value:string;label:string}>;placeholder:string;disabled?:boolean})=><select aria-label={placeholder} value={value} onChange={event=>onValueChange(event.target.value)} disabled={disabled}><option value="">{placeholder}</option>{options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>}));
 const imageEditor=({value,onChange,onUploadingChange}:{value:string[];onChange:(value:string[])=>void;onUploadingChange?:(busy:boolean)=>void})=><div><input aria-label="Ảnh test" value={value.join(',')} onChange={event=>onChange(event.target.value?[event.target.value]:[])}/><button type="button" onClick={()=>onUploadingChange?.(true)}>Bắt đầu upload test</button><button type="button" onClick={()=>onUploadingChange?.(false)}>Xong upload test</button></div>;
 vi.mock('../SaleImageManager',()=>({default:(props:Parameters<typeof imageEditor>[0])=>imageEditor(props)}));

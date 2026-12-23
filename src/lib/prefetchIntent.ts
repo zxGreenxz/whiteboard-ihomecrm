@@ -13,6 +13,7 @@
 // =============================================================
 
 import type { QueryClient } from "@tanstack/react-query";
+import { loadInBackground } from "./chunkReload";
 import type { PrefetchDomain } from "./prefetchPages";
 
 // href sidebar/launcher → domain prefetch. Chỉ 4 trang được nạp nền; href khác
@@ -35,7 +36,6 @@ export function prefetchOnIntent(qc: QueryClient, href: string): void {
   if (now - (lastAt.get(domain) ?? 0) < THROTTLE_MS) return;
   lastAt.set(domain, now);
   // Import động: prefetchPages kéo theo hooks 4 trang — không nhét vào chunk layout.
-  import("./prefetchPages")
-    .then((m) => m.prefetchDomain(qc, domain))
-    .catch(() => {});
+  // Vừa phát hành thì tệp này cũng có thể đã đổi tên: hỏng ở nền thì thôi, không tải lại trang khi người dùng đang gõ.
+  void loadInBackground(async () => (await import("./prefetchPages")).prefetchDomain(qc, domain));
 }

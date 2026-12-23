@@ -94,7 +94,8 @@ describe('useContractMovements — dữ liệu đủ và hiệu lực', () => {
       expect(call.ops.filter(([op]) => op === 'order').at(-1)?.[1][0]).toBe('id');
       expect(call.ops.find(([op]) => op === 'gte')?.[1][1]).toBe('2026-09-01');
       expect(call.ops.find(([op]) => op === 'lt')?.[1][1]).toBe('2026-10-01');
-      expect(call.ops.at(-1)?.[0]).toBe('range');
+      // Trang đầu còn một bước setHeader do fetchAllRows xin tổng số dòng.
+      expect(call.ops.filter(([op]) => op !== 'setHeader').at(-1)?.[0]).toBe('range');
     }
   });
 

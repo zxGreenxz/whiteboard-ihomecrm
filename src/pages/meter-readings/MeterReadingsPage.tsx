@@ -1,4 +1,5 @@
 import { useState, useCallback, lazy, Suspense } from "react";
+import { lazyPhonePage } from "@/lib/lazyWithRetry";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import MainLayout from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
@@ -202,7 +203,7 @@ const MeterReadingsDesktop = () => {
   );
 };
 
-const MeterReadingsMobilePage = lazy(() => import("./MeterReadingsMobilePage"));
+const MeterReadingsMobilePage = lazyPhonePage(() => import("./MeterReadingsMobilePage"));
 
 export default function MeterReadingsPage() {
   const isPhone = usePhoneViewport();

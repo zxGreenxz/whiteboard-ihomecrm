@@ -94,8 +94,15 @@ const IncomeExpenseQuickCreateDialog = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const caretToEndRef = useRef(false);
 
-  const { data: buildings = [] } = useIncomeExpenseFormBuildings();
-  const { data: allRooms = [] } = useIncomeExpenseFormRooms(undefined, { allWhenEmpty: true });
+  const buildingsQuery = useIncomeExpenseFormBuildings();
+  const { data: buildings = [] } = buildingsQuery;
+  const roomsQuery = useIncomeExpenseFormRooms(undefined, { allWhenEmpty: true });
+  const { data: allRooms = [] } = roomsQuery;
+  // Hộp chỉ tải danh sách từ lúc mở: chưa về thì chưa được nói «không tìm thấy phòng».
+  // Tải hỏng cũng vậy: báo «không tìm thấy» là đẩy người dùng ghi phiếu cho cả toà thay vì cho phòng.
+  const placesFailed = buildingsQuery.isLoadingError || roomsQuery.isLoadingError;
+  const placesIssue = placesFailed ? "Chưa tải được danh sách phòng."
+    : buildingsQuery.isPending || roomsQuery.isPending ? "Đang tải danh sách phòng…" : undefined;
   const { data: accounts = [] } = useAccounts();
   const modeLower = mode === "INCOME" ? "income" : "expense";
   const { data: typeRows = [] } = useIncomeExpenseTypes(modeLower);
@@ -499,14 +506,19 @@ const IncomeExpenseQuickCreateDialog = ({
                     ? "Toàn tòa nhà (không phòng)"
                     : parsed.roomToken || "(chưa có)"
                 }
-                error={parsed.errors.roomNotFound ?? (depositNeedsRoom ? DEPOSIT_ROOM_REQUIRED_MESSAGE : undefined)}
+                error={placesIssue ?? parsed.errors.roomNotFound ?? (depositNeedsRoom ? DEPOSIT_ROOM_REQUIRED_MESSAGE : undefined)}
               />
               <PreviewRow
                 label="Tòa nhà"
                 ok={!!parsed.buildingId}
                 value={parsed.buildingToken || "(chưa có)"}
-                error={parsed.errors.buildingNotFound}
+                error={placesIssue ? undefined : parsed.errors.buildingNotFound}
               />
+              {placesFailed && (
+                <Button type="button" variant="outline" size="sm" onClick={() => void Promise.all([buildingsQuery, roomsQuery].filter((query) => query.isError).map((query) => query.refetch()))}>
+                  Tải lại danh sách phòng
+                </Button>
+              )}
               <PreviewRow
                 label="Hạng mục"
                 ok={!!parsed.typeId}

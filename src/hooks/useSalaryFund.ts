@@ -55,58 +55,59 @@ export interface PendingPayout {
   voucherDate: string | null;
 }
 
+type SalaryPayoutLink = {
+  staff_id: string | null;
+  payout_voucher_id: string | null;
+  voucher: {
+    id: string;
+    total_amount: number | string | null;
+    approval_status: string | null;
+    voucher_date: string | null;
+    deleted_at: string | null;
+    items: { description: string | null; quantity: number | string | null; unit_price: number | string | null }[] | null;
+  } | null;
+};
+
+/** Phiếu còn chờ duyệt của những người đang hiện. Thiếu phiếu hay thiếu tiền thì ném, không coi như "không có phiếu". */
+export function pendingPayoutsOf(rows: SalaryPayoutLink[], staffIds: readonly string[]): PendingPayout[] {
+  const pending: PendingPayout[] = [];
+  for (const { staff_id, voucher } of rows) {
+    if (!staff_id) throw new TypeError('Invalid salary payout link');
+    if (!staffIds.includes(staff_id)) continue;
+    if (!voucher?.approval_status) throw new TypeError('Incomplete salary voucher source');
+    if (voucher.approval_status !== "UNAPPROVED" || voucher.deleted_at) continue;
+    // Cả hai đường chi (canonical + legacy) ghi dòng cấn trừ là "Tiền phòng (khấu trừ)…".
+    // Trừ dòng đó ra để so được với thực nhận (take_home đã trừ tiền phòng).
+    const rent = financialReadRows(voucher.items).reduce((sum, item) => /^Tiền phòng/i.test(item.description || "")
+      ? sum + financialReadNumber(item.quantity) * financialReadNumber(item.unit_price) : sum, 0);
+    pending.push({
+      staffId: staff_id, voucherId: voucher.id, voucherDate: voucher.voucher_date ?? null,
+      amount: Math.max(0, financialReadNumber(voucher.total_amount) - rent),
+    });
+  }
+  return pending;
+}
+
 /**
  * Phiếu chi lương đã lập nhưng CHƯA DUYỆT của kỳ. salary_payout_v1 tạo phiếu
  * UNAPPROVED và gắn vào salary_monthly.payout_voucher_id; `paid` chỉ tăng khi
  * duyệt. `amount` là phần thực nhận của phiếu (không gồm dòng cấn trừ tiền phòng).
+ *
+ * Một lệnh cho cả kỳ, chạy ngay khi biết người xem là quản trị (không chờ bảng lương); `staffIds` chỉ để lọc kết quả.
  */
-export const useSalaryPendingPayouts = (periodMonth: string, staffIds: string[]) => {
-  const key = [...staffIds].sort();
-  return useQuery<PendingPayout[]>({
+export const useSalaryPendingPayouts = (periodMonth: string, staffIds: string[], enabled = true) =>
+  useQuery({
     meta: {feedback:'inline'},
-    queryKey: ["salary-pending-payouts", periodMonth, key],
-    enabled: !!periodMonth && key.length > 0 && readsBetweenBatches,
+    queryKey: ["salary-pending-payouts", periodMonth],
+    enabled: !!periodMonth && enabled && readsBetweenBatches,
     queryFn: async () => {
-      const { data: rows, error } = await supabase
+      const { data, error } = await supabase
         .from("salary_monthly")
-        .select("staff_id, payout_voucher_id")
+        .select("staff_id, payout_voucher_id, voucher:income_expenses!salary_monthly_payout_voucher_id_fkey(id, total_amount, approval_status, voucher_date, deleted_at, items:income_expense_items(description, quantity, unit_price))")
         .eq("period_month", periodMonth)
-        .in("staff_id", key)
         .not("payout_voucher_id", "is", null);
       if (error) throw error;
-      const byVoucher = new Map<string, string>();
-      for (const r of financialReadRows(rows)) {
-        if (!r.payout_voucher_id || !r.staff_id) throw new TypeError('Invalid salary payout link');
-        byVoucher.set(r.payout_voucher_id, r.staff_id);
-      }
-      if (!byVoucher.size) return [];
-      const { data: vouchers, error: vErr } = await supabase
-        .from("income_expenses")
-        .select("id, total_amount, approval_status, voucher_date, deleted_at")
-        .in("id", [...byVoucher.keys()]);
-      if (vErr) throw vErr;
-      const verifiedVouchers = financialReadRows(vouchers);
-      if (verifiedVouchers.length !== byVoucher.size || verifiedVouchers.some(v => !byVoucher.has(v.id) || !v.approval_status)) throw new TypeError('Incomplete salary voucher source');
-      const pending = verifiedVouchers.filter((v) => v.approval_status === "UNAPPROVED" && !v.deleted_at);
-      if (!pending.length) return [];
-      // Cả hai đường chi (canonical + legacy) ghi dòng cấn trừ là "Tiền phòng (khấu trừ)…".
-      // Trừ dòng đó ra để so được với thực nhận (take_home đã trừ tiền phòng).
-      const { data: items, error: iErr } = await supabase
-        .from("income_expense_items")
-        .select("income_expense_id, description, quantity, unit_price")
-        .in("income_expense_id", pending.map((v) => v.id));
-      if (iErr) throw iErr;
-      const rentBy = new Map<string, number>();
-      for (const it of financialReadRows(items)) {
-        if (!/^Tiền phòng/i.test(it.description || "")) continue;
-        rentBy.set(it.income_expense_id, (rentBy.get(it.income_expense_id) || 0) + financialReadNumber(it.quantity) * financialReadNumber(it.unit_price));
-      }
-      return pending.map((v) => ({
-        staffId: byVoucher.get(v.id) as string,
-        voucherId: v.id,
-        amount: Math.max(0, financialReadNumber(v.total_amount) - (rentBy.get(v.id) || 0)),
-        voucherDate: v.voucher_date ?? null,
-      }));
+      return financialReadRows(data) as SalaryPayoutLink[];
     },
+    select: (rows) => pendingPayoutsOf(rows, staffIds),
   });
-};

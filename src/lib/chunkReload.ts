@@ -34,6 +34,7 @@ const KEY = 'chunk-reload';
 const WINDOW_MS = 180_000; // 3 phút
 const MAX_ATTEMPTS = 2;
 const BUST_TIMEOUT_MS = 2_000; // trần thời gian bust cache trước khi reload dù sao
+const STAYED_AFTER_MS = 15_000; // quá ngần này mà trang vẫn còn thì lượt tải lại đã bị người dùng bỏ
 
 interface ReloadState {
   at: number;
@@ -128,6 +129,8 @@ async function bustPoisonedCache(failingUrl?: string): Promise<void> {
  * @param err lỗi gốc (nếu có) để rút URL chunk hỏng cần bust.
  */
 export function reloadOnceForStaleChunk(err?: unknown): boolean {
+  // Đã hẹn tải lại: mảnh thứ hai hỏng trong cùng lượt (lúc mở app tải trước nhiều mảnh) không trừ thêm một lượt.
+  if (reloadPending) return true;
   const s = readState();
   if (s.count >= MAX_ATTEMPTS) return false;
   try {
@@ -139,6 +142,58 @@ export function reloadOnceForStaleChunk(err?: unknown): boolean {
   }
   bustThenReload(err);
   return true;
+}
+
+let backgroundLoads = 0;
+
+/**
+ * Tải sẵn mã ở nền (rê chuột qua menu, lúc máy rảnh). Hỏng thì thôi: chưa ai cần màn đó nên không được kéo cả trang tải
+ * lại, người dùng có thể đang gõ dở. Bấm mở thật thì lượt vẽ tải lại từ đầu và tự phục hồi như cũ.
+ */
+export async function loadInBackground(load: () => Promise<unknown>): Promise<void> {
+  backgroundLoads += 1;
+  try {
+    await load();
+  } catch { /* chưa ai cần màn này */ } finally {
+    backgroundLoads -= 1;
+  }
+}
+
+/**
+ * Vite báo một tệp tải hỏng (`vite:preloadError`). Trả true là «đã lo»: hoặc đã hẹn tải lại trang, hoặc đã ghi nhớ tệp kiểu
+ * dáng để xin lại lúc vẽ. Phải trả true cho tệp kiểu dáng: trả false thì Vite dừng ở tệp hỏng đầu tiên và không báo các tệp sau.
+ */
+export function recoverFromPreloadError(payload: unknown): boolean {
+  if (backgroundLoads === 0) return reloadOnceForStaleChunk(payload);
+  const style = String((payload as { message?: unknown } | null)?.message ?? '').match(/Unable to preload CSS for (\S+)/i)?.[1];
+  if (!style) return false;
+  missingStyles.set(style, payload);
+  return true;
+}
+
+/** Tệp kiểu dáng rớt trong lượt nền. Vite coi như đã xin rồi, không bao giờ tự xin lại: để yên là màn hiện ra vỡ hình. */
+const missingStyles = new Map<string, unknown>();
+
+async function restoreStyle(href: string, error: unknown): Promise<void> {
+  try {
+    // cache:'reload' ghi đè bản hỏng trình duyệt có thể đã nhớ, để thẻ <link> ngay sau đó lấy đúng tệp.
+    if (!(await fetch(href, { cache: 'reload', credentials: 'same-origin' })).ok) throw error;
+    await new Promise<void>((resolve, reject) => {
+      const link = document.createElement('link');
+      Object.assign(link, { rel: 'stylesheet', href, onload: () => resolve(), onerror: () => reject(error) });
+      document.head.append(link);
+    });
+  } catch {
+    reloadOnceForStaleChunk(error);
+  }
+}
+
+/** Màn sắp VẼ THẬT: xin lại kiểu dáng còn thiếu rồi mới vẽ; vẫn không có thì tải lại trang. Không thiếu gì thì trả undefined. */
+export function restoreMissingStyles(): Promise<unknown> | undefined {
+  if (missingStyles.size === 0) return undefined;
+  const lost = [...missingStyles];
+  missingStyles.clear();
+  return Promise.all(lost.map(([href, error]) => restoreStyle(href, error)));
 }
 
 /**
@@ -157,7 +212,11 @@ function bustThenReload(err?: unknown): void {
   void Promise.race([
     bustPoisonedCache(failingUrl),
     new Promise<void>((resolve) => window.setTimeout(resolve, BUST_TIMEOUT_MS)),
-  ]).finally(() => window.location.reload());
+  ]).finally(() => {
+    window.location.reload();
+    // Trình duyệt hỏi «rời trang?» mà người dùng chọn Ở lại: hạ cờ để lần hỏng sau còn tự cứu.
+    window.setTimeout(() => { reloadPending = false; }, STAYED_AFTER_MS);
+  });
 }
 
 /** Nhận diện lỗi load chunk động trên Chrome / Firefox / Safari. */

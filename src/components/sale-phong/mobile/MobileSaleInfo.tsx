@@ -8,7 +8,7 @@ import { ChevronDown, DoorOpen, Plus, Check, X, Images } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useBuildings, useUpdateBuilding } from "@/hooks/useBuildings";
 import { sortBuildingsByName } from "@/lib/roomSort";
-import { useRooms } from "@/hooks/useRooms";
+import { useRoomsWithImages } from "@/hooks/useRooms";
 import SaleSheet from "./SaleSheet";
 import MobileImageGrid from "./MobileImageGrid";
 import RoomSaleAlbums from "../RoomSaleAlbums";
@@ -31,7 +31,7 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
   const [roomSheet, setRoomSheet] = useState(false);
   const [similarSheet, setSimilarSheet] = useState(false);
 
-  const { data: rooms } = useRooms(buildingId || undefined);
+  const { data: rooms } = useRoomsWithImages(buildingId || undefined);
   const [roomId, setRoomId] = useState("");
 
   // Building form

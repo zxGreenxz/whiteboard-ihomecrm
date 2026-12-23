@@ -1,4 +1,5 @@
 import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
+import { loadInBackground } from "@/lib/chunkReload";
 // =============================================================
 // usePrefetchHeavyPages — mount ở màn chính (Dashboard desktop +
 // HomeLauncher mobile). Sau khi màn chính settle, tranh thủ lúc rảnh
@@ -18,6 +19,8 @@ import { useMyPermissions } from "@/hooks/useMyPermissions";
 
 let lastPrefetchAt = 0;
 const REWARM_THROTTLE_MS = 60_000;
+/** Trần chờ số của chính màn chính; quá hạn thì hâm như thường. */
+const WAIT_FOR_OWN_DATA_MS = 6_000;
 
 export function usePrefetchHeavyPages() {
   const queryClient = useQueryClient();
@@ -29,17 +32,24 @@ export function usePrefetchHeavyPages() {
 
     let cancelled = false;
     let cancelPending: (() => void) | undefined;
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    const giveUpWaitingAt = Date.now() + WAIT_FOR_OWN_DATA_MS;
     const run = () => {
       if (cancelled || !allowBackgroundPrefetch()) return;
+      // Số của chính màn này chưa về thì chưa hâm. Lúc đợi mạng trình duyệt cũng "rảnh": mã của bốn trang chạy xen vào
+      // đúng lúc đó thì số về rồi mà màn chưa vẽ được.
+      if (queryClient.isFetching() > 0 && Date.now() < giveUpWaitingAt) {
+        waiting = setTimeout(run, 200);
+        return;
+      }
       // Import động: prefetchPages kéo theo hooks của 4 trang — không nhét
       // vào chunk màn chính, chỉ tải khi thật sự chạy prefetch (lúc idle).
-      import("@/lib/prefetchPages")
-        .then((m) => {
-          if (cancelled || !allowBackgroundPrefetch() || Date.now() - lastPrefetchAt < REWARM_THROTTLE_MS) return;
-          lastPrefetchAt = Date.now();
-          cancelPending = m.prefetchHeavyPages(queryClient, perms);
-        })
-        .catch(() => {});
+      void loadInBackground(async () => {
+        const { prefetchHeavyPages } = await import("@/lib/prefetchPages");
+        if (cancelled || !allowBackgroundPrefetch() || Date.now() - lastPrefetchAt < REWARM_THROTTLE_MS) return;
+        lastPrefetchAt = Date.now();
+        cancelPending = prefetchHeavyPages(queryClient, perms);
+      });
     };
 
     // Nhường màn chính tải xong trước — chạy lúc idle, trần 4s để không
@@ -49,6 +59,7 @@ export function usePrefetchHeavyPages() {
     // màn hình" (bug 04/07). 3s = màn đã đứng yên, khựng nhẹ không thấy được.
     const stop = () => {
       cancelled = true;
+      clearTimeout(waiting);
       cancelPending?.();
     };
     const w = window as Window & {

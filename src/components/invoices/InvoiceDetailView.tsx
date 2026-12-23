@@ -1,7 +1,7 @@
 import {readInvoiceRelatedVouchers} from '@/lib/invoiceRelatedRead';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
-import { useState, Suspense, lazy, type ReactNode } from 'react';
+import { useState, Suspense, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -35,6 +35,7 @@ import { format } from 'date-fns';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { lazyWithRetry } from '@/lib/lazyWithRetry';
 import { StorageImage } from '@/components/ui/storage-image';
 import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import RecordPaymentDialog from '@/components/invoices/RecordPaymentDialog';
@@ -45,7 +46,8 @@ import InvoiceAdjustmentHistory from './InvoiceAdjustmentHistory';
 import { InvoiceMeterEvidence } from './InvoiceMeterEvidence';
 import ContractQRDialog from '@/components/contracts/ContractQRDialog';
 
-const InvoiceDetailMobile = lazy(() =>
+// lazyWithRetry: tệp kiểu dáng rớt lúc tải sẵn ở nền thì được xin lại trước khi vẽ.
+const InvoiceDetailMobile = lazyWithRetry(() =>
   import('@/components/invoices/InvoiceDetailMobile').then((m) => ({
     default: m.InvoiceDetailMobile,
   })),

@@ -13,7 +13,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { supabase } from "@/integrations/supabase/client";
 import { useBuildings, useUpdateBuilding } from "@/hooks/useBuildings";
 import { sortBuildingsByName } from "@/lib/roomSort";
-import { useRooms } from "@/hooks/useRooms";
+import { useRoomsWithImages } from "@/hooks/useRooms";
 import SaleImageManager from "./SaleImageManager";
 import RoomSaleAlbums from "./RoomSaleAlbums";
 import { confirmSaleInfoSwitch, useSaleInfoDraftGuard, type SaleInfoDraftState } from "./useSaleInfoDraftGuard";
@@ -65,7 +65,7 @@ function AmenityEditor({ value, onChange }: { value: string[]; onChange: (next: 
 function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: string; onDraftStateChange: (state: SaleInfoDraftState) => void }) {
   const qc = useQueryClient();
   const { data: buildings } = useBuildings();
-  const { data: rooms } = useRooms(buildingId || undefined);
+  const { data: rooms } = useRoomsWithImages(buildingId || undefined);
   const [roomId, setRoomId] = useState("");
 
   const room = useMemo(() => (rooms ?? []).find((r) => r.id === roomId), [rooms, roomId]);

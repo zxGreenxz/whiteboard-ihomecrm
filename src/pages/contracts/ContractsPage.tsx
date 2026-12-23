@@ -1,12 +1,13 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
-import { useState, useMemo, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { FileText, Plus, Upload, Download, Filter, Search, AlertTriangle } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
 
 // Mobile: trang Hợp đồng dạng app full-screen (CSS + font scope riêng) — lazy
 // để chỉ nạp trên điện thoại, không kéo vào bundle desktop.
-const ContractsMobilePage = lazy(() => import('./ContractsMobilePage'));
+const ContractsMobilePage = lazyPhonePage(() => import('./ContractsMobilePage'));
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent } from '@/components/ui/tabs';

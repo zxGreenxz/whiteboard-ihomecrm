@@ -1,5 +1,6 @@
-import { Suspense, lazy } from 'react';
+import { Suspense } from 'react';
 import { usePhoneViewport } from '@/hooks/use-mobile';
+import { isPhoneScreen, lazyWithRetry as lazy } from '@/lib/lazyWithRetry';
 
 // Cả 2 nhánh đều lazy: Dashboard từng import TĨNH ở đây khiến /login (và mọi
 // entry chưa đăng nhập) tải luôn shell Dashboard + MainLayout + data hooks —
@@ -33,5 +34,8 @@ const HomeRoute = () => {
     </Suspense>
   );
 };
+
+/** Lúc mở app: tải trước đúng bản sẽ vẽ (src/app/opening.ts). */
+HomeRoute.preload = () => (isPhoneScreen() ? HomeLauncher : Dashboard).preload();
 
 export default HomeRoute;

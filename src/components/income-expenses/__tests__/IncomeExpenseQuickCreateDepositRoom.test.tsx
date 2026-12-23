@@ -9,13 +9,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEPOSIT_ROOM_REQUIRED_MESSAGE } from '@/lib/depositRoomRule';
 
-const h = vi.hoisted(() => ({ create: vi.fn(),rpc:vi.fn() }));
+const h = vi.hoisted(() => ({ create: vi.fn(),rpc:vi.fn(),rooms:null as null|Record<string,unknown> }));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'user-a'})}));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: vi.fn(), rpc: h.rpc } }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('@/hooks/useIncomeExpenseFormScope', () => ({
   useIncomeExpenseFormBuildings: () => ({ data: [{ id: 'b1', name: '1392QT', code: '1392QT' }] }),
-  useIncomeExpenseFormRooms: () => ({ data: [{ id: 'g03', name: 'G03', code: null, building_id: 'b1' }] }),
+  useIncomeExpenseFormRooms: () => h.rooms ?? { data: [{ id: 'g03', name: 'G03', code: null, building_id: 'b1' }] },
 }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{ id: 'a1', name: 'TKHIEP', is_default: true }] }) }));
 vi.mock('@/hooks/useIncomeExpenseTypes', () => ({
@@ -75,6 +75,18 @@ describe('Nhập nhanh: Tiền cọc bắt buộc phòng', () => {
     const luu = nhap('toa', 'chọn thu chi khác');
     expect(luu.disabled).toBe(false);
   });
+});
+
+it('danh sách phòng tải hỏng: nói đúng là chưa tải được và cho tải lại, không báo «không tìm thấy phòng»',()=>{
+  const refetch=vi.fn();
+  h.rooms={data:undefined,isPending:false,isError:true,isLoadingError:true,refetch};
+  try{
+    expect(nhap('G03','chọn thu chi khác').disabled).toBe(true);
+    expect(screen.getByText('Chưa tải được danh sách phòng.')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Không tìm thấy phòng/i);
+    fireEvent.click(screen.getByRole('button',{name:'Tải lại danh sách phòng'}));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  }finally{h.rooms=null;}
 });
 
 it('sau mất phản hồi rồi mở lại, đối chiếu đúng mã và không thu lần hai',async()=>{

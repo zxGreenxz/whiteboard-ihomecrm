@@ -595,7 +595,7 @@ công nợ / revenue chart đã lọc thật):
 | `<OperationsSummary>` | một phần | chỉ HĐ lọc client-side; cọc toàn hệ thống |
 | `useVacantRoomsReport` (dialog Trống) | ✅ | `rooms .eq building_id` |
 | `useAlerts`, `useRecentActivities` | ❌ | nhận param nhưng **không dùng** trong queryFn |
-| `<DebtChart>` | ❌ | component không nhận `buildingId` ([DebtChart.tsx](src/components/dashboard/DebtChart.tsx)) |
+| `<DebtChart>` | ✅ | nhận `buildingId`, gom theo hạn thanh toán, tổng bằng thẻ Công nợ ([useDebtChart.ts](src/hooks/useDebtChart.ts)) |
 
 → Còn lệch: HĐ mới / việc chưa xử lý / cảnh báo / hoạt động gần đây **không đổi**
 khi đổi bộ lọc tòa.
@@ -828,8 +828,8 @@ ghi lại để tránh hiểu nhầm khi đọc số / để biết chỗ cần 
   có `paid_amount > total_amount` vẫn báo "tiền thừa cần hoàn".
 - **Hiệu năng**: 849fdc5 đã sửa 2 điểm nóng — `useRevenueChart` 12 query tuần tự
   → **1 query cả kỳ** group tháng client-side; `useDashboardStats` 7 query
-  tuần tự → **`Promise.all`**. Còn lại: `DebtChart` vẫn bắn 6 query `invoices`
-  tuần tự; `useNotifications` select toàn bộ không limit. Migration
+  tuần tự → **`Promise.all`**. `DebtChart` đọc một lượt mọi hoá đơn còn nợ thay
+  cho 6 query tuần tự (12/2026). Còn lại: `useNotifications` select toàn bộ không limit. Migration
   [20260610110000](supabase/migrations/20260610110000_perf_indexes_cashbook_rpc.sql)
   thêm 6 index hỗ trợ pattern truy vấn list/report (created_at DESC cho
   invoices/contracts/customers, `ie_items(start_date,end_date)` partial,

@@ -3,7 +3,7 @@ import { confirmedRecordId, recordWriteMessage, repeatableWrite } from '@/lib/re
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
-import type { RoomWithRelations } from "@/types/room";
+import type { RoomListRow, RoomWithRelations } from "@/types/room";
 import { compareBuildingThenRoom } from "@/lib/roomSort";
 import { demTrangDau, fetchAllRows } from "@/lib/supabaseFetchAll";
 import { toast } from "sonner";
@@ -17,17 +17,25 @@ type Room = Database["public"]["Tables"]["rooms"]["Row"];
 type RoomInsert = Database["public"]["Tables"]["rooms"]["Insert"];
 type RoomUpdate = Database["public"]["Tables"]["rooms"]["Update"];
 
-// Fetch all rooms (optionally filtered by building)
-// options.enabled: dialog/dropdown gate fetch khi chưa cần (default true).
-export const useRooms = (
-  buildingId?: string,
-  options?: { enabled?: boolean }
-) => {
-  return useQuery({
+// Mọi cột của `rooms` TRỪ `images`: ảnh là 60 % dung lượng (590 → 238 KB cho 294 phòng) mà không ô chọn nào dùng.
+// Thêm cột mới vào bảng `rooms` thì thêm vào đây nếu màn danh sách cần.
+const ROOM_LIST_COLUMNS = `
+            id, organization_id, building_id, name, name_sort, code, room_type, floor, status, area, max_occupants,
+            rent_price, deposit_amount, description, amenities, sale_note, sale_bonus_note, sale_status_note,
+            sale_status_note_key, invoice_template_id, lease_template_id, created_at, updated_at, deleted_at,
+            building:buildings(id, name, code)
+          `;
+const ROOM_COLUMNS_WITH_IMAGES = `
+            *,
+            building:buildings(id, name, code)
+          `;
+
+const roomsQuery = <Row extends RoomListRow>(buildingId: string | undefined, options: { enabled?: boolean } | undefined, images: boolean) => ({
     enabled: options?.enabled ?? true,
     staleTime: CATALOG_STALE_MS,
-    queryKey: buildingId ? ["rooms", "building", buildingId] : ["rooms"],
-    queryFn: async () => {
+    // Bản có ảnh giữ khoá riêng, vẫn dưới tiền tố ["rooms"] để mọi lệnh làm mới phòng bắt được cả hai.
+    queryKey: [...(buildingId ? ["rooms", "building", buildingId] : ["rooms"]), ...(images ? ["images"] : [])],
+    queryFn: async (): Promise<Row[]> => {
       // hermes-parity:begin w2d-rooms — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
       // PHÂN TRANG: key ["rooms"] được gọi org-wide (5 dialog dùng chung). Một
       // request trần chỉ lấy được 1000 dòng và PostgREST KHÔNG báo gì —
@@ -37,10 +45,7 @@ export const useRooms = (
       const rows = await fetchAllRows((from, to) => {
         let query = supabase
           .from("rooms")
-          .select(`
-            *,
-            building:buildings(id, name, code)
-          `, demTrangDau(from))
+          .select(images ? ROOM_COLUMNS_WITH_IMAGES : ROOM_LIST_COLUMNS, demTrangDau(from))
           .is("deleted_at", null)
           .order("building_id", { ascending: true })
           .order("floor", { ascending: true })
@@ -62,7 +67,7 @@ export const useRooms = (
 
       // Sắp xếp theo toà nhà rồi tên phòng (MB* → G* → L* → 1,2,3,4...) — áp dụng
       // cho mọi nơi dùng useRooms: dropdown chọn phòng, sơ đồ toà nhà, danh sách...
-      const rooms = rows as unknown as RoomWithRelations[];
+      const rooms = rows as unknown as Row[];
       return [...rooms].sort((a, b) =>
         compareBuildingThenRoom(
           a.building?.name ?? "",
@@ -73,8 +78,16 @@ export const useRooms = (
       );
       // hermes-parity:end w2d-rooms
     },
-  });
-};
+});
+
+// Fetch all rooms (optionally filtered by building), KHÔNG kèm ảnh.
+// options.enabled: dialog/dropdown gate fetch khi chưa cần (default true).
+export const useRooms = (buildingId?: string, options?: { enabled?: boolean }) =>
+  useQuery(roomsQuery<RoomListRow>(buildingId, options, false));
+
+/** Như `useRooms` nhưng có `images`; CHỈ dùng ở màn sửa ảnh Sale phòng, vì màn đó ghi lại đúng danh sách ảnh đang đọc. */
+export const useRoomsWithImages = (buildingId?: string, options?: { enabled?: boolean }) =>
+  useQuery(roomsQuery<RoomWithRelations>(buildingId, options, true));
 
 // Fetch single room by ID
 export const useRoom = (id: string) => {

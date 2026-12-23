@@ -20,7 +20,8 @@ export const useBoxFileUrls = (scope: string | undefined, files: BoxFile[], sess
     queryKey: [KEY, scope, "urls", paths],
     queryFn: () => signBoxFiles(paths, session),
     enabled: Boolean(scope) && paths.length > 0,
-    staleTime: 45 * 60_000, refetchInterval: 45 * 60_000,
+    // Rời màn quá 5 phút thì ký lại: giữ link lâu như các màn khác là quay lại gặp link đã hết hạn.
+    staleTime: 45 * 60_000, refetchInterval: 45 * 60_000, gcTime: 5 * 60_000,
     meta: { errorDisplay: "inline" },
   });
 };

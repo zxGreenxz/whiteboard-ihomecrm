@@ -300,6 +300,7 @@
     "src/hooks/useCollectionReport.ts",
     "src/hooks/useContractOperations.ts",
     "src/hooks/useCustomers.ts",
+    "src/hooks/useDebtChart.ts",
     "src/hooks/useDepositDashboard.ts",
     "src/hooks/useDeposits.ts",
     "src/hooks/useFeeConfigMatrix.ts",

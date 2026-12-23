@@ -211,7 +211,7 @@ export default function ManagerSalaryPage() {
   // Chủ công ty cấp thêm của kỳ = các dòng định kỳ loại Lương QL bổ sung đang phát sinh.
   const ownerOf = (ms: FundManager[] | undefined) =>
     (ms || []).reduce((s, m) => s + m.adjustments.filter((a) => a.recurring?.category === "SUPPLEMENTARY").reduce((x, a) => x + a.amount, 0), 0);
-  const pendingPayoutQuery = useSalaryPendingPayouts(periodMonth, isAdmin ? managers.map((m) => m.id) : []);
+  const pendingPayoutQuery = useSalaryPendingPayouts(periodMonth, managers.map((m) => m.id), permissionQuery.isSuccess && isAdmin);
   const pendingPayouts = pendingPayoutQuery.data ?? [];
   const period = data?.period || { label: "", year: 0, periodMonth, lockedAt: null };
   const ownerId = data?.ownerId || "";
@@ -302,7 +302,7 @@ export default function ManagerSalaryPage() {
       const mobilePeriod = { label: `Tháng ${pmNum}`, year: pyNum };
       return (
         <SalaryAdminMobile
-          managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts}
+          managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts} pending={pendingPayouts} refreshing={salaryQuery.isFetching}
           canLock={canLock} canPay={canPay} canManageSalary={canManageSalary}
           onSaveAdjustment={onSaveAdjustment} onRemoveAdjustment={onRemoveAdjustment}
           onPayout={onPayout} onBulkPayout={onBulkPayout}
@@ -455,7 +455,7 @@ export default function ManagerSalaryPage() {
               <SalaryIncomePay
                 managers={managers} period={period} selectedId={person} onSelect={setPerson}
                 pending={pendingPayouts} accounts={accounts} canPay={canPay}
-                onPayout={onPayout} payBusy={payout.isPending} onOpenLedger={openLedger}
+                onPayout={onPayout} payBusy={payout.isPending} refreshing={salaryQuery.isFetching} onOpenLedger={openLedger}
                 onAdjust={(m, edit) => setAdjDialog({ m, edit })} onRemoveAdjustment={onRemoveAdjustment}
                 canEditAmounts={canEditAmounts} onEditAmount={(m, line) => setAmountEdit({ m, line })}
                 onAssignCommission={isAdmin ? (m, voucherId, expectedVersion) => { setAssignReason(""); setAssignTarget({ voucherId, managerId: m.id, managerName: m.name, expectedVersion: expectedVersion ?? null }); } : undefined}
@@ -504,7 +504,7 @@ export default function ManagerSalaryPage() {
         {showLock && <LockDialog locked={monthLocked} period={period} onClose={() => setShowLock(false)} onConfirm={() => monthLocked ? onUnlock() : onLock()} />}
         {/* Người đang có phiếu chi chờ duyệt không vào đợt trả hàng loạt — tránh lập trùng. */}
         {showBulk && (<QueryRegion label="sổ quỹ chi lương" queries={[accountsQuery]} skeleton="none">
-          <BulkPayoutDialog managers={managers.filter((m) => !pendingStaff.has(m.id))} accounts={accounts} period={period}
+          <BulkPayoutDialog managers={managers.filter((m) => !pendingStaff.has(m.id))} refreshing={salaryQuery.isFetching} accounts={accounts} period={period}
             onClose={() => setShowBulk(false)} onSave={onBulkPayout} />
         </QueryRegion>)}
       </div>

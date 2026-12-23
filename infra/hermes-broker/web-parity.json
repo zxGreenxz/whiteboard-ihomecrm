@@ -955,7 +955,7 @@
         {
           "path": "src/hooks/useRooms.ts",
           "region": "w2d-rooms",
-          "sha256": "366ff24c0ccaf019b8a53c416d1a7a8889930bbd198833c07b33fd8cfcc453fd"
+          "sha256": "30600a8e394258e8eaa5522459ea4436c6fd09d18546cba171710d66e1713491"
         },
         {
           "path": "src/lib/roomStatus.ts",
@@ -2083,7 +2083,7 @@
         {
           "path": "src/hooks/useInvoiceCollectors.ts",
           "region": "thu-tien-collection",
-          "sha256": "6c67a87ca0b6d7ba56e8f0dedd3f7e69e0661f2a63f116531aa732deec8d48a4"
+          "sha256": "5ad8f1fce6325d0b905502dbc613d3b57ad90943cc76149744eb6c464bd3c008"
         }
       ],
       "hermes": [

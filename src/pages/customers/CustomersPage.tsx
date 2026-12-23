@@ -1,11 +1,12 @@
 import {importCustomerBatch,type CustomerImportReport} from '@/lib/customerImportOutcome';
-import { useState, useMemo, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { useNavigate } from 'react-router-dom';
 import { Users } from 'lucide-react';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import MainLayout from '@/components/layout/MainLayout';
 
-const CustomersMobilePage = lazy(() => import('./CustomersMobilePage'));
+const CustomersMobilePage = lazyPhonePage(() => import('./CustomersMobilePage'));
 import { usePagination, calculatePaginationInfo } from '@/hooks/usePagination';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { DataTablePagination } from '@/components/ui/data-table-pagination';

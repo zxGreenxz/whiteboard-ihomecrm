@@ -23,9 +23,11 @@
 // pageSize (vd max-rows=500 dù ta xin 1000) → một trang "đầy" vẫn ngắn hơn
 // pageSize. Vì vậy ta TIẾN theo số dòng THỰC nhận và chỉ dừng khi trang RỖNG.
 //
-// Muốn khỏi tốn thêm lệnh đọc trang rỗng: `build` xin tổng số dòng ở trang đầu bằng
-// `.select(cột, demTrangDau(from))`. Đọc đủ số đó thì dừng. Không xin thì giữ
-// nguyên cách cũ (đọc tới trang rỗng). Đếm thừa chỉ tốn thêm một lệnh, không mất dòng.
+// Khỏi tốn thêm lệnh đọc trang rỗng: `fetchAllRows` TỰ xin tổng số dòng chính xác ở trang đầu
+// (`Prefer: count=exact`) với mọi builder PostgREST; đọc đủ số đó thì dừng. Máy chủ không trả
+// tổng (hàm giả trong test, builder đã bọc Promise) thì đọc tới trang rỗng như cũ. Đếm không
+// đắt hơn trang rỗng: trang rỗng cũng phải lọc lại toàn bộ dòng, cộng thêm một vòng mạng.
+// `demTrangDau` là cách xin tường minh có từ trước; mã mới không cần gọi.
 //
 // Trùng convention fetchAll đã có trong useAccrualReport.ts — gom về 1 chỗ.
 
@@ -74,6 +76,12 @@ export type PagedQueryBuilder = (
   to: number,
 ) => PromiseLike<{ data: unknown; error: unknown; count?: number | null }>;
 
+/** Xin tổng số dòng cho trang đầu. `setHeader` là API công khai của postgrest-js; chỗ không có thì bỏ qua. */
+function askTotal(query: ReturnType<PagedQueryBuilder>): void {
+  const { setHeader } = query as { setHeader?: (name: string, value: string) => unknown };
+  if (typeof setHeader === "function") setHeader.call(query, "Prefer", "count=exact");
+}
+
 export async function fetchAllRows<T = any>(
   build: PagedQueryBuilder,
   opts: { pageSize?: number; hardCap?: number; label?: string; throwOnError?: boolean } = {},
@@ -96,7 +104,9 @@ export async function fetchAllRows<T = any>(
   let total: number | null = null;
   // Tiến theo số dòng THỰC nhận (không giả định server trả đúng `page` dòng).
   for (let from = 0; ; ) {
-    const { data, error, count } = await build(from, from + page - 1);
+    const query = build(from, from + page - 1);
+    if (from === 0) askTotal(query);
+    const { data, error, count } = await query;
     if (error) {
       console.error(`fetchAllRows${tag} error:`, error);
       if (opts.throwOnError !== false) throw error;
@@ -119,7 +129,8 @@ export async function fetchAllRows<T = any>(
     from += rows.length;
     // Tổng nhỏ hơn số đã nhận là vô lý ⇒ bỏ qua, đọc tới trang rỗng như cũ.
     if (typeof count === "number" && count >= out.length) total = count;
-    if (total !== null && out.length >= total) break; // server đã nói rõ tổng và ta nhận đủ
+    // Nhận đủ tổng thì dừng. Trang SAU trang đầu mà đầy ắp thì hỏi thêm: có thể có dòng vừa được thêm lúc đang đọc.
+    if (total !== null && out.length >= total && (rows.length < page || out.length === rows.length)) break;
   }
   return out;
 }

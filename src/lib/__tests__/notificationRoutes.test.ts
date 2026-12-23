@@ -174,6 +174,9 @@ describe("resolveNotificationUrl — cảnh báo camera", () => {
     expect(resolveNotificationUrl("/network-center/buildings/not-a-uuid?tab=cameras", ALL)).toBeNull();
     expect(resolveNotificationUrl(`/network-center/buildings/${REQ}/../../x`, ALL)).toBeNull();
     expect(resolveNotificationUrl("/network-center/buildings", ALL)).toBeNull();
+    // Tin «Giám sát mạng / camera đã ngừng» không thuộc riêng toà nào nên mở trang chính.
+    expect(resolveNotificationUrl("/network-center", ALL)).toBe("/network-center");
+    expect(resolveNotificationUrl("/network-center", NONE)).toBe(NOTIFICATION_FALLBACK_URL);
   });
 });
 

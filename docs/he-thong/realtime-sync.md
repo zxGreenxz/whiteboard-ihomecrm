@@ -83,7 +83,6 @@ sequenceDiagram
     DB-->>B: postgres_changes × N bảng (payload bị bỏ qua)
     Note over B: hubCollector gom CẢ CỤM: 800 ms, trần 2,4 s
     B->>B: invalidate mỗi gốc key MỘT lần + một lượt quyết toán
-    B->>B: prefetchDomain (tab visible, khác trang, throttle 10 s, CÓ quyền xem)
     Note over B: query ĐANG MỞ refetch tại chỗ<br/>(giữ data cũ, không nháy "Đang tải")
 ```
 
@@ -95,15 +94,13 @@ sequenceDiagram
 - **Invalidate theo PREFIX mảng**: `["income-expenses"]` phủ `["income-expenses","stats",…]`, nhưng key có
   **phần tử đầu khác** (`["invoice"]` số ít, `["room-detail-invoices"]`…) phải liệt kê tường minh — đây là
   lớp lỗi đã gặp nhiều nhất. Chỉ query đang mounted refetch; thêm key gần như miễn phí.
-- **Tab ẩn giữ cụm** (23/12/2026): hub ở tab không ai nhìn không invalidate gì; hiện lại thì nhả một lần, không
-  hâm cache prefetch. Lượt bắt kịp chạy trước đó thì bỏ luôn cụm đang giữ (§4.1).
+- **Tab ẩn giữ cụm** (23/12/2026): hub ở tab không ai nhìn không invalidate gì; hiện lại thì nhả một lần. Lượt bắt
+  kịp chạy trước đó thì bỏ luôn cụm đang giữ (§4.1).
 - **Tiếng vọng** ([localWriteEcho.ts](../../src/lib/realtime/localWriteEcho.ts)): event tới ≤3 s sau
-  `markLocalWrite` của chính máy cho đúng bảng đó ⇒ gộp key của bảng về một lời gọi (chỉ query active),
-  bỏ prefetch. Cờ tính theo bảng và nhân VÀ qua mọi event của bảng trong cụm.
-- **Prefetch** ([prefetchGate.ts](../../src/lib/realtime/prefetchGate.ts) +
-  `prefetchDomainTuHub`): chỉ khi tab visible, không đứng ở chính trang đó, throttle 10 s/domain, và
-  **có quyền xem module** (RT-HUB-13) — quyền đọc từ cache `["my-permissions",org]` vì hub nằm ngoài
-  OrganizationProvider; chưa có bảng quyền thì không prefetch.
+  `markLocalWrite` của chính máy cho đúng bảng đó ⇒ gộp key của bảng về một lời gọi (chỉ query active).
+  Cờ tính theo bảng và nhân VÀ qua mọi event của bảng trong cụm.
+- **Hub không tải trước màn đang đóng** (23/12/2026): dữ liệu của màn đó chỉ bị đánh dấu cũ, mở màn hiện bản trong
+  cache rồi tải lại. Tải trước chỉ còn ở Trang chủ lúc rảnh (`usePrefetchHeavyPages`) và khi rê/chạm vào menu.
 - Hub **không** lọc theo công ty (RT-HUB-12): refetch thừa cho người đa công ty, không phải rò rỉ — dữ liệu
   vẫn đi qua RLS. Đừng thêm filter org (§6, RT-DB-10). Ghim ở `realtimeTenantBoundary.test.ts`.
 - Hub có trần độ dài (`realtimeOrchestratorThin.test.ts`): code mới đặt ở `src/lib/realtime/*`.
@@ -241,6 +238,9 @@ trên `realtime.messages` so chuỗi topic) — ngoài phạm vi đợt 21/10.
 | `["room-reservations", …HOLD]` và `["room-sale-locks"]` ở Bảng chính | 10 s, **chỉ khi tab hiện** | giữ chỗ chưa thu tiền và khoá phòng không chạm `rooms`, hai bảng của chúng cũng không publish; danh sách khoá đổi mới tải lại kho phòng; mọi thay đổi khác của Bảng chính đi qua hub |
 | `dashboard-summary` | 5 phút | đọc leads/issues/deposits — bảng không publish |
 | `["cash-handovers"]`, Zalo accounts | 5 phút (từ 60 s) | hub/kênh Zalo đã phủ + bắt kịp; poll chỉ là lưới an toàn |
+| `["jobs","day"]` của hôm nay, `["contracts","move-out-due"]` | 5 phút (từ 60 s, 23/12) | hub đã phủ + bắt kịp; hàng chờ trả phòng còn đổi khi sang ngày mới |
+| `["v5-my-missions"]` (tuyến đi) | 5 phút (từ 30 s, 23/12) + focus | điểm xếp tuyến tính từ nhiều bảng không publish |
+| `["staff-day","team"]` | 120 s (từ 30 s, 23/12) + focus | điểm danh, hành trình không publish |
 | Zalo worker status | 60 s | nhịp tim worker, không có realtime |
 | Network Center hạm đội + toà đang chọn | 60 s, **chỉ khi tab hiện** | nhãn độ tươi ("x giây trước", tuổi backup) tính lúc map trong queryFn; bỏ nghe nhịp tim thì nhãn đứng yên tới ~30 phút (RT-CLIENT-6) |
 
