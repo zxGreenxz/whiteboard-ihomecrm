@@ -1,18 +1,23 @@
 // @vitest-environment jsdom
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SupervisorDay from "../SupervisorDay";
 
-const state = vi.hoisted(() => ({ org: "A", me: "owner", owner: true, rpc: vi.fn() }));
+const state = vi.hoisted(() => ({ org: "A" as string | null, orgLoading: false, me: "owner", owner: true, rpc: vi.fn(), boardMounted: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: state.rpc } }));
-vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => ({ selectedOrganizationId: state.org }) }));
+vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => ({ selectedOrganizationId: state.org, isLoading: state.orgLoading }) }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: state.me } }) }));
 vi.mock("@/hooks/staff-day/useStaffViewer", () => ({ useStaffViewer: () => ({ canView: true, isOwner: state.owner }) }));
 vi.mock("@/components/my-day/WorkAIEntry", () => ({ default: () => null }));
-vi.mock("@/components/my-day/DayBoard", () => ({ default: ({ notice }: { notice: ReactNode }) => notice }));
+vi.mock("@/components/my-day/DayBoard", () => ({
+  default: function Board({ notice }: { notice: ReactNode }) {
+    useEffect(() => { state.boardMounted(); }, []);
+    return <div data-testid="board">{notice}</div>;
+  },
+}));
 vi.mock("@/components/staff-day/LeaveApprovalCard", () => ({ LeaveApprovalCard: () => null }));
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -27,7 +32,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   state.me = "owner";
   state.org = "A";
+  state.orgLoading = false;
   state.owner = true;
+  state.boardMounted.mockReset();
   state.rpc.mockReset().mockImplementation(async (_name, { p_org }) => ({
     data: {
       date: "2026-12-20", is_today: true, as_of: "2026-12-20T09:00:00Z",
@@ -79,5 +86,32 @@ describe("Truy vấn cả đội trên màn của người giám sát", () => {
     view.rerender(page());
     await tick();
     expect(state.rpc.mock.calls.map(([, args]) => args.p_org)).toEqual(["A", "B", "B", "B"]);
+  });
+
+  it("chưa biết công ty thì chờ, biết rồi mới mở bảng đúng một lần", async () => {
+    state.org = null;
+    state.orgLoading = true;
+    const view = render(page());
+    await tick();
+    expect(screen.getByRole("status").textContent).toBe("Đang mở công việc…");
+    expect(state.boardMounted).not.toHaveBeenCalled();
+    state.org = "A";
+    state.orgLoading = false;
+    view.rerender(page());
+    await tick();
+    expect(screen.getByTestId("board")).toBeTruthy();
+    // Kiểm lại quyền ở nền: công ty vẫn đó thì bảng đang làm dở phải đứng yên.
+    state.orgLoading = true;
+    view.rerender(page());
+    await tick();
+    expect(screen.getByTestId("board")).toBeTruthy();
+    expect(state.boardMounted).toHaveBeenCalledTimes(1);
+  });
+
+  it("không đọc được công ty hoặc chưa chọn công ty thì vẫn mở bảng để hiện lời nhắc", async () => {
+    state.org = null;
+    render(page());
+    await tick();
+    expect(screen.getByTestId("board")).toBeTruthy();
   });
 });
