@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { latestMigrationFunction } from '@/test/latestMigrationFunction';
 
 // Mỗi ca dựng CSDL PGlite riêng mất 10–20 giây trên máy chậm.
 vi.setConfig({ testTimeout: 120_000 });
@@ -707,7 +708,20 @@ describe('Thông tin in ảnh phòng trống theo đúng phạm vi trang Sale', 
         code: '55000',
         message: 'public.get_public_available_rooms(text) KHÁC thân đã rà (md5 82cc6bfe7e952c6b1fb53f362e466179) — DỪNG, đối chiếu thân đang chạy',
       });
-      const sale = (await asUser<{ p: Page }>(local, QUANLY, 'SELECT public.get_sale_room_inventory_v1($1) p', [ORG])).rows[0].p;
+      const bangSale = async () => (await asUser<{ p: Page & { server_now?: string } }>(local, QUANLY, 'SELECT public.get_sale_room_inventory_v1($1) p', [ORG])).rows[0].p;
+      const truocMotLuot = await bangSale();
+      // Bản tính một lượt là thân ĐANG CHẠY: áp cả tệp hai lượt (tiền kiểm đòi đúng md5 ở trên), bảng Sale phải y hệt.
+      await local.exec(latestMigrationFunction('app_private.sale_room_fact_key_v1'));
+      const truocCoKhoa = await bangSale();
+      await local.exec(`CREATE TABLE public.income_expenses(id uuid, organization_id uuid, room_id uuid, contract_id uuid, type text, approval_status text,
+        deleted_at timestamptz)`);
+      const motLuot = readFileSync('supabase/migrations/20261223024731_phong_trong_tinh_mot_luot.sql', 'utf8').replace(/\r\n/g, '\n');
+      await local.exec(motLuot);
+      await local.exec(motLuot);
+      const sale = await bangSale();
+      expect({ ...sale, server_now: null }).toEqual({ ...truocCoKhoa, server_now: null });
+      expect(sale.rooms.length).toBe(truocMotLuot.rooms.length);
+      expect(sale.rooms.length).toBeGreaterThan(2);
       for (const result of [await page(local,'demo'), await myRooms(local,QUANLY,ORG), sale, await bot(local)]) {
         expect(result?.buildings.find(b=>b.id===TOA_A1)?.elec_rate).toBe(555);
         expect(result?.buildings.find(b=>b.id===TOA_A1)?.image_terms).toEqual({

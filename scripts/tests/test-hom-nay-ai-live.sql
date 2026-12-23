@@ -35,7 +35,7 @@ BEGIN
  SET LOCAL ROLE authenticated;
  r:=public.work_ai_action_v1(org_id,'assign',jsonb_build_object('account',a,'manager',m,'revision',r->'revision'));
  RESET ROLE;
- IF app_private.work_ai_can_read_v1(org_id,a) IS NOT TRUE THEN RAISE EXCEPTION 'Chủ không đọc được'; END IF;
+ IF a=ANY(app_private.work_ai_blocked_account_ids_v1()) IS NOT FALSE THEN RAISE EXCEPTION 'Chủ không đọc được'; END IF;
  PERFORM set_config('request.jwt.claim.sub',m::text,true),set_config('request.jwt.claims',jsonb_build_object('sub',m,'role','authenticated')::text,true);
  SET LOCAL ROLE authenticated;
  BEGIN
@@ -115,7 +115,7 @@ BEGIN
  RESET ROLE;
  BEGIN
    PERFORM set_config('request.jwt.claim.sub',m::text,true),set_config('request.jwt.claims',jsonb_build_object('sub',m,'role','authenticated')::text,true);
-   IF public.work_ai_unread_v1(org_id)<>0 OR app_private.work_ai_can_read_v1(org_id,a) OR jsonb_array_length(public.work_ai_board_v1(org_id,d,7)->'suggestions')>0 THEN RAISE EXCEPTION 'Còn xem nick cũ'; END IF;
+   IF public.work_ai_unread_v1(org_id)<>0 OR NOT a=ANY(app_private.work_ai_blocked_account_ids_v1()) OR jsonb_array_length(public.work_ai_board_v1(org_id,d,7)->'suggestions')>0 THEN RAISE EXCEPTION 'Còn xem nick cũ'; END IF;
    BEGIN
      PERFORM public.work_ai_action_v1(org_id,'confirmed',jsonb_build_object('id',suggestion));
      RAISE EXCEPTION 'Xác nhận từ gợi ý cũ';

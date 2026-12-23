@@ -205,7 +205,8 @@ test('SQL cuối chạy idempotent; báo cáo INVOKER, ba hàm DEFINER ghim sear
   const pinned = ['search_path=pg_catalog, public, app_private'];
   const expected = {
     [REPORT]: { definer:false, auth:true }, [ROWS]: { definer:true, auth:true, config:pinned },
-    [VOUCHER_ROWS]: { definer:true, auth:false, config:pinned }, [PAYOUT]: { definer:true, auth:true, config:pinned },
+    // Luôn lập kế hoạch theo tham số: gọi tới lần thứ sáu trên một kết nối mà đổi sang kế hoạch chung thì mất 24–34 giây.
+    [VOUCHER_ROWS]: { definer:true, auth:false, config:[...pinned,'plan_cache_mode=force_custom_plan'] }, [PAYOUT]: { definer:true, auth:true, config:pinned },
   };
   for (const row of rows) expect(row, row.name).toMatchObject({ volatility:'s', anon:false, service:false, ...expected[row.name] });
 }));
@@ -610,6 +611,32 @@ test('TRƯỚC/SAU: phiếu trộn nhiều dòng posting vẫn bị từ chối 
   expect(after).toMatch(/^22023 cash_flow_mixed_transfer_items/);
 }, RICH));
 
+// ===== TRƯỚC/SAU: hàm có loại phiếu đọc sổ một lượt, trả y hệt thân 20261115145954 (m5) =====
+const m5RowsSql = definitionOf(m5.sql, VOUCHER_ROWS);
+// Hàm này không cấp cho vai web nên gọi bằng chủ database; người dùng vẫn lấy từ setting như mọi ca khác.
+const kindRows = async (...args) => (await db.query(`SELECT day::text AS day,building_id,signed_amount::text AS amount,income_expense_id,profit_kind
+  FROM ${VOUCHER_ROWS}($1,$2,$3,$4) ORDER BY 1,2,3,4,5`, args)).rows;
+for (const [name, settings] of PARITY) {
+  test(`TRƯỚC/SAU (${name}): hàm có loại phiếu trả từng dòng y hệt thân trước khi đọc một lượt`, () => inCase(async () => {
+    await seedRich();
+    const measure = async () => {
+      const out = [];
+      for (const args of [[ORG,'2026-01-01','2026-12-31',null],[ORG,'2026-08-01','2026-08-31',null],[ORG,'2026-01-01','2026-12-31',[A]],
+        [ORG,'2026-01-01','2026-12-31',[DELETED_BUILDING]],[ORG,'2026-01-01','2026-12-31',[]],[OTHER_ORG,'2026-01-01','2026-12-31',null]]) out.push(await kindRows(...args));
+      return out;
+    };
+    expect(await prosrcOf(SIGNATURE[VOUCHER_ROWS])).toBe(bodyOf(voucherRowsSql));
+    const after = await measure();
+    await db.exec(m5RowsSql);
+    expect(await prosrcOf(SIGNATURE[VOUCHER_ROWS])).toBe(bodyOf(m5RowsSql));
+    expect(await measure()).toEqual(after);
+    if (name === 'toàn công ty') {
+      expect(after[0].length).toBeGreaterThan(30);
+      expect(new Set(after[0].map(row => row.profit_kind))).toEqual(new Set([null,'SHAREHOLDER','MANAGER']));
+    }
+  }, settings));
+}
+
 // Đột biến thay thân SQL thật trong giao dịch rồi ROLLBACK; không sửa file nguồn.
 // Cùng lời gọi/hàng fixture phải xanh với bản sống và sai tiền với mỗi bản đột biến.
 // Các dòng kiểm của hàm dòng cũ nay nằm ở thân hàm có loại phiếu (vỏ chỉ gọi nó).
@@ -619,7 +646,8 @@ function replaceOnce(source, from, to) {
 }
 const mutations = [
   ['sổ ảo', 'AND a.deleted_at IS NULL AND NOT COALESCE(a.is_virtual, false)', 'AND a.deleted_at IS NULL', async () => { await post(1,900,undefined,{book:VIRTUAL_BOOK}); }, [0,0,0]],
-  ['org hiện tại', 'WHERE p.organization_id = p_organization_id', 'WHERE true', async () => { await post(1,900,undefined,{org:OTHER_ORG,book:OTHER_BOOK,building:FOREIGN_BUILDING}); }, [0,0,0]],
+  // Ba chỗ cùng chặn công ty khác (bút toán, đếm dòng sổ, toà đọc được): bỏ một chỗ thì hai chỗ kia vẫn chặn, nên bỏ cả ba.
+  ['org hiện tại', ['p','l','x'].map(alias => `WHERE ${alias}.organization_id = p_organization_id`), 'WHERE true', async () => { await post(1,900,undefined,{org:OTHER_ORG,book:OTHER_BOOK,building:FOREIGN_BUILDING}); }, [0,0,0]],
   ['org DEMO', 'org.id = p.organization_id AND NOT org.is_demo', 'org.id = p.organization_id', async () => {
     await post(1,900); await db.query('UPDATE organizations SET is_demo=true WHERE id=$1',[ORG]);
   }, [0,0,0]],
@@ -627,8 +655,11 @@ const mutations = [
     async () => { await post(1,900,undefined,{book:HIDDEN_BOOK}); }, [0,0,0]],
   ['event REVERSAL', "AND p.event_kind = 'POSTING'", "AND p.event_kind IN ('POSTING','REVERSAL')",
     async () => { await post(1,-900,undefined,{kind:'REVERSAL',reversal:uid(99999)}); }, [0,0,0]],
-  ['posting đã hoàn tác', "AND reversal.reversal_of_id = p.id AND reversal.event_kind = 'REVERSAL'", "AND false",
+  ['posting đã hoàn tác', 'AND p.id NOT IN (SELECT d.id FROM da_dao d)', '',
     async () => { const original=await post(1,900); await post(2,-900,'2027-01-01',{kind:'REVERSAL',reversal:original.posting}); }, [0,0,0]],
+  // NOT IN gặp một NULL là loại sạch mọi dòng: bút toán đảo không ghi bút toán gốc không được lọt vào danh sách.
+  ['bút toán đảo thiếu gốc không xoá cả báo cáo', ' AND reversal.reversal_of_id IS NOT NULL', '',
+    async () => { await post(1,900); await post(2,-50,undefined,{kind:'REVERSAL'}); }, [900,0,900]],
   ['phiếu bàn giao theo nguồn', "AND COALESCE(ie.system_source, '') <> 'handover.transfer'", '',
     async () => { await post(1,900,undefined,{source:'handover.transfer'}); }, [0,0,0]],
   ['phiếu bàn giao theo phiên', 'AND ie.handover_transfer_id IS NULL', '',
@@ -659,7 +690,7 @@ for (const [name,from,to,setup,expected] of mutations) {
   test(`đột biến bị bắt: ${name}`, () => inCase(async () => {
     await setup();
     expect(amounts(await report())).toEqual(expected);
-    await db.exec(replaceOnce(voucherRowsSql,from,to));
+    await db.exec([from].flat().reduce((sql,target) => replaceOnce(sql,target,to), voucherRowsSql));
     expect(amounts(await report())).not.toEqual(expected);
   }));
 }

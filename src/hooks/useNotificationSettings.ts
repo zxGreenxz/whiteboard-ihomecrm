@@ -117,7 +117,7 @@ export const NOTIFICATION_EVENT_LABELS: Record<
   ATTENDANCE: { title: "Xem xét ngày công", desc: "Yêu cầu xem lại bằng chứng, kháng nghị và kết luận." },
   BONUS: { title: "Thưởng công việc", desc: "Thưởng và phụ cấp khi hoàn thành việc. Tắt thông báo vẫn giữ nguyên tiền thưởng." },
   EXIT_HOLD: { title: "Hết hạn giữ phòng", desc: "Hết thời gian giữ phòng chờ khách nhận sang nhượng." },
-  CAMERA: { title: "Cảnh báo camera", desc: "Sự cố, khôi phục và bản tin từ Trung tâm mạng, kể cả khi giám sát mạng hoặc camera ngừng. Đẩy về máy còn phụ thuộc cài đặt camera." },
+  CAMERA: { title: "Cảnh báo camera", desc: "Sự cố, khôi phục và bản tin từ Trung tâm mạng, kể cả khi giám sát mạng hoặc camera ngừng, hoặc khoá sắp hết hạn. Đẩy về máy còn phụ thuộc cài đặt camera." },
   HERMES_SCHEDULE: { title: "Lịch gửi của Hermes", desc: "Lịch gửi gặp lỗi hoặc hoạt động trở lại." },
   ZALO: { title: "Giám sát kết nối Zalo", desc: "Cảnh báo dịch vụ Zalo và tình trạng khôi phục." },
   E5: {

@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2212,
-  "soFileDocBangFs": 564,
-  "tongLoiGoi": 1516,
-  "khongPhanLoaiDuoc": 676,
+  "tongSoFileTest": 2214,
+  "soFileDocBangFs": 565,
+  "tongLoiGoi": 1520,
+  "khongPhanLoaiDuoc": 678,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 64,
@@ -713,6 +713,14 @@
       "khongPhanLoaiDuoc": 2
     },
     {
+      "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
+      "soGoi": 5,
+      "loai": {
+        "sql": 5
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/soTongLoiNhuanTaoMigration.test.ts",
       "soGoi": 5,
       "loai": {
@@ -911,6 +919,14 @@
       "khongPhanLoaiDuoc": 2
     },
     {
+      "file": "src/lib/__tests__/cocThuChiMigration.test.ts",
+      "soGoi": 4,
+      "loai": {
+        "sql": 4
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/commissionReasonAuditMigration.test.ts",
       "soGoi": 4,
       "loai": {
@@ -933,6 +949,14 @@
         "sql": 4
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/permissionFunctionPlanCacheMigration.test.ts",
+      "soGoi": 4,
+      "loai": {
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 3
     },
     {
       "file": "src/lib/__tests__/profitClose.test.ts",
@@ -974,14 +998,6 @@
         "ma-nguon": 1
       },
       "khongPhanLoaiDuoc": 3
-    },
-    {
-      "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
-      "soGoi": 4,
-      "loai": {
-        "sql": 4
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/soTongLoiNhuanChanMigration.test.ts",
@@ -1262,14 +1278,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/lib/__tests__/cocThuChiMigration.test.ts",
-      "soGoi": 3,
-      "loai": {
-        "sql": 3
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
       "file": "src/lib/__tests__/commissionFailureRetryMigration.test.ts",
       "soGoi": 3,
       "loai": {
@@ -1406,14 +1414,6 @@
         "ma-nguon": 2
       },
       "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/permissionFunctionPlanCacheMigration.test.ts",
-      "soGoi": 3,
-      "loai": {
-        "manifest": 1
-      },
-      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "src/lib/__tests__/rentSupportFundingMigration.test.ts",
@@ -4028,6 +4028,12 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/quyenVaTuyenNhanhHonMigration.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/rentSupportContractVouchersMigration.test.ts",
