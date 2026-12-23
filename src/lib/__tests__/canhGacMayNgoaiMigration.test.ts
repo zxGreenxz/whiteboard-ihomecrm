@@ -29,7 +29,7 @@ beforeAll(async () => {
     CREATE TABLE public.network_workers(id uuid PRIMARY KEY, status text);
     CREATE TABLE public.network_worker_assignments(organization_id uuid, worker_id uuid, can_poll boolean, active_from timestamptz, active_until timestamptz);
     CREATE TABLE app_private.network_worker_release_heartbeats(worker_id uuid, heartbeat_at timestamptz);
-    CREATE TABLE public.camera_recorders(id uuid PRIMARY KEY, organization_id uuid, enabled boolean);
+    CREATE TABLE public.camera_recorders(id uuid PRIMARY KEY, organization_id uuid, enabled boolean, created_at timestamptz NOT NULL DEFAULT now() - interval '30 days');
     CREATE TABLE public.camera_recorder_current(recorder_id uuid, received_at timestamptz);
     CREATE TABLE public.network_worker_credentials(id uuid PRIMARY KEY, worker_id uuid, expires_at timestamptz, revoked_at timestamptz, last_used_at timestamptz);
     INSERT INTO public.network_workers VALUES ('${WORKER}', 'ACTIVE');
@@ -94,6 +94,22 @@ describe("Canh gác chương trình giám sát mạng và camera", () => {
     expect(await chay()).toBe(1);
   }));
 
+  it("đầu ghi mà camera chưa báo về lần nào thì tính từ lúc thêm đầu ghi", rieng(async () => {
+    await db.exec("DELETE FROM public.camera_recorder_current; UPDATE public.camera_recorders SET created_at = now() - interval '30 minutes'");
+    expect(await chay()).toBe(0);
+    await db.exec("UPDATE public.camera_recorders SET created_at = now() - interval '2 hours'");
+    expect(await chay()).toBe(1);
+  }));
+
+  it("mạng đã đổi sang khoá mới mà camera còn chạy khoá cũ sắp hết hạn thì vẫn nhắc; khoá cũ thôi dùng thì thôi", rieng(async () => {
+    await khoa("5 days");
+    await db.exec("UPDATE public.network_worker_credentials SET last_used_at = now() - interval '3 minutes'");
+    await db.exec(`INSERT INTO public.network_worker_credentials VALUES ('${u(803)}', '${WORKER}', now() + interval '80 days', null, now())`);
+    expect(await chay()).toBe(1);
+    await db.exec(`DELETE FROM public.notifications; UPDATE public.network_worker_credentials SET last_used_at = now() - interval '2 hours' WHERE id = '${KHOA}'`);
+    expect(await chay()).toBe(0);
+  }));
+
   it("khoá đang dùng còn dưới 14 ngày thì báo; khoá mới phải cài vào máy mới hết nhắc, khoá thu hồi không tính", rieng(async () => {
     await khoa("15 days");
     expect(await chay()).toBe(0);
@@ -104,7 +120,7 @@ describe("Canh gác chương trình giám sát mạng và camera", () => {
     expect((await tin())[0]).toMatchObject({ loai: "khoa_sap_het", content: expect.stringMatching(/^Khoá hết hạn ngày \d\d\/\d\d\/\d{4}\./) });
     await db.exec("UPDATE public.network_worker_credentials SET last_used_at = null, revoked_at = null WHERE revoked_at IS NOT NULL");
     expect(await nhacLai()).toBe(1);
-    await db.exec(`UPDATE public.network_worker_credentials SET last_used_at = now() + interval '1 minute' WHERE id = '${u(803)}'`);
+    await db.exec(`UPDATE public.network_worker_credentials SET last_used_at = now() + interval '2 hours' WHERE id = '${u(803)}'`);
     expect(await nhacLai()).toBe(0);
   }));
 

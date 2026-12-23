@@ -28,18 +28,20 @@ BEGIN
          AND w.status IN ('ACTIVE', 'DRAINING')
        GROUP BY 1, 2
     ), moc AS (
-      SELECT n.org, 'mang_im' AS loai, coalesce(max(h.heartbeat_at), min(n.tu)) AS luc -- chưa báo lần nào thì tính từ lúc giao việc
+      -- Chưa báo lần nào thì tính từ lúc giao việc. Lấy nhịp mới nhất của cả công ty: chia toà cho hai worker thì phải tính theo từng worker.
+      SELECT n.org, 'mang_im' AS loai, coalesce(max(h.heartbeat_at), min(n.tu)) AS luc
         FROM noi n LEFT JOIN app_private.network_worker_release_heartbeats h USING (worker_id) GROUP BY n.org
       UNION ALL
-      SELECT r.organization_id, 'camera_im', max(c.received_at)
-        FROM public.camera_recorders r JOIN public.camera_recorder_current c ON c.recorder_id = r.id
+      SELECT r.organization_id, 'camera_im', coalesce(max(c.received_at), min(r.created_at))
+        FROM public.camera_recorders r LEFT JOIN public.camera_recorder_current c ON c.recorder_id = r.id
        WHERE r.enabled GROUP BY r.organization_id
       UNION ALL
-      -- Khoá máy đang dùng, không phải khoá dài hạn nhất: khoá mới cấp mà chưa cài vào máy thì vẫn phải nhắc.
+      -- Mọi khoá máy đang dùng, không phải khoá dài hạn nhất: khoá mới cấp mà chưa cài thì vẫn phải nhắc. Mạng và camera đọc hai
+      --   tệp khoá riêng nên có thể đang dùng hai khoá khác nhau: đổi một bên quên bên kia cũng phải nhắc.
       SELECT d.org, 'khoa_sap_het', min(d.het)
-        FROM (SELECT DISTINCT ON (n.org, n.worker_id) n.org, k.expires_at AS het
-                FROM noi n JOIN public.network_worker_credentials k USING (worker_id)
-               WHERE k.revoked_at IS NULL ORDER BY n.org, n.worker_id, k.last_used_at DESC NULLS LAST, k.expires_at DESC) d
+        FROM (SELECT n.org, k.expires_at AS het, k.last_used_at AS dung, max(k.last_used_at) OVER (PARTITION BY n.org, n.worker_id) AS cuoi
+                FROM noi n JOIN public.network_worker_credentials k USING (worker_id) WHERE k.revoked_at IS NULL) d
+       WHERE d.cuoi IS NULL OR d.dung > d.cuoi - interval '1 hour'
        GROUP BY d.org
     )
     SELECT m.org, m.loai, m.luc,
