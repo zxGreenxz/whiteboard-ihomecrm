@@ -110,6 +110,128 @@ describe('isReloadPending', () => {
   });
 });
 
+describe('reloadOnceForStaleChunk', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+
+  it('nhiều mảnh hỏng trong cùng một lượt chỉ trừ MỘT lượt tải lại (lúc mở app tải trước nhiều mảnh)', async () => {
+    stubSessionStorage();
+    vi.stubGlobal('window', { location: { origin: 'https://ptcrm.vercel.app', reload: vi.fn() }, setTimeout: () => 0 });
+    vi.stubGlobal('document', { querySelectorAll: () => [] });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('')));
+    vi.resetModules(); // cờ "đã hẹn tải lại" nằm ở mức module
+    const { reloadOnceForStaleChunk } = await import('../chunkReload');
+    expect(reloadOnceForStaleChunk(new Error(REAL_FETCH_ERR))).toBe(true);
+    expect(reloadOnceForStaleChunk(new Error(REAL_FETCH_ERR))).toBe(true);
+    expect(JSON.parse(sessionStorage.getItem('chunk-reload')!).count).toBe(1);
+  });
+});
+
+describe('tải sẵn mã ở nền hỏng', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+
+  it('không tải lại trang, không trừ lượt; hết lượt nền thì mảnh hỏng thật vẫn tải lại', async () => {
+    stubSessionStorage();
+    const reload = vi.fn();
+    vi.stubGlobal('window', { location: { origin: 'https://ptcrm.vercel.app', reload }, setTimeout: () => 0 });
+    vi.stubGlobal('document', { querySelectorAll: () => [] });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('')));
+    vi.resetModules();
+    const { isReloadPending: pending, loadInBackground, recoverFromPreloadError } = await import('../chunkReload');
+    const staleChunk = new Error(REAL_FETCH_ERR);
+    const during: boolean[] = [];
+
+    // Vite bắn vite:preloadError TRƯỚC khi import() báo hỏng, nên trình nghe chạy lúc lượt nền còn mở.
+    await Promise.all([1, 2].map(() => loadInBackground(async () => {
+      during.push(recoverFromPreloadError(staleChunk));
+      throw staleChunk;
+    })));
+    expect(during).toEqual([false, false]);
+    expect(pending()).toBe(false);
+    expect(sessionStorage.getItem('chunk-reload')).toBeNull();
+
+    expect(recoverFromPreloadError(staleChunk)).toBe(true);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+});
+
+describe('kiểu dáng rớt lúc tải sẵn ở nền', () => {
+  // Vite đánh dấu tệp CSS đã xin rồi và không bao giờ xin lại: không tự xin thì màn hiện ra vỡ hình.
+  // Vite 5 báo lần lượt từng tệp hỏng và ném lỗi ngay ở tệp đầu tiên không được ai nhận: tệp sau không bao giờ được báo.
+  const files = ['/assets/mobileApp-x1.css', '/assets/InvoiceCard-x2.css'];
+  const viteReports = (recover: (error: unknown) => boolean) => files.forEach((file) => {
+    const error = new Error(`Unable to preload CSS for ${file}`);
+    if (!recover(error)) throw error;
+  });
+  const boot = async (answer: () => Promise<Response>) => {
+    stubSessionStorage();
+    const reload = vi.fn(), added: { href: string }[] = [], fetched = vi.fn(answer);
+    vi.stubGlobal('window', { location: { origin: 'https://chillhome.io.vn', reload }, setTimeout: () => 0 });
+    vi.stubGlobal('document', {
+      querySelectorAll: () => [],
+      createElement: () => ({}),
+      head: { append: (link: { href: string; onload: () => void }) => { added.push(link); link.onload(); } },
+    });
+    vi.stubGlobal('fetch', fetched);
+    vi.resetModules();
+    const chunk = await import('../chunkReload');
+    await chunk.loadInBackground(async () => viteReports(chunk.recoverFromPreloadError));
+    return { chunk, reload, added, fetched };
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+
+  it('nhiều tệp cùng rớt: lúc vẽ thật thì xin lại đủ từng tệp, mỗi tệp một lần, không tải lại trang', async () => {
+    const { chunk, reload, added, fetched } = await boot(async () => new Response('a{}'));
+    expect(fetched).not.toHaveBeenCalled();
+    await chunk.restoreMissingStyles();
+    expect(fetched.mock.calls).toEqual(files.map((file) => [file, { cache: 'reload', credentials: 'same-origin' }]));
+    expect(added.map((link) => link.href).sort()).toEqual([...files].sort());
+    expect(chunk.restoreMissingStyles()).toBeUndefined();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('tệp không còn trên máy chủ (đã phát hành bản mới) thì tải lại trang như trước', async () => {
+    const { chunk, reload } = await boot(async () => new Response('', { status: 404 }));
+    await chunk.restoreMissingStyles();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+});
+
+describe('người dùng chọn «Ở lại» khi trình duyệt hỏi rời trang', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+
+  it('cờ «đang tải lại» tự hạ, lần hỏng sau vẫn tự tải lại được', async () => {
+    vi.useFakeTimers();
+    stubSessionStorage();
+    const reload = vi.fn(); // trang vẫn còn đó: người dùng đã chọn Ở lại
+    vi.stubGlobal('window', { location: { origin: 'https://chillhome.io.vn', reload }, setTimeout: (run: () => void, ms: number) => setTimeout(run, ms) });
+    vi.stubGlobal('document', { querySelectorAll: () => [] });
+    vi.resetModules();
+    const { isReloadPending: pending, reloadOnceForStaleChunk } = await import('../chunkReload');
+    expect(reloadOnceForStaleChunk()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(pending()).toBe(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(pending()).toBe(false);
+    expect(reloadOnceForStaleChunk()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+});
+
 // Đặt SAU describe isReloadPending: hàm này bật cờ pending ở mức module.
 describe('reloadBustingChunkCache (nút "Tải lại" thủ công)', () => {
   afterEach(() => {

@@ -11,7 +11,7 @@ import {
 } from "@/lib/accountBrowserState";
 
 const AUTH_SESSION_QUERY_KEY = ["auth", "session"] as const;
-const AUTH_USER_QUERY_KEY = ["auth", "user"] as const;
+export const AUTH_USER_QUERY_KEY = ["auth", "user"] as const;
 
 type AuthQueryRefetchScheduler = (callback: () => void) => void;
 type AuthDocumentReloader = () => boolean;

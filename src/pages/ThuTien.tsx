@@ -91,16 +91,11 @@ const ThuTien = () => {
   );
 
   // Ai thu bao nhiêu (creator_name phiếu thu theo payment) cho ô phòng + drawer.
-  // Truyền CẢ THÁNG (không lọc toà) — map tra theo id nên thừa entry vô hại,
-  // đổi lại đổi tab toà = 0 refetch (trước đây key theo ids-đã-lọc-toà nên
-  // mỗi lần đổi tab là 1 request mới).
-  const invoiceIds = useMemo(
-    () => (monthInvoices ?? []).map((i) => i.id),
-    [monthInvoices],
-  );
-  const collectorsQuery = useInvoiceCollectors(invoiceIds);
+  // Đọc cả kỳ, song song với hoá đơn (không chờ mã hoá đơn); map tra theo id nên
+  // thừa entry vô hại, đổi tab toà = 0 refetch. Kỳ không có hoá đơn thì không bắt buộc.
+  const collectorsQuery = useInvoiceCollectors(billingMonth);
   const { data: collectorsMap = {} } = collectorsQuery;
-  const requiredQueries = [buildingsQuery, invoicesQuery, ...(invoiceIds.length ? [collectorsQuery] : [])];
+  const requiredQueries = [buildingsQuery, invoicesQuery, ...(monthInvoices?.length ? [collectorsQuery] : [])];
   const sourcesVerified = requiredQueries.every(query => !query.isError && query.data !== undefined);
   const collectorNames = useMemo(() => {
     const out: Record<string, string[]> = {};

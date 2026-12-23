@@ -75,6 +75,7 @@ function makeInterfaces(seed: number): InterfaceRecord[] {
     {
       id: "ether1-wan",
       name: "ether1 · WAN",
+      key: "ether1",
       role: "wan",
       status: wanDown ? "down" : "up",
       protected: true,
@@ -87,6 +88,7 @@ function makeInterfaces(seed: number): InterfaceRecord[] {
     {
       id: "sfp1-uplink",
       name: "sfp1 · Uplink Aruba",
+      key: "sfp1",
       role: "uplink",
       status: "up",
       protected: true,
@@ -101,6 +103,7 @@ function makeInterfaces(seed: number): InterfaceRecord[] {
       return {
         id: `ether${port}-lan`,
         name: `ether${port} · LAN ${index + 1}`,
+        key: `ether${port}`,
         role: "lan",
         status,
         protected: false,

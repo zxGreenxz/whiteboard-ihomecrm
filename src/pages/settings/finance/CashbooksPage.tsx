@@ -1,5 +1,6 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { useCallback, useState, lazy, Suspense } from "react";
+import { lazyPhonePage } from "@/lib/lazyWithRetry";
 import { useSearchParams } from "react-router-dom";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import MainLayout from "@/components/layout/MainLayout";
@@ -333,7 +334,7 @@ const CashbooksDesktop = () => {
 };
 
 const BankCashbooks = lazy(() => import("./BankCashbooks"));
-const CashbooksMobilePage = lazy(() => import("./CashbooksMobilePage"));
+const CashbooksMobilePage = lazyPhonePage(() => import("./CashbooksMobilePage"));
 
 export default function CashbooksPage() {
   const isPhone = usePhoneViewport();

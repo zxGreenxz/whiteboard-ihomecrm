@@ -56,6 +56,34 @@ const ServiceWorkerBridgeLazy = (): ReactElement | null => {
   return Bridge ? <Bridge /> : null;
 };
 
+/** Khai ở cấp module để lúc mở app dò được màn đang mở mà tải mã trước (src/app/opening.ts). */
+export const appRoutes = (
+  <>
+    {publicRoutes}
+
+    {/* ========================================
+        PROTECTED ROUTES - Require authentication
+        ======================================== */}
+
+    {quickTrackRoutes}
+    {/* === KÊNH CHAT === */}
+    <Route path="/chat-zalo" element={<ProtectedRoute><RequirePermission module="chat_zalo" action="view"><ChatZaloPage /></RequirePermission></ProtectedRoute>} />
+    {catalogRoutes}
+    {customerRoutes}
+    {realEstateReportRoutes}
+    {financeReportRoutes}
+    {financeWorkRoutes}
+    {salaryProfitRoutes}
+    {settingsRoutes}
+    {adminAccountRoutes}
+    {/* === REDIRECTS from old routes === */}
+    <Route path="/cash-book" element={<Navigate to="/reports/finance/cash-flow" replace />} />
+
+    {/* 404 Not Found - Catch all */}
+    <Route path="*" element={<NotFound />} />
+  </>
+);
+
 /**
  * Toàn bộ màn của app, chỉ phần `<Routes>`. Tách khỏi AppRoutes để khung nổi của Bảng chính
  * (`/bang-chinh`) dựng lại đúng cây này trong bộ định tuyến riêng: cùng guard, cùng quyền, mà
@@ -64,28 +92,7 @@ const ServiceWorkerBridgeLazy = (): ReactElement | null => {
 export function AppRouteTree() {
   return (
     <Routes>
-      {publicRoutes}
-
-      {/* ========================================
-          PROTECTED ROUTES - Require authentication
-          ======================================== */}
-
-      {quickTrackRoutes}
-      {/* === KÊNH CHAT === */}
-      <Route path="/chat-zalo" element={<ProtectedRoute><RequirePermission module="chat_zalo" action="view"><ChatZaloPage /></RequirePermission></ProtectedRoute>} />
-      {catalogRoutes}
-      {customerRoutes}
-      {realEstateReportRoutes}
-      {financeReportRoutes}
-      {financeWorkRoutes}
-      {salaryProfitRoutes}
-      {settingsRoutes}
-      {adminAccountRoutes}
-      {/* === REDIRECTS from old routes === */}
-      <Route path="/cash-book" element={<Navigate to="/reports/finance/cash-flow" replace />} />
-
-      {/* 404 Not Found - Catch all */}
-      <Route path="*" element={<NotFound />} />
+      {appRoutes}
     </Routes>
   );
 }

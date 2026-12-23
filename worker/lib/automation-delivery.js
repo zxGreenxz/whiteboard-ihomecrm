@@ -1,30 +1,55 @@
-import { sb } from './ctx.js';
 import { chuanHoaBroadcast } from './automation-config.js';
 import { gioVietNam, trongKhungGio } from './automation-scenario.js';
-import { validateSaleContent } from './automation-content-guard.js';
-import { jobsForLockGroup, lockNoticeKey } from './room-lock-notice.js';
+import { hasContentGuard, validateSaleContent } from './automation-content-guard.js';
+import { lockGroupKeyPattern, lockNoticeKey } from './room-lock-notice.js';
+import { isUuid } from './send-facts.js';
 
 // Lượt gửi MỘT LẦN còn hiệu lực cho tin đã xếp: đang chạy hoặc đã chốt (kể cả chốt lỗi một
 // phần). 'queued' chưa từng có tin; 'cancelled' là người dùng/dừng khẩn cấp đã huỷ.
 const HEN_GIO_CON_GUI = new Set(['running', 'done', 'failed']);
 
-// Re-read before a provider side effect: configuration and recipients may have
-// changed since enqueue. SQL admission also serializes stop/quota/lease checks.
-export async function validateAutomationDelivery(job, db = sb, now = new Date()) {
+const deliveryKind = payload => (payload.auto_reply === true ? 'auto_reply' : 'broadcast_vacant');
+// A one-shot is its own authority: the schedule switch and config.recipients do
+// not apply, but hours/day/due checks below do (same as zalo_worker_begin_provider_v1).
+const oneshotOf = payload => (deliveryKind(payload) === 'broadcast_vacant' && payload.oneshot_id ? String(payload.oneshot_id) : null);
+
+/**
+ * Các dòng mà validateAutomationDelivery cần (send-facts.js).
+ * @param {'always'|'unless_waiting'|false} [rooms] danh sách phòng là phần nặng nhất của lần đọc
+ */
+export function deliveryNeeds(job, rooms = 'always') {
+  const p = job?.payload;
+  if (p?.tu_dong !== true) return {};
+  const lock = lockNoticeKey(p);
+  const need = { automation: { kind: deliveryKind(p), stats: Boolean(lock) } };
+  if (job.conversation_id) need.conversation = job.conversation_id;
+  if (p.auto_reply === true) return need;
+  if (lock) {
+    need.lock = { job: job.id, conversation: job.conversation_id, room: isUuid(lock.roomId) ? lock.roomId : null,
+      like: lockGroupKeyPattern(lock.roomId, lock.since) };
+  }
+  if (isUuid(oneshotOf(p))) need.oneshot = oneshotOf(p);
+  if (rooms && hasContentGuard(job)) need.rooms = rooms;
+  return need;
+}
+
+/** Lần đọc này chưa có danh sách phòng mà tin cần đối chiếu (chưa hỏi, hoặc bỏ qua vì còn tin trước). */
+export const roomsUnread = (job, facts) => 'rooms' in deliveryNeeds(job)
+  && (facts.rooms === undefined || facts.rooms?.skipped === true);
+
+// Runs on rows read just before a provider side effect: configuration and recipients
+// may have changed since enqueue. SQL admission also serializes stop/quota/lease checks.
+export function validateAutomationDelivery(job, facts, now = new Date()) {
   if (job?.payload?.tu_dong !== true) return { ok: true };
-  const kind = job.payload.auto_reply === true ? 'auto_reply' : 'broadcast_vacant';
-  // A one-shot is its own authority: the schedule switch and config.recipients do
-  // not apply, but hours/day/due checks below do (same as zalo_worker_begin_provider_v1).
-  const oneshotId = kind === 'broadcast_vacant' && job.payload.oneshot_id ? String(job.payload.oneshot_id) : null;
+  const kind = deliveryKind(job.payload);
+  const oneshotId = oneshotOf(job.payload);
   const reject = reason => ({ ok: false, reason });
   const lock = lockNoticeKey(job.payload);
-  const { data: auto, error } = await db.from('zalo_automations')
-    .select(lock ? 'enabled, config, stats' : 'enabled, config').eq('organization_id', job.organization_id).eq('kind', kind).maybeSingle();
-  if (error) return reject('AUTOMATION_UNVERIFIED: không đọc được cấu hình hiện tại');
+  if (facts.error) return reject('AUTOMATION_UNVERIFIED: không đọc được cấu hình hiện tại');
+  const auto = facts.automation;
   if (!oneshotId && !auto?.enabled) return reject('CANCELLED_AUTOMATION: tự động hóa đã tắt');
-  const { data: conv, error: convError } = await db.from('zalo_conversations')
-    .select('account_id, organization_id, is_sale_partner, thread_type, thread_id').eq('id', job.conversation_id).maybeSingle();
-  if (convError) return reject('AUTOMATION_UNVERIFIED: không đọc được người nhận hiện tại');
+  if (!job.conversation_id) return reject('AUTOMATION_UNVERIFIED: không đọc được người nhận hiện tại');
+  const conv = facts.conversation;
   if (!conv || conv.account_id !== job.account_id || conv.organization_id !== job.organization_id) {
     return reject('REJECTED_SCOPE: người nhận tự động không còn đúng phạm vi');
   }
@@ -37,15 +62,11 @@ export async function validateAutomationDelivery(job, db = sb, now = new Date())
     if (!auto.stats?.roomLockWatch?.some(entry => entry.id === lock.roomId && entry.since === lock.since)) {
       return reject('STALE_SALE_CONTENT: đợt Lock phòng đã thay đổi');
     }
-    const prior = await jobsForLockGroup(db, job.organization_id, lock.roomId, lock.since, conv.thread_id)
-      .neq('id', job.id).or('provider_started_at.not.is.null,status.eq.sent').limit(1);
-    if (prior.error) return reject('AUTOMATION_UNVERIFIED: chưa đọc được lần báo Lock của nhóm');
-    if (prior.data.length) return reject('CANCELLED_AUTOMATION: nhóm đã có lần gửi Lock cho đợt này');
+    if (facts.lock?.already_sent !== false) return reject('CANCELLED_AUTOMATION: nhóm đã có lần gửi Lock cho đợt này');
   }
   if (oneshotId) {
-    const { data: shot, error: shotError } = await db.from('zalo_automation_oneshots')
-      .select('organization_id, status, recipients').eq('id', oneshotId).maybeSingle();
-    if (shotError) return reject('AUTOMATION_UNVERIFIED: không đọc được lượt gửi một lần');
+    if (!facts.oneshot) return reject('AUTOMATION_UNVERIFIED: không đọc được lượt gửi một lần');
+    const shot = facts.oneshot.row;
     if (!shot || shot.organization_id !== job.organization_id) {
       return reject('REJECTED_SCOPE: lượt gửi một lần không thuộc công ty này');
     }
@@ -59,21 +80,13 @@ export async function validateAutomationDelivery(job, db = sb, now = new Date())
     // Emergency stop blocks every message of a one-shot, including a finished shot's
     // queued/processing/recovered jobs; a job created before the latest stop never
     // sends, even after the stop is lifted (mirrors app_private.zalo_oneshot_job_bi_dung_v1).
-    const { data: stop, error: stopError } = await db.from('zalo_automation_runs')
-      .select('created_at').eq('organization_id', job.organization_id).eq('kind', 'broadcast_vacant')
-      .eq('mode', 'stopped').order('created_at', { ascending: false }).limit(1).maybeSingle();
-    if (stopError) return reject('AUTOMATION_UNVERIFIED: không đọc được trạng thái dừng khẩn cấp');
-    if (stop?.created_at) {
-      const stopAt = Date.parse(stop.created_at);
+    if (facts.oneshot.last_stop) {
+      const stopAt = Date.parse(facts.oneshot.last_stop);
       const jobAt = Date.parse(job.created_at);
       if (!Number.isFinite(stopAt) || !Number.isFinite(jobAt) || jobAt <= stopAt) {
         return reject('CANCELLED_AUTOMATION: tin được xếp trước lần dừng khẩn cấp');
       }
-      const { data: saves, error: saveError } = await db.from('zalo_automations')
-        .select('updated_at').eq('organization_id', job.organization_id);
-      if (saveError) return reject('AUTOMATION_UNVERIFIED: không đọc được lần lưu cấu hình');
-      const lastSave = Math.max(...(Array.isArray(saves) ? saves : []).map(r => Date.parse(r?.updated_at)).filter(Number.isFinite));
-      if (!(lastSave > stopAt)) return reject('CANCELLED_AUTOMATION: tự động hóa đang dừng khẩn cấp');
+      if (!(Date.parse(facts.oneshot.last_save) > stopAt)) return reject('CANCELLED_AUTOMATION: tự động hóa đang dừng khẩn cấp');
     }
   } else if (!config.recipients.includes(job.conversation_id)) {
     return reject('CANCELLED_AUTOMATION: hội thoại đã bỏ khỏi danh sách nhận');
@@ -86,5 +99,5 @@ export async function validateAutomationDelivery(job, db = sb, now = new Date())
   const window = trongKhungGio(now, config.antiSpam);
   if (!window.trong) return reject(`EXPIRED_AUTOMATION: ${window.lyDo}`);
   if (scheduledAt > now) return reject('AUTOMATION_NOT_DUE: chưa tới giờ gửi');
-  return validateSaleContent(job, db, config.template, conv.thread_type === 'group' ? config.groupBuildings[conv.thread_id] : null);
+  return validateSaleContent(job, facts, config.template, conv.thread_type === 'group' ? config.groupBuildings[conv.thread_id] : null);
 }

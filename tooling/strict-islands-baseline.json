@@ -1145,7 +1145,6 @@
     "src/lib/queryGuard.ts",
     "src/lib/realtime/hubDebounce.ts",
     "src/lib/realtime/localWriteEcho.ts",
-    "src/lib/realtime/prefetchGate.ts",
     "src/lib/realtime/syncTables.ts",
     "src/lib/receiptUpload.ts",
     "src/lib/recurring.ts",

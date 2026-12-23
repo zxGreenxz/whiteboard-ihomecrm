@@ -9,6 +9,15 @@ vi.mock('../lib/ctx.js', () => ({
       state.replyCalls.push(args.p);
       return { abortSignal: signal => state.replyRpc ? state.replyRpc(args.p, signal) : Promise.resolve({ data: { status: 'empty' }, error: null, status: 200 }) };
     }
+    if (name === 'zalo_worker_ingest_message_v1') {
+      const row = args.p_message;
+      state.writes.push({ table: 'zalo_messages', rows: [row], patch: { last_message_text: row.body } });
+      if (state.fail) return Promise.resolve({ data: null, error: { message: 'fixture database error' } });
+      const fresh = !state.rows.some(r => r.zalo_msg_id === row.zalo_msg_id);
+      if (fresh) state.rows.push(row);
+      state.onInsert?.();
+      return Promise.resolve({ data: { conversation: { id: 'conv', unread_count: 0 }, conversation_created: false, message_new: fresh }, error: null });
+    }
     if (name !== 'hermes_zalo_ingress_v1') return Promise.resolve({ data: 0 });
     state.rpcCalls.push(args.p);
     return { abortSignal: signal => state.rpcReply ? state.rpcReply(args.p, signal) : state.registerWait ? state.registerWait(signal) : Promise.resolve({

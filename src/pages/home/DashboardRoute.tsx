@@ -1,6 +1,7 @@
-import { Suspense, lazy } from 'react';
+import { Suspense } from 'react';
 import { Navigate } from 'react-router-dom';
 import { usePhoneViewport } from '@/hooks/use-mobile';
+import { isPhoneScreen, lazyWithRetry as lazy } from '@/lib/lazyWithRetry';
 
 // Bảng tin mobile: scope CSS riêng → lazy để chỉ nạp trên điện thoại.
 const DashboardMobilePage = lazy(() => import('@/pages/DashboardMobilePage'));
@@ -22,5 +23,8 @@ const DashboardRoute = () => {
   }
   return <Navigate to="/" replace />;
 };
+
+/** Lúc mở app: tải trước bản điện thoại (src/app/opening.ts); màn rộng chỉ chuyển về "/". */
+DashboardRoute.preload = async () => { if (isPhoneScreen()) await DashboardMobilePage.preload(); };
 
 export default DashboardRoute;

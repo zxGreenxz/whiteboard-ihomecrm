@@ -14,7 +14,7 @@ import {
   type HomeSearchGroup,
 } from "@/hooks/useHomeSearch";
 import { compactSearchText, matchesCustomerNameEnd } from "@/lib/homeSearch";
-import type { RoomWithRelations } from "@/types/room";
+import type { RoomListRow } from "@/types/room";
 import type { CustomerStatus } from "@/types/customer";
 import type { InvoiceStatus, InvoiceWithRelations } from "@/types/invoice";
 import { fmtBillingMonth, fmtShort, placeLabel } from "./homeFormat";
@@ -278,7 +278,7 @@ const HomeSearchPanel = ({ text, query, onDismissKeyboard, onNavigate }: HomeSea
     announcement = busy ? "Đang tìm…" : failed && !found ? "" : `Có ${found} kết quả`;
     const customersFirst = search.customers.rows.some(customer => matchesCustomerNameEnd(customer.full_name, typed));
     const roomSection = (
-      <Section<RoomWithRelations>
+      <Section<RoomListRow>
         key="rooms"
         id="hs-rooms"
         title="Phòng"

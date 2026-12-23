@@ -47,9 +47,8 @@ import IncomeExpenseFilterChips from "@/components/income-expenses/IncomeExpense
 import { voucherLayer } from "@/lib/voucherSources";
 import { buildIncomeExpenseStatCards } from "@/lib/incomeExpenseStatCards";
 import IncomeExpenseDetailMobile from "@/components/income-expenses/IncomeExpenseDetailMobile";
-import IncomeExpenseForm from "@/components/income-expenses/IncomeExpenseForm";
-import IncomeExpenseQuickCreateDialog from "@/components/income-expenses/IncomeExpenseQuickCreateDialog";
-import IncomeExpenseBatchForm from "@/components/income-expenses/IncomeExpenseBatchForm";
+import { loadInBackground } from "@/lib/chunkReload";
+import { deferDialog } from "@/lib/deferDialog";
 import IncomeExpenseBatchListMobile from "@/components/income-expenses/IncomeExpenseBatchListMobile";
 import IncomeExpenseBatchDetailMobile from "@/components/income-expenses/IncomeExpenseBatchDetailMobile";
 import PayViaBankAppSheet from "@/components/income-expenses/PayViaBankAppSheet";
@@ -68,6 +67,18 @@ import {
 import { useVoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 import VoucherActionDialogs from "@/components/income-expenses/VoucherActionDialogs";
 import { groupReversalVouchers, groupNetAmount } from "@/lib/voucherReversalGrouping";
+
+// Ba hộp lập phiếu chỉ gắn từ lần mở đầu, như trang máy tính: lúc đóng chúng từng kéo hai danh sách phòng của mọi toà.
+const IncomeExpenseForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseForm"));
+const IncomeExpenseQuickCreateDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseQuickCreateDialog"));
+const IncomeExpenseBatchForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseBatchForm"));
+/** Mở bảng chọn loại phiếu là sắp cần một trong ba hộp: tải mã luôn lúc người dùng còn đang chọn. Đợi cả ba xong mới hết lượt
+ * nền (allSettled): dừng ở mảnh hỏng đầu tiên thì mảnh hỏng thứ hai bị coi là hỏng thật và kéo cả trang tải lại. */
+const preloadCreateDialogs = () => void loadInBackground(() => Promise.allSettled([
+  import("@/components/income-expenses/IncomeExpenseForm"),
+  import("@/components/income-expenses/IncomeExpenseQuickCreateDialog"),
+  import("@/components/income-expenses/IncomeExpenseBatchForm"),
+]));
 
 const EMPTY_FILTERS: IncomeExpenseFilters = EMPTY_INCOME_EXPENSE_FILTERS;
 
@@ -430,7 +441,7 @@ export default function IncomeExpenseMobilePage() {
             </div>
             {canCreate && (
               <div className="mtop-act">
-                <button className="mtop-btn" onClick={() => setCreateOpen(true)}>
+                <button className="mtop-btn" onClick={() => { preloadCreateDialogs(); setCreateOpen(true); }}>
                   <Plus />
                   Phiếu
                 </button>

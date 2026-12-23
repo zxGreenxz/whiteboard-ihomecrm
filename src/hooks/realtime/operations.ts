@@ -37,7 +37,7 @@ export const OPERATIONS_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["rooms"],
     ],
   },
-  { table: "jobs", keys: [["jobs"]], domain: "jobs" },
+  { table: "jobs", keys: [["jobs"]] },
   // `customer-contracts` KHÔNG gắn ở đây dù REC_FIX RT-HUB-3 gợi ý: màn đó chỉ
   // hiện HĐ/phòng/toà của khách, không cột nào của `customers` — sửa tên khách
   // không đổi gì trên nó. Nó gắn ở entry contracts.

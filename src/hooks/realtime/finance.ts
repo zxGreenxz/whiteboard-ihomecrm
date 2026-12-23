@@ -36,7 +36,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
     table: 'income_expense_supplements',
     keys: queryPrefixes(['income-expense-supplements', 'income-expenses', 'income-expense-batches',
       'voucher-with-batch', 'income-expense', 'reservation-refund-evidence', 'ie-history', 'voucher-change-log']),
-    domain: 'income-expenses',
   },
   {
     table: "invoices",
@@ -65,7 +64,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "debt-chart",
       "reports", // báo cáo lịch thu, thừa tiền… — ["reports",…]
     ]),
-    domain: "invoices",
   },
   {
     table: "income_expenses",
@@ -95,6 +93,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "handover-vouchers", // bàn giao tiền
       "invoice-collectors", // quy công thu
       "manager-salary", // bảng lương quản lý
+      "salary-pending-payouts", // phiếu chi lương chờ duyệt: máy khác lập / duyệt / huỷ thì khoá trả lương đổi theo
       ...voucherDetailPrefixes, // chi tiết phiếu
       "orphan-deposit-vouchers",
       "contract-deposit-vouchers",
@@ -167,7 +166,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       // nên usePendingApprovals tự poll 60s + làm tươi khi focus.
       "pending-approvals",
     ]),
-    domain: "income-expenses",
   },
 
   {
@@ -188,7 +186,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "ie-history",
       "voucher-change-log",
     ]),
-    domain: "income-expenses",
   },
 
   // ── Ba bảng TIỀN mà plan (Rủi ro #5) nêu là thiếu hẳn ─────────────

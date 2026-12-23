@@ -1,5 +1,6 @@
 import { defineConfig, configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react-swc";
+import type { Plugin } from "vite";
 import path from "path";
 import { DEFERRED_TEST_PATTERNS } from "./scripts/lib/deferred-modules.mjs";
 
@@ -52,6 +53,34 @@ const BUILD_SHA_META_PLUGIN = {
   },
 };
 
+/**
+ * Gói nạp lười mà MỌI lần mở app đều cần (để ngoài entry cho entry nhỏ). Báo trước trong index.html để trình duyệt tải
+ * cùng lúc với entry, khỏi đợi entry chạy xong mới hỏi: đáng kể khi vừa có bản mới, máy chưa có tệp nào.
+ */
+const OPENING_CHUNKS = ["OrganizationProvider", "companyPreferenceRemote"];
+
+const OPENING_PRELOAD_PLUGIN: Plugin = {
+  name: "opening-modulepreload",
+  transformIndexHtml: {
+    order: "post",
+    handler(html, { bundle }) {
+      if (!bundle) return []; // máy chủ dev: không có gói
+      const chunks = new Map(Object.values(bundle).flatMap((file) => (file.type === "chunk" ? [[file.fileName, file] as const] : [])));
+      const opening = [...chunks.values()].filter((chunk) => OPENING_CHUNKS.includes(chunk.name));
+      // Đổi tên tệp mà quên danh sách trên thì build đỏ, không âm thầm mất phần đi trước.
+      if (opening.length !== OPENING_CHUNKS.length) throw new Error(`Không thấy đủ gói mở app: ${OPENING_CHUNKS.join(", ")}`);
+      const wanted = new Set<string>();
+      const add = (fileName: string): void => {
+        if (wanted.has(fileName) || html.includes(fileName)) return; // entry và vendor đã có trong trang
+        wanted.add(fileName);
+        chunks.get(fileName)?.imports.forEach(add);
+      };
+      opening.forEach((chunk) => add(chunk.fileName));
+      return [...wanted].map((fileName) => ({ tag: "link", attrs: { rel: "modulepreload", crossorigin: true, href: `/${fileName}` }, injectTo: "head" as const }));
+    },
+  },
+};
+
 export default defineConfig(() => ({
   define: {
     'import.meta.env.VITE_BUILD_SHA': JSON.stringify(BUILD_SHA),
@@ -60,7 +89,7 @@ export default defineConfig(() => ({
     host: "::",
     port: 8080,
   },
-  plugins: [react(), BUILD_SHA_META_PLUGIN],
+  plugins: [react(), BUILD_SHA_META_PLUGIN, OPENING_PRELOAD_PLUGIN],
   worker: {
     // QR worker lazy-loads the WASM reader and jsQR fallback as separate chunks.
     format: 'es',

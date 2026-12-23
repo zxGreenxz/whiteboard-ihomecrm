@@ -59,8 +59,8 @@ export function SettingsTab({ site, controller }: { site: NetworkBuilding; contr
       <section ref={panelRef} className="nc-panel">
         <div className="nc-panel-heading">
           <div>
-            <p className="nc-eyebrow">Chính sách theo toà nhà</p>
             <h3>Cài đặt</h3>
+            <p className="nc-eyebrow">Chính sách theo toà nhà</p>
           </div>
         </div>
         <div className="nc-state-card">
@@ -77,7 +77,7 @@ export function SettingsTab({ site, controller }: { site: NetworkBuilding; contr
   }
   return (
     <section ref={panelRef} className="nc-panel">
-      <div className="nc-panel-heading"><div><p className="nc-eyebrow">Chính sách theo toà nhà</p><h3>Cài đặt</h3></div><ExecuteButton canExecute={controller.canExecute} rolloutState={site.rolloutState} disabledReason={controller.executeDisabledMessage} disabled={saving} onClick={() => void save()}><Save data-icon="inline-start" /> {saving ? "Đang lưu…" : "Lưu cài đặt"}</ExecuteButton></div>
+      <div className="nc-panel-heading"><div><h3>Cài đặt</h3><p className="nc-eyebrow">Chính sách theo toà nhà</p></div><ExecuteButton canExecute={controller.canExecute} rolloutState={site.rolloutState} disabledReason={controller.executeDisabledMessage} disabled={saving} onClick={() => void save()}><Save data-icon="inline-start" /> {saving ? "Đang lưu…" : "Lưu cài đặt"}</ExecuteButton></div>
       <div className="nc-settings-grid">
         <div className="nc-field"><Label htmlFor="polling-seconds">Chu kỳ kiểm tra (giây)</Label><Input id="polling-seconds" {...fieldProps("pollingSeconds")} type="number" min={30} max={3600} value={draft.pollingSeconds} onChange={(event) => setDraft((current) => (current ? { ...current, pollingSeconds: Number(event.target.value) } : current))} disabled={!executionAllowed || saving} />{fieldError("pollingSeconds")}</div>
         <div className="nc-field"><Label htmlFor="backup-hour">Giờ sao lưu</Label><Input id="backup-hour" {...fieldProps("backupHour")} type="time" value={draft.backupHour} onChange={(event) => setDraft((current) => (current ? { ...current, backupHour: event.target.value } : current))} disabled={!executionAllowed || saving} />{fieldError("backupHour")}</div>

@@ -26,7 +26,7 @@ export function IncomeExpenseFiltersBar({
   const singleBuildingId =
     buildingIds.length === 1 ? buildingIds[0] : undefined;
 
-  const { data: rooms } = useRooms(singleBuildingId);
+  const { data: rooms } = useRooms(singleBuildingId, { enabled: !!singleBuildingId });
   const { data: accounts } = useAccounts();
   const { data: incomeTypes } = useIncomeExpenseTypes("income");
   const { data: expenseTypes } = useIncomeExpenseTypes("expense");

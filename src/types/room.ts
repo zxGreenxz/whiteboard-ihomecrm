@@ -30,6 +30,13 @@ export interface RoomWithRelations extends Room {
   } | null;
 }
 
+/**
+ * Dòng phòng của danh sách / ô chọn (`useRooms`): KHÔNG có `images`. Ảnh chiếm 60 % dung lượng danh sách mà chỉ màn sửa
+ * ảnh Sale phòng dùng; màn đó gọi `useRoomsWithImages`. Kiểu bỏ hẳn trường này để mã nào lỡ đọc `images` từ danh sách
+ * nhẹ thì TypeScript báo ngay — đọc nhầm rồi lưu lại sẽ xoá sạch ảnh phòng.
+ */
+export type RoomListRow = Omit<RoomWithRelations, 'images'>;
+
 export interface RoomFormData {
   building_id: string;
   floor: number;

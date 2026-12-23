@@ -3,7 +3,8 @@ import { QuickExpenseFeedback, QuickExpenseToolbar } from '@/components/income-e
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
-import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef, Suspense } from "react";
+import { lazyPhonePage } from "@/lib/lazyWithRetry";
 import { useSearchParams } from "react-router-dom";
 import MainLayout from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
@@ -49,7 +50,7 @@ import {
 import { useVoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 import VoucherActionDialogs from "@/components/income-expenses/VoucherActionDialogs";
 
-const IncomeExpenseMobilePage = lazy(() => import("./IncomeExpenseMobilePage"));
+const IncomeExpenseMobilePage = lazyPhonePage(() => import("./IncomeExpenseMobilePage"));
 
 const EMPTY_FILTERS: IncomeExpenseFilters = EMPTY_INCOME_EXPENSE_FILTERS;
 

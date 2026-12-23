@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
-// RT-HUB-13 (21/10/2026): lượt prefetch do hub realtime kích hoạt phải qua cửa
-// quyền xem domain. Trước đây người không có quyền xem hoá đơn/thu chi/HĐ/công
-// việc vẫn bị nạp danh sách + thống kê của các trang đó mỗi khi có event.
+// Tải trước các trang danh sách nặng: chỉ trang được xem, không tải nền khi máy hạn chế dữ liệu, huỷ khi rời màn.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 
 vi.mock("@/hooks/useJobs", () => ({
   jobsQuery: () => ({ queryKey: ["jobs", "prefetch"], queryFn: () => [] }),
@@ -29,12 +27,12 @@ vi.mock("@/pages/TasksMobilePage", () => ({ default: null }));
 vi.mock("@/pages/invoices/InvoicesPage", () => ({ default: null }));
 vi.mock("@/pages/invoices/InvoicesMobilePage", () => ({ default: null }));
 
-import { duocXemDomain, prefetchDomain, prefetchDomainTuHub, prefetchHeavyPages, quyenTrongCache } from "@/lib/prefetchPages";
+import type { PermissionsMap } from "@/lib/permissions";
+import { duocXemDomain, prefetchDomain, prefetchHeavyPages } from "@/lib/prefetchPages";
 
-describe("prefetchDomainTuHub — cửa quyền cho lượt prefetch của hub", () => {
+describe("prefetchPages: tải trước trang danh sách", () => {
   let qc: QueryClient;
   let prefetch: ReturnType<typeof vi.spyOn>;
-  const observers: Array<() => void> = [];
 
   beforeEach(() => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
@@ -43,7 +41,6 @@ describe("prefetchDomainTuHub — cửa quyền cho lượt prefetch của hub",
   });
 
   afterEach(() => {
-    observers.splice(0).forEach((stop) => stop());
     qc.clear();
     sessionStorage.removeItem("flt:income-expense:viewMode");
     sessionStorage.removeItem("flt:income-expense-mb:viewMode");
@@ -51,47 +48,20 @@ describe("prefetchDomainTuHub — cửa quyền cho lượt prefetch của hub",
     vi.unstubAllGlobals();
   });
 
-  function quyen(org: string, perms: Record<string, unknown>, active: boolean) {
-    qc.setQueryData(["my-permissions", org], perms);
-    if (active) {
-      const observer = new QueryObserver(qc, { queryKey: ["my-permissions", org], enabled: false });
-      observers.push(observer.subscribe(() => {}));
-    }
-  }
-
-  it("FAIL-CLOSED: chưa có bảng quyền trong cache thì không prefetch", () => {
-    prefetchDomainTuHub(qc, "jobs");
-    expect(prefetch).not.toHaveBeenCalled();
-  });
-
-  it("có quyền xem module ⇒ prefetch; không có ⇒ bỏ", () => {
-    quyen("org-a", { tasks: { view: true }, invoices: { view: false } }, true);
-    prefetchDomainTuHub(qc, "invoices");
-    expect(prefetch).not.toHaveBeenCalled();
-    prefetchDomainTuHub(qc, "jobs");
+  it("chỉ tải trước trang được xem; super admin xem được mọi trang", () => {
+    prefetchHeavyPages(qc, { tasks: { view: true }, invoices: { view: false } });
     expect(prefetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("super admin xem được mọi domain", () => {
-    quyen("org-a", { __superadmin: true }, true);
-    expect(duocXemDomain(quyenTrongCache(qc), "contracts")).toBe(true);
-    expect(duocXemDomain(quyenTrongCache(qc), "income-expenses")).toBe(true);
-  });
-
-  it("công ty đang chọn (query có observer) thắng bản cache của công ty khác", () => {
-    quyen("org-cu", { tasks: { view: true } }, false);
-    quyen("org-dang-chon", { tasks: { view: false } }, true);
-    prefetchDomainTuHub(qc, "jobs");
-    expect(prefetch).not.toHaveBeenCalled();
+    const superAdmin = { __superadmin: true } as unknown as PermissionsMap;
+    expect(duocXemDomain(superAdmin, "contracts")).toBe(true);
+    expect(duocXemDomain(superAdmin, "income-expenses")).toBe(true);
+    expect(duocXemDomain({}, "contracts")).toBe(false);
   });
 
   it.each([{ saveData: true }, { effectiveType: "slow-2g" }, { effectiveType: "2g" }])(
     "không tải nền khi hạn chế dữ liệu %o, vẫn tải theo thao tác",
     (connection) => {
       const perms = { tasks: { view: true } };
-      quyen("org", perms, true);
       vi.stubGlobal("navigator", { connection });
-      prefetchDomainTuHub(qc, "jobs");
       prefetchHeavyPages(qc, perms);
       expect(prefetch).not.toHaveBeenCalled();
       prefetchDomain(qc, "jobs");

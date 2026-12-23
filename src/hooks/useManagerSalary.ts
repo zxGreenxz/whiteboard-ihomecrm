@@ -118,6 +118,52 @@ async function fetchCommissionMeta(ids: string[], periodMonth: string): Promise<
   return out;
 }
 
+/**
+ * Phiếu chi hoa hồng có kỳ phân bổ trong tháng, kèm hỗ trợ tiền phòng và liên kết ô QL. Không phụ thuộc danh sách quản lý
+ * nên bảng lương hỏi NGAY TỪ ĐẦU, cùng lúc với cấu hình; chỉ bước chia cho từng người mới cần danh sách đó.
+ * null = không có loại phiếu hoa hồng nào. Mọi lỗi tải đều NÉM (xem fetchCommissionMeta).
+ */
+async function readCommissionVouchers(periodMonth: string, start: string, end: string): Promise<{
+  vouchers: CommissionVoucherRow[];
+  meta: Map<string, CommissionVoucherMeta>;
+} | null> {
+  const { data: ctRaw, error: typesError } = await (supabase.from("income_expense_types").select("id, name, category") as any);
+  if (typesError) throw typesError;
+  requireSalaryRows(ctRaw);
+  const commTypeIds = ctRaw.filter((t) => isCommissionType(t)).map((t) => t.id);
+  if (!commTypeIds.length) return null;
+  // PAGED: cộng hoa hồng qua cả tháng, không chặn per-entity → phân trang kẻo cap 1000.
+  const ciRaw = await fetchAllRows<any>(
+    (from, to) =>
+      (supabase
+        .from("income_expense_items")
+        .select("id, amount, start_date, income_expenses(id, code, name, payer_name, approval_status, approval_version, posting_status, posting_mode, type, deleted_at)", demTrangDau(from)) as any)
+        .in("income_expense_type_id", commTypeIds)
+        .gte("start_date", start)
+        .lte("start_date", end)
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "salary.commissionItems", throwOnError: true },
+  );
+  // FAIL-CLOSED: lỗi tải KHÔNG được biến thành hoa hồng 0 (làm lương sai
+  // âm thầm). null = query lỗi → dừng cả query để hiện lỗi cho user.
+  if (ciRaw === null) {
+    throw new Error("Chưa tải đủ dữ liệu hoa hồng để tính lương. Tải lại bảng lương trước khi tiếp tục.");
+  }
+  const voucherMap = new Map<string, CommissionVoucherRow>();
+  for (const row of ciRaw as any[]) {
+    const ie = (row as any).income_expenses;
+    if (!ie || ie.type !== "EXPENSE" || ie.deleted_at || ie.approval_status === "CANCELLED") continue;
+    const ex = voucherMap.get(ie.id);
+    if (ex) { ex.amount += num(row.amount); ex.itemIds?.push(row.id); }
+    else voucherMap.set(ie.id, { itemIds:[row.id], id: ie.id, name: ie.name || "Hoa hồng", status: ie.approval_status, amount: num(row.amount), payerName: ie.payer_name || "", version: ie.approval_version == null ? undefined : num(ie.approval_version), code: ie.code ?? null, postingStatus: ie.posting_status ?? null, postingMode: ie.posting_mode ?? null });
+  }
+  const ids = [...voucherMap.keys()];
+  const [support, meta] = await Promise.all([readSalarySourceParts(ids, periodMonth), fetchCommissionMeta(ids, periodMonth)]);
+  for (const [id, row] of voucherMap) row.support = support.get(id);
+  return { vouchers: [...voucherMap.values()], meta };
+}
+
 type SalaryEngine = "legacy" | "v5";
 
 /** Bảng lương đầy đủ của một kỳ. */
@@ -150,6 +196,12 @@ async function readManagerSalary(periodMonth: string, engine: SalaryEngine, scop
       const { start, end } = monthRange(periodMonth);
       const [yy, mm] = periodMonth.split("-").map((x) => parseInt(x, 10));
       const period: SalPeriod = { periodMonth, label: `Tháng ${mm}`, year: yy, lockedAt: null };
+
+      // Hoa hồng cần ba lượt hỏi nối nhau mà không lượt nào cần cấu hình: cho chạy trước, nhận ở nhóm nguồn bên dưới.
+      // KHÔNG await gì ở đây: ba kỳ mở cùng lúc phải hỏi cấu hình trong cùng một nhịp mới gộp được (managerSalaryReads).
+      const commissionRead = wholeSheet ? readCommissionVouchers(periodMonth, start, end) : null;
+      // Cấu hình hỏng hoặc trống thì hàm dừng trước khi nhận kết quả này: đừng để lỗi của nó thành lỗi không ai bắt.
+      commissionRead?.catch(() => { /* lỗi này được ném lại ở Promise.all bên dưới; đây chỉ để khỏi báo «unhandled rejection» khi cấu hình hỏng trước */ });
 
       // 1) Cấu hình quản lý hưởng lương (hiệu lực trong tháng)
       // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_locked_month_v1: cấu hình quản lý hiệu lực đầu tháng)
@@ -233,14 +285,33 @@ async function readManagerSalary(periodMonth: string, engine: SalaryEngine, scop
             anyUnlocked: staffIds.some((id) => !monthlyRows.some((r) => r.staff_id === id && r.status === "LOCKED")),
           };
         });
+      const readV5 = () => Promise.all([
+        (async () => {
+          const { data: v5BulkRes, error: v5BulkErr } = await supabase.rpc(
+            "v5_month_money_bulk",
+            { p_users: staffIds, p_month: periodMonth },
+          );
+          // `supabase.rpc` không bao giờ ném: lỗi về dưới dạng `{ error }` trên
+          // một promise đã fulfil. Không đọc `error` ở đây thì một lời gọi bị
+          // từ chối biến thành số 0 trên màn lương, im lặng.
+          if (v5BulkErr) throw v5BulkErr;
+          if (!v5BulkRes || typeof v5BulkRes !== "object" || Array.isArray(v5BulkRes)) throw new Error("Chưa tải được số tiền chuyên cần và thưởng chuỗi để tính lương.");
+          return v5BulkRes;
+        })(),
+        wholeSheet ? (supabase.from("salary_streak_state").select("user_id, current_streak, best_streak, milestones_banked") as any)
+          .in("user_id", staffIds).eq("period_month", periodMonth) : NO_ROWS,
+      ]);
       const [
         profileRows,
-        { rows: monthRows, monthlyRows, anyUnlocked },
+        { rows: monthRows, monthlyRows },
         ledgerRes,
         snapRaw,
         profitInputs,
         ieRes,
         extras,
+        ,
+        v5,
+        commission,
       ] = await Promise.all([
         readSalaryStaffNames({ staffIds }),
         monthsRead,
@@ -266,6 +337,9 @@ async function readManagerSalary(periodMonth: string, engine: SalaryEngine, scop
         // Khoản định kỳ + số ghi đè (super admin / chủ công ty). Server đã lọc mốc chốt kỳ.
         fetchSalaryExtras(configs.map((c) => c.organization_id), periodMonth),
         readRoomInvoices(),
+        // Báo cáo quỹ: kỳ đã chốt hết thì không cần số v5 (mergeV5Bonus chỉ áp cho người chưa chốt).
+        engine !== "v5" ? null : wholeSheet ? readV5() : monthsRead.then(async (months) => (months.anyUnlocked ? await readV5() : null)),
+        commissionRead,
       ]);
       requireSalaryRows(profileRows);
       requireSalaryRows(snapRaw);
@@ -288,47 +362,10 @@ async function readManagerSalary(periodMonth: string, engine: SalaryEngine, scop
       // có dấu "đã tính vào lương" của kỳ/người khác thì gạch. Xem classifyCommissionVouchers.
       const aliasToStaff = salaryNameIndex(configs.map((c) => ({ staffId: c.staff_id, alias: c.alias, fullName: nameById.get(c.staff_id) })));
       const commByStaff = new Map<string, { items: SalCommissionItem[]; flagged: SalCommissionItem[] }>();
-      if (wholeSheet) {
-        const { data: ctRaw , error: sourceError2 } = await (supabase.from("income_expense_types").select("id, name, category") as any);
-        if (sourceError2) throw sourceError2;
-      requireSalaryRows(ctRaw);
-        const commTypeIds = ((ctRaw || []) as any[])
-          .filter((t) => isCommissionType(t))
-          .map((t) => t.id);
-        if (commTypeIds.length) {
-          // PAGED: cộng hoa hồng qua cả tháng, không chặn per-entity → phân trang kẻo cap 1000.
-          const ciRaw = await fetchAllRows<any>(
-            (from, to) =>
-              (supabase
-                .from("income_expense_items")
-                .select("id, amount, start_date, income_expenses(id, code, name, payer_name, approval_status, approval_version, posting_status, posting_mode, type, deleted_at)", demTrangDau(from)) as any)
-                .in("income_expense_type_id", commTypeIds)
-                .gte("start_date", start)
-                .lte("start_date", end)
-                .order("id", { ascending: true })
-                .range(from, to),
-            { label: "salary.commissionItems", throwOnError: true },
-          );
-          // FAIL-CLOSED: lỗi tải KHÔNG được biến thành hoa hồng 0 (làm lương sai
-          // âm thầm). null = query lỗi → dừng cả query để hiện lỗi cho user.
-          if (ciRaw === null) {
-            throw new Error("Chưa tải đủ dữ liệu hoa hồng để tính lương. Tải lại bảng lương trước khi tiếp tục.");
-          }
-          const voucherMap = new Map<string, CommissionVoucherRow>();
-          for (const row of ciRaw as any[]) {
-            const ie = (row as any).income_expenses;
-            if (!ie || ie.type !== "EXPENSE" || ie.deleted_at || ie.approval_status === "CANCELLED") continue;
-            const ex = voucherMap.get(ie.id);
-            if (ex) { ex.amount += num(row.amount); ex.itemIds?.push(row.id); }
-            else voucherMap.set(ie.id, { itemIds:[row.id], id: ie.id, name: ie.name || "Hoa hồng", status: ie.approval_status, amount: num(row.amount), payerName: ie.payer_name || "", version: ie.approval_version == null ? undefined : num(ie.approval_version), code: ie.code ?? null, postingStatus: ie.posting_status ?? null, postingMode: ie.posting_mode ?? null });
-          }
-          const support = await readSalarySourceParts([...voucherMap.keys()],periodMonth);
-          for(const [id,row] of voucherMap) row.support=support.get(id);
-          const meta = await fetchCommissionMeta([...voucherMap.keys()], periodMonth);
-          for (const [staff, entry] of classifyCommissionVouchers(
-            [...voucherMap.values()], meta, aliasToStaff, new Set(staffIds), periodMonth,
-          )) commByStaff.set(staff, entry);
-        }
+      if (commission) {
+        for (const [staff, entry] of classifyCommissionVouchers(
+          commission.vouchers, commission.meta, aliasToStaff, new Set(staffIds), periodMonth,
+        )) commByStaff.set(staff, entry);
       }
 
       const ledgerAll: SalLedgerRow[] = ((ledgerRes.data || []) as any[]).map((r) => ({
@@ -416,23 +453,8 @@ async function readManagerSalary(periodMonth: string, engine: SalaryEngine, scop
       // = không có số v5 cho người đó, và `mergeV5Bonus` phía dưới giữ nguyên số
       // legacy — đúng thứ ta muốn, không phải số 0 giả.
       const v5ByStaff = new Map<string, { attend: number; streak: number; ticked: number; nchuan: number; cur: number; best: number; banked: number[] }>();
-      if (engine === "v5" && (wholeSheet || anyUnlocked)) {
-        const [v5Bulk, sssRes] = await Promise.all([
-          (async () => {
-            const { data: v5BulkRes, error: v5BulkErr } = await supabase.rpc(
-              "v5_month_money_bulk",
-              { p_users: staffIds, p_month: periodMonth },
-            );
-            // `supabase.rpc` không bao giờ ném: lỗi về dưới dạng `{ error }` trên
-            // một promise đã fulfil. Không đọc `error` ở đây thì một lời gọi bị
-            // từ chối biến thành số 0 trên màn lương, im lặng.
-            if (v5BulkErr) throw v5BulkErr;
-            if (!v5BulkRes || typeof v5BulkRes !== "object" || Array.isArray(v5BulkRes)) throw new Error("Chưa tải được số tiền chuyên cần và thưởng chuỗi để tính lương.");
-            return v5BulkRes;
-          })(),
-          wholeSheet ? (supabase.from("salary_streak_state").select("user_id, current_streak, best_streak, milestones_banked") as any)
-            .in("user_id", staffIds).eq("period_month", periodMonth) : NO_ROWS,
-        ]);
+      if (v5) {
+        const [v5Bulk, sssRes] = v5;
         if (sssRes.error) throw sssRes.error;
         requireSalaryRows(sssRes.data);
         const curByStaff = new Map<string, number>(

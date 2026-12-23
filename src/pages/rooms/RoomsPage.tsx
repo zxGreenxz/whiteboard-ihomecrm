@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from 'react';
+import { useState, useMemo, useEffect, useCallback, Suspense } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { useSearchParams } from 'react-router-dom';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { Home, Plus, Search, RefreshCw, LayoutGrid, List } from 'lucide-react';
@@ -361,7 +362,7 @@ function RoomStatCards({ stats }: { stats: { total: number; available: number; r
   );
 }
 
-const RoomsMobilePage = lazy(() => import('./RoomsMobilePage'));
+const RoomsMobilePage = lazyPhonePage(() => import('./RoomsMobilePage'));
 
 export default function RoomsPage() {
   const isPhone = usePhoneViewport();

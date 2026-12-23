@@ -2,10 +2,11 @@ import "./lib/zodConfig"; // PHẢI đứng đầu: đặt cấu hình zod 4 tr�
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
-import { reloadOnceForStaleChunk } from "./lib/chunkReload";
+import { recoverFromPreloadError } from "./lib/chunkReload";
 import { hideAppSplash } from "./lib/appSplash";
 import { initPerfTrace } from "./lib/perfTrace";
 import { ganMetaBuildSha } from './buildMetadata';
+import { startOpening } from './app/opening';
 
 // Khai bản build TRƯỚC khi app chạy: E2E phải đọc được kể cả khi app lỗi khởi động.
 ganMetaBuildSha();
@@ -21,8 +22,11 @@ initPerfTrace();
 // index.html mới; nếu guard chống loop từ chối thì để lỗi rơi xuống ErrorBoundary.
 window.addEventListener("vite:preloadError", (event) => {
   const payload = (event as Event & { payload?: unknown }).payload;
-  if (reloadOnceForStaleChunk(payload)) event.preventDefault();
+  if (recoverFromPreloadError(payload)) event.preventDefault();
 });
+
+// Đặt sau khi đã nghe vite:preloadError: mảnh tải trước mà hỏng cũng đi đúng đường phục hồi như lượt vẽ.
+startOpening();
 
 createRoot(document.getElementById("root")!).render(<App />);
 

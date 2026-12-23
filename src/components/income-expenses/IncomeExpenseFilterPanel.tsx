@@ -82,7 +82,8 @@ export function IncomeExpenseFilterPanel({
   const draftSingleBuildingId =
     draftBuildingIds.length === 1 ? draftBuildingIds[0] : undefined;
 
-  const { data: rooms } = useRooms(draftSingleBuildingId);
+  // Ô phòng bị khoá tới khi chọn đúng 1 toà ⇒ chưa mở hoặc chưa chọn toà thì không tải phòng nào.
+  const { data: rooms } = useRooms(draftSingleBuildingId, { enabled: open && !!draftSingleBuildingId });
   const { data: accounts } = useAccounts();
   const { data: incomeTypes } = useIncomeExpenseTypes("income");
   const { data: expenseTypes } = useIncomeExpenseTypes("expense");
@@ -261,7 +262,7 @@ export function IncomeExpenseFilterPanel({
             <Label className="text-sm font-medium">Phòng</Label>
             <SearchableSelect
               value={
-                draftSingleBuildingId
+                draftSingleBuildingId && rooms
                   ? (roomNameFromIds(rooms || [], draft.room_ids) ??
                     (draft.room_id
                       ? (rooms || []).find((r) => r.id === draft.room_id)?.name
@@ -277,7 +278,7 @@ export function IncomeExpenseFilterPanel({
                 })
               }
               disabled={!draftSingleBuildingId}
-              placeholder="Chọn đúng 1 tòa để lọc phòng"
+              placeholder={draftSingleBuildingId ? "Đang tải danh sách phòng…" : "Chọn đúng 1 tòa để lọc phòng"}
               options={[
                 { value: "ALL", label: "Tất cả phòng" },
                 ...uniqueRoomNames(rooms || []).map((n) => ({

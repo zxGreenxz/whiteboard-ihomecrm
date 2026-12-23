@@ -4,32 +4,13 @@ vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 const state = vi.hoisted(() => ({ messages: [] }));
 vi.mock('../lib/ctx.js', () => ({
   log: () => {}, orgOf: () => 'org', sessions: new Map(), chunk: rows => [rows],
-  sb: { from: table => {
-    const filters = [];
-    let patch;
-    let inserted;
-    const matches = row => filters.every(([key, value]) => row[key] === value);
-    const q = {
-      select: () => q, order: () => q, limit: () => q, gte: () => q,
-      eq: (key, value) => { filters.push([key, value]); return q; },
-      is: (key, value) => { filters.push([key, value]); return q; },
-      update: value => { patch = value; return q; },
-      upsert: (row, options) => {
-        const existing = state.messages.find(message => message.zalo_msg_id === row.zalo_msg_id);
-        inserted = existing ? null : { id: `echo-${row.zalo_msg_id}`, ...row };
-        if (inserted) state.messages.push(inserted);
-        else if (!options.ignoreDuplicates) Object.assign(existing, row);
-        return q;
-      },
-      maybeSingle: async () => ({ data: table === 'zalo_conversations'
-        ? { id: 'conv', unread_count: 0 } : state.messages.find(matches), error: null }),
-      then: (resolve, reject) => {
-        if (patch && table === 'zalo_messages') state.messages.filter(matches).forEach(row => Object.assign(row, patch));
-        return Promise.resolve({ data: inserted ? [{ id: inserted.id }] : [], error: null }).then(resolve, reject);
-      },
-    };
-    return q;
-  } },
+  // Bản giả của zalo_worker_ingest_message_v1; hàm SQL thật được kiểm ở inbound-ingest-db.test.js.
+  sb: { rpc: async (name, { p_message: row }) => {
+    if (name !== 'zalo_worker_ingest_message_v1') throw new Error(name);
+    const fresh = !state.messages.some(message => message.zalo_msg_id === row.zalo_msg_id);
+    if (fresh) state.messages.push({ id: `echo-${row.zalo_msg_id}`, ...row, status: row.direction === 'out' ? 'sent' : 'delivered' });
+    return { data: { conversation: { id: 'conv', unread_count: 0 }, conversation_created: false, message_new: fresh }, error: null };
+  }, from: table => { throw new Error(`handleInbound không được gọi thẳng bảng ${table}`); } },
 }));
 vi.mock('../lib/auto-reply.js', () => ({ xuLyTinDen: vi.fn() }));
 import { handleInbound, rawSubset } from '../lib/inbound.js';

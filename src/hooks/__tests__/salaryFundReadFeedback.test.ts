@@ -1,22 +1,48 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const h=vi.hoisted(()=>({responses:[] as unknown[]}));
+const h=vi.hoisted(()=>({responses:[] as unknown[],tables:[] as string[]}));
 vi.mock('@tanstack/react-query',()=>({useQuery:(options:unknown)=>options}));
 vi.mock('@/hooks/useSpecialFeePrices',()=>({useSpecialFeePrices:vi.fn()}));
-vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{
+vi.mock('@/integrations/supabase/client',()=>({supabase:{from:(table:string)=>{
+ h.tables.push(table);
  const builder:Record<string,unknown>={}; for(const method of ['select','eq','in','not']) builder[method]=()=>builder;
  builder.then=(resolve:(value:unknown)=>void)=>Promise.resolve(h.responses.shift()).then(resolve); return builder;
 }}}));
-import {useSalaryPendingPayouts} from '../useSalaryFund';
-beforeEach(()=>{h.responses=[];});
+import {pendingPayoutsOf,useSalaryPendingPayouts} from '../useSalaryFund';
+beforeEach(()=>{h.responses=[];h.tables=[];});
+
+type Row=Parameters<typeof pendingPayoutsOf>[0][number];
+const voucher=(over:Partial<NonNullable<Row['voucher']>>={}):Row['voucher']=>({id:'voucher',total_amount:900,approval_status:'UNAPPROVED',voucher_date:'2026-09-05',deleted_at:null,items:[{description:'Lương Tháng 9/2026',quantity:1,unit_price:900}],...over});
+const row=(over:Partial<Row>={}):Row=>({staff_id:'staff',payout_voucher_id:'voucher',voucher:voucher(),...over});
+const useRead=()=>{
+ const query=useSalaryPendingPayouts('2026-09-01',['staff']) as unknown as {queryFn:()=>Promise<Row[]>;select:(rows:Row[])=>unknown};
+ return query.queryFn().then(rows=>query.select(rows));
+};
+
 describe('pending salary payouts require complete data',()=>{
+ it('đọc phiếu và dòng cấn trừ trong MỘT lệnh, trừ tiền phòng khỏi số chờ duyệt',async()=>{
+  h.responses=[{data:[row({voucher:voucher({total_amount:'1200',items:[{description:'Lương Tháng 9/2026',quantity:1,unit_price:'1200'},{description:'Tiền phòng (khấu trừ) T10',quantity:'1',unit_price:'300'}]})})],error:null}];
+  await expect(useRead()).resolves.toEqual([{staffId:'staff',voucherId:'voucher',amount:900,voucherDate:'2026-09-05'}]);
+  expect(h.tables).toEqual(['salary_monthly']);
+ });
  it('does not turn null source into no pending salary',async()=>{
   h.responses=[{data:null,error:null}];
-  const query=useSalaryPendingPayouts('2026-09-01',['staff']) as unknown as {queryFn:()=>Promise<unknown>};
-  await expect(query.queryFn()).rejects.toThrow();
+  await expect(useRead()).rejects.toThrow();
+ });
+ it('keeps the server error instead of showing no pending voucher',async()=>{
+  const error={code:'42501',message:'denied'};h.responses=[{data:null,error}];
+  await expect(useRead()).rejects.toBe(error);
  });
  it('does not replace malformed voucher money with zero',async()=>{
-  h.responses=[{data:[{staff_id:'staff',payout_voucher_id:'voucher'}],error:null},{data:[{id:'voucher',approval_status:'UNAPPROVED',total_amount:null,deleted_at:null}],error:null},{data:[],error:null}];
-  const query=useSalaryPendingPayouts('2026-09-01',['staff']) as unknown as {queryFn:()=>Promise<unknown>};
-  await expect(query.queryFn()).rejects.toThrow();
+  h.responses=[{data:[row({voucher:voucher({total_amount:null})})],error:null}];
+  await expect(useRead()).rejects.toThrow();
+ });
+ it.each([['phiếu không đọc được',null],['phiếu thiếu trạng thái',voucher({approval_status:null})],['thiếu danh sách hạng mục',voucher({items:null})]])('%s thì báo lỗi, không coi là không có phiếu chờ',(_name,hidden)=>{
+  expect(()=>pendingPayoutsOf([row({voucher:hidden})],['staff'])).toThrow();
+ });
+ it('bỏ phiếu đã duyệt, đã huỷ, đã xoá và phiếu của người không hiện trên bảng',()=>{
+  expect(pendingPayoutsOf([
+   row({voucher:voucher({approval_status:'APPROVED'})}),row({voucher:voucher({approval_status:'CANCELLED'})}),
+   row({voucher:voucher({deleted_at:'2026-09-06T00:00:00Z'})}),row({staff_id:'nghi-viec',voucher:null}),
+  ],['staff'])).toEqual([]);
  });
 });

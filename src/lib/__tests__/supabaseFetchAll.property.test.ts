@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
+import { createClient } from "@supabase/supabase-js";
 import { demTrangDau, fetchAllRows, SUPABASE_PAGE } from "../supabaseFetchAll";
 
 // Giả lập một bảng N dòng và một builder trả đúng lát [from, to] (đóng 2 đầu),
@@ -120,15 +121,71 @@ describe("fetchAllRows khi trang đầu xin tổng số dòng (demTrangDau)", ()
         const rows = Array.from({ length: n }, (_, i) => i);
         const { build, getCalls } = counted(rows, cap);
         expect(await fetchAllRows<number>(build)).toEqual(rows);
-        expect(getCalls()).toBe(Math.max(1, Math.ceil(n / Math.min(cap, SUPABASE_PAGE))));
+        // Chỉ khi trang CUỐI (không phải trang đầu) đầy ắp mới hỏi thêm một trang, xem ca «dòng thêm giữa chừng».
+        const width = Math.min(cap, SUPABASE_PAGE);
+        const lastPageFull = width === SUPABASE_PAGE && n > SUPABASE_PAGE && n % SUPABASE_PAGE === 0;
+        expect(getCalls()).toBe(Math.max(1, Math.ceil(n / width)) + (lastPageFull ? 1 : 0));
       }),
       { numRuns: 60 },
     );
+  });
+
+  it("dòng thêm giữa chừng: trang cuối đầy ắp thì hỏi thêm, không bỏ sót dòng vừa vào", async () => {
+    const rows = Array.from({ length: 2000 }, (_, i) => i);
+    const build = async (from: number, to: number) => {
+      if (from === SUPABASE_PAGE) rows.push(2000); // có người lập thêm ngay sau khi trang đầu báo tổng 2000
+      return { data: rows.slice(from, to + 1), error: null as unknown, count: from === 0 ? 2000 : null };
+    };
+    expect(await fetchAllRows<number>(build)).toHaveLength(2001);
   });
 
   it("tổng vô lý (nhỏ hơn số đã nhận) thì không tin, đọc tới trang rỗng", async () => {
     const rows = Array.from({ length: 1001 }, (_, i) => i);
     const { build } = counted(rows, SUPABASE_PAGE, 0);
     expect(await fetchAllRows<number>(build)).toEqual(rows);
+  });
+});
+
+describe("fetchAllRows tự xin tổng số dòng với builder thật của supabase-js", () => {
+  const server = (total: number, tellsTotal = true) => {
+    const asked: Array<{ offset: number; prefer: string | null }> = [];
+    const client = createClient("https://may-chu-gia.test", "khoa-gia", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: async (input, init) => {
+        const url = new URL(String(input));
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        const prefer = new Headers(init?.headers).get("prefer");
+        asked.push({ offset, prefer });
+        const rows = Array.from({ length: Math.max(0, Math.min(Number(url.searchParams.get("limit")), total - offset)) }, (_, i) => ({ id: offset + i }));
+        const range = rows.length ? `${offset}-${offset + rows.length - 1}` : "*";
+        return new Response(JSON.stringify(rows), { status: 200, headers: {
+          "content-type": "application/json", "content-range": `${range}/${tellsTotal && prefer === "count=exact" ? total : "*"}`,
+        } });
+      } },
+    });
+    const table = () => fetchAllRows<{ id: number }>((from, to) => client.from("bang").select("id").order("id").range(from, to));
+    const rpc = () => fetchAllRows<{ id: number }>((from, to) => client.rpc("ham").order("id").range(from, to));
+    return { asked, table, rpc };
+  };
+
+  it("một trang là đủ thì chỉ một lệnh, cả bảng lẫn hàm; bảng rỗng cũng vậy", async () => {
+    for (const total of [0, 3, 1000]) for (const kind of ["table", "rpc"] as const) {
+      const s = server(total);
+      expect(await s[kind]()).toHaveLength(total);
+      expect(s.asked, `${kind} ${total}`).toEqual([{ offset: 0, prefer: "count=exact" }]);
+    }
+  });
+
+  it("nhiều trang: chỉ trang đầu xin tổng, không có lệnh đọc trang rỗng", async () => {
+    const s = server(2500);
+    const rows = await s.table();
+    expect(rows!.map(row => row.id)).toEqual(Array.from({ length: 2500 }, (_, i) => i));
+    expect(s.asked).toEqual([{ offset: 0, prefer: "count=exact" }, { offset: 1000, prefer: null }, { offset: 2000, prefer: null }]);
+  });
+
+  it("máy chủ không trả tổng thì vẫn đọc tới trang rỗng như cũ", async () => {
+    const s = server(3, false);
+    expect(await s.table()).toHaveLength(3);
+    expect(s.asked.map(call => call.offset)).toEqual([0, 3]);
   });
 });

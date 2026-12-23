@@ -272,7 +272,6 @@ export const incomeExpensesListQuery = (
   searchQuery?: string,
   organizationId?: string,
 ) => ({
-    gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5' hay bị GC trước khi bấm)
     queryKey: [
       "income-expenses",
       "list",
@@ -552,7 +551,6 @@ export const incomeExpenseStatsQuery = (
   filters: IncomeExpenseFilters,
   businessResultOnly: boolean
 ) => ({
-    gcTime: 15 * 60_000, // ấm lâu cho prefetch (mặc định 5')
     queryKey: [
       "income-expenses",
       "stats",

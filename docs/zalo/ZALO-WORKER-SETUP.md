@@ -56,7 +56,7 @@ find_user (soạn tin theo SĐT), sticker_list, delete_for_me, seen/typing.
 │  trên Vercel │ ◄───── Realtime ────────── │  bảng zalo_*       │
 └──────────────┘                            └─────────┬──────────┘
                                                        │ service_role
-                                  poll queue / ghi inbound │
+                                  nhận việc  / ghi inbound │
                                               ┌────────────▼───────────┐
                                               │  Worker zca-js (Node)  │
                                               │  local trước → VPS sau │

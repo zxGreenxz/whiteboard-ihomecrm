@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-23T02:54:34.028Z",
+  "generatedAt": "2026-12-23T11:09:57.981Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1088,
+    "ledger-applied": 1091,
     "unknown": 93,
     "catalog-proven": 214,
     "superseded": 15
@@ -15968,6 +15968,39 @@
       ]
     },
     {
+      "path": "supabase/migrations/20261222154928_zalo_luu_tin_den_mot_lenh.sql",
+      "version": "20261222154928",
+      "name": "zalo_luu_tin_den_mot_lenh",
+      "scheme": "timestamp14",
+      "sha256": "197f03819c9b240ca9b51f267b2e064b5bb5bd628b5315fc139aa765d34ea395",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T03:55:09.151Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql",
+      "version": "20261222155125",
+      "name": "zalo_goi_worker_khi_co_viec",
+      "scheme": "timestamp14",
+      "sha256": "7d5bbbcac7ff54a58ee14ae60d95d5717f32d0106b02ec6bfda506283af19c54",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T03:43:49.192Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222155204_zalo_doc_gop_truoc_khi_gui.sql",
+      "version": "20261222155204",
+      "name": "zalo_doc_gop_truoc_khi_gui",
+      "scheme": "timestamp14",
+      "sha256": "11a89f869c66a933c73c9c43c8dc4f74f69d9397771b3d96f4600ae5eb065eb5",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T10:37:02.356Z|bien-nhan-backup"
+      ]
+    },
+    {
       "path": "supabase/migrations/20261222171500_camera_gui_theo_lo_network.sql",
       "version": "20261222171500",
       "name": "camera_gui_theo_lo_network",
@@ -16050,7 +16083,7 @@
       "version": "20261223024727",
       "name": "zalo_hoi_quyen_theo_nick",
       "scheme": "timestamp14",
-      "sha256": "c0ccf9f1f421c4fcbe5d940ec1d54c65f3509904a20ff1dfbb75a29ecfda4c66",
+      "sha256": "ce8d68f31c53ec554e0203c2c965381e2997bd19af8954665f3b6a346de4cea6",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -16095,7 +16128,7 @@
       "version": "20261223025321",
       "name": "canh_gac_may_ngoai",
       "scheme": "timestamp14",
-      "sha256": "b2279759dc8a0d9fb4387e6c8556c732eda3c03801e6bb80a937aa92e8ad59a9",
+      "sha256": "64d132a2a25c884eb5cdf23305049eeb607fa7ba6cfa38cb7aa329d10f33e61c",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [

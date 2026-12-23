@@ -82,7 +82,7 @@ Cột chủ chốt:
 
 ### 2.4. `zalo_send_queue` — hàng đợi lệnh cho worker
 
-Mọi thao tác từ web đi Zalo đều thành 1 job ở đây (worker poll 2s):
+Mọi thao tác từ web đi Zalo đều thành 1 job ở đây (database gọi worker ngay khi có việc, mục 4.2):
 - `message_id` (FK `zalo_messages` — job gửi tin trỏ về dòng tin để cập nhật tick), `conversation_id`, `account_id`.
 - `channel` (CHECK ∈ {`personal`,`oa`}) — vòng này chỉ `personal`.
 - `payload` (jsonb): job gửi = `{type, body, media_url, reply_to}`; job hành động = `{action: 'react'|'recall'|'load_history', …}` kèm `target_msg_id/thread_id/thread_type` ([20260626000005](supabase/migrations/20260626000005_zalo_chat_actions.sql)).
@@ -228,10 +228,13 @@ Nội dung trả lời = lời chào người dùng soạn sẵn + số liệu l
 
 ### 4.2. Vòng lặp worker ([worker/index.js](worker/index.js))
 
-- **Tick 2s**, chống tick chồng (`ticking` flag). Mỗi tick: (a) quét `zalo_accounts` kind=personal — account `connecting`/`waiting_scan` → chạy `startLoginQR`; lần tick đầu account `connected` → `tryRelogin` từ cookie file; (b) lấy tối đa 10 job `queued` (channel personal), xử lý tuần tự.
+- **Database gọi khi có việc** ([20261222155125](supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql) + [wake-channel.js](worker/lib/wake-channel.js)): trigger trên `zalo_send_queue` và `zalo_accounts` phát tên loại việc (`queue`/`accounts`, không kèm dữ liệu) vào kênh Realtime riêng tư `zalo-worker`. `realtime.messages` không có policy nào nên chỉ service role nghe được; đừng thêm policy cho kênh này. Tin hẹn xa hơn 12 giây thì trigger không gọi, worker tự hẹn giờ.
+- **Tick 2s chạy trong RAM**, chống tick chồng (`ticking` flag), chỉ hỏi database khi được gọi, tới giờ `not_before` gần nhất, hoặc chưa nghe được kênh. Mỗi tick: (a) xét danh sách nick kind=personal đang nhớ (đọc lại khi được gọi, khi nối lại kênh và mỗi giờ) — account `connecting`/`waiting_scan` → đọc lại rồi chạy `startLoginQR`; account `connected` chưa có phiên → `tryRelogin` từ cookie file; (b) lấy tối đa 10 job `queued` (channel personal), xử lý tuần tự; đủ 10 thì lấy tiếp tới hết.
+- **Lời gọi rớt không mất việc**: nhịp báo còn sống 5 giây (`zalo_worker_heartbeat_v1`) trả kèm việc tới hạn sớm nhất và dấu vân tay danh sách nick. Mất kênh thì worker hỏi mỗi 2 giây như trước 22/12/2026. `ZALO_WORKER_POLL_ONLY=1` trong `.env` của worker ép về cách đó.
 - **Claim nguyên tử**: `UPDATE … SET status='processing' WHERE id=… AND status='queued'` — 0 dòng đổi nghĩa là tick khác đã nhận → bỏ qua (chống gửi trùng, commit 33fafad).
+- **Đọc gộp trước khi gửi** ([send-facts.js](worker/lib/send-facts.js)): mỗi phép kiểm khai các dòng nó cần (`scopeNeeds`, `deliveryNeeds`, `saleBatchNeeds`), worker hỏi một lần bằng hàm chỉ đọc `zalo_worker_send_facts_v1` (chỉ `service_role`), rồi các luật ở `worker/lib` quyết định trên dữ liệu đó. Hàm SQL không chứa luật. Tin tự động được đọc lại MỚI ngay trước mỗi lần gọi Zalo. Một tin tốn 4 đến 6 lệnh: đọc, nhận việc, đọc lại, xin phép gửi, chốt; album có video gọi Zalo nhiều lần nên tốn hơn. Không đọc được thì hoãn 15 giây, không đoán.
 - **Rải nhịp anti-spam**: giữa các job ngủ 700–1500ms ngẫu nhiên — để broadcast hàng loạt không bị Zalo coi là spam.
-- **Inbound** (`listener.on('message')`, bật `selfListen: true`): upsert hội thoại theo `(account_id, thread_id)` → upsert tin theo `(account_id, zalo_msg_id)` (`ignoreDuplicates`) → cập nhật preview + `unread_count` (+1 nếu tin đến; tin **mình tự gửi từ điện thoại** cũng về đây với `isSelf=true` → lưu `direction='out'`, unread=0).
+- **Inbound** (`listener.on('message')`, bật `selfListen: true`): một lệnh `zalo_worker_ingest_message_v1` làm cả ba việc trong một giao dịch: tìm hoặc tạo hội thoại theo `(account_id, thread_id)` → chèn tin nếu chưa có theo `(account_id, zalo_msg_id)` → cập nhật preview + `unread_count` (+1 nếu tin đến; tin **mình tự gửi từ điện thoại** cũng về đây với `isSelf=true` → lưu `direction='out'`, unread=0).
 - **Phân loại media** (`classifyMessage`): `chat.photo` → `msg_type='image'` + URL CDN; `chat.video.msg` → `video` + `media_meta={thumb,duration}`; còn lại text/nhãn (`[Sticker]`, `[Tin nhắn thoại]`, `[Danh thiếp]`, `[Vị trí]`…).
 - **Đồng bộ khi kết nối**: `requestOldMessages(User+Group)` (tin gần đây, về qua event `old_messages` → upsert theo thread, preview chỉ cập nhật khi mới hơn — guard `.lt('last_message_at', ts)`); `syncContacts` (getAllFriends 20k + getAllGroups/getGroupInfo → upsert hội thoại, chunk 200); `syncLabels` (mục 4.5).
 - **Inbound phụ**: `reaction` (map mã zca `/-heart`↔emoji), `undo` (đổi tin thành thu hồi), `seen_messages` (set `status='seen'` cho tin `out` của thread) — best-effort, defensive theo shape event.

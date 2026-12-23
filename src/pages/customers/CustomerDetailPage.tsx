@@ -1,4 +1,5 @@
-import { useState, lazy, Suspense } from 'react';
+import { useState, Suspense } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { useNavigate, useParams } from 'react-router-dom';
 import {useCustomerDetailContracts} from '@/hooks/useCustomerDetailContracts';
 import { usePhoneViewport } from '@/hooks/use-mobile';
@@ -42,7 +43,7 @@ import { useVehicles } from '@/hooks/useVehicles';
 import type { VehicleWithRelations } from '@/types/vehicle';
 import DeleteCustomerDialog from '@/components/customers/DeleteCustomerDialog';
 
-const CustomerDetailMobilePage = lazy(() => import('./CustomerDetailMobilePage'));
+const CustomerDetailMobilePage = lazyPhonePage(() => import('./CustomerDetailMobilePage'));
 
 const VEHICLE_TYPE_LABELS: Record<string, string> = {
   MOTORBIKE: 'Xe máy',
