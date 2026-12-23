@@ -476,6 +476,8 @@ describe("khoá chéo giữa lượt nền và người dùng (S6)", () => {
 
 describe("luật đến hạn = tuyến v5_route_candidates (bucket 0)", () => {
   it("từng ngày 14/12–31/12, kể cả Chủ nhật và một ngày lễ thử, hai công ty, nhịp 6 và 7", async () => {
+    // So với thân tuyến đang sống (cùng kết quả bản cũ, lập kế hoạch nhanh hơn nên không chạm mốc 5 giây khi máy bận).
+    await db.exec(original("20261223024715_tuyen_va_quyen_nhanh_hon", "v5_route_candidates", "$function$"));
     await db.query("insert into public.salary_holidays(organization_id, user_id, holiday_date) values ($1, $2, '2026-12-29')", [
       ORG,
       OWNER,

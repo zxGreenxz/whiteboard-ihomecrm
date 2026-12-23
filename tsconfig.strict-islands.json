@@ -2171,6 +2171,7 @@
     "src/lib/__tests__/commissionPayRoute.test.ts",
     "src/lib/__tests__/hoaHongDaDuyetSangLuongMigration.test.ts",
     "src/lib/__tests__/vaDemLanSaiRpcCongKhaiMigration.test.ts",
+    "src/lib/__tests__/quyenVaTuyenNhanhHonMigration.test.ts",
     "src/lib/rentMonthOffset.ts",
     "src/test/setupDom.ts",
     "src/hooks/usePersonalBox.ts",
