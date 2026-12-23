@@ -29,6 +29,7 @@ import {
   type CustomerImportRow,
   type CustomerImportResult,
 } from '@/lib/customerExcelHelpers';
+import { useResetAfterClose } from '@/hooks/useResetAfterClose';
 import { Download, Upload, FileSpreadsheet, AlertCircle, CheckCircle2, Loader2, AlertTriangle } from 'lucide-react';
 
 // =============================================
@@ -63,6 +64,12 @@ export function CustomerImportExportDialog({
   // Mã khách đã cấp cho từng dòng trong phiên mở trang này: đọc lại cùng file (hoặc file sửa một phần) thì dòng cùng
   // tên, SĐT, số giấy tờ giữ đúng mã cũ, nên dòng đã tạo ở lượt trước không bị tạo trùng.
   const rowIds=useRef(new Map<string,string>());
+  const resetAfterClose = useResetAfterClose(open, () => {
+    setSelectedFile(null);
+    setParseResult(null);
+    setParseError(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  });
 
   // ---- handlers ----
 
@@ -135,13 +142,7 @@ export function CustomerImportExportDialog({
     onOpenChange(false);
     if(!confirmed && (parseError || retryPending))return;
     setRetryPending(false);
-    // Reset state after dialog closes
-    setTimeout(() => {
-      setSelectedFile(null);
-      setParseResult(null);
-      setParseError(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }, 200);
+    resetAfterClose();
   }
 
   // ---- derived ----
