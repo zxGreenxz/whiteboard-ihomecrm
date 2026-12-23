@@ -213,7 +213,6 @@ const LABELS: Record<string, string> = {
   "zalo": "hội thoại Zalo",
   "network": "thiết bị mạng",
   "copilot": "dữ liệu Copilot",
-  "lucky": "sự kiện quay số",
   "residence": "hồ sơ cư trú",
   "my-day": "ngày làm việc",
   "report": "báo cáo"

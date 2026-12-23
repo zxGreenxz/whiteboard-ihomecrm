@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePublicInvoice, publicInvoiceOverdue } from '../publicInvoicePayload';
+import { parsePublicInvoice, publicInvoiceOverdue, publicInvoiceTicket } from '../publicInvoicePayload';
 describe('public invoice response', () => {
   it('accepts unavailable links and a verified no-invoice result', () => {
     expect(parsePublicInvoice(null)).toBeNull();
@@ -7,6 +7,16 @@ describe('public invoice response', () => {
   });
   it.each([{}, {invoice: {}}, {invoice: {id: 'i', items: null}, room: null, building: null}])('rejects malformed data instead of displaying no invoice or zero money', input => {
     expect(() => parsePublicInvoice(input)).toThrow();
+  });
+});
+
+describe('vé tra hoá đơn', () => {
+  const ticket = `iv_${'A'.repeat(43)}`;
+  it('nhận đúng hình vé; hoá đơn trả thẳng, null và vé hỏng không phải là vé', () => {
+    expect(publicInvoiceTicket({ status: 'TICKET', ticket })).toBe(ticket);
+    for (const khac of [null, { invoice: null, room: null, building: null }, { status: 'TICKET' }, { status: 'TICKET', ticket: 'iv_ngan' }]) {
+      expect(publicInvoiceTicket(khac)).toBeNull();
+    }
   });
 });
 
