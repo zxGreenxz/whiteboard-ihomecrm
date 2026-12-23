@@ -23,6 +23,10 @@ export const sb = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
 
 export const POLL_MS = 2000;
 
+// Công tắc quay lui: ZALO_WORKER_POLL_ONLY=1 → bỏ kênh gọi việc (wake-channel.js),
+// hỏi database mỗi POLL_MS như bản trước 22/12/2026. Đổi .env rồi chạy lại là đủ.
+export const POLL_ONLY = /^(1|true)$/i.test((process.env.ZALO_WORKER_POLL_ONLY || '').trim());
+
 // Lọc org (tuỳ chọn): WORKER_ORG_IDS="uuid1,uuid2" → worker CHỈ phục vụ các
 // công ty này. Để trống = phục vụ tất cả (tách bạch dữ liệu đã nằm ở DB).
 export const ORG_FILTER = (WORKER_ORG_IDS || '')
@@ -35,7 +39,7 @@ export const sessions = new Map();
 export const loggingIn = new Set();
 // account_id -> { attempts, nextAt, kicks, cooldownUntil, gaveUp }
 export const reloginState = new Map();
-// account_id -> organization_id (nạp lại mỗi tick từ zalo_accounts)
+// account_id -> organization_id (nạp lại mỗi lần đọc zalo_accounts)
 export const orgCache = new Map();
 
 export const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);

@@ -1,6 +1,8 @@
 // Boots the real worker/index.js against stubbed collaborators: the exit policy
 // is only worth its tests if the bootstrap actually routes lease loss and
 // signals through it (production hang 12→13/11/2026).
+// Runs with ZALO_WORKER_POLL_ONLY on, so it also holds the rollback switch to the
+// old timers and reads; the wake mode is covered by wake-loop.test.js.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SHUTDOWN_DEADLINE_MS } from '../lib/shutdown-policy.js';
 
@@ -17,13 +19,13 @@ vi.mock('../lib/ctx.js', () => {
   };
   return {
     sb: { from }, log: () => {}, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
-    POLL_MS: 2000, ORG_FILTER: [], SUPABASE_URL: 'http://fixture.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
-    sessions: state.sessions, orgCache: new Map(),
+    POLL_MS: 2000, POLL_ONLY: true, ORG_FILTER: [], SUPABASE_URL: 'http://fixture.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
+    sessions: state.sessions, loggingIn: new Set(), orgCache: new Map(),
   };
 });
 vi.mock('../lib/session-store.js', () => ({ sessionKeyReady: () => true }));
 vi.mock('../lib/lease.js', () => ({
-  INSTANCE_ID: 'fixture-instance', claimLease: async () => true, releaseLease: () => state.release(),
+  INSTANCE_ID: 'fixture-instance', heartbeatWithCheck: vi.fn(), claimLease: async () => true, releaseLease: () => state.release(),
   startLeaseHeartbeat: ({ onLost }) => { state.onLost = onLost; return () => {}; },
 }));
 vi.mock('../lib/login.js', () => ({ startLoginQR: state.startLoginQR, tryRelogin: state.tryRelogin, shouldRelogin: () => true }));

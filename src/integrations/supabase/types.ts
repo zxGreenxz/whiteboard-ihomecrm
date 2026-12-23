@@ -33708,6 +33708,23 @@ export type Database = {
         }
         Returns: Json
       }
+      zalo_worker_heartbeat_v1: {
+        Args: {
+          p_heartbeat_at: string
+          p_instance_id: string
+          p_org_ids?: string[]
+        }
+        Returns: Json
+      }
+      zalo_worker_ingest_message_v1: {
+        Args: {
+          p_account_id: string
+          p_conversation: Json
+          p_message: Json
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       zalo_worker_recover_jobs_v1: {
         Args: { p_instance_id: string }
         Returns: Json
