@@ -159,12 +159,16 @@ export async function loadInBackground(load: () => Promise<unknown>): Promise<vo
   }
 }
 
-/** Vite báo một mảnh mã tải hỏng (`vite:preloadError`). Trả true nếu đã hẹn tải lại trang. */
+/**
+ * Vite báo một tệp tải hỏng (`vite:preloadError`). Trả true là «đã lo»: hoặc đã hẹn tải lại trang, hoặc đã ghi nhớ tệp kiểu
+ * dáng để xin lại lúc vẽ. Phải trả true cho tệp kiểu dáng: trả false thì Vite dừng ở tệp hỏng đầu tiên và không báo các tệp sau.
+ */
 export function recoverFromPreloadError(payload: unknown): boolean {
   if (backgroundLoads === 0) return reloadOnceForStaleChunk(payload);
   const style = String((payload as { message?: unknown } | null)?.message ?? '').match(/Unable to preload CSS for (\S+)/i)?.[1];
-  if (style) missingStyles.set(style, payload);
-  return false;
+  if (!style) return false;
+  missingStyles.set(style, payload);
+  return true;
 }
 
 /** Tệp kiểu dáng rớt trong lượt nền. Vite coi như đã xin rồi, không bao giờ tự xin lại: để yên là màn hiện ra vỡ hình. */

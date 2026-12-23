@@ -256,8 +256,9 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
   ]);
 
   // Auto-fill vehicle parking fees vào custom_items khi đổi HĐ. Máy có thể đang giữ danh sách xe cũ: số xe giữ nguyên mà phí
-  // đã đổi thì vẫn phải điền lại, kẻo hoá đơn mang phí cũ.
-  const parkingKey = JSON.stringify((vehicles as VehicleRow[]).map((v) => [v.license_plate || v.vehicle_type, Number(v.parking_fee) || 0]));
+  // đã đổi thì vẫn phải điền lại, kẻo hoá đơn mang phí cũ. Cùng một HĐ thì chỉ thay dòng gửi xe, giữ khoản người dùng tự thêm.
+  const parkingFilledFor = useRef<string>();
+  const parkingKey = (vehicles as VehicleRow[]).map((v) => JSON.stringify([v.license_plate || v.vehicle_type, Number(v.parking_fee) || 0])).sort().join();
   useEffect(() => {
     if (!selectedContract) return;
     const next = (vehicles as VehicleRow[])
@@ -269,7 +270,12 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
         quantity: 1,
         unit_price: Number(v.parking_fee) || 0,
       }));
+    const own = parkingFilledFor.current === selectedContract.id
+      ? (form.getValues('custom_items') ?? []).filter((item) => !item.description?.startsWith('Phí gửi xe '))
+      : [];
+    parkingFilledFor.current = selectedContract.id;
     seed({ custom_items: next });
+    if (own.length) setValue('custom_items', [...next, ...own]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedContract?.id, parkingKey]);
 
@@ -363,7 +369,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
 
   const {data:discountSlot}=discountQuery;
   const sources=[contractsQuery,buildingsQuery,roomsQuery,...(watchedContractId?[servicesQuery,vehiclesQuery,existingQuery,debtQuery,creditQuery,discountQuery,transferRents]:[])];
-  const sourcesUnavailable=sources.some(query=>query.isError||query.isLoading||query.data===undefined)||transferRents.isFetching||!!rentError||meterLoading||!!meterError;
+  const sourcesUnavailable=sources.some(query=>query.isError||query.isLoading||query.data===undefined)||transferRents.isFetching||vehiclesQuery.isFetching||!!rentError||meterLoading||!!meterError;
 
   useEffect(() => {
     if (!watchedContractId) return;

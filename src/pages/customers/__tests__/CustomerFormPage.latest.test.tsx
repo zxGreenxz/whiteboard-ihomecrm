@@ -23,13 +23,14 @@ import CustomerFormPage from '../CustomerFormPage';
 
 const customer = (phone: string, state: object) => ({ data: { id: 'c1', full_name: 'An', phone }, isLoading: false, isError: false, ...state });
 const vehicles = (plates: string[], state: object) => ({ data: { data: plates.map((p) => ({ id: p, license_plate: p, vehicle_type: 'MOTORBIKE' })) }, isLoading: false, isError: false, ...state });
-const refreshing = { isFetching: true, isFetchedAfterMount: false }, latest = { isFetching: false, isFetchedAfterMount: true };
+const refreshing = { fetchStatus: 'fetching', isFetchedAfterMount: false }, latest = { fetchStatus: 'idle', isFetchedAfterMount: true };
+const offline = { fetchStatus: 'paused', isFetchedAfterMount: false }; // mất mạng: lượt làm tươi treo chờ mạng về
 const phoneBox = () => screen.queryByLabelText('Số điện thoại') as HTMLInputElement | null;
 
 beforeEach(() => { io.customer = customer('0900000001', refreshing); io.vehicles = vehicles([], latest); });
 afterEach(cleanup);
 
-it.each([['khách', refreshing, latest], ['xe', latest, refreshing]])('bản cũ của %s đang được làm tươi: chưa dựng form; bản mới về thì form mang bản mới', (_name, customerState, vehicleState) => {
+it.each([['khách', refreshing, latest], ['xe', latest, refreshing], ['khách lúc mất mạng', offline, latest]])('bản cũ của %s đang được làm tươi: chưa dựng form; bản mới về thì form mang bản mới', (_name, customerState, vehicleState) => {
   io.customer = customer('0900000001', customerState);
   io.vehicles = vehicles([], vehicleState);
   const { rerender } = render(<CustomerFormPage />);
@@ -42,12 +43,15 @@ it.each([['khách', refreshing, latest], ['xe', latest, refreshing]])('bản cũ
 });
 
 it('form đã dựng thì lượt làm tươi sau đó không gỡ form, chữ đang gõ còn nguyên', () => {
-  const fresh = { isFetching: false, isFetchedAfterMount: false }; // vừa xem trang chi tiết: máy chưa cần hỏi lại
+  const fresh = { fetchStatus: 'idle', isFetchedAfterMount: false }; // vừa xem trang chi tiết: máy chưa cần hỏi lại
   io.customer = customer('0900000001', fresh);
   io.vehicles = vehicles([], fresh);
   const { rerender } = render(<CustomerFormPage />);
   fireEvent.change(phoneBox()!, { target: { value: '0911111111' } });
   io.customer = customer('0900000001', refreshing);
+  rerender(<CustomerFormPage />);
+  expect(phoneBox()?.value).toBe('0911111111');
+  io.customer = customer('0900000001', { ...latest, isError: true }); // lượt làm tươi ở nền hỏng
   rerender(<CustomerFormPage />);
   expect(phoneBox()?.value).toBe('0911111111');
 });

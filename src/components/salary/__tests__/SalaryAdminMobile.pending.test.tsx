@@ -47,7 +47,7 @@ function view(pending: PendingPayout[]) {
   return { onPayout, onBulkPayout, change: (...next: Parameters<typeof screenOf>) => rerender(screenOf(...next)) };
 }
 const openPerson = (short: string) => fireEvent.click(screen.getAllByText(short)[0]);
-const paid = (m: SalManager): SalManager => { const next = { ...m, paid: 5_000_000 }; next.calc = salCalc(next); return next; };
+const paid = (m: SalManager, amount = 5_000_000): SalManager => { const next = { ...m, paid: amount }; next.calc = salCalc(next); return next; };
 const makeVoucher = () => screen.getByRole("button", { name: "Ghi phiếu chi" });
 const payOne = () => screen.queryByRole("button", { name: "Trả lương" });
 
@@ -120,4 +120,30 @@ it("hộp Trả lương đang mở: bảng lương đang tải lại, hoặc đ�
   expect(makeVoucher().hasAttribute("disabled")).toBe(false);
   change([], [paid(an), binh]);
   expect(makeVoucher().hasAttribute("disabled")).toBe(true);
+});
+
+it("hộp Trả lương mở lúc bảng còn số cũ, máy khác đã trả một phần: ô tiền đi theo số còn nhận; đã gõ thì giữ số đã gõ", async () => {
+  const { onPayout, change } = view([]);
+  openPerson("An");
+  fireEvent.click(payOne()!);
+  const amount = () => screen.getByDisplayValue(/^[\d.]+$/) as HTMLInputElement;
+  expect(amount().value).toBe("5.000.000");
+  change([], [paid(an, 2_000_000), binh]);
+  expect(amount().value).toBe("3.000.000");
+  fireEvent.change(amount(), { target: { value: "1000000" } });
+  change([], [paid(an, 2_500_000), binh]);
+  expect(amount().value).toBe("1.000.000");
+  fireEvent.click(makeVoucher());
+  await waitFor(() => expect(onPayout).toHaveBeenCalledTimes(1));
+  expect((onPayout.mock.calls[0] as unknown[]).slice(0, 3)).toEqual(["s1", expect.any(String), 1_000_000]);
+});
+
+it("trả hàng loạt: bảng lương đang tải lại thì nút khoá, tải xong mới bấm được", () => {
+  const { change } = view([]);
+  fireEvent.click(screen.getByRole("button", { name: /Trả lương/ }));
+  const confirm = () => screen.getByRole("button", { name: "Xác nhận trả" }).hasAttribute("disabled");
+  change([], [an, binh], true);
+  expect(confirm()).toBe(true);
+  change([], [an, binh]);
+  expect(confirm()).toBe(false);
 });

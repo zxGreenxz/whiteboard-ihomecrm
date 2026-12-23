@@ -66,7 +66,7 @@ export function lazyWithRetry<T extends AnyComponent>(factory: () => Promise<{ d
   return Object.assign(lazy(() => {
     const styles = restoreMissingStyles();
     if (loaded) { const module = loaded; return styles ? styles.then(() => module) : ready(module); }
-    return preload().then(withStyles);
+    return Promise.all([preload(), styles]).then(([module]) => withStyles(module));
   }), { preload });
 }
 

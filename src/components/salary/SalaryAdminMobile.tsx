@@ -575,7 +575,9 @@ function PayoutSheet({ m, hasPending, refreshing, accounts, period, onClose, onS
 }) {
   const feedback = useSalaryFormFeedback("lập phiếu chi lương");
   const remain = Math.max(remainOf(m), 0);
-  const [amount, setAmount] = useState(String(remain));
+  // Chưa gõ thì ô tiền đi theo số còn nhận: hộp mở lúc bảng còn số cũ, số mới về mà ô giữ nguyên là trả dư.
+  const [typed, setAmount] = useState<string | null>(null);
+  const amount = typed ?? String(remain);
   const [acc, setAcc] = useState(accounts[0]?.id || "");
   const [date, setDate] = useState(today());
   const [note, setNote] = useState(`Lương ${period.label}/${period.year}`);
@@ -625,8 +627,8 @@ function PayoutSheet({ m, hasPending, refreshing, accounts, period, onClose, onS
   );
 }
 
-function BatchSheet({ managers, waiting, accounts, period, onClose, onSave }: {
-  managers: SalManager[]; waiting: ReadonlySet<string>; accounts: SalaryAccount[]; period: { label: string; year: number };
+function BatchSheet({ managers, waiting, refreshing, accounts, period, onClose, onSave }: {
+  managers: SalManager[]; waiting: ReadonlySet<string>; refreshing: boolean; accounts: SalaryAccount[]; period: { label: string; year: number };
   onClose: () => void; onSave: (rows: { staffId: string; staffName: string; amount: number }[], accountId: string) => Promise<unknown> | void;
 }) {
   const feedback = useSalaryFormFeedback("lập phiếu chi lương");
@@ -673,8 +675,8 @@ function BatchSheet({ managers, waiting, accounts, period, onClose, onSave }: {
 
       <div className="flex gap-2.5 mt-3.5">
         <button onClick={() => feedback.close(onClose)} className="flex-1 text-[13.5px] font-semibold rounded-[13px] py-3" style={{ color: "#CFC9E0", background: "#17132A", border: "1px solid #322A55" }}>Huỷ</button>
-        <button disabled={!rows.length || feedback.saving || feedback.blocked} onClick={() => void feedback.run(() => onSave(rows.map((r) => ({ staffId: r.m.id, staffName: r.m.short, amount: r.remain })), acc), onClose, {account: !acc ? "Chọn sổ quỹ chi lương." : undefined})}
-          className="inline-flex items-center justify-center gap-1.5 text-[13.5px] font-bold rounded-[13px] py-3" style={{ flex: 1.5, color: "#17132A", background: "#FFD23F", border: "none", opacity: !rows.length || !acc ? 0.5 : 1 }}>
+        <button disabled={!rows.length || refreshing || feedback.saving || feedback.blocked} onClick={() => void feedback.run(() => onSave(rows.map((r) => ({ staffId: r.m.id, staffName: r.m.short, amount: r.remain })), acc), onClose, {account: !acc ? "Chọn sổ quỹ chi lương." : undefined})}
+          className="inline-flex items-center justify-center gap-1.5 text-[13.5px] font-bold rounded-[13px] py-3" style={{ flex: 1.5, color: "#17132A", background: "#FFD23F", border: "none", opacity: !rows.length || !acc || refreshing ? 0.5 : 1 }}>
           <Check size={16} />Xác nhận trả
         </button>
       </div>
@@ -984,7 +986,7 @@ export default function SalaryAdminMobile(props: AdminMobileProps) {
             onSave={(p) => onSaveAdjustment(sheet.m.id, p)} />
         )}
         {sheet?.kind === "batch" && (
-          <BatchSheet managers={managers} waiting={waiting} accounts={accounts} period={period} onClose={() => setSheet(null)} onSave={onBulkPayout} />
+          <BatchSheet managers={managers} waiting={waiting} refreshing={props.refreshing ?? false} accounts={accounts} period={period} onClose={() => setSheet(null)} onSave={onBulkPayout} />
         )}
         {sheet?.kind === "close" && (
           <CloseSheet locked={locked} period={period} unpaidCount={metrics.unpaidCount} onClose={() => setSheet(null)}

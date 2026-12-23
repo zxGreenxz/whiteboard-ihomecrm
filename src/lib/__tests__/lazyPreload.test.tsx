@@ -2,14 +2,14 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isReloadPending, recoverFromPreloadError } from '../chunkReload';
+import { isReloadPending, loadInBackground, recoverFromPreloadError } from '../chunkReload';
 import { lazyPhonePage, lazyWithRetry } from '../lazyWithRetry';
 
 const Page = () => <p>Nội dung trang</p>;
 const show = (Lazy: ReturnType<typeof lazyWithRetry>) => render(<Suspense fallback={<p>đang chờ</p>}><Lazy /></Suspense>);
 const screenIs = (narrow: boolean) => vi.stubGlobal('matchMedia', () => ({ matches: narrow, addEventListener: () => undefined, removeEventListener: () => undefined }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('lazyWithRetry.preload', () => {
   it('tải trước và lượt vẽ dùng chung một lần tải', async () => {
@@ -37,6 +37,34 @@ describe('lazyWithRetry.preload', () => {
     show(Lazy);
     expect(await screen.findByText('Nội dung trang')).toBeTruthy();
     expect(factory).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('kiểu dáng rớt lúc tải sẵn ở nền: xin lại xong mới hiện màn', () => {
+  // `open` = lúc người dùng mở màn: mã đã về đủ, mã còn đang tải, hay kiểu dáng rớt sau khi đã mở.
+  it.each(['mã đã về đủ', 'mã còn đang tải', 'rớt sau khi đã mở'])('%s', async (open) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('a{}')));
+    const links: HTMLLinkElement[] = [];
+    vi.spyOn(document.head, 'append').mockImplementation((link) => { links.push(link as HTMLLinkElement); });
+    const loseStyle = () => expect(recoverFromPreloadError(new Error('Unable to preload CSS for /assets/InvoicesMobilePage-x1.css'))).toBe(true);
+    let finish!: () => void;
+    const codeArrives = new Promise<void>((resolve) => { finish = resolve; });
+    const Lazy = lazyWithRetry(async () => {
+      if (open !== 'rớt sau khi đã mở') loseStyle();
+      if (open !== 'mã đã về đủ') await codeArrives;
+      if (open === 'rớt sau khi đã mở') loseStyle();
+      return { default: Page };
+    });
+    const background = loadInBackground(Lazy.preload);
+    if (open === 'mã đã về đủ') await background;
+    show(Lazy);
+    finish();
+    await background;
+    await vi.waitFor(() => expect(links).toHaveLength(1));
+    expect(screen.queryByText('Nội dung trang')).toBeNull();
+    links[0].onload!(new Event('load'));
+    expect(await screen.findByText('Nội dung trang')).toBeTruthy();
+    expect(isReloadPending()).toBe(false);
   });
 });
 

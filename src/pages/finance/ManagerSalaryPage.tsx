@@ -504,7 +504,7 @@ export default function ManagerSalaryPage() {
         {showLock && <LockDialog locked={monthLocked} period={period} onClose={() => setShowLock(false)} onConfirm={() => monthLocked ? onUnlock() : onLock()} />}
         {/* Người đang có phiếu chi chờ duyệt không vào đợt trả hàng loạt — tránh lập trùng. */}
         {showBulk && (<QueryRegion label="sổ quỹ chi lương" queries={[accountsQuery]} skeleton="none">
-          <BulkPayoutDialog managers={managers.filter((m) => !pendingStaff.has(m.id))} accounts={accounts} period={period}
+          <BulkPayoutDialog managers={managers.filter((m) => !pendingStaff.has(m.id))} refreshing={salaryQuery.isFetching} accounts={accounts} period={period}
             onClose={() => setShowBulk(false)} onSave={onBulkPayout} />
         </QueryRegion>)}
       </div>

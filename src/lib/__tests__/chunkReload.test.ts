@@ -162,7 +162,12 @@ describe('tải sẵn mã ở nền hỏng', () => {
 
 describe('kiểu dáng rớt lúc tải sẵn ở nền', () => {
   // Vite đánh dấu tệp CSS đã xin rồi và không bao giờ xin lại: không tự xin thì màn hiện ra vỡ hình.
-  const lost = new Error('Unable to preload CSS for /assets/mobileApp-x1.css');
+  // Vite 5 báo lần lượt từng tệp hỏng và ném lỗi ngay ở tệp đầu tiên không được ai nhận: tệp sau không bao giờ được báo.
+  const files = ['/assets/mobileApp-x1.css', '/assets/InvoiceCard-x2.css'];
+  const viteReports = (recover: (error: unknown) => boolean) => files.forEach((file) => {
+    const error = new Error(`Unable to preload CSS for ${file}`);
+    if (!recover(error)) throw error;
+  });
   const boot = async (answer: () => Promise<Response>) => {
     stubSessionStorage();
     const reload = vi.fn(), added: { href: string }[] = [], fetched = vi.fn(answer);
@@ -175,7 +180,7 @@ describe('kiểu dáng rớt lúc tải sẵn ở nền', () => {
     vi.stubGlobal('fetch', fetched);
     vi.resetModules();
     const chunk = await import('../chunkReload');
-    await chunk.loadInBackground(async () => { chunk.recoverFromPreloadError(lost); throw lost; });
+    await chunk.loadInBackground(async () => viteReports(chunk.recoverFromPreloadError));
     return { chunk, reload, added, fetched };
   };
   afterEach(() => {
@@ -183,12 +188,12 @@ describe('kiểu dáng rớt lúc tải sẵn ở nền', () => {
     Reflect.deleteProperty(globalThis, 'sessionStorage');
   });
 
-  it('lúc vẽ thật thì xin lại đúng tệp đó một lần, không tải lại trang', async () => {
+  it('nhiều tệp cùng rớt: lúc vẽ thật thì xin lại đủ từng tệp, mỗi tệp một lần, không tải lại trang', async () => {
     const { chunk, reload, added, fetched } = await boot(async () => new Response('a{}'));
     expect(fetched).not.toHaveBeenCalled();
     await chunk.restoreMissingStyles();
-    expect(fetched).toHaveBeenCalledExactlyOnceWith('/assets/mobileApp-x1.css', { cache: 'reload', credentials: 'same-origin' });
-    expect(added.map((link) => link.href)).toEqual(['/assets/mobileApp-x1.css']);
+    expect(fetched.mock.calls).toEqual(files.map((file) => [file, { cache: 'reload', credentials: 'same-origin' }]));
+    expect(added.map((link) => link.href).sort()).toEqual([...files].sort());
     expect(chunk.restoreMissingStyles()).toBeUndefined();
     expect(reload).not.toHaveBeenCalled();
   });

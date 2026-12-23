@@ -121,8 +121,8 @@ export function PayoutDialog({ m, accounts, period, onClose, onSave }: {
   );
 }
 
-export function BulkPayoutDialog({ managers, accounts, period, onClose, onSave }: {
-  managers: SalManager[]; accounts: SalaryAccount[]; period: { label: string; year: number };
+export function BulkPayoutDialog({ managers, refreshing = false, accounts, period, onClose, onSave }: {
+  managers: SalManager[]; /** Bảng lương đang tải lại: số còn nhận có thể là số cũ, chưa cho lập phiếu. */ refreshing?: boolean; accounts: SalaryAccount[]; period: { label: string; year: number };
   onClose: () => void; onSave: (rows: { staffId: string; staffName: string; amount: number }[], accountId: string) => Promise<unknown> | void;
 }) {
   const feedback = useSalaryFormFeedback("lập phiếu chi lương");
@@ -154,7 +154,7 @@ export function BulkPayoutDialog({ managers, accounts, period, onClose, onSave }
       <div className="sal-modal-foot" style={{ alignItems: "center" }}>
         <div style={{ marginRight: "auto", fontSize: 13 }}>Tổng chi <b className="sal-num" style={{ color: "hsl(var(--primary))", fontSize: 16 }}>{salFmt(total)}</b></div>
         <button className="sal-btn sal-btn--ghost" onClick={() => feedback.close(onClose)}>Huỷ</button>
-        <button className="sal-btn sal-btn--primary" onClick={() => void feedback.run(() => onSave(rows.map((r) => ({ staffId: r.m.id, staffName: r.m.name, amount: r.remain })), acc), onClose, {account: !acc ? "Chọn sổ quỹ chi lương." : undefined})} disabled={!rows.length || feedback.saving || feedback.blocked}><I.Check size={16} />Ghi {rows.length} phiếu chi</button>
+        <button className="sal-btn sal-btn--primary" onClick={() => void feedback.run(() => onSave(rows.map((r) => ({ staffId: r.m.id, staffName: r.m.name, amount: r.remain })), acc), onClose, {account: !acc ? "Chọn sổ quỹ chi lương." : undefined})} disabled={!rows.length || refreshing || feedback.saving || feedback.blocked}><I.Check size={16} />Ghi {rows.length} phiếu chi</button>
       </div>
     {feedback.notice}</div></Modal>
   );

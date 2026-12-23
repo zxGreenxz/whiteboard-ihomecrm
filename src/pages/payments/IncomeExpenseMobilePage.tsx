@@ -72,8 +72,9 @@ import { groupReversalVouchers, groupNetAmount } from "@/lib/voucherReversalGrou
 const IncomeExpenseForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseForm"));
 const IncomeExpenseQuickCreateDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseQuickCreateDialog"));
 const IncomeExpenseBatchForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseBatchForm"));
-/** Mở bảng chọn loại phiếu là sắp cần một trong ba hộp: tải mã luôn lúc người dùng còn đang chọn. */
-const preloadCreateDialogs = () => void loadInBackground(() => Promise.all([
+/** Mở bảng chọn loại phiếu là sắp cần một trong ba hộp: tải mã luôn lúc người dùng còn đang chọn. Đợi cả ba xong mới hết lượt
+ * nền (allSettled): dừng ở mảnh hỏng đầu tiên thì mảnh hỏng thứ hai bị coi là hỏng thật và kéo cả trang tải lại. */
+const preloadCreateDialogs = () => void loadInBackground(() => Promise.allSettled([
   import("@/components/income-expenses/IncomeExpenseForm"),
   import("@/components/income-expenses/IncomeExpenseQuickCreateDialog"),
   import("@/components/income-expenses/IncomeExpenseBatchForm"),

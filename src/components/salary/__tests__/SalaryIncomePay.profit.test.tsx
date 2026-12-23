@@ -38,12 +38,12 @@ function manager(profit: SalaryProfitStaff | null, over: Partial<SalManager> = {
   return m;
 }
 
-function view(m: SalManager) {
+function view(m: SalManager, refreshing = false) {
   const onPayout = vi.fn(async () => undefined);
   render(
     <MemoryRouter>
       <SalaryIncomePay managers={[m]} period={{ label: "Tháng 10", year: 2026 }} selectedId={m.id} onSelect={() => {}}
-        pending={[]} accounts={[{ id: "acc", name: "Sổ A" }]} canPay onPayout={onPayout} payBusy={false}
+        pending={[]} accounts={[{ id: "acc", name: "Sổ A" }]} canPay onPayout={onPayout} payBusy={false} refreshing={refreshing}
         onOpenLedger={() => {}} onAdjust={() => {}} onRemoveAdjustment={() => {}} canEditAmounts={false} onEditAmount={() => {}} />
     </MemoryRouter>,
   );
@@ -188,4 +188,13 @@ describe("hoa hồng còn ở sổ quỹ mà chưa chi (chủ chốt 22/12/2026)
     view(m);
     expect(screen.queryByTestId("salary-unpaid-commission")).toBeNull();
   });
+});
+
+it.each([true, false])("bảng lương đang tải lại = %s: nút trả một người và nút trả hàng loạt khoá theo", refreshing => {
+  const m = manager(null, { investment: 0, investmentBy: [] });
+  view(m, refreshing);
+  expect((payButton() as HTMLButtonElement).disabled).toBe(refreshing);
+  render(<MemoryRouter><BulkPayoutDialog managers={[m]} refreshing={refreshing} accounts={[{ id: "a", name: "Sổ A" }]}
+    period={{ label: "T11", year: 2026 }} onClose={vi.fn()} onSave={vi.fn()} /></MemoryRouter>);
+  expect((screen.getByRole("button", { name: /Ghi 1 phiếu chi/ }) as HTMLButtonElement).disabled).toBe(refreshing);
 });
