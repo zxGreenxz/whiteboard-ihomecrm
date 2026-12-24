@@ -17,6 +17,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: v
 
 import { createQuickExpenseBatchEvidenceSession, prepareQuickExpenseBatchEvidence, useApproveAndPostIncomeExpenseV2 } from '../financeV2Mutations';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
+import type { ThuChiChiInput } from '@/lib/thuChi/hopDong';
 import { quickExpenseAttachmentKeys, runQuickExpenseQueue } from '@/lib/quickExpenseQueue';
 
 const origin = 'https://evidence-test.supabase.co';
@@ -62,7 +63,7 @@ describe('Chứng từ dùng chung trong chi nhanh phiếu tổng', () => {
     let writing = 0;
     let peak = 0;
     const attached = new Set<string>();
-    const written: string[][] = [];
+    const written: (readonly string[])[] = [];
     h.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
       if (fn === 'adopt_voucher_attachments_as_evidence_v2') return consumed ? adopted() : adopted([], ['original']);
       if (fn === 'create_finance_evidence_upload_intent_v2') {
@@ -70,8 +71,8 @@ describe('Chứng từ dùng chung trong chi nhanh phiếu tổng', () => {
         return { data: { evidence_id: id, bucket_id: bucket, object_name: `v2/org/actor/${id}` }, error: null };
       }
       if (fn === 'finalize_finance_evidence_v2') return { data: { evidence_id: args.p_evidence_id, state: 'FINALIZED' }, error: null };
-      if (fn === 'approve_and_post_income_expense_v2') {
-        const input = args.input as FinancePostingInput;
+      if (fn === 'thu_chi_chi_v1') {
+        const input = args.input as ThuChiChiInput;
         for (const id of input.evidenceIds) {
           if (attached.has(id)) return { data: null, error: { code: '55000', message: 'Evidence must be FINALIZED' } };
           attached.add(id);
@@ -82,7 +83,7 @@ describe('Chứng từ dùng chung trong chi nhanh phiếu tổng', () => {
         written.push(input.evidenceIds);
         consumed = true;
         writing--;
-        return { data: { voucherId: input.subjectId, approvalStatus: 'APPROVED', postingStatus: 'POSTED' }, error: null };
+        return { data: { voucherId: input.voucherId, approvalStatus: 'APPROVED', postingStatus: 'POSTED' }, error: null };
       }
       throw new Error(`Unexpected RPC ${fn}`);
     });
@@ -190,7 +191,7 @@ describe('Chứng từ dùng chung trong chi nhanh phiếu tổng', () => {
 
   it('hai phiếu dùng cùng URL: ghi sổ lần đầu tiêu thụ evidence gốc, lần sau tạo evidence riêng và giữ nguyên bytes', async () => {
     const states = new Map<string, string>([['original', 'FINALIZED']]);
-    const written: string[][] = [];
+    const written: (readonly string[])[] = [];
     h.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
       if (fn === 'adopt_voucher_attachments_as_evidence_v2') {
         return states.get('original') === 'FINALIZED' ? adopted([], ['original']) : adopted();
@@ -206,14 +207,14 @@ describe('Chứng từ dùng chung trong chi nhanh phiếu tổng', () => {
         states.set('copy-1', 'FINALIZED');
         return { data: { evidence_id: 'copy-1', state: 'FINALIZED' }, error: null };
       }
-      if (fn === 'approve_and_post_income_expense_v2') {
-        const input = args.input as FinancePostingInput;
+      if (fn === 'thu_chi_chi_v1') {
+        const input = args.input as ThuChiChiInput;
         for (const id of input.evidenceIds) {
           if (states.get(id) !== 'FINALIZED') return { data: null, error: { code: '55000', message: 'Evidence must be FINALIZED' } };
           states.set(id, 'ATTACHED');
         }
         written.push(input.evidenceIds);
-        return { data: { voucherId: input.subjectId, approvalStatus: 'APPROVED', postingStatus: 'POSTED' }, error: null };
+        return { data: { voucherId: input.voucherId, approvalStatus: 'APPROVED', postingStatus: 'POSTED' }, error: null };
       }
       throw new Error(`Unexpected RPC ${fn}`);
     });

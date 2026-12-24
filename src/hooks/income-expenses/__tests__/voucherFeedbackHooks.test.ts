@@ -115,28 +115,25 @@ describe('C22/C23 — biên nhận thao tác nhiều bước', () => {
 
 
 describe('C16–C21 — một phần, không thay đổi và kết quả kiểm', () => {
-  it('đã hoàn tác nhưng bước huỷ lỗi giữ receipt và báo partial', async () => {
-    const builder:VoucherQuery={select:()=>builder,eq:()=>builder,maybeSingle:async()=>({data:{id:'v1',type:'EXPENSE',approval_status:'APPROVED',posting_status:'POSTED',account_id:'a1'},error:null})}; h.from.mockReturnValue(builder);
-    const denied={code:'42501',message:'permission denied'};
-    h.rpc.mockResolvedValueOnce({data:null,error:{code:'55000',message:'not a termination forfeit pair'}})
-      .mockResolvedValueOnce({data:{voucherId:'v1',postingStatus:'REVERSED'},error:null})
-      .mockResolvedValueOnce({data:null,error:{code:'0A000',message:'legacy'}})
-      .mockResolvedValueOnce({data:null,error:denied});
+  it('huỷ: máy chủ từ chối thì hiện nguyên câu của máy chủ, không báo hai lần', async () => {
+    const cau='Tháng 11 đã chốt lợi nhuận. Mở lại tháng rồi huỷ.';
+    h.rpc.mockResolvedValueOnce({data:null,error:{code:'55000',message:cau}});
     const mutation=renderHook(()=>useCancelIncomeExpense()).result.current as unknown as Mutation;
-    await expect(mutation.mutationFn('v1')).rejects.toMatchObject({completedIds:['v1'],cause:denied,message:expect.stringContaining('Đã hoàn tác')});
-    expect(h.error).not.toHaveBeenCalled();
+    let caught:unknown;try{await mutation.mutationFn({id:'v1',reason:'Ghi phiếu bị trùng'});}catch(error){caught=error;}
+    expect(caught).toMatchObject({outcome:'failure',message:cau});expect(h.error).not.toHaveBeenCalled();
+    mutation.onError(caught);
+    expect(h.error).toHaveBeenCalledExactlyOnceWith(cau);
   });
-  it('đã huỷ nhưng xoá payment lỗi không báo như huỷ chưa xảy ra', async () => {
-    const denied={code:'42501',message:'permission denied'};
-    const reader:VoucherQuery={select:()=>reader,eq:()=>reader,maybeSingle:async()=>({data:{id:'v1',type:'INCOME',payment_id:'p1',approval_status:'APPROVED',posting_status:'UNPOSTED'},error:null})};
-    h.from.mockImplementation(table=>table==='payments'?{delete:()=>({eq:async()=>({error:denied})})}:reader);
-    h.rpc.mockResolvedValueOnce({data:null,error:{code:'55000',message:'not a termination forfeit pair'}})
-      .mockResolvedValueOnce({data:null,error:{code:'0A000',message:'legacy'}}).mockResolvedValueOnce({data:{cancelled:1},error:null});
+  it('huỷ mất phản hồi: câu báo nói chưa xác nhận, không nói đã huỷ hay chưa huỷ', async () => {
+    h.rpc.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const mutation=renderHook(()=>useCancelIncomeExpense()).result.current as unknown as Mutation;
-    await expect(mutation.mutationFn('v1')).rejects.toMatchObject({completedIds:['v1'],cause:denied,message:expect.stringContaining('Phiếu đã huỷ nhưng chưa cập nhật được thanh toán')});
+    let caught:unknown;try{await mutation.mutationFn({id:'v1',reason:'Ghi phiếu bị trùng'});}catch(error){caught=error;}
+    expect(caught).toMatchObject({outcome:'unknown'});mutation.onError(caught);
+    expect(h.error).toHaveBeenCalledOnce();expect(h.error.mock.calls[0][0]).toMatch(/Chưa xác nhận/);
+    expect(h.success).not.toHaveBeenCalled();
   });
   it('hủy lại, ghi chú không đổi và không phiếu định kỳ đều info', () => {
-    (useCancelVoucherFlex() as unknown as Mutation).onSuccess({id:'v1',changed:false});
+    (renderHook(()=>useCancelVoucherFlex()).result.current as unknown as Mutation).onSuccess({voucherId:'v1',changed:false,pending:false,mode:null,effects:[],alsoCancelled:[]});
     (useAnnotateIncomeExpense() as unknown as Mutation).onSuccess({id:'v1',changed:false});
     (useGenerateRecurringVouchers() as unknown as Mutation).onSuccess([]);
     expect(h.info).toHaveBeenCalledTimes(3); expect(h.success).not.toHaveBeenCalled();

@@ -68,9 +68,8 @@ describe("flexCancelGate", () => {
     expect(gate).toEqual({ canCancel: true, useFlexWriter: true, reason: null });
   });
 
-  it("STRICT_MODE / NOT_MANUAL vẫn bấm được — thang tương thích cũ còn sống", () => {
-    // statusMutations.useCancelIncomeExpense chỉ rơi xuống đường cũ khi thông
-    // điệp chứa [STRICT_MODE] hoặc [NOT_MANUAL]; hai mã này phải khớp đúng bộ đó.
+  it("STRICT_MODE / NOT_MANUAL vẫn bấm được, không kèm câu cảnh báo — cửa Huỷ chung nhận mọi loại phiếu", () => {
+    // Hai mã này là giới hạn của hàm huỷ linh hoạt cũ, không phải của việc huỷ.
     expect([...FLEX_CANCEL_FALLBACK_CODES].sort()).toEqual([
       "NOT_MANUAL",
       "STRICT_MODE",
@@ -79,8 +78,7 @@ describe("flexCancelGate", () => {
       const gate = flexCancelGate({ id: "x", eligible: false, reason_code: code });
       expect(gate.canCancel).toBe(true);
       expect(gate.useFlexWriter).toBe(false);
-      expect(gate.reason).toContain(FLEX_CANCEL_BLOCK_TEXT[code]);
-      expect(gate.reason).toContain("đường huỷ cũ");
+      expect(gate.reason).toBeNull();
     }
   });
 

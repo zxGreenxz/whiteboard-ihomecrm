@@ -34,7 +34,6 @@ vi.mock("sonner", () => ({
 
 import {
   useApproveVoucher,
-  useCancelIncomeExpense,
   useRestoreIncomeExpense,
   useUnapproveVoucher,
 } from "./statusMutations";
@@ -428,24 +427,18 @@ describe("huỷ duyệt phiếu — CAS approval_version (H3.2)", () => {
 });
 
 describe("termination forfeit status invalidations", () => {
-  it.each([
-    ["unapprove", "UNAPPROVED", useUnapproveVoucher],
-    ["cancel", "CANCELLED", useCancelIncomeExpense],
-  ] as const)("refreshes invoice, payment, dashboard, and report data after %s", async (
-    _name,
-    status,
-    useStatusMutation,
-  ) => {
+  // Huỷ một chân bỏ cọc: cửa Huỷ của máy chủ kéo cả cặp theo, trình duyệt không hỏi riêng nữa (25/12/2026).
+  it("refreshes invoice, payment, dashboard, and report data after unapprove", async () => {
     mocks.rpc.mockResolvedValueOnce({ data: null, error: null });
 
-    const mutation = renderHook(()=>useStatusMutation()).result.current as unknown as StatusMutation;
+    const mutation = renderHook(()=>useUnapproveVoucher()).result.current as unknown as StatusMutation;
     const result = await mutation.mutationFn("forfeit-voucher");
     mutation.onSuccess(result);
 
     expect(result).toBe(true);
     expect(mocks.rpc).toHaveBeenCalledWith(
       "set_termination_forfeit_status_v1",
-      { p_voucher_id: "forfeit-voucher", p_status: status },
+      { p_voucher_id: "forfeit-voucher", p_status: "UNAPPROVED" },
     );
     expect(getInvalidatedRoots()).toEqual(
       expect.arrayContaining([...FORFEIT_INVALIDATION_KEYS]),

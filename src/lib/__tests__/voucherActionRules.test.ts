@@ -72,11 +72,11 @@ describe("Huỷ — theo câu trả lời từng phiếu của máy chủ", () =
     expect(a.show && a.disabled).toBe(true);
     expect(a.reason).toMatch(/chốt lợi nhuận/);
   });
-  it("đường huỷ cũ (Chuẩn kế toán): theo quyền huỷ như danh sách trước nay, kèm lưu ý", () => {
+  it("phiếu hàm huỷ linh hoạt cũ không nhận (Chuẩn kế toán): theo quyền huỷ như danh sách trước nay, không kèm lưu ý", () => {
     const strict = state({ flexEligibility: flex({ reason_code: "STRICT_MODE" }) });
     const coQuyen = voucherActionAvailability(phieu(), viewer({ perms: scoped("cancel") }), strict).cancel;
     expect(coQuyen.show && !coQuyen.disabled).toBe(true);
-    expect(coQuyen.reason).toMatch(/đường huỷ cũ/);
+    expect(coQuyen.reason).toBeNull();
     expect(voucherActionAvailability(phieu(), viewer(), strict).cancel.show).toBe(false);
   });
   it("chưa có câu trả lời ⇒ theo quyền huỷ", () => {

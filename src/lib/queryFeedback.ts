@@ -130,6 +130,7 @@ const LABELS: Record<string, string> = {
   "staff_users": "danh sách nhân viên",
   "subscription_plans": "gói cước",
   "suppliers": "nhà cung cấp",
+  "thu-chi-nut": "các nút thao tác của phiếu",
   "tt-deposit-ledger": "sổ tiền cọc",
   "ui-preferences": "tuỳ chọn giao diện",
   "unpaid-invoices": "hóa đơn chưa thu đủ",

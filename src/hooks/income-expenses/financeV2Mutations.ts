@@ -2,8 +2,12 @@ import { interveneCommission } from './commissionIntervention';
 import { COMMISSION_REASON_MESSAGE, isCommissionReasonValid } from '@/lib/commissionAudit';
 import {useOrganization} from '@/contexts/OrganizationContext';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
-import {FinancialWorkflowError,workflowErrorMessage} from '@/lib/financialWorkflow';
-import {payloadFingerprint,transitionVerdict,type FinancialPendingRecord,type PendingReconciliation} from '@/lib/financialPending';
+import {FinancialWorkflowError} from '@/lib/financialWorkflow';
+import {payloadFingerprint} from '@/lib/financialPending';
+import {dauNoiDung,doiChieuPhieu,type PhieuDoc,type TuyChonThuChi} from '@/hooks/thu-chi/doiChieu';
+import {useInvalidateMoney} from '@/hooks/thu-chi/lamMoi';
+import {useCuaChi} from '@/hooks/thu-chi/useThuChiChi';
+import {useCuaHoanTac} from '@/hooks/thu-chi/useThuChiHoanTac';
 import {financialReadRows} from '@/lib/financialReadValidation';
 // Finance V2 — mutation hooks gọi RPC canonical (Stage-5 writers, plan §7.2).
 //
@@ -11,12 +15,10 @@ import {financialReadRows} from '@/lib/financialReadValidation';
 // useFinanceV2Routes + canWriteWorkflow/canWritePosting). Không có fallback raw
 // DML: RPC lỗi = fail, hiển thị lỗi — đúng nguyên tắc §8 (42501 thật phải fail).
 //
-// RPC contracts (Stage-5 20260723050000):
+// RPC duyệt (Stage-5 20260723050000):
 //   approve_income_expense_v2(p_voucher uuid, p_expected_approval_version bigint,
 //                             p_idempotency_key text) -> jsonb
-//   post_approved_income_expense_v2(input jsonb)      -> jsonb
-//   approve_and_post_income_expense_v2(input jsonb)   -> jsonb
-// input = PostFinanceExecutionInput (src/lib/incomeExpensePostingValidation.ts).
+// Chi và Hoàn tác đi cửa chung ở src/hooks/thu-chi (25/12/2026).
 
 import { useCallback, useMemo, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +29,6 @@ import { useAuth } from "@/hooks/useAuth";
 import type { IncomeExpenseWithRelations } from "./types";
 import { withDetailReadDeadline } from "./detailRead";
 import type { PostFinanceExecutionInput } from "@/lib/incomeExpensePostingValidation";
-import { todayISO } from '@/lib/collect';
 import { isAbortError, UploadTimeoutError, UploadTooLargeError } from '@/lib/uploadDeadline';
 import { downloadFile, parseStorageRef, uploadFileDetailed, deleteFile, sanitizeStorageFileName, uploadToStorageWithDeadline } from "@/lib/storage";
 import type { UploadProgress } from "@/lib/storage/resilientUpload";
@@ -43,65 +44,23 @@ type RpcResult = { data: unknown; error: { code?: string; message?: string } | n
 const rpc = (fn: string, args?: Record<string, unknown>): PromiseLike<RpcResult> =>
   (supabase.rpc as unknown as (f: string, a?: Record<string, unknown>) => PromiseLike<RpcResult>)(fn, args);
 
-function confirmV2Receipt(value:unknown,subjectId:string,action:'approve'|'post'|'approvePost'|'reverse'):unknown {
-  const receipt=value && typeof value==='object'?value as Record<string,unknown>:{};
-  const id=receipt.voucherId??receipt.refundVoucherId;
-  if(id!==subjectId || voucherLifecycleFeedback(value,action).kind==='warning')throw new TypeError('Chưa xác nhận được đúng phiếu và trạng thái sau thao tác.');
-  return value;
-}
 function requireSubjectId(value:unknown):asserts value is string {
   if(typeof value!=='string'||!value)throw new TypeError('Chưa xác định được phiếu cần xử lý.');
+}
+function confirmApproveReceipt(value:unknown,voucherId:string):unknown {
+  const receipt=value && typeof value==='object'?value as Record<string,unknown>:{};
+  const id=receipt.voucherId??receipt.refundVoucherId;
+  if(id!==voucherId || voucherLifecycleFeedback(value).kind==='warning')throw new TypeError('Chưa xác nhận được đúng phiếu và trạng thái sau thao tác.');
+  return value;
 }
 
 export type FinancePostingInput=PostFinanceExecutionInput & {organizationId?:string|null};
 
-// ── Đối chiếu bốn thao tác V2 (cách B, đợt 5) ────────────────────────────────────────────────────────────────────
-// Thân hàm production (25/11/2026): approve_income_expense_v2, post_approved_income_expense_v2,
-// approve_and_post_income_expense_v2, reverse_posted_income_expense_v2 đều khoá phiếu FOR UPDATE TRƯỚC, rồi
-// finance_v2_begin_canonical_op giữ dòng (công ty, thao tác, phiếu, người, mã yêu cầu): mã đã xong ⇒ trả lại kết quả
-// cũ; cùng mã khác nội dung (băm) ⇒ 23505. Nên: nội dung như lần trước ⇒ gửi lại ngay đúng mã cũ. Nội dung đã đổi (ví
-// dụ hoàn tác qua ngày: ngày ghi là hôm nay) ⇒ đọc trạng thái phiếu: đã ở đích thì báo, không gửi; còn như trước thì
-// gửi lại (máy chủ vẫn chặn trùng vì khoá phiếu rồi mới xét mã).
-interface V2VoucherState {id:string;code:string|null;approval_status:string|null;posting_status:string|null;approval_version:number|null;posting_version:number|null}
-async function readV2VoucherState(voucherId:string):Promise<V2VoucherState|null>{
-  const {data,error}=await supabase.from('income_expenses').select('id,code,approval_status,posting_status,approval_version,posting_version').eq('id',voucherId).maybeSingle();
-  if(error)throw error;
-  const row=data as Partial<V2VoucherState>|null;
-  return row&&row.id===voucherId?{id:voucherId,code:typeof row.code==='string'?row.code:null,approval_status:row.approval_status??null,posting_status:row.posting_status??null,approval_version:row.approval_version??null,posting_version:row.posting_version??null}:null;
-}
+// Màn duyệt nói theo trạng thái DUYỆT, không theo Chưa chi / Đã chi: phiếu thu và phiếu chi cùng đi cửa này.
 const V2_STATE_LABEL:Record<string,string>={APPROVED:'Đã duyệt',UNAPPROVED:'Chờ duyệt',CANCELLED:'Đã huỷ',POSTED:'đã thu/chi vào sổ',REVERSED:'đã hoàn tác thu/chi',UNPOSTED:'chưa thu/chi'};
-const v2StateLabel=(row:V2VoucherState)=>[row.approval_status,row.posting_status].map(value=>V2_STATE_LABEL[value??'']).filter(Boolean).join(', ')||'không rõ';
-const V2_PAYLOAD='payload';
-function v2Reconcile<T>(voucherId:string,payload:string,operation:string,rule:{reached:(row:V2VoucherState)=>boolean;ready:(row:V2VoucherState)=>boolean}){
-  return async (pending:FinancialPendingRecord):Promise<PendingReconciliation<T>>=>{
-    if(pending.meta?.[V2_PAYLOAD]===payload)return {outcome:'not-written',serverDedupesRequestKey:true};
-    const row=await readV2VoucherState(voucherId);
-    const name=row?.code??voucherId;
-    return transitionVerdict<T>({pending,current:row&&[row.approval_status,row.posting_status,row.approval_version,row.posting_version].join('|'),
-      reached:!!row&&rule.reached(row),ready:!!row&&rule.ready(row),serverLocksFirst:true,
-      onReached:()=>({outcome:'already-written',message:`Phiếu ${name} đã ở trạng thái ${row?v2StateLabel(row):''}. Không gửi lại yêu cầu ${operation}.`,recordIds:[name]}),
-      otherMessage:`Phiếu ${name} đang ở trạng thái ${row?v2StateLabel(row):''}, đã đổi kể từ lần gửi trước. Không gửi lại yêu cầu ${operation}; tải lại phiếu để kiểm tra.`,recordIds:[name]});
-  };
-}
-const v2Meta=(payload:string)=>({meta:{[V2_PAYLOAD]:payload}});
+const v2StateLabel=(row:PhieuDoc)=>[row.approval_status,row.posting_status].map(value=>V2_STATE_LABEL[value??'']).filter(Boolean).join(', ')||'không rõ';
 
-const INVALIDATE_KEYS = [
-  ["commission-interventions"],
-  ["income-expenses"],
-  ["income-expense"],
-  ["income-expense-batches"],
-  ["voucher-with-batch"],
-  ["income-expense-stats"],
-  ["accounts-with-balance"],
-  ["finance-v2-routes"],
-] as const;
-
-export function useInvalidateMoney() {
-  const qc = useQueryClient();
-  return () => {
-    for (const key of INVALIDATE_KEYS) qc.invalidateQueries({ queryKey: [...key] });
-  };
-}
+export {useInvalidateMoney};
 
 /** Phiếu do FLOW HỆ THỐNG sở hữu (vd Hoàn tiền hoá đơn): RPC thủ công từ chối
  * "owned by system flow" — phải quyết định qua dispatcher §8. */
@@ -139,20 +98,20 @@ export function useApproveIncomeExpenseV2(options:{scope?:'target'; deferFeedbac
           p_idempotency_key: progress.requestKey,
         });
         if (owned.error) throw owned.error;
-        const receipt=confirmV2Receipt(owned.data,args.voucherId,'approve');
+        const receipt=confirmApproveReceipt(owned.data,args.voucherId);
         progress.completed.push({id:args.voucherId,label:'Đã duyệt phiếu'});
         return receipt;
       }
       if (error) throw error;
-      const receipt=confirmV2Receipt(data,args.voucherId,'approve');
+      const receipt=confirmApproveReceipt(data,args.voucherId);
       progress.completed.push({id:args.voucherId,label:'Đã xác nhận duyệt phiếu'});
       return receipt;
-      },v2Reconcile(args.voucherId,payload,'duyệt phiếu',{reached:row=>row.approval_status==='APPROVED',ready:row=>row.approval_status==='UNAPPROVED'}),args.organizationId??selectedOrganizationId??undefined,v2Meta(payload));
+      },doiChieuPhieu<unknown>({voucherId:args.voucherId,payload,viec:'duyệt phiếu',daXong:row=>row.approval_status==='APPROVED',conLamDuoc:row=>row.approval_status==='UNAPPROVED',nhan:v2StateLabel}),args.organizationId??selectedOrganizationId??undefined,dauNoiDung(payload));
     },
     onSuccess: (data) => {
       if (options.deferFeedback) return;
       invalidate();
-      const feedback = voucherLifecycleFeedback(data, "approve");
+      const feedback = voucherLifecycleFeedback(data);
       toast[feedback.kind](feedback.message);
     },
     onError: (e: Error) => {
@@ -165,105 +124,22 @@ export function useApproveIncomeExpenseV2(options:{scope?:'target'; deferFeedbac
   });
 }
 
-/** Thu/Chi phiếu ĐÃ duyệt (CUSTODIAN, không cần quyền duyệt). */
-export function usePostApprovedIncomeExpenseV2() {
-  const invalidate = useInvalidateMoney();
-  const {selectedOrganizationId}=useOrganization();
-  const workflow=useRef(persistentFinancialWorkflow('voucher-v2-post'));
-  return useMutation({
-    mutationFn: async (input: FinancePostingInput) => {
-      requireSubjectId(input.subjectId);
-      const {organizationId,...postingInput}=input;
-      // Mã yêu cầu của hộp thoại bị thay bằng mã của dấu nên không thuộc nội dung so sánh.
-      const payload=payloadFingerprint({...postingInput,idempotencyKey:undefined});
-      return workflow.current.run(input.subjectId,'ghi nhận thu/chi',async progress=>{
-      const { data, error } = await rpc("post_approved_income_expense_v2", { input:{...postingInput,idempotencyKey:progress.requestKey} });
-      if (error) throw error;
-      const receipt=confirmV2Receipt(data,input.subjectId,'post');
-      progress.completed.push({id:input.subjectId,label:'Đã xác nhận ghi nhận thu/chi'});
-      return receipt;
-      },v2Reconcile(input.subjectId,payload,'ghi nhận thu/chi',{reached:row=>row.posting_status==='POSTED',ready:row=>row.approval_status==='APPROVED'&&(row.posting_status==='UNPOSTED'||row.posting_status==='REVERSED')}),selectedOrganizationId??undefined,v2Meta(payload));
-    },
-    onSuccess: (data) => {
-      invalidate();
-      const feedback = voucherLifecycleFeedback(data, "post");
-      toast[feedback.kind](feedback.message);
-    },
-    onError: (e: unknown) => { if (voucherOutcomeUnknown(e)) invalidate(); toast.error(ledgerAwareWorkflowError(e,'ghi nhận thu/chi')); },
-  });
-}
+// ── Hook tên cũ của cửa Chi và cửa Hoàn tác ─────────────────────────────────────────────────────────────────────────
+// Ruột là một (src/hooks/thu-chi: `thu_chi_chi_v1`, `thu_chi_hoan_tac_v1`); ở đây chỉ đổi hình dạng đầu vào của nơi gọi cũ,
+// hết nơi gọi thì xoá. Hai hook Chi còn phục vụ cả phiếu THU chờ thu nên câu báo giữ chữ «thu/chi».
+const CHI_TU_HOP_CU = {
+  doc: ({ subjectId, cashbookId, postedOn, evidenceIds, expectedApprovalVersion, expectedPostingVersion, organizationId }: FinancePostingInput) =>
+    ({ voucherId: subjectId, cashbookId, postedOn, evidenceIds, expectedApprovalVersion, expectedPostingVersion, organizationId }),
+  viec: 'ghi nhận thu/chi',
+  xong: 'Đã ghi nhận thu/chi vào sổ quỹ.',
+};
+export const usePostApprovedIncomeExpenseV2 = () => useCuaChi<FinancePostingInput>(CHI_TU_HOP_CU);
+export const useApproveAndPostIncomeExpenseV2 = (options?: TuyChonThuChi) => useCuaChi<FinancePostingInput>(CHI_TU_HOP_CU, options);
 
-/** Duyệt và Thu/Chi atomic (actor vừa approver vừa CUSTODIAN). */
-export function useApproveAndPostIncomeExpenseV2(options:{scope?:'target'; deferFeedback?:boolean}={}) {
-  const invalidate = useInvalidateMoney();
-  const {selectedOrganizationId}=useOrganization();
-  const workflow=useRef(persistentFinancialWorkflow('voucher-v2-approve-post',options));
-  return useMutation({
-    mutationFn: async (input: FinancePostingInput) => {
-      requireSubjectId(input.subjectId);
-      const {organizationId,...postingInput}=input;
-      if(options.scope==='target'&&!organizationId)throw new FinancialWorkflowError('Chưa xác định được tổ chức của phiếu. Tải lại yêu cầu trước khi tiếp tục.','failure',[]);
-      // Mã yêu cầu của hộp thoại bị thay bằng mã của dấu nên không thuộc nội dung so sánh.
-      const payload=payloadFingerprint({...postingInput,idempotencyKey:undefined});
-      return workflow.current.run(input.subjectId,'duyệt và ghi nhận thu/chi',async progress=>{
-      const { data, error } = await rpc("approve_and_post_income_expense_v2", { input:{...postingInput,idempotencyKey:progress.requestKey} });
-      if (error) throw error;
-      const receipt=confirmV2Receipt(data,input.subjectId,'approvePost');
-      progress.completed.push({id:input.subjectId,label:'Đã xác nhận duyệt và ghi nhận thu/chi'});
-      return receipt;
-      },v2Reconcile(input.subjectId,payload,'duyệt và ghi nhận thu/chi',{reached:row=>row.approval_status==='APPROVED'&&row.posting_status==='POSTED',ready:row=>row.approval_status==='UNAPPROVED'&&row.posting_status==='UNPOSTED'}),organizationId??selectedOrganizationId??undefined,v2Meta(payload));
-    },
-    onSuccess: (data) => {
-      if (!options.deferFeedback) {
-        invalidate();
-        const feedback = voucherLifecycleFeedback(data, "approvePost");
-        toast[feedback.kind](feedback.message);
-      }
-    },
-    onError: (e: unknown) => { if (!options.deferFeedback) { if (voucherOutcomeUnknown(e)) invalidate(); toast.error(ledgerAwareWorkflowError(e,'duyệt và ghi nhận thu/chi')); } },
-  });
-}
-
-/** Hoàn tác phiếu ĐÃ GHI SỔ (mô hình 2 nút): tiền trả về sổ bằng bút toán đối
- *  dấu, phiếu về "Đã hoàn tác" — nằm chờ Chi lại hoặc Huỷ. CUSTODIAN đúng sổ. */
-export function useReversePostingV2() {
-  const invalidate = useInvalidateMoney();
-  const {selectedOrganizationId}=useOrganization();
-  const workflow=useRef(persistentFinancialWorkflow('voucher-v2-reverse'));
-  return useMutation({
-    mutationFn: async (args: {
-      voucherId: string;
-      cashbookId: string;
-      reason?: string | null;
-      isCommission?: boolean;
-    }) => {
-      requireSubjectId(args.voucherId);
-      if (args.isCommission && !isCommissionReasonValid(args.reason)) throw new Error(COMMISSION_REASON_MESSAGE);
-      // Ngày ghi hoàn tác là hôm nay và nằm trong phần máy chủ băm: lần bấm sau qua ngày là nội dung khác.
-      const sent={voucherId:args.voucherId,cashbookId:args.cashbookId,postedOn:todayISO(),reason:args.reason?.trim() || "Hoàn tác thủ công"};
-      const payload=payloadFingerprint(sent);
-      return workflow.current.run(args.voucherId,'hoàn tác thu/chi',async progress=>{
-      const { data, error } = await rpc("reverse_posted_income_expense_v2", {
-        p_voucher: sent.voucherId,
-        p_cashbook: sent.cashbookId,
-        p_posted_on: sent.postedOn,
-        p_reason: sent.reason,
-        p_idempotency_key: progress.requestKey,
-      });
-      if (error) throw error;
-      const receipt=confirmV2Receipt(data,args.voucherId,'reverse');
-      progress.completed.push({id:args.voucherId,label:'Đã xác nhận hoàn tác thu/chi'});
-      return receipt;
-      },v2Reconcile(args.voucherId,payload,'hoàn tác thu/chi',{reached:row=>row.posting_status==='REVERSED',ready:row=>row.approval_status==='APPROVED'&&row.posting_status==='POSTED'}),selectedOrganizationId??undefined,v2Meta(payload));
-    },
-    onSuccess: (data) => {
-      invalidate();
-      const feedback = voucherLifecycleFeedback(data, "reverse");
-      toast[feedback.kind](feedback.message);
-    },
-    onError: (e: unknown) => { if (voucherOutcomeUnknown(e)) invalidate(); toast.error(workflowErrorMessage(e,'hoàn tác thu/chi')); },
-  });
-}
+export const useReversePostingV2 = () => useCuaHoanTac((args: { voucherId: string; cashbookId: string; reason?: string | null; isCommission?: boolean }) => {
+  if (args.isCommission && !isCommissionReasonValid(args.reason)) throw new Error(COMMISSION_REASON_MESSAGE);
+  return { voucherId: args.voucherId, reason: args.reason?.trim() || 'Hoàn tác thủ công' };
+});
 
 /**
  * Upload chứng từ theo flow §6.3: intent (server cấp path) → upload storage →

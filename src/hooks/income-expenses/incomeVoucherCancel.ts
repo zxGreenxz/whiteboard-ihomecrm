@@ -1,25 +1,12 @@
-import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
-import {FinancialWorkflowError,workflowErrorMessage} from '@/lib/financialWorkflow';
 import {financialReadRows} from '@/lib/financialReadValidation';
-import { voucherFailureMessage } from "@/lib/voucherFeedback";
-// ĐỢT A — Huỷ PHIẾU THU: một cửa duy nhất, huỷ ở đâu cũng được.
-//
-// Trước đợt này, huỷ một phiếu thu ở trang Thu chi phải đi qua thang 6 bậc của
-// useCancelIncomeExpense (forfeit → flex → reverse → canonical → decide_owned →
-// compat). Phiếu thu do luồng hệ thống sinh ra bị từ chối ở MỌI bậc và người
-// dùng nhận nguyên văn tiếng Anh của Postgres
-// ("owned by system flow INVOICE_COLLECTION_V5").
-//
-// Nay server có `cancel_income_voucher_v1` tự rẽ nhánh (đợt thu hoá đơn V5 /
-// cặp bỏ cọc / phiếu thường) và tự liên kết hoá đơn để mở lại nợ. Client chỉ
-// còn gọi MỘT lần. Thang cũ giữ nguyên cho phiếu CHI — hai đường tách hẳn
-// nhau theo yêu cầu của chủ.
+// Điều kiện huỷ của PHIẾU THU (can_cancel_income_voucher_v1): huỷ được không, huỷ cả đợt thu hay cả cặp bỏ cọc, vướng gì.
+// Việc huỷ đi cửa chung `thu_chi_huy_v1` như phiếu chi (src/hooks/thu-chi/useThuChiHuy, 25/12/2026); máy chủ tự mở lại
+// nợ hoá đơn và huỷ các phiếu đi cùng.
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { readsBetweenBatches } from "@/lib/moneyBatch";
-import { toast } from "sonner";
-import { periodBlockMessage } from "@/lib/cashbookClosing";
+import { useThuChiHuy } from "@/hooks/thu-chi/useThuChiHuy";
 
 /** Cách server sẽ huỷ phiếu — quyết định câu hỏi xác nhận ở UI. */
 export type IncomeCancelMode = "MANUAL" | "COLLECTION" | "FORFEIT_PAIR";
@@ -138,9 +125,9 @@ export interface VoucherCancelDecision {
   canCancel: boolean;
   /** Câu giải thích cho tooltip; null = không có gì phải nói. */
   reason: string | null;
-  /** true = phiếu THU → cancel_income_voucher_v1 (một cửa). */
+  /** true = phiếu THU: hộp xác nhận nói thêm việc mở lại nợ hoá đơn. */
   useIncomeDoor: boolean;
-  /** Chỉ có nghĩa khi !useIncomeDoor: đi writer linh hoạt (CAS 2 version). */
+  /** Chỉ có nghĩa khi !useIncomeDoor: gửi kèm hai phiên bản phiếu đang xem. */
   useFlexWriter: boolean;
   /** Chỉ có nghĩa khi useIncomeDoor: huỷ cả đợt thu / cả cặp bỏ cọc? */
   mode: IncomeCancelMode | null;
@@ -172,89 +159,5 @@ export const voucherCancelDecision = (args: {
   };
 };
 
-export interface CancelIncomeVoucherInput {
-  voucherId: string;
-  /** Server bắt buộc ≥ 8 ký tự để còn đối soát về sau. */
-  reason: string;
-}
-
-interface CancelIncomeVoucherResult {
-  id: string;
-  changed: boolean;
-  mode?: IncomeCancelMode;
-  cancellation_kind?: string;
-  collection_id?: string;
-}
-
-/** Danh sách cache phải làm mới sau khi tiền rời sổ quỹ. */
-const INVALIDATE_KEYS = [
-  ["income-expenses"],
-  ["income-expense-batches"],
-  ["accounts-with-balance"],
-  ["cash-flow-by-day"],
-  ["voucher-with-batch"],
-  ["ie-history"],
-  ["settlement-report"],
-  ["financial-analysis"],
-  ["income-cancel-eligibility"],
-  ["flex-cancel-eligibility"],
-  ["voucher-cancellation"],
-  ["voucher-change-log"],
-  // Huỷ phiếu thu mở lại nợ hoá đơn → mọi màn hình công nợ phải đổi theo.
-  ["invoices"],
-  ["invoice-statistics"],
-  ["payments"],
-  ["utility-payments"],
-  ["contracts"],
-] as const;
-
-export const useCancelIncomeVoucher = () => {
-  const workflow=persistentFinancialWorkflow('voucher-income-cancel',{scope:'actor',legacy:'voucher-lifecycle'});
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    // Cách A (đợt 5): cancel_income_voucher_v1 (production 25/11/2026) khoá phiếu FOR UPDATE rồi trả {changed:false} khi
-    // phiếu đã huỷ; nhánh đợt thu gửi reverse_invoice_collection_v5 một khoá cố định theo phiếu và lý do. Gửi lại luôn an
-    // toàn: dấu của lần gửi trước được gửi lại ngay, máy chủ tự trả «đã huỷ trước đó» (hoặc báo đợt thu đã hoàn tác).
-    mutationFn: async (input: CancelIncomeVoucherInput) => workflow.run(input.voucherId,'huỷ phiếu thu',async progress=>{
-      const { data, error } = await supabase.rpc(
-        "cancel_income_voucher_v1",
-        { p_voucher: input.voucherId, p_reason: input.reason },
-      );
-      if (error) {
-        const msg = error.message ?? "";
-        throw error;
-      }
-      const receipt=data as {id?:unknown;changed?:unknown;mode?:unknown}|null;
-      if(receipt?.id!==input.voucherId || typeof receipt.changed!=='boolean' || (receipt.mode!==undefined && !['MANUAL','COLLECTION','FORFEIT_PAIR'].includes(String(receipt.mode))))throw new TypeError('Chưa xác nhận được kết quả huỷ của đúng phiếu.');
-      progress.completed.push({id:input.voucherId,label:`Đã huỷ phiếu ${input.voucherId}`});
-      return data as unknown as CancelIncomeVoucherResult;
-    },async()=>({outcome:'not-written',serverDedupesRequestKey:true})),
-    onSuccess: (data) => {
-      for (const key of INVALIDATE_KEYS) {
-        queryClient.invalidateQueries({ queryKey: key as unknown as string[] });
-      }
-      if (data?.changed === false) {
-        toast.info("Phiếu đã ở trạng thái Đã huỷ từ trước. Không có thay đổi mới.");
-        return;
-      }
-      if (data?.mode === "COLLECTION") {
-        toast.success("Đã huỷ khoản thu — hoá đơn đã mở lại nợ");
-        return;
-      }
-      if (data?.mode === "FORFEIT_PAIR") {
-        toast.success("Đã huỷ cả cặp phiếu cấn cọc bỏ cọc");
-        return;
-      }
-      toast.success(
-        data?.cancellation_kind === "CANCELLED_AFTER_POSTING"
-          ? "Đã huỷ phiếu thu. Số liệu sổ quỹ đã được cập nhật."
-          : "Phiếu thu đã được HUỶ",
-      );
-    },
-    onError: (error) => {
-      console.error("Error cancelling income voucher:", error);
-      toast.error(error instanceof FinancialWorkflowError?workflowErrorMessage(error,"huỷ phiếu thu") : voucherFailureMessage(error,"huỷ phiếu thu"));
-    },
-  });
-};
+/** Tên cũ của cửa Huỷ chung, còn giữ vì còn nơi gọi. */
+export const useCancelIncomeVoucher = () => useThuChiHuy();

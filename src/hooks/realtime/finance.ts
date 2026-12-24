@@ -19,6 +19,7 @@ const detailVoucherPrefixes = [
   "invoice-vouchers", // InvoiceDetailView — phiếu của hoá đơn
   "cashbook-closing-blockers",
   "income-cancel-eligibility",
+  "thu-chi-nut", // useThuChiNut — trạng thái, nút và cảnh báo của phiếu
 ] as const;
 
 /**
@@ -233,6 +234,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "cashbook-closings",
       "cashbook-closing-blockers",
       "cashbook-balance-as-of",
+      "thu-chi-nut", // đổi người giữ sổ, chốt sổ: ai chi được đổi theo
     ]),
   },
   // cash_handovers: phiên bàn giao đổi trạng thái là hai bên phải thấy ngay.
@@ -243,6 +245,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "handover-vouchers",
       "settlement-report",
       "cashbook-closing-blockers",
+      "thu-chi-nut", // phiếu trong phiên bàn giao: huỷ phải chờ bên kia
     ]),
   },
 

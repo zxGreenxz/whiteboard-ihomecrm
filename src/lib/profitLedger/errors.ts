@@ -157,9 +157,9 @@ const CANCEL_STATE_LABEL: Readonly<Record<string, string>> = {
 };
 
 /** Câu tiếng Việt thô của máy chủ chỉ dùng khi nó là câu cho người (có dấu, không tên kỹ thuật). */
-function readableServerText(text: string): string | null {
+export function readableServerText(text: string, maxLength = 300): string | null {
   const t = text.trim();
-  if (!t || t.length > 300) return null;
+  if (!t || t.length > maxLength) return null;
   if (/idempotency|_key|_id\b|uuid|sqlstate|function|relation|column|null value|violat/i.test(t)) return null;
   if (!/[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(t)) return null;
   return t.charAt(0).toUpperCase() + t.slice(1);

@@ -2176,7 +2176,17 @@
     "src/lib/personalBox.ts",
     "src/pages/personal-box/BoxContent.tsx",
     "src/pages/personal-box/PersonalBoxPage.tsx",
-    "src/pages/public/SharedItemPage.tsx"
+    "src/pages/public/SharedItemPage.tsx",
+    "src/lib/thuChi/hopDong.ts",
+    "src/lib/thuChi/cuaMayChu.ts",
+    "src/hooks/thu-chi/lamMoi.ts",
+    "src/hooks/thu-chi/doiChieu.ts",
+    "src/hooks/thu-chi/useThuChiNut.ts",
+    "src/hooks/thu-chi/useThuChiChi.ts",
+    "src/hooks/thu-chi/useThuChiChiNhieu.ts",
+    "src/hooks/thu-chi/useThuChiHoanTac.ts",
+    "src/hooks/thu-chi/useThuChiHuy.ts",
+    "src/hooks/thu-chi/useThuChiTraLuong.ts"
   ],
   "$comment3": "LÔ 100 — nở 1025 → 1145 file sau khi gỡ ba chỗ chặn cuối: khối \"Ghi chú\" ở Room/BuildingDetailPage đọc cột notes không tồn tại (ánh xạ sang description), fixture useOccupancyDashboard khoá payload ở null (đổi sang undefined), và OrganizationContext tự hết khi sinh lại types.ts. CÒN LẠI ngoài đảo: chỉ 40 file thuộc bao đóng-ngược của HAI file openclaw-zalo — cấm đụng theo yêu cầu user, nên đó là trần thật của đảo lúc này."
 }

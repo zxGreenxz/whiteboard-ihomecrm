@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import {
+  chuTrangThai, docDanhSachNut, docKetQuaChi, docKetQuaChiNhieu, docKetQuaHoanTac, docKetQuaHuy, docKetQuaTraLuong,
+  duLyDo, suyTrangThai, TRANG_THAI_PHIEU, type DongPhieu, type TrangThaiPhieu,
+} from '../hopDong';
+
+describe('chữ trạng thái', () => {
+  it('mỗi trạng thái đúng một chữ, phiếu chi không còn chữ «duyệt»', () => {
+    expect(TRANG_THAI_PHIEU.map(state => [state, chuTrangThai(state)])).toEqual([
+      ['CHUA_CHI', 'Chưa chi'], ['DA_CHI', 'Đã chi'], ['CHO_THU', 'Chờ thu'], ['DA_THU', 'Đã thu'], ['DA_HUY', 'Đã huỷ'], ['GHI_NHAN', 'Ghi nhận nội bộ'],
+    ]);
+  });
+});
+
+describe('suyTrangThai', () => {
+  const chi = { type: 'EXPENSE', posting_mode: 'CASHBOOK' }, thu = { type: 'INCOME', posting_mode: 'CASHBOOK' };
+  const ca: [string, DongPhieu, TrangThaiPhieu][] = [
+    ['phiếu chi mới', { ...chi, approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED' }, 'CHUA_CHI'],
+    ['phiếu cũ đã duyệt, chưa vào sổ', { ...chi, approval_status: 'APPROVED', posting_status: 'UNPOSTED' }, 'CHUA_CHI'],
+    ['phiếu cũ đã duyệt rồi hoàn tác', { ...chi, approval_status: 'APPROVED', posting_status: 'REVERSED' }, 'CHUA_CHI'],
+    ['phiếu chi đã vào sổ', { ...chi, approval_status: 'APPROVED', posting_status: 'POSTED' }, 'DA_CHI'],
+    ['phiếu chi huỷ sau khi hoàn tác', { ...chi, approval_status: 'CANCELLED', posting_status: 'REVERSED' }, 'DA_HUY'],
+    ['phiếu thu chưa vào sổ', { ...thu, approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED' }, 'CHO_THU'],
+    ['phiếu thu đã duyệt, chưa vào sổ', { ...thu, approval_status: 'APPROVED', posting_status: 'UNPOSTED' }, 'CHO_THU'],
+    ['phiếu thu đã vào sổ', { ...thu, approval_status: 'APPROVED', posting_status: 'POSTED' }, 'DA_THU'],
+    ['phiếu thu đã huỷ', { ...thu, approval_status: 'CANCELLED', posting_status: 'UNPOSTED' }, 'DA_HUY'],
+    ['phiếu không động sổ quỹ', { type: 'EXPENSE', posting_mode: 'NON_CASH', approval_status: 'APPROVED', posting_status: 'NOT_APPLICABLE' }, 'GHI_NHAN'],
+    ['phiếu chi ở sổ ảo', { ...chi, approval_status: 'APPROVED', posting_status: 'POSTED', account_is_virtual: true }, 'GHI_NHAN'],
+    ['phiếu không động sổ quỹ đã huỷ', { type: 'EXPENSE', posting_mode: 'NON_CASH', approval_status: 'CANCELLED', posting_status: 'NOT_APPLICABLE' }, 'DA_HUY'],
+    ['dòng đọc thiếu cột không bị coi là đã chi', { type: 'EXPENSE' }, 'CHUA_CHI'],
+  ];
+  it.each(ca)('%s', (_ten, row, state) => { expect(suyTrangThai(row)).toBe(state); });
+});
+
+it('duLyDo: từ 8 ký tự, không tính khoảng trắng hai đầu', () => {
+  expect([null, undefined, '', '   ', 'Sai sổ', '  Sai sổ  '].map(duLyDo)).toEqual(Array(6).fill(false));
+  expect(duLyDo('Chi nhầm')).toBe(true);
+});
+
+describe('phép đọc kết quả: đúng phiếu, đúng trạng thái mới là xong', () => {
+  const chi = { voucherId: 'v1', postingId: 'p1', approvalStatus: 'APPROVED', postingStatus: 'POSTED', approvalVersion: 2, postingVersion: '3' };
+  it('chi: đọc đủ ô; số phiên bản dạng chuỗi vẫn thành số; thiếu mã bút toán không làm hỏng', () => {
+    expect(docKetQuaChi(chi, 'v1')).toEqual({ ...chi, postingVersion: 3 });
+    expect(docKetQuaChi({ voucherId: 'v1', approvalStatus: 'APPROVED', postingStatus: 'POSTED' }, 'v1')).toMatchObject({ postingId: null, approvalVersion: null, postingVersion: null });
+  });
+  it.each([null, [], 'ok', {}, { ...chi, voucherId: 'v2' }, { ...chi, postingStatus: 'UNPOSTED' }, { ...chi, approvalStatus: undefined }])('chi: %j không phải kết quả', value => {
+    expect(() => docKetQuaChi(value, 'v1')).toThrow(TypeError);
+  });
+  it('chi nhiều: danh sách trả về phải đúng bằng danh sách đã gửi, thứ tự nào cũng được', () => {
+    expect(docKetQuaChiNhieu({ count: 2, total: '300000', results: [{ voucherId: 'v2', postingId: 'p2' }, { voucherId: 'v1' }] }, ['v1', 'v2']))
+      .toEqual({ count: 2, total: 300_000, results: [{ voucherId: 'v2', postingId: 'p2' }, { voucherId: 'v1', postingId: null }] });
+    for (const results of [undefined, [], [{ voucherId: 'v1' }], [{ voucherId: 'v1' }, { voucherId: 'v1' }], [{ voucherId: 'v1' }, { voucherId: 'v3' }], [{ voucherId: 'v1' }, { voucherId: 'v2' }, { voucherId: 'v3' }]]) {
+      expect(() => docKetQuaChiNhieu({ count: 2, total: 1, results }, ['v1', 'v2'])).toThrow(TypeError);
+    }
+  });
+  it('hoàn tác: nhận cả UNPOSTED lẫn REVERSED, không nhận phiếu còn trong sổ', () => {
+    expect(docKetQuaHoanTac({ voucherId: 'v1', postingStatus: 'UNPOSTED', approvalStatus: 'UNAPPROVED' }, 'v1')).toMatchObject({ postingStatus: 'UNPOSTED', approvalStatus: 'UNAPPROVED' });
+    expect(docKetQuaHoanTac({ voucherId: 'v1', postingStatus: 'REVERSED' }, 'v1').postingStatus).toBe('REVERSED');
+    for (const value of [null, { voucherId: 'v1', postingStatus: 'POSTED' }, { voucherId: 'v2', postingStatus: 'UNPOSTED' }]) expect(() => docKetQuaHoanTac(value, 'v1')).toThrow(TypeError);
+  });
+  it('huỷ: giữ nguyên câu tác động, phiếu huỷ theo; phiên bàn giao là đang chờ', () => {
+    expect(docKetQuaHuy({ voucherId: 'v1', changed: true, pending: false, mode: 'LUONG', effects: ['Bảng lương về chưa trả', '', 5], alsoCancelled: [{ voucherId: 'v2', code: 'PT01' }, {}] }, 'v1'))
+      .toEqual({ voucherId: 'v1', changed: true, pending: false, mode: 'LUONG', effects: ['Bảng lương về chưa trả'], alsoCancelled: [{ voucherId: 'v2', code: 'PT01' }] });
+    expect(docKetQuaHuy({ voucherId: 'v1', changed: true, mode: 'BAN_GIAO' }, 'v1').pending).toBe(true);
+    expect(docKetQuaHuy({ voucherId: 'v1', changed: true, mode: 'LOAI_MOI' }, 'v1').mode).toBeNull();
+    for (const value of [null, {}, { voucherId: 'v1' }, { voucherId: 'v2', changed: true }]) expect(() => docKetQuaHuy(value, 'v1')).toThrow(TypeError);
+  });
+  it('trả lương: có mã phiếu lương mới là xong', () => {
+    expect(docKetQuaTraLuong({ voucherId: 'v1', postingId: 'p1', rentOffset: 0 })).toEqual({ voucherId: 'v1', postingId: 'p1', rentOffset: 0 });
+    for (const value of [null, {}, { voucherId: '' }]) expect(() => docKetQuaTraLuong(value)).toThrow(TypeError);
+  });
+});
+
+describe('docDanhSachNut', () => {
+  const nut = {
+    voucherId: 'v1', state: 'CHUA_CHI', pay: { allowed: true, reason: null, lockedCashbookId: null, hasImage: true }, undo: { allowed: false, reason: 'Phiếu chưa chi.' },
+    cancel: { allowed: true, reason: null, mode: 'THUONG', effects: ['Hoá đơn nợ lại'] }, warnings: [{ code: 'VUOT_TRAN', text: 'Vượt mức của người lập', at: '2026-12-25T01:00:00Z' }],
+  };
+  it('tra theo mã phiếu; mảng rỗng là không phiếu nào nhìn thấy được', () => {
+    expect(docDanhSachNut([nut])).toEqual({ v1: nut });
+    expect(docDanhSachNut([])).toEqual({});
+  });
+  it('thiếu phần phụ vẫn đọc được: không cảnh báo, không câu lý do', () => {
+    expect(docDanhSachNut([{ voucherId: 'v1', state: 'DA_CHI', pay: { allowed: false }, undo: { allowed: true }, cancel: { allowed: false } }]).v1)
+      .toEqual({ voucherId: 'v1', state: 'DA_CHI', pay: { allowed: false, reason: null, lockedCashbookId: null, hasImage: false }, undo: { allowed: true, reason: null }, cancel: { allowed: false, reason: null, mode: null, effects: [] }, warnings: [] });
+  });
+  it.each([null, {}, [{}], [{ ...nut, state: 'KHAC' }], [{ ...nut, pay: {} }], [{ ...nut, voucherId: null }]])('%j là kết quả hỏng, không đoán nút', value => {
+    expect(() => docDanhSachNut(value)).toThrow(TypeError);
+  });
+});

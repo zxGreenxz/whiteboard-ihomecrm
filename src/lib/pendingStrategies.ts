@@ -77,18 +77,12 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   // Đợt 5: chuyển trạng thái phiếu, hoá đơn, bàn giao, chốt sổ. Ba dấu chung (`voucher-lifecycle`, `handover-lifecycle`,
   // `closing-request-lifecycle`) được tách theo thao tác; dòng của dấu chung giữ `van`: không ai ghi dấu mới ở đó, dấu
   // cũ không cho biết thuộc thao tác nào nên chặn đúng bản ghi đó qua hộp cảnh báo (`legacy` của nơi gọi mới).
-  'voucher-lifecycle': tienCu('duyệt, huỷ hoặc khôi phục phiếu thu chi'), // dấu chung bản trước của 7 thao tác phiếu; chỉ còn đọc
+  'voucher-lifecycle': tienCu('duyệt, huỷ hoặc khôi phục phiếu thu chi'), // dấu chung bản trước của mọi thao tác phiếu; chỉ còn đọc
   'voucher-approve': tien('A', 'duyệt phiếu'), // approve_pending_income_expense_checked_v1 khoá phiếu rồi trả `already`
   'voucher-unapprove': tien('C', 'bỏ duyệt phiếu'), // unapprove_voucher không xét trạng thái hiện tại: so trạng thái trước khi bấm, chờ 2 phút
-  'voucher-cancel': tien('C', 'huỷ phiếu'), // thang huỷ cũ nhiều bước: đã hoàn tác mà chưa huỷ thì chỉ chạy bước huỷ
   'voucher-restore': tien('C', 'khôi phục phiếu'), // restore_income_expense không khoá dòng: chỉ gửi lại sau 2 phút
   'voucher-verify': tien('A', 'cập nhật trạng thái đã kiểm'), // đợt 10c: verify_income_expense_v1(p_verified) khoá phiếu rồi so, đúng giá trị ⇒ {changed:false}; dấu bản trước (bật/tắt) vẫn đọc trạng thái, chờ 2 phút
-  'voucher-flex-cancel': tien('A', 'huỷ phiếu'), // cancel_income_expense_flex_v1 khoá phiếu rồi trả {changed:false}
-  'voucher-income-cancel': tien('A', 'huỷ phiếu thu'), // cancel_income_voucher_v1 khoá phiếu rồi trả {changed:false}
   'voucher-v2-approve': tien('B', 'duyệt phiếu'), // khoá phiếu rồi tra mã yêu cầu (finance_v2_begin_canonical_op); nội dung đổi ⇒ đọc trạng thái
-  'voucher-v2-post': tien('B', 'ghi sổ phiếu'),
-  'voucher-v2-approve-post': tien('B', 'duyệt và ghi sổ phiếu'),
-  'voucher-v2-reverse': tien('B', 'hoàn tác ghi sổ phiếu'), // ngày ghi là hôm nay: qua ngày là nội dung khác ⇒ đọc trạng thái
   'handover-lifecycle': tienCu('xác nhận hoặc huỷ phiên bàn giao tiền'), // dấu chung bản trước của 4 thao tác bàn giao; chỉ còn đọc
   'handover-confirm': tien('C', 'xác nhận nhận bàn giao'), // bốn hàm bàn giao khoá phiên FOR UPDATE rồi mới xét trạng thái
   'handover-cancel-request': tien('C', 'xin huỷ phiên bàn giao'),
@@ -200,6 +194,16 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'profit-ledger-marker': tien('B', 'đặt mốc sổ lợi nhuận'), // profit_ledger_set_marker_v1 99bf06d8 → app_private.profit_ledger_tao_set_marker_v1 6f68c04a
   'profit-ledger-salary-resolve': tien('B', 'xử lý lương trong sổ lợi nhuận'), // profit_ledger_salary_resolve_v1 0d835486: khoá công ty, tra FOR UPDATE, khoá chính chặn cuối
   'shared-fund': tien('B', 'ghi quỹ chung'), // quỹ chung: shared_fund_record_source_v1 / _distribute_v1 → shared_fund_write_v1 ead505a2, opening_advance 4df84bf1 (đối chiếu shared_fund_state_v1 theo người + mã); quỹ góp theo nhà: house_pool_activate_v1 966004d1 / _return_v1 4b1b8a74 (đợt 11: chưa thấy biên nhận ⇒ gửi lại ngay cùng mã)
+
+  // Một đường thu chi (25/12/2026): mỗi thao tác tiền trên phiếu một cửa máy chủ, mọi màn dùng chung hook ở src/hooks/thu-chi.
+  // Cả năm cửa khoá phiếu (trả lương: khoá công ty) TRƯỚC rồi mới tra mã yêu cầu, nên gửi lại cùng mã ngay cũng không ghi hai
+  // lần; nội dung đổi ⇒ đọc trạng thái phiếu. Dấu của các cửa cũ đã gỡ (huỷ ba đường, chi hai đường, hoàn tác) không còn
+  // được đọc: cửa mới tự xét trạng thái phiếu dưới khoá, phiếu đã chi hay đã huỷ thì không ghi thêm.
+  'thu-chi-chi': tien('B', 'chi phiếu'),
+  'thu-chi-chi-nhieu': tien('B', 'chi nhiều phiếu'), // khoá nghiệp vụ = tập mã phiếu; cùng thành hoặc cùng không
+  'thu-chi-hoan-tac': tien('B', 'hoàn tác phiếu'),
+  'thu-chi-huy': tien('B', 'huỷ phiếu'), // đã huỷ ⇒ coi là xong, không gửi
+  'thu-chi-tra-luong': tien('B', 'trả lương'), // máy chủ không chặn phiếu lương thứ hai trong kỳ ⇒ luôn gửi lại cùng mã, không cho đổi nội dung
 
   // Đã đúng theo plan (không phải tiền): không đợt nào sửa nơi gọi; vẫn khai `van` cho tới khi được xác nhận lại
   'residence-dossier-upload': khac('van', 'tải ảnh hồ sơ tạm trú'),

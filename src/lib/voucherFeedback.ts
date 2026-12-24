@@ -100,14 +100,11 @@ export function approvalDecisionFeedback(value: unknown, decision: 'APPROVE' | '
   return {kind:'warning',message:'Chưa xác nhận được trạng thái cuối của yêu cầu. Hãy tải lại danh sách trước khi thao tác tiếp.'};
 }
 
-export function voucherLifecycleFeedback(value: unknown, action: 'approve' | 'post' | 'approvePost' | 'reverse'): VoucherFeedback {
+/** Câu báo sau khi duyệt một phiếu. Chi, hoàn tác và huỷ báo ở hook của từng cửa (src/hooks/thu-chi). */
+export function voucherLifecycleFeedback(value: unknown): VoucherFeedback {
   const data = record(value);
-  const approval = data.approvalStatus ?? data.approval_status;
-  const posting = data.postingStatus ?? data.posting_status;
-  if (action === 'approve' && (approval === 'APPROVED' || data.approved === true)) return data.already === true
+  if ((data.approvalStatus ?? data.approval_status) === 'APPROVED' || data.approved === true) return data.already === true
     ? {kind:'info',message:'Phiếu đã được duyệt trước đó. Không tạo thêm lần duyệt.'}
     : {kind:'success',message:'Đã duyệt phiếu. Chưa ghi nhận thu/chi vào sổ quỹ.'};
-  if ((action === 'post' || action === 'approvePost') && posting === 'POSTED') return {kind:'success',message:action === 'approvePost' ? 'Đã duyệt phiếu và ghi nhận thu/chi vào sổ quỹ.' : 'Đã ghi nhận thu/chi vào sổ quỹ.'};
-  if (action === 'reverse' && posting === 'REVERSED') return {kind:'success',message:'Đã hoàn tác lần thu/chi. Số liệu sổ quỹ đã được cập nhật; phiếu chưa bị huỷ.'};
   return {kind:'warning',message:'Chưa xác nhận được trạng thái cuối của phiếu. Hãy tải lại danh sách trước khi thao tác tiếp.'};
 }

@@ -1,21 +1,13 @@
-import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
-import {FinancialWorkflowError,workflowErrorMessage} from '@/lib/financialWorkflow';
 import {z} from 'zod';
 import {financialReadRows} from '@/lib/financialReadValidation';
-import { voucherFailureMessage } from "@/lib/voucherFeedback";
-// Đợt 4 — huỷ phiếu MỘT NHÁT ở chế độ linh hoạt.
-//
-// Hiệu ứng sổ cái giống hệt đường hai bước cũ (Hoàn tác rồi Huỷ) nhưng gộp vào
-// một transaction, bắt buộc có lý do, và KHÔNG sinh phiếu đối ứng — đúng yêu
-// cầu "hủy trực tiếp như cũ, trừ thẳng khỏi sổ quỹ, đổi lại ghi rõ mốc thời
-// gian tạo/duyệt/huỷ và lý do".
+// Điều kiện huỷ của phiếu CHI (can_flex_cancel_v1), mốc huỷ và nhật ký thay đổi của một phiếu. Việc huỷ đi cửa chung
+// `thu_chi_huy_v1` (src/hooks/thu-chi/useThuChiHuy, 25/12/2026).
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { readsBetweenBatches } from "@/lib/moneyBatch";
-import { toast } from "sonner";
-import { periodBlockMessage } from "@/lib/cashbookClosing";
 import { batBuoc } from "@/lib/queryGuard";
+import { useThuChiHuy } from "@/hooks/thu-chi/useThuChiHuy";
 
 // Đo trên prod 30/07/2026 (pg_get_functiondef public.can_flex_cancel_v1): reader
 // trả đúng 11 mã dưới đây. Thứ tự kiểm của server cũng là thứ tự ưu tiên:
@@ -59,10 +51,8 @@ export const FLEX_CANCEL_BLOCK_TEXT: Record<FlexCancelBlockCode, string> = {
   UNKNOWN: "Không huỷ nhanh được",
 };
 
-// Hai mã này KHÔNG phải "cấm huỷ", chỉ là "đường huỷ nhanh không áp dụng":
-// statusMutations.useCancelIncomeExpense bắt đúng hai chuỗi [STRICT_MODE] /
-// [NOT_MANUAL] rồi rơi xuống thang tương thích cũ. Giữ nút bật để không cắt
-// mất đường đi còn sống — mờ nút ở đây là chặn oan.
+// Hai mã này KHÔNG phải "cấm huỷ", chỉ là phép hỏi cũ không trả lời được cho phiếu loại đó: cửa Huỷ chung nhận mọi nguồn
+// phiếu và tự quyết. Giữ nút bật — mờ nút ở đây là chặn oan.
 export const FLEX_CANCEL_FALLBACK_CODES: ReadonlySet<FlexCancelBlockCode> =
   new Set<FlexCancelBlockCode>(["STRICT_MODE", "NOT_MANUAL"]);
 
@@ -73,7 +63,7 @@ export const flexCancelBlockText = (
 export interface FlexCancelGate {
   /** Nút Huỷ có bấm được không. */
   canCancel: boolean;
-  /** true = đi cancel_income_expense_flex_v1 (CAS hai version); false = thang cũ. */
+  /** true = gửi kèm hai phiên bản phiếu đang xem, để máy chủ từ chối khi người khác vừa đổi phiếu. */
   useFlexWriter: boolean;
   /** Câu giải thích cho tooltip / hộp thoại; null = không có gì phải nói. */
   reason: string | null;
@@ -93,15 +83,8 @@ export const flexCancelGate = (
   if (row.eligible) return { canCancel: true, useFlexWriter: true, reason: null };
 
   const code = row.reason_code ?? "UNKNOWN";
-  const text = flexCancelBlockText(code);
-  if (FLEX_CANCEL_FALLBACK_CODES.has(code)) {
-    return {
-      canCancel: true,
-      useFlexWriter: false,
-      reason: `${text} — hệ thống sẽ thử đường huỷ cũ`,
-    };
-  }
-  return { canCancel: false, useFlexWriter: false, reason: text };
+  if (FLEX_CANCEL_FALLBACK_CODES.has(code)) return { canCancel: true, useFlexWriter: false, reason: null };
+  return { canCancel: false, useFlexWriter: false, reason: flexCancelBlockText(code) };
 };
 
 /** Hỏi server phiếu nào huỷ nhanh được, để không bày nút rồi mới báo lỗi. */
@@ -124,87 +107,8 @@ export const useFlexCancelEligibility = (ids: string[]) =>
     },
   });
 
-export interface FlexCancelInput {
-  voucherId: string;
-  reason: string;
-  expectedApprovalVersion?: number | null;
-  expectedPostingVersion?: number | null;
-}
-
-export const useCancelVoucherFlex = () => {
-  const workflow=persistentFinancialWorkflow('voucher-flex-cancel',{scope:'actor',legacy:'voucher-lifecycle'});
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    // Cách A (đợt 5): cancel_income_expense_flex_v1 → commission_reason_cancel_flex_before_v1 (production 25/11/2026)
-    // khoá phiếu FOR UPDATE rồi trả {changed:false} khi phiếu đã huỷ; đảo bút toán và huỷ trong cùng một giao dịch. Dấu
-    // của lần gửi trước luôn được gửi lại ngay, máy chủ tự trả «đã huỷ trước đó».
-    mutationFn: async (input: FlexCancelInput) => workflow.run(input.voucherId,'huỷ phiếu',async progress=>{
-      const { data, error } = await supabase.rpc(
-        "cancel_income_expense_flex_v1",
-        {
-          p_voucher: input.voucherId,
-          p_reason: input.reason,
-          // Hai tham số CAS khai `DEFAULT NULL::bigint` ở server, nên không
-          // truyền khoá cho ra đúng NULL như cũ (= "không kiểm version").
-          p_expected_approval_version: input.expectedApprovalVersion ?? undefined,
-          p_expected_posting_version: input.expectedPostingVersion ?? undefined,
-        },
-      );
-      if (error) {
-        const msg = error.message ?? "";
-        if (msg.includes("[STRICT_MODE]")) {
-          // Cờ chế độ phía client đã cũ — kéo lại rồi mới báo.
-          queryClient.invalidateQueries({ queryKey: ["finance-v2-routes"] });
-        }
-        // CAS chặn: người khác vừa đụng phiếu. Kéo lại danh sách để lần bấm sau
-        // cầm đúng version, nếu không người dùng bấm mãi vẫn bị chặn. Server trả
-        // PT409 (HTTP 409) từ 20261116015253; 40001 là mã cũ (PostgREST tự chạy lại tới 504).
-        if (error.code === "PT409" || error.code === "40001") {
-          queryClient.invalidateQueries({ queryKey: ["income-expenses"] });
-          queryClient.invalidateQueries({ queryKey: ["flex-cancel-eligibility"] });
-        }
-
-        throw error;
-      }
-      const receipt=data as {id?:unknown;changed?:unknown;mode?:unknown}|null;
-      if(receipt?.id!==input.voucherId || typeof receipt.changed!=='boolean' || (receipt.mode!==undefined && !['MANUAL','COLLECTION','FORFEIT_PAIR'].includes(String(receipt.mode))))throw new TypeError('Chưa xác nhận được kết quả huỷ của đúng phiếu.');
-      progress.completed.push({id:input.voucherId,label:`Đã huỷ phiếu ${input.voucherId}`});
-      return data as { id: string; changed: boolean; cancellation_kind: string };
-    },async()=>({outcome:'not-written',serverDedupesRequestKey:true})),
-    onSuccess: (data) => {
-      for (const key of [
-        ["commission-interventions"],
-        ["income-expenses"],
-        ["income-expense-batches"],
-        ["accounts-with-balance"],
-        ["cash-flow-by-day"],
-        ["voucher-with-batch"],
-        ["ie-history"],
-        ["settlement-report"],
-        ["financial-analysis"],
-        ["flex-cancel-eligibility"],
-        ["voucher-cancellation"],
-        ["voucher-change-log"],
-      ]) {
-        queryClient.invalidateQueries({ queryKey: key });
-      }
-      if (data?.changed === false) {
-        toast.info("Phiếu đã ở trạng thái Đã huỷ từ trước. Không có thay đổi mới.");
-        return;
-      }
-      toast.success(
-        data?.cancellation_kind === "CANCELLED_AFTER_POSTING"
-          ? "Đã huỷ phiếu. Số liệu sổ quỹ đã được cập nhật."
-          : "Phiếu đã được HUỶ",
-      );
-    },
-    onError: (error) => {
-      toast.error(error instanceof FinancialWorkflowError?workflowErrorMessage(error,"huỷ phiếu") : voucherFailureMessage(error,"huỷ phiếu"));
-      console.error("Error flex-cancelling voucher:", error);
-    },
-  });
-};
+/** Tên cũ của cửa Huỷ chung, còn giữ vì còn nơi gọi. */
+export const useCancelVoucherFlex = () => useThuChiHuy();
 
 export interface VoucherCancellation {
   cancelled_at: string | null;
