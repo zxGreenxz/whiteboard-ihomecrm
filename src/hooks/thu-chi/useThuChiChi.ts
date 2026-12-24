@@ -6,7 +6,7 @@ import { payloadFingerprint } from '@/lib/financialPending';
 import { persistentFinancialWorkflow } from '@/lib/persistentFinancialWorkflow';
 import { ledgerAwareWorkflowError } from '@/lib/profitLedger/voucherFailure';
 import { goiChi } from '@/lib/thuChi/cuaMayChu';
-import type { ThuChiChiInput, ThuChiChiResult } from '@/lib/thuChi/hopDong';
+import { gopCau, type ThuChiCanhBao, type ThuChiChiInput, type ThuChiChiResult } from '@/lib/thuChi/hopDong';
 import { batBuocMaPhieu, congTyCuaLanBam, dauNoiDung, doiChieuPhieu, type TuyChonThuChi } from './doiChieu';
 import { useInvalidateMoney } from './lamMoi';
 
@@ -22,6 +22,12 @@ interface CuaChi<V> {
   viec: string;
   /** Câu báo xong. */
   xong: string;
+}
+
+/** Câu báo chi xong. Có cảnh báo thì nói ngay cho người vừa bấm, ở dòng dưới: tiền vẫn đã vào sổ. */
+export function baoDaChi(xong: string, canhBao: readonly ThuChiCanhBao[], dau = 'Cảnh báo'): void {
+  if (canhBao.length) toast.warning(xong, { description: `${dau}: ${gopCau(canhBao.map(item => item.text))}` });
+  else toast.success(xong);
 }
 
 /** Thân duy nhất của cửa Chi. Hai hook tên cũ trong financeV2Mutations dùng chung thân này, chỉ khác hình dạng đầu vào và chữ. */
@@ -46,10 +52,10 @@ export function useCuaChi<V>({ doc, viec, xong }: CuaChi<V>, options: TuyChonThu
         conLamDuoc: row => row.approval_status !== 'CANCELLED',
       }), congTy, dauNoiDung(payload));
     },
-    onSuccess: () => {
+    onSuccess: ketQua => {
       if (options.deferFeedback) return;
       lamMoi();
-      toast.success(xong);
+      baoDaChi(xong, ketQua.warnings);
     },
     onError: (error: unknown) => {
       if (options.deferFeedback) return;

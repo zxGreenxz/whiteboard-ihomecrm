@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chuTrangThai, docDanhSachNut, docKetQuaChi, docKetQuaChiNhieu, docKetQuaHoanTac, docKetQuaHuy, docKetQuaTraLuong,
-  duLyDo, suyTrangThai, TRANG_THAI_PHIEU, type DongPhieu, type TrangThaiPhieu,
+  duLyDo, gopCau, suyTrangThai, TRANG_THAI_PHIEU, type DongPhieu, type TrangThaiPhieu,
 } from '../hopDong';
 
 describe('chữ trạng thái', () => {
@@ -40,15 +40,21 @@ it('duLyDo: từ 8 ký tự, không tính khoảng trắng hai đầu', () => {
 describe('phép đọc kết quả: đúng phiếu, đúng trạng thái mới là xong', () => {
   const chi = { voucherId: 'v1', postingId: 'p1', approvalStatus: 'APPROVED', postingStatus: 'POSTED', approvalVersion: 2, postingVersion: '3' };
   it('chi: đọc đủ ô; số phiên bản dạng chuỗi vẫn thành số; thiếu mã bút toán không làm hỏng', () => {
-    expect(docKetQuaChi(chi, 'v1')).toEqual({ ...chi, postingVersion: 3 });
+    expect(docKetQuaChi(chi, 'v1')).toEqual({ ...chi, postingVersion: 3, warnings: [] });
     expect(docKetQuaChi({ voucherId: 'v1', approvalStatus: 'APPROVED', postingStatus: 'POSTED' }, 'v1')).toMatchObject({ postingId: null, approvalVersion: null, postingVersion: null });
   });
   it.each([null, [], 'ok', {}, { ...chi, voucherId: 'v2' }, { ...chi, postingStatus: 'UNPOSTED' }, { ...chi, approvalStatus: undefined }])('chi: %j không phải kết quả', value => {
     expect(() => docKetQuaChi(value, 'v1')).toThrow(TypeError);
   });
+  it('chi: có cảnh báo thì giữ câu, dòng không có câu thì bỏ; cảnh báo không làm hỏng lần chi', () => {
+    const cau = { code: 'VUOT_MUC', text: 'Khoản chi từ mức 500.000đ trở lên.' };
+    expect(docKetQuaChi({ ...chi, warnings: [cau, { code: 'VUOT_MUC' }, null] }, 'v1').warnings).toEqual([{ ...cau, at: null }]);
+    expect(docKetQuaChi({ ...chi, warnings: 'x' }, 'v1').warnings).toEqual([]);
+    expect(docKetQuaChiNhieu({ results: [{ voucherId: 'v1', warnings: [cau] }] }, ['v1']).results).toEqual([{ voucherId: 'v1', postingId: null, warnings: [{ ...cau, at: null }] }]);
+  });
   it('chi nhiều: danh sách trả về phải đúng bằng danh sách đã gửi, thứ tự nào cũng được', () => {
     expect(docKetQuaChiNhieu({ count: 2, total: '300000', results: [{ voucherId: 'v2', postingId: 'p2' }, { voucherId: 'v1' }] }, ['v1', 'v2']))
-      .toEqual({ count: 2, total: 300_000, results: [{ voucherId: 'v2', postingId: 'p2' }, { voucherId: 'v1', postingId: null }] });
+      .toEqual({ count: 2, total: 300_000, results: [{ voucherId: 'v2', postingId: 'p2', warnings: [] }, { voucherId: 'v1', postingId: null, warnings: [] }] });
     for (const results of [undefined, [], [{ voucherId: 'v1' }], [{ voucherId: 'v1' }, { voucherId: 'v1' }], [{ voucherId: 'v1' }, { voucherId: 'v3' }], [{ voucherId: 'v1' }, { voucherId: 'v2' }, { voucherId: 'v3' }]]) {
       expect(() => docKetQuaChiNhieu({ count: 2, total: 1, results }, ['v1', 'v2'])).toThrow(TypeError);
     }
@@ -69,6 +75,11 @@ describe('phép đọc kết quả: đúng phiếu, đúng trạng thái mới l
     expect(docKetQuaTraLuong({ voucherId: 'v1', postingId: 'p1', rentOffset: 0 })).toEqual({ voucherId: 'v1', postingId: 'p1', rentOffset: 0 });
     for (const value of [null, {}, { voucherId: '' }]) expect(() => docKetQuaTraLuong(value)).toThrow(TypeError);
   });
+});
+
+it('gopCau: mỗi câu đúng một dấu chấm dù máy chủ có chấm hay không, bỏ câu trống và câu trùng', () => {
+  expect(gopCau(['Trả lại 500.000đ vào sổ «A».', 'Hoá đơn nợ lại 500.000đ', ' ', 'Hoá đơn nợ lại 500.000đ.'])).toBe('Trả lại 500.000đ vào sổ «A». Hoá đơn nợ lại 500.000đ.');
+  expect(gopCau([])).toBe('');
 });
 
 describe('docDanhSachNut', () => {

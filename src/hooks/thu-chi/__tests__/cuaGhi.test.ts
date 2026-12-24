@@ -91,6 +91,12 @@ describe('useThuChiChi', () => {
     expect(io.lamMoi).toHaveBeenCalled();
     expect(pendingKeys()).toEqual([]);
   });
+  it('chi vượt mức: vẫn báo đã chi, kèm cảnh báo cho người vừa bấm', async () => {
+    cua('thu_chi_chi_v1', input => ({ data: { voucherId: input.voucherId, approvalStatus: 'APPROVED', postingStatus: 'POSTED', warnings: [{ code: 'VUOT_MUC', text: 'Khoản chi từ mức 500.000đ trở lên.' }] }, error: null }));
+    await expect(bam(() => useThuChiChi())(vars)).resolves.toMatchObject({ warnings: [{ code: 'VUOT_MUC' }] });
+    expect(io.toast.warning).toHaveBeenCalledExactlyOnceWith('Đã chi. Sổ quỹ đã trừ tiền.', { description: 'Cảnh báo: Khoản chi từ mức 500.000đ trở lên.' });
+    expect(io.toast.success).not.toHaveBeenCalled(); expect(pendingKeys()).toEqual([]);
+  });
   it('máy chủ từ chối: hiện nguyên câu của máy chủ đúng một lần, làm mới để màn thấy trạng thái thật, gỡ dấu', async () => {
     vaoSo(phieu('v1'));
     await expect(bam(() => useThuChiChi())(vars)).rejects.toMatchObject({ outcome: 'failure' });
@@ -145,6 +151,12 @@ describe('useThuChiChiNhieu', () => {
     expect(gui('thu_chi_chi_nhieu_v1')).toEqual([{ voucherIds: ['v1', 'v2'], cashbookId: 'a1', postedOn: '2026-12-25', evidenceIds: ['e1'], idempotencyKey: expect.any(String) }]);
     expect(io.toast.success).toHaveBeenCalledExactlyOnceWith('Đã chi 2 phiếu. Sổ quỹ đã trừ tiền.');
     expect(pendingKeys()).toEqual([]);
+  });
+  it('có phiếu vượt mức: nói mấy phiếu, câu trùng chỉ nói một lần', async () => {
+    const warnings = [{ code: 'VUOT_MUC', text: 'Khoản chi từ mức 500.000đ trở lên.' }];
+    cua('thu_chi_chi_nhieu_v1', () => ({ data: { count: 3, total: 1, results: [{ voucherId: 'v1', warnings }, { voucherId: 'v2', warnings }, { voucherId: 'v3', warnings: [] }] }, error: null }));
+    await chi()({ ...vars, voucherIds: ['v1', 'v2', 'v3'] });
+    expect(io.toast.warning).toHaveBeenCalledExactlyOnceWith('Đã chi 3 phiếu. Sổ quỹ đã trừ tiền.', { description: 'Cảnh báo ở 2 phiếu: Khoản chi từ mức 500.000đ trở lên.' });
   });
   it('không chọn phiếu nào hoặc quá 60 phiếu: từ chối trước khi gửi', async () => {
     await expect(chi()({ ...vars, voucherIds: [] })).rejects.toThrow('Chọn ít nhất một phiếu để chi.');
@@ -216,8 +228,8 @@ describe('useThuChiHuy: câu báo theo kết quả của máy chủ', () => {
     return bam(() => useThuChiHuy())({ voucherId: 'v1', reason: 'Lập trùng phiếu' });
   };
   it('có tác động đi kèm: hiện nguyên văn ở dòng dưới', async () => {
-    await huy({ mode: 'LUONG', effects: ['Bảng lương tháng 11 về chưa trả', 'Hoá đơn tháng 12 nợ lại 500.000đ'], alsoCancelled: [{ voucherId: 'v2', code: 'PT01' }] });
-    expect(io.toast.success).toHaveBeenCalledExactlyOnceWith('Đã huỷ phiếu.', { description: 'Bảng lương tháng 11 về chưa trả. Hoá đơn tháng 12 nợ lại 500.000đ' });
+    await huy({ mode: 'LUONG', effects: ['Bảng lương tháng 11 về chưa trả.', 'Hoá đơn tháng 12 nợ lại 500.000đ'], alsoCancelled: [{ voucherId: 'v2', code: 'PT01' }] });
+    expect(io.toast.success).toHaveBeenCalledExactlyOnceWith('Đã huỷ phiếu.', { description: 'Bảng lương tháng 11 về chưa trả. Hoá đơn tháng 12 nợ lại 500.000đ.' });
   });
   it('chỉ có phiếu huỷ theo: nêu mã phiếu; không có gì thêm: không dòng dưới', async () => {
     await huy({ alsoCancelled: [{ voucherId: 'v2', code: 'PT01' }] });

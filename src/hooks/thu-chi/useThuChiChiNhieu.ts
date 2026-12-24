@@ -9,6 +9,7 @@ import { goiChiNhieu } from '@/lib/thuChi/cuaMayChu';
 import { CHI_NHIEU_TOI_DA, type ThuChiChiNhieuInput, type ThuChiChiNhieuResult } from '@/lib/thuChi/hopDong';
 import { congTyCuaLanBam, cungNoiDung, dauNoiDung, docCacPhieu, GUI_LAI, type TuyChonThuChi } from './doiChieu';
 import { useInvalidateMoney } from './lamMoi';
+import { baoDaChi } from './useThuChiChi';
 
 const VIEC = 'chi nhiều phiếu';
 
@@ -49,7 +50,8 @@ export function useThuChiChiNhieu(options: TuyChonThuChi = {}) {
     onSuccess: ketQua => {
       if (options.deferFeedback) return;
       lamMoi();
-      toast.success(`Đã chi ${ketQua.count} phiếu. Sổ quỹ đã trừ tiền.`);
+      const canhBao = ketQua.results.filter(item => item.warnings.length);
+      baoDaChi(`Đã chi ${ketQua.count} phiếu. Sổ quỹ đã trừ tiền.`, canhBao.flatMap(item => item.warnings), `Cảnh báo ở ${canhBao.length} phiếu`);
     },
     onError: (error: unknown) => {
       if (options.deferFeedback) return;

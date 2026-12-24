@@ -101,6 +101,9 @@ export interface ThuChiTraLuongInput {
 
 // ── Kết quả ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Một câu cảnh báo của máy chủ (vượt mức, hoa hồng do người khác chi…). Chỉ để nói cho biết, không bao giờ chặn. */
+export interface ThuChiCanhBao { code: string; text: string; at: string | null }
+
 export interface ThuChiChiResult {
   voucherId: string;
   postingId: string | null;
@@ -108,11 +111,13 @@ export interface ThuChiChiResult {
   postingStatus: 'POSTED';
   approvalVersion: number | null;
   postingVersion: number | null;
+  /** Cảnh báo của chính lần chi này, để báo ngay cho người vừa bấm. Phiếu vẫn đã vào sổ. */
+  warnings: ThuChiCanhBao[];
 }
 export interface ThuChiChiNhieuResult {
   count: number;
   total: number | null;
-  results: { voucherId: string; postingId: string | null }[];
+  results: { voucherId: string; postingId: string | null; warnings: ThuChiCanhBao[] }[];
 }
 export interface ThuChiHoanTacResult {
   voucherId: string;
@@ -142,7 +147,6 @@ export interface ThuChiTraLuongResult {
   rentOffset: number | null;
 }
 
-export interface ThuChiCanhBao { code: string; text: string; at: string | null }
 /** Câu trả lời của máy chủ cho một phiếu: trạng thái, ba nút, cảnh báo. Cảnh báo không bao giờ chặn nút. */
 export interface ThuChiNut {
   voucherId: string;
@@ -166,13 +170,21 @@ const so = (value: unknown): number | null => {
 };
 const cacCau = (value: unknown): string[] => (Array.isArray(value) ? value.flatMap(item => chu(item) ?? []) : []);
 const cheDoHuy = (value: unknown): ThuChiCheDoHuy | null => CHE_DO_HUY.find(item => item === value) ?? null;
+const cacCanhBao = (value: unknown): ThuChiCanhBao[] => mang(value).flatMap(item => {
+  const text = chu(item.text);
+  return text ? [{ code: chu(item.code) ?? '', text, at: chu(item.at) }] : [];
+});
+
+/** Nối các câu của máy chủ (tác động, cảnh báo) thành một đoạn: mỗi câu đúng một dấu chấm, câu trùng chỉ giữ một lần. */
+export const gopCau = (cau: readonly string[]): string =>
+  [...new Set(cau.map(item => item.trim()).filter(Boolean).map(item => (/[.!?…]$/.test(item) ? item : `${item}.`)))].join(' ');
 
 export function docKetQuaChi(value: unknown, voucherId: string): ThuChiChiResult {
   const row = dong(value);
   if (row.voucherId !== voucherId || row.approvalStatus !== 'APPROVED' || row.postingStatus !== 'POSTED') throw new TypeError('Chưa xác nhận được phiếu đã vào sổ quỹ.');
   return {
     voucherId, postingId: chu(row.postingId), approvalStatus: row.approvalStatus, postingStatus: row.postingStatus,
-    approvalVersion: so(row.approvalVersion), postingVersion: so(row.postingVersion),
+    approvalVersion: so(row.approvalVersion), postingVersion: so(row.postingVersion), warnings: cacCanhBao(row.warnings),
   };
 }
 
@@ -181,7 +193,7 @@ export function docKetQuaChiNhieu(value: unknown, voucherIds: readonly string[])
   const row = dong(value);
   const results = mang(row.results).flatMap(item => {
     const voucherId = chu(item.voucherId);
-    return voucherId ? [{ voucherId, postingId: chu(item.postingId) }] : [];
+    return voucherId ? [{ voucherId, postingId: chu(item.postingId), warnings: cacCanhBao(item.warnings) }] : [];
   });
   const daChi = new Set(results.map(item => item.voucherId));
   if (daChi.size !== voucherIds.length || voucherIds.some(id => !daChi.has(id))) throw new TypeError('Chưa xác nhận được đủ các phiếu đã vào sổ quỹ.');
@@ -234,10 +246,7 @@ function docNut(row: Record<string, unknown>): ThuChiNut {
     pay: { allowed: pay.allowed, reason: chu(pay.reason), lockedCashbookId: chu(pay.lockedCashbookId), hasImage: pay.hasImage === true },
     undo: { allowed: undo.allowed, reason: chu(undo.reason) },
     cancel: { allowed: cancel.allowed, reason: chu(cancel.reason), mode: cheDoHuy(cancel.mode), effects: cacCau(cancel.effects) },
-    warnings: mang(row.warnings).flatMap(item => {
-      const text = chu(item.text);
-      return text ? [{ code: chu(item.code) ?? '', text, at: chu(item.at) }] : [];
-    }),
+    warnings: cacCanhBao(row.warnings),
   };
 }
 

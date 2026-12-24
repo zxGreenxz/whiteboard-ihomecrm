@@ -6,7 +6,7 @@ import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { persistentFinancialWorkflow } from '@/lib/persistentFinancialWorkflow';
 import { ledgerAwareWorkflowError } from '@/lib/profitLedger/voucherFailure';
 import { goiHuy } from '@/lib/thuChi/cuaMayChu';
-import { duLyDo, LY_DO_TOI_THIEU, type ThuChiHuyInput, type ThuChiHuyResult } from '@/lib/thuChi/hopDong';
+import { duLyDo, gopCau, LY_DO_TOI_THIEU, type ThuChiHuyInput, type ThuChiHuyResult } from '@/lib/thuChi/hopDong';
 import { batBuocMaPhieu, dauNoiDung, doiChieuPhieu, type TuyChonThuChi } from './doiChieu';
 import { useInvalidateMoney } from './lamMoi';
 
@@ -14,10 +14,11 @@ const VIEC = 'huỷ phiếu';
 
 /** Câu báo sau khi huỷ. Câu tác động của máy chủ (bảng lương, hoá đơn, phiếu huỷ theo) hiện nguyên văn ở dòng dưới. */
 function baoDaHuy(ketQua: ThuChiHuyResult): void {
-  if (ketQua.pending) { toast.info('Đã gửi yêu cầu huỷ, chờ bên kia đồng ý.', { description: ketQua.effects.join('. ') || undefined }); return; }
+  const tacDong = gopCau(ketQua.effects);
+  if (ketQua.pending) { toast.info('Đã gửi yêu cầu huỷ, chờ bên kia đồng ý.', { description: tacDong || undefined }); return; }
   if (!ketQua.changed) { toast.info('Phiếu đã được huỷ trước đó. Không có thay đổi mới.'); return; }
   const huyTheo = ketQua.alsoCancelled.map(phieu => phieu.code ?? phieu.voucherId);
-  toast.success('Đã huỷ phiếu.', { description: ketQua.effects.join('. ') || (huyTheo.length ? `Huỷ theo: ${huyTheo.join(', ')}` : undefined) });
+  toast.success('Đã huỷ phiếu.', { description: tacDong || (huyTheo.length ? `Huỷ theo: ${huyTheo.join(', ')}` : undefined) });
 }
 
 /** Thân duy nhất của cửa Huỷ; ba hook tên cũ (statusMutations, flexMutations, incomeVoucherCancel) dùng chung. */
