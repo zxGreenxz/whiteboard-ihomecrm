@@ -218,11 +218,11 @@ describe("ghi đè số tiền dòng hoa hồng sổ thật", () => {
 
 describe("dòng mô tả", () => {
   it("năm trạng thái + kỳ chốt", () => {
-    expect(commissionItemNote({ label: "", amount: 1, approved: false, paidElsewhere: 0 }, false)).toBe("chờ duyệt · trả qua lương khi chốt");
-    expect(commissionItemNote({ label: "", amount: 1, approved: true, paidElsewhere: 0 }, false)).toBe("đã duyệt · trả qua lương");
+    expect(commissionItemNote({ label: "", amount: 1, approved: false, paidElsewhere: 0 }, false)).toBe("trả qua lương");
+    expect(commissionItemNote({ label: "", amount: 1, approved: true, paidElsewhere: 0 }, false)).toBe("trả qua lương");
     expect(commissionItemNote({ label: "", amount: 1, approved: true, paidElsewhere: 1, paidFrom: "TK939" }, false)).toBe("đã chi từ sổ TK939 — không chuyển lại");
-    expect(commissionItemNote({ label: "", amount: 1, approved: false, unpaidFromBook: 1, paidFrom: "Sổ A" }, false)).toBe("chờ duyệt · sổ Sổ A chưa chi — chưa chọn cách trả");
-    expect(commissionItemNote({ label: "", amount: 1, approved: true, unpaidFromBook: 1, paidFrom: "Sổ A" }, false)).toBe("đã duyệt · sổ Sổ A chưa chi — chưa chọn cách trả");
+    expect(commissionItemNote({ label: "", amount: 1, approved: false, unpaidFromBook: 1, paidFrom: "Sổ A" }, false)).toBe("chưa chi — chọn trả qua lương, hoặc Chi từ sổ quỹ");
+    expect(commissionItemNote({ label: "", amount: 1, approved: true, unpaidFromBook: 1, paidFrom: "Sổ A" }, false)).toBe("chưa chi — chọn trả qua lương, hoặc Chi từ sổ quỹ");
     expect(commissionItemNote({ label: "", amount: 1, approved: true, paidElsewhere: 1, paidFrom: "TK939" }, true)).toBe("đã chốt · đã chi từ sổ TK939");
     expect(commissionFlaggedNote({ label: "", amount: 1, approved: true, includedElsewhere: { staffId: "x", period: "2026-08-01" } })).toBe("đã tính vào lương người khác kỳ 08/2026 — không cộng lại");
   });

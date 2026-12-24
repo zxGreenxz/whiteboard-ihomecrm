@@ -78,8 +78,7 @@ export interface SalCommissionItem {
    */
   paidElsewhere?: number;
   /**
-   * Phiếu còn ở SỔ QUỸ THẬT mà sổ CHƯA ghi chi (chờ duyệt, đã duyệt chưa Chi, hoặc đã hoàn tác
-   * lần chi). Nhân viên chưa nhận đồng nào nên KHÔNG trừ khỏi thực nhận; nhưng cũng chưa được
+   * Phiếu không trả qua lương mà CHƯA CHI (chưa vào sổ quỹ nào, hoặc đã hoàn tác lần chi). Nhân viên chưa nhận đồng nào nên KHÔNG trừ khỏi thực nhận; nhưng cũng chưa được
    * chuyển qua lương, vì tiền vẫn có thể ra từ sổ đó: phải chuyển sang trả qua lương hoặc Chi
    * trước (salaryRemainOf trừ ra, chốt lương từ chối). Cùng luật với lock_salary_month_v2.
    */
@@ -416,6 +415,9 @@ export function salaryRemainOf(m: Pick<SalManager, "status" | "commissionItems" 
   return (m.calc?.takehome ?? 0) - m.paid - commissionUnpaid(m);
 }
 
+/** Số tiền trả được trong một lần bấm: phần còn chuyển được, làm tròn đồng (máy chủ chỉ nhận số chẵn đồng). */
+export const salaryPayableOf = (m: Parameters<typeof salaryRemainOf>[0]): number => Math.max(0, Math.round(salaryRemainOf(m)));
+
 /**
  * Phiếu hoa hồng gửi kèm khi chốt lương. Máy chủ duyệt mọi phiếu chờ trong danh sách này, nên người ĐÃ chốt chỉ gửi
  * phiếu đã duyệt: phiếu phát sinh sau lần chốt đó không nằm trong lương của họ, duyệt kèm là tự chi từ sổ quỹ.
@@ -441,8 +443,8 @@ export function commissionItemNote(c: SalCommissionItem, locked: boolean): strin
   const book = c.paidFrom || "sổ quỹ khác";
   const fromBook = (c.paidElsewhere || 0) > 0;
   if (locked) return fromBook ? `đã chốt · đã chi từ sổ ${book}` : "đã chốt cùng bảng lương";
-  if ((c.unpaidFromBook || 0) > 0) return `${c.approved ? "đã duyệt" : "chờ duyệt"} · sổ ${book} chưa chi — chưa chọn cách trả`;
-  if (!fromBook) return c.approved ? "đã duyệt · trả qua lương" : "chờ duyệt · trả qua lương khi chốt";
+  if ((c.unpaidFromBook || 0) > 0) return "chưa chi — chọn trả qua lương, hoặc Chi từ sổ quỹ";
+  if (!fromBook) return "trả qua lương";
   return `đã chi từ sổ ${book} — không chuyển lại`;
 }
 

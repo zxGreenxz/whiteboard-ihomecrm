@@ -94,6 +94,8 @@ export interface ThuChiTraLuongInput {
   paidOn: string;
   note?: string | null;
   evidenceIds: readonly string[];
+  /** Đường dẫn ảnh vừa tải lên kho ảnh phiếu. Máy chủ đính ảnh lên phiếu lương rồi nhận làm chứng từ, nên ảnh hiện ở danh sách Thu chi. */
+  attachmentUrls?: readonly string[];
   /** Hoá đơn tiền phòng trừ vào lương và số tiền trừ. */
   rentInvoiceId?: string | null;
   rentAmount?: number | null;

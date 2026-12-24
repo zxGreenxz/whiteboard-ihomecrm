@@ -53,10 +53,10 @@ export function useThuChiTraLuong(options: Pick<TuyChonThuChi, 'deferFeedback'> 
   const workflow = useRef(persistentFinancialWorkflow('thu-chi-tra-luong', { scope: 'actor', legacy: 'salary-payout' }));
   return useMutation({
     mutationFn: async (vars: ThuChiTraLuongVars): Promise<ThuChiTraLuongResult> => {
-      const { staffId, periodMonth, takeHome, cashbookId, paidOn, note, evidenceIds, rentInvoiceId, rentAmount, staffName } = vars;
-      const noiDung: ThuChiTraLuongInput = { staffId, periodMonth, takeHome, cashbookId, paidOn, note, evidenceIds, rentInvoiceId, rentAmount };
+      const { staffId, periodMonth, takeHome, cashbookId, paidOn, note, evidenceIds, attachmentUrls, rentInvoiceId, rentAmount, staffName } = vars;
+      const noiDung: ThuChiTraLuongInput = { staffId, periodMonth, takeHome, cashbookId, paidOn, note, evidenceIds, attachmentUrls, rentInvoiceId, rentAmount };
       // Không tính ảnh chứng từ: bấm lại sau khi mất mạng thường phải tải ảnh lên lần nữa nên mã ảnh đổi, việc trả vẫn là một.
-      const payload = payloadFingerprint({ ...noiDung, evidenceIds: undefined });
+      const payload = payloadFingerprint({ ...noiDung, evidenceIds: undefined, attachmentUrls: undefined });
       let guiLai = false;
       return workflow.current.run(`${staffId}-${periodMonth}`, VIEC, async progress => {
         if (vars.profitQuote) {
