@@ -262,7 +262,7 @@ it('bốn kết nối bấm lẫn lộn 60 lượt trên 6 phiếu, 2 sổ: khô
 // một phiếu khác trên cùng một sổ» phải khoá chéo.
 it('đột biến: lõi Chi khoá công ty sau sổ quỹ thì Chi và Huỷ trên cùng một sổ khoá chéo nhau', async () => {
   const [chi, khoaPhieu] = ['thu_chi_chi_loi_v1', 'thu_chi_khoa_phieu_v1'].map((t) => thanHamSong(`app_private.${t}`).sql);
-  const khoa = 'PERFORM app_private.lock_org_for_decision_v1(v_ie.organization_id);', so = /FROM public\.accounts a\s+WHERE a\.id = v_so\b[^;]*FOR UPDATE;/;
+  const khoa = 'PERFORM app_private.lock_org_for_decision_v1(v_ie.organization_id);', so = /v_so_quy := app_private\.thu_chi_kiem_so_v1\([^;]*;/;
   expect([khoaPhieu.includes(khoa), so.test(chi)], 'không còn thấy chỗ khoá công ty hoặc sổ quỹ của lõi Chi').toEqual([true, true]);
   const cau = [[GIU_A, lenh.chi(await lapXong(), SO_A)], [GIU_AB, lenh.huy(await lapChi())]];
   await n.datHam(khoaPhieu.replaceAll(khoa, 'NULL;'));

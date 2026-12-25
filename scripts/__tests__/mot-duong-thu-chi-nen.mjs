@@ -1,4 +1,4 @@
-// Nền chung cho ba test (mot-duong-thu-chi-sql, ghi-so-khoa-cong-ty-truoc-sql, loi-nhuan-thang-phat-sinh-sql): một cụm PostgreSQL tạm, dựng
+// Nền chung cho bốn test (mot-duong-thu-chi-sql, sua-phieu-da-chi-sql, ghi-so-khoa-cong-ty-truoc-sql, loi-nhuan-thang-phat-sinh-sql): một cụm PostgreSQL tạm, dựng
 // TỪ REPO, không có bản chép tay nào của hàm tiền.
 //
 // - Hàm: đi từ các RPC gốc, hàm nào được gọi thì lấy thân đang sống (scripts/lib/than-ham-song.mjs, tính cả mẩu vá). Không có
@@ -25,6 +25,7 @@ export const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}
 const MOC = JSON.parse(doc('supabase/migration-policy.json')).provisionalCutoff.version;
 const tenA = readdirSync(THU_MUC).find((f) => f.endsWith('_mot_duong_thu_chi.sql'));
 const tenB = readdirSync(THU_MUC).find((f) => f.endsWith('_loi_nhuan_theo_thang_phat_sinh.sql'));
+const tenC = readdirSync(THU_MUC).find((f) => f.endsWith('_thu_chi_sua_phieu_da_chi.sql'));
 
 // RPC và hàm trong mà hai test gọi thẳng.
 const GOC = ['public.thu_chi_chi_v1', 'public.thu_chi_chi_nhieu_v1', 'public.thu_chi_hoan_tac_v1', 'public.thu_chi_huy_v1', 'public.thu_chi_thao_tac_v1',
@@ -188,12 +189,12 @@ async function chayHet(pool, lenh) {
   }
 }
 
-/** Chạy phần còn lại của chính tệp migration A, B lên nền: bảng, trigger, chính sách, quyền, công tắc. Hàm thì nền đã dựng theo thân đang sống nên bỏ,
- *  cùng với khối vá và khối tự kiểm; quyền của hàm không dựng (lương, cọc, Hermes…) cũng bỏ. */
-async function apMigration(phien, sql) {
+/** Chạy phần còn lại của chính tệp migration A, B, C lên nền: bảng, trigger, chính sách, quyền, công tắc. Hàm thì nền đã dựng theo thân đang sống nên bỏ,
+ *  cùng với khối vá và khối tự kiểm; quyền của hàm không dựng (lương, cọc, Hermes…) cũng bỏ. Tệp C chỉ có ALTER TABLE, docLenhBang đã đọc. */
+async function apMigration(phien, sql, boThem) {
   for (const lenh of splitSqlStatements(sql)) {
     const c = lenh.replace(/^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*/, '');
-    if (/^(?:BEGIN|COMMIT|SET\s+LOCAL|DO|CREATE\s+OR\s+REPLACE\s+FUNCTION)\b/i.test(c)) continue;
+    if (/^(?:BEGIN|COMMIT|SET\s+LOCAL|DO|CREATE\s+OR\s+REPLACE\s+FUNCTION)\b/i.test(c) || boThem?.test(c)) continue;
     try { await phien.query(c); } catch (e) {
       if (!(e.code === '42883' && /^(?:REVOKE|GRANT|COMMENT|ALTER\s+FUNCTION)\b/i.test(c))) throw new Error(`${e.code} ${e.message}\n${c.slice(0, 300)}`);
     }
@@ -228,6 +229,7 @@ async function dungNen(them) {
       const hong = [...await chayHet(phien, [...lenh.kieu, ...ddl, ...[...hamDung.values()].flat()]), ...await chayHet(phien, [...trg, ...chinhSach])];
       if (hong.length) throw new Error(`nền còn thiếu:\n${hong.map((h) => `${h.e.message} | ${h.l.slice(0, 160)}`).join('\n')}`);
       for (const tep of [tenB, tenA]) await apMigration(phien, doc(`${THU_MUC}/${tep}`));
+      await apMigration(phien, doc(`${THU_MUC}/${tenC}`), /^ALTER\s+TABLE\b/i);
       // Hàm hỏi «thấy phiếu này không» chạy bằng vai đọc riêng, chịu RLS (20260928091816); để superuser làm chủ thì ai cũng thấy hết.
       await phien.query(`ALTER TABLE public.income_expenses ENABLE ROW LEVEL SECURITY; GRANT USAGE,CREATE ON SCHEMA app_private TO ie_detail_reader;
         ALTER FUNCTION app_private.ie_supplement_can_read_v1(uuid) OWNER TO ie_detail_reader; REVOKE CREATE ON SCHEMA app_private FROM ie_detail_reader`);
@@ -243,7 +245,8 @@ export const [CTY, CTY_KHAC, TOA, TOA_KHAC, CHU, GIU_AB, GIU_A, LAP, NGOAI] = [1
 export const [SO_A, SO_B, SO_KHOA, SO_KHAC, SO_SAP_CHOT] = [31, 32, 33, 34, 35].map(id);
 export const LOAI_CHI = id(41);
 const [LOAI_CHI_KHAC, VAI_LAP] = [42, 43].map(id);
-const QUYEN = ['buildings.view', 'income_expenses.view', 'income_expenses.create', 'income_expenses.approve', 'income_expenses.reverse', 'income_expenses.cancel'];
+const QUYEN = ['buildings.view', 'income_expenses.view', 'income_expenses.create', 'income_expenses.approve', 'income_expenses.reverse', 'income_expenses.cancel',
+  'income_expenses.edit', 'income_expenses.edit_draft'];
 /** Mức bắt đầu cảnh báo «vượt mức» của hai công ty thử. */
 export const NGUONG = 500_000;
 
@@ -286,7 +289,7 @@ const GIEO = `
 
 // Câu lệnh của các RPC, đúng tham số web gửi (THIET-KE mục 3).
 const mot1 = (ten) => (dau) => [`SELECT public.${ten}($1::jsonb) r`, [JSON.stringify(dau)]];
-const [goiChi, goiChiNhieu, goiHoanTac, goiHuy] = ['thu_chi_chi_v1', 'thu_chi_chi_nhieu_v1', 'thu_chi_hoan_tac_v1', 'thu_chi_huy_v1'].map(mot1);
+const [goiChi, goiChiNhieu, goiHoanTac, goiHuy, goiSua] = ['thu_chi_chi_v1', 'thu_chi_chi_nhieu_v1', 'thu_chi_hoan_tac_v1', 'thu_chi_huy_v1', 'thu_chi_sua_v1'].map(mot1);
 let demMa = 0;
 export const maBam = () => `lan-bam-${++demMa}`;
 export const lenh = {
@@ -294,6 +297,8 @@ export const lenh = {
   chiNhieu: (ds, so, them = {}) => goiChiNhieu({ voucherIds: ds, cashbookId: so, postedOn: homNay(), idempotencyKey: maBam(), ...them }),
   hoanTac: (ie, them = {}) => goiHoanTac({ voucherId: ie, reason: 'chi nhầm sổ quỹ', idempotencyKey: maBam(), ...them }),
   huy: (ie, them = {}) => goiHuy({ voucherId: ie, reason: 'lập trùng phiếu', idempotencyKey: maBam(), ...them }),
+  /** Sửa phiếu. Hai phiên bản đang xem là bắt buộc nên truyền vào `them`. Cần moNen({ goc: ['public.thu_chi_sua_v1'] }). */
+  sua: (ie, them = {}) => goiSua({ voucherId: ie, idempotencyKey: maBam(), ...them }),
   thaoTac: (...ds) => ['SELECT public.thu_chi_thao_tac_v1($1::uuid[]) r', [ds]],
 };
 
