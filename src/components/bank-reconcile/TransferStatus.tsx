@@ -1,11 +1,13 @@
 import { ReconcileBoundary } from './ReconcileBoundary';
-import { useContext, useEffect, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock3, Loader2 } from 'lucide-react';
 import { BulkReport, useReconcile } from '@/lib/bank-reconcile/context';
 import { bank, type Match, type Preview } from '@/lib/bank-reconcile/service';
-import { errorMessage, matchText, messages } from '@/lib/bank-reconcile/messages';
+import { methodText, errorMessage, matchText, messages } from '@/lib/bank-reconcile/messages';
 import { limited, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
 import { cn } from '@/lib/utils';
+
+const AIResult = lazy(() => import('./AIResult'));
 
 interface Props {
   org?: string | null;
@@ -33,11 +35,11 @@ function TransferLine({ org, invoiceId, paid, lineKey, method, accountId, amount
   const input: Preview = { invoiceId, lineKey, accountId, method, day, amount: String(amount), expectedPaid: String(paid) };
   // Remount ngay khi đổi dữ kiện, kể cả A → B → A. URL ảnh chỉ dùng trong bộ nhớ trình duyệt.
   return <Probe key={JSON.stringify([scope.actor, org, scope.permissions, input, image])}
-    scope={scope} input={input} competing={competing} table={table} />;
+    scope={scope} input={input} image={image} competing={competing} table={table} />;
 }
 
-function Probe({ scope, input, competing, table }: {
-  scope: Scope; input: Preview; competing?: boolean; table?: number;
+function Probe({ scope, input, competing, table, image }: {
+  scope: Scope; input: Preview; image?: string | null; competing?: boolean; table?: number;
 }) {
   const report = useContext(BulkReport);
   const flag = useBankEnabled(scope);
@@ -79,10 +81,17 @@ function Probe({ scope, input, competing, table }: {
     report(key, group);
     return () => report(key);
   }, [report, draft, group]);
-  if (!enabled || state === 'not_applicable' || (report && group)) return null;
+  const showAI = flag.aiEnabled && match && !issue && (image ||
+    (match.state === 'review' && match.candidates.length >= 2 && match.candidates.length <= 5));
+  if (!enabled || state === 'not_applicable' || (report && group && !showAI)) return null;
   const text = issue ? messages.unavailable + ' ' + issue
     : match && match.state === state ? matchText(match, true, input.day) : messages[state];
-  const line = <StatusLine state={state} text={table ? input.method + ' · ' + text : text} />;
+  const line = <>
+    {!(report && group) && <StatusLine state={state} text={table ? methodText(input.method) + ' · ' + text : text} />}
+    {showAI && match && <ReconcileBoundary><Suspense fallback={null}>
+      <AIResult scope={scope} target={draft} match={match} day={draft.day} amount={draft.amount} image={image}/>
+    </Suspense></ReconcileBoundary>}
+  </>;
   return table ? <tr><td className="border-x px-2" colSpan={table}>
     <div className="sticky left-2 w-[min(36rem,74vw)]">{line}</div>
   </td></tr> : line;

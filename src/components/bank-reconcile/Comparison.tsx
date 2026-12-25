@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -7,8 +7,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { ledgerKey, ledgerOptions, useLedgerAccess, type LedgerAccess } from '@/lib/bank-reconcile/useLedger';
 import { ledger, type LinkAction, type Partition } from '@/lib/bank-reconcile/ledger';
 import { bank, BankError, type Confirm, type DetailLine, type Match } from '@/lib/bank-reconcile/service';
-import { dateText, errorMessage, messages, moneyText, matchText, paymentText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
+import { methodText, dateText, errorMessage, messages, moneyText, matchText, paymentText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
 import { BankBadge, type ComparisonProps } from './LedgerSlot';
+import { ReconcileBoundary } from './ReconcileBoundary';
+
+const AIResult = lazy(() => import('./AIResult'));
 
 type Candidate = Match['candidates'][number];
 type Choice =
@@ -60,26 +63,13 @@ function ReadComparison({ voucher: v, access, attachments, viewImage, open }: Co
       <Button variant="link" onClick={() => void query.refetch()}>Đọc lại</Button></div>
       : !line || !match || query.isFetching ? <p role="status">{messages.searching}</p>
       : <>
-        <div className="flex flex-wrap gap-2 text-xs">
-          <label>Khoảng ngày<select className={control} value={range.days ?? ''}
-            onChange={e => change({ days: e.target.value ? Number(e.target.value) as WindowSize['days'] : undefined })}>
-            <option value="">Mặc định · {defaults.days ? '±' + defaults.days + ' ngày' : 'Trong ngày'}</option>
-            {[1, 3].filter(n => n > defaults.days).map(n => <option key={n} value={n}>±{n} ngày</option>)}
-          </select></label>
-          <label>Lệch tối đa<select className={control} value={range.delta ?? ''}
-            onChange={e => change({ delta: e.target.value ? Number(e.target.value) as WindowSize['delta'] : undefined })}>
-            <option value="">Mặc định · {moneyText(String(defaults.delta))}</option>
-            {[1000, 5000, 10000].filter(n => n > defaults.delta).map(n =>
-              <option key={n} value={n}>±{moneyText(String(n))}</option>)}
-          </select></label>
-        </div>
         <div className="grid min-w-0 gap-3 break-words md:grid-cols-[1fr_0.9fr_1.55fr]">
           <div className="min-w-0">
             <h4 className={heading}>Phiếu thu</h4>
             <strong className="tabular-nums">{moneyText(String(v.total_amount))}</strong>
             <p>{v.code} · {dateText(v.voucher_date)}</p>
             <p>{[v.building_name, v.room_name].filter(Boolean).join(' · ')}</p>
-            <p>{v.account_name} · {match.method}</p>
+            <p>{v.account_name} · {methodText(match.method)}</p>
           </div>
           <div className="min-w-0">
             <h4 className={heading}>Ảnh bill</h4>
@@ -105,6 +95,27 @@ function ReadComparison({ voucher: v, access, attachments, viewImage, open }: Co
             </p>}
           </div>
         </div>
+        {access.aiEnabled && (attachments.length > 0 || match.state === 'review') &&
+          <ReconcileBoundary><Suspense fallback={null}>
+            <AIResult scope={access} target={{voucherId:v.id, ...range}} attachments={attachments}
+              match={match} day={v.voucher_date} amount={String(v.total_amount)}/>
+          </Suspense></ReconcileBoundary>}
+        <details open={match.state === 'not_seen' || range.days !== undefined || range.delta !== undefined}>
+          <summary className="min-h-11 cursor-pointer py-3 font-medium">Dò rộng hơn</summary>
+          <div className="flex flex-wrap gap-2 text-xs">
+            <label>Khoảng ngày<select className={control} value={range.days ?? ''}
+              onChange={e => change({ days: e.target.value ? Number(e.target.value) as WindowSize['days'] : undefined })}>
+              <option value="">Mặc định · {defaults.days ? '±' + defaults.days + ' ngày' : 'Trong ngày'}</option>
+              {[1, 3].filter(n => n > defaults.days).map(n => <option key={n} value={n}>±{n} ngày</option>)}
+            </select></label>
+            <label>Lệch tối đa<select className={control} value={range.delta ?? ''}
+              onChange={e => change({ delta: e.target.value ? Number(e.target.value) as WindowSize['delta'] : undefined })}>
+              <option value="">Mặc định · {moneyText(String(defaults.delta))}</option>
+              {[1000, 5000, 10000].filter(n => n > defaults.delta).map(n =>
+                <option key={n} value={n}>±{moneyText(String(n))}</option>)}
+            </select></label>
+          </div>
+        </details>
         {access.confirm && match.link && <div className="flex flex-wrap gap-2 border-t pt-2">
           {line.canUnlink && <Button variant="outline" className="min-h-11"
             onClick={() => setChoice({ kind: 'unlink', link: match.link! })}>Gỡ ghép</Button>}

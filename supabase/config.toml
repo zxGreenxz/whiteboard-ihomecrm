@@ -7,6 +7,9 @@ verify_jwt = false
 [functions.bank-event-admin]
 verify_jwt = true
 
+[functions.bank-reconcile-preview]
+verify_jwt = true
+
 [functions.bank-reconcile-worker]
 # Chỉ nhận vé một lần, RPC claim kiểm bằng service_role trong Edge.
 verify_jwt = false

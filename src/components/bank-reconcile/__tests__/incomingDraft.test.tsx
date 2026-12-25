@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { bank } from '@/lib/bank-reconcile/service';
 import { ledger } from '@/lib/bank-reconcile/ledger';
@@ -72,4 +72,19 @@ it('sổ nhận cả TK và TT phải chọn hình thức rồi đọc lại tr�
   await waitFor(() => expect(f.open).toHaveBeenCalledWith('2026-12', 'b', expect.objectContaining({ method: 'TT' })));
   expect(f.rights).toHaveBeenCalledTimes(2);
   expect(f.invoice).toHaveBeenCalledTimes(2);
+});
+
+it('hộp chọn báo lỗi khi hết năm phút', async () => {
+  vi.useFakeTimers();
+  try {
+    f.books.mockResolvedValue({ data: { TK: [{ id: 'a' }], TT: [{ id: 'a' }] } });
+    const nonce = mount();
+    await act(() => vi.advanceTimersByTimeAsync(299999));
+    expect(screen.getByText('Thanh toán')).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(collectionTarget(nonce)).toBeUndefined();
+    expect(f.error).toHaveBeenCalledOnce();
+    expect(screen.queryByText('Thanh toán')).toBeNull();
+    expect(f.open).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
 });

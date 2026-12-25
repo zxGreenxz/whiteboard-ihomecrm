@@ -7,7 +7,7 @@ import { useBuildings } from '@/hooks/useBuildings';
 import { Button } from '@/components/ui/button';
 import { ledger, type Cursor, type Incoming, type VoucherFilter } from '@/lib/bank-reconcile/ledger';
 import { BankError, type Match } from '@/lib/bank-reconcile/service';
-import { dateText, errorMessage, messages, moneyText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
+import { methodText, dateText, errorMessage, messages, moneyText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
 import { ledgerKey, ledgerOptions, type LedgerAccess } from '@/lib/bank-reconcile/useLedger';
 import { prepareCollection } from '@/lib/bank-reconcile/transfer';
 import { BankBadge } from './LedgerSlot';
@@ -85,7 +85,7 @@ export default function Reconciliation({ access, open }: Props) {
     </div>
     {access.owner && settings && <div className="space-y-2 rounded-lg bg-muted p-3">
       <p>Chủ công ty và người được cấp quyền “Xác nhận đối soát chuyển khoản” có thể xác nhận ghép khi công tắc này bật.</p>
-      <CompanySwitches scope={access} hideAI />
+      <CompanySwitches scope={access} />
     </div>}
     <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
       {['Phiếu thu chuyển khoản', 'Tiền vào chưa có phiếu'].map((title, i) => <button key={title}
@@ -139,7 +139,7 @@ export default function Reconciliation({ access, open }: Props) {
             className="flex w-full flex-wrap items-center justify-between gap-3 py-3 text-left hover:bg-muted/60">
             <span className="min-w-0 flex-1 space-y-1">
               <strong className="block break-words">{v.code || 'Phiếu thu'} · {home(v.buildingId)}</strong>
-              <span className="block text-xs text-muted-foreground">{dateText(v.day)} · {book(v.accountId)} · {v.method}
+              <span className="block text-xs text-muted-foreground">{dateText(v.day)} · {book(v.accountId)} · {methodText(v.method)}
                 {v.hasImage ? ' · Có ảnh bill' : ' · Chưa có ảnh'}</span>
             </span>
             <span className="space-y-1 text-right"><strong className="block tabular-nums">{moneyText(v.amount)}</strong>

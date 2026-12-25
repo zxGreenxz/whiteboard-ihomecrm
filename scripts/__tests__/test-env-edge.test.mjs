@@ -76,6 +76,20 @@ describe('test-env edge: secret cấm trên TEST', () => {
     expect(thuTu.some(call=>call.startsWith('POST '))).toBe(false);
   });
 
+  it('Đọc bill giữ JWT và không yêu cầu secret của nhà cung cấp khác',async()=>{
+    const slug='bank-reconcile-preview';
+    const {phuThuoc,deploy}=gia({truoc:['SUPABASE_URL']});
+    phuThuoc.docKhoa=()=>{throw new Error('Không cần khóa khác');};
+    await expect(main(argv(slug),phuThuoc)).resolves.toBe(0);
+    expect(JSON.parse(deploy[0].init.body.get('metadata')).verify_jwt).toBe(true);
+    expect(deploy[0].init.body.getAll('file').map(f=>f.name)).toEqual(expect.arrayContaining([
+      'supabase/functions/bank-reconcile-preview/image.ts','supabase/functions/bank-reconcile-preview/router.ts',
+      'supabase/functions/bank-reconcile-worker/normalize.ts']));
+    const drift=gia({functions:[{slug,verify_jwt:false}]});
+    await expect(main(argv(slug),drift.phuThuoc)).rejects.toThrow(/verify_jwt=true/);
+    expect(drift.deploy).toHaveLength(0);
+  });
+
   it('Gói nhận tin kiểm vé trong hàm, không nạp khóa khác, chặn lệch JWT', async () => {
     const slug='bank-reconcile-worker';
     const {phuThuoc,deploy}=gia({truoc:['SUPABASE_URL']});

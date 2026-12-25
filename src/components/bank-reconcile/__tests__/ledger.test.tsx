@@ -18,7 +18,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('@/components/ui/storage-image', () => ({ StorageImage: () => null }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{ id: 'a', name: 'Sổ mẫu', organization_id: 'o' }] }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [{ id: 'b', name: 'Nhà mẫu', organization_id: 'o' }] }) }));
-const scope = { org: 'o', actor: 'actor', permissions: 1, afterSave: vi.fn(), owner: false, confirm: true };
+const scope = { org: 'o', actor: 'actor', permissions: 1, afterSave: vi.fn(), owner: false, confirm: true, aiEnabled: false };
 const v = { id: 'v', organization_id: 'o', type: 'INCOME', invoice_id: 'inv', account_id: 'a', building_id: 'b',
   voucher_date: '2026-12-24', total_amount: 100, approval_status: 'APPROVED', posting_status: 'POSTED' } as IncomeExpenseWithRelations;
 const props = { voucher: v, attachments: [], viewImage: vi.fn(), open: vi.fn() };
@@ -222,4 +222,13 @@ it('điện thoại nối thêm 50 phiếu chỉ đọc lô mới, không gọi 
   expect(vi.mocked(ledger.vouchers).mock.calls.map(([, filter]) =>
     'voucherIds' in filter ? filter.voucherIds.length : 0)).toEqual([15, 50, 50]);
   expect(bank.flags).toHaveBeenCalledOnce();
+});
+
+it.each(['not_seen','suggested'] as const)('dò rộng nằm sau tiền vào và mở khi chưa thấy %s',async state=>{
+  vi.mocked(bank.detail).mockResolvedValue(detail(state));
+  mount(<Comparison {...props}/>);
+  const more = await screen.findByText('Dò rộng hơn');
+  expect(more.closest('details')?.open).toBe(state==='not_seen');
+  expect(screen.getByText('Tiền vào ngân hàng').compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText(/· Chuyển khoản/)).toBeTruthy();
 });

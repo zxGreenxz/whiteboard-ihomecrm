@@ -14,7 +14,7 @@ export function useBankFlags(scope: Scope, enabled = true) {
 
 export function useBankEnabled(scope: Scope) {
   const flag = useBankFlags(scope);
-  return { data: flag.data?.enabled, isError: flag.isError };
+  return { data: flag.data?.enabled, aiEnabled: flag.data?.aiEnabled, isError: flag.isError };
 }
 
 // Dùng chung cho mọi dòng và mọi đợt. Lệnh ghi thu không đi qua hàng đợi này.

@@ -15,12 +15,12 @@ export function prepareCollection(scope: Scope, accountId: string, txId: string,
   const nonce = crypto.randomUUID();
   pending = { nonce, org: scope.org, actor: scope.actor, accountId, txId, day,
     buildingId: hint.buildingId, contractId: hint.contractId, roomId: hint.roomId, invoiceId: hint.invoiceId,
-    expires: Date.now() + 60000 };
+    expires: Date.now() + 300000 };
   return nonce;
 }
 
-export function collectionTarget(nonce: unknown) {
-  return pending && pending.nonce === nonce && pending.expires > Date.now() ? pending : undefined;
+export function collectionTarget(nonce: unknown, includeExpired = false) {
+  return pending && pending.nonce === nonce && (includeExpired || pending.expires > Date.now()) ? pending : undefined;
 }
 export function clearCollection(nonce: string) {
   if (pending?.nonce === nonce) pending = undefined;

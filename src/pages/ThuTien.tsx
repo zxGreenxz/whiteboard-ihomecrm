@@ -51,7 +51,8 @@ const IncomingDraft = lazy(() => import('@/components/bank-reconcile/IncomingDra
 const ThuTien = () => {
   const scope = useReconcile();
   const location = useLocation();
-  const target = collectionTarget(location.state?.transfer);
+  const target = collectionTarget(location.state?.transfer, true);
+  const [waiting, setWaiting] = useState<TransferDraft>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const buildingsQuery = useThuTienBuildings();
@@ -223,11 +224,24 @@ const ThuTien = () => {
     [allRooms, lo, hi],
   );
 
-  const current = drawer.id ? allRooms.find((i) => i.id === drawer.id) ?? null : null;
+  // Chỉ so nợ khi nhận bàn giao. Sau đó cập nhật hóa đơn như mở từ ô phòng.
+  useEffect(() => {
+    if (!waiting || !monthInvoices || !buildingsQuery.data || invoicesQuery.isFetching ||
+      buildingsQuery.isFetching || invoicesQuery.isError || buildingsQuery.isError) return;
+    setWaiting(undefined);
+    const inv = allRooms.find(i => i.id === waiting.invoiceId && i.organization_id === waiting.org);
+    if (!inv || scope?.org !== waiting.org || scope.actor !== waiting.actor) {
+      toast.error('Không tìm thấy hóa đơn trong nhà và kỳ đã chọn.');
+      return;
+    }
+    const same = remainingOf(inv) === waiting.amount && (inv.paid_amount ?? 0) === waiting.paid;
+    if (!same) toast.info('Số còn nợ vừa thay đổi, chưa điền sẵn. Hãy kiểm tra rồi thu.');
+    setDrawer({ id: inv.id, mode: 'view', show: true, initial: same ? waiting : undefined });
+  }, [waiting, allRooms, scope, monthInvoices, buildingsQuery.data, buildingsQuery.isFetching,
+    buildingsQuery.isError, invoicesQuery.isError, invoicesQuery.isFetching]);
   const initial = drawer.initial;
-  const openInvoice = !initial || (scope?.org === initial.org && scope.actor === initial.actor &&
-    current?.id === initial.invoiceId && current.organization_id === initial.org &&
-    remainingOf(current) === initial.amount && (current.paid_amount ?? 0) === initial.paid) ? current : null;
+  const openInvoice = drawer.id && (!initial || (scope?.org === initial.org && scope.actor === initial.actor))
+    ? allRooms.find(i => i.id === drawer.id && (!initial || i.organization_id === initial.org)) ?? null : null;
   const idx = drawer.id ? list.findIndex((i) => i.id === drawer.id) : -1;
   const prev = idx > 0 ? list[idx - 1] : null;
   const next = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
@@ -360,11 +374,11 @@ const ThuTien = () => {
 
   return (
     <div className="tt-stage">
-      {target && !drawer.id && scope?.org === target.org && scope.actor === target.actor &&
+      {target && !waiting && !drawer.id && scope?.org === target.org && scope.actor === target.actor &&
         <ReconcileBoundary><Suspense fallback={null}><IncomingDraft target={target} open={(month, building, draft) => {
           setBillingMonth(month);
           setBuildingId(building);
-          setDrawer({ id: draft.invoiceId, mode: 'view', show: true, initial: draft });
+          setWaiting(draft);
         }} /></Suspense></ReconcileBoundary>}
       {/* Desktop ≥1024px: cột trái 75% là panel quản lý/báo cáo; CSS ẩn trên mobile.
           Nút "Điện nước" điều hướng sang page /thanh-toan. Dùng chung billingMonth

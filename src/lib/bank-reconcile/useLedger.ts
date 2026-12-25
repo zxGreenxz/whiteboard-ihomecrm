@@ -19,7 +19,7 @@ export function useLedgerAccess(building?: string | null) {
   const view = !!scope && canUse(scope.rights, 'bank_reconcile', 'view', building);
   const flag = useBankFlags(scope ?? none, view);
   if (!scope || !view || !flag.data?.enabled || flag.isError) return null;
-  return { ...scope, owner: flag.data.canManage === true,
+  return { ...scope, aiEnabled: flag.data.aiEnabled === true, owner: flag.data.canManage === true,
     confirm: canUse(scope.rights, 'bank_reconcile', 'confirm', building) };
 }
 export type LedgerAccess = NonNullable<ReturnType<typeof useLedgerAccess>>;

@@ -7,7 +7,7 @@ import type { Scope } from '@/lib/bank-reconcile/queries';
 import { flagKey, ledgerRoot } from '@/lib/bank-reconcile/context';
 import { errorMessage } from '@/lib/bank-reconcile/messages';
 
-export function CompanySwitches({ scope, hideAI }: { scope: Scope; hideAI?: boolean }) {
+export function CompanySwitches({ scope }: { scope: Scope }) {
   const client = useQueryClient();
   const queryKey = ['bank-reconcile-settings', scope.org, scope.actor, scope.permissions];
   const query = useQuery({
@@ -22,7 +22,7 @@ export function CompanySwitches({ scope, hideAI }: { scope: Scope; hideAI?: bool
     try {
       const next = await bank.settings(scope.org, crypto.randomUUID(), x);
       client.setQueryData(queryKey, next);
-      client.setQueryData(flagKey(scope), { enabled: next.enabled, canManage: next.canManage });
+      client.setQueryData(flagKey(scope), { enabled: next.enabled, aiEnabled: next.aiEnabled, canManage: next.canManage });
       if (next.enabled) void client.invalidateQueries({ queryKey: ledgerRoot(scope) });
     } catch (error) {
       setIssue(errorMessage(error));
@@ -37,16 +37,18 @@ export function CompanySwitches({ scope, hideAI }: { scope: Scope; hideAI?: bool
   const busy = saving || query.isFetching;
   return <fieldset className="border-t pt-2 text-sm">
     <legend className="sr-only">Cài đặt đối soát của công ty</legend>
-    <div className={hideAI ? "grid gap-x-6 md:grid-cols-2" : "grid gap-x-6 md:grid-cols-3"}>
+    <div className="grid gap-x-6 md:grid-cols-3">
       <label className="flex min-h-11 items-center justify-between gap-2 font-medium">Dò tiền vào
         <Switch aria-label="Dò tiền vào" checked={enabled} disabled={busy || (!enabled && !canManage)}
           onCheckedChange={value => void change({ rev, enabled: value })} /></label>
       <label className="flex min-h-11 items-center justify-between gap-2 font-medium">Cho xác nhận ghép
         <Switch aria-label="Cho xác nhận ghép" checked={confirmEnabled} disabled={busy || !canManage || !enabled}
           onCheckedChange={value => void change({ rev, confirmEnabled: value })} /></label>
-      {!hideAI && <label className="flex min-h-11 items-center justify-between gap-2">AI · làm ở bước sau
-        <Switch aria-label="AI" checked={false} disabled /></label>}
+      <label className="flex min-h-11 items-center justify-between gap-2 font-medium">AI đối soát
+        <Switch aria-label="AI đối soát" checked={options.aiEnabled} disabled={busy || !canManage || !enabled}
+          onCheckedChange={value => void change({ rev, aiEnabled: value })} /></label>
     </div>
+    <p className="text-xs text-muted-foreground">Khi bật AI, ảnh đã cắt và tên người chuyển sẽ được gửi tới 9router để đọc và so với tên khách liên quan.</p>
     {!canManage && <p>Chỉ chủ công ty có thể bật dò tiền và cho xác nhận ghép.</p>}
     {issue && <p role="alert" className="text-destructive">{issue}</p>}
   </fieldset>;

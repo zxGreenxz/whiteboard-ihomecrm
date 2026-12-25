@@ -100,3 +100,7 @@ export function stateLabel(state: Match['state']) {
 }
 export const moneyText = (amount: string) => BigInt(amount).toLocaleString('vi-VN') + ' đ';
 export const dateText = (day: string) => day.split('-').reverse().join('/');
+
+export function methodText(method?: string | null) {
+  return method === 'TT' ? 'Thanh toán' : method === 'TK' ? 'Chuyển khoản' : '';
+}

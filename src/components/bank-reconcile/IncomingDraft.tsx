@@ -12,6 +12,8 @@ import { ledger } from '@/lib/bank-reconcile/ledger';
 import { bank } from '@/lib/bank-reconcile/service';
 import { clearCollection, collectionTarget, type TransferDraft } from '@/lib/bank-reconcile/transfer';
 
+const failureText = 'Chưa thể điền khoản thu. Hãy kiểm tra lại quyền, sổ nhận, tiền vào và số còn nợ.';
+
 type Target = NonNullable<ReturnType<typeof collectionTarget>>;
 
 export default function IncomingDraft({ target, open }: {
@@ -30,7 +32,17 @@ export default function IncomingDraft({ target, open }: {
   callback.current = open;
   useEffect(() => {
     if (!valid || failed) return;
-    if (!collectionTarget(nonce)) { setFailed(true); return; }
+    const timer = setTimeout(() => {
+      if (!collectionTarget(nonce, true)) return;
+      clearCollection(nonce);
+      setFailed(true);
+      toast.error(failureText);
+    }, Math.max(0, target.expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [valid, failed, target, nonce]);
+  useEffect(() => {
+    if (!valid || failed) return;
+    if (!collectionTarget(nonce)) return;
     const controller = new AbortController();
     const { signal } = controller;
     async function check() {
@@ -69,7 +81,7 @@ export default function IncomingDraft({ target, open }: {
       if (signal.aborted) return;
       clearCollection(nonce);
       setFailed(true);
-      toast.error('Chưa thể điền khoản thu. Hãy kiểm tra lại quyền, sổ nhận, tiền vào và số còn nợ.');
+      toast.error(failureText);
     });
     return () => controller.abort();
   }, [valid, failed, selected, target, nonce, org, actor, invoiceId, buildingId, txId, accountId, day, permissions, invoice, books]);

@@ -42,7 +42,7 @@ export type Confirm = {
   voucherId: string; txId: string; version: string; days: 0 | 1 | 3;
   delta: 0 | 1000 | 5000 | 10000; reason?: 'verified_independently' | 'bank_reference' | 'receipt_checked';
 };
-export type SettingChange = { rev: number; enabled?: boolean; confirmEnabled?: boolean };
+export type SettingChange = { rev: number; enabled?: boolean; confirmEnabled?: boolean; aiEnabled?: boolean };
 const settings = z.object({
   enabled: z.boolean(), canManage: z.boolean(), confirmEnabled: z.boolean(), aiEnabled: z.boolean(), rev: z.int().nonnegative(),
 });
@@ -52,7 +52,7 @@ export class BankError extends Error {
 }
 
 // Giới hạn phần chưa có trong generated types vào một chỗ. Không đưa lỗi PostgREST hay dữ liệu thô vào toast/log.
-type Name = 'vouchers' | 'incoming' | 'duplicates' | 'link_action' | 'settings' | 'preview' | 'detail' | 'confirm' | 'map' | 'sources';
+type Name = 'ai' | 'vouchers' | 'incoming' | 'duplicates' | 'link_action' | 'settings' | 'preview' | 'detail' | 'confirm' | 'map' | 'sources';
 type Transport = (name: string, args: object) => {
   abortSignal(signal: AbortSignal): PromiseLike<{ data: unknown; error: { code?: string } | null }>;
 };
@@ -78,7 +78,7 @@ export async function readBank<T>(name: Name, args: object, schema: z.ZodType<T>
 
 export const bank = {
   flags: (o: string) => readBank('settings', { o, q: null, x: null },
-    z.object({ enabled: z.boolean(), canManage: z.boolean().optional() })),
+    z.object({ enabled: z.boolean(), aiEnabled: z.boolean().optional(), canManage: z.boolean().optional() })),
   enabled: async (o: string) => (await bank.flags(o)).enabled,
   settings: (o: string, q: string | null = null, x: SettingChange | null = null) => readBank('settings', { o, q, x }, settings),
   preview: (o: string, x: Preview, signal: AbortSignal) =>
