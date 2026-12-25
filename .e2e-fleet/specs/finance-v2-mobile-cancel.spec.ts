@@ -202,7 +202,7 @@ async function chiRest(a: SbAuth, name: string, cashbookId: string) {
   });
 }
 
-/** Hoàn tác phiếu ĐÃ CHI qua REST → posting_status=REVERSED. */
+/** Hoàn tác phiếu ĐÃ CHI qua REST → phiếu ra khỏi sổ, về Chưa chi. */
 async function hoanTacRest(a: SbAuth, voucherId: string) {
   await sbRpc(a, 'thu_chi_hoan_tac_v1', {
     input: { voucherId, reason: 'e2e hoàn tác trước khi huỷ', idempotencyKey: `e2e-hoan-tac-${voucherId}-${Date.now()}` },
@@ -332,9 +332,9 @@ test('finance-v2 mobile huỷ phiếu ĐÃ CHI', async ({ browser }) => {
   }
 });
 
-// ---- TEST 2: MOBILE huỷ phiếu đã HOÀN TÁC (REVERSED) -------------------------
+// ---- TEST 2: MOBILE huỷ phiếu đã HOÀN TÁC -------------------------
 // seed → chi → hoàn tác (REST) → tấm chi tiết phiếu Chưa chi → Huỷ → "Huỷ phiếu" → REST: approval=CANCELLED.
-test('finance-v2 mobile huỷ phiếu REVERSED', async ({ browser }) => {
+test('finance-v2 mobile huỷ phiếu đã hoàn tác', async ({ browser }) => {
   test.setTimeout(120_000);
   const name = `[E2E-V2] mb cancel reversed ${Date.now()}`;
 
@@ -353,7 +353,7 @@ test('finance-v2 mobile huỷ phiếu REVERSED', async ({ browser }) => {
     const cashbookId = await getCanaryCashbookId(auth);
     balanceBefore = await canaryBalance(auth, cashbookId);
 
-    // Seed → chi → hoàn tác (REST) → REVERSED.
+    // Seed → chi → hoàn tác (REST) → về Chưa chi.
     await seedPendingVoucher(auth, name, cashbookId);
     const seeded = await getVoucher(auth, name);
     voucherId = seeded.id;
@@ -364,7 +364,7 @@ test('finance-v2 mobile huỷ phiếu REVERSED', async ({ browser }) => {
     await hoanTacRest(auth, voucherId);
     await expect
       .poll(async () => (await getVoucher(auth!, name)).posting_status, { timeout: 15_000 })
-      .toBe('REVERSED');
+      .not.toBe('POSTED');
 
     // Mở tấm chi tiết phiếu (đã hoàn tác) → nút Huỷ.
     await openMobileDetail(pc, name);
