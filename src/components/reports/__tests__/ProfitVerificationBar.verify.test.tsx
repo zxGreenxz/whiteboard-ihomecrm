@@ -188,7 +188,7 @@ describe("ProfitVerificationBar", () => {
     render(
       <ProfitVerificationBar
         {...baseProps}
-        accrualRows={[{ buildingId: "b1", buildingName: "Toà A", income: 1000, expense: 400 }]}
+        accrualRows={[{ buildingId: "b1", buildingName: "Toà A", income: 1000, expense: 400, countedInProfit: true }]}
         engineExclusions={ex}
         extraWarnings={["2 khoản phát sinh sau chốt chưa cộng"]}
         onStateChange={(s) => states.push(s)}
