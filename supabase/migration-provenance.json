@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-25T07:18:14.164Z",
+  "generatedAt": "2026-12-25T09:50:48.507Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1101,
-    "unknown": 91,
+    "unknown": 101,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16166,6 +16166,84 @@
       ]
     },
     {
+      "path": "supabase/migrations/20261225063436_thu_chi_sua_phieu_da_chi.sql",
+      "version": "20261225063436",
+      "name": "thu_chi_sua_phieu_da_chi",
+      "scheme": "timestamp14",
+      "sha256": "58dc1c3f1f9081ab30bd7eefebac725c7d524050eb84e8591297ee9716264dc4",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.thu_chi_ghi_dao_v1",
+        "function:app_private.thu_chi_kiem_so_v1",
+        "function:app_private.thu_chi_ho_so_sua_v1",
+        "function:app_private.thu_chi_goc_phieu_v1",
+        "function:app_private.thu_chi_xet_sua_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225063443_thu_va_hoan_tien_hoa_don.sql",
+      "version": "20261225063443",
+      "name": "thu_va_hoan_tien_hoa_don",
+      "scheme": "timestamp14",
+      "sha256": "365fffe2c24623e48755d0e240f7b9cdc29da5c7f30939c3479e35d2166d4d75",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.thu_chi_la_nguoi_thu_v1",
+        "function:app_private.invoice_refund_parts_v1",
+        "function:app_private.invoice_refund_pay_block_v1",
+        "function:app_private.invoice_refund_conflict_v1",
+        "function:public.invoice_refundable_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225064138_moc_coc_va_no_tam.sql",
+      "version": "20261225064138",
+      "name": "moc_coc_va_no_tam",
+      "scheme": "timestamp14",
+      "sha256": "3161a7108bd4251c6cb3e0a32ec2219b44a6ed2dfe1c6070b4025c8df3b4404e",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.moc_coc_toa",
+        "function:app_private.coc_dang_giu_v1",
+        "function:app_private.moc_coc_nguoi_dung_v1",
+        "function:public.moc_coc_bang_v1",
+        "function:public.moc_coc_chi_tiet_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225064701_ngung_dung_so_quy.sql",
+      "version": "20261225064701",
+      "name": "ngung_dung_so_quy",
+      "scheme": "timestamp14",
+      "sha256": "5696e694e80d30b0108fb61525236e4948bbdb2a5ede970ff783ba74643c0e14",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.thu_chi_so_ngung_v1",
+        "function:app_private.thu_chi_phieu_so_ngung_v1",
+        "function:app_private.guard_stopped_book_v1",
+        "function:app_private.guard_stopped_book_row_v1",
+        "function:public.set_cashbook_stopped_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225065658_chot_so_cuoi_nam.sql",
+      "version": "20261225065658",
+      "name": "chot_so_cuoi_nam",
+      "scheme": "timestamp14",
+      "sha256": "aef8f04b313f66fd6e30974e9b51c169a706c1747bcbd986c3d310ec7157424f",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.cashbook_closing_balance_v1",
+        "function:public.cashbook_closing_sheet_v1",
+        "function:public.cashbook_closing_submit_v1"
+      ]
+    },
+    {
       "path": "supabase/migrations/20261225070750_bat_mot_duong_thu_chi.sql",
       "version": "20261225070750",
       "name": "bat_mot_duong_thu_chi",
@@ -16174,6 +16252,78 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-25T07:17:50.589Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225070946_thu_chi_bao_cao_theo_tien_that.sql",
+      "version": "20261225070946",
+      "name": "thu_chi_bao_cao_theo_tien_that",
+      "scheme": "timestamp14",
+      "sha256": "97e9f495b30a86bb787eba2f9a4f7ef7ba93952d99b9d22b782f5249afeb94d7",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.ngay_tien",
+        "function:public.phieu_chuyen_so_v1",
+        "function:app_private.loai_so_doi_soat_v1",
+        "function:app_private.toa_thay_phieu_chua_chi_v1",
+        "function:public.cashbook_settlement_report_v2"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225071345_thu_chi_chu_va_luong_dot_2.sql",
+      "version": "20261225071345",
+      "name": "thu_chi_chu_va_luong_dot_2",
+      "scheme": "timestamp14",
+      "sha256": "dc79e7665b7cea93e090d99481f006d095e3b8a92db9e780b02cead73e313d57",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "policy:public.salary_monthly.salary_monthly_company_owner_insert_draft"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225071527_cai_dat_canh_bao_thu_chi.sql",
+      "version": "20261225071527",
+      "name": "cai_dat_canh_bao_thu_chi",
+      "scheme": "timestamp14",
+      "sha256": "69d58c3f277f002d08a789565dac790e98f902924bb31fe2d19faa32ee20acdd",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.thu_chi_canh_bao_cai_dat_v1",
+        "function:public.thu_chi_canh_bao_dat_v1",
+        "function:public.thu_chi_co_canh_bao_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225072740_chuyen_tien_giua_hai_so.sql",
+      "version": "20261225072740",
+      "name": "chuyen_tien_giua_hai_so",
+      "scheme": "timestamp14",
+      "sha256": "d5c00258521883e406f9b42b6f04374223d8ef5fe295b3b78636d33a4a0c5aa9",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.thu_chi_ve_kia_chuyen_so_v1",
+        "function:app_private.guard_cashbook_transfer_pair_v1",
+        "function:app_private.thu_chi_hang_muc_noi_bo_v1",
+        "function:public.thu_chi_chuyen_so_v1",
+        "index:public.income_expenses_chuyen_so_uq"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225074512_doc_phieu_thu_chi.sql",
+      "version": "20261225074512",
+      "name": "doc_phieu_thu_chi",
+      "scheme": "timestamp14",
+      "sha256": "e585556802c5a8b49b31ebc05bb2db83015cabe98e25435b69202f8077e5709c",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.phieu_lech_ngay_tien_v1",
+        "function:app_private.so_ao_v1",
+        "view:public.phieu_thu_chi_v1"
       ]
     },
     {
