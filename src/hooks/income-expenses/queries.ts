@@ -3,7 +3,7 @@ import { enrichIncomeExpenseDetails } from "./detailRead";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { readsBetweenBatches } from "@/lib/moneyBatch";
-import { NGUON_CHENH_LECH_CHOT_SO, VOUCHER_SOURCES } from "@/lib/voucherSources";
+import { NGUON_CHENH_LECH_CHOT_SO, NGUON_CHUYEN_SO, VOUCHER_SOURCES } from "@/lib/voucherSources";
 import { phieuTongKhop, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
 import { batBuoc } from "@/lib/queryGuard";
 import { monthToStartDate, monthToEndDate } from "@/lib/monthPeriod";
@@ -673,7 +673,11 @@ export const incomeExpenseStatsQuery = (
           p_source_manual: filters.source_group === 'Nhập tay',
           // Trang Thu chi phân nội bộ theo SỔ ẢO (máy chủ tự xét); đoán theo nguồn phiếu từng giấu cả tiền thật trên sổ thật.
           // Riêng phiếu chênh lệch chốt sổ: vẫn hiện trong danh sách nhưng luôn ngoài tổng, kể cả khi lọc một sổ.
-          p_internal_sources: filters.layer ? [NGUON_CHENH_LECH_CHOT_SO] : INTERNAL_SOURCES,
+          // Tiền chuyển giữa hai sổ: ngoài tổng khi gộp mọi sổ, là tiền ra vào khi xem riêng một sổ.
+          p_internal_sources: [
+            ...(filters.layer ? [NGUON_CHENH_LECH_CHOT_SO] : INTERNAL_SOURCES),
+            ...(filters.account_id ? [] : [NGUON_CHUYEN_SO]),
+          ],
           p_kqkd_only: businessResultOnly,
         }
       );

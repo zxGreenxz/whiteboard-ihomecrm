@@ -197,6 +197,7 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'thu-chi-huy': tien('B', 'huỷ phiếu'), // đã huỷ ⇒ coi là xong, không gửi
   'thu-chi-sua': tien('B', 'sửa phiếu'), // so phiên bản phiếu dưới khoá; mã gửi đi gồm cả dấu nội dung ⇒ luôn gửi lại được ngay
   'thu-chi-tra-luong': tien('B', 'trả lương'), // máy chủ không chặn phiếu lương thứ hai trong kỳ ⇒ luôn gửi lại cùng mã, không cho đổi nội dung
+  'thu-chi-chuyen-so': tien('B', 'chuyển tiền'), // khoá nghiệp vụ = sổ đi; máy chủ khoá công ty rồi tra mã, gửi lại cùng mã
   // Dấu của các nút đã gỡ cùng ngày: không nơi nào ghi mới, không chặn nút mới. Quét nền đọc trạng thái phiếu rồi gỡ
   // (`VOUCHER_PENDING_SWEEP`); xoá được khi không còn máy nào mang dấu bản trước.
   'voucher-approve': tien('C', 'duyệt phiếu'),

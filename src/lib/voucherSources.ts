@@ -43,6 +43,8 @@ export const VOUCHER_SOURCES: Record<string, VoucherSourceMeta> = {
   "termination.extra_receipt": { label: "Khách trả thêm khi thanh lý", group: "Thanh lý" },
 
   "handover.transfer": { label: "Bàn giao tiền mặt", group: "Bàn giao" },
+  // Một lần bấm Chuyển tiền, hai phiếu cùng correlation_id. KHÔNG internal: tiền thật ra vào từng sổ, phiếu phải hiện để còn Huỷ.
+  "cashbook.transfer": { label: "Chuyển tiền giữa hai sổ", group: "Bàn giao" },
   "backfill.initial_deposit": { label: "Ghi nhận cọc ban đầu (bút toán)", group: "Cọc", internal: true },
 
   "profit.distribution": { label: "Chia lợi nhuận cổ đông", group: "Chia lợi nhuận" },
@@ -91,6 +93,15 @@ export const isInternalSource = (src?: string | null): boolean =>
 
 /** Phiếu kéo số dư sổ về số đếm thật khi chốt sổ: nằm trên sổ thật, hiện trong danh sách, nhưng ngoài mọi tổng thu chi. */
 export const NGUON_CHENH_LECH_CHOT_SO = "cashbook.closing.diff";
+
+/** Tiền chuyển từ sổ này sang sổ kia: gộp mọi sổ thì không phải thu hay chi; xem riêng một sổ thì là tiền ra vào của sổ đó. */
+export const NGUON_CHUYEN_SO = "cashbook.transfer";
+
+/** Nguồn không cộng vào tổng Thu, Chi khi gộp mọi sổ. */
+export const NGUON_NGOAI_TONG: string[] = [
+  ...Object.entries(VOUCHER_SOURCES).filter(([, m]) => m.internal).map(([k]) => k),
+  NGUON_CHUYEN_SO,
+];
 
 /** Phiếu không nằm trong tổng Thu, Chi: hiện màu trung tính, không dấu cộng trừ. */
 export const laPhieuNoiBo = (v: DongPhieu & { system_source?: string | null }): boolean =>

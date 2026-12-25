@@ -175,7 +175,7 @@ export interface ThuChiHoanTacResult {
   postingVersion: number | null;
 }
 
-const CHE_DO_HUY = ['THUONG', 'LUONG', 'HOA_HONG', 'HOAN_KHACH', 'BO_COC', 'LOI_NHUAN', 'BAN_GIAO', 'HOAN_HOA_DON', 'THU'] as const;
+const CHE_DO_HUY = ['THUONG', 'LUONG', 'HOA_HONG', 'HOAN_KHACH', 'BO_COC', 'LOI_NHUAN', 'BAN_GIAO', 'HOAN_HOA_DON', 'THU', 'CHUYEN_SO'] as const;
 export type ThuChiCheDoHuy = (typeof CHE_DO_HUY)[number];
 export interface ThuChiHuyResult {
   voucherId: string;
