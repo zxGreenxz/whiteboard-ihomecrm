@@ -168,8 +168,8 @@ DECLARE
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.cashbook_settlement_report(date,date)', ARRAY['50d5c1fe2c026ee9680f519e53f2800f', '2197c9434c11400d688abdf717f48b5c', 'ca96c34dc300ab33517c70bce42b1c97']),
-    ('public.copilot_cashbook_settlement_v2(uuid,date,date)', ARRAY['bf2693ca904e8857f676e008b506411d', '96907ab61d85361169813eff6ef1efbc', '9018fdc596ef658b1fc280ce123b9f12']),
-    ('public.copilot_report_handover_v1(uuid,date,date,integer)', ARRAY['ff363b6f2e2f9a65b16818815e5170d1', '2f1cedafd30f88252927a446e3294f1e', 'ac6d534baf87b4f377efcf80310b44f3']),
+    ('public.copilot_cashbook_settlement_v2(uuid,date,date)', ARRAY['bf2693ca904e8857f676e008b506411d', '96907ab61d85361169813eff6ef1efbc', '6346e6c3b493e615d61b525e0342c7fe']),
+    ('public.copilot_report_handover_v1(uuid,date,date,integer)', ARRAY['ff363b6f2e2f9a65b16818815e5170d1', '2f1cedafd30f88252927a446e3294f1e', 'b57804c66254c93f4ea9e23843b09773']),
     ('public.real_estate_expense_ratio_v1(uuid,uuid[],date,date,text,uuid[])', ARRAY['e81232dc7f4c937f8ce35279db87d2a2', '80a29b6427291772bc6ddc8af4f41f4d', 'f32413117e10134c594d62a8cff500cb']),
     ('public.copilot_report_expense_ratio_v1(uuid,date,date,uuid,integer)', ARRAY['379dbadf262b1ca22ad2e30926d6ed12', '26eb1fbe7ebb82afde6d02e22df2ffa7', '87885dc3f72e018d6edef404f2deeaad'])
   ) AS t(ham, md5_ok) LOOP
@@ -325,8 +325,12 @@ DECLARE
   v_recons jsonb;
 BEGIN
   v_scope := app_private.copilot_scope_cashbooks_v1('cashbooks.view', p_organization_id);
-  -- Quyền xem Sổ quỹ cấp theo cả công ty, còn số dư chỉ của sổ người này mở được, như copilot_report_handover_v1.
-  v_scope := ARRAY(SELECT s.cashbook_id FROM app_private.ie_visible_cashbook_ids_v1() s WHERE s.cashbook_id = ANY (v_scope));
+  -- Quyền xem Sổ quỹ cấp theo cả công ty, còn số dư thì như trang Sổ quỹ: chỉ người GIỮ sổ, không phải người biết sổ;
+  -- thêm chủ công ty và quản trị hệ thống như báo cáo Bàn giao của web. copilot_report_handover_v1 xét y như vậy.
+  v_scope := ARRAY(SELECT s.id FROM unnest(v_scope) AS s(id)
+    WHERE public.is_super_admin()
+       OR p_organization_id IN (SELECT app_private.my_company_owner_org_ids_v1())
+       OR app_private.finance_v2_can_read_posting_v1(p_organization_id, s.id));
 
   SELECT jsonb_agg(
     jsonb_build_object(
@@ -509,7 +513,9 @@ BEGIN
     FROM public.accounts a LEFT JOIN public.accounts_with_balance ab ON ab.id=a.id
     WHERE a.organization_id=p_organization_id AND a.deleted_at IS NULL AND NOT a.is_virtual
       AND a.id=ANY(v_cashbooks) AND a.id=ANY(v_report_cashbooks)
-      AND a.id IN (SELECT cashbook_id FROM app_private.ie_visible_cashbook_ids_v1())
+      AND (public.is_super_admin()
+           OR p_organization_id IN (SELECT app_private.my_company_owner_org_ids_v1())
+           OR app_private.finance_v2_can_read_posting_v1(p_organization_id, a.id))
       AND app_private.loai_so_doi_soat_v1(a.id) IS NOT NULL
   ), sessions AS MATERIALIZED (
     SELECT h.* FROM public.cash_handovers h JOIN scope a ON a.id=h.from_account_id

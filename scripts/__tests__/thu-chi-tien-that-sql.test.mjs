@@ -119,9 +119,14 @@ describe('báo cáo Bàn giao tiền', () => {
     expect(xong(await banGiao(NGOAI, CTY_KHAC)).map((x) => x.account_id)).toEqual([SO_KHAC]);
   });
 
-  it('trợ lý AI chỉ đọc số dư của sổ người hỏi mở được, dù quyền xem Sổ quỹ cấp theo cả công ty', async () => {
+  it('trợ lý AI chỉ đọc số dư của sổ người hỏi đang giữ; người biết sổ thì không, dù quyền xem Sổ quỹ cấp theo cả công ty', async () => {
     const so = async (nguoi) => xong(await n.bam(nguoi, ["SELECT public.copilot_cashbook_settlement_v2($1,$2,$3)->'accounts' r", [CTY, homNay(), homNay()]])).map((x) => x.account_id).sort();
     expect(await so(CHU)).toEqual([SO_A, SO_B]);
+    expect(await so(GIU_A)).toEqual([SO_A]);
+    const doiVai = (vai) => n.pool.query(`UPDATE public.cashbook_possession_bindings b SET possession_kind=$2 FROM public.organization_memberships m
+      WHERE m.id=b.membership_id AND m.user_id=$1 AND b.cashbook_id=$3 AND b.valid_to IS NULL`, [GIU_A, vai, SO_A]);
+    expect((await doiVai('KNOWER')).rowCount).toBe(1);
+    try { expect((await so(GIU_A)) ?? []).toEqual([]); } finally { await doiVai('CUSTODIAN'); }
     expect(await so(GIU_A)).toEqual([SO_A]);
   });
 });
