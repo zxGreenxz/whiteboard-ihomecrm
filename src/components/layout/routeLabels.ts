@@ -86,7 +86,6 @@ export const routeLabels: Record<string, string> = {
   '/account': 'Tài khoản',
   '/account/profile': 'Thông tin cá nhân',
   '/account/notifications': 'Cài đặt thông báo',
-  '/account/subscription': 'Gói cước',
 
   // Thông tin khác
   '/faq': 'Câu hỏi thường gặp',
