@@ -1,21 +1,26 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { syncAccountGroups, syncDirectory } from '../lib/inbound.js';
 import { syncAccountLabels } from '../lib/label-sync.js';
+import { sessions } from '../lib/ctx.js';
 
-vi.mock('../lib/label-sync.js', () => ({
+vi.mock('../lib/lease.js', () => ({ isLeaseActive: () => true }));
+vi.mock('../lib/label-sync.js', async importOriginal => ({
+  ...await importOriginal(),
   syncAccountLabels: vi.fn(async () => ({ label_count: 2, tagged_count: 3, missing_count: 0 })),
 }));
 
-const { upsert } = vi.hoisted(() => ({ upsert: vi.fn() }));
+const { upsert, rpc } = vi.hoisted(() => ({ upsert: vi.fn(), rpc: vi.fn() }));
 vi.mock('zca-js', () => ({ ThreadType: { User: 0, Group: 1 } }));
 vi.mock('../lib/ctx.js', () => ({
   sessions: new Map(), orgOf: () => 'org', log: vi.fn(),
   chunk: (rows, n) => Array.from({ length: Math.ceil(rows.length / n) }, (_, i) => rows.slice(n * i, n * (i + 1))),
-  sb: { from: table => { expect(table).toBe('zalo_conversations'); return { upsert }; } },
+  sb: { rpc, from: table => { expect(table).toBe('zalo_conversations'); return { upsert }; } },
 }));
 vi.mock('../lib/auto-reply.js', () => ({ xuLyTinDen: vi.fn() }));
 
 beforeEach(() => {
+  sessions.clear();
+  rpc.mockReset();
   vi.mocked(syncAccountLabels).mockClear();
   upsert.mockReset().mockImplementation(rows => ({
     select: async () => ({ data: rows.map(row => ({ id: 'conv-' + row.thread_id, thread_id: row.thread_id })) }),
@@ -25,10 +30,13 @@ beforeEach(() => {
 it('waits for both directory writes before fetching labels and blocks cross-org requests', async () => {
   const api = {
     getAllFriends: vi.fn(async () => [{ userId: '123' }]),
+    getLabels: vi.fn(async () => ({ labelData: [] })),
     getAllGroups: async () => ({ gridVerMap: { g1: 1 } }),
     getGroupInfo: async () => ({ gridInfoMap: { g1: { name: 'Nhóm 1' } } }),
   };
   await expect(syncDirectory(api, 'nick-a', 'owner', 'other')).rejects.toThrow('Sai công ty');
+  await expect(syncDirectory(api, 'nick-a', 'owner', 'org')).rejects.toThrow('stale_session');
+  sessions.set('nick-a', { api, ownerId: 'owner' });
   expect(api.getAllFriends).not.toHaveBeenCalled();
   const friends = Promise.withResolvers();
   const groups = Promise.withResolvers();
@@ -45,6 +53,28 @@ it('waits for both directory writes before fetching labels and blocks cross-org 
   upsert.mockImplementation(rows => rows[0].thread_type === 'group' ? { select: () => groups.promise } : { error: {} });
   await expect(syncDirectory(api, 'nick-a', 'owner', 'org')).rejects.toThrow('danh bạ');
   expect(syncAccountLabels).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])('đồng bộ danh bạ và phòng cùng lần đọc nhãn, onLogin=%s', async onLogin => {
+  const api = {
+    getAllFriends: async () => [],
+    getAllGroups: async () => ({ gridVerMap: {} }),
+    getLabels: vi.fn(async () => ({ labelData: [{ id: 8, text: '123QA', conversations: ['1'] }] })),
+    getAliasList: vi.fn(async () => ({ items: [{ userId: '1', alias: 'An - 201 - 123QA' }] })),
+  };
+  sessions.set('nick-a', { api, ownerId: 'owner', ownId: '7', nextRoomCheck: Infinity });
+  rpc.mockImplementation((name, args) => name === 'zalo_backfill_crm_links' ? { data: 0 } : {
+    abortSignal: async () => ({ data: args.p_rows ? { matched: 1 } : { binding: 'current' } }),
+  });
+  await expect(syncDirectory(api, 'nick-a', 'owner', 'org', onLogin)).resolves.toEqual({
+    group_count: 0, label_count: 2, tagged_count: 3, missing_count: 0,
+  });
+  expect(api.getLabels).toHaveBeenCalledOnce();
+  expect(syncAccountLabels).toHaveBeenCalledOnce();
+  expect(rpc).toHaveBeenLastCalledWith('work_ai_zalo_contacts_v1', expect.objectContaining({
+    p_binding: 'current', p_account: 'nick-a', p_uid: '7',
+    p_rows: [expect.objectContaining({ thread:'1', label:8, building:'123QA', room:'201' })],
+  }));
 });
 
 it('imports every group in batches for this account without a conversation or message', async () => {

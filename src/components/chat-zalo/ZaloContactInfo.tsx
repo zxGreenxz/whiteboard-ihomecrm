@@ -18,9 +18,11 @@ export default function ZaloContactInfo({ conv }: { conv: ZaloConversation }) {
       <InfoCard>
         <CardLabel>Thông tin Zalo</CardLabel>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <Row label="Loại">{p.isGroup ? 'Nhóm Zalo' : 'Bạn bè Zalo'}</Row>
-          {p.isGroup && p.members ? <Row label="Thành viên">{p.members}</Row> : null}
-          {!p.isGroup && conv.phone ? <Row label="SĐT"><span style={mono()}>{conv.phone}</span></Row> : null}
+          <Row label="Loại">{conv.isGroup ? 'Nhóm Zalo' : 'Liên hệ cá nhân'}</Row>
+          {conv.peerName && conv.peerName !== conv.name && <Row label="Tên Zalo">{conv.peerName}</Row>}
+          {conv.workBuilding && <Row label="Tòa theo thẻ">{conv.workBuilding}</Row>}
+          {conv.isGroup && p.members ? <Row label="Thành viên">{p.members}</Row> : null}
+          {!conv.isGroup && conv.phone ? <Row label="SĐT"><span style={mono()}>{conv.phone}</span></Row> : null}
         </div>
         {p.desc ? (
           <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid hsl(210 20% 94%)', fontSize: 12.5, color: 'hsl(160 30% 22%)', lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>{p.desc}</div>

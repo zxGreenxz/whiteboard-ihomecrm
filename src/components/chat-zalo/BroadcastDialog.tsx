@@ -7,7 +7,7 @@ import { EMERALD } from './zaloTheme';
 import LabelFilter, { labelColor } from './LabelFilter';
 import ZaloAvatar from './ZaloAvatar';
 import type { ZaloAccount, ZaloConversation, ZaloLabel } from './types';
-import { conversationHasLabel, zaloLabelKey } from './conversationState';
+import { contactMatches, conversationHasLabel, zaloLabelKey } from './conversationState';
 
 interface Props {
   open: boolean;
@@ -101,10 +101,10 @@ function Composer({ conversations, accounts, labels, sending, initialMessage, on
   const byId = useMemo(() => new Map(conversations.map(c => [c.id, c])), [conversations]);
   const stale = [...selected.values()].filter(c => !byId.has(c.id) || c.accountId !== byId.get(c.id)?.accountId);
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const matches = contactMatches(search);
     return [...(review ? selected : byId).values()].filter(c =>
       (review || conversationHasLabel(c, labelFilter)) &&
-      (!q || [c.name, c.phone, c.sub, c.id, accountNames.get(c.accountId ?? '')].some(s => s?.toLowerCase().includes(q)))
+      matches(c, [c.id, accountNames.get(c.accountId ?? '')].join(' '))
     );
   }, [byId, selected, review, labelFilter, search, accountNames]);
   const lastPage = Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1);
@@ -150,7 +150,7 @@ function Composer({ conversations, accounts, labels, sending, initialMessage, on
 
   return <>
     <div className="flex flex-wrap items-center gap-2 min-w-0">
-      {!review && <LabelFilter labels={labels} selectedLabel={labelFilter} onSelect={value => { setLabelFilter(value); setPage(0); }} modal />}
+      {!review && <LabelFilter labels={labels} selectedLabel={labelFilter} onSelect={value => { setLabelFilter(value); setSearch(''); setPage(0); }} modal />}
       <label className="flex flex-1 min-w-[140px] items-center gap-2 text-sm rounded-md bg-muted px-2 py-1.5">
         <Search size={14} />
         <input value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} placeholder={review ? 'Tìm trong danh sách đã chọn…' : 'Tìm hội thoại…'} className="flex-1 min-w-0 bg-transparent" />
