@@ -40,7 +40,7 @@ describe("phiếu thường", () => {
     expect(voucherActionAvailability(phieu({ ...daHuy, cancellation_kind: null }), quanTri).restore).toBe(true);
   });
 
-  it.each([{ salary_staff_id: "nv-1" }, { handover_transfer_id: "bg-1" }, { system_source: "profit.distribution" }])("Khôi phục: %j lập lại từ trang của nó", (nguon) => {
+  it.each([{ salary_staff_id: "nv-1" }, { handover_transfer_id: "bg-1" }, { system_source: "profit.distribution" }, { system_source: "reservation.refund" }])("Khôi phục: %j lập lại từ trang của nó", (nguon) => {
     expect(voucherActionAvailability(phieu({ ...daHuy, ...nguon }), quanTri)).toMatchObject({ restore: false, copy: true });
   });
 

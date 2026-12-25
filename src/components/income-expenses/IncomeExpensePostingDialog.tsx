@@ -45,6 +45,7 @@ import { createPostingConfirmationImage } from '@/lib/postingConfirmationImage';
 import { buildPostingEvidenceItems, isPdfAttachment, pendingPreviewKey, type PostingEvidenceItem } from '@/lib/postingEvidenceItems';
 import { ledgerAwareVoucherFailure } from '@/lib/profitLedger/voucherFailure';
 import { warmUploadConnection, type UploadPhase } from '@/lib/storage/resilientUpload';
+import { phienBanGuiKem } from '@/lib/thuChi/hopDong';
 import { KHONG_GIU_SO_NAO } from '@/lib/thuChi/lapPhieu';
 import { soBatBuoc } from '@/lib/thuChi/nutPhieu';
 import { cn, formatVND } from '@/lib/utils';
@@ -523,12 +524,13 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
     }
     setLoiO(loi);
     setLoiGui(null);
+    const phienBan = mot ? phienBanGuiKem(mot, hoi.data?.[mot.id]) : {};
     if (Object.keys(loi).length > 0) { void focusFirstError(loi, { root: formRef.current }); return; }
 
     dangBam.current = true;
     try {
       if (quaLuong && hoaHong.staff && mot) {
-        await ganQuanLy.mutateAsync({ voucherId: mot.id, managerId: hoaHong.staff.staffId, expectedVersion: mot.approval_version, reason: COMMISSION_PAYROLL_REASON });
+        await ganQuanLy.mutateAsync({ voucherId: mot.id, managerId: hoaHong.staff.staffId, expectedVersion: phienBan.expectedApprovalVersion ?? mot.approval_version, reason: COMMISSION_PAYROLL_REASON });
       } else {
         // Ảnh còn đang tải thì chờ ở đây rồi tự đi tiếp; ảnh hỏng, hoặc vừa gỡ ảnh trong lúc chờ, thì dừng và nói rõ.
         const vuongAnh = coAnhMoi ? await anh.ensureReady(nhanNut) : null;
@@ -536,7 +538,7 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
         await anh.sendUrls(async (attachmentUrls): Promise<unknown> => {
           const lanChi = { organizationId, cashbookId, postedOn, evidenceIds: [], attachmentUrls };
           return mot
-            ? chiMot.mutateAsync({ ...lanChi, voucherId: mot.id, expectedApprovalVersion: mot.approval_version, expectedPostingVersion: mot.posting_version })
+            ? chiMot.mutateAsync({ ...lanChi, voucherId: mot.id, ...phienBan })
             : chiNhieu.mutateAsync({ ...lanChi, voucherIds: lam.map(item => item.phieu.id), expectedTotal: tong });
         });
       }

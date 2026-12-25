@@ -157,6 +157,25 @@ describe('Hoàn tác', () => {
   });
 });
 
+describe('bấm ngay sau khi vừa chi, dòng danh sách chưa tải lại', () => {
+  beforeEach(() => { H.nut = { 'v-1': { ...nut()['v-1'], approvalVersion: 4, postingVersion: 2, amount: 300 } as ThuChiNut }; });
+  it('Hoàn tác gửi phiên bản máy chủ vừa trả, không nêu tên sổ của lần trước', async () => {
+    moHop(a => a.undo(phieu({ account_name: 'Sổ lần trước' })));
+    expect(screen.getByText('Tiền trả lại sổ quỹ cũ, phiếu về Chưa chi.')).toBeTruthy();
+    ghiLyDo('Chọn nhầm sổ quỹ');
+    fireEvent.click(nutBam('Hoàn tác'));
+    await daDong();
+    expect(H.hoanTac).toHaveBeenCalledExactlyOnceWith({ voucherId: 'v-1', reason: 'Chọn nhầm sổ quỹ', expectedPostingVersion: 2, organizationId: 'org-1' });
+  });
+  it('Huỷ cũng vậy', async () => {
+    moHop(a => a.cancel(phieu()));
+    ghiLyDo('Ghi nhầm người nhận');
+    fireEvent.click(nutBam('Huỷ phiếu'));
+    await daDong();
+    expect(H.huy).toHaveBeenCalledExactlyOnceWith({ voucherId: 'v-1', reason: 'Ghi nhầm người nhận', expectedApprovalVersion: 4, expectedPostingVersion: 2 });
+  });
+});
+
 describe('Hoàn tác có câu dặn của máy chủ', () => {
   it('kể thêm nguyên văn dưới câu tiền về sổ nào', () => {
     H.nut = nut({ undo: { effects: ['Lương này đã trừ 100 đ tiền phòng, khớp lại khi chi lại hoặc huỷ phiếu.'] } });

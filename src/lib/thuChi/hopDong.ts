@@ -176,6 +176,10 @@ export interface ThuChiTraLuongResult {
 export interface ThuChiNut {
   voucherId: string;
   state: TrangThaiPhieu;
+  /** Phiên bản và số tiền của phiếu lúc máy chủ xét nút. Xem `phienBanGuiKem`. */
+  approvalVersion?: number | null;
+  postingVersion?: number | null;
+  amount?: number | null;
   pay: { allowed: boolean; reason: string | null; lockedCashbookId: string | null; hasImage: boolean };
   /** `effects`: câu máy chủ dặn thêm khi hoàn tác, hiện nguyên văn như của Huỷ. Vắng là không có gì để dặn. */
   undo: { allowed: boolean; reason: string | null; effects?: string[] };
@@ -269,11 +273,29 @@ function docNut(row: Record<string, unknown>): ThuChiNut {
   return {
     voucherId,
     state,
+    approvalVersion: so(row.approvalVersion),
+    postingVersion: so(row.postingVersion),
+    amount: so(row.amount),
     pay: { allowed: pay.allowed, reason: chu(pay.reason), lockedCashbookId: chu(pay.lockedCashbookId), hasImage: pay.hasImage === true },
     undo: { allowed: undo.allowed, reason: chu(undo.reason), effects: cacCau(undo.effects) },
     cancel: { allowed: cancel.allowed, reason: chu(cancel.reason), mode: cheDoHuy(cancel.mode), effects: cacCau(cancel.effects) },
     warnings: cacCanhBao(row.warnings),
   };
+}
+
+/**
+ * Hai phiên bản gửi kèm lệnh ghi, để máy chủ từ chối khi phiếu đã đổi sau lúc người bấm nhìn thấy. Lấy của câu trả lời nút: nhãn
+ * và nút trên màn theo đúng câu đó, còn dòng danh sách tải lại sau nên ngay sau một lần Chi hay Hoàn tác vẫn mang phiên bản cũ.
+ * Số tiền trên dòng khác số tiền máy chủ thấy thì gửi phiên bản của dòng: người bấm đang nhìn số cũ, phải bị từ chối.
+ */
+export function phienBanGuiKem(
+  phieu: { approval_version?: number | null; posting_version?: number | null; total_amount?: number | null },
+  nut: ThuChiNut | undefined,
+): { expectedApprovalVersion?: number | null; expectedPostingVersion?: number | null } {
+  const cungTien = nut?.amount == null || phieu.total_amount == null || nut.amount === Number(phieu.total_amount);
+  return nut?.approvalVersion != null && nut.postingVersion != null && cungTien
+    ? { expectedApprovalVersion: nut.approvalVersion, expectedPostingVersion: nut.postingVersion }
+    : { expectedApprovalVersion: phieu.approval_version, expectedPostingVersion: phieu.posting_version };
 }
 
 /** Kết quả hỏi nút, tra theo mã phiếu. Phiếu người bấm không nhìn thấy thì không có trong kết quả. */

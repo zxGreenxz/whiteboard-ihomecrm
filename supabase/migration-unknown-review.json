@@ -1374,7 +1374,7 @@
       ]
     },
     "supabase/migrations/20261224204938_mot_duong_thu_chi.sql": {
-      "sha256": "1a55badb9a9b88e1a4c08a4e44cdadef3381e66fc3307a5cb3406860185dac20",
+      "sha256": "f8e4789740db81b542ef9ef256dd60eaa3e3df4c5f57b2248bfe6813a4d5f1e4",
       "missingObjects": [
         "table:app_private.thu_chi_canh_bao",
         "function:app_private.thu_chi_mot_duong_v1",

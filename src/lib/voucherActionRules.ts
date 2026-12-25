@@ -55,11 +55,11 @@ export function payoutPostAllowedAsPayee(perms: PermsLike, right: "distribute" |
 
 /**
  * Phiếu đã huỷ mà `restore_income_expense` còn nhận. Phiếu đã chi rồi mới huỷ thì tiền đã đảo về sổ, huỷ là dứt; phiếu của
- * bảng lương, phiên bàn giao, kỳ chia lợi nhuận thì lập lại từ trang đó.
+ * bảng lương, phiên bàn giao, kỳ chia lợi nhuận, hoàn cọc giữ chỗ thì lập lại từ trang đó.
  */
 const khoiPhucDuoc = (v: ActionVoucher): boolean =>
   v.cancellation_kind !== "CANCELLED_AFTER_POSTING" && !v.salary_staff_id && !v.handover_transfer_id
-  && !v.system_source?.startsWith("profit.");
+  && !v.system_source?.startsWith("profit.") && v.system_source !== "reservation.refund";
 
 export function voucherActionAvailability(v: ActionVoucher, viewer: VoucherActionViewer): VoucherActionAvailability {
   const isCancelled = v.approval_status === "CANCELLED";

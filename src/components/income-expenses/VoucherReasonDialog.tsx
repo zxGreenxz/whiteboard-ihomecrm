@@ -21,11 +21,11 @@ import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { FinancialAlreadyRecordedError } from '@/lib/financialWorkflow';
 import { focusFirstError } from '@/lib/formErrors';
 import { ledgerAwareVoucherFailure } from '@/lib/profitLedger/voucherFailure';
-import { duLyDo, LY_DO_TOI_THIEU } from '@/lib/thuChi/hopDong';
+import { duLyDo, LY_DO_TOI_THIEU, phienBanGuiKem } from '@/lib/thuChi/hopDong';
 
 export interface VoucherReasonDialogProps {
   viec: 'HUY' | 'HOAN_TAC';
-  /** Bản mới nhất của phiếu: hai phiên bản trên phiếu đi kèm lệnh ghi. Chỉ có mã phiếu thì máy chủ vẫn xét đúng phiếu đó. */
+  /** Phiếu như màn gọi đang thấy. Chỉ có mã phiếu cũng được: phiên bản gửi kèm lấy theo câu trả lời của máy chủ (`phienBanGuiKem`). */
   voucher: Pick<IncomeExpenseWithRelations, 'id'> & Partial<IncomeExpenseWithRelations>;
   onClose: () => void;
   /** Đã ghi xong (hoặc máy báo phiếu đã xong từ trước): nơi gọi đóng hộp và làm mới số riêng của nó. */
@@ -49,7 +49,9 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
   const [thieuLyDo, setThieuLyDo] = useState(false);
   const [loiGui, setLoiGui] = useState<string | null>(null);
 
-  const soTien = voucher.account_name ? `sổ «${voucher.account_name}»` : 'sổ quỹ cũ';
+  // Dòng danh sách chưa kịp tải lại sau lần Chi vừa rồi thì tên sổ trên đó có thể là của lần trước: không nêu tên.
+  const dongCu = nut?.postingVersion != null && voucher.posting_version != null && nut.postingVersion !== voucher.posting_version;
+  const soTien = voucher.account_name && !dongCu ? `sổ «${voucher.account_name}»` : 'sổ quỹ cũ';
   const cacCau = !huy
     ? [laThu ? `Tiền trừ khỏi ${soTien}, phiếu về Chờ thu.` : `Tiền trả lại ${soTien}, phiếu về Chưa chi.`, ...(nut?.undo.effects ?? [])]
     : nut?.cancel.effects.length ? nut.cancel.effects : ['Phiếu chuyển sang Đã huỷ và vẫn còn trong lịch sử.'];
@@ -58,9 +60,10 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
     if (dangGui || !luat?.allowed) return;
     if (!duLyDo(lyDo)) { setThieuLyDo(true); void focusFirstError({ lyDo: 'Thiếu lý do' }, { root: hopRef.current }); return; }
     setLoiGui(null);
+    const phienBan = phienBanGuiKem(voucher, nut);
     try {
-      if (huy) await lenhHuy.mutateAsync({ voucherId: voucher.id, reason: lyDo, expectedApprovalVersion: voucher.approval_version, expectedPostingVersion: voucher.posting_version });
-      else await lenhHoanTac.mutateAsync({ voucherId: voucher.id, reason: lyDo, expectedPostingVersion: voucher.posting_version, organizationId: voucher.organization_id });
+      if (huy) await lenhHuy.mutateAsync({ voucherId: voucher.id, reason: lyDo, ...phienBan });
+      else await lenhHoanTac.mutateAsync({ voucherId: voucher.id, reason: lyDo, expectedPostingVersion: phienBan.expectedPostingVersion, organizationId: voucher.organization_id });
       onDone();
     } catch (error) {
       // Máy đối chiếu thấy lần bấm trước đã ghi: hook đã báo, chỉ còn đóng hộp và làm mới.

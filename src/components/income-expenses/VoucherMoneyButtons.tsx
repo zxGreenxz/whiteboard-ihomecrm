@@ -72,8 +72,9 @@ export function VoucherBatchPayButton({ batch, actions, look, nut, onPressed }: 
 }) {
   const chuaChi = batch.vouchers.filter(phieu => trangThaiPhieu(phieu, nut?.[phieu.id]) === 'CHUA_CHI');
   if (!chuaChi.length) return null;
-  // Phiếu tổng lớn thì chi từng lượt: bấm xong lượt này, nút còn lại phần sau.
-  const con = chuaChi.slice(0, CHI_NHIEU_TOI_DA);
+  // Phiếu tổng lớn thì chi từng lượt: bấm xong lượt này, nút còn lại phần sau. Phiếu đang bị chặn xếp cuối, không chiếm chỗ.
+  const chiDuoc = (phieu: { id: string }) => !nut || !!nut[phieu.id]?.pay.allowed;
+  const con = [...chuaChi.filter(chiDuoc), ...chuaChi.filter(phieu => !chiDuoc(phieu))].slice(0, CHI_NHIEU_TOI_DA);
   const mo = !!nut && !con.some(phieu => nut[phieu.id]?.pay.allowed);
   const lyDo = mo ? con.map(phieu => nut[phieu.id]?.pay.reason).find(Boolean) : null;
   const nhan = chuaChi.length > con.length ? `Chi ${con.length} trong ${chuaChi.length} phiếu` : `Chi ${con.length} phiếu`;

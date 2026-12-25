@@ -1099,7 +1099,10 @@ BEGIN
   -- 5. Các phiếu có hồ sơ riêng, tiền không ra vào sổ: sửa ở hồ sơ gốc.
   ELSIF v_nguon = 'reservation.refund' THEN
     v_mode := 'HOAN_KHACH';
-    v_ef := v_ef || 'Khách lại ở trạng thái chờ hoàn cọc. Hoàn lại ở trang Đặt cọc.'::text;
+    -- Phiếu cũ đã đảo tiền thì khoản cọc có thể đã hoàn bằng phiếu khác: huỷ nó không đổi gì ở trang Đặt cọc.
+    IF p_ie.posting_status::text <> 'REVERSED' THEN
+      v_ef := v_ef || 'Khách lại ở trạng thái chờ hoàn cọc. Hoàn lại ở trang Đặt cọc.'::text;
+    END IF;
     -- Hồ sơ cọc giữ chỗ tự đòi người giữ sổ có quyền hoàn tác, chủ công ty cũng vậy (reservation_authorize_reversal_v1).
     IF NOT COALESCE((p_nguoi->'so') ? COALESCE(v_goc.account_id, p_ie.account_id)::text, false)
        OR NOT app_private.thu_chi_co_quyen_v1(p_nguoi, p_ie.building_id, 'dao') THEN
@@ -3066,6 +3069,8 @@ BEGIN
       v_kq := v_kq || jsonb_build_object(
         'voucherId', v_ie.id,
         'state', app_private.thu_chi_trang_thai_v1(v_ie),
+        -- Đi cùng bộ nút: web gửi lại đúng hai phiên bản này khi bấm, không dùng của dòng danh sách có thể chưa kịp tải lại.
+        'approvalVersion', v_ie.approval_version, 'postingVersion', v_ie.posting_version, 'amount', v_ie.total_amount,
         'pay', jsonb_build_object('allowed', v_chi->'allowed', 'reason', v_chi->'reason',
                                   'lockedCashbookId', v_chi->'lockedCashbookId', 'hasImage', v_chi->'hasImage'),
         'undo', jsonb_build_object('allowed', v_ht->'allowed', 'reason', v_ht->'reason', 'effects', v_ht->'effects'),

@@ -96,6 +96,13 @@ describe('Chi cả phiếu tổng', () => {
     render(<VoucherBatchPayButton look="dialog" batch={dot(nhieu)} actions={a} />);
     fireEvent.click(screen.getByRole('button', { name: 'Chi 60 trong 65 phiếu' }));
     expect(a.pay).toHaveBeenCalledExactlyOnceWith(nhieu.slice(0, 60));
+    // 60 phiếu đầu đều đang bị chặn: vẫn chi được 5 phiếu còn lại, phiếu bị chặn đi sau.
+    cleanup();
+    const cam = nut('CHUA_CHI', { pay: { allowed: false, reason: 'Kỳ đã chốt.' } });
+    const theoMa = Object.fromEntries(nhieu.map((v, i) => [v.id, i < 60 ? cam : nut('CHUA_CHI')]));
+    render(<VoucherBatchPayButton batch={dot(nhieu)} actions={a} look="dialog" nut={theoMa} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Chi 60 trong 65 phiếu' }));
+    expect(a.pay).toHaveBeenLastCalledWith([...nhieu.slice(60), ...nhieu.slice(0, 55)]);
   });
 
   it('không phiếu con nào chi được: nút mờ kèm lý do; đợt đã chi hết: không có nút', () => {

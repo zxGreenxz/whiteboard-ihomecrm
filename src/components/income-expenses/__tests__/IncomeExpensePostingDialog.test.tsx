@@ -156,6 +156,17 @@ describe('chi một phiếu', () => {
     expect(H.xoaFile).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['vừa hoàn tác, dòng danh sách chưa tải lại: gửi phiên bản máy chủ vừa trả', 1_500_000, { expectedApprovalVersion: 3, expectedPostingVersion: 3 }],
+    ['số tiền máy chủ thấy đã khác số trên hộp: gửi phiên bản cũ để bị từ chối', 1_900_000, { expectedApprovalVersion: 2, expectedPostingVersion: 1 }],
+  ])('%s', async (_ten, amount, phienBan) => {
+    H.nut = { [PHIEU]: { ...nut(PHIEU, { hasImage: true }), approvalVersion: 3, postingVersion: 3, amount } };
+    render(<Khung />);
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject(phienBan);
+  });
+
   it('phiếu đã có ảnh thì không bắt thêm ảnh; ảnh của phiếu không có nút gỡ', async () => {
     H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
     render(<Khung vouchers={[phieu({ attachments: [ANH_CU] })]} />);
