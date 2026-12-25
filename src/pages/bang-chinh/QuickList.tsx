@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { PermsLike } from '@/lib/permissionCheck';
 import { formatCount, fullMoney, shortMoney } from './format';
+import { roomLabel } from './metrics';
+import { UnpaidDetails } from './UnpaidDetails';
 import {
   feeOf, NOTHING, rowAction, rowOpen, rowText, SEARCH_HINT, searchRows, SHORT_DEPOSITS, usableFilters, type OpenRequest,
 } from './quickView';
@@ -63,13 +65,19 @@ export function QuickList({ tileId, model, today, perms, page, pageTitle, fee, s
   const [wantedFilter, setWantedFilter] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [all, setAll] = useState(false);
-  const everything = useMemo(() => [...model.rows, ...(model.soon ?? [])], [model]);
+  // Ô đếm phòng, còn tìm và lọc theo từng hoá đơn của đúng khách.
+  const everything = useMemo(() => model.unpaid?.invoices.map((invoice): TileRow => ({
+    id: invoice.id, label: roomLabel(invoice.buildingName, invoice.roomName),
+    detail: invoice.customer, code: [invoice.invoiceNumber, invoice.contractNumber].join(' '),
+    group: invoice.status === 'partial' ? 'dong-thieu' : 'chua-dong',
+  })) ?? [...model.rows, ...(model.soon ?? [])], [model]);
   const rows = useMemo(() => (fee ? everything.filter((row) => feeOf(row) === fee) : everything), [everything, fee]);
   // Danh sách chỉ là phần đầu thì số đếm của từng nhóm sẽ thiếu, nên không ghi số.
   const beyond = Math.max(0, (model.rowsTotal ?? model.rows.length) - model.rows.length);
   const filters = usableFilters(tileId, rows);
   const filter = filters.find((item) => item.id === wantedFilter) ?? filters[0];
   const matched = searchRows(filter ? rows.filter(filter.match) : rows, searching ? search : '');
+  const invoiceIds = model.unpaid && new Set(matched.map((row) => row.id));
   const shown = all ? matched : matched.slice(0, ROWS_FIRST);
   const most = Math.max(1, ...model.rows.map((row) => (model.value > 0 ? ((row.amount ?? 0) / model.value) * 100 : 0)));
   const short = tileId === 'cho-coc' ? model.side : undefined;
@@ -84,7 +92,8 @@ export function QuickList({ tileId, model, today, perms, page, pageTitle, fee, s
                   type="button" key={item.id} aria-pressed={item === filter}
                   onClick={() => { setWantedFilter(item.id); setAll(false); }}
                 >
-                  {item.label}{beyond === 0 && <span>{formatCount(rows.filter(item.match).length)}</span>}
+                  {model.unpaid && item.id === 'dong-thieu' ? 'Một phần' : item.label}
+                  {beyond === 0 && <span>{formatCount(rows.filter(item.match).length)}</span>}
                 </button>
               ))}
             </div>
@@ -102,7 +111,11 @@ export function QuickList({ tileId, model, today, perms, page, pageTitle, fee, s
         </div>
       )}
       <div className="bc-q-body">
-        {shown.length > 0 && (
+        {invoiceIds && matched.length > 0 && model.unpaid && (
+          <UnpaidDetails invoices={model.unpaid.invoices} visibleIds={invoiceIds}
+            perms={perms} onOpenPath={(path) => onOpen({ path })} />
+        )}
+        {!model.unpaid && shown.length > 0 && (
           <ul className="bc-q-rows" aria-label={TILE_CATALOG[tileId].title}>
             {shown.map((row) => (
               <QuickRow
@@ -111,7 +124,7 @@ export function QuickList({ tileId, model, today, perms, page, pageTitle, fee, s
             ))}
           </ul>
         )}
-        {matched.length > shown.length && (
+        {!model.unpaid && matched.length > shown.length && (
           <button type="button" className="bc-more" onClick={() => setAll(true)}>Xem thêm {formatCount(matched.length - shown.length)} dòng</button>
         )}
         {matched.length === shown.length && shown.length > 0 && beyond > 0 && (

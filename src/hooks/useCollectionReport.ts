@@ -29,10 +29,10 @@ import { useThuTienBuildings } from '@/hooks/useThuTienBuildings';
 // của trang so theo name. organization_id: sổ nhận tiền (get_receiving_cashbooks_v1)
 // đọc theo ĐÚNG tổ chức của hoá đơn — máy chủ từ chối toà của tổ chức khác.
 const THU_TIEN_SELECT = `
-  id, organization_id, invoice_number, billing_month, status, total_amount, paid_amount,
+  id, organization_id, invoice_number, billing_month, kind, status, deleted_at, total_amount, paid_amount,
   remaining_amount, notes, building_id, room_id, contract_id,
   contract:contracts!invoices_contract_id_fkey (
-    id,
+    id, contract_number, status,
     contract_customers!contract_customers_contract_id_fkey (
       id, is_representative,
       customer:customers!contract_customers_customer_id_fkey (id, full_name, phone)
@@ -107,8 +107,14 @@ export const useThuTienInvoices = (billing_month: string) => {
         };
       });
     },
+    select: visibleInvoices,
   });
 };
+
+/** Lọc cả bản ghi cập nhật trong cache trước khi quy về ba trạng thái thu tiền. */
+const visibleInvoices = (rows: InvoiceWithRelations[]) => rows.filter(
+  (invoice) => !invoice.deleted_at && invoice.status !== 'CANCELLED' && invoice.status !== 'DRAFT',
+);
 
 interface CollectionReportParams {
   /** undefined = tất cả toà */

@@ -25,7 +25,21 @@ describe('so hai lần đọc', () => {
   });
   it('phòng thu đủ khác với phòng không còn hoá đơn', () => {
     const mark = markOf(model(2, [row('A', 5), row('B', 5)]), 1);
-    expect(diffTile('chua-thu', mark, model(0, [], { done: { A: [] } }), 2)?.text).toBe('A đã thu đủ; B không còn hoá đơn chờ thu');
+    expect(diffTile('chua-thu', mark, model(0, [], { done: { A: [] } }), 2)?.text).toBe('A hết dư nợ; B không còn hoá đơn chờ thu');
+  });
+  it('không lấy hoá đơn còn lại hay đã trả từ trước làm chứng từ giảm dư nợ', () => {
+    const a = { kind: 'invoice' as const, id: 'a' }, b = { kind: 'invoice' as const, id: 'b' };
+    const first = markOf(model(1, [{ ...row('P', 100), refs: [a, b] }]), 1);
+    const other = model(1, [{ ...row('P', 40), refs: [b], path: '/invoices/b' }]);
+    const moved = diffTile('chua-thu', first, other, 2);
+    expect(moved?.path).toBeUndefined();
+    expect(moved?.refs).toEqual([]);
+    const gone = model(0, [], { done: { P: [a] } });
+    expect(diffTile('chua-thu', markOf(other, 2), gone, 3)?.refs).toEqual([]);
+    const paid = model(0, [], { done: { P: [a, b] } });
+    expect(diffTile('chua-thu', markOf(other, 2), paid, 3)?.refs).toEqual([b]);
+    const partial = model(1, [{ ...row('P', 20), refs: [b], path: '/invoices/b' }]);
+    expect(diffTile('chua-thu', markOf(other, 2), partial, 3)?.refs).toEqual([b]);
   });
   it('khoản vừa trả xong mang theo mã phiếu mới để tra ai trả', () => {
     const paid = diffTile('chi-phi', markOf(model(5, [row('A', 5)]), 1), model(0, [], { done: { A: [{ kind: 'voucher', id: 'v1' }] } }), 2);

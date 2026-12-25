@@ -124,10 +124,11 @@ it('hết hạn: dùng tổng thật của máy chủ chứ không phải số d
 
 it('chưa thu tiền: phòng hai hoá đơn chỉ xong khi cả hai đã đủ', () => {
   const invoice = (id: string, roomId: string, over: Partial<InvoiceFact>): InvoiceFact => ({
+    invoiceKind: 'MONTHLY', invoiceNumber: id, contractId: id, contractNumber: null,
     id, roomId, roomName: roomId, buildingId: 'b1', buildingName: 'Toà A', customer: 'K', remaining: 0, paid: 0, status: 'paid', payments: [], ...over,
   });
   const model = unpaidModel([
-    invoice('i1', 'r1', { paid: 100, payments: [{ date: TODAY, amount: 100 }] }),
+    invoice('i1', 'r1', { paid: 100, payments: [{ date: TODAY, amount: 100, method: 'TM' }] }),
     invoice('i2', 'r1', { status: 'partial', paid: 40, remaining: 60 }),
     invoice('i3', 'r2', {}),
   ], MONTH, TODAY);

@@ -75,6 +75,8 @@
     "src/pages/bang-chinh/tileNotifications.ts",
     "src/pages/bang-chinh/tileReadings.ts",
     "src/pages/bang-chinh/types.ts",
+    "src/pages/bang-chinh/UnpaidDetails.tsx",
+    "src/pages/bang-chinh/unpaidGroups.ts",
     "src/pages/bang-chinh/useBoardChanges.ts",
     "src/pages/bang-chinh/useFit.ts",
     "src/pages/bang-chinh/useHoldWatch.ts",

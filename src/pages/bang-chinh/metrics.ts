@@ -7,7 +7,7 @@
 import { compareBuildingNames, compareBuildingThenRoom } from '@/lib/roomSort';
 import { addDaysISO, diffDaysISO, formatISODayMonth } from '@/lib/vnDate';
 import { formatCount, fullMoney, shiftMonth, shortMoney } from './format';
-import type { MapBuilding, RoomState, RowRef, TileFact, TileGroup, TileMeter, TileModel, TileRow, TileToday, ValueKind } from './types';
+import type { InvoiceFact, MapBuilding, RoomState, RowRef, TileFact, TileGroup, TileMeter, TileModel, TileRow, TileToday, ValueKind } from './types';
 
 /** Lệch dưới mức này coi như đã đủ cọc (cùng ngưỡng trang Cọc). */
 const DEPOSIT_TOLERANCE = 10_000;
@@ -514,82 +514,93 @@ export function forfeitModel(facts: readonly ForfeitFact[], month: string, today
 /** Ba ô tiền chỉ nhìn khoản của tháng đang xem, nên câu «hôm nay» phải nói rõ là tiền của tháng nào. */
 const monthWord = (month: string): string => `tháng ${Number(month.slice(5))}`;
 
-export interface InvoiceFact {
-  id: string;
-  roomId: string | null;
-  roomName: string | null;
-  buildingId: string;
-  buildingName: string;
-  customer: string;
-  remaining: number;
-  paid: number;
-  status: 'paid' | 'partial' | 'unpaid';
-  /** Các lần thu còn hiệu lực. */
-  payments: readonly { date: string; amount: number }[];
-}
+export type { InvoiceFact } from './types';
 
-/** Phòng có đóng tiền trong một ngày, cùng số tiền của ngày đó. */
-function collectedOn(rooms: ReadonlyMap<string, InvoiceFact[]>, day: string): TileRow[] {
+export const roomCount = (items: readonly InvoiceFact[]) =>
+  new Set(items.map((invoice) => invoice.roomId).filter(Boolean)).size;
+
+/** Chỉ đếm phòng một lần, nhưng khách, tiền và đường dẫn luôn theo từng hoá đơn. */
+function collectedOn(invoices: readonly InvoiceFact[], day: string) {
   const rows: TileRow[] = [];
-  for (const [key, list] of rooms) {
-    const first = list[0];
-    const paidHere = list.filter((invoice) => invoice.payments.some((payment) => payment.date === day));
-    const amount = paidHere.flatMap((invoice) => invoice.payments)
-      .reduce((total, payment) => total + (payment.date === day ? payment.amount : 0), 0);
-    if (!first || amount <= 0) continue;
-    rows.push({
-      id: `paid:${key}`, label: roomLabel(first.buildingName, first.roomName), detail: first.customer, amount,
-      buildingId: first.buildingId, buildingName: first.buildingName,
-      path: paidHere.length === 1 && paidHere[0] ? `/invoices/${paidHere[0].id}` : undefined,
-    });
-  }
-  return rows.sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0) || byPlace(a, b));
-}
-
-export function unpaidModel(invoices: readonly InvoiceFact[], month: string, today: string): TileModel {
-  // Đếm theo PHÒNG: phòng có hai hoá đơn trong tháng chỉ xong khi cả hai đã thu đủ.
-  const rooms = new Map<string, InvoiceFact[]>();
+  const paid: InvoiceFact[] = [];
+  let offset = 0;
   for (const invoice of invoices) {
-    const key = invoice.roomId ?? invoice.id;
-    rooms.set(key, [...(rooms.get(key) ?? []), invoice]);
-  }
-  const rows: TileRow[] = [];
-  const done: Record<string, RowRef[]> = {};
-  for (const [key, list] of rooms) {
-    const first = list[0];
-    if (!first) continue;
-    const open = list.filter((invoice) => invoice.status !== 'paid');
-    const refs = list.map((invoice): RowRef => ({ kind: 'invoice', id: invoice.id }));
-    if (open.length === 0) { done[`unpaid:${key}`] = refs; continue; }
-    const paid = open.reduce((total, invoice) => total + invoice.paid, 0);
+    let amount = 0;
+    for (const payment of invoice.payments) {
+      if (payment.date !== day) continue;
+      if (payment.method === 'CT') offset += payment.amount;
+      else if (['TM', 'TT', 'TK'].includes(payment.method)) amount += payment.amount;
+    }
+    if (amount <= 0) continue;
+    paid.push(invoice);
     rows.push({
-      id: `unpaid:${key}`, label: roomLabel(first.buildingName, first.roomName),
-      detail: [first.customer, paid > 0 ? `đã thu ${shortMoney(paid)}` : null].filter(Boolean).join(', '),
-      amount: open.reduce((total, invoice) => total + invoice.remaining, 0),
-      buildingId: first.buildingId, buildingName: first.buildingName,
-      path: open.length === 1 && open[0] ? `/invoices/${open[0].id}` : undefined,
-      group: paid > 0 ? 'dong-thieu' : 'chua-dong', refs,
+      id: `paid:${invoice.id}`, label: roomLabel(invoice.buildingName, invoice.roomName),
+      detail: [invoice.customer, invoice.invoiceNumber].filter(Boolean).join(' · '), amount,
+      buildingId: invoice.buildingId, buildingName: invoice.buildingName, path: `/invoices/${invoice.id}`,
     });
   }
   rows.sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0) || byPlace(a, b));
-  const remaining = sum(rows);
-  const total = rooms.size;
-  const collected = collectedOn(rooms, today);
+  return { rows, count: roomCount(paid), offset };
+}
+
+export function unpaidModel(invoices: readonly InvoiceFact[], month: string, today: string): TileModel {
+  const open = invoices.filter((invoice) => invoice.status !== 'paid' && invoice.remaining > 0);
+  const rooms = new Map<string, InvoiceFact[]>();
+  const done: Record<string, RowRef[]> = {};
+  for (const invoice of invoices) {
+    if (!invoice.roomId) continue;
+    const key = `unpaid:${invoice.roomId}`;
+    if (invoice.status === 'paid') (done[key] ??= []).push({ kind: 'invoice', id: invoice.id });
+  }
+  // Ô tổng và biểu đồ theo phòng. Không gán số gộp nhiều hoá đơn cho một người.
+  for (const invoice of open) {
+    if (!invoice.roomId) continue;
+    const key = `unpaid:${invoice.roomId}`;
+    delete done[key];
+    const list = rooms.get(key) ?? [];
+    list.push(invoice);
+    rooms.set(key, list);
+  }
+  const rows: TileRow[] = [];
+  for (const [key, list] of rooms) {
+    const first = list[0];
+    if (!first) continue;
+    rows.push({
+      id: key, label: roomLabel(first.buildingName, first.roomName),
+      detail: list.length === 1 ? first.customer : `${list.length} hoá đơn còn nợ`,
+      amount: list.reduce((total, invoice) => total + invoice.remaining, 0),
+      buildingId: first.buildingId, buildingName: first.buildingName,
+      path: list.length === 1 ? `/invoices/${first.id}` : undefined,
+      group: list.some((invoice) => invoice.status === 'partial') ? 'dong-thieu' : 'chua-dong',
+      refs: list.map(({ id }) => ({ kind: 'invoice', id })),
+    });
+  }
+  rows.sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0) || byPlace(a, b));
+  const remaining = open.reduce((total, invoice) => total + invoice.remaining, 0);
+  const total = roomCount(invoices);
+  const collected = collectedOn(invoices, today);
+  const received = sum(collected.rows);
   return {
     kind: 'count', value: rows.length, unit: 'phòng',
-    note: total === 0 ? 'Tháng này chưa có hoá đơn'
-      : rows.length === 0 ? 'Đã thu đủ cả tháng' : `còn ${shortMoney(remaining)}`,
+    note: !invoices.length ? 'Tháng này chưa có hoá đơn'
+      : !open.length ? 'Không còn dư nợ' : `${open.length} hoá đơn · ${shortMoney(remaining)}`,
     rows, done, groups: groupBy(rows, () => 1), groupsKind: 'count',
-    progress: total ? { done: total - rows.length, total, label: 'phòng đã thu' } : undefined,
-    side: rows.length ? { kind: 'money', value: remaining, label: 'còn phải thu' } : undefined,
+    unpaid: { month, invoices: open },
+    progress: total ? { done: total - rows.length, total, label: 'phòng hết nợ' } : undefined,
+    side: open.length ? { kind: 'money', value: remaining, label: 'còn phải thu' } : undefined,
     today: todayOf(
-      'count', collected.length, `phòng đóng tiền ${monthWord(month)}, được ${shortMoney(sum(collected))}`, `chưa ai đóng tiền ${monthWord(month)}`,
-      collected, collectedOn(rooms, yesterdayOf(today)).length,
+      'count', collected.count, `phòng đóng tiền ${monthWord(month)}, được ${shortMoney(received)}`,
+      received > 0 ? `phòng xác định được · thực thu ${shortMoney(received)}` : `chưa ai đóng tiền ${monthWord(month)}`,
+      collected.rows, collectedOn(invoices, yesterdayOf(today)).count,
     ),
     facts: [
       { label: 'Phòng có hoá đơn', value: formatCount(total) },
-      { label: 'Đã thu đủ', value: formatCount(total - rows.length) },
+      { label: 'Phòng hết nợ', value: formatCount(total - rows.length) },
+      { label: 'Phòng còn nợ', value: formatCount(rows.length) },
+      { label: 'Hoá đơn còn nợ', value: formatCount(open.length) },
       { label: 'Còn phải thu', value: fullMoney(remaining) },
+      { label: 'Khách đóng hôm nay', value: fullMoney(received) },
+      { label: 'Cấn trừ hôm nay', value: fullMoney(collected.offset) },
     ],
   };
 }

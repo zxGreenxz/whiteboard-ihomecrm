@@ -5,6 +5,8 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useCollectionReport } from '@/hooks/useCollectionReport';
 import {
   collectStatus,
+  collectionCaption,
+  collectionOffsets,
   fmtFull,
   fmtK,
   remainingOf,
@@ -41,9 +43,9 @@ const fmtClock = (iso?: string | null): string => {
 
 const bName = (inv: InvoiceWithRelations) => inv.building?.name ?? '—';
 const byBuildingRoom = (a: InvoiceWithRelations, z: InvoiceWithRelations) =>
-  bName(a) === bName(z)
+  a.building_id === z.building_id
     ? (a.room?.name ?? '').localeCompare(z.room?.name ?? '', 'vi', { numeric: true })
-    : bName(a).localeCompare(bName(z), 'vi');
+    : bName(a).localeCompare(bName(z), 'vi') || a.building_id.localeCompare(z.building_id);
 
 export function CollectionReport({ show, onClose, buildings, defaultBuildingId, billingMonth }: Props) {
   const [bSel, setBSel] = useState(defaultBuildingId);
@@ -132,6 +134,7 @@ export function CollectionReport({ show, onClose, buildings, defaultBuildingId, 
     [invoices, showDue],
   );
   const totalCollected = collectedRows.reduce((s, r) => s + scopeCollected(r), 0);
+  const offsets = mSel !== 'all' ? 0 : byInvoice ? collectionOffsets(collectedRows) : collectionOffsets(collectedRows, scopeDay, scopeDay);
   const totalRemaining = dueRows.reduce((s, r) => s + remainingOf(r), 0);
   const showAll = bSel === 'all';
 
@@ -152,7 +155,7 @@ export function CollectionReport({ show, onClose, buildings, defaultBuildingId, 
         : timeName;
 
   const dueByBuilding = buildings
-    .map((b) => ({ b, rows: dueRows.filter((r) => bName(r) === b.name) }))
+    .map((b) => ({ b, rows: dueRows.filter((r) => r.building_id === b.id) }))
     .filter((g) => g.rows.length > 0);
 
   return (
@@ -265,6 +268,7 @@ export function CollectionReport({ show, onClose, buildings, defaultBuildingId, 
             </div>
             <div className="rp-total-sub">
               {collectedRows.length} {byInvoice ? 'hóa đơn có số đã trả' : 'hóa đơn có phiếu thu'}
+              {offsets > 0 && ` · Cấn trừ ${fmtFull(offsets)}`}
               {totalRemaining > 0 ? ` · còn phải thu ${fmtFull(totalRemaining)}` : ''}
             </div>
           </div>
@@ -282,15 +286,15 @@ export function CollectionReport({ show, onClose, buildings, defaultBuildingId, 
               </div>
               {collectedRows.map((r, i) => {
                 const full = collectStatus(r) === 'paid';
-                const newGroup = showAll && (i === 0 || bName(collectedRows[i - 1]) !== bName(r));
-                const groupRows = collectedRows.filter((x) => bName(x) === bName(r));
+                const newGroup = showAll && (i === 0 || collectedRows[i - 1]?.building_id !== r.building_id);
+                const groupRows = collectedRows.filter((x) => x.building_id === r.building_id);
                 const groupSum = groupRows.reduce((s, x) => s + scopeCollected(x), 0);
                 return (
                   <div key={r.id}>
                     {newGroup && (
                       <div className="rp-group">
                         <span className="rp-group-b">{bName(r)}</span>
-                        <span className="rp-group-c">{groupRows.length} phòng</span>
+                        <span className="rp-group-c">{groupRows.length} hoá đơn</span>
                         <span className="rp-group-s">{fmtFull(groupSum)}</span>
                       </div>
                     )}
@@ -316,16 +320,16 @@ export function CollectionReport({ show, onClose, buildings, defaultBuildingId, 
           {dueRows.length > 0 && (
             <div className="rp-due">
               <div className="rp-due-head">
-                Chưa thu · {dueRows.length} phòng · {fmtFull(totalRemaining)}
+                Còn nợ · {dueRows.length} hoá đơn · {fmtFull(totalRemaining)}
               </div>
               {showAll ? (
                 dueByBuilding.map(({ b, rows }) => (
                   <div className="rp-due-grp" key={b.id}>
-                    <div className="rp-due-gb">{b.name} · {rows.length} phòng</div>
+                    <div className="rp-due-gb">{b.name} · {rows.length} hoá đơn</div>
                     <div className="rp-due-chips">
                       {rows.map((r) => (
                         <span className="rp-due-chip" key={r.id}>
-                          {r.room?.name} · {fmtK(remainingOf(r))}
+                          {r.room?.name} · {collectionCaption(r)} · {fmtFull(remainingOf(r))}
                         </span>
                       ))}
                     </div>
@@ -335,7 +339,7 @@ export function CollectionReport({ show, onClose, buildings, defaultBuildingId, 
                 <div className="rp-due-chips">
                   {dueRows.map((r) => (
                     <span className="rp-due-chip" key={r.id}>
-                      {r.room?.name} · {fmtK(remainingOf(r))}
+                      {r.room?.name} · {collectionCaption(r)} · {fmtFull(remainingOf(r))}
                     </span>
                   ))}
                 </div>

@@ -128,7 +128,7 @@ export const TILE_CATALOG: Record<TileId, TileSpec> = {
   'chua-thu': {
     id: 'chua-thu', face: 'phong', title: 'Phòng chưa thu tiền',
     brief: 'Có hoá đơn tháng này, chưa thu đủ', now: 'phòng còn thiếu', tone: 'trang', monthly: true,
-    meaning: 'Phòng có hoá đơn trong tháng mà chưa thu đủ.',
+    meaning: 'Mỗi phòng chỉ tính một lần trong tổng, kể cả khi có nhiều hợp đồng còn nợ.',
     forms: ['vong', 'tien-do', 'thanh-toa', 'the-phong', 'con-so'],
     reads: [{ module: 'thu_tien', action: 'view' }],
     targets: [{ path: '/thu-tien', title: 'Thu tiền', module: 'thu_tien', action: 'view' }],
