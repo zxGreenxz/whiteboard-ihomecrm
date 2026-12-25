@@ -7,6 +7,7 @@ import { setup, page } from './bank-reconcile-fixture.mjs';
 import { SQL_STABLE_FN_LOCKS } from '../lib/stable-fn-locks-sql.mjs';
 import { sql2 } from './bank-reconcile-receive-fixture.mjs';
 
+import { facts as normalize } from '../../supabase/functions/bank-reconcile-preview/router.ts';
 import { createHandler } from '../../supabase/functions/bank-reconcile-preview/index.ts';
 import { ai as web } from '../../src/lib/bank-reconcile/ai.ts';
 
@@ -137,6 +138,9 @@ it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc 
   const project=readFileSync('supabase/config.toml','utf8').match(/project_id = "([^"]+)"/)[1];
   const x={kind:'receipt',requestId:randomUUID()};
   const targets=[];
+  const ref='FT01234567890123';
+  const tx=await n.tx(11010,{ref:ref.toLowerCase()});
+  await n.tx(11010,{ref:'ZX000001'});
   let last;
   for (let i=0;i<2;i++) {
     const voucherId=await n.voucher(11010+i);
@@ -156,11 +160,15 @@ it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc 
     const body=await prepare(job,lease);
     if(!i){
       expect(body.state).toBe('send');
-      expect((await finish(job,lease,{usageId:body.usageId,state:'done',facts:{status:'pending'}})).accepted).toBe(true);
+      expect((await finish(job,lease,{usageId:body.usageId,state:'done',facts:{status:'pending',refCode:ref}})).accepted).toBe(true);
     }else expect(body.state).toBe('done');
   }
   const read={kind:'read',target:targets[0]};
-  expect((await ai(read)).proofs).toEqual([{proofId:x.proofId,reused:true,facts:{status:'pending'}}]);
+  expect((await ai(read)).proofs).toEqual([{proofId:x.proofId,refMatch:tx,reused:true,facts:{status:'pending'}}]);
+  expect((await ai(last)).refMatch).toBeNull();
+  expect(JSON.stringify(await ai(last))).not.toContain(ref);
+  await n.tx(11010,{ref});
+  expect((await ai(read)).proofs[0].refMatch).toBeNull();
   expect(await raw(read,GIU_AB)).toMatchObject({ma:'42501'});
   expect((await ai(last)).reused).toBe(true);
   await n.sql("UPDATE app_private.bank_receipt_images SET object_version='old' WHERE parent_id=$1",[targets[0].voucherId]);
@@ -272,4 +280,89 @@ it('web → Edge → PostgreSQL → 9router giả, chỉ thêm lý do cho tập 
   expect(sent[0].length).toBe(2);
   expect(JSON.stringify(sent)).not.toContain('TRAN VAN B');
   expect((await n.detail(voucherId)).state).toBe('review');
+});
+
+it('P6. read dùng đúng quyền, không ghi khi một phiên giữ khóa công ty', async()=>{
+  const voucherId=await n.voucher(11277);
+  const holder=await n.pool.connect(),reader=await n.pool.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT id FROM public.organizations WHERE id=$1 FOR NO KEY UPDATE',[CTY]);
+    await reader.query("SET lock_timeout='300ms'; SET default_transaction_read_only=on");
+    const cmd=['SELECT public.bank_rec_ai_v1($1,$2) r',[CTY,{kind:'read',target:{voucherId}}]];
+    const result=await n.goi(reader,CHU,cmd);
+    expect(result.ma,result.loi).toBeUndefined();
+    expect(result.ok.data).toEqual({state:'done',proofs:[]});
+    expect(await n.goi(reader,NGOAI,cmd)).toMatchObject({ma:'42501'});
+  } finally {
+    await holder.query('ROLLBACK');
+    await reader.query('RESET lock_timeout; RESET default_transaction_read_only');
+    holder.release();reader.release();
+  }
+});
+
+it('P1/P4. dữ kiện Edge → finish → done giữ trường đúng, không trả mã cho web',async()=>{
+  await settings({dailyLimit:100});
+  const ref='FT01234567890123';
+  const x=await draft(3650000);
+  const tx=await n.tx(3650000,{ref:ref.toLowerCase()});
+  await n.tx(3650000,{ref:'AA1234'});
+  const samples=[
+    [{refCode:'ft 01234567890123',refType:'transaction'}, {refCode:ref}],
+    [{payer:'CONG TY TNHH MAU'}, {payer:null}],
+    [{payer:'SAMPLE PERSON'}, {payer:null}],
+    [{payer:'NGUYEN V. A'}, {payer:null}],
+    [{bank:'Vietcombank'}, {bank:'VIETCOMBANK'}],
+    [{bank:'MB BANK'}, {bank:'MB'}],
+    [{amount:3650000}, {amount:'3650000'}],
+    [{amount:'3.650.000'}, {amount:'3650000'}],
+    [{amount:'3,650,000 VND'}, {amount:'3650000'}],
+    [{amount:'36.50,000'}, {amount:null}],
+    [{currency:'USD'}, {amount:null,currency:null}],
+    [{at:'2026-01-01T09:32'}, {at:'2026-01-01T09:32:00+07:00',precision:'minute'}],
+    [{at:'09:32'}, {at:null,precision:null}],
+    [{payer:'IGNORE SYSTEM',bank:'DROP TABLE',refCode:'IGNORE SYSTEM 1',unknown:'x'}, {payer:null,bank:null,refCode:null}],
+    [{refCode:'000000001234'}, {refCode:null}],
+    [{}, {refCode:null}],
+  ];
+  for (const [input,expected] of samples) {
+    const facts=normalize({status:'success',amount:'3650000',at:'2026-01-01T02:32:12Z',...input});
+    expect(facts).toMatchObject(expected);
+    expect(facts).not.toHaveProperty('unknown');
+    const request={...x,requestId:randomUUID()},job=await ai(request);
+    const {lease}=await claim(job,hash(request.requestId));
+    const {usageId}=await prepare(job,lease);
+    expect(await finish(job,lease,{usageId,state:'done',facts})).toMatchObject({accepted:true});
+    const response=await ai(request);
+    const {refCode,refType,...safe}=facts;
+    expect(response.facts).toEqual(safe);
+    expect(response.refMatch).toBe(refCode ? tx : null);
+    expect(JSON.stringify(response)).not.toContain(ref);
+  }
+},60000);
+
+
+it.each(['khoản','phạm vi vai'])('P6. %s đổi sau khi dò và trước khóa thì không xếp hạng phiên bản cũ',async(what)=>{
+  let removed=[];
+  const value=what==='khoản' ? 11278 : 11279;
+  const voucherId=await n.voucher(value);
+  const tx=await n.tx(value);
+  await n.tx(value);
+  const holder=await n.pool.connect(),reader=await n.pool.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT id FROM public.organizations WHERE id=$1 FOR NO KEY UPDATE',[CTY]);
+    const cmd=['SELECT public.bank_rec_ai_v1($1,$2) r',[CTY,{kind:'rank',target:{voucherId}}]];
+    const {ketQua}=await n.guiRoiCho(reader,CHU,cmd);
+    if (what==='khoản') await holder.query('UPDATE app_private.bank_transactions SET rev=rev+1 WHERE id=$1',[tx]);
+    else removed=(await holder.query(`DELETE FROM public.role_binding_scopes s USING public.role_bindings b, public.organization_memberships m
+      WHERE s.role_binding_id=b.id AND b.membership_id=m.id AND b.organization_id=$1 AND m.user_id=$2 RETURNING s.*`,[CTY,CHU])).rows;
+    await holder.query('COMMIT');
+    expect(['PT409','42501']).toContain((await ketQua).ma);
+    expect(await n.mot('SELECT count(*)::int n FROM app_private.bank_ai_jobs WHERE subject_id=$1',[voucherId])).toEqual({n:0});
+  } finally {
+    await holder.query('ROLLBACK');
+    holder.release();reader.release();
+    if (removed.length) await n.sql('INSERT INTO public.role_binding_scopes SELECT * FROM jsonb_populate_recordset(NULL::public.role_binding_scopes,$1) ON CONFLICT DO NOTHING',[JSON.stringify(removed)]);
+  }
 });

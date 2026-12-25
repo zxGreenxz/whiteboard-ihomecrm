@@ -15,10 +15,10 @@ const voucher = z.object({
 });
 const hint = z.object({
   buildingId: id, roomId: id, roomName: z.string().nullable(), customerName: z.string().nullable(),
-  invoiceId: id.nullable(), contractId: id, canOpen: z.boolean(), count: z.int(), reason: z.string(),
+  invoiceId: id.nullable(), billingMonth: z.string().nullish(), contractId: id, canOpen: z.boolean(), count: z.int(), reason: z.string(),
 });
 const incoming = z.object({
-  txId: id, amount: money, at: z.iso.datetime({ offset: true }), payerName: z.string().nullable(),
+  txId: id, amount: money, basis: z.enum(['bank', 'occurred']).optional(), at: z.iso.datetime({ offset: true }), payerName: z.string().nullable(),
   match: matchSchema, roomHints: z.array(hint),
 });
 export type RoomHint = z.infer<typeof hint>;
@@ -35,7 +35,7 @@ export type LinkAction = {
 };
 export type Partition = {
   groupIds: string[]; txRevs: Record<string, number>; partitions: string[][];
-  reason: 'different_transactions' | 'same_transaction';
+  reason: 'different_transactions' | 'same_transaction' | 'correction';
 };
 
 export const ledger = {

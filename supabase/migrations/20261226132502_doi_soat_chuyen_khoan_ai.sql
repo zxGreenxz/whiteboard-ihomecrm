@@ -213,25 +213,101 @@ BEGIN
 END
 $fn$;
 
+-- Chỉ so mã với định danh do bộ dò trả về cho người xem. Không đưa mã hoặc loại mã ra web.
+CREATE OR REPLACE FUNCTION app_private.bank_rec_ai_evidence_v1(o uuid,m jsonb,f jsonb)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+  SELECT jsonb_build_object('facts',f-ARRAY['refCode','refType'],'refMatch',
+    CASE WHEN count(DISTINCT t.id)=1 THEN min(t.id::text) END)
+  FROM jsonb_array_elements(m->'candidates') c
+  JOIN app_private.bank_transactions t ON t.organization_id=o AND t.id=(c->>'txId')::uuid AND t.state='active'
+    AND upper(regexp_replace(t.ref_code,'[[:space:]]','','g'))=f->>'refCode'
+$fn$;
+
+-- detail, RLS, quyền trên ảnh và dữ kiện dùng cùng snapshot của SELECT. Không tạo vé.
+CREATE OR REPLACE FUNCTION app_private.bank_rec_ai_read_v1(o uuid,x jsonb,answer jsonb,visible uuid[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+DECLARE
+  s app_private.bank_settings; subject uuid:=(x#>>'{target,voucherId}')::uuid;
+  m jsonb:=answer#>'{data,lines,0,match}'; proofs jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR app_private.bank_rec_member_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
+  IF x->>'kind' IS DISTINCT FROM 'read' OR x-ARRAY['kind','target']<>'{}' OR subject IS NULL
+    OR octet_length(x::text)>2048 THEN RAISE invalid_parameter_value; END IF;
+  s:=app_private.bank_rec_enabled_v1(o);
+  IF s.ai_enabled IS NOT TRUE OR app_private.bank_rec_ai_owner_v1(o,s.ai_actor_id) IS NOT TRUE
+    OR answer->>'ok' IS DISTINCT FROM 'true' OR answer#>>'{data,lines,0,voucherId}' IS DISTINCT FROM subject::text
+    OR m IS NULL OR m->>'state'='not_applicable'
+    OR NOT EXISTS (SELECT FROM app_private.bank_rec_receipts_v1(o,NULL,'-infinity','infinity',ARRAY[subject]) r
+      WHERE r.eligibility='eligible' AND r.kind IN ('TK','TT')) THEN RAISE insufficient_privilege; END IF;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('proofId',p.proof_id,
+    'reused',app_private.bank_rec_ai_reused_v1(o,subject,f.id,visible)) ||
+    app_private.bank_rec_ai_evidence_v1(o,m,f.facts)), '[]') INTO proofs
+  FROM app_private.bank_rec_ai_proofs_v1(o,subject) p
+  LEFT JOIN app_private.bank_receipt_images i ON i.organization_id=o AND i.parent_id=subject
+    AND i.object_id=p.object_id AND i.object_version=p.object_version AND i.proof_id=p.proof_id
+  LEFT JOIN app_private.bank_receipt_facts f ON f.id=i.fact_id AND f.organization_id=o
+    AND f.state='ready' AND f.expires_at>now() AND f.model=s.vision_model AND f.prompt_rev='1' AND f.mask_rev='user-1';
+  RETURN jsonb_build_object('ok',true,'data',jsonb_build_object('state','done','proofs',proofs));
+END
+$fn$;
+
+-- Chụp phiên bản trước khi dò. xmin và ctid chỉ so trong một RPC, không lưu hay trả ra web.
+-- Gồm cả đối thủ mới, hàng bị xóa và quyền qua vai (DENY có thể không tăng authorization_version).
+CREATE OR REPLACE FUNCTION app_private.bank_rec_ai_revision_v1(o uuid,x jsonb)
+RETURNS bytea LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+  WITH scope AS MATERIALIZED (
+    SELECT coalesce((x#>>'{target,accountId}')::uuid,
+      (SELECT account_id FROM public.income_expenses WHERE organization_id=o AND id=(x#>>'{target,voucherId}')::uuid)) AS book
+    WHERE auth.uid() IS NOT NULL AND app_private.bank_rec_member_v1(o) IS NOT NULL
+  ), versions AS (
+    SELECT v.tableoid,v.ctid,v.xmin FROM public.income_expenses v WHERE v.organization_id=o AND v.account_id=(SELECT book FROM scope)
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.payments WHERE organization_id=o AND id IN
+      (SELECT payment_id FROM public.income_expenses WHERE organization_id=o AND account_id=(SELECT book FROM scope))
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.invoice_payment_tenders WHERE organization_id=o AND account_id=(SELECT book FROM scope)
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.invoices WHERE organization_id=o AND id=(x#>>'{target,invoiceId}')::uuid
+    UNION ALL SELECT tableoid,ctid,xmin FROM app_private.bank_transactions WHERE organization_id=o AND account_id=(SELECT book FROM scope)
+    UNION ALL SELECT tableoid,ctid,xmin FROM app_private.bank_links WHERE organization_id=o AND account_id=(SELECT book FROM scope)
+    UNION ALL SELECT tableoid,ctid,xmin FROM app_private.bank_source_mappings WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM app_private.bank_receivers WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM app_private.bank_settings WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.organizations WHERE id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.accounts WHERE organization_id=o AND id=(SELECT book FROM scope)
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.buildings WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.organization_memberships WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.role_permissions WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.role_bindings WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.organization_roles WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.role_binding_scopes WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.member_permission_overrides WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.member_override_scopes WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.authorization_scopes WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.staff_assignments WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.cashbook_possession_bindings WHERE organization_id=o
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.customers WHERE organization_id=o AND x->>'kind'='rank'
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.contract_customers WHERE organization_id=o AND x->>'kind'='rank'
+    UNION ALL SELECT tableoid,ctid,xmin FROM public.contracts WHERE organization_id=o AND x->>'kind'='rank'
+  )
+  SELECT sha256(convert_to(string_agg(tableoid::text||':'||ctid::text||':'||xmin::text,',' ORDER BY tableoid,ctid),'UTF8'))
+    FROM versions WHERE (SELECT book FROM scope) IS NOT NULL
+$fn$;
+
 -- Vỏ INVOKER gọi đúng đường đọc của người dùng. Không nhận ứng viên hay tên từ client.
-CREATE OR REPLACE FUNCTION app_private.bank_rec_ai_core_v1(o uuid,x jsonb,answer jsonb,parties uuid[],contracts uuid[],visible uuid[])
+CREATE OR REPLACE FUNCTION app_private.bank_rec_ai_core_v1(o uuid,x jsonb,stamp bytea,answer jsonb,parties uuid[],contracts uuid[],visible uuid[])
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn$
 DECLARE
   s app_private.bank_settings; actor uuid:=auth.uid(); k text:=x->>'kind'; target jsonb:=x->'target';
   m jsonb; subject uuid; payload jsonb:='{}'; h bytea; job app_private.bank_ai_jobs;
-  revision bigint; info jsonb; candidates jsonb; proofs jsonb; proof jsonb; contract uuid; snap jsonb;
+  revision bigint; info jsonb; candidates jsonb; proof jsonb; contract uuid; snap jsonb;
   t timestamptz; is_draft boolean:=target ? 'invoiceId'; incoming boolean:=target ? 'txId';
 BEGIN
   IF actor IS NULL OR app_private.bank_rec_member_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
-  revision:=app_private.lock_org_for_decision_v1(o);
-  IF revision IS NULL THEN RAISE insufficient_privilege; END IF;
   s:=app_private.bank_rec_enabled_v1(o);
   IF NOT s.ai_enabled OR app_private.bank_rec_ai_owner_v1(o,s.ai_actor_id) IS NOT TRUE
     OR answer->>'ok' IS DISTINCT FROM 'true' THEN RAISE insufficient_privilege; END IF;
-  IF k IS NULL OR k NOT IN ('draft','receipt','rank','read') OR jsonb_typeof(target) IS DISTINCT FROM 'object'
+  IF k IS NULL OR k NOT IN ('draft','receipt','rank') OR jsonb_typeof(target) IS DISTINCT FROM 'object'
     OR num_nonnulls(target->>'voucherId',target->>'invoiceId',target->>'txId')<>1
     OR x-ARRAY['kind','target','proofId','requestId']<>'{}'
-    OR (k='draft' AND NOT is_draft) OR (k IN ('receipt','read') AND NOT target ? 'voucherId')
+    OR (k='draft' AND NOT is_draft) OR (k='receipt' AND NOT target ? 'voucherId')
     OR (k='receipt')<>(x ? 'proofId') OR (k IN ('receipt','draft'))<>(x ? 'requestId')
     OR (x ? 'requestId' AND (x->>'requestId')::uuid IS NULL) OR octet_length(x::text)>2048 THEN
     RAISE invalid_parameter_value;
@@ -252,19 +328,10 @@ BEGIN
       WHERE r.eligibility='eligible' AND r.kind IN ('TK','TT');
     IF snap IS NULL OR m->>'state'='not_applicable' THEN RAISE insufficient_privilege; END IF;
     contract:=(snap->>'contract')::uuid;
-    IF k IN ('receipt','read') THEN
-      SELECT coalesce(jsonb_agg(jsonb_build_object('proofId',p.proof_id,'origin',p.origin,'objectId',p.object_id,
-        'objectVersion',p.object_version,'facts',f.facts,'reused',app_private.bank_rec_ai_reused_v1(o,subject,f.id,visible))), '[]') INTO proofs
-      FROM app_private.bank_rec_ai_proofs_v1(o,subject) p
-      LEFT JOIN app_private.bank_receipt_images i ON i.organization_id=o AND i.parent_id=subject
-        AND i.object_id=p.object_id AND i.object_version=p.object_version AND i.proof_id=p.proof_id
-      LEFT JOIN app_private.bank_receipt_facts f ON f.id=i.fact_id AND f.organization_id=o
-        AND f.state='ready' AND f.expires_at>now() AND f.model=s.vision_model AND f.prompt_rev='1' AND f.mask_rev='user-1';
-      IF k='read' THEN
-        RETURN jsonb_build_object('ok',true,'data',jsonb_build_object('state','done','proofs',
-          (SELECT coalesce(jsonb_agg(z-ARRAY['objectId','objectVersion','origin']),'[]') FROM jsonb_array_elements(proofs) z)));
-      END IF;
-      SELECT z-ARRAY['facts','reused'] INTO proof FROM jsonb_array_elements(proofs) z WHERE z->>'proofId'=x->>'proofId';
+    IF k='receipt' THEN
+      SELECT jsonb_build_object('proofId',p.proof_id,'origin',p.origin,'objectId',p.object_id,
+        'objectVersion',p.object_version) INTO proof FROM app_private.bank_rec_ai_proofs_v1(o,subject) p
+      WHERE p.proof_id=x->>'proofId';
       IF proof IS NULL THEN RAISE insufficient_privilege; END IF;
       payload:=proof;
     END IF;
@@ -297,6 +364,15 @@ BEGIN
   ELSE
     payload:=payload||jsonb_build_object('buildingId',snap->>'building','accountId',snap->>'book');
   END IF;
+  -- Chỉ khóa khi sắp tạo/cập nhật vé. So lại trên snapshot sau khi chờ.
+  revision:=app_private.lock_org_for_decision_v1(o);
+  IF revision IS NULL OR app_private.bank_rec_member_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
+  s:=app_private.bank_rec_enabled_v1(o);
+  IF s.ai_enabled IS NOT TRUE OR app_private.bank_rec_ai_owner_v1(o,s.ai_actor_id) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+  IF stamp IS NULL OR stamp IS DISTINCT FROM app_private.bank_rec_ai_revision_v1(o,x) THEN RAISE SQLSTATE 'PT409'; END IF;
+  IF k='receipt' AND NOT EXISTS (SELECT FROM app_private.bank_rec_ai_proofs_v1(o,subject) p
+    WHERE p.proof_id=proof->>'proofId' AND p.object_id=(proof->>'objectId')::uuid AND p.object_version=proof->>'objectVersion')
+    THEN RAISE SQLSTATE 'PT409'; END IF;
   -- Độ phủ có mốc thời gian thay đổi. Băm phiên bản mọi cạnh để kiểm tra lại.
   h:=sha256(convert_to(jsonb_build_array(o,actor,s.rev,revision,x,m-'coverage',snap,payload)::text,'UTF8'));
   t:=clock_timestamp();
@@ -322,7 +398,7 @@ BEGIN
   IF job.state='done' THEN
     IF k='rank' THEN info:=info||jsonb_build_object('rank',job.result);
     ELSE
-      SELECT jsonb_build_object('facts',f.facts,'reused',app_private.bank_rec_ai_reused_v1(o,subject,f.id,visible))
+      SELECT app_private.bank_rec_ai_evidence_v1(o,m,f.facts)||jsonb_build_object('reused',app_private.bank_rec_ai_reused_v1(o,subject,f.id,visible))
       INTO proof FROM app_private.bank_receipt_facts f
       WHERE f.organization_id=o AND f.id=job.fact_id AND f.state='ready' AND f.expires_at>t;
       IF proof IS NULL THEN RAISE SQLSTATE 'PT409'; END IF;
@@ -333,20 +409,10 @@ BEGIN
 END
 $fn$;
 
--- Câu SQL riêng để vỏ INVOKER đọc RLS sau khi chờ khóa công ty.
-CREATE OR REPLACE FUNCTION app_private.bank_rec_ai_lock_v1(o uuid)
-RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
-BEGIN
-  IF auth.uid() IS NULL OR app_private.bank_rec_member_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
-  IF app_private.lock_org_for_decision_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
-  RETURN o;
-END
-$fn$;
-
 CREATE OR REPLACE FUNCTION app_private.bank_rec_ai_scope_v1(o uuid,x jsonb)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public
 BEGIN ATOMIC
-  SELECT app_private.bank_rec_ai_core_v1(o,x,
+  SELECT app_private.bank_rec_ai_core_v1(o,x,app_private.bank_rec_ai_revision_v1(o,x),
     CASE WHEN x->'target' ? 'invoiceId' THEN public.bank_rec_preview_v1(o,x->'target')
       WHEN x->'target' ? 'voucherId' THEN public.bank_rec_detail_v1(o,x->'target')
       WHEN x->'target' ? 'txId' THEN public.bank_rec_incoming_v1(o,x->'target',NULL,1) END,
@@ -354,13 +420,18 @@ BEGIN ATOMIC
       WHERE x->>'kind'='rank' AND cc.organization_id=o AND p.organization_id=o AND p.deleted_at IS NULL),
     ARRAY(SELECT c.id FROM public.contracts c WHERE x->>'kind'='rank' AND c.organization_id=o AND c.deleted_at IS NULL),
     ARRAY(SELECT v.id FROM public.income_expenses v WHERE v.organization_id=o AND v.deleted_at IS NULL
-      AND (x->'target' ? 'txId' OR x->>'kind' IN ('draft','read','receipt'))));
+      AND (x->'target' ? 'txId' OR x->>'kind' IN ('draft','receipt'))));
 END;
 
 CREATE OR REPLACE FUNCTION public.bank_rec_ai_v1(o uuid,x jsonb)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public
 BEGIN ATOMIC
-  SELECT app_private.bank_rec_ai_scope_v1(app_private.bank_rec_ai_lock_v1(o),x);
+  SELECT (CASE WHEN x->>'kind'='read' THEN app_private.bank_rec_ai_read_v1(o,x,
+    app_private.bank_rec_detail_core_v1(o,x->'target',
+      ARRAY(SELECT v.id FROM public.income_expenses v WHERE v.organization_id=o AND v.id::text=x#>>'{target,voucherId}'),
+      ARRAY(SELECT a.id FROM public.accounts a WHERE a.organization_id=o),false),
+    ARRAY(SELECT v.id FROM public.income_expenses v WHERE v.organization_id=o AND v.deleted_at IS NULL))
+    ELSE app_private.bank_rec_ai_scope_v1(o,x) END);
 END;
 
 -- Quyền vai có thể thay đổi mà không tăng authorization_version. Kiểm bằng actor gốc
@@ -518,6 +589,15 @@ BEGIN
       OR evidence-ARRAY['status','amount','currency','at','precision','bank','beneficiaryLast4','payer','refType','refCode']<>'{}'
       OR coalesce(evidence->>'status','') NOT IN ('success','failed','pending','unreadable','not_receipt')
       OR evidence->>'amount' !~ '^[1-9][0-9]{0,17}$' OR evidence->>'currency'<>'VND'
+      OR EXISTS (SELECT FROM jsonb_each(evidence) e WHERE jsonb_typeof(e.value) NOT IN ('null','string'))
+      OR (evidence->>'amount' IS NOT NULL AND evidence->>'currency' IS DISTINCT FROM 'VND')
+      OR evidence->>'bank' !~ '^[A-Z][A-Z0-9]{1,14}$'
+      OR evidence->>'at' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$'
+      OR (evidence->>'at' IS NULL)<>(evidence->>'precision' IS NULL)
+      OR evidence->>'precision' NOT IN ('minute','second')
+      OR evidence->>'refCode' !~ '^[A-Z0-9._/-]{6,64}$' OR evidence->>'refCode' !~ '[A-Z]' OR evidence->>'refCode' !~ '[0-9]'
+      OR evidence->>'refType' NOT IN ('transaction','reference')
+      OR (evidence->>'refCode' IS NULL AND evidence->>'refType' IS NOT NULL)
       OR evidence->>'beneficiaryLast4' !~ '^[0-9]{4}$'
       OR app_private.bank_rec_payer_v1(evidence->>'payer') IS DISTINCT FROM evidence->>'payer'
     THEN RAISE invalid_parameter_value; END IF;
@@ -563,12 +643,17 @@ ALTER FUNCTION app_private.bank_rec_ai_reused_v1(uuid,uuid,uuid,uuid[]) OWNER TO
 REVOKE ALL ON FUNCTION app_private.bank_rec_ai_reused_v1(uuid,uuid,uuid,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
 ALTER FUNCTION app_private.bank_rec_ai_clean_v1() OWNER TO postgres;
 REVOKE ALL ON FUNCTION app_private.bank_rec_ai_clean_v1() FROM PUBLIC,anon,authenticated,service_role;
-ALTER FUNCTION app_private.bank_rec_ai_core_v1(uuid,jsonb,jsonb,uuid[],uuid[],uuid[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION app_private.bank_rec_ai_core_v1(uuid,jsonb,jsonb,uuid[],uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION app_private.bank_rec_ai_core_v1(uuid,jsonb,jsonb,uuid[],uuid[],uuid[]) TO authenticated;
-ALTER FUNCTION app_private.bank_rec_ai_lock_v1(uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION app_private.bank_rec_ai_lock_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION app_private.bank_rec_ai_lock_v1(uuid) TO authenticated;
+ALTER FUNCTION app_private.bank_rec_ai_evidence_v1(uuid,jsonb,jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.bank_rec_ai_evidence_v1(uuid,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+ALTER FUNCTION app_private.bank_rec_ai_read_v1(uuid,jsonb,jsonb,uuid[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.bank_rec_ai_read_v1(uuid,jsonb,jsonb,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION app_private.bank_rec_ai_read_v1(uuid,jsonb,jsonb,uuid[]) TO authenticated;
+ALTER FUNCTION app_private.bank_rec_ai_core_v1(uuid,jsonb,bytea,jsonb,uuid[],uuid[],uuid[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.bank_rec_ai_core_v1(uuid,jsonb,bytea,jsonb,uuid[],uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION app_private.bank_rec_ai_core_v1(uuid,jsonb,bytea,jsonb,uuid[],uuid[],uuid[]) TO authenticated;
+ALTER FUNCTION app_private.bank_rec_ai_revision_v1(uuid,jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.bank_rec_ai_revision_v1(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION app_private.bank_rec_ai_revision_v1(uuid,jsonb) TO authenticated;
 ALTER FUNCTION app_private.bank_rec_ai_scope_v1(uuid,jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION app_private.bank_rec_ai_scope_v1(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION app_private.bank_rec_ai_scope_v1(uuid,jsonb) TO authenticated;
@@ -608,8 +693,10 @@ BEGIN
     ('app_private.bank_rec_ai_proofs_v1(uuid,uuid)'::regprocedure,''),
     ('app_private.bank_rec_ai_reused_v1(uuid,uuid,uuid,uuid[])'::regprocedure,''),
     ('app_private.bank_rec_ai_clean_v1()'::regprocedure,''),
-    ('app_private.bank_rec_ai_core_v1(uuid,jsonb,jsonb,uuid[],uuid[],uuid[])'::regprocedure,'authenticated'),
-    ('app_private.bank_rec_ai_lock_v1(uuid)'::regprocedure,'authenticated'),
+    ('app_private.bank_rec_ai_evidence_v1(uuid,jsonb,jsonb)'::regprocedure,''),
+    ('app_private.bank_rec_ai_read_v1(uuid,jsonb,jsonb,uuid[])'::regprocedure,'authenticated'),
+    ('app_private.bank_rec_ai_core_v1(uuid,jsonb,bytea,jsonb,uuid[],uuid[],uuid[])'::regprocedure,'authenticated'),
+    ('app_private.bank_rec_ai_revision_v1(uuid,jsonb)'::regprocedure,'authenticated'),
     ('app_private.bank_rec_ai_scope_v1(uuid,jsonb)'::regprocedure,'authenticated'),
     ('public.bank_rec_ai_v1(uuid,jsonb)'::regprocedure,'authenticated'),
     ('app_private.bank_rec_ai_access_v1(app_private.bank_ai_jobs)'::regprocedure,''),

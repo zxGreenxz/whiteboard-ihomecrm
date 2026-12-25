@@ -23,7 +23,7 @@ const target: Preview = {
   accountId: 'b',
   expectedPaid: '0',
 };
-const candidate = { txId: 't', amount: '12345', version: 'a'.repeat(64), at: '2026-12-25T02:32:00Z' };
+const candidate = { basis: 'bank' as const, txId: 't', amount: '12345', version: 'a'.repeat(64), at: '2026-12-25T02:32:00Z' };
 const match: Match = {
   state: 'suggested',
   coverage: null,
@@ -190,4 +190,51 @@ it.each([true, false])('chỉ chủ bật AI, canManage=%s', async (canManage) =
   expect(screen.getByText(/9router/)).toBeTruthy();
   fireEvent.click(button);
   await waitFor(() => expect(settings).toHaveBeenCalledTimes(canManage ? 2 : 1));
+});
+
+it.each([
+  ['2026-12-25T02:33:01Z', 'bank', 1, 'Trùng giờ và số tiền với báo có lúc 09:33'],
+  ['2026-12-25T02:37:58Z', 'bank', 1, 'Trùng giờ'],
+  ['2026-12-25T02:37:59Z', 'bank', 1, 'khác giờ'],
+  ['2026-12-25T02:33:01Z', 'bank', 2, ''],
+  ['2026-12-25T13:32:58Z', 'occurred', 1, ''],
+] as const)('04. bill 09:32:58 và %s, nguồn %s, %i ứng viên', async (at, basis, count, text) => {
+  vi.spyOn(ai, 'proofs').mockResolvedValue([{
+    url: 'stored', proofId: 'a'.repeat(64), number: 1, reused: false,
+    facts: { status: 'success', amount: target.amount, at: '2026-12-25T02:32:58Z' },
+  }]);
+  const candidates = Array.from({ length: count }, (_, i) => ({ ...candidate, txId: String(i), at, basis }));
+  render(<AIResult {...props} image={null} match={{ ...match, candidates }} attachments={['stored']} />);
+  await screen.findByText('Theo ảnh bill:');
+  if (text) expect(document.body.textContent).toContain(text);
+  else expect(document.body.textContent).not.toMatch(/Trùng giờ|khác giờ/);
+  expect(screen.queryByRole('button', { name: /Ghép/ })).toBeNull();
+});
+it.each([true, false])('04. hai khoản cùng tiền 09:12 và 09:32, có mã %s, gỡ ảnh mất căn cứ, không chọn thay', async (hasRef) => {
+  const second = { ...candidate, at: '2026-12-25T02:12:00Z', txId: 'second' };
+  vi.spyOn(ai, 'proofs').mockResolvedValue([{
+    url: 'stored', proofId: 'a'.repeat(64), number: 1, reused: false, refMatch: hasRef ? candidate.txId : null,
+    facts: { status: 'success', amount: target.amount, at: '2026-12-25T02:32:00Z' },
+  }]);
+  const data = { ...props, match: { ...match, candidates: [second, candidate] }, image: null };
+  const app = render(<AIResult {...data} attachments={['stored']} />);
+  await screen.findByText((hasRef ? 'Trùng mã giao dịch' : 'Trùng giờ và số tiền') + ' với báo có lúc 09:32. Hãy kiểm tra trước khi ghép.');
+  expect(screen.queryByRole('button', { name: /Ghép/ })).toBeNull();
+  app.rerender(<AIResult {...data} attachments={[]} />);
+  expect(screen.queryByText(/Trùng mã|Trùng giờ/)).toBeNull();
+});
+
+it('30 dòng mơ hồ chỉ xếp hạng hai dòng đồng thời và hủy hàng đợi khi đóng', async () => {
+  const m: Match = { ...match, state: 'review', candidates: [candidate, { ...candidate, txId: 't2' }] };
+  const release: Array<() => void> = [];
+  const send = vi.spyOn(ai, 'send').mockImplementation(() => new Promise(resolve => {
+    release.push(() => resolve({ state: 'done' }));
+  }));
+  const view = render(<>{Array.from({ length: 30 }, (_, i) => <AIResult key={i} {...props} match={m} />)}</>);
+  expect(send).toHaveBeenCalledTimes(2);
+  await act(async () => { release.shift()!(); });
+  expect(send).toHaveBeenCalledTimes(3);
+  view.unmount();
+  await act(async () => { release.forEach(done => done()); });
+  expect(send).toHaveBeenCalledTimes(3);
 });

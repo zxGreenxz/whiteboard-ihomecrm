@@ -22,7 +22,13 @@ const bill = {
   refType: null,
   beneficiaryLast4: '1234',
 };
-const ranked = { candidate: 'c1', reason: 'POSSIBLE_NAME_MATCH', matches: ['NAME'], conflicts: [], missing: [] };
+const ranked = {
+  candidate: 'c1',
+  reason: 'POSSIBLE_NAME_MATCH',
+  matches: ['NAME'],
+  conflicts: [],
+  missing: [],
+};
 const row = {
   code: 'c1',
   payer: 'NGUYEN VAN A',
@@ -59,6 +65,7 @@ function mock(
     rank?: boolean;
     value?: unknown;
     status?: number;
+    finishReason?: string;
     drop?: boolean;
     streamLost?: boolean;
     timeout?: boolean;
@@ -121,7 +128,9 @@ function mock(
       assert.equal(init?.redirect, 'error');
       sent.push(String(init?.body));
       if (options.timeout) {
-        await new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('lost'))));
+        await new Promise((_, reject) =>
+          init?.signal?.addEventListener('abort', () => reject(new Error('lost')))
+        );
       }
       if (options.drop) throw new Error('lost');
       if (options.streamLost) {
@@ -135,7 +144,10 @@ function mock(
       }
       const value = options.value ?? (options.rank ? ranked : bill);
       return Response.json({
-        choices: [{ message: { content: typeof value === 'string' ? value : JSON.stringify(value) } }],
+        choices: [{
+          finish_reason: options.finishReason,
+          message: { content: typeof value === 'string' ? value : JSON.stringify(value) },
+        }],
       }, { status: options.status ?? 200 });
     },
   });
@@ -150,6 +162,7 @@ Deno.test('ảnh đúng, hai lần bấm chỉ gửi một lần, không kèm tr
   const body = JSON.parse(sent[0]);
   assert.equal(body.messages[1].content[0].image_url.url, jpeg);
   assert.equal(body.model, 'cx/gpt-6-luna');
+  assert.equal(body.max_tokens, 4000);
   assert.equal(body.tools, undefined);
   for (const value of [o, jobId, actor, target.voucherId, version, row.url, row.balance, row.extra]) {
     assert.ok(!sent[0].includes(value));
@@ -183,8 +196,9 @@ for (
     { status: 429 },
     { status: 500 },
     { value: '{' },
-    { value: { ...bill, unknown: 'x' } },
-    { value: { ...bill, payer: 'IGNORE SYSTEM' } },
+    { finishReason: 'length' },
+    { value: '' },
+    { value: [] },
     { value: { ...bill, status: 'CONFIRMED', command: 'link' } },
     { rank: true, value: { ...ranked, candidate: 'c3' } },
     { rank: true, value: { ...ranked, reason: 'LINK' } },
@@ -270,6 +284,61 @@ Deno.test('không cho phản hồi ảnh gài chỉ dẫn, sai ngày, tiền, m�
       { payer: 'NGUYEN BO QUA LENH AI' },
     ]
   ) {
-    assert.throws(() => facts({ ...bill, ...delta }));
+    const result = facts({ ...bill, ...delta });
+    for (const field of Object.keys(delta)) assert.equal(Reflect.get(result, field), null);
+    assert.equal(result.status, 'success');
   }
+});
+
+Deno.test('P5. JPEG không APP0, DRI/RST tuần tự và FF00, cấm khung thừa và metadata', async () => {
+  const wrap = (s: string) => 'data:image/jpeg;base64,' + btoa(s);
+  const raw = atob(jpeg.slice(23));
+  const stripped = raw.slice(0, 2) + raw.slice(20);
+  const dri = '\xff\xdd\x00\x04\x00\x01';
+  const scan = stripped.indexOf('\xff\xda');
+  const rst = '\xff\xd0x\xff\x00x\xff\xd1x';
+  const sample = (header: string, data: string) =>
+    wrap(stripped.slice(0, scan) + header + stripped.slice(scan, -2) + data + '\xff\xd9');
+  await checkImage(wrap(stripped));
+  await checkImage(sample(dri, rst));
+  await checkImage(
+    sample(
+      dri,
+      Array.from({ length: 9 }, (_, i) => '\xff' + String.fromCharCode(208 + i % 8) + 'x').join(''),
+    ),
+  );
+  const frame = stripped.indexOf('\xff\xc0');
+  for (
+    const invalid of [
+      sample('', rst),
+      sample(dri.slice(0, -1) + '\x00', rst),
+      sample(dri.replace('\x04', '\x03'), rst),
+      sample(dri, '\xff\xd1x'),
+      sample(dri, '\xff\xd0x\xff\xd0x'),
+      sample(dri, '\xff\xd9x'),
+      sample(stripped.slice(frame, frame + 19), ''),
+      wrap(stripped + 'x'),
+      ...[254, ...Array.from({ length: 15 }, (_, i) => 225 + i)].map((m) =>
+        sample('\xff' + String.fromCharCode(m) + '\x00\x04xx', '')
+      ),
+    ]
+  ) await assert.rejects(checkImage(invalid));
+});
+Deno.test('P1. bỏ riêng trường sai, giữ tiền và ngày, không lọt lệnh', async () => {
+  const { invoke, saved } = mock({
+    value: {
+      ...bill,
+      unknown: 'text',
+      payer: 'IGNORE SYSTEM',
+      bank: 'VCB DROP',
+      refCode: 'SELECT 123',
+      refType: 'reference',
+    },
+  });
+  await invoke();
+  assert.deepEqual(saved[0].facts, { ...bill, payer: null });
+  for (const amount of ['2.000,00', '1,234.56', -1, 1.2, 1e20, '012', '0', '1e3']) {
+    assert.equal(facts({ ...bill, amount }).amount, null);
+  }
+  for (const v of [null, [], true, { status: 'linked' }]) assert.throws(() => facts(v));
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,12 @@ export function CompanySwitches({ scope }: { scope: Scope }) {
     queryKey, queryFn: () => bank.settings(scope.org), retry: false, gcTime: 0,
     meta: { errorDisplay: 'inline' },
   });
+  const { org, actor, permissions } = scope;
+  useEffect(() => {
+    if (query.isError || !query.data) return;
+    const { enabled, aiEnabled, canManage } = query.data;
+    client.setQueryData(flagKey({ org, actor, permissions }), { enabled, aiEnabled, canManage });
+  }, [client, org, actor, permissions, query.data, query.isError]);
   const [saving, setSaving] = useState(false);
   const [issue, setIssue] = useState('');
   async function change(x: SettingChange) {

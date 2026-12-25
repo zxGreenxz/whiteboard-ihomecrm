@@ -7,7 +7,7 @@ const time = z.iso.datetime({ offset: true });
 const candidate = z.object({
   reports: z.int().positive().optional(), usedVoucherId: id.optional(), groupId: id.optional(),
   members: z.array(z.object({ txId: id, rev: z.int(), dupState: z.string(), at: time })).optional(),
-  amount: z.string().regex(/^[1-9]\d{0,17}$/), at: time,
+  amount: z.string().regex(/^[1-9]\d{0,17}$/), at: time, basis: z.enum(['bank', 'occurred']).optional(),
   txId: id.optional(), voucherId: id.optional(), book: id.optional(), day: z.iso.date().optional(),
   payerName: z.string().max(100).optional(), delta: z.string().optional(),
   version: version.optional(), selectable: z.boolean().optional(), used: z.boolean().optional(),
@@ -63,7 +63,7 @@ export async function readBank<T>(name: Name, args: object, schema: z.ZodType<T>
   signal?.addEventListener('abort', cancel);
   const timer = setTimeout(cancel, 30000);
   try {
-    const rpc = supabase.rpc.bind(supabase) as unknown as Transport;
+    const rpc = (supabase.rpc as unknown as Transport).bind(supabase);
     const { data, error } = await rpc('bank_rec_' + name + '_v1', args).abortSignal(controller.signal);
     if (controller.signal.aborted) throw new BankError('timeout');
     if (error) throw new BankError(error.code || 'network');

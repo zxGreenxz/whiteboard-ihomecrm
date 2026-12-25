@@ -135,13 +135,48 @@ it('bỏ phản hồi đến trễ của số tiền cũ', async () => {
   await waitFor(() => expect(screen.getByText(/340.000 đ lúc/)).toBeTruthy());
 });
 
-it.each(['treo', 'lỗi'])('RecordPaymentDialog vẫn ghi một lần khi RPC %s', async kind => {
-  if (kind === 'treo') vi.mocked(bank.preview).mockImplementation(() => new Promise(() => {}));
+function unavailable(kind: string) {
+  if (kind === 'tắt') vi.mocked(bank.flags).mockResolvedValue({ enabled: false });
+  else if (kind === 'treo') vi.mocked(bank.preview).mockImplementation((_org, _input, signal) =>
+    new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('abort')), { once: true })));
   else vi.mocked(bank.preview).mockRejectedValue(new TypeError('network'));
+}
+
+it.each(['tắt', 'treo', 'lỗi'])('CollectPayForm giữ nguyên số chuyển và cho lưu khi dò %s', async kind => {
+  unavailable(kind);
+  collect();
+  change('Hình thức dòng 1', 'TK');
+  await waitFor(() => expect(kind === 'tắt' ? bank.flags : bank.preview).toHaveBeenCalledOnce());
+  if (kind === 'lỗi') await screen.findByText(/Chưa kiểm tra được/);
+  expect(onChange.mock.lastCall?.[0]).toMatchObject({ canSubmit: true, payload: {
+    lines: [expect.objectContaining({ method: 'TK', amount: 450000, accountId: 'bank' })],
+  } });
+  if (kind === 'tắt') expect(bank.preview).not.toHaveBeenCalled();
+});
+
+it.each(['tắt', 'treo', 'lỗi'])('BulkRecordPaymentDialog ghi đúng một lần khi dò %s', async kind => {
+  unavailable(kind);
+  mount(<BulkRecordPaymentDialog open onOpenChange={vi.fn()} />);
+  pick('Nhà mẫu');
+  fireEvent.click(screen.getByText('Tải dữ liệu'));
+  const row = (await screen.findByText('Mẫu i1')).closest('tr')!;
+  // Chỉ thu phòng i1. Form yêu cầu nhập tiền cho từng phòng đã chọn.
+  fireEvent.click(within(screen.getByText('Mẫu i2').closest('tr')!.cells[0]).getByRole('checkbox'));
+  fireEvent.change(within(row).getAllByRole('textbox')[2], { target: { value: '450000' } });
+  await waitFor(() => expect(kind === 'tắt' ? bank.flags : bank.preview).toHaveBeenCalledOnce());
+  if (kind === 'lỗi') await screen.findByText(/Chưa kiểm tra được/);
+  fireEvent.click(screen.getByRole('button', { name: /Ghi nhận 1 thanh toán/ }));
+  await waitFor(() => expect(f.bulk).toHaveBeenCalledOnce());
+  if (kind === 'tắt') expect(bank.preview).not.toHaveBeenCalled();
+});
+
+it.each(['tắt', 'treo', 'lỗi'])('RecordPaymentDialog vẫn ghi một lần khi RPC %s', async kind => {
+  unavailable(kind);
   mount(<RecordPaymentDialog open onOpenChange={vi.fn()} invoice={f.invoice as never} />);
   expect(bank.flags).not.toHaveBeenCalled();
   pick('TK');
-  await waitFor(() => expect(bank.preview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(kind === 'tắt' ? bank.flags : bank.preview).toHaveBeenCalledOnce());
+  if (kind === 'tắt') expect(bank.preview).not.toHaveBeenCalled();
   if (kind === 'lỗi') expect(await screen.findByText(/Chưa kiểm tra được/)).toBeTruthy();
   const button = screen.getByRole('button', { name: 'Ghi nhận thanh toán' }) as HTMLButtonElement;
   expect(button.disabled, 'save blocked').toBe(false);
@@ -178,7 +213,8 @@ it('đọc đúng đợt khôi phục, chỉ thử lại ghép với cùng mã, 
   const button = await screen.findByText('Ghép với khoản này');
   expect(bank.detail).toHaveBeenCalledWith('org', { invoiceId: 'i1', collectionId: 'batch' }, expect.anything());
   expect(confirm).not.toHaveBeenCalled();
-  fireEvent.click(button);
+  act(() => { button.click(); button.click(); });
+  expect(confirm).toHaveBeenCalledOnce();
   expect(await screen.findByText(/Đã lưu phiếu, chưa ghép/)).toBeTruthy();
   fireEvent.click(screen.getByText('Thử ghép lại'));
   expect(await screen.findByText('Đã ghép')).toBeTruthy();

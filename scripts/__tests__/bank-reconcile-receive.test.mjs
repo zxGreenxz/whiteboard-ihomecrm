@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { CHU, CTY, CTY_KHAC, homNay, NGOAI, SO_A, SO_B, SO_KHAC } from './mot-duong-thu-chi-nen.mjs';
+import { CHU, CTY, CTY_KHAC, homNay, maBam, NGOAI, SO_A, SO_B, SO_KHAC } from './mot-duong-thu-chi-nen.mjs';
 import { dates } from './bank-reconcile-fixture.mjs';
 import { admin, bind, ready, receiveSetup, workerRequest } from './bank-reconcile-receive-fixture.mjs';
 import { createHandler } from '../../supabase/functions/bank-reconcile-worker/index.ts';
@@ -399,4 +399,38 @@ it('Một tin chưa đủ dấu nối hai nhóm đã xác nhận: giữ hai link
   await n.drain();
   expect((await n.lookup(bridge)).dup_state).toBe('conflict');
   for (const voucher of vouchers) expect((await n.detail(voucher)).state).toBe('review_held');
+  const {candidates}=await n.detail(vouchers[0]);
+  const weak=(await n.lookup(bridge)).tx_id;
+  const groups=candidates.map(c=>c.groupId);
+  const known=candidates.filter(c=>c.txId!==weak).map(c=>c.txId);
+  const txRevs=Object.fromEntries(candidates.flatMap(c=>c.members.map(m=>[m.txId,m.rev])));
+  const fix={groupIds:groups,txRevs,partitions:[[known[0],weak],[known[1]]],reason:'correction'};
+  const partial=candidates.filter(c=>c.txId!==known[1]);
+  const bad={...fix,groupIds:partial.map(c=>c.groupId),txRevs:Object.fromEntries(partial.map(c=>[c.txId,txRevs[c.txId]])),
+    partitions:[fix.partitions[0]]};
+  const apply=x=>n.bam(CHU,['SELECT public.bank_rec_duplicates_v1($1,$2,$3) r',[CTY,randomUUID(),x]]);
+  expect(await apply(bad)).toMatchObject({ma:'PT409'});
+  expect(await apply({...fix,partitions:[[...known,weak]]})).toMatchObject({ma:'PT409'});
+  await n.call('duplicates',fix,randomUUID());
+  for (const voucher of vouchers) expect((await n.detail(voucher)).state).toBe('linked');
+});
+
+
+it('12. đảo V5 trước thu hồi hoặc trước xử lý lại sẽ nhả chỗ, không kẹt review_held',async()=>{
+  for (const [i,tail] of ['8821','8822'].entries()) {
+    const s=await ready(n,tail), money=879100+i, v=await n.voucher(money);
+    const event=await s.send(money);
+    await n.drain();
+    const link=await n.confirm(v);
+    const {batch}=await n.mot('SELECT payment_collection_id batch FROM public.income_expenses WHERE id=$1',[v]);
+    const revoke=()=>n.map({sourceId:s.sourceId,action:'revoke',orgId:CTY,accountId:SO_B,
+      mappingId:s.mapping.mappingId,rev:1,reason:'wrong_book'});
+    if(i) await revoke();
+    await n.goiHoSo(CHU,'SELECT public.reverse_invoice_collection_v5($1,$2,$3,$4) r',[batch,homNay(),'đảo lần thu giả',maBam()]);
+    if(!i) await revoke();
+    await n.map(bind(s.row,{accountId:SO_A}));
+    await n.drain();
+    expect(await n.lookup(event)).toMatchObject({account_id:SO_A,state:'done'});
+    expect(await n.mot('SELECT close_reason FROM app_private.bank_links WHERE id=$1',[link.linkId])).toEqual({close_reason:'expired'});
+  }
 });

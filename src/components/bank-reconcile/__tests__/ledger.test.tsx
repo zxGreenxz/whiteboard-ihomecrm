@@ -232,3 +232,37 @@ it.each(['not_seen','suggested'] as const)('dò rộng nằm sau tiền vào và
   expect(screen.getByText('Tiền vào ngân hàng').compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByText(/· Chuyển khoản/)).toBeTruthy();
 });
+
+it('42501 sau khi tải lại bỏ cả ngày phủ cũ và đọc lại cờ đang cache', async () => {
+  vi.mocked(ledger.vouchers).mockResolvedValueOnce({ ...page, coverage: { covered: true, firstDay: '2026-11-03' } })
+    .mockRejectedValueOnce(new BankError('42501'));
+  vi.mocked(bank.flags).mockResolvedValueOnce({ enabled: true }).mockResolvedValue({ enabled: false });
+  mount(<><Comparison {...props} /><Reconciliation access={scope} open={props.open} /></>);
+  await screen.findByText(/03.11.2026/);
+  await screen.findByText('Ghép với khoản này');
+  fireEvent.click(screen.getByText('Tải lại'));
+  await waitFor(() => expect(bank.flags).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByText('Ghép với khoản này')).toBeNull());
+  expect(screen.queryByText(/03.11.2026/)).toBeNull();
+  expect(screen.queryByText(/PT-MAU/)).toBeNull();
+});
+
+it.each([1, 3])('tin yếu bắc cầu, %i nhóm conflict, giữ riêng nhóm còn lại và phiên bản của cả ba', async (count) => {
+  const data = detail('review_held');
+  data.lines[0].match.link = { id: 'l', rev: 7, txId: 't1', voucherId: 'v', confirmedBy: 'actor',
+    confirmedAt: candidate.at, forgotten: false };
+  data.lines[0].match.candidates = [1, 2, 3].map(i => ({ ...candidate, txId: 't' + i, groupId: 'g' + i,
+    members: [{ txId: 't' + i, rev: i, dupState: i <= count ? 'conflict' : 'single', at: candidate.at }] }));
+  vi.mocked(bank.detail).mockResolvedValue(data);
+  const duplicates = vi.spyOn(ledger, 'duplicates').mockResolvedValue({ groups: [], replayed: false });
+  mount(<Comparison {...props} />);
+  fireEvent.click((await screen.findAllByText(/Gộp với/))[0]);
+  expect(screen.queryByText('Đã ghép')).toBeNull();
+  expect(screen.getByText(/Giữ riêng khoản/)).toBeTruthy();
+  fireEvent.click(screen.getByText('Xác nhận'));
+  await waitFor(() => expect(duplicates).toHaveBeenCalledWith('o', expect.any(String), {
+    groupIds: ['g1', 'g2', 'g3'], txRevs: { t1: 1, t2: 2, t3: 3 },
+    partitions: [['t1', 't2'], ['t3']], reason: 'correction',
+  }));
+  expect(bank.confirm).not.toHaveBeenCalled();
+});

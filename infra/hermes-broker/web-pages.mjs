@@ -134,6 +134,8 @@ export const WEB_PAGES = [
     ["income_expenses.create","Tạo phiếu thu chi"],
     ["income_expenses.edit","Sửa phiếu thu chi"],
     ["income_expenses.delete","Xoá phiếu thu chi"],
+    ["bank_reconcile.view","Xem đối soát chuyển khoản và tiền vào"],
+    ["bank_reconcile.confirm","Xác nhận, gỡ ghép, quên người chuyển và tách trùng"],
     ["income_expenses.edit_draft","Sửa phiếu chưa chi, chờ thu"],
     ["income_expenses.approve","Duyệt phiếu thu chi"],
     ["income_expenses.cancel","Huỷ phiếu thu chi"],

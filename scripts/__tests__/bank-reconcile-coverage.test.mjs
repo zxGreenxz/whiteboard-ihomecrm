@@ -30,7 +30,7 @@ async function beat(s, minutes = 0, options = { smsPermission: true, smsEnabled:
   await n.dispatch();
 }
 
-it('Tin qua nửa đêm, trễ 5 giờ, not_seen thành suggested ở phiếu cũ. Không suy trước ngày đầu', async () => {
+it('Tin qua nửa đêm, trễ 11 giờ, thiếu giờ ngân hàng, not_seen thành suggested ở phiếu cũ. Không suy trước ngày đầu', async () => {
   const s = await ready(n, '5501', homNay(-3) + 'T10:00:00+07:00');
   await beat(s);
   expect(await coverage()).toMatchObject({ covered: true, mapped: true, estimated: true, firstDay: homNay(-3) });
@@ -40,14 +40,16 @@ it('Tin qua nửa đêm, trễ 5 giờ, not_seen thành suggested ở phiếu c�
   const at = homNay(-1) + 'T23:40:00+07:00';
   const e = await s.send(135791, '', at);
   await n.sql(
-    "UPDATE app_private.bank_inbound_events SET received_at=occurred_at+interval '5 hours' WHERE id=$1",
+    "UPDATE app_private.bank_inbound_events SET received_at=occurred_at+interval '11 hours' WHERE id=$1",
     [e],
   );
   expect((await n.detail(v)).state).toBe('unavailable');
   await n.drain();
   const tx = await n.lookup(e);
   expect(tx.effective_at.toISOString()).toBe(new Date(at).toISOString());
-  await n.pair(v, tx.tx_id, 'suggested');
+  const m = await n.pair(v, tx.tx_id, 'suggested');
+  expect(m.candidates[0]).toMatchObject({ basis: 'occurred', at: expect.any(String) });
+  expect(new Date(m.candidates[0].at).toISOString()).toBe(new Date(at).toISOString());
   await beat(s, 0, { smsPermission: false, smsEnabled: true });
   expect((await coverage()).covered).toBe(false);
   await n.pair(v, tx.tx_id, 'suggested');

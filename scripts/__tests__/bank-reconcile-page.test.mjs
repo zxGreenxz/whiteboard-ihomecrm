@@ -1,12 +1,16 @@
+import { randomUUID, createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { sql2 } from './bank-reconcile-receive-fixture.mjs';
 import { expect, it } from 'vitest';
-import { CHU, CTY, SO_B, TOA, homNay, id } from './mot-duong-thu-chi-nen.mjs';
+import { CHU, CTY, GIU_A, SO_B, TOA, homNay, id } from './mot-duong-thu-chi-nen.mjs';
 import { dates, page, rpc, setup, sharedBuilding } from './bank-reconcile-fixture.mjs';
 
 it('14. EXPLAIN 90 ngày, tổng giữ nguyên trên mọi trang, ngày ghi sổ khác ngày thu', async () => {
-  const n = await setup(['public.bank_event_ingest_v1', 'public.bank_event_admin_v1']), client = await n.pool.connect();
+  const n = await setup(['public.bank_event_ingest_v1', 'public.bank_event_admin_v1','public.finalize_ai_usage','app_private.can_read_storage_object_v1']), client = await n.pool.connect();
   try {
     await n.sql(sql2);
+    const sql3=readFileSync('supabase/migrations/20261226132502_doi_soat_chuyen_khoan_ai.sql','utf8');
+    await n.sql(sql3.replace('  IF revision IS NULL OR', "  PERFORM set_config('fixture.org_locked',clock_timestamp()::text,true); IF revision IS NULL OR"));
     const invoice = await n.hoaDon(100090);
     const books = [n.book], buildings = [TOA, sharedBuilding];
     for (let k = 1; k < 13; k++) {
@@ -110,11 +114,9 @@ it('14. EXPLAIN 90 ngày, tổng giữ nguyên trên mọi trang, ngày ghi sổ
       await client.query('BEGIN');
       await client.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: CHU, role: 'authenticated' })]);
       await client.query('SET LOCAL ROLE authenticated');
+      const start=await counters(client);
       const { rows } = await client.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '+query, params);
-      const plan = rows[0]['QUERY PLAN'][0];
-      expect(plan.Plan['Actual Rows']).toBe(1);
-      console.log(label, plan['Execution Time'], 'ms, shared hit/read, temp written',
-        plan.Plan['Shared Hit Blocks'], plan.Plan['Shared Read Blocks'], plan.Plan['Temp Written Blocks']);
+      await profile(client,label,rows,start);
       await client.query('ROLLBACK');
     }
     const ids = new Set();
@@ -143,9 +145,55 @@ it('14. EXPLAIN 90 ngày, tổng giữ nguyên trên mọi trang, ngày ghi sổ
     expect(incoming.rows).toHaveLength(100);
     const next = await n.call('incoming', page, null, CHU, CTY, incoming.next);
     expect(new Set([...incoming.rows, ...next.rows].map(t => t.groupId)).size).toBe(200);
+    // P6. Dùng đúng hóa đơn, phiếu đã thu và ảnh bổ sung trong tập dữ liệu giả 90 ngày.
+    const voucherId = await n.voucher(771177);
+    await n.tx(771177,{tail4:'8000'}); await n.tx(771177,{tail4:'8000'});
+    const project = readFileSync('supabase/config.toml','utf8').match(/project_id = "([^"]+)"/)[1];
+    const object = CHU+'/'+randomUUID()+'.jpg';
+    await n.sql("INSERT INTO storage.objects(bucket_id,name,owner,metadata) VALUES('income-expense-attachments',$1,$2,$3)",
+      [object,CHU,{size:1000,mimetype:'image/jpeg'}]);
+    const url='https://'+project+'.supabase.co/storage/v1/object/public/income-expense-attachments/'+object;
+    const proofId=createHash('sha256').update(url).digest('hex');
+    const result=await n.bam(CHU, ['SELECT public.append_income_expense_supplement_v1($1,NULL,$2,$3) r',
+      [voucherId,JSON.stringify([url]),randomUUID()]]);
+    expect(result.ma,result.loi).toBeUndefined();
+    const rev=(await n.call('settings',null)).rev;
+    await n.call('settings',{rev,aiEnabled:true},randomUUID());
+    await n.sql('INSERT INTO public.super_admins(user_id) VALUES($1)',[GIU_A]);
+    const ai = (kind, target, extra = {}) => ['SELECT public.bank_rec_ai_v1($1,$2) r',[CTY,{kind,target,...extra}]];
+    for (const [name, [query,params], actor = CHU] of [
+      ['settings',rpc('settings',null)],
+      ['sources',['SELECT public.bank_rec_sources_v1($1,NULL,100)',[{...dates,catalogOrgId:CTY}]],GIU_A],
+      ['read',ai('read',{voucherId})],
+      ['rank',ai('rank',{voucherId})],
+      ['draft',ai('draft',n.preview(invoice,100090),{requestId:randomUUID()})],
+      ['receipt',ai('receipt',{voucherId},{proofId,requestId:randomUUID()})],
+    ]) {
+      for (let trial=0;trial<3;trial++) {
+        await client.query('BEGIN');
+        await client.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({sub:actor, role:'authenticated'})]);
+        await client.query('SET LOCAL ROLE authenticated');
+        const start=await counters(client);
+        const {rows}=await client.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '+query,params);
+        await profile(client,name,rows,start);
+        await client.query('ROLLBACK');
+      }
+    }
   } finally {
     await client.query('ROLLBACK');
     client.release();
     await n.dong();
   }
-}, 150_000);
+}, 240_000);
+
+async function counters(client) {
+  return (await client.query('SELECT sum(seq_tup_read) seq,sum(idx_tup_fetch) idx FROM pg_stat_xact_user_tables')).rows[0];
+}
+
+async function profile(client,name,rows,start) {
+  const plan=rows[0]['QUERY PLAN'][0];
+  expect(plan.Plan['Actual Rows']).toBe(1);
+  const metrics=await client.query(`SELECT round(extract(epoch FROM (clock_timestamp()-nullif(current_setting('fixture.org_locked',true),'')::timestamptz))*1000,2) held,
+    sum(seq_tup_read) seq,sum(idx_tup_fetch) idx FROM pg_stat_xact_user_tables`);
+  console.log('MEASURE',name,plan['Execution Time'],plan.Plan['Shared Hit Blocks'],plan.Plan['Shared Read Blocks'],plan.Plan['Temp Written Blocks'],metrics.rows[0].held,metrics.rows[0].seq-start.seq,metrics.rows[0].idx-start.idx);
+}

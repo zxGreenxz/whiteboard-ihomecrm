@@ -10,7 +10,7 @@ import {
 } from '@/lib/bank-reconcile/ai';
 import { dateText, moneyText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
 import type { Match } from '@/lib/bank-reconcile/service';
-import type { Scope } from '@/lib/bank-reconcile/queries';
+import { limitedRank, type Scope } from '@/lib/bank-reconcile/queries';
 import { Button } from '@/components/ui/button';
 import { ReconcileBoundary } from './ReconcileBoundary';
 
@@ -42,12 +42,16 @@ function EvidenceLine({ item, match, day, amount }: { item: Evidence } & Pick<Pr
   if (f.status === 'failed') issues.push('Bill báo giao dịch thất bại.');
   if (f.status === 'pending') issues.push('Bill báo đang xử lý.');
   if (item.reused) issues.push('Ảnh đã dùng ở phiếu khác.');
-  const same = at ? match.candidates.filter((c) => vnDay(c.at) === vnDay(at) && vnTime(c.at) === vnTime(at)) : [];
+  const bank = match.candidates.filter((c) => c.basis === 'bank');
+  const same = at ? bank.filter((c) => Math.abs(Date.parse(c.at) - Date.parse(at)) <= 300_000) : [];
+  const ref = item.refMatch && match.candidates.find((c) => c.txId === item.refMatch);
   if (at && vnDay(at) !== day) issues.push('Ngày trên bill khác ngày thu.');
-  if (at && match.candidates.length && !same.length) issues.push('Giờ trên bill khác giờ báo có.');
+  if (at && bank.length && bank.length === match.candidates.length && !same.length) issues.push('Giờ trên bill khác giờ báo có.');
+  const showTime = !match.candidates.length || bank.length > 0;
   const details = [
     f.amount && moneyText(f.amount),
-    at && (vnTime(at) + (vnDay(at) === day ? '' : ' ngày ' + dateText(vnDay(at)))),
+    at && !showTime && dateText(vnDay(at)),
+    at && showTime && (vnTime(at) + (vnDay(at) === day ? '' : ' ngày ' + dateText(vnDay(at)))),
     f.payer,
     f.bank,
     f.beneficiaryLast4 && '•••• ' + f.beneficiaryLast4,
@@ -63,9 +67,12 @@ function EvidenceLine({ item, match, day, amount }: { item: Evidence } & Pick<Pr
           : details.join(', ') || 'Thiếu dữ kiện.'}
       </p>
       {issues.map((text) => <p key={text} className='font-medium text-amber-900 dark:text-amber-300'>{text}</p>)}
-      {f.status === 'success' && !issues.length && same.length === 1 && at && f.amount === amount &&
+      {f.status === 'success' && ref && (
+        <p>Trùng mã giao dịch với báo có{ref.basis === 'bank' ? ' lúc ' + vnTime(ref.at) : ' ngày ' + dateText(vnDay(ref.at))}. Hãy kiểm tra trước khi ghép.</p>
+      )}
+      {f.status === 'success' && !ref && !issues.length && same.length === 1 && at && f.amount === amount &&
         same[0].amount === amount &&
-        <p>Trùng giờ và số tiền với báo có lúc {vnTime(at)}. Hãy kiểm tra trước khi ghép.</p>}
+        <p>Trùng giờ và số tiền với báo có lúc {vnTime(same[0].at)}. Hãy kiểm tra trước khi ghép.</p>}
     </div>
   );
 }
@@ -87,7 +94,7 @@ function Reader({ props, source, proof }: { props: Props; source: string; proof?
     try {
       const data = await ai.send(props.scope, props.target, props.match, controller.signal, image, proof?.proofId);
       if (controller.signal.aborted) return;
-      if (data.state === 'done' && data.facts) setEvidence({ facts: data.facts, reused: !!data.reused });
+      if (data.state === 'done' && data.facts) setEvidence({ facts: data.facts, refMatch: data.refMatch, reused: !!data.reused });
       else setMessage(notices[data.state] ?? unavailable);
     } catch {
       if (!controller.signal.aborted) setMessage(unavailable);
@@ -139,7 +146,7 @@ function Analysis(props: Props) {
         });
     }
     if (canRank(match)) {
-      void ai.send(scope, target, match, signal).then((data) => {
+      void limitedRank(signal, () => ai.send(scope, target, match, signal)).then((data) => {
         if (signal.aborted) return;
         if (data.state !== 'done') setRank(notices[data.state] ?? unavailable);
         else if (
@@ -148,7 +155,7 @@ function Analysis(props: Props) {
           const c = match.candidates[Number(data.rank.candidate.slice(1)) - 1];
           if (c) {
             setRank(
-              'AI thấy tên có thể cùng một người · ' + vnTime(c.at) + ' ngày ' + dateText(vnDay(c.at)) + '.',
+              'AI thấy tên có thể cùng một người · ' + (c.basis === 'bank' ? vnTime(c.at) + ' ngày ' : 'ngày ') + dateText(vnDay(c.at)) + '.',
             );
           }
         }
@@ -180,7 +187,7 @@ export default function AIResult(props: Props) {
     day,
     amount,
     match.state,
-    match.candidates.map((c) => [c.version, c.at, c.amount]),
+    match.candidates.map((c) => [c.txId, c.version, c.at, c.basis, c.amount]),
   ]);
   return (
     <ReconcileBoundary>

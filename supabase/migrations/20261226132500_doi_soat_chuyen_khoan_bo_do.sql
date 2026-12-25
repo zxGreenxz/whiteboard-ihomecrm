@@ -154,8 +154,8 @@ CREATE TABLE IF NOT EXISTS app_private.bank_probes (
   actor_id uuid NOT NULL, invoice_id uuid NOT NULL,
   amount numeric NOT NULL CHECK (amount BETWEEN 1 AND 999999999999999999 AND trunc(amount)=amount),
   seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  PRIMARY KEY (organization_id,actor_id,invoice_id,amount),
-  FOREIGN KEY (organization_id,invoice_id) REFERENCES public.invoices(organization_id,id)
+  -- Chỉ đếm tạm sau kiểm RLS. FK vào hóa đơn sẽ tranh khóa với V5 khi dò lần đầu.
+  PRIMARY KEY (organization_id,actor_id,invoice_id,amount)
 );
 CREATE INDEX IF NOT EXISTS bank_probes_recent ON app_private.bank_probes(organization_id,actor_id,seen_at);
 
@@ -693,7 +693,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
       jsonb_agg(CASE WHEN target_kind='label' THEN jsonb_build_object('delta',e.diff)
         ELSE jsonb_strip_nulls(jsonb_build_object(
         'id',CASE WHEN target_kind='tx' THEN e.vid ELSE e.tid END,'txId',e.tid,'voucherId',CASE WHEN target_kind<>'draft' THEN e.vid END,
-        'at',e.at_time,'day',e.day,'amount',trunc(CASE WHEN target_kind='tx' THEN e.paid ELSE e.incoming END)::text,
+        'at',e.at_time,'basis',e.ts->>'basis','day',e.day,'amount',trunc(CASE WHEN target_kind='tx' THEN e.paid ELSE e.incoming END)::text,
         'delta',trunc(e.diff)::text,'book',e.book,'payerName',e.payer,'version',e.ver,
         'selectable',e.free AND e.ready AND e.diff=0 AND NOT e.hidden AND NOT e.contested,
         'reports',e.reports,'used',NOT e.free,
@@ -709,7 +709,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
   ), assessed AS MATERIALIZED (
     SELECT t.*,r.candidates,r.hidden,r.ambiguous,c.coverage,
       CASE WHEN target_kind='collector' AND l.st='linked' THEN
-        jsonb_build_object('amount',l.snapshot#>>'{tx,amount}','at',l.snapshot#>>'{tx,at}') END AS confirmed,
+        jsonb_build_object('amount',l.snapshot#>>'{tx,amount}','at',l.snapshot#>>'{tx,at}','basis',l.snapshot#>>'{tx,basis}') END AS confirmed,
       CASE WHEN l.id IS NOT NULL THEN l.st
         WHEN t.eligibility='not_applicable' OR (t.method='TT' AND NOT (c.coverage->>'mapped')::boolean) THEN 'not_applicable'
         WHEN t.eligibility='review' OR t.conflict OR r.hidden OR r.blocked THEN 'review'
@@ -760,7 +760,7 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $fn$
   SELECT jsonb_build_object('state',st,'reasons','[]'::jsonb,'missing','[]'::jsonb,'conflicts','[]'::jsonb,
     'coverage',NULL,'ai',jsonb_build_object('state','off'),'link',NULL,
     'candidates',CASE WHEN st IN ('suggested','linked') THEN jsonb_build_array(jsonb_build_object(
-      'at',m#>>'{candidates,0,at}','amount',m#>>'{candidates,0,amount}')) ELSE '[]'::jsonb END)
+      'at',m#>>'{candidates,0,at}','basis',m#>>'{candidates,0,basis}','amount',m#>>'{candidates,0,amount}')) ELSE '[]'::jsonb END)
   FROM safe
 $fn$;
 
@@ -876,7 +876,6 @@ DECLARE
   total integer; per_invoice integer; at_probe timestamptz; m jsonb; v text; full_view boolean;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE insufficient_privilege; END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended(o::text||actor::text,0));
   s:=app_private.bank_rec_enabled_v1(o);
   PERFORM app_private.bank_rec_input_v1(x,'{invoiceId,accountId,method,day,amount,expectedPaid,lineKey}','{imageRev,draftHandle}');
   a:=(x->>'accountId')::uuid; money:=(x->>'amount')::numeric; d:=(x->>'day')::date;
@@ -1142,12 +1141,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     SELECT contract_id,name,CASE WHEN count(*)=1 THEN (array_agg(customer_id))[1] END AS customer_id
     FROM names WHERE name IS NOT NULL GROUP BY contract_id,name
   ), due AS MATERIALIZED (
-    SELECT i.id,i.contract_id,i.total_amount-coalesce(i.paid_amount,0) AS amount
+    SELECT i.id,i.contract_id,i.billing_month,i.total_amount-coalesce(i.paid_amount,0) AS amount
     FROM public.invoices i JOIN rooms h ON h.id=i.contract_id AND i.room_id=h.room_id AND i.building_id=h.building_id
     WHERE i.organization_id=o AND i.id=ANY(invoices) AND i.deleted_at IS NULL
       AND i.status IN ('APPROVED','PARTIAL_PAID','OVERDUE') AND i.total_amount>coalesce(i.paid_amount,0)
   ), options AS MATERIALIZED (
-    SELECT q.tx,q.day,h.id,h.room_id,h.room_name,h.building_id,x.times,x.last_at,x.sources,i.id AS invoice,
+    SELECT q.tx,q.day,h.id,h.room_id,h.room_name,h.building_id,x.times,x.last_at,x.sources,i.id AS invoice,i.billing_month,
       CASE WHEN p.contract_id IS NOT NULL THEN p.customer_id ELSE rep.customer_id END AS customer_id,
       (q.room_code=h.code AND i.id IS NOT NULL) IS TRUE AS room_match,
       CASE WHEN x.times>0 THEN 'crm:confirmed_payer'
@@ -1181,7 +1180,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
   SELECT c.tx,CASE WHEN c.many THEN '[]'::jsonb ELSE jsonb_agg(jsonb_build_object(
       'roomName',p.room_name,'customerName',(SELECT nm.customer_name FROM names nm
         WHERE nm.customer_id=p.customer_id AND nm.contract_id=p.id LIMIT 1),
-      'roomId',p.room_id,'contractId',p.id,'customerId',p.customer_id,'buildingId',p.building_id,'invoiceId',p.invoice,
+      'roomId',p.room_id,'contractId',p.id,'customerId',p.customer_id,'buildingId',p.building_id,'invoiceId',p.invoice,'billingMonth',p.billing_month,
       'count',coalesce(p.times,0),'lastAt',p.last_at,'sources',coalesce(p.sources,'{}'),'reason',p.reason,
       'canOpen',p.invoice IS NOT NULL AND perm.can_collect AND NOT EXISTS (SELECT FROM public.contracts other
         WHERE other.organization_id=o AND other.room_id=p.room_id AND other.id<>p.id AND other.deleted_at IS NULL
@@ -1232,7 +1231,7 @@ BEGIN
       'tx',p.id,'day',p.day,'payer',p.payer,'money',p.amount)) FROM page p WHERE p.state='no_voucher'),
       buildings,contracts,invoices,parties)
   ), rendered AS MATERIALIZED (
-    SELECT t.id,jsonb_build_object('groupId',t.gid,'txId',t.id,'amount',trunc(t.amount)::text,'at',t.at_time,'payerName',t.payer,
+    SELECT t.id,jsonb_build_object('groupId',t.gid,'txId',t.id,'amount',trunc(t.amount)::text,'at',t.at_time,'basis',t.snapshot->>'basis','payerName',t.payer,
       'match',CASE WHEN h.many THEN t.match||'{"missing":["room_unknown"],"reasons":["crm:many_same_due"]}'::jsonb
         WHEN h.tx IS NULL AND t.state='no_voucher' THEN jsonb_set(t.match,'{missing}','["room_unknown"]') ELSE t.match END,
       'roomHints',coalesce(h.hints,'[]'),
@@ -1509,7 +1508,20 @@ BEGIN
        OR (SELECT count(*) FROM jsonb_object_keys(expected))<>cardinality(tids)
        OR (SELECT count(*) FROM app_private.bank_rec_tx_v1(o,ARRAY[a]) t WHERE t.id=ANY(tids))<>cardinality(tids)
        OR EXISTS (SELECT FROM app_private.bank_transactions t WHERE t.organization_id=o AND t.group_id=ANY(gids)
-         AND (t.state='held' OR t.dup_state='conflict')) THEN RAISE SQLSTATE 'PT409'; END IF;
+         AND t.state='held') THEN RAISE SQLSTATE 'PT409'; END IF;
+
+    -- Tin yếu nối nhiều nhóm phải xét đủ các nhóm liên quan trong cùng quyết định.
+    -- Không thể giải phóng một bên của xung đột mã, kể cả ở ngoài cửa sổ ngày.
+    IF EXISTS (SELECT FROM app_private.bank_transactions t WHERE t.organization_id=o
+        AND t.id=ANY(tids) AND t.dup_state='conflict') AND (
+      cardinality(gids)<2 OR x->>'reason'<>'correction' OR EXISTS (
+        SELECT FROM app_private.bank_transactions u JOIN app_private.bank_transactions v
+          ON v.organization_id=o AND v.receiver_id=u.receiver_id AND v.state<>'retired' AND NOT v.id=ANY(tids)
+        WHERE u.organization_id=o AND u.id=ANY(tids) AND
+          ((v.ref_type=u.ref_type AND v.ref_code=u.ref_code) OR
+           (v.amount=u.amount AND abs(extract(epoch FROM v.effective_at-u.effective_at))<=
+             CASE WHEN v.bank_at IS NULL OR u.bank_at IS NULL THEN 86400 ELSE 300 END))))
+    THEN RAISE SQLSTATE 'PT409'; END IF;
 
     FOR part IN SELECT * FROM jsonb_array_elements(x->'partitions') LOOP
       pieces:=ARRAY(SELECT id::uuid FROM jsonb_array_elements_text(part) id);
@@ -1538,12 +1550,20 @@ EXCEPTION WHEN data_exception THEN RAISE EXCEPTION 'Invalid input' USING ERRCODE
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION public.bank_rec_preview_v1(o uuid,x jsonb)
+CREATE OR REPLACE FUNCTION app_private.bank_rec_probe_core_v1(o uuid,x jsonb)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public
 BEGIN ATOMIC
   SELECT app_private.bank_rec_preview_core_v1(o,x,
     EXISTS (SELECT FROM public.invoices i WHERE i.organization_id=o AND i.id::text=x->>'invoiceId')
     AND EXISTS (SELECT FROM public.accounts a WHERE a.organization_id=o AND a.id::text=x->>'accountId'));
+END;
+
+-- Chờ hạn mức trước khi chụp quyền RLS. VOLATILE lấy snapshot mới sau khi chờ.
+CREATE OR REPLACE FUNCTION public.bank_rec_preview_v1(o uuid,x jsonb)
+RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public
+BEGIN ATOMIC
+  WITH gate AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtextextended(o::text||auth.uid()::text,0)))
+  SELECT app_private.bank_rec_probe_core_v1(o,x) FROM gate;
 END;
 
 CREATE OR REPLACE FUNCTION public.bank_rec_detail_v1(o uuid,x jsonb)
@@ -1600,6 +1620,9 @@ ALTER FUNCTION app_private.bank_rec_input_v1(jsonb,text[],text[]) OWNER TO postg
 ALTER FUNCTION app_private.bank_rec_enabled_v1(uuid) OWNER TO postgres;
 ALTER FUNCTION public.bank_rec_settings_v1(uuid,uuid,jsonb) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_preview_core_v1(uuid,jsonb,boolean) OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_probe_core_v1(uuid,jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.bank_rec_probe_core_v1(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION app_private.bank_rec_probe_core_v1(uuid,jsonb) TO authenticated;
 ALTER FUNCTION public.bank_rec_preview_v1(uuid,jsonb) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_detail_core_v1(uuid,jsonb,uuid[],uuid[],boolean) OWNER TO postgres;
 ALTER FUNCTION public.bank_rec_detail_v1(uuid,jsonb) OWNER TO postgres;
@@ -1707,7 +1730,7 @@ BEGIN
         'bank_rec_tail_v1','bank_rec_payer_v1','bank_rec_windows_v1','bank_rec_buildings_v1','bank_rec_name_v1','bank_rec_excluded_v1','bank_rec_receipts_v1',
         'bank_rec_tx_v1','bank_rec_link_state_v1','bank_rec_coverage_v1','bank_rec_match_v1',
         'bank_rec_redact_v1','bank_rec_input_v1','bank_rec_enabled_v1','bank_rec_settings_v1',
-        'bank_rec_preview_core_v1','bank_rec_preview_v1','bank_rec_detail_core_v1','bank_rec_detail_v1',
+        'bank_rec_probe_core_v1','bank_rec_preview_core_v1','bank_rec_preview_v1','bank_rec_detail_core_v1','bank_rec_detail_v1',
         'bank_rec_page_check_v1','bank_rec_page_v1','bank_rec_diff_v1','bank_rec_vouchers_core_v1',
         'bank_rec_vouchers_v1','bank_rec_hints_v1','bank_rec_incoming_core_v1','bank_rec_incoming_v1',
         'bank_rec_authorize_v1','bank_rec_check_link_v1','bank_rec_lock_v1','bank_rec_expire_v1',

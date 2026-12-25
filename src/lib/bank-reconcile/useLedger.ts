@@ -3,9 +3,9 @@ import { useQueries, type UseQueryOptions } from '@tanstack/react-query';
 import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import { canUse } from '@/lib/permissionCheck';
 import { ledgerRoot, useReconcile } from './context';
-import { useBankFlags, limited, type Scope } from './queries';
+import { useBankFlags, useDenied, limited, type Scope } from './queries';
 import { ledger } from './ledger';
-import type { Match } from './service';
+import { BankError, type Match } from './service';
 
 const none = { org: '', actor: '', permissions: 0 };
 export const ledgerKey = (scope: Scope) => [...ledgerRoot(scope), scope.permissions] as const;
@@ -46,6 +46,7 @@ export function useVoucherLabels(access: LedgerAccess | null, rows: IncomeExpens
     });
   }
   const results = useQueries({ queries });
+  useDenied(access, results.find(r => r.isError && r.error instanceof BankError && r.error.code === '42501')?.error);
   const labels = new Map<string, Match['state']>();
   for (const result of results) {
     if (result.isError || result.isPlaceholderData) continue;

@@ -4,7 +4,7 @@ import { AlertCircle, CheckCircle2, Clock3, Loader2 } from 'lucide-react';
 import { BulkReport, useReconcile } from '@/lib/bank-reconcile/context';
 import { bank, type Match, type Preview } from '@/lib/bank-reconcile/service';
 import { methodText, errorMessage, matchText, messages } from '@/lib/bank-reconcile/messages';
-import { limited, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
+import { limited, useDenied, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
 import { cn } from '@/lib/utils';
 
 const AIResult = lazy(() => import('./AIResult'));
@@ -42,6 +42,7 @@ function Probe({ scope, input, competing, table, image }: {
   scope: Scope; input: Preview; image?: string | null; competing?: boolean; table?: number;
 }) {
   const report = useContext(BulkReport);
+  const denied = useDenied(scope);
   const flag = useBankEnabled(scope);
   const [match, setMatch] = useState<Match>();
   const [failure, setFailure] = useState('');
@@ -65,12 +66,12 @@ function Probe({ scope, input, competing, table, image }: {
         setMatch(result.match);
         if (result.match.state === 'not_seen') timer = setTimeout(run, report ? 60000 : 20000);
       } catch (error) {
-        if (!signal.aborted) setFailure(errorMessage(error));
+        if (!signal.aborted) { denied(error); setFailure(errorMessage(error)); }
       }
     }
     timer = setTimeout(run, 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [enabled, scope.org, draft, report]);
+  }, [enabled, scope.org, draft, report, denied]);
 
   const issue = failure;
   const state = issue ? 'unavailable' : competing && match?.state === 'suggested' ? 'review' : match?.state ?? 'searching';

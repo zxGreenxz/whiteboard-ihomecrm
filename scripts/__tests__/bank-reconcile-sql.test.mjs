@@ -35,7 +35,7 @@ describe('Đối soát qua vai authenticated, PostgreSQL thật', () => {
     const x = n.preview(invoice, 140003);
     const { match } = await n.call('preview', x, null, GIU_AB);
     expect(match.state).toBe('suggested');
-    expect(match.candidates).toEqual([{ amount: '140003', at: expect.any(String) }]);
+    expect(match.candidates).toEqual([{ basis: 'bank', amount: '140003', at: expect.any(String) }]);
     expect(JSON.stringify(match)).not.toContain(t);
     const v = await n.thuHoaDon(invoice, 140003, SO_B);
     const { batch } = await n.mot('SELECT payment_collection_id batch FROM public.income_expenses WHERE id=$1', [v]);
@@ -282,7 +282,7 @@ it('13. Sổ chung trả đủ cho V, C chỉ thấy kết quả đúng tiền v
     expect(full).toMatchObject({ state: 'suggested', reasons: ['bank:exact_unique'],
       candidates: [{ txId: t, amount: '980013', payerName: 'TEN GIA', book: SO_B }] });
     expect(full.candidates[0]).not.toHaveProperty('voucherId');
-    expect(await preview()).toEqual(redacted('suggested', [{ amount: '980013', at: full.candidates[0].at }]));
+    expect(await preview()).toEqual(redacted('suggested', [{ basis: 'bank', amount: '980013', at: full.candidates[0].at }]));
     const rival = await n.voucher(980013);
     // Tách phiếu V5 sang tòa bị ẩn để kiểm đường rò, không coi đây là hồ sơ ghép hợp lệ.
     await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
@@ -376,12 +376,13 @@ it('14. Gần nửa đêm giờ VN, ngày giáp ranh và đối thủ ngoài b�
   expect(slice).toMatchObject({ total: 1, byState: { review: 1 } });
 });
 
-it('Mọi lệnh đọc hoàn tất khi có phiên đang giữ khóa công ty', async () => {
+it('Mọi lệnh đọc hoàn tất khi có phiên đang giữ khóa công ty và hóa đơn V5', async () => {
   const inv = await n.hoaDon(1020014), t = await n.tx(1020014), v = await n.voucher(1030014);
   const holder = await n.pool.connect(), reader = await n.pool.connect();
   try {
     await holder.query('BEGIN');
     await holder.query('SELECT id FROM public.organizations WHERE id=$1 FOR NO KEY UPDATE', [CTY]);
+    await holder.query('SELECT id FROM public.invoices WHERE id=$1 FOR UPDATE', [inv]);
     await reader.query("SET lock_timeout='400ms'");
     for (const [actor, command] of [[CHU, rpc('settings', null)], [CHU, rpc('vouchers', page)],
       [CHU, rpc('detail', { voucherId: v })], [CHU, rpc('incoming', { ...page, txId: t })],
@@ -743,4 +744,92 @@ it('N8. Mã phòng chỉ phá hòa trong nợ nhìn thấy, trùng mã hay mâu 
   } finally {
     await n.sql('DROP POLICY visible_room ON public.invoices; ALTER TABLE public.invoices DISABLE ROW LEVEL SECURITY');
   }
+});
+
+
+it('01/10. hai người chuyển cho một phòng, mỗi người một lịch sử, chỉ gỡ đúng cặp', async () => {
+  const h = await n.hopDong();
+  const invoice = await n.hoaDon(1962403, h);
+  const next = [], links = [];
+  for (const [i,payer] of ['NGUYEN VAN A','TRAN VAN B'].entries()) {
+    const v = await n.thuHoaDon(invoice,981201+i,SO_B), t = await n.tx(981201+i,{payer});
+    await n.pair(v,t,'suggested');
+    links.push(await n.confirm(v));
+    await n.pair(v,t,'linked');
+    next.push(await n.tx(981211+i,{payer}));
+  }
+  for (const id of next) expect((await n.incoming(id)).roomHints).toMatchObject([{roomId:h.phong,count:1}]);
+  await n.call('link_action',{action:'unlink',linkId:links[0].linkId,rev:1,reason:'wrong_pair'},randomUUID());
+  expect((await n.incoming(next[0])).roomHints).toEqual([]);
+  expect((await n.incoming(next[1])).roomHints).toMatchObject([{roomId:h.phong,count:1}]);
+});
+
+it.each(['hủy phiếu','sửa tiền','tin mới','tách nhóm','gộp nhóm'])('05/08/12. đang ghép thì %s làm cũ phiên bản', async (what) => {
+  const money = 870000 + ['hủy phiếu','sửa tiền','tin mới','tách nhóm','gộp nhóm'].indexOf(what);
+  const v = await n.voucher(money), g = randomUUID(), t = await n.tx(money,{group:g});
+  const group = what === 'tách nhóm' ? g : randomUUID();
+  const other = what.endsWith('nhóm') ? await n.tx(money,{group}) : null;
+  const m = await n.detail(v);
+  const x = request(v,m.candidates[0],{reason:'verified_independently'});
+  const c = await n.pool.connect(), holder = await n.pool.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT id FROM public.organizations WHERE id=$1 FOR NO KEY UPDATE',[CTY]);
+    const { ketQua } = await n.guiRoiCho(c,CHU,rpc('confirm',x,randomUUID()));
+    if (other) {
+      const split = group === g;
+      const change = { groupIds: split ? [g] : [g,group], txRevs:{[t]:1,[other]:1},
+        reason: split ? 'different_transactions' : 'same_transaction', partitions: split ? [[t],[other]] : [[t,other]] };
+      await holder.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:CHU,role:'authenticated'})]);
+      await holder.query('SET LOCAL ROLE authenticated');
+      await holder.query(...rpc('duplicates',change,randomUUID()));
+    } else if (what === 'tin mới') {
+      await n.tx(money);
+    } else {
+      // Cô lập đua bằng ảnh chụp sau thay đổi. Bài đảo V5 riêng đi qua RPC ghi thực.
+      await holder.query('SET LOCAL session_replication_role=replica');
+      await holder.query(what === 'hủy phiếu'
+        ? "UPDATE public.income_expenses SET approval_status='CANCELLED' WHERE id=$1"
+        : 'UPDATE public.income_expenses SET total_amount=total_amount+1 WHERE id=$1',[v]);
+    }
+    await holder.query('COMMIT');
+    expect(['PT409','42501']).toContain((await ketQua).ma);
+    expect(await n.mot('SELECT count(*)::int n FROM app_private.bank_links WHERE voucher_id=$1',[v])).toEqual({n:0});
+  } finally {
+    await holder.query('ROLLBACK');
+    holder.release(); c.release();
+  }
+});
+
+
+it('13. rút RLS hóa đơn trong lúc chờ hạn mức thì không trả preview',async()=>{
+  const x=n.preview(await n.hoaDon(913715),913715);
+  const c=await n.pool.connect(),holder=await n.pool.connect();
+  await n.sql(`CREATE TABLE public.probe_visible (allowed boolean);
+    INSERT INTO public.probe_visible VALUES(true);
+    GRANT SELECT ON public.probe_visible TO authenticated;
+    ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY probe_invoice ON public.invoices FOR SELECT TO authenticated USING ((SELECT allowed FROM public.probe_visible));`);
+  try {
+    await n.call('preview',x,null,GIU_AB);
+    await holder.query('BEGIN');
+    await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[CTY+GIU_AB]);
+    const {ketQua}=await n.guiRoiCho(c,GIU_AB,rpc('preview',x));
+    await holder.query('UPDATE public.probe_visible SET allowed=false');
+    await holder.query('COMMIT');
+    expect(await ketQua).toMatchObject({ma:'42501'});
+  } finally {
+    await holder.query('ROLLBACK'); c.release(); holder.release();
+    await n.sql('DROP POLICY probe_invoice ON public.invoices; ALTER TABLE public.invoices DISABLE ROW LEVEL SECURITY; DROP TABLE public.probe_visible');
+  }
+});
+
+it('10. hai kỳ nợ cùng phòng cùng số tiền vẫn phân biệt được theo hóa đơn',async()=>{
+  const h=await n.hopDong({name:'NGUYEN VAN A'}),first=await n.hoaDon(811010,h);
+  await n.sql("UPDATE public.invoices SET billing_month='2020-08' WHERE id=$1",[first]);
+  const second=await n.hoaDon(811010,h),tx=await n.tx(811010,{payer:'NGUYEN VAN A'});
+  const {roomHints}=await n.incoming(tx);
+  expect(roomHints).toHaveLength(2);
+  expect(roomHints.find(r=>r.invoiceId===first)).toMatchObject({billingMonth:'2020-08'});
+  expect(roomHints.find(r=>r.invoiceId===second).billingMonth).not.toBe('2020-08');
 });

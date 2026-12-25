@@ -208,6 +208,7 @@ BEGIN
       JOIN app_private.bank_transaction_events e ON e.tx_id=t.id WHERE e.mapping_id=mid AND t.organization_id=o
         AND (op='revoke' OR t.effective_at>=hi));
     PERFORM app_private.bank_rec_lock_v1(o,'{}',groups_in);
+    PERFORM app_private.bank_rec_expire_v1(o,'{}',groups_in);
     UPDATE app_private.bank_source_mappings SET revoked_at=CASE WHEN op='revoke' THEN clock_timestamp() END,
       valid=CASE WHEN op='close' THEN tstzrange(lower(valid),hi,'[)') ELSE valid END,rev=rev+1 WHERE id=mid RETURNING rev INTO new_rev;
     UPDATE app_private.bank_transactions t SET state=CASE WHEN EXISTS(SELECT FROM app_private.bank_links l
@@ -591,7 +592,9 @@ BEGIN
     gids:=ARRAY(SELECT DISTINCT u.group_id FROM app_private.bank_transactions u WHERE u.organization_id=org_id
       AND u.state<>'retired' AND (u.group_id=old_tx.group_id OR u.id=ANY(weak_ids) OR (u.receiver_id=m.receiver_id AND
         (u.amount=(ob->>'amount')::numeric OR (u.ref_type=ob->>'refType' AND u.ref_code=ob->>'refCode')))));
-    IF cardinality(gids)>0 THEN PERFORM app_private.bank_rec_lock_v1(org_id,'{}',gids);
+    IF cardinality(gids)>0 THEN
+      PERFORM app_private.bank_rec_lock_v1(org_id,'{}',gids);
+      PERFORM app_private.bank_rec_expire_v1(org_id,'{}',gids);
     ELSIF m.id IS NOT NULL AND m.organization_id=org_id THEN
       PERFORM FROM public.accounts ac JOIN app_private.bank_receivers ar ON ar.account_id=ac.id
         WHERE ar.id=m.receiver_id AND ac.organization_id=org_id FOR SHARE OF ac;

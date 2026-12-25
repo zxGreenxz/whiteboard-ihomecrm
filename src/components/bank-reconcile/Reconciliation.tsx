@@ -9,6 +9,7 @@ import { ledger, type Cursor, type Incoming, type VoucherFilter } from '@/lib/ba
 import { BankError, type Match } from '@/lib/bank-reconcile/service';
 import { methodText, dateText, errorMessage, messages, moneyText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
 import { ledgerKey, ledgerOptions, type LedgerAccess } from '@/lib/bank-reconcile/useLedger';
+import { useDenied } from '@/lib/bank-reconcile/queries';
 import { prepareCollection } from '@/lib/bank-reconcile/transfer';
 import { BankBadge } from './LedgerSlot';
 import { CompanySwitches } from './CompanySwitches';
@@ -63,7 +64,9 @@ export default function Reconciliation({ access, open }: Props) {
     queryFn: ({ signal }) => ledger.incoming(access.org, { ...common, accountId }, cursor, signal),
   });
   const query = incoming ? credits : vouchers;
-  const { data, error } = query;
+  const { error } = query;
+  useDenied(access, error);
+  const data = query.isError ? undefined : query.data;
   const first = data?.coverage.firstDay;
   const span = (Date.parse(draft.to) - Date.parse(draft.from)) / 86400000;
   const valid = span >= 0 && span < 90 && (!draft.amount || /^[1-9]\d{0,17}$/.test(draft.amount));
@@ -122,7 +125,7 @@ export default function Reconciliation({ access, open }: Props) {
       <p className="font-medium">Kỳ đang xem {dateText(from)} – {dateText(to)} · {accountId ? book(accountId) : 'Tất cả sổ'}</p>
       <p>{!incoming && building && home(building) + ' · '}{amount && moneyText(amount) + ' · '}
         {!incoming && image && (image === 'yes' ? 'Có ảnh bill' : 'Chưa có ảnh')}</p>
-      <p>Nguồn có tin từ 09/10/2026 đến nay. {first && 'Sổ này bắt đầu từ ' + dateText(first) + '. '}
+      <p>{first && 'Sổ này bắt đầu từ ' + dateText(first) + '. '}
         {accountId && data && !data.coverage.covered && 'Nguồn chưa phủ đủ kỳ đã chọn. '}
         Thiếu tin không có nghĩa là khách chưa chuyển.</p>
     </div>
@@ -162,13 +165,14 @@ function Credit({ item, access, accountId, book, home }: {
   return <article className="space-y-2 py-4">
     <div className="flex flex-wrap justify-between gap-1">
       <strong className="text-base text-emerald-800 dark:text-emerald-300">+{moneyText(item.amount)}</strong>
-      <span>{vnTime(item.at)} · {dateText(day)} · {book}</span>
+      <span>{item.basis === 'occurred' && 'Nhận tin lúc '}{vnTime(item.at)} · {dateText(day)} · {book}</span>
     </div>
     <p>{item.payerName || messages['bank:payer']}</p>
     {!item.roomHints.length && <p>{messages.room_unknown} {item.match.reasons.map(code => messages[code]).join(' ')}</p>}
     {item.roomHints.map((hint, i) => <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-3">
       <div className="min-w-0 flex-auto break-words">
         <strong>{home(hint.buildingId)} · Phòng {hint.roomName}{hint.customerName && ' · Khách ' + hint.customerName}</strong>
+        {hint.billingMonth && <p>Kỳ {hint.billingMonth}</p>}
         <p className="mt-1 text-xs leading-5">{hint.reason === 'crm:confirmed_payer'
           ? (item.payerName || 'Người này') + ' đã chuyển cho phòng này ' + hint.count + ' lần trước.'
           : messages[hint.reason]}</p>

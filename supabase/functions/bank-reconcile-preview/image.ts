@@ -50,6 +50,7 @@ export async function checkImage(value: unknown) {
   const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
   const word = (i: number) => (bytes[i] << 8) | bytes[i + 1];
   if (word(0) !== 0xffd8) throw invalid;
+  let interval: number | undefined;
   let frame = false, quantization = false, huffman = false;
   for (let i = 2; i < bytes.length - 4;) {
     if (bytes[i++] !== 255) throw invalid;
@@ -64,12 +65,22 @@ export async function checkImage(value: unknown) {
         !height || !width || Math.max(width, height) > 1600
       ) throw invalid;
       frame = true;
+    } else if (marker === 0xdd) {
+      if (length !== 4 || interval !== undefined) throw invalid;
+      interval = word(i + 2);
     } else if (marker === 0xdb) quantization = true;
     else if (marker === 0xc4) huffman = true;
     else if (marker === 0xda && frame && quantization && huffman && length === 12) {
       i += length;
       if (i >= bytes.length - 2 || word(bytes.length - 2) !== 0xffd9) throw invalid;
-      for (; i < bytes.length - 2; i++) if (bytes[i] === 255 && bytes[++i] !== 0) throw invalid;
+      let restart = 0;
+      for (; i < bytes.length - 2; i++) {
+        if (bytes[i] !== 255) continue;
+        const next = bytes[++i];
+        if (next === 0) continue;
+        if (!interval || next !== 0xd0 + restart) throw invalid;
+        restart = (restart + 1) % 8;
+      }
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
       return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
     } else throw invalid;

@@ -76,7 +76,7 @@ export function vnDay(value: string) {
 export function paymentText(c: Match['candidates'][number], day?: string) {
   const when = vnDay(c.at);
   const date = when === day ? '' : ' ngày ' + when.slice(8) + '/' + when.slice(5, 7);
-  return BigInt(c.amount).toLocaleString('vi-VN') + ' đ lúc ' + vnTime(c.at) + date + (c.payerName ? ' · ' + c.payerName : '');
+  return BigInt(c.amount).toLocaleString('vi-VN') + (c.basis === 'occurred' ? ' đ · nhận tin lúc ' : ' đ lúc ') + vnTime(c.at) + date + (c.payerName ? ' · ' + c.payerName : '');
 }
 export function matchText(m: Match, draft = false, day?: string) {
   if (draft && m.state === 'linked') return messages.used;

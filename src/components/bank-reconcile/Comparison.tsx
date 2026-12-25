@@ -4,6 +4,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StorageImage } from '@/components/ui/storage-image';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { useDenied } from '@/lib/bank-reconcile/queries';
 import { ledgerKey, ledgerOptions, useLedgerAccess, type LedgerAccess } from '@/lib/bank-reconcile/useLedger';
 import { ledger, type LinkAction, type Partition } from '@/lib/bank-reconcile/ledger';
 import { bank, BankError, type Confirm, type DetailLine, type Match } from '@/lib/bank-reconcile/service';
@@ -18,7 +19,7 @@ type Choice =
   | { kind: 'confirm'; row: Candidate; required: boolean }
   | { kind: 'unlink'; link: NonNullable<Match['link']> }
   | { kind: 'forget'; link: NonNullable<Match['link']> }
-  | { kind: 'duplicates'; groups: Candidate[] };
+  | { kind: 'duplicates'; groups: Candidate[]; keep?: Candidate[] };
 type WindowSize = Pick<Confirm, 'days' | 'delta'>;
 
 export default function Comparison(props: ComparisonProps) {
@@ -35,7 +36,8 @@ function ReadComparison({ voucher: v, access, attachments, viewImage, open }: Co
     ...ledgerOptions, queryKey: [...ledgerKey(access), 'detail', v.id, v.updated_at, range],
     queryFn: ({ signal }) => bank.detail(access.org, { voucherId: v.id, ...range }, signal),
   });
-  const line = query.data?.lines.find(l => l.voucherId === v.id);
+  useDenied(access, query.error);
+  const line = query.isError ? undefined : query.data?.lines.find(l => l.voucherId === v.id);
   const match = line?.match;
   // Lần đầu bỏ trống cả hai ngưỡng để SQL dùng cấu hình công ty, kể cả khi khác 1 ngày.
   const defaults = line?.defaults ?? { days: 1, delta: 0 } as const;
@@ -136,12 +138,13 @@ function CandidateCard({ row, line, access, choose, open }: {
   const paired = match.link?.txId === row.txId && !!match.link;
   const canPair = access.confirm && line.canConfirm && row.selectable && !!row.txId && !!row.version &&
     !row.used && !match.link && ['review', 'suggested'].includes(match.state);
+  const conflict = (c: Candidate) => c.members?.some(m => m.dupState === 'conflict');
   const manage = access.confirm && row.members?.length && row.groupId;
   const other = manage ? match.candidates.filter(c => c.groupId && c.groupId !== row.groupId && c.members?.length &&
     c.amount === row.amount && c.book === row.book) : [];
   return <div className="space-y-1 rounded-lg border bg-background p-2">
     <strong className="block tabular-nums">{paymentText(row)}</strong>
-    {paired && <p>{messages.linked}</p>}
+    {paired && match.state === 'linked' && <p>{messages.linked}</p>}
     {diff !== null && <p>Chênh lệch {diff > 0n ? '+' : ''}{moneyText(String(diff))}</p>}
     {diff !== null && diff !== 0n && !canPair && <p>Số tiền khác nhau. Chưa thể ghép.</p>}
     {!!row.reports && row.reports > 1 && <p>{row.reports} tin báo</p>}
@@ -151,12 +154,14 @@ function CandidateCard({ row, line, access, choose, open }: {
     {canPair && <Button className="h-auto min-h-11 w-full whitespace-normal px-2"
       onClick={() => choose({ kind: 'confirm', row, required: match.state === 'review' || diff !== 0n })}>
       Ghép với khoản này</Button>}
-    {manage && (row.members!.length > 1 || !!other.length) && <details>
+    {manage && ((row.members!.length > 1 && !conflict(row)) || !!other.length) && <details>
       <summary className="cursor-pointer py-2 text-xs"><MoreHorizontal className="mr-1 inline h-4 w-4" />Xử lý tin trùng</summary>
-      {row.members!.length > 1 && <Button className="min-h-11" variant="outline"
+      {row.members!.length > 1 && !conflict(row) && <Button className="min-h-11" variant="outline"
         onClick={() => choose({ kind: 'duplicates', groups: [row] })}>Tách tin</Button>}
       {other.map(c => <Button key={c.groupId} className="h-auto min-h-11 w-full whitespace-normal" variant="outline"
-        onClick={() => choose({ kind: 'duplicates', groups: [row, c] })}>Gộp với {paymentText(c)}</Button>)}
+        onClick={() => choose({ kind: 'duplicates', groups: [row, c],
+          keep: conflict(row) || conflict(c) ? other.filter(x => x !== c && (conflict(x) || [row, c].some(y =>
+            Math.abs(Date.parse(x.at) - Date.parse(y.at)) <= (x.basis === 'bank' && y.basis === 'bank' ? 300000 : 86400000)))) : undefined })}>Gộp với {paymentText(c)}</Button>)}
     </details>}
   </div>;
 }
@@ -164,12 +169,15 @@ function CandidateCard({ row, line, access, choose, open }: {
 const confirmations = ['receipt_checked', 'bank_reference', 'verified_independently'] as const;
 const corrections = ['wrong_pair', 'duplicate', 'receipt_changed', 'correction'] as const;
 const forget = ['wrong_payer', 'privacy', 'correction'] as const;
-function splitOrMerge(groups: Candidate[]): Partition {
-  const members = groups.flatMap(c => c.members!);
-  const ids = members.map(m => m.txId);
+function splitOrMerge(groups: Candidate[], keep?: Candidate[]): Partition {
+  const all = groups.concat(keep ?? []);
+  const idsOf = (c: Candidate) => c.members!.map(m => m.txId);
+  const ids = groups.flatMap(idsOf);
   const split = groups.length === 1;
-  return { groupIds: groups.map(c => c.groupId!), txRevs: Object.fromEntries(members.map(m => [m.txId, m.rev])),
-    partitions: split ? ids.map(id => [id]) : [ids], reason: split ? 'different_transactions' : 'same_transaction' };
+  return { groupIds: all.map(c => c.groupId!),
+    txRevs: Object.fromEntries(all.flatMap(c => c.members!.map(m => [m.txId, m.rev]))),
+    partitions: split ? ids.map(id => [id]) : [ids, ...(keep ?? []).map(idsOf)],
+    reason: keep ? 'correction' : split ? 'different_transactions' : 'same_transaction' };
 }
 
 function Decision({ choice, scope, voucherId, range, close, refresh }: {
@@ -185,6 +193,7 @@ function Decision({ choice, scope, voucherId, range, close, refresh }: {
     : choice.kind === 'unlink' ? corrections : choice.kind === 'forget' ? forget : [];
   const title = choice.kind === 'confirm' ? 'Ghép với khoản này' : choice.kind === 'forget' ? 'Quên người chuyển này'
     : choice.kind === 'unlink' ? 'Gỡ ghép' : choice.groups.length === 1 ? 'Tách tin' : 'Gộp tin';
+  const denied = useDenied(scope);
   const ready = !options.length || options.some(code => code === reason);
   async function save() {
     if (!ready || lock.current || !scope.confirm) return;
@@ -200,13 +209,14 @@ function Decision({ choice, scope, voucherId, range, close, refresh }: {
         });
         if (result.state !== 'linked') throw new BankError('PT409');
       } else if (choice.kind === 'duplicates') {
-        await ledger.duplicates(scope.org, q, splitOrMerge(choice.groups));
+        await ledger.duplicates(scope.org, q, splitOrMerge(choice.groups, choice.keep));
       } else {
         await ledger.link(scope.org, q, { action: choice.kind, linkId: choice.link.id,
           rev: choice.link.rev, reason: reason as LinkAction['reason'] });
       }
       refresh(choice.kind === 'confirm' ? messages.linked : 'Đã cập nhật đối soát.');
     } catch (error) {
+      denied(error);
       if (error instanceof BankError && ['PT409', '42501', '22023'].includes(error.code)) {
         refresh(errorMessage(error));
       } else {
@@ -227,6 +237,8 @@ function Decision({ choice, scope, voucherId, range, close, refresh }: {
       </DialogDescription>
       {choice.kind === 'confirm' && <strong>{paymentText(choice.row)}</strong>}
       {choice.kind === 'duplicates' && choice.groups.map(g => <p key={g.groupId}>{paymentText(g)} · {g.members?.length} tin báo</p>)}
+      {choice.kind === 'duplicates' && choice.keep?.map(g =>
+        <p key={g.groupId}>Giữ riêng khoản {paymentText(g)} · {g.members?.length} tin báo</p>)}
       {!!options.length && <label>Lý do
         <select aria-label="Lý do" className="mt-2 h-11 w-full rounded-md border bg-background px-2" value={reason}
           required disabled={busy || !!issue} onChange={e => setReason(e.target.value)}>

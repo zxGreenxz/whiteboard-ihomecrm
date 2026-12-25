@@ -4,13 +4,14 @@ import { ledgerRoot } from '@/lib/bank-reconcile/context';
 import { Button } from '@/components/ui/button';
 import { bank, BankError, type DetailLine } from '@/lib/bank-reconcile/service';
 import { errorMessage, matchText, messages, paymentText } from '@/lib/bank-reconcile/messages';
-import { limited, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
+import { limited, useDenied, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
 import type { SavedCollection } from '@/lib/bank-reconcile/collection';
 
 type Props = { scope: Scope; rows: SavedCollection[]; close: () => void };
 type Result = { lines: DetailLine[]; error?: string };
 
 export default function Receipt({ scope, rows, close }: Props) {
+  const denied = useDenied(scope);
   const flag = useBankEnabled(scope);
   const client = useQueryClient();
   const [results, setResults] = useState<Record<string, Result>>({});
@@ -26,13 +27,16 @@ export default function Receipt({ scope, rows, close }: Props) {
     const { signal } = controller;
     for (const { invoiceId, collectionId } of rows) {
       void limited(signal, () => bank.detail(scope.org, { invoiceId, collectionId }, signal))
-        .catch((error): Result => ({ lines: [], error: errorMessage(error) }))
+        .catch((error): Result => {
+          if (!signal.aborted) denied(error);
+          return { lines: [], error: errorMessage(error) };
+        })
         .then(result => {
           if (!signal.aborted) setResults(old => ({ ...old, [collectionId]: result }));
         });
     }
     return () => controller.abort();
-  }, [scope.org, rows, refresh, enabled]);
+  }, [scope.org, rows, refresh, enabled, denied]);
 
   const actionable = ({ match, canConfirm, voucherId }: DetailLine) =>
     ['used', 'review', 'review_held'].includes(match.state) ||
@@ -51,7 +55,7 @@ export default function Receipt({ scope, rows, close }: Props) {
         if (!lines?.length) return null;
         return <section key={row.collectionId} className="space-y-2 rounded-lg border p-3 text-sm">
           <h3 className="font-semibold">{row.label}{row.recovered && ' · Đã khôi phục lần thu trước'}</h3>
-          {lines?.map((line, i) => <Pair key={line.voucherId ?? i} org={scope.org} line={line} claims={claims}
+          {lines?.map((line, i) => <Pair denied={denied} key={line.voucherId ?? i} org={scope.org} line={line} claims={claims}
             linked={() => void client.invalidateQueries({ queryKey: ledgerRoot(scope) })}
             claim={(tx, voucher) => setClaims(old => ({ ...old, [tx]: voucher }))}
             reload={() => { setClaims({}); setResults({}); setRefresh(r => r + 1); }} />)}
@@ -60,14 +64,15 @@ export default function Receipt({ scope, rows, close }: Props) {
   </aside>;
 }
 
-function Pair({ org, line, reload, claims, claim, linked }: {
-  org: string; line: DetailLine; reload: () => void; claims: Record<string, string>;
+function Pair({ denied, org, line, reload, claims, claim, linked }: {
+  denied: (error: unknown) => void; org: string; line: DetailLine; reload: () => void; claims: Record<string, string>;
   linked: () => void; claim: (tx: string, voucher: string) => void;
 }) {
   const { voucherId, match } = line;
   const [state, setState] = useState<'ready' | 'saving' | 'linked' | 'error' | 'expired'>('ready');
   const [issue, setIssue] = useState('');
   const [checked, setChecked] = useState(false);
+  const busy = useRef(false);
   const request = useRef<string>();
   const options = match.candidates.filter(c => c.selectable);
   const candidate = options.length === 1 ? options[0] : undefined;
@@ -76,9 +81,10 @@ function Pair({ org, line, reload, claims, claim, linked }: {
   const allowed = line.canConfirm && voucherId && candidate?.txId && candidate.version && (review || match.state === 'suggested');
 
   async function confirm() {
-    if (!allowed || !voucherId || !candidate?.txId || !candidate.version || state === 'saving' || (review && !checked)
+    if (busy.current || !allowed || !voucherId || !candidate?.txId || !candidate.version || state === 'saving' || (review && !checked)
       || (owner && owner !== voucherId)) return;
     // Giữ riêng cả khi mất phản hồi. Không mời dùng cùng khoản ở phiếu khác trong đợt này.
+    busy.current = true;
     claim(candidate.txId, voucherId);
     setState('saving');
     try {
@@ -92,6 +98,8 @@ function Pair({ org, line, reload, claims, claim, linked }: {
       setState('linked');
       linked();
     } catch (error) {
+      busy.current = false;
+      denied(error);
       setIssue(errorMessage(error));
       setState(error instanceof BankError && ['42501', 'PT409'].includes(error.code) ? 'expired' : 'error');
     }

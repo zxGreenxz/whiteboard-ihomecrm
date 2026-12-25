@@ -19,7 +19,8 @@ const facts = z.object({
   bank: z.string().max(15).nullish(),
   beneficiaryLast4: z.string().regex(/^\d{4}$/).nullish(),
 });
-const proof = z.object({ proofId: hash, facts: facts.nullish(), reused: z.boolean() });
+const refMatch = z.guid().nullish();
+const proof = z.object({ proofId: hash, refMatch, facts: facts.nullish(), reused: z.boolean() });
 const output = z.object({
   state: z.enum(['queued', 'running', 'done', 'paused', 'failed', 'unknown', 'quota', 'obsolete']),
   jobId: z.guid().optional(),
@@ -27,6 +28,7 @@ const output = z.object({
   actorId: z.guid().optional(),
   proofs: z.array(proof).optional(),
   facts: facts.optional(),
+  refMatch,
   reused: z.boolean().optional(),
   versions: z.array(hash).optional(),
   rank: z.object({
@@ -35,7 +37,7 @@ const output = z.object({
   }).optional(),
 });
 export type AIResult = z.infer<typeof output>;
-export type Evidence = Pick<z.infer<typeof proof>, 'facts' | 'reused'>;
+export type Evidence = Pick<z.infer<typeof proof>, 'facts' | 'reused' | 'refMatch'>;
 export type Proof = z.infer<typeof proof> & { url: string; number: number };
 
 export async function proofId(value: string) {
