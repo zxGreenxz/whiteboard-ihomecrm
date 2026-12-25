@@ -26,10 +26,11 @@ function docKho() {
 
 /** Các mẩu vá của một migration: [{ ten, md5Cu, md5Moi, cap: [[cũ, mới], …] }]. */
 export function mauVaCua(sql) {
+  // Một migration có thể có nhiều khối vá.
+  return [...sql.matchAll(/^DO \$va_than_ham\$[\s\S]*?\n\$va_than_ham\$;/gm)].flatMap((k) => mauVaCuaKhoi(k[0]));
+}
+function mauVaCuaKhoi(khoi) {
   const ra = [];
-  const dau = sql.indexOf('DO $va_than_ham$');
-  if (dau < 0) return ra;
-  const khoi = sql.slice(dau, sql.indexOf('\n$va_than_ham$;', dau));
   const dongHam = /^ {4}\('([a-z_]+\.[a-z0-9_]+)\([^']*\)', '([0-9a-f]{32})', '([0-9a-f]{32})', ARRAY\[\n/gm;
   for (const m of khoi.matchAll(dongHam)) {
     const cap = [];

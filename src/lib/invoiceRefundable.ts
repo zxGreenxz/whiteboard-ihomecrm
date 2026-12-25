@@ -16,10 +16,19 @@ export interface InvoiceRefundable {
 
 interface SoTienHoaDon { paid_amount?: number | null; total_amount?: number | null }
 
-/** Có thu tiền và thu quá tổng: chỉ những hoá đơn này mới cần hỏi máy chủ. */
+/** Có thu tiền và thu quá tổng. */
 export function daThuVuot({ paid_amount, total_amount }: SoTienHoaDon): boolean {
   const paid = Number(paid_amount ?? 0);
   return paid > 0 && paid > Number(total_amount ?? 0);
+}
+
+/**
+ * Có thể còn khoản hoàn: thu quá tổng, hoặc thu đủ mà khách chuyển sang phòng rẻ hơn (tổng hoá đơn giữ nguyên). Chỉ những hoá đơn này
+ * mới cần hỏi máy chủ. Tiền thu làm tròn nghìn nên thiếu dưới 1.000 đ cũng là thu đủ.
+ */
+export function coTheConHoan({ paid_amount, total_amount }: SoTienHoaDon): boolean {
+  const paid = Number(paid_amount ?? 0);
+  return paid > 0 && paid > Number(total_amount ?? 0) - 1000;
 }
 
 /** Phần thu vượt còn việc phải làm: chưa hoàn hết, phiếu hoàn chưa chi, hoặc chưa biết. */
@@ -28,7 +37,7 @@ export const thuVuotConViec = (phan: InvoiceRefundable | undefined): boolean => 
 /** Một câu cho hoá đơn thu vượt. Chưa đọc được số của máy chủ thì chỉ nói số vượt, không bảo ai hoàn tiền. */
 export function cauThuVuot(vuot: number, phan: InvoiceRefundable | undefined, tien: (n: number) => string): string {
   if (!phan) return `Đã thu vượt ${tien(vuot)}`;
-  if (phan.refundable > 0) return `Thu vượt, cần hoàn trả khách ${tien(phan.refundable)}`;
+  if (phan.refundable > 0) return `${vuot > 0 ? 'Thu vượt, cần' : 'Cần'} hoàn trả khách ${tien(phan.refundable)}`;
   if (phan.pending > 0) return `Đã lập phiếu hoàn ${tien(phan.pending)}, chưa chi`;
   if (phan.refunded > 0) return `Đã hoàn khách ${tien(phan.refunded)}`;
   if (phan.credited > 0) return 'Phần thu vượt đã tính vào tiền thừa của khách';

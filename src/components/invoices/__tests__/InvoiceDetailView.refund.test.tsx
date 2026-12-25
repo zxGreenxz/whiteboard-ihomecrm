@@ -57,8 +57,18 @@ it('chưa hỏi được máy chủ: chỉ nói thu vượt, không có nút', a
   expect(await screen.findByText(/Đã thu vượt 300/, undefined, CHO)).toBeTruthy();
   await waitFor(() => expect(h.hoi).toHaveBeenCalled(), CHO); expect(nutHoan()).toBeNull();
 });
-it('thu đủ, hoặc không có quyền ghi nhận thanh toán: không hỏi máy chủ, không có nút', async () => {
-  h.hoaDon = hoaDon({ paid_amount: 700 }); ve(); expect(await screen.findByText('Đã thu đủ', undefined, CHO)).toBeTruthy(); cleanup();
+it.each([['máy tính', false], ['điện thoại', true]])('%s: thu đủ mà khách đã chuyển sang phòng rẻ hơn thì vẫn có nút Hoàn trả khách', async (_, dienThoai) => {
+  h.dienThoai = dienThoai; h.hoaDon = hoaDon({ paid_amount: 700 }); h.tra = phan({ refundable: 200 }); ve();
+  await waitFor(() => expect(nutHoan()).toBeTruthy(), CHO);
+  expect(screen.getByText(/Cần hoàn trả khách 200/)).toBeTruthy();
+});
+it('thu đủ, không còn khoản hoàn: nói Đã thu đủ, không có nút', async () => {
+  h.hoaDon = hoaDon({ paid_amount: 700 }); h.tra = phan({}); ve();
+  await waitFor(() => expect(h.hoi).toHaveBeenCalledWith('invoice_refundable_v1', { p_invoice_ids: ['hd'] }), CHO);
+  expect(await screen.findByText('Đã thu đủ', undefined, CHO)).toBeTruthy(); expect(nutHoan()).toBeNull();
+});
+it('còn nợ, hoặc không có quyền ghi nhận thanh toán: không hỏi máy chủ, không có nút hoàn', async () => {
+  h.hoaDon = hoaDon({ total_amount: 5000, status: 'PARTIAL_PAID' }); ve(); expect(await screen.findByRole('button', { name: /Thu tiền|thanh toán/i }, CHO)).toBeTruthy(); expect(nutHoan()).toBeNull(); cleanup();
   h.quyen = false; h.hoaDon = hoaDon(); ve(); expect(await screen.findByText(/Đã thu vượt 300/, undefined, CHO)).toBeTruthy();
   expect(nutHoan()).toBeNull(); expect(h.hoi).not.toHaveBeenCalled();
 });

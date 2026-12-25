@@ -150,7 +150,7 @@ DO $va_than_ham$
 DECLARE
   -- Thân do migration sau trong cùng đợt để lại: chạy lại tệp này thì giữ nguyên, không đè.
   c_ban_sau CONSTANT text[] := ARRAY[
-    '1c500bdd29d8d9aeba85eee0614cd6fb', 'a25aa0a0fb056eda87653e4f4d18bf37'];
+    '1c500bdd29d8d9aeba85eee0614cd6fb', 'd4a111837cdb3f8c995b8451ca4165a1'];
   r record; v_oid oid; v_md5 text; v_def text; i int;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
@@ -188,7 +188,7 @@ $v0b$      WHERE a.user_id = p_user_id
 $v0b$]
     ]),
     -- Phiếu lương, chia lợi nhuận phải chi từ một sổ đã định: sổ đó ngưng thì nút Chi mờ kèm lý do.
-    ('app_private.thu_chi_xet_chi_v1(income_expenses,jsonb)', '10bcbb8d3a9965036cd902a703609663', 'c4b4b84a8729f2b353ae169912f84813', ARRAY[
+    ('app_private.thu_chi_xet_chi_v1(income_expenses,jsonb)', '7518214dddaeff72351fdb6ccd277a29', '65be7087b5ecbc3440a122260e645eaa', ARRAY[
 ARRAY[$v0a$    v_so := app_private.thu_chi_so_bat_buoc_v1(p_ie.id);
 $v0a$,
 $v0b$    v_so := app_private.thu_chi_so_bat_buoc_v1(p_ie.id);
@@ -205,7 +205,7 @@ $v0b$  ELSIF app_private.thu_chi_phieu_so_ngung_v1(ARRAY[p_ie.id]) IS NOT NULL T
 $v0b$]
     ]),
     -- Huỷ đảo tiền ở sổ đã ngưng (phiếu này, phiếu đi kèm, hay phiên bàn giao): chặn, nói rõ phải mở lại sổ.
-    ('app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)', '51d90fd8a27c7e0f7f623ee4bbb1bd78', 'dc912a86c31148fe00de4e9f4a5fa91f', ARRAY[
+    ('app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)', 'c2cf5bfcad8ca1495b4af937cb8f0870', 'c8d5767713d4c6d69474101e167e9397', ARRAY[
 ARRAY[$v0a$    ELSIF v_phien.cancel_requested_by IS NOT NULL THEN
 $v0a$,
 $v0b$    ELSIF app_private.thu_chi_so_ngung_v1(ARRAY[v_phien.from_account_id, v_phien.to_account_id]) IS NOT NULL THEN

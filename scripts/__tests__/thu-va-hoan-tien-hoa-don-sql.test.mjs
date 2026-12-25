@@ -3,7 +3,7 @@
 //   1. Người thu thật (invoice_payment_collections.actor_id) huỷ được lần thu của mình dù phiếu đứng tên người lập hoá đơn; nút và hàm
 //      ghi luôn trả lời giống nhau.
 //   2. Mọi hàm của đường thu tiền khoá CÔNG TY trước đợt thu và hoá đơn, nên nhiều người thu, huỷ, đổi hình thức cùng lúc không khoá chéo.
-//   3. Tổng các phiếu hoàn của một hoá đơn không bao giờ vượt phần khách nộp thừa.
+//   3. Tổng các phiếu hoàn của một hoá đơn không bao giờ vượt phần khách nộp thừa: xét lúc lập, lúc Chi và lúc huỷ lần thu.
 // Test bám mã lỗi, trạng thái và số tiền, không ghim câu chữ.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readdirSync } from 'node:fs';
@@ -186,6 +186,13 @@ describe('nhiều người cùng lúc', () => {
   });
 });
 
+// Bốn cửa thanh lý và bỏ cọc sửa hoá đơn rồi mới tới hàm xin khoá công ty. Nền này không dựng hồ sơ thanh lý nên soát thứ tự trong thân hàm.
+it.each(['terminate_contract_forfeit', 'terminate_contract_forfeit_with_credit_v1', 'terminate_contract_move_out', 'terminate_contract_move_out_with_credit_v1'])('%s khoá công ty trước khi chạm hợp đồng và hoá đơn', (ten) => {
+  const thuTu = (o) => { const than = thanHamSong(`public.${ten}`, o).sql.replace(/--.*$/gm, ''); return [than.indexOf('lock_org_for_decision_v1'), than.search(/FOR\s+(NO\s+KEY\s+)?UPDATE|\bUPDATE\s+(public\.)?(contracts|invoices)\b|terminate_contract_\w+\s*\((?!\s*p_\w+\s+uuid)/i)]; };
+  const [khoa, cham] = thuTu(); expect(khoa).toBeGreaterThan(0); expect(khoa).toBeLessThan(cham);
+  const [cu, chamCu] = thuTu({ truoc: TEP }); expect(cu === -1 || cu > chamCu).toBe(true);
+});
+
 describe('hoàn tiền hoá đơn', () => {
   const DU = 500_000;
   /** Hoá đơn đã thu đủ rồi tổng giảm đi DU. Không RPC nào cho hạ tổng dưới số đã thu, nên ghi thẳng. */
@@ -194,6 +201,7 @@ describe('hoàn tiền hoá đơn', () => {
     const r = (await n.bam(nguoi, ['SELECT jsonb_agg(to_jsonb(x)) r FROM public.invoice_refundable_v1(ARRAY[$1]::uuid[]) x', [hd]])).ok;
     return r && [r[0].refundable, r[0].pending, r[0].refunded, r[0].credited].map(Number);
   };
+  const cauChi = async (ie, so = SO_A) => lenh.chi(ie, so, { attachmentUrls: [await n.anh(GIU_AB)] });
   const hoan = async (hd, tien) => xong(await n.bam(GIU_AB, cauHoan(hd, tien))).refundVoucherId;
 
   it('hoá đơn thu đủ, không dư: không hoàn được đồng nào', async () => {
@@ -268,17 +276,97 @@ describe('hoàn tiền hoá đơn', () => {
     expect([await phan(huy), await phan(am)]).toEqual([[0, 0, 0, 0], [TIEN, 0, 0, 0]]);
   });
 
-  it('chuyển phòng: hoá đơn thu đủ vẫn lập được phiếu hoàn phần giảm, và phần đó không hoàn thêm lần nữa', async () => {
-    const hd = await hoaDonDu(0), { tv } = await n.mot('SELECT id tv FROM public.organization_memberships WHERE user_id=$1 AND organization_id=$2', [GIU_AB, CTY]);
-    // Đúng lời gọi của settle_room_transfer_invoice_v1; nguồn này không gửi được từ cửa công khai.
-    const goi = (tien) => n.pool.query(`SELECT app_private.reserve_invoice_refund_with_reason_v2($1,$2,$3,$4,'REFUND_CONTRA_REVENUE','room_transfer.refund',$5,$6,$7,'giảm tiền phòng') r`, [CTY, hd, TOA, tien, GIU_AB, tv, maBam()]);
-    const { rows: [{ r }] } = await goi(200_000);
+  /** Chuyển sang phòng rẻ hơn, hoàn `tien`: đúng lời gọi của settle_room_transfer_invoice_v1 (nguồn này không gửi được từ cửa công khai) rồi sự kiện chuyển phòng. */
+  const giuHoan = async (hd, tien) => (await n.pool.query(`SELECT app_private.reserve_invoice_refund_with_reason_v2($1,$2,$3,$4,'REFUND_CONTRA_REVENUE','room_transfer.refund',$5,
+    (SELECT id FROM public.organization_memberships WHERE user_id=$5 AND organization_id=$1),$6,'giảm tiền phòng') r`, [CTY, hd, TOA, tien, GIU_AB, maBam()])).rows[0].r;
+  async function chuyenPhong(hd, tien) {
+    const r = await giuHoan(hd, tien);
     await gieo(`INSERT INTO app_private.room_transfer_rent_events(organization_id,contract_id,move_date,old_room_id,new_room_id,old_rent,new_rent,refund_reservation_id) SELECT $1,contract_id,$2,$3,$4,2,1,$5 FROM public.invoices WHERE id=$6`,
       [CTY, homNay(), PHONG, id(63), r.reservationId, hd]);
+    return r;
+  }
+
+  it('chuyển phòng: hoá đơn thu đủ vẫn lập được phiếu hoàn phần giảm, và phần đó không hoàn thêm lần nữa', async () => {
+    const hd = await hoaDonDu(0), r = await chuyenPhong(hd, 200_000);
     expect(await n.mot('SELECT system_source nguon FROM public.income_expenses WHERE id=$1', [r.refundVoucherId])).toEqual({ nguon: 'invoice.refund' });
     expect(await phan(hd)).toEqual([0, 200_000, 0, 0]);
     expect(ma([await n.bam(GIU_AB, cauHoan(hd, 1000))])).toEqual(['55000']);
-    await expect(goi(TIEN)).rejects.toMatchObject({ code: '55000' });
+    await expect(giuHoan(hd, TIEN)).rejects.toMatchObject({ code: '55000' });
+  });
+
+  it.each([['chưa chi', false], ['đã chi', true]])('chuyển phòng: huỷ phiếu hoàn %s rồi lập lại được đúng số đó, đúng một lần', async (_, daChi) => {
+    const hd = await hoaDonDu(0), r = await chuyenPhong(hd, 200_000), truoc = await n.soDu(SO_A);
+    if (daChi) { xong(await n.bam(GIU_AB, await cauChi(r.refundVoucherId))); expect(await n.soDu(SO_A) - truoc).toBe(-200_000); }
+    xong(await n.bam(GIU_AB, lenh.huy(r.refundVoucherId)));
+    expect([await phan(hd), await n.soDu(SO_A) - truoc]).toEqual([[200_000, 0, 0, 0], 0]);
+    expect(ma([await n.bam(GIU_AB, cauHoan(hd, 201_000))])).toEqual(['55000']);
+    const ie = await hoan(hd, 200_000);
+    // Sự kiện chuyển phòng trỏ sang phiếu mới: lần chuyển phòng sau của hợp đồng này trừ đúng khoản đã hoàn.
+    expect(await n.mot('SELECT x.refund_voucher_id ie FROM app_private.room_transfer_rent_events e JOIN app_private.invoice_refund_reservations x ON x.id=e.refund_reservation_id WHERE x.invoice_id=$1', [hd])).toEqual({ ie });
+    expect(await phan(hd)).toEqual([0, 200_000, 0, 0]);
+    expect(ma([await n.bam(GIU_AB, cauHoan(hd, 1000))])).toEqual(['55000']);
+    xong(await n.bam(GIU_AB, await cauChi(ie)));
+    expect([await phan(hd), await n.soDu(SO_A) - truoc]).toEqual([[0, 0, 200_000, 0], -200_000]);
+  });
+
+  it('chuyển phòng rồi hạ tổng hoá đơn: phần hạ nằm trong khoản giảm đã hoàn, không thành khoản hoàn thứ hai, kể cả khi phiếu hoàn lập lại', async () => {
+    const hd = await hoaDonDu(0), r = await chuyenPhong(hd, 200_000);
+    await gieo('UPDATE public.invoices SET total_amount=total_amount-50000 WHERE id=$1', [hd]);
+    await gieo(`INSERT INTO public.invoice_adjustments(organization_id,invoice_id,revision,idempotency_key,reason,before_snapshot,after_snapshot,before_total,after_total,delta,adjusted_by) VALUES($1,$2,1,$3,'sửa hoá đơn','{}','{}',$4::numeric,$4::numeric-50000,-50000,$5)`, [CTY, hd, maBam(), TIEN, CHU]);
+    expect(await phan(hd)).toEqual([0, 200_000, 0, 0]);
+    xong(await n.bam(GIU_AB, lenh.huy(r.refundVoucherId)));
+    await hoan(hd, 200_000);
+    expect(await phan(hd)).toEqual([0, 200_000, 0, 0]);
+  });
+
+  it('phần dư hụt sau khi lập phiếu hoàn: nút Chi tắt và cửa Chi từ chối, tiền không rời sổ; phần dư đủ lại thì chi được', async () => {
+    const hd = await hoaDonDu(), ie = await hoan(hd, DU), truoc = await n.soDu(SO_A), cau = await cauChi(ie);
+    const nutChi = async () => xong(await n.bam(GIU_AB, lenh.thaoTac(ie)))[0].pay;
+    expect((await nutChi()).allowed).toBe(true);
+    await gieo('UPDATE public.invoices SET total_amount=total_amount+1000 WHERE id=$1', [hd]);
+    expect(await nutChi()).toMatchObject({ allowed: false, reason: expect.any(String) });
+    expect(ma([await n.bam(GIU_AB, cau)])).toEqual(['55000']);
+    expect([(await n.phieu(ie)).so, await n.soDu(SO_A) - truoc]).toEqual(['UNPOSTED', 0]);
+    await gieo('UPDATE public.invoices SET total_amount=total_amount-1000 WHERE id=$1', [hd]);
+    expect((await nutChi()).allowed).toBe(true);
+    xong(await n.bam(GIU_AB, cau));
+  });
+
+  it.each([['chưa chi', false], ['đã chi', true]])('còn phiếu hoàn %s thì không huỷ được lần thu ở cửa nào, câu báo nêu mã phiếu hoàn; huỷ phiếu hoàn xong thì huỷ được', async (_, daChi) => {
+    const hd = await hoaDon(), t = await thu(hd);
+    await gieo('UPDATE public.invoices SET total_amount=total_amount-$2 WHERE id=$1', [hd, DU]);
+    const ie = await hoan(hd, DU), { code } = await n.mot('SELECT code FROM public.income_expenses WHERE id=$1', [ie]);
+    if (daChi) xong(await n.bam(GIU_AB, await cauChi(ie)));
+    expect(await hoiHuy(GIU_A, t)).toEqual({ thuChi: false, lichSu: false });
+    expect(xong(await n.bam(GIU_A, lenh.thaoTac(t.ie)))[0].cancel.reason).toContain(code);
+    const cuaPhieu = ["SELECT to_jsonb(public.cancel_income_voucher_v1($1,'thu nhầm phòng')) r", [t.ie]];
+    for (const cau of [lenh.huy(t.ie), cauDao(t.dot), cauLui(t.tt), cuaPhieu]) {
+      const r = await n.bam(GIU_A, cau); expect(r, cau[0]).toMatchObject({ ma: '55000', loi: expect.stringContaining(code) });
+    }
+    expect(await daThu(hd)).toBe(TIEN);
+    xong(await n.bam(GIU_AB, lenh.huy(ie)));
+    expect(await hoiHuy(GIU_A, t)).toEqual({ thuChi: true, lichSu: true });
+    xong(await n.bam(GIU_A, lenh.huy(t.ie)));
+    expect(await daThu(hd)).toBe(0);
+  });
+
+  it('huỷ một lần thu mà phần dư còn lại vẫn đủ cho phiếu hoàn thì được', async () => {
+    const hd = await hoaDon(); await thu(hd, { tien: 700_000 }); const sau = await thu(hd, { tien: 300_000 });
+    await gieo('UPDATE public.invoices SET total_amount=500000 WHERE id=$1', [hd]);
+    const ie = await hoan(hd, 200_000);
+    expect(await hoiHuy(GIU_A, sau)).toEqual({ thuChi: true, lichSu: true });
+    xong(await n.bam(GIU_A, lenh.huy(sau.ie)));
+    expect([await daThu(hd), await phan(hd)]).toEqual([700_000, [0, 200_000, 0, 0]]);
+    xong(await n.bam(GIU_AB, await cauChi(ie)));
+  });
+
+  it('lập phiếu hoàn và huỷ lần thu cùng lúc: chỉ một việc xong, không khoá chéo', async () => {
+    for (const hoanTruoc of [true, false]) {
+      const hd = await hoaDon(), t = await thu(hd); await gieo('UPDATE public.invoices SET total_amount=total_amount-$2 WHERE id=$1', [hd, DU]);
+      const viec = [[GIU_AB, cauHoan(hd, DU)], [GIU_A, lenh.huy(t.ie)]];
+      expect(ma(await n.cungLuc(['SELECT 1 FROM public.invoices WHERE id=$1 FOR UPDATE', [hd]], hoanTruoc ? viec : viec.reverse()))).toEqual(['ok', '55000']);
+      expect([await daThu(hd), await phan(hd)]).toEqual(hoanTruoc ? [TIEN, [0, DU, 0, 0]] : [0, [0, 0, 0, 0]]);
+    }
   });
 });
 

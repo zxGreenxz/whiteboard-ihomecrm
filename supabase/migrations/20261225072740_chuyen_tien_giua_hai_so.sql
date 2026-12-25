@@ -233,7 +233,7 @@ $v0b$  ELSIF p_ie.system_source = 'cashbook.transfer' THEN
 $v0b$]
     ]),
     -- Huỷ một phiếu của lần chuyển là huỷ cả hai, nên xét cả hai: quyền ở sổ đi, phiên bàn giao, sổ đã chốt.
-    ('app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)', 'dc912a86c31148fe00de4e9f4a5fa91f', 'a25aa0a0fb056eda87653e4f4d18bf37', ARRAY[
+    ('app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)', 'c8d5767713d4c6d69474101e167e9397', 'd4a111837cdb3f8c995b8451ca4165a1', ARRAY[
 ARRAY[$v0a$  v_phien  public.cash_handovers;
 $v0a$,
 $v0b$  v_phien  public.cash_handovers;

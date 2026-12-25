@@ -66,6 +66,11 @@ it('phần vượt đã giữ làm tiền thừa: thu vượt nhưng không lậ
  expect(screen.getByRole('status').textContent).toContain('không còn tiền dư');
  expect(screen.queryByRole('button',{name:'Lập phiếu chi'})).toBeNull();
 });
+it('thu đủ, khách đã chuyển sang phòng rẻ hơn: hỏi máy chủ và lập được phiếu hoàn phần giảm',async()=>{
+ h.con=conHoan(200);view(1000,1000);expect(h.hoi).toHaveBeenCalledWith(['i1']);
+ fireEvent.click(screen.getByRole('button',{name:'Lập phiếu chi'}));
+ await waitFor(()=>expect(h.write).toHaveBeenCalledWith(expect.objectContaining({invoice_id:'i1',amount:200})));
+});
 it('chưa đọc được số còn hoàn: không cho lập, tải lại được',async()=>{
  const refetch=vi.fn();h.con={status:'error',isError:true,error:new TypeError('Failed to fetch'),refetch};view();
  expect(screen.queryByRole('button',{name:'Lập phiếu chi'})).toBeNull();
