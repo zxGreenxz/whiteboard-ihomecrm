@@ -876,7 +876,7 @@ BEGIN
   ELSIF p_ie.posting_status = 'REVERSED' AND p_ie.system_source LIKE 'profit.%' THEN
     v_ly_do := 'Phiếu chia lợi nhuận đã hoàn tác. Huỷ phiếu này rồi lập phiếu mới.';
   ELSIF p_ie.posting_status = 'REVERSED' AND p_ie.system_source LIKE 'reservation.%' THEN
-    v_ly_do := 'Tiền hoàn cọc giữ chỗ đã hoàn tác. Chi lại ở phiếu cọc giữ chỗ.';
+    v_ly_do := 'Tiền hoàn cọc giữ chỗ đã hoàn tác. Hoàn lại cho khách ở trang Đặt cọc.';
   END IF;
   IF v_ly_do IS NULL THEN
     SELECT o.flow_kind INTO v_flow FROM app_private.income_expense_flow_ownership o WHERE o.income_expense_id = p_ie.id;
@@ -932,10 +932,12 @@ DECLARE
   v_giu   boolean;
   v_ly_do text;
   v_ma    text := '55000';
+  v_tru   numeric;
+  v_ef    text[] := '{}';
 BEGIN
   v_goc := app_private.thu_chi_but_toan_song_v1(p_ie.id);
   IF p_ie.deleted_at IS NOT NULL OR p_ie.approval_status <> 'APPROVED' OR p_ie.posting_status IS DISTINCT FROM 'POSTED' OR v_goc.id IS NULL THEN
-    RETURN jsonb_build_object('allowed', false, 'reason', 'Phiếu chưa vào sổ quỹ nên không có gì để hoàn tác.', 'ma', v_ma);
+    RETURN jsonb_build_object('allowed', false, 'reason', 'Phiếu chưa vào sổ quỹ nên không có gì để hoàn tác.', 'ma', v_ma, 'effects', '[]'::jsonb);
   END IF;
   SELECT o.flow_kind INTO v_flow FROM app_private.income_expense_flow_ownership o WHERE o.income_expense_id = p_ie.id;
   v_phien := app_private.thu_chi_phien_ban_giao_v1(p_ie);
@@ -961,6 +963,9 @@ BEGIN
     v_ly_do := 'Phiếu đã tính vào quỹ chung nên không hoàn tác. Ghi nhầm thì Huỷ rồi lập phiếu mới.';
   ELSIF COALESCE(p_ie.system_source, '') LIKE 'profit.%' THEN
     v_ly_do := 'Phiếu chia lợi nhuận thì Huỷ rồi lập phiếu mới, không hoàn tác.';
+  -- Mỗi lần hoàn cọc giữ chỗ lập một phiếu mới, nên đưa phiếu cũ về Chưa chi là để lại phiếu không ai chi được nữa.
+  ELSIF COALESCE(p_ie.system_source, '') LIKE 'reservation.%' THEN
+    v_ly_do := 'Tiền hoàn cọc giữ chỗ thì Huỷ rồi hoàn lại ở trang Đặt cọc, không hoàn tác.';
   ELSIF EXISTS (SELECT 1 FROM app_private.rent_support_source_aliases s WHERE s.organization_id = p_ie.organization_id AND s.alias_id = p_ie.id) THEN
     v_ly_do := 'Phiếu đang gắn khoản hỗ trợ tiền phòng. Xử lý ở hồ sơ hỗ trợ trước.';
   -- Công tắc tắt thì trigger khoá sổ còn so theo ngày phiếu, nên xét cả hai ngày.
@@ -972,11 +977,6 @@ BEGIN
     v_ly_do := format('Tháng %s của toà %s đã chốt lợi nhuận, không hoàn tác được. Nhờ chủ công ty mở khoá tháng.',
       to_char(COALESCE(app_private.ie_profit_period_locked_month_v1(p_ie, true), p_ie.voucher_date), 'MM/YYYY'),
       COALESCE((SELECT b.name FROM public.buildings b WHERE b.id = p_ie.building_id), '(không rõ)'));
-  -- Tiền hoàn cọc giữ chỗ: lõi quyết toán giữ chỗ tự đòi người giữ sổ có quyền hoàn tác, chủ công ty cũng vậy.
-  ELSIF COALESCE(p_ie.system_source, '') LIKE 'reservation.%'
-        AND (NOT v_giu OR NOT app_private.thu_chi_co_quyen_v1(p_nguoi, p_ie.building_id, 'dao')) THEN
-    v_ly_do := format('Tiền hoàn cọc giữ chỗ ra từ sổ «%s». Người giữ sổ đó và có quyền hoàn tác phiếu mới làm được.', v_ten);
-    v_ma := '42501';
   ELSIF NOT v_giu AND NOT (v_mot AND v_chu) THEN
     v_ly_do := format('Tiền ra từ sổ «%s». Người giữ sổ đó hoặc chủ công ty mới hoàn tác được.', v_ten);
     v_ma := '42501';
@@ -986,7 +986,15 @@ BEGIN
                     ELSE 'Bạn không có quyền hoàn tác phiếu ở toà này.' END;
     v_ma := '42501';
   END IF;
-  RETURN jsonb_build_object('allowed', v_ly_do IS NULL, 'reason', v_ly_do, 'ma', v_ma);
+  -- Lương trừ tiền phòng: phiếu lương ra trọn số, tiền phòng vào lại cùng sổ bằng một phiếu thu vẫn còn sau khi hoàn tác.
+  IF v_ly_do IS NULL AND p_ie.salary_staff_id IS NOT NULL THEN
+    SELECT t.so_tien INTO v_tru FROM app_private.thu_chi_phieu_tru_phong_v1(p_ie.id) t;
+    IF COALESCE(v_tru, 0) > 0 THEN
+      v_ef := v_ef || format('Lương này đã trừ %s tiền phòng. Sổ «%s» nhận lại đủ %s trong khi tiền thật chỉ ra %s; khớp lại khi chi lại hoặc huỷ phiếu.',
+        app_private.thu_chi_tien_v1(v_tru), v_ten, app_private.thu_chi_tien_v1(v_goc.gross_amount), app_private.thu_chi_tien_v1(v_goc.gross_amount - v_tru));
+    END IF;
+  END IF;
+  RETURN jsonb_build_object('allowed', v_ly_do IS NULL, 'reason', v_ly_do, 'ma', v_ma, 'effects', to_jsonb(v_ef));
 END
 $function$;
 REVOKE ALL ON FUNCTION app_private.thu_chi_xet_hoan_tac_v1(public.income_expenses, jsonb) FROM PUBLIC, anon, authenticated, service_role;
@@ -1080,18 +1088,29 @@ BEGIN
      WHERE f.revenue_voucher_id = p_ie.id OR f.offset_voucher_id = p_ie.id LIMIT 1;
     SELECT jsonb_agg(jsonb_build_object('voucherId', e.id, 'code', e.code)) INTO v_kem FROM public.income_expenses e WHERE e.id = v_id;
     v_ef := ARRAY['Huỷ cả hai phiếu của lần bỏ cọc: phiếu ghi doanh thu và phiếu cấn trừ.',
-                  'Hoá đơn bỏ cọc về chưa thu.', 'Sổ quỹ không đổi vì bỏ cọc không có tiền ra vào.'];
+                  'Hoá đơn bỏ cọc về chưa thu nên khách bị tính nợ lại. Hợp đồng vẫn là đã thanh lý và không ghi nhận bỏ cọc lần nữa được.',
+                  'Sổ quỹ không đổi vì bỏ cọc không có tiền ra vào.'];
     IF NOT app_private.thu_chi_co_quyen_v1(p_nguoi, p_ie.building_id, 'duyet') THEN
       v_ly_do := 'Huỷ lần bỏ cọc cần quyền duyệt phiếu ở toà này.';
       v_ma := '42501';
     END IF;
 
   -- 5. Các phiếu có hồ sơ riêng, tiền không ra vào sổ: sửa ở hồ sơ gốc.
+  ELSIF v_nguon = 'reservation.refund' THEN
+    v_mode := 'HOAN_KHACH';
+    v_ef := v_ef || 'Khách lại ở trạng thái chờ hoàn cọc. Hoàn lại ở trang Đặt cọc.'::text;
+    -- Hồ sơ cọc giữ chỗ tự đòi người giữ sổ có quyền hoàn tác, chủ công ty cũng vậy (reservation_authorize_reversal_v1).
+    IF NOT COALESCE((p_nguoi->'so') ? COALESCE(v_goc.account_id, p_ie.account_id)::text, false)
+       OR NOT app_private.thu_chi_co_quyen_v1(p_nguoi, p_ie.building_id, 'dao') THEN
+      v_ly_do := format('Tiền hoàn cọc giữ chỗ ra từ sổ «%s». Người giữ sổ đó và có quyền hoàn tác phiếu mới huỷ được.',
+        COALESCE(v_so_ten, (SELECT a.name FROM public.accounts a WHERE a.id = p_ie.account_id)));
+      v_ma := '42501';
+    END IF;
   ELSIF v_nguon LIKE 'reservation.%' THEN
-    v_ly_do := CASE WHEN p_ie.type = 'EXPENSE' THEN 'Tiền hoàn cọc giữ chỗ thì dùng Hoàn tác.'
-                    ELSE 'Phiếu cọc giữ chỗ đã quyết toán, không huỷ riêng.' END;
-  ELSIF p_ie.type = 'INCOME' AND EXISTS (SELECT 1 FROM public.reservation_settlement_vouchers x WHERE x.voucher_id = p_ie.id) THEN
-    v_ly_do := 'Phiếu cọc giữ chỗ đã quyết toán, không huỷ riêng.';
+    v_ly_do := 'Dòng ghi nhận bỏ cọc giữ chỗ, không có tiền ra vào và không huỷ riêng.';
+  ELSIF p_ie.type = 'INCOME' AND (EXISTS (SELECT 1 FROM public.reservation_settlement_vouchers x WHERE x.voucher_id = p_ie.id)
+                               OR EXISTS (SELECT 1 FROM public.reservation_deposit_settlements s WHERE s.source_voucher_id = p_ie.id)) THEN
+    v_ly_do := 'Cọc giữ chỗ này đã xử lý (hoàn khách hoặc bỏ cọc) nên không huỷ phiếu thu được.';
   ELSIF v_nguon LIKE 'exit.support%' THEN
     v_ly_do := 'Đây là phần cọc khách cũ hỗ trợ khách mới. Đảo số hỗ trợ ở hồ sơ trả phòng.';
   ELSIF v_tt = 'GHI_NHAN' AND (v_nguon LIKE 'termination.%' OR v_nguon LIKE 'adjustment.%' OR v_nguon LIKE 'backfill.%') THEN
@@ -1122,7 +1141,7 @@ BEGIN
     IF NOT COALESCE(r.eligible, false) THEN
       v_ma := CASE WHEN r.reason_code = 'NOT_OWNER' THEN '42501' ELSE '55000' END;
       v_ly_do := CASE r.reason_code
-        WHEN 'NOT_OWNER' THEN 'Chỉ người đã thu khoản này hoặc chủ công ty huỷ được.'
+        WHEN 'NOT_OWNER' THEN 'Chỉ người đứng tên phiếu thu này hoặc chủ công ty huỷ được.'
         WHEN 'LIFO_ORDER' THEN format('Hoá đơn này còn khoản thu mới hơn (%s). Huỷ khoản đó trước.', COALESCE(r.blocking_voucher_code, 'không rõ mã'))
         WHEN 'CREDIT_SPENT' THEN 'Tiền thừa của lần thu này đã cấn vào hoá đơn khác. Gỡ khoản cấn đó trước.'
         WHEN 'IS_REVERSAL' THEN 'Đây là phiếu ghi lại một lần thu đã huỷ, không huỷ riêng.'
@@ -1194,7 +1213,9 @@ BEGIN
       END IF;
     ELSIF v_nguon = 'termination.refund' THEN
       v_mode := 'HOAN_KHACH';
-      v_ef := v_ef || 'Khoản hoàn cho khách bỏ khỏi hồ sơ trả phòng. Muốn trả lại thì lập phiếu hoàn mới từ hồ sơ đó.'::text;
+      v_ef := v_ef || CASE WHEN v_goc.id IS NOT NULL
+        THEN 'Khoản hoàn cho khách bỏ khỏi hồ sơ trả phòng. Chỉ nhầm sổ hay nhầm ảnh thì dùng Hoàn tác rồi chi lại, đừng huỷ.'
+        ELSE 'Khoản hoàn cho khách bỏ khỏi hồ sơ trả phòng. Muốn trả lại thì bấm Tạo bản sao trên phiếu này.' END::text;
     ELSIF v_flow = 'INVOICE_REFUND' THEN
       v_mode := 'HOAN_HOA_DON';
       v_ef := v_ef || 'Khoản tiền giữ để hoàn cho khách được nhả lại.'::text;
@@ -2471,7 +2492,6 @@ BEGIN
   IF NOT app_private.finance_v2_is_cashbook_period_open(v_ie.organization_id, v_goc.account_id, v_ngay) THEN
     RAISE EXCEPTION '%: Ngày % nằm trong kỳ sổ đã chốt.', v_ten, to_char(v_ngay, 'DD/MM/YYYY') USING ERRCODE = '55000';
   END IF;
-  PERFORM app_private.reservation_authorize_reversal_v1(p_voucher, v_goc.account_id);
   v_ctx := app_private.begin_existing_commission_reason_v1(p_voucher, 'REVERSE', p_reason);
 
   -- Bút toán gốc không bao giờ bị sửa: thêm một bút toán ngược, soi gương từng dòng.
@@ -2493,8 +2513,7 @@ BEGIN
    WHERE l.posting_id = v_goc.id;
 
   -- Về Chưa chi: sổ để trống, người chi lần sau chọn lại. Công tắc đang tắt thì giữ dấu duyệt như trước.
-  v_ve := app_private.thu_chi_mot_duong_v1(v_ie.organization_id)
-          AND v_ie.type = 'EXPENSE' AND COALESCE(v_ie.system_source, '') NOT LIKE 'reservation.%';
+  v_ve := app_private.thu_chi_mot_duong_v1(v_ie.organization_id) AND v_ie.type = 'EXPENSE';
   v_ghi := v_ie.posting_version + 1;
   v_duyet := v_ie.approval_version + CASE WHEN v_ve THEN 1 ELSE 0 END;
   IF v_ve THEN
@@ -2707,7 +2726,18 @@ BEGIN
     v_loi := app_private.thu_chi_huy_luong_v1(p_voucher, v_ly_do, v_uid, v_mid);
   ELSE
     v_ctx := app_private.begin_existing_commission_reason_v1(p_voucher, 'CANCEL', v_ly_do);
+    -- Hồ sơ cọc giữ chỗ khoá phiếu hoàn của nó: xin quyền ghi đúng lần này. Huỷ xong khách lại ở trạng thái chờ hoàn.
+    IF v_ie.system_source = 'reservation.refund' THEN
+      PERFORM app_private.reservation_authorize_reversal_v1(p_voucher,
+        COALESCE((app_private.thu_chi_but_toan_song_v1(p_voucher)).account_id, v_ie.account_id));
+      INSERT INTO app_private.reservation_settlement_write_tokens (settlement_id, xid)
+      SELECT l.settlement_id, pg_current_xact_id() FROM public.reservation_settlement_vouchers l WHERE l.voucher_id = p_voucher
+      ON CONFLICT DO NOTHING;
+    END IF;
     v_loi := app_private.cancel_income_voucher_core_v1(p_voucher, v_ly_do, v_uid, v_mid);
+    DELETE FROM app_private.reservation_settlement_write_tokens t
+     USING public.reservation_settlement_vouchers l
+     WHERE l.voucher_id = p_voucher AND t.settlement_id = l.settlement_id AND t.xid = pg_current_xact_id();
     DELETE FROM app_private.commission_reason_contexts WHERE context_id = v_ctx;
     IF v_mode = 'HOAN_HOA_DON' THEN
       SELECT * INTO v_giu FROM app_private.invoice_refund_reservations r
@@ -3033,7 +3063,7 @@ BEGIN
         'state', app_private.thu_chi_trang_thai_v1(v_ie),
         'pay', jsonb_build_object('allowed', v_chi->'allowed', 'reason', v_chi->'reason',
                                   'lockedCashbookId', v_chi->'lockedCashbookId', 'hasImage', v_chi->'hasImage'),
-        'undo', jsonb_build_object('allowed', v_ht->'allowed', 'reason', v_ht->'reason'),
+        'undo', jsonb_build_object('allowed', v_ht->'allowed', 'reason', v_ht->'reason', 'effects', v_ht->'effects'),
         'cancel', jsonb_build_object('allowed', v_huy->'allowed', 'reason', v_huy->'reason', 'mode', v_huy->'mode', 'effects', v_huy->'effects'),
         'warnings', COALESCE((
           SELECT jsonb_agg(jsonb_build_object('code', c.ma, 'text', c.noi_dung, 'at', c.luc) ORDER BY c.luc, c.ma)

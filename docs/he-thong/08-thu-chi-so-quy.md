@@ -273,7 +273,7 @@ Chữ trên màn do `suyTrangThai` / `chuTrangThai` ([hopDong.ts](src/lib/thuChi
 
 **Hoàn tác** đưa phiếu Đã chi về Chưa chi, sổ để trống; tiền trở lại đúng sổ đã chi, ghi ngày hôm nay (`app_private.thu_chi_xet_hoan_tac_v1`). Người làm được: đang giữ sổ đó hoặc là chủ công ty; và có `income_expenses.reverse`, hoặc chính là người đã bấm Chi, hoặc là chủ.
 
-Không hoàn tác được: phiếu thu; tiền hoàn khách theo hoá đơn; phiếu chia lợi nhuận (ba loại này thì Huỷ rồi lập lại); phiếu đang ở phiên bàn giao; phiếu đã tính vào quỹ chung; dòng cấn trừ của hồ sơ trả phòng; sổ đã chốt qua ngày chi; tháng lợi nhuận đã chốt trước 12/2026.
+Không hoàn tác được: phiếu thu; tiền hoàn khách theo hoá đơn; tiền hoàn cọc giữ chỗ; phiếu chia lợi nhuận (bốn loại này thì Huỷ rồi lập lại); phiếu đang ở phiên bàn giao; phiếu đã tính vào quỹ chung; dòng cấn trừ của hồ sơ trả phòng; sổ đã chốt qua ngày chi; tháng lợi nhuận đã chốt trước 12/2026.
 
 **Huỷ** phiếu chi làm được cho người lập, người có `income_expenses.cancel` ở toà, hoặc chủ; phiếu đã chi thì còn phải đang giữ sổ đó hoặc là chủ (`app_private.thu_chi_xet_huy_v1`). Hai loại có luật riêng: phiếu **thu** chỉ người đã thu khoản đó hoặc chủ huỷ được; phiếu **chia lợi nhuận** đã chi cần quyền chi lợi nhuận và đang giữ đúng sổ đã chi, kể cả chủ. Hồ sơ gốc đổi theo trong cùng giao dịch, hộp Huỷ liệt kê trước các thay đổi:
 
@@ -281,14 +281,15 @@ Không hoàn tác được: phiếu thu; tiền hoàn khách theo hoá đơn; ph
 |---|---|
 | Lương | bảng lương giảm phần đã trả; phiếu thu tiền phòng đã trừ huỷ theo, hoá đơn nợ lại |
 | Hoa hồng | khoản hoa hồng về chưa lập, lập lại từ hợp đồng |
-| Hoàn khách trả phòng | khoản hoàn bỏ khỏi hồ sơ trả phòng |
-| Cặp bỏ cọc | huỷ cả cặp, hoá đơn bỏ cọc về chưa thu (cần quyền duyệt) |
+| Hoàn khách trả phòng | khoản hoàn bỏ khỏi hồ sơ trả phòng; chỉ nhầm sổ, nhầm ảnh thì dùng Hoàn tác |
+| Cặp bỏ cọc | huỷ cả cặp, hoá đơn bỏ cọc về chưa thu nên khách bị tính nợ lại; hợp đồng vẫn đã thanh lý và không ghi nhận bỏ cọc lần nữa được (cần quyền duyệt) |
 | Chia lợi nhuận, tạm ứng, lương điều hành | số đã chia giảm lại; lần chốt hết hiệu lực |
 | Phiếu thu của hoá đơn / cọc | hoá đơn nợ lại / số cọc đã đóng tính lại |
+| Tiền hoàn cọc giữ chỗ | khách lại chờ hoàn cọc, hoàn lại ở trang Đặt cọc (loại này không có Hoàn tác) |
 | Phiếu bàn giao quỹ | chỉ gửi yêu cầu huỷ, bên kia xác nhận mới huỷ |
 | Phiếu lặp | phiếu con: kỳ đó không tự lập lại; phiếu gốc: dừng lịch lặp |
 
-Không huỷ riêng được: tiền hoàn cọc giữ chỗ (dùng Hoàn tác), dòng ghi nhận của hồ sơ trả phòng, phiếu thu tiền phòng đã trừ vào lương (huỷ phiếu lương). Công ty bật **Chuẩn kế toán**: phiếu đã chi phải Hoàn tác trước rồi mới Huỷ. Phiếu đã vào sổ đã chốt hoặc tháng đã chốt lợi nhuận thì không huỷ được.
+Không huỷ riêng được: phiếu cọc giữ chỗ đã xử lý, dòng ghi nhận của hồ sơ trả phòng, phiếu thu tiền phòng đã trừ vào lương (huỷ phiếu lương). Công ty bật **Chuẩn kế toán**: phiếu đã chi phải Hoàn tác trước rồi mới Huỷ. Phiếu đã vào sổ đã chốt hoặc tháng đã chốt lợi nhuận thì không huỷ được.
 
 #### 4.2.7 Lợi nhuận theo tháng phát sinh
 
@@ -709,7 +710,7 @@ Thao tác **Xử lý bỏ cọc** trên phiếu thu cọc giữ nguyên chứng 
 
 Khoản hoàn sau chỉ là nghĩa vụ phải trả. Khi chọn **Hoàn tiền**, hệ thống tạo phiếu chi `reservation.refund` và chi luôn trong cùng giao dịch sau khi kiểm quyền và kỳ khóa. Phiếu hoàn có hạng mục `DEPOSIT`, không làm tăng chi phí KQKD. Hoàn ngay ghi tiền ra trong hôm nay; hoàn sau dùng ngày chi được chọn. Ghi nhận doanh thu và thực chi có thể thuộc hai ngày khác nhau.
 
-Phiếu nguồn và cặp nội bộ được bảo vệ khỏi sửa tiền, đổi sổ, xóa hoặc dùng lại cho hợp đồng. Phiếu hoàn chi nhầm thì **Hoàn tác**, không Huỷ riêng; khoản phải hoàn được tính lại từ posting còn hiệu lực. Chi tiết thao tác và ví dụ ở [Cọc giữ chỗ](04-coc-giu-cho.md).
+Phiếu nguồn và cặp nội bộ được bảo vệ khỏi sửa tiền, đổi sổ, xóa hoặc dùng lại cho hợp đồng. Phiếu hoàn chi nhầm thì **Huỷ** (người giữ sổ đó và có quyền hoàn tác phiếu); khách lại ở trạng thái chờ hoàn, hoàn lại thì có phiếu mới. Chi tiết thao tác và ví dụ ở [Cọc giữ chỗ](04-coc-giu-cho.md).
 
 ## 6. Liên kết sang domain khác (vào / ra)
 
