@@ -51,8 +51,8 @@ export function createHandler(deps: Dependencies = {}) {
     }
     const result = await normalize(event);
     if ('reason' in result) {
-      const ignored = ['excluded', 'test', 'out'].includes(result.reason);
-      return finish({ state: ignored ? 'ignored' : 'unknown', reason: result.reason });
+      const ignored = ['excluded', 'test', 'out', 'sender', 'no_amount'].includes(result.reason);
+      return finish({ state: ignored ? 'ignored' : 'unknown', ...result });
     }
     const { observation, balance } = result;
     const prepared = await call('prepare', { id, lease, version, x: observation });
@@ -69,14 +69,16 @@ export function createHandler(deps: Dependencies = {}) {
       const body = await readJson(request);
       if (
         !object(body) || Object.keys(body).length !== 1 || !Array.isArray(body.tickets) ||
-        body.tickets.length < 1 || body.tickets.length > 25 ||
+        body.tickets.length < 1 || body.tickets.length > 100 ||
         !body.tickets.every((t) => typeof t === 'string' && UUID.test(t))
       ) return reply(400, { error: 'invalid_request' });
       // Vé độc lập. Không giữ khóa SQL giữa hai lần gọi, không xuất lỗi hoặc nội dung tin.
       let count = 0;
       const tickets = body.tickets;
-      for (let i = 0; i < tickets.length; i += 3) {
-        const results = await Promise.all(tickets.slice(i, i + 3).map((t) => process(t).catch(() => false)));
+      // Vé lịch tồn tại 6 phút. Ngừng nhận trước hạn, phần chưa claim do lịch lấy lại.
+      const stop = performance.now() + 240_000;
+      for (let i = 0; i < tickets.length && performance.now() < stop; i += 2) {
+        const results = await Promise.all(tickets.slice(i, i + 2).map((t) => process(t).catch(() => false)));
         count += results.filter(Boolean).length;
       }
       return count ? reply(200, { ok: true, count }) : reply(403, { error: 'unavailable' });

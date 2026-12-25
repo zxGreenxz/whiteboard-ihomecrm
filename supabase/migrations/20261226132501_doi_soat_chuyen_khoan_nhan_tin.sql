@@ -34,6 +34,23 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     WHERE m.source_id=sid AND m.revoked_at IS NULL AND app_private.bank_rec_org_v1(m.organization_id))
 $fn$;
 
+-- Cùng nguồn có thể có nhiều kênh. Tính cả receiver được xác minh qua kênh khác
+-- và quan sát đang xử lý (chưa ghi vào events). Không tách tập khi đếm đuôi trùng.
+CREATE OR REPLACE FUNCTION app_private.bank_rec_ambiguous_v1(sid uuid,bank text,suffix text,span tstzrange,proposed text,tag bytea)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+  WITH evidence AS (
+    SELECT y.tail4,y.account_tag FROM app_private.bank_transaction_events y
+    WHERE y.source_id=sid AND y.bank_code=bank AND (y.effective_at IS NULL OR span @> y.effective_at)
+    UNION ALL
+    SELECT r.tail4,r.account_tag FROM app_private.bank_source_mappings m
+    JOIN app_private.bank_receivers r ON r.id=m.receiver_id AND r.organization_id=m.organization_id
+    WHERE m.source_id=sid AND m.revoked_at IS NULL AND m.valid && span AND r.bank_code=bank
+    UNION ALL SELECT proposed,tag
+  )
+  SELECT count(DISTINCT y.account_tag)>1 OR count(DISTINCT y.tail4) FILTER(WHERE length(y.tail4)=4)>1
+  FROM evidence y WHERE app_private.bank_rec_tail_v1(y.tail4,suffix)
+$fn$;
+
 -- Lô gồm cả ngày cuối. Khoảng hiệu lực ánh xạ không gồm cận trên.
 CREATE OR REPLACE FUNCTION app_private.bank_rec_queue_v1(sid uuid,span tstzrange,batch uuid,inspect boolean,automatic boolean)
 RETURNS integer LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $fn$
@@ -63,7 +80,7 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_cata
 DECLARE
   actor uuid:=auth.uid(); op text:=x->>'action'; sid uuid; o uuid; a uuid; rid uuid; mid uuid;
   b uuid:=gen_random_uuid(); span tstzrange; lo timestamptz; hi timestamptz; n integer:=0; single_ac boolean;
-  src app_private.bank_event_sources; obs app_private.bank_transaction_events; m app_private.bank_source_mappings;
+  src app_private.bank_event_sources; receiver app_private.bank_receivers; obs app_private.bank_transaction_events; m app_private.bank_source_mappings;
   prior app_private.bank_event_audit; result jsonb; fingerprint text:=encode(sha256(convert_to(x::text,'UTF8')),'hex');
   groups_in uuid[]; new_rev bigint; reason_code text:=x->>'reason';
 BEGIN
@@ -129,28 +146,28 @@ BEGIN
     PERFORM FROM public.accounts ac WHERE ac.organization_id=o AND ac.id=a AND NOT ac.is_virtual AND ac.deleted_at IS NULL
       AND (ac.stopped_at IS NULL OR hi<=ac.stopped_at) FOR SHARE;
     IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
-    IF obs.account_tag IS NULL AND obs.tail4 IS NOT NULL AND EXISTS(
-      SELECT FROM app_private.bank_transaction_events y WHERE y.source_id=sid AND y.bank_code=obs.bank_code
-        AND y.tail4=obs.tail4 AND span @> y.effective_at GROUP BY y.tail4 HAVING count(DISTINCT y.account_tag)>1)
+    IF obs.account_tag IS NULL AND obs.tail4 IS NOT NULL AND
+      app_private.bank_rec_ambiguous_v1(sid,obs.bank_code,obs.tail4,span,obs.tail4,NULL)
       THEN RAISE SQLSTATE 'PT409'; END IF;
     rid:=(x->>'receiverId')::uuid;
     IF rid IS NULL THEN
       INSERT INTO app_private.bank_receivers(organization_id,account_id,bank_code,tail4,account_tag,valid,verified_by)
         VALUES(o,a,obs.bank_code,obs.tail4,obs.account_tag,span,actor) RETURNING id INTO rid;
     ELSE
-      PERFORM FROM app_private.bank_receivers r WHERE r.id=rid AND r.organization_id=o AND r.account_id=a
-        AND r.bank_code=obs.bank_code AND (obs.tail4 IS NULL OR r.tail4=obs.tail4)
+      SELECT r.* INTO receiver FROM app_private.bank_receivers r WHERE r.id=rid AND r.organization_id=o AND r.account_id=a
+        AND r.bank_code=obs.bank_code AND (obs.tail4 IS NULL OR app_private.bank_rec_tail_v1(r.tail4,obs.tail4))
         AND (obs.account_tag IS NULL OR r.account_tag IS NULL OR obs.account_tag=r.account_tag) AND r.valid @> span FOR UPDATE;
       IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
-      -- Kênh đầu chỉ có đuôi. Chỉ bổ sung dấu sau khi A chọn chính receiver
-      -- và các nguồn đã gắn không có bằng chứng về tài khoản khác cùng đuôi.
-      IF obs.account_tag IS NOT NULL THEN
-        IF EXISTS (SELECT FROM app_private.bank_source_mappings z JOIN app_private.bank_transaction_events y
-            ON y.source_id=z.source_id AND z.valid @> y.effective_at
-          WHERE z.receiver_id=rid AND z.revoked_at IS NULL AND y.bank_code=obs.bank_code
-            AND y.tail4=obs.tail4 AND y.account_tag<>obs.account_tag)
+      -- Khi nối kênh, kiểm tra cả đuôi mới trên các nguồn cũ và đuôi cũ trên nguồn mới.
+      IF obs.account_tag IS NULL AND obs.tail4 IS NOT NULL AND app_private.bank_rec_ambiguous_v1(
+        sid,obs.bank_code,right(obs.tail4,least(length(obs.tail4),length(receiver.tail4))),span,
+        receiver.tail4,receiver.account_tag) THEN RAISE SQLSTATE 'PT409'; END IF;
+      IF obs.account_tag IS NOT NULL AND receiver.account_tag IS NULL THEN
+        IF EXISTS (SELECT FROM app_private.bank_source_mappings z
+          WHERE z.receiver_id=rid AND z.revoked_at IS NULL AND app_private.bank_rec_ambiguous_v1(
+            z.source_id,obs.bank_code,receiver.tail4,z.valid,obs.tail4,obs.account_tag))
           THEN RAISE SQLSTATE 'PT409'; END IF;
-        UPDATE app_private.bank_receivers SET account_tag=obs.account_tag,rev=rev+1 WHERE id=rid AND account_tag IS NULL;
+        UPDATE app_private.bank_receivers SET account_tag=obs.account_tag,tail4=obs.tail4,rev=rev+1 WHERE id=rid;
       END IF;
     END IF;
     -- Chặn luật chồng kể cả hai nguồn/đơn vị cùng khai một tài khoản.
@@ -158,16 +175,24 @@ BEGIN
       WHERE z.revoked_at IS NULL AND z.valid && span AND (
         (z.source_id=sid AND ((z.single_account OR single_ac) AND z.receiver_id<>rid
           OR (z.channel=obs.channel AND z.sender_rule=obs.sender_rule AND r.bank_code=obs.bank_code
-            AND (r.tail4 IS NULL OR obs.tail4 IS NULL OR r.tail4=obs.tail4)
+            AND (r.tail4 IS NULL OR obs.tail4 IS NULL OR app_private.bank_rec_tail_v1(r.tail4,obs.tail4))
             AND (r.account_tag IS NULL OR obs.account_tag IS NULL OR r.account_tag=obs.account_tag))))
         OR (r.id<>rid AND r.bank_code=obs.bank_code AND (r.account_tag=obs.account_tag
-          OR (r.tail4=obs.tail4 AND (r.account_tag IS NULL OR obs.account_tag IS NULL)))))) THEN RAISE SQLSTATE 'PT409'; END IF;
+          OR (app_private.bank_rec_tail_v1(r.tail4,obs.tail4) AND (r.account_tag IS NULL OR obs.account_tag IS NULL)))))) THEN RAISE SQLSTATE 'PT409'; END IF;
+    -- Một quan sát cũ đến trễ có thể nằm ngoài kỳ của ánh xạ trước. Không thêm
+    -- luật chồng lên một giao dịch yếu đang dùng, kể cả của công ty khác.
+    IF EXISTS (SELECT FROM app_private.bank_transaction_events y
+      JOIN app_private.bank_transactions t ON t.id=y.tx_id AND t.state='active' AND t.receiver_id<>rid
+      JOIN app_private.bank_receivers r ON r.id=t.receiver_id AND r.bank_code=obs.bank_code
+      WHERE y.source_id=sid AND y.account_tag IS NULL AND span @> y.effective_at
+        AND (y.tail4 IS NULL OR app_private.bank_rec_tail_v1(y.tail4,obs.tail4)))
+      THEN RAISE SQLSTATE 'PT409'; END IF;
     IF single_ac AND EXISTS (SELECT FROM app_private.bank_transaction_events e JOIN app_private.bank_receivers ar ON ar.id=rid
         WHERE e.source_id=sid AND span @> e.effective_at AND e.direction='in' AND (e.bank_code<>ar.bank_code
-        OR (e.tail4 IS NOT NULL AND e.tail4 IS DISTINCT FROM ar.tail4) OR e.account_tag<>ar.account_tag))
+        OR (e.tail4 IS NOT NULL AND app_private.bank_rec_tail_v1(e.tail4,ar.tail4) IS NOT TRUE) OR e.account_tag<>ar.account_tag))
       THEN RAISE SQLSTATE 'PT409'; END IF;
-    INSERT INTO app_private.bank_source_mappings(organization_id,source_id,receiver_id,channel,sender_rule,single_account,valid,verified_by)
-      VALUES(o,sid,rid,obs.channel,obs.sender_rule,single_ac,span,actor) RETURNING id,rev INTO mid,new_rev;
+    INSERT INTO app_private.bank_source_mappings(organization_id,source_id,receiver_id,channel,sender_rule,single_account,valid,verified_by,monitored_device)
+      VALUES(o,sid,rid,obs.channel,obs.sender_rule,single_ac,span,actor,src.device_id) RETURNING id,rev INTO mid,new_rev;
     n:=app_private.bank_rec_queue_v1(sid,span,b,false,true);
   ELSE
     mid:=(x->>'mappingId')::uuid;
@@ -247,7 +272,7 @@ BEGIN
       AND (o IS NULL OR NOT EXISTS(SELECT FROM app_private.bank_receivers r JOIN app_private.bank_source_mappings z
         ON z.receiver_id=r.id AND z.revoked_at IS NULL AND z.valid @> e.effective_at
         WHERE z.organization_id<>o AND r.bank_code=e.bank_code AND (r.account_tag=e.account_tag OR
-          (z.source_id=e.source_id AND (z.single_account OR r.tail4=e.tail4)))))
+          (z.source_id=e.source_id AND (z.single_account OR app_private.bank_rec_tail_v1(r.tail4,e.tail4))))))
       AND (e.effective_day BETWEEN lo AND hi OR (e.effective_day IS NULL AND
         (raw.occurred_at::date BETWEEN lo AND hi OR raw.received_at::date BETWEEN lo AND hi)))
   ), representatives AS (
@@ -312,15 +337,21 @@ $fn$;
 
 CREATE OR REPLACE FUNCTION public.bank_rec_wake_v1(event_id uuid,source_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
-DECLARE issued uuid;
+DECLARE issued uuid; fast boolean;
 BEGIN
   IF NOT app_private.bank_rec_enabled_source_v1($2) THEN RETURN '{"queued":false}'; END IF;
+  -- Cấp vé dùng chung một khóa ngắn với lịch. Quá hai suất thì chỉ xếp hàng.
+  PERFORM pg_advisory_xact_lock(hashtextextended('bank_rec_ticket_v1',0));
+  SELECT count(*)<2 AND NOT coalesce(bool_or(scheduled),false) INTO fast
+    FROM app_private.bank_transaction_events
+    WHERE ticket_until>clock_timestamp() OR lease_until>clock_timestamp();
   INSERT INTO app_private.bank_transaction_events(event_id,source_id,channel,parser_rev,ticket,ticket_until)
-    SELECT r.id,r.source_id,app_private.bank_rec_channel_v1(r.event_type),1,gen_random_uuid(),clock_timestamp()+interval '90 seconds'
+    SELECT r.id,r.source_id,app_private.bank_rec_channel_v1(r.event_type),1,
+      CASE WHEN fast THEN gen_random_uuid() END,CASE WHEN fast THEN clock_timestamp()+interval '90 seconds' END
     FROM app_private.bank_inbound_events r JOIN app_private.bank_event_sources s ON s.id=r.source_id AND s.device_id=r.device_id
     WHERE r.id=$1 AND r.source_id=$2 AND r.event_type<>'gateway.test'
     ON CONFLICT DO NOTHING RETURNING ticket INTO issued;
-  RETURN jsonb_strip_nulls(jsonb_build_object('queued',issued IS NOT NULL,'ticket',issued));
+  RETURN jsonb_strip_nulls(jsonb_build_object('queued',FOUND,'ticket',issued));
 END
 $fn$;
 
@@ -328,6 +359,8 @@ CREATE OR REPLACE FUNCTION public.bank_rec_claim_v1(ticket uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
 DECLARE j app_private.bank_transaction_events; r app_private.bank_inbound_events;
 BEGIN
+  -- Đổi vé sang lease nguyên tử với kiểm tra suất của lịch, kể cả đúng lúc vé hết hạn.
+  PERFORM pg_advisory_xact_lock(hashtextextended('bank_rec_ticket_v1',0));
   SELECT e.* INTO j FROM app_private.bank_transaction_events e
     WHERE e.ticket=$1 AND e.ticket_until>clock_timestamp() AND e.state='queued' AND NOT e.paused
       AND e.next_at<=clock_timestamp() AND e.attempts<3 AND (e.inspection OR app_private.bank_rec_enabled_source_v1(e.source_id))
@@ -354,10 +387,13 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
 DECLARE r app_private.bank_inbound_events; eff timestamptz; m record; tag bytea; tail text:=x->>'tail4'; hits integer:=0; result jsonb;
 BEGIN
   IF (jsonb_typeof(x)='object' AND (x-ARRAY['channel','senderRule','bankCode','tail4','accountTag','direction',
-      'amount','bankAt','precision','payerName','refType','refCode'])='{}' AND x->>'direction'='in'
+      'amount','bankAt','precision','payerName','roomCode','balanceLabel','refType','refCode'])='{}' AND x->>'direction'='in'
       AND x->>'amount' ~ '^[1-9][0-9]{0,12}$' AND x->>'channel' IN ('app','sms','email')
       AND x->>'senderRule' ~ '^[a-z0-9._ -]{1,128}$' AND x->>'bankCode' ~ '^[A-Za-z ]{1,64}$'
-      AND (tail IS NULL OR tail ~ '^[0-9]{4}$') AND (x->>'accountTag' IS NULL OR (tail IS NOT NULL AND x->>'accountTag' ~ '^[0-9a-f]{64}$'))
+      AND (tail IS NULL OR tail ~ '^[0-9]{3,4}$')
+      AND (x->>'roomCode' IS NULL OR x->>'roomCode' ~ '^([A-Z]-?)?[0-9]{2,3}$')
+      AND (x->>'balanceLabel' IS NULL OR x->>'balanceLabel' ~ '^(after|(sdc|sdkd|sd|so_du)(_(cuoi(_ky)?|hien_tai|kha_dung|moi))?|(available_)?balance)$')
+      AND (x->>'accountTag' IS NULL OR (length(tail)=4 AND x->>'accountTag' ~ '^[0-9a-f]{64}$'))
       AND ((x->>'refCode' IS NULL AND x->>'refType' IS NULL) OR (x->>'refType' IN ('transaction','trace','reference')
         AND x->>'refCode' ~ '^[A-Z0-9._/-]{6,64}$'))
       AND ((x->>'bankAt' IS NULL AND x->>'precision'='device') OR (x->>'precision' IN ('minute','second')
@@ -372,7 +408,7 @@ BEGIN
   IF NOT isfinite(eff) OR eff>r.received_at+interval '10 minutes' OR abs(extract(epoch FROM eff-r.occurred_at))>86400
     THEN RETURN '{"reason":"clock"}'; END IF;
   tag:=decode(x->>'accountTag','hex');
-  FOR m IN SELECT z.*,a.salt,a.account_id,cfg.rev AS settings_rev,cfg.enabled AS enabled
+  FOR m IN SELECT z.*,a.salt,a.account_id,a.tail4,cfg.rev AS settings_rev,cfg.enabled AS enabled
     FROM app_private.bank_source_mappings z JOIN app_private.bank_receivers a
       ON a.id=z.receiver_id AND a.organization_id=z.organization_id AND a.bank_code=x->>'bankCode'
     JOIN app_private.bank_event_sources s ON s.id=z.source_id AND (s.organization_id IS NULL OR s.organization_id=z.organization_id)
@@ -381,7 +417,7 @@ BEGIN
     LEFT JOIN app_private.bank_settings cfg ON cfg.organization_id=z.organization_id
     WHERE z.source_id=r.source_id AND z.revoked_at IS NULL AND z.channel=x->>'channel' AND z.sender_rule=x->>'senderRule'
       AND (z.valid @> eff OR z.valid @> r.occurred_at) AND a.valid @> z.valid
-      AND (tail=a.tail4 OR (tail IS NULL AND z.single_account)) AND (tag IS NULL OR a.account_tag=tag)
+      AND (app_private.bank_rec_tail_v1(tail,a.tail4) OR (tail IS NULL AND z.single_account)) AND (tag IS NULL OR a.account_tag=tag)
       AND app_private.bank_rec_org_v1(z.organization_id)
   LOOP
     IF NOT m.valid @> eff THEN RETURN '{"reason":"clock"}'; END IF;
@@ -389,18 +425,22 @@ BEGIN
     IF m.enabled IS TRUE THEN
       result:=jsonb_build_object('mappingId',m.id,'mapRev',m.rev,'salt',m.salt,'settingsRev',m.settings_rev);
     ELSE result:=jsonb_build_object('reason','disabled','blockedId',m.id); END IF;
+    IF tag IS NULL AND m.tail4 IS NOT NULL AND app_private.bank_rec_ambiguous_v1(
+        r.source_id,x->>'bankCode',right(m.tail4,least(length(m.tail4),length(tail))),m.valid,tail,NULL)
+      THEN RETURN '{"reason":"ambiguous_account"}'; END IF;
     IF tail IS NULL AND EXISTS (
       SELECT FROM app_private.bank_transaction_events y JOIN app_private.bank_receivers ar ON ar.id=m.receiver_id
       WHERE y.source_id=r.source_id AND y.direction='in' AND m.valid @> y.effective_at AND
-        (y.bank_code<>ar.bank_code OR (y.tail4 IS NOT NULL AND y.tail4 IS DISTINCT FROM ar.tail4)
+        (y.bank_code<>ar.bank_code OR (y.tail4 IS NOT NULL AND app_private.bank_rec_tail_v1(y.tail4,ar.tail4) IS NOT TRUE)
           OR (y.account_tag IS NOT NULL AND ar.account_tag IS NOT NULL AND y.account_tag<>ar.account_tag)))
       THEN RETURN '{"reason":"ambiguous_account"}'; END IF;
   END LOOP;
-  IF hits=0 THEN RETURN jsonb_build_object('reason',CASE WHEN tail IS NULL THEN 'no_tail' ELSE 'no_mapping' END); END IF;
-  IF hits<>1 OR (tag IS NULL AND EXISTS(
-    SELECT FROM app_private.bank_transaction_events y WHERE y.source_id=r.source_id AND y.bank_code=x->>'bankCode'
-      AND y.tail4=tail AND y.account_tag IS NOT NULL GROUP BY y.tail4 HAVING count(DISTINCT y.account_tag)>1))
-    THEN RETURN '{"reason":"ambiguous_account"}'; END IF;
+  IF hits=0 THEN
+    IF tag IS NULL AND tail IS NOT NULL AND app_private.bank_rec_ambiguous_v1(
+      r.source_id,x->>'bankCode',tail,tstzrange(NULL,NULL),tail,NULL) THEN RETURN '{"reason":"ambiguous_account"}'; END IF;
+    RETURN jsonb_build_object('reason',CASE WHEN tail IS NULL THEN 'no_tail' ELSE 'no_mapping' END);
+  END IF;
+  IF hits<>1 THEN RETURN '{"reason":"ambiguous_account"}'; END IF;
   RETURN result;
 END
 $fn$;
@@ -414,7 +454,8 @@ BEGIN
     AND e.lease=$2 AND e.lease_until>clock_timestamp() AND NOT e.paused FOR UPDATE;
   IF NOT FOUND THEN RETURN NULL; END IF;
   route:=app_private.bank_rec_route_v1($1,x);
-  UPDATE app_private.bank_transaction_events e SET prepared=sha256(convert_to(jsonb_build_array(x,route)::text,'UTF8'))
+  UPDATE app_private.bank_transaction_events e SET prepared=
+    sha256(convert_to(x::text,'UTF8')) || sha256(convert_to(route::text,'UTF8'))
     WHERE e.event_id=$1;
   RETURN route;
 EXCEPTION WHEN data_exception THEN RAISE EXCEPTION 'Invalid observation' USING ERRCODE='22023';
@@ -425,7 +466,7 @@ $fn$;
 CREATE OR REPLACE FUNCTION app_private.bank_rec_group_v1(t app_private.bank_transactions)
 RETURNS app_private.bank_transactions LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $fn$
 DECLARE u app_private.bank_transactions; chosen uuid; strong boolean; same_ref boolean; near_time boolean;
-  separated boolean; collision boolean:=false; suspect boolean:=false; denied uuid[]:='{}'; touched uuid[]:='{}';
+  comparable boolean; separated boolean; collision boolean:=false; suspect boolean:=false; denied uuid[]:='{}'; touched uuid[]:='{}';
 BEGIN
   FOR u IN SELECT a.* FROM app_private.bank_transactions a
     WHERE a.organization_id=t.organization_id AND a.receiver_id=t.receiver_id AND a.state<>'retired' AND a.id<>t.id
@@ -434,7 +475,8 @@ BEGIN
     same_ref:=coalesce(t.ref_type=u.ref_type AND t.ref_code=u.ref_code,false);
     near_time:=abs(extract(epoch FROM t.effective_at-u.effective_at))<=300
       OR ((t.bank_at IS NULL OR u.bank_at IS NULL) AND abs(extract(epoch FROM t.effective_at-u.effective_at))<=86400);
-    separated:=coalesce(t.balance_tag<>u.balance_tag,false) OR coalesce(t.ref_type=u.ref_type AND t.ref_code<>u.ref_code,false);
+    comparable:=coalesce(t.balance_label=u.balance_label AND t.balance_scope=u.balance_scope,false);
+    separated:=(comparable AND t.balance_tag<>u.balance_tag) OR coalesce(t.ref_type=u.ref_type AND t.ref_code<>u.ref_code,false);
     IF same_ref AND (t.amount<>u.amount OR separated) THEN
       collision:=true;
       UPDATE app_private.bank_transactions SET dup_state='conflict',rev=rev+1
@@ -443,7 +485,7 @@ BEGIN
       denied:=array_append(denied,u.group_id);
     ELSIF same_ref OR near_time THEN
       touched:=array_append(touched,u.group_id);
-      strong:=same_ref OR (coalesce(t.balance_tag=u.balance_tag,false) AND abs(extract(epoch FROM t.effective_at-u.effective_at))<=300);
+      strong:=same_ref OR (comparable AND t.balance_tag=u.balance_tag AND abs(extract(epoch FROM t.effective_at-u.effective_at))<=300);
       IF chosen IS NOT NULL AND chosen<>u.group_id THEN collision:=true; END IF;
       chosen:=u.group_id;
       suspect:=suspect OR NOT strong OR u.dup_state='suspect';
@@ -477,10 +519,10 @@ DECLARE
   ob jsonb:=x->'observation'; route jsonb; before_lock jsonb; o uuid; gids uuid[]; target uuid;
   outcome text:=x->>'state'; why text:=x->>'reason'; eff timestamptz; changed boolean; held boolean:=false;
   reject constant jsonb:='{"accepted":false,"state":"obsolete"}';
-  weak_ids uuid[]; weak_org uuid;
+  weak_ids uuid[]; affected uuid[]; org_id uuid;
 BEGIN
   IF version IS DISTINCT FROM '1' OR outcome IS NULL OR outcome NOT IN ('done','unmapped','failed','unknown','ignored')
-    OR x-ARRAY['state','reason','observation','balanceTag','mappingId','mapRev','settingsRev']<>'{}' THEN RETURN reject; END IF;
+    OR x-ARRAY['state','reason','senderRule','observation','balanceTag','mappingId','mapRev','settingsRev']<>'{}' THEN RETURN reject; END IF;
   SELECT * INTO e FROM app_private.bank_transaction_events j WHERE j.event_id=$1 AND j.lease=$2
     AND j.state='running' AND NOT j.paused AND j.lease_until>clock_timestamp();
   IF NOT FOUND THEN RETURN reject; END IF;
@@ -491,50 +533,70 @@ BEGIN
   IF outcome IN ('done','unmapped') THEN
     before_lock:=app_private.bank_rec_route_v1($1,ob);
     SELECT * INTO m FROM app_private.bank_source_mappings z WHERE z.id=(before_lock->>'mappingId')::uuid;
+    -- Tin cạnh tranh có thể vừa hoàn tất sau prepare. Chỉ cho hạ xuống cách ly,
+    -- vẫn kiểm đúng quan sát, không dùng mapping hay dấu số dư từ lần chuẩn bị cũ.
+    IF before_lock->>'reason'='ambiguous_account' THEN outcome:='unmapped'; END IF;
     IF outcome='done' AND (m.id IS NULL OR m.id IS DISTINCT FROM (x->>'mappingId')::uuid
       OR m.rev IS DISTINCT FROM (x->>'mapRev')::bigint OR (x->>'settingsRev') IS DISTINCT FROM (before_lock->>'settingsRev')
+      OR (ob->>'balanceLabel' IS NULL)<>(x->>'balanceTag' IS NULL)
       OR (x->>'balanceTag' IS NOT NULL AND x->>'balanceTag' !~ '^[0-9a-f]{64}$')) THEN RETURN reject; END IF;
     IF outcome='unmapped' AND m.id IS NOT NULL THEN RETURN reject; END IF;
     why:=before_lock->>'reason';
     eff:=coalesce((ob->>'bankAt')::timestamptz,r.occurred_at);
-  ELSIF why IS NULL OR NOT ((outcome='failed' AND why='decrypt') OR (outcome='ignored' AND why IN ('test','out','excluded'))
-      OR (outcome='unknown' AND why IN ('metadata','sender','ambiguous','unparsed'))) THEN RETURN reject;
+  ELSIF x-ARRAY['state','reason','senderRule']<>'{}' OR why IS NULL OR NOT ((outcome='failed' AND why='decrypt') OR (outcome='ignored' AND why IN ('test','out','excluded','sender','no_amount'))
+      OR (outcome='unknown' AND (why='metadata' OR (why IN ('ambiguous','unparsed')
+        AND coalesce(x->>'senderRule','') ~ '^[a-z][a-z0-9._ -]{0,127}$')))) THEN RETURN reject;
+  ELSE
+    eff:=r.occurred_at;
   END IF;
   SELECT * INTO old_tx FROM app_private.bank_transactions u WHERE u.id=e.tx_id;
   -- Khi thấy tài khoản thứ hai, các tin chỉ dựa vào đuôi hoặc cam kết một tài khoản
   -- không còn là bằng chứng an toàn. Không chuyển liên kết sang tài khoản mới.
   IF ob->>'tail4' IS NOT NULL AND why IS DISTINCT FROM 'clock' AND why IS DISTINCT FROM 'source_changed' THEN
-    SELECT array_agg(u.id),(array_agg(u.organization_id))[1] INTO weak_ids,weak_org
-    FROM app_private.bank_transaction_events y
-    JOIN app_private.bank_transactions u ON u.id=y.tx_id AND u.state='active'
-    JOIN app_private.bank_source_mappings z ON z.id=y.mapping_id AND z.valid @> eff
-    JOIN app_private.bank_receivers ar ON ar.id=u.receiver_id
-    WHERE y.source_id=e.source_id AND y.account_tag IS NULL AND y.event_id<>e.event_id AND (
-      (y.tail4 IS NULL AND (ar.bank_code<>ob->>'bankCode' OR ar.tail4 IS DISTINCT FROM ob->>'tail4'))
-      OR (ar.bank_code=ob->>'bankCode' AND ar.tail4=ob->>'tail4' AND ar.account_tag<>decode(ob->>'accountTag','hex')));
+    WITH weak AS MATERIALIZED (
+      SELECT u.id,z.valid,ar.bank_code,ar.tail4,y.tail4 IS NULL AS no_tail,
+        right(ar.tail4,least(length(y.tail4),length(ar.tail4))) AS suffix
+      FROM app_private.bank_transaction_events y
+      JOIN app_private.bank_transactions u ON u.id=y.tx_id AND u.state='active'
+      JOIN app_private.bank_source_mappings z ON z.id=y.mapping_id AND z.valid @> eff
+      JOIN app_private.bank_receivers ar ON ar.id=u.receiver_id
+      WHERE y.source_id=e.source_id AND y.account_tag IS NULL AND y.event_id<>e.event_id
+    ), conflicts AS MATERIALIZED (
+      SELECT k.* FROM (SELECT DISTINCT suffix,valid FROM weak WHERE bank_code=ob->>'bankCode') k
+      WHERE app_private.bank_rec_tail_v1(k.suffix,ob->>'tail4') AND app_private.bank_rec_ambiguous_v1(
+        e.source_id,ob->>'bankCode',k.suffix,k.valid,ob->>'tail4',decode(ob->>'accountTag','hex'))
+    )
+    SELECT array_agg(y.id) INTO weak_ids FROM weak y
+    WHERE (y.no_tail AND (y.bank_code<>ob->>'bankCode' OR app_private.bank_rec_tail_v1(y.tail4,ob->>'tail4') IS NOT TRUE))
+      OR (y.bank_code=ob->>'bankCode' AND (y.suffix,y.valid) IN (SELECT suffix,valid FROM conflicts));
   END IF;
-  -- Không dời giao dịch giữa công ty. Tách hẳn tin khỏi giao dịch đã nghỉ trước khi dùng lại.
-  o:=coalesce(old_tx.organization_id,m.organization_id,weak_org);
-  IF o IS NOT NULL THEN
-    IF app_private.lock_org_for_decision_v1(o) IS NULL THEN RETURN reject; END IF;
-    gids:=ARRAY(SELECT DISTINCT u.group_id FROM app_private.bank_transactions u WHERE u.organization_id=o
+  -- Khóa các công ty bị ảnh hưởng theo ID trước khi giữ nhóm. Không dời liên kết giữa công ty.
+  o:=coalesce(old_tx.organization_id,m.organization_id);
+  affected:=ARRAY(SELECT w.organization_id FROM app_private.bank_transactions w WHERE w.id=ANY(weak_ids)
+    UNION SELECT o WHERE o IS NOT NULL ORDER BY 1);
+  FOREACH org_id IN ARRAY affected LOOP
+    IF app_private.lock_org_for_decision_v1(org_id) IS NULL THEN RETURN reject; END IF;
+  END LOOP;
+  FOREACH org_id IN ARRAY affected LOOP
+    gids:=ARRAY(SELECT DISTINCT u.group_id FROM app_private.bank_transactions u WHERE u.organization_id=org_id
       AND u.state<>'retired' AND (u.group_id=old_tx.group_id OR u.id=ANY(weak_ids) OR (u.receiver_id=m.receiver_id AND
         (u.amount=(ob->>'amount')::numeric OR (u.ref_type=ob->>'refType' AND u.ref_code=ob->>'refCode')))));
-    IF cardinality(gids)>0 THEN PERFORM app_private.bank_rec_lock_v1(o,'{}',gids);
-    ELSIF m.id IS NOT NULL AND m.organization_id=o THEN
+    IF cardinality(gids)>0 THEN PERFORM app_private.bank_rec_lock_v1(org_id,'{}',gids);
+    ELSIF m.id IS NOT NULL AND m.organization_id=org_id THEN
       PERFORM FROM public.accounts ac JOIN app_private.bank_receivers ar ON ar.account_id=ac.id
-        WHERE ar.id=m.receiver_id AND ac.organization_id=o FOR SHARE OF ac;
+        WHERE ar.id=m.receiver_id AND ac.organization_id=org_id FOR SHARE OF ac;
       PERFORM FROM app_private.bank_receivers ar WHERE ar.id=m.receiver_id FOR UPDATE;
       PERFORM FROM app_private.bank_source_mappings z WHERE z.id=m.id FOR UPDATE;
     END IF;
-    SELECT * INTO old_tx FROM app_private.bank_transactions u WHERE u.id=e.tx_id;
-  END IF;
+  END LOOP;
+  SELECT * INTO old_tx FROM app_private.bank_transactions u WHERE u.id=e.tx_id;
   SELECT * INTO e FROM app_private.bank_transaction_events j WHERE j.event_id=$1 AND j.lease=$2
     AND j.state='running' AND NOT j.paused AND j.lease_until>clock_timestamp() FOR UPDATE;
   IF NOT FOUND THEN RETURN reject; END IF;
   IF before_lock IS NOT NULL THEN
     route:=app_private.bank_rec_route_v1($1,ob);
-    IF before_lock<>route OR e.prepared IS DISTINCT FROM sha256(convert_to(jsonb_build_array(ob,route)::text,'UTF8'))
+    IF before_lock<>route OR substring(e.prepared,1,32) IS DISTINCT FROM sha256(convert_to(ob::text,'UTF8'))
+      OR (why IS DISTINCT FROM 'ambiguous_account' AND substring(e.prepared,33) IS DISTINCT FROM sha256(convert_to(route::text,'UTF8')))
       THEN RETURN reject; END IF;
     IF why IN ('clock','source_changed') THEN outcome:='unknown'; END IF;
   END IF;
@@ -545,10 +607,10 @@ BEGIN
   END IF;
   IF weak_ids IS NOT NULL THEN
     UPDATE app_private.bank_transactions u SET state='held',rev=rev+1
-      WHERE u.id=ANY(weak_ids) AND u.organization_id=o AND u.state='active';
+      WHERE u.id=ANY(weak_ids) AND u.organization_id=ANY(affected) AND u.state='active';
     UPDATE app_private.bank_transaction_events j SET state='unmapped',reason='ambiguous_account',
       lease=NULL,lease_until=NULL,ticket=NULL,ticket_until=NULL,prepared=NULL
-      WHERE j.tx_id IN (SELECT u.id FROM app_private.bank_transactions u WHERE u.organization_id=o AND u.id=ANY(weak_ids));
+      WHERE j.tx_id IN (SELECT u.id FROM app_private.bank_transactions u WHERE u.organization_id=ANY(affected) AND u.id=ANY(weak_ids));
   END IF;
   IF why='disabled' AND old_tx.id IS NOT NULL AND old_tx.state='active' THEN
     UPDATE app_private.bank_transaction_events j SET state='done',reason=why,prepared=NULL,lease=NULL,lease_until=NULL
@@ -562,15 +624,21 @@ BEGIN
     t.bank_at:=(ob->>'bankAt')::timestamptz; t.occurred_at:=r.occurred_at; t.received_at:=r.received_at;
     t.effective_at:=eff; t.effective_day:=(eff AT TIME ZONE 'Asia/Ho_Chi_Minh')::date;
     t.time_basis:=CASE WHEN t.bank_at IS NULL THEN 'occurred' ELSE 'bank' END;
-    t.precision_code:=ob->>'precision'; t.payer_name:=app_private.bank_rec_name_v1(ob->>'payerName');
+    t.precision_code:=ob->>'precision'; t.payer_name:=app_private.bank_rec_payer_v1(ob->>'payerName');
+    t.room_code:=ob->>'roomCode'; t.balance_label:=ob->>'balanceLabel';
+    IF t.balance_label IS NOT NULL THEN
+      -- Chỉ nhãn sau giao dịch so được giữa các kênh.
+      t.balance_scope:=CASE WHEN t.balance_label='after' THEN sha256('after')
+        ELSE sha256(convert_to(jsonb_build_array(m.source_id,m.channel,m.sender_rule)::text,'UTF8')) END;
+    END IF;
     t.ref_type:=ob->>'refType'; t.ref_code:=ob->>'refCode'; t.balance_tag:=decode(x->>'balanceTag','hex');
     t.dup_state:='single'; t.state:='active'; t.rev:=1;
   END IF;
   IF old_tx.id IS NOT NULL THEN
     changed:=outcome<>'done' OR old_tx.state<>'active' OR e.mapping_id<>m.id OR
       (old_tx.receiver_id,old_tx.account_id,old_tx.amount,old_tx.bank_at,old_tx.effective_at,old_tx.precision_code,
-       old_tx.payer_name,old_tx.ref_type,old_tx.ref_code,old_tx.balance_tag) IS DISTINCT FROM
-      (t.receiver_id,t.account_id,t.amount,t.bank_at,t.effective_at,t.precision_code,t.payer_name,t.ref_type,t.ref_code,t.balance_tag);
+       old_tx.payer_name,old_tx.ref_type,old_tx.ref_code,old_tx.balance_tag,old_tx.balance_label,old_tx.balance_scope,old_tx.room_code) IS DISTINCT FROM
+      (t.receiver_id,t.account_id,t.amount,t.bank_at,t.effective_at,t.precision_code,t.payer_name,t.ref_type,t.ref_code,t.balance_tag,t.balance_label,t.balance_scope,t.room_code);
     IF NOT changed THEN target:=old_tx.id;
     ELSE
       held:=EXISTS(SELECT FROM app_private.bank_links l WHERE l.organization_id=o AND l.group_id=old_tx.group_id AND l.closed_at IS NULL);
@@ -595,7 +663,7 @@ BEGIN
   UPDATE app_private.bank_transaction_events j SET state=outcome,reason=why,parser_rev=1,inspection=false,
     prepared=NULL,lease=NULL,lease_until=NULL,tx_id=target,mapping_id=coalesce(m.id,(route->>'blockedId')::uuid),map_rev=m.rev,
     bank_code=ob->>'bankCode',tail4=ob->>'tail4',account_tag=decode(ob->>'accountTag','hex'),
-    sender_rule=ob->>'senderRule',direction=CASE WHEN why='out' THEN 'out' ELSE ob->>'direction' END,
+    sender_rule=CASE WHEN why IN ('ambiguous','unparsed') THEN x->>'senderRule' ELSE ob->>'senderRule' END,direction=CASE WHEN why='out' THEN 'out' ELSE ob->>'direction' END,
     amount=(ob->>'amount')::numeric,effective_at=eff,effective_day=(eff AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
   WHERE j.event_id=$1;
   RETURN jsonb_build_object('accepted',true,'state',outcome);
@@ -624,7 +692,10 @@ CREATE OR REPLACE FUNCTION app_private.bank_rec_monitor_v1()
 RETURNS void LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $fn$
 DECLARE m record; tick timestamptz:=clock_timestamp(); threshold interval; since_at timestamptz; issue text;
 BEGIN
-  FOR m IN SELECT z.*,app_private.bank_rec_beat_v1(s,z.channel) AS beat
+  FOR m IN SELECT z.*,s.device_id,app_private.bank_rec_beat_v1(s,z.channel) AS beat,
+      EXISTS (SELECT FROM app_private.bank_event_audit au WHERE au.source_id=z.source_id
+        AND au.created_at>coalesce(z.checked_at,z.monitor_at) AND au.created_at<=tick
+        AND (au.action IN ('set_source_enabled','revoke_source') OR (s.kind='gmail' AND au.action='rotate_source'))) AS changed
     FROM app_private.bank_source_mappings z JOIN app_private.bank_event_sources s ON s.id=z.source_id
     JOIN app_private.bank_settings cfg ON cfg.organization_id=z.organization_id AND cfg.enabled
     WHERE z.revoked_at IS NULL AND (upper_inf(z.valid) OR upper(z.valid)>coalesce(z.checked_at,z.monitor_at))
@@ -633,71 +704,103 @@ BEGIN
   LOOP
     threshold:=CASE WHEN m.channel='email' THEN interval '30 minutes' ELSE interval '45 minutes' END;
     since_at:=greatest(m.monitor_at,coalesce(m.seen_at,m.monitor_at));
-    issue:=CASE WHEN m.beat IS NULL THEN 'channel_off'
+    issue:=CASE WHEN m.beat IS NULL OR m.changed OR m.monitored_device IS DISTINCT FROM m.device_id THEN 'channel_off'
       WHEN tick-m.beat>threshold OR m.beat-since_at>threshold THEN 'heartbeat_lost'
       WHEN tick-coalesce(m.checked_at,m.monitor_at)>interval '10 minutes' THEN 'schedule_lost' END;
-    IF issue IS NOT NULL AND NOT EXISTS(SELECT FROM app_private.bank_source_gaps g WHERE g.mapping_id=m.id AND end_at IS NULL) THEN
+    IF issue IS NOT NULL THEN
       INSERT INTO app_private.bank_source_gaps(organization_id,mapping_id,start_at,reason)
         VALUES(m.organization_id,m.id,since_at,issue) ON CONFLICT DO NOTHING;
+      -- Mất quyền hoặc đổi thiết bị ngay trong lúc im lặng là lỗ thật.
+      IF issue='channel_off' THEN
+        UPDATE app_private.bank_source_gaps SET reason=issue WHERE mapping_id=m.id AND end_at IS NULL;
+      END IF;
     END IF;
     IF m.beat IS NOT NULL AND tick-m.beat<=threshold THEN
-      UPDATE app_private.bank_source_gaps SET end_at=m.beat WHERE mapping_id=m.id AND end_at IS NULL AND start_at<m.beat;
+      UPDATE app_private.bank_source_gaps SET end_at=m.beat,
+        recover_at=CASE WHEN reason='heartbeat_lost' AND m.channel IN ('sms','email') THEN tick+interval '30 minutes' END
+        WHERE mapping_id=m.id AND end_at IS NULL AND start_at<m.beat;
     END IF;
-    UPDATE app_private.bank_source_mappings SET checked_at=tick,seen_at=greatest(seen_at,m.beat) WHERE id=m.id;
+    UPDATE app_private.bank_source_mappings SET checked_at=tick,seen_at=greatest(seen_at,m.beat),
+      monitored_device=m.device_id WHERE id=m.id;
   END LOOP;
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION app_private.bank_rec_coverage_v1(o uuid,a uuid,lo date,hi date)
-RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='Asia/Ho_Chi_Minh' AS $fn$
-  WITH span AS (
-    SELECT tstzrange(lo::timestamptz,greatest(lo::timestamptz,least((hi+1)::timestamptz,statement_timestamp())),'[)') w
+-- Tính một lần theo sổ cho cả tập ngày của match. Cắt từng cửa sổ sau khi trừ lỗ và ngày tin lỗi.
+CREATE OR REPLACE FUNCTION app_private.bank_rec_windows_v1(o uuid,a uuid,starts date[],ends date[])
+RETURNS TABLE(day date,coverage jsonb) LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='Asia/Ho_Chi_Minh' AS $fn$
+  WITH spans AS MATERIALIZED (
+    SELECT lo,hi,tstzrange(lo::timestamptz,greatest(lo::timestamptz,least((hi+1)::timestamptz,statement_timestamp())),'[)') w
+    FROM unnest(starts,ends) i(lo,hi)
+  ), bounds AS (
+    SELECT tstzrange(min(lower(w)),max(upper(w)),'[)') AS w FROM spans
   ), maps AS MATERIALIZED (
-    SELECT m.*,r.bank_code,r.tail4,r.account_tag,span.w * m.valid AS period,
-      app_private.bank_rec_beat_v1(s,m.channel) AS beat
+    SELECT m.*,r.bank_code,r.tail4,r.account_tag,m.valid * b.w AS period,
+      CASE WHEN s.device_id=m.monitored_device THEN app_private.bank_rec_beat_v1(s,m.channel) END AS beat,
+      CASE WHEN m.channel='email' THEN interval '30 minutes' ELSE interval '45 minutes' END AS threshold
     FROM app_private.bank_receivers r JOIN app_private.bank_source_mappings m ON m.receiver_id=r.id
       AND m.organization_id=o AND m.revoked_at IS NULL
     JOIN app_private.bank_event_sources s ON s.id=m.source_id AND (s.organization_id IS NULL OR s.organization_id=o)
-    CROSS JOIN span WHERE r.organization_id=o AND r.account_id=a AND m.valid && span.w
-  ), channels AS (
+    CROSS JOIN bounds b WHERE r.organization_id=o AND r.account_id=a AND m.valid && b.w
+  ), waiting AS MATERIALIZED (
+    SELECT raw.source_id,app_private.bank_rec_channel_v1(raw.event_type) AS channel,
+      e.sender_rule,e.bank_code,e.tail4,e.account_tag,
+      CASE WHEN e.reason='clock' THEN raw.occurred_at ELSE coalesce(e.effective_at,raw.occurred_at) END AS at_time
+    FROM app_private.bank_inbound_events raw LEFT JOIN app_private.bank_transaction_events e ON e.event_id=raw.id
+    WHERE raw.source_id IN (SELECT source_id FROM maps) AND raw.event_type<>'gateway.test'
+      AND (e.event_id IS NULL OR e.state IN ('queued','running','unknown','failed','unmapped')
+        OR e.reason IN ('timeout','review_held','source_changed'))
+      AND e.reason IS DISTINCT FROM 'sender'
+  ), pending AS (
+    SELECT m.id,range_agg(tstzrange(p.at_time::date::timestamptz,(p.at_time::date+1)::timestamptz,'[)')) AS holes
+    FROM maps m JOIN waiting p ON p.source_id=m.source_id AND p.channel=m.channel AND m.valid @> p.at_time
+      AND (p.sender_rule IS NULL OR p.sender_rule=m.sender_rule)
+      AND (p.bank_code IS NULL OR p.bank_code=m.bank_code)
+      AND (p.tail4 IS NULL OR app_private.bank_rec_tail_v1(p.tail4,m.tail4))
+      AND (p.account_tag IS NULL OR m.account_tag IS NULL OR p.account_tag=m.account_tag)
+    GROUP BY m.id
+  ), channels AS MATERIALIZED (
     SELECT m.receiver_id,m.period,m.monitor_at,f.first_day,
-      (tstzmultirange(m.period) - coalesce((SELECT range_agg(tstzrange(g.start_at,g.end_at,'[)'))
-         FROM app_private.bank_source_gaps g WHERE g.organization_id=o AND g.mapping_id=m.id),'{}'::tstzmultirange))
-      * CASE WHEN f.first_day IS NULL OR p.pending THEN '{}'::tstzmultirange
+      (tstzmultirange(m.period) - coalesce((SELECT range_agg(tstzrange(g.start_at,CASE WHEN g.recover_at IS NULL THEN g.end_at END,'[)'))
+         FROM app_private.bank_source_gaps g WHERE g.organization_id=o AND g.mapping_id=m.id
+           AND (g.recover_at IS NULL OR g.recover_at>statement_timestamp())),'{}'::tstzmultirange)
+       - coalesce(p.holes,'{}'::tstzmultirange))
+      * CASE WHEN f.first_day IS NULL THEN '{}'::tstzmultirange
         ELSE tstzmultirange(tstzrange(f.first_day::timestamptz,
-          CASE WHEN m.checked_at>=statement_timestamp()-interval '10 minutes' AND m.beat>=statement_timestamp()-
-            CASE WHEN m.channel='email' THEN interval '30 minutes' ELSE interval '45 minutes' END
-            THEN NULL ELSE greatest(f.first_day::timestamptz,m.monitor_at,least(m.seen_at,m.checked_at)) END,'[)')) END AS healthy
-    FROM maps m CROSS JOIN LATERAL (
+          CASE WHEN m.checked_at>=statement_timestamp()-interval '10 minutes'
+            AND m.beat>=statement_timestamp()-m.threshold
+            AND m.beat-greatest(m.monitor_at,m.seen_at)<=m.threshold
+            THEN NULL ELSE greatest(f.first_day::timestamptz,m.monitor_at,least(m.seen_at,m.checked_at,m.beat)) END,'[)')) END AS healthy
+    FROM maps m LEFT JOIN pending p ON p.id=m.id CROSS JOIN LATERAL (
       SELECT min(e.effective_day) AS first_day FROM app_private.bank_transaction_events e
         WHERE e.source_id=m.source_id AND e.mapping_id=m.id AND e.direction='in' AND e.state='done' AND m.valid @> e.effective_at
-    ) f CROSS JOIN LATERAL (
-      SELECT EXISTS (SELECT FROM app_private.bank_inbound_events raw LEFT JOIN app_private.bank_transaction_events e ON e.event_id=raw.id
-        WHERE raw.source_id=m.source_id AND app_private.bank_rec_channel_v1(raw.event_type)=m.channel
-          AND (e.event_id IS NULL OR e.state IN ('queued','running','unknown','failed','unmapped') OR e.reason IN ('timeout','review_held','source_changed'))
-          AND (e.bank_code IS NULL OR e.bank_code=m.bank_code) AND (e.tail4 IS NULL OR e.tail4=m.tail4)
-          AND (e.account_tag IS NULL OR m.account_tag IS NULL OR e.account_tag=m.account_tag)
-          AND (m.period @> e.effective_at OR ((e.effective_at IS NULL OR e.reason='clock') AND
-            (m.period @> raw.occurred_at OR m.period @> raw.received_at)))) AS pending
-    ) p
-  ), per_receiver AS (
-    SELECT receiver_id,range_agg(period) expected,range_agg(healthy) good,min(first_day) first_day,min(monitor_at) monitored
-    FROM channels GROUP BY receiver_id
-  ), missing AS (
-    SELECT tstzmultirange(w)-coalesce((SELECT range_agg(expected) FROM per_receiver),'{}'::tstzmultirange)
-      + coalesce((SELECT range_agg(expected-good) FROM per_receiver),'{}'::tstzmultirange) AS gaps FROM span
+    ) f
+  ), per_receiver AS MATERIALIZED (
+    SELECT receiver_id,range_agg(period) expected,range_agg(healthy) good FROM channels GROUP BY receiver_id
+  ), missing AS MATERIALIZED (
+    SELECT tstzmultirange(b.w)-coalesce(range_agg(expected),'{}'::tstzmultirange)
+      + coalesce(range_agg(expected-good),'{}'::tstzmultirange) AS holes
+    FROM bounds b LEFT JOIN per_receiver ON true GROUP BY b.w
+  ), sliced AS (
+    SELECT s.*,tstzmultirange(s.w)*m.holes AS gaps FROM spans s CROSS JOIN missing m
   )
-  SELECT jsonb_build_object('mapped',EXISTS(SELECT FROM maps),'covered',NOT isempty(w) AND isempty(gaps),
-    'from',lo,'to',least(hi,current_date),'firstDay',(SELECT min(first_day) FROM per_receiver),
-    'estimated',coalesce((SELECT bool_or(lower(w)<monitored) FROM per_receiver),false),
+  SELECT lo,jsonb_build_object('mapped',v.mapped,'covered',NOT isempty(w) AND isempty(gaps),
+    'from',lo,'to',least(hi,current_date),'firstDay',v.first_day,'estimated',coalesce(lower(w)<v.monitored,false),
     'missing',coalesce((SELECT jsonb_agg(jsonb_build_object('from',lower(g),'to',upper(g)) ORDER BY lower(g)) FROM unnest(gaps) g),'[]'::jsonb))
-  FROM span,missing
+  FROM sliced CROSS JOIN LATERAL (
+    SELECT count(*)>0 AS mapped,min(first_day) AS first_day,max(monitor_at) AS monitored FROM channels WHERE period && w
+  ) v
 $fn$;
 
--- Mỗi môi trường phải cấu hình ref riêng. Không có đích mặc định.
+CREATE OR REPLACE FUNCTION app_private.bank_rec_coverage_v1(o uuid,a uuid,lo date,hi date)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+  SELECT coverage FROM app_private.bank_rec_windows_v1(o,a,ARRAY[lo],ARRAY[hi])
+$fn$;
+
+-- Cùng ref với work_ai_tick_v1. Có dấu TEST thì bắt buộc dùng đúng một ref TEST hợp lệ.
 CREATE OR REPLACE FUNCTION app_private.bank_rec_dispatch_v1()
 RETURNS integer LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $fn$
-DECLARE ref_id text; endpoint text; tickets jsonb; total integer:=0;
+DECLARE prod_ref constant text:='tryymsxyyckgbrmmvozx'; ref_id text; endpoint text; tickets jsonb;
   monitoring boolean; catch_up boolean; retry boolean; ready_now boolean;
 BEGIN
   -- Một truy vấn khi nhàn rỗi. Không duyệt inbox cho tới khi last_event_at thay đổi.
@@ -723,13 +826,15 @@ BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('bank_rec_map_v1',0)) THEN RETURN 0; END IF;
   IF monitoring THEN PERFORM app_private.bank_rec_monitor_v1(); END IF;
   IF NOT (catch_up OR retry OR ready_now) THEN RETURN 0; END IF;
-  ref_id:=current_setting('app.settings.bank_rec_project_ref',true);
-  IF ref_id IS NULL OR ref_id !~ '^[a-z0-9]{20}$' OR NOT EXISTS(
-    SELECT FROM pg_proc WHERE pronamespace=to_regnamespace('net') AND proname='http_post') THEN RETURN 0; END IF;
+  IF NOT EXISTS (SELECT FROM pg_proc WHERE pronamespace=to_regnamespace('net') AND proname='http_post')
+    THEN RETURN 0; END IF;
   IF to_regclass('test_env.danh_dau') IS NOT NULL THEN
-    IF NOT EXISTS(SELECT FROM test_env.danh_dau d WHERE d.ref=ref_id) THEN RETURN 0; END IF;
+    SELECT min(d.ref) INTO ref_id FROM test_env.danh_dau d HAVING count(*)=1;
+    IF ref_id IS NULL OR ref_id !~ '^[a-z0-9]{20}$' OR ref_id=prod_ref THEN RETURN 0; END IF;
+  ELSE ref_id:=prod_ref;
   END IF;
   endpoint:='https://'||ref_id||'.supabase.co/functions/v1/bank-reconcile-worker';
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('bank_rec_ticket_v1',0)) THEN RETURN 0; END IF;
   IF catch_up THEN
     -- Cùng snapshot với anti-join để không bỏ qua tin vừa commit.
     WITH changed AS (
@@ -767,27 +872,26 @@ BEGIN
       WHEN tx_id IS NULL THEN 'failed' ELSE 'done' END,reason='timeout',lease=NULL,lease_until=NULL,prepared=NULL,
       next_at=lease_until+CASE WHEN attempts=1 THEN interval '1 minute' ELSE interval '5 minutes' END
     WHERE state='running' AND lease_until<=clock_timestamp();
-  -- Tối đa 100 tin mỗi nhịp, mỗi worker xử lý tối đa ba tin đồng thời.
-  FOR tickets IN
-    WITH ready AS (
-      SELECT j.event_id FROM app_private.bank_transaction_events j
-      JOIN app_private.bank_inbound_events raw ON raw.id=j.event_id
-      JOIN app_private.bank_event_sources s ON s.id=j.source_id AND s.device_id=raw.device_id AND s.enabled AND s.revoked_at IS NULL
-      WHERE j.state='queued' AND NOT j.paused AND j.attempts<3 AND j.next_at<=clock_timestamp()
-        AND (j.ticket IS NULL OR j.ticket_until<=clock_timestamp()) AND raw.event_type<>'gateway.test'
-        AND (j.inspection OR app_private.bank_rec_enabled_source_v1(j.source_id))
-      ORDER BY j.next_at,j.event_id LIMIT 100 FOR UPDATE OF j SKIP LOCKED
-    ), issued AS (
-      UPDATE app_private.bank_transaction_events e SET ticket=gen_random_uuid(),ticket_until=clock_timestamp()+interval '90 seconds'
-      FROM ready WHERE e.event_id=ready.event_id RETURNING e.ticket
-    )
-    SELECT jsonb_agg(t.ticket) FROM (SELECT ticket,(row_number() OVER ()-1)/25 AS bucket FROM issued) t GROUP BY bucket
-  LOOP
-    PERFORM net.http_post(url:=endpoint,headers:='{"Content-Type":"application/json"}'::jsonb,
-      body:=jsonb_build_object('tickets',tickets),timeout_milliseconds:=60000);
-    total:=total+jsonb_array_length(tickets);
-  END LOOP;
-  RETURN total;
+  -- Giữ cả lô lịch cho tới khi hết vé và lease. Không cấp xen với đường wake.
+  IF EXISTS (SELECT FROM app_private.bank_transaction_events
+    WHERE ticket_until>clock_timestamp() OR lease_until>clock_timestamp()) THEN RETURN 0; END IF;
+  WITH ready AS (
+    SELECT j.event_id FROM app_private.bank_transaction_events j
+    JOIN app_private.bank_inbound_events raw ON raw.id=j.event_id
+    JOIN app_private.bank_event_sources s ON s.id=j.source_id AND s.device_id=raw.device_id AND s.enabled AND s.revoked_at IS NULL
+    WHERE j.state='queued' AND NOT j.paused AND j.attempts<3 AND j.next_at<=clock_timestamp()
+      AND (j.ticket IS NULL OR j.ticket_until<=clock_timestamp()) AND raw.event_type<>'gateway.test'
+      AND (j.inspection OR app_private.bank_rec_enabled_source_v1(j.source_id))
+    ORDER BY j.next_at,j.event_id LIMIT 100 FOR UPDATE OF j SKIP LOCKED
+  ), issued AS (
+    UPDATE app_private.bank_transaction_events e SET scheduled=true,ticket=gen_random_uuid(),ticket_until=clock_timestamp()+interval '6 minutes'
+    FROM ready WHERE e.event_id=ready.event_id RETURNING e.ticket
+  )
+  SELECT jsonb_agg(ticket) INTO tickets FROM issued;
+  IF tickets IS NULL THEN RETURN 0; END IF;
+  PERFORM net.http_post(url:=endpoint,headers:='{"Content-Type":"application/json"}'::jsonb,
+    body:=jsonb_build_object('tickets',tickets),timeout_milliseconds:=300000);
+  RETURN jsonb_array_length(tickets);
 END
 $fn$;
 DO $cron$
@@ -798,6 +902,7 @@ BEGIN
 END
 $cron$;
 
+ALTER FUNCTION app_private.bank_rec_ambiguous_v1(uuid,text,text,tstzrange,text,bytea) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_channel_v1(text) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_org_v1(uuid) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_enabled_source_v1(uuid) OWNER TO postgres;
@@ -806,6 +911,7 @@ ALTER FUNCTION app_private.bank_rec_route_v1(uuid,jsonb) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_group_v1(app_private.bank_transactions) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_beat_v1(app_private.bank_event_sources,text) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_monitor_v1() OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_windows_v1(uuid,uuid,date[],date[]) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_coverage_v1(uuid,uuid,date,date) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_dispatch_v1() OWNER TO postgres;
 ALTER FUNCTION public.bank_rec_map_v1(uuid,jsonb) OWNER TO postgres;
@@ -814,6 +920,7 @@ ALTER FUNCTION public.bank_rec_wake_v1(uuid,uuid) OWNER TO postgres;
 ALTER FUNCTION public.bank_rec_claim_v1(uuid) OWNER TO postgres;
 ALTER FUNCTION public.bank_rec_prepare_v1(uuid,uuid,text,jsonb) OWNER TO postgres;
 ALTER FUNCTION public.bank_rec_finish_v1(uuid,uuid,text,jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.bank_rec_ambiguous_v1(uuid,text,text,tstzrange,text,bytea) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_channel_v1(text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_org_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_enabled_source_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -822,6 +929,7 @@ REVOKE ALL ON FUNCTION app_private.bank_rec_route_v1(uuid,jsonb) FROM PUBLIC,ano
 REVOKE ALL ON FUNCTION app_private.bank_rec_group_v1(app_private.bank_transactions) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_beat_v1(app_private.bank_event_sources,text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_monitor_v1() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION app_private.bank_rec_windows_v1(uuid,uuid,date[],date[]) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_coverage_v1(uuid,uuid,date,date) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_dispatch_v1() FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.bank_rec_map_v1(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;

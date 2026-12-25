@@ -181,7 +181,7 @@ it('Thu hồi sổ sai không tự di chuyển liên kết đã xác nhận', as
   });
 });
 
-it('Phân quyền, trùng đuôi, tin ra và thử, tạm dừng lô, lịch thiếu cấu hình', async () => {
+it('Phân quyền, trùng đuôi, tin ra và thử, tạm dừng lô, từ chối dấu môi trường trống', async () => {
   const s = await n.source(), sourceId = s.sourceId;
   const a = await s.send('TK 0001004404 +113004 VND');
   await s.send('TK 0002004404 +113005 VND');
@@ -190,7 +190,9 @@ it('Phân quyền, trùng đuôi, tin ra và thử, tạm dừng lô, lịch thi
   const test = await s.send('TK 0001004404 +113004 VND', 'test');
   expect(await n.wake(test, sourceId)).toEqual({ queued: false });
   const { batchId } = await n.map({ action: 'inspect', sourceId, ...dates });
-  expect(await n.dispatch('')).toEqual([]);
+  await n.sql("UPDATE test_env.danh_dau SET ref=''");
+  expect(await n.dispatch()).toEqual([]);
+  await n.sql("UPDATE test_env.danh_dau SET ref='abcdefghijklmnopqrst'");
   await n.map({ action: 'pause', sourceId, batchId, ...dates });
   expect(await n.dispatch()).toEqual([]);
   await n.map({ action: 'resume', sourceId, batchId, ...dates });
@@ -309,10 +311,9 @@ it('Hai công ty cùng dùng nguồn, công ty thứ hai bật sau vẫn có tin
 it('Vé của đúng môi trường và phiên bản ánh xạ. Đổi sổ giữa prepare và finish', async () => {
   const s = await ready(n, '8893');
   const e = await s.send(147158);
-  await n.sql(
-    "CREATE SCHEMA test_env; CREATE TABLE test_env.danh_dau(ref text); INSERT INTO test_env.danh_dau VALUES('abcdefghijklmnopqrst')",
-  );
-  expect(await n.dispatch('zzzzzzzzzzzzzzzzzzzz')).toEqual([]);
+  await n.sql("INSERT INTO test_env.danh_dau VALUES('zzzzzzzzzzzzzzzzzzzz')");
+  expect(await n.dispatch()).toEqual([]);
+  await n.sql("DELETE FROM test_env.danh_dau WHERE ref='zzzzzzzzzzzzzzzzzzzz'");
   const [[ticket]] = await n.dispatch();
   const handle = createHandler({
     env: n.env,
@@ -335,6 +336,8 @@ it('Vé của đúng môi trường và phiên bản ánh xạ. Đổi sổ gi�
   expect((await handle(workerRequest([ticket]))).status).toBe(403);
   expect((await n.lookup(e)).tx_id).toBeNull();
   expect((await n.sources({ sourceId: s.sourceId })).mappings[0].accountId).toBe(SO_A);
+  await n.sql("UPDATE app_private.bank_transaction_events SET lease_until=now()-interval '2 minutes' WHERE event_id=$1", [e]);
+  await n.drain();
 });
 
 it('SMS che tài khoản và Gmail rõ số chỉ gộp sau khi chỉ định receiver, tách thủ công không bị ghi đè', async () => {

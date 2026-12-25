@@ -1,14 +1,44 @@
 import { bankSender, fold, reconciliationFields, summarizeBankPayload } from '../_shared/bank-events-parse.ts';
 import { JsonObject, sha256 } from '../_shared/bank-events.ts';
 
-function payer(description: string | null) {
-  const value = fold(description ?? '').toUpperCase().replace(/\s+/g, ' ').trim()
-    .replace(/^(?:CK|CHUYEN TIEN|CHUYEN KHOAN|TU) /, '')
-    .replace(/ (?:CK|CHUYEN TIEN|CHUYEN KHOAN|THANH TOAN|DONG TIEN PHONG)$/, '');
-  return value.length <= 100 && /^[A-Z]{2,}( [A-Z]+){1,6}$/.test(value) &&
-      !/\b(?:BANK|TRANSFER|KHACH HANG|GIAO DICH|NOI DUNG|CHUYEN|TIEN PHONG|OTP|PROMPT|IGNORE|SYSTEM)\b/.test(value)
-    ? value
-    : null;
+// Cùng quy tắc với bank_rec_payer_v1. Không lấy tên bên phải động từ (có thể là người nhận).
+const family =
+  /^(?:NGUYEN|TRAN|LE|PHAM|HOANG|HUYNH|PHAN|VU|VO|DANG|BUI|DO|HO|NGO|DUONG|LY|DINH|TRINH|MAI|TRUONG|CAO|LAM|LUU|LUONG|DOAN|DIEP|HA|TANG|THAI|TONG|PHUNG|CHAU|TA|LA|QUACH|TO|DAO|BACH|KIEU|TON|DONG|TRIEU|KHONG|VUONG|THACH|DAM|LAC|GIANG|KHUAT|HUA|LI|CHU|VAN|THIEU) /;
+const given =
+  /^(?:MINH|BAO|ANH|THU|THUY|NGOC|KIM|GIA|THANH|QUOC|TUAN|NHU|HAI|HONG|NHAT|KHANH|DUC|QUANG|PHUONG|TRUC|THIEN|MY|YEN|XUAN) (?:AN|ANH|BAO|BINH|CHAU|CHI|DUNG|DUC|HA|HAI|HAN|HANG|HANH|HIEU|HOA|HOANG|HUY|HUONG|HUNG|KHANG|KHOA|LAN|LINH|LONG|MAI|MINH|NAM|NGA|NGOC|NHI|NHUNG|PHONG|PHUC|PHUONG|QUAN|QUYNH|SON|TAM|THAO|THU|THUY|TIEN|TRANG|TRINH|TU|TUAN|VY|Y)$/;
+export function payer(description: string | null) {
+  const text = fold(description ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
+  if (
+    /\b(?:IGNORE|PROMPT|SYSTEM|INSTRUCTIONS?|ASSISTANT|SELECT|DELETE|DROP|UPDATE|INSERT|OTP|BO QUA|LENH AI)\b/
+      .test(text)
+  ) return null;
+  const name = text.replace(/^(?:(?:(?:MBVCB|IBFT|FT)[ .:_/-]*)?\d+[ .:_/-]+)+/, '')
+    .replace(/ (?:DA )?(?:CK|CHUYEN|TRA|NOP|DONG|GUI|TT|THANH TOAN)\b.*$/, '');
+  if (
+    /^(?:DONG|TRA|NOP|GUI|CHUYEN|CK|TT|THANH TOAN)\b/.test(name) || name.length > 100 ||
+    !/^[A-Z]{2,}( [A-Z]+){1,6}$/.test(name) ||
+    /\b(?:CUA HANG|SHOP|STORE|BANK|NGAN HANG|VIETCOMBANK|VCB|CONG TY|CTY|TNHH|DOANH NGHIEP|CO PHAN|DICH VU|NHA HANG|KHACH SAN|SIEU THI|QUAN AN|NGUOI THU|CHU NHA|KHACH HANG|NGUOI NHAN|THU HUONG|CHUYEN|GIAO DICH|NOI DUNG|THANG|CHO|TIEN THUE|DIEN NUOC|NAPAS|TRANSFER)\b/
+      .test(name)
+  ) return null;
+  return family.test(name) || given.test(name) ? name : null;
+}
+
+export function roomCode(description: string | null) {
+  const text = fold(description ?? '').toUpperCase()
+    .replace(/\b(?:MBVCB|IBFT|FT|TRACE|MA GD|REF)[ .:_/-]*\d+\b/g, ' ');
+  const codes = new Set<string>();
+  for (
+    const m of text.matchAll(
+      /(?<![A-Z0-9/-])(?:(?:PHONG|P)\s*[:.]?\s*(\d{2,3})|([A-Z]-?\d{2,3})|(\d{3}))(?![A-Z0-9/-]|[.,]\d)/g,
+    )
+  ) {
+    if (
+      m[3] &&
+      (/\d[.,]$/.test(text.slice(0, m.index)) || /^\s*(?:D|VND|K)\b/.test(text.slice(m.index + m[0].length)))
+    ) continue;
+    codes.add(m[1] ?? m[2] ?? m[3]);
+  }
+  return codes.size === 1 ? [...codes][0] : null;
 }
 
 function senderOf(event: JsonObject, channel: string) {
@@ -17,7 +47,7 @@ function senderOf(event: JsonObject, channel: string) {
   return /^(?:[^@<>]*<)?[^@<>\s]+@([a-z0-9.-]+)>?$/i.exec(String(event.from).trim())?.[1].toLowerCase() ?? '';
 }
 
-type Result = { reason: string } | { observation: JsonObject; balance: number | null };
+type Result = { reason: string; senderRule?: string } | { observation: JsonObject; balance: number | null };
 
 export async function normalize(event: JsonObject): Promise<Result> {
   const channel = event.event === 'sms.received'
@@ -32,7 +62,8 @@ export async function normalize(event: JsonObject): Promise<Result> {
   const bankCode = bankSender(channel, senderRule);
   if (!bankCode || !/^[a-z0-9._ -]{1,128}$/.test(senderRule)) return { reason: 'sender' };
   const text = [event.title ?? event.subject, event.body].filter(Boolean).join('\n').normalize('NFC');
-  const { plain, blocked, accounts, bankAt, seconds, balance, credit } = reconciliationFields(text);
+  const { plain, blocked, accounts, bankAt, seconds, balance, balanceLabel, hasMoney, multipleTransfers, credit } =
+    reconciliationFields(text);
   if (
     blocked ||
     /\b(?:that bai|khong thanh cong|dang (?:xu ly|cho)|cho (?:duyet|xu ly|xac nhan)|da huy|pending|failed|rejected|reversed|cancelled|usd|eur|jpy|gbp|aud|sgd|cny|krw|thb|hkd|cad|chf)\b|[$€£¥]/
@@ -40,17 +71,19 @@ export async function normalize(event: JsonObject): Promise<Result> {
   ) {
     return { reason: 'excluded' };
   }
+  if (!hasMoney) return { reason: 'no_amount' };
   const summary = summarizeBankPayload(event);
   if (!summary?.direction || !summary.amount || !Number.isSafeInteger(summary.amount)) {
-    return { reason: 'unparsed' };
+    return { reason: 'unparsed', senderRule };
   }
+  if (multipleTransfers) return { reason: 'ambiguous', senderRule };
   if (summary.direction === 'out') return { reason: 'out' };
   if (
     /\b(?:bao no|ghi no|tien ra|debit|so du giam)\b/.test(plain) ||
     credit !== summary.amount || new Set(accounts).size > 1 || (summary.transactedAt && !bankAt)
-  ) return { reason: 'ambiguous' };
+  ) return { reason: 'ambiguous', senderRule };
   const token = accounts[0] ?? '';
-  const tail4 = /(\d{4})$/.exec(token)?.[1] ?? null;
+  const tail4 = /(\d{3,4})$/.exec(token)?.[1] ?? null;
   // Bỏ tài khoản có thể thuộc bên chuyển trong phần nội dung.
   const accountTag = /^\d{6,32}$/.test(token) ? await sha256(bankCode + ':' + token) : null;
   const refs = [
@@ -74,6 +107,8 @@ export async function normalize(event: JsonObject): Promise<Result> {
       bankAt,
       precision: bankAt ? (seconds ? 'second' : 'minute') : 'device',
       payerName: payer(summary.description),
+      roomCode: roomCode(summary.description),
+      balanceLabel,
       refType,
       refCode: ref?.[2].toUpperCase() ?? null,
     },

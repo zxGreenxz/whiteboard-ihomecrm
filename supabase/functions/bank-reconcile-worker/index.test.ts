@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHandler } from './index.ts';
-import { normalize } from './normalize.ts';
+import { names } from '../../../scripts/__tests__/bank-reconcile-names.ts';
+import { normalize, payer, roomCode } from './normalize.ts';
 import { encryptPayload, JsonObject, object, sha256, validateEvent } from '../_shared/bank-events.ts';
 import { summarizeBankPayload } from '../_shared/bank-events-parse.ts';
 
@@ -24,7 +25,7 @@ const req = (body: unknown) =>
     body: JSON.stringify(body),
   });
 const example = sms(
-  'TK 0000008891 +150008 VND. 12/10/2026 10:11. Mã GD: TA900011. SD sau GD: 777700 VND. ND: KHÁCH MẪU chuyen tien',
+  'TK 0000008891 +150008 VND. 12/10/2026 10:11. Mã GD: TA900011. SD sau GD: 777700 VND. ND: NGUYEN VAN A chuyen tien',
 );
 Deno.test('Tách tài khoản, giờ ngân hàng, tên và loại mã, không làm đổi parser chung', async () => {
   const result = await normalize(example);
@@ -40,7 +41,9 @@ Deno.test('Tách tài khoản, giờ ngân hàng, tên và loại mã, không l�
     bankAt: '2026-10-12T10:11:00+07:00',
     direction: 'in',
     precision: 'minute',
-    payerName: 'KHACH MAU',
+    payerName: 'NGUYEN VAN A',
+    roomCode: null,
+    balanceLabel: 'after',
     refType: 'transaction',
     refCode: 'TA900011',
   });
@@ -48,7 +51,8 @@ Deno.test('Tách tài khoản, giờ ngân hàng, tên và loại mã, không l�
   assert.equal(summarizeBankPayload(available)?.balance, 777700);
   const res = await normalize(available);
   assert('observation' in res);
-  assert.equal(res.balance, null);
+  assert.equal(res.balance, 777700);
+  assert.equal(res.observation.balanceLabel, 'so_du_kha_dung');
   assert.equal(res.observation.accountTag, null);
   assert.equal(res.observation.refType, 'reference');
   assert.equal(res.observation.precision, 'device');
@@ -90,7 +94,7 @@ Deno.test('Chỉ nhận vé, không tin ID, không lộ lỗi', async () => {
   });
   for (
     const payload of [{}, { tickets: [] }, { tickets: [ticket], id }, { tickets: ['bad'] }, {
-      tickets: Array(26).fill(ticket),
+      tickets: Array(101).fill(ticket),
     }]
   ) {
     assert.equal((await handle(req(payload))).status, 400);
@@ -165,4 +169,75 @@ Deno.test('Không lấy tiền từ nội dung, tài khoản bên chuyển hay b
   assert('observation' in result);
   assert.equal(result.observation.bankAt, '2026-10-13T01:05:00+07:00');
   assert.equal(result.observation.precision, 'second');
+});
+
+Deno.test('N4. Cùng bảng tên với hàm SQL, không học người nhận hay câu lệnh', () => {
+  assert(names.length >= 40);
+  for (const [input, expected] of names) assert.equal(payer(input), expected, input);
+});
+
+Deno.test('N2. Bỏ tin rác, giữ senderRule chỉ khi cần khoanh vùng lỗi ngân hàng', async () => {
+  assert.deepEqual(await normalize({ ...example, sender: '000000000' }), { reason: 'sender' });
+  assert.deepEqual(await normalize(sms('TK ****8891 -150008 VND | +42000 VND')), {
+    reason: 'ambiguous',
+    senderRule: 'vcb',
+  });
+  for (const body of ['VCB bảo trì', 'Vừa đăng nhập lúc 09:15', 'TK 0000008891 bị khóa']) {
+    assert.deepEqual(await normalize(sms(body)), { reason: 'no_amount' });
+  }
+  assert.deepEqual(await normalize(sms('TK 0000008891 12,345 VND')), { reason: 'unparsed', senderRule: 'vcb' });
+});
+
+Deno.test('N4–N6. Đuôi 3, mã ngân hàng, tên, phòng và nhãn số dư trên mẫu có thật trong bộ parser', async () => {
+  const e = sms(
+    'SD TK 0011004xxx789 +500,000VND luc 09-10-2026 10:20:30. SD 12,345,678VND. Ref MBVCB.1234567890.NGUYEN VAN A chuyen tien phong 101',
+  );
+  assert.equal(summarizeBankPayload(e)?.account, null);
+  const v = await normalize(e);
+  assert('observation' in v);
+  assert.equal(v.observation.tail4, '789');
+  assert.equal(v.observation.payerName, 'NGUYEN VAN A');
+  assert.equal(v.observation.roomCode, '101');
+  assert.equal(v.observation.balanceLabel, 'sd');
+  const both = await normalize(sms('TK ****8891 +150008 VND. SD: 777700 VND. SD khả dụng: 776600 VND'));
+  assert('observation' in both);
+  assert.equal(both.balance, 777700);
+  assert.equal(both.observation.balanceLabel, 'sd');
+  for (
+    const [label, kind] of [
+      ['SDC', 'sdc'],
+      ['SDKD', 'sdkd'],
+      ['SD', 'sd'],
+      ['Số dư', 'so_du'],
+      ['Số dư cuối', 'so_du_cuoi'],
+      ['Số dư sau giao dịch', 'after'],
+      ['SD sau GD', 'after'],
+      ['Available balance', 'available_balance'],
+    ]
+  ) {
+    const r = await normalize(sms('TK ****8891 +150008 VND. ' + label + ': 777700 VND. ND: TRAN THI B CK'));
+    assert('observation' in r);
+    assert.equal(r.balance, 777700);
+    assert.equal(r.observation.balanceLabel, kind);
+  }
+});
+
+Deno.test('N8. Mã phòng độc nhất, không lấy mã ngân hàng, tiền, ngày, số điện thoại', () => {
+  for (
+    const [input, expected] of [
+      ['phòng 101', '101'],
+      ['P305', '305'],
+      ['a-12', 'A-12'],
+      ['L04', 'L04'],
+      ['B999', 'B999'],
+      ['P305, phòng 305', '305'],
+      ['101 và P305', null],
+      ['A-12 L04', null],
+      ['MBVCB.123.NGUYEN VAN A CK phong 101', '101'],
+      ['FT123456789', null],
+      ['15/10/2026', null],
+      ['0000000000', null],
+      ['180.000 VND', null],
+    ]
+  ) assert.equal(roomCode(input), expected, input ?? '');
 });

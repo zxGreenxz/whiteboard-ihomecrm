@@ -197,8 +197,17 @@ export function reconciliationFields(text: string) {
   });
   const amounts = scanMoney(plain);
   const transfers = amounts.filter(m => !m.balance);
-  const after = amounts.filter(m => m.balance &&
-    /\b(?:sd|so du) sau (?:gd|giao dich)\s*[:=]?\s*$/.test(plain.slice(Math.max(0,m.start-50),m.start)));
+  // Nhãn rõ sau giao dịch có ưu tiên. Tin có cả SD và SD khả dụng dùng SD nếu duy nhất.
+  const balances = amounts.filter(m => m.balance).map(m => {
+    const label = BALANCE_LABEL.exec(plain.slice(Math.max(0, m.start - 50), m.start))?.[0]
+      .replace(/\s*(?:\(vnd\))?\s*[:=]?\s*$/, '').replace(/\s+/g, '_');
+    return { ...m, label: label && /_sau_(gd|giao_dich)$/.test(label) ? 'after' : label };
+  });
+  const after = balances.filter(m => m.label === 'after');
+  const regular = balances.filter(m => !/kha_dung|sdkd|available/.test(m.label ?? ''));
+  const choices = after.length ? after : regular.length ? regular : balances;
+  const b = choices.length === 1 ? choices[0] : null;
+  const balanceLabel = b?.label ?? null;
   const time = [DATE_TIME.exec(plain),TIME_DATE.exec(plain),ISO_DATE_TIME.exec(plain)]
     .filter(m => m !== null).sort((a,b) => a.index-b.index)[0];
   let bankAt = timestamp(plain);
@@ -212,7 +221,10 @@ export function reconciliationFields(text: string) {
     credit: transfers.length === 1 && direction(plain, transfers[0]) === 'in' && !STRONG_OUT.test(plain)
       && !senderAccount && (!time || !!bankAt) ? transfers[0].value : null,
     blocked: OTP_RE.test(f) || PROMO_RE.test(plain),
-    balance: after.length === 1 ? after[0].value * (after[0].sign === '-' ? -1 : 1) : null,
+    multipleTransfers: transfers.length > 1,
+    hasMoney: amounts.length > 0 || /(?:\d\s*(?:vnd|dong|d)\b|\b(?:vnd|so tien|bao co|ghi co|credit)\s*[:=]?\s*[+-]?\s*\d|[+-]\s*\d{4,}|\b\d{1,3}(?:[.,]\d{3})+\b)/.test(f),
+    balanceLabel,
+    balance: b && balanceLabel ? b.value * (b.sign === '-' ? -1 : 1) : null,
   };
 }
 

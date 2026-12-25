@@ -64,7 +64,7 @@ export async function setup(extraRoots = []) {
   }
   let book, other;
   async function tx(amount, { target = book, at = homNay()+'T09:32:00+07:00', payer = null, group = randomUUID(),
-    dup = 'single', ref = null, balance = null, eventType = 'sms.received' } = {}) {
+    dup = 'single', ref = null, balance = null, roomCode = null, eventType = 'sms.received' } = {}) {
     const t = randomUUID(), e = randomUUID();
     const c = await n.pool.connect();
     try {
@@ -73,9 +73,9 @@ export async function setup(extraRoots = []) {
         VALUES($1,$2,repeat(md5($1::uuid::text),2),gen_random_uuid(),$3,$4,repeat('0',64),repeat('x',24),'fake','fake')`,
       [e, target.source, eventType, at]);
       await c.query(`INSERT INTO app_private.bank_transactions(id,organization_id,receiver_id,account_id,group_id,amount,
-          bank_at,occurred_at,received_at,effective_at,effective_day,time_basis,precision_code,payer_name,dup_state,ref_type,ref_code,balance_tag)
+          bank_at,occurred_at,received_at,effective_at,effective_day,time_basis,precision_code,payer_name,dup_state,ref_type,ref_code,balance_tag,balance_label,balance_scope,room_code)
         VALUES($1,$2,$3,$4,$5,$6,$7,$7,$7,$7,($7::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,'bank','minute',$8,$9,
-          CASE WHEN $10::text IS NOT NULL THEN 'demo' END,$10,$11)`, [t, target.org, target.receiver, target.account, group, amount, at, payer, dup, ref, balance]);
+          CASE WHEN $10::text IS NOT NULL THEN 'demo' END,$10,$11,CASE WHEN $11::bytea IS NOT NULL THEN 'after' END,CASE WHEN $11::bytea IS NOT NULL THEN sha256('after') END,$12)`, [t, target.org, target.receiver, target.account, group, amount, at, payer, dup, ref, balance, roomCode]);
       await c.query(`INSERT INTO app_private.bank_transaction_events(event_id,source_id,channel,sender_rule,direction,amount,effective_day,mapping_id,map_rev,tx_id,parser_rev,state)
         SELECT $1,$2,'sms','demo','in',amount,effective_day,$3,1,id,1,'done' FROM app_private.bank_transactions WHERE id=$4`,
       [e, target.source, target.mapping, t]);

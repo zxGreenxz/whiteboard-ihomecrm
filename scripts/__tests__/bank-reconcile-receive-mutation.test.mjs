@@ -101,9 +101,9 @@ it('Bỏ lọc tin thử dẫn tới xếp việc không có kênh hợp lệ', 
 
 it('Bỏ kiểm đuôi mơ hồ làm gắn nhầm quan sát chỉ có đuôi', () =>
   mutate(
-    'app_private.bank_rec_route_v1',
-    'HAVING count(DISTINCT y.account_tag)>1',
-    'HAVING false',
+    'app_private.bank_rec_ambiguous_v1',
+    'count(DISTINCT y.account_tag)>1',
+    'false',
     async (q) => {
       await q(
         `INSERT INTO app_private.bank_transaction_events(event_id,source_id,channel,bank_code,tail4,account_tag,parser_rev)
@@ -213,8 +213,8 @@ it('Hàm đọc không lấy khóa, ACL tách người dùng, lịch và service
   );
   const result = await n.sql(`SELECT proname,has_function_privilege('anon',oid,'EXECUTE') anon,
     has_function_privilege('authenticated',oid,'EXECUTE') usr,has_function_privilege('service_role',oid,'EXECUTE') svc
-    FROM pg_proc WHERE proname ~ '^bank_rec_(map|sources|claim|wake|prepare|finish|dispatch|route|group|queue|beat|monitor|coverage|enabled_source|org|channel)_v1$'`);
-  expect(result.rows).toHaveLength(16);
+    FROM pg_proc WHERE proname ~ '^bank_rec_(map|sources|claim|wake|prepare|finish|dispatch|route|group|queue|beat|monitor|coverage|windows|ambiguous|enabled_source|org|channel)_v1$'`);
+  expect(result.rows).toHaveLength(18);
   for (const r of result.rows) {
     expect(r).toMatchObject({
       anon: false,

@@ -96,25 +96,28 @@ it('Mất nhịp Android, Gmail vẫn sống dù nhiều ngày không thư. Khó
   expect((await gaps()).cnt).toBe(2);
 });
 
-it('600 tin mã hoá, tối đa 25 vé mỗi POST, 100 mỗi nhịp, không gọi lúc trống', async () => {
+it('600 tin mã hoá, 1 POST 100 vé mỗi nhịp, tối đa 2 RPC song song, không gọi lúc trống', async () => {
   const s = await n.source(), sourceId = s.sourceId;
   for (let i = 0; i < 600; i += 3) {
     await Promise.all([0, 1, 2].map((j) => s.send('TK 0000005511 +' + (270000 + i + j) + ' VND')));
   }
   async function sweep() {
     let requests = 0;
+    n.concurrency.peak = 0;
     const start = performance.now();
     for (let i = 0; i < 6; i++) {
       const batches = await n.dispatch();
-      expect(batches).toHaveLength(4);
+      expect(batches).toHaveLength(1);
+      expect(await n.dispatch()).toEqual([]);
       for (const group of batches) {
-        expect(group).toHaveLength(25);
-        expect(await n.run(group)).toBe(25);
+        expect(group).toHaveLength(100);
+        expect(await n.run(group)).toBe(100);
         requests++;
       }
     }
     expect(await n.dispatch()).toEqual([]);
-    expect(requests).toBe(24);
+    expect(requests).toBe(6);
+    expect(n.concurrency.peak).toBe(2);
     return Math.round(performance.now() - start);
   }
   expect((await n.map({ action: 'inspect', sourceId, ...dates })).queued).toBe(600);
@@ -129,5 +132,5 @@ it('600 tin mã hoá, tối đa 25 vé mỗi POST, 100 mỗi nhịp, không gọ
       [sourceId],
     ),
   ).toEqual({ total: 600 });
-  console.info({ msInspect, msBind, requests: 48 });
+  console.info({ msInspect, msBind, requests: 12, peak: n.concurrency.peak });
 }, 120000);

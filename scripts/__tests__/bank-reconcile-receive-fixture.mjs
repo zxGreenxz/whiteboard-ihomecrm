@@ -45,6 +45,9 @@ export async function receiveSetup() {
     await sql('INSERT INTO public.super_admins(user_id) VALUES($1)', [admin]);
     await sql('DELETE FROM app_private.bank_source_mappings; DELETE FROM app_private.bank_receivers;');
     await sql(`CREATE SCHEMA IF NOT EXISTS net;
+      CREATE SCHEMA test_env;
+      CREATE TABLE test_env.danh_dau(ref text);
+      INSERT INTO test_env.danh_dau VALUES('abcdefghijklmnopqrst');
       CREATE TABLE public.captured(url text,body jsonb);
       CREATE OR REPLACE FUNCTION net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds int) RETURNS bigint
       LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.captured VALUES($1,$3);RETURN 1;END $$;`);
@@ -70,15 +73,19 @@ export async function receiveSetup() {
     }
     const env = (k) => ({ BANK_EVENT_KEY_ID: 'v1', BANK_EVENT_ENCRYPTION_KEYS: keys })[k];
     const keys = JSON.stringify({ v1: randomBytes(32).toString('base64') });
-    const errors = [];
+    const errors = [], concurrency = { current: 0, peak: 0 };
     const deps = {
       env,
       rpc: async (...args) => {
+        concurrency.current++;
+        concurrency.peak = Math.max(concurrency.peak, concurrency.current);
         try {
           return await rpc(...args);
         } catch (e) {
           errors.push(e);
           throw e;
+        } finally {
+          concurrency.current--;
         }
       },
     };
@@ -99,12 +106,12 @@ export async function receiveSetup() {
         "INSERT INTO app_private.bank_event_credentials(source_id,digest,fingerprint) VALUES($1,$2,'fake')",
         [sourceId, await sha256(token)],
       );
-      async function send(body, channel = 'sms', at = new Date().toISOString()) {
+      async function send(body, channel = 'sms', at = new Date().toISOString(), sender = 'VCB') {
         const event = channel === 'app'
           ? { event: 'notification.received', packageName: 'com.vcb.demo', appName: 'Demo', title: '' }
           : channel === 'email'
           ? { event: 'email.received', from: 'demo@vcb.com.vn', subject: '' }
-          : { event: channel === 'test' ? 'gateway.test' : 'sms.received', sender: 'VCB', subscriptionId: null };
+          : { event: channel === 'test' ? 'gateway.test' : 'sms.received', sender, subscriptionId: null };
         const payload = {
           schemaVersion: 1,
           deviceId,
@@ -133,7 +140,6 @@ export async function receiveSetup() {
       const c = await n.pool.connect();
       try {
         await c.query('BEGIN');
-        await c.query("SELECT set_config('app.settings.bank_rec_project_ref',$1,true)", [project]);
         const { rows: [{ total }] } = await c.query('SELECT app_private.bank_rec_dispatch_v1() total');
         const { rows } = await c.query('DELETE FROM public.captured RETURNING *');
         await c.query('COMMIT');
@@ -173,7 +179,7 @@ export async function receiveSetup() {
         'SELECT e.*,t.group_id,t.dup_state,t.account_id,t.rev FROM app_private.bank_transaction_events e LEFT JOIN app_private.bank_transactions t ON t.id=e.tx_id WHERE event_id=$1',
         [event],
       );
-    return { ...n, rpc, env, run, source, dispatch, drain, map, sources, inspect, wake, lookup };
+    return { ...n, rpc, env, concurrency, run, source, dispatch, drain, map, sources, inspect, wake, lookup };
   } catch (err) {
     await n.dong();
     throw err;

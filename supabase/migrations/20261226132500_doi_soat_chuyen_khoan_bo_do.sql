@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS app_private.bank_receivers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL REFERENCES public.organizations(id),
   bank_code text NOT NULL CHECK (length(bank_code) BETWEEN 1 AND 64),
-  tail4 text CHECK (tail4 ~ '^[0-9]{4}$'),
+  tail4 text CHECK (tail4 ~ '^[0-9]{3,4}$'),
   account_tag bytea CHECK (octet_length(account_tag)=32),
   account_id uuid NOT NULL, salt uuid NOT NULL DEFAULT gen_random_uuid(),
   valid tstzrange NOT NULL CHECK (NOT isempty(valid) AND lower_inc(valid) AND NOT upper_inc(valid) AND isfinite(lower(valid))),
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS app_private.bank_source_mappings (
   valid tstzrange NOT NULL CHECK (NOT isempty(valid) AND lower_inc(valid) AND NOT upper_inc(valid) AND isfinite(lower(valid))),
   verified_by uuid NOT NULL, verified_at timestamptz NOT NULL DEFAULT now(),
   rev bigint NOT NULL DEFAULT 1, revoked_at timestamptz, monitor_at timestamptz NOT NULL DEFAULT now(),
-  checked_at timestamptz, seen_at timestamptz,
+  checked_at timestamptz, seen_at timestamptz, monitored_device uuid,
   UNIQUE (organization_id,id),
   FOREIGN KEY (organization_id,receiver_id) REFERENCES app_private.bank_receivers(organization_id,id)
 );
@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS app_private.bank_source_gaps (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL REFERENCES public.organizations(id),
   mapping_id uuid NOT NULL, start_at timestamptz NOT NULL, end_at timestamptz, reason text NOT NULL,
+  recover_at timestamptz CHECK (recover_at IS NULL OR (reason='heartbeat_lost' AND end_at IS NOT NULL)),
   CHECK (end_at>start_at), UNIQUE (organization_id,mapping_id,start_at),
   FOREIGN KEY (organization_id,mapping_id) REFERENCES app_private.bank_source_mappings(organization_id,id)
 );
@@ -79,7 +80,10 @@ CREATE TABLE IF NOT EXISTS app_private.bank_transactions (
   time_basis text NOT NULL CHECK (time_basis IN ('bank','occurred')), precision_code text NOT NULL,
   payer_name text CHECK (length(payer_name) BETWEEN 1 AND 100 AND payer_name ~ '^[A-Z ]+$'),
   ref_type text, ref_code text CHECK (ref_code ~ '^[A-Za-z0-9._/-]{1,64}$'),
+  room_code text CHECK (room_code ~ '^([A-Z]-?)?[0-9]{2,3}$'),
   balance_tag bytea CHECK (octet_length(balance_tag)=32),
+  balance_label text, balance_scope bytea CHECK (octet_length(balance_scope)=32),
+  CHECK ((balance_tag IS NULL)=(balance_label IS NULL) AND (balance_tag IS NULL)=(balance_scope IS NULL)),
   dup_state text NOT NULL DEFAULT 'single' CHECK (dup_state IN ('single','merged','suspect','conflict')),
   state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','held','retired')),
   rev bigint NOT NULL DEFAULT 1 CHECK (rev>0),
@@ -98,7 +102,7 @@ CREATE INDEX IF NOT EXISTS bank_tx_group ON app_private.bank_transactions(organi
 CREATE TABLE IF NOT EXISTS app_private.bank_transaction_events (
   event_id uuid PRIMARY KEY REFERENCES app_private.bank_inbound_events(id),
   source_id uuid NOT NULL REFERENCES app_private.bank_event_sources(id),
-  bank_code text, tail4 text CHECK (tail4 ~ '^[0-9]{4}$'), account_tag bytea CHECK (octet_length(account_tag)=32),
+  bank_code text, tail4 text CHECK (tail4 ~ '^[0-9]{3,4}$'), account_tag bytea CHECK (octet_length(account_tag)=32),
   channel text NOT NULL, sender_rule text, direction text CHECK (direction IN ('in','out')),
   amount numeric CHECK (amount BETWEEN 1 AND 999999999999999999 AND trunc(amount)=amount), effective_day date,
   mapping_id uuid REFERENCES app_private.bank_source_mappings(id), map_rev bigint,
@@ -106,6 +110,7 @@ CREATE TABLE IF NOT EXISTS app_private.bank_transaction_events (
   batch_id uuid, paused boolean NOT NULL DEFAULT false,
   state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','running','done','ignored','unmapped','failed','obsolete','unknown')),
   reason text, attempts integer NOT NULL DEFAULT 0 CHECK (attempts>=0), next_at timestamptz NOT NULL DEFAULT now(),
+  scheduled boolean NOT NULL DEFAULT false,
   ticket uuid UNIQUE, ticket_until timestamptz, lease uuid UNIQUE, lease_until timestamptz,
   CHECK ((ticket IS NULL)=(ticket_until IS NULL) AND (lease IS NULL)=(lease_until IS NULL)),
   CHECK (state<>'done' OR tx_id IS NOT NULL),
@@ -116,6 +121,7 @@ CREATE TABLE IF NOT EXISTS app_private.bank_transaction_events (
 CREATE INDEX IF NOT EXISTS bank_events_observation ON app_private.bank_transaction_events(source_id,effective_day,amount);
 CREATE INDEX IF NOT EXISTS bank_events_batch ON app_private.bank_transaction_events(batch_id,state);
 CREATE INDEX IF NOT EXISTS bank_events_next ON app_private.bank_transaction_events(next_at) WHERE state='queued';
+CREATE INDEX IF NOT EXISTS bank_events_ticket ON app_private.bank_transaction_events(ticket_until) WHERE ticket IS NOT NULL;
 CREATE INDEX IF NOT EXISTS bank_events_lease ON app_private.bank_transaction_events(lease_until) WHERE state='running';
 
 CREATE TABLE IF NOT EXISTS app_private.bank_links (
@@ -299,7 +305,7 @@ $fn$;
 CREATE OR REPLACE FUNCTION app_private.bank_rec_name_v1(s text)
 RETURNS text LANGUAGE sql STABLE STRICT SET search_path=pg_catalog,pg_temp AS $fn$
   WITH normalized AS (
-    SELECT trim(regexp_replace(upper(public.nrm_vn(s)),'[[:space:]]+',' ','g')) AS value,
+    SELECT trim(regexp_replace(upper(translate(public.nrm_vn(s),'Đđ','DD')),'[[:space:]]+',' ','g')) AS value,
       -- TIEN PHONG cũng là tên người. Chỉ bỏ khi đi cùng động từ hoặc kỳ thu.
       '(CHUYEN (TIEN|KHOAN)|CK|THANH TOAN|((DONG|TRA|NOP|GUI|TT|THANH TOAN) TIEN PHONG( (THANG ?)?[0-9]+)?|TIEN PHONG (THANG( ?[0-9]+)?|[0-9]+)))' AS phrase
   ), cleaned AS (
@@ -309,6 +315,28 @@ RETURNS text LANGUAGE sql STABLE STRICT SET search_path=pg_catalog,pg_temp AS $f
   SELECT name FROM cleaned WHERE length(name)<=100 AND name ~ '^[A-Z]{2,}( [A-Z]+){1,6}$'
     AND name !~ '\m(IGNORE|PROMPT|SELECT|INSTRUCTIONS?|SYSTEM|TRANSFER|BANK|DELETE|DROP|UPDATE|INSERT|OTP)\M'
     AND name <> 'KHACH HANG'
+$fn$;
+
+-- Tên trong nội dung chuyển khoản phải qua bộ lọc riêng, chặt hơn tên khách trong CRM.
+CREATE OR REPLACE FUNCTION app_private.bank_rec_payer_v1(s text)
+RETURNS text LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,pg_temp AS $fn$
+  WITH normalized AS (
+    SELECT trim(regexp_replace(upper(translate(public.nrm_vn(s),'Đđ','DD')),'[[:space:]]+',' ','g')) AS v
+  ), parsed AS (
+    SELECT regexp_replace(regexp_replace(v,'^(?:(?:(?:MBVCB|IBFT|FT)[ .:_/-]*)?[0-9]+[ .:_/-]+)+',''),
+      ' (?:DA )?(?:CK|CHUYEN|TRA|NOP|DONG|GUI|TT|THANH TOAN)\M.*$','') AS name FROM normalized
+    WHERE v !~ '\m(?:IGNORE|PROMPT|SYSTEM|INSTRUCTIONS?|ASSISTANT|SELECT|DELETE|DROP|UPDATE|INSERT|OTP|BO QUA|LENH AI)\M'
+  )
+  SELECT name FROM parsed WHERE length(name)<=100 AND name ~ '^[A-Z]{2,}( [A-Z]+){1,6}$'
+    AND name !~ '^(?:DONG|TRA|NOP|GUI|CHUYEN|CK|TT|THANH TOAN)\M'
+    AND name !~ '\m(?:CUA HANG|SHOP|STORE|BANK|NGAN HANG|VIETCOMBANK|VCB|CONG TY|CTY|TNHH|DOANH NGHIEP|CO PHAN|DICH VU|NHA HANG|KHACH SAN|SIEU THI|QUAN AN|NGUOI THU|CHU NHA|KHACH HANG|NGUOI NHAN|THU HUONG|CHUYEN|GIAO DICH|NOI DUNG|THANG|CHO|TIEN THUE|DIEN NUOC|NAPAS|TRANSFER)\M'
+    AND (name ~ '^(?:NGUYEN|TRAN|LE|PHAM|HOANG|HUYNH|PHAN|VU|VO|DANG|BUI|DO|HO|NGO|DUONG|LY|DINH|TRINH|MAI|TRUONG|CAO|LAM|LUU|LUONG|DOAN|DIEP|HA|TANG|THAI|TONG|PHUNG|CHAU|TA|LA|QUACH|TO|DAO|BACH|KIEU|TON|DONG|TRIEU|KHONG|VUONG|THACH|DAM|LAC|GIANG|KHUAT|HUA|LI|CHU|VAN|THIEU) '
+      OR name ~ '^(?:MINH|BAO|ANH|THU|THUY|NGOC|KIM|GIA|THANH|QUOC|TUAN|NHU|HAI|HONG|NHAT|KHANH|DUC|QUANG|PHUONG|TRUC|THIEN|MY|YEN|XUAN) (?:AN|ANH|BAO|BINH|CHAU|CHI|DUNG|DUC|HA|HAI|HAN|HANG|HANH|HIEU|HOA|HOANG|HUY|HUONG|HUNG|KHANG|KHOA|LAN|LINH|LONG|MAI|MINH|NAM|NGA|NGOC|NHI|NHUNG|PHONG|PHUC|PHUONG|QUAN|QUYNH|SON|TAM|THAO|THU|THUY|TIEN|TRANG|TRINH|TU|TUAN|VY|Y)$')
+$fn$;
+
+CREATE OR REPLACE FUNCTION app_private.bank_rec_tail_v1(a text,b text)
+RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,pg_temp AS $fn$
+  SELECT right(a,least(length(a),length(b)))=right(b,least(length(a),length(b)))
 $fn$;
 
 -- Cùng tập với phieu_chuyen_so_v1, kể cả khi gọi từ worker không có auth.uid().
@@ -443,7 +471,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
     jsonb_build_object('id',t.id,'receiver',r.id,'mapping',m.id,'group',t.group_id,'book',t.account_id,
       'amount',trunc(t.amount)::text,'at',t.effective_at,'basis',t.time_basis,'precision',t.precision_code,
       'event',e.event_id,'revisions',jsonb_build_array(t.rev,t.dup_state,m.rev,r.rev,e.map_rev),
-      'evidence',encode(sha256(convert_to(jsonb_build_array(t.ref_type,t.ref_code,t.payer_name,t.balance_tag)::text,'UTF8')),'hex'))
+      'evidence',encode(sha256(convert_to(jsonb_build_array(t.ref_type,t.ref_code,t.payer_name,t.room_code,t.balance_tag,t.balance_label,t.balance_scope)::text,'UTF8')),'hex'))
   FROM app_private.bank_transactions t
   JOIN app_private.bank_receivers r ON r.id=t.receiver_id AND r.organization_id=o AND r.account_id=t.account_id
   JOIN app_private.bank_transaction_events e ON e.tx_id=t.id AND e.direction='in' AND e.amount=t.amount
@@ -455,7 +483,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
   WHERE t.organization_id=o AND (books IS NULL OR t.account_id=ANY(books)) AND (only_ids IS NULL OR t.id=ANY(only_ids)) AND t.direction='in' AND t.state='active'
     AND m.revoked_at IS NULL AND m.valid @> t.effective_at AND r.valid @> t.effective_at
     AND (e.bank_code IS NULL OR r.bank_code=e.bank_code)
-    AND (e.tail4 IS NULL OR r.tail4=e.tail4) AND (e.account_tag IS NULL OR r.account_tag=e.account_tag)
+    AND (e.tail4 IS NULL OR app_private.bank_rec_tail_v1(r.tail4,e.tail4)) AND (e.account_tag IS NULL OR r.account_tag=e.account_tag)
     AND (e.tail4 IS NOT NULL OR e.account_tag IS NOT NULL OR m.single_account)
 $fn$;
 
@@ -478,7 +506,7 @@ BEGIN
       JOIN app_private.bank_event_sources s ON s.id=e.source_id AND (s.organization_id IS NULL OR s.organization_id=t.organization_id)
       JOIN app_private.bank_receivers r ON r.id=t.receiver_id AND r.organization_id=t.organization_id AND r.valid @> t.effective_at
       WHERE e.tx_id=t.id AND (e.bank_code IS NULL OR r.bank_code=e.bank_code)
-        AND (e.tail4 IS NULL OR r.tail4=e.tail4) AND (e.account_tag IS NULL OR r.account_tag=e.account_tag)
+        AND (e.tail4 IS NULL OR app_private.bank_rec_tail_v1(r.tail4,e.tail4)) AND (e.account_tag IS NULL OR r.account_tag=e.account_tag)
         AND (e.tail4 IS NOT NULL OR e.account_tag IS NOT NULL OR m.single_account) AND e.state IN ('done','queued','running') AND e.direction='in'
         AND e.amount=t.amount AND e.effective_day=t.effective_day AND raw.event_type<>'gateway.test'
         AND m.organization_id=t.organization_id AND m.channel=e.channel AND m.sender_rule=e.sender_rule
@@ -533,6 +561,12 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     JOIN app_private.bank_event_sources s ON s.id=m.source_id AND (s.organization_id IS NULL OR s.organization_id=o)
     WHERE r.organization_id=o AND r.account_id=a AND m.valid && tstzrange(lo::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh',
       (hi+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh','[)')))
+$fn$;
+
+-- SQL 2 thay cả hai hàm. Gom cửa sổ theo sổ để tránh quét lại nguồn mỗi ngày.
+CREATE OR REPLACE FUNCTION app_private.bank_rec_windows_v1(o uuid,a uuid,starts date[],ends date[])
+RETURNS TABLE(day date,coverage jsonb) LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+  SELECT lo,app_private.bank_rec_coverage_v1(o,a,lo,hi) FROM unnest(starts,ends) w(lo,hi)
 $fn$;
 
 CREATE OR REPLACE FUNCTION app_private.bank_rec_match_v1(o uuid,target_kind text,ids uuid[],draft jsonb,days integer,delta numeric,known jsonb DEFAULT '{}')
@@ -665,8 +699,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
         FILTER (WHERE e.visible) AS candidates
     FROM choices e GROUP BY e.endpoint
   ), coverage AS MATERIALIZED (
-    SELECT x.*,app_private.bank_rec_coverage_v1(o,x.book,x.day-days,x.day+days) AS coverage
-    FROM (SELECT DISTINCT t.book,t.day FROM targets t) x
+    SELECT x.book,c.day+days AS day,c.coverage
+    FROM (SELECT t.book,array_agg(t.day-days ORDER BY t.day) AS starts,array_agg(t.day+days ORDER BY t.day) AS ends
+      FROM (SELECT DISTINCT book,day FROM targets) t GROUP BY t.book) x
+    CROSS JOIN LATERAL app_private.bank_rec_windows_v1(o,x.book,x.starts,x.ends) c
   ), assessed AS MATERIALIZED (
     SELECT t.*,r.candidates,r.hidden,r.ambiguous,c.coverage,
       CASE WHEN target_kind='collector' AND l.st='linked' THEN
@@ -1042,7 +1078,8 @@ CREATE OR REPLACE FUNCTION app_private.bank_rec_hints_v1(o uuid,a uuid,targets j
 RETURNS TABLE(tx uuid,hints jsonb,many boolean)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
   WITH requests AS MATERIALIZED (
-    SELECT * FROM jsonb_to_recordset(targets) AS q(tx uuid,payer text,day date,money numeric)
+    SELECT q.*,t.room_code FROM jsonb_to_recordset(targets) AS q(tx uuid,payer text,day date,money numeric)
+    JOIN app_private.bank_transactions t ON t.id=q.tx AND t.organization_id=o AND t.account_id=a
   ), prior AS MATERIALIZED (
     SELECT l.* FROM app_private.bank_links l
     WHERE l.organization_id=o AND l.account_id=a AND l.closed_at IS NULL AND l.forgotten_at IS NULL
@@ -1054,7 +1091,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     WHERE ls.state='linked' AND l.voucher_id IN (SELECT app_private.bank_rec_visible_v1(o,ARRAY(SELECT voucher_id FROM prior),false))
     GROUP BY l.contract_id,l.room_id,l.payer_name
   ), rooms AS MATERIALIZED (
-    SELECT h.id,h.room_id,r.building_id,h.start_date,coalesce(h.actual_end_date,h.end_date) AS end_date
+    SELECT h.id,h.room_id,r.building_id,regexp_replace(upper(trim(r.name)),'^P([0-9]{2,3})$','\1') AS code,h.start_date,coalesce(h.actual_end_date,h.end_date) AS end_date
     FROM public.contracts h JOIN public.rooms r ON r.organization_id=o AND r.id=h.room_id
     WHERE h.organization_id=o AND h.id=ANY(contracts) AND h.deleted_at IS NULL AND h.status<>'DRAFT'
       AND r.deleted_at IS NULL AND r.building_id=ANY(buildings)
@@ -1074,17 +1111,27 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
   ), options AS MATERIALIZED (
     SELECT q.tx,q.day,h.id,h.room_id,h.building_id,x.times,x.last_at,x.sources,i.id AS invoice,
       CASE WHEN p.contract_id IS NOT NULL THEN p.customer_id ELSE rep.customer_id END AS customer_id,
+      (q.room_code=h.code AND i.id IS NOT NULL) IS TRUE AS room_match,
       CASE WHEN x.times>0 THEN 'crm:confirmed_payer'
            WHEN p.contract_id IS NOT NULL THEN 'crm:name_and_due'
-           ELSE 'crm:due_only' END AS reason
+           ELSE 'crm:due_only' END AS basis
     FROM requests q JOIN rooms h ON q.day BETWEEN h.start_date AND h.end_date
     LEFT JOIN history x ON x.contract_id=h.id AND x.room_id=h.room_id AND x.payer_name=q.payer
     LEFT JOIN named p ON p.contract_id=h.id AND p.name=q.payer
     LEFT JOIN names rep ON rep.contract_id=h.id AND rep.is_representative
     LEFT JOIN due i ON i.contract_id=h.id AND i.amount=q.money
     WHERE x.times>0 OR i.id IS NOT NULL
+  ), ranked AS (
+    -- Mã phòng chỉ phân định trong tập đã qua quyền, hợp đồng và nợ. Giữ bằng chứng trái nhau.
+    SELECT u.*,count(*) FILTER (WHERE room_match) OVER w AS hits,
+      bool_or(room_match AND basis='crm:name_and_due') OVER w AS named_hit
+    FROM options u WINDOW w AS (PARTITION BY u.tx)
+  ), reasons AS (
+    SELECT r.*,CASE WHEN room_match AND hits=1 AND basis='crm:due_only' THEN 'crm:room_and_due'
+      ELSE basis END AS reason FROM ranked r
+    WHERE NOT (hits=1 AND named_hit AND NOT room_match AND basis='crm:name_and_due')
   ), picked AS MATERIALIZED (
-    SELECT p.* FROM (SELECT u.*,bool_or(reason<>'crm:due_only') OVER (PARTITION BY u.tx) AS strong FROM options u) p
+    SELECT p.* FROM (SELECT u.*,bool_or(reason<>'crm:due_only') OVER (PARTITION BY u.tx) AS strong FROM reasons u) p
     WHERE NOT strong OR reason<>'crm:due_only'
   ), counts AS MATERIALIZED (
     SELECT p.tx,count(*)>5 AND NOT bool_or(strong) AS many FROM picked p GROUP BY p.tx
@@ -1431,7 +1478,7 @@ BEGIN
       IF EXISTS (SELECT FROM app_private.bank_transactions u JOIN app_private.bank_transactions v
           ON v.organization_id=o AND v.id=ANY(tids) AND u.id<>v.id
         WHERE u.organization_id=o AND u.id=ANY(pieces) AND
-          ((v.id=ANY(pieces) AND (u.balance_tag<>v.balance_tag OR (u.ref_type=v.ref_type AND u.ref_code<>v.ref_code)))
+          ((v.id=ANY(pieces) AND ((u.balance_label=v.balance_label AND u.balance_scope=v.balance_scope AND u.balance_tag<>v.balance_tag) OR (u.ref_type=v.ref_type AND u.ref_code<>v.ref_code)))
            OR (NOT v.id=ANY(pieces) AND u.ref_type=v.ref_type AND u.ref_code=v.ref_code))) THEN RAISE SQLSTATE 'PT409'; END IF;
       SELECT count(*),(array_agg(k.group_id))[1] INTO n,assigned FROM app_private.bank_links k
         WHERE k.organization_id=o AND k.closed_at IS NULL AND k.tx_id=ANY(pieces);
@@ -1499,6 +1546,9 @@ ALTER FUNCTION app_private.bank_rec_member_v1(uuid) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_can_v1(uuid,text,uuid,uuid) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_access_v1(uuid,uuid,uuid,text) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_buildings_v1(uuid,uuid) OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_tail_v1(text,text) OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_payer_v1(text) OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_windows_v1(uuid,uuid,date[],date[]) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_name_v1(text) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_receipts_v1(uuid,uuid[],date,date,uuid[],numeric[]) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_tx_v1(uuid,uuid[],uuid[]) OWNER TO postgres;
@@ -1535,6 +1585,9 @@ REVOKE ALL ON FUNCTION app_private.bank_rec_member_v1(uuid) FROM PUBLIC,anon,aut
 REVOKE ALL ON FUNCTION app_private.bank_rec_can_v1(uuid,text,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_access_v1(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_buildings_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION app_private.bank_rec_tail_v1(text,text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION app_private.bank_rec_payer_v1(text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION app_private.bank_rec_windows_v1(uuid,uuid,date[],date[]) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_name_v1(text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_receipts_v1(uuid,uuid[],date,date,uuid[],numeric[]) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_tx_v1(uuid,uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
@@ -1611,7 +1664,7 @@ BEGIN
   IF EXISTS (SELECT FROM pg_proc p JOIN pg_namespace ns ON ns.oid=p.pronamespace
       WHERE ns.nspname IN ('public','app_private') AND p.proname=ANY(ARRAY[
         'bank_rec_event_guard_v1','bank_rec_owner_v1','bank_rec_visible_v1','bank_rec_guard_v1','bank_rec_member_v1','bank_rec_can_v1','bank_rec_access_v1',
-        'bank_rec_buildings_v1','bank_rec_name_v1','bank_rec_excluded_v1','bank_rec_receipts_v1',
+        'bank_rec_tail_v1','bank_rec_payer_v1','bank_rec_windows_v1','bank_rec_buildings_v1','bank_rec_name_v1','bank_rec_excluded_v1','bank_rec_receipts_v1',
         'bank_rec_tx_v1','bank_rec_link_state_v1','bank_rec_coverage_v1','bank_rec_match_v1',
         'bank_rec_redact_v1','bank_rec_input_v1','bank_rec_enabled_v1','bank_rec_settings_v1',
         'bank_rec_preview_core_v1','bank_rec_preview_v1','bank_rec_detail_core_v1','bank_rec_detail_v1',

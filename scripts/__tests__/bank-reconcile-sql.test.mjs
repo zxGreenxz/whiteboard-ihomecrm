@@ -1,3 +1,5 @@
+import { names } from './bank-reconcile-names.ts';
+import { payer } from '../../supabase/functions/bank-reconcile-worker/normalize.ts';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CHU, CTY, CTY_KHAC, GIU_A, GIU_AB, LAP, NGOAI, SO_A, SO_B, SO_KHAC, TOA, homNay, id, maBam } from './mot-duong-thu-chi-nen.mjs';
@@ -700,5 +702,43 @@ it('S5. Ngoài công ty bị từ chối ngay cả khi người khác giữ khó
     await holder.query('ROLLBACK');
     await writer.query('RESET lock_timeout');
     holder.release(); writer.release();
+  }
+});
+
+it('N4. Bộ lọc người chuyển ở SQL và Edge trả cùng kết quả trên toàn bảng mẫu', async () => {
+  const inputs = names.map(([text]) => text);
+  const { rows } = await n.sql('SELECT app_private.bank_rec_payer_v1(x) AS name FROM unnest($1::text[]) x', [inputs]);
+  expect(rows.map(r => r.name)).toEqual(inputs.map(payer));
+  expect(rows.map(r => r.name)).toEqual(names.map(([, expected]) => expected));
+});
+
+it('N8. Mã phòng chỉ phá hòa trong nợ nhìn thấy, trùng mã hay mâu thuẫn tên thì không chọn hộ', async () => {
+  const a = await n.hopDong({name:'Lê Thị A'}), b = await n.hopDong({name:'Lê Thị B'});
+  const money = 808001, first = await n.hoaDon(money,a), second = await n.hoaDon(money,b);
+  const rename = (room, code) => n.sql('UPDATE public.rooms SET name=$2 WHERE id=$1',[room.phong,code]);
+  await rename(a,'A-12');
+  await rename(b,'305');
+  const match = await n.tx(money,{roomCode:'305'});
+  expect(await n.incoming(match)).toMatchObject({ canOpen:true,
+    roomHints:[{ invoiceId:second,reason:'crm:room_and_due',roomId:b.phong }] });
+  const clash = await n.tx(money,{roomCode:'305',payer:'LE THI A'});
+  const hints = await n.incoming(clash);
+  expect(hints.canOpen).toBe(false);
+  expect(new Set(hints.roomHints.map(h=>h.invoiceId))).toEqual(new Set([first,second]));
+  await rename(b,'P305');
+  expect((await n.incoming(match)).roomHints[0].invoiceId).toBe(second);
+  expect((await n.incoming(await n.tx(money+1,{roomCode:'305'}))).roomHints).toEqual([]);
+  await rename(a,'305');
+  const ambiguous=await n.incoming(match);
+  expect(ambiguous.canOpen).toBe(false);
+  expect(ambiguous.roomHints.map(h=>h.reason)).toEqual(['crm:due_only','crm:due_only']);
+  await n.sql(`ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY visible_room ON public.invoices FOR SELECT TO authenticated USING (id<>'${second}')`);
+  try {
+    await rename(a,'A-12');
+    expect((await n.incoming(match)).roomHints).toMatchObject([{invoiceId:first,reason:'crm:due_only'}]);
+    expect(JSON.stringify(await n.incoming(match))).not.toContain(second);
+  } finally {
+    await n.sql('DROP POLICY visible_room ON public.invoices; ALTER TABLE public.invoices DISABLE ROW LEVEL SECURITY');
   }
 });
