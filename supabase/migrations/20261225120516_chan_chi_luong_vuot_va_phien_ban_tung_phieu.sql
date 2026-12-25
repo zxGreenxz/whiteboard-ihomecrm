@@ -12,9 +12,11 @@
 --   1. app_private.thu_chi_vuot_luong_v1: phiếu trả lương vượt số còn lại của kỳ ĐÃ CHỐT thì trả câu nói còn được trả bao nhiêu. Cùng công
 --      thức với trang Lương: thực nhận đã chốt − đã trả; phiếu trừ tiền phòng chỉ tính dòng thực nhận. thu_chi_xet_chi_v1 hỏi hàm này, nên
 --      mọi đường Chi và nút Chi trên màn cùng một câu trả lời. Không xét: kỳ chưa chốt (máy chủ không có số thực nhận), phiếu ứng, thu hộ,
---      và phiếu lương cũ không có dấu ghi rõ kỳ (kỳ chỉ đoán được theo ngày).
+--      và phiếu lương cũ không có dấu ghi rõ kỳ (kỳ chỉ đoán được theo ngày). Số tiền chỉ nói với người đọc được bảng lương của người nhận;
+--      người giữ sổ khác nhận câu không có số.
 --   2. thu_chi_chi_nhieu_v1 nhận thêm expectedVersions: [{voucherId, expectedApprovalVersion, expectedPostingVersion}], chuyển đúng hai số
---      của từng phiếu cho lõi chi một phiếu. Phiếu nào đã đổi thì lõi nêu mã phiếu đó và cả lượt không chi. Web cũ không gửi thì như cũ.
+--      của từng phiếu cho lõi chi một phiếu. Phiếu nào đã đổi thì lõi nêu mã phiếu đó và cả lượt không chi. Đã gửi thì phải đủ mỗi phiếu một
+--      dòng với hai số nguyên, sai thì từ chối (22023), không bỏ qua phép kiểm. Web cũ không gửi thì như cũ.
 --
 -- THỨ TỰ: chạy SAU 20261225064701 (thu_chi_xet_chi_v1 xét sổ đã ngưng) và 20261225071345 (số «đã trả» của kỳ lương).
 -- AN TOÀN CHẠY LẠI: CREATE OR REPLACE; hàm cũ vá có ghim md5 trước và sau, thân lạ thì dừng; giữ chữ ký và ACL. Không đổi dữ liệu.
@@ -35,6 +37,7 @@ DECLARE
   v_bang public.salary_monthly;
   v_tien numeric;
   v_con  numeric;
+  v_thang text;
 BEGIN
   IF p_ie.type <> 'EXPENSE' OR p_ie.salary_staff_id IS NULL OR p_ie.salary_role IS NOT NULL
      OR NOT EXISTS (SELECT 1 FROM app_private.canonical_write_operations o
@@ -43,22 +46,31 @@ BEGIN
   END IF;
   SELECT * INTO v_bang FROM public.salary_monthly sm WHERE sm.id = app_private.thu_chi_ky_luong_v1(p_ie.id);
   IF v_bang.status IS DISTINCT FROM 'LOCKED' THEN RETURN NULL; END IF;
+  v_thang := to_char(v_bang.period_month, 'MM/YYYY');
   -- Cùng số tiền mà accrue_salary_paid_on_approve cộng vào «đã trả».
   SELECT round(COALESCE((SELECT sum(it.amount) FROM public.income_expense_items it
                           WHERE it.income_expense_id = p_ie.id AND it.description LIKE 'Tiền thực nhận%'), p_ie.total_amount, 0))
     INTO v_tien;
   v_con := greatest(round(COALESCE(v_bang.take_home, 0) - COALESCE(v_bang.paid, 0)), 0);
   IF v_tien <= v_con THEN RETURN NULL; END IF;
+  -- Ai đọc được số: đúng ba nhóm mà RLS của salary_monthly cho đọc (quản trị hệ thống, Chủ công ty của công ty đó, chính người nhận).
+  IF (public.is_super_admin() OR v_bang.staff_id = auth.uid()
+      OR v_bang.organization_id IN (SELECT app_private.my_company_owner_org_ids_v1())) IS NOT TRUE THEN
+    RETURN format('Lương tháng %s của người này không còn đủ để trả phiếu này. Huỷ phiếu rồi trả đúng số còn lại ở trang Lương.', v_thang);
+  END IF;
+  IF round(COALESCE(v_bang.take_home, 0)) <= 0 THEN
+    RETURN format('Lương tháng %s của người này đã chốt không có tiền thực nhận, nên không có khoản nào để trả. Huỷ phiếu này.', v_thang);
+  END IF;
   IF v_con = 0 THEN
-    RETURN format('Lương tháng %s của người này đã trả đủ, không còn khoản nào để trả. Huỷ phiếu này.', to_char(v_bang.period_month, 'MM/YYYY'));
+    RETURN format('Lương tháng %s của người này đã trả đủ, không còn khoản nào để trả. Huỷ phiếu này.', v_thang);
   END IF;
   RETURN format('Lương tháng %s của người này chỉ còn được trả %s, phiếu này trả %s. Huỷ phiếu rồi trả đúng số còn lại ở trang Lương.',
-    to_char(v_bang.period_month, 'MM/YYYY'), app_private.thu_chi_tien_v1(v_con), app_private.thu_chi_tien_v1(v_tien));
+    v_thang, app_private.thu_chi_tien_v1(v_con), app_private.thu_chi_tien_v1(v_tien));
 END
 $function$;
 
 REVOKE ALL ON FUNCTION app_private.thu_chi_vuot_luong_v1(public.income_expenses) FROM PUBLIC, anon, authenticated, service_role;
-COMMENT ON FUNCTION app_private.thu_chi_vuot_luong_v1(public.income_expenses) IS 'Phiếu trả lương vượt số còn phải trả của kỳ đã chốt: câu báo còn được trả bao nhiêu. Còn trong hạn hoặc không xét được thì NULL.';
+COMMENT ON FUNCTION app_private.thu_chi_vuot_luong_v1(public.income_expenses) IS 'Phiếu trả lương vượt số còn phải trả của kỳ đã chốt: câu báo, kèm số còn được trả nếu người hỏi đọc được bảng lương đó. Còn trong hạn hoặc không xét được thì NULL.';
 
 -- ---------------------------------------------------------------------------
 -- 2. NÚT CHI, LÕI CHI VÀ CHI NHIỀU PHIẾU
@@ -69,7 +81,7 @@ DECLARE
   r record; v_oid oid; v_md5 text; v_def text; i int;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    -- Xét sau cùng: câu báo có số lương còn lại, chỉ nói với người đang được phép chi phiếu này.
+    -- Xét sau cùng: chỉ người đang được phép chi phiếu này mới nhận câu báo về lương.
     ('app_private.thu_chi_xet_chi_v1(income_expenses,jsonb)', '65be7087b5ecbc3440a122260e645eaa', '0847214596cf0020140440d005035409', ARRAY[
 ARRAY[$v0a$  RETURN jsonb_build_object('allowed', v_ly_do IS NULL, 'reason', v_ly_do, 'ma', v_ma,
 $v0a$,
@@ -79,21 +91,32 @@ $v0b$  IF v_ly_do IS NULL AND p_ie.salary_staff_id IS NOT NULL THEN
   RETURN jsonb_build_object('allowed', v_ly_do IS NULL, 'reason', v_ly_do, 'ma', v_ma,
 $v0b$]
     ]),
-    ('public.thu_chi_chi_nhieu_v1(jsonb)', 'bb39a8cbfd4b6622bb0f0dd4e05465f1', '7c3d07926a61e55e50b62508108be047', ARRAY[
+    ('public.thu_chi_chi_nhieu_v1(jsonb)', 'bb39a8cbfd4b6622bb0f0dd4e05465f1', '982cd30bcf857d285830b3a44c56dd2b', ARRAY[
 ARRAY[$v0a$   -- tổng tiền người bấm nhìn thấy trên hộp
 $v0a$,
 $v0b$   -- tổng tiền người bấm nhìn thấy trên hộp
   v_ban  jsonb;   -- phiên bản từng phiếu người bấm nhìn thấy, tra theo mã phiếu
+  v_ma   text[];
 $v0b$],
-ARRAY[$v1a$  FOREACH v_id IN ARRAY v_ids LOOP
+ARRAY[$v1a$    RAISE EXCEPTION 'Mã lần bấm dài quá 120 ký tự.' USING ERRCODE = '22023';
+  END IF;
 $v1a$,
-$v1b$  -- Bỏ ô trống: phiếu không gửi phiên bản thì đầu vào của lõi, và mã băm lần bấm, y như web bản cũ.
-  SELECT COALESCE(jsonb_object_agg(lower(e.value->>'voucherId'), jsonb_strip_nulls(jsonb_build_object(
-           'expectedApprovalVersion', e.value->'expectedApprovalVersion', 'expectedPostingVersion', e.value->'expectedPostingVersion'))), '{}'::jsonb)
-    INTO v_ban
-    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(input->'expectedVersions') = 'array' THEN input->'expectedVersions' ELSE '[]'::jsonb END) e(value)
-   WHERE e.value->>'voucherId' IS NOT NULL;
-  FOREACH v_id IN ARRAY v_ids LOOP
+$v1b$    RAISE EXCEPTION 'Mã lần bấm dài quá 120 ký tự.' USING ERRCODE = '22023';
+  END IF;
+  -- Đã gửi phiên bản thì phải đủ: mỗi phiếu trong lượt đúng một dòng, hai phiên bản là số nguyên. Bỏ qua dòng hỏng là bỏ mất phép kiểm.
+  -- Web bản cũ không gửi: đầu vào của lõi, và mã băm lần bấm, y như trước.
+  IF input ? 'expectedVersions' THEN
+    SELECT array_agg(d.ma ORDER BY d.ma COLLATE "C"), jsonb_object_agg(d.ma, d.hai_so) FILTER (WHERE d.ma IS NOT NULL) INTO v_ma, v_ban
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(input->'expectedVersions') = 'array' THEN input->'expectedVersions' ELSE '[]'::jsonb END) e(value)
+      CROSS JOIN LATERAL (SELECT
+        CASE WHEN jsonb_typeof(e.value->'expectedApprovalVersion') = 'number' AND e.value->>'expectedApprovalVersion' ~ '^[0-9]{1,18}$'
+              AND jsonb_typeof(e.value->'expectedPostingVersion') = 'number' AND e.value->>'expectedPostingVersion' ~ '^[0-9]{1,18}$'
+             THEN lower(e.value->>'voucherId') END AS ma,
+        jsonb_build_object('expectedApprovalVersion', e.value->'expectedApprovalVersion', 'expectedPostingVersion', e.value->'expectedPostingVersion') AS hai_so) d;
+    IF v_ma IS DISTINCT FROM v_ids::text[] THEN
+      RAISE EXCEPTION 'Danh sách phiếu gửi lên chưa hợp lệ. Tải lại trang rồi chi lại.' USING ERRCODE = '22023';
+    END IF;
+  END IF;
 $v1b$],
 ARRAY[$v2a$      (input - ARRAY['voucherIds', 'expectedTotal', 'expectedApprovalVersion', 'expectedPostingVersion'])
 $v2a$,
