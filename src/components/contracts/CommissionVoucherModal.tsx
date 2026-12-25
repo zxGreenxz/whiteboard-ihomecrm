@@ -48,7 +48,7 @@ import { QlManagerSelectForBuilding } from "@/components/income-expenses/QlManag
 import { useCommissionManagerOptions, useOrganizationOfBuilding, type CommissionManagerOption } from '@/hooks/useCommissionManager';
 import { CommissionPayRouteField } from '@/components/income-expenses/CommissionPayRouteField';
 import { MoPhieu } from '@/components/thu-chi/MoPhieu';
-import { chuTrangThai, suyTrangThai } from '@/lib/thuChi/hopDong';
+import { chuTrangThai, nhanTrangThai } from '@/lib/thuChi/hopDong';
 import { COMMISSION_PAY_ROUTE_REQUIRED, payrollStaffByName } from '@/lib/commissionPayRoute';
 
 interface CommissionVoucherModalProps {
@@ -85,7 +85,7 @@ function ExistingVoucherBanner({
   return (
     <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
       Đã có phiếu {label} cho HĐ này: <MoPhieu voucherId={voucher.id} className="font-bold underline">{voucher.code ?? "Mở phiếu"}</MoPhieu> —{" "}
-      <b>{formatVND(Number(voucher.total_amount) || 0)}</b> ({chuTrangThai(suyTrangThai(voucher))}).
+      <b>{formatVND(Number(voucher.total_amount) || 0)}</b> ({nhanTrangThai(voucher)}).
     </div>
   );
 }

@@ -1059,7 +1059,8 @@ BEGIN
       v_ly_do := format('Chỉ người giao hoặc người nhận huỷ được phiên bàn giao %s.', v_phien.code);
       v_ma := '42501';
     ELSIF v_phien.cancel_requested_by IS NOT NULL THEN
-      v_ly_do := format('Phiên bàn giao %s đang chờ người kia xác nhận huỷ.', v_phien.code);
+      v_ly_do := format(CASE WHEN v_phien.cancel_requested_by = v_nguoi THEN 'Phiên bàn giao %s đang chờ người kia xác nhận huỷ.'
+        ELSE 'Người kia đã xin huỷ phiên bàn giao %s. Mở trang Bàn giao tiền để xác nhận hoặc từ chối.' END, v_phien.code);
     ELSE
       v_ef := ARRAY[format('Gửi yêu cầu huỷ phiên bàn giao %s. Người kia xác nhận thì cả phiên mới huỷ và tiền mới về sổ cũ.', v_phien.code)];
     END IF;
@@ -1967,7 +1968,7 @@ $v1b$  -- 25/12/2026: phiếu chưa chi không nằm ở sổ nào nên danh sá
   IF voucher.id IS NULL THEN RAISE EXCEPTION 'company_wallet_permission: voucher' USING ERRCODE='42501'; END IF;$v1b$]
     ]),
     -- Đóng điện nước: cùng luật sinh. Vượt trần chỉ ghi lên phiếu, không giữ phiếu lại.
-    ('public.pay_utility_bill(uuid,text,numeric,text,date,text,text,uuid,jsonb,uuid)', '3fd64608caa3be294693951acd03aca5', 'c7a00d47b49617ea9802c58a3e5e5385', ARRAY[
+    ('public.pay_utility_bill(uuid,text,numeric,text,date,text,text,uuid,jsonb,uuid)', '3fd64608caa3be294693951acd03aca5', '808d8e1bdb5656049f4bd7feaf0a462a', ARRAY[
 ARRAY[$v0a$  v_ceiling_verdict text;
 BEGIN$v0a$,
 $v0b$  v_ceiling_verdict text;
@@ -1996,9 +1997,13 @@ ARRAY[$v7a$  SELECT code, total_amount INTO v_code, v_total FROM income_expenses
 $v7b$  IF v_mot_duong THEN PERFORM app_private.thu_chi_chi_ngay_v1(v_voucher, p_account_id); END IF;
 
   SELECT code, total_amount, account_id INTO v_code, v_total, v_acc FROM income_expenses WHERE id = v_voucher;$v7b$],
-ARRAY[$v8a$    'ceilingVerdict', v_ceiling_verdict,$v8a$,
-$v8b$    'ceilingVerdict', v_ceiling_verdict,
-    'posting_id', (SELECT ie.active_posting_id_v2 FROM income_expenses ie WHERE ie.id = v_voucher),$v8b$]
+ARRAY[$v8a$'Đóng ' || lower(v_type_nm) || ' (NCC) — kỳ '$v8a$,
+$v8b$v_type_nm || ' (NCC) — kỳ '$v8b$],
+ARRAY[$v9a$'Đóng ' || lower(v_type_nm) || ' kỳ '$v9a$,
+$v9b$v_type_nm || ' kỳ '$v9b$],
+ARRAY[$v10a$    'ceilingVerdict', v_ceiling_verdict,$v10a$,
+$v10b$    'ceilingVerdict', v_ceiling_verdict,
+    'posting_id', (SELECT ie.active_posting_id_v2 FROM income_expenses ie WHERE ie.id = v_voucher),$v10b$]
     ]),
     -- Đóng phí theo kỳ: cùng luật sinh; sổ là sổ người bấm chọn, không chọn thì sổ mặc định của ô phí.
     ('public.pay_period_fee(uuid,text,numeric,text,text,date,text,text,uuid,jsonb,boolean)', '6f04d52d042f929452339f8ec4f55d78', '3d27098dee143c5b33a2785bf4265910', ARRAY[
