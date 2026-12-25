@@ -77,7 +77,7 @@ export default function SalaryIncomePay(props: Props) {
           const a = x.id === m.id;
           const unspent = pendingOf(x.id);
           const inReq = unspent.reduce((s, q) => s + q.amount, 0);
-          const left = Math.max(0, salaryRemainOf(x) - unspent.reduce((s, q) => s + (q.inPaid ? 0 : q.amount), 0));
+          const left = Math.max(0, salaryRemainOf(x) - inReq);
           return (
             <button key={x.id} onClick={() => onSelect(x.id)}
               style={{ display: "flex", alignItems: "center", gap: 11, width: "100%", textAlign: "left", border: 0, borderBottom: "1px solid hsl(var(--border) / .6)", background: a ? "hsl(var(--primary) / .08)" : "hsl(var(--card))", padding: "12px 16px", boxShadow: a ? "inset 3px 0 0 hsl(var(--primary))" : "none", cursor: "pointer" }}>

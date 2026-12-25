@@ -9,7 +9,7 @@ import ManagerSalaryPage from "../ManagerSalaryPage";
 const h = vi.hoisted(() => {
   const ok = (data: unknown) => ({ data, status: "success", fetchStatus: "idle", isLoading: false, isPending: false, isFetching: false,
     isSuccess: true, isError: false, error: null as unknown, refetch: () => undefined });
-  return { ok, phone: false, salary: ok(null), rules: ok(null) };
+  return { ok, phone: false, salary: ok(null), rules: ok(null), soQuy: ok([]) };
 });
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 vi.mock("@/hooks/use-mobile", () => ({ usePhoneViewport: () => h.phone }));
@@ -24,7 +24,7 @@ vi.mock("@/hooks/useManagerSalary", () => {
   };
 });
 vi.mock("@/hooks/useSalaryPayment", () => ({ useSalaryPayment: () => ({ payOne: vi.fn(), payMany: vi.fn(), paying: false }) }));
-vi.mock("@/hooks/thu-chi/useSoMinhGiu", () => ({ useSoMinhGiu: () => ({ so: [{ id: "so", name: "Sổ A" }], truyVan: [h.ok([]), h.ok([])] }) }));
+vi.mock("@/hooks/thu-chi/useSoMinhGiu", () => ({ useSoMinhGiu: () => ({ so: [{ id: "so", name: "Sổ A" }], truyVan: [h.soQuy, h.ok([])] }) }));
 vi.mock("@/hooks/useMyDay", () => ({ usePendingLeaveRequests: () => h.ok([]) }));
 vi.mock("@/hooks/useSalaryFund", () => ({ useSalaryFeeFund: () => ({ ...h.ok([]), rows: [], total: 0, unpublished: 0 }), useSalaryPendingPayouts: () => h.ok([]) }));
 vi.mock("@/hooks/useSalaryExtras", () => ({ useSalaryCanEditAmounts: () => h.ok(false) }));
@@ -48,12 +48,14 @@ const trang = () => <MemoryRouter><ManagerSalaryPage /></MemoryRouter>;
 const oSo = () => screen.getByLabelText("Chi từ sổ") as HTMLInputElement;
 const nutChi = () => screen.getByRole("button", { name: "Chi" }) as HTMLButtonElement;
 
-beforeEach(() => { h.phone = false; h.salary = h.ok(bangLuong); h.rules = h.ok({ rules: {} }); });
+beforeEach(() => { h.phone = false; h.salary = h.ok(bangLuong); h.rules = h.ok({ rules: {} }); h.soQuy = h.ok([]); });
 afterEach(cleanup);
 
 it.each([
   ["máy tính", "bảng lương", false, () => { h.salary = loi(bangLuong, { message: "canceling statement due to statement timeout", code: "57014" }); }],
   ["máy tính", "quy tắc thưởng (lỗi không rõ loại)", false, () => { h.rules = loi({ rules: {} }, new Error("Chưa tải đủ dữ liệu")); }],
+  ["máy tính", "danh sách sổ quỹ (lỗi khác mạng)", false, () => { h.soQuy = loi([], { message: "canceling statement due to statement timeout", code: "57014" }); }],
+  ["điện thoại", "danh sách sổ quỹ (lỗi khác mạng)", true, () => { h.soQuy = loi([], { message: "canceling statement due to statement timeout", code: "57014" }); }],
   ["điện thoại", "bảng lương", true, () => { h.salary = loi(bangLuong, new TypeError("Failed to fetch")); }],
 ] as const)("%s: tải lại %s hỏng thì giữ sổ đã chọn, khoá nút Chi và báo số cũ", (_may, _nguon, phone, hong) => {
   h.phone = phone;
@@ -65,7 +67,7 @@ it.each([
   expect(oSo().value).toBe("Sổ A");
   expect(nutChi().disabled).toBe(true);
   expect(screen.getByRole("button", { name: "Tải lại" })).toBeTruthy();
-  h.salary = h.ok(bangLuong); h.rules = h.ok({ rules: {} });
+  h.salary = h.ok(bangLuong); h.rules = h.ok({ rules: {} }); h.soQuy = h.ok([]);
   rerender(trang());
   expect(oSo().value).toBe("Sổ A");
   expect(nutChi().disabled).toBe(false);
@@ -78,4 +80,14 @@ it("chưa có số nào hoặc vừa mất quyền thì vẫn chặn cả trang"
   h.salary = loi(bangLuong, { message: "Không có quyền", code: "42501" });
   rerender(trang());
   expect(screen.queryByLabelText("Chi từ sổ")).toBeNull();
+});
+
+it("máy tính: chưa có danh sách sổ nào hoặc vừa mất quyền xem sổ thì không cho trả lương", () => {
+  h.soQuy = loi(undefined, { message: "timeout", code: "57014" });
+  const { rerender } = render(trang());
+  expect(screen.queryByLabelText("Chi từ sổ")).toBeNull();
+  h.soQuy = loi([], { message: "Không có quyền", code: "42501" });
+  rerender(trang());
+  expect(screen.queryByLabelText("Chi từ sổ")).toBeNull();
+  expect(screen.getByRole("button", { name: "Tải lại" })).toBeTruthy();
 });

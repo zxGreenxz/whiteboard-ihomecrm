@@ -1,14 +1,24 @@
 -- =============================================================================
--- THU CHI ĐỢT 2: CHỮ TRẠNG THÁI PHIẾU
+-- THU CHI ĐỢT 2: CHỮ TRẠNG THÁI PHIẾU, THƯỞNG/TRỪ LƯƠNG, SỐ «ĐÃ TRẢ» CỦA KỲ LƯƠNG
 --
 -- VÌ SAO
 --   1. Phiếu chi chỉ còn Chưa chi / Đã chi, phiếu thu Chờ thu / Đã thu, nhưng chuông, ghi chú phiếu hoàn khách
 --      và bản xem trước của trợ lý còn nói «chờ duyệt», «đã duyệt».
+--   2. Bảng lương ghi khoản Thưởng/Trừ thẳng vào bảng, mà quyền ghi chỉ mở cho quản trị và người đứng tên bảng
+--      lương: nick «Chủ công ty» khác bị chặn. Cũng luật đó («user_id là chính mình») lại cho bất kỳ nhân viên nào
+--      của công ty tự ghi khoản thưởng cho mình qua API.
+--   3. salary_monthly.paid cộng trừ theo dấu duyệt, không xem tiền đã ra sổ hay chưa: phiếu ứng, phiếu đã hoàn tác
+--      hoặc đã xoá vẫn có thể được tính; chốt lương thì chép đè số trình duyệt gửi lên.
 --
 -- LÀM GÌ
 --   1. Đổi chữ ở 8 hàm và nhãn 6 thao tác của trợ lý. Không đổi luật nào.
+--   2. Thưởng/Trừ: quản trị và Chủ công ty (cùng luật với app_private.salary_amount_editor_ok_v1). Dòng lương tháng:
+--      Chủ công ty tạo được dòng nháp trống; sửa, khoá vẫn qua hàm máy chủ. Cấu hình lương: người đứng tên phải có
+--      quyền lương của công ty đó.
+--   3. «Đã trả» = tổng phiếu lương ĐÃ CHI (đã duyệt và đã vào sổ, chưa xoá, không phải phiếu ứng) của đúng nhân viên
+--      và kỳ: cộng khi phiếu vào «đã chi», trừ khi phiếu rời «đã chi». Chốt lương không đụng số này.
 --
--- AN TOÀN CHẠY LẠI: vá có ghim md5 trước và sau, thân lạ thì dừng.
+-- AN TOÀN CHẠY LẠI: vá có ghim md5 trước và sau, thân lạ thì dừng; ALTER POLICY và CREATE OR REPLACE.
 -- KHÔNG sửa dòng dữ liệu tiền nào.
 -- =============================================================================
 
@@ -121,5 +131,130 @@ UPDATE app_private.copilot_action_registry r
     ('salary.chi_luong',            'Lập phiếu chi lương (Chưa chi)')
   ) AS n(ma, nhan)
  WHERE r.action_id = n.ma AND r.label_vi IS DISTINCT FROM n.nhan;
+
+-- ---------------------------------------------------------------------------
+-- 2. THƯỞNG / TRỪ LƯƠNG: AI ĐƯỢC GHI
+-- ---------------------------------------------------------------------------
+-- Luật cũ cho ghi khi user_id là chính mình: nhân viên thường tự thêm được khoản thưởng cho dòng lương của mình, còn
+-- Chủ công ty không đứng tên bảng lương thì bị chặn. Luật mới xét vai ở đúng công ty của dòng.
+ALTER POLICY sa_owner_all ON public.salary_adjustments
+  USING ((SELECT public.is_super_admin()) OR organization_id IN (SELECT app_private.my_company_owner_org_ids_v1()))
+  WITH CHECK ((SELECT public.is_super_admin()) OR organization_id IN (SELECT app_private.my_company_owner_org_ids_v1()));
+
+ALTER POLICY sm_owner_all ON public.salary_monthly
+  USING ((SELECT public.is_super_admin()) OR (auth.uid() = user_id AND organization_id IN (SELECT app_private.my_company_owner_org_ids_v1())))
+  WITH CHECK ((SELECT public.is_super_admin()) OR (auth.uid() = user_id AND organization_id IN (SELECT app_private.my_company_owner_org_ids_v1())));
+
+-- Khoản thưởng đầu tiên của tháng cần một dòng lương nháp để treo vào. Chỉ tạo được dòng trống: số lương, khoá tháng và
+-- «đã trả» vẫn do hàm máy chủ ghi.
+DROP POLICY IF EXISTS salary_monthly_company_owner_insert_draft ON public.salary_monthly;
+CREATE POLICY salary_monthly_company_owner_insert_draft ON public.salary_monthly FOR INSERT TO authenticated
+  WITH CHECK (organization_id IN (SELECT app_private.my_company_owner_org_ids_v1())
+              AND status = 'DRAFT' AND gross_total = 0 AND take_home = 0 AND paid = 0 AND payout_voucher_id IS NULL);
+
+ALTER POLICY msc_owner_all ON public.manager_salary_config
+  USING ((SELECT public.is_super_admin()) OR (auth.uid() = user_id AND public.salary_is_admin_v1(organization_id)))
+  WITH CHECK ((SELECT public.is_super_admin()) OR (auth.uid() = user_id AND public.salary_is_admin_v1(organization_id)));
+
+-- ---------------------------------------------------------------------------
+-- 3. «ĐÃ TRẢ» CỦA KỲ LƯƠNG = TỔNG PHIẾU LƯƠNG ĐÃ CHI
+-- ---------------------------------------------------------------------------
+DO $ghim$
+DECLARE v_md5 text;
+BEGIN
+  SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_catalog.pg_proc p
+   WHERE p.oid = pg_catalog.to_regprocedure('app_private.accrue_salary_paid_on_approve()');
+  IF v_md5 IS NULL OR v_md5 NOT IN ('0bba9b5ecad60380d4f9aca4aec5c9bc', '15ecf5862e01be2ef1f80309122284ac') THEN
+    RAISE EXCEPTION 'Thân accrue_salary_paid_on_approve không phải bản đã rà (đang có %), không đè', v_md5 USING ERRCODE = '55000';
+  END IF;
+END
+$ghim$;
+
+-- Trigger a70_salary_paid_accrual giữ nguyên. Bản cũ cộng khi duyệt và trừ khi bỏ duyệt; bản này cộng khi phiếu trả lương VÀO
+-- «đã chi», trừ khi RA khỏi «đã chi». Không tính lại từ đầu: phiếu lương cũ không còn dấu kỳ chắc chắn, tính lại là mất số cũ.
+CREATE OR REPLACE FUNCTION app_private.accrue_salary_paid_on_approve()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'app_private'
+AS $function$
+DECLARE
+  -- Phiếu ứng, thu hộ, hoa hồng mang salary_role riêng, không phải phiếu trả lương.
+  v_truoc boolean := COALESCE(OLD.approval_status = 'APPROVED' AND OLD.posting_status = 'POSTED', false)
+                     AND OLD.deleted_at IS NULL AND OLD.salary_role IS NULL;
+  v_nay   boolean := COALESCE(NEW.approval_status = 'APPROVED' AND NEW.posting_status = 'POSTED', false)
+                     AND NEW.deleted_at IS NULL AND NEW.salary_role IS NULL;
+  v_tien  numeric;
+BEGIN
+  IF NEW.salary_staff_id IS NULL OR v_truoc = v_nay THEN RETURN NEW; END IF;
+  -- Phiếu trừ tiền phòng có hai dòng: chỉ dòng «Tiền thực nhận» là tiền trả nhân viên. Phiếu cũ không có dòng đó thì lấy cả phiếu.
+  SELECT COALESCE((SELECT sum(it.amount) FROM public.income_expense_items it
+                    WHERE it.income_expense_id = NEW.id AND it.description LIKE 'Tiền thực nhận%'), NEW.total_amount, 0)
+    INTO v_tien;
+  UPDATE public.salary_monthly sm
+     SET paid = greatest(COALESCE(sm.paid, 0) + CASE WHEN v_nay THEN v_tien ELSE -v_tien END, 0),
+         payout_voucher_id = CASE WHEN v_nay THEN COALESCE(sm.payout_voucher_id, NEW.id) ELSE sm.payout_voucher_id END
+   WHERE sm.id = app_private.thu_chi_ky_luong_v1(NEW.id);
+  RETURN NEW;
+END
+$function$;
+
+-- Vá thân hàm đang chạy: ghim md5 trước và sau. Thân đã là bản mới thì bỏ qua, thân lạ thì DỪNG, không đè.
+DO $va_than_ham$
+DECLARE
+  r record; v_oid oid; v_md5 text; v_def text; i int;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    -- Chốt lương không chép số «đã trả» của trình duyệt: số đó do trigger tính, trình duyệt có thể đang giữ số cũ.
+    ('public.lock_salary_month_v1(date,jsonb,text)', 'f9294014117c693b7c4075b6db617d8b', '0bec847a9e09096347e71da183aa6624', ARRAY[
+ARRAY[$v0a$      coalesce((v_mgr->>'paid')::numeric, 0),
+$v0a$,
+$v0b$      0,  -- đã trả: tính từ phiếu lương đã chi, không nhận số trình duyệt gửi
+$v0b$],
+ARRAY[$v1a$      paid              = excluded.paid,   -- TODO-REVIEW R7
+$v1a$,
+$v1b$$v1b$]
+    ])
+  ) AS t(ham, md5_cu, md5_moi, cap) LOOP
+    v_oid := pg_catalog.to_regprocedure(r.ham);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'Thiếu hàm %', r.ham USING ERRCODE = '55000'; END IF;
+    SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_catalog.pg_proc p WHERE p.oid = v_oid;
+    CONTINUE WHEN v_md5 = r.md5_moi;
+    IF v_md5 <> r.md5_cu THEN
+      RAISE EXCEPTION 'Thân % không phải bản đã rà (đang có %, chờ %) — lấy lại định nghĩa rồi rà lại, không đè', r.ham, v_md5, r.md5_cu USING ERRCODE = '55000';
+    END IF;
+    v_def := replace(pg_catalog.pg_get_functiondef(v_oid), chr(13), '');
+    FOR i IN 1 .. array_length(r.cap, 1) LOOP
+      IF (length(v_def) - length(replace(v_def, r.cap[i][1], ''))) / length(r.cap[i][1]) <> 1 THEN
+        RAISE EXCEPTION 'Đoạn neo % của % không xuất hiện đúng một lần', i, r.ham USING ERRCODE = '55000';
+      END IF;
+      v_def := replace(v_def, r.cap[i][1], r.cap[i][2]);
+    END LOOP;
+    EXECUTE v_def;
+    SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_catalog.pg_proc p WHERE p.oid = v_oid;
+    IF v_md5 IS DISTINCT FROM r.md5_moi THEN
+      RAISE EXCEPTION 'Sau khi vá, thân % không đúng bản mới (%)', r.ham, v_md5 USING ERRCODE = '55000';
+    END IF;
+  END LOOP;
+END
+$va_than_ham$;
+
+-- ---------------------------------------------------------------------------
+-- TỰ KIỂM
+-- ---------------------------------------------------------------------------
+DO $tu_kiem$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_policies p
+              WHERE p.schemaname = 'public' AND p.policyname IN ('sa_owner_all', 'sm_owner_all')
+                AND (p.with_check IS NULL OR p.with_check !~ 'my_company_owner_org_ids_v1')) THEN
+    RAISE EXCEPTION 'Luật ghi lương chưa xét vai Chủ công ty' USING ERRCODE = '55000';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
+                  WHERE t.tgrelid = 'public.income_expenses'::regclass AND t.tgname = 'a70_salary_paid_accrual' AND t.tgenabled <> 'D'
+                    AND t.tgfoid = 'app_private.accrue_salary_paid_on_approve()'::regprocedure) THEN
+    RAISE EXCEPTION 'Thiếu trigger tính số đã trả của kỳ lương' USING ERRCODE = '55000';
+  END IF;
+END
+$tu_kiem$;
 
 COMMIT;
