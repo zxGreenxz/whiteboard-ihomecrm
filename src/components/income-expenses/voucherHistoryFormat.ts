@@ -27,7 +27,7 @@ const COLUMN_LABELS: Record<string, string> = {
   attachments: "Đính kèm",
   approval_status: "Trạng thái phiếu",
   approved_at: "Mốc ghi nhận",
-  approved_by: "Người duyệt",
+  approved_by: "Người ghi nhận",
   posting_status: "Trạng thái ghi sổ",
   posting_mode: "Cách ghi sổ",
   review_state: "Trạng thái xem xét",
@@ -39,10 +39,10 @@ const COLUMN_LABELS: Record<string, string> = {
   repeat_cycle: "Chu kỳ lặp",
   repeat_remaining: "Số kỳ còn lại",
   repeat_next_date: "Kỳ kế tiếp",
-  // Đợt 1 sửa phiếu (25/09/2026): các cột phiếu Chờ duyệt đổi được khi sửa.
+  // Đợt 1 sửa phiếu (25/09/2026): các cột phiếu Chưa chi, Chờ thu đổi được khi sửa.
   repeat_count: "Số lần lặp",
   repeat_infinity: "Lặp vô hạn",
-  repeat_auto_approve: "Tự duyệt phiếu con",
+  repeat_auto_approve: "Tự ghi nhận phiếu con",
   counts_in_business_result: "Tính vào lợi nhuận",
   verified_by_name: "Người kiểm",
   business_result_accounting: "Tính vào KQKD",

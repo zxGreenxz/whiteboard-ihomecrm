@@ -505,7 +505,7 @@ const NHAN_LOAI_THONG_BAO: Record<string, string> = {
   DEPOSIT_SHORTFALL: 'Thiếu tiền cọc',
   SALARY_BONUS: 'Lương thưởng',
   ACTION_REQUIRED: 'Cần xử lý',
-  APPROVAL_RESULT: 'Kết quả duyệt',
+  APPROVAL_RESULT: 'Kết quả xử lý',
   CUSTOM: 'Thông báo',
 };
 
@@ -1301,7 +1301,7 @@ export function buildRegistryDefinitions(): DomainTool[] {
         chu_de: z
           .string()
           .optional()
-          .describe('Việc cần làm, vd "tạo hợp đồng", "duyệt phiếu chi". Bỏ trống = liệt kê toàn bộ.'),
+          .describe('Việc cần làm, vd "tạo hợp đồng", "chi phiếu". Bỏ trống = liệt kê toàn bộ.'),
       }),
       rolloutExempt: true,
       rolloutExemptionReason: 'system map is a read-only capability directory filtered by permissions',

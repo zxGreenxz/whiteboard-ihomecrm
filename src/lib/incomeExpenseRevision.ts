@@ -485,8 +485,8 @@ export function voucherEditAction(
 const AUDIT_ACTIONS: Record<string, { label: string; tone: "red" | "green" | "amber" | "blue" | "violet" | "zinc" }> = {
   CANCELLED: { label: "Huỷ phiếu", tone: "red" },
   RESTORED: { label: "Khôi phục", tone: "green" },
-  APPROVED: { label: "Duyệt", tone: "green" },
-  UNAPPROVED: { label: "Huỷ duyệt", tone: "amber" },
+  APPROVED: { label: "Ghi nhận", tone: "green" },
+  UNAPPROVED: { label: "Hoàn tác", tone: "amber" },
   REVISED: { label: "Sửa phiếu", tone: "amber" },
   COLLECTION_METHOD_CHANGED: { label: "Đổi hình thức thu", tone: "violet" },
   CASHBOOK_MOVED: { label: "Đổi sổ quỹ", tone: "blue" },
@@ -532,11 +532,6 @@ export function isStaleVersionError(error: unknown): boolean {
 export function revisionErrorMessage(error: unknown): string {
   if (isStaleVersionError(error)) return "Phiếu vừa được người khác sửa — tải lại để xem thay đổi.";
   return voucherFailureMessage(error, "lưu thay đổi phiếu");
-}
-
-export function approvalErrorMessage(error: unknown): string {
-  if (isStaleVersionError(error)) return "Phiếu vừa được sửa — tải lại để xem thay đổi trước khi duyệt.";
-  return voucherFailureMessage(error, "duyệt phiếu");
 }
 
 /** Khoá gọi lại an toàn cho một lần bấm Lưu (8–200 ký tự ASCII). */

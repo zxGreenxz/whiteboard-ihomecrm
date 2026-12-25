@@ -172,7 +172,7 @@ export default function ProfitAlertsMobile(props: ProfitAlertsMobileProps) {
               <div className="border-b px-4 pb-2 pt-3">
                 <div className="text-sm font-semibold">Phát sinh sau chốt — chưa cộng vào tháng đã chốt ({postLock.count} khoản)</div>
                 <div className="mt-0.5 text-xs text-muted-foreground">
-                  Các khoản dưới đây tạo/duyệt SAU lúc chốt nên không nằm trong số đã chốt và không cộng vào tổng,
+                  Các khoản dưới đây lập hoặc ghi nhận SAU lúc chốt nên không nằm trong số đã chốt và không cộng vào tổng,
                   danh sách thu/chi của tháng. {POST_LOCK_HOW_TO_ADD}.
                 </div>
               </div>

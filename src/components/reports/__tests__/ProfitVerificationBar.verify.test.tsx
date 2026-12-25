@@ -124,7 +124,7 @@ describe("ProfitVerificationBar", () => {
     m.data = { ...baseData, fa: engine(1000, 400), nonKqkdIncome: -5000, nonKqkdExpense: 0 };
     render(<ProfitVerificationBar {...baseProps} />);
     const text = document.body.textContent ?? "";
-    expect(text).toContain("theo ngày phiếu, đã duyệt");
+    expect(text).toContain("theo ngày phiếu, đã ghi nhận");
     expect(text).toMatch(/thu -5\.000 đ/);
     expect(text).toContain("tham khảo");
     expect(text).toContain("Số âm");

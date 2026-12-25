@@ -76,7 +76,7 @@
     },
     {
       "path": "src/copilot/plan/actionCatalog.ts",
-      "sha256": "fdd60ddaf031e724afd9db755f11e21b8f85464b9def8b728f83cf6a89e981e1"
+      "sha256": "b00f27b1aef378d8e41b5891b0ae87911bb29a37431d2149ff853f4df2ad1a27"
     },
     {
       "path": "src/copilot/plan/planClient.ts",
@@ -116,11 +116,11 @@
     },
     {
       "path": "src/copilot/tools/registry.ts",
-      "sha256": "0c74fe2ff3c8691087d595917dc9436f2b676045163ba86c42214762e888361f"
+      "sha256": "bfb2bc95400d7ec1bad56f27383d1b11de92400d0708158106736b797f76860e"
     },
     {
       "path": "src/copilot/tools/writeTools.ts",
-      "sha256": "a25f39a0e63796b9371d9838341294d9e42dc3acd174b1848e027a060848bcd7"
+      "sha256": "3cad8d4b08e54fdd3f24e0bd8460726ea66acbaddfd84a583bb4fc7b22a2c2c9"
     },
     {
       "path": "src/copilot/uiControlAvailability.ts",
@@ -241,7 +241,7 @@
             "path": "src/copilot/tools/registry.ts",
             "line": 1300
           },
-          "expression": "z.object({\n        chu_de: z\n          .string()\n          .optional()\n          .describe('Việc cần làm, vd \"tạo hợp đồng\", \"duyệt phiếu chi\". Bỏ trống = liệt kê toàn bộ.'),\n      })"
+          "expression": "z.object({\n        chu_de: z\n          .string()\n          .optional()\n          .describe('Việc cần làm, vd \"tạo hợp đồng\", \"chi phiếu\". Bỏ trống = liệt kê toàn bộ.'),\n      })"
         },
         "definitions": [],
         "fields": [
@@ -251,7 +251,7 @@
               "path": "src/copilot/tools/registry.ts",
               "line": 1301
             },
-            "expression": "z\n          .string()\n          .optional()\n          .describe('Việc cần làm, vd \"tạo hợp đồng\", \"duyệt phiếu chi\". Bỏ trống = liệt kê toàn bộ.')"
+            "expression": "z\n          .string()\n          .optional()\n          .describe('Việc cần làm, vd \"tạo hợp đồng\", \"chi phiếu\". Bỏ trống = liệt kê toàn bộ.')"
           }
         ],
         "fieldExtraction": "outer_zod_object",
@@ -12464,7 +12464,7 @@
         "line": 785
       },
       "version": 1,
-      "label": "Duyệt phiếu thu/chi",
+      "label": "Duyệt phiếu thu",
       "permission": "income_expenses.approve",
       "risk": "L5",
       "consentRequired": "step_up",
@@ -12496,7 +12496,7 @@
               "path": "src/copilot/plan/actionCatalog.ts",
               "line": 253
             },
-            "expression": "z.object({\n  income_expense_id: z.string().uuid().describe('ID phiếu thu/chi cần duyệt'),\n})"
+            "expression": "z.object({\n  income_expense_id: z.string().uuid().describe('ID phiếu thu cần duyệt'),\n})"
           }
         ],
         "fields": [
@@ -12506,7 +12506,7 @@
               "path": "src/copilot/plan/actionCatalog.ts",
               "line": 254
             },
-            "expression": "z.string().uuid().describe('ID phiếu thu/chi cần duyệt')"
+            "expression": "z.string().uuid().describe('ID phiếu thu cần duyệt')"
           }
         ],
         "fieldExtraction": "outer_zod_object",
@@ -12569,7 +12569,7 @@
         "line": 798
       },
       "version": 1,
-      "label": "Duyệt và vào sổ phiếu thu/chi",
+      "label": "Duyệt và vào sổ phiếu thu",
       "permission": "income_expenses.approve",
       "risk": "L5",
       "consentRequired": "step_up",
@@ -12690,7 +12690,7 @@
         "line": 750
       },
       "version": 1,
-      "label": "Nộp phiếu thu/chi vào hộp chờ duyệt",
+      "label": "Nộp phiếu thu vào hộp chờ duyệt",
       "permission": "income_expenses.create",
       "risk": "L5",
       "consentRequired": "click",
@@ -12722,7 +12722,7 @@
               "path": "src/copilot/plan/actionCatalog.ts",
               "line": 572
             },
-            "expression": "z.union([\n  z.object({\n    $ref_step: z\n      .number()\n      .int()\n      .min(1)\n      .max(8)\n      .describe('Số thứ tự bước TRƯỚC trong cùng kế hoạch đã tạo ra phiếu cần nộp'),\n  }),\n  z.object({\n    voucher_id: z\n      .string()\n      .uuid()\n      .describe('ID phiếu thu/chi nháp có sẵn (của chính bạn, chưa duyệt, chưa hạch toán)'),\n  }),\n])"
+            "expression": "z.union([\n  z.object({\n    $ref_step: z\n      .number()\n      .int()\n      .min(1)\n      .max(8)\n      .describe('Số thứ tự bước TRƯỚC trong cùng kế hoạch đã tạo ra phiếu cần nộp'),\n  }),\n  z.object({\n    voucher_id: z\n      .string()\n      .uuid()\n      .describe('ID phiếu thu có sẵn (của chính bạn, đang Chờ thu)'),\n  }),\n])"
           }
         ],
         "fields": [],
@@ -12784,7 +12784,7 @@
         "line": 811
       },
       "version": 1,
-      "label": "Vào sổ phiếu thu/chi đã duyệt",
+      "label": "Vào sổ phiếu thu đã duyệt",
       "permission": "income_expenses.approve",
       "risk": "L5",
       "consentRequired": "step_up",
@@ -14075,7 +14075,7 @@
         "line": 723
       },
       "version": 1,
-      "label": "Tạo phiếu giữ chỗ chờ duyệt",
+      "label": "Tạo phiếu giữ chỗ chờ thu",
       "permission": "deposits.create",
       "risk": "L4",
       "consentRequired": "click",
@@ -14698,7 +14698,7 @@
         "line": 1107
       },
       "version": 1,
-      "label": "Nộp hồ sơ chi lương chờ duyệt",
+      "label": "Lập phiếu chi lương (Chưa chi)",
       "permission": "salary.distribute",
       "risk": "L5",
       "consentRequired": "step_up",

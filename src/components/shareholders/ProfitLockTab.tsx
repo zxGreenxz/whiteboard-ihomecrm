@@ -1576,7 +1576,7 @@ export default function ProfitLockTab({ organizations }: ProfitLockTabProps) {
                             <p
                               className="mt-1 max-w-[220px] text-[11px] font-normal leading-snug text-amber-700"
                               data-testid="post-lock-label"
-                              title={`${label} — tạo/duyệt sau lúc chốt nên không nằm trong số đã chốt. ${POST_LOCK_HOW_TO_ADD}.`}
+                              title={`${label} — lập hoặc ghi nhận sau lúc chốt nên không nằm trong số đã chốt. ${POST_LOCK_HOW_TO_ADD}.`}
                             >
                               {label}
                             </p>

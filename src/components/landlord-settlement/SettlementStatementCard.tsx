@@ -216,12 +216,12 @@ export function SettlementStatementCard({ month, mode, onRequestDepositHolder, h
     <div className="flex flex-col gap-3" data-testid="settlement-statement">
       {st.reversed_voucher_count > 0 && mode === 'admin' && (
         <Alert>
-          {st.reversed_voucher_count} phiếu đã duyệt nhưng bút toán sổ quỹ đã bị đảo — tiền không còn ở sổ nào. Phiếu vẫn được tính như Báo cáo Lợi Nhuận; xử lý phiếu (đăng lại hoặc huỷ) trước khi chốt.
+          {st.reversed_voucher_count} phiếu đã hoàn tác: tiền không còn ở sổ nào. Phiếu vẫn được tính như Báo cáo Lợi Nhuận; chi (thu) lại hoặc huỷ trước khi chốt.
         </Alert>
       )}
       {st.unposted_voucher_count > 0 && mode === 'admin' && (
         <Alert>
-          {st.unposted_voucher_count} phiếu đã duyệt nhưng chưa ghi sổ quỹ — tiền chưa thực vào/ra. Ghi sổ hoặc huỷ trước khi chốt.
+          {st.unposted_voucher_count} phiếu chưa chi hoặc chờ thu: tiền chưa thực vào/ra sổ quỹ. Chi, thu hoặc huỷ trước khi chốt.
         </Alert>
       )}
       {(st.reversed_voucher_count > 0 || st.unposted_voucher_count > 0) && mode === 'public' && (
