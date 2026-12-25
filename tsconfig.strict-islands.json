@@ -1678,6 +1678,7 @@
     "src/pages/admin/UsersPage.tsx",
     "src/pages/assets/AssetsPage.tsx",
     "src/pages/auth/AcceptInvitation.tsx",
+    "src/pages/auth/BackToLoginLink.tsx",
     "src/pages/auth/ForgotPassword.tsx",
     "src/pages/auth/Login.tsx",
     "src/pages/auth/ResetPassword.tsx",

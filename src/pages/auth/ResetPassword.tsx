@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Building2, ArrowLeft, Eye, EyeOff, CheckCircle, AlertCircle, Lock } from 'lucide-react';
+import { Building2, Eye, EyeOff, CheckCircle, AlertCircle, Lock } from 'lucide-react';
+import { BackToLoginLink } from './BackToLoginLink';
 
 const ResetPassword = () => {
   const navigate = useNavigate();
@@ -175,17 +176,10 @@ const ResetPassword = () => {
             </div>
           </CardContent>
           <CardFooter className="flex flex-col space-y-2">
-            <Link to="/forgot-password" className="w-full">
-              <Button className="w-full">
-                Yêu cầu link mới
-              </Button>
-            </Link>
-            <Link to="/login" className="w-full">
-              <Button variant="ghost" className="w-full">
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                Quay lại đăng nhập
-              </Button>
-            </Link>
+            <Button asChild className="w-full">
+              <Link to="/forgot-password">Yêu cầu link mới</Link>
+            </Button>
+            <BackToLoginLink />
           </CardFooter>
         </Card>
       </div>
@@ -373,12 +367,7 @@ const ResetPassword = () => {
               {resetPasswordMutation.isPending ? 'Đang cập nhật...' : 'Đặt mật khẩu mới'}
             </Button>
 
-            <Link to="/login" className="w-full">
-              <Button variant="ghost" className="w-full">
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                Quay lại đăng nhập
-              </Button>
-            </Link>
+            <BackToLoginLink />
           </CardFooter>
         </form>
       </Card>
