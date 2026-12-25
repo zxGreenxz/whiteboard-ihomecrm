@@ -365,11 +365,13 @@ export function useContractHistory(contractId: string) {
         if (rooms.error) throw rooms.error;
         if (tenants.error) throw tenants.error;
         const tenPhong = new Map<string, string>();
+        const tenNgan = new Map<string, string>();
         for (const r of financialReadRows<{id:string;name:string;building:{name:string}|null}>(rooms.data) as Array<{
           id: string;
           name: string;
           building?: { name?: string | null } | null;
         }>) {
+          tenNgan.set(r.id, r.name);
           tenPhong.set(r.id, r.building?.name ? `${r.name} — ${r.building.name}` : r.name);
         }
         const tenKhach = new Map<string, string>();
@@ -380,6 +382,7 @@ export function useContractHistory(contractId: string) {
         for (const t of transfers) {
           const row = t as Record<string, unknown>;
           if (t.old_room_id) row.old_room_label = tenPhong.get(t.old_room_id) ?? null;
+          if (t.old_room_id) row.old_room_name = tenNgan.get(t.old_room_id) ?? null;
           if (t.new_room_id) row.new_room_label = tenPhong.get(t.new_room_id) ?? null;
           if (t.old_tenant_id) row.old_tenant_name = tenKhach.get(t.old_tenant_id) ?? null;
           if (t.new_tenant_id) row.new_tenant_name = tenKhach.get(t.new_tenant_id) ?? null;

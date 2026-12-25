@@ -68,7 +68,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { TerminationExtraCharges } from "./TerminationExtraCharges";
+import { TerminationExtraCharges, type SuggestedChargeRow } from "./TerminationExtraCharges";
 import { TerminationRefundItems } from "./TerminationRefundItems";
 import type { ExtraChargeItem, RefundItem } from "@/lib/contractValidation";
 import {
@@ -83,6 +83,13 @@ import {
 import { exitSupportSettlementNote } from '@/lib/contractExitSupport';
 import { ExitEarlyTermsPanel } from './ExitEarlyTermsPanel';
 import { ExitCommissionForm } from './ExitCommissionForm';
+import { useContractAssetHandovers } from '@/hooks/useAssetHandovers';
+import { suggestedCharges } from '@/lib/assetHandover';
+import { ExitHandoverStatus } from './assets/ExitHandoverStatus';
+import { HandoverSaveStep } from './assets/HandoverSaveStep';
+import { ReturnAssetsBlock } from './assets/ReturnAssetsBlock';
+import { exitCheckOut, useReturnLines } from './assets/useHandoverLines';
+import { handoverSteps, useHandoverSave } from './assets/useHandoverSave';
 import { BrokerFeeEditDialog } from './BrokerFeeEditDialog';
 import { useContractExitSettlementDraft, useDiscardContractExitSettlementDraft, useSaveContractExitSettlementDraft } from '@/hooks/useContractExitSettlementDrafts';
 import {
@@ -118,7 +125,8 @@ export function TerminateDialog({
   exitCase,
   resumeDraft = false,
 }: TerminateDialogProps) {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  // Bước 4: đã trả phòng, chỉ còn biên bản tài sản chưa lưu.
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [kind, setKind] = useState<ExitKind | null>(null);
   const [actualDate, setActualDate] = useState('');
   const [changeReason, setChangeReason] = useState('');
@@ -138,6 +146,24 @@ export function TerminateDialog({
   const earlyQuery = useContractExitEarlyTerms(exitCase ? { exitCaseId: exitCase.id } : null, open && !!exitCase);
   const earlyTerms: ContractExitEarlyTerms | null = earlyQuery.data?.[0] ?? null;
   const earlyUnavailable = !!exitCase && step !== 3 && (earlyQuery.isPending || earlyQuery.isError);
+
+  // Kiểm đồ khách trả: thanh lý mới ghi ngay sau khi trả phòng xong; hồ sơ đã có thì đọc biên bản trả phòng của hồ sơ.
+  const returned = useReturnLines(contract.id, contract.room_id, open && !exitCase);
+  const resetReturned = returned.reset;
+  const [returnPhotos, setReturnPhotos] = useState<string[]>([]);
+  const [photosPending, setPhotosPending] = useState(false);
+  const [photosAwaited, setPhotosAwaited] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(true);
+  const returnRef = useRef<HTMLDivElement>(null);
+  const returnProblem = returned.problem ?? (photosAwaited && photosPending ? 'Đợi ảnh tải xong, hoặc bỏ ảnh lỗi, rồi bấm lại.' : null);
+  const handover = useHandoverSave(contract.id);
+  const resetHandover = handover.reset;
+  const handoverLeft = useRef(false);
+  // Danh sách đồ đã hiện ra trước khi rời bước 1. Chưa hiện mà tải xong ở bước 2 thì không được ghi thành «Đủ» sau lưng người bấm.
+  const linesSeen = useRef(false);
+  const contractHandovers = useContractAssetHandovers(contract.id, open && !!exitCase);
+  const checkedLines = exitCase ? exitCheckOut(contractHandovers.data, exitCase)?.lines : returned.lines;
+  const suggestedRows = useMemo(() => suggestedCharges(checkedLines ?? []), [checkedLines]);
 
   // Query unpaid invoices — dùng cho cả move-out (tính công nợ) lẫn forfeit
   // (liệt kê các hoá đơn sẽ bị huỷ khi bỏ cọc).
@@ -196,8 +222,15 @@ export function TerminateDialog({
       setDraftConflict(false);
       setDiscardTarget(null);
       setDiscarded(false);
+      resetReturned();
+      setReturnPhotos([]);
+      setPhotosPending(false);
+      setPhotosAwaited(false);
+      setReturnOpen(true);
+      resetHandover();
+      handoverLeft.current = false;
     }
-  }, [open, contract.id, exitCase?.id]);
+  }, [open, contract.id, exitCase?.id, resetReturned, resetHandover]);
 
   // Mở bản nháp: chờ lần đọc mới xong (và liên kết nhượng đã rõ — bước 2 gắn lại theo liên kết sẽ mất số vừa điền) rồi
   // điền lại loại thanh lý, lý do đổi loại và các mục tiền; đổi loại mà thiếu lý do thì dừng ở bước 1 để nhập lý do.
@@ -238,12 +271,14 @@ export function TerminateDialog({
   const keepsDraft = !!initialDraft.kind && !!kind && (initialDraft.kind === 'FORFEIT') === (kind === 'FORFEIT');
   const stepDraft = keepsDraft ? initialDraft.sections : EMPTY_DRAFT;
   const continueToSettlement = () => {
+    if (!returnAssetsReady()) return;
+    linesSeen.current = returned.lines !== null;
     if (!keepsDraft) working.current = EMPTY_DRAFT;
     setStep(2);
   };
 
   const draftBusy = saveDraft.isPending || discardDraft.isPending;
-  const isPending = confirmReturn.isPending || finalizeExit.isPending || draftBusy;
+  const isPending = confirmReturn.isPending || finalizeExit.isPending || draftBusy || handover.phase === 'saving';
   const waitingDraft = !!exitCase && open && resumeDraft && !hydrated;
   const draftVersionUnknown = !!exitCase && (baseVersion === undefined || draftQuery.isError);
   const saveDraftNow = async (overwrite?: { version: number | null }) => {
@@ -284,15 +319,31 @@ export function TerminateDialog({
   };
   const earlyChoice = () => kind === 'EARLY_RETURN' && earlyReason
     ? { earlyTerms: { earlyReason, saleName: earlyReason === 'SALE_ASSISTED' ? saleName.trim() : null } } : {};
+  // Danh sách trống hoặc chưa tải được không chặn trả phòng; chỉ dừng khi có dòng sai hoặc ảnh còn đang tải lên.
+  const returnAssetsReady = () => {
+    if (!returned.problem && !photosPending) return true;
+    setPhotosAwaited(photosPending);
+    setReturnOpen(true);
+    returnRef.current?.scrollIntoView?.({ block: 'start' });
+    return false;
+  };
+  // Trả phòng đã xong: lưu biên bản hỏng thì ở lại bước 4 để lưu lại, không báo trả phòng hỏng.
+  const recordReturnedAssets = async (): Promise<boolean> => {
+    const steps = !contract.room_id ? [] : handoverSteps([{ type: 'CHECK_OUT', roomId: contract.room_id, title: 'Đồ khách trả', date: actualDate, lines: returned.lines, photos: returnPhotos }]);
+    if (!steps.length) return true;
+    setStep(4);
+    return handover.save(steps);
+  };
   const deferSettlement = async () => {
     if (!kind || !actualDate || exitCase || !returnNote.trim()) return;
     if (kind === 'EARLY_RETURN' && !earlyReason) return;
+    if (!returnAssetsReady()) return;
     const intent = { contractId: contract.id, expectedContractUpdatedAt: contract.updated_at,
       actualMoveOutOn: actualDate, initialKind: kind, returnNote: returnNote.trim(), settlementMode: 'DEFERRED' as const,
       meterBoundary: MOVE_OUT_BOUNDARY, ...earlyChoice() };
     try {
       await confirmReturn.mutateAsync({ ...intent, idempotencyKey: requestKey(intent) });
-      onOpenChange(false);
+      if (await recordReturnedAssets()) onOpenChange(false);
     } catch { /* The mutation displays the error and preserves this form for retry. */ }
   };
   const settle = async (settlement: ExitSettlementInput) => {
@@ -314,11 +365,13 @@ export function TerminateDialog({
         actualMoveOutOn: actualDate, initialKind: kind, returnNote: returnNote.trim(), settlementMode: 'IMMEDIATE' as const, settlement,
         meterBoundary: MOVE_OUT_BOUNDARY, ...earlyChoice() };
       await confirmReturn.mutateAsync({ ...intent, idempotencyKey: requestKey(intent) });
+      handoverLeft.current = linesSeen.current && !(await recordReturnedAssets());
     }
   };
 
   const afterSettle = () => {
     if (commissionNext.current) { commissionNext.current = false; setStep(3); return; }
+    if (handoverLeft.current) return;
     onOpenChange(false);
   };
 
@@ -379,7 +432,7 @@ export function TerminateDialog({
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {step === 3 ? "Phiếu hoa hồng môi giới"
+            {step === 4 ? "Biên bản trả phòng" : step === 3 ? "Phiếu hoa hồng môi giới"
               : step === 1
               ? (exitCase ? "Quyết toán hồ sơ đã trả phòng" : "Thanh lý hợp đồng")
               : kind === "FORFEIT"
@@ -428,6 +481,11 @@ export function TerminateDialog({
             {showEarlyPanel && exitCase && !needsKindRecord && <ExitEarlyTermsPanel exitCaseId={exitCase.id} terms={earlyTerms}
               loading={earlyQuery.isPending} error={earlyQuery.isError} onRetry={() => void earlyQuery.refetch()}
               disabled={isPending} presetChange={presetChange} onPresetConsumed={() => setPresetChange(null)} />}
+            {exitCase ? <ExitHandoverStatus contractId={contract.id} exitCase={exitCase} canRecord />
+              : <div ref={returnRef}><ReturnAssetsBlock list={returned} roomId={contract.room_id} photos={returnPhotos} onPhotosChange={setReturnPhotos}
+                onPhotosPendingChange={setPhotosPending} problem={returnProblem} disabled={isPending} open={returnOpen}
+                // Gập khối lúc ảnh đang tải lên là huỷ lượt tải.
+                onOpenChange={value => { if (!photosPending) setReturnOpen(value); }} /></div>}
           </ContractReturnStep>
         )}
 
@@ -437,10 +495,11 @@ export function TerminateDialog({
             creditBalance={creditBalance!}
             unpaidInvoices={unpaidInvoices!}
             onBack={handleBack}
-            onClose={() => onOpenChange(false)}
+            onClose={afterSettle}
             isPending={isPending || earlyUnavailable}
             actualDate={actualDate}
             onSettle={settle}
+            suggestedRows={suggestedRows}
             initialDraft={stepDraft}
             onDraftChange={updateWorking}
             onSaveDraft={exitCase ? () => void saveDraftNow() : undefined}
@@ -463,6 +522,7 @@ export function TerminateDialog({
             actualDate={actualDate}
             onSettle={settle}
             earlyTerms={earlyTerms}
+            suggestedRows={suggestedRows}
             initialDraft={stepDraft}
             onDraftChange={updateWorking}
             onSaveDraft={exitCase ? () => void saveDraftNow() : undefined}
@@ -473,6 +533,8 @@ export function TerminateDialog({
 
         {step === 3 && exitCase && <ExitCommissionForm exitCaseId={exitCase.id} onDone={() => onOpenChange(false)}
           laterLabel="Để sau (hồ sơ sẽ nhắc)" />}
+
+        {step === 4 && <HandoverSaveStep done="Đã trả phòng" save={handover} onClose={() => onOpenChange(false)} />}
 
         <AlertDialog open={draftConflict} onOpenChange={value => { if (!value) setDraftConflict(false); }}>
           <AlertDialogContent>
@@ -517,6 +579,7 @@ function SaveDraftButton({ onSaveDraft, disabled, saving }: { onSaveDraft?: () =
 }
 
 interface DraftStepProps {
+  suggestedRows: SuggestedChargeRow[];
   initialDraft: ExitSettlementDraftSections;
   onDraftChange: (patch: Partial<ExitSettlementDraftSections>) => void;
   onSaveDraft?: () => void;
@@ -537,6 +600,7 @@ function StepForfeit({
   isPending,
   actualDate,
   onSettle,
+  suggestedRows,
   initialDraft,
   onDraftChange,
   onSaveDraft,
@@ -731,6 +795,7 @@ function StepForfeit({
             onChange={setExtraCharges}
             onValidityChange={setMeterValid}
             meterOptional
+            suggestedRows={suggestedRows}
             initialDraft={initialDraft.extra}
             onDraftChange={onExtraDraft}
           />
@@ -826,6 +891,7 @@ function StepMoveOut({
   actualDate,
   onSettle,
   earlyTerms,
+  suggestedRows,
   initialDraft,
   onDraftChange,
   onSaveDraft,
@@ -1248,6 +1314,7 @@ function StepMoveOut({
             chargeDate={form.watch("move_out_date")}
             onChange={setExtraCharges}
             onValidityChange={setMeterValid}
+            suggestedRows={suggestedRows}
             initialDraft={initialDraft.extra}
             onDraftChange={onExtraDraft}
           />

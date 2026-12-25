@@ -40,7 +40,10 @@ vi.mock("@/hooks/useAssets", async (importOriginal) => ({
 }));
 vi.mock("@/components/ui/searchable-select", () => ({ SearchableSelect: () => null }));
 vi.mock("@/components/assets/CreateAssetDialog", () => ({ CreateAssetDialog: () => null }));
-vi.mock("@/components/assets/AssetHandoverDialog", () => ({ AssetHandoverDialog: () => null }));
+vi.mock("@/components/assets/AssetHandoverHistory", () => ({
+  RecentAssetHandovers: () => null,
+  AssetHandoverHistoryDialog: ({ asset }: { asset: { name: string } }) => <div data-testid="history-dialog">{asset.name}</div>,
+}));
 vi.mock("@/components/assets/AssetMovementDialog", () => ({ AssetMovementDialog: () => null }));
 vi.mock("@/components/assets/AssetMaintenanceDialog", () => ({ AssetMaintenanceDialog: () => null }));
 vi.mock("@/components/assets/EditAssetDialog", () => ({
@@ -116,6 +119,14 @@ describe("AssetsPage · danh sách dài", () => {
     render(<AssetsPage />);
     fireEvent.click(screen.getAllByRole("button", { name: "Sửa" })[0]!);
     expect(screen.getByTestId("edit-dialog").textContent).toBe("Tài sản 0");
+  });
+
+  it("mỗi dòng mở lịch sử bàn giao của đúng món đó, bảng vẫn ảo hoá", () => {
+    fx.assets = Array.from({ length: 500 }, (_, i) => taiSan(i));
+    const { container } = render(<AssetsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Lịch sử bàn giao của Tài sản 1" }));
+    expect(screen.getByTestId("history-dialog").textContent).toBe("Tài sản 1");
+    expect(demDongTrongBang(container)).toBeLessThan(50);
   });
 
   it("dưới ngưỡng ảo hoá (20 dòng) → render đủ 20 dòng như cũ", () => {

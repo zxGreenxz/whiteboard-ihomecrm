@@ -296,7 +296,6 @@
     "src/components/account/ResetUserPasswordDialog.tsx",
     "src/components/account/__tests__/ResetUserPasswordDialog.test.tsx",
     "src/components/areas/ManageAreasDialog.tsx",
-    "src/components/assets/AssetHandoverDialog.tsx",
     "src/components/assets/AssetMaintenanceDialog.tsx",
     "src/components/assets/AssetMovementDialog.tsx",
     "src/components/assets/CreateAssetDialog.tsx",
@@ -2179,6 +2178,22 @@
     "src/components/salary/SalaryPayFields.tsx",
     "src/components/salary/useSalaryPayForm.ts",
     "src/components/salary/salaryBulkRows.ts",
-    "src/components/salary/salaryMobileStyles.ts"
+    "src/components/salary/salaryMobileStyles.ts",
+    "src/components/assets/AssetHandoverHistory.tsx",
+    "src/components/assets/handover/AssetHandoverList.tsx",
+    "src/components/assets/handover/AssetLinesEditor.tsx",
+    "src/components/assets/handover/RecordAssetHandoverDialog.tsx",
+    "src/components/contracts/assets/ExitHandoverStatus.tsx",
+    "src/components/contracts/assets/HandoverBlock.tsx",
+    "src/components/contracts/assets/HandoverSaveStep.tsx",
+    "src/components/contracts/assets/MissingAssetsNote.tsx",
+    "src/components/contracts/assets/ReturnAssetsBlock.tsx",
+    "src/components/contracts/assets/useHandoverLines.ts",
+    "src/components/contracts/assets/useHandoverSave.ts",
+    "src/components/contracts/contract-form/AssetsSection.tsx",
+    "src/components/contracts/contract-form/useContractAssets.ts",
+    "src/components/contracts/detail/ContractAssetsCard.tsx",
+    "src/hooks/useAssetHandovers.ts",
+    "src/lib/assetHandover.ts"
   ]
 }

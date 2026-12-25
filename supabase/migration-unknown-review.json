@@ -1350,6 +1350,28 @@
           "trich_doan": "describe('zalo_worker_send_facts_v1', () => {"
         }
       ]
+    },
+    "supabase/migrations/20261225082405_tai_san_theo_hop_dong.sql": {
+      "sha256": "b1f93617a0d2a287851e2f7dc6117967999e5629ec11bbf9e0f89105bd8f3fb8",
+      "missingObjects": [
+        "function:app_private.asset_handover_fill_v1",
+        "function:app_private.guard_asset_handover_v1",
+        "function:app_private.asset_handover_items_v1",
+        "function:app_private.asset_handover_photos_v1",
+        "function:app_private.write_asset_handover_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Biên bản tài sản đi theo hợp đồng: ký thì lập biên bản nhận phòng, chuyển phòng và trả phòng ghi qua RPC riêng. Đã chạy hai lượt trên TEST và chạy bài kiểm trực tiếp có ROLLBACK; test SQL chạy trên PostgreSQL tạm. Chờ forward lane, áp trước khi web mới lên.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261225082405_tai_san_theo_hop_dong.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.asset_handover_fill_v1()"
+        },
+        {
+          "duong_dan": "scripts/__tests__/tai-san-theo-hop-dong-sql.test.mjs",
+          "trich_doan": "record_asset_handover_v1"
+        }
+      ]
     }
   }
 }

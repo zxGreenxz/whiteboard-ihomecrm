@@ -164,7 +164,6 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'building-owner-form-save': khac('A', 'lưu toà nhà và chủ sở hữu'), // sửa theo mã; save_building_legal_owner khoá toà rồi upsert
   'vehicle-create': khac('D', 'tạo xe'), // khoá nhận dạng theo biển số chuẩn hoá + khách
   'asset-create': khac('D', 'tạo tài sản'),
-  'asset-handover-create': khac('D', 'tạo biên bản bàn giao tài sản'),
   'asset-movement-create': khac('D', 'ghi di chuyển tài sản'), // không trigger AFTER, không bước đổi phòng ở trình duyệt
   'asset-maintenance-create': khac('D', 'tạo phiếu bảo trì tài sản'),
   'service-create': khac('D', 'tạo dịch vụ'), // toà áp dụng đồng bộ theo phần chênh trên đúng dịch vụ đã tạo; nguyên tử ở đợt 10

@@ -145,6 +145,12 @@ function numberToEnglishWords(amount: number): string {
   return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)} VND`;
 }
 
+/** Ký tự điều khiển lẫn vào khi dán từ Excel, Word làm hỏng tệp .docx. */
+function printableText(value?: string): string {
+  // eslint-disable-next-line no-control-regex
+  return (value ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ");
+}
+
 // =============================================
 // Build template data from a contract row
 // =============================================
@@ -186,7 +192,7 @@ export interface BuildContractDataInput {
     model?: string;
     owner_name?: string;
   }>;
-  /** Assets in the room (optional, defaults to []). */
+  /** Danh sách tài sản bàn giao của hợp đồng (assetLinesForPrint). */
   assets?: Array<{ name?: string; quantity?: number; unit?: string; condition?: string }>;
 }
 
@@ -478,10 +484,10 @@ export function buildContractTemplateData({
     TENANTS_TABLE: tenants,
     ASSETS_TABLE: assets.map((a, idx) => ({
       index: idx + 1,
-      name: a.name ?? "",
+      name: printableText(a.name),
       quantity: a.quantity ?? "",
-      unit: a.unit ?? "",
-      condition: a.condition ?? "",
+      unit: printableText(a.unit),
+      condition: printableText(a.condition),
     })),
     FEES_TABLE: fees,
     VEHICLES_TABLE: vehicles.map((v, idx) => ({
@@ -552,6 +558,31 @@ export async function renderContractDocx(
   return renderContractDocxBuffer(buffer, data);
 }
 
+// Phụ lục tự chèn cho mẫu công ty chưa có mã tương ứng.
+const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// Độ rộng tính theo 1/50 phần trăm bề ngang chữ của mẫu, tổng 5000.
+const ASSET_COLUMNS = [
+  { key: 'index', title: 'STT', width: 400, align: 'center' },
+  { key: 'name', title: 'Tài sản', width: 1800, align: 'left' },
+  { key: 'quantity', title: 'Số lượng', width: 700, align: 'center' },
+  { key: 'unit', title: 'Đơn vị', width: 600, align: 'center' },
+  { key: 'condition', title: 'Tình trạng', width: 1500, align: 'left' },
+];
+
+/** «Danh mục tài sản bàn giao» ở trang mới. Ô bảng tự đặt giãn dòng, thụt lề và canh lề để không ăn theo kiểu chữ thân mẫu. */
+function assetAppendix(assets: Array<Record<string, Scalar>>): string {
+  const row = (cells: Record<string, Scalar>, header = false) => `<w:tr><w:trPr><w:cantSplit/>${header ? '<w:tblHeader/>' : ''}</w:trPr>${ASSET_COLUMNS.map(column =>
+    `<w:tc><w:tcPr><w:tcW w:w="${column.width}" w:type="pct"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:spacing w:before="40" w:after="40" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:right="0" w:firstLine="0"/><w:jc w:val="${header ? 'center' : column.align}"/></w:pPr><w:r><w:rPr>${header ? '<w:b/>' : ''}<w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">${escapeXml(String(cells[column.key] ?? ''))}</w:t></w:r></w:p></w:tc>`).join('')}</w:tr>`;
+  const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(side => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('');
+  return '<w:p><w:pPr><w:keepNext/><w:pageBreakBefore/><w:spacing w:before="0" w:after="160"/><w:ind w:left="0" w:right="0" w:firstLine="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="26"/></w:rPr><w:t>Danh mục tài sản bàn giao</w:t></w:r></w:p>'
+    + `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr>`
+    + `<w:tblGrid>${ASSET_COLUMNS.map(column => `<w:gridCol w:w="${column.width * 1.8}"/>`).join('')}</w:tblGrid>`
+    + row(Object.fromEntries(ASSET_COLUMNS.map(column => [column.key, column.title])), true) + assets.map(asset => row(asset)).join('')
+    // Word cần một đoạn văn sau bảng cuối; để thấp nhất cho khỏi đẻ thêm trang trắng.
+    + '</w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>';
+}
+
 /** Render exact template bytes; draft exports store these bytes alongside the output. */
 export async function renderContractDocxBuffer(buffer: ArrayBuffer, data: ContractTemplateData): Promise<Blob> {
   const [{ default: Docxtemplater }, { default: PizZip }] =
@@ -563,11 +594,13 @@ export async function renderContractDocxBuffer(buffer: ArrayBuffer, data: Contra
   const zip = new PizZip(buffer);
   // Word may split a placeholder across multiple w:t runs. Inspect joined
   // text per part before rendering, never only the raw XML substring.
-  const hasScheduleCode = Object.keys(zip.files).filter(path => /^word\/.*\.xml$/.test(path)).some(path => {
+  const templateTexts = Object.keys(zip.files).filter(path => /^word\/.*\.xml$/.test(path)).map(path => {
     const xml = zip.file(path)?.asText() ?? '';
-    const text = [...xml.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map(match => match[1]).join('');
-    return text.includes('{RENT_SUPPORT_SCHEDULE}');
+    return [...xml.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map(match => match[1]).join('');
   });
+  const hasScheduleCode = templateTexts.some(text => text.includes('{RENT_SUPPORT_SCHEDULE}'));
+  // docxtemplater còn nhận vòng lặp dạng {-w:tr ASSETS_TABLE}.
+  const hasAssetsLoop = templateTexts.some(text => /\{(?:#|-\S+\s)ASSETS_TABLE\}/.test(text));
   const doc = new Docxtemplater(zip, {
     paragraphLoop: true,
     linebreaks: true,
@@ -577,13 +610,18 @@ export async function renderContractDocxBuffer(buffer: ArrayBuffer, data: Contra
 
   doc.render(data);
 
+  let appendix = '';
   if (data.RENT_SUPPORT_SCHEDULE && !hasScheduleCode) {
+    const paragraph = (text: string, bold = false) => `<w:p><w:pPr><w:spacing w:after="80"/><w:keepLines/></w:pPr><w:r><w:rPr>${bold ? '<w:b/>' : ''}<w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+    appendix += paragraph('Lịch hỗ trợ tiền thuê', true) + String(data.RENT_SUPPORT_SCHEDULE).split('\n').map(text => paragraph(text)).join('') + paragraph(`Tổng hỗ trợ: ${String(data.RENT_SUPPORT_TOTAL)}`, true);
+  }
+  if (Array.isArray(data.ASSETS_TABLE) && data.ASSETS_TABLE.length > 0 && !hasAssetsLoop) appendix += assetAppendix(data.ASSETS_TABLE);
+  if (appendix) {
     const output = doc.getZip();
-    const xml = output.file('word/document.xml')?.asText();
+    // Word trên web lưu thân tài liệu ở word/document2.xml.
+    const documentPath: string = doc.textTarget ?? 'word/document.xml';
+    const xml = output.file(documentPath)?.asText();
     if (!xml) throw new Error('Tài liệu: Mẫu không có nội dung DOCX hợp lệ.');
-    const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const paragraph = (text: string, bold = false) => `<w:p><w:pPr><w:spacing w:after="80"/><w:keepLines/></w:pPr><w:r><w:rPr>${bold ? '<w:b/>' : ''}<w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">${escape(text)}</w:t></w:r></w:p>`;
-    const appendix = paragraph('Lịch hỗ trợ tiền thuê', true) + String(data.RENT_SUPPORT_SCHEDULE).split('\n').map(text => paragraph(text)).join('') + paragraph(`Tổng hỗ trợ: ${String(data.RENT_SUPPORT_TOTAL)}`, true);
     // Insert before the final body-level section properties, preserving the
     // stored template and every existing paragraph/section's formatting.
     // Section history can itself contain sectPr. Track parents rather than
@@ -605,7 +643,7 @@ export async function renderContractDocxBuffer(buffer: ArrayBuffer, data: Contra
     }
     const at = section >= 0 ? section : bodyEnd;
     if (at < 0) throw new Error('Tài liệu: Mẫu không có nội dung DOCX hợp lệ.');
-    output.file('word/document.xml', xml.slice(0, at) + appendix + xml.slice(at));
+    output.file(documentPath, xml.slice(0, at) + appendix + xml.slice(at));
   }
 
   return doc.getZip().generate({

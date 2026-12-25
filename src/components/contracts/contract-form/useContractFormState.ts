@@ -42,6 +42,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { todayISO } from '@/lib/collect';
 import { emptyDraftOwner, type ContractDraft, type DraftOwner } from '@/lib/contractDrafts';
 import { buildContractDraftPayload, restoreContractDraftEditorState } from '@/lib/contractDraftEditor';
+import { useContractAssets } from './useContractAssets';
 import {
   nextDepositUid,
   type ContractPrefill,
@@ -201,6 +202,9 @@ export function useContractFormState({
     [buildingActiveServices, selectedCustomers.length],
   );
   const buildingServicesAsSelected = savedDraftDefaultServices ?? liveBuildingServicesAsSelected;
+
+  const assets = useContractAssets({ enabled: open && !isEditMode, roomId: selectedRoomId });
+  const resetAssets = assets.reset;
 
   // Invoice preview (hoá đơn cọc + tháng đầu) — items được tự sinh từ
   // rent/cọc/services, user có thể chỉnh trực tiếp; khi lưu HĐ items này
@@ -426,6 +430,7 @@ export function useContractFormState({
       setInvoiceItems(restored.invoiceItems);
       setRentUnlocked(restored.rentUnlocked);
       setDepositUnlocked(restored.depositUnlocked);
+      resetAssets({ roomId: draft.room_id ?? '', lines: restored.assets });
       form.reset(restored.form);
       return;
     }
@@ -433,6 +438,7 @@ export function useContractFormState({
     draftInvoiceBaseline.current = null;
     setReadonlySupportSchedule(undefined);
     setSavedDraftDefaultServices(null);
+    resetAssets(null);
 
     if (contract) {
       if (!isEditDetailReady || hydratedContractId.current === contract.id) return;
@@ -538,7 +544,7 @@ export function useContractFormState({
         deposit_topup_due_date: "",
       });
     }
-  }, [open, contract, form, prefill, draft, isDraftMode, isEditDetailReady, redactedDraftSupport]);
+  }, [open, contract, form, prefill, draft, isDraftMode, isEditDetailReady, redactedDraftSupport, resetAssets]);
 
   // Hai effect "bám mặc định" phải khai báo SAU effect reset ở trên: React chạy
   // effect theo thứ tự khai báo, nên nếu đặt trước thì trong cùng một commit
@@ -827,6 +833,8 @@ export function useContractFormState({
       if (!rentUnlocked) form.setValue('rent_price', nextRent, { shouldDirty: true });
       if (!depositUnlocked) form.setValue('total_deposit', rentUnlocked ? form.getValues('rent_price') ?? 0 : nextRent, { shouldDirty: true });
     }
+    assets.changeRoom(roomId);
+    form.clearErrors('assets' as never);
     setSelectedRoomId(roomId);
     form.setValue("room_id", roomId);
   };
@@ -996,6 +1004,7 @@ export function useContractFormState({
     approvedOrphanTotal,
     typedDepositTotal,
     exitSupport,
+    assets,
     // state
     selectedBuildingId,
     selectedRoomId,
@@ -1059,7 +1068,7 @@ export function useContractFormState({
     handleServiceFieldChange,
     getDraftPayload: (owner: DraftOwner = draft?.payload.owner ?? emptyDraftOwner()) => ({ ...buildContractDraftPayload({
       form: form.getValues(), selectedCustomers, selectedServices, buildingServices: buildingServicesAsSelected,
-      useCustomServices, depositRows, invoiceItems, rentUnlocked, depositUnlocked,
+      useCustomServices, depositRows, invoiceItems, rentUnlocked, depositUnlocked, assets: assets.lines ?? undefined,
     }, owner), ...(readonlySupportSchedule ? { rent_support: readonlySupportSchedule } : {}) }),
     onInvalid,
   };

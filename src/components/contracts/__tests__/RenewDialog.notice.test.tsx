@@ -4,6 +4,8 @@ import { afterEach,expect,it,vi } from 'vitest';
 import type { ContractWithRelations } from '@/types/contract';
 import { RenewDialog } from '../RenewDialog';
 const actions=vi.hoisted(()=>({renew:vi.fn()}));
+vi.mock('@/hooks/useAssetHandovers', async () => (await import('./assetHandoversFixture')).assetHandoverHooks);
+vi.mock('@/hooks/useMyPermissions',()=>({useMyPermissions:()=>({data:{}})}));
 vi.mock('@/hooks/useContractOperations',()=>({useRenewContract:()=>({mutate:actions.renew,isPending:false})}));
 vi.mock('@/components/ui/date-input',()=>({DateInput:({onChange,...props}:{onChange?:(value:string)=>void;id?:string;name?:string;value?:string})=><input {...props} onChange={event=>onChange?.(event.target.value)}/>}));
 const contract={id:'00000000-0000-4000-8000-000000000006',end_date:'2026-12-31',rent_price:4000000,total_deposit:4000000,expected_move_out_date:'2026-10-01',updated_at:'2026-09-28T00:00:00+00:00'} as ContractWithRelations;

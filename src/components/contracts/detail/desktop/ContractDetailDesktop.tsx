@@ -43,6 +43,7 @@ import { TheCho } from './ui';
 export interface ContractDetailDesktopProps {
   contract: ContractWithRelations;
   commissionFollowup?: ReactNode;
+  assetsCard?: ReactNode;
   queryStates?: ContractDetailQueries;
   perms: Parameters<typeof canUse>[0];
   isActive: boolean;
@@ -187,6 +188,7 @@ export function ContractDetailDesktop(props: ContractDetailDesktopProps) {
               vehiclesByCustomer={vehiclesByCustomer}
             />
             </ContractDetailRegion>
+            {props.assetsCard}
           </div>
 
           <div className="flex min-w-0 flex-col gap-4">

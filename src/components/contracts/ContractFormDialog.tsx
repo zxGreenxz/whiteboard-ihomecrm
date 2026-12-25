@@ -27,10 +27,12 @@ import type { ContractPrefill } from "./contract-form/types";
 import { useContractFormState } from "./contract-form/useContractFormState";
 import { STALE_EXIT_SUPPORT_MESSAGE } from "@/lib/contractExitSupport";
 import { useContractSubmit } from "./contract-form/useContractSubmit";
+import { rejectInvalidAssets } from './contract-form/useContractAssets';
 import { GeneralSection } from "./contract-form/GeneralSection";
 import { CustomersSection } from "./contract-form/CustomersSection";
 import { RentDepositSection } from "./contract-form/RentDepositSection";
 import { ServicesSection } from "./contract-form/ServicesSection";
+import { AssetsSection } from './contract-form/AssetsSection';
 import { FirstInvoicePreview } from "./contract-form/FirstInvoicePreview";
 import { ContractFormFooter } from "./contract-form/ContractFormFooter";
 import { useContractDraftEditor } from './contract-form/useContractDraftEditor';
@@ -105,6 +107,7 @@ export function ContractFormDialog({
     if (!canSaveDraft || !validateInputDrafts(formRoot.current)) return;
     if (state.sourceIssues.length) return;
     setChoiceOpen(false);
+    if (rejectInvalidAssets(state, formRoot.current)) return;
     await editor.persist();
   };
   const onSubmit = useContractSubmit({
@@ -193,6 +196,8 @@ export function ContractFormDialog({
 
               {/* ===== Section 4: Tiền phí dịch vụ ===== */}
               <ServicesSection {...state} />
+
+              {!isEditMode && <AssetsSection {...state} onAttachmentPending={trackAttachment} />}
 
               {/* ===== Section 5: Xem trước hoá đơn cọc + tháng đầu ===== */}
               {!isEditMode && <FirstInvoicePreview {...state} />}

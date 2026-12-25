@@ -23,6 +23,11 @@ it('unknown asset receipt keeps ID and draft across refresh and prevents replay'
 it('category source failure has explicit retry and prevents saving a stale selection',async()=>{
  io.sourceError=true;render(<EditAssetDialog allowDelete open onOpenChange={vi.fn()} asset={asset}/>);expect(screen.getByRole('alert').textContent).toContain('Chưa tải đủ');fireEvent.click(screen.getByRole('button',{name:'Lưu thay đổi'}));expect(io.update).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Tải lại dữ liệu'}));await waitFor(()=>expect(io.retry).toHaveBeenCalled());
 });
+it('món chưa có loại vẫn lưu được, bỏ trống loại thành null',async()=>{
+ io.update.mockResolvedValueOnce({id:'a1'});const close=vi.fn();render(<EditAssetDialog open onOpenChange={close} asset={{...asset as object,category_id:null} as never}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Lưu thay đổi'}));await waitFor(()=>expect(close).toHaveBeenCalledWith(false));
+ expect(io.update).toHaveBeenCalledWith(expect.objectContaining({id:'a1',category_id:null}));
+});
 it('delete unknown keeps confirmation open with the target ID and blocks a second delete',async()=>{
  io.remove.mockRejectedValueOnce(new FinancialWorkflowError('Chưa xác nhận xóa.','unknown',[{id:'a1',label:'Tài sản cần đối chiếu'}]));render(<EditAssetDialog allowDelete open onOpenChange={vi.fn()} asset={asset}/>);fireEvent.click(screen.getByRole('button',{name:'Xóa'}));
  const dialog=screen.getByRole('alertdialog');fireEvent.click(within(dialog).getByRole('button',{name:'Xóa'}));
