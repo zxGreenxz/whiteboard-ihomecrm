@@ -284,11 +284,15 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
               INSERT INTO public.member_override_scopes(organization_id,override_id,scope_id)
                 SELECT '${org}','${grant}',id FROM public.authorization_scopes
                 WHERE organization_id='${org}' AND scope_type='ORGANIZATION';
-              ${claims(maker)} SET LOCAL ROLE authenticated;
+              ${claims(maker)}
               DO $check$ BEGIN
                 IF app_private.can_v3('bank_reconcile.view','${other}','${book}') IS NOT TRUE
                   OR public.can_access_building('${other}') IS NOT TRUE
                   OR public.can_access_building('${house}') IS TRUE THEN RAISE EXCEPTION 'Sai phạm vi quản lý'; END IF;
+              END $check$;
+              -- authenticated không vào được app_private, nên chỉ đổi vai khi gọi vỏ public.
+              SET LOCAL ROLE authenticated;
+              DO $check$ BEGIN
                 BEGIN
                   PERFORM public.bank_rec_detail_v1('${org}',jsonb_build_object('voucherId','${target}'));
                   RAISE EXCEPTION 'Lộ phiếu nhà khác';
