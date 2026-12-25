@@ -19,7 +19,8 @@ import { captureSaleQuestion } from './sale-advice-channel.js';
 import { laChuoiMay, phanLoaiTinThe } from './message-card.js';
 import messageNotices from './message-notices.json' with { type: 'json' };
 import { createGroupMemberSync } from './group-members.js';
-import { syncAccountLabels } from './label-sync.js';
+import { labelSnapshot, syncAccountLabels } from './label-sync.js';
+import { publishRoomLabels, serialDirectory } from './work-zalo.js';
 import { createHermesIngress, isHermesLinkMessage, redactHermesLinkMessage } from './hermes-link.js';
 import { createHermesReplyRunner } from './hermes-reply.js';
 import { getNativeBridge } from './hermes-native-bridge.js';
@@ -433,13 +434,13 @@ async function syncFriends(api, accountId, ownerId, orgId, onLogin) {
   if (friendRows.length) await upsertConvRows(friendRows, !onLogin);
 }
 
-// Login and manual refresh must not race to apply snapshots from different sessions.
-const directorySyncs = new Map();
 export async function syncDirectory(api, accountId, ownerId, orgId, onLogin = false) {
   if (!orgId || orgOf(accountId) !== orgId) throw new Error('Sai công ty của nick Zalo');
-  const previous = directorySyncs.get(accountId);
-  const task = (async () => {
-    if (previous) await previous.catch(() => {});
+  const session = sessions.get(accountId);
+  const active = () => !!session && session.api === api && session.ownerId === ownerId && sessions.get(accountId) === session
+    && orgOf(accountId) === orgId && isLeaseActive();
+  return serialDirectory(accountId, async () => {
+    if (!active()) throw new Error('stale_session');
     const [friends, groups] = await Promise.allSettled([
       syncFriends(api, accountId, ownerId, orgId, onLogin),
       syncAccountGroups(api, accountId, ownerId, orgId, onLogin),
@@ -447,13 +448,16 @@ export async function syncDirectory(api, accountId, ownerId, orgId, onLogin = fa
     if (onLogin) await linkContacts(accountId);
     if (groups.status === 'rejected') throw groups.reason;
     if (friends.status === 'rejected') throw new Error('Chưa tải đủ danh bạ để đồng bộ nhãn');
-    const receipt = await syncAccountLabels(api, sb, accountId, ownerId, orgId);
+    if (!active()) throw new Error('stale_session');
+    delete session.labelStamp;
+    const snapshot = labelSnapshot(await api.getLabels());
+    const receipt = await syncAccountLabels(api, sb, accountId, ownerId, orgId, { snapshot, active });
+    // Lỗi đối chiếu phòng không được làm hỏng kết quả đồng bộ danh bạ thông thường.
+    await publishRoomLabels(sb, orgId, accountId, session, active, { snapshot, receipt })
+      .catch(() => log('Không đối chiếu được thẻ phòng Zalo, sẽ thử lại.'));
     log('synced', groups.value, 'nhóm,', receipt.label_count, 'nhãn,', receipt.tagged_count, 'hội thoại, thiếu', receipt.missing_count);
     return { group_count: groups.value, ...receipt };
-  })();
-  directorySyncs.set(accountId, task);
-  try { return await task; }
-  finally { if (directorySyncs.get(accountId) === task) directorySyncs.delete(accountId); }
+  });
 }
 
 async function linkContacts(accountId) {
@@ -520,7 +524,7 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
   sessions.get(accountId)?.hermesIngress?.close();
   sessions.get(accountId)?.hermesNative?.close();
   const session = {
-    api, ownId,
+    api, ownId, ownerId,
     connectedAt: Date.now(),
     probeFails: 0,
     sessionSavedAt: sessionSavedAt || Date.now(),

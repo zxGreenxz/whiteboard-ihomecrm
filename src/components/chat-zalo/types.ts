@@ -101,6 +101,8 @@ export type ZaloGroupMembers = Record<string, { name?: string; avatarUrl?: strin
 export interface ZaloLabel {
   accountId: string;
   accountName?: string;
+  /** Số hội thoại đọc được của đúng nick, bỏ trống khi chưa tải xong. */
+  conversationCount?: number;
   labelId: number;
   name: string;
   color?: string | null;
@@ -115,6 +117,10 @@ export interface ZaloConversation {
   peerUid?: string | null;
   accountId?: string | null;
   labelIds?: number[];
+  /** Tên công khai trên Zalo, giữ riêng khi hiển thị tên gợi nhớ. */
+  peerName?: string;
+  /** Tòa từ nhãn được đối chiếu, không phải liên kết tới hồ sơ CRM. */
+  workBuilding?: string;
   name: string;
   initials: string;
   avatarUrl?: string | null;

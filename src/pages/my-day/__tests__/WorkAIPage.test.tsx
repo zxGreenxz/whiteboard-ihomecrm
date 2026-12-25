@@ -119,6 +119,62 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe("Gợi ý và đánh giá", () => {
+  it("khóa đúng tòa khi tạo và cho đọc lại tệp bị lỗi riêng từng lượt", async () => {
+    const data = board(false);
+    api.rpc.mockImplementation(async (fn) => ({
+      error: null,
+      data:
+        fn === "work_ai_unread_v1"
+          ? 1
+          : fn === "work_ai_board_v1"
+            ? {
+                ...data,
+                suggestions: [
+                  {
+                    ...data.suggestions[0],
+                    building_id: "b",
+                    room: "401",
+                    source_kind: "video",
+                  },
+                ],
+              }
+            : { ok: true, job: "j" },
+    }));
+    const entry = renderEntry();
+    expect(await screen.findByText(/Video ngày/)).toBeTruthy();
+    expect(screen.getByText("Toà A · Phòng 401")).toBeTruthy();
+    expect(screen.queryByLabelText("Chọn toà nếu có")).toBeNull();
+    fireEvent.click(screen.getByText("Tạo nhanh"));
+    await waitFor(() =>
+      expect(called("create")[0]?.[1].p_options).toEqual({
+        id: "s",
+        building: "b",
+      }),
+    );
+    entry.unmount();
+  });
+  it("chỉ cho đọc lại tệp của chính người dùng", async () => {
+    open(false);
+    await screen.findByText("Tạo nhanh");
+    const data = board(false);
+    api.rpc.mockResolvedValueOnce({
+      error: null,
+      data: {
+        ...data,
+        reviews: ["m", "other"].map((actor) => ({
+          ...data.reviews[0],
+          kind: "zalo",
+          actor,
+          id: "batch-" + actor,
+          answer: { count: 0, media: 2, unreadable: 1 },
+        })),
+      },
+    });
+    fireEvent.click(screen.getByLabelText("Tải lại"));
+    expect(await screen.findByText("Đọc lại")).toBeTruthy();
+    fireEvent.click(screen.getByText("Đọc lại"));
+    await waitFor(() => expect(called("retry_zalo")[0]?.[1].p_options).toEqual({ id: "batch-m" }));
+  });
   it("nhân viên chỉ tạo khi bấm Tạo nhanh và không thấy cài đặt qua liên kết", async () => {
     open(false, "settings");
     const quick = await screen.findByRole("button", { name: "Tạo nhanh" });

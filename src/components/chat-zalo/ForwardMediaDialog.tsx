@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button';
 import type { ForwardMediaResult } from '@/lib/zaloForwardMedia';
 import LabelFilter from './LabelFilter';
-import { conversationHasLabel } from './conversationState';
+import { contactMatches, conversationHasLabel } from './conversationState';
 import { forwardMediaCaption, forwardMediaIssue, forwardMediaKind, forwardMediaName } from './forwardMediaState';
 import type { ZaloConversation, ZaloLabel, ZaloMessage } from './types';
 
@@ -49,9 +49,8 @@ export default function ForwardMediaDialog({ open, onOpenChange, messages, conve
   }, [labels, accountNames]);
   const recipientDetail = (conversation: ZaloConversation) => `${conversation.isGroup ? 'Nhóm' : 'Cá nhân'} · Gửi bằng ${conversation.accountId ? names[conversation.accountId] || conversation.accountId : 'tài khoản chưa xác định'}`;
   const filtered = useMemo(() => {
-    const term = search.trim().toLocaleLowerCase('vi');
-    return conversations.filter(conversation => conversationHasLabel(conversation, labelFilter) &&
-      (!term || [conversation.name, conversation.phone, conversation.sub].some(value => value?.toLocaleLowerCase('vi').includes(term))));
+    const matches = contactMatches(search);
+    return conversations.filter(conversation => conversationHasLabel(conversation, labelFilter) && matches(conversation));
   }, [conversations, search, labelFilter]);
 
   // Update the captured source, never whichever dialog happens to be open when a request resolves.
@@ -115,7 +114,7 @@ export default function ForwardMediaDialog({ open, onOpenChange, messages, conve
 
         {!session.submission ? <>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <LabelFilter labels={labels} selectedLabel={labelFilter} onSelect={setLabelFilter} />
+            <LabelFilter labels={labels} selectedLabel={labelFilter} onSelect={key => { setLabelFilter(key); setSearch(''); }} modal />
             <label className="flex min-w-0 flex-[1_1_160px] items-center gap-2 rounded-md border px-2 py-1.5">
               <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="sr-only">Tìm hội thoại nhận chuyển tiếp</span>
