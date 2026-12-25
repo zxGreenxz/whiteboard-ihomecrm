@@ -35,11 +35,11 @@ export function useThuChiChiNhieu(options: TuyChonThuChi = {}) {
   const { selectedOrganizationId } = useOrganization();
   const workflow = useRef(persistentFinancialWorkflow('thu-chi-chi-nhieu', options));
   return useMutation({
-    mutationFn: async ({ organizationId, cashbookId, postedOn, evidenceIds, ...vars }: ThuChiChiNhieuVars): Promise<ThuChiChiNhieuResult> => {
+    mutationFn: async ({ organizationId, cashbookId, postedOn, evidenceIds, attachmentUrls, ...vars }: ThuChiChiNhieuVars): Promise<ThuChiChiNhieuResult> => {
       const voucherIds = [...new Set(vars.voucherIds)].sort();
       if (!voucherIds.length) throw new FinancialWorkflowError('Chọn ít nhất một phiếu để chi.', 'failure', []);
       if (voucherIds.length > CHI_NHIEU_TOI_DA) throw new FinancialWorkflowError(`Mỗi lần chi tối đa ${CHI_NHIEU_TOI_DA} phiếu. Bỏ bớt phiếu rồi bấm lại.`, 'failure', []);
-      const noiDung: ThuChiChiNhieuInput = { voucherIds, cashbookId, postedOn, evidenceIds };
+      const noiDung: ThuChiChiNhieuInput = { voucherIds, cashbookId, postedOn, evidenceIds, attachmentUrls };
       const payload = payloadFingerprint(noiDung);
       return workflow.current.run(payloadFingerprint(voucherIds), VIEC, async progress => {
         const ketQua = await goiChiNhieu(noiDung, progress.requestKey);

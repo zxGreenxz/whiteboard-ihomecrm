@@ -51,9 +51,12 @@ it('dòng ở Hợp đồng & quyết toán: phiếu hoa hồng gõ tay (không 
   expect(commissionNeedsPayRoute(dong({ kind: 'unknown' }))).toBe(false);
 });
 
-it('chỉ hỏi cách trả khi phiếu còn chờ duyệt ở sổ thật', () => {
+it('hỏi cách trả với mọi phiếu Chưa chi còn ở sổ thật, kể cả phiếu cũ đã duyệt hoặc đã hoàn tác lần chi', () => {
   expect(commissionNeedsPayRoute(phieu())).toBe(true);
-  expect(commissionNeedsPayRoute(phieu({ approval_status: 'APPROVED' }))).toBe(false);
+  expect(commissionNeedsPayRoute(phieu({ approval_status: 'APPROVED' }))).toBe(true);
+  expect(commissionNeedsPayRoute(phieu({ approval_status: 'APPROVED', posting_status: 'REVERSED' }))).toBe(true);
+  expect(commissionNeedsPayRoute(phieu({ approval_status: 'APPROVED', posting_status: 'POSTED' }))).toBe(false);
+  expect(commissionNeedsPayRoute(phieu({ approval_status: 'CANCELLED' }))).toBe(false);
   expect(commissionNeedsPayRoute(phieu({ posting_mode: 'NON_CASH', posting_status: 'NOT_APPLICABLE' }))).toBe(false);
   expect(commissionNeedsPayRoute(null)).toBe(false);
 });

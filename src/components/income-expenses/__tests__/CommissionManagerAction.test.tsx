@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Nút "Gán QL" trên chi tiết phiếu hoa hồng (20260927155251). Hộp gán render qua portal
+// Nút "Trả qua lương" trên chi tiết phiếu hoa hồng (20260927155251). Hộp gán render qua portal
 // nên fieldset khoá nút của tấm phiếu không chạm tới nó: chi tiết phiếu đọc lại (realtime,
 // Thử lại — chủ chốt 30/09/2026 giữ nội dung, khoá nút) thì hộp phải tự đóng.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -51,10 +51,10 @@ describe('Gán QL nhận hoa hồng khi chi tiết phiếu đang đọc lại', 
   });
 });
 
-describe('phiếu đã duyệt mà sổ quỹ chưa chi (22/12/2026)', () => {
+describe('phiếu đi luồng cũ: đã qua bước duyệt mà sổ quỹ chưa chi (22/12/2026)', () => {
   it.each(['UNPOSTED', 'REVERSED'])('%s ⇒ có nút "Trả qua lương", nói rõ chi phí và lợi nhuận không đổi', posting_status => {
     render(khung(false, { approval_status: 'APPROVED', posting_mode: 'CASHBOOK', posting_status, approval_version: 3 }));
-    expect(screen.getByText('Chưa gán — đã duyệt, sổ quỹ chưa chi')).toBeTruthy();
+    expect(screen.getByText('Chưa gán — sổ quỹ chưa chi')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Trả qua lương' }));
     expect(document.body.textContent).toContain('lợi nhuận tháng không đổi');
     fireEvent.click(screen.getByText('Chọn quản lý mẫu'));

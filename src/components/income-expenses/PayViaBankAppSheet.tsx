@@ -272,7 +272,7 @@ export function PayViaBankAppSheet({ open, onOpenChange, voucher }: Props) {
         <p className="mt-2 text-xs text-muted-foreground">
           Đa số app chỉ mở lên chứ chưa tự điền thông tin — hãy lưu ảnh QR ở
           Cách 1 rồi quét từ thư viện. Chuyển xong, quay lại bấm{" "}
-          <span className="font-medium">Duyệt phiếu</span> để ghi nhận.
+          <span className="font-medium">Chi</span> và gắn ảnh chuyển khoản.
         </p>
       </SheetContent>
     </Sheet>

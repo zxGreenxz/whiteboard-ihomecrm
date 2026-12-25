@@ -10,82 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { approveCheckedVoucher } from "@/hooks/income-expenses/revisions";
 import { useCuaHuy } from "@/hooks/thu-chi/useThuChiHuy";
-
-type RpcError = { code?: string | null; message?: string | null };
-type RpcResult = { data?: unknown; error: RpcError | null };
-
-// GOTCHA: KHÔNG gán tách `supabase.rpc` ra biến (mất `this` → "reading 'rest'").
-// Luôn gọi qua member expression để giữ binding.
-const callUnregisteredRpc = (
-  name: string,
-  args: Record<string, unknown>,
-): Promise<RpcResult> =>
-  (supabase.rpc as unknown as (
-    n: string,
-    a: Record<string, unknown>,
-  ) => Promise<RpcResult>)(name, args);
-
-const isTerminationForfeitRpcUnavailable = (error: RpcError) => {
-  if (error.code === "PGRST202") return true;
-  if (error.code !== "42883") return false;
-
-  const message = (error.message ?? "").toLowerCase();
-  return (
-    message.includes("set_termination_forfeit_status_v1") &&
-    message.includes("does not exist")
-  );
-};
-
-const TERMINATION_FORFEIT_SYSTEM_SOURCES = new Set([
-  "termination.forfeit_revenue",
-  "termination.forfeit_offset",
-]);
-const TERMINATION_FORFEIT_LEGACY_MARKER = "[CẤN CỌC BỎ CỌC";
-
-/**
- * Phiên bản duyệt hiện tại của phiếu, để gửi kèm làm CAS.
- *
- * Trả `null` khi KHÔNG ĐỌC ĐƯỢC (lỗi mạng, RLS giấu dòng, cột chưa có) —
- * server hiểu null là "không CAS" và giữ nguyên hành vi cũ. Đây là chỗ CỐ Ý
- * không dùng `?? 1`: bịa số 1 sẽ khớp với mọi phiếu chưa ai động tới, rồi sai
- * đúng vào lúc phiếu đã bị thay đổi — tức đúng lúc CAS phải bắt.
- */
-const readApprovalVersion = async (id: string): Promise<number | null> => {
-  const { data, error } = await supabase
-    .from("income_expenses")
-    .select("approval_version")
-    .eq("id", id)
-    .maybeSingle();
-  if (error || !data) return null;
-  const raw = (data as { approval_version?: unknown }).approval_version;
-  return typeof raw === "number" && Number.isFinite(raw) ? raw : null;
-};
-
-const isConfidentlyOrdinaryVoucher = async (id: string) => {
-  const { data, error } = await supabase
-    .from("income_expenses")
-    .select("system_source, notes")
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return false;
-
-  const row = data as { system_source?: unknown; notes?: unknown };
-  if (!("system_source" in row) || !("notes" in row)) return false;
-  const rawSystemSource = row.system_source;
-  const rawNotes = row.notes;
-  if (rawSystemSource !== null && typeof rawSystemSource !== "string") {
-    return false;
-  }
-  if (rawNotes !== null && typeof rawNotes !== "string") return false;
-  const systemSource = typeof rawSystemSource === "string" ? rawSystemSource : "";
-  const notes = typeof rawNotes === "string" ? rawNotes : "";
-
-  return !(
-    TERMINATION_FORFEIT_SYSTEM_SOURCES.has(systemSource) ||
-    notes.startsWith(TERMINATION_FORFEIT_LEGACY_MARKER)
-  );
-};
+import { chuTrangThai, suyTrangThai } from "@/lib/thuChi/hopDong";
 
 const TERMINATION_FORFEIT_QUERY_KEYS = [
   ["invoices"],
@@ -124,28 +49,8 @@ const invalidateTerminationForfeitQueries = (
   }
 };
 
-/** Cặp phiếu bỏ cọc đổi trạng thái cùng nhau; phiếu thường trả `false` để đi tiếp đường của nó. */
-const tryUnapproveForfeitPair = async (id: string) => {
-  const { error } = await callUnregisteredRpc(
-    "set_termination_forfeit_status_v1",
-    { p_voucher_id: id, p_status: "UNAPPROVED" },
-  );
-  if (!error) return true;
-  if (isTerminationForfeitRpcUnavailable(error)) {
-    if (await isConfidentlyOrdinaryVoucher(id)) return false;
-    throw error;
-  }
-  if (
-    error.code === "55000" &&
-    error.message?.includes("not a termination forfeit pair")
-  ) {
-    return false;
-  }
-  throw error;
-};
-
-// Đợt 5 (25/11/2026): mỗi thao tác một namespace (`voucher-approve`, `voucher-unapprove`, `voucher-restore`,
-// `voucher-verify`; huỷ là `thu-chi-huy` ở src/hooks/thu-chi). Trước đó cả nhóm chung một dấu `voucher-lifecycle` theo mã
+// Đợt 5 (25/11/2026): mỗi thao tác một namespace (`voucher-approve`, `voucher-restore`, `voucher-verify`;
+// chi, hoàn tác, huỷ ở src/hooks/thu-chi). Trước đó cả nhóm chung một dấu `voucher-lifecycle` theo mã
 // phiếu, nên duyệt kẹt chặn cả huỷ, và hàm đối chiếu không biết mình đang đối chiếu việc gì. Dấu cũ ở khoá chung vẫn
 // chặn đúng phiếu đó qua hộp cảnh báo (`legacy`).
 type VoucherReconcile<T> = (pending:FinancialPendingRecord,progress:FinancialWorkflowProgress)=>Promise<PendingReconciliation<T>>;
@@ -180,9 +85,7 @@ export const readVoucherState = async (id:string):Promise<VoucherState|null> => 
 };
 /** Chữ ký vòng đời (duyệt, thu/chi, hai phiên bản): đổi bất kỳ ô nào là phiếu đã bị ai đó đụng tới. */
 const lifecycleSignature = (row:VoucherState) => [row.approval_status,row.posting_status,row.approval_version,row.posting_version].map(value=>value??'').join('|');
-const APPROVAL_LABEL:Record<string,string>={APPROVED:'Đã duyệt',UNAPPROVED:'Chờ duyệt',CANCELLED:'Đã huỷ'};
-const POSTING_LABEL:Record<string,string>={POSTED:'đã thu/chi vào sổ',REVERSED:'đã hoàn tác thu/chi',UNPOSTED:'chưa thu/chi'};
-const voucherStateLabel = (row:VoucherState) => [APPROVAL_LABEL[row.approval_status??'']??row.approval_status??'không rõ',POSTING_LABEL[row.posting_status??'']].filter(Boolean).join(', ');
+const voucherStateLabel = (row:VoucherState) => chuTrangThai(suyTrangThai(row));
 const voucherName = (row:VoucherState) => row.code ?? row.id;
 /** Câu báo khi phiếu đã đổi sang trạng thái khác (không phải đích) kể từ lần gửi trước. */
 const changedSince = (row:VoucherState,operation:string) => `Phiếu ${voucherName(row)} đang ở trạng thái ${voucherStateLabel(row)}, đã đổi kể từ lần gửi trước. Không gửi lại yêu cầu ${operation}; tải lại phiếu để kiểm tra.`;
@@ -198,8 +101,9 @@ const reconcileVoucherTransition = (id:string,operation:string,reached:(row:Vouc
 };
 /** Đọc phiếu trước khi ghi dấu; không thấy phiếu thì dấu không mang chữ ký (lần bấm sau chỉ còn hộp cảnh báo). */
 const lifecycleMeta = async (id:string) => { const row=await readVoucherState(id); return row?beforeStateMeta(lifecycleSignature(row)):undefined; };
-// Tên thao tác và trạng thái đích của hai chuyển trạng thái mà quét nền khi mở app (đợt 11) cũng đối chiếu: lần bấm và quét
+// Tên thao tác và trạng thái đích của các chuyển trạng thái mà quét nền khi mở app (đợt 11) cũng đối chiếu: lần bấm và quét
 // nền dùng CÙNG hằng này, để hai bên không thể kết luận khác nhau.
+// Nút Bỏ duyệt đã gỡ 25/12/2026 (việc đó nay là Hoàn tác); quét nền còn đối chiếu dấu cũ nằm lại trong trình duyệt.
 const UNAPPROVE_OPERATION='bỏ duyệt phiếu';
 const unapproveReached=(row:VoucherState)=>row.approval_status==='UNAPPROVED';
 const RESTORE_OPERATION='khôi phục phiếu';
@@ -257,79 +161,6 @@ export const useApproveVoucher = () => {
   });
 };
 
-// Huỷ duyệt phiếu thu/chi (APPROVED → UNAPPROVED, về lại Nháp). Chỉ super admin
-// (hoặc người tạo) — RPC unapprove_voucher tự kiểm quyền (user_id = auth.uid()
-// OR is_super_admin()). Dùng khi cần sửa lại phiếu đã ghi nhận.
-export const useUnapproveVoucher = () => {
-  const workflow=useRef(persistentFinancialWorkflow('voucher-unapprove',{scope:'actor',legacy:'voucher-lifecycle'})).current;
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (input: LifecycleInterventionInput) => {
-      const id = typeof input === 'string' ? input : input.id;
-      // Cách C: unapprove_voucher (production 25/11/2026) khoá phiếu nhưng KHÔNG xét trạng thái hiện tại (chạy lại lên
-      // phiên bản thêm lần nữa), nên đối chiếu bằng trạng thái phiếu và chỉ gửi lại sau 2 phút.
-      const meta=await lifecycleMeta(id);
-      return runVoucherLifecycle(workflow,id,UNAPPROVE_OPERATION,async progress=>{
-      if (typeof input !== 'string' && input.reason !== undefined) {
-        const expected = await readApprovalVersion(id);
-        await interveneCommission(id, 'UNAPPROVE', input.reason, { expected_approval_version: expected });
-        await readStatusReceipt(id,'UNAPPROVED'); completedVoucher(progress,id,`Đã bỏ duyệt phiếu ${id}`); return false;
-      }
-      if (await tryUnapproveForfeitPair(id)) {
-        await readStatusReceipt(id,'UNAPPROVED');completedVoucher(progress,id,`Đã bỏ duyệt phiếu ${id}`);return true;
-      }
-
-      // CAS (H3.2): server khoá dòng rồi so approval_version. Trang gọi hook
-      // chỉ đưa được `id`, nên phiên bản phải đọc ở đây. Đọc-rồi-CAS vẫn đóng
-      // đúng khoảng hở cần đóng — mọi thay đổi xen vào giữa lần đọc này và
-      // lệnh ghi đều làm phép so lệch và bị từ chối.
-      //
-      // Đọc hỏng ⇒ KHÔNG gửi tham số ⇒ server dùng DEFAULT NULL ⇒ bỏ qua CAS.
-      // CỐ Ý không bịa `?? 1`: một số bịa biến phép SO thành lời KHẲNG ĐỊNH
-      // sai, và nó sai đúng vào lúc phiếu đã bị người khác động vào — tức đúng
-      // lúc CAS phải bắt.
-      //
-      // `?? undefined` chứ không phải `null`: từ 16/09/2026 types.ts sinh lại
-      // từ catalog thật khai `p_expected_approval_version?: number` (tham số
-      // CÓ DEFAULT). Bỏ hẳn khoá khỏi payload và gửi null đều dẫn tới cùng một
-      // chỗ trong thân hàm — nhánh `IS NOT NULL` không chạy — nên hành vi
-      // không đổi, chỉ khác ở việc tsc kiểm được kiểu thay vì phải ép.
-      const expectedApprovalVersion = await readApprovalVersion(id);
-
-      const { error } = await supabase.rpc("unapprove_voucher", {
-        voucher_id: id,
-        p_expected_approval_version: expectedApprovalVersion ?? undefined,
-      });
-      if (error) {
-        // Phiếu canonical bị đóng băng vòng đời (Phương án A): không quay về
-        // Nháp được — hướng dẫn Huỷ + Tạo bản sao thay vì lỗi kỹ thuật khó hiểu.
-
-        throw error;
-      }
-      await readStatusReceipt(id,'UNAPPROVED');completedVoucher(progress,id,`Đã bỏ duyệt phiếu ${id}`);
-      return false;
-    },reconcileVoucherTransition(id,UNAPPROVE_OPERATION,unapproveReached),meta);
-    },
-    onSuccess: (isTerminationForfeit) => {
-      queryClient.invalidateQueries({ queryKey: ["commission-interventions"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expenses"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expense-batches"] });
-      queryClient.invalidateQueries({ queryKey: ["voucher-with-batch"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expense"] });
-      queryClient.invalidateQueries({ queryKey: ["accounts-with-balance"] });
-      if (isTerminationForfeit) {
-        invalidateTerminationForfeitQueries(queryClient);
-      }
-      toast.success("Đã chuyển phiếu về Chờ duyệt");
-    },
-    onError: (error) => {
-      console.error("Error unapproving voucher:", error);
-      toast.error(error instanceof FinancialWorkflowError?workflowErrorMessage(error,"bỏ duyệt phiếu") : voucherFailureMessage(error,"bỏ duyệt phiếu"));
-    },
-  });
-};
-
 // Huỷ phiếu thu/chi: tên cũ của cửa Huỷ chung (`thu_chi_huy_v1`, src/hooks/thu-chi/useThuChiHuy). Bậc thang bảy RPC ở đây đã
 // gỡ 25/12/2026: hoàn tác bút toán, cặp bỏ cọc, phiếu do hệ thống lập, gỡ khoản thu của hoá đơn và nhật ký đều do máy chủ
 // làm trong MỘT giao dịch, nên không còn trạng thái «đã hoàn tác mà chưa huỷ».
@@ -337,11 +168,10 @@ export const useCancelIncomeExpense = () =>
   useCuaHuy((input: { id: string; reason?: string | null }) => ({ voucherId: input.id, reason: input.reason ?? '' }));
 
 // Writer acknowledgement and the exact target's authoritative status are separate evidence.
-const readStatusReceipt = async (id:string,expectedApproval?:'UNAPPROVED') => {
+const readStatusReceipt = async (id:string) => {
   try {
-    const {data,error}=await supabase.from('income_expenses').select('id,code,approval_status,posting_status,verified_at').eq('id',id).maybeSingle();
+    const {data,error}=await supabase.from('income_expenses').select('id,code,type,approval_status,posting_status,posting_mode,verified_at').eq('id',id).maybeSingle();
     if(error || !data || data.id!==id)throw new TypeError('Chưa đọc được trạng thái của đúng phiếu sau thao tác.');
-    if(expectedApproval && data.approval_status!==expectedApproval)throw new TypeError('Chưa xác nhận được trạng thái yêu cầu của phiếu.');
     if(data.approval_status!==undefined && !['UNAPPROVED','APPROVED','CANCELLED'].includes(String(data.approval_status)))throw new TypeError('Trạng thái duyệt phiếu chưa xác định.');
     // posting_status NULL hợp lệ ở phiếu cũ: CHECK income_expenses_posting_status_v2_check cho phép NULL,
     // backfill v2/7ag cố ý bỏ qua flow-owned/bỏ cọc/CANCELLED; phiếu mới được trigger chuẩn hoá nên không NULL.
@@ -393,9 +223,7 @@ export const useRestoreIncomeExpense = () => {
       queryClient.invalidateQueries({ queryKey: ["invoice-statistics"] });
       queryClient.invalidateQueries({ queryKey: ["ie-history", id] });
       if (!data) toast.warning("Đã thực hiện khôi phục nhưng chưa đọc được trạng thái phiếu. Tải lại danh sách để kiểm tra trước khi thao tác tiếp.");
-      else if (data.posting_status === "POSTED") toast.success(`Đã khôi phục phiếu ${data.code}. Phiếu đã ghi nhận thu/chi vào sổ quỹ.`);
-      else if (data.approval_status === "UNAPPROVED") toast.success(`Đã khôi phục phiếu ${data.code}. Phiếu đang chờ duyệt.`);
-      else toast.success(`Đã khôi phục phiếu ${data.code}. Hãy xem trạng thái thu/chi trong danh sách.`);
+      else toast.success(`Đã khôi phục phiếu ${data.code}. Phiếu đang ở trạng thái ${chuTrangThai(suyTrangThai(data))}.`);
     },
     onError: (error) => {
       console.error("Error restoring income expense:", error);

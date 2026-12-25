@@ -1,49 +1,41 @@
 /**
- * Toán của 3 thẻ thống kê trang Thu chi (`/income-expense`).
+ * Toán của 3 thẻ thống kê trang Thu chi (`/income-expense`), chung cho máy tính và điện thoại.
  *
- * Nền: thiết kế "B4" cho 3 thẻ Thu / Chi / Thu - chi CHỈ cộng lớp TIỀN THẬT
- * (đã duyệt + đã có sổ quỹ + không phải bút toán nội bộ). Phiếu đang chờ nằm ở
- * dòng phụ "Chờ xử lý", và con số đó là THU + CHI cộng gộp nên không cộng tay
- * ngược ra được từng vế.
+ * Số lớn trên thẻ Thu / Chi / Thu - chi chỉ cộng tiền ĐÃ VÀO SỔ QUỸ. Số trong ngoặc cộng thêm phiếu chưa vào sổ (Chưa chi,
+ * Chờ thu), tức là «chi hết các phiếu đang chờ thì con số thành bao nhiêu». Thẻ nào không còn phiếu chờ thì UI thay số bằng ✓.
  *
- * Đợt này mỗi thẻ hiện thêm TRONG NGOẶC tổng đã gồm phiếu chờ xử lý — tức là
- * "nếu duyệt hết những phiếu đang chờ thì con số thành bao nhiêu". Thẻ nào
- * không còn phiếu chờ thì UI thay số bằng dấu ✓.
+ * Ba thẻ đều có ngoặc để người xem TỰ KIỂM CHỨNG được bằng mắt: ngoặc Thu − ngoặc Chi = ngoặc Thu-chi.
  *
- * "Chờ xử lý" = `approval_status = 'UNAPPROVED'` (phiếu chờ duyệt, tài liệu cũ
- * gọi là "nháp" — CÙNG một trạng thái) **hoặc** `account_id IS NULL` (đã duyệt
- * nhưng chưa chọn sổ quỹ). Xem `cls` CTE trong RPC
- * `get_income_expense_layer_stats`
- * (supabase/migrations/20260704140000_layer_stats_pending_split.sql:89).
- *
- * Ba thẻ đều có ngoặc để người xem TỰ KIỂM CHỨNG được bằng mắt:
- * ngoặc Thu − ngoặc Chi = ngoặc Thu-chi, và
- * (ngoặc Thu − Thu) + (ngoặc Chi − Chi) = số ở dòng "Chờ xử lý".
- *
- * Tách khỏi component vì đây là toán tiền: phải kiểm được bằng test mà không
- * phải dựng DOM.
+ * Tách khỏi component vì đây là toán tiền: phải kiểm được bằng test mà không phải dựng DOM.
  */
 
-/** Số liệu thô của một lượt lọc, lấy thẳng từ RPC `get_income_expense_layer_stats`. */
-export interface LayerTotals {
-  /** `cash_income` — thu TIỀN THẬT. */
+import type { IncomeExpenseFilters } from '@/hooks/income-expenses/types';
+import { trangThaiDangLoc } from '@/lib/thuChi/boLoc';
+
+export interface StatTotals {
+  /** Thu đã vào sổ quỹ. */
   totalIncome: number;
-  /** `cash_expense` — chi TIỀN THẬT. */
+  /** Chi đã ra khỏi sổ quỹ. */
   totalExpense: number;
-  /** `pending_income` — thu đang chờ xử lý. */
+  /** Phiếu thu chưa vào sổ (Chờ thu). */
   pendingIncome: number;
-  /** `pending_expense` — chi đang chờ xử lý. */
+  /** Phiếu chi chưa vào sổ (Chưa chi). */
   pendingExpense: number;
 }
 
 export interface StatCardValue {
-  /** Con số lớn trên thẻ — giữ nguyên nghĩa cũ: chỉ tiền thật. */
+  /** Con số lớn trên thẻ: chỉ tiền đã vào sổ. */
   value: number;
-  /** Con số trong ngoặc — đã gồm phiếu chờ xử lý. */
+  /** Con số trong ngoặc: gồm cả phiếu chưa vào sổ. */
   withPending: number;
-  /** `false` → không còn phiếu chờ ở chiều này, UI hiện dấu ✓ thay cho số. */
+  /** `false` → không còn tiền chờ ở chiều này, UI hiện dấu ✓ thay cho số. */
   hasPending: boolean;
 }
+
+// Lời chú nói về ĐÚNG THẺ ĐANG ĐỨNG: thẻ Thu có thể sạch trong khi vẫn còn phiếu chi chờ. Dấu ✓ nói về TIỀN của thẻ này,
+// không phải số phiếu.
+export const pendingHint = (label: string) => `"${label}" nếu chi hết các phiếu chưa chi`;
+export const clearHint = (label: string) => `Chi hết các phiếu chưa chi cũng không đổi số "${label}" này`;
 
 export interface IncomeExpenseStatCards {
   income: StatCardValue;
@@ -55,9 +47,7 @@ export interface IncomeExpenseStatCards {
 const money = (n: number | null | undefined): number =>
   typeof n === "number" && Number.isFinite(n) ? n : 0;
 
-export function buildIncomeExpenseStatCards(
-  totals: LayerTotals,
-): IncomeExpenseStatCards {
+export function buildIncomeExpenseStatCards(totals: StatTotals): IncomeExpenseStatCards {
   const cashIncome = money(totals.totalIncome);
   const cashExpense = money(totals.totalExpense);
   const pendingIncome = money(totals.pendingIncome);
@@ -79,11 +69,32 @@ export function buildIncomeExpenseStatCards(
     },
     difference: {
       value: cashIncome - cashExpense,
-      // Cân đối CẢ HAI vế (chủ chốt 13/09): đọc ra "còn lại thật sự bao nhiêu
-      // nếu duyệt hết mọi phiếu đang chờ", và nhờ vậy ngoặc Thu − ngoặc Chi
-      // luôn ra đúng con số này.
+      // Cân đối CẢ HAI vế (chủ chốt 13/09): đọc ra "còn lại thật sự bao nhiêu nếu chi hết mọi phiếu đang chờ", và nhờ vậy
+      // ngoặc Thu − ngoặc Chi luôn ra đúng con số này.
       withPending: incomeWithPending - expenseWithPending,
       hasPending: pendingIncome > 0 || pendingExpense > 0,
     },
+  };
+}
+
+/**
+ * Ba thẻ theo đúng bộ lọc đang xem. `showPending = false`: bộ lọc này không có phiếu chưa vào sổ nào (đang xem Đã chi, Đã thu,
+ * Đã huỷ, Nội bộ, hay một sổ quỹ), hoặc chưa đếm xong, nên thẻ không hiện ngoặc lẫn dấu ✓.
+ */
+export function statCardsForFilters(
+  filters: IncomeExpenseFilters,
+  stats: Pick<StatTotals, 'totalIncome' | 'totalExpense'> | undefined,
+  unposted: { chuaChi: { total: number }; choThu: { total: number } } | undefined,
+): IncomeExpenseStatCards & { showPending: boolean } {
+  const chon = trangThaiDangLoc(filters);
+  const dem = filters.account_id || (chon !== 'TAT_CA' && chon !== 'CHUA_CHI') ? undefined : unposted;
+  return {
+    ...buildIncomeExpenseStatCards({
+      totalIncome: stats?.totalIncome ?? 0,
+      totalExpense: stats?.totalExpense ?? 0,
+      pendingIncome: chon === 'TAT_CA' && filters.type !== 'EXPENSE' ? dem?.choThu.total ?? 0 : 0,
+      pendingExpense: filters.type !== 'INCOME' ? dem?.chuaChi.total ?? 0 : 0,
+    }),
+    showPending: dem !== undefined,
   };
 }

@@ -1,5 +1,5 @@
-import { interveneCommission } from './commissionIntervention';
 import { COMMISSION_REASON_MESSAGE, isCommissionReasonValid } from '@/lib/commissionAudit';
+import { interveneCommission } from './commissionIntervention';
 import {useOrganization} from '@/contexts/OrganizationContext';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
@@ -7,7 +7,6 @@ import {payloadFingerprint} from '@/lib/financialPending';
 import {dauNoiDung,doiChieuPhieu,type PhieuDoc,type TuyChonThuChi} from '@/hooks/thu-chi/doiChieu';
 import {useInvalidateMoney} from '@/hooks/thu-chi/lamMoi';
 import {useCuaChi} from '@/hooks/thu-chi/useThuChiChi';
-import {useCuaHoanTac} from '@/hooks/thu-chi/useThuChiHoanTac';
 import {financialReadRows} from '@/lib/financialReadValidation';
 // Finance V2 — mutation hooks gọi RPC canonical (Stage-5 writers, plan §7.2).
 //
@@ -26,11 +25,9 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { VoucherPartialError, voucherFailureMessage, voucherLifecycleFeedback, voucherOutcomeUnknown } from "@/lib/voucherFeedback";
 import { useAuth } from "@/hooks/useAuth";
-import type { IncomeExpenseWithRelations } from "./types";
-import { withDetailReadDeadline } from "./detailRead";
 import type { PostFinanceExecutionInput } from "@/lib/incomeExpensePostingValidation";
 import { isAbortError, UploadTimeoutError, UploadTooLargeError } from '@/lib/uploadDeadline';
-import { downloadFile, parseStorageRef, uploadFileDetailed, deleteFile, sanitizeStorageFileName, uploadToStorageWithDeadline } from "@/lib/storage";
+import { uploadFileDetailed, deleteFile, sanitizeStorageFileName, uploadToStorageWithDeadline } from "@/lib/storage";
 import type { UploadProgress } from "@/lib/storage/resilientUpload";
 import { validateAttachmentFile } from "@/components/income-expenses/AttachmentUpload";
 import { MAX_ATTACHMENT_BYTES, uploadToken } from "@/lib/evidenceUpload";
@@ -64,7 +61,7 @@ export {useInvalidateMoney};
 
 /** Phiếu do FLOW HỆ THỐNG sở hữu (vd Hoàn tiền hoá đơn): RPC thủ công từ chối
  * "owned by system flow" — phải quyết định qua dispatcher §8. */
-export function isOwnedBySystemFlow(message: string | null | undefined): boolean {
+function isOwnedBySystemFlow(message: string | null | undefined): boolean {
   return /owned by system flow/i.test(message ?? "");
 }
 
@@ -124,9 +121,9 @@ export function useApproveIncomeExpenseV2(options:{scope?:'target'; deferFeedbac
   });
 }
 
-// ── Hook tên cũ của cửa Chi và cửa Hoàn tác ─────────────────────────────────────────────────────────────────────────
-// Ruột là một (src/hooks/thu-chi: `thu_chi_chi_v1`, `thu_chi_hoan_tac_v1`); ở đây chỉ đổi hình dạng đầu vào của nơi gọi cũ,
-// hết nơi gọi thì xoá. Hai hook Chi còn phục vụ cả phiếu THU chờ thu nên câu báo giữ chữ «thu/chi».
+// ── Hook tên cũ của cửa Chi ─────────────────────────────────────────────────────────────────────────────────────────
+// Ruột là một (src/hooks/thu-chi: `thu_chi_chi_v1`); ở đây chỉ đổi hình dạng đầu vào của nơi gọi cũ (Hợp đồng và quyết toán,
+// Chia lợi nhuận), hết nơi gọi thì xoá. Còn phục vụ cả phiếu THU chờ thu nên câu báo giữ chữ «thu/chi».
 const CHI_TU_HOP_CU = {
   doc: ({ subjectId, cashbookId, postedOn, evidenceIds, expectedApprovalVersion, expectedPostingVersion, organizationId }: FinancePostingInput) =>
     ({ voucherId: subjectId, cashbookId, postedOn, evidenceIds, expectedApprovalVersion, expectedPostingVersion, organizationId }),
@@ -135,11 +132,6 @@ const CHI_TU_HOP_CU = {
 };
 export const usePostApprovedIncomeExpenseV2 = () => useCuaChi<FinancePostingInput>(CHI_TU_HOP_CU);
 export const useApproveAndPostIncomeExpenseV2 = (options?: TuyChonThuChi) => useCuaChi<FinancePostingInput>(CHI_TU_HOP_CU, options);
-
-export const useReversePostingV2 = () => useCuaHoanTac((args: { voucherId: string; cashbookId: string; reason?: string | null; isCommission?: boolean }) => {
-  if (args.isCommission && !isCommissionReasonValid(args.reason)) throw new Error(COMMISSION_REASON_MESSAGE);
-  return { voucherId: args.voucherId, reason: args.reason?.trim() || 'Hoàn tác thủ công' };
-});
 
 /**
  * Upload chứng từ theo flow §6.3: intent (server cấp path) → upload storage →
@@ -224,106 +216,6 @@ export async function adoptVoucherAttachmentsAsEvidence(
   };
 }
 
-type QuickExpenseEvidenceResult = { evidenceIds: string[]; skipped: { url: string; reason: string }[] };
-type QuickExpenseEvidenceCache = {
-  blobs: Map<string, Blob>; downloads: Map<string, Promise<Blob | null>>;
-  bytes: number; generation: number;
-};
-const QUICK_EXPENSE_EVIDENCE_CACHE_BYTES = 20 * 1024 * 1024;
-
-/** One run may reuse downloaded bytes; authority and evidence IDs are never cached. */
-export function createQuickExpenseBatchEvidenceSession() {
-  const cache: QuickExpenseEvidenceCache = { blobs: new Map(), downloads: new Map(), bytes: 0, generation: 0 };
-  return (voucher: IncomeExpenseWithRelations) => prepareQuickExpenseBatchEvidenceWithCache(voucher, cache);
-}
-
-async function readQuickExpenseEvidenceBlob(key: string, bucket: string, path: string, cache?: QuickExpenseEvidenceCache) {
-  const saved = cache?.blobs.get(key);
-  if (saved) return saved;
-  const generation = cache?.generation;
-  const download = cache?.downloads.get(key) ?? withDetailReadDeadline(downloadFile(bucket, path));
-  cache?.downloads.set(key, download);
-  try {
-    const blob = await download;
-    if (!(blob instanceof Blob) || !blob.size) throw new Error('Chưa đọc được đầy đủ tệp chứng từ đã lưu.');
-    if (cache && cache.generation === generation && !cache.blobs.has(key) &&
-        cache.bytes + blob.size <= QUICK_EXPENSE_EVIDENCE_CACHE_BYTES) {
-      cache.blobs.set(key, blob);
-      cache.bytes += blob.size;
-    }
-    return blob;
-  } finally {
-    if (cache?.downloads.get(key) === download) cache.downloads.delete(key);
-  }
-}
-
-/** Phiếu tổng dùng chung ảnh, nhưng mỗi lần ghi sổ phải có evidence ORIGINAL riêng. */
-export async function prepareQuickExpenseBatchEvidence(
-  voucher: IncomeExpenseWithRelations,
-): Promise<QuickExpenseEvidenceResult> {
-  return prepareQuickExpenseBatchEvidenceWithCache(voucher);
-}
-
-async function prepareQuickExpenseBatchEvidenceWithCache(
-  voucher: IncomeExpenseWithRelations,
-  cache?: QuickExpenseEvidenceCache,
-): Promise<QuickExpenseEvidenceResult> {
-  const reject = (message: string, cause?: unknown) => new FinancialWorkflowError(message, 'failure', [], cause);
-  try {
-    if (!voucher.id || !voucher.organization_id || !Array.isArray(voucher.attachments) || !voucher.attachments.length) {
-      throw reject('Phiếu thiếu tổ chức hoặc chứng từ đã lưu. Tải lại phiếu trước khi chi nhanh.');
-    }
-    const adopted = await adoptVoucherAttachmentsAsEvidence(voucher.id);
-    if (!adopted.skipped.length) return adopted;
-    const savedUrls = new Set(voucher.attachments);
-    // Chỉ ATTACHED có nghĩa là tệp hợp lệ đã dùng ở phiếu khác. Không vượt qua
-    // QUARANTINED, lỗi storage hoặc kiểm tenant mà RPC đã trả về.
-    if (adopted.skipped.some(row => row.reason !== 'ATTACHED' || !savedUrls.has(row.url))) {
-      throw reject('Chứng từ của phiếu chưa hợp lệ hoặc đã thay đổi. Chưa duyệt và chi.');
-    }
-    const trustedOrigin = new URL(import.meta.env.VITE_SUPABASE_URL).origin;
-    const prefix = `${trustedOrigin}/storage/v1/object/public/`;
-    const copies = [...new Set(adopted.skipped.map(row => row.url))].map(url => {
-      const source = new URL(url);
-      const ref = parseStorageRef(url);
-      const sourcePrefix = ref ? `${prefix}${ref.bucket}/` : '';
-      const rawPath = sourcePrefix && url.startsWith(sourcePrefix) ? url.slice(sourcePrefix.length).split('?')[0] : '';
-      // Adoption uses the literal object path (without URL decoding). Reject
-      // aliases/normalization so download cannot silently resolve another file.
-      if (source.origin !== trustedOrigin || source.username || source.password || source.hash ||
-          !ref || !['income-expense-attachments', 'payment-receipts'].includes(ref.bucket) || !rawPath || ref.path !== rawPath ||
-          source.pathname !== `/storage/v1/object/public/${ref.bucket}/${rawPath}` ||
-          rawPath.includes('\\') || rawPath.split('/').some(part => !part || part === '.' || part === '..')) {
-        throw reject('Đường dẫn chứng từ không khớp kho lưu của phiếu. Chưa duyệt và chi.');
-      }
-      return { ref, url };
-    });
-    const evidenceIds = [...new Set(adopted.evidenceIds)];
-    for (const { ref, url } of copies) {
-      // Only consult bytes after this voucher's adoption and every source URL
-      // passed validation. A new run/retry must create a new session.
-      const key = JSON.stringify([voucher.organization_id, url]);
-      const blob = await readQuickExpenseEvidenceBlob(key, ref.bucket, ref.path, cache);
-      const file = new File([blob], ref.path.split('/').pop() || 'chung-tu', { type: blob.type });
-      const evidenceId = await uploadFinanceEvidence(file, voucher.organization_id);
-      if (!evidenceId || evidenceIds.includes(evidenceId)) {
-        throw reject('Chưa xác nhận được chứng từ riêng cho phiếu này. Chưa duyệt và chi.');
-      }
-      evidenceIds.push(evidenceId);
-    }
-    return { evidenceIds, skipped: [] };
-  } catch (error) {
-    if (cache) {
-      cache.blobs.clear();
-      cache.downloads.clear();
-      cache.bytes = 0;
-      cache.generation++;
-    }
-    if (error instanceof FinancialWorkflowError) throw error;
-    throw reject('Không chuẩn bị được chứng từ đã lưu cho phiếu tổng. Chưa duyệt và chi.', error);
-  }
-}
-
 /** Binding sổ của CHÍNH actor (CUSTODIAN/KNOWER) — nguồn lọc selector §12.6. */
 export function useMyCashbookAccessV2(options: { enabled?: boolean } = {}) {
   return useQuery({
@@ -338,31 +230,6 @@ export function useMyCashbookAccessV2(options: { enabled?: boolean } = {}) {
         throw error;
       }
       return financialReadRows(data as { cashbook_id: string; possession_kind: string }[] | null);
-    },
-  });
-}
-
-/** Cờ hiển thị per-sổ cho trang Sổ quỹ: balance_visible bám ĐÚNG predicate RLS
- * posting lines (sổ không-binding → "—" thay vì 0 đ giả); can_manage/can_delete
- * mirror policy UPDATE/DELETE accounts (ẩn icon thay vì để bấm rồi 42501). */
-export interface CashbookVisibility {
-  cashbook_id: string;
-  balance_visible: boolean;
-  can_manage: boolean;
-  can_delete: boolean;
-}
-export function useCashbookVisibilityV2() {
-  return useQuery({
-    queryKey: ["cashbook-visibility-v2"],
-    staleTime: 60_000,
-    retry: false,
-    queryFn: async () => {
-      const { data, error } = await rpc("list_cashbook_visibility_v2");
-      if (error) {
-        console.warn("[financeV2] list_cashbook_visibility_v2:", error.message);
-        throw error;
-      }
-      return financialReadRows(data as CashbookVisibility[] | null);
     },
   });
 }
@@ -619,47 +486,12 @@ async function cleanupOrphanUpload(bucket: string, publicUrl: string): Promise<v
   }
 }
 
-/**
- * Gỡ một ảnh khỏi phiếu ngay trong hộp thoại Thu/Chi. Server chỉ cho NGƯỜI CÓ
- * QUYỀN SỬA thu chi gỡ (gỡ bằng chứng là hành vi sửa, không phải chú thích) —
- * bị từ chối thì báo thật, không giả vờ đã gỡ.
- */
-export function useRemovePostingAttachment() {
-  const qc = useQueryClient();
-
-  return useCallback(
-    async (voucherId: string, url: string): Promise<{ evidenceIds: string[]; skipped: { url: string; reason: string }[] } | null> => {
-      const res = await rpc("annotate_income_expense_v1", {
-        p_voucher: voucherId,
-        p_remove_attachments: [url],
-      });
-      if (res.error) {
-        toast.error(voucherFailureMessage(res.error, "gỡ chứng từ khỏi phiếu"));
-        return null;
-      }
-      qc.invalidateQueries({ queryKey: ["commission-interventions"] });
-      qc.invalidateQueries({ queryKey: ["income-expenses"] });
-      qc.invalidateQueries({ queryKey: ["income-expense-batches"] });
-      qc.invalidateQueries({ queryKey: ["income-expense"] });
-      qc.invalidateQueries({ queryKey: ["voucher-with-batch"] });
-      try {
-        return await adoptVoucherAttachmentsAsEvidence(voucherId);
-      } catch (error) {
-        throw new VoucherPartialError(
-          "Ảnh đã gỡ khỏi phiếu nhưng chưa kiểm tra được chứng từ còn lại. Hãy tải lại phiếu để kiểm tra trước khi thu/chi.",
-          [voucherId], undefined, error,
-        );
-      }
-    },
-    [qc],
-  );
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Hộp Thu/Chi GOM thay đổi ảnh tới lúc xác nhận (E2, chủ chốt 25/09/2026).
 //
 // Trước đây dán ảnh = ghi lên phiếu NGAY (useAttachPostingEvidence), gỡ ảnh cũng
-// vậy (useRemovePostingAttachment) — bấm Huỷ bỏ thì phiếu đã đổi rồi. Luật mới:
+// vậy — bấm Huỷ bỏ thì phiếu đã đổi rồi. Luật mới:
 //   dán/thêm  → chỉ tải lên kho, hộp thoại giữ URL trong danh sách chờ;
 //   bấm X     → ảnh vừa thêm: xoá file luôn; ảnh cũ của phiếu: chỉ ẩn đi;
 //   xác nhận  → MỘT lệnh annotate (thêm + gỡ) → adopt → rồi mới ghi sổ;

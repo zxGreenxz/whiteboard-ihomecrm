@@ -1,5 +1,3 @@
-import type { QuickExpenseActions } from '@/hooks/income-expenses/useQuickExpense';
-import { QuickExpenseBatchButton, QuickExpenseFeedback } from './QuickExpenseActions';
 import {VoucherPartialError,voucherFailureMessage} from '@/lib/voucherFeedback';
 import {getBatchAccountIssue} from '@/hooks/income-expenses/batch';
 import {QueryRegion} from '@/components/errors/QueryRegion';
@@ -13,7 +11,13 @@ import { AttachmentLightbox } from "@/components/ui/attachment-lightbox";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useUpdateBatchAccount } from "@/hooks/useIncomeExpenses";
-import { useVoucherCancelEligibility, type VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
+import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
+import { useThuChiNut } from "@/hooks/thu-chi/useThuChiNut";
+import { trangThaiPhieuTong } from "@/lib/thuChi/boLoc";
+import { suyTrangThai } from "@/lib/thuChi/hopDong";
+import { VoucherBatchPayButton } from "./VoucherMoneyButtons";
+import { VoucherStatusTag } from "./VoucherStatusBadge";
+import { VoucherWarningMark } from "./VoucherWarnings";
 import type {
   IncomeExpenseBatchSummary,
   IncomeExpenseWithRelations,
@@ -24,13 +28,10 @@ import { VoucherSheetReadState } from "./VoucherReadState";
 import { detailReadErrorMessage, useSheetStill } from "./voucherSheetState";
 
 interface Props {
-  quickExpense?: QuickExpenseActions;
   batch: IncomeExpenseBatchSummary;
   onClose: () => void;
-  onCancelBatch?: (batchId: string) => void;
-  onEditVoucher?: (voucher: IncomeExpenseWithRelations) => void;
-  onCancelVoucher?: VoucherActions["cancel"];
-  onApproveVoucher?: (voucher: IncomeExpenseWithRelations) => void;
+  /** Bộ thao tác của màn đang đặt tấm này. */
+  actions: VoucherActions;
 }
 
 const fmtVND = (n: number) => `${n.toLocaleString("vi-VN")} đ`;
@@ -39,8 +40,8 @@ const isPdf = (url: string) => /\.pdf(\?|$)/i.test(url);
 /**
  * Chi tiết phiếu tổng — bottom-sheet warm-neutral, dựng cùng "ngôn ngữ Thu tiền".
  * Hiện thông tin đợt + đính kèm dùng chung + danh sách phiếu con; chạm phiếu con
- * → mở chi tiết phiếu (IncomeExpenseDetailMobile). Giữ nguyên nghiệp vụ của dialog
- * cũ: huỷ cả đợt, đổi sổ quỹ cả đợt (admin), sửa/huỷ/duyệt từng phiếu con.
+ * → mở chi tiết phiếu (IncomeExpenseDetailMobile). Cùng việc với hộp máy tính: chi các
+ * phiếu chưa chi, huỷ cả đợt, đổi sổ quỹ cả đợt (admin), sửa phiếu con.
  */
 export function IncomeExpenseBatchDetailMobile(props: Props) {
   const detail = useVoucherWithBatch(props.batch.vouchers[0]?.id);
@@ -64,24 +65,18 @@ export function IncomeExpenseBatchDetailMobile(props: Props) {
 function IncomeExpenseBatchDetailContent({
   batch,
   onClose,
-  onCancelBatch,
-  onEditVoucher,
-  onCancelVoucher,
-  onApproveVoucher,
-  quickExpense,
+  actions,
   still = false,
 }: Props & { still?: boolean }) {
   const [child, setChild] = useState<IncomeExpenseWithRelations | null>(null);
-  // Phiếu con không nằm trong trang danh sách ⇒ tự hỏi máy chủ phiếu này huỷ được không.
-  const childList = useMemo(() => (child ? [child] : []), [child]);
-  const childCancel = useVoucherCancelEligibility(childList);
+  // Phiếu con không nằm trong trang danh sách, nên tấm này tự hỏi các nút tiền của chúng.
+  const { data: nut } = useThuChiNut(useMemo(() => batch.vouchers.map((v) => v.id), [batch]));
   // Xem ảnh đính kèm dùng chung ngay trên trang (overlay), KHÔNG mở tab mới.
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const { data: isAdmin = false } = useIsAdmin();
   const accountsQuery=useAccounts();
   const {data:accounts=[]}=accountsQuery;
   const updateBatchAccount = useUpdateBatchAccount();
-  const quickBusy = !!(quickExpense?.busy || quickExpense?.collecting);
   const [changeError,setChangeError]=useState<unknown>(null);
   const issue=changeError||getBatchAccountIssue(batch?.id??"");
   // Đợt 6: đổi sổ cả đợt tự chạy lại ở lần bấm sau (bỏ qua phiếu đã đúng sổ), nên lần chưa rõ kết quả không khoá nút; câu báo vẫn hiện.
@@ -94,7 +89,7 @@ function IncomeExpenseBatchDetailContent({
   const allSameAccount =
     batch.vouchers.length > 0 &&
     batch.vouchers.every((v) => v.account_id === batch.vouchers[0].account_id);
-  // Chỉ đổi sổ cả đợt khi phiếu còn hiệu lực đều Chờ duyệt (mỗi phiếu một lần sửa có lưu vết).
+  // Chỉ đổi sổ cả đợt khi chưa phiếu nào chi (mỗi phiếu một lần sửa có lưu vết).
   const allPending = batch.vouchers.every((v) => v.approval_status !== "APPROVED");
   const sharedAccountId = allSameAccount ? batch.vouchers[0]?.account_id ?? null : null;
   const canEditAccount = isAdmin && allSameAccount && allPending && !batch.all_cancelled;
@@ -123,37 +118,30 @@ function IncomeExpenseBatchDetailContent({
 
         <div className="vd-sec">
           <span className="vd-sec-t">Thông tin chung</span>
-          <div className="vd-acts">
-            <QuickExpenseBatchButton batch={batch} quick={quickExpense} />
-            {batch.has_approved && onCancelBatch && (
-              <button
-                className="vd-act"
-                style={{ background: "#f97316" }}
-                aria-label="Huỷ cả đợt"
-                title="Huỷ cả đợt"
-                disabled={quickBusy}
-                onClick={() => {
-                  onCancelBatch(batch.id);
-                  onClose();
-                }}
-              >
-                <Ban size={15} />
-              </button>
-            )}
-          </div>
         </div>
-        {quickExpense && <QuickExpenseFeedback quick={quickExpense} />}
+        {!batch.all_cancelled && (
+          <div className="vd-money">
+            <VoucherBatchPayButton look="sheet" batch={batch} actions={actions} nut={nut} />
+            <button
+              type="button"
+              style={{ background: "#f97316" }}
+              onClick={() => {
+                actions.cancelBatch(batch.id);
+                onClose();
+              }}
+            >
+              <Ban size={16} aria-hidden="true" />
+              Huỷ cả đợt
+            </button>
+          </div>
+        )}
 
         <div className="vd-table">
           <div className="vd-row">
             <div className="vd-row-l">Tên đợt</div>
             <div className="vd-row-v">
               <b>{batch.name}</b>
-              {batch.all_cancelled && (
-                <span className="vd-tag" style={{ color: "#b91c1c", background: "#fee2e2" }}>
-                  Đã huỷ toàn bộ
-                </span>
-              )}
+              <VoucherStatusTag state={trangThaiPhieuTong(batch.vouchers)} className="vd-tag" />
             </div>
           </div>
           <div className="vd-row">
@@ -174,7 +162,7 @@ function IncomeExpenseBatchDetailContent({
                 <select
                   className="vd-accsel"
                   value={sharedAccountId}
-                  disabled={updateBatchAccount.isPending || quickBusy}
+                  disabled={updateBatchAccount.isPending}
                   onChange={(e) => {
                     const value = e.target.value;
                     if (value && value !== sharedAccountId) {
@@ -259,8 +247,7 @@ function IncomeExpenseBatchDetailContent({
         <div className="bchild-list">
           {batch.vouchers.map((v) => {
             const cancelled = v.approval_status === "CANCELLED";
-            const unapproved = v.approval_status === "UNAPPROVED";
-            const canEditInline = (unapproved || isAdmin) && !!onEditVoucher;
+            const canEditInline = v.approval_status === "UNAPPROVED" || isAdmin;
             const itemName = v.items[0]?.type_name ?? "";
             const itemPeriod = formatPeriod(v.items[0]?.start_date, v.items[0]?.end_date);
             const vAccent = v.type === "INCOME" ? "#1f9d57" : "#d6453f";
@@ -269,15 +256,8 @@ function IncomeExpenseBatchDetailContent({
                 <div className="bchild-main" onClick={() => setChild(v)}>
                   <div className="bchild-l1">
                     <span className={"bchild-code" + (cancelled ? " off" : "")}>{v.code}</span>
-                    {cancelled ? (
-                      <span className="vd-tag" style={{ color: "#b91c1c", background: "#fee2e2" }}>
-                        Đã huỷ
-                      </span>
-                    ) : unapproved ? (
-                      <span className="vd-tag" style={{ color: "#b45309", background: "#fef3c7" }}>
-                        Chờ duyệt
-                      </span>
-                    ) : null}
+                    <VoucherStatusTag state={suyTrangThai(v)} className="vd-tag" />
+                    <VoucherWarningMark canhBao={nut?.[v.id]?.warnings} />
                   </div>
                   <div className="bchild-loc">
                     {v.building_name}
@@ -300,11 +280,9 @@ function IncomeExpenseBatchDetailContent({
                     <button
                       className="bchild-edit"
                       aria-label="Sửa phiếu"
-                      disabled={quickBusy}
-                      title={unapproved ? "Sửa phiếu chờ duyệt" : "Sửa phiếu (Super Admin)"}
                       onClick={() => {
                         onClose();
-                        onEditVoucher?.(v);
+                        actions.edit(v);
                       }}
                     >
                       <Pencil size={14} />
@@ -322,39 +300,11 @@ function IncomeExpenseBatchDetailContent({
       {/* Chi tiết phiếu con — sheet chồng lên */}
       {child && (
         <IncomeExpenseDetailMobile
-          quickExpense={quickExpense}
           voucher={child}
           previewVoucher={child}
-          cancelEligibility={childCancel.cancelEligibility}
-          incomeCancelEligibility={childCancel.incomeCancelEligibility}
           onClose={() => setChild(null)}
-          onEdit={
-            onEditVoucher
-              ? (v) => {
-                  setChild(null);
-                  onClose();
-                  onEditVoucher(v);
-                }
-              : undefined
-          }
-          onCancel={
-            onCancelVoucher && !(child.type === "INCOME" ? childCancel.checkingIncome : childCancel.checkingFlex)
-              ? (id, _type, row) => {
-                  if (!row || row.id !== id || child.id !== id ||
-                      row.organization_id !== child.organization_id || row.type !== child.type) return;
-                  setChild(null);
-                  onCancelVoucher(id, row.type, row, childCancel);
-                }
-              : undefined
-          }
-          onApprove={
-            onApproveVoucher
-              ? (v) => {
-                  setChild(null);
-                  onApproveVoucher(v);
-                }
-              : undefined
-          }
+          // Sửa phiếu con thì đóng luôn phiếu tổng; các hộp khác mở chồng lên, đóng xong vẫn còn phiếu tổng để làm tiếp.
+          actions={{ ...actions, edit: (v) => { onClose(); actions.edit(v); } }}
         />
       )}
 
@@ -376,10 +326,10 @@ function IncomeExpenseBatchDetailContent({
         voucherCount={batch.vouchers.filter((v) => v.approval_status !== "CANCELLED").length}
         pending={updateBatchAccount.isPending}
         error={issue?voucherFailureMessage(issue,"đổi sổ quỹ cả đợt"):null}
-        blocked={accountsQuery.isError||accountsQuery.isLoading||quickBusy}
+        blocked={accountsQuery.isError||accountsQuery.isLoading}
         completedIds={issue instanceof VoucherPartialError?issue.completedIds:[]}
         onConfirm={(reason) => {
-          if (!pendingAccountId || quickBusy) return;
+          if (!pendingAccountId) return;
           updateBatchAccount.mutate(
             { batchId: batch.id, accountId: pendingAccountId, reason },
             { onSuccess: () => {setChangeError(null);setPendingAccountId(null);},onError:error=>setChangeError(error) },

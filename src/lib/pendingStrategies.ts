@@ -79,7 +79,7 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   // cũ không cho biết thuộc thao tác nào nên chặn đúng bản ghi đó qua hộp cảnh báo (`legacy` của nơi gọi mới).
   'voucher-lifecycle': tienCu('duyệt, huỷ hoặc khôi phục phiếu thu chi'), // dấu chung bản trước của mọi thao tác phiếu; chỉ còn đọc
   'voucher-approve': tien('A', 'duyệt phiếu'), // approve_pending_income_expense_checked_v1 khoá phiếu rồi trả `already`
-  'voucher-unapprove': tien('C', 'bỏ duyệt phiếu'), // unapprove_voucher không xét trạng thái hiện tại: so trạng thái trước khi bấm, chờ 2 phút
+  'voucher-unapprove': tien('C', 'bỏ duyệt phiếu'), // nút đã gỡ 25/12/2026 (nay là Hoàn tác): không còn ghi dấu mới, quét nền còn đọc dấu cũ
   'voucher-restore': tien('C', 'khôi phục phiếu'), // restore_income_expense không khoá dòng: chỉ gửi lại sau 2 phút
   'voucher-verify': tien('A', 'cập nhật trạng thái đã kiểm'), // đợt 10c: verify_income_expense_v1(p_verified) khoá phiếu rồi so, đúng giá trị ⇒ {changed:false}; dấu bản trước (bật/tắt) vẫn đọc trạng thái, chờ 2 phút
   'voucher-v2-approve': tien('B', 'duyệt phiếu'), // khoá phiếu rồi tra mã yêu cầu (finance_v2_begin_canonical_op); nội dung đổi ⇒ đọc trạng thái

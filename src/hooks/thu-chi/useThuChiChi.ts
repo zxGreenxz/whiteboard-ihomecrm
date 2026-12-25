@@ -37,10 +37,10 @@ export function useCuaChi<V>({ doc, viec, xong }: CuaChi<V>, options: TuyChonThu
   const workflow = useRef(persistentFinancialWorkflow('thu-chi-chi', options));
   return useMutation({
     mutationFn: async (vars: V): Promise<ThuChiChiResult> => {
-      const { organizationId, voucherId, cashbookId, postedOn, evidenceIds, expectedApprovalVersion, expectedPostingVersion } = doc(vars);
+      const { organizationId, voucherId, cashbookId, postedOn, evidenceIds, attachmentUrls, expectedApprovalVersion, expectedPostingVersion } = doc(vars);
       batBuocMaPhieu(voucherId);
       const congTy = congTyCuaLanBam(organizationId, selectedOrganizationId, options);
-      const noiDung: ThuChiChiInput = { voucherId, cashbookId, postedOn, evidenceIds, expectedApprovalVersion, expectedPostingVersion };
+      const noiDung: ThuChiChiInput = { voucherId, cashbookId, postedOn, evidenceIds, attachmentUrls, expectedApprovalVersion, expectedPostingVersion };
       const payload = payloadFingerprint(noiDung);
       return workflow.current.run(voucherId, viec, async progress => {
         const ketQua = await goiChi(noiDung, progress.requestKey);

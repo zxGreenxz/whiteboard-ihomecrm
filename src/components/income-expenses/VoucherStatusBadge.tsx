@@ -1,95 +1,37 @@
+import type { CSSProperties } from "react";
 import { Badge } from "@/components/ui/badge";
-import {
-  getVoucherDisplayState,
-  type VoucherDisplayInput,
-  type VoucherTone,
-} from "@/lib/financeV2VoucherState";
+import { cn } from "@/lib/utils";
+import { chuTrangThai, type TrangThaiPhieu } from "@/lib/thuChi/hopDong";
 
-/**
- * B4 (thống nhất tài chính 04/07): badge trạng thái phiếu DÙNG CHUNG desktop + mobile.
- *
- * Finance V2 (route-aware, plan §12.1/§9.6): khi org đã CANONICAL read-semantics, caller
- * truyền `v2` (4 trục approval/review/posting/execution + type) — badge render nhãn
- * composite từ getVoucherDisplayState (Chờ duyệt / Đã Duyệt - Chưa Chi / Đã Chi /
- * Đã hoàn tác / Cần bổ sung / Đang tranh chấp…), TIỀN THẬT chỉ khi POSTED.
- *
- * Khi chưa CANONICAL (route LEGACY/SHADOW — mặc định hôm nay) giữ nguyên nhãn legacy:
- *   UNAPPROVED  → "Chờ duyệt"    (việc còn phải làm)
- *   APPROVED    → "Đã vào sổ"    (legacy: duyệt = đã tính vào tồn quỹ)
- *   + verified  → "Đã đối chiếu" (đã kiểm — thay thế badge Đã vào sổ)
- *   CANCELLED   → "Đã huỷ"
- */
-const TONE_CLASSES: Record<VoucherTone, string> = {
-  pending: "bg-amber-100 text-amber-800 hover:bg-amber-100",
-  changes: "bg-orange-100 text-orange-800 hover:bg-orange-100",
-  disputed: "bg-rose-100 text-rose-700 hover:bg-rose-100",
-  approved: "bg-sky-100 text-sky-700 hover:bg-sky-100",
-  posted: "bg-blue-100 text-blue-700 hover:bg-blue-100",
-  reversed: "bg-violet-100 text-violet-700 hover:bg-violet-100",
-  cancelled: "bg-red-100 text-red-700 hover:bg-red-100",
+// Nhãn trạng thái phiếu: một nguồn chữ (chuTrangThai) và một bảng màu cho danh sách, chi tiết, phiếu tổng, điện thoại.
+// Trạng thái suy từ dòng phiếu bằng suyTrangThai (src/lib/thuChi/hopDong.ts), phiếu tổng bằng trangThaiPhieuTong.
+const MAU: Record<TrangThaiPhieu, string> = {
+  CHUA_CHI: "bg-amber-100 text-amber-800 hover:bg-amber-100",
+  CHO_THU: "bg-amber-100 text-amber-800 hover:bg-amber-100",
+  DA_CHI: "bg-blue-100 text-blue-700 hover:bg-blue-100",
+  DA_THU: "bg-blue-100 text-blue-700 hover:bg-blue-100",
+  DA_HUY: "bg-red-100 text-red-700 hover:bg-red-100",
+  GHI_NHAN: "bg-slate-200 text-slate-600 hover:bg-slate-200",
 };
+const MAU_THE: Record<TrangThaiPhieu, CSSProperties> = {
+  CHUA_CHI: { color: "#b45309", background: "#fef3c7" },
+  CHO_THU: { color: "#b45309", background: "#fef3c7" },
+  DA_CHI: { color: "#1d4ed8", background: "#dbeafe" },
+  DA_THU: { color: "#1d4ed8", background: "#dbeafe" },
+  DA_HUY: { color: "#b91c1c", background: "#fee2e2" },
+  GHI_NHAN: { color: "#475569", background: "#e2e8f0" },
+};
+const NOI_BO = "Không có tiền ra vào sổ quỹ, không cộng vào tổng thu, tổng chi";
 
-export function VoucherStatusBadge({
-  status,
-  verifiedAt,
-  v2,
-}: {
-  status: "UNAPPROVED" | "APPROVED" | "CANCELLED" | string;
-  verifiedAt?: string | null;
-  /**
-   * Composite V2 input — CHỈ truyền khi route read-semantics của org là CANONICAL
-   * (qua useFinanceV2Routes/isCanonicalRead). Không truyền = nhãn legacy như cũ.
-   */
-  v2?: Omit<VoucherDisplayInput, "approval_status"> | null;
-}) {
-  if (v2) {
-    const s = getVoucherDisplayState({
-      approval_status: status as VoucherDisplayInput["approval_status"],
-      ...v2,
-    });
-    return (
-      <Badge variant="secondary" className={TONE_CLASSES[s.tone]}>
-        {s.label}
-      </Badge>
-    );
-  }
-  if (status === "CANCELLED") {
-    return (
-      <Badge variant="secondary" className="bg-red-100 text-red-700 hover:bg-red-100">
-        Đã huỷ
-      </Badge>
-    );
-  }
-  if (status === "UNAPPROVED") {
-    return (
-      <Badge variant="secondary" className="bg-amber-100 text-amber-800 hover:bg-amber-100">
-        Chờ duyệt
-      </Badge>
-    );
-  }
-  if (verifiedAt) {
-    return (
-      <Badge variant="secondary" className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100">
-        Đã đối chiếu
-      </Badge>
-    );
-  }
+export function VoucherStatusBadge({ state, className }: { state: TrangThaiPhieu; className?: string }) {
   return (
-    <Badge variant="secondary" className="bg-blue-100 text-blue-700 hover:bg-blue-100">
-      Đã vào sổ
+    <Badge variant="secondary" className={cn("whitespace-nowrap", MAU[state], className)} title={state === "GHI_NHAN" ? NOI_BO : undefined}>
+      {chuTrangThai(state)}
     </Badge>
   );
 }
 
-/** Badge "Nội bộ" cho bút toán không-tiền-thật (cấn cọc, backfill, điều chỉnh). */
-export function InternalBadge() {
-  return (
-    <Badge
-      variant="secondary"
-      className="bg-slate-200 text-slate-600 hover:bg-slate-200"
-      title="Bút toán nội bộ — không có tiền thật ra/vào két, không cộng vào Tổng thu/chi"
-    >
-      Nội bộ
-    </Badge>
-  );
+/** Cùng nhãn, dáng thẻ nhỏ của màn điện thoại (`vch-tag` ở danh sách, `vd-tag` ở chi tiết). */
+export function VoucherStatusTag({ state, className = "vch-tag" }: { state: TrangThaiPhieu; className?: string }) {
+  return <span className={className} style={MAU_THE[state]}>{chuTrangThai(state)}</span>;
 }
